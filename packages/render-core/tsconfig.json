@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": ".", "outDir": "dist", "tsBuildInfoFile": "dist/.tsbuildinfo" },
-  "include": ["src", "test"],
-  "references": [{ "path": "../game" }]
+  "include": ["src", "test", "dev"],
+  "references": [{ "path": "../rules" }, { "path": "../game" }]
 }

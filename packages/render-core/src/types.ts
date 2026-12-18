@@ -1,0 +1,264 @@
+/**
+ * Типы `@luprodo/render-core` (контракты §7) и общие типы утилит: контекст Three.js, камеры, стиль оверлеев.
+ *
+ * Координаты — контракты §2: метры, Y вверх, X «вправо», Z «вглубь карты», `facing` — радианы вокруг Y, 0 = +Z.
+ * Экранные координаты (`pick`, `worldToScreen`) — CSS-пиксели относительно левого верхнего угла контейнера рендера.
+ */
+import type { GameSession, OverlayState, PickResult, PresentationSink } from '@luprodo/game';
+import type { EntityId, GameState, LocKey, PropId, Vec3 } from '@luprodo/rules';
+import type * as THREE from 'three';
+
+// ─── Контракты §7 ────────────────────────────────────────────────────────────
+
+export type SkinId = 's1-painted-iso' | 's2-stylized-3d' | 's3-manhwa' | 's4-pixel-3d' | 's5-tabletop';
+
+/** Раскладка UI (контракты §8). Тот же союз строк, что у `@luprodo/ui` (render-core не зависит от ui). */
+export type UiLayoutId = 'bg3' | 'diablo' | 'webtoon' | 'pixel' | 'tabletop';
+
+export interface RendererContext {
+  container: HTMLElement;
+  session: GameSession;
+  assetsBase: string;
+  quality: 'low' | 'high';
+}
+
+export type CameraMode = 'free' | 'tactical';
+
+/** Камера рендера (контракты §7). `zoom(d)`: `d` — шаги колеса, `d > 0` — ближе. `rotate(deg)` — поворот по рысканию. */
+export interface RendererCamera {
+  focus(t: { entity?: EntityId; point?: Vec3 }, opts?: { instant?: boolean }): void;
+  setMode(m: CameraMode): void;
+  rotate(deg: number): void;
+  zoom(d: number): void;
+}
+
+/** Рендер скина. `present` — из `PresentationSink` (`@luprodo/game`): Promise «анимация закончена». */
+export interface Renderer extends PresentationSink {
+  /** Загрузка ассетов, построение сцены по `CompiledMap`. */
+  init(): Promise<void>;
+  /** Полная пересинхронизация (смена стиля, загрузка). */
+  sync(state: GameState): void;
+  setOverlay(o: OverlayState): void;
+  /** `x, y` — CSS-пиксели относительно контейнера. */
+  pick(x: number, y: number): PickResult;
+  worldToScreen(p: Vec3): ScreenPoint;
+  camera: RendererCamera;
+  resize(w: number, h: number): void;
+  dispose(): void;
+}
+
+/**
+ * Модуль скина. `TUi` — тип оверрайдов UI (`UiOverrides` из `@luprodo/ui`): render-core от ui не зависит
+ * (контракты §1), поэтому скин пишет `SkinModule<UiOverrides>`.
+ */
+export interface SkinModule<TUi = Record<string, unknown>> {
+  id: SkinId;
+  title: LocKey;
+  theme: { cssUrl: string; layout: UiLayoutId; fonts?: string[] };
+  ui?: Partial<TUi>;
+  createRenderer(ctx: RendererContext): Renderer;
+}
+
+// ─── Экран ───────────────────────────────────────────────────────────────────
+
+/** Точка на экране: CSS-пиксели от левого верхнего угла; `visible` — внутри кадра и перед камерой. */
+export interface ScreenPoint {
+  x: number;
+  y: number;
+  visible: boolean;
+}
+
+/** Размер области рендера в CSS-пикселях и итоговый DPR. */
+export interface ViewSize {
+  width: number;
+  height: number;
+  pixelRatio: number;
+}
+
+export type RigCamera = THREE.PerspectiveCamera | THREE.OrthographicCamera;
+
+/** Минимум, который нужен камерам, пикингу и `worldToScreen` (тесты подставляют заглушку без WebGL). */
+export interface ViewHost {
+  /** Активная камера: её ставит `CameraRig.activate()`. */
+  camera: RigCamera;
+  readonly size: ViewSize;
+  onResize(fn: (size: ViewSize) => void): () => void;
+}
+
+/** Контекст Three.js (`createThreeContext`): рендерер, сцена, активная камера, ресайз и освобождение. */
+export interface ThreeCtx extends ViewHost {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene: THREE.Scene;
+  readonly canvas: HTMLCanvasElement;
+  readonly container: HTMLElement;
+  /** Без аргументов — по размеру контейнера. */
+  resize(width?: number, height?: number): void;
+  /** `renderer.render(scene, camera)`; скин с композером постобработки рисует сам. */
+  render(): void;
+  readonly disposed: boolean;
+  /** Останавливает наблюдение за размером, освобождает геометрии, материалы, текстуры сцены и WebGL-контекст. */
+  dispose(): void;
+}
+
+// ─── Камеры ──────────────────────────────────────────────────────────────────
+
+export type RigKind = 'orbit' | 'tactical' | 'isoFixed' | 'tabletop';
+
+/** Положение камеры, которое переносится между ригами (свободная ↔ тактическая). */
+export interface CameraView {
+  target: Vec3;
+  /** Рыскание: направление взгляда по горизонтали, как `facing` (0 = взгляд на +Z). */
+  yaw: number;
+}
+
+/** Прямоугольник, в котором держится точка фокуса камеры. */
+export interface CameraBounds {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+export interface CameraRig {
+  readonly kind: RigKind;
+  readonly camera: RigCamera;
+  /** Цель (точка фокуса) после сглаживания. Не изменять снаружи — только `focus`/`pan`. */
+  readonly target: Readonly<THREE.Vector3>;
+  /** Текущее рыскание после сглаживания, рад. */
+  readonly yaw: number;
+  /** Сглаживание, ввод с клавиатуры, обновление матриц камеры. Раз в кадр. */
+  update(dt: number): void;
+  focus(p: Vec3, opts?: { instant?: boolean }): void;
+  /** Поворот по рысканию на `deg` градусов (плавно). Положительный — взгляд поворачивается вправо по экрану (E). */
+  rotate(deg: number): void;
+  /** `steps > 0` — ближе. */
+  zoom(steps: number): void;
+  /** Сдвиг цели в плоскости земли относительно взгляда: `right` — вправо по экрану, `forward` — вглубь, м. */
+  pan(right: number, forward: number): void;
+  getView(): CameraView;
+  setView(v: CameraView, opts?: { instant?: boolean }): void;
+  setBounds(b: CameraBounds | null): void;
+  /** Сделать камеру рига активной в `ViewHost` и подогнать проекцию под размер. */
+  activate(): void;
+  /** Мышь и колесо — на `dom`, клавиатура — на окно. Возвращает отписку. */
+  attach(dom: HTMLElement): () => void;
+  dispose(): void;
+}
+
+// ─── Оверлеи ─────────────────────────────────────────────────────────────────
+
+export type OverlayColor = THREE.ColorRepresentation;
+export type HighlightKind = OverlayState['highlights'][number]['kind'];
+/** Подсветки рисуются по виду из `OverlayState.highlights` плюс выделение и наведение. */
+export type RingKind = HighlightKind | 'selected';
+export type MarkerKind = OverlayState['markers'][number]['kind'];
+/** Значки, которых нет в `OverlayState.markers`: точки атак по возможности, конец доступного пути, укрытие, высота. */
+export type HintMarkerKind = 'oaWarn' | 'reachEnd' | 'coverHalf' | 'coverThreeQuarters' | 'coverFull' | 'highGround';
+
+/**
+ * Параметры вида оверлеев, которые задаёт скин. Все длины — в метрах мира.
+ * Пресеты для пяти стилей — `OVERLAY_STYLES` (`overlay/style.ts`).
+ */
+export interface OverlayStyle {
+  /** `true` — декали проверяют глубину (прячутся за стенами и юнитами); `false` — рисуются поверх всего. */
+  depthTest: boolean;
+  /** Подъём над поверхностью против z-fighting. */
+  lift: number;
+  /** Сетка снапа в мире для пиксельного стиля (например 1/8 м); 0 — выкл. */
+  pixelSnap: number;
+  /** Ширина сглаживания краёв; 0 — жёсткие края. */
+  softness: number;
+  /** Общий множитель прозрачности. */
+  opacity: number;
+  /** Мягкое свечение вокруг линий и краёв: сила 0..1 и ширина. */
+  glow: { strength: number; width: number };
+  path: {
+    reachable: OverlayColor;
+    unreachable: OverlayColor;
+    width: number;
+    /** Пунктир недостижимой части `[штрих, пробел]`; `null` — сплошная. */
+    dash: [number, number] | null;
+    /** Засечки «оставшегося движения» по достижимой части через каждые `tickSpacing` м (1,5 м = 5 фт); 0 — нет. */
+    tickSpacing: number;
+    tickColor: OverlayColor;
+    /** Бегущий пунктир, м/с; 0 — без анимации. */
+    flow: number;
+  };
+  aoe: {
+    fill: OverlayColor;
+    fillOpacity: number;
+    edge: OverlayColor;
+    edgeWidth: number;
+    invalid: OverlayColor;
+    /** Пульсация заливки, Гц; 0 — нет. */
+    pulse: number;
+  };
+  rings: {
+    move: OverlayColor;
+    action: OverlayColor;
+    width: number;
+    dash: [number, number] | null;
+    /** Лёгкая заливка круга движения. */
+    moveFillOpacity: number;
+  };
+  highlight: {
+    colors: Record<RingKind, OverlayColor>;
+    /** `ring` — кольца на земле; `outline` — только контуры мешей скина (`onOutline`); `both`. */
+    mode: 'ring' | 'outline' | 'both';
+    width: number;
+    /** Зазор кольца от радиуса существа. */
+    gap: number;
+    /** Пульс наведённого. */
+    hoverPulse: number;
+  };
+  markers: {
+    colors: Record<MarkerKind | HintMarkerKind, OverlayColor>;
+    /** Размер значков на земле. */
+    size: number;
+    /** Размер значков над целью (укрытие, высота). */
+    iconSize: number;
+    /** Высота значков над точкой. */
+    iconHeight: number;
+  };
+}
+
+/** Где стоит существо сейчас (обычно `session.live.get(id)?.pos`) и его радиус для кольца подсветки. */
+export type EntityResolver = (id: EntityId) => { pos: Vec3; radius?: number } | undefined;
+
+/** Что подсветить контуром меша (скин сопоставляет id с мешами и рисует контур своим способом). */
+export interface OutlineItem {
+  entity?: EntityId;
+  prop?: PropId;
+  kind: RingKind;
+  color: THREE.Color;
+  hovered: boolean;
+}
+
+/**
+ * Подсказки, которых нет в `OverlayState`, но которые даёт `session.vm.hoverInfo()`:
+ * точная длина доступной части пути, укрытие цели и высота.
+ */
+export interface OverlayHints {
+  /** Сколько метров пути доступно (по `HoverInfoVM.path`); иначе — до точки `reachableUpTo`. */
+  reachLength?: number;
+  cover?: { at: Vec3; level: 'half' | 'threeQuarters' | 'full' };
+  highGround?: { at: Vec3 };
+}
+
+export interface OverlayLayerOptions {
+  resolveEntity?: EntityResolver;
+  /** Вызывается при смене подсветок; скин рисует контуры мешей (например `OutlineEffect` из postprocessing). */
+  onOutline?: (items: readonly OutlineItem[]) => void;
+  /** Родитель группы оверлеев; по умолчанию `ctx.scene`. */
+  parent?: THREE.Object3D;
+}
+
+export interface OverlayLayer {
+  readonly group: THREE.Group;
+  set(o: OverlayState): void;
+  setHints(h: OverlayHints): void;
+  setStyle(style: OverlayStyle): void;
+  /** Анимация и позиции подсветок по живым позициям. Без аллокаций. */
+  update(dt: number): void;
+  dispose(): void;
+}

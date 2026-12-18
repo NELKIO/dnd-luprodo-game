@@ -1,0 +1,100 @@
+/**
+ * Слой тактических оверлеев: кольца дальности, AoE, путь, подсветки, значки. `set(OverlayState)` — при смене
+ * оверлея (контроллер ввода публикует новый объект), `update(dt)` — раз в кадр (анимация и живые позиции).
+ */
+import type { OverlayState } from '@luprodo/game';
+import type { CompiledMap } from '@luprodo/rules';
+import * as THREE from 'three';
+import type { OverlayHints, OverlayLayer, OverlayLayerOptions, OverlayStyle, ThreeCtx } from '../types';
+import { createAoeOverlay } from './aoe';
+import { createHighlightsOverlay } from './highlights';
+import { createMarkersOverlay, type MarkerInput } from './markers';
+import { createPathOverlay } from './path';
+import { createRingsOverlay } from './rings';
+import { createSurfaceGeometry } from './surface';
+
+const EMPTY: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
+const COVER_KIND = { half: 'coverHalf', threeQuarters: 'coverThreeQuarters', full: 'coverFull' } as const;
+
+export function createOverlayLayer(
+  ctx: Pick<ThreeCtx, 'scene' | 'camera'>,
+  map: CompiledMap,
+  style: OverlayStyle,
+  opts: OverlayLayerOptions = {},
+): OverlayLayer {
+  const group = new THREE.Group();
+  group.name = 'overlay';
+  const surface = createSurfaceGeometry(map);
+  const rings = createRingsOverlay(surface, style);
+  const aoe = createAoeOverlay(surface, style);
+  const path = createPathOverlay(map, style);
+  const highlights = createHighlightsOverlay(map, style, {
+    ...(opts.resolveEntity ? { resolveEntity: opts.resolveEntity } : {}),
+    ...(opts.onOutline ? { onOutline: opts.onOutline } : {}),
+  });
+  const markers = createMarkersOverlay(style);
+  group.add(rings.mesh, aoe.mesh, path.mesh, highlights.mesh, markers.ground, markers.icons);
+  (opts.parent ?? ctx.scene).add(group);
+
+  let overlay: OverlayState = EMPTY;
+  let hints: OverlayHints = {};
+  const extra: MarkerInput[] = [];
+  const icons: MarkerInput[] = [];
+  const fwd = new THREE.Vector3();
+
+  const refreshMarkers = () => {
+    extra.length = 0;
+    for (const at of overlay.path?.warnOA ?? []) extra.push({ at, kind: 'oaWarn' });
+    const re = path.reachEnd;
+    if (overlay.path && re) extra.push({ at: re, kind: 'reachEnd' });
+    markers.set(overlay.markers, extra);
+    icons.length = 0;
+    if (hints.cover) icons.push({ at: hints.cover.at, kind: COVER_KIND[hints.cover.level] });
+    if (hints.highGround) icons.push({ at: hints.highGround.at, kind: 'highGround' });
+    markers.setIcons(icons);
+  };
+
+  const layer: OverlayLayer = {
+    group,
+    set(o) {
+      if (o === overlay) return;
+      overlay = o;
+      rings.set(o.rangeRings);
+      aoe.set(o.aoe);
+      path.set(o.path, hints.reachLength);
+      highlights.set(o);
+      refreshMarkers();
+    },
+    setHints(h) {
+      hints = h;
+      path.set(overlay.path, h.reachLength);
+      refreshMarkers();
+    },
+    setStyle(s) {
+      rings.setStyle(s);
+      aoe.setStyle(s);
+      path.setStyle(s);
+      highlights.setStyle(s);
+      markers.setStyle(s);
+    },
+    update(dt) {
+      ctx.camera.getWorldDirection(fwd);
+      const yaw = Math.atan2(fwd.x, fwd.z);
+      rings.update(dt);
+      aoe.update(dt);
+      path.update(dt);
+      highlights.update(dt);
+      markers.update(dt, yaw);
+    },
+    dispose() {
+      rings.dispose();
+      aoe.dispose();
+      path.dispose();
+      highlights.dispose();
+      markers.dispose();
+      surface.dispose();
+      group.removeFromParent();
+    },
+  };
+  return layer;
+}

@@ -1,1 +1,53 @@
-export {};
+/**
+ * `@luprodo/render-core` — основа рендера для пяти скинов (контракты §7): типы `SkinModule`/`Renderer`,
+ * контекст Three.js, камеры, пикинг по 2.5D-карте, тактические оверлеи, проекция мир ↔ экран, кадровый цикл.
+ * Рендер не меняет `GameState` и не вызывает правила: только `session.send/input/vm/live`; из `@luprodo/rules`
+ * берутся типы и чистая геометрия карты (`groundHeightAt`).
+ */
+export { createThreeContext, disposeObject3D, type ThreeCtxOptions } from './bootstrap';
+export { createIsoFixedRig, type IsoFixedRigOptions } from './cameras/isoFixed';
+export { createOrbitRig, type OrbitRigOptions } from './cameras/orbit';
+export { boundsFromMap, createRig, type RigConfig, type RigInternals, yawForward, yawRight } from './cameras/rig';
+export { createTabletopRig, type TabletopRigOptions } from './cameras/tabletop';
+export {
+  type CameraController,
+  type CameraControllerOptions,
+  createCameraController,
+  createTacticalRig,
+  type TacticalRigOptions,
+} from './cameras/tactical';
+export {
+  accumulate,
+  createLoop,
+  type FrameScheduler,
+  type LoopHandlers,
+  type LoopOptions,
+  type LoopStats,
+  type RenderLoop,
+} from './loop';
+export { AOE_SHAPE_CODE, aoeMeasure, aoeUniforms } from './overlay/aoe';
+export { highlightSlots } from './overlay/highlights';
+export { createOverlayLayer } from './overlay/layer';
+export { MARKER_CODE } from './overlay/markers';
+export { buildRibbon, createPathSamples, pointAtDistance, samplePath, splitDistance } from './overlay/path';
+export {
+  DEFAULT_OVERLAY_STYLE,
+  mergeOverlayStyle,
+  OVERLAY_STYLES,
+  type OverlayPreset,
+  type OverlayStylePatch,
+} from './overlay/style';
+export { buildSurfaceArrays, createSurfaceGeometry } from './overlay/surface';
+export {
+  groundPoint,
+  type HeightfieldHit,
+  type PickOptions,
+  pickMap,
+  pickRay,
+  propPickBoxes,
+  rayAabb,
+  raycastHeightfield,
+  surfaceInCell,
+} from './picking';
+export type * from './types';
+export { projectToScreen, screenToRay, worldToScreen } from './worldToScreen';
