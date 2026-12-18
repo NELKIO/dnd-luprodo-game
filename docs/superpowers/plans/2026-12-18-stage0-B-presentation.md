@@ -6,7 +6,7 @@
 среза из CC0-ассетов, веб-хаб с переключением стилей и пайплайн ассетов с атрибуцией.
 
 **Architecture:** UI и рендер — только потребители `GameSession` (контракты §5, §7, §8). До готовности плана A они работают
-на `MockSession` — заранее записанной последовательности состояний и событий (`packages/game/test/fixtures/recorded/*.json`,
+на `MockSession` — заранее записанной последовательности состояний и событий (`packages/game/src/mock/recorded/*.json`,
 создаётся в B0). После A7 подменяются на настоящую сессию без изменения кода UI и рендера.
 
 **Tech Stack:** React 19.3, Three.js 0.187 (WebGLRenderer, WebGL2), postprocessing 6.39, three-mesh-bvh 0.10, Vite 8.4,
@@ -29,7 +29,7 @@ UX-справочник BG3 `docs/research/bg3/systems/09_ui_ux.md`, стили 
 
 ### Task B0: MockSession и записанные фикстуры
 
-**Files:** Create `packages/game/src/mock/mockSession.ts`, `packages/game/test/fixtures/recorded/{exploration,dialogue,roll,combat,aoe,inventory,end}.json`, `packages/game/test/mock.test.ts`
+**Files:** Create `packages/game/src/mock/mockSession.ts`, `packages/game/src/mock/recorded/{exploration,dialogue,roll,combat,aoe,inventory,end}.json`, `packages/game/test/mock.test.ts`
 
 **Interfaces:**
 - Produces: `createMockSession(cp: CheckpointId): GameSession` — полная реализация интерфейса `GameSession` поверх статического
