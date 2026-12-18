@@ -15,6 +15,12 @@ const AT_MOST_ONE_SIZE_LARGER = { p: 'size', who: 'target', cmp: '<=', size: 'la
 const PUSH_5FT: Effect = { e: 'move', who: 'target', kind: 'push', d: { ft: 5 }, from: 'self' };
 const KNOCK_PRONE: Effect = { e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' };
 const GRAPPLE: Effect = { e: 'applyStatus', to: 'target', status: 'grappled', duration: 'permanent' };
+const ESCAPE_CHECK = {
+  kind: 'abilityCheck',
+  ability: 'str',
+  skill: 'athletics',
+  dc: { formula: 'weaponMastery', of: 'target' },
+} as const;
 
 const selfStatus = (status: string, duration: Extract<Effect, { e: 'applyStatus' }>['duration']): Effect => ({
   e: 'applyStatus',
@@ -74,6 +80,23 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     resolution: GRAPPLE_SAVE,
     outcomes: { onSaveFail: [PUSH_5FT] },
     variants: unarmedVariants('shove', ['shovePush', 'shoveProne']),
+  }),
+  // Побег из захвата 2024: действием — Сил (Атлетика) или Лов (Акробатика) против Сл захвата. Целью выбирают
+  // схватившего: Сл — его (`of: 'target'`), по той же формуле, что и у захвата.
+  A.action('escapeGrapple', {
+    icon: 'grapple',
+    tags: [],
+    economy: 'action',
+    requires: { p: 'hasStatus', who: 'self', status: 'grappled' },
+    targeting: { type: 'creature', range: 'reach', filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' } },
+    resolution: ESCAPE_CHECK,
+    outcomes: { onCheckSuccess: [{ e: 'removeStatus', from: 'self', status: 'grappled' }] },
+    variants: [
+      A.variant('escapeGrapple', 'athletics', {}),
+      A.variant('escapeGrapple', 'acrobatics', {
+        resolution: { ...ESCAPE_CHECK, ability: 'dex', skill: 'acrobatics' },
+      }),
+    ],
   }),
   A.action('throw', {
     icon: 'throw',
@@ -238,7 +261,8 @@ export const classActions: ActionDef[] = [
     costs: [{ res: 'actionSurge', amount: 1 }],
     targeting: { type: 'self' },
     resolution: { kind: 'auto' },
-    outcomes: {},
+    // Встроенный ресурс хода `action` (без `ResourceDef`): +1 — ещё одно действие в этом ходу.
+    outcomes: { always: [{ e: 'resource', who: 'self', res: 'action', delta: 1 }] },
     limits: { per: 'turn', count: 1 },
   }),
   // Плут.
@@ -345,7 +369,9 @@ export const classActions: ActionDef[] = [
     costs: [{ res: 'channelDivinity', amount: 1 }],
     targeting: { type: 'creature', range: { ft: 30 }, filter: { ref: 'bloodied' } },
     resolution: { kind: 'auto' },
-    outcomes: { always: [{ e: 'heal', amount: { mul: [{ level: { class: 'cleric' } }, 5] } }] },
+    outcomes: {
+      always: [{ e: 'heal', amount: { mul: [{ level: { class: 'cleric' } }, 5] }, upToPercentOfMax: 50 }],
+    },
   }),
 ];
 

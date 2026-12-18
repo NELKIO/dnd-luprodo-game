@@ -234,6 +234,69 @@ describe('core-srd521', () => {
     expect(item('potionOfHealing').use?.action).toBe('drinkPotion');
     expect(action('drinkPotion').outcomes.always).toEqual([{ e: 'heal', amount: { sum: [{ dice: '2d4' }, 2] } }]);
   });
+
+  it('Action Surge даёт ещё одно действие в этом ходу (встроенный ресурс action)', () => {
+    const surge = action('actionSurge');
+    expect(surge.costs).toEqual([{ res: 'actionSurge', amount: 1 }]);
+    expect(surge.outcomes.always).toEqual([{ e: 'resource', who: 'self', res: 'action', delta: 1 }]);
+  });
+
+  it('из захвата можно вырваться: Атлетика или Акробатика против Сл захвата', () => {
+    const esc = action('escapeGrapple');
+    expect(esc.economy).toBe('action');
+    expect(esc.requires).toEqual({ p: 'hasStatus', who: 'self', status: 'grappled' });
+    expect(esc.resolution).toEqual({
+      kind: 'abilityCheck',
+      ability: 'str',
+      skill: 'athletics',
+      dc: { formula: 'weaponMastery', of: 'target' },
+    });
+    expect(esc.variants?.map((v) => v.id)).toEqual(['athletics', 'acrobatics']);
+    expect(esc.variants?.[1]?.patch.resolution).toMatchObject({ ability: 'dex', skill: 'acrobatics' });
+    expect(esc.outcomes.onCheckSuccess).toEqual([{ e: 'removeStatus', from: 'self', status: 'grappled' }]);
+    for (const [id, c] of Object.entries(bundle.creatures)) {
+      if (c.actions) expect(c.actions, id).toContain('escapeGrapple');
+    }
+  });
+
+  it('Метнуть можно только экипированным метательным оружием — и оно экипировано', () => {
+    for (const [id, c] of Object.entries(bundle.creatures)) {
+      if (!c.actions?.includes('throw')) continue;
+      const held = [c.equipment?.mainHand, c.equipment?.offHand, c.equipment?.ranged].filter(
+        (x): x is string => x !== undefined,
+      );
+      expect(
+        held.some((h) => item(h).weapon?.properties.includes('thrown')),
+        id,
+      ).toBe(true);
+    }
+  });
+
+  it('Плут 2024: простое оружие и воинское со свойством «фехтовальное» или «лёгкое»', () => {
+    const rogue = bundle.classes.rogue?.proficiencies.weapons ?? [];
+    const martialFL = Object.values(bundle.items)
+      .filter(
+        (i) =>
+          i.weapon?.category === 'martial' &&
+          (i.weapon.properties.includes('finesse') || i.weapon.properties.includes('light')),
+      )
+      .map((i) => i.weapon?.kind);
+    expect(martialFL.length).toBeGreaterThan(3);
+    expect([...rogue].sort()).toEqual(['simple', ...martialFL].sort());
+    expect(rogue).not.toContain('longsword');
+    expect(bundle.creatures.ilvera?.proficiencies.weapons).toEqual(rogue);
+  });
+
+  it('Последователь жизни: без лимита за ход, но только от заклинаний 1+ круга (не от своего лечения)', () => {
+    const t = bundle.features.discipleOfLife?.triggers?.[0];
+    expect(t?.limit).toBeUndefined();
+    expect(t?.if).toEqual({ p: 'action', isSpell: true, spellLevelMin: 1 });
+  });
+
+  it('Сохранение жизни лечит раненых не выше половины максимума хитов', () => {
+    const heal = action('preserveLife').outcomes.always?.[0];
+    expect(heal).toMatchObject({ e: 'heal', upToPercentOfMax: 50 });
+  });
 });
 
 describe('extended-2024', () => {
@@ -312,6 +375,21 @@ describe('campaign-stage0', () => {
     expect(sc?.encounters.light?.spawnIds).toEqual(['corvin', 'wolf', 'lissa']);
     expect(sc?.startDialogue).toBe('proctor_intro');
     expect(sc?.zoneTriggers).toEqual([{ zone: 'leaderConfrontation', dialogue: 'deserter_leader', once: true }]);
+  });
+
+  it('стат-блоки из SRD — SRD5.2.1 / CC-BY-4.0, даже в паке кампании и после правок описаний', () => {
+    for (const id of ['corvinGast', 'lissaMagpie']) {
+      expect(bundle.creatures[id], id).toMatchObject({
+        pack: 'campaign-stage0',
+        source: 'SRD5.2.1',
+        license: 'CC-BY-4.0',
+      });
+    }
+    for (const id of ['bandit', 'wolf', 'skeleton']) {
+      expect(bundle.creatures[id], id).toMatchObject({ source: 'SRD5.2.1', license: 'CC-BY-4.0' });
+      expect(bundle.creatures[id]?.description, id).toBe(`content.campaign-stage0.creature.${id}.desc`);
+    }
+    for (const id of ['kairen', 'horvenDol']) expect(bundle.creatures[id]?.license, id).toBe('project');
   });
 
   it('отряд 3-го уровня: стандартный массив + бонусы предыстории', () => {

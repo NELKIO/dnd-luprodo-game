@@ -27,6 +27,9 @@ const weapon = (
 const ONE_HAND: ItemDef['slots'] = ['mainHand'];
 const LIGHT_HAND: ItemDef['slots'] = ['mainHand', 'offHand'];
 const RANGED: ItemDef['slots'] = ['ranged'];
+/** Метательное оружие можно держать и в слоте дальнего боя — для действия «Бросок» (`throw`). */
+const THROWN_LIGHT: ItemDef['slots'] = ['mainHand', 'offHand', 'ranged'];
+const THROWN: ItemDef['slots'] = ['mainHand', 'ranged'];
 
 export const items: ItemDef[] = [
   // ─── Оружие ───
@@ -77,6 +80,14 @@ export const items: ItemDef[] = [
     properties: ['finesse'],
     mastery: 'vex',
   }),
+  weapon('whip', ONE_HAND, 3, gp(2), {
+    category: 'martial',
+    range: 'melee',
+    damage: '1d4',
+    damageType: 'slashing',
+    properties: ['finesse', 'reach'],
+    mastery: 'slow',
+  }),
   weapon(
     'mace',
     ONE_HAND,
@@ -101,7 +112,7 @@ export const items: ItemDef[] = [
     },
     'quarterstaff',
   ),
-  weapon('dagger', LIGHT_HAND, 1, gp(2), {
+  weapon('dagger', THROWN_LIGHT, 1, gp(2), {
     category: 'simple',
     range: 'melee',
     damage: '1d4',
@@ -111,7 +122,7 @@ export const items: ItemDef[] = [
     rangeLong: { ft: 60 },
     mastery: 'nick',
   }),
-  weapon('javelin', ONE_HAND, 2, 50, {
+  weapon('javelin', THROWN, 2, 50, {
     category: 'simple',
     range: 'melee',
     damage: '1d6',
@@ -149,6 +160,17 @@ export const items: ItemDef[] = [
     rangeLong: { ft: 600 },
     ammo: 'arrow',
     mastery: 'slow',
+  }),
+  weapon('handCrossbow', RANGED, 3, gp(75), {
+    category: 'martial',
+    range: 'ranged',
+    damage: '1d6',
+    damageType: 'piercing',
+    properties: ['ammunition', 'light', 'loading'],
+    rangeNormal: { ft: 30 },
+    rangeLong: { ft: 120 },
+    ammo: 'bolt',
+    mastery: 'vex',
   }),
   weapon('lightCrossbow', RANGED, 5, gp(25), {
     category: 'simple',

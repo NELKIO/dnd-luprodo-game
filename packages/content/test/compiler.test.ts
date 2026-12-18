@@ -89,11 +89,12 @@ describe('t', () => {
 
 describe('validateBundle: ошибки ловятся', () => {
   it('несуществующая ссылка', () => {
+    let at = -1;
     const b = mutated((b) => {
-      b.creatures.bandit?.actions?.push('nope');
+      at = (b.creatures.bandit?.actions?.push('nope') ?? 0) - 1;
     });
     const err = validateBundle(b).errors.find((e) => e.code === 'unresolvedRef');
-    expect(err?.path).toBe('core-srd521/creatures/bandit/actions.4');
+    expect(err?.path).toBe(`core-srd521/creatures/bandit/actions.${at}`);
   });
 
   it('запись без source/license и нарушение схемы', () => {
@@ -118,6 +119,31 @@ describe('validateBundle: ошибки ловятся', () => {
     expect(c).toContain('locMismatch');
     expect(c).toContain('locParams');
     expect(c).toContain('locRichText');
+  });
+
+  it('нет перевода: путь ошибки указывает язык', () => {
+    const key = 'content.core-srd521.action.dash.name';
+    const b = mutated((b) => {
+      delete b.loc.ru[key];
+      delete b.loc.en[key];
+    });
+    const paths = validateBundle(b)
+      .errors.filter((e) => e.code === 'missingLoc')
+      .map((e) => e.path);
+    expect(paths.sort()).toEqual(['core-srd521/actions/dash/name@en', 'core-srd521/actions/dash/name@ru']);
+  });
+
+  it('{ ft } после сборки — ошибка unconvertedDistance', () => {
+    const b = mutated((b) => {
+      if (b.creatures.wolf) b.creatures.wolf.speed = { ft: 40 };
+      const fireBolt = b.actions.fireBolt;
+      if (fireBolt?.targeting.type === 'creature') fireBolt.targeting.range = { ft: 120 };
+    });
+    const errs = validateBundle(b).errors.filter((e) => e.code === 'unconvertedDistance');
+    expect(errs.map((e) => e.path).sort()).toEqual([
+      'core-srd521/actions/fireBolt/targeting.range',
+      'core-srd521/creatures/wolf/speed',
+    ]);
   });
 
   it('кости, порядок таблицы, лицензия пака', () => {

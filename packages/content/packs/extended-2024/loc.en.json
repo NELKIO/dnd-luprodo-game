@@ -19,7 +19,7 @@
   "content.extended-2024.feature.maneuverTripAttack.name": "Maneuver: Trip Attack",
   "content.extended-2024.feature.studentOfWar.desc": "Proficiency with one artisan’s tool and one more skill.",
   "content.extended-2024.feature.studentOfWar.name": "Student of War",
-  "content.extended-2024.feature.tavernBrawler.desc": "Your unarmed strikes hit harder, you can fight with improvised weapons, and a hit can push the target away.",
+  "content.extended-2024.feature.tavernBrawler.desc": "You are proficient with improvised weapons.",
   "content.extended-2024.feature.tavernBrawler.name": "Tavern Brawler",
   "content.extended-2024.reaction.precisionAttack.desc": "When your weapon attack misses, spend a [[resource:superiorityDice|superiority die]] and add it to the attack roll — it may turn into a hit. Does not use your reaction.",
   "content.extended-2024.reaction.precisionAttack.name": "Precision Attack",

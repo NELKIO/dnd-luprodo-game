@@ -1,6 +1,8 @@
 /**
  * Заклинания `core-srd521` (SRD 5.2.1): заговоры и заклинания 1–2 кругов среза этапа 0.
  * Toll the Dead нет в SRD 5.2.1 — он в паке `extended-2024`. Shield — реакция (`reactions.ts`).
+ * `upcast.perSlotAbove.damageDice` — кости основного эффекта: у лечащих заклинаний (Healing Word, Cure Wounds)
+ * это кости лечения, а не урона.
  */
 import type { ActionDef } from '@luprodo/rules';
 import { A, END_OF_MY_NEXT_TURN, SLOT, SPELL_MOD, START_OF_MY_NEXT_TURN } from './shared';

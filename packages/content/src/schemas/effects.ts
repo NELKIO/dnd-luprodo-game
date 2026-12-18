@@ -41,7 +41,12 @@ export const EffectSchema: z.ZodType<Effect> = z.lazy(() =>
       magical: z.boolean().optional(),
       crit: z.enum(['double', 'none']).optional(),
     }),
-    z.strictObject({ e: z.literal('heal'), to: SubjectSchema.optional(), amount: ValueExprSchema }),
+    z.strictObject({
+      e: z.literal('heal'),
+      to: SubjectSchema.optional(),
+      amount: ValueExprSchema,
+      upToPercentOfMax: z.number().positive().max(100).optional(),
+    }),
     z.strictObject({ e: z.literal('tempHp'), to: SubjectSchema.optional(), amount: ValueExprSchema }),
     z.strictObject({
       e: z.literal('applyStatus'),

@@ -4,18 +4,20 @@
  * Зависит от всех паков этапа 0 (подкласс Мастера боевых искусств и Убийцы — из `extended-2024`).
  */
 import type { CreatureTemplate, DialogueDef } from '@luprodo/rules';
-import { abilities, authoring, type ContentPack, ORIGINAL } from '../../src/pack';
+import { abilities, authoring, type ContentPack, ORIGINAL, SRD } from '../../src/pack';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
 import { trialCourtyard } from './maps/trialCourtyard';
 
 const PACK = 'campaign-stage0';
 const A = authoring(PACK, ORIGINAL);
+/** Именованные NPC на стат-блоках SRD 5.2.1 (Bandit Captain, Scout): происхождение — SRD, CC-BY-4.0 (в титрах). */
+const SRD_BLOCK = authoring(PACK, SRD);
 const gp = (n: number) => n * 100;
 
 /** Ячейки заклинателя 3-го уровня: 4 первого круга и 2 второго. */
 const CASTER_SLOTS = { spellSlot: { current: 6, max: 6, byLevel: [4, 2] } };
-const COMMON_ACTIONS = ['dash', 'disengage', 'dodge', 'help', 'hide', 'jump', 'drinkPotion'];
+const COMMON_ACTIONS = ['dash', 'disengage', 'dodge', 'help', 'hide', 'jump', 'drinkPotion', 'escapeGrapple'];
 
 const party: CreatureTemplate[] = [
   // Кайрен Ирсан: человек, Благородный (+2 Сил, +1 Хар); стандартный массив 15/14/13/12/10/8.
@@ -68,8 +70,9 @@ const party: CreatureTemplate[] = [
       superiorityDice: { current: 4, max: 4 },
       heroicInspiration: { current: 1, max: 1 },
     },
-    equipment: { body: 'chainMail', mainHand: 'longsword', offHand: 'shield' },
-    inventory: ['potionOfHealing', 'javelin', 'javelin'],
+    // Метательное копьё — в слоте дальнего боя (для «Броска»), второе — в сумке.
+    equipment: { body: 'chainMail', mainHand: 'longsword', offHand: 'shield', ranged: 'javelin' },
+    inventory: ['potionOfHealing', 'javelin'],
     modelKey: 'kairen-irsan',
     portrait: 'kairen-irsan',
   }),
@@ -88,7 +91,7 @@ const party: CreatureTemplate[] = [
     proficiencies: {
       saves: ['dex', 'int'],
       skills: { stealth: 2, sleightOfHand: 2, acrobatics: 1, deception: 1, perception: 1, insight: 1 },
-      weapons: ['simple', 'rapier', 'scimitar', 'shortsword'],
+      weapons: ['simple', 'rapier', 'scimitar', 'shortsword', 'whip', 'handCrossbow'],
       armor: ['light'],
     },
     spellcasting: { ability: 'cha' },
@@ -236,7 +239,7 @@ const npcs: CreatureTemplate[] = [
     portrait: 'horven-dol',
   }),
   // Корвин Гаст — главарь «отчисленных» по стат-блоку Bandit Captain; у него ключ от сундука испытания.
-  A.creature('corvinGast', {
+  SRD_BLOCK.creature('corvinGast', {
     kind: 'monster',
     size: 'medium',
     creatureType: 'humanoid',
@@ -252,15 +255,15 @@ const npcs: CreatureTemplate[] = [
       weapons: ['simple', 'martial'],
       armor: ['light'],
     },
-    actions: ['multiattack', 'meleeAttack', 'throw', 'dash', 'disengage'],
+    actions: ['multiattack', 'meleeAttack', 'throw', 'dash', 'disengage', 'escapeGrapple'],
     reactions: ['opportunityAttack', 'parry'],
-    equipment: { body: 'studdedLeather', mainHand: 'scimitar' },
-    inventory: ['chestKey', 'dagger'],
+    equipment: { body: 'studdedLeather', mainHand: 'scimitar', ranged: 'dagger' },
+    inventory: ['chestKey'],
     modelKey: 'corvin-gast',
     portrait: 'corvin-gast',
   }),
   // Лисса «Сорока» — разведчица по стат-блоку Scout, на галерее с длинным луком.
-  A.creature('lissaMagpie', {
+  SRD_BLOCK.creature('lissaMagpie', {
     kind: 'monster',
     size: 'medium',
     creatureType: 'humanoid',
@@ -276,7 +279,7 @@ const npcs: CreatureTemplate[] = [
       weapons: ['simple', 'martial'],
       armor: ['light'],
     },
-    actions: ['multiattackRanged', 'rangedAttack', 'meleeAttack', 'dash', 'disengage'],
+    actions: ['multiattackRanged', 'rangedAttack', 'meleeAttack', 'dash', 'disengage', 'escapeGrapple'],
     reactions: ['opportunityAttack'],
     equipment: { body: 'leatherArmor', mainHand: 'shortsword', ranged: 'longbow' },
     inventory: ['arrows'],
@@ -449,6 +452,7 @@ export const campaignStage0: ContentPack = {
     ],
   },
   // Безымянные противники среза — «отчисленные» и стражи оссуария: описания кампании вместо общих из SRD.
+  // Правится только поле `description`; запись остаётся стат-блоком SRD (SRD5.2.1 / CC-BY-4.0).
   patches: {
     creatures: {
       bandit: { description: 'content.campaign-stage0.creature.bandit.desc' },

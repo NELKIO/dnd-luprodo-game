@@ -3,7 +3,7 @@
  */
 import type { BackgroundDef, ClassDef, ClassLevel, Grant, ListDef, SpeciesDef, SubclassDef } from '@luprodo/rules';
 import type { WithProvenance } from '../../src/pack';
-import { A } from './shared';
+import { A, ROGUE_MARTIAL_WEAPONS } from './shared';
 
 /** Ячейки полного заклинателя: максимум каждого круга по таблице `fullCasterSlotsN` и уровню класса. */
 const fullCasterSlots = (classId: string): Grant[] =>
@@ -120,7 +120,9 @@ export const classes: ClassDef[] = [
     saves: ['dex', 'int'],
     proficiencies: {
       armor: ['light'],
-      weapons: ['simple', 'rapier', 'scimitar', 'shortsword'],
+      // 2024: простое оружие и воинское со свойством «фехтовальное» или «лёгкое». Владение сверяется по категории,
+      // виду или id оружия — поэтому воинские виды перечислены поимённо.
+      weapons: ['simple', ...ROGUE_MARTIAL_WEAPONS],
       tools: ['thievesTools'],
       skills: { choose: 4, from: 'rogueSkills' },
     },

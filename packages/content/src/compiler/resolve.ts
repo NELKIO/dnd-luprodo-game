@@ -61,8 +61,8 @@ export interface Collected {
   locKeys: { key: string; field: string }[];
 }
 
-/** Ресурсы ядра без записи `ResourceDef` (экономика хода). */
-export const BUILTIN_RESOURCES: ReadonlySet<string> = new Set(['reaction']);
+/** Встроенные ресурсы хода — без записи `ResourceDef` (`CombatState.turn`): реакция и действие (Action Surge). */
+export const BUILTIN_RESOURCES: ReadonlySet<string> = new Set(['reaction', 'action']);
 
 const BUILTIN_WEAPONS = new Set(['main', 'off', 'unarmed']);
 

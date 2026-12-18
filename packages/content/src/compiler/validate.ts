@@ -151,13 +151,41 @@ function checkLocKeys(ctx: Ctx, section: Section, id: string, rec: Record<string
     const owner = fieldOwner(ctx, section, id, rec, field);
     const path = contentPath(owner, section, id, field);
     for (const l of ctx.locales) {
-      if (!(key in ctx.b.loc[l])) ctx.d.error('missingLoc', path, `нет строки ${l} для ключа ${key}`);
+      if (!(key in ctx.b.loc[l])) ctx.d.error('missingLoc', `${path}@${l}`, `нет строки ${l} для ключа ${key}`);
     }
     const locPack = ctx.meta?.locOwners.get(key);
     if (owner && locPack && !PACK_DEPS[owner].includes(locPack)) {
       ctx.d.error('packDependency', path, `ключ ${key} принадлежит паку ${locPack}`);
     }
   }
+}
+
+/**
+ * `{ ft }`, оставшийся после сборки: компилятор переводит футы в метры, поэтому такой узел — признак бандла,
+ * собранного в обход `compileBundle` или испорченного после сборки (схема принимает обе формы расстояния).
+ */
+function checkUnconvertedDistances(ctx: Ctx, section: Section, id: string, rec: Record<string, unknown>): void {
+  const walk = (v: unknown, field: string): void => {
+    if (Array.isArray(v)) {
+      v.forEach((x, i) => {
+        walk(x, field ? `${field}.${i}` : String(i));
+      });
+      return;
+    }
+    if (v === null || typeof v !== 'object') return;
+    const o = v as Record<string, unknown>;
+    const keys = Object.keys(o);
+    if (keys.length === 1 && keys[0] === 'ft' && typeof o.ft === 'number') {
+      ctx.d.error(
+        'unconvertedDistance',
+        contentPath(recPack(rec), section, id, field),
+        `расстояние ${o.ft} фт не переведено в метры`,
+      );
+      return;
+    }
+    for (const k of keys) walk(o[k], field ? `${field}.${k}` : k);
+  };
+  walk(rec, '');
 }
 
 // ─── Разделы ────────────────────────────────────────────────────────────────
@@ -644,6 +672,7 @@ export function validateBundle(b: ContentBundle): ValidationResult {
       for (const ref of col.refs) checkRef(ctx, section, id, rec, ref);
       checkDice(ctx, section, id, rec, col);
       checkLocKeys(ctx, section, id, rec, col);
+      checkUnconvertedDistances(ctx, section, id, rec);
     }
   }
 

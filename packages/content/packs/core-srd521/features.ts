@@ -71,9 +71,10 @@ export const features: FeatureDef[] = [
       {
         on: 'healed',
         as: 'actor',
+        // Срабатывает только на лечение заклинанием 1+ круга; собственное лечение черты — не действие-заклинание,
+        // поэтому повторно её не запускает (лимит за ход не нужен).
         if: { p: 'action', isSpell: true, spellLevelMin: 1 },
         do: [{ e: 'heal', to: 'target', amount: { sum: [2, { table: 'slotLevel', by: 'slotLevel' }] } }],
-        limit: { per: 'turn', count: 1 },
       },
     ],
   }),

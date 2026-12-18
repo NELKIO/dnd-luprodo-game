@@ -1,5 +1,6 @@
 /**
  * Диагностика компилятора контента. `path` — `pack/раздел/id/поле` (`core-srd521/actions/fireBolt/outcomes.onHit.0`);
+ * нет строки для ключа поля — тот же путь с языком: `core-srd521/actions/dash/name@en`;
  * для строк локализации — `pack/loc.<locale>/<ключ>`.
  */
 import type { ContentBundle, PackId } from '@luprodo/rules';

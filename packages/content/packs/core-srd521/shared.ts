@@ -15,6 +15,9 @@ export const WEAPON_DAMAGE: Effect = {
 
 export const SPELL_MOD = { abilityMod: 'spellcasting' } as const;
 
+/** Воинское оружие плута 2024 — со свойством «фехтовальное» или «лёгкое» (все такие виды SRD 5.2.1). */
+export const ROGUE_MARTIAL_WEAPONS = ['rapier', 'scimitar', 'shortsword', 'whip', 'handCrossbow'];
+
 /** Ячейка выбранного круга (не ниже круга заклинания). */
 export const SLOT: NonNullable<ActionDef['costs']> = [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }];
 
