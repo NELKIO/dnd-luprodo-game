@@ -1,0 +1,59 @@
+{
+ "portraits/painted": [
+  {
+   "key": "kairen-irsan",
+   "file": "portraits/painted/kairen-irsan.webp"
+  },
+  {
+   "key": "ilvera-tess",
+   "file": "portraits/painted/ilvera-tess.webp"
+  },
+  {
+   "key": "tamir-vale",
+   "file": "portraits/painted/tamir-vale.webp"
+  },
+  {
+   "key": "pim-okar",
+   "file": "portraits/painted/pim-okar.webp"
+  },
+  {
+   "key": "corvin-gast",
+   "file": "portraits/painted/corvin-gast.webp"
+  },
+  {
+   "key": "bandit",
+   "file": "portraits/painted/bandit.webp"
+  },
+  {
+   "key": "wolf",
+   "file": "portraits/painted/wolf.webp"
+  }
+ ],
+ "portraits/manhwa": [
+  {
+   "key": "corvin-gast",
+   "file": "portraits/manhwa/corvin-gast.webp"
+  },
+  {
+   "key": "ilvera-tess",
+   "file": "portraits/manhwa/ilvera-tess.webp"
+  },
+  {
+   "key": "wolf",
+   "file": "portraits/manhwa/wolf.webp"
+  }
+ ],
+ "standees": [
+  {
+   "key": "ilvera-tess",
+   "file": "standees/ilvera-tess.webp"
+  }
+ ],
+ "panels": [],
+ "icons": [
+  {
+   "key": "action-surge",
+   "file": "icons/icon-action-surge.webp"
+  }
+ ]
+}
