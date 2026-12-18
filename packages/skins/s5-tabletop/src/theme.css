@@ -1,0 +1,19 @@
+/*
+ * S5 «Настольная диорама» — небольшие правки поверх раскладки tabletop (@luprodo/ui): мир виден сквозь HUD
+ * (полупрозрачная кожа нижней панели), тёплая виньетка «лампы над столом», врезка лотка для костей.
+ */
+.lp-ui--tabletop {
+  --ui-bg: rgba(38, 24, 15, 0.86);
+}
+
+/* Виньетка: края стола уходят в полумрак комнаты (поверх мира, под HUD). */
+.s5-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 46%, rgba(0, 0, 0, 0) 58%, rgba(12, 6, 2, 0.5) 100%);
+}
+
+.s5-dice-inset {
+  background: transparent;
+}
