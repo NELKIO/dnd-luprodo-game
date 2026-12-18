@@ -3,6 +3,7 @@ import type { CompiledMap, Vec3 } from '../../src';
 import { compileMap, findPath, pathCost } from '../../src';
 import {
   brush,
+  exactClearance,
   FLOOR,
   ladderDef,
   makeMapDef,
@@ -89,6 +90,66 @@ describe('findPath', () => {
     expect(back?.length).toBeCloseTo(path.length, 6);
   });
 
+  it('приставная лестница доступна существу с радиусом (низ лестницы у уступа не закрыт)', () => {
+    const m = compileMap(ladderDef);
+    for (const radius of [0.5, 0.75]) {
+      const up = findPath(m, v(6, 0, 5.25), v(10, 3, 5.25), { radius });
+      const down = findPath(m, v(10, 3, 5.25), v(6, 0, 5.25), { radius });
+      expect(up, `вверх, radius ${radius}`).not.toBeNull();
+      expect(down, `вниз, radius ${radius}`).not.toBeNull();
+      expect(up?.points.some((p) => p.x === 7.75 && p.z === 5.25 && p.y === 0)).toBe(true);
+      expect(down?.points.some((p) => p.x === 8.25 && p.z === 5.25 && p.y === 3)).toBe(true);
+    }
+    // но стены и край карты у концов лестницы по-прежнему действуют: у самого края места нет
+    const edge = compileMap(
+      makeMapDef({
+        brushes: [FLOOR, brush('p', 'platform', v(0, 0, 6), v(12, 3, 12))],
+        climbLinks: [{ from: v(0.25, 0, 5.75), to: v(0.25, 3, 6.25), kind: 'ladder' }],
+      }),
+    );
+    expect(findPath(edge, v(6, 0, 3), v(6, 3, 9), { radius: 0.5 })).toBeNull();
+    expect(findPath(edge, v(6, 0, 3), v(6, 3, 9))).not.toBeNull();
+  });
+
+  it('A*: нельзя пройти по диагонали между двумя закрытыми ортогональными клетками', () => {
+    // две стены смыкаются только углом в точке (6, 6)
+    const m = compileMap(
+      makeMapDef({
+        brushes: [FLOOR, brush('a', 'wall', v(0, 0, 6), v(6, 3, 6.5)), brush('b', 'wall', v(6, 0, 5.5), v(12, 3, 6))],
+      }),
+    );
+    expect(findPath(m, v(3, 0, 3), v(9, 0, 9))).toBeNull();
+    expect(findPath(m, v(5.75, 0, 5.75), v(6.25, 0, 6.25))).toBeNull();
+  });
+
+  it('сглаживание: прямая через общий угол двух закрытых клеток запрещена', () => {
+    const m = compileMap(
+      makeMapDef({
+        brushes: [
+          FLOOR,
+          brush('p1', 'pillar', v(5.5, 0, 6), v(6, 3, 6.5)),
+          brush('p2', 'pillar', v(6, 0, 5.5), v(6.5, 3, 6)),
+        ],
+      }),
+    );
+    const from = v(4.25, 0, 4.25);
+    const to = v(7.75, 0, 7.75);
+    const path = findPath(m, from, to);
+    expect(path).not.toBeNull();
+    if (!path) return;
+    expect(path.points.length).toBeGreaterThanOrEqual(3);
+    expect(path.length).toBeGreaterThan(Math.hypot(3.5, 3.5) + 0.1);
+    for (let k = 0; k + 1 < path.points.length; k++) {
+      const a = path.points[k] as Vec3;
+      const b = path.points[k + 1] as Vec3;
+      // отрезок не проходит через угол (6, 6): расстояние от угла до отрезка > 0
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const t = Math.min(1, Math.max(0, ((6 - a.x) * dx + (6 - a.z) * dz) / (dx * dx + dz * dz)));
+      expect(Math.hypot(a.x + dx * t - 6, a.z + dz * t - 6)).toBeGreaterThan(1e-6);
+    }
+  });
+
   it('недостижимая точка (внутри стены) → null; вне карты → null', () => {
     expect(findPath(map, v(1, 0, 1), v(6, 0, 10.25))).toBeNull();
     expect(findPath(map, v(1, 0, 1), v(2.5, 0, 6.5))).toBeNull();
@@ -111,19 +172,35 @@ describe('findPath', () => {
     expect(findPath(m, v(5.5, 0, 3), v(5.5, 0, 9), { radius: 0.6 })).toBeNull();
   });
 
-  it('radius: путь держится от колонны дальше, чем без радиуса', () => {
+  it('radius: путь держится от колонны дальше, чем без радиуса, и не ближе radius по всей ломаной', () => {
     const from = v(2.4, 0, 4.4);
     const to = v(2.6, 0, 8.6);
     const thin = findPath(map, from, to);
     const fat = findPath(map, from, to, { radius: 0.5 });
     expect(thin && fat).toBeTruthy();
     if (!thin || !fat) return;
-    const clearance = (pts: Vec3[]) =>
-      Math.min(
-        ...samplePolyline(pts).map((p) => Math.hypot(Math.max(2 - p.x, 0, p.x - 3), Math.max(6 - p.z, 0, p.z - 7))),
-      );
-    expect(clearance(fat.points)).toBeGreaterThan(clearance(thin.points));
-    expect(clearance(fat.points)).toBeGreaterThan(0.3);
+    expect(exactClearance(map, fat.points)).toBeGreaterThan(exactClearance(map, thin.points));
+    expect(exactClearance(map, fat.points)).toBeGreaterThanOrEqual(0.5 - 1e-6);
+  });
+
+  it('radius: сглаживание не срезает ближе radius к стенам/колоннам/краю (перебор пар и радиусов)', () => {
+    const spots: Vec3[] = [];
+    for (let x = 1.1; x < 8; x += 0.7) for (let z = 3.6; z < 9.6; z += 0.7) spots.push(v(x, 0, z));
+    let checked = 0;
+    for (const radius of [0.25, 0.5, 0.75]) {
+      // концы — заведомо свободные точки (с запасом на полдиагонали клетки)
+      const free = spots.filter((p) => exactClearance(map, [p]) >= radius + 0.36);
+      for (const a of free) {
+        for (const b of free) {
+          const path = findPath(map, a, b, { radius });
+          if (!path) continue;
+          checked++;
+          const gap = exactClearance(map, path.points);
+          if (gap < radius - 1e-6) expect({ radius, a, b, gap }).toBeNull();
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
   });
 
   it('blockedBy: существо в проёме перекрывает путь; в стороне — не мешает', () => {

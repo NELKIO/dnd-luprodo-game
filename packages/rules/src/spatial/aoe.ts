@@ -24,7 +24,7 @@ const DEFAULT_LINE_WIDTH = 1.5;
 
 function unit(v: Vec3 | undefined): Vec3 | undefined {
   if (!v) return undefined;
-  const l = Math.hypot(v.x, v.y, v.z);
+  const l = Math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
   return l > EPS ? { x: v.x / l, y: v.y / l, z: v.z / l } : undefined;
 }
 
@@ -42,10 +42,10 @@ export function inArea(
   switch (shape) {
     case 'sphere':
     case 'emanation':
-      return Math.hypot(dx, dy, dz) <= size + EPS;
+      return Math.sqrt(dx * dx + dy * dy + dz * dz) <= size + EPS;
 
     case 'cylinder':
-      return Math.hypot(dx, dz) <= size + EPS && dy >= -EPS && (width === undefined || dy <= width + EPS);
+      return Math.sqrt(dx * dx + dz * dz) <= size + EPS && dy >= -EPS && (width === undefined || dy <= width + EPS);
 
     case 'cone': {
       const f = unit(dir);
@@ -63,7 +63,7 @@ export function inArea(
       const t = dx * f.x + dy * f.y + dz * f.z;
       if (t < -EPS || t > size + EPS) return false;
       // базис сечения: r — горизонталь поперёк, u = f × r
-      const hl = Math.hypot(f.x, f.z);
+      const hl = Math.sqrt(f.x * f.x + f.z * f.z);
       const rx = hl > EPS ? f.z / hl : 1;
       const rz = hl > EPS ? -f.x / hl : 0;
       const ux = f.y * rz;
@@ -76,7 +76,7 @@ export function inArea(
 
     case 'cube': {
       const half = size / 2;
-      const hl = dir ? Math.hypot(dir.x, dir.z) : 0;
+      const hl = dir ? Math.sqrt(dir.x * dir.x + dir.z * dir.z) : 0;
       if (!dir || hl <= EPS) {
         return Math.abs(dx) <= half + EPS && Math.abs(dy) <= half + EPS && Math.abs(dz) <= half + EPS;
       }

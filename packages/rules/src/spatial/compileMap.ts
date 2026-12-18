@@ -5,14 +5,18 @@
  * - Клетка `i = row * cols + col`, `col = ⌊x / cell⌋` (ось X), `row = ⌊z / cell⌋` (ось Z). Центр клетки — `(col + ½)·cell`.
  * - Поверхности (`floor | platform | block | rubble | ramp | stairs`) берутся по **центру** клетки, побеждает самая высокая.
  *   Клетка без поверхностей — земля на `y = 0`.
- * - `ramp`/`stairs`: поверхность поднимается линейно от `min.y` до `max.y` в направлении `rotY`
- *   (как `facing` из контрактов §2: 0 → +Z, 90 → +X, 180 → −Z, 270 → −X).
+ * - `ramp`/`stairs`: поверхность поднимается линейно от `min.y` до `max.y` в направлении `rotY` браша.
+ *   `rotY` браша — в **градусах** (0 | 90 | 180 | 270, приводится по модулю 360; иное — ошибка данных):
+ *   0 → +Z, 90 → +X, 180 → −Z, 270 → −X — та же ориентация, что у `facing` (контракты §2), но `facing`
+ *   и `rotY` пропов — в **радианах** (0 → +Z, π/2 → +X).
  * - Препятствия (`wall | pillar`, пропы с `blocks`) закрывают каждую клетку, которую **пересекают** (даже тонкая стена).
  *   Препятствие, целиком утопленное под поверхностью клетки (опора под галереей), ходьбе не мешает.
  * - Блокеры LOS: все браши выше уровня земли (`max.y > 0,05`), кроме `ramp`/`stairs`, которые режутся на ступени
  *   по 0,5 м (верх ступени — поверхность у её нижнего края). У брашей `cover: 'full'` — степень решает геометрия лучей.
- *   Пропы: `blocks` — локальный бокс относительно `pos`, повёрнутый на `rotY` (радианы); `cover` — **потолок**
+ *   Пропы: `blocks` — локальный бокс относительно `pos`, повёрнутый на `rotY` пропа (радианы); `cover` — **потолок**
  *   укрытия от этого блокера (бочка не даёт больше половинного). Открытая дверь/ворота и разрушенный проп — не блокеры.
+ * - Детерминизм между JS-движками: только `+ − × ÷` и квадратный корень (IEEE-точные); hypot, sin, cos
+ *   стандартом не зафиксированы до бита и могут различаться. Единственное исключение — поворот пропа на угол, не кратный 90° (см. `rightAngleSinCos`).
  */
 import type { Vec3 } from '../types/core';
 import type { CompiledMap, CoverLevel, MapBrush, MapDef, MapProp } from '../types/map';
@@ -68,8 +72,20 @@ export interface MapMeta {
   /** Исходящие рёбра-связи по клетке (только для клеток с `hasLink`). */
   linksFrom: Map<number, LinkEdge[]>;
   hasLink: Uint8Array;
-  /** Маски «нельзя войти» по радиусу существа (A3 `nav`). */
-  blockedByRadius: Map<number, Uint8Array>;
+  /** 1 — клетка является концом `climbLinks` (на неё не действует правило уступа для радиуса). */
+  linkEnd: Uint8Array;
+  /** Данные зазора по радиусу существа (A3 `nav`), кэш. */
+  clearance: Map<number, ClearanceData>;
+}
+
+/** Зазор для радиуса существа (заполняет `nav`). */
+export interface ClearanceData {
+  /** 1 — войти нельзя: диск радиуса с центром в центре клетки задевает препятствие. */
+  blocked: Uint8Array;
+  /** 1 — любая точка клетки дальше радиуса от препятствий (точную проверку отрезка можно пропустить). */
+  safe: Uint8Array;
+  /** Смещения (dc, dr) клеток, чей квадрат ближе радиуса к квадрату клетки, парами. */
+  near: Int32Array;
 }
 
 const metaCache = new WeakMap<CompiledMap, MapMeta>();
@@ -78,10 +94,18 @@ export function isRampKind(kind: MapBrush['kind']): boolean {
   return kind === 'ramp' || kind === 'stairs';
 }
 
+/** Направление подъёма рампы/лестницы: `rotY` (градусы) по модулю 360; не кратный 90° — ошибка данных. */
+export function rampDirection(b: MapBrush): 0 | 90 | 180 | 270 {
+  const raw: number = b.rotY ?? 0;
+  const deg = ((raw % 360) + 360) % 360;
+  if (deg === 0 || deg === 90 || deg === 180 || deg === 270) return deg;
+  throw new Error(`rules.error.rampRotY: ${b.id} ${raw}`);
+}
+
 /** Доля подъёма рампы в точке (0 — нижний край, 1 — верхний). */
 function rampT(b: MapBrush, x: number, z: number): number {
   let t: number;
-  switch (b.rotY ?? 0) {
+  switch (rampDirection(b)) {
     case 90:
       t = (x - b.min.x) / (b.max.x - b.min.x);
       break;
@@ -126,10 +150,29 @@ function propIsPassable(p: MapProp): boolean {
   return p.state?.open === true && /door|gate/.test(p.kind);
 }
 
-/** Мировой AABB локального бокса пропа (поворот `rotY` в радианах, как `facing`). */
+const HALF_PI = Math.PI / 2;
+/** cos/sin для углов, кратных 90° (с допуском 1e-9 рад). */
+const RIGHT_ANGLES: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+  [0, -1],
+];
+
+/**
+ * cos и sin угла `rad`: для кратных 90° — точные 0/±1 (одинаково на всех движках, без хвостов вроде 6e-17).
+ * Для прочих углов — cos/sin из `Math`: их результат не стандартизован до бита, поэтому пропы, повёрнутые
+ * не на кратный 90° угол, могут давать различия в последних битах на разных движках.
+ */
+function rightAngleSinCos(rad: number): readonly [number, number] {
+  const k = Math.round(rad / HALF_PI);
+  if (Math.abs(rad - k * HALF_PI) < 1e-9) return RIGHT_ANGLES[((k % 4) + 4) % 4] as readonly [number, number];
+  return [Math.cos(rad), Math.sin(rad)];
+}
+
+/** Мировой AABB локального бокса пропа (поворот `rotY` пропа в радианах, как `facing`). */
 function propBox(p: MapProp, box: { min: Vec3; max: Vec3 }): { min: Vec3; max: Vec3 } {
-  const c = Math.cos(p.rotY);
-  const s = Math.sin(p.rotY);
+  const [c, s] = rightAngleSinCos(p.rotY);
   let x0 = Number.POSITIVE_INFINITY;
   let x1 = Number.NEGATIVE_INFINITY;
   let z0 = Number.POSITIVE_INFINITY;
@@ -159,7 +202,18 @@ interface Raster {
   difficult: Uint8Array;
 }
 
+function validate(def: MapDef): void {
+  const cell: number = def.cell;
+  if (!Number.isFinite(cell) || cell <= 0) throw new Error(`rules.error.mapCell: ${def.id} ${cell}`);
+  const { w, d } = def.size;
+  if (!Number.isFinite(w) || !Number.isFinite(d) || w <= 0 || d <= 0) {
+    throw new Error(`rules.error.mapSize: ${def.id} ${w}×${d}`);
+  }
+  for (const b of def.brushes) if (isRampKind(b.kind)) rampDirection(b);
+}
+
 function rasterize(def: MapDef): Raster {
+  validate(def);
   const cell = def.cell;
   const cols = Math.max(1, Math.round(def.size.w / cell));
   const rows = Math.max(1, Math.round(def.size.d / cell));
@@ -221,7 +275,7 @@ function rasterize(def: MapDef): Raster {
 }
 
 function rampSlices(b: MapBrush, cell: number): { min: Vec3; max: Vec3 }[] {
-  const rot = b.rotY ?? 0;
+  const rot = rampDirection(b);
   const alongX = rot === 90 || rot === 270;
   const len = alongX ? b.max.x - b.min.x : b.max.z - b.min.z;
   const rise = b.max.y - b.min.y;
@@ -304,7 +358,8 @@ function buildLinks(map: CompiledMap, meta: Pick<MapMeta, 'rampOf' | 'cell'>): L
     const ddx = Math.abs(ca.x - cb.x);
     const ddz = Math.abs(ca.z - cb.z);
     const octile = Math.max(ddx, ddz) + (Math.SQRT2 - 1) * Math.min(ddx, ddz);
-    const cost = Math.max(factor * Math.hypot(ddx, ddz, ha - hb), octile);
+    const dh = ha - hb;
+    const cost = Math.max(factor * Math.sqrt(ddx * ddx + ddz * ddz + dh * dh), octile);
     const yOf = (i: number, x: number, z: number) => {
       const r = meta.rampOf[i] as number;
       return r >= 0 ? rampY(map.def.brushes[r] as MapBrush, x, z) : (map.height[i] as number);
@@ -322,13 +377,16 @@ function makeMeta(map: CompiledMap, rampOf: Int32Array, difficult: Uint8Array): 
   const links = buildLinks(map, base);
   const linksFrom = new Map<number, LinkEdge[]>();
   const hasLink = new Uint8Array(map.cols * map.rows);
+  const linkEnd = new Uint8Array(map.cols * map.rows);
   for (const e of links) {
     const list = linksFrom.get(e.fromCell);
     if (list) list.push(e);
     else linksFrom.set(e.fromCell, [e]);
     hasLink[e.fromCell] = 1;
+    linkEnd[e.fromCell] = 1;
+    linkEnd[e.toCell] = 1;
   }
-  return { ...base, difficult, links, linksFrom, hasLink, blockedByRadius: new Map() };
+  return { ...base, difficult, links, linksFrom, hasLink, linkEnd, clearance: new Map() };
 }
 
 /** Производные данные карты; для карт, собранных не через `compileMap` (или копий `{ ...map }`), считаются лениво. */

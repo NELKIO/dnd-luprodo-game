@@ -76,18 +76,28 @@ describe('coverBetween (5 лучей: центр + 4 угла силуэта ц�
     expect(coverBetween(map, v(6, 0, 9.75), v(3.25, 0, 9.75))).toBe('none');
   });
 
-  it('если LOS нет, укрытие не меньше half; full ⇒ нет LOS', () => {
-    const pairs = [
-      [v(6.5, 0, 3.75), v(6.5, 0, 7.5)],
-      [v(6.9, 0, 3.75), v(6.9, 0, 7.75)],
-      [v(7.25, 0, 3.75), v(7.25, 0, 7.75)],
-      [v(6, 0, 8.25), v(6, 0, 11.5)],
-      [v(7.25, 0, 4.25), v(11, 3, 4.25)],
+  it('LOS ⇔ укрытие не полное (2024: цель нельзя выбрать только за полным укрытием) — в обе стороны', () => {
+    // Фиксированный набор с заранее известным укрытием: и закрытые, и открытые случаи.
+    const cases = [
+      [v(6.5, 0, 3.75), v(6.5, 0, 7.5), 'full'], // целиком за колонной B
+      [v(6, 0, 8.25), v(6, 0, 11.5), 'full'], // стена
+      [v(7.25, 0, 4.25), v(11, 3, 4.25), 'full'], // глубоко на платформе, из-под края
+      [v(6.9, 0, 3.75), v(6.9, 0, 7.75), 'threeQuarters'], // центр закрыт, но край виден
+      [v(7.25, 0, 3.75), v(7.25, 0, 7.75), 'half'],
+      [v(2.25, 0, 4.25), v(4.75, 0, 4.25), 'none'],
+      [v(0.25, 0, 4.25), v(11, 3, 4.25), 'half'], // издалека край платформы прячет только ноги
     ] as const;
-    for (const [a, b] of pairs) {
-      const cover = coverBetween(map, a, b);
-      if (!hasLineOfSight(map, a, b)) expect(cover).not.toBe('none');
-      if (cover === 'full') expect(hasLineOfSight(map, a, b)).toBe(false);
+    for (const [a, b, expected] of cases) {
+      expect(coverBetween(map, a, b), `${JSON.stringify(a)} → ${JSON.stringify(b)}`).toBe(expected);
+      expect(hasLineOfSight(map, a, b)).toBe(expected !== 'full');
+      // и обратное направление (укрытие может отличаться, равносильность — нет)
+      expect(hasLineOfSight(map, b, a)).toBe(coverBetween(map, b, a) !== 'full');
     }
+    expect(cases.some(([, , c]) => c === 'full')).toBe(true);
+    expect(cases.some(([, , c]) => c !== 'full' && c !== 'none')).toBe(true);
+  });
+
+  it('центр цели закрыт, но край виден — LOS есть (можно выбрать целью, укрытие threeQuarters)', () => {
+    expect(hasLineOfSight(map, v(6.9, 0, 3.75), v(6.9, 0, 7.75))).toBe(true);
   });
 });

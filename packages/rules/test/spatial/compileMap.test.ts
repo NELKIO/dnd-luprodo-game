@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { CompiledMap, MapProp } from '../../src';
+import type { CompiledMap, MapBrush, MapDef, MapProp } from '../../src';
 import { compileMap, groundHeightAt, isDifficultTerrain } from '../../src';
-import { brush, makeMapDef, miniMapDef, v } from '../fixtures/miniMap';
+import { brush, FLOOR, makeMapDef, miniMapDef, v } from '../fixtures/miniMap';
 
 function cellOf(map: CompiledMap, x: number, z: number): number {
   return Math.floor(z / 0.5) * map.cols + Math.floor(x / 0.5);
@@ -143,5 +143,105 @@ describe('compileMap', () => {
     expect(Array.from(a.height)).toEqual(Array.from(b.height));
     expect(Array.from(a.walkable)).toEqual(Array.from(b.walkable));
     expect(a.blockers).toEqual(b.blockers);
+  });
+});
+
+describe('compileMap: направление рамп/лестниц (rotY браша — градусы)', () => {
+  /** Лестница 0 → 2 м длиной 4 м: вдоль X (x 2..6, z 2..4) или вдоль Z (x 2..4, z 2..6). */
+  const stairsMap = (rotY: number, alongX: boolean) =>
+    compileMap(
+      makeMapDef({
+        brushes: [
+          FLOOR,
+          brush('s', 'stairs', v(2, 0, 2), alongX ? v(6, 2, 4) : v(4, 2, 6), { rotY: rotY as MapBrush['rotY'] }),
+        ],
+      }),
+    );
+
+  it('180 → подъём к −Z, 270 → к −X', () => {
+    const s180 = stairsMap(180, false);
+    expect(groundHeightAt(s180, 3, 2.25)).toBeCloseTo(1.875, 9);
+    expect(groundHeightAt(s180, 3, 5.75)).toBeCloseTo(0.125, 9);
+    const s270 = stairsMap(270, true);
+    expect(groundHeightAt(s270, 2.25, 3)).toBeCloseTo(1.875, 9);
+    expect(groundHeightAt(s270, 5.75, 3)).toBeCloseTo(0.125, 9);
+  });
+
+  it('нормализация по модулю 360: −90 ≡ 270, 450 ≡ 90, −180 ≡ 180', () => {
+    const same = (a: CompiledMap, b: CompiledMap) => {
+      expect(Array.from(a.height)).toEqual(Array.from(b.height));
+      expect(a.blockers).toEqual(b.blockers);
+      expect(groundHeightAt(a, 2.9, 3.1)).toBe(groundHeightAt(b, 2.9, 3.1));
+    };
+    same(stairsMap(-90, true), stairsMap(270, true));
+    same(stairsMap(450, true), stairsMap(90, true));
+    same(stairsMap(-180, false), stairsMap(180, false));
+  });
+
+  it('угол не кратен 90° — ошибка данных', () => {
+    expect(() => stairsMap(45, true)).toThrow(/rules\.error\.rampRotY/);
+    expect(() => stairsMap(Number.NaN, true)).toThrow(/rules\.error\.rampRotY/);
+  });
+
+  it('ступени-блокеры согласованы с поверхностью при любом rotY', () => {
+    const cases: [number, boolean][] = [
+      [0, false],
+      [90, true],
+      [180, false],
+      [270, true],
+      [-90, true],
+    ];
+    for (const [rot, alongX] of cases) {
+      const m = stairsMap(rot, alongX);
+      expect(m.blockers, `rotY ${rot}`).toHaveLength(7);
+      for (const s of m.blockers) {
+        const e = 1e-3;
+        const corners = [
+          groundHeightAt(m, s.min.x + e, s.min.z + e),
+          groundHeightAt(m, s.max.x - e, s.min.z + e),
+          groundHeightAt(m, s.min.x + e, s.max.z - e),
+          groundHeightAt(m, s.max.x - e, s.max.z - e),
+        ];
+        // верх ступени = поверхность у её нижнего края (минимум по площадке)
+        expect(Math.min(...corners), `rotY ${rot}`).toBeCloseTo(s.max.y, 2);
+      }
+    }
+  });
+});
+
+describe('compileMap: точность и проверка входа', () => {
+  it('поворот пропа на угол, кратный 90°, даёт точные границы (без хвостов sin/cos)', () => {
+    const prop = (id: string, rotY: number): MapProp => ({
+      id,
+      kind: 'crate',
+      pos: v(0, 0, 0),
+      rotY,
+      blocks: { min: v(-1, 0, -0.25), max: v(1, 0.5, 0.25) },
+    });
+    const m = compileMap(
+      makeMapDef({
+        props: [prop('q', Math.PI / 2), prop('h', Math.PI), prop('n', -Math.PI / 2), prop('t', (3 * Math.PI) / 2)],
+      }),
+    );
+    const box = (id: string) => {
+      const b = m.blockers.find((x) => x.propId === id);
+      return b && [b.min.x, b.min.z, b.max.x, b.max.z];
+    };
+    expect(box('q')).toEqual([-0.25, -1, 0.25, 1]);
+    expect(box('h')).toEqual([-1, -0.25, 1, 0.25]);
+    expect(box('n')).toEqual([-0.25, -1, 0.25, 1]);
+    expect(box('t')).toEqual([-0.25, -1, 0.25, 1]);
+  });
+
+  it('некорректный шаг сетки или размер карты — ошибка', () => {
+    for (const cell of [0, -0.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => compileMap({ ...miniMapDef, cell } as unknown as MapDef)).toThrow(/rules\.error\.mapCell/);
+    }
+    for (const size of [
+      { w: Number.NaN, d: 12 },
+      { w: 12, d: Number.POSITIVE_INFINITY },
+    ]) {
+      expect(() => compileMap({ ...miniMapDef, size })).toThrow(/rules\.error\.mapSize/);
+    }
   });
 });

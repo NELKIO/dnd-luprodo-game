@@ -1,4 +1,4 @@
-import type { MapBrush, MapDef, Vec3 } from '../../src';
+import type { CompiledMap, MapBrush, MapDef, Vec3 } from '../../src';
 
 /**
  * Мини-карта 12×12 м (сетка 0,5 м → 24×24 клетки).
@@ -84,4 +84,61 @@ export function polylineLength2d(points: Vec3[]): number {
     s += Math.hypot(b.x - a.x, b.z - a.z);
   }
   return s;
+}
+
+/** Точное расстояние от отрезка a→b до прямоугольника [x0, x1] × [z0, z1] в плоскости XZ. */
+export function segmentRectDistance(a: Vec3, b: Vec3, x0: number, z0: number, x1: number, z1: number): number {
+  const toRect = (px: number, pz: number) => Math.hypot(Math.max(x0 - px, 0, px - x1), Math.max(z0 - pz, 0, pz - z1));
+  const toSeg = (px: number, pz: number) => {
+    const dx = b.x - a.x;
+    const dz = b.z - a.z;
+    const l2 = dx * dx + dz * dz;
+    const t = l2 > 0 ? Math.min(1, Math.max(0, ((px - a.x) * dx + (pz - a.z) * dz) / l2)) : 0;
+    return Math.hypot(a.x + dx * t - px, a.z + dz * t - pz);
+  };
+  // пересечение отрезка с прямоугольником (отсечение по слоям) → расстояние 0
+  let t0 = 0;
+  let t1 = 1;
+  for (const [p, d, lo, hi] of [
+    [a.x, b.x - a.x, x0, x1],
+    [a.z, b.z - a.z, z0, z1],
+  ] as const) {
+    if (d === 0) {
+      if (p < lo || p > hi) t1 = -1;
+    } else {
+      const ta = (lo - p) / d;
+      const tb = (hi - p) / d;
+      t0 = Math.max(t0, Math.min(ta, tb));
+      t1 = Math.min(t1, Math.max(ta, tb));
+    }
+  }
+  if (t0 <= t1) return 0;
+  return Math.min(toRect(a.x, a.z), toRect(b.x, b.z), toSeg(x0, z0), toSeg(x1, z0), toSeg(x0, z1), toSeg(x1, z1));
+}
+
+/** Наименьший зазор ломаной до непроходимых клеток и края карты (точно, по отрезкам). */
+export function exactClearance(map: CompiledMap, points: Vec3[]): number {
+  const cell = map.def.cell;
+  const w = map.cols * cell;
+  const d = map.rows * cell;
+  const rects: [number, number, number, number][] = [
+    [-1e3, -1e3, 0, 1e3],
+    [w, -1e3, w + 1e3, 1e3],
+    [-1e3, -1e3, 1e3, 0],
+    [-1e3, d, 1e3, d + 1e3],
+  ];
+  for (let i = 0; i < map.cols * map.rows; i++) {
+    if (map.walkable[i] === 1) continue;
+    const c = i % map.cols;
+    const r = Math.floor(i / map.cols);
+    rects.push([c * cell, r * cell, (c + 1) * cell, (r + 1) * cell]);
+  }
+  const segs = points.length === 1 ? [[points[0], points[0]]] : points.slice(1).map((p, k) => [points[k], p]);
+  let best = Number.POSITIVE_INFINITY;
+  for (const [a, b] of segs) {
+    for (const [x0, z0, x1, z1] of rects) {
+      best = Math.min(best, segmentRectDistance(a as Vec3, b as Vec3, x0, z0, x1, z1));
+    }
+  }
+  return best;
 }

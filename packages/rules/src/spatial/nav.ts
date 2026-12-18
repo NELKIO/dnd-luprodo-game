@@ -5,14 +5,17 @@
  * - Соседи проходимы, если перепад высот ≤ `MAX_STEP_HEIGHT` (0,6 м) либо обе клетки — одна рампа/лестница.
  *   Больший перепад преодолевается только по `climbLinks` (лестница — в обе стороны и ×2, прыжок — в одну и ×1).
  * - `radius` — радиус существа: клетка закрыта, если диск радиуса `radius` с центром в её центре задевает
- *   непроходимую клетку, край карты или уступ выше `MAX_STEP_HEIGHT` (вне рамп).
- * - `blockedBy` — точки, занятые другими существами: закрыты клетки, чьи центры ближе `OCCUPANT_RADIUS + radius`.
+ *   непроходимую клетку, край карты или уступ выше `MAX_STEP_HEIGHT` (вне рамп; концы `climbLinks` от уступов
+ *   освобождены — иначе к лестнице у стены галереи не подойти). Сглаживание проверяет отрезки точно: ни одна точка
+ *   сглаженного отрезка не ближе `radius` к этим препятствиям (а сетка A* и так держит зазор по центрам клеток).
+ * - `blockedBy` — точки, занятые другими существами: закрыты клетки, чьи центры ближе `OCCUPANT_RADIUS + radius`;
+ *   сглаженные отрезки держатся от этих точек не ближе `OCCUPANT_RADIUS + radius`.
  * - Стартовая клетка не проверяется (существо может выйти из «тесной» точки); целевая обязана быть открытой.
  * - Высота точек пути берётся с карты (y из `from`/`to` игнорируется: карта 2.5D).
  */
 import type { Vec3 } from '../types/core';
 import type { CompiledMap } from '../types/map';
-import { cellAt, type LinkEdge, type MapMeta, mapMeta, surfaceY } from './compileMap';
+import { type ClearanceData, cellAt, type LinkEdge, type MapMeta, mapMeta, surfaceY } from './compileMap';
 
 /** Наибольший перепад высот между соседними клетками, который можно перешагнуть (м). */
 export const MAX_STEP_HEIGHT = 0.6;
@@ -21,7 +24,7 @@ export const OCCUPANT_RADIUS = 0.5;
 
 const STEP_TOL = 1e-4;
 const EPS = 1e-9;
-const MAX_RADIUS_MASKS = 8;
+const MAX_CLEARANCE_CACHE = 8;
 
 export interface FindPathOptions {
   blockedBy?: Vec3[];
@@ -49,6 +52,13 @@ interface Ctx {
   rampOf: Int32Array;
   /** 1 — войти нельзя. */
   blocked: Uint8Array;
+  radius: number;
+  /** Точный зазор для сглаживания (null при `radius` = 0). */
+  clearance: ClearanceData | null;
+  /** Стартовая клетка пути: в ней зазор не проверяется. */
+  startCell: number;
+  /** Занятые точки (x, z парами), от которых держать `OCCUPANT_RADIUS + radius`. */
+  occupants: Float64Array;
 }
 
 function stepOk(ctx: Ctx, a: number, b: number): boolean {
@@ -63,82 +73,171 @@ function canEnter(ctx: Ctx, a: number, b: number): boolean {
   return ctx.blocked[b] === 0 && stepOk(ctx, a, b);
 }
 
-// ─── Маски проходимости ──────────────────────────────────────────────────────
+// ─── Препятствия и зазор ─────────────────────────────────────────────────────
 
-function discOffsets(radius: number, cell: number): [number, number][] {
+/**
+ * Препятствие ли клетка `j` для существа, стоящего в клетке `i`: непроходимая клетка или уступ выше
+ * `MAX_STEP_HEIGHT` (кроме рамп/лестниц и концов `climbLinks`). Край карты проверяет вызывающий.
+ */
+function obstacleFor(map: CompiledMap, meta: MapMeta, i: number, j: number): boolean {
+  if (map.walkable[j] === 0) return true;
+  if (meta.linkEnd[i] === 1 || (meta.rampOf[i] as number) >= 0 || (meta.rampOf[j] as number) >= 0) return false;
+  return (map.height[j] as number) - (map.height[i] as number) > MAX_STEP_HEIGHT + STEP_TOL;
+}
+
+/** Смещения клеток, у которых расстояние от центра клетки (0, 0) до их квадрата меньше `reach`. */
+function discOffsets(reach: number, cell: number): [number, number][] {
   const out: [number, number][] = [];
-  const reach = Math.ceil(radius / cell) + 1;
+  const span = Math.ceil(reach / cell) + 1;
   const half = cell / 2;
-  for (let dr = -reach; dr <= reach; dr++) {
-    for (let dc = -reach; dc <= reach; dc++) {
+  for (let dr = -span; dr <= span; dr++) {
+    for (let dc = -span; dc <= span; dc++) {
       if (dc === 0 && dr === 0) continue;
       const gx = Math.max(Math.abs(dc) * cell - half, 0);
       const gz = Math.max(Math.abs(dr) * cell - half, 0);
-      if (Math.hypot(gx, gz) < radius - EPS) out.push([dc, dr]);
+      if (Math.sqrt(gx * gx + gz * gz) < reach - EPS) out.push([dc, dr]);
     }
   }
   return out;
 }
 
-function radiusMask(map: CompiledMap, meta: MapMeta, radius: number): Uint8Array {
-  const key = radius > 0 ? Math.round(radius * 1e6) / 1e6 : 0;
-  const cached = meta.blockedByRadius.get(key);
-  if (cached) return cached;
-  const { cols, rows, walkable, height } = map;
+/** Смещения клеток, чей квадрат ближе `reach` к квадрату клетки (0, 0). */
+function squareOffsets(reach: number, cell: number): Int32Array {
+  const out: number[] = [];
+  const span = Math.ceil(reach / cell) + 1;
+  for (let dr = -span; dr <= span; dr++) {
+    for (let dc = -span; dc <= span; dc++) {
+      if (dc === 0 && dr === 0) continue;
+      const gx = Math.max(Math.abs(dc) - 1, 0) * cell;
+      const gz = Math.max(Math.abs(dr) - 1, 0) * cell;
+      if (Math.sqrt(gx * gx + gz * gz) < reach - EPS) out.push(dc, dr);
+    }
+  }
+  return Int32Array.from(out);
+}
+
+/** 1 — в диске `reach` вокруг центра клетки есть препятствие (или край карты). */
+function discMask(map: CompiledMap, meta: MapMeta, reach: number): Uint8Array {
+  const { cols, rows, walkable } = map;
   const n = cols * rows;
   const mask = new Uint8Array(n);
-  const offsets = key > 0 ? discOffsets(key, meta.cell) : [];
+  const offsets = reach > 0 ? discOffsets(reach, meta.cell) : [];
   for (let i = 0; i < n; i++) {
     if (walkable[i] === 0) {
       mask[i] = 1;
       continue;
     }
-    if (offsets.length === 0) continue;
     const c = i % cols;
     const r = (i - c) / cols;
-    const hi = height[i] as number;
-    const rampI = meta.rampOf[i] as number;
     for (const [dc, dr] of offsets) {
       const nc = c + dc;
       const nr = r + dr;
-      if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) {
-        mask[i] = 1;
-        break;
-      }
-      const j = nr * cols + nc;
-      if (walkable[j] === 0) {
-        mask[i] = 1;
-        break;
-      }
-      if ((height[j] as number) - hi > MAX_STEP_HEIGHT + STEP_TOL && rampI < 0 && (meta.rampOf[j] as number) < 0) {
+      if (nc < 0 || nr < 0 || nc >= cols || nr >= rows || obstacleFor(map, meta, i, nr * cols + nc)) {
         mask[i] = 1;
         break;
       }
     }
   }
-  if (meta.blockedByRadius.size >= MAX_RADIUS_MASKS) meta.blockedByRadius.clear();
-  meta.blockedByRadius.set(key, mask);
+  return mask;
+}
+
+function clearanceData(map: CompiledMap, meta: MapMeta, radius: number): ClearanceData {
+  const key = radius > 0 ? Math.round(radius * 1e6) / 1e6 : 0;
+  const cached = meta.clearance.get(key);
+  if (cached) return cached;
+  const halfDiag = (meta.cell * Math.SQRT2) / 2;
+  const data: ClearanceData = {
+    blocked: discMask(map, meta, key),
+    safe: key > 0 ? discMask(map, meta, key + halfDiag).map((b) => 1 - b) : new Uint8Array(0),
+    near: key > 0 ? squareOffsets(key, meta.cell) : new Int32Array(0),
+  };
+  if (meta.clearance.size >= MAX_CLEARANCE_CACHE) meta.clearance.clear();
+  meta.clearance.set(key, data);
+  return data;
+}
+
+function blockedMask(map: CompiledMap, meta: MapMeta, base: Uint8Array, radius: number, occupants: Float64Array) {
+  if (occupants.length === 0) return base;
+  const mask = base.slice();
+  const cell = meta.cell;
+  const reach = OCCUPANT_RADIUS + radius;
+  for (let k = 0; k < occupants.length; k += 2) {
+    const px = occupants[k] as number;
+    const pz = occupants[k + 1] as number;
+    const c0 = Math.max(0, Math.floor((px - reach) / cell));
+    const c1 = Math.min(map.cols - 1, Math.floor((px + reach) / cell));
+    const r0 = Math.max(0, Math.floor((pz - reach) / cell));
+    const r1 = Math.min(map.rows - 1, Math.floor((pz + reach) / cell));
+    for (let r = r0; r <= r1; r++) {
+      for (let c = c0; c <= c1; c++) {
+        const dx = (c + 0.5) * cell - px;
+        const dz = (r + 0.5) * cell - pz;
+        if (Math.sqrt(dx * dx + dz * dz) < reach - EPS) mask[r * map.cols + c] = 1;
+      }
+    }
+  }
   return mask;
 }
 
-function blockedMask(map: CompiledMap, meta: MapMeta, radius: number, blockedBy: readonly Vec3[]): Uint8Array {
-  const base = radiusMask(map, meta, radius);
-  if (blockedBy.length === 0) return base;
-  const mask = base.slice();
-  const cell = meta.cell;
-  const reach = OCCUPANT_RADIUS + Math.max(radius, 0);
-  for (const p of blockedBy) {
-    const c0 = Math.max(0, Math.floor((p.x - reach) / cell));
-    const c1 = Math.min(map.cols - 1, Math.floor((p.x + reach) / cell));
-    const r0 = Math.max(0, Math.floor((p.z - reach) / cell));
-    const r1 = Math.min(map.rows - 1, Math.floor((p.z + reach) / cell));
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        if (Math.hypot((c + 0.5) * cell - p.x, (r + 0.5) * cell - p.z) < reach - EPS) mask[r * map.cols + c] = 1;
-      }
-    }
+/** Квадрат расстояния от точки до прямоугольника. */
+function pointRectDist2(px: number, pz: number, x0: number, z0: number, x1: number, z1: number): number {
+  const dx = px < x0 ? x0 - px : px > x1 ? px - x1 : 0;
+  const dz = pz < z0 ? z0 - pz : pz > z1 ? pz - z1 : 0;
+  return dx * dx + dz * dz;
+}
+
+/** Квадрат расстояния от точки до отрезка. */
+function pointSegDist2(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
+  const dx = bx - ax;
+  const dz = bz - az;
+  const l2 = dx * dx + dz * dz;
+  let t = l2 > 0 ? ((px - ax) * dx + (pz - az) * dz) / l2 : 0;
+  t = Math.min(Math.max(t, 0), 1);
+  const ex = ax + dx * t - px;
+  const ez = az + dz * t - pz;
+  return ex * ex + ez * ez;
+}
+
+/**
+ * Квадрат расстояния от отрезка до прямоугольника, если они не пересекаются внутренностями
+ * (отрезок лежит в своей клетке, прямоугольник — другая клетка): минимум по концам отрезка и углам прямоугольника.
+ */
+function segRectDist2(ax: number, az: number, bx: number, bz: number, x0: number, z0: number, x1: number, z1: number) {
+  return Math.min(
+    pointRectDist2(ax, az, x0, z0, x1, z1),
+    pointRectDist2(bx, bz, x0, z0, x1, z1),
+    pointSegDist2(x0, z0, ax, az, bx, bz),
+    pointSegDist2(x1, z0, ax, az, bx, bz),
+    pointSegDist2(x0, z1, ax, az, bx, bz),
+    pointSegDist2(x1, z1, ax, az, bx, bz),
+  );
+}
+
+/** Часть отрезка внутри клетки `i` не ближе `radius` к препятствиям для этой клетки (и к краю карты). */
+function portionClear(ctx: Ctx, i: number, ax: number, az: number, bx: number, bz: number): boolean {
+  const clear = ctx.clearance as ClearanceData;
+  const { cols, rows, cell } = ctx;
+  const c = i % cols;
+  const r = (i - c) / cols;
+  const min2 = (ctx.radius - EPS) * (ctx.radius - EPS);
+  const near = clear.near;
+  for (let k = 0; k < near.length; k += 2) {
+    const nc = c + (near[k] as number);
+    const nr = r + (near[k + 1] as number);
+    const outside = nc < 0 || nr < 0 || nc >= cols || nr >= rows;
+    if (!outside && !obstacleFor(ctx.map, ctx.meta, i, nr * cols + nc)) continue;
+    if (segRectDist2(ax, az, bx, bz, nc * cell, nr * cell, (nc + 1) * cell, (nr + 1) * cell) < min2) return false;
   }
-  return mask;
+  return true;
+}
+
+function occupantsClear(ctx: Ctx, a: P2, b: P2): boolean {
+  const reach = OCCUPANT_RADIUS + ctx.radius - EPS;
+  const occ = ctx.occupants;
+  for (let k = 0; k < occ.length; k += 2) {
+    if (pointSegDist2(occ[k] as number, occ[k + 1] as number, a.x, a.z, b.x, b.z) < reach * reach) return false;
+  }
+  return true;
 }
 
 // ─── A* ──────────────────────────────────────────────────────────────────────
@@ -353,16 +452,17 @@ interface P2 {
 }
 
 /**
- * Можно ли пройти по прямой a→b: обход клеток вдоль отрезка (DDA). Стартовая клетка не проверяется;
- * при проходе точно через угол клеток проверяются обе боковые (как запрет срезания углов в A*).
+ * Можно ли пройти по прямой a→b: обход клеток вдоль отрезка (DDA). В каждую новую клетку должно быть можно войти
+ * (маска и перепад высот); при проходе точно через угол клеток проверяются обе боковые (как запрет срезания углов
+ * в A*). При `radius` > 0 каждая часть отрезка проверяется точно на зазор (кроме стартовой клетки пути).
  */
 function segmentClear(ctx: Ctx, a: P2, b: P2): boolean {
-  const { cell, cols, rows } = ctx;
+  if (ctx.occupants.length > 0 && !occupantsClear(ctx, a, b)) return false;
+  const { cell, cols, rows, clearance } = ctx;
   let cx = Math.floor(a.x / cell);
   let cz = Math.floor(a.z / cell);
   const ex = Math.floor(b.x / cell);
   const ez = Math.floor(b.z / cell);
-  if (cx === ex && cz === ez) return true;
   const dx = b.x - a.x;
   const dz = b.z - a.z;
   const stepX = dx > 0 ? 1 : dx < 0 ? -1 : 0;
@@ -374,14 +474,23 @@ function segmentClear(ctx: Ctx, a: P2, b: P2): boolean {
   const inside = (c: number, r: number) => c >= 0 && r >= 0 && c < cols && r < rows;
   let budget = Math.abs(ex - cx) + Math.abs(ez - cz);
   let cur = inside(cx, cz) ? cz * cols + cx : -1;
-  while (cx !== ex || cz !== ez) {
-    if (budget-- <= 0) return false;
+  let tIn = 0;
+  for (;;) {
+    const done = cx === ex && cz === ez;
+    const tOut = done ? 1 : Math.min(tMaxX, tMaxZ, 1);
+    if (clearance && cur >= 0 && cur !== ctx.startCell && clearance.safe[cur] === 0) {
+      const x0 = a.x + dx * tIn;
+      const z0 = a.z + dz * tIn;
+      if (!portionClear(ctx, cur, x0, z0, a.x + dx * tOut, a.z + dz * tOut)) return false;
+    }
+    if (done) return true;
+    if (budget-- <= 0 || cur < 0) return false;
     let nx = cx;
     let nz = cz;
     if (Math.abs(tMaxX - tMaxZ) < 1e-9) {
       nx += stepX;
       nz += stepZ;
-      if (!inside(nx, cz) || !inside(cx, nz) || !inside(nx, nz) || cur < 0) return false;
+      if (!inside(nx, cz) || !inside(cx, nz) || !inside(nx, nz)) return false;
       if (!canEnter(ctx, cur, cz * cols + nx) || !canEnter(ctx, cur, nz * cols + cx)) return false;
       budget--;
       tMaxX += tDeltaX;
@@ -393,14 +502,14 @@ function segmentClear(ctx: Ctx, a: P2, b: P2): boolean {
       nz += stepZ;
       tMaxZ += tDeltaZ;
     }
-    if (!inside(nx, nz) || cur < 0) return false;
+    if (!inside(nx, nz)) return false;
     const next = nz * cols + nx;
     if (!canEnter(ctx, cur, next)) return false;
     cx = nx;
     cz = nz;
     cur = next;
+    tIn = tOut;
   }
-  return true;
 }
 
 function samePoint(a: P2, b: P2): boolean {
@@ -432,7 +541,17 @@ export function findPath(map: CompiledMap, from: Vec3, to: Vec3, opts: FindPathO
   if (start < 0 || goal < 0) return null;
   const meta = mapMeta(map);
   const radius = Math.max(0, opts.radius ?? 0);
-  const blocked = blockedMask(map, meta, radius, opts.blockedBy ?? []);
+  const reach = OCCUPANT_RADIUS + radius;
+  // Существа, с которыми старт уже перекрывается, не мешают отойти (их клетки всё равно закрыты для A*).
+  const awayFromStart = (p: Vec3) => {
+    const dx = p.x - from.x;
+    const dz = p.z - from.z;
+    return dx * dx + dz * dz >= reach * reach;
+  };
+  const occupants = Float64Array.from((opts.blockedBy ?? []).filter(awayFromStart).flatMap((p) => [p.x, p.z]));
+  const clearance = clearanceData(map, meta, radius);
+  const allOccupants = Float64Array.from((opts.blockedBy ?? []).flatMap((p) => [p.x, p.z]));
+  const blocked = blockedMask(map, meta, clearance.blocked, radius, allOccupants);
   if (blocked[goal] === 1) return null;
   const ctx: Ctx = {
     map,
@@ -443,6 +562,10 @@ export function findPath(map: CompiledMap, from: Vec3, to: Vec3, opts: FindPathO
     height: map.height,
     rampOf: meta.rampOf,
     blocked,
+    radius,
+    clearance: radius > 0 ? clearance : null,
+    startCell: start,
+    occupants,
   };
   const found = search(ctx, start, goal);
   if (!found) return null;
@@ -484,7 +607,7 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, difficult?:
   const cell = meta.cell;
   const dx = b.x - a.x;
   const dz = b.z - a.z;
-  const planar = Math.hypot(dx, dz);
+  const planar = Math.sqrt(dx * dx + dz * dz);
   if (planar < EPS) return 0;
   let cx = Math.floor(a.x / cell);
   let cz = Math.floor(a.z / cell);
@@ -507,7 +630,9 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, difficult?:
       const z1 = a.z + dz * tNext;
       const y0 = surfaceY(map, meta, i, x0, z0);
       const y1 = surfaceY(map, meta, i, x1, z1);
-      const ds = Math.hypot(planar * (tNext - t), y1 - y0);
+      const run = planar * (tNext - t);
+      const rise = y1 - y0;
+      const ds = Math.sqrt(run * run + rise * rise);
       let k = 1;
       if (difficult) {
         const mx = (x0 + x1) / 2;
@@ -546,8 +671,12 @@ export function pathCost(map: CompiledMap, points: Vec3[], mods: PathCostMods = 
     const a = points[i] as Vec3;
     const b = points[i + 1] as Vec3;
     const link = meta.links.length > 0 ? matchLink(meta, a, b) : undefined;
-    if (link) total += link.factor * Math.hypot(b.x - a.x, b.y - a.y, b.z - a.z);
-    else total += walkCost(map, meta, a, b, mods.difficult);
+    if (link) {
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const dz = b.z - a.z;
+      total += link.factor * Math.sqrt(dx * dx + dy * dy + dz * dz);
+    } else total += walkCost(map, meta, a, b, mods.difficult);
   }
   return total;
 }

@@ -51,9 +51,6 @@ describe('производительность spatial', () => {
     expect(path?.length ?? 0).toBeGreaterThan(7 * 28);
     const ms = averageMs(50, () => findPath(map, from, to));
     const msRadius = averageMs(50, () => findPath(map, from, to, { radius: 0.5, blockedBy: [v(16, 0, 2)] }));
-    console.info(
-      `[bench] findPath 64×64 serpentine: ${ms.toFixed(3)} ms; radius 0.5 + blockedBy: ${msRadius.toFixed(3)} ms`,
-    );
     expect(ms).toBeLessThan(20);
     expect(msRadius).toBeLessThan(20);
   });
@@ -67,9 +64,6 @@ describe('производительность spatial', () => {
     expect(hasLineOfSight(map, a, b)).toBe(true);
     const msLos = averageMs(2000, () => hasLineOfSight(map, a, b));
     const msCover = averageMs(2000, () => coverBetween(map, a, b));
-    console.info(
-      `[bench] compileMap ${msCompile.toFixed(3)} ms; hasLineOfSight ${(msLos * 1000).toFixed(2)} µs; coverBetween ${(msCover * 1000).toFixed(2)} µs (${map.blockers.length} блокеров)`,
-    );
     expect(msCompile).toBeLessThan(50);
     expect(msLos).toBeLessThan(0.5);
     expect(msCover).toBeLessThan(1);

@@ -1,6 +1,13 @@
 /**
- * Линия видимости (контракты §6): отрезок в 3D против боксов `CompiledMap.blockers`.
- * Обзор закрывают только блокеры с `cover: 'full'`; частичные (бочка — `half`) лишь дают укрытие (см. `cover.ts`).
+ * Линия видимости (контракты §6) и лучи силуэта цели: отрезки в 3D против боксов `CompiledMap.blockers`.
+ *
+ * Силуэт цели — пять точек: центр (`to.y + 0,9 м`) и четыре угла прямоугольника поперёк линии взгляда
+ * (ширина 2 × `COVER_HALF_WIDTH`, высота ± `COVER_HALF_HEIGHT` от центра); лучи идут от глаз (`from.y + 1,5 м`).
+ * Угол силуэта, оказавшийся внутри блокера (цель прижата к стене вдоль линии огня), подтягивается к оси цели.
+ *
+ * `hasLineOfSight` истинна, если хотя бы один из пяти лучей не перекрыт блокером с `cover: 'full'` — ровно
+ * `coverBetween(...) !== 'full'` (2024: нельзя выбрать целью только того, кто за полным укрытием). Частичные блокеры
+ * (бочка — `half`) обзор не закрывают, лишь дают укрытие.
  */
 import type { Vec3 } from '../types/core';
 import type { CompiledMap, CoverLevel } from '../types/map';
@@ -9,6 +16,12 @@ import type { CompiledMap, CoverLevel } from '../types/map';
 export const EYE_HEIGHT = 1.5;
 /** Высота центра цели над опорой (м). */
 export const TARGET_CENTER_HEIGHT = 0.9;
+/** Полуширина силуэта цели (м). */
+export const COVER_HALF_WIDTH = 0.4;
+/** Полувысота силуэта цели от её центра (м): углы на 0,2 и 1,6 м над опорой. */
+export const COVER_HALF_HEIGHT = 0.7;
+/** Шаги подтягивания угла силуэта к оси цели, если он оказался внутри блокера. */
+const CORNER_PULL = [1, 0.75, 0.5, 0.25, 0] as const;
 
 export interface SightOptions {
   /** Подъём начала луча над `from.y` (по умолчанию `EYE_HEIGHT`; 0 — точка происхождения AoE). */
@@ -152,9 +165,66 @@ export function segmentCoverRank(
   return best;
 }
 
-/** Видит ли существо в `from` центр существа в `to` (y — опора; луч от глаз к центру цели). */
+/** Подготовленные лучи силуэта (`sightRayRank`). */
+export interface Sight {
+  set: BlockerSet;
+  ex: number;
+  ey: number;
+  ez: number;
+  cx: number;
+  cy: number;
+  cz: number;
+  /** Полуширина силуэта вдоль горизонтали поперёк линии взгляда. */
+  rx: number;
+  rz: number;
+}
+
+export function prepareSight(map: CompiledMap, from: Vec3, to: Vec3, opts: SightOptions = {}): Sight {
+  const ex = from.x;
+  const ez = from.z;
+  const hx = to.x - ex;
+  const hz = to.z - ez;
+  const hl = Math.sqrt(hx * hx + hz * hz);
+  return {
+    set: blockerSet(map),
+    ex,
+    ey: from.y + (opts.fromHeight ?? EYE_HEIGHT),
+    ez,
+    cx: to.x,
+    cy: to.y + (opts.toHeight ?? TARGET_CENTER_HEIGHT),
+    cz: to.z,
+    rx: hl > 1e-9 ? (hz / hl) * COVER_HALF_WIDTH : COVER_HALF_WIDTH,
+    rz: hl > 1e-9 ? (-hx / hl) * COVER_HALF_WIDTH : 0,
+  };
+}
+
+/** Ранг укрытия луча `k` силуэта: 0 — к центру, 1–2 — нижние углы, 3–4 — верхние. */
+export function sightRayRank(s: Sight, k: number): CoverRank {
+  let tx = s.cx;
+  let ty = s.cy;
+  let tz = s.cz;
+  if (k > 0) {
+    const side = k % 2 === 1 ? -1 : 1;
+    ty = s.cy + (k <= 2 ? -COVER_HALF_HEIGHT : COVER_HALF_HEIGHT);
+    // Угол силуэта внутри стены/колонны рядом с целью — не часть тела: подтягиваем его к оси цели.
+    for (const pull of CORNER_PULL) {
+      tx = s.cx + side * s.rx * pull;
+      tz = s.cz + side * s.rz * pull;
+      if (!pointInsideBlocker(s.set, tx, ty, tz)) break;
+    }
+  }
+  return segmentCoverRank(s.set, s.ex, s.ey, s.ez, tx, ty, tz, 3);
+}
+
+/** Число лучей силуэта. */
+export const SIGHT_RAYS = 5;
+
+/**
+ * Видит ли существо в `from` существо в `to` (y — опора): хотя бы один луч силуэта не перекрыт полным блокером.
+ * Равносильно `coverBetween(map, from, to, opts) !== 'full'`.
+ */
 export function hasLineOfSight(map: CompiledMap, from: Vec3, to: Vec3, opts: SightOptions = {}): boolean {
-  const fy = from.y + (opts.fromHeight ?? EYE_HEIGHT);
-  const ty = to.y + (opts.toHeight ?? TARGET_CENTER_HEIGHT);
-  return segmentCoverRank(blockerSet(map), from.x, fy, from.z, to.x, ty, to.z, 3) < 3;
+  const s = prepareSight(map, from, to, opts);
+  for (let k = 0; k < SIGHT_RAYS; k++) if (sightRayRank(s, k) < 3) return true;
+  return false;
 }
