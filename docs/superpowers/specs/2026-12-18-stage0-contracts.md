@@ -101,7 +101,7 @@ type Command =
 
 type TargetSpec = { entities?: EntityId[]; point?: Vec3; direction?: Vec3; props?: PropId[] };
 
-type CommandResult = { ok: true; events: GameEvent[] } | { ok: false; reasons: Reason[] };  // Reason — §4 документа 11
+type CommandResult = { ok: true; state: GameState; events: GameEvent[] } | { ok: false; reasons: Reason[] };  // Reason — §4 документа 11; ядро чистое: возвращает новое состояние
 ```
 
 События — единственный источник для UI, журнала боя и анимаций. Все события имеют `seq: number`.
