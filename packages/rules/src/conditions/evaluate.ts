@@ -33,35 +33,44 @@ export interface EvalContext {
   lineOfSight?: (from: EntityId, to: EntityId) => boolean;
 }
 
-/** Предел вложенности (`ref` и вложенные вычисления через модификаторы): цикл в контенте — громкая ошибка. */
-const MAX_DEPTH = 64;
-let depth = 0;
+/**
+ * Предел вложенности `ref`: цикл именованных условий в контенте — громкая ошибка `rules.error.conditionTooDeep`.
+ * Глубина передаётся параметром обхода (без состояния модуля).
+ */
+const MAX_REF_DEPTH = 32;
 
 type Mode = 'fast' | 'explain';
+
+/** Параметры обхода: контекст, режим, текущая глубина раскрытия `ref`. */
+interface Walk {
+  ctx: EvalContext;
+  mode: Mode;
+  refDepth: number;
+}
 
 function ok(): CondResult {
   return { ok: true, reasons: [] };
 }
 
 /** Все дети должны дать `polarity`. */
-function every(children: Condition[], ctx: EvalContext, mode: Mode, polarity: boolean): CondResult {
+function every(children: Condition[], w: Walk, polarity: boolean): CondResult {
   const reasons: CondResult['reasons'] = [];
   let pass = true;
   for (const child of children) {
-    const r = node(child, ctx, mode, polarity);
+    const r = node(child, w, polarity);
     if (r.ok) continue;
     pass = false;
     reasons.push(...r.reasons);
-    if (mode === 'fast') break;
+    if (w.mode === 'fast') break;
   }
   return { ok: pass, reasons };
 }
 
 /** Хотя бы один ребёнок должен дать `polarity`; иначе — причины всех. */
-function some(children: Condition[], ctx: EvalContext, mode: Mode, polarity: boolean): CondResult {
+function some(children: Condition[], w: Walk, polarity: boolean): CondResult {
   const reasons: CondResult['reasons'] = [];
   for (const child of children) {
-    const r = node(child, ctx, mode, polarity);
+    const r = node(child, w, polarity);
     if (r.ok) return ok();
     reasons.push(...r.reasons);
   }
@@ -75,28 +84,19 @@ function predicate(p: Predicate, ctx: EvalContext, positive: boolean): CondResul
 }
 
 /** `positive = false` — вычисляется отрицание узла. */
-function node(c: Condition, ctx: EvalContext, mode: Mode, positive: boolean): CondResult {
-  if ('all' in c) return positive ? every(c.all, ctx, mode, true) : some(c.all, ctx, mode, false);
-  if ('any' in c) return positive ? some(c.any, ctx, mode, true) : every(c.any, ctx, mode, false);
-  if ('not' in c) return node(c.not, ctx, mode, !positive);
+function node(c: Condition, w: Walk, positive: boolean): CondResult {
+  if ('all' in c) return positive ? every(c.all, w, true) : some(c.all, w, false);
+  if ('any' in c) return positive ? some(c.any, w, true) : every(c.any, w, false);
+  if ('not' in c) return node(c.not, w, !positive);
   if ('ref' in c) {
-    const def = ctx.content.conditionDefs[c.ref];
+    const def = w.ctx.content.conditionDefs[c.ref];
     if (!def) throw new Error(`rules.error.noConditionDef: ${c.ref}`);
-    return guarded(() => node(def.cond, ctx, mode, positive));
+    if (w.refDepth >= MAX_REF_DEPTH) throw new Error(`rules.error.conditionTooDeep: ${c.ref}`);
+    return node(def.cond, { ...w, refDepth: w.refDepth + 1 }, positive);
   }
-  return predicate(c, ctx, positive);
-}
-
-function guarded(fn: () => CondResult): CondResult {
-  depth += 1;
-  try {
-    if (depth > MAX_DEPTH) throw new Error('rules.error.conditionTooDeep');
-    return fn();
-  } finally {
-    depth -= 1;
-  }
+  return predicate(c, w.ctx, positive);
 }
 
 export function evaluateCondition(cond: Condition, ctx: EvalContext, mode: 'fast' | 'explain'): CondResult {
-  return guarded(() => node(cond, ctx, mode, true));
+  return node(cond, { ctx, mode, refDepth: 0 }, true);
 }

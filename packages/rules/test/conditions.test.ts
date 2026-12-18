@@ -109,6 +109,8 @@ describe('evaluateCondition: логика и объяснения', () => {
     expect(ok({ ref: 'test.bloodied' }, ctx(state, { self: 'hero' }))).toBe(true);
     expect(() => evaluateCondition({ ref: 'test.loopA' }, ctx(state, { self: 'hero' }), 'fast')).toThrow(/rules\./);
     expect(() => evaluateCondition({ ref: 'test.missing' }, ctx(state, { self: 'hero' }), 'fast')).toThrow(/rules\./);
+    // после ошибки цикла вычисления продолжают работать (глубина не «залипает»)
+    expect(ok({ ref: 'test.bloodied' }, ctx(state, { self: 'hero' }))).toBe(true);
   });
 
   it('неизвестный субъект: предикат не выполняется ни прямо, ни под not', () => {
@@ -187,16 +189,30 @@ describe('предикаты', () => {
     expect(ok({ p: 'hp', who: 'target', cmp: '<=', value: { sum: [2, 3] } }, cx)).toBe(true);
   });
 
-  it('distance: по центрам существ в метрах, граница включительна; {ft} переводится', () => {
+  it('distance: от края до края следов, граница включительна; {ft} переводится', () => {
     const state = arena();
     const cx = ctx(state, { self: 'hero', target: 'ally' });
-    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { m: 1 } }, cx)).toBe(true);
-    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '>', d: { m: 1 } }, cx)).toBe(false);
-    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 5 } }, cx)).toBe(true);
-    creature(state, 'ally').pos = { x: 1.5, y: 0, z: 0 };
-    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 5 } }, cx)).toBe(true);
-    creature(state, 'ally').pos = { x: 1.2, y: 1.2, z: 0 };
-    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 5 } }, cx)).toBe(false);
+    const near: Condition = { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 5 } };
+    // центры в 1 м — следы перекрываются, дистанция 0
+    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { m: 0 } }, cx)).toBe(true);
+    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '>', d: { m: 0 } }, cx)).toBe(false);
+    // два средних: центры в 2,5 м — зазор 1,5 м (в пределах 5 фт), в 2,6 м — нет
+    creature(state, 'ally').pos = { x: 2.5, y: 0, z: 0 };
+    expect(ok(near, cx)).toBe(true);
+    creature(state, 'ally').pos = { x: 2.6, y: 0, z: 0 };
+    expect(ok(near, cx)).toBe(false);
+    expect(ok({ p: 'distance', a: 'self', b: 'target', cmp: '>', d: { ft: 5 } }, cx)).toBe(true);
+    // большой: радиус 1 м
+    creature(state, 'ally').size = 'large';
+    expect(ok(near, cx)).toBe(true);
+    creature(state, 'ally').pos = { x: 3.1, y: 0, z: 0 };
+    expect(ok(near, cx)).toBe(false);
+    // вертикаль: зазор 0, но 1,6 м выше
+    creature(state, 'ally').size = 'medium';
+    creature(state, 'ally').pos = { x: 1, y: 1.5, z: 0 };
+    expect(ok(near, cx)).toBe(true);
+    creature(state, 'ally').pos = { x: 1, y: 1.6, z: 0 };
+    expect(ok(near, cx)).toBe(false);
   });
 
   it('wielding и armor', () => {
@@ -347,17 +363,28 @@ describe('предикаты', () => {
     addStatus(state, 'hero', 'blinded');
     expect(ok({ p: 'canSee', who: 'self', target: 'target' }, cx)).toBe(true);
     expect(ok({ p: 'canSee', who: 'self', target: 'target' }, ctx(state, { self: 'hero', target: 'foe' }))).toBe(false);
+    // слепое зрение 3 м — от края до края: центры в 3,9 м (зазор 2,9) — видит, в 4,1 м — нет
+    creature(state, 'ally').pos = { x: 3.9, y: 0, z: 0 };
+    expect(ok({ p: 'canSee', who: 'self', target: 'target' }, cx)).toBe(true);
+    creature(state, 'ally').pos = { x: 4.1, y: 0, z: 0 };
+    expect(ok({ p: 'canSee', who: 'self', target: 'target' }, cx)).toBe(false);
     const noLos = ctx(state, { self: 'foe', target: 'cat' }, { lineOfSight: () => false });
     expect(ok({ p: 'canSee', who: 'self', target: 'target' }, noLos)).toBe(false);
   });
 
-  it('inHazard: по id и по слою', () => {
+  it('inHazard: по id и по слою; след существа задевает круг поверхности', () => {
     const state = arena();
-    state.hazards.push({ id: 'h1', hazard: 'test.grease', center: { x: 0.5, y: 0, z: 0 }, radius: 1.5 });
+    state.hazards.push({ id: 'h1', hazard: 'test.grease', center: { x: 2, y: 0, z: 0 }, radius: 1.5 });
     const cx = ctx(state, { self: 'hero', target: 'foe' });
+    // центр героя в 2 м от центра: 2 ≤ 1,5 + 0,5
     expect(ok({ p: 'inHazard', who: 'self' }, cx)).toBe(true);
     expect(ok({ p: 'inHazard', who: 'self', hazard: 'test.grease' }, cx)).toBe(true);
     expect(ok({ p: 'inHazard', who: 'self', hazard: { layer: 'cloud' } }, cx)).toBe(false);
+    creature(state, 'hero').pos = { x: -0.1, y: 0, z: 0 };
+    expect(ok({ p: 'inHazard', who: 'self' }, cx)).toBe(false);
+    creature(state, 'hero').size = 'large';
+    expect(ok({ p: 'inHazard', who: 'self' }, cx)).toBe(true);
+    // foe в 6 м: 4 > 1,5 + 0,5
     expect(ok({ p: 'inHazard', who: 'target' }, cx)).toBe(false);
   });
 
@@ -370,7 +397,9 @@ describe('предикаты', () => {
     addStatus(state, 'ally', 'paralyzed');
     expect(ok(c, cx)).toBe(false);
     expect(ok({ ...c, excludeIncapacitated: false }, cx)).toBe(true);
-    creature(state, 'ally').pos = { x: 3, y: 0, z: 0 };
+    creature(state, 'ally').pos = { x: 3.5, y: 0, z: 0 }; // центры в 2,5 м — зазор 1,5 м
+    expect(ok({ ...c, excludeIncapacitated: false }, cx)).toBe(true);
+    creature(state, 'ally').pos = { x: 3.4, y: 0, z: 0 }; // центры в 2,6 м
     expect(ok({ ...c, excludeIncapacitated: false }, cx)).toBe(false);
   });
 });

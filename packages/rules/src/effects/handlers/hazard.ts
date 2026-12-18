@@ -9,6 +9,7 @@
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
 import { requireCreature } from '../../queries/creature';
+import { flatDistance } from '../../spatial/footprint';
 import { resolveDuration } from '../../statuses/duration';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { Vec3 } from '../../types/core';
@@ -58,7 +59,7 @@ export function hazardEffect(
   const center = ctx.point ?? (anchor !== undefined ? requireCreature(draft, anchor).pos : undefined);
   if (!center) throw new Error('rules.error.hazardNoPoint');
   for (const h of [...draft.hazards]) {
-    if (Math.hypot(h.center.x - center.x, h.center.z - center.z) > radius + h.radius + EPS) continue;
+    if (flatDistance(h.center, center) > radius + h.radius + EPS) continue;
     const next = content.hazards[h.hazard]?.transforms?.[effect.reaction];
     if (next === undefined) continue;
     if (next === null) {

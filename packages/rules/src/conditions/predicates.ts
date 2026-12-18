@@ -6,7 +6,9 @@
  *   ни прямо, ни под `not` (модификатор, который нельзя проверить, не действует).
  * - Предикаты события (`attack`, `outcome`, `rollHad`, `damageType`, `action`) без `ctx.event` — тоже «неизвестно»
  *   (`noEvent`); если событие есть, а нужного поля нет — просто ложь (сохранение — не атака).
- * - Дистанция — между центрами существ (`pos`, 3D), в метрах, граница включительна.
+ * - Дистанция между существами — от края до края следов (`spatial/footprint`), в метрах, граница включительна;
+ *   так же считаются `allyAdjacentTo` и дальность слепого/истинного зрения в `canSee`. `inHazard` истинен,
+ *   если след существа задевает круг поверхности.
  * - Модификаторы внутри предикатов (`hasTag`, `canSee`, `canReact`) берутся без `when`
  *   (`collectModifiers({ unconditionalOnly })`), чтобы условие о себе не зациклилось.
  */
@@ -14,6 +16,7 @@ import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
 import { equippedItem, equippedItems, templateOf } from '../queries/creature';
+import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
 import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
 import type { Distance, EntityId, Size, Subject, WeaponFilter } from '../types/core';
 import type { Creature, EquipSlot, GameState } from '../types/state';
@@ -47,11 +50,6 @@ export function hasActiveStatus(c: Creature, content: ContentBundle, status: str
   if (typeof status === 'string') return active.has(status);
   for (const id of active) if (content.statuses[id]?.groups?.includes(status.group)) return true;
   return false;
-}
-
-/** Расстояние между центрами существ, м. */
-export function distanceBetween(a: Creature, b: Creature): number {
-  return Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z);
 }
 
 export type Relation = 'self' | 'ally' | 'enemy' | 'neutral';
@@ -105,7 +103,7 @@ const HAND_SLOTS: Record<'main' | 'off' | 'any', EquipSlot[]> = {
 };
 
 function within(a: Creature, b: Creature, d: Distance): boolean {
-  return distanceBetween(a, b) <= toMeters(d) + EPS;
+  return creatureDistance(a, b) <= toMeters(d) + EPS;
 }
 
 export function testPredicate(p: Predicate, ctx: EvalContext): PredicateValue {
@@ -265,10 +263,12 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
       if (p.target === undefined) return yes(!blind || blindsight > 0);
       const t = creatureOf(ctx, p.target);
       if (!t) return noSubject(p.target);
-      const d = distanceBetween(c, t) - EPS;
-      if (blind && blindsight < d) return yes(false);
+      const d = creatureDistance(c, t);
+      // чувство есть (дальность > 0) и цель в его пределах (от края до края; вплотную — 0)
+      const reaches = (range: number) => range > 0 && d <= range + EPS;
+      if (blind && !reaches(blindsight)) return yes(false);
       if (activeStatusIds(t, content).has('invisible')) {
-        if (blindsight < d && senseRange(state, c, content, 'truesight') < d) return yes(false);
+        if (!reaches(blindsight) && !reaches(senseRange(state, c, content, 'truesight'))) return yes(false);
       }
       return yes(ctx.lineOfSight ? ctx.lineOfSight(c.id, t.id) : true);
     }
@@ -284,9 +284,9 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
           const layer = content.hazards[h.hazard]?.layer;
           if (typeof p.hazard === 'string' && h.hazard !== p.hazard) return false;
           if (typeof p.hazard === 'object' && layer !== p.hazard.layer) return false;
-          const flat = Math.hypot(c.pos.x - h.center.x, c.pos.z - h.center.z);
+          const reach = h.radius + footprintRadius(c.size);
           const dy = Math.abs(c.pos.y - h.center.y);
-          return flat <= h.radius + EPS && dy <= (layer === 'cloud' ? h.radius : 1);
+          return flatDistance(c.pos, h.center) <= reach + EPS && dy <= (layer === 'cloud' ? h.radius : 1);
         }),
       );
     case 'allyAdjacentTo': {

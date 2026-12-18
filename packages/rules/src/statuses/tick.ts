@@ -2,8 +2,9 @@
  * Тик статусов на границах ходов (`02_combat.md` §11.1) и окончание статусов по событиям (`endsOn`).
  *
  * На границе хода `actor`:
- * - длительности всех экземпляров (у всех существ) и выданных действий: `{ rounds }` отсчитывают начала ходов
- *   наложившего (если он в порядке инициативы и жив), иначе — носителя; `{ until }` — границы хода `whose`;
+ * - длительности всех экземпляров (у всех существ) и выданных действий (истечение — `actionRevoked`):
+ *   `{ rounds }` отсчитывают начала ходов наложившего (если он в порядке инициативы и жив), иначе — носителя;
+ *   `{ until }` — границы хода `whose`;
  * - у статусов самого `actor`: триггеры `turnStart`/`turnEnd`, `endsOn { event: 'turnStart' | 'turnEnd' }`,
  *   `endsOn { saveAt }` — спасбросок (событие `roll`), успех снимает статус.
  * Порядок: в начале хода сначала истекают длительности, потом триггеры и спасброски; в конце хода — наоборот.
@@ -39,10 +40,10 @@ function expireDurations(draft: GameState, at: TickAt, content: ContentBundle, o
         removeStatusInstance(draft, c.id, inst.id, content, out);
       }
     }
-    if (c.grantedActions) {
-      c.grantedActions = c.grantedActions.filter(
-        (g) => !durationExpires(g.duration, at.phase, at.actor, clockOf(draft, c.id, g.sourceId)),
-      );
+    for (const g of [...(c.grantedActions ?? [])]) {
+      if (!durationExpires(g.duration, at.phase, at.actor, clockOf(draft, c.id, g.sourceId))) continue;
+      c.grantedActions = (c.grantedActions ?? []).filter((x) => x.id !== g.id);
+      emit(draft, out, { t: 'actionRevoked', who: c.id, action: g.action, grantId: g.id });
     }
   }
 }

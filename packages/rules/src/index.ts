@@ -6,7 +6,6 @@
 export { type EvalContext, type EvalEvent, evaluateCondition } from './conditions/evaluate';
 export {
   activeStatusIds,
-  distanceBetween,
   hasActiveStatus,
   type Relation,
   relationOf,
@@ -16,7 +15,14 @@ export { emptyContentBundle } from './contentBundle';
 export type { EffectContext, EffectHooks, PipelineHandler } from './effects/context';
 export { executeEffect, executeEffects } from './effects/execute';
 export { rollDamage } from './effects/handlers/damage';
-export { applyDamage, applyHealing, type DamageInstance, isCharacter, resistanceOf } from './effects/life';
+export {
+  applyDamage,
+  applyHealing,
+  type DamageInstance,
+  isCharacter,
+  resistanceOf,
+  setDeathSaves,
+} from './effects/life';
 export { emit } from './events/emit';
 export { isGameState } from './guards';
 export { DEFAULT_HOUSE_RULES } from './houseRules';
@@ -38,6 +44,14 @@ export { type AttackSpec, attackInfoOf, type D20TestParams, d20Test } from './ro
 export { inArea } from './spatial/aoe';
 export { CLIMB_COST_FACTOR, compileMap, isDifficultTerrain } from './spatial/compileMap';
 export { COVER_HALF_HEIGHT, COVER_HALF_WIDTH, type CoverDegree, coverBetween } from './spatial/cover';
+export {
+  type Body,
+  creatureDistance,
+  distanceToPoint,
+  FOOTPRINT_RADIUS,
+  flatDistance,
+  footprintRadius,
+} from './spatial/footprint';
 export { groundHeightAt, HIGH_GROUND_MIN_DELTA, heightDelta } from './spatial/height';
 export { EYE_HEIGHT, hasLineOfSight, type SightOptions, TARGET_CENTER_HEIGHT } from './spatial/los';
 export {

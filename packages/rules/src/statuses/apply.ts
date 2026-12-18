@@ -76,15 +76,24 @@ function track(draft: GameState, inst: StatusInstance): void {
   draft.entities[inst.concentrationOf]?.concentration?.statusIds.push(inst.id);
 }
 
-/** Убирает экземпляр из концентрации держащего; последний снятый статус завершает концентрацию. */
-function untrack(draft: GameState, inst: StatusInstance, content: ContentBundle, out: GameEvent[]): void {
-  if (inst.concentrationOf === undefined) return;
-  const conc = draft.entities[inst.concentrationOf]?.concentration;
+/**
+ * Убирает экземпляр `instanceId` из концентрации `holder`; последний отпущенный статус завершает концентрацию.
+ * Вызывать, когда экземпляр уже снят или уже переписан на другого держателя, — иначе конец концентрации снимет и его.
+ */
+function untrack(
+  draft: GameState,
+  holder: EntityId | undefined,
+  instanceId: string,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  if (holder === undefined) return;
+  const conc = draft.entities[holder]?.concentration;
   if (!conc) return;
-  const i = conc.statusIds.indexOf(inst.id);
+  const i = conc.statusIds.indexOf(instanceId);
   if (i < 0) return;
   conc.statusIds.splice(i, 1);
-  if (conc.statusIds.length === 0) endConcentration(draft, inst.concentrationOf, content, out);
+  if (conc.statusIds.length === 0) endConcentration(draft, holder, content, out);
 }
 
 function breakConcentrationIfIncapacitated(
@@ -139,11 +148,12 @@ export function applyStatus(
   const refresh = (inst: StatusInstance): string => {
     if (duration !== 'instant') inst.duration = duration;
     inst.sourceId = sourceId;
-    if (inst.concentrationOf !== opts.concentrationOf) {
-      untrack(draft, inst, content, out);
+    const holder = inst.concentrationOf;
+    if (holder !== opts.concentrationOf) {
       if (opts.concentrationOf === undefined) delete inst.concentrationOf;
       else inst.concentrationOf = opts.concentrationOf;
       track(draft, inst);
+      untrack(draft, holder, inst.id, content, out);
     }
     announce(inst);
     return inst.id;
@@ -229,7 +239,7 @@ export function removeStatusInstance(
   emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
   const def = content.statuses[inst.statusId];
   if (def) runStatusTriggers(draft, owner, inst, def, 'statusRemoved', content, out);
-  untrack(draft, inst, content, out);
+  untrack(draft, inst.concentrationOf, inst.id, content, out);
   return true;
 }
 

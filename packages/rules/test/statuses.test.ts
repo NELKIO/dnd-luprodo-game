@@ -149,14 +149,27 @@ describe('Prone (2024)', () => {
     return d20Test(state, p, content).mode;
   }
 
-  it('атака по лежащему в пределах 1,5 м — с преимуществом, дальше — с помехой', () => {
+  it('атака по лежащему в пределах 1,5 м (от края до края) — с преимуществом, дальше — с помехой', () => {
     const state = arena();
     applyStatus(state, 'foe', 'prone', { sourceId: 'hero' }, content, []);
-    expect(attack(state, 'hero', 'foe')).toBe('advantage'); // 1,5 м
+    expect(attack(state, 'hero', 'foe')).toBe('advantage'); // центры в 1,5 м — следы почти касаются
+    creature(state, 'hero').pos = { x: -1, y: 0, z: 0 }; // центры в 2,5 м — зазор ровно 1,5 м
+    expect(attack(state, 'hero', 'foe')).toBe('advantage');
+    creature(state, 'hero').pos = { x: -1.1, y: 0, z: 0 }; // центры в 2,6 м — зазор 1,6 м
+    expect(attack(state, 'hero', 'foe')).toBe('disadvantage');
     creature(state, 'hero').pos = { x: -6, y: 0, z: 0 };
     equip(state, 'hero', 'ranged', 'shortbow');
     const ranged: D20TestParams = { kind: 'attack', who: 'hero', against: 'foe', attack: { kind: 'rangedWeapon' } };
-    expect(d20Test(state, ranged, content).mode).toBe('disadvantage'); // 7,5 м
+    expect(d20Test(state, ranged, content).mode).toBe('disadvantage'); // зазор 6,5 м
+  });
+
+  it('большой атакующий дотягивается дальше: зазор считается от его края', () => {
+    const state = arena();
+    applyStatus(state, 'foe', 'prone', { sourceId: 'hero' }, content, []);
+    const hero = creature(state, 'hero');
+    hero.size = 'large';
+    hero.pos = { x: -1.5, y: 0, z: 0 }; // центры в 3 м: 3 − 1 − 0,5 = 1,5
+    expect(attack(state, 'hero', 'foe')).toBe('advantage');
   });
 
   it('свои атаки лежащего — с помехой; вплотную по лежащему лежащий атакует обычным броском', () => {

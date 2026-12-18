@@ -7,6 +7,7 @@
  * Массивный урон (остаток ≥ максимума хитов) — смерть сразу. Урон в `downed`/`stable` — провал спасброска
  * от смерти (крит — два), урон ≥ максимума — смерть; `stable` снова становится `downed`.
  * Unconscious от 0 хитов помечается `params.zeroHp`; лечение снимает его, а Prone остаётся (SRD: «остаётся лежать»).
+ * Любое изменение счётчиков спасбросков от смерти пишет событие `deathSaves` (`setDeathSaves`).
  */
 
 import type { EvalEvent } from '../conditions/evaluate';
@@ -42,6 +43,18 @@ function setLife(draft: GameState, c: Creature, state: Creature['life']['state']
   emit(draft, out, { t: 'life', who: c.id, state });
 }
 
+/**
+ * Меняет счётчики спасбросков от смерти; при изменении пишет `deathSaves` с новыми значениями.
+ * Броски спасбросков от смерти (A4) меняют счётчики тоже через эту функцию.
+ */
+export function setDeathSaves(draft: GameState, who: EntityId, s: number, f: number, out: GameEvent[]): void {
+  const c = requireCreature(draft, who);
+  const next = { s: Math.max(0, Math.min(3, s)), f: Math.max(0, Math.min(3, f)) };
+  if (c.life.deathSaves.s === next.s && c.life.deathSaves.f === next.f) return;
+  c.life.deathSaves = next;
+  emit(draft, out, { t: 'deathSaves', who, s: next.s, f: next.f });
+}
+
 function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEvent[]): void {
   setLife(draft, c, 'dead', out);
   endConcentration(draft, c.id, content, out);
@@ -52,7 +65,7 @@ function dropToZero(draft: GameState, c: Creature, overflow: number, content: Co
     die(draft, c, content, out);
     return;
   }
-  c.life.deathSaves = { s: 0, f: 0 };
+  setDeathSaves(draft, c.id, 0, 0, out);
   setLife(draft, c, 'downed', out);
   if (content.statuses.unconscious) {
     applyStatus(draft, c.id, 'unconscious', { sourceId: c.id, params: { zeroHp: true } }, content, out);
@@ -72,7 +85,7 @@ function damageAtZero(
     die(draft, c, content, out);
     return;
   }
-  c.life.deathSaves.f = Math.min(3, c.life.deathSaves.f + (crit ? 2 : 1));
+  setDeathSaves(draft, c.id, c.life.deathSaves.s, c.life.deathSaves.f + (crit ? 2 : 1), out);
   if (c.life.deathSaves.f >= 3) die(draft, c, content, out);
   else setLife(draft, c, 'downed', out);
 }
@@ -183,7 +196,7 @@ export function applyHealing(
   c.hp.current += healed;
   emit(draft, out, { t: 'healed', target, amount: healed });
   if (wasDown) {
-    c.life.deathSaves = { s: 0, f: 0 };
+    setDeathSaves(draft, target, 0, 0, out);
     setLife(draft, c, 'alive', out);
     let woke = false;
     for (const s of c.statuses.filter((x) => x.statusId === 'unconscious' && x.params?.zeroHp === true)) {

@@ -2,8 +2,9 @@
  * `move`: принудительное перемещение по прямой в плоскости XZ.
  * - `push` — от `from` (по умолчанию `self`), `pull` — к нему; `teleport` и `shift` — к `ctx.point`, не дальше `d`.
  * - `push`/`pull`/`shift` останавливаются перед препятствием: с картой — непроходимая клетка, край карты или подъём
- *   выше `MAX_STEP_HEIGHT` (падать можно); всегда — другое живое существо ближе 2 × `OCCUPANT_RADIUS`
- *   (если путь к нему приближает). `teleport` препятствий не проверяет (место выбирает конвейер, A4).
+ *   выше `MAX_STEP_HEIGHT` (падать можно); всегда — другое живое существо, чей след перекрылся бы со следом
+ *   движущегося (`footprintRadius`), если путь к нему приближает. `teleport` препятствий не проверяет
+ *   (место выбирает конвейер, A4).
  * - Высота точки: с картой — поверхность карты, без карты — прежняя (телепорт — линейно к высоте точки).
  * Событие `moved` (`forced` или `teleport`, `cost: 0`). Атаки по возможности — забота конвейера (A4).
  */
@@ -11,8 +12,9 @@ import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
 import { requireCreature } from '../../queries/creature';
 import { cellAt } from '../../spatial/compileMap';
+import { flatDistance as flat, footprintRadius } from '../../spatial/footprint';
 import { groundHeightAt } from '../../spatial/height';
-import { MAX_STEP_HEIGHT, OCCUPANT_RADIUS } from '../../spatial/nav';
+import { MAX_STEP_HEIGHT } from '../../spatial/nav';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { Vec3 } from '../../types/core';
 import type { GameEvent } from '../../types/events';
@@ -22,10 +24,6 @@ import { type EffectContext, subjectOf } from '../context';
 
 const STEP = 0.1;
 const EPS = 1e-9;
-
-function flat(a: Vec3, b: Vec3): number {
-  return Math.hypot(a.x - b.x, a.z - b.z);
-}
 
 function blockedByMap(map: CompiledMap, prevY: number, x: number, z: number): number | undefined {
   const i = cellAt(map, x, z);
@@ -53,7 +51,8 @@ function slide(draft: GameState, mover: Creature, dir: { x: number; z: number },
     const p = { x, y, z };
     const hit = others.some((o) => {
       const d = flat(p, o.pos);
-      return d < 2 * OCCUPANT_RADIUS - EPS && d < flat(start, o.pos) && Math.abs(o.pos.y - y) < 1.5;
+      const touch = footprintRadius(mover.size) + footprintRadius(o.size);
+      return d < touch - EPS && d < flat(start, o.pos) && Math.abs(o.pos.y - y) < 1.5;
     });
     if (hit) break;
     last = p;

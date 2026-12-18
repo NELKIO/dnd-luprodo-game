@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Condition, Effect, EffectContext, GameEvent, GameState } from '../src';
-import { applyStatus, compileMap, executeEffects } from '../src';
+import { applyStatus, compileMap, executeEffects, tickStatuses } from '../src';
 import { creature, eventsOf, makeA2Content } from './fixtures/a2';
 import { addStatus, makeCreature, makeState } from './fixtures/basic';
 
@@ -59,6 +59,18 @@ describe('damage', () => {
       expect(dmg).toMatchObject({ target: 'ally', source: 'hero', amount, type: 'fire', crit: false, resisted });
       expect(ally.hp.current).toBe(30 - amount);
     }
+  });
+
+  it('сопротивление и уязвимость сразу: сначала ½ вниз, потом ×2 (11 → 5 → 10); resisted не указывается', () => {
+    const state = arena();
+    const ally = creature(state, 'ally');
+    ally.features.push('test.fireResist', 'test.fireVuln');
+    ally.hp = { current: 30, max: 30, temp: 0 };
+    const out = run(state, [{ ...fire11, to: 'target' }], { roles: { self: 'hero', target: 'ally' } });
+    const [dmg] = eventsOf(out, 'damage');
+    expect(dmg?.amount).toBe(10);
+    expect(dmg && 'resisted' in dmg).toBe(false);
+    expect(ally.hp.current).toBe(20);
   });
 
   it('без сопротивления — полный урон; resistance all; сопротивление другому типу не действует', () => {
@@ -150,12 +162,36 @@ describe('damage', () => {
     const roles = { self: 'foe', target: 'ally' };
     run(state, [{ e: 'damage', amount: 20, type: 'slashing' }], { roles });
     expect(ally.life.state).toBe('downed');
-    run(state, [{ e: 'damage', amount: 1, type: 'slashing' }], { roles });
+    const out1 = run(state, [{ e: 'damage', amount: 1, type: 'slashing' }], { roles });
     expect(ally.life.deathSaves.f).toBe(1);
     expect(ally.hp.current).toBe(0);
-    run(state, [{ e: 'damage', amount: 1, type: 'slashing' }], { roles, crit: true });
+    expect(eventsOf(out1, 'deathSaves')).toEqual([expect.objectContaining({ who: 'ally', s: 0, f: 1 })]);
+    const out2 = run(state, [{ e: 'damage', amount: 1, type: 'slashing' }], { roles, crit: true });
     expect(ally.life.deathSaves.f).toBe(3);
     expect(ally.life.state).toBe('dead');
+    expect(out2.map((e) => e.t)).toEqual(['damage', 'deathSaves', 'life']);
+    expect(eventsOf(out2, 'deathSaves')).toEqual([expect.objectContaining({ who: 'ally', s: 0, f: 3 })]);
+  });
+
+  it('крит по лежащему на 0 хитов: провалы 0 → 2 (событие deathSaves)', () => {
+    const state = arena();
+    const ally = creature(state, 'ally');
+    const roles = { self: 'foe', target: 'ally' };
+    run(state, [{ e: 'damage', amount: 20, type: 'slashing' }], { roles });
+    expect(ally.life.deathSaves).toEqual({ s: 0, f: 0 });
+    const out = run(state, [{ e: 'damage', amount: 3, type: 'slashing' }], { roles, crit: true });
+    expect(ally.life).toEqual({ state: 'downed', deathSaves: { s: 0, f: 2 } });
+    expect(eventsOf(out, 'deathSaves')).toEqual([expect.objectContaining({ who: 'ally', s: 0, f: 2 })]);
+  });
+
+  it('урон ≥ максимума хитов по лежащему — смерть сразу', () => {
+    const state = arena();
+    const ally = creature(state, 'ally');
+    const roles = { self: 'foe', target: 'ally' };
+    run(state, [{ e: 'damage', amount: 20, type: 'slashing' }], { roles });
+    const out = run(state, [{ e: 'damage', amount: 20, type: 'slashing' }], { roles });
+    expect(ally.life.state).toBe('dead');
+    expect(eventsOf(out, 'life')).toEqual([expect.objectContaining({ who: 'ally', state: 'dead' })]);
   });
 
   it('урон по stable снимает стабильность', () => {
@@ -206,6 +242,7 @@ describe('heal и tempHp', () => {
     expect(ally.life).toEqual({ state: 'alive', deathSaves: { s: 0, f: 0 } });
     expect(ally.statuses.map((s) => s.statusId)).toEqual(['prone']);
     expect(eventsOf(out, 'life')).toEqual([expect.objectContaining({ who: 'ally', state: 'alive' })]);
+    expect(eventsOf(out, 'deathSaves')).toEqual([expect.objectContaining({ who: 'ally', s: 0, f: 0 })]);
   });
 
   it('мёртвого лечение не поднимает', () => {
@@ -377,12 +414,31 @@ describe('статусы, ресурсы, флаги, концентрация',
     ]);
   });
 
-  it('grantAction: действие с длительностью и числом использований', () => {
+  it('grantAction: действие с длительностью и числом использований; событие actionGranted', () => {
     const state = arena();
-    run(state, [{ e: 'grantAction', action: 'test.bonusStrike', until: { rounds: 1 }, uses: 1 }]);
-    expect(creature(state, 'hero').grantedActions).toEqual([
-      expect.objectContaining({ action: 'test.bonusStrike', duration: { rounds: 1 }, uses: 1, sourceId: 'hero' }),
+    const out = run(state, [{ e: 'grantAction', action: 'test.bonusStrike', until: { rounds: 1 }, uses: 1 }]);
+    const [grant] = creature(state, 'hero').grantedActions ?? [];
+    expect(grant).toMatchObject({ action: 'test.bonusStrike', duration: { rounds: 1 }, uses: 1, sourceId: 'hero' });
+    expect(out).toEqual([
+      { seq: state.seq, t: 'actionGranted', who: 'hero', action: 'test.bonusStrike', grantId: grant?.id },
     ]);
+  });
+
+  it('grantAction: id не повторяются, даже когда список сокращается; истечение — actionRevoked', () => {
+    const state = arena();
+    const hero = creature(state, 'hero');
+    run(state, [
+      { e: 'grantAction', action: 'test.a', until: { rounds: 1 } },
+      { e: 'grantAction', action: 'test.b', until: { rounds: 3 } },
+    ]);
+    const out: GameEvent[] = [];
+    tickStatuses(state, { phase: 'turnStart', actor: 'hero' }, content, out);
+    expect(hero.grantedActions?.map((g) => g.action)).toEqual(['test.b']);
+    const revoked = eventsOf(out, 'actionRevoked');
+    expect(revoked).toEqual([expect.objectContaining({ who: 'hero', action: 'test.a' })]);
+    run(state, [{ e: 'grantAction', action: 'test.c', until: { rounds: 1 } }]);
+    const ids = [revoked[0]?.grantId, ...(hero.grantedActions ?? []).map((g) => g.id)];
+    expect(new Set(ids).size).toBe(3);
   });
 });
 

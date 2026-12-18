@@ -187,6 +187,48 @@ describe('конец концентрации', () => {
     expect(eventsOf(out, 'concentration')).toEqual([expect.objectContaining({ op: 'end', actionId: 'test.bless' })]);
   });
 
+  it('refresh переносит экземпляр в другую концентрацию: старая его отпускает, новая держит', () => {
+    const state = arena();
+    startConcentration(state, 'cleric', 'test.bless', content, []);
+    const opts = (who: string) => ({ sourceId: who, concentrationOf: who });
+    const held = applyStatus(state, 'ally', 'test.refresh', opts('cleric'), content, []);
+    const bless = applyStatus(state, 'ally2', 'bless', opts('cleric'), content, []);
+    startConcentration(state, 'foe', 'test.other', content, []);
+    const again = applyStatus(state, 'ally', 'test.refresh', opts('foe'), content, []);
+    expect(again).toBe(held);
+    expect(creature(state, 'ally').statuses).toEqual([expect.objectContaining({ id: held, concentrationOf: 'foe' })]);
+    expect(creature(state, 'cleric').concentration?.statusIds).toEqual([bless]);
+    expect(creature(state, 'foe').concentration?.statusIds).toEqual([held]);
+
+    endConcentration(state, 'cleric', content, []);
+    expect(creature(state, 'ally').statuses.map((x) => x.id)).toEqual([held]);
+    expect(creature(state, 'ally2').statuses).toEqual([]);
+    endConcentration(state, 'foe', content, []);
+    expect(creature(state, 'ally').statuses).toEqual([]);
+  });
+
+  it('refresh без concentrationOf отвязывает экземпляр; если он был последним — концентрация кончается', () => {
+    const state = arena();
+    startConcentration(state, 'cleric', 'test.bless', content, []);
+    const held = applyStatus(
+      state,
+      'ally',
+      'test.refresh',
+      { sourceId: 'cleric', concentrationOf: 'cleric' },
+      content,
+      [],
+    );
+    const out: GameEvent[] = [];
+    applyStatus(state, 'ally', 'test.refresh', { sourceId: 'cleric', duration: { rounds: 3 } }, content, out);
+    const inst = creature(state, 'ally').statuses[0];
+    expect(inst?.id).toBe(held);
+    expect(inst && 'concentrationOf' in inst).toBe(false);
+    expect(inst?.duration).toEqual({ rounds: 3 });
+    expect(creature(state, 'cleric').concentration).toBeUndefined();
+    expect(eventsOf(out, 'concentration')).toEqual([expect.objectContaining({ who: 'cleric', op: 'end' })]);
+    expect(creature(state, 'ally').statuses).toHaveLength(1);
+  });
+
   it('endConcentration без концентрации — ничего не делает', () => {
     const state = arena();
     const out: GameEvent[] = [];

@@ -81,6 +81,12 @@ export type GameEventBody =
   | { t: 'hazard'; op: 'created' | 'changed' | 'removed'; hazard: HazardInstance }
   | { t: 'prop'; prop: PropId; change: Partial<PropState>; fx?: 'explode' | 'open' | 'unlock' | 'break' }
   | { t: 'life'; who: EntityId; state: Creature['life']['state'] }
+  /** Счётчики спасбросков от смерти изменились (урон на 0 хитов, бросок, сброс при лечении) — новые значения. */
+  | { t: 'deathSaves'; who: EntityId; s: number; f: number }
+  /** Эффект `grantAction` выдал действие на время (`Creature.grantedActions`). */
+  | { t: 'actionGranted'; who: EntityId; action: ActionId; grantId: string }
+  /** Выданное действие истекло или снято. */
+  | { t: 'actionRevoked'; who: EntityId; action: ActionId; grantId: string }
   | { t: 'concentration'; who: EntityId; op: 'start' | 'end'; actionId: ActionId }
   | { t: 'reactionPrompt'; prompt: ReactionPrompt }
   | { t: 'reactionUsed'; who: EntityId; reaction: ReactionId }
