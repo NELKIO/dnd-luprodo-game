@@ -78,7 +78,7 @@ export function torchFlame(ps: ParticleSystem, at: THREE.Vector3, light: boolean
     update(t) {
       if (!l) return;
       const f = Math.sin(t * 11 + seed) * 0.5 + Math.sin(t * 23.7 + seed * 2.1) * 0.3 + Math.sin(t * 5.3 + seed) * 0.2;
-      l.intensity = 9 * (0.85 + f * 0.12);
+      l.intensity = ((l.userData.base as number | undefined) ?? 9) * (0.85 + f * 0.12);
     },
     stop() {
       for (const e of emitters) e.stop();
@@ -189,22 +189,70 @@ export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1): numb
 
 /** Конус пламени (Burning Hands) из точки `from` в направлении `dir`, длина `len`, полуугол ≈ 27°. */
 export function flameCone(ps: ParticleSystem, from: THREE.Vector3, dir: THREE.Vector3, len: number): Emitter {
-  return ps.emit(
+  const d = dir.clone().normalize();
+  // Языки огня: плотный насыщенный поток, расширяющийся к концу конуса (полуугол ≈ 27°).
+  const core = ps.emit(
     {
       layer: 'add',
-      rate: 260,
-      life: [0.35, 0.55],
-      dir: dir.clone().normalize(),
-      spread: 0.42,
-      speed: [len * 1.6, len * 2.2],
-      radius: 0.12,
-      drag: 1.2,
-      color0: '#fff3b8',
-      color1: '#d43a0a',
-      size: [0.25, 0.85],
-      alpha: 0.85,
-      duration: 0.55,
+      rate: 560,
+      life: [0.32, 0.55],
+      dir: d,
+      spread: 0.46,
+      speed: [len * 1.5, len * 2.2],
+      radius: 0.1,
+      drag: 1.3,
+      // Насыщенные тона и умеренная альфа: при наложении сложение не должно уходить в белый после тонмаппинга.
+      color0: '#ff6a14',
+      color1: '#9a1c04',
+      size: [0.3, 1.25],
+      alpha: 0.34,
+      duration: 0.7,
     },
     from,
   );
+  // Искры, летящие дальше пламени.
+  ps.emit(
+    {
+      layer: 'add',
+      rate: 120,
+      life: [0.4, 0.8],
+      dir: d
+        .clone()
+        .add(new THREE.Vector3(0, 0.25, 0))
+        .normalize(),
+      spread: 0.55,
+      speed: [len * 1.8, len * 2.6],
+      radius: 0.1,
+      drag: 0.8,
+      gravity: 1.5,
+      color0: '#fff0b0',
+      color1: '#ff6a1a',
+      size: [0.07, 0.03],
+      alpha: 1,
+      duration: 0.6,
+    },
+    from,
+  );
+  // Дым в конце конуса.
+  ps.emit(
+    {
+      layer: 'alpha',
+      rate: 60,
+      life: [0.9, 1.6],
+      dir: new THREE.Vector3(0, 1, 0),
+      spread: 0.8,
+      speed: [0.4, 1.1],
+      radius: len * 0.25,
+      shape: 'disk',
+      drag: 1,
+      gravity: -0.4,
+      color0: '#3a2c28',
+      color1: '#6a5e60',
+      size: [0.6, 1.6],
+      alpha: 0.35,
+      duration: 0.7,
+    },
+    from.clone().addScaledVector(d, len * 0.7),
+  );
+  return core;
 }

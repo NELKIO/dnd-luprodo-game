@@ -17,7 +17,39 @@ interface Flight {
   trail: Emitter | null;
   resolve: () => void;
   spin: boolean;
+  glow: Emitter | null;
+  light: THREE.PointLight | null;
 }
+
+/** Пул заранее добавленных в сцену точечных источников (число источников постоянно — без перекомпиляции). */
+export interface LightPool {
+  acquire(): THREE.PointLight | null;
+  release(l: THREE.PointLight): void;
+}
+
+/** Цвет света снаряда (у стрел и болтов света нет). */
+const LIGHT_OF: Partial<Record<ProjectileKind, string>> = {
+  fireBolt: '#ff7a24',
+  force: '#b48cff',
+  frost: '#8fd8ff',
+  radiant: '#ffd770',
+};
+
+/** Мягкое гало вокруг ядра снаряда: короткоживущие крупные частицы. */
+const GLOW: EmitterSpec = {
+  layer: 'add',
+  rate: 70,
+  life: [0.06, 0.12],
+  dir: new THREE.Vector3(0, 1, 0),
+  spread: 0.2,
+  speed: [0, 0.05],
+  radius: 0.02,
+  color0: '#ffc46a',
+  color1: '#ff5a10',
+  size: [0.75, 0.5],
+  alpha: 0.35,
+  duration: Number.POSITIVE_INFINITY,
+};
 
 const TRAILS: Partial<Record<ProjectileKind, EmitterSpec>> = {
   fireBolt: {
@@ -28,9 +60,9 @@ const TRAILS: Partial<Record<ProjectileKind, EmitterSpec>> = {
     spread: 1.4,
     speed: [0.1, 0.6],
     radius: 0.06,
-    color0: '#ffe08a',
-    color1: '#d2380a',
-    size: [0.32, 0.06],
+    color0: '#ff9a3a',
+    color1: '#b0240a',
+    size: [0.34, 0.06],
     alpha: 0.95,
     duration: Number.POSITIVE_INFINITY,
   },
@@ -85,7 +117,7 @@ export interface ProjectileSystem {
   dispose(): void;
 }
 
-export function createProjectiles(ps: ParticleSystem): ProjectileSystem {
+export function createProjectiles(ps: ParticleSystem, lights?: LightPool): ProjectileSystem {
   const group = new THREE.Group();
   group.name = 'vfx:projectiles';
   const flights = new Set<Flight>();
@@ -96,9 +128,9 @@ export function createProjectiles(ps: ParticleSystem): ProjectileSystem {
   headGeo.translate(0, 0, 0.42);
   const wood = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.8 });
   const iron = new THREE.MeshStandardMaterial({ color: '#57585c', roughness: 0.4, metalness: 0.7 });
-  const coreGeo = new THREE.SphereGeometry(0.11, 10, 8);
+  const coreGeo = new THREE.SphereGeometry(0.15, 12, 8);
   const coreMats: Partial<Record<ProjectileKind, THREE.MeshBasicMaterial>> = {
-    fireBolt: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffe9a8').multiplyScalar(3), toneMapped: false }),
+    fireBolt: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffa04a').multiplyScalar(1.8), toneMapped: false }),
     force: new THREE.MeshBasicMaterial({ color: new THREE.Color('#e6d4ff').multiplyScalar(2.5), toneMapped: false }),
     frost: new THREE.MeshBasicMaterial({ color: new THREE.Color('#eaffff').multiplyScalar(2.5), toneMapped: false }),
     radiant: new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff4c0').multiplyScalar(3), toneMapped: false }),
@@ -126,9 +158,20 @@ export function createProjectiles(ps: ParticleSystem): ProjectileSystem {
       const obj = makeObj(kind);
       group.add(obj);
       const dist = from.distanceTo(to);
-      const speed = opts.speed ?? (kind === 'arrow' || kind === 'bolt' ? 28 : 18);
+      // Заклинания летят медленнее стрел: глаз успевает прочитать снаряд и его след.
+      const speed = opts.speed ?? (kind === 'arrow' || kind === 'bolt' ? 26 : 11);
       const trailSpec = TRAILS[kind];
       const trail = trailSpec ? ps.emit(trailSpec, obj) : null;
+      const lightColor = LIGHT_OF[kind];
+      const glow = lightColor
+        ? ps.emit({ ...GLOW, color0: lightColor, color1: trailSpec?.color1 ?? lightColor }, obj)
+        : null;
+      const light = lightColor ? (lights?.acquire() ?? null) : null;
+      if (light) {
+        light.color.set(lightColor as string);
+        light.intensity = 7;
+        light.distance = 7;
+      }
       obj.position.copy(from);
       return new Promise<void>((resolve) => {
         flights.add({
@@ -137,10 +180,12 @@ export function createProjectiles(ps: ParticleSystem): ProjectileSystem {
           to: to.clone(),
           arc: kind === 'arrow' || kind === 'bolt' ? Math.min(1.2, dist * 0.06) : Math.min(0.8, dist * 0.04),
           t: 0,
-          dur: Math.max(0.18, dist / speed),
+          dur: Math.max(kind === 'arrow' || kind === 'bolt' ? 0.18 : 0.34, dist / speed),
           trail,
           resolve,
           spin: kind !== 'arrow' && kind !== 'bolt',
+          glow,
+          light,
         });
       });
     },
@@ -155,18 +200,27 @@ export function createProjectiles(ps: ParticleSystem): ProjectileSystem {
         _n.lerpVectors(f.from, f.to, k2);
         _n.y += Math.sin(Math.PI * k2) * f.arc;
         f.obj.position.copy(_p);
+        f.light?.position.copy(_p);
         if (!f.spin && _n.distanceToSquared(_p) > 1e-8) f.obj.lookAt(_n);
         if (k >= 1) {
           flights.delete(f);
           f.trail?.stop();
           if (f.trail) f.trail.follow = null;
+          f.glow?.stop();
+          if (f.light) {
+            f.light.intensity = 0;
+            lights?.release(f.light);
+          }
           group.remove(f.obj);
           f.resolve();
         }
       }
     },
     dispose() {
-      for (const f of flights) f.resolve();
+      for (const f of flights) {
+        if (f.light) lights?.release(f.light);
+        f.resolve();
+      }
       flights.clear();
       shaftGeo.dispose();
       headGeo.dispose();

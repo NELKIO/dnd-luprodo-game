@@ -208,7 +208,27 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   const mats = createMaterialFactory(opts.materialMode, () => hooks.material);
   const ps: ParticleSystem = createParticleSystem();
-  const projectiles: ProjectileSystem = createProjectiles(ps);
+  // Источники для вспышек и снарядов — отдельно от запасных источников огненных поверхностей.
+  const fxLights: THREE.PointLight[] = [];
+  const fxBusy = new Set<THREE.PointLight>();
+  const fxFlashes = new Map<THREE.PointLight, { t: number; dur: number; peak: number }>();
+  const fxPool = {
+    acquire(): THREE.PointLight | null {
+      const l = fxLights.find((x) => !fxBusy.has(x)) ?? null;
+      if (l) {
+        fxBusy.add(l);
+        fxFlashes.delete(l);
+      }
+      return l;
+    },
+    release(l: THREE.PointLight) {
+      l.intensity = 0;
+      l.position.set(-100, -100, -100);
+      fxBusy.delete(l);
+      fxFlashes.delete(l);
+    },
+  };
+  const projectiles: ProjectileSystem = createProjectiles(ps, fxPool);
   const auras: AuraSet = createAuras(ps);
   root.add(ps.group, projectiles.group);
 
@@ -496,6 +516,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     }
     atmosphere?.update(time, dt);
     projectiles.update(dt);
+    for (const [l, f] of fxFlashes) {
+      f.t += dt;
+      if (f.t >= f.dur) fxPool.release(l);
+      else l.intensity = f.peak * (1 - f.t / f.dur) ** 2;
+    }
     controller?.update(dt);
     if (ctx.camera !== lastCamera) {
       lastCamera = ctx.camera;
@@ -622,10 +647,18 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       lights = createLights(map, { shadows, shadowSize: high ? 4096 : 2048 });
       root.add(lights.group);
       // Запасные точечные источники для огня (число источников постоянно — без перекомпиляции).
-      for (let i = 0; i < 2; i++) {
+      // По одному: каждый лишний точечный источник дорог даже с нулевой яркостью.
+      for (let i = 0; i < 1; i++) {
         const l = new THREE.PointLight('#ff8a3a', 0, 10, 1.6);
         l.position.set(-100, -100, -100);
         spareLights.push(l);
+        root.add(l);
+      }
+      for (let i = 0; i < 1; i++) {
+        const l = new THREE.PointLight('#ff8a3a', 0, 8, 1.6);
+        l.position.set(-100, -100, -100);
+        l.name = `fx-light-${i}`;
+        fxLights.push(l);
         root.add(l);
       }
 
@@ -647,6 +680,18 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           propColliders.set(p.id, view.collider);
           if (view.torch) {
             const f = torchFlame(ps, view.torch.flame, true, torchFlames.length * 2.3);
+            // Парные факелы ближе 5 м делят один источник посередине: каждый точечный свет — цикл в шейдере
+            // каждого пикселя (замер: −0,3 мс на источник при 1080p).
+            const twin = torchFlames.find(
+              (o) => o.light && f.light && o.light.position.distanceTo(f.light.position) < 5,
+            );
+            if (twin?.light && f.light) {
+              twin.light.position.lerp(f.light.position, 0.5);
+              twin.light.distance = 12;
+              twin.light.userData.base = 13;
+              f.light.dispose();
+              f.light = null;
+            }
             if (f.light) root.add(f.light);
             torchFlames.push(f);
           }
@@ -736,6 +781,15 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         },
         shake(k) {
           shake = Math.max(shake, k);
+        },
+        flash(at, color, intensity = 6, seconds = 0.35) {
+          const l = fxPool.acquire();
+          if (!l) return;
+          l.position.copy(at);
+          l.color.set(color);
+          l.distance = 9;
+          l.intensity = intensity;
+          fxFlashes.set(l, { t: 0, dur: seconds, peak: intensity });
         },
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
         focus(id) {

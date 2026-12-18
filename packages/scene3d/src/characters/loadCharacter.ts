@@ -24,7 +24,9 @@ export interface CharacterDef {
   recolor?: RecolorRule[];
   /** Узлы модели, которые скрыть (встроенные предметы, шляпы). */
   hide?: string[];
-  extras?: ('horns' | 'beard' | 'glasses')[];
+  extras?: ('horns' | 'glasses' | 'cap' | 'eyepatch')[];
+  /** Линейный множитель цвета материала (мех волка: из бирюзового в серый). */
+  tint?: [number, number, number];
   /** Радиус коллайдера и кольца подсветки, м. */
   radius: number;
 }
@@ -104,6 +106,7 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
     scale: 0.66,
     widen: 1.18,
     hide: ['Barbarian_Hat', '1H_Axe', '1H_Axe_Offhand'],
+    extras: ['eyepatch'],
     radius: 0.4,
     recolor: [
       { from: '#908781', to: '#d9d6cf', cells: [[1, 0]] }, // седая борода
@@ -143,8 +146,11 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
     rig: 'kaykit',
     scale: 0.78,
     hide: ['Barbarian_Hat', '1H_Axe', '1H_Axe_Offhand', 'Barbarian_Cape'],
+    extras: ['cap'],
     radius: 0.38,
     recolor: [
+      { from: '#908781', to: '#3b2a20', cells: [[1, 0]] }, // тёмная щетина — моложе экзаменатора
+      { from: '#f5bd98', to: '#d9a07a', cells: [[0, 0]] }, // загар
       { from: '#4d6c83', to: '#38393e' },
       { from: '#d5dcdf', to: '#5b5c61' },
     ],
@@ -175,6 +181,8 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
       { from: '#828c91', to: '#85583a' },
       { from: '#4b5156', to: '#5a3c2a' },
       { from: '#ac2741', to: '#5b3a2c' },
+      { from: '#6d233c', to: '#3b302a' }, // истлевшая ткань вместо пурпура
+      { from: '#575884', to: '#4a4038' },
     ],
   },
   'skeleton:b': {
@@ -188,7 +196,8 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
       { from: '#828c91', to: '#85583a' },
     ],
   },
-  wolf: { base: 'oga-animated-wolf/wolf', rig: 'wolf', scale: 0.78, radius: 0.45 },
+  // «Большой серый волк» вожака: крупнее и теплее исходного бирюзового меха.
+  wolf: { base: 'oga-animated-wolf/wolf', rig: 'wolf', scale: 1.0, radius: 0.5, tint: [3.2, 2.0, 1.9] },
 };
 
 /** Запасной вид для неизвестного `modelKey`. */
@@ -292,8 +301,8 @@ export interface CharacterView {
 const textureCache = new Map<string, THREE.Texture>();
 
 function hornGeometry(): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(0.05, 0.22, 6);
-  g.translate(0, 0.11, 0);
+  const g = new THREE.ConeGeometry(0.085, 0.38, 7);
+  g.translate(0, 0.19, 0);
   return g;
 }
 
@@ -336,6 +345,7 @@ export function createCharacter(
       source: srcMat,
       map,
       roughness: 0.72,
+      ...(def.tint ? { tint: new THREE.Color().setRGB(...def.tint) } : {}),
       ...(glow ? { emissive: srcMat.emissive, emissiveIntensity: 1.2 } : {}),
     });
     m.castShadow = true;
@@ -360,6 +370,39 @@ export function createCharacter(
         head.add(h);
         meshes.push(h);
       }
+    }
+  }
+  // Тёмная шапочка-повязка (второй тип бандита: «отчисленный» громила).
+  if (def.extras?.includes('cap')) {
+    const head = findNode(model, 'head');
+    if (head) {
+      const mat = mats.get({ kind: 'character', color: '#3a2f2a', roughness: 0.9 });
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mat);
+      cap.position.set(0, 0.6, -0.02);
+      cap.scale.set(1.04, 0.78, 1.04);
+      cap.castShadow = true;
+      head.add(cap);
+      meshes.push(cap);
+      const knot = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 5), mat);
+      knot.position.set(0.18, 0.62, -0.5);
+      knot.rotation.set(-2.2, 0, 0.4);
+      head.add(knot);
+      meshes.push(knot);
+    }
+  }
+  // Повязка на глазу экзаменатора.
+  if (def.extras?.includes('eyepatch')) {
+    const head = findNode(model, 'head');
+    if (head) {
+      const mat = mats.get({ kind: 'character', color: '#1d1716', roughness: 0.8 });
+      const patch = new THREE.Mesh(new THREE.CircleGeometry(0.11, 10), mat);
+      patch.position.set(-0.16, 0.54, 0.475);
+      head.add(patch);
+      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.016, 4, 28), mat);
+      strap.position.set(0, 0.6, 0);
+      strap.rotation.set(Math.PI / 2 - 0.25, 0.35, 0);
+      head.add(strap);
+      meshes.push(patch, strap);
     }
   }
   if (def.extras?.includes('glasses')) {
@@ -392,7 +435,14 @@ export function createCharacter(
   // Небольшой сдвиг фазы, чтобы толпа не дышала в унисон.
   animator.mixer.update(Math.random() * 2);
 
-  const equipment = def.rig === 'wolf' ? null : createEquipmentRig(assets, model, { templateId: c.templateId });
+  const equipment =
+    def.rig === 'wolf'
+      ? null
+      : createEquipmentRig(assets, model, {
+          templateId: c.templateId,
+          mats,
+          ...(onMesh ? { onMesh } : {}),
+        });
   equipment?.apply(c, state);
   return {
     id: c.id,

@@ -10,7 +10,16 @@ export { ANIM_STATES, Animator, type AnimState, type ClipMap } from './character
 export { type VisualKey, visualForItem } from './characters/equipmentVisuals';
 export { CHARACTER_DEFS, type CharacterView, characterDefFor, clipMapFor } from './characters/loadCharacter';
 export { type DecorResult, generateDecor } from './decor';
-export { hash01, horizontalScale, KIT_SIZE, type KitPlacement, mapKit, segmentRun } from './kitMapping';
+export {
+  GRID,
+  hash01,
+  horizontalScale,
+  KIT_SIZE,
+  type KitPlacement,
+  mapKit,
+  SCALE_TOLERANCE,
+  segmentRun,
+} from './kitMapping';
 export {
   createMaterialFactory,
   createToonRamp,

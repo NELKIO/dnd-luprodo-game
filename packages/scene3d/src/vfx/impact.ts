@@ -19,7 +19,7 @@ interface ImpactLook {
 }
 
 const LOOKS: Record<string, ImpactLook> = {
-  fire: { c0: '#fff0a0', c1: '#d2380a', layer: 'add', count: 46, speed: [1.5, 4], size: [0.3, 0.06], gravity: -1 },
+  fire: { c0: '#fff0a0', c1: '#d2380a', layer: 'add', count: 72, speed: [1.5, 4.5], size: [0.42, 0.08], gravity: -1 },
   slashing: { c0: '#ffffff', c1: '#b31d1d', layer: 'add', count: 26, speed: [2, 5], size: [0.09, 0.03], gravity: 7 },
   piercing: { c0: '#fff6e0', c1: '#a31818', layer: 'add', count: 18, speed: [2, 4.5], size: [0.08, 0.03], gravity: 7 },
   bludgeoning: {

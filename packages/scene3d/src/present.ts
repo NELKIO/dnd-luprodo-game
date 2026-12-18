@@ -83,6 +83,8 @@ export interface PresentApi {
   /** Освежить снаряжение по состоянию. */
   refreshEquipment(id: EntityId): void;
   shake(strength: number): void;
+  /** Короткая вспышка света в точке (попадание, взрыв): из пула источников сцены. */
+  flash(at: THREE.Vector3, color: string, intensity?: number, seconds?: number): void;
   wait(ms: number): Promise<void>;
   /** Мягко навести камеру. */
   focus(id: EntityId): void;
@@ -187,6 +189,15 @@ export function createPresenter(
 
   // ─── Попадание и промах ────────────────────────────────────────────────────
 
+  /** Какие попадания подсвечивают цель (огонь, сила, свет, холод, молния). */
+  const FLASH_OF: Record<string, string> = {
+    fire: '#ff7a24',
+    force: '#b48cff',
+    radiant: '#ffd770',
+    cold: '#8fd8ff',
+    lightning: '#b8d8ff',
+  };
+
   async function hit(
     target: EntityId,
     type: DamageType | string,
@@ -196,7 +207,11 @@ export function createPresenter(
   ) {
     const tc = api.character(target);
     const chest = api.point(target, 'chest');
-    if (chest) impactBurst(api.particles, chest, type, from ?? undefined, crit);
+    if (chest) {
+      impactBurst(api.particles, chest, type, from ?? undefined, crit);
+      const glow = FLASH_OF[type];
+      if (glow) api.flash(chest, glow, crit ? 10 : 6, 0.35);
+    }
     if (crit) api.shake(0.25);
     if (tc && !lethal && tc.animator.baseState !== 'dead' && tc.animator.baseState !== 'downed') play(tc, 'hit');
     await api.wait(sp(120));
@@ -289,6 +304,7 @@ export function createPresenter(
         if (e.fx === 'explode') {
           const at = p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.5, 0));
           fireball(api.particles, at, 1.2);
+          api.flash(at, '#ff8a2a', 16, 0.8);
           api.shake(0.6);
           p.setState({ ...e.change, destroyed: true });
           await api.wait(sp(450));
@@ -465,12 +481,16 @@ export function createPresenter(
         const len = ta && 'size' in ta ? toMeters(ta.size) : 4.5;
         if (ta?.shape === 'cone' || ta?.shape === 'line') {
           const dir = targetPoint.clone().sub(hand).setY(0).normalize();
-          if (dtype === 'fire' || !dtype) flameCone(api.particles, hand, dir, len);
-          else impactBurst(api.particles, hand.clone().addScaledVector(dir, len / 2), dtype);
+          if (dtype === 'fire' || !dtype) {
+            flameCone(api.particles, hand, dir, len);
+            api.flash(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', 12, 0.9);
+          } else impactBurst(api.particles, hand.clone().addScaledVector(dir, len / 2), dtype);
         } else {
           const at = targetPoint.clone();
-          if (dtype === 'fire') fireball(api.particles, at, len / 4);
-          else impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true);
+          if (dtype === 'fire') {
+            fireball(api.particles, at, len / 4);
+            api.flash(at, '#ff8a2a', 14, 0.7);
+          } else impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true);
         }
         await api.wait(sp(320));
       } else if (style === 'spellTarget' && hand) {

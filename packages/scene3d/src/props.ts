@@ -91,6 +91,15 @@ function meshesOf(o: THREE.Object3D): THREE.Mesh[] {
   return out;
 }
 
+/** Брусок, все грани которого смотрят в одну ячейку атласа (иначе куб «растягивает» палитру радугой). */
+function cellBox(w: number, h: number, d: number, col: number, row: number): THREE.BufferGeometry {
+  const g = new THREE.BoxGeometry(w, h, d);
+  const [u, v] = atlasCellUv(col, row);
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u + (uv.getX(i) - 0.5) * 0.04, v + (uv.getY(i) - 0.5) * 0.1);
+  return g;
+}
+
 /** Каменная перемычка арки: сегментная арка между опорами, глубина 1 м. */
 export function archGeometry(span: number, pierW: number, spring: number, crown: number, top: number, depth: number) {
   const half = span / 2;
@@ -226,7 +235,8 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         piers.length >= 2 ? Math.abs((piers[1] as (typeof piers)[0]).min.x - (piers[0] as (typeof piers)[0]).max.x) : 5;
       const pierW = piers[0] ? piers[0].max.x - piers[0].min.x : 1;
       const top = piers[0]?.max.y ?? 4.5;
-      const geo = archGeometry(span, pierW, top - 1.35, top - 0.45, top + 0.35, 1.0);
+      // Глубже и шире опор: капители колонн-опор не должны проступать сквозь лицевую грань.
+      const geo = archGeometry(span, pierW + 0.12, top - 1.35, top - 0.45, top + 0.35, 1.3);
       const wall = kc.assets.has('kaykit-dungeon/wall') ? pieceInfo(kc.assets.get('kaykit-dungeon/wall').scene) : null;
       const src = wall?.prims[0]?.material;
       const mat = src
@@ -238,15 +248,24 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       kc.onMesh?.('stone', arch);
       root.add(arch);
       // Замковый камень.
-      const keyGeo = new THREE.BoxGeometry(0.5, 0.75, 1.12);
-      // Вся грань — в одну ячейку атласа (иначе куб «растягивает» палитру радугой).
-      const [ku, kv] = atlasCellUv(1, 0);
-      const kuv = keyGeo.getAttribute('uv') as THREE.BufferAttribute;
-      for (let i = 0; i < kuv.count; i++) kuv.setXY(i, ku + (kuv.getX(i) - 0.5) * 0.04, kv + (kuv.getY(i) - 0.5) * 0.1);
-      const key = new THREE.Mesh(keyGeo, mat);
+      const key = new THREE.Mesh(cellBox(0.5, 0.75, 1.42, 1, 0), mat);
       key.position.set(0, top - 0.2, 0);
       key.castShadow = true;
       root.add(key);
+      // Карниз поверх перемычки — читаемый силуэт вместо гладкой плиты.
+      const outer = span / 2 + pierW + 0.12;
+      const cornice = new THREE.Mesh(cellBox(outer * 2 + 0.3, 0.22, 1.55, 0, 3), mat);
+      cornice.position.set(0, top + 0.35 + 0.11, 0);
+      cornice.castShadow = true;
+      cornice.receiveShadow = true;
+      root.add(cornice);
+      // Импосты — пояски на уровне пяты арки.
+      for (const side of [-1, 1]) {
+        const imp = new THREE.Mesh(cellBox(pierW + 0.36, 0.18, 1.5, 0, 3), mat);
+        imp.position.set(side * (span / 2 + pierW / 2 + 0.06), top - 1.6, 0);
+        imp.castShadow = true;
+        root.add(imp);
+      }
       break;
     }
     case 'barrel_oil': {

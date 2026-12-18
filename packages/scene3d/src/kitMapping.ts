@@ -74,6 +74,7 @@ export const KIT_SIZE: Record<string, [number, number, number]> = {
   'kaykit-dungeon/floor_foundation_allsides': [2.2, 2, 2.2],
   'kaykit-dungeon/barrier': [4, 1.1, 0.5],
   'kaykit-dungeon/barrier_half': [2, 1.1, 0.5],
+  'kaykit-dungeon/column': [0.7, 1.4, 0.7],
   'kaykit-dungeon/pillar': [1.5, 4, 1.5],
   'kaykit-dungeon/rubble_half': [4, 3.5, 3],
 };
@@ -234,6 +235,9 @@ function courtyardRect(brushes: readonly MapBrush[], w: number, d: number): Box3
   return { min: v(0, 0, minZ), max: v(w, 0, d) };
 }
 
+/** Тона плит двора: выгоревший известняк разной свежести (плиты не сливаются в одну плоскость). */
+const FLOOR_TONES = ['#f4dfbb', '#e9cfa4', '#dcc39c', '#efd5ab', '#d9cab2', '#e4c89c'];
+
 function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
   const brushes = map.def.brushes;
   const crypt = brushes.find((o) => o !== b && o.kind === 'floor' && o.tags?.includes('ossuary'));
@@ -301,7 +305,7 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
         box: { min: v(tile.min.x, top - 0.15, tile.min.z), max: v(tile.max.x, weeds ? top + 0.145 : top, tile.max.z) },
         rotY: rot,
         kind: 'ground',
-        tint: inCrypt ? '#a79e8e' : hash01(`${key}:t`) < 0.5 ? '#f1dcb8' : '#e8cfa6',
+        tint: inCrypt ? '#a79e8e' : (FLOOR_TONES[Math.floor(hash01(`${key}:t`) * FLOOR_TONES.length)] as string),
         modular: true,
         brush: inCrypt && crypt ? crypt.id : b.id,
         receiveShadow: true,
@@ -359,11 +363,13 @@ function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): vo
     y1: b.max.y,
   };
   if (h <= 1.2) {
-    // Парапет / балюстрада.
-    for (const p of runPieces(run, [4, 2])) {
+    // Парапет / балюстрада; столбик 0,7 м добирает короткие пролёты (2,5 м = 2 + 0,7 при масштабе 0,93).
+    for (const p of runPieces(run, [4, 2, 0.7])) {
+      const post = p.nominal < 1;
       out.push({
-        piece: p.nominal === 4 ? 'kaykit-dungeon/barrier' : 'kaykit-dungeon/barrier_half',
-        box: runBox(run, p.start, p.len, b.min.y, b.max.y),
+        piece:
+          p.nominal === 4 ? 'kaykit-dungeon/barrier' : post ? 'kaykit-dungeon/column' : 'kaykit-dungeon/barrier_half',
+        box: runBox(run, p.start, p.len, b.min.y, post ? b.min.y + h * 1.2 : b.max.y),
         rotY,
         kind: 'stone',
         tint: '#f0d6a6',

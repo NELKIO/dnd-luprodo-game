@@ -7,6 +7,7 @@ import type { Creature, GameState } from '@luprodo/rules';
 import * as THREE from 'three';
 import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { AssetLoader } from '../assets';
+import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { PALETTE } from '../materials/palette';
 
 export type VisualKey =
@@ -138,7 +139,13 @@ function makeMace(): THREE.Object3D {
   return g;
 }
 
-export function makeVisual(assets: AssetLoader, key: VisualKey): THREE.Object3D | null {
+/** Через фабрику материалов (режим pbr/toon/flat и хук скина); без неё — исходные материалы. */
+export interface EquipmentMaterials {
+  mats?: MaterialFactory;
+  onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void;
+}
+
+export function makeVisual(assets: AssetLoader, key: VisualKey, em: EquipmentMaterials = {}): THREE.Object3D | null {
   const def = VISUALS[key];
   let obj: THREE.Object3D | null = null;
   if (def.proc) {
@@ -159,7 +166,17 @@ export function makeVisual(assets: AssetLoader, key: VisualKey): THREE.Object3D 
     const m = o as THREE.Mesh;
     if (m.isMesh) {
       m.castShadow = true;
-      if (def.tint) {
+      if (em.mats) {
+        const src = m.material as THREE.MeshStandardMaterial;
+        m.material = em.mats.get({
+          kind: 'character',
+          source: src,
+          ...(def.tint ? { tint: def.tint } : {}),
+          roughness: src.roughness ?? 0.6,
+          metalness: src.metalness ?? 0,
+        });
+        em.onMesh?.('character', m);
+      } else if (def.tint) {
         const mat = (m.material as THREE.MeshStandardMaterial).clone();
         mat.color.multiply(new THREE.Color(def.tint));
         m.material = mat;
@@ -181,18 +198,25 @@ export interface EquipmentRig {
 }
 
 /** Найти кость/узел по имени в модели персонажа. */
+/** Имя узла без служебных символов: GLTFLoader санитизирует имена (`handslot.r` → `handslotr`). */
+const normName = (s: string) => s.toLowerCase().replace(/[^a-z0-9_]/g, '');
+
 export function findNode(root: THREE.Object3D, name: string): THREE.Object3D | null {
   let found: THREE.Object3D | null = null;
+  let loose: THREE.Object3D | null = null;
+  const want = normName(name);
   root.traverse((o) => {
-    if (!found && o.name === name) found = o;
+    if (found) return;
+    if (o.name === name) found = o;
+    else if (!loose && normName(o.name) === want) loose = o;
   });
-  return found;
+  return found ?? loose;
 }
 
 export function createEquipmentRig(
   assets: AssetLoader,
   model: THREE.Object3D,
-  opts: { templateId: string; onChange?: () => void },
+  opts: { templateId: string; onChange?: () => void } & EquipmentMaterials,
 ): EquipmentRig {
   const right = findNode(model, 'handslot.r');
   const left = findNode(model, 'handslot.l');
@@ -250,7 +274,7 @@ export function createEquipmentRig(
       for (const s of ['main', 'off', 'ranged'] as const) {
         if (next[s] === keys[s]) continue;
         detach(slots[s]);
-        slots[s] = next[s] ? makeVisual(assets, next[s] as VisualKey) : null;
+        slots[s] = next[s] ? makeVisual(assets, next[s] as VisualKey, opts) : null;
       }
       keys = next;
       if (slots.main && right) {

@@ -1,0 +1,200 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { createMockSession } from '@luprodo/game';
+import type { ActionDef, GameEvent } from '@luprodo/rules';
+import { describe, expect, it } from 'vitest';
+import {
+  ANIM_STATES,
+  actionStyle,
+  CHARACTER_DEFS,
+  characterDefFor,
+  clipMapFor,
+  DUNGEON_RECOLOR,
+  GRID,
+  generateDecor,
+  horizontalScale,
+  KIT_SIZE,
+  mapKit,
+  recolorPixels,
+  SCALE_TOLERANCE,
+  segmentRun,
+  spawnChangeOf,
+  splitActionGroup,
+  visualForItem,
+} from '../src/index';
+
+const session = createMockSession('combat');
+const map = session.map;
+const catalog = JSON.parse(
+  readFileSync(fileURLToPath(new URL('../../../apps/web/public/assets/catalog.json', import.meta.url)), 'utf8'),
+) as { models: Record<string, { animations?: string[] }> };
+
+describe('kitMapping', () => {
+  it('segmentRun укладывает длину целыми модулями в пределах ±10%', () => {
+    for (const L of [2, 3.6, 4, 6, 7.5, 9, 12.4, 18, 31]) {
+      const seg = segmentRun(L, [4, 2]);
+      expect(seg).not.toBeNull();
+      const sum = (seg as number[]).reduce((a, b) => a + b, 0);
+      expect(Math.abs(L / sum - 1)).toBeLessThanOrEqual(SCALE_TOLERANCE + 1e-9);
+    }
+    // 1 м не уложить модулями 2/4 без растяжения больше 10%.
+    expect(segmentRun(1, [4, 2])).toBeNull();
+    expect(segmentRun(0, [4, 2])).toEqual([]);
+  });
+
+  it('модульные куски кита масштабируются по длине не больше чем на ±10%', () => {
+    const kit = mapKit(map);
+    expect(kit.length).toBeGreaterThan(100);
+    const modular = kit.filter((p) => p.modular && !p.at && KIT_SIZE[p.piece]);
+    expect(modular.length).toBeGreaterThan(50);
+    for (const p of modular) {
+      const s = horizontalScale(p);
+      expect(s, p.piece).not.toBeNull();
+      const [len] = s as [number, number];
+      expect(Math.abs(len - 1), `${p.piece} @ ${p.brush}: ${len.toFixed(3)}`).toBeLessThanOrEqual(
+        SCALE_TOLERANCE + 1e-6,
+      );
+    }
+  });
+
+  it('плиты пола лежат на сетке 2 м и не растягиваются больше чем на 10%', () => {
+    const floors = mapKit(map).filter(
+      (p) => p.piece.includes('floor_tile_small') || p.piece.includes('floor_dirt_small'),
+    );
+    expect(floors.length).toBeGreaterThan(50);
+    for (const p of floors) {
+      const w = p.box.max.x - p.box.min.x;
+      const d = p.box.max.z - p.box.min.z;
+      expect(Math.abs(w / GRID - 1)).toBeLessThanOrEqual(SCALE_TOLERANCE + 1e-6);
+      expect(Math.abs(d / GRID - 1)).toBeLessThanOrEqual(SCALE_TOLERANCE + 1e-6);
+    }
+  });
+
+  it('кит детерминирован', () => {
+    expect(JSON.stringify(mapKit(map))).toBe(JSON.stringify(mapKit(map)));
+  });
+});
+
+describe('decor', () => {
+  it('плотность 0 — пусто', () => {
+    const d = generateDecor(map, 0);
+    expect(d.placements).toHaveLength(0);
+    expect(d.grass).toHaveLength(0);
+    expect(d.flames).toHaveLength(0);
+    expect(d.decals).toHaveLength(0);
+    expect(d.pebbles).toHaveLength(0);
+  });
+
+  it('детерминирован и растёт с плотностью', () => {
+    const a = generateDecor(map, 1);
+    expect(JSON.stringify(a)).toBe(JSON.stringify(generateDecor(map, 1)));
+    const dense = generateDecor(map, 2);
+    expect(dense.grass.length).toBeGreaterThan(a.grass.length);
+    expect(dense.decals.length).toBeGreaterThan(a.decals.length);
+    expect(a.placements.length).toBeGreaterThan(60);
+    expect(a.decals.length).toBeGreaterThan(100);
+  });
+
+  it('крупный декор не перекрывает точки появления', () => {
+    const big = generateDecor(map, 1).placements.filter((p) => (p.scale ?? 1) > 0.5 && p.kind !== 'foliage');
+    for (const s of map.def.spawns) {
+      for (const p of big) {
+        const at = p.at ?? p.box.min;
+        expect(Math.hypot(at.x - s.pos.x, at.z - s.pos.z), `${p.piece} у спавна ${s.id ?? ''}`).toBeGreaterThan(0.5);
+      }
+    }
+  });
+});
+
+describe('present', () => {
+  it('spawnChangeOf: флаги spawned./left. и будущие события', () => {
+    expect(spawnChangeOf({ t: 'flag', key: 'spawned.lissa', value: true } as GameEvent)).toEqual({
+      id: 'lissa',
+      op: 'spawn',
+    });
+    expect(spawnChangeOf({ t: 'flag', key: 'left.corvin', value: true } as GameEvent)).toEqual({
+      id: 'corvin',
+      op: 'despawn',
+    });
+    expect(spawnChangeOf({ t: 'flag', key: 'spawned.lissa', value: false } as GameEvent)).toBeNull();
+    expect(spawnChangeOf({ t: 'flag', key: 'talked.horven', value: true } as GameEvent)).toBeNull();
+    expect(spawnChangeOf({ t: 'spawned', who: 'skeleton1' } as unknown as GameEvent)).toEqual({
+      id: 'skeleton1',
+      op: 'spawn',
+    });
+  });
+
+  it('actionStyle по определению действия', () => {
+    const acts = session.content.actions as Record<string, ActionDef>;
+    const fireBolt = acts.fireBolt;
+    const burning = acts.burningHands;
+    expect(fireBolt && actionStyle(fireBolt, false, 8)).toBe('spellAttack');
+    expect(burning && actionStyle(burning, false, 3)).toBe('area');
+    expect(actionStyle(undefined, true, 10)).toBe('ranged');
+    expect(actionStyle(undefined, true, 1.5)).toBe('melee');
+  });
+
+  it('splitActionGroup: группа заканчивается на следующем объявлении, ходе или перемещении', () => {
+    const ev = [
+      { t: 'actionDeclared', actor: 'pim', action: 'fireBolt', targets: {} },
+      { t: 'roll' },
+      { t: 'damage' },
+      { t: 'actionDeclared', actor: 'kairen', action: 'attack', targets: {} },
+      { t: 'damage' },
+      { t: 'turnEnded' },
+    ] as unknown as GameEvent[];
+    expect(splitActionGroup(ev, 0)).toBe(3);
+    expect(splitActionGroup(ev, 3)).toBe(5);
+  });
+});
+
+describe('recolor', () => {
+  it('ячейка, близкая к `from`, получает средний цвет `to`; остальные не трогаются', () => {
+    const w = 64;
+    const h = 32;
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      const x = i % w;
+      const col = Math.floor(x / 8);
+      const [r, g, b] = col === 0 ? [0x4b, 0x51, 0x55] : [10, 200, 10];
+      data.set([r, g, b, 255], i * 4);
+    }
+    const n = recolorPixels(data, w, h, DUNGEON_RECOLOR.slice(0, 1));
+    expect(n).toBe(4); // столбец 0 во всех четырёх рядах
+    const to = [0x9c, 0x7a, 0x52];
+    for (let k = 0; k < 3; k++) expect(Math.abs((data[k] as number) - (to[k] as number))).toBeLessThanOrEqual(2);
+    expect([data[8 * 4], data[8 * 4 + 1], data[8 * 4 + 2]]).toEqual([10, 200, 10]);
+  });
+});
+
+describe('characters', () => {
+  it('у каждого существа среза есть вид', () => {
+    for (const c of Object.values(session.getState().entities)) {
+      const { def } = characterDefFor(c);
+      expect(def.base, c.id).toBeTruthy();
+      expect(catalog.models[def.base], def.base).toBeDefined();
+    }
+  });
+
+  it('у каждой ригги есть клипы на все состояния аниматора, и они есть в моделях', () => {
+    for (const [key, def] of Object.entries(CHARACTER_DEFS)) {
+      const clips = clipMapFor(def.rig);
+      const available = new Set(catalog.models[def.base]?.animations ?? []);
+      expect(available.size, key).toBeGreaterThan(0);
+      for (const s of ANIM_STATES) {
+        const spec = clips[s];
+        expect(spec, `${key}: ${s}`).toBeDefined();
+        const names = Array.isArray(spec?.clip) ? spec.clip : [spec?.clip as string];
+        for (const n of names) expect(available.has(n), `${key}: ${s} → ${n}`).toBe(true);
+      }
+    }
+  });
+
+  it('снаряжение героев имеет визуал', () => {
+    expect(visualForItem('longsword', 'kairen', 'mainHand')).toBe('sword');
+    expect(visualForItem('mentorShield', 'kairen', 'offHand')).toBe('shield_mentor');
+    expect(visualForItem('shield', 'skeleton', 'offHand')).toBe('skeleton_shield');
+    expect(visualForItem('quarterstaff', 'pim', 'mainHand')).toBe('staff');
+    expect(visualForItem('chainMail', 'kairen', 'body')).toBeNull();
+  });
+});

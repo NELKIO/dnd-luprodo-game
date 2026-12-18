@@ -5,6 +5,7 @@
  */
 import * as THREE from 'three';
 import type { DecorResult } from './decor';
+import { buildGroundDecals } from './groundDecals';
 import type { MaterialFactory } from './materials/palette';
 import { PALETTE } from './materials/palette';
 import { type FlameHandle, torchFlame } from './vfx/fire';
@@ -131,6 +132,43 @@ export function createAtmosphere(
     disposables.push(geo);
   }
 
+  // Камешки и сколы на плитах: один инстанс-меш, тона известняка и кирпича.
+  if (decor.pebbles.length) {
+    const geo = new THREE.IcosahedronGeometry(0.5, 0);
+    geo.translate(0, 0.25, 0);
+    const mat = mats.get({ kind: 'stone', color: '#ffffff', roughness: 0.9, key: 'atmo.pebbles' });
+    const mesh = new THREE.InstancedMesh(geo, mat, decor.pebbles.length);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const e = new THREE.Euler();
+    const sc = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const c = new THREE.Color();
+    const tones = ['#d9bf93', '#bfa47c', '#a88d6a', '#c98f63', '#8f8170'];
+    decor.pebbles.forEach((pb, i) => {
+      q.setFromEuler(e.set(pb.tone * 3, pb.tone * 17, pb.tone * 7));
+      sc.set(pb.s * (1 + pb.tone * 0.6), pb.s * 0.45, pb.s);
+      p.set(pb.x, pb.y - pb.s * 0.08, pb.z);
+      m.compose(p, q, sc);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c.set(tones[Math.floor(pb.tone * tones.length) % tones.length] as string));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    mesh.name = 'atmo:pebbles';
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+    disposables.push(geo);
+  }
+
+  // Пятна на плитах.
+  if (decor.decals.length) {
+    const d = buildGroundDecals(decor.decals, mats);
+    group.add(d.mesh);
+    disposables.push(d);
+  }
+
   // Пылинки в закатном свете над двором.
   ps.emit(
     {
@@ -175,6 +213,26 @@ export function createAtmosphere(
 
   // Огоньки декора: свечи (без света), костёр (со светом).
   const flames: FlameHandle[] = [];
+  // Тёплое пятно света над свечами оссуария: один источник на всю группу (склеп в тени северной стены).
+  const candles = decor.flames.filter((f) => f.size === 'candle');
+  if (candles.length && opts.lights) {
+    const c = candles.reduce((a, f) => a.add(new THREE.Vector3(f.at.x, f.at.y, f.at.z)), new THREE.Vector3());
+    c.divideScalar(candles.length);
+    const glow = new THREE.PointLight('#ffb36a', 3.2, 7.5, 1.6);
+    glow.position.set(c.x, c.y + 1.1, c.z);
+    glow.name = 'atmo:candle-glow';
+    group.add(glow);
+    let ph = 0;
+    flames.push({
+      emitters: [],
+      light: glow,
+      update(t) {
+        ph = t;
+        glow.intensity = 3.2 * (0.9 + 0.1 * Math.sin(ph * 7.3) * Math.sin(ph * 3.1 + 1));
+      },
+      stop() {},
+    });
+  }
   decor.flames.forEach((f, i) => {
     const at = new THREE.Vector3(f.at.x, f.at.y, f.at.z);
     if (f.size === 'candle') {

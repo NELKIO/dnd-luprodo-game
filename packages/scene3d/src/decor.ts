@@ -6,6 +6,7 @@
  * по проходимым — только плоская мелочь. Детерминирован: одинаковая карта → одинаковый декор.
  */
 import type { CompiledMap, MapBrush, Vec3 } from '@luprodo/rules';
+import { DECAL_CRACKS, DECAL_DIRT, DECAL_LEAVES, DECAL_MOSS, type DecalCell, type GroundDecal } from './groundDecals';
 import { type KitPlacement, rngFrom } from './kitMapping';
 
 export interface DecorResult {
@@ -14,6 +15,10 @@ export interface DecorResult {
   grass: { x: number; y: number; z: number; s: number; tone: number }[];
   /** Огоньки (свечи, костёр): точка и размер пламени. */
   flames: { at: Vec3; size: 'candle' | 'campfire'; light: boolean }[];
+  /** Пятна на плитах: мох, грязь, листва, трещины. */
+  decals: GroundDecal[];
+  /** Камешки и сколы (плоская мелочь — можно и на проходимых клетках). */
+  pebbles: { x: number; y: number; z: number; s: number; tone: number }[];
 }
 
 const VINES = [
@@ -144,7 +149,9 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
   const placements: KitPlacement[] = [];
   const grass: DecorResult['grass'] = [];
   const flames: DecorResult['flames'] = [];
-  if (density <= 0) return { placements, grass, flames };
+  const decals: GroundDecal[] = [];
+  const pebbles: DecorResult['pebbles'] = [];
+  if (density <= 0) return { placements, grass, flames, decals, pebbles };
   const rnd = rngFrom(`${map.def.id}:decor`);
   const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
   const W = map.def.size.w;
@@ -421,5 +428,107 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
     if (Math.abs(x - 16) < 3) continue;
     grass.push({ x, y: 0, z, s: 0.6 + rnd() * 0.8, tone: rnd() });
   }
-  return { placements, grass, flames };
+
+  // ─── Пятна на плитах: мох у стен, грязь и листва по двору, трещины ─────────
+  const decalN = Math.round(420 * density);
+  const flat = (x: number, z: number, r: number) => {
+    const y = groundAt(map, x, z);
+    for (const [dx, dz] of [
+      [-r, -r],
+      [r, -r],
+      [r, r],
+      [-r, r],
+    ] as const) {
+      if (!cellWalkable(map, x + dx, z + dz) || groundAt(map, x + dx, z + dz) !== y) return null;
+    }
+    return y;
+  };
+  for (let i = 0; i < decalN; i++) {
+    const x = 0.6 + rnd() * (W - 1.2);
+    const z = 3.6 + rnd() * (D - 4.2);
+    const nearWall = Math.min(x - 0.5, W - 0.5 - x, z - 3.5, D - 0.5 - z);
+    const roll = rnd();
+    let cell: DecalCell;
+    let size: number;
+    if (nearWall < 2.6 && roll < 0.55) {
+      cell = DECAL_MOSS;
+      size = 1.2 + rnd() * 1.6;
+    } else if (roll < 0.42) {
+      cell = DECAL_DIRT;
+      size = 1.4 + rnd() * 2.2;
+    } else if (roll < 0.72) {
+      cell = DECAL_LEAVES;
+      size = 0.8 + rnd() * 1.1;
+    } else if (roll < 0.9) {
+      cell = DECAL_CRACKS;
+      size = 0.9 + rnd() * 1.2;
+    } else {
+      cell = DECAL_MOSS;
+      size = 0.8 + rnd() * 1.2;
+    }
+    const y = flat(x, z, size * 0.35);
+    if (y === null) continue;
+    decals.push({ x, y, z, rot: rnd() * Math.PI * 2, size, cell, alpha: 0.6 + rnd() * 0.4 });
+  }
+  // Натоптанная тропа от ворот к арке и в обход колонн: грязь и песок, вдоль неё — листва.
+  for (let z = 3.8; z < 17.5; z += 0.7) {
+    const x = 16 + Math.sin(z * 0.45) * 0.9 + (rnd() - 0.5) * 0.9;
+    const y = flat(x, z, 0.6);
+    if (y === null) continue;
+    decals.push({
+      x,
+      y,
+      z,
+      rot: rnd() * Math.PI * 2,
+      size: 1.7 + rnd() * 0.9,
+      cell: DECAL_DIRT,
+      alpha: 0.55 + rnd() * 0.3,
+    });
+    if (rnd() < 0.45) {
+      const lx = x + (rnd() < 0.5 ? -1 : 1) * (1.3 + rnd() * 0.8);
+      const ly = flat(lx, z, 0.4);
+      if (ly !== null)
+        decals.push({
+          x: lx,
+          y: ly,
+          z,
+          rot: rnd() * Math.PI * 2,
+          size: 0.8 + rnd() * 0.7,
+          cell: DECAL_LEAVES,
+          alpha: 0.85,
+        });
+    }
+  }
+
+  // За воротами — грязь дороги и листва.
+  for (let i = 0; i < Math.round(30 * density); i++) {
+    const x = 2 + rnd() * (W - 4);
+    const z = 0.2 + rnd() * 2.6;
+    decals.push({
+      x,
+      y: 0,
+      z,
+      rot: rnd() * Math.PI * 2,
+      size: 1.2 + rnd() * 1.8,
+      cell: rnd() < 0.6 ? DECAL_DIRT : DECAL_LEAVES,
+      alpha: 0.7 + rnd() * 0.3,
+    });
+  }
+  // Камешки: кучнее у стен и вокруг обломков, редко — посреди двора.
+  for (let i = 0; i < Math.round(320 * density); i++) {
+    const x = 0.4 + rnd() * (W - 0.8);
+    const z = 3.6 + rnd() * (D - 4);
+    const nearWall = Math.min(x - 0.5, W - 0.5 - x, z - 3.5, D - 0.5 - z);
+    if (nearWall > 3 && rnd() < 0.6) continue;
+    if (!cellWalkable(map, x, z)) continue;
+    const s = 0.1 + rnd() ** 2 * 0.22;
+    // Кучка из 1–3 камешков.
+    const n = 1 + Math.floor(rnd() * 3);
+    for (let k = 0; k < n; k++) {
+      const px = x + (rnd() - 0.5) * 0.4;
+      const pz = z + (rnd() - 0.5) * 0.4;
+      pebbles.push({ x: px, y: groundAt(map, px, pz), z: pz, s: s * (0.6 + rnd() * 0.6), tone: rnd() });
+    }
+  }
+  return { placements, grass, flames, decals, pebbles };
 }

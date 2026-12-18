@@ -172,7 +172,8 @@ export function kitMaterial(kc: KitContext, piece: string, kind: MaterialKind, s
     kind,
     source: src,
     map,
-    color: '#ffffff',
+    // Куски подземелья берут цвет из перекрашенного атласа; у остальных (плющ Quaternius) цвет материала — часть вида.
+    ...(isDungeon ? { color: '#ffffff' } : {}),
     roughness: kind === 'metal' ? 0.45 : 0.88,
     metalness: kind === 'metal' ? 0.6 : 0,
     ...(glow ? { emissive: glow, emissiveIntensity: 1.5 } : {}),

@@ -193,6 +193,13 @@ function applyDetail(mat: THREE.MeshStandardMaterial, d: DetailMaps): void {
   };
 }
 
+/** Ключ цвета без обрезки до 0..1 (множители перекраски бывают больше единицы). */
+const colorKey = (c: THREE.ColorRepresentation) =>
+  new THREE.Color(c)
+    .toArray()
+    .map((v) => v.toFixed(3))
+    .join(',');
+
 export function createMaterialFactory(mode: MaterialMode, hook?: () => MaterialHook | undefined): MaterialFactory {
   const cache = new Map<string, THREE.Material>();
   const toonRamp = createToonRamp(3);
@@ -273,8 +280,8 @@ export function createMaterialFactory(mode: MaterialMode, hook?: () => MaterialH
           req.kind,
           idOf(req.source),
           idOf(req.map ?? null),
-          req.color ? new THREE.Color(req.color).getHexString() : '',
-          req.tint !== undefined ? new THREE.Color(req.tint).getHexString() : '',
+          req.color !== undefined ? colorKey(req.color) : '',
+          req.tint !== undefined ? colorKey(req.tint) : '',
           req.roughness ?? '',
           req.metalness ?? '',
           req.emissive !== undefined ? new THREE.Color(req.emissive).getHexString() : '',

@@ -1,8 +1,13 @@
 /** Галерея моделей каталога для подбора кита: `gallery.html?set=walls|floors|props|…&keys=a,b`. */
+
+import { type CheckpointId, createMockSession } from '@luprodo/game';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { createAssetLoader } from '../src/assets';
+import { EQUIPMENT_MODELS } from '../src/characters/equipmentVisuals';
+import { CHARACTER_MODELS, type CharacterView, createCharacter } from '../src/characters/loadCharacter';
+import { createMaterialFactory } from '../src/materials/palette';
 
 const q = new URLSearchParams(location.search);
 const SETS: Record<string, string[]> = {
@@ -196,10 +201,42 @@ for (const k of keys) {
   scene.add(l);
   i++;
 }
+// `set=cast`: все существа контрольной точки через настоящий `createCharacter` (перекраска, снаряжение, аниматор).
+const cast: CharacterView[] = [];
+if (q.get('set') === 'cast') {
+  const session = createMockSession((q.get('cp') ?? 'combat') as CheckpointId);
+  const state = session.getState();
+  const mode = (q.get('mode') ?? 'pbr') as 'pbr' | 'toon' | 'flat';
+  const mats = createMaterialFactory(mode);
+  await Promise.all([...CHARACTER_MODELS, ...EQUIPMENT_MODELS].map((k) => assets.model(k)));
+  for (const c of Object.values(state.entities)) {
+    const v = createCharacter(assets, mats, c, state);
+    const x = (i % cols) * step;
+    const z = Math.floor(i / cols) * step;
+    v.root.position.set(x, 0, z);
+    const anim = q.get('anim');
+    if (anim) v.animator.play(anim as never);
+    scene.add(v.root);
+    const l = label(c.id);
+    l.position.set(x, -0.3, z + 1);
+    scene.add(l);
+    cast.push(v);
+    i++;
+  }
+  grid.visible = false;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(200, 200), new THREE.MeshStandardMaterial({ color: '#8a7a66' }));
+  floor.rotation.x = -Math.PI / 2;
+  scene.add(floor);
+}
 const rows = Math.ceil(i / cols);
 const center = new THREE.Vector3(((cols - 1) * step) / 2, 0, ((rows - 1) * step) / 2);
 controls.target.copy(center);
 camera.position.set(center.x, Number(q.get('h') ?? 14), center.z + Number(q.get('d') ?? 22));
 controls.update();
-renderer.setAnimationLoop(() => renderer.render(scene, camera));
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(() => {
+  const dt = clock.getDelta();
+  for (const v of cast) v.animator.update(dt);
+  renderer.render(scene, camera);
+});
 Object.assign(window, { __ready: true });
