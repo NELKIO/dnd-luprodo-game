@@ -111,7 +111,8 @@ export function HoverPreview(_: SlotProps) {
             {info.highGround ? (
               <Keyword tref={{ kind: 'rule', id: 'highGround' }}>{t('ui.hover.highGround')}</Keyword>
             ) : null}
-            {info.cover !== 'none' ? (
+            {info.cover !== 'none' &&
+            !info.modifiers.some((m) => m.ref?.kind === 'rule' && String(m.ref.id).startsWith('cover')) ? (
               <Keyword tref={{ kind: 'rule', id: `cover.${info.cover}` }}>
                 {t(`rules.glossary.cover.${info.cover}.name`)}
               </Keyword>

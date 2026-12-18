@@ -74,6 +74,8 @@
   --ui-slot-radius: 12px;
   --ui-slot-active: #ff4f7b;
   --ui-item-size: 56px;
+  --ui-slot-inset: 5px;
+  --ui-slot-key-bg: #ffffff;
 
   --ui-portrait-w: 84px;
   --ui-portrait-h: 104px;

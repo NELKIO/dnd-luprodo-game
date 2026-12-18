@@ -105,7 +105,6 @@ function Economy(props: { r: ResourcesVM; costs: CostVM[] }) {
 }
 
 function SpellSlots(props: { r: ResourcesVM; costs: CostVM[] }) {
-  const t = useT();
   const tip = useTip({ kind: 'rule', id: 'spellSlot' });
   if (props.r.spellSlots.length === 0) return null;
   return (

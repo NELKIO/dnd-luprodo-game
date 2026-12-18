@@ -35,7 +35,7 @@ export function damageRollLinks(lines: readonly CombatLogLineVM[]): Map<string, 
 /** Событие урона в пакете → бросок из того же пакета. */
 export function damageRollInBatch(events: readonly GameEvent[], index: number): RollBreakdown | undefined {
   const e = events[index];
-  if (!e || e.t !== 'damage') return undefined;
+  if (e?.t !== 'damage') return undefined;
   for (let i = index - 1; i >= 0; i--) {
     const p = events[i];
     if (p?.t === 'roll' && hitsTarget(p.roll, e.target)) return p.roll;

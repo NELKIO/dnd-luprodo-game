@@ -4,7 +4,7 @@
  */
 .lp-ui--tabletop {
   --t-noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
-  --t-blot: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='480'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .2  0 0 0 0 .05  0 0 0 .55 -.1'/></filter><rect width='100%' height='100%' filter='url(%23b)'/></svg>");
+  --t-blot: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='480'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .2  0 0 0 0 .05  0 0 0 .32 -.04'/></filter><rect width='100%' height='100%' filter='url(%23b)'/></svg>");
   --t-leather: var(--t-noise), var(--t-blot), linear-gradient(180deg, #5a3a24, #3b2416 70%, #2e1c11);
   --t-paper: var(--t-noise), var(--t-blot), radial-gradient(ellipse at 50% 35%, #f4e8cb, #e3d0a6 70%, #cfb684);
   --t-brass: #c9a35f;

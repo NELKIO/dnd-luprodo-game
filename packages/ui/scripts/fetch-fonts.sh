@@ -21,7 +21,9 @@ FONTS=(
   "literata|Literata:opsz,wght@7..72,400..700|literata"
 )
 
+# Аргументы — slug'и, которые нужно (пере)скачать; без аргументов — все.
 for spec in "${FONTS[@]}"; do
+  if [[ $# -gt 0 && ! " $* " == *" ${spec%%|*} "* ]]; then continue; fi
   IFS='|' read -r slug query ofl <<<"$spec"
   mkdir -p "$OUT/$slug"
   css="$(curl -fsS -A "$UA" "https://fonts.googleapis.com/css2?family=$query&display=swap")"
@@ -33,3 +35,6 @@ for spec in "${FONTS[@]}"; do
   curl -fsS -o "$OUT/$slug/OFL.txt" "https://raw.githubusercontent.com/google/fonts/main/ofl/$ofl/OFL.txt"
   echo "ok $slug"
 done
+
+# У Pixelify Sans нет кириллических «О» и «П»: кириллическое подмножество пересобирается из полного шрифта.
+if [[ $# -eq 0 || " $* " == *" pixelify-sans "* ]]; then python3 "$ROOT/packages/ui/scripts/patch-pixelify.py"; fi

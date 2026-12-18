@@ -17,8 +17,14 @@ export interface TipHandlers {
   'data-tip'?: string;
 }
 
+/**
+ * Якорь тултипа. Ключевое слово внутри карточки якорится к самой карточке по горизонтали (и к слову по
+ * вертикали): вложенный тултип встаёт рядом с родителем, а не поверх него.
+ */
 function anchorOf(el: HTMLElement) {
   const r = el.getBoundingClientRect();
+  const card = el.closest('.lp-tip')?.getBoundingClientRect();
+  if (card) return { x: card.left, y: r.top, w: card.width, h: r.height };
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
 

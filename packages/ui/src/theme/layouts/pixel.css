@@ -252,3 +252,11 @@
 .lp-ui--pixel .lp-d20 {
   animation-timing-function: steps(4);
 }
+.lp-ui--pixel .lp-section-title {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.lp-ui--pixel .lp-window__title,
+.lp-ui--pixel .lp-tip__title {
+  line-height: 1.5;
+}

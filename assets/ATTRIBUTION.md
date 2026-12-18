@@ -61,3 +61,5 @@
 | Literata | TypeTogether | https://fonts.google.com/specimen/Literata | OFL-1.1 | `fonts/literata/*` |
 
 Пиксельные рамки раскладки `pixel` (`packages/ui/src/theme/assets/pixel-frame-fill.png`, `pixel-frame-active-fill.png`, `pixel-tip-fill.png`) — производные от Kenney Fantasy UI Borders 1.0 (CC0-1.0, строка в таблице выше): `Border/panel-border-014.png` и `Border/panel-border-011.png`, перекрашены (#FFF0CE, #B9ED73) и с залитой серединой (#221D36). Остальные рамки и текстуры UI-кита (камень, кожа, пергамент, бронза, латунь) — собственные SVG проекта в CSS-переменных раскладок, CC0.
+
+Pixelify Sans: в шрифте нет кириллических «О» (U+041E) и «П» (U+041F), поэтому `fonts/pixelify-sans/pixelify-sans-cyrillic.woff2` пересобран из полного шрифта google/fonts. В cmap добавлены ссылки на совпадающие по форме глифы «O» и «Π». Скрипт: `packages/ui/scripts/patch-pixelify.py`. Это разрешено OFL 1.1: у шрифта нет Reserved Font Name.

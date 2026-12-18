@@ -38,7 +38,7 @@ const DEMO_REACTION: ReactionPrompt = {
         { label: 'rules.roll.proficiency', value: 2 },
       ],
       total: 14,
-      target: { kind: 'AC', value: 13 },
+      target: { kind: 'AC', value: 11 },
       outcome: 'success',
     } as NonNullable<ReactionPrompt['trigger']['roll']>,
   },

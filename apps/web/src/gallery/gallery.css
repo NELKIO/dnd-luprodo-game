@@ -60,8 +60,8 @@ body,
 .gal-bar__spacer {
   flex: 1;
 }
-.gal-bar__act {
-  border: 1px solid #3a3226 !important;
+.gal-bar .gal-bar__act {
+  border: 1px solid #3a3226;
   border-radius: 5px;
 }
 .gal-bar__act:disabled {

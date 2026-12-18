@@ -9,6 +9,8 @@
   --d-bronze: #8a6a3d;
   --d-bronze-hi: #c9a065;
   --d-dark: #0d0b09;
+  --d-cast: rgba(0, 0, 0, 0.7);
+  --d-cast-soft: rgba(0, 0, 0, 0.6);
 
   --ui-bg: rgba(18, 15, 12, 0.9);
   --ui-bg-2: rgba(40, 34, 28, 0.95);
@@ -142,7 +144,7 @@
   border-top: 3px solid var(--d-bronze);
   box-shadow:
     0 -1px 0 var(--d-dark),
-    0 -10px 30px rgba(0, 0, 0, 0.7),
+    0 -10px 30px var(--d-cast),
     inset 0 1px 0 var(--d-bronze-hi);
 }
 .lp-ui--diablo .lp-area--dock > * {
@@ -183,8 +185,8 @@
   border: 3px solid var(--d-bronze);
   box-shadow:
     0 0 0 2px var(--d-dark),
-    0 6px 14px rgba(0, 0, 0, 0.7),
-    inset 0 0 18px rgba(0, 0, 0, 0.6);
+    0 6px 14px var(--d-cast),
+    inset 0 0 18px var(--d-cast-soft);
 }
 .lp-ui--diablo .lp-endturn.is-ready {
   background: var(--ui-btn-primary-bg);
@@ -218,4 +220,10 @@
 }
 .lp-ui--diablo .lp-d20__num {
   font-family: var(--ui-font-title);
+}
+.lp-ui--diablo.has-modal .lp-area--dock {
+  opacity: 1;
+}
+.lp-ui--diablo.has-modal .lp-area--dock > * {
+  opacity: 0.4;
 }
