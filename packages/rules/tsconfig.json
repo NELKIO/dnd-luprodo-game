@@ -1,6 +1,12 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "types": ["node"], "outDir": "dist", "tsBuildInfoFile": "dist/.tsbuildinfo" },
-  "include": ["src", "test"],
-  "references": []
+  "compilerOptions": {
+    "rootDir": ".",
+    "lib": ["ES2023"],
+    "types": ["node"],
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/test.tsbuildinfo"
+  },
+  "include": ["test"],
+  "references": [{ "path": "./tsconfig.src.json" }]
 }

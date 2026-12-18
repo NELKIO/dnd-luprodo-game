@@ -1,0 +1,184 @@
+/**
+ * Состояние игры (контракты §3) — чистый сериализуемый JSON.
+ * Производные значения (КД, бонус атаки, скорость, Сл заклинаний) не хранятся: их считают `queries`.
+ */
+import type { HouseRules, PipelineWindow, ReactionPolicy } from './content';
+import type {
+  Ability,
+  ActionId,
+  EntityId,
+  FeatureId,
+  HazardId,
+  ItemDefId,
+  JsonValue,
+  LocKeyOrText,
+  PlayerId,
+  PropId,
+  ReactionId,
+  ResourceId,
+  Size,
+  StatusId,
+  Vec3,
+} from './core';
+import type { RollBreakdown } from './events';
+
+/** Состояние sfc32: сид и четыре u32. RNG-функции мутируют его — вызывать только на черновике состояния. */
+export interface RngState {
+  seed: string;
+  s: [number, number, number, number];
+}
+
+export interface GameState {
+  version: 1;
+  rng: RngState;
+  /** Номер последнего события. */
+  seq: number;
+  mode: 'exploration' | 'combat' | 'dialogue' | 'ended';
+  houseRules: HouseRules;
+  mapId: string;
+  /** Двери, сундуки, бочки. */
+  props: Record<PropId, PropState>;
+  /** Поверхности и облака. */
+  hazards: HazardInstance[];
+  entities: Record<EntityId, Creature>;
+  /** `groups` — сцепки. */
+  party: { members: EntityId[]; leader: EntityId; groups: EntityId[][] };
+  combat?: CombatState;
+  dialogue?: DialogueState;
+  /** Ожидание решения игрока по реакции. */
+  pendingReaction?: ReactionPrompt;
+  items: Record<string, ItemInstance>;
+  flags: Record<string, boolean | number | string>;
+  xp: number;
+}
+
+export type EquipSlot =
+  'head' | 'cloak' | 'body' | 'hands' | 'feet' | 'neck' | 'ring1' | 'ring2' | 'mainHand' | 'offHand' | 'ranged';
+
+export type LifeState = 'alive' | 'downed' | 'stable' | 'dead';
+
+export interface Creature {
+  id: EntityId;
+  templateId: string;
+  name: LocKeyOrText;
+  faction: 'party' | 'hostile' | 'neutral';
+  controller: PlayerId | 'ai';
+  pos: Vec3;
+  /** Радианы вокруг Y, 0 = +Z. */
+  facing: number;
+  size: Size;
+  abilities: Record<Ability, number>;
+  classes: { classId: string; subclassId?: string; level: number }[];
+  hp: { current: number; max: number; temp: number };
+  /** Ячейки заклинаний: `byLevel` (индекс 0 — 1-й круг). */
+  resources: Record<ResourceId, { current: number; max: number; byLevel?: number[] }>;
+  statuses: StatusInstance[];
+  features: FeatureId[];
+  actions: ActionId[];
+  reactions: ReactionId[];
+  /** `skills`: 1 — владение, 2 — компетентность. `weapons`: 'simple' | 'martial' | вид оружия. `armor`: 'light' | 'medium' | 'heavy' | 'shield'. */
+  proficiencies: { saves: Ability[]; skills: Record<string, 1 | 2>; weapons: string[]; armor: string[] };
+  /** Слот → id экземпляра предмета (`GameState.items`). */
+  equipment: Partial<Record<EquipSlot, string>>;
+  inventory: string[];
+  life: { state: LifeState; deathSaves: { s: number; f: number } };
+  concentration?: { actionId: ActionId; statusIds: string[] };
+  reactionPolicy: Record<ReactionId, ReactionPolicy>;
+  /** Ключи ассетов; скин сам решает, что показать. */
+  portrait?: string;
+  modelKey: string;
+}
+
+/**
+ * Длительность экземпляра статуса в рантайме: `DurationSpec`, где субъекты уже разрешены в `EntityId`.
+ * `rounds` — сколько раундов осталось.
+ */
+export type InstanceDuration =
+  | { rounds: number }
+  | { until: 'startOfTurn' | 'endOfTurn'; whose: EntityId; which: 'current' | 'next' }
+  | { minutes: number }
+  | { hours: number }
+  | 'permanent'
+  | 'concentration'
+  | { untilRest: 'short' | 'long' };
+
+export interface StatusInstance {
+  /** Id экземпляра (уникален в состоянии). */
+  id: string;
+  statusId: StatusId;
+  /** Кто наложил. */
+  sourceId: EntityId;
+  appliedSeq: number;
+  duration: InstanceDuration;
+  /** Уровень (Exhaustion). */
+  level?: number;
+  /** Чья концентрация держит статус. */
+  concentrationOf?: EntityId;
+  /** Параметры экземпляра: Сл побега (Grappled), помеченная цель (Vex) и т.п. */
+  params?: Record<string, string | number | boolean>;
+}
+
+export interface PropState {
+  open?: boolean;
+  locked?: boolean;
+  destroyed?: boolean;
+  lootIds?: string[];
+}
+
+export interface HazardInstance {
+  id: string;
+  hazard: HazardId;
+  center: Vec3;
+  /** Метры. */
+  radius: number;
+  ownerId?: EntityId;
+  expiresAtRound?: number;
+}
+
+export interface ItemInstance {
+  id: string;
+  defId: ItemDefId;
+  charges?: number;
+  identified?: boolean;
+}
+
+export interface CombatState {
+  round: number;
+  order: { entityId: EntityId; initiative: number; tiebreak: number }[];
+  /** Чей ход. */
+  index: number;
+  turn: {
+    actorId: EntityId;
+    movementLeft: number;
+    actionUsed: number;
+    bonusUsed: boolean;
+    reactionUsed: Record<EntityId, boolean>;
+    attacksLeft: number;
+    spellSlotSpentThisTurn: boolean;
+  };
+}
+
+export interface DialogueState {
+  dialogueId: string;
+  nodeId: string;
+  /** Персонаж отряда, ведущий разговор (он же бросает проверки). */
+  actor: EntityId;
+  /** Собеседник-NPC. */
+  npc?: EntityId;
+  /** Последняя проверка (для `useInspiration` — один переброс). */
+  lastCheck?: { nodeId: string; roll: RollBreakdown; rerolled: boolean };
+}
+
+export interface ReactionPrompt {
+  id: string;
+  /** Кто реагирует (решает владелец персонажа). */
+  who: EntityId;
+  reaction: ReactionId;
+  window: PipelineWindow;
+  /** Что вызвало окно: для UI («Shield? Атака 17 против КД 14»). */
+  trigger: { actor?: EntityId; target?: EntityId; action?: ActionId; roll?: RollBreakdown; damage?: number };
+  /** Варианты (уровни ячеек, приёмы). */
+  options?: string[];
+  /** Непрозрачное, но сериализуемое продолжение конвейера (A4). */
+  resume?: JsonValue;
+}

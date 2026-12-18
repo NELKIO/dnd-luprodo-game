@@ -1,0 +1,686 @@
+/**
+ * Схема данных правил (документ 11 §4–§9, нормативно) с правками контрактов §9,
+ * плюс записи контента этапа 0 (предметы, шаблоны существ, поверхности, диалоги, сценарий, бандл).
+ *
+ * Отступления от документа 11 (наши имена и расширения):
+ * - у каждой записи есть `source` и `license` (`Provenance`, контракты §9.1); поэтому поле
+ *   `FeatureDef.source` из документа 11 переименовано в `origin`;
+ * - `Modifier.perLevel` — числовое значение модификатора умножается на уровень статуса-источника (Exhaustion);
+ * - добавлены записи, которых нет в документе 11: `SubclassDef`, `ItemDef`, `CreatureTemplate`, `HazardDef`,
+ *   `DialogueDef`, `ScenarioDef`, `ContentBundle`.
+ */
+import type {
+  Ability,
+  ActionId,
+  ConditionDefId,
+  ConditionName,
+  CreatureTemplateId,
+  DamageType,
+  DcExpr,
+  Distance,
+  FeatureId,
+  FlagId,
+  HazardId,
+  ItemDefId,
+  ListId,
+  LocKey,
+  PlayerId,
+  PropId,
+  Provenance,
+  ReactionId,
+  ResourceId,
+  ScaleTableId,
+  Size,
+  StatusId,
+  Subject,
+  TagId,
+  ValueExpr,
+  WeaponFilter,
+  WeaponMastery,
+  WeaponProperty,
+} from './core';
+import type { MapDef } from './map';
+import type { Creature, EquipSlot } from './state';
+
+// ─── §4. Условия: AST с объяснением ──────────────────────────────────────────
+
+export type Condition =
+  { all: Condition[] } | { any: Condition[] } | { not: Condition } | { ref: ConditionDefId } | Predicate;
+
+export type Predicate =
+  | { p: 'hasStatus'; who: Subject; status: StatusId | { group: string } }
+  | { p: 'hasCondition'; who: Subject; condition: ConditionName }
+  | { p: 'hasFeature'; who: Subject; feature: FeatureId }
+  | { p: 'hasTag'; who: Subject; tag: TagId }
+  | { p: 'relation'; a: Subject; b: Subject; is: 'self' | 'ally' | 'enemy' | 'neutral' }
+  | { p: 'creatureType'; who: Subject; in: string[] }
+  | { p: 'size'; who: Subject; cmp: '<=' | '>=' | '=='; size: Size; relativeTo?: Subject }
+  | { p: 'hp'; who: Subject; cmp: '<' | '<=' | '>'; value: ValueExpr | { percent: number } }
+  | { p: 'distance'; a: Subject; b: Subject; cmp: '<=' | '>'; d: Distance }
+  | { p: 'wielding'; who: Subject; hand?: 'main' | 'off' | 'any'; weapon?: WeaponFilter; shield?: boolean }
+  | { p: 'armor'; who: Subject; is: 'none' | 'light' | 'medium' | 'heavy' | 'notHeavy' }
+  | { p: 'attack'; kind?: 'melee' | 'ranged'; via?: 'weapon' | 'spell' | 'unarmed' }
+  | { p: 'outcome'; is: 'hit' | 'miss' | 'crit' | 'saveFailed' | 'saveSucceeded' }
+  | { p: 'rollHad'; mode: 'advantage' | 'disadvantage' }
+  | { p: 'damageType'; in: DamageType[] }
+  | { p: 'action'; tag?: string; id?: ActionId; isSpell?: boolean; spellLevelMin?: number }
+  | { p: 'resource'; who: Subject; res: ResourceId; atLeast: number; level?: number }
+  | { p: 'canReact' | 'canSee' | 'isConcentrating' | 'inCombat' | 'isOwnTurn'; who: Subject; target?: Subject }
+  | { p: 'inHazard'; who: Subject; hazard?: HazardId | { layer: 'ground' | 'cloud' } }
+  | { p: 'allyAdjacentTo'; who: Subject; within: Distance; excludeIncapacitated: boolean };
+
+/** Причина отказа; `code` → loc-ключ `rules.reason.<code>`. */
+export interface Reason {
+  code: string;
+  who?: Subject;
+  params?: Record<string, string | number>;
+}
+
+export interface CondResult {
+  ok: boolean;
+  reasons: Reason[];
+}
+
+/** Именованное макро-условие (`{ ref }`), без циклов. */
+export interface ConditionDef {
+  id: ConditionDefId;
+  cond: Condition;
+}
+
+// ─── §5. Эффекты (закрытый union) ────────────────────────────────────────────
+
+export type Effect =
+  | {
+      e: 'damage';
+      to?: Subject;
+      amount: ValueExpr;
+      type: DamageType | 'weapon';
+      magical?: boolean;
+      crit?: 'double' | 'none';
+    }
+  | { e: 'heal'; to?: Subject; amount: ValueExpr }
+  | { e: 'tempHp'; to?: Subject; amount: ValueExpr }
+  | { e: 'applyStatus'; to?: Subject; status: StatusId; duration?: DurationSpec; level?: number }
+  | { e: 'removeStatus'; from?: Subject; status: StatusId | { group: string }; count?: number }
+  | { e: 'save'; who: Subject; ability: Ability; dc: DcExpr; onFail: Effect[]; onSuccess?: Effect[] }
+  | { e: 'adjustRoll'; add?: ValueExpr; setD20?: number; reroll?: 'one' | 'all'; keep?: 'new' | 'best' }
+  | {
+      e: 'move';
+      who: Subject;
+      kind: 'push' | 'pull' | 'teleport' | 'shift';
+      d: Distance;
+      from?: Subject;
+      provokes?: boolean;
+    }
+  | {
+      e: 'attack';
+      with: 'main' | 'off' | 'unarmed' | ActionId;
+      target: Subject | 'chooseWithin';
+      within?: Distance;
+      noAbilityModToDamage?: boolean;
+    }
+  | { e: 'useAction'; action: ActionId; free: boolean; target?: Subject }
+  | { e: 'resource'; who?: Subject; res: ResourceId; delta: ValueExpr; level?: number }
+  | { e: 'hazard'; op: 'create'; hazard: HazardId; at: Subject | 'point'; radius: Distance; duration?: DurationSpec }
+  | {
+      e: 'hazard';
+      op: 'transform';
+      reaction: 'ignite' | 'douse' | 'freeze' | 'melt' | 'electrify' | 'clear';
+      radius: Distance;
+    }
+  | { e: 'summon'; creature: CreatureTemplateId; count?: ValueExpr; duration?: DurationSpec; controlledBy: Subject }
+  | { e: 'grantAction'; to?: Subject; action: ActionId; until: DurationSpec; uses?: number }
+  | { e: 'endConcentration'; who?: Subject }
+  | { e: 'setFlag'; flag: FlagId; value: boolean | number | string }
+  | { e: 'if'; cond: Condition; then: Effect[]; else?: Effect[] }
+  | { e: 'chance'; percent: number; then: Effect[] };
+
+// ─── §6. Действия ────────────────────────────────────────────────────────────
+
+export type ActionTag = 'attack' | 'weapon' | 'spell' | 'cantrip' | 'item' | 'movement' | 'harmful';
+
+/** Вид атаки действия; он же — спецификация атаки в запросах (`AttackSpec`). */
+export type AttackKind = 'meleeWeapon' | 'rangedWeapon' | 'meleeSpell' | 'rangedSpell' | 'unarmed';
+
+export type ActionResolution =
+  | { kind: 'attack'; attack: AttackKind }
+  | { kind: 'save'; ability: Ability; dc: DcExpr }
+  | { kind: 'check'; vs: { who: Subject; ability: Ability; skill?: string } }
+  | { kind: 'auto' };
+
+export interface ActionOutcomes {
+  always?: Effect[];
+  onHit?: Effect[];
+  onCrit?: Effect[];
+  onMiss?: Effect[];
+  onSaveFail?: Effect[];
+  onSaveSuccess?: Effect[] | 'half';
+}
+
+export interface SpellInfo {
+  level: number;
+  school: string;
+  components: ('V' | 'S' | 'M')[];
+  ritual?: boolean;
+  concentration?: boolean;
+  duration: DurationSpec;
+  upcast?: { perSlotAbove: Partial<Record<'damageDice' | 'targets' | 'duration', string | number>> };
+  cantripScaling?: { at: [5, 11, 17]; damageDice: string };
+}
+
+export type ActionLimit =
+  { per: 'turn' | 'round' | 'shortRest' | 'longRest' | 'combat'; count: number } | { recharge: [number, number] };
+
+export interface ActionDef extends Provenance {
+  id: ActionId;
+  name: LocKey;
+  description: LocKey;
+  icon?: string;
+  /** Максимум 2 уровня (линтер контента). */
+  extends?: ActionId;
+  tags: ActionTag[];
+  economy: 'action' | 'bonus' | 'reaction' | 'free' | { movement: Distance };
+  costs?: { res: ResourceId; amount: number; level?: number | 'chosenSlot' }[];
+  /** Доступность (+ объяснение в UI). */
+  requires?: Condition;
+  targeting: Targeting;
+  resolution: ActionResolution;
+  outcomes: ActionOutcomes;
+  spell?: SpellInfo;
+  variants?: { id: string; name: LocKey; patch: Partial<ActionDef> }[];
+  limits?: ActionLimit;
+  descriptionParams?: Record<string, ValueExpr | DurationSpec | Distance>;
+  presentation?: { anim?: string; vfx?: string; sfx?: string };
+}
+
+export type AoeShape = 'sphere' | 'cube' | 'cone' | 'line' | 'cylinder' | 'emanation';
+
+export type Targeting =
+  | { type: 'self' }
+  | { type: 'creature'; range: Distance | 'touch' | 'reach'; count?: ValueExpr; filter?: Condition; distinct?: boolean }
+  | { type: 'point'; range: Distance }
+  | {
+      type: 'area';
+      shape: AoeShape;
+      size: Distance;
+      width?: Distance;
+      origin: 'self' | 'point';
+      range?: Distance;
+      filter?: Condition;
+    };
+
+// ─── §7. Статусы и модификаторы ──────────────────────────────────────────────
+
+export type DurationSpec =
+  | { rounds: number }
+  | { until: 'startOfTurn' | 'endOfTurn'; whose: Subject; which: 'current' | 'next' }
+  | { minutes: number }
+  | { hours: number }
+  | 'instant'
+  | 'permanent'
+  | 'concentration'
+  | { untilRest: 'short' | 'long' };
+
+export type StatusEndsOn =
+  { event: EventType; if?: Condition } | { saveAt: 'endOfTurn' | 'startOfTurn'; ability: Ability; dc: DcExpr };
+
+export interface StatusDef extends Provenance {
+  id: StatusId;
+  name: LocKey;
+  description: LocKey;
+  icon?: string;
+  /** 'condition', 'poison', 'charm', 'magical'… */
+  groups?: string[];
+  /** Paralyzed → ['incapacitated']: модификаторы подразумеваемых состояний тоже действуют. */
+  implies?: ConditionName[];
+  modifiers?: Modifier[];
+  /** onApply / onTurnStart / onTurnEnd / onRemove / onEvent. */
+  triggers?: Trigger[];
+  endsOn?: StatusEndsOn[];
+  stacking?: {
+    key?: string;
+    policy: 'replace' | 'refresh' | 'ignore' | 'stackDuration' | 'stackInstances';
+    priority?: number;
+  };
+  /** Exhaustion. */
+  levels?: { max: number; onMax?: Effect[] };
+  aura?: { radius: Distance; affects: Condition; apply: StatusId; los?: boolean };
+  visibility?: { portrait?: boolean; log?: boolean; overhead?: boolean };
+}
+
+export type RollSelector =
+  | { roll: 'attack'; side: 'by' | 'against'; attack?: 'melee' | 'ranged' | 'weapon' | 'spell' }
+  | { roll: 'save'; ability?: Ability | 'all' }
+  | { roll: 'check'; ability?: Ability | 'all'; skill?: string }
+  /** Все d20-тесты: атаки, спасброски, проверки (Exhaustion). */
+  | { roll: 'd20Test' }
+  | { roll: 'initiative' }
+  | { roll: 'deathSave' }
+  | { roll: 'concentration' };
+
+export type ModifierBody =
+  | { m: 'rollMode'; on: RollSelector; mode: 'advantage' | 'disadvantage' }
+  | { m: 'rollBonus'; on: RollSelector; value: ValueExpr }
+  | { m: 'autoResult'; on: RollSelector; result: 'fail' | 'success' }
+  | { m: 'critOnHit'; against: 'self'; within: Distance }
+  | { m: 'critRange'; min: number }
+  | { m: 'ac'; add?: ValueExpr; formula?: { base: number; abilities: Ability[]; maxDex?: number } }
+  | { m: 'resistance'; types: DamageType[] | 'all'; level: 'resist' | 'immune' | 'vulnerable' }
+  | { m: 'conditionImmunity'; conditions: (ConditionName | StatusId | { group: string })[] }
+  | { m: 'speed'; add?: Distance; multiply?: number; set?: Distance | 0 }
+  | { m: 'movementCost'; multiply: number }
+  | { m: 'resourceMax'; res: ResourceId; add: ValueExpr; level?: number }
+  | { m: 'block'; what: 'actions' | 'reactions' | 'bonusActions' | 'movement' | 'speech' | 'spellcasting' }
+  | { m: 'proficiency'; in: string[] }
+  | { m: 'expertise'; in: string[] }
+  | { m: 'ability'; ability: Ability; add?: number; setMin?: number; max?: number }
+  | { m: 'hpMax'; add: ValueExpr }
+  | { m: 'damageBonus'; on: { attack?: 'melee' | 'ranged' | 'weapon' | 'spell' }; value: ValueExpr; type?: DamageType }
+  | { m: 'grant'; actions?: ActionId[]; reactions?: ReactionId[]; features?: FeatureId[] }
+  | { m: 'sense'; sense: 'darkvision' | 'blindsight' | 'tremorsense' | 'truesight'; range: Distance }
+  | { m: 'tag'; tags: TagId[] };
+
+/**
+ * Модификатор — декларативен и действует, пока жив источник (статус, фича, надетый предмет).
+ * `when` — условие применимости. `perLevel` (наше расширение) — числовое значение
+ * (`rollBonus.value`, `speed.add`, `ac.add`, `damageBonus.value`, `hpMax.add`) умножается на уровень статуса.
+ */
+export type Modifier = { when?: Condition; perLevel?: boolean } & ModifierBody;
+
+/** Вид модификатора (`'rollMode' | 'rollBonus' | …`). */
+export type ModifierKind = ModifierBody['m'];
+
+// ─── §8. Фичи, триггеры, реакции ────────────────────────────────────────────
+
+export type EventType =
+  | 'turnStart'
+  | 'turnEnd'
+  | 'roundStart'
+  | 'combatStart'
+  | 'combatEnd'
+  | 'restShort'
+  | 'restLong'
+  | 'actionDeclared'
+  | 'actionResolved'
+  | 'attackRolled'
+  | 'attackHit'
+  | 'attackMissed'
+  | 'saveRolled'
+  | 'damageDealt'
+  | 'damageTaken'
+  | 'healed'
+  | 'statusApplied'
+  | 'statusRemoved'
+  | 'moved'
+  | 'leftReach'
+  | 'enteredReach'
+  | 'enteredHazard'
+  | 'reducedToZero'
+  | 'died';
+
+export interface TriggerLimit {
+  per: 'attack' | 'turn' | 'round' | 'shortRest' | 'longRest' | 'combat';
+  count: number;
+}
+
+export interface Trigger {
+  on: EventType;
+  /** Роль владельца в событии (вместо OnDamage/OnDamaged). */
+  as?: 'actor' | 'target' | 'observer';
+  if?: Condition;
+  do: Effect[];
+  limit?: TriggerLimit;
+  cost?: { res: ResourceId; amount: number }[];
+}
+
+export type FeatureOrigin = 'class' | 'subclass' | 'species' | 'background' | 'feat' | 'item' | 'status' | 'monster';
+
+export interface FeatureDef extends Provenance {
+  id: FeatureId;
+  name: LocKey;
+  description: LocKey;
+  /** В документе 11 — `source`; переименовано, т.к. `source` занят происхождением записи (контракты §9.1). */
+  origin: FeatureOrigin;
+  modifiers?: Modifier[];
+  triggers?: Trigger[];
+  grants?: { actions?: ActionId[]; reactions?: ReactionId[]; resources?: { res: ResourceId; max: ValueExpr }[] };
+  /** Great Weapon Master: модификаторы с `when: {toggle}`. */
+  toggle?: { defaultOn: boolean; group?: string };
+  hidden?: boolean;
+}
+
+export type PipelineWindow =
+  | 'beforeAction'
+  | 'afterRoll'
+  | 'onHit'
+  | 'beforeDamage'
+  | 'afterDamage'
+  | 'leftReach'
+  | 'enteredReach'
+  | 'reducedToZero';
+
+export type ReactionPolicy = 'ask' | 'auto' | 'off';
+
+export interface ReactionDef extends Provenance {
+  id: ReactionId;
+  name: LocKey;
+  description?: LocKey;
+  window: PipelineWindow;
+  scope: 'self' | { observerWithin: Distance; canSee?: boolean };
+  if: Condition;
+  /** 'reaction' — просто ресурс. */
+  cost: { res: ResourceId; amount: number; level?: number | 'chosenSlot' }[];
+  /** Значение по умолчанию; игрок переопределяет на персонажа (`Creature.reactionPolicy`). */
+  prompt: ReactionPolicy;
+  /** Не спрашивать, если реакция ничего не меняет. */
+  usefulness?: 'changesOutcome' | 'always';
+  do: Effect[];
+  limit?: TriggerLimit;
+}
+
+// ─── §9. Ресурсы и прогрессия ────────────────────────────────────────────────
+
+export type RechargeSpec =
+  'turn' | 'shortRest' | 'longRest' | 'never' | { dawn: true } | { roll: string; on: number[] };
+
+export interface ResourceDef extends Provenance {
+  id: ResourceId;
+  name: LocKey;
+  description?: LocKey;
+  /** Из класса или уровня; может быть 0. */
+  max: ValueExpr;
+  recharge: RechargeSpec;
+  /** Ячейки 1–9. */
+  levels?: number;
+  /** d6 → d8 → d10 → d12 (Bardic Inspiration, кости превосходства). */
+  die?: string | { table: ScaleTableId };
+  scope?: 'character' | 'party';
+  ui?: { panel: boolean; hidden?: boolean };
+}
+
+export type Grant =
+  { feature: FeatureId } | { resource: ResourceId; max: ValueExpr } | { action: ActionId } | { modifier: Modifier };
+
+export type Choice =
+  | { c: 'feature'; from: ListId; count: number; id: string; replaceOn?: 'levelUp' | 'longRest' }
+  | { c: 'spells'; from: ListId; count: number; maxLevel?: number; prepared?: boolean }
+  | { c: 'skills' | 'expertise'; from: ListId; count: number }
+  | { c: 'abilityScoreImprovement' }
+  | { c: 'subclass' }
+  | { c: 'weaponMastery'; count: ValueExpr; kinds: WeaponFilter; swapOn: 'longRest' };
+
+export interface ClassLevel {
+  level: number;
+  grants?: Grant[];
+  choices?: Choice[];
+}
+
+export interface ClassProficiencies {
+  armor: string[];
+  weapons: string[];
+  tools?: string[];
+  skills: { choose: number; from: ListId };
+}
+
+export interface ClassDef extends Provenance {
+  id: string;
+  name: LocKey;
+  description: LocKey;
+  hitDie: 6 | 8 | 10 | 12;
+  primary: Ability[];
+  saves: [Ability, Ability];
+  proficiencies: ClassProficiencies;
+  spellcasting?: {
+    ability: Ability;
+    progression: 'full' | 'half' | 'third' | 'pact';
+    prepared: 'list' | 'book' | 'known';
+  };
+  /** 2024: у всех классов. */
+  subclassLevel: 3;
+  /** 1..20 */
+  levels: ClassLevel[];
+  multiclass?: { requires: Condition; proficiencies: Partial<ClassProficiencies> };
+}
+
+/** Подкласс (в документе 11 не расписан): прогрессия поверх класса `classId`. */
+export interface SubclassDef extends Provenance {
+  id: string;
+  classId: string;
+  name: LocKey;
+  description: LocKey;
+  spellcasting?: ClassDef['spellcasting'];
+  levels: ClassLevel[];
+}
+
+export interface BackgroundDef extends Provenance {
+  id: string;
+  name: LocKey;
+  abilities: [Ability, Ability, Ability];
+  originFeat: FeatureId;
+  skills: [string, string];
+  tool: string;
+  equipment: { packages: ListId[]; orGold: number };
+}
+
+export interface SpeciesDef extends Provenance {
+  id: string;
+  name: LocKey;
+  size: Size[];
+  speed: Distance;
+  traits: FeatureId[];
+  lineage?: { from: ListId };
+}
+
+/** Таблица по уровням 1–20 (аналог LevelMapValues): ступени `at` → `value`. */
+export interface ScaleTable {
+  id: ScaleTableId;
+  points: { at: number; value: number | string }[];
+}
+
+export interface ListDef {
+  id: ListId;
+  items: string[];
+}
+
+// ─── Предметы ────────────────────────────────────────────────────────────────
+
+export type ItemKind =
+  'weapon' | 'armor' | 'shield' | 'gear' | 'tool' | 'consumable' | 'ammo' | 'focus' | 'key' | 'treasure' | 'wondrous';
+
+export type Rarity = 'common' | 'uncommon' | 'rare' | 'veryRare' | 'legendary' | 'artifact';
+
+export interface WeaponInfo {
+  /** Вид оружия ('longsword') — для владения и выбора мастерства. */
+  kind: string;
+  category: 'simple' | 'martial';
+  range: 'melee' | 'ranged';
+  /** Кость урона: '1d8'. */
+  damage: string;
+  damageType: DamageType;
+  properties: WeaponProperty[];
+  /** Урон двумя руками (Versatile). */
+  versatile?: string;
+  /** Дальнобойное и метательное: нормальная и максимальная дистанция. */
+  rangeNormal?: Distance;
+  rangeLong?: Distance;
+  ammo?: 'arrow' | 'bolt' | 'bullet' | 'needle';
+  mastery: WeaponMastery;
+}
+
+export interface ArmorInfo {
+  category: 'light' | 'medium' | 'heavy';
+  /** Базовый КД доспеха. */
+  base: number;
+  /** Предел бонуса Ловкости; по умолчанию: лёгкий — нет предела, средний — 2, тяжёлый — 0. */
+  maxDex?: number;
+  /** Требование Силы; ниже — скорость −10 фт. */
+  strReq?: number;
+  stealthDisadvantage?: boolean;
+}
+
+export interface ItemDef extends Provenance {
+  id: ItemDefId;
+  name: LocKey;
+  description: LocKey;
+  icon?: string;
+  kind: ItemKind;
+  /** Слоты, в которые предмет можно надеть. Нет — не надевается. */
+  slots?: EquipSlot[];
+  rarity?: Rarity;
+  weightLb?: number;
+  costCp?: number;
+  weapon?: WeaponInfo;
+  armor?: ArmorInfo;
+  /** Щит: прибавка к КД. */
+  shield?: { bonus: number };
+  /** Действуют, пока предмет надет. */
+  modifiers?: Modifier[];
+  /** Использование (зелье, свиток): действие и расход предмета. */
+  use?: { action: ActionId; consume?: boolean };
+  charges?: { max: number; recharge?: RechargeSpec };
+  /** Ключ: какие объекты открывает без проверки. */
+  key?: { props: PropId[] };
+  attunement?: boolean;
+}
+
+// ─── Шаблоны существ ─────────────────────────────────────────────────────────
+
+export interface CreatureTemplate extends Provenance {
+  id: CreatureTemplateId;
+  name: LocKey;
+  description?: LocKey;
+  kind: 'character' | 'monster' | 'npc';
+  size: Size;
+  /** 'humanoid', 'undead', 'beast'… */
+  creatureType: string;
+  abilities: Record<Ability, number>;
+  /** Базовая скорость ходьбы. */
+  speed: Distance;
+  classes?: Creature['classes'];
+  /** Показатель опасности монстра (1/8 = 0.125); задаёт бонус мастерства существ без классов. */
+  cr?: number;
+  xp?: number;
+  /** Максимум хитов; `dice` — формула из стат-блока (для отображения). */
+  hp: { max: number; dice?: string };
+  proficiencies: Creature['proficiencies'];
+  features?: FeatureId[];
+  actions?: ActionId[];
+  reactions?: ReactionId[];
+  resources?: Creature['resources'];
+  equipment?: Partial<Record<EquipSlot, ItemDefId>>;
+  inventory?: ItemDefId[];
+  /** Заклинательство монстра без класса. */
+  spellcasting?: { ability: Ability };
+  senses?: { sense: 'darkvision' | 'blindsight' | 'tremorsense' | 'truesight'; range: Distance }[];
+  tags?: TagId[];
+  modelKey: string;
+  portrait?: string;
+}
+
+// ─── Поверхности и облака ────────────────────────────────────────────────────
+
+export type HazardReaction = 'ignite' | 'douse' | 'freeze' | 'melt' | 'electrify' | 'clear';
+
+export interface HazardDef extends Provenance {
+  id: HazardId;
+  name: LocKey;
+  description: LocKey;
+  layer: 'ground' | 'cloud';
+  difficultTerrain?: boolean;
+  onEnter?: Effect[];
+  onTurnStart?: Effect[];
+  onTurnEnd?: Effect[];
+  /** Действуют на существ внутри. */
+  modifiers?: Modifier[];
+  /** Во что превращается при реакции (`null` — исчезает). */
+  transforms?: Partial<Record<HazardReaction, HazardId | null>>;
+  duration?: DurationSpec;
+}
+
+// ─── Диалоги и сюжет (контракты §9.3) ───────────────────────────────────────
+
+export type StoryEffect =
+  | { e: 'setFlag'; flag: FlagId; value: boolean | number | string }
+  | { e: 'giveItem'; item: ItemDefId; to?: 'actor' | 'leader'; count?: number }
+  | { e: 'startCombat'; encounter: string; ambush?: boolean }
+  | { e: 'removeEntity'; entity: string }
+  | { e: 'xp'; amount: number }
+  | { e: 'endScene'; outcome: string };
+
+export interface DialogueOption {
+  id: string;
+  text: LocKey;
+  next: string;
+  /** Показывать вариант, только если условие истинно. */
+  if?: Condition;
+}
+
+/** Узел диалога. `speaker` — spawnId говорящего NPC или 'narrator'. */
+export type DialogueNode =
+  | { kind: 'line'; speaker: string; text: LocKey; next: string }
+  | { kind: 'choice'; speaker?: string; text?: LocKey; options: DialogueOption[] }
+  | {
+      kind: 'check';
+      ability: Ability;
+      skill?: string;
+      dc: DcExpr;
+      /** Кто бросает: участник разговора (по умолчанию) или лидер отряда. */
+      who?: 'actor' | 'leader';
+      onSuccess: string;
+      onFail: string;
+    }
+  | { kind: 'effect'; effects: StoryEffect[]; next: string }
+  | { kind: 'end'; effects?: StoryEffect[] };
+
+export interface DialogueDef extends Provenance {
+  id: string;
+  start: string;
+  /** Узлы по id. */
+  nodes: Record<string, DialogueNode>;
+}
+
+// ─── Сценарий, домашние правила, бандл ──────────────────────────────────────
+
+/** Домашние правила (спецификация §5). Значения по умолчанию — `DEFAULT_HOUSE_RULES`. */
+export interface HouseRules {
+  highGroundAdvantage: boolean;
+  bonusActionPotions: boolean;
+  shoveAsBonusAction: boolean;
+  jumpAsBonusAction: boolean;
+  helpRevivesDowned: boolean;
+  karmicDice: boolean;
+  nat20AutoSuccessChecks: boolean;
+}
+
+export interface ScenarioDef {
+  id: string;
+  mapId: string;
+  party: { templateId: string; spawnId: string; controller: PlayerId | 'ai' }[];
+  npcs: { templateId: string; spawnId: string; faction: 'party' | 'hostile' | 'neutral' }[];
+  encounters: Record<string, { spawnIds: string[]; ambushSpawnIds?: string[] }>;
+  dialogues: string[];
+  startDialogue?: string;
+  houseRules?: Partial<HouseRules>;
+}
+
+/** Скомпилированный контент: записи по id. Собирает `@luprodo/content` (`loadBundle`). */
+export interface ContentBundle {
+  actions: Record<string, ActionDef>;
+  statuses: Record<string, StatusDef>;
+  features: Record<string, FeatureDef>;
+  reactions: Record<string, ReactionDef>;
+  resources: Record<string, ResourceDef>;
+  classes: Record<string, ClassDef>;
+  subclasses: Record<string, SubclassDef>;
+  items: Record<string, ItemDef>;
+  /** Шаблоны существ (отряд, NPC, монстры). */
+  creatures: Record<string, CreatureTemplate>;
+  hazards: Record<string, HazardDef>;
+  scaleTables: Record<string, ScaleTable>;
+  lists: Record<string, ListDef>;
+  conditionDefs: Record<string, ConditionDef>;
+  dialogues: Record<string, DialogueDef>;
+  maps: Record<string, MapDef>;
+  scenarios: Record<string, ScenarioDef>;
+  loc: { ru: Record<string, string>; en: Record<string, string> };
+}

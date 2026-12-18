@@ -1,0 +1,297 @@
+/**
+ * Единый d20-тест (атаки, спасброски, проверки, инициатива, смерть, концентрация) — `01_core_mechanics.md` §3–§4.
+ *
+ * Конвейер: сбор модификаторов → преимущество/помеха (взаимоуничтожаются) → бросок d20 (2 при adv/dis) →
+ * слагаемые (характеристика, БМ, `rollBonus`, ситуативные) → сравнение с КД/Сл → криты (только атака;
+ * спасбросок от смерти: 20/1; проверки — по `houseRules.nat20AutoSuccessChecks`). `autoResult` побеждает итог.
+ */
+import { abilityMod, SKILL_ABILITY } from '../math/abilities';
+import { evaluateValue, hasDice } from '../math/values';
+import { type ActiveModifier, collectModifiers, levelFactor } from '../modifiers/collect';
+import { type RollInfo, selectorMatches } from '../modifiers/select';
+import { effectiveScore } from '../queries/abilities';
+import { acOf } from '../queries/ac';
+import { creaturePb, equippedItem, requireCreature, spellcastingAbility } from '../queries/creature';
+import { rollDie } from '../rng/dice';
+import type { AttackKind, ContentBundle, ItemDef, RollSelector } from '../types/content';
+import type { Ability, EntityId, LocKey, Skill, ValueExpr } from '../types/core';
+import type { RollBreakdown, RollKind, RollMod, RollMode, RollOutcome } from '../types/events';
+import type { Creature, GameState } from '../types/state';
+
+/**
+ * Какой атакой бьём. Оружие по умолчанию: `mainHand` для рукопашной, `ranged` (или `mainHand`) для дальней.
+ * Без предмета оружия (естественное оружие монстра) владение считается имеющимся.
+ */
+export interface AttackSpec {
+  kind: AttackKind;
+  /** Экземпляр оружия (`GameState.items`). */
+  itemId?: string;
+  /** Явная характеристика (Monk, фехтовальное по выбору); иначе — лучшая допустимая. */
+  ability?: Ability;
+  /** Класс, чьё заклинание (мультикласс). */
+  classId?: string;
+}
+
+export interface D20TestParams {
+  kind: RollKind;
+  who: EntityId;
+  /** Цель атаки (её `against`-модификаторы и КД). */
+  against?: EntityId;
+  /** Характеристика спасброска/проверки; для проверки навыка по умолчанию — характеристика навыка. Для атаки — `attack.ability`. */
+  ability?: Ability;
+  skill?: string;
+  /** Обязателен для `kind: 'attack'`. */
+  attack?: AttackSpec;
+  /** По умолчанию: атака — КД `against`, спасбросок от смерти — Сл 10. */
+  target?: { kind: 'AC' | 'DC'; value: number };
+  /** Ситуативные слагаемые от вызывающего (высота, приёмы). */
+  mods?: RollMod[];
+  /** Источники преимущества/помехи, посчитанные вызывающим (Prone по дистанции, Vex, Help). */
+  advantage?: boolean;
+  disadvantage?: boolean;
+  id?: string;
+}
+
+interface Bonus {
+  label: LocKey;
+  value: ValueExpr;
+  factor: number;
+  owner: EntityId;
+}
+
+/** Всё, что известно о броске до броска костей. Общая основа `d20Test` и запросов (`queries`). */
+export interface PreparedD20 {
+  info: RollInfo;
+  base: RollMod[];
+  bonuses: Bonus[];
+  advantage: boolean;
+  disadvantage: boolean;
+  auto?: 'fail' | 'success';
+  critMin: number;
+  target?: { kind: 'AC' | 'DC'; value: number };
+}
+
+function weaponFor(state: GameState, c: Creature, spec: AttackSpec, content: ContentBundle): ItemDef | undefined {
+  if (spec.itemId !== undefined) {
+    const inst = state.items[spec.itemId];
+    return inst ? content.items[inst.defId] : undefined;
+  }
+  if (spec.kind === 'meleeWeapon') return equippedItem(state, c, 'mainHand', content)?.def;
+  if (spec.kind === 'rangedWeapon') {
+    return (equippedItem(state, c, 'ranged', content) ?? equippedItem(state, c, 'mainHand', content))?.def;
+  }
+  return undefined;
+}
+
+function hasProficiencyMod(mods: readonly ActiveModifier[], keys: string[]): boolean {
+  return mods.some((a) => a.mod.m === 'proficiency' && a.mod.in.some((k) => keys.includes(k)));
+}
+
+function attackParts(
+  state: GameState,
+  c: Creature,
+  spec: AttackSpec,
+  content: ContentBundle,
+  mods: readonly ActiveModifier[],
+  score: (a: Ability) => number,
+): { ability: Ability; proficient: boolean; info: NonNullable<RollInfo['attack']> } {
+  const spell = spec.kind === 'meleeSpell' || spec.kind === 'rangedSpell';
+  const range =
+    spec.kind === 'meleeWeapon' || spec.kind === 'meleeSpell' || spec.kind === 'unarmed' ? 'melee' : 'ranged';
+  const via = spell ? 'spell' : spec.kind === 'unarmed' ? 'unarmed' : 'weapon';
+  if (spell) {
+    const ability = spec.ability ?? spellcastingAbility(c, content, spec.classId);
+    if (!ability) throw new Error(`rules.error.noSpellcasting: ${c.id}`);
+    return { ability, proficient: true, info: { range, via } };
+  }
+  if (via === 'unarmed') return { ability: spec.ability ?? 'str', proficient: true, info: { range, via } };
+  const weapon = weaponFor(state, c, spec, content);
+  const w = weapon?.weapon;
+  let ability: Ability = w?.range === 'ranged' || (!w && range === 'ranged') ? 'dex' : 'str';
+  if (w?.properties.includes('finesse')) ability = score('dex') > score('str') ? 'dex' : 'str';
+  const proficient =
+    !weapon ||
+    !w ||
+    c.proficiencies.weapons.some((p) => p === w.category || p === w.kind || p === weapon.id) ||
+    hasProficiencyMod(mods, [w.category, w.kind, weapon.id]);
+  return { ability: spec.ability ?? ability, proficient, info: { range, via } };
+}
+
+function skillRank(c: Creature, mods: readonly ActiveModifier[], skill: string): 0 | 1 | 2 {
+  const own = c.proficiencies.skills[skill] ?? 0;
+  const expertise = mods.some((a) => a.mod.m === 'expertise' && a.mod.in.includes(skill));
+  const proficient = own > 0 || hasProficiencyMod(mods, [skill]);
+  if (own === 2 || (expertise && proficient)) return 2;
+  return proficient ? 1 : 0;
+}
+
+function abilityFor(p: D20TestParams): Ability | undefined {
+  switch (p.kind) {
+    case 'initiative':
+      return 'dex';
+    case 'concentration':
+      return 'con';
+    case 'deathSave':
+      return undefined;
+    case 'check':
+      if (p.ability) return p.ability;
+      if (p.skill !== undefined && p.skill in SKILL_ABILITY) return SKILL_ABILITY[p.skill as Skill];
+      throw new Error(`rules.error.checkWithoutAbility: ${p.skill ?? ''}`);
+    case 'save':
+      if (!p.ability) throw new Error('rules.error.saveWithoutAbility');
+      return p.ability;
+    case 'attack':
+      return undefined;
+  }
+}
+
+function selectorOf(a: ActiveModifier): RollSelector | undefined {
+  const m = a.mod;
+  return m.m === 'rollMode' || m.m === 'rollBonus' || m.m === 'autoResult' ? m.on : undefined;
+}
+
+export function prepareD20(state: GameState, p: D20TestParams, content: ContentBundle): PreparedD20 {
+  const c = requireCreature(state, p.who);
+  const own = collectModifiers(state, p.who, content, p.against !== undefined ? { roles: { target: p.against } } : {});
+  const theirs =
+    p.kind === 'attack' && p.against !== undefined
+      ? collectModifiers(state, p.against, content, { roles: { attacker: p.who } })
+      : [];
+  const score = (a: Ability) => effectiveScore(c, own, a);
+  const pb = creaturePb(c, content);
+  const base: RollMod[] = [];
+  let ability: Ability | undefined;
+  let info: RollInfo;
+
+  if (p.kind === 'attack') {
+    if (!p.attack) throw new Error('rules.error.attackWithoutSpec');
+    const parts = attackParts(state, c, p.attack, content, own, score);
+    ability = parts.ability;
+    info = { kind: 'attack', ability, attack: parts.info };
+    base.push({ label: `rules.ability.${ability}`, value: abilityMod(score(ability)) });
+    if (parts.proficient) base.push({ label: 'rules.roll.proficiency', value: pb });
+  } else {
+    ability = abilityFor(p);
+    info = { kind: p.kind, ...(ability ? { ability } : {}), ...(p.skill !== undefined ? { skill: p.skill } : {}) };
+    if (ability) base.push({ label: `rules.ability.${ability}`, value: abilityMod(score(ability)) });
+    if ((p.kind === 'save' || p.kind === 'concentration') && ability) {
+      if (c.proficiencies.saves.includes(ability) || hasProficiencyMod(own, [`save:${ability}`])) {
+        base.push({ label: 'rules.roll.proficiency', value: pb });
+      }
+    } else if (p.kind === 'check' && p.skill !== undefined) {
+      const rank = skillRank(c, own, p.skill);
+      if (rank === 1) base.push({ label: 'rules.roll.proficiency', value: pb });
+      if (rank === 2) base.push({ label: 'rules.roll.expertise', value: 2 * pb });
+    }
+  }
+
+  let advantage = p.advantage === true;
+  let disadvantage = p.disadvantage === true;
+  let auto: 'fail' | 'success' | undefined;
+  let critMin = 20;
+  const bonuses: Bonus[] = [];
+  const apply = (a: ActiveModifier, side: 'by' | 'against') => {
+    const sel = selectorOf(a);
+    if (sel && !selectorMatches(sel, info, side)) return;
+    const m = a.mod;
+    if (m.m === 'rollMode') {
+      if (m.mode === 'advantage') advantage = true;
+      else disadvantage = true;
+    } else if (m.m === 'rollBonus') {
+      bonuses.push({ label: a.label, value: m.value, factor: levelFactor(a), owner: a.owner });
+    } else if (m.m === 'autoResult') {
+      if (auto !== 'fail') auto = m.result;
+    } else if (m.m === 'critRange' && side === 'by' && p.kind === 'attack') {
+      critMin = Math.min(critMin, m.min);
+    }
+  };
+  for (const a of own) apply(a, 'by');
+  for (const a of theirs) apply(a, 'against');
+
+  let target = p.target;
+  if (!target && p.kind === 'attack' && p.against !== undefined) {
+    target = { kind: 'AC', value: acOf(state, p.against, content) };
+  }
+  if (!target && p.kind === 'deathSave') target = { kind: 'DC', value: 10 };
+
+  return {
+    info,
+    base,
+    bonuses,
+    advantage,
+    disadvantage,
+    ...(auto ? { auto } : {}),
+    critMin,
+    ...(target ? { target } : {}),
+  };
+}
+
+export function rollModeOf(prep: Pick<PreparedD20, 'advantage' | 'disadvantage'>): RollMode {
+  if (prep.advantage && !prep.disadvantage) return 'advantage';
+  if (prep.disadvantage && !prep.advantage) return 'disadvantage';
+  return 'normal';
+}
+
+/** Сумма слагаемых без костей (для запросов). Кости (`Bless 1d4`) не входят. */
+export function flatTotal(state: GameState, prep: PreparedD20, content: ContentBundle, extra: RollMod[] = []): number {
+  let sum = 0;
+  for (const m of prep.base) sum += m.value;
+  for (const b of prep.bonuses) {
+    if (!hasDice(b.value)) sum += evaluateValue(b.value, { state, content, roles: { self: b.owner } }) * b.factor;
+  }
+  for (const m of extra) sum += m.value;
+  return sum;
+}
+
+function outcomeOf(state: GameState, prep: PreparedD20, kept: number, total: number): RollOutcome {
+  if (prep.auto === 'fail') return 'failure';
+  if (prep.auto === 'success') return 'success';
+  const kind = prep.info.kind;
+  if (kind === 'attack') {
+    if (kept === 1) return 'critFailure';
+    if (kept >= prep.critMin) return 'critSuccess';
+  }
+  if (kind === 'deathSave' || (kind === 'check' && state.houseRules.nat20AutoSuccessChecks)) {
+    if (kept === 20) return 'critSuccess';
+    if (kept === 1) return 'critFailure';
+  }
+  if (!prep.target) return 'success';
+  return total >= prep.target.value ? 'success' : 'failure';
+}
+
+/**
+ * Бросок d20-теста. МУТИРУЕТ `draft.rng` (сначала бросаются d20, затем кости бонусов).
+ * Событие `roll` не создаёт и `seq` не трогает — это делает вызывающий конвейер.
+ */
+export function d20Test(draft: GameState, p: D20TestParams, content: ContentBundle): RollBreakdown {
+  const prep = prepareD20(draft, p, content);
+  const id = p.id ?? `roll-${draft.seq}-${draft.rng.s[3].toString(36)}`;
+  const mode = rollModeOf(prep);
+  const d20 = mode === 'normal' ? [rollDie(draft.rng, 20)] : [rollDie(draft.rng, 20), rollDie(draft.rng, 20)];
+  const kept = mode === 'advantage' ? Math.max(...d20) : mode === 'disadvantage' ? Math.min(...d20) : (d20[0] ?? 0);
+
+  const mods: RollMod[] = [...prep.base];
+  for (const b of prep.bonuses) {
+    const value = evaluateValue(b.value, { state: draft, content, roles: { self: b.owner } }, draft.rng) * b.factor;
+    const dice = typeof b.value === 'object' && 'dice' in b.value ? b.value.dice : undefined;
+    mods.push({ label: b.label, value, ...(dice !== undefined ? { dice } : {}) });
+  }
+  mods.push(...(p.mods ?? []));
+  const total = kept + mods.reduce((s, m) => s + m.value, 0);
+
+  return {
+    id,
+    kind: p.kind,
+    who: p.who,
+    ...(p.against !== undefined ? { against: p.against } : {}),
+    ...(prep.info.ability ? { ability: prep.info.ability } : {}),
+    ...(p.skill !== undefined ? { skill: p.skill } : {}),
+    mode,
+    d20,
+    kept,
+    mods,
+    total,
+    ...(prep.target ? { target: prep.target } : {}),
+    outcome: outcomeOf(draft, prep, kept, total),
+  };
+}

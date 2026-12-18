@@ -1,0 +1,106 @@
+/**
+ * События (контракты §4) — единственный источник для UI, журнала боя и анимаций. Все события имеют `seq`.
+ */
+
+import type { TargetSpec } from './commands';
+import type {
+  Ability,
+  ActionId,
+  DamageType,
+  EntityId,
+  LocKeyOrText,
+  PropId,
+  ReactionId,
+  ResourceId,
+  StatusId,
+  Vec3,
+} from './core';
+import type { CombatState, Creature, EquipSlot, HazardInstance, PropState, ReactionPrompt } from './state';
+
+export type RollKind = 'attack' | 'save' | 'check' | 'initiative' | 'deathSave' | 'concentration';
+export type RollMode = 'normal' | 'advantage' | 'disadvantage';
+export type RollOutcome = 'success' | 'failure' | 'critSuccess' | 'critFailure';
+
+/** Слагаемое броска: «Бонус мастерства +2», «Bless 1d4 = 3». */
+export interface RollMod {
+  label: LocKeyOrText;
+  value: number;
+  dice?: string;
+}
+
+export interface RollBreakdown {
+  id: string;
+  kind: RollKind;
+  who: EntityId;
+  against?: EntityId;
+  ability?: Ability;
+  skill?: string;
+  mode: RollMode;
+  /** Все выпавшие d20. */
+  d20: number[];
+  /** Выбранный d20. */
+  kept: number;
+  mods: RollMod[];
+  total: number;
+  target?: { kind: 'AC' | 'DC'; value: number };
+  outcome: RollOutcome;
+}
+
+export type DamagePart = { dice: string; rolls: number[]; bonus: number; type: DamageType };
+
+export type GameEventBody =
+  | {
+      t: 'moved';
+      actor: EntityId;
+      path: Vec3[];
+      kind: 'walk' | 'dash' | 'jump' | 'climb' | 'forced' | 'teleport';
+      cost: number;
+    }
+  | { t: 'combatStarted'; order: CombatState['order']; surprise?: EntityId[] }
+  | { t: 'combatEnded'; result: 'victory' | 'defeat' | 'fled' }
+  | { t: 'roundStarted'; round: number }
+  | { t: 'turnStarted'; actor: EntityId }
+  | { t: 'turnEnded'; actor: EntityId }
+  | { t: 'actionDeclared'; actor: EntityId; action: ActionId; targets: TargetSpec; slotLevel?: number }
+  | { t: 'roll'; roll: RollBreakdown }
+  | {
+      t: 'damage';
+      target: EntityId;
+      source?: EntityId;
+      amount: number;
+      type: DamageType;
+      crit: boolean;
+      parts: DamagePart[];
+      resisted?: 'resist' | 'immune' | 'vulnerable';
+    }
+  | { t: 'healed'; target: EntityId; amount: number }
+  | { t: 'tempHp'; target: EntityId; amount: number }
+  | { t: 'statusApplied'; target: EntityId; statusId: StatusId; instanceId: string }
+  | { t: 'statusRemoved'; target: EntityId; statusId: StatusId; instanceId: string }
+  | { t: 'resource'; who: EntityId; res: ResourceId; delta: number; level?: number }
+  | { t: 'hazard'; op: 'created' | 'changed' | 'removed'; hazard: HazardInstance }
+  | { t: 'prop'; prop: PropId; change: Partial<PropState>; fx?: 'explode' | 'open' | 'unlock' | 'break' }
+  | { t: 'life'; who: EntityId; state: Creature['life']['state'] }
+  | { t: 'concentration'; who: EntityId; op: 'start' | 'end'; actionId: ActionId }
+  | { t: 'reactionPrompt'; prompt: ReactionPrompt }
+  | { t: 'reactionUsed'; who: EntityId; reaction: ReactionId }
+  | {
+      t: 'dialogue';
+      op: 'start' | 'line' | 'choices' | 'checkResult' | 'end';
+      dialogueId: string;
+      nodeId: string;
+      payload?: unknown;
+    }
+  | {
+      t: 'item';
+      op: 'equipped' | 'unequipped' | 'transferred' | 'gained';
+      who: EntityId;
+      itemId: string;
+      slot?: EquipSlot;
+    }
+  | { t: 'flag'; key: string; value: boolean | number | string }
+  | { t: 'xp'; amount: number; total: number }
+  | { t: 'levelUpAvailable'; who: EntityId; level: number }
+  | { t: 'sceneEnded'; outcome: string };
+
+export type GameEvent = { seq: number } & GameEventBody;
