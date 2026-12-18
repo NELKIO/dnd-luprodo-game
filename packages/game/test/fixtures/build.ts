@@ -1,16 +1,21 @@
 /**
- * Генератор контрольных точек среза (`recorded/*.json`): сюжет проигрывается временным движком MockSession
- * с заданными d20 (остальные кости — из RNG состояния). Обновить файлы:
+ * Генератор контрольных точек среза (`src/mock/recorded/*.json`): сюжет проигрывается временным движком
+ * MockSession с заданными d20 (остальные кости — из RNG состояния). Обновить файлы:
  * `UPDATE_FIXTURES=1 pnpm --filter @luprodo/game exec vitest run test/fixtures/generate.test.ts`.
  *
  * Сюжет: отряд у ворот → Хорвен даёт задание (Проницательность — намёк на засаду) → двор → главарь Корвин
  * у арки → Убеждение (провал, переброс вдохновением — провал) → засада: скелеты из оссуария → раунд 1 →
  * Burning Hands в раунде 2 → бой доигран (сокращено правкой состояния) → Ильвера вскрывает сундук →
  * Щит наставника Кайрену → итоги и повышение до 4-го уровня.
+ *
+ * Точки `inventory` и `end` — **синтетические** (контракты §10 требуют воспроизведения командами): конец боя
+ * и финал сцены заданы правкой состояния (`Story.edit`), `note` называет пропущенные шаги. A7 перезапишет их
+ * настоящим проигрыванием.
  */
 import { trialCourtyard } from '@luprodo/content/packs/campaign-stage0/maps/trialCourtyard';
 import type { Command, EntityId, GameEvent, GameState, TargetSpec } from '@luprodo/rules';
 import { compileMap, createRng, DEFAULT_HOUSE_RULES } from '@luprodo/rules';
+import { levelUpTo } from '../../src/mock/common';
 import { createMockContent } from '../../src/mock/content';
 import { Draft, endConcentration, type MockCtx, mustApply, removeStatus } from '../../src/mock/engine';
 import { addItem, spawnCreature } from '../../src/mock/world';
@@ -24,6 +29,8 @@ const HEROES = ['kairen', 'ilvera', 'tamir', 'pim'];
 const START_XP = 2480;
 const START_GOLD = 18;
 const CHEST_LOOT = ['mentorShield', 'ringOfResolve', 'potionOfHealing', 'potionOfHealing', 'trialSeal', 'coinPouch'];
+/** Награда экзаменатора за пройденное испытание (сцены финала в контенте ещё нет — её проигрывает A7). */
+const TRIAL_REWARD_XP = 50;
 
 const v = (x: number, y: number, z: number) => ({ x, y, z });
 const json = <T>(x: T): T => JSON.parse(JSON.stringify(x)) as T;
@@ -207,19 +214,22 @@ export function buildAll(seed = FIXTURE_SEED): Record<CheckpointId, RecordedFixt
 
   // ─── inventory: бой окончен, сундук вскрыт ─────────────────────────────────
   s.edit((d) => {
-    // Сокращение: оставшиеся враги побеждены (журнал — без промежуточных раундов).
-    for (const c of Object.values(d.s.entities)) {
-      if (c.faction !== 'hostile' || c.life.state === 'dead') continue;
+    // Синтетика: оставшиеся враги побеждены (журнал — без промежуточных раундов).
+    const enemies = Object.values(d.s.entities).filter((c) => c.faction === 'hostile');
+    for (const c of enemies) {
+      if (c.life.state === 'dead') continue;
       c.hp.current = 0;
       c.life.state = 'dead';
       d.emit({ t: 'life', who: c.id, state: 'dead' });
     }
-    for (const id of HEROES) endConcentration(d, id);
+    for (const id of d.s.party.members) endConcentration(d, id);
     for (const c of Object.values(d.s.entities)) for (const st of [...c.statuses]) removeStatus(d, c.id, st.id);
     d.s.mode = 'exploration';
     delete d.s.combat;
     d.emit({ t: 'combatEnded', result: 'victory' });
-    const xp = Math.floor((450 + 25 * 2 + 100 + 50 * 2 + 50) / HEROES.length); // опыт врагов поровну на 4
+    // Опыт за бой — XP стат-блоков всех врагов поровну на отряд (2024).
+    const enemyXp = enemies.reduce((sum, c) => sum + (content.creatures[c.templateId]?.xp ?? 0), 0);
+    const xp = Math.floor(enemyXp / d.s.party.members.length);
     d.s.xp += xp;
     d.emit({ t: 'xp', amount: xp, total: d.s.xp });
   });
@@ -227,7 +237,9 @@ export function buildAll(seed = FIXTURE_SEED): Record<CheckpointId, RecordedFixt
   s.run({ t: 'interact', actor: 'ilvera', target: { prop: 'chest_trial' }, verb: 'pickLock' }, [12]); // 12 + 7 = 19 ≥ 13
   const inventory = s.snapshot(
     'inventory',
-    'После боя: Ильвера вскрыла сундук испытания; открыт инвентарь Кайрена с сундуком.',
+    'Синтетическая точка: конец боя задан правкой состояния. Пропущено: остаток боя после хода Пима в раунде 2 — ' +
+      'гибель оставшихся врагов, снятие концентрации и состояний, конец боя, опыт (XP стат-блоков врагов поровну ' +
+      'на отряд). Дальше по движку: Ильвера вскрыла сундук испытания; открыт инвентарь Кайрена с сундуком.',
     {
       input: { selection: ['kairen'] },
       ui: { inventory: { owner: 'kairen', container: { prop: 'chest_trial' } } },
@@ -253,15 +265,21 @@ export function buildAll(seed = FIXTURE_SEED): Record<CheckpointId, RecordedFixt
   s.edit((d) => {
     d.s.flags.trialPassed = true;
     d.emit({ t: 'flag', key: 'trialPassed', value: true });
-    d.s.xp += 50;
-    d.emit({ t: 'xp', amount: 50, total: d.s.xp });
-    for (const id of HEROES) d.emit({ t: 'levelUpAvailable', who: id, level: 4 });
+    d.s.xp += TRIAL_REWARD_XP;
+    d.emit({ t: 'xp', amount: TRIAL_REWARD_XP, total: d.s.xp });
+    for (const id of d.s.party.members) {
+      const c = d.s.entities[id];
+      const level = c && levelUpTo(d.s, c);
+      if (level) d.emit({ t: 'levelUpAvailable', who: id, level });
+    }
     d.s.mode = 'ended';
     d.emit({ t: 'sceneEnded', outcome: 'trialPassed' });
   });
   out.end = s.snapshot(
     'end',
-    'Испытание пройдено: добыча разобрана, Щит наставника на Кайрене, все готовы к 4-му уровню.',
+    'Синтетическая точка: финал сцены задан правкой состояния. Пропущено: разговор с Хорвеном об итогах ' +
+      '(диалога ещё нет) — флаг trialPassed, награда за испытание, предложения повышения по порогу опыта, конец ' +
+      'сцены. До этого по движку: добыча разобрана, Щит наставника на Кайрене.',
     {
       input: { selection: ['kairen'] },
       ui: { endScreen: true },

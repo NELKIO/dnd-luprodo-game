@@ -2,7 +2,9 @@
  * «Старый двор испытаний» — карта среза этапа 0 (спецификация §4, план A6, `docs/design/stage0_characters.md`).
  * Руины внутреннего двора XII века 32 × 32 м: жёлтый известняк, плющ, обвалившаяся галерея, под плитами — оссуарий.
  *
- * Север — +Z, восток — +X (контракты §2). Вся геометрия выровнена по сетке 0,5 м (A3 `compileMap`).
+ * Север — +Z, восток — +X (контракты §2). Браши и боксы `blocks` пропов выровнены по сетке 0,5 м (A3 `compileMap`),
+ * пропы с `blocks` повёрнуты на углы, кратные 90° (точная ветка поворота). Точки декоративных пропов без `blocks`
+ * (факелы, знамя, приставная лестница) стоят у граней стен и к сетке не привязаны.
  *
  * ```
  *  z=32 ┌──────────────────────── северная стена ─────────────────────────┐
@@ -194,9 +196,10 @@ const brushes: MapBrush[] = [
   },
 ];
 
-/** Бочка ~0,6 м: локальный бокс относительно `pos`. */
-const BARREL_BOX = { min: v(-0.3, 0, -0.3), max: v(0.3, 1, 0.3) };
-const CRATE_BOX = { min: v(-0.4, 0, -0.4), max: v(0.4, 0.9, 0.4) };
+/** Бочка 0,5 м (одна клетка): локальный бокс относительно `pos`; `pos` — центр клетки. */
+const BARREL_BOX = { min: v(-0.25, 0, -0.25), max: v(0.25, 1, 0.25) };
+/** Ящик 1 × 1 м: `pos` — угол четырёх клеток. */
+const CRATE_BOX = { min: v(-0.5, 0, -0.5), max: v(0.5, 0.9, 0.5) };
 
 const props: MapProp[] = [
   // Ворота, через которые входит отряд (открыты — не мешают ходьбе и обзору).
@@ -216,7 +219,7 @@ const props: MapProp[] = [
   {
     id: 'barrel_oil_w',
     kind: 'barrel_oil',
-    pos: v(11, 0, 22),
+    pos: v(11.25, 0, 22.25),
     rotY: 0,
     blocks: BARREL_BOX,
     hazardOnBreak: 'fire',
@@ -224,7 +227,7 @@ const props: MapProp[] = [
   {
     id: 'barrel_oil_e',
     kind: 'barrel_oil',
-    pos: v(22.5, 0, 22),
+    pos: v(22.75, 0, 22.25),
     rotY: 0,
     blocks: BARREL_BOX,
     hazardOnBreak: 'fire',
@@ -232,7 +235,7 @@ const props: MapProp[] = [
   {
     id: 'barrel_oil_gallery',
     kind: 'barrel_oil',
-    pos: v(18, GALLERY_HEIGHT, 30),
+    pos: v(18.25, GALLERY_HEIGHT, 30.25),
     rotY: 0,
     blocks: BARREL_BOX,
     hazardOnBreak: 'fire',
@@ -250,7 +253,7 @@ const props: MapProp[] = [
     kind: 'chest',
     pos: v(16, 0, 26.5),
     rotY: FACE_SOUTH,
-    blocks: { min: v(-0.45, 0, -0.3), max: v(0.45, 0.7, 0.3) },
+    blocks: { min: v(-0.5, 0, -0.5), max: v(0.5, 0.7, 0.5) },
     interact: ['open', 'pickLock', 'loot'],
     state: { locked: true, open: false },
     lockDc: 13,
@@ -261,12 +264,12 @@ const props: MapProp[] = [
 
   // Ящики: лагерь бандитов у арки и укрытие у ворот.
   { id: 'crate_camp', kind: 'crate', pos: v(21.5, 0, 19.5), rotY: 0, blocks: CRATE_BOX },
-  { id: 'crate_gate', kind: 'crate', pos: v(11.5, 0, 6), rotY: 0.3, blocks: CRATE_BOX },
+  { id: 'crate_gate', kind: 'crate', pos: v(11.5, 0, 6), rotY: FACE_EAST, blocks: CRATE_BOX },
 
   // Декор без влияния на правила.
   { id: 'banner_gallery', kind: 'banner', pos: v(16, 5.5, 31.45), rotY: FACE_SOUTH },
-  { id: 'debris_gallery', kind: 'debris', pos: v(13, 0, 26.75), rotY: 0.6 },
-  { id: 'debris_se', kind: 'debris', pos: v(25.5, 0, 5.25), rotY: 2.1 },
+  { id: 'debris_gallery', kind: 'debris', pos: v(13, 0, 26.75), rotY: FACE_EAST },
+  { id: 'debris_se', kind: 'debris', pos: v(25.5, 0, 5.25), rotY: FACE_SOUTH },
 ];
 
 const spawns: MapSpawn[] = [

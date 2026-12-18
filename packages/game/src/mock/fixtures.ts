@@ -1,16 +1,17 @@
 /**
- * Записанные контрольные точки (`test/fixtures/recorded/*.json`, генератор — `test/fixtures/build.ts`).
+ * Записанные контрольные точки (`src/mock/recorded/*.json` — в `src`, чтобы сборка приложения не тянула
+ * каталог тестов; генератор — `test/fixtures/build.ts`, перезапись — `test/fixtures/generate.test.ts`).
  * Файл `exploration.json` — точка `start` (контракты §10).
  */
 import { isGameState } from '@luprodo/rules';
-import aoe from '../../test/fixtures/recorded/aoe.json';
-import combat from '../../test/fixtures/recorded/combat.json';
-import dialogue from '../../test/fixtures/recorded/dialogue.json';
-import end from '../../test/fixtures/recorded/end.json';
-import exploration from '../../test/fixtures/recorded/exploration.json';
-import inventory from '../../test/fixtures/recorded/inventory.json';
-import roll from '../../test/fixtures/recorded/roll.json';
 import type { CheckpointId, RecordedFixture } from '../types';
+import aoe from './recorded/aoe.json';
+import combat from './recorded/combat.json';
+import dialogue from './recorded/dialogue.json';
+import end from './recorded/end.json';
+import exploration from './recorded/exploration.json';
+import inventory from './recorded/inventory.json';
+import roll from './recorded/roll.json';
 
 /** Имя файла фикстуры (без `.json`) для каждой точки. */
 export const FIXTURE_FILES: Record<CheckpointId, string> = {

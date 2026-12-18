@@ -36,8 +36,11 @@ export interface InputImpl extends InputController {
   reset(init?: RecordedFixture['input']): void;
   /** Превью наведения (`vm.hoverInfo`). */
   hoverInfo(): HoverInfoVM | null;
-  /** Послать намерение UI (сессия: окна контрольной точки). */
-  emit(intent: UiIntent): void;
+  /**
+   * Послать намерение UI (сессия: окна контрольной точки). `held` — если UI ещё не подписан на `onIntent`,
+   * намерение ждёт первого подписчика (сессия создаётся раньше, чем UI успевает подписаться).
+   */
+  emit(intent: UiIntent, opts?: { held?: boolean }): void;
 }
 
 const DIGITS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
@@ -53,6 +56,8 @@ export function createInputController(deps: InputDeps): InputImpl {
   let overlay: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
   const listeners = new Set<(s: InputSnapshot) => void>();
   const intents = new Set<(i: UiIntent) => void>();
+  /** Намерения `held`, отправленные до первого подписчика. */
+  let held: UiIntent[] = [];
 
   const currentActor = (): EntityId | undefined => {
     const s = S();
@@ -107,7 +112,8 @@ export function createInputController(deps: InputDeps): InputImpl {
     for (const fn of [...listeners]) fn(snap);
   };
 
-  const emit = (i: UiIntent) => {
+  const emit = (i: UiIntent, opts?: { held?: boolean }) => {
+    if (intents.size === 0 && opts?.held) held.push(i);
     for (const fn of [...intents]) fn(i);
   };
 
@@ -169,6 +175,9 @@ export function createInputController(deps: InputDeps): InputImpl {
     },
     onIntent(fn) {
       intents.add(fn);
+      const waiting = held;
+      held = [];
+      for (const i of waiting) fn(i);
       return () => intents.delete(fn);
     },
     hoverInfo: () => analysis.hover,
@@ -343,6 +352,7 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     reset(init) {
       const s = S();
+      held = [];
       selection = [...(init?.selection ?? [s.party.leader])];
       hover = init?.hover ? structuredClone(init.hover) : undefined;
       showInteractables = false;

@@ -12,7 +12,7 @@ import type { CheckpointId, GameSession, PresentationSink, RecordedFixture } fro
 import { createMockContent } from './content';
 import { applyMockCommand } from './engine';
 import { loadFixture } from './fixtures';
-import { createInputController, type InputImpl } from './input';
+import { createInputController } from './input';
 import { createLivePositions } from './live';
 import { createPresentationQueue } from './presentation';
 import { createViewModels } from './vm';
@@ -34,8 +34,21 @@ function compiledMap(def: MapDef): CompiledMap {
   return map;
 }
 
-/** Совпадение команд (для воспроизведения записи). */
-const sameCmd = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+/**
+ * Совпадение команд для воспроизведения записи: глубокое сравнение без учёта порядка ключей; ключ со значением
+ * `undefined` равен отсутствующему (запись — JSON).
+ */
+function sameCmd(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  if (Array.isArray(a) && Array.isArray(b)) return a.length === b.length && a.every((x, i) => sameCmd(x, b[i]));
+  const ra = a as Record<string, unknown>;
+  const rb = b as Record<string, unknown>;
+  const keys = (r: Record<string, unknown>) => Object.keys(r).filter((k) => r[k] !== undefined);
+  const ka = keys(ra);
+  return ka.length === keys(rb).length && ka.every((k) => rb[k] !== undefined && sameCmd(ra[k], rb[k]));
+}
 
 export function createMockSession(cp: CheckpointId, opts: MockSessionOptions = {}): GameSession {
   return createMockSessionFrom(loadFixture(cp), opts);
@@ -70,15 +83,21 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
     if (p.phase === 'start') live.begin(p.events);
   });
 
-  let input: InputImpl | undefined;
+  // Ввод и VM ссылаются друг на друга и на сессию только из замыканий, вызываемых после сборки.
+  const input = createInputController({
+    getState: () => state,
+    ctx: { content, map },
+    send: (cmd) => session.send(cmd),
+    hotbar: (id) => vm.hotbar(id),
+  });
   const vm = createViewModels({
     state: () => state,
     content,
     map,
     history: () => history,
     presentation,
-    input: () => input?.snapshot(),
-    hover: () => input?.hoverInfo() ?? null,
+    input: () => input.snapshot(),
+    hover: () => input.hoverInfo(),
   });
 
   const session: GameSession = {
@@ -102,7 +121,7 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
       history.push(...r.events);
       live.add(r.events);
       if (cmd.t === 'stop') live.sync();
-      input?.sync(r.events);
+      input.sync(r.events);
       presentation.enqueue(r.events);
       for (const fn of [...stateFns]) fn(state);
       for (const fn of [...eventFns]) fn(r.events);
@@ -111,7 +130,7 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
     content,
     map,
     vm,
-    input: undefined as unknown as InputImpl,
+    input,
     presentation,
     live,
     debug: {
@@ -144,14 +163,6 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
     },
   };
 
-  input = createInputController({
-    getState: () => state,
-    ctx: { content, map },
-    send: (cmd) => session.send(cmd),
-    hotbar: (id) => vm.hotbar(id),
-  });
-  session.input = input;
-
   function reset(next: RecordedFixture, cp: CheckpointId | undefined) {
     fixture = next;
     checkpoint = cp;
@@ -160,24 +171,31 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
     cursor = 0;
     presentation.reset(state.seq);
     live.reset();
-    input?.reset(next.input);
+    input.reset(next.input);
     for (const fn of [...stateFns]) fn(state);
     openWindows();
   }
 
-  /** Окна контрольной точки — намерениями (UI подписан на `input.onIntent`). */
+  /**
+   * Окна контрольной точки — намерениями (UI подписан на `input.onIntent`). При создании сессии UI ещё
+   * не подписан: намерения ждут первого подписчика (`held`), поэтому создание и `debug.jump` ведут себя одинаково.
+   */
   function openWindows() {
     const ui = fixture.ui;
     if (ui?.inventory)
-      input?.emit({
-        t: 'toggleInventory',
-        actor: ui.inventory.owner,
-        ...(ui.inventory.container ? { container: ui.inventory.container } : {}),
-      });
-    if (ui?.sheet) input?.emit({ t: 'toggleCharacterSheet', actor: ui.sheet });
+      input.emit(
+        {
+          t: 'toggleInventory',
+          actor: ui.inventory.owner,
+          ...(ui.inventory.container ? { container: ui.inventory.container } : {}),
+        },
+        { held: true },
+      );
+    if (ui?.sheet) input.emit({ t: 'toggleCharacterSheet', actor: ui.sheet }, { held: true });
   }
 
   if (opts.presenter) presentation.attach(opts.presenter);
   input.reset(fx.input);
+  openWindows();
   return session;
 }

@@ -17,6 +17,9 @@ import { describe, expect, it } from 'vitest';
 const map = compileMap(trialCourtyard);
 const v = (x: number, y: number, z: number) => ({ x, y, z });
 const R = 0.3;
+type Box = { min: { x: number; y: number; z: number }; max: { x: number; y: number; z: number } };
+const sameBox = (a: Box, b: Box) =>
+  (['x', 'y', 'z'] as const).every((k) => a.min[k] === b.min[k] && a.max[k] === b.max[k]);
 
 describe('trialCourtyard', () => {
   it('32 × 32 м, сетка 0,5 м', () => {
@@ -46,6 +49,32 @@ describe('trialCourtyard', () => {
 
   it('колонна прикрывает стоящего за ней', () => {
     expect(coverBetween(map, v(16, 0, 14.5), v(6.25, 0, 15.25))).toBe('half');
+  });
+
+  it('колонны, опоры арки и бочки — блокеры лучей; боксы пропов по сетке 0,5 м, повороты кратны 90°', () => {
+    const solid = trialCourtyard.brushes.filter((b) => b.kind === 'pillar' || b.tags?.includes('arch'));
+    expect(solid).toHaveLength(8);
+    for (const b of solid) {
+      expect(
+        map.blockers.some((x) => !x.propId && sameBox(x, b)),
+        b.id,
+      ).toBe(true);
+    }
+    const barrels = trialCourtyard.props.filter((p) => p.kind === 'barrel_oil').map((p) => p.id);
+    expect(barrels).toHaveLength(3);
+    for (const id of barrels)
+      expect(
+        map.blockers.filter((x) => x.propId === id),
+        id,
+      ).toHaveLength(1);
+    const onGrid = (n: number) => Math.abs(n * 2 - Math.round(n * 2)) < 1e-9;
+    for (const x of map.blockers.filter((b) => b.propId)) {
+      expect([x.min.x, x.min.z, x.max.x, x.max.z].every(onGrid), x.propId).toBe(true);
+    }
+    for (const p of trialCourtyard.props.filter((q) => q.blocks || q.kind === 'debris')) {
+      const quarter = p.rotY / (Math.PI / 2);
+      expect(Math.abs(quarter - Math.round(quarter)), p.id).toBeLessThan(1e-9);
+    }
   });
 
   it('объекты: 6 колонн, 3 бочки с маслом, 4 факела, запертый сундук (Сл 13), ворота и арка', () => {

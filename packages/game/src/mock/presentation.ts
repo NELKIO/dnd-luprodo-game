@@ -46,10 +46,14 @@ export function createPresentationQueue(
     const timeout = new Promise<'timeout'>((resolve) => {
       timer = setTimeout(() => resolve('timeout'), timeoutPerEventMs * Math.max(1, batch.length));
     });
-    const shown = sink.present(batch).then(
-      () => 'done' as const,
-      () => 'done' as const,
-    );
+    // Приёмник может бросить синхронно или вернуть не-промис: очередь от этого не встаёт.
+    const target = sink;
+    const shown = Promise.resolve()
+      .then(() => target.present(batch))
+      .then(
+        () => 'done' as const,
+        () => 'done' as const,
+      );
     void Promise.race([shown, timeout]).then((phase) => {
       if (timer !== undefined) clearTimeout(timer);
       if (gen !== generation) return;

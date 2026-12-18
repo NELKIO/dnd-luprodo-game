@@ -1,10 +1,12 @@
 import { trialCourtyard } from '@luprodo/content/packs/campaign-stage0/maps/trialCourtyard';
+import type { Command } from '@luprodo/rules';
 import { compileMap, groundHeightAt, inArea, isGameState, queries } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import { createMockContent } from '../src/mock/content';
 import { FIXTURE_FILES, loadFixture } from '../src/mock/fixtures';
 import { createMockSession } from '../src/mock/mockSession';
-import { CHECKPOINT_IDS, type PresentationSink, type RecordedFixture } from '../src/types';
+import { createPresentationQueue } from '../src/mock/presentation';
+import { CHECKPOINT_IDS, type PresentationSink, type RecordedFixture, type UiIntent } from '../src/types';
 import { buildFixture } from './fixtures/build';
 
 const content = createMockContent();
@@ -48,6 +50,24 @@ describe('фикстуры контрольных точек', () => {
       const cell = Math.floor(c.pos.z / 0.5) * map.cols + Math.floor(c.pos.x / 0.5);
       expect(map.walkable[cell], c.id).toBe(1);
     }
+  });
+
+  it('inventory и end — синтетические (правка состояния): note говорит это и называет пропущенное', () => {
+    const synthetic = ['inventory', 'end'];
+    for (const cp of CHECKPOINT_IDS) {
+      const note = loadFixture(cp).note;
+      if (synthetic.includes(cp)) expect(note, cp).toMatch(/^Синтетическая точка[\s\S]*Пропущено: \S/);
+      else expect(note, cp).not.toMatch(/Синтетическ/);
+    }
+  });
+
+  it('inventory: опыт за бой — сумма XP стат-блоков врагов поровну на отряд', () => {
+    const fx = loadFixture('inventory');
+    const xpOf = (id: string) => content.creatures[fx.state.entities[id]?.templateId ?? '']?.xp ?? 0;
+    const share = Math.floor(ENEMIES.reduce((sum, id) => sum + xpOf(id), 0) / HEROES.length);
+    expect(share).toBeGreaterThan(0);
+    expect(fx.log.filter((e) => e.t === 'xp')).toEqual([expect.objectContaining({ amount: share })]);
+    expect(fx.state.xp).toBe(loadFixture('aoe').state.xp + share);
   });
 
   it('стат-блоки 2024 и персонажи 3-го уровня — по правилам (rules/queries)', () => {
@@ -138,6 +158,35 @@ describe('MockSession', () => {
     expect(bolt.some((e) => e.t === 'damage' && e.type === 'fire' && e.amount > 0)).toBe(true);
     const end = fx.script[2]?.events ?? [];
     expect(end.map((e) => e.t)).toEqual(['turnEnded', 'turnStarted']);
+  });
+
+  it('запись узнаёт команду при другом порядке ключей', () => {
+    const fx = loadFixture('combat');
+    const s = createMockSession('combat');
+    const [move, bolt] = fx.script;
+    if (!move || !bolt) throw new Error('combat: нет записи');
+    s.send(move.cmd);
+    const reordered = {
+      targets: { entities: ['bandit2'] },
+      action: 'fireBolt',
+      actor: 'pim',
+      t: 'useAction',
+    } as Command;
+    expect(reordered).toEqual(bolt.cmd);
+    const r = s.send(reordered);
+    expect(r.ok && r.events).toEqual(bolt.events);
+  });
+
+  it('createMockSession(inventory) открывает окна точки так же, как debug.jump(inventory)', () => {
+    const created: UiIntent[] = [];
+    createMockSession('inventory').input.onIntent((i) => created.push(i));
+    expect(created).toEqual([{ t: 'toggleInventory', actor: 'kairen', container: { prop: 'chest_trial' } }]);
+
+    const jumped: UiIntent[] = [];
+    const s = createMockSession('combat');
+    s.input.onIntent((i) => jumped.push(i));
+    s.debug.jump('inventory');
+    expect(jumped).toEqual(created);
   });
 
   it('отклоняет недопустимое: не свой ход, слишком далеко', () => {
@@ -316,5 +365,25 @@ describe('MockSession', () => {
     await s.presentation.idle();
     expect(s.vm.portrait('bandit2')?.hp.shown).toBe(after);
     expect(s.presentation.presentedSeq).toBe(s.getState().seq);
+  });
+
+  it('presentation: синхронное исключение приёмника не вешает очередь', async () => {
+    const log = loadFixture('combat').log;
+    const [a, b] = log.slice(-2);
+    if (!a || !b) throw new Error('combat: пустой журнал');
+    const q = createPresentationQueue(a.seq - 1, 50);
+    const phases: string[] = [];
+    q.subscribe((p) => phases.push(p.phase));
+    q.attach({
+      present: () => {
+        throw new Error('sink');
+      },
+    });
+    q.enqueue([a]);
+    q.enqueue([b]);
+    await q.idle();
+    expect(q.isIdle()).toBe(true);
+    expect(q.presentedSeq).toBe(b.seq);
+    expect(phases).toEqual(['start', 'done', 'start', 'done']);
   });
 });

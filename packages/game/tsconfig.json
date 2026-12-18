@@ -7,6 +7,6 @@
     "resolveJsonModule": true,
     "types": ["node"]
   },
-  "include": ["src", "test", "src/**/*.json", "test/**/*.json"],
+  "include": ["src", "test", "src/**/*.json"],
   "references": [{ "path": "../rules" }, { "path": "../content" }, { "path": "../content/packs/campaign-stage0/maps" }]
 }

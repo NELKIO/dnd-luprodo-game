@@ -1,14 +1,16 @@
 /**
- * Перезапись `recorded/*.json` из генератора: `UPDATE_FIXTURES=1 pnpm --filter @luprodo/game exec vitest run
- * test/fixtures/generate.test.ts`, затем `pnpm exec biome format --write packages/game/test/fixtures/recorded`.
+ * Перезапись `src/mock/recorded/*.json` из генератора: `UPDATE_FIXTURES=1 pnpm --filter @luprodo/game exec vitest run
+ * test/fixtures/generate.test.ts`, затем `pnpm exec biome format --write packages/game/src/mock/recorded`.
  */
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CHECKPOINT_IDS } from '../../src/types';
+import { CHECKPOINT_IDS, type CheckpointId } from '../../src/types';
 import { buildFixture } from './build';
 
-const FILES = {
+const RECORDED_DIR = join(import.meta.dirname, '../../src/mock/recorded');
+/** Как `FIXTURE_FILES` в `src/mock/fixtures.ts`; свой список — чтобы генератор не импортировал перезаписываемые JSON. */
+const FILES: Record<CheckpointId, string> = {
   start: 'exploration',
   dialogue: 'dialogue',
   roll: 'roll',
@@ -16,7 +18,7 @@ const FILES = {
   aoe: 'aoe',
   inventory: 'inventory',
   end: 'end',
-} as const;
+};
 
 describe('генератор фикстур', () => {
   it('строит все точки', () => {
@@ -25,10 +27,7 @@ describe('генератор фикстур', () => {
 
   it.runIf(process.env.UPDATE_FIXTURES === '1')('записывает recorded/*.json', () => {
     for (const cp of CHECKPOINT_IDS) {
-      writeFileSync(
-        join(import.meta.dirname, 'recorded', `${FILES[cp]}.json`),
-        `${JSON.stringify(buildFixture(cp), null, 2)}\n`,
-      );
+      writeFileSync(join(RECORDED_DIR, `${FILES[cp]}.json`), `${JSON.stringify(buildFixture(cp), null, 2)}\n`);
     }
   });
 });
