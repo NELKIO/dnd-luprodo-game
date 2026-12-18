@@ -644,7 +644,12 @@ export interface PropDef extends Provenance {
    * `burst` — действие, которое разыгрывается в точке объекта при разрушении (без действующего существа);
    * поверхность после разрушения — `MapProp.hazardOnBreak`.
    */
-  breakable?: { ac: number; hp: number; breakOn?: { damageTypes?: DamageType[]; minDamage?: number }; burst?: ActionId };
+  breakable?: {
+    ac: number;
+    hp: number;
+    breakOn?: { damageTypes?: DamageType[]; minDamage?: number };
+    burst?: ActionId;
+  };
 }
 
 // ─── Диалоги и сюжет (контракты §9.3) ───────────────────────────────────────
