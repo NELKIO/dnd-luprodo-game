@@ -6,6 +6,7 @@ import {
   type DialogueDef,
   type Effect,
   type ItemDef,
+  isLightExtraAttack,
   toMeters,
 } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
@@ -21,6 +22,11 @@ import {
 } from '../src';
 
 const bundle = loadBundle(STAGE0_PACKS);
+
+/** Атакует тот, кто наложил статус (`source` — наложивший, A4). */
+const BY_APPLIER = { p: 'relation', a: 'attacker', b: 'source', is: 'self' };
+/** Атакует союзник наложившего (Help 2024: «одна из атак ваших союзников»). */
+const BY_APPLIER_ALLY = { p: 'relation', a: 'attacker', b: 'source', is: 'ally' };
 
 function allRecords(b: ContentBundle): [string, string, Record<string, unknown>][] {
   return SECTIONS.flatMap((s) =>
@@ -297,6 +303,59 @@ describe('core-srd521', () => {
     const heal = action('preserveLife').outcomes.always?.[0];
     expect(heal).toMatchObject({ e: 'heal', upToPercentOfMax: 50 });
   });
+
+  it('endsOn.as: свой бросок атаки снимает Sapped и Hidden, бросок по носителю — Vexed, Guided, Distracted', () => {
+    const attackEnds = (id: string) =>
+      bundle.statuses[id]?.endsOn?.filter((e) => 'event' in e && e.event === 'attackRolled');
+    for (const id of ['sapped', 'hidden']) expect(attackEnds(id), id).toEqual([{ event: 'attackRolled', as: 'actor' }]);
+    expect(attackEnds('guided')).toEqual([{ event: 'attackRolled', as: 'target' }]);
+    expect(attackEnds('vexed')).toEqual([{ event: 'attackRolled', as: 'target', if: BY_APPLIER }]);
+    expect(attackEnds('distracted')).toEqual([{ event: 'attackRolled', as: 'target', if: BY_APPLIER_ALLY }]);
+  });
+
+  it('«только наложивший» через роль source: Vex, Help, Grappled, Frightened', () => {
+    const mods = (id: string) => bundle.statuses[id]?.modifiers ?? [];
+    expect(mods('vexed')).toEqual([
+      { m: 'rollMode', on: { roll: 'attack', side: 'against' }, mode: 'advantage', when: BY_APPLIER },
+    ]);
+    // Help 2024: преимущество — следующей атаке союзника помогавшего.
+    expect(mods('distracted')).toEqual([
+      { m: 'rollMode', on: { roll: 'attack', side: 'against' }, mode: 'advantage', when: BY_APPLIER_ALLY },
+    ]);
+    // Guiding Bolt 2024: следующая атака по цели — любого существа.
+    expect(mods('guided')[0]?.when).toBeUndefined();
+    expect(mods('grappled')).toContainEqual({
+      m: 'rollMode',
+      on: { roll: 'attack', side: 'by' },
+      mode: 'disadvantage',
+      when: { not: { p: 'relation', a: 'target', b: 'source', is: 'self' } },
+    });
+    const seesSource = { p: 'canSee', who: 'self', target: 'source' };
+    expect(mods('frightened').length).toBe(2);
+    for (const m of mods('frightened')) expect(m.when).toEqual(seesSource);
+  });
+
+  it('Exhaustion 6 — смерть: levels.onMax = kill', () => {
+    expect(bundle.statuses.exhaustion?.levels).toEqual({ max: 6, onMax: [{ e: 'kill', who: 'self' }] });
+  });
+
+  it('атака второй рукой: бонусом, лёгкое оружие в обеих руках, урон оружия второй руки', () => {
+    const off = action('offhandAttack');
+    expect(isLightExtraAttack(off)).toBe(true);
+    expect(off.economy).toBe('bonus');
+    expect(off.tags).toEqual(['attack', 'weapon', 'harmful']);
+    expect(off.resolution).toEqual({ kind: 'attack', attack: 'meleeWeapon' });
+    expect(off.requires).toEqual({
+      all: [
+        { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['light'] } },
+        { p: 'wielding', who: 'self', hand: 'off', weapon: { properties: ['light'] } },
+      ],
+    });
+    // Положительный модификатор к урону конвейер (A4) снимает сам; отрицательный остаётся.
+    expect(off.outcomes.onHit).toEqual([
+      { e: 'damage', amount: { sum: [{ weaponDamage: 'off' }, { abilityMod: 'attack' }] }, type: 'weapon' },
+    ]);
+  });
 });
 
 describe('extended-2024', () => {
@@ -390,6 +449,17 @@ describe('campaign-stage0', () => {
       expect(bundle.creatures[id]?.description, id).toBe(`content.campaign-stage0.creature.${id}.desc`);
     }
     for (const id of ['kairen', 'horvenDol']) expect(bundle.creatures[id]?.license, id).toBe('project');
+  });
+
+  it('Ильвера: короткий меч и кинжал — атака второй рукой, кинжал с «Надрезом» в мастерстве', () => {
+    const ilvera = bundle.creatures.ilvera;
+    const main = item(ilvera?.equipment?.mainHand ?? '');
+    const off = item(ilvera?.equipment?.offHand ?? '');
+    expect(main.weapon?.properties).toContain('light');
+    expect(off.weapon?.properties).toContain('light');
+    expect(off.weapon?.mastery).toBe('nick');
+    expect(ilvera?.weaponMasteries).toContain(off.weapon?.kind);
+    expect(ilvera?.actions).toContain('offhandAttack');
   });
 
   it('отряд 3-го уровня: стандартный массив + бонусы предыстории', () => {

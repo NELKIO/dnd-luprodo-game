@@ -1,7 +1,7 @@
 /**
  * Модификаторы, триггеры и статусы (документ 11 §7–§8).
  */
-import type { EventType, Modifier, RollSelector, StatusDef, Trigger, TriggerLimit } from '@luprodo/rules';
+import type { EventType, Modifier, RollSelector, StatusDef, StatusEndsOn, Trigger, TriggerLimit } from '@luprodo/rules';
 import { z } from 'zod';
 import {
   AbilitySchema,
@@ -17,7 +17,7 @@ import {
 import { ConditionSchema } from './conditions';
 import { EffectSchema } from './effects';
 
-export const RollSelectorSchema: z.ZodType<RollSelector> = z.union([
+const rollSelectorUnion = z.union([
   z.strictObject({
     roll: z.literal('attack'),
     side: z.enum(['by', 'against']),
@@ -35,9 +35,13 @@ export const RollSelectorSchema: z.ZodType<RollSelector> = z.union([
   z.strictObject({ roll: z.literal('concentration') }),
 ]);
 
+export const RollSelectorSchema: z.ZodType<RollSelector> = rollSelectorUnion;
+/** Выход схемы без аннотации `z.ZodType<RollSelector>` — для проверки паритета с типом (test/parity.test.ts). */
+export type RollSelectorSchemaOutput = z.output<typeof rollSelectorUnion>;
+
 const mod = { when: ConditionSchema.optional(), perLevel: z.boolean().optional() };
 
-export const ModifierSchema: z.ZodType<Modifier> = z.union([
+const modifierUnion = z.union([
   z.strictObject({
     ...mod,
     m: z.literal('rollMode'),
@@ -121,6 +125,10 @@ export const ModifierSchema: z.ZodType<Modifier> = z.union([
   z.strictObject({ ...mod, m: z.literal('tag'), tags: z.array(IdSchema).min(1) }),
 ]);
 
+export const ModifierSchema: z.ZodType<Modifier> = modifierUnion;
+/** Выход схемы без аннотации `z.ZodType<Modifier>` — для проверки паритета с типом (test/parity.test.ts). */
+export type ModifierSchemaOutput = z.output<typeof modifierUnion>;
+
 export const EVENT_TYPES = [
   'turnStart',
   'turnEnd',
@@ -156,7 +164,7 @@ export const TriggerLimitSchema: z.ZodType<TriggerLimit> = z.strictObject({
 
 export const CostSchema = z.strictObject({ res: IdSchema, amount: z.number().int().min(1) });
 
-export const TriggerSchema: z.ZodType<Trigger> = z.strictObject({
+const triggerObject = z.strictObject({
   on: EventTypeSchema,
   as: z.enum(['actor', 'target', 'observer']).optional(),
   if: ConditionSchema.optional(),
@@ -164,6 +172,23 @@ export const TriggerSchema: z.ZodType<Trigger> = z.strictObject({
   limit: TriggerLimitSchema.optional(),
   cost: z.array(CostSchema).optional(),
 });
+
+export const TriggerSchema: z.ZodType<Trigger> = triggerObject;
+/** Выход схемы без аннотации `z.ZodType<Trigger>` — для проверки паритета с типом (test/parity.test.ts). */
+export type TriggerSchemaOutput = z.output<typeof triggerObject>;
+
+const statusEndsOnUnion = z.union([
+  z.strictObject({
+    event: EventTypeSchema,
+    as: z.enum(['actor', 'target']).optional(),
+    if: ConditionSchema.optional(),
+  }),
+  z.strictObject({ saveAt: z.enum(['endOfTurn', 'startOfTurn']), ability: AbilitySchema, dc: DcExprSchema }),
+]);
+/** Окончание статуса; `as` (A4) — роль носителя в событии: `actor` — действует сам, `target` — действуют на него. */
+export const StatusEndsOnSchema: z.ZodType<StatusEndsOn> = statusEndsOnUnion;
+/** Выход схемы без аннотации `z.ZodType<StatusEndsOn>` — для проверки паритета с типом (test/parity.test.ts). */
+export type StatusEndsOnSchemaOutput = z.output<typeof statusEndsOnUnion>;
 
 export const StatusDefSchema: z.ZodType<StatusDef> = z.strictObject({
   ...provenanceShape,
@@ -175,14 +200,7 @@ export const StatusDefSchema: z.ZodType<StatusDef> = z.strictObject({
   implies: z.array(ConditionNameSchema).optional(),
   modifiers: z.array(ModifierSchema).optional(),
   triggers: z.array(TriggerSchema).optional(),
-  endsOn: z
-    .array(
-      z.union([
-        z.strictObject({ event: EventTypeSchema, if: ConditionSchema.optional() }),
-        z.strictObject({ saveAt: z.enum(['endOfTurn', 'startOfTurn']), ability: AbilitySchema, dc: DcExprSchema }),
-      ]),
-    )
-    .optional(),
+  endsOn: z.array(StatusEndsOnSchema).optional(),
   stacking: z
     .strictObject({
       key: z.string().optional(),

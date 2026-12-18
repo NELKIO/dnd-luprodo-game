@@ -156,6 +156,23 @@ describe('мир', () => {
     expect(StatusDefSchema.safeParse(ex).success).toBe(true);
   });
 
+  it('A4-дополнения: endsOn.as и эффект kill (Exhaustion 6)', () => {
+    const st = {
+      ...PROV,
+      id: 'vexed',
+      name: 'n',
+      description: 'd',
+      levels: { max: 6, onMax: [{ e: 'kill', who: 'self' }] },
+      endsOn: [{ event: 'attackRolled', as: 'target', if: { p: 'relation', a: 'attacker', b: 'source', is: 'self' } }],
+    };
+    expect(StatusDefSchema.safeParse(st).success).toBe(true);
+    expect(StatusDefSchema.safeParse({ ...st, endsOn: [{ event: 'attackRolled', as: 'observer' }] }).success).toBe(
+      false,
+    );
+    expect(EffectSchema.safeParse({ e: 'kill' }).success).toBe(true);
+    expect(EffectSchema.safeParse({ e: 'kill', who: 'nobody' }).success).toBe(false);
+  });
+
   it('шаблон существа: навыки 1|2, известные слоты', () => {
     const wolf = {
       ...PROV,

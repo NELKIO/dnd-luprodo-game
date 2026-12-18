@@ -17,7 +17,7 @@ import {
 
 const statusRef = z.union([IdSchema, z.strictObject({ group: IdSchema })]);
 
-export const PredicateSchema: z.ZodType<Predicate> = z.union([
+const predicateUnion = z.union([
   z.strictObject({ p: z.literal('hasStatus'), who: SubjectSchema, status: statusRef }),
   z.strictObject({ p: z.literal('hasCondition'), who: SubjectSchema, condition: ConditionNameSchema }),
   z.strictObject({ p: z.literal('hasFeature'), who: SubjectSchema, feature: IdSchema }),
@@ -100,6 +100,10 @@ export const PredicateSchema: z.ZodType<Predicate> = z.union([
     excludeIncapacitated: z.boolean(),
   }),
 ]);
+
+export const PredicateSchema: z.ZodType<Predicate> = predicateUnion;
+/** Выход схемы без аннотации `z.ZodType<Predicate>` — для проверки паритета с типом (test/parity.test.ts). */
+export type PredicateSchemaOutput = z.output<typeof predicateUnion>;
 
 export const ConditionSchema: z.ZodType<Condition> = z.lazy(() =>
   z.union([

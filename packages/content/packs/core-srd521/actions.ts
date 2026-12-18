@@ -56,6 +56,25 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     resolution: { kind: 'attack', attack: 'rangedWeapon' },
     outcomes: { onHit: [WEAPON_DAMAGE] },
   }),
+  // Свойство Light 2024: после атаки лёгким оружием в действии «Атака» — бонусом атака другим лёгким оружием из второй
+  // руки. Урон второй руки (`weaponDamage: 'off'`); положительный модификатор к урону конвейер (A4) не добавляет.
+  // С мастерством «Надрез» (Nick) у оружия второй руки атака — часть действия «Атака», бонус не тратится (A4).
+  A.action('offhandAttack', {
+    icon: 'melee-attack',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'bonus',
+    requires: {
+      all: [
+        { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['light'] } },
+        { p: 'wielding', who: 'self', hand: 'off', weapon: { properties: ['light'] } },
+      ],
+    },
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [{ e: 'damage', amount: { sum: [{ weaponDamage: 'off' }, { abilityMod: 'attack' }] }, type: 'weapon' }],
+    },
+  }),
   A.action('unarmedStrike', {
     icon: 'unarmed-strike',
     tags: ['attack', 'harmful'],

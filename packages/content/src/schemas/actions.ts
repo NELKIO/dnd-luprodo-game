@@ -32,7 +32,7 @@ export const SPELL_SCHOOLS = [
   'transmutation',
 ] as const;
 
-export const TargetingSchema: z.ZodType<Targeting> = z.union([
+const targetingUnion = z.union([
   z.strictObject({ type: z.literal('self') }),
   z.strictObject({
     type: z.literal('creature'),
@@ -53,7 +53,11 @@ export const TargetingSchema: z.ZodType<Targeting> = z.union([
   }),
 ]);
 
-export const ActionResolutionSchema: z.ZodType<ActionResolution> = z.union([
+export const TargetingSchema: z.ZodType<Targeting> = targetingUnion;
+/** Выход схемы без аннотации `z.ZodType<Targeting>` — для проверки паритета с типом (test/parity.test.ts). */
+export type TargetingSchemaOutput = z.output<typeof targetingUnion>;
+
+const actionResolutionUnion = z.union([
   z.strictObject({ kind: z.literal('attack'), attack: z.enum(ATTACK_KINDS) }),
   z.strictObject({
     kind: z.literal('save'),
@@ -73,6 +77,10 @@ export const ActionResolutionSchema: z.ZodType<ActionResolution> = z.union([
   }),
   z.strictObject({ kind: z.literal('auto') }),
 ]);
+
+export const ActionResolutionSchema: z.ZodType<ActionResolution> = actionResolutionUnion;
+/** Выход схемы без аннотации `z.ZodType<ActionResolution>` — для проверки паритета с типом (test/parity.test.ts). */
+export type ActionResolutionSchemaOutput = z.output<typeof actionResolutionUnion>;
 
 const effects = z.array(EffectSchema);
 

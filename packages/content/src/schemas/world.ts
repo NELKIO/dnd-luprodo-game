@@ -215,7 +215,7 @@ export const PropDefSchema: z.ZodType<PropDef> = z.strictObject({
 
 // ─── Диалоги ────────────────────────────────────────────────────────────────
 
-export const StoryEffectSchema: z.ZodType<StoryEffect> = z.union([
+const storyEffectUnion = z.union([
   z.strictObject({ e: z.literal('setFlag'), flag: IdSchema, value: z.union([z.boolean(), z.number(), z.string()]) }),
   z.strictObject({
     e: z.literal('giveItem'),
@@ -229,7 +229,11 @@ export const StoryEffectSchema: z.ZodType<StoryEffect> = z.union([
   z.strictObject({ e: z.literal('endScene'), outcome: IdSchema }),
 ]);
 
-export const DialogueNodeSchema: z.ZodType<DialogueNode> = z.union([
+export const StoryEffectSchema: z.ZodType<StoryEffect> = storyEffectUnion;
+/** Выход схемы без аннотации `z.ZodType<StoryEffect>` — для проверки паритета с типом (test/parity.test.ts). */
+export type StoryEffectSchemaOutput = z.output<typeof storyEffectUnion>;
+
+const dialogueNodeUnion = z.union([
   z.strictObject({ kind: z.literal('line'), speaker: IdSchema, text: LocKeySchema, next: IdSchema }),
   z.strictObject({
     kind: z.literal('choice'),
@@ -251,6 +255,10 @@ export const DialogueNodeSchema: z.ZodType<DialogueNode> = z.union([
   z.strictObject({ kind: z.literal('effect'), effects: z.array(StoryEffectSchema).min(1), next: IdSchema }),
   z.strictObject({ kind: z.literal('end'), effects: z.array(StoryEffectSchema).optional() }),
 ]);
+
+export const DialogueNodeSchema: z.ZodType<DialogueNode> = dialogueNodeUnion;
+/** Выход схемы без аннотации `z.ZodType<DialogueNode>` — для проверки паритета с типом (test/parity.test.ts). */
+export type DialogueNodeSchemaOutput = z.output<typeof dialogueNodeUnion>;
 
 export const DialogueDefSchema: z.ZodType<DialogueDef> = z.strictObject({
   ...provenanceShape,

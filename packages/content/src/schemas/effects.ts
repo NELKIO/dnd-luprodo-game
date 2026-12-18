@@ -31,7 +31,7 @@ export const DurationSpecSchema: z.ZodType<DurationSpec> = z.union([
 
 export const HAZARD_REACTIONS = ['ignite', 'douse', 'freeze', 'melt', 'electrify', 'clear'] as const;
 
-export const EffectSchema: z.ZodType<Effect> = z.lazy(() =>
+const effectUnion = () =>
   z.union([
     z.strictObject({
       e: z.literal('damage'),
@@ -98,6 +98,7 @@ export const EffectSchema: z.ZodType<Effect> = z.lazy(() =>
       free: z.boolean(),
       target: SubjectSchema.optional(),
     }),
+    z.strictObject({ e: z.literal('kill'), who: SubjectSchema.optional() }),
     z.strictObject({
       e: z.literal('resource'),
       who: SubjectSchema.optional(),
@@ -148,5 +149,8 @@ export const EffectSchema: z.ZodType<Effect> = z.lazy(() =>
       // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
       then: z.array(EffectSchema),
     }),
-  ]),
-);
+  ]);
+
+export const EffectSchema: z.ZodType<Effect> = z.lazy(effectUnion);
+/** Выход схемы без аннотации `z.ZodType<Effect>` — для проверки паритета с типом (test/parity.test.ts). */
+export type EffectSchemaOutput = z.output<ReturnType<typeof effectUnion>>;

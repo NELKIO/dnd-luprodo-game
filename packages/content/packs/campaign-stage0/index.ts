@@ -17,7 +17,18 @@ const gp = (n: number) => n * 100;
 
 /** Ячейки заклинателя 3-го уровня: 4 первого круга и 2 второго. */
 const CASTER_SLOTS = { spellSlot: { current: 6, max: 6, byLevel: [4, 2] } };
-const COMMON_ACTIONS = ['dash', 'disengage', 'dodge', 'help', 'hide', 'jump', 'drinkPotion', 'escapeGrapple'];
+const COMMON_ACTIONS = [
+  'dash',
+  'disengage',
+  'dodge',
+  'help',
+  'hide',
+  'jump',
+  'drinkPotion',
+  'escapeGrapple',
+  // Доступна только с лёгким оружием в обеих руках (requires), остальным не мешает.
+  'offhandAttack',
+];
 
 const party: CreatureTemplate[] = [
   // Кайрен Ирсан: человек, Благородный (+2 Сил, +1 Хар); стандартный массив 15/14/13/12/10/8.
@@ -86,7 +97,8 @@ const party: CreatureTemplate[] = [
     classes: [{ classId: 'rogue', subclassId: 'assassin', level: 3 }],
     species: 'tiefling',
     background: 'criminal',
-    weaponMasteries: ['shortsword', 'shortbow'],
+    // Короткий меч (Vex) и кинжал (Nick): вторая атака кинжалом — частью действия «Атака», бонус — на Хитрое действие.
+    weaponMasteries: ['shortsword', 'dagger'],
     hp: { max: 24 },
     proficiencies: {
       saves: ['dex', 'int'],
@@ -121,8 +133,8 @@ const party: CreatureTemplate[] = [
     ],
     reactions: ['opportunityAttack', 'hellishRebuke'],
     resources: { hellishRebuke: { current: 1, max: 1 } },
-    equipment: { body: 'leatherArmor', mainHand: 'shortsword', ranged: 'shortbow' },
-    inventory: ['thievesTools', 'arrows', 'dagger', 'dagger'],
+    equipment: { body: 'leatherArmor', mainHand: 'shortsword', offHand: 'dagger', ranged: 'shortbow' },
+    inventory: ['thievesTools', 'arrows', 'dagger'],
     modelKey: 'ilvera-tess',
     portrait: 'ilvera-tess',
   }),

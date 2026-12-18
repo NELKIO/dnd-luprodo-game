@@ -1,11 +1,12 @@
 /**
  * Статусы `core-srd521`: 15 состояний 2024 и статусы действий, заклинаний и мастерства оружия.
  *
- * Ограничения модели модификаторов (A2): в `when` модификатора роль `source` (кто наложил статус) не привязана,
- * поэтому условия «только против наложившего» (Frightened, Grappled, Vex, Help) здесь не выражены — их сужает
- * конвейер (A4) или они действуют шире. Смерть на 6-м уровне Exhaustion — забота ядра.
+ * В `when` модификатора статуса и в `endsOn.if` роль `source` — тот, кто наложил статус (A4): так выражены
+ * «только против схватившего» (Grappled), «пока источник страха на виду» (Frightened), «следующая атака
+ * наложившего» (Vex) и «следующая атака союзника помогавшего» (Help). `endsOn.as` — чей бросок атаки снимает статус:
+ * `actor` — бросок носителя (Sap, Hidden), `target` — бросок по носителю (Vex, Guiding Bolt, Help).
  */
-import type { Modifier, StatusDef } from '@luprodo/rules';
+import type { Condition, Modifier, StatusDef } from '@luprodo/rules';
 import { A } from './shared';
 
 const COND = ['condition'];
@@ -27,6 +28,13 @@ const failsStrDexSaves: Modifier[] = [
 /** Попадание с 1,5 м (5 фт) по существу — критическое. */
 const critWithin5ft: Modifier = { m: 'critOnHit', against: 'self', within: { ft: 5 } };
 const speedZero: Modifier = { m: 'speed', set: 0 };
+/** Атакует наложивший статус. */
+const BY_APPLIER: Condition = { p: 'relation', a: 'attacker', b: 'source', is: 'self' };
+/** Атакует союзник наложившего (Help 2024: «следующая атака одного из ваших союзников»). */
+const BY_APPLIER_ALLY: Condition = { p: 'relation', a: 'attacker', b: 'source', is: 'ally' };
+/** Носитель видит источник статуса (Frightened). */
+const SEES_SOURCE: Condition = { p: 'canSee', who: 'self', target: 'source' };
+const when = (m: Modifier, cond: Condition): Modifier => ({ ...m, when: cond });
 
 export const conditions: StatusDef[] = [
   A.status('blinded', {
@@ -40,7 +48,8 @@ export const conditions: StatusDef[] = [
   A.status('exhaustion', {
     icon: 'exhaustion',
     groups: COND,
-    levels: { max: 6 },
+    // 6-й уровень — смерть.
+    levels: { max: 6, onMax: [{ e: 'kill', who: 'self' }] },
     modifiers: [
       { m: 'rollBonus', on: { roll: 'd20Test' }, value: -2, perLevel: true },
       { m: 'speed', add: { ft: -5 }, perLevel: true },
@@ -50,11 +59,19 @@ export const conditions: StatusDef[] = [
     icon: 'frightened',
     groups: COND,
     modifiers: [
-      ownAttacks('disadvantage'),
-      { m: 'rollMode', on: { roll: 'check', ability: 'all' }, mode: 'disadvantage' },
+      when(ownAttacks('disadvantage'), SEES_SOURCE),
+      { m: 'rollMode', on: { roll: 'check', ability: 'all' }, mode: 'disadvantage', when: SEES_SOURCE },
     ],
   }),
-  A.status('grappled', { icon: 'grappled', groups: COND, modifiers: [speedZero] }),
+  A.status('grappled', {
+    icon: 'grappled',
+    groups: COND,
+    // Помеха — на атаки по всем, кроме схватившего.
+    modifiers: [
+      speedZero,
+      when(ownAttacks('disadvantage'), { not: { p: 'relation', a: 'target', b: 'source', is: 'self' } }),
+    ],
+  }),
   A.status('incapacitated', {
     icon: 'incapacitated',
     groups: COND,
@@ -150,12 +167,15 @@ export const statuses: StatusDef[] = [
   A.status('hidden', {
     icon: 'hide',
     implies: ['invisible'],
-    endsOn: [{ event: 'attackRolled' }, { event: 'actionDeclared', if: { p: 'action', isSpell: true } }],
+    endsOn: [
+      { event: 'attackRolled', as: 'actor' },
+      { event: 'actionDeclared', as: 'actor', if: { p: 'action', isSpell: true } },
+    ],
   }),
   A.status('distracted', {
     icon: 'help',
-    modifiers: [attacksAgainst('advantage')],
-    endsOn: [{ event: 'attackRolled' }],
+    modifiers: [when(attacksAgainst('advantage'), BY_APPLIER_ALLY)],
+    endsOn: [{ event: 'attackRolled', as: 'target', if: BY_APPLIER_ALLY }],
   }),
   A.status('assisted', {
     icon: 'help',
@@ -170,13 +190,13 @@ export const statuses: StatusDef[] = [
     icon: 'sapped',
     groups: ['mastery'],
     modifiers: [ownAttacks('disadvantage')],
-    endsOn: [{ event: 'attackRolled' }],
+    endsOn: [{ event: 'attackRolled', as: 'actor' }],
   }),
   A.status('vexed', {
     icon: 'vexed',
     groups: ['mastery'],
-    modifiers: [attacksAgainst('advantage')],
-    endsOn: [{ event: 'attackRolled' }],
+    modifiers: [when(attacksAgainst('advantage'), BY_APPLIER)],
+    endsOn: [{ event: 'attackRolled', as: 'target', if: BY_APPLIER }],
   }),
   A.status('slowed', { icon: 'slowed', groups: ['mastery'], modifiers: [{ m: 'speed', add: { ft: -10 } }] }),
   // Заклинания и умения.
@@ -191,8 +211,9 @@ export const statuses: StatusDef[] = [
   A.status('guided', {
     icon: 'guiding-bolt',
     groups: ['magical'],
+    // Guiding Bolt 2024: преимущество у следующей атаки по цели — чьей угодно.
     modifiers: [attacksAgainst('advantage')],
-    endsOn: [{ event: 'attackRolled' }],
+    endsOn: [{ event: 'attackRolled', as: 'target' }],
   }),
   A.status('chilled', { icon: 'ray-of-frost', groups: ['magical'], modifiers: [{ m: 'speed', add: { ft: -10 } }] }),
   A.status('shieldSpell', { icon: 'shield', groups: ['magical'], modifiers: [{ m: 'ac', add: 5 }] }),
