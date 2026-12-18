@@ -180,6 +180,7 @@ export const statuses: StatusDef[] = [
   A.status('assisted', {
     icon: 'help',
     modifiers: [{ m: 'rollMode', on: { roll: 'check', ability: 'all' }, mode: 'advantage' }],
+    endsOn: [{ event: 'checkRolled', as: 'actor' }],
   }),
   A.status('steadyAim', {
     icon: 'steady-aim',
