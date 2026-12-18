@@ -18,3 +18,7 @@ test-results/
 /docs/research/rules/sources/5e-bits_5e-srd-api/
 /docs/research/rules/sources/your5e_5e-srd-markdown/
 /docs/research/rules/sources/foundryvtt_dnd5e/
+assets/src/ai/generated/
+
+# сторонние ассеты: исходники паков (восстанавливаются tools/assets/fetch_packs.sh)
+/assets/vendor/

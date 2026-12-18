@@ -1,0 +1,92 @@
+{
+ "kaykit-adventurers/characters/Barbarian.glb": [
+  1.943,
+  2.186,
+  0.986
+ ],
+ "kaykit-adventurers/characters/Knight.glb": [
+  1.943,
+  2.315,
+  1.017
+ ],
+ "kaykit-adventurers/characters/Mage.glb": [
+  1.943,
+  2.203,
+  1.267
+ ],
+ "kaykit-adventurers/characters/Rogue_Hooded.glb": [
+  1.943,
+  2.251,
+  1.157
+ ],
+ "kaykit-adventurers/characters/Rogue.glb": [
+  1.943,
+  2.187,
+  1.016
+ ],
+ "kaykit-skeletons/characters/Skeleton_Mage.glb": [
+  1.938,
+  2.166,
+  0.912
+ ],
+ "kaykit-skeletons/characters/Skeleton_Minion.glb": [
+  1.938,
+  2.166,
+  0.912
+ ],
+ "kaykit-skeletons/characters/Skeleton_Rogue.glb": [
+  1.943,
+  2.166,
+  0.912
+ ],
+ "kaykit-skeletons/characters/Skeleton_Warrior.glb": [
+  1.943,
+  2.166,
+  0.912
+ ],
+ "kaykit-animations/Rig_Medium_CombatMelee.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "kaykit-animations/Rig_Medium_CombatRanged.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "kaykit-animations/Rig_Medium_General.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "kaykit-animations/Rig_Medium_MovementAdvanced.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "kaykit-animations/Rig_Medium_MovementBasic.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "kaykit-animations/Rig_Medium_Simulation.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "kaykit-animations/Rig_Medium_Special.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "kaykit-animations/Rig_Medium_Tools.glb": [
+  1.978,
+  2.204,
+  1.006
+ ],
+ "quaternius-ual/UAL1_Standard.glb": [
+  1.944,
+  1.829,
+  0.37
+ ]
+}

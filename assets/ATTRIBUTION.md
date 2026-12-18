@@ -1,0 +1,29 @@
+# Атрибуция сторонних ассетов
+
+Все ассеты — CC0 1.0 (Public Domain), атрибуция не обязательна, но ведётся. Тексты лицензий (проверены на страницах паков 2026-12-18) — в `assets/LICENSES/<пак>.txt`.
+Колонка «Файлы» — маски путей относительно `apps/web/public/assets/`; `tools/assets/catalog.ts` падает, если рантайм-файл не подходит ни под одну маску.
+Исходные архивы лежат в `assets/vendor/` (в git не входят), рецепт загрузки — `tools/assets/fetch_packs.sh`.
+
+| Пак | Автор | URL | Лицензия | Файлы |
+|---|---|---|---|---|
+| KayKit Character Pack: Adventurers 1.0 | Kay Lousberg | https://kaylousberg.itch.io/kaykit-adventurers · https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Adventures-1.0 | CC0-1.0 | `kaykit-adventurers/characters/*.glb`, `kaykit-adventurers/items/*.glb` |
+| KayKit Character Pack: Skeletons 1.0 | Kay Lousberg | https://kaylousberg.itch.io/kaykit-skeletons · https://github.com/KayKit-Game-Assets/KayKit-Character-Pack-Skeletons-1.0 | CC0-1.0 | `kaykit-skeletons/characters/*.glb` (набор анимаций урезан), `kaykit-skeletons/items/*.glb` |
+| KayKit Character Animations 1.1 (Rig_Medium) | Kay Lousberg | https://kaylousberg.itch.io/kaykit-character-animations | CC0-1.0 | `kaykit-animations/*.glb` |
+| KayKit Dungeon Remastered 1.0 | Kay Lousberg | https://kaylousberg.itch.io/kaykit-dungeon-remastered · https://github.com/KayKit-Game-Assets/KayKit-Dungeon-Remastered-1.0 | CC0-1.0 | `kaykit-dungeon/*.glb` |
+| Universal Animation Library [Standard] | Quaternius | https://quaternius.itch.io/universal-animation-library | CC0-1.0 | `quaternius-ual/*.glb` |
+| Fantasy Props MegaKit [Standard] | Quaternius | https://quaternius.itch.io/fantasy-props-megakit | CC0-1.0 | `quaternius-fantasy-props/*.glb` |
+| Medieval Village MegaKit [Standard] (подмножество: Wall/Floor/Stairs/Door/Window/Corner/Balcony/Prop) | Quaternius | https://quaternius.itch.io/medieval-village-megakit | CC0-1.0 | `quaternius-medieval-village/*.glb` |
+| Fantasy UI Borders 1.0 | Kenney | https://kenney.nl/assets/fantasy-ui-borders | CC0-1.0 | `kenney-fantasy-ui-borders/**` |
+| UI Pack: Adventure 1.1 | Kenney | https://kenney.nl/assets/ui-pack-adventure | CC0-1.0 | `kenney-ui-pack-adventure/**` |
+| Poly Haven HDRI: Kloofendal Overcast (Pure Sky), 2k | Greg Zaal | https://polyhaven.com/a/kloofendal_overcast_puresky | CC0-1.0 | `polyhaven/hdri/kloofendal_overcast_puresky_2k.hdr` |
+| Poly Haven HDRI: Qwantani Dusk 2 (Pure Sky), 2k | Greg Zaal, Jarod Guest | https://polyhaven.com/a/qwantani_dusk_2_puresky | CC0-1.0 | `polyhaven/hdri/qwantani_dusk_2_puresky_2k.hdr` |
+| Poly Haven texture: Cobblestone 01, 1k | Rob Tuytel | https://polyhaven.com/a/cobblestone_01 | CC0-1.0 | `polyhaven/textures/cobblestone_01/*.jpg` |
+| Poly Haven texture: Monastery Stone Floor, 1k | Amal Kumar | https://polyhaven.com/a/monastery_stone_floor | CC0-1.0 | `polyhaven/textures/monastery_stone_floor/*.jpg` |
+| Poly Haven texture: Castle Wall Slates, 1k | Rob Tuytel | https://polyhaven.com/a/castle_wall_slates | CC0-1.0 | `polyhaven/textures/castle_wall_slates/*.jpg` |
+| Poly Haven texture: Castle Brick 07, 1k | Rob Tuytel | https://polyhaven.com/a/castle_brick_07 | CC0-1.0 | `polyhaven/textures/castle_brick_07/*.jpg` |
+| Poly Haven texture: Mossy Brick, 1k | Amal Kumar | https://polyhaven.com/a/mossy_brick | CC0-1.0 | `polyhaven/textures/mossy_brick/*.jpg` |
+| Poly Haven texture: Brown Planks 03, 1k | Rob Tuytel | https://polyhaven.com/a/brown_planks_03 | CC0-1.0 | `polyhaven/textures/brown_planks_03/*.jpg` |
+| Poly Haven texture: Dirt, 1k | Charlotte Baglioni | https://polyhaven.com/a/dirt | CC0-1.0 | `polyhaven/textures/dirt/*.jpg` |
+| Poly Haven texture: White Plaster Rough 01, 1k | Rob Tuytel | https://polyhaven.com/a/white_plaster_rough_01 | CC0-1.0 | `polyhaven/textures/white_plaster_rough_01/*.jpg` |
+
+Модификации: glb прогнаны через `@gltf-transform/cli` 4.5.1 (`optimize`: meshopt, webp-текстуры ≤1024 px); у KayKit Skeletons оставлены только боевые/общие клипы. Геометрия и материалы не менялись.
