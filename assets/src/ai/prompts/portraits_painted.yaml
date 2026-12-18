@@ -1,0 +1,42 @@
+- file: kairen-irsan.png
+  runtime: portraits/painted/kairen-irsan.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions. Kairen Irsan: human man 18, shoulder-length silver-white hair, grey eyes, pale, thin features; dark navy doublet with silver embroidery over grey uniform, white neck cravat with crest brooch. Warm low evening light. No text, no watermark, no logo, no extra fingers, no modern items, no frame."
+- file: ilvera-tess.png
+  runtime: portraits/painted/ilvera-tess.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, dark burgundy skin, short backswept horns, amber eyes, black hair with a braid; grey uniform jacket with rolled sleeves, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: tamir-vale.png
+  runtime: portraits/painted/tamir-vale.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Tamir Vale: human man 20, tan skin, short cropped hair, broad shoulders, kind brown eyes, scar on chin; grey uniform with white chapel mantle with blue wave, shell rosary. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: pim-okar.png
+  runtime: portraits/painted/pim-okar.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized uniform with hemmed sleeves, satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: corvin-gast.png
+  runtime: portraits/painted/corvin-gast.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: bandit.png
+  runtime: portraits/painted/bandit.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Bandit: ragged grey-black uniform, cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: wolf.png
+  runtime: portraits/painted/wolf.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."

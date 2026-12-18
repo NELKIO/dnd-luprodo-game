@@ -1,0 +1,18 @@
+- file: corvin-gast.png
+  runtime: portraits/manhwa/corvin-gast.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: ilvera-tess.png
+  runtime: portraits/manhwa/ilvera-tess.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Ilvera Tess: tiefling woman 19, dark burgundy skin, short backswept horns, amber eyes, black hair with a braid; grey uniform jacket with rolled sleeves, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: wolf.png
+  runtime: portraits/manhwa/wolf.webp
+  tool: agy hydro
+  date: 2026-12-18
+  attempts: 1
+  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
