@@ -14,9 +14,13 @@ export interface DiceTerm {
 const U32 = 4294967296;
 const MAX_DICE_PER_TERM = 1000;
 
-/** Бросок одной кости 1..sides без смещения (rejection sampling). Мутирует `rng`. */
+/**
+ * Бросок одной кости 1..sides без смещения (rejection sampling). Мутирует `rng`. `rng.bias` (пробная копия) —
+ * максимум или минимум без броска.
+ */
 export function rollDie(rng: RngState, sides: number): number {
   if (!Number.isInteger(sides) || sides < 1 || sides > U32) throw new Error(`rules.dice.badSides: ${sides}`);
+  if (rng.bias !== undefined) return rng.bias === 'max' ? sides : 1;
   if (sides === 1) return 1;
   const limit = U32 - (U32 % sides);
   for (;;) {

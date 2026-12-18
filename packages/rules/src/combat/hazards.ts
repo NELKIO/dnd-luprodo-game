@@ -29,6 +29,7 @@ import type { ContentBundle } from '../types/content';
 import type { DamageType, EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState, HazardInstance } from '../types/state';
+import { releaseGrapples } from './grapple';
 
 /** Шаг выборки пути (м). */
 const STEP = 0.05;
@@ -178,7 +179,9 @@ export function igniteArea(draft: GameState, session: Session, area: ResolvedAre
 /**
  * Разбор новых событий `out[from..to)`: принудительное перемещение → вход в поверхности (и атаки по возможности,
  * если перемещение провоцирует — прыжок), урон огнём → поджог, создание/превращение поверхности → срок,
- * наложение статуса → `endsOn statusApplied` (Dodge снимается недееспособностью).
+ * наложение статуса → `endsOn statusApplied` (Dodge снимается недееспособностью); затем — конец захватов, которые
+ * больше не держатся. Каждое событие разбирается один раз за операцию (`session.handled`): вложенные
+ * `runEffects` уже разобрали свои события, внешний их пропускает.
  */
 export function afterEvents(
   draft: GameState,
@@ -189,9 +192,12 @@ export function afterEvents(
   opts: { provoking?: boolean } = {},
 ): void {
   const content = session.content;
+  let grapples = false;
   for (let i = from; i < to; i++) {
     const ev = out[i];
-    if (!ev) continue;
+    if (!ev || session.handled.has(ev.seq)) continue;
+    session.handled.add(ev.seq);
+    if (ev.t === 'moved' || ev.t === 'statusApplied' || ev.t === 'life') grapples = true;
     if (ev.t === 'moved' && (ev.kind === 'forced' || ev.kind === 'teleport')) {
       const c = draft.entities[ev.actor];
       if (!c || c.life.state === 'dead') continue;
@@ -210,6 +216,7 @@ export function afterEvents(
       endStatusesOnEvent(draft, ev.target, 'statusApplied', { as: 'target' }, content, out);
     }
   }
+  if (grapples) releaseGrapples(draft, content, out);
 }
 
 /** Объекты не получают урон этих типов. */

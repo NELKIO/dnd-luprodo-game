@@ -397,6 +397,102 @@ const reactions: ReactionDef[] = [
       },
     ],
   }),
+  // Окна документа 11 §8 — реакции-зонды для тестов (по форме реакций паков).
+  // Hellish Rebuke: получил урон от врага — урон огнём атакующему.
+  reaction('rebuke', {
+    window: 'afterDamage',
+    scope: 'self',
+    if: { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'auto',
+    do: [{ e: 'damage', to: 'attacker', amount: 5, type: 'fire' }],
+  }),
+  // Перед уроном по себе — 5 временных хитов.
+  reaction('brace', {
+    window: 'beforeDamage',
+    scope: 'self',
+    if: { p: 'relation', a: 'self', b: 'target', is: 'self' },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'auto',
+    do: [{ e: 'tempHp', to: 'self', amount: 5 }],
+  }),
+  // Враг объявил действие против меня — +5 к КД до броска (как Shield, но в beforeAction).
+  reaction('warding', {
+    window: 'beforeAction',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'relation', a: 'self', b: 'target', is: 'self' },
+        { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'auto',
+    do: [
+      {
+        e: 'applyStatus',
+        to: 'self',
+        status: 'shieldSpell',
+        duration: { until: 'startOfTurn', whose: 'self', which: 'next' },
+      },
+    ],
+  }),
+  // Своё попадание — +4 излучением (как Divine Smite), раз в ход.
+  reaction('smite', {
+    window: 'onHit',
+    scope: 'self',
+    if: { p: 'relation', a: 'self', b: 'attacker', is: 'self' },
+    cost: [],
+    limit: { per: 'turn', count: 1 },
+    prompt: 'auto',
+    do: [{ e: 'damage', to: 'target', amount: 4, type: 'radiant' }],
+  }),
+  // Precision Attack: свой промах оружием — кость превосходства к броску.
+  reaction('precision', {
+    window: 'afterRoll',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'attack', via: 'weapon' },
+        { p: 'outcome', is: 'miss' },
+        { p: 'relation', a: 'self', b: 'attacker', is: 'self' },
+      ],
+    },
+    cost: [{ res: 'superiorityDice', amount: 1 }],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [{ e: 'adjustRoll', add: { dice: '1d8' } }],
+  }),
+  // Parry монстра: −2 к попавшей рукопашной атаке.
+  reaction('parry', {
+    window: 'afterRoll',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'attack', kind: 'melee' },
+        { p: 'outcome', is: 'hit' },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'auto',
+    usefulness: 'changesOutcome',
+    do: [{ e: 'adjustRoll', add: -2 }],
+  }),
+  // Riposte: враг промахнулся по мне рукопашной — атака по нему.
+  reaction('riposte', {
+    window: 'afterRoll',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'attack', kind: 'melee' },
+        { p: 'outcome', is: 'miss' },
+        { p: 'relation', a: 'self', b: 'defender', is: 'self' },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'auto',
+    do: [{ e: 'attack', with: 'main', target: 'attacker' }],
+  }),
 ];
 
 const features: FeatureDef[] = [
@@ -448,6 +544,7 @@ const conditionDefs: ConditionDef[] = [
 const resources: ResourceDef[] = [
   { id: 'spellSlot', name: 'test.resource.spellSlot.name', ...prov, max: 0, recharge: 'longRest', levels: 9 },
   { id: 'actionSurge', name: 'test.resource.actionSurge.name', ...prov, max: 1, recharge: 'shortRest' },
+  { id: 'superiorityDice', name: 'test.resource.superiorityDice.name', ...prov, max: 4, recharge: 'shortRest' },
 ];
 
 const hazards: HazardDef[] = [

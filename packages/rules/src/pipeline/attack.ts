@@ -16,13 +16,12 @@
  * Атака по объекту карты — против `PropDef.breakable.ac`, урон — `damageProp`, без окон.
  */
 
-import { afterEvents, damageProp } from '../combat/hazards';
+import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
-import { applyDamage } from '../effects/life';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
@@ -35,9 +34,10 @@ import { HIGH_GROUND_MIN_DELTA, heightDelta } from '../spatial/height';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../types/content';
 import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
-import type { DamagePart, GameEvent, RollBreakdown, RollMod } from '../types/events';
+import type { GameEvent, RollBreakdown, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
-import { type WeaponUse, weaponFor } from './declare';
+import { addGroup, type DamageGroup, dealDamage, isTargetDamage } from './damage';
+import { effectsUseWeaponDamage, type WeaponUse, weaponFor } from './declare';
 import { ownActions } from './economy';
 import { applyMastery } from './mastery';
 import { runEffects } from './run';
@@ -79,12 +79,6 @@ export interface AttackResult {
   dealt: number;
 }
 
-export interface DamageGroup {
-  type: DamageType;
-  amount: number;
-  parts: DamagePart[];
-}
-
 /** `{ abilityMod: 'attack' }` → `min(мод, 0)`: положительный мод не добавляется, отрицательный — да. */
 export function withoutPositiveMod(expr: ValueExpr): ValueExpr {
   if (typeof expr !== 'object') return expr;
@@ -112,18 +106,6 @@ export function weaponDice(
     : dice(equippedItem(state, c, 'mainHand', content)?.def, 'mainHand');
   const offDice = use.hand === 'off' && use.def ? use.def.weapon?.damage : off?.def.weapon?.damage;
   return { ...(main !== undefined ? { main } : {}), ...(offDice !== undefined ? { off: offDice } : {}) };
-}
-
-function isTargetDamage(e: Effect): e is Extract<Effect, { e: 'damage' }> {
-  return e.e === 'damage' && (e.to === undefined || e.to === 'target' || e.to === 'defender');
-}
-
-function addGroup(groups: DamageGroup[], type: DamageType, r: { total: number; parts: DamagePart[] }): void {
-  const g = groups.find((x) => x.type === type);
-  if (g) {
-    g.amount += r.total;
-    g.parts.push(...r.parts);
-  } else groups.push({ type, amount: r.total, parts: [...r.parts] });
 }
 
 function bonusMatches(
@@ -179,87 +161,6 @@ export function rollPacket(
     );
   }
   return groups;
-}
-
-/**
- * Урон пакета существу с окнами: `beforeDamage` → урон по типам → `between` (триггеры попадания) → `afterDamage`
- * → `reducedToZero` (если цель упала до 0). Возвращает итоговый урон цели (по событиям `damage`).
- */
-export function dealDamage(
-  draft: GameState,
-  session: Session,
-  d: { source?: EntityId; target: EntityId; groups: DamageGroup[]; crit: boolean; event?: EvalEvent; action?: string },
-  out: GameEvent[],
-  between?: () => void,
-): number {
-  const content = session.content;
-  const t = draft.entities[d.target];
-  if (!t || t.life.state === 'dead') return 0;
-  const total = d.groups.reduce((s, g) => s + g.amount, 0);
-  const base: WindowContext = {
-    ...(d.source !== undefined ? { actor: d.source } : {}),
-    target: d.target,
-    ...(d.action !== undefined ? { action: d.action } : {}),
-    ...(d.event ? { event: d.event } : {}),
-  };
-  openWindowIn(draft, session, 'beforeDamage', { ...base, damage: total }, out);
-  const wasUp = t.hp.current > 0;
-  const from = out.length;
-  for (const g of d.groups) {
-    applyDamage(
-      draft,
-      d.target,
-      {
-        amount: g.amount,
-        type: g.type,
-        crit: d.crit,
-        parts: g.parts,
-        ...(d.source !== undefined ? { source: d.source } : {}),
-      },
-      content,
-      out,
-      d.event,
-    );
-  }
-  const mid = out.length;
-  between?.();
-  afterEvents(draft, session, from, mid, out);
-  let dealt = 0;
-  for (let i = from; i < out.length; i++) {
-    const ev = out[i];
-    if (ev?.t === 'damage' && ev.target === d.target) dealt += ev.amount;
-  }
-  if (dealt > 0) {
-    const roles = { ...(d.source !== undefined ? { attacker: d.source, source: d.source } : {}), target: d.target };
-    fireTriggers(
-      draft,
-      session,
-      { on: 'damageTaken', who: d.target, as: 'target', roles, ...(d.event ? { event: d.event } : {}) },
-      out,
-    );
-    if (d.source !== undefined) {
-      fireTriggers(
-        draft,
-        session,
-        { on: 'damageDealt', who: d.source, as: 'actor', roles, ...(d.event ? { event: d.event } : {}) },
-        out,
-      );
-    }
-  }
-  openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
-  const now = draft.entities[d.target];
-  if (wasUp && now && now.hp.current <= 0) {
-    openWindowIn(draft, session, 'reducedToZero', { ...base, damage: dealt }, out);
-    if (d.source !== undefined) {
-      fireTriggers(
-        draft,
-        session,
-        { on: 'reducedToZero', who: d.source, as: 'actor', roles: { target: d.target, attacker: d.source } },
-        out,
-      );
-    }
-  }
-  return dealt;
 }
 
 function critOnHit(state: GameState, content: ContentBundle, a: Creature, t: Creature, event: EvalEvent): boolean {
@@ -584,7 +485,7 @@ export function attackRequestFor(
     for (const id of ownActions(state, c, content)) {
       const def = content.actions[id];
       if (def?.resolution.kind !== 'attack' || def.resolution.attack !== 'meleeWeapon') continue;
-      if (JSON.stringify(def.outcomes.onHit ?? []).includes('weaponDamage')) continue;
+      if (effectsUseWeaponDamage(def.outcomes.onHit)) continue;
       return fromAction(state, c, def, target, content);
     }
     return unarmed;

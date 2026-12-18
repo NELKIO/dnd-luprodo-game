@@ -7,15 +7,22 @@
  * - `scope: { observerWithin }` — остальные существа не дальше `d` от действующего или цели (от края до края),
  *   при `canSee` — видящие действующего; окно `leftReach` берёт реагирующих из `ctx.candidates` (кого покинули —
  *   досягаемость уже проверена), без проверки дистанции.
- * Порядок: цель, действующий, остальные по id.
+ * Порядок (документ 11 §8): проходы по существам в порядке инициативы (`combat.order`, вне его — по id); проходы
+ * повторяются, пока проход что-то принимает, — реакция, изменившая бросок (Precision Attack), открывает реакции
+ * других (Parry защищающегося). Каждая реакция каждого существа предлагается в окне не больше раза (принята или
+ * отклонена). В окне с броском сначала проходы по реакциям, меняющим исход (`usefulness: 'changesOutcome'`:
+ * Shield, Parry, приёмы), и только когда они затихли — по откликам на итоговый исход (Riposte).
  * Роли условия и эффектов: `self` = `observer` = реагирующий; `attacker` = `source` = действующий;
- * `defender` = `target` = цель.
+ * `defender` = `target` = цель; урон эффектов реакции наносит реагирующий (`EffectContext.dealer`).
  *
  * Проверки: жив и может реагировать (если в цене есть `reaction`), `if`, `limit`, хватает ли ресурсов (для
- * `chosenSlot` варианты — круги доступных ячеек не ниже круга заклинания реакции, по возрастанию).
- * Полезность `changesOutcome`: реакция пробно исполняется на копии состояния; полезна, только если класс исхода
- * броска (успех/провал) меняется в пользу реагирующего: бросающий и его союзники хотят успеха, остальные —
- * провала (Shield на собственной атаке бесполезен). Без броска (afterDamage, leftReach) — всегда полезна.
+ * `chosenSlot` варианты — круги доступных ячеек не ниже круга заклинания реакции, по возрастанию; в свой ход — не
+ * после другой потраченной ячейки, 2024).
+ * Полезность `changesOutcome`: реакция пробно исполняется на копии состояния, где кости не бросаются, а выпадают
+ * максимумом, затем минимумом (`RngState.bias`): полезна, если хотя бы в одном случае класс исхода броска
+ * (успех/провал) меняется в пользу реагирующего — «может изменить исход», без подсмотра будущих костей. Бросающий
+ * и его союзники хотят успеха, остальные — провала (Shield на собственной атаке бесполезен). Без броска
+ * (afterDamage, leftReach) — всегда полезна.
  * Политика: `Creature.reactionPolicy[id] ?? def.prompt`; `off` — пропуск; `ask` у существа игрока — запрос
  * (`ask`, пауза конвейера), у ИИ и при `auto` — принимается с наименьшим вариантом.
  * Исполнение: цена (реакция хода, ресурсы, ячейка выбранного круга), `limit`, событие `reactionUsed`, эффекты `do`.
@@ -75,11 +82,14 @@ function rolesFor(reactor: EntityId, ctx: WindowContext): Partial<Record<Subject
   };
 }
 
+/** Порядок реагирующих: явный список (`leftReach`), иначе порядок инициативы, затем остальные по id. */
 function candidateOrder(state: GameState, ctx: WindowContext): EntityId[] {
   if (ctx.candidates) return [...ctx.candidates];
-  const ids = Object.keys(state.entities).sort();
-  const first = [ctx.target, ctx.actor].filter((x): x is EntityId => x !== undefined);
-  return [...new Set([...first, ...ids])];
+  const order = (state.combat?.order ?? []).map((o) => o.entityId).filter((id) => state.entities[id] !== undefined);
+  const rest = Object.keys(state.entities)
+    .filter((id) => !order.includes(id))
+    .sort();
+  return [...new Set([...order, ...rest])];
 }
 
 function inScope(state: GameState, session: Session, def: ReactionDef, c: Creature, ctx: WindowContext): boolean {
@@ -142,7 +152,9 @@ function eligible(
         : usageOf(c, def.limit.per, `reaction:${def.id}`);
     if (used >= def.limit.count) return false;
   }
+  const turn = state.combat?.turn;
   for (const cost of def.cost) {
+    if (cost.level !== undefined && turn?.actorId === c.id && turn.spellSlotSpentThisTurn) return false;
     if (cost.level === 'chosenSlot') continue;
     if (!canPay(state, c, cost.res, cost.amount, cost.level)) return false;
   }
@@ -175,9 +187,12 @@ function payAndRun(
   out: GameEvent[],
 ): void {
   const level = option !== undefined && Number.isFinite(Number(option)) ? Number(option) : undefined;
+  const turn = draft.combat?.turn;
   for (const cost of def.cost) {
     const lvl = cost.level === 'chosenSlot' ? level : cost.level;
     spend(draft, c.id, cost.res, cost.amount, lvl, out);
+    // 2024: в свой ход — одна потраченная ячейка заклинания (реакции тоже).
+    if (lvl !== undefined && turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
   }
   if (def.limit) {
     if (def.limit.per === 'attack') {
@@ -190,14 +205,17 @@ function payAndRun(
     draft,
     session,
     def.do,
-    { roles, event: windowEvent(ctx), ...(level !== undefined ? { slotLevel: level } : {}) },
+    { roles, dealer: c.id, event: windowEvent(ctx), ...(level !== undefined ? { slotLevel: level } : {}) },
     out,
     ctx.roll ? { roll: ctx.roll } : undefined,
   );
   if (ctx.roll) refreshRoll(draft, session.content, ctx);
 }
 
-/** Полезна ли реакция: пробный прогон на копии меняет исход броска в пользу реагирующего. */
+/**
+ * Полезна ли реакция: пробный прогон на копии с костями «максимум», затем «минимум» меняет исход броска в пользу
+ * реагирующего. Настоящий `rng` не трогается (копия, кости без броска).
+ */
 function useful(
   draft: GameState,
   session: Session,
@@ -211,24 +229,32 @@ function useful(
   if (!roll) return true;
   const roller = draft.entities[roll.who];
   const wantsSuccess = roller !== undefined && (roller.id === c.id || relationOf(c, roller) === 'ally');
-  const before = isSuccess(roll);
-  if (before === wantsSuccess) return false;
-  const sim = cloneState(draft);
-  const simCtx: WindowContext = { ...ctx, roll: cloneState(roll) };
-  const simC = sim.entities[c.id];
-  if (!simC) return false;
-  try {
-    payAndRun(sim, session.fork(), def, simC, roles, simCtx, option, []);
-  } catch (e) {
-    if (e instanceof PipelinePause) return true;
-    throw e;
+  if (isSuccess(roll) === wantsSuccess) return false;
+  for (const bias of ['max', 'min'] as const) {
+    const sim = cloneState(draft);
+    sim.rng = { ...sim.rng, bias };
+    const simCtx: WindowContext = { ...ctx, roll: cloneState(roll) };
+    const simC = sim.entities[c.id];
+    if (!simC) return false;
+    try {
+      payAndRun(sim, session.fork(), def, simC, roles, simCtx, option, []);
+    } catch (e) {
+      if (e instanceof PipelinePause) return true;
+      throw e;
+    }
+    if (simCtx.roll !== undefined && isSuccess(simCtx.roll) === wantsSuccess) return true;
   }
-  return simCtx.roll !== undefined && isSuccess(simCtx.roll) === wantsSuccess;
+  return false;
+}
+
+/** Реакции, меняющие исход броска (Shield, Parry, приёмы), — раньше откликов на исход (Riposte). */
+function changesRoll(def: ReactionDef): boolean {
+  return def.usefulness === 'changesOutcome';
 }
 
 /**
  * Открывает окно реакций на черновике. МУТИРУЕТ `draft`, `ctx.roll`. Решение игрока по `ask` — из сессии или
- * пауза (`PipelinePause`).
+ * пауза (`PipelinePause`). Проходы повторяются, пока проход что-то принимает (см. описание модуля).
  */
 export function openWindowIn(
   draft: GameState,
@@ -237,14 +263,41 @@ export function openWindowIn(
   ctx: WindowContext,
   out: GameEvent[],
 ): void {
+  const offered = new Set<string>();
+  const phases: ((def: ReactionDef) => boolean)[] = ctx.roll ? [changesRoll, (def) => !changesRoll(def)] : [() => true];
+  // Каждый принимающий проход добавляет в `offered` хотя бы одну реакцию — цикл конечен.
+  for (;;) {
+    let accepted = false;
+    for (const phase of phases) {
+      if (windowPass(draft, session, window, ctx, phase, offered, out)) {
+        accepted = true;
+        break;
+      }
+    }
+    if (!accepted) return;
+  }
+}
+
+/** Один проход окна по существам в порядке инициативы. Возвращает, была ли принята хоть одна реакция. */
+function windowPass(
+  draft: GameState,
+  session: Session,
+  window: PipelineWindow,
+  ctx: WindowContext,
+  phase: (def: ReactionDef) => boolean,
+  offered: Set<string>,
+  out: GameEvent[],
+): boolean {
   const content = session.content;
+  let accepted = false;
   for (const id of candidateOrder(draft, ctx)) {
     const c0 = draft.entities[id];
     if (!c0) continue;
     for (const rid of reactionsOf(draft, c0, content)) {
       const def = content.reactions[rid];
       const c = draft.entities[id];
-      if (!def || def.window !== window || !c) continue;
+      const key = `${id}|${rid}`;
+      if (!def || def.window !== window || !c || !phase(def) || offered.has(key)) continue;
       if (!inScope(draft, session, def, c, ctx)) continue;
       const policy = c.reactionPolicy[rid] ?? def.prompt;
       if (policy === 'off') continue;
@@ -254,6 +307,7 @@ export function openWindowIn(
       if (options && options.length === 0) continue;
       let option = options?.[0];
       if (def.usefulness === 'changesOutcome' && !useful(draft, session, def, c, roles, ctx, option)) continue;
+      offered.add(key);
       if (policy === 'ask' && c.controller !== 'ai') {
         const d = ask(
           draft,
@@ -277,8 +331,10 @@ export function openWindowIn(
         if (d.option !== undefined && options?.includes(d.option)) option = d.option;
       }
       payAndRun(draft, session, def, c, roles, ctx, option, out);
+      accepted = true;
     }
   }
+  return accepted;
 }
 
 // ─── Правка броска (`adjustRoll`) ────────────────────────────────────────────

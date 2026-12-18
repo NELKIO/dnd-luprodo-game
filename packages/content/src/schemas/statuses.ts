@@ -143,6 +143,7 @@ export const EVENT_TYPES = [
   'attackHit',
   'attackMissed',
   'saveRolled',
+  'checkRolled',
   'damageDealt',
   'damageTaken',
   'healed',

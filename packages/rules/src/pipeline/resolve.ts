@@ -18,32 +18,21 @@ import { firstAid, rollDeathSave } from '../combat/death';
 import { damageProp, expireHazards, hazardTurn, igniteArea } from '../combat/hazards';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
-import { type EffectContext, valueContext } from '../effects/context';
-import { rollDamage } from '../effects/handlers/damage';
+import type { EffectContext } from '../effects/context';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
-import { evaluateDc } from '../math/dc';
-import { collectModifiers } from '../modifiers/collect';
 import { requireCreature } from '../queries/creature';
-import { saveBonus } from '../queries/save';
 import { speedOf } from '../queries/speed';
 import { rollDie } from '../rng/dice';
-import { d20Test } from '../rolls/d20';
 import { startConcentration } from '../statuses/concentration';
-import type { ActionDef, CondResult, ContentBundle, Effect, PipelineWindow } from '../types/content';
-import type { Ability, DamageType, EntityId, Vec3 } from '../types/core';
-import type { GameEvent, RollMod } from '../types/events';
+import { endStatusesOnEvent } from '../statuses/tick';
+import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
+import type { Ability, EntityId, Vec3 } from '../types/core';
+import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
-import {
-  type AttackRequest,
-  attackRequestFor,
-  chooseWithin,
-  type DamageGroup,
-  dealDamage,
-  fromAction,
-  performAttack,
-} from './attack';
+import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, performAttack } from './attack';
+import { damageHook, isTargetDamage, rollGroups } from './damage';
 import {
   castLevel,
   effectiveAction,
@@ -58,6 +47,7 @@ import {
 import { type ActionSource, actionSource, addUsage, attacksPerAction, resetUsage, spend } from './economy';
 import { resolveMoveIn } from './reactions';
 import { runEffects } from './run';
+import { type ResolvedTargets, resolveAbilityCheck, resolveContest, resolveSave } from './saves';
 import {
   cloneState,
   type MoveSpec,
@@ -72,13 +62,16 @@ import {
   type UseActionCommand,
   type WindowContext,
 } from './session';
-import { coverAgainst, coverBonus, creaturesInArea, pointInArea, type ResolvedArea, resolveArea } from './targets';
+import { creaturesInArea, pointInArea, type ResolvedArea, resolveArea } from './targets';
 import { fireTriggers } from './triggers';
-import { adjustRoll, afterRollWindow, openWindowIn } from './windows';
+import { adjustRoll, openWindowIn } from './windows';
 
 // ─── Сессия ─────────────────────────────────────────────────────────────────
 
-/** Сессия конвейера с обработчиками эффектов `attack`, `useAction`, `adjustRoll` и розыгрышем взрывов объектов. */
+/**
+ * Сессия конвейера с обработчиками эффектов `damage` (окна урона), `attack`, `useAction`, `adjustRoll` и розыгрышем
+ * взрывов объектов.
+ */
 export function makeSession(
   content: ContentBundle,
   map: CompiledMap | undefined,
@@ -92,7 +85,9 @@ export function makeSession(
     active: new Set(),
     attackUsage: new Map(),
     depth: 0,
+    handled: new Set(),
     hooks: (extra) => ({
+      damage: damageHook(session),
       attack: (d, effect, ctx, c, out) => {
         const self = ctx.roles.self;
         const attacker = self !== undefined ? d.entities[self] : undefined;
@@ -143,14 +138,6 @@ export function makeSession(
 }
 
 // ─── Цели ───────────────────────────────────────────────────────────────────
-
-interface ResolvedTargets {
-  /** С повторами (дротики Magic Missile). */
-  entities: EntityId[];
-  props: string[];
-  point?: Vec3;
-  area?: ResolvedArea;
-}
 
 function propsInArea(state: GameState, session: Session, area: ResolvedArea): string[] {
   return (session.map?.def.props ?? [])
@@ -271,10 +258,6 @@ function payAction(
 
 // ─── Розыгрыш ───────────────────────────────────────────────────────────────
 
-function isTargetDamage(e: Effect): e is Extract<Effect, { e: 'damage' }> {
-  return e.e === 'damage' && (e.to === undefined || e.to === 'target' || e.to === 'defender');
-}
-
 function dealsFire(def: ActionDef): boolean {
   const o = def.outcomes;
   const lists = [
@@ -286,206 +269,6 @@ function dealsFire(def: ActionDef): boolean {
     Array.isArray(o.onSaveSuccess) ? o.onSaveSuccess : [],
   ];
   return lists.some((l) => (l ?? []).some((e) => e.e === 'damage' && e.type === 'fire'));
-}
-
-function hasTag(state: GameState, who: EntityId, content: ContentBundle, tag: string): boolean {
-  return collectModifiers(state, who, content, { unconditionalOnly: true }).some(
-    (a) => a.mod.m === 'tag' && a.mod.tags.includes(tag),
-  );
-}
-
-/** Урон групп пополам (успешный спасбросок): ⌊x/2⌋ до сопротивлений. */
-function halve(groups: DamageGroup[]): DamageGroup[] {
-  return groups.map((g) => ({ ...g, amount: Math.floor(g.amount / 2) }));
-}
-
-function rollGroups(
-  draft: GameState,
-  content: ContentBundle,
-  effects: readonly Extract<Effect, { e: 'damage' }>[],
-  ctx: EffectContext,
-): DamageGroup[] {
-  const groups: DamageGroup[] = [];
-  const vctx = valueContext(draft, content, ctx);
-  for (const e of effects) {
-    const type: DamageType | undefined = e.type === 'weapon' ? ctx.weaponDamageType : e.type;
-    if (!type) throw new Error('rules.error.noWeaponDamageType');
-    const r = rollDamage(e.amount, vctx, draft.rng, false, type);
-    const g = groups.find((x) => x.type === type);
-    if (g) {
-      g.amount += r.total;
-      g.parts.push(...r.parts);
-    } else groups.push({ type, amount: r.total, parts: r.parts });
-  }
-  return groups;
-}
-
-interface SaveArgs {
-  actor?: Creature;
-  /** Источник урона без действующего (взрыв объекта). */
-  sourceId?: EntityId;
-  def: ActionDef;
-  targets: ResolvedTargets;
-  base: EffectContext;
-  event: EvalEvent;
-  origin: Vec3;
-}
-
-/** Спасбросок целей: урон бросается один раз на всех; успех — половина (`half`) или свои эффекты. */
-function resolveSave(draft: GameState, session: Session, a: SaveArgs, out: GameEvent[]): void {
-  const content = session.content;
-  const res = a.def.resolution;
-  if (res.kind !== 'save') return;
-  const dc = evaluateDc(res.dc, {
-    state: draft,
-    content,
-    roles: a.base.roles,
-    ...(a.base.attackAbility ? { attackAbility: a.base.attackAbility } : {}),
-  });
-  const failFx = a.def.outcomes.onSaveFail ?? [];
-  const dmgFx = failFx.filter(isTargetDamage);
-  const otherFail = failFx.filter((e) => !isTargetDamage(e));
-  const groups = rollGroups(draft, content, dmgFx, a.base);
-  const success = a.def.outcomes.onSaveSuccess;
-  const potent =
-    a.actor !== undefined && a.def.spell?.level === 0 && hasTag(draft, a.actor.id, content, 'potentCantrip');
-  const halfOnSuccess = success === 'half' || (potent && groups.length > 0);
-  const source = a.actor?.id ?? a.sourceId;
-  for (const id of [...new Set(a.targets.entities)]) {
-    const t = draft.entities[id];
-    if (!t || t.life.state === 'dead') continue;
-    let ability: Ability = res.ability;
-    if (res.orAbility && saveBonus(draft, id, content, res.orAbility) > saveBonus(draft, id, content, ability)) {
-      ability = res.orAbility;
-    }
-    const mods: RollMod[] = [];
-    if (ability === 'dex') {
-      const cover = coverBonus(coverAgainst(draft, session.map, a.origin, t, a.actor ? [a.actor.id] : []));
-      if (cover > 0) mods.push({ label: 'rules.roll.cover', value: cover });
-    }
-    const roll = d20Test(
-      draft,
-      { kind: 'save', who: id, ability, target: { kind: 'DC', value: dc }, mods, event: a.event },
-      content,
-    );
-    emit(draft, out, { t: 'roll', roll: cloneState(roll) });
-    const wctx: WindowContext = {
-      ...(source !== undefined ? { actor: source } : {}),
-      target: id,
-      action: a.def.id,
-      roll,
-      event: a.event,
-      ...(a.base.slotLevel !== undefined ? { slotLevel: a.base.slotLevel } : {}),
-    };
-    afterRollWindow(draft, session, wctx, out);
-    const saved = roll.outcome === 'success' || roll.outcome === 'critSuccess';
-    const event: EvalEvent = { ...a.event, outcome: saved ? 'saveSucceeded' : 'saveFailed' };
-    const ctx: EffectContext = { ...a.base, roles: { ...a.base.roles, target: id }, event };
-    const deal = (g: DamageGroup[]) => {
-      if (g.length === 0) return;
-      dealDamage(
-        draft,
-        session,
-        {
-          ...(source !== undefined ? { source } : {}),
-          target: id,
-          groups: cloneState(g),
-          crit: false,
-          event,
-          action: a.def.id,
-        },
-        out,
-      );
-    };
-    if (!saved) {
-      deal(groups);
-      if (draft.entities[id]?.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
-    } else {
-      if (halfOnSuccess) deal(halve(groups));
-      if (Array.isArray(success)) runEffects(draft, session, success, ctx, out);
-    }
-  }
-  for (const pid of a.targets.props) {
-    for (const g of groups) if (damageProp(draft, session, pid, g.amount, g.type, source, out)) break;
-  }
-}
-
-/** Проверка действующего против Сл (Hide, побег из захвата): один бросок → исходы по целям. */
-function resolveAbilityCheck(
-  draft: GameState,
-  session: Session,
-  actor: Creature,
-  def: ActionDef,
-  targets: ResolvedTargets,
-  base: EffectContext,
-  event: EvalEvent,
-  out: GameEvent[],
-): void {
-  const content = session.content;
-  const res = def.resolution;
-  if (res.kind !== 'abilityCheck') return;
-  const first = targets.entities[0];
-  const mastery = typeof res.dc === 'object' && 'formula' in res.dc && res.dc.formula === 'weaponMastery';
-  const dc = evaluateDc(res.dc, {
-    state: draft,
-    content,
-    roles: { ...base.roles, ...(first !== undefined ? { target: first } : {}) },
-    // Сл захвата 2024 — 8 + мод Силы + БМ схватившего (захват — безоружный удар Силой).
-    ...(mastery ? { attackAbility: 'str' as Ability } : {}),
-  });
-  const roll = d20Test(
-    draft,
-    {
-      kind: 'check',
-      who: actor.id,
-      ability: res.ability,
-      ...(res.skill !== undefined ? { skill: res.skill } : {}),
-      target: { kind: 'DC', value: dc },
-      event,
-    },
-    content,
-  );
-  emit(draft, out, { t: 'roll', roll: cloneState(roll) });
-  afterRollWindow(
-    draft,
-    session,
-    { actor: actor.id, ...(first !== undefined ? { target: first } : {}), action: def.id, roll, event },
-    out,
-  );
-  const ok = roll.outcome === 'success' || roll.outcome === 'critSuccess';
-  const fx = ok ? def.outcomes.onCheckSuccess : def.outcomes.onCheckFail;
-  for (const id of [...new Set(targets.entities)])
-    runEffects(draft, session, fx, { ...base, roles: { ...base.roles, target: id } }, out);
-}
-
-/**
- * Состязание (`check`): действующий и `vs.who` бросают проверку `vs.ability` (`vs.skill`); успех действующего —
- * строго больший итог (ничья — в пользу защищающегося, «статус-кво»).
- */
-function resolveContest(
-  draft: GameState,
-  session: Session,
-  actor: Creature,
-  def: ActionDef,
-  targets: ResolvedTargets,
-  base: EffectContext,
-  event: EvalEvent,
-  out: GameEvent[],
-): void {
-  const content = session.content;
-  const res = def.resolution;
-  if (res.kind !== 'check') return;
-  for (const id of [...new Set(targets.entities)]) {
-    const roles = { ...base.roles, target: id };
-    const other = roles[res.vs.who] ?? id;
-    const skill = res.vs.skill !== undefined ? { skill: res.vs.skill } : {};
-    const mine = d20Test(draft, { kind: 'check', who: actor.id, ability: res.vs.ability, ...skill, event }, content);
-    emit(draft, out, { t: 'roll', roll: mine });
-    const theirs = d20Test(draft, { kind: 'check', who: other, ability: res.vs.ability, ...skill, event }, content);
-    emit(draft, out, { t: 'roll', roll: theirs });
-    const fx = mine.total > theirs.total ? def.outcomes.onCheckSuccess : def.outcomes.onCheckFail;
-    runEffects(draft, session, fx, { ...base, roles }, out);
-  }
 }
 
 function isFirstAid(
@@ -543,6 +326,15 @@ export function resolveActionIn(
     targets: cloneState(cmd.targets),
     ...(slotLevel !== undefined ? { slotLevel } : {}),
   });
+  // `endsOn actionDeclared` (Hidden кончается, когда носитель творит заклинание).
+  endStatusesOnEvent(
+    draft,
+    actor.id,
+    'actionDeclared',
+    { as: 'actor', roles: first !== undefined ? { target: first } : {}, event },
+    content,
+    out,
+  );
   fireTriggers(
     draft,
     session,

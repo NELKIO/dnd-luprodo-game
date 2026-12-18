@@ -1,0 +1,228 @@
+/**
+ * Спасброски, проверки и состязания действия (документ 11 §8: «roll (attack | save | check) → window afterRoll»).
+ *
+ * - Спасбросок (`resolveSave`): урон бросается один раз на всех; `orAbility` — лучший из двух; спасбросок Ловкости
+ *   получает укрытие от точки происхождения; окно `afterRoll`; успех — половина (`half`, ⌊x/2⌋ до сопротивлений;
+ *   Potent Cantrip — тег `potentCantrip`) или свои эффекты; объекты в области получают полный урон.
+ * - Проверка против Сл (`resolveAbilityCheck`: Hide, побег из захвата): один бросок действующего → исходы по целям.
+ * - Состязание (`resolveContest`): обе стороны бросают; успех действующего — строго больший итог.
+ * После броска проверки — событие правил `checkRolled` (`as: 'actor'`): `endsOn` статусов (Help `assisted`
+ * кончается на помогаемой проверке) и триггеры.
+ */
+
+import { damageProp } from '../combat/hazards';
+import type { EvalEvent } from '../conditions/evaluate';
+import type { EffectContext } from '../effects/context';
+import { emit } from '../events/emit';
+import { evaluateDc } from '../math/dc';
+import { collectModifiers } from '../modifiers/collect';
+import { saveBonus } from '../queries/save';
+import { d20Test } from '../rolls/d20';
+import { endStatusesOnEvent } from '../statuses/tick';
+import type { ActionDef, ContentBundle } from '../types/content';
+import type { Ability, EntityId, Vec3 } from '../types/core';
+import type { GameEvent, RollMod } from '../types/events';
+import type { Creature, GameState } from '../types/state';
+import { type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
+import { runEffects } from './run';
+import { cloneState, type Session, type WindowContext } from './session';
+import { coverAgainst, coverBonus, type ResolvedArea } from './targets';
+import { fireTriggers } from './triggers';
+import { afterRollWindow } from './windows';
+
+export interface ResolvedTargets {
+  /** С повторами (дротики Magic Missile). */
+  entities: EntityId[];
+  props: string[];
+  point?: Vec3;
+  area?: ResolvedArea;
+}
+
+function hasTag(state: GameState, who: EntityId, content: ContentBundle, tag: string): boolean {
+  return collectModifiers(state, who, content, { unconditionalOnly: true }).some(
+    (a) => a.mod.m === 'tag' && a.mod.tags.includes(tag),
+  );
+}
+
+export interface SaveArgs {
+  actor?: Creature;
+  /** Источник урона без действующего (взрыв объекта). */
+  sourceId?: EntityId;
+  def: ActionDef;
+  targets: ResolvedTargets;
+  base: EffectContext;
+  event: EvalEvent;
+  origin: Vec3;
+}
+
+/** Спасбросок целей: урон бросается один раз на всех; успех — половина (`half`) или свои эффекты. */
+export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out: GameEvent[]): void {
+  const content = session.content;
+  const res = a.def.resolution;
+  if (res.kind !== 'save') return;
+  const dc = evaluateDc(res.dc, {
+    state: draft,
+    content,
+    roles: a.base.roles,
+    ...(a.base.attackAbility ? { attackAbility: a.base.attackAbility } : {}),
+  });
+  const failFx = a.def.outcomes.onSaveFail ?? [];
+  const dmgFx = failFx.filter(isTargetDamage);
+  const otherFail = failFx.filter((e) => !isTargetDamage(e));
+  const groups = rollGroups(draft, content, dmgFx, a.base);
+  const success = a.def.outcomes.onSaveSuccess;
+  const potent =
+    a.actor !== undefined && a.def.spell?.level === 0 && hasTag(draft, a.actor.id, content, 'potentCantrip');
+  const halfOnSuccess = success === 'half' || (potent && groups.length > 0);
+  const source = a.actor?.id ?? a.sourceId;
+  for (const id of [...new Set(a.targets.entities)]) {
+    const t = draft.entities[id];
+    if (!t || t.life.state === 'dead') continue;
+    let ability: Ability = res.ability;
+    if (res.orAbility && saveBonus(draft, id, content, res.orAbility) > saveBonus(draft, id, content, ability)) {
+      ability = res.orAbility;
+    }
+    const mods: RollMod[] = [];
+    if (ability === 'dex') {
+      const cover = coverBonus(coverAgainst(draft, session.map, a.origin, t, a.actor ? [a.actor.id] : []));
+      if (cover > 0) mods.push({ label: 'rules.roll.cover', value: cover });
+    }
+    const roll = d20Test(
+      draft,
+      { kind: 'save', who: id, ability, target: { kind: 'DC', value: dc }, mods, event: a.event },
+      content,
+    );
+    emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+    const wctx: WindowContext = {
+      ...(source !== undefined ? { actor: source } : {}),
+      target: id,
+      action: a.def.id,
+      roll,
+      event: a.event,
+      ...(a.base.slotLevel !== undefined ? { slotLevel: a.base.slotLevel } : {}),
+    };
+    afterRollWindow(draft, session, wctx, out);
+    const saved = roll.outcome === 'success' || roll.outcome === 'critSuccess';
+    const event: EvalEvent = { ...a.event, outcome: saved ? 'saveSucceeded' : 'saveFailed' };
+    const ctx: EffectContext = { ...a.base, roles: { ...a.base.roles, target: id }, event };
+    const deal = (g: DamageGroup[]) => {
+      if (g.length === 0) return;
+      dealDamage(
+        draft,
+        session,
+        {
+          ...(source !== undefined ? { source } : {}),
+          target: id,
+          groups: cloneState(g),
+          crit: false,
+          event,
+          action: a.def.id,
+        },
+        out,
+      );
+    };
+    if (!saved) {
+      deal(groups);
+      if (draft.entities[id]?.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
+    } else {
+      if (halfOnSuccess) deal(halve(groups));
+      if (Array.isArray(success)) runEffects(draft, session, success, ctx, out);
+    }
+  }
+  for (const pid of a.targets.props) {
+    for (const g of groups) if (damageProp(draft, session, pid, g.amount, g.type, source, out)) break;
+  }
+}
+
+/** Проверка действующего против Сл (Hide, побег из захвата): один бросок → исходы по целям. */
+export function resolveAbilityCheck(
+  draft: GameState,
+  session: Session,
+  actor: Creature,
+  def: ActionDef,
+  targets: ResolvedTargets,
+  base: EffectContext,
+  event: EvalEvent,
+  out: GameEvent[],
+): void {
+  const content = session.content;
+  const res = def.resolution;
+  if (res.kind !== 'abilityCheck') return;
+  const first = targets.entities[0];
+  const mastery = typeof res.dc === 'object' && 'formula' in res.dc && res.dc.formula === 'weaponMastery';
+  const dc = evaluateDc(res.dc, {
+    state: draft,
+    content,
+    roles: { ...base.roles, ...(first !== undefined ? { target: first } : {}) },
+    // Сл захвата 2024 — 8 + мод Силы + БМ схватившего (захват — безоружный удар Силой).
+    ...(mastery ? { attackAbility: 'str' as Ability } : {}),
+  });
+  const roll = d20Test(
+    draft,
+    {
+      kind: 'check',
+      who: actor.id,
+      ability: res.ability,
+      ...(res.skill !== undefined ? { skill: res.skill } : {}),
+      target: { kind: 'DC', value: dc },
+      event,
+    },
+    content,
+  );
+  emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+  checkRolled(draft, session, actor.id, event, out);
+  afterRollWindow(
+    draft,
+    session,
+    { actor: actor.id, ...(first !== undefined ? { target: first } : {}), action: def.id, roll, event },
+    out,
+  );
+  const ok = roll.outcome === 'success' || roll.outcome === 'critSuccess';
+  const fx = ok ? def.outcomes.onCheckSuccess : def.outcomes.onCheckFail;
+  for (const id of [...new Set(targets.entities)])
+    runEffects(draft, session, fx, { ...base, roles: { ...base.roles, target: id } }, out);
+}
+
+/**
+ * Состязание (`check`): действующий и `vs.who` бросают проверку `vs.ability` (`vs.skill`); успех действующего —
+ * строго больший итог (ничья — в пользу защищающегося, «статус-кво»).
+ */
+export function resolveContest(
+  draft: GameState,
+  session: Session,
+  actor: Creature,
+  def: ActionDef,
+  targets: ResolvedTargets,
+  base: EffectContext,
+  event: EvalEvent,
+  out: GameEvent[],
+): void {
+  const content = session.content;
+  const res = def.resolution;
+  if (res.kind !== 'check') return;
+  for (const id of [...new Set(targets.entities)]) {
+    const roles = { ...base.roles, target: id };
+    const other = roles[res.vs.who] ?? id;
+    const skill = res.vs.skill !== undefined ? { skill: res.vs.skill } : {};
+    const mine = d20Test(draft, { kind: 'check', who: actor.id, ability: res.vs.ability, ...skill, event }, content);
+    emit(draft, out, { t: 'roll', roll: cloneState(mine) });
+    checkRolled(draft, session, actor.id, event, out);
+    const theirs = d20Test(draft, { kind: 'check', who: other, ability: res.vs.ability, ...skill, event }, content);
+    emit(draft, out, { t: 'roll', roll: cloneState(theirs) });
+    checkRolled(draft, session, other, event, out);
+    const fx = mine.total > theirs.total ? def.outcomes.onCheckSuccess : def.outcomes.onCheckFail;
+    runEffects(draft, session, fx, { ...base, roles }, out);
+  }
+}
+
+/** Проверка `who` брошена: `endsOn checkRolled` его статусов (`as: 'actor'`) и триггеры. */
+export function checkRolled(
+  draft: GameState,
+  session: Session,
+  who: EntityId,
+  event: EvalEvent | undefined,
+  out: GameEvent[],
+): void {
+  endStatusesOnEvent(draft, who, 'checkRolled', { as: 'actor', ...(event ? { event } : {}) }, session.content, out);
+  fireTriggers(draft, session, { on: 'checkRolled', who, as: 'actor', roles: {}, ...(event ? { event } : {}) }, out);
+}

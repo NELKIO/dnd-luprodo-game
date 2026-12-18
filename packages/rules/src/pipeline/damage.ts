@@ -1,0 +1,208 @@
+/**
+ * Урон в конвейере (документ 11 §8: «compute damage → window beforeDamage → apply → window afterDamage»).
+ *
+ * Любой урон существу внутри конвейера идёт через `dealDamage`: попадание атаки, спасбросок, авто-урон (Magic
+ * Missile), Graze, поверхности, эффекты триггеров и реакций. Эффект `damage` A2 попадает сюда через обработчик
+ * сессии `hooks.damage` (`damageHook`); без сессии (A2 сам по себе) — прямой `applyDamage`.
+ *
+ * Порядок `dealDamage`: окно `beforeDamage` → урон по типам → `between` (триггеры попадания: Sneak Attack) →
+ * разбор событий (`afterEvents`) → триггеры `damageTaken`/`damageDealt` (если урон > 0) → окно `afterDamage` →
+ * окно `reducedToZero` и триггеры (если цель упала до 0).
+ *
+ * Урон, который триггеры добавляют к пакету во время `between` (та же цель, тот же источник: Sneak Attack), —
+ * часть этого пакета: применяется сразу, без своих окон.
+ */
+
+import { afterEvents } from '../combat/hazards';
+import type { EvalEvent } from '../conditions/evaluate';
+import { type DamageHook, type EffectContext, valueContext } from '../effects/context';
+import { rollDamage } from '../effects/handlers/damage';
+import { applyDamage } from '../effects/life';
+import type { ContentBundle, Effect } from '../types/content';
+import type { DamageType, EntityId } from '../types/core';
+import type { DamagePart, GameEvent } from '../types/events';
+import type { GameState } from '../types/state';
+import type { Session, WindowContext } from './session';
+import { fireTriggers } from './triggers';
+import { openWindowIn } from './windows';
+
+export interface DamageGroup {
+  type: DamageType;
+  amount: number;
+  parts: DamagePart[];
+}
+
+export interface DamageDeal {
+  source?: EntityId;
+  target: EntityId;
+  groups: DamageGroup[];
+  crit: boolean;
+  event?: EvalEvent;
+  action?: string;
+}
+
+/** Урон по цели действия (`to` не задан, `target` или `defender`) — его бросает и применяет конвейер. */
+export function isTargetDamage(e: Effect): e is Extract<Effect, { e: 'damage' }> {
+  return e.e === 'damage' && (e.to === undefined || e.to === 'target' || e.to === 'defender');
+}
+
+/** Добавляет бросок к группе своего типа (или новой группе). */
+export function addGroup(groups: DamageGroup[], type: DamageType, r: { total: number; parts: DamagePart[] }): void {
+  const g = groups.find((x) => x.type === type);
+  if (g) {
+    g.amount += r.total;
+    g.parts.push(...r.parts);
+  } else groups.push({ type, amount: r.total, parts: [...r.parts] });
+}
+
+/** Бросок эффектов урона по типам (без крита и бонусов атакующего). МУТИРУЕТ `rng`. */
+export function rollGroups(
+  draft: GameState,
+  content: ContentBundle,
+  effects: readonly Extract<Effect, { e: 'damage' }>[],
+  ctx: EffectContext,
+): DamageGroup[] {
+  const groups: DamageGroup[] = [];
+  const vctx = valueContext(draft, content, ctx);
+  for (const e of effects) {
+    const type: DamageType | undefined = e.type === 'weapon' ? ctx.weaponDamageType : e.type;
+    if (!type) throw new Error('rules.error.noWeaponDamageType');
+    addGroup(groups, type, rollDamage(e.amount, vctx, draft.rng, false, type));
+  }
+  return groups;
+}
+
+/** Урон групп пополам (успешный спасбросок): ⌊x/2⌋ до сопротивлений. */
+export function halve(groups: DamageGroup[]): DamageGroup[] {
+  return groups.map((g) => ({ ...g, amount: Math.floor(g.amount / 2) }));
+}
+
+/**
+ * Урон пакета существу с окнами и триггерами (см. описание модуля). Возвращает итоговый урон цели (по событиям
+ * `damage`, включая урон `between`).
+ */
+export function dealDamage(
+  draft: GameState,
+  session: Session,
+  d: DamageDeal,
+  out: GameEvent[],
+  between?: () => void,
+): number {
+  const content = session.content;
+  const t = draft.entities[d.target];
+  if (!t || t.life.state === 'dead') return 0;
+  const total = d.groups.reduce((s, g) => s + g.amount, 0);
+  const base: WindowContext = {
+    ...(d.source !== undefined ? { actor: d.source } : {}),
+    target: d.target,
+    ...(d.action !== undefined ? { action: d.action } : {}),
+    ...(d.event ? { event: d.event } : {}),
+  };
+  openWindowIn(draft, session, 'beforeDamage', { ...base, damage: total }, out);
+  if (draft.entities[d.target]?.life.state === 'dead') return 0;
+  const wasUp = t.hp.current > 0;
+  const from = out.length;
+  for (const g of d.groups) {
+    applyDamage(
+      draft,
+      d.target,
+      {
+        amount: g.amount,
+        type: g.type,
+        crit: d.crit,
+        parts: g.parts,
+        ...(d.source !== undefined ? { source: d.source } : {}),
+      },
+      content,
+      out,
+      d.event,
+    );
+  }
+  const mid = out.length;
+  if (between) {
+    const prev = session.packet;
+    session.packet = { target: d.target, ...(d.source !== undefined ? { source: d.source } : {}) };
+    try {
+      between();
+    } finally {
+      session.packet = prev;
+    }
+  }
+  afterEvents(draft, session, from, mid, out);
+  let dealt = 0;
+  for (let i = from; i < out.length; i++) {
+    const ev = out[i];
+    if (ev?.t === 'damage' && ev.target === d.target) dealt += ev.amount;
+  }
+  if (dealt > 0) {
+    const roles = { ...(d.source !== undefined ? { attacker: d.source, source: d.source } : {}), target: d.target };
+    fireTriggers(
+      draft,
+      session,
+      { on: 'damageTaken', who: d.target, as: 'target', roles, ...(d.event ? { event: d.event } : {}) },
+      out,
+    );
+    if (d.source !== undefined && d.source !== d.target) {
+      fireTriggers(
+        draft,
+        session,
+        { on: 'damageDealt', who: d.source, as: 'actor', roles, ...(d.event ? { event: d.event } : {}) },
+        out,
+      );
+    }
+  }
+  openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
+  const now = draft.entities[d.target];
+  if (wasUp && now && now.hp.current <= 0) {
+    openWindowIn(draft, session, 'reducedToZero', { ...base, damage: dealt }, out);
+    if (d.source !== undefined && d.source !== d.target) {
+      fireTriggers(
+        draft,
+        session,
+        { on: 'reducedToZero', who: d.source, as: 'actor', roles: { target: d.target, attacker: d.source } },
+        out,
+      );
+    }
+  }
+  return dealt;
+}
+
+/**
+ * Обработчик эффекта `damage` в конвейере: урон в пакете `between` (та же цель и источник) — сразу, остальной —
+ * отдельным пакетом `dealDamage` с окнами.
+ */
+export function damageHook(session: Session): DamageHook {
+  return (draft, p, ctx, content, out) => {
+    const cur = session.packet;
+    if (cur && cur.target === p.target && cur.source === p.source) {
+      applyDamage(
+        draft,
+        p.target,
+        {
+          amount: p.amount,
+          type: p.type,
+          crit: p.crit,
+          parts: p.parts,
+          ...(p.source !== undefined ? { source: p.source } : {}),
+        },
+        content,
+        out,
+        ctx.event,
+      );
+      return;
+    }
+    dealDamage(
+      draft,
+      session,
+      {
+        ...(p.source !== undefined ? { source: p.source } : {}),
+        target: p.target,
+        groups: [{ type: p.type, amount: p.amount, parts: p.parts }],
+        crit: p.crit,
+        ...(ctx.event ? { event: ctx.event } : {}),
+        ...(ctx.event?.action !== undefined ? { action: ctx.event.action } : {}),
+      },
+      out,
+    );
+  };
+}

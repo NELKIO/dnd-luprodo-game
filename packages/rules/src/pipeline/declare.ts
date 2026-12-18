@@ -135,8 +135,34 @@ export interface WeaponUse {
   hand: 'main' | 'off';
 }
 
-function usesOffHand(effects: readonly Effect[] | undefined): boolean {
-  return (effects ?? []).some((e) => e.e === 'damage' && JSON.stringify(e.amount).includes('"weaponDamage":"off"'));
+/** Есть ли в выражении кость оружия `{ weaponDamage }` (этой руки, если `hand` задана). */
+export function usesWeaponDamage(expr: ValueExpr, hand?: 'main' | 'off'): boolean {
+  if (typeof expr === 'number') return false;
+  if ('weaponDamage' in expr) return hand === undefined || expr.weaponDamage === hand;
+  if ('sum' in expr) return expr.sum.some((x) => usesWeaponDamage(x, hand));
+  if ('max' in expr) return expr.max.some((x) => usesWeaponDamage(x, hand));
+  if ('min' in expr) return expr.min.some((x) => usesWeaponDamage(x, hand));
+  if ('mul' in expr) return usesWeaponDamage(expr.mul[0], hand);
+  if ('half' in expr) return usesWeaponDamage(expr.half, hand);
+  return false;
+}
+
+/** Есть ли урон костью оружия в эффектах (включая ветви `if`, `chance`, `save`). */
+export function effectsUseWeaponDamage(effects: readonly Effect[] | undefined, hand?: 'main' | 'off'): boolean {
+  return (effects ?? []).some((e) => {
+    switch (e.e) {
+      case 'damage':
+        return usesWeaponDamage(e.amount, hand);
+      case 'if':
+        return effectsUseWeaponDamage(e.then, hand) || effectsUseWeaponDamage(e.else, hand);
+      case 'chance':
+        return effectsUseWeaponDamage(e.then, hand);
+      case 'save':
+        return effectsUseWeaponDamage(e.onFail, hand) || effectsUseWeaponDamage(e.onSuccess, hand);
+      default:
+        return false;
+    }
+  });
 }
 
 /**
@@ -158,7 +184,7 @@ export function weaponFor(
     const it = slot ? equippedItem(state, c, slot, content) : undefined;
     if (it?.def.weapon) return { itemId, def: it.def, slot: it.slot, hand: slot === 'offHand' ? 'off' : 'main' };
   }
-  if (usesOffHand(def.outcomes.onHit)) {
+  if (effectsUseWeaponDamage(def.outcomes.onHit, 'off')) {
     const it = equippedItem(state, c, 'offHand', content);
     return it?.def.weapon ? { itemId: it.itemId, def: it.def, slot: 'offHand', hand: 'off' } : { hand: 'off' };
   }
@@ -257,8 +283,10 @@ export function actionRange(
     if (far) return toMeters(far);
   }
   if (range === 'reach') {
+    // Без оружия в руке (безоружный удар, естественное оружие) и с Reach — досягаемость существа; оружие без
+    // Reach (в том числе во второй руке при Reach в основной) — 1,5 м.
     if (w?.properties.includes('reach') || weapon.slot === undefined) return reachOf(state, c, content);
-    return BASE_REACH + (w?.properties.includes('reach') ? BASE_REACH : 0);
+    return BASE_REACH;
   }
   if (range === 'touch') return BASE_REACH;
   return toMeters(range);

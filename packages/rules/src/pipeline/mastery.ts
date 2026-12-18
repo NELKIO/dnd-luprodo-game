@@ -11,14 +11,14 @@
  * - Topple — попадание: спасбросок Телосложения, Сл 8 + мод характеристики атаки + БМ; провал — Prone.
  * - Push — попадание: цель не больше Large отталкивается на 3 м прямо от атакующего (принудительное перемещение:
  *   без атак по возможности, вход в поверхности срабатывает). Решение: толкаем всегда на полные 3 м.
- * - Graze — промах: урон типа оружия, равный моду характеристики атаки (если он > 0).
+ * - Graze — промах: урон типа оружия, равный моду характеристики атаки (если он > 0), — пакетом `dealDamage` (окна
+ *   урона, триггеры).
  * - Cleave — попадание рукопашной: раз в ход ещё одна атака тем же оружием по другому врагу в 1,5 м от первой цели
  *   и в досягаемости; урон без положительного мода. Решение: цель выбирается автоматически — ближайший к
  *   атакующему подходящий враг (затем по id).
  * - Nick — экономика: дополнительная атака Light этим оружием делается в рамках действия «Атака» (`declare.ts`).
  */
 import { activeStatusIds, relationOf, SIZE_ORDER } from '../conditions/predicates';
-import { applyDamage } from '../effects/life';
 import { abilityMod } from '../math/abilities';
 import { abilityScore } from '../queries/abilities';
 import { creatureDistance } from '../spatial/footprint';
@@ -26,6 +26,7 @@ import { applyStatus } from '../statuses/apply';
 import type { Ability, EntityId } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
 import type { GameState } from '../types/state';
+import { dealDamage } from './damage';
 import type { WeaponUse } from './declare';
 import { hasMastery } from './declare';
 import { addUsage, usageOf } from './economy';
@@ -166,17 +167,19 @@ export function applyMastery(
       if (m.hit || !alive) return;
       const mod = abilityMod(abilityScore(draft, a.id, content, m.ability));
       if (mod <= 0) return;
-      applyDamage(
+      dealDamage(
         draft,
-        t.id,
+        session,
         {
-          amount: mod,
-          type: w.damageType,
-          crit: false,
-          parts: [{ dice: '', rolls: [], bonus: mod, type: w.damageType }],
           source: a.id,
+          target: t.id,
+          groups: [
+            { type: w.damageType, amount: mod, parts: [{ dice: '', rolls: [], bonus: mod, type: w.damageType }] },
+          ],
+          crit: false,
+          event: { ...m.event, outcome: 'miss' },
+          ...(m.event.action !== undefined ? { action: m.event.action } : {}),
         },
-        content,
         out,
       );
       return;

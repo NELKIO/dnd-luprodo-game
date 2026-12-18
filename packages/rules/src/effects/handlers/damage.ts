@@ -4,7 +4,7 @@
  * Разбор на части (`DamagePart`): `{dice}`, `{weaponDamage}`, `{resourceDie}`, `{table}` с костями и слагаемые `{sum}`
  * дают кости с бросками; числа и прочие выражения складываются в `bonus` первой части. Кости внутри
  * `{mul|half|max|min}` бросаются, но на крите не удваиваются. Бонусы урона атакующего (`damageBonus`) добавляет
- * конвейер атаки (A4).
+ * конвейер атаки (A4). В конвейере брошенный урон применяет `ctx.hooks.damage` (окна урона), иначе — `applyDamage`.
  */
 import { evaluateValue, resourceDieEntry, tableEntry, type ValueContext } from '../../math/values';
 import { parseDice, rollDie } from '../../rng/dice';
@@ -98,7 +98,18 @@ export function damageEffect(
   } else type = effect.type;
   const crit = ctx.crit === true && effect.crit !== 'none';
   const rolled = rollDamage(effect.amount, valueContext(draft, content, ctx), draft.rng, crit, type);
-  const source = ctx.roles.source ?? ctx.roles.self;
+  const source = ctx.dealer ?? ctx.roles.source ?? ctx.roles.self;
+  const hook = ctx.hooks?.damage;
+  if (hook) {
+    hook(
+      draft,
+      { target, type, amount: rolled.total, crit, parts: rolled.parts, ...(source !== undefined ? { source } : {}) },
+      ctx,
+      content,
+      out,
+    );
+    return;
+  }
   applyDamage(
     draft,
     target,

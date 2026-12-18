@@ -5,7 +5,7 @@ import type { EvalEvent } from '../conditions/evaluate';
 import type { ValueContext } from '../math/values';
 import type { ContentBundle, Effect } from '../types/content';
 import type { Ability, DamageType, EntityId, Subject, Vec3 } from '../types/core';
-import type { GameEvent } from '../types/events';
+import type { DamagePart, GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { GameState } from '../types/state';
 
@@ -20,12 +20,33 @@ export type PipelineHandler<E extends Effect['e']> = (
   out: GameEvent[],
 ) => void;
 
+/** Брошенный урон одного эффекта `damage` (до сопротивлений). */
+export interface DamagePacket {
+  target: EntityId;
+  source?: EntityId;
+  type: DamageType;
+  amount: number;
+  crit: boolean;
+  parts: DamagePart[];
+}
+
+/** Применение брошенного урона конвейером (A4: окна `beforeDamage`/`afterDamage`, триггеры урона). */
+export type DamageHook = (
+  draft: GameState,
+  packet: DamagePacket,
+  ctx: EffectContext,
+  content: ContentBundle,
+  out: GameEvent[],
+) => void;
+
 /** Эффекты, которые ядро эффектов не исполняет само: без обработчика — ошибка `rules.error.effectNeedsPipeline`. */
 export interface EffectHooks {
   attack?: PipelineHandler<'attack'>;
   useAction?: PipelineHandler<'useAction'>;
   summon?: PipelineHandler<'summon'>;
   adjustRoll?: PipelineHandler<'adjustRoll'>;
+  /** Урон эффекта `damage`; без обработчика — `applyDamage` напрямую. */
+  damage?: DamageHook;
 }
 
 export interface EffectContext {
@@ -34,6 +55,11 @@ export interface EffectContext {
    * `source` — источник урона/статуса (если отличается от `self`, например наложивший горящий статус).
    */
   roles: Partial<Record<Subject, EntityId>>;
+  /**
+   * (A4) Кто наносит урон эффектами контекста, если это не `source`/`self`: в реакции роль `source` — действующий
+   * события (цель Hellish Rebuke), а урон наносит реагирующий.
+   */
+  dealer?: EntityId;
   /** Данные события для `if` и `when` (атака, исход, действие). */
   event?: EvalEvent;
   /** Критическое попадание: кости урона бросаются дважды (кроме `crit: 'none'`). */

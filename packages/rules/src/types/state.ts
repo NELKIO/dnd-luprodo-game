@@ -26,6 +26,11 @@ import type { RollBreakdown } from './events';
 export interface RngState {
   seed: string;
   s: [number, number, number, number];
+  /**
+   * (A4) Только в пробной копии состояния (полезность реакции): каждая кость выпадает максимумом или минимумом,
+   * генератор не трогается. В настоящем состоянии и сохранениях не бывает.
+   */
+  bias?: 'max' | 'min';
 }
 
 export interface GameState {

@@ -11,7 +11,8 @@
  * - A6 (контент): `ActionResolution` `abilityCheck` и `save.orAbility`, исходы `once` и `onCheckSuccess|onCheckFail`,
  *   `Effect attack.extraDamage`, `CreatureTemplate.species|background|weaponMasteries`, `ScenarioDef.zoneTriggers`,
  *   `ContentBundle.houseRules|props`, `Effect heal.upToPercentOfMax`, встроенный ресурс хода `'action'`;
- * - A4 (конвейер): `StatusEndsOn.as` (чей бросок атаки снимает статус), `Effect kill`.
+ * - A4 (конвейер): `StatusEndsOn.as` (чей бросок атаки снимает статус), `Effect kill`, событие правил
+ *   `checkRolled`.
  */
 import type {
   Ability,
@@ -347,6 +348,8 @@ export type EventType =
   | 'attackHit'
   | 'attackMissed'
   | 'saveRolled'
+  /** (A4) Брошена проверка характеристики (`as: 'actor'` — бросающий): Help `assisted` кончается на ней. */
+  | 'checkRolled'
   | 'damageDealt'
   | 'damageTaken'
   | 'healed'
