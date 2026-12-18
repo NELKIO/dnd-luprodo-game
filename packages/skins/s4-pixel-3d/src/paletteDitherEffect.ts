@@ -1,5 +1,5 @@
 /**
- * Квантование в 32-цветную сумеречно-готическую палитру с упорядоченным дизерингом Байера 4×4 (после тонмаппинга, в sRGB).
+ * Квантование в 32-цветную палитру пресета с упорядоченным дизерингом Байера 4×4 (после тонмаппинга, в sRGB).
  *
  * Выполняется на низком внутреннем разрешении (800×450 / 640×360), поэтому:
  * - `gl_FragCoord.xy` попадает строго в пиксели итогового арт-кадра;
@@ -100,6 +100,15 @@ export class PaletteDitherEffect extends Effect {
     // Работаем в дисплейном sRGB, чтобы дизеринг и поиск в палитре точно совпадали с hex-цветами `S4_PALETTE`.
     this.inputColorSpace = THREE.SRGBColorSpace;
     this.options = o;
+  }
+
+  /** В отличие от линейного контура, цвет рамки задаётся в дисплейном sRGB. */
+  setPalette(palette: readonly string[], outlineColor: string, tiltShade = this.options.tiltShade): void {
+    if (palette.length !== S4_PALETTE_SIZE) throw new RangeError(`Expected ${S4_PALETTE_SIZE} palette colors`);
+    (this.uniforms.get('uPalette') as THREE.Uniform<THREE.Vector3[]>).value = packPaletteUniform(palette);
+    (this.uniforms.get('uTiltColor') as THREE.Uniform<THREE.Vector3>).value.set(...hexToRgb(outlineColor));
+    this.options.tiltShade = THREE.MathUtils.clamp(tiltShade, 0, 1);
+    (this.uniforms.get('uDitherParams') as THREE.Uniform<THREE.Vector4>).value.z = this.options.tiltShade;
   }
 
   setStrength(strength: number): void {

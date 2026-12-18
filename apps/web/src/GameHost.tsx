@@ -1,11 +1,11 @@
 /**
  * Игра в хабе: одна сессия (`createGameSession`) + рендер текущего скина (`SkinHost`) + `<GameUI>` с раскладкой и
- * оверрайдами скина. F9 (через `session.input` → намерение `nextSkin` → `hub.onNextSkin`) меняет стиль без потери
+ * оверрайдами скина. F9 (через `session.input` → намерение `nextSkin` → `hub.onNextSkin`) меняет атмосферу без потери
  * состояния. `window.__luprodo` — debug API (контракты §10) и расширения хаба для e2e.
  *
  * Порядок подписок важен: `<GameUI>` — дочерний элемент, его эффекты идут раньше эффектов `GameView`, поэтому UI
  * первым подписан на `input.onIntent` и получает удержанные намерения контрольной точки (окна инвентаря и листа).
- * При смене стиля `<GameUI>` не пересоздаётся (окна и настройки остаются); при `jump` — пересоздаётся (см. `jump`).
+ * При смене атмосферы `<GameUI>` не пересоздаётся (окна и настройки остаются); при `jump` — пересоздаётся (см. `jump`).
  */
 import type { CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game';
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
@@ -18,13 +18,13 @@ import {
   type UiSettings,
   type WorldToScreen,
 } from '@luprodo/ui';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
 import { createGameSession, type HubGame } from './session';
 import { SkinHost } from './skinHost';
-import { type AnySkin, type FallbackReason, fallbackSkin, loadSkin, nextSkinId, SKINS, skinEntry } from './skins';
-import { type GameRoute, normalizeSkinId } from './url';
+import { type AnySkin, type FallbackReason, fallbackSkin, loadSkin, SKINS, skinEntry } from './skins';
+import { type AtmospherePreset, type GameRoute, normalizeSkinId } from './url';
 import './host.css';
 
 /** `window.__luprodo`: контракты §10 + расширения хаба (статус скина, ожидание готовности, шаги записи). */
@@ -34,6 +34,8 @@ export interface HubDebug extends LuprodoDebugGlobal {
   /** Раскладка UI активного стиля. */
   readonly layout: UiLayoutId;
   readonly skins: readonly SkinId[];
+  readonly preset: AtmospherePreset;
+  setPreset(preset: AtmospherePreset): void;
   /** Переход на точку: UI пересоздаётся (окна прошлой точки закрыты), затем `debug.jump`; Promise — после него. */
   jump(cp: CheckpointId): Promise<void>;
   status(): { requested: SkinId; active?: SkinId; fallback: FallbackReason | null; ready: boolean; error?: string };
@@ -176,6 +178,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           quality: 'high',
         },
         route.skin,
+        route.preset,
       ),
   );
   const hs = useSyncExternalStore(host.subscribe, host.get);
@@ -190,7 +193,19 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     },
     [host],
   );
-  const nextSkin = useCallback(() => setSkin(nextSkinId(host.get().requested)), [host, setSkin]);
+  useLayoutEffect(() => host.setPreset(route.preset), [host, route.preset]);
+  const setPreset = useCallback(
+    (preset: AtmospherePreset) => {
+      host.setPreset(preset);
+      latest.current.onRoute({ preset });
+    },
+    [host],
+  );
+  // F9 и кнопка палитры HUD теперь переключают время суток.
+  const nextSkin = useCallback(
+    () => setPreset(host.get().preset === 'sakura' ? 'twilight' : 'sakura'),
+    [host, setPreset],
+  );
 
   /**
    * Переход на контрольную точку: сначала новый экземпляр `<GameUI>` (окна прошлой точки закрываются), затем — в
@@ -316,6 +331,10 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
         return s.active?.module.theme.layout ?? skinEntry(s.requested).layout;
       },
       skins: SKINS.map((s) => s.id),
+      get preset() {
+        return host.get().preset;
+      },
+      setPreset,
       status: () => {
         const s = host.get();
         return {
@@ -339,12 +358,12 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     return () => {
       if (window.__luprodo === api) delete window.__luprodo;
     };
-  }, [session, host, setSkin, nextSkin, jump, playScript]);
+  }, [session, host, setSkin, setPreset, nextSkin, jump, playScript]);
 
   useEffect(() => {
     document.documentElement.lang = route.lang;
-    document.title = `LUPRODO — ${t(entry.titleKey)}`;
-  }, [route.lang, t, entry.titleKey]);
+    document.title = t('ui.hub.title');
+  }, [route.lang, t]);
 
   const worldToScreen = useCallback<WorldToScreen>(
     (p) => {
@@ -386,6 +405,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           key={uiEpoch}
           session={session}
           layout={layout}
+          dialogueMode={hs.active?.module.theme.dialogueMode}
           {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
           {...(hs.active?.module.ui ? { overrides: hs.active.module.ui } : {})}
           worldToScreen={worldToScreen}
@@ -409,7 +429,6 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           name={name}
           error={hs.error}
           onRetry={() => setSkin(hs.requested)}
-          onNext={nextSkin}
           onExit={() => latest.current.onExit()}
         />
       ) : null}
@@ -420,7 +439,8 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           lang={route.lang}
           hubT={t}
           onJump={(cp) => void jump(cp)}
-          onSkin={setSkin}
+          preset={hs.preset}
+          onPreset={setPreset}
           onStep={() => void playScript(1)}
           onExit={() => latest.current.onExit()}
         />
@@ -429,15 +449,8 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   );
 }
 
-/** Стиль не запустился (даже запасной рендер): что случилось и куда дальше — повторить, следующий стиль, хаб. */
-function SkinError(props: {
-  t: Translate;
-  name: string;
-  error: string;
-  onRetry(): void;
-  onNext(): void;
-  onExit(): void;
-}) {
+/** Стиль не запустился (даже запасной рендер): что случилось и куда дальше — повторить или в меню. */
+function SkinError(props: { t: Translate; name: string; error: string; onRetry(): void; onExit(): void }) {
   const { t } = props;
   const first = useRef<HTMLButtonElement>(null);
   useEffect(() => first.current?.focus(), []);
@@ -451,9 +464,6 @@ function SkinError(props: {
       <div className="gh-error__btns">
         <button type="button" className="gh-error__primary" ref={first} onClick={props.onExit} data-error-hub>
           {t('ui.game.toHub')}
-        </button>
-        <button type="button" onClick={props.onNext} data-error-next>
-          {t('ui.game.nextSkin')}
         </button>
         <button type="button" onClick={props.onRetry} data-error-retry>
           {t('ui.game.retry')}

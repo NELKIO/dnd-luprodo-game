@@ -596,8 +596,13 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         teardown();
         return true;
       };
-      assets = await createAssetLoader(rctx.assetsBase);
-      if (gone()) return;
+      // После dispose может отклониться запрос каталога или сборка кита из уже очищенного кэша.
+      const loadError = (err: unknown) => {
+        if (!disposed) throw err;
+        return null;
+      };
+      assets = await createAssetLoader(rctx.assetsBase).catch(loadError);
+      if (!assets || gone()) return;
       const loader = assets;
       // Детализация камня (только pbr).
       let detail: DetailMaps | null = null;
@@ -649,10 +654,12 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       }
 
       // Карта и декор (куски загружены — сборка без сети).
-      const kit = await buildKit(placements, kc, 'kit');
+      const kit = await buildKit(placements, kc, 'kit').catch(loadError);
+      if (!kit) return;
       kits.push(kit);
       if (gone()) return;
-      const deco = await buildKit(decor.placements, kc, 'decor');
+      const deco = await buildKit(decor.placements, kc, 'decor').catch(loadError);
+      if (!deco) return;
       kits.push(deco);
       if (gone()) return;
 

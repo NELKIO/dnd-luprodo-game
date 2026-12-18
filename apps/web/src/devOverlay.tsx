@@ -1,16 +1,16 @@
 /**
  * Dev-оверлей игры (клавиша `` ` ``): FPS, draw calls и треугольники (`renderer.info`), seq (ядро / показано / в
- * очереди), режим сцены и ввода, текущий ход, кнопки контрольных точек, стилей и шага записи.
+ * очереди), режим сцены и ввода, текущий ход, кнопки контрольных точек, атмосферы и шага записи.
  *
  * FPS — свой счётчик кадров браузера (одинаков для всех скинов) и, если рендер его даёт, счётчик цикла рендера.
  * Draw calls — `renderer.stats` (scene3d, запасной рендер) или `renderer.three.renderer.info.render`.
  */
 import { CHECKPOINT_IDS, type CheckpointId, type GameSession } from '@luprodo/game';
-import type { Renderer, SkinId } from '@luprodo/render-core';
+import type { Renderer } from '@luprodo/render-core';
 import { createT, type Lang, type Translate } from '@luprodo/ui';
 import { useEffect, useMemo, useState } from 'react';
 import type { SkinHostState } from './skinHost';
-import { SKINS } from './skins';
+import { type AtmospherePreset, PRESETS } from './url';
 
 interface RenderNumbers {
   fps?: number;
@@ -25,7 +25,7 @@ type StatsSource = {
 
 /**
  * Счётчики рендера без знания конкретного скина: `renderer.stats` (scene3d, запасной рендер), затем
- * `renderer.three.renderer.info.render`; у скина-обёртки над scene3d (S2: `renderer.scene3d`) — то же у неё.
+ * `renderer.three.renderer.info.render`; у скина-обёртки над scene3d (`renderer.scene3d`) — то же у неё.
  */
 export function rendererNumbers(r: Renderer | undefined): RenderNumbers {
   if (!r) return {};
@@ -76,7 +76,8 @@ export interface DevOverlayProps {
   lang: Lang;
   hubT: Translate;
   onJump(cp: CheckpointId): void;
-  onSkin(id: SkinId): void;
+  preset: AtmospherePreset;
+  onPreset(preset: AtmospherePreset): void;
   onStep(): void;
   onExit(): void;
 }
@@ -99,7 +100,7 @@ export function DevOverlay(props: DevOverlayProps) {
   return (
     <aside className="dev" data-dev-overlay aria-label={t('ui.dev.title')}>
       <div className="dev-row dev-row--head">
-        <b>{active?.entry.short.toUpperCase() ?? '…'}</b> {host.requested}
+        <b>{host.requested}</b> · {props.preset}
         {active?.fallback ? <span className="dev-warn"> fallback:{active.fallback}</span> : null}
         {host.ready ? null : <span className="dev-warn"> loading</span>}
       </div>
@@ -139,17 +140,18 @@ export function DevOverlay(props: DevOverlayProps) {
           </button>
         ))}
       </div>
-      <div className="dev-label">{t('ui.dev.skin')}</div>
+      <div className="dev-label">{t('ui.hub.atmosphere')}</div>
       <div className="dev-btns">
-        {SKINS.map((s) => (
+        {PRESETS.map((preset) => (
           <button
-            key={s.id}
+            key={preset}
             type="button"
-            className={host.requested === s.id ? 'is-on' : ''}
-            onClick={() => props.onSkin(s.id)}
-            data-skin-btn={s.id}
+            className={props.preset === preset ? 'is-on' : ''}
+            aria-pressed={props.preset === preset}
+            onClick={() => props.onPreset(preset)}
+            data-preset-btn={preset}
           >
-            {s.short.toUpperCase()}
+            {t(`ui.dev.${preset}`)}
           </button>
         ))}
         <button type="button" onClick={props.onStep} data-dev-step>

@@ -3,7 +3,7 @@
  * низкое внутреннее разрешение (`internalHeight` 450/360) с целочисленным nearest-neighbor апскейлом (`pixelated`),
  * без MSAA (`multisampling: 0`), фиксированная орто-изометрия (`createIsoFixedRig`) со снапом к сетке пикселей
  * и поворотом шагами 90°, 4-ступенчатый тун-свет, стабильные PCF-тени, 1px-обводка по глубине и нормалям
- * (t3ssel8r, плавные пороги), сдержанный блум на факелах и 32-цветная сумеречно-готическая палитра с Байером 4×4.
+ * (t3ssel8r, плавные пороги), сдержанный блум на факелах и 32-цветная палитра пресета с Байером 4×4.
  *
  * Анти-фликер (`settings.antiFlicker`, см. `stabilize.ts`): после `init` скрываем субпиксельный декор и собираем
  * мерцающие огни; в хуке `frame` (после анимации сцены, до рендера) возвращаем огням стабильную яркость и доснапливаем
@@ -15,8 +15,10 @@ import type { GameEvent, GameState, Vec3 } from '@luprodo/rules';
 import { createScene3D, type Scene3D, type Scene3DHooks } from '@luprodo/scene3d';
 import * as THREE from 'three';
 import { createS4MaterialHook, retuneS4Lighting } from './materials';
+import type { S4PresetId } from './palette';
 import { installS4Post, type S4Post } from './post';
-import { buildScene3DOptions, resolveS4Settings, type S4Settings } from './settings';
+import { buildSakuraTrees, createSakuraPetals } from './sakuraDecor';
+import { buildScene3DOptions, resolveS4Settings, S4_PRESETS, type S4Settings } from './settings';
 import {
   createLightStabilizer,
   hideMicroDecor,
@@ -40,14 +42,21 @@ export interface S4RendererOptions {
 
 export interface S4Renderer extends Renderer {
   readonly scene3d: Scene3D;
+  readonly preset: S4PresetId;
+  setPreset(preset: S4PresetId): void;
   readonly settings: S4Settings;
   readonly post: S4Post | null;
   readonly lights: S4LightStabilizer;
 }
 
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
-  const settings = resolveS4Settings(ctx.quality, opts.settings);
-  const materials = createS4MaterialHook(settings.toonSteps);
+  const query = new URLSearchParams(globalThis.location?.search).get('preset');
+  const preset = opts.settings?.preset ?? (query === 'sakura' ? 'sakura' : 'twilight');
+  const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset });
+  const materials = createS4MaterialHook(settings.toonSteps, settings.preset);
+  let trees: ReturnType<typeof buildSakuraTrees> | undefined;
+  let petals: ReturnType<typeof createSakuraPetals> | undefined;
+  let ready = false;
   const stabilizer = createLightStabilizer();
   const anti = settings.antiFlicker;
   let post: S4Post | null = null;
@@ -57,20 +66,33 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     postprocess: (composer, pctx) => {
       post = installS4Post(composer, pctx, settings);
     },
-    frame: (_dt, s) => {
+    frame: (dt, s) => {
       if (anti.stableLights) stabilizer.apply();
-      if (anti.renderGridSnap) snapOrthoCameraToRenderGrid(s.three.camera, renderHeightOf(s.three.size));
+      const height = renderHeightOf(s.three.size);
+      if (anti.renderGridSnap) snapOrthoCameraToRenderGrid(s.three.camera, height);
+      if (petals?.mesh.visible) petals.update(dt, height);
     },
   };
 
-  const scene = createScene3D(
-    ctx,
-    buildScene3DOptions(settings, {
-      hooks,
-      ...(opts.followTurns !== undefined ? { followTurns: opts.followTurns } : {}),
-      ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
-    }),
-  );
+  const options = buildScene3DOptions(settings, {
+    hooks,
+    ...(opts.followTurns !== undefined ? { followTurns: opts.followTurns } : {}),
+    ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
+  });
+  const scene = createScene3D(ctx, options);
+
+  function applyAtmosphere() {
+    retuneS4Lighting(scene, settings.preset);
+    const spring = settings.preset === 'sakura';
+    if (spring && !trees) {
+      const size = ctx.session.map.def.size;
+      trees = buildSakuraTrees(size, materials.toonRamp);
+      petals = createSakuraPetals(size);
+      scene.root.add(trees, petals.mesh);
+    }
+    if (trees) trees.visible = spring;
+    if (petals) petals.mesh.visible = spring;
+  }
 
   // Стабильные тени без «ползущей» лесенки (задаём до `init` и компиляции материалов).
   scene.three.renderer.shadowMap.type = S4_SHADOW_MAP_TYPE;
@@ -80,6 +102,23 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       return scene;
     },
     settings,
+    get preset() {
+      return settings.preset;
+    },
+    setPreset(next) {
+      if (next === settings.preset) return;
+      const resolved = resolveS4Settings(ctx.quality, { ...opts.settings, preset: next });
+      settings.preset = next;
+      settings.outline = resolved.outline;
+      settings.paletteDither = resolved.paletteDither;
+      settings.bloom = resolved.bloom;
+      materials.setPreset(next);
+      // До init стиль прочитает сама сцена; после — меняем уже созданный слой без пересборки.
+      options.overlayStyle = S4_PRESETS[next].overlay;
+      scene.overlay?.setStyle(options.overlayStyle);
+      post?.applyPreset(settings);
+      if (ready) applyAtmosphere();
+    },
     get post() {
       return post;
     },
@@ -88,7 +127,8 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     async init() {
       await scene.init();
       if (!scene.presentApi) return; // освобождён посреди загрузки (F9)
-      retuneS4Lighting(scene);
+      ready = true;
+      applyAtmosphere();
       hideMicroDecor(scene.root, anti.hiddenDecor);
       if (anti.stableLights) {
         stabilizer.collect(scene.root);
@@ -103,6 +143,11 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     camera: scene.camera,
     resize: (w: number, h: number) => scene.resize(w, h),
     dispose() {
+      ready = false;
+      trees?.dispose();
+      petals?.dispose();
+      trees = undefined;
+      petals = undefined;
       post?.dispose();
       post = null;
       stabilizer.clear();

@@ -148,6 +148,11 @@ export class PixelOutlineEffect extends Effect {
     this.options = o;
   }
 
+  setOutlineColor(hex: string): void {
+    (this.uniforms.get('uOutlineColor') as THREE.Uniform<THREE.Color>).value.set(hex);
+    this.options.color = hex;
+  }
+
   override set mainCamera(camera: THREE.Camera) {
     this.cam = camera;
   }

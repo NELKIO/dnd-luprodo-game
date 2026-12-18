@@ -1,9 +1,10 @@
 /**
- * Кураторская 32-цветная лунно-сумеречная готическая палитра S4 (HD-2D Академия), матрица дизеринга Байера 4×4,
+ * Кураторские 32-цветные палитры S4 (HD-2D Академия), матрица дизеринга Байера 4×4,
  * функции перцептивного квантования (зеркало GLSL-шейдера для юнит-тестов) и ступенчатая тун-рампа.
  */
 import * as THREE from 'three';
 
+export type S4PresetId = 'sakura' | 'twilight';
 export type RgbTuple = readonly [number, number, number];
 
 /** Глубокий индиго-сланец для пиксельных контуров (самая тёмная ступень камня палитры). */
@@ -14,7 +15,7 @@ export const S4_OUTLINE_COLOR = '#0e111c';
  * тёплые цвета (янтарь огня, кожа, алый) оставлены только для факелов, заклинаний, персонажей и знамён —
  * поэтому герои и враги читаются контрастно на тёмно-сланцевом полу.
  */
-export const S4_PALETTE = [
+export const S4_PALETTE_TWILIGHT = [
   // Индиго-сланцевый камень и брусчатка (6)
   '#0e111c',
   '#252c3f',
@@ -57,7 +58,51 @@ export const S4_PALETTE = [
   '#e3c7b2',
 ] as const;
 
+export const S4_PALETTE = S4_PALETTE_TWILIGHT;
 export const S4_PALETTE_SIZE = S4_PALETTE.length;
+
+export const S4_OUTLINE_COLOR_SAKURA = '#1e1c2e';
+export const S4_PALETTE_SAKURA = [
+  // Тёплый известняк и брусчатка
+  '#fbf5ea',
+  '#e5dac7',
+  '#c4b6a1',
+  '#968a7c',
+  '#665f5d',
+  // Чернильный контур и сиреневые тени
+  S4_OUTLINE_COLOR_SAKURA,
+  '#3a3d5e',
+  '#616891',
+  '#939cc2',
+  // Сакура: от сердцевины цветка до белых кончиков лепестков
+  '#b85a7c',
+  '#e088ab',
+  '#f7bfd4',
+  '#fff2f6',
+  // Молодая зелень
+  '#1f4f38',
+  '#377a4d',
+  '#62ad64',
+  '#a2d47e',
+  // Небо и лазурная магия
+  '#2d68bf',
+  '#5ea2e6',
+  '#9fd5fa',
+  '#def2ff',
+  // Дерево и латунь
+  '#543929',
+  '#855b3e',
+  '#c49654',
+  '#f2d28b',
+  // Плащи, огонь, кожа и пергамент
+  '#c73642',
+  '#f06569',
+  '#eb9b38',
+  '#fae078',
+  '#a6745b',
+  '#d4a287',
+  '#f5d8c4',
+] as const;
 
 /** Свет и фон S4: холодная луна и серо-синие сумерки, глубокий индиго в полутенях (в тон UI `.lp-ui--bg3`). */
 export const S4_LIGHTS = {
@@ -77,6 +122,21 @@ export const S4_LIGHTS = {
   /** Сумеречный серо-синий горизонт. */
   skyHorizon: '#56627e',
   background: '#121624',
+} as const;
+
+export const S4_LIGHTS_SAKURA = {
+  sun: '#fff2d6',
+  sunIntensity: 3.6,
+  hemiSky: '#a8d8ff',
+  hemiGround: '#d4b8a8',
+  hemiIntensity: 1.55,
+  fill: '#cfe4ff',
+  fillIntensity: 0.55,
+  skyTop: '#3e84db',
+  skyMid: '#8ec7f7',
+  skyHorizon: '#fff1e6',
+  background: '#9fd5fa',
+  fog: '#d9e6f5',
 } as const;
 
 /** Упорядоченная матрица дизеринга Байера 4×4, нормированная в диапазон `[-0.5, +0.4375]`. */

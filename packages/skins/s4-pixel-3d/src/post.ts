@@ -6,13 +6,13 @@
  *    пиксельно-точная 1px-обводка по глубине и нормалям (плавные пороги без мигания) и сдержанный блум: высокий
  *    порог (`threshold` ≈ 1,2) и низкая сила (≈ 0,28) — светятся только факелы и заклинания, пол не «заливается».
  * 3. `[2]` штатный `EffectPass` scene3d (контуры тактической подсветки без размытия, лёгкая виньетка, NEUTRAL тонмаппинг).
- * 4. `[3]` `EffectPass(PaletteDitherEffect)` — дисплейный sRGB: 32-цветная готическая палитра со спокойным Байером 4×4.
+ * 4. `[3]` `EffectPass(PaletteDitherEffect)` — дисплейный sRGB: 32-цветная палитра со спокойным Байером 4×4.
  */
 import type { PostprocessContext } from '@luprodo/scene3d';
 import { BloomEffect, type Effect, type EffectComposer, EffectPass, ToneMappingMode } from 'postprocessing';
 import { PaletteDitherEffect } from './paletteDitherEffect';
 import { PixelOutlineEffect } from './pixelOutlineEffect';
-import type { S4Settings } from './settings';
+import { S4_PRESETS, type S4Settings } from './settings';
 
 export interface S4Post {
   outline: PixelOutlineEffect | null;
@@ -20,6 +20,7 @@ export interface S4Post {
   paletteDither: PaletteDitherEffect | null;
   hdrPass: EffectPass | null;
   ditherPass: EffectPass | null;
+  applyPreset(settings: S4Settings): void;
   dispose(): void;
 }
 
@@ -29,7 +30,6 @@ export function installS4Post(composer: EffectComposer, ctx: PostprocessContext,
   // Нейтральный тонмаппинг сохраняет сочность ретро-палитры и тактических маркеров.
   ctx.toneMapping.mode = ToneMappingMode.NEUTRAL;
   ctx.vignette.offset = 0.34;
-  ctx.vignette.darkness = 0.28;
 
   // Отключаем размытие тактических контуров подсветки/наведения — чтобы они тоже были пиксельно-чёткими.
   if (ctx.highlightOutline) {
@@ -69,7 +69,7 @@ export function installS4Post(composer: EffectComposer, ctx: PostprocessContext,
     composer.addPass(hdrPass, 1);
   }
 
-  // ─── LDR sRGB-проход после тонмаппинга: 40-цветная палитра + Байер 4×4 ─────
+  // ─── LDR sRGB-проход после тонмаппинга: 32-цветная палитра + Байер 4×4 ─────
   let paletteDither: PaletteDitherEffect | null = null;
   let ditherPass: EffectPass | null = null;
   if (settings.paletteDither.enabled) {
@@ -78,7 +78,20 @@ export function installS4Post(composer: EffectComposer, ctx: PostprocessContext,
     composer.addPass(ditherPass);
   }
 
+  function applyPreset(next: S4Settings) {
+    const style = S4_PRESETS[next.preset];
+    ctx.vignette.darkness = style.vignette;
+    outline?.setOutlineColor(next.outline.color);
+    paletteDither?.setPalette(style.palette, style.tiltColor, next.paletteDither.tiltShade);
+    if (bloom) {
+      bloom.luminanceMaterial.threshold = next.bloom.threshold;
+      bloom.intensity = next.bloom.intensity;
+    }
+  }
+  applyPreset(settings);
+
   return {
+    applyPreset,
     outline,
     bloom,
     paletteDither,

@@ -14,7 +14,17 @@
  */
 import { createIsoFixedRig, mergeOverlayStyle, OVERLAY_STYLES, type OverlayStyle } from '@luprodo/render-core';
 import type { Scene3DOptions } from '@luprodo/scene3d';
-import { S4_OUTLINE_COLOR } from './palette';
+import {
+  S4_LIGHTS,
+  S4_LIGHTS_SAKURA,
+  S4_OUTLINE_COLOR,
+  S4_OUTLINE_COLOR_SAKURA,
+  S4_PALETTE_SAKURA,
+  S4_PALETTE_TWILIGHT,
+  type S4PresetId,
+} from './palette';
+
+export type { S4PresetId } from './palette';
 
 export interface S4OutlineSettings {
   enabled: boolean;
@@ -64,6 +74,7 @@ export interface S4BloomSettings {
 }
 
 export interface S4Settings {
+  preset: S4PresetId;
   internalHeight: number;
   pixelated: true;
   multisampling: 0;
@@ -125,9 +136,66 @@ export const S4_OVERLAY_STYLE: OverlayStyle = mergeOverlayStyle(OVERLAY_STYLES.p
   },
 });
 
+/** На светлой плитке цвет несёт саму линию, а не свечение вокруг неё. */
+export const S4_OVERLAY_STYLE_SAKURA: OverlayStyle = mergeOverlayStyle(S4_OVERLAY_STYLE, {
+  path: { reachable: '#2d68bf', unreachable: '#c73642', tickColor: '#1e1c2e' },
+  aoe: { fill: '#f06569', edge: '#c73642', edgeWidth: 0.18, fillOpacity: 0.42 },
+  rings: { move: '#2d68bf', action: '#3a3d5e', width: 0.16 },
+  highlight: {
+    colors: {
+      ally: '#377a4d',
+      enemy: '#c73642',
+      neutral: '#855b3e',
+      interactable: '#2d68bf',
+      target: '#c73642',
+      invalid: '#665f5d',
+      selected: '#2d68bf',
+    },
+  },
+  markers: {
+    colors: {
+      moveDest: '#2d68bf',
+      invalid: '#c73642',
+      jumpArc: '#616891',
+      oaWarn: '#c73642',
+      reachEnd: '#1e1c2e',
+      coverHalf: '#5ea2e6',
+      coverThreeQuarters: '#2d68bf',
+      coverFull: '#3a3d5e',
+      highGround: '#855b3e',
+    },
+  },
+});
+
+export const S4_PRESETS = {
+  twilight: {
+    palette: S4_PALETTE_TWILIGHT,
+    lights: S4_LIGHTS,
+    overlay: S4_OVERLAY_STYLE,
+    outlineColor: S4_OUTLINE_COLOR,
+    tiltColor: S4_OUTLINE_COLOR,
+    tiltShade: 0.14,
+    vignette: 0.28,
+    bloom: { threshold: 1.2, intensity: 0.28 },
+  },
+  sakura: {
+    palette: S4_PALETTE_SAKURA,
+    lights: S4_LIGHTS_SAKURA,
+    overlay: S4_OVERLAY_STYLE_SAKURA,
+    outlineColor: S4_OUTLINE_COLOR_SAKURA,
+    tiltColor: '#dfdcf7',
+    tiltShade: 0.04,
+    vignette: 0.04,
+    bloom: { threshold: 1.35, intensity: 0.22 },
+  },
+} as const;
+
 export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4Settings> = {}): S4Settings {
   const high = quality === 'high';
+  const preset = overrides.preset ?? 'twilight';
+  const style = S4_PRESETS[preset];
   const base: S4Settings = {
+    preset,
     internalHeight: high ? 450 : 360,
     pixelated: true,
     multisampling: 0,
@@ -142,7 +210,7 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
     toonSteps: 4,
     outline: {
       enabled: true,
-      color: S4_OUTLINE_COLOR,
+      color: style.outlineColor,
       depthThreshold: 0.42,
       normalThreshold: 0.38,
       silhouetteStrength: 0.9,
@@ -154,12 +222,11 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
       enabled: true,
       ditherSpread: 0.032,
       strength: 0.72,
-      tiltShade: 0.14,
+      tiltShade: style.tiltShade,
     },
     bloom: {
       enabled: high,
-      threshold: 1.2,
-      intensity: 0.28,
+      ...style.bloom,
       radius: 0.45,
     },
     antiFlicker: {
@@ -171,6 +238,7 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
   return {
     ...base,
     ...overrides,
+    preset,
     outline: { ...base.outline, ...(overrides.outline ?? {}) },
     paletteDither: { ...base.paletteDither, ...(overrides.paletteDither ?? {}) },
     bloom: { ...base.bloom, ...(overrides.bloom ?? {}) },
@@ -219,7 +287,7 @@ export function buildScene3DOptions(
     highlightOutline: true,
     postprocess: true,
     shadows: settings.shadows,
-    overlayStyle: S4_OVERLAY_STYLE,
+    overlayStyle: S4_PRESETS[settings.preset].overlay,
     cameraRigs: createS4CameraRigs(settings),
     ...extra,
   };

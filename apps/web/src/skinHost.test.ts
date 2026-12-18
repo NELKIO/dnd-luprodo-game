@@ -1,327 +1,230 @@
 import type { GameSession } from '@luprodo/game';
-import type { Renderer, SkinId } from '@luprodo/render-core';
+import type { Renderer } from '@luprodo/render-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SkinHost } from './skinHost';
-import { type AnySkin, type LoadedSkin, SKINS, skinEntry } from './skins';
+import { type AnySkin, skinEntry } from './skins';
+import { type AtmospherePreset, DEFAULT_SKIN } from './url';
 
 type Stage = 'init' | 'sync' | 'setOverlay' | 'attach';
 
-/** Журнал вызовов рендеров и сессии: порядок смены стиля по контрактам §7. */
-function setup(opts: { fail?: { skin: SkinId; stage: Stage; tag?: 'real' | 'box' }[]; failLoad?: () => boolean } = {}) {
-  const log: string[] = [];
-  const clicks: Array<{ button: 'left' | 'right'; x: number; y: number }> = [];
+function pendingInit() {
+  let finish!: () => void;
+  const promise = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  return { promise, resolve: finish };
+}
+
+function setup(preset?: AtmospherePreset) {
   const state = { seq: 7 };
-  const overlay = { selection: [], rangeRings: [], highlights: [], markers: [] };
-  const inits = new Map<string, () => void>();
-  let manual = false;
-  const failing = (id: SkinId, tag: string, stage: Stage) =>
-    opts.fail?.some((f) => f.skin === id && f.stage === stage && (f.tag ?? 'real') === tag) ?? false;
-  const owner = new Map<string, { id: SkinId; tag: string }>();
-  let inputListener: ((s: { overlay: unknown }) => void) | undefined;
+  const overlay = { selection: [] };
+  let input: (s: { overlay: unknown }) => void = () => {};
+  const pointerDown = vi.fn();
+  const attach = vi.fn();
   const session = {
     getState: () => state,
     input: {
-      subscribe: (fn: (s: { overlay: unknown }) => void) => {
-        inputListener = fn;
-        return () => undefined;
+      subscribe: (fn: typeof input) => {
+        input = fn;
+        return () => {};
       },
       snapshot: () => ({ overlay }),
-      pointerMove: () => undefined,
-      pointerDown: (hit: { point?: { x: number; z: number } }, button: 'left' | 'right') => {
-        clicks.push({ button, x: hit.point?.x ?? 0, y: hit.point?.z ?? 0 });
-      },
+      pointerDown,
     },
-    presentation: {
-      attach: (r: (Renderer & { name?: string }) | null) => {
-        log.push(`attach ${r ? r.name : 'null'}`);
-        const o = r?.name ? owner.get(r.name) : undefined;
-        if (o && failing(o.id, o.tag, 'attach')) throw new Error('attach boom');
-      },
-    },
+    presentation: { attach },
   } as unknown as GameSession;
-  let n = 0;
-  const module = (id: SkinId, tag: 'real' | 'box'): AnySkin => ({
-    id,
-    title: id,
-    theme: { cssUrl: '', layout: skinEntry(id).layout },
-    createRenderer: () => {
-      const name = `${tag}${++n}`;
-      owner.set(name, { id, tag });
-      log.push(`create ${name}`);
-      const boom = (stage: Stage) => {
-        if (failing(id, tag, stage)) throw new Error(`${stage} boom`);
-      };
-      const r = {
-        name,
-        init: () => {
-          log.push(`init ${name}`);
-          if (failing(id, tag, 'init')) return Promise.reject(new Error('boom'));
-          return manual ? new Promise<void>((res) => inits.set(name, res)) : Promise.resolve();
-        },
-        sync: (s: unknown) => {
-          log.push(`sync ${name} ${s === state ? 'state' : '?'}`);
-          boom('sync');
-        },
-        setOverlay: (o: unknown) => {
-          log.push(`overlay ${name} ${o === overlay ? 'ok' : '?'}`);
-          boom('setOverlay');
-        },
-        pick: (x: number, y: number) => ({ point: { x, y: 0, z: y } }),
-        dispose: () => log.push(`dispose ${name}`),
-      };
-      return r as unknown as Renderer;
-    },
+  const renderer = () => ({
+    init: vi.fn(async () => {}),
+    sync: vi.fn(),
+    setOverlay: vi.fn(),
+    dispose: vi.fn(),
+    pick: vi.fn((x: number, y: number) => ({ point: { x, y: 0, z: y } })),
   });
+  const real = { ...renderer(), setPreset: vi.fn() };
+  const box = renderer();
+  const entry = skinEntry(DEFAULT_SKIN);
+  const module = (r: ReturnType<typeof renderer>): AnySkin => ({
+    id: entry.id,
+    title: entry.titleKey,
+    theme: { cssUrl: '', layout: entry.layout },
+    createRenderer: () => r as unknown as Renderer,
+  });
+  const load = vi.fn(async () => ({ entry, module: module(real), fallback: null }));
+  const mount = vi.fn(() => ({}) as HTMLElement);
+  const unmount = vi.fn();
   const host = new SkinHost(
     {
       session,
-      load: async (id): Promise<LoadedSkin> => {
-        log.push(`load ${id}`);
-        if (opts.failLoad?.()) throw new Error('load boom');
-        return { entry: skinEntry(id), module: module(id, 'real'), fallback: null };
-      },
-      fallback: async (entry) => module(entry.id, 'box'),
-      mount: () => ({}) as HTMLElement,
-      unmount: () => undefined,
-      applyTheme: (t) => {
-        log.push(`theme ${t.layout}`);
-      },
+      load,
+      fallback: async () => module(box),
+      mount,
+      unmount,
       assetsBase: '/assets',
       quality: 'high',
     },
-    's2-stylized-3d',
+    DEFAULT_SKIN,
+    preset,
   );
   return {
     host,
-    log,
-    clicks,
+    real,
+    box,
+    load,
+    mount,
+    unmount,
     state,
-    setManual: () => {
-      manual = true;
-    },
-    finish: (name: string) => inits.get(name)?.(),
-    input: (o: unknown) => inputListener?.({ overlay: o }),
+    overlay,
+    attach,
+    pointerDown,
+    emit: (o: unknown) => input({ overlay: o }),
   };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 const quiet = () => vi.spyOn(console, 'error').mockImplementation(() => undefined);
+const fail = () => {
+  throw new Error('boom');
+};
 
-describe('SkinHost (F9)', () => {
-  it('disposes the old renderer, then init + sync(state) the new one, without touching state', async () => {
-    const { host, log, state } = setup();
-    await host.show('s2-stylized-3d');
-    expect(host.get()).toMatchObject({ ready: true, active: { entry: { id: 's2-stylized-3d' }, fallback: null } });
-    log.length = 0;
-    await host.show('s3-manhwa');
-    expect(log).toEqual([
-      'load s3-manhwa',
-      'attach null',
-      'dispose real1',
-      'theme bg3',
-      'create real2',
-      'init real2',
-      'sync real2 state',
-      'overlay real2 ok',
-      'attach real2',
-    ]);
+describe('SkinHost (S4)', () => {
+  it('starts in sakura and changes the atmosphere in place without touching state', async () => {
+    const { host, real, mount, state, overlay, attach } = setup();
+    await host.show(DEFAULT_SKIN);
+    expect(host.get()).toMatchObject({ ready: true, preset: 'sakura', active: { fallback: null } });
+    expect(real.setPreset).toHaveBeenCalledWith('sakura');
+    expect(real.sync).toHaveBeenCalledWith(state);
+    expect(real.setOverlay).toHaveBeenCalledWith(overlay);
+    host.setPreset('twilight');
+    host.setPreset('twilight');
+    await host.show(DEFAULT_SKIN);
+    host.setPreset('sakura');
+    expect(real.setPreset.mock.calls).toEqual([['sakura'], ['twilight'], ['sakura']]);
+    expect(host.get().renderer).toBe(real);
+    expect(mount).toHaveBeenCalledOnce();
+    expect(real.sync).toHaveBeenCalledOnce();
+    expect(attach).toHaveBeenCalledOnce();
     expect(state).toEqual({ seq: 7 });
-    expect(host.get().active?.entry.layout).toBe('bg3');
   });
 
-  it('cycles through all three finalists', async () => {
-    const { host } = setup();
-    for (const s of SKINS) {
-      await host.show(s.id);
-      expect(host.get()).toMatchObject({ requested: s.id, ready: true, active: { entry: { id: s.id } } });
-    }
-  });
-
-  it('serialises rapid switches: a renderer no longer wanted after init is disposed without sync or attach', async () => {
-    const { host, log, setManual, finish } = setup();
-    await host.show('s2-stylized-3d');
-    setManual();
-    log.length = 0;
-    const done = host.show('s3-manhwa');
-    await vi.waitFor(() => expect(log).toContain('init real2'));
-    void host.show('s4-pixel-3d');
-    void host.show('s2-stylized-3d');
-    finish('real2');
-    await vi.waitFor(() => expect(log).toContain('init real3'));
-    finish('real3');
+  it('applies the latest preset during init before sync, with a single renderer', async () => {
+    const { host, real } = setup('twilight');
+    const pending = pendingInit();
+    real.init.mockReturnValue(pending.promise);
+    const done = host.show(DEFAULT_SKIN);
+    await vi.waitFor(() => expect(real.init).toHaveBeenCalledOnce());
+    expect(host.get().preset).toBe('twilight');
+    host.setPreset('sakura');
+    expect(host.show(DEFAULT_SKIN)).toBe(done);
+    pending.resolve();
     await done;
-    expect(log.filter((l) => l.startsWith('create'))).toEqual(['create real2', 'create real3']);
-    expect(log.slice(log.indexOf('init real2'), log.indexOf('init real2') + 3)).toEqual([
-      'init real2',
-      'attach null',
-      'dispose real2',
-    ]);
-    expect(log).not.toContain('sync real2 state');
-    expect(log).not.toContain('attach real2');
-    expect(host.get()).toMatchObject({
-      requested: 's2-stylized-3d',
-      ready: true,
-      active: { entry: { id: 's2-stylized-3d' } },
-    });
+    expect(real.setPreset).toHaveBeenCalledWith('sakura');
+    expect(real.setPreset).toHaveBeenCalledBefore(real.sync);
+    expect(host.get()).toMatchObject({ requested: DEFAULT_SKIN, ready: true, preset: 'sakura' });
   });
 
-  it('falls back to the box renderer when a real skin fails in init', async () => {
+  it.each<Stage>(['init', 'sync', 'setOverlay', 'attach'])('falls back after failure in %s', async (stage) => {
     const err = quiet();
-    const { host, log } = setup({ fail: [{ skin: 's3-manhwa', stage: 'init' }] });
-    await host.show('s3-manhwa');
+    const { host, real, box, attach } = setup();
+    if (stage === 'attach') attach.mockImplementationOnce(fail);
+    else real[stage].mockImplementationOnce(fail);
+    await host.show(DEFAULT_SKIN);
     expect(host.get()).toMatchObject({ ready: true, active: { fallback: 'initError', error: 'boom' } });
-    expect(log).toEqual([
-      'load s3-manhwa',
-      'theme bg3',
-      'create real1',
-      'init real1',
-      'dispose real1',
-      'theme bg3',
-      'create box2',
-      'init box2',
-      'sync box2 state',
-      'overlay box2 ok',
-      'attach box2',
-    ]);
+    expect(real.dispose).toHaveBeenCalledOnce();
+    expect(real.dispose).toHaveBeenCalledBefore(box.init);
+    if (stage === 'attach') expect(attach).toHaveBeenCalledWith(null);
+    expect(attach).toHaveBeenLastCalledWith(box);
+    host.setPreset('twilight');
+    expect(host.get().renderer).toBe(box);
     expect(err).toHaveBeenCalledOnce();
   });
 
-  it.each(['sync', 'setOverlay', 'attach'] as const)(
-    'a real skin failing in %s after init is disposed and replaced by the box renderer',
-    async (stage) => {
-      quiet();
-      const { host, log } = setup({ fail: [{ skin: 's2-stylized-3d', stage }] });
-      await host.show('s2-stylized-3d');
-      expect(host.get()).toMatchObject({
-        ready: true,
-        error: undefined,
-        active: { fallback: 'initError', error: `${stage} boom` },
-      });
-      expect(log).toContain('dispose real1');
-      expect(log.indexOf('dispose real1')).toBeLessThan(log.indexOf('create box2'));
-      if (stage === 'attach') expect(log.slice(log.indexOf('attach real1'))).toContain('attach null');
-      expect(log.at(-1)).toBe('attach box2');
-    },
-  );
-
-  it('when the fallback fails too: error state, no renderer, show() resolves; the next show retries', async () => {
+  it('shows an error when the fallback also fails, then retries S4', async () => {
     quiet();
-    const { host, log } = setup({
-      fail: [
-        { skin: 's4-pixel-3d', stage: 'sync' },
-        { skin: 's4-pixel-3d', stage: 'sync', tag: 'box' },
-      ],
-    });
-    await expect(host.show('s4-pixel-3d')).resolves.toBeUndefined();
-    expect(host.get()).toMatchObject({ ready: false, renderer: undefined, error: 'sync boom' });
-    expect(log).toContain('dispose real1');
-    expect(log).toContain('dispose box2');
-    expect(log).not.toContain('attach box2');
-    await host.show('s3-manhwa');
-    expect(host.get()).toMatchObject({ ready: true, error: undefined, active: { entry: { id: 's3-manhwa' } } });
+    const { host, real, box, attach } = setup();
+    real.sync.mockImplementationOnce(fail);
+    box.sync.mockImplementationOnce(fail);
+    await expect(host.show(DEFAULT_SKIN)).resolves.toBeUndefined();
+    expect(host.get()).toMatchObject({ ready: false, renderer: undefined, error: 'boom' });
+    expect(real.dispose).toHaveBeenCalledOnce();
+    expect(box.dispose).toHaveBeenCalledOnce();
+    expect(attach).not.toHaveBeenCalled();
+    await host.show(DEFAULT_SKIN);
+    expect(host.get()).toMatchObject({ ready: true, error: undefined, active: { fallback: null } });
   });
 
-  it('a failed module load sets the error state; retrying the same style loads again', async () => {
+  it('retries a failed module load', async () => {
     quiet();
-    let broken = true;
-    const { host, log } = setup({ failLoad: () => broken });
-    await host.show('s2-stylized-3d');
+    const { host, load } = setup();
+    load.mockRejectedValueOnce(new Error('load boom'));
+    await host.show(DEFAULT_SKIN);
     expect(host.get()).toMatchObject({ ready: false, active: undefined, error: 'load boom' });
-    broken = false;
-    await host.show('s2-stylized-3d');
-    expect(host.get()).toMatchObject({ ready: true, error: undefined, active: { entry: { id: 's2-stylized-3d' } } });
-    expect(log.filter((l) => l.startsWith('load'))).toHaveLength(2);
+    await host.show(DEFAULT_SKIN);
+    expect(host.get()).toMatchObject({ ready: true, error: undefined });
+    expect(load).toHaveBeenCalledTimes(2);
   });
 
-  it.each(['sync', 'setOverlay'] as const)(
-    'a running renderer failing in %s (resync, input) goes to the error state',
-    async (stage) => {
-      quiet();
-      const fail: { skin: SkinId; stage: Stage }[] = [];
-      const { host, log, input } = setup({ fail });
-      await host.show('s2-stylized-3d');
-      input({ x: 1 });
-      expect(log.at(-1)).toBe('overlay real1 ?');
-      fail.push({ skin: 's2-stylized-3d', stage });
-      if (stage === 'sync') host.resync();
-      else input({ x: 2 });
-      expect(host.get()).toMatchObject({ ready: false, renderer: undefined, error: `${stage} boom` });
-      expect(log.slice(-2)).toEqual(['attach null', 'dispose real1']);
-      fail.length = 0;
-      await host.show('s2-stylized-3d');
-      expect(host.get()).toMatchObject({ ready: true, error: undefined });
-    },
-  );
+  it.each(['sync', 'setOverlay'] as const)('tears down a running renderer failing in %s', async (stage) => {
+    quiet();
+    const { host, real, emit, attach } = setup();
+    await host.show(DEFAULT_SKIN);
+    emit({ x: 1 });
+    expect(real.setOverlay).toHaveBeenLastCalledWith({ x: 1 });
+    real[stage].mockImplementationOnce(fail);
+    if (stage === 'sync') host.resync();
+    else emit({ x: 2 });
+    expect(host.get()).toMatchObject({ ready: false, renderer: undefined, error: 'boom' });
+    expect(attach).toHaveBeenLastCalledWith(null);
+    expect(real.dispose).toHaveBeenCalledOnce();
+    await host.show(DEFAULT_SKIN);
+    expect(host.get()).toMatchObject({ ready: true, error: undefined });
+  });
 
   it('dispose during init releases the renderer right after init', async () => {
-    const { host, log, setManual, finish } = setup();
-    setManual();
-    const done = host.show('s4-pixel-3d');
-    await vi.waitFor(() => expect(log).toContain('init real1'));
+    const { host, real, unmount } = setup();
+    const pending = pendingInit();
+    real.init.mockReturnValue(pending.promise);
+    const done = host.show(DEFAULT_SKIN);
+    await vi.waitFor(() => expect(real.init).toHaveBeenCalledOnce());
     host.dispose();
-    expect(log).not.toContain('dispose real1');
-    finish('real1');
+    expect(real.dispose).not.toHaveBeenCalled();
+    pending.resolve();
     await done;
-    expect(log.slice(-2)).toEqual(['attach null', 'dispose real1']);
-    expect(log).not.toContain('attach real1');
+    expect(real.dispose).toHaveBeenCalledOnce();
+    expect(unmount).toHaveBeenCalledOnce();
+    expect(real.sync).not.toHaveBeenCalled();
   });
 
-  it('bindPointer distinguishes short right-click from right-drag and ignores Alt+Left pan clicks', async () => {
-    const { host, clicks } = setup();
-    await host.show('s2-stylized-3d');
-    const elListeners = new Map<string, Set<(e: unknown) => void>>();
-    const winListeners = new Map<string, Set<(e: unknown) => void>>();
-    const emit = (map: Map<string, Set<(e: unknown) => void>>, type: string, e: unknown) => {
-      for (const fn of map.get(type) ?? []) fn(e);
-    };
-    const origWin = globalThis.window;
-    const origRaf = globalThis.requestAnimationFrame;
-    const origCaf = globalThis.cancelAnimationFrame;
-    const fakeWin = {
-      addEventListener: (t: string, fn: (e: unknown) => void) => {
-        (winListeners.get(t) ?? winListeners.set(t, new Set()).get(t))?.add(fn);
-      },
-      removeEventListener: (t: string, fn: (e: unknown) => void) => winListeners.get(t)?.delete(fn),
-    };
-    vi.stubGlobal('window', fakeWin);
+  it('distinguishes right-click from right-drag and ignores Alt+Left pan clicks', async () => {
+    const { host, pointerDown } = setup();
+    await host.show(DEFAULT_SKIN);
+    const win = new EventTarget();
+    vi.stubGlobal('window', win);
     vi.stubGlobal('requestAnimationFrame', () => 1);
-    vi.stubGlobal('cancelAnimationFrame', () => undefined);
-    const el = {
-      getBoundingClientRect: () => ({ left: 0, top: 0 }),
-      addEventListener: (t: string, fn: (e: unknown) => void) => {
-        (elListeners.get(t) ?? elListeners.set(t, new Set()).get(t))?.add(fn);
-      },
-      removeEventListener: (t: string, fn: (e: unknown) => void) => elListeners.get(t)?.delete(fn),
-    } as unknown as HTMLElement;
-
-    const unbind = host.bindPointer(el);
-
-    // Alt + Left-click is camera pan, never forwarded as world click.
-    emit(elListeners, 'pointerdown', { button: 0, altKey: true, clientX: 50, clientY: 60, pointerId: 1 });
-    expect(clicks).toHaveLength(0);
-
-    // Normal Left-click fires immediately.
-    emit(elListeners, 'pointerdown', { button: 0, altKey: false, clientX: 50, clientY: 60, pointerId: 2 });
-    expect(clicks).toEqual([{ button: 'left', x: 50, y: 60 }]);
-
-    // Right-drag (>= 6px) must NOT trigger a right-click cancel.
-    emit(elListeners, 'pointerdown', { button: 2, clientX: 100, clientY: 100, pointerId: 3 });
-    emit(elListeners, 'pointermove', { clientX: 120, clientY: 100, pointerId: 3 });
-    emit(winListeners, 'pointerup', { button: 2, clientX: 120, clientY: 100, pointerId: 3 });
-    expect(clicks).toHaveLength(1);
-
-    // Short right-click (< 6px) fires on pointerup.
-    emit(elListeners, 'pointerdown', { button: 2, clientX: 100, clientY: 100, pointerId: 4 });
-    emit(winListeners, 'pointerup', { button: 2, clientX: 102, clientY: 101, pointerId: 4 });
-    expect(clicks).toEqual([
-      { button: 'left', x: 50, y: 60 },
-      { button: 'right', x: 102, y: 101 },
-    ]);
-
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    const el = Object.assign(new EventTarget(), { getBoundingClientRect: () => ({ left: 0, top: 0 }) });
+    const unbind = host.bindPointer(el as unknown as HTMLElement);
+    const emit = (type: string, button: number, x: number, altKey = false) => {
+      const target = type === 'pointerup' ? win : el;
+      target.dispatchEvent(Object.assign(new Event(type), { button, altKey, clientX: x, clientY: 60, pointerId: 1 }));
+    };
+    emit('pointerdown', 0, 50, true);
+    expect(pointerDown).not.toHaveBeenCalled();
+    emit('pointerdown', 0, 50);
+    expect(pointerDown).toHaveBeenCalledWith({ point: { x: 50, y: 0, z: 60 } }, 'left', expect.anything());
+    emit('pointerdown', 2, 100);
+    emit('pointermove', 2, 120);
+    emit('pointerup', 2, 100);
+    expect(pointerDown).toHaveBeenCalledOnce();
+    emit('pointerdown', 2, 100);
+    expect(pointerDown).toHaveBeenCalledOnce();
+    emit('pointerup', 2, 102);
+    expect(pointerDown).toHaveBeenLastCalledWith({ point: { x: 102, y: 0, z: 60 } }, 'right', expect.anything());
     unbind();
-    vi.stubGlobal('window', origWin);
-    vi.stubGlobal('requestAnimationFrame', origRaf);
-    vi.stubGlobal('cancelAnimationFrame', origCaf);
+    emit('pointerdown', 0, 50);
+    expect(pointerDown).toHaveBeenCalledTimes(2);
   });
 });

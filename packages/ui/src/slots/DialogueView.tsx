@@ -7,61 +7,77 @@ import type { DialogueOptionVM, DialogueVM } from '@luprodo/game';
 import { useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Glyph } from '../components/Glyph';
-import { useSessionValue, useUi } from '../context';
+import { type UiApi, useSessionValue, useUi } from '../context';
 import { type Translate, useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
+import { formatCheckLabel, formatOptionText } from './illustratedDialogue';
 
-/** Текст варианта без ведущей метки «[Навык] », если метку рисует UI. */
-export function optionText(t: Translate, o: DialogueOptionVM): string {
-  const s = t(o.text);
-  return o.check ? s.replace(/^\s*\[[^\]]+\]\s*/, '') : s;
+export { formatOptionText as optionText } from './illustratedDialogue';
+
+type DialogueClass = 'lp-dlg' | 'lp-story';
+
+/** Оба режима используют одни и те же команды, метки проверок и причины отказа. */
+export function DialogueOptionButton(props: {
+  o: DialogueOptionVM;
+  n: number;
+  prefix: DialogueClass;
+  send: UiApi['send'];
+  t: Translate;
+}) {
+  const { o, n, prefix, send, t } = props;
+  const label = formatCheckLabel(t, o);
+  return (
+    <button
+      type="button"
+      className={`${prefix}__optbtn`}
+      disabled={!o.enabled}
+      onClick={() => send({ t: 'dialogueChoose', optionId: o.id })}
+    >
+      <span className={`${prefix}__num`}>{prefix === 'lp-dlg' ? `${n}.` : n}</span>
+      <span className={`${prefix}__opttext`}>
+        {label ? <span className={`${prefix}__check`}>{`[${label}]`}</span> : null} {formatOptionText(t, o)}
+        {o.check ? (
+          <span className={`${prefix}__draft`}>
+            <Glyph name="d20" />
+            {t('ui.dialogue.draft', { bonus: t.signed(o.check.bonus), dc: o.check.dc, pct: t.pct(o.check.chance) })}
+          </span>
+        ) : null}
+        {!o.enabled && o.reasons[0] ? (
+          <span className={`${prefix}__reason`}>{t(`rules.reason.${o.reasons[0].code}`, o.reasons[0].params)}</span>
+        ) : null}
+      </span>
+    </button>
+  );
 }
 
-function checkLabel(t: Translate, o: DialogueOptionVM): string | null {
-  if (!o.check) return null;
-  const what = o.check.skill
-    ? { key: `rules.glossary.skill.${o.check.skill}.name` }
-    : { key: `rules.ability.${o.check.ability}` };
-  return t('ui.dialogue.check', { skill: what, dc: o.check.dc });
-}
-
-function Option(props: { o: DialogueOptionVM; n: number }) {
+export function DialogueActions({ d, prefix }: { d: DialogueVM; prefix: DialogueClass }) {
   const { send } = useUi();
   const t = useT();
-  const o = props.o;
-  const [focus, setFocus] = useState(false);
-  const label = checkLabel(t, o);
+  if (d.options.length > 0) {
+    return (
+      <ol className={`${prefix}__opts`}>
+        {d.options.map((o, i) => (
+          <li key={o.id} className={`${prefix}__opt ${o.enabled ? '' : 'is-disabled'} ${o.check ? 'has-check' : ''}`}>
+            <DialogueOptionButton o={o} n={i + 1} prefix={prefix} t={t} send={send} />
+          </li>
+        ))}
+      </ol>
+    );
+  }
+  if (!d.canContinue) return null;
   return (
-    <li className={`lp-dlg__opt ${o.enabled ? '' : 'is-disabled'} ${o.check ? 'has-check' : ''}`}>
-      <button
-        type="button"
-        disabled={!o.enabled}
-        onClick={() => send({ t: 'dialogueChoose', optionId: o.id })}
-        onPointerEnter={() => setFocus(true)}
-        onPointerLeave={() => setFocus(false)}
-        onFocus={() => setFocus(true)}
-        onBlur={() => setFocus(false)}
-      >
-        <span className="lp-dlg__num">{props.n}.</span>
-        <span className="lp-dlg__opttext">
-          {label ? <span className="lp-dlg__check">[{label}]</span> : null} {optionText(t, o)}
-          {o.check && focus ? (
-            <span className="lp-dlg__draft">
-              <Glyph name="d20" />
-              {t('ui.dialogue.draft', { bonus: t.signed(o.check.bonus), dc: o.check.dc, pct: t.pct(o.check.chance) })}
-            </span>
-          ) : null}
-          {!o.enabled && o.reasons[0] ? (
-            <span className="lp-dlg__reason">{t(`rules.reason.${o.reasons[0].code}`, o.reasons[0].params)}</span>
-          ) : null}
-        </span>
-      </button>
-    </li>
+    <button
+      type="button"
+      className={`lp-btn lp-btn--primary ${prefix}__continue`}
+      onClick={() => send({ t: 'dialogueContinue' })}
+    >
+      {t('ui.dialogue.continue')}
+      <kbd className="lp-kbd">Space</kbd>
+    </button>
   );
 }
 
 export function DialogueBody(props: { d: DialogueVM }) {
-  const { send } = useUi();
   const t = useT();
   const d = props.d;
   const [history, setHistory] = useState(false);
@@ -101,23 +117,7 @@ export function DialogueBody(props: { d: DialogueVM }) {
             <span className="lp-dlg__quote">{t(line)}</span>
           </p>
         ) : null}
-        {d.options.length > 0 ? (
-          <ol className="lp-dlg__opts">
-            {d.options.map((o, i) => (
-              <Option key={o.id} o={o} n={i + 1} />
-            ))}
-          </ol>
-        ) : null}
-        {d.canContinue && d.options.length === 0 ? (
-          <button
-            type="button"
-            className="lp-btn lp-btn--primary lp-dlg__continue"
-            onClick={() => send({ t: 'dialogueContinue' })}
-          >
-            {t('ui.dialogue.continue')}
-            <kbd className="lp-kbd">Space</kbd>
-          </button>
-        ) : null}
+        <DialogueActions d={d} prefix="lp-dlg" />
       </div>
     </section>
   );

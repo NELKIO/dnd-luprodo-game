@@ -1,8 +1,8 @@
 /**
- * `@luprodo/skin-s4` — скин S4 «Пиксель-арт 3D» (HD-2D / лунно-сумеречная готика):
+ * `@luprodo/skin-s4` — скин S4 «Пиксель-арт 3D» (HD-2D / сакура и лунные сумерки):
  * внутреннее разрешение `internalHeight` 450/360 с целочисленным nearest-neighbor апскейлом, без MSAA,
  * орто-изометрия `isoFixed` со снапом к сетке пикселей и поворотом 90°, анти-фликер обводка и стабильные огни,
- * 32-цветная лунно-сланцевая палитра со спокойным Байером 4×4, и читаемый тёмно-сланцевый RPG UI поверх `bg3`.
+ * 32-цветные палитры со спокойным Байером 4×4, и читаемый тёмно-сланцевый RPG UI поверх `bg3`.
  */
 import type { SkinModule } from '@luprodo/render-core';
 import type { UiOverrides } from '@luprodo/ui';
@@ -20,20 +20,28 @@ export {
   type RgbTuple,
   redmeanDistanceSq,
   S4_LIGHTS,
+  S4_LIGHTS_SAKURA,
   S4_OUTLINE_COLOR,
+  S4_OUTLINE_COLOR_SAKURA,
   S4_PALETTE,
+  S4_PALETTE_SAKURA,
   S4_PALETTE_SIZE,
+  S4_PALETTE_TWILIGHT,
+  type S4PresetId,
 } from './palette';
 export { DEFAULT_PALETTE_DITHER, PaletteDitherEffect } from './paletteDitherEffect';
 export { DEFAULT_PIXEL_OUTLINE, OUTLINE_SOFT_BAND, PIXEL_OUTLINE_FRAG, PixelOutlineEffect } from './pixelOutlineEffect';
 export { installS4Post, type S4Post } from './post';
 export { createS4Renderer, S4_SHADOW_MAP_TYPE, type S4Renderer, type S4RendererOptions } from './renderer';
+export { buildSakuraTrees, createSakuraPetals } from './sakuraDecor';
 export {
   buildScene3DOptions,
   createS4CameraRigs,
   resolveS4Settings,
   S4_HIDDEN_DECOR,
   S4_OVERLAY_STYLE,
+  S4_OVERLAY_STYLE_SAKURA,
+  S4_PRESETS,
   type S4AntiFlickerSettings,
   type S4BloomSettings,
   type S4OutlineSettings,
@@ -60,6 +68,7 @@ export const s4Skin: SkinModule<UiOverrides> = {
     layout: 'bg3',
     fonts: ['Cormorant Garamond', 'Forum', 'Golos Text'],
     portraitStyle: 'manhwa',
+    dialogueMode: 'illustrated',
   },
   createRenderer: (ctx) => createS4Renderer(ctx),
 };

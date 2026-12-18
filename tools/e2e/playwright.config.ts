@@ -5,7 +5,7 @@ const PORT = Number(process.env.E2E_PORT ?? 5240);
 const WEB = join(import.meta.dirname, '../../apps/web');
 
 /**
- * E2E хаба (`apps/web`): срез хаб → игра → F9 по всем стилям и снимки стилей. Запуск из корня репозитория:
+ * E2E (`apps/web`): меню → игра → переключение атмосферы и снимки двух пресетов. Запуск из корня репозитория:
  * `pnpm exec playwright test -c tools/e2e` (только срез: `--project slice`; снимки: `--project screens`).
  * E2E галереи UI-кита — отдельный конфиг `apps/web/playwright.config.ts` (порт 5232).
  *

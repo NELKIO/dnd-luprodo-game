@@ -1,0 +1,31 @@
+import { expect, test } from '@playwright/test';
+
+test('Академия Лупродо: язык, выбор атмосферы и сцены, авторы, назад', async ({ page }) => {
+  await page.goto('/');
+  await expect(page).toHaveTitle('Академия Лупродо');
+  await expect(page.locator('[data-menu-new]')).toHaveText('Новая игра');
+  await expect(page.locator('[data-menu-continue]')).toBeDisabled();
+  await expect(page.locator('#hub-saves')).toHaveText('Сохранения появятся на Этапе 2');
+  await expect(page.locator('[data-preset-pick="sakura"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-cp-select] option')).toHaveCount(7);
+  await page.locator('[data-preset-pick="twilight"]').click();
+  await page.locator('[data-lang-btn="en"]').click();
+  await expect(page).toHaveTitle('LUPRODO Academy');
+  await expect(page.locator('[data-menu-battle]')).toHaveText('Battle Mode');
+  await page.locator('[data-credits-btn]').click();
+  await expect(page.locator('[data-credits-srd]')).toContainText('System Reference Document 5.2.1');
+  await expect(page.locator('[data-credits-ccby]')).toContainText('CoinCoin');
+  await page.goBack();
+  await expect(page.locator('[data-credits-btn]')).toBeFocused();
+  await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-cp-select]').selectOption('dialogue');
+  await page.locator('[data-menu-new]').click();
+  await expect(page).toHaveURL(/cp=dialogue&preset=twilight&lang=en/);
+  await page.goBack();
+  await page.locator('[data-lang-btn="ru"]').click();
+  await page.locator('[data-preset-pick="sakura"]').click();
+  await page.locator('[data-menu-battle]').click();
+  await expect(page).toHaveURL(/cp=combat&preset=sakura&lang=ru/);
+  await page.goBack();
+  await expect(page.getByRole('link', { name: 'Галерея UI' })).toHaveAttribute('href', /gallery=1/);
+});

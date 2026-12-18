@@ -1,0 +1,173 @@
+import { createMockSession } from '@luprodo/game';
+import { createCameraController, type ThreeCtx } from '@luprodo/render-core';
+import * as THREE from 'three';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { type AssetLoader, createAssetLoader } from '../src/assets';
+import * as buildMap from '../src/buildMap';
+import { createScene3D } from '../src/scene3d';
+import { sharedCacheUsers } from '../src/sharedCaches';
+
+// Только границы с браузером и сетью. Персонажи, presenter и очередь сессии настоящие.
+vi.mock('../src/assets', () => ({ createAssetLoader: vi.fn() }));
+vi.mock('@luprodo/render-core', async (importOriginal) => {
+  const core = await importOriginal<typeof import('@luprodo/render-core')>();
+  return {
+    ...core,
+    createThreeContext: () => ({
+      scene: new THREE.Scene(),
+      renderer: { shadowMap: {}, info: {} },
+      size: { width: 800, height: 600, pixelRatio: 1 },
+      onResize: vi.fn(() => vi.fn()),
+      dispose: vi.fn(),
+    }),
+    createCameraController: vi.fn(() => ({ focus: vi.fn(), attach: vi.fn(() => vi.fn()), dispose: vi.fn() })),
+    createOverlayLayer: () => ({ dispose: vi.fn() }),
+    pickMap: (_ctx: ThreeCtx, _map: unknown, _x: number, _y: number, colliders: Map<string, THREE.Object3D>) =>
+      colliders.has('skeleton1') ? { entity: 'skeleton1' } : {},
+  };
+});
+
+function setup() {
+  const session = createMockSession('roll');
+  const stateSub = vi.spyOn(session, 'subscribe');
+  const presentationSub = vi.spyOn(session.presentation, 'subscribe');
+  const model = (key: string) => ({ key, scene: new THREE.Group(), animations: [] });
+  const loader: AssetLoader = {
+    catalog: { models: {}, textures: {}, hdri: {} },
+    url: (file) => file,
+    has: () => true,
+    model: vi.fn(async (key) => model(key)),
+    get: model,
+    pbr: vi.fn(),
+    texture: vi.fn(),
+    hdri: vi.fn(),
+    dispose: vi.fn(),
+  };
+  const scene = createScene3D(
+    { session, container: {} as HTMLElement, quality: 'low', assetsBase: '/assets' },
+    {
+      materialMode: 'flat',
+      decorDensity: 0,
+      postprocess: false,
+      autoStart: false,
+    },
+  );
+  return { session, scene, loader, stateSub, presentationSub };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
+});
+
+describe('Scene3D без WebGL', () => {
+  it('skipAll во время подачи: скрытый до spawn персонаж видим и доступен для pick без sync и кадра', async () => {
+    vi.useFakeTimers();
+    const { session, scene, loader } = setup();
+    vi.mocked(createAssetLoader).mockResolvedValueOnce(loader);
+    try {
+      await scene.init();
+      // Проигранная проверка → последняя реплика Корвина → засада.
+      session.send({ t: 'dialogueContinue' });
+      expect(scene.entity('skeleton1')).toBeUndefined();
+      session.presentation.attach(scene);
+      let resume!: () => void;
+      const pause = new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      const onSpawn = vi.fn(() => pause);
+      scene.hooks.presentOverride = (e) => (e.t === 'flag' && e.key === 'spawned.skeleton1' ? onSpawn() : undefined);
+      session.send({ t: 'dialogueContinue' });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(onSpawn).toHaveBeenCalledOnce();
+      const api = scene.presentApi;
+      expect.assert(api);
+      const setVisible = vi.spyOn(api, 'setVisible');
+      const skeleton = scene.entity('skeleton1');
+      expect.assert(skeleton);
+      expect(skeleton.root.visible).toBe(false);
+      expect(scene.pick(0, 0).entity).toBeUndefined();
+
+      session.presentation.flush(); // публичный skipAll
+      expect(session.presentation.queued()).toHaveLength(0);
+      expect(skeleton.root.visible).toBe(true);
+      expect(scene.pick(0, 0).entity).toBe('skeleton1');
+      resume();
+      await vi.runAllTimersAsync();
+      expect(setVisible).not.toHaveBeenCalled();
+      expect(skeleton.root.visible).toBe(true);
+    } finally {
+      session.presentation.attach(null);
+      scene.dispose();
+    }
+  });
+
+  it('dispose во время init освобождает поздний загрузчик и не подписывается на события', async () => {
+    const users = sharedCacheUsers();
+    const { scene, loader, stateSub, presentationSub } = setup();
+    let finish!: (value: AssetLoader) => void;
+    vi.mocked(createAssetLoader).mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const init = scene.init();
+    expect(createAssetLoader).toHaveBeenCalledOnce();
+    scene.dispose();
+    finish(loader);
+    await expect(init).resolves.toBeUndefined();
+    scene.dispose();
+    expect(scene.three.dispose).toHaveBeenCalledOnce();
+    expect(sharedCacheUsers()).toBe(users);
+    expect(loader.dispose).toHaveBeenCalledOnce();
+    expect(loader.model).not.toHaveBeenCalled();
+    expect(scene.assets).toBeNull();
+    expect(scene.loop).toBeNull();
+    expect(stateSub).not.toHaveBeenCalled();
+    expect(presentationSub).not.toHaveBeenCalled();
+    expect(scene.three.onResize).not.toHaveBeenCalled();
+    expect(createCameraController).not.toHaveBeenCalled();
+  });
+
+  it('dispose во время сборки карты: чтение уже очищенного кэша не роняет init', async () => {
+    const { scene, loader, stateSub, presentationSub } = setup();
+    vi.mocked(createAssetLoader).mockResolvedValueOnce(loader);
+    // buildKit ждёт модели, затем читает их из кэша загрузчика. dispose очищает этот кэш.
+    const buildKit = buildMap.buildKit;
+    vi.spyOn(buildMap, 'buildKit').mockImplementationOnce((...args) => {
+      const kit = buildKit(...args);
+      scene.dispose();
+      return kit;
+    });
+    vi.mocked(loader.dispose).mockImplementation(() => {
+      loader.get = () => {
+        throw new Error('scene3d.modelNotLoaded');
+      };
+    });
+    await expect(scene.init()).resolves.toBeUndefined();
+    expect(loader.dispose).toHaveBeenCalledOnce();
+    expect(stateSub).not.toHaveBeenCalled();
+    expect(presentationSub).not.toHaveBeenCalled();
+    expect(scene.three.onResize).not.toHaveBeenCalled();
+  });
+
+  it('без отмены init сообщает об ошибке каталога', async () => {
+    const { scene } = setup();
+    const error = new Error('offline');
+    vi.mocked(createAssetLoader).mockRejectedValueOnce(error);
+    try {
+      await expect(scene.init()).rejects.toBe(error);
+    } finally {
+      scene.dispose();
+    }
+  });
+
+  it('ошибка каталога после dispose не роняет отменённый init', async () => {
+    const { scene } = setup();
+    vi.mocked(createAssetLoader).mockRejectedValueOnce(new Error('offline'));
+    const init = scene.init();
+    scene.dispose();
+    await expect(init).resolves.toBeUndefined();
+  });
+});

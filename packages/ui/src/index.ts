@@ -37,8 +37,24 @@ export { EndScreen } from './slots/EndScreen';
 export { FloatingText, floatsFromEvents } from './slots/FloatingText';
 export { Hotbar } from './slots/Hotbar';
 export { HoverPreview } from './slots/HoverPreview';
+export { IllustratedDialogueBody, IllustratedDialogueView } from './slots/IllustratedDialogueView';
 export { InitiativeBar } from './slots/InitiativeBar';
 export { commandsForDrop, Inventory } from './slots/Inventory';
+export {
+  type Bilingual,
+  buildIllustratedStoryboard,
+  collectDialogueLines,
+  type DialogueLineEntry,
+  formatCheckLabel,
+  formatOptionText,
+  type IllustratedBubble,
+  type IllustratedPanel,
+  type IllustratedStoryboard,
+  PANEL_ART_KEYS,
+  type PanelArtKey,
+  pickLang,
+  resolvePanelUrl,
+} from './slots/illustratedDialogue';
 export { LevelUpPreview } from './slots/LevelUpPreview';
 export { MainMenu } from './slots/MainMenu';
 export { PartyPanel } from './slots/PartyPanel';

@@ -1,10 +1,14 @@
 import { createIsoFixedRig, type ViewHost } from '@luprodo/render-core';
-import type { PostprocessContext } from '@luprodo/scene3d';
+import type { PostprocessContext, Scene3D } from '@luprodo/scene3d';
+import * as scene3d from '@luprodo/scene3d';
 import { type EffectComposer, EffectPass, ToneMappingMode } from 'postprocessing';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import defaultSkin, {
+  buildSakuraTrees,
   createLightStabilizer,
+  createS4Renderer,
+  createSakuraPetals,
   hideMicroDecor,
   OUTLINE_SOFT_BAND,
   PIXEL_OUTLINE_FRAG,
@@ -12,6 +16,12 @@ import defaultSkin, {
   S4_CANDLE_GLOW_INTENSITY,
   S4_HIDDEN_DECOR,
   S4_LIGHTS,
+  S4_LIGHTS_SAKURA,
+  S4_OUTLINE_COLOR_SAKURA,
+  S4_OVERLAY_STYLE_SAKURA,
+  S4_PALETTE_SAKURA,
+  S4_PALETTE_TWILIGHT,
+  S4_PRESETS,
   S4_SHADOW_MAP_TYPE,
   S4_TORCH_BASE_INTENSITY,
   S4_TORCH_MEAN_FACTOR,
@@ -129,6 +139,148 @@ describe('S4 gothic twilight palette & dithering', () => {
     expect(data[8]).toBeLessThan(data[12] as number);
     expect(data[12]).toBe(255);
     ramp.dispose();
+  });
+});
+
+describe('S4 seasonal presets', () => {
+  it('keeps twilight as the default and has exactly 32 distinct sRGB colors per preset', () => {
+    expect(resolveS4Settings('high').preset).toBe('twilight');
+    expect(S4_PALETTE).toBe(S4_PALETTE_TWILIGHT);
+    for (const { palette, outlineColor } of Object.values(S4_PRESETS)) {
+      expect(palette).toHaveLength(32);
+      expect(new Set(palette).size).toBe(32);
+      expect(palette).toContain(outlineColor);
+      for (const hex of palette) expect(nearestPaletteColor(hexToRgb(hex), palette).hex).toBe(hex);
+    }
+    expect(S4_PALETTE_SAKURA).toEqual(expect.arrayContaining(['#b85a7c', '#e088ab', '#f7bfd4', '#fff2f6']));
+  });
+
+  it('keeps blue paths and red AoE edges distinct against sunlit limestone', () => {
+    const settings = resolveS4Settings('high', { preset: 'sakura' });
+    expect(settings.bloom).toMatchObject({ threshold: 1.35, intensity: 0.22 });
+    expect(resolveS4Settings('low', { preset: 'sakura' }).bloom.enabled).toBe(false);
+    expect(settings.outline.color).toBe('#1e1c2e');
+    expect(settings.paletteDither.tiltShade).toBe(0.04);
+    expect(buildScene3DOptions(settings).overlayStyle).toBe(S4_OVERLAY_STYLE_SAKURA);
+    const { path, rings, aoe } = S4_OVERLAY_STYLE_SAKURA;
+    function luminance(hex: THREE.ColorRepresentation) {
+      const c = new THREE.Color(hex);
+      return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+    }
+    for (const hex of [path.reachable, rings.move, aoe.edge]) {
+      expect(S4_PALETTE_SAKURA).toContain(hex);
+      expect((luminance('#e5dac7') + 0.05) / (luminance(hex) + 0.05)).toBeGreaterThan(3);
+    }
+    expect(path.reachable).not.toBe(aoe.edge);
+  });
+
+  it('switches sRGB palette and tilt independently of the linear HDR outline', () => {
+    const fx = new PaletteDitherEffect();
+    const outline = new PixelOutlineEffect();
+    const palette = fx.uniforms.get('uPalette');
+    const ink = outline.uniforms.get('uOutlineColor')?.value as THREE.Color;
+    fx.setPalette(S4_PALETTE_SAKURA, S4_PRESETS.sakura.tiltColor, 0.04);
+    outline.setOutlineColor(S4_OUTLINE_COLOR_SAKURA);
+    expect(palette?.value).toEqual(packPaletteUniform(S4_PALETTE_SAKURA));
+    expect(fx.uniforms.get('uTiltColor')?.value.toArray()).toEqual(hexToRgb(S4_PRESETS.sakura.tiltColor));
+    expect(fx.uniforms.get('uDitherParams')?.value.z).toBe(0.04);
+    expect(ink.getHexString()).toBe('1e1c2e');
+    expect(() => fx.setPalette([], '#ffffff')).toThrow(RangeError);
+    fx.setPalette(S4_PALETTE_TWILIGHT, S4_OUTLINE_COLOR, 0.14);
+    outline.setOutlineColor(S4_OUTLINE_COLOR);
+    expect(palette?.value).toEqual(packPaletteUniform(S4_PALETTE));
+    expect(ink.getHexString()).toBe('0e111c');
+    fx.dispose();
+    outline.dispose();
+  });
+
+  it('grades from the original albedo on every switch, including late arrivals', () => {
+    const patcher = createS4MaterialHook();
+    const stone = new THREE.MeshToonMaterial({ color: '#79482d' });
+    patcher.hook('stone', stone);
+    const moon = stone.color.clone();
+    patcher.setPreset('sakura');
+    expect(stone.color.r).toBeGreaterThan(moon.r);
+    expect(stone.color.r).toBeGreaterThan(stone.color.b);
+    const late = new THREE.MeshToonMaterial({ color: '#79482d' });
+    patcher.hook('stone', late);
+    expect(late.color).toEqual(stone.color);
+    patcher.setPreset('twilight');
+    expect(stone.color).toEqual(moon);
+    expect(late.color).toEqual(moon);
+    patcher.dispose();
+    stone.dispose();
+    late.dispose();
+  });
+
+  it('frames the courtyard with branching toon trees and leaves the center clear', () => {
+    const grove = buildSakuraTrees({ w: 26, d: 22 });
+    expect(grove.children).toHaveLength(6);
+    for (const tree of grove.children) {
+      expect(tree.position.distanceTo(new THREE.Vector3(13, 0, 11))).toBeGreaterThan(8);
+      const branches = tree.getObjectByName('s4:sakura-branches') as THREE.InstancedMesh;
+      const flowers = tree.getObjectByName('s4:sakura-blossoms') as THREE.InstancedMesh;
+      expect(branches.count).toBeGreaterThan(6);
+      expect(flowers.material).toBeInstanceOf(THREE.MeshToonMaterial);
+      const ramp = (flowers.material as THREE.MeshToonMaterial).gradientMap as THREE.DataTexture;
+      expect(ramp.image.width).toBe(4);
+      const colors = new Set<string>();
+      const color = new THREE.Color();
+      for (let i = 0; i < flowers.count; i++) {
+        flowers.getColorAt(i, color);
+        colors.add(color.getHexString());
+      }
+      expect(colors).toEqual(new Set(['b85a7c', 'e088ab', 'f7bfd4', 'fff2f6']));
+    }
+    grove.dispose();
+  });
+
+  it('keeps blossoms in the 450p iso frame without blocking the center or the southern approach', () => {
+    const grove = buildSakuraTrees();
+    grove.updateMatrixWorld(true);
+    const { free, tactical } = createS4CameraRigs(resolveS4Settings('high'))(mockViewHost(1600, 900) as never, {
+      bounds: { minX: 0, maxX: 24, minZ: 0, maxZ: 24 },
+      heightAt: () => 0,
+      terrainAt: () => 0,
+      map: {} as never,
+    });
+    const ray = new THREE.Raycaster();
+    const direction = new THREE.Vector3();
+    for (const z of [12, 20]) {
+      free.focus({ x: 12, y: 0, z }, { instant: true });
+      free.camera.updateMatrixWorld(true);
+      free.camera.getWorldDirection(direction).negate();
+      for (const x of [10, 12, 14]) {
+        ray.set(new THREE.Vector3(x, 1, z), direction);
+        expect(ray.intersectObject(grove)).toHaveLength(0);
+      }
+      const visible = grove.children.filter((tree) => {
+        const p = tree.localToWorld(new THREE.Vector3(0, 3.6, 0)).project(free.camera);
+        return Math.abs(p.x) < 1 && Math.abs(p.y) < 1;
+      });
+      expect(visible.length).toBeGreaterThanOrEqual(2);
+    }
+    free.dispose();
+    tactical?.dispose();
+    grove.dispose();
+  });
+
+  it('advances petals via a single time uniform without jitter or depth outlines', () => {
+    const petals = createSakuraPetals();
+    const { geometry, material } = petals.mesh;
+    const size = geometry.getAttribute('size');
+    expect(size.count).toBeGreaterThanOrEqual(70);
+    expect(size.count).toBeLessThanOrEqual(90);
+    expect(Math.min(...size.array)).toBeGreaterThanOrEqual(0.14);
+    expect(Math.max(...size.array)).toBeLessThanOrEqual(0.22);
+    expect(material.depthWrite).toBe(false);
+    const positions = geometry.getAttribute('position').array.slice();
+    petals.update(0.02);
+    petals.update(0.03, 540);
+    expect(material.uniforms.uTime?.value).toBeCloseTo(0.05);
+    expect(material.uniforms.uHeight?.value).toBe(540);
+    expect(geometry.getAttribute('position').array).toEqual(positions);
+    petals.dispose();
   });
 });
 
@@ -318,6 +470,16 @@ describe('S4 shaders, postprocess, and materials', () => {
     expect(added[1]?.index).toBeUndefined();
     expect(added[1]?.pass).toBeInstanceOf(EffectPass);
     expect(highPost.bloom).not.toBeNull();
+    highPost.applyPreset(resolveS4Settings('high', { preset: 'sakura' }));
+    expect(highPost.bloom?.intensity).toBeCloseTo(0.22);
+    expect(highPost.bloom?.luminanceMaterial.threshold).toBeCloseTo(1.35);
+    expect(vignette.darkness).toBe(0.04);
+    expect(highPost.paletteDither?.uniforms.get('uPalette')?.value).toEqual(packPaletteUniform(S4_PALETTE_SAKURA));
+    highPost.applyPreset(resolveS4Settings('high'));
+    expect(highPost.bloom?.intensity).toBeCloseTo(0.28);
+    expect(highPost.bloom?.luminanceMaterial.threshold).toBeCloseTo(1.2);
+    expect(vignette.darkness).toBe(0.28);
+    expect(added).toHaveLength(2);
     highPost.dispose();
 
     const addedLow: Array<{ pass: unknown; index: number | undefined }> = [];
@@ -371,7 +533,23 @@ describe('S4 shaders, postprocess, and materials', () => {
     lights.add(sun, fill, hemi);
     root.add(sky, lights);
 
-    retuneS4Lighting({ three: { scene: threeScene }, root } as never);
+    const scene = { three: { scene: threeScene }, root } as Scene3D;
+    const fog = new THREE.FogExp2('#9b8794', 0.012);
+    threeScene.fog = fog;
+    retuneS4Lighting(scene, 'sakura');
+    retuneS4Lighting(scene, 'sakura');
+    expect(fog.density).toBeCloseTo(0.006);
+    expect(fog.color.getHexString()).toBe('d9e6f5');
+    expect(sun.color.getHexString()).toBe('fff2d6');
+    expect(sun.intensity).toBe(3.6);
+    expect(fill.intensity).toBe(0.55);
+    expect(hemi.color.getHexString()).toBe('a8d8ff');
+    expect(hemi.intensity).toBe(1.55);
+    expect(sky.material.uniforms.top?.value.getHexString()).toBe('3e84db');
+    expect((threeScene.background as THREE.Color).getHexString()).toBe(S4_LIGHTS_SAKURA.background.slice(1));
+    retuneS4Lighting(scene);
+    expect(fog.density).toBeCloseTo(0.012);
+    expect(fog.color.getHexString()).toBe('9b8794');
 
     expect((threeScene.background as THREE.Color).getHexString()).toBe(S4_LIGHTS.background.slice(1));
     expect(sun.shadow.radius).toBe(1);
@@ -383,6 +561,63 @@ describe('S4 shaders, postprocess, and materials', () => {
 
     sky.geometry.dispose();
     sky.material.dispose();
+  });
+});
+
+describe('S4 renderer preset lifecycle', () => {
+  it('uses the URL unless overridden, switches in place and pauses hidden petals', async () => {
+    const root = new THREE.Group();
+    const setStyle = vi.fn();
+    const scene = {
+      root,
+      three: {
+        scene: new THREE.Scene(),
+        renderer: { shadowMap: {} },
+        size: { height: 900, pixelRatio: 0.5 },
+        camera: new THREE.OrthographicCamera(),
+      },
+      overlay: { setStyle },
+      presentApi: {},
+      init: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as Scene3D;
+    const factory = vi.spyOn(scene3d, 'createScene3D').mockReturnValue(scene);
+    vi.stubGlobal('location', { search: '?preset=sakura' });
+    try {
+      const ctx = { quality: 'high', session: { map: { def: { size: { w: 24, d: 24 } } } } } as never;
+      const explicit = createS4Renderer(ctx, { settings: { preset: 'twilight' } });
+      expect(explicit.preset).toBe('twilight');
+      explicit.dispose();
+      const renderer = createS4Renderer(ctx);
+      expect(renderer.preset).toBe('sakura');
+      await renderer.init();
+      const trees = root.getObjectByName('s4:sakura-trees');
+      const petals = root.getObjectByName('s4:sakura-petals') as THREE.Points<
+        THREE.BufferGeometry,
+        THREE.ShaderMaterial
+      >;
+      expect(trees?.visible).toBe(true);
+      const frame = factory.mock.calls.at(-1)?.[1].hooks?.frame;
+      frame?.(0.1, scene);
+      renderer.setPreset('twilight');
+      expect(renderer.settings.preset).toBe('twilight');
+      expect(setStyle).toHaveBeenLastCalledWith(S4_OVERLAY_STYLE);
+      expect(trees?.visible).toBe(false);
+      expect(petals.visible).toBe(false);
+      frame?.(0.1, scene);
+      expect(petals.material.uniforms.uTime?.value).toBeCloseTo(0.1);
+      renderer.setPreset('sakura');
+      expect(renderer.preset).toBe('sakura');
+      expect(setStyle).toHaveBeenLastCalledWith(S4_OVERLAY_STYLE_SAKURA);
+      expect(root.children).toHaveLength(2);
+      expect(trees?.visible).toBe(true);
+      expect(petals.visible).toBe(true);
+      renderer.dispose();
+      expect(root.children).toHaveLength(0);
+    } finally {
+      factory.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 });
 

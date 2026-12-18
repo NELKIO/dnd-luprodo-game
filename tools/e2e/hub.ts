@@ -1,16 +1,13 @@
 /**
- * Общее для e2e хаба: стили, контрольные точки, сбор ошибок консоли, ожидание готовности рендера через
+ * Общее для e2e меню: пресеты, контрольные точки, сбор ошибок консоли, ожидание готовности рендера через
  * `window.__luprodo` (debug API хаба, `apps/web/src/GameHost.tsx`).
  */
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
-export const SKINS = ['s2-stylized-3d', 's3-manhwa', 's4-pixel-3d'] as const;
-export type Skin = (typeof SKINS)[number];
-export const LAYOUT: Record<Skin, string> = {
-  's2-stylized-3d': 'bg3',
-  's3-manhwa': 'bg3',
-  's4-pixel-3d': 'bg3',
-};
+export const PRESETS = ['sakura', 'twilight'] as const;
+export type Preset = (typeof PRESETS)[number];
+export const SKIN = 's4-pixel-3d';
+type Skin = typeof SKIN;
 export const CHECKPOINTS = ['start', 'dialogue', 'roll', 'combat', 'aoe', 'inventory', 'end'] as const;
 export type Checkpoint = (typeof CHECKPOINTS)[number];
 
@@ -59,7 +56,7 @@ export async function lpReady(page: Page): Promise<LpStatus> {
   const st = await lpStatus(page);
   expect(st.error, `рендер ${st.requested} не запустился`).toBeUndefined();
   expect(st.fallback, `Вместо ${st.requested} загружена заглушка`).toBeNull();
-  expect(st.active).toBe(st.requested);
+  expect(st.active).toBe(SKIN);
   return st;
 }
 
@@ -80,7 +77,14 @@ export async function settle(page: Page, ms = 600) {
 
 export type HubDebugApi = {
   jump(cp: string): Promise<void>;
-  setSkin(id: string): void;
+  preset: Preset;
+  setPreset(preset: Preset): void;
+  renderer(): {
+    preset: Preset;
+    scene3d: { controller: { rig: { yaw: number } } };
+    pick(x: number, y: number): { point?: unknown; entity?: string; prop?: string };
+    camera: { rotate(deg: number): void; zoom(d: number): void };
+  };
   playScript(n?: number): Promise<number>;
   state(): { mode: string; seq: number };
   session: {
@@ -90,6 +94,13 @@ export type HubDebugApi = {
   };
   seed: string;
 };
+export async function expectPreset(page: Page, preset: Preset) {
+  await expect.poll(() => page.evaluate(() => {
+    const d = (window as unknown as { __luprodo: HubDebugApi }).__luprodo;
+    return [d.preset, d.renderer().preset];
+  })).toEqual([preset, preset]);
+}
+
 const cpInfo = (page: Page) =>
   page.evaluate(() => {
     const d = (window as unknown as { __luprodo: HubDebugApi }).__luprodo;
@@ -115,9 +126,11 @@ export async function expectCheckpoint(page: Page, cp: Checkpoint) {
     case 'dialogue':
       expect(s.mode).toBe('dialogue');
       expect(s.dialogue).toBe(true);
+      await expect(page.locator('.lp-story__panel')).toHaveCount(3);
       break;
     case 'roll':
       expect(s.roll).toBe(true);
+      await expect(page.locator('.lp-rollview')).toBeVisible();
       break;
     case 'combat':
       expect(s.mode).toBe('combat');

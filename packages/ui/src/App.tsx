@@ -1,6 +1,6 @@
 /**
  * `<GameUI>` — корень UI-кита (контракты §8): HUD поверх рендера скина. Раскладка — CSS grid-areas и переменные
- * темы (`theme/layouts/<id>.css`), слоты можно заменить через `overrides` (например, диалог-вебтун в S3).
+ * темы (`theme/layouts/<id>.css`), слоты можно заменить через `overrides`.
  * Перерисовка точечная: корень не подписан на тики сессии, каждый слот — `memo`-хост со своими подписками
  * (`useSessionValue`, `useUiState`), контекст `useUi()` стабилен. Клавиатура — `keyboard.ts`.
  */
@@ -33,6 +33,7 @@ import { EndScreen } from './slots/EndScreen';
 import { FloatingText } from './slots/FloatingText';
 import { Hotbar } from './slots/Hotbar';
 import { HoverPreview } from './slots/HoverPreview';
+import { IllustratedDialogueView } from './slots/IllustratedDialogueView';
 import { InitiativeBar } from './slots/InitiativeBar';
 import { Inventory } from './slots/Inventory';
 import { LevelUpPreview } from './slots/LevelUpPreview';
@@ -96,6 +97,8 @@ export interface GameUIProps {
   session: GameSession;
   layout: UiLayoutId;
   overrides?: Partial<UiOverrides>;
+  /** По умолчанию — классический диалог. Явный `overrides.DialogueView` имеет приоритет. */
+  dialogueMode?: 'classic' | 'illustrated';
   /** `Renderer.worldToScreen`: числа урона, знак хода под ногами, превью у цели. Без него — без привязки к миру. */
   worldToScreen?: WorldToScreen;
   /** База ассетов (`/assets`): арт — `<base>/art/index.json`. */
@@ -378,10 +381,11 @@ export function GameUI(props: GameUIProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [capture, session, tipStore, store, closeTop, send]);
 
+  const dialogue = props.dialogueMode === 'illustrated' ? IllustratedDialogueView : DialogueView;
   const slot = (name: SlotName) =>
     slotVisible(layout, name) ? (
       <SlotHost
-        C={props.overrides?.[name] ?? DEFAULT_SLOTS[name]}
+        C={props.overrides?.[name] ?? (name === 'DialogueView' ? dialogue : DEFAULT_SLOTS[name])}
         session={session}
         layout={layout}
         name={name}

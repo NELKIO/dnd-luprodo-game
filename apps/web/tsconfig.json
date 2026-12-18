@@ -16,8 +16,6 @@
     { "path": "../../packages/content" },
     { "path": "../../packages/render-core" },
     { "path": "../../packages/scene3d" },
-    { "path": "../../packages/skins/s2-stylized-3d" },
-    { "path": "../../packages/skins/s3-manhwa" },
     { "path": "../../packages/skins/s4-pixel-3d" }
   ]
 }

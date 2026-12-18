@@ -1,29 +1,29 @@
 /**
- * Снимки трёх стилей-финалистов × 7 точек, 1600×900, системный Chrome с GPU.
- * По умолчанию — tools/e2e/test-results/screens/. UPDATE_SCREENS=1 — docs/stage0/screens/<skin>/<cp>.jpg
- * и превью боя apps/web/public/hub/<skin>.jpg. SCREENS_SKINS=s3-manhwa,s4-pixel-3d — фильтр.
+ * Два пресета S4 × 7 точек, 1600×900, системный Chrome с GPU.
+ * По умолчанию — tools/e2e/test-results/screens/. UPDATE_SCREENS=1 — docs/stage0/screens/s4-<preset>/<cp>.jpg
+ * и превью боя apps/web/public/hub/<preset>.jpg. SCREENS_PRESETS=sakura,twilight — фильтр.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { CHECKPOINTS, expectCheckpoint, lpReady, SKINS, settle, watchConsole } from './hub';
+import { CHECKPOINTS, expectCheckpoint, expectPreset, lpReady, PRESETS, settle, SKIN, watchConsole } from './hub';
 
 const ROOT = join(import.meta.dirname, '../..');
 const UPDATE = process.env.UPDATE_SCREENS === '1';
 const TMP = join(import.meta.dirname, 'test-results/screens');
 const DOCS = join(ROOT, 'docs/stage0/screens');
 const HUB = join(ROOT, 'apps/web/public/hub');
-const ONLY = process.env.SCREENS_SKINS?.split(',').map((s) => s.trim());
+const ONLY = process.env.SCREENS_PRESETS?.split(',').map((s) => s.trim());
 
-for (const skin of SKINS) {
-  test(`снимки ${skin}: 7 контрольных точек`, async ({ page }) => {
-    test.skip(!!ONLY && !ONLY.includes(skin), 'SCREENS_SKINS');
+for (const preset of PRESETS) {
+  test(`снимки ${preset}: 7 контрольных точек`, async ({ page }) => {
+    test.skip(!!ONLY && !ONLY.includes(preset), 'SCREENS_PRESETS');
     test.setTimeout(240_000);
     const con = watchConsole(page);
     for (const cp of CHECKPOINTS) {
-      await page.goto(`/?skin=${skin}&cp=${cp}&lang=ru`);
-      const st = await lpReady(page);
-      expect(st.active).toBe(skin);
+      await page.goto(`/?skin=${SKIN}&cp=${cp}&preset=${preset}&lang=ru`);
+      await lpReady(page);
+      await expectPreset(page, preset);
       await expectCheckpoint(page, cp);
       await page.evaluate(() => document.fonts.ready);
       await settle(page, 1200);
@@ -43,15 +43,15 @@ for (const skin of SKINS) {
         const pixels = ctx.getImageData(0, 0, sample.width, sample.height);
         return new Set(new Uint32Array(pixels.data.buffer)).size;
       });
-      expect(colors, `${skin}/${cp}: пустой кадр мира`).toBeGreaterThan(8);
+      expect(colors, `${preset}/${cp}: пустой кадр мира`).toBeGreaterThan(8);
       const shot = await page.screenshot({ type: 'jpeg', quality: 85 });
       expect(con.errors).toEqual([]);
-      const dir = join(UPDATE ? DOCS : TMP, skin);
+      const dir = join(UPDATE ? DOCS : TMP, `s4-${preset}`);
       mkdirSync(dir, { recursive: true });
       writeFileSync(join(dir, `${cp}.jpg`), shot);
       if (cp === 'combat' && UPDATE) {
         mkdirSync(HUB, { recursive: true });
-        writeFileSync(join(HUB, `${skin}.jpg`), shot);
+        writeFileSync(join(HUB, `${preset}.jpg`), shot);
       }
     }
     con.report(test.info());

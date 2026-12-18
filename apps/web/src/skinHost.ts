@@ -1,17 +1,12 @@
 /**
- * Смена стиля без потери состояния (контракты §7): `presentation.attach(null)` → `dispose()` старого рендера →
- * тема → `createRenderer` + `init()` нового → `sync(state)` + текущий оверлей → `presentation.attach(новый)`.
- * `GameState` не меняется: сессия одна на всю игру, рендеры приходят и уходят.
- *
- * Запросы сериализуются: пока идёт `init`, новые F9 только меняют цель. Рендер, чей стиль за время `init` уже не
- * нужен, освобождается сразу после `init` — без `sync`, `attach` и показа. После текущей смены показывается последний
- * запрошенный стиль.
+ * Жизненный цикл S4 и запасного рендера. Повторные запросы во время init ждут тот же запуск.
+ * Атмосфера меняется на месте без повторного init, sync или переподключения сессии.
  *
  * Сбои. `createRenderer` → `init` → `sync` → `setOverlay` → `attach` — один защищённый блок: если настоящий скин
  * падает на любом шаге, его рендер освобождается и показывается запасной рендер того же стиля
  * (`fallback: 'initError'`, ошибка в консоли). Если не запустился и запасной (или упали загрузка модуля, тема,
  * `sync` после `jump`), мир пуст, а `state.error` задан — `GameHost` показывает экран ошибки. `show()` не
- * отклоняется никогда; следующий `show` (F9, «Повторить») пробует заново.
+ * отклоняется никогда; следующий `show` («Повторить») пробует заново.
  *
  * Хост также подаёт сырой ввод мыши в `session.input` (`pick` активного рендера) — так делают dev-страницы
  * render-core и scene3d; рендер, который подаёт ввод сам, выставляет `ownsInput: true`.
@@ -19,6 +14,10 @@
 import type { GameSession } from '@luprodo/game';
 import type { Renderer, SkinId } from '@luprodo/render-core';
 import type { AnySkin, FallbackReason, LoadedSkin, SkinEntry } from './skins';
+import { type AtmospherePreset, DEFAULT_PRESET } from './url';
+
+// Запасной рендер не поддерживает пресеты S4.
+type WorldRenderer = Renderer & { setPreset?(preset: AtmospherePreset): void };
 
 export interface SkinHostDeps {
   session: GameSession;
@@ -45,7 +44,8 @@ export interface SkinHostState {
   requested: SkinId;
   /** Стиль, чей рендер создан или создаётся. */
   active?: ActiveSkin;
-  renderer?: Renderer;
+  renderer?: WorldRenderer;
+  preset: AtmospherePreset;
   /** Рендер активного стиля прошёл `init`, `sync` и подключён к подаче. */
   ready: boolean;
   /** Стиль не показать: не запустился даже запасной рендер (или упали загрузка модуля, тема, `sync`). */
@@ -62,7 +62,6 @@ const ownsInput = (r: Renderer) => (r as Renderer & { ownsInput?: boolean }).own
 export class SkinHost {
   private state: SkinHostState;
   private readonly listeners = new Set<() => void>();
-  private target: SkinId;
   private running: Promise<void> | null = null;
   private current: { renderer: Renderer; el: HTMLElement } | null = null;
   private readonly disposedRenderers = new WeakSet<Renderer>();
@@ -72,9 +71,9 @@ export class SkinHost {
   constructor(
     private readonly d: SkinHostDeps,
     initial: SkinId,
+    preset: AtmospherePreset = DEFAULT_PRESET,
   ) {
-    this.target = initial;
-    this.state = { requested: initial, ready: false };
+    this.state = { requested: initial, preset, ready: false };
     this.offs.push(
       d.session.input.subscribe((s) => {
         const r = this.state.ready ? this.state.renderer : undefined;
@@ -100,13 +99,16 @@ export class SkinHost {
     for (const fn of [...this.listeners]) fn();
   }
 
-  /** Показать стиль. Promise разрешается (никогда не отклоняется), когда показан последний запрошенный стиль. */
+  setPreset(preset: AtmospherePreset) {
+    if (this.disposed || preset === this.state.preset) return;
+    this.state.renderer?.setPreset?.(preset);
+    this.set({ preset });
+  }
+
   show(id: SkinId): Promise<void> {
-    if (this.disposed) return Promise.resolve();
-    this.target = id;
-    if (this.state.requested !== id) this.set({ requested: id });
+    if (this.disposed || this.state.ready) return Promise.resolve();
     if (!this.running)
-      this.running = this.run()
+      this.running = this.run(id)
         .catch((e: unknown) => console.error('[hub] skin switch crashed', e))
         .finally(() => {
           this.running = null;
@@ -131,22 +133,12 @@ export class SkinHost {
     }
   }
 
-  /** Стиль уже не нужен: хост закрыт или запрошен другой. */
-  private stale(id: SkinId) {
-    return this.disposed || id !== this.target;
-  }
-
-  private async run() {
-    while (!this.disposed && (this.state.active?.entry.id !== this.target || !this.state.ready)) {
-      const id = this.target;
-      try {
-        const loaded = await this.d.load(id);
-        if (this.stale(id)) continue;
-        await this.swap(loaded);
-      } catch (e) {
-        this.fail(e, id);
-      }
-      if (this.state.error && id === this.target) break;
+  private async run(id: SkinId) {
+    try {
+      const loaded = await this.d.load(id);
+      if (!this.disposed) await this.swap(loaded);
+    } catch (e) {
+      this.fail(e, id);
     }
     if (this.disposed) this.teardown();
   }
@@ -155,13 +147,13 @@ export class SkinHost {
     const id = loaded.entry.id;
     this.teardown();
     this.set({ active: loaded, renderer: undefined, ready: false, error: undefined });
-    let started = await this.start(loaded.module, id);
+    let started = await this.start(loaded.module);
     if (started.kind === 'failed' && !loaded.fallback) {
       console.error(`[hub] skin ${id}: renderer failed, using the fallback renderer`, started.error);
       const module = await this.d.fallback(loaded.entry);
-      if (this.stale(id)) return;
+      if (this.disposed) return;
       this.set({ active: { entry: loaded.entry, module, fallback: 'initError', error: errText(started.error) } });
-      started = await this.start(module, id);
+      started = await this.start(module);
     }
     if (started.kind === 'stale') return;
     if (started.kind === 'failed') {
@@ -173,12 +165,12 @@ export class SkinHost {
   }
 
   /** Тема, затем `createRenderer` → `init` → `sync` → оверлей → `attach` одним защищённым блоком. */
-  private async start(m: AnySkin, id: SkinId): Promise<Started> {
+  private async start(m: AnySkin): Promise<Started> {
     const { session } = this.d;
     await this.d.applyTheme?.(m.theme);
-    if (this.stale(id)) return { kind: 'stale' };
+    if (this.disposed) return { kind: 'stale' };
     const el = this.d.mount();
-    let renderer: Renderer | undefined;
+    let renderer: WorldRenderer | undefined;
     let attached = false;
     try {
       renderer = m.createRenderer({
@@ -189,11 +181,11 @@ export class SkinHost {
       });
       this.current = { renderer, el };
       await renderer.init();
-      if (this.stale(id)) {
-        // За время `init` запросили другой стиль (или закрыли хост): рендер не показывается вовсе.
+      if (this.disposed) {
         this.teardown();
         return { kind: 'stale' };
       }
+      renderer.setPreset?.(this.state.preset);
       renderer.sync(session.getState());
       renderer.setOverlay(session.input.snapshot().overlay);
       attached = true;
@@ -209,7 +201,7 @@ export class SkinHost {
   }
 
   /** Сбой вне защищённого запуска: рендер освобождён, мир пуст, ошибка — в состоянии (экран ошибки). */
-  private fail(e: unknown, id: SkinId = this.state.active?.entry.id ?? this.target) {
+  private fail(e: unknown, id: SkinId = this.state.requested) {
     console.error(`[hub] skin ${id}: failed`, e);
     this.teardown();
     this.set({ active: undefined, renderer: undefined, ready: false, error: errText(e) });

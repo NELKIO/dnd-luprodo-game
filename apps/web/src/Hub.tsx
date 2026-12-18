@@ -1,18 +1,10 @@
-/**
- * Хаб стилей — точка входа владельца: пять карточек (название, одна фраза, превью), «Играть», с какой контрольной
- * точки начать, язык RU/EN, «Авторы / Credits» и ссылка на галерею UI. Статус карточки («готов» / «заглушка») —
- * по тому, экспортирует ли пакет скина `SkinModule` (`probeSkin`, без создания рендера).
- */
-
 import shots from 'virtual:luprodo-hub-shots';
 import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
-import type { SkinId } from '@luprodo/render-core';
-import type { Translate } from '@luprodo/ui';
+import { Glyph } from '@luprodo/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Credits } from './Credits';
 import { hubT } from './i18n/hubT';
-import { type FallbackReason, probeSkin, SKINS, type SkinEntry } from './skins';
-import type { Lang } from './url';
+import { type AtmospherePreset, DEFAULT_PRESET, DEFAULT_SKIN, type Lang, PRESETS } from './url';
 import './hub.css';
 
 export interface HubProps {
@@ -20,141 +12,104 @@ export interface HubProps {
   credits: boolean;
   onLang(lang: Lang): void;
   onCredits(open: boolean): void;
-  onCompare(): void;
-  onPlay(skin: SkinId, cp: CheckpointId): void;
+  onPlay(preset: AtmospherePreset, cp: CheckpointId): void;
 }
 
-type Status = 'loading' | 'ready' | 'error' | FallbackReason;
-
-/** Хаб обслуживается от корня (как `assetsBase: '/assets'` в игре). */
-const BASE = '/';
-
-function Card(props: { entry: SkinEntry; t: Translate; status: Status; onPlay(): void }) {
-  const { entry, t, status } = props;
-  const title = t(entry.titleKey);
-  const hasShot = shots.includes(entry.id);
-  const src = BASE + (hasShot ? entry.preview.shot : entry.preview.art);
-  const fallback = status === 'missing' || status === 'loadError' || status === 'initError';
-  return (
-    <article className={`hub-card hub-card--${entry.short}`} data-skin-card={entry.id}>
-      <div className={`hub-card__shot ${hasShot ? 'is-shot' : ''}`}>
-        <img src={src} alt={t('ui.hub.preview', { name: title })} loading="lazy" />
-        <span className="hub-card__num">{entry.short.toUpperCase()}</span>
-      </div>
-      <div className="hub-card__body">
-        <h2 className="hub-card__title">{title}</h2>
-        <p className="hub-card__tagline">{t(entry.taglineKey)}</p>
-        <div className="hub-card__foot">
-          <span
-            className={`hub-card__status is-${fallback ? 'fallback' : status}`}
-            title={fallback ? t('ui.hub.status.fallbackHint') : undefined}
-            data-status={status}
-          >
-            {t(`ui.hub.status.${fallback ? 'fallback' : status}`)}
-          </span>
-          <button
-            type="button"
-            className="hub-btn hub-btn--play"
-            onClick={props.onPlay}
-            aria-label={t('ui.hub.playNamed', { name: title })}
-            data-play-skin={entry.id}
-          >
-            {t('ui.hub.play')}
-          </button>
-        </div>
-      </div>
-    </article>
-  );
+function preview(preset: AtmospherePreset) {
+  const shot = shots.includes(preset) ? preset : DEFAULT_SKIN;
+  return shots.includes(shot) ? `/hub/${shot}.jpg` : '/assets/art/panels/panel-prologue-01.webp';
 }
 
-export function Hub(props: HubProps) {
-  const t = hubT(props.lang);
+export function Hub({ lang, credits, onLang, onCredits, onPlay }: HubProps) {
+  const t = hubT(lang);
   const [cp, setCp] = useState<CheckpointId>('start');
-  const [status, setStatus] = useState<Record<string, Status>>({});
+  const [preset, setPreset] = useState<AtmospherePreset>(DEFAULT_PRESET);
   const creditsBtn = useRef<HTMLButtonElement>(null);
-  const wasCredits = useRef(props.credits);
-  const onCredits = useRef(props.onCredits);
-  onCredits.current = props.onCredits;
+  const wasCredits = useRef(credits);
 
   useEffect(() => {
-    document.documentElement.lang = props.lang;
-    document.title = `LUPRODO — ${t('ui.hub.subtitle')}`;
-  }, [props.lang, t]);
+    document.documentElement.lang = lang;
+    document.title = t('ui.hub.title');
+  }, [lang, t]);
 
-  // «Авторы» закрылись — фокус обратно на кнопку; Esc закрывает экран «Авторы».
   useEffect(() => {
-    if (wasCredits.current && !props.credits) creditsBtn.current?.focus();
-    wasCredits.current = props.credits;
-    if (!props.credits) return;
+    if (wasCredits.current && !credits) creditsBtn.current?.focus();
+    wasCredits.current = credits;
+    if (!credits) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCredits.current(false);
+      if (e.key === 'Escape') onCredits(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [props.credits]);
-
-  useEffect(() => {
-    let live = true;
-    for (const s of SKINS)
-      void probeSkin(s.id).then((st) => {
-        if (live) setStatus((m) => ({ ...m, [s.id]: st }));
-      });
-    return () => {
-      live = false;
-    };
-  }, []);
+  }, [credits, onCredits]);
 
   return (
-    <div className="hub" data-hub>
-      <header className="hub-bar">
-        <div className="hub-brand">
-          <h1 className="hub-brand__name">{t('ui.hub.title')}</h1>
-          <span className="hub-brand__sub">{t('ui.hub.subtitle')}</span>
-        </div>
-        <nav className="hub-bar__nav">
-          <button type="button" className="hub-btn hub-btn--play" onClick={props.onCompare} data-compare-btn>
-            {t('ui.hub.compare')}
-          </button>
-          <a className="hub-link" href={`?gallery=1&lang=${props.lang}`}>
-            {t('ui.hub.gallery')}
-          </a>
-          <button
-            type="button"
-            ref={creditsBtn}
-            className={`hub-btn ${props.credits ? 'is-on' : ''}`}
-            aria-pressed={props.credits}
-            onClick={() => props.onCredits(!props.credits)}
-            data-credits-btn
-          >
-            {t('ui.hub.credits')}
-          </button>
-          <fieldset className="hub-seg" aria-label={t('ui.hub.lang')}>
-            {(['ru', 'en'] as const).map((l) => (
-              <button
-                key={l}
-                type="button"
-                className={l === props.lang ? 'is-on' : ''}
-                aria-pressed={l === props.lang}
-                onClick={() => props.onLang(l)}
-                data-lang-btn={l}
-              >
-                {l.toUpperCase()}
-              </button>
-            ))}
-          </fieldset>
-        </nav>
-      </header>
-
-      {props.credits ? (
-        <main className="hub-main">
-          <Credits t={t} onBack={() => props.onCredits(false)} />
+    <div className={`hub hub--${preset}`} data-hub>
+      <nav className="hub-bar">
+        <a className="hub-link" href={`?gallery=1&lang=${lang}`}>
+          <Glyph name="book" /> {t('ui.hub.gallery')}
+        </a>
+        <fieldset className="hub-seg" aria-label={t('ui.hub.lang')}>
+          {(['ru', 'en'] as const).map((l) => (
+            <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
+              {l.toUpperCase()}
+            </button>
+          ))}
+        </fieldset>
+      </nav>
+      {credits ? (
+        <main className="hub-credits">
+          <Credits t={t} onBack={() => onCredits(false)} />
         </main>
       ) : (
         <main className="hub-main">
-          <div className="hub-intro">
-            <p className="hub-lead">{t('ui.hub.lead')}</p>
+          <section className="hub-menu" aria-labelledby="hub-title">
+            <div className="hub-crest" aria-hidden>
+              <Glyph name="d20" />
+            </div>
+            <h1 id="hub-title">{t('ui.hub.title')}</h1>
+            <p className="hub-sub">{t('ui.hub.subtitle')}</p>
+            <div className="hub-actions">
+              <button type="button" className="hub-btn hub-new" onClick={() => onPlay(preset, cp)} data-menu-new>
+                <Glyph name="book" /> {t('ui.hub.new')}
+              </button>
+              <button type="button" className="hub-btn" data-menu-continue disabled aria-describedby="hub-saves">
+                <Glyph name="lock" /> {t('ui.hub.continue')}
+              </button>
+              <small id="hub-saves">{t('ui.hub.saves')}</small>
+              <button type="button" className="hub-btn" onClick={() => onPlay(preset, 'combat')} data-menu-battle>
+                <Glyph name="sword" /> {t('ui.hub.battle')}
+              </button>
+              <button
+                type="button"
+                className="hub-btn"
+                ref={creditsBtn}
+                onClick={() => onCredits(true)}
+                data-credits-btn
+              >
+                <Glyph name="scroll" /> {t('ui.hub.credits')}
+              </button>
+            </div>
+          </section>
+          <section className="hub-world" aria-labelledby="hub-atmosphere">
+            <img className="hub-shot" src={preview(preset)} alt={t(`ui.hub.${preset}`)} />
+            <h2 id="hub-atmosphere">{t('ui.hub.atmosphere')}</h2>
+            <div className="hub-picks">
+              {PRESETS.map((p) => (
+                <button
+                  type="button"
+                  key={p}
+                  data-preset-pick={p}
+                  aria-pressed={preset === p}
+                  onClick={() => setPreset(p)}
+                >
+                  <span aria-hidden>{p === 'sakura' ? '☀' : '☾'}</span>
+                  {t(`ui.hub.${p}`)}
+                </button>
+              ))}
+            </div>
             <label className="hub-cp">
-              <span>{t('ui.hub.startAt')}</span>
+              {t('ui.hub.startAt')}
               <select value={cp} onChange={(e) => setCp(e.target.value as CheckpointId)} data-cp-select>
                 {CHECKPOINT_IDS.map((id) => (
                   <option key={id} value={id}>
@@ -163,18 +118,7 @@ export function Hub(props: HubProps) {
                 ))}
               </select>
             </label>
-          </div>
-          <div className="hub-grid">
-            {SKINS.map((s) => (
-              <Card
-                key={s.id}
-                entry={s}
-                t={t}
-                status={status[s.id] ?? 'loading'}
-                onPlay={() => props.onPlay(s.id, cp)}
-              />
-            ))}
-          </div>
+          </section>
         </main>
       )}
     </div>
