@@ -1,32 +1,14 @@
 {
+ "version": 1,
+ "base": "\"file\" paths are relative to apps/web/public/assets/art/; standees are webp with alpha (background removed)",
  "portraits/painted": [
   {
    "key": "kairen-irsan",
    "file": "portraits/painted/kairen-irsan.webp"
   },
   {
-   "key": "corvin-gast",
-   "file": "portraits/painted/corvin-gast.webp"
-  },
-  {
-   "key": "bandit",
-   "file": "portraits/painted/bandit.webp"
-  },
-  {
-   "key": "wolf",
-   "file": "portraits/painted/wolf.webp"
-  },
-  {
-   "key": "horven-dol",
-   "file": "portraits/painted/horven-dol.webp"
-  },
-  {
-   "key": "lissa-magpie",
-   "file": "portraits/painted/lissa-magpie.webp"
-  },
-  {
-   "key": "skeleton",
-   "file": "portraits/painted/skeleton.webp"
+   "key": "ilvera-tess",
+   "file": "portraits/painted/ilvera-tess.webp"
   },
   {
    "key": "tamir-vale",
@@ -37,34 +19,54 @@
    "file": "portraits/painted/pim-okar.webp"
   },
   {
-   "key": "ilvera-tess",
-   "file": "portraits/painted/ilvera-tess.webp"
+   "key": "horven-dol",
+   "file": "portraits/painted/horven-dol.webp"
+  },
+  {
+   "key": "corvin-gast",
+   "file": "portraits/painted/corvin-gast.webp"
+  },
+  {
+   "key": "lissa-magpie",
+   "file": "portraits/painted/lissa-magpie.webp"
+  },
+  {
+   "key": "bandit",
+   "file": "portraits/painted/bandit.webp"
+  },
+  {
+   "key": "skeleton",
+   "file": "portraits/painted/skeleton.webp"
+  },
+  {
+   "key": "wolf",
+   "file": "portraits/painted/wolf.webp"
   }
  ],
  "portraits/manhwa": [
   {
-   "key": "corvin-gast",
-   "file": "portraits/manhwa/corvin-gast.webp"
-  },
-  {
-   "key": "wolf",
-   "file": "portraits/manhwa/wolf.webp"
-  },
-  {
-   "key": "pim-okar",
-   "file": "portraits/manhwa/pim-okar.webp"
-  },
-  {
    "key": "kairen-irsan",
    "file": "portraits/manhwa/kairen-irsan.webp"
+  },
+  {
+   "key": "ilvera-tess",
+   "file": "portraits/manhwa/ilvera-tess.webp"
   },
   {
    "key": "tamir-vale",
    "file": "portraits/manhwa/tamir-vale.webp"
   },
   {
+   "key": "pim-okar",
+   "file": "portraits/manhwa/pim-okar.webp"
+  },
+  {
    "key": "horven-dol",
    "file": "portraits/manhwa/horven-dol.webp"
+  },
+  {
+   "key": "corvin-gast",
+   "file": "portraits/manhwa/corvin-gast.webp"
   },
   {
    "key": "lissa-magpie",
@@ -79,14 +81,14 @@
    "file": "portraits/manhwa/skeleton.webp"
   },
   {
-   "key": "ilvera-tess",
-   "file": "portraits/manhwa/ilvera-tess.webp"
+   "key": "wolf",
+   "file": "portraits/manhwa/wolf.webp"
   }
  ],
  "standees": [
   {
-   "key": "pim-okar",
-   "file": "standees/pim-okar.webp"
+   "key": "kairen-irsan",
+   "file": "standees/kairen-irsan.webp"
   },
   {
    "key": "ilvera-tess",
@@ -97,20 +99,20 @@
    "file": "standees/tamir-vale.webp"
   },
   {
-   "key": "corvin-gast",
-   "file": "standees/corvin-gast.webp"
+   "key": "pim-okar",
+   "file": "standees/pim-okar.webp"
   },
   {
-   "key": "bandit",
-   "file": "standees/bandit.webp"
+   "key": "corvin-gast",
+   "file": "standees/corvin-gast.webp"
   },
   {
    "key": "lissa-magpie",
    "file": "standees/lissa-magpie.webp"
   },
   {
-   "key": "kairen-irsan",
-   "file": "standees/kairen-irsan.webp"
+   "key": "bandit",
+   "file": "standees/bandit.webp"
   },
   {
    "key": "skeleton",
@@ -135,16 +137,16 @@
    "file": "panels/panel-prologue-03.webp"
   },
   {
+   "key": "panel-prologue-04",
+   "file": "panels/panel-prologue-04.webp"
+  },
+  {
    "key": "panel-prologue-05",
    "file": "panels/panel-prologue-05.webp"
   },
   {
    "key": "panel-prologue-06",
    "file": "panels/panel-prologue-06.webp"
-  },
-  {
-   "key": "panel-prologue-04",
-   "file": "panels/panel-prologue-04.webp"
   }
  ],
  "icons": [

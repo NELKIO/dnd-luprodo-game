@@ -1,6 +1,6 @@
 # Атрибуция сторонних ассетов
 
-Все ассеты — CC0 1.0 (Public Domain; атрибуция не обязательна, но ведётся), кроме волка CoinCoin — CC-BY 4.0 (кредит в титрах игры обязателен). Тексты лицензий (проверены на страницах паков 2026-12-18) — в `assets/LICENSES/<пак>.txt`.
+Сторонние ассеты из таблицы ниже — CC0 1.0 (Public Domain; атрибуция не обязательна, но ведётся), кроме волка CoinCoin — CC-BY 4.0 (кредит в титрах игры обязателен). ИИ-арт проекта — отдельный раздел внизу (CC0 1.0). Тексты лицензий (проверены на страницах паков 2026-12-18) — в `assets/LICENSES/<пак>.txt`.
 Колонка «Файлы» — маски путей относительно `apps/web/public/assets/`; `tools/assets/catalog.ts` падает, если рантайм-файл не подходит ни под одну маску.
 Исходные архивы лежат в `assets/vendor/` (в git не входят), рецепт загрузки — `tools/assets/fetch_packs.sh`.
 
@@ -35,6 +35,10 @@
 
 - [Animated] Wolf — CoinCoin — CC-BY-4.0 — https://opengameart.org/content/animated-wolf
 
-## AI-generated art (project-owned)
+## AI-generated art (ИИ-арт проекта)
 
-AI-generated art (project-owned), see assets/src/ai/prompts/.
+- Лицензия: CC0 1.0 Universal — проект посвящает ИИ-арт общественному достоянию в той мере, в какой на него вообще существуют какие-либо права.
+- Файлы: `art/portraits/**`, `art/standees/**`, `art/panels/**`, `art/icons/**`, `art/index.json` (относительно `apps/web/public/assets/`); исходники — `assets/src/ai/generated/` (в git не входят).
+- Генераторы: Google Gemini (веб-приложение, генерация изображений) и agy-pool hydro. Дата генерации: 2026-12-18.
+- Происхождение каждого изображения (промпт, инструмент, модель, число попыток, дата, sha256 исходника): `assets/src/ai/prompts/accepted.json`; воспроизведение — `tools/ai/README.md`.
+- Условия использования выходных данных у провайдеров (Google Gemini, agy) владельцу ещё предстоит подтвердить; до этого статус остаётся предварительным.

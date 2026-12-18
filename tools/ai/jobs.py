@@ -47,6 +47,7 @@ for g in range(0,len(ic),4):
     desc=' '.join(f"{pos[k]} cell: {c[2].split('. ',1)[1].rsplit('. '+NEG,1)[0]}." for k,c in enumerate(ch))
     GRIDS.append((f'grid-{g//4+1:02d}',[c[1] for c in ch],f"A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: "+IC.replace('Square 1:1 game icon, ','').strip()+f" Cells: {desc} {NEG}"))
 out=os.path.join(ROOT,'assets/src/ai/prompts/queue.json')
-json.dump([{'dir':d,'name':n,'prompt':p} for d,n,p in jobs],open(out,'w'),ensure_ascii=False,indent=1)
-json.dump([{'dir':'icons_grid','name':n,'icons':ic_,'prompt':p} for n,ic_,p in GRIDS],open(out.replace('queue','grids'),'w'),ensure_ascii=False,indent=1)
+from common import dump_json
+dump_json(out,[{'dir':d,'name':n,'prompt':p} for d,n,p in jobs])
+dump_json(out.replace('queue','grids'),[{'dir':'icons_grid','name':n,'icons':ic_,'prompt':p} for n,ic_,p in GRIDS])
 print(len(jobs),'jobs ->',out)

@@ -2,179 +2,215 @@
   runtime: icons/icon-attack-sword.webp
   tool: gemini-web
   attempts: 1
+  sha256: 693f6cd750cfb436104b9044292011dd98fe308b9ab3d83a62b700550d7580a6
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a steel longsword blade slash with a pale curved light trail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-second-wind.png
   runtime: icons/icon-second-wind.webp
   tool: gemini-web
   attempts: 1
+  sha256: a1d8f93d4713b83b6ffac6f34b3fed69227bc1557ae9aa599d2d9bf7e2ae8bfd
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a swirl of warm green-gold wind spiraling around a glowing heart-shaped breath. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-action-surge.png
   runtime: icons/icon-action-surge.webp
   tool: gemini-web
   attempts: 1
+  sha256: 3d908a0da5d6842a15cc5062f413413fd5818e37b80102a5680fead7e2dc2259
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a burst of golden lightning bolts radiating from a bright core. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-trip-attack.png
   runtime: icons/icon-trip-attack.webp
   tool: gemini-web
   attempts: 1
+  sha256: e92f22967dce7e00eaefefc96f52ed489186d6470fd30c62d14ef59ad5c0531b
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a sweeping low arc of a sword blade cutting through dust and broken ground. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-precision-attack.png
   runtime: icons/icon-precision-attack.webp
   tool: gemini-web
   attempts: 1
+  sha256: e7e66540512a64b79da3867212a7f072e06b4da337fd858f96fb1673675b3697
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a sword tip aimed at a small glowing red target point with fine crosshair rings. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-riposte.png
   runtime: icons/icon-riposte.webp
   tool: gemini-web
   attempts: 1
+  sha256: 92c5e7ab91d1d82192ebc96ab339a56ab642e9e9928c4a2927a347f995f374c0
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. two crossed swords with a bright spark at the crossing and a counter-thrust streak. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-sneak-attack.png
   runtime: icons/icon-sneak-attack.webp
   tool: gemini-web
   attempts: 1
+  sha256: 0d49ce75a5b47eb50b9216d922dd3f8173182d659c50cfd250a880b508287f0b
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a dagger emerging from black shadow with a red glow on its edge. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-cunning-action.png
   runtime: icons/icon-cunning-action.webp
   tool: gemini-web
   attempts: 1
+  sha256: 816fddcb6382f33cb878875481a9823e267bf742eb909d17e3d4dff0912a384f
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a swirl of dark smoke with a pair of glowing boot-print dashes and a faint feathery trail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-steady-aim.png
   runtime: icons/icon-steady-aim.webp
   tool: gemini-web
   attempts: 1
+  sha256: 376b59b6a45ae2bcb39200774bf107bf689e6b266fa52f411eaba8d550e8a1ec
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a drawn bow with a nocked arrow and a glowing ring sight in front of the arrow tip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-healing-word.png
   runtime: icons/icon-healing-word.webp
   tool: gemini-web
   attempts: 1
+  sha256: f69af34a327a4c026dda680dd2a2cef430fbad580169cfe0051e14e39c51ab53
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. concentric rings of soft golden sound waves with healing sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-cure-wounds.png
   runtime: icons/icon-cure-wounds.webp
   tool: gemini-web
   attempts: 1
+  sha256: 8371a0fd17dee1dccae53429532bef60145282c9bbfd4ada36e83fb3f2d50227
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a warm golden-green healing light burst with small cross-shaped sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-bless.png
   runtime: icons/icon-bless.webp
   tool: gemini-web
   attempts: 1
+  sha256: fbc8359aed354f0b2b7f00b74a0b4822a97b3b2574be4231cb0956031f35c953
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a radiant golden halo ring with light rays. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-guiding-bolt.png
   runtime: icons/icon-guiding-bolt.webp
   tool: gemini-web
   attempts: 1
+  sha256: 7729bd9bc3afee8d5b526998c838aa7ef5c308a4c11b33d7fbd4e13deb321a85
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a white-gold radiant bolt streaking diagonally like a comet with a long tail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-spiritual-weapon.png
   runtime: icons/icon-spiritual-weapon.webp
   tool: gemini-web
   attempts: 1
+  sha256: 9163451ac8c7dc1507812ab763dd9780b7d902bd4b924c402783c9d7eb1f27a6
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a spectral glowing blue-white floating mace made of light. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-sacred-flame.png
   runtime: icons/icon-sacred-flame.webp
   tool: gemini-web
   attempts: 1
+  sha256: cd27af9cd1948dd83ef04a5e3f3e1b46df1e4fd29cca7fe3d61c2e652586d0a2
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a white-gold flame column descending from above with sparks. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-fire-bolt.png
   runtime: icons/icon-fire-bolt.webp
   tool: gemini-web
   attempts: 1
+  sha256: b721bedc5f70ab1d3081ac1aede15fde4dc5425fc528dc2571244231c6480e26
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a compact orange fireball with a flame tail flying diagonally. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-ray-of-frost.png
   runtime: icons/icon-ray-of-frost.webp
   tool: gemini-web
   attempts: 1
+  sha256: 0cdf35b4d94498ab445bb14bc4682e772827a7fac208bb331e48a003bddf18f9
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a pale blue beam of frost with ice crystals. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-magic-missile.png
   runtime: icons/icon-magic-missile.webp
   tool: gemini-web
   attempts: 1
+  sha256: 69acfa3bc066b58e29a6429824c1f4699b9c90120accaeb63dbafc0fce49f1be
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. three glowing violet-blue darts of force with comet trails. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-burning-hands.png
   runtime: icons/icon-burning-hands.webp
   tool: gemini-web
   attempts: 1
+  sha256: 0e17231b2e097ca6285708b18cd9b2ce004b8f1f42bf0a7caa25a9ca11e28285
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a fan of orange flames spreading from a point at the bottom. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-grease.png
   runtime: icons/icon-grease.webp
   tool: gemini-web
   attempts: 1
+  sha256: 91f3fb86c0557b2f05d895c90d735bebbfb6d6b70baca19f107fa40c72bf10cd
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a shiny black oily puddle with rainbow sheen and a few drips. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-shield-spell.png
   runtime: icons/icon-shield-spell.webp
   tool: gemini-web
   attempts: 1
+  sha256: dfc9b74e222d53431363c37aa38b9aafd630d69bc97a7011fca08a9e549b2c15
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a translucent blue magical shield barrier glowing with runes. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-scorching-ray.png
   runtime: icons/icon-scorching-ray.webp
   tool: gemini-web
   attempts: 1
+  sha256: 4c1a4e2c9fd59c9471e0d5ea976ed4b06fb714a4c5e6b639d9524a32903f848d
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. three fiery orange rays of heat converging into a bright point. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-misty-step.png
   runtime: icons/icon-misty-step.webp
   tool: gemini-web
   attempts: 1
+  sha256: 611f4e254c9d6762dd065472bb40a8be1595496185c10a271ce0503b18ac3317
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a swirl of silvery blue mist dissolving into sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-dash.png
   runtime: icons/icon-dash.webp
   tool: gemini-web
   attempts: 1
+  sha256: ccc1c3fcbb7fae1c63382b7a8d25ad33ec7f71816bcd58c5a84affa7ae0990a9
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a winged boot-shaped streak of speed lines and dust clouds. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-longsword.png
   runtime: icons/icon-longsword.webp
   tool: gemini-web
   attempts: 1
+  sha256: a3bec47d9335bbbd7baacfc0cc3f4f89eb3fdbf13c400e39120a5939293b14e0
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a steel longsword with brass crossguard, pointing diagonally. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-shortsword.png
   runtime: icons/icon-shortsword.webp
   tool: gemini-web
   attempts: 1
+  sha256: b58c5bb8f119a0c8553a2526451faef5253253c9d08fc3eb19a6feef6b7858ee
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a steel short sword with leather grip, pointing diagonally. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-mace.png
   runtime: icons/icon-mace.webp
   tool: gemini-web
   attempts: 1
+  sha256: 75d9b3a178d3d010e14707cd99cd0046b3a0d418ded5d1cca209a21bafae4532
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. an iron flanged mace with wooden handle. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-shortbow.png
   runtime: icons/icon-shortbow.webp
   tool: gemini-web
   attempts: 1
+  sha256: f61e29351756bdfd005006de8bb2fb8b066fac24ae33f674ceef081ad00ded8f
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a wooden short bow with string. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-staff.png
   runtime: icons/icon-staff.webp
   tool: gemini-web
   attempts: 1
+  sha256: 1edf34b7fb6ba4b71755ef1b35bdf42328da6ef49f08d0471558349a54b711b7
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a wooden staff topped with a brass astrolabe. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-shield.png
   runtime: icons/icon-shield.webp
   tool: gemini-web
   attempts: 1
+  sha256: 3acf5418da3698942f1f39e22f5cce06835cd8ea820bea0118bef6fd3604238d
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a round wooden shield with iron rim. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-mentor-shield.png
   runtime: icons/icon-mentor-shield.webp
   tool: gemini-web
   attempts: 1
+  sha256: e6b374ef18b0adae60b8c93c0641efb8de0ae0d7662e852eaf385e38861ad3d4
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a round shield with a silver bell crossed out crest, aged, blue and white. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-ring.png
   runtime: icons/icon-ring.webp
   tool: gemini-web
   attempts: 1
+  sha256: 949455b72650feececde1c60b940861c9516399644ed7ab502d3e2f534a2ec6a
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a gold ring with a small blue gem. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-potion-healing.png
   runtime: icons/icon-potion-healing.webp
   tool: gemini-web
   attempts: 1
+  sha256: f4e5dd235dd07a6d8217df0900a79d0fad80ae6e078a44d17b86fa42a81d2bed
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a glass flask of glowing red healing potion with cork. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-key.png
   runtime: icons/icon-key.webp
   tool: gemini-web
   attempts: 1
+  sha256: ef5654d5bf04c407ee3ec818588b5244f6062bfd643be680d764f99182693116
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. an old iron key with brass tint. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-scroll.png
   runtime: icons/icon-scroll.webp
   tool: gemini-web
   attempts: 1
+  sha256: 308836a3be7c12dae6af28ebc27fb421595b65293ff231fe89be90cbfec02a46
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a rolled parchment scroll with a red wax seal. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: icon-pouch.png
   runtime: icons/icon-pouch.webp
   tool: gemini-web
   attempts: 1
+  sha256: 9fec02b0dfb5dd1c4bd8e6cba26cdd06ef10b3f8d8af66b98fbf557dfa99733b
   prompt: "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a leather coin pouch with coins spilling. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."

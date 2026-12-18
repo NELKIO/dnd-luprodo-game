@@ -25,3 +25,4 @@ assets/src/ai/generated/
 
 # SDD scratch workspaces
 .superpowers/
+__pycache__/

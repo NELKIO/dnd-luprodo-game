@@ -1,50 +1,60 @@
-- file: corvin-gast.png
-  runtime: portraits/manhwa/corvin-gast.webp
-  tool: agy-hydro
-  attempts: 1
-  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: wolf.png
-  runtime: portraits/manhwa/wolf.webp
-  tool: agy-hydro
-  attempts: 1
-  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: pim-okar.png
-  runtime: portraits/manhwa/pim-okar.webp
-  tool: gemini-web
-  attempts: 1
-  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: kairen-irsan.png
   runtime: portraits/manhwa/kairen-irsan.webp
   tool: gemini-web
   attempts: 1
+  sha256: 7ebe86aec58d8eddf9f654ed18fe0fab814af031ed3574c5f6b395d56f684121
   prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Kairen Irsan: human man 18, shoulder-length silver-white hair, grey eyes, pale, thin features; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a dark-navy house doublet with silver embroidery worn on top, white neck cravat with crest brooch. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: ilvera-tess.png
+  runtime: portraits/manhwa/ilvera-tess.webp
+  tool: gemini-web
+  attempts: 2
+  sha256: 5ea13ca3b59961290428d5c2cd4cdfecd194e525c0edeb4c425c9fa7eb47e41f
+  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: tamir-vale.png
   runtime: portraits/manhwa/tamir-vale.webp
   tool: gemini-web
   attempts: 2
+  sha256: 7f8a744e3cef5a6dddcf069a0e5e7facef7ef365aa8e0652e51a39696167fc20
   prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Tamir Vale: human man 20, tan skin, short cropped hair, broad shoulders, kind brown eyes, a long pale diagonal scar across the chin and jawline, drawn as a bold light line, clearly visible at a glance; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a white chapel mantle with a blue wave on top, shell rosary. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: pim-okar.png
+  runtime: portraits/manhwa/pim-okar.webp
+  tool: gemini-web
+  attempts: 1
+  sha256: 937d20b80f09e859e727185e59b394f92483a2c1b6edc09aedfefdb20ac73c3a
+  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: horven-dol.png
   runtime: portraits/manhwa/horven-dol.webp
   tool: gemini-web
   attempts: 1
+  sha256: 309a99a99dc4bfd86d2d75e66d47465829ff8d0b7bee0dd726b969147d303604
   prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Magister Horven Dol: dwarf over 60, grey beard in two braids, eyepatch over one eye, heavy cloak, flask at belt; veteran duelist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: corvin-gast.png
+  runtime: portraits/manhwa/corvin-gast.webp
+  tool: agy-hydro
+  attempts: 1
+  sha256: d3671b19a18cc10f5a03f2ffb9f832a5f0deae79b9c5e264297493396905122b
+  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: lissa-magpie.png
   runtime: portraits/manhwa/lissa-magpie.webp
   tool: gemini-web
   attempts: 1
+  sha256: 0343aff9a21c7c74637eda5708253ad3c70e0f4fae0295cd05510e9a4b376b6c
   prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Lissa Magpie: thin scout woman, hood, feathers in hair, long bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: bandit.png
   runtime: portraits/manhwa/bandit.webp
   tool: gemini-web
   attempts: 1
+  sha256: 11639236511fb64d0fcf4f2208df7ac8be9993b8112e3e96bc146f0ca6a714a6
   prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Bandit: ragged grey-black uniform (torn Lower Court uniform), cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: skeleton.png
   runtime: portraits/manhwa/skeleton.webp
   tool: gemini-web
   attempts: 1
+  sha256: 2231ed8f653eea2f2bf261e4722bab80345a572a5b5ca00f76a9f9dbf2efa3a4
   prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Skeleton guard: yellowed bones, rusty helmet and rusty bracers. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: ilvera-tess.png
-  runtime: portraits/manhwa/ilvera-tess.webp
-  tool: gemini-web
-  attempts: 2
-  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: wolf.png
+  runtime: portraits/manhwa/wolf.webp
+  tool: agy-hydro
+  attempts: 1
+  sha256: 44d2d4a70d5fb28452dcda2dc19c4e227edd01397a3a77f89a784bba1ea0b60e
+  prompt: "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."

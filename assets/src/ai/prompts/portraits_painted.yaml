@@ -2,49 +2,59 @@
   runtime: portraits/painted/kairen-irsan.webp
   tool: agy-hydro
   attempts: 1
+  sha256: bc4c565306af449be29bd3afe4ada6a38efe368a7a4be608f99392d0826b9c8f
   prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions. Kairen Irsan: human man 18, shoulder-length silver-white hair, grey eyes, pale, thin features; dark navy doublet with silver embroidery over grey uniform, white neck cravat with crest brooch. Warm low evening light. No text, no watermark, no logo, no extra fingers, no modern items, no frame."
-- file: corvin-gast.png
-  runtime: portraits/painted/corvin-gast.webp
-  tool: agy-hydro
-  attempts: 1
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: bandit.png
-  runtime: portraits/painted/bandit.webp
-  tool: agy-hydro
-  attempts: 1
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Bandit: ragged grey-black uniform, cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: wolf.png
-  runtime: portraits/painted/wolf.webp
-  tool: agy-hydro
-  attempts: 1
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: horven-dol.png
-  runtime: portraits/painted/horven-dol.webp
+- file: ilvera-tess.png
+  runtime: portraits/painted/ilvera-tess.webp
   tool: gemini-web
-  attempts: 1
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Magister Horven Dol: dwarf over 60, grey beard in two braids, eyepatch over one eye, heavy cloak, flask at belt; veteran duelist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: lissa-magpie.png
-  runtime: portraits/painted/lissa-magpie.webp
-  tool: gemini-web
-  attempts: 1
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Lissa Magpie: thin scout woman, hood, feathers in hair, long bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: skeleton.png
-  runtime: portraits/painted/skeleton.webp
-  tool: gemini-web
-  attempts: 1
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Skeleton guard: yellowed bones, rusty helmet and rusty bracers. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+  attempts: 2
+  sha256: cc244f0edea11658530fe3b9e7a7c902d736f8f54c9033bda2faabdf0c26e980
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: tamir-vale.png
   runtime: portraits/painted/tamir-vale.webp
   tool: gemini-web
   attempts: 2
+  sha256: b4d595889bb9ae6d4f2671f1486ab07f386ce20a98685a310211abfcce3d1207
   prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Tamir Vale: human man 20, tan skin, short cropped hair, broad shoulders, kind brown eyes, a long pale diagonal scar across the chin and jawline, drawn as a bold light line, clearly visible at a glance; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a white chapel mantle with a blue wave on top, shell rosary. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: pim-okar.png
   runtime: portraits/painted/pim-okar.webp
   tool: gemini-web
   attempts: 2
+  sha256: a163a065ce30ba9544118e5361490f2fa86eaa57e979c1c8481cfd5fd6c9937d
   prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
-- file: ilvera-tess.png
-  runtime: portraits/painted/ilvera-tess.webp
+- file: horven-dol.png
+  runtime: portraits/painted/horven-dol.webp
   tool: gemini-web
-  attempts: 2
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+  attempts: 1
+  sha256: ec71be15811b0d2609da63832e5931960f8c54bdd2874212bd4ff7574e9dc2be
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Magister Horven Dol: dwarf over 60, grey beard in two braids, eyepatch over one eye, heavy cloak, flask at belt; veteran duelist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: corvin-gast.png
+  runtime: portraits/painted/corvin-gast.webp
+  tool: agy-hydro
+  attempts: 1
+  sha256: 11e999044308be51a75a99ee86c3ca2985c4341ec830bb3ef741df7d74761cc0
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: lissa-magpie.png
+  runtime: portraits/painted/lissa-magpie.webp
+  tool: gemini-web
+  attempts: 1
+  sha256: d7acc293e2d2d6c3cf12c9f19ffde43c3548fb3cdc32620691d3904dd8062d4d
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Lissa Magpie: thin scout woman, hood, feathers in hair, long bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: bandit.png
+  runtime: portraits/painted/bandit.webp
+  tool: agy-hydro
+  attempts: 1
+  sha256: 6ec0fe640eea2c234b53e7beac8666a01cbfd6186aa71d08c7af8373b3c3c1b0
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Bandit: ragged grey-black uniform, cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: skeleton.png
+  runtime: portraits/painted/skeleton.webp
+  tool: gemini-web
+  attempts: 1
+  sha256: feec711603210b324cc3eaf4f701f02f268d9dacb7bc45a19e9ba292ffac86cc
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Skeleton guard: yellowed bones, rusty helmet and rusty bracers. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: wolf.png
+  runtime: portraits/painted/wolf.webp
+  tool: agy-hydro
+  attempts: 1
+  sha256: a7e48bc8750a893514da043cfc2607a5c364255ead1ce860c2d85b74bfbac5e6
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
