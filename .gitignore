@@ -22,3 +22,6 @@ assets/src/ai/generated/
 
 # сторонние ассеты: исходники паков (восстанавливаются tools/assets/fetch_packs.sh)
 /assets/vendor/
+
+# SDD scratch workspaces
+.superpowers/
