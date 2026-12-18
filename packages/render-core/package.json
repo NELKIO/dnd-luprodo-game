@@ -6,8 +6,9 @@
   "types": "src/index.ts",
   "dependencies": {
     "@luprodo/game": "workspace:*",
-    "three": "0.187.0",
-    "postprocessing": "6.39.6"
+    "@luprodo/rules": "workspace:*",
+    "postprocessing": "6.39.6",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@types/three": "0.187.0"
