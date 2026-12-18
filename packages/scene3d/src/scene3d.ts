@@ -466,8 +466,6 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   // ─── Кадр ────────────────────────────────────────────────────────────────
 
-  const UP_Y = new THREE.Vector3(0, 1, 0);
-  void UP_Y;
   function frame(dt: number) {
     if (disposed) return;
     // Композер рендерит несколько проходов; статистика — за весь кадр.
