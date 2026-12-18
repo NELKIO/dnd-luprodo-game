@@ -50,6 +50,45 @@ describe('queries.ac', () => {
     expect(queries.ac(state, 'hero', makeContent())).toBe(20);
   });
 
+  it('тяжёлый доспех не берёт и отрицательную Ловкость: кольчуга при Ловкости 8 = 16, со щитом 18', () => {
+    const content = makeContent();
+    const a = makeState([hero({ dex: 8, str: 14 })]);
+    equip(a, 'hero', 'body', 'chainMail');
+    expect(queries.ac(a, 'hero', content)).toBe(16);
+    equip(a, 'hero', 'offHand', 'shield');
+    expect(queries.ac(a, 'hero', content)).toBe(18);
+  });
+
+  it('средний доспех берёт отрицательную Ловкость: кольчужная рубаха при Ловкости 8 = 12', () => {
+    const state = makeState([hero({ dex: 8 })]);
+    equip(state, 'hero', 'body', 'chainShirt');
+    expect(queries.ac(state, 'hero', makeContent())).toBe(12);
+  });
+
+  it('явный maxDex: 0 — Ловкость не учитывается вовсе (ни плюс, ни минус)', () => {
+    const content = makeContent();
+    const low = makeState([hero({ dex: 8 })]);
+    equip(low, 'hero', 'body', 'splintNoDex');
+    expect(queries.ac(low, 'hero', content)).toBe(17);
+    const high = makeState([hero({ dex: 18 })]);
+    equip(high, 'hero', 'body', 'splintNoDex');
+    expect(queries.ac(high, 'hero', content)).toBe(17);
+  });
+
+  it('КД стат-блока монстра без доспеха — база (12), щит и прибавки сверху', () => {
+    const content = makeContent();
+    const state = makeState([
+      makeCreature('bandit', {
+        templateId: 'test.bandit',
+        classes: [],
+        abilities: { str: 11, dex: 12, con: 12, int: 10, wis: 10, cha: 10 },
+      }),
+    ]);
+    expect(queries.ac(state, 'bandit', content)).toBe(12); // 10 + Ловкость (+1) дало бы 11
+    equip(state, 'bandit', 'offHand', 'shield');
+    expect(queries.ac(state, 'bandit', content)).toBe(14);
+  });
+
   it('альтернативная формула (ac.formula) — берётся лучшая база, базы не складываются', () => {
     const state = makeState([hero({ dex: 14, con: 16 }, { features: ['test.unarmoredDefense'] })]);
     expect(queries.ac(state, 'hero', makeContent())).toBe(15); // 10 + 2 + 3 > 10 + 2

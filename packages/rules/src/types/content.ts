@@ -560,6 +560,11 @@ export interface CreatureTemplate extends Provenance {
   /** Показатель опасности монстра (1/8 = 0.125); задаёт бонус мастерства существ без классов. */
   cr?: number;
   xp?: number;
+  /**
+   * КД из стат-блока (естественная броня монстра). База КД, если на существе нет доспеха в слоте `body`;
+   * щит и прибавки `ac.add` идут сверху, поэтому значение — без надетого щита. `note` — «(кожаный доспех)».
+   */
+  ac?: { value: number; note?: LocKey };
   /** Максимум хитов; `dice` — формула из стат-блока (для отображения). */
   hp: { max: number; dice?: string };
   proficiencies: Creature['proficiencies'];
@@ -672,6 +677,8 @@ export interface ContentBundle {
   resources: Record<string, ResourceDef>;
   classes: Record<string, ClassDef>;
   subclasses: Record<string, SubclassDef>;
+  backgrounds: Record<string, BackgroundDef>;
+  species: Record<string, SpeciesDef>;
   items: Record<string, ItemDef>;
   /** Шаблоны существ (отряд, NPC, монстры). */
   creatures: Record<string, CreatureTemplate>;

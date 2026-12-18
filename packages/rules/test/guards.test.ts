@@ -59,6 +59,7 @@ describe('isGameState', () => {
     expect(Object.keys(b).sort()).toEqual(
       [
         'actions',
+        'backgrounds',
         'classes',
         'conditionDefs',
         'creatures',
@@ -73,6 +74,7 @@ describe('isGameState', () => {
         'resources',
         'scaleTables',
         'scenarios',
+        'species',
         'statuses',
         'subclasses',
       ].sort(),

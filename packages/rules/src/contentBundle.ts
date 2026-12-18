@@ -10,6 +10,8 @@ export function emptyContentBundle(): ContentBundle {
     resources: {},
     classes: {},
     subclasses: {},
+    backgrounds: {},
+    species: {},
     items: {},
     creatures: {},
     hazards: {},
