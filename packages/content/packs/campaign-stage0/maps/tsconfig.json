@@ -1,0 +1,12 @@
+{
+  "extends": "../../../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "lib": ["ES2023"],
+    "types": [],
+    "outDir": "../../../dist/packs/campaign-stage0/maps",
+    "tsBuildInfoFile": "../../../dist/packs/campaign-stage0/maps/.tsbuildinfo"
+  },
+  "include": ["*.ts"],
+  "references": [{ "path": "../../../../rules" }]
+}

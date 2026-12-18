@@ -1,0 +1,368 @@
+/**
+ * Контроллер ввода MockSession (контракты §5.2): режимы выбор/движение/таргетинг/диалог, оверлей, курсор,
+ * горячие клавиши. Скин передаёт сырые события (`pick = renderer.pick(x, y)`), UI — клики по хотбару и портретам.
+ */
+import type { Command, CommandResult, EntityId, GameEvent, GameState, Reason } from '@luprodo/rules';
+import { evaluateValue } from '@luprodo/rules';
+import type {
+  ActionChoice,
+  CursorKind,
+  HotbarVM,
+  HoverInfoVM,
+  InputController,
+  InputMode,
+  InputSnapshot,
+  KeyMods,
+  OverlayState,
+  PickResult,
+  PointerButton,
+  RecordedFixture,
+  UiIntent,
+} from '../types';
+import { actionReasons, type MockCtx } from './engine';
+import { type Analysis, analyze } from './intent';
+
+export interface InputDeps {
+  getState(): GameState;
+  ctx: MockCtx;
+  send(cmd: Command): CommandResult;
+  hotbar(actor: EntityId): HotbarVM;
+}
+
+export interface InputImpl extends InputController {
+  /** Пересчитать после изменения состояния (сессия вызывает после каждого пакета событий). */
+  sync(events?: readonly GameEvent[]): void;
+  /** Начальное состояние ввода (контрольная точка). */
+  reset(init?: RecordedFixture['input']): void;
+  /** Превью наведения (`vm.hoverInfo`). */
+  hoverInfo(): HoverInfoVM | null;
+  /** Послать намерение UI (сессия: окна контрольной точки). */
+  emit(intent: UiIntent): void;
+}
+
+const DIGITS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
+const SELECT: InputMode = { kind: 'select' };
+
+export function createInputController(deps: InputDeps): InputImpl {
+  const S = () => deps.getState();
+  let mode: InputMode = SELECT;
+  let selection: EntityId[] = [];
+  let hover: PickResult | undefined;
+  let showInteractables = false;
+  let analysis: Analysis = { hover: null, cursor: 'default', highlights: [], markers: [], rangeRings: [], click: [] };
+  let overlay: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
+  const listeners = new Set<(s: InputSnapshot) => void>();
+  const intents = new Set<(i: UiIntent) => void>();
+
+  const currentActor = (): EntityId | undefined => {
+    const s = S();
+    const turn = s.combat?.turn.actorId;
+    if (s.mode === 'combat' && turn && s.party.members.includes(turn) && s.entities[turn]?.controller !== 'ai')
+      return turn;
+    return selection[0] ?? s.party.leader;
+  };
+
+  const snapshot = (): InputSnapshot => {
+    const actor = currentActor();
+    return {
+      mode,
+      overlay,
+      cursor: analysis.cursor,
+      selection: [...selection],
+      ...(actor ? { actor } : {}),
+      ...(hover ? { hover: { ...hover } } : {}),
+      showInteractables,
+    };
+  };
+
+  const recompute = () => {
+    const s = S();
+    analysis = analyze({
+      s,
+      ctx: deps.ctx,
+      mode,
+      ...(currentActor() ? { actor: currentActor() as EntityId } : {}),
+      ...(hover ? { pick: hover } : {}),
+    });
+    const highlights = [...analysis.highlights];
+    if (showInteractables) {
+      for (const p of deps.ctx.map.def.props)
+        if (p.interact?.length && !highlights.some((h) => h.prop === p.id))
+          highlights.push({ prop: p.id, kind: 'interactable' });
+    }
+    overlay = {
+      selection: [...selection],
+      ...(hover && (hover.entity || hover.prop)
+        ? {
+            hovered: { ...(hover.entity ? { entity: hover.entity } : {}), ...(hover.prop ? { prop: hover.prop } : {}) },
+          }
+        : {}),
+      ...(analysis.path ? { path: analysis.path } : {}),
+      ...(analysis.aoe ? { aoe: analysis.aoe } : {}),
+      rangeRings: analysis.rangeRings,
+      highlights,
+      markers: analysis.markers,
+    };
+    const snap = snapshot();
+    for (const fn of [...listeners]) fn(snap);
+  };
+
+  const emit = (i: UiIntent) => {
+    for (const fn of [...intents]) fn(i);
+  };
+
+  const reject = (cmd: Command['t'], reasons: Reason[]) => emit({ t: 'rejected', cmd, reasons });
+
+  /** Команды клика по порядку; первая отклонённая останавливает цепочку. */
+  const run = (cmds: Command[]): boolean => {
+    for (const cmd of cmds) {
+      const r = deps.send(cmd);
+      if (!r.ok) {
+        reject(cmd.t, r.reasons);
+        return false;
+      }
+    }
+    return true;
+  };
+
+  const neededTargets = (choice: ActionChoice): number => {
+    const def = deps.ctx.content.actions[choice.action];
+    const t = def?.targeting;
+    if (!def || t?.type !== 'creature') return 1;
+    const s = S();
+    const actor = currentActor() ?? '';
+    let n =
+      t.count === undefined
+        ? 1
+        : evaluateValue(t.count, { state: s, content: deps.ctx.content, roles: { self: actor } });
+    const spell = def.spell;
+    const extra = spell?.upcast?.perSlotAbove.targets;
+    if (spell && typeof extra === 'number' && choice.slotLevel && choice.slotLevel > spell.level) {
+      n += extra * (choice.slotLevel - spell.level);
+    }
+    return Math.max(1, n);
+  };
+
+  const ctl: InputImpl = {
+    get mode() {
+      return mode;
+    },
+    get overlay() {
+      return overlay;
+    },
+    get cursor(): CursorKind {
+      return analysis.cursor;
+    },
+    get selection() {
+      return selection;
+    },
+    get actor() {
+      return currentActor();
+    },
+    get hover() {
+      return hover;
+    },
+    snapshot,
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    onIntent(fn) {
+      intents.add(fn);
+      return () => intents.delete(fn);
+    },
+    hoverInfo: () => analysis.hover,
+    emit,
+
+    pointerMove(pick) {
+      hover = { ...pick };
+      recompute();
+    },
+
+    pointerDown(pick, button: PointerButton, mods?: KeyMods) {
+      hover = { ...pick };
+      recompute();
+      if (mode.kind === 'dialogue') return;
+      if (button === 'right') {
+        if (mode.kind === 'targeting' && mode.picked.length > 0) mode = { ...mode, picked: mode.picked.slice(0, -1) };
+        else if (mode.kind !== 'select') mode = SELECT;
+        recompute();
+        return;
+      }
+      if (button !== 'left') return;
+      const a = analysis;
+      if (a.select) return ctl.select([a.select], { additive: !!(mods?.shift || mods?.ctrl) });
+      const actor = currentActor();
+      if (a.loot && actor) return emit({ t: 'toggleInventory', actor, container: a.loot });
+      if (a.addTarget && mode.kind === 'targeting') {
+        mode = { ...mode, picked: [...mode.picked, a.addTarget] };
+        recompute();
+        return;
+      }
+      if (a.click.length === 0) {
+        if (a.hover && !a.hover.valid) reject(mode.kind === 'targeting' ? 'useAction' : 'moveTo', a.hover.reasons);
+        return;
+      }
+      const wasTargeting = mode.kind !== 'select';
+      if (run(a.click) && wasTargeting) mode = SELECT;
+      recompute();
+    },
+
+    key(code, mods) {
+      const actor = currentActor();
+      const digit = DIGITS.indexOf(code);
+      if (digit >= 0) {
+        if (!actor) return;
+        const bar = deps.hotbar(actor);
+        const id = bar.quick[digit];
+        const slot = bar.tabs.flatMap((t) => t.slots).find((x) => x.id === id);
+        if (slot) ctl.beginAction(slot.choice, actor);
+        return;
+      }
+      switch (code) {
+        case 'Space':
+          return ctl.endTurn();
+        case 'Escape':
+          if (mode.kind === 'targeting' || mode.kind === 'move') return ctl.cancel();
+          return emit({ t: 'closeTop' });
+        case 'Tab':
+          showInteractables = !showInteractables;
+          return recompute();
+        case 'KeyC':
+          return actor ? emit({ t: 'toggleCharacterSheet', actor }) : undefined;
+        case 'KeyI':
+          return actor ? emit({ t: 'toggleInventory', actor }) : undefined;
+        case 'KeyG':
+          return ctl.toggleGroup(actor);
+        case 'F9':
+          return emit({ t: 'nextSkin' });
+        default:
+          void mods;
+      }
+    },
+
+    select(ids, opts) {
+      const s = S();
+      const valid = ids.filter((id) => s.party.members.includes(id));
+      if (valid.length === 0) return;
+      selection = opts?.additive ? [...selection, ...valid.filter((id) => !selection.includes(id))] : valid;
+      if (mode.kind === 'move' || (mode.kind === 'targeting' && !selection.includes(mode.actor))) mode = SELECT;
+      recompute();
+    },
+
+    beginAction(choice, actorId) {
+      const s = S();
+      const actor = actorId ?? currentActor();
+      const def = deps.ctx.content.actions[choice.action];
+      if (!actor || !def || mode.kind === 'dialogue') return;
+      const reasons = actionReasons(s, actor, def.id, deps.ctx.content, choice.slotLevel);
+      if (reasons.length > 0) return reject('useAction', reasons);
+      const t = def.targeting;
+      if (t.type === 'self' || (t.type === 'area' && t.origin === 'self' && t.shape === 'emanation')) {
+        run([
+          {
+            t: 'useAction',
+            actor,
+            action: def.id,
+            targets: {},
+            ...(choice.variant ? { variant: choice.variant } : {}),
+            ...(choice.slotLevel ? { slotLevel: choice.slotLevel } : {}),
+            ...(choice.itemId ? { itemId: choice.itemId } : {}),
+          },
+        ]);
+        mode = SELECT;
+        return recompute();
+      }
+      mode = {
+        kind: 'targeting',
+        actor,
+        choice: { ...choice },
+        targeting: t.type,
+        picked: [],
+        needed: neededTargets(choice),
+      };
+      recompute();
+    },
+
+    beginMove(actorId) {
+      const actor = actorId ?? currentActor();
+      if (!actor || mode.kind === 'dialogue') return;
+      mode = { kind: 'move', actor };
+      recompute();
+    },
+
+    cancel() {
+      if (mode.kind === 'dialogue') return;
+      mode = SELECT;
+      recompute();
+    },
+
+    endTurn() {
+      const s = S();
+      const actor = currentActor();
+      if (!actor) return;
+      if (s.mode !== 'combat') return reject('endTurn', [{ code: 'notInCombat' }]);
+      if (s.combat?.turn.actorId !== actor) return reject('endTurn', [{ code: 'notYourTurn' }]);
+      mode = SELECT;
+      run([{ t: 'endTurn', actor }]);
+      recompute();
+    },
+
+    toggleGroup(actorId) {
+      const s = S();
+      const actor = actorId ?? currentActor();
+      if (!actor || !s.party.members.includes(actor)) return;
+      const groups = s.party.groups.map((g) => [...g]);
+      const mine = groups.find((g) => g.includes(actor));
+      let next: EntityId[][];
+      if (mine && mine.length > 1)
+        next = [...groups.map((g) => g.filter((x) => x !== actor)).filter((g) => g.length > 0), [actor]];
+      else {
+        const rest = groups.filter((g) => !g.includes(actor));
+        const target = rest.find((g) => g.includes(s.party.leader)) ?? rest[0];
+        if (!target) return;
+        target.push(actor);
+        next = rest;
+      }
+      run([{ t: 'setGroups', groups: next }]);
+    },
+
+    sync(events = []) {
+      const s = S();
+      if (s.mode === 'dialogue') mode = { kind: 'dialogue' };
+      else if (mode.kind === 'dialogue') mode = SELECT;
+      for (const e of events) {
+        if (e.t === 'turnStarted' && s.party.members.includes(e.actor) && s.entities[e.actor]?.controller !== 'ai')
+          selection = [e.actor];
+      }
+      if (mode.kind === 'targeting' && s.mode === 'combat' && s.combat?.turn.actorId !== mode.actor) mode = SELECT;
+      selection = selection.filter((id) => s.party.members.includes(id) && s.entities[id]);
+      if (selection.length === 0 && s.entities[s.party.leader]) selection = [s.party.leader];
+      recompute();
+    },
+
+    reset(init) {
+      const s = S();
+      selection = [...(init?.selection ?? [s.party.leader])];
+      hover = init?.hover ? structuredClone(init.hover) : undefined;
+      showInteractables = false;
+      mode = SELECT;
+      if (s.mode === 'dialogue') mode = { kind: 'dialogue' };
+      else if (init?.action) {
+        const actor = init.actor ?? currentActor();
+        const def = deps.ctx.content.actions[init.action.action];
+        if (actor && def)
+          mode = {
+            kind: 'targeting',
+            actor,
+            choice: { ...init.action },
+            targeting: def.targeting.type,
+            picked: [],
+            needed: neededTargets(init.action),
+          };
+      }
+      recompute();
+    },
+  };
+  return ctl;
+}

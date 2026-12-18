@@ -1,0 +1,1526 @@
+{
+  "cp": "roll",
+  "note": "Убеждение Сл 15 провалено (10); у Кайрена есть героическое вдохновение для переброса.",
+  "seed": "luprodo-stage0-9",
+  "state": {
+    "version": 1,
+    "rng": {
+      "seed": "luprodo-stage0-9",
+      "s": [2878901097, 733156378, 4068693243, 720264077]
+    },
+    "seq": 29,
+    "mode": "dialogue",
+    "houseRules": {
+      "highGroundAdvantage": true,
+      "bonusActionPotions": true,
+      "shoveAsBonusAction": true,
+      "jumpAsBonusAction": true,
+      "helpRevivesDowned": true,
+      "karmicDice": false,
+      "nat20AutoSuccessChecks": false
+    },
+    "mapId": "trialCourtyard",
+    "props": {
+      "chest_trial": {
+        "locked": true,
+        "open": false,
+        "lootIds": [
+          "chest_trial.mentorShield",
+          "chest_trial.ringOfResolve",
+          "chest_trial.potionOfHealing",
+          "chest_trial.potionOfHealing.2",
+          "chest_trial.trialSeal",
+          "chest_trial.coinPouch"
+        ]
+      }
+    },
+    "hazards": [],
+    "entities": {
+      "kairen": {
+        "id": "kairen",
+        "templateId": "kairen",
+        "name": "content.campaign-stage0.creature.kairen.name",
+        "faction": "party",
+        "controller": "p1",
+        "pos": {
+          "x": 16.25,
+          "y": 0,
+          "z": 15.25
+        },
+        "facing": 0,
+        "size": "medium",
+        "abilities": {
+          "str": 17,
+          "dex": 10,
+          "con": 14,
+          "int": 12,
+          "wis": 13,
+          "cha": 9
+        },
+        "classes": [
+          {
+            "classId": "fighter",
+            "subclassId": "battleMaster",
+            "level": 3
+          }
+        ],
+        "hp": {
+          "current": 28,
+          "max": 28,
+          "temp": 0
+        },
+        "resources": {
+          "secondWind": {
+            "current": 2,
+            "max": 2
+          },
+          "actionSurge": {
+            "current": 1,
+            "max": 1
+          },
+          "superiorityDice": {
+            "current": 4,
+            "max": 4
+          },
+          "heroicInspiration": {
+            "current": 1,
+            "max": 1
+          }
+        },
+        "statuses": [],
+        "features": [
+          "defense",
+          "weaponMastery",
+          "tacticalMind",
+          "combatSuperiority",
+          "studentOfWar",
+          "resourceful",
+          "skilled"
+        ],
+        "actions": [
+          "meleeAttack",
+          "tripAttack",
+          "precisionAttack",
+          "secondWind",
+          "actionSurge",
+          "dash",
+          "disengage",
+          "dodge",
+          "help",
+          "shove",
+          "drinkPotion"
+        ],
+        "reactions": ["opportunityAttack", "riposte"],
+        "proficiencies": {
+          "saves": ["str", "con"],
+          "skills": {
+            "athletics": 1,
+            "perception": 1,
+            "history": 1,
+            "persuasion": 1,
+            "intimidation": 1
+          },
+          "weapons": ["simple", "martial"],
+          "armor": ["light", "medium", "heavy", "shield"]
+        },
+        "equipment": {
+          "body": "kairen.chainMail",
+          "mainHand": "kairen.longsword",
+          "offHand": "kairen.shield"
+        },
+        "inventory": ["kairen.potionOfHealing"],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto",
+          "riposte": "ask"
+        },
+        "portrait": "kairen-irsan",
+        "modelKey": "kairen-irsan"
+      },
+      "ilvera": {
+        "id": "ilvera",
+        "templateId": "ilvera",
+        "name": "content.campaign-stage0.creature.ilvera.name",
+        "faction": "party",
+        "controller": "p1",
+        "pos": {
+          "x": 15.25,
+          "y": 0,
+          "z": 14.25
+        },
+        "facing": 0,
+        "size": "medium",
+        "abilities": {
+          "str": 8,
+          "dex": 17,
+          "con": 14,
+          "int": 10,
+          "wis": 12,
+          "cha": 14
+        },
+        "classes": [
+          {
+            "classId": "rogue",
+            "subclassId": "assassin",
+            "level": 3
+          }
+        ],
+        "hp": {
+          "current": 24,
+          "max": 24,
+          "temp": 0
+        },
+        "resources": {
+          "hellishRebuke": {
+            "current": 1,
+            "max": 1
+          }
+        },
+        "statuses": [],
+        "features": [
+          "expertise",
+          "sneakAttack",
+          "weaponMastery",
+          "cunningAction",
+          "assassinate",
+          "darkvision",
+          "infernalLegacy",
+          "alert"
+        ],
+        "actions": [
+          "meleeAttack",
+          "rangedAttack",
+          "fireBolt",
+          "steadyAim",
+          "cunningDash",
+          "cunningDisengage",
+          "dash",
+          "disengage",
+          "dodge",
+          "help",
+          "shove",
+          "drinkPotion"
+        ],
+        "reactions": ["opportunityAttack", "hellishRebuke"],
+        "proficiencies": {
+          "saves": ["dex", "int"],
+          "skills": {
+            "stealth": 2,
+            "sleightOfHand": 2,
+            "acrobatics": 1,
+            "deception": 1,
+            "perception": 1,
+            "insight": 1
+          },
+          "weapons": ["simple", "martial"],
+          "armor": ["light"]
+        },
+        "equipment": {
+          "body": "ilvera.leatherArmor",
+          "mainHand": "ilvera.shortsword",
+          "ranged": "ilvera.shortbow"
+        },
+        "inventory": ["ilvera.thievesTools", "ilvera.arrows", "ilvera.dagger"],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto",
+          "hellishRebuke": "ask"
+        },
+        "portrait": "ilvera-tess",
+        "modelKey": "ilvera-tess"
+      },
+      "tamir": {
+        "id": "tamir",
+        "templateId": "tamir",
+        "name": "content.campaign-stage0.creature.tamir.name",
+        "faction": "party",
+        "controller": "p1",
+        "pos": {
+          "x": 17.75,
+          "y": 0,
+          "z": 14.25
+        },
+        "facing": 0,
+        "size": "medium",
+        "abilities": {
+          "str": 15,
+          "dex": 10,
+          "con": 13,
+          "int": 8,
+          "wis": 17,
+          "cha": 12
+        },
+        "classes": [
+          {
+            "classId": "cleric",
+            "subclassId": "lifeDomain",
+            "level": 3
+          }
+        ],
+        "hp": {
+          "current": 21,
+          "max": 21,
+          "temp": 0
+        },
+        "resources": {
+          "channelDivinity": {
+            "current": 2,
+            "max": 2
+          },
+          "spellSlot": {
+            "current": 6,
+            "max": 6,
+            "byLevel": [4, 2]
+          }
+        },
+        "statuses": [],
+        "features": ["divineOrderThaumaturge", "channelDivinity", "discipleOfLife", "tavernBrawler"],
+        "actions": [
+          "meleeAttack",
+          "sacredFlame",
+          "guidingBolt",
+          "healingWord",
+          "cureWounds",
+          "bless",
+          "spiritualWeapon",
+          "turnUndead",
+          "dash",
+          "disengage",
+          "dodge",
+          "help",
+          "shove",
+          "drinkPotion"
+        ],
+        "reactions": ["opportunityAttack"],
+        "proficiencies": {
+          "saves": ["wis", "cha"],
+          "skills": {
+            "acrobatics": 1,
+            "perception": 1,
+            "medicine": 1,
+            "insight": 1
+          },
+          "weapons": ["simple"],
+          "armor": ["light", "medium", "shield"]
+        },
+        "equipment": {
+          "body": "tamir.chainShirt",
+          "mainHand": "tamir.mace",
+          "offHand": "tamir.shield",
+          "neck": "tamir.holySymbol"
+        },
+        "inventory": [],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto"
+        },
+        "portrait": "tamir-vale",
+        "modelKey": "tamir-vale"
+      },
+      "pim": {
+        "id": "pim",
+        "templateId": "pim",
+        "name": "content.campaign-stage0.creature.pim.name",
+        "faction": "party",
+        "controller": "p1",
+        "pos": {
+          "x": 16.25,
+          "y": 0,
+          "z": 12.75
+        },
+        "facing": 0,
+        "size": "small",
+        "abilities": {
+          "str": 8,
+          "dex": 13,
+          "con": 15,
+          "int": 17,
+          "wis": 12,
+          "cha": 10
+        },
+        "classes": [
+          {
+            "classId": "wizard",
+            "subclassId": "evoker",
+            "level": 3
+          }
+        ],
+        "hp": {
+          "current": 20,
+          "max": 20,
+          "temp": 0
+        },
+        "resources": {
+          "arcaneRecovery": {
+            "current": 1,
+            "max": 1
+          },
+          "spellSlot": {
+            "current": 6,
+            "max": 6,
+            "byLevel": [4, 2]
+          }
+        },
+        "statuses": [],
+        "features": [
+          "arcaneRecovery",
+          "scholar",
+          "evocationSavant",
+          "potentCantrip",
+          "darkvision",
+          "gnomishCunning",
+          "magicInitiate"
+        ],
+        "actions": [
+          "fireBolt",
+          "rayOfFrost",
+          "magicMissile",
+          "burningHands",
+          "grease",
+          "scorchingRay",
+          "mistyStep",
+          "meleeAttack",
+          "dash",
+          "disengage",
+          "dodge",
+          "help",
+          "drinkPotion"
+        ],
+        "reactions": ["opportunityAttack", "shield"],
+        "proficiencies": {
+          "saves": ["int", "wis"],
+          "skills": {
+            "arcana": 2,
+            "history": 1,
+            "investigation": 1,
+            "insight": 1
+          },
+          "weapons": ["simple"],
+          "armor": []
+        },
+        "equipment": {
+          "mainHand": "pim.quarterstaff"
+        },
+        "inventory": ["pim.spellbook"],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto",
+          "shield": "ask"
+        },
+        "portrait": "pim-okar",
+        "modelKey": "pim-okar"
+      },
+      "horven": {
+        "id": "horven",
+        "templateId": "horvenDol",
+        "name": "content.campaign-stage0.creature.horvenDol.name",
+        "faction": "neutral",
+        "controller": "ai",
+        "pos": {
+          "x": 13.25,
+          "y": 0,
+          "z": 1.75
+        },
+        "facing": 1.5707963267948966,
+        "size": "medium",
+        "abilities": {
+          "str": 14,
+          "dex": 12,
+          "con": 14,
+          "int": 13,
+          "wis": 16,
+          "cha": 12
+        },
+        "classes": [],
+        "hp": {
+          "current": 33,
+          "max": 33,
+          "temp": 0
+        },
+        "resources": {},
+        "statuses": [],
+        "features": [],
+        "actions": [],
+        "reactions": [],
+        "proficiencies": {
+          "saves": [],
+          "skills": {
+            "insight": 1,
+            "perception": 1
+          },
+          "weapons": ["simple", "martial"],
+          "armor": []
+        },
+        "equipment": {},
+        "inventory": [],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {},
+        "portrait": "horven-dol",
+        "modelKey": "horven-dol"
+      },
+      "corvin": {
+        "id": "corvin",
+        "templateId": "corvinGast",
+        "name": "content.campaign-stage0.creature.corvinGast.name",
+        "faction": "hostile",
+        "controller": "ai",
+        "pos": {
+          "x": 16.25,
+          "y": 0,
+          "z": 18.25
+        },
+        "facing": 3.141592653589793,
+        "size": "medium",
+        "abilities": {
+          "str": 15,
+          "dex": 16,
+          "con": 14,
+          "int": 14,
+          "wis": 11,
+          "cha": 14
+        },
+        "classes": [],
+        "hp": {
+          "current": 52,
+          "max": 52,
+          "temp": 0
+        },
+        "resources": {},
+        "statuses": [],
+        "features": [],
+        "actions": ["multiattack", "meleeAttack", "dash", "disengage"],
+        "reactions": ["opportunityAttack", "parry"],
+        "proficiencies": {
+          "saves": ["str", "dex", "wis"],
+          "skills": {
+            "athletics": 1,
+            "deception": 1
+          },
+          "weapons": ["simple", "martial"],
+          "armor": ["light"]
+        },
+        "equipment": {
+          "body": "corvin.studdedLeather",
+          "mainHand": "corvin.scimitar"
+        },
+        "inventory": ["corvin.chestKey", "corvin.dagger"],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto",
+          "parry": "auto"
+        },
+        "portrait": "corvin-gast",
+        "modelKey": "corvin-gast"
+      },
+      "bandit1": {
+        "id": "bandit1",
+        "templateId": "bandit",
+        "name": "content.core-srd521.creature.bandit.name",
+        "faction": "hostile",
+        "controller": "ai",
+        "pos": {
+          "x": 10.75,
+          "y": 0,
+          "z": 20.25
+        },
+        "facing": 3.141592653589793,
+        "size": "medium",
+        "abilities": {
+          "str": 11,
+          "dex": 12,
+          "con": 12,
+          "int": 10,
+          "wis": 10,
+          "cha": 10
+        },
+        "classes": [],
+        "hp": {
+          "current": 11,
+          "max": 11,
+          "temp": 0
+        },
+        "resources": {},
+        "statuses": [],
+        "features": [],
+        "actions": ["meleeAttack", "rangedAttack", "dash", "disengage"],
+        "reactions": ["opportunityAttack"],
+        "proficiencies": {
+          "saves": [],
+          "skills": {},
+          "weapons": ["simple", "martial"],
+          "armor": ["light"]
+        },
+        "equipment": {
+          "body": "bandit1.leatherArmor",
+          "mainHand": "bandit1.scimitar",
+          "ranged": "bandit1.lightCrossbow"
+        },
+        "inventory": [],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto"
+        },
+        "portrait": "bandit",
+        "modelKey": "bandit"
+      },
+      "bandit2": {
+        "id": "bandit2",
+        "templateId": "bandit",
+        "name": "content.core-srd521.creature.bandit.name",
+        "faction": "hostile",
+        "controller": "ai",
+        "pos": {
+          "x": 21.75,
+          "y": 0,
+          "z": 20.75
+        },
+        "facing": 3.141592653589793,
+        "size": "medium",
+        "abilities": {
+          "str": 11,
+          "dex": 12,
+          "con": 12,
+          "int": 10,
+          "wis": 10,
+          "cha": 10
+        },
+        "classes": [],
+        "hp": {
+          "current": 11,
+          "max": 11,
+          "temp": 0
+        },
+        "resources": {},
+        "statuses": [],
+        "features": [],
+        "actions": ["meleeAttack", "rangedAttack", "dash", "disengage"],
+        "reactions": ["opportunityAttack"],
+        "proficiencies": {
+          "saves": [],
+          "skills": {},
+          "weapons": ["simple", "martial"],
+          "armor": ["light"]
+        },
+        "equipment": {
+          "body": "bandit2.leatherArmor",
+          "mainHand": "bandit2.scimitar",
+          "ranged": "bandit2.lightCrossbow"
+        },
+        "inventory": [],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto"
+        },
+        "portrait": "bandit",
+        "modelKey": "bandit"
+      },
+      "wolf": {
+        "id": "wolf",
+        "templateId": "wolf",
+        "name": "content.core-srd521.creature.wolf.name",
+        "faction": "hostile",
+        "controller": "ai",
+        "pos": {
+          "x": 17.75,
+          "y": 0,
+          "z": 20.75
+        },
+        "facing": 3.141592653589793,
+        "size": "medium",
+        "abilities": {
+          "str": 14,
+          "dex": 15,
+          "con": 12,
+          "int": 3,
+          "wis": 12,
+          "cha": 6
+        },
+        "classes": [],
+        "hp": {
+          "current": 11,
+          "max": 11,
+          "temp": 0
+        },
+        "resources": {},
+        "statuses": [],
+        "features": ["packTactics"],
+        "actions": ["bite", "dash"],
+        "reactions": ["opportunityAttack"],
+        "proficiencies": {
+          "saves": [],
+          "skills": {
+            "perception": 2,
+            "stealth": 1
+          },
+          "weapons": [],
+          "armor": []
+        },
+        "equipment": {},
+        "inventory": [],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto"
+        },
+        "portrait": "wolf",
+        "modelKey": "wolf"
+      },
+      "lissa": {
+        "id": "lissa",
+        "templateId": "lissaMagpie",
+        "name": "content.campaign-stage0.creature.lissaMagpie.name",
+        "faction": "hostile",
+        "controller": "ai",
+        "pos": {
+          "x": 16.25,
+          "y": 3,
+          "z": 28.75
+        },
+        "facing": 3.141592653589793,
+        "size": "medium",
+        "abilities": {
+          "str": 11,
+          "dex": 14,
+          "con": 12,
+          "int": 11,
+          "wis": 13,
+          "cha": 11
+        },
+        "classes": [],
+        "hp": {
+          "current": 16,
+          "max": 16,
+          "temp": 0
+        },
+        "resources": {},
+        "statuses": [],
+        "features": [],
+        "actions": ["multiattack", "rangedAttack", "meleeAttack", "dash", "disengage"],
+        "reactions": ["opportunityAttack"],
+        "proficiencies": {
+          "saves": [],
+          "skills": {
+            "nature": 2,
+            "perception": 2,
+            "stealth": 2,
+            "survival": 2
+          },
+          "weapons": ["simple", "martial"],
+          "armor": ["light"]
+        },
+        "equipment": {
+          "body": "lissa.leatherArmor",
+          "mainHand": "lissa.shortsword",
+          "ranged": "lissa.longbow"
+        },
+        "inventory": [],
+        "life": {
+          "state": "alive",
+          "deathSaves": {
+            "s": 0,
+            "f": 0
+          }
+        },
+        "reactionPolicy": {
+          "opportunityAttack": "auto"
+        },
+        "portrait": "lissa-magpie",
+        "modelKey": "lissa-magpie"
+      }
+    },
+    "party": {
+      "members": ["kairen", "ilvera", "tamir", "pim"],
+      "leader": "kairen",
+      "groups": [["kairen", "ilvera", "tamir", "pim"]]
+    },
+    "items": {
+      "kairen.chainMail": {
+        "id": "kairen.chainMail",
+        "defId": "chainMail",
+        "identified": true
+      },
+      "kairen.longsword": {
+        "id": "kairen.longsword",
+        "defId": "longsword",
+        "identified": true
+      },
+      "kairen.shield": {
+        "id": "kairen.shield",
+        "defId": "shield",
+        "identified": true
+      },
+      "kairen.potionOfHealing": {
+        "id": "kairen.potionOfHealing",
+        "defId": "potionOfHealing",
+        "identified": true
+      },
+      "ilvera.leatherArmor": {
+        "id": "ilvera.leatherArmor",
+        "defId": "leatherArmor",
+        "identified": true
+      },
+      "ilvera.shortsword": {
+        "id": "ilvera.shortsword",
+        "defId": "shortsword",
+        "identified": true
+      },
+      "ilvera.shortbow": {
+        "id": "ilvera.shortbow",
+        "defId": "shortbow",
+        "identified": true
+      },
+      "ilvera.thievesTools": {
+        "id": "ilvera.thievesTools",
+        "defId": "thievesTools",
+        "identified": true
+      },
+      "ilvera.arrows": {
+        "id": "ilvera.arrows",
+        "defId": "arrows",
+        "identified": true,
+        "charges": 20
+      },
+      "ilvera.dagger": {
+        "id": "ilvera.dagger",
+        "defId": "dagger",
+        "identified": true
+      },
+      "tamir.chainShirt": {
+        "id": "tamir.chainShirt",
+        "defId": "chainShirt",
+        "identified": true
+      },
+      "tamir.mace": {
+        "id": "tamir.mace",
+        "defId": "mace",
+        "identified": true
+      },
+      "tamir.shield": {
+        "id": "tamir.shield",
+        "defId": "shield",
+        "identified": true
+      },
+      "tamir.holySymbol": {
+        "id": "tamir.holySymbol",
+        "defId": "holySymbol",
+        "identified": true
+      },
+      "pim.quarterstaff": {
+        "id": "pim.quarterstaff",
+        "defId": "quarterstaff",
+        "identified": true
+      },
+      "pim.spellbook": {
+        "id": "pim.spellbook",
+        "defId": "spellbook",
+        "identified": true
+      },
+      "corvin.studdedLeather": {
+        "id": "corvin.studdedLeather",
+        "defId": "studdedLeather",
+        "identified": true
+      },
+      "corvin.scimitar": {
+        "id": "corvin.scimitar",
+        "defId": "scimitar",
+        "identified": true
+      },
+      "corvin.chestKey": {
+        "id": "corvin.chestKey",
+        "defId": "chestKey",
+        "identified": true
+      },
+      "corvin.dagger": {
+        "id": "corvin.dagger",
+        "defId": "dagger",
+        "identified": true
+      },
+      "bandit1.leatherArmor": {
+        "id": "bandit1.leatherArmor",
+        "defId": "leatherArmor",
+        "identified": true
+      },
+      "bandit1.scimitar": {
+        "id": "bandit1.scimitar",
+        "defId": "scimitar",
+        "identified": true
+      },
+      "bandit1.lightCrossbow": {
+        "id": "bandit1.lightCrossbow",
+        "defId": "lightCrossbow",
+        "identified": true
+      },
+      "bandit2.leatherArmor": {
+        "id": "bandit2.leatherArmor",
+        "defId": "leatherArmor",
+        "identified": true
+      },
+      "bandit2.scimitar": {
+        "id": "bandit2.scimitar",
+        "defId": "scimitar",
+        "identified": true
+      },
+      "bandit2.lightCrossbow": {
+        "id": "bandit2.lightCrossbow",
+        "defId": "lightCrossbow",
+        "identified": true
+      },
+      "lissa.leatherArmor": {
+        "id": "lissa.leatherArmor",
+        "defId": "leatherArmor",
+        "identified": true
+      },
+      "lissa.shortsword": {
+        "id": "lissa.shortsword",
+        "defId": "shortsword",
+        "identified": true
+      },
+      "lissa.longbow": {
+        "id": "lissa.longbow",
+        "defId": "longbow",
+        "identified": true
+      },
+      "chest_trial.mentorShield": {
+        "id": "chest_trial.mentorShield",
+        "defId": "mentorShield",
+        "identified": true
+      },
+      "chest_trial.ringOfResolve": {
+        "id": "chest_trial.ringOfResolve",
+        "defId": "ringOfResolve",
+        "identified": true
+      },
+      "chest_trial.potionOfHealing": {
+        "id": "chest_trial.potionOfHealing",
+        "defId": "potionOfHealing",
+        "identified": true
+      },
+      "chest_trial.potionOfHealing.2": {
+        "id": "chest_trial.potionOfHealing.2",
+        "defId": "potionOfHealing",
+        "identified": true
+      },
+      "chest_trial.trialSeal": {
+        "id": "chest_trial.trialSeal",
+        "defId": "trialSeal",
+        "identified": true
+      },
+      "chest_trial.coinPouch": {
+        "id": "chest_trial.coinPouch",
+        "defId": "coinPouch",
+        "identified": true
+      }
+    },
+    "flags": {
+      "party.gold": 18,
+      "ambushHint": true,
+      "zone.leaderConfrontation": true
+    },
+    "xp": 2480,
+    "dialogue": {
+      "dialogueId": "deserter_leader",
+      "nodeId": "chkPersuade",
+      "actor": "kairen",
+      "npc": "corvin",
+      "lastCheck": {
+        "nodeId": "chkPersuade",
+        "roll": {
+          "id": "roll-27-bwtrbg",
+          "kind": "check",
+          "who": "kairen",
+          "ability": "cha",
+          "skill": "persuasion",
+          "mode": "normal",
+          "d20": [9],
+          "kept": 9,
+          "mods": [
+            {
+              "label": "rules.ability.cha",
+              "value": -1
+            },
+            {
+              "label": "rules.roll.proficiency",
+              "value": 2
+            }
+          ],
+          "total": 10,
+          "target": {
+            "kind": "DC",
+            "value": 15
+          },
+          "outcome": "failure"
+        },
+        "rerolled": false
+      }
+    }
+  },
+  "log": [
+    {
+      "seq": 1,
+      "t": "dialogue",
+      "op": "start",
+      "dialogueId": "proctor_intro",
+      "nodeId": "greet"
+    },
+    {
+      "seq": 2,
+      "t": "dialogue",
+      "dialogueId": "proctor_intro",
+      "nodeId": "greet",
+      "op": "line",
+      "payload": {
+        "speaker": "horven",
+        "text": "story.proctor_intro.greet"
+      }
+    },
+    {
+      "seq": 3,
+      "t": "dialogue",
+      "dialogueId": "proctor_intro",
+      "nodeId": "task",
+      "op": "line",
+      "payload": {
+        "speaker": "horven",
+        "text": "story.proctor_intro.task"
+      }
+    },
+    {
+      "seq": 4,
+      "t": "dialogue",
+      "dialogueId": "proctor_intro",
+      "nodeId": "ask",
+      "op": "choices",
+      "payload": {
+        "options": ["read", "go"]
+      }
+    },
+    {
+      "seq": 5,
+      "t": "roll",
+      "roll": {
+        "id": "roll-4-bwtrbf",
+        "kind": "check",
+        "who": "kairen",
+        "ability": "wis",
+        "skill": "insight",
+        "mode": "normal",
+        "d20": [14],
+        "kept": 14,
+        "mods": [
+          {
+            "label": "rules.ability.wis",
+            "value": 1
+          }
+        ],
+        "total": 15,
+        "target": {
+          "kind": "DC",
+          "value": 12
+        },
+        "outcome": "success"
+      }
+    },
+    {
+      "seq": 6,
+      "t": "dialogue",
+      "dialogueId": "proctor_intro",
+      "nodeId": "insight",
+      "op": "checkResult",
+      "payload": {
+        "success": true
+      }
+    },
+    {
+      "seq": 7,
+      "t": "flag",
+      "key": "ambushHint",
+      "value": true
+    },
+    {
+      "seq": 8,
+      "t": "dialogue",
+      "dialogueId": "proctor_intro",
+      "nodeId": "hintLine",
+      "op": "line",
+      "payload": {
+        "speaker": "horven",
+        "text": "story.proctor_intro.hint"
+      }
+    },
+    {
+      "seq": 9,
+      "t": "dialogue",
+      "dialogueId": "proctor_intro",
+      "nodeId": "end",
+      "op": "end"
+    },
+    {
+      "seq": 10,
+      "t": "moved",
+      "actor": "kairen",
+      "path": [
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 2.25
+        },
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 6.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 4
+    },
+    {
+      "seq": 11,
+      "t": "moved",
+      "actor": "ilvera",
+      "path": [
+        {
+          "x": 15.25,
+          "y": 0,
+          "z": 1.25
+        },
+        {
+          "x": 15.25,
+          "y": 0,
+          "z": 5.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 4
+    },
+    {
+      "seq": 12,
+      "t": "moved",
+      "actor": "tamir",
+      "path": [
+        {
+          "x": 17.25,
+          "y": 0,
+          "z": 1.25
+        },
+        {
+          "x": 16.75,
+          "y": 0,
+          "z": 3.75
+        },
+        {
+          "x": 17.75,
+          "y": 0,
+          "z": 5.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 4.35
+    },
+    {
+      "seq": 13,
+      "t": "moved",
+      "actor": "pim",
+      "path": [
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 0.75
+        },
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 3.75
+        }
+      ],
+      "kind": "walk",
+      "cost": 3
+    },
+    {
+      "seq": 14,
+      "t": "moved",
+      "actor": "kairen",
+      "path": [
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 6.25
+        },
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 10.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 4
+    },
+    {
+      "seq": 15,
+      "t": "moved",
+      "actor": "ilvera",
+      "path": [
+        {
+          "x": 15.25,
+          "y": 0,
+          "z": 5.25
+        },
+        {
+          "x": 15.25,
+          "y": 0,
+          "z": 9.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 4
+    },
+    {
+      "seq": 16,
+      "t": "moved",
+      "actor": "tamir",
+      "path": [
+        {
+          "x": 17.75,
+          "y": 0,
+          "z": 5.25
+        },
+        {
+          "x": 17.75,
+          "y": 0,
+          "z": 9.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 4
+    },
+    {
+      "seq": 17,
+      "t": "moved",
+      "actor": "pim",
+      "path": [
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 3.75
+        },
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 7.75
+        }
+      ],
+      "kind": "walk",
+      "cost": 4
+    },
+    {
+      "seq": 18,
+      "t": "moved",
+      "actor": "kairen",
+      "path": [
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 10.25
+        },
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 15.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 5
+    },
+    {
+      "seq": 19,
+      "t": "moved",
+      "actor": "ilvera",
+      "path": [
+        {
+          "x": 15.25,
+          "y": 0,
+          "z": 9.25
+        },
+        {
+          "x": 15.25,
+          "y": 0,
+          "z": 14.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 5
+    },
+    {
+      "seq": 20,
+      "t": "moved",
+      "actor": "tamir",
+      "path": [
+        {
+          "x": 17.75,
+          "y": 0,
+          "z": 9.25
+        },
+        {
+          "x": 17.75,
+          "y": 0,
+          "z": 14.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 5
+    },
+    {
+      "seq": 21,
+      "t": "moved",
+      "actor": "pim",
+      "path": [
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 7.75
+        },
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 12.75
+        }
+      ],
+      "kind": "walk",
+      "cost": 5
+    },
+    {
+      "seq": 22,
+      "t": "flag",
+      "key": "zone.leaderConfrontation",
+      "value": true
+    },
+    {
+      "seq": 23,
+      "t": "moved",
+      "actor": "corvin",
+      "path": [
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 20.25
+        },
+        {
+          "x": 16.25,
+          "y": 0,
+          "z": 18.25
+        }
+      ],
+      "kind": "walk",
+      "cost": 2
+    },
+    {
+      "seq": 24,
+      "t": "dialogue",
+      "op": "start",
+      "dialogueId": "deserter_leader",
+      "nodeId": "greet"
+    },
+    {
+      "seq": 25,
+      "t": "dialogue",
+      "dialogueId": "deserter_leader",
+      "nodeId": "greet",
+      "op": "line",
+      "payload": {
+        "speaker": "corvin",
+        "text": "story.deserter_leader.greet"
+      }
+    },
+    {
+      "seq": 26,
+      "t": "dialogue",
+      "dialogueId": "deserter_leader",
+      "nodeId": "offer",
+      "op": "line",
+      "payload": {
+        "speaker": "corvin",
+        "text": "story.deserter_leader.offer"
+      }
+    },
+    {
+      "seq": 27,
+      "t": "dialogue",
+      "dialogueId": "deserter_leader",
+      "nodeId": "choice",
+      "op": "choices",
+      "payload": {
+        "options": ["persuade", "intimidate", "deceive", "fight"]
+      }
+    },
+    {
+      "seq": 28,
+      "t": "roll",
+      "roll": {
+        "id": "roll-27-bwtrbg",
+        "kind": "check",
+        "who": "kairen",
+        "ability": "cha",
+        "skill": "persuasion",
+        "mode": "normal",
+        "d20": [9],
+        "kept": 9,
+        "mods": [
+          {
+            "label": "rules.ability.cha",
+            "value": -1
+          },
+          {
+            "label": "rules.roll.proficiency",
+            "value": 2
+          }
+        ],
+        "total": 10,
+        "target": {
+          "kind": "DC",
+          "value": 15
+        },
+        "outcome": "failure"
+      }
+    },
+    {
+      "seq": 29,
+      "t": "dialogue",
+      "dialogueId": "deserter_leader",
+      "nodeId": "chkPersuade",
+      "op": "checkResult",
+      "payload": {
+        "success": false
+      }
+    }
+  ],
+  "input": {
+    "selection": ["kairen"]
+  },
+  "script": [
+    {
+      "cmd": {
+        "t": "useInspiration"
+      },
+      "events": [
+        {
+          "seq": 30,
+          "t": "resource",
+          "who": "kairen",
+          "res": "heroicInspiration",
+          "delta": -1
+        },
+        {
+          "seq": 31,
+          "t": "roll",
+          "roll": {
+            "id": "roll-30-bwtrbh",
+            "kind": "check",
+            "who": "kairen",
+            "ability": "cha",
+            "skill": "persuasion",
+            "mode": "normal",
+            "d20": [6],
+            "kept": 6,
+            "mods": [
+              {
+                "label": "rules.ability.cha",
+                "value": -1
+              },
+              {
+                "label": "rules.roll.proficiency",
+                "value": 2
+              }
+            ],
+            "total": 7,
+            "target": {
+              "kind": "DC",
+              "value": 15
+            },
+            "outcome": "failure"
+          }
+        },
+        {
+          "seq": 32,
+          "t": "dialogue",
+          "op": "checkResult",
+          "dialogueId": "deserter_leader",
+          "nodeId": "chkPersuade",
+          "payload": {
+            "success": false,
+            "rerolled": true
+          }
+        }
+      ]
+    },
+    {
+      "cmd": {
+        "t": "dialogueContinue"
+      },
+      "events": [
+        {
+          "seq": 33,
+          "t": "dialogue",
+          "dialogueId": "deserter_leader",
+          "nodeId": "lose",
+          "op": "line",
+          "payload": {
+            "speaker": "corvin",
+            "text": "story.deserter_leader.lose"
+          }
+        }
+      ]
+    }
+  ]
+}

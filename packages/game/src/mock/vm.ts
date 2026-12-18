@@ -1,0 +1,1428 @@
+/**
+ * ViewModels MockSession (контракты §5.1): чистые функции от состояния сессии, истории событий, очереди подачи
+ * и состояния ввода. UI только рисует их. A7 может взять реализацию как основу (ядро заменит `./engine`).
+ */
+import type {
+  Ability,
+  ActionDef,
+  CompiledMap,
+  ContentBundle,
+  Creature,
+  DamageType,
+  DurationSpec,
+  EntityId,
+  EquipSlot,
+  GameEvent,
+  GameState,
+  InstanceDuration,
+  ItemDef,
+  Reason,
+  RollBreakdown,
+  Skill,
+  StatusInstance,
+  Targeting,
+} from '@luprodo/rules';
+import { ABILITIES, abilityMod, collectModifiers, queries, SKILL_ABILITY, toMeters } from '@luprodo/rules';
+import { parseRichText, refName } from '../richText';
+import type {
+  CharacterSheetVM,
+  ClassLineVM,
+  CombatLogKind,
+  CombatLogLineVM,
+  ContainerRef,
+  CostVM,
+  DialogueVM,
+  EndScreenVM,
+  HotbarSlotVM,
+  HotbarTabId,
+  HotbarVM,
+  HoverInfoVM,
+  InitiativeVM,
+  InputSnapshot,
+  InventoryVM,
+  ItemVM,
+  PartyVM,
+  PortraitVM,
+  PresentationQueue,
+  ResourcesVM,
+  RollVM,
+  RuleKeyword,
+  StatusChipVM,
+  TooltipFactVM,
+  TooltipNode,
+  TooltipRef,
+  TooltipVM,
+  UiText,
+  ViewModels,
+} from '../types';
+import {
+  damageOf,
+  diceBonusAvg,
+  healOf,
+  initiativeBonus,
+  levelOf,
+  levelUpTo,
+  meleeOrRanged,
+  nameOf,
+  nextLevelAt,
+  propName as propNameOf,
+  rollModeFor,
+  successChance,
+  toUi,
+} from './common';
+import { fullCasterSlots } from './content';
+import { actionRange, actionReasons, dcOf, spellSlotsOf } from './engine';
+
+export interface VmDeps {
+  state(): GameState;
+  content: ContentBundle;
+  map: CompiledMap;
+  history(): readonly GameEvent[];
+  presentation: PresentationQueue;
+  input(): InputSnapshot | undefined;
+  hover(): HoverInfoVM | null;
+}
+
+export const EQUIP_SLOTS: EquipSlot[] = [
+  'head',
+  'cloak',
+  'body',
+  'hands',
+  'feet',
+  'neck',
+  'ring1',
+  'ring2',
+  'mainHand',
+  'offHand',
+  'ranged',
+];
+
+/** Общие действия (вкладка «Общее»); остальные не-заклинания — «Класс». */
+const COMMON_ACTIONS = new Set([
+  'meleeAttack',
+  'rangedAttack',
+  'multiattack',
+  'bite',
+  'dash',
+  'disengage',
+  'dodge',
+  'help',
+  'shove',
+]);
+const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
+
+const glossary = (id: RuleKeyword): UiText => ({ key: `rules.glossary.${id}.name` });
+const link = (ref: TooltipRef, content: ContentBundle): TooltipNode => ({
+  t: 'link',
+  ref,
+  text: refName(ref, content),
+});
+const ruleLink = (id: RuleKeyword): TooltipNode => ({ t: 'link', ref: { kind: 'rule', id }, text: glossary(id) });
+const fact = (key: string, value: TooltipNode[]): TooltipFactVM => ({ label: { key: `ui.fact.${key}` }, value });
+
+/** Длительность статуса (у экземпляра — с именем существа, чей ход её завершит) или записи контента. */
+export function durationText(d: InstanceDuration | DurationSpec, s?: GameState): UiText {
+  if (d === 'instant') return { key: 'ui.duration.instant' };
+  if (d === 'permanent') return { key: 'ui.duration.permanent' };
+  if (d === 'concentration') return { key: 'ui.duration.concentration' };
+  if ('rounds' in d) return { key: 'ui.duration.rounds', params: { n: d.rounds } };
+  if ('minutes' in d) return { key: 'ui.duration.minutes', params: { n: d.minutes } };
+  if ('hours' in d) return { key: 'ui.duration.hours', params: { n: d.hours } };
+  if ('untilRest' in d) return { key: `ui.duration.untilRest.${d.untilRest}` };
+  if (s?.entities[d.whose]) return { key: `ui.duration.${d.until}.${d.which}`, params: { who: nameOf(s, d.whose) } };
+  return { key: `ui.duration.${d.until}.${d.which}.self` };
+}
+
+/** Знак статуса для портрета: усиление, ослабление или нейтральный. */
+function polarityOf(content: ContentBundle, statusId: string): StatusChipVM['polarity'] {
+  const def = content.statuses[statusId];
+  if (!def) return 'neutral';
+  if (def.groups?.includes('condition') || def.groups?.includes('mastery') || def.implies?.length) return 'debuff';
+  let score = 0;
+  for (const m of def.modifiers ?? []) {
+    if (m.m === 'rollMode' && m.on.roll === 'attack') {
+      const by = 'side' in m.on && m.on.side === 'by';
+      score += (m.mode === 'advantage') === by ? 1 : -1;
+    } else if (m.m === 'rollMode') score += m.mode === 'advantage' ? 1 : -1;
+    else if (m.m === 'rollBonus' || m.m === 'ac') score += 1;
+    else if (m.m === 'speed' && m.add) score -= 1;
+  }
+  return score > 0 ? 'buff' : score < 0 ? 'debuff' : 'neutral';
+}
+
+export function createViewModels(deps: VmDeps): ViewModels {
+  const { content } = deps;
+  const S = () => deps.state();
+
+  // ─── Существа ──────────────────────────────────────────────────────────────
+
+  const chip = (s: GameState, c: Creature, st: StatusInstance): StatusChipVM => {
+    const def = content.statuses[st.statusId];
+    return {
+      instanceId: st.id,
+      statusId: st.statusId,
+      name: { key: def?.name ?? `content.unknown.status.${st.statusId}.name` },
+      ...(def?.icon ? { icon: def.icon } : {}),
+      polarity: polarityOf(content, st.statusId),
+      ...(typeof st.duration === 'object' && 'rounds' in st.duration ? { rounds: st.duration.rounds } : {}),
+      duration: durationText(st.duration, s),
+      sourceId: st.sourceId,
+      ...(st.level !== undefined ? { level: st.level } : {}),
+      ...(st.concentrationOf ? { concentrationOf: st.concentrationOf } : {}),
+      tooltip: { kind: 'status', id: st.statusId, instanceId: st.id, on: c.id },
+    };
+  };
+
+  const classLines = (c: Creature): ClassLineVM[] =>
+    c.classes.map((cl) => {
+      const sub = cl.subclassId ? content.subclasses[cl.subclassId] : undefined;
+      return {
+        classId: cl.classId,
+        ...(cl.subclassId ? { subclassId: cl.subclassId } : {}),
+        level: cl.level,
+        name: { key: content.classes[cl.classId]?.name ?? `content.unknown.class.${cl.classId}.name` },
+        ...(sub ? { subclassName: { key: sub.name } } : {}),
+      };
+    });
+
+  /** Хиты «как показано»: текущие плюс ещё не показанный урон минус не показанное лечение. */
+  const shownHp = (c: Creature): number => {
+    let hp = c.hp.current;
+    for (const e of deps.presentation.queued()) {
+      if (e.t === 'damage' && e.target === c.id) hp += e.amount;
+      else if (e.t === 'healed' && e.target === c.id) hp -= e.amount;
+    }
+    return Math.max(0, Math.min(c.hp.max, hp));
+  };
+
+  const portrait = (id: EntityId): PortraitVM | null => {
+    const s = S();
+    const c = s.entities[id];
+    if (!c) return null;
+    const sel = deps.input()?.selection ?? [];
+    const up = c.faction === 'party' ? levelUpTo(s, c) : undefined;
+    return {
+      id,
+      name: toUi(c.name),
+      ...(c.portrait ? { portrait: c.portrait } : {}),
+      modelKey: c.modelKey,
+      faction: c.faction,
+      controller: c.controller,
+      level: levelOf(c),
+      classes: classLines(c),
+      hp: { current: c.hp.current, max: c.hp.max, temp: c.hp.temp, shown: shownHp(c) },
+      bloodied: c.hp.current * 2 <= c.hp.max,
+      ac: queries.ac(s, id, content),
+      life: c.life.state,
+      deathSaves: { ...c.life.deathSaves },
+      statuses: c.statuses.map((st) => chip(s, c, st)),
+      ...(c.concentration
+        ? {
+            concentration: {
+              actionId: c.concentration.actionId,
+              name: { key: content.actions[c.concentration.actionId]?.name ?? c.concentration.actionId },
+              tooltip: { kind: 'action', id: c.concentration.actionId, actor: id },
+            },
+          }
+        : {}),
+      inspiration: (c.resources.heroicInspiration?.current ?? 0) > 0,
+      selected: sel.includes(id),
+      leader: s.party.leader === id,
+      group: s.party.groups.findIndex((g) => g.includes(id)),
+      isTurn: s.combat?.turn.actorId === id,
+      ...(up ? { levelUp: { level: up } } : {}),
+    };
+  };
+
+  // ─── Действия и хотбар ─────────────────────────────────────────────────────
+
+  const costsOf = (s: GameState, c: Creature, def: ActionDef, slotLevel?: number, itemId?: string): CostVM[] => {
+    const turn = s.combat?.turn;
+    const mine = s.mode === 'combat' && turn?.actorId === c.id;
+    const out: CostVM[] = [];
+    const econ = def.economy;
+    if (econ === 'action')
+      out.push({
+        kind: 'action',
+        amount: 1,
+        label: glossary('action'),
+        available: !mine || (turn?.actionUsed ?? 0) < 1,
+      });
+    else if (econ === 'bonus')
+      out.push({ kind: 'bonus', amount: 1, label: glossary('bonusAction'), available: !mine || !turn?.bonusUsed });
+    else if (econ === 'reaction')
+      out.push({ kind: 'reaction', amount: 1, label: glossary('reaction'), available: !turn?.reactionUsed[c.id] });
+    else if (typeof econ === 'object') {
+      const m = toMeters(econ.movement);
+      out.push({
+        kind: 'movement',
+        amount: m,
+        label: glossary('movement'),
+        available: !mine || (turn?.movementLeft ?? 0) >= m,
+      });
+    }
+    for (const cost of def.costs ?? []) {
+      if (cost.res === 'spellSlot') {
+        const level = slotLevel ?? def.spell?.level ?? 1;
+        out.push({
+          kind: 'spellSlot',
+          amount: cost.amount,
+          level,
+          label: { key: 'ui.cost.spellSlot', params: { level } },
+          available: spellSlotsOf(c).some((n, i) => i + 1 >= level && n > 0),
+        });
+      } else {
+        const r = c.resources[cost.res];
+        out.push({
+          kind: 'resource',
+          amount: cost.amount,
+          resource: cost.res,
+          label: { key: content.resources[cost.res]?.name ?? cost.res },
+          available: (r?.current ?? 0) >= cost.amount,
+        });
+      }
+    }
+    if (itemId)
+      out.push({ kind: 'item', amount: 1, label: itemNameOf(s, itemId), available: c.inventory.includes(itemId) });
+    return out;
+  };
+
+  const itemNameOf = (s: GameState, itemId: string): UiText => {
+    const def = content.items[s.items[itemId]?.defId ?? ''];
+    return def ? { key: def.name } : { text: itemId };
+  };
+
+  const economyOf = (def: ActionDef): HotbarSlotVM['economy'] =>
+    typeof def.economy === 'object' ? 'movement' : def.economy;
+
+  const rangeOf = (s: GameState, c: Creature, def: ActionDef): number | undefined => {
+    const t = def.targeting;
+    if (t.type === 'self' || (t.type === 'area' && t.origin === 'self')) return undefined;
+    return actionRange(s, c, def, content).long;
+  };
+
+  const upcastLevels = (c: Creature, def: ActionDef): number[] | undefined => {
+    if (!def.spell || def.spell.level === 0 || !def.costs?.some((x) => x.res === 'spellSlot')) return undefined;
+    const slots = spellSlotsOf(c);
+    const out: number[] = [];
+    for (let l = def.spell.level; l <= slots.length; l++) if ((slots[l - 1] ?? 0) > 0) out.push(l);
+    return out;
+  };
+
+  const slotOf = (
+    s: GameState,
+    c: Creature,
+    def: ActionDef,
+    itemId?: string,
+    uses?: { current: number; max: number },
+  ): HotbarSlotVM => {
+    const reasons: Reason[] = actionReasons(s, c.id, def.id, content);
+    if (def.id === 'drinkPotion' && !itemId) reasons.push({ code: 'noItem' });
+    const mode = deps.input()?.mode;
+    const t = def.targeting;
+    const resUses = (def.costs ?? []).find((x) => x.res !== 'spellSlot');
+    const pool = resUses ? c.resources[resUses.res] : undefined;
+    const itemDef = itemId ? content.items[s.items[itemId]?.defId ?? ''] : undefined;
+    const upcast = upcastLevels(c, def);
+    const range = rangeOf(s, c, def);
+    return {
+      id: itemDef ? `${def.id}@${itemDef.id}` : def.id,
+      choice: { action: def.id, ...(itemId ? { itemId } : {}) },
+      name: itemDef ? { key: itemDef.name } : { key: def.name },
+      ...((itemDef?.icon ?? def.icon) ? { icon: itemDef?.icon ?? def.icon } : {}),
+      economy: economyOf(def),
+      costs: costsOf(s, c, def, undefined, itemId),
+      enabled: reasons.length === 0,
+      reasons,
+      ...(def.spell ? { spellLevel: def.spell.level } : {}),
+      ...(upcast ? { upcast } : {}),
+      concentration: def.spell?.concentration === true,
+      ...(uses ? { uses } : pool ? { uses: { current: pool.current, max: pool.max } } : {}),
+      targeting: t.type,
+      ...(range !== undefined ? { range } : {}),
+      ...(t.type === 'area' ? { aoe: { shape: t.shape, size: toMeters(t.size) } } : {}),
+      tags: [...def.tags],
+      active:
+        mode?.kind === 'targeting' &&
+        mode.actor === c.id &&
+        mode.choice.action === def.id &&
+        mode.choice.itemId === itemId,
+      tooltip: itemDef ? { kind: 'itemDef', id: itemDef.id } : { kind: 'action', id: def.id, actor: c.id },
+    };
+  };
+
+  const hotbar = (actorId: EntityId): HotbarVM => {
+    const s = S();
+    const c = s.entities[actorId];
+    const tabs: Record<HotbarTabId, HotbarSlotVM[]> = { common: [], class: [], spells: [], items: [] };
+    if (!c) return { actorId, tabs: [], quick: [], endTurn: { visible: false, enabled: false, reasons: [] } };
+    const byAction = new Map<string, HotbarSlotVM>();
+    for (const id of c.actions) {
+      const def = content.actions[id];
+      if (!def || id === 'drinkPotion') continue;
+      const slot = slotOf(s, c, def);
+      byAction.set(id, slot);
+      if (def.spell) tabs.spells.push(slot);
+      else if (COMMON_ACTIONS.has(id)) tabs.common.push(slot);
+      else tabs.class.push(slot);
+    }
+    // Предметы с действием (зелья): один слот на вид предмета, `uses` — сколько их в сумке.
+    const usable = new Map<string, string[]>();
+    for (const itemId of c.inventory) {
+      const def = content.items[s.items[itemId]?.defId ?? ''];
+      if (def?.use) usable.set(def.id, [...(usable.get(def.id) ?? []), itemId]);
+    }
+    for (const [defId, ids] of usable) {
+      const action = content.actions[content.items[defId]?.use?.action ?? ''];
+      const first = ids[0];
+      if (action && first) tabs.items.push(slotOf(s, c, action, first, { current: ids.length, max: ids.length }));
+    }
+    // Клавиши 1–0: в порядке `Creature.actions` (у волшебника сначала заклинания), затем предметы.
+    const ordered = [...c.actions.map((id) => byAction.get(id)), ...tabs.items].filter((x): x is HotbarSlotVM => !!x);
+    const quick = ordered.slice(0, HOTKEYS.length).map((x) => x.id);
+    for (const slot of ordered) {
+      const i = quick.indexOf(slot.id);
+      if (i >= 0) slot.hotkey = HOTKEYS[i] as string;
+    }
+    const inCombat = s.mode === 'combat';
+    const isTurn = s.combat?.turn.actorId === actorId;
+    const endReasons: Reason[] = !inCombat ? [{ code: 'notInCombat' }] : !isTurn ? [{ code: 'notYourTurn' }] : [];
+    const order: HotbarTabId[] = ['common', 'class', 'spells', 'items'];
+    return {
+      actorId,
+      tabs: order
+        .filter((id) => tabs[id].length > 0)
+        .map((id) => ({ id, label: { key: `ui.hotbar.tab.${id}` }, slots: tabs[id] })),
+      quick,
+      endTurn: { visible: inCombat && c.faction === 'party', enabled: endReasons.length === 0, reasons: endReasons },
+    };
+  };
+
+  const resources = (actorId: EntityId): ResourcesVM => {
+    const s = S();
+    const c = s.entities[actorId];
+    const inCombat = s.mode === 'combat';
+    const turn = s.combat?.turn;
+    const isTurn = turn?.actorId === actorId;
+    const speed = c ? queries.speed(s, actorId, content) : 0;
+    const live = inCombat && isTurn && turn;
+    const caster = c?.classes.find((cl) => content.classes[cl.classId]?.spellcasting);
+    const maxByLevel = caster ? fullCasterSlots(caster.level) : [];
+    const cur = c ? spellSlotsOf(c) : [];
+    const actionTotal = live ? Math.max(1, 1 - turn.actionUsed) : 1;
+    return {
+      actorId,
+      inCombat,
+      isTurn,
+      action: { left: live ? Math.max(0, actionTotal - Math.max(0, turn.actionUsed)) : 1, total: actionTotal },
+      bonus: { left: live && turn.bonusUsed ? 0 : 1, total: 1 },
+      reaction: { left: turn?.reactionUsed[actorId] ? 0 : 1, total: 1 },
+      movement: { left: live ? turn.movementLeft : speed, max: speed },
+      ...(live ? { attacks: { left: turn.attacksLeft, max: 1 } } : {}),
+      spellSlots: maxByLevel.map((max, i) => ({ level: i + 1, current: cur[i] ?? 0, max })),
+      pools: Object.entries(c?.resources ?? {})
+        .filter(([id]) => id !== 'spellSlot' && content.resources[id]?.ui?.panel !== false)
+        .map(([id, r]) => {
+          const def = content.resources[id];
+          return {
+            id,
+            name: { key: def?.name ?? id },
+            current: r.current,
+            max: r.max,
+            ...(typeof def?.die === 'string' ? { die: def.die } : {}),
+            ...(def ? { recharge: def.recharge } : {}),
+            tooltip: { kind: 'resource' as const, id, actor: actorId },
+          };
+        }),
+    };
+  };
+
+  const initiative = (): InitiativeVM => {
+    const s = S();
+    const cs = s.combat;
+    if (!cs) return { inCombat: false, round: 0, currentIndex: -1, entries: [] };
+    let prevParty = false;
+    const entries = cs.order.map((o, i) => {
+      const c = s.entities[o.entityId];
+      const faction = c?.faction ?? 'hostile';
+      const linked = faction === 'party' && prevParty;
+      prevParty = faction === 'party';
+      return {
+        entityId: o.entityId,
+        name: nameOf(s, o.entityId),
+        ...(c?.portrait ? { portrait: c.portrait } : {}),
+        faction,
+        initiative: o.initiative,
+        current: i === cs.index,
+        acted: i < cs.index,
+        life: c?.life.state ?? 'dead',
+        linkedWithPrev: linked,
+      };
+    });
+    return { inCombat: s.mode === 'combat', round: cs.round, currentIndex: cs.index, entries };
+  };
+
+  // ─── Журнал боя ────────────────────────────────────────────────────────────
+
+  const rollKey = (r: RollBreakdown): UiText => {
+    const s = S();
+    const params: Record<string, UiText | number | string> = { who: nameOf(s, r.who), total: r.total };
+    if (r.against) params.target = nameOf(s, r.against);
+    if (r.target) params.vs = r.target.value;
+    if (r.skill) params.what = glossary(`skill.${r.skill as Skill}`);
+    else if (r.ability) params.what = glossary(`ability.${r.ability}`);
+    return { key: `ui.log.roll.${r.kind}`, params };
+  };
+
+  const combatLog = (): CombatLogLineVM[] => {
+    const s = S();
+    const presented = deps.presentation.presentedSeq;
+    const out: CombatLogLineVM[] = [];
+    let round: number | undefined;
+    const line = (e: GameEvent, kind: CombatLogKind, text: UiText, extra: Partial<CombatLogLineVM> = {}) =>
+      out.push({
+        id: `log${e.seq}`,
+        seq: e.seq,
+        ...(round !== undefined ? { round } : {}),
+        kind,
+        text,
+        presented: e.seq <= presented,
+        ...extra,
+      });
+    const n = (id: EntityId) => nameOf(s, id);
+    for (const e of deps.history()) {
+      switch (e.t) {
+        case 'combatStarted':
+          round = 1;
+          line(e, 'combat', { key: 'ui.log.combatStarted' });
+          break;
+        case 'combatEnded':
+          line(e, 'combat', { key: `ui.log.combatEnded.${e.result}` });
+          round = undefined;
+          break;
+        case 'roundStarted':
+          round = e.round;
+          line(e, 'round', { key: 'ui.log.round', params: { n: e.round } });
+          break;
+        case 'turnStarted':
+          line(e, 'turn', { key: 'ui.log.turn', params: { who: n(e.actor) } }, { actor: e.actor });
+          break;
+        case 'actionDeclared':
+          line(
+            e,
+            'info',
+            {
+              key: 'ui.log.action',
+              params: { who: n(e.actor), action: { key: content.actions[e.action]?.name ?? e.action } },
+            },
+            { actor: e.actor },
+          );
+          break;
+        case 'roll':
+          line(e, 'roll', rollKey(e.roll), {
+            actor: e.roll.who,
+            ...(e.roll.against ? { target: e.roll.against } : {}),
+            roll: e.roll,
+            outcome: e.roll.outcome,
+          });
+          break;
+        case 'damage':
+          line(
+            e,
+            'damage',
+            {
+              key: 'ui.log.damage',
+              params: { target: n(e.target), amount: e.amount, type: glossary(`damage.${e.type}`) },
+            },
+            {
+              ...(e.source ? { actor: e.source } : {}),
+              target: e.target,
+              damage: {
+                amount: e.amount,
+                type: e.type,
+                crit: e.crit,
+                parts: e.parts,
+                ...(e.resisted ? { resisted: e.resisted } : {}),
+              },
+            },
+          );
+          break;
+        case 'healed':
+          line(
+            e,
+            'heal',
+            { key: 'ui.log.healed', params: { target: n(e.target), amount: e.amount } },
+            { target: e.target },
+          );
+          break;
+        case 'tempHp':
+          line(
+            e,
+            'heal',
+            { key: 'ui.log.tempHp', params: { target: n(e.target), amount: e.amount } },
+            { target: e.target },
+          );
+          break;
+        case 'statusApplied':
+        case 'statusRemoved':
+          line(
+            e,
+            'status',
+            {
+              key: `ui.log.${e.t}`,
+              params: { target: n(e.target), status: { key: content.statuses[e.statusId]?.name ?? e.statusId } },
+            },
+            { target: e.target },
+          );
+          break;
+        case 'concentration':
+          line(
+            e,
+            'status',
+            {
+              key: `ui.log.concentration.${e.op}`,
+              params: { who: n(e.who), action: { key: content.actions[e.actionId]?.name ?? e.actionId } },
+            },
+            { actor: e.who },
+          );
+          break;
+        case 'life':
+          line(e, 'life', { key: `ui.log.life.${e.state}`, params: { who: n(e.who) } }, { target: e.who });
+          break;
+        case 'reactionUsed':
+          line(
+            e,
+            'reaction',
+            {
+              key: 'ui.log.reaction',
+              params: { who: n(e.who), reaction: { key: content.reactions[e.reaction]?.name ?? e.reaction } },
+            },
+            { actor: e.who },
+          );
+          break;
+        case 'hazard':
+          line(e, 'hazard', {
+            key: `ui.log.hazard.${e.op}`,
+            params: { hazard: { key: `content.core-srd521.hazard.${e.hazard.hazard}.name` } },
+          });
+          break;
+        case 'prop':
+          if (e.fx) line(e, 'prop', { key: `ui.log.prop.${e.fx}`, params: { prop: propName(e.prop) } });
+          break;
+        case 'item':
+          line(
+            e,
+            'item',
+            { key: `ui.log.item.${e.op}`, params: { who: n(e.who), item: itemNameOf(s, e.itemId) } },
+            { actor: e.who },
+          );
+          break;
+        case 'xp':
+          line(e, 'xp', { key: 'ui.log.xp', params: { amount: e.amount, total: e.total } });
+          break;
+        case 'levelUpAvailable':
+          line(e, 'xp', { key: 'ui.log.levelUp', params: { who: n(e.who), level: e.level } }, { actor: e.who });
+          break;
+        case 'dialogue':
+          if (e.op === 'checkResult') {
+            const ok = (e.payload as { success?: boolean } | undefined)?.success === true;
+            line(e, 'dialogue', { key: ok ? 'ui.log.check.success' : 'ui.log.check.failure' });
+          }
+          break;
+        case 'sceneEnded':
+          line(e, 'info', { key: 'ui.log.sceneEnded', params: { outcome: { key: `ui.end.${e.outcome}.title` } } });
+          break;
+        default:
+          break;
+      }
+    }
+    return out;
+  };
+
+  const propName = (propId: string): UiText => propNameOf(deps.map, propId);
+
+  // ─── Тултипы ───────────────────────────────────────────────────────────────
+
+  /** Ссылки из разметки описания (по английской строке: ид не зависят от языка) — для `keywords`. */
+  const richLinks = (key: string | undefined): TooltipNode[] =>
+    key ? parseRichText(content.loc.en[key] ?? '', content).filter((n) => n.t === 'link') : [];
+
+  const collectRefs = (nodes: TooltipNode[], out: TooltipRef[]) => {
+    for (const n of nodes) {
+      if (n.t === 'link' && !out.some((r) => JSON.stringify(r) === JSON.stringify(n.ref))) out.push(n.ref);
+      else if (n.t === 'para') collectRefs(n.children, out);
+      else if (n.t === 'list') for (const it of n.items) collectRefs(it, out);
+    }
+  };
+
+  const body = (key: string | undefined): TooltipNode[] => (key ? [{ t: 'text', text: { key, rich: true } }] : []);
+
+  const finish = (vm: Omit<TooltipVM, 'keywords'>, descKey?: string): TooltipVM => {
+    const keywords: TooltipRef[] = [];
+    collectRefs(
+      vm.facts.flatMap((f) => f.value),
+      keywords,
+    );
+    collectRefs([...vm.body, ...richLinks(descKey)], keywords);
+    return { ...vm, keywords };
+  };
+
+  const targetingFacts = (s: GameState, c: Creature | undefined, def: ActionDef): TooltipFactVM[] => {
+    const t: Targeting = def.targeting;
+    const out: TooltipFactVM[] = [];
+    if (t.type === 'creature' || t.type === 'point') {
+      if (t.type === 'creature' && (t.range === 'reach' || t.range === 'touch'))
+        out.push(fact('range', [ruleLink('reach')]));
+      else
+        out.push(
+          fact('range', [
+            {
+              t: 'value',
+              value: c ? actionRange(s, c, def, content).long : toMeters(t.range as { ft: number }),
+              unit: 'm',
+            },
+          ]),
+        );
+    } else if (t.type === 'area') {
+      out.push(fact('area', [{ t: 'text', text: { key: `ui.shape.${t.shape}`, params: { m: toMeters(t.size) } } }]));
+      if (t.range) out.push(fact('range', [{ t: 'value', value: toMeters(t.range), unit: 'm' }]));
+    }
+    return out;
+  };
+
+  const actionTooltip = (ref: Extract<TooltipRef, { kind: 'action' }>): TooltipVM | null => {
+    const s = S();
+    const def = content.actions[ref.id];
+    if (!def) return null;
+    const c = ref.actor ? s.entities[ref.actor] : undefined;
+    const facts = targetingFacts(s, c, def);
+    const res = def.resolution;
+    if (res.kind === 'attack') {
+      const kind = res.attack;
+      const bonus = c ? queries.attackBonus(s, c.id, content, { kind }) : undefined;
+      facts.push(
+        fact('attack', [
+          ruleLink('attackRoll'),
+          ...(bonus !== undefined ? [{ t: 'value' as const, value: bonus, signed: true }] : []),
+        ]),
+      );
+    } else if (res.kind === 'save') {
+      const dc = c ? dcOf(s, c.id, res.dc, content) : undefined;
+      facts.push(
+        fact('save', [
+          ruleLink(`ability.${res.ability}`),
+          ...(dc !== undefined ? [{ t: 'text' as const, text: { key: 'ui.fact.dc', params: { dc } } }] : []),
+        ]),
+      );
+    } else if (def.id === 'multiattack' && c) {
+      const kind = meleeOrRanged(s, c, undefined, content);
+      facts.push(
+        fact('attack', [
+          ruleLink('attackRoll'),
+          { t: 'value', value: queries.attackBonus(s, c.id, content, { kind }), signed: true },
+          { t: 'text', text: { key: 'ui.fact.times', params: { n: 2 } } },
+        ]),
+      );
+    }
+    const dmg = c ? damageOf(s, content, c.id, def, undefined, ref.slotLevel) : undefined;
+    if (dmg) {
+      facts.push(
+        fact('damage', [{ t: 'dice', dice: dmg.dice, avg: dmg.avg, type: dmg.type }, ruleLink(`damage.${dmg.type}`)]),
+      );
+      if (def.outcomes.onSaveSuccess === 'half')
+        facts.push(fact('onSave', [{ t: 'text', text: { key: 'ui.fact.halfDamage' } }]));
+    } else {
+      const eff = (def.outcomes.onHit ?? def.outcomes.onSaveFail ?? def.outcomes.always ?? []).find(
+        (e) => e.e === 'damage',
+      );
+      if (eff?.e === 'damage' && eff.type !== 'weapon') facts.push(fact('damage', [ruleLink(`damage.${eff.type}`)]));
+    }
+    const heal = c ? healOf(s, content, c.id, def, ref.slotLevel) : undefined;
+    if (heal) facts.push(fact('heal', [{ t: 'dice', dice: heal.dice, avg: heal.avg }]));
+    if (def.spell) {
+      const d = def.spell.duration;
+      if (d !== 'instant') facts.push(fact('duration', [{ t: 'text', text: durationText(d) }]));
+      if (def.spell.concentration) facts.push(fact('concentration', [ruleLink('concentration')]));
+    }
+    const subtitle: UiText = def.spell
+      ? def.spell.level === 0
+        ? { key: 'ui.tooltip.cantrip', params: { school: { key: `rules.school.${def.spell.school}` } } }
+        : {
+            key: 'ui.tooltip.spell',
+            params: { level: def.spell.level, school: { key: `rules.school.${def.spell.school}` } },
+          }
+      : glossary(
+          typeof def.economy === 'object'
+            ? 'movement'
+            : def.economy === 'bonus'
+              ? 'bonusAction'
+              : def.economy === 'free'
+                ? 'action'
+                : def.economy,
+        );
+    return finish(
+      {
+        ref,
+        title: { key: def.name },
+        subtitle,
+        ...(def.icon ? { icon: def.icon } : {}),
+        facts,
+        body: body(def.description),
+        costs: c ? costsOf(s, c, def, ref.slotLevel) : [],
+        reasons: c ? actionReasons(s, c.id, def.id, content, ref.slotLevel) : [],
+        source: { source: def.source, license: def.license },
+      },
+      def.description,
+    );
+  };
+
+  const itemFacts = (def: ItemDef): TooltipFactVM[] => {
+    const facts: TooltipFactVM[] = [];
+    const w = def.weapon;
+    if (w) {
+      facts.push(
+        fact('damage', [
+          { t: 'dice', dice: w.damage, avg: avgDice(w.damage), type: w.damageType },
+          ruleLink(`damage.${w.damageType}`),
+        ]),
+      );
+      if (w.rangeNormal)
+        facts.push(
+          fact('range', [
+            {
+              t: 'text',
+              text: {
+                key: 'ui.fact.rangePair',
+                params: { normal: toMeters(w.rangeNormal), long: toMeters(w.rangeLong ?? w.rangeNormal) },
+              },
+            },
+          ]),
+        );
+      facts.push(fact('mastery', [ruleLink(`mastery.${w.mastery}`)]));
+      if (w.properties.length > 0)
+        facts.push(
+          fact(
+            'properties',
+            w.properties.map((p) => ({ t: 'text' as const, text: { key: `rules.weaponProperty.${p}` } })),
+          ),
+        );
+    }
+    if (def.armor)
+      facts.push(
+        fact('ac', [
+          { t: 'value', value: def.armor.base },
+          { t: 'text', text: { key: `rules.armor.${def.armor.category}` } },
+        ]),
+      );
+    if (def.shield) facts.push(fact('ac', [{ t: 'value', value: def.shield.bonus, signed: true }]));
+    for (const m of def.modifiers ?? []) {
+      if (m.m === 'ac' && typeof m.add === 'number')
+        facts.push(fact('ac', [{ t: 'value', value: m.add, signed: true }]));
+      if (m.m === 'rollBonus' && m.on.roll === 'save' && typeof m.value === 'number')
+        facts.push(fact('saves', [ruleLink('savingThrow'), { t: 'value', value: m.value, signed: true }]));
+    }
+    if (def.weightLb !== undefined)
+      facts.push(fact('weight', [{ t: 'text', text: { key: 'ui.fact.lb', params: { n: def.weightLb } } }]));
+    if (def.costCp !== undefined)
+      facts.push(fact('value', [{ t: 'text', text: { key: 'ui.fact.gp', params: { n: def.costCp / 100 } } }]));
+    return facts;
+  };
+
+  const tooltip = (ref: TooltipRef): TooltipVM | null => {
+    const s = S();
+    switch (ref.kind) {
+      case 'action':
+        return actionTooltip(ref);
+      case 'status': {
+        const def = content.statuses[ref.id];
+        if (!def) return null;
+        const inst =
+          ref.on && ref.instanceId ? s.entities[ref.on]?.statuses.find((x) => x.id === ref.instanceId) : undefined;
+        const facts: TooltipFactVM[] = [];
+        if (inst) {
+          facts.push(fact('duration', [{ t: 'text', text: durationText(inst.duration, s) }]));
+          facts.push(
+            fact('source', [{ t: 'link', ref: { kind: 'entity', id: inst.sourceId }, text: nameOf(s, inst.sourceId) }]),
+          );
+          if (inst.concentrationOf) facts.push(fact('concentration', [ruleLink('concentration')]));
+        }
+        return finish(
+          {
+            ref,
+            title: { key: def.name },
+            subtitle: { key: def.groups?.includes('condition') ? 'ui.tooltip.condition' : 'ui.tooltip.status' },
+            ...(def.icon ? { icon: def.icon } : {}),
+            facts,
+            body: body(def.description),
+            costs: [],
+            reasons: [],
+            source: { source: def.source, license: def.license },
+          },
+          def.description,
+        );
+      }
+      case 'feature': {
+        const def = content.features[ref.id];
+        if (!def) return null;
+        return finish(
+          {
+            ref,
+            title: { key: def.name },
+            subtitle: { key: `ui.tooltip.origin.${def.origin}` },
+            facts: [],
+            body: body(def.description),
+            costs: [],
+            reasons: [],
+            source: { source: def.source, license: def.license },
+          },
+          def.description,
+        );
+      }
+      case 'item':
+      case 'itemDef': {
+        const inst = ref.kind === 'item' ? s.items[ref.id] : undefined;
+        const def = content.items[inst?.defId ?? ref.id];
+        if (!def) return null;
+        const facts = itemFacts(def);
+        if (inst?.charges !== undefined) facts.push(fact('charges', [{ t: 'value', value: inst.charges }]));
+        return finish(
+          {
+            ref,
+            title: { key: def.name },
+            subtitle: { key: `ui.item.kind.${def.kind}` },
+            ...(def.icon ? { icon: def.icon } : {}),
+            rarity: def.rarity ?? 'common',
+            facts,
+            body: body(def.description),
+            costs: [],
+            reasons: [],
+            source: { source: def.source, license: def.license },
+          },
+          def.description,
+        );
+      }
+      case 'resource': {
+        const def = content.resources[ref.id];
+        if (!def) return null;
+        const r = ref.actor ? s.entities[ref.actor]?.resources[ref.id] : undefined;
+        const facts: TooltipFactVM[] = [];
+        if (r)
+          facts.push(
+            fact('uses', [{ t: 'text', text: { key: 'ui.fact.ofMax', params: { current: r.current, max: r.max } } }]),
+          );
+        if (typeof def.die === 'string')
+          facts.push(fact('die', [{ t: 'dice', dice: `1${def.die}`, avg: avgDice(`1${def.die}`) }]));
+        facts.push(
+          fact('recharge', [
+            {
+              t: 'text',
+              text: {
+                key: `ui.recharge.${typeof def.recharge === 'string' ? def.recharge : 'dawn' in def.recharge ? 'dawn' : 'roll'}`,
+              },
+            },
+          ]),
+        );
+        return finish(
+          {
+            ref,
+            title: { key: def.name },
+            facts,
+            body: body(def.description),
+            costs: [],
+            reasons: [],
+            source: { source: def.source, license: def.license },
+          },
+          def.description,
+        );
+      }
+      case 'reaction': {
+        const def = content.reactions[ref.id];
+        if (!def) return null;
+        const c = ref.actor ? s.entities[ref.actor] : undefined;
+        const facts: TooltipFactVM[] = [];
+        if (c)
+          facts.push(
+            fact('policy', [
+              { t: 'text', text: { key: `ui.reactionPolicy.${c.reactionPolicy[ref.id] ?? def.prompt}` } },
+            ]),
+          );
+        return finish(
+          {
+            ref,
+            title: { key: def.name },
+            subtitle: glossary('reaction'),
+            facts,
+            body: body(def.description),
+            costs: def.cost.map((x) =>
+              x.res === 'reaction'
+                ? {
+                    kind: 'reaction' as const,
+                    amount: 1,
+                    label: glossary('reaction'),
+                    available: !s.combat?.turn.reactionUsed[c?.id ?? ''],
+                  }
+                : x.res === 'spellSlot'
+                  ? {
+                      kind: 'spellSlot' as const,
+                      amount: x.amount,
+                      level: 1,
+                      label: { key: 'ui.cost.spellSlot', params: { level: 1 } },
+                      available: (c?.resources.spellSlot?.current ?? 0) > 0,
+                    }
+                  : {
+                      kind: 'resource' as const,
+                      amount: x.amount,
+                      resource: x.res,
+                      label: { key: content.resources[x.res]?.name ?? x.res },
+                      available: (c?.resources[x.res]?.current ?? 0) >= x.amount,
+                    },
+            ),
+            reasons: [],
+            source: { source: def.source, license: def.license },
+          },
+          def.description,
+        );
+      }
+      case 'entity': {
+        const c = s.entities[ref.id];
+        if (!c) return null;
+        const tpl = content.creatures[c.templateId];
+        const facts: TooltipFactVM[] = [
+          fact('hp', [{ t: 'text', text: { key: 'ui.fact.ofMax', params: { current: c.hp.current, max: c.hp.max } } }]),
+          fact('ac', [{ t: 'value', value: queries.ac(s, c.id, content) }]),
+        ];
+        if (c.statuses.length)
+          facts.push(
+            fact(
+              'statuses',
+              c.statuses.map((st) => link({ kind: 'status', id: st.statusId, instanceId: st.id, on: c.id }, content)),
+            ),
+          );
+        return finish(
+          {
+            ref,
+            title: toUi(c.name),
+            subtitle: { key: `ui.creatureType.${tpl?.creatureType ?? 'humanoid'}` },
+            ...(c.portrait ? { icon: c.portrait } : {}),
+            facts,
+            body: body(tpl?.description),
+            costs: [],
+            reasons: [],
+          },
+          tpl?.description,
+        );
+      }
+      case 'prop': {
+        const prop = deps.map.def.props.find((p) => p.id === ref.id);
+        if (!prop) return null;
+        const st = { ...prop.state, ...s.props[ref.id] };
+        const facts: TooltipFactVM[] = [];
+        if (st.locked)
+          facts.push(fact('lock', [{ t: 'text', text: { key: 'ui.fact.lockDc', params: { dc: prop.lockDc ?? 10 } } }]));
+        if (prop.hazardOnBreak) facts.push(fact('hazard', [ruleLink(`damage.${prop.hazardOnBreak as DamageType}`)]));
+        return finish(
+          {
+            ref,
+            title: propName(prop.id),
+            facts,
+            body: body(`content.campaign-stage0.prop.${prop.kind}.desc`),
+            costs: [],
+            reasons: [],
+          },
+          `content.campaign-stage0.prop.${prop.kind}.desc`,
+        );
+      }
+      case 'rule':
+        return finish(
+          {
+            ref,
+            title: glossary(ref.id),
+            facts: [],
+            body: body(`rules.glossary.${ref.id}.desc`),
+            costs: [],
+            reasons: [],
+          },
+          `rules.glossary.${ref.id}.desc`,
+        );
+    }
+  };
+
+  // ─── Лист персонажа и инвентарь ────────────────────────────────────────────
+
+  const characterSheet = (id: EntityId): CharacterSheetVM | null => {
+    const s = S();
+    const c = s.entities[id];
+    if (!c) return null;
+    const pb = queries.pb(s, id, content);
+    const casterClass = c.classes.map((cl) => content.classes[cl.classId]?.spellcasting).find(Boolean);
+    const spellAbility: Ability | undefined =
+      casterClass?.ability ?? content.creatures[c.templateId]?.spellcasting?.ability;
+    const level = levelOf(c);
+    const masteries: CharacterSheetVM['masteries'] = [];
+    if (c.features.includes('weaponMastery')) {
+      for (const slot of ['mainHand', 'offHand', 'ranged'] as const) {
+        const def = content.items[s.items[c.equipment[slot] ?? '']?.defId ?? ''];
+        if (def?.weapon && !masteries.some((m) => m.mastery === def.weapon?.mastery)) {
+          masteries.push({
+            weapon: { key: def.name },
+            mastery: def.weapon.mastery,
+            tooltip: { kind: 'rule', id: `mastery.${def.weapon.mastery}` },
+          });
+        }
+      }
+    }
+    const defenses: CharacterSheetVM['defenses'] = [];
+    for (const { mod } of collectModifiers(s, id, content)) {
+      if (mod.m !== 'resistance' || mod.types === 'all') continue;
+      for (const type of mod.types)
+        if (!defenses.some((d) => d.type === type)) defenses.push({ type, level: mod.level });
+    }
+    return {
+      id,
+      name: toUi(c.name),
+      ...(c.portrait ? { portrait: c.portrait } : {}),
+      level,
+      classes: classLines(c),
+      xp: { current: s.xp, nextLevelAt: nextLevelAt(level) },
+      abilities: ABILITIES.map((ability) => {
+        const score = queries.abilityScore(s, id, content, ability);
+        return {
+          ability,
+          score,
+          mod: abilityMod(score),
+          save: queries.saveBonus(s, id, content, ability),
+          saveProficient: c.proficiencies.saves.includes(ability),
+        };
+      }),
+      skills: (Object.keys(SKILL_ABILITY) as Skill[]).map((skill) => {
+        const ability = SKILL_ABILITY[skill];
+        const rank = c.proficiencies.skills[skill] ?? 0;
+        return { skill, ability, bonus: queries.checkBonus(s, id, content, ability, skill), rank };
+      }),
+      ac: queries.ac(s, id, content),
+      hp: { ...c.hp },
+      speed: queries.speed(s, id, content),
+      initiative: initiativeBonus(s, id, content),
+      proficiencyBonus: pb,
+      passivePerception: 10 + queries.checkBonus(s, id, content, 'wis', 'perception'),
+      ...(spellAbility
+        ? {
+            spellcasting: {
+              ability: spellAbility,
+              saveDc: queries.spellSaveDc(s, id, content) ?? 8 + pb + abilityMod(c.abilities[spellAbility]),
+              attackBonus: queries.attackBonus(s, id, content, { kind: 'rangedSpell' }),
+            },
+          }
+        : {}),
+      features: c.features
+        .map((f) => content.features[f])
+        .filter((f): f is NonNullable<typeof f> => !!f && !f.hidden)
+        .map((f) => ({ id: f.id, name: { key: f.name }, tooltip: { kind: 'feature' as const, id: f.id, actor: id } })),
+      proficiencies: {
+        armor: c.proficiencies.armor.map((a) => ({ key: `rules.armor.${a}` })),
+        weapons: c.proficiencies.weapons.map((w) => ({ key: `rules.weapon.${w}` })),
+        saves: [...c.proficiencies.saves],
+      },
+      masteries,
+      defenses,
+      statuses: c.statuses.map((st) => chip(s, c, st)),
+      reactions: c.reactions.map((r) => ({
+        id: r,
+        name: { key: content.reactions[r]?.name ?? r },
+        policy: c.reactionPolicy[r] ?? content.reactions[r]?.prompt ?? 'ask',
+        tooltip: { kind: 'reaction' as const, id: r, actor: id },
+      })),
+    };
+  };
+
+  const itemVM = (s: GameState, owner: Creature | undefined, itemId: string, slotHint?: EquipSlot): ItemVM | null => {
+    const inst = s.items[itemId];
+    const def = inst ? content.items[inst.defId] : undefined;
+    if (!inst || !def) return null;
+    const equippedIn = slotHint ?? (owner ? EQUIP_SLOTS.find((x) => owner.equipment[x] === itemId) : undefined);
+    const reasons: Reason[] = [];
+    if (!def.slots?.length) reasons.push({ code: 'notEquippable' });
+    else if (s.mode === 'combat') reasons.push({ code: 'inCombat' });
+    if (owner && def.armor && !owner.proficiencies.armor.includes(def.armor.category))
+      reasons.push({ code: 'notProficient' });
+    if (owner && def.shield && !owner.proficiencies.armor.includes('shield')) reasons.push({ code: 'notProficient' });
+    let compare: ItemVM['compare'];
+    const slot = def.slots?.[0];
+    if (owner && !equippedIn && slot && (def.armor || def.shield || def.modifiers?.some((m) => m.m === 'ac'))) {
+      const probe = structuredClone(s);
+      const who = probe.entities[owner.id];
+      if (who) {
+        who.equipment[slot] = itemId;
+        compare = { slot, ac: queries.ac(probe, owner.id, content) - queries.ac(s, owner.id, content) };
+      }
+    }
+    return {
+      id: itemId,
+      defId: def.id,
+      name: { key: def.name },
+      ...(def.icon ? { icon: def.icon } : {}),
+      kind: def.kind,
+      rarity: def.rarity ?? 'common',
+      slots: [...(def.slots ?? [])],
+      ...(equippedIn ? { equippedIn } : {}),
+      ...(inst.charges !== undefined ? { charges: inst.charges } : {}),
+      identified: inst.identified ?? true,
+      weight: def.weightLb ?? 0,
+      value: def.costCp ?? 0,
+      canEquip: reasons.length === 0,
+      reasons,
+      ...(compare ? { compare } : {}),
+      tooltip: { kind: 'item', id: itemId },
+    };
+  };
+
+  const inventory = (id: EntityId, container?: ContainerRef): InventoryVM | null => {
+    const s = S();
+    const c = s.entities[id];
+    if (!c) return null;
+    const equipment = EQUIP_SLOTS.map((slot) => {
+      const itemId = c.equipment[slot];
+      const item = itemId ? itemVM(s, c, itemId, slot) : null;
+      return { slot, ...(item ? { item } : {}) };
+    });
+    const bag = c.inventory.map((x) => itemVM(s, c, x)).filter((x): x is ItemVM => !!x);
+    const weight = [...equipment.map((e) => e.item?.weight ?? 0), ...bag.map((b) => b.weight)].reduce(
+      (a, b) => a + b,
+      0,
+    );
+    let box: InventoryVM['container'];
+    if (container && 'prop' in container) {
+      const prop = deps.map.def.props.find((p) => p.id === container.prop);
+      const st = { ...prop?.state, ...s.props[container.prop] };
+      box = {
+        ref: container,
+        name: propName(container.prop),
+        items: (st.locked ? [] : (st.lootIds ?? [])).map((x) => itemVM(s, c, x)).filter((x): x is ItemVM => !!x),
+        locked: st.locked === true,
+      };
+    } else if (container && 'entity' in container) {
+      const body = s.entities[container.entity];
+      if (body) {
+        const ids = [...Object.values(body.equipment), ...body.inventory].filter((x): x is string => !!x);
+        box = {
+          ref: container,
+          name: toUi(body.name),
+          items: ids.map((x) => itemVM(s, c, x)).filter((x): x is ItemVM => !!x),
+          locked: false,
+        };
+      }
+    }
+    return {
+      ownerId: id,
+      name: toUi(c.name),
+      equipment,
+      bag,
+      gold: Number(s.flags['party.gold'] ?? 0),
+      weight: { carried: Math.round(weight * 10) / 10, capacity: queries.abilityScore(s, id, content, 'str') * 15 },
+      ac: queries.ac(s, id, content),
+      ...(box ? { container: box } : {}),
+      party: s.party.members
+        .map((m) => s.entities[m])
+        .filter((m): m is Creature => !!m)
+        .map((m) => ({ id: m.id, name: toUi(m.name), ...(m.portrait ? { portrait: m.portrait } : {}) })),
+    };
+  };
+
+  // ─── Диалог, бросок, итоги ─────────────────────────────────────────────────
+
+  const speakerOf = (s: GameState, speaker: string | undefined): DialogueVM['speaker'] => {
+    if (!speaker || speaker === 'narrator') return undefined;
+    const c = s.entities[speaker];
+    return { entity: speaker, name: nameOf(s, speaker), ...(c?.portrait ? { portrait: c.portrait } : {}) };
+  };
+
+  const dialogue = (): DialogueVM | null => {
+    const s = S();
+    const dlg = s.dialogue;
+    const def = dlg ? content.dialogues[dlg.dialogueId] : undefined;
+    const node = dlg && def ? def.nodes[dlg.nodeId] : undefined;
+    if (!dlg || !def || !node) return null;
+    const history: DialogueVM['history'] = [];
+    let started = false;
+    for (const e of deps.history()) {
+      if (e.t !== 'dialogue' || e.dialogueId !== dlg.dialogueId) continue;
+      if (e.op === 'start') {
+        started = true;
+        history.length = 0;
+      }
+      const p = e.payload as { speaker?: string; text?: string } | undefined;
+      if (started && e.op === 'line' && p?.text) {
+        const sp = p.speaker && p.speaker !== 'narrator' ? nameOf(s, p.speaker) : undefined;
+        history.push({ ...(sp ? { speaker: sp } : {}), text: { key: p.text } });
+      }
+    }
+    const options =
+      node.kind === 'choice'
+        ? node.options.map((o) => {
+            const next = def.nodes[o.next];
+            let check: DialogueVM['options'][number]['check'];
+            if (next?.kind === 'check') {
+              const who = next.who === 'leader' ? s.party.leader : dlg.actor;
+              const dc = dcOf(s, who, next.dc, content);
+              const bonus = queries.checkBonus(s, who, content, next.ability, next.skill);
+              const mode = rollModeFor(s, who, content, 'check', next.ability);
+              check = {
+                ability: next.ability,
+                ...(next.skill ? { skill: next.skill as Skill } : {}),
+                dc,
+                bonus,
+                chance: successChance(bonus + diceBonusAvg(s, who, content, 'check'), dc, mode),
+              };
+            }
+            return { id: o.id, text: { key: o.text }, ...(check ? { check } : {}), enabled: true, reasons: [] };
+          })
+        : [];
+    const speaker =
+      node.kind === 'line'
+        ? speakerOf(s, node.speaker)
+        : node.kind === 'choice'
+          ? speakerOf(s, node.speaker ?? dlg.npc)
+          : speakerOf(s, dlg.npc);
+    const line =
+      node.kind === 'line' ? { key: node.text } : node.kind === 'choice' && node.text ? { key: node.text } : undefined;
+    return {
+      dialogueId: dlg.dialogueId,
+      nodeId: dlg.nodeId,
+      ...(speaker ? { speaker } : {}),
+      actor: dlg.actor,
+      ...(line ? { line } : {}),
+      options,
+      canContinue: node.kind === 'line' || (node.kind === 'check' && dlg.lastCheck?.nodeId === dlg.nodeId),
+      history,
+    };
+  };
+
+  const pendingRoll = (): RollVM | null => {
+    const s = S();
+    const last = s.dialogue?.lastCheck;
+    if (!last) return null;
+    const r = last.roll;
+    const ability = r.ability ?? 'cha';
+    const bonusFlat = r.mods.reduce((a, m) => a + (m.dice ? 0 : m.value), 0);
+    const dc = r.target?.value ?? 10;
+    const success = r.outcome === 'success' || r.outcome === 'critSuccess';
+    const insp = s.entities[r.who]?.resources.heroicInspiration?.current ?? 0;
+    const inspirationReasons: Reason[] = [];
+    if (last.rerolled) inspirationReasons.push({ code: 'alreadyRerolled' });
+    if (insp < 1) inspirationReasons.push({ code: 'noInspiration' });
+    if (success) inspirationReasons.push({ code: 'alreadySucceeded' });
+    return {
+      id: r.id,
+      kind: r.kind,
+      who: r.who,
+      whoName: nameOf(s, r.who),
+      ...(r.ability ? { ability: r.ability } : {}),
+      ...(r.skill ? { skill: r.skill as Skill } : {}),
+      label: r.skill ? glossary(`skill.${r.skill as Skill}`) : glossary(`ability.${ability}`),
+      dc,
+      mode: r.mode,
+      bonuses: r.mods.map((m) => ({ label: toUi(m.label), value: m.value, ...(m.dice ? { dice: m.dice } : {}) })),
+      chance: successChance(bonusFlat, dc, r.mode),
+      roll: r,
+      success,
+      canUseInspiration: inspirationReasons.length === 0,
+      inspirationReasons,
+      rerolled: last.rerolled,
+      canContinue: true,
+    };
+  };
+
+  const endScreen = (): EndScreenVM | null => {
+    const s = S();
+    if (s.mode !== 'ended') return null;
+    const events = deps.history();
+    const ended = [...events].reverse().find((e) => e.t === 'sceneEnded');
+    const outcome = ended?.t === 'sceneEnded' ? ended.outcome : String(s.flags['scene.outcome'] ?? 'trialPassed');
+    const gained = events.reduce((a, e) => a + (e.t === 'xp' ? e.amount : 0), 0);
+    const members = s.party.members.map((m) => s.entities[m]).filter((m): m is Creature => !!m);
+    const level = Math.max(...members.map(levelOf), 1);
+    const sum = (pred: (e: GameEvent) => number) => events.reduce((a, e) => a + pred(e), 0);
+    const party = new Set(s.party.members);
+    const loot = events
+      .filter(
+        (e): e is Extract<GameEvent, { t: 'item' }> => e.t === 'item' && e.op === 'transferred' && party.has(e.who),
+      )
+      .map((e) => itemVM(s, s.entities[e.who], e.itemId))
+      .filter((x): x is ItemVM => !!x);
+    const notes: UiText[] = [];
+    if (s.flags.ambushHint) notes.push({ key: 'ui.end.note.ambushHint' });
+    if (s.flags.banditsLeft) notes.push({ key: 'ui.end.note.banditsLeft' });
+    return {
+      outcome,
+      title: { key: `ui.end.${outcome}.title` },
+      xp: { gained, total: s.xp, nextLevelAt: nextLevelAt(level) },
+      levelUps: members
+        .map((m) => ({ m, to: levelUpTo(s, m) }))
+        .filter((x): x is { m: Creature; to: number } => x.to !== undefined)
+        .map(({ m, to }) => ({
+          who: m.id,
+          name: toUi(m.name),
+          ...(m.portrait ? { portrait: m.portrait } : {}),
+          level: to,
+          choices: to % 4 === 0 ? (['asi', 'feat'] as const).slice() : [],
+        })),
+      stats: [
+        {
+          label: { key: 'ui.end.stat.rounds' },
+          value: s.combat?.round ?? Math.max(0, ...events.map((e) => (e.t === 'roundStarted' ? e.round : 0))),
+        },
+        {
+          label: { key: 'ui.end.stat.damageDealt' },
+          value: sum((e) => (e.t === 'damage' && e.source && party.has(e.source) ? e.amount : 0)),
+        },
+        {
+          label: { key: 'ui.end.stat.damageTaken' },
+          value: sum((e) => (e.t === 'damage' && party.has(e.target) ? e.amount : 0)),
+        },
+        {
+          label: { key: 'ui.end.stat.enemiesDefeated' },
+          value: sum((e) => (e.t === 'life' && e.state === 'dead' && !party.has(e.who) ? 1 : 0)),
+        },
+        {
+          label: { key: 'ui.end.stat.healed' },
+          value: sum((e) => (e.t === 'healed' && party.has(e.target) ? e.amount : 0)),
+        },
+      ],
+      loot,
+      notes,
+    };
+  };
+
+  const party = (): PartyVM => {
+    const s = S();
+    const active = s.combat?.turn.actorId;
+    return {
+      members: s.party.members.map((id) => portrait(id)).filter((p): p is PortraitVM => !!p),
+      leader: s.party.leader,
+      groups: s.party.groups.map((g) => [...g]),
+      selection: [...(deps.input()?.selection ?? [])],
+      ...(active && s.party.members.includes(active) ? { active } : {}),
+    };
+  };
+
+  return {
+    party,
+    portrait,
+    hotbar,
+    resources,
+    initiative,
+    combatLog,
+    tooltip,
+    hoverInfo: () => deps.hover(),
+    characterSheet,
+    inventory,
+    dialogue,
+    pendingRoll,
+    endScreen,
+  };
+}
+
+function avgDice(dice: string): number {
+  const m = /^(\d+)d(\d+)$/.exec(dice);
+  return m ? (Number(m[1]) * (Number(m[2]) + 1)) / 2 : 0;
+}
