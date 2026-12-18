@@ -9,7 +9,7 @@ import { useArt } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Btn, SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useSessionValue, useUi, useUiState } from '../context';
 import { type DragItem, type DropTarget, useDraggable, useDropTarget } from '../dnd/dnd';
 import type { Command, EquipSlot } from '../gameTypes';
 import { useT } from '../i18n/useT';
@@ -267,12 +267,12 @@ function Paperdoll(props: { inv: InventoryVM; portrait?: string | undefined }) {
 }
 
 export function Inventory(_: SlotProps) {
-  const { session, windows, setWindows } = useUi();
+  const { setWindows } = useUi();
   const t = useT();
-  const w = windows.inventory;
-  const inv = w ? session.vm.inventory(w.owner, w.container) : null;
+  const w = useUiState((x) => x.windows.inventory);
+  const inv = useSessionValue((vm) => (w ? vm.inventory(w.owner, w.container) : null));
+  const portrait = useSessionValue((vm) => (inv ? vm.portrait(inv.ownerId)?.portrait : undefined));
   if (!w || !inv) return null;
-  const portrait = session.vm.portrait(inv.ownerId)?.portrait;
   const weightPct = `${Math.min(100, (inv.weight.carried / Math.max(1, inv.weight.capacity)) * 100)}%`;
   const pick = (id: string) =>
     setWindows((x) => ({

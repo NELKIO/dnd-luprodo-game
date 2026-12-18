@@ -1,49 +1,39 @@
 /**
- * Общее состояние UI-кита: сессия и «тик» её изменений, окна, настройки, тосты, превью трат, фокус журнала.
+ * Общий контекст UI-кита. `useUi()` отдаёт только стабильное: сессию, раскладку, хранилища и действия — его смена
+ * не перерисовывает слоты. Данные слоты берут точечными подписками:
+ * - `useSessionValue((vm, session) => …)` — выборка из сессии; перерисовка, только если выборка изменилась
+ *   (глубокое сравнение), VM считается один раз на версию сессии;
+ * - `useUiState(s => …)` и обёртки `useWindows`, `useSettings`, … — локальное состояние UI.
  * UI читает только `session.vm`, `session.input`, `session.live`, `session.getState()` и пишет только через
  * `session.send` / `session.input` (Global Constraints).
  */
-import type { CostVM, GameSession, HoverInfoVM, UiText } from '@luprodo/game';
-import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
+import type { CostVM, GameSession, HoverInfoVM } from '@luprodo/game';
+import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import type { Command } from './gameTypes';
+import { deepEqual, SelectCache, type SessionTicker, type Toast, type UiLocal, type UiStore } from './store';
 import type { HubCallbacks, UiLayoutId, UiSettings, UiWindows, WorldToScreen } from './types';
 
-export interface Toast {
-  id: number;
-  text: UiText;
-  tone: 'info' | 'warn' | 'good';
-  /** Кнопка действия в тосте («Режим» у авто-реакции). */
-  action?: { label: UiText; run(): void };
-  at: number;
-}
+export type { Toast, UiLocal } from './store';
 
+/** Стабильная часть UI: не меняется от тика к тику. */
 export interface UiApi {
   session: GameSession;
   layout: UiLayoutId;
-  /** Меняется при любом изменении состояния, ввода или подачи. */
-  tick: number;
   worldToScreen: WorldToScreen | undefined;
-  windows: UiWindows;
+  hub: HubCallbacks;
+  /** Локальное состояние UI (окна, настройки, превью, тосты, масштаб). */
+  store: UiStore;
+  /** Версия сессии и VM с кэшем на версию. */
+  ticker: SessionTicker;
   setWindows(fn: (w: UiWindows) => UiWindows): void;
   /** Esc: закрыть верхнее окно; `false` — закрывать нечего. */
   closeTop(): boolean;
-  settings: UiSettings;
   setSettings(fn: (s: UiSettings) => UiSettings): void;
-  hub: HubCallbacks;
-  /** Траты, которые сейчас подсвечены (наведение на кнопку хотбара). */
-  preview: CostVM[] | null;
   setPreview(c: CostVM[] | null): void;
-  /** Закреплённое превью наведения (T). */
-  pinnedHover: HoverInfoVM | null;
   setPinnedHover(h: HoverInfoVM | null): void;
-  /** Бросок, на который смотрит игрок («кость с историей»: число урона → строка журнала). */
-  focusRoll: string | null;
   setFocusRoll(id: string | null): void;
-  toasts: Toast[];
   pushToast(t: Omit<Toast, 'id' | 'at'>): void;
   dismissToast(id: number): void;
-  /** Итоговый масштаб HUD (подгонка под окно × настройка). */
-  scale: number;
   /** Отправить команду; отказ — тостом с причинами. */
   send(cmd: Command): boolean;
 }
@@ -56,34 +46,48 @@ export function useUi(): UiApi {
   return ui;
 }
 
-/** Счётчик изменений сессии: состояние, события, ввод, очередь подачи. */
-export function useSessionTick(session: GameSession): number {
-  const store = useMemo(() => {
-    let tick = 0;
-    return {
-      subscribe(fn: () => void) {
-        const bump = () => {
-          tick += 1;
-          fn();
-        };
-        const offs = [
-          session.subscribe(bump),
-          session.onEvents(bump),
-          session.input.subscribe(bump),
-          session.presentation.subscribe(bump),
-        ];
-        return () => {
-          for (const off of offs) off();
-        };
-      },
-      get: () => tick,
-    };
-  }, [session]);
-  return useSyncExternalStore(store.subscribe, store.get, store.get);
+/** Выборка из локального состояния UI; селектор должен возвращать уже существующие значения (поля). */
+export function useUiState<T>(select: (s: UiLocal) => T): T {
+  const { store } = useUi();
+  const get = () => select(store.get());
+  return useSyncExternalStore(store.subscribe, get, get);
+}
+
+export const useWindows = (): UiWindows => useUiState((s) => s.windows);
+export const useSettings = (): UiSettings => useUiState((s) => s.settings);
+export const usePreview = (): CostVM[] | null => useUiState((s) => s.preview);
+export const usePinnedHover = (): HoverInfoVM | null => useUiState((s) => s.pinnedHover);
+export const useFocusRoll = (): string | null => useUiState((s) => s.focusRoll);
+export const useToasts = (): Toast[] => useUiState((s) => s.toasts);
+export const useScale = (): number => useUiState((s) => s.scale);
+
+/** Выборка из сессии через тикер (без контекста — для корня `<GameUI>`). */
+export function useTickerValue<T>(
+  ticker: SessionTicker,
+  select: (vm: GameSession['vm'], session: GameSession) => T,
+  eq: (a: T, b: T) => boolean = deepEqual,
+): T {
+  const cache = useRef<SelectCache<T> | null>(null);
+  if (!cache.current) cache.current = new SelectCache<T>();
+  const c = cache.current;
+  const thunk = () => select(ticker.vm, ticker.session);
+  const get = () => c.read(ticker.version, thunk, eq);
+  return useSyncExternalStore(ticker.subscribe, get, get);
+}
+
+/**
+ * Выборка из сессии: `(vm, session) => …`. Слот перерисовывается, только когда результат изменился по `eq`
+ * (по умолчанию — глубокое сравнение). `vm` кэширует каждую view-модель на версию сессии.
+ */
+export function useSessionValue<T>(
+  select: (vm: GameSession['vm'], session: GameSession) => T,
+  eq?: (a: T, b: T) => boolean,
+): T {
+  const { ticker } = useUi();
+  return useTickerValue(ticker, select, eq);
 }
 
 /** Текущий персонаж игрока (в бою — чей ход, если свой; иначе первый выбранный). */
 export function useActor(): string | undefined {
-  const { session } = useUi();
-  return session.input.actor ?? session.vm.party().members[0]?.id;
+  return useSessionValue((vm, s) => s.input.actor ?? vm.party().members[0]?.id);
 }

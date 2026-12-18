@@ -4,7 +4,7 @@
  * «Сыграть ход» воспроизводит записанные команды контрольной точки — для чисел урона и знака хода.
  */
 import { type GameSession, loadFixture } from '@luprodo/game';
-import { GameUI, type Lang, UI_LAYOUT_IDS, type UiLayoutId } from '@luprodo/ui';
+import { GameUI, type GameUIProps, type Lang, UI_LAYOUT_IDS, type UiLayoutId } from '@luprodo/ui';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createSceneSession, SCENES, type Scene } from './scenes';
 import { fitView, makeWorldToScreen, WorldStub } from './WorldStub';
@@ -18,6 +18,25 @@ const LAYOUT_LABEL: Record<UiLayoutId, string> = {
   tabletop: 'Tabletop',
 };
 
+const GROUP_LABEL: Record<Lang, { layout: string; scene: string; lang: string }> = {
+  ru: { layout: 'Раскладка', scene: 'Сцена', lang: 'Язык' },
+  en: { layout: 'Layout', scene: 'Scene', lang: 'Language' },
+};
+
+declare global {
+  interface Window {
+    /** `?probe=1`: сколько раз коммитилось поддерево каждого слота (e2e проверяет точечные перерисовки). */
+    __lpSlotRenders?: Record<string, number>;
+  }
+}
+
+/** Счётчик перерисовок слотов для e2e; включается параметром `probe=1`. */
+const countSlotRender: NonNullable<GameUIProps['onSlotRender']> = (slot) => {
+  const counts = window.__lpSlotRenders ?? {};
+  counts[slot] = (counts[slot] ?? 0) + 1;
+  window.__lpSlotRenders = counts;
+};
+
 function readParams() {
   const q = new URLSearchParams(window.location.search);
   const layout = (UI_LAYOUT_IDS as readonly string[]).includes(q.get('layout') ?? '')
@@ -25,7 +44,7 @@ function readParams() {
     : 'bg3';
   const scene = SCENES.find((s) => s.id === q.get('scene')) ?? (SCENES[3] as Scene);
   const lang: Lang = q.get('lang') === 'en' ? 'en' : 'ru';
-  return { layout, scene, lang };
+  return { layout, scene, lang, probe: q.get('probe') === '1' };
 }
 
 function writeParams(p: { layout: UiLayoutId; scene: Scene; lang: Lang }) {
@@ -118,7 +137,7 @@ export function UiGallery() {
     <div className={`gal gal--${layout}`}>
       <header className="gal-bar">
         <span className="gal-bar__brand">LUPRODO · UI</span>
-        <nav className="gal-bar__group" aria-label="layout">
+        <nav className="gal-bar__group" aria-label={GROUP_LABEL[lang].layout}>
           {UI_LAYOUT_IDS.map((id) => (
             <button
               key={id}
@@ -131,7 +150,7 @@ export function UiGallery() {
             </button>
           ))}
         </nav>
-        <nav className="gal-bar__group gal-bar__group--scenes" aria-label="scene">
+        <nav className="gal-bar__group gal-bar__group--scenes" aria-label={GROUP_LABEL[lang].scene}>
           {SCENES.map((s) => (
             <button
               key={s.id}
@@ -144,7 +163,7 @@ export function UiGallery() {
             </button>
           ))}
         </nav>
-        <nav className="gal-bar__group" aria-label="lang">
+        <nav className="gal-bar__group" aria-label={GROUP_LABEL[lang].lang}>
           {(['ru', 'en'] as const).map((l) => (
             <button key={l} type="button" className={l === lang ? 'is-on' : ''} onClick={() => setLang(l)}>
               {l.toUpperCase()}
@@ -174,6 +193,7 @@ export function UiGallery() {
           worldToScreen={worldToScreen}
           settings={{ lang }}
           hub={hub}
+          {...(initial.probe ? { onSlotRender: countSlotRender } : {})}
           {...(scene.windows ? { initialWindows: scene.windows } : {})}
         />
       </main>

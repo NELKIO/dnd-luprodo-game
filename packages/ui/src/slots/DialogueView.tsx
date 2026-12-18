@@ -7,7 +7,7 @@ import type { DialogueOptionVM, DialogueVM } from '@luprodo/game';
 import { useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useSessionValue, useUi } from '../context';
 import { type Translate, useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 
@@ -124,10 +124,9 @@ export function DialogueBody(props: { d: DialogueVM }) {
 }
 
 export function DialogueView(_: SlotProps) {
-  const { session } = useUi();
-  const d = session.vm.dialogue();
+  const d = useSessionValue((vm) => vm.dialogue());
+  const rolling = useSessionValue((vm) => !!vm.pendingRoll());
   if (!d) return null;
-  const rolling = !!session.vm.pendingRoll();
   return (
     <div className={`lp-dlg-wrap ${rolling ? 'is-behind' : ''}`}>
       <DialogueBody d={d} />

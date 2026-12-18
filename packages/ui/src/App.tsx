@@ -1,17 +1,31 @@
 /**
  * `<GameUI>` — корень UI-кита (контракты §8): HUD поверх рендера скина. Раскладка — CSS grid-areas и переменные
  * темы (`theme/layouts/<id>.css`), слоты можно заменить через `overrides` (например, диалог-вебтун в S3).
- * Клавиатура: всё, что не обрабатывает UI (T, Esc по окнам, цифры в диалоге), уходит в `session.input.key`.
+ * Перерисовка точечная: корень не подписан на тики сессии, каждый слот — `memo`-хост со своими подписками
+ * (`useSessionValue`, `useUiState`), контекст `useUi()` стабилен. Клавиатура — `keyboard.ts`.
  */
-import type { CostVM, GameSession, HoverInfoVM, UiIntent } from '@luprodo/game';
-import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { GameSession, UiIntent } from '@luprodo/game';
+import {
+  type ComponentType,
+  type CSSProperties,
+  memo,
+  Profiler,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { ArtProvider, type PortraitStyle } from './art';
 import { ArtIcon } from './components/Art';
-import { type Toast, type UiApi, UiContext, useSessionTick } from './context';
+import { type UiApi, UiContext, useScale, useTickerValue } from './context';
 import { DndContext, DndStore, useDragState } from './dnd/dnd';
 import type { Command, GameEvent } from './gameTypes';
 import { createT, type Lang, TContext, useT } from './i18n/useT';
-import { LAYOUTS, slotVisible } from './layout/layouts';
+import { handleGameKey, hasModal } from './keyboard';
+import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
 import { CharacterSheet } from './slots/CharacterSheet';
 import { CombatLog } from './slots/CombatLog';
 import { DialogueView } from './slots/DialogueView';
@@ -30,6 +44,7 @@ import { ResourceBar } from './slots/ResourceBar';
 import { RollView } from './slots/RollView';
 import { Toasts } from './slots/Toasts';
 import { TopBar } from './slots/TopBar';
+import { SessionTicker, type Toast, UiStore } from './store';
 import { TipStore } from './tooltip/store';
 import { TooltipLayer } from './tooltip/TooltipLayer';
 import { TipStoreContext } from './tooltip/useTip';
@@ -37,6 +52,7 @@ import {
   DEFAULT_SETTINGS,
   type HubCallbacks,
   type SlotName,
+  type SlotProps,
   type UiLayoutId,
   type UiOverrides,
   type UiSettings,
@@ -73,6 +89,9 @@ export const DEFAULT_SLOTS: UiOverrides = {
   Tooltip: TooltipLayer,
 };
 
+/** Фаза коммита поддерева слота (React Profiler). */
+export type SlotRenderPhase = 'mount' | 'update' | 'nested-update';
+
 export interface GameUIProps {
   session: GameSession;
   layout: UiLayoutId;
@@ -91,25 +110,50 @@ export interface GameUIProps {
   /** Набор портретов; по умолчанию — из раскладки. */
   portraitStyle?: PortraitStyle;
   className?: string;
+  /**
+   * Отладка производительности: вызывается при каждом коммите поддерева слота (React Profiler; работает в
+   * dev-сборке React). Счётчик в оверлее или e2e проверяет, что лишние слоты не перерисовываются.
+   */
+  onSlotRender?: (slot: SlotName, phase: SlotRenderPhase) => void;
 }
 
+const EMPTY_HUB: HubCallbacks = {};
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const isTyping = (el: EventTarget | null) =>
-  el instanceof HTMLElement &&
-  (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+const fitScale = (view: { w: number; h: number }, cfg: LayoutConfig, uiScale: number) =>
+  clamp(Math.min(view.w / cfg.canvas.w, view.h / cfg.canvas.h) * uiScale, 0.55, 2.4);
 
-function DragGhost(props: { root: HTMLElement | null; scale: number }) {
+/** Хост слота: `memo` с неизменными пропсами — перерисовка корня не доходит до слотов. */
+const SlotHost = memo(function SlotHost(props: {
+  C: ComponentType<SlotProps>;
+  session: GameSession;
+  layout: UiLayoutId;
+  name: SlotName;
+  onRender: GameUIProps['onSlotRender'];
+}) {
+  const { C, name, onRender } = props;
+  const el = <C session={props.session} layout={props.layout} slot={name} />;
+  if (!onRender) return el;
+  return (
+    <Profiler id={name} onRender={(_, phase) => onRender(name, phase)}>
+      {el}
+    </Profiler>
+  );
+});
+
+const DragGhost = memo(function DragGhost(props: { root: RefObject<HTMLDivElement | null> }) {
   const drag = useDragState();
+  const scale = useScale();
   const t = useT();
-  if (!drag || !props.root) return null;
-  const r = props.root.getBoundingClientRect();
+  const root = props.root.current;
+  if (!drag || !root) return null;
+  const r = root.getBoundingClientRect();
   return (
     <div
       className={`lp-dragghost rarity-${drag.item.rarity} ${drag.over ? (drag.canDrop ? 'is-ok' : 'is-bad') : ''}`}
       style={
         {
-          left: (drag.x - r.left) / props.scale,
-          top: (drag.y - r.top) / props.scale,
+          left: (drag.x - r.left) / scale,
+          top: (drag.y - r.top) / scale,
           '--rarity': `var(--rarity-${drag.item.rarity})`,
         } as CSSProperties
       }
@@ -117,7 +161,7 @@ function DragGhost(props: { root: HTMLElement | null; scale: number }) {
       <ArtIcon icon={drag.item.icon} kind={drag.item.kind} label={drag.item.label || t('ui.inv.title')} />
     </div>
   );
-}
+});
 
 function reasonToast(reasons: { code: string; params?: Record<string, string | number> }[]): Toast['text'] {
   const r = reasons[0];
@@ -126,49 +170,87 @@ function reasonToast(reasons: { code: string; params?: Record<string, string | n
     : { key: 'ui.toast.rejected' };
 }
 
+const CLOSE_ORDER: (keyof UiWindows)[] = ['levelUp', 'settings', 'inventory', 'sheet', 'logExpanded', 'pause'];
+
 export function GameUI(props: GameUIProps) {
   const { session, layout } = props;
   const cfg = LAYOUTS[layout];
-  const tick = useSessionTick(session);
-  const [windows, setWindowsState] = useState<UiWindows>(props.initialWindows ?? {});
-  const [settings, setSettingsState] = useState<UiSettings>({ ...DEFAULT_SETTINGS, ...props.settings });
-  const [preview, setPreview] = useState<CostVM[] | null>(null);
-  const [pinnedHover, setPinnedHover] = useState<HoverInfoVM | null>(null);
-  const [focusRoll, setFocusRoll] = useState<string | null>(null);
-  const [toasts, setToasts] = useState<Toast[]>([]);
   const rootRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState(() =>
     typeof window === 'undefined'
       ? { w: cfg.canvas.w, h: cfg.canvas.h }
       : { w: window.innerWidth, h: window.innerHeight },
   );
-  const scale = clamp(Math.min(view.w / cfg.canvas.w, view.h / cfg.canvas.h) * settings.uiScale, 0.55, 2.4);
+  const [store] = useState(() => {
+    const settings = { ...DEFAULT_SETTINGS, ...props.settings };
+    return new UiStore({
+      windows: props.initialWindows ?? {},
+      settings,
+      preview: null,
+      pinnedHover: null,
+      focusRoll: null,
+      toasts: [],
+      scale: fitScale(view, cfg, settings.uiScale),
+    });
+  });
+  const ticker = useMemo(() => new SessionTicker(session), [session]);
+  const tipStore = useMemo(() => new TipStore(), []);
+  const dnd = useMemo(() => new DndStore(), []);
+  useEffect(() => () => tipStore.dispose(), [tipStore]);
+
+  // Корень подписан только на то, что меняет его разметку: настройки, «есть модальное окно», режим, таргетинг.
+  const settings = useSyncExternalStore(
+    store.subscribe,
+    () => store.get().settings,
+    () => store.get().settings,
+  );
+  const modal = useSyncExternalStore(
+    store.subscribe,
+    () => hasModal(store.get().windows),
+    () => hasModal(store.get().windows),
+  );
+  const mode = useTickerValue(ticker, (_, s) => s.getState().mode);
+  const targeting = useTickerValue(ticker, (_, s) => s.input.mode.kind === 'targeting');
+
+  const scale = fitScale(view, cfg, settings.uiScale);
+  useEffect(() => store.update((s) => (s.scale === scale ? s : { ...s, scale })), [store, scale]);
 
   const t = useMemo(
     () => createT(settings.lang, session.content.loc as Partial<Record<Lang, Record<string, string>>>),
     [settings.lang, session],
   );
-  const tipStore = useMemo(() => new TipStore(), []);
-  const dnd = useMemo(() => new DndStore(), []);
-  useEffect(() => () => tipStore.dispose(), [tipStore]);
 
-  const hubRef = useRef<HubCallbacks>(props.hub ?? {});
-  hubRef.current = props.hub ?? {};
+  const hubRef = useRef<HubCallbacks>(props.hub ?? EMPTY_HUB);
+  hubRef.current = props.hub ?? EMPTY_HUB;
   const toastSeq = useRef(0);
 
-  const setWindows = useCallback((fn: (w: UiWindows) => UiWindows) => setWindowsState(fn), []);
-  const setSettings = useCallback((fn: (s: UiSettings) => UiSettings) => setSettingsState(fn), []);
-  // Хаб узнаёт об изменении настроек после коммита (не из функции обновления состояния).
-  const settingsSeen = useRef(settings);
-  useEffect(() => {
-    if (settingsSeen.current === settings) return;
-    settingsSeen.current = settings;
-    hubRef.current.onSettingsChange?.(settings);
-  }, [settings]);
-  const pushToast = useCallback((x: Omit<Toast, 'id' | 'at'>) => {
-    setToasts((cur) => [...cur.slice(-5), { ...x, id: ++toastSeq.current, at: Date.now() }]);
-  }, []);
-  const dismissToast = useCallback((id: number) => setToasts((cur) => cur.filter((x) => x.id !== id)), []);
+  const setWindows = useCallback(
+    (fn: (w: UiWindows) => UiWindows) => store.update((s) => ({ ...s, windows: fn(s.windows) })),
+    [store],
+  );
+  // Хаб узнаёт о новых настройках из обработчика события, не из функции обновления состояния React.
+  const setSettings = useCallback(
+    (fn: (s: UiSettings) => UiSettings) => {
+      const prev = store.get().settings;
+      const next = fn(prev);
+      if (next === prev) return;
+      store.update((s) => ({ ...s, settings: next }));
+      hubRef.current.onSettingsChange?.(next);
+    },
+    [store],
+  );
+  const pushToast = useCallback(
+    (x: Omit<Toast, 'id' | 'at'>) => {
+      toastSeq.current += 1;
+      const toast: Toast = { ...x, id: toastSeq.current, at: Date.now() };
+      store.update((s) => ({ ...s, toasts: [...s.toasts.slice(-5), toast] }));
+    },
+    [store],
+  );
+  const dismissToast = useCallback(
+    (id: number) => store.update((s) => ({ ...s, toasts: s.toasts.filter((x) => x.id !== id) })),
+    [store],
+  );
   const send = useCallback(
     (cmd: Command) => {
       const r = session.send(cmd);
@@ -177,17 +259,46 @@ export function GameUI(props: GameUIProps) {
     },
     [session, pushToast],
   );
-
-  const windowsRef = useRef(windows);
-  windowsRef.current = windows;
   const closeTop = useCallback((): boolean => {
-    const w = windowsRef.current;
-    const order: (keyof UiWindows)[] = ['levelUp', 'settings', 'inventory', 'sheet', 'logExpanded', 'pause'];
-    const key = order.find((k) => !!w[k]);
+    const key = CLOSE_ORDER.find((k) => !!store.get().windows[k]);
     if (!key) return false;
-    setWindowsState((cur) => ({ ...cur, [key]: undefined }));
+    store.update((s) => ({ ...s, windows: { ...s.windows, [key]: undefined } }));
     return true;
-  }, []);
+  }, [store]);
+
+  const api = useMemo<UiApi>(
+    () => ({
+      session,
+      layout,
+      worldToScreen: props.worldToScreen,
+      hub: props.hub ?? EMPTY_HUB,
+      store,
+      ticker,
+      setWindows,
+      closeTop,
+      setSettings,
+      setPreview: (preview) => store.update((s) => (s.preview === preview ? s : { ...s, preview })),
+      setPinnedHover: (pinnedHover) => store.update((s) => ({ ...s, pinnedHover })),
+      setFocusRoll: (focusRoll) => store.update((s) => ({ ...s, focusRoll })),
+      pushToast,
+      dismissToast,
+      send,
+    }),
+    [
+      session,
+      layout,
+      props.worldToScreen,
+      props.hub,
+      store,
+      ticker,
+      setWindows,
+      closeTop,
+      setSettings,
+      pushToast,
+      dismissToast,
+      send,
+    ],
+  );
 
   // Размер корня → масштаб HUD.
   useEffect(() => {
@@ -205,9 +316,9 @@ export function GameUI(props: GameUIProps) {
       session.input.onIntent((i: UiIntent) => {
         switch (i.t) {
           case 'toggleCharacterSheet':
-            return setWindowsState((w) => ({ ...w, sheet: w.sheet === i.actor ? undefined : i.actor }));
+            return setWindows((w) => ({ ...w, sheet: w.sheet === i.actor ? undefined : i.actor }));
           case 'toggleInventory':
-            return setWindowsState((w) => {
+            return setWindows((w) => {
               const same =
                 w.inventory?.owner === i.actor &&
                 JSON.stringify(w.inventory?.container) === JSON.stringify(i.container);
@@ -219,7 +330,7 @@ export function GameUI(props: GameUIProps) {
           case 'nextSkin':
             return hubRef.current.onNextSkin?.();
           case 'closeTop':
-            if (!closeTop()) setWindowsState((w) => ({ ...w, pause: true }));
+            if (!closeTop()) setWindows((w) => ({ ...w, pause: true }));
             return;
           case 'rejected':
             return pushToast({ text: reasonToast(i.reasons), tone: 'warn' });
@@ -227,7 +338,7 @@ export function GameUI(props: GameUIProps) {
             return;
         }
       }),
-    [session, closeTop, pushToast],
+    [session, closeTop, pushToast, setWindows],
   );
 
   // События → тосты: повышение уровня, автоматическая реакция (UX-5: «Режим» открывает лист с переключателем).
@@ -249,109 +360,40 @@ export function GameUI(props: GameUIProps) {
                 tone: 'info',
                 action: {
                   label: { key: 'ui.toast.changeMode' },
-                  run: () => setWindowsState((w) => ({ ...w, sheet: e.who })),
+                  run: () => setWindows((w) => ({ ...w, sheet: e.who })),
                 },
               });
           }
         }
       }),
-    [session, pushToast],
+    [session, pushToast, setWindows],
   );
-
-  const api: UiApi = {
-    session,
-    layout,
-    tick,
-    worldToScreen: props.worldToScreen,
-    windows,
-    setWindows,
-    closeTop,
-    settings,
-    setSettings,
-    hub: props.hub ?? {},
-    preview,
-    setPreview,
-    pinnedHover,
-    setPinnedHover,
-    focusRoll,
-    setFocusRoll,
-    toasts,
-    pushToast,
-    dismissToast,
-    scale,
-    send,
-  };
-  const apiRef = useRef(api);
-  apiRef.current = api;
 
   // Клавиатура.
   const capture = props.captureKeyboard !== false;
   useEffect(() => {
     if (!capture) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (isTyping(e.target) || e.defaultPrevented) return;
-      const ui = apiRef.current;
-      const code = e.code;
-      const mods = { shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey };
-      if (code === 'KeyT' && !e.repeat) {
-        if (tipStore.pin()) return;
-        if (ui.pinnedHover) ui.setPinnedHover(null);
-        else {
-          const h = session.vm.hoverInfo();
-          if (h) ui.setPinnedHover(h);
-        }
-        return;
-      }
-      if (code === 'Escape') {
-        e.preventDefault();
-        if (tipStore.closeAll()) return;
-        if (ui.pinnedHover) return ui.setPinnedHover(null);
-        if (ui.focusRoll) return ui.setFocusRoll(null);
-        if (ui.windows.mainMenu) return;
-        if (ui.closeTop()) return;
-        session.input.key('Escape', mods);
-        return;
-      }
-      if (ui.windows.pause || ui.windows.mainMenu) return;
-      const roll = session.vm.pendingRoll();
-      if (roll) {
-        if ((code === 'Space' || code === 'Enter') && roll.canContinue) {
-          e.preventDefault();
-          ui.send({ t: 'dialogueContinue' });
-        }
-        return;
-      }
-      const dlg = session.vm.dialogue();
-      if (dlg) {
-        const n = /^Digit([1-9])$/.exec(code);
-        const opt = n ? dlg.options[Number(n[1]) - 1] : undefined;
-        if (opt?.enabled) ui.send({ t: 'dialogueChoose', optionId: opt.id });
-        else if ((code === 'Space' || code === 'Enter') && dlg.canContinue && dlg.options.length === 0) {
-          e.preventDefault();
-          ui.send({ t: 'dialogueContinue' });
-        }
-        return;
-      }
-      if (code === 'Space' || code === 'Tab' || code === 'F9') e.preventDefault();
-      if (/^(Digit\d|Space|Tab|KeyC|KeyI|KeyG|F9)$/.test(code) && !e.repeat) session.input.key(code, mods);
-    };
+    const onKey = (e: KeyboardEvent) => handleGameKey(e, { session, tips: tipStore, ui: store, closeTop, send });
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [capture, session, tipStore]);
+  }, [capture, session, tipStore, store, closeTop, send]);
 
-  const slot = (name: SlotName) => {
-    if (!slotVisible(layout, name)) return null;
-    const C = props.overrides?.[name] ?? DEFAULT_SLOTS[name];
-    return <C session={session} layout={layout} slot={name} />;
-  };
+  const slot = (name: SlotName) =>
+    slotVisible(layout, name) ? (
+      <SlotHost
+        C={props.overrides?.[name] ?? DEFAULT_SLOTS[name]}
+        session={session}
+        layout={layout}
+        name={name}
+        onRender={props.onSlotRender}
+      />
+    ) : null;
 
-  const state = session.getState();
-  const modal = !!(windows.pause || windows.mainMenu || windows.sheet || windows.inventory || windows.levelUp);
   const rootCls = [
     'lp-ui',
     `lp-ui--${layout}`,
-    `mode-${state.mode}`,
-    session.input.mode.kind === 'targeting' ? 'is-targeting' : '',
+    `mode-${mode}`,
+    targeting ? 'is-targeting' : '',
     modal ? 'has-modal' : '',
     settings.reducedMotion ? 'is-reduced-motion' : '',
     props.className ?? '',
@@ -404,7 +446,7 @@ export function GameUI(props: GameUIProps) {
                   </div>
                   <div className="lp-layer lp-layer--toasts">{slot('Toasts')}</div>
                   <div className="lp-layer lp-layer--tips">{slot('Tooltip')}</div>
-                  <DragGhost root={rootRef.current} scale={scale} />
+                  <DragGhost root={rootRef} />
                 </div>
               </div>
             </DndContext.Provider>

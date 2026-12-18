@@ -8,7 +8,7 @@ import { shortRollId } from '../adapters/rolls';
 import { PortraitImg } from '../components/Art';
 import { Btn } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useSessionValue, useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
@@ -58,12 +58,13 @@ export function D20(props: { face: number; state: 'rolling' | 'kept' | 'dropped'
 }
 
 export function RollView(_: SlotProps) {
-  const { session, send, settings } = useUi();
+  const { send } = useUi();
+  const reducedMotion = useUiState((s) => s.settings.reducedMotion);
   const t = useT();
-  const r = session.vm.pendingRoll();
-  const who = r ? session.vm.portrait(r.who) : null;
+  const r = useSessionValue((vm) => vm.pendingRoll());
+  const who = useSessionValue((vm) => (r ? vm.portrait(r.who) : null));
   const inspTip = useTip({ kind: 'rule', id: 'heroicInspiration' });
-  const rolling = useRolling(r?.roll.kept ?? 1, r?.id ?? '', settings.reducedMotion || !r);
+  const rolling = useRolling(r?.roll.kept ?? 1, r?.id ?? '', reducedMotion || !r);
   if (!r) return null;
   const roll = r.roll;
   const done = rolling.done;

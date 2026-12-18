@@ -9,7 +9,7 @@ import { PortraitImg } from '../components/Art';
 import { SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { StatusRow } from '../components/Status';
-import { useUi } from '../context';
+import { useSessionValue, useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
 import { Keyword } from '../tooltip/RichText';
 import { useTip } from '../tooltip/useTip';
@@ -17,11 +17,11 @@ import type { SlotProps } from '../types';
 import { PolicySwitch } from './ReactionPrompt';
 
 export function PartySwitch(props: { current: string; onPick(id: string): void }) {
-  const { session } = useUi();
   const t = useT();
+  const members = useSessionValue((vm) => vm.party().members);
   return (
     <div className="lp-partyswitch">
-      {session.vm.party().members.map((m) => (
+      {members.map((m) => (
         <button
           key={m.id}
           type="button"
@@ -200,10 +200,10 @@ function AbilityBox(props: { a: CharacterSheetVM['abilities'][number] }) {
 }
 
 export function CharacterSheet(_: SlotProps) {
-  const { session, windows, setWindows } = useUi();
+  const { setWindows } = useUi();
   const t = useT();
-  const id = windows.sheet;
-  const s = id ? session.vm.characterSheet(id) : null;
+  const id = useUiState((x) => x.windows.sheet);
+  const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
   if (!id || !s) return null;
   const level = t('ui.sheet.level', { n: s.level });
   return (

@@ -4,10 +4,10 @@
  * урон — с костями и типом. «Кость с историей»: у урона — ссылка на бросок, который его вызвал.
  */
 import type { CombatLogKind, CombatLogLineVM } from '@luprodo/game';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
 import { damageRollLinks, shortRollId } from '../adapters/rolls';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useUi } from '../context';
+import { useFocusRoll, useSessionValue, useUi, useUiState } from '../context';
 import type { RollBreakdown } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
@@ -170,12 +170,13 @@ function LogLine(props: {
 }
 
 export function CombatLog(_: SlotProps) {
-  const { session, windows, setWindows, focusRoll, setFocusRoll } = useUi();
+  const { setWindows, setFocusRoll } = useUi();
+  const focusRoll = useFocusRoll();
+  const expanded = useUiState((s) => !!s.windows.logExpanded);
   const t = useT();
-  const lines = session.vm.combatLog().filter((l) => l.presented);
-  const links = damageRollLinks(lines);
+  const lines = useSessionValue((vm) => vm.combatLog().filter((l) => l.presented));
+  const links = useMemo(() => damageRollLinks(lines), [lines]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
-  const expanded = !!windows.logExpanded;
   const listRef = useRef<HTMLOListElement>(null);
   const last = lines[lines.length - 1]?.id;
   // biome-ignore lint/correctness/useExhaustiveDependencies: прокрутка к новой строке

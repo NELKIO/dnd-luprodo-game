@@ -8,7 +8,7 @@
   --w-paper: #fffdf8;
   --w-pop: #ff4f7b;
   --w-sky: #2f6bff;
-  --w-hard: 4px 4px 0 #121212;
+  --w-hard: 4px 4px 0 var(--w-ink);
 
   --ui-bg: rgba(255, 253, 248, 0.96);
   --ui-bg-2: #ffffff;
@@ -32,7 +32,7 @@
   --ui-frame-width: 3px;
   --ui-radius: 16px;
   --ui-radius-sm: 10px;
-  --ui-shadow: 4px 4px 0 #121212;
+  --ui-shadow: 4px 4px 0 var(--w-ink);
 
   --ui-font-body: "Rubik", system-ui, sans-serif;
   --ui-font-title: "Russo One", "Rubik", sans-serif;
@@ -54,7 +54,7 @@
   --ui-tip-frame-color: #121212;
   --ui-tip-frame-width: 3px;
   --ui-tip-radius: 22px;
-  --ui-tip-shadow: 5px 5px 0 #121212;
+  --ui-tip-shadow: 5px 5px 0 var(--w-ink);
   --ui-tip-line: rgba(18, 18, 18, 0.15);
   --ui-tip-width: 360px;
   --ui-kw: #2f6bff;
@@ -84,7 +84,7 @@
   --ui-portrait-frame-width: 3px;
   --ui-portrait-radius: 14px;
   --ui-portrait-bg: #f3e9e2;
-  --ui-portrait-shadow: 3px 3px 0 #121212;
+  --ui-portrait-shadow: 3px 3px 0 var(--w-ink);
   --ui-portrait-selected: #ff4f7b;
 
   --ui-hp: #ff4f5e;

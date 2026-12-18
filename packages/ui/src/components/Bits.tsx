@@ -1,9 +1,10 @@
 /**
  * Общие куски: полоса хитов, окно, кнопка, знак хода «Безмолвный колокол».
  */
-import type { CSSProperties, ReactNode } from 'react';
+import { type CSSProperties, type ReactNode, useId, useRef } from 'react';
 import { useT } from '../i18n/useT';
 import { Glyph } from './Glyph';
+import { useModalFocus } from './useModalFocus';
 
 const pctOf = (v: number, max: number) => `${Math.max(0, Math.min(100, max > 0 ? (v / max) * 100 : 0))}%`;
 
@@ -74,7 +75,11 @@ export function Btn(props: {
   );
 }
 
-/** Окно поверх HUD: рамка темы, заголовок, кнопка закрытия. */
+/**
+ * Окно поверх HUD: рамка темы, заголовок, кнопка закрытия. Для вспомогательных технологий — модальный диалог
+ * (`role="dialog"`, `aria-modal`, подпись — заголовок); фокус уходит в окно, Tab не выходит за него, при
+ * закрытии фокус возвращается к тому, кто окно открыл.
+ */
 export function Window(props: {
   title: ReactNode;
   subtitle?: ReactNode;
@@ -84,14 +89,23 @@ export function Window(props: {
   actions?: ReactNode;
 }) {
   const t = useT();
+  const ref = useRef<HTMLElement>(null);
+  const titleId = useId();
+  useModalFocus(ref);
   return (
     <section
+      ref={ref}
       className={`lp-window lp-frame ${props.className ?? ''}`}
-      aria-label={typeof props.title === 'string' ? props.title : undefined}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      tabIndex={-1}
     >
       <header className="lp-window__head">
         <div className="lp-window__titles">
-          <h2 className="lp-title lp-window__title">{props.title}</h2>
+          <h2 className="lp-title lp-window__title" id={titleId}>
+            {props.title}
+          </h2>
           {props.subtitle ? <div className="lp-window__subtitle">{props.subtitle}</div> : null}
         </div>
         {props.actions}

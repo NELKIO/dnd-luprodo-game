@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { ArtIcon } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useUi } from '../context';
+import { useScale, useSessionValue } from '../context';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 import { Keyword, Nodes, Txt } from './RichText';
@@ -144,11 +144,11 @@ function TipBox(props: {
   pinned: boolean;
   layerRef: RefObject<HTMLDivElement | null>;
 }) {
-  const { session, scale } = useUi();
+  const scale = useScale();
   const store = useContext(TipStoreContext);
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
-  const vm = session.vm.tooltip(props.entry.ref);
+  const vm = useSessionValue((x) => x.tooltip(props.entry.ref));
   const anchor = props.entry.anchor;
   // biome-ignore lint/correctness/useExhaustiveDependencies: пересчёт по смене якоря и содержимого
   useLayoutEffect(() => {

@@ -4,12 +4,12 @@
  * Наведение подсвечивает траты в полосе ресурсов; у заклинаний с апкастом — «ящик» кругов. Справа — «Конец хода»,
  * слева (bg3) — крупный портрет активного персонажа.
  */
-import type { HotbarSlotVM, HotbarTabId } from '@luprodo/game';
-import { useState } from 'react';
+import type { HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
+import { memo, useState } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Bell, HpBar } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, useUi } from '../context';
+import { useActor, useSessionValue, useUi } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { useTip } from '../tooltip/useTip';
@@ -23,7 +23,7 @@ const ECONOMY_GLYPH: Partial<Record<HotbarSlotVM['economy'], GlyphName>> = {
 
 type TabSel = HotbarTabId | 'all';
 
-function SlotButton(props: { s: HotbarSlotVM; actor: string }) {
+const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: string }) {
   const { session, setPreview } = useUi();
   const t = useT();
   const s = props.s;
@@ -82,12 +82,11 @@ function SlotButton(props: { s: HotbarSlotVM; actor: string }) {
       ) : null}
     </div>
   );
-}
+});
 
 function ActorCard(props: { actor: string }) {
-  const { session } = useUi();
   const t = useT();
-  const p = session.vm.portrait(props.actor);
+  const p = useSessionValue((vm) => vm.portrait(props.actor));
   const tip = useTip({ kind: 'entity', id: props.actor });
   if (!p) return null;
   const name = t(p.name);
@@ -107,21 +106,22 @@ function ActorCard(props: { actor: string }) {
   );
 }
 
-function EndTurn(props: { actor: string }) {
+function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
   const { session } = useUi();
   const t = useT();
-  const bar = session.vm.hotbar(props.actor);
-  const init = session.vm.initiative();
-  if (!init.inCombat) return null;
-  const cur = init.entries[init.currentIndex];
-  const mine = bar.endTurn.visible && bar.endTurn.enabled;
+  const turn = useSessionValue((vm) => {
+    const init = vm.initiative();
+    return init.inCombat ? { cur: init.entries[init.currentIndex]?.name } : null;
+  });
+  if (!turn) return null;
+  const mine = props.endTurn.visible && props.endTurn.enabled;
   return (
     <button
       type="button"
       className={`lp-endturn ${mine ? 'is-ready' : 'is-waiting'}`}
       disabled={!mine}
       onClick={() => session.input.endTurn()}
-      title={mine ? t('ui.hud.endTurn') : cur ? t('ui.hud.turnOf', { who: cur.name }) : undefined}
+      title={mine ? t('ui.hud.endTurn') : turn.cur ? t('ui.hud.turnOf', { who: turn.cur }) : undefined}
     >
       <span className="lp-endturn__icon">
         <Glyph name={mine ? 'arrow' : 'bell'} />
@@ -133,12 +133,11 @@ function EndTurn(props: { actor: string }) {
 }
 
 export function Hotbar(props: SlotProps) {
-  const { session } = useUi();
   const t = useT();
   const actor = useActor();
   const [tab, setTab] = useState<TabSel>('all');
-  if (!actor) return null;
-  const bar = session.vm.hotbar(actor);
+  const bar = useSessionValue((vm) => (actor ? vm.hotbar(actor) : null));
+  if (!actor || !bar) return null;
   const cfg = LAYOUTS[props.layout];
   const tabs = bar.tabs;
   const current = tab === 'all' ? null : tabs.find((x) => x.id === tab);
@@ -176,7 +175,7 @@ export function Hotbar(props: SlotProps) {
           ))}
         </div>
       </div>
-      <EndTurn actor={actor} />
+      <EndTurn endTurn={bar.endTurn} />
     </div>
   );
 }

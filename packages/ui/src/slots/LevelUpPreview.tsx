@@ -7,7 +7,7 @@ import { useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Btn, SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useSessionValue, useUi, useUiState } from '../context';
 import { ABILITIES, type Ability } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
@@ -17,13 +17,13 @@ const CAP = 20;
 const mod = (score: number) => Math.floor((score - 10) / 2);
 
 export function LevelUpPreview(_: SlotProps) {
-  const { session, windows, setWindows } = useUi();
+  const { setWindows } = useUi();
   const t = useT();
   const [mode, setMode] = useState<'asi' | 'feat'>('asi');
   const [add, setAdd] = useState<Partial<Record<Ability, number>>>({});
-  const id = windows.levelUp;
-  const s = id ? session.vm.characterSheet(id) : null;
-  const p = id ? session.vm.portrait(id) : null;
+  const id = useUiState((x) => x.windows.levelUp);
+  const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
+  const p = useSessionValue((vm) => (id ? vm.portrait(id) : null));
   if (!id || !s || !p) return null;
   const to = p.levelUp?.level ?? s.level + 1;
   const used = Object.values(add).reduce((n, v) => n + (v ?? 0), 0);

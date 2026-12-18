@@ -8,7 +8,7 @@ import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { damageRollInBatch } from '../adapters/rolls';
 import { Bell } from '../components/Bits';
-import { useUi } from '../context';
+import { useScale, useSessionValue, useUi } from '../context';
 import type { EntityId, GameEvent, Vec3 } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
@@ -72,35 +72,45 @@ export function floatsFromEvents(
 }
 
 export function FloatingText(_: SlotProps) {
-  const { session, worldToScreen, scale, setFocusRoll, setWindows } = useUi();
+  const { session, worldToScreen, setFocusRoll, setWindows } = useUi();
+  const scale = useScale();
   const t = useT();
   const [items, setItems] = useState<FloatItem[]>([]);
   const nodes = useRef(new Map<string, HTMLElement>());
-  const itemsRef = useRef(items);
-  itemsRef.current = items;
   const tRef = useRef(t);
   tRef.current = t;
   const seq = useRef(0);
 
-  useEffect(
-    () =>
-      session.presentation.subscribe((p) => {
-        if (p.phase !== 'start') return;
-        const fresh = floatsFromEvents(p.events, tRef.current).map((f) => ({ ...f, id: ++seq.current }));
-        if (fresh.length === 0) return;
-        const lastId = seq.current;
-        setItems((cur) => {
-          const next = [...cur];
-          for (const f of fresh) next.push({ ...f, stack: next.filter((x) => x.entity === f.entity).length });
-          return next;
-        });
-        setTimeout(() => setItems((cur) => cur.filter((x) => x.id > lastId)), FLOAT_LIFETIME_MS);
-      }),
-    [session],
-  );
+  useEffect(() => {
+    // Таймеры исчезновения чисел снимаются вместе со слотом — без setState после размонтирования.
+    const timers = new Set<ReturnType<typeof setTimeout>>();
+    const off = session.presentation.subscribe((p) => {
+      if (p.phase !== 'start') return;
+      const fresh = floatsFromEvents(p.events, tRef.current).map((f) => ({ ...f, id: ++seq.current }));
+      if (fresh.length === 0) return;
+      const lastId = seq.current;
+      setItems((cur) => {
+        const next = [...cur];
+        for (const f of fresh) next.push({ ...f, stack: next.filter((x) => x.entity === f.entity).length });
+        return next;
+      });
+      const timer = setTimeout(() => {
+        timers.delete(timer);
+        setItems((cur) => cur.filter((x) => x.id > lastId));
+      }, FLOAT_LIFETIME_MS);
+      timers.add(timer);
+    });
+    return () => {
+      off();
+      for (const timer of timers) clearTimeout(timer);
+      timers.clear();
+    };
+  }, [session]);
 
-  const state = session.getState();
-  const turnActor = state.mode === 'combat' ? state.combat?.turn.actorId : undefined;
+  const turnActor = useSessionValue((_vm, s) => {
+    const state = s.getState();
+    return state.mode === 'combat' ? state.combat?.turn.actorId : undefined;
+  });
 
   // Привязка к юнитам каждый кадр (юниты двигаются, камера вращается).
   useEffect(() => {

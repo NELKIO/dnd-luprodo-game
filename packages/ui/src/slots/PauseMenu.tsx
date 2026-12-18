@@ -3,10 +3,11 @@
  * Домашние правила в игре только показываются (команды смены в контракте нет) — меняются при новой игре
  * в главном меню и уходят хабу через `onNewGame`.
  */
-import type { ReactNode } from 'react';
+import { type ReactNode, useRef } from 'react';
 import { Btn, SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useModalFocus } from '../components/useModalFocus';
+import { useSessionValue, useSettings, useUi, useWindows } from '../context';
 import { HOUSE_RULE_KEYS, type HouseRules } from '../gameTypes';
 import { LANGS, useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
@@ -63,7 +64,8 @@ function Slider(props: {
 
 /** Панель настроек; `rules` — правила текущей игры (в игре — только чтение) или черновик новой игры. */
 export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseRules) => void }) {
-  const { settings, setSettings } = useUi();
+  const { setSettings } = useUi();
+  const settings = useSettings();
   const t = useT();
   const vol = (k: keyof typeof settings.volume) => (v: number) =>
     setSettings((s) => ({ ...s, volume: { ...s.volume, [k]: v } }));
@@ -131,8 +133,21 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
   );
 }
 
+/** Меню паузы — модальный диалог: фокус внутри, Tab по кругу, при закрытии — обратно. */
+function PauseNav(props: { label: string; children: ReactNode }) {
+  const ref = useRef<HTMLElement>(null);
+  useModalFocus(ref);
+  return (
+    <nav ref={ref} className="lp-pause lp-frame" role="dialog" aria-modal="true" aria-label={props.label} tabIndex={-1}>
+      {props.children}
+    </nav>
+  );
+}
+
 export function PauseMenu(_: SlotProps) {
-  const { session, windows, setWindows, hub } = useUi();
+  const { setWindows, hub } = useUi();
+  const windows = useWindows();
+  const rules = useSessionValue((_vm, s) => s.getState().houseRules);
   const t = useT();
   if (!windows.pause) return null;
   const close = () => setWindows((w) => ({ ...w, pause: false, settings: false }));
@@ -144,13 +159,13 @@ export function PauseMenu(_: SlotProps) {
           title={t('ui.settings.title')}
           onClose={() => setWindows((w) => ({ ...w, settings: false }))}
         >
-          <SettingsPanel rules={session.getState().houseRules} />
+          <SettingsPanel rules={rules} />
         </Window>
       </div>
     );
   return (
     <div className="lp-modal">
-      <nav className="lp-pause lp-frame" aria-label={t('ui.menu.pause')}>
+      <PauseNav label={t('ui.menu.pause')}>
         <h2 className="lp-title lp-pause__title">{t('ui.menu.pause')}</h2>
         <Btn variant="primary" onClick={close} hotkey="Esc">
           {t('ui.menu.resume')}
@@ -170,7 +185,7 @@ export function PauseMenu(_: SlotProps) {
         >
           {t('ui.menu.mainMenu')}
         </Btn>
-      </nav>
+      </PauseNav>
     </div>
   );
 }

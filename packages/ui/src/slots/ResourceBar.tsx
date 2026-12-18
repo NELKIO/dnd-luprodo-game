@@ -7,7 +7,7 @@ import type { CostVM, ResourcePoolVM, ResourcesVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
 import { ArtIcon } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, useUi } from '../context';
+import { useActor, usePreview, useSessionValue } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { useTip } from '../tooltip/useTip';
@@ -15,16 +15,19 @@ import type { SlotProps } from '../types';
 
 /** Траты, подсвеченные сейчас: кнопка под курсором или действие в режиме таргетинга. */
 export function usePlannedCosts(actor: string | undefined): CostVM[] {
-  const { session, preview } = useUi();
-  if (preview) return preview;
-  const mode = session.input.mode;
-  if (mode.kind === 'targeting' && actor) {
-    const bar = session.vm.hotbar(actor);
-    const slot = bar.tabs.flatMap((tb) => tb.slots).find((s) => s.active);
-    if (slot) return slot.costs;
-  }
-  return [];
+  const preview = usePreview();
+  const targeting = useSessionValue((vm, s) => {
+    if (s.input.mode.kind !== 'targeting' || !actor) return NO_COSTS;
+    const slot = vm
+      .hotbar(actor)
+      .tabs.flatMap((tb) => tb.slots)
+      .find((x) => x.active);
+    return slot?.costs ?? NO_COSTS;
+  });
+  return preview ?? targeting;
 }
+
+const NO_COSTS: CostVM[] = [];
 
 const planned = (costs: CostVM[], kind: CostVM['kind'], pred?: (c: CostVM) => boolean) =>
   costs.filter((c) => c.kind === kind && (!pred || pred(c))).reduce((n, c) => n + c.amount, 0);
@@ -50,9 +53,8 @@ function Economy(props: { r: ResourcesVM; costs: CostVM[] }) {
   const tipB = useTip({ kind: 'rule', id: 'bonusAction' });
   const tipR = useTip({ kind: 'rule', id: 'reaction' });
   const tipM = useTip({ kind: 'rule', id: 'movement' });
-  const { session } = useUi();
-  const hover = session.vm.hoverInfo();
-  const planMove = Math.min(r.movement.left, hover?.path?.cost ?? 0);
+  const pathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
+  const planMove = Math.min(r.movement.left, pathCost);
   const keep = Math.max(0, r.movement.left - planMove);
   const pct = (v: number) => `${r.movement.max > 0 ? (v / r.movement.max) * 100 : 0}%`;
   return (
@@ -146,10 +148,9 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
 }
 
 function Orbs(props: { actor: string }) {
-  const { session } = useUi();
   const t = useT();
-  const p = session.vm.portrait(props.actor);
-  const r = session.vm.resources(props.actor);
+  const p = useSessionValue((vm) => vm.portrait(props.actor));
+  const r = useSessionValue((vm) => vm.resources(props.actor));
   if (!p) return null;
   const slotsCur = r.spellSlots.reduce((n, s) => n + s.current, 0);
   const slotsMax = r.spellSlots.reduce((n, s) => n + s.max, 0);
@@ -189,11 +190,10 @@ function Orbs(props: { actor: string }) {
 }
 
 export function ResourceBar(props: SlotProps) {
-  const { session } = useUi();
   const actor = useActor();
   const costs = usePlannedCosts(actor);
-  if (!actor) return null;
-  const r = session.vm.resources(actor);
+  const r = useSessionValue((vm) => (actor ? vm.resources(actor) : null));
+  if (!actor || !r) return null;
   return (
     <div className={`lp-resources ${r.inCombat ? 'is-combat' : 'is-idle'} ${r.isTurn ? 'is-turn' : ''}`}>
       {LAYOUTS[props.layout].orbs ? <Orbs actor={actor} /> : null}

@@ -8,11 +8,18 @@
   --px-cream: #fff0ce;
   --px-lime: #b9ed73;
   --px-plum: #3a3157;
+  --px-border-color: rgba(10, 8, 18, 0.6);
   --px-border:
-    -2px 0 0 0 #fff0ce, 2px 0 0 0 #fff0ce, 0 -2px 0 0 #fff0ce, 0 2px 0 0 #fff0ce, 4px 4px 0 0 rgba(10, 8, 18, 0.6);
+    -2px 0 0 0 var(--px-cream), 2px 0 0 0 var(--px-cream), 0 -2px 0 0 var(--px-cream), 0 2px 0 0 var(--px-cream),
+    4px 4px 0 0 var(--px-border-color);
+  --px-border-active-color: rgba(185, 237, 115, 0.25);
   --px-border-active:
-    -2px 0 0 0 #b9ed73, 2px 0 0 0 #b9ed73, 0 -2px 0 0 #b9ed73, 0 2px 0 0 #b9ed73, 0 0 0 4px rgba(185, 237, 115, 0.25);
-  --px-border-dim: -2px 0 0 0 #6c618f, 2px 0 0 0 #6c618f, 0 -2px 0 0 #6c618f, 0 2px 0 0 #6c618f;
+    -2px 0 0 0 var(--px-lime), 2px 0 0 0 var(--px-lime), 0 -2px 0 0 var(--px-lime), 0 2px 0 0 var(--px-lime),
+    0 0 0 4px var(--px-border-active-color);
+  --px-border-dim-color: #6c618f;
+  --px-border-dim:
+    -2px 0 0 0 var(--px-border-dim-color), 2px 0 0 0 var(--px-border-dim-color), 0 -2px 0 0 var(--px-border-dim-color),
+    0 2px 0 0 var(--px-border-dim-color);
 
   --ui-bg: #221d36;
   --ui-bg-2: #2c2545;
@@ -29,7 +36,7 @@
   --ui-line: rgba(255, 240, 206, 0.22);
   --ui-glow: rgba(255, 209, 102, 0.35);
   --ui-backdrop: rgba(10, 8, 18, 0.6);
-  --ui-text-shadow: 2px 2px 0 #141121;
+  --ui-text-shadow: 2px 2px 0 var(--px-ink);
   --ui-panel-bg: none;
   --ui-frame-color: #fff0ce;
   --ui-frame-width: 10px;
@@ -39,7 +46,8 @@
   --ui-frame-repeat: stretch;
   --ui-radius: 0;
   --ui-radius-sm: 0;
-  --ui-shadow: 6px 6px 0 rgba(10, 8, 18, 0.55);
+  --ui-shadow-color: rgba(10, 8, 18, 0.55);
+  --ui-shadow: 6px 6px 0 var(--ui-shadow-color);
   --ui-blur: none;
 
   --ui-font-body: "Pixelify Sans", "Press Start 2P", monospace;
@@ -52,7 +60,7 @@
   --ui-title-size: 15px;
   --ui-title-weight: 400;
   --ui-title-color: #ffd166;
-  --ui-title-shadow: 2px 2px 0 #141121;
+  --ui-title-shadow: 2px 2px 0 var(--px-ink);
   --ui-title-spacing: 0;
   --ui-num-weight: 700;
 
@@ -66,7 +74,8 @@
   --ui-tip-frame-slice: 12 fill;
   --ui-tip-frame-image: url("../assets/pixel-tip-fill.png");
   --ui-tip-radius: 0;
-  --ui-tip-shadow: 6px 6px 0 rgba(10, 8, 18, 0.55);
+  --ui-tip-shadow-color: rgba(10, 8, 18, 0.55);
+  --ui-tip-shadow: 6px 6px 0 var(--ui-tip-shadow-color);
   --ui-kw: #7fd6ff;
 
   --ui-btn-bg: #3a3157;

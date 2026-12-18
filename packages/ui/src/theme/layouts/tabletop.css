@@ -6,12 +6,38 @@
   --ui-targeting-bottom: 248px;
   --t-noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
   --t-blot: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='480'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .2  0 0 0 0 .05  0 0 0 .32 -.04'/></filter><rect width='100%' height='100%' filter='url(%23b)'/></svg>");
-  --t-leather: var(--t-noise), var(--t-blot), linear-gradient(180deg, #5a3a24, #3b2416 70%, #2e1c11);
-  --t-paper: var(--t-noise), var(--t-blot), radial-gradient(ellipse at 50% 35%, #f4e8cb, #e3d0a6 70%, #cfb684);
+  --t-leather-c1: #5a3a24;
+  --t-leather-c2: #3b2416;
+  --t-leather-c3: #2e1c11;
+  --t-leather:
+    var(--t-noise), var(--t-blot),
+    linear-gradient(180deg, var(--t-leather-c1), var(--t-leather-c2) 70%, var(--t-leather-c3));
+  --t-paper-c1: #f4e8cb;
+  --t-paper-c2: #e3d0a6;
+  --t-paper-c3: #cfb684;
+  --t-paper:
+    var(--t-noise), var(--t-blot),
+    radial-gradient(ellipse at 50% 35%, var(--t-paper-c1), var(--t-paper-c2) 70%, var(--t-paper-c3));
   --t-brass: #c9a35f;
   --t-ink: #2b1d12;
-  --t-frame-leather: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect x='1' y='1' width='46' height='46' rx='3' fill='none' stroke='%231c110a' stroke-width='2'/><rect x='6.5' y='6.5' width='35' height='35' fill='none' stroke='%23e9d2a3' stroke-opacity='.55' stroke-width='1.2' stroke-dasharray='3 3'/><g fill='none' stroke='%23d7b06a' stroke-width='3' stroke-linecap='square'><path d='M2.5 12V2.5H12'/><path d='M36 2.5h9.5V12'/><path d='M2.5 36v9.5H12'/><path d='M36 45.5h9.5V36'/></g><g fill='%23f3dca2'><circle cx='4' cy='4' r='1.4'/><circle cx='44' cy='4' r='1.4'/><circle cx='4' cy='44' r='1.4'/><circle cx='44' cy='44' r='1.4'/></g></svg>");
-  --t-frame-paper: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect x='1' y='1' width='46' height='46' fill='none' stroke='%236b4a2b' stroke-width='2'/><rect x='5.5' y='5.5' width='37' height='37' fill='none' stroke='%236b4a2b' stroke-opacity='.45'/><g fill='none' stroke='%23b88f4a' stroke-width='3' stroke-linecap='square'><path d='M2.5 12V2.5H12'/><path d='M36 2.5h9.5V12'/><path d='M2.5 36v9.5H12'/><path d='M36 45.5h9.5V36'/></g></svg>");
+  --t-frame-leather: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f8e6b4'/><stop offset='.45' stop-color='%23cfa75e'/><stop offset='1' stop-color='%23765426'/></linearGradient><g id='c'><path d='M1 1H19V6.5C11.5 6.5 6.5 11.5 6.5 19H1z' fill='url(%23g)' stroke='%233d2810' stroke-width='.9'/><circle cx='4.2' cy='4.2' r='1.7' fill='%23fff3cf' stroke='%235a3d16' stroke-width='.6'/><circle cx='14.5' cy='3.7' r='1' fill='%23fff3cf' stroke='%235a3d16' stroke-width='.5'/><circle cx='3.7' cy='14.5' r='1' fill='%23fff3cf' stroke='%235a3d16' stroke-width='.5'/></g></defs><rect x='1' y='1' width='70' height='70' rx='3' fill='none' stroke='%231c110a' stroke-width='2'/><rect x='9.5' y='9.5' width='53' height='53' fill='none' stroke='%23e9d2a3' stroke-opacity='.55' stroke-width='1.2' stroke-dasharray='3 3'/><use href='%23c'/><use href='%23c' transform='matrix(-1 0 0 1 72 0)'/><use href='%23c' transform='matrix(1 0 0 -1 0 72)'/><use href='%23c' transform='matrix(-1 0 0 -1 72 72)'/></svg>");
+  --t-frame-paper: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='72' height='72'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f8e6b4'/><stop offset='.45' stop-color='%23cfa75e'/><stop offset='1' stop-color='%23765426'/></linearGradient><g id='c'><path d='M1 1H19V6.5C11.5 6.5 6.5 11.5 6.5 19H1z' fill='url(%23g)' stroke='%233d2810' stroke-width='.9'/><circle cx='4.2' cy='4.2' r='1.7' fill='%23fff3cf' stroke='%235a3d16' stroke-width='.6'/><circle cx='14.5' cy='3.7' r='1' fill='%23fff3cf' stroke='%235a3d16' stroke-width='.5'/><circle cx='3.7' cy='14.5' r='1' fill='%23fff3cf' stroke='%235a3d16' stroke-width='.5'/></g></defs><rect x='1' y='1' width='70' height='70' fill='none' stroke='%236b4a2b' stroke-width='2'/><rect x='6.5' y='6.5' width='59' height='59' fill='none' stroke='%236b4a2b' stroke-opacity='.4'/><use href='%23c'/><use href='%23c' transform='matrix(-1 0 0 1 72 0)'/><use href='%23c' transform='matrix(1 0 0 -1 0 72)'/><use href='%23c' transform='matrix(-1 0 0 -1 72 72)'/></svg>");
+  /* Бумага карточек, тетрадь журнала, булавки, «карты» хотбара. */
+  --t-card-edge: #b79a68;
+  --t-card-face: #efe1bf;
+  --t-card-shadow: rgba(20, 10, 4, 0.55);
+  --t-pin: #b3261e;
+  --t-pin-hi: #ff9a86;
+  --t-pin-dark: #4e0c08;
+  --t-rule: rgba(52, 92, 150, 0.26);
+  --t-margin: rgba(178, 42, 30, 0.5);
+  --t-hole: #24160d;
+  --t-hole-rim: rgba(120, 90, 50, 0.6);
+  --t-mat-c1: #3b2517;
+  --t-mat-c2: #22150c;
+  --t-mat: var(--t-noise), radial-gradient(ellipse at 50% 30%, var(--t-mat-c1), var(--t-mat-c2));
+  --t-stitch: rgba(233, 210, 163, 0.5);
+  --t-socket: rgba(233, 210, 163, 0.28);
 
   --ui-bg: rgba(38, 24, 15, 0.9);
   --ui-bg-2: rgba(70, 46, 29, 0.95);
@@ -30,12 +56,13 @@
   --ui-panel-bg: var(--t-leather);
   --ui-frame-color: #1c110a;
   --ui-frame-width: 8px;
-  --ui-frame-bw: 12px;
-  --ui-frame-slice: 12;
+  --ui-frame-bw: 18px;
+  --ui-frame-slice: 18;
   --ui-frame-image: var(--t-frame-leather);
   --ui-frame-repeat: round;
   --ui-radius: 4px;
-  --ui-shadow: 0 10px 24px rgba(20, 10, 4, 0.65);
+  --ui-shadow-color: rgba(20, 10, 4, 0.65);
+  --ui-shadow: 0 10px 24px var(--ui-shadow-color);
 
   --ui-font-body: "Literata", Georgia, serif;
   --ui-font-title: "Caveat", "Literata", cursive;
@@ -52,21 +79,28 @@
   --ui-tip-title: #5a240f;
   --ui-tip-line: rgba(107, 74, 43, 0.3);
   --ui-tip-frame-image: var(--t-frame-paper);
-  --ui-tip-frame-slice: 12;
+  --ui-tip-frame-slice: 18;
   --ui-tip-frame-width: 8px;
-  --ui-tip-frame-bw: 12px;
+  --ui-tip-frame-bw: 16px;
   --ui-tip-radius: 2px;
-  --ui-tip-shadow: 0 12px 26px rgba(20, 10, 4, 0.6);
+  --ui-tip-shadow-color: rgba(20, 10, 4, 0.6);
+  --ui-tip-shadow: 0 12px 26px var(--ui-tip-shadow-color);
 
   --ui-btn-bg: var(--t-leather);
-  --ui-btn-bg-hover: var(--t-noise), linear-gradient(180deg, #6e4a2f, #4a2f1c);
+  --ui-btn-bg-hover-c1: #6e4a2f;
+  --ui-btn-bg-hover-c2: #4a2f1c;
+  --ui-btn-bg-hover: var(--t-noise), linear-gradient(180deg, var(--ui-btn-bg-hover-c1), var(--ui-btn-bg-hover-c2));
   --ui-btn-frame: #c9a35f;
-  --ui-btn-primary-bg: linear-gradient(180deg, #e8c47c, #b0843f);
+  --ui-btn-primary-bg-c1: #e8c47c;
+  --ui-btn-primary-bg-c2: #b0843f;
+  --ui-btn-primary-bg: linear-gradient(180deg, var(--ui-btn-primary-bg-c1), var(--ui-btn-primary-bg-c2));
   --ui-btn-primary-text: #2b1d12;
   --ui-btn-radius: 4px;
 
   --ui-slot-size: 54px;
-  --ui-slot-bg: var(--t-noise), radial-gradient(circle at 50% 35%, #4a3020, #1f130b);
+  --ui-slot-bg-c1: #4a3020;
+  --ui-slot-bg-c2: #1f130b;
+  --ui-slot-bg: var(--t-noise), radial-gradient(circle at 50% 35%, var(--ui-slot-bg-c1), var(--ui-slot-bg-c2));
   --ui-slot-frame: #c9a35f;
   --ui-slot-frame-width: 2px;
   --ui-slot-radius: 6px;
@@ -76,10 +110,14 @@
   --ui-portrait-frame: #c9a35f;
   --ui-portrait-frame-width: 3px;
   --ui-portrait-radius: 4px;
-  --ui-portrait-shadow: 0 0 0 1px #1c110a, 0 6px 12px rgba(20, 10, 4, 0.6);
+  --ui-portrait-shadow-c1: #1c110a;
+  --ui-portrait-shadow-c2: rgba(20, 10, 4, 0.6);
+  --ui-portrait-shadow: 0 0 0 1px var(--ui-portrait-shadow-c1), 0 6px 12px var(--ui-portrait-shadow-c2);
   --ui-portrait-filter: sepia(0.18);
 
-  --ui-hp: linear-gradient(180deg, #c0473a, #7d2017);
+  --ui-hp-c1: #c0473a;
+  --ui-hp-c2: #7d2017;
+  --ui-hp: linear-gradient(180deg, var(--ui-hp-c1), var(--ui-hp-c2));
   --ui-hp-radius: 2px;
 
   --ui-quote-style: italic;
@@ -92,7 +130,18 @@
 
 /* Пергамент: окна, журнал, диалог, бросок, реакция, итоги, пауза, тосты. */
 .lp-ui--tabletop
-  :is(.lp-window, .lp-log, .lp-dlg, .lp-rollview, .lp-reaction, .lp-end__sheet, .lp-pause, .lp-toast, .lp-hover) {
+  :is(
+    .lp-window,
+    .lp-log,
+    .lp-dlg,
+    .lp-rollview,
+    .lp-reaction,
+    .lp-end__sheet,
+    .lp-pause,
+    .lp-toast,
+    .lp-hover,
+    .lp-member
+  ) {
   --ui-panel-bg: var(--t-paper);
   --ui-frame-image: var(--t-frame-paper);
   --ui-frame-repeat: stretch;
@@ -230,4 +279,146 @@
 }
 .lp-ui--tabletop .lp-log__round {
   font-size: 19px;
+}
+
+/* Портреты отряда — бумажные карточки персонажей, приколотые к столу булавкой, чуть вразнобой. */
+.lp-ui--tabletop .lp-party {
+  gap: 16px;
+}
+.lp-ui--tabletop .lp-member {
+  padding: 9px 10px 8px 9px;
+  background: var(--t-paper);
+  border: 1px solid var(--t-card-edge);
+  border-radius: 2px;
+  box-shadow:
+    0 7px 12px var(--t-card-shadow),
+    0 1px 0 var(--t-card-edge);
+  transform: rotate(var(--t-tilt, -1.2deg));
+}
+.lp-ui--tabletop .lp-member:nth-child(even) {
+  --t-tilt: 1deg;
+}
+.lp-ui--tabletop .lp-member:nth-child(3n) {
+  --t-tilt: -0.4deg;
+}
+.lp-ui--tabletop .lp-member::before {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  top: -7px;
+  left: calc(50% + 24px);
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, var(--t-pin-hi), var(--t-pin) 45%, var(--t-pin-dark));
+  box-shadow: 2px 4px 3px var(--t-card-shadow);
+}
+.lp-ui--tabletop .lp-member.is-selected,
+.lp-ui--tabletop .lp-member.is-turn {
+  box-shadow:
+    0 7px 12px var(--t-card-shadow),
+    0 0 0 2px var(--t-brass);
+}
+.lp-ui--tabletop .lp-member__name {
+  text-shadow: none;
+}
+
+/* Хотбар — карты на кожаном коврике: светлая «рубашка» по краю, тень, пустые места прострочены. */
+.lp-ui--tabletop .lp-hotbar__grid {
+  padding: 8px;
+  border-radius: 6px;
+  background: var(--t-mat);
+  box-shadow:
+    inset 0 0 0 1px var(--t-hole),
+    inset 0 0 0 4px var(--t-mat-c2),
+    inset 0 2px 10px var(--t-hole);
+  outline: 1.5px dashed var(--t-stitch);
+  outline-offset: -5px;
+}
+.lp-ui--tabletop .lp-slot:not(.lp-slot--empty) {
+  border: 3px solid var(--t-card-face);
+  border-radius: 5px;
+  box-shadow:
+    0 0 0 1px var(--t-card-edge),
+    0 4px 6px var(--t-card-shadow);
+}
+.lp-ui--tabletop .lp-slot-wrap:nth-child(odd) > .lp-slot {
+  transform: rotate(-0.8deg);
+}
+.lp-ui--tabletop .lp-slot-wrap:nth-child(even) > .lp-slot {
+  transform: rotate(0.6deg);
+}
+.lp-ui--tabletop .lp-slot:not(.lp-slot--empty):hover {
+  transform: translateY(-3px);
+  box-shadow:
+    0 0 0 1px var(--t-brass),
+    0 9px 10px var(--t-card-shadow);
+}
+.lp-ui--tabletop .lp-slot.is-active {
+  box-shadow:
+    0 0 0 2px var(--t-brass),
+    0 0 16px var(--ui-glow);
+}
+.lp-ui--tabletop .lp-slot--empty {
+  border: 1.5px dashed var(--t-socket);
+  border-radius: 5px;
+  background: transparent;
+  opacity: 1;
+}
+.lp-ui--tabletop .lp-slot__key {
+  color: var(--t-ink);
+  background: var(--t-card-face);
+  text-shadow: none;
+  border-radius: 0 0 3px 0;
+  left: 0;
+  top: 0;
+}
+
+/* Рукописные подписи на панелях: вкладки, кнопки верхней панели, ход и движение. */
+.lp-ui--tabletop :is(.lp-tab, .lp-topbtn__label, .lp-move__label, .lp-endturn__label, .lp-topbar__turn) {
+  font-family: var(--ui-font-title);
+  font-weight: 700;
+}
+.lp-ui--tabletop .lp-tab {
+  font-size: 20px;
+  line-height: 1;
+}
+.lp-ui--tabletop .lp-topbtn__label {
+  font-size: 17px;
+  line-height: 1;
+}
+.lp-ui--tabletop .lp-move__label {
+  font-size: 17px;
+}
+.lp-ui--tabletop .lp-topbar__turn {
+  font-size: 21px;
+}
+
+/* Журнал — страница тетради: линовка, красное поле, дырки под кольца. */
+.lp-ui--tabletop .lp-log {
+  position: relative;
+}
+.lp-ui--tabletop .lp-log__head {
+  border-bottom: 2px solid var(--t-margin);
+}
+.lp-ui--tabletop .lp-log__list {
+  padding-left: 46px;
+  line-height: 22px;
+  background:
+    linear-gradient(90deg, transparent 37px, var(--t-margin) 37px 38.5px, transparent 38.5px),
+    repeating-linear-gradient(180deg, transparent 0 21px, var(--t-rule) 21px 22px);
+  background-attachment: local;
+}
+.lp-ui--tabletop .lp-log::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  left: 12px;
+  top: 52px;
+  bottom: 14px;
+  width: 13px;
+  pointer-events: none;
+  background:
+    radial-gradient(circle at 6.5px 6.5px, var(--t-hole) 0 4.4px, var(--t-hole-rim) 4.6px 5.6px, transparent 6px) 0 0 /
+    13px 30px repeat-y;
 }

@@ -8,6 +8,7 @@
   "ui.hud.enemyTurn": "Ход противника",
   "ui.hud.waitTurn": "Ждём хода",
   "ui.hud.round": "Раунд {n}",
+  "ui.hud.party": "Отряд",
   "ui.hud.mode.exploration": "Исследование",
   "ui.hud.mode.combat": "Бой",
   "ui.hud.mode.dialogue": "Разговор",

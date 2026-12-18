@@ -1,0 +1,142 @@
+/**
+ * Клавиатура `<GameUI>` (чистая логика, тестируется без DOM).
+ * - Ввод текста (поля, `contenteditable`) не перехватывается.
+ * - T закрепляет цепочку тултипов, без неё — превью наведения (повторно — снимает).
+ * - Esc: тултипы → закреплённое превью → фокус журнала → верхнее окно → контроллер ввода.
+ * - Space, Tab и Enter — игровые клавиши, только когда фокус на body / canvas / мире (`[data-lp-world]`) и
+ *   не открыто окно; на кнопках, вкладках, ссылках и ключевых словах они работают как обычно.
+ * - Цифры в диалоге выбирают реплику; остальные горячие клавиши уходят в `session.input.key`.
+ */
+import type { GameSession } from '@luprodo/game';
+import type { Command } from './gameTypes';
+import type { UiStore } from './store';
+import type { TipStore } from './tooltip/store';
+import type { UiWindows } from './types';
+
+export interface KeyLike {
+  code: string;
+  repeat: boolean;
+  shiftKey: boolean;
+  ctrlKey: boolean;
+  altKey: boolean;
+  metaKey: boolean;
+  target: unknown;
+  defaultPrevented: boolean;
+  preventDefault(): void;
+}
+
+export interface KeyDeps {
+  session: GameSession;
+  tips: Pick<TipStore, 'pin' | 'closeAll'>;
+  ui: UiStore;
+  closeTop(): boolean;
+  send(cmd: Command): boolean;
+}
+
+interface ElementLike {
+  tagName?: string;
+  type?: string;
+  isContentEditable?: boolean;
+  closest?(selector: string): unknown;
+}
+
+const asEl = (t: unknown): ElementLike | null => (t && typeof t === 'object' ? (t as ElementLike) : null);
+/** Поля без набора текста: на них горячие клавиши (Esc, цифры) работают. */
+const NON_TEXT_INPUTS = new Set(['range', 'checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'file']);
+
+export function isTypingTarget(target: unknown): boolean {
+  const el = asEl(target);
+  if (!el) return false;
+  const tag = el.tagName?.toUpperCase();
+  if (tag === 'INPUT') return !NON_TEXT_INPUTS.has((el.type ?? 'text').toLowerCase());
+  return tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable;
+}
+
+/** Фокус «ни на чём» (body), на холсте рендера или внутри мира — Space/Tab/Enter принадлежат игре. */
+export function isWorldTarget(target: unknown): boolean {
+  const el = asEl(target);
+  if (!el) return true;
+  const tag = el.tagName?.toUpperCase();
+  if (tag === 'BODY' || tag === 'HTML' || tag === 'CANVAS') return true;
+  return !!el.closest?.('[data-lp-world]');
+}
+
+/** Открыто модальное окно — оно держит фокус, Tab/Space внутри него не игровые. */
+export const hasModal = (w: UiWindows): boolean =>
+  !!(w.sheet || w.inventory || w.levelUp || w.pause || w.settings || w.mainMenu);
+
+const FOCUS_KEYS = new Set(['Space', 'Tab', 'Enter', 'NumpadEnter']);
+
+export function handleGameKey(e: KeyLike, d: KeyDeps): void {
+  if (e.defaultPrevented || isTypingTarget(e.target)) return;
+  const { session, ui } = d;
+  const st = ui.get();
+  const code = e.code;
+  const mods = { shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey };
+  const set = (patch: Partial<typeof st>) => ui.update((s) => ({ ...s, ...patch }));
+
+  if (code === 'KeyT') {
+    if (e.repeat) return;
+    if (d.tips.pin()) return;
+    if (st.pinnedHover) set({ pinnedHover: null });
+    else {
+      const h = session.vm.hoverInfo();
+      if (h) set({ pinnedHover: h });
+    }
+    return;
+  }
+  if (code === 'Escape') {
+    e.preventDefault();
+    if (d.tips.closeAll()) return;
+    if (st.pinnedHover) {
+      set({ pinnedHover: null });
+      return;
+    }
+    if (st.focusRoll) {
+      set({ focusRoll: null });
+      return;
+    }
+    if (st.windows.mainMenu) return;
+    if (d.closeTop()) return;
+    session.input.key('Escape', mods);
+    return;
+  }
+  if (st.windows.pause || st.windows.mainMenu) return;
+  // Space/Tab/Enter на кнопке, вкладке, ссылке, ключевом слове или в окне — обычное поведение браузера.
+  const gameFocus = isWorldTarget(e.target) && !hasModal(st.windows);
+  if (FOCUS_KEYS.has(code) && !gameFocus) return;
+
+  const roll = session.vm.pendingRoll();
+  if (roll) {
+    if ((code === 'Space' || code === 'Enter') && roll.canContinue) {
+      e.preventDefault();
+      d.send({ t: 'dialogueContinue' });
+    }
+    return;
+  }
+  const dlg = session.vm.dialogue();
+  if (dlg) {
+    const n = /^Digit([1-9])$/.exec(code);
+    const opt = n ? dlg.options[Number(n[1]) - 1] : undefined;
+    if (opt?.enabled) d.send({ t: 'dialogueChoose', optionId: opt.id });
+    else if ((code === 'Space' || code === 'Enter') && dlg.canContinue && dlg.options.length === 0) {
+      e.preventDefault();
+      d.send({ t: 'dialogueContinue' });
+    }
+    return;
+  }
+  if (code === 'Space' || code === 'Tab' || code === 'F9') e.preventDefault();
+  if (/^(Digit\d|Space|Tab|KeyC|KeyI|KeyG|F9)$/.test(code) && !e.repeat) session.input.key(code, mods);
+}
+
+/**
+ * Ловушка фокуса окна: куда перевести фокус по Tab. `active` — индекс элемента с фокусом среди `count`
+ * фокусируемых (−1 — фокус вне их). `null` — пусть браузер сам переходит дальше; −1 — оставить фокус на окне.
+ */
+export function nextTrapIndex(count: number, active: number, back: boolean): number | null {
+  if (count === 0) return -1;
+  if (active < 0) return back ? count - 1 : 0;
+  if (!back && active === count - 1) return 0;
+  if (back && active === 0) return count - 1;
+  return null;
+}

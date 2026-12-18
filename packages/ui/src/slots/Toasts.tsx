@@ -3,14 +3,15 @@
  */
 import { useEffect } from 'react';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useToasts, useUi } from '../context';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 
 export const TOAST_MS = 4200;
 
 export function Toasts(_: SlotProps) {
-  const { toasts, dismissToast } = useUi();
+  const { dismissToast } = useUi();
+  const toasts = useToasts();
   const t = useT();
   const first = toasts[0];
   useEffect(() => {

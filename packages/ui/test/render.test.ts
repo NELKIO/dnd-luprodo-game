@@ -59,6 +59,27 @@ describe('GameUI: окна и сцены', () => {
     expect(html).toMatch(/КД \d+ → \d+/);
   });
 
+  it('окна — диалоги для вспомогательных технологий: role="dialog", aria-modal и подпись', () => {
+    for (const windows of [{ sheet: 'pim' }, { inventory: { owner: 'kairen' } }, { pause: true }] as UiWindows[]) {
+      const html = render({ session: createMockSession('combat'), layout: 'bg3', initialWindows: windows });
+      expect(html).toMatch(/role="dialog"[^>]*aria-modal="true"|aria-modal="true"[^>]*role="dialog"/);
+      expect(html).toMatch(/<[^>]+role="dialog"[^>]*aria-label(ledby)?="[^"]+"/);
+    }
+  });
+
+  it('подписи aria-label переведены: в ru и en разные, «сырых» английских нет', () => {
+    const labels = (lang: 'ru' | 'en') =>
+      [
+        ...render({ session: createMockSession('combat'), layout: 'bg3', settings: { lang } }).matchAll(
+          /aria-label="([^"]*)"/g,
+        ),
+      ].map((m) => m[1]);
+    const ru = labels('ru');
+    expect(ru).not.toContain('party');
+    expect(ru.filter((l) => /^[a-z]+$/.test(l ?? ''))).toEqual([]);
+    expect(labels('en')).not.toEqual(ru);
+  });
+
   it('слот можно заменить через overrides', () => {
     const overrides: Partial<UiOverrides> = { Hotbar: () => createElement('div', { className: 'my-hotbar' }) };
     const html = render({ session: createMockSession('combat'), layout: 'pixel', overrides: overrides as UiOverrides });

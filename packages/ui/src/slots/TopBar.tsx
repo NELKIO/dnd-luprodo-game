@@ -2,7 +2,7 @@
  * Верхняя панель: режим сцены и раунд, чей ход, кнопки окон (C, I, журнал), смена стиля (F9) и меню (Esc).
  */
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, useUi } from '../context';
+import { useActor, useSessionValue, useUi, useWindows } from '../context';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 
@@ -23,18 +23,24 @@ function TopBtn(props: { glyph: GlyphName; label: string; hotkey?: string; onCli
 }
 
 export function TopBar(_: SlotProps) {
-  const { session, windows, setWindows, hub } = useUi();
+  const { setWindows, hub } = useUi();
+  const windows = useWindows();
   const t = useT();
   const actor = useActor();
-  const state = session.getState();
-  const init = session.vm.initiative();
-  const cur = init.inCombat ? init.entries[init.currentIndex] : undefined;
+  const head = useSessionValue((vm, s) => {
+    const init = vm.initiative();
+    return {
+      mode: s.getState().mode,
+      round: init.inCombat ? init.round : null,
+      cur: init.inCombat ? init.entries[init.currentIndex]?.name : undefined,
+    };
+  });
   return (
     <div className="lp-topbar">
       <div className="lp-topbar__mode">
-        <span className={`lp-topbar__badge is-${state.mode}`}>{t(`ui.hud.mode.${state.mode}`)}</span>
-        {init.inCombat ? <span className="lp-topbar__round">{t('ui.hud.round', { n: init.round })}</span> : null}
-        {cur ? <span className="lp-topbar__turn">{t('ui.hud.turnOf', { who: cur.name })}</span> : null}
+        <span className={`lp-topbar__badge is-${head.mode}`}>{t(`ui.hud.mode.${head.mode}`)}</span>
+        {head.round !== null ? <span className="lp-topbar__round">{t('ui.hud.round', { n: head.round })}</span> : null}
+        {head.cur ? <span className="lp-topbar__turn">{t('ui.hud.turnOf', { who: head.cur })}</span> : null}
       </div>
       <div className="lp-topbar__btns">
         <TopBtn

@@ -9,7 +9,7 @@ import { PortraitImg } from '../components/Art';
 import { Bell, HpBar } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { StatusRow } from '../components/Status';
-import { useUi } from '../context';
+import { useSessionValue, useUi } from '../context';
 import { type DragItem, useDropTarget } from '../dnd/dnd';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
@@ -23,10 +23,10 @@ function linkedToPrev(party: PartyVM, i: number): boolean {
 }
 
 export function PartyPanel(_: SlotProps) {
-  const { session } = useUi();
-  const party = session.vm.party();
+  const t = useT();
+  const party = useSessionValue((vm) => vm.party());
   return (
-    <nav className="lp-party" aria-label="party">
+    <nav className="lp-party" aria-label={t('ui.hud.party')}>
       {party.members.map((m, i) => (
         <PartyMember key={m.id} m={m} linked={linkedToPrev(party, i)} index={i} />
       ))}

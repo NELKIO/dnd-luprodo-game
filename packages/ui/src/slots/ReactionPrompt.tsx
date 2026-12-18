@@ -8,7 +8,7 @@ import { reactionPromptVM } from '../adapters/reaction';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Btn } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useSessionValue, useUi } from '../context';
 import type { ReactionPolicy } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
@@ -38,9 +38,9 @@ export function PolicySwitch(props: { who: string; reaction: string; policy: Rea
 }
 
 export function ReactionPrompt(_: SlotProps) {
-  const { session, send } = useUi();
+  const { send } = useUi();
   const t = useT();
-  const vm = reactionPromptVM(session);
+  const vm = useSessionValue((_vm, s) => reactionPromptVM(s));
   const [option, setOption] = useState<string | undefined>(undefined);
   const tip = useTip(vm?.tooltip);
   if (!vm) return null;

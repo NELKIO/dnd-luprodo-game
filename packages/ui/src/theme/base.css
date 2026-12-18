@@ -23,7 +23,8 @@
   --ui-glow: rgba(255, 214, 140, 0.55);
   --ui-backdrop: rgba(6, 5, 4, 0.55);
   --ui-focus: #ffd98a;
-  --ui-text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  --ui-text-shadow-color: rgba(0, 0, 0, 0.9);
+  --ui-text-shadow: 0 1px 2px var(--ui-text-shadow-color);
   --ui-light: #ffffff;
   --ui-dark: #000000;
 
@@ -39,7 +40,8 @@
   --ui-frame-repeat: stretch;
   --ui-radius: 6px;
   --ui-radius-sm: 4px;
-  --ui-shadow: 0 8px 28px rgba(0, 0, 0, 0.55);
+  --ui-shadow-color: rgba(0, 0, 0, 0.55);
+  --ui-shadow: 0 8px 28px var(--ui-shadow-color);
   --ui-blur: none;
 
   /* Шрифты */
@@ -55,11 +57,14 @@
   --ui-title-transform: none;
   --ui-title-spacing: 0.01em;
   --ui-title-color: var(--ui-accent);
-  --ui-title-shadow: 0 1px 2px rgba(0, 0, 0, 0.7);
+  --ui-title-shadow-color: rgba(0, 0, 0, 0.7);
+  --ui-title-shadow: 0 1px 2px var(--ui-title-shadow-color);
   --ui-num-weight: 700;
 
   /* Тултипы */
-  --ui-tip-bg: linear-gradient(180deg, rgba(30, 25, 19, 0.97), rgba(16, 13, 10, 0.97));
+  --ui-tip-bg-c1: rgba(30, 25, 19, 0.97);
+  --ui-tip-bg-c2: rgba(16, 13, 10, 0.97);
+  --ui-tip-bg: linear-gradient(180deg, var(--ui-tip-bg-c1), var(--ui-tip-bg-c2));
   --ui-tip-text: var(--ui-text);
   --ui-tip-dim: var(--ui-text-dim);
   --ui-tip-title: var(--ui-text-strong);
@@ -69,18 +74,25 @@
   --ui-tip-frame-slice: 0;
   --ui-tip-frame-bw: var(--ui-tip-frame-width);
   --ui-tip-radius: var(--ui-radius);
-  --ui-tip-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+  --ui-tip-shadow-color: rgba(0, 0, 0, 0.6);
+  --ui-tip-shadow: 0 10px 30px var(--ui-tip-shadow-color);
   --ui-tip-font: var(--ui-font-body);
   --ui-tip-width: 340px;
   --ui-tip-line: var(--ui-line);
   --ui-kw: var(--ui-accent);
 
   /* Кнопки */
-  --ui-btn-bg: linear-gradient(180deg, rgba(60, 50, 38, 0.95), rgba(34, 28, 21, 0.95));
-  --ui-btn-bg-hover: linear-gradient(180deg, rgba(84, 70, 50, 0.98), rgba(46, 38, 28, 0.98));
+  --ui-btn-bg-c1: rgba(60, 50, 38, 0.95);
+  --ui-btn-bg-c2: rgba(34, 28, 21, 0.95);
+  --ui-btn-bg: linear-gradient(180deg, var(--ui-btn-bg-c1), var(--ui-btn-bg-c2));
+  --ui-btn-bg-hover-c1: rgba(84, 70, 50, 0.98);
+  --ui-btn-bg-hover-c2: rgba(46, 38, 28, 0.98);
+  --ui-btn-bg-hover: linear-gradient(180deg, var(--ui-btn-bg-hover-c1), var(--ui-btn-bg-hover-c2));
   --ui-btn-text: var(--ui-text);
   --ui-btn-frame: var(--ui-frame-color);
-  --ui-btn-primary-bg: linear-gradient(180deg, #e2c27c, #a98243);
+  --ui-btn-primary-bg-c1: #e2c27c;
+  --ui-btn-primary-bg-c2: #a98243;
+  --ui-btn-primary-bg: linear-gradient(180deg, var(--ui-btn-primary-bg-c1), var(--ui-btn-primary-bg-c2));
   --ui-btn-primary-text: var(--ui-accent-text);
   --ui-btn-radius: var(--ui-radius-sm);
   --ui-btn-font: var(--ui-font-body);
@@ -89,7 +101,9 @@
   /* Ячейки хотбара и предметов */
   --ui-slot-size: 54px;
   --ui-slot-gap: 4px;
-  --ui-slot-bg: radial-gradient(circle at 50% 35%, rgba(60, 50, 38, 0.9), rgba(14, 12, 9, 0.95));
+  --ui-slot-bg-c1: rgba(60, 50, 38, 0.9);
+  --ui-slot-bg-c2: rgba(14, 12, 9, 0.95);
+  --ui-slot-bg: radial-gradient(circle at 50% 35%, var(--ui-slot-bg-c1), var(--ui-slot-bg-c2));
   --ui-slot-frame: rgba(170, 135, 80, 0.55);
   --ui-slot-frame-width: 1px;
   --ui-slot-frame-image: none;
@@ -105,13 +119,18 @@
   --ui-portrait-frame-width: 2px;
   --ui-portrait-radius: 6px;
   --ui-portrait-bg: #1a1510;
-  --ui-portrait-shadow: 0 4px 14px rgba(0, 0, 0, 0.6);
+  --ui-portrait-shadow-color: rgba(0, 0, 0, 0.6);
+  --ui-portrait-shadow: 0 4px 14px var(--ui-portrait-shadow-color);
   --ui-portrait-selected: #f3d28a;
   --ui-portrait-filter: none;
 
   /* Хиты */
-  --ui-hp: linear-gradient(180deg, #d0463d, #8e1f1c);
-  --ui-hp-bloodied: linear-gradient(180deg, #e0643a, #9b2b12);
+  --ui-hp-c1: #d0463d;
+  --ui-hp-c2: #8e1f1c;
+  --ui-hp: linear-gradient(180deg, var(--ui-hp-c1), var(--ui-hp-c2));
+  --ui-hp-bloodied-c1: #e0643a;
+  --ui-hp-bloodied-c2: #9b2b12;
+  --ui-hp-bloodied: linear-gradient(180deg, var(--ui-hp-bloodied-c1), var(--ui-hp-bloodied-c2));
   --ui-hp-bg: rgba(0, 0, 0, 0.62);
   --ui-hp-trail: #f2dca8;
   --ui-hp-temp: #6fa8dc;
@@ -196,6 +215,10 @@
 .lp-ui :focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
+}
+/* Окно получает фокус программно (контейнер диалога) — рамка темы и так видна, обводка не нужна. */
+.lp-ui [role="dialog"][tabindex="-1"]:focus {
+  outline: none;
 }
 .lp-ui.is-reduced-motion * {
   /* biome-ignore lint/complexity/noImportantStyles: настройка «меньше движения» перекрывает анимации любых слотов */

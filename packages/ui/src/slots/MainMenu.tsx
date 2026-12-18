@@ -6,19 +6,20 @@ import { type CSSProperties, useState } from 'react';
 import { useArt } from '../art';
 import { Btn, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useUi, useUiState } from '../context';
 import type { HouseRules } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 import { SettingsPanel } from './PauseMenu';
 
 export function MainMenu(_: SlotProps) {
-  const { session, windows, setWindows, hub } = useUi();
+  const { session, setWindows, hub } = useUi();
+  const open = useUiState((s) => !!s.windows.mainMenu);
   const t = useT();
   const art = useArt();
   const [settings, setSettings] = useState(false);
   const [rules, setRules] = useState<HouseRules>(() => ({ ...session.getState().houseRules }));
-  if (!windows.mainMenu) return null;
+  if (!open) return null;
   const bg = art.panel('panel-prologue-01');
   const party = art.panel('panel-prologue-04');
   return (

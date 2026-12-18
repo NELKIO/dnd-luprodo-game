@@ -8,7 +8,7 @@ import { useArt } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Btn, SectionTitle } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useSessionValue, useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
@@ -29,11 +29,12 @@ function Loot(props: { item: ItemVM }) {
 }
 
 export function EndScreen(_: SlotProps) {
-  const { session, windows, setWindows } = useUi();
+  const { setWindows } = useUi();
+  const dismissed = useUiState((s) => !!s.windows.endScreenDismissed);
   const t = useT();
   const art = useArt();
-  const e = session.vm.endScreen();
-  if (!e || windows.endScreenDismissed) return null;
+  const e = useSessionValue((vm) => vm.endScreen());
+  if (!e || dismissed) return null;
   const before = e.xp.total - e.xp.gained;
   const max = Math.max(e.xp.nextLevelAt, e.xp.total);
   const bg = art.panel('panel-prologue-04');

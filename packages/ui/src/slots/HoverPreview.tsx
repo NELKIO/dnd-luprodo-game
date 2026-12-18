@@ -3,16 +3,20 @@
  * ниже шанс, средний урон с учётом промаха и первая атака по возможности на пути. Если действие недоступно —
  * вместо процента «как исправить» (причины и предупреждения). `T` закрепляет расчёт, `Esc` снимает.
  */
-import type { HoverInfoVM } from '@luprodo/game';
+import type { GameSession, HoverInfoVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { usePinnedHover, useScale, useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
 import { Keyword } from '../tooltip/RichText';
 import type { SlotProps } from '../types';
 
-function anchorOf(info: HoverInfoVM, ui: ReturnType<typeof useUi>): { x: number; y: number } | null {
-  const { worldToScreen, session, scale } = ui;
+function anchorOf(
+  info: HoverInfoVM,
+  session: GameSession,
+  worldToScreen: ReturnType<typeof useUi>['worldToScreen'],
+  scale: number,
+): { x: number; y: number } | null {
   if (!worldToScreen) return null;
   const id = info.target.entity;
   const p = id ? (session.live.get(id)?.pos ?? session.getState().entities[id]?.pos) : info.target.point;
@@ -23,16 +27,17 @@ function anchorOf(info: HoverInfoVM, ui: ReturnType<typeof useUi>): { x: number;
 }
 
 export function HoverPreview(_: SlotProps) {
-  const ui = useUi();
-  const { session, pinnedHover } = ui;
+  const { session, worldToScreen } = useUi();
+  const pinnedHover = usePinnedHover();
+  const scale = useScale();
   const t = useT();
-  const info = pinnedHover ?? session.vm.hoverInfo();
-  const mode = session.input.mode;
-  const targeting = mode.kind === 'targeting' ? mode : null;
+  const live = useSessionValue((vm) => vm.hoverInfo());
+  const targeting = useSessionValue((_vm, s) => s.input.mode.kind === 'targeting');
+  const info = pinnedHover ?? live;
   if (!info || (info.preview.length === 0 && !info.action && !info.title)) {
     return targeting ? <TargetingChip /> : null;
   }
-  const at = anchorOf(info, ui);
+  const at = anchorOf(info, session, worldToScreen, scale);
   const style = at ? ({ '--hover-x': `${at.x}px`, '--hover-y': `${at.y}px` } as CSSProperties) : undefined;
   const firstOa = info.warnings.find((w) => w.kind === 'opportunityAttack');
   const otherWarnings = info.warnings.filter((w) => w !== firstOa);
@@ -152,22 +157,24 @@ export function HoverPreview(_: SlotProps) {
 function TargetingChip() {
   const { session } = useUi();
   const t = useT();
-  const mode = session.input.mode;
-  if (mode.kind !== 'targeting') return null;
-  const actor = session.input.actor;
-  const slot = actor
-    ? session.vm
-        .hotbar(actor)
-        .tabs.flatMap((x) => x.slots)
-        .find((s) => s.active)
-    : undefined;
+  const chip = useSessionValue((vm, s) => {
+    const mode = s.input.mode;
+    if (mode.kind !== 'targeting') return null;
+    const actor = s.input.actor;
+    const slot = actor
+      ? vm
+          .hotbar(actor)
+          .tabs.flatMap((x) => x.slots)
+          .find((x) => x.active)
+      : undefined;
+    return { name: slot?.name, picked: mode.picked.length, needed: mode.needed };
+  });
+  if (!chip) return null;
   return (
     <div className="lp-targeting lp-frame">
-      {slot ? <span className="lp-targeting__name lp-title">{t(slot.name)}</span> : null}
-      {mode.needed > 1 ? (
-        <span className="lp-targeting__count">
-          {t('ui.hud.targets', { picked: mode.picked.length, needed: mode.needed })}
-        </span>
+      {chip.name ? <span className="lp-targeting__name lp-title">{t(chip.name)}</span> : null}
+      {chip.needed > 1 ? (
+        <span className="lp-targeting__count">{t('ui.hud.targets', { picked: chip.picked, needed: chip.needed })}</span>
       ) : null}
       <button type="button" className="lp-btn lp-btn--ghost" onClick={() => session.input.cancel()}>
         {t('ui.hud.cancelTargeting')}

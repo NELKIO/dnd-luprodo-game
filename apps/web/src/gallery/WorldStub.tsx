@@ -168,7 +168,7 @@ export function WorldStub(props: {
   };
 
   return (
-    <div className="gal-world" style={{ background: theme.bg }}>
+    <div className="gal-world" style={{ background: theme.bg }} data-lp-world>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: мир — поверхность ввода, как canvas рендера */}
       <svg
         className="gal-world__svg"

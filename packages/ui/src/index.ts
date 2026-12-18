@@ -2,16 +2,33 @@
  * `@luprodo/ui` — тематизируемый UI-кит (контракты §8): `<GameUI>`, слоты, пять раскладок, CSS-переменные тем.
  */
 
-export { DEFAULT_SLOTS, GameUI, type GameUIProps } from './App';
+export { DEFAULT_SLOTS, GameUI, type GameUIProps, type SlotRenderPhase } from './App';
 export { type ReactionPromptVM, reactionPromptVM } from './adapters/reaction';
 export { damageRollLinks, shortRollId } from './adapters/rolls';
 export { type Art, ArtProvider, createArt, type PortraitStyle, parseArtIndex, useArt } from './art';
 export { ArtIcon, PortraitImg } from './components/Art';
 export { Bell, Btn, HpBar, Window } from './components/Bits';
 export { Glyph, type GlyphName } from './components/Glyph';
-export { type Toast, type UiApi, UiContext, useActor, useUi } from './context';
+export {
+  type Toast,
+  type UiApi,
+  UiContext,
+  type UiLocal,
+  useActor,
+  useFocusRoll,
+  usePinnedHover,
+  usePreview,
+  useScale,
+  useSessionValue,
+  useSettings,
+  useToasts,
+  useUi,
+  useUiState,
+  useWindows,
+} from './context';
 export { DndStore, type DragItem } from './dnd/dnd';
 export { createT, LANGS, type Lang, roman, TContext, type Translate, UI_STRINGS, useT } from './i18n/useT';
+export { handleGameKey, isTypingTarget, isWorldTarget } from './keyboard';
 export { LAYOUTS, type LayoutConfig } from './layout/layouts';
 export { CharacterSheet } from './slots/CharacterSheet';
 export { CombatLog, RollDetail } from './slots/CombatLog';
@@ -31,6 +48,7 @@ export { ResourceBar } from './slots/ResourceBar';
 export { D20, RollView } from './slots/RollView';
 export { Toasts } from './slots/Toasts';
 export { TopBar } from './slots/TopBar';
+export { deepEqual, SessionTicker, UiStore } from './store';
 export { Keyword, Nodes, Txt } from './tooltip/RichText';
 export { TipStore } from './tooltip/store';
 export { TooltipCard, TooltipLayer } from './tooltip/TooltipLayer';

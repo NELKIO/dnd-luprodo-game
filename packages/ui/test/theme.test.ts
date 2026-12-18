@@ -26,19 +26,40 @@ function declarations(css: string): { prop: string; value: string }[] {
   return out;
 }
 
-const COLOR = /#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(|\b(white|black|red|green|blue|gold|silver|gray|grey)\b/;
+const COLOR_FN = /\b(rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/;
+const COLOR_NAMES =
+  /\b(white|black|red|green|blue|gold|silver|gray|grey|orange|purple|yellow|pink|brown|cyan|magenta|navy|maroon|olive|teal|lime|aqua|fuchsia|crimson|beige|ivory|khaki|indigo|violet|salmon|tan|wheat|tomato|coral|orchid|plum|sienna|peru|chocolate|firebrick|darkred|darkgreen|darkblue)\b/i;
+/** Литерал цвета в значении (имена переменных `--x`, строки и содержимое `url()` не считаются). */
+const hasColor = (value: string) => {
+  const v = value.replace(/--[\w-]+/g, '').replace(/"[^"]*"|'[^']*'/g, '');
+  return /#[0-9a-fA-F]{3,8}\b/.test(v) || COLOR_FN.test(v) || COLOR_NAMES.test(v);
+};
+/** Значение — ровно один цвет: так выглядит токен палитры раскладки. */
+const SINGLE_COLOR = /^(#[0-9a-fA-F]{3,8}|(rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([^()]*\)|transparent|[a-z]+)$/i;
 
 describe('тема UI-кита', () => {
   for (const f of files)
     it(`${f}: цвета и шрифты только через переменные`, () => {
       const bad = declarations(read(f)).filter(
         ({ prop, value }) =>
-          !prop.startsWith('--') &&
-          ((COLOR.test(value) && !/^(white-space)$/.test(prop)) ||
-            (prop === 'font-family' && !value.startsWith('var('))),
+          (hasColor(value) && !(prop.startsWith('--') && SINGLE_COLOR.test(value.replace(/\s+/g, ' ')))) ||
+          (prop === 'font-family' && !value.startsWith('var(')),
       );
       expect(bad).toEqual([]);
     });
+
+  it('проверка ловит литералы и в свойствах, и в составных переменных (тени, градиенты)', () => {
+    const probe = (css: string) =>
+      declarations(css).filter(
+        ({ prop, value }) => hasColor(value) && !(prop.startsWith('--') && SINGLE_COLOR.test(value)),
+      );
+    expect(probe('.a { color: #fff; }')).toHaveLength(1);
+    expect(probe('.a { box-shadow: 0 0 2px rgba(0, 0, 0, 0.5); }')).toHaveLength(1);
+    expect(probe('.a { --x-shadow: 0 0 2px rgba(0, 0, 0, 0.5); }')).toHaveLength(1);
+    expect(probe('.a { --x-grad: linear-gradient(red, var(--y)); }')).toHaveLength(1);
+    expect(probe('.a { --x-ink: #141121; --y: rgba(1, 2, 3, 0.5); }')).toHaveLength(0);
+    expect(probe('.a { color: var(--px-lime); background: url("data:image/svg+xml,fill=%23fff"); }')).toHaveLength(0);
+  });
 
   it('base.css задаёт обязательные переменные, все типы урона и все редкости', () => {
     const css = read('base.css');

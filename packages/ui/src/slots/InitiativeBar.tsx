@@ -8,15 +8,14 @@ import type { CSSProperties } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Bell } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useUi } from '../context';
+import { useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 
 export function InitiativeBar(_: SlotProps) {
-  const { session } = useUi();
   const t = useT();
-  const init = session.vm.initiative();
+  const init = useSessionValue((vm) => vm.initiative());
   if (!init.inCombat) return null;
   return (
     <div className="lp-initiative">

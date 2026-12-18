@@ -8,6 +8,7 @@
   "ui.hud.enemyTurn": "Enemy turn",
   "ui.hud.waitTurn": "Waiting",
   "ui.hud.round": "Round {n}",
+  "ui.hud.party": "Party",
   "ui.hud.mode.exploration": "Exploration",
   "ui.hud.mode.combat": "Combat",
   "ui.hud.mode.dialogue": "Dialogue",
