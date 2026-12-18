@@ -10,7 +10,7 @@
  *   `DialogueDef`, `ScenarioDef`, `HouseRuleDef`, `PropDef`, `ContentBundle`;
  * - A6 (контент): `ActionResolution` `abilityCheck` и `save.orAbility`, исходы `once` и `onCheckSuccess|onCheckFail`,
  *   `Effect attack.extraDamage`, `CreatureTemplate.species|background|weaponMasteries`, `ScenarioDef.zoneTriggers`,
- *   `ContentBundle.houseRules|props`.
+ *   `ContentBundle.houseRules|props`, `Effect heal.upToPercentOfMax`, встроенный ресурс хода `'action'`.
  */
 import type {
   Ability,
@@ -101,7 +101,16 @@ export type Effect =
       magical?: boolean;
       crit?: 'double' | 'none';
     }
-  | { e: 'heal'; to?: Subject; amount: ValueExpr }
+  | {
+      e: 'heal';
+      to?: Subject;
+      amount: ValueExpr;
+      /**
+       * A6: лечение не поднимает хиты цели выше этого процента её максимума (Preserve Life — 50);
+       * если хиты уже выше — не лечит. Исполнитель (A4) ещё не учитывает поле.
+       */
+      upToPercentOfMax?: number;
+    }
   | { e: 'tempHp'; to?: Subject; amount: ValueExpr }
   | { e: 'applyStatus'; to?: Subject; status: StatusId; duration?: DurationSpec; level?: number }
   | { e: 'removeStatus'; from?: Subject; status: StatusId | { group: string }; count?: number }
@@ -125,6 +134,10 @@ export type Effect =
       extraDamage?: ValueExpr;
     }
   | { e: 'useAction'; action: ActionId; free: boolean; target?: Subject }
+  /**
+   * Встроенные ресурсы хода (без `ResourceDef`, по `CombatState.turn`): `'reaction'` и `'action'`.
+   * A6: `{ res: 'action', delta: 1 }` — ещё одно действие в этом ходу (Action Surge); исполнитель (A4) ещё не учитывает.
+   */
   | { e: 'resource'; who?: Subject; res: ResourceId; delta: ValueExpr; level?: number }
   | { e: 'hazard'; op: 'create'; hazard: HazardId; at: Subject | 'point'; radius: Distance; duration?: DurationSpec }
   | {
@@ -181,6 +194,7 @@ export interface SpellInfo {
   ritual?: boolean;
   concentration?: boolean;
   duration: DurationSpec;
+  /** `damageDice` — кости основного эффекта заклинания: урон или лечение (Cure Wounds, Healing Word — +2d8 / +2d4). */
   upcast?: { perSlotAbove: Partial<Record<'damageDice' | 'targets' | 'duration', string | number>> };
   cantripScaling?: { at: [5, 11, 17]; damageDice: string };
 }
