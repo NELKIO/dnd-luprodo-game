@@ -1,0 +1,17 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/rules" },
+    { "path": "packages/content" },
+    { "path": "packages/game" },
+    { "path": "packages/ui" },
+    { "path": "packages/render-core" },
+    { "path": "packages/scene3d" },
+    { "path": "packages/skins/s1-painted-iso" },
+    { "path": "packages/skins/s2-stylized-3d" },
+    { "path": "packages/skins/s3-manhwa" },
+    { "path": "packages/skins/s4-pixel-3d" },
+    { "path": "packages/skins/s5-tabletop" },
+    { "path": "apps/web" }
+  ]
+}

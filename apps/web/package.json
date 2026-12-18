@@ -1,0 +1,30 @@
+{
+  "name": "@luprodo/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@luprodo/rules": "workspace:*",
+    "@luprodo/content": "workspace:*",
+    "@luprodo/game": "workspace:*",
+    "@luprodo/ui": "workspace:*",
+    "@luprodo/render-core": "workspace:*",
+    "@luprodo/scene3d": "workspace:*",
+    "@luprodo/skin-s1": "workspace:*",
+    "@luprodo/skin-s2": "workspace:*",
+    "@luprodo/skin-s3": "workspace:*",
+    "@luprodo/skin-s4": "workspace:*",
+    "@luprodo/skin-s5": "workspace:*",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "vite": "8.4.4",
+    "@vitejs/plugin-react": "6.3.1",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0"
+  }
+}

@@ -1,0 +1,19 @@
+{
+  "name": "luprodo",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc -b",
+    "lint": "biome check .",
+    "dev": "pnpm --filter @luprodo/web dev",
+    "build": "pnpm -r build"
+  },
+  "devDependencies": {
+    "typescript": "7.1.2",
+    "vitest": "5.1.2",
+    "@biomejs/biome": "2.6.11",
+    "@types/node": "26.6.12"
+  }
+}
