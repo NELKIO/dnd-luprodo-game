@@ -4,7 +4,13 @@
  * Рендер не меняет `GameState` и не вызывает правила: только `session.send/input/vm/live`; из `@luprodo/rules`
  * берутся типы и чистая геометрия карты (`groundHeightAt`).
  */
-export { createThreeContext, disposeObject3D, type ThreeCtxOptions } from './bootstrap';
+export {
+  type AdaptiveResolution,
+  type AdaptiveResolutionOptions,
+  createAdaptiveResolution,
+  type PixelRatioHost,
+} from './adaptiveResolution';
+export { createThreeContext, disposeObject3D, type ThreeContext, type ThreeCtxOptions } from './bootstrap';
 export { createIsoFixedRig, type IsoFixedRigOptions } from './cameras/isoFixed';
 export { createOrbitRig, type OrbitRigOptions } from './cameras/orbit';
 export {

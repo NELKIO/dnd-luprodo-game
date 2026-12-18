@@ -86,6 +86,12 @@ export interface ViewHost {
   onResize(fn: (size: ViewSize) => void): () => void;
 }
 
+/**
+ * DPR рендера, заданный скином: число или функция от CSS-размера области и DPR устройства (например, целочисленный
+ * апскейл пиксельного стиля: `(w, h, dpr) => dpr / Math.max(1, Math.round((h * dpr) / 320))`).
+ */
+export type PixelRatioSource = number | ((width: number, height: number, devicePixelRatio: number) => number);
+
 /** Контекст Three.js (`createThreeContext`): рендерер, сцена, активная камера, ресайз и освобождение. */
 export interface ThreeCtx extends ViewHost {
   readonly renderer: THREE.WebGLRenderer;
@@ -96,6 +102,11 @@ export interface ThreeCtx extends ViewHost {
   resize(width?: number, height?: number): void;
   /** `renderer.render(scene, camera)`; скин с композером постобработки рисует сам. */
   render(): void;
+  /**
+   * Переопределить DPR рендера (адаптивное разрешение, фиксированная внутренняя высота) и сразу применить;
+   * `null` — вернуть DPR по опциям контекста. Есть у `createThreeContext`; у самодельных контекстов — необязательно.
+   */
+  setPixelRatio?(ratio: PixelRatioSource | null): void;
   readonly disposed: boolean;
   /** Останавливает наблюдение за размером, освобождает геометрии, материалы, текстуры сцены и WebGL-контекст. */
   dispose(): void;

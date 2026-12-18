@@ -16,7 +16,8 @@ export type MaterialMode = 'pbr' | 'toon' | 'flat';
 /**
  * Вид поверхности — по нему скин решает, что делать с материалом (`hooks.material`).
  * `stone` — кладка и колонны, `ground` — плиты и земля, `wood`, `metal`, `foliage` (плющ, трава), `cloth` (знамёна),
- * `character`, `prop` (прочие пропы), `backdrop` (дальний план за стенами), `vfx` (частицы, вспышки), `water`.
+ * `character`, `prop` (прочие пропы, лужи поверхностей, птицы), `backdrop` (дальний план за стенами),
+ * `vfx` (снаряды: стрелы, болты, ядра заклинаний).
  */
 export type MaterialKind =
   'stone' | 'ground' | 'wood' | 'metal' | 'foliage' | 'cloth' | 'character' | 'prop' | 'backdrop' | 'vfx';

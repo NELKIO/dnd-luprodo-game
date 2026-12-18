@@ -4,12 +4,15 @@
  * URL: `?cp=start|dialogue|roll|combat|aoe|inventory|end&mode=pbr|toon|flat`
  * `&decor=<плотность>` · `&quality=high|low` · `&cam=orbit|tactical` · `&focus=x,z` · `&yaw=<град>` · `&zoom=<шаги>`
  * `&hover=x,z|entity:<id>` — навести курсор через `pick` · `&play=<n>` — проиграть n шагов записи (`send` → подача)
- * `&clean=1` — без HUD · `&post=0` — без постобработки.
+ * `&clean=1` — без HUD · `&post=0` — без постобработки · `&hl=0` — без контуров подсветки · `&msaa=<n>`
+ * `&adaptive=0|<dpr>` — адаптивное разрешение выкл./закрепить DPR · `&ih=<px>` — внутренняя высота (пиксельный стиль)
+ * `&rig=iso` — ортографическая изометрия (`createIsoFixedRig`, шаги 90°, снап к пикселям при `ih`).
  * Клавиши: Q/E, WASD, колесо, средняя кнопка — камера; O — тактический вид; N — следующий шаг записи.
  */
 import { CHECKPOINT_IDS, type CheckpointId, createMockSession, loadFixture } from '@luprodo/game';
+import { createIsoFixedRig, createTacticalRig } from '@luprodo/render-core';
 import { groundHeightAt, type Vec3 } from '@luprodo/rules';
-import { atlasAverages, createScene3D } from '../src/index';
+import { atlasAverages, createScene3D, type Scene3DOptions } from '../src/index';
 
 const q = new URLSearchParams(location.search);
 const cpParam = q.get('cp') ?? 'combat';
@@ -21,15 +24,36 @@ const session = createMockSession(cp);
 const map = session.map;
 const container = document.getElementById('view') as HTMLElement;
 const hud = document.getElementById('hud') as HTMLElement;
+const ih = Number(q.get('ih') ?? 0);
+const opts: Scene3DOptions = {
+  materialMode: mode,
+  decorDensity: Number(q.get('decor') ?? 1),
+  postprocess: q.get('post') !== '0',
+  followTurns: q.get('follow') !== '0',
+  highlightOutline: q.get('hl') !== '0',
+};
+if (q.get('msaa') !== null) opts.multisampling = Number(q.get('msaa'));
+if (q.get('adaptive') === '0') opts.adaptiveResolution = false;
+if (ih > 0) opts.internalHeight = ih;
+if (q.get('rig') === 'iso')
+  opts.cameraRigs = (ctx, env) => ({
+    free: createIsoFixedRig(ctx, {
+      angleDeg: 30,
+      zoomRange: [5, 16],
+      initialZoom: 9,
+      rotateStepDeg: 90,
+      ...(ih > 0 ? { snapPixels: ih } : {}),
+      bounds: env.bounds,
+      heightAt: env.heightAt,
+    }),
+    tactical: createTacticalRig(ctx, { bounds: env.bounds, heightAt: env.heightAt, terrainAt: env.terrainAt }),
+  });
 const scene = createScene3D(
   { container, session, assetsBase: '/assets', quality: q.get('quality') === 'low' ? 'low' : 'high' },
-  {
-    materialMode: mode,
-    decorDensity: Number(q.get('decor') ?? 1),
-    postprocess: q.get('post') !== '0',
-    followTurns: q.get('follow') !== '0',
-  },
+  opts,
 );
+const pin = Number(q.get('adaptive'));
+if (pin > 0) scene.resolution?.pin(pin);
 const errors: string[] = [];
 window.addEventListener('error', (e) => errors.push(String(e.message)));
 const t0 = performance.now();
@@ -131,7 +155,7 @@ function tick() {
     const st = scene.stats;
     hud.textContent =
       `cp ${cp} · mode ${mode} · init ${initMs.toFixed(0)} ms\n` +
-      `fps ${st.fps.toFixed(0)} · ${st.frameMs.toFixed(1)} ms · calls ${st.calls} · tris ${(st.triangles / 1000).toFixed(0)}k · particles ${st.particles}\n` +
+      `fps ${st.fps.toFixed(0)} · ${st.frameMs.toFixed(1)} ms · calls ${st.calls} · tris ${(st.triangles / 1000).toFixed(0)}k · particles ${st.particles} · dpr ${scene.three.size.pixelRatio.toFixed(3)}\n` +
       `step ${cursor}/${script.length}${playing ? ' ▶' : ''} · N — next step · O — tactical`;
   }
   requestAnimationFrame(tick);

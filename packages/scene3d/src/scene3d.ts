@@ -8,8 +8,13 @@
  */
 import type { GameSession, OverlayState, PickResult } from '@luprodo/game';
 import {
+  type AdaptiveResolution,
+  type AdaptiveResolutionOptions,
   boundsFromMap,
+  type CameraBounds,
   type CameraController,
+  type CameraRig,
+  createAdaptiveResolution,
   createCameraController,
   createLoop,
   createOrbitRig,
@@ -86,22 +91,75 @@ import { createProjectiles, type ProjectileSystem } from './vfx/projectile';
 
 // ─── Хуки скинов ─────────────────────────────────────────────────────────────
 
-/** Что получает `hooks.postprocess`: композер и готовые звенья, которые можно переставить или заменить. */
+/**
+ * Что получает `hooks.postprocess`: композер и готовые звенья, которые можно переставить или заменить.
+ *
+ * Цепочка: `[0] RenderPass` (HDR, HalfFloat) → `[1] EffectPass(контуры подсветки, виньетка, тонмаппинг AgX)`.
+ * `composer.addPass(pass)` добавляет проход В КОНЕЦ — после тонмаппинга (годится для LDR-проходов: LUT, пиксельный
+ * даунсемпл, сетка). Проходы по HDR-кадру (SSAO, блум, туман по глубине) ставьте перед финальным: `addPass(pass, 1)`,
+ * или эффектами в `setEffects([...эффекты, ctx.vignette, ctx.toneMapping])`. Буферов нормалей/глубины сцена не
+ * отдаёт: эффекту, которому они нужны (SSAO, чернильные рёбра), — свой `NormalPass`/`DepthDownsamplingPass` у
+ * `addPass(…, 1)`. Камера активного рига меняется (свободная ↔ тактическая): сцена вызывает
+ * `composer.setMainCamera`, проходы и эффекты получают её сами.
+ *
+ * Хук НЕ вызывается при `postprocess: false` (кадр идёт прямо в холст с тонмаппингом рендерера).
+ */
 export interface PostprocessContext {
   scene: THREE.Scene;
   /** Активная камера (меняется при переключении свободная ↔ тактическая — `composer.setMainCamera` делает сцена). */
   readonly camera: THREE.Camera;
   renderer: THREE.WebGLRenderer;
   renderPass: RenderPass;
-  /** Последний проход эффектов сцены (контур, тонмаппинг, виньетка). Скин может убрать его и собрать свой. */
-  effectPass: EffectPass;
-  outline: OutlineEffect | null;
+  /** Последний проход эффектов сцены (контуры подсветки, виньетка, тонмаппинг). Скин может убрать его и собрать свой. */
+  readonly effectPass: EffectPass;
+  /** Контур подсветки (выделение, цели, союзники); `null` при `highlightOutline: false`. */
+  highlightOutline: OutlineEffect | null;
+  /** Пульсирующий контур наведённого; `null` при `highlightOutline: false`. */
+  highlightHover: OutlineEffect | null;
   toneMapping: ToneMappingEffect;
   vignette: VignetteEffect;
-  /** Пересобрать финальный проход из списка эффектов (порядок — как в массиве). */
+  /**
+   * Пересобрать финальный проход из списка эффектов (порядок — как в массиве; тонмаппинг обычно последним).
+   * Контуры подсветки, не попавшие в список, просто перестают рисоваться.
+   */
   setEffects(effects: Effect[]): EffectPass;
   lights: SceneLights;
 }
+
+/** Что получает фабрика ригов камеры. */
+export interface CameraRigEnv {
+  /** Рамка цели камеры (зона `cameraBounds` карты + 2 м). */
+  bounds: CameraBounds;
+  /** Высота проходимой поверхности (`NaN` над стенами) — цель камеры. */
+  heightAt: (x: number, z: number) => number;
+  /** Высота рельефа с верхом стен — стрела перспективной камеры. */
+  terrainAt: (x: number, z: number) => number;
+  map: CompiledMap;
+}
+
+/**
+ * Фабрика ригов: свободная камера (обязательна) и тактическая (O; нет — клавиша ничего не переключает).
+ * Композер, оверлеи, пикинг и `worldToScreen` берут камеру активного рига (`ctx.camera`), в том числе
+ * ортографическую. Пиксельный стиль: `createIsoFixedRig(ctx, { angleDeg, rotateStepDeg: 90, snapPixels })` с
+ * `snapPixels` = внутренней высоте кадра (`internalHeight`).
+ */
+export type CameraRigsFactory = (ctx: ThreeCtx, env: CameraRigEnv) => { free: CameraRig; tactical?: CameraRig };
+
+/** Риги по умолчанию: орбитальная камера в духе BG3 (6–30 м, наклон 0,55–1,2 рад) + тактическая сверху. */
+export const defaultCameraRigs: CameraRigsFactory = (ctx, env) => ({
+  free: createOrbitRig(ctx, {
+    minDist: 6,
+    maxDist: 30,
+    minPolar: 0.55,
+    maxPolar: 1.2,
+    initialDist: 16,
+    yaw: 0,
+    bounds: env.bounds,
+    heightAt: env.heightAt,
+    terrainAt: env.terrainAt,
+  }),
+  tactical: createTacticalRig(ctx, { bounds: env.bounds, heightAt: env.heightAt, terrainAt: env.terrainAt }),
+});
 
 export interface Scene3DHooks {
   /**
@@ -110,11 +168,19 @@ export interface Scene3DHooks {
    * пиксельный даунсемпл) или пересобирает финальный проход через `ctx.setEffects`.
    */
   postprocess(composer: EffectComposer, ctx: PostprocessContext): void;
-  /** Каждый материал сцены (по виду поверхности) до использования: изменить на месте или вернуть замену. */
+  /**
+   * Каждый материал сцены (по виду поверхности) до использования: изменить на месте или вернуть замену.
+   * Мимо фабрики материалов (и этого хука, и `mesh`) идут только объекты с именами: `ground:decals` (декали
+   * земли, умножение), `vfx:particles:add|alpha` (частицы, свой шейдер), `sky` (градиентное небо), `backdrop:*`
+   * (дальний план: окна, силуэты) — скин находит их через `scene.root.getObjectByName`.
+   */
   material: MaterialHook;
-  /** Каждый созданный меш (кит, пропы, персонажи): добавить обводку-оболочку, слои, флаги теней. */
+  /**
+   * Каждый созданный меш (кит, пропы, персонажи, снаряды, лужи, птицы): обводка-оболочка (учтите `InstancedMesh`
+   * кита и `SkinnedMesh` персонажей), слои, флаги теней.
+   */
   mesh(kind: MaterialKind, mesh: THREE.Mesh): void;
-  /** Перехват подачи события (см. `present.ts`). */
+  /** Перехват подачи события (см. `present.ts`; `api.default(e)` — стандартная подача внутри перехвата). */
   presentOverride: PresentOverride;
   /** Каждый кадр после обновления сцены, до рендера. */
   frame(dt: number, scene: Scene3D): void;
@@ -122,8 +188,11 @@ export interface Scene3DHooks {
 
 export interface Scene3DOptions {
   materialMode: MaterialMode;
-  /** Контуры мешей подсветки (OutlineEffect) по `onOutline` оверлея. По умолчанию — да. */
-  outline?: boolean;
+  /**
+   * Контуры подсветки (OutlineEffect по `onOutline` оверлея: выделение, цели, наведённый). По умолчанию — да.
+   * Это не «чернильные» контуры стиля: их делает скин (`hooks.mesh` — оболочка, или проход рёбер в `postprocess`).
+   */
+  highlightOutline?: boolean;
   /** Плотность декора: 0 — без декора, 1 — норма. */
   decorDensity: number;
   hooks?: Partial<Scene3DHooks>;
@@ -131,12 +200,29 @@ export interface Scene3DOptions {
   overlayStyle?: OverlayStyle;
   /** Постобработка (по умолчанию — да). Без неё рендер идёт прямо в холст с тонмаппингом рендерера. */
   postprocess?: boolean;
-  /** Фиксированный DPR рендера (пиксельный стиль: например 0.25 + `pixelated`). */
+  /** MSAA композера, сэмплов: по умолчанию 2 на `high`, 0 на `low` и в пиксельном стиле (`pixelated`/`internalHeight`). */
+  multisampling?: number;
+  /** Фиксированный DPR рендера (отключает адаптивное разрешение). Для пиксельного стиля лучше `internalHeight`. */
   pixelRatio?: number;
-  /** Верхний предел DPR (по умолчанию 1,5 для `high`, 1 для `low`). */
+  /** Верхний предел DPR без адаптивного разрешения (по умолчанию 1,5 для `high`, 1 для `low`). */
   maxPixelRatio?: number;
-  /** CSS `image-rendering: pixelated` для холста. */
+  /**
+   * Пиксельный стиль: кадр рендерится высотой ≈ столько пикселей (270–360) и растягивается на холст в целое число
+   * раз без сглаживания (`k = round(высота·DPR / internalHeight)`, DPR рендера = DPR/k), при любом DPR экрана.
+   * Включает `pixelated`, отключает адаптивное разрешение и `pixelRatio`, MSAA по умолчанию 0.
+   */
+  internalHeight?: number;
+  /**
+   * Адаптивный DPR (render-core `createAdaptiveResolution` по `loop.stats.frameMs`): по умолчанию на `high` —
+   * min 1, max 1,5 (не выше DPR экрана), start 1,25, цель 16,7 мс, гистерезис 2 мс. `false` — выключить
+   * (DPR по `maxPixelRatio`); закрепить на ходу — `scene.resolution?.pin(r)`. На `low`, с `pixelRatio` и
+   * `internalHeight` — выключен.
+   */
+  adaptiveResolution?: false | Partial<Omit<AdaptiveResolutionOptions, 'now' | 'devicePixelRatio'>>;
+  /** CSS `image-rendering: pixelated` для холста (с `internalHeight` — по умолчанию да). */
   pixelated?: boolean;
+  /** Риги камеры (по умолчанию `defaultCameraRigs`: орбитальная + тактическая). */
+  cameraRigs?: CameraRigsFactory;
   shadows?: boolean;
   /** Камера следует за тем, чей ход. По умолчанию — да. */
   followTurns?: boolean;
@@ -164,6 +250,8 @@ export interface Scene3D extends Renderer {
   readonly controller: CameraController | null;
   readonly loop: RenderLoop | null;
   readonly stats: Scene3DStats;
+  /** Адаптивное разрешение (`null` — выключено). */
+  readonly resolution: AdaptiveResolution | null;
   readonly root: THREE.Group;
   readonly materials: MaterialFactory;
   /** Объект существа на сцене. */
@@ -185,13 +273,28 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const hooks: Partial<Scene3DHooks> = { ...(opts.hooks ?? {}) };
   const high = rctx.quality === 'high';
   const usePost = opts.postprocess ?? true;
+  const internalHeight = opts.internalHeight && opts.internalHeight > 0 ? opts.internalHeight : 0;
+  const pixelated = opts.pixelated ?? internalHeight > 0;
   const ctx = createThreeContext(rctx.container, {
-    antialias: !usePost,
-    ...(opts.pixelRatio !== undefined ? { pixelRatio: opts.pixelRatio } : {}),
+    antialias: !usePost && !pixelated,
+    ...(opts.pixelRatio !== undefined && !internalHeight ? { pixelRatio: opts.pixelRatio } : {}),
     maxPixelRatio: opts.maxPixelRatio ?? (high ? 1.5 : 1),
     powerPreference: 'high-performance',
   });
-  if (opts.pixelated) ctx.canvas.style.imageRendering = 'pixelated';
+  if (pixelated) ctx.canvas.style.imageRendering = 'pixelated';
+  // Целочисленный апскейл: k строк экрана на строку кадра.
+  if (internalHeight) ctx.setPixelRatio((_w, h, dpr) => dpr / Math.max(1, Math.round((h * dpr) / internalHeight)));
+  const resolution: AdaptiveResolution | null =
+    opts.adaptiveResolution !== false && high && !internalHeight && opts.pixelRatio === undefined
+      ? createAdaptiveResolution(ctx, {
+          min: 1,
+          max: 1.5,
+          start: 1.25,
+          targetMs: 1000 / 60,
+          hysteresisMs: 2,
+          ...(opts.adaptiveResolution || {}),
+        })
+      : null;
   const renderer = ctx.renderer;
   const shadows = opts.shadows ?? true;
   renderer.shadowMap.enabled = shadows;
@@ -238,6 +341,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const propColliders = new Map<PropId, THREE.Object3D>();
   const faceOverride = new Map<EntityId, number>();
   const hidden = new Set<EntityId>();
+  /** Скрытые до показа своего появления (подмножество `hidden`; уход `left.*` сюда не входит). */
+  const spawnHidden = new Set<EntityId>();
+  let revealCheck = 0;
   const surfaces = new Map<string, { kind: string; flame?: FlameHandle; surface?: SurfaceHandle }>();
   const torchFlames: FlameHandle[] = [];
   const stats: Scene3DStats = { fps: 0, frameMs: 0, calls: 0, triangles: 0, particles: 0 };
@@ -261,6 +367,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let envTex: THREE.Texture | null = null;
   let detachInput: (() => void) | null = null;
   let unsubState: (() => void) | null = null;
+  let unsubPresentation: (() => void) | null = null;
   let lastCamera: THREE.Camera | null = null;
   let shake = 0;
   let time = 0;
@@ -297,6 +404,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     if (!initial && spawnPending(c.id)) {
       view.root.visible = false;
       hidden.add(c.id);
+      spawnHidden.add(c.id);
     }
     view.animator.update(0);
     root.add(view.root);
@@ -307,6 +415,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   function removeCharacter(id: EntityId) {
     const v = characters.get(id);
+    spawnHidden.delete(id);
+    hidden.delete(id);
     if (!v) return;
     auras.removeAll(`${id}:`);
     root.remove(v.root);
@@ -322,6 +432,24 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       else v.equipment?.apply(c, state);
     }
     for (const id of [...characters.keys()]) if (!state.entities[id]) removeCharacter(id);
+  }
+
+  /** Показать/скрыть существо (подача появления/ухода, восстановление). */
+  function setVisible(id: EntityId, vis: boolean) {
+    const v = characters.get(id);
+    if (v) v.root.visible = vis;
+    spawnHidden.delete(id);
+    if (vis) hidden.delete(id);
+    else hidden.add(id);
+  }
+
+  /**
+   * Существо, скрытое до показа появления, становится видимым и выбираемым, когда его появления больше нет в
+   * очереди подачи и подача не идёт (`skipAll`/`reset` без `sync`, перехват скина без события появления).
+   */
+  function revealSettledSpawns() {
+    if (!spawnHidden.size || presenter?.active) return;
+    for (const id of [...spawnHidden]) if (!spawnPending(id)) setVisible(id, true);
   }
 
   // ─── Поверхности ─────────────────────────────────────────────────────────
@@ -388,7 +516,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   function buildComposer() {
     composer = new EffectComposer(renderer, {
-      multisampling: high ? 4 : 0,
+      multisampling: Math.max(0, Math.floor(opts.multisampling ?? (high && !pixelated ? 2 : 0))),
       frameBufferType: THREE.HalfFloatType,
     });
     renderPass = new RenderPass(scene, ctx.camera);
@@ -396,7 +524,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     const toneMapping = new ToneMappingEffect({ mode: ToneMappingMode.AGX });
     const vignette = new VignetteEffect({ offset: 0.28, darkness: 0.42 });
     const effects: Effect[] = [];
-    if (opts.outline ?? true) {
+    if (opts.highlightOutline ?? true) {
       outline = new OutlineEffect(scene, ctx.camera, {
         blendFunction: BlendFunction.SCREEN,
         edgeStrength: 2.2,
@@ -431,7 +559,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       get effectPass() {
         return effectPass;
       },
-      outline: outline,
+      highlightOutline: outline,
+      highlightHover: outlineHover,
       toneMapping,
       vignette,
       setEffects(list) {
@@ -507,6 +636,13 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       if (f.t >= f.dur) fxPool.release(l);
       else l.intensity = f.peak * (1 - f.t / f.dur) ** 2;
     }
+    if (spawnHidden.size) {
+      revealCheck += dt;
+      if (revealCheck > 0.25) {
+        revealCheck = 0;
+        revealSettledSpawns();
+      }
+    }
     controller?.update(dt);
     if (ctx.camera !== lastCamera) {
       lastCamera = ctx.camera;
@@ -519,6 +655,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       shake *= Math.exp(-dt * 7);
     }
     ps.update(dt, ctx.camera, ctx.size.height * ctx.size.pixelRatio);
+    if (resolution && loop) resolution.update(loop.stats.frameMs);
     overlay?.update(dt);
     hooks.frame?.(dt, self);
     if (composer) composer.render(dt);
@@ -568,6 +705,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     get stats() {
       return stats;
     },
+    resolution,
     root,
     materials: mats,
     get presentApi() {
@@ -704,22 +842,21 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         parent: root,
       });
       const { heightAt, terrainAt } = mapHeightSamplers(map);
-      const bounds = boundsFromMap(map, 2);
-      const free = createOrbitRig(ctx, {
-        minDist: 6,
-        maxDist: 30,
-        minPolar: 0.55,
-        maxPolar: 1.2,
-        initialDist: 16,
-        yaw: 0,
-        bounds,
+      const rigs = (opts.cameraRigs ?? defaultCameraRigs)(ctx, {
+        bounds: boundsFromMap(map, 2),
         heightAt,
         terrainAt,
+        map,
       });
-      const tactical = createTacticalRig(ctx, { bounds, heightAt, terrainAt });
+      // Дальний план и небо — до 400 м.
+      for (const r of [rigs.free, rigs.tactical]) {
+        if (!r || r.camera.far >= 400) continue;
+        r.camera.far = 400;
+        r.camera.updateProjectionMatrix();
+      }
       controller = createCameraController(ctx, {
-        free,
-        tactical,
+        free: rigs.free,
+        ...(rigs.tactical ? { tactical: rigs.tactical } : {}),
         resolveEntity: (id) => session.live.get(id)?.pos,
       });
       const actor = session.input.actor;
@@ -730,8 +867,6 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       };
       controller.focus({ point: focus }, { instant: true });
       detachInput = controller.attach(ctx.canvas);
-      ctx.camera.far = 400;
-      ctx.camera.updateProjectionMatrix();
 
       // Постобработка.
       if (usePost) buildComposer();
@@ -754,12 +889,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           if (Math.hypot(dx, dz) > 1e-3) faceOverride.set(id, Math.atan2(dx, dz));
         },
         point: bodyPoint,
-        setVisible(id, vis) {
-          const v = characters.get(id);
-          if (v) v.root.visible = vis;
-          if (vis) hidden.delete(id);
-          else hidden.add(id);
-        },
+        setVisible,
         refreshEquipment(id) {
           const s = session.getState();
           const c = s.entities[id];
@@ -792,6 +922,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         },
         { followTurns: opts.followTurns ?? true, speed: opts.presentSpeed ?? 1 },
       );
+      // Пакет, просроченный очередью или пропущенный (`skipAll`), прерывается: подача не трогает сцену после.
+      unsubPresentation = session.presentation.subscribe((p) => {
+        if (p.phase === 'timeout' || p.phase === 'skipped') presenter?.cancel();
+        if (p.phase !== 'start') revealSettledSpawns();
+      });
 
       loop = createLoop({ frame }, { maxDelta: 0.1 });
       if (opts.autoStart ?? true) loop.start();
@@ -802,7 +937,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       for (const [id, v] of characters) {
         const c = state.entities[id];
         if (!c) continue;
-        if (hidden.has(id) && !spawnPending(id)) self.presentApi?.setVisible(id, true);
+        if (spawnHidden.has(id) && !spawnPending(id)) setVisible(id, true);
         v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
         if (c.life.state === 'dead') v.animator.setBase('dead', { instant: true });
         else if (c.life.state === 'downed' || c.life.state === 'stable')
@@ -851,6 +986,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     dispose() {
       if (disposed) return;
       disposed = true;
+      presenter?.cancel();
+      unsubPresentation?.();
       loop?.stop();
       detachInput?.();
       unsubState?.();

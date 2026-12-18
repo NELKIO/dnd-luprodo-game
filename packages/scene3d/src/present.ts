@@ -6,9 +6,14 @@
  * для каждого броска атаки: попадание (реакция, вспышка по типу урона) или промах (уклонение, пыль) →
  * смерть/падение, статусы, поверхности. Прочие события — по одному (`presentEvent`).
  *
- * Скин может перехватить любое событие: `hooks.presentOverride(event, api)` — Promise (ждём его, своё не играем),
- * `true` (обработано синхронно), иначе — подача по умолчанию. Перехват `actionDeclared` отменяет постановку
- * действия: события группы подаются по одному (тоже через перехват).
+ * Скин может перехватить любое событие: `hooks.presentOverride(event, api)` — Promise (ждём его, но не дольше
+ * `OVERRIDE_TIMEOUT_PER_EVENT_MS` на событие, своё не играем), `true` (обработано синхронно), иначе — подача по
+ * умолчанию. `api.default(event)` внутри перехвата запускает стандартную подачу (скин украшает её: стоп-кадр удара,
+ * свой звук, и т. п.). Перехват `actionDeclared` без `api.default` отменяет постановку действия: события группы
+ * подаются по одному (тоже через перехват); с `api.default` — вся постановка группы идёт штатно.
+ *
+ * Отмена: каждый пакет получает свой жетон. `cancel()` (таймаут очереди, `skipAll`, `dispose` рендера) или новый
+ * пакет прерывают прежние — после отмены подача не вызывает ни одного метода `api` (и не трогает аниматоры).
  */
 import type { GameSession } from '@luprodo/game';
 import type {
@@ -90,7 +95,27 @@ export interface PresentApi {
   focus(id: EntityId): void;
 }
 
-export type PresentOverride = (e: GameEvent, api: PresentApi) => Promise<void> | boolean | undefined | void;
+/** API перехвата: всё из `PresentApi` + стандартная подача события. */
+export interface PresentOverrideApi extends PresentApi {
+  /**
+   * Подача по умолчанию. Для перехваченного события — штатная постановка (для `actionDeclared` — всё действие с
+   * группой событий; группа потом не подаётся повторно), для другого события — его подача без перехвата.
+   */
+  default(e: GameEvent): Promise<void>;
+}
+
+export type PresentOverride = (e: GameEvent, api: PresentOverrideApi) => Promise<void> | boolean | undefined | void;
+
+/** Предел ожидания промиса перехвата на одно событие (контракты: 4 с на событие очереди подачи). */
+export const OVERRIDE_TIMEOUT_PER_EVENT_MS = 4000;
+
+/** Подача прервана (`Presenter.cancel`): поднимается из любого вызова `api` отменённого пакета. */
+export class PresentCancelled extends Error {
+  constructor() {
+    super('scene3d: presentation cancelled');
+    this.name = 'PresentCancelled';
+  }
+}
 
 export interface PresenterOptions {
   /** Следить камерой за тем, чей ход (как в BG3). */
@@ -99,8 +124,58 @@ export interface PresenterOptions {
   speed: number;
 }
 
-const withTimeout = <T>(p: Promise<T>, ms: number): Promise<T | undefined> =>
-  Promise.race([p, new Promise<undefined>((r) => setTimeout(() => r(undefined), ms))]);
+/** Дождаться промиса, но не дольше `ms` (таймер снимается, когда промис успел). */
+export function withTimeout<T>(p: Promise<T>, ms: number): Promise<T | undefined> {
+  let id: ReturnType<typeof setTimeout> | undefined;
+  const timer = new Promise<undefined>((r) => {
+    id = setTimeout(() => r(undefined), ms);
+  });
+  return Promise.race([p, timer]).finally(() => clearTimeout(id));
+}
+
+/** Отменённая подача — не ошибка; прочие ошибки фоновых веток — в консоль (не необработанный промис). */
+function swallow(err: unknown): void {
+  if (!(err instanceof PresentCancelled)) console.warn('scene3d.present', err);
+}
+
+const GUARDED_PARTS = new Set<PropertyKey>(['particles', 'projectiles', 'auras', 'surfaces']);
+
+/** Обёртка: каждый метод объекта сначала проверяет жетон отмены. */
+function guardObject<T extends object>(obj: T, check: () => void): T {
+  return new Proxy(obj, {
+    get(t, p) {
+      const v = Reflect.get(t, p, t) as unknown;
+      if (typeof v !== 'function') return v;
+      return (...args: unknown[]) => {
+        check();
+        return (v as (...a: unknown[]) => unknown).apply(t, args);
+      };
+    },
+  });
+}
+
+/** `PresentApi` отменяемого пакета: методы и методы частей (частицы, снаряды, ауры, поверхности) проверяют жетон. */
+export function guardPresentApi(api: PresentApi, check: () => void): PresentApi {
+  const parts = new Map<PropertyKey, object>();
+  return new Proxy(api, {
+    get(t, p) {
+      const v = Reflect.get(t, p, t) as unknown;
+      if (GUARDED_PARTS.has(p) && v && typeof v === 'object') {
+        let g = parts.get(p);
+        if (!g) {
+          g = guardObject(v, check);
+          parts.set(p, g);
+        }
+        return g;
+      }
+      if (typeof v !== 'function') return v;
+      return (...args: unknown[]) => {
+        check();
+        return (v as (...a: unknown[]) => unknown).apply(t, args);
+      };
+    },
+  });
+}
 
 /** Вид постановки действия по определению из контента. */
 export type ActionStyle = 'melee' | 'ranged' | 'spellAttack' | 'area' | 'spellTarget' | 'buff' | 'heal' | 'self';
@@ -163,29 +238,81 @@ export function splitActionGroup(events: readonly GameEvent[], start: number): n
 }
 
 export interface Presenter {
+  /** Подать пакет. Новый пакет прерывает недоигранные прежние. */
   present(events: GameEvent[]): Promise<void>;
+  /** Прервать все идущие пакеты: больше ни одного вызова `api` из них. */
+  cancel(): void;
+  /** Идёт ли (неотменённый) пакет. */
+  readonly active: boolean;
 }
 
-export function createPresenter(
+/** Тип события `actionDeclared`. */
+type Declared = Extract<GameEvent, { t: 'actionDeclared' }>;
+type Hooks = { presentOverride?: PresentOverride | undefined };
+
+export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOptions): Presenter {
+  const runs = new Set<{ cancelled: boolean }>();
+  const cancelAll = () => {
+    for (const r of runs) r.cancelled = true;
+    runs.clear();
+  };
+  return {
+    get active() {
+      return runs.size > 0;
+    },
+    cancel: cancelAll,
+    async present(events) {
+      cancelAll();
+      const run = { cancelled: false };
+      runs.add(run);
+      const check = () => {
+        if (run.cancelled) throw new PresentCancelled();
+      };
+      try {
+        await createRun(guardPresentApi(api, check), hooks, opts, check)(events);
+      } catch (err) {
+        if (!(err instanceof PresentCancelled)) throw err;
+      } finally {
+        runs.delete(run);
+      }
+    },
+  };
+}
+
+/** Подача одного пакета: все функции замкнуты на `api` с жетоном этого пакета. */
+function createRun(
   api: PresentApi,
-  hooks: { presentOverride?: PresentOverride | undefined },
+  hooks: Hooks,
   opts: PresenterOptions,
-): Presenter {
+  check: () => void,
+): (events: GameEvent[]) => Promise<void> {
   const sp = (ms: number) => ms / Math.max(0.1, opts.speed);
 
-  const offer = (e: GameEvent): Promise<void> | true | null => {
+  /**
+   * Перехват скина. `false` — перехвата нет, подавать по умолчанию; `true` — событие обработано (промис перехвата
+   * дождались, но не дольше предела на `events` событий). `stock` — стандартная подача для `api.default`.
+   */
+  async function overridden(e: GameEvent, stock: () => Promise<void>, events: number): Promise<boolean> {
     const h = hooks.presentOverride;
-    if (!h) return null;
-    const r = h(e, api);
+    if (!h) return false;
+    const oapi = Object.create(api) as PresentOverrideApi;
+    oapi.default = (x: GameEvent) => (x === e ? stock() : presentEvent(x, true));
+    const r = h(e, oapi);
     if (r === true) return true;
-    if (r && typeof (r as Promise<void>).then === 'function') return r as Promise<void>;
-    return null;
-  };
+    if (r && typeof (r as Promise<void>).then === 'function') {
+      await withTimeout((r as Promise<void>).catch(swallow), OVERRIDE_TIMEOUT_PER_EVENT_MS * events);
+      check();
+      return true;
+    }
+    return false;
+  }
 
-  const play = (c: CharacterView | undefined, s: AnimState, variant?: number) =>
-    c
+  const play = (c: CharacterView | undefined, s: AnimState, variant?: number) => {
+    check();
+    return c
       ? c.animator.play(s, variant === undefined ? {} : { variant })
       : { impact: Promise.resolve(), done: Promise.resolve() };
+  };
 
   // ─── Попадание и промах ────────────────────────────────────────────────────
 
@@ -230,10 +357,8 @@ export function createPresenter(
 
   // ─── Отдельные события ─────────────────────────────────────────────────────
 
-  async function presentEvent(e: GameEvent): Promise<void> {
-    const o = offer(e);
-    if (o === true) return;
-    if (o) return void (await withTimeout(o, 6000));
+  async function presentEvent(e: GameEvent, skipOverride = false): Promise<void> {
+    if (!skipOverride && (await overridden(e, () => presentEvent(e, true), 1))) return;
     switch (e.t) {
       case 'moved': {
         const c = api.character(e.actor);
@@ -272,7 +397,7 @@ export function createPresenter(
       case 'statusApplied': {
         const c = api.character(e.target);
         if (!c) return;
-        if (e.statusId === 'prone' && c.animator.baseState !== 'dead') c.animator.play('downed');
+        if (e.statusId === 'prone' && c.animator.baseState !== 'dead') play(c, 'downed');
         api.auras.add(`${e.target}:${e.instanceId}`, e.statusId, c.root, c.height);
         return;
       }
@@ -393,7 +518,7 @@ export function createPresenter(
 
   // ─── Действие ──────────────────────────────────────────────────────────────
 
-  async function presentAction(decl: Extract<GameEvent, { t: 'actionDeclared' }>, group: GameEvent[]): Promise<void> {
+  async function presentAction(decl: Declared, group: GameEvent[]): Promise<void> {
     const def = api.session.content.actions[decl.action];
     const actor = api.character(decl.actor);
     const targetIds = decl.targets.entities ?? [];
@@ -456,15 +581,15 @@ export function createPresenter(
                 : 'arrow';
           await withTimeout(api.projectiles.fire(kind, from, aim), 2500);
         }
-        if (target) {
-          const dmg = chunk.filter(
-            (e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage' && e.target === target,
-          );
-          const lethal = chunk.some(
-            (e) => e.t === 'life' && e.who === target && (e.state === 'dead' || e.state === 'downed'),
-          );
-          if (dmg.length) for (const d of dmg) await hit(d.target, d.type, from, d.crit || crit, lethal);
-          else if (!hitRoll) await miss(target, from);
+        // Урон куска — всем, кого он задел: цели броска (с критом броска), себе, шипам, брызгам.
+        const dmg = chunk.filter((e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage');
+        const lethal = (id: EntityId) =>
+          chunk.some((e) => e.t === 'life' && e.who === id && (e.state === 'dead' || e.state === 'downed'));
+        if (target && !hitRoll && !dmg.some((d) => d.target === target)) await miss(target, from);
+        for (const d of dmg) {
+          const onTarget = d.target === target;
+          const src = onTarget ? from : d.source ? api.point(d.source, 'chest') : null;
+          await hit(d.target, d.type, src, d.crit || (onTarget && crit), lethal(d.target));
         }
         for (const e of chunk) if (e.t !== 'damage') await presentEvent(e);
         await withTimeout(h.done, sp(ranged ? 350 : 500));
@@ -523,7 +648,7 @@ export function createPresenter(
           const lethal = group.some(
             (x) => x.t === 'life' && x.who === e.target && (x.state === 'dead' || x.state === 'downed'),
           );
-          void hit(e.target, e.type, hand, e.crit, lethal);
+          hit(e.target, e.type, hand, e.crit, lethal).catch(swallow);
         }
       }
       await api.wait(sp(180));
@@ -534,25 +659,25 @@ export function createPresenter(
     for (const e of group) if (!handled.has(e)) await presentEvent(e);
   }
 
-  return {
-    async present(events) {
-      let i = 0;
-      while (i < events.length) {
-        const e = events[i] as GameEvent;
-        if (e.t === 'actionDeclared') {
-          const end = splitActionGroup(events, i);
-          const group = events.slice(i + 1, end);
-          const o = offer(e);
-          if (o === true || o) {
-            if (o !== true) await withTimeout(o, 6000);
-            for (const g of group) await presentEvent(g);
-          } else await presentAction(e, group);
-          i = end;
-        } else {
-          await presentEvent(e);
-          i++;
-        }
+  return async (events) => {
+    let i = 0;
+    while (i < events.length) {
+      const e = events[i] as GameEvent;
+      if (e.t === 'actionDeclared') {
+        const end = splitActionGroup(events, i);
+        const group = events.slice(i + 1, end);
+        let stocked = false;
+        const stock = () => {
+          stocked = true;
+          return presentAction(e, group);
+        };
+        if (!(await overridden(e, stock, 1 + group.length))) await presentAction(e, group);
+        else if (!stocked) for (const g of group) await presentEvent(g);
+        i = end;
+      } else {
+        await presentEvent(e);
+        i++;
       }
-    },
+    }
   };
 }

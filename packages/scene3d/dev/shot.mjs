@@ -1,5 +1,8 @@
 // Скриншоты dev-страницы scene3d в системном Chrome с GPU (Playwright `channel: 'chrome'`).
 // Запуск из корня: node packages/scene3d/dev/shot.mjs [out-dir] [base-url] [-- query ...]
+// Переменные: SHOT_W/SHOT_H — CSS-размер (1920×1080), SHOT_DPR — deviceScaleFactor (1), SHOT_UNCAPPED=1 — без vsync
+// (замер «сколько может»), SHOT_PERF=<мс> — после снимка мерить FPS столько мс (кадры dev-страницы / время),
+// SHOTS_ONLY=<regexp> — только эти кадры.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -12,6 +15,9 @@ const out = pos[0] ?? 'docs/stage0/screens/scene3d';
 const base = pos[1] ?? 'http://localhost:5201/';
 const W = Number(process.env.SHOT_W ?? 1920);
 const H = Number(process.env.SHOT_H ?? 1080);
+const DPR = Number(process.env.SHOT_DPR ?? 1);
+const PERF = Number(process.env.SHOT_PERF ?? 0);
+const UNCAPPED = process.env.SHOT_UNCAPPED === '1';
 
 /**
  * Кадры: имя, запрос, ожидание (мс), `mid` — снимать посреди проигрывания (`&play=n`): ждать, пока число частиц
@@ -37,9 +43,14 @@ mkdirSync(out, { recursive: true });
 const browser = await chromium.launch({
   channel: 'chrome',
   headless: true,
-  args: ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'],
+  args: [
+    '--use-angle=metal',
+    '--enable-gpu',
+    '--ignore-gpu-blocklist',
+    ...(UNCAPPED ? ['--disable-gpu-vsync', '--disable-frame-rate-limit'] : []),
+  ],
 });
-const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: W, height: H }, deviceScaleFactor: DPR });
 const errors = [];
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
@@ -67,12 +78,24 @@ for (const [name, query, wait, mid] of list) {
   }
   const file = join(out, `${name}.jpg`);
   await page.screenshot({ path: file, type: 'jpeg', quality: 90 });
-  const info = await page.evaluate(() => ({
-    ...window.__s3d.info(),
-    avgFps: Math.round(window.__s3d.avgFps(120)),
-    initMs: Math.round(window.__s3d.initMs),
-    errors: window.__s3d.errors,
-  }));
+  const info = await page.evaluate(async (perf) => {
+    const s = window.__s3d;
+    const out = {
+      ...s.info(),
+      avgFps: Math.round(s.avgFps(120)),
+      initMs: Math.round(s.initMs),
+      errors: s.errors,
+    };
+    if (perf > 0) {
+      const f0 = s.frames();
+      const t0 = performance.now();
+      await new Promise((r) => setTimeout(r, perf));
+      out.perfFps = Math.round(((s.frames() - f0) * 10000) / (performance.now() - t0)) / 10;
+      out.dpr = s.scene.three.size.pixelRatio;
+      out.buffer = [s.scene.three.canvas.width, s.scene.three.canvas.height];
+    }
+    return out;
+  }, PERF);
   report.push({ name, query, ...info });
   console.log(file, JSON.stringify(info));
 }

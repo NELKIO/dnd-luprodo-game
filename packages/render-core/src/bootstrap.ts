@@ -3,7 +3,7 @@
  * DPR с ограничением и полное освобождение ресурсов.
  */
 import * as THREE from 'three';
-import type { ThreeCtx, ViewSize } from './types';
+import type { PixelRatioSource, ThreeCtx, ViewSize } from './types';
 
 export interface ThreeCtxOptions {
   antialias: boolean;
@@ -51,7 +51,10 @@ export function disposeObject3D(root: THREE.Object3D): void {
   });
 }
 
-export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions): ThreeCtx {
+/** Контекст `createThreeContext`: `setPixelRatio` всегда есть. */
+export type ThreeContext = ThreeCtx & Required<Pick<ThreeCtx, 'setPixelRatio'>>;
+
+export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions): ThreeContext {
   const renderer = new THREE.WebGLRenderer({
     antialias: opts.antialias,
     alpha: opts.alpha ?? false,
@@ -71,9 +74,15 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
   const listeners = new Set<(s: ViewSize) => void>();
   let disposed = false;
 
-  const pickRatio = () => opts.pixelRatio ?? Math.min(globalThis.devicePixelRatio || 1, opts.maxPixelRatio ?? 2);
+  let override: PixelRatioSource | null = null;
+  const pickRatio = (width: number, height: number) => {
+    const dpr = globalThis.devicePixelRatio || 1;
+    if (typeof override === 'number') return override;
+    if (override) return override(width, height, dpr);
+    return opts.pixelRatio ?? Math.min(dpr, opts.maxPixelRatio ?? 2);
+  };
 
-  const ctx: ThreeCtx = {
+  const ctx: ThreeContext = {
     camera: fallbackCamera,
     renderer,
     scene,
@@ -91,7 +100,8 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
       if (disposed) return;
       const width = Math.max(1, Math.floor(w ?? container.clientWidth));
       const height = Math.max(1, Math.floor(h ?? container.clientHeight));
-      const ratio = pickRatio();
+      const r = pickRatio(width, height);
+      const ratio = Number.isFinite(r) && r > 0 ? r : 1;
       if (width === size.width && height === size.height && ratio === size.pixelRatio) return;
       size.width = width;
       size.height = height;
@@ -107,6 +117,12 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
     },
     render() {
       if (!disposed) renderer.render(scene, ctx.camera);
+    },
+    setPixelRatio(ratio) {
+      override = ratio;
+      if (disposed) return;
+      // Размер прежний — сравнение в `resize` пропустит только неизменный DPR.
+      ctx.resize(size.width, size.height);
     },
     dispose() {
       if (disposed) return;
