@@ -11,7 +11,7 @@
 import type { PickResult } from '@luprodo/game';
 import { CHECKPOINT_IDS, type CheckpointId, createMockSession, loadFixture } from '@luprodo/game';
 import { groundHeightAt, type Vec3 } from '@luprodo/rules';
-import { createTabletopRenderer, type TabletopRenderer } from '../src/index';
+import { createTabletopRenderer, type DieKind, dieShape, type TabletopRenderer } from '../src/index';
 
 const q = new URLSearchParams(location.search);
 const cpParam = q.get('cp') ?? 'combat';
@@ -96,15 +96,27 @@ function playStep(): boolean {
   const r = session.send(next.cmd);
   return r.ok;
 }
-/** Тестовый бросок: все виды костей с заданными значениями (проверка «докатки»). */
-function rollTest(values: Partial<Record<'d4' | 'd6' | 'd8' | 'd10' | 'd12' | 'd20', number>> = {}) {
+/**
+ * Тестовый бросок: все виды костей с заданными значениями (проверка «докатки»).
+ * `single` — одна горсть d4…d20 (крупный кадр), иначе d20 атаки с преимуществом, затем кости урона.
+ */
+function rollTest(values: Partial<Record<'d4' | 'd6' | 'd8' | 'd10' | 'd12' | 'd20', number>> = {}, single = false) {
   const seq = session.getState().seq + 1000 + Math.floor(Math.random() * 1000);
-  const parts = (['d4', 'd6', 'd8', 'd10', 'd12'] as const).map((k) => ({
+  const kinds = single
+    ? (['d4', 'd6', 'd8', 'd10', 'd12', 'd20'] as const)
+    : (['d4', 'd6', 'd8', 'd10', 'd12'] as const);
+  const parts = kinds.map((k, i) => ({
     dice: `1${k}`,
     rolls: [values[k] ?? Number(k.slice(1))],
     bonus: 0,
-    type: 'fire' as const,
+    type: (['fire', 'cold', 'lightning', 'necrotic', 'radiant', 'force'] as const)[single ? i : 0],
   }));
+  if (single) {
+    const amount = parts.reduce((s, p) => s + (p.rolls[0] as number), 0);
+    return renderer.present([
+      { seq, t: 'damage', target: 'bandit1', amount, type: 'fire', crit: false, parts },
+    ] as Parameters<typeof renderer.present>[0]);
+  }
   return renderer.present([
     {
       seq,
@@ -136,6 +148,32 @@ window.addEventListener('keydown', (e) => {
     session.input.key(e.code);
   }
 });
+
+/**
+ * Проверка «докатки» по картинке: для каждой кости в лотке — грань (по геометрии меша), чья нормаль
+ * смотрит выше всех, и её число; d4 — вершина. `want` — значение ядра.
+ */
+function diceUp() {
+  const out: { kind: DieKind; want: number; up: number }[] = [];
+  renderer.three?.scene.traverse((o) => {
+    const d = o.userData.die as { kind: DieKind; value: number } | undefined;
+    if (!d || !o.visible) return;
+    const sh = dieShape(d.kind);
+    const q = o.getWorldQuaternion(new (o.quaternion.constructor as typeof o.quaternion)());
+    const feats = d.kind === 'd4' ? sh.vertices : sh.normals;
+    let best = 0;
+    let by = Number.NEGATIVE_INFINITY;
+    feats.forEach((f, i) => {
+      const v = o.up.clone().set(f[0], f[1], f[2]).normalize().applyQuaternion(q);
+      if (v.y > by) {
+        by = v.y;
+        best = i;
+      }
+    });
+    out.push({ kind: d.kind, want: d.value, up: (d.kind === 'd4' ? sh.vertexValue : sh.faceValue)[best] as number });
+  });
+  return out;
+}
 
 /** Навести курсор на мировую точку через настоящую цепочку worldToScreen → pick → input. */
 function hoverWorld(p: Vec3): PickResult {
@@ -184,6 +222,7 @@ Object.assign(window, {
     map,
     playStep,
     rollTest,
+    diceUp,
     hoverWorld,
     ready: () => ready,
     stats: () => renderer.stats(),

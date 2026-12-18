@@ -11,14 +11,7 @@ import * as THREE from 'three';
 import type { Assets } from './assets';
 import { mulberry32 } from './dice/sim';
 import { GeoBuilder, paintify, paintModel, rockGeometry, tuftGeometry } from './materials';
-import {
-  paintBoardEdge,
-  paintBricks,
-  paintCardboard,
-  paintFlame,
-  paintFloor,
-  paintTopStone,
-} from './paint';
+import { paintBoardEdge, paintBricks, paintCardboard, paintFlame, paintFloor, paintTopStone } from './paint';
 
 /** Верх стола (планшет стоит на нём), м мира. */
 export const TABLE_Y = -1.6;
@@ -241,19 +234,40 @@ export async function buildDiorama(
         if (tags.includes('ivy') || tags.includes('arch')) {
           const y = b.min.y + 0.01;
           if (d > w) {
-            addTuftsAlong(new THREE.Vector3(b.max.x + 0.15, y, b.min.z), new THREE.Vector3(b.max.x + 0.15, y, b.max.z), 2.2, 0.3);
-            addTuftsAlong(new THREE.Vector3(b.min.x - 0.15, y, b.min.z), new THREE.Vector3(b.min.x - 0.15, y, b.max.z), 2.2, 0.3);
+            addTuftsAlong(
+              new THREE.Vector3(b.max.x + 0.15, y, b.min.z),
+              new THREE.Vector3(b.max.x + 0.15, y, b.max.z),
+              2.2,
+              0.3,
+            );
+            addTuftsAlong(
+              new THREE.Vector3(b.min.x - 0.15, y, b.min.z),
+              new THREE.Vector3(b.min.x - 0.15, y, b.max.z),
+              2.2,
+              0.3,
+            );
           } else {
-            addTuftsAlong(new THREE.Vector3(b.min.x, y, b.max.z + 0.15), new THREE.Vector3(b.max.x, y, b.max.z + 0.15), 2.2, 0.3);
-            addTuftsAlong(new THREE.Vector3(b.min.x, y, b.min.z - 0.15), new THREE.Vector3(b.max.x, y, b.min.z - 0.15), 2.2, 0.3);
+            addTuftsAlong(
+              new THREE.Vector3(b.min.x, y, b.max.z + 0.15),
+              new THREE.Vector3(b.max.x, y, b.max.z + 0.15),
+              2.2,
+              0.3,
+            );
+            addTuftsAlong(
+              new THREE.Vector3(b.min.x, y, b.min.z - 0.15),
+              new THREE.Vector3(b.max.x, y, b.min.z - 0.15),
+              2.2,
+              0.3,
+            );
           }
           // И на гребне стены (кроме выдвижных секций).
-          if (!cut) addTuftsAlong(
-            new THREE.Vector3(b.min.x + 0.2, b.max.y, (b.min.z + b.max.z) / 2),
-            new THREE.Vector3(b.max.x - 0.2, b.max.y, (b.min.z + b.max.z) / 2),
-            d > w ? 0 : 0.8,
-            0.1,
-          );
+          if (!cut)
+            addTuftsAlong(
+              new THREE.Vector3(b.min.x + 0.2, b.max.y, (b.min.z + b.max.z) / 2),
+              new THREE.Vector3(b.max.x - 0.2, b.max.y, (b.min.z + b.max.z) / 2),
+              d > w ? 0 : 0.8,
+              0.1,
+            );
         }
         break;
       }
@@ -316,7 +330,11 @@ export async function buildDiorama(
               c: new THREE.Color().setHSL(0.11, 0.3, 0.5 + rnd() * 0.12),
             });
         }
-        const m4 = new THREE.Matrix4().makeTranslation((b.min.x + b.max.x) / 2, b.min.y + h / 2, (b.min.z + b.max.z) / 2);
+        const m4 = new THREE.Matrix4().makeTranslation(
+          (b.min.x + b.max.x) / 2,
+          b.min.y + h / 2,
+          (b.min.z + b.max.z) / 2,
+        );
         // UV тубуса: окружность ≈ 3 м → 1,5 тайла кладки по u, высота — h/2 тайла.
         const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
         for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 1.5, uv.getY(i) * (h / 2));
@@ -325,12 +343,20 @@ export async function buildDiorama(
         // База и капитель — кольца.
         const ring = new THREE.CylinderGeometry(r * 1.22, r * 1.28, 0.3, 20);
         pillars.add(ring, new THREE.Matrix4().makeTranslation((b.min.x + b.max.x) / 2, 0.15, (b.min.z + b.max.z) / 2));
-        if (!broken) pillars.add(ring, new THREE.Matrix4().makeTranslation((b.min.x + b.max.x) / 2, b.max.y - 0.15, (b.min.z + b.max.z) / 2));
+        if (!broken)
+          pillars.add(
+            ring,
+            new THREE.Matrix4().makeTranslation((b.min.x + b.max.x) / 2, b.max.y - 0.15, (b.min.z + b.max.z) / 2),
+          );
         ring.dispose();
         for (let i = 0; i < 6; i++) {
           const a = rnd() * Math.PI * 2;
           tufts.push({
-            p: new THREE.Vector3((b.min.x + b.max.x) / 2 + Math.cos(a) * r * 1.5, 0, (b.min.z + b.max.z) / 2 + Math.sin(a) * r * 1.5),
+            p: new THREE.Vector3(
+              (b.min.x + b.max.x) / 2 + Math.cos(a) * r * 1.5,
+              0,
+              (b.min.z + b.max.z) / 2 + Math.sin(a) * r * 1.5,
+            ),
             s: 0.2 + rnd() * 0.2,
             r: rnd() * 6,
           });
@@ -369,7 +395,13 @@ export async function buildDiorama(
   const propViews = new Map<PropId, PropView>();
   const flames: THREE.Sprite[] = [];
   const flameMat = own(
-    new THREE.SpriteMaterial({ map: flameTex, color: '#ffd9a0', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true }),
+    new THREE.SpriteMaterial({
+      map: flameTex,
+      color: '#ffd9a0',
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+    }),
   );
   const colliderMat = own(new THREE.MeshBasicMaterial({ visible: false }));
   const boxGeo = own(new THREE.BoxGeometry(1, 1, 1));
@@ -431,7 +463,10 @@ export async function buildDiorama(
           group.remove(m);
           root.add(m);
           // Красная «масляная» метка — капля краски на крышке.
-          const mark = new THREE.Mesh(new THREE.CircleGeometry(0.12, 12), own(new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: 0.6 })));
+          const mark = new THREE.Mesh(
+            new THREE.CircleGeometry(0.12, 12),
+            own(new THREE.MeshStandardMaterial({ color: '#b3261e', roughness: 0.6 })),
+          );
           mark.rotation.x = -Math.PI / 2;
           mark.position.y = 0.955;
           root.add(mark);
@@ -628,7 +663,8 @@ export async function buildDiorama(
 
   // ─── Камешки и трава (по одному вызову отрисовки) ───────────────────────
   // Пучки травы у стен двора, за воротами, вдоль кромки поля.
-  for (let i = 0; i < 70; i++) tufts.push({ p: new THREE.Vector3(rnd() * W, 0, rnd() * 2.9), s: 0.22 + rnd() * 0.3, r: rnd() * 6 });
+  for (let i = 0; i < 70; i++)
+    tufts.push({ p: new THREE.Vector3(rnd() * W, 0, rnd() * 2.9), s: 0.22 + rnd() * 0.3, r: rnd() * 6 });
   for (let i = 0; i < 90; i++) {
     const side = Math.floor(rnd() * 4);
     const t = rnd();

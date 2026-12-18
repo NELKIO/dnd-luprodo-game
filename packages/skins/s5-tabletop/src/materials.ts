@@ -103,7 +103,17 @@ export class GeoBuilder {
   }
 
   /** Четырёхугольник a-b-c-d (против часовой стрелки снаружи), UV — в тайлах. */
-  quad(a: P3, b: P3, c: P3, d: P3, n: P3, ua: [number, number], ub: [number, number], uc: [number, number], ud: [number, number]) {
+  quad(
+    a: P3,
+    b: P3,
+    c: P3,
+    d: P3,
+    n: P3,
+    ua: [number, number],
+    ub: [number, number],
+    uc: [number, number],
+    ud: [number, number],
+  ) {
     for (const [p, u] of [
       [a, ua],
       [b, ub],
@@ -122,19 +132,81 @@ export class GeoBuilder {
    * Бокс от `min` до `max`: боковые грани — в `this` с тайлом `tile` м (смещение `off` по u, чтобы рисунок
    * не повторялся), верх — в `top` (если задан) с тайлом `topTile`. Низ не строится (стоит на столе).
    */
-  box(min: P3, max: P3, tile: number, off: number, top: GeoBuilder | null, topTile = tile, skip: Partial<Record<'px' | 'nx' | 'pz' | 'nz', boolean>> = {}) {
+  box(
+    min: P3,
+    max: P3,
+    tile: number,
+    off: number,
+    top: GeoBuilder | null,
+    topTile = tile,
+    skip: Partial<Record<'px' | 'nx' | 'pz' | 'nz', boolean>> = {},
+  ) {
     const [x0, y0, z0] = min;
     const [x1, y1, z1] = max;
     const t = 1 / tile;
     const v0 = y0 * t;
     const v1 = y1 * t;
-    if (!skip.pz) this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], [0, 0, 1], [off + x0 * t, v0], [off + x1 * t, v0], [off + x1 * t, v1], [off + x0 * t, v1]);
-    if (!skip.nz) this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], [0, 0, -1], [off - x1 * t, v0], [off - x0 * t, v0], [off - x0 * t, v1], [off - x1 * t, v1]);
-    if (!skip.px) this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], [1, 0, 0], [off - z1 * t, v0], [off - z0 * t, v0], [off - z0 * t, v1], [off - z1 * t, v1]);
-    if (!skip.nx) this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], [-1, 0, 0], [off + z0 * t, v0], [off + z1 * t, v0], [off + z1 * t, v1], [off + z0 * t, v1]);
+    if (!skip.pz)
+      this.quad(
+        [x0, y0, z1],
+        [x1, y0, z1],
+        [x1, y1, z1],
+        [x0, y1, z1],
+        [0, 0, 1],
+        [off + x0 * t, v0],
+        [off + x1 * t, v0],
+        [off + x1 * t, v1],
+        [off + x0 * t, v1],
+      );
+    if (!skip.nz)
+      this.quad(
+        [x1, y0, z0],
+        [x0, y0, z0],
+        [x0, y1, z0],
+        [x1, y1, z0],
+        [0, 0, -1],
+        [off - x1 * t, v0],
+        [off - x0 * t, v0],
+        [off - x0 * t, v1],
+        [off - x1 * t, v1],
+      );
+    if (!skip.px)
+      this.quad(
+        [x1, y0, z1],
+        [x1, y0, z0],
+        [x1, y1, z0],
+        [x1, y1, z1],
+        [1, 0, 0],
+        [off - z1 * t, v0],
+        [off - z0 * t, v0],
+        [off - z0 * t, v1],
+        [off - z1 * t, v1],
+      );
+    if (!skip.nx)
+      this.quad(
+        [x0, y0, z0],
+        [x0, y0, z1],
+        [x0, y1, z1],
+        [x0, y1, z0],
+        [-1, 0, 0],
+        [off + z0 * t, v0],
+        [off + z1 * t, v0],
+        [off + z1 * t, v1],
+        [off + z0 * t, v1],
+      );
     if (top) {
       const s = 1 / topTile;
-      top.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], [0, 1, 0], [x0 * s, z1 * s], [x1 * s, z1 * s], [x1 * s, z0 * s], [x0 * s, z0 * s]);
+      top.quad(
+        [x0, y1, z1],
+        [x1, y1, z1],
+        [x1, y1, z0],
+        [x0, y1, z0],
+        [0, 1, 0],
+        [x0 * s, z1 * s],
+        [x1 * s, z1 * s],
+        [x1 * s, z0 * s],
+        [x0 * s, z0 * s],
+      );
     }
   }
 

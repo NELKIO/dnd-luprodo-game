@@ -6,7 +6,6 @@
  * бросок виден при любом положении камеры. Тени лампы считаются один раз за кадр (во врезке — переиспользуются).
  */
 import type { HoverInfoVM, OverlayState, PickResult } from '@luprodo/game';
-import type { Creature, EntityId, GameState, HazardInstance, PropId, PropState, Vec3 } from '@luprodo/rules';
 import {
   boundsFromMap,
   type CameraController,
@@ -27,6 +26,7 @@ import {
   type ThreeCtx,
   worldToScreen,
 } from '@luprodo/render-core';
+import type { Creature, EntityId, GameState, HazardInstance, PropId, PropState, Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
 import { type Assets, createAssets } from './assets';
 import { createDiceTray, type DiceTrayView, disposeDiceCaches, staticDie } from './dice/view';
@@ -34,8 +34,8 @@ import { buildDiorama, type Diorama, TABLE_Y } from './diorama';
 import { S5_OVERLAY_STYLE } from './overlayStyle';
 import { paintFelt, paintFlame } from './paint';
 import { createPresenter } from './present';
-import { createStandeeArtCache, Standee, STANDEE_ART, standeeDefFor } from './standees';
-import { buildTable, TRAY, type TableScene } from './table';
+import { createStandeeArtCache, STANDEE_ART, Standee, standeeDefFor } from './standees';
+import { buildTable, type TableScene, TRAY } from './table';
 
 export interface TabletopRendererOptions {
   /** Камера следует за тем, чей ход. */
@@ -56,6 +56,8 @@ export interface TabletopStats {
   geometries: number;
   textures: number;
   programs: number;
+  /** Кости в лотке: бросок идёт / все легли (для скриптов скриншотов и тестов подачи). */
+  dice: { active: boolean; settled: boolean };
 }
 
 export interface TabletopRenderer extends Renderer {
@@ -66,11 +68,14 @@ export interface TabletopRenderer extends Renderer {
   readonly loop: RenderLoop | null;
 }
 
-/** Врезка по умолчанию: правый верх средней колонки раскладки tabletop (левее журнала). */
+/**
+ * Врезка по умолчанию: правая колонка раскладки tabletop — под кнопками меню, над журналом
+ * (свободна во всех точках; окно броска, диалог и подсказка у цели её не перекрывают).
+ */
 export const DEFAULT_INSET = (w: number, h: number) => {
   const iw = Math.round(Math.min(420, Math.max(240, w * 0.2)));
   const ih = Math.round(iw * 0.66);
-  return { x: Math.round(w - iw - Math.max(16, w * 0.235)), y: Math.round(Math.max(70, h * 0.1)), w: iw, h: ih };
+  return { x: Math.round(w - iw - Math.max(12, w * 0.01)), y: Math.round(Math.max(128, h * 0.125)), w: iw, h: ih };
 };
 
 function hintsFrom(session: RendererContext['session'], h: HoverInfoVM | null): OverlayHints {
@@ -92,6 +97,7 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
   let table: TableScene | null = null;
   let diorama: Diorama | null = null;
   let tray: DiceTrayView | null = null;
+  let trayNode: THREE.Object3D | null = null;
   let overlay: OverlayLayer | null = null;
   let controller: CameraController | null = null;
   let loop: RenderLoop | null = null;
@@ -108,7 +114,7 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
   const camPos = new THREE.Vector3();
   let time = 0;
   /** Опускать наружные стены, заслоняющие вид (макет «в разрезе»). */
-  let cutaway = true;
+  const cutaway = true;
   let sheetFor: EntityId | undefined;
 
   // DOM врезки: рамка и подпись результата.
@@ -164,9 +170,7 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
   }
 
   function spawnPending(id: EntityId): boolean {
-    return session.presentation
-      .queued()
-      .some((e) => e.t === 'flag' && e.key === `spawned.${id}` && e.value === true);
+    return session.presentation.queued().some((e) => e.t === 'flag' && e.key === `spawned.${id}` && e.value === true);
   }
 
   function reconcile(state: GameState, full: boolean) {
@@ -259,6 +263,31 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
     insetCam.updateProjectionMatrix();
   }
 
+  /** Камера врезки плавно идёт за костями последнего броска (числа на гранях читаются). */
+  const insetAim = new THREE.Vector3();
+  const insetAimTo = new THREE.Vector3();
+  const insetDir = new THREE.Vector3(0.4, 12.2, -4.2).normalize();
+  let insetDist = 14;
+  let insetSnap = true;
+  function aimInset(dt: number) {
+    if (!tray || !trayNode) return;
+    const r = tray.focus(insetAimTo);
+    if (r === 0) {
+      insetSnap = true;
+      return;
+    }
+    insetAimTo.x = Math.max(-TRAY.halfW + 3, Math.min(TRAY.halfW - 3, insetAimTo.x));
+    insetAimTo.z = Math.max(-TRAY.halfD + 2, Math.min(TRAY.halfD - 2, insetAimTo.z));
+    trayNode.localToWorld(insetAimTo);
+    const d = Math.max(7.5, Math.min(14.2, 4.2 + r * 2.4));
+    const k = insetSnap ? 1 : 1 - Math.exp(-dt * 3.2);
+    insetSnap = false;
+    insetAim.lerp(insetAimTo, k);
+    insetDist += (d - insetDist) * k;
+    insetCam.position.copy(insetAim).addScaledVector(insetDir, insetDist);
+    insetCam.lookAt(insetAim.x, insetAim.y, insetAim.z + 0.05 * insetDist);
+  }
+
   function frame(dt: number) {
     if (!ctx || !controller) return;
     time += dt;
@@ -271,6 +300,7 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
     table?.update(time, dt);
     diorama?.update(time, dt, camPos, cutaway);
     tray?.update(dt);
+    aimInset(dt);
     for (const g of hazards.values())
       for (const c of g.children)
         if (c.userData.flame !== undefined) {
@@ -294,15 +324,14 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
       r.setScissorTest(true);
       r.setScissor(insetRect.x, y, insetRect.w, insetRect.h);
       r.setViewport(insetRect.x, y, insetRect.w, insetRect.h);
-      const fog = ctx.scene.fog;
-      ctx.scene.fog = null;
+      // Туман не трогаем: без него у каждого материала был бы другой вариант шейдера (компиляция при первом
+      // броске), а на 8–14 ед. от камеры врезки FogExp2 меняет цвет меньше чем на 0,4 %.
       r.shadowMap.autoUpdate = false;
       const hideOverlay = overlay?.group.visible;
       if (overlay) overlay.group.visible = false;
       r.render(ctx.scene, insetCam);
       if (overlay) overlay.group.visible = hideOverlay ?? true;
       r.shadowMap.autoUpdate = true;
-      ctx.scene.fog = fog;
       r.setScissorTest(false);
       r.setViewport(0, 0, ctx.size.width, ctx.size.height);
     }
@@ -350,12 +379,30 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
 
       // Запасные кости на столе (декор).
       const deco: [Parameters<typeof staticDie>, [number, number, number]][] = [
-        [['d20', 'party', 20, 0.4], [map.def.size.w + 19, TABLE_Y, -9]],
-        [['d6', 'physical', 6, 1.1], [TRAY.x - 4, TABLE_Y, TRAY.z - 9]],
-        [['d6', 'physical', 3, 0.3], [TRAY.x - 1.6, TABLE_Y, TRAY.z - 9.8]],
-        [['d4', 'hostile', 4, 0.8], [-6, TABLE_Y, map.def.size.d + 7]],
-        [['d12', 'neutral', 12, 2.1], [map.def.size.w + 9, TABLE_Y, map.def.size.d + 13]],
-        [['d8', 'fire', 8, 0.2], [map.def.size.w + 13, TABLE_Y, map.def.size.d + 9]],
+        [
+          ['d20', 'party', 20, 0.4],
+          [map.def.size.w + 19, TABLE_Y, -9],
+        ],
+        [
+          ['d6', 'physical', 6, 1.1],
+          [TRAY.x - 4, TABLE_Y, TRAY.z - 9],
+        ],
+        [
+          ['d6', 'physical', 3, 0.3],
+          [TRAY.x - 1.6, TABLE_Y, TRAY.z - 9.8],
+        ],
+        [
+          ['d4', 'hostile', 4, 0.8],
+          [-6, TABLE_Y, map.def.size.d + 7],
+        ],
+        [
+          ['d12', 'neutral', 12, 2.1],
+          [map.def.size.w + 9, TABLE_Y, map.def.size.d + 13],
+        ],
+        [
+          ['d8', 'fire', 8, 0.2],
+          [map.def.size.w + 13, TABLE_Y, map.def.size.d + 9],
+        ],
       ];
       for (const [args, p] of deco) {
         const m = staticDie(...args);
@@ -366,6 +413,20 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
       }
 
       tray = createDiceTray(t.tray, { halfW: TRAY.halfW, halfD: TRAY.halfD }, { hold: 0 });
+      trayNode = t.tray;
+      tray.prewarm(ctx.renderer, ctx.scene, insetCam);
+      // Все текстуры сцены — на GPU сразу: иначе загрузка (с мипами) случается при первом попадании в кадр —
+      // рывок 60+ мс на первом броске (врезка видит лоток и угол стола) или при первом повороте камеры.
+      const uploaded = new Set<THREE.Texture>();
+      ctx.scene.traverse((o) => {
+        const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const mat of Array.isArray(m) ? m : m ? [m] : [])
+          for (const v of Object.values(mat))
+            if (v instanceof THREE.Texture && !uploaded.has(v)) {
+              uploaded.add(v);
+              ctx?.renderer.initTexture(v);
+            }
+      });
       const trayWorld = new THREE.Vector3();
       t.tray.getWorldPosition(trayWorld);
       insetCam.position.set(trayWorld.x + 0.6, trayWorld.y + 12.2, trayWorld.z - 7.2);
@@ -486,7 +547,13 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
 
     pick(x: number, y: number): PickResult {
       if (!ctx) return {};
-      if (insetShown && x >= insetRect.x && x <= insetRect.x + insetRect.w && y >= insetRect.y && y <= insetRect.y + insetRect.h)
+      if (
+        insetShown &&
+        x >= insetRect.x &&
+        x <= insetRect.x + insetRect.w &&
+        y >= insetRect.y &&
+        y <= insetRect.y + insetRect.h
+      )
         return {};
       const visible = new Map<EntityId, THREE.Object3D>();
       for (const [id, obj] of colliders) if (standees.get(id)?.root.visible) visible.set(id, obj);
@@ -527,6 +594,7 @@ export function createTabletopRenderer(rc: RendererContext, opts: TabletopRender
         geometries: info?.memory.geometries ?? 0,
         textures: info?.memory.textures ?? 0,
         programs: info?.programs?.length ?? 0,
+        dice: { active: !!tray?.active, settled: !!tray?.settled },
       };
     },
 

@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { type DieKind, type DieShape, dieShape, faceCentroid, type V3 } from './polyhedra';
-import { type DiceTrack, simulateThrow, type TrayBox } from './sim';
+import { type DiceTrack, simulateThrow, simulateThrowSteps, type TrayBox } from './sim';
 
 export interface DiceScheme {
   body: string;
@@ -122,7 +122,14 @@ function paintAtlas(kind: DieKind, scheme: DiceScheme): THREE.CanvasTexture {
     const x = rnd() * cv.width;
     const y = rnd() * cv.height;
     g.moveTo(x, y);
-    g.bezierCurveTo(x + (rnd() - 0.5) * 120, y + (rnd() - 0.5) * 120, x + (rnd() - 0.5) * 120, y + (rnd() - 0.5) * 120, x + (rnd() - 0.5) * 160, y + (rnd() - 0.5) * 160);
+    g.bezierCurveTo(
+      x + (rnd() - 0.5) * 120,
+      y + (rnd() - 0.5) * 120,
+      x + (rnd() - 0.5) * 120,
+      y + (rnd() - 0.5) * 120,
+      x + (rnd() - 0.5) * 160,
+      y + (rnd() - 0.5) * 160,
+    );
     g.stroke();
   }
   g.globalAlpha = 1;
@@ -135,7 +142,10 @@ function paintAtlas(kind: DieKind, scheme: DiceScheme): THREE.CanvasTexture {
     const row = Math.floor(f / cols);
     const cx = (col + 0.5) * CELL;
     const cy = (row + 0.5) * CELL;
-    const toPx = (p: [number, number]): [number, number] => [cx + (p[0] / (2 * R)) * CELL, cy - (p[1] / (2 * R)) * CELL];
+    const toPx = (p: [number, number]): [number, number] => [
+      cx + (p[0] / (2 * R)) * CELL,
+      cy - (p[1] / (2 * R)) * CELL,
+    ];
     // «Скругление» ребра: светлая кромка и тень внутри.
     g.beginPath();
     pts2.forEach((p, i) => {
@@ -251,6 +261,16 @@ export interface DiceTrayView {
   /** Время с последней остановки (для подписи результата). */
   readonly settled: boolean;
   update(dt: number): void;
+  /**
+   * Куда смотреть врезке: центр костей последнего броска (локально в лотке) пишется в `out`,
+   * возвращается радиус охвата; 0 — костей нет.
+   */
+  focus(out: THREE.Vector3): number;
+  /**
+   * Прогрев при загрузке: шейдеры костей (обычные, тусклые, ободок), загрузка частых атласов, JIT физики —
+   * иначе первый бросок даёт рывок 30–70 мс.
+   */
+  prewarm(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera): void;
   /** Мгновенно положить текущий бросок (пропуск). */
   skip(): void;
   clear(): void;
@@ -260,13 +280,22 @@ export interface DiceTrayView {
 const tmpQ = new THREE.Quaternion();
 const tmpQ2 = new THREE.Quaternion();
 
-export function createDiceTray(parent: THREE.Object3D, box: TrayBox, opts: { speed?: number; hold?: number } = {}): DiceTrayView {
+export function createDiceTray(
+  parent: THREE.Object3D,
+  box: TrayBox,
+  opts: { speed?: number; hold?: number } = {},
+): DiceTrayView {
   const speed = opts.speed ?? 1.15;
   const hold = opts.hold ?? 0.35;
   let throws: ActiveThrow[] = [];
   const haloGeo = new THREE.RingGeometry(1.15, 1.45, 40);
   haloGeo.rotateX(-Math.PI / 2);
-  const haloMat = new THREE.MeshBasicMaterial({ color: '#ffd77a', transparent: true, opacity: 0.85, depthWrite: false });
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: '#ffd77a',
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+  });
 
   const place = (a: ActiveThrow) => {
     const { track } = a;
@@ -304,6 +333,51 @@ export function createDiceTray(parent: THREE.Object3D, box: TrayBox, opts: { spe
     }
   };
 
+  /** Бросок, чья физика ещё считается (по кусочкам в `update`). */
+  interface PendingThrow {
+    gen: Generator<void, DiceTrack, void>;
+    dice: ThrowDie[];
+    resolve: () => void;
+  }
+  let pending: PendingThrow[] = [];
+  /** Двигать симуляцию до готовности или до исчерпания бюджета, мс. */
+  const drain = (p: PendingThrow, budgetMs: number): DiceTrack | null => {
+    const t0 = performance.now();
+    for (;;) {
+      const r = p.gen.next();
+      if (r.done) return r.value;
+      if (performance.now() - t0 > budgetMs) return null;
+    }
+  };
+  const start = (p: PendingThrow, track: DiceTrack) => {
+    const { dice } = p;
+    const meshes = dice.map((d) => {
+      const m = new THREE.Mesh(dieGeometry(d.kind), dieMaterial(d.kind, d.scheme));
+      m.userData.die = { kind: d.kind, value: d.value };
+      m.castShadow = true;
+      m.receiveShadow = true;
+      parent.add(m);
+      return m;
+    });
+    const fix = dice.map((_, i) => new THREE.Quaternion().fromArray(track.fix, i * 4));
+    const a: ActiveThrow = {
+      track,
+      meshes,
+      fix,
+      dice,
+      t: 0,
+      settleT: track.settled / track.fps,
+      holdUntil: track.settled / track.fps + hold,
+      fade: 0.6,
+      fading: false,
+      resolved: false,
+      resolve: p.resolve,
+      halos: [],
+    };
+    place(a);
+    throws.push(a);
+  };
+
   const api: DiceTrayView = {
     roll(dice, seed) {
       // Прошлые кости быстро гаснут.
@@ -315,49 +389,42 @@ export function createDiceTray(parent: THREE.Object3D, box: TrayBox, opts: { spe
           a.resolve();
         }
       }
+      for (const p of pending) p.resolve();
+      pending = [];
       if (dice.length === 0) return Promise.resolve();
       const n = dice.length;
-      const track = simulateThrow(
-        dice.map((d) => ({ kind: d.kind, value: d.value })),
-        seed,
-        box,
-        n > 4 ? { minQuality: 0.95, maxAttempts: 2 } : {},
-      );
+      // Большие горсти (инициатива) — без переброса «косых», средние — не больше двух попыток.
+      const opts = n > 6 ? { minQuality: 0.9, maxAttempts: 1 } : n > 4 ? { minQuality: 0.95, maxAttempts: 2 } : {};
       return new Promise<void>((resolve) => {
-        const meshes = dice.map((d) => {
-          const m = new THREE.Mesh(dieGeometry(d.kind), dieMaterial(d.kind, d.scheme));
-          m.castShadow = true;
-          m.receiveShadow = true;
-          parent.add(m);
-          return m;
-        });
-        const fix = dice.map((_, i) => new THREE.Quaternion().fromArray(track.fix, i * 4));
-        const a: ActiveThrow = {
-          track,
-          meshes,
-          fix,
+        pending.push({
+          gen: simulateThrowSteps(
+            dice.map((d) => ({ kind: d.kind, value: d.value })),
+            seed,
+            box,
+            opts,
+          ),
           dice,
-          t: 0,
-          settleT: track.settled / track.fps,
-          holdUntil: track.settled / track.fps + hold,
-          fade: 0.6,
-          fading: false,
-          resolved: false,
           resolve,
-          halos: [],
-        };
-        place(a);
-        throws.push(a);
+        });
       });
     },
     get active() {
-      return throws.length > 0;
+      return throws.length > 0 || pending.length > 0;
     },
     get settled() {
       const a = throws[throws.length - 1];
-      return !!a && a.t >= a.settleT;
+      return pending.length === 0 && !!a && a.t >= a.settleT;
     },
     update(dt) {
+      // Физика следующего броска — не больше ~6 мс за кадр; кости появляются, когда трек готов.
+      const p = pending[0];
+      if (p) {
+        const track = drain(p, 6);
+        if (track) {
+          pending.shift();
+          start(p, track);
+        }
+      }
       for (const a of throws) {
         const before = a.t;
         a.t += dt * speed;
@@ -403,7 +470,63 @@ export function createDiceTray(parent: THREE.Object3D, box: TrayBox, opts: { spe
         throws = throws.filter((a) => !done.includes(a));
       }
     },
+    focus(out) {
+      if (pending.length) return 0;
+      const a = throws[throws.length - 1];
+      if (!a?.meshes.length) return 0;
+      let x0 = Infinity;
+      let x1 = -Infinity;
+      let z0 = Infinity;
+      let z1 = -Infinity;
+      for (const m of a.meshes) {
+        x0 = Math.min(x0, m.position.x);
+        x1 = Math.max(x1, m.position.x);
+        z0 = Math.min(z0, m.position.z);
+        z1 = Math.max(z1, m.position.z);
+      }
+      out.set((x0 + x1) / 2, 0, (z0 + z1) / 2);
+      return Math.max(1.2, Math.hypot(x1 - x0, z1 - z0) / 2 + 1);
+    },
+    prewarm(renderer, scene, camera) {
+      const tmp = new THREE.Group();
+      const combos: [DieKind, DiceSchemeId][] = [
+        ['d20', 'party'],
+        ['d20', 'hostile'],
+        ['d20', 'neutral'],
+        ['d4', 'physical'],
+        ['d6', 'physical'],
+        ['d8', 'physical'],
+        ['d10', 'physical'],
+        ['d12', 'physical'],
+        ['d6', 'fire'],
+        ['d10', 'fire'],
+        ['d4', 'radiant'],
+      ];
+      const mats: THREE.MeshStandardMaterial[] = [];
+      combos.forEach(([k, sc], i) => {
+        const mat = dieMaterial(k, sc);
+        if (i === 0) {
+          mat.transparent = true;
+          mat.opacity = 0.45;
+        }
+        mats.push(mat);
+        const m = new THREE.Mesh(dieGeometry(k), mat);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.position.set(i - 5, 1, 0);
+        tmp.add(m);
+        if (mat.map) renderer.initTexture(mat.map);
+      });
+      tmp.add(new THREE.Mesh(haloGeo, haloMat));
+      parent.add(tmp);
+      renderer.compile(scene, camera);
+      parent.remove(tmp);
+      for (const m of mats) m.dispose();
+      simulateThrow([{ kind: 'd20', value: 20 }], 1, box, { maxAttempts: 1 });
+    },
     skip() {
+      for (const p of pending) start(p, drain(p, Number.POSITIVE_INFINITY) as DiceTrack);
+      pending = [];
       for (const a of throws)
         if (a.t < a.holdUntil) {
           a.t = Math.max(a.t, a.settleT - 1e-3);
@@ -411,6 +534,8 @@ export function createDiceTray(parent: THREE.Object3D, box: TrayBox, opts: { spe
         }
     },
     clear() {
+      for (const p of pending) p.resolve();
+      pending = [];
       for (const a of throws) removeThrow(a);
       throws = [];
     },

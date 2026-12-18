@@ -52,8 +52,7 @@ const BY_TEMPLATE: Record<string, string> = {
 
 export function standeeDefFor(c: Pick<Creature, 'modelKey' | 'templateId'>): StandeeDef {
   return (
-    STANDEE_ART[c.modelKey] ??
-    STANDEE_ART[BY_TEMPLATE[c.templateId] ?? c.templateId] ?? { art: null, height: 2.5 }
+    STANDEE_ART[c.modelKey] ?? STANDEE_ART[BY_TEMPLATE[c.templateId] ?? c.templateId] ?? { art: null, height: 2.5 }
   );
 }
 
@@ -193,7 +192,11 @@ interface CardUniforms {
   uDead: { value: number };
 }
 
-function cardMaterial(art: StandeeArt | null, faction: Creature['faction'], halfW: number): {
+function cardMaterial(
+  art: StandeeArt | null,
+  faction: Creature['faction'],
+  halfW: number,
+): {
   mat: THREE.MeshStandardMaterial;
   depth: THREE.MeshDepthMaterial;
   u: CardUniforms;
@@ -347,7 +350,11 @@ export class Standee {
     const baseR = BASE_RADIUS * Math.max(0.9, Math.min(1.4, k));
     const baseGeo = new THREE.CylinderGeometry(baseR * 0.94, baseR, BASE_H, 32);
     baseGeo.translate(0, BASE_H / 2, 0);
-    const baseMat = new THREE.MeshStandardMaterial({ color: FACTION_COLOR[c.faction], roughness: 0.32, metalness: 0.05 });
+    const baseMat = new THREE.MeshStandardMaterial({
+      color: FACTION_COLOR[c.faction],
+      roughness: 0.32,
+      metalness: 0.05,
+    });
     this.base = new THREE.Mesh(baseGeo, baseMat);
     this.base.castShadow = true;
     this.base.receiveShadow = true;
@@ -540,7 +547,7 @@ export class Standee {
           this.down = 1 - ease(k);
           break;
         case 'pop':
-          pop = k < 1 ? 1.1 * Math.sin(k * Math.PI * 0.62) / Math.sin(Math.PI * 0.62) : 1;
+          pop = k < 1 ? (1.1 * Math.sin(k * Math.PI * 0.62)) / Math.sin(Math.PI * 0.62) : 1;
           break;
       }
       if (k >= 1) {

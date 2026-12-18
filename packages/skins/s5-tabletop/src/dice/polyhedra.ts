@@ -35,7 +35,6 @@ export interface DieShape {
 }
 
 const PHI = (1 + Math.sqrt(5)) / 2;
-const EPS = 1e-6;
 
 const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V3, b: V3) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
@@ -136,7 +135,10 @@ export function convexFaces(vs: V3[]): { faces: number[][]; normals: V3[] } {
         const on: number[] = [];
         for (let m = 0; m < n; m++) if (Math.abs(dot(nn, vs[m] as V3) - d) <= tol) on.push(m);
         // Порядок против часовой стрелки при взгляде снаружи (базис u, w = n × u, n — правый).
-        const c = on.reduce<V3>((acc, m) => [acc[0] + (vs[m] as V3)[0], acc[1] + (vs[m] as V3)[1], acc[2] + (vs[m] as V3)[2]], [0, 0, 0]);
+        const c = on.reduce<V3>(
+          (acc, m) => [acc[0] + (vs[m] as V3)[0], acc[1] + (vs[m] as V3)[1], acc[2] + (vs[m] as V3)[2]],
+          [0, 0, 0],
+        );
         const cc = scale(c, 1 / on.length);
         const u = norm(sub(vs[on[0] as number] as V3, cc));
         const w = cross(nn, u);

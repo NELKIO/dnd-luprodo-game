@@ -13,7 +13,16 @@
  * Всё ускоряется пропуском: `skip()` (клик по лотку, `presentation.flush()`).
  */
 import type { GameSession } from '@luprodo/game';
-import type { DamageType, EntityId, GameEvent, HazardInstance, PropId, PropState, RollBreakdown, Vec3 } from '@luprodo/rules';
+import type {
+  DamageType,
+  EntityId,
+  GameEvent,
+  HazardInstance,
+  PropId,
+  PropState,
+  RollBreakdown,
+  Vec3,
+} from '@luprodo/rules';
 import type * as THREE from 'three';
 import { type DieKind, dieShape, parseDice } from './dice/polyhedra';
 import { hashSeed } from './dice/sim';
@@ -55,7 +64,8 @@ export function rollDice(roll: RollBreakdown, scheme: DiceSchemeId): ThrowDie[] 
   for (const m of roll.mods) {
     const p = m.dice ? parseDice(m.dice.replace(/^[-+]/, '')) : null;
     const v = Math.abs(m.value);
-    if (p && p.count === 1 && v >= 1 && v <= dieShape(p.kind).sides) out.push({ kind: p.kind, value: v, scheme: 'radiant' });
+    if (p && p.count === 1 && v >= 1 && v <= dieShape(p.kind).sides)
+      out.push({ kind: p.kind, value: v, scheme: 'radiant' });
   }
   return out;
 }
@@ -111,7 +121,8 @@ export function createPresenter(d: PresentDeps) {
     for (const [id, c] of Object.entries(d.session.getState().entities)) out[id] = c.faction;
     return out;
   };
-  const posOf = (id: EntityId): Vec3 | undefined => d.session.live.get(id)?.pos ?? d.session.getState().entities[id]?.pos;
+  const posOf = (id: EntityId): Vec3 | undefined =>
+    d.session.live.get(id)?.pos ?? d.session.getState().entities[id]?.pos;
 
   /** Бросок в лотке: ждём остановки, подпись результата, короткая пауза на прочтение. */
   async function throwDice(dice: ThrowDie[], seed: number, label: { text: string; tone: 'good' | 'bad' | 'neutral' }) {
@@ -186,7 +197,10 @@ export function createPresenter(d: PresentDeps) {
             const dice = damageDice(e.parts);
             const rolls = e.parts.flatMap((p) => p.rolls);
             const bonus = e.parts.reduce((s, p) => s + p.bonus, 0);
-            const text = `${rolls.join(' + ')}${bonus ? ` ${sign(bonus)}` : ''} = ${e.amount}${e.crit ? ' ★' : ''}`;
+            const raw = rolls.reduce((a, b) => a + b, 0) + bonus;
+            // Сумма костей; если ядро её изменило (половина при спасброске, сопротивление) — «→ итог».
+            const total = raw === e.amount ? `${raw}` : `${raw} → ${e.amount}`;
+            const text = `${rolls.join(' + ')}${bonus ? ` ${sign(bonus)}` : ''} = ${total}${e.crit ? ' ★' : ''}`;
             await throwDice(dice, hashSeed('dmg', e.seq, key), { text, tone: 'bad' });
           } else d.showResult(`= ${e.amount}`, 'bad');
           const s = d.standee(e.target);
@@ -212,7 +226,10 @@ export function createPresenter(d: PresentDeps) {
           const ap = lastAttacker ? posOf(lastAttacker) : undefined;
           let away: THREE.Vector3 | undefined;
           if (tp && ap && (ap.x !== tp.x || ap.z !== tp.z)) {
-            away = d.cameraPos().clone().set(tp.x - ap.x, 0, tp.z - ap.z);
+            away = d
+              .cameraPos()
+              .clone()
+              .set(tp.x - ap.x, 0, tp.z - ap.z);
           } else if (tp) {
             const c = d.cameraPos();
             away = c.clone().set(tp.x - c.x, 0, tp.z - c.z);

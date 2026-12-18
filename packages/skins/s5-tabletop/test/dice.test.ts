@@ -65,7 +65,12 @@ describe('dice polyhedra', () => {
     it(`${kind}: the fix table moves every value onto every landed feature`, () => {
       const s = dieShape(kind);
       const features: V3[] =
-        kind === 'd4' ? s.vertices.map((v) => { const l = Math.hypot(...v); return [v[0] / l, v[1] / l, v[2] / l]; }) : s.normals;
+        kind === 'd4'
+          ? s.vertices.map((v) => {
+              const l = Math.hypot(...v);
+              return [v[0] / l, v[1] / l, v[2] / l];
+            })
+          : s.normals;
       for (let v = 1; v <= s.sides; v++)
         features.forEach((f, k) => {
           const d = rotate((s.fix[v - 1] as Q4[])[k] as Q4, s.upDirs[v - 1] as V3);
@@ -83,14 +88,42 @@ describe('dice polyhedra', () => {
 
 describe('dice throw simulation', () => {
   it('is deterministic for a seed and independent of the forced values', () => {
-    const a = simulateThrow([{ kind: 'd20', value: 17 }, { kind: 'd6', value: 2 }], hashSeed('roll-1'), TRAY);
-    const b = simulateThrow([{ kind: 'd20', value: 17 }, { kind: 'd6', value: 2 }], hashSeed('roll-1'), TRAY);
-    const c = simulateThrow([{ kind: 'd20', value: 3 }, { kind: 'd6', value: 5 }], hashSeed('roll-1'), TRAY);
+    const a = simulateThrow(
+      [
+        { kind: 'd20', value: 17 },
+        { kind: 'd6', value: 2 },
+      ],
+      hashSeed('roll-1'),
+      TRAY,
+    );
+    const b = simulateThrow(
+      [
+        { kind: 'd20', value: 17 },
+        { kind: 'd6', value: 2 },
+      ],
+      hashSeed('roll-1'),
+      TRAY,
+    );
+    const c = simulateThrow(
+      [
+        { kind: 'd20', value: 3 },
+        { kind: 'd6', value: 5 },
+      ],
+      hashSeed('roll-1'),
+      TRAY,
+    );
     expect(Array.from(a.pos)).toEqual(Array.from(b.pos));
     expect(Array.from(a.rot)).toEqual(Array.from(b.rot));
     expect(Array.from(a.fix)).toEqual(Array.from(b.fix));
     expect(Array.from(c.pos)).toEqual(Array.from(a.pos));
-    const d = simulateThrow([{ kind: 'd20', value: 17 }, { kind: 'd6', value: 2 }], hashSeed('roll-2'), TRAY);
+    const d = simulateThrow(
+      [
+        { kind: 'd20', value: 17 },
+        { kind: 'd6', value: 2 },
+      ],
+      hashSeed('roll-2'),
+      TRAY,
+    );
     expect(Array.from(d.pos)).not.toEqual(Array.from(a.pos));
   });
 
@@ -130,7 +163,6 @@ describe('dice throw simulation', () => {
       hashSeed('init'),
       TRAY,
     );
-    for (let i = 0; i < 11; i++)
-      expect(valueUp(dieShape('d20'), qmul(finalQuat(big, i), fixQuat(big, i)))).toBe(1 + i);
+    for (let i = 0; i < 11; i++) expect(valueUp(dieShape('d20'), qmul(finalQuat(big, i), fixQuat(big, i)))).toBe(1 + i);
   });
 });

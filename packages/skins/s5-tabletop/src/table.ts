@@ -8,8 +8,8 @@ import type { Creature } from '@luprodo/rules';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { Assets } from './assets';
-import { BOARD_MARGIN, TABLE_Y } from './diorama';
 import { mulberry32 } from './dice/sim';
+import { BOARD_MARGIN, TABLE_Y } from './diorama';
 import { paintBookCover, paintCharacterSheet, paintFelt, paintFlame, paintPages, paintSoftDot } from './paint';
 
 /** Лоток для костей: центр на столе и половины внутренних размеров (дно — `TABLE_Y + floor`). */
@@ -73,7 +73,10 @@ export async function buildTable(
   const matFelt = own(paintFelt('#203a2b', 8));
   matFelt.repeat.set(6, 6);
   const underMat = own(new THREE.MeshStandardMaterial({ map: matFelt, roughness: 1 }));
-  const under = new THREE.Mesh(own(new THREE.BoxGeometry(boardSize.w + BOARD_MARGIN * 2 + 5, 0.12, boardSize.d + BOARD_MARGIN * 2 + 5)), underMat);
+  const under = new THREE.Mesh(
+    own(new THREE.BoxGeometry(boardSize.w + BOARD_MARGIN * 2 + 5, 0.12, boardSize.d + BOARD_MARGIN * 2 + 5)),
+    underMat,
+  );
   under.position.set(cx, TABLE_Y + 0.06, cz);
   under.rotation.y = 0.012;
   under.receiveShadow = true;
@@ -138,10 +141,19 @@ export async function buildTable(
   sheet.castShadow = true;
   group.add(sheet);
   const pencil = new THREE.Group();
-  const pBody = new THREE.Mesh(own(new THREE.CylinderGeometry(0.38, 0.38, 10, 6)), own(new THREE.MeshStandardMaterial({ color: '#d8a82b', roughness: 0.5 })));
-  const pTip = new THREE.Mesh(own(new THREE.ConeGeometry(0.38, 1.3, 6)), own(new THREE.MeshStandardMaterial({ color: '#e8c9a0', roughness: 0.8 })));
+  const pBody = new THREE.Mesh(
+    own(new THREE.CylinderGeometry(0.38, 0.38, 10, 6)),
+    own(new THREE.MeshStandardMaterial({ color: '#d8a82b', roughness: 0.5 })),
+  );
+  const pTip = new THREE.Mesh(
+    own(new THREE.ConeGeometry(0.38, 1.3, 6)),
+    own(new THREE.MeshStandardMaterial({ color: '#e8c9a0', roughness: 0.8 })),
+  );
   pTip.position.y = 5.65;
-  const pRub = new THREE.Mesh(own(new THREE.CylinderGeometry(0.4, 0.4, 0.9, 10)), own(new THREE.MeshStandardMaterial({ color: '#d87a8a', roughness: 0.9 })));
+  const pRub = new THREE.Mesh(
+    own(new THREE.CylinderGeometry(0.4, 0.4, 0.9, 10)),
+    own(new THREE.MeshStandardMaterial({ color: '#d87a8a', roughness: 0.9 })),
+  );
   pRub.position.y = -5.45;
   pencil.add(pBody, pTip, pRub);
   pencil.rotation.set(Math.PI / 2, 0, 1.1);
@@ -164,7 +176,14 @@ export async function buildTable(
     const cover = own(paintBookCover(col, acc, seed));
     const coverMat = own(new THREE.MeshStandardMaterial({ map: cover, roughness: 0.6 }));
     const sideMat = own(new THREE.MeshStandardMaterial({ color: col, roughness: 0.6 }));
-    const book = new THREE.Mesh(own(new THREE.BoxGeometry(w, h, d)), [sideMat, pagesMat, coverMat, sideMat, pagesMat, pagesMat]);
+    const book = new THREE.Mesh(own(new THREE.BoxGeometry(w, h, d)), [
+      sideMat,
+      pagesMat,
+      coverMat,
+      sideMat,
+      pagesMat,
+      pagesMat,
+    ]);
     book.position.set(cx + 33 + (rnd() - 0.5), by + h / 2, cz + 22 + (rnd() - 0.5));
     book.rotation.y = rot + 0.5;
     book.castShadow = true;
@@ -182,10 +201,15 @@ export async function buildTable(
   const rim = new THREE.Mesh(own(new THREE.TorusGeometry(2.85, 0.16, 8, 28)), brass);
   rim.rotation.x = Math.PI / 2;
   rim.position.y = 0.42;
-  const wax = own(new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.55, emissive: '#3a2410', emissiveIntensity: 0.35 }));
+  const wax = own(
+    new THREE.MeshStandardMaterial({ color: '#f3e7cf', roughness: 0.55, emissive: '#3a2410', emissiveIntensity: 0.35 }),
+  );
   const body = new THREE.Mesh(own(new THREE.CylinderGeometry(1.05, 1.1, 6.2, 22)), wax);
   body.position.y = 3.45;
-  const wick = new THREE.Mesh(own(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 5)), own(new THREE.MeshBasicMaterial({ color: '#1b120b' })));
+  const wick = new THREE.Mesh(
+    own(new THREE.CylinderGeometry(0.06, 0.06, 0.5, 5)),
+    own(new THREE.MeshBasicMaterial({ color: '#1b120b' })),
+  );
   wick.position.y = 6.75;
   candle.add(dish, rim, body, wick);
   for (let i = 0; i < 5; i++) {
@@ -199,14 +223,28 @@ export async function buildTable(
   });
   const flameTex = own(paintFlame());
   const flameMat = own(
-    new THREE.SpriteMaterial({ map: flameTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, fog: false }),
+    new THREE.SpriteMaterial({
+      map: flameTex,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      fog: false,
+    }),
   );
   const flame = new THREE.Sprite(flameMat);
   flame.scale.set(0.9, 1.8, 1);
   flame.position.y = 7.6;
   const dot = own(paintSoftDot());
   const glowMat = own(
-    new THREE.SpriteMaterial({ map: dot, color: '#ff9a3c', blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.35, fog: false }),
+    new THREE.SpriteMaterial({
+      map: dot,
+      color: '#ff9a3c',
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      transparent: true,
+      opacity: 0.35,
+      fog: false,
+    }),
   );
   const glow = new THREE.Sprite(glowMat);
   glow.scale.set(7, 7, 1);
@@ -223,13 +261,21 @@ export async function buildTable(
   const prof: THREE.Vector2[] = [];
   prof.push(new THREE.Vector2(0, 0), new THREE.Vector2(3.1, 0), new THREE.Vector2(3.3, 0.3));
   for (let i = 0; i <= 8; i++) prof.push(new THREE.Vector2(3.3 + Math.sin((i / 8) * Math.PI) * 0.25, 0.3 + i * 0.75));
-  prof.push(new THREE.Vector2(3.0, 6.3), new THREE.Vector2(2.8, 6.0), new THREE.Vector2(2.75, 1.0), new THREE.Vector2(0, 1.0));
+  prof.push(
+    new THREE.Vector2(3.0, 6.3),
+    new THREE.Vector2(2.8, 6.0),
+    new THREE.Vector2(2.75, 1.0),
+    new THREE.Vector2(0, 1.0),
+  );
   const glaze = own(new THREE.MeshStandardMaterial({ color: '#2f6f78', roughness: 0.28, metalness: 0.05 }));
   const cup = new THREE.Mesh(own(new THREE.LatheGeometry(prof, 36)), glaze);
   const handle = new THREE.Mesh(own(new THREE.TorusGeometry(1.5, 0.38, 10, 20, Math.PI * 1.3)), glaze);
   handle.position.set(3.4, 3.4, 0);
   handle.rotation.z = -Math.PI * 0.65;
-  const tea = new THREE.Mesh(own(new THREE.CircleGeometry(2.76, 32)), own(new THREE.MeshStandardMaterial({ color: '#3a1d0c', roughness: 0.15 })));
+  const tea = new THREE.Mesh(
+    own(new THREE.CircleGeometry(2.76, 32)),
+    own(new THREE.MeshStandardMaterial({ color: '#3a1d0c', roughness: 0.15 })),
+  );
   tea.rotation.x = -Math.PI / 2;
   tea.position.y = 5.2;
   mug.add(cup, handle, tea);
@@ -238,7 +284,14 @@ export async function buildTable(
   handle.castShadow = true;
   group.add(mug);
   const steamMat = own(
-    new THREE.SpriteMaterial({ map: dot, color: '#fff3e0', transparent: true, opacity: 0.12, depthWrite: false, fog: false }),
+    new THREE.SpriteMaterial({
+      map: dot,
+      color: '#fff3e0',
+      transparent: true,
+      opacity: 0.12,
+      depthWrite: false,
+      fog: false,
+    }),
   );
   const steam: THREE.Sprite[] = [];
   for (let i = 0; i < 7; i++) {

@@ -101,7 +101,13 @@ interface RunResult {
   quality: number;
 }
 
-function run(dice: DieThrow[], seed: number, tray: TrayBox, o: Required<SimOptions>): RunResult {
+/** Один прогон мира; `yield` после каждого записанного кадра (нарезка по кадрам рендера). */
+function* run(
+  dice: DieThrow[],
+  seed: number,
+  tray: TrayBox,
+  o: Required<SimOptions>,
+): Generator<void, RunResult, void> {
   const rnd = mulberry32(seed);
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -o.gravity, 0), allowSleep: true });
   world.broadphase = new CANNON.NaiveBroadphase();
@@ -184,6 +190,7 @@ function run(dice: DieThrow[], seed: number, tray: TrayBox, o: Required<SimOptio
       settled = frame;
       break;
     }
+    yield;
   }
   const landed: number[] = [];
   let quality = 1;
@@ -231,14 +238,22 @@ const DEFAULTS: Required<SimOptions> = {
   gravity: 380,
 };
 
-/** Бросок: траектория до покоя и поправки-симметрии, чтобы сверху оказались `dice[i].value`. */
-export function simulateThrow(dice: DieThrow[], seed: number, tray: TrayBox, opts: SimOptions = {}): DiceTrack {
+/**
+ * Бросок по шагам: генератор отдаёт управление после каждого кадра записи, результат — трек.
+ * Лоток гоняет его с бюджетом в несколько миллисекунд на кадр рендера (большая горсть не даёт рывка).
+ */
+export function* simulateThrowSteps(
+  dice: DieThrow[],
+  seed: number,
+  tray: TrayBox,
+  opts: SimOptions = {},
+): Generator<void, DiceTrack, void> {
   const o = { ...DEFAULTS, ...opts };
   let best: RunResult | null = null;
   let attempts = 0;
   for (let a = 0; a < o.maxAttempts; a++) {
     attempts++;
-    const r = run(dice, (seed + Math.imul(a, 0x9e3779b1)) >>> 0, tray, o);
+    const r = yield* run(dice, (seed + Math.imul(a, 0x9e3779b1)) >>> 0, tray, o);
     if (!best || r.quality > best.quality) best = r;
     if (r.quality >= o.minQuality && r.settled < Math.ceil(o.maxTime * 60)) break;
   }
@@ -262,4 +277,13 @@ export function simulateThrow(dice: DieThrow[], seed: number, tray: TrayBox, opt
     quality: r.quality,
     attempts,
   };
+}
+
+/** Бросок целиком: траектория до покоя и поправки-симметрии, чтобы сверху оказались `dice[i].value`. */
+export function simulateThrow(dice: DieThrow[], seed: number, tray: TrayBox, opts: SimOptions = {}): DiceTrack {
+  const g = simulateThrowSteps(dice, seed, tray, opts);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
 }
