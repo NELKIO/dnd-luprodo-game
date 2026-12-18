@@ -1,0 +1,20 @@
+node_modules/
+dist/
+.DS_Store
+*.log
+.env
+.env.*
+.turbo/
+.vite/
+coverage/
+playwright-report/
+test-results/
+# локальные выгрузки и тяжёлые исходники
+/docs/research/rules/sources/**/node_modules/
+.playwright-mcp/
+# сторонние датасеты правил — восстанавливаются docs/research/rules/sources/fetch_sources.sh
+/docs/research/rules/sources/open5e_open5e-api/
+/docs/research/rules/sources/srd_5.2.1_official/
+/docs/research/rules/sources/5e-bits_5e-srd-api/
+/docs/research/rules/sources/your5e_5e-srd-markdown/
+/docs/research/rules/sources/foundryvtt_dnd5e/

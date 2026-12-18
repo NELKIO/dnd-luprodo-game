@@ -1,0 +1,207 @@
+name_en,name_ru,category,prerequisite,repeatable,source,in_srd,in_bg3,name_has_pi_risk,summary,bg3_priority
+Alert,Бдительный,Origin,,N,XPHB,Y,Y-2014,N,Add proficiency bonus to initiative; swap initiative with an ally.,1
+Crafter,Мастеровой,Origin,,N,XPHB,N,N,N,"Three artisan tool proficiencies, shop discount, faster crafting.",2
+Healer,Лекарь,Origin,,N,XPHB,N,N,N,Healer's kit lets ally spend a Hit Die to heal; reroll 1s on healing.,2
+Lucky,Везучий,Origin,,N,XPHB,N,Y-2014,N,Luck points (= proficiency bonus) grant advantage or impose disadvantage.,1
+Magic Initiate,Посвящённый в магию,Origin,,Y,XPHB,Y,Y-2014,N,"Two cantrips and one 1st-level spell from Cleric, Druid or Wizard list.",1
+Musician,Музыкант,Origin,,N,XPHB,N,N,N,Three instrument proficiencies; give Heroic Inspiration after rests. (weak BG3 analog: Performer),2
+Savage Attacker,Неистово атакующий,Origin,,N,XPHB,Y,Y-2014,N,"Once per turn roll weapon damage dice twice, keep higher.",1
+Skilled,Одарённый,Origin,,Y,XPHB,Y,Y-2014,N,Proficiency in any three skills or tools.,1
+Tavern Brawler,Дебошир,Origin,,N,XPHB,N,Y-2014,N,"Better unarmed strikes, reroll 1s, push on hit, improvised weapons.",1
+Tough,Крепкий,Origin,,N,XPHB,N,Y-2014,N,Max HP increases by 2 per character level.,1
+Ability Score Improvement,Увеличение характеристик,General,Level 4+,Y,XPHB,Y,Y-2014,N,+2 to one ability or +1 to two abilities. (BG3: Ability Improvement),1
+Actor,Актёр,General,Level 4+; Cha 13+,N,XPHB,N,Y-2014,N,+1 Cha; advantage on impersonation; mimic voices.,1
+Athlete,Атлет,General,Level 4+; Str or Dex 13+,N,XPHB,N,Y-2014,N,"+1 Str/Dex; climb speed, quick stand, running jumps.",1
+Charger,Налётчик,General,Level 4+; Str or Dex 13+,N,XPHB,N,Y-2014,N,+1 Str/Dex; dash bonus and extra damage or push after charging.,1
+Chef,Шеф-повар,General,Level 4+,N,XPHB,N,N,N,"+1 Con/Wis; cook's tools; treats grant temp HP, extra healing on rests.",2
+Crossbow Expert,Эксперт по арбалетам,General,Level 4+; Dex 13+,N,XPHB,N,Y-2014,N,"+1 Dex; ignore loading, no penalty in melee, dual-wield crossbows.",1
+Crusher,Крушитель,General,Level 4+,N,XPHB,N,N,N,+1 Str/Con; push on bludgeoning hits; crits grant ally advantage.,2
+Defensive Duelist,Парирующий дуэлянт,General,Level 4+; Dex 13+,N,XPHB,N,Y-2014,N,+1 Dex; reaction adds proficiency to AC with finesse weapon. (BG3: Defensive Duellist),1
+Dual Wielder,Мастер боя двумя оружиями,General,Level 4+; Str or Dex 13+,N,XPHB,N,Y-2014,N,+1 Str/Dex; extra off-hand attack with non-light weapons.,1
+Durable,Стойкий,General,Level 4+,N,XPHB,N,Y-2014,N,+1 Con; advantage on death saves; bonus action Hit Die healing.,1
+Elemental Adept,Стихийный адепт,General,Level 4+; Spellcasting or Pact Magic,Y,XPHB,N,Y-2014,N,"+1 casting stat; ignore resistance to one element, treat 1s as 2s.",1
+Fey-Touched,Затронутый феями,General,Level 4+,N,XPHB,N,N,N,+1 Int/Wis/Cha; Misty Step plus one 1st-level divination/enchantment spell.,2
+Grappler,Борец,General,Level 4+; Str or Dex 13+,N,XPHB,Y,N,N,"+1 Str/Dex; punch and grab, advantage vs grappled, drag freely.",2
+Great Weapon Master,Мастер тяжёлого оружия,General,Level 4+; Str 13+,N,XPHB,N,Y-2014,N,+1 Str; heavy weapon hits add proficiency damage; bonus attack on crit/kill.,1
+Heavily Armored,Знаток тяжёлых доспехов,General,Level 4+; Medium armor training,N,XPHB,N,Y-2014,N,+1 Str/Con; heavy armor training.,1
+Heavy Armor Master,Мастер тяжёлых доспехов,General,Level 4+; Heavy armor training,N,XPHB,N,Y-2014,N,+1 Str/Con; reduce physical damage by proficiency bonus.,1
+Inspiring Leader,Воодушевляющий лидер,General,Level 4+; Wis or Cha 13+,N,XPHB,N,N,N,+1 Wis/Cha; grant temp HP to allies after rests or initiative.,2
+Keen Mind,Острый ум,General,Level 4+; Int 13+,N,XPHB,N,N,N,+1 Int; one knowledge skill expertise; Study as bonus action.,2
+Lightly Armored,Знаток лёгких доспехов,General,Level 4+,N,XPHB,N,Y-2014,N,+1 Str/Dex; light armor and shield training.,1
+Mage Slayer,Убийца магов,General,Level 4+,N,XPHB,N,Y-2014,N,+1 Str/Dex; hits break concentration; reroll failed mental save once.,1
+Martial Weapon Training,Обученность воинскому оружию,General,Level 4+,N,XPHB,N,N,N,+1 Str/Dex; martial weapon proficiency.,2
+Medium Armor Master,Мастер средних доспехов,General,Level 4+; Medium armor training,N,XPHB,N,Y-2014,N,+1 Str/Dex; Dex up to +3 to AC in medium armor.,1
+Moderately Armored,Знаток средних доспехов,General,Level 4+; Light armor training,N,XPHB,N,Y-2014,N,+1 Str/Dex; medium armor and shield training.,1
+Mounted Combatant,Верховой боец,General,Level 4+,N,XPHB,N,N,N,"+1 Str/Dex/Wis; advantage vs unmounted, protect mount.",2
+Observant,Внимательный,General,Level 4+; Int or Wis 13+,N,XPHB,N,N,N,+1 Int/Wis; skill expertise; Search as bonus action.,2
+Piercer,Пронзатель,General,Level 4+,N,XPHB,N,N,N,+1 Str/Dex; reroll a piercing damage die; bigger crits.,2
+Poisoner,Отравитель,General,Level 4+,N,XPHB,N,N,N,+1 Dex/Int; poisons ignore resistance; brew potent poison.,2
+Polearm Master,Мастер древкового оружия,General,Level 4+; Str or Dex 13+,N,XPHB,N,Y-2014,N,+1 Str/Dex; butt-end bonus attack; reaction hit when foes enter reach.,1
+Resilient,Устойчивый,General,Level 4+,N,XPHB,N,Y-2014,N,+1 to an ability and proficiency in its saves.,1
+Ritual Caster,Ритуальный заклинатель,General,"Level 4+; Int, Wis or Cha 13+",N,XPHB,N,Y-2014,N,"+1 casting stat; learn ritual spells, quick ritual casting.",1
+Sentinel,Страж,General,Level 4+; Str or Dex 13+,N,XPHB,N,Y-2014,N,+1 Str/Dex; opportunity hits stop movement; punish attacks on allies.,1
+Shadow-Touched,Затронутый тенью,General,Level 4+,N,XPHB,N,N,N,+1 Int/Wis/Cha; Invisibility plus one 1st-level illusion/necromancy spell.,2
+Sharpshooter,Меткий стрелок,General,Level 4+; Dex 13+,N,XPHB,N,Y-2014,N,"+1 Dex; ignore cover, no long-range or melee penalty.",1
+Shield Master,Мастер щита,General,Level 4+; Shield training,N,XPHB,N,Y-2014,N,+1 Str; shield bash to push/prone; reaction to avoid Dex save damage.,1
+Skill Expert,Эксперт в навыке,General,Level 4+,N,XPHB,N,N,N,+1 any ability; one skill proficiency and one expertise.,2
+Skulker,Проныра,General,Level 4+; Dex 13+,N,XPHB,N,N,N,"+1 Dex; blindsight 10 ft, hide in fog, misses don't reveal you.",2
+Slasher,Рубака,General,Level 4+,N,XPHB,N,N,N,+1 Str/Dex; slashing hits reduce speed; crits hinder target.,2
+Speedy,Быстрый,General,Level 4+; Dex or Con 13+,N,XPHB,N,Y-2014,N,"+1 Dex/Con; +10 speed, dash over difficult terrain, opportunity attacks at disadvantage. (BG3 analog: Mobile)",1
+Spell Sniper,Меткий заклинатель,General,Level 4+; Spellcasting or Pact Magic,N,XPHB,N,Y-2014,N,"+1 casting stat; ignore cover, longer range, no melee penalty.",1
+Telekinetic,Телекинетик,General,Level 4+,N,XPHB,N,N,N,+1 Int/Wis/Cha; invisible Mage Hand; bonus action telekinetic shove.,2
+Telepathic,Телепат,General,Level 4+,N,XPHB,N,N,N,+1 Int/Wis/Cha; telepathic speech and Detect Thoughts once per day.,2
+War Caster,Боевой заклинатель,General,Level 4+; Spellcasting or Pact Magic,N,XPHB,N,Y-2014,N,+1 casting stat; concentration advantage; cast spell as opportunity attack.,1
+Weapon Master,Мастер оружия,General,Level 4+,N,XPHB,N,Y-2014,N,+1 Str/Dex; mastery property of one extra weapon kind.,1
+Archery,Стрельба,Fighting Style,Fighting Style feature,N,XPHB,Y,Y-2014,N,+2 to ranged weapon attack rolls. (BG3: class Fighting Style),1
+Blind Fighting,Сражение вслепую,Fighting Style,Fighting Style feature,N,XPHB,N,N,N,Blindsight 10 feet.,2
+Defense,Оборона,Fighting Style,Fighting Style feature,N,XPHB,Y,Y-2014,N,+1 AC while wearing armor. (BG3: class Fighting Style (Defence)),1
+Dueling,Дуэлянт,Fighting Style,Fighting Style feature,N,XPHB,N,Y-2014,N,+2 damage with a one-handed melee weapon and no other weapon. (BG3: class Fighting Style (Duelling)),1
+Great Weapon Fighting,Сражение большим оружием,Fighting Style,Fighting Style feature,N,XPHB,Y,Y-2014,N,Treat 1s and 2s on two-handed weapon damage dice as 3s. (BG3: class Fighting Style),1
+Interception,Перехват,Fighting Style,Fighting Style feature,N,XPHB,N,N,N,Reaction reduces damage to an adjacent ally.,2
+Protection,Защита,Fighting Style,Fighting Style feature,N,XPHB,N,Y-2014,N,Reaction imposes disadvantage on attacks vs adjacent ally (shield). (BG3: class Fighting Style),1
+Thrown Weapon Fighting,Сражение метательным оружием,Fighting Style,Fighting Style feature,N,XPHB,N,N,N,"+2 damage with thrown weapons, draw as part of attack.",2
+Two-Weapon Fighting,Сражение двумя оружиями,Fighting Style,Fighting Style feature,N,XPHB,Y,Y-2014,N,Add ability modifier to off-hand attack damage. (BG3: class Fighting Style),1
+Unarmed Fighting,Сражение без оружия,Fighting Style,Fighting Style feature,N,XPHB,N,N,N,Bigger unarmed damage die; damage grappled creatures.,2
+Boon of Combat Prowess,Дар боевой удали,Epic Boon,Level 19+,N,XPHB,Y,N,N,+1 ability; once per turn turn a miss into a hit.,2
+Boon of Dimensional Travel,Дар межпространственного перемещения,Epic Boon,Level 19+,N,XPHB,Y,N,N,+1 ability; short teleport after Attack or Magic action.,2
+Boon of Energy Resistance,Дар сопротивления энергии,Epic Boon,Level 19+,N,XPHB,N,N,N,+1 ability; resist two energy types; redirect damage.,2
+Boon of Fate,Дар судьбы,Epic Boon,Level 19+,N,XPHB,Y,N,N,+1 ability; add or subtract 2d4 from a nearby d20 test.,2
+Boon of Fortitude,Дар стойкости,Epic Boon,Level 19+,N,XPHB,N,N,N,+1 ability; +40 max HP and extra healing.,2
+Boon of Irresistible Offense,Дар неотразимого нападения,Epic Boon,Level 19+,N,XPHB,Y,N,N,+1 Str/Dex; physical damage ignores resistance; big crit bonus.,2
+Boon of Recovery,Дар восстановления,Epic Boon,Level 19+,N,XPHB,N,N,N,+1 ability; avoid dropping to 0 once; pool of d10 healing.,2
+Boon of Skill,Дар умелости,Epic Boon,Level 19+,N,XPHB,N,N,N,"+1 ability; proficiency in all skills, one extra expertise.",2
+Boon of Speed,Дар скорости,Epic Boon,Level 19+,N,XPHB,N,N,N,+1 ability; +30 speed; disengage as bonus action.,2
+Boon of Spell Recall,Дар восстановления заклинаний,Epic Boon,Level 19+; Spellcasting feature,N,XPHB,Y,N,N,+1 casting stat; free casting of low-level slot spells.,2
+Boon of Truesight,Дар истинного зрения,Epic Boon,Level 19+,N,XPHB,Y,N,N,+1 ability; truesight 60 feet.,2
+Boon of the Night Spirit,Дар ночного духа,Epic Boon,Level 19+,N,XPHB,Y,N,N,"+1 ability; invisibility in dim light/darkness, resistances there.",2
+Cult of the Dragon Initiate,Посвящённый Культа дракона,Origin,,N,FRHoF,N,N,Y,Draconic language; dragon-flavoured intimidation and dread bonus.,3
+Emerald Enclave Fledgling,Птенец Изумрудного анклава,Origin,,N,FRHoF,N,N,Y,Speak with Animals always prepared; nature-themed support.,3
+Harper Agent,Агент Арфистов,Origin,,N,FRHoF,N,N,Y,"Thieves' Cant, instrument; Help action distracts and hinders foes.",3
+Lords' Alliance Agent,Агент Альянса лордов,Origin,,N,FRHoF,N,N,Y,Critical hits grant an ally Heroic Inspiration.,3
+Purple Dragon Rook,Новобранец Пурпурного дракона,Origin,,N,FRHoF,N,N,Y,Social skill proficiency; rallying cry grants temp HP at initiative.,3
+Spellfire Spark,Искра чаропламени,Origin,,N,FRHoF,N,N,Y,Absorb magic damage once per turn; spellfire cantrip.,3
+Tyro of the Gauntlet,Новичок Латной перчатки,Origin,,N,FRHoF,N,N,Y,Reaction to stop ally forced movement; righteous support.,3
+Zhentarim Ruffian,Бандит Жентарима,Origin,,N,FRHoF,N,N,Y,Reroll opportunity attack damage; share Heroic Inspiration with allies.,3
+Cold Caster,Холодный заклинатель,General,Level 4+,N,FRHoF,N,N,N,+1 Int/Wis/Cha; Ray of Frost; cold spells hinder and harm.,3
+Dragonscarred,Изуродованный драконом,General,Level 4+; Cult of the Dragon Initiate,N,FRHoF,N,N,Y,+1 Con/Cha; damage resistance and draconic benefits.,3
+Enclave Magic,Магия Анклава,General,Level 4+; Emerald Enclave Fledgling,N,FRHoF,N,N,Y,+1 Int/Wis/Cha; animal rapport and nature spells.,3
+Fairy Trickster,Фейский хитрец,General,Level 4+,N,FRHoF,N,N,N,+1 Dex/Cha; fey paths on Disengage; fey trickery spells.,3
+Genie Magic,Магия гениев,General,Level 4+,N,FRHoF,N,N,N,+1 Int/Wis/Cha; wish-style casting of 1st-level spells.,3
+Harper Teamwork,Командная работа Арфистов,General,Level 4+; Harper Agent,N,FRHoF,N,N,Y,+1 Dex/Cha; Help action adds damage or hindrance.,3
+Lordly Resolve,Решимость лордов,General,Level 4+; Lords' Alliance Agent,N,FRHoF,N,N,N,+1 Str/Cha; bonus action banner rallies allies.,3
+Mythal Touched,Затронутый мифалом,General,Level 4+,N,FRHoF,N,N,Y,+1 Int/Wis/Cha; reaction protection against spell attacks and saves.,3
+Order's Resilience,Устойчивость Ордена,General,Level 4+; Tyro of the Gauntlet,N,FRHoF,N,N,Y,+1 Str/Wis/Cha; stand from prone cheaply; resilience.,3
+Purple Dragon Commandant,Командир Пурпурного дракона,General,Level 4+; Purple Dragon Rook or Martial weapon proficiency,N,FRHoF,N,N,Y,+1 Str/Dex; rally allies with commands.,3
+Spellfire Adept,Адепт чаропламени,General,Level 4+; Spellfire Spark or Spellcasting/Pact Magic,N,FRHoF,N,N,Y,+1 Int/Wis/Cha; enhanced spellfire absorption and healing.,3
+Street Justice,Уличная справедливость,General,Level 4+,N,FRHoF,N,N,N,+1 Str/Dex; allies gain advantage vs your grappled targets.,3
+Zhentarim Tactics,Тактика Жентарима,General,Level 4+; Zhentarim Ruffian,N,FRHoF,N,N,Y,+1 Dex/Cha; immediate retaliation when allies are hit.,3
+Boon of Bloodshed,Дар кровопролития,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 ability; benefits when enemies drop to 0 HP.,3
+Boon of Bountiful Health,Дар изобильного здоровья,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 ability; increased temporary HP and healing.,3
+Boon of Communication,Дар общения,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 Int/Wis/Cha; no disadvantage on social checks; understand speech.,3
+Boon of Desperate Resilience,Дар отчаянного упорства,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 Str/Con; resist all damage while bloodied.,3
+Boon of Exquisite Radiance,Дар совершенного излучения,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 ability; slain creatures cannot rise as undead; radiant power.,3
+Boon of Fluid Forms,Дар изменчивых форм,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 Int/Wis/Cha; Magic action shapeshift into humanoid forms.,3
+Boon of Fortune's Favor,Дар благоволения судьбы,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 ability; reroll failed saves.,3
+Boon of Poison Mastery,Дар владения ядами,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 ability; immune to poison; potent toxins.,3
+Boon of Revelry,Дар безудержного веселья,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 Int/Wis/Cha; Otto's Irresistible Dance always prepared; revel effects.,3
+Boon of Terror,Дар устрашения,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 Cha; immune to fear; frighten foes broadly.,3
+Boon of the Bright Sun,Дар яркого солнца,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 Con/Wis/Cha; bonus action sunlight emanation harms foes.,3
+Boon of the Furious Storm,Дар неистовой бури,Epic Boon,Level 19+; Spellcasting or Pact Magic,N,FRHoF,N,N,N,"+1 Int/Wis/Cha; storm eye aura, lightning and thunder power.",3
+Boon of the Soul Drinker,Дар пьющего души,Epic Boon,Level 19+,N,FRHoF,N,N,N,+1 ability; cold/necrotic resistance; drain life on kills.,3
+Greater Aberrant Mark,Старшая аберрантная метка,General,Eberron campaign; Level 4+; Aberrant Dragonmark,N,EFA,N,N,Y,+1 Con; stronger aberrant resilience and magic.,3
+Greater Mark of Detection,Старшая метка обнаружения,General,Eberron campaign; Level 4+; Mark of Detection,N,EFA,N,N,Y,+1 ability; upgraded Detection mark powers.,3
+Greater Mark of Finding,Старшая метка поиска,General,Eberron campaign; Level 4+; Mark of Finding,N,EFA,N,N,Y,+1 ability; upgraded Finding mark powers.,3
+Greater Mark of Handling,Старшая метка обхождения,General,Eberron campaign; Level 4+; Mark of Handling,N,EFA,N,N,Y,+1 ability; upgraded Handling mark powers.,3
+Greater Mark of Healing,Старшая метка исцеления,General,Eberron campaign; Level 4+; Mark of Healing,N,EFA,N,N,Y,+1 ability; upgraded Healing mark powers.,3
+Greater Mark of Hospitality,Старшая метка гостеприимства,General,Eberron campaign; Level 4+; Mark of Hospitality,N,EFA,N,N,Y,+1 ability; upgraded Hospitality mark powers.,3
+Greater Mark of Making,Старшая метка создания,General,Eberron campaign; Level 4+; Mark of Making,N,EFA,N,N,Y,+1 ability; upgraded Making mark powers.,3
+Greater Mark of Passage,Старшая метка прохода,General,Eberron campaign; Level 4+; Mark of Passage,N,EFA,N,N,Y,+1 ability; upgraded Passage mark powers.,3
+Greater Mark of Scribing,Старшая метка письма,General,Eberron campaign; Level 4+; Mark of Scribing,N,EFA,N,N,Y,+1 ability; upgraded Scribing mark powers.,3
+Greater Mark of Sentinel,Старшая метка стража,General,Eberron campaign; Level 4+; Mark of Sentinel,N,EFA,N,N,Y,+1 ability; upgraded Sentinel mark powers.,3
+Greater Mark of Shadow,Старшая метка тени,General,Eberron campaign; Level 4+; Mark of Shadow,N,EFA,N,N,Y,+1 ability; upgraded Shadow mark powers.,3
+Greater Mark of Storm,Старшая метка бури,General,Eberron campaign; Level 4+; Mark of Storm,N,EFA,N,N,Y,+1 ability; upgraded Storm mark powers.,3
+Greater Mark of Warding,Старшая метка охранения,General,Eberron campaign; Level 4+; Mark of Warding,N,EFA,N,N,Y,+1 ability; upgraded Warding mark powers.,3
+Potent Dragonmark,Могущественная драконья метка,General,Eberron campaign; Level 4+; any Dragonmark feat,N,EFA,N,N,Y,+1 to mark casting stat; stronger dragonmark spells.,3
+Boon of Siberys,Дар Сибериса,Epic Boon,Eberron campaign; Level 19+,N,EFA,N,N,Y,+1 ability; learn a high-level spell as aberrant magic.,3
+Aberrant Dragonmark,Аберрантная метка,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,"Aberrant mark: reaction boost to failed Con saves, minor spells.",3
+Mark of Detection,Метка обнаружения,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Investigation/Insight; detection spells.,3
+Mark of Finding,Метка поиска,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Perception/Survival; tracking spells.,3
+Mark of Handling,Метка обхождения,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Nature/Animal Handling; beast spells.,3
+Mark of Healing,Метка исцеления,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Medicine/herbalism; healing spells.,3
+Mark of Hospitality,Метка гостеприимства,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Persuasion/cooking; hospitality spells.,3
+Mark of Making,Метка создания,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Arcana/artisan tools; crafting spells.,3
+Mark of Passage,Метка прохода,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,+5 speed; bonus d4 on Athletics/vehicles; travel spells.,3
+Mark of Scribing,Метка письма,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on History/calligraphy; communication spells.,3
+Mark of Sentinel,Метка стража,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Insight/Perception; protective spells.,3
+Mark of Shadow,Метка тени,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Stealth/Performance; illusion spells.,3
+Mark of Storm,Метка бури,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Acrobatics/navigation; wind and storm spells.,3
+Mark of Warding,Метка охранения,Dragonmark,Eberron campaign; no other Dragonmark,N,EFA,N,N,Y,Bonus d4 on Investigation/thieves' tools; warding spells.,3
+Sharp Eye,Остроглазый,Origin,,N,RHTW,N,N,N,Advantage on checks during Study or Search actions (limited uses).,3
+Survivor,Выживший,Origin,,N,RHTW,N,N,N,Reroll low initiative rolls; survival-oriented benefits.,3
+Aberrant Anatomy,Аберрантная анатомия,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,Dark Gift: warped body grants unusual traits with a drawback.,3
+Echoing Soul,Эхо прошлых жизней,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,"Dark Gift: two skill proficiencies from a past life, with a cost.",3
+Gathered Whispers,Сонм голосов,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,Dark Gift: whispering spirits grant divination magic.,3
+Living Shadow,Живая тень,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,Dark Gift: your shadow acts on its own; shadow magic.,3
+Mist Walker,Ходок Туманов,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,"Dark Gift: move through the Mists, but they hunt you.",3
+Second Skin,Волк среди овец,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,Dark Gift: alternate monstrous form.,3
+Symbiotic Being,Симбионт,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,Dark Gift: a second creature lives inside you and helps.,3
+Touch of Death,Касание смерти,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,Dark Gift: deadly touch spell and necrotic power.,3
+Watchers,Наблюдаемый,Dark Gift,Ravenloft campaign,N,RHTW,N,N,N,Dark Gift: see through vermin eyes.,3
+Tireless Reveler,Неустанный гуляка,Origin,,N,ABH,N,N,N,Gain Heroic Inspiration when nearby ally spends theirs.,3
+Vampire Hunter,Охотник на вампиров,Origin,,N,ABH,N,N,N,Advantage escaping restraints; reaction to reduce necrotic damage.,3
+Vampire's Plaything,Игрушка вампира,Origin,,N,ABH,N,N,N,Brew a healing potion or antitoxin after long rest.,3
+Bloodlust,Жажда крови,General,Level 4+,N,ABH,N,N,N,+1 Str/Dex/Con; better Hit Die healing; bloodlust benefits.,3
+Bomber,Бомбометатель,General,Level 4+,N,ABH,N,N,N,+1 Dex; throw flasks/vials as part of Attack with better accuracy.,3
+Cloying Mists,Ползучий туман,General,Level 4+,N,ABH,N,N,N,+1 Int/Wis/Cha; Fog Cloud always prepared; mist tricks.,3
+Delicious Pain,Сладкая боль,General,Level 4+,N,ABH,N,N,N,+1 ability; reaction after physical damage to toughen up.,3
+Light Bringer,Несущий свет,General,Level 4+,N,ABH,N,N,N,+1 Int/Wis/Cha; Light cantrip; radiant sacred magic.,3
+Love Bites,Укус любви,General,Level 4+,N,ABH,N,N,N,+1 ability; melee damage lets you drain a bit of life.,3
+Putrefy,Гниение,General,Level 4+,N,ABH,N,N,N,+1 ability; boost necrotic damage rolls.,3
+Rebuke,Осуждение,General,Level 4+,N,ABH,N,N,N,+1 ability; boost radiant damage rolls.,3
+Treacherous Allure,Обманчивая привлекательность,General,Level 4+,N,ABH,N,N,N,+1 Int/Wis/Cha; Charm Person always prepared; charming presence.,3
+Vampire Touched,Затронутый вампиром,General,Level 4+,N,ABH,N,N,N,+1 Int/Wis/Cha; gain vampiric illusion/necromancy spells.,3
+Boon of Blazing Dawn,Дар опаляющего рассвета,Epic Boon,Level 19+,N,ABH,N,N,N,+1 ability; immune to radiant; searing sunlight attacks.,3
+Boon of Looming Shadows,Дар движущихся теней,Epic Boon,Level 19+,N,ABH,N,N,N,+1 ability; extended reach with shadows on Attack action.,3
+Boon of Misty Escape,Дар туманного побега,Epic Boon,Level 19+,N,ABH,N,N,N,+1 Int/Wis/Cha; turn to mist instead of dropping to 0 HP.,3
+Child of the Sun,Дитя солнца,Origin,,N,LFL,N,N,N,Allies near you resist blindness; Faerie Fire spell.,3
+Shadowmoor Hexer,Проклинатель Шэдоумура,Origin,,N,LFL,N,N,Y,Hex always prepared; free casting once per long rest.,3
+Arcane Artist,Мистический артист,Origin,,N,AU,N,N,N,Minor Illusion cantrip; inspiring artistic magic.,3
+Arcane Eloquence,Колдовское красноречие,Origin,,N,AU,N,N,N,Vicious Mockery cantrip; persuasive speaker benefits.,3
+Arcane Infiltrator,Мистический лазутчик,Origin,,N,AU,N,N,N,Friends cantrip; distraction tricks.,3
+Arcane Omens,Мистические предвестия,Origin,,N,AU,N,N,N,Guidance cantrip; favorable omens.,3
+Arcane Overload,Магическая перегрузка,Origin,,N,AU,N,N,N,Fire Bolt cantrip; surge of power.,3
+Arcane Safeguard,Магический заслон,Origin,,N,AU,N,N,N,Resistance cantrip; protective casting.,3
+Arcane Undertaker,Колдовской могильщик,Origin,,N,AU,N,N,N,Necromancy cantrip from Wizard or Cleric list; grave-tending tricks.,3
+Familiar Friend,Друг-фамильяр,Origin,,N,AU,N,N,N,Find Familiar always prepared; free casting.,3
+Portal Jumper,Портальный прыгун,Origin,,N,AU,N,N,N,"Resistance to necrotic, psychic or radiant; short portal hops.",3
+Transmuted Anatomy,Преобразованная анатомия,Origin,,N,AU,N,N,N,+5 speed; advantage vs shape-changing effects.,3
+Abjuration Adept,Адепт Ограждения,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra abjuration spells and school perk.,3
+Conjuration Adept,Адепт Призыва,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra conjuration spells and school perk.,3
+Divination Adept,Адепт Прорицания,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra divination spells and school perk.,3
+Elemental Familiar,Стихийный фамильяр,General,Level 4+; Familiar Friend,N,AU,N,N,N,+1 ability; infuse familiar with elemental energy.,3
+Enchantment Adept,Адепт Очарования,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra enchantment spells and school perk.,3
+Evocation Adept,Адепт Воплощения,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra evocation spells and school perk.,3
+Illusion Adept,Адепт Иллюзии,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra illusion spells and school perk.,3
+Magic Connoisseur,Сведущий в магии,General,Level 4+; Magic Initiate,N,AU,N,N,N,+1 Int/Wis/Cha; extra 1st-level spells from several lists.,3
+Necromancy Adept,Адепт Некромантии,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra necromancy spells and school perk.,3
+Otherworldly Familiar,Потусторонний фамильяр,General,Level 4+; Familiar Friend,N,AU,N,N,N,+1 ability; summon familiar in otherworldly forms.,3
+Soothing Familiar,Благодатный фамильяр,General,Level 4+; Familiar Friend,N,AU,N,N,N,+1 ability; familiar emits healing emanation.,3
+Spell Resistant,Сопротивление заклинаниям,General,Level 4+,N,AU,N,N,N,+1 Dex/Con; resistance to a chosen spell damage type.,3
+Spell Subterfuge,Хитрый заклинатель,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; conceal your spellcasting.,3
+Transmutation Adept,Адепт Преобразования,General,Level 4+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; extra transmutation spells and school perk.,3
+Warlike Familiar,Воинственный фамильяр,General,Level 4+; Familiar Friend,N,AU,N,N,N,+1 ability; Battle Familiar always prepared.,3
+Arcane Warrior,Воин-маг,Fighting Style,Fighting Style feature,N,AU,N,N,N,Two Wizard cantrips; spellcasting for warriors.,3
+Boon of Erupting Spellpower,Дар заклинательной мощи,Epic Boon,Level 19+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; overcharge spells for extra effect.,3
+Boon of Magic School Mastery,Дар мастерства школы магии,Epic Boon,Level 19+; Spellcasting or Pact Magic,N,AU,N,N,N,+1 Int/Wis/Cha; mastery of one school of magic.,3
+Boon of the Iron Mind,Дар железного разума,Epic Boon,Level 19+,N,AU,N,N,N,+1 ability; concentration is very hard to break.,3
+Arathi Heritage,Наследие арати,Origin,Warcraft campaign; Human species,N,WOW,N,N,Y,Fey-descended human; advantage vs charm and fey magic.,3
+Child of the Sea,Дитя моря,Origin,Warcraft campaign; Human species,N,WOW,N,N,Y,Swim speed and long breath holding.,3
+Will to Survive,Воля к жизни,Origin,Warcraft campaign; Human species,N,WOW,N,N,Y,Act while incapacitated but conscious.,3
+Clearcasting,Ясность мысли,General,Level 4+,N,WOW,N,N,N,+1 Int; spell crit lets you cast again as reaction.,3
+Elusive Brawler,Вёрткий задира,General,Level 4+; Dex and Wis 13+,N,WOW,N,N,N,+1 Dex/Wis; reaction dodge reduces damage.,3
+Enveloping Mist,Окутывающий туман,General,Level 4+; Dex and Wis 13+,N,WOW,N,N,N,+1 Dex/Wis; mist healing tied to spells and features.,3
+Fingers of Frost,Ледяные пальцы,General,Level 4+,N,WOW,N,N,N,+1 Int; cold spells ignore resistance; frostbite effects.,3
+Fists of Fury,Неистовые кулаки,General,Level 4+; Dex and Wis 13+,N,WOW,N,N,N,+1 Dex/Wis; stronger unarmed/monk weapon damage.,3
+Hot Streak,Путь огня,General,Level 4+,N,WOW,N,N,N,+1 Int; fire spells ignore resistance; ignition effects.,3
+Inscription Adept,Адепт начертания,General,"Level 4+; calligrapher's, cartographer's or painter's tools",N,WOW,N,N,N,Symbol magic using artist tools.,3
+Stagger and Sway,Пошатывание,General,Level 4+; Dex and Wis 13+,N,WOW,N,N,N,+1 Dex/Wis; stagger part of damage over time.,3

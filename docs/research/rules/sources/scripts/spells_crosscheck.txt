@@ -1,0 +1,8 @@
+SRD markdown spells parsed: 339
+[SRD internal] Flaming Sphere: list Druid says L2 Evocation, desc says L2 Conjuration
+[SRD internal] Flaming Sphere: list Sorcerer says L2 Evocation, desc says L2 Conjuration
+[SRD internal] Flaming Sphere: list Wizard says L2 Evocation, desc says L2 Conjuration
+[SRD internal] Mind Spike: header classes ['Sorcerer', 'Warlock', 'Wizard'] vs class spell lists ['Warlock', 'Wizard']
+[SRD internal] Phantasmal Force: header classes ['Bard', 'Sorcerer', 'Wizard'] vs class spell lists []
+5e-bits spells: 339
+Open5e srd-2024 spells: 339

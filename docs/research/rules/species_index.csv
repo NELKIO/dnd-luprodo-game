@@ -1,0 +1,42 @@
+name_en,name_ru,source,in_srd,in_bg3,size,speed,creature_type,lineages_subchoices,key_traits_summary,name_has_pi_risk
+Aasimar,Аасимар,XPHB,N,N,Medium or Small,30,Humanoid,"Celestial Revelation form chosen per use (wings, radiance, dread)","Radiant/necrotic resistance, darkvision, healing touch, light cantrip, transformation at level 3.",N
+Boggart,Боггарт,LFL,N,N,Small,30,Humanoid,,"Goblinoid fey-kin; darkvision, fey ancestry, bonus damage vs larger foes, bonus-action disengage/hide.",N
+Changeling,Ченжлинг,EFA,N,N,Medium or Small,30,Fey,,Fey; shape-shift appearance at will; social skill proficiencies.,N
+Dhampir,Дампир,RHTW;ABH,N,N,Medium or Small,35,Humanoid,,"Speed 35, spider climb, darkvision, vampiric bite that heals or empowers, undeath traces.",N
+Dragonborn,Драконорождённый,XPHB,Y,Y-2014,Medium,30,Humanoid,Draconic ancestry: 10 dragon colors/metals set damage type,"Breath weapon replaces an attack, damage resistance, darkvision, flight at level 5.",N
+Dwarf,Дварф,XPHB,Y,Y-2014,Medium,30,Humanoid,,"Darkvision 120, poison resistance, extra HP per level, tremorsense via stonecunning.",N
+Elf,Эльф,XPHB,Y,Y-2014,Medium,30,Humanoid,"Lineage: Drow, High Elf, Wood Elf","Darkvision, fey ancestry vs charm, keen senses skill, trance rest, lineage spells.",N
+Faerie,Феери,LFL,N,N,Small,30,Fey,,Small fey; Druidcraft and fey spells; flying speed.,N
+Flamekin,Огневик,LFL,N,N,Medium or Small,30,Humanoid,,"Living-fire humanoid; darkvision, fire resistance, fiery reach and spells.",Y
+Gnome,Гном,XPHB,Y,Y-2014,Small,30,Humanoid,"Lineage: Forest Gnome, Rock Gnome","Darkvision, advantage on Int/Wis/Cha saves, lineage magic.",N
+Goliath,Голиаф,XPHB,Y,N,Medium,35,Humanoid,"Giant ancestry: cloud, fire, frost, hill, stone, storm","Giant-ancestry boon per rest, Large form at level 5, powerful build.",N
+Halfling,Полурослик,XPHB,Y,Y-2014,Small,30,Humanoid,,"Brave vs fear, move through larger creatures, reroll 1s (luck), easy hiding.",N
+Hexblood,Ведьмовская кровь,RHTW,N,N,Medium or Small,30,Fey,,"Fey; darkvision, eerie token for remote messages/sight, hex magic spells.",N
+Human,Человек,XPHB,Y,Y-2014,Medium or Small,30,Humanoid,,"Heroic Inspiration on long rest, extra skill, bonus origin feat.",N
+Kalashtar,Калаштар,EFA,N,N,Medium,30,Aberration,,"Aberration-touched psychic; mental save advantage, telepathic link, psychic resistance.",Y
+Khoravar,Кхоравар,EFA,N,N,Medium or Small,30,Humanoid,,"Half-elf analogue; darkvision, fey ancestry, fey gift, skill versatility.",Y
+Kithkin,Свояк,LFL,N,N,Medium or Small,30,Humanoid,,"Halfling-like community folk; brave, nimble, lucky, stealthy, darkvision.",Y
+Lorwyn Changeling,Пересад Лорвина,LFL,N,N,Medium or Small,30,Fey,,"Fey shapeshifter; darkvision, change self, imitation and odd movement.",Y
+Lupin,Волколак,RHTW,N,N,Medium or Small,30,Humanoid,,"Wolfish humanoid; darkvision, pouncing attack, howl, keen instincts.",N
+Orc,Орк,XPHB,Y,N,Medium,30,Humanoid,,"Bonus-action dash with temp HP, darkvision 120, drop to 1 HP instead of 0 once per rest.",N
+Reborn,Возрождённый,RHTW,N,N,Medium or Small,30,Humanoid,,"Returned from death; death-save edge, no need to eat/breathe, past-life skill knowledge.",N
+Rimekin,Измороз,LFL,N,N,Medium or Small,30,Humanoid,,"Cold-touched folk; darkvision, cold resistance, cold-fire magic.",Y
+Shifter,Шифтер,EFA,N,N,Medium or Small,30,Humanoid,"Shifting type: Beasthide, Longtooth, Swiftstride, Wildhunt","Darkvision, bestial skill, temporary bestial shift with temp HP and type perk.",N
+Tiefling,Тифлинг,XPHB,Y,Y-2014,Medium or Small,30,Humanoid,"Fiendish legacy: Abyssal, Chthonic, Infernal","Darkvision, legacy resistance and spells, Thaumaturgy.",N
+Warforged,Кованый,EFA,N,N,Medium or Small,30,Construct,,"Construct-like; poison resistance, integrated armor AC bonus, no sleep, tireless.",Y
+Dracthyr,Драктир,WOW,N,N,Medium,30,Humanoid,,"Dragon-humanoid; natural weapons, gliding wings, visage form, later flight.",Y
+Draenei,Дреней,WOW,N,N,Medium,30,Humanoid,"Eredar legacy: Draenei, Krokul, Lightforged, Man'ari","Darkvision, heroic presence, legacy-specific magic.",Y
+Dwarf (WoW),Дварф,WOW,N,N,Medium,30,Humanoid,,WoW variant of dwarf; darkvision 120 and dwarven resilience.,Y
+Earthen,Земельник,WOW,N,N,Medium,30,Humanoid,,"Stone-born; darkvision 120, azerite surge, resilient, eat minerals.",Y
+Elf (WoW),Эльф,WOW,N,N,Medium,30,Humanoid,Elven lineage (WoW variants),"WoW variant of elf; darkvision, fey ancestry, keen senses, trance.",Y
+Forsaken,Отрёкшийся,WOW,N,N,Medium or Small,30,Undead,,"Undead creature type; darkvision, deathly endurance, grave touch, strong will.",Y
+Gnome (WoW),Гном,WOW,N,N,Small,30,Humanoid,Gnomish lineage incl. mechagnome option,"Darkvision, gnomish cunning; mechanical body options.",Y
+Goblin,Гоблин,WOW,N,N,Small,30,Humanoid,,"Darkvision, fey ancestry, bonus damage vs larger foes, nimble escape.",Y
+Haranir,Харанир,WOW,N,N,Medium,30,Humanoid,,Darkvision 120; world-tree gift and haranir magic.,Y
+Human (WoW),Человек,WOW,N,N,Medium or Small,30,Humanoid,"Origin feats: Arathi Heritage, Child of the Sea, Will to Survive","WoW variant of human; resourceful, skillful, versatile.",Y
+Orc (WoW),Орк,WOW,N,N,Medium,30,Humanoid,,"WoW variant of orc; adrenaline rush, darkvision, relentless endurance.",Y
+Pandaren,Пандарен,WOW,N,N,Medium,30,Humanoid,,"Darkvision, bouncy fall damage reduction, inner peace, stunning palm.",Y
+Tauren,Таурен,WOW,N,N,Medium,30,Humanoid,Tauren lineage,"Horn attacks, goring rush and hammering horns.",Y
+Troll,Тролль,WOW,N,N,Medium,30,Humanoid,Troll lineage,"Darkvision, frenzy when bloodied, regenerative healing.",Y
+Vulpera,Вульпера,WOW,N,N,Small,30,Humanoid,,"Small fox-folk; darkvision, fire resistance, keen nose, nimbleness.",Y
+Worgen,Ворген,WOW,N,N,Medium,30,Humanoid,,"Darkvision, dark flight speed burst, reactive move, necrotic resistance, wolf shift.",Y

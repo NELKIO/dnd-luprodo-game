@@ -1,0 +1,87 @@
+class_en,class_ru,subclass_en,subclass_ru,source,in_srd,in_bg3,name_has_pi_risk,level_gained,role_tags,key_features_summary,bg3_priority
+Artificer,Артефактор,Alchemist,Алхимик,EFA,N,N,N,3,support;healer,Brews random or chosen elixirs; boosts healing and acid/fire/poison spells.,3
+Artificer,Артефактор,Armorer,Бронник,EFA,N,N,N,3,tank;striker,Arcane power armor with guardian or infiltrator model; integrated weapons.,3
+Artificer,Артефактор,Artillerist,Артиллерист,EFA,N,N,N,3,striker;control,Summons an eldritch cannon turret; empowered arcane firearm blasts.,3
+Artificer,Артефактор,Battle Smith,Боевой кузнец,EFA,N,N,N,3,tank;striker;summoner,Steel Defender construct companion; Int-based weapon attacks; jolts heal or harm.,3
+Artificer,Артефактор,Cartographer,Картограф,EFA,N,N,N,3,support;utility,Magic maps mark allies and foes; teleport-style positioning and precision.,3
+Artificer,Артефактор,Reanimator,Реаниматор,RHTW,N,N,N,3,summoner;support,Builds a reanimated corpse companion with grafted modifications.,3
+Barbarian,Варвар,Path of the Berserker,Путь берсерка,XPHB,Y,Y-2014,N,3,striker,Frenzy adds damage while raging; immunity to charm/fear; retaliation.,1
+Barbarian,Варвар,Path of the Wild Heart,Путь дикого сердца,XPHB,N,Y-2014,N,3,tank;striker;utility,"Choose animal aspects each rage (bear resist, eagle mobility, wolf pack). (BG3 name: Wildheart)",1
+Barbarian,Варвар,Path of the World Tree,Путь Мирового древа,XPHB,N,N,N,3,tank;control,Rage grants temp HP to allies; root pulls and teleports via tree branches.,2
+Barbarian,Варвар,Path of the Zealot,Путь фанатика,XPHB,N,N,N,3,striker;tank,Divine damage on hits; free revival; cheats death while raging.,2
+Barbarian,Варвар,Path of the Elements,Путь стихий,WOW,N,N,Y,3,striker;control,WoW shaman-style: elemental rage effects and elemental bond.,3
+Barbarian,Варвар,Path of the Spirit Guardian,Путь духовного хранителя,WOW,N,N,Y,3,tank;support,WoW: ancestral spirits shield allies and strike foes.,3
+Bard,Бард,College of Dance,Коллегия танца,XPHB,N,N,N,3,skirmisher;support,Unarmored defense and dance-based unarmed strikes; initiative and movement for allies.,2
+Bard,Бард,College of Glamour,Коллегия очарования,XPHB,N,Y-2014,N,3,support;control,Mantle grants temp HP and free movement; Command casting; charm defense.,1
+Bard,Бард,College of Lore,Коллегия знаний,XPHB,Y,Y-2014,N,3,support;control;utility,Extra skills; Cutting Words reduce enemy rolls; spells from any list.,1
+Bard,Бард,College of Valor,Коллегия доблести,XPHB,N,Y-2014,N,3,striker;support,Martial training and Extra Attack; inspiration adds to damage or AC. (BG3 name: Valour),1
+Bard,Бард,College of the Moon,Коллегия луны,FRHoF,N,N,N,3,support;healer,Moon-themed druidic magic; moonlight blessing heals and protects.,3
+Bard,Бард,College of Spirits,Коллегия духов,RHTW,N,N,N,3,support;utility,Channels spirits via focus; random spirit tale effects.,3
+Cleric,Жрец,Life Domain,Домен жизни,XPHB,Y,Y-2014,N,3,healer,Healing spells heal more; Preserve Life channel; heals self while healing others.,1
+Cleric,Жрец,Light Domain,Домен света,XPHB,N,Y-2014,N,3,striker;control,Warding Flare imposes disadvantage; Radiance of the Dawn area damage.,1
+Cleric,Жрец,Trickery Domain,Домен обмана,XPHB,N,Y-2014,N,3,support;control,Grant stealth advantage; illusory duplicate to cast through and flank.,1
+Cleric,Жрец,War Domain,Домен войны,XPHB,N,Y-2014,N,3,striker;support,Extra attacks via War Priest; guided strike bonus; martial divine powers.,1
+Cleric,Жрец,Knowledge Domain,Домен знаний,FRHoF,N,Y-2014,N,3,utility;control,Skill expertise and telepathic insight; mind magic and foresight.,1
+Cleric,Жрец,Grave Domain,Домен упокоения,RHTW,N,N,N,3,healer;support,Max healing for downed allies; mark targets for vulnerability; spare dying.,3
+Cleric,Жрец,Arcana Domain,Домен магии,AU,N,N,N,3,caster;utility,Wizard spells for a cleric; modify and dispel magic.,3
+Cleric,Жрец,Discipline Domain,Домен послушания,WOW,N,N,Y,3,support;healer,WoW priest: atonement heals via damage; protective barriers.,3
+Cleric,Жрец,Shadow Domain,Домен тьмы,WOW,N,N,Y,3,striker;caster,"WoW priest: shadowform, damage over time and self-healing.",3
+Death Knight (WoW class),Рыцарь смерти,Blood (Death Knight specialization),Кровь,WOW,N,N,Y,,tank,WoW Death Knight specialization; blood/self-healing tank theme (details unverified).,3
+Death Knight (WoW class),Рыцарь смерти,Frost (Death Knight specialization),Лёд,WOW,N,N,Y,,striker,WoW Death Knight specialization; frost weapon damage theme (details unverified).,3
+Death Knight (WoW class),Рыцарь смерти,Unholy (Death Knight specialization),Нечестивость,WOW,N,N,Y,,striker;summoner,WoW Death Knight specialization; disease and undead minions theme (details unverified).,3
+Druid,Друид,Circle of the Land,Круг земли,XPHB,Y,Y-2014,N,3,caster,Terrain-based circle spells; recovers slots; nature's ward.,1
+Druid,Друид,Circle of the Moon,Круг луны,XPHB,N,Y-2014,N,3,tank;striker,Stronger Wild Shape forms; moonlight teleport step.,1
+Druid,Друид,Circle of the Sea,Круг моря,XPHB,N,N,N,3,control;caster,Wrath of the Sea aura pushes and damages; storm mobility.,2
+Druid,Друид,Circle of the Stars,Круг звёзд,XPHB,N,Y-2014,N,3,caster;support;healer,"Starry Form (archer, chalice, dragon); cosmic omens alter rolls.",1
+Fighter,Воин,Battle Master,Мастер боя,XPHB,N,Y-2014,N,3,striker;control;support,"Superiority dice fuel maneuvers (trip, disarm, rally).",1
+Fighter,Воин,Champion,Чемпион,XPHB,Y,Y-2014,N,3,striker,Expanded crit range; extra fighting style; regeneration when bloodied.,1
+Fighter,Воин,Eldritch Knight,Мистический рыцарь,XPHB,N,Y-2014,N,3,striker;tank;caster,"Wizard spellcasting, bonded weapons, attack-plus-cantrip.",1
+Fighter,Воин,Psi Warrior,Пси-воин,XPHB,N,N,N,3,striker;tank;utility,"Psionic dice for protective fields, telekinetic shoves and flight.",2
+Fighter,Воин,Banneret,Баннерет,FRHoF,N,N,N,3,support;tank,"Leader fighter: share Second Wind, team tactics, rally on surge. (FRHoF; formerly Purple Dragon Knight)",3
+Fighter,Воин,Arcane Archer,Чародейный стрелок,AU,N,Y-2014,N,3,striker;control,Magic arrow shots with rider effects; curving shots.,1
+Monk,Монах,Warrior of Mercy,Воин милосердия,XPHB,N,N,N,3,healer;striker,Strikes heal allies or harm/poison foes; revive dead.,2
+Monk,Монах,Warrior of Shadow,Воин тени,XPHB,N,Y-2014,N,3,skirmisher;utility,Darkness and shadow teleports; invisibility in dim light.,1
+Monk,Монах,Warrior of the Elements,Воин cтихий,XPHB,N,Y-2014,N,3,striker;control,Elemental reach and damage on strikes; elemental bursts. (BG3 name: Way of the Four Elements),1
+Monk,Монах,Warrior of the Open Hand,Воин открытой ладони,XPHB,Y,Y-2014,N,3,striker;control,"Flurry hits push, topple or deny reactions; self-heal; Quivering Palm.",1
+Monk,Монах,Warrior of the Mystic Arts,Мистический воин,AU,N,N,N,3,caster;striker,Monk with spellcasting and a mystic fighting style.,3
+Monk,Монах,Warrior of Mystic Brews,Воин таинственных отваров,WOW,N,N,Y,3,tank;striker,"WoW brewmaster: drunken technique, brews and stagger defense. (WoW; cf. BG3 Drunken Master)",3
+Paladin,Паладин,Oath of Devotion,Клятва преданности,XPHB,Y,Y-2014,N,3,tank;support,Sacred Weapon adds Cha to attacks; anti-charm aura.,1
+Paladin,Паладин,Oath of Glory,Клятва славы,XPHB,N,N,N,3,striker;support,Inspiring Smite temp HP; athletic prowess; speed aura.,2
+Paladin,Паладин,Oath of Vengeance,Клятва возмездия,XPHB,N,Y-2014,N,3,striker,Vow of Enmity advantage; relentless pursuit; avenging angel form.,1
+Paladin,Паладин,Oath of the Ancients,Клятва древних,XPHB,N,Y-2014,N,3,tank;control,Nature's Wrath restrains; aura of spell damage resistance.,1
+Paladin,Паладин,Oath of the Noble Genies,Клятва благородных гениев,FRHoF,N,N,N,3,striker;support,Elemental smites and genie splendor; elemental shielding aura.,3
+Paladin,Паладин,Oath of the Holy,Клятва света,WOW,N,N,Y,3,healer;support,WoW holy paladin: beacon of light and healing auras.,3
+Ranger,Следопыт,Beast Master,Повелитель зверей,XPHB,N,Y-2014,N,3,summoner;striker,Primal beast companion acts on your bonus action.,1
+Ranger,Следопыт,Fey Wanderer,Странник фей,XPHB,N,N,N,3,striker;face,Psychic damage rider; social glamour; fey summons and teleport.,2
+Ranger,Следопыт,Gloom Stalker,Сумрачный охотник,XPHB,N,Y-2014,N,3,striker;skirmisher,Ambush first turn; invisible to darkvision; extra attacks.,1
+Ranger,Следопыт,Hunter,Охотник,XPHB,Y,Y-2014,N,3,striker,Hunter's Prey extra damage; defensive tactics vs groups.,1
+Ranger,Следопыт,Winter Walker,Зимний ходок,FRHoF,N,N,N,3,striker;control,"Frost-themed hunter: rime marks, cold retribution.",3
+Ranger,Следопыт,Hollow Warden,Страж пустошей,RHTW,N,N,N,3,striker;tank,Wild wrath and hungering might; nature turned violent.,3
+Rogue,Плут,Arcane Trickster,Мистический ловкач,XPHB,N,Y-2014,N,3,striker;caster;utility,Wizard illusion/enchantment spells; invisible mage hand tricks.,1
+Rogue,Плут,Assassin,Убийца,XPHB,N,Y-2014,N,3,striker,Advantage and big damage against creatures that haven't acted.,1
+Rogue,Плут,Soulknife,Клинок душ,XPHB,N,N,N,3,striker;utility,Psychic blades; telepathy; psionic dice boost checks.,2
+Rogue,Плут,Thief,Вор,XPHB,Y,Y-2014,N,3,skirmisher;utility,Fast hands bonus actions; climbing; use magic devices.,1
+Rogue,Плут,Scion of the Three,Наследник троицы,FRHoF,N,N,Y,3,striker;control,Dread allegiance to evil deities: fear and malevolent aura.,3
+Rogue,Плут,Phantom,Фантом,RHTW,N,N,N,3,striker;utility,"Ghostly damage, soul trinkets, death-touched skills.",3
+Rogue,Плут,Swashbuckler,Бретёр,WOW,N,Y-2014,Y,3,skirmisher;striker,Fancy footwork evades melee; Sneak Attack in duels; panache charm. (Printed in WoW book (2024 update)),1
+Sorcerer,Чародей,Aberrant Sorcery,Аберрантное чародейство,XPHB,N,N,N,3,caster;control,"Psionic spells, telepathy, psychic defenses and warping.",2
+Sorcerer,Чародей,Clockwork Sorcery,Заводное чародейство,XPHB,N,N,N,3,support;control,Cancel advantage/disadvantage; protective ward; order trance.,2
+Sorcerer,Чародей,Draconic Sorcery,Драконье чародейство,XPHB,Y,Y-2014,N,3,caster;striker,"Natural armor, elemental affinity damage, wings, dragon companion. (BG3 name: Draconic Bloodline)",1
+Sorcerer,Чародей,Wild Magic Sorcery,Чародейство дикой магии,XPHB,N,Y-2014,N,3,caster;striker,Random wild magic surges; Tides of Chaos advantage; bend luck.,1
+Sorcerer,Чародей,Spellfire Sorcery,Чародейство чаропламени,FRHoF,N,N,Y,3,caster;healer,Spellfire bursts heal or damage; absorb spells.,3
+Sorcerer,Чародей,Shadow Sorcery,Теневое чародейство,RHTW,N,Y-2014,N,3,caster;skirmisher,"Shadow power: hound of ill omen, shadow walk, darkness sight. (BG3 analog: Shadow Magic)",1
+Warlock,Колдун,Archfey Patron,Архифея,XPHB,N,Y-2014,N,3,control;skirmisher,Fey teleport steps; charm and fear defenses.,1
+Warlock,Колдун,Celestial Patron,Небожитель,XPHB,N,N,N,3,healer;striker,Healing light dice pool; radiant soul damage.,2
+Warlock,Колдун,Fiend Patron,Исчадие,XPHB,Y,Y-2014,N,3,striker;tank,Temp HP on kills; luck boost; resistance; hurl through hell.,1
+Warlock,Колдун,Great Old One Patron,Великий древний,XPHB,N,Y-2014,N,3,control;caster,Telepathy; psychic spells; eldritch hex; thralls.,1
+Warlock,Колдун,Undead Patron,Нежить,RHTW,N,N,N,3,striker;tank,Form of Dread frightens foes; grave-touched necrotic damage.,3
+Warlock,Колдун,Vestige Patron,Предтеча,AU,N,N,N,3,summoner;support,Bonded vestige companion grants powers.,3
+Wizard,Волшебник,Abjurer,Оградитель,XPHB,N,Y-2014,N,3,tank;support,Arcane Ward absorbs damage; projected ward; spell breaking.,1
+Wizard,Волшебник,Diviner,Прорицатель,XPHB,N,Y-2014,N,3,support;control,Portent dice replace rolls; slot recovery from divination.,1
+Wizard,Волшебник,Evoker,Воплотитель,XPHB,Y,Y-2014,N,3,caster;striker,Sculpt spells around allies; potent cantrips; overchannel damage.,1
+Wizard,Волшебник,Illusionist,Иллюзионист,XPHB,N,Y-2014,N,3,control;utility,Improved illusions; phantasmal creatures; illusory self dodge.,1
+Wizard,Волшебник,Bladesinger,Певец клинка,FRHoF,N,Y-2014,N,3,striker;skirmisher,Bladesong adds Int to AC/concentration; extra attack with cantrip. (BG3 name: Bladesinging),1
+Wizard,Волшебник,Conjurer,Призыватель,AU,N,Y-2014,N,3,summoner;utility,Teleport transpositions; durable summons; focused conjuration.,1
+Wizard,Волшебник,Enchanter,Очарователь,AU,N,Y-2014,N,3,control;face,Hypnotic presence; split enchantments; alter memories.,1
+Wizard,Волшебник,Necromancer,Некромант,AU,N,Y-2014,N,3,summoner;caster,Stronger undead thralls; harvest life from kills.,1
+Wizard,Волшебник,Transmuter,Преобразователь,AU,N,Y-2014,N,3,support;utility,Transmuter's stone benefits; shape-shift; master transmutation.,1

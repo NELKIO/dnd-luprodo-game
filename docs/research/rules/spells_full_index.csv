@@ -1,0 +1,515 @@
+name_en,name_ru,srd_name,level,school,casting_time,ritual,concentration,classes,source,in_srd,in_bg3,name_has_pi_risk,summary,bg3_priority
+Acid Splash,Брызги кислоты,,0,Evocation,Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Burst of acid hits one or two adjacent creatures; Dex save, acid damage.",1
+Arcane Pulse,Волшебный импульс,,0,Evocation,Action,N,N,WoW:Mage,WOW,N,N,Y,Emanation of force damage around you.,3
+Blade Ward,Защита от оружия,,0,Abjuration,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,Y-2014,N,Concentration; attackers subtract 1d4 from attack rolls against you.,1
+Chill Touch,Леденящее прикосновение,,0,Necromancy,Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,"Melee spell attack, necrotic damage; target cannot regain HP briefly.",1
+Dancing Lights,Пляшущие огоньки,,0,Illusion,Action,N,Y,Artificer;Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Up to four movable floating lights; concentration.,1
+Druidcraft,Искусство друидов,,0,Transmutation,Action,N,N,Druid;WoW:Druid,XPHB,Y,N,N,"Minor nature tricks: weather sense, bloom flowers, small sensory effects.",2
+Eldritch Blast,Мистический заряд,,0,Evocation,Action,N,N,Warlock;WoW:Warlock,XPHB,Y,Y-2014,N,"Warlock beam: ranged spell attack, force damage; more beams at higher levels.",1
+Elementalism,Элементализм,,0,Transmutation,Action,N,N,Artificer;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,"Minor elemental tricks: gust, ember, mist, shaped earth or water.",2
+Fire Bolt,Огненный снаряд,,0,Evocation,Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Ranged spell attack, fire damage, ignites unattended flammable objects.",1
+Friends,Дружба,,0,Enchantment,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,Y-2014,N,Charm one creature briefly (Wis save); it knows afterwards.,1
+Guidance,Наставление,,0,Divination,Action,N,Y,Artificer;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,Ally adds 1d4 to ability checks of one chosen skill; concentration.,1
+Light,Свет,,0,Evocation,Action,N,N,Artificer;Bard;Cleric;Sorcerer;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Object sheds bright light like a torch for an hour.,1
+Mage Hand,Волшебная рука,,0,Conjuration,Action,N,N,Artificer;Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Spectral hand manipulates light objects at range.,1
+Mending,Починка,,0,Transmutation,1 minute,N,N,Artificer;Bard;Cleric;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Repairs a single break or tear in an object.,2
+Message,Сообщение,,0,Transmutation,Action,N,N,Artificer;Bard;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Whisper a message to a creature and receive its reply.,2
+Mind Sliver,Расщепление разума,,0,Enchantment,Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,N,N,N,Int save or psychic damage and -1d4 on its next save.,2
+Minor Illusion,Малая иллюзия,,0,Illusion,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Create a small illusory image or sound.,1
+Poison Spray,Ядовитые брызги,,0,Necromancy,Action,N,N,Artificer;Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,"Ranged spell attack, poison damage.",1
+Prestidigitation,Фокусы,,0,Transmutation,Action,N,N,Artificer;Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,"Assorted harmless magical tricks (clean, warm, flavor, mark).",2
+Produce Flame,Сотворение пламени,,0,Conjuration,Bonus Action,N,N,Druid;WoW:Druid,XPHB,Y,Y-2014,N,Handheld flame for light; can be hurled as a fire attack.,1
+Ray of Frost,Луч холода,,0,Evocation,Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Ranged spell attack, cold damage, reduces target speed.",1
+Resistance,Сопротивление,,0,Abjuration,Action,N,Y,Artificer;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,Ally reduces damage of one chosen type by 1d4; concentration.,1
+Sacred Flame,Священное пламя,,0,Evocation,Action,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Dex save or radiant damage; ignores cover.,1
+Shillelagh,Шилейла,,0,Transmutation,Bonus Action,N,N,Druid;WoW:Druid,XPHB,Y,Y-2014,N,Club or staff uses casting stat and bigger damage die.,1
+Shocking Grasp,Электрошок,,0,Evocation,Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Melee spell attack, lightning damage; target loses opportunity attacks.",1
+Sorcerous Burst,Чародейский выброс,,0,Evocation,Action,N,N,Sorcerer;WoW:Evoker,XPHB,Y,N,N,Ranged attack of chosen element; max damage dice explode for more.,2
+Spare the Dying,Уход за умирающим,,0,Necromancy,Action,N,N,Artificer;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,N,N,Stabilize a creature at 0 HP from range.,2
+Starry Wisp,Звёздный светлячок,,0,Evocation,Action,N,N,Bard;Druid;WoW:Druid,XPHB,Y,N,N,"Ranged attack, radiant damage; target cannot become invisible briefly.",2
+Thaumaturgy,Чудотворство,,0,Transmutation,Action,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,"Minor divine wonders: booming voice, tremors, flickering flames.",1
+Thorn Whip,Терновый кнут,,0,Transmutation,Action,N,N,Artificer;Druid;WoW:Druid,XPHB,N,Y-2014,N,"Melee spell attack with reach, piercing damage, pulls target closer.",1
+Thunderclap,Раскат грома,,0,Evocation,Action,N,N,Artificer;Bard;Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,N,N,All creatures adjacent to you make Con save or take thunder damage.,2
+Toll the Dead,Погребальный звон,,0,Necromancy,Action,N,N,Cleric;Warlock;Wizard;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,N,Y-2014,N,"Wis save or necrotic damage, larger die if target is wounded.",1
+True Strike,Меткий удар,,0,Divination,Action,N,N,Artificer;Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,"Weapon attack using spellcasting ability; can deal radiant, scales with level.",1
+Vicious Mockery,Злая насмешка,,0,Enchantment,Action,N,N,Bard,XPHB,Y,Y-2014,N,Wis save or psychic damage and disadvantage on next attack.,1
+Word of Radiance,Слово сияния,,0,Evocation,Action,N,N,Cleric;WoW:Priest,XPHB,N,N,N,Chosen creatures around you make Con save or take radiant damage.,2
+Wrath,Гнев,,0,Evocation,Action,N,N,WoW:Druid,WOW,N,N,Y,Ranged lightning orb attack; reduces target speed.,3
+Alarm,Сигнал тревоги,,1,Abjuration,1 minute,Y,N,Artificer;Ranger;Wizard;WoW:Demon Hunter;WoW:Hunter;WoW:Mage,XPHB,Y,N,N,Ward an area; alerts you mentally or audibly to intruders. Ritual.,2
+Animal Friendship,Дружба с животными,,1,Enchantment,Action,N,N,Bard;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Beast makes Wis save or becomes charmed by you.,1
+Armor of Agathys,Доспех Агатиса,,1,Abjuration,Bonus Action,N,N,Warlock;WoW:Warlock,XPHB,N,Y-2014,Y,Temporary HP; melee attackers take cold damage while it lasts.,1
+Arms of Hadar,Руки Хадара,,1,Conjuration,Action,N,N,Warlock;WoW:Warlock,XPHB,N,Y-2014,Y,Dark tendrils around you deal necrotic damage and stop reactions.,1
+Azure Strike,Лазурный удар,,1,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,Arcane-frost bolts hit one or two targets.,3
+Bane,Порча,,1,Enchantment,Action,N,Y,Bard;Cleric;Warlock;WoW:Priest;WoW:Warlock,XPHB,Y,Y-2014,N,Up to three creatures subtract 1d4 from attacks and saves; concentration.,1
+Bless,Благословение,,1,Enchantment,Action,N,Y,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Up to three allies add 1d4 to attacks and saves; concentration.,1
+Burning Hands,Огненные ладони,,1,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Cone of fire; Dex save for half.,1
+Chains of Ice,Ледяные оковы,,1,Evocation,Action,N,N,WoW:Death Knight,WOW,N,N,Y,Dex save or cold damage and halved speed.,3
+Charm Person,Очарование личности,,1,Enchantment,Action,N,N,Bard;Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Humanoid makes Wis save or is charmed for an hour.,1
+Chromatic Orb,Хроматический шар,,1,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Ranged attack with chosen damage type; can leap on doubles.,1
+Color Spray,Сверкающие брызги,,1,Illusion,Action,N,N,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Cone of light; creatures make Con save or are blinded.,1
+Command,Приказ,,1,Enchantment,Action,N,N,Bard;Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,One-word order; target makes Wis save or obeys on its turn.,1
+Compelled Duel,Вызов на дуэль,,1,Enchantment,Bonus Action,N,Y,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,Target must focus on you and has disadvantage attacking others.,1
+Comprehend Languages,Понимание языков,,1,Divination,Action,Y,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Understand any spoken or written language for an hour. Ritual.,2
+Consume Soul,Поглощение души,,1,Necromancy,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Con save or force damage; you gain temporary HP.,3
+Create or Destroy Water,Сотворение или уничтожение воды,,1,Transmutation,Action,N,N,Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,Create or destroy water in a container or area.,1
+Cure Wounds,Лечение ран,,1,Abjuration,Action,N,N,Artificer;Bard;Cleric;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Touch heals a creature by dice plus casting modifier.,1
+Death Grip,Хватка смерти,,1,Abjuration,Bonus Action,N,N,WoW:Death Knight,WOW,N,N,Y,Str save or target is pulled to you.,3
+Detect Evil and Good,Обнаружение добра и зла,,1,Divination,Action,N,Y,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,"Sense aberrations, celestials, fiends, undead and hallowed places nearby.",2
+Detect Magic,Обнаружение магии,,1,Divination,Action,Y,Y,Artificer;Bard;Cleric;Druid;Paladin;Ranger;Sorcerer;Warlock;Wizard;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage;WoW:Paladin;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Sense and locate magic nearby; concentration. Ritual.,2
+Detect Poison and Disease,Обнаружение болезней и ядов,,1,Divination,Action,Y,Y,Cleric;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,"Sense poisons, poisonous creatures and diseases nearby.",2
+Disguise Self,Маскировка,,1,Illusion,Action,N,N,Artificer;Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Illusory change of your appearance for an hour.,1
+Dissonant Whispers,Диссонирующий шёпот,,1,Enchantment,Action,N,N,Bard,XPHB,Y,Y-2014,N,Wis save or psychic damage and target must flee using reaction.,1
+Divine Favor,Божественное благоволение,,1,Transmutation,Bonus Action,N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,Y,Y-2014,N,Your weapon hits deal extra radiant damage for a minute.,1
+Divine Smite,Божественная кара,,1,Evocation,Bonus Action (trigger),N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,Y,N,N,"After a hit, add radiant damage; more versus fiends and undead.",2
+Ebon Might,Чёрная мощь,,1,Transmutation,Action,N,N,WoW:Evoker,WOW,N,N,Y,Black dragon power empowers allies in emanation.,3
+Ensnaring Strike,Опутывающий удар,,1,Conjuration,Bonus Action (trigger),N,Y,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,Y,Y-2014,N,"After a hit, thorny vines may restrain the target and pierce it each turn.",1
+Entangle,Опутывание,,1,Conjuration,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Grasping plants restrain creatures in an area; difficult terrain.,1
+Entropic Embrace,Единство с энтропией,,1,Necromancy,Reaction,N,N,WoW:Warlock,WOW,N,N,Y,Reaction: void shadows empower your attacks.,3
+Expeditious Retreat,Поспешное отступление,,1,Transmutation,Bonus Action,N,Y,Artificer;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Dash as a bonus action each turn; concentration.,1
+Faerie Fire,Огонь фей,,1,Evocation,Action,N,Y,Artificer;Bard;Druid;WoW:Druid,XPHB,Y,Y-2014,N,Outlines creatures in light; attacks against them have advantage.,1
+False Life,Псевдожизнь,,1,Necromancy,Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Gain temporary HP.,1
+Feather Fall,Падение пёрышком,,1,Transmutation,Reaction,N,N,Artificer;Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Reaction; up to five falling creatures descend slowly.,1
+Fel Rush,Рывок Скверны,,1,Transmutation,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,"Dash with +30 ft speed, no opportunity attacks, damaging passed foes.",3
+Find Familiar,Обретение фамильяра,,1,Conjuration,1 hour,Y,N,Wizard;WoW:Mage,XPHB,Y,Y-2014,N,Summon a spirit familiar in animal form that can deliver touch spells.,1
+Fog Cloud,Туманное облако,,1,Conjuration,Action,N,Y,Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage,XPHB,Y,Y-2014,N,Sphere of heavy fog that blocks vision.,1
+Freezing Trap,Замораживающая ловушка,,1,Evocation,Action,N,Y,WoW:Hunter,WOW,N,N,Y,Invisible trap freezes and restrains creatures nearby.,3
+Frost Nova,Кольцо льда,,1,Evocation,Action,N,N,WoW:Mage,WOW,N,N,Y,Frost emanation; Con save or cold damage and restrained.,3
+Goodberry,Добряника,,1,Conjuration,Action,N,N,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Ten magic berries each heal 1 HP and nourish.,1
+Grease,Намасливание,,1,Conjuration,Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Slippery area; creatures may fall prone.,1
+Guiding Bolt,Направляющий снаряд,,1,Evocation,Action,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,"Ranged attack, radiant damage; next attack against target has advantage.",1
+Hail of Thorns,Град шипов,,1,Conjuration,Bonus Action,N,N,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,N,Y-2014,N,"After a ranged hit, thorns burst and damage creatures around target.",1
+Healing Word,Лечащее слово,,1,Abjuration,Bonus Action,N,N,Bard;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,Bonus action ranged heal.,1
+Hellish Rebuke,Адское возмездие,,1,Evocation,Reaction,N,N,Warlock;WoW:Warlock,XPHB,Y,Y-2014,N,Reaction when damaged: attacker takes fire damage on failed Dex save.,1
+Heroism,Героизм,,1,Enchantment,Action,N,Y,Bard;Paladin;WoW:Death Knight;WoW:Paladin,XPHB,Y,Y-2014,N,Target immune to fright and gains temp HP each turn.,1
+Hex,Сглаз,,1,Enchantment,Bonus Action,N,Y,Warlock;WoW:Warlock,XPHB,Y,Y-2014,N,Bonus action curse: extra necrotic damage and disadvantage on one ability's checks.,1
+Hunter's Mark,Метка охотника,,1,Divination,Bonus Action,N,Y,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,Y,Y-2014,N,Bonus action mark: extra force damage on hits and tracking advantage.,1
+Ice Knife,Ледяной кинжал,,1,Conjuration,Action,N,N,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Ice shard attack, then explodes for cold damage around target.",1
+Identify,Опознание,,1,Divination,1 minute,Y,N,Artificer;Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Learn properties of a magic item or spell affecting a target. Ritual.,2
+Illusory Script,Иллюзорные письмена,,1,Illusion,1 minute,Y,N,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Write a message only chosen readers can understand. Ritual.,2
+Infernal Strike,Инфернальный удар,,1,Evocation,Action,N,N,,WOW,N,N,Y,Leap without provoking and slam down with fire.,3
+Inflict Wounds,Нанесение ран,,1,Necromancy,Action,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,"Touch; target makes Con save, necrotic damage.",1
+Jump,Прыжок,,1,Transmutation,Bonus Action,N,N,Artificer;Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage,XPHB,Y,Y-2014,N,Target's jump distance greatly increases; leap as bonus action.,1
+Living Flame,Живой жар,,1,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,Flame either heals an ally or burns a foe.,3
+Longstrider,Скороход,,1,Transmutation,Action,N,N,Artificer;Bard;Druid;Ranger;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Mage,XPHB,Y,Y-2014,N,Target's speed increases by 10 feet for an hour.,1
+Mage Armor,Доспехи мага,,1,Abjuration,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Unarmored target's base AC becomes 13 + Dex.,1
+Magic Missile,Волшебная стрела,,1,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Darts of force that hit automatically.,1
+Moonfire,Лунный огонь,,1,Evocation,Bonus Action,N,N,WoW:Druid,WOW,N,N,Y,Dex save or radiant damage; target glows.,3
+Protection from Evil and Good,Защита от добра и зла,,1,Abjuration,Action,N,Y,Cleric;Druid;Paladin;Warlock;Wizard;WoW:Death Knight;WoW:Druid;WoW:Mage;WoW:Paladin;WoW:Priest;WoW:Warlock,XPHB,Y,Y-2014,N,"Ward against aberrations, celestials, elementals, fey, fiends, undead.",1
+Purify Food and Drink,Очищение пищи и питья,,1,Transmutation,Action,Y,N,Artificer;Cleric;Druid;Paladin;WoW:Death Knight;WoW:Druid;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Remove poison and rot from food and drink. Ritual.,2
+Ray of Sickness,Луч болезни,,1,Necromancy,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Ranged attack, poison damage, may poison target.",1
+Rune Strike,Рунический удар,,1,Evocation,Bonus Action (after hit),N,N,WoW:Death Knight,WOW,N,N,Y,"After a hit, extra necrotic damage; more vs celestials.",3
+Sanctuary,Убежище,,1,Abjuration,Bonus Action,N,N,Artificer;Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Attackers must make Wis save to target the warded creature.,1
+Scourge Strike,Удар Плети,,1,Necromancy,Bonus Action (after hit),N,N,WoW:Death Knight,WOW,N,N,Y,"After a hit, necrotic damage and target may be poisoned.",3
+Searing Smite,Палящая кара,,1,Evocation,Bonus Action (trigger),N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,Y,Y-2014,N,"After a hit, target burns with ongoing fire damage.",1
+Shadow Word: Pain,Слово тьмы: боль,,1,Necromancy,Action,N,N,WoW:Priest,WOW,N,N,Y,Wis save or ongoing psychic damage.,3
+Shield,Щит,,1,Abjuration,Reaction,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Reaction: +5 AC and immunity to Magic Missile until your next turn.,1
+Shield of Faith,Щит веры,,1,Abjuration,Bonus Action,N,Y,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Target gains +2 AC; concentration.,1
+Silent Image,Безмолвный образ,,1,Illusion,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Visual illusion you can move; concentration.,2
+Sleep,Усыпление,,1,Enchantment,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Creatures in area make Wis save; incapacitated then unconscious.,1
+Speak with Animals,Разговор с животными,,1,Divination,Action,Y,N,Bard;Druid;Ranger;Warlock;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Warlock,XPHB,Y,Y-2014,N,Communicate with beasts for 10 minutes. Ritual.,1
+Spellfire Flare,Вспышка чаропламени,,1,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,FRHoF,N,N,Y,Ranged spell attack of radiant fire that ignores half and three-quarters cover.,3
+Tasha's Hideous Laughter,Жуткий смех Таши,Hideous Laughter,1,Enchantment,Action,N,Y,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,Y,Wis save or target falls prone laughing and is incapacitated.,1
+Tenser's Floating Disk,Парящий диск Тензера,Floating Disk,1,Conjuration,Action,Y,N,Wizard;WoW:Mage,XPHB,Y,N,Y,Floating disk carries up to 500 lb behind you. Ritual.,2
+Throw Glaive,Бросок боевого клинка,,1,Evocation,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Thrown demonic glaive deals slashing damage and may bounce.,3
+Thunderous Smite,Громовая кара,,1,Evocation,Bonus Action,N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,"After a hit, thunder damage and Str save or pushed and prone.",1
+Thunderwave,Волна грома,,1,Evocation,Action,N,N,Bard;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Cube of thunder; Con save or damage and pushed away.,1
+Unseen Servant,Невидимый слуга,,1,Conjuration,Action,Y,N,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Invisible force performs simple chores. Ritual.,2
+Vampiric Blood,Кровь вампира,,1,Necromancy,Action,N,Y,WoW:Death Knight,WOW,N,N,Y,Max HP increases and healing you receive is boosted.,3
+Wardaway,Оберегающий разряд,,1,Abjuration,Action,N,N,Bard;Cleric;Paladin;Wizard;WoW:Death Knight;WoW:Mage;WoW:Paladin;WoW:Priest,FRHoF,N,N,N,Con save or force damage and disorientation; constructs and undead immune.,3
+Witch Bolt,Ведьмин снаряд,,1,Evocation,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,Y-2014,N,Ranged lightning attack; repeat damage on later turns as bonus action.,1
+Wrathful Smite,Гневная кара,,1,Necromancy,Bonus Action,N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,"After a hit, extra necrotic damage and Wis save or frightened.",1
+Aid,Подмога,,2,Abjuration,Action,N,N,Artificer;Bard;Cleric;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Up to three creatures gain higher max and current HP.,1
+Alter Self,Смена обличья,,2,Transmutation,Action,N,Y,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,"Change your form: aquatic adaptation, appearance, or natural weapons.",2
+Animal Messenger,Почтовое животное,,2,Enchantment,Action,Y,N,Bard;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,N,N,Tiny beast carries a message to a described recipient. Ritual.,2
+Arcane Lock,Волшебный замок,,2,Abjuration,Action,N,N,Artificer;Wizard;WoW:Mage,XPHB,Y,Y-2014,N,Magically lock a door or container; password bypass.,1
+Arcane Vigor,Мистическая бодрость,,2,Abjuration,Bonus Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,N,N,N,Bonus action; spend Hit Dice to heal yourself.,2
+Augury,Гадание,,2,Divination,1 minute,Y,N,Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Get an omen about a planned course of action. Ritual.,2
+Barkskin,Дубовая кожа,,2,Transmutation,Bonus Action,N,N,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Target's AC can't be lower than 17; bonus action cast.,1
+Battle Familiar,Боевой фамильяр,,2,Conjuration,Action,N,N,Druid;Warlock;Wizard;WoW:Druid;WoW:Mage;WoW:Warlock,AU,N,N,N,Summon an empowered fiend-type familiar that fights.,3
+Beast Sense,Животные чувства,,2,Divination,Action,Y,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,N,N,N,See and hear through a willing beast's senses. Ritual.,2
+Blindness/Deafness,Глухота/слепота,,2,Transmutation,Action,N,N,Bard;Cleric;Sorcerer;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Con save or target blinded or deafened.,1
+Blur,Размытый образ,,2,Illusion,Action,N,Y,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Attackers have disadvantage against you; concentration.,1
+Calm Emotions,Умиротворение,,2,Enchantment,Action,N,Y,Bard;Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Suppress charm/fright or hostility in humanoids in an area.,1
+Cloud of Daggers,Облако кинжалов,,2,Conjuration,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,Y-2014,N,Cube of spinning blades deals slashing damage; can move it.,1
+Consecration,Освящение,,2,Evocation,Action,N,Y,WoW:Paladin,WOW,N,N,Y,Holy emanation damages enemies with radiant and slows them.,3
+Continual Flame,Вечный огонь,,2,Evocation,Action,N,N,Artificer;Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Permanent heatless flame on an object.,2
+Cordon of Arrows,Завеса стрел,,2,Transmutation,Action,N,N,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,N,N,N,Plant ammunition that fires at intruders entering the area.,2
+Crown of Madness,Корона безумия,,2,Enchantment,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,Y-2014,N,Charm a humanoid and force it to attack others.,1
+Curse of Agony,Проклятие агонии,,2,Necromancy,Action,N,N,WoW:Warlock,WOW,N,N,Y,Escalating psychic damage curse.,3
+Darkness,Тьма,,2,Evocation,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Magical darkness sphere that blocks normal sight.,1
+Darkvision,Тёмное зрение,,2,Transmutation,Action,N,N,Artificer;Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage,XPHB,Y,Y-2014,N,Grant darkvision for hours.,1
+Death Armor,Броня смерти,,2,Necromancy,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,FRHoF,N,N,N,Dark aura: advantage on death saves; damages nearby attackers.,3
+Death and Decay,Смерть и разложение,,2,Necromancy,Action,N,N,WoW:Death Knight,WOW,N,N,Y,"Rot area; Wis save or necrotic damage, ongoing hazard.",3
+Deryan's Helpful Homunculi,Услужливые гомункулы Дериан,,2,Conjuration,Action or Ritual,Y,N,Cleric;Wizard;WoW:Mage;WoW:Priest,FRHoF,N,N,Y,Intangible homunculus helpers assist with tasks. Ritual.,3
+Detect Thoughts,Обнаружение мыслей,,2,Divination,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Read surface thoughts or probe deeper on failed save.,1
+Disruptive Tune,Сбивающая мелодия,,2,Abjuration,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,AU,N,N,N,Sphere; Con save or thunder damage and disrupted concentration.,3
+Dragon's Breath,Дыхание дракона,,2,Transmutation,Bonus Action,N,Y,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Target gains a breath weapon of chosen element.,2
+Dream Breath,Изумрудное дыхание,,2,Abjuration,Action,N,N,WoW:Evoker,WOW,N,N,Y,Cone of emerald magic heals chosen creatures.,3
+Dueling Ground,Дуэльная площадка,,2,Abjuration,10 minutes or Ritual,Y,N,Artificer;Bard;Cleric;Druid;Paladin;Ranger;Sorcerer;Warlock;Wizard;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage;WoW:Paladin;WoW:Priest;WoW:Warlock,AU,N,N,N,Rune circle for formal duels; interference punished. Ritual.,3
+Elminster's Elusion,Увёртливость Эльминстера,,2,Abjuration,Bonus Action,N,Y,Wizard;WoW:Mage,FRHoF,N,N,Y,Advantage on saves vs magic; no damage on successful saves.,3
+Enhance Ability,Улучшение характеристики,,2,Transmutation,Action,N,Y,Artificer;Bard;Cleric;Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Advantage on checks with one chosen ability.,1
+Enlarge/Reduce,Увеличение/уменьшение,,2,Transmutation,Action,N,Y,Artificer;Bard;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Grow or shrink a creature or object, changing damage and size.",1
+Enthrall,Речь златоуста,,2,Enchantment,Action,N,Y,Bard;Warlock;WoW:Warlock,XPHB,Y,Y-2014,N,Creatures have disadvantage on Perception to notice others while you speak.,1
+Eruption,Извержение,,2,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,Ground erupts in fire; Dex save in sphere.,3
+Eye Beam,Пронзающий взгляд,,2,Evocation,Action,N,Y,WoW:Demon Hunter,WOW,N,N,Y,Fire beam from your eyes; repeatable while concentrating.,3
+Feral Prowl,Дикое подкрадывание,,2,Transmutation,Bonus Action,N,N,WoW:Druid,WOW,N,N,Y,Wild Shape without expending a use; invisible until you attack.,3
+Fiery Brand,Огненное клеймо,,2,Evocation,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Fire damage and a brand that weakens the target.,3
+Find Steed,Обретение скакуна,,2,Conjuration,Action,N,N,WoW:Death Knight,WOW,N,N,Y,Summon an otherworldly steed (Death Knight version).,3
+Find Steed,Обретение скакуна,,2,Conjuration,Action,N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,Y,N,N,Summon a loyal otherworldly mount with its own stat block.,2
+Find Traps,Поиск ловушек,,2,Divination,Action,N,N,Cleric;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Priest,XPHB,Y,N,N,Sense presence of traps in view.,2
+Flame Blade,Горящий клинок,,2,Evocation,Bonus Action,N,Y,Druid;Sorcerer;WoW:Druid;WoW:Evoker,XPHB,Y,Y-2014,N,Fiery blade for melee spell-ability attacks.,1
+Flaming Sphere,Пылающий шар,,2,Evocation,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Movable ball of fire burns nearby creatures.,1
+Frostscythe,Ледяная коса,,2,Evocation,Action,N,N,WoW:Death Knight,WOW,N,N,Y,Cone of cold; Con save or cold damage and slowed.,3
+Gentle Repose,Нетленные останки,,2,Necromancy,Action,Y,N,Cleric;Paladin;Wizard;WoW:Death Knight;WoW:Mage;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Protect a corpse from decay and undeath. Ritual.,2
+Gust of Wind,Порыв ветра,,2,Evocation,Action,N,Y,Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage,XPHB,Y,Y-2014,N,Line of strong wind pushes creatures and disperses gas.,1
+Heat Metal,Нагрев металла,,2,Transmutation,Action,N,Y,Artificer;Bard;Druid;WoW:Druid,XPHB,Y,Y-2014,N,Heat a metal object; holder takes fire damage repeatedly.,1
+Hold Person,Удержание личности,,2,Enchantment,Action,N,Y,Bard;Cleric;Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,Y-2014,N,Humanoid makes Wis save or is paralyzed; repeats save.,1
+Homunculus Servant,Гомункул-слуга,,2,Conjuration,1 hour or Ritual,Y,N,Artificer,EFA,N,N,N,Summon a homunculus construct helper with its own stat block. Ritual.,3
+Invisibility,Невидимость,,2,Illusion,Action,N,Y,Artificer;Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,"Target invisible until it attacks, damages or casts.",1
+Knock,Стук,,2,Transmutation,Action,N,N,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Unlock a lock or open a barred object; loud.,1
+Lesser Restoration,Малое восстановление,,2,Abjuration,Bonus Action,N,N,Artificer;Bard;Cleric;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,"End a disease or the blinded, deafened, paralyzed or poisoned condition.",1
+Levitate,Левитация,,2,Transmutation,Action,N,Y,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Creature or object floats up and down.,2
+Locate Animals or Plants,Поиск животных или растений,,2,Divination,Action,Y,N,Bard;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,N,N,Find nearest beast or plant of a named kind. Ritual.,2
+Locate Object,Поиск объекта,,2,Divination,Action,N,Y,Bard;Cleric;Druid;Paladin;Ranger;Wizard;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Mage;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Sense direction to a familiar or described object.,2
+Magic Mouth,Волшебные уста,,2,Illusion,1 minute,Y,N,Artificer;Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Object speaks a message when a trigger occurs. Ritual.,2
+Magic Weapon,Магическое оружие,,2,Transmutation,Bonus Action,N,N,Artificer;Paladin;Ranger;Sorcerer;Wizard;WoW:Death Knight;WoW:Demon Hunter;WoW:Evoker;WoW:Hunter;WoW:Mage;WoW:Paladin,XPHB,Y,Y-2014,N,Nonmagical weapon gets +1 (or more) to attack and damage.,1
+Melf's Acid Arrow,Кислотная стрела Мельфа,Acid Arrow,2,Evocation,Action,N,N,Wizard;WoW:Mage,XPHB,Y,Y-2014,Y,"Ranged attack, acid damage now and at end of next turn.",1
+Mind Spike,Пронзание разума,,2,Divination,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,NPC,N,Wis save or psychic damage; you track the target's location.,2
+Mirror Image,Отражения,,2,Illusion,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Three illusory duplicates absorb attacks.,1
+Misty Step,Туманный шаг,,2,Conjuration,Bonus Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Bonus action teleport up to 30 feet.,1
+Moonbeam,Лунный луч,,2,Evocation,Action,N,Y,Druid;WoW:Druid,XPHB,Y,Y-2014,N,Movable beam of moonlight deals radiant damage.,1
+Nystul's Magic Aura,Волшебная аура Нистула,Arcanist's Magic Aura,2,Illusion,Action,N,N,Wizard;WoW:Mage,XPHB,Y,N,Y,Hide or falsify magical aura of a creature or object.,2
+Pass without Trace,Бесследное передвижение,,2,Abjuration,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Allies get +10 to Stealth checks.,1
+Phantasmal Force,Воображаемая сила,,2,Illusion,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Illusion inside one mind that can deal psychic damage.,1
+Prayer of Healing,Молебен лечения,,2,Abjuration,10 minutes,N,N,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Up to five creatures regain HP during a short rest.,1
+Protection from Poison,Защита от яда,,2,Abjuration,Action,N,N,Artificer;Cleric;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Neutralize poison; advantage on saves and resistance to poison.,1
+Ray of Enfeeblement,Луч слабости,,2,Necromancy,Action,N,Y,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Con save or target has disadvantage on Str-based d20 tests.,1
+Roar of Ursoc,Рёв Урсока,,2,Transmutation,Bonus Action,N,N,WoW:Druid,WOW,N,N,Y,Wild Shape without expending a use; roar frightens nearby foes.,3
+Rope Trick,Трюк с верёвкой,,2,Transmutation,Action,N,N,Artificer;Wizard;WoW:Mage,XPHB,Y,N,N,Rope leads to a hidden extradimensional space.,2
+Scorching Ray,Палящий луч,,2,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Multiple fire ray attacks.,1
+See Invisibility,Видение невидимого,,2,Divination,Action,N,N,Artificer;Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,See invisible creatures and ethereal plane.,1
+Shatter,Дребезги,,2,Evocation,Action,N,N,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Loud burst; Con save, thunder damage in sphere.",1
+Shining Smite,Сияющая кара,,2,Transmutation,Bonus Action (trigger),N,Y,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,Y,Y-2014,N,"After a hit, radiant damage and target glows, cannot be invisible.",1
+Sigil of Flame,Печать пламени,,2,Evocation,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Fire sigil; Con save or fire damage.,3
+Silence,Тишина,,2,Illusion,Action,Y,Y,Bard;Cleric;Ranger;WoW:Demon Hunter;WoW:Hunter;WoW:Priest,XPHB,Y,Y-2014,N,Sphere where no sound can occur; blocks verbal spells.,1
+Spider Climb,Паучье лазанье,,2,Transmutation,Action,N,Y,Artificer;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Climb walls and ceilings hands-free.,2
+Spike Growth,Поросль шипов,,2,Transmutation,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Thorny area damages creatures moving through it.,1
+Spiritual Weapon,Духовное оружие,,2,Evocation,Bonus Action,N,Y,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Floating spectral weapon makes bonus action melee attacks; concentration.,1
+Suggestion,Внушение,,2,Enchantment,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Wis save or target follows a reasonable course of action.,2
+Summon Beast,Вызов зверя,,2,Conjuration,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,N,N,N,"Summon a bestial spirit (air, land, water) as an ally.",2
+Uncertain Footing,Мнимые препоны,,2,Illusion,Action,N,Y,Artificer;Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,AU,N,N,N,Illusory obstacles slow up to three creatures.,3
+Warding Bond,Охраняющая связь,,2,Abjuration,Action,N,N,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Target gets +1 AC/saves and resistance; you share its damage.,1
+Web,Паутина,,2,Conjuration,Action,N,Y,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Sticky webs restrain creatures; difficult terrain.,1
+Wither and Bloom,Увядание и цветение,,2,Necromancy,Action,N,N,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,AU,N,N,N,Necrotic damage to foes; ally can spend Hit Dice to heal.,3
+Zone of Truth,Область истины,,2,Enchantment,Action,N,N,Bard;Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Creatures in area cannot deliberately lie.,2
+Animate Dead,Поднятие мертвеца,,3,Necromancy,1 minute,N,N,Cleric;Wizard;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Raise a skeleton or zombie servant.,1
+Aura of Vitality,Аура живучести,,3,Abjuration,Action,N,Y,Cleric;Druid;Paladin;WoW:Death Knight;WoW:Druid;WoW:Paladin;WoW:Priest,XPHB,N,N,N,Emanation lets you heal a creature as bonus action each turn.,2
+Beacon of Hope,Маяк надежды,,3,Abjuration,Action,N,Y,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Allies get advantage on Wis and death saves and max healing.,1
+Bestow Curse,Наложение проклятия,,3,Necromancy,Action,N,Y,Bard;Cleric;Wizard;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Touch curse with chosen debilitating effect.,1
+Blinding Smite,Ослепляющая кара,,3,Evocation,Bonus Action,N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,"After a hit, radiant damage and target may be blinded.",1
+Blink,Мерцание,,3,Transmutation,Action,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Each turn you may vanish to the Ethereal Plane.,1
+Blistering Scales,Вздувшаяся чешуя,,3,Transmutation,Bonus Action,N,Y,WoW:Evoker,WOW,N,N,Y,Ally gains AC and explosive scales damage attackers.,3
+Cacophonic Shield,Щит какофонии,,3,Evocation,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,FRHoF,N,N,N,Sound emanation damages creatures entering it; protects against ranged.,3
+Call Lightning,Призыв молнии,,3,Conjuration,Action,N,Y,Druid;WoW:Druid,XPHB,Y,Y-2014,N,Storm cloud lets you call lightning bolts each turn.,1
+Catnap,Дрёма,,3,Enchantment,Action,N,N,Artificer;Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,AU,N,N,N,Up to three willing creatures sleep and gain short-rest benefits quickly.,3
+Clairvoyance,Подсматривание,,3,Divination,10 minutes,N,Y,Bard;Cleric;Sorcerer;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Invisible sensor to see or hear a distant place.,2
+Conjure Animals,Призыв животных,,3,Conjuration,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,N,N,Spectral pack in an area damages enemies near it.,2
+Conjure Barrage,Призыв шквала снарядов,,3,Conjuration,Action,N,N,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,N,Y-2014,N,Cone of weapon copies deals force damage.,1
+Conjure Constructs,Призыв конструктов,,3,Conjuration,Action,N,Y,Wizard;WoW:Mage,FRHoF,N,N,N,Construct spirits in an area hinder and damage nearby enemies.,3
+Counterspell,Контрзаклинание,,3,Abjuration,Reaction,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Reaction; caster makes Con save or its spell fails.,1
+Create Food and Water,Сотворение пищи и воды,,3,Conjuration,Action,N,N,Artificer;Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Create food and water for several creatures.,2
+Crusader's Mantle,Ореол крестоносца,,3,Evocation,Action,N,Y,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,Allies' weapon hits deal extra radiant damage.,1
+Daylight,Дневной свет,,3,Evocation,Action,N,N,Cleric;Druid;Paladin;Ranger;Sorcerer;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Sphere of bright daylight that dispels magical darkness.,1
+Demon Spikes,Демонические шипы,,3,Transmutation,Bonus Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,+2 AC and spikes damage melee attackers.,3
+Dispel Magic,Рассеивание магии,,3,Abjuration,Action,N,N,Artificer;Bard;Cleric;Druid;Paladin;Ranger;Sorcerer;Warlock;Wizard;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage;WoW:Paladin;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,End spells on a target; check needed for high levels.,2
+Elemental Weapon,Стихийное оружие,,3,Transmutation,Action,N,Y,Artificer;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin,XPHB,N,Y-2014,N,Weapon gets attack bonus and extra elemental damage.,1
+Emerald Blossom,Изумрудный цветок,,3,Conjuration,Bonus Action,N,Y,WoW:Evoker,WOW,N,N,Y,Spectral bloom heals nearby allies each turn.,3
+Fear,Ужас,,3,Illusion,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,"Cone; Wis save or frightened, drop held items and flee.",1
+Feign Death,Притворная смерть,,3,Necromancy,Action,Y,N,Bard;Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,N,Y-2014,N,Willing creature appears dead and resists most damage. Ritual.,1
+Fireball,Огненный шар,,3,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Large sphere of fire; Dex save for half.,1
+Flurry,Шквал льда,,3,Evocation,Action,N,N,WoW:Mage,WOW,N,N,Y,Three ice shard attacks dealing cold damage.,3
+Fly,Полёт,,3,Transmutation,Action,N,Y,Artificer;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Target gains a fly speed.,1
+Gaseous Form,Газообразная форма,,3,Transmutation,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Turn a creature into a cloud that can seep through gaps.,1
+Glyph of Warding,Охранная руна,,3,Abjuration,1 hour,N,N,Artificer;Bard;Cleric;Wizard;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Inscribe a trap glyph that explodes or casts a stored spell.,1
+Guided Prayer,Направленная молитва,,3,Evocation,Reaction,N,N,WoW:Paladin,WOW,N,N,Y,Reaction: heal yourself and gain advantage on next attack.,3
+Hand of Gul'dan,Рука Гул’дана,,3,Conjuration,Action,N,Y,WoW:Warlock,WOW,N,N,Y,Demonic meteor explodes in a sphere; Dex save.,3
+Haste,Ускорение,,3,Transmutation,Action,N,Y,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,"Target gets speed, +2 AC, advantage on Dex saves and an extra action; lethargy after.",1
+Hunger of Hadar,Голод Хадара,,3,Conjuration,Action,N,Y,Warlock;WoW:Warlock,XPHB,N,Y-2014,Y,"Sphere of cold void; cold and acid damage, blinded inside.",1
+Hypnotic Pattern,Гипнотический узор,,3,Illusion,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Wis save or charmed and incapacitated.,1
+Inflict Doubt,Снедающие сомнения,,3,Enchantment,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Wis save or target has disadvantage on d20 tests.,3
+Laeral's Silver Lance,Серебряное копьё Лаэрали,,3,Evocation,Action,N,N,Cleric;Sorcerer;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest,FRHoF,N,N,Y,"Line of silver energy; Str save, force damage and knockdown.",3
+Leeching Strike,Вытягивающий удар,,3,Necromancy,Bonus Action (after hit),N,N,WoW:Death Knight,WOW,N,N,Y,"After a hit, extra necrotic damage and you heal.",3
+Leomund's Tiny Hut,Хижина Леомунда,Tiny Hut,3,Evocation,1 minute,Y,N,Bard;Wizard;WoW:Mage,XPHB,Y,N,Y,Dome shelter that blocks entry and spells from outside. Ritual.,2
+Lightning Arrow,Молниевая стрела,,3,Transmutation,Bonus Action,N,N,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,N,Y-2014,N,"After a ranged attack, lightning hits target and nearby creatures.",1
+Lightning Bolt,Молния,,3,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Line of lightning; Dex save for half.,1
+Magic Circle,Магический круг,,3,Abjuration,1 minute,N,N,Cleric;Paladin;Warlock;Wizard;WoW:Death Knight;WoW:Mage;WoW:Paladin;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Cylinder that blocks chosen creature types from entering or leaving.,2
+Major Image,Образ,,3,Illusion,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,"Illusion with sound, smell and temperature.",2
+Mass Healing Word,Множественное лечащее слово,,3,Abjuration,Bonus Action,N,N,Bard;Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Bonus action; heals up to six creatures.,1
+Meld into Stone,Слияние с камнем,,3,Transmutation,Action,Y,N,Cleric;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Priest,XPHB,Y,N,N,Step inside stone and stay there. Ritual.,2
+Metamorphosis,Метаморфоза,,3,Transmutation,Bonus Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Demonic form grants combat benefits.,3
+Nondetection,Необнаружимость,,3,Abjuration,Action,N,N,Bard;Ranger;Wizard;WoW:Demon Hunter;WoW:Hunter;WoW:Mage,XPHB,Y,N,N,Hide target from divination magic.,2
+Phantom Steed,Призрачный скакун,,3,Illusion,1 minute,Y,N,Wizard;WoW:Mage,XPHB,Y,N,N,Quick illusory horse for travel. Ritual.,2
+Plant Growth,Рост растений,,3,Transmutation,Action (Overgrowth) or 8 hours (Enrichment),N,N,Bard;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Overgrowth slows movement or enriches land.,1
+Prayer of Mending,Молитва воссоздания,,3,Abjuration,Action,N,N,WoW:Priest,WOW,N,N,Y,"Ward heals a creature when damaged, then jumps to another.",3
+Protection from Energy,Защита от энергии,,3,Abjuration,Action,N,Y,Artificer;Cleric;Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Resistance to one energy damage type.,1
+Rain of Fire,Огненный ливень,,3,Evocation,Action,N,Y,WoW:Warlock,WOW,N,N,Y,Fire rain cylinder; can repeat damage each turn.,3
+Regrowth,Оздоровление,,3,Abjuration,Action,N,Y,WoW:Druid,WOW,N,N,Y,Heal now plus healing each turn.,3
+Remorseless Winter,Беспощадность зимы,,3,Evocation,Action,N,N,WoW:Death Knight,WOW,N,N,Y,Emanation of cold damages and slows chosen creatures.,3
+Remove Curse,Снятие проклятия,,3,Abjuration,Action,N,N,Cleric;Paladin;Warlock;Wizard;WoW:Death Knight;WoW:Mage;WoW:Paladin;WoW:Priest;WoW:Warlock,XPHB,Y,Y-2014,N,End curses on a creature or object.,1
+Revivify,Оживление,,3,Necromancy,Action,N,N,Artificer;Cleric;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Return a recently dead creature to life with 1 HP.,1
+Sending,Послание,,3,Divination,Action,N,N,Bard;Cleric;Wizard;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Send a short message across any distance.,2
+Serpent Sting,Укус змеи,,3,Necromancy,Bonus Action (after hit),N,N,WoW:Hunter,WOW,N,N,Y,"After a hit, poison damage and ongoing poisoning.",3
+Sleet Storm,Метель,,3,Conjuration,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Freezing area; difficult terrain, may fall prone, breaks concentration.",1
+Slow,Замедление,,3,Transmutation,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Up to six creatures lose speed, AC, reactions and actions.",1
+Soul Reap,Жатва душ,,3,Necromancy,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Entropy projectile ignores cover.,3
+Speak with Dead,Разговор с мёртвыми,,3,Necromancy,Action,N,N,Bard;Cleric;Wizard;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Corpse answers up to five questions.,1
+Speak with Plants,Разговор с растениями,,3,Transmutation,Action,N,N,Bard;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,N,N,Communicate with plants and shape plant terrain.,2
+Spirit Guardians,Духовные стражи,,3,Conjuration,Action,N,Y,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Emanation damages enemies and halves their speed.,1
+Stinking Cloud,Зловонное облако,,3,Conjuration,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Nauseating gas; Con save or lose action.,1
+Summon Fey,Вызов феи,,3,Conjuration,Action,N,Y,Druid;Ranger;Warlock;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Mage;WoW:Warlock,XPHB,N,N,N,"Summon a fey spirit (fuming, mirthful, tricksy).",2
+Summon Undead,Вызов нежити,,3,Necromancy,Action,N,Y,Warlock;Wizard;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,N,N,N,"Summon an undead spirit (ghostly, putrid, skeletal).",2
+Syluné's Viper,Гадюка Силунэй,,3,Conjuration,Bonus Action,N,N,Druid;Wizard;WoW:Druid;WoW:Mage,FRHoF,N,N,Y,Ghostly serpent grants temporary HP and strikes back.,3
+Tongues,Языки,,3,Divination,Action,N,N,Bard;Cleric;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Understand and be understood in any language.,2
+Vampiric Touch,Прикосновение вампира,,3,Necromancy,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Touch attacks drain necrotic damage and heal you.,1
+Water Breathing,Подводное дыхание,,3,Transmutation,Action,Y,N,Artificer;Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage,XPHB,Y,N,N,Up to ten creatures breathe underwater. Ritual.,2
+Water Walk,Хождение по воде,,3,Transmutation,Action,Y,N,Artificer;Cleric;Druid;Ranger;Sorcerer;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Priest,XPHB,Y,N,N,Creatures walk on liquid surfaces. Ritual.,2
+Wind Wall,Стена ветров,,3,Evocation,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,N,N,Wall of wind blocks projectiles and gases.,2
+Arcane Eye,Магический глаз,,4,Divination,Action,N,Y,Artificer;Wizard;WoW:Mage,XPHB,Y,N,N,Invisible flying eye scouts for you.,2
+Aura of Life,Аура жизни,,4,Abjuration,Action,N,Y,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Allies resist necrotic damage; those at 0 HP regain 1 HP.,2
+Aura of Purity,Аура очищения,,4,Abjuration,Action,N,Y,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,N,N,N,Allies resist poison and get advantage vs several conditions.,2
+Backlash,Ответный урон,,4,Abjuration,Reaction,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,FRHoF,N,N,N,Reaction: reduce incoming damage and strike back at the source.,3
+Banishment,Изгнание,,4,Abjuration,Action,N,Y,Cleric;Paladin;Sorcerer;Warlock;Wizard;WoW:Death Knight;WoW:Evoker;WoW:Mage;WoW:Paladin;WoW:Priest;WoW:Warlock,XPHB,Y,Y-2014,N,Cha save or target banished; extraplanar may stay away.,1
+Blight,Усыхание,,4,Necromancy,Action,N,N,Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Necrotic drain; plants are hit hardest.,1
+Breath of Eons,Дыхание эпох,,4,Abjuration,Action,N,Y,WoW:Evoker,WOW,N,N,Y,Bronze dragon power: time wounds and speed benefits.,3
+Chaos Nova,Кольцо Хаоса,,4,Evocation,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Chaos burst deals force damage and may stun.,3
+Charm Monster,Очарование монстра,,4,Enchantment,Action,N,N,Bard;Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Charm any creature type for an hour.,2
+Collapsing Star,Коллапсирующая звезда,,4,Evocation,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,Void explosion in sphere damages chosen creatures.,3
+Compulsion,Принуждение,,4,Enchantment,Action,N,Y,Bard,XPHB,Y,N,N,Creatures must move in a direction you choose.,2
+Confusion,Смятение,,4,Enchantment,Action,N,Y,Bard;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Wis save or creatures act randomly.,1
+Conjure Minor Elementals,Призыв малых элементалей,,4,Conjuration,Action,N,Y,Druid;Wizard;WoW:Druid;WoW:Mage,XPHB,Y,Y-2014,N,Elemental spirits add extra elemental damage to your attacks nearby.,1
+Conjure Woodland Beings,Призыв лесных обитателей,,4,Conjuration,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,Y-2014,N,Emanation of fey spirits deals force damage to nearby enemies.,1
+Control Water,Власть над водами,,4,Transmutation,Action,N,Y,Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,Y,N,N,"Flood, part, redirect or whirlpool a body of water.",2
+Death Ward,Защита от смерти,,4,Abjuration,Action,N,N,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,First drop to 0 HP becomes 1 HP instead.,1
+Dimension Door,Переносящая дверь,,4,Conjuration,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Teleport yourself and one ally a long distance.,1
+Distorted Distance,Искривление расстояния,,4,Illusion,Action,N,Y,Artificer;Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,AU,N,N,N,Illusory distortion makes enemies' movement cost more.,3
+Divination,Предсказание,,4,Divination,Action,Y,N,Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Ask your deity one question. Ritual.,2
+Divine Shield,Божественный щит,,4,Abjuration,Reaction,N,N,WoW:Paladin,WOW,N,N,Y,Reaction: immunity to all damage until your next turn.,3
+Dominate Beast,Подчинение зверя,,4,Enchantment,Action,N,Y,Druid;Ranger;Sorcerer;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Priest,XPHB,Y,Y-2014,N,Wis save or control a beast.,1
+Doomtide,Погибель,,4,Evocation,Action,N,Y,Bard;Cleric;Warlock;WoW:Priest;WoW:Warlock,FRHoF,N,N,N,Sphere of magical dark fog that harms those inside.,3
+Emberstorm,Буря углей,,4,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,"Sphere of embers; Con save, fire damage.",3
+Evard's Black Tentacles,Чёрные щупальца Эварда,Black Tentacles,4,Conjuration,Action,N,Y,Wizard;WoW:Mage,XPHB,Y,Y-2014,Y,Tentacles restrain and crush creatures in area.,1
+Fabricate,Изготовление,,4,Transmutation,10 minutes,N,N,Artificer;Wizard;WoW:Mage,XPHB,Y,N,N,Turn raw materials into finished objects.,2
+Festering Blast,Гнилостный выброс,,4,Necromancy,Action,N,N,Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Line of miasma; Con save or poison damage and poisoned.,3
+Fire Shield,Огненный щит,,4,Evocation,Action,N,N,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Fire or cold aura; melee attackers take damage, you resist.",1
+Fount of Moonlight,Источник лунного света,,4,Evocation,Action,N,Y,Bard;Druid;WoW:Druid,XPHB,N,N,N,Melee hits deal extra radiant; reaction to blind an attacker.,2
+Freedom of Movement,Свобода перемещения,,4,Abjuration,Action,N,N,Artificer;Bard;Cleric;Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Priest,XPHB,Y,Y-2014,N,"Ignore difficult terrain, paralysis and restraint.",1
+Giant Insect,Гигантское насекомое,,4,Conjuration,Action,N,Y,Druid;WoW:Druid,XPHB,Y,N,N,Summon a giant insect spirit ally.,2
+Grasping Vine,Цепкая лоза,,4,Conjuration,Bonus Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,N,Y-2014,N,Vine pulls creatures toward it each turn.,1
+Greater Invisibility,Высшая невидимость,,4,Illusion,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Invisibility that persists through attacks and spells.,1
+Guardian of Faith,Страж веры,,4,Conjuration,Action,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Spectral guardian damages enemies that come near.,1
+Hallucinatory Terrain,Мираж,,4,Illusion,10 minutes,N,N,Bard;Druid;Warlock;Wizard;WoW:Druid;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,"Make natural terrain look, sound and smell different.",2
+Holy Nova,Кольцо света,,4,Evocation,Action,N,N,WoW:Priest,WOW,N,N,Y,Burst of light damages enemies and heals allies.,3
+Ice Storm,Град,,4,Evocation,Action,N,N,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Hail cylinder; bludgeoning and cold damage, difficult terrain.",1
+Leomund's Secret Chest,Потайной сундук Леомунда,Secret Chest,4,Conjuration,Action,N,N,Artificer;Wizard;WoW:Mage,XPHB,Y,N,Y,Hide a chest on the Ethereal Plane and recall it.,2
+Locate Creature,Поиск существа,,4,Divination,Action,N,Y,Bard;Cleric;Druid;Paladin;Ranger;Wizard;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Mage;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Sense direction to a known or described creature.,2
+Mordenkainen's Faithful Hound,Верный пёс Морденкайнена,Faithful Hound,4,Conjuration,Action,N,N,Artificer;Wizard;WoW:Mage,XPHB,Y,N,Y,Invisible guard dog barks and bites intruders.,2
+Mordenkainen's Private Sanctum,Кабинет Морденкайнена,Private Sanctum,4,Abjuration,10 minutes,N,N,Artificer;Wizard;WoW:Mage,XPHB,Y,N,Y,"Secure an area against scrying, teleport and sound.",2
+Otiluke's Resilient Sphere,Упругий шар Отилюка,Resilient Sphere,4,Abjuration,Action,N,Y,Artificer;Wizard;WoW:Mage,XPHB,Y,Y-2014,Y,Enclose a creature in an impenetrable force sphere.,1
+Phantasmal Killer,Воображаемый убийца,,4,Illusion,Action,N,Y,Bard;Wizard;WoW:Mage,XPHB,Y,Y-2014,N,Wis save or psychic damage and disadvantage each turn.,1
+Polymorph,Превращение,,4,Transmutation,Action,N,Y,Bard;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Transform a creature into a beast.,1
+Psychic Horror,Глубинный ужас,,4,Enchantment,Action,N,N,WoW:Priest,WOW,N,N,Y,Wis save or psychic damage and frightened.,3
+Spellfire Storm,Буря чаропламени,,4,Evocation,Action,N,Y,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,FRHoF,N,N,Y,Cylinder of spellfire deals radiant damage and lights area.,3
+Staggering Smite,Оглушающая кара,,4,Enchantment,Bonus Action,N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,"After a hit, psychic damage and target may be stunned.",1
+Starfall,Звездопад,,4,Evocation,Action,N,N,WoW:Druid,WOW,N,N,Y,"Star shower in cylinder; Dex save, radiant damage.",3
+Stone Shape,Изменение формы камня,,4,Transmutation,Action,N,N,Artificer;Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Reshape a block of stone.,2
+Stoneskin,Каменная кожа,,4,Transmutation,Action,N,Y,Artificer;Druid;Ranger;Sorcerer;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Evoker;WoW:Hunter;WoW:Mage,XPHB,Y,Y-2014,N,"Resistance to bludgeoning, piercing and slashing.",1
+Summon Aberration,Вызов аберрации,,4,Conjuration,Action,N,Y,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,N,N,N,"Summon an aberrant spirit (beholderkin, slaad, star spawn).",2
+Summon Construct,Вызов конструкта,,4,Conjuration,Action,N,Y,Artificer;Wizard;WoW:Mage,XPHB,N,N,N,"Summon a construct spirit (clay, metal, stone).",2
+Summon Elemental,Вызов элементаля,,4,Conjuration,Action,N,Y,Druid;Ranger;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Mage,XPHB,N,N,N,"Summon an elemental spirit (air, earth, fire, water).",2
+Time Dilation,Растяжение времени,,4,Abjuration,Reaction,N,N,WoW:Evoker,WOW,N,N,Y,"Reaction: reduce damage now, spread lost HP over turns.",3
+Upheaval,Подземная дрожь,,4,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,Cylinder of erupting rock and magma; Dex save.,3
+Vitriolic Sphere,Едкий шар,,4,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Acid sphere damages now and again next turn.,2
+Wall of Fire,Огненная стена,,4,Evocation,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Wall that burns creatures on one side.,1
+Zone of Amicability,Область дружелюбия,,4,Enchantment,Action,N,N,Bard;Warlock;WoW:Warlock,AU,N,N,N,Friendly emanation boosts your social checks.,3
+Alustriel's Mooncloak,Лунный покров Алустриэли,,5,Abjuration,Action,N,Y,Bard;Druid;Ranger;Wizard;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Mage,FRHoF,N,N,Y,Moonlit emanation gives allies half cover and protections; concentration.,3
+Animate Objects,Оживление вещей,,5,Transmutation,Action,N,Y,Artificer;Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Animate objects to attack for you.,2
+Antilife Shell,Преграда жизни,,5,Abjuration,Action,N,Y,Druid;WoW:Druid,XPHB,Y,N,N,Barrier keeps living creatures out.,2
+Awaken,Пробуждение разума,,5,Transmutation,8 hours,N,N,Bard;Druid;WoW:Druid,XPHB,Y,N,N,Grant a beast or plant intelligence.,2
+Banishing Smite,Изгоняющая кара,,5,Conjuration,Bonus Action,N,Y,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,"After a hit, force damage; weakened target may be banished.",1
+Bigby's Hand,Длань Бигби,Arcane Hand,5,Evocation,Action,N,Y,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,Y,"Large force hand punches, grapples, shoves or shields.",2
+Bonestorm,Буря костей,,5,Abjuration,Action,N,N,WoW:Death Knight,WOW,N,N,Y,Bone whirlwind heals you and deals necrotic damage around you.,3
+Circle of Power,Круг силы,,5,Abjuration,Action,N,Y,Artificer;Cleric;Paladin;Wizard;WoW:Death Knight;WoW:Mage;WoW:Paladin;WoW:Priest,XPHB,N,N,N,Allies get advantage on saves vs magic and avoid half-damage.,2
+Cloudkill,Облако смерти,,5,Conjuration,Action,N,Y,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,"Poison fog moves away from you, damaging creatures inside.",1
+Commune,Общение,,5,Divination,1 minute,Y,N,Cleric;WoW:Priest,XPHB,Y,N,N,Ask your deity three yes-no questions. Ritual.,2
+Commune with Nature,Общение с природой,,5,Divination,1 minute,Y,N,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,N,N,Learn about the surrounding land. Ritual.,2
+Cone of Cold,Конус холода,,5,Evocation,Action,N,N,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Cone of cold damage; Con save for half.,1
+Conjure Elemental,Призыв элементаля,,5,Conjuration,Action,N,Y,Druid;Wizard;WoW:Druid;WoW:Mage,XPHB,Y,Y-2014,N,Elemental spirit cylinder restrains and damages enemies.,1
+Conjure Volley,Призыв залпа,,5,Conjuration,Action,N,N,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,N,N,N,Large area of weapon copies deals damage.,2
+Contact Other Plane,Связь с иным планом,,5,Divination,1 minute,Y,N,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Ask questions of an otherworldly entity; risk psychic damage. Ritual.,2
+Contagion,Заражение,,5,Necromancy,Action,N,N,Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,Inflict a magical disease that poisons and weakens.,1
+Creation,Сотворение,,5,Illusion,1 minute,N,N,Artificer;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Create a temporary object from shadow material.,2
+Destructive Wave,Разрушительная волна,,5,Evocation,Action,N,N,Paladin;WoW:Death Knight;WoW:Paladin,XPHB,N,Y-2014,N,"Burst around you deals thunder and radiant or necrotic damage, knocks prone.",1
+Dispel Evil and Good,Рассеивание добра и зла,,5,Abjuration,Action,N,Y,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,Protect against extraplanar creatures and dismiss them.,1
+Dominate Person,Подчинение личности,,5,Enchantment,Action,N,Y,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Wis save or control a humanoid.,1
+Dream,Грёзы,,5,Illusion,1 minute,N,N,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Send messages or nightmares through dreams.,2
+Dream Flight,Изумрудный полёт,,5,Abjuration,Action,N,Y,WoW:Evoker,WOW,N,N,Y,Green dragon power: healing presence and flight.,3
+Enervation,Обессиливание,,5,Necromancy,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,"Dark tendril drains life over turns, healing you.",3
+Explosive Trap,Взрывная ловушка,,5,Evocation,Action,N,Y,WoW:Hunter,WOW,N,N,Y,Invisible trap explodes in fire when approached.,3
+Flame Strike,Небесный огонь,,5,Evocation,Action,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Column of fire and radiant damage.,1
+Geas,Гейс,,5,Enchantment,1 minute,N,N,Bard;Cleric;Druid;Paladin;Wizard;WoW:Death Knight;WoW:Druid;WoW:Mage;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Command a creature to follow orders or take psychic damage.,2
+Grave Ground,Погост,,5,Necromancy,Action,N,Y,Cleric;Warlock;Wizard;WoW:Mage;WoW:Priest;WoW:Warlock,AU,N,N,N,Skeletal hands in squares restrain and damage creatures.,3
+Greater Restoration,Высшее восстановление,,5,Abjuration,Action,N,N,Artificer;Bard;Cleric;Druid;Paladin;Ranger;WoW:Death Knight;WoW:Demon Hunter;WoW:Druid;WoW:Hunter;WoW:Paladin;WoW:Priest,XPHB,Y,Y-2014,N,"Remove curses, charm, petrification, exhaustion or reductions.",1
+Hallow,Святилище,,5,Abjuration,24 hours,N,N,Cleric;WoW:Priest,XPHB,Y,N,N,Consecrate an area with a chosen extra effect.,2
+Hold Monster,Удержание монстра,,5,Enchantment,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Paralyze any creature on failed Wis save.,1
+Innervate,Озарение,,5,Transmutation,Action,N,N,WoW:Druid,WOW,N,N,Y,Grant a creature a temporary 4th-level spell slot.,3
+Insect Plague,Нашествие насекомых,,5,Conjuration,Action,N,Y,Cleric;Druid;Sorcerer;WoW:Druid;WoW:Evoker;WoW:Priest,XPHB,Y,Y-2014,N,Swarm of insects damages creatures in area.,1
+Jallarzi's Storm of Radiance,Сияющий шторм Джалларзи,,5,Evocation,Action,N,Y,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,N,N,Y,Cylinder of radiant and thunder damage; deafens and blinds inside.,2
+Legend Lore,Знание легенд,,5,Divination,10 minutes,N,N,Bard;Cleric;Wizard;WoW:Mage;WoW:Priest,XPHB,Y,N,N,"Learn lore about a famous person, place or object.",2
+Mass Cure Wounds,Множественное лечение ран,,5,Abjuration,Action,N,N,Bard;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,Heal up to six creatures in a sphere.,1
+Mislead,Фальшивый двойник,,5,Illusion,Action,N,Y,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Become invisible and project an illusory double.,2
+Modify Memory,Изменение памяти,,5,Enchantment,Action,N,Y,Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Alter a creature's memory of an event.,2
+Mordenkainen's Lucubration,Корпение Морденкайнена,,5,Divination,Action,N,N,Wizard;WoW:Mage,AU,N,N,Y,Regain up to two expended low-level spell slots.,3
+Negative Energy Flood,Поток негативной энергии,,5,Necromancy,Action,N,N,Warlock;Wizard;WoW:Mage;WoW:Warlock,AU,N,N,N,Necrotic blast; slain target rises as zombie; undead gain HP instead.,3
+Passwall,Создание прохода,,5,Transmutation,Action,N,N,Wizard;WoW:Mage,XPHB,Y,N,N,Create a passage through walls.,2
+Planar Binding,Планарные узы,,5,Abjuration,1 hour,N,N,Bard;Cleric;Druid;Warlock;Wizard;WoW:Druid;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,Y-2014,N,Bind an extraplanar creature to service.,1
+Raise Dead,Возвращение к жизни,,5,Necromancy,1 hour,N,N,Bard;Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,Y,N,N,Return a dead creature to life (within 10 days).,2
+Rary's Telepathic Bond,Ментальная связь Рэри,Telepathic Bond,5,Divination,Action,Y,N,Bard;Wizard;WoW:Mage,XPHB,Y,N,Y,Link minds of up to eight creatures telepathically. Ritual.,2
+Reincarnate,Реинкарнация,,5,Necromancy,1 hour,N,N,Druid;WoW:Druid,XPHB,Y,N,N,Return a dead creature in a new random body.,2
+Rescue,Спасение,,5,Conjuration,Bonus Action,N,N,WoW:Evoker,WOW,N,N,Y,Teleport yourself and pull a willing ally along.,3
+Scrying,Наблюдение,,5,Divination,10 minutes,N,Y,Bard;Cleric;Druid;Warlock;Wizard;WoW:Druid;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Spy on a creature or place from afar.,2
+Seeming,Притворство,,5,Illusion,Action,N,N,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Change the appearance of many creatures.,1
+Shattering Star,Сокрушающая звезда,,5,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,Ranged attack of pure force; target vulnerable afterward.,3
+Sigil of Chains,Печать цепей,,5,Conjuration,Action,N,N,WoW:Demon Hunter,WOW,N,N,Y,"Sigil explodes; Dex save, pulls and restrains.",3
+Songal's Elemental Suffusion,Стихийное насыщение Сонгалы,,5,Transmutation,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,FRHoF,N,N,Y,"Gain elemental immunity, flight and burst damage.",3
+Spirit Lantern,Фонарь духов,,5,Necromancy,Action,N,N,Artificer;Cleric;Warlock;Wizard;WoW:Mage;WoW:Priest;WoW:Warlock,AU,N,N,N,Ghostly lantern collects souls of slain foes for benefits.,3
+Steel Wind Strike,Удар стального ветра,,5,Conjuration,Action,N,N,Ranger;Wizard;WoW:Demon Hunter;WoW:Hunter;WoW:Mage,XPHB,N,N,N,Teleport and make melee spell attacks on up to five creatures.,2
+Summon Celestial,Вызов небожителя,,5,Conjuration,Action,N,Y,Cleric;Paladin;WoW:Death Knight;WoW:Paladin;WoW:Priest,XPHB,N,N,N,Summon a celestial spirit (avenger or defender).,2
+Summon Dragon,Вызов дракона,,5,Conjuration,Action,N,Y,Wizard;WoW:Mage,XPHB,Y,N,N,Summon a draconic spirit with breath attack.,2
+Summon Plant,Вызов растения,,5,Conjuration,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,AU,N,N,N,Summon an animated plant spirit with chosen form.,3
+Swift Quiver,Быстрый колчан,,5,Transmutation,Bonus Action,N,Y,Ranger;WoW:Demon Hunter;WoW:Hunter,XPHB,N,N,N,Make extra weapon attacks with ammunition as bonus action.,2
+Synaptic Static,Синаптический разряд,,5,Enchantment,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,N,N,Psychic explosion; damage and penalty to attacks and checks.,2
+Telekinesis,Телекинез,,5,Transmutation,Action,N,Y,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Move creatures or objects with your mind.,1
+Teleportation Circle,Круг телепортации,,5,Conjuration,1 minute,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Create a portal to a permanent teleportation circle.,2
+Tree Stride,Древесный путь,,5,Conjuration,Action,N,Y,Druid;Ranger;WoW:Demon Hunter;WoW:Druid;WoW:Hunter,XPHB,Y,N,N,Travel between trees.,2
+Void Eruption,Извержение Пустоты,,5,Necromancy,Bonus Action,N,Y,WoW:Priest,WOW,N,N,Y,Sphere of void energy; damage on failed save.,3
+Wall of Force,Силовая стена,,5,Evocation,Action,N,Y,Wizard;WoW:Mage,XPHB,Y,N,N,Invisible indestructible wall or dome.,2
+Wall of Stone,Каменная стена,,5,Evocation,Action,N,Y,Artificer;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Durable stone wall in shaped panels.,1
+Waves of Exhaustion,Волны истощения,,5,Necromancy,Bonus Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Gray aura; Magic action cone inflicts exhaustion-like damage.,3
+Yolande's Regal Presence,Царственное величие Йоланды,,5,Enchantment,Action,N,Y,Bard;Wizard;WoW:Mage,XPHB,N,N,Y,Emanation; Wis save or psychic damage and pushed or prone.,2
+Arcane Gate,Магические врата,,6,Conjuration,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,N,Y-2014,N,Pair of linked teleport portals.,1
+Azure Sweep,Лазурный взмах,,6,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,Emanation of force damage; slows targets.,3
+Blade Barrier,Стена клинков,,6,Evocation,Action,N,Y,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Wall of whirling blades slashes creatures.,1
+Chain Lightning,Цепная молния,,6,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Lightning jumps from target to several others.,1
+Circle of Death,Круг смерти,,6,Necromancy,Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,Large sphere of necrotic damage.,1
+Combustion,Возгорание,,6,Evocation,Action,N,N,WoW:Mage,WOW,N,N,Y,Wreath of fire: fire immunity and boosted fire spells.,3
+Conjure Fey,Призыв феи,,6,Conjuration,Action,N,Y,Druid;WoW:Druid,XPHB,Y,N,N,Fey spirit makes attacks and can teleport.,2
+Contingency,Предосторожность,,6,Abjuration,10 minutes,N,N,Wizard;WoW:Mage,XPHB,Y,N,N,Store a spell that triggers on a set condition.,2
+Create Undead,Сотворение нежити,,6,Necromancy,1 minute,N,N,Cleric;Warlock;Wizard;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,Y-2014,N,Create ghouls or stronger undead servants.,1
+Dirge,Панихида,,6,Enchantment,Action,N,Y,Bard;Cleric;WoW:Priest,FRHoF,N,N,N,Deathly emanation harms chosen creatures each turn.,3
+Disintegrate,Дезинтеграция,,6,Transmutation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Force ray; reduces a slain target to dust.,1
+Drawmij's Instant Summons,Мгновенный вызов Дромиджа,Instant Summons,6,Conjuration,1 minute,Y,N,Wizard;WoW:Mage,XPHB,Y,N,Y,Summon a marked object to your hand. Ritual.,2
+Elminster's Effulgent Spheres,Лучезарные сферы Эльминстера,,6,Evocation,Action,N,N,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,FRHoF,N,N,Y,Six orbiting spheres spent to absorb energy or blast foes.,3
+Eyebite,Разящее око,,6,Necromancy,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,Y-2014,N,"Each turn, make a creature asleep, panicked or sickened.",1
+Find the Path,Поиск пути,,6,Divination,1 minute,N,Y,Bard;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,N,N,Know the route to a named location.,2
+Flesh to Stone,Окаменение,,6,Transmutation,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Gradually petrify a creature.,1
+Forbiddance,Запрет,,6,Abjuration,10 minutes,Y,N,Cleric;WoW:Priest,XPHB,Y,N,N,Ward an area against planar travel and certain creatures. Ritual.,2
+Globe of Invulnerability,Сфера неуязвимости,,6,Abjuration,Action,N,Y,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,N,Barrier blocks spells of a certain level or lower.,1
+Guards and Wards,Стражи и обереги,,6,Abjuration,1 hour,N,N,Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Ward a building with multiple protective effects.,2
+Harm,Поражение,,6,Necromancy,Action,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Massive necrotic damage that lowers max HP.,1
+Heal,Исцеление,,6,Abjuration,Action,N,N,Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,Large healing and removal of several conditions.,1
+Heroes' Feast,Пир героев,,6,Conjuration,10 minutes,N,N,Bard;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,Y-2014,N,"Feast grants immunity, resistance and extra HP.",1
+Magic Jar,Волшебный сосуд,,6,Necromancy,1 minute,N,N,Wizard;WoW:Mage,XPHB,Y,N,N,Transfer your soul and possess another body.,2
+Mass Suggestion,Множественное внушение,,6,Enchantment,Action,N,N,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Suggestion affecting up to twelve creatures.,2
+Move Earth,Движение почвы,,6,Transmutation,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Reshape terrain over time.,2
+Otiluke's Freezing Sphere,Ледяной шар Отилюка,Freezing Sphere,6,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,Y-2014,Y,"Frigid globe explodes in cold damage, freezes water.",1
+Otto's Irresistible Dance,Неудержимая пляска Отто,Irresistible Dance,6,Enchantment,Action,N,Y,Bard;Wizard;WoW:Mage,XPHB,Y,Y-2014,Y,"Target dances, losing movement and defense.",1
+Planar Ally,Планарный союзник,,6,Conjuration,10 minutes,N,N,Cleric;WoW:Priest,XPHB,Y,Y-2014,N,Ask an otherworldly entity to send a servant.,1
+Programmed Illusion,Заданная иллюзия,,6,Illusion,Action,N,N,Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Illusion that triggers on a condition.,2
+Summon Dinosaur,Вызов динозавра,,6,Conjuration,Action,N,Y,Druid;WoW:Druid,AU,N,N,N,Summon a primeval dinosaur spirit with chosen type.,3
+Summon Fiend,Вызов исчадия,,6,Conjuration,Action,N,Y,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,N,N,N,"Summon a fiendish spirit (demon, devil, yugoloth).",2
+Sunbeam,Солнечный луч,,6,Evocation,Action,N,Y,Cleric;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,Y-2014,N,Repeated beams of radiant light; blinds.,1
+Tasha's Bubbling Cauldron,Бурлящий котёл Таши,,6,Conjuration,Action,N,N,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,N,N,Y,Cauldron dispenses copies of a potion.,2
+Tranquility,Спокойствие,,6,Abjuration,Action,N,Y,WoW:Druid,WOW,N,N,Y,Emanation grants resistance; bonus action mass healing.,3
+Transport via Plants,Путешествие через растения,,6,Conjuration,Action,N,N,Druid;WoW:Druid,XPHB,Y,N,N,Link two plants for instant travel.,2
+True Seeing,Истинный взор,,6,Divination,Action,N,N,Bard;Cleric;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,"See through illusions, invisibility and darkness.",2
+Wall of Ice,Ледяная стена,,6,Evocation,Action,N,Y,Wizard;WoW:Mage,XPHB,Y,Y-2014,N,Wall of ice that damages and leaves frigid air.,1
+Wall of Thorns,Терновая стена,,6,Conjuration,Action,N,Y,Druid;WoW:Druid,XPHB,Y,Y-2014,N,Thorny wall damages and blocks passage.,1
+Wind Walk,Хождение по ветру,,6,Transmutation,1 minute,N,N,Druid;WoW:Druid,XPHB,Y,Y-2014,N,Party turns to clouds for fast travel.,1
+Word of Recall,Слово возврата,,6,Conjuration,Action,N,N,Cleric;WoW:Priest,XPHB,Y,N,N,Teleport group to a prepared sanctuary.,2
+Aura of Evasion,Аура увёртливости,,7,Abjuration,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Allies in aura gain advantage on Dex saves and avoid damage.,3
+Conjure Celestial,Призыв небожителя,,7,Conjuration,Action,N,Y,Cleric;WoW:Priest,XPHB,Y,N,N,Light column heals allies or burns enemies.,2
+Delayed Blast Fireball,Замедленный огненный шар,,7,Evocation,Action,N,Y,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Growing fireball explodes later for more damage.,2
+Divine Word,Божественное слово,,7,Evocation,Bonus Action,N,N,Cleric;WoW:Priest,XPHB,Y,N,N,Word of power harms weak creatures and banishes outsiders.,2
+Etherealness,Эфирность,,7,Conjuration,Action,N,N,Bard;Cleric;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Shift into the Ethereal Plane.,2
+Finger of Death,Перст смерти,,7,Necromancy,Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,NPC,N,Heavy necrotic damage; slain humanoid becomes zombie.,2
+Fire Storm,Огненная буря,,7,Evocation,Action,N,N,Cleric;Druid;Sorcerer;WoW:Druid;WoW:Evoker;WoW:Priest,XPHB,Y,N,N,Massive fire in linked cubes.,2
+Forcecage,Узилище,,7,Evocation,Action,N,Y,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Invisible prison of force.,2
+Fractured Awareness,Расколотое сознание,,7,Divination,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Int save or target overwhelmed by visions of futures.,3
+Lay Waste,Разгром,,7,Evocation,Action,N,N,WoW:Evoker,WOW,N,N,Y,"Line of molten embers; Dex save, heavy fire damage.",3
+Mirage Arcane,Таинственный мираж,,7,Illusion,10 minutes,N,N,Bard;Druid;Wizard;WoW:Druid;WoW:Mage,XPHB,Y,N,N,Large-scale terrain illusion with physical substance.,2
+Mordenkainen's Magnificent Mansion,Великолепный особняк Морденкайнена,Magnificent Mansion,7,Conjuration,1 minute,N,N,Bard;Wizard;WoW:Mage,XPHB,Y,N,Y,Extradimensional mansion with servants.,2
+Mordenkainen's Sword,Меч Морденкайнена,Arcane Sword,7,Evocation,Action,N,Y,Bard;Wizard;WoW:Mage,XPHB,Y,N,Y,Floating force blade makes melee attacks.,2
+Plane Shift,Планарный переход,,7,Conjuration,Action,N,N,Cleric;Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Travel to another plane or banish a creature.,2
+Power Word Fortify,Слово силы: укрепление,,7,Enchantment,Action,N,N,Bard;Cleric;WoW:Priest,XPHB,N,N,N,Divide a pool of temporary HP among allies.,2
+Power Word Pain,Слово силы: боль,,7,Enchantment,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Creature at 100 HP or less takes force damage and is hampered.,3
+Prismatic Spray,Радужные брызги,,7,Evocation,Action,N,N,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Rays of random colored effects.,2
+Project Image,Проекция,,7,Illusion,Action,N,Y,Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Illusory double you can see and speak through.,2
+Regenerate,Регенерация,,7,Transmutation,1 minute,N,N,Bard;Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,N,N,Ongoing healing and limb regrowth.,2
+Resurrection,Воскрешение,,7,Necromancy,1 hour,N,N,Bard;Cleric;WoW:Priest,XPHB,Y,N,N,Return a long-dead creature to life.,2
+Reverse Gravity,Изменение тяготения,,7,Transmutation,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Gravity reverses in a cylinder.,2
+Reweave Fate,Переплетение судьбы,,7,Divination,Reaction,N,N,Bard;Cleric;Warlock;Wizard;WoW:Mage;WoW:Priest;WoW:Warlock,AU,N,N,N,Reaction: a creature rerolls a failed d20 test with advantage.,3
+Sequester,Изоляция,,7,Transmutation,Action,N,N,Wizard;WoW:Mage,XPHB,Y,N,N,Hide and suspend a creature or object.,2
+Simbul's Synostodweomer,Синостодвеомер Симбул,,7,Transmutation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,FRHoF,N,N,Y,Target can spend Hit Dice to heal whenever it casts with a slot.,3
+Simulacrum,Симулякр,,7,Illusion,12 hours,N,N,Wizard;WoW:Mage,XPHB,Y,N,N,Create an illusory duplicate of a creature.,2
+Symbol,Знак,,7,Abjuration,1 minute,N,N,Bard;Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Inscribe a glyph with a powerful triggered effect.,2
+Teleport,Телепортация,,7,Conjuration,Action,N,N,Bard;Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Teleport a group to a known destination.,2
+Transfix,Завораживающий взгляд,,7,Enchantment,Action,N,Y,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,AU,N,N,N,Cha save or chosen creature is entranced by your form.,3
+Animal Shapes,Превращение в животных,,8,Transmutation,Action,N,N,Druid;WoW:Druid,XPHB,Y,N,N,Transform several creatures into beasts.,2
+Antimagic Field,Поле антимагии,,8,Abjuration,Action,N,Y,Cleric;Wizard;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Sphere suppresses all magic.,2
+Antipathy/Sympathy,Антипатия/симпатия,,8,Enchantment,1 hour,N,N,Bard;Druid;Wizard;WoW:Druid;WoW:Mage,XPHB,Y,N,N,Area or object repels or attracts creatures.,2
+Befuddlement,Помутнение разума,,8,Enchantment,Action,N,N,Bard;Druid;Warlock;Wizard;WoW:Druid;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Psychic blast that cripples target's mind (Int and Cha).,2
+Clone,Клон,,8,Necromancy,1 hour,N,N,Wizard;WoW:Mage,XPHB,Y,N,N,Grow a replacement body for when you die.,2
+Control Weather,Власть над погодой,,8,Transmutation,10 minutes,N,Y,Cleric;Druid;Wizard;WoW:Druid;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Change weather over a large area.,2
+Demiplane,Демиплан,,8,Conjuration,Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Create a door to a pocket dimension.,2
+Dominate Monster,Подчинение монстра,,8,Enchantment,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Control any creature on failed save.,2
+Earthquake,Землетрясение,,8,Transmutation,Action,N,Y,Cleric;Druid;Sorcerer;WoW:Druid;WoW:Evoker;WoW:Priest,XPHB,Y,N,N,"Seismic quake damages, topples and breaks concentration.",2
+Entrancing Mirrors,Пленяющие зеркала,,8,Illusion,Action,N,Y,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Illusory mirrors confuse up to three creatures; Int save.,3
+Glibness,Находчивость,,8,Enchantment,Action,N,N,Bard;Warlock;WoW:Warlock,XPHB,Y,N,N,Minimum roll on Cha checks; resist truth magic.,2
+Holy Aura,Аура святости,,8,Abjuration,Action,N,Y,Cleric;WoW:Priest,XPHB,Y,N,N,Allies get advantage on saves; attackers have disadvantage.,2
+Holy Star of Mystra,Священная звезда Мистры,,8,Evocation,Bonus Action,N,Y,Cleric;Wizard;WoW:Mage;WoW:Priest,FRHoF,N,N,Y,"Floating star sheds light, reflects spells and blasts foes.",3
+Illusory Dragon,Иллюзорный дракон,,8,Illusion,Action,N,Y,Wizard;WoW:Mage,AU,N,N,N,Huge shadow dragon illusion frightens and breathes damaging energy.,3
+Incendiary Cloud,Воспламеняющаяся туча,,8,Conjuration,Action,N,Y,Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Moving cloud of burning embers.,2
+Iron Body,Железное тело,,8,Transmutation,Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Willing creature turns to living metal: resistances and toughness.,3
+Lightning Ring,Кольцо молний,,8,Evocation,Bonus Action,N,Y,Druid;Sorcerer;Warlock;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Electric emanation damages creatures entering or starting near you.,3
+Maze,Лабиринт,,8,Conjuration,Action,N,Y,Wizard;WoW:Mage,XPHB,Y,N,N,Banish creature into a labyrinth.,2
+Mind Blank,Сокрытие разума,,8,Abjuration,Action,N,N,Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Immunity to psychic damage and mind reading.,2
+Moment of Prescience,Миг провидения,,8,Divination,Reaction,N,N,Wizard;WoW:Mage,AU,N,N,N,Reaction: turn your failed d20 to 20 or an attack on you to 1.,3
+Power Word Stun,Слово силы: ошеломление,,8,Enchantment,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Stun a creature with 150 HP or less.,2
+Sunburst,Солнечный ожог,,8,Evocation,Action,N,N,Cleric;Druid;Sorcerer;Wizard;WoW:Druid;WoW:Evoker;WoW:Mage;WoW:Priest,XPHB,Y,N,N,Radiant blast; Con save or blinded.,2
+Telepathy,Телепатия,,8,Divination,Action,N,N,Wizard;WoW:Mage,XPHB,N,N,N,Telepathic link with a familiar creature across distance.,2
+Tree of Life,Древо жизни,,8,Transmutation,Bonus Action,N,N,WoW:Druid,WOW,N,N,Y,Become a large tree form with healing powers.,3
+Tsunami,Цунами,,8,Conjuration,1 minute,N,Y,Druid;WoW:Druid,XPHB,Y,N,N,Massive wall of water crashes forward.,2
+Apotheosis,Апофеоз,,9,Transmutation,Bonus Action,N,N,WoW:Priest,WOW,N,N,Y,"Angelic form: flight, resistances and healing boosts.",3
+Astral Projection,Проекция в астрал,,9,Necromancy,1 hour,N,N,Cleric;Warlock;Wizard;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Project group into the Astral Plane.,2
+Blade of Disaster,Клинок разрушения,,9,Conjuration,Bonus Action,N,Y,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,FRHoF,N,N,N,Planar rift blade attacks and crits on lower rolls.,3
+Detonate,Детонация,,9,Evocation,Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Explosive energy inside target; massive damage and blast.,3
+Foresight,Предвидение,,9,Divination,1 minute,N,N,Bard;Druid;Warlock;Wizard;WoW:Druid;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Advantage on d20 tests; attackers have disadvantage.,2
+Gate,Врата,,9,Conjuration,Action,N,Y,Cleric;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Priest;WoW:Warlock,XPHB,Y,N,N,Open a portal to another plane or summon a named being.,2
+Hindsight,Взгляд в прошлое,,9,Divination,10 minutes,N,Y,Wizard;WoW:Mage,AU,N,N,N,View past events in an area over the last ten years.,3
+Imprisonment,Заточение,,9,Abjuration,1 minute,N,N,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Bind a creature in a chosen magical prison.,2
+Invulnerability,Неуязвимость,,9,Abjuration,Action,N,Y,Wizard;WoW:Mage,AU,N,N,N,Immunity to all damage while concentrating.,3
+Mass Heal,Множественное исцеление,,9,Abjuration,Action,N,N,Cleric;WoW:Priest,XPHB,Y,N,N,Huge healing pool distributed among creatures.,2
+Mass Polymorph,Множественное превращение,,9,Transmutation,Action,N,Y,WoW:Mage,WOW,N,N,Y,Turn creatures in an emanation into identical beasts.,3
+Meteor Swarm,Метеоритный дождь,,9,Evocation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Four meteors deal huge fire and bludgeoning damage.,2
+Power Word Heal,Слово силы: исцеление,,9,Enchantment,Action,N,N,Bard;Cleric;WoW:Priest,XPHB,Y,N,N,Fully heal a creature and remove conditions.,2
+Power Word Kill,Слово силы: смерть,,9,Enchantment,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,XPHB,Y,NPC,N,Kill a creature with 100 HP or less outright.,2
+Prismatic Wall,Радужная стена,,9,Abjuration,Action,N,N,Bard;Wizard;WoW:Mage,XPHB,Y,N,N,Multi-layered wall of colored effects.,2
+Shapechange,Преображение,,9,Transmutation,Action,N,Y,Druid;Wizard;WoW:Druid;WoW:Mage,XPHB,Y,N,N,Transform into powerful creatures repeatedly.,2
+Storm of Vengeance,Гроза гнева,,9,Conjuration,Action,N,Y,Druid;WoW:Druid,XPHB,Y,N,N,Massive storm cloud with escalating effects.,2
+Time Stop,Остановка времени,,9,Transmutation,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Take several turns while time stops.,2
+True Polymorph,Истинное превращение,,9,Transmutation,Action,N,Y,Bard;Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Permanently transform a creature or object.,2
+True Resurrection,Истинное воскрешение,,9,Necromancy,1 hour,N,N,Cleric;Druid;WoW:Druid;WoW:Priest,XPHB,Y,NPC,N,Return a creature to life with a new body.,2
+Vision of Elapsing Eons,Фантазм канувших эпох,,9,Illusion,Action,N,N,Bard;Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Target believes it ages to dust; psychic damage and incapacitation.,3
+Wail of the Banshee,Вой банши,,9,Necromancy,Action,N,N,Sorcerer;Warlock;Wizard;WoW:Evoker;WoW:Mage;WoW:Warlock,AU,N,N,N,Up to ten creatures at 50 HP or less die; others save vs necrotic.,3
+Weird,Жуть,,9,Illusion,Action,N,Y,Warlock;Wizard;WoW:Mage;WoW:Warlock,XPHB,Y,N,N,Mass fear illusion that deals psychic damage.,2
+Wish,Желание,,9,Conjuration,Action,N,N,Sorcerer;Wizard;WoW:Evoker;WoW:Mage,XPHB,Y,N,N,Duplicate any spell or alter reality.,2
