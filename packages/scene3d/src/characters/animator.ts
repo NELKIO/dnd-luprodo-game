@@ -1,0 +1,277 @@
+/**
+ * Аниматор персонажа: состояния `idle | walk | run | attack_melee | attack_ranged | cast | hit | dodge | downed |
+ * death | jump` (+ служебные `spawn`, `interact`) поверх `THREE.AnimationMixer` с плавными переходами.
+ *
+ * - База (петля): `idle` / `walk` / `run` / `downed` (лёжа) / `dead` (поза смерти). Её задаёт кадровый цикл по живой
+ *   позиции (`setBase`).
+ * - Разовые действия (`play`) проигрываются поверх базы и возвращаются к ней. `play` отдаёт два промиса:
+ *   `impact` — момент «удара» (доля клипа `impactAt`: меч достиг цели, стрела сорвалась, заклинание выпущено) и `done`.
+ * - `death` и `downed` фиксируются в последнем кадре (`clampWhenFinished`).
+ *
+ * Клипы задаются картой `ClipMap` (имя клипа или список вариантов): у героев KayKit, скелетов и волка они разные.
+ */
+import * as THREE from 'three';
+
+export type AnimState =
+  | 'idle'
+  | 'walk'
+  | 'run'
+  | 'attack_melee'
+  | 'attack_ranged'
+  | 'cast'
+  | 'hit'
+  | 'dodge'
+  | 'downed'
+  | 'death'
+  | 'jump'
+  | 'spawn'
+  | 'interact';
+
+export const ANIM_STATES: readonly AnimState[] = [
+  'idle',
+  'walk',
+  'run',
+  'attack_melee',
+  'attack_ranged',
+  'cast',
+  'hit',
+  'dodge',
+  'downed',
+  'death',
+  'jump',
+] as const;
+
+export interface ClipSpec {
+  /** Имя клипа или варианты (выбирается по `variant`/случайно). */
+  clip: string | string[];
+  /** Скорость воспроизведения. */
+  timeScale?: number;
+  /** Доля длительности, когда наступает «удар». */
+  impactAt?: number;
+  /** Обрезать клип (доля), чтобы быстрее вернуться к базе. */
+  endAt?: number;
+}
+
+export type ClipMap = Partial<Record<AnimState | 'downedLoop' | 'deadPose', ClipSpec>>;
+
+export type BaseState = 'idle' | 'walk' | 'run' | 'downed' | 'dead';
+
+export interface PlayHandle {
+  impact: Promise<void>;
+  done: Promise<void>;
+}
+
+const FADE = 0.18;
+
+export class Animator {
+  readonly mixer: THREE.AnimationMixer;
+  private readonly clips = new Map<string, THREE.AnimationClip>();
+  private base: BaseState = 'idle';
+  private baseAction: THREE.AnimationAction | null = null;
+  private oneShot: THREE.AnimationAction | null = null;
+  private pending: { impactAt: number; resolveImpact: () => void; resolveDone: () => void; fired: boolean } | null =
+    null;
+  private current: AnimState = 'idle';
+  /** Множитель скорости локомоции (подгонка шага под скорость движения). */
+  locomotionScale = 1;
+
+  constructor(
+    root: THREE.Object3D,
+    clips: readonly THREE.AnimationClip[],
+    readonly map: ClipMap,
+  ) {
+    this.mixer = new THREE.AnimationMixer(root);
+    for (const c of clips) this.clips.set(c.name, c);
+    this.mixer.addEventListener('finished', (e) => this.onFinished(e.action as THREE.AnimationAction));
+  }
+
+  get state(): AnimState {
+    return this.current;
+  }
+  get baseState(): BaseState {
+    return this.base;
+  }
+  /** Есть ли клип для состояния. */
+  has(s: AnimState | 'downedLoop' | 'deadPose'): boolean {
+    return !!this.resolve(s);
+  }
+  get busy(): boolean {
+    return this.oneShot !== null;
+  }
+
+  private resolve(s: AnimState | 'downedLoop' | 'deadPose', variant?: number): THREE.AnimationClip | null {
+    const spec = this.map[s];
+    if (!spec) return null;
+    const names = Array.isArray(spec.clip) ? spec.clip : [spec.clip];
+    const pick = variant === undefined ? Math.floor(Math.random() * names.length) : variant % names.length;
+    const name = names[pick] as string;
+    return this.clips.get(name) ?? this.clips.get(names[0] as string) ?? null;
+  }
+
+  private baseClip(b: BaseState): { clip: THREE.AnimationClip | null; spec?: ClipSpec; once: boolean } {
+    if (b === 'downed') {
+      const loop = this.resolve('downedLoop', 0);
+      if (loop) return { clip: loop, spec: this.map.downedLoop, once: false };
+      return { clip: this.resolve('downed', 0), spec: this.map.downed, once: true };
+    }
+    if (b === 'dead') {
+      const pose = this.resolve('deadPose', 0);
+      if (pose) return { clip: pose, spec: this.map.deadPose, once: true };
+      return { clip: this.resolve('death', 0), spec: this.map.death, once: true };
+    }
+    return { clip: this.resolve(b, 0), spec: this.map[b], once: false };
+  }
+
+  /** Сменить базовую петлю (без прерывания разового действия). */
+  setBase(b: BaseState, opts: { instant?: boolean } = {}): void {
+    if (b === this.base && this.baseAction) return;
+    this.base = b;
+    const { clip, spec, once } = this.baseClip(b);
+    if (!clip) return;
+    const next = this.mixer.clipAction(clip);
+    next.reset();
+    next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Number.POSITIVE_INFINITY);
+    next.clampWhenFinished = once;
+    next.timeScale = (spec?.timeScale ?? 1) * (b === 'walk' || b === 'run' ? this.locomotionScale : 1);
+    if (once && opts.instant) next.time = clip.duration;
+    next.enabled = true;
+    next.setEffectiveWeight(1);
+    next.play();
+    if (this.baseAction && this.baseAction !== next && !opts.instant) {
+      if (!this.oneShot) next.crossFadeFrom(this.baseAction, FADE, false);
+      else this.baseAction.stop();
+    } else if (this.baseAction && this.baseAction !== next) this.baseAction.stop();
+    this.baseAction = next;
+    if (this.oneShot) next.setEffectiveWeight(0);
+    if (!this.oneShot) this.current = b === 'dead' ? 'death' : (b as AnimState);
+  }
+
+  /** Подогнать скорость петли ходьбы/бега. */
+  setLocomotionScale(k: number): void {
+    this.locomotionScale = k;
+    if (this.baseAction && (this.base === 'walk' || this.base === 'run')) {
+      const spec = this.map[this.base];
+      this.baseAction.timeScale = (spec?.timeScale ?? 1) * k;
+    }
+  }
+
+  /**
+   * Разовое действие. `death` и `downed` после проигрывания меняют базу (`dead`/`downed`).
+   * Без клипа — промисы разрешаются сразу (персонаж без анимации не блокирует подачу).
+   */
+  play(s: AnimState, opts: { variant?: number; timeScale?: number } = {}): PlayHandle {
+    if (s === 'idle' || s === 'walk' || s === 'run') {
+      this.setBase(s);
+      return { impact: Promise.resolve(), done: Promise.resolve() };
+    }
+    const spec = this.map[s];
+    const clip = this.resolve(s, opts.variant);
+    if (!clip || !spec) {
+      if (s === 'death') this.setBase('dead', { instant: true });
+      if (s === 'downed') this.setBase('downed', { instant: true });
+      return { impact: Promise.resolve(), done: Promise.resolve() };
+    }
+    this.finishPending();
+    let resolveImpact!: () => void;
+    let resolveDone!: () => void;
+    const impact = new Promise<void>((r) => {
+      resolveImpact = r;
+    });
+    const done = new Promise<void>((r) => {
+      resolveDone = r;
+    });
+    const a = this.mixer.clipAction(clip);
+    a.reset();
+    a.setLoop(THREE.LoopOnce, 1);
+    a.clampWhenFinished = true;
+    a.timeScale = opts.timeScale ?? spec.timeScale ?? 1;
+    a.enabled = true;
+    a.setEffectiveWeight(1);
+    a.play();
+    const from = this.oneShot && this.oneShot !== a ? this.oneShot : this.baseAction;
+    if (from && from !== a) a.crossFadeFrom(from, s === 'hit' ? 0.08 : FADE, false);
+    if (this.oneShot && this.oneShot !== a) this.oneShot.fadeOut(FADE);
+    this.oneShot = a;
+    this.current = s;
+    const endAt = spec.endAt ?? 1;
+    this.pending = { impactAt: (spec.impactAt ?? 0.5) * clip.duration, resolveImpact, resolveDone, fired: false };
+    (a as THREE.AnimationAction & { _endAt?: number })._endAt = endAt * clip.duration;
+    (a as THREE.AnimationAction & { _state?: AnimState })._state = s;
+    return { impact, done };
+  }
+
+  private finishPending(): void {
+    const p = this.pending;
+    if (!p) return;
+    this.pending = null;
+    p.resolveImpact();
+    p.resolveDone();
+  }
+
+  private onFinished(a: THREE.AnimationAction): void {
+    if (a !== this.oneShot) return;
+    this.endOneShot(a);
+  }
+
+  private endOneShot(a: THREE.AnimationAction): void {
+    const s = (a as THREE.AnimationAction & { _state?: AnimState })._state;
+    this.oneShot = null;
+    const p = this.pending;
+    this.pending = null;
+    if (s === 'death') {
+      // Поза смерти остаётся (клип зафиксирован в последнем кадре).
+      this.baseAction?.stop();
+      this.baseAction = a;
+      this.base = 'dead';
+      this.current = 'death';
+    } else if (s === 'downed') {
+      const loop = this.resolve('downedLoop', 0);
+      this.base = 'downed';
+      if (loop) {
+        const next = this.mixer.clipAction(loop);
+        next.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
+        next.play();
+        next.crossFadeFrom(a, 0.25, false);
+        this.baseAction?.stop();
+        this.baseAction = next;
+      } else {
+        this.baseAction?.stop();
+        this.baseAction = a;
+      }
+      this.current = 'downed';
+    } else {
+      const b = this.baseAction;
+      if (b) {
+        b.enabled = true;
+        b.setEffectiveWeight(1);
+        b.play();
+        b.crossFadeFrom(a, FADE, false);
+      } else a.fadeOut(FADE);
+      this.current = this.base === 'dead' ? 'death' : (this.base as AnimState);
+    }
+    if (p) {
+      p.resolveImpact();
+      p.resolveDone();
+    }
+  }
+
+  update(dt: number): void {
+    this.mixer.update(dt);
+    const a = this.oneShot;
+    const p = this.pending;
+    if (a && p) {
+      if (!p.fired && a.time >= p.impactAt) {
+        p.fired = true;
+        p.resolveImpact();
+      }
+      const endAt = (a as THREE.AnimationAction & { _endAt?: number })._endAt;
+      if (endAt !== undefined && a.time >= endAt - 1e-4 && endAt < a.getClip().duration - 1e-3) this.endOneShot(a);
+    }
+  }
+
+  dispose(): void {
+    this.finishPending();
+    this.mixer.stopAllAction();
+    this.mixer.uncacheRoot(this.mixer.getRoot());
+  }
+}

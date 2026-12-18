@@ -1,0 +1,346 @@
+/**
+ * Сборка сцены карты из размещений кита (`kitMapping.ts`, `decor.ts`): инстансинг по (кусок × примитив),
+ * перекрашенный атлас KayKit Dungeon (охристый известняк), процедурные куски (лестница), оттенок на инстанс.
+ */
+import * as THREE from 'three';
+import type { AssetLoader } from './assets';
+import type { Box3Like, KitPlacement } from './kitMapping';
+import type { DetailMaps, MaterialFactory, MaterialKind } from './materials/palette';
+import { atlasCellUv, type RecolorRule, recolorTexture } from './materials/recolor';
+
+/** Серый камень KayKit Dungeon → охристый известняк; остальное (дерево, металл, ткани) без изменений. */
+export const DUNGEON_RECOLOR: RecolorRule[] = [
+  { from: '#4b5155', to: '#9c7a52' },
+  { from: '#828c91', to: '#d6b07a' },
+  { from: '#7e8e9b', to: '#c8a26c' },
+  { from: '#d5dcdf', to: '#efd9b0' },
+  { from: '#908781', to: '#bfa078' },
+  { from: '#6b5d53', to: '#9a7d5c' },
+  { from: '#ddd1c4', to: '#ead2a8' },
+  // Сорняки и плющ кита — из бирюзовых в оливковые, под выгоревшую траву двора.
+  { from: '#38a48d', to: '#62783a' },
+  { from: '#53ab47', to: '#76893f' },
+  { from: '#68b46f', to: '#8a9a4e' },
+];
+
+export interface KitContext {
+  assets: AssetLoader;
+  mats: MaterialFactory;
+  /** Детализация камня (режим `pbr`). */
+  detail?: DetailMaps | null;
+  /** Хук скина для каждого созданного меша. */
+  onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void;
+}
+
+interface Prim {
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  matrix: THREE.Matrix4;
+}
+export interface PieceInfo {
+  box: THREE.Box3;
+  prims: Prim[];
+}
+
+const pieceCache = new WeakMap<THREE.Object3D, PieceInfo>();
+
+/** Примитивы модели с матрицами относительно корня и общий бокс. */
+export function pieceInfo(root: THREE.Object3D): PieceInfo {
+  let info = pieceCache.get(root);
+  if (info) return info;
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert();
+  const prims: Prim[] = [];
+  const box = new THREE.Box3();
+  const tmpBox = new THREE.Box3();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const matrix = inv.clone().multiply(m.matrixWorld);
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+    tmpBox.copy(m.geometry.boundingBox as THREE.Box3).applyMatrix4(matrix);
+    box.union(tmpBox);
+    if (mats.length === 1) prims.push({ geometry: m.geometry, material: mats[0] as THREE.Material, matrix });
+    else
+      for (const g of m.geometry.groups) {
+        const sub = m.geometry.clone();
+        sub.clearGroups();
+        sub.setDrawRange(g.start, g.count);
+        prims.push({ geometry: sub, material: mats[g.materialIndex ?? 0] as THREE.Material, matrix });
+      }
+  });
+  info = { box, prims };
+  pieceCache.set(root, info);
+  return info;
+}
+
+const _m = new THREE.Matrix4();
+const _s = new THREE.Matrix4();
+const _r = new THREE.Matrix4();
+const _v = new THREE.Vector3();
+
+/** Матрица, вписывающая бокс модели `local` (после поворота `rotY`) в целевой бокс. */
+export function fitMatrix(local: THREE.Box3, target: Box3Like, rotY: number, out = new THREE.Matrix4()): THREE.Matrix4 {
+  const lx = Math.max(local.max.x - local.min.x, 1e-4);
+  const ly = Math.max(local.max.y - local.min.y, 1e-4);
+  const lz = Math.max(local.max.z - local.min.z, 1e-4);
+  const tx = target.max.x - target.min.x;
+  const ty = target.max.y - target.min.y;
+  const tz = target.max.z - target.min.z;
+  const quarter = Math.round(rotY / (Math.PI / 2));
+  const swap = Math.abs(quarter) % 2 === 1;
+  const sx = (swap ? tz : tx) / lx;
+  const sz = (swap ? tx : tz) / lz;
+  const sy = ty / ly;
+  _s.makeScale(sx, sy, sz);
+  _r.makeRotationY(rotY);
+  out.multiplyMatrices(_r, _s);
+  // Мин. угол повёрнутого масштабированного бокса.
+  let minX = Number.POSITIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let minZ = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < 8; i++) {
+    _v.set(i & 1 ? local.max.x : local.min.x, i & 2 ? local.max.y : local.min.y, i & 4 ? local.max.z : local.min.z);
+    _v.applyMatrix4(out);
+    minX = Math.min(minX, _v.x);
+    minY = Math.min(minY, _v.y);
+    minZ = Math.min(minZ, _v.z);
+  }
+  _m.makeTranslation(target.min.x - minX, target.min.y - minY, target.min.z - minZ);
+  out.premultiply(_m);
+  return out;
+}
+
+/** Свободная постановка: низ-центр бокса модели в `at`, поворот, равномерный масштаб. */
+export function placeMatrix(
+  local: THREE.Box3,
+  at: { x: number; y: number; z: number },
+  rotY: number,
+  scale: number,
+  out = new THREE.Matrix4(),
+  lie = false,
+): THREE.Matrix4 {
+  const cx = (local.min.x + local.max.x) / 2;
+  const cy = (local.min.y + local.max.y) / 2;
+  const cz = (local.min.z + local.max.z) / 2;
+  if (lie) {
+    // Положить плашмя: поворот на 90° вокруг X относительно центра, низ — на `at.y`.
+    _m.makeTranslation(-cx, -cy, -cz);
+    _s.makeScale(scale, scale, scale);
+    out
+      .copy(_m)
+      .premultiply(_s)
+      .premultiply(_r.makeRotationX(Math.PI / 2))
+      .premultiply(_r.makeRotationY(rotY));
+    _m.makeTranslation(at.x, at.y + ((local.max.z - local.min.z) / 2) * scale, at.z);
+    return out.premultiply(_m);
+  }
+  _m.makeTranslation(-cx, -local.min.y, -cz);
+  _s.makeScale(scale, scale, scale);
+  _r.makeRotationY(rotY);
+  out.copy(_m).premultiply(_s).premultiply(_r);
+  _m.makeTranslation(at.x, at.y, at.z);
+  out.premultiply(_m);
+  return out;
+}
+
+const atlasCache = new WeakMap<THREE.Texture, THREE.Texture>();
+/** Атлас KayKit Dungeon у материала куска → общий перекрашенный (один на все куски с одинаковой картинкой). */
+let sharedDungeonAtlas: { image: unknown; tex: THREE.Texture } | null = null;
+export function dungeonAtlas(src: THREE.Texture): THREE.Texture {
+  const cached = atlasCache.get(src);
+  if (cached) return cached;
+  // Все куски KayKit Dungeon используют одну и ту же картинку-палитру (сравниваем размер; содержимое одинаково).
+  if (!sharedDungeonAtlas) sharedDungeonAtlas = { image: src.image, tex: recolorTexture(src, DUNGEON_RECOLOR, 512) };
+  atlasCache.set(src, sharedDungeonAtlas.tex);
+  return sharedDungeonAtlas.tex;
+}
+export function resetDungeonAtlas(): void {
+  sharedDungeonAtlas?.tex.dispose();
+  sharedDungeonAtlas = null;
+}
+
+/** Материал куска кита по исходному материалу glTF. */
+export function kitMaterial(kc: KitContext, piece: string, kind: MaterialKind, src: THREE.Material): THREE.Material {
+  const s = src as THREE.MeshStandardMaterial;
+  const isDungeon = piece.startsWith('kaykit-dungeon/');
+  const map = s.map ? (isDungeon ? dungeonAtlas(s.map) : s.map) : null;
+  const glow = s.emissive && (s.emissive.r > 0.2 || s.emissive.g > 0.2) ? s.emissive : undefined;
+  const detail = (kind === 'stone' || kind === 'ground') && isDungeon ? kc.detail : null;
+  return kc.mats.get({
+    kind,
+    source: src,
+    map,
+    color: '#ffffff',
+    roughness: kind === 'metal' ? 0.45 : 0.88,
+    metalness: kind === 'metal' ? 0.6 : 0,
+    ...(glow ? { emissive: glow, emissiveIntensity: 1.5 } : {}),
+    detail,
+    transparent: s.transparent,
+    alphaTest: s.alphaTest,
+    side: s.side,
+  });
+}
+
+// ─── Процедурные куски ───────────────────────────────────────────────────────
+
+/** Лестница: `n` ступеней сплошными блоками, подъём вдоль +Z локально (поворот `rotY` — направление вверх). */
+export function stairsGeometry(box: Box3Like, rotY: number, riser = 0.25): THREE.BufferGeometry {
+  const quarter = ((Math.round(rotY / (Math.PI / 2)) % 4) + 4) % 4;
+  const swap = quarter % 2 === 1;
+  const W = swap ? box.max.z - box.min.z : box.max.x - box.min.x;
+  const L = swap ? box.max.x - box.min.x : box.max.z - box.min.z;
+  const H = box.max.y - box.min.y;
+  const n = Math.max(1, Math.round(H / riser));
+  const tread = L / n;
+  const parts: THREE.BufferGeometry[] = [];
+  const [u, vv] = atlasCellUv(1, 0);
+  const [u2, v2] = atlasCellUv(0, 0);
+  for (let i = 0; i < n; i++) {
+    const h = ((i + 1) * H) / n;
+    const g = new THREE.BoxGeometry(W, h, tread + (i < n - 1 ? 0.002 : 0));
+    g.translate(0, h / 2, -L / 2 + tread * (i + 0.5));
+    // Край ступени — тёмная ячейка (карниз), остальное — кладка.
+    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+    const nrm = g.getAttribute('normal') as THREE.BufferAttribute;
+    for (let k = 0; k < uv.count; k++) {
+      const top = nrm.getY(k) > 0.5;
+      uv.setXY(k, top ? u : u2, top ? vv : v2);
+    }
+    parts.push(g);
+  }
+  const merged = mergeSimple(parts);
+  merged.rotateY((quarter * Math.PI) / 2);
+  merged.translate((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
+  return merged;
+}
+
+/** Слить неиндексированные/индексированные геометрии с одинаковыми атрибутами (position, normal, uv). */
+export function mergeSimple(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  let vCount = 0;
+  let iCount = 0;
+  for (const p of parts) {
+    vCount += p.getAttribute('position').count;
+    iCount += p.index ? p.index.count : p.getAttribute('position').count;
+  }
+  const pos = new Float32Array(vCount * 3);
+  const nor = new Float32Array(vCount * 3);
+  const uvs = new Float32Array(vCount * 2);
+  const idx = new Uint32Array(iCount);
+  let vo = 0;
+  let io = 0;
+  for (const p of parts) {
+    const pa = p.getAttribute('position') as THREE.BufferAttribute;
+    const na = p.getAttribute('normal') as THREE.BufferAttribute;
+    const ua = p.getAttribute('uv') as THREE.BufferAttribute | undefined;
+    for (let k = 0; k < pa.count; k++) {
+      pos.set([pa.getX(k), pa.getY(k), pa.getZ(k)], (vo + k) * 3);
+      nor.set([na.getX(k), na.getY(k), na.getZ(k)], (vo + k) * 3);
+      if (ua) uvs.set([ua.getX(k), ua.getY(k)], (vo + k) * 2);
+    }
+    if (p.index) for (let k = 0; k < p.index.count; k++) idx[io++] = (p.index.getX(k) as number) + vo;
+    else for (let k = 0; k < pa.count; k++) idx[io++] = k + vo;
+    vo += pa.count;
+    p.dispose();
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  g.computeBoundingBox();
+  g.computeBoundingSphere();
+  return g;
+}
+
+// ─── Сборка ──────────────────────────────────────────────────────────────────
+
+export interface BuiltKit {
+  group: THREE.Group;
+  /** Число инстансов по кускам (для отчёта). */
+  counts: Record<string, number>;
+  meshes: THREE.InstancedMesh[];
+}
+
+/** Загрузить куски и собрать инстансированные меши. */
+export async function buildKit(placements: readonly KitPlacement[], kc: KitContext, name = 'kit'): Promise<BuiltKit> {
+  const group = new THREE.Group();
+  group.name = name;
+  const byPiece = new Map<string, KitPlacement[]>();
+  for (const p of placements) {
+    const list = byPiece.get(p.piece);
+    if (list) list.push(p);
+    else byPiece.set(p.piece, [p]);
+  }
+  const keys = [...byPiece.keys()].filter((k) => !k.startsWith('proc:'));
+  await Promise.all(keys.map((k) => kc.assets.model(k)));
+  const counts: Record<string, number> = {};
+  const meshes: THREE.InstancedMesh[] = [];
+  const color = new THREE.Color();
+  const fit = new THREE.Matrix4();
+  const inst = new THREE.Matrix4();
+
+  for (const [piece, list] of byPiece) {
+    counts[piece] = list.length;
+    if (piece.startsWith('proc:')) {
+      for (const p of list) group.add(proceduralPiece(kc, p));
+      continue;
+    }
+    const info = pieceInfo(kc.assets.get(piece).scene);
+    // Разделить по (вид, тень) — у одного куска могут быть разные виды материала.
+    const buckets = new Map<string, KitPlacement[]>();
+    for (const p of list) {
+      const k = `${p.kind}|${p.castShadow ? 1 : 0}|${p.receiveShadow ? 1 : 0}`;
+      const b = buckets.get(k);
+      if (b) b.push(p);
+      else buckets.set(k, [p]);
+    }
+    for (const bucket of buckets.values()) {
+      const first = bucket[0] as KitPlacement;
+      for (const prim of info.prims) {
+        const mat = kitMaterial(kc, piece, first.kind, prim.material);
+        const mesh = new THREE.InstancedMesh(prim.geometry, mat, bucket.length);
+        mesh.name = `${name}:${piece}`;
+        bucket.forEach((p, i) => {
+          if (p.at) placeMatrix(info.box, p.at, p.rotY, p.scale ?? 1, fit, !!p.params?.lie);
+          else fitMatrix(info.box, p.box, p.rotY, fit);
+          inst.multiplyMatrices(fit, prim.matrix);
+          mesh.setMatrixAt(i, inst);
+          mesh.setColorAt(i, color.set(p.tint ?? '#ffffff'));
+        });
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        mesh.castShadow = !!first.castShadow;
+        mesh.receiveShadow = first.receiveShadow ?? true;
+        mesh.computeBoundingSphere();
+        mesh.computeBoundingBox();
+        mesh.userData.kind = first.kind;
+        kc.onMesh?.(first.kind, mesh);
+        group.add(mesh);
+        meshes.push(mesh);
+      }
+    }
+  }
+  return { group, counts, meshes };
+}
+
+function proceduralPiece(kc: KitContext, p: KitPlacement): THREE.Object3D {
+  if (p.piece === 'proc:stairs' || p.piece === 'proc:ramp') {
+    // Материал — тот же перекрашенный атлас, что у стен (ячейки кладки).
+    const wall = kc.assets.has('kaykit-dungeon/wall') ? pieceInfo(kc.assets.get('kaykit-dungeon/wall').scene) : null;
+    const src = wall?.prims[0]?.material;
+    const mat = src
+      ? kitMaterial(kc, 'kaykit-dungeon/wall', p.kind, src)
+      : kc.mats.get({ kind: p.kind, color: '#d6b07a', detail: kc.detail ?? null });
+    const geo = stairsGeometry(p.box, p.rotY, p.piece === 'proc:ramp' ? 0.12 : 0.25);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = `kit:${p.piece}:${p.brush ?? ''}`;
+    mesh.castShadow = !!p.castShadow;
+    mesh.receiveShadow = true;
+    mesh.userData.kind = p.kind;
+    kc.onMesh?.(p.kind, mesh);
+    return mesh;
+  }
+  return new THREE.Group();
+}

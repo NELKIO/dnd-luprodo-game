@@ -1,0 +1,420 @@
+/**
+ * Персонаж на сцене: `Creature.modelKey` → база KayKit (рыцарь, плут, маг, варвар, скелеты) или волк, перекраска
+ * атласа под персонажа (`docs/design/stage0_characters.md`), скрытые встроенные предметы, мелкие процедурные детали
+ * (рога тифлинга), масштаб по росту, аниматор, снаряжение и невидимый коллайдер пикинга у ног.
+ */
+import type { Creature, GameState } from '@luprodo/rules';
+import * as THREE from 'three';
+import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { AssetLoader } from '../assets';
+import type { MaterialFactory, MaterialKind } from '../materials/palette';
+import { type RecolorRule, recolorTexture } from '../materials/recolor';
+import { Animator, type ClipMap } from './animator';
+import { createEquipmentRig, type EquipmentRig, findNode } from './equipmentVisuals';
+
+export type RigKind = 'kaykit' | 'skeleton' | 'wolf';
+
+export interface CharacterDef {
+  base: string;
+  rig: RigKind;
+  /** Масштаб модели (KayKit ≈ 2,2 м в высоту с головным убором). */
+  scale: number;
+  /** Доп. множитель по горизонтали (коренастый дварф). */
+  widen?: number;
+  recolor?: RecolorRule[];
+  /** Узлы модели, которые скрыть (встроенные предметы, шляпы). */
+  hide?: string[];
+  extras?: ('horns' | 'beard' | 'glasses')[];
+  /** Радиус коллайдера и кольца подсветки, м. */
+  radius: number;
+}
+
+const ADV = 'kaykit-adventurers/characters/';
+const SK = 'kaykit-skeletons/characters/';
+const KNIGHT_ITEMS = ['1H_Sword', '1H_Sword_Offhand', 'Knight_Helmet'];
+const ROGUE_ITEMS = ['1H_Crossbow', 'Knife_Offhand'];
+
+/**
+ * Решения по персонажам (B4): база, перекраска, что скрыть.
+ * Цвета `from` — средние цвета ячеек атласа KayKit (см. отчёт), `to` — палитра сеттинга.
+ */
+export const CHARACTER_DEFS: Record<string, CharacterDef> = {
+  'kairen-irsan': {
+    base: `${ADV}Knight`,
+    rig: 'kaykit',
+    scale: 0.8,
+    hide: KNIGHT_ITEMS,
+    radius: 0.38,
+    recolor: [
+      { from: '#c63843', to: '#24315c' }, // плащ/камзол дома Ирсан — тёмно-синий
+      { from: '#eac058', to: '#c7ccd4' }, // золото → серебряная вышивка
+      { from: '#daae7d', to: '#e9e6df' }, // волосы — серебристо-белые
+      { from: '#995842', to: '#4a4c54', tol: 10 }, // кожаные детали → серая форма
+    ],
+  },
+  'ilvera-tess': {
+    base: `${ADV}Rogue`,
+    rig: 'kaykit',
+    scale: 0.78,
+    hide: ROGUE_ITEMS,
+    extras: ['horns'],
+    radius: 0.36,
+    recolor: [
+      { from: '#f5bd98', to: '#8a3e46' }, // кожа тифлинга — тёмно-бордовая
+      { from: '#f3b08a', to: '#7e3840' },
+      { from: '#e1b394', to: '#86404a' },
+      { from: '#086253', to: '#8e4a2a' }, // шарф — ржавчина
+      { from: '#008454', to: '#55575e' }, // жакет — серая форма
+      { from: '#008453', to: '#55575e' },
+      { from: '#67b46f', to: '#6c6e74' },
+    ],
+  },
+  'tamir-vale': {
+    base: `${ADV}Knight`,
+    rig: 'kaykit',
+    scale: 0.84,
+    widen: 1.06,
+    hide: KNIGHT_ITEMS,
+    radius: 0.4,
+    recolor: [
+      { from: '#c63843', to: '#e8e3d6' }, // белая накидка Приливной часовни
+      { from: '#eac058', to: '#2f5d8c' }, // синяя волна
+      { from: '#f5bd98', to: '#b57b55' }, // смуглый
+      { from: '#daae7d', to: '#2b211c' }, // коротко стриженные тёмные волосы
+    ],
+  },
+  'pim-okar': {
+    base: `${ADV}Mage`,
+    rig: 'kaykit',
+    scale: 0.56,
+    hide: ['Mage_Hat', 'Spellbook', '1H_Wand'],
+    extras: ['glasses'],
+    radius: 0.3,
+    recolor: [
+      { from: '#47436e', to: '#45474d' }, // мантия → угольно-серая форма Нижнего двора
+      { from: '#2c294c', to: '#2e3035' },
+      { from: '#a41a5a', to: '#2c4a36' }, // окантовка — тёмно-зелёная
+      { from: '#1c191b', to: '#b5562a' }, // рыжие кудри
+      { from: '#b45829', to: '#c99a3e' }, // латунь
+    ],
+  },
+  'horven-dol': {
+    base: `${ADV}Barbarian`,
+    rig: 'kaykit',
+    scale: 0.66,
+    widen: 1.18,
+    hide: ['Barbarian_Hat', '1H_Axe', '1H_Axe_Offhand'],
+    radius: 0.4,
+    recolor: [
+      { from: '#908781', to: '#d9d6cf', cells: [[1, 0]] }, // седая борода
+      { from: '#4d6c83', to: '#4a3a30' }, // тяжёлый плащ
+      { from: '#d5dcdf', to: '#bdb3a2' },
+    ],
+  },
+  'corvin-gast': {
+    base: `${ADV}Rogue`,
+    rig: 'kaykit',
+    scale: 0.86,
+    hide: ROGUE_ITEMS,
+    radius: 0.4,
+    recolor: [
+      { from: '#086253', to: '#1c1c21' }, // старая форма Верхнего двора, перекрашенная в чёрный
+      { from: '#008454', to: '#26262c' },
+      { from: '#008453', to: '#26262c' },
+      { from: '#67b46f', to: '#c99a3e' }, // латунные пуговицы
+      { from: '#b27052', to: '#3a2b24', tol: 10 },
+    ],
+  },
+  bandit: {
+    base: `${ADV}Rogue_Hooded`,
+    rig: 'kaykit',
+    scale: 0.78,
+    hide: ROGUE_ITEMS,
+    radius: 0.37,
+    recolor: [
+      { from: '#086253', to: '#3c3d42' }, // рваная серо-чёрная форма
+      { from: '#008454', to: '#2f3034' },
+      { from: '#008453', to: '#2f3034' },
+      { from: '#67b46f', to: '#55575c' },
+    ],
+  },
+  'bandit:b': {
+    base: `${ADV}Barbarian`,
+    rig: 'kaykit',
+    scale: 0.78,
+    hide: ['Barbarian_Hat', '1H_Axe', '1H_Axe_Offhand', 'Barbarian_Cape'],
+    radius: 0.38,
+    recolor: [
+      { from: '#4d6c83', to: '#38393e' },
+      { from: '#d5dcdf', to: '#5b5c61' },
+    ],
+  },
+  'lissa-magpie': {
+    base: `${ADV}Rogue_Hooded`,
+    rig: 'kaykit',
+    scale: 0.76,
+    hide: ROGUE_ITEMS,
+    radius: 0.35,
+    recolor: [
+      { from: '#086253', to: '#3f4a33' }, // капюшон — тёмный болотный
+      { from: '#008454', to: '#4b4a3c' },
+      { from: '#008453', to: '#4b4a3c' },
+      { from: '#67b46f', to: '#8c8f99' }, // перья — сорочьи
+    ],
+  },
+  skeleton: {
+    base: `${SK}Skeleton_Warrior`,
+    rig: 'skeleton',
+    scale: 0.8,
+    hide: [],
+    radius: 0.36,
+    recolor: [
+      { from: '#e8ceb4', to: '#d8c48e' }, // пожелтевшие кости
+      { from: '#e7ceb4', to: '#d8c48e' },
+      { from: '#7c8081', to: '#7a4f33' }, // ржавые шлемы и наручи
+      { from: '#828c91', to: '#85583a' },
+      { from: '#4b5156', to: '#5a3c2a' },
+      { from: '#ac2741', to: '#5b3a2c' },
+    ],
+  },
+  'skeleton:b': {
+    base: `${SK}Skeleton_Minion`,
+    rig: 'skeleton',
+    scale: 0.8,
+    radius: 0.36,
+    recolor: [
+      { from: '#e8ceb4', to: '#d8c48e' },
+      { from: '#7c8081', to: '#7a4f33' },
+      { from: '#828c91', to: '#85583a' },
+    ],
+  },
+  wolf: { base: 'oga-animated-wolf/wolf', rig: 'wolf', scale: 0.78, radius: 0.45 },
+};
+
+/** Запасной вид для неизвестного `modelKey`. */
+const FALLBACK: CharacterDef = {
+  base: `${ADV}Rogue_Hooded`,
+  rig: 'kaykit',
+  scale: 0.78,
+  hide: ROGUE_ITEMS,
+  radius: 0.37,
+};
+
+/** Вид персонажа: по `modelKey`, варианты для повторяющихся шаблонов (второй бандит, второй скелет). */
+export function characterDefFor(c: Pick<Creature, 'id' | 'modelKey'>): { key: string; def: CharacterDef } {
+  const key = c.modelKey;
+  const alt = `${key}:b`;
+  const second = /2$/.test(c.id);
+  if (second && CHARACTER_DEFS[alt]) return { key: alt, def: CHARACTER_DEFS[alt] as CharacterDef };
+  const def = CHARACTER_DEFS[key];
+  return def ? { key, def } : { key: 'fallback', def: FALLBACK };
+}
+
+/** Модели, нужные для всех персонажей среза. */
+export const CHARACTER_MODELS = [...new Set([...Object.values(CHARACTER_DEFS), FALLBACK].map((d) => d.base))];
+
+const CLIPS: Record<RigKind, ClipMap> = {
+  kaykit: {
+    idle: { clip: 'Idle' },
+    walk: { clip: 'Walking_A' },
+    run: { clip: 'Running_A' },
+    attack_melee: {
+      clip: ['1H_Melee_Attack_Slice_Diagonal', '1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Horizontal'],
+      impactAt: 0.42,
+      timeScale: 1.1,
+    },
+    attack_ranged: { clip: ['2H_Ranged_Shoot', '1H_Ranged_Shoot'], impactAt: 0.45 },
+    cast: { clip: ['Spellcast_Shoot', 'Spellcast_Raise', 'Spellcast_Long'], impactAt: 0.5 },
+    hit: { clip: ['Hit_A', 'Hit_B'], timeScale: 1.1 },
+    dodge: { clip: ['Dodge_Backward', 'Block'], endAt: 0.85 },
+    downed: { clip: 'Lie_Down' },
+    downedLoop: { clip: 'Lie_Idle' },
+    death: { clip: ['Death_A', 'Death_B'] },
+    jump: { clip: 'Jump_Full_Short', impactAt: 0.5 },
+    interact: { clip: ['Interact', 'PickUp'], impactAt: 0.5 },
+    spawn: { clip: 'Jump_Land' },
+  },
+  skeleton: {
+    idle: { clip: 'Idle_Combat' },
+    walk: { clip: 'Walking_A' },
+    run: { clip: 'Running_A' },
+    attack_melee: { clip: ['1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal'], impactAt: 0.42 },
+    attack_ranged: { clip: '1H_Ranged_Shoot', impactAt: 0.45 },
+    cast: { clip: 'Spellcast_Shoot', impactAt: 0.5 },
+    hit: { clip: ['Hit_A', 'Hit_B'] },
+    dodge: { clip: ['Dodge_Backward', 'Block'], endAt: 0.85 },
+    downed: { clip: 'Death_C_Skeletons' },
+    death: { clip: ['Death_C_Skeletons', 'Death_A'] },
+    jump: { clip: 'Running_B' },
+    interact: { clip: 'Interact' },
+    spawn: { clip: 'Skeletons_Awaken_Floor', impactAt: 0.3 },
+  },
+  wolf: {
+    idle: { clip: 'idle' },
+    // У волка нет шага: бег с уменьшенной скоростью.
+    walk: { clip: 'run', timeScale: 0.55 },
+    run: { clip: 'run', timeScale: 1.1 },
+    attack_melee: { clip: ['ATK1', 'ATK2'], impactAt: 0.45 },
+    attack_ranged: { clip: 'ATK2', impactAt: 0.45 },
+    cast: { clip: 'ATK2', impactAt: 0.45 },
+    hit: { clip: 'hit' },
+    dodge: { clip: 'rotation', endAt: 0.6 },
+    downed: { clip: 'death' },
+    death: { clip: 'death' },
+    jump: { clip: 'ATK2', impactAt: 0.5 },
+    interact: { clip: 'idle' },
+    spawn: { clip: 'idle' },
+  },
+};
+
+export function clipMapFor(rig: RigKind): ClipMap {
+  return CLIPS[rig];
+}
+
+export interface CharacterView {
+  id: string;
+  key: string;
+  def: CharacterDef;
+  /** Корень у ног: позиция = живая позиция существа, поворот = `facing`. */
+  root: THREE.Group;
+  model: THREE.Object3D;
+  animator: Animator;
+  equipment: EquipmentRig | null;
+  /** Коллайдер пикинга (дочерний невидимый цилиндр). */
+  collider: THREE.Object3D;
+  /** Видимые меши (контуры подсветки). */
+  meshes: THREE.Mesh[];
+  /** Высота головы над ногами, м (для эффектов и значков). */
+  height: number;
+  dispose(): void;
+}
+
+const textureCache = new Map<string, THREE.Texture>();
+
+function hornGeometry(): THREE.BufferGeometry {
+  const g = new THREE.ConeGeometry(0.05, 0.22, 6);
+  g.translate(0, 0.11, 0);
+  return g;
+}
+
+export function createCharacter(
+  assets: AssetLoader,
+  mats: MaterialFactory,
+  c: Creature,
+  state: GameState,
+  onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
+): CharacterView {
+  const { key, def } = characterDefFor(c);
+  const src = assets.get(def.base);
+  const model = skClone(src.scene) as THREE.Object3D;
+  model.name = `model:${key}`;
+  for (const n of def.hide ?? []) {
+    const node = findNode(model, n);
+    if (node) node.visible = false;
+  }
+  const meshes: THREE.Mesh[] = [];
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    let hidden = false;
+    for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) hidden = true;
+    if (hidden) return;
+    const srcMat = m.material as THREE.MeshStandardMaterial;
+    let map = srcMat.map;
+    if (map && def.recolor?.length) {
+      const tk = `${key}|${def.base}`;
+      let t = textureCache.get(tk);
+      if (!t) {
+        t = recolorTexture(map, def.recolor, 512);
+        textureCache.set(tk, t);
+      }
+      map = t;
+    }
+    const glow = srcMat.emissive && srcMat.emissive.r + srcMat.emissive.g > 0.4;
+    m.material = mats.get({
+      kind: 'character',
+      source: srcMat,
+      map,
+      roughness: 0.72,
+      ...(glow ? { emissive: srcMat.emissive, emissiveIntensity: 1.2 } : {}),
+    });
+    m.castShadow = true;
+    m.receiveShadow = true;
+    m.frustumCulled = false;
+    meshes.push(m);
+    onMesh?.('character', m);
+  });
+  model.scale.set(def.scale * (def.widen ?? 1), def.scale, def.scale * (def.widen ?? 1));
+
+  // Рога тифлинга — на кости головы.
+  if (def.extras?.includes('horns')) {
+    const head = findNode(model, 'head');
+    if (head) {
+      const mat = mats.get({ kind: 'character', color: '#2a1d1f', roughness: 0.5 });
+      const geo = hornGeometry();
+      for (const side of [-1, 1]) {
+        const h = new THREE.Mesh(geo, mat);
+        h.position.set(0.26 * side, 0.78, 0.05);
+        h.rotation.set(-0.9, 0, -0.45 * side);
+        h.castShadow = true;
+        head.add(h);
+        meshes.push(h);
+      }
+    }
+  }
+  if (def.extras?.includes('glasses')) {
+    const head = findNode(model, 'head');
+    if (head) {
+      const mat = mats.get({ kind: 'metal', color: '#c99a3e', roughness: 0.3, metalness: 0.8 });
+      const ring = new THREE.TorusGeometry(0.1, 0.018, 4, 12);
+      for (const side of [-1, 1]) {
+        const g = new THREE.Mesh(ring, mat);
+        g.position.set(0.15 * side, 0.52, 0.47);
+        head.add(g);
+      }
+    }
+  }
+
+  const root = new THREE.Group();
+  root.name = `entity:${c.id}`;
+  root.add(model);
+  const height = def.rig === 'wolf' ? 0.85 : 2.1 * def.scale;
+  const collider = new THREE.Mesh(
+    new THREE.CylinderGeometry(def.radius, def.radius, height, 8),
+    new THREE.MeshBasicMaterial({ visible: false }),
+  );
+  collider.position.y = height / 2;
+  collider.name = `collider:${c.id}`;
+  root.add(collider);
+
+  const animator = new Animator(model, src.animations, clipMapFor(def.rig));
+  animator.setBase('idle', { instant: true });
+  // Небольшой сдвиг фазы, чтобы толпа не дышала в унисон.
+  animator.mixer.update(Math.random() * 2);
+
+  const equipment = def.rig === 'wolf' ? null : createEquipmentRig(assets, model, { templateId: c.templateId });
+  equipment?.apply(c, state);
+  return {
+    id: c.id,
+    key,
+    def,
+    root,
+    model,
+    animator,
+    equipment,
+    collider,
+    meshes,
+    height,
+    dispose() {
+      animator.dispose();
+      equipment?.dispose();
+      collider.geometry.dispose();
+      (collider.material as THREE.Material).dispose();
+    },
+  };
+}
+
+export function disposeCharacterTextures(): void {
+  for (const t of textureCache.values()) t.dispose();
+  textureCache.clear();
+}

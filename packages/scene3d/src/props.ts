@@ -1,0 +1,418 @@
+/**
+ * Пропы карты по `MapProp.kind`: ворота (две кованые створки), перемычка арки, бочки с маслом, факелы (с огнём и
+ * светом), сундук испытания (крышка на кости), приставная лестница, ящики, знамя, обломки. Состояние пропа
+ * (`open`, `destroyed`) меняется анимацией; у каждого пропа — коллайдер пикинга по текущему виду.
+ */
+import type { CompiledMap, MapProp, PropId, PropState } from '@luprodo/rules';
+import * as THREE from 'three';
+import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { fitMatrix, type KitContext, kitMaterial, pieceInfo } from './buildMap';
+import { hash01, type KitPlacement } from './kitMapping';
+import { PALETTE } from './materials/palette';
+import { atlasCellUv } from './materials/recolor';
+
+export const PROP_MODELS = [
+  'kaykit-dungeon/barrel_small',
+  'kaykit-dungeon/torch_mounted',
+  'kaykit-dungeon/box_small',
+  'kaykit-dungeon/box_large',
+  'kaykit-dungeon/banner_patternA_green',
+  'kaykit-dungeon/rubble_half',
+  'kaykit-dungeon/pillar',
+  'kaykit-dungeon/wall_half',
+  'quaternius-fantasy-props/Chest_Wood',
+  'quaternius-medieval-village/Prop_MetalFence_Ornament',
+] as const;
+
+export interface TorchInfo {
+  id: string;
+  /** Точка пламени в мире. */
+  flame: THREE.Vector3;
+  /** Направление «от стены». */
+  out: THREE.Vector3;
+}
+
+export interface PropView {
+  id: PropId;
+  kind: string;
+  root: THREE.Group;
+  /** Коллайдер пикинга (меши текущего вида). */
+  collider: THREE.Object3D;
+  meshes: THREE.Mesh[];
+  /** Применить состояние (без анимации при `instant`). */
+  setState(s: Partial<PropState>, instant?: boolean): void;
+  /** Покадровая анимация (створки, крышка). */
+  update(dt: number): void;
+  torch?: TorchInfo;
+  dispose(): void;
+}
+
+/** Клон модели с материалами из фабрики (для пропов, которые двигаются целиком). */
+function cloneModel(kc: KitContext, key: string, kind: 'prop' | 'wood' | 'metal' | 'stone' | 'cloth'): THREE.Object3D {
+  const src = kc.assets.get(key).scene;
+  const o = skClone(src) as THREE.Object3D;
+  o.traverse((n) => {
+    const m = n as THREE.Mesh;
+    if (!m.isMesh) return;
+    const mats = Array.isArray(m.material) ? m.material : [m.material];
+    const next = mats.map((mm) => kitMaterial(kc, key, kind, mm));
+    m.material = Array.isArray(m.material) ? next : (next[0] as THREE.Material);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    kc.onMesh?.(kind, m);
+  });
+  return o;
+}
+
+/** Обёртка, вписывающая модель в бокс (локальные координаты пропа). */
+function fitted(
+  kc: KitContext,
+  key: string,
+  kind: Parameters<typeof cloneModel>[2],
+  box: KitPlacement['box'],
+  rotY = 0,
+) {
+  const model = cloneModel(kc, key, kind);
+  const info = pieceInfo(kc.assets.get(key).scene);
+  const holder = new THREE.Group();
+  holder.add(model);
+  fitMatrix(info.box, box, rotY, model.matrix);
+  model.matrix.decompose(model.position, model.quaternion, model.scale);
+  return holder;
+}
+
+const v3 = (x: number, y: number, z: number) => ({ x, y, z });
+
+function meshesOf(o: THREE.Object3D): THREE.Mesh[] {
+  const out: THREE.Mesh[] = [];
+  o.traverse((n) => {
+    if ((n as THREE.Mesh).isMesh && n.visible) out.push(n as THREE.Mesh);
+  });
+  return out;
+}
+
+/** Каменная перемычка арки: сегментная арка между опорами, глубина 1 м. */
+export function archGeometry(span: number, pierW: number, spring: number, crown: number, top: number, depth: number) {
+  const half = span / 2;
+  const outer = half + pierW;
+  // Окружность через (±half, spring) и (0, crown).
+  const yc = (crown * crown - half * half - spring * spring) / (2 * (crown - spring));
+  const R = crown - yc;
+  const a0 = Math.atan2(spring - yc, half);
+  const a1 = Math.PI - a0;
+  const s = new THREE.Shape();
+  s.moveTo(-outer, spring - 0.25);
+  s.lineTo(-half, spring - 0.25);
+  s.lineTo(-half, spring);
+  s.absarc(0, yc, R, a1, a0, true);
+  s.lineTo(half, spring - 0.25);
+  s.lineTo(outer, spring - 0.25);
+  s.lineTo(outer, top);
+  s.lineTo(-outer, top);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, {
+    depth,
+    bevelEnabled: true,
+    bevelSize: 0.04,
+    bevelThickness: 0.04,
+    bevelSegments: 1,
+    curveSegments: 18,
+  });
+  g.translate(0, 0, -depth / 2);
+  const [u, v] = atlasCellUv(1, 0);
+  const uv = g.getAttribute('uv') as THREE.BufferAttribute;
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Приставная лестница: две тетивы и перекладины, высота `h`, наклон к стене. */
+function ladderObject(kc: KitContext, h: number): THREE.Object3D {
+  const mat = kc.mats.get({ kind: 'wood', color: PALETTE.wood, roughness: 0.85 });
+  const g = new THREE.Group();
+  const len = h / Math.cos(0.2);
+  const railGeo = new THREE.BoxGeometry(0.07, len, 0.07);
+  for (const x of [-0.28, 0.28]) {
+    const r = new THREE.Mesh(railGeo, mat);
+    r.position.set(x, len / 2, 0);
+    r.castShadow = true;
+    g.add(r);
+  }
+  const rungGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.6, 5);
+  rungGeo.rotateZ(Math.PI / 2);
+  for (let y = 0.3; y < len - 0.1; y += 0.32) {
+    const r = new THREE.Mesh(rungGeo, mat);
+    r.position.set(0, y, 0);
+    r.castShadow = true;
+    g.add(r);
+  }
+  g.rotation.x = -0.2;
+  return g;
+}
+
+export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: PropState | undefined): PropView {
+  const root = new THREE.Group();
+  root.name = `prop:${p.id}`;
+  root.position.set(p.pos.x, p.pos.y, p.pos.z);
+  root.rotation.y = p.rotY;
+  let collider: THREE.Object3D = root;
+  let update: (dt: number) => void = () => {};
+  let setState: PropView['setState'] = () => {};
+  let torch: TorchInfo | undefined;
+  const st: PropState = { ...(p.state ?? {}), ...(state ?? {}) };
+
+  switch (p.kind) {
+    case 'gate': {
+      const b = p.blocks ?? { min: v3(-1.5, 0, -0.25), max: v3(1.5, 3.5, 0.25) };
+      const w = (b.max.x - b.min.x) / 2;
+      const h = b.max.y - b.min.y;
+      const leaves: THREE.Group[] = [];
+      for (const side of [-1, 1]) {
+        const hinge = new THREE.Group();
+        hinge.position.set(side * w, 0, 0);
+        const leaf = fitted(kc, 'quaternius-medieval-village/Prop_MetalFence_Ornament', 'metal', {
+          min: v3(side < 0 ? 0 : -w, 0, -0.06),
+          max: v3(side < 0 ? w : 0, h * 0.86, 0.06),
+        });
+        hinge.add(leaf);
+        hinge.userData.side = side;
+        leaves.push(hinge);
+        root.add(hinge);
+      }
+      // Башенки ворот и перемычка над проёмом.
+      for (const side of [-1, 1]) {
+        const tower = fitted(kc, 'kaykit-dungeon/pillar', 'stone', {
+          min: v3(side < 0 ? b.min.x - 0.9 : b.max.x, 0, -0.45),
+          max: v3(side < 0 ? b.min.x : b.max.x + 0.9, 5.4, 0.45),
+        });
+        root.add(tower);
+      }
+      const lintel = fitted(kc, 'kaykit-dungeon/wall_half', 'stone', {
+        min: v3(b.min.x, h, -0.3),
+        max: v3(b.max.x, 4.6, 0.3),
+      });
+      root.add(lintel);
+      let openT = st.open ? 1 : 0;
+      let goal = openT;
+      const apply = () => {
+        for (const hinge of leaves) {
+          const side = hinge.userData.side as number;
+          // Открыто — створки внутрь двора (+Z локально), вдоль стены.
+          hinge.rotation.y = side * openT * (Math.PI * 0.47) * -1;
+        }
+      };
+      apply();
+      setState = (s, instant) => {
+        if (s.open === undefined) return;
+        goal = s.open ? 1 : 0;
+        if (instant) openT = goal;
+        apply();
+      };
+      update = (dt) => {
+        if (openT === goal) return;
+        openT += Math.sign(goal - openT) * Math.min(Math.abs(goal - openT), dt * 0.8);
+        apply();
+      };
+      const col = new THREE.Group();
+      for (const l of leaves) col.add(l);
+      root.add(col);
+      collider = col;
+      break;
+    }
+    case 'arch': {
+      // Опоры — браши `arch_pier_*` (их рисует кит); перемычку строим по ближайшим опорам.
+      const piers = map.def.brushes.filter((b) => b.tags?.includes('arch'));
+      const span =
+        piers.length >= 2 ? Math.abs((piers[1] as (typeof piers)[0]).min.x - (piers[0] as (typeof piers)[0]).max.x) : 5;
+      const pierW = piers[0] ? piers[0].max.x - piers[0].min.x : 1;
+      const top = piers[0]?.max.y ?? 4.5;
+      const geo = archGeometry(span, pierW, top - 1.35, top - 0.45, top + 0.35, 1.0);
+      const wall = kc.assets.has('kaykit-dungeon/wall') ? pieceInfo(kc.assets.get('kaykit-dungeon/wall').scene) : null;
+      const src = wall?.prims[0]?.material;
+      const mat = src
+        ? kitMaterial(kc, 'kaykit-dungeon/wall', 'stone', src)
+        : kc.mats.get({ kind: 'stone', color: '#d6b07a' });
+      const arch = new THREE.Mesh(geo, mat);
+      arch.castShadow = true;
+      arch.receiveShadow = true;
+      kc.onMesh?.('stone', arch);
+      root.add(arch);
+      // Замковый камень.
+      const keyGeo = new THREE.BoxGeometry(0.5, 0.75, 1.12);
+      // Вся грань — в одну ячейку атласа (иначе куб «растягивает» палитру радугой).
+      const [ku, kv] = atlasCellUv(1, 0);
+      const kuv = keyGeo.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < kuv.count; i++) kuv.setXY(i, ku + (kuv.getX(i) - 0.5) * 0.04, kv + (kuv.getY(i) - 0.5) * 0.1);
+      const key = new THREE.Mesh(keyGeo, mat);
+      key.position.set(0, top - 0.2, 0);
+      key.castShadow = true;
+      root.add(key);
+      break;
+    }
+    case 'barrel_oil': {
+      const barrel = fitted(
+        kc,
+        'kaykit-dungeon/barrel_small',
+        'wood',
+        {
+          min: v3(-0.31, 0, -0.31),
+          max: v3(0.31, 0.92, 0.31),
+        },
+        hash01(p.id) * Math.PI * 2,
+      );
+      // Маслянистая перекраска и метка «огнеопасно».
+      barrel.traverse((n) => {
+        const m = n as THREE.Mesh;
+        if (m.isMesh) {
+          const mat = (m.material as THREE.Material).clone() as THREE.MeshStandardMaterial;
+          mat.color?.multiply(new THREE.Color('#b8644a'));
+          m.material = mat;
+        }
+      });
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.315, 0.315, 0.09, 12, 1, true),
+        kc.mats.get({ kind: 'prop', color: '#a3241c', roughness: 0.6 }),
+      );
+      band.position.y = 0.62;
+      barrel.add(band);
+      const puddle = new THREE.Mesh(
+        new THREE.CircleGeometry(0.55, 14),
+        kc.mats.get({ kind: 'prop', color: '#1b1410', roughness: 0.12, transparent: true, opacity: 0.75 }),
+      );
+      puddle.rotation.x = -Math.PI / 2;
+      puddle.position.set(0.12, 0.012, 0.08);
+      puddle.scale.set(1, 0.7, 1);
+      puddle.renderOrder = 1;
+      root.add(barrel, puddle);
+      collider = barrel;
+      setState = (s) => {
+        if (s.destroyed) {
+          barrel.visible = false;
+          puddle.scale.set(1.8, 1.4, 1);
+        }
+      };
+      if (st.destroyed) setState(st, true);
+      break;
+    }
+    case 'torch': {
+      const t = fitted(kc, 'kaykit-dungeon/torch_mounted', 'metal', {
+        min: v3(-0.22, -0.55, -0.05),
+        max: v3(0.22, 0.3, 0.42),
+      });
+      root.add(t);
+      const flame = new THREE.Vector3(0, 0.32, 0.3).applyEuler(root.rotation).add(root.position);
+      const out = new THREE.Vector3(0, 0, 1).applyEuler(root.rotation);
+      torch = { id: p.id, flame, out };
+      break;
+    }
+    case 'chest': {
+      const b = p.blocks ?? { min: v3(-0.5, 0, -0.5), max: v3(0.5, 0.7, 0.5) };
+      const chest = fitted(kc, 'quaternius-fantasy-props/Chest_Wood', 'wood', {
+        min: v3(b.min.x - 0.1, 0, -0.38),
+        max: v3(b.max.x + 0.1, b.max.y, 0.38),
+      });
+      root.add(chest);
+      let lid: THREE.Object3D | null = null;
+      chest.traverse((n) => {
+        if (n.name === 'Chest_Top') lid = n;
+      });
+      const lidBone = lid as THREE.Object3D | null;
+      const base = lidBone ? lidBone.rotation.x : 0;
+      let openT = st.open ? 1 : 0;
+      let goal = openT;
+      const apply = () => {
+        if (lidBone) lidBone.rotation.x = base - openT * 1.7;
+      };
+      apply();
+      setState = (s, instant) => {
+        if (s.open === undefined) return;
+        goal = s.open ? 1 : 0;
+        if (instant) openT = goal;
+        apply();
+      };
+      update = (dt) => {
+        if (openT === goal) return;
+        openT += Math.sign(goal - openT) * Math.min(Math.abs(goal - openT), dt * 1.6);
+        apply();
+      };
+      collider = chest;
+      break;
+    }
+    case 'ladder': {
+      const link = map.def.climbLinks?.find(
+        (l) => l.kind === 'ladder' && Math.hypot(l.from.x - p.pos.x, l.from.z - p.pos.z) < 2,
+      );
+      const h = link ? Math.abs(link.to.y - link.from.y) : 3;
+      const ladder = ladderObject(kc, h + 0.6);
+      root.add(ladder);
+      collider = ladder;
+      break;
+    }
+    case 'crate': {
+      const b = p.blocks ?? { min: v3(-0.5, 0, -0.5), max: v3(0.5, 0.9, 0.5) };
+      const crate = fitted(
+        kc,
+        'kaykit-dungeon/box_small',
+        'wood',
+        { min: b.min, max: b.max },
+        hash01(p.id) < 0.5 ? 0 : Math.PI / 2,
+      );
+      root.add(crate);
+      if (hash01(`${p.id}:stack`) < 0.6) {
+        const top = fitted(
+          kc,
+          'kaykit-dungeon/box_small',
+          'wood',
+          {
+            min: v3(-0.3, b.max.y, -0.28),
+            max: v3(0.3, b.max.y + 0.55, 0.32),
+          },
+          0.4,
+        );
+        top.rotation.y = 0.35;
+        root.add(top);
+      }
+      collider = crate;
+      break;
+    }
+    case 'banner': {
+      const banner = fitted(kc, 'kaykit-dungeon/banner_patternA_green', 'cloth', {
+        min: v3(-0.8, -3.0, -0.18),
+        max: v3(0.8, 0.35, 0.12),
+      });
+      root.add(banner);
+      break;
+    }
+    case 'debris': {
+      const r = fitted(
+        kc,
+        'kaykit-dungeon/rubble_half',
+        'stone',
+        { min: v3(-0.9, 0, -0.6), max: v3(0.9, 0.55, 0.6) },
+        hash01(p.id) * 6,
+      );
+      root.add(r);
+      break;
+    }
+    default: {
+      const box = new THREE.Mesh(
+        new THREE.BoxGeometry(0.5, 0.5, 0.5),
+        kc.mats.get({ kind: 'prop', color: PALETTE.wood }),
+      );
+      box.position.y = 0.25;
+      root.add(box);
+    }
+  }
+  const meshes = meshesOf(root);
+  return {
+    id: p.id,
+    kind: p.kind,
+    root,
+    collider,
+    meshes,
+    setState,
+    update,
+    ...(torch ? { torch } : {}),
+    dispose() {},
+  };
+}

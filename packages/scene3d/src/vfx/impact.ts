@@ -1,0 +1,156 @@
+/**
+ * Вспышки попадания по типу урона (огонь, рубящий/колющий, дробящий, силовой, излучение, некротический, холод),
+ * промах (пыль у ног) и пыль спавна/падения.
+ */
+import type { DamageType } from '@luprodo/rules';
+import * as THREE from 'three';
+import type { EmitterSpec, ParticleSystem } from './particles';
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+interface ImpactLook {
+  c0: string;
+  c1: string;
+  layer: 'add' | 'alpha';
+  count: number;
+  speed: [number, number];
+  size: [number, number];
+  gravity: number;
+}
+
+const LOOKS: Record<string, ImpactLook> = {
+  fire: { c0: '#fff0a0', c1: '#d2380a', layer: 'add', count: 46, speed: [1.5, 4], size: [0.3, 0.06], gravity: -1 },
+  slashing: { c0: '#ffffff', c1: '#b31d1d', layer: 'add', count: 26, speed: [2, 5], size: [0.09, 0.03], gravity: 7 },
+  piercing: { c0: '#fff6e0', c1: '#a31818', layer: 'add', count: 18, speed: [2, 4.5], size: [0.08, 0.03], gravity: 7 },
+  bludgeoning: {
+    c0: '#e9dcc0',
+    c1: '#8a7a64',
+    layer: 'alpha',
+    count: 24,
+    speed: [1, 2.5],
+    size: [0.2, 0.5],
+    gravity: 1,
+  },
+  force: { c0: '#f0e0ff', c1: '#6a3cd8', layer: 'add', count: 34, speed: [1.5, 3.5], size: [0.2, 0.04], gravity: 0 },
+  radiant: { c0: '#fffbe0', c1: '#e8b020', layer: 'add', count: 40, speed: [1, 3], size: [0.24, 0.05], gravity: -1 },
+  necrotic: {
+    c0: '#a8ff9a',
+    c1: '#1c2a12',
+    layer: 'add',
+    count: 30,
+    speed: [0.8, 2],
+    size: [0.22, 0.06],
+    gravity: -0.5,
+  },
+  cold: { c0: '#f0ffff', c1: '#3f8fd8', layer: 'add', count: 36, speed: [1.2, 3.2], size: [0.16, 0.04], gravity: 2 },
+  poison: {
+    c0: '#c8f070',
+    c1: '#3c6a18',
+    layer: 'alpha',
+    count: 26,
+    speed: [0.5, 1.5],
+    size: [0.2, 0.5],
+    gravity: -0.4,
+  },
+};
+
+/** Вспышка попадания в точке (обычно грудь цели), направленная от атакующего. */
+export function impactBurst(
+  ps: ParticleSystem,
+  at: THREE.Vector3,
+  type: DamageType | string,
+  from?: THREE.Vector3,
+  crit = false,
+): void {
+  const look = LOOKS[type] ?? (LOOKS.slashing as ImpactLook);
+  const dir = from
+    ? at
+        .clone()
+        .sub(from)
+        .setY(0)
+        .normalize()
+        .add(new THREE.Vector3(0, 0.6, 0))
+    : UP.clone();
+  const spec: EmitterSpec = {
+    layer: look.layer,
+    rate: 0,
+    burst: Math.round(look.count * (crit ? 1.8 : 1)),
+    life: [0.25, 0.6],
+    dir,
+    spread: 1.0,
+    speed: look.speed,
+    radius: 0.12,
+    drag: 2,
+    gravity: look.gravity,
+    color0: look.c0,
+    color1: look.c1,
+    size: [look.size[0] * (crit ? 1.4 : 1), look.size[1]],
+    alpha: 1,
+    duration: 0.05,
+  };
+  ps.emit(spec, at);
+  // Короткая вспышка-ореол.
+  ps.emit(
+    {
+      ...spec,
+      layer: 'add',
+      burst: crit ? 3 : 1,
+      speed: [0, 0],
+      size: [crit ? 1.4 : 0.8, 0.2],
+      life: [0.12, 0.18],
+      alpha: 0.6,
+      color0: look.c0,
+      color1: look.c0,
+    },
+    at,
+  );
+}
+
+/** Промах: облачко пыли и пара искр у ног цели. */
+export function missPuff(ps: ParticleSystem, at: THREE.Vector3): void {
+  ps.emit(
+    {
+      layer: 'alpha',
+      rate: 0,
+      burst: 14,
+      life: [0.5, 0.9],
+      dir: UP,
+      spread: 1.3,
+      speed: [0.4, 1.2],
+      radius: 0.15,
+      shape: 'disk',
+      drag: 2.5,
+      color0: '#c9b48e',
+      color1: '#8f7f66',
+      size: [0.18, 0.45],
+      alpha: 0.5,
+      duration: 0.05,
+    },
+    at,
+  );
+}
+
+/** Пыль от земли (подъём скелета, падение тела). */
+export function dustRing(ps: ParticleSystem, at: THREE.Vector3, r = 0.6, count = 30): void {
+  ps.emit(
+    {
+      layer: 'alpha',
+      rate: 0,
+      burst: count,
+      life: [0.8, 1.6],
+      dir: UP,
+      spread: 1.4,
+      speed: [0.3, 1.1],
+      radius: r,
+      shape: 'ring',
+      drag: 2,
+      gravity: -0.2,
+      color0: '#bba57f',
+      color1: '#7d6d58',
+      size: [0.3, 0.8],
+      alpha: 0.45,
+      duration: 0.05,
+    },
+    at,
+  );
+}

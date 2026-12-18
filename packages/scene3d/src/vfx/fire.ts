@@ -1,0 +1,210 @@
+/**
+ * Огонь: пламя факела (частицы + мерцающий точечный свет), горящая поверхность (опасность `fire`), огненный шар
+ * взрыва бочки и конус Burning Hands.
+ */
+import * as THREE from 'three';
+import { PALETTE } from '../materials/palette';
+import type { Emitter, EmitterSpec, ParticleSystem } from './particles';
+
+const UP = new THREE.Vector3(0, 1, 0);
+
+export const TORCH_FLAME: EmitterSpec = {
+  layer: 'add',
+  rate: 34,
+  life: [0.35, 0.7],
+  dir: UP,
+  spread: 0.25,
+  speed: [0.5, 1.0],
+  radius: 0.05,
+  color0: '#ffd27a',
+  color1: '#c2340c',
+  size: [0.22, 0.05],
+  alpha: 0.9,
+  duration: Number.POSITIVE_INFINITY,
+};
+export const TORCH_SMOKE: EmitterSpec = {
+  layer: 'alpha',
+  rate: 5,
+  life: [1.6, 2.8],
+  dir: UP,
+  spread: 0.3,
+  speed: [0.35, 0.6],
+  radius: 0.05,
+  color0: '#3b3031',
+  color1: '#6d6470',
+  size: [0.18, 0.6],
+  alpha: 0.28,
+  duration: Number.POSITIVE_INFINITY,
+};
+export const EMBERS: EmitterSpec = {
+  layer: 'add',
+  rate: 3,
+  life: [1.0, 2.2],
+  dir: UP,
+  spread: 0.6,
+  speed: [0.4, 1.2],
+  radius: 0.08,
+  color0: '#ffb347',
+  color1: '#ff4a10',
+  size: [0.04, 0.02],
+  alpha: 1,
+  duration: Number.POSITIVE_INFINITY,
+  swirl: 0.6,
+};
+
+export interface FlameHandle {
+  emitters: Emitter[];
+  light: THREE.PointLight | null;
+  /** Мерцание света — раз в кадр. */
+  update(t: number): void;
+  stop(): void;
+}
+
+/** Пламя факела в точке с тёплым светом. */
+export function torchFlame(ps: ParticleSystem, at: THREE.Vector3, light: boolean, seed = 0): FlameHandle {
+  const emitters = [
+    ps.emit(TORCH_FLAME, at),
+    ps.emit(TORCH_SMOKE, at.clone().add(new THREE.Vector3(0, 0.25, 0))),
+    ps.emit(EMBERS, at),
+  ];
+  const l = light ? new THREE.PointLight(PALETTE.torch, 9, 9, 1.7) : null;
+  if (l) {
+    l.position.copy(at).add(new THREE.Vector3(0, 0.15, 0));
+    l.castShadow = false;
+  }
+  return {
+    emitters,
+    light: l,
+    update(t) {
+      if (!l) return;
+      const f = Math.sin(t * 11 + seed) * 0.5 + Math.sin(t * 23.7 + seed * 2.1) * 0.3 + Math.sin(t * 5.3 + seed) * 0.2;
+      l.intensity = 9 * (0.85 + f * 0.12);
+    },
+    stop() {
+      for (const e of emitters) e.stop();
+      l?.parent?.remove(l);
+      l?.dispose();
+    },
+  };
+}
+
+/** Горящая поверхность радиуса `r`. */
+export function fireSurface(ps: ParticleSystem, center: THREE.Vector3, r: number): FlameHandle {
+  const flames: EmitterSpec = {
+    ...TORCH_FLAME,
+    rate: 60 * r * r + 20,
+    radius: r * 0.9,
+    shape: 'disk',
+    size: [0.45, 0.1],
+    life: [0.4, 0.9],
+    speed: [0.8, 1.6],
+  };
+  const smoke: EmitterSpec = {
+    ...TORCH_SMOKE,
+    rate: 6 * r + 4,
+    radius: r * 0.8,
+    shape: 'disk',
+    size: [0.5, 1.6],
+    alpha: 0.32,
+  };
+  const embers: EmitterSpec = { ...EMBERS, rate: 8 * r, radius: r, shape: 'disk' };
+  const at = center.clone().add(new THREE.Vector3(0, 0.05, 0));
+  const emitters = [
+    ps.emit(flames, at),
+    ps.emit(smoke, at.clone().add(new THREE.Vector3(0, 0.8, 0))),
+    ps.emit(embers, at),
+  ];
+  const l = new THREE.PointLight('#ff8a3a', 14, r * 4 + 6, 1.6);
+  l.position.copy(at).add(new THREE.Vector3(0, 0.8, 0));
+  return {
+    emitters,
+    light: l,
+    update(t) {
+      l.intensity = 14 * (0.85 + Math.sin(t * 9.1) * 0.08 + Math.sin(t * 17.3) * 0.06);
+    },
+    stop() {
+      for (const e of emitters) e.stop();
+      l.parent?.remove(l);
+      l.dispose();
+    },
+  };
+}
+
+/** Огненный шар (взрыв бочки): вспышка, огонь, дым, искры. Возвращает длительность вспышки, с. */
+export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1): number {
+  ps.emit(
+    {
+      layer: 'add',
+      rate: 0,
+      burst: Math.round(90 * scale),
+      life: [0.35, 0.8],
+      dir: UP,
+      spread: 1.5,
+      speed: [2.5 * scale, 6 * scale],
+      radius: 0.3 * scale,
+      drag: 3,
+      color0: '#fff0b0',
+      color1: '#e0400c',
+      size: [0.9 * scale, 0.3],
+      alpha: 1,
+      duration: 0.05,
+    },
+    at,
+  );
+  ps.emit(
+    {
+      layer: 'alpha',
+      rate: 0,
+      burst: Math.round(30 * scale),
+      life: [1.2, 2.4],
+      dir: UP,
+      spread: 1.1,
+      speed: [1, 2.5],
+      radius: 0.4 * scale,
+      drag: 1.5,
+      gravity: -0.6,
+      color0: '#2c2324',
+      color1: '#5e5560',
+      size: [0.8 * scale, 2.2 * scale],
+      alpha: 0.55,
+      duration: 0.05,
+    },
+    at.clone().add(new THREE.Vector3(0, 0.6, 0)),
+  );
+  ps.emit(
+    {
+      ...EMBERS,
+      rate: 0,
+      burst: Math.round(50 * scale),
+      speed: [3, 7],
+      spread: 1.4,
+      gravity: 6,
+      life: [0.6, 1.4],
+      duration: 0.05,
+    },
+    at,
+  );
+  return 0.35;
+}
+
+/** Конус пламени (Burning Hands) из точки `from` в направлении `dir`, длина `len`, полуугол ≈ 27°. */
+export function flameCone(ps: ParticleSystem, from: THREE.Vector3, dir: THREE.Vector3, len: number): Emitter {
+  return ps.emit(
+    {
+      layer: 'add',
+      rate: 260,
+      life: [0.35, 0.55],
+      dir: dir.clone().normalize(),
+      spread: 0.42,
+      speed: [len * 1.6, len * 2.2],
+      radius: 0.12,
+      drag: 1.2,
+      color0: '#fff3b8',
+      color1: '#d43a0a',
+      size: [0.25, 0.85],
+      alpha: 0.85,
+      duration: 0.55,
+    },
+    from,
+  );
+}

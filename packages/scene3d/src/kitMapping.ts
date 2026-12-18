@@ -1,0 +1,611 @@
+/**
+ * Браши карты → модульные куски KayKit Dungeon (чистые функции, без three): список размещений `KitPlacement`
+ * с целевым боксом в мире. Сборщик (`buildMap.ts`) вписывает бокс модели в целевой бокс после поворота.
+ *
+ * Правила (решения B4, подробно — в отчёте):
+ * - пол: плитки `floor_tile_small` 2 × 2 м по сетке 2 м от угла браша; варианты (трещины, сорняки) по детерминированному
+ *   хэшу, ближе к стенам с плющом — больше сорняков; за стенами (подход) — земляные плитки; плиты оссуария —
+ *   плитки центром в браше `crypt_slabs` + решётка склепа; плитки под стенами и галереей не ставятся;
+ * - стены: прогон по длинной оси режется на куски 4 м / 2 м / 1,07 м с общим масштабом в пределах ±10 %;
+ *   толщина вписывается в браш (масштаб толщины свободный); выше 4,4 м — цоколь `floor_foundation_front` под стеной 4 м
+ *   (без вертикального растяжения кладки); парапеты (≤ 1,2 м) — балюстрада `barrier`/`barrier_half`;
+ * - опоры 1 × 1 м (стены-опоры арки и колонны) — `pillar`, вписанный в браш (колонна — штучный кусок, не модуль сетки);
+ * - платформа (галерея): верх — плитки по сетке 2 м; видимые грани (снаружи ниже верха на ≥ 0,5 м) — стены 4 м,
+ *   утопленные в пол так, что карниз совпадает с верхом; у щебня обвала — `wall_broken`;
+ * - лестница: процедурные ступени (`proc:stairs`) — у KayKit только 45°-лестницы, а у карты 20°;
+ * - щебень — `rubble_half`, рухнувший блок — `floor_foundation_allsides`.
+ */
+import type { CompiledMap, MapBrush, Vec3 } from '@luprodo/rules';
+import { groundHeightAt } from '@luprodo/rules';
+import type { MaterialKind } from './materials/palette';
+
+export interface Box3Like {
+  min: Vec3;
+  max: Vec3;
+}
+
+export interface KitPlacement {
+  /** Ключ каталога (`kaykit-dungeon/wall_half`) или процедурный кусок `proc:<имя>`. */
+  piece: string;
+  /** Целевой бокс в мире: в него вписывается бокс модели после поворота. */
+  box: Box3Like;
+  /** Поворот модели вокруг Y до вписывания, рад (кратно π/2). */
+  rotY: number;
+  kind: MaterialKind;
+  /** Множитель цвета (перекраска в палитру). */
+  tint?: string;
+  /** Модуль сетки: горизонтальный масштаб должен быть в пределах ±10 % (проверяется тестом). */
+  modular?: boolean;
+  castShadow?: boolean;
+  receiveShadow?: boolean;
+  /** Браш-источник. */
+  brush?: string;
+  /** Для процедурных кусков: параметры. */
+  params?: Record<string, number>;
+  /**
+   * Свободная постановка (декор): низ-центр бокса модели — в точку `at`, равномерный масштаб `scale`
+   * (вместо вписывания в `box`; `box` тогда — только оценка занимаемого места).
+   */
+  at?: Vec3;
+  scale?: number;
+}
+
+/** Номинальные размеры кусков кита (по `catalog.json`, ось X — длина, Y — высота, Z — толщина/глубина). */
+export const KIT_SIZE: Record<string, [number, number, number]> = {
+  'kaykit-dungeon/floor_tile_small': [2, 0.15, 2],
+  'kaykit-dungeon/floor_tile_small_broken_A': [2, 0.15, 2],
+  'kaykit-dungeon/floor_tile_small_broken_B': [2, 0.15, 2],
+  'kaykit-dungeon/floor_tile_small_weeds_A': [2, 0.295, 2],
+  'kaykit-dungeon/floor_tile_small_weeds_B': [2, 0.295, 2],
+  'kaykit-dungeon/floor_dirt_small_A': [2, 0.186, 2],
+  'kaykit-dungeon/floor_dirt_small_B': [2, 0.189, 2],
+  'kaykit-dungeon/floor_dirt_small_C': [2, 0.209, 2],
+  'kaykit-dungeon/floor_dirt_small_weeds': [2, 0.295, 2],
+  'kaykit-dungeon/floor_tile_grate': [4, 1.03, 2],
+  'kaykit-dungeon/wall': [4, 4, 1],
+  'kaykit-dungeon/wall_half': [2, 4, 1],
+  'kaykit-dungeon/wall_cracked': [4, 4, 1.259],
+  'kaykit-dungeon/wall_broken': [4, 4, 1],
+  'kaykit-dungeon/wall_arched': [4, 4, 1],
+  'kaykit-dungeon/wall_window_open': [4, 4, 1],
+  'kaykit-dungeon/wall_archedwindow_open': [4, 4, 1],
+  'kaykit-dungeon/wall_endcap': [1.067, 4, 1],
+  'kaykit-dungeon/floor_foundation_front': [2, 2, 2.1],
+  'kaykit-dungeon/floor_foundation_allsides': [2.2, 2, 2.2],
+  'kaykit-dungeon/barrier': [4, 1.1, 0.5],
+  'kaykit-dungeon/barrier_half': [2, 1.1, 0.5],
+  'kaykit-dungeon/pillar': [1.5, 4, 1.5],
+  'kaykit-dungeon/rubble_half': [4, 3.5, 3],
+};
+
+export const GRID = 2;
+export const SCALE_TOLERANCE = 0.1;
+const WALL_HEIGHT = 4;
+
+// ─── Детерминированный хэш ───────────────────────────────────────────────────
+
+/** Хэш строки в [0, 1) (FNV-1a + перемешивание): варианты кусков стабильны между запусками. */
+export function hash01(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  h ^= h >>> 15;
+  h = Math.imul(h, 2246822507);
+  h ^= h >>> 13;
+  return (h >>> 0) / 4294967296;
+}
+
+/** Детерминированный ГПСЧ (mulberry32) из строки. */
+export function rngFrom(seed: string): () => number {
+  let a = Math.floor(hash01(seed) * 4294967296) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ─── Нарезка прогона ─────────────────────────────────────────────────────────
+
+/**
+ * Разбить длину `L` на куски номинальных размеров `units` (по убыванию) с общим масштабом в пределах `±tol`.
+ * Минимум кусков, затем — масштаб ближе к 1. `null` — разбиения нет (тогда вызывающий растягивает один кусок).
+ */
+export function segmentRun(L: number, units: readonly number[], tol = SCALE_TOLERANCE): number[] | null {
+  if (L <= 1e-6) return [];
+  const u = [...units].sort((a, b) => b - a);
+  let best: { counts: number[]; n: number; err: number } | null = null;
+  const maxN = Math.ceil(L / (Math.min(...u) * (1 - tol))) + 1;
+  const counts = new Array<number>(u.length).fill(0);
+  const rec = (i: number, sum: number, n: number) => {
+    if (n > maxN) return;
+    if (i === u.length) {
+      if (n === 0) return;
+      const s = L / sum;
+      if (Math.abs(s - 1) > tol + 1e-9) return;
+      const err = Math.abs(s - 1);
+      if (!best || n < best.n || (n === best.n && err < best.err - 1e-9)) best = { counts: [...counts], n, err };
+      return;
+    }
+    const unit = u[i] as number;
+    for (let k = 0; sum + k * unit <= L * (1 + tol) + unit && n + k <= maxN; k++) {
+      counts[i] = k;
+      rec(i + 1, sum + k * unit, n + k);
+    }
+    counts[i] = 0;
+  };
+  rec(0, 0, 0);
+  if (!best) return null;
+  const b = best as { counts: number[] };
+  // Порядок: крупные куски, мелкие — между ними (симметричнее смотрится).
+  const out: number[] = [];
+  u.forEach((unit, i) => {
+    for (let k = 0; k < (b.counts[i] as number); k++) out.push(unit);
+  });
+  return interleave(out);
+}
+
+function interleave(pieces: number[]): number[] {
+  if (pieces.length < 3) return pieces;
+  const big = pieces.filter((p) => p === pieces[0]);
+  const small = pieces.filter((p) => p !== pieces[0]);
+  const out: number[] = [];
+  const step = big.length / (small.length + 1);
+  let si = 0;
+  for (let i = 0; i < big.length; i++) {
+    out.push(big[i] as number);
+    if (si < small.length && i + 1 >= Math.round(step * (si + 1))) out.push(small[si++] as number);
+  }
+  while (si < small.length) out.push(small[si++] as number);
+  return out;
+}
+
+/** Нарезка с запасным вариантом: если ±tol не выходит — один кусок ближайшего размера. */
+export function segmentOrStretch(L: number, units: readonly number[]): { len: number; nominal: number }[] {
+  const seg = segmentRun(L, units);
+  if (seg) {
+    const sum = seg.reduce((a, b) => a + b, 0);
+    return seg.map((n) => ({ nominal: n, len: (n * L) / sum }));
+  }
+  const nominal = [...units].sort((a, b) => Math.abs(a - L) - Math.abs(b - L))[0] as number;
+  return [{ nominal, len: L }];
+}
+
+// ─── Пол ─────────────────────────────────────────────────────────────────────
+
+const area = (b: Box3Like) => (b.max.x - b.min.x) * (b.max.z - b.min.z);
+function overlapXZ(a: Box3Like, b: Box3Like): number {
+  const w = Math.min(a.max.x, b.max.x) - Math.max(a.min.x, b.min.x);
+  const d = Math.min(a.max.z, b.max.z) - Math.max(a.min.z, b.min.z);
+  return w > 0 && d > 0 ? w * d : 0;
+}
+const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
+
+/** Расстояние по горизонтали от точки до ближайшей стены (браш `wall`, не парапет). */
+function distToWalls(brushes: readonly MapBrush[], x: number, z: number, tag?: string): number {
+  let d = Number.POSITIVE_INFINITY;
+  for (const b of brushes) {
+    if (b.kind !== 'wall' || b.max.y - b.min.y < 1.2) continue;
+    if (tag && !b.tags?.includes(tag)) continue;
+    const dx = Math.max(b.min.x - x, 0, x - b.max.x);
+    const dz = Math.max(b.min.z - z, 0, z - b.max.z);
+    d = Math.min(d, Math.hypot(dx, dz));
+  }
+  return d;
+}
+
+/** Покрыт ли бокс плитки целиком высокими брашами (стены, галерея) — тогда плитку не видно. */
+function hiddenUnder(brushes: readonly MapBrush[], tile: Box3Like, floorTop: number): boolean {
+  let covered = 0;
+  for (const b of brushes) {
+    if (b.kind === 'floor' || b.max.y <= floorTop + 0.3) continue;
+    if (b.min.y > floorTop + 0.3) continue;
+    covered += overlapXZ(b, tile);
+  }
+  return covered >= area(tile) - 1e-6;
+}
+
+const FLOOR_VARIANTS = [
+  'kaykit-dungeon/floor_tile_small',
+  'kaykit-dungeon/floor_tile_small',
+  'kaykit-dungeon/floor_tile_small',
+  'kaykit-dungeon/floor_tile_small_broken_A',
+  'kaykit-dungeon/floor_tile_small_broken_B',
+] as const;
+const WEED_VARIANTS = ['kaykit-dungeon/floor_tile_small_weeds_A', 'kaykit-dungeon/floor_tile_small_weeds_B'] as const;
+const DIRT_VARIANTS = [
+  'kaykit-dungeon/floor_dirt_small_A',
+  'kaykit-dungeon/floor_dirt_small_B',
+  'kaykit-dungeon/floor_dirt_small_C',
+  'kaykit-dungeon/floor_dirt_small_weeds',
+] as const;
+
+/** Внутренность двора — внутри прямоугольника, ограниченного стенами (по брашам стен). */
+function courtyardRect(brushes: readonly MapBrush[], w: number, d: number): Box3Like {
+  let minZ = 0;
+  for (const b of brushes) {
+    // Южная стена — длинная по X, ближе к z = 0: двор начинается за ней.
+    if (b.kind === 'wall' && b.max.x - b.min.x > w / 4 && b.min.z < d / 2) minZ = Math.max(minZ, b.max.z);
+  }
+  return { min: v(0, 0, minZ), max: v(w, 0, d) };
+}
+
+function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
+  const brushes = map.def.brushes;
+  const crypt = brushes.find((o) => o !== b && o.kind === 'floor' && o.tags?.includes('ossuary'));
+  if (b.tags?.includes('ossuary')) return; // плиты оссуария рисует главный пол (сетка 2 м)
+  const yard = courtyardRect(brushes, map.def.size.w, map.def.size.d);
+  const w = b.max.x - b.min.x;
+  const d = b.max.z - b.min.z;
+  const xs = segmentOrStretch(w, [GRID]);
+  const zs = segmentOrStretch(d, [GRID]);
+  const top = b.max.y;
+  // Решётка склепа: 4 × 2 м в середине плит оссуария, по сетке пола.
+  let grate: Box3Like | null = null;
+  if (crypt) {
+    const cx = (crypt.min.x + crypt.max.x) / 2;
+    const gx = b.min.x + Math.round((cx - 2 - b.min.x) / GRID) * GRID;
+    const gz = b.min.z + Math.floor((crypt.min.z - b.min.z) / GRID) * GRID;
+    grate = { min: v(gx, top - 1.03, gz), max: v(gx + 4, top, gz + 2) };
+    out.push({
+      piece: 'kaykit-dungeon/floor_tile_grate',
+      box: grate,
+      rotY: 0,
+      kind: 'ground',
+      tint: '#b9ab92',
+      modular: true,
+      brush: crypt.id,
+      receiveShadow: true,
+    });
+  }
+  let z0 = b.min.z;
+  for (const zz of zs) {
+    let x0 = b.min.x;
+    for (const xx of xs) {
+      const tile: Box3Like = { min: v(x0, top - 0.15, z0), max: v(x0 + xx.len, top, z0 + zz.len) };
+      const cx = x0 + xx.len / 2;
+      const cz = z0 + zz.len / 2;
+      x0 += xx.len;
+      if (hiddenUnder(brushes, tile, top)) continue;
+      if (grate && overlapXZ(grate, tile) > 0.5) continue;
+      const key = `${b.id}:${cx.toFixed(2)}:${cz.toFixed(2)}`;
+      const r = hash01(key);
+      const rot = Math.floor(hash01(`${key}:r`) * 4) * (Math.PI / 2);
+      if (cz < yard.min.z - 0.25) {
+        out.push({
+          piece: DIRT_VARIANTS[Math.floor(r * DIRT_VARIANTS.length)] as string,
+          box: { min: v(tile.min.x, top - 0.19, tile.min.z), max: tile.max },
+          rotY: rot,
+          kind: 'ground',
+          tint: '#c7a983',
+          modular: true,
+          brush: b.id,
+          receiveShadow: true,
+        });
+        continue;
+      }
+      const inCrypt = crypt && overlapXZ(crypt, tile) >= area(tile) * 0.5;
+      const ivyNear = distToWalls(brushes, cx, cz, 'ivy');
+      const weedChance = ivyNear < 1.6 ? 0.55 : ivyNear < 3.5 ? 0.18 : 0.04;
+      let piece: string;
+      if (!inCrypt && hash01(`${key}:w`) < weedChance)
+        piece = WEED_VARIANTS[Math.floor(r * WEED_VARIANTS.length)] as string;
+      else piece = FLOOR_VARIANTS[Math.floor(r * FLOOR_VARIANTS.length)] as string;
+      const weeds = piece.includes('weeds');
+      out.push({
+        piece,
+        box: { min: v(tile.min.x, top - 0.15, tile.min.z), max: v(tile.max.x, weeds ? top + 0.145 : top, tile.max.z) },
+        rotY: rot,
+        kind: 'ground',
+        tint: inCrypt ? '#a79e8e' : hash01(`${key}:t`) < 0.5 ? '#f1dcb8' : '#e8cfa6',
+        modular: true,
+        brush: inCrypt && crypt ? crypt.id : b.id,
+        receiveShadow: true,
+      });
+    }
+    z0 += zz.len;
+  }
+}
+
+// ─── Стены и парапеты ────────────────────────────────────────────────────────
+
+interface Run {
+  /** Ось длины: 'x' или 'z'. */
+  axis: 'x' | 'z';
+  start: number;
+  len: number;
+  /** Поперечные границы (толщина). */
+  across: [number, number];
+  y0: number;
+  y1: number;
+}
+
+/** Куски прогона стены по длине: (начало, длина, номинал). */
+function runPieces(run: Run, units: readonly number[]) {
+  const segs = segmentOrStretch(run.len, units);
+  const out: { start: number; len: number; nominal: number }[] = [];
+  let s = run.start;
+  for (const g of segs) {
+    out.push({ start: s, len: g.len, nominal: g.nominal });
+    s += g.len;
+  }
+  return out;
+}
+
+function runBox(run: Run, start: number, len: number, y0: number, y1: number, across = run.across): Box3Like {
+  return run.axis === 'x'
+    ? { min: v(start, y0, across[0]), max: v(start + len, y1, across[1]) }
+    : { min: v(across[0], y0, start), max: v(across[1], y1, start + len) };
+}
+
+const WALL_4 = ['kaykit-dungeon/wall', 'kaykit-dungeon/wall', 'kaykit-dungeon/wall_cracked'] as const;
+
+function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): void {
+  const w = b.max.x - b.min.x;
+  const d = b.max.z - b.min.z;
+  const h = b.max.y - b.min.y;
+  const axis: 'x' | 'z' = w >= d ? 'x' : 'z';
+  const rotY = axis === 'x' ? 0 : Math.PI / 2;
+  const run: Run = {
+    axis,
+    start: axis === 'x' ? b.min.x : b.min.z,
+    len: axis === 'x' ? w : d,
+    across: axis === 'x' ? [b.min.z, b.max.z] : [b.min.x, b.max.x],
+    y0: b.min.y,
+    y1: b.max.y,
+  };
+  if (h <= 1.2) {
+    // Парапет / балюстрада.
+    for (const p of runPieces(run, [4, 2])) {
+      out.push({
+        piece: p.nominal === 4 ? 'kaykit-dungeon/barrier' : 'kaykit-dungeon/barrier_half',
+        box: runBox(run, p.start, p.len, b.min.y, b.max.y),
+        rotY,
+        kind: 'stone',
+        tint: '#f0d6a6',
+        modular: true,
+        brush: b.id,
+        castShadow: true,
+        receiveShadow: true,
+      });
+    }
+    return;
+  }
+  // Северная стена над галереей: окна с аркой (видно небо и башни за стеной).
+  const north = axis === 'x' && b.min.z > ctx.mapD * 0.75;
+  let wallY0 = b.min.y;
+  if (h > WALL_HEIGHT + 0.4) {
+    wallY0 = b.max.y - WALL_HEIGHT;
+    // Цоколь под стеной: 2 м кусками.
+    for (const p of runPieces(run, [2])) {
+      out.push({
+        piece: 'kaykit-dungeon/floor_foundation_front',
+        box: runBox(run, p.start, p.len, b.min.y - 0.05, wallY0 + 0.02),
+        rotY: rotY + (axis === 'x' ? 0 : 0),
+        kind: 'stone',
+        tint: PAL_STONE_DARK,
+        modular: true,
+        brush: b.id,
+        castShadow: true,
+        receiveShadow: true,
+      });
+    }
+  }
+  const wallH = Math.min(WALL_HEIGHT, b.max.y - wallY0);
+  for (const [i, p] of runPieces(run, [4, 2]).entries()) {
+    const key = `${b.id}:${i}`;
+    let piece: string;
+    if (p.nominal === 2) piece = 'kaykit-dungeon/wall_half';
+    else if (north && i % 2 === 1) piece = 'kaykit-dungeon/wall_archedwindow_open';
+    else if (!north && hash01(`${key}:win`) < 0.18) piece = 'kaykit-dungeon/wall_window_open';
+    else piece = WALL_4[Math.floor(hash01(key) * WALL_4.length)] as string;
+    out.push({
+      piece,
+      box: runBox(run, p.start, p.len, wallY0, wallY0 + wallH),
+      rotY: rotY + (hash01(`${key}:flip`) < 0.5 ? 0 : Math.PI),
+      kind: 'stone',
+      tint: PAL_STONE,
+      modular: true,
+      brush: b.id,
+      castShadow: true,
+      receiveShadow: true,
+    });
+  }
+}
+
+const PAL_STONE = '#f3cf98';
+const PAL_STONE_DARK = '#c9a675';
+
+function pillarPiece(b: MapBrush, out: KitPlacement[]): void {
+  out.push({
+    piece: 'kaykit-dungeon/pillar',
+    box: { min: v(b.min.x - 0.05, b.min.y, b.min.z - 0.05), max: v(b.max.x + 0.05, b.max.y, b.max.z + 0.05) },
+    rotY: 0,
+    kind: 'stone',
+    tint: PAL_STONE,
+    brush: b.id,
+    castShadow: true,
+    receiveShadow: true,
+    ...(b.tags?.includes('broken') ? { params: { broken: 1 } } : {}),
+  });
+}
+
+// ─── Платформа (галерея) ─────────────────────────────────────────────────────
+
+function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
+  const top = b.max.y;
+  const brushes = map.def.brushes;
+  // Верх — плитки по сетке 2 м от угла браша.
+  const xs = segmentOrStretch(b.max.x - b.min.x, [GRID]);
+  const zs = segmentOrStretch(b.max.z - b.min.z, [GRID]);
+  let z0 = b.min.z;
+  for (const zz of zs) {
+    let x0 = b.min.x;
+    for (const xx of xs) {
+      const key = `${b.id}:${x0.toFixed(2)}:${z0.toFixed(2)}`;
+      const r = hash01(key);
+      out.push({
+        piece:
+          r < 0.12 ? (WEED_VARIANTS[Math.floor(r * 16) % 2] as string) : (FLOOR_VARIANTS[Math.floor(r * 5)] as string),
+        box: { min: v(x0, top - 0.15, z0), max: v(x0 + xx.len, r < 0.12 ? top + 0.145 : top, z0 + zz.len) },
+        rotY: Math.floor(hash01(`${key}:r`) * 4) * (Math.PI / 2),
+        kind: 'ground',
+        tint: '#ecd3aa',
+        modular: true,
+        brush: b.id,
+        receiveShadow: true,
+      });
+      x0 += xx.len;
+    }
+    z0 += zz.len;
+  }
+  // Видимые грани: снаружи (0,25 м) поверхность ниже верха на ≥ 0,5 м и внутри карты.
+  const W = map.def.size.w;
+  const D = map.def.size.d;
+  const faces: { axis: 'x' | 'z'; at: number; out: number; from: number; to: number; rot: number }[] = [
+    { axis: 'x', at: b.min.z, out: -1, from: b.min.x, to: b.max.x, rot: 0 },
+    { axis: 'x', at: b.max.z, out: 1, from: b.min.x, to: b.max.x, rot: Math.PI },
+    { axis: 'z', at: b.min.x, out: -1, from: b.min.z, to: b.max.z, rot: Math.PI / 2 },
+    { axis: 'z', at: b.max.x, out: 1, from: b.min.z, to: b.max.z, rot: -Math.PI / 2 },
+  ];
+  const step = map.def.cell;
+  for (const f of faces) {
+    // Прогоны видимых участков; признак «обвал» (рядом щебень) разрывает прогон.
+    const runs: { from: number; to: number; broken: boolean }[] = [];
+    for (let s = f.from; s < f.to - 1e-6; s += step) {
+      const mid = s + step / 2;
+      const ox = f.axis === 'x' ? mid : f.at + f.out * 0.25;
+      const oz = f.axis === 'x' ? f.at + f.out * 0.25 : mid;
+      if (ox < 0 || oz < 0 || ox > W || oz > D) continue;
+      const g = groundHeightAt(map, ox, oz);
+      if (!(g < top - 0.5)) continue;
+      const broken = brushes.some(
+        (r) =>
+          r.kind === 'rubble' &&
+          ox >= r.min.x - 0.01 &&
+          ox <= r.max.x + 0.01 &&
+          oz >= r.min.z - 0.01 &&
+          oz <= r.max.z + 0.01,
+      );
+      const last = runs[runs.length - 1];
+      if (last && Math.abs(last.to - s) < 1e-6 && last.broken === broken) last.to = s + step;
+      else runs.push({ from: s, to: s + step, broken });
+    }
+    for (const r of runs) {
+      const run: Run = {
+        axis: f.axis,
+        start: r.from,
+        len: r.to - r.from,
+        // Стена толщиной 1 м внутрь платформы; внешняя грань — на грани браша.
+        across: f.out < 0 ? [f.at, f.at + 1] : [f.at - 1, f.at],
+        y0: top - WALL_HEIGHT,
+        y1: top,
+      };
+      for (const [i, p] of runPieces(run, [4, 2]).entries()) {
+        const piece = r.broken
+          ? 'kaykit-dungeon/wall_broken'
+          : p.nominal === 2
+            ? 'kaykit-dungeon/wall_half'
+            : i % 2 === 0
+              ? 'kaykit-dungeon/wall_arched'
+              : 'kaykit-dungeon/wall';
+        out.push({
+          piece,
+          box: runBox(run, p.start, p.len, top - WALL_HEIGHT, top),
+          rotY: f.rot + (f.axis === 'z' ? 0 : 0),
+          kind: 'stone',
+          tint: PAL_STONE,
+          modular: true,
+          brush: b.id,
+          castShadow: true,
+          receiveShadow: true,
+        });
+      }
+    }
+  }
+}
+
+// ─── Главная функция ─────────────────────────────────────────────────────────
+
+/** Все размещения кита для карты. */
+export function mapKit(map: CompiledMap): KitPlacement[] {
+  const out: KitPlacement[] = [];
+  const ctx = { mapD: map.def.size.d };
+  for (const b of map.def.brushes) {
+    const w = b.max.x - b.min.x;
+    const d = b.max.z - b.min.z;
+    switch (b.kind) {
+      case 'floor':
+        floorTiles(map, b, out);
+        break;
+      case 'wall':
+        if (w <= 1.6 && d <= 1.6) pillarPiece(b, out);
+        else wallPieces(b, out, ctx);
+        break;
+      case 'pillar':
+        pillarPiece(b, out);
+        break;
+      case 'platform':
+        platformPieces(map, b, out);
+        break;
+      case 'stairs':
+      case 'ramp':
+        out.push({
+          piece: b.kind === 'stairs' ? 'proc:stairs' : 'proc:ramp',
+          box: { min: b.min, max: b.max },
+          rotY: ((b.rotY ?? 0) * Math.PI) / 180,
+          kind: 'stone',
+          tint: PAL_STONE,
+          brush: b.id,
+          castShadow: true,
+          receiveShadow: true,
+        });
+        break;
+      case 'rubble': {
+        const along = w >= d ? 0 : Math.PI / 2;
+        out.push({
+          piece: 'kaykit-dungeon/rubble_half',
+          box: {
+            min: v(b.min.x - 0.1, b.min.y - 0.1, b.min.z - 0.1),
+            max: v(b.max.x + 0.1, b.max.y + 0.25, b.max.z + 0.1),
+          },
+          rotY: along + (hash01(b.id) < 0.5 ? 0 : Math.PI),
+          kind: 'stone',
+          tint: '#f2d5a5',
+          brush: b.id,
+          castShadow: true,
+          receiveShadow: true,
+        });
+        break;
+      }
+      case 'block':
+        out.push({
+          piece: 'kaykit-dungeon/floor_foundation_allsides',
+          box: { min: b.min, max: b.max },
+          rotY: 0,
+          kind: 'stone',
+          tint: PAL_STONE,
+          brush: b.id,
+          castShadow: true,
+          receiveShadow: true,
+        });
+        break;
+    }
+  }
+  return out;
+}
+
+/** Масштаб куска по горизонтали (длина, глубина) после поворота — для проверки ±10 %. */
+export function horizontalScale(p: KitPlacement): [number, number] | null {
+  const size = KIT_SIZE[p.piece];
+  if (!size) return null;
+  const quarter = Math.round(p.rotY / (Math.PI / 2));
+  const swap = Math.abs(quarter) % 2 === 1;
+  const wx = p.box.max.x - p.box.min.x;
+  const wz = p.box.max.z - p.box.min.z;
+  return swap ? [wz / size[0], wx / size[2]] : [wx / size[0], wz / size[2]];
+}

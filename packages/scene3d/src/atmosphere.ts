@@ -1,0 +1,282 @@
+/**
+ * Атмосферное движение кадра: трава у стен качается на ветру (вершинный шейдер), пылинки в закатном свете,
+ * редкие листья, птицы кружат над крышами, свечи и костёр. Всё дёшево: трава — один инстанс-меш, птицы — один,
+ * частицы — общая система.
+ */
+import * as THREE from 'three';
+import type { DecorResult } from './decor';
+import type { MaterialFactory } from './materials/palette';
+import { PALETTE } from './materials/palette';
+import { type FlameHandle, torchFlame } from './vfx/fire';
+import type { ParticleSystem } from './vfx/particles';
+
+export interface Atmosphere {
+  group: THREE.Group;
+  flames: FlameHandle[];
+  update(t: number, dt: number): void;
+  dispose(): void;
+}
+
+/** Пучок травы: три скрещённых сужающихся листа, высота 1 (масштаб — на инстанс). */
+function tuftGeometry(): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const col: number[] = [];
+  const base = new THREE.Color('#3c4a22');
+  const tip = new THREE.Color('#a9a457');
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI + (i % 2) * 0.3;
+    const lean = 0.12 + (i % 3) * 0.06;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const w = 0.06;
+    const h = 0.75 + (i % 3) * 0.15;
+    const lx = Math.cos(a + 1.2) * lean;
+    const lz = Math.sin(a + 1.2) * lean;
+    const p0 = [-c * w, 0, -s * w];
+    const p1 = [c * w, 0, s * w];
+    const p2 = [lx, h, lz];
+    for (const p of [p0, p1, p2]) pos.push(p[0] as number, p[1] as number, p[2] as number);
+    // Нормаль вверх-вбок: трава освещается мягко с обеих сторон.
+    for (let k = 0; k < 3; k++) nor.push(0, 1, 0);
+    for (const cc of [base, base, tip]) col.push(cc.r, cc.g, cc.b);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+
+/** Ветер в вершинах (верх качается сильнее), фаза — от положения инстанса. */
+function addSway(mat: THREE.Material, uTime: { value: number }, amp: number): void {
+  const m = mat as THREE.MeshStandardMaterial;
+  if (
+    !(
+      m.isMeshStandardMaterial ||
+      (m as unknown as THREE.MeshToonMaterial).isMeshToonMaterial ||
+      (m as unknown as THREE.MeshLambertMaterial).isMeshLambertMaterial
+    )
+  )
+    return;
+  const prev = m.onBeforeCompile;
+  m.customProgramCacheKey = () => `scene3d-sway-${amp}`;
+  m.onBeforeCompile = (shader, r) => {
+    prev?.call(m, shader, r);
+    shader.uniforms.uWindTime = uTime;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          vec3 ip = vec3( 0.0 );
+          #ifdef USE_INSTANCING
+            ip = instanceMatrix[3].xyz;
+          #endif
+          float k = transformed.y * transformed.y;
+          float ph = ip.x * 0.7 + ip.z * 0.4;
+          transformed.x += sin( uWindTime * 1.7 + ph ) * ${amp.toFixed(3)} * k;
+          transformed.z += sin( uWindTime * 1.3 + ph * 1.3 ) * ${(amp * 0.6).toFixed(3)} * k;
+        }`,
+      );
+  };
+  m.needsUpdate = true;
+}
+
+export function createAtmosphere(
+  ps: ParticleSystem,
+  mats: MaterialFactory,
+  decor: DecorResult,
+  bounds: { w: number; d: number },
+  opts: { lights: boolean },
+): Atmosphere {
+  const group = new THREE.Group();
+  group.name = 'atmosphere';
+  const uTime = { value: 0 };
+  const disposables: { dispose(): void }[] = [];
+
+  // Трава.
+  if (decor.grass.length) {
+    const geo = tuftGeometry();
+    const mat = mats.get({
+      kind: 'foliage',
+      vertexColors: true,
+      side: THREE.DoubleSide,
+      roughness: 0.95,
+      key: 'atmo.grass',
+    });
+    addSway(mat, uTime, 0.12);
+    const mesh = new THREE.InstancedMesh(geo, mat, decor.grass.length);
+    const m = new THREE.Matrix4();
+    const q = new THREE.Quaternion();
+    const s = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    const c = new THREE.Color();
+    const tones = [new THREE.Color('#ffffff'), new THREE.Color('#d8c890'), new THREE.Color('#b8d09a')];
+    decor.grass.forEach((g, i) => {
+      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), g.tone * 12.3);
+      s.set(g.s * 0.55, g.s * 0.5, g.s * 0.55);
+      p.set(g.x, g.y, g.z);
+      m.compose(p, q, s);
+      mesh.setMatrixAt(i, m);
+      mesh.setColorAt(i, c.copy(tones[Math.floor(g.tone * 3) % 3] as THREE.Color));
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.receiveShadow = true;
+    mesh.castShadow = false;
+    mesh.name = 'atmo:grass';
+    mesh.computeBoundingSphere();
+    group.add(mesh);
+    disposables.push(geo);
+  }
+
+  // Пылинки в закатном свете над двором.
+  ps.emit(
+    {
+      layer: 'add',
+      rate: 9,
+      burst: 80,
+      life: [7, 12],
+      dir: new THREE.Vector3(0.4, 0.3, 0.2),
+      spread: 1.2,
+      speed: [0.05, 0.18],
+      radius: Math.max(bounds.w, bounds.d) * 0.45,
+      color0: '#ffe4b0',
+      color1: '#ffc880',
+      size: [0.045, 0.03],
+      alpha: 0.55,
+      duration: Number.POSITIVE_INFINITY,
+      swirl: 0.02,
+    },
+    new THREE.Vector3(bounds.w / 2, 2.6, bounds.d / 2),
+  );
+  // Редкие листья с плюща.
+  ps.emit(
+    {
+      layer: 'alpha',
+      rate: 1.4,
+      life: [5, 8],
+      dir: new THREE.Vector3(0.3, -1, 0.2),
+      spread: 0.6,
+      speed: [0.25, 0.5],
+      radius: Math.max(bounds.w, bounds.d) * 0.45,
+      shape: 'disk',
+      drag: 0.3,
+      color0: '#6d7a34',
+      color1: '#8a6a30',
+      size: [0.07, 0.06],
+      alpha: 0.9,
+      duration: Number.POSITIVE_INFINITY,
+      swirl: 0.05,
+    },
+    new THREE.Vector3(bounds.w / 2, 6, bounds.d / 2),
+  );
+
+  // Огоньки декора: свечи (без света), костёр (со светом).
+  const flames: FlameHandle[] = [];
+  decor.flames.forEach((f, i) => {
+    const at = new THREE.Vector3(f.at.x, f.at.y, f.at.z);
+    if (f.size === 'candle') {
+      const e = ps.emit(
+        {
+          layer: 'add',
+          rate: 10,
+          life: [0.25, 0.4],
+          dir: new THREE.Vector3(0, 1, 0),
+          spread: 0.1,
+          speed: [0.15, 0.3],
+          radius: 0.01,
+          color0: '#fff0b0',
+          color1: '#ff7a20',
+          size: [0.07, 0.02],
+          alpha: 1,
+          duration: Number.POSITIVE_INFINITY,
+        },
+        at,
+      );
+      flames.push({ emitters: [e], light: null, update() {}, stop: () => e.stop() });
+    } else {
+      const h = torchFlame(ps, at, opts.lights, i * 1.7);
+      // Костёр крупнее.
+      const big = ps.emit(
+        {
+          layer: 'add',
+          rate: 55,
+          life: [0.4, 0.8],
+          dir: new THREE.Vector3(0, 1, 0),
+          spread: 0.3,
+          speed: [0.6, 1.2],
+          radius: 0.22,
+          shape: 'disk',
+          color0: '#ffe08a',
+          color1: '#c2340c',
+          size: [0.38, 0.08],
+          alpha: 0.9,
+          duration: Number.POSITIVE_INFINITY,
+        },
+        at,
+      );
+      h.emitters.push(big);
+      if (h.light) {
+        h.light.distance = 10;
+        group.add(h.light);
+      }
+      flames.push(h);
+    }
+  });
+
+  // Птицы над крышами.
+  const birdGeo = new THREE.BufferGeometry();
+  birdGeo.setAttribute(
+    'position',
+    new THREE.Float32BufferAttribute(
+      [0, 0, 0.15, -0.55, 0.12, -0.1, 0, 0, -0.1, 0, 0, 0.15, 0, 0, -0.1, 0.55, 0.12, -0.1],
+      3,
+    ),
+  );
+  birdGeo.computeVertexNormals();
+  const birdMat = new THREE.MeshBasicMaterial({ color: '#241c26', side: THREE.DoubleSide, fog: true });
+  const BIRDS = 7;
+  const birds = new THREE.InstancedMesh(birdGeo, birdMat, BIRDS);
+  birds.frustumCulled = false;
+  birds.name = 'atmo:birds';
+  group.add(birds);
+  disposables.push(birdGeo, birdMat);
+  const birdM = new THREE.Matrix4();
+  const birdQ = new THREE.Quaternion();
+  const birdS = new THREE.Vector3();
+  const birdP = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  return {
+    group,
+    flames,
+    update(t, dt) {
+      uTime.value = t;
+      for (const f of flames) f.update(t);
+      for (let i = 0; i < BIRDS; i++) {
+        const r = 26 + (i % 3) * 7;
+        const sp = 0.12 + (i % 4) * 0.02;
+        const a = t * sp + i * 0.9;
+        birdP.set(
+          bounds.w / 2 + Math.cos(a) * r,
+          19 + (i % 3) * 3 + Math.sin(t * 0.7 + i) * 0.8,
+          bounds.d / 2 + Math.sin(a) * r,
+        );
+        birdQ.setFromAxisAngle(up, -a);
+        const flap = 0.35 + 0.65 * Math.abs(Math.sin(t * 6 + i * 1.3));
+        birdS.set(1.1, flap * 1.6, 1.1);
+        birdM.compose(birdP, birdQ, birdS);
+        birds.setMatrixAt(i, birdM);
+      }
+      birds.instanceMatrix.needsUpdate = true;
+      void dt;
+    },
+    dispose() {
+      for (const f of flames) f.stop();
+      for (const d of disposables) d.dispose();
+      void PALETTE;
+    },
+  };
+}

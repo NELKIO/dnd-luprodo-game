@@ -1,1 +1,41 @@
-export {};
+/**
+ * `@luprodo/scene3d` — общая 3D-сцена среза (эталон для S2 «стилизованный PBR», S3 «манхва-тун», S4 «пиксельный 3D»):
+ * карта из кита KayKit Dungeon, декор, пропы, персонажи KayKit/скелеты/волк с аниматором, VFX, атмосфера, подача
+ * событий. Скины подключаются хуками `Scene3DHooks` (постобработка, материалы, меши, перехват подачи, кадр).
+ */
+export { type AssetLoader, type Catalog, createAssetLoader, resolveAsset } from './assets';
+export { buildBackdrop } from './backdrop';
+export { buildKit, DUNGEON_RECOLOR, fitMatrix, placeMatrix, stairsGeometry } from './buildMap';
+export { ANIM_STATES, Animator, type AnimState, type ClipMap } from './characters/animator';
+export { type VisualKey, visualForItem } from './characters/equipmentVisuals';
+export { CHARACTER_DEFS, type CharacterView, characterDefFor, clipMapFor } from './characters/loadCharacter';
+export { type DecorResult, generateDecor } from './decor';
+export { hash01, horizontalScale, KIT_SIZE, type KitPlacement, mapKit, segmentRun } from './kitMapping';
+export {
+  createMaterialFactory,
+  createToonRamp,
+  type MaterialFactory,
+  type MaterialHook,
+  type MaterialKind,
+  type MaterialMode,
+  PALETTE,
+} from './materials/palette';
+export { atlasAverages, type RecolorRule, recolorPixels } from './materials/recolor';
+export {
+  type ActionStyle,
+  actionStyle,
+  createPresenter,
+  type PresentApi,
+  type PresentOverride,
+  spawnChangeOf,
+  splitActionGroup,
+} from './present';
+export type { PropView } from './props';
+export {
+  createScene3D,
+  type PostprocessContext,
+  type Scene3D,
+  type Scene3DHooks,
+  type Scene3DOptions,
+  type Scene3DStats,
+} from './scene3d';
