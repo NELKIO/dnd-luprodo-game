@@ -34,6 +34,7 @@
 Формат строки: `название — автор — лицензия — URL` (для экрана титров).
 
 - [Animated] Wolf — CoinCoin — CC-BY-4.0 — https://opengameart.org/content/animated-wolf
+- System Reference Document 5.2.1 (SRD 5.2.1) — Wizards of the Coast LLC — CC-BY-4.0 — https://www.dndbeyond.com/srd
 
 ## AI-generated art (ИИ-арт проекта)
 
