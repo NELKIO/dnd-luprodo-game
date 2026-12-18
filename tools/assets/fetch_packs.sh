@@ -53,3 +53,7 @@ case "$what" in
   all) github; polyhaven; manual_note ;;
   *) echo "usage: $0 [github|polyhaven|all]"; exit 2 ;;
 esac
+# Волк: OpenGameArt "[Animated] Wolf" (CoinCoin, CC-BY 4.0). Исходник FBX -> GLB через Blender:
+#   curl -sL -o pack.zip https://opengameart.org/sites/default/files/low-poly-wolf.zip; unzip pack.zip -d assets/vendor/oga-animated-wolf/x
+#   blender -b --python-expr "import bpy;bpy.ops.wm.read_factory_settings(use_empty=True);bpy.ops.import_scene.fbx(filepath='x/source/loup.fbx');bpy.ops.export_scene.gltf(filepath='wolf_raw.glb',export_format='GLB',export_animation_mode='ACTIONS')"
+#   node tools/assets/deps/rename_anims.mjs wolf_raw.glb tmp.glb && tools/assets/optimize_glb.sh tmp.glb apps/web/public/assets/oga-animated-wolf/wolf.glb

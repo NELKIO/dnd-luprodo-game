@@ -4104,6 +4104,27 @@
    "license": "CC0-1.0",
    "bytes": 32100
   },
+  "oga-animated-wolf/wolf": {
+   "file": "assets/oga-animated-wolf/wolf.glb",
+   "kind": "character",
+   "animations": [
+    "ATK1",
+    "ATK2",
+    "death",
+    "hit",
+    "idle",
+    "rotation",
+    "run"
+   ],
+   "bbox": [
+    0.502,
+    0.98,
+    2.043
+   ],
+   "pack": "oga-animated-wolf",
+   "license": "CC-BY-4.0",
+   "bytes": 277868
+  },
   "quaternius-fantasy-props/Anvil": {
    "file": "assets/quaternius-fantasy-props/Anvil.glb",
    "kind": "prop",

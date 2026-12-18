@@ -15,6 +15,7 @@
 | Medieval Village MegaKit [Standard] (подмножество: Wall/Floor/Stairs/Door/Window/Corner/Balcony/Prop) | Quaternius | https://quaternius.itch.io/medieval-village-megakit | CC0-1.0 | `quaternius-medieval-village/*.glb` |
 | Fantasy UI Borders 1.0 | Kenney | https://kenney.nl/assets/fantasy-ui-borders | CC0-1.0 | `kenney-fantasy-ui-borders/**` |
 | UI Pack: Adventure 1.1 | Kenney | https://kenney.nl/assets/ui-pack-adventure | CC0-1.0 | `kenney-ui-pack-adventure/**` |
+| [Animated] Wolf (low-poly-wolf; FBX -> GLB, клипы переименованы) | CoinCoin | https://opengameart.org/content/animated-wolf | CC-BY-4.0 (нужна атрибуция в титрах) | `oga-animated-wolf/*.glb` |
 | Poly Haven HDRI: Kloofendal Overcast (Pure Sky), 2k | Greg Zaal | https://polyhaven.com/a/kloofendal_overcast_puresky | CC0-1.0 | `polyhaven/hdri/kloofendal_overcast_puresky_2k.hdr` |
 | Poly Haven HDRI: Qwantani Dusk 2 (Pure Sky), 2k | Greg Zaal, Jarod Guest | https://polyhaven.com/a/qwantani_dusk_2_puresky | CC0-1.0 | `polyhaven/hdri/qwantani_dusk_2_puresky_2k.hdr` |
 | Poly Haven texture: Cobblestone 01, 1k | Rob Tuytel | https://polyhaven.com/a/cobblestone_01 | CC0-1.0 | `polyhaven/textures/cobblestone_01/*.jpg` |

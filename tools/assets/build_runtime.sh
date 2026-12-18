@@ -67,5 +67,6 @@ for f in "$A"/Characters/gltf/*.glb; do pairs+=("kaykit-adventurers/characters/$
 for f in "$S"/Characters/gltf/*.glb; do pairs+=("kaykit-skeletons/characters/$(basename "$f" .glb).glb=$f"); done
 for f in "$V"/kaykit-animations/x/*/Animations/gltf/Rig_Medium/*.glb; do pairs+=("kaykit-animations/$(basename "$f")=$f"); done
 pairs+=("quaternius-ual/UAL1_Standard.glb=$V/quaternius-ual/x/Universal Animation Library[Standard]/Unreal-Godot/UAL1_Standard.glb")
+[ -f "$V/oga-animated-wolf/wolf_raw.glb" ] && pairs+=("oga-animated-wolf/wolf.glb=$V/oga-animated-wolf/wolf_raw.glb")
 node "$ROOT/tools/assets/deps/bbox.mjs" "$ROOT/tools/assets/bbox_skinned.json" "${pairs[@]}"
 echo done

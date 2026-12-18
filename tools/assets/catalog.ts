@@ -31,6 +31,7 @@ const LICENSE: Record<string, string> = {
   'kenney-fantasy-ui-borders': 'CC0-1.0',
   'kenney-ui-pack-adventure': 'CC0-1.0',
   polyhaven: 'CC0-1.0',
+  'oga-animated-wolf': 'CC-BY-4.0',
 };
 function walk(dir: string): string[] {
   const out: string[] = [];
@@ -129,6 +130,7 @@ function modelInfo(file: string): { animations: string[]; bbox: [number, number,
 function kindOf(pack: string, rel: string): Kind {
   if (pack === 'kaykit-animations' || pack === 'quaternius-ual') return 'animationLib';
   if (rel.startsWith('characters/')) return 'character';
+  if (pack === 'oga-animated-wolf') return 'character';
   if (pack === 'kaykit-dungeon') return /^(wall|floor|stairs|pillar|column|barrier|trunk)/.test(rel) ? 'kit' : 'prop';
   if (pack === 'quaternius-medieval-village') return /^Prop_/.test(rel) ? 'prop' : 'kit';
   return 'prop';
