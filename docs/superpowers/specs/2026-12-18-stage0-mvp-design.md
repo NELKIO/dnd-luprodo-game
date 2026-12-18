@@ -25,7 +25,7 @@
 | Язык | TypeScript (strict), ESM |
 | Монорепо | pnpm workspaces, TS project references |
 | Сборка / dev | Vite |
-| Рендер | Three.js (закреплённая версия, WebGPURenderer с фолбэком на WebGL2 — допустимо начать с WebGL2) |
+| Рендер | Three.js (закреплённая версия). На этапе 0 — `WebGLRenderer` (WebGL2) + `postprocessing` (pmndrs): больше примеров для обводок, пикселизации, tilt-shift. Переход на WebGPU — после выбора стиля |
 | UI | React 19 + CSS (CSS-переменные, слои тем), без UI-фреймворков, привязанных к стилю |
 | Состояние клиента | свой стор поверх ядра + `useSyncExternalStore` |
 | Схемы контента | zod (+ генерация JSON Schema позже) |
