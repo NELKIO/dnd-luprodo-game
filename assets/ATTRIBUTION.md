@@ -45,7 +45,7 @@
 
 ## UI-кит (`@luprodo/ui`): шрифты и пиксельные рамки
 
-Шрифты — SIL Open Font License 1.1; подмножества latin + cyrillic в woff2 из Google Fonts, текст лицензии лежит рядом с файлами (`fonts/<семейство>/OFL.txt`). Загрузка — `packages/ui/scripts/fetch-fonts.sh`. Файлы шрифтов не менялись.
+Шрифты — SIL Open Font License 1.1; подмножества latin + cyrillic в woff2 из Google Fonts, текст лицензии лежит рядом с файлами (`fonts/<семейство>/OFL.txt`). Загрузка — `packages/ui/scripts/fetch-fonts.sh`. Файлы шрифтов не менялись, кроме кириллического подмножества Pixelify Sans (см. ниже).
 
 | Шрифт | Автор | URL | Лицензия | Файлы |
 |---|---|---|---|---|
