@@ -89,9 +89,21 @@ export function torchFlame(ps: ParticleSystem, at: THREE.Vector3, light: boolean
 }
 
 /** Горящая поверхность радиуса `r`. */
-export function fireSurface(ps: ParticleSystem, center: THREE.Vector3, r: number): FlameHandle {
+/**
+ * Горящая поверхность радиуса `r`. `light`: не задан — свой источник; `null` — без света; источник из пула сцены —
+ * берётся взаймы (при `stop` гасится, а не удаляется: число источников в сцене постоянно).
+ */
+export function fireSurface(
+  ps: ParticleSystem,
+  center: THREE.Vector3,
+  r: number,
+  light?: THREE.PointLight | null,
+): FlameHandle {
   const flames: EmitterSpec = {
     ...TORCH_FLAME,
+    color0: '#ffa848',
+    color1: '#b82a08',
+    alpha: 0.7,
     rate: 60 * r * r + 20,
     radius: r * 0.9,
     shape: 'disk',
@@ -114,18 +126,31 @@ export function fireSurface(ps: ParticleSystem, center: THREE.Vector3, r: number
     ps.emit(smoke, at.clone().add(new THREE.Vector3(0, 0.8, 0))),
     ps.emit(embers, at),
   ];
-  const l = new THREE.PointLight('#ff8a3a', 14, r * 4 + 6, 1.6);
-  l.position.copy(at).add(new THREE.Vector3(0, 0.8, 0));
+  const borrowed = light !== undefined;
+  const l = light === undefined ? new THREE.PointLight('#ff8a3a', 14, r * 4 + 6, 1.6) : light;
+  if (l) {
+    l.color.set('#ff8a3a');
+    l.distance = r * 4 + 6;
+    l.decay = 1.6;
+    l.intensity = 14; // сразу занят: второй пожар в том же кадре возьмёт другой источник
+    l.position.copy(at).add(new THREE.Vector3(0, 0.8, 0));
+  }
   return {
     emitters,
     light: l,
     update(t) {
-      l.intensity = 14 * (0.85 + Math.sin(t * 9.1) * 0.08 + Math.sin(t * 17.3) * 0.06);
+      if (l) l.intensity = 14 * (0.85 + Math.sin(t * 9.1) * 0.08 + Math.sin(t * 17.3) * 0.06);
     },
     stop() {
       for (const e of emitters) e.stop();
-      l.parent?.remove(l);
-      l.dispose();
+      if (!l) return;
+      if (borrowed) {
+        l.intensity = 0;
+        l.position.set(-100, -100, -100);
+      } else {
+        l.parent?.remove(l);
+        l.dispose();
+      }
     },
   };
 }
@@ -143,10 +168,10 @@ export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1): numb
       speed: [2.5 * scale, 6 * scale],
       radius: 0.3 * scale,
       drag: 3,
-      color0: '#fff0b0',
-      color1: '#e0400c',
+      color0: '#ffa040',
+      color1: '#b02a08',
       size: [0.9 * scale, 0.3],
-      alpha: 1,
+      alpha: 0.7,
       duration: 0.05,
     },
     at,

@@ -333,21 +333,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       if (surfaces.has(h.id)) return;
       const at = new THREE.Vector3(h.center.x, h.center.y, h.center.z);
       if (h.hazard === 'fire' || h.hazard.includes('fire') || h.hazard.includes('burn')) {
-        const f = fireSurface(ps, at, h.radius);
-        // Свет — из запасных (без перекомпиляции шейдеров при смене числа источников).
-        const spare = acquireLight();
-        if (spare && f.light) {
-          spare.position.copy(f.light.position);
-          spare.color.copy(f.light.color);
-          spare.distance = f.light.distance;
-          const base = f.light;
-          f.light = spare;
-          base.dispose();
-          spare.intensity = 1;
-        } else if (f.light) {
-          f.light.dispose();
-          f.light = null;
-        }
+        // Свет — взаймы из запасных (без перекомпиляции шейдеров при смене числа источников); нет свободного —
+        // поверхность горит без света.
+        const f = fireSurface(ps, at, h.radius, acquireLight());
         surfaces.set(h.id, { kind: 'fire', flame: f });
       } else {
         const s = greaseSurface(at, h.radius);
