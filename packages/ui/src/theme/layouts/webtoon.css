@@ -3,6 +3,7 @@
  * Russo One), тултипы-пузыри, портреты в стиле манхвы.
  */
 .lp-ui--webtoon {
+  --ui-targeting-bottom: 266px;
   --w-ink: #121212;
   --w-paper: #fffdf8;
   --w-pop: #ff4f7b;

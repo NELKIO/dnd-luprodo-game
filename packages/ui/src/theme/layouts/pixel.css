@@ -3,6 +3,7 @@
  * кириллицей (Pixelify Sans + Press Start 2P), картинки уменьшены и растянуты без сглаживания.
  */
 .lp-ui--pixel {
+  --ui-targeting-bottom: 262px;
   --px-ink: #141121;
   --px-cream: #fff0ce;
   --px-lime: #b9ed73;
@@ -96,7 +97,7 @@
   --ui-hp-bg: #141121;
   --ui-hp-trail: #fff0ce;
   --ui-hp-temp: #7fd6ff;
-  --ui-hp-height: 14px;
+  --ui-hp-height: 16px;
   --ui-hp-radius: 0;
   --ui-hp-frame: #fff0ce;
 
@@ -259,4 +260,7 @@
 .lp-ui--pixel .lp-window__title,
 .lp-ui--pixel .lp-tip__title {
   line-height: 1.5;
+}
+.lp-ui--pixel .lp-hp__label {
+  font-size: 13px;
 }

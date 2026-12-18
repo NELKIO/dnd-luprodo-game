@@ -198,7 +198,9 @@
   outline-offset: 2px;
 }
 .lp-ui.is-reduced-motion * {
+  /* biome-ignore lint/complexity/noImportantStyles: настройка «меньше движения» перекрывает анимации любых слотов */
   animation-duration: 1ms !important;
+  /* biome-ignore lint/complexity/noImportantStyles: то же для переходов */
   transition-duration: 1ms !important;
 }
 
@@ -2062,7 +2064,7 @@
 .lp-targeting {
   position: absolute;
   left: 50%;
-  top: 150px;
+  bottom: var(--ui-targeting-bottom, 236px);
   display: flex;
   align-items: center;
   gap: 12px;
