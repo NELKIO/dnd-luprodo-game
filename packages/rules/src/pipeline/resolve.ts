@@ -647,6 +647,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   resetUsage(draft, ['turn']);
   const c = draft.entities[who];
   if (!c) return;
+  const speedBefore = speedOf(draft, who, session.content);
   // Перезарядка способностей монстра (`limits.recharge`): к6 в начале его хода.
   for (const key of Object.keys(c.usage ?? {})) {
     if (!key.startsWith('recharge|')) continue;
@@ -662,11 +663,19 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   }
   if (c.life.state === 'downed') rollDeathSave(draft, who, session.content, out);
   hazardTurn(draft, session, who, 'turnStart', out);
+  // Движение хода считалось при `newTurnState` (без сознания — 0): очнувшийся (натуральная 20) и прочие перемены
+  // скорости в начале хода — как после действия.
+  const turn = draft.combat?.turn;
+  if (turn && turn.actorId === who && draft.entities[who]?.life.state === 'alive') {
+    const delta = speedOf(draft, who, session.content) - speedBefore;
+    if (delta !== 0) turn.movementLeft = Math.max(0, turn.movementLeft + delta);
+  }
 }
 
 /**
  * Начало хода существа (после `newTurnState` и `tickStatuses`): сброс счётчиков «раз в ход», перезарядка,
- * спасбросок от смерти, поверхности `onTurnStart`. Может встать на паузу (реакция на урон поверхности).
+ * спасбросок от смерти, поверхности `onTurnStart`; перемена скорости за это время (очнулся на натуральной 20)
+ * добавляется к движению хода. Может встать на паузу (реакция на урон поверхности).
  */
 export function turnStartRules(
   draft: GameState,

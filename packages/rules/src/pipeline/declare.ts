@@ -321,7 +321,7 @@ function costReasons(state: GameState, c: Creature, def: ActionDef, slot: number
       if (have < cost.amount) out.push({ code: 'noSpellSlot', params: { res: cost.res, level } });
       const turn = state.combat?.turn;
       if (turn?.actorId === c.id && turn.spellSlotSpentThisTurn && cost.level === 'chosenSlot') {
-        out.push({ code: 'oneSlotPerTurn' });
+        out.push({ code: 'oneSpellSlotPerTurn' });
       }
     } else if ((r?.current ?? 0) < cost.amount) {
       out.push({ code: 'noResource', params: { res: cost.res } });
@@ -354,7 +354,10 @@ function economyReasons(
       if (light.ok && !light.nick && turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
     } else if (turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
   } else if (typeof e === 'object') {
-    if (turn.movementLeft + EPS < toMeters(e.movement)) out.push({ code: 'noMovementLeft' });
+    const need = toMeters(e.movement);
+    if (turn.movementLeft + EPS < need) {
+      out.push({ code: 'notEnoughMovement', params: { need, left: Math.round(turn.movementLeft * 10) / 10 } });
+    }
   }
   return out;
 }
@@ -410,7 +413,7 @@ export function validateAction(
     def.tags.includes('weapon') &&
     !weapon.def
   ) {
-    reasons.push({ code: 'noWeapon' });
+    reasons.push({ code: 'noRangedWeapon' });
   }
   reasons.push(...economyReasons(state, c, def, weapon, content));
   reasons.push(...limitReasons(c, def));
@@ -451,7 +454,7 @@ function targetReasons(
     const props = targets.props ?? [];
     const n = ids.length + props.length;
     const max = targetCount(state, def, c.id, content);
-    if (n === 0) out.push({ code: 'noTargets' });
+    if (n === 0) out.push({ code: 'noTarget' });
     if (n > max) out.push({ code: 'tooManyTargets', params: { max } });
     if (t.distinct !== false && new Set(ids).size !== ids.length) out.push({ code: 'duplicateTarget' });
     const range = actionRange(state, c, def, weapon, content);

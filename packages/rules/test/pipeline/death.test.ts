@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent, GameState } from '../../src';
-import { applyDamage, rollDeathSave, turnStartRules } from '../../src';
+import { applyDamage, resolveMove, rollDeathSave, turnStartRules } from '../../src';
 import { duelContent, duelState, eventsOf, fighter, giveTurn, reseed, seedWhere, v } from '../fixtures/duel';
 import { act } from './helpers';
 
@@ -43,12 +43,25 @@ describe('спасброски от смерти', () => {
     expect(state.entities.f?.life.deathSaves).toEqual({ s: 0, f: 1 });
   });
 
-  it('натуральная 20 — 1 хит, существо в сознании', () => {
+  it('натуральная 20 — 1 хит, существо в сознании, счётчики сброшены', () => {
     const state = downed();
+    const c = state.entities.f;
+    if (c) c.life.deathSaves = { s: 1, f: 2 };
     const out = startTurn(state, 'f', (n) => n === 20);
     expect(eventsOf(out, 'healed')).toEqual([expect.objectContaining({ target: 'f', amount: 1 })]);
     expect(state.entities.f?.life.state).toBe('alive');
     expect(state.entities.f?.hp.current).toBe(1);
+    expect(state.entities.f?.life.deathSaves).toEqual({ s: 0, f: 0 });
+  });
+
+  it('очнувшийся на натуральной 20 в начале хода может двигаться: движение хода пересчитано', () => {
+    const state = downed();
+    startTurn(state, 'f', (n) => n === 20);
+    expect(state.combat?.turn.movementLeft).toBe(9);
+    const out: GameEvent[] = [];
+    resolveMove(state, { actor: 'f', path: [v(0, 0, 3)], kind: 'walk' }, content, undefined, out);
+    expect(state.entities.f?.pos).toEqual(v(0, 0, 3));
+    expect(state.combat?.turn.movementLeft).toBeCloseTo(6, 5);
   });
 
   it('натуральная 1 — два провала', () => {

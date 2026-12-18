@@ -14,6 +14,7 @@
  *   `turn.movementLeft`, если это ход движущегося.
  */
 
+import { releaseGrapples } from '../combat/grapple';
 import { hazardEntries, runHazard, touchesHazard } from '../combat/hazards';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
@@ -80,7 +81,10 @@ export function slicePath(path: Vec3[], s0: number, s1: number): Vec3[] {
   return out;
 }
 
-/** Может ли `r` провоцироваться движением `c` (враг, видит, может реагировать, есть реакция `leftReach`). */
+/**
+ * Может ли `r` провоцироваться движением `c`: враг, видит, может реагировать, есть реакция `leftReach` с политикой не
+ * `off`.
+ */
 function canProvoke(
   state: GameState,
   content: ContentBundle,
@@ -90,7 +94,11 @@ function canProvoke(
 ): boolean {
   if (r.id === c.id || r.life.state !== 'alive' || relationOf(r, c) !== 'enemy') return false;
   if (activeStatusIds(r, content).has('incapacitated')) return false;
-  if (!reactionsOf(state, r, content).some((id) => content.reactions[id]?.window === 'leftReach')) return false;
+  const reacts = reactionsOf(state, r, content).some((id) => {
+    const def = content.reactions[id];
+    return def?.window === 'leftReach' && (r.reactionPolicy[id] ?? def.prompt) !== 'off';
+  });
+  if (!reacts) return false;
   const los = lineOfSightFn(state, map);
   const roles = { self: r.id, target: c.id };
   const ectx = { state, content, roles, ...(los ? { lineOfSight: los } : {}) };
@@ -215,6 +223,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     spent += cost;
     c.pos = { ...end };
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
+    releaseGrapples(draft, content, out);
     return end;
   };
   let stopped = false;
@@ -238,7 +247,8 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
 
 /**
  * Атаки по возможности на уже совершённом перемещении-эффекте с `provokes` (прыжок): существо на время окна
- * возвращается в точку выхода из досягаемости, затем — в конечную точку (если его не сдвинули).
+ * возвращается в точку выхода из досягаемости, затем — в конечную точку (если его не сдвинули); оба переноса —
+ * события `moved` (`jump`, без стоимости), чтобы UI показал атаку там, где она случилась.
  */
 export function provokeAlong(draft: GameState, session: Session, who: EntityId, path: Vec3[], out: GameEvent[]): void {
   const c = draft.entities[who];
@@ -250,10 +260,13 @@ export function provokeAlong(draft: GameState, session: Session, who: EntityId, 
   for (const p of provs) {
     const x = draft.entities[who];
     if (x?.life.state !== 'alive') return;
+    const from = { ...x.pos };
     x.pos = { ...p.at };
+    emit(draft, out, { t: 'moved', actor: who, path: [from, { ...p.at }], kind: 'jump', cost: 0 });
     openWindowIn(draft, session, 'leftReach', { actor: who, candidates: [p.by] }, out);
     const y = draft.entities[who];
     if (!y || !stillMoving(draft, who, p.at)) return;
     y.pos = { ...end };
+    emit(draft, out, { t: 'moved', actor: who, path: [{ ...p.at }, { ...end }], kind: 'jump', cost: 0 });
   }
 }

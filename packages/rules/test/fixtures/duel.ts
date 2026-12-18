@@ -101,6 +101,22 @@ const statuses: StatusDef[] = [
   status('shieldSpell', { groups: ['magical'], modifiers: [{ m: 'ac', add: 5 }] }),
   status('disengaged', {}),
   status('dashing', { modifiers: [{ m: 'speed', multiply: 2 }] }),
+  // Hide: кончается своей атакой и сотворением заклинания (actionDeclared); Help: следующая проверка с преимуществом.
+  status('hidden', {
+    endsOn: [
+      { event: 'attackRolled', as: 'actor' },
+      { event: 'actionDeclared', as: 'actor', if: { p: 'action', isSpell: true } },
+    ],
+  }),
+  status('assisted', {
+    modifiers: [{ m: 'rollMode', on: { roll: 'check', ability: 'all' }, mode: 'advantage' }],
+    endsOn: [{ event: 'checkRolled', as: 'actor' }],
+  }),
+  // Help «отвлечь»: следующая атака союзника помогавшего по носителю — с преимуществом.
+  status('distracted', {
+    modifiers: [{ ...attacksAgainst('advantage'), when: { p: 'relation', a: 'attacker', b: 'source', is: 'ally' } }],
+    endsOn: [{ event: 'attackRolled', as: 'target', if: { p: 'relation', a: 'attacker', b: 'source', is: 'ally' } }],
+  }),
 ];
 
 const weapon = (
@@ -178,6 +194,14 @@ const items: ItemDef[] = [
     properties: ['versatile'],
     versatile: '1d10',
     mastery: 'push',
+  }),
+  weapon('glaive', {
+    category: 'martial',
+    range: 'melee',
+    damage: '1d10',
+    damageType: 'slashing',
+    properties: ['heavy', 'reach', 'twoHanded'],
+    mastery: 'graze',
   }),
   weapon('greatsword', {
     category: 'martial',
@@ -339,6 +363,33 @@ const actions: ActionDef[] = [
     targeting: { type: 'creature', range: 'reach' },
     resolution: { kind: 'auto' },
     outcomes: {},
+    variants: [
+      {
+        id: 'distract',
+        name: 'test.action.help.distract',
+        patch: {
+          targeting: { type: 'creature', range: { ft: 5 } },
+          outcomes: {
+            always: [
+              {
+                e: 'applyStatus',
+                to: 'target',
+                status: 'distracted',
+                duration: { until: 'startOfTurn', whose: 'self', which: 'next' },
+              },
+            ],
+          },
+        },
+      },
+    ],
+  }),
+  // Прыжок: перенос в точку, провоцирует атаки по возможности по прямой.
+  action('leap', {
+    tags: ['movement'],
+    economy: 'bonus',
+    targeting: { type: 'point', range: { m: 6 } },
+    resolution: { kind: 'auto' },
+    outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { m: 6 }, provokes: true }] },
   }),
   action('escapeGrapple', {
     tags: [],

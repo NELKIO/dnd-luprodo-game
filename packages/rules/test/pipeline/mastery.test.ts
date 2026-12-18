@@ -110,6 +110,21 @@ describe('мастерство оружия', () => {
     expect(queries.speed(state, 'b', content)).toBeCloseTo(6, 5);
   });
 
+  it('Slow от двух попаданий не суммируется: −3 м', () => {
+    const state = setup('lightCrossbow', 'ranged');
+    const b = state.entities.b;
+    if (b) b.pos = v(6, 0, 0);
+    const turn = state.combat?.turn;
+    reseed(
+      state,
+      hitSeed([8, 20, 8], (r) => (r[2] ?? 0) >= 10 && (r[2] ?? 0) < 20),
+    );
+    act(state, content, { actor: 'f', action: 'rangedAttack', targets: { entities: ['b'] } });
+    if (turn) turn.actionUsed = 0;
+    act(state, content, { actor: 'f', action: 'rangedAttack', targets: { entities: ['b'] } });
+    expect(queries.speed(state, 'b', content)).toBeCloseTo(6, 5);
+  });
+
   it('Graze: при промахе — урон, равный моду характеристики атаки', () => {
     const state = setup('greatsword');
     reseed(
@@ -139,8 +154,9 @@ describe('мастерство оружия', () => {
     expect(dmg[1]?.amount).toBe(dmg[1]?.parts[0]?.rolls[0]);
   });
 
-  it('Nick: дополнительная атака Light — в рамках действия «Атака», без бонусного действия; урон без мода', () => {
-    const state = setup('scimitar');
+  it('Nick (на оружии дополнительной атаки): атака Light — в рамках действия «Атака», без бонусного действия; урон без мода', () => {
+    // основное — короткий меч (Vex, без Nick), дополнительная атака — кинжалом с Nick
+    const state = setup('shortsword');
     arm(state, 'f', 'offHand', 'dagger');
     expect(reasons(state, content, { actor: 'f', action: 'offhandAttack', targets: { entities: ['b'] } })).toContain(
       'noLightAttack',
@@ -161,7 +177,7 @@ describe('мастерство оружия', () => {
     );
   });
 
-  it('без Nick дополнительная атака Light тратит бонусное действие', () => {
+  it('Nick только у основного оружия — дополнительная атака (без Nick) тратит бонусное действие', () => {
     const state = setup('scimitar');
     arm(state, 'f', 'offHand', 'shortsword');
     act(state, content, { actor: 'f', action: 'meleeAttack', targets: { entities: ['b'] } });

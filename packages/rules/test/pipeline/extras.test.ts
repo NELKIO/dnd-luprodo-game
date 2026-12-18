@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { GameEvent } from '../../src';
-import { applyStatus, resolveMove, resumeAfterReaction } from '../../src';
+import { applyStatus, resolveMove, resumeAfterReaction, tickStatuses } from '../../src';
 import {
   arm,
   duelContent,
@@ -98,5 +98,121 @@ describe('пауза в глубине: атака по возможности �
     expect(eventsOf(more, 'moved')).toHaveLength(1);
     expect(state.entities.w?.pos).toEqual(v(6, 0, 0));
     expect(state.entities.w?.statuses.map((s) => s.statusId)).toEqual(['shieldSpell']);
+    // 2024: ячейка, потраченная реакцией в свой ход, — единственная ячейка хода
+    expect(state.combat?.turn.spellSlotSpentThisTurn).toBe(true);
+  });
+
+  it('в свой ход после потраченной ячейки Shield не предлагается', () => {
+    const w = fighter('w', 'duel.wizard', v(1.5, 0, 0), { reactions: ['shield'] });
+    slots(w, [2]);
+    const b = fighter('b', 'duel.brute', v(0, 0, 0));
+    const state = duelState([w, b], content);
+    arm(state, 'b', 'mainHand', 'longsword');
+    const turn = state.combat?.turn;
+    if (turn) turn.spellSlotSpentThisTurn = true;
+    reseed(
+      state,
+      seedWhere([20], (r) => r[0] === 12),
+    );
+    const out: GameEvent[] = [];
+    expect(resolveMove(state, { actor: 'w', path: [v(6, 0, 0)], kind: 'walk' }, content, undefined, out)).toBe(
+      'continue',
+    );
+    expect(eventsOf(out, 'reactionPrompt')).toEqual([]);
+    expect(eventsOf(out, 'damage')).toHaveLength(1);
+  });
+});
+
+describe('окончание статусов по событиям правил', () => {
+  it('Hidden кончается при сотворении заклинания (actionDeclared), но не от Dash', () => {
+    const w = fighter('w', 'duel.wizard', v(0, 0, 0), { actions: ['fireBolt', 'dash'] });
+    const b = fighter('b', 'duel.brute', v(0, 0, 6));
+    const state = duelState([w, b], content);
+    applyStatus(state, 'w', 'hidden', { sourceId: 'w' }, content, []);
+    act(state, content, { actor: 'w', action: 'dash' });
+    expect(state.entities.w?.statuses.map((s) => s.statusId)).toEqual(['hidden', 'dashing']);
+    const turn = state.combat?.turn;
+    if (turn) turn.actionUsed = 0;
+    const events = act(state, content, { actor: 'w', action: 'fireBolt', targets: { entities: ['b'] } });
+    const removed = events.findIndex((e) => e.t === 'statusRemoved' && e.statusId === 'hidden');
+    expect(removed).toBeGreaterThan(-1);
+    expect(removed).toBeLessThan(events.findIndex((e) => e.t === 'roll'));
+  });
+
+  it('Help (assisted): проверка с преимуществом, статус кончается на ней (checkRolled)', () => {
+    const f = fighter('f', 'duel.fighter', v(0, 0, 0), { actions: ['escapeGrapple'] });
+    const b = fighter('b', 'duel.brute', v(1, 0, 0));
+    const state = duelState([f, b], content);
+    applyStatus(state, 'f', 'grappled', { sourceId: 'b' }, content, []);
+    applyStatus(state, 'f', 'assisted', { sourceId: 'f' }, content, []);
+    const events = act(state, content, { actor: 'f', action: 'escapeGrapple', targets: { entities: ['b'] } });
+    expect(eventsOf(events, 'roll')[0]?.roll).toMatchObject({ kind: 'check', mode: 'advantage' });
+    expect(eventsOf(events, 'statusRemoved').map((e) => e.statusId)).toContain('assisted');
+    expect(state.entities.f?.statuses.map((s) => s.statusId)).not.toContain('assisted');
+  });
+
+  it('Grappled кончается, когда схвативший уходит дальше 1,5 м', () => {
+    const f = fighter('f', 'duel.fighter', v(0, 0, 0));
+    const b = fighter('b', 'duel.brute', v(1, 0, 0));
+    const state = duelState([b, f], content);
+    applyStatus(state, 'f', 'grappled', { sourceId: 'b' }, content, []);
+    const out: GameEvent[] = [];
+    resolveMove(state, { actor: 'b', path: [v(5, 0, 0)], kind: 'walk' }, content, undefined, out);
+    expect(eventsOf(out, 'statusRemoved').map((e) => e.statusId)).toEqual(['grappled']);
+    expect(state.entities.f?.statuses).toEqual([]);
+  });
+
+  it('Grappled кончается, когда схвативший выбывает (0 хитов)', () => {
+    const f = fighter('f', 'duel.fighter', v(0, 0, 0));
+    const b = fighter('b', 'duel.brute', v(1, 0, 0), { hp: { current: 1, max: 30, temp: 0 } });
+    const r = fighter('r', 'duel.rogue', v(1, 0, 1));
+    const state = duelState([r, b, f], content);
+    arm(state, 'r', 'mainHand', 'rapier');
+    applyStatus(state, 'f', 'grappled', { sourceId: 'b' }, content, []);
+    reseed(
+      state,
+      seedWhere([20], (x) => (x[0] ?? 0) >= 12 && (x[0] ?? 0) < 20),
+    );
+    act(state, content, { actor: 'r', action: 'meleeAttack', targets: { entities: ['b'] } });
+    expect(state.entities.b?.hp.current).toBe(0);
+    expect(state.entities.f?.statuses).toEqual([]);
+  });
+});
+
+describe('длительности Vex и Help (наложение)', () => {
+  it('Vex — до конца следующего хода атакующего', () => {
+    const f = fighter('f', 'duel.fighter', v(0, 0, 0));
+    const b = fighter('b', 'duel.brute', v(1, 0, 0));
+    const state = duelState([f, b], content);
+    arm(state, 'f', 'mainHand', 'rapier');
+    reseed(
+      state,
+      seedWhere([20], (x) => (x[0] ?? 0) >= 10 && (x[0] ?? 0) < 20),
+    );
+    act(state, content, { actor: 'f', action: 'meleeAttack', targets: { entities: ['b'] } });
+    const ids = () => state.entities.b?.statuses.map((s) => s.statusId);
+    expect(ids()).toEqual(['vexed']);
+    tickStatuses(state, { phase: 'turnEnd', actor: 'f' }, content, []);
+    tickStatuses(state, { phase: 'turnStart', actor: 'b' }, content, []);
+    tickStatuses(state, { phase: 'turnEnd', actor: 'b' }, content, []);
+    tickStatuses(state, { phase: 'turnStart', actor: 'f' }, content, []);
+    expect(ids()).toEqual(['vexed']);
+    tickStatuses(state, { phase: 'turnEnd', actor: 'f' }, content, []);
+    expect(ids()).toEqual([]);
+  });
+
+  it('Help «отвлечь» — до начала следующего хода помогавшего', () => {
+    const f = fighter('f', 'duel.fighter', v(0, 0, 0));
+    const b = fighter('b', 'duel.brute', v(1, 0, 0));
+    const state = duelState([f, b], content);
+    act(state, content, { actor: 'f', action: 'help', variant: 'distract', targets: { entities: ['b'] } });
+    const ids = () => state.entities.b?.statuses.map((s) => s.statusId);
+    expect(ids()).toEqual(['distracted']);
+    tickStatuses(state, { phase: 'turnEnd', actor: 'f' }, content, []);
+    tickStatuses(state, { phase: 'turnStart', actor: 'b' }, content, []);
+    tickStatuses(state, { phase: 'turnEnd', actor: 'b' }, content, []);
+    expect(ids()).toEqual(['distracted']);
+    tickStatuses(state, { phase: 'turnStart', actor: 'f' }, content, []);
+    expect(ids()).toEqual([]);
   });
 });

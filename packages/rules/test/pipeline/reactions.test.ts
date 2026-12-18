@@ -215,6 +215,51 @@ describe('атаки по возможности', () => {
     expect(eventsOf(events, 'reactionUsed')).toEqual([]);
   });
 
+  it('трата реакции — событие resource (reaction −1)', () => {
+    const state = oaSetup();
+    const out: GameEvent[] = [];
+    resolveMove(state, { actor: 'f', path: [v(6, 0, 0)], kind: 'walk' }, content, undefined, out);
+    expect(eventsOf(out, 'resource')).toEqual([expect.objectContaining({ who: 'b', res: 'reaction', delta: -1 })]);
+  });
+
+  it('политика off у реакции — предпросмотр пути её не показывает и атаки нет', () => {
+    const state = oaSetup();
+    const b = state.entities.b;
+    if (b) b.reactionPolicy = { opportunityAttack: 'off' };
+    expect(leavingReachProvokes(state, 'f', [v(6, 0, 0)], content)).toEqual([]);
+    const out: GameEvent[] = [];
+    resolveMove(state, { actor: 'f', path: [v(6, 0, 0)], kind: 'walk' }, content, undefined, out);
+    expect(eventsOf(out, 'roll')).toEqual([]);
+  });
+
+  it('оружие Reach: досягаемость 3 м — выход из неё провоцирует', () => {
+    const state = oaSetup();
+    const b = state.entities.b;
+    state.items['b.glaive'] = { id: 'b.glaive', defId: 'glaive' };
+    if (b) b.equipment.mainHand = 'b.glaive';
+    const f = state.entities.f;
+    if (f) f.pos = v(3, 0, 0);
+    // центры 3 м: от края до края 2 м ≤ 3 м — в досягаемости; выход — когда от края до края больше 3 м
+    const provs = leavingReachProvokes(state, 'f', [v(3, 0, 0), v(8, 0, 0)], content);
+    expect(provs.map((p) => p.by)).toEqual(['b']);
+    expect(provs[0]?.at.x).toBeCloseTo(4, 1);
+  });
+
+  it('прыжок (move с provokes): атака по возможности в точке выхода, переносы — события moved', () => {
+    const state = oaSetup();
+    const f = state.entities.f;
+    if (f) f.actions = [...f.actions, 'leap'];
+    const events = act(state, content, { actor: 'f', action: 'leap', targets: { point: v(6, 0, 0) } });
+    const moved = eventsOf(events, 'moved');
+    expect(moved.map((m) => m.kind)).toEqual(['teleport', 'jump', 'jump']);
+    expect(moved[1]?.path[1]?.x).toBeCloseTo(2.5, 1);
+    const rollAt = events.findIndex((e) => e.t === 'roll');
+    expect(rollAt).toBeGreaterThan(events.indexOf(moved[1] as GameEvent));
+    expect(rollAt).toBeLessThan(events.indexOf(moved[2] as GameEvent));
+    expect(eventsOf(events, 'roll')[0]?.roll).toMatchObject({ who: 'b', against: 'f' });
+    expect(state.entities.f?.pos).toEqual(v(6, 0, 0));
+  });
+
   it('вне боя — без атак по возможности', () => {
     const state = oaSetup();
     delete state.combat;

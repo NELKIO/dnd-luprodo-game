@@ -198,8 +198,8 @@ export function canPay(state: GameState, c: Creature, res: ResourceId, amount: n
 }
 
 /**
- * Тратит ресурс: встроенная реакция — `turn.reactionUsed`; иначе `current` (и ячейка `byLevel[level − 1]`),
- * событие `resource` с отрицательным `delta`.
+ * Тратит ресурс: встроенная реакция — `turn.reactionUsed` (событие `resource` `reaction` −1, как у эффекта
+ * `resource`); иначе `current` (и ячейка `byLevel[level − 1]`), событие `resource` с отрицательным `delta`.
  */
 export function spend(
   draft: GameState,
@@ -213,7 +213,10 @@ export function spend(
   const r = c.resources[res];
   if (!r) {
     const turn = draft.combat?.turn;
-    if (res === ECONOMY.reaction && turn) turn.reactionUsed = { ...turn.reactionUsed, [who]: true };
+    if (res === ECONOMY.reaction && turn && !turn.reactionUsed[who]) {
+      turn.reactionUsed = { ...turn.reactionUsed, [who]: true };
+      emit(draft, out, { t: 'resource', who, res, delta: -1 });
+    }
     return;
   }
   let n = Math.min(amount, r.current);

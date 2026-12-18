@@ -70,7 +70,7 @@ describe('Magic Missile', () => {
       slotLevel: 1,
       targets: { entities: ['b'] },
     });
-    expect(again).toEqual(expect.arrayContaining(['noActionLeft', 'oneSlotPerTurn']));
+    expect(again).toEqual(expect.arrayContaining(['noActionLeft', 'oneSpellSlotPerTurn']));
   });
 });
 
