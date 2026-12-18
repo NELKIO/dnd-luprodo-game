@@ -1,1 +1,50 @@
-export {};
+/**
+ * `@luprodo/ui` — тематизируемый UI-кит (контракты §8): `<GameUI>`, слоты, пять раскладок, CSS-переменные тем.
+ */
+
+export { DEFAULT_SLOTS, GameUI, type GameUIProps } from './App';
+export { type ReactionPromptVM, reactionPromptVM } from './adapters/reaction';
+export { damageRollLinks, shortRollId } from './adapters/rolls';
+export { type Art, ArtProvider, createArt, type PortraitStyle, parseArtIndex, useArt } from './art';
+export { ArtIcon, PortraitImg } from './components/Art';
+export { Bell, Btn, HpBar, Window } from './components/Bits';
+export { Glyph, type GlyphName } from './components/Glyph';
+export { type Toast, type UiApi, UiContext, useActor, useUi } from './context';
+export { DndStore, type DragItem } from './dnd/dnd';
+export { createT, LANGS, type Lang, roman, TContext, type Translate, UI_STRINGS, useT } from './i18n/useT';
+export { LAYOUTS, type LayoutConfig } from './layout/layouts';
+export { CharacterSheet } from './slots/CharacterSheet';
+export { CombatLog, RollDetail } from './slots/CombatLog';
+export { DialogueBody, DialogueView } from './slots/DialogueView';
+export { EndScreen } from './slots/EndScreen';
+export { FloatingText, floatsFromEvents } from './slots/FloatingText';
+export { Hotbar } from './slots/Hotbar';
+export { HoverPreview } from './slots/HoverPreview';
+export { InitiativeBar } from './slots/InitiativeBar';
+export { commandsForDrop, Inventory } from './slots/Inventory';
+export { LevelUpPreview } from './slots/LevelUpPreview';
+export { MainMenu } from './slots/MainMenu';
+export { PartyPanel } from './slots/PartyPanel';
+export { PauseMenu, SettingsPanel } from './slots/PauseMenu';
+export { ReactionPrompt } from './slots/ReactionPrompt';
+export { ResourceBar } from './slots/ResourceBar';
+export { D20, RollView } from './slots/RollView';
+export { Toasts } from './slots/Toasts';
+export { TopBar } from './slots/TopBar';
+export { Keyword, Nodes, Txt } from './tooltip/RichText';
+export { TipStore } from './tooltip/store';
+export { TooltipCard, TooltipLayer } from './tooltip/TooltipLayer';
+export { useTip } from './tooltip/useTip';
+export {
+  DEFAULT_SETTINGS,
+  type HubCallbacks,
+  SLOT_NAMES,
+  type SlotName,
+  type SlotProps,
+  UI_LAYOUT_IDS,
+  type UiLayoutId,
+  type UiOverrides,
+  type UiSettings,
+  type UiWindows,
+  type WorldToScreen,
+} from './types';

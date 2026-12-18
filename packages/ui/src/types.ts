@@ -1,0 +1,87 @@
+/**
+ * Публичные типы UI-кита (контракты §8): раскладки, слоты, оверрайды скинов, окна и настройки.
+ */
+import type { ContainerRef, GameSession } from '@luprodo/game';
+import type { ComponentType } from 'react';
+import type { EntityId, HouseRules, Vec3 } from './gameTypes';
+import type { Lang } from './i18n/useT';
+
+export const UI_LAYOUT_IDS = ['bg3', 'diablo', 'webtoon', 'pixel', 'tabletop'] as const;
+export type UiLayoutId = (typeof UI_LAYOUT_IDS)[number];
+
+/**
+ * Слоты UI. Контракты §8 + два добавленных: `HoverPreview` (UX-2 «чек до оплаты» у курсора) и `MainMenu`
+ * (главное меню — в брифе B1, но не в списке §8).
+ */
+export const SLOT_NAMES = [
+  'TopBar',
+  'PartyPanel',
+  'InitiativeBar',
+  'ResourceBar',
+  'Hotbar',
+  'CombatLog',
+  'HoverPreview',
+  'FloatingText',
+  'DialogueView',
+  'RollView',
+  'ReactionPrompt',
+  'CharacterSheet',
+  'Inventory',
+  'EndScreen',
+  'LevelUpPreview',
+  'PauseMenu',
+  'MainMenu',
+  'Toasts',
+  'Tooltip',
+] as const;
+export type SlotName = (typeof SLOT_NAMES)[number];
+
+/** Пропсы любого слота; остальное слот берёт хуками (`useUi`, `useT`, `useArt`). */
+export interface SlotProps {
+  session: GameSession;
+  layout: UiLayoutId;
+  slot: SlotName;
+}
+
+export type UiOverrides = Record<SlotName, ComponentType<SlotProps>>;
+
+/** Проекция мировой точки на экран (`Renderer.worldToScreen`), CSS-пиксели окна. */
+export type WorldToScreen = (p: Vec3) => { x: number; y: number; visible: boolean };
+
+/** Открытые окна UI. */
+export interface UiWindows {
+  sheet?: EntityId;
+  inventory?: { owner: EntityId; container?: ContainerRef };
+  pause?: boolean;
+  settings?: boolean;
+  mainMenu?: boolean;
+  levelUp?: EntityId;
+  /** Экран итогов закрыт игроком (иначе показывается, пока `vm.endScreen()` не `null`). */
+  endScreenDismissed?: boolean;
+  logExpanded?: boolean;
+}
+
+export interface UiSettings {
+  lang: Lang;
+  volume: { master: number; music: number; sfx: number };
+  /** Множитель масштаба HUD поверх автоподгонки под окно. */
+  uiScale: number;
+  reducedMotion: boolean;
+}
+
+export const DEFAULT_SETTINGS: UiSettings = {
+  lang: 'ru',
+  volume: { master: 0.8, music: 0.6, sfx: 0.8 },
+  uiScale: 1,
+  reducedMotion: false,
+};
+
+/** Действия, которые UI не исполняет сам, а отдаёт хабу (`apps/web`). */
+export interface HubCallbacks {
+  /** F9 / «Сменить стиль». */
+  onNextSkin?(): void;
+  /** «Новая игра» в главном меню (с выбранными домашними правилами). */
+  onNewGame?(houseRules: HouseRules): void;
+  onMainMenu?(): void;
+  onSettingsChange?(s: UiSettings): void;
+}

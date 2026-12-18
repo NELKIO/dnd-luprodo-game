@@ -1,0 +1,107 @@
+/**
+ * Арт по ключам ассетов (`PortraitVM.portrait`, `HotbarSlotVM.icon`, `ItemVM.icon`…): индекс
+ * `<assetsBase>/art/index.json` (группы `portraits/painted`, `portraits/manhwa`, `standees`, `panels`, `icons`;
+ * скалярные `version`/`base` пропускаются). Пока индекс не загружен или ключа нет — `undefined`, компоненты
+ * рисуют монограмму или SVG-глиф.
+ */
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from 'react';
+
+export type PortraitStyle = 'painted' | 'manhwa';
+
+const GROUPS = ['portraits/painted', 'portraits/manhwa', 'standees', 'panels', 'icons'] as const;
+type Group = (typeof GROUPS)[number];
+export type ArtIndex = Partial<Record<Group, Record<string, string>>>;
+
+/** Ключи иконок из контента, у которых в арте другое имя. */
+const ICON_ALIASES: Record<string, string> = {
+  'melee-attack': 'attack-sword',
+  'ranged-attack': 'shortbow',
+  'potion-of-healing': 'potion-healing',
+  'drink-potion': 'potion-healing',
+  quarterstaff: 'staff',
+  'holy-symbol': 'mentor-shield',
+  spellbook: 'scroll',
+  'shield-of-faith': 'shield-spell',
+  shieldSpell: 'shield-spell',
+  'shield-spell': 'shield-spell',
+  'thieves-tools': 'key',
+  'ring-of-resolve': 'ring',
+  'chest-key': 'key',
+};
+
+export interface Art {
+  portrait(key: string | undefined): string | undefined;
+  standee(key: string | undefined): string | undefined;
+  icon(key: string | undefined): string | undefined;
+  panel(key: string | undefined): string | undefined;
+  readonly style: PortraitStyle;
+  readonly base: string;
+  /** Раскладка pixel: картинки рисуются через маленький canvas без сглаживания. */
+  readonly pixelate: boolean;
+}
+
+export function parseArtIndex(json: unknown): ArtIndex {
+  const out: ArtIndex = {};
+  if (!json || typeof json !== 'object') return out;
+  for (const g of GROUPS) {
+    const list = (json as Record<string, unknown>)[g];
+    if (!Array.isArray(list)) continue;
+    const m: Record<string, string> = {};
+    for (const e of list) {
+      if (e && typeof e === 'object' && typeof e.key === 'string' && typeof e.file === 'string') m[e.key] = e.file;
+    }
+    out[g] = m;
+  }
+  return out;
+}
+
+export function createArt(index: ArtIndex, base: string, style: PortraitStyle, pixelate = false): Art {
+  const url = (file: string | undefined) => (file ? `${base}/art/${file}` : undefined);
+  const get = (g: Group, key: string | undefined) => (key ? url(index[g]?.[key]) : undefined);
+  return {
+    style,
+    base,
+    pixelate,
+    portrait: (key) =>
+      get(style === 'manhwa' ? 'portraits/manhwa' : 'portraits/painted', key) ?? get('portraits/painted', key),
+    standee: (key) => get('standees', key),
+    icon: (key) => (key ? (get('icons', ICON_ALIASES[key] ?? key) ?? get('icons', key)) : undefined),
+    panel: (key) => get('panels', key),
+  };
+}
+
+const ArtContext = createContext<Art>(createArt({}, '/assets', 'painted'));
+
+const cache = new Map<string, Promise<ArtIndex>>();
+function loadIndex(base: string): Promise<ArtIndex> {
+  let p = cache.get(base);
+  if (!p) {
+    p = fetch(`${base}/art/index.json`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then(parseArtIndex)
+      .catch(() => ({}));
+    cache.set(base, p);
+  }
+  return p;
+}
+
+export function ArtProvider(props: { base: string; style: PortraitStyle; pixelate: boolean; children: ReactNode }) {
+  const { base, style, pixelate } = props;
+  const [index, setIndex] = useState<ArtIndex>({});
+  useEffect(() => {
+    if (typeof fetch !== 'function') return;
+    let live = true;
+    void loadIndex(base).then((ix) => {
+      if (live) setIndex(ix);
+    });
+    return () => {
+      live = false;
+    };
+  }, [base]);
+  const art = useMemo(() => createArt(index, base, style, pixelate), [index, base, style, pixelate]);
+  return <ArtContext.Provider value={art}>{props.children}</ArtContext.Provider>;
+}
+
+export function useArt(): Art {
+  return useContext(ArtContext);
+}

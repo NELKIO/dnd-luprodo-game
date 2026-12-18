@@ -1,0 +1,221 @@
+/*
+ * Раскладка diablo: каменная нижняя панель на всю ширину, сферы хитов и ресурса по краям, бронзовые рамки
+ * портретов, пергаментные тултипы, шрифты с засечками (Forum + Alegreya).
+ */
+.lp-ui--diablo {
+  --d-noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --d-blot: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='420' height='420'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.018' numOctaves='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .7 -.12'/></filter><rect width='100%' height='100%' filter='url(%23b)'/></svg>");
+  --d-stone: var(--d-noise), var(--d-blot), linear-gradient(180deg, #3a342d, #221e1a 60%, #191613);
+  --d-bronze: #8a6a3d;
+  --d-bronze-hi: #c9a065;
+  --d-dark: #0d0b09;
+
+  --ui-bg: rgba(18, 15, 12, 0.9);
+  --ui-bg-2: rgba(40, 34, 28, 0.95);
+  --ui-bg-3: rgba(0, 0, 0, 0.35);
+  --ui-text: #dccfb2;
+  --ui-text-dim: #9a8a6c;
+  --ui-text-strong: #f6e9c8;
+  --ui-accent: #c9a065;
+  --ui-accent-2: #8fb0d9;
+  --ui-accent-text: #1b120a;
+  --ui-danger: #c8382c;
+  --ui-ok: #6fae4f;
+  --ui-warn: #e0a040;
+  --ui-line: rgba(201, 160, 101, 0.25);
+  --ui-glow: rgba(230, 120, 60, 0.45);
+  --ui-panel-bg: var(--d-noise), linear-gradient(180deg, rgba(42, 37, 31, 0.96), rgba(22, 19, 16, 0.96));
+  --ui-frame-color: #6e5230;
+  --ui-frame-width: 8px;
+  --ui-frame-bw: 14px;
+  --ui-frame-slice: 14;
+  --ui-frame-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='56' height='56'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23d6ad6c'/><stop offset='.45' stop-color='%236e5230'/><stop offset='1' stop-color='%23a57d46'/></linearGradient></defs><rect x='2' y='2' width='52' height='52' fill='none' stroke='url(%23g)' stroke-width='4'/><rect x='.5' y='.5' width='55' height='55' fill='none' stroke='%230d0b09'/><rect x='5.5' y='5.5' width='45' height='45' fill='none' stroke='%230d0b09' stroke-width='1.5'/><g fill='%23c9a065' stroke='%230d0b09'><circle cx='7' cy='7' r='4'/><circle cx='49' cy='7' r='4'/><circle cx='7' cy='49' r='4'/><circle cx='49' cy='49' r='4'/></g><g fill='%23f3d9a0'><circle cx='6' cy='6' r='1.2'/><circle cx='48' cy='6' r='1.2'/><circle cx='6' cy='48' r='1.2'/><circle cx='48' cy='48' r='1.2'/></g></svg>");
+  --ui-radius: 0;
+  --ui-radius-sm: 2px;
+  --ui-shadow: 0 10px 30px rgba(0, 0, 0, 0.75);
+
+  --ui-font-body: "Alegreya", Georgia, serif;
+  --ui-font-title: "Forum", "Cormorant Garamond", Georgia, serif;
+  --ui-font-num: "Alegreya", Georgia, serif;
+  --ui-font-size: 16px;
+  --ui-font-size-sm: 14px;
+  --ui-title-size: 24px;
+  --ui-title-weight: 400;
+  --ui-title-transform: uppercase;
+  --ui-title-spacing: 0.08em;
+  --ui-title-color: #d9b26f;
+  --ui-num-weight: 700;
+
+  --ui-tip-bg: var(--d-noise), var(--d-blot), radial-gradient(ellipse at 50% 40%, #ecdcb5, #d3b985 70%, #b8995f);
+  --ui-tip-text: #2b1f12;
+  --ui-tip-dim: #6a5536;
+  --ui-tip-title: #5b1a0c;
+  --ui-tip-line: rgba(90, 60, 25, 0.35);
+  --ui-tip-frame-color: #5a4126;
+  --ui-tip-frame-width: 3px;
+  --ui-tip-radius: 1px;
+  --ui-tip-shadow: 0 12px 30px rgba(0, 0, 0, 0.8), inset 0 0 26px rgba(90, 55, 20, 0.45);
+
+  --ui-btn-bg: var(--d-noise), linear-gradient(180deg, #4a4037, #2a241f);
+  --ui-btn-bg-hover: var(--d-noise), linear-gradient(180deg, #5c5045, #352d26);
+  --ui-btn-frame: #7a5c35;
+  --ui-btn-primary-bg: var(--d-noise), linear-gradient(180deg, #a8322a, #5e1610);
+  --ui-btn-primary-text: #f6e3c0;
+  --ui-btn-radius: 1px;
+  --ui-btn-transform: uppercase;
+  --ui-btn-font: "Forum", Georgia, serif;
+
+  --ui-slot-size: 52px;
+  --ui-slot-gap: 3px;
+  --ui-slot-bg: var(--d-noise), radial-gradient(circle at 50% 40%, #2b2520, #0e0c0a);
+  --ui-slot-frame: #5c4528;
+  --ui-slot-frame-width: 2px;
+  --ui-slot-radius: 0;
+  --ui-slot-active: #e2b062;
+
+  --ui-portrait-w: 70px;
+  --ui-portrait-h: 84px;
+  --ui-portrait-frame: #8a6a3d;
+  --ui-portrait-frame-width: 3px;
+  --ui-portrait-radius: 0;
+  --ui-portrait-shadow: 0 0 0 1px #0d0b09, 0 0 0 3px #3a2c1a, 0 6px 14px rgba(0, 0, 0, 0.8);
+  --ui-portrait-selected: #e2b062;
+
+  --ui-hp: linear-gradient(180deg, #c3332a, #6c120c);
+  --ui-hp-bloodied: linear-gradient(180deg, #d0502a, #7a1d0a);
+  --ui-hp-height: 13px;
+  --ui-hp-radius: 0;
+  --ui-hp-frame: #3a2c1a;
+
+  --ui-orb-hp: #b0201a;
+  --ui-orb-res: #2350b8;
+  --ui-orb-bg: radial-gradient(circle at 50% 50%, #120e0b, #050403);
+  --ui-orb-shadow: 0 0 0 4px #0d0b09, 0 0 0 9px #8a6a3d, 0 0 0 11px #0d0b09, 0 -4px 30px rgba(0, 0, 0, 0.8);
+
+  --ui-quote-style: normal;
+  --ui-die-fill: #2a1d12;
+  --ui-die-edge: #c9a065;
+  --ui-menu-bg: #0d0b09;
+
+  --hud-pad: 14px;
+  --hotbar-cols: 14;
+}
+.lp-ui--diablo .lp-tip {
+  --ui-kw: #7a2810;
+  --ui-text-shadow: none;
+  --ui-accent: #7a4a14;
+  --ui-text-strong: #1f150b;
+  --dmg-acid: #4f7a0e;
+  --dmg-bludgeoning: #4e463b;
+  --dmg-cold: #1d6f94;
+  --dmg-fire: #b5420f;
+  --dmg-force: #a3153f;
+  --dmg-lightning: #2a45b8;
+  --dmg-necrotic: #2b5f33;
+  --dmg-piercing: #514a3f;
+  --dmg-poison: #2b7a20;
+  --dmg-psychic: #9a2878;
+  --dmg-radiant: #8f6800;
+  --dmg-slashing: #5a5246;
+  --dmg-thunder: #5b35b5;
+  --rarity-common: #4a4234;
+  --rarity-uncommon: #276f2e;
+  --rarity-rare: #1d55a8;
+  --rarity-veryRare: #6a2eaa;
+  --rarity-legendary: #9c5208;
+  --rarity-artifact: #9e2219;
+}
+
+.lp-ui--diablo .lp-hud {
+  grid-template-areas:
+    "party init top"
+    "party . log"
+    "dock dock dock";
+  grid-template-columns: 280px 1fr 380px;
+}
+.lp-ui--diablo .lp-area--dock {
+  position: relative;
+  margin: 0 calc(-1 * var(--hud-pad)) calc(-1 * var(--hud-pad));
+  padding: 10px 210px 10px;
+  gap: 6px;
+  background: var(--d-stone);
+  border-top: 3px solid var(--d-bronze);
+  box-shadow:
+    0 -1px 0 var(--d-dark),
+    0 -10px 30px rgba(0, 0, 0, 0.7),
+    inset 0 1px 0 var(--d-bronze-hi);
+}
+.lp-ui--diablo .lp-area--dock > * {
+  z-index: 1;
+}
+.lp-ui--diablo .lp-orb {
+  bottom: 18px;
+  width: 168px;
+  height: 168px;
+  z-index: 2;
+}
+.lp-ui--diablo .lp-orb--hp {
+  left: 20px;
+}
+.lp-ui--diablo .lp-orb--res {
+  right: 20px;
+}
+.lp-ui--diablo .lp-orb__value {
+  font-family: var(--ui-font-title);
+  font-size: 30px;
+}
+.lp-ui--diablo .lp-resources {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.lp-ui--diablo .lp-hotbar {
+  padding: 4px 8px 8px;
+  background: var(--d-dark);
+  box-shadow: inset 0 0 0 1px var(--d-bronze);
+  border: 0;
+  border-image: none;
+}
+.lp-ui--diablo .lp-endturn {
+  width: 92px;
+  height: 92px;
+  border: 3px solid var(--d-bronze);
+  box-shadow:
+    0 0 0 2px var(--d-dark),
+    0 6px 14px rgba(0, 0, 0, 0.7),
+    inset 0 0 18px rgba(0, 0, 0, 0.6);
+}
+.lp-ui--diablo .lp-endturn.is-ready {
+  background: var(--ui-btn-primary-bg);
+}
+.lp-ui--diablo .lp-party {
+  gap: 14px;
+}
+.lp-ui--diablo .lp-member {
+  width: 260px;
+}
+.lp-ui--diablo .lp-member__nametext,
+.lp-ui--diablo .lp-actorcard__name {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ui-title-color);
+}
+.lp-ui--diablo .lp-init__frame {
+  border: 2px solid var(--d-bronze);
+  border-radius: 0;
+}
+.lp-ui--diablo .lp-initiative__round {
+  border-color: var(--d-bronze);
+  border-radius: 0;
+  text-transform: uppercase;
+}
+.lp-ui--diablo .lp-log {
+  height: 300px;
+}
+.lp-ui--diablo .lp-topbtn {
+  border-radius: 0;
+}
+.lp-ui--diablo .lp-d20__num {
+  font-family: var(--ui-font-title);
+}

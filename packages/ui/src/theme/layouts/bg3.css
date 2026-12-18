@@ -1,0 +1,86 @@
+/*
+ * Раскладка bg3: тёмные полупрозрачные панели с золотыми линиями и уголками, хотбар по центру с портретом
+ * активного героя и круглой кнопкой «Конец хода», портреты слева, инициатива сверху.
+ */
+.lp-ui--bg3 {
+  --ui-bg: rgba(13, 11, 9, 0.8);
+  --ui-bg-2: rgba(30, 25, 20, 0.9);
+  --ui-bg-3: rgba(0, 0, 0, 0.3);
+  --ui-text: #ece2cc;
+  --ui-text-dim: #a8997e;
+  --ui-text-strong: #fff6df;
+  --ui-accent: #d8b46c;
+  --ui-accent-2: #8ec1d6;
+  --ui-line: rgba(216, 180, 108, 0.24);
+  --ui-glow: rgba(255, 210, 130, 0.5);
+  --ui-panel-bg: linear-gradient(180deg, rgba(28, 24, 19, 0.9), rgba(10, 9, 7, 0.86));
+  --ui-blur: blur(5px);
+  --ui-frame-color: rgba(190, 152, 90, 0.8);
+  --ui-frame-width: 6px;
+  --ui-frame-bw: 12px;
+  --ui-frame-slice: 12;
+  --ui-frame-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect x='.5' y='.5' width='47' height='47' fill='none' stroke='%23c7a061' stroke-opacity='.85'/><rect x='3.5' y='3.5' width='41' height='41' fill='none' stroke='%23c7a061' stroke-opacity='.25'/><g fill='%23e0bd78'><path d='M0 0h7v1.5H1.5V7H0z'/><path d='M48 0h-7v1.5h5.5V7H48z'/><path d='M0 48h7v-1.5H1.5V41H0z'/><path d='M48 48h-7v-1.5h5.5V41H48z'/><rect x='2' y='2' width='3' height='3' transform='rotate(45 3.5 3.5)'/><rect x='43' y='2' width='3' height='3' transform='rotate(45 44.5 3.5)'/><rect x='2' y='43' width='3' height='3' transform='rotate(45 3.5 44.5)'/><rect x='43' y='43' width='3' height='3' transform='rotate(45 44.5 44.5)'/></g></svg>");
+  --ui-radius: 2px;
+  --ui-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+
+  --ui-font-body: "Golos Text", system-ui, sans-serif;
+  --ui-font-title: "Cormorant Garamond", Georgia, serif;
+  --ui-font-num: "Golos Text", system-ui, sans-serif;
+  --ui-title-size: 23px;
+  --ui-title-color: #e2c27e;
+
+  --ui-tip-bg: linear-gradient(180deg, rgba(27, 23, 18, 0.97), rgba(12, 10, 8, 0.97));
+  --ui-tip-frame-image: var(--ui-frame-image);
+  --ui-tip-frame-slice: 12;
+  --ui-tip-frame-width: 6px;
+  --ui-tip-frame-bw: 12px;
+  --ui-tip-radius: 2px;
+
+  --ui-btn-bg: linear-gradient(180deg, rgba(58, 48, 36, 0.95), rgba(26, 22, 17, 0.95));
+  --ui-btn-primary-bg: linear-gradient(180deg, #e6c47f, #a37b3d);
+  --ui-btn-radius: 2px;
+
+  --ui-slot-size: 54px;
+  --ui-slot-bg: radial-gradient(circle at 50% 30%, rgba(58, 48, 36, 0.95), rgba(10, 9, 7, 0.97));
+  --ui-slot-frame: rgba(160, 128, 76, 0.7);
+  --ui-slot-radius: 3px;
+
+  --ui-portrait-w: 78px;
+  --ui-portrait-h: 96px;
+  --ui-portrait-frame: rgba(199, 160, 97, 0.85);
+  --ui-portrait-radius: 3px;
+  --bg3-rim: inset 0 0 0 1px rgba(0, 0, 0, 0.7), inset 0 -24px 30px -18px rgba(0, 0, 0, 0.85);
+  --bg3-tray: linear-gradient(180deg, rgba(20, 17, 13, 0), rgba(10, 9, 7, 0.75) 55%);
+}
+
+.lp-ui--bg3 .lp-portrait-frame {
+  box-shadow: var(--ui-portrait-shadow), var(--bg3-rim);
+}
+.lp-ui--bg3 .lp-area--dock {
+  margin: 0 -40px calc(-1 * var(--hud-pad));
+  padding: 30px 40px var(--hud-pad);
+  background: var(--bg3-tray);
+}
+.lp-ui--bg3 .lp-hotbar {
+  padding: 6px 12px 12px;
+}
+.lp-ui--bg3 .lp-actorcard__frame {
+  border-radius: 50% 50% 6px 6px;
+}
+.lp-ui--bg3 .lp-endturn {
+  border-width: 3px;
+  box-shadow:
+    var(--ui-shadow),
+    inset 0 0 0 3px var(--ui-bg),
+    inset 0 0 0 4px var(--ui-accent);
+}
+.lp-ui--bg3 .lp-member__frame {
+  border-radius: 3px;
+}
+.lp-ui--bg3 .lp-resources {
+  border-radius: 2px;
+  background: var(--ui-panel-bg);
+}
+.lp-ui--bg3 .lp-init__frame {
+  border-radius: 3px;
+}

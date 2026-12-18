@@ -1,0 +1,176 @@
+/**
+ * Пауза (Esc) и настройки: язык, громкость, масштаб интерфейса, меньше анимации, домашние правила.
+ * Домашние правила в игре только показываются (команды смены в контракте нет) — меняются при новой игре
+ * в главном меню и уходят хабу через `onNewGame`.
+ */
+import type { ReactNode } from 'react';
+import { Btn, SectionTitle, Window } from '../components/Bits';
+import { Glyph } from '../components/Glyph';
+import { useUi } from '../context';
+import { HOUSE_RULE_KEYS, type HouseRules } from '../gameTypes';
+import { LANGS, useT } from '../i18n/useT';
+import type { SlotProps } from '../types';
+
+function Row(props: { label: string; children: ReactNode }) {
+  return (
+    <div className="lp-setting">
+      <span className="lp-setting__label">{props.label}</span>
+      <span className="lp-setting__control">{props.children}</span>
+    </div>
+  );
+}
+
+function Toggle(props: { on: boolean; onChange?: (v: boolean) => void; disabled?: boolean; label: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={props.on}
+      aria-label={props.label}
+      className={`lp-toggle ${props.on ? 'is-on' : ''}`}
+      disabled={props.disabled}
+      onClick={() => props.onChange?.(!props.on)}
+    >
+      <span className="lp-toggle__knob" />
+    </button>
+  );
+}
+
+function Slider(props: {
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  onChange(v: number): void;
+  label: string;
+  format?: (v: number) => string;
+}) {
+  return (
+    <span className="lp-slider">
+      <input
+        type="range"
+        aria-label={props.label}
+        min={props.min ?? 0}
+        max={props.max ?? 1}
+        step={props.step ?? 0.05}
+        value={props.value}
+        onChange={(e) => props.onChange(Number(e.currentTarget.value))}
+      />
+      <output className="lp-num">{props.format ? props.format(props.value) : Math.round(props.value * 100)}</output>
+    </span>
+  );
+}
+
+/** Панель настроек; `rules` — правила текущей игры (в игре — только чтение) или черновик новой игры. */
+export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseRules) => void }) {
+  const { settings, setSettings } = useUi();
+  const t = useT();
+  const vol = (k: keyof typeof settings.volume) => (v: number) =>
+    setSettings((s) => ({ ...s, volume: { ...s.volume, [k]: v } }));
+  return (
+    <div className="lp-settings">
+      <div className="lp-settings__col">
+        <SectionTitle>{t('ui.settings.language')}</SectionTitle>
+        <div className="lp-seg">
+          {LANGS.map((l) => (
+            <button
+              key={l}
+              type="button"
+              className={`lp-seg__opt ${settings.lang === l ? 'is-active' : ''}`}
+              onClick={() => setSettings((s) => ({ ...s, lang: l }))}
+            >
+              {t(`ui.settings.lang.${l}`)}
+            </button>
+          ))}
+        </div>
+        <SectionTitle>{t('ui.settings.volume')}</SectionTitle>
+        {(['master', 'music', 'sfx'] as const).map((k) => (
+          <Row key={k} label={t(`ui.settings.volume.${k}`)}>
+            <Slider value={settings.volume[k]} onChange={vol(k)} label={t(`ui.settings.volume.${k}`)} />
+          </Row>
+        ))}
+        <SectionTitle>{t('ui.settings.interface')}</SectionTitle>
+        <Row label={t('ui.settings.uiScale')}>
+          <Slider
+            value={settings.uiScale}
+            min={0.75}
+            max={1.5}
+            step={0.05}
+            label={t('ui.settings.uiScale')}
+            format={(v) => `${Math.round(v * 100)}%`}
+            onChange={(v) => setSettings((s) => ({ ...s, uiScale: v }))}
+          />
+        </Row>
+        <Row label={t('ui.settings.reducedMotion')}>
+          <Toggle
+            on={settings.reducedMotion}
+            label={t('ui.settings.reducedMotion')}
+            onChange={(v) => setSettings((s) => ({ ...s, reducedMotion: v }))}
+          />
+        </Row>
+      </div>
+      <div className="lp-settings__col">
+        <SectionTitle>{t('ui.settings.houseRules')}</SectionTitle>
+        {HOUSE_RULE_KEYS.map((k) => (
+          <Row key={k} label={t(`ui.settings.hr.${k}`)}>
+            <Toggle
+              on={props.rules[k]}
+              label={t(`ui.settings.hr.${k}`)}
+              disabled={!props.editRules}
+              onChange={(v) => props.editRules?.({ ...props.rules, [k]: v })}
+            />
+          </Row>
+        ))}
+        {!props.editRules ? (
+          <p className="lp-settings__note">
+            <Glyph name="lock" /> {t('ui.settings.houseRules.locked')}
+          </p>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export function PauseMenu(_: SlotProps) {
+  const { session, windows, setWindows, hub } = useUi();
+  const t = useT();
+  if (!windows.pause) return null;
+  const close = () => setWindows((w) => ({ ...w, pause: false, settings: false }));
+  if (windows.settings)
+    return (
+      <div className="lp-modal">
+        <Window
+          className="lp-settings-window"
+          title={t('ui.settings.title')}
+          onClose={() => setWindows((w) => ({ ...w, settings: false }))}
+        >
+          <SettingsPanel rules={session.getState().houseRules} />
+        </Window>
+      </div>
+    );
+  return (
+    <div className="lp-modal">
+      <nav className="lp-pause lp-frame" aria-label={t('ui.menu.pause')}>
+        <h2 className="lp-title lp-pause__title">{t('ui.menu.pause')}</h2>
+        <Btn variant="primary" onClick={close} hotkey="Esc">
+          {t('ui.menu.resume')}
+        </Btn>
+        <Btn onClick={() => setWindows((w) => ({ ...w, settings: true }))}>{t('ui.menu.settings')}</Btn>
+        {hub.onNextSkin ? (
+          <Btn onClick={() => hub.onNextSkin?.()} hotkey="F9">
+            {t('ui.menu.nextSkin')}
+          </Btn>
+        ) : null}
+        <Btn
+          variant="ghost"
+          onClick={() => {
+            setWindows((w) => ({ ...w, pause: false, mainMenu: true }));
+            hub.onMainMenu?.();
+          }}
+        >
+          {t('ui.menu.mainMenu')}
+        </Btn>
+      </nav>
+    </div>
+  );
+}

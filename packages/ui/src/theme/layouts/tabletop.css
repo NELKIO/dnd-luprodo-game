@@ -1,0 +1,230 @@
+/*
+ * Раскладка tabletop: стол мастера — кожаные панели с прострочкой и латунными уголками, пергамент окон, журнала и
+ * тултипов, рукописный шрифт заголовков (Caveat) и книжный текст (Literata).
+ */
+.lp-ui--tabletop {
+  --t-noise: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .4 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  --t-blot: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='480' height='480'><filter id='b'><feTurbulence type='fractalNoise' baseFrequency='.012' numOctaves='4' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .35  0 0 0 0 .2  0 0 0 0 .05  0 0 0 .55 -.1'/></filter><rect width='100%' height='100%' filter='url(%23b)'/></svg>");
+  --t-leather: var(--t-noise), var(--t-blot), linear-gradient(180deg, #5a3a24, #3b2416 70%, #2e1c11);
+  --t-paper: var(--t-noise), var(--t-blot), radial-gradient(ellipse at 50% 35%, #f4e8cb, #e3d0a6 70%, #cfb684);
+  --t-brass: #c9a35f;
+  --t-ink: #2b1d12;
+  --t-frame-leather: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect x='1' y='1' width='46' height='46' rx='3' fill='none' stroke='%231c110a' stroke-width='2'/><rect x='6.5' y='6.5' width='35' height='35' fill='none' stroke='%23e9d2a3' stroke-opacity='.55' stroke-width='1.2' stroke-dasharray='3 3'/><g fill='none' stroke='%23d7b06a' stroke-width='3' stroke-linecap='square'><path d='M2.5 12V2.5H12'/><path d='M36 2.5h9.5V12'/><path d='M2.5 36v9.5H12'/><path d='M36 45.5h9.5V36'/></g><g fill='%23f3dca2'><circle cx='4' cy='4' r='1.4'/><circle cx='44' cy='4' r='1.4'/><circle cx='4' cy='44' r='1.4'/><circle cx='44' cy='44' r='1.4'/></g></svg>");
+  --t-frame-paper: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect x='1' y='1' width='46' height='46' fill='none' stroke='%236b4a2b' stroke-width='2'/><rect x='5.5' y='5.5' width='37' height='37' fill='none' stroke='%236b4a2b' stroke-opacity='.45'/><g fill='none' stroke='%23b88f4a' stroke-width='3' stroke-linecap='square'><path d='M2.5 12V2.5H12'/><path d='M36 2.5h9.5V12'/><path d='M2.5 36v9.5H12'/><path d='M36 45.5h9.5V36'/></g></svg>");
+
+  --ui-bg: rgba(38, 24, 15, 0.9);
+  --ui-bg-2: rgba(70, 46, 29, 0.95);
+  --ui-bg-3: rgba(0, 0, 0, 0.25);
+  --ui-text: #f1e3c4;
+  --ui-text-dim: #c3ab84;
+  --ui-text-strong: #fff4d8;
+  --ui-accent: #e0b86a;
+  --ui-accent-2: #9cc7b4;
+  --ui-accent-text: #2b1d12;
+  --ui-danger: #d0493b;
+  --ui-ok: #8fbf5a;
+  --ui-warn: #e7a33e;
+  --ui-line: rgba(233, 210, 163, 0.25);
+  --ui-glow: rgba(240, 200, 120, 0.45);
+  --ui-panel-bg: var(--t-leather);
+  --ui-frame-color: #1c110a;
+  --ui-frame-width: 8px;
+  --ui-frame-bw: 12px;
+  --ui-frame-slice: 12;
+  --ui-frame-image: var(--t-frame-leather);
+  --ui-frame-repeat: round;
+  --ui-radius: 4px;
+  --ui-shadow: 0 10px 24px rgba(20, 10, 4, 0.65);
+
+  --ui-font-body: "Literata", Georgia, serif;
+  --ui-font-title: "Caveat", "Literata", cursive;
+  --ui-font-num: "Literata", Georgia, serif;
+  --ui-font-size: 15.5px;
+  --ui-title-size: 30px;
+  --ui-title-weight: 700;
+  --ui-title-color: #f0cd85;
+  --ui-title-spacing: 0;
+
+  --ui-tip-bg: var(--t-paper);
+  --ui-tip-text: #2b1d12;
+  --ui-tip-dim: #6b5236;
+  --ui-tip-title: #5a240f;
+  --ui-tip-line: rgba(107, 74, 43, 0.3);
+  --ui-tip-frame-image: var(--t-frame-paper);
+  --ui-tip-frame-slice: 12;
+  --ui-tip-frame-width: 8px;
+  --ui-tip-frame-bw: 12px;
+  --ui-tip-radius: 2px;
+  --ui-tip-shadow: 0 12px 26px rgba(20, 10, 4, 0.6);
+
+  --ui-btn-bg: var(--t-leather);
+  --ui-btn-bg-hover: var(--t-noise), linear-gradient(180deg, #6e4a2f, #4a2f1c);
+  --ui-btn-frame: #c9a35f;
+  --ui-btn-primary-bg: linear-gradient(180deg, #e8c47c, #b0843f);
+  --ui-btn-primary-text: #2b1d12;
+  --ui-btn-radius: 4px;
+
+  --ui-slot-size: 54px;
+  --ui-slot-bg: var(--t-noise), radial-gradient(circle at 50% 35%, #4a3020, #1f130b);
+  --ui-slot-frame: #c9a35f;
+  --ui-slot-frame-width: 2px;
+  --ui-slot-radius: 6px;
+
+  --ui-portrait-w: 76px;
+  --ui-portrait-h: 92px;
+  --ui-portrait-frame: #c9a35f;
+  --ui-portrait-frame-width: 3px;
+  --ui-portrait-radius: 4px;
+  --ui-portrait-shadow: 0 0 0 1px #1c110a, 0 6px 12px rgba(20, 10, 4, 0.6);
+  --ui-portrait-filter: sepia(0.18);
+
+  --ui-hp: linear-gradient(180deg, #c0473a, #7d2017);
+  --ui-hp-radius: 2px;
+
+  --ui-quote-style: italic;
+  --ui-die-fill: #f2e4c4;
+  --ui-die-edge: #6b2b14;
+  --ui-die-face: #e6d2a6;
+  --ui-die-num: #2b1d12;
+  --ui-menu-bg: #24160d;
+}
+
+/* Пергамент: окна, журнал, диалог, бросок, реакция, итоги, пауза, тосты. */
+.lp-ui--tabletop
+  :is(.lp-window, .lp-log, .lp-dlg, .lp-rollview, .lp-reaction, .lp-end__sheet, .lp-pause, .lp-toast, .lp-hover) {
+  --ui-panel-bg: var(--t-paper);
+  --ui-frame-image: var(--t-frame-paper);
+  --ui-frame-repeat: stretch;
+  --ui-text: #2d2117;
+  --ui-text-dim: #6b5641;
+  --ui-text-strong: #1c130b;
+  --ui-accent: #8a4b1c;
+  --ui-accent-text: #fff4d8;
+  --ui-line: rgba(90, 60, 30, 0.28);
+  --ui-bg: rgba(255, 248, 230, 0.6);
+  --ui-bg-2: rgba(255, 248, 230, 0.8);
+  --ui-bg-3: rgba(120, 80, 40, 0.1);
+  --ui-glow: rgba(160, 100, 40, 0.3);
+  --ui-title-color: #6b2b14;
+  --ui-title-shadow: none;
+  --ui-text-shadow: none;
+  --ui-kw: #7a3510;
+  --ui-ok: #3f7a22;
+  --ui-danger: #a8281c;
+  --ui-warn: #a8610a;
+  --ui-btn-bg: rgba(255, 248, 230, 0.6);
+  --ui-btn-bg-hover: rgba(255, 248, 230, 0.95);
+  --ui-btn-text: #2d2117;
+  --ui-btn-frame: #8a6a3e;
+  --ui-slot-bg: rgba(120, 80, 40, 0.12);
+  --ui-slot-frame: #8a6a3e;
+  --res-spent: rgba(60, 40, 20, 0.2);
+  --dmg-acid: #4f7a0e;
+  --dmg-bludgeoning: #4e463b;
+  --dmg-cold: #1d6f94;
+  --dmg-fire: #b5420f;
+  --dmg-force: #a3153f;
+  --dmg-lightning: #2a45b8;
+  --dmg-necrotic: #2b5f33;
+  --dmg-piercing: #514a3f;
+  --dmg-poison: #2b7a20;
+  --dmg-psychic: #9a2878;
+  --dmg-radiant: #8f6800;
+  --dmg-slashing: #5a5246;
+  --dmg-thunder: #5b35b5;
+  --rarity-common: #5a5040;
+  --rarity-uncommon: #276f2e;
+  --rarity-rare: #1d55a8;
+  --rarity-veryRare: #6a2eaa;
+  --rarity-legendary: #9c5208;
+  --rarity-artifact: #9e2219;
+}
+.lp-ui--tabletop .lp-tip {
+  --ui-kw: #7a3510;
+  --ui-text-shadow: none;
+  --ui-accent: #8a4b1c;
+  --ui-text-strong: #1c130b;
+  --dmg-acid: #4f7a0e;
+  --dmg-bludgeoning: #4e463b;
+  --dmg-cold: #1d6f94;
+  --dmg-fire: #b5420f;
+  --dmg-force: #a3153f;
+  --dmg-lightning: #2a45b8;
+  --dmg-necrotic: #2b5f33;
+  --dmg-piercing: #514a3f;
+  --dmg-poison: #2b7a20;
+  --dmg-psychic: #9a2878;
+  --dmg-radiant: #8f6800;
+  --dmg-slashing: #5a5246;
+  --dmg-thunder: #5b35b5;
+  --rarity-common: #5a5040;
+  --rarity-uncommon: #276f2e;
+  --rarity-rare: #1d55a8;
+  --rarity-veryRare: #6a2eaa;
+  --rarity-legendary: #9c5208;
+  --rarity-artifact: #9e2219;
+}
+
+.lp-ui--tabletop .lp-hud {
+  grid-template-areas:
+    "init init top"
+    "party . log"
+    "party dock log";
+}
+.lp-ui--tabletop .lp-area--init {
+  justify-content: flex-start;
+  padding-left: 20px;
+}
+.lp-ui--tabletop .lp-member__nametext,
+.lp-ui--tabletop .lp-actorcard__name {
+  font-family: var(--ui-font-title);
+  font-size: 24px;
+  line-height: 1;
+  color: var(--ui-title-color);
+}
+.lp-ui--tabletop .lp-init__frame {
+  border-width: 3px;
+  border-radius: 50% 50% 6px 6px;
+}
+.lp-ui--tabletop .lp-initiative__round,
+.lp-ui--tabletop .lp-topbar__badge {
+  font-size: 22px;
+  line-height: 1;
+  padding: 4px 12px;
+  background: var(--t-leather);
+  border-color: var(--t-brass);
+}
+.lp-ui--tabletop .lp-resources {
+  border: 2px solid var(--t-brass);
+  background: var(--t-leather);
+}
+.lp-ui--tabletop .lp-endturn {
+  border: 3px solid var(--t-brass);
+  background: var(--ui-btn-primary-bg);
+  box-shadow:
+    var(--ui-shadow),
+    inset 0 0 0 3px var(--ui-accent-text);
+}
+.lp-ui--tabletop .lp-endturn.is-waiting {
+  background: var(--t-leather);
+}
+.lp-ui--tabletop .lp-endturn__label {
+  font-size: 18px;
+}
+.lp-ui--tabletop .lp-tip__title,
+.lp-ui--tabletop .lp-window__title,
+.lp-ui--tabletop .lp-dlg__name,
+.lp-ui--tabletop .lp-rollview__label {
+  font-size: calc(var(--ui-title-size) * 1.05);
+}
+.lp-ui--tabletop .lp-tip__title {
+  font-size: 26px;
+  line-height: 1;
+}
+.lp-ui--tabletop .lp-section-title {
+  font-size: 23px;
+  line-height: 1.05;
+}
+.lp-ui--tabletop .lp-log__round {
+  font-size: 19px;
+}

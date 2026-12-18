@@ -1,0 +1,254 @@
+/*
+ * Раскладка pixel: 9-slice пиксельные рамки (Kenney Pixel UI Pack, CC0, перекрашены), «битмап»-шрифты с
+ * кириллицей (Pixelify Sans + Press Start 2P), картинки уменьшены и растянуты без сглаживания.
+ */
+.lp-ui--pixel {
+  --px-ink: #141121;
+  --px-cream: #fff0ce;
+  --px-lime: #b9ed73;
+  --px-plum: #3a3157;
+  --px-border:
+    -2px 0 0 0 #fff0ce, 2px 0 0 0 #fff0ce, 0 -2px 0 0 #fff0ce, 0 2px 0 0 #fff0ce, 4px 4px 0 0 rgba(10, 8, 18, 0.6);
+  --px-border-active:
+    -2px 0 0 0 #b9ed73, 2px 0 0 0 #b9ed73, 0 -2px 0 0 #b9ed73, 0 2px 0 0 #b9ed73, 0 0 0 4px rgba(185, 237, 115, 0.25);
+  --px-border-dim: -2px 0 0 0 #6c618f, 2px 0 0 0 #6c618f, 0 -2px 0 0 #6c618f, 0 2px 0 0 #6c618f;
+
+  --ui-bg: #221d36;
+  --ui-bg-2: #2c2545;
+  --ui-bg-3: rgba(10, 8, 18, 0.45);
+  --ui-text: #fff0ce;
+  --ui-text-dim: #a99fc8;
+  --ui-text-strong: #ffffff;
+  --ui-accent: #ffd166;
+  --ui-accent-2: #7fd6ff;
+  --ui-accent-text: #141121;
+  --ui-danger: #ff5c6c;
+  --ui-ok: #9be35f;
+  --ui-warn: #ffb347;
+  --ui-line: rgba(255, 240, 206, 0.22);
+  --ui-glow: rgba(255, 209, 102, 0.35);
+  --ui-backdrop: rgba(10, 8, 18, 0.6);
+  --ui-text-shadow: 2px 2px 0 #141121;
+  --ui-panel-bg: none;
+  --ui-frame-color: #fff0ce;
+  --ui-frame-width: 10px;
+  --ui-frame-bw: 12px;
+  --ui-frame-slice: 12 fill;
+  --ui-frame-image: url("../assets/pixel-frame-fill.png");
+  --ui-frame-repeat: stretch;
+  --ui-radius: 0;
+  --ui-radius-sm: 0;
+  --ui-shadow: 6px 6px 0 rgba(10, 8, 18, 0.55);
+  --ui-blur: none;
+
+  --ui-font-body: "Pixelify Sans", "Press Start 2P", monospace;
+  --ui-font-title: "Press Start 2P", "Pixelify Sans", monospace;
+  --ui-font-num: "Pixelify Sans", monospace;
+  --ui-font-size: 17px;
+  --ui-font-size-sm: 15px;
+  --ui-font-size-lg: 20px;
+  --ui-line-height: 1.25;
+  --ui-title-size: 15px;
+  --ui-title-weight: 400;
+  --ui-title-color: #ffd166;
+  --ui-title-shadow: 2px 2px 0 #141121;
+  --ui-title-spacing: 0;
+  --ui-num-weight: 700;
+
+  --ui-tip-bg: none;
+  --ui-tip-text: #fff0ce;
+  --ui-tip-dim: #b5abd3;
+  --ui-tip-title: #ffffff;
+  --ui-tip-frame-color: #fff0ce;
+  --ui-tip-frame-width: 10px;
+  --ui-tip-frame-bw: 12px;
+  --ui-tip-frame-slice: 12 fill;
+  --ui-tip-frame-image: url("../assets/pixel-tip-fill.png");
+  --ui-tip-radius: 0;
+  --ui-tip-shadow: 6px 6px 0 rgba(10, 8, 18, 0.55);
+  --ui-kw: #7fd6ff;
+
+  --ui-btn-bg: #3a3157;
+  --ui-btn-bg-hover: #4b4070;
+  --ui-btn-frame: #fff0ce;
+  --ui-btn-primary-bg: #b9ed73;
+  --ui-btn-primary-text: #141121;
+  --ui-btn-radius: 0;
+
+  --ui-slot-size: 52px;
+  --ui-slot-gap: 8px;
+  --ui-slot-bg: #2c2545;
+  --ui-slot-frame-width: 0;
+  --ui-slot-radius: 0;
+  --ui-slot-active: #b9ed73;
+
+  --ui-portrait-w: 72px;
+  --ui-portrait-h: 72px;
+  --ui-portrait-frame: #fff0ce;
+  --ui-portrait-frame-width: 0;
+  --ui-portrait-radius: 0;
+  --ui-portrait-bg: #2c2545;
+  --ui-portrait-shadow: var(--px-border);
+  --ui-portrait-selected: #b9ed73;
+
+  --ui-hp: #ff5c6c;
+  --ui-hp-bloodied: #ff8f3f;
+  --ui-hp-bg: #141121;
+  --ui-hp-trail: #fff0ce;
+  --ui-hp-temp: #7fd6ff;
+  --ui-hp-height: 14px;
+  --ui-hp-radius: 0;
+  --ui-hp-frame: #fff0ce;
+
+  --res-action: #9be35f;
+  --res-bonus: #ffb347;
+  --res-reaction: #c58bff;
+  --res-move: #ffd166;
+  --res-slot: #7fd6ff;
+  --res-pool: #ffd166;
+  --res-spent: #4b4070;
+  --ui-pip-size: 18px;
+
+  --ui-float-stroke: 0;
+  --ui-quote-style: normal;
+  --ui-die-fill: #2c2545;
+  --ui-die-edge: #fff0ce;
+  --ui-menu-bg: #141121;
+  --ui-orb-bg: #141121;
+
+  image-rendering: pixelated;
+  font-synthesis: none;
+}
+.lp-ui--pixel .lp-frame:is(.is-active, .lp-reaction) {
+  --ui-frame-image: url("../assets/pixel-frame-active-fill.png");
+}
+.lp-ui--pixel .lp-portrait-frame {
+  margin: 2px;
+}
+.lp-ui--pixel .lp-slot,
+.lp-ui--pixel .lp-item,
+.lp-ui--pixel .lp-equip__empty,
+.lp-ui--pixel .lp-topbtn,
+.lp-ui--pixel .lp-btn,
+.lp-ui--pixel .lp-seg,
+.lp-ui--pixel .lp-initiative__round,
+.lp-ui--pixel .lp-topbar__badge,
+.lp-ui--pixel .lp-resources,
+.lp-ui--pixel .lp-ability,
+.lp-ui--pixel .lp-stat {
+  border: 0;
+  border-radius: 0;
+  box-shadow: var(--px-border);
+}
+.lp-ui--pixel .lp-item {
+  box-shadow:
+    -2px 0 0 0 var(--rarity, var(--px-cream)),
+    2px 0 0 0 var(--rarity, var(--px-cream)),
+    0 -2px 0 0 var(--rarity, var(--px-cream)),
+    0 2px 0 0 var(--rarity, var(--px-cream));
+}
+.lp-ui--pixel .lp-slot--empty,
+.lp-ui--pixel .lp-item--empty,
+.lp-ui--pixel .lp-equip__empty {
+  box-shadow: var(--px-border-dim);
+}
+.lp-ui--pixel .lp-slot:hover:not(.lp-slot--empty),
+.lp-ui--pixel .lp-slot.is-active,
+.lp-ui--pixel .lp-btn:hover:not(:disabled),
+.lp-ui--pixel .lp-topbtn:hover,
+.lp-ui--pixel .lp-topbtn.is-active {
+  box-shadow: var(--px-border-active);
+  filter: none;
+}
+.lp-ui--pixel .lp-member.is-selected .lp-member__frame,
+.lp-ui--pixel .lp-member.is-turn .lp-member__frame,
+.lp-ui--pixel .lp-init.is-current .lp-init__frame,
+.lp-ui--pixel .lp-partyswitch__btn.is-active {
+  box-shadow: var(--px-border-active);
+}
+.lp-ui--pixel .lp-init__frame {
+  width: 48px;
+  height: 48px;
+}
+.lp-ui--pixel .lp-init.is-current .lp-init__frame {
+  width: 64px;
+  height: 64px;
+}
+.lp-ui--pixel .lp-init.is-party .lp-init__frame {
+  box-shadow:
+    -2px 0 0 0 var(--faction-party),
+    2px 0 0 0 var(--faction-party),
+    0 -2px 0 0 var(--faction-party),
+    0 2px 0 0 var(--faction-party);
+}
+.lp-ui--pixel .lp-init.is-hostile .lp-init__frame {
+  box-shadow:
+    -2px 0 0 0 var(--faction-hostile),
+    2px 0 0 0 var(--faction-hostile),
+    0 -2px 0 0 var(--faction-hostile),
+    0 2px 0 0 var(--faction-hostile);
+}
+.lp-ui--pixel .lp-hp {
+  box-shadow:
+    -2px 0 0 0 var(--px-ink),
+    2px 0 0 0 var(--px-ink),
+    0 -2px 0 0 var(--px-ink),
+    0 2px 0 0 var(--px-ink);
+}
+.lp-ui--pixel .lp-endturn {
+  border-radius: 0;
+  border: 0;
+  width: 112px;
+  height: 64px;
+  box-shadow: var(--px-border);
+}
+.lp-ui--pixel .lp-endturn.is-ready {
+  box-shadow: var(--px-border-active);
+}
+.lp-ui--pixel .lp-endturn__label {
+  font-size: 11px;
+  line-height: 1.4;
+}
+.lp-ui--pixel .lp-move__track,
+.lp-ui--pixel .lp-xp__bar,
+.lp-ui--pixel .lp-inv__wbar {
+  border-radius: 0;
+}
+.lp-ui--pixel .lp-status {
+  border-radius: 0;
+}
+.lp-ui--pixel .lp-member__nametext,
+.lp-ui--pixel .lp-actorcard__name {
+  font-size: 11px;
+  line-height: 1.6;
+}
+.lp-ui--pixel .lp-mainmenu__title {
+  font-size: 40px;
+  line-height: 1.25;
+}
+.lp-ui--pixel .lp-d20__num,
+.lp-ui--pixel .lp-float__text {
+  font-family: var(--ui-font-title);
+}
+.lp-ui--pixel .lp-float__text {
+  font-size: 22px;
+  text-shadow:
+    3px 3px 0 var(--px-ink),
+    -2px 0 0 var(--px-ink),
+    0 -2px 0 var(--px-ink);
+}
+.lp-ui--pixel .lp-float.is-crit .lp-float__text {
+  font-size: 30px;
+}
+.lp-ui--pixel .lp-tab {
+  font-size: 14px;
+}
+.lp-ui--pixel .lp-tab.is-active {
+  border-bottom-width: 4px;
+}
+.lp-ui--pixel .lp-orb {
+  border-radius: 0;
+}
+.lp-ui--pixel .lp-d20 {
+  animation-timing-function: steps(4);
+}

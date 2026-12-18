@@ -42,3 +42,22 @@
 - Генераторы: Google Gemini (веб-приложение, генерация изображений) и agy-pool hydro. Дата генерации: 2026-12-18.
 - Происхождение каждого изображения (промпт, инструмент, модель, число попыток, дата, sha256 исходника): `assets/src/ai/prompts/accepted.json`; воспроизведение — `tools/ai/README.md`.
 - Условия использования выходных данных у провайдеров (Google Gemini, agy) владельцу ещё предстоит подтвердить; до этого статус остаётся предварительным.
+
+## UI-кит (`@luprodo/ui`): шрифты и пиксельные рамки
+
+Шрифты — SIL Open Font License 1.1; подмножества latin + cyrillic в woff2 из Google Fonts, текст лицензии лежит рядом с файлами (`fonts/<семейство>/OFL.txt`). Загрузка — `packages/ui/scripts/fetch-fonts.sh`. Файлы шрифтов не менялись.
+
+| Шрифт | Автор | URL | Лицензия | Файлы |
+|---|---|---|---|---|
+| Golos Text | Alexandra Korolkova, Vitaly Kuzmin (Paratype) | https://fonts.google.com/specimen/Golos+Text | OFL-1.1 | `fonts/golos-text/*` |
+| Cormorant Garamond | Christian Thalmann (Catharsis Fonts) | https://fonts.google.com/specimen/Cormorant+Garamond | OFL-1.1 | `fonts/cormorant-garamond/*` |
+| Forum | Denis Masharov | https://fonts.google.com/specimen/Forum | OFL-1.1 | `fonts/forum/*` |
+| Alegreya | Juan Pablo del Peral (Huerta Tipográfica) | https://fonts.google.com/specimen/Alegreya | OFL-1.1 | `fonts/alegreya/*` |
+| Russo One | Jovanny Lemonad | https://fonts.google.com/specimen/Russo+One | OFL-1.1 | `fonts/russo-one/*` |
+| Rubik | Hubert & Fischer; кириллица — Cyreal | https://fonts.google.com/specimen/Rubik | OFL-1.1 | `fonts/rubik/*` |
+| Press Start 2P | CodeMan38 | https://fonts.google.com/specimen/Press+Start+2P | OFL-1.1 | `fonts/press-start-2p/*` |
+| Pixelify Sans | Stefie Justprince | https://fonts.google.com/specimen/Pixelify+Sans | OFL-1.1 | `fonts/pixelify-sans/*` |
+| Caveat | Impallari Type | https://fonts.google.com/specimen/Caveat | OFL-1.1 | `fonts/caveat/*` |
+| Literata | TypeTogether | https://fonts.google.com/specimen/Literata | OFL-1.1 | `fonts/literata/*` |
+
+Пиксельные рамки раскладки `pixel` (`packages/ui/src/theme/assets/pixel-frame-fill.png`, `pixel-frame-active-fill.png`, `pixel-tip-fill.png`) — производные от Kenney Fantasy UI Borders 1.0 (CC0-1.0, строка в таблице выше): `Border/panel-border-014.png` и `Border/panel-border-011.png`, перекрашены (#FFF0CE, #B9ED73) и с залитой серединой (#221D36). Остальные рамки и текстуры UI-кита (камень, кожа, пергамент, бронза, латунь) — собственные SVG проекта в CSS-переменных раскладок, CC0.

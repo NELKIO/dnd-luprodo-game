@@ -1,0 +1,204 @@
+/**
+ * Слой тултипов (слот `Tooltip`): закреплённые и живая цепочка. Карточка — `vm.tooltip(ref)`: заголовок с цветом
+ * редкости, факты, текст с ключевыми словами, стоимость, причины недоступности, «см. также», источник.
+ */
+import type { CostVM, TooltipVM } from '@luprodo/game';
+import {
+  type CSSProperties,
+  type RefObject,
+  useContext,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
+import { ArtIcon } from '../components/Art';
+import { Glyph, type GlyphName } from '../components/Glyph';
+import { useUi } from '../context';
+import { useT } from '../i18n/useT';
+import type { SlotProps } from '../types';
+import { Keyword, Nodes, Txt } from './RichText';
+import type { Anchor, TipEntry } from './store';
+import { TipLevelContext, TipStoreContext } from './useTip';
+
+const COST_GLYPH: Record<CostVM['kind'], GlyphName> = {
+  action: 'action',
+  bonus: 'bonus',
+  reaction: 'reaction',
+  movement: 'movement',
+  spellSlot: 'reaction',
+  resource: 'die',
+  item: 'potion',
+};
+
+export function TooltipCard(props: { vm: TooltipVM; pinned?: boolean; onClose?: () => void; nested?: boolean }) {
+  const t = useT();
+  const vm = props.vm;
+  const rarity = vm.rarity ? ({ '--rarity': `var(--rarity-${vm.rarity})` } as CSSProperties) : undefined;
+  const seeAlso = vm.keywords.filter((k) => k.kind === 'rule');
+  return (
+    <div className={`lp-tip__card ${vm.rarity ? `rarity-${vm.rarity}` : ''}`} style={rarity}>
+      <header className="lp-tip__head">
+        {vm.icon ? (
+          <ArtIcon icon={vm.icon} kind={vm.ref.kind === 'status' ? 'status' : undefined} label={t(vm.title)} />
+        ) : null}
+        <div className="lp-tip__titles">
+          <div className="lp-tip__title lp-title">{t(vm.title)}</div>
+          {vm.subtitle ? <div className="lp-tip__subtitle">{t(vm.subtitle)}</div> : null}
+          {vm.rarity ? <div className="lp-tip__rarity">{t(`ui.inv.rarity.${vm.rarity}`)}</div> : null}
+        </div>
+        {props.pinned ? (
+          <button
+            type="button"
+            className="lp-btn lp-btn--icon lp-tip__close"
+            onClick={props.onClose}
+            title={t('ui.common.close')}
+          >
+            <Glyph name="close" />
+          </button>
+        ) : null}
+      </header>
+      {vm.facts.length > 0 ? (
+        <dl className="lp-tip__facts">
+          {vm.facts.map((f, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: факты упорядочены
+            <div key={i} className="lp-tip__fact">
+              <dt>{t(f.label)}</dt>
+              <dd>
+                <Nodes nodes={f.value} />
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {vm.body.length > 0 ? (
+        <div className="lp-tip__body">
+          <Nodes nodes={vm.body} />
+        </div>
+      ) : null}
+      {vm.costs.length > 0 ? (
+        <div className="lp-tip__costs">
+          {vm.costs.map((c, i) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: стоимость упорядочена
+            <span key={i} className={`lp-cost is-${c.kind} ${c.available ? '' : 'is-unavailable'}`}>
+              <span className={`lp-pip lp-pip--${c.kind === 'spellSlot' ? 'slot' : c.kind}`}>
+                <Glyph name={COST_GLYPH[c.kind]} />
+              </span>
+              <Txt text={c.label} />
+              {c.amount > 1 ? ` ×${c.amount}` : ''}
+            </span>
+          ))}
+        </div>
+      ) : null}
+      {vm.reasons.length > 0 ? (
+        <ul className="lp-tip__reasons">
+          {vm.reasons.map((r) => (
+            <li key={r.code}>
+              <Glyph name="warning" />
+              {t(`rules.reason.${r.code}`, r.params)}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {seeAlso.length > 0 ? (
+        <div className="lp-tip__seealso">
+          <span>{t('ui.tip.seeAlso')}:</span>
+          {seeAlso.map((k) => (
+            <Keyword key={JSON.stringify(k)} tref={k}>
+              {k.kind === 'rule' ? t(`rules.glossary.${k.id}.name`) : ''}
+            </Keyword>
+          ))}
+        </div>
+      ) : null}
+      <footer className="lp-tip__foot">
+        {vm.source ? <span className="lp-tip__source">{t('ui.tip.source', vm.source)}</span> : null}
+        <span className="lp-tip__hint">{props.pinned ? t('ui.tip.pinned') : props.nested ? '' : t('ui.tip.hint')}</span>
+      </footer>
+    </div>
+  );
+}
+
+/** Положение карточки: над/под якорем по центру (HUD), справа от слова (вложенные); не за краем экрана. */
+function place(anchor: Anchor, size: { w: number; h: number }, view: { w: number; h: number }, nested: boolean) {
+  const pad = 8;
+  let x: number;
+  let y: number;
+  if (nested) {
+    x = anchor.x + anchor.w + 10;
+    if (x + size.w > view.w - pad) x = anchor.x - size.w - 10;
+    y = anchor.y - 12;
+  } else {
+    x = anchor.x + anchor.w / 2 - size.w / 2;
+    const above = anchor.y + anchor.h / 2 > view.h / 2;
+    y = above ? anchor.y - size.h - 10 : anchor.y + anchor.h + 10;
+    if (above && y < pad) y = anchor.y + anchor.h + 10;
+  }
+  x = Math.max(pad, Math.min(view.w - size.w - pad, x));
+  y = Math.max(pad, Math.min(view.h - size.h - pad, y));
+  return { x, y };
+}
+
+function TipBox(props: {
+  entry: TipEntry;
+  level: number;
+  pinned: boolean;
+  layerRef: RefObject<HTMLDivElement | null>;
+}) {
+  const { session, scale } = useUi();
+  const store = useContext(TipStoreContext);
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const vm = session.vm.tooltip(props.entry.ref);
+  const anchor = props.entry.anchor;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: пересчёт по смене якоря и содержимого
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const layer = props.layerRef.current;
+    if (!el || !layer) return;
+    const lr = layer.getBoundingClientRect();
+    const a = {
+      x: (anchor.x - lr.left) / scale,
+      y: (anchor.y - lr.top) / scale,
+      w: anchor.w / scale,
+      h: anchor.h / scale,
+    };
+    const view = { w: lr.width / scale, h: lr.height / scale };
+    setPos(place(a, { w: el.offsetWidth, h: el.offsetHeight }, view, props.level > 0));
+  }, [anchor, scale, props.entry.id, !!vm]);
+  if (!vm) return null;
+  return (
+    <TipLevelContext.Provider value={props.pinned ? 0 : props.level + 1}>
+      <div
+        ref={ref}
+        className={`lp-tip lp-frame-tip ${props.pinned ? 'is-pinned' : ''} ${props.level > 0 ? 'is-nested' : ''}`}
+        style={pos ? { left: pos.x, top: pos.y } : { left: 0, top: 0, visibility: 'hidden' }}
+        onPointerEnter={() => !props.pinned && store.enterTip(props.level)}
+        onPointerLeave={() => !props.pinned && store.leaveTip(props.level)}
+        role="tooltip"
+      >
+        <TooltipCard
+          vm={vm}
+          pinned={props.pinned}
+          nested={props.level > 0}
+          onClose={() => store.unpin(props.entry.id)}
+        />
+      </div>
+    </TipLevelContext.Provider>
+  );
+}
+
+export function TooltipLayer(_: SlotProps) {
+  const store = useContext(TipStoreContext);
+  const snap = useSyncExternalStore(store.subscribe, store.get, store.get);
+  const layerRef = useRef<HTMLDivElement>(null);
+  return (
+    <div className="lp-tips" ref={layerRef}>
+      {snap.pinned.map((e) => (
+        <TipBox key={e.id} entry={e} level={0} pinned layerRef={layerRef} />
+      ))}
+      {snap.live.map((e, i) => (
+        <TipBox key={e.id} entry={e} level={i} pinned={false} layerRef={layerRef} />
+      ))}
+    </div>
+  );
+}

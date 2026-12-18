@@ -1,0 +1,264 @@
+/*
+ * Раскладка webtoon: светлые чистые панели с чёрным контуром и «комиксной» тенью, крупный шрифт (Rubik +
+ * Russo One), тултипы-пузыри, портреты в стиле манхвы.
+ */
+.lp-ui--webtoon {
+  --w-ink: #121212;
+  --w-paper: #fffdf8;
+  --w-pop: #ff4f7b;
+  --w-sky: #2f6bff;
+  --w-hard: 4px 4px 0 #121212;
+
+  --ui-bg: rgba(255, 253, 248, 0.96);
+  --ui-bg-2: #ffffff;
+  --ui-bg-3: rgba(18, 18, 18, 0.06);
+  --ui-text: #1b1b1f;
+  --ui-text-dim: #66646e;
+  --ui-text-strong: #08080a;
+  --ui-accent: #ff4f7b;
+  --ui-accent-2: #2f6bff;
+  --ui-accent-text: #ffffff;
+  --ui-danger: #e0303a;
+  --ui-ok: #12a150;
+  --ui-warn: #f08a00;
+  --ui-line: rgba(18, 18, 18, 0.16);
+  --ui-glow: rgba(255, 79, 123, 0.35);
+  --ui-backdrop: rgba(30, 28, 40, 0.45);
+  --ui-focus: #2f6bff;
+  --ui-text-shadow: none;
+  --ui-panel-bg: #fffdf8;
+  --ui-frame-color: #121212;
+  --ui-frame-width: 3px;
+  --ui-radius: 16px;
+  --ui-radius-sm: 10px;
+  --ui-shadow: 4px 4px 0 #121212;
+
+  --ui-font-body: "Rubik", system-ui, sans-serif;
+  --ui-font-title: "Russo One", "Rubik", sans-serif;
+  --ui-font-num: "Rubik", system-ui, sans-serif;
+  --ui-font-size: 17px;
+  --ui-font-size-sm: 14.5px;
+  --ui-font-size-lg: 21px;
+  --ui-line-height: 1.32;
+  --ui-title-size: 24px;
+  --ui-title-weight: 400;
+  --ui-title-color: #121212;
+  --ui-title-shadow: none;
+  --ui-num-weight: 800;
+
+  --ui-tip-bg: #ffffff;
+  --ui-tip-text: #1b1b1f;
+  --ui-tip-dim: #66646e;
+  --ui-tip-title: #121212;
+  --ui-tip-frame-color: #121212;
+  --ui-tip-frame-width: 3px;
+  --ui-tip-radius: 22px;
+  --ui-tip-shadow: 5px 5px 0 #121212;
+  --ui-tip-line: rgba(18, 18, 18, 0.15);
+  --ui-tip-width: 360px;
+  --ui-kw: #2f6bff;
+
+  --ui-btn-bg: #ffffff;
+  --ui-btn-bg-hover: #fff0f4;
+  --ui-btn-text: #121212;
+  --ui-btn-frame: #121212;
+  --ui-btn-primary-bg: #ff4f7b;
+  --ui-btn-primary-text: #ffffff;
+  --ui-btn-radius: 999px;
+
+  --ui-slot-size: 58px;
+  --ui-slot-gap: 6px;
+  --ui-slot-bg: #f3f1ec;
+  --ui-slot-frame: #121212;
+  --ui-slot-frame-width: 2.5px;
+  --ui-slot-radius: 12px;
+  --ui-slot-active: #ff4f7b;
+  --ui-item-size: 56px;
+
+  --ui-portrait-w: 84px;
+  --ui-portrait-h: 104px;
+  --ui-portrait-frame: #121212;
+  --ui-portrait-frame-width: 3px;
+  --ui-portrait-radius: 14px;
+  --ui-portrait-bg: #f3e9e2;
+  --ui-portrait-shadow: 3px 3px 0 #121212;
+  --ui-portrait-selected: #ff4f7b;
+
+  --ui-hp: #ff4f5e;
+  --ui-hp-bloodied: #ff7a2f;
+  --ui-hp-bg: #ffffff;
+  --ui-hp-trail: #ffd5d9;
+  --ui-hp-temp: #57a6ff;
+  --ui-hp-height: 16px;
+  --ui-hp-radius: 999px;
+  --ui-hp-frame: #121212;
+  --ui-hp-text: #121212;
+
+  --res-action: #12a150;
+  --res-bonus: #f08a00;
+  --res-reaction: #9b4dff;
+  --res-move: #2f6bff;
+  --res-slot: #2f6bff;
+  --res-pool: #d99a00;
+  --res-spent: rgba(18, 18, 18, 0.14);
+  --ui-pip-size: 20px;
+
+  --faction-party: #12a150;
+  --faction-hostile: #e0303a;
+  --faction-neutral: #f08a00;
+
+  --dmg-acid: #5c9a00;
+  --dmg-bludgeoning: #5b5348;
+  --dmg-cold: #0b8fc6;
+  --dmg-fire: #ff5a14;
+  --dmg-force: #e0185a;
+  --dmg-lightning: #2f55ff;
+  --dmg-necrotic: #2b7a3d;
+  --dmg-piercing: #5f574b;
+  --dmg-poison: #2f9a24;
+  --dmg-psychic: #d42a9e;
+  --dmg-radiant: #d99a00;
+  --dmg-slashing: #6a6155;
+  --dmg-thunder: #7a3fff;
+  --rarity-common: #6f6757;
+  --rarity-uncommon: #1f9a3a;
+  --rarity-rare: #2f6bff;
+  --rarity-veryRare: #8a35e0;
+  --rarity-legendary: #e07a00;
+  --rarity-artifact: #e0303a;
+
+  --ui-float-stroke: 2.5px;
+  --ui-float-stroke-color: #ffffff;
+  --ui-quote-style: normal;
+  --ui-check: #2f6bff;
+  --ui-die-fill: #ffffff;
+  --ui-die-edge: #121212;
+  --ui-die-face: #ffe3ea;
+  --ui-die-num: #121212;
+  --ui-menu-bg: #fffdf8;
+  --ui-menu-art-filter: saturate(1.05);
+  --ui-orb-bg: #ffffff;
+}
+
+.lp-ui--webtoon .lp-hud {
+  grid-template-columns: 300px 1fr 380px;
+}
+.lp-ui--webtoon .lp-tip::after {
+  content: "";
+  position: absolute;
+  left: 26px;
+  bottom: -14px;
+  width: 22px;
+  height: 14px;
+  background: var(--w-ink);
+  clip-path: polygon(0 0, 100% 0, 15% 100%);
+}
+.lp-ui--webtoon .lp-tip::before {
+  content: "";
+  position: absolute;
+  left: 29px;
+  bottom: -8px;
+  z-index: 1;
+  width: 15px;
+  height: 9px;
+  background: var(--w-paper);
+  clip-path: polygon(0 0, 100% 0, 10% 100%);
+}
+.lp-ui--webtoon .lp-member__nametext,
+.lp-ui--webtoon .lp-actorcard__name,
+.lp-ui--webtoon .lp-init__name,
+.lp-ui--webtoon .lp-member__level,
+.lp-ui--webtoon .lp-topbar__mode {
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--w-paper);
+  box-shadow: 0 0 0 2px var(--w-ink);
+}
+.lp-ui--webtoon .lp-member__name {
+  gap: 8px;
+}
+.lp-ui--webtoon .lp-member__nametext {
+  font-size: 15px;
+}
+.lp-ui--webtoon .lp-topbtn {
+  border-radius: 12px;
+}
+.lp-ui--webtoon .lp-member__marks {
+  margin-top: 2px;
+}
+.lp-ui--webtoon .lp-hp {
+  box-shadow: 0 0 0 2px var(--w-ink);
+}
+.lp-ui--webtoon .lp-resources {
+  border: 3px solid var(--w-ink);
+  box-shadow: var(--w-hard);
+}
+.lp-ui--webtoon .lp-slot:hover:not(.lp-slot--empty) {
+  transform: translate(-2px, -2px);
+  box-shadow: var(--w-hard);
+  filter: none;
+}
+.lp-ui--webtoon .lp-slot.is-active {
+  box-shadow:
+    0 0 0 3px var(--w-pop),
+    var(--w-hard);
+}
+.lp-ui--webtoon .lp-endturn {
+  border: 3px solid var(--w-ink);
+  box-shadow: var(--w-hard);
+}
+.lp-ui--webtoon .lp-endturn.is-waiting {
+  background: var(--ui-bg-2);
+  border-color: var(--w-ink);
+}
+.lp-ui--webtoon .lp-init__frame {
+  border-radius: 12px;
+  border-width: 3px;
+}
+.lp-ui--webtoon .lp-init.is-party .lp-init__frame,
+.lp-ui--webtoon .lp-init.is-hostile .lp-init__frame {
+  box-shadow: 0 4px 0 var(--faction-color, var(--w-ink));
+}
+.lp-ui--webtoon .lp-init.is-party {
+  --faction-color: var(--faction-party);
+}
+.lp-ui--webtoon .lp-init.is-hostile {
+  --faction-color: var(--faction-hostile);
+}
+.lp-ui--webtoon .lp-init.is-current .lp-init__frame {
+  box-shadow:
+    0 0 0 3px var(--w-pop),
+    var(--w-hard);
+}
+.lp-ui--webtoon .lp-initiative__round,
+.lp-ui--webtoon .lp-topbar__badge,
+.lp-ui--webtoon .lp-topbtn {
+  border: 2.5px solid var(--w-ink);
+  background: var(--w-paper);
+  box-shadow: 3px 3px 0 var(--w-ink);
+}
+.lp-ui--webtoon .lp-dlg {
+  border-radius: 26px;
+}
+.lp-ui--webtoon .lp-dlg__line {
+  font-size: 22px;
+  font-weight: 500;
+}
+.lp-ui--webtoon .lp-d20 {
+  filter: drop-shadow(4px 4px 0 var(--w-ink));
+}
+.lp-ui--webtoon .lp-float__text {
+  font-weight: 900;
+  font-style: italic;
+}
+.lp-ui--webtoon .lp-mainmenu__title {
+  color: var(--w-ink);
+  -webkit-text-stroke: 0;
+  text-shadow: 4px 4px 0 var(--w-pop);
+}
+.lp-ui--webtoon .lp-mainmenu::after {
+  background: linear-gradient(90deg, var(--w-paper) 0, var(--w-paper) 32%, transparent 62%);
+}
+.lp-ui--webtoon .lp-orb {
+  border: 3px solid var(--w-ink);
+}
