@@ -1,0 +1,352 @@
+[
+ {
+  "dir": "portraits_painted",
+  "name": "ilvera-tess",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "tamir-vale",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Tamir Vale: human man 20, tan skin, short cropped hair, broad shoulders, kind brown eyes, a long pale diagonal scar across the chin and jawline, drawn as a bold light line, clearly visible at a glance; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a white chapel mantle with a blue wave on top, shell rosary. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "pim-okar",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "horven-dol",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Magister Horven Dol: dwarf over 60, grey beard in two braids, eyepatch over one eye, heavy cloak, flask at belt; veteran duelist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "corvin-gast",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "lissa-magpie",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Lissa Magpie: thin scout woman, hood, feathers in hair, long bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "bandit",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Bandit: ragged grey-black uniform (torn Lower Court uniform), cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "skeleton",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Skeleton guard: yellowed bones, rusty helmet and rusty bracers. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "wolf",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "kairen-irsan",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Kairen Irsan: human man 18, shoulder-length silver-white hair, grey eyes, pale, thin features; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a dark-navy house doublet with silver embroidery worn on top, white neck cravat with crest brooch. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "ilvera-tess",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "tamir-vale",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Tamir Vale: human man 20, tan skin, short cropped hair, broad shoulders, kind brown eyes, a long pale diagonal scar across the chin and jawline, drawn as a bold light line, clearly visible at a glance; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a white chapel mantle with a blue wave on top, shell rosary. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "pim-okar",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "horven-dol",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Magister Horven Dol: dwarf over 60, grey beard in two braids, eyepatch over one eye, heavy cloak, flask at belt; veteran duelist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "corvin-gast",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "lissa-magpie",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Lissa Magpie: thin scout woman, hood, feathers in hair, long bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "bandit",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Bandit: ragged grey-black uniform (torn Lower Court uniform), cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "skeleton",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Skeleton guard: yellowed bones, rusty helmet and rusty bracers. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "portraits_manhwa",
+  "name": "wolf",
+  "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "kairen-irsan",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Kairen Irsan: human man 18, shoulder-length silver-white hair, grey eyes, pale, thin features; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a dark-navy house doublet with silver embroidery worn on top, white neck cravat with crest brooch with longsword and round shield with silver bell crossed out crest. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "ilvera-tess",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf with short sword and short bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "tamir-vale",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Tamir Vale: human man 20, tan skin, short cropped hair, broad shoulders, kind brown eyes, a long pale diagonal scar across the chin and jawline, drawn as a bold light line, clearly visible at a glance; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a white chapel mantle with a blue wave on top, shell rosary with mace and shield. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "pim-okar",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk with staff topped by brass astrolabe. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "corvin-gast",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "bandit",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Bandit: ragged grey-black uniform (torn Lower Court uniform), cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "lissa-magpie",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Lissa Magpie: thin scout woman, hood, feathers in hair, long bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "skeleton",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Skeleton guard: yellowed bones, rusty helmet and rusty bracers. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "standees",
+  "name": "wolf",
+  "prompt": "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "panels",
+  "name": "panel-prologue-01",
+  "prompt": "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. A huge ancient bronze Great Bell hanging in fog in a stone courtyard, a tiny young boy with silver-white hair standing before it looking up, the bell is silent, cold blue mist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "panels",
+  "name": "panel-prologue-02",
+  "prompt": "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Gates of a lower courtyard of a gothic academy, grey uniformed students with brass buttons and dark green trim in the foreground, above them on a balcony proud students in white and gold uniforms look down with contempt. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "panels",
+  "name": "panel-prologue-03",
+  "prompt": "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Close-up of an old dwarf examiner, grey beard in two braids, eyepatch, heavy cloak, smirking with a flask in hand, pointing toward the distance, confident and sly. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "panels",
+  "name": "panel-prologue-04",
+  "prompt": "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Four young students standing together at a ruined stone arch at sunset: all four wear the same charcoal-grey Lower Court school uniform with brass buttons and dark green piping (NOT leather armor, NOT plate armor): a silver-haired young man in a dark-navy doublet over the grey uniform with longsword and round shield, a deep burgundy-red-skinned horned tiefling girl with bow and rust scarf, a broad-shouldered kind tan man with a white chapel mantle with a blue wave and a mace, a small red-haired gnome in an oversized grey uniform with hemmed sleeves, round glasses and astrolabe staff; ivy, collapsed gallery, warm sunset light. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "panels",
+  "name": "panel-prologue-05",
+  "prompt": "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. On a crumbling stone gallery above a courtyard, silhouettes of ragged masked figures in dark against orange sunset sky, a glint of light on an arrow tip, ominous. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "panels",
+  "name": "panel-prologue-06",
+  "prompt": "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Close-up of Corvin Gast, tall man in old white-and-gold academy uniform dyed black, scar across his lips, mocking smile, rapier raised, dramatic low-key lighting. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-attack-sword",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a longsword slash with light trail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-second-wind",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a figure drawing a deep breath with glowing warm green-gold wind swirling around chest. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-action-surge",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a burst of golden lightning energy around a clenched fist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-trip-attack",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a boot sweeping legs from under a figure, with a sword arc. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-precision-attack",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a sword tip aimed at a glowing target point. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-riposte",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. two crossing swords parrying with a counter-thrust spark. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-sneak-attack",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a dagger striking from shadows with red glow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-cunning-action",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a hooded rogue silhouette dashing through shadow with swirling smoke. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-steady-aim",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a drawn bow with arrow and a focused eye behind the sight. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-healing-word",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a glowing sound-wave of soft golden light from lips, healing sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-cure-wounds",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a hand with warm golden-green healing light closing a wound. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-bless",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a radiant halo of golden light over raised hands. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-guiding-bolt",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a bolt of white-gold radiant light streaking like a comet. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-spiritual-weapon",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a spectral glowing blue-white floating mace. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-sacred-flame",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a white-gold flame descending from above. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-fire-bolt",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a flaming orange bolt of fire flying. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-ray-of-frost",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a pale blue beam of ice and frost crystals. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-magic-missile",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. three glowing violet-blue darts of magical force. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-burning-hands",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a hand fan of fire flames spreading from palms. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-grease",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a slick of shiny dark oily puddle with a slipping boot. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shield-spell",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a translucent blue magical shield barrier glowing with runes. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-scorching-ray",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. three fiery orange rays of heat converging. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-misty-step",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a figure dissolving into silvery blue mist with sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-dash",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a running boot with speed lines and dust. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-longsword",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a steel longsword with brass crossguard. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shortsword",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a steel short sword with leather grip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-mace",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. an iron flanged mace with wooden handle. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shortbow",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a wooden short bow with string. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-staff",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a wooden staff topped with a brass astrolabe. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shield",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a round wooden shield with iron rim. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-mentor-shield",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a round shield with a silver bell crossed out crest, aged, blue and white. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-ring",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a gold ring with a small blue gem. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-potion-healing",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a glass flask of glowing red healing potion with cork. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-key",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. an old iron key with brass tint. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-scroll",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a rolled parchment scroll with a red wax seal. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons",
+  "name": "icon-pouch",
+  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a leather coin pouch with coins spilling. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ }
+]

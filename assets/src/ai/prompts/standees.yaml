@@ -1,6 +1,45 @@
+- file: pim-okar.png
+  runtime: standees/pim-okar.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk with staff topped by brass astrolabe. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: ilvera-tess.png
   runtime: standees/ilvera-tess.webp
-  tool: agy hydro
-  date: 2026-12-18
+  tool: gemini-web
   attempts: 1
-  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Ilvera Tess: tiefling woman 19, dark burgundy skin, short backswept horns, amber eyes, black hair with a braid; grey uniform jacket with rolled sleeves, leather vest, rust-colored scarf with short sword and short bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf with short sword and short bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: tamir-vale.png
+  runtime: standees/tamir-vale.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Tamir Vale: human man 20, tan skin, short cropped hair, broad shoulders, kind brown eyes, a long pale diagonal scar across the chin and jawline, drawn as a bold light line, clearly visible at a glance; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a white chapel mantle with a blue wave on top, shell rosary with mace and shield. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: corvin-gast.png
+  runtime: standees/corvin-gast.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: bandit.png
+  runtime: standees/bandit.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Bandit: ragged grey-black uniform (torn Lower Court uniform), cloth mask over lower face, holding a club and short sword. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: lissa-magpie.png
+  runtime: standees/lissa-magpie.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Lissa Magpie: thin scout woman, hood, feathers in hair, long bow. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: kairen-irsan.png
+  runtime: standees/kairen-irsan.webp
+  tool: gemini-web
+  attempts: 2
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Kairen Irsan: human man 18, shoulder-length silver-white hair, grey eyes, pale, thin features; charcoal-grey Lower Court uniform with brass buttons and dark green piping as base layer, with a dark-navy house doublet with silver embroidery worn on top, white neck cravat with crest brooch with longsword and round shield with silver bell crossed out crest. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters. Make sure he is holding a longsword in one hand and a round shield in the other, both clearly visible."
+- file: skeleton.png
+  runtime: standees/skeleton.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Skeleton guard: yellowed bones, rusty helmet and rusty bracers. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: wolf.png
+  runtime: standees/wolf.webp
+  tool: gemini-web
+  attempts: 2
+  prompt: "Manhwa webtoon style full-body standing character sprite, 2:3 vertical, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, whole figure visible head to feet, centered, plain flat uniform light grey background with no shadows and no ground, game character standee. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters. Only a single wolf on four legs, side view, no people, no humans in the image."

@@ -9,14 +9,6 @@
    "file": "portraits/painted/ilvera-tess.webp"
   },
   {
-   "key": "tamir-vale",
-   "file": "portraits/painted/tamir-vale.webp"
-  },
-  {
-   "key": "pim-okar",
-   "file": "portraits/painted/pim-okar.webp"
-  },
-  {
    "key": "corvin-gast",
    "file": "portraits/painted/corvin-gast.webp"
   },
@@ -27,6 +19,26 @@
   {
    "key": "wolf",
    "file": "portraits/painted/wolf.webp"
+  },
+  {
+   "key": "horven-dol",
+   "file": "portraits/painted/horven-dol.webp"
+  },
+  {
+   "key": "lissa-magpie",
+   "file": "portraits/painted/lissa-magpie.webp"
+  },
+  {
+   "key": "skeleton",
+   "file": "portraits/painted/skeleton.webp"
+  },
+  {
+   "key": "tamir-vale",
+   "file": "portraits/painted/tamir-vale.webp"
+  },
+  {
+   "key": "pim-okar",
+   "file": "portraits/painted/pim-okar.webp"
   }
  ],
  "portraits/manhwa": [
@@ -35,21 +47,106 @@
    "file": "portraits/manhwa/corvin-gast.webp"
   },
   {
-   "key": "ilvera-tess",
-   "file": "portraits/manhwa/ilvera-tess.webp"
-  },
-  {
    "key": "wolf",
    "file": "portraits/manhwa/wolf.webp"
+  },
+  {
+   "key": "pim-okar",
+   "file": "portraits/manhwa/pim-okar.webp"
+  },
+  {
+   "key": "kairen-irsan",
+   "file": "portraits/manhwa/kairen-irsan.webp"
+  },
+  {
+   "key": "tamir-vale",
+   "file": "portraits/manhwa/tamir-vale.webp"
+  },
+  {
+   "key": "horven-dol",
+   "file": "portraits/manhwa/horven-dol.webp"
+  },
+  {
+   "key": "lissa-magpie",
+   "file": "portraits/manhwa/lissa-magpie.webp"
+  },
+  {
+   "key": "bandit",
+   "file": "portraits/manhwa/bandit.webp"
+  },
+  {
+   "key": "skeleton",
+   "file": "portraits/manhwa/skeleton.webp"
+  },
+  {
+   "key": "ilvera-tess",
+   "file": "portraits/manhwa/ilvera-tess.webp"
   }
  ],
  "standees": [
   {
+   "key": "pim-okar",
+   "file": "standees/pim-okar.webp"
+  },
+  {
    "key": "ilvera-tess",
    "file": "standees/ilvera-tess.webp"
+  },
+  {
+   "key": "tamir-vale",
+   "file": "standees/tamir-vale.webp"
+  },
+  {
+   "key": "corvin-gast",
+   "file": "standees/corvin-gast.webp"
+  },
+  {
+   "key": "bandit",
+   "file": "standees/bandit.webp"
+  },
+  {
+   "key": "lissa-magpie",
+   "file": "standees/lissa-magpie.webp"
+  },
+  {
+   "key": "kairen-irsan",
+   "file": "standees/kairen-irsan.webp"
+  },
+  {
+   "key": "skeleton",
+   "file": "standees/skeleton.webp"
+  },
+  {
+   "key": "wolf",
+   "file": "standees/wolf.webp"
   }
  ],
- "panels": [],
+ "panels": [
+  {
+   "key": "panel-prologue-01",
+   "file": "panels/panel-prologue-01.webp"
+  },
+  {
+   "key": "panel-prologue-02",
+   "file": "panels/panel-prologue-02.webp"
+  },
+  {
+   "key": "panel-prologue-03",
+   "file": "panels/panel-prologue-03.webp"
+  },
+  {
+   "key": "panel-prologue-05",
+   "file": "panels/panel-prologue-05.webp"
+  },
+  {
+   "key": "panel-prologue-06",
+   "file": "panels/panel-prologue-06.webp"
+  },
+  {
+   "key": "panel-prologue-04",
+   "file": "panels/panel-prologue-04.webp"
+  }
+ ],
  "icons": [
   {
    "key": "action-surge",

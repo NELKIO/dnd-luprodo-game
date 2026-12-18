@@ -1,1 +1,30 @@
-# no accepted images yet
+- file: panel-prologue-01.png
+  runtime: panels/panel-prologue-01.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. A huge ancient bronze Great Bell hanging in fog in a stone courtyard, a tiny young boy with silver-white hair standing before it looking up, the bell is silent, cold blue mist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: panel-prologue-02.png
+  runtime: panels/panel-prologue-02.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Gates of a lower courtyard of a gothic academy, grey uniformed students with brass buttons and dark green trim in the foreground, above them on a balcony proud students in white and gold uniforms look down with contempt. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: panel-prologue-03.png
+  runtime: panels/panel-prologue-03.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Close-up of an old dwarf examiner, grey beard in two braids, eyepatch, heavy cloak, smirking with a flask in hand, pointing toward the distance, confident and sly. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: panel-prologue-05.png
+  runtime: panels/panel-prologue-05.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. On a crumbling stone gallery above a courtyard, silhouettes of ragged masked figures in dark against orange sunset sky, a glint of light on an arrow tip, ominous. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: panel-prologue-06.png
+  runtime: panels/panel-prologue-06.webp
+  tool: gemini-web
+  attempts: 1
+  prompt: "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Close-up of Corvin Gast, tall man in old white-and-gold academy uniform dyed black, scar across his lips, mocking smile, rapier raised, dramatic low-key lighting. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: panel-prologue-04.png
+  runtime: panels/panel-prologue-04.webp
+  tool: gemini-web
+  attempts: 2
+  prompt: "Manhwa webtoon style comic panel, vertical 3:4, cinematic composition, clean line art, cel shading, vivid accent colors, modern Korean webtoon aesthetic, ochre limestone, dark green ivy, rust and brass, blue-violet sky, no speech bubbles. Four young students standing together at a ruined stone arch at sunset: all four wear the same charcoal-grey Lower Court school uniform with brass buttons and dark green piping (NOT leather armor, NOT plate armor): a silver-haired young man in a dark-navy doublet over the grey uniform with longsword and round shield, a deep burgundy-red-skinned horned tiefling girl with bow and rust scarf, a broad-shouldered kind tan man with a white chapel mantle with a blue wave and a mace, a small red-haired gnome in an oversized grey uniform with hemmed sleeves, round glasses and astrolabe staff; ivy, collapsed gallery, warm sunset light. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
