@@ -21,7 +21,10 @@ apps/web             ← всё
 
 ## 2. Система координат и единицы
 
-- Метры. 1,5 м = 5 фт (D4). Ось X вправо, Z «вглубь карты», Y вверх. Начало карты — угол (0, 0, 0).
+- Метры. 1,5 м = 5 фт (D4). Правая система координат three.js: Y вверх, Z «вглубь карты», X — горизонталь карты.
+  Начало карты — угол (0, 0, 0). Следствие правой системы: при взгляде вдоль +Z (камера у ворот смотрит вглубь)
+  ось +X идёт **влево** на экране; на виде сверху с +Z вверх экрана +X тоже слева. Стороны света в коде не используются;
+  ASCII-схемы карт рисуются «как в игре» (+X слева) или явно подписываются.
 - `Vec2 = { x: number; z: number }`, `Vec3 = { x: number; y: number; z: number }`.
 - Направление `facing` — радианы вокруг Y, 0 = +Z.
 - Время в бою — раунды и ходы. Вне боя исследование идёт в реальном времени (см. §5.3).
@@ -223,6 +226,10 @@ interface CompiledMap { def: MapDef; height: Float32Array; walkable: Uint8Array;
 ## 7. Рендер и скин (`@luprodo/render-core`)
 
 ```ts
+// Ruling (B2): render-core не зависит от ui, поэтому SkinModule обобщён: SkinModule<TUi> с ui?: Partial<TUi>;
+// UiLayoutId дублируется в render-core тем же объединением. camera.zoom(d>0) — ближе; rotate(deg>0) — вид поворачивается
+// вправо на экране; pick/worldToScreen — CSS-пиксели относительно контейнера. OverlayHints (reachLength, cover, highGround)
+// берутся из vm.hoverInfo() до тех пор, пока A7 не внесёт их в OverlayState.
 interface SkinModule {
   id: 's1-painted-iso' | 's2-stylized-3d' | 's3-manhwa' | 's4-pixel-3d' | 's5-tabletop';
   title: LocKey; theme: { cssUrl: string; layout: UiLayoutId; fonts?: string[] };
