@@ -83,6 +83,8 @@ export interface Creature {
   inventory: string[];
   life: { state: LifeState; deathSaves: { s: number; f: number } };
   concentration?: { actionId: ActionId; statusIds: string[] };
+  /** Временные действия от эффекта `grantAction` (A2): истекают по `duration` в `tickStatuses`. */
+  grantedActions?: GrantedAction[];
   reactionPolicy: Record<ReactionId, ReactionPolicy>;
   /** Ключи ассетов; скин сам решает, что показать. */
   portrait?: string;
@@ -101,6 +103,17 @@ export type InstanceDuration =
   | 'permanent'
   | 'concentration'
   | { untilRest: 'short' | 'long' };
+
+/** Действие, выданное эффектом `grantAction` на время (вместо «статуса-открывашки»). */
+export interface GrantedAction {
+  id: string;
+  action: ActionId;
+  /** Кто выдал (часы длительности `rounds`, как у статусов). */
+  sourceId: EntityId;
+  duration: InstanceDuration;
+  /** Сколько раз ещё можно использовать; нет — без ограничения. */
+  uses?: number;
+}
 
 export interface StatusInstance {
   /** Id экземпляра (уникален в состоянии). */

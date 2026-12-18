@@ -4,10 +4,24 @@
  */
 
 export { type EvalContext, type EvalEvent, evaluateCondition } from './conditions/evaluate';
+export {
+  activeStatusIds,
+  distanceBetween,
+  hasActiveStatus,
+  type Relation,
+  relationOf,
+  SIZE_ORDER,
+} from './conditions/predicates';
 export { emptyContentBundle } from './contentBundle';
+export type { EffectContext, EffectHooks, PipelineHandler } from './effects/context';
+export { executeEffect, executeEffects } from './effects/execute';
+export { rollDamage } from './effects/handlers/damage';
+export { applyDamage, applyHealing, type DamageInstance, isCharacter, resistanceOf } from './effects/life';
+export { emit } from './events/emit';
 export { isGameState } from './guards';
 export { DEFAULT_HOUSE_RULES } from './houseRules';
 export { ABILITIES, abilityMod, proficiencyBonus, SKILL_ABILITY, toMeters } from './math/abilities';
+export { DC_TIERS, type DcContext, evaluateDc } from './math/dc';
 export { evaluateValue, hasDice, type ValueContext } from './math/values';
 export {
   type ActiveModifier,
@@ -20,7 +34,7 @@ export { type RollInfo, selectorMatches } from './modifiers/select';
 export { type HitChanceOptions, queries } from './queries';
 export { averageDice, type DiceTerm, diceDistribution, parseDice, rollDice, rollDie } from './rng/dice';
 export { createRng, nextU32 } from './rng/sfc32';
-export { type AttackSpec, type D20TestParams, d20Test } from './rolls/d20';
+export { type AttackSpec, attackInfoOf, type D20TestParams, d20Test } from './rolls/d20';
 export { inArea } from './spatial/aoe';
 export { CLIMB_COST_FACTOR, compileMap, isDifficultTerrain } from './spatial/compileMap';
 export { COVER_HALF_HEIGHT, COVER_HALF_WIDTH, type CoverDegree, coverBetween } from './spatial/cover';
@@ -35,6 +49,23 @@ export {
   type PathResult,
   pathCost,
 } from './spatial/nav';
+export {
+  type ApplyStatusOptions,
+  applyStatus,
+  removeStatuses,
+  removeStatusInstance,
+  runStatusTriggers,
+} from './statuses/apply';
+export {
+  CONCENTRATION_DC_MAX,
+  CONCENTRATION_DC_MIN,
+  concentrationCheck,
+  concentrationDc,
+  endConcentration,
+  startConcentration,
+} from './statuses/concentration';
+export { durationExpires, type ResolvedDuration, resolveDuration } from './statuses/duration';
+export { endStatusesOnEvent, type TickAt, tickStatuses } from './statuses/tick';
 export type * from './types/commands';
 export type * from './types/content';
 export type * from './types/core';

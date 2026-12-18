@@ -6,7 +6,7 @@ import { abilityScore } from '../queries/abilities';
 import { characterLevel, creaturePb, requireCreature, spellcastingAbility } from '../queries/creature';
 import { averageDice, rollDice } from '../rng/dice';
 import type { ContentBundle } from '../types/content';
-import type { Ability, EntityId, Subject, ValueExpr } from '../types/core';
+import type { Ability, EntityId, ResourceId, Subject, ValueExpr } from '../types/core';
 import type { GameState, RngState } from '../types/state';
 import { abilityMod } from './abilities';
 
@@ -78,19 +78,7 @@ export function evaluateValue(expr: ValueExpr, ctx: ValueContext, rng?: RngState
     const classId = expr.level.class;
     return c.classes.find((cl) => cl.classId === classId)?.level ?? 0;
   }
-  if ('table' in expr) {
-    let at: number;
-    if (expr.by === 'slotLevel') at = ctx.slotLevel ?? 0;
-    else {
-      const c = requireCreature(ctx.state, subject(ctx, 'self'));
-      if (expr.by === 'characterLevel') at = characterLevel(c);
-      else {
-        const classId = expr.by.classLevel;
-        at = c.classes.find((cl) => cl.classId === classId)?.level ?? 0;
-      }
-    }
-    return asNumber(tableValue(ctx, expr.table, at), rng);
-  }
+  if ('table' in expr) return asNumber(tableEntry(expr, ctx), rng);
   if ('weaponDamage' in expr) {
     const d = ctx.weaponDice?.[expr.weaponDamage];
     if (d === undefined) throw new Error(`rules.value.noWeapon: ${expr.weaponDamage}`);
@@ -101,10 +89,29 @@ export function evaluateValue(expr: ValueExpr, ctx: ValueContext, rng?: RngState
   if ('half' in expr) return Math.floor(evaluateValue(expr.half, ctx, rng) / 2);
   if ('max' in expr) return Math.max(...expr.max.map((e) => evaluateValue(e, ctx, rng)));
   if ('min' in expr) return Math.min(...expr.min.map((e) => evaluateValue(e, ctx, rng)));
-  const res = ctx.content.resources[expr.resourceDie];
-  const die = res?.die;
-  if (die === undefined) throw new Error(`rules.value.noResourceDie: ${expr.resourceDie}`);
-  if (typeof die === 'string') return dice(die, rng);
+  return asNumber(resourceDieEntry(expr.resourceDie, ctx), rng);
+}
+
+/** Значение `{ table }` по уровню (число или выражение костей), без броска. */
+export function tableEntry(expr: Extract<ValueExpr, { table: unknown }>, ctx: ValueContext): number | string {
+  let at: number;
+  if (expr.by === 'slotLevel') at = ctx.slotLevel ?? 0;
+  else {
+    const c = requireCreature(ctx.state, subject(ctx, 'self'));
+    if (expr.by === 'characterLevel') at = characterLevel(c);
+    else {
+      const classId = expr.by.classLevel;
+      at = c.classes.find((cl) => cl.classId === classId)?.level ?? 0;
+    }
+  }
+  return tableValue(ctx, expr.table, at);
+}
+
+/** Кость ресурса (`{ resourceDie }`): строка костей или ступень таблицы по уровню персонажа, без броска. */
+export function resourceDieEntry(res: ResourceId, ctx: ValueContext): number | string {
+  const die = ctx.content.resources[res]?.die;
+  if (die === undefined) throw new Error(`rules.value.noResourceDie: ${res}`);
+  if (typeof die === 'string') return die;
   const c = requireCreature(ctx.state, subject(ctx, 'self'));
-  return asNumber(tableValue(ctx, die.table, characterLevel(c)), rng);
+  return tableValue(ctx, die.table, characterLevel(c));
 }

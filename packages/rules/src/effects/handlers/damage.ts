@@ -1,0 +1,110 @@
+/**
+ * `damage`: бросок урона (крит — кости дважды, модификаторы один раз) → `applyDamage`.
+ *
+ * Разбор на части (`DamagePart`): `{dice}`, `{weaponDamage}`, `{resourceDie}`, `{table}` с костями и слагаемые `{sum}`
+ * дают кости с бросками; числа и прочие выражения складываются в `bonus` первой части. Кости внутри
+ * `{mul|half|max|min}` бросаются, но на крите не удваиваются. Бонусы урона атакующего (`damageBonus`) добавляет
+ * конвейер атаки (A4).
+ */
+import { evaluateValue, resourceDieEntry, tableEntry, type ValueContext } from '../../math/values';
+import { parseDice, rollDie } from '../../rng/dice';
+import type { ContentBundle, Effect } from '../../types/content';
+import type { DamageType, ValueExpr } from '../../types/core';
+import type { DamagePart, GameEvent } from '../../types/events';
+import type { GameState, RngState } from '../../types/state';
+import { type EffectContext, subjectOf, valueContext } from '../context';
+import { applyDamage } from '../life';
+
+interface Rolled {
+  dice: { dice: string; rolls: number[]; total: number }[];
+  bonus: number;
+}
+
+/** Бросает кости выражения (на крите — каждую группу дважды); константы — в `bonus`, без удвоения. */
+function rollDiceExpr(expr: string, rng: RngState, crit: boolean, acc: Rolled): void {
+  const rolls: number[] = [];
+  const shown: string[] = [];
+  let total = 0;
+  for (const t of parseDice(expr)) {
+    acc.bonus += t.bonus;
+    if (t.count === 0) continue;
+    const count = Math.abs(t.count) * (crit ? 2 : 1);
+    const sign = t.count < 0 ? -1 : 1;
+    shown.push(`${sign < 0 ? '-' : shown.length > 0 ? '+' : ''}${count}d${t.sides}`);
+    for (let i = 0; i < count; i++) {
+      const r = rollDie(rng, t.sides);
+      rolls.push(r);
+      total += sign * r;
+    }
+  }
+  if (rolls.length > 0) acc.dice.push({ dice: shown.join(''), rolls, total });
+}
+
+function collect(expr: ValueExpr, vctx: ValueContext, rng: RngState, crit: boolean, acc: Rolled): void {
+  if (typeof expr === 'number') {
+    acc.bonus += expr;
+    return;
+  }
+  /** Значение таблицы или кости ресурса: число — в бонус, строка — кости. */
+  const entry = (v: number | string) => {
+    if (typeof v === 'number') acc.bonus += v;
+    else rollDiceExpr(v, rng, crit, acc);
+  };
+  if ('dice' in expr) rollDiceExpr(expr.dice, rng, crit, acc);
+  else if ('weaponDamage' in expr) {
+    const d = vctx.weaponDice?.[expr.weaponDamage];
+    if (d === undefined) throw new Error(`rules.value.noWeapon: ${expr.weaponDamage}`);
+    rollDiceExpr(d, rng, crit, acc);
+  } else if ('resourceDie' in expr) entry(resourceDieEntry(expr.resourceDie, vctx));
+  else if ('table' in expr) entry(tableEntry(expr, vctx));
+  else if ('sum' in expr) for (const e of expr.sum) collect(e, vctx, rng, crit, acc);
+  else acc.bonus += evaluateValue(expr, vctx, rng);
+}
+
+/** Бросок суммы урона. МУТИРУЕТ `rng`. Итог не меньше 0. */
+export function rollDamage(
+  expr: ValueExpr,
+  vctx: ValueContext,
+  rng: RngState,
+  crit: boolean,
+  type: DamageType,
+): { total: number; parts: DamagePart[] } {
+  const acc: Rolled = { dice: [], bonus: 0 };
+  collect(expr, vctx, rng, crit, acc);
+  const parts: DamagePart[] = acc.dice.map((d, i) => ({
+    dice: d.dice,
+    rolls: d.rolls,
+    bonus: i === 0 ? acc.bonus : 0,
+    type,
+  }));
+  if (parts.length === 0) parts.push({ dice: '', rolls: [], bonus: acc.bonus, type });
+  const total = acc.dice.reduce((s, d) => s + d.total, acc.bonus);
+  return { total: Math.max(0, total), parts };
+}
+
+export function damageEffect(
+  draft: GameState,
+  effect: Extract<Effect, { e: 'damage' }>,
+  ctx: EffectContext,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  const target = subjectOf(ctx, effect.to, 'target');
+  if (draft.entities[target]?.life.state === 'dead') return;
+  let type: DamageType;
+  if (effect.type === 'weapon') {
+    if (!ctx.weaponDamageType) throw new Error('rules.error.noWeaponDamageType');
+    type = ctx.weaponDamageType;
+  } else type = effect.type;
+  const crit = ctx.crit === true && effect.crit !== 'none';
+  const rolled = rollDamage(effect.amount, valueContext(draft, content, ctx), draft.rng, crit, type);
+  const source = ctx.roles.source ?? ctx.roles.self;
+  applyDamage(
+    draft,
+    target,
+    { amount: rolled.total, type, crit, parts: rolled.parts, ...(source !== undefined ? { source } : {}) },
+    content,
+    out,
+    ctx.event,
+  );
+}

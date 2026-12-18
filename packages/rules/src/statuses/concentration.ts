@@ -1,0 +1,74 @@
+/**
+ * Концентрация (`02_combat.md` §9, документ 11 §10): одна на существо; новое заклинание с концентрацией
+ * прерывает текущее; урон → спасбросок Телосложения Сл max(10, ⌊урон/2⌋), не больше 30 (2024);
+ * недееспособность или 0 хитов — конец. Конец снимает все статусы, которые держит концентрация.
+ */
+import { emit } from '../events/emit';
+import { d20Test } from '../rolls/d20';
+import type { ContentBundle } from '../types/content';
+import type { ActionId, EntityId } from '../types/core';
+import type { GameEvent } from '../types/events';
+import type { GameState } from '../types/state';
+import { removeStatusInstance } from './apply';
+
+export const CONCENTRATION_DC_MIN = 10;
+export const CONCENTRATION_DC_MAX = 30;
+
+export function concentrationDc(damage: number): number {
+  return Math.min(CONCENTRATION_DC_MAX, Math.max(CONCENTRATION_DC_MIN, Math.floor(damage / 2)));
+}
+
+/** Начинает концентрацию на `actionId`; прежняя концентрация заканчивается. Пишет `concentration{op:'start'}`. */
+export function startConcentration(
+  draft: GameState,
+  who: EntityId,
+  actionId: ActionId,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  const c = draft.entities[who];
+  if (!c) throw new Error(`rules.error.noEntity: ${who}`);
+  endConcentration(draft, who, content, out);
+  c.concentration = { actionId, statusIds: [] };
+  emit(draft, out, { t: 'concentration', who, op: 'start', actionId });
+}
+
+/**
+ * Заканчивает концентрацию: `concentration{op:'end'}`, затем снимает статусы из `statusIds`
+ * (и любые экземпляры с `concentrationOf === who`). Без концентрации — ничего.
+ */
+export function endConcentration(draft: GameState, who: EntityId, content: ContentBundle, out: GameEvent[]): void {
+  const c = draft.entities[who];
+  const conc = c?.concentration;
+  if (!c || !conc) return;
+  delete c.concentration;
+  emit(draft, out, { t: 'concentration', who, op: 'end', actionId: conc.actionId });
+  const entities = Object.values(draft.entities);
+  for (const id of conc.statusIds) {
+    const owner = entities.find((e) => e.statuses.some((s) => s.id === id));
+    if (owner) removeStatusInstance(draft, owner.id, id, content, out);
+  }
+  for (const e of entities) {
+    for (const s of e.statuses.filter((x) => x.concentrationOf === who)) {
+      removeStatusInstance(draft, e.id, s.id, content, out);
+    }
+  }
+}
+
+/** Спасбросок концентрации после урона `damage`. Провал (`failure`/`critFailure`) — конец концентрации. */
+export function concentrationCheck(
+  draft: GameState,
+  who: EntityId,
+  damage: number,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  if (!draft.entities[who]?.concentration) return;
+  const roll = d20Test(
+    draft,
+    { kind: 'concentration', who, target: { kind: 'DC', value: concentrationDc(damage) } },
+    content,
+  );
+  emit(draft, out, { t: 'roll', roll });
+  if (roll.outcome === 'failure' || roll.outcome === 'critFailure') endConcentration(draft, who, content, out);
+}

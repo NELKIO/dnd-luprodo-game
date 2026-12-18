@@ -5,6 +5,7 @@
  * слагаемые (характеристика, БМ, `rollBonus`, ситуативные) → сравнение с КД/Сл → криты (только атака;
  * спасбросок от смерти: 20/1; проверки — по `houseRules.nat20AutoSuccessChecks`). `autoResult` побеждает итог.
  */
+import type { EvalEvent } from '../conditions/evaluate';
 import { abilityMod, SKILL_ABILITY } from '../math/abilities';
 import { evaluateValue, hasDice } from '../math/values';
 import { type ActiveModifier, collectModifiers, levelFactor } from '../modifiers/collect';
@@ -49,6 +50,11 @@ export interface D20TestParams {
   /** Источники преимущества/помехи, посчитанные вызывающим (Prone по дистанции, Vex, Help). */
   advantage?: boolean;
   disadvantage?: boolean;
+  /**
+   * Данные события для `when` модификаторов обеих сторон (действие, ячейка…). Данные атаки (`range`, `via`)
+   * ядро добавляет само из `attack.kind`; явное `event.attack` их переопределяет.
+   */
+  event?: EvalEvent;
   id?: string;
 }
 
@@ -83,6 +89,13 @@ function weaponFor(state: GameState, c: Creature, spec: AttackSpec, content: Con
   return undefined;
 }
 
+/** Дальность и способ атаки по её виду — для `RollSelector` и предиката `{ p: 'attack' }`. */
+export function attackInfoOf(kind: AttackKind): NonNullable<RollInfo['attack']> {
+  const range = kind === 'meleeWeapon' || kind === 'meleeSpell' || kind === 'unarmed' ? 'melee' : 'ranged';
+  const via = kind === 'meleeSpell' || kind === 'rangedSpell' ? 'spell' : kind === 'unarmed' ? 'unarmed' : 'weapon';
+  return { range, via };
+}
+
 function hasProficiencyMod(mods: readonly ActiveModifier[], keys: string[]): boolean {
   return mods.some((a) => a.mod.m === 'proficiency' && a.mod.in.some((k) => keys.includes(k)));
 }
@@ -95,11 +108,8 @@ function attackParts(
   mods: readonly ActiveModifier[],
   score: (a: Ability) => number,
 ): { ability: Ability; proficient: boolean; info: NonNullable<RollInfo['attack']> } {
-  const spell = spec.kind === 'meleeSpell' || spec.kind === 'rangedSpell';
-  const range =
-    spec.kind === 'meleeWeapon' || spec.kind === 'meleeSpell' || spec.kind === 'unarmed' ? 'melee' : 'ranged';
-  const via = spell ? 'spell' : spec.kind === 'unarmed' ? 'unarmed' : 'weapon';
-  if (spell) {
+  const { range, via } = attackInfoOf(spec.kind);
+  if (via === 'spell') {
     const ability = spec.ability ?? spellcastingAbility(c, content, spec.classId);
     if (!ability) throw new Error(`rules.error.noSpellcasting: ${c.id}`);
     return { ability, proficient: true, info: { range, via } };
@@ -152,10 +162,17 @@ function selectorOf(a: ActiveModifier): RollSelector | undefined {
 
 export function prepareD20(state: GameState, p: D20TestParams, content: ContentBundle): PreparedD20 {
   const c = requireCreature(state, p.who);
-  const own = collectModifiers(state, p.who, content, p.against !== undefined ? { roles: { target: p.against } } : {});
+  const event: EvalEvent = {
+    ...(p.kind === 'attack' && p.attack ? { attack: attackInfoOf(p.attack.kind) } : {}),
+    ...p.event,
+  };
+  const own = collectModifiers(state, p.who, content, {
+    ...(p.against !== undefined ? { roles: { target: p.against } } : {}),
+    event,
+  });
   const theirs =
     p.kind === 'attack' && p.against !== undefined
-      ? collectModifiers(state, p.against, content, { roles: { attacker: p.who } })
+      ? collectModifiers(state, p.against, content, { roles: { attacker: p.who }, event })
       : [];
   const score = (a: Ability) => effectiveScore(c, own, a);
   const pb = creaturePb(c, content);

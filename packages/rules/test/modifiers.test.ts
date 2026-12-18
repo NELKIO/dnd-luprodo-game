@@ -93,7 +93,7 @@ describe('collectModifiers (ModifierIndex)', () => {
   });
 });
 
-describe('evaluateCondition (заглушка A1, заменяется в A2)', () => {
+describe('evaluateCondition (подробно — conditions.test.ts)', () => {
   it('пустое `all` истинно', () => {
     const content = makeContent();
     const state = makeState([makeCreature('hero')]);

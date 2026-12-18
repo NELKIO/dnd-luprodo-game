@@ -1,0 +1,197 @@
+/**
+ * Урон, лечение и 0 хитов (`02_combat.md` §7–§8).
+ *
+ * Урон: (1) бонусы уже в сумме → (2) сопротивление (½ вниз) → (3) уязвимость (×2); иммунитет — 0; несколько
+ * сопротивлений одного типа — одно. Затем временные хиты, затем хиты.
+ * 0 хитов: персонаж (фракция отряда или шаблон `kind: 'character'`) — `downed` + Unconscious; иначе — смерть.
+ * Массивный урон (остаток ≥ максимума хитов) — смерть сразу. Урон в `downed`/`stable` — провал спасброска
+ * от смерти (крит — два), урон ≥ максимума — смерть; `stable` снова становится `downed`.
+ * Unconscious от 0 хитов помечается `params.zeroHp`; лечение снимает его, а Prone остаётся (SRD: «остаётся лежать»).
+ */
+
+import type { EvalEvent } from '../conditions/evaluate';
+import { activeStatusIds } from '../conditions/predicates';
+import { emit } from '../events/emit';
+import { collectModifiers } from '../modifiers/collect';
+import { requireCreature, templateOf } from '../queries/creature';
+import { applyStatus, removeStatusInstance } from '../statuses/apply';
+import { concentrationCheck, endConcentration } from '../statuses/concentration';
+import { endStatusesOnEvent } from '../statuses/tick';
+import type { ContentBundle } from '../types/content';
+import type { DamageType, EntityId } from '../types/core';
+import type { DamagePart, GameEvent } from '../types/events';
+import type { Creature, GameState } from '../types/state';
+
+export interface DamageInstance {
+  /** Сумма до сопротивлений (отрицательная — 0). */
+  amount: number;
+  type: DamageType;
+  crit: boolean;
+  parts: DamagePart[];
+  source?: EntityId;
+}
+
+/** Персонаж (не умирает сразу на 0 хитов): член отряда или шаблон персонажа. */
+export function isCharacter(c: Creature, content: ContentBundle): boolean {
+  return c.faction === 'party' || templateOf(c, content)?.kind === 'character';
+}
+
+function setLife(draft: GameState, c: Creature, state: Creature['life']['state'], out: GameEvent[]): void {
+  if (c.life.state === state) return;
+  c.life.state = state;
+  emit(draft, out, { t: 'life', who: c.id, state });
+}
+
+function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEvent[]): void {
+  setLife(draft, c, 'dead', out);
+  endConcentration(draft, c.id, content, out);
+}
+
+function dropToZero(draft: GameState, c: Creature, overflow: number, content: ContentBundle, out: GameEvent[]): void {
+  if (!isCharacter(c, content) || overflow >= c.hp.max) {
+    die(draft, c, content, out);
+    return;
+  }
+  c.life.deathSaves = { s: 0, f: 0 };
+  setLife(draft, c, 'downed', out);
+  if (content.statuses.unconscious) {
+    applyStatus(draft, c.id, 'unconscious', { sourceId: c.id, params: { zeroHp: true } }, content, out);
+  }
+  endConcentration(draft, c.id, content, out);
+}
+
+function damageAtZero(
+  draft: GameState,
+  c: Creature,
+  damage: number,
+  crit: boolean,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  if (damage >= c.hp.max) {
+    die(draft, c, content, out);
+    return;
+  }
+  c.life.deathSaves.f = Math.min(3, c.life.deathSaves.f + (crit ? 2 : 1));
+  if (c.life.deathSaves.f >= 3) die(draft, c, content, out);
+  else setLife(draft, c, 'downed', out);
+}
+
+/** Степень сопротивления цели типу урона (модификаторы `resistance`). */
+export function resistanceOf(
+  draft: GameState,
+  target: EntityId,
+  type: DamageType,
+  content: ContentBundle,
+  source?: EntityId,
+  event?: EvalEvent,
+): { immune: boolean; resist: boolean; vulnerable: boolean } {
+  const mods = collectModifiers(draft, target, content, {
+    ...(source !== undefined ? { roles: { attacker: source, source } } : {}),
+    event: { ...event, damageTypes: [type] },
+  });
+  const r = { immune: false, resist: false, vulnerable: false };
+  for (const { mod } of mods) {
+    if (mod.m !== 'resistance' || (mod.types !== 'all' && !mod.types.includes(type))) continue;
+    if (mod.level === 'immune') r.immune = true;
+    else if (mod.level === 'resist') r.resist = true;
+    else r.vulnerable = true;
+  }
+  return r;
+}
+
+/**
+ * Наносит уже брошенный урон (A4: урон заклинания по области бросается один раз). МУТИРУЕТ `draft`.
+ * Пишет `damage` (итог после сопротивлений), `life`, проверку концентрации; снимает статусы `endsOn damageTaken`.
+ * Возвращает итоговый урон.
+ */
+export function applyDamage(
+  draft: GameState,
+  target: EntityId,
+  dmg: DamageInstance,
+  content: ContentBundle,
+  out: GameEvent[],
+  event?: EvalEvent,
+): number {
+  const c = requireCreature(draft, target);
+  if (c.life.state === 'dead') return 0;
+  const r = resistanceOf(draft, target, dmg.type, content, dmg.source, event);
+  let amount = Math.max(0, dmg.amount);
+  if (r.immune) amount = 0;
+  else {
+    if (r.resist) amount = Math.floor(amount / 2);
+    if (r.vulnerable) amount *= 2;
+  }
+  const resisted = r.immune
+    ? 'immune'
+    : r.resist && !r.vulnerable
+      ? 'resist'
+      : r.vulnerable && !r.resist
+        ? 'vulnerable'
+        : undefined;
+  emit(draft, out, {
+    t: 'damage',
+    target,
+    ...(dmg.source !== undefined ? { source: dmg.source } : {}),
+    amount,
+    type: dmg.type,
+    crit: dmg.crit,
+    parts: dmg.parts,
+    ...(resisted ? { resisted } : {}),
+  });
+  if (amount <= 0) return 0;
+
+  const absorbed = Math.min(c.hp.temp, amount);
+  c.hp.temp -= absorbed;
+  const rest = amount - absorbed;
+  if (rest > 0) {
+    if (c.hp.current <= 0) damageAtZero(draft, c, rest, dmg.crit, content, out);
+    else {
+      const overflow = rest - c.hp.current;
+      c.hp.current = Math.max(0, c.hp.current - rest);
+      if (c.hp.current === 0) dropToZero(draft, c, overflow, content, out);
+    }
+  }
+  endStatusesOnEvent(
+    draft,
+    target,
+    'damageTaken',
+    {
+      ...(dmg.source !== undefined ? { roles: { attacker: dmg.source } } : {}),
+      event: { ...event, damageTypes: [dmg.type] },
+    },
+    content,
+    out,
+  );
+  if (c.hp.current > 0) concentrationCheck(draft, target, amount, content, out);
+  return amount;
+}
+
+/** Лечение (не выше максимума). Мёртвых не лечит. С 0 хитов поднимает: `alive`, Unconscious снят, Prone остаётся. */
+export function applyHealing(
+  draft: GameState,
+  target: EntityId,
+  amount: number,
+  content: ContentBundle,
+  out: GameEvent[],
+): number {
+  const c = requireCreature(draft, target);
+  if (c.life.state === 'dead') return 0;
+  const healed = Math.min(c.hp.max - c.hp.current, Math.max(0, amount));
+  if (healed <= 0) return 0;
+  const wasDown = c.hp.current <= 0;
+  c.hp.current += healed;
+  emit(draft, out, { t: 'healed', target, amount: healed });
+  if (wasDown) {
+    c.life.deathSaves = { s: 0, f: 0 };
+    setLife(draft, c, 'alive', out);
+    let woke = false;
+    for (const s of c.statuses.filter((x) => x.statusId === 'unconscious' && x.params?.zeroHp === true)) {
+      woke = removeStatusInstance(draft, target, s.id, content, out) || woke;
+    }
+    if (woke && content.statuses.prone && !activeStatusIds(c, content).has('prone')) {
+      applyStatus(draft, target, 'prone', { sourceId: target }, content, out);
+    }
+  }
+  return healed;
+}

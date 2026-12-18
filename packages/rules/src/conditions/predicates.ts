@@ -1,0 +1,424 @@
+/**
+ * Предикаты условий (документ 11 §4): вычисление и коды причин отказа (`rules.reason.<code>`).
+ *
+ * Соглашения:
+ * - Субъект не привязан в `roles` или существа нет — результат «неизвестно» (`noSubject`): условие не выполняется
+ *   ни прямо, ни под `not` (модификатор, который нельзя проверить, не действует).
+ * - Предикаты события (`attack`, `outcome`, `rollHad`, `damageType`, `action`) без `ctx.event` — тоже «неизвестно»
+ *   (`noEvent`); если событие есть, а нужного поля нет — просто ложь (сохранение — не атака).
+ * - Дистанция — между центрами существ (`pos`, 3D), в метрах, граница включительна.
+ * - Модификаторы внутри предикатов (`hasTag`, `canSee`, `canReact`) берутся без `when`
+ *   (`collectModifiers({ unconditionalOnly })`), чтобы условие о себе не зациклилось.
+ */
+import { toMeters } from '../math/abilities';
+import { evaluateValue } from '../math/values';
+import { collectModifiers } from '../modifiers/collect';
+import { equippedItem, equippedItems, templateOf } from '../queries/creature';
+import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
+import type { Distance, EntityId, Size, Subject, WeaponFilter } from '../types/core';
+import type { Creature, EquipSlot, GameState } from '../types/state';
+import type { EvalContext } from './evaluate';
+
+/** Допуск сравнения дистанций (м). */
+const EPS = 1e-6;
+
+export const SIZE_ORDER: readonly Size[] = ['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan'];
+
+/** Результат предиката: значение или «неизвестно» с причиной. */
+export type PredicateValue = { value: boolean } | { unknown: Reason };
+
+// ─── Помощники (экспортируются для статусов и эффектов) ─────────────────────
+
+/** Активные статусы существа: свои экземпляры + замыкание по `implies` (Paralyzed → incapacitated). */
+export function activeStatusIds(c: Creature, content: ContentBundle): Set<string> {
+  const out = new Set<string>();
+  const visit = (id: string) => {
+    if (out.has(id)) return;
+    out.add(id);
+    for (const implied of content.statuses[id]?.implies ?? []) visit(implied);
+  };
+  for (const inst of c.statuses) visit(inst.statusId);
+  return out;
+}
+
+/** Есть ли у существа активный статус `id` или статус из группы `{ group }`. */
+export function hasActiveStatus(c: Creature, content: ContentBundle, status: string | { group: string }): boolean {
+  const active = activeStatusIds(c, content);
+  if (typeof status === 'string') return active.has(status);
+  for (const id of active) if (content.statuses[id]?.groups?.includes(status.group)) return true;
+  return false;
+}
+
+/** Расстояние между центрами существ, м. */
+export function distanceBetween(a: Creature, b: Creature): number {
+  return Math.hypot(a.pos.x - b.pos.x, a.pos.y - b.pos.y, a.pos.z - b.pos.z);
+}
+
+export type Relation = 'self' | 'ally' | 'enemy' | 'neutral';
+
+/** Отношение `b` к `a`: та же фракция — союзник, нейтральная сторона — нейтрал, иначе враг. */
+export function relationOf(a: Creature, b: Creature): Relation {
+  if (a.id === b.id) return 'self';
+  if (a.faction === b.faction) return 'ally';
+  if (a.faction === 'neutral' || b.faction === 'neutral') return 'neutral';
+  return 'enemy';
+}
+
+function weaponMatches(w: WeaponInfo, f: WeaponFilter): boolean {
+  return (
+    (f.category === undefined || f.category.includes(w.category)) &&
+    (f.range === undefined || f.range === w.range) &&
+    (f.properties === undefined || f.properties.every((p) => w.properties.includes(p))) &&
+    (f.kinds === undefined || f.kinds.includes(w.kind))
+  );
+}
+
+/** Дальность чувств: шаблон + безусловные модификаторы `sense` (берётся наибольшая), м. */
+function senseRange(state: GameState, c: Creature, content: ContentBundle, sense: string): number {
+  let best = 0;
+  for (const s of templateOf(c, content)?.senses ?? []) if (s.sense === sense) best = Math.max(best, toMeters(s.range));
+  for (const { mod } of collectModifiers(state, c.id, content, { unconditionalOnly: true })) {
+    if (mod.m === 'sense' && mod.sense === sense) best = Math.max(best, toMeters(mod.range));
+  }
+  return best;
+}
+
+// ─── Вычисление ─────────────────────────────────────────────────────────────
+
+function noSubject(who: Subject): PredicateValue {
+  return { unknown: { code: 'noSubject', who } };
+}
+
+const NO_EVENT: PredicateValue = { unknown: { code: 'noEvent' } };
+
+function creatureOf(ctx: EvalContext, s: Subject): Creature | undefined {
+  const id: EntityId | undefined = ctx.roles[s];
+  return id === undefined ? undefined : ctx.state.entities[id];
+}
+
+const yes = (value: boolean): PredicateValue => ({ value });
+
+const HAND_SLOTS: Record<'main' | 'off' | 'any', EquipSlot[]> = {
+  main: ['mainHand'],
+  off: ['offHand'],
+  any: ['mainHand', 'offHand', 'ranged'],
+};
+
+function within(a: Creature, b: Creature, d: Distance): boolean {
+  return distanceBetween(a, b) <= toMeters(d) + EPS;
+}
+
+export function testPredicate(p: Predicate, ctx: EvalContext): PredicateValue {
+  const { content } = ctx;
+  switch (p.p) {
+    case 'hasStatus':
+    case 'hasCondition':
+    case 'hasFeature':
+    case 'hasTag':
+    case 'creatureType':
+    case 'size':
+    case 'hp':
+    case 'wielding':
+    case 'armor':
+    case 'resource':
+    case 'canReact':
+    case 'isConcentrating':
+    case 'inCombat':
+    case 'isOwnTurn':
+    case 'inHazard':
+    case 'allyAdjacentTo':
+    case 'canSee': {
+      const c = creatureOf(ctx, p.who);
+      if (!c) return noSubject(p.who);
+      return testCreature(p, c, ctx);
+    }
+    case 'relation': {
+      const a = creatureOf(ctx, p.a);
+      const b = creatureOf(ctx, p.b);
+      if (!a) return noSubject(p.a);
+      if (!b) return noSubject(p.b);
+      return yes(relationOf(a, b) === p.is);
+    }
+    case 'distance': {
+      const a = creatureOf(ctx, p.a);
+      const b = creatureOf(ctx, p.b);
+      if (!a) return noSubject(p.a);
+      if (!b) return noSubject(p.b);
+      const near = within(a, b, p.d);
+      return yes(p.cmp === '<=' ? near : !near);
+    }
+    case 'attack': {
+      if (!ctx.event) return NO_EVENT;
+      const a = ctx.event.attack;
+      return yes(
+        a !== undefined && (p.kind === undefined || p.kind === a.range) && (p.via === undefined || p.via === a.via),
+      );
+    }
+    case 'outcome': {
+      if (!ctx.event) return NO_EVENT;
+      const o = ctx.event.outcome;
+      return yes(p.is === 'hit' ? o === 'hit' || o === 'crit' : o === p.is);
+    }
+    case 'rollHad':
+      if (!ctx.event) return NO_EVENT;
+      return yes(ctx.event.rollMode === p.mode);
+    case 'damageType':
+      if (!ctx.event) return NO_EVENT;
+      return yes((ctx.event.damageTypes ?? []).some((t) => p.in.includes(t)));
+    case 'action': {
+      if (!ctx.event) return NO_EVENT;
+      const id = ctx.event.action;
+      if (id === undefined) return yes(false);
+      if (p.id !== undefined && p.id !== id) return yes(false);
+      const needsDef = p.tag !== undefined || p.isSpell !== undefined || p.spellLevelMin !== undefined;
+      if (!needsDef) return yes(true);
+      const def = content.actions[id];
+      if (!def) return yes(false);
+      if (p.tag !== undefined && !(def.tags as string[]).includes(p.tag)) return yes(false);
+      const isSpell = def.spell !== undefined || def.tags.includes('spell');
+      if (p.isSpell !== undefined && p.isSpell !== isSpell) return yes(false);
+      if (p.spellLevelMin !== undefined) {
+        const level = ctx.event.slotLevel ?? def.spell?.level;
+        if (level === undefined || level < p.spellLevelMin) return yes(false);
+      }
+      return yes(true);
+    }
+  }
+}
+
+type CreaturePredicate = Exclude<
+  Predicate,
+  { p: 'relation' | 'distance' | 'attack' | 'outcome' | 'rollHad' | 'damageType' | 'action' }
+>;
+
+function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): PredicateValue {
+  const { state, content } = ctx;
+  switch (p.p) {
+    case 'hasStatus':
+      return yes(hasActiveStatus(c, content, p.status));
+    case 'hasCondition':
+      return yes(activeStatusIds(c, content).has(p.condition));
+    case 'hasFeature':
+      return yes(c.features.includes(p.feature));
+    case 'hasTag': {
+      if (templateOf(c, content)?.tags?.includes(p.tag)) return yes(true);
+      const mods = collectModifiers(state, c.id, content, { unconditionalOnly: true });
+      return yes(mods.some((a) => a.mod.m === 'tag' && a.mod.tags.includes(p.tag)));
+    }
+    case 'creatureType': {
+      const type = templateOf(c, content)?.creatureType;
+      return yes(type !== undefined && p.in.includes(type));
+    }
+    case 'size': {
+      let want = SIZE_ORDER.indexOf(p.size);
+      if (p.relativeTo !== undefined) {
+        const rel = creatureOf(ctx, p.relativeTo);
+        if (!rel) return noSubject(p.relativeTo);
+        want = SIZE_ORDER.indexOf(rel.size) + want - SIZE_ORDER.indexOf('medium');
+      }
+      const have = SIZE_ORDER.indexOf(c.size);
+      return yes(p.cmp === '<=' ? have <= want : p.cmp === '>=' ? have >= want : have === want);
+    }
+    case 'hp': {
+      const v = p.value;
+      const limit =
+        typeof v === 'object' && 'percent' in v
+          ? (c.hp.max * v.percent) / 100
+          : evaluateValue(v, { state, content, roles: ctx.roles });
+      const hp = c.hp.current;
+      return yes(p.cmp === '<' ? hp < limit : p.cmp === '<=' ? hp <= limit : hp > limit);
+    }
+    case 'wielding': {
+      const needWeapon = p.weapon !== undefined || p.shield === undefined;
+      const weaponOk =
+        !needWeapon ||
+        HAND_SLOTS[p.hand ?? 'any'].some((slot) => {
+          const w = equippedItem(state, c, slot, content)?.def.weapon;
+          return w !== undefined && weaponMatches(w, p.weapon ?? {});
+        });
+      const shield = equippedItems(state, c, content).some(
+        (it) => it.def.shield !== undefined || it.def.kind === 'shield',
+      );
+      return yes(weaponOk && (p.shield === undefined || p.shield === shield));
+    }
+    case 'armor': {
+      const cat = equippedItem(state, c, 'body', content)?.def.armor?.category;
+      if (p.is === 'none') return yes(cat === undefined);
+      if (p.is === 'notHeavy') return yes(cat !== 'heavy');
+      return yes(cat === p.is);
+    }
+    case 'resource': {
+      const r = c.resources[p.res];
+      const have = r === undefined ? 0 : p.level !== undefined ? (r.byLevel?.[p.level - 1] ?? 0) : r.current;
+      return yes(have >= p.atLeast);
+    }
+    case 'canReact': {
+      if (c.life.state !== 'alive') return yes(false);
+      if (activeStatusIds(c, content).has('incapacitated')) return yes(false);
+      if (state.combat?.turn.reactionUsed[c.id]) return yes(false);
+      const mods = collectModifiers(state, c.id, content, { unconditionalOnly: true });
+      return yes(!mods.some((a) => a.mod.m === 'block' && a.mod.what === 'reactions'));
+    }
+    case 'canSee': {
+      const blind = activeStatusIds(c, content).has('blinded');
+      const blindsight = senseRange(state, c, content, 'blindsight');
+      if (p.target === undefined) return yes(!blind || blindsight > 0);
+      const t = creatureOf(ctx, p.target);
+      if (!t) return noSubject(p.target);
+      const d = distanceBetween(c, t) - EPS;
+      if (blind && blindsight < d) return yes(false);
+      if (activeStatusIds(t, content).has('invisible')) {
+        if (blindsight < d && senseRange(state, c, content, 'truesight') < d) return yes(false);
+      }
+      return yes(ctx.lineOfSight ? ctx.lineOfSight(c.id, t.id) : true);
+    }
+    case 'isConcentrating':
+      return yes(c.concentration !== undefined);
+    case 'inCombat':
+      return yes(state.combat?.order.some((o) => o.entityId === c.id) ?? false);
+    case 'isOwnTurn':
+      return yes(state.combat?.turn.actorId === c.id);
+    case 'inHazard':
+      return yes(
+        state.hazards.some((h) => {
+          const layer = content.hazards[h.hazard]?.layer;
+          if (typeof p.hazard === 'string' && h.hazard !== p.hazard) return false;
+          if (typeof p.hazard === 'object' && layer !== p.hazard.layer) return false;
+          const flat = Math.hypot(c.pos.x - h.center.x, c.pos.z - h.center.z);
+          const dy = Math.abs(c.pos.y - h.center.y);
+          return flat <= h.radius + EPS && dy <= (layer === 'cloud' ? h.radius : 1);
+        }),
+      );
+    case 'allyAdjacentTo': {
+      const self = creatureOf(ctx, 'self');
+      if (!self) return noSubject('self');
+      return yes(
+        Object.values(state.entities).some(
+          (x) =>
+            x.id !== self.id &&
+            x.id !== c.id &&
+            x.life.state !== 'dead' &&
+            relationOf(self, x) === 'ally' &&
+            within(x, c, p.within) &&
+            !(p.excludeIncapacitated && activeStatusIds(x, content).has('incapacitated')),
+        ),
+      );
+    }
+  }
+}
+
+// ─── Причины ────────────────────────────────────────────────────────────────
+
+/** Коды причин: [нарушено прямое условие, нарушено отрицание]. */
+const CODES: Record<Exclude<Predicate['p'], 'relation' | 'distance'>, [string, string]> = {
+  hasStatus: ['missingStatus', 'hasStatus'],
+  hasCondition: ['missingCondition', 'hasCondition'],
+  hasFeature: ['missingFeature', 'hasFeature'],
+  hasTag: ['missingTag', 'hasTag'],
+  creatureType: ['wrongCreatureType', 'excludedCreatureType'],
+  size: ['wrongSize', 'wrongSize'],
+  hp: ['hpOutOfRange', 'hpOutOfRange'],
+  wielding: ['notWielding', 'wielding'],
+  armor: ['wrongArmor', 'wrongArmor'],
+  attack: ['wrongAttack', 'wrongAttack'],
+  outcome: ['wrongOutcome', 'wrongOutcome'],
+  rollHad: ['wrongRollMode', 'wrongRollMode'],
+  damageType: ['wrongDamageType', 'wrongDamageType'],
+  action: ['wrongAction', 'wrongAction'],
+  resource: ['noResource', 'hasResource'],
+  canReact: ['cannotReact', 'canReact'],
+  canSee: ['cannotSee', 'canSee'],
+  isConcentrating: ['notConcentrating', 'concentrating'],
+  inCombat: ['notInCombat', 'inCombat'],
+  isOwnTurn: ['notOwnTurn', 'ownTurn'],
+  inHazard: ['notInHazard', 'inHazard'],
+  allyAdjacentTo: ['noAllyAdjacent', 'allyAdjacent'],
+};
+
+const RELATION_CODES: Record<Relation, [string, string]> = {
+  self: ['notSelf', 'isSelf'],
+  ally: ['notAlly', 'isAlly'],
+  enemy: ['notEnemy', 'isEnemy'],
+  neutral: ['notNeutral', 'isNeutral'],
+};
+
+type Params = Record<string, string | number>;
+
+function clean(params: Record<string, string | number | undefined>): Params | undefined {
+  const out: Params = {};
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) out[k] = v;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function details(p: Predicate): { who?: Subject; params?: Params } {
+  const withWho = (who: Subject, params: Record<string, string | number | undefined> = {}) => {
+    const cleaned = clean(params);
+    return cleaned ? { who, params: cleaned } : { who };
+  };
+  const only = (params: Record<string, string | number | undefined>) => {
+    const cleaned = clean(params);
+    return cleaned ? { params: cleaned } : {};
+  };
+  switch (p.p) {
+    case 'hasStatus':
+      return withWho(p.who, typeof p.status === 'string' ? { status: p.status } : { group: p.status.group });
+    case 'hasCondition':
+      return withWho(p.who, { condition: p.condition });
+    case 'hasFeature':
+      return withWho(p.who, { feature: p.feature });
+    case 'hasTag':
+      return withWho(p.who, { tag: p.tag });
+    case 'relation':
+      return withWho(p.b, { is: p.is });
+    case 'creatureType':
+      return withWho(p.who, { types: p.in.join(',') });
+    case 'size':
+      return withWho(p.who, { cmp: p.cmp, size: p.size });
+    case 'hp':
+      return withWho(p.who, {
+        cmp: p.cmp,
+        value: typeof p.value === 'number' ? p.value : undefined,
+        percent: typeof p.value === 'object' && 'percent' in p.value ? p.value.percent : undefined,
+      });
+    case 'distance':
+      return withWho(p.b, { m: toMeters(p.d) });
+    case 'wielding':
+    case 'canReact':
+    case 'isConcentrating':
+    case 'inCombat':
+    case 'isOwnTurn':
+      return withWho(p.who);
+    case 'canSee':
+      return withWho(p.who, { target: p.target });
+    case 'armor':
+      return withWho(p.who, { is: p.is });
+    case 'attack':
+      return only({ kind: p.kind, via: p.via });
+    case 'outcome':
+      return only({ is: p.is });
+    case 'rollHad':
+      return only({ mode: p.mode });
+    case 'damageType':
+      return only({ types: p.in.join(',') });
+    case 'action':
+      return only({ id: p.id, tag: p.tag, spellLevelMin: p.spellLevelMin });
+    case 'resource':
+      return withWho(p.who, { res: p.res, atLeast: p.atLeast, level: p.level });
+    case 'inHazard':
+      return withWho(p.who, {
+        hazard: typeof p.hazard === 'string' ? p.hazard : undefined,
+        layer: typeof p.hazard === 'object' ? p.hazard.layer : undefined,
+      });
+    case 'allyAdjacentTo':
+      return withWho(p.who, { m: toMeters(p.within) });
+  }
+}
+
+/** Причина отказа предиката. `positive` — требовалось истинное значение (иначе — ложное, под `not`). */
+export function predicateReason(p: Predicate, positive: boolean): Reason {
+  let codes: [string, string];
+  if (p.p === 'relation') codes = RELATION_CODES[p.is];
+  else if (p.p === 'distance') codes = p.cmp === '<=' ? ['tooFar', 'tooClose'] : ['tooClose', 'tooFar'];
+  else codes = CODES[p.p];
+  return { code: positive ? codes[0] : codes[1], ...details(p) };
+}

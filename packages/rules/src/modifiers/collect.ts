@@ -41,6 +41,11 @@ export interface CollectOptions {
   /** Дополнительные роли для `when` (`self` = владелец всегда). */
   roles?: Partial<Record<Subject, EntityId>>;
   event?: EvalEvent;
+  /**
+   * Только модификаторы без `when`, условия не вычисляются. Для предикатов (`hasTag`, `canSee`, `canReact`):
+   * иначе `when`, который сам спрашивает тот же предикат о том же существе, зациклится.
+   */
+  unconditionalOnly?: boolean;
 }
 
 function pickInstance(instances: StatusInstance[]): StatusInstance | undefined {
@@ -149,6 +154,7 @@ export function collectModifiers(
   fromFeatures(c, content, all);
   fromClasses(c, content, all);
   fromEquipment(state, c, content, all);
+  if (opts.unconditionalOnly) return all.filter((a) => a.mod.when === undefined);
   const roles = { ...opts.roles, self: who };
   return all.filter(
     (a) =>

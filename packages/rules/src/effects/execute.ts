@@ -1,0 +1,113 @@
+/**
+ * Исполнитель эффектов (документ 11 §5): закрытый union → обработчики `effects/handlers/*`.
+ * Эффекты исполняются по порядку на черновике состояния; события пишутся в `out` с `seq`.
+ * `attack`, `useAction`, `summon`, `adjustRoll` требуют конвейера действий (A4) — через `ctx.hooks`.
+ */
+import type { ContentBundle, Effect } from '../types/content';
+import type { GameEvent } from '../types/events';
+import type { GameState } from '../types/state';
+import type { EffectContext } from './context';
+import { applyStatusEffect } from './handlers/applyStatus';
+import { attackEffect } from './handlers/attack';
+import { chanceEffect } from './handlers/chance';
+import { damageEffect } from './handlers/damage';
+import { endConcentrationEffect } from './handlers/endConcentration';
+import { grantActionEffect } from './handlers/grantAction';
+import { hazardEffect } from './handlers/hazard';
+import { healEffect } from './handlers/heal';
+import { ifEffect } from './handlers/if';
+import { moveEffect } from './handlers/move';
+import { removeStatusEffect } from './handlers/removeStatus';
+import { resourceEffect } from './handlers/resource';
+import { saveEffect } from './handlers/save';
+import { setFlagEffect } from './handlers/setFlag';
+import { tempHpEffect } from './handlers/tempHp';
+
+function needsPipeline(e: Effect['e']): Error {
+  return new Error(`rules.error.effectNeedsPipeline: ${e}`);
+}
+
+export function executeEffect(
+  draft: GameState,
+  effect: Effect,
+  ctx: EffectContext,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  switch (effect.e) {
+    case 'damage':
+      damageEffect(draft, effect, ctx, content, out);
+      return;
+    case 'heal':
+      healEffect(draft, effect, ctx, content, out);
+      return;
+    case 'tempHp':
+      tempHpEffect(draft, effect, ctx, content, out);
+      return;
+    case 'applyStatus':
+      applyStatusEffect(draft, effect, ctx, content, out);
+      return;
+    case 'removeStatus':
+      removeStatusEffect(draft, effect, ctx, content, out);
+      return;
+    case 'save':
+      saveEffect(draft, effect, ctx, content, out);
+      return;
+    case 'move':
+      moveEffect(draft, effect, ctx, content, out);
+      return;
+    case 'attack':
+      attackEffect(draft, effect, ctx, content, out);
+      return;
+    case 'resource':
+      resourceEffect(draft, effect, ctx, content, out);
+      return;
+    case 'hazard':
+      hazardEffect(draft, effect, ctx, content, out);
+      return;
+    case 'grantAction':
+      grantActionEffect(draft, effect, ctx, content, out);
+      return;
+    case 'endConcentration':
+      endConcentrationEffect(draft, effect, ctx, content, out);
+      return;
+    case 'setFlag':
+      setFlagEffect(draft, effect, ctx, content, out);
+      return;
+    case 'if':
+      ifEffect(draft, effect, ctx, content, out);
+      return;
+    case 'chance':
+      chanceEffect(draft, effect, ctx, content, out);
+      return;
+    case 'useAction': {
+      const hook = ctx.hooks?.useAction;
+      if (!hook) throw needsPipeline(effect.e);
+      hook(draft, effect, ctx, content, out);
+      return;
+    }
+    case 'summon': {
+      const hook = ctx.hooks?.summon;
+      if (!hook) throw needsPipeline(effect.e);
+      hook(draft, effect, ctx, content, out);
+      return;
+    }
+    case 'adjustRoll': {
+      const hook = ctx.hooks?.adjustRoll;
+      if (!hook) throw needsPipeline(effect.e);
+      hook(draft, effect, ctx, content, out);
+      return;
+    }
+  }
+}
+
+/** Исполняет эффекты по порядку. МУТИРУЕТ `draft` (в т.ч. `rng`, `seq`), дописывает события в `out`. */
+export function executeEffects(
+  draft: GameState,
+  effects: readonly Effect[],
+  ctx: EffectContext,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  for (const effect of effects) executeEffect(draft, effect, ctx, content, out);
+}

@@ -1,0 +1,128 @@
+/**
+ * Тик статусов на границах ходов (`02_combat.md` §11.1) и окончание статусов по событиям (`endsOn`).
+ *
+ * На границе хода `actor`:
+ * - длительности всех экземпляров (у всех существ) и выданных действий: `{ rounds }` отсчитывают начала ходов
+ *   наложившего (если он в порядке инициативы и жив), иначе — носителя; `{ until }` — границы хода `whose`;
+ * - у статусов самого `actor`: триггеры `turnStart`/`turnEnd`, `endsOn { event: 'turnStart' | 'turnEnd' }`,
+ *   `endsOn { saveAt }` — спасбросок (событие `roll`), успех снимает статус.
+ * Порядок: в начале хода сначала истекают длительности, потом триггеры и спасброски; в конце хода — наоборот.
+ */
+import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
+import { emit } from '../events/emit';
+import { evaluateDc } from '../math/dc';
+import { d20Test } from '../rolls/d20';
+import type { ContentBundle, EventType } from '../types/content';
+import type { EntityId, Subject } from '../types/core';
+import type { GameEvent } from '../types/events';
+import type { GameState } from '../types/state';
+import { removeStatusInstance, runStatusTriggers } from './apply';
+import { durationExpires } from './duration';
+
+export interface TickAt {
+  phase: 'turnStart' | 'turnEnd';
+  actor: EntityId;
+}
+
+function clockOf(draft: GameState, owner: EntityId, sourceId: EntityId): EntityId {
+  if (sourceId === owner) return owner;
+  const inOrder = draft.combat?.order.some((o) => o.entityId === sourceId) ?? false;
+  const alive = draft.entities[sourceId] !== undefined && draft.entities[sourceId]?.life.state !== 'dead';
+  return inOrder && alive ? sourceId : owner;
+}
+
+function expireDurations(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
+  for (const c of Object.values(draft.entities)) {
+    for (const inst of [...c.statuses]) {
+      if (!c.statuses.includes(inst)) continue;
+      if (durationExpires(inst.duration, at.phase, at.actor, clockOf(draft, c.id, inst.sourceId))) {
+        removeStatusInstance(draft, c.id, inst.id, content, out);
+      }
+    }
+    if (c.grantedActions) {
+      c.grantedActions = c.grantedActions.filter(
+        (g) => !durationExpires(g.duration, at.phase, at.actor, clockOf(draft, c.id, g.sourceId)),
+      );
+    }
+  }
+}
+
+function ownTurnBoundary(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
+  const owner = draft.entities[at.actor];
+  if (!owner) return;
+  for (const inst of [...owner.statuses]) {
+    if (!owner.statuses.includes(inst)) continue;
+    const def = content.statuses[inst.statusId];
+    if (def) runStatusTriggers(draft, at.actor, inst, def, at.phase, content, out);
+  }
+  endStatusesOnEvent(draft, at.actor, at.phase, {}, content, out);
+
+  const when = at.phase === 'turnStart' ? 'startOfTurn' : 'endOfTurn';
+  for (const inst of [...owner.statuses]) {
+    if (!owner.statuses.includes(inst)) continue;
+    const def = content.statuses[inst.statusId];
+    for (const end of def?.endsOn ?? []) {
+      if (!('saveAt' in end) || end.saveAt !== when) continue;
+      const roles = { self: at.actor, target: at.actor, source: inst.sourceId };
+      const dc = evaluateDc(end.dc, { state: draft, content, roles });
+      const roll = d20Test(
+        draft,
+        { kind: 'save', who: at.actor, ability: end.ability, target: { kind: 'DC', value: dc } },
+        content,
+      );
+      emit(draft, out, { t: 'roll', roll });
+      if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
+        removeStatusInstance(draft, at.actor, inst.id, content, out);
+        break;
+      }
+    }
+  }
+}
+
+/** Граница хода: длительности, триггеры, `endsOn`. МУТИРУЕТ `draft` (в т.ч. `rng` для спасбросков). */
+export function tickStatuses(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
+  if (at.phase === 'turnStart') {
+    expireDurations(draft, at, content, out);
+    ownTurnBoundary(draft, at, content, out);
+  } else {
+    ownTurnBoundary(draft, at, content, out);
+    expireDurations(draft, at, content, out);
+  }
+}
+
+/**
+ * Снимает статусы `who` с `endsOn { event }` (и выполненным `if`). Роли условия: `self = target = who`,
+ * `source` — наложивший, плюс `ctx.roles`. Вызывается ядром для `damageTaken`, `turnStart`, `turnEnd`;
+ * конвейер действий (A4) — для остальных событий.
+ */
+export function endStatusesOnEvent(
+  draft: GameState,
+  who: EntityId,
+  event: EventType,
+  ctx: { roles?: Partial<Record<Subject, EntityId>>; event?: EvalEvent },
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  const c = draft.entities[who];
+  if (!c) return;
+  for (const inst of [...c.statuses]) {
+    if (!c.statuses.includes(inst)) continue;
+    const ends = content.statuses[inst.statusId]?.endsOn?.some(
+      (e) =>
+        'event' in e &&
+        e.event === event &&
+        (e.if === undefined ||
+          evaluateCondition(
+            e.if,
+            {
+              state: draft,
+              content,
+              roles: { self: who, target: who, source: inst.sourceId, ...ctx.roles },
+              ...(ctx.event ? { event: ctx.event } : {}),
+            },
+            'fast',
+          ).ok),
+    );
+    if (ends) removeStatusInstance(draft, who, inst.id, content, out);
+  }
+}
