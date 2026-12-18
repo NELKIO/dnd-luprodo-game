@@ -10,6 +10,7 @@ import * as THREE from 'three';
 import type { OverlayStyle } from '../types';
 import {
   applyCommonStyle,
+  FRAG_TAIL,
   GLSL_COMMON,
   overlayMaterial,
   RENDER_ORDER,
@@ -21,6 +22,8 @@ import {
 /** Код формы для шейдера. */
 export const AOE_SHAPE_CODE = { sphere: 0, emanation: 0, cylinder: 1, cone: 2, line: 3, cube: 4 } as const;
 const CUBE_CENTERED = 5;
+/** Код узора заливки для шейдера (`OverlayStyle.aoe.pattern.kind`). */
+export const AOE_PATTERN_CODE = { solid: 0, hatch: 1, halftone: 2 } as const;
 const DEFAULT_LINE_WIDTH = 1.5;
 
 const FRAG = /* glsl */ `
@@ -39,6 +42,9 @@ uniform vec3 uInvalid;
 uniform float uFillOpacity;
 uniform float uEdgeWidth;
 uniform float uPulse;
+uniform int uPattern;
+uniform float uPatternScale;
+uniform float uPatternAngle;
 varying vec3 vWorld;
 varying float vFloor;
 
@@ -75,6 +81,18 @@ float aoeMeasure(vec3 p) {
   return half_ - max(abs(d.x), abs(d.z));
 }
 
+// Узор заливки: 1 — сплошная; штриховка — полосы 40 % шага; растр — точки, крупнее к центру области.
+float patternA(vec2 xz, float m) {
+  if (uPattern == 0) return 1.0;
+  float sc = max(uPatternScale, 1e-3);
+  float c = cos(uPatternAngle);
+  float s = sin(uPatternAngle);
+  vec2 q = vec2(c * xz.x + s * xz.y, -s * xz.x + c * xz.y) / sc;
+  if (uPattern == 1) return lineA(abs(fract(q.x) - 0.5) * sc, 0.2 * sc);
+  float r = mix(0.18, 0.42, clamp(m / 1.5, 0.0, 1.0)) * sc;
+  return fillA(r - length(fract(q) - 0.5) * sc);
+}
+
 void main() {
   vec3 p = snapXZ(vWorld);
   float m = aoeMeasure(p);
@@ -84,12 +102,12 @@ void main() {
   vec3 fillC = uValid > 0.5 ? uFill : uInvalid;
   vec3 edgeC = uValid > 0.5 ? uEdge : uInvalid;
   float glow = m < 0.0 && m > -50.0 ? glowA(-m) * 0.7 : 0.0;
-  float a = max(max(inside * uFillOpacity * pulse, edge), glow);
+  float a = max(max(inside * uFillOpacity * pulse * patternA(p.xz, m), edge), glow);
   vec3 col = mix(fillC, edgeC, clamp(edge + (m < 0.0 ? 1.0 : 0.0), 0.0, 1.0));
   float alpha = a * uOpacity;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
-  #include <colorspace_fragment>
+${FRAG_TAIL}
 }
 `;
 
@@ -202,6 +220,9 @@ export function createAoeOverlay(surface: THREE.BufferGeometry, style: OverlaySt
     uFillOpacity: { value: 0.2 },
     uEdgeWidth: { value: 0.1 },
     uPulse: { value: 0 },
+    uPattern: { value: 0 },
+    uPatternScale: { value: 0.35 },
+    uPatternAngle: { value: 0 },
   });
   const mesh = new THREE.Mesh(surface, material);
   mesh.name = 'overlay.aoe';
@@ -236,6 +257,9 @@ export function createAoeOverlay(surface: THREE.BufferGeometry, style: OverlaySt
       uniform<number>(material, 'uFillOpacity').value = s.aoe.fillOpacity;
       uniform<number>(material, 'uEdgeWidth').value = s.aoe.edgeWidth;
       uniform<number>(material, 'uPulse').value = s.aoe.pulse;
+      uniform<number>(material, 'uPattern').value = AOE_PATTERN_CODE[s.aoe.pattern.kind] ?? 0;
+      uniform<number>(material, 'uPatternScale').value = s.aoe.pattern.scale;
+      uniform<number>(material, 'uPatternAngle').value = THREE.MathUtils.degToRad(s.aoe.pattern.angle);
     },
     update(dt) {
       uniform<number>(material, 'uTime').value += dt;

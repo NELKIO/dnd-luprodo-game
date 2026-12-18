@@ -4,7 +4,8 @@
  *
  * URL: `?cp=combat|aoe|…&style=painted|stylized|manhwa|pixel|tabletop&cam=orbit|tactical|iso30|iso35|tabletop`
  * `&hover=x,z` или `&hover=entity:<id>` — навести курсор (через настоящий `pickMap`); `&focus=x,z`; `&yaw=<град>`;
- * `&aoe=<форма>:x,z,размер[,dx,dz]` — подменить AoE в оверлее (проверка декали на рельефе).
+ * `&aoe=<форма>:x,z,размер[,dx,dz]` — подменить AoE в оверлее (проверка декали на рельефе);
+ * `&pattern=hatch|halftone` — узор заливки AoE; `&blend=additive|multiply` — смешивание оверлеев.
  * Клавиши: Q/E, WASD, колесо, средняя кнопка — камера; O — тактический вид; P — следующий стиль оверлеев.
  */
 import type { HoverInfoVM, InputSnapshot, OverlayState, PickResult } from '@luprodo/game';
@@ -23,9 +24,12 @@ import {
   createTabletopRig,
   createTacticalRig,
   createThreeContext,
+  mapHeightSamplers,
+  mergeOverlayStyle,
   OVERLAY_STYLES,
   type OverlayHints,
   type OverlayPreset,
+  type OverlayStyle,
   pickMap,
   propPickBoxes,
   worldToScreen,
@@ -129,12 +133,7 @@ for (const e of Object.values(session.getState().entities)) {
 
 // ─── Камеры ──────────────────────────────────────────────────────────────────
 const bounds = boundsFromMap(map, 2);
-const heightAt = (x: number, z: number) => {
-  const c = Math.floor(x / 0.5);
-  const r = Math.floor(z / 0.5);
-  if (c < 0 || r < 0 || c >= map.cols || r >= map.rows) return Number.NaN;
-  return map.walkable[r * map.cols + c] === 1 ? groundHeightAt(map, x, z) : Number.NaN;
-};
+const { heightAt, terrainAt } = mapHeightSamplers(map);
 const yaw = Number(q.get('yaw') ?? 0) * (Math.PI / 180);
 let free: CameraRig;
 if (camKind === 'iso30' || camKind === 'iso35')
@@ -156,8 +155,9 @@ else
     yaw,
     bounds,
     heightAt,
+    terrainAt,
   });
-const tactical = createTacticalRig(ctx, { bounds, heightAt });
+const tactical = createTacticalRig(ctx, { bounds, heightAt, terrainAt });
 const ctl = createCameraController(ctx, {
   free,
   tactical,
@@ -176,7 +176,17 @@ if (camKind === 'tactical') ctl.setMode('tactical');
 ctl.attach(ctx.canvas);
 
 // ─── Оверлей ─────────────────────────────────────────────────────────────────
-const layer = createOverlayLayer(ctx, map, OVERLAY_STYLES[preset], {
+const pattern = q.get('pattern');
+const blend = q.get('blend');
+/** Пресет с правками из URL (`pattern`, `blend`). */
+const styleOf = (p: OverlayPreset): OverlayStyle =>
+  mergeOverlayStyle(OVERLAY_STYLES[p], {
+    ...(pattern === 'hatch' || pattern === 'halftone'
+      ? { aoe: { pattern: { kind: pattern }, fillOpacity: 0.55 } }
+      : {}),
+    ...(blend === 'additive' || blend === 'multiply' ? { blending: blend } : {}),
+  });
+const layer = createOverlayLayer(ctx, map, styleOf(preset), {
   resolveEntity: (id) => {
     const p = session.live.get(id);
     return p ? { pos: p.pos, radius: 0.38 } : undefined;
@@ -208,8 +218,7 @@ function aoeFromParam(): OverlayState['aoe'] {
 }
 const forcedAoe = aoeFromParam();
 const applyInput = (s: InputSnapshot) => {
-  layer.set(forcedAoe ? { ...s.overlay, aoe: forcedAoe } : s.overlay);
-  layer.setHints(hintsFrom(session.vm.hoverInfo()));
+  layer.set(forcedAoe ? { ...s.overlay, aoe: forcedAoe } : s.overlay, hintsFrom(session.vm.hoverInfo()));
 };
 session.input.subscribe(applyInput);
 applyInput(session.input.snapshot());
@@ -229,7 +238,7 @@ ctx.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
   if (e.code === 'KeyP') {
     preset = presets[(presets.indexOf(preset) + 1) % presets.length] as OverlayPreset;
-    layer.setStyle(OVERLAY_STYLES[preset]);
+    layer.setStyle(styleOf(preset));
   } else if (e.code === 'Escape') session.input.key('Escape');
 });
 

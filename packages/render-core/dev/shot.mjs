@@ -14,6 +14,9 @@ const shots = [
   ['render-core-pixel-iso30', '?cp=combat&style=pixel&cam=iso30&hover=12,17&focus=15,15'],
   ['render-core-gallery-sphere', '?cp=combat&style=stylized&aoe=sphere:10.5,25.5,4.5&focus=12,24&yaw=-20'],
   ['render-core-gallery-cone-iso35', '?cp=combat&style=painted&cam=iso35&aoe=cone:14,24,9,0,1&focus=14,26'],
+  ['render-core-aoe-hatch-multiply', '?cp=aoe&style=tabletop&pattern=hatch&blend=multiply&focus=19,15'],
+  ['render-core-aoe-halftone', '?cp=aoe&style=manhwa&pattern=halftone&focus=19,15'],
+  ['render-core-boom-gallery', '?cp=combat&style=stylized&focus=10,26.5&yaw=180&hover=10,25'],
 ];
 
 mkdirSync(out, { recursive: true });

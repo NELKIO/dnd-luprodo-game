@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { accumulate, createLoop, type FrameScheduler } from '../src/loop';
+import { stubTarget } from './fixtures';
 
 function manualScheduler() {
   const queue = new Map<number, (now: number) => void>();
@@ -86,5 +87,52 @@ describe('createLoop', () => {
     loop.start();
     for (let i = 0; i < 120; i++) m.frame(i * (1000 / 60));
     expect(loop.stats.fps).toBeCloseTo(60, 3);
+  });
+});
+
+describe('createLoop — видимость вкладки и ручная пауза', () => {
+  function setup() {
+    const m = manualScheduler();
+    const vis = Object.assign(stubTarget(), { hidden: false });
+    const loop = createLoop({ frame: () => {} }, { scheduler: m.sched, visibility: vis });
+    const setHidden = (h: boolean) => {
+      vis.hidden = h;
+      vis.dispatch('visibilitychange', {});
+    };
+    return { m, vis, loop, setHidden };
+  }
+
+  it('пауза → вкладка скрыта → показана: цикл остаётся на паузе', () => {
+    const { m, loop, setHidden } = setup();
+    loop.start();
+    loop.pause();
+    setHidden(true);
+    setHidden(false);
+    expect(loop.paused).toBe(true);
+    expect(m.pending()).toBe(0);
+    loop.resume();
+    expect(m.pending()).toBe(1);
+  });
+
+  it('скрыта без ручной паузы — стоит, показана — идёт; resume() при скрытой вкладке не запускает rAF', () => {
+    const { m, loop, setHidden } = setup();
+    loop.start();
+    setHidden(true);
+    expect(loop.hidden).toBe(true);
+    expect(loop.paused).toBe(false);
+    expect(m.pending()).toBe(0);
+    loop.pause();
+    loop.resume();
+    expect(m.pending()).toBe(0);
+    setHidden(false);
+    expect(m.pending()).toBe(1);
+  });
+
+  it('stop() снимает подписку на видимость', () => {
+    const { vis, loop } = setup();
+    loop.start();
+    expect(vis.count()).toBe(1);
+    loop.stop();
+    expect(vis.count()).toBe(0);
   });
 });

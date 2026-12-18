@@ -5,8 +5,15 @@
  * Ввод (`attach`): средняя кнопка — вращение (и наклон у стола), колесо — зум, горизонтальная прокрутка тачпада —
  * вращение, Q/E — вращение, WASD/стрелки — сдвиг. Клавиши слушает окно; поля ввода и сочетания с Ctrl/⌘/Alt
  * игнорируются. Игровые горячие клавиши (контракты §5.2) этих кнопок не используют.
+ *
+ * С `terrainAt` перспективная камера не уходит в рельеф: если стрела (отрезок цель → камера) задевает рельеф
+ * (галерея за спиной, колонна, стена, подъём лестницы), камера поднимается — полярный угол уменьшается ровно
+ * настолько, чтобы стрела шла над поверхностью с зазором `BOOM_CLEARANCE`; дистанция сохраняется, цель остаётся
+ * в прямой видимости. Подъём — сразу, возврат — плавно. Последняя страховка — высота камеры не ниже рельефа под
+ * ней. Орто-риги стоят в `orthoDistance` (80 м) над сценой — им это не нужно.
  */
 import type { CompiledMap, Vec3 } from '@luprodo/rules';
+import { groundHeightAt } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { CameraBounds, CameraRig, CameraView, RigCamera, RigKind, ViewHost } from '../types';
 
@@ -14,6 +21,10 @@ const DEG = Math.PI / 180;
 /** Полярный угол держится вдали от вертикали, чтобы `lookAt` с `up = +Y` не вырождался. */
 const MIN_POLAR = 0.02;
 const MAX_POLAR = Math.PI / 2 - 0.02;
+/** Стрела над рельефом: проверка по горизонтали с этого расстояния от цели, шагом; зазор над препятствием, м. */
+const BOOM_START = 0.4;
+const BOOM_STEP = 0.2;
+export const BOOM_CLEARANCE = 0.3;
 
 export interface RigConfig {
   kind: RigKind;
@@ -38,6 +49,11 @@ export interface RigConfig {
   snapPixels?: number;
   /** Высота цели над землёй; `NaN` — оставить текущую. */
   heightAt?: (x: number, z: number) => number;
+  /**
+   * Высота рельефа с верхом стен и колонн (обычно `groundHeightAt`): перспективная камера поднимается над
+   * рельефом на пути стрелы; `NaN` — без ограничения. Без опции камера рельеф не учитывает.
+   */
+  terrainAt?: (x: number, z: number) => number;
   bounds?: CameraBounds | null;
   target?: Vec3;
 }
@@ -68,6 +84,26 @@ export function boundsFromMap(map: CompiledMap, margin = 0): CameraBounds {
     return { minX: minX - margin, maxX: maxX + margin, minZ: minZ - margin, maxZ: maxZ + margin };
   }
   return { minX: 0 - margin, maxX: map.def.size.w + margin, minZ: 0 - margin, maxZ: map.def.size.d + margin };
+}
+
+/**
+ * Сэмплеры высоты карты для ригов: `heightAt` — поверхность только проходимых клеток (цель камеры не встаёт на
+ * стены; иначе `NaN`), `terrainAt` — поверхность с верхом стен (камера над рельефом).
+ */
+export function mapHeightSamplers(map: CompiledMap): {
+  heightAt: (x: number, z: number) => number;
+  terrainAt: (x: number, z: number) => number;
+} {
+  const cell = map.def.cell;
+  return {
+    heightAt: (x, z) => {
+      const c = Math.floor(x / cell);
+      const r = Math.floor(z / cell);
+      if (c < 0 || r < 0 || c >= map.cols || r >= map.rows) return Number.NaN;
+      return map.walkable[r * map.cols + c] === 1 ? groundHeightAt(map, x, z) : Number.NaN;
+    },
+    terrainAt: (x, z) => groundHeightAt(map, x, z),
+  };
 }
 
 const PAN_KEYS: Record<string, [number, number]> = {
@@ -132,6 +168,8 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const axis = new THREE.Vector3();
   let lastAspect = -1;
   let lastHalfH = -1;
+  /** Предел полярного угла от рельефа после сглаживания (перспектива); < 0 — ещё не считали. */
+  let polarCap = -1;
 
   const clampGoal = () => {
     if (bounds) {
@@ -167,21 +205,54 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     }
   };
 
-  const apply = () => {
+  /** Наибольший полярный угол, при котором стрела длиной `dist` идёт над рельефом с зазором (`MAX_POLAR` — свободна). */
+  const boomCap = (dist: number, polar0: number): number => {
+    const terrain = cfg.terrainAt;
+    if (!terrain) return MAX_POLAR;
+    let cap = MAX_POLAR;
+    const reach = dist * Math.sin(polar0);
+    for (let d = BOOM_START; d <= reach; d += BOOM_STEP) {
+      const h = terrain(target.x - fwd.x * d, target.z - fwd.z * d);
+      if (!Number.isFinite(h)) continue;
+      // Только то, что выше цели; зазор набирается за первые 2 м (у ног стрела неизбежно низко). Высота образца
+      // считается и на шаг ближе к цели — край препятствия между образцами не срезается.
+      const rise = h - target.y;
+      if (rise > 0) {
+        const near = Math.max(d - BOOM_STEP, BOOM_STEP / 2);
+        cap = Math.min(cap, Math.atan2(near, rise + BOOM_CLEARANCE * Math.min(1, near / 2)));
+      }
+    }
+    return cap;
+  };
+
+  /** `k` — доля сглаживания кадра (1 — мгновенно). */
+  const apply = (k = 1) => {
     updateProjection();
     const t = cfg.zoom.max > cfg.zoom.min ? (zoom - cfg.zoom.min) / (cfg.zoom.max - cfg.zoom.min) : 0;
     polar = clamp(cfg.polarFor(clamp(t, 0, 1), freePolar), MIN_POLAR, MAX_POLAR);
-    const dist = persp ? zoom : orthoDistance;
     yawForward(yaw, fwd);
-    const h = dist * Math.sin(polar);
-    cam.position.set(target.x - fwd.x * h, target.y + dist * Math.cos(polar), target.z - fwd.z * h);
+    const dist = persp ? zoom : orthoDistance;
+    if (persp && cfg.terrainAt) {
+      // Подъём над препятствием — сразу, возврат к углу зума — плавно.
+      const want = boomCap(dist, polar);
+      polarCap = k >= 1 || polarCap < 0 || want <= polarCap ? want : polarCap + (want - polarCap) * k;
+      polar = clamp(Math.min(polar, polarCap), MIN_POLAR, MAX_POLAR);
+    }
+    const sp = Math.sin(polar);
+    const cp = Math.cos(polar);
+    const h = dist * sp;
+    cam.position.set(target.x - fwd.x * h, target.y + dist * cp, target.z - fwd.z * h);
+    if (persp && cfg.terrainAt) {
+      const g = cfg.terrainAt(cam.position.x, cam.position.z);
+      if (Number.isFinite(g) && cam.position.y < g + BOOM_CLEARANCE) cam.position.y = g + BOOM_CLEARANCE;
+    }
     cam.up.set(0, 1, 0);
     cam.lookAt(target);
     if (!persp && cfg.snapPixels && cfg.snapPixels > 0) {
       // Сдвиг камеры только на целые пиксели кадра: статичная сцена не «мерцает» при панорамировании.
       const wpp = (2 * zoom) / cfg.snapPixels;
-      for (let k = 0; k < 2; k++) {
-        axis.set(k === 0 ? 1 : 0, k === 1 ? 1 : 0, 0).applyQuaternion(cam.quaternion);
+      for (let ax = 0; ax < 2; ax++) {
+        axis.set(ax === 0 ? 1 : 0, ax === 1 ? 1 : 0, 0).applyQuaternion(cam.quaternion);
         const proj = cam.position.dot(axis);
         cam.position.addScaledVector(axis, Math.round(proj / wpp) * wpp - proj);
       }
@@ -226,7 +297,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         stepTo(target.y, goalTarget.y, k),
         stepTo(target.z, goalTarget.z, k),
       );
-      apply();
+      apply(k);
     },
     focus(p, opts) {
       goalTarget.set(p.x, p.y, p.z);
@@ -289,8 +360,10 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         lastX = e.clientX;
         lastY = e.clientY;
         if (cfg.rotateStepDeg === undefined) {
-          goalYaw += dx * 0.008;
-          yaw = goalYaw;
+          // Сдвигаем и цель, и текущее значение: перетаскивание отзывчиво, а недоигранный поворот Q/E сохраняется.
+          const d = dx * 0.008;
+          goalYaw += d;
+          yaw += d;
         } else {
           // Шаговый риг: перетаскивание на 120 px — один шаг поворота.
           dragAcc += dx;

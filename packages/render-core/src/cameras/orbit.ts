@@ -21,6 +21,8 @@ export interface OrbitRigOptions {
   fov?: number;
   bounds?: CameraBounds | null;
   heightAt?: (x: number, z: number) => number;
+  /** Рельеф с верхом стен для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
+  terrainAt?: (x: number, z: number) => number;
 }
 
 const smoothstep = (t: number) => t * t * (3 - 2 * t);
@@ -44,5 +46,6 @@ export function createOrbitRig(ctx: ViewHost, opts: OrbitRigOptions): RigInterna
     damping: 10,
     bounds: opts.bounds ?? null,
     ...(opts.heightAt ? { heightAt: opts.heightAt } : {}),
+    ...(opts.terrainAt ? { terrainAt: opts.terrainAt } : {}),
   });
 }

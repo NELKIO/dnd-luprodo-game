@@ -2,11 +2,12 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { createIsoFixedRig } from '../src/cameras/isoFixed';
 import { createOrbitRig } from '../src/cameras/orbit';
-import { boundsFromMap, yawForward, yawRight } from '../src/cameras/rig';
+import { boundsFromMap, mapHeightSamplers, yawForward, yawRight } from '../src/cameras/rig';
 import { createTabletopRig } from '../src/cameras/tabletop';
 import { createCameraController, createTacticalRig } from '../src/cameras/tactical';
+import { pickMap } from '../src/picking';
 import { worldToScreen } from '../src/worldToScreen';
-import { MINI, stubHost } from './fixtures';
+import { ev, MINI, stubDom, stubHost } from './fixtures';
 
 const DEG = Math.PI / 180;
 const settle = (rig: { update(dt: number): void }, frames = 240) => {
@@ -147,5 +148,118 @@ describe('стол (S5)', () => {
     settle(rig);
     expect(rig.polar).toBeCloseTo(0.9, 9);
     expect((rig.camera as THREE.PerspectiveCamera).fov).toBeLessThan(35);
+  });
+});
+
+describe('камера не уходит в рельеф (terrainAt)', () => {
+  const { terrainAt } = mapHeightSamplers(MINI);
+  const base = { minDist: 3, maxDist: 28, minPolar: 0.6, maxPolar: 1.2 };
+  const center = (host: ReturnType<typeof stubHost>) => pickMap(host, MINI, 400, 300, new Map()).point;
+
+  it('стрела задевает галерею — камера поднимается над ней: дистанция та же, цель в прямой видимости', () => {
+    const host = stubHost();
+    const goal = { x: 2.25, y: 0, z: 5.25 };
+    // Смотрим на юг: камера к северу от цели, стрела идёт сквозь массив галереи (z 6–8, верх 3 м).
+    const opts = { ...base, initialDist: 6, yaw: Math.PI };
+    const free = createOrbitRig(host, opts);
+    free.activate();
+    free.focus(goal, { instant: true });
+    const blocked = center(host);
+    expect(Math.abs((blocked?.z ?? 99) - goal.z)).toBeGreaterThan(0.5); // без terrainAt в центре кадра — галерея
+
+    const rig = createOrbitRig(host, { ...opts, terrainAt });
+    rig.activate();
+    rig.focus(goal, { instant: true });
+    const p = rig.camera.position;
+    expect(p.distanceTo(new THREE.Vector3(goal.x, goal.y, goal.z))).toBeCloseTo(6, 6);
+    expect(rig.polar).toBeLessThan(free.polar - 0.5);
+    expect(p.y).toBeGreaterThan(terrainAt(p.x, p.z));
+    const seen = center(host);
+    expect(seen?.x).toBeCloseTo(goal.x, 1);
+    expect(seen?.z).toBeCloseTo(goal.z, 1);
+  });
+
+  it('камера не оказывается внутри колонны; без terrainAt пик из колонны всё равно находит землю', () => {
+    const host = stubHost();
+    const goal = { x: 5.5, y: 0, z: 0.6 };
+    const opts = { ...base, initialDist: 3.2, yaw: Math.PI };
+    const free = createOrbitRig(host, opts);
+    free.activate();
+    free.focus(goal, { instant: true });
+    const fp = free.camera.position;
+    expect(fp.y).toBeLessThan(terrainAt(fp.x, fp.z)); // сценарий: без опции камера в колонне (5–6 × 3–4, 4 м)
+    expect(center(host)?.z).toBeCloseTo(goal.z, 1);
+
+    const rig = createOrbitRig(host, { ...opts, terrainAt });
+    rig.activate();
+    rig.focus(goal, { instant: true });
+    const p = rig.camera.position;
+    expect(p.y).toBeGreaterThan(terrainAt(p.x, p.z));
+    expect(center(host)?.z).toBeCloseTo(goal.z, 1);
+  });
+
+  it('свободная стрела не меняется; после препятствия угол плавно возвращается', () => {
+    const opts = { ...base, initialDist: 10 };
+    const plain = createOrbitRig(stubHost(), opts);
+    const rig = createOrbitRig(stubHost(), { ...opts, terrainAt });
+    plain.focus({ x: 4, y: 0, z: 2 }, { instant: true });
+    rig.focus({ x: 4, y: 0, z: 2 }, { instant: true });
+    expect(rig.camera.position.distanceTo(new THREE.Vector3(4, 0, 2))).toBeCloseTo(10, 6);
+    expect(rig.polar).toBeCloseTo(plain.polar, 9);
+
+    // Повернулись к галерее за спиной (камера над ней) — подъём сразу; отвернулись — плавный возврат, и ни в одном
+    // кадре камера не ниже рельефа.
+    const at = { x: 2.25, y: 0, z: 5.25 };
+    rig.setView({ target: at, yaw: Math.PI }, { instant: true });
+    const lifted = rig.polar;
+    expect(lifted).toBeLessThan(plain.polar - 0.3);
+    rig.setView({ target: at, yaw: 0 });
+    rig.update(1 / 60);
+    expect(rig.polar).toBeLessThan(plain.polar);
+    for (let i = 0; i < 120; i++) {
+      rig.update(1 / 60);
+      const c = rig.camera.position;
+      expect(c.y).toBeGreaterThan(terrainAt(c.x, c.z));
+    }
+    expect(rig.polar).toBeCloseTo(plain.polar, 4);
+  });
+});
+
+describe('ввод мыши и отписка', () => {
+  it('перетаскивание средней кнопкой не сбрасывает недоигранный поворот Q/E', () => {
+    const { el, dom } = stubDom();
+    const rig = createOrbitRig(stubHost(), { minDist: 4, maxDist: 28, minPolar: 0.6, maxPolar: 1.2 });
+    rig.attach(dom);
+    rig.rotate(90);
+    rig.update(1 / 60);
+    const y0 = rig.yaw;
+    expect(y0).toBeGreaterThan(-Math.PI / 2 + 0.5);
+    el.dispatch('pointerdown', ev({ button: 1, clientX: 100 }));
+    el.dispatch('pointermove', ev({ clientX: 110 }));
+    expect(rig.yaw).toBeCloseTo(y0 + 0.08, 9);
+    expect(rig.goal.yaw).toBeCloseTo(-Math.PI / 2 + 0.08, 9);
+  });
+
+  it('attach/detach рига и контроллера снимают все подписки (DOM и окно)', () => {
+    const { el, win, dom } = stubDom();
+    const host = stubHost();
+    const free = createOrbitRig(host, { minDist: 4, maxDist: 28, minPolar: 0.6, maxPolar: 1.2 });
+    const detach = free.attach(dom);
+    expect(el.count()).toBeGreaterThan(0);
+    expect(win.count()).toBeGreaterThan(0);
+    detach();
+    expect(el.count()).toBe(0);
+    expect(win.count()).toBe(0);
+
+    const ctl = createCameraController(host, { free, tactical: createTacticalRig(host) });
+    const off = ctl.attach(dom);
+    win.dispatch('keydown', ev({ code: 'KeyO' }));
+    expect(ctl.mode).toBe('tactical');
+    off();
+    expect(el.count()).toBe(0);
+    expect(win.count()).toBe(0);
+    ctl.attach(dom);
+    ctl.dispose();
+    expect(el.count() + win.count()).toBe(0);
   });
 });

@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { OverlayStyle } from '../types';
 import {
   applyCommonStyle,
+  FRAG_TAIL,
   GLSL_COMMON,
   overlayMaterial,
   RENDER_ORDER,
@@ -58,7 +59,7 @@ void main() {
   float alpha = best * uOpacity * vFloor;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
-  #include <colorspace_fragment>
+${FRAG_TAIL}
 }
 `;
 

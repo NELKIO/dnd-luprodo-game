@@ -7,7 +7,16 @@
 export { createThreeContext, disposeObject3D, type ThreeCtxOptions } from './bootstrap';
 export { createIsoFixedRig, type IsoFixedRigOptions } from './cameras/isoFixed';
 export { createOrbitRig, type OrbitRigOptions } from './cameras/orbit';
-export { boundsFromMap, createRig, type RigConfig, type RigInternals, yawForward, yawRight } from './cameras/rig';
+export {
+  BOOM_CLEARANCE,
+  boundsFromMap,
+  createRig,
+  mapHeightSamplers,
+  type RigConfig,
+  type RigInternals,
+  yawForward,
+  yawRight,
+} from './cameras/rig';
 export { createTabletopRig, type TabletopRigOptions } from './cameras/tabletop';
 export {
   type CameraController,
@@ -24,9 +33,10 @@ export {
   type LoopOptions,
   type LoopStats,
   type RenderLoop,
+  type VisibilitySource,
 } from './loop';
-export { AOE_SHAPE_CODE, aoeMeasure, aoeUniforms } from './overlay/aoe';
-export { highlightSlots } from './overlay/highlights';
+export { AOE_PATTERN_CODE, AOE_SHAPE_CODE, aoeMeasure, aoeUniforms } from './overlay/aoe';
+export { buildRingPatch, highlightSlots, MAX_RING_DROP } from './overlay/highlights';
 export { createOverlayLayer } from './overlay/layer';
 export { MARKER_CODE } from './overlay/markers';
 export { buildRibbon, createPathSamples, pointAtDistance, samplePath, splitDistance } from './overlay/path';
@@ -37,7 +47,12 @@ export {
   type OverlayPreset,
   type OverlayStylePatch,
 } from './overlay/style';
-export { buildSurfaceArrays, createSurfaceGeometry } from './overlay/surface';
+export {
+  buildSurfaceArrays,
+  createSurfaceGeometry,
+  type SurfaceArrays,
+  surfaceGeometryFromArrays,
+} from './overlay/surface';
 export {
   groundPoint,
   type HeightfieldHit,

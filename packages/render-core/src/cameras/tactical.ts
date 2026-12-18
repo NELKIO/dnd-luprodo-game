@@ -16,6 +16,8 @@ export interface TacticalRigOptions {
   fov?: number;
   bounds?: CameraBounds | null;
   heightAt?: (x: number, z: number) => number;
+  /** Рельеф с верхом стен для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
+  terrainAt?: (x: number, z: number) => number;
 }
 
 export function createTacticalRig(ctx: ViewHost, opts: TacticalRigOptions = {}): RigInternals {
@@ -34,6 +36,7 @@ export function createTacticalRig(ctx: ViewHost, opts: TacticalRigOptions = {}):
     damping: 10,
     bounds: opts.bounds ?? null,
     ...(opts.heightAt ? { heightAt: opts.heightAt } : {}),
+    ...(opts.terrainAt ? { terrainAt: opts.terrainAt } : {}),
   });
 }
 

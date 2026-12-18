@@ -17,6 +17,8 @@ export interface TabletopRigOptions {
   yaw?: number;
   fov?: number;
   bounds?: CameraBounds | null;
+  /** Рельеф с верхом стен для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
+  terrainAt?: (x: number, z: number) => number;
 }
 
 export function createTabletopRig(ctx: ViewHost, opts: TabletopRigOptions = {}): RigInternals {
@@ -36,5 +38,6 @@ export function createTabletopRig(ctx: ViewHost, opts: TabletopRigOptions = {}):
     panSpeed: 0.6,
     damping: 6,
     bounds: opts.bounds ?? null,
+    ...(opts.terrainAt ? { terrainAt: opts.terrainAt } : {}),
   });
 }

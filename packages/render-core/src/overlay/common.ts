@@ -3,13 +3,14 @@
  * перенос общих параметров `OverlayStyle` в uniforms.
  */
 import * as THREE from 'three';
-import type { OverlayColor, OverlayStyle } from '../types';
+import type { OverlayBlending, OverlayColor, OverlayStyle } from '../types';
 
 /** Порядок отрисовки прозрачных слоёв оверлея (после сцены). */
 export const RENDER_ORDER = { rings: 900, aoe: 901, path: 902, highlights: 903, markers: 904, icons: 920 } as const;
 
-/** Общие uniforms: снап, мягкость, свечение, прозрачность, подъём, время. */
+/** Общие uniforms: снап, мягкость, свечение, прозрачность, подъём, время, режим смешивания. */
 export const GLSL_COMMON = /* glsl */ `
+uniform int uBlendMode;
 uniform float uSnap;
 uniform float uSoft;
 uniform float uGlow;
@@ -35,6 +36,21 @@ float glowA(float outside) {
 }
 `;
 
+/**
+ * Хвост каждого фрагментного шейдера оверлея: перевод в выходное цветовое пространство и, для умножения,
+ * премультипликация (`MultiplyBlending` three.js: `dst · (rgb·a + 1 − a)` = `dst · mix(1, rgb, a)`).
+ */
+export const FRAG_TAIL = /* glsl */ `
+  #include <colorspace_fragment>
+  if (uBlendMode == 2) gl_FragColor.rgb *= gl_FragColor.a;
+`;
+
+const BLENDING: Record<OverlayBlending, { mode: number; blending: THREE.Blending }> = {
+  normal: { mode: 0, blending: THREE.NormalBlending },
+  additive: { mode: 1, blending: THREE.AdditiveBlending },
+  multiply: { mode: 2, blending: THREE.MultiplyBlending },
+};
+
 /** Вершинный шейдер поверхности: мировая позиция без подъёма в `vWorld`, подъём над рельефом при выводе. */
 export const SURFACE_VERT = /* glsl */ `
 attribute float aFloor;
@@ -59,6 +75,7 @@ export function commonUniforms(): Record<string, THREE.IUniform> {
     uOpacity: { value: 1 },
     uTime: { value: 0 },
     uLift: { value: 0.03 },
+    uBlendMode: { value: 0 },
   };
 }
 
@@ -71,6 +88,19 @@ export function applyCommonStyle(m: THREE.ShaderMaterial, s: OverlayStyle): void
   (u.uOpacity as THREE.IUniform).value = s.opacity;
   (u.uLift as THREE.IUniform).value = s.lift;
   m.depthTest = s.depthTest;
+  applyBlending(m, s.blending);
+}
+
+/** Режим смешивания материала оверлея (`normal` / `additive` / `multiply`). */
+export function applyBlending(m: THREE.ShaderMaterial, b: OverlayBlending): void {
+  const e = BLENDING[b] ?? BLENDING.normal;
+  (m.uniforms.uBlendMode as THREE.IUniform).value = e.mode;
+  m.blending = e.blending;
+  const pma = e.mode === 2;
+  if (m.premultipliedAlpha !== pma) {
+    m.premultipliedAlpha = pma;
+    m.needsUpdate = true;
+  }
 }
 
 export function overlayMaterial(

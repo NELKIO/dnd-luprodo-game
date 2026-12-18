@@ -8,7 +8,7 @@ import { aoeMeasure, aoeUniforms } from '../src/overlay/aoe';
 import { highlightSlots } from '../src/overlay/highlights';
 import { createOverlayLayer } from '../src/overlay/layer';
 import { buildRibbon, createPathSamples, pointAtDistance, samplePath, splitDistance } from '../src/overlay/path';
-import { OVERLAY_STYLES } from '../src/overlay/style';
+import { DEFAULT_OVERLAY_STYLE, mergeOverlayStyle, OVERLAY_STYLES } from '../src/overlay/style';
 import { buildSurfaceArrays } from '../src/overlay/surface';
 import { MINI, rng } from './fixtures';
 
@@ -204,7 +204,8 @@ describe('слой оверлеев на данных MockSession (без WebGL)
     layer.set(session.input.overlay);
     const slots = highlightSlots(session.input.overlay);
     expect(slots.some((x) => x.entity === 'corvin' && x.hovered)).toBe(true);
-    expect((byName('overlay.highlights') as THREE.InstancedMesh).count).toBe(slots.length);
+    expect(slots.length).toBeGreaterThanOrEqual(3);
+    expect(byName('overlay.highlights').geometry.drawRange.count).toBeGreaterThan(0);
     expect(outlines.length).toBeGreaterThan(0);
 
     const aoe = createMockSession('aoe');
@@ -215,5 +216,109 @@ describe('слой оверлеев на данных MockSession (без WebGL)
     layer.setStyle(OVERLAY_STYLES.pixel);
     layer.dispose();
     expect(scene.children.length).toBe(0);
+  });
+});
+
+describe('set() и подсказки', () => {
+  it('новый оверлей сбрасывает устаревшие значки подсказок; подсказки можно передать вместе с ним', () => {
+    const scene = new THREE.Scene();
+    const layer = createOverlayLayer({ scene, camera: new THREE.PerspectiveCamera() }, MINI, DEFAULT_OVERLAY_STYLE);
+    const icons = () => (layer.group.getObjectByName('overlay.icons') as THREE.InstancedMesh).count;
+    const base: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
+    layer.set(base);
+    layer.setHints({ cover: { at: v(2, 0, 2), level: 'full' } });
+    expect(icons()).toBe(1);
+    layer.set({ ...base });
+    expect(icons()).toBe(0);
+    layer.set({ ...base }, { cover: { at: v(2, 0, 2), level: 'half' }, highGround: { at: v(2, 0, 2) } });
+    expect(icons()).toBe(2);
+    layer.dispose();
+  });
+});
+
+describe('выразительность OverlayStyle', () => {
+  const materials = (g: THREE.Object3D) => {
+    const out: THREE.ShaderMaterial[] = [];
+    g.traverse((o) => {
+      const m = (o as THREE.Mesh).material as THREE.ShaderMaterial | undefined;
+      if (m?.isShaderMaterial) out.push(m);
+    });
+    return out;
+  };
+
+  it('значения по умолчанию = прежние константы шейдеров (вид не меняется)', () => {
+    expect(DEFAULT_OVERLAY_STYLE.blending).toBe('normal');
+    expect(DEFAULT_OVERLAY_STYLE.aoe.pattern).toEqual({ kind: 'solid', scale: 0.35, angle: 45 });
+    expect(DEFAULT_OVERLAY_STYLE.path.tickHalfWidth).toBe(0.045);
+    expect(DEFAULT_OVERLAY_STYLE.path.offset).toBe(0.006);
+    expect(DEFAULT_OVERLAY_STYLE.highlight.hoverPulseAmplitude).toBe(0.22);
+    expect(DEFAULT_OVERLAY_STYLE.highlight.offset).toBe(0.012);
+    expect(DEFAULT_OVERLAY_STYLE.markers.offset).toBe(0.02);
+    expect(DEFAULT_OVERLAY_STYLE.markers.glyphs).toEqual({});
+  });
+
+  it('режим смешивания применяется ко всем материалам; multiply — с premultipliedAlpha', () => {
+    const layer = createOverlayLayer(
+      { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
+      MINI,
+      DEFAULT_OVERLAY_STYLE,
+    );
+    const all = materials(layer.group);
+    expect(all.length).toBeGreaterThanOrEqual(6);
+    for (const m of all) expect(m.blending).toBe(THREE.NormalBlending);
+    layer.setStyle(mergeOverlayStyle(DEFAULT_OVERLAY_STYLE, { blending: 'additive' }));
+    for (const m of all) expect(m.blending).toBe(THREE.AdditiveBlending);
+    layer.setStyle(mergeOverlayStyle(DEFAULT_OVERLAY_STYLE, { blending: 'multiply' }));
+    for (const m of all) {
+      expect(m.blending).toBe(THREE.MultiplyBlending);
+      expect(m.premultipliedAlpha).toBe(true);
+      expect(m.uniforms.uBlendMode?.value).toBe(2);
+    }
+    layer.dispose();
+  });
+
+  it('узор заливки AoE: штриховка/полутон с масштабом и углом — в uniforms', () => {
+    const layer = createOverlayLayer(
+      { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
+      MINI,
+      mergeOverlayStyle(DEFAULT_OVERLAY_STYLE, { aoe: { pattern: { kind: 'hatch', scale: 0.5, angle: 30 } } }),
+    );
+    const aoe = (layer.group.getObjectByName('overlay.aoe') as THREE.Mesh).material as THREE.ShaderMaterial;
+    expect(aoe.uniforms.uPattern?.value).toBe(1);
+    expect(aoe.uniforms.uPatternScale?.value).toBe(0.5);
+    expect(aoe.uniforms.uPatternAngle?.value).toBeCloseTo(Math.PI / 6, 9);
+    layer.setStyle(mergeOverlayStyle(DEFAULT_OVERLAY_STYLE, { aoe: { pattern: { kind: 'halftone' } } }));
+    expect(aoe.uniforms.uPattern?.value).toBe(2);
+    layer.dispose();
+  });
+
+  it('глиф скина для вида значка: текстура не копируется при слиянии, значки вида идут в свой меш', () => {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    const style = mergeOverlayStyle(DEFAULT_OVERLAY_STYLE, { markers: { glyphs: { invalid: tex, coverHalf: tex } } });
+    expect(style.markers.glyphs.invalid).toBe(tex);
+    const layer = createOverlayLayer({ scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() }, MINI, style);
+    layer.set(
+      {
+        selection: [],
+        rangeRings: [],
+        highlights: [],
+        markers: [
+          { at: v(1, 0, 1), kind: 'invalid' },
+          { at: v(2, 0, 1), kind: 'moveDest' },
+        ],
+      },
+      { cover: { at: v(1, 0, 1), level: 'half' } },
+    );
+    const sdf = layer.group.getObjectByName('overlay.markers') as THREE.InstancedMesh;
+    const glyph = layer.group.getObjectByName('overlay.glyph.invalid') as THREE.InstancedMesh;
+    const icon = layer.group.getObjectByName('overlay.glyph.coverHalf') as THREE.InstancedMesh;
+    expect(sdf.count).toBe(1);
+    expect(glyph.count).toBe(1);
+    expect(icon.count).toBe(1);
+    expect((glyph.material as THREE.ShaderMaterial).uniforms.uGlyph?.value).toBe(tex);
+    let disposed = 0;
+    tex.addEventListener('dispose', () => disposed++);
+    layer.dispose();
+    expect(disposed).toBe(0); // текстура принадлежит скину — слой её не освобождает
   });
 });

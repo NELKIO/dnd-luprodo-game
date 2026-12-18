@@ -10,6 +10,7 @@ import type { CompiledMap } from '@luprodo/rules';
 import * as THREE from 'three';
 import { surfaceInCell } from '../picking';
 
+/** Квад клетки `i = row · cols + col`: вершины `4i … 4i+3` (позиции — `12i … 12i+11`). */
 export interface SurfaceArrays {
   positions: Float32Array;
   floor: Float32Array;
@@ -89,7 +90,11 @@ export function buildSurfaceArrays(map: CompiledMap): SurfaceArrays {
 
 /** Геометрия поверхности карты (своя у каждого слоя; освобождает владелец слоя). */
 export function createSurfaceGeometry(map: CompiledMap): THREE.BufferGeometry {
-  const a = buildSurfaceArrays(map);
+  return surfaceGeometryFromArrays(buildSurfaceArrays(map));
+}
+
+/** Геометрия из готовых массивов (слой строит их один раз и делит с подсветками). */
+export function surfaceGeometryFromArrays(a: SurfaceArrays): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(a.positions, 3));
   g.setAttribute('aFloor', new THREE.BufferAttribute(a.floor, 1));

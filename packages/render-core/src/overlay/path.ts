@@ -12,7 +12,7 @@ import type { CompiledMap, Vec3 } from '@luprodo/rules';
 import { groundHeightAt } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { OverlayStyle } from '../types';
-import { applyCommonStyle, GLSL_COMMON, overlayMaterial, RENDER_ORDER, setColor, uniform } from './common';
+import { applyCommonStyle, FRAG_TAIL, GLSL_COMMON, overlayMaterial, RENDER_ORDER, setColor, uniform } from './common';
 
 export const PATH_CAPACITY = 1536;
 export const PATH_SAMPLE = 0.25;
@@ -233,13 +233,14 @@ const VERT = /* glsl */ `
 attribute float aDist;
 attribute float aSide;
 uniform float uLift;
+uniform float uOffset;
 varying float vDist;
 varying float vSide;
 void main() {
   vDist = aDist;
   vSide = aSide;
   vec4 wp = modelMatrix * vec4(position, 1.0);
-  wp.y += uLift + 0.006;
+  wp.y += uLift + uOffset;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -255,6 +256,7 @@ uniform vec2 uDash;
 uniform float uTickSpacing;
 uniform float uFlow;
 uniform float uHalf;
+uniform float uTickHalf;
 varying float vDist;
 varying float vSide;
 void main() {
@@ -275,7 +277,7 @@ void main() {
   if (reach && uTickSpacing > 0.0 && dist > 0.3) {
     float q = mod(dist, uTickSpacing);
     float band = min(q, uTickSpacing - q);
-    float tick = lineA(band, 0.045) * lineA(across, coreHalf * 1.9);
+    float tick = lineA(band, uTickHalf) * lineA(across, coreHalf * 1.9);
     col = mix(col, uTick, tick);
     core = max(core, tick);
   }
@@ -283,7 +285,7 @@ void main() {
   float alpha = max(core, glow) * uOpacity;
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
-  #include <colorspace_fragment>
+${FRAG_TAIL}
 }
 `;
 
@@ -318,6 +320,8 @@ export function createPathOverlay(map: CompiledMap, style: OverlayStyle): PathOv
   geometry.setDrawRange(0, 0);
 
   const material = overlayMaterial(VERT, FRAG, {
+    uOffset: { value: 0.006 },
+    uTickHalf: { value: 0.045 },
     uSplit: { value: 1e9 },
     uReach: { value: new THREE.Color() },
     uUnreach: { value: new THREE.Color() },
@@ -390,6 +394,8 @@ export function createPathOverlay(map: CompiledMap, style: OverlayStyle): PathOv
       uniform<THREE.Vector2>(material, 'uDash').value.set(s.path.dash?.[0] ?? 0, s.path.dash?.[1] ?? 0);
       uniform<number>(material, 'uTickSpacing').value = s.path.tickSpacing;
       uniform<number>(material, 'uFlow').value = s.path.flow;
+      uniform<number>(material, 'uOffset').value = s.path.offset;
+      uniform<number>(material, 'uTickHalf').value = s.path.tickHalfWidth;
       if (samples.count > 1) rebuild();
     },
     update(dt) {

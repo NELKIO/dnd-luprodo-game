@@ -99,11 +99,19 @@ describe('raycastHeightfield — 2.5D-карта', () => {
     expect(p.z).toBeLessThan(8);
   });
 
-  it('промахи: в небо, мимо карты, параллельно над рельефом, камера внутри рельефа', () => {
+  it('промахи: в небо, мимо карты, параллельно над рельефом', () => {
     expect(raycastHeightfield(MINI, { x: 4, y: 10, z: 4 }, { x: 0.3, y: 1, z: 0 })).toBeNull();
     expect(raycastHeightfield(MINI, { x: -5, y: 10, z: 4 }, { x: -1, y: -0.2, z: 0 })).toBeNull();
     expect(raycastHeightfield(MINI, { x: 4, y: 5, z: -2 }, north)).toBeNull();
+    // Камера внутри галереи, луч вдоль неё — выходит из карты, не выйдя из массива.
     expect(raycastHeightfield(MINI, { x: 2, y: 1, z: 7 }, { x: 1, y: 0, z: 0 })).toBeNull();
+  });
+
+  it('начало внутри столбца (камера в колонне): столбец пропускается, попадание — за ним', () => {
+    const hit = raycastHeightfield(MINI, { x: 5.5, y: 3, z: 3.5 }, { x: 0, y: -1, z: -1 });
+    expect(hit?.face).toBe('top');
+    expect(hit?.point.y).toBe(0);
+    expect(hit?.point.z).toBeCloseTo(0.5, 6);
   });
 
   it('совпадает с перебором малым шагом на случайных лучах (мини-карта и двор испытаний)', () => {

@@ -3,12 +3,15 @@
  * конец доступной части пути) и над целью (укрытие ½ / ¾ / полное, высота) — процедурные SDF-иконки в двух
  * инстансных мешах. Значки на земле повёрнуты к камере по рысканию, верхние — билборды. Тёмная обводка —
  * читаемость на любом фоне. В пиксельном стиле иконка рисуется по сетке 12×12.
+ *
+ * Скин может заменить иконку вида своим глифом (`OverlayStyle.markers.glyphs`): значки этого вида уходят в
+ * отдельный инстансный меш `overlay.glyph.<вид>` с текстурой (рисуется как есть, без цвета вида).
  */
 import type { OverlayState } from '@luprodo/game';
 import type { Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
-import type { HintMarkerKind, MarkerKind, OverlayStyle } from '../types';
-import { applyCommonStyle, GLSL_COMMON, overlayMaterial, RENDER_ORDER, uniform } from './common';
+import type { HintMarkerKind, MarkerKind, OverlayGlyph, OverlayStyle } from '../types';
+import { applyCommonStyle, FRAG_TAIL, GLSL_COMMON, overlayMaterial, RENDER_ORDER, uniform } from './common';
 
 export const MAX_GROUND_MARKERS = 48;
 export const MAX_ICONS = 8;
@@ -83,7 +86,23 @@ void main() {
   if (alpha < 0.004) discard;
   vec3 col = mix(vec3(0.02), vColor, fill);
   gl_FragColor = vec4(col, alpha);
-  #include <colorspace_fragment>
+${FRAG_TAIL}
+}
+`;
+
+/** Глиф скина: текстура на квадрате значка, как есть (альфа — из текстуры). */
+const GLYPH_FRAG = /* glsl */ `
+${GLSL_COMMON}
+uniform sampler2D uGlyph;
+varying vec2 vUv;
+varying vec3 vColor;
+varying float vKind;
+void main() {
+  vec4 t = texture2D(uGlyph, vUv * 0.5 + 0.5);
+  float alpha = t.a * uOpacity;
+  if (alpha < 0.004) discard;
+  gl_FragColor = vec4(t.rgb, alpha);
+${FRAG_TAIL}
 }
 `;
 
@@ -91,6 +110,7 @@ const VERT_GROUND = /* glsl */ `
 attribute vec3 aColor;
 attribute float aKind;
 uniform float uLift;
+uniform float uOffset;
 uniform float uYaw;
 varying vec2 vUv;
 varying vec3 vColor;
@@ -104,7 +124,7 @@ void main() {
   vec2 q = position.xy;
   vec3 local = vec3(-q.x * c + q.y * s, 0.0, q.x * s + q.y * c);
   vec4 wp = modelMatrix * instanceMatrix * vec4(local, 1.0);
-  wp.y += uLift + 0.02;
+  wp.y += uLift + uOffset;
   gl_Position = projectionMatrix * viewMatrix * wp;
 }
 `;
@@ -132,9 +152,14 @@ export interface MarkerInput {
   kind: AnyMarkerKind;
 }
 
+/** Виды значков над целью (билборды); остальные — на земле. */
+const ICON_KINDS: ReadonlySet<AnyMarkerKind> = new Set(['coverHalf', 'coverThreeQuarters', 'coverFull', 'highGround']);
+
 export interface MarkersOverlay {
   readonly ground: THREE.InstancedMesh;
   readonly icons: THREE.InstancedMesh;
+  /** Меши глифов скина (`overlay.glyph.<вид>`); пересобирается при смене `markers.glyphs`. */
+  readonly glyphs: THREE.Group;
   /** Значки на земле: маркеры оверлея и дополнительные (без аллокаций при повторном вызове с тем же числом). */
   set(markers: OverlayState['markers'], extra: readonly MarkerInput[]): void;
   /** Значки над целью (укрытие, высота). */
@@ -145,7 +170,14 @@ export interface MarkersOverlay {
   dispose(): void;
 }
 
-function makeMesh(vert: string, cap: number, order: number, name: string): THREE.InstancedMesh {
+function makeMesh(
+  vert: string,
+  frag: string,
+  cap: number,
+  order: number,
+  name: string,
+  extra: Record<string, THREE.IUniform> = {},
+): THREE.InstancedMesh {
   const geometry = new THREE.PlaneGeometry(2, 2);
   const color = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3);
   const kind = new THREE.InstancedBufferAttribute(new Float32Array(cap), 1);
@@ -153,7 +185,7 @@ function makeMesh(vert: string, cap: number, order: number, name: string): THREE
   kind.setUsage(THREE.DynamicDrawUsage);
   geometry.setAttribute('aColor', color);
   geometry.setAttribute('aKind', kind);
-  const material = overlayMaterial(vert, FRAG, { uYaw: { value: 0 } });
+  const material = overlayMaterial(vert, frag, { uYaw: { value: 0 }, uOffset: { value: 0.02 }, ...extra });
   const mesh = new THREE.InstancedMesh(geometry, material, cap);
   mesh.name = name;
   mesh.renderOrder = order;
@@ -163,14 +195,40 @@ function makeMesh(vert: string, cap: number, order: number, name: string): THREE
   return mesh;
 }
 
+interface GlyphSlot {
+  mesh: THREE.InstancedMesh;
+  source: OverlayGlyph;
+  /** Текстура загружена слоем по URL — слой её и освобождает. */
+  owned: THREE.Texture | null;
+  icon: boolean;
+  n: number;
+}
+
+function sameGlyphs(a: Map<AnyMarkerKind, GlyphSlot>, b: OverlayStyle['markers']['glyphs']): boolean {
+  let count = 0;
+  for (const [k, v] of Object.entries(b) as [AnyMarkerKind, OverlayGlyph | undefined][]) {
+    if (v === undefined) continue;
+    count++;
+    if (a.get(k)?.source !== v) return false;
+  }
+  return count === a.size;
+}
+
 export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
-  const ground = makeMesh(VERT_GROUND, MAX_GROUND_MARKERS, RENDER_ORDER.markers, 'overlay.markers');
-  const icons = makeMesh(VERT_BILLBOARD, MAX_ICONS, RENDER_ORDER.icons, 'overlay.icons');
+  const ground = makeMesh(VERT_GROUND, FRAG, MAX_GROUND_MARKERS, RENDER_ORDER.markers, 'overlay.markers');
+  const icons = makeMesh(VERT_BILLBOARD, FRAG, MAX_ICONS, RENDER_ORDER.icons, 'overlay.icons');
   const gm = ground.material as THREE.ShaderMaterial;
   const im = icons.material as THREE.ShaderMaterial;
+  const glyphs = new THREE.Group();
+  glyphs.name = 'overlay.glyphs';
+  const glyphSlots = new Map<AnyMarkerKind, GlyphSlot>();
+  /** Те же слоты массивом — для обхода в кадре без итераторов. */
+  const glyphList: GlyphSlot[] = [];
   let cur = style;
   const tmp = new THREE.Color();
   const m4 = new THREE.Matrix4();
+  let nGround = 0;
+  let nIcons = 0;
 
   const write = (mesh: THREE.InstancedMesh, i: number, at: Vec3, kind: AnyMarkerKind, size: number, dy: number) => {
     tmp.set(cur.markers.colors[kind]);
@@ -185,6 +243,66 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
     mesh.geometry.getAttribute('aColor').needsUpdate = true;
     mesh.geometry.getAttribute('aKind').needsUpdate = true;
   };
+  /** Записать значок в меш глифа его вида или в общий SDF-меш; `false` — меш полон. */
+  const put = (at: Vec3, kind: AnyMarkerKind, size: number, dy: number, icon: boolean): boolean => {
+    const g = glyphSlots.get(kind);
+    if (g && g.icon === icon) {
+      if (g.n >= g.mesh.instanceMatrix.count) return false;
+      write(g.mesh, g.n++, at, kind, size, dy);
+      return true;
+    }
+    if (icon) {
+      if (nIcons >= MAX_ICONS) return false;
+      write(icons, nIcons++, at, kind, size, dy);
+    } else {
+      if (nGround >= MAX_GROUND_MARKERS) return false;
+      write(ground, nGround++, at, kind, size, dy);
+    }
+    return true;
+  };
+  const resetGlyphs = (icon: boolean) => {
+    for (const g of glyphList) if (g.icon === icon) g.n = 0;
+  };
+  const flushGlyphs = (icon: boolean) => {
+    for (const g of glyphList) if (g.icon === icon) flush(g.mesh, g.n);
+  };
+
+  const disposeGlyphs = () => {
+    for (const g of glyphList) {
+      g.mesh.geometry.dispose();
+      (g.mesh.material as THREE.Material).dispose();
+      g.owned?.dispose();
+      g.mesh.removeFromParent();
+    }
+    glyphSlots.clear();
+    glyphList.length = 0;
+  };
+  const buildGlyphs = (src: OverlayStyle['markers']['glyphs']) => {
+    if (sameGlyphs(glyphSlots, src)) return;
+    disposeGlyphs();
+    for (const [kind, source] of Object.entries(src) as [AnyMarkerKind, OverlayGlyph | undefined][]) {
+      if (source === undefined) continue;
+      let owned: THREE.Texture | null = null;
+      let tex: THREE.Texture;
+      if (typeof source === 'string') {
+        owned = new THREE.TextureLoader().load(source);
+        owned.colorSpace = THREE.SRGBColorSpace;
+        tex = owned;
+      } else tex = source;
+      const icon = ICON_KINDS.has(kind);
+      const mesh = icon
+        ? makeMesh(VERT_BILLBOARD, GLYPH_FRAG, MAX_ICONS, RENDER_ORDER.icons, `overlay.glyph.${kind}`, {
+            uGlyph: { value: tex },
+          })
+        : makeMesh(VERT_GROUND, GLYPH_FRAG, MAX_GROUND_MARKERS, RENDER_ORDER.markers, `overlay.glyph.${kind}`, {
+            uGlyph: { value: tex },
+          });
+      glyphs.add(mesh);
+      const slot: GlyphSlot = { mesh, source, owned, icon, n: 0 };
+      glyphSlots.set(kind, slot);
+      glyphList.push(slot);
+    }
+  };
 
   let lastMarkers: OverlayState['markers'] = [];
   let lastExtra: readonly MarkerInput[] = [];
@@ -193,39 +311,44 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
   const api: MarkersOverlay = {
     ground,
     icons,
+    glyphs,
     set(markers, extra) {
       lastMarkers = markers;
       lastExtra = extra;
       const half = cur.markers.size / 2;
-      let n = 0;
-      for (const m of markers) {
-        if (n >= MAX_GROUND_MARKERS) break;
-        write(ground, n++, m.at, m.kind, half, 0);
-      }
+      nGround = 0;
+      resetGlyphs(false);
+      for (const m of markers) put(m.at, m.kind, half, 0, false);
       for (const m of extra) {
-        if (n >= MAX_GROUND_MARKERS) break;
         const s = m.kind === 'reachEnd' || m.kind === 'oaWarn' ? half * 0.75 : half;
-        write(ground, n++, m.at, m.kind, s, 0);
+        put(m.at, m.kind, s, 0, false);
       }
-      flush(ground, n);
+      flush(ground, nGround);
+      flushGlyphs(false);
     },
     setIcons(list) {
       lastIcons = list;
       const half = cur.markers.iconSize / 2;
-      let n = 0;
+      nIcons = 0;
+      resetGlyphs(true);
+      // Несколько значков над одной точкой — столбиком (общий счёт для SDF-иконок и глифов).
+      let k = 0;
       for (const m of list) {
-        if (n >= MAX_ICONS) break;
-        // Несколько значков над одной точкой — столбиком.
-        write(icons, n, m.at, m.kind, half, cur.markers.iconHeight + n * half * 2.3);
-        n++;
+        if (k >= MAX_ICONS) break;
+        if (put(m.at, m.kind, half, cur.markers.iconHeight + k * half * 2.3, true)) k++;
       }
-      flush(icons, n);
+      flush(icons, nIcons);
+      flushGlyphs(true);
     },
     setStyle(s) {
       cur = s;
-      applyCommonStyle(gm, s);
-      applyCommonStyle(im, s);
+      buildGlyphs(s.markers.glyphs);
+      for (const m of [gm, im, ...glyphList.map((g) => g.mesh.material as THREE.ShaderMaterial)]) {
+        applyCommonStyle(m, s);
+        uniform<number>(m, 'uOffset').value = s.markers.offset;
+      }
       im.depthTest = false;
+      for (const g of glyphList) if (g.icon) (g.mesh.material as THREE.Material).depthTest = false;
       api.set(lastMarkers, lastExtra);
       api.setIcons(lastIcons);
     },
@@ -233,8 +356,16 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
       uniform<number>(gm, 'uTime').value += dt;
       uniform<number>(im, 'uTime').value += dt;
       uniform<number>(gm, 'uYaw').value = yaw;
+      for (let i = 0; i < glyphList.length; i++) {
+        const g = glyphList[i] as GlyphSlot;
+        const m = g.mesh.material as THREE.ShaderMaterial;
+        uniform<number>(m, 'uTime').value += dt;
+        if (!g.icon) uniform<number>(m, 'uYaw').value = yaw;
+      }
     },
     dispose() {
+      disposeGlyphs();
+      glyphs.removeFromParent();
       for (const m of [ground, icons]) {
         m.geometry.dispose();
         (m.material as THREE.Material).dispose();

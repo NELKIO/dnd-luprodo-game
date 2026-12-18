@@ -8,6 +8,7 @@ export type OverlayPreset = 'painted' | 'stylized' | 'manhwa' | 'pixel' | 'table
 
 export const DEFAULT_OVERLAY_STYLE: OverlayStyle = {
   depthTest: true,
+  blending: 'normal',
   lift: 0.03,
   pixelSnap: 0,
   softness: 0.04,
@@ -21,8 +22,18 @@ export const DEFAULT_OVERLAY_STYLE: OverlayStyle = {
     tickSpacing: 1.5,
     tickColor: '#ffffff',
     flow: 0,
+    tickHalfWidth: 0.045,
+    offset: 0.006,
   },
-  aoe: { fill: '#ff8a3d', fillOpacity: 0.22, edge: '#ffc078', edgeWidth: 0.1, invalid: '#9a9a9a', pulse: 0.6 },
+  aoe: {
+    fill: '#ff8a3d',
+    fillOpacity: 0.22,
+    edge: '#ffc078',
+    edgeWidth: 0.1,
+    invalid: '#9a9a9a',
+    pulse: 0.6,
+    pattern: { kind: 'solid', scale: 0.35, angle: 45 },
+  },
   rings: { move: '#7fe3ff', action: '#ffd166', width: 0.07, dash: null, moveFillOpacity: 0.04 },
   highlight: {
     colors: {
@@ -38,6 +49,8 @@ export const DEFAULT_OVERLAY_STYLE: OverlayStyle = {
     width: 0.08,
     gap: 0.12,
     hoverPulse: 2.2,
+    hoverPulseAmplitude: 0.22,
+    offset: 0.012,
   },
   markers: {
     colors: {
@@ -54,6 +67,8 @@ export const DEFAULT_OVERLAY_STYLE: OverlayStyle = {
     size: 0.7,
     iconSize: 0.55,
     iconHeight: 2.3,
+    offset: 0.02,
+    glyphs: {},
   },
 };
 
@@ -62,26 +77,28 @@ type DeepPartial<T> = {
 };
 export type OverlayStylePatch = DeepPartial<OverlayStyle>;
 
+/** Простой объект-литерал (а не текстура, цвет и т. п.): только такие сливаются, остальное заменяется как есть. */
+function isPlain(v: unknown): v is Record<string, unknown> {
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
 function mergeDeep<T>(base: T, patch: DeepPartial<T> | undefined): T {
   if (!patch) return base;
   const out: Record<string, unknown> = { ...(base as Record<string, unknown>) };
   for (const [k, v] of Object.entries(patch as Record<string, unknown>)) {
     if (v === undefined) continue;
     const b = out[k];
-    out[k] =
-      v !== null &&
-      typeof v === 'object' &&
-      !Array.isArray(v) &&
-      b !== null &&
-      typeof b === 'object' &&
-      !Array.isArray(b)
-        ? mergeDeep(b, v as DeepPartial<typeof b>)
-        : v;
+    out[k] = isPlain(v) && isPlain(b) ? mergeDeep(b, v as DeepPartial<typeof b>) : v;
   }
   return out as T;
 }
 
-/** Новый стиль: `base` с правками `patch` (вложенные объекты сливаются, массивы заменяются). */
+/**
+ * Новый стиль: `base` с правками `patch` (вложенные простые объекты сливаются; массивы, текстуры глифов и
+ * прочие экземпляры классов заменяются по ссылке).
+ */
 export function mergeOverlayStyle(base: OverlayStyle, patch: OverlayStylePatch): OverlayStyle {
   return mergeDeep(base, patch);
 }

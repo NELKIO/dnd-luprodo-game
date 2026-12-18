@@ -2,7 +2,8 @@
  * Кадровый цикл на `requestAnimationFrame` с фиксированным шагом: `fixed(dt)` вызывается 0..N раз за кадр
  * с постоянным `dt` (аккумулятор, предел подшагов против «спирали смерти»), `frame(dt, alpha)` — раз в кадр
  * (`alpha` — доля шага для интерполяции). Пауза снимает rAF; после `resume` нет скачка `dt`.
- * Скрытая вкладка ставит цикл на паузу (`pauseWhenHidden`). Счётчик FPS — для dev-оверлея.
+ * Скрытая вкладка останавливает цикл (`pauseWhenHidden`) — отдельно от ручной паузы: показ вкладки не снимает
+ * `pause()`, а `resume()` при скрытой вкладке не запускает rAF. Счётчик FPS — для dev-оверлея.
  */
 
 export interface LoopHandlers {
@@ -26,7 +27,16 @@ export interface LoopOptions {
   maxSubSteps?: number;
   /** Пауза при скрытой вкладке (по умолчанию да, если есть `document`). */
   pauseWhenHidden?: boolean;
+  /** Источник видимости (по умолчанию `document`); `null` — не следить. */
+  visibility?: VisibilitySource | null;
   scheduler?: FrameScheduler;
+}
+
+/** То, что цикл берёт у `document`: флаг `hidden` и событие `visibilitychange`. */
+export interface VisibilitySource {
+  readonly hidden: boolean;
+  addEventListener(type: 'visibilitychange', fn: () => void): void;
+  removeEventListener(type: 'visibilitychange', fn: () => void): void;
 }
 
 export interface LoopStats {
@@ -43,7 +53,10 @@ export interface RenderLoop {
   pause(): void;
   resume(): void;
   readonly running: boolean;
+  /** Ручная пауза (`pause()`); скрытие вкладки её не меняет. */
   readonly paused: boolean;
+  /** Вкладка скрыта — кадры не идут независимо от `paused`. */
+  readonly hidden: boolean;
   readonly stats: Readonly<LoopStats>;
   /** Один кадр с меткой времени `now` (мс) — то, что делает rAF; для тестов и ручного шага. */
   tick(now: number): void;
@@ -83,39 +96,56 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
   const acc: Accumulator = { acc: 0 };
   const stats: LoopStats = { fps: 0, frameMs: 0, frames: 0 };
   let running = false;
-  let paused = false;
+  let userPaused = false;
+  let hiddenPaused = false;
   let rafId = -1;
   let last = -1;
 
+  const active = () => running && !userPaused && !hiddenPaused;
+
   const onFrame = (now: number) => {
     rafId = -1;
-    if (!running || paused) return;
+    if (!active()) return;
     loop.tick(now);
-    if (running && !paused && rafId < 0) rafId = sched.request(onFrame);
+    if (active() && rafId < 0) rafId = sched.request(onFrame);
   };
 
-  const schedule = () => {
-    if (rafId < 0) rafId = sched.request(onFrame);
-  };
-  const unschedule = () => {
-    if (rafId >= 0) sched.cancel(rafId);
-    rafId = -1;
+  /** Запустить rAF, если цикл должен идти; после простоя — без скачка `dt`. */
+  const sync = () => {
+    if (active()) {
+      if (rafId < 0) {
+        last = -1;
+        rafId = sched.request(onFrame);
+      }
+    } else if (rafId >= 0) {
+      sched.cancel(rafId);
+      rafId = -1;
+    }
   };
 
-  const doc = typeof document !== 'undefined' ? document : undefined;
+  const vis: VisibilitySource | undefined =
+    opts.pauseWhenHidden === false
+      ? undefined
+      : opts.visibility === undefined
+        ? typeof document !== 'undefined'
+          ? document
+          : undefined
+        : (opts.visibility ?? undefined);
   const onVisibility = () => {
-    if (!doc) return;
-    if (doc.hidden) loop.pause();
-    else loop.resume();
+    if (!vis) return;
+    hiddenPaused = vis.hidden;
+    sync();
   };
-  const watchVisibility = (opts.pauseWhenHidden ?? true) && doc !== undefined;
 
   const loop: RenderLoop = {
     get running() {
       return running;
     },
     get paused() {
-      return paused;
+      return userPaused;
+    },
+    get hidden() {
+      return hiddenPaused;
     },
     get stats() {
       return stats;
@@ -123,27 +153,28 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
     start() {
       if (running) return;
       running = true;
-      paused = false;
+      userPaused = false;
+      hiddenPaused = vis?.hidden ?? false;
       last = -1;
       acc.acc = 0;
-      if (watchVisibility) doc?.addEventListener('visibilitychange', onVisibility);
-      schedule();
+      vis?.addEventListener('visibilitychange', onVisibility);
+      sync();
     },
     stop() {
+      if (!running) return;
       running = false;
-      unschedule();
-      if (watchVisibility) doc?.removeEventListener('visibilitychange', onVisibility);
+      sync();
+      vis?.removeEventListener('visibilitychange', onVisibility);
     },
     pause() {
-      if (!running || paused) return;
-      paused = true;
-      unschedule();
+      if (!running || userPaused) return;
+      userPaused = true;
+      sync();
     },
     resume() {
-      if (!running || !paused) return;
-      paused = false;
-      last = -1;
-      schedule();
+      if (!running || !userPaused) return;
+      userPaused = false;
+      sync();
     },
     tick(now) {
       const raw = last < 0 ? 0 : (now - last) / 1000;

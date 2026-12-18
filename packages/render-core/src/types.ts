@@ -1,7 +1,8 @@
 /**
  * Типы `@luprodo/render-core` (контракты §7) и общие типы утилит: контекст Three.js, камеры, стиль оверлеев.
  *
- * Координаты — контракты §2: метры, Y вверх, X «вправо», Z «вглубь карты», `facing` — радианы вокруг Y, 0 = +Z.
+ * Координаты — контракты §2: метры, правая система three.js — Y вверх, Z «вглубь карты», X — горизонталь карты;
+ * при взгляде вдоль +Z ось +X идёт **влево** по экрану. `facing` — радианы вокруг Y, 0 = +Z.
  * Экранные координаты (`pick`, `worldToScreen`) — CSS-пиксели относительно левого верхнего угла контейнера рендера.
  */
 import type { GameSession, OverlayState, PickResult, PresentationSink } from '@luprodo/game';
@@ -133,7 +134,11 @@ export interface CameraRig {
   rotate(deg: number): void;
   /** `steps > 0` — ближе. */
   zoom(steps: number): void;
-  /** Сдвиг цели в плоскости земли относительно взгляда: `right` — вправо по экрану, `forward` — вглубь, м. */
+  /**
+   * Сдвиг цели в плоскости земли относительно взгляда: `right` — вправо по экрану, `forward` — вглубь, м.
+   * Высота цели при сдвиге меняется только с `heightAt` в опциях рига (без него цель остаётся на прежней высоте:
+   * уйдя с галереи во двор, камера «висит» на 3 м) — B4 передаёт `mapHeightSamplers(map).heightAt`.
+   */
   pan(right: number, forward: number): void;
   getView(): CameraView;
   setView(v: CameraView, opts?: { instant?: boolean }): void;
@@ -148,6 +153,10 @@ export interface CameraRig {
 // ─── Оверлеи ─────────────────────────────────────────────────────────────────
 
 export type OverlayColor = THREE.ColorRepresentation;
+/** Смешивание слоёв оверлея: обычное, аддитивное (свечение) или умножение (чернила, мел на тёмном не подходит). */
+export type OverlayBlending = 'normal' | 'additive' | 'multiply';
+/** Глиф значка от скина: готовая текстура (владеет скин) или URL картинки (загружает и освобождает слой). */
+export type OverlayGlyph = THREE.Texture | string;
 export type HighlightKind = OverlayState['highlights'][number]['kind'];
 /** Подсветки рисуются по виду из `OverlayState.highlights` плюс выделение и наведение. */
 export type RingKind = HighlightKind | 'selected';
@@ -162,6 +171,8 @@ export type HintMarkerKind = 'oaWarn' | 'reachEnd' | 'coverHalf' | 'coverThreeQu
 export interface OverlayStyle {
   /** `true` — декали проверяют глубину (прячутся за стенами и юнитами); `false` — рисуются поверх всего. */
   depthTest: boolean;
+  /** Смешивание всех слоёв оверлея (по умолчанию `normal`). */
+  blending: OverlayBlending;
   /** Подъём над поверхностью против z-fighting. */
   lift: number;
   /** Сетка снапа в мире для пиксельного стиля (например 1/8 м); 0 — выкл. */
@@ -183,6 +194,10 @@ export interface OverlayStyle {
     tickColor: OverlayColor;
     /** Бегущий пунктир, м/с; 0 — без анимации. */
     flow: number;
+    /** Полутолщина засечки вдоль пути, м (0,045). */
+    tickHalfWidth: number;
+    /** Дополнительный подъём ленты над `lift`, м (0,006) — поверх колец и AoE. */
+    offset: number;
   };
   aoe: {
     fill: OverlayColor;
@@ -192,6 +207,11 @@ export interface OverlayStyle {
     invalid: OverlayColor;
     /** Пульсация заливки, Гц; 0 — нет. */
     pulse: number;
+    /**
+     * Узор заливки: `solid` — сплошная; `hatch` — штриховка (шаг `scale` м, угол `angle`°); `halftone` — растр точек
+     * (шаг `scale` м, поворот сетки `angle`°; точки крупнее к центру области).
+     */
+    pattern: { kind: 'solid' | 'hatch' | 'halftone'; scale: number; angle: number };
   };
   rings: {
     move: OverlayColor;
@@ -208,8 +228,12 @@ export interface OverlayStyle {
     width: number;
     /** Зазор кольца от радиуса существа. */
     gap: number;
-    /** Пульс наведённого. */
+    /** Скорость пульса наведённого: яркость ∝ sin(π·t·hoverPulse); 0 — без пульса. */
     hoverPulse: number;
+    /** Амплитуда пульса наведённого (яркость 1 − a … 1), 0,22. */
+    hoverPulseAmplitude: number;
+    /** Подъём колец над `lift`, м (0,012). */
+    offset: number;
   };
   markers: {
     colors: Record<MarkerKind | HintMarkerKind, OverlayColor>;
@@ -219,6 +243,10 @@ export interface OverlayStyle {
     iconSize: number;
     /** Высота значков над точкой. */
     iconHeight: number;
+    /** Подъём значков на земле над `lift`, м (0,02). */
+    offset: number;
+    /** Свои глифы скина по видам значков вместо процедурных (рисуются как есть, без цвета вида). */
+    glyphs: Partial<Record<MarkerKind | HintMarkerKind, OverlayGlyph>>;
   };
 }
 
@@ -255,7 +283,11 @@ export interface OverlayLayerOptions {
 
 export interface OverlayLayer {
   readonly group: THREE.Group;
-  set(o: OverlayState): void;
+  /**
+   * Новый оверлей. Ожидается **новый объект** на каждое изменение (как публикует контроллер ввода): тот же объект —
+   * без работы. Подсказки прошлого оверлея сбрасываются; новые можно передать вторым аргументом или `setHints`.
+   */
+  set(o: OverlayState, hints?: OverlayHints): void;
   setHints(h: OverlayHints): void;
   setStyle(style: OverlayStyle): void;
   /** Анимация и позиции подсветок по живым позициям. Без аллокаций. */

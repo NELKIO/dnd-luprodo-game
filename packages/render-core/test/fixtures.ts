@@ -73,3 +73,48 @@ export function rng(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+type Listener = (e: never) => void;
+
+/** Заглушка EventTarget: считает подписки, умеет диспатчить. */
+export function stubTarget() {
+  const map = new Map<string, Set<Listener>>();
+  return {
+    addEventListener(type: string, fn: Listener) {
+      let set = map.get(type);
+      if (!set) {
+        set = new Set();
+        map.set(type, set);
+      }
+      set.add(fn);
+    },
+    removeEventListener(type: string, fn: Listener) {
+      map.get(type)?.delete(fn);
+    },
+    dispatch(type: string, ev: object) {
+      for (const fn of [...(map.get(type) ?? [])]) fn(ev as never);
+    },
+    count(): number {
+      let n = 0;
+      for (const set of map.values()) n += set.size;
+      return n;
+    },
+  };
+}
+
+/** Заглушка DOM-элемента с окном (`ownerDocument.defaultView`) — для `attach`/отписки без jsdom. */
+export function stubDom() {
+  const win = stubTarget();
+  const el = Object.assign(stubTarget(), {
+    ownerDocument: { defaultView: win },
+    setPointerCapture() {},
+    hasPointerCapture: () => false,
+    releasePointerCapture() {},
+  });
+  return { el, win, dom: el as unknown as HTMLElement };
+}
+
+/** Событие указателя/клавиши для заглушек. */
+export function ev(o: Record<string, unknown>): Record<string, unknown> {
+  return { preventDefault() {}, pointerId: 1, button: 0, clientX: 0, clientY: 0, repeat: false, target: null, ...o };
+}

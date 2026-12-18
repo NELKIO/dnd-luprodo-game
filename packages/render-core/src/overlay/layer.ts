@@ -1,6 +1,7 @@
 /**
- * Слой тактических оверлеев: кольца дальности, AoE, путь, подсветки, значки. `set(OverlayState)` — при смене
- * оверлея (контроллер ввода публикует новый объект), `update(dt)` — раз в кадр (анимация и живые позиции).
+ * Слой тактических оверлеев: кольца дальности, AoE, путь, подсветки, значки. `set(OverlayState, hints?)` — при
+ * смене оверлея (контроллер ввода публикует новый объект; подсказки прошлого оверлея сбрасываются),
+ * `update(dt)` — раз в кадр (анимация и живые позиции).
  */
 import type { OverlayState } from '@luprodo/game';
 import type { CompiledMap } from '@luprodo/rules';
@@ -11,7 +12,7 @@ import { createHighlightsOverlay } from './highlights';
 import { createMarkersOverlay, type MarkerInput } from './markers';
 import { createPathOverlay } from './path';
 import { createRingsOverlay } from './rings';
-import { createSurfaceGeometry } from './surface';
+import { buildSurfaceArrays, surfaceGeometryFromArrays } from './surface';
 
 const EMPTY: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
 const COVER_KIND = { half: 'coverHalf', threeQuarters: 'coverThreeQuarters', full: 'coverFull' } as const;
@@ -24,16 +25,18 @@ export function createOverlayLayer(
 ): OverlayLayer {
   const group = new THREE.Group();
   group.name = 'overlay';
-  const surface = createSurfaceGeometry(map);
+  const arrays = buildSurfaceArrays(map);
+  const surface = surfaceGeometryFromArrays(arrays);
   const rings = createRingsOverlay(surface, style);
   const aoe = createAoeOverlay(surface, style);
   const path = createPathOverlay(map, style);
   const highlights = createHighlightsOverlay(map, style, {
+    surface: arrays,
     ...(opts.resolveEntity ? { resolveEntity: opts.resolveEntity } : {}),
     ...(opts.onOutline ? { onOutline: opts.onOutline } : {}),
   });
   const markers = createMarkersOverlay(style);
-  group.add(rings.mesh, aoe.mesh, path.mesh, highlights.mesh, markers.ground, markers.icons);
+  group.add(rings.mesh, aoe.mesh, path.mesh, highlights.mesh, markers.ground, markers.icons, markers.glyphs);
   (opts.parent ?? ctx.scene).add(group);
 
   let overlay: OverlayState = EMPTY;
@@ -56,9 +59,13 @@ export function createOverlayLayer(
 
   const layer: OverlayLayer = {
     group,
-    set(o) {
-      if (o === overlay) return;
+    set(o, h) {
+      if (o === overlay) {
+        if (h) layer.setHints(h);
+        return;
+      }
       overlay = o;
+      hints = h ?? {};
       rings.set(o.rangeRings);
       aoe.set(o.aoe);
       path.set(o.path, hints.reachLength);

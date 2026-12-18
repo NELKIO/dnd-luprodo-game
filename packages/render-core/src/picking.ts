@@ -67,8 +67,9 @@ export function surfaceInCell(map: CompiledMap, c: number, r: number, x: number,
 }
 
 /**
- * Первое пересечение луча с heightfield или `null` (мимо карты, луч в небо, камера внутри рельефа).
- * `dir` не обязан быть единичным; `t` в ответе — в метрах.
+ * Первое пересечение луча с heightfield или `null` (мимо карты, луч в небо). Начало внутри столбца (камера в
+ * колонне или стене) — столбец пропускается, попадание ищется после выхода луча наружу; не вышел до края карты —
+ * `null`. `dir` не обязан быть единичным; `t` в ответе — в метрах.
  */
 export function raycastHeightfield(
   map: CompiledMap,
@@ -137,6 +138,8 @@ export function raycastHeightfield(
   let tEnter = t0;
   let prev = -1;
   let first = true;
+  /** Луч начался внутри столбца (камера в колонне или стене): идём, пока не выйдем наружу. */
+  let inside = false;
   const f = (t: number) => oy + dy * t - surfaceInCell(map, c, r, ox + dx * t, oz + dz * t);
 
   for (let guard = 0; guard <= cols + rows + 2 && tEnter <= t1 + EPS; guard++) {
@@ -144,39 +147,45 @@ export function raycastHeightfield(
     const tExit = Math.min(tMaxX, tMaxZ, t1);
     const fa = f(tEnter);
     if (fa < -EPS) {
-      // Ниже поверхности уже на входе в клетку: бок столбца (или камера внутри рельефа).
-      if (first && !fromOutside) return null;
-      return {
-        t: tEnter,
-        point: { x: ox + dx * tEnter, y: oy + dy * tEnter, z: oz + dz * tEnter },
-        cell: i,
-        face: 'side',
-        prevCell: prev,
-      };
-    }
-    const fb = f(tExit);
-    if (fb <= EPS) {
-      // Пересечение верха внутри клетки. Верх кусочно-линеен (рампа прижата к краям браша) — секущая + бисекция.
-      let lo = tEnter;
-      let hi = tExit;
-      let flo = fa;
-      let fhi = fb;
-      let t = flo - fhi > EPS ? lo + ((hi - lo) * flo) / (flo - fhi) : hi;
-      for (let k = 0; k < 40; k++) {
-        const ft = f(t);
-        if (Math.abs(ft) < 1e-7) break;
-        if (ft > 0) {
-          lo = t;
-          flo = ft;
-        } else {
-          hi = t;
-          fhi = ft;
-        }
-        t = (lo + hi) / 2;
+      // Ниже поверхности уже на входе в клетку: бок столбца — или начало внутри рельефа.
+      if (first && !fromOutside) inside = true;
+      if (!inside) {
+        return {
+          t: tEnter,
+          point: { x: ox + dx * tEnter, y: oy + dy * tEnter, z: oz + dz * tEnter },
+          cell: i,
+          face: 'side',
+          prevCell: prev,
+        };
       }
-      const x = ox + dx * t;
-      const z = oz + dz * t;
-      return { t, point: { x, y: surfaceInCell(map, c, r, x, z), z }, cell: i, face: 'top', prevCell: prev };
+      // Внутри: клетку пропускаем; вышли через верх — дальше обычный поиск со следующей клетки.
+      if (f(tExit) >= -EPS) inside = false;
+    } else {
+      inside = false;
+      const fb = f(tExit);
+      if (fb <= EPS) {
+        // Пересечение верха внутри клетки. Верх кусочно-линеен (рампа прижата к краям браша) — секущая + бисекция.
+        let lo = tEnter;
+        let hi = tExit;
+        let flo = fa;
+        let fhi = fb;
+        let t = flo - fhi > EPS ? lo + ((hi - lo) * flo) / (flo - fhi) : hi;
+        for (let k = 0; k < 40; k++) {
+          const ft = f(t);
+          if (Math.abs(ft) < 1e-7) break;
+          if (ft > 0) {
+            lo = t;
+            flo = ft;
+          } else {
+            hi = t;
+            fhi = ft;
+          }
+          t = (lo + hi) / 2;
+        }
+        const x = ox + dx * t;
+        const z = oz + dz * t;
+        return { t, point: { x, y: surfaceInCell(map, c, r, x, z), z }, cell: i, face: 'top', prevCell: prev };
+      }
     }
     if (tExit >= t1) return null;
     prev = i;
