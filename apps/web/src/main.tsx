@@ -4,7 +4,7 @@
  * хаб); смена стиля, точки и языка в игре — `replaceState`.
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createRoot, type Root } from 'react-dom/client';
 import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
 import { type GameRoute, parseRoute, type Route, routeSearch } from './url';
@@ -65,5 +65,9 @@ function App() {
   );
 }
 
-const root = document.getElementById('root');
-if (root) createRoot(root).render(<App />);
+/** Корень React переживает повторное выполнение модуля при HMR (один `createRoot` на контейнер). */
+const container = document.getElementById('root') as (HTMLElement & { __lpRoot?: Root }) | null;
+if (container) {
+  container.__lpRoot ??= createRoot(container);
+  container.__lpRoot.render(<App />);
+}

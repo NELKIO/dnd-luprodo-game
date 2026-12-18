@@ -5,6 +5,7 @@
  *
  * Порядок подписок важен: `<GameUI>` — дочерний элемент, его эффекты идут раньше эффектов `GameView`, поэтому UI
  * первым подписан на `input.onIntent` и получает удержанные намерения контрольной точки (окна инвентаря и листа).
+ * При смене стиля `<GameUI>` не пересоздаётся (окна и настройки остаются); при `jump` — пересоздаётся (см. `jump`).
  */
 import {
   type CheckpointId,
@@ -44,6 +45,8 @@ export interface HubDebug extends LuprodoDebugGlobal {
   /** Раскладка UI активного стиля. */
   readonly layout: UiLayoutId;
   readonly skins: readonly SkinId[];
+  /** Переход на точку: UI пересоздаётся (окна прошлой точки закрыты), затем `debug.jump`; Promise — после него. */
+  jump(cp: CheckpointId): Promise<void>;
   status(): { requested: SkinId; active?: SkinId; fallback: FallbackReason | null; ready: boolean; error?: string };
   /** Разрешается, когда смена стиля закончилась, рендер готов и очередь подачи пуста. */
   ready(): Promise<void>;
@@ -174,15 +177,33 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
     [host],
   );
   const nextSkin = useCallback(() => setSkin(nextSkinId(host.get().requested)), [host, setSkin]);
-  const jump = useCallback(
-    (cp: CheckpointId) => {
-      session.debug.jump(cp);
-      script.current = { cp, i: 0 };
-      host.resync();
-      latest.current.onRoute({ cp });
-    },
-    [session, host],
-  );
+
+  /**
+   * Переход на контрольную точку: сначала новый экземпляр `<GameUI>` (окна прошлой точки закрываются), затем — в
+   * эффекте после его подписки — `debug.jump`: намерения окон точки (переключатели!) доходят до чистого UI. Без
+   * пересоздания открытый инвентарь прошлой точки закрылся бы намерением `toggleInventory` новой.
+   */
+  const [uiEpoch, setUiEpoch] = useState(0);
+  const jumps = useRef<{ cp: CheckpointId; done(): void }[]>([]);
+  const jumpDone = useRef<Promise<void>>(Promise.resolve());
+  const jump = useCallback((cp: CheckpointId): Promise<void> => {
+    const p = new Promise<void>((done) => jumps.current.push({ cp, done }));
+    jumpDone.current = p;
+    setUiEpoch((e) => e + 1);
+    return p;
+  }, []);
+  useEffect(() => {
+    void uiEpoch;
+    const queue = jumps.current;
+    jumps.current = [];
+    const last = queue[queue.length - 1];
+    if (!last) return;
+    session.debug.jump(last.cp);
+    script.current = { cp: last.cp, i: 0 };
+    host.resync();
+    latest.current.onRoute({ cp: last.cp });
+    for (const j of queue) j.done();
+  }, [uiEpoch, session, host]);
   const playScript = useCallback(
     async (n = Number.POSITIVE_INFINITY) => {
       const cp = session.debug.checkpoint;
@@ -292,6 +313,7 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
         };
       },
       ready: async () => {
+        await jumpDone.current;
         await host.idle();
         await session.presentation.idle();
       },
@@ -317,16 +339,24 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
     },
     [host],
   );
+  // Настройки UI переживают пересоздание `<GameUI>` при переходе на контрольную точку.
+  const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang });
+  const settings = useMemo(() => {
+    void uiEpoch;
+    return { ...uiSettings.current };
+  }, [uiEpoch]);
   const hub = useMemo<HubCallbacks>(
     () => ({
       onNextSkin: nextSkin,
       onNewGame: (rules) => latest.current.onNewGame(rules),
       onMainMenu: () => latest.current.onExit(),
-      onSettingsChange: (s: UiSettings) => latest.current.onRoute({ lang: s.lang }),
+      onSettingsChange: (s: UiSettings) => {
+        uiSettings.current = s;
+        latest.current.onRoute({ lang: s.lang });
+      },
     }),
     [nextSkin],
   );
-  const [settings] = useState<Partial<UiSettings>>(() => ({ lang: route.lang }));
   const name = t(entry.titleKey);
 
   return (
@@ -339,6 +369,7 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
       )}
       {route.ui ? (
         <GameUI
+          key={uiEpoch}
           session={session}
           layout={layout}
           {...(hs.active?.module.ui ? { overrides: hs.active.module.ui } : {})}
@@ -359,7 +390,7 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
           host={hs}
           lang={route.lang}
           hubT={t}
-          onJump={jump}
+          onJump={(cp) => void jump(cp)}
           onSkin={setSkin}
           onStep={() => void playScript(1)}
           onExit={() => latest.current.onExit()}

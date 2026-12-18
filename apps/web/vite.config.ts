@@ -64,4 +64,10 @@ function threeFromRenderCore(): Plugin {
   };
 }
 
-export default defineConfig({ plugins: [react(), credits(), hubShots(), threeFromRenderCore()] });
+/**
+ * `VITE_HMR=0` (e2e `tools/e2e`): без HMR — правки других пакетов во время прогона не перезапускают страницу на полпути.
+ */
+export default defineConfig({
+  plugins: [react(), credits(), hubShots(), threeFromRenderCore()],
+  ...(process.env.VITE_HMR === '0' ? { server: { hmr: false } } : {}),
+});

@@ -183,13 +183,23 @@ export function createBoxRenderer(rctx: RendererContext, look: BoxLook): BoxRend
     columns,
   );
 
+  // Пропы — боксы пикинга; открытые ворота и двери и разрушенные пропы не рисуются (по состоянию или `MapDef`).
   const propMat = new THREE.MeshStandardMaterial({ color: look.prop, roughness: 0.8 });
   const propBox = new THREE.BoxGeometry(1, 1, 1);
+  const propMeshes = new Map<string, { mesh: THREE.Mesh; def: (typeof map.def.props)[number] | undefined }>();
   for (const b of propPickBoxes(map)) {
     const box = new THREE.Mesh(propBox, propMat);
     box.scale.set(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
     box.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
     ctx.scene.add(box);
+    propMeshes.set(b.id, { mesh: box, def: map.def.props.find((p) => p.id === b.id) });
+  }
+  const PASSABLE = new Set(['gate', 'door']);
+  function reconcileProps(state: GameState) {
+    for (const [id, { mesh, def }] of propMeshes) {
+      const st = state.props[id] ?? def?.state;
+      mesh.visible = !st?.destroyed && !(st?.open && PASSABLE.has(def?.kind ?? ''));
+    }
   }
 
   // ─── Существа: цилиндр + «нос» по направлению взгляда; корень стоит в ногах (коллайдер пикинга) ──────────
@@ -224,6 +234,7 @@ export function createBoxRenderer(rctx: RendererContext, look: BoxLook): BoxRend
   }
 
   function reconcile(state: GameState) {
+    reconcileProps(state);
     for (const [id, obj] of colliders) {
       if (state.entities[id]) continue;
       entityRoot.remove(obj);
