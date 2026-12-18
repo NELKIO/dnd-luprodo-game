@@ -5,11 +5,13 @@
   "main": "src/index.ts",
   "types": "src/index.ts",
   "dependencies": {
+    "@luprodo/game": "workspace:*",
     "@luprodo/render-core": "workspace:*",
+    "@luprodo/rules": "workspace:*",
     "@luprodo/scene3d": "workspace:*",
     "@luprodo/ui": "workspace:*",
-    "three": "0.187.0",
-    "postprocessing": "6.39.6"
+    "postprocessing": "6.39.6",
+    "three": "0.187.0"
   },
   "devDependencies": {
     "@types/three": "0.187.0"
