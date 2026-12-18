@@ -297,9 +297,15 @@ importers:
 
   packages/scene3d:
     dependencies:
+      '@luprodo/game':
+        specifier: workspace:*
+        version: link:../game
       '@luprodo/render-core':
         specifier: workspace:*
         version: link:../render-core
+      '@luprodo/rules':
+        specifier: workspace:*
+        version: link:../rules
       postprocessing:
         specifier: 6.39.6
         version: 6.39.6(three@0.187.0)
