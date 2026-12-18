@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import type { DecorResult } from './decor';
 import { buildGroundDecals } from './groundDecals';
-import type { MaterialFactory } from './materials/palette';
+import type { MaterialFactory, MaterialKind } from './materials/palette';
 import { PALETTE } from './materials/palette';
 import { type FlameHandle, torchFlame } from './vfx/fire';
 import type { ParticleSystem } from './vfx/particles';
@@ -90,7 +90,7 @@ export function createAtmosphere(
   mats: MaterialFactory,
   decor: DecorResult,
   bounds: { w: number; d: number },
-  opts: { lights: boolean },
+  opts: { lights: boolean; onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void },
 ): Atmosphere {
   const group = new THREE.Group();
   group.name = 'atmosphere';
@@ -294,13 +294,21 @@ export function createAtmosphere(
     ),
   );
   birdGeo.computeVertexNormals();
-  const birdMat = new THREE.MeshBasicMaterial({ color: '#241c26', side: THREE.DoubleSide, fog: true });
+  // Силуэты: материал из фабрики (вид `prop`, хук скина), почти чёрный при любом освещении.
+  const birdMat = mats.get({
+    kind: 'prop',
+    color: '#241c26',
+    roughness: 1,
+    side: THREE.DoubleSide,
+    key: 'scene3d.birds',
+  });
   const BIRDS = 7;
   const birds = new THREE.InstancedMesh(birdGeo, birdMat, BIRDS);
   birds.frustumCulled = false;
   birds.name = 'atmo:birds';
   group.add(birds);
-  disposables.push(birdGeo, birdMat);
+  opts.onMesh?.('prop', birds);
+  disposables.push(birdGeo);
   const birdM = new THREE.Matrix4();
   const birdQ = new THREE.Quaternion();
   const birdS = new THREE.Vector3();

@@ -1,0 +1,181 @@
+/**
+ * Поверхности опасностей (`HazardInstance`): вид по таблице `HAZARD_VISUALS` (ключ — id `HazardDef` из контента),
+ * огонь — частицы + источник из пула, остальное — пятно-лужа своего цвета. `changed` меняет радиус и центр, а смена
+ * вида (жир загорелся: `grease` → `fire` с тем же id экземпляра) — пересоздаёт визуал.
+ */
+import type { HazardInstance } from '@luprodo/rules';
+import * as THREE from 'three';
+import type { LightPool } from './lightPool';
+import type { MaterialFactory, MaterialKind } from './materials/palette';
+import type { SurfaceApi } from './present';
+import { type FlameHandle, fireSurface } from './vfx/fire';
+import { greaseSurface, type SurfaceHandle } from './vfx/grease';
+import type { ParticleSystem } from './vfx/particles';
+
+/** Вид поверхности: огонь (частицы и свет) или пятно-лужа (цвет, глянец). */
+export type HazardVisual =
+  { kind: 'fire' } | { kind: 'pool'; color: THREE.ColorRepresentation; roughness: number; metalness: number };
+
+/** Визуал по id опасности из контента. Неизвестная опасность — `DEFAULT_HAZARD_VISUAL`. */
+export const HAZARD_VISUALS: Readonly<Record<string, HazardVisual>> = {
+  fire: { kind: 'fire' },
+  grease: { kind: 'pool', color: '#1e1a10', roughness: 0.08, metalness: 0.2 },
+  ice: { kind: 'pool', color: '#bfe4f0', roughness: 0.05, metalness: 0 },
+  acid: { kind: 'pool', color: '#5e7a1c', roughness: 0.2, metalness: 0 },
+  water: { kind: 'pool', color: '#3b5566', roughness: 0.04, metalness: 0 },
+  blood: { kind: 'pool', color: '#4a0f0c', roughness: 0.15, metalness: 0 },
+};
+
+export const DEFAULT_HAZARD_VISUAL: HazardVisual = { kind: 'pool', color: '#3a2f4a', roughness: 0.2, metalness: 0 };
+
+export function hazardVisual(hazard: string, table: Readonly<Record<string, HazardVisual>> = HAZARD_VISUALS) {
+  return table[hazard] ?? DEFAULT_HAZARD_VISUAL;
+}
+
+interface Live {
+  hazard: string;
+  visual: HazardVisual;
+  center: THREE.Vector3;
+  radius: number;
+  flame: FlameHandle | null;
+  pool: SurfaceHandle | null;
+}
+
+export interface SurfaceSet extends SurfaceApi {
+  /** Раз в кадр. */
+  update(time: number, dt: number): void;
+  has(id: string): boolean;
+  ids(): string[];
+  /** Сколько живых визуалов (для тестов). */
+  readonly size: number;
+  dispose(): void;
+}
+
+export interface SurfaceDeps {
+  parent: THREE.Object3D;
+  particles: ParticleSystem;
+  lights: LightPool;
+  mats: MaterialFactory;
+  onMesh: (kind: MaterialKind, mesh: THREE.Mesh) => void;
+  /** Таблица видов (по умолчанию `HAZARD_VISUALS`). */
+  visuals?: Readonly<Record<string, HazardVisual>>;
+  /** Предел ожидания затухания лужи при удалении, мс. */
+  fadeTimeoutMs?: number;
+}
+
+export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
+  const live = new Map<string, Live>();
+  const fadeMs = deps.fadeTimeoutMs ?? 1500;
+  // Кадр без итераторов: `forEach` с заранее созданной функцией.
+  let frameTime = 0;
+  let frameDt = 0;
+  const step = (s: Live) => {
+    s.flame?.update(frameTime);
+    s.pool?.update(frameTime, frameDt);
+  };
+
+  const build = (h: HazardInstance, visual: HazardVisual, center: THREE.Vector3): Live => {
+    const s: Live = { hazard: h.hazard, visual, center, radius: h.radius, flame: null, pool: null };
+    if (visual.kind === 'fire') {
+      // Нет свободного источника — горит без света.
+      s.flame = fireSurface(deps.particles, center, h.radius, deps.lights.acquire('surface'));
+    } else {
+      const base = deps.mats.get({
+        kind: 'prop',
+        color: visual.color,
+        roughness: visual.roughness,
+        metalness: visual.metalness,
+        transparent: true,
+        opacity: 0.85,
+        key: `scene3d.surface.${h.hazard}`,
+      });
+      s.pool = greaseSurface(center, h.radius, base.clone());
+      deps.onMesh('prop', s.pool.mesh);
+      deps.parent.add(s.pool.mesh);
+    }
+    return s;
+  };
+
+  /** Убрать визуал: огонь гаснет сразу (частицы доживают), лужа — с затуханием (не дольше `fadeMs`). */
+  const teardown = (s: Live): Promise<void> => {
+    if (s.flame) {
+      const light = s.flame.light;
+      s.flame.stop();
+      if (light) deps.lights.release(light);
+      s.flame = null;
+    }
+    const pool = s.pool;
+    s.pool = null;
+    if (!pool) return Promise.resolve();
+    let id: ReturnType<typeof setTimeout> | undefined;
+    return Promise.race([
+      pool.remove(),
+      new Promise<void>((r) => {
+        id = setTimeout(() => {
+          pool.dispose();
+          r();
+        }, fadeMs);
+      }),
+    ]).finally(() => clearTimeout(id));
+  };
+
+  const set: SurfaceSet = {
+    get size() {
+      return live.size;
+    },
+    has: (id) => live.has(id),
+    ids: () => [...live.keys()],
+    create(h) {
+      if (live.has(h.id)) return set.change(h);
+      const center = new THREE.Vector3(h.center.x, h.center.y, h.center.z);
+      live.set(h.id, build(h, hazardVisual(h.hazard, deps.visuals), center));
+    },
+    change(h) {
+      const s = live.get(h.id);
+      if (!s) return set.create(h);
+      const visual = hazardVisual(h.hazard, deps.visuals);
+      const center = new THREE.Vector3(h.center.x, h.center.y, h.center.z);
+      if (visual !== s.visual) {
+        // Смена вида (жир → огонь): старое гаснет, новое — на его месте.
+        void teardown(s);
+        live.set(h.id, build(h, visual, center));
+        return;
+      }
+      const moved = center.distanceToSquared(s.center) > 1e-4;
+      if (Math.abs(h.radius - s.radius) < 0.02 && !moved) return;
+      if (s.flame) {
+        // Огонь: эмиттеры по новому кругу, источник — тот же.
+        const light = s.flame.light;
+        for (const e of s.flame.emitters) e.stop();
+        s.flame = fireSurface(deps.particles, center, h.radius, light);
+      } else if (s.pool) {
+        s.pool.setShape(center, h.radius);
+      }
+      s.center = center;
+      s.radius = h.radius;
+    },
+    async remove(h) {
+      const s = live.get(h.id);
+      if (!s) return;
+      live.delete(h.id);
+      await teardown(s);
+    },
+    update(time, dt) {
+      frameTime = time;
+      frameDt = dt;
+      live.forEach(step);
+    },
+    dispose() {
+      for (const s of live.values()) {
+        if (s.flame) {
+          const light = s.flame.light;
+          s.flame.stop();
+          if (light) deps.lights.release(light);
+        }
+        s.pool?.dispose();
+      }
+      live.clear();
+    },
+  };
+  return set;
+}

@@ -90,6 +90,19 @@ export const EQUIPMENT_MODELS = [
 
 let procCache: Map<string, THREE.Object3D> | null = null;
 
+/** Освободить заготовки процедурного оружия (вызывает `retainSharedCaches`, когда ушла последняя сцена). */
+export function resetEquipmentProcs(): void {
+  if (!procCache) return;
+  for (const base of procCache.values())
+    base.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.geometry.dispose();
+      for (const mat of Array.isArray(m.material) ? m.material : [m.material]) mat.dispose();
+    });
+  procCache = null;
+}
+
 /** Лук: дуга из трубки + тетива; хват в начале координат, ось лука — вдоль Y. */
 function makeBow(long: boolean): THREE.Object3D {
   const g = new THREE.Group();

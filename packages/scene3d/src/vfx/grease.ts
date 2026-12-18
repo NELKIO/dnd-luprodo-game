@@ -1,17 +1,22 @@
 /**
- * Поверхность «Жир» (Grease): тёмное глянцевое пятно с медленно ползущим бликом, появляется и исчезает плавно.
- * Обычная непрозрачная пятно-декаль на 2 см над полом; меш на каждую опасность.
+ * Поверхность-лужа (жир, лёд, кислота…): глянцевое пятно с неровным краем и медленно ползущим бликом, появляется и
+ * исчезает плавно. Прозрачная декаль на 2 см над полом; меш на каждую опасность. Материал даёт вызывающий
+ * (из фабрики материалов сцены — с хуком скина); лужа владеет им и освобождает при удалении.
  */
 import * as THREE from 'three';
 
 export interface SurfaceHandle {
   mesh: THREE.Mesh;
   update(t: number, dt: number): void;
+  /** Новый центр и радиус (`hazard changed`). */
+  setShape(center: THREE.Vector3, r: number): void;
   /** Убрать с затуханием; разрешается после исчезновения. */
   remove(): Promise<void>;
+  /** Убрать сразу (повторный вызов — без эффекта). */
+  dispose(): void;
 }
 
-export function greaseSurface(center: THREE.Vector3, r: number): SurfaceHandle {
+function blobGeometry(r: number): THREE.BufferGeometry {
   const geo = new THREE.CircleGeometry(r, 40);
   geo.rotateX(-Math.PI / 2);
   // Неровный край.
@@ -23,44 +28,57 @@ export function greaseSurface(center: THREE.Vector3, r: number): SurfaceHandle {
     const k = 0.86 + 0.1 * Math.sin(a * 5 + 1.3) + 0.05 * Math.sin(a * 11);
     pos.setXYZ(i, x * k, 0, z * k);
   }
-  const mat = new THREE.MeshStandardMaterial({
-    color: '#1e1a10',
-    roughness: 0.08,
-    metalness: 0.2,
-    transparent: true,
-    opacity: 0,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-  });
-  mat.name = 'scene3d.vfx.grease';
+  return geo;
+}
+
+export function greaseSurface(center: THREE.Vector3, r: number, mat: THREE.Material): SurfaceHandle {
+  const geo = blobGeometry(1);
+  const peak = mat.opacity < 1 ? mat.opacity : 0.85;
+  mat.transparent = true;
+  mat.opacity = 0;
+  mat.depthWrite = false;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -2;
+  const std = mat as THREE.MeshStandardMaterial;
+  const baseRough = std.isMeshStandardMaterial ? std.roughness : 0;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(center).add(new THREE.Vector3(0, 0.02, 0));
+  mesh.scale.setScalar(r);
   mesh.receiveShadow = true;
   mesh.renderOrder = 2;
   mesh.name = 'vfx:grease';
-  let target = 0.85;
+  let target = peak;
   let done: (() => void) | null = null;
+  let disposed = false;
+  const dispose = () => {
+    if (disposed) return;
+    disposed = true;
+    mesh.parent?.remove(mesh);
+    geo.dispose();
+    mat.dispose();
+    const d = done;
+    done = null;
+    d?.();
+  };
   return {
     mesh,
     update(t, dt) {
+      if (disposed) return;
       mat.opacity += (target - mat.opacity) * Math.min(1, dt * 3);
-      mat.roughness = 0.08 + 0.05 * Math.sin(t * 0.7);
-      if (target === 0 && mat.opacity < 0.02 && done) {
-        done();
-        done = null;
-      }
+      if (std.isMeshStandardMaterial) std.roughness = baseRough + 0.05 * Math.sin(t * 0.7);
+      if (target === 0 && mat.opacity < 0.02 && done) dispose();
+    },
+    setShape(c, radius) {
+      mesh.position.copy(c).add(new THREE.Vector3(0, 0.02, 0));
+      mesh.scale.setScalar(radius);
     },
     remove() {
+      if (disposed) return Promise.resolve();
       target = 0;
-      return new Promise<void>((r) => {
-        done = () => {
-          mesh.parent?.remove(mesh);
-          geo.dispose();
-          mat.dispose();
-          r();
-        };
+      return new Promise<void>((res) => {
+        done = res;
       });
     },
+    dispose,
   };
 }

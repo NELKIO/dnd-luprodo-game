@@ -158,6 +158,9 @@ export interface ParticleSystem {
   dispose(): void;
 }
 
+const LAYERS: readonly BlendLayer[] = ['add', 'alpha'];
+const ATTRS = ['position', 'color', 'aSize', 'aAlpha'] as const;
+
 const _d = new THREE.Vector3();
 const _p = new THREE.Vector3();
 const _q = new THREE.Vector3();
@@ -168,15 +171,25 @@ export function createParticleSystem(): ParticleSystem {
   const group = new THREE.Group();
   group.name = 'vfx:particles';
   group.add(layers.alpha.points, layers.add.points);
-  const emitters = new Set<EmitterImpl>();
+  /** Эмиттеры — массив (кадр без итераторов), удаление перестановкой с последним. */
+  const emitters: EmitterImpl[] = [];
   let live = 0;
 
   const spawn = (e: EmitterImpl) => {
     const L = layers[e.spec.layer];
-    let i: number;
-    if (L.free.length) i = L.free.pop() as number;
-    else if (L.count < MAX) i = L.count++;
-    else return;
+    let i = -1;
+    // Свободные слоты; индексы за хвостом (после укорачивания пула) и занятые — устаревшие, выбрасываются.
+    while (L.free.length) {
+      const j = L.free.pop() as number;
+      if (j < L.count && !L.owner[j]) {
+        i = j;
+        break;
+      }
+    }
+    if (i < 0) {
+      if (L.count < MAX) i = L.count++;
+      else return;
+    }
     const s = e.spec;
     const origin = e.position;
     // Точка рождения.
@@ -248,14 +261,15 @@ export function createParticleSystem(): ParticleSystem {
       };
       if (follow) e.position.copy(follow.getWorldPosition(_p)).add(e.offset);
       else e.position.copy(at as THREE.Vector3).add(e.offset);
-      emitters.add(e);
+      emitters.push(e);
       for (let k = 0; k < (spec.burst ?? 0); k++) spawn(e);
       return e;
     },
     update(dt, camera, viewportHeight) {
       uniforms.uViewport.value = viewportHeight;
       uniforms.uPersp.value = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? 1 : 0;
-      for (const e of emitters) {
+      for (let n = emitters.length - 1; n >= 0; n--) {
+        const e = emitters[n] as EmitterImpl;
         if (e.follow) e.position.copy(e.follow.getWorldPosition(_p)).add(e.offset);
         e.t += dt;
         if (e.t >= e.spec.duration) e.stopped = true;
@@ -266,10 +280,13 @@ export function createParticleSystem(): ParticleSystem {
             spawn(e);
           }
         }
-        if (e.stopped && e.live <= 0) emitters.delete(e);
+        if (e.stopped && e.live <= 0) {
+          emitters[n] = emitters[emitters.length - 1] as EmitterImpl;
+          emitters.pop();
+        }
       }
-      for (const key of ['add', 'alpha'] as const) {
-        const L = layers[key];
+      for (let li = 0; li < LAYERS.length; li++) {
+        const L = layers[LAYERS[li] as BlendLayer];
         let maxUsed = 0;
         for (let i = 0; i < L.count; i++) {
           const e = L.owner[i];
@@ -311,16 +328,14 @@ export function createParticleSystem(): ParticleSystem {
           const fade = t < 0.15 ? t / 0.15 : 1 - (t - 0.15) / 0.85;
           L.alpha[i] = s.alpha * fade * fade;
         }
-        // Хвост свободных за последней живой — укоротить пул.
-        while (L.count > maxUsed && !L.owner[L.count - 1]) {
-          L.count--;
-          const idx = L.free.indexOf(L.count);
-          if (idx >= 0) L.free.splice(idx, 1);
-        }
+        // Хвост свободных за последней живой — укоротить пул (O(1) на слот: устаревшие индексы в `free`
+        // отбрасывает `spawn`). Список свободных не растёт без предела.
+        while (L.count > maxUsed && !L.owner[L.count - 1]) L.count--;
+        if (L.free.length > MAX) L.free = L.free.filter((j) => j < L.count && !L.owner[j]);
         const g = L.points.geometry;
         g.setDrawRange(0, L.count);
-        for (const name of ['position', 'color', 'aSize', 'aAlpha']) {
-          const a = g.getAttribute(name) as THREE.BufferAttribute;
+        for (let ai = 0; ai < ATTRS.length; ai++) {
+          const a = g.getAttribute(ATTRS[ai] as string) as THREE.BufferAttribute;
           a.clearUpdateRanges();
           a.addUpdateRange(0, L.count * a.itemSize);
           a.needsUpdate = true;
@@ -334,7 +349,7 @@ export function createParticleSystem(): ParticleSystem {
         L.free = [];
         L.count = 0;
       }
-      emitters.clear();
+      emitters.length = 0;
       live = 0;
     },
     dispose() {
@@ -342,7 +357,7 @@ export function createParticleSystem(): ParticleSystem {
         L.points.geometry.dispose();
         (L.points.material as THREE.Material).dispose();
       }
-      emitters.clear();
+      emitters.length = 0;
     },
   };
   return sys;

@@ -145,7 +145,7 @@ export function placeMatrix(
   return out;
 }
 
-const atlasCache = new WeakMap<THREE.Texture, THREE.Texture>();
+let atlasCache = new WeakMap<THREE.Texture, THREE.Texture>();
 /** Атлас KayKit Dungeon у материала куска → общий перекрашенный (один на все куски с одинаковой картинкой). */
 let sharedDungeonAtlas: { image: unknown; tex: THREE.Texture } | null = null;
 export function dungeonAtlas(src: THREE.Texture): THREE.Texture {
@@ -156,9 +156,11 @@ export function dungeonAtlas(src: THREE.Texture): THREE.Texture {
   atlasCache.set(src, sharedDungeonAtlas.tex);
   return sharedDungeonAtlas.tex;
 }
+/** Освободить общий атлас (вызывает `retainSharedCaches`, когда ушла последняя сцена). */
 export function resetDungeonAtlas(): void {
   sharedDungeonAtlas?.tex.dispose();
   sharedDungeonAtlas = null;
+  atlasCache = new WeakMap();
 }
 
 /** Материал куска кита по исходному материалу glTF. */

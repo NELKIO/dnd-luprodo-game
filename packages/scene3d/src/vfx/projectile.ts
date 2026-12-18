@@ -3,6 +3,7 @@
  * Полёт по дуге от точки выстрела к цели; Promise разрешается в момент попадания.
  */
 import * as THREE from 'three';
+import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import type { Emitter, EmitterSpec, ParticleSystem } from './particles';
 
 export type ProjectileKind = 'fireBolt' | 'arrow' | 'bolt' | 'force' | 'frost' | 'radiant' | 'generic';
@@ -110,6 +111,20 @@ const TRAILS: Partial<Record<ProjectileKind, EmitterSpec>> = {
   },
 };
 
+/** Материалы снарядов — из фабрики сцены (вид `vfx`, хук скина), каждый меш — через `onMesh`. */
+export interface ProjectileLook {
+  mats?: MaterialFactory;
+  onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void;
+}
+
+/** Цвет и яркость свечения ядра заклинания. */
+const CORE_GLOW: Partial<Record<ProjectileKind, [string, number]>> = {
+  fireBolt: ['#ffa04a', 1.8],
+  force: ['#e6d4ff', 2.5],
+  frost: ['#eaffff', 2.5],
+  radiant: ['#fff4c0', 3],
+};
+
 export interface ProjectileSystem {
   readonly group: THREE.Group;
   fire(kind: ProjectileKind, from: THREE.Vector3, to: THREE.Vector3, opts?: { speed?: number }): Promise<void>;
@@ -117,36 +132,69 @@ export interface ProjectileSystem {
   dispose(): void;
 }
 
-export function createProjectiles(ps: ParticleSystem, lights?: LightPool): ProjectileSystem {
+export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: ProjectileLook = {}): ProjectileSystem {
   const group = new THREE.Group();
   group.name = 'vfx:projectiles';
-  const flights = new Set<Flight>();
+  /** Полёты — массив (кадр без итераторов), удаление перестановкой с последним. */
+  const flights: Flight[] = [];
   const shaftGeo = new THREE.CylinderGeometry(0.012, 0.012, 0.75, 4);
   shaftGeo.rotateX(Math.PI / 2);
   const headGeo = new THREE.ConeGeometry(0.03, 0.1, 4);
   headGeo.rotateX(Math.PI / 2);
   headGeo.translate(0, 0, 0.42);
-  const wood = new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.8 });
-  const iron = new THREE.MeshStandardMaterial({ color: '#57585c', roughness: 0.4, metalness: 0.7 });
   const coreGeo = new THREE.SphereGeometry(0.15, 12, 8);
-  const coreMats: Partial<Record<ProjectileKind, THREE.MeshBasicMaterial>> = {
-    fireBolt: new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffa04a').multiplyScalar(1.8), toneMapped: false }),
-    force: new THREE.MeshBasicMaterial({ color: new THREE.Color('#e6d4ff').multiplyScalar(2.5), toneMapped: false }),
-    frost: new THREE.MeshBasicMaterial({ color: new THREE.Color('#eaffff').multiplyScalar(2.5), toneMapped: false }),
-    radiant: new THREE.MeshBasicMaterial({ color: new THREE.Color('#fff4c0').multiplyScalar(3), toneMapped: false }),
+  /** Свои материалы (без фабрики) — освобождаются здесь; из фабрики — фабрикой. */
+  const ownMats: THREE.Material[] = [];
+  const matCache = new Map<string, THREE.Material>();
+  const material = (key: string, make: () => THREE.Material, req: Parameters<MaterialFactory['get']>[0]) => {
+    let m = matCache.get(key);
+    if (!m) {
+      if (look.mats) m = look.mats.get({ ...req, key: `scene3d.vfx.${key}` });
+      else {
+        m = make();
+        ownMats.push(m);
+      }
+      matCache.set(key, m);
+    }
+    return m;
+  };
+  const wood = () =>
+    material('arrow.wood', () => new THREE.MeshStandardMaterial({ color: '#7a5634', roughness: 0.8 }), {
+      kind: 'vfx',
+      color: '#7a5634',
+      roughness: 0.8,
+    });
+  const iron = () =>
+    material('arrow.iron', () => new THREE.MeshStandardMaterial({ color: '#57585c', roughness: 0.4, metalness: 0.7 }), {
+      kind: 'vfx',
+      color: '#57585c',
+      roughness: 0.4,
+      metalness: 0.7,
+    });
+  const core = (kind: ProjectileKind) => {
+    const [c, k] = CORE_GLOW[kind] ?? (CORE_GLOW.fireBolt as [string, number]);
+    // Ядро светится само: чёрная база + яркое свечение (в любом режиме материалов; HDR — для тонмаппинга).
+    return material(
+      `core.${kind in CORE_GLOW ? kind : 'fireBolt'}`,
+      () => new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(k), toneMapped: false }),
+      { kind: 'vfx', color: '#000000', emissive: c, emissiveIntensity: k, roughness: 1 },
+    );
+  };
+  const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.castShadow = false;
+    look.onMesh?.('vfx', m);
+    return m;
   };
 
   const makeObj = (kind: ProjectileKind): THREE.Object3D => {
     if (kind === 'arrow' || kind === 'bolt') {
       const g = new THREE.Group();
-      const s = new THREE.Mesh(shaftGeo, wood);
-      const h = new THREE.Mesh(headGeo, iron);
-      g.add(s, h);
+      g.add(mesh(shaftGeo, wood()), mesh(headGeo, iron()));
       if (kind === 'bolt') g.scale.setScalar(0.6);
       return g;
     }
-    const m = new THREE.Mesh(coreGeo, coreMats[kind] ?? coreMats.fireBolt);
-    return m;
+    return mesh(coreGeo, core(kind));
   };
 
   const _p = new THREE.Vector3();
@@ -174,7 +222,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool): Proje
       }
       obj.position.copy(from);
       return new Promise<void>((resolve) => {
-        flights.add({
+        flights.push({
           obj,
           from: from.clone(),
           to: to.clone(),
@@ -190,7 +238,8 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool): Proje
       });
     },
     update(dt) {
-      for (const f of flights) {
+      for (let i = flights.length - 1; i >= 0; i--) {
+        const f = flights[i] as Flight;
         f.t += dt;
         const k = Math.min(1, f.t / f.dur);
         _p.lerpVectors(f.from, f.to, k);
@@ -203,7 +252,8 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool): Proje
         f.light?.position.copy(_p);
         if (!f.spin && _n.distanceToSquared(_p) > 1e-8) f.obj.lookAt(_n);
         if (k >= 1) {
-          flights.delete(f);
+          flights[i] = flights[flights.length - 1] as Flight;
+          flights.pop();
           f.trail?.stop();
           if (f.trail) f.trail.follow = null;
           f.glow?.stop();
@@ -221,13 +271,13 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool): Proje
         if (f.light) lights?.release(f.light);
         f.resolve();
       }
-      flights.clear();
+      flights.length = 0;
       shaftGeo.dispose();
       headGeo.dispose();
       coreGeo.dispose();
-      wood.dispose();
-      iron.dispose();
-      for (const m of Object.values(coreMats)) m?.dispose();
+      for (const m of ownMats) m.dispose();
+      ownMats.length = 0;
+      matCache.clear();
     },
   };
 }

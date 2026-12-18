@@ -75,17 +75,45 @@ export async function createAssetLoader(assetsBase: string, fetchImpl: typeof fe
   const owned = new Set<THREE.Texture>();
   const hdris = new Map<string, Promise<THREE.DataTexture>>();
   const url = (file: string) => resolveAsset(assetsBase, file);
+  let disposed = false;
+  const gone = () => new Error('scene3d.assetsDisposed');
+  /** Загрузка, завершившаяся после `dispose`, освобождается сразу (быстрый F9 посреди `init`). */
+  const own = <T extends THREE.Texture>(t: T): T => {
+    if (disposed) {
+      t.dispose();
+      throw gone();
+    }
+    owned.add(t);
+    return t;
+  };
+  const disposeModel = (m: LoadedModel) => {
+    m.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      mesh.geometry.dispose();
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of mats) {
+        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
+        mat.dispose();
+      }
+    });
+  };
 
   const loader: AssetLoader = {
     catalog,
     url,
     model(key) {
+      if (disposed) return Promise.reject(gone());
       let p = models.get(key);
       if (!p) {
         const entry = catalog.models[key];
         if (!entry) return Promise.reject(new Error(`scene3d.unknownModel: ${key}`));
         p = gltf.loadAsync(url(entry.file)).then((g: GLTF) => {
           const m: LoadedModel = { key, scene: g.scene, animations: g.animations };
+          if (disposed) {
+            disposeModel(m);
+            throw gone();
+          }
           ready.set(key, m);
           return m;
         });
@@ -100,6 +128,7 @@ export async function createAssetLoader(assetsBase: string, fetchImpl: typeof fe
     },
     has: (key) => ready.has(key),
     texture(file, srgb = true) {
+      if (disposed) return Promise.reject(gone());
       const k = `${file}|${srgb}`;
       let p = textures.get(k);
       if (!p) {
@@ -108,8 +137,7 @@ export async function createAssetLoader(assetsBase: string, fetchImpl: typeof fe
           t.wrapS = THREE.RepeatWrapping;
           t.wrapT = THREE.RepeatWrapping;
           t.anisotropy = 4;
-          owned.add(t);
-          return t;
+          return own(t);
         });
         textures.set(k, p);
       }
@@ -126,34 +154,25 @@ export async function createAssetLoader(assetsBase: string, fetchImpl: typeof fe
       return { map, normalMap, arm };
     },
     hdri(key) {
+      if (disposed) return Promise.reject(gone());
       let p = hdris.get(key);
       if (!p) {
         const e = catalog.hdri[key];
         if (!e) return Promise.reject(new Error(`scene3d.unknownHdri: ${key}`));
         p = new HDRLoader().loadAsync(url(e.file)).then((t) => {
           t.mapping = THREE.EquirectangularReflectionMapping;
-          owned.add(t);
-          return t;
+          return own(t);
         });
         hdris.set(key, p);
       }
       return p;
     },
     dispose() {
+      if (disposed) return;
+      disposed = true;
       for (const t of owned) t.dispose();
       owned.clear();
-      for (const m of ready.values()) {
-        m.scene.traverse((o) => {
-          const mesh = o as THREE.Mesh;
-          if (!mesh.isMesh) return;
-          mesh.geometry.dispose();
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const mat of mats) {
-            for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
-            mat.dispose();
-          }
-        });
-      }
+      for (const m of ready.values()) disposeModel(m);
       ready.clear();
       models.clear();
       textures.clear();

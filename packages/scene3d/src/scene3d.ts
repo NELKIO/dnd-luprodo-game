@@ -21,6 +21,7 @@ import {
   createOverlayLayer,
   createTacticalRig,
   createThreeContext,
+  disposeObject3D,
   mapHeightSamplers,
   type OutlineItem,
   OVERLAY_STYLES,
@@ -35,16 +36,7 @@ import {
   type ThreeCtx,
   worldToScreen,
 } from '@luprodo/render-core';
-import type {
-  CompiledMap,
-  Creature,
-  EntityId,
-  GameEvent,
-  GameState,
-  HazardInstance,
-  PropId,
-  Vec3,
-} from '@luprodo/rules';
+import type { CompiledMap, EntityId, GameEvent, HazardInstance, PropId, Vec3 } from '@luprodo/rules';
 import {
   BlendFunction,
   type Effect,
@@ -61,17 +53,14 @@ import * as THREE from 'three';
 import { type AssetLoader, createAssetLoader } from './assets';
 import { type Atmosphere, createAtmosphere } from './atmosphere';
 import { type Backdrop, buildBackdrop } from './backdrop';
-import { type BuiltKit, buildKit, type KitContext, resetDungeonAtlas } from './buildMap';
+import { type BuiltKit, buildKit, type KitContext } from './buildMap';
+import { type CharacterSet, createCharacterSet } from './characters';
 import { EQUIPMENT_MODELS } from './characters/equipmentVisuals';
-import {
-  CHARACTER_MODELS,
-  type CharacterView,
-  createCharacter,
-  disposeCharacterTextures,
-} from './characters/loadCharacter';
-import { DECOR_MODELS, generateDecor } from './decor';
+import { CHARACTER_MODELS, type CharacterView, createCharacter } from './characters/loadCharacter';
+import { generateDecor } from './decor';
 import { mapKit } from './kitMapping';
 import { createLights, gradientSky, type SceneLights, sunDirection } from './lighting';
+import { createLightPool } from './lightPool';
 import {
   createMaterialFactory,
   type DetailMaps,
@@ -81,11 +70,12 @@ import {
   type MaterialMode,
   PALETTE,
 } from './materials/palette';
-import { createPresenter, type PresentApi, type Presenter, type PresentOverride, spawnChangeOf } from './present';
+import { createPresenter, type PresentApi, type Presenter, type PresentOverride } from './present';
 import { createProp, PROP_MODELS, type PropView } from './props';
+import { retainSharedCaches } from './sharedCaches';
+import { createSurfaces, type SurfaceSet } from './surfaces';
 import { type AuraSet, createAuras } from './vfx/buff';
-import { type FlameHandle, fireSurface, torchFlame } from './vfx/fire';
-import { greaseSurface, type SurfaceHandle } from './vfx/grease';
+import { type FlameHandle, torchFlame } from './vfx/fire';
 import { createParticleSystem, type ParticleSystem } from './vfx/particles';
 import { createProjectiles, type ProjectileSystem } from './vfx/projectile';
 
@@ -266,6 +256,8 @@ export interface Scene3D extends Renderer {
 // ─── Реализация ──────────────────────────────────────────────────────────────
 
 const FOG_COLOR = '#9b8794';
+/** Точечных источников в пуле эффектов (снаряды, вспышки, горящие поверхности; поверхностям — не больше одного). */
+const FX_LIGHTS = 3;
 
 export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scene3D {
   const session: GameSession = rctx.session;
@@ -311,46 +303,31 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   root.name = 'scene3d';
   scene.add(root);
 
+  const releaseCaches = retainSharedCaches();
+  const onMesh = (kind: MaterialKind, mesh: THREE.Mesh) => hooks.mesh?.(kind, mesh);
   const mats = createMaterialFactory(opts.materialMode, () => hooks.material);
   const ps: ParticleSystem = createParticleSystem();
-  // Источники для вспышек и снарядов — отдельно от запасных источников огненных поверхностей.
-  const fxLights: THREE.PointLight[] = [];
-  const fxBusy = new Set<THREE.PointLight>();
-  const fxFlashes = new Map<THREE.PointLight, { t: number; dur: number; peak: number }>();
-  const fxPool = {
-    acquire(): THREE.PointLight | null {
-      const l = fxLights.find((x) => !fxBusy.has(x)) ?? null;
-      if (l) {
-        fxBusy.add(l);
-        fxFlashes.delete(l);
-      }
-      return l;
-    },
-    release(l: THREE.PointLight) {
-      l.intensity = 0;
-      l.position.set(-100, -100, -100);
-      fxBusy.delete(l);
-      fxFlashes.delete(l);
-    },
-  };
-  const projectiles: ProjectileSystem = createProjectiles(ps, fxPool);
+  const lightPool = createLightPool(root, FX_LIGHTS, 1);
+  const projectiles: ProjectileSystem = createProjectiles(ps, lightPool, { mats, onMesh });
   const auras: AuraSet = createAuras(ps);
   root.add(ps.group, projectiles.group);
 
-  const characters = new Map<EntityId, CharacterView>();
-  const entityColliders = new Map<EntityId, THREE.Object3D>();
+  let assets: AssetLoader | null = null;
+  let presenter: Presenter | null = null;
+  const characters: CharacterSet = createCharacterSet({
+    session,
+    parent: root,
+    auras,
+    create: (c, st) => (assets ? createCharacter(assets, mats, c, st, onMesh) : undefined),
+    presenting: () => presenter?.active ?? false,
+  });
+  const surfaces: SurfaceSet = createSurfaces({ parent: root, particles: ps, lights: lightPool, mats, onMesh });
   const props = new Map<PropId, PropView>();
+  const propList: PropView[] = [];
   const propColliders = new Map<PropId, THREE.Object3D>();
-  const faceOverride = new Map<EntityId, number>();
-  const hidden = new Set<EntityId>();
-  /** Скрытые до показа своего появления (подмножество `hidden`; уход `left.*` сюда не входит). */
-  const spawnHidden = new Set<EntityId>();
-  let revealCheck = 0;
-  const surfaces = new Map<string, { kind: string; flame?: FlameHandle; surface?: SurfaceHandle }>();
   const torchFlames: FlameHandle[] = [];
   const stats: Scene3DStats = { fps: 0, frameMs: 0, calls: 0, triangles: 0, particles: 0 };
 
-  let assets: AssetLoader | null = null;
   let kc: KitContext | null = null;
   let lights: SceneLights | null = null;
   let backdrop: Backdrop | null = null;
@@ -363,156 +340,19 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let renderPass: RenderPass | null = null;
   let outline: OutlineEffect | null = null;
   let outlineHover: OutlineEffect | null = null;
-  let presenter: Presenter | null = null;
   let presentApi: PresentApi | null = null;
   let pmrem: THREE.PMREMGenerator | null = null;
   let envTex: THREE.Texture | null = null;
   let detachInput: (() => void) | null = null;
   let unsubState: (() => void) | null = null;
   let unsubPresentation: (() => void) | null = null;
+  let unsubResize: (() => void) | null = null;
   let lastCamera: THREE.Camera | null = null;
   let shake = 0;
   let time = 0;
+  let initStarted = false;
   let disposed = false;
-  const spareLights: THREE.PointLight[] = [];
   const shakeOffset = new THREE.Vector3();
-
-  const onMesh = (kind: MaterialKind, mesh: THREE.Mesh) => hooks.mesh?.(kind, mesh);
-
-  // ─── Существа ────────────────────────────────────────────────────────────
-
-  /** Есть ли в непоказанной очереди появление этого существа. */
-  const spawnPending = (id: EntityId) =>
-    session.presentation.queued().some((e) => {
-      const sc = spawnChangeOf(e);
-      return sc?.id === id && sc.op === 'spawn';
-    });
-
-  function addCharacter(c: Creature, state: GameState, initial: boolean): CharacterView | undefined {
-    if (!assets || !kc) return undefined;
-    let view: CharacterView;
-    try {
-      view = createCharacter(assets, mats, c, state, onMesh);
-    } catch (err) {
-      console.warn('scene3d.character', c.id, err);
-      return undefined;
-    }
-    view.root.position.set(c.pos.x, c.pos.y, c.pos.z);
-    view.root.rotation.y = c.facing;
-    if (c.life.state === 'dead') view.animator.setBase('dead', { instant: true });
-    else if (c.life.state === 'downed' || c.life.state === 'stable') view.animator.setBase('downed', { instant: true });
-    for (const s of c.statuses) auras.add(`${c.id}:${s.id}`, s.statusId, view.root, view.height);
-    if (c.concentration) auras.add(`${c.id}:conc`, 'concentration', view.root, view.height);
-    if (!initial && spawnPending(c.id)) {
-      view.root.visible = false;
-      hidden.add(c.id);
-      spawnHidden.add(c.id);
-    }
-    view.animator.update(0);
-    root.add(view.root);
-    characters.set(c.id, view);
-    entityColliders.set(c.id, view.root);
-    return view;
-  }
-
-  function removeCharacter(id: EntityId) {
-    const v = characters.get(id);
-    spawnHidden.delete(id);
-    hidden.delete(id);
-    if (!v) return;
-    auras.removeAll(`${id}:`);
-    root.remove(v.root);
-    v.dispose();
-    characters.delete(id);
-    entityColliders.delete(id);
-  }
-
-  function reconcile(state: GameState, initial: boolean) {
-    for (const c of Object.values(state.entities)) {
-      const v = characters.get(c.id);
-      if (!v) addCharacter(c, state, initial);
-      else v.equipment?.apply(c, state);
-    }
-    for (const id of [...characters.keys()]) if (!state.entities[id]) removeCharacter(id);
-  }
-
-  /** Показать/скрыть существо (подача появления/ухода, восстановление). */
-  function setVisible(id: EntityId, vis: boolean) {
-    const v = characters.get(id);
-    if (v) v.root.visible = vis;
-    spawnHidden.delete(id);
-    if (vis) hidden.delete(id);
-    else hidden.add(id);
-  }
-
-  /**
-   * Существо, скрытое до показа появления, становится видимым и выбираемым, когда его появления больше нет в
-   * очереди подачи и подача не идёт (`skipAll`/`reset` без `sync`, перехват скина без события появления).
-   */
-  function revealSettledSpawns() {
-    if (!spawnHidden.size || presenter?.active) return;
-    for (const id of [...spawnHidden]) if (!spawnPending(id)) setVisible(id, true);
-  }
-
-  // ─── Поверхности ─────────────────────────────────────────────────────────
-
-  const acquireLight = (): THREE.PointLight | null => spareLights.find((l) => l.intensity === 0) ?? null;
-
-  const surfaceApi = {
-    create(h: HazardInstance) {
-      if (surfaces.has(h.id)) return;
-      const at = new THREE.Vector3(h.center.x, h.center.y, h.center.z);
-      if (h.hazard === 'fire' || h.hazard.includes('fire') || h.hazard.includes('burn')) {
-        // Свет — взаймы из запасных (без перекомпиляции шейдеров при смене числа источников); нет свободного —
-        // поверхность горит без света.
-        const f = fireSurface(ps, at, h.radius, acquireLight());
-        surfaces.set(h.id, { kind: 'fire', flame: f });
-      } else {
-        const s = greaseSurface(at, h.radius);
-        if (h.hazard !== 'grease') {
-          const m = s.mesh.material as THREE.MeshStandardMaterial;
-          m.color.set(h.hazard.includes('ice') ? '#bfe4f0' : h.hazard.includes('acid') ? '#5e7a1c' : '#3a2f4a');
-        }
-        root.add(s.mesh);
-        surfaces.set(h.id, { kind: h.hazard, surface: s });
-      }
-    },
-    change(h: HazardInstance) {
-      const s = surfaces.get(h.id);
-      if (!s) return surfaceApi.create(h);
-      if (s.surface)
-        s.surface.mesh.scale.setScalar(Math.max(0.1, h.radius / Math.max(0.1, s.surface.mesh.scale.x || 1)));
-    },
-    async remove(h: HazardInstance) {
-      const s = surfaces.get(h.id);
-      if (!s) return;
-      surfaces.delete(h.id);
-      if (s.flame) {
-        for (const e of s.flame.emitters) e.stop();
-        if (s.flame.light) s.flame.light.intensity = 0;
-      }
-      if (s.surface) await Promise.race([s.surface.remove(), new Promise((r) => setTimeout(r, 1500))]);
-    },
-  };
-
-  // ─── Точки на теле, повороты ─────────────────────────────────────────────
-
-  const tmpV = new THREE.Vector3();
-  function bodyPoint(id: EntityId, where: 'chest' | 'hand' | 'feet' | 'head'): THREE.Vector3 | null {
-    const v = characters.get(id);
-    if (!v) {
-      const c = session.getState().entities[id];
-      if (!c) return null;
-      return new THREE.Vector3(c.pos.x, c.pos.y + (where === 'feet' ? 0 : 1.1), c.pos.z);
-    }
-    const p = v.root.getWorldPosition(new THREE.Vector3());
-    if (where === 'feet') return p;
-    if (where === 'head') return p.add(tmpV.set(0, v.height * 0.95, 0));
-    const chest = p.add(tmpV.set(0, v.height * 0.55, 0));
-    if (where === 'chest') return chest;
-    const yaw = v.root.rotation.y;
-    return chest.add(tmpV.set(Math.sin(yaw) * 0.4, 0.15, Math.cos(yaw) * 0.4));
-  }
 
   // ─── Постобработка ───────────────────────────────────────────────────────
 
@@ -603,48 +443,13 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     renderer.info.reset();
     time += dt;
     session.live.tick();
-    const state = session.getState();
-    for (const [id, v] of characters) {
-      const pose = session.live.get(id);
-      const c = state.entities[id];
-      if (pose) {
-        v.root.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
-        let goal = pose.facing;
-        if (pose.moving) faceOverride.delete(id);
-        else goal = faceOverride.get(id) ?? pose.facing;
-        let d = goal - v.root.rotation.y;
-        d = Math.atan2(Math.sin(d), Math.cos(d));
-        v.root.rotation.y += d * Math.min(1, dt * 12);
-        const life = c?.life.state ?? 'alive';
-        if (v.animator.baseState !== 'dead' && v.animator.baseState !== 'downed' && life === 'alive') {
-          if (pose.moving) {
-            v.animator.setBase(pose.kind === 'walk' && session.live.speed < 3 ? 'walk' : 'run');
-            v.animator.setLocomotionScale(session.live.speed / 4.2);
-          } else v.animator.setBase('idle');
-        }
-      }
-      v.animator.update(dt);
-    }
-    for (const p of props.values()) p.update(dt);
-    for (const f of torchFlames) f.update(time);
-    for (const s of surfaces.values()) {
-      s.flame?.update(time);
-      s.surface?.update(time, dt);
-    }
+    characters.update(dt, session.getState());
+    for (let i = 0; i < propList.length; i++) (propList[i] as PropView).update(dt);
+    for (let i = 0; i < torchFlames.length; i++) (torchFlames[i] as FlameHandle).update(time);
+    surfaces.update(time, dt);
     atmosphere?.update(time, dt);
     projectiles.update(dt);
-    for (const [l, f] of fxFlashes) {
-      f.t += dt;
-      if (f.t >= f.dur) fxPool.release(l);
-      else l.intensity = f.peak * (1 - f.t / f.dur) ** 2;
-    }
-    if (spawnHidden.size) {
-      revealCheck += dt;
-      if (revealCheck > 0.25) {
-        revealCheck = 0;
-        revealSettledSpawns();
-      }
-    }
+    lightPool.update(dt);
     controller?.update(dt);
     if (ctx.camera !== lastCamera) {
       lastCamera = ctx.camera;
@@ -689,6 +494,58 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     return out;
   }
 
+  // ─── Освобождение ────────────────────────────────────────────────────────
+
+  /**
+   * Освободить всё, что создано к этому моменту (повторный вызов освобождает то, что успело появиться после
+   * прошлого: `init`, прерванный `dispose`, зовёт его после каждого `await`). Контекст WebGL — отдельно.
+   */
+  function teardown() {
+    presenter?.cancel();
+    unsubPresentation?.();
+    unsubPresentation = null;
+    unsubState?.();
+    unsubState = null;
+    unsubResize?.();
+    unsubResize = null;
+    loop?.stop();
+    loop = null;
+    detachInput?.();
+    detachInput = null;
+    controller?.dispose();
+    controller = null;
+    overlay?.dispose();
+    overlay = null;
+    characters.dispose();
+    for (const f of torchFlames) f.stop();
+    torchFlames.length = 0;
+    surfaces.dispose();
+    // Пропы и кит остаются в сцене: их геометрии и материалы освободит `ctx.dispose` (`disposeObject3D`).
+    props.clear();
+    propList.length = 0;
+    propColliders.clear();
+    atmosphere?.dispose();
+    atmosphere = null;
+    backdrop?.dispose();
+    backdrop = null;
+    lights?.dispose();
+    lights = null;
+    composer?.dispose();
+    composer = null;
+    envTex?.dispose();
+    envTex = null;
+    pmrem?.dispose();
+    pmrem = null;
+    for (const k of kits) {
+      // Собранный, но не добавленный в сцену (`dispose` посреди `init`) — освободить здесь.
+      if (!k.group.parent) disposeObject3D(k.group);
+      for (const m of k.meshes) m.dispose();
+    }
+    kits = [];
+    assets?.dispose();
+    assets = null;
+  }
+
   // ─── Renderer ────────────────────────────────────────────────────────────
 
   const self: Scene3D = {
@@ -723,15 +580,24 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     prop: (id) => props.get(id),
 
     async init() {
+      if (disposed || initStarted) return;
+      initStarted = true;
+      // После каждого `await`: `dispose` мог прийти посреди загрузки — освободить то, что успело появиться.
+      const gone = () => {
+        if (!disposed) return false;
+        teardown();
+        return true;
+      };
       assets = await createAssetLoader(rctx.assetsBase);
-      if (disposed) return;
+      if (gone()) return;
+      const loader = assets;
       // Детализация камня (только pbr).
       let detail: DetailMaps | null = null;
       if (opts.materialMode === 'pbr') {
         try {
           // Бесшовный «грунт» без собственного рисунка плит: рисунок и сетка 2 м — от кита, детализация — только
           // зерно камня. На `low` без нормалей детализации (−3 выборки на пиксель камня).
-          const set = await assets.pbr('dirt');
+          const set = await loader.pbr('dirt');
           detail = {
             albedo: set.map,
             normal: high ? set.normalMap : null,
@@ -740,10 +606,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
             normalStrength: 0.35,
           };
         } catch (err) {
-          console.warn('scene3d.detail', err);
+          if (!disposed) console.warn('scene3d.detail', err);
         }
+        if (gone()) return;
       }
-      kc = { assets, mats, detail, onMesh };
+      kc = { assets: loader, mats, detail, onMesh };
       const placements = mapKit(map);
       const decor = generateDecor(map, opts.decorDensity * (high ? 1 : 0.6));
       const needed = new Set<string>([
@@ -754,12 +621,35 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         ...EQUIPMENT_MODELS,
         ...CHARACTER_MODELS,
       ]);
-      void DECOR_MODELS;
-      const results = await Promise.allSettled([...needed].map((k) => (assets as AssetLoader).model(k)));
+      const results = await Promise.allSettled([...needed].map((k) => loader.model(k)));
+      if (gone()) return;
       for (const r of results) if (r.status === 'rejected') console.warn('scene3d.asset', r.reason);
-      if (disposed) return;
 
-      // Небо, туман, окружение.
+      if (opts.materialMode === 'pbr') {
+        try {
+          const hdr = await loader.hdri('qwantani_dusk_2_puresky_2k');
+          if (!disposed) {
+            pmrem = new THREE.PMREMGenerator(renderer);
+            envTex = pmrem.fromEquirectangular(hdr).texture;
+            scene.environment = envTex;
+            scene.environmentIntensity = 0.32;
+          }
+        } catch (err) {
+          if (!disposed) console.warn('scene3d.hdri', err);
+        }
+        if (gone()) return;
+      }
+
+      // Карта и декор (куски загружены — сборка без сети).
+      const kit = await buildKit(placements, kc, 'kit');
+      kits.push(kit);
+      if (gone()) return;
+      const deco = await buildKit(decor.placements, kc, 'decor');
+      kits.push(deco);
+      if (gone()) return;
+
+      // Дальше — синхронно до конца `init`.
+      // Небо, туман, свет.
       const sky = gradientSky();
       const skyMat = sky.material as THREE.ShaderMaterial;
       (skyMat.uniforms.sunDir as THREE.IUniform).value = sunDirection(map);
@@ -769,39 +659,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       );
       sky.position.set(map.def.size.w / 2, 0, map.def.size.d / 2);
       root.add(sky);
-      if (opts.materialMode === 'pbr') {
-        try {
-          const hdr = await assets.hdri('qwantani_dusk_2_puresky_2k');
-          pmrem = new THREE.PMREMGenerator(renderer);
-          envTex = pmrem.fromEquirectangular(hdr).texture;
-          scene.environment = envTex;
-          scene.environmentIntensity = 0.32;
-        } catch (err) {
-          console.warn('scene3d.hdri', err);
-        }
-      }
       lights = createLights(map, { shadows, shadowSize: high ? 4096 : 2048 });
       root.add(lights.group);
-      // Запасные точечные источники для огня (число источников постоянно — без перекомпиляции).
-      // По одному: каждый лишний точечный источник дорог даже с нулевой яркостью.
-      for (let i = 0; i < 1; i++) {
-        const l = new THREE.PointLight('#ff8a3a', 0, 10, 1.6);
-        l.position.set(-100, -100, -100);
-        spareLights.push(l);
-        root.add(l);
-      }
-      for (let i = 0; i < 1; i++) {
-        const l = new THREE.PointLight('#ff8a3a', 0, 8, 1.6);
-        l.position.set(-100, -100, -100);
-        l.name = `fx-light-${i}`;
-        fxLights.push(l);
-        root.add(l);
-      }
-
-      // Карта, декор, дальний план.
-      const kit = await buildKit(placements, kc, 'kit');
-      const deco = await buildKit(decor.placements, kc, 'decor');
-      kits = [kit, deco];
       root.add(kit.group, deco.group);
       backdrop = buildBackdrop(map, mats);
       root.add(backdrop.group);
@@ -813,6 +672,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           const view = createProp(kc, map, p, st.props[p.id]);
           root.add(view.root);
           props.set(p.id, view);
+          propList.push(view);
           propColliders.set(p.id, view.collider);
           if (view.torch) {
             const f = torchFlame(ps, view.torch.flame, true, torchFlames.length * 2.3);
@@ -835,20 +695,26 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           console.warn('scene3d.prop', p.id, err);
         }
       }
-      atmosphere = createAtmosphere(ps, mats, decor, { w: map.def.size.w, d: map.def.size.d }, { lights: true });
+      atmosphere = createAtmosphere(
+        ps,
+        mats,
+        decor,
+        { w: map.def.size.w, d: map.def.size.d },
+        { lights: true, onMesh },
+      );
       root.add(atmosphere.group);
 
       // Существа и опасности.
-      reconcile(st, true);
-      for (const h of st.hazards) surfaceApi.create(h);
-      unsubState = session.subscribe((s) => reconcile(s, false));
+      characters.reconcile(st, true);
+      for (const h of st.hazards) surfaces.create(h);
+      unsubState = session.subscribe((s) => characters.reconcile(s, false));
 
       // Оверлеи и камеры.
       overlay = createOverlayLayer(ctx, map, opts.overlayStyle ?? OVERLAY_STYLES.stylized, {
         resolveEntity: (id) => {
           const p = session.live.get(id);
           const v = characters.get(id);
-          return p && !hidden.has(id) ? { pos: p.pos, radius: (v?.def.radius ?? 0.38) + 0.02 } : undefined;
+          return p && !characters.hidden(id) ? { pos: p.pos, radius: (v?.def.radius ?? 0.38) + 0.02 } : undefined;
         },
         onOutline: applyOutline,
         parent: root,
@@ -882,7 +748,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Постобработка.
       if (usePost) buildComposer();
-      ctx.onResize((s) => composer?.setSize(s.width, s.height, false));
+      unsubResize = ctx.onResize((s) => composer?.setSize(s.width, s.height, false));
 
       // Подача.
       presentApi = {
@@ -892,16 +758,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         particles: ps,
         projectiles,
         auras,
-        surfaces: surfaceApi,
-        faceToward(id, p) {
-          const v = characters.get(id);
-          if (!v) return;
-          const dx = p.x - v.root.position.x;
-          const dz = p.z - v.root.position.z;
-          if (Math.hypot(dx, dz) > 1e-3) faceOverride.set(id, Math.atan2(dx, dz));
-        },
-        point: bodyPoint,
-        setVisible,
+        surfaces,
+        faceToward: (id, p) => characters.faceToward(id, p),
+        point: (id, where) => characters.point(id, where),
+        setVisible: (id, v) => characters.setVisible(id, v),
         refreshEquipment(id) {
           const s = session.getState();
           const c = s.entities[id];
@@ -911,13 +771,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           shake = Math.max(shake, k);
         },
         flash(at, color, intensity = 6, seconds = 0.35) {
-          const l = fxPool.acquire();
-          if (!l) return;
-          l.position.copy(at);
-          l.color.set(color);
-          l.distance = 9;
-          l.intensity = intensity;
-          fxFlashes.set(l, { t: 0, dur: seconds, peak: intensity });
+          lightPool.flash(at, color, intensity, seconds);
         },
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
         focus(id) {
@@ -937,7 +791,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       // Пакет, просроченный очередью или пропущенный (`skipAll`), прерывается: подача не трогает сцену после.
       unsubPresentation = session.presentation.subscribe((p) => {
         if (p.phase === 'timeout' || p.phase === 'skipped') presenter?.cancel();
-        if (p.phase !== 'start') revealSettledSpawns();
+        if (p.phase !== 'start') characters.revealSettledSpawns();
       });
 
       loop = createLoop({ frame }, { maxDelta: 0.1 });
@@ -945,24 +799,16 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     },
 
     sync(state) {
-      reconcile(state, true);
-      for (const [id, v] of characters) {
-        const c = state.entities[id];
-        if (!c) continue;
-        if (spawnHidden.has(id) && !spawnPending(id)) setVisible(id, true);
-        v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
-        if (c.life.state === 'dead') v.animator.setBase('dead', { instant: true });
-        else if (c.life.state === 'downed' || c.life.state === 'stable')
-          v.animator.setBase('downed', { instant: true });
-        else v.animator.setBase('idle', { instant: true });
-      }
+      if (disposed) return;
+      presenter?.cancel();
+      characters.snap(state);
       for (const [id, p] of props) {
         const s = state.props[id];
         if (s) p.setState(s, true);
       }
       const ids = new Set(state.hazards.map((h) => h.id));
-      for (const [id] of surfaces) if (!ids.has(id)) void surfaceApi.remove({ id } as HazardInstance);
-      for (const h of state.hazards) surfaceApi.create(h);
+      for (const id of surfaces.ids()) if (!ids.has(id)) void surfaces.remove({ id } as HazardInstance);
+      for (const h of state.hazards) surfaces.create(h);
     },
 
     async present(events: GameEvent[]) {
@@ -975,9 +821,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     },
 
     pick(x: number, y: number): PickResult {
-      const visible = new Map<EntityId, THREE.Object3D>();
-      for (const [id, obj] of entityColliders) if (!hidden.has(id)) visible.set(id, obj);
-      return pickMap(ctx, map, x, y, visible, { propColliders });
+      return pickMap(ctx, map, x, y, characters.colliders(), { propColliders });
     },
 
     worldToScreen(p: Vec3): ScreenPoint {
@@ -998,28 +842,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     dispose() {
       if (disposed) return;
       disposed = true;
-      presenter?.cancel();
-      unsubPresentation?.();
-      loop?.stop();
-      detachInput?.();
-      unsubState?.();
-      controller?.dispose();
-      overlay?.dispose();
-      for (const id of [...characters.keys()]) removeCharacter(id);
-      for (const f of torchFlames) f.stop();
-      atmosphere?.dispose();
-      backdrop?.dispose();
-      lights?.dispose();
+      teardown();
       ps.dispose();
       projectiles.dispose();
-      composer?.dispose();
-      envTex?.dispose();
-      pmrem?.dispose();
-      for (const k of kits) for (const m of k.meshes) m.dispose();
       mats.dispose();
-      assets?.dispose();
-      disposeCharacterTextures();
-      resetDungeonAtlas();
+      releaseCaches();
       ctx.dispose();
     },
   };
