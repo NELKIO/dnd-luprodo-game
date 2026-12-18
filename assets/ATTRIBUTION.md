@@ -1,6 +1,6 @@
 # Атрибуция сторонних ассетов
 
-Все ассеты — CC0 1.0 (Public Domain), атрибуция не обязательна, но ведётся. Тексты лицензий (проверены на страницах паков 2026-12-18) — в `assets/LICENSES/<пак>.txt`.
+Все ассеты — CC0 1.0 (Public Domain; атрибуция не обязательна, но ведётся), кроме волка CoinCoin — CC-BY 4.0 (кредит в титрах игры обязателен). Тексты лицензий (проверены на страницах паков 2026-12-18) — в `assets/LICENSES/<пак>.txt`.
 Колонка «Файлы» — маски путей относительно `apps/web/public/assets/`; `tools/assets/catalog.ts` падает, если рантайм-файл не подходит ни под одну маску.
 Исходные архивы лежат в `assets/vendor/` (в git не входят), рецепт загрузки — `tools/assets/fetch_packs.sh`.
 
@@ -28,3 +28,9 @@
 | Poly Haven texture: White Plaster Rough 01, 1k | Rob Tuytel | https://polyhaven.com/a/white_plaster_rough_01 | CC0-1.0 | `polyhaven/textures/white_plaster_rough_01/*.jpg` |
 
 Модификации: glb прогнаны через `@gltf-transform/cli` 4.5.1 (`optimize`: meshopt, webp-текстуры ≤1024 px); у KayKit Skeletons оставлены только боевые/общие клипы. Геометрия и материалы не менялись.
+
+## Обязательные кредиты (CC-BY)
+
+Формат строки: `название — автор — лицензия — URL` (для экрана титров).
+
+- [Animated] Wolf — CoinCoin — CC-BY-4.0 — https://opengameart.org/content/animated-wolf

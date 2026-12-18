@@ -1,5 +1,6 @@
 // Генерирует apps/web/public/assets/catalog.json и проверяет, что каждый рантайм-файл покрыт строкой в assets/ATTRIBUTION.md.
-// Запуск: node --experimental-strip-types tools/assets/catalog.ts
+// Запуск: node --experimental-strip-types tools/assets/catalog.ts [--check]
+// --check: только проверки (покрытие ATTRIBUTION.md, лимит размера, согласованность catalog.json), без записи; exit 1 при проблемах.
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const PUBLIC = join(ROOT, 'apps/web/public/assets');
 const ATTRIBUTION = join(ROOT, 'assets/ATTRIBUTION.md');
+const CHECK = process.argv.includes('--check');
 const MAX_MODEL_BYTES = 2 * 1024 * 1024;
 
 type Kind = 'character' | 'prop' | 'kit' | 'animationLib';
@@ -196,6 +198,16 @@ if (oversize.length) {
   console.error(`Модели больше 2 МиБ:\n  ${oversize.join('\n  ')}`);
   process.exit(1);
 }
+const out = `${JSON.stringify(catalog, null, 1)}\n`;
+const catalogPath = join(PUBLIC, 'catalog.json');
+if (CHECK) {
+  if (!existsSync(catalogPath) || readFileSync(catalogPath, 'utf8') !== out) {
+    console.error('catalog.json отсутствует или устарел: запустите catalog.ts без --check');
+    process.exit(1);
+  }
+  console.log(`check OK: models=${Object.keys(catalog.models).length} textures=${Object.keys(catalog.textures).length} hdri=${Object.keys(catalog.hdri).length} ui=${Object.keys(catalog.ui).length}`);
+  process.exit(0);
+}
 mkdirSync(PUBLIC, { recursive: true });
-writeFileSync(join(PUBLIC, 'catalog.json'), `${JSON.stringify(catalog, null, 1)}\n`);
+writeFileSync(catalogPath, out);
 console.log(`catalog.json: models=${Object.keys(catalog.models).length} textures=${Object.keys(catalog.textures).length} hdri=${Object.keys(catalog.hdri).length} ui=${Object.keys(catalog.ui).length}`);
