@@ -7,7 +7,10 @@
  *   `FeatureDef.source` из документа 11 переименовано в `origin`;
  * - `Modifier.perLevel` — числовое значение модификатора умножается на уровень статуса-источника (Exhaustion);
  * - добавлены записи, которых нет в документе 11: `SubclassDef`, `ItemDef`, `CreatureTemplate`, `HazardDef`,
- *   `DialogueDef`, `ScenarioDef`, `ContentBundle`.
+ *   `DialogueDef`, `ScenarioDef`, `HouseRuleDef`, `PropDef`, `ContentBundle`;
+ * - A6 (контент): `ActionResolution` `abilityCheck` и `save.orAbility`, исходы `once` и `onCheckSuccess|onCheckFail`,
+ *   `Effect attack.extraDamage`, `CreatureTemplate.species|background|weaponMasteries`, `ScenarioDef.zoneTriggers`,
+ *   `ContentBundle.houseRules|props`.
  */
 import type {
   Ability,
@@ -39,7 +42,7 @@ import type {
   WeaponMastery,
   WeaponProperty,
 } from './core';
-import type { MapDef } from './map';
+import type { CoverLevel, MapDef } from './map';
 import type { Creature, EquipSlot } from './state';
 
 // ─── §4. Условия: AST с объяснением ──────────────────────────────────────────
@@ -118,6 +121,8 @@ export type Effect =
       target: Subject | 'chooseWithin';
       within?: Distance;
       noAbilityModToDamage?: boolean;
+      /** Добавка к урону этой атаки при попадании (Riposte: + кость превосходства). */
+      extraDamage?: ValueExpr;
     }
   | { e: 'useAction'; action: ActionId; free: boolean; target?: Subject }
   | { e: 'resource'; who?: Subject; res: ResourceId; delta: ValueExpr; level?: number }
@@ -144,17 +149,29 @@ export type AttackKind = 'meleeWeapon' | 'rangedWeapon' | 'meleeSpell' | 'ranged
 
 export type ActionResolution =
   | { kind: 'attack'; attack: AttackKind }
-  | { kind: 'save'; ability: Ability; dc: DcExpr }
+  /** `orAbility` — цель может спасаться и этой характеристикой (берётся лучшая): Grapple/Shove 2024 — Сил или Лов. */
+  | { kind: 'save'; ability: Ability; dc: DcExpr; orAbility?: Ability }
   | { kind: 'check'; vs: { who: Subject; ability: Ability; skill?: string } }
+  /** Проверка характеристики действующего против Сл (Hide — Лов (Скрытность) Сл 15): итог → `onCheckSuccess`/`onCheckFail`. */
+  | { kind: 'abilityCheck'; ability: Ability; skill?: string; dc: DcExpr }
   | { kind: 'auto' };
 
+/**
+ * Исходы действия. Конвейер (документ 11 §8): `once` — один раз на действие до целей (роли `self` = действующий,
+ * `ctx.point` — выбранная точка или центр области: поверхность Grease, телепорт Misty Step); остальные — для каждой
+ * цели (`always` — независимо от броска; при `targeting: self` единственная цель — сам действующий).
+ */
 export interface ActionOutcomes {
+  once?: Effect[];
   always?: Effect[];
   onHit?: Effect[];
   onCrit?: Effect[];
   onMiss?: Effect[];
   onSaveFail?: Effect[];
   onSaveSuccess?: Effect[] | 'half';
+  /** Исход проверки (`resolution.kind: 'check' | 'abilityCheck'`). */
+  onCheckSuccess?: Effect[];
+  onCheckFail?: Effect[];
 }
 
 export interface SpellInfo {
@@ -557,6 +574,11 @@ export interface CreatureTemplate extends Provenance {
   /** Базовая скорость ходьбы. */
   speed: Distance;
   classes?: Creature['classes'];
+  /** Вид (`SpeciesDef.id`) и предыстория (`BackgroundDef.id`) персонажа — для листа персонажа и повышения уровня. */
+  species?: string;
+  background?: string;
+  /** Выбор `weaponMastery`: виды оружия (`WeaponInfo.kind`), мастерство которых доступно существу. */
+  weaponMasteries?: string[];
   /** Показатель опасности монстра (1/8 = 0.125); задаёт бонус мастерства существ без классов. */
   cr?: number;
   xp?: number;
@@ -600,6 +622,29 @@ export interface HazardDef extends Provenance {
   /** Во что превращается при реакции (`null` — исчезает). */
   transforms?: Partial<Record<HazardReaction, HazardId | null>>;
   duration?: DurationSpec;
+}
+
+// ─── Объекты карты ───────────────────────────────────────────────────────────
+
+/**
+ * Вид объекта карты (`MapProp.kind`): имя и описание для тултипов, потолок укрытия (заменит таблицу A3
+ * `PROP_COVER`), проходимость открытого, разрушение. LocKey — `content.<pack>.prop.<kind>.name|desc`.
+ */
+export interface PropDef extends Provenance {
+  /** Совпадает с `MapProp.kind`. */
+  id: string;
+  name: LocKey;
+  description: LocKey;
+  /** Потолок укрытия объекта с `blocks`; нет — `full` (решает геометрия). */
+  cover?: CoverLevel;
+  /** Открытый (`state.open`) объект не мешает ходьбе и обзору (ворота, двери). */
+  passableWhenOpen?: boolean;
+  /**
+   * Разрушаемый объект: КД и хиты; `breakOn` — что разрушает сразу (урон огнём, урон не меньше N);
+   * `burst` — действие, которое разыгрывается в точке объекта при разрушении (без действующего существа);
+   * поверхность после разрушения — `MapProp.hazardOnBreak`.
+   */
+  breakable?: { ac: number; hp: number; breakOn?: { damageTypes?: DamageType[]; minDamage?: number }; burst?: ActionId };
 }
 
 // ─── Диалоги и сюжет (контракты §9.3) ───────────────────────────────────────
@@ -657,6 +702,18 @@ export interface HouseRules {
   nat20AutoSuccessChecks: boolean;
 }
 
+/**
+ * Описание домашнего правила (пак `homerules-bg3style`): имя и описание для меню настроек, значение в кампании
+ * по умолчанию и подмены действий — при включённом флаге действие `with` заменяет `replace` у всех существ.
+ */
+export interface HouseRuleDef extends Provenance {
+  id: keyof HouseRules;
+  name: LocKey;
+  description: LocKey;
+  default: boolean;
+  swaps?: { replace: ActionId; with: ActionId }[];
+}
+
 export interface ScenarioDef {
   id: string;
   mapId: string;
@@ -665,6 +722,8 @@ export interface ScenarioDef {
   encounters: Record<string, { spawnIds: string[]; ambushSpawnIds?: string[] }>;
   dialogues: string[];
   startDialogue?: string;
+  /** Зоны-триггеры карты (`MapZone kind: 'trigger'`): вход персонажа отряда запускает диалог (один раз при `once`). */
+  zoneTriggers?: { zone: string; dialogue: string; once?: boolean }[];
   houseRules?: Partial<HouseRules>;
 }
 
@@ -689,5 +748,9 @@ export interface ContentBundle {
   dialogues: Record<string, DialogueDef>;
   maps: Record<string, MapDef>;
   scenarios: Record<string, ScenarioDef>;
+  /** Домашние правила по флагу (`loadBundle` заполняет всегда; в рукописных фикстурах может отсутствовать). */
+  houseRules?: Record<string, HouseRuleDef>;
+  /** Виды объектов карты по `MapProp.kind` (`loadBundle` заполняет всегда). */
+  props?: Record<string, PropDef>;
   loc: { ru: Record<string, string>; en: Record<string, string> };
 }
