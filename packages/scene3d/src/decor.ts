@@ -530,5 +530,34 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
       pebbles.push({ x: px, y: groundAt(map, px, pz), z: pz, s: s * (0.6 + rnd() * 0.6), tone: rnd() });
     }
   }
+  // Вход во двор изнутри (первый кадр `start`): натоптано от ворот — грязь, листва, сколы, трава в швах, камешки.
+  // В конце генератора — прежний декор не сдвигается.
+  if (density >= 0.3) {
+    const inYard = (x: number, z: number) => cellWalkable(map, x, z) && groundAt(map, x, z) < 0.3;
+    for (let i = 0; i < Math.round(26 * density); i++) {
+      const x = 9.5 + rnd() * 13;
+      const z = 3.8 + rnd() * 6;
+      const roll = rnd();
+      const cell = roll < 0.4 ? DECAL_DIRT : roll < 0.75 ? DECAL_LEAVES : DECAL_CRACKS;
+      const size = cell === DECAL_DIRT ? 1.1 + rnd() * 1.4 : 0.7 + rnd() * 0.9;
+      const y = flat(x, z, size * 0.35);
+      if (y === null) continue;
+      decals.push({ x, y, z, rot: rnd() * Math.PI * 2, size, cell, alpha: 0.6 + rnd() * 0.35 });
+    }
+    for (let i = 0; i < Math.round(36 * density); i++) {
+      const x = 9.5 + rnd() * 13;
+      const z = 3.8 + rnd() * 6;
+      if (!inYard(x, z)) continue;
+      // Пучки — в швах сетки 2 м.
+      const sx = Math.round(x / 2) * 2 + (rnd() - 0.5) * 0.25;
+      grass.push({ x: sx, y: groundAt(map, sx, z), z, s: 0.3 + rnd() * 0.35, tone: rnd() });
+    }
+    for (let i = 0; i < Math.round(40 * density); i++) {
+      const x = 9.5 + rnd() * 13;
+      const z = 3.8 + rnd() * 6;
+      if (!inYard(x, z)) continue;
+      pebbles.push({ x, y: groundAt(map, x, z), z, s: 0.06 + rnd() ** 2 * 0.16, tone: rnd() });
+    }
+  }
   return { placements, grass, flames, decals, pebbles };
 }

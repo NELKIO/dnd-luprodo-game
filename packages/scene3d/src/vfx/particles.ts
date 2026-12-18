@@ -50,6 +50,8 @@ export interface Emitter {
 }
 
 const MAX = 6000;
+/** Предел размера частицы на экране: доля высоты кадра (≈ 86 px при 1080 строках). */
+const MAX_POINT_FRACTION = 0.08;
 
 interface Layer {
   points: THREE.Points;
@@ -110,7 +112,8 @@ function makeLayer(blend: BlendLayer, uniforms: Record<string, THREE.IUniform>):
         gl_Position = projectionMatrix * mv;
         float k = uPersp > 0.5 ? projectionMatrix[1][1] * uViewport * 0.5 / max( -mv.z, 0.05 )
                                : projectionMatrix[1][1] * uViewport * 0.5;
-        gl_PointSize = aAlpha > 0.0 ? clamp( aSize * k, 1.0, 256.0 ) : 0.0;
+        // Предел размера точки — доля высоты кадра: крупные близкие частицы дороже всего по заливке.
+        gl_PointSize = aAlpha > 0.0 ? clamp( aSize * k, 1.0, uViewport * ${MAX_POINT_FRACTION.toFixed(3)} ) : 0.0;
       }`,
     fragmentShader: /* glsl */ `
       varying vec3 vColor;

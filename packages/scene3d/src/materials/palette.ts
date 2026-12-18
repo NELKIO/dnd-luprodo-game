@@ -58,7 +58,8 @@ export type MaterialHook = (kind: MaterialKind, mat: THREE.Material) => THREE.Ma
 export interface DetailMaps {
   /** Альбедо-детализация (берётся яркость), повтор — `scale` м. */
   albedo: THREE.Texture;
-  normal: THREE.Texture;
+  /** Нормали детализации; `null` — только альбедо (`quality: 'low'`: на 3 выборки меньше на пиксель). */
+  normal: THREE.Texture | null;
   scale: number;
   /** Сила вариации альбедо 0..1. */
   strength: number;
@@ -121,7 +122,8 @@ function applyDetail(mat: THREE.MeshStandardMaterial, d: DetailMaps): void {
     uDetailNormalStrength: { value: d.normalStrength },
   };
   mat.userData.detailUniforms = uniforms;
-  mat.customProgramCacheKey = () => 'scene3d-detail';
+  const withNormal = !!d.normal;
+  mat.customProgramCacheKey = () => (withNormal ? 'scene3d-detail' : 'scene3d-detail-albedo');
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader
@@ -171,10 +173,11 @@ function applyDetail(mat: THREE.MeshStandardMaterial, d: DetailMaps): void {
           float l = lx * w.x + ly * w.y + lz * w.z;
           diffuseColor.rgb *= mix( 1.0, l * 2.2, uDetailStrength );
         }`,
-      )
-      .replace(
-        '#include <normal_fragment_maps>',
-        `#include <normal_fragment_maps>
+      );
+    if (!withNormal) return;
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
         {
           vec3 wn = normalize( vDetailNormal );
           vec3 w = detailWeights( wn );
@@ -190,7 +193,7 @@ function applyDetail(mat: THREE.MeshStandardMaterial, d: DetailMaps): void {
           vec3 dV = ( viewMatrix * vec4( dW, 0.0 ) ).xyz;
           normal = normalize( normal + dV );
         }`,
-      );
+    );
   };
 }
 

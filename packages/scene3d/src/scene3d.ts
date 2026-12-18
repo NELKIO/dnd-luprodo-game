@@ -303,7 +303,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   renderer.toneMapping = usePost ? THREE.NoToneMapping : THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1;
   const scene = ctx.scene;
-  scene.fog = new THREE.FogExp2(FOG_COLOR, Math.min(0.02, (map.def.lighting.fog ?? 0.012) * 0.9));
+  const fogDensity = Math.min(0.02, (map.def.lighting.fog ?? 0.012) * 0.9);
+  const fog = new THREE.FogExp2(FOG_COLOR, fogDensity);
+  scene.fog = fog;
   scene.background = new THREE.Color(FOG_COLOR);
   const root = new THREE.Group();
   root.name = 'scene3d';
@@ -646,6 +648,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     controller?.update(dt);
     if (ctx.camera !== lastCamera) {
       lastCamera = ctx.camera;
+      // Орто-камера стоит в 80–120 м от сцены: экспоненциальный туман по глубине съел бы кадр. Плотность 0 вместо
+      // `scene.fog = null` — без перекомпиляции шейдеров при переключении.
+      fog.density = (ctx.camera as THREE.OrthographicCamera).isOrthographicCamera ? 0 : fogDensity;
       composer?.setMainCamera(ctx.camera);
     }
     if (shake > 0.001) {
@@ -724,9 +729,16 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       let detail: DetailMaps | null = null;
       if (opts.materialMode === 'pbr') {
         try {
-          const set = await assets.pbr('castle_wall_slates');
-          const nrm = await assets.pbr('monastery_stone_floor');
-          detail = { albedo: set.map, normal: nrm.normalMap, scale: 2.2, strength: 0.32, normalStrength: 0.55 };
+          // Бесшовный «грунт» без собственного рисунка плит: рисунок и сетка 2 м — от кита, детализация — только
+          // зерно камня. На `low` без нормалей детализации (−3 выборки на пиксель камня).
+          const set = await assets.pbr('dirt');
+          detail = {
+            albedo: set.map,
+            normal: high ? set.normalMap : null,
+            scale: 1.6,
+            strength: 0.22,
+            normalStrength: 0.35,
+          };
         } catch (err) {
           console.warn('scene3d.detail', err);
         }

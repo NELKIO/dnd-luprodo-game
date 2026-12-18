@@ -236,7 +236,8 @@ function courtyardRect(brushes: readonly MapBrush[], w: number, d: number): Box3
 }
 
 /** Тона плит двора: выгоревший известняк разной свежести (плиты не сливаются в одну плоскость). */
-const FLOOR_TONES = ['#f4dfbb', '#e9cfa4', '#dcc39c', '#efd5ab', '#d9cab2', '#e4c89c'];
+/** Тон плиты 2 × 2 м: разброс заметнее рисунка кита — сетка 2 м читается. */
+const FLOOR_TONES = ['#f6e2bf', '#e6cb9f', '#d5bb93', '#efd5ab', '#dccab0', '#e1c494'];
 
 function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
   const brushes = map.def.brushes;
