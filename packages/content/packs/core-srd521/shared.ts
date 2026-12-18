@@ -1,0 +1,23 @@
+/**
+ * Общие помощники пака `core-srd521` (SRD 5.2.1, CC-BY-4.0): конструкторы записей и частые фрагменты данных.
+ */
+import type { ActionDef, DurationSpec, Effect } from '@luprodo/rules';
+import { authoring, SRD } from '../../src/pack';
+
+export const A = authoring('core-srd521', SRD);
+
+/** Урон оружием в основной руке: кость оружия + модификатор характеристики атаки. */
+export const WEAPON_DAMAGE: Effect = {
+  e: 'damage',
+  amount: { sum: [{ weaponDamage: 'main' }, { abilityMod: 'attack' }] },
+  type: 'weapon',
+};
+
+export const SPELL_MOD = { abilityMod: 'spellcasting' } as const;
+
+/** Ячейка выбранного круга (не ниже круга заклинания). */
+export const SLOT: NonNullable<ActionDef['costs']> = [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }];
+
+export const END_OF_MY_TURN: DurationSpec = { until: 'endOfTurn', whose: 'self', which: 'current' };
+export const END_OF_MY_NEXT_TURN: DurationSpec = { until: 'endOfTurn', whose: 'self', which: 'next' };
+export const START_OF_MY_NEXT_TURN: DurationSpec = { until: 'startOfTurn', whose: 'self', which: 'next' };

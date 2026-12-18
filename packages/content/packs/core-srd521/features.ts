@@ -1,0 +1,338 @@
+/**
+ * Фичи, реакции, ресурсы, макро-условия и таблицы `core-srd521`.
+ * Фичи без модификаторов и триггеров описательны: их механику ведут выборы класса или конвейер (A4).
+ */
+import type { ConditionDef, FeatureDef, ReactionDef, ResourceDef, ScaleTable } from '@luprodo/rules';
+import type { WithProvenance } from '../../src/pack';
+import { A } from './shared';
+
+export const features: FeatureDef[] = [
+  // ─── Воин ───
+  A.feature('weaponMastery', { origin: 'class' }),
+  A.feature('fightingStyle', { origin: 'class' }),
+  A.feature('tacticalMind', { origin: 'class' }),
+  // ─── Плут ───
+  A.feature('expertise', { origin: 'class' }),
+  A.feature('sneakAttack', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: { ref: 'sneakAttackEligible' },
+        do: [
+          {
+            e: 'damage',
+            to: 'target',
+            amount: { table: 'sneakAttackDice', by: { classLevel: 'rogue' } },
+            type: 'weapon',
+          },
+        ],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('thievesCant', { origin: 'class' }),
+  A.feature('cunningAction', {
+    origin: 'class',
+    grants: { actions: ['cunningDash', 'cunningDisengage', 'cunningHide'] },
+  }),
+  // ─── Жрец ───
+  A.feature('divineOrderProtector', {
+    origin: 'class',
+    modifiers: [{ m: 'proficiency', in: ['martial', 'heavy'] }],
+  }),
+  A.feature('divineOrderThaumaturge', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'rollBonus',
+        on: { roll: 'check', ability: 'int', skill: 'arcana' },
+        value: { max: [1, { abilityMod: 'wis' }] },
+      },
+      {
+        m: 'rollBonus',
+        on: { roll: 'check', ability: 'int', skill: 'religion' },
+        value: { max: [1, { abilityMod: 'wis' }] },
+      },
+    ],
+  }),
+  A.feature('channelDivinity', {
+    origin: 'class',
+    grants: {
+      actions: ['turnUndead', 'divineSpark'],
+      resources: [{ res: 'channelDivinity', max: { table: 'channelDivinityUses', by: { classLevel: 'cleric' } } }],
+    },
+  }),
+  // Домен Жизни. Ограничение раз в ход — упрощение: исцеление по нескольким целям усиливает только первую.
+  A.feature('discipleOfLife', {
+    origin: 'subclass',
+    triggers: [
+      {
+        on: 'healed',
+        as: 'actor',
+        if: { p: 'action', isSpell: true, spellLevelMin: 1 },
+        do: [{ e: 'heal', to: 'target', amount: { sum: [2, { table: 'slotLevel', by: 'slotLevel' }] } }],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('lifeDomainSpells', { origin: 'subclass', grants: { actions: ['bless', 'cureWounds'] } }),
+  A.feature('preserveLife', { origin: 'subclass', grants: { actions: ['preserveLife'] } }),
+  // ─── Волшебник ───
+  A.feature('ritualAdept', { origin: 'class' }),
+  A.feature('arcaneRecovery', { origin: 'class', grants: { resources: [{ res: 'arcaneRecovery', max: 1 }] } }),
+  A.feature('scholar', { origin: 'class' }),
+  A.feature('evocationSavant', { origin: 'subclass' }),
+  // Заговор с провалом спасброска наносит половину урона при успехе — метка для конвейера.
+  A.feature('potentCantrip', { origin: 'subclass', modifiers: [{ m: 'tag', tags: ['potentCantrip'] }] }),
+  // ─── Виды ───
+  A.feature('resourceful', {
+    origin: 'species',
+    grants: { resources: [{ res: 'heroicInspiration', max: 1 }] },
+  }),
+  A.feature('skillful', { origin: 'species' }),
+  A.feature('versatile', { origin: 'species' }),
+  A.feature('darkvision', { origin: 'species', modifiers: [{ m: 'sense', sense: 'darkvision', range: { ft: 60 } }] }),
+  // Наследие Преисподней: сопротивление огню, Fire Bolt, с 3-го уровня персонажа — Hellish Rebuke раз в долгий отдых.
+  A.feature('infernalLegacy', {
+    origin: 'species',
+    modifiers: [{ m: 'resistance', types: ['fire'], level: 'resist' }],
+    grants: {
+      actions: ['fireBolt'],
+      reactions: ['hellishRebuke'],
+      resources: [{ res: 'hellishRebuke', max: 1 }],
+    },
+  }),
+  A.feature('otherworldlyPresence', { origin: 'species' }),
+  A.feature('gnomishCunning', {
+    origin: 'species',
+    modifiers: [
+      { m: 'rollMode', on: { roll: 'save', ability: 'int' }, mode: 'advantage' },
+      { m: 'rollMode', on: { roll: 'save', ability: 'wis' }, mode: 'advantage' },
+      { m: 'rollMode', on: { roll: 'save', ability: 'cha' }, mode: 'advantage' },
+    ],
+  }),
+  // ─── Черты ───
+  A.feature('alert', {
+    origin: 'feat',
+    modifiers: [{ m: 'rollBonus', on: { roll: 'initiative' }, value: { pb: 'self' } }],
+  }),
+  A.feature('magicInitiate', { origin: 'feat' }),
+  A.feature('skilled', { origin: 'feat' }),
+  A.feature('defense', {
+    origin: 'feat',
+    modifiers: [{ m: 'ac', add: 1, when: { not: { p: 'armor', who: 'self', is: 'none' } } }],
+  }),
+  // ─── Монстры ───
+  A.feature('packTactics', {
+    origin: 'monster',
+    modifiers: [
+      {
+        m: 'rollMode',
+        on: { roll: 'attack', side: 'by' },
+        mode: 'advantage',
+        when: { p: 'allyAdjacentTo', who: 'target', within: { ft: 5 }, excludeIncapacitated: true },
+      },
+    ],
+  }),
+  A.feature('undeadNature', {
+    origin: 'monster',
+    modifiers: [
+      { m: 'resistance', types: ['bludgeoning'], level: 'vulnerable' },
+      { m: 'resistance', types: ['poison'], level: 'immune' },
+      { m: 'conditionImmunity', conditions: ['poisoned', 'exhaustion'] },
+      { m: 'sense', sense: 'darkvision', range: { ft: 60 } },
+    ],
+  }),
+];
+
+export const reactions: ReactionDef[] = [
+  A.reaction('opportunityAttack', {
+    window: 'leftReach',
+    scope: { observerWithin: { ft: 5 } },
+    if: { p: 'relation', a: 'observer', b: 'source', is: 'enemy' },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'auto',
+    do: [{ e: 'attack', with: 'main', target: 'source' }],
+  }),
+  // Заклинание Shield: +5 к КД до начала следующего хода, в том числе против сработавшей атаки.
+  A.reaction('shield', {
+    window: 'afterRoll',
+    scope: 'self',
+    if: { all: [{ p: 'attack' }, { p: 'outcome', is: 'hit' }] },
+    cost: [
+      { res: 'reaction', amount: 1 },
+      { res: 'spellSlot', amount: 1, level: 'chosenSlot' },
+    ],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [
+      {
+        e: 'applyStatus',
+        to: 'self',
+        status: 'shieldSpell',
+        duration: { until: 'startOfTurn', whose: 'self', which: 'next' },
+      },
+    ],
+  }),
+  // Парирование монстра: +2 к КД против рукопашной атаки, если в руках оружие (броску атаки −2).
+  A.reaction('parry', {
+    window: 'afterRoll',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'attack', kind: 'melee' },
+        { p: 'outcome', is: 'hit' },
+        { p: 'wielding', who: 'self', hand: 'main' },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'auto',
+    usefulness: 'changesOutcome',
+    do: [{ e: 'adjustRoll', add: -2 }],
+  }),
+  A.reaction('hellishRebuke', {
+    window: 'afterDamage',
+    scope: 'self',
+    if: { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+    cost: [
+      { res: 'reaction', amount: 1 },
+      { res: 'hellishRebuke', amount: 1 },
+    ],
+    prompt: 'ask',
+    do: [
+      {
+        e: 'save',
+        who: 'attacker',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'damage', to: 'attacker', amount: { dice: '2d10' }, type: 'fire' }],
+        onSuccess: [{ e: 'damage', to: 'attacker', amount: { half: { dice: '2d10' } }, type: 'fire' }],
+      },
+    ],
+  }),
+];
+
+export const resources: ResourceDef[] = [
+  A.resource('spellSlot', { max: 0, recharge: 'longRest', levels: 9, ui: { panel: true } }),
+  A.resource('secondWind', {
+    max: { table: 'secondWindUses', by: { classLevel: 'fighter' } },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
+  A.resource('actionSurge', { max: 1, recharge: 'shortRest', ui: { panel: true } }),
+  A.resource('channelDivinity', {
+    max: { table: 'channelDivinityUses', by: { classLevel: 'cleric' } },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
+  A.resource('arcaneRecovery', { max: 1, recharge: 'longRest', ui: { panel: false } }),
+  A.resource('heroicInspiration', { max: 1, recharge: 'longRest', ui: { panel: true } }),
+  A.resource('hellishRebuke', { max: 1, recharge: 'longRest', ui: { panel: false } }),
+];
+
+export const conditionDefs: WithProvenance<ConditionDef>[] = [
+  // Цель ранена: не больше половины максимума хитов, но жива.
+  A.conditionDef('bloodied', {
+    all: [
+      { p: 'hp', who: 'target', cmp: '<=', value: { percent: 50 } },
+      { p: 'hp', who: 'target', cmp: '>', value: 0 },
+    ],
+  }),
+  // Скрытая атака 2024: оружие с Finesse или дальнобойное; преимущество — или союзник рядом с целью без помехи.
+  A.conditionDef('sneakAttackEligible', {
+    all: [
+      { p: 'attack', via: 'weapon' },
+      {
+        any: [
+          { p: 'attack', kind: 'ranged', via: 'weapon' },
+          { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['finesse'] } },
+        ],
+      },
+      { not: { p: 'rollHad', mode: 'disadvantage' } },
+      {
+        any: [
+          { p: 'rollHad', mode: 'advantage' },
+          { p: 'allyAdjacentTo', who: 'target', within: { ft: 5 }, excludeIncapacitated: true },
+        ],
+      },
+    ],
+  }),
+];
+
+/** Ячейки полного заклинателя 2024 по уровню класса: `fullCasterSlotsN` — ячейки N-го круга. */
+const FULL_CASTER: [number, number[]][] = [
+  [1, [2]],
+  [2, [3]],
+  [3, [4, 2]],
+  [4, [4, 3]],
+  [5, [4, 3, 2]],
+  [6, [4, 3, 3]],
+  [7, [4, 3, 3, 1]],
+  [8, [4, 3, 3, 2]],
+  [9, [4, 3, 3, 3, 1]],
+  [10, [4, 3, 3, 3, 2]],
+  [11, [4, 3, 3, 3, 2, 1]],
+  [13, [4, 3, 3, 3, 2, 1, 1]],
+  [15, [4, 3, 3, 3, 2, 1, 1, 1]],
+  [17, [4, 3, 3, 3, 2, 1, 1, 1, 1]],
+  [18, [4, 3, 3, 3, 3, 1, 1, 1, 1]],
+  [19, [4, 3, 3, 3, 3, 2, 1, 1, 1]],
+  [20, [4, 3, 3, 3, 3, 2, 2, 1, 1]],
+];
+
+function slotTable(circle: number): WithProvenance<ScaleTable> {
+  const points: ScaleTable['points'] = [];
+  let last: number | undefined;
+  for (const [level, slots] of FULL_CASTER) {
+    const v = slots[circle - 1] ?? 0;
+    if (v !== last) points.push({ at: level, value: v });
+    last = v;
+  }
+  return A.table(`fullCasterSlots${circle}`, points);
+}
+
+export const scaleTables: WithProvenance<ScaleTable>[] = [
+  A.table('sneakAttackDice', [
+    { at: 1, value: '1d6' },
+    { at: 3, value: '2d6' },
+    { at: 5, value: '3d6' },
+    { at: 7, value: '4d6' },
+    { at: 9, value: '5d6' },
+    { at: 11, value: '6d6' },
+    { at: 13, value: '7d6' },
+    { at: 15, value: '8d6' },
+    { at: 17, value: '9d6' },
+    { at: 19, value: '10d6' },
+  ]),
+  A.table('secondWindUses', [
+    { at: 1, value: 2 },
+    { at: 4, value: 3 },
+    { at: 10, value: 4 },
+  ]),
+  A.table('weaponMasteryFighter', [
+    { at: 1, value: 3 },
+    { at: 4, value: 4 },
+    { at: 10, value: 5 },
+    { at: 16, value: 6 },
+  ]),
+  A.table('channelDivinityUses', [
+    { at: 1, value: 0 },
+    { at: 2, value: 2 },
+    { at: 6, value: 3 },
+    { at: 18, value: 4 },
+  ]),
+  A.table('divineSparkDice', [
+    { at: 1, value: '1d8' },
+    { at: 7, value: '2d8' },
+    { at: 13, value: '3d8' },
+    { at: 18, value: '4d8' },
+  ]),
+  // Тождественная таблица: `{ table: 'slotLevel', by: 'slotLevel' }` — круг ячейки как число.
+  A.table(
+    'slotLevel',
+    Array.from({ length: 10 }, (_, i) => ({ at: i, value: i })),
+  ),
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(slotTable),
+];

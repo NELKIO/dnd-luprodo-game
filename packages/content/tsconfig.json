@@ -1,6 +1,13 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "dist", "tsBuildInfoFile": "dist/.tsbuildinfo" },
-  "include": ["src", "test"],
-  "references": [{ "path": "../rules" }]
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "include": ["src", "test", "packs", "src/**/*.json", "packs/**/*.json"],
+  "exclude": ["packs/campaign-stage0/maps"],
+  "references": [{ "path": "../rules" }, { "path": "packs/campaign-stage0/maps" }]
 }

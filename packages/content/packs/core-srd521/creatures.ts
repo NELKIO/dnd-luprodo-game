@@ -1,0 +1,136 @@
+/**
+ * Монстры 2024 (SRD 5.2.1): Bandit, Bandit Captain, Scout, Skeleton, Wolf — и поверхность Grease.
+ * КД существ с доспехом считает ядро (доспех + Ловкость); `ac.value` повторяет стат-блок для проверки и показа.
+ */
+import type { CreatureTemplate, HazardDef } from '@luprodo/rules';
+import { abilities } from '../../src/pack';
+import { A } from './shared';
+
+const HUMANOID_GEAR = { weapons: ['simple', 'martial'], armor: ['light'] };
+
+export const creatures: CreatureTemplate[] = [
+  // КД 12 (кожаный доспех), 11 хитов (2d8 + 2), ПО 1/8.
+  A.creature('bandit', {
+    kind: 'monster',
+    size: 'medium',
+    creatureType: 'humanoid',
+    abilities: abilities(11, 12, 12, 10, 10, 10),
+    speed: { ft: 30 },
+    cr: 0.125,
+    xp: 25,
+    ac: { value: 12 },
+    hp: { max: 11, dice: '2d8+2' },
+    proficiencies: { saves: [], skills: {}, ...HUMANOID_GEAR },
+    actions: ['meleeAttack', 'rangedAttack', 'dash', 'disengage'],
+    reactions: ['opportunityAttack'],
+    equipment: { body: 'leatherArmor', mainHand: 'scimitar', ranged: 'lightCrossbow' },
+    inventory: ['bolts'],
+    modelKey: 'bandit',
+    portrait: 'bandit',
+  }),
+  // КД 15 (клёпаная кожа), 52 хита (8d8 + 16), ПО 2. Пистоля в сеттинге нет: две атаки скимитаром.
+  A.creature('banditCaptain', {
+    kind: 'monster',
+    size: 'medium',
+    creatureType: 'humanoid',
+    abilities: abilities(15, 16, 14, 14, 11, 14),
+    speed: { ft: 30 },
+    cr: 2,
+    xp: 450,
+    ac: { value: 15 },
+    hp: { max: 52, dice: '8d8+16' },
+    proficiencies: { saves: ['str', 'dex', 'wis'], skills: { athletics: 1, deception: 1 }, ...HUMANOID_GEAR },
+    actions: ['multiattack', 'meleeAttack', 'throw', 'dash', 'disengage'],
+    reactions: ['opportunityAttack', 'parry'],
+    equipment: { body: 'studdedLeather', mainHand: 'scimitar' },
+    inventory: ['dagger'],
+    modelKey: 'bandit-captain',
+    portrait: 'bandit-captain',
+  }),
+  // КД 13 (кожаный доспех), 16 хитов (3d8 + 3), ПО 1/2.
+  A.creature('scout', {
+    kind: 'monster',
+    size: 'medium',
+    creatureType: 'humanoid',
+    abilities: abilities(11, 14, 12, 11, 13, 11),
+    speed: { ft: 30 },
+    cr: 0.5,
+    xp: 100,
+    ac: { value: 13 },
+    hp: { max: 16, dice: '3d8+3' },
+    proficiencies: { saves: [], skills: { nature: 2, perception: 2, stealth: 2, survival: 2 }, ...HUMANOID_GEAR },
+    actions: ['multiattackRanged', 'rangedAttack', 'meleeAttack', 'dash', 'disengage'],
+    reactions: ['opportunityAttack'],
+    equipment: { body: 'leatherArmor', mainHand: 'shortsword', ranged: 'longbow' },
+    inventory: ['arrows'],
+    modelKey: 'scout',
+    portrait: 'scout',
+  }),
+  // КД 14 (обрывки доспеха), 13 хитов (2d8 + 4), ПО 1/4.
+  A.creature('skeleton', {
+    kind: 'monster',
+    size: 'medium',
+    creatureType: 'undead',
+    abilities: abilities(10, 16, 15, 6, 8, 5),
+    speed: { ft: 30 },
+    cr: 0.25,
+    xp: 50,
+    ac: { value: 14 },
+    hp: { max: 13, dice: '2d8+4' },
+    proficiencies: { saves: [], skills: {}, weapons: ['simple', 'martial'], armor: [] },
+    features: ['undeadNature'],
+    actions: ['meleeAttack', 'rangedAttack', 'dash'],
+    reactions: ['opportunityAttack'],
+    equipment: { mainHand: 'shortsword', ranged: 'shortbow' },
+    modelKey: 'skeleton',
+    portrait: 'skeleton',
+  }),
+  // КД 12, 11 хитов (2d8 + 2), скорость 12 м, ПО 1/4.
+  A.creature('wolf', {
+    kind: 'monster',
+    size: 'medium',
+    creatureType: 'beast',
+    abilities: abilities(14, 15, 12, 3, 12, 6),
+    speed: { ft: 40 },
+    cr: 0.25,
+    xp: 50,
+    ac: { value: 12 },
+    hp: { max: 11, dice: '2d8+2' },
+    proficiencies: { saves: [], skills: { perception: 2, stealth: 1 }, weapons: [], armor: [] },
+    features: ['packTactics'],
+    actions: ['bite', 'dash'],
+    reactions: ['opportunityAttack'],
+    senses: [{ sense: 'darkvision', range: { ft: 60 } }],
+    modelKey: 'wolf',
+    portrait: 'wolf',
+  }),
+];
+
+/**
+ * Поверхности. В эффектах поверхности `target` — существо в ней, `self` — владелец (наложивший заклинание).
+ */
+export const hazards: HazardDef[] = [
+  A.hazard('grease', {
+    layer: 'ground',
+    difficultTerrain: true,
+    onEnter: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' }],
+      },
+    ],
+    onTurnEnd: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' }],
+      },
+    ],
+    duration: { minutes: 1 },
+  }),
+];

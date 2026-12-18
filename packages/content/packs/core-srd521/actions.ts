@@ -1,0 +1,397 @@
+/**
+ * Действия `core-srd521`: базовые действия 2024, действия классов и монстров.
+ * Ready вне этапа 0. Захват и толчок — варианты безоружного удара (`unarmedStrike`); отдельные `grapple` и `shove`
+ * наследуют его (`extends`) для панели действий. Сл захвата и толчка — `{ formula: 'weaponMastery' }`: для
+ * безоружного удара конвейер (A4) передаёт характеристику атаки — Силу.
+ */
+import type { ActionDef, Effect } from '@luprodo/rules';
+import type { ActionExtension } from '../../src/pack';
+import { A, END_OF_MY_TURN, START_OF_MY_NEXT_TURN, WEAPON_DAMAGE } from './shared';
+
+const UNARMED_DAMAGE: Effect = { e: 'damage', amount: { sum: [1, { abilityMod: 'str' }] }, type: 'bludgeoning' };
+const GRAPPLE_SAVE = { kind: 'save', ability: 'str', orAbility: 'dex', dc: { formula: 'weaponMastery' } } as const;
+/** Цель захвата или толчка — не больше чем на размер крупнее действующего. */
+const AT_MOST_ONE_SIZE_LARGER = { p: 'size', who: 'target', cmp: '<=', size: 'large', relativeTo: 'self' } as const;
+const PUSH_5FT: Effect = { e: 'move', who: 'target', kind: 'push', d: { ft: 5 }, from: 'self' };
+const KNOCK_PRONE: Effect = { e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' };
+const GRAPPLE: Effect = { e: 'applyStatus', to: 'target', status: 'grappled', duration: 'permanent' };
+
+const selfStatus = (status: string, duration: Extract<Effect, { e: 'applyStatus' }>['duration']): Effect => ({
+  e: 'applyStatus',
+  to: 'self',
+  status,
+  ...(duration ? { duration } : {}),
+});
+
+const UNARMED_PATCHES: Record<'damage' | 'grapple' | 'shovePush' | 'shoveProne', Partial<ActionDef>> = {
+  damage: {},
+  grapple: { resolution: GRAPPLE_SAVE, outcomes: { onSaveFail: [GRAPPLE] } },
+  shovePush: { resolution: GRAPPLE_SAVE, outcomes: { onSaveFail: [PUSH_5FT] } },
+  shoveProne: { resolution: GRAPPLE_SAVE, outcomes: { onSaveFail: [KNOCK_PRONE] } },
+};
+
+const unarmedVariants = (actionId: string, ids: (keyof typeof UNARMED_PATCHES)[]) =>
+  ids.map((id) => A.variant(actionId, id, UNARMED_PATCHES[id]));
+
+export const baseActions: (ActionDef | ActionExtension)[] = [
+  A.action('meleeAttack', {
+    icon: 'melee-attack',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: { onHit: [WEAPON_DAMAGE] },
+  }),
+  A.action('rangedAttack', {
+    icon: 'ranged-attack',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 80 } },
+    resolution: { kind: 'attack', attack: 'rangedWeapon' },
+    outcomes: { onHit: [WEAPON_DAMAGE] },
+  }),
+  A.action('unarmedStrike', {
+    icon: 'unarmed-strike',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'unarmed' },
+    outcomes: { onHit: [UNARMED_DAMAGE] },
+    variants: unarmedVariants('unarmedStrike', ['damage', 'grapple', 'shovePush', 'shoveProne']),
+  }),
+  A.extend('grapple', 'unarmedStrike', {
+    icon: 'grapple',
+    tags: ['harmful'],
+    targeting: { type: 'creature', range: 'reach', filter: AT_MOST_ONE_SIZE_LARGER },
+    resolution: GRAPPLE_SAVE,
+    outcomes: { onSaveFail: [GRAPPLE] },
+    variants: [],
+  }),
+  A.extend('shove', 'unarmedStrike', {
+    icon: 'shove',
+    tags: ['harmful'],
+    targeting: { type: 'creature', range: 'reach', filter: AT_MOST_ONE_SIZE_LARGER },
+    resolution: GRAPPLE_SAVE,
+    outcomes: { onSaveFail: [PUSH_5FT] },
+    variants: unarmedVariants('shove', ['shovePush', 'shoveProne']),
+  }),
+  A.action('throw', {
+    icon: 'throw',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'action',
+    requires: { p: 'wielding', who: 'self', weapon: { properties: ['thrown'] } },
+    targeting: { type: 'creature', range: { ft: 20 } },
+    resolution: { kind: 'attack', attack: 'rangedWeapon' },
+    outcomes: { onHit: [WEAPON_DAMAGE] },
+  }),
+  A.action('dash', {
+    icon: 'dash',
+    tags: ['movement'],
+    economy: 'action',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('dashing', END_OF_MY_TURN)] },
+  }),
+  A.action('disengage', {
+    icon: 'disengage',
+    tags: ['movement'],
+    economy: 'action',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('disengaged', END_OF_MY_TURN)] },
+  }),
+  A.action('dodge', {
+    icon: 'dodge',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('dodging', START_OF_MY_NEXT_TURN)] },
+  }),
+  A.action('help', {
+    icon: 'help',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'auto' },
+    outcomes: {},
+    variants: [
+      A.variant('help', 'distract', {
+        targeting: {
+          type: 'creature',
+          range: { ft: 5 },
+          filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' },
+        },
+        outcomes: {
+          always: [{ e: 'applyStatus', to: 'target', status: 'distracted', duration: START_OF_MY_NEXT_TURN }],
+        },
+      }),
+      A.variant('help', 'assist', {
+        targeting: {
+          type: 'creature',
+          range: { ft: 5 },
+          filter: { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+        },
+        outcomes: {
+          always: [{ e: 'applyStatus', to: 'target', status: 'assisted', duration: START_OF_MY_NEXT_TURN }],
+        },
+      }),
+    ],
+  }),
+  A.action('hide', {
+    icon: 'hide',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'self' },
+    resolution: { kind: 'abilityCheck', ability: 'dex', skill: 'stealth', dc: 15 },
+    outcomes: { onCheckSuccess: [selfStatus('hidden', 'permanent')] },
+  }),
+  A.action('influence', {
+    icon: 'influence',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 30 } },
+    resolution: { kind: 'abilityCheck', ability: 'cha', skill: 'persuasion', dc: { tier: 'medium' } },
+    outcomes: {},
+    variants: [
+      A.variant('influence', 'persuasion', {}),
+      A.variant('influence', 'deception', {
+        resolution: { kind: 'abilityCheck', ability: 'cha', skill: 'deception', dc: { tier: 'medium' } },
+      }),
+      A.variant('influence', 'intimidation', {
+        resolution: { kind: 'abilityCheck', ability: 'cha', skill: 'intimidation', dc: { tier: 'medium' } },
+      }),
+      A.variant('influence', 'animalHandling', {
+        resolution: { kind: 'abilityCheck', ability: 'wis', skill: 'animalHandling', dc: { tier: 'medium' } },
+      }),
+    ],
+  }),
+  A.action('magic', {
+    icon: 'magic',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {},
+  }),
+  A.action('search', {
+    icon: 'search',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'self' },
+    resolution: { kind: 'abilityCheck', ability: 'wis', skill: 'perception', dc: { tier: 'medium' } },
+    outcomes: {},
+  }),
+  A.action('study', {
+    icon: 'study',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 60 } },
+    resolution: { kind: 'abilityCheck', ability: 'int', skill: 'investigation', dc: { tier: 'medium' } },
+    outcomes: {},
+  }),
+  A.action('utilize', {
+    icon: 'utilize',
+    tags: [],
+    economy: 'action',
+    targeting: { type: 'point', range: { ft: 5 } },
+    resolution: { kind: 'auto' },
+    outcomes: {},
+  }),
+  // Прыжок 2024 — часть перемещения: тратит столько же движения, сколько пролетает (здесь — до 4,5 м).
+  A.action('jump', {
+    icon: 'jump',
+    tags: ['movement'],
+    economy: { movement: { ft: 15 } },
+    targeting: { type: 'point', range: { ft: 15 } },
+    resolution: { kind: 'auto' },
+    outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { ft: 15 }, provokes: true }] },
+  }),
+  // 2024: выпить зелье или дать его существу рядом — бонусное действие.
+  A.action('drinkPotion', {
+    icon: 'potion-of-healing',
+    tags: ['item'],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: { ft: 5 }, filter: { p: 'relation', a: 'self', b: 'target', is: 'ally' } },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'heal', amount: { sum: [{ dice: '2d4' }, 2] } }] },
+  }),
+];
+
+export const classActions: ActionDef[] = [
+  // Воин.
+  A.action('secondWind', {
+    icon: 'second-wind',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'secondWind', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [{ e: 'heal', to: 'self', amount: { sum: [{ dice: '1d10' }, { level: { class: 'fighter' } }] } }],
+    },
+  }),
+  A.action('actionSurge', {
+    icon: 'action-surge',
+    tags: [],
+    economy: 'free',
+    costs: [{ res: 'actionSurge', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {},
+    limits: { per: 'turn', count: 1 },
+  }),
+  // Плут.
+  A.action('cunningDash', {
+    icon: 'cunning-action',
+    tags: ['movement'],
+    economy: 'bonus',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('dashing', END_OF_MY_TURN)] },
+  }),
+  A.action('cunningDisengage', {
+    icon: 'cunning-action',
+    tags: ['movement'],
+    economy: 'bonus',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('disengaged', END_OF_MY_TURN)] },
+  }),
+  A.action('cunningHide', {
+    icon: 'cunning-action',
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'self' },
+    resolution: { kind: 'abilityCheck', ability: 'dex', skill: 'stealth', dc: 15 },
+    outcomes: { onCheckSuccess: [selfStatus('hidden', 'permanent')] },
+  }),
+  A.action('steadyAim', {
+    icon: 'steady-aim',
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('steadyAim', END_OF_MY_TURN)] },
+  }),
+  // Жрец: Божественный канал.
+  A.action('turnUndead', {
+    icon: 'turn-undead',
+    tags: ['harmful'],
+    economy: 'action',
+    costs: [{ res: 'channelDivinity', amount: 1 }],
+    targeting: {
+      type: 'area',
+      shape: 'emanation',
+      size: { ft: 30 },
+      origin: 'self',
+      filter: { p: 'creatureType', who: 'target', in: ['undead'] },
+    },
+    resolution: { kind: 'save', ability: 'wis', dc: { spellSave: 'self' } },
+    outcomes: { onSaveFail: [{ e: 'applyStatus', to: 'target', status: 'turned', duration: { minutes: 1 } }] },
+  }),
+  A.action('divineSpark', {
+    icon: 'divine-spark',
+    tags: [],
+    economy: 'action',
+    costs: [{ res: 'channelDivinity', amount: 1 }],
+    targeting: { type: 'creature', range: { ft: 30 } },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        {
+          e: 'heal',
+          amount: { sum: [{ table: 'divineSparkDice', by: { classLevel: 'cleric' } }, { abilityMod: 'wis' }] },
+        },
+      ],
+    },
+    variants: [
+      A.variant('divineSpark', 'heal', {}),
+      A.variant('divineSpark', 'radiant', {
+        tags: ['harmful'],
+        resolution: { kind: 'save', ability: 'con', dc: { spellSave: 'self' } },
+        outcomes: {
+          onSaveFail: [
+            {
+              e: 'damage',
+              amount: { sum: [{ table: 'divineSparkDice', by: { classLevel: 'cleric' } }, { abilityMod: 'wis' }] },
+              type: 'radiant',
+            },
+          ],
+          onSaveSuccess: 'half',
+        },
+      }),
+      A.variant('divineSpark', 'necrotic', {
+        tags: ['harmful'],
+        resolution: { kind: 'save', ability: 'con', dc: { spellSave: 'self' } },
+        outcomes: {
+          onSaveFail: [
+            {
+              e: 'damage',
+              amount: { sum: [{ table: 'divineSparkDice', by: { classLevel: 'cleric' } }, { abilityMod: 'wis' }] },
+              type: 'necrotic',
+            },
+          ],
+          onSaveSuccess: 'half',
+        },
+      }),
+    ],
+  }),
+  // Домен Жизни: упрощение — один раненый союзник получает 5 × уровень жреца (не выше половины максимума — ядро).
+  A.action('preserveLife', {
+    icon: 'preserve-life',
+    tags: [],
+    economy: 'action',
+    costs: [{ res: 'channelDivinity', amount: 1 }],
+    targeting: { type: 'creature', range: { ft: 30 }, filter: { ref: 'bloodied' } },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'heal', amount: { mul: [{ level: { class: 'cleric' } }, 5] } }] },
+  }),
+];
+
+export const monsterActions: ActionDef[] = [
+  A.action('multiattack', {
+    icon: 'multiattack',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        { e: 'attack', with: 'main', target: 'target' },
+        { e: 'attack', with: 'main', target: 'target' },
+      ],
+    },
+  }),
+  A.action('multiattackRanged', {
+    icon: 'multiattack',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 150 } },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        { e: 'attack', with: 'rangedAttack', target: 'target' },
+        { e: 'attack', with: 'rangedAttack', target: 'target' },
+      ],
+    },
+  }),
+  A.action('bite', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', amount: { sum: [{ dice: '1d6' }, { abilityMod: 'str' }] }, type: 'piercing' },
+        {
+          e: 'if',
+          cond: { p: 'size', who: 'target', cmp: '<=', size: 'medium' },
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+          then: [KNOCK_PRONE],
+        },
+      ],
+    },
+  }),
+];

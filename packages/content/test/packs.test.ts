@@ -1,0 +1,385 @@
+import {
+  type ActionDef,
+  abilityMod,
+  type ContentBundle,
+  DEFAULT_HOUSE_RULES,
+  type DialogueDef,
+  type Effect,
+  type ItemDef,
+  toMeters,
+} from '@luprodo/rules';
+import { describe, expect, it } from 'vitest';
+import {
+  CONDITION_NAMES,
+  loadBundle,
+  PUBLIC_PACKS,
+  SECTIONS,
+  STAGE0_PACKS,
+  sectionOf,
+  trialCourtyard,
+  validateBundle,
+} from '../src';
+
+const bundle = loadBundle(STAGE0_PACKS);
+
+function allRecords(b: ContentBundle): [string, string, Record<string, unknown>][] {
+  return SECTIONS.flatMap((s) =>
+    Object.entries(sectionOf(b, s)).map(([id, r]) => [s, id, r] as [string, string, Record<string, unknown>]),
+  );
+}
+
+function deepFind(v: unknown, pred: (o: Record<string, unknown>) => boolean): boolean {
+  if (Array.isArray(v)) return v.some((x) => deepFind(x, pred));
+  if (v !== null && typeof v === 'object') {
+    const o = v as Record<string, unknown>;
+    return pred(o) || Object.values(o).some((x) => deepFind(x, pred));
+  }
+  return false;
+}
+
+const action = (id: string): ActionDef => {
+  const a = bundle.actions[id];
+  if (!a) throw new Error(`no action ${id}`);
+  return a;
+};
+const item = (id: string): ItemDef => {
+  const i = bundle.items[id];
+  if (!i) throw new Error(`no item ${id}`);
+  return i;
+};
+
+describe('паки этапа 0: бандл', () => {
+  it('validateBundle(loadBundle(STAGE0_PACKS)) — без ошибок и предупреждений', () => {
+    const { errors, warnings } = validateBundle(bundle);
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('у каждого ключа есть ru и en, наборы ключей совпадают, строки не пустые', () => {
+    const ru = Object.keys(bundle.loc.ru).sort();
+    const en = Object.keys(bundle.loc.en).sort();
+    expect(ru).toEqual(en);
+    for (const k of ru) {
+      expect(bundle.loc.ru[k]?.trim(), k).toBeTruthy();
+      expect(bundle.loc.en[k]?.trim(), k).toBeTruthy();
+    }
+  });
+
+  it('каждый LocKey записи есть в обеих локалях', () => {
+    const keys = new Set<string>();
+    for (const [, , r] of allRecords(bundle)) {
+      for (const f of ['name', 'description'] as const) if (typeof r[f] === 'string') keys.add(r[f] as string);
+    }
+    for (const a of Object.values(bundle.actions)) for (const v of a.variants ?? []) keys.add(v.name);
+    expect(keys.size).toBeGreaterThan(300);
+    for (const k of keys) {
+      expect(bundle.loc.ru[k], k).toBeDefined();
+      expect(bundle.loc.en[k], k).toBeDefined();
+    }
+  });
+
+  it('ссылки разрешаются, лишних ключей нет', () => {
+    const { errors, warnings } = validateBundle(bundle);
+    expect(errors.filter((e) => e.code === 'unresolvedRef')).toEqual([]);
+    expect(warnings.filter((e) => e.code === 'locUnused')).toEqual([]);
+  });
+
+  it('ни одна запись не без source/license; лицензия по паку', () => {
+    const records = allRecords(bundle);
+    expect(records.length).toBeGreaterThan(240);
+    for (const [s, id, r] of records) {
+      expect(typeof r.source === 'string' && r.source.length > 0, `${s}/${id}`).toBe(true);
+      expect(typeof r.license === 'string' && r.license.length > 0, `${s}/${id}`).toBe(true);
+      expect(r.pack, `${s}/${id}`).toBeDefined();
+      if (r.pack === 'core-srd521') expect(r.license).toBe('CC-BY-4.0');
+      if (r.pack === 'extended-2024') expect(r.license).toBe('proprietary-internal');
+      if (r.pack !== 'extended-2024') expect(r.license).not.toBe('proprietary-internal');
+    }
+  });
+
+  it('{ ft } нет нигде: 30 фт → 9 м, 5 фт → 1,5 м', () => {
+    expect(deepFind(bundle, (o) => 'ft' in o)).toBe(false);
+    expect(bundle.species.human?.speed).toEqual({ m: 9 });
+    expect(bundle.creatures.wolf?.speed).toEqual({ m: 12 });
+    expect(toMeters({ ft: 30 })).toBe(9);
+    const shove = action('shove');
+    expect(shove.variants?.[0]?.patch.outcomes?.onSaveFail?.[0]).toMatchObject({ e: 'move', d: { m: 1.5 } });
+    expect(action('fireBolt').targeting).toEqual({ type: 'creature', range: { m: 36 } });
+  });
+
+  it('публичные паки собираются без extended-2024 и без ошибок', () => {
+    const pub = loadBundle(PUBLIC_PACKS);
+    expect(validateBundle(pub).errors).toEqual([]);
+    for (const [, , r] of allRecords(pub)) expect(r.license).not.toBe('proprietary-internal');
+    expect(validateBundle(loadBundle(['core-srd521'])).errors).toEqual([]);
+  });
+});
+
+describe('core-srd521', () => {
+  it('15 состояний 2024 — статусы группы condition', () => {
+    for (const c of CONDITION_NAMES) expect(bundle.statuses[c]?.groups, c).toContain('condition');
+    expect(Object.values(bundle.statuses).filter((s) => s.groups?.includes('condition'))).toHaveLength(15);
+  });
+
+  it('Exhaustion: уровни 1–6, −2 × уровень к к20 и −1,5 м × уровень скорости', () => {
+    const ex = bundle.statuses.exhaustion;
+    expect(ex?.levels?.max).toBe(6);
+    expect(ex?.modifiers).toContainEqual({ m: 'rollBonus', on: { roll: 'd20Test' }, value: -2, perLevel: true });
+    expect(ex?.modifiers).toContainEqual({ m: 'speed', add: { m: 1.5 * -1 }, perLevel: true });
+  });
+
+  it('базовые действия 2024; Ready вне этапа 0', () => {
+    for (const id of [
+      'meleeAttack',
+      'rangedAttack',
+      'dash',
+      'disengage',
+      'dodge',
+      'help',
+      'hide',
+      'influence',
+      'magic',
+      'search',
+      'study',
+      'utilize',
+      'unarmedStrike',
+      'grapple',
+      'shove',
+      'jump',
+      'throw',
+      'drinkPotion',
+    ]) {
+      expect(bundle.actions[id], id).toBeDefined();
+    }
+    expect(bundle.actions.ready).toBeUndefined();
+    const variants = action('unarmedStrike').variants?.map((v) => v.id);
+    expect(variants).toEqual(['damage', 'grapple', 'shovePush', 'shoveProne']);
+    expect(action('shove').extends).toBe('unarmedStrike');
+    expect(action('shove').resolution).toEqual({
+      kind: 'save',
+      ability: 'str',
+      orAbility: 'dex',
+      dc: { formula: 'weaponMastery' },
+    });
+    expect(action('drinkPotion').economy).toBe('bonus');
+  });
+
+  it('оружие с мастерством 2024 и доспехи', () => {
+    const mastery: Record<string, string> = {
+      longsword: 'sap',
+      shortsword: 'vex',
+      mace: 'sap',
+      shortbow: 'vex',
+      lightCrossbow: 'slow',
+      dagger: 'nick',
+      quarterstaff: 'topple',
+      javelin: 'slow',
+      scimitar: 'nick',
+    };
+    for (const [id, m] of Object.entries(mastery)) expect(item(id).weapon?.mastery, id).toBe(m);
+    expect(item('leatherArmor').armor).toMatchObject({ category: 'light', base: 11 });
+    expect(item('studdedLeather').armor).toMatchObject({ category: 'light', base: 12 });
+    expect(item('chainShirt').armor).toMatchObject({ category: 'medium', base: 13 });
+    expect(item('chainMail').armor).toMatchObject({ category: 'heavy', base: 16, strReq: 13 });
+    expect(item('shield').shield).toEqual({ bonus: 2 });
+  });
+
+  it('заклинания среза; Fire Bolt растёт на 5/11/17', () => {
+    for (const id of [
+      'fireBolt',
+      'rayOfFrost',
+      'sacredFlame',
+      'tollTheDead',
+      'magicMissile',
+      'burningHands',
+      'grease',
+      'healingWord',
+      'cureWounds',
+      'bless',
+      'guidingBolt',
+      'scorchingRay',
+      'mistyStep',
+      'spiritualWeapon',
+      'holdPerson',
+    ]) {
+      expect(action(id).spell, id).toBeDefined();
+    }
+    expect(bundle.reactions.shield?.cost).toContainEqual({ res: 'spellSlot', amount: 1, level: 'chosenSlot' });
+    expect(action('fireBolt').spell?.cantripScaling).toEqual({ at: [5, 11, 17], damageDice: '1d10' });
+    expect(action('tollTheDead').pack).toBe('extended-2024');
+  });
+
+  it('классы до 3-го уровня и подклассы', () => {
+    for (const [cls, sub] of [
+      ['fighter', 'battleMaster'],
+      ['rogue', 'assassin'],
+      ['cleric', 'lifeDomain'],
+      ['wizard', 'evoker'],
+    ] as const) {
+      expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([1, 2, 3]);
+      expect(bundle.subclasses[sub]?.classId).toBe(cls);
+    }
+  });
+
+  it('Bandit 2024: КД 12, 11 хитов (2d8+2)', () => {
+    const bandit = bundle.creatures.bandit;
+    expect(bandit?.ac?.value).toBe(12);
+    expect(bandit?.hp).toEqual({ max: 11, dice: '2d8+2' });
+    const armor = item(bandit?.equipment?.body ?? '');
+    expect((armor.armor?.base ?? 0) + abilityMod(bandit?.abilities.dex ?? 10)).toBe(12);
+    for (const id of ['banditCaptain', 'scout', 'skeleton', 'wolf']) expect(bundle.creatures[id]?.kind).toBe('monster');
+  });
+
+  it('Potion of Healing лечит 2d4 + 2', () => {
+    expect(item('potionOfHealing').use?.action).toBe('drinkPotion');
+    expect(action('drinkPotion').outcomes.always).toEqual([{ e: 'heal', amount: { sum: [{ dice: '2d4' }, 2] } }]);
+  });
+});
+
+describe('extended-2024', () => {
+  it('Мастер боевых искусств: d8 × 4, три приёма, Сл приёма', () => {
+    const res = bundle.resources.superiorityDice;
+    expect(res?.die).toEqual({ table: 'superiorityDie' });
+    expect(bundle.scaleTables.superiorityDie?.points[0]).toEqual({ at: 1, value: 'd8' });
+    expect(bundle.scaleTables.superiorityDiceCount?.points.find((p) => p.at === 3)?.value).toBe(4);
+    expect(bundle.lists.battleMasterManeuvers?.items).toHaveLength(3);
+    expect(action('tripAttack').outcomes.onHit).toContainEqual(
+      expect.objectContaining({ e: 'save', ability: 'str', dc: { formula: 'maneuver' } }),
+    );
+    expect(bundle.reactions.riposte?.do).toEqual([
+      { e: 'attack', with: 'main', target: 'attacker', extraDamage: { resourceDie: 'superiorityDice' } },
+    ]);
+    expect(bundle.reactions.precisionAttack?.do).toEqual([
+      { e: 'adjustRoll', add: { resourceDie: 'superiorityDice' } },
+    ]);
+  });
+
+  it('Убийца: преимущество против ещё не ходивших и + уровень плута к урону', () => {
+    const f = bundle.features.assassinate;
+    expect(f?.modifiers).toContainEqual(
+      expect.objectContaining({
+        m: 'rollMode',
+        mode: 'advantage',
+        when: { p: 'hasStatus', who: 'target', status: 'notYetActed' },
+      }),
+    );
+    expect(f?.triggers?.[0]?.do).toEqual([
+      { e: 'damage', to: 'target', amount: { level: { class: 'rogue' } }, type: 'weapon' },
+    ]);
+    expect(bundle.features.assassinsTools).toBeDefined();
+    expect(bundle.statuses.notYetActed?.pack).toBe('original');
+  });
+});
+
+describe('homerules-bg3style', () => {
+  it('флаги — значения DEFAULT_HOUSE_RULES; толчок и прыжок бонусным действием', () => {
+    const defs = bundle.houseRules ?? {};
+    expect(Object.keys(defs).sort()).toEqual(Object.keys(DEFAULT_HOUSE_RULES).sort());
+    for (const [k, v] of Object.entries(DEFAULT_HOUSE_RULES)) expect(defs[k]?.default).toBe(v);
+    expect(defs.shoveAsBonusAction?.swaps).toEqual([{ replace: 'shove', with: 'shoveBonus' }]);
+    expect(defs.jumpAsBonusAction?.swaps).toEqual([{ replace: 'jump', with: 'jumpBonus' }]);
+    expect(action('shoveBonus')).toMatchObject({
+      economy: 'bonus',
+      extends: 'shove',
+      resolution: action('shove').resolution,
+    });
+    expect(action('jumpBonus').economy).toBe('bonus');
+    expect(action('helpRevive').variants?.map((v) => v.id)).toEqual(['distract', 'assist', 'revive']);
+  });
+
+  it('правка пака: жир горит', () => {
+    expect(bundle.hazards.grease?.transforms).toEqual({ ignite: 'fire' });
+    expect(loadBundle(['core-srd521']).hazards.grease?.transforms).toBeUndefined();
+  });
+});
+
+describe('campaign-stage0', () => {
+  const sc = bundle.scenarios['stage0-trial'];
+  const dlg = (id: string): DialogueDef => {
+    const d = bundle.dialogues[id];
+    if (!d) throw new Error(id);
+    return d;
+  };
+
+  it('сценарий: карта, отряд, NPC, стычки, диалоги', () => {
+    expect(sc?.mapId).toBe('trialCourtyard');
+    expect(sc?.party.map((p) => p.templateId)).toEqual(['kairen', 'ilvera', 'tamir', 'pim']);
+    expect(sc?.npcs.find((n) => n.spawnId === 'horven')?.faction).toBe('neutral');
+    expect(sc?.encounters.full).toEqual({
+      spawnIds: ['corvin', 'bandit1', 'bandit2', 'wolf', 'lissa'],
+      ambushSpawnIds: ['skeleton1', 'skeleton2'],
+    });
+    expect(sc?.encounters.light?.spawnIds).toEqual(['corvin', 'wolf', 'lissa']);
+    expect(sc?.startDialogue).toBe('proctor_intro');
+    expect(sc?.zoneTriggers).toEqual([{ zone: 'leaderConfrontation', dialogue: 'deserter_leader', once: true }]);
+  });
+
+  it('отряд 3-го уровня: стандартный массив + бонусы предыстории', () => {
+    const bonus: Record<string, Record<string, number>> = {
+      kairen: { str: 2, cha: 1 },
+      ilvera: { dex: 2, con: 1 },
+      tamir: { wis: 2, str: 1 },
+      pim: { int: 2, con: 1 },
+    };
+    for (const [id, b] of Object.entries(bonus)) {
+      const c = bundle.creatures[id];
+      expect(c?.classes?.[0]?.level, id).toBe(3);
+      const base = Object.entries(c?.abilities ?? {}).map(([k, v]) => v - (b[k] ?? 0));
+      expect(
+        base.sort((x, y) => y - x),
+        id,
+      ).toEqual([15, 14, 13, 12, 10, 8]);
+      const bg = bundle.backgrounds[c?.background ?? ''];
+      for (const k of Object.keys(b)) expect(bg?.abilities, id).toContain(k);
+      expect(c?.equipment?.mainHand, id).toBeDefined();
+    }
+  });
+
+  it('proctor_intro: Проницательность Сл 12 → флаг ambushHint', () => {
+    const d = dlg('proctor_intro');
+    expect(d.nodes.insight).toMatchObject({
+      kind: 'check',
+      ability: 'wis',
+      skill: 'insight',
+      dc: 12,
+      onSuccess: 'hint',
+    });
+    expect(d.nodes.hint).toMatchObject({ effects: [{ e: 'setFlag', flag: 'ambushHint', value: true }] });
+  });
+
+  it('deserter_leader: Убеждение 15 / Запугивание 14 / Обман 13, успех — половина банды уходит', () => {
+    const d = dlg('deserter_leader');
+    expect(d.nodes.chkPersuade).toMatchObject({ skill: 'persuasion', dc: 15, onSuccess: 'win' });
+    expect(d.nodes.chkIntimidate).toMatchObject({ skill: 'intimidation', dc: 14, onSuccess: 'win' });
+    expect(d.nodes.chkDeceive).toMatchObject({ skill: 'deception', dc: 13, onSuccess: 'win' });
+    const win = d.nodes.win;
+    const removed = win?.kind === 'effect' ? win.effects.filter((e) => e.e === 'removeEntity') : [];
+    expect(removed.map((e) => (e.e === 'removeEntity' ? e.entity : ''))).toEqual(['bandit1', 'bandit2']);
+  });
+
+  it('добыча: Щит наставника (+1 КД), кольцо (+1 к спасброскам), 2 зелья, 45 зм', () => {
+    expect(item('mentorShield')).toMatchObject({
+      rarity: 'uncommon',
+      shield: { bonus: 2 },
+      modifiers: [{ m: 'ac', add: 1 }],
+    });
+    expect(item('ringOfResolve').modifiers).toEqual([
+      { m: 'rollBonus', on: { roll: 'save', ability: 'all' }, value: 1 },
+    ]);
+    const loot = bundle.lists.trialChest?.items ?? [];
+    expect(loot.filter((i) => i === 'potionOfHealing')).toHaveLength(2);
+    expect(loot).toEqual(expect.arrayContaining(['mentorShield', 'ringOfResolve', 'coinPouch']));
+    expect(item('coinPouch').costCp).toBe(4500);
+    expect(trialCourtyard.props.find((p) => p.id === 'chest_trial')?.lootTable).toBe('trialChest');
+  });
+
+  it('карта B0 принята как есть и экспортируется из индекса', () => {
+    const { source, license, pack, ...map } = bundle.maps.trialCourtyard as typeof trialCourtyard &
+      Record<string, unknown>;
+    expect([source, license, pack]).toEqual(['original', 'project', 'campaign-stage0']);
+    expect(map).toEqual(trialCourtyard);
+    const burst = bundle.props?.barrel_oil?.breakable?.burst ?? '';
+    const effects: Effect[] = action(burst).outcomes.onSaveFail ?? [];
+    expect(effects).toEqual([{ e: 'damage', amount: { dice: '3d6' }, type: 'fire' }]);
+  });
+});
