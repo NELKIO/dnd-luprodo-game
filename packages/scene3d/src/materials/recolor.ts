@@ -110,8 +110,30 @@ export function recolorPixels(data: Uint8ClampedArray, w: number, h: number, rul
   return changed;
 }
 
-/** Новая текстура: копия `src` (картинка glTF) с перекраской, размер `size`². Свойства сэмплинга — как у `src`. */
-export function recolorTexture(src: THREE.Texture, rules: readonly RecolorRule[], size = 512): THREE.Texture {
+/** Приглушить насыщенность RGBA на месте: канал стягивается к яркости пикселя (`saturation` 1 — без изменений). */
+export function mutePixels(data: Uint8ClampedArray, saturation: number): void {
+  if (saturation === 1) return;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i] as number;
+    const g = data[i + 1] as number;
+    const b = data[i + 2] as number;
+    const l = lum(r, g, b);
+    data[i] = l + (r - l) * saturation;
+    data[i + 1] = l + (g - l) * saturation;
+    data[i + 2] = l + (b - l) * saturation;
+  }
+}
+
+/**
+ * Новая текстура: копия `src` (картинка glTF) с перекраской и (опционально) приглушенной насыщенностью,
+ * размер `size`². Свойства сэмплинга — как у `src`.
+ */
+export function recolorTexture(
+  src: THREE.Texture,
+  rules: readonly RecolorRule[],
+  size = 512,
+  opts: { saturation?: number } = {},
+): THREE.Texture {
   const img = src.image as CanvasImageSource & { width: number; height: number };
   const canvas = document.createElement('canvas');
   canvas.width = size;
@@ -120,6 +142,7 @@ export function recolorTexture(src: THREE.Texture, rules: readonly RecolorRule[]
   g.drawImage(img, 0, 0, size, size);
   const id = g.getImageData(0, 0, size, size);
   recolorPixels(id.data, size, size, rules);
+  if (opts.saturation !== undefined) mutePixels(id.data, opts.saturation);
   g.putImageData(id, 0, 0);
   const t = new THREE.CanvasTexture(canvas);
   t.flipY = src.flipY;

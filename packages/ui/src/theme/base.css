@@ -3855,12 +3855,19 @@
 .lp-tip__fact {
   display: flex;
   justify-content: space-between;
+  align-items: baseline;
   gap: 8px;
 }
 .lp-tip__fact dt {
   color: var(--ui-tip-dim);
+  white-space: nowrap;
 }
 .lp-tip__fact dd {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0 5px;
   margin: 0;
   font-weight: 700;
   text-align: right;

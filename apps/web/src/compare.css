@@ -1,0 +1,338 @@
+/* Страница сравнения стилей `/?compare=1` поверх переменных `.hub` (`hub.css`). */
+.cmp-main {
+  max-width: 1680px;
+}
+
+.cmp-note {
+  margin: 0 0 18px;
+  padding: 10px 14px;
+  background: var(--hub-panel);
+  border: 1px solid var(--hub-line);
+  border-left: 3px solid var(--hub-accent);
+  border-radius: 6px;
+  color: var(--hub-dim);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.cmp-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 18px;
+  margin-bottom: 20px;
+}
+
+.cmp-cps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.cmp-cp-btn {
+  padding: 6px 11px;
+}
+
+/* ─── Карточка и кадр 16:9 без обрезки и градиентов поверх снимка ───────── */
+.cmp-shot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  background: #0b0907;
+  cursor: zoom-in;
+  overflow: hidden;
+}
+
+.cmp-shot img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.cmp-shot--s4 img,
+.cmp-lb__stage--s4 img {
+  image-rendering: pixelated;
+}
+
+.cmp-shot__missing {
+  padding: 12px;
+  color: var(--hub-dim);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.cmp-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--hub-accent);
+  color: var(--hub-accent-ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+/* ─── Режим «Сцена» (5 стилей на выбранной контрольной точке) ───────────── */
+.cmp-spotlight {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  gap: 18px;
+}
+
+.cmp-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--hub-panel);
+  border: 1px solid var(--hub-line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 10px 26px var(--hub-shadow);
+}
+
+.cmp-card__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  flex: 1;
+}
+
+.cmp-card__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cmp-card__title {
+  margin: 0;
+  font-family: var(--hub-font-title);
+  font-size: 22px;
+  font-weight: 700;
+}
+
+.cmp-card__tag {
+  margin: 0;
+  flex: 1;
+  color: var(--hub-dim);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.cmp-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+/* ─── Режим «Сетка 3×7» с закреплённой шапкой стилей ────────────────────── */
+.cmp-matrix-wrap {
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+
+.cmp-matrix {
+  display: grid;
+  grid-template-columns: 112px repeat(3, minmax(260px, 1fr));
+  gap: 10px;
+  min-width: 960px;
+}
+
+.cmp-matrix__corner,
+.cmp-matrix__colhead {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--hub-bg-2);
+  border: 1px solid var(--hub-line);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.cmp-matrix__colhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cmp-matrix__skin {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 13.5px;
+}
+
+.cmp-matrix__skin strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmp-matrix__play {
+  padding: 4px 10px;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.cmp-matrix__row {
+  display: contents;
+}
+
+.cmp-matrix__rowhead {
+  display: flex;
+  align-items: center;
+  padding: 8px 10px;
+  background: var(--hub-panel);
+  border: 1px solid var(--hub-line);
+  border-radius: 8px;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: var(--hub-accent);
+}
+
+.cmp-matrix__cell {
+  border: 1px solid var(--hub-line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0b0907;
+}
+
+.cmp-matrix__cell:hover {
+  border-color: var(--hub-accent);
+}
+
+/* ─── Режим «A/B» ───────────────────────────────────────────────────────── */
+.cmp-ab__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 18px;
+  margin-bottom: 16px;
+}
+
+.cmp-ab__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+@media (max-width: 960px) {
+  .cmp-spotlight,
+  .cmp-ab__grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ─── Лайтбокс и полноэкранный A/B flip ─────────────────────────────────── */
+.cmp-lb-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.cmp-lb-scrim {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  padding: 0;
+  background: rgb(6 5 4 / 88%);
+  cursor: pointer;
+}
+
+.cmp-lb {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(1640px, 100%);
+  height: min(980px, 100%);
+  background: var(--hub-bg-2);
+  border: 1px solid var(--hub-line);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px rgb(0 0 0 / 70%);
+}
+
+.cmp-lb__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--hub-line);
+  background: var(--hub-panel);
+}
+
+.cmp-lb__titlewrap {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.cmp-lb__title {
+  margin: 0;
+  font-family: var(--hub-font-title);
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.cmp-lb__hint {
+  color: var(--hub-dim);
+  font-size: 12.5px;
+}
+
+.cmp-lb__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmp-lb__stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #080706;
+  overflow: hidden;
+}
+
+.cmp-lb__stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.cmp-lb__stage.is-original {
+  display: block;
+  overflow: auto;
+}
+
+.cmp-lb__stage.is-original img {
+  max-width: none;
+  max-height: none;
+  width: auto;
+  height: auto;
+}
+
+.cmp-lb__missing {
+  color: var(--hub-dim);
+  font-size: 15px;
+}

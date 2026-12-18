@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createMockSession } from '@luprodo/game';
 import type { ActionDef, GameEvent } from '@luprodo/rules';
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
   ANIM_STATES,
+  Animator,
   actionStyle,
   CHARACTER_DEFS,
   characterDefFor,
@@ -12,9 +14,12 @@ import {
   DUNGEON_RECOLOR,
   GRID,
   generateDecor,
+  HEROIC_PROPORTIONS,
   horizontalScale,
   KIT_SIZE,
   mapKit,
+  modelScaleFor,
+  mutePixels,
   recolorPixels,
   SCALE_TOLERANCE,
   segmentRun,
@@ -196,5 +201,48 @@ describe('characters', () => {
     expect(visualForItem('shield', 'skeleton', 'offHand')).toBe('skeleton_shield');
     expect(visualForItem('quarterstaff', 'pim', 'mainHand')).toBe('staff');
     expect(visualForItem('chainMail', 'kairen', 'body')).toBeNull();
+  });
+
+  it('Animator с headScale держит масштаб головы ровно 0,78 за 100 кадров без схлопывания (с треком и без)', () => {
+    const makeRig = (withScaleTrack: boolean) => {
+      const root = new THREE.Group();
+      const head = new THREE.Bone();
+      head.name = 'head';
+      head.scale.set(1, 1, 1);
+      root.add(head);
+      const tracks = withScaleTrack
+        ? [new THREE.VectorKeyframeTrack('head.scale', [0, 0.5, 1], [1, 1, 1, 1.05, 1.05, 1.05, 1, 1, 1])]
+        : [new THREE.VectorKeyframeTrack('head.position', [0, 1], [0, 1.2, 0, 0, 1.22, 0])];
+      const clip = new THREE.AnimationClip('Idle', 1, tracks);
+      const anim = new Animator(root, [clip], { idle: { clip: 'Idle' } }, { headScale: HEROIC_PROPORTIONS.head });
+      anim.setBase('idle', { instant: true });
+      for (let i = 0; i < 100; i++) anim.update(1 / 60);
+      return { head, anim };
+    };
+    const a = makeRig(false);
+    expect(a.head.scale.x).toBeCloseTo(HEROIC_PROPORTIONS.head, 5);
+    expect(a.head.scale.y).toBeCloseTo(HEROIC_PROPORTIONS.head, 5);
+    a.anim.dispose();
+
+    const b = makeRig(true);
+    expect(b.head.scale.x).toBeGreaterThanOrEqual(HEROIC_PROPORTIONS.head - 1e-4);
+    expect(b.head.scale.x).toBeLessThanOrEqual(HEROIC_PROPORTIONS.head * 1.05 + 1e-4);
+    b.anim.dispose();
+  });
+
+  it('modelScaleFor применяет героические пропорции к гуманоидам и оставляет волка без изменений', () => {
+    const knight = modelScaleFor(CHARACTER_DEFS['kairen-irsan'] as never);
+    expect(knight.headScale).toBe(HEROIC_PROPORTIONS.head);
+    expect(knight.y).toBeGreaterThan(knight.x);
+
+    const wolf = modelScaleFor(CHARACTER_DEFS.wolf as never);
+    expect(wolf.headScale).toBe(1);
+    expect(wolf.x).toBe(wolf.y);
+
+    const px = new Uint8ClampedArray([220, 60, 60, 255]);
+    mutePixels(px, 0.5);
+    expect(px[0]).toBeLessThan(220);
+    expect(px[1]).toBeGreaterThan(60);
+    expect(px[3]).toBe(255);
   });
 });

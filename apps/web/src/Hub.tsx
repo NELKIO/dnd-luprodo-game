@@ -8,7 +8,7 @@ import shots from 'virtual:luprodo-hub-shots';
 import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
 import type { SkinId } from '@luprodo/render-core';
 import type { Translate } from '@luprodo/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Credits } from './Credits';
 import { hubT } from './i18n/hubT';
 import { type FallbackReason, probeSkin, SKINS, type SkinEntry } from './skins';
@@ -20,10 +20,11 @@ export interface HubProps {
   credits: boolean;
   onLang(lang: Lang): void;
   onCredits(open: boolean): void;
+  onCompare(): void;
   onPlay(skin: SkinId, cp: CheckpointId): void;
 }
 
-type Status = 'loading' | 'ready' | FallbackReason;
+type Status = 'loading' | 'ready' | 'error' | FallbackReason;
 
 /** Хаб обслуживается от корня (как `assetsBase: '/assets'` в игре). */
 const BASE = '/';
@@ -31,11 +32,12 @@ const BASE = '/';
 function Card(props: { entry: SkinEntry; t: Translate; status: Status; onPlay(): void }) {
   const { entry, t, status } = props;
   const title = t(entry.titleKey);
-  const src = BASE + (shots.includes(entry.id) ? entry.preview.shot : entry.preview.art);
-  const fallback = status !== 'ready' && status !== 'loading';
+  const hasShot = shots.includes(entry.id);
+  const src = BASE + (hasShot ? entry.preview.shot : entry.preview.art);
+  const fallback = status === 'missing' || status === 'loadError' || status === 'initError';
   return (
     <article className={`hub-card hub-card--${entry.short}`} data-skin-card={entry.id}>
-      <div className="hub-card__shot">
+      <div className={`hub-card__shot ${hasShot ? 'is-shot' : ''}`}>
         <img src={src} alt={t('ui.hub.preview', { name: title })} loading="lazy" />
         <span className="hub-card__num">{entry.short.toUpperCase()}</span>
       </div>
@@ -50,7 +52,13 @@ function Card(props: { entry: SkinEntry; t: Translate; status: Status; onPlay():
           >
             {t(`ui.hub.status.${fallback ? 'fallback' : status}`)}
           </span>
-          <button type="button" className="hub-btn hub-btn--play" onClick={props.onPlay} data-play-skin={entry.id}>
+          <button
+            type="button"
+            className="hub-btn hub-btn--play"
+            onClick={props.onPlay}
+            aria-label={t('ui.hub.playNamed', { name: title })}
+            data-play-skin={entry.id}
+          >
             {t('ui.hub.play')}
           </button>
         </div>
@@ -63,11 +71,27 @@ export function Hub(props: HubProps) {
   const t = hubT(props.lang);
   const [cp, setCp] = useState<CheckpointId>('start');
   const [status, setStatus] = useState<Record<string, Status>>({});
+  const creditsBtn = useRef<HTMLButtonElement>(null);
+  const wasCredits = useRef(props.credits);
+  const onCredits = useRef(props.onCredits);
+  onCredits.current = props.onCredits;
 
   useEffect(() => {
     document.documentElement.lang = props.lang;
     document.title = `LUPRODO — ${t('ui.hub.subtitle')}`;
   }, [props.lang, t]);
+
+  // «Авторы» закрылись — фокус обратно на кнопку; Esc закрывает экран «Авторы».
+  useEffect(() => {
+    if (wasCredits.current && !props.credits) creditsBtn.current?.focus();
+    wasCredits.current = props.credits;
+    if (!props.credits) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCredits.current(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [props.credits]);
 
   useEffect(() => {
     let live = true;
@@ -84,16 +108,21 @@ export function Hub(props: HubProps) {
     <div className="hub" data-hub>
       <header className="hub-bar">
         <div className="hub-brand">
-          <span className="hub-brand__name">{t('ui.hub.title')}</span>
+          <h1 className="hub-brand__name">{t('ui.hub.title')}</h1>
           <span className="hub-brand__sub">{t('ui.hub.subtitle')}</span>
         </div>
         <nav className="hub-bar__nav">
-          <a className="hub-link" href="?gallery=1">
+          <button type="button" className="hub-btn hub-btn--play" onClick={props.onCompare} data-compare-btn>
+            {t('ui.hub.compare')}
+          </button>
+          <a className="hub-link" href={`?gallery=1&lang=${props.lang}`}>
             {t('ui.hub.gallery')}
           </a>
           <button
             type="button"
+            ref={creditsBtn}
             className={`hub-btn ${props.credits ? 'is-on' : ''}`}
+            aria-pressed={props.credits}
             onClick={() => props.onCredits(!props.credits)}
             data-credits-btn
           >

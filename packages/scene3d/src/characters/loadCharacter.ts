@@ -2,6 +2,12 @@
  * Персонаж на сцене: `Creature.modelKey` → база KayKit (рыцарь, плут, маг, варвар, скелеты) или волк, перекраска
  * атласа под персонажа (`docs/design/stage0_characters.md`), скрытые встроенные предметы, мелкие процедурные детали
  * (рога тифлинга), масштаб по росту, аниматор, снаряжение и невидимый коллайдер пикинга у ног.
+ *
+ * KayKit — чиби (голова ≈ 1 : 2,2 роста, короткие ноги, яркий пластик). Для тёмной готической академии
+ * гуманоиды и скелеты получают `HEROIC_PROPORTIONS` (выше и стройнее, голова × 0,78 поверх анимации — см.
+ * `Animator`), а атлас — приглушённую насыщенность (`CHARACTER_SATURATION`) и более матовую поверхность. Волк — как
+ * есть. Рога, очки, повязка и шапочка висят на кости головы и масштабируются вместе с ней, оружие — на
+ * костях рук. Материалы идут через фабрику (`kind: 'character'`) — хуки туна S3 и палитры S4 работают как раньше.
  */
 import type { Creature, GameState } from '@luprodo/rules';
 import * as THREE from 'three';
@@ -209,6 +215,42 @@ const FALLBACK: CharacterDef = {
   radius: 0.37,
 };
 
+/**
+ * «Серьёзный» силуэт чиби-моделей KayKit (герои, люди-враги, скелеты): ширина и глубина × 0,86, высота × 1,15,
+ * голова × 0,78 (поверх позы клипа, в аниматоре). Волк не меняется.
+ */
+export const HEROIC_PROPORTIONS = { width: 0.86, height: 1.15, head: 0.78 } as const;
+/** Насыщенность атласа персонажей KayKit после перекраски (1 — исходная, «игрушечная»). */
+export const CHARACTER_SATURATION = 0.84;
+/** Шероховатость ткани/кожи персонажей (было 0,72 — блик «пластика»). */
+const CHARACTER_ROUGHNESS = 0.84;
+/** Кость головы KayKit над ногами и верх головы в единицах модели (до масштаба). */
+const KAYKIT_HEAD_Y = 1.24;
+const KAYKIT_TOP = 2.1;
+
+/** Масштаб модели по осям, множитель головы и высота головы над ногами (м) для вида персонажа. */
+export function modelScaleFor(def: CharacterDef): {
+  x: number;
+  y: number;
+  z: number;
+  headScale: number;
+  height: number;
+} {
+  const widen = def.widen ?? 1;
+  if (def.rig === 'wolf') {
+    return { x: def.scale * widen, y: def.scale, z: def.scale * widen, headScale: 1, height: 0.85 };
+  }
+  const p = HEROIC_PROPORTIONS;
+  const y = def.scale * p.height;
+  return {
+    x: def.scale * p.width * widen,
+    y,
+    z: def.scale * p.width * widen,
+    headScale: p.head,
+    height: (KAYKIT_HEAD_Y + (KAYKIT_TOP - KAYKIT_HEAD_Y) * p.head) * y,
+  };
+}
+
 /** Вид персонажа: по `modelKey`, варианты для повторяющихся шаблонов (второй бандит, второй скелет). */
 export function characterDefFor(c: Pick<Creature, 'id' | 'modelKey'>): { key: string; def: CharacterDef } {
   const key = c.modelKey;
@@ -314,6 +356,8 @@ export function createCharacter(
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
 ): CharacterView {
   const { key, def } = characterDefFor(c);
+  const shape = modelScaleFor(def);
+  const muted = def.rig !== 'wolf';
   const src = assets.get(def.base);
   const model = skClone(src.scene) as THREE.Object3D;
   model.name = `model:${key}`;
@@ -330,11 +374,11 @@ export function createCharacter(
     if (hidden) return;
     const srcMat = m.material as THREE.MeshStandardMaterial;
     let map = srcMat.map;
-    if (map && def.recolor?.length) {
-      const tk = `${key}|${def.base}`;
+    if (map && (def.recolor?.length || muted)) {
+      const tk = `${key}|${def.base}|${muted ? CHARACTER_SATURATION : 1}`;
       let t = textureCache.get(tk);
       if (!t) {
-        t = recolorTexture(map, def.recolor, 512);
+        t = recolorTexture(map, def.recolor ?? [], 512, muted ? { saturation: CHARACTER_SATURATION } : {});
         textureCache.set(tk, t);
       }
       map = t;
@@ -344,7 +388,7 @@ export function createCharacter(
       kind: 'character',
       source: srcMat,
       map,
-      roughness: 0.72,
+      roughness: CHARACTER_ROUGHNESS,
       ...(def.tint ? { tint: new THREE.Color().setRGB(...def.tint) } : {}),
       ...(glow ? { emissive: srcMat.emissive, emissiveIntensity: 1.2 } : {}),
     });
@@ -354,13 +398,14 @@ export function createCharacter(
     meshes.push(m);
     onMesh?.('character', m);
   });
-  model.scale.set(def.scale * (def.widen ?? 1), def.scale, def.scale * (def.widen ?? 1));
+  // Выше и стройнее (гуманоиды и скелеты); голову уменьшает аниматор поверх позы.
+  model.scale.set(shape.x, shape.y, shape.z);
 
   // Рога тифлинга — на кости головы.
   if (def.extras?.includes('horns')) {
     const head = findNode(model, 'head');
     if (head) {
-      const mat = mats.get({ kind: 'character', color: '#2a1d1f', roughness: 0.5 });
+      const mat = mats.get({ kind: 'character', color: '#2a1d1f', roughness: 0.62 });
       const geo = hornGeometry();
       for (const side of [-1, 1]) {
         const h = new THREE.Mesh(geo, mat);
@@ -421,7 +466,7 @@ export function createCharacter(
   const root = new THREE.Group();
   root.name = `entity:${c.id}`;
   root.add(model);
-  const height = def.rig === 'wolf' ? 0.85 : 2.1 * def.scale;
+  const height = shape.height;
   const collider = new THREE.Mesh(
     new THREE.CylinderGeometry(def.radius, def.radius, height, 8),
     new THREE.MeshBasicMaterial({ visible: false }),
@@ -430,10 +475,10 @@ export function createCharacter(
   collider.name = `collider:${c.id}`;
   root.add(collider);
 
-  const animator = new Animator(model, src.animations, clipMapFor(def.rig));
+  const animator = new Animator(model, src.animations, clipMapFor(def.rig), { headScale: shape.headScale });
   animator.setBase('idle', { instant: true });
-  // Небольшой сдвиг фазы, чтобы толпа не дышала в унисон.
-  animator.mixer.update(Math.random() * 2);
+  // Небольшой сдвиг фазы, чтобы толпа не дышала в унисон (через аниматор — с масштабом головы с первого кадра).
+  animator.update(Math.random() * 2);
 
   const equipment =
     def.rig === 'wolf'

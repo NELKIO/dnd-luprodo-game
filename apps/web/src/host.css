@@ -1,4 +1,4 @@
-/* Оболочка игры в хабе: мир рендера под HUD, вуаль загрузки стиля, метка заглушки, dev-оверлей. */
+/* Оболочка игры в хабе: мир рендера под HUD, вуаль загрузки стиля, метка заглушки, экран ошибки, dev-оверлей. */
 html,
 body,
 #root {
@@ -15,6 +15,7 @@ body,
   --gh-line: #4a3f30;
   --gh-on: #d7b36a;
   --gh-on-ink: #1a140b;
+  --gh-bad: #e0705a;
   --gh-font: "Golos Text", system-ui, sans-serif;
   --gh-mono: ui-monospace, "SF Mono", Menlo, monospace;
   position: fixed;
@@ -41,23 +42,78 @@ body,
 .gh-badge {
   position: absolute;
   left: 50%;
-  bottom: 4px;
+  bottom: 2px;
   transform: translateX(-50%);
   z-index: 5;
-  padding: 2px 10px;
+  padding: 1px 10px;
   border-radius: 4px;
   background: var(--gh-panel);
   color: var(--gh-warn);
-  font: 11px / 1.4 var(--gh-font);
-  pointer-events: none;
+  font: 11px / 1.2 var(--gh-font);
   white-space: nowrap;
+  cursor: help;
+}
+.gh-error {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 60;
+  width: min(560px, calc(100% - 48px));
+  padding: 20px 24px;
+  border: 1px solid var(--gh-bad);
+  border-radius: 10px;
+  background: var(--gh-panel);
+  color: var(--gh-text);
+  font: 14px / 1.45 var(--gh-font);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 50%);
+}
+.gh-error__title {
+  margin: 0 0 6px;
+  font-size: 20px;
+  color: var(--gh-bad);
+}
+.gh-error__hint {
+  margin: 0 0 10px;
+  color: var(--gh-dim);
+}
+.gh-error__detail {
+  display: block;
+  max-height: 6.5em;
+  overflow: auto;
+  margin-bottom: 14px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 35%);
+  font: 12px / 1.4 var(--gh-mono);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.gh-error__btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.gh-error__btns button {
+  font: inherit;
+  padding: 6px 14px;
+  color: var(--gh-text);
+  background: transparent;
+  border: 1px solid var(--gh-line);
+  border-radius: 6px;
+  cursor: pointer;
+}
+.gh-error__btns .gh-error__primary {
+  background: var(--gh-on);
+  color: var(--gh-on-ink);
+  border-color: var(--gh-on);
 }
 .dev {
   position: absolute;
   right: 8px;
   top: 50%;
   transform: translateY(-50%);
-  z-index: 20;
+  z-index: 65;
   width: 300px;
   padding: 8px 10px;
   border: 1px solid var(--gh-line);
@@ -96,4 +152,9 @@ body,
   background: var(--gh-on);
   color: var(--gh-on-ink);
   border-color: var(--gh-on);
+}
+.gh-error button:focus-visible,
+.dev-btns button:focus-visible {
+  outline: 2px solid var(--gh-on);
+  outline-offset: 2px;
 }

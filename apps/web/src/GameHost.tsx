@@ -7,36 +7,25 @@
  * первым подписан на `input.onIntent` и получает удержанные намерения контрольной точки (окна инвентаря и листа).
  * При смене стиля `<GameUI>` не пересоздаётся (окна и настройки остаются); при `jump` — пересоздаётся (см. `jump`).
  */
-import {
-  type CheckpointId,
-  type CursorKind,
-  createMockSession,
-  type GameSession,
-  type LuprodoDebugGlobal,
-  loadFixture,
-} from '@luprodo/game';
+import type { CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game';
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
 import type { HouseRules } from '@luprodo/rules';
-import { GameUI, type HubCallbacks, isTypingTarget, type UiSettings, type WorldToScreen } from '@luprodo/ui';
+import {
+  GameUI,
+  type HubCallbacks,
+  isTypingTarget,
+  type Translate,
+  type UiSettings,
+  type WorldToScreen,
+} from '@luprodo/ui';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
+import { createGameSession, type HubGame } from './session';
 import { SkinHost } from './skinHost';
 import { type AnySkin, type FallbackReason, fallbackSkin, loadSkin, nextSkinId, SKINS, skinEntry } from './skins';
 import { type GameRoute, normalizeSkinId } from './url';
 import './host.css';
-
-/**
- * Единственное место, где хаб создаёт сессию. A7: заменить тело на `createSession({ cp, seed, houseRules })`.
- * MockSession берёт зерно из фикстуры (`seed` игнорируется); домашние правила новой игры — через `debug.load`.
- */
-export function createGameSession(opts: { cp: CheckpointId; seed?: string; houseRules?: HouseRules }): GameSession {
-  const session = createMockSession(opts.cp);
-  const st = session.getState();
-  if (opts.houseRules && JSON.stringify(opts.houseRules) !== JSON.stringify(st.houseRules))
-    session.debug.load({ ...st, houseRules: opts.houseRules });
-  return session;
-}
 
 /** `window.__luprodo`: контракты §10 + расширения хаба (статус скина, ожидание готовности, шаги записи). */
 export interface HubDebug extends LuprodoDebugGlobal {
@@ -87,26 +76,50 @@ const CURSOR: Record<CursorKind, string> = {
   busy: 'progress',
 };
 
-/** Тема скина: `<link>` на `cssUrl`; шрифты — css-ссылки или имена семейств для предзагрузки. */
-function applyTheme(theme: AnySkin['theme']) {
+/** Сколько ждать CSS темы и шрифтов скина перед созданием рендера, мс. */
+const THEME_WAIT_MS = 2500;
+
+const isCss = (f: string) => /\.css([?#]|$)/.test(f);
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/**
+ * Тема скина: новые `<link>` (`cssUrl`, css-шрифты) грузятся до снятия старых — без кадра без стилей; затем шрифты
+ * по именам семейств (`document.fonts.load`). Всё вместе — не дольше `THEME_WAIT_MS`: тема не держит смену стиля.
+ */
+async function applyTheme(theme: AnySkin['theme']): Promise<void> {
   const head = document.head;
-  const link = (id: string, href: string) => {
-    let el = document.getElementById(id) as HTMLLinkElement | null;
-    if (!el) {
-      el = document.createElement('link');
-      el.id = id;
-      el.rel = 'stylesheet';
-      el.dataset.skinTheme = '1';
-      head.append(el);
+  const old = [...head.querySelectorAll<HTMLLinkElement>('link[data-skin-theme]')];
+  const keep = new Set<HTMLLinkElement>();
+  const loads: Promise<void>[] = [];
+  for (const href of [theme.cssUrl, ...(theme.fonts ?? []).filter(isCss)]) {
+    if (!href) continue;
+    const abs = new URL(href, document.baseURI).href;
+    const same = old.find((l) => l.href === abs);
+    if (same) {
+      keep.add(same);
+      continue;
     }
-    if (el.getAttribute('href') !== href) el.href = href;
-  };
-  for (const el of head.querySelectorAll('link[data-skin-theme]')) el.remove();
-  if (theme.cssUrl) link('lp-skin-theme', theme.cssUrl);
-  (theme.fonts ?? []).forEach((f, i) => {
-    if (/\.css(\?|$)/.test(f)) link(`lp-skin-font-${i}`, f);
-    else void document.fonts?.load(`1em "${f}"`).catch(() => undefined);
-  });
+    const el = document.createElement('link');
+    el.rel = 'stylesheet';
+    el.dataset.skinTheme = '1';
+    loads.push(
+      new Promise<void>((done) => {
+        el.addEventListener('load', () => done(), { once: true });
+        el.addEventListener('error', () => done(), { once: true });
+      }),
+    );
+    el.href = abs;
+    head.append(el);
+  }
+  const deadline = sleep(THEME_WAIT_MS);
+  await Promise.race([Promise.all(loads), deadline]);
+  for (const el of old) if (!keep.has(el)) el.remove();
+  const families = (theme.fonts ?? []).filter((f) => !isCss(f));
+  if (families.length > 0 && document.fonts)
+    await Promise.race([
+      Promise.all(families.map((f) => document.fonts.load(`1em "${f}"`).catch(() => undefined))),
+      deadline,
+    ]);
 }
 
 function clearTheme() {
@@ -116,13 +129,13 @@ function clearTheme() {
 export function GameHost(props: GameHostProps) {
   const [game, setGame] = useState(() => ({
     n: 0,
-    session: createGameSession({ cp: props.route.cp, ...(props.route.seed ? { seed: props.route.seed } : {}) }),
+    hub: createGameSession({ cp: props.route.cp, ...(props.route.seed ? { seed: props.route.seed } : {}) }),
   }));
   const newGame = useCallback(
     (houseRules: HouseRules) => {
       setGame((g) => ({
         n: g.n + 1,
-        session: createGameSession({
+        hub: createGameSession({
           cp: 'start',
           houseRules,
           ...(props.route.seed ? { seed: props.route.seed } : {}),
@@ -132,11 +145,12 @@ export function GameHost(props: GameHostProps) {
     },
     [props.route.seed, props.onRoute],
   );
-  return <GameView key={game.n} session={game.session} {...props} onNewGame={newGame} />;
+  return <GameView key={game.n} game={game.hub} {...props} onNewGame={newGame} />;
 }
 
-function GameView(props: GameHostProps & { session: GameSession; onNewGame(houseRules: HouseRules): void }) {
-  const { session, route } = props;
+function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: HouseRules): void }) {
+  const { game, route } = props;
+  const { session } = game;
   const worldRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
@@ -209,7 +223,7 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
       const cp = session.debug.checkpoint;
       if (!cp) return 0;
       if (script.current.cp !== cp) script.current = { cp, i: 0 };
-      const steps = loadFixture(cp).script;
+      const steps = game.script(cp) ?? [];
       let played = 0;
       while (played < n && script.current.i < steps.length) {
         const step = steps[script.current.i++];
@@ -222,7 +236,7 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
       }
       return played;
     },
-    [session],
+    [session, game],
   );
 
   // Рендер: первый стиль, ввод мыши, размер мира.
@@ -362,7 +376,7 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
   return (
     <div className={`gh gh--${layout}`} data-game data-skin={hs.requested} data-ready={hs.ready ? '1' : '0'}>
       <div className="gh-world" ref={worldRef} data-lp-world />
-      {hs.ready ? null : (
+      {hs.ready || hs.error ? null : (
         <div className="gh-veil" role="status">
           {t('ui.game.loading', { name })}
         </div>
@@ -372,6 +386,7 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
           key={uiEpoch}
           session={session}
           layout={layout}
+          {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
           {...(hs.active?.module.ui ? { overrides: hs.active.module.ui } : {})}
           worldToScreen={worldToScreen}
           assetsBase="/assets"
@@ -380,9 +395,23 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
         />
       ) : null}
       {hs.ready && hs.active?.fallback ? (
-        <div className="gh-badge" data-fallback={hs.active.fallback} title={hs.active.error}>
+        <div
+          className="gh-badge"
+          data-fallback={hs.active.fallback}
+          title={t(`ui.game.reason.${hs.active.fallback}`, { error: hs.active.error ?? '' })}
+        >
           {t(hs.active.fallback === 'missing' ? 'ui.game.fallback' : 'ui.game.failed', { name })}
         </div>
+      ) : null}
+      {hs.error ? (
+        <SkinError
+          t={t}
+          name={name}
+          error={hs.error}
+          onRetry={() => setSkin(hs.requested)}
+          onNext={nextSkin}
+          onExit={() => latest.current.onExit()}
+        />
       ) : null}
       {dev ? (
         <DevOverlay
@@ -396,6 +425,40 @@ function GameView(props: GameHostProps & { session: GameSession; onNewGame(house
           onExit={() => latest.current.onExit()}
         />
       ) : null}
+    </div>
+  );
+}
+
+/** Стиль не запустился (даже запасной рендер): что случилось и куда дальше — повторить, следующий стиль, хаб. */
+function SkinError(props: {
+  t: Translate;
+  name: string;
+  error: string;
+  onRetry(): void;
+  onNext(): void;
+  onExit(): void;
+}) {
+  const { t } = props;
+  const first = useRef<HTMLButtonElement>(null);
+  useEffect(() => first.current?.focus(), []);
+  return (
+    <div className="gh-error" role="alert" aria-labelledby="gh-error-title" data-game-error>
+      <h2 id="gh-error-title" className="gh-error__title">
+        {t('ui.game.error', { name: props.name })}
+      </h2>
+      <p className="gh-error__hint">{t('ui.game.errorHint')}</p>
+      <code className="gh-error__detail">{props.error}</code>
+      <div className="gh-error__btns">
+        <button type="button" className="gh-error__primary" ref={first} onClick={props.onExit} data-error-hub>
+          {t('ui.game.toHub')}
+        </button>
+        <button type="button" onClick={props.onNext} data-error-next>
+          {t('ui.game.nextSkin')}
+        </button>
+        <button type="button" onClick={props.onRetry} data-error-retry>
+          {t('ui.game.retry')}
+        </button>
+      </div>
     </div>
   );
 }

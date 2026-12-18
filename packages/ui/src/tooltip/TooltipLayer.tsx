@@ -130,7 +130,7 @@ function place(anchor: Anchor, size: { w: number; h: number }, view: { w: number
   } else {
     x = anchor.x + anchor.w / 2 - size.w / 2;
     const above = anchor.y + anchor.h / 2 > view.h / 2;
-    y = above ? anchor.y - size.h - 10 : anchor.y + anchor.h + 10;
+    y = above ? anchor.y - size.h - 14 : anchor.y + anchor.h + 10;
     if (above && y < pad) y = anchor.y + anchor.h + 10;
   }
   x = Math.max(pad, Math.min(view.w - size.w - pad, x));

@@ -1,0 +1,226 @@
+/**
+ * Настройки скина S4 «Пиксель-арт 3D» и маппинг в опции `@luprodo/scene3d` + фабрика ригов `isoFixed`.
+ *
+ * Ключевые параметры:
+ * - `internalHeight`: 450 px на `high` (ровно 2× при 1600×900 без дробного ресемплинга; при других экранах scene3d
+ *   берёт ближайший целый множитель: 1080p → 2× = 540 px, 1440p → 3× = 480 px) и 360 px на `low` — крупнее силуэты
+ *   и читаемее мелкие детали при сохранении чёткого HD-2D пикселя.
+ * - `snapPixels === internalHeight` — камера сдвигается по сетке пикселей рендера; рендерер дополнительно
+ *   доснапливает орто-камеру к ФАКТИЧЕСКОЙ высоте кадра (`antiFlicker.renderGridSnap`), если целый множитель
+ *   экрана дал другую высоту (например 540 px при 1080p).
+ * - `pixelated: true`, `multisampling: 0`, `adaptiveResolution: false`, поворот шагами 90°.
+ * - Анти-фликер: стабильные огни без мерцания, скрытый субпиксельный декор, мягкие пороги обводки, спокойный
+ *   дизеринг и сдержанный блум.
+ */
+import { createIsoFixedRig, mergeOverlayStyle, OVERLAY_STYLES, type OverlayStyle } from '@luprodo/render-core';
+import type { Scene3DOptions } from '@luprodo/scene3d';
+import { S4_OUTLINE_COLOR } from './palette';
+
+export interface S4OutlineSettings {
+  enabled: boolean;
+  color: string;
+  /** Порог силуэта по глубине в метрах видового пространства. */
+  depthThreshold: number;
+  /** Порог излома нормалей (1 - dot(nA, nB)). */
+  normalThreshold: number;
+  /** Непрозрачность внешнего 1px-силуэта (0..1). */
+  silhouetteStrength: number;
+  /** Сила тёмной складки на вогнутых стыках (стена–пол). */
+  creaseStrength: number;
+  /** Сила светлого фасочного блика на выпуклых гранях (приём t3ssel8r). */
+  highlightStrength: number;
+  /**
+   * Вес внутренних линий по нормалям (складки и фаски, 0..1): ниже 1 — мелкие грани кладки и пропов не «искрят»
+   * при субпиксельном сдвиге, а внешний силуэт остаётся во всю силу.
+   */
+  normalWeight: number;
+}
+
+/** Анти-фликер S4: источники «дребезга» пиксельной картинки, которые скин гасит поверх `scene3d`. */
+export interface S4AntiFlickerSettings {
+  /** Факелы и свечи светят ровно (без покадрового мерцания яркости → без 60 Гц мигания палитры на полу). */
+  stableLights: boolean;
+  /** Имена объектов `scene.root`, которые скрываются: качающаяся трава и камушки → одиночные мигающие пиксели. */
+  hiddenDecor: readonly string[];
+  /** Доснап орто-камеры к фактической высоте кадра рендера (целый множитель экрана). */
+  renderGridSnap: boolean;
+}
+
+export interface S4PaletteDitherSettings {
+  enabled: boolean;
+  /** Амплитуда смещения по матрице Байера 4×4 (sRGB). */
+  ditherSpread: number;
+  /** Доля сведения к ретро-палитре (0..1). */
+  strength: number;
+  /** Мягкое затемнение верх/низ (HD-2D рамка без размытия пикселей). */
+  tiltShade: number;
+}
+
+export interface S4BloomSettings {
+  enabled: boolean;
+  threshold: number;
+  intensity: number;
+  radius: number;
+}
+
+export interface S4Settings {
+  internalHeight: number;
+  pixelated: true;
+  multisampling: 0;
+  angleDeg: 30 | 35.264;
+  /** Стартовый угол обзора (рад): `-π/4` открывает вход через ворота и не перекрывает отряд южной стеной. */
+  yaw: number;
+  rotateStepDeg: 90;
+  zoomRange: [number, number];
+  initialZoom: number;
+  tacticalZoom: number;
+  decorDensity: number;
+  shadows: boolean;
+  toonSteps: number;
+  outline: S4OutlineSettings;
+  paletteDither: S4PaletteDitherSettings;
+  bloom: S4BloomSettings;
+  antiFlicker: S4AntiFlickerSettings;
+}
+
+/** Субпиксельный декор `scene3d`, который на пиксельной сетке превращается в мигающий шум. */
+export const S4_HIDDEN_DECOR: readonly string[] = ['atmo:grass', 'atmo:pebbles'];
+
+/**
+ * Тактические оверлеи S4 поверх пресета `pixel`: жёсткие края, снап 1/8 м, цвета ровно из `S4_PALETTE`
+ * (чтобы после квантования путь, AoE, кольца и подсветка не меняли оттенок и оставались контрастными).
+ */
+export const S4_OVERLAY_STYLE: OverlayStyle = mergeOverlayStyle(OVERLAY_STYLES.pixel, {
+  pixelSnap: 0.125,
+  softness: 0,
+  glow: { strength: 0, width: 0.1 },
+  path: { reachable: '#9cc2f5', unreachable: '#d46266', tickColor: '#d4dce8', width: 0.25, dash: [0.5, 0.25] },
+  aoe: { fill: '#a63342', edge: '#f5c678', edgeWidth: 0.125, fillOpacity: 0.3, pulse: 0 },
+  rings: { move: '#9cc2f5', action: '#dfcaa0', width: 0.125, dash: [0.5, 0.25] },
+  highlight: {
+    width: 0.125,
+    hoverPulse: 0,
+    colors: {
+      ally: '#68997e',
+      enemy: '#d46266',
+      neutral: '#dfcaa0',
+      interactable: '#d4dce8',
+      target: '#f5c678',
+      invalid: '#778299',
+      selected: '#d4dce8',
+    },
+  },
+  markers: {
+    colors: {
+      moveDest: '#9cc2f5',
+      invalid: '#d46266',
+      jumpArc: '#5d7bc4',
+      oaWarn: '#d97f34',
+      reachEnd: '#d4dce8',
+      coverHalf: '#9cc2f5',
+      coverThreeQuarters: '#5d7bc4',
+      coverFull: '#3b4682',
+      highGround: '#dfcaa0',
+    },
+  },
+});
+
+export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4Settings> = {}): S4Settings {
+  const high = quality === 'high';
+  const base: S4Settings = {
+    internalHeight: high ? 450 : 360,
+    pixelated: true,
+    multisampling: 0,
+    angleDeg: 30,
+    yaw: -Math.PI / 4,
+    rotateStepDeg: 90,
+    zoomRange: [4.5, 13.5],
+    initialZoom: 7.5,
+    tacticalZoom: 12,
+    decorDensity: high ? 1 : 0.7,
+    shadows: true,
+    toonSteps: 4,
+    outline: {
+      enabled: true,
+      color: S4_OUTLINE_COLOR,
+      depthThreshold: 0.42,
+      normalThreshold: 0.38,
+      silhouetteStrength: 0.9,
+      creaseStrength: 0.46,
+      highlightStrength: 0.22,
+      normalWeight: 0.72,
+    },
+    paletteDither: {
+      enabled: true,
+      ditherSpread: 0.032,
+      strength: 0.72,
+      tiltShade: 0.14,
+    },
+    bloom: {
+      enabled: high,
+      threshold: 1.2,
+      intensity: 0.28,
+      radius: 0.45,
+    },
+    antiFlicker: {
+      stableLights: true,
+      hiddenDecor: S4_HIDDEN_DECOR,
+      renderGridSnap: true,
+    },
+  };
+  return {
+    ...base,
+    ...overrides,
+    outline: { ...base.outline, ...(overrides.outline ?? {}) },
+    paletteDither: { ...base.paletteDither, ...(overrides.paletteDither ?? {}) },
+    bloom: { ...base.bloom, ...(overrides.bloom ?? {}) },
+    antiFlicker: { ...base.antiFlicker, ...(overrides.antiFlicker ?? {}) },
+  };
+}
+
+/** Фабрика ригов камеры для `scene3d`: фиксированная орто-изометрия со снапом к `internalHeight` и шагом 90°. */
+export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOptions['cameraRigs']> {
+  return (ctx, env) => ({
+    free: createIsoFixedRig(ctx, {
+      angleDeg: settings.angleDeg,
+      yaw: settings.yaw,
+      zoomRange: settings.zoomRange,
+      initialZoom: settings.initialZoom,
+      rotateStepDeg: settings.rotateStepDeg,
+      snapPixels: settings.internalHeight,
+      bounds: env.bounds,
+      heightAt: env.heightAt,
+    }),
+    tactical: createIsoFixedRig(ctx, {
+      angleDeg: 35.264,
+      yaw: settings.yaw,
+      zoomRange: [settings.initialZoom, Math.max(settings.tacticalZoom + 4, settings.zoomRange[1])],
+      initialZoom: settings.tacticalZoom,
+      rotateStepDeg: settings.rotateStepDeg,
+      snapPixels: settings.internalHeight,
+      bounds: env.bounds,
+      heightAt: env.heightAt,
+    }),
+  });
+}
+
+/** Собрать `Scene3DOptions` из настроек S4 (чистая функция — проверяется юнит-тестами). */
+export function buildScene3DOptions(
+  settings: S4Settings,
+  extra: Partial<Pick<Scene3DOptions, 'followTurns' | 'autoStart' | 'hooks' | 'presentSpeed'>> = {},
+): Scene3DOptions {
+  return {
+    materialMode: 'toon',
+    decorDensity: settings.decorDensity,
+    internalHeight: settings.internalHeight,
+    pixelated: settings.pixelated,
+    multisampling: settings.multisampling,
+    adaptiveResolution: false,
+    highlightOutline: true,
+    postprocess: true,
+    shadows: settings.shadows,
+    overlayStyle: S4_OVERLAY_STYLE,
+    cameraRigs: createS4CameraRigs(settings),
+    ...extra,
+  };
+}

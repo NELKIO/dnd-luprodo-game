@@ -89,18 +89,49 @@ function table(lines: string[]): CreditLine[] {
 const bullets = (lines: string[]): string[] =>
   lines.filter((l) => /^\s*[-*]\s+/.test(l)).map((l) => plain(l.replace(/^\s*[-*]\s+/, '')));
 
-/** `название — автор — лицензия — URL`; если частей меньше — всё в названии. */
-function creditLine(s: string): CreditLine {
-  const parts = s.split(/\s+—\s+/).map((p) => p.trim());
-  if (parts.length < 3) return { title: s, author: '', license: '' };
-  const last = parts[parts.length - 1] as string;
-  const url = firstUrl(last);
-  const body = url ? parts.slice(0, -1) : parts;
+const MD_LINK = /\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/;
+const BARE_URL = /<?(https?:\/\/[^\s<>]+)>?/;
+const SEP = /\s+[—–-]\s+/;
+
+/**
+ * Строка раздела CC-BY: `название — автор — лицензия — URL` (разделитель — тире, en-тире или « - »).
+ * URL — markdown-ссылка `[текст](url)` (текст остаётся, если это не последняя часть) или голый http(s). Нарушение формата → ошибка:
+ * молча деградировать нельзя, это юридически обязательный кредит.
+ */
+function creditLine(raw: string, source: string): CreditLine {
+  const bad = (why: string): never => {
+    throw new Error(`${source}: строка CC-BY «${raw}» — ${why} (нужно: название — автор — CC-BY-… — URL)`);
+  };
+  let text = raw;
+  let url: string | undefined;
+  const link = MD_LINK.exec(text);
+  if (link) {
+    url = link[2];
+    text = text.replace(MD_LINK, (_m, t: string) => t);
+  } else {
+    const bare = BARE_URL.exec(text);
+    if (bare) {
+      url = (bare[1] as string).replace(/[.,;:!?)]+$/, '');
+      text = text.replace(BARE_URL, '');
+    }
+  }
+  if (!url) return bad('нет http(s) URL');
+  text = text
+    .replace(/`([^`]*)`/g, '$1')
+    .replace(/(\s+[—–-])+\s*$/, '')
+    .trim();
+  const parts = text.split(SEP).map((p) => p.trim());
+  // markdown-ссылка вместо названия: «[Title](url) — автор — лицензия»; ссылка в конце: «… — лицензия — [текст](url)»
+  if (link && parts.length >= 4 && !/CC-BY/i.test(parts[parts.length - 1] as string)) parts.pop();
+  if (parts.length < 3) return bad('нет названия, автора или лицензии');
+  if (parts.some((p) => !p)) return bad('пустая часть');
+  const license = parts[parts.length - 1] as string;
+  if (!/^CC-BY(-|\b)/i.test(license)) return bad(`лицензия «${license}» не CC-BY`);
   return {
-    title: body[0] as string,
-    author: body.slice(1, -1).join(' — ') || (body[1] ?? ''),
-    license: (body.length >= 3 ? body[body.length - 1] : '') as string,
-    ...(url ? { url } : {}),
+    title: parts[0] as string,
+    author: parts.slice(1, -1).join(' — '),
+    license,
+    url,
   };
 }
 
@@ -121,13 +152,15 @@ const firstParagraph = (lines: string[]): string | undefined => {
 export function parseAttribution(md: string, source = 'assets/ATTRIBUTION.md'): CreditsData {
   const all = sections(md);
   const find = (re: RegExp) => all.find((s) => re.test(s.heading));
-  const ccBy = find(/CC-BY/i);
+  const ccBy = find(/^Обязательные кредиты \(CC-BY\)$/);
   if (!ccBy) throw new Error(`${source}: нет раздела «Обязательные кредиты (CC-BY)» — титры не собрать`);
-  const ai = find(/AI-generated|ИИ-арт/i);
-  const fonts = find(/шрифт|font/i);
+  const ccLines = ccBy.lines.filter((l) => /^\s*[-*]\s+/.test(l)).map((l) => l.replace(/^\s*[-*]\s+/, '').trim());
+  if (!ccLines.length) throw new Error(`${source}: раздел «Обязательные кредиты (CC-BY)» пуст — титры не собрать`);
+  const ai = find(/^AI-generated art(\s|$)/);
+  const fonts = find(/^UI-кит\s.*:\s*шрифты/i);
   const fontsNote = fonts ? firstParagraph(fonts.lines) : undefined;
   return {
-    ccBy: bullets(ccBy.lines).map(creditLine),
+    ccBy: ccLines.map((l) => creditLine(l, source)),
     ai: ai ? bullets(ai.lines) : [],
     fonts: fonts ? table(fonts.lines) : [],
     ...(fontsNote ? { fontsNote } : {}),

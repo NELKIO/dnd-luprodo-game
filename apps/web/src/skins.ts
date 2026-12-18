@@ -1,15 +1,14 @@
 /**
- * Реестр скинов хаба: ленивый `import()` пакета на каждый стиль. Пакет `@luprodo/skin-sN` экспортирует `SkinModule`
- * (контракты §7) — как `skin`, `default` или любой именованный экспорт с тем же `id`. Пока скин не экспортирует модуль
- * или падает при загрузке, хаб берёт **запасной модуль**: рендер блоками на `render-core` с раскладкой UI этого стиля
- * (`fallback/boxRenderer.ts`). Так хаб и F9 работают сегодня, а каждый стиль становится настоящим, когда приезжает.
+ * Реестр скинов хаба: ленивый `import()` пакета на каждый из трёх стилей-финалистов (S2, S3, S4).
+ * Пакет `@luprodo/skin-sN` экспортирует `SkinModule` (контракты §7) — как `skin`, `default` или любой
+ * именованный экспорт с тем же `id`. Если пакет падает при загрузке, хаб берёт запасной рендер блоками
+ * (`fallback/boxRenderer.ts`).
  *
- * Раскладки: S1 → diablo, S2 → bg3, S3 → webtoon, S4 → pixel, S5 → tabletop.
+ * Все три финалиста используют читаемую тёмную раскладку `bg3` с уникальной темой каждого стиля.
  */
 import type { SkinId, SkinModule, UiLayoutId } from '@luprodo/render-core';
 import type { UiOverrides } from '@luprodo/ui';
 import type { BoxLook } from './fallback/boxRenderer';
-import { SKIN_IDS } from './url';
 
 export type AnySkin = SkinModule<UiOverrides>;
 
@@ -18,7 +17,7 @@ export type FallbackReason = 'missing' | 'loadError' | 'initError';
 
 export interface SkinEntry {
   id: SkinId;
-  short: 's1' | 's2' | 's3' | 's4' | 's5';
+  short: 's2' | 's3' | 's4';
   layout: UiLayoutId;
   /** Ключи хаба: название и одна фраза. */
   titleKey: string;
@@ -30,50 +29,28 @@ export interface SkinEntry {
   load(): Promise<unknown>;
 }
 
-const FACTION_WARM = { party: '#4f86d9', hostile: '#c4402f', neutral: '#d1a43a' };
-
 const entry = (
-  n: 1 | 2 | 3 | 4 | 5,
+  id: SkinId,
+  short: SkinEntry['short'],
   layout: UiLayoutId,
   art: string,
   look: BoxLook,
   load: () => Promise<unknown>,
-): SkinEntry => {
-  const id = SKIN_IDS[n - 1] as SkinId;
-  return {
-    id,
-    short: `s${n}`,
-    layout,
-    titleKey: `ui.hub.skin.${id}.title`,
-    taglineKey: `ui.hub.skin.${id}.tagline`,
-    preview: { shot: `hub/${id}.jpg`, art: `assets/art/${art}` },
-    look,
-    load,
-  };
-};
+): SkinEntry => ({
+  id,
+  short,
+  layout,
+  titleKey: `ui.hub.skin.${id}.title`,
+  taglineKey: `ui.hub.skin.${id}.tagline`,
+  preview: { shot: `hub/${id}.jpg`, art: `assets/art/${art}` },
+  look,
+  load,
+});
 
 export const SKINS: readonly SkinEntry[] = [
   entry(
-    1,
-    'diablo',
-    'portraits/painted/kairen-irsan.webp',
-    {
-      camera: 'iso30',
-      overlay: 'painted',
-      background: '#1d1813',
-      floor: '#6f5f48',
-      raised: '#8a7556',
-      ramp: '#a08660',
-      wall: '#4d4136',
-      blocked: '#5d4b39',
-      prop: '#6b4424',
-      faction: FACTION_WARM,
-      light: { sky: '#ffe1b8', ground: '#2b2219', hemi: 1.3, sun: '#ffc27a', sunIntensity: 2.6 },
-    },
-    () => import('@luprodo/skin-s1'),
-  ),
-  entry(
-    2,
+    's2-stylized-3d',
+    's2',
     'bg3',
     'portraits/painted/tamir-vale.webp',
     {
@@ -92,13 +69,14 @@ export const SKINS: readonly SkinEntry[] = [
     () => import('@luprodo/skin-s2'),
   ),
   entry(
-    3,
-    'webtoon',
+    's3-manhwa',
+    's3',
+    'bg3',
     'panels/panel-prologue-01.webp',
     {
       camera: 'orbit',
       overlay: 'manhwa',
-      background: '#e9e4da',
+      background: '#1c1724',
       floor: '#d8d0c0',
       raised: '#e6dccb',
       ramp: '#f0e6d2',
@@ -111,48 +89,30 @@ export const SKINS: readonly SkinEntry[] = [
     () => import('@luprodo/skin-s3'),
   ),
   entry(
-    4,
-    'pixel',
+    's4-pixel-3d',
+    's4',
+    'bg3',
     'portraits/manhwa/pim-okar.webp',
     {
       camera: 'iso35',
       overlay: 'pixel',
-      snapPixels: 300,
-      background: '#221d36',
-      floor: '#6b6a8a',
-      raised: '#8584a6',
-      ramp: '#9a98ba',
-      wall: '#3e3a5c',
-      blocked: '#544f73',
-      prop: '#8a5a3c',
-      faction: { party: '#5fcde4', hostile: '#e4505f', neutral: '#f2c14e' },
-      light: { sky: '#d8d4ff', ground: '#2a2440', hemi: 1.5, sun: '#ffe2a8', sunIntensity: 2.2 },
+      snapPixels: 450,
+      background: '#121624',
+      floor: '#4a546b',
+      raised: '#778299',
+      ramp: '#8a97b0',
+      wall: '#252c3f',
+      blocked: '#3b4454',
+      prop: '#5e4538',
+      faction: { party: '#9cc2f5', hostile: '#d46266', neutral: '#dfcaa0' },
+      light: { sky: '#c6d5f2', ground: '#2a2c4a', hemi: 1.3, sun: '#c6d5f2', sunIntensity: 2.6 },
     },
     () => import('@luprodo/skin-s4'),
-  ),
-  entry(
-    5,
-    'tabletop',
-    'standees/ilvera-tess.webp',
-    {
-      camera: 'tabletop',
-      overlay: 'tabletop',
-      background: '#3a2a1c',
-      floor: '#9c8a62',
-      raised: '#b39f74',
-      ramp: '#c7b083',
-      wall: '#6e5a3e',
-      blocked: '#7f6a4a',
-      prop: '#5e3b20',
-      faction: { party: '#3b6fd1', hostile: '#b8342a', neutral: '#caa13a' },
-      light: { sky: '#fff0d6', ground: '#3a2a1c', hemi: 1.5, sun: '#ffd59a', sunIntensity: 2.4 },
-    },
-    () => import('@luprodo/skin-s5'),
   ),
 ];
 
 export function skinEntry(id: SkinId): SkinEntry {
-  return SKINS.find((s) => s.id === id) ?? (SKINS[1] as SkinEntry);
+  return SKINS.find((s) => s.id === id) ?? (SKINS[0] as SkinEntry);
 }
 
 export function nextSkinId(id: SkinId): SkinId {
@@ -187,8 +147,6 @@ export interface LoadedSkin {
   error?: string;
 }
 
-const cache = new Map<SkinId, Promise<LoadedSkin>>();
-
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Запасной модуль стиля (рендер блоками с раскладкой стиля). */
@@ -197,30 +155,51 @@ export async function fallbackSkin(entry: SkinEntry): Promise<AnySkin> {
   return createFallbackSkin<UiOverrides>(entry.id, entry.titleKey, entry.layout, entry.look);
 }
 
-/** Загрузить модуль скина (один раз); без `SkinModule` или при ошибке импорта — запасной. */
-export function loadSkin(id: SkinId): Promise<LoadedSkin> {
-  let p = cache.get(id);
-  if (!p) {
-    const e = skinEntry(id);
-    p = e.load().then(
-      async (mod) => {
-        const module = pickSkinModule(mod, id);
-        return module
-          ? { entry: e, module, fallback: null }
-          : { entry: e, module: await fallbackSkin(e), fallback: 'missing' as const };
-      },
-      async (err: unknown) => {
-        console.error(`[hub] skin ${id}: module failed to load, using the fallback renderer`, err);
-        return { entry: e, module: await fallbackSkin(e), fallback: 'loadError' as const, error: errText(err) };
-      },
-    );
+/**
+ * Загрузчик модулей скинов с кэшем: без `SkinModule` или при ошибке импорта — запасной модуль. Кэшируются только
+ * успешные загрузки: если не загрузился даже запасной модуль, промис отклоняется и из кэша удаляется — следующий
+ * `show` (F9, «Повторить») пробует заново.
+ */
+export function createSkinLoader(
+  entryOf: (id: SkinId) => SkinEntry = skinEntry,
+  fallback: (entry: SkinEntry) => Promise<AnySkin> = fallbackSkin,
+): (id: SkinId) => Promise<LoadedSkin> {
+  const cache = new Map<SkinId, Promise<LoadedSkin>>();
+  return (id) => {
+    const hit = cache.get(id);
+    if (hit) return hit;
+    const e = entryOf(id);
+    const p = Promise.resolve()
+      .then(() => e.load())
+      .then(
+        async (mod): Promise<LoadedSkin> => {
+          const module = pickSkinModule(mod, id);
+          return module
+            ? { entry: e, module, fallback: null }
+            : { entry: e, module: await fallback(e), fallback: 'missing' };
+        },
+        async (err: unknown): Promise<LoadedSkin> => {
+          console.error(`[hub] skin ${id}: module failed to load, using the fallback renderer`, err);
+          return { entry: e, module: await fallback(e), fallback: 'loadError', error: errText(err) };
+        },
+      );
     cache.set(id, p);
-  }
-  return p;
+    p.catch(() => {
+      if (cache.get(id) === p) cache.delete(id);
+    });
+    return p;
+  };
 }
 
-/** Для карточек хаба: настоящий ли модуль (без создания рендера). */
-export async function probeSkin(id: SkinId): Promise<'ready' | FallbackReason> {
-  const s = await loadSkin(id);
-  return s.fallback ?? 'ready';
+/** Загрузить модуль скина (успешная загрузка — один раз на страницу). */
+export const loadSkin = createSkinLoader();
+
+/** Для карточек хаба: настоящий ли модуль (без создания рендера); `error` — не загрузился даже запасной. */
+export async function probeSkin(id: SkinId): Promise<'ready' | FallbackReason | 'error'> {
+  try {
+    return (await loadSkin(id)).fallback ?? 'ready';
+  } catch (e) {
+    console.error(`[hub] skin ${id}: no module and no fallback`, e);
+    return 'error';
+  }
 }

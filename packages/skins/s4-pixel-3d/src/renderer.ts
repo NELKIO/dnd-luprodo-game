@@ -1,0 +1,113 @@
+/**
+ * Рендер скина S4 «Пиксель-арт 3D» поверх `@luprodo/scene3d`:
+ * низкое внутреннее разрешение (`internalHeight` 450/360) с целочисленным nearest-neighbor апскейлом (`pixelated`),
+ * без MSAA (`multisampling: 0`), фиксированная орто-изометрия (`createIsoFixedRig`) со снапом к сетке пикселей
+ * и поворотом шагами 90°, 4-ступенчатый тун-свет, стабильные PCF-тени, 1px-обводка по глубине и нормалям
+ * (t3ssel8r, плавные пороги), сдержанный блум на факелах и 32-цветная сумеречно-готическая палитра с Байером 4×4.
+ *
+ * Анти-фликер (`settings.antiFlicker`, см. `stabilize.ts`): после `init` скрываем субпиксельный декор и собираем
+ * мерцающие огни; в хуке `frame` (после анимации сцены, до рендера) возвращаем огням стабильную яркость и доснапливаем
+ * орто-камеру к фактической сетке пикселей кадра.
+ */
+import type { OverlayState, PickResult } from '@luprodo/game';
+import type { Renderer, RendererContext } from '@luprodo/render-core';
+import type { GameEvent, GameState, Vec3 } from '@luprodo/rules';
+import { createScene3D, type Scene3D, type Scene3DHooks } from '@luprodo/scene3d';
+import * as THREE from 'three';
+import { createS4MaterialHook, retuneS4Lighting } from './materials';
+import { installS4Post, type S4Post } from './post';
+import { buildScene3DOptions, resolveS4Settings, type S4Settings } from './settings';
+import {
+  createLightStabilizer,
+  hideMicroDecor,
+  renderHeightOf,
+  type S4LightStabilizer,
+  snapOrthoCameraToRenderGrid,
+} from './stabilize';
+
+/**
+ * Тип карты теней S4. `PCFShadowMap` стабильнее `BasicShadowMap` в пиксельном кадре: тексель тени (≈1 см) мельче
+ * пикселя кадра (≈3 см), и без фильтрации край тени при сдвиге камеры выбирает «случайный» тексель — лесенка
+ * ползёт. PCF усредняет соседние тексели, а тун-рампа всё равно даёт чёткую ступень тени.
+ */
+export const S4_SHADOW_MAP_TYPE: THREE.ShadowMapType = THREE.PCFShadowMap;
+
+export interface S4RendererOptions {
+  settings?: Partial<S4Settings>;
+  followTurns?: boolean;
+  autoStart?: boolean;
+}
+
+export interface S4Renderer extends Renderer {
+  readonly scene3d: Scene3D;
+  readonly settings: S4Settings;
+  readonly post: S4Post | null;
+  readonly lights: S4LightStabilizer;
+}
+
+export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
+  const settings = resolveS4Settings(ctx.quality, opts.settings);
+  const materials = createS4MaterialHook(settings.toonSteps);
+  const stabilizer = createLightStabilizer();
+  const anti = settings.antiFlicker;
+  let post: S4Post | null = null;
+
+  const hooks: Partial<Scene3DHooks> = {
+    material: materials.hook,
+    postprocess: (composer, pctx) => {
+      post = installS4Post(composer, pctx, settings);
+    },
+    frame: (_dt, s) => {
+      if (anti.stableLights) stabilizer.apply();
+      if (anti.renderGridSnap) snapOrthoCameraToRenderGrid(s.three.camera, renderHeightOf(s.three.size));
+    },
+  };
+
+  const scene = createScene3D(
+    ctx,
+    buildScene3DOptions(settings, {
+      hooks,
+      ...(opts.followTurns !== undefined ? { followTurns: opts.followTurns } : {}),
+      ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
+    }),
+  );
+
+  // Стабильные тени без «ползущей» лесенки (задаём до `init` и компиляции материалов).
+  scene.three.renderer.shadowMap.type = S4_SHADOW_MAP_TYPE;
+
+  return {
+    get scene3d() {
+      return scene;
+    },
+    settings,
+    get post() {
+      return post;
+    },
+    lights: stabilizer,
+
+    async init() {
+      await scene.init();
+      if (!scene.presentApi) return; // освобождён посреди загрузки (F9)
+      retuneS4Lighting(scene);
+      hideMicroDecor(scene.root, anti.hiddenDecor);
+      if (anti.stableLights) {
+        stabilizer.collect(scene.root);
+        stabilizer.apply();
+      }
+    },
+    sync: (state: GameState) => scene.sync(state),
+    present: (events: GameEvent[]) => scene.present(events),
+    setOverlay: (o: OverlayState) => scene.setOverlay(o),
+    pick: (x: number, y: number): PickResult => scene.pick(x, y),
+    worldToScreen: (p: Vec3) => scene.worldToScreen(p),
+    camera: scene.camera,
+    resize: (w: number, h: number) => scene.resize(w, h),
+    dispose() {
+      post?.dispose();
+      post = null;
+      stabilizer.clear();
+      materials.dispose();
+      scene.dispose();
+    },
+  };
+}

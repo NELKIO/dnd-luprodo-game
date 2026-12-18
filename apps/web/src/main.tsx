@@ -1,7 +1,7 @@
 /**
  * Маршруты `apps/web` по строке запроса (`url.ts`): `?gallery=1` — галерея UI-кита, `?skin=…&cp=…` — игра
- * (`GameHost`), иначе — хаб стилей (`?credits=1` — экран «Авторы»). Хаб → игра — `pushState` (Назад возвращает в
- * хаб); смена стиля, точки и языка в игре — `replaceState`.
+ * (`GameHost`), `?compare=1` — сравнение снимков, иначе — хаб стилей (`?credits=1` — экран «Авторы»).
+ * Между страницами — `pushState`; настройки сравнения и игры — `replaceState`.
  */
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
@@ -9,6 +9,7 @@ import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
 import { type GameRoute, parseRoute, type Route, routeSearch } from './url';
 
+const Compare = lazy(() => import('./Compare').then((m) => ({ default: m.Compare })));
 const UiGallery = lazy(() => import('./gallery/UiGallery').then((m) => ({ default: m.UiGallery })));
 const GameHost = lazy(() => import('./GameHost').then((m) => ({ default: m.GameHost })));
 
@@ -48,6 +49,12 @@ function App() {
         <UiGallery />
       </Suspense>
     );
+  if (route.page === 'compare')
+    return (
+      <Suspense fallback={null}>
+        <Compare route={route} onChange={(next) => go(next, true)} onPlay={go} onExit={toHub} />
+      </Suspense>
+    );
   if (route.page === 'hub')
     return (
       <Hub
@@ -55,6 +62,7 @@ function App() {
         credits={route.credits}
         onLang={(lang) => go({ ...route, lang }, true)}
         onCredits={(credits) => go({ ...route, credits })}
+        onCompare={() => go({ page: 'compare', lang: route.lang, cp: 'combat', mode: 'spotlight' })}
         onPlay={(skin, cp) => go({ page: 'game', skin, cp, lang: route.lang, ui: true, dev: false })}
       />
     );

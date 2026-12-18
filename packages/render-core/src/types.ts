@@ -11,7 +11,7 @@ import type * as THREE from 'three';
 
 // ─── Контракты §7 ────────────────────────────────────────────────────────────
 
-export type SkinId = 's1-painted-iso' | 's2-stylized-3d' | 's3-manhwa' | 's4-pixel-3d' | 's5-tabletop';
+export type SkinId = 's2-stylized-3d' | 's3-manhwa' | 's4-pixel-3d';
 
 /** Раскладка UI (контракты §8). Тот же союз строк, что у `@luprodo/ui` (render-core не зависит от ui). */
 export type UiLayoutId = 'bg3' | 'diablo' | 'webtoon' | 'pixel' | 'tabletop';
@@ -55,7 +55,7 @@ export interface Renderer extends PresentationSink {
 export interface SkinModule<TUi = Record<string, unknown>> {
   id: SkinId;
   title: LocKey;
-  theme: { cssUrl: string; layout: UiLayoutId; fonts?: string[] };
+  theme: { cssUrl: string; layout: UiLayoutId; fonts?: string[]; portraitStyle?: 'painted' | 'manhwa' };
   ui?: Partial<TUi>;
   createRenderer(ctx: RendererContext): Renderer;
 }

@@ -4,6 +4,9 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "scripts": {
+    "test": "vitest run"
+  },
   "dependencies": {
     "@luprodo/game": "workspace:*",
     "@luprodo/render-core": "workspace:*",

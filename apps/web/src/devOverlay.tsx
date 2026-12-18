@@ -23,13 +23,20 @@ type StatsSource = {
   three?: { renderer?: { info?: { render?: { calls: number; triangles: number } } } };
 };
 
-/** Счётчики рендера без знания конкретного скина. */
+/**
+ * Счётчики рендера без знания конкретного скина: `renderer.stats` (scene3d, запасной рендер), затем
+ * `renderer.three.renderer.info.render`; у скина-обёртки над scene3d (S2: `renderer.scene3d`) — то же у неё.
+ */
 export function rendererNumbers(r: Renderer | undefined): RenderNumbers {
   if (!r) return {};
-  const s = r as Renderer & StatsSource;
-  if (s.stats && typeof s.stats.calls === 'number') return s.stats;
-  const info = s.three?.renderer?.info?.render;
-  return info ? { calls: info.calls, triangles: info.triangles } : {};
+  const outer = r as Renderer & StatsSource & { scene3d?: StatsSource };
+  const sources = [outer, outer.scene3d].filter((s): s is StatsSource => !!s && typeof s === 'object');
+  for (const s of sources) if (s.stats && typeof s.stats.calls === 'number') return s.stats;
+  for (const s of sources) {
+    const info = s.three?.renderer?.info?.render;
+    if (info) return { calls: info.calls, triangles: info.triangles };
+  }
+  return {};
 }
 
 /** FPS по кадрам браузера (окно 0,5 с). */

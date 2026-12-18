@@ -708,5 +708,15 @@
   "attempts": 1,
   "date": "2026-12-18",
   "sha256": "9fec02b0dfb5dd1c4bd8e6cba26cdd06ef10b3f8d8af66b98fbf557dfa99733b"
+ },
+ {
+  "dir": "s1_backdrop",
+  "name": "trialCourtyard",
+  "prompt": "Repaint this exact image as a hand-painted dark fantasy oil painting, like the painted pre-rendered backdrops of classic isometric role-playing games. This is a strict paint-over: keep the composition pixel-for-pixel. Same camera, same framing, same aspect ratio, no crop, no zoom, no rotation. Every wall, wall top, pillar, broken column, the stone arch, every stair step, the raised gallery edge and its parapet, the gate posts, crates, barrels, the ladder and the road must stay exactly where they are, with the same silhouettes, sizes and outlines. Do not add, remove or move any object or building part. Only change the surface rendering: warm yellow limestone and ochre masonry, weathered cracked stone blocks, moss in the joints, dark green ivy, rust and brass accents, worn flagstones with grass in the cracks. Keep the same lighting: warm low evening sun from the left with long shadows in the same places, orange torch glow, cool blue-violet shadows and dusk ambience. Visible soft oil brush strokes, rich painterly texture, muted palette, high detail. No people, no creatures, no text, no letters, no watermark, no logo, no frame, no border. The first priority is still the exact architecture outlines, but now make it look like a real traditional oil painting by a fantasy illustrator, not a 3D render: broad confident brush strokes, chunky painted highlights on the sunlit stone edges, painterly cracks and weathering, moss and grass painted in the floor joints and at the wall bases, fallen leaves and dust, warm glow pools around the torches and candles, atmospheric dusk haze over the distant ground outside the walls.",
+  "tool": "gemini-web",
+  "model": "Gemini web app, image generation (UI label \"Nano Banana 3\")",
+  "attempts": 4,
+  "date": "2026-12-18",
+  "sha256": "20aa6f91d8edfa3866bf16114c9a3479aa7ee629d736ba5691da51d8e26d25ec"
  }
 ]

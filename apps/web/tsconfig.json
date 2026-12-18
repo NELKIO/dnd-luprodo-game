@@ -6,10 +6,7 @@
     "tsBuildInfoFile": "dist/.tsbuildinfo",
     "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
-    "types": ["node"],
-    "paths": {
-      "three": ["../../packages/render-core/node_modules/@types/three/index.d.ts"]
-    }
+    "types": ["node"]
   },
   "include": ["src", "src/**/*.json", "vite.config.ts"],
   "references": [
@@ -19,10 +16,8 @@
     { "path": "../../packages/content" },
     { "path": "../../packages/render-core" },
     { "path": "../../packages/scene3d" },
-    { "path": "../../packages/skins/s1-painted-iso" },
     { "path": "../../packages/skins/s2-stylized-3d" },
     { "path": "../../packages/skins/s3-manhwa" },
-    { "path": "../../packages/skins/s4-pixel-3d" },
-    { "path": "../../packages/skins/s5-tabletop" }
+    { "path": "../../packages/skins/s4-pixel-3d" }
   ]
 }

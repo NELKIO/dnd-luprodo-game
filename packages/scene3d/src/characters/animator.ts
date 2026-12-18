@@ -63,6 +63,16 @@ export interface PlayHandle {
 
 const FADE = 0.18;
 
+export interface AnimatorOptions {
+  /**
+   * Множитель масштаба кости головы поверх позы клипа (KayKit — чиби: 0,78 даёт более серьёзные пропорции).
+   * По умолчанию 1. Дети головы (шлемы, рога, очки) масштабируются вместе с ней.
+   */
+  headScale?: number;
+  /** Имя кости головы (по умолчанию `head`). */
+  headBone?: string;
+}
+
 export class Animator {
   readonly mixer: THREE.AnimationMixer;
   private readonly clips = new Map<string, THREE.AnimationClip>();
@@ -74,15 +84,29 @@ export class Animator {
   private current: AnimState = 'idle';
   /** Множитель скорости локомоции (подгонка шага под скорость движения). */
   locomotionScale = 1;
+  /** Множитель масштаба головы поверх позы. */
+  readonly headScale: number;
+  /** Кость головы (`null` — не найдена или `headScale = 1`). */
+  readonly headBone: THREE.Object3D | null;
+  /** Масштаб головы в позе привязки — база, к которой голова сбрасывается перед каждым кадром миксера. */
+  private readonly baseHeadScale = new THREE.Vector3(1, 1, 1);
+  /** Видимый масштаб головы на время `withBaseHead` (без аллокаций) и глубина вложенности. */
+  private readonly posedHead = new THREE.Vector3();
+  private headDepth = 0;
 
   constructor(
     root: THREE.Object3D,
     clips: readonly THREE.AnimationClip[],
     readonly map: ClipMap,
+    opts: AnimatorOptions = {},
   ) {
     this.mixer = new THREE.AnimationMixer(root);
     for (const c of clips) this.clips.set(c.name, c);
     this.mixer.addEventListener('finished', (e) => this.onFinished(e.action as THREE.AnimationAction));
+    this.headScale = opts.headScale ?? 1;
+    const name = opts.headBone ?? 'head';
+    this.headBone = this.headScale !== 1 ? (root.getObjectByName(name) ?? null) : null;
+    if (this.headBone) this.baseHeadScale.copy(this.headBone.scale);
   }
 
   get state(): AnimState {
@@ -125,6 +149,30 @@ export class Animator {
   /** Сменить базовую петлю (без прерывания разового действия). */
   setBase(b: BaseState, opts: { instant?: boolean } = {}): void {
     if (b === this.base && this.baseAction) return;
+    this.withBaseHead(() => this.applyBase(b, opts));
+  }
+
+  /**
+   * Вызов с головой в позе привязки: миксер запоминает «исходное» состояние свойства при активации
+   * действия (с ним смешивается неполный вес и его восстанавливает `stop`) — там не должно оказаться уже
+   * умноженное на `headScale` значение. После вызова видимый масштаб головы возвращается.
+   */
+  private withBaseHead<T>(fn: () => T): T {
+    const head = this.headBone;
+    if (!head || this.headDepth > 0) return fn();
+    this.posedHead.copy(head.scale);
+    head.scale.copy(this.baseHeadScale);
+    this.headDepth++;
+    try {
+      return fn();
+    } finally {
+      this.headDepth--;
+      head.scale.copy(this.posedHead);
+    }
+  }
+
+  private applyBase(b: BaseState, opts: { instant?: boolean }): void {
+    if (b === this.base && this.baseAction) return;
     this.base = b;
     const { clip, spec, once } = this.baseClip(b);
     if (!clip) return;
@@ -160,6 +208,10 @@ export class Animator {
    * Без клипа — промисы разрешаются сразу (персонаж без анимации не блокирует подачу).
    */
   play(s: AnimState, opts: { variant?: number; timeScale?: number } = {}): PlayHandle {
+    return this.withBaseHead(() => this.startAction(s, opts));
+  }
+
+  private startAction(s: AnimState, opts: { variant?: number; timeScale?: number }): PlayHandle {
     if (s === 'idle' || s === 'walk' || s === 'run') {
       this.setBase(s);
       return { impact: Promise.resolve(), done: Promise.resolve() };
@@ -214,6 +266,10 @@ export class Animator {
   }
 
   private endOneShot(a: THREE.AnimationAction): void {
+    this.withBaseHead(() => this.finishOneShot(a));
+  }
+
+  private finishOneShot(a: THREE.AnimationAction): void {
     const s = (a as THREE.AnimationAction & { _state?: AnimState })._state;
     this.oneShot = null;
     const p = this.pending;
@@ -256,6 +312,10 @@ export class Animator {
   }
 
   update(dt: number): void {
+    // Голова: сброс к позе привязки → миксер (если в клипе есть scale-трек — перезапишет, нет — останется
+    // база) → × `headScale`. Так голова всегда ровно `headScale` от позы и не накапливается от кадра к кадру.
+    const head = this.headBone;
+    if (head) head.scale.copy(this.baseHeadScale);
     this.mixer.update(dt);
     const a = this.oneShot;
     const p = this.pending;
@@ -267,6 +327,7 @@ export class Animator {
       const endAt = (a as THREE.AnimationAction & { _endAt?: number })._endAt;
       if (endAt !== undefined && a.time >= endAt - 1e-4 && endAt < a.getClip().duration - 1e-3) this.endOneShot(a);
     }
+    if (head) head.scale.multiplyScalar(this.headScale);
   }
 
   dispose(): void {

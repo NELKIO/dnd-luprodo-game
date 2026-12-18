@@ -120,9 +120,12 @@ export interface PostprocessContext {
 export interface CameraRigEnv {
   /** Рамка цели камеры (зона `cameraBounds` карты + 2 м). */
   bounds: CameraBounds;
-  /** Высота проходимой поверхности (`NaN` над стенами) — цель камеры. */
+  /** Высота проходимой поверхности (`NaN` над стенами) — цель камеры и стрела орбитальной камеры (пол). */
   heightAt: (x: number, z: number) => number;
-  /** Высота рельефа с верхом стен — стрела перспективной камеры. */
+  /**
+   * Высота рельефа с верхом стен и колонн. Для стрелы свободной камеры не годится: 4–5-метровые колонны
+   * и стены подбрасывают камеру при каждом повороте и сдвиге мимо них.
+   */
   terrainAt: (x: number, z: number) => number;
   map: CompiledMap;
 }
@@ -135,18 +138,23 @@ export interface CameraRigEnv {
  */
 export type CameraRigsFactory = (ctx: ThreeCtx, env: CameraRigEnv) => { free: CameraRig; tactical?: CameraRig };
 
-/** Риги по умолчанию: орбитальная камера в духе BG3 (6–30 м, наклон 0,55–1,2 рад) + тактическая сверху. */
+/**
+ * Свободная камера CRPG по умолчанию (S2/S3): дистанция 8–30 м (старт 17), наклон от вертикали 0,48 (издали)
+ * … 0,98 рад (вблизи) — всегда сверху-сбоку, без «третьего лица» у горизонта.
+ */
+export const DEFAULT_ORBIT = { minDist: 8, maxDist: 30, minPolar: 0.48, maxPolar: 0.98, initialDist: 17 } as const;
+
+/**
+ * Риги по умолчанию: орбитальная камера в духе BG3 (`DEFAULT_ORBIT`) + тактическая сверху. Стрела
+ * орбитальной камеры огибает только пол (галереи, лестницы) — не колонны и стены.
+ */
 export const defaultCameraRigs: CameraRigsFactory = (ctx, env) => ({
   free: createOrbitRig(ctx, {
-    minDist: 6,
-    maxDist: 30,
-    minPolar: 0.55,
-    maxPolar: 1.2,
-    initialDist: 16,
+    ...DEFAULT_ORBIT,
     yaw: 0,
     bounds: env.bounds,
     heightAt: env.heightAt,
-    terrainAt: env.terrainAt,
+    terrainAt: env.heightAt,
   }),
   tactical: createTacticalRig(ctx, { bounds: env.bounds, heightAt: env.heightAt, terrainAt: env.terrainAt }),
 });

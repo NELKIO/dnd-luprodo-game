@@ -1,4 +1,4 @@
-"""agy-hydro worker: python3 tools/ai/worker.py <acct> [k/m]   (takes jobs i with i%m==k; skips existing images).
+"""agy-helium worker: python3 tools/ai/worker.py <acct> [k/m]   (takes jobs i with i%m==k; skips existing images).
 Prints OK/FAIL per image; FAIL shows the stderr tail. Exit code 1 if anything failed."""
 import sys,os,subprocess
 from common import ROOT,GENERATED,PROMPTS,load_json,die

@@ -6,6 +6,7 @@
 
 import credits from 'virtual:luprodo-credits';
 import type { Translate } from '@luprodo/ui';
+import { useEffect, useRef } from 'react';
 import type { CreditLine } from './credits/parseAttribution';
 import { SRD_ATTRIBUTION } from './i18n/hubT';
 
@@ -24,22 +25,36 @@ function Line({ c }: { c: CreditLine }) {
   );
 }
 
+/** Уникальные ключи React для строк, которые могут повторяться (одинаковые название и автор). */
+function keyed<T>(items: readonly T[], base: (x: T) => string): { item: T; key: string }[] {
+  const seen = new Map<string, number>();
+  return items.map((item) => {
+    const k = base(item);
+    const n = seen.get(k) ?? 0;
+    seen.set(k, n + 1);
+    return { item, key: n ? `${k}#${n}` : k };
+  });
+}
+
 function List({ items, t }: { items: CreditLine[]; t: Translate }) {
   if (items.length === 0) return <p className="cr-empty">{t('ui.credits.empty')}</p>;
   return (
     <ul className="cr-list">
-      {items.map((c) => (
-        <Line key={`${c.title}|${c.author}`} c={c} />
+      {keyed(items, (c) => `${c.title}|${c.author}|${c.license}|${c.url ?? ''}`).map(({ item, key }) => (
+        <Line key={key} c={item} />
       ))}
     </ul>
   );
 }
 
 export function Credits({ t, onBack }: { t: Translate; onBack(): void }) {
+  // Экран открылся — фокус на заголовок (читалка экрана начинает с него, Tab идёт дальше по экрану).
+  const title = useRef<HTMLHeadingElement>(null);
+  useEffect(() => title.current?.focus(), []);
   return (
     <section className="cr" aria-labelledby="cr-title" data-credits>
       <header className="cr-head">
-        <h2 id="cr-title" className="cr-title">
+        <h2 id="cr-title" className="cr-title" ref={title} tabIndex={-1}>
           {t('ui.credits.title')}
         </h2>
         <button type="button" className="hub-btn" onClick={onBack}>
@@ -63,8 +78,8 @@ export function Credits({ t, onBack }: { t: Translate; onBack(): void }) {
       <div className="cr-block">
         <h3>{t('ui.credits.ai')}</h3>
         <ul className="cr-notes">
-          {credits.ai.map((l) => (
-            <li key={l}>{l}</li>
+          {keyed(credits.ai, (l) => l).map(({ item, key }) => (
+            <li key={key}>{item}</li>
           ))}
         </ul>
       </div>

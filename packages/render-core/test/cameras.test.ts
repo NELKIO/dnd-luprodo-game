@@ -262,4 +262,114 @@ describe('ввод мыши и отписка', () => {
     ctl.dispose();
     expect(el.count() + win.count()).toBe(0);
   });
+
+  it('правая кнопка: короткий клик не вращает; drag >= 5px вращает, Shift+right и Alt+left сдвигают по земле', () => {
+    const { el, dom } = stubDom();
+    const rig = createOrbitRig(stubHost(), { minDist: 8, maxDist: 30, minPolar: 0.48, maxPolar: 0.98 });
+    rig.attach(dom);
+    const y0 = rig.goal.yaw;
+
+    // Короткий правый клик (< 5px) не начинает перетаскивание.
+    el.dispatch('pointerdown', ev({ button: 2, pointerId: 1, clientX: 200, clientY: 200 }));
+    el.dispatch('pointermove', ev({ pointerId: 1, clientX: 203, clientY: 202 }));
+    el.dispatch('pointerup', ev({ pointerId: 1, button: 2 }));
+    expect(rig.goal.yaw).toBe(y0);
+
+    // Правый drag >= 5px вращает камеру (и меняет наклон pitch).
+    el.dispatch('pointerdown', ev({ button: 2, pointerId: 2, clientX: 200, clientY: 200 }));
+    el.dispatch('pointermove', ev({ pointerId: 2, clientX: 230, clientY: 215 }));
+    el.dispatch('pointerup', ev({ pointerId: 2, button: 2 }));
+    expect(rig.goal.yaw).toBeGreaterThan(y0);
+    expect(rig.goal.pitch).not.toBe(0);
+
+    // Alt + левая кнопка — drag-pan по земле с stopPropagation.
+    let stopped = false;
+    const t0 = rig.goal.target.clone();
+    el.dispatch(
+      'pointerdown',
+      ev({
+        button: 0,
+        altKey: true,
+        pointerId: 3,
+        clientX: 300,
+        clientY: 300,
+        stopPropagation: () => {
+          stopped = true;
+        },
+      }),
+    );
+    el.dispatch('pointermove', ev({ pointerId: 3, clientX: 360, clientY: 340 }));
+    el.dispatch('pointerup', ev({ pointerId: 3, button: 0 }));
+    expect(stopped).toBe(true);
+    expect(rig.goal.target.distanceTo(t0)).toBeGreaterThan(0.5);
+  });
+
+  it('тачпад macOS: вертикальный скролл с паразитным deltaX только зумирует; только явный свайп вращает', () => {
+    const { el, dom } = stubDom();
+    const rig = createOrbitRig(stubHost(), { minDist: 8, maxDist: 30, minPolar: 0.48, maxPolar: 0.98 });
+    rig.attach(dom);
+    const y0 = rig.goal.yaw;
+    const z0 = rig.goal.zoom;
+
+    // Вертикальная прокрутка двумя пальцами с утечкой deltaX → чистый зум, yaw не шелохнётся.
+    el.dispatch('wheel', ev({ deltaMode: 0, deltaX: 18, deltaY: 60 }));
+    expect(rig.goal.zoom).toBeGreaterThan(z0);
+    expect(rig.goal.yaw).toBe(y0);
+
+    // Pinch (ctrlKey) → только зум.
+    const z1 = rig.goal.zoom;
+    el.dispatch('wheel', ev({ deltaMode: 0, ctrlKey: true, deltaX: 50, deltaY: -20 }));
+    expect(rig.goal.zoom).toBeLessThan(z1);
+    expect(rig.goal.yaw).toBe(y0);
+
+    // Явный горизонтальный свайп (|dx| > 1.8 * |dy| и |dx| > 4) → только вращение, зум не меняется.
+    const z2 = rig.goal.zoom;
+    el.dispatch('wheel', ev({ deltaMode: 0, deltaX: 60, deltaY: 5 }));
+    expect(rig.goal.yaw).not.toBe(y0);
+    expect(rig.goal.zoom).toBe(z2);
+  });
+
+  it('диагональный WASD нормирован (W+D проходит столько же, сколько W)', () => {
+    const { win, dom } = stubDom();
+    const a = createOrbitRig(stubHost(), { minDist: 8, maxDist: 30, minPolar: 0.48, maxPolar: 0.98 });
+    a.attach(dom);
+    const a0 = a.goal.target.clone();
+    win.dispatch('keydown', ev({ code: 'KeyW' }));
+    a.update(0.1);
+    win.dispatch('keyup', ev({ code: 'KeyW' }));
+    const distStraight = a.goal.target.distanceTo(a0);
+
+    const b = createOrbitRig(stubHost(), { minDist: 8, maxDist: 30, minPolar: 0.48, maxPolar: 0.98 });
+    b.attach(dom);
+    const b0 = b.goal.target.clone();
+    win.dispatch('keydown', ev({ code: 'KeyW' }));
+    win.dispatch('keydown', ev({ code: 'KeyD' }));
+    b.update(0.1);
+    win.dispatch('keyup', ev({ code: 'KeyW' }));
+    win.dispatch('keyup', ev({ code: 'KeyD' }));
+    const distDiag = b.goal.target.distanceTo(b0);
+
+    expect(distDiag).toBeCloseTo(distStraight, 5);
+  });
+
+  it('стрела над рельефом в живом кадре поднимается плавно, а не рывком за 1 кадр', () => {
+    let wall = false;
+    const rig = createOrbitRig(stubHost(), {
+      minDist: 8,
+      maxDist: 30,
+      minPolar: 0.48,
+      maxPolar: 0.98,
+      initialDist: 17,
+      yaw: 0,
+      terrainAt: (_x, z) => (wall && z < -3 && z > -6 ? 5 : 0),
+    });
+    const pOpen = rig.polar;
+    wall = true;
+    for (let i = 0; i < 5; i++) rig.update(1 / 60);
+    const pEarly = rig.polar;
+    for (let i = 0; i < 60; i++) rig.update(1 / 60);
+    const pSettled = rig.polar;
+    expect(pEarly).toBeLessThan(pOpen);
+    expect(pSettled).toBeLessThan(pEarly);
+  });
 });

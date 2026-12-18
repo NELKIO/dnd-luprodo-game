@@ -4,14 +4,12 @@
  */
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
-export const SKINS = ['s1-painted-iso', 's2-stylized-3d', 's3-manhwa', 's4-pixel-3d', 's5-tabletop'] as const;
+export const SKINS = ['s2-stylized-3d', 's3-manhwa', 's4-pixel-3d'] as const;
 export type Skin = (typeof SKINS)[number];
 export const LAYOUT: Record<Skin, string> = {
-  's1-painted-iso': 'diablo',
   's2-stylized-3d': 'bg3',
-  's3-manhwa': 'webtoon',
-  's4-pixel-3d': 'pixel',
-  's5-tabletop': 'tabletop',
+  's3-manhwa': 'bg3',
+  's4-pixel-3d': 'bg3',
 };
 export const CHECKPOINTS = ['start', 'dialogue', 'roll', 'combat', 'aoe', 'inventory', 'end'] as const;
 export type Checkpoint = (typeof CHECKPOINTS)[number];
@@ -60,6 +58,8 @@ export async function lpReady(page: Page): Promise<LpStatus> {
   await page.evaluate(() => (window as unknown as { __luprodo: { ready(): Promise<void> } }).__luprodo.ready());
   const st = await lpStatus(page);
   expect(st.error, `рендер ${st.requested} не запустился`).toBeUndefined();
+  expect(st.fallback, `Вместо ${st.requested} загружена заглушка`).toBeNull();
+  expect(st.active).toBe(st.requested);
   return st;
 }
 
@@ -76,4 +76,63 @@ export async function settle(page: Page, ms = 600) {
     () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))),
   );
   await page.waitForTimeout(ms);
+}
+
+export type HubDebugApi = {
+  jump(cp: string): Promise<void>;
+  setSkin(id: string): void;
+  playScript(n?: number): Promise<number>;
+  state(): { mode: string; seq: number };
+  session: {
+    debug: { checkpoint?: string };
+    vm: { dialogue(): unknown; pendingRoll(): unknown };
+    input: { mode: { kind: string } };
+  };
+  seed: string;
+};
+const cpInfo = (page: Page) =>
+  page.evaluate(() => {
+    const d = (window as unknown as { __luprodo: HubDebugApi }).__luprodo;
+    return {
+      cp: d.session.debug.checkpoint,
+      mode: d.state().mode,
+      dialogue: d.session.vm.dialogue() !== null,
+      roll: d.session.vm.pendingRoll() !== null,
+      input: d.session.input.mode.kind,
+    };
+  });
+
+/** Признак контрольной точки: режим ядра и что показывает UI. */
+export async function expectCheckpoint(page: Page, cp: Checkpoint) {
+  const s = await cpInfo(page);
+  expect(s.cp).toBe(cp);
+  const ui = page.locator('.lp-ui');
+  switch (cp) {
+    case 'start':
+      expect(s.mode).toBe('exploration');
+      await expect(ui).toHaveClass(/mode-exploration/);
+      break;
+    case 'dialogue':
+      expect(s.mode).toBe('dialogue');
+      expect(s.dialogue).toBe(true);
+      break;
+    case 'roll':
+      expect(s.roll).toBe(true);
+      break;
+    case 'combat':
+      expect(s.mode).toBe('combat');
+      await expect(page.locator('.lp-hotbar')).toBeVisible();
+      break;
+    case 'aoe':
+      expect(s.input).toBe('targeting');
+      await expect(ui).toHaveClass(/is-targeting/);
+      break;
+    case 'inventory':
+      await expect(page.locator('.lp-inv')).toBeVisible();
+      break;
+    case 'end':
+      expect(s.mode).toBe('ended');
+      await expect(page.locator('.lp-end')).toBeVisible();
+      break;
+  }
 }

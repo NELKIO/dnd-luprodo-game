@@ -28,23 +28,78 @@ describe('parseAttribution', () => {
     );
   });
 
-  it('parses credit lines without URL and extra sections', () => {
+  it('parses the real CC-BY section: exactly SRD and wolf, all with URL and CC-BY licence', () => {
+    const c = parseAttribution(REAL);
+    expect(c.ccBy.map((l) => l.title)).toEqual(['[Animated] Wolf', 'System Reference Document 5.2.1 (SRD 5.2.1)']);
+    for (const l of c.ccBy) {
+      expect(l.author).not.toBe('');
+      expect(l.license).toMatch(/^CC-BY-/);
+      expect(l.url).toMatch(/^https:\/\//);
+    }
+    expect(c.ai.length).toBeGreaterThan(0);
+  });
+
+  const cc = (...lines: string[]) => ['# T', '', '## Обязательные кредиты (CC-BY)', '', ...lines].join('\n');
+
+  it('accepts en dash and spaced hyphen separators, multi-part authors', () => {
+    const c = parseAttribution(
+      cc(
+        '- Song – Someone – CC-BY-3.0 – https://x.test/s',
+        '- Pic - Other - CC-BY-4.0 - https://x.test/p',
+        '- Model — A — B — CC-BY-4.0 — https://x.test/a',
+      ),
+    );
+    expect(c.ccBy).toEqual([
+      { title: 'Song', author: 'Someone', license: 'CC-BY-3.0', url: 'https://x.test/s' },
+      { title: 'Pic', author: 'Other', license: 'CC-BY-4.0', url: 'https://x.test/p' },
+      { title: 'Model', author: 'A — B', license: 'CC-BY-4.0', url: 'https://x.test/a' },
+    ]);
+  });
+
+  it('keeps markdown link URLs, backticks and trailing punctuation handled', () => {
+    const c = parseAttribution(
+      cc(
+        '- [Wolf](https://x.test/wolf) — `Coin` — CC-BY-4.0',
+        '- Tree — Bob — CC-BY-4.0 — [page](https://x.test/tree).',
+        '- Rock — Eve — CC-BY-4.0 — <https://x.test/rock>',
+      ),
+    );
+    expect(c.ccBy).toEqual([
+      { title: 'Wolf', author: 'Coin', license: 'CC-BY-4.0', url: 'https://x.test/wolf' },
+      { title: 'Tree', author: 'Bob', license: 'CC-BY-4.0', url: 'https://x.test/tree' },
+      { title: 'Rock', author: 'Eve', license: 'CC-BY-4.0', url: 'https://x.test/rock' },
+    ]);
+  });
+
+  it.each([
+    ['no URL', '- Song — Someone — CC-BY-3.0'],
+    ['non-http URL', '- Song — Someone — CC-BY-3.0 — ftp://x.test/a'],
+    ['no author', '- Song — CC-BY-3.0 — https://x.test/a'],
+    ['free text', '- just a note'],
+    ['non CC-BY licence', '- Song — Someone — CC0-1.0 — https://x.test/a'],
+    ['empty part', '- Song —  — CC-BY-4.0 — https://x.test/a'],
+  ])('throws on a malformed CC-BY line: %s', (_n, line) => {
+    expect(() => parseAttribution(cc(line))).toThrow(/CC-BY/);
+  });
+
+  it('throws on an empty CC-BY section', () => {
+    expect(() => parseAttribution(cc('', 'Формат строки: текст'))).toThrow(/CC-BY/);
+  });
+
+  it('matches headings exactly, not any heading mentioning the words', () => {
     const md = [
-      '# T',
-      '',
+      '## Про CC-BY вообще',
+      '- not a credit',
       '## Обязательные кредиты (CC-BY)',
-      '- Song — Someone — CC-BY-3.0',
-      '- Model — A — B — CC-BY-4.0 — https://x.test/a',
-      '- just a note',
+      '- Song — Someone — CC-BY-3.0 — https://x.test/s',
+      '## Шрифты и font notes',
+      '| Шрифт | Автор | URL | Лицензия |',
+      '|---|---|---|---|',
+      '| Bad | X | https://x.test | OFL-1.1 |',
     ].join('\n');
     const c = parseAttribution(md);
-    expect(c.ccBy).toEqual([
-      { title: 'Song', author: 'Someone', license: 'CC-BY-3.0' },
-      { title: 'Model', author: 'A — B', license: 'CC-BY-4.0', url: 'https://x.test/a' },
-      { title: 'just a note', author: '', license: '' },
-    ]);
+    expect(c.ccBy).toHaveLength(1);
     expect(c.fonts).toEqual([]);
-    expect(c.packs).toEqual([]);
   });
 
   it('fails loudly without the CC-BY section', () => {

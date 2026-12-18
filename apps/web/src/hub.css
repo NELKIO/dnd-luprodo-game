@@ -24,6 +24,11 @@ body,
   color: var(--hub-text);
   font-family: var(--hub-font-body);
 }
+.hub-bar,
+.hub-bar__nav,
+.hub-brand {
+  flex-wrap: wrap;
+}
 .hub-bar {
   display: flex;
   align-items: center;
@@ -38,6 +43,7 @@ body,
   gap: 14px;
 }
 .hub-brand__name {
+  margin: 0;
   font-family: var(--hub-font-title);
   font-size: 34px;
   font-weight: 700;
@@ -128,8 +134,8 @@ body,
 }
 .hub-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 20px;
 }
 .hub-card {
   display: flex;
@@ -162,9 +168,6 @@ body,
 }
 .hub-card--s4 .hub-card__shot img {
   image-rendering: pixelated;
-}
-.hub-card--s5 .hub-card__shot img {
-  object-fit: contain;
 }
 .hub-card__num {
   position: absolute;
@@ -292,9 +295,24 @@ body,
   font-size: 14px;
   line-height: 1.5;
 }
+.cr-title:focus {
+  outline: none;
+}
+.cr-title:focus-visible {
+  outline: 2px solid var(--hub-accent);
+  outline-offset: 4px;
+}
 .cr-note,
 .cr-empty,
 .cr-source {
   color: var(--hub-dim);
   font-size: 13px;
+}
+
+/* Фокус с клавиатуры — заметная рамка акцентного цвета на всех элементах хаба. */
+.hub a:focus-visible,
+.hub button:focus-visible,
+.hub select:focus-visible {
+  outline: 2px solid var(--hub-accent);
+  outline-offset: 2px;
 }

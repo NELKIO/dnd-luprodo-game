@@ -6,9 +6,17 @@
 export { type AssetLoader, type Catalog, createAssetLoader, resolveAsset } from './assets';
 export { buildBackdrop } from './backdrop';
 export { buildKit, DUNGEON_RECOLOR, fitMatrix, placeMatrix, stairsGeometry } from './buildMap';
-export { ANIM_STATES, Animator, type AnimState, type ClipMap } from './characters/animator';
+export { ANIM_STATES, Animator, type AnimatorOptions, type AnimState, type ClipMap } from './characters/animator';
 export { type VisualKey, visualForItem } from './characters/equipmentVisuals';
-export { CHARACTER_DEFS, type CharacterView, characterDefFor, clipMapFor } from './characters/loadCharacter';
+export {
+  CHARACTER_DEFS,
+  CHARACTER_SATURATION,
+  type CharacterView,
+  characterDefFor,
+  clipMapFor,
+  HEROIC_PROPORTIONS,
+  modelScaleFor,
+} from './characters/loadCharacter';
 export { type DecorResult, generateDecor } from './decor';
 export {
   GRID,
@@ -29,7 +37,7 @@ export {
   type MaterialMode,
   PALETTE,
 } from './materials/palette';
-export { atlasAverages, type RecolorRule, recolorPixels } from './materials/recolor';
+export { atlasAverages, mutePixels, type RecolorRule, recolorPixels } from './materials/recolor';
 export {
   type ActionStyle,
   actionStyle,
@@ -41,7 +49,11 @@ export {
 } from './present';
 export type { PropView } from './props';
 export {
+  type CameraRigEnv,
+  type CameraRigsFactory,
   createScene3D,
+  DEFAULT_ORBIT,
+  defaultCameraRigs,
   type PostprocessContext,
   type Scene3D,
   type Scene3DHooks,

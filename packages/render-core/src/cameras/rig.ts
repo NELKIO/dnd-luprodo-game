@@ -2,15 +2,27 @@
  * Общая основа камер: цель на земле + рыскание + зум (дистанция или полувысота орто-кадра) + полярный угол от
  * вертикали. Все переходы — экспоненциальное сглаживание `1 − e^(−k·dt)` (не зависит от частоты кадров).
  *
- * Ввод (`attach`): средняя кнопка — вращение (и наклон у стола), колесо — зум, горизонтальная прокрутка тачпада —
- * вращение, Q/E — вращение, WASD/стрелки — сдвиг. Клавиши слушает окно; поля ввода и сочетания с Ctrl/⌘/Alt
- * игнорируются. Игровые горячие клавиши (контракты §5.2) этих кнопок не используют.
+ * Ввод (`attach`), рассчитан и на мышь, и на тачпад MacBook (без средней кнопки):
+ * - средняя кнопка — вращение (и наклон у стола), как раньше;
+ * - правая кнопка — после сдвига на `DRAG_THRESHOLD_PX` вращение (X — рыскание, Y — лёгкий наклон в пределах
+ *   полярных углов рига); с Shift — сдвиг по земле. Короткий правый клик не трогается (его обрабатывает хост);
+ *   системное контекстное меню во время/после перетаскивания подавляется;
+ * - Alt + левая кнопка — сдвиг по земле «за курсором» (событие нажатия дальше не всплывает: это не клик по миру);
+ * - колесо / прокрутка двумя пальцами — только зум; pinch (Ctrl + колесо) — зум; вращение — только явным
+ *   горизонтальным свайпом (`|dx| > 1,8·|dy|` и `|dx| > 4` px), без зума в том же событии;
+ * - Q/E — вращение, WASD/стрелки — сдвиг (диагональ нормирована; скорость от зума в пределах `panZoomRange`).
+ * Клавиши слушает окно; поля ввода и сочетания с Ctrl/⌘/Alt игнорируются. Игровые горячие клавиши (контракты
+ * §5.2) этих кнопок не используют.
  *
  * С `terrainAt` перспективная камера не уходит в рельеф: если стрела (отрезок цель → камера) задевает рельеф
- * (галерея за спиной, колонна, стена, подъём лестницы), камера поднимается — полярный угол уменьшается ровно
- * настолько, чтобы стрела шла над поверхностью с зазором `BOOM_CLEARANCE`; дистанция сохраняется, цель остаётся
- * в прямой видимости. Подъём — сразу, возврат — плавно. Последняя страховка — высота камеры не ниже рельефа под
- * ней. Орто-риги стоят в `orthoDistance` (80 м) над сценой — им это не нужно.
+ * (галерея за спиной, подъём лестницы; скины 3D передают сюда высоту пола, без колонн и стен), камера
+ * поднимается — полярный угол уменьшается ровно настолько, чтобы стрела шла над поверхностью с зазором
+ * `BOOM_CLEARANCE`; дистанция сохраняется, цель остаётся в прямой видимости. В живом кадре подъём быстрый, но
+ * плавный (без рывков), возврат — плавный; мгновенные переходы (`instant`) — сразу. Последняя страховка — высота
+ * камеры не ниже рельефа под ней. Орто-риги стоят в `orthoDistance` (80 м) над сценой — им это не нужно.
+ *
+ * Орто со `snapPixels` (пиксельный стиль): сглаживание останавливается, как только до цели меньше полупикселя
+ * кадра (зум, рыскание, позиция) — камера сразу встаёт на сетку текселей, без долгого микро-ползания.
  */
 import type { CompiledMap, Vec3 } from '@luprodo/rules';
 import { groundHeightAt } from '@luprodo/rules';
@@ -25,6 +37,20 @@ const MAX_POLAR = Math.PI / 2 - 0.02;
 const BOOM_START = 0.4;
 const BOOM_STEP = 0.2;
 export const BOOM_CLEARANCE = 0.3;
+/** Подъём стрелы в живом кадре быстрее возврата во столько раз (доля сглаживания `k · 2,5`). */
+const BOOM_RISE_RATE = 2.5;
+/** Порог перетаскивания правой кнопкой, px: короче — клик (его обрабатывает хост). */
+export const DRAG_THRESHOLD_PX = 5;
+/** Вращение при перетаскивании, рад на пиксель; наклон правой кнопкой, рад на пиксель. */
+const ROTATE_PER_PX = 0.008;
+const PITCH_PER_PX = 0.004;
+/** Горизонтальная прокрутка вращает, только если явно доминирует: `|dx| > |dy| · RATIO` и `|dx| > MIN` px. */
+export const WHEEL_SWIPE_RATIO = 1.8;
+export const WHEEL_SWIPE_MIN = 4;
+/** Предел множителя «экран → земля» по вертикали при сдвиге перетаскиванием (пологая камера). */
+const MAX_GROUND_STRETCH = 3;
+/** Зажим зума для скорости WASD у перспективных ригов по умолчанию, м. */
+const PERSP_PAN_ZOOM: readonly [number, number] = [9, 20];
 
 export interface RigConfig {
   kind: RigKind;
@@ -40,8 +66,13 @@ export interface RigConfig {
   rotateStepDeg?: number;
   /** Скорость непрерывного вращения Q/E, град/с. */
   rotateSpeedDeg: number;
-  /** Скорость сдвига WASD: доля текущего зума в секунду. */
+  /** Скорость сдвига WASD: доля текущего зума в секунду (зум зажат в `panZoomRange`). */
   panSpeed: number;
+  /**
+   * Зажим зума при расчёте скорости WASD: скорость не разгоняется линейно на дальнем зуме и не ползёт на
+   * ближнем. По умолчанию у перспективы `[9, 20]` м, у орто — без зажима (скорость ∝ высоте кадра). `null` — без.
+   */
+  panZoomRange?: readonly [number, number] | null;
   damping: number;
   /** Дистанция орто-камеры от цели (камера отодвинута, чтобы не резать сцену ближней плоскостью). */
   orthoDistance?: number;
@@ -60,7 +91,13 @@ export interface RigConfig {
 
 export interface RigInternals extends CameraRig {
   /** Целевые значения (после ввода, до сглаживания) — для тестов и отладки. */
-  readonly goal: { readonly target: Readonly<THREE.Vector3>; readonly yaw: number; readonly zoom: number };
+  readonly goal: {
+    readonly target: Readonly<THREE.Vector3>;
+    readonly yaw: number;
+    readonly zoom: number;
+    /** Добавка к полярному углу от наклона правой кнопкой, рад. */
+    readonly pitch: number;
+  };
   readonly zoomValue: number;
   readonly polar: number;
 }
@@ -144,9 +181,14 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   let goalZoom = zoom;
   let freePolar = cfg.freePolar?.initial ?? 0;
   let goalFreePolar = freePolar;
+  /** Наклон правой кнопкой: добавка к полярному углу зума (в пределах полярных углов рига). */
+  let pitch = 0;
+  let goalPitch = 0;
   let polar = 0;
   let bounds: CameraBounds | null = cfg.bounds ?? null;
   const orthoDistance = cfg.orthoDistance ?? 80;
+  const panZoomRange = cfg.panZoomRange === undefined ? (persp ? PERSP_PAN_ZOOM : null) : cfg.panZoomRange;
+  const snapPx = !persp && cfg.snapPixels && cfg.snapPixels > 0 ? cfg.snapPixels : 0;
 
   let rotHeld = 0;
   /** Зажатые клавиши сдвига и их сумма (без обхода множества в кадре). */
@@ -225,17 +267,34 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     return cap;
   };
 
+  /** Доля зума 0..1 (0 — ближе всего). */
+  const zoomT = (z: number) =>
+    cfg.zoom.max > cfg.zoom.min ? clamp((z - cfg.zoom.min) / (cfg.zoom.max - cfg.zoom.min), 0, 1) : 0;
+  /** Полярные углы рига на краях зума — пределы наклона правой кнопкой. */
+  const polarRange = (fp: number): [number, number] => {
+    const a = cfg.polarFor(0, fp);
+    const b = cfg.polarFor(1, fp);
+    return [Math.min(a, b), Math.max(a, b)];
+  };
+
   /** `k` — доля сглаживания кадра (1 — мгновенно). */
   const apply = (k = 1) => {
     updateProjection();
-    const t = cfg.zoom.max > cfg.zoom.min ? (zoom - cfg.zoom.min) / (cfg.zoom.max - cfg.zoom.min) : 0;
-    polar = clamp(cfg.polarFor(clamp(t, 0, 1), freePolar), MIN_POLAR, MAX_POLAR);
+    let p = cfg.polarFor(zoomT(zoom), freePolar);
+    if (pitch !== 0) {
+      const [lo, hi] = polarRange(freePolar);
+      p = clamp(p + pitch, lo, hi);
+    }
+    polar = clamp(p, MIN_POLAR, MAX_POLAR);
     yawForward(yaw, fwd);
     const dist = persp ? zoom : orthoDistance;
     if (persp && cfg.terrainAt) {
-      // Подъём над препятствием — сразу, возврат к углу зума — плавно.
+      // Мгновенный кадр — сразу на предел; в живом кадре подъём быстрый, но плавный (камера не «прыгает»,
+      // проходя мимо препятствия), возврат к углу зума — медленнее.
       const want = boomCap(dist, polar);
-      polarCap = k >= 1 || polarCap < 0 || want <= polarCap ? want : polarCap + (want - polarCap) * k;
+      if (k >= 1 || polarCap < 0) polarCap = want;
+      else if (want <= polarCap) polarCap = stepTo(polarCap, want, Math.min(1, k * BOOM_RISE_RATE));
+      else polarCap = stepTo(polarCap, want, k);
       polar = clamp(Math.min(polar, polarCap), MIN_POLAR, MAX_POLAR);
     }
     const sp = Math.sin(polar);
@@ -260,8 +319,44 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     cam.updateMatrixWorld(true);
   };
 
-  const stepTo = (cur: number, goal: number, k: number) =>
-    Math.abs(goal - cur) < 1e-6 ? goal : cur + (goal - cur) * k;
+  /** Шаг сглаживания; ближе `eps` к цели — сразу цель (у пиксельного орто `eps` — полупиксель кадра). */
+  function stepTo(cur: number, goal: number, k: number, eps = 1e-6): number {
+    return Math.abs(goal - cur) < eps ? goal : cur + (goal - cur) * k;
+  }
+
+  /** Мир под курсором: метры на пиксель кадра на глубине цели. */
+  const worldPerPixel = () => {
+    const h = host.size.height > 0 ? host.size.height : 1;
+    if (!persp) return (2 * zoom) / h;
+    const fov = (cam as THREE.PerspectiveCamera).fov * DEG;
+    return (2 * zoom * Math.tan(fov / 2)) / h;
+  };
+
+  /** Сдвиг перетаскиванием: точка земли под курсором едет вместе с ним (цель и текущее значение — сразу). */
+  const dragPan = (dx: number, dy: number) => {
+    const wpp = worldPerPixel();
+    // По вертикали экран ложится на землю под углом: пиксель вертикали ≈ wpp / cos(полярного угла).
+    const ground = Math.min(1 / Math.max(Math.cos(polar), 1e-3), MAX_GROUND_STRETCH);
+    const bx = goalTarget.x;
+    const bz = goalTarget.z;
+    rig.pan(-dx * wpp, dy * wpp * ground);
+    target.x += goalTarget.x - bx;
+    target.z += goalTarget.z - bz;
+  };
+
+  /** Наклон правой кнопкой: у стола — свободный наклон, у прочих — добавка к углу зума в пределах рига. */
+  const dragPitch = (dy: number) => {
+    if (cfg.freePolar) {
+      goalFreePolar = clamp(goalFreePolar - dy * 0.005, cfg.freePolar.min, cfg.freePolar.max);
+      return;
+    }
+    const [lo, hi] = polarRange(goalFreePolar);
+    if (hi - lo < 1e-6) return;
+    const base = cfg.polarFor(zoomT(goalZoom), goalFreePolar);
+    const next = clamp(goalPitch - dy * PITCH_PER_PX, lo - base, hi - base);
+    pitch += next - goalPitch;
+    goalPitch = next;
+  };
 
   const rig: RigInternals = {
     kind: cfg.kind,
@@ -273,7 +368,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       return yaw;
     },
     get goal() {
-      return { target: goalTarget, yaw: goalYaw, zoom: goalZoom };
+      return { target: goalTarget, yaw: goalYaw, zoom: goalZoom, pitch: goalPitch };
     },
     get zoomValue() {
       return zoom;
@@ -285,17 +380,31 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       const d = clamp(dt, 0, 0.1);
       if (rotHeld !== 0 && cfg.rotateStepDeg === undefined) goalYaw -= rotHeld * cfg.rotateSpeedDeg * DEG * d;
       if (panR || panF) {
-        const speed = cfg.panSpeed * zoom * d;
-        rig.pan(clamp(panR, -1, 1) * speed, clamp(panF, -1, 1) * speed);
+        // W+D не быстрее W: вектор ввода нормируется.
+        let ir = clamp(panR, -1, 1);
+        let iff = clamp(panF, -1, 1);
+        const len = Math.hypot(ir, iff);
+        if (len > 1) {
+          ir /= len;
+          iff /= len;
+        }
+        const z = panZoomRange ? clamp(zoom, panZoomRange[0], panZoomRange[1]) : zoom;
+        const speed = cfg.panSpeed * z * d;
+        rig.pan(ir * speed, iff * speed);
       }
       const k = 1 - Math.exp(-cfg.damping * d);
-      yaw = stepTo(yaw, goalYaw, k);
-      zoom = stepTo(zoom, goalZoom, k);
+      // Пиксельный орто: полупиксель кадра — зум (край кадра), рыскание (на полуширине кадра), позиция.
+      const epsZoom = snapPx ? zoom / snapPx : 1e-6;
+      const epsYaw = snapPx ? 1 / snapPx : 1e-6;
+      const epsPos = snapPx ? zoom / snapPx : 1e-6;
+      yaw = stepTo(yaw, goalYaw, k, epsYaw);
+      zoom = stepTo(zoom, goalZoom, k, epsZoom);
       freePolar = stepTo(freePolar, goalFreePolar, k);
+      pitch = stepTo(pitch, goalPitch, k);
       target.set(
-        stepTo(target.x, goalTarget.x, k),
-        stepTo(target.y, goalTarget.y, k),
-        stepTo(target.z, goalTarget.z, k),
+        stepTo(target.x, goalTarget.x, k, epsPos),
+        stepTo(target.y, goalTarget.y, k, epsPos),
+        stepTo(target.z, goalTarget.z, k, epsPos),
       );
       apply(k);
     },
@@ -342,26 +451,45 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       apply();
     },
     attach(dom) {
+      /** `middle` — вращение средней кнопкой, `right` — правой (после порога), `pan` — Alt + левая. */
+      let dragKind: 'middle' | 'right' | 'pan' = 'middle';
       let dragId = -1;
+      /** Перетаскивание началось (правая кнопка — после порога `DRAG_THRESHOLD_PX`). */
+      let dragLive = false;
+      let startX = 0;
+      let startY = 0;
       let lastX = 0;
       let lastY = 0;
-      const onDown = (e: PointerEvent) => {
-        if (e.button !== 1) return;
-        e.preventDefault();
-        dragId = e.pointerId;
-        lastX = e.clientX;
-        lastY = e.clientY;
-        dom.setPointerCapture?.(e.pointerId);
+      let dragAcc = 0;
+      /** Подавить системное меню: правая кнопка зажата или только что тащила камеру. */
+      let rightHeld = false;
+      let blockMenu = false;
+      const capture = (id: number) => {
+        try {
+          dom.setPointerCapture?.(id);
+        } catch {
+          // Указатель уже отпущен — захват не нужен.
+        }
       };
-      const onMove = (e: PointerEvent) => {
-        if (e.pointerId !== dragId) return;
-        const dx = e.clientX - lastX;
-        const dy = e.clientY - lastY;
-        lastX = e.clientX;
-        lastY = e.clientY;
+      const begin = (e: PointerEvent, kind: typeof dragKind, live: boolean) => {
+        dragKind = kind;
+        dragId = e.pointerId;
+        dragLive = live;
+        dragAcc = 0;
+        startX = lastX = e.clientX;
+        startY = lastY = e.clientY;
+        if (live) capture(e.pointerId);
+      };
+      const endDrag = () => {
+        dragId = -1;
+        dragLive = false;
+        dragAcc = 0;
+        rightHeld = false;
+      };
+      const dragRotate = (dx: number) => {
         if (cfg.rotateStepDeg === undefined) {
           // Сдвигаем и цель, и текущее значение: перетаскивание отзывчиво, а недоигранный поворот Q/E сохраняется.
-          const d = dx * 0.008;
+          const d = dx * ROTATE_PER_PX;
           goalYaw += d;
           yaw += d;
         } else {
@@ -372,21 +500,70 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
             dragAcc -= Math.sign(dragAcc) * 120;
           }
         }
-        if (cfg.freePolar) goalFreePolar = clamp(goalFreePolar - dy * 0.005, cfg.freePolar.min, cfg.freePolar.max);
       };
-      let dragAcc = 0;
+      const onDown = (e: PointerEvent) => {
+        if (e.button === 1) {
+          e.preventDefault();
+          begin(e, 'middle', true);
+        } else if (e.button === 0 && e.altKey) {
+          // Alt + левая — сдвиг камеры, а не клик по миру: дальше по DOM не пускаем.
+          e.preventDefault();
+          e.stopPropagation();
+          begin(e, 'pan', true);
+        } else if (e.button === 2) {
+          // Короткий правый клик остаётся хосту: без preventDefault/stopPropagation, перетаскивание — после порога.
+          blockMenu = false;
+          rightHeld = true;
+          begin(e, 'right', false);
+        }
+      };
+      const onMove = (e: PointerEvent) => {
+        if (e.pointerId !== dragId) return;
+        if (!dragLive) {
+          if (Math.hypot(e.clientX - startX, e.clientY - startY) < DRAG_THRESHOLD_PX) return;
+          dragLive = true;
+          blockMenu = true;
+          capture(e.pointerId);
+        }
+        const dx = e.clientX - lastX;
+        const dy = e.clientY - lastY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (dragKind === 'pan' || (dragKind === 'right' && e.shiftKey)) {
+          dragPan(dx, dy);
+          return;
+        }
+        dragRotate(dx);
+        if (dragKind === 'right') dragPitch(dy);
+        else if (cfg.freePolar) goalFreePolar = clamp(goalFreePolar - dy * 0.005, cfg.freePolar.min, cfg.freePolar.max);
+      };
       const onUp = (e: PointerEvent) => {
         if (e.pointerId !== dragId) return;
-        dragId = -1;
-        dragAcc = 0;
+        endDrag();
         if (dom.hasPointerCapture?.(e.pointerId)) dom.releasePointerCapture(e.pointerId);
+      };
+      const onMenu = (e: Event) => {
+        // macOS шлёт contextmenu при нажатии, Windows — после отпускания: гасим в обоих случаях.
+        if (rightHeld || blockMenu) e.preventDefault();
+        if (!rightHeld) blockMenu = false;
       };
       const onWheel = (e: WheelEvent) => {
         e.preventDefault();
         const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
-        const dy = e.deltaY * unit;
-        rig.zoom(e.ctrlKey ? -dy / 25 : -dy / 100);
-        if (e.deltaX && cfg.rotateStepDeg === undefined) goalYaw += e.deltaX * unit * 0.004;
+        const dx = (e.deltaX || 0) * unit;
+        const dy = (e.deltaY || 0) * unit;
+        // Pinch на тачпаде macOS приходит как Ctrl + колесо — только зум.
+        if (e.ctrlKey) {
+          rig.zoom(-dy / 25);
+          return;
+        }
+        // Явный горизонтальный свайп — только вращение; иначе (в т.ч. вертикальная прокрутка двумя пальцами с
+        // паразитным deltaX) — только зум.
+        if (Math.abs(dx) > Math.abs(dy) * WHEEL_SWIPE_RATIO && Math.abs(dx) > WHEEL_SWIPE_MIN) {
+          if (cfg.rotateStepDeg === undefined) goalYaw += dx * 0.004;
+          return;
+        }
+        if (dy) rig.zoom(-dy / 100);
       };
       const onAux = (e: MouseEvent) => {
         if (e.button === 1) e.preventDefault();
@@ -411,6 +588,8 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         panHeld.clear();
         panR = 0;
         panF = 0;
+        endDrag();
+        blockMenu = false;
       };
       const win = dom.ownerDocument?.defaultView;
       dom.addEventListener('pointerdown', onDown);
@@ -419,6 +598,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       dom.addEventListener('pointercancel', onUp);
       dom.addEventListener('wheel', onWheel, { passive: false });
       dom.addEventListener('auxclick', onAux);
+      dom.addEventListener('contextmenu', onMenu);
       win?.addEventListener('keydown', onKeyDown);
       win?.addEventListener('keyup', onKeyUp);
       win?.addEventListener('blur', onBlur);
@@ -429,6 +609,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         dom.removeEventListener('pointercancel', onUp);
         dom.removeEventListener('wheel', onWheel);
         dom.removeEventListener('auxclick', onAux);
+        dom.removeEventListener('contextmenu', onMenu);
         win?.removeEventListener('keydown', onKeyDown);
         win?.removeEventListener('keyup', onKeyUp);
         win?.removeEventListener('blur', onBlur);
