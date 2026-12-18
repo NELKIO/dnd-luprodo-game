@@ -1,0 +1,370 @@
+/**
+ * Игра в хабе: одна сессия (`createGameSession`) + рендер текущего скина (`SkinHost`) + `<GameUI>` с раскладкой и
+ * оверрайдами скина. F9 (через `session.input` → намерение `nextSkin` → `hub.onNextSkin`) меняет стиль без потери
+ * состояния. `window.__luprodo` — debug API (контракты §10) и расширения хаба для e2e.
+ *
+ * Порядок подписок важен: `<GameUI>` — дочерний элемент, его эффекты идут раньше эффектов `GameView`, поэтому UI
+ * первым подписан на `input.onIntent` и получает удержанные намерения контрольной точки (окна инвентаря и листа).
+ */
+import {
+  type CheckpointId,
+  type CursorKind,
+  createMockSession,
+  type GameSession,
+  type LuprodoDebugGlobal,
+  loadFixture,
+} from '@luprodo/game';
+import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
+import type { HouseRules } from '@luprodo/rules';
+import { GameUI, type HubCallbacks, isTypingTarget, type UiSettings, type WorldToScreen } from '@luprodo/ui';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { DevOverlay } from './devOverlay';
+import { hubT } from './i18n/hubT';
+import { SkinHost } from './skinHost';
+import { type AnySkin, type FallbackReason, fallbackSkin, loadSkin, nextSkinId, SKINS, skinEntry } from './skins';
+import { type GameRoute, normalizeSkinId } from './url';
+import './host.css';
+
+/**
+ * Единственное место, где хаб создаёт сессию. A7: заменить тело на `createSession({ cp, seed, houseRules })`.
+ * MockSession берёт зерно из фикстуры (`seed` игнорируется); домашние правила новой игры — через `debug.load`.
+ */
+export function createGameSession(opts: { cp: CheckpointId; seed?: string; houseRules?: HouseRules }): GameSession {
+  const session = createMockSession(opts.cp);
+  const st = session.getState();
+  if (opts.houseRules && JSON.stringify(opts.houseRules) !== JSON.stringify(st.houseRules))
+    session.debug.load({ ...st, houseRules: opts.houseRules });
+  return session;
+}
+
+/** `window.__luprodo`: контракты §10 + расширения хаба (статус скина, ожидание готовности, шаги записи). */
+export interface HubDebug extends LuprodoDebugGlobal {
+  /** Запрошенный стиль. */
+  readonly skin: SkinId;
+  /** Раскладка UI активного стиля. */
+  readonly layout: UiLayoutId;
+  readonly skins: readonly SkinId[];
+  status(): { requested: SkinId; active?: SkinId; fallback: FallbackReason | null; ready: boolean; error?: string };
+  /** Разрешается, когда смена стиля закончилась, рендер готов и очередь подачи пуста. */
+  ready(): Promise<void>;
+  nextSkin(): void;
+  renderer(): Renderer | undefined;
+  /** Проиграть `n` записанных шагов текущей контрольной точки (`fixture.script`), ждать подачи каждого. */
+  playScript(n?: number): Promise<number>;
+}
+
+declare global {
+  interface Window {
+    __luprodo?: HubDebug;
+  }
+}
+
+export type RoutePatch = Partial<Omit<GameRoute, 'page'>>;
+
+export interface GameHostProps {
+  route: GameRoute;
+  onRoute(patch: RoutePatch): void;
+  onExit(): void;
+}
+
+const OFFSCREEN = { x: Number.NaN, y: Number.NaN, visible: false };
+
+const CURSOR: Record<CursorKind, string> = {
+  default: 'default',
+  move: 'pointer',
+  attack: 'crosshair',
+  cast: 'crosshair',
+  talk: 'pointer',
+  open: 'pointer',
+  loot: 'pointer',
+  pickLock: 'pointer',
+  climb: 'pointer',
+  use: 'pointer',
+  invalid: 'not-allowed',
+  busy: 'progress',
+};
+
+/** Тема скина: `<link>` на `cssUrl`; шрифты — css-ссылки или имена семейств для предзагрузки. */
+function applyTheme(theme: AnySkin['theme']) {
+  const head = document.head;
+  const link = (id: string, href: string) => {
+    let el = document.getElementById(id) as HTMLLinkElement | null;
+    if (!el) {
+      el = document.createElement('link');
+      el.id = id;
+      el.rel = 'stylesheet';
+      el.dataset.skinTheme = '1';
+      head.append(el);
+    }
+    if (el.getAttribute('href') !== href) el.href = href;
+  };
+  for (const el of head.querySelectorAll('link[data-skin-theme]')) el.remove();
+  if (theme.cssUrl) link('lp-skin-theme', theme.cssUrl);
+  (theme.fonts ?? []).forEach((f, i) => {
+    if (/\.css(\?|$)/.test(f)) link(`lp-skin-font-${i}`, f);
+    else void document.fonts?.load(`1em "${f}"`).catch(() => undefined);
+  });
+}
+
+function clearTheme() {
+  for (const el of document.head.querySelectorAll('link[data-skin-theme]')) el.remove();
+}
+
+export function GameHost(props: GameHostProps) {
+  const [game, setGame] = useState(() => ({
+    n: 0,
+    session: createGameSession({ cp: props.route.cp, ...(props.route.seed ? { seed: props.route.seed } : {}) }),
+  }));
+  const newGame = useCallback(
+    (houseRules: HouseRules) => {
+      setGame((g) => ({
+        n: g.n + 1,
+        session: createGameSession({
+          cp: 'start',
+          houseRules,
+          ...(props.route.seed ? { seed: props.route.seed } : {}),
+        }),
+      }));
+      props.onRoute({ cp: 'start' });
+    },
+    [props.route.seed, props.onRoute],
+  );
+  return <GameView key={game.n} session={game.session} {...props} onNewGame={newGame} />;
+}
+
+function GameView(props: GameHostProps & { session: GameSession; onNewGame(houseRules: HouseRules): void }) {
+  const { session, route } = props;
+  const worldRef = useRef<HTMLDivElement>(null);
+  const latest = useRef(props);
+  latest.current = props;
+  const [dev, setDev] = useState(route.dev);
+  const script = useRef<{ cp: CheckpointId | undefined; i: number }>({ cp: session.debug.checkpoint, i: 0 });
+
+  const [host] = useState(
+    () =>
+      new SkinHost(
+        {
+          session,
+          load: loadSkin,
+          fallback: fallbackSkin,
+          mount: () => {
+            const el = document.createElement('div');
+            el.className = 'gh-render';
+            worldRef.current?.append(el);
+            return el;
+          },
+          unmount: (el) => el.remove(),
+          applyTheme,
+          assetsBase: '/assets',
+          quality: 'high',
+        },
+        route.skin,
+      ),
+  );
+  const hs = useSyncExternalStore(host.subscribe, host.get);
+  const entry = skinEntry(hs.active?.entry.id ?? hs.requested);
+  const layout: UiLayoutId = hs.active?.module.theme.layout ?? entry.layout;
+  const t = hubT(route.lang);
+
+  const setSkin = useCallback(
+    (id: SkinId) => {
+      void host.show(id);
+      latest.current.onRoute({ skin: id });
+    },
+    [host],
+  );
+  const nextSkin = useCallback(() => setSkin(nextSkinId(host.get().requested)), [host, setSkin]);
+  const jump = useCallback(
+    (cp: CheckpointId) => {
+      session.debug.jump(cp);
+      script.current = { cp, i: 0 };
+      host.resync();
+      latest.current.onRoute({ cp });
+    },
+    [session, host],
+  );
+  const playScript = useCallback(
+    async (n = Number.POSITIVE_INFINITY) => {
+      const cp = session.debug.checkpoint;
+      if (!cp) return 0;
+      if (script.current.cp !== cp) script.current = { cp, i: 0 };
+      const steps = loadFixture(cp).script;
+      let played = 0;
+      while (played < n && script.current.i < steps.length) {
+        const step = steps[script.current.i++];
+        if (!step) break;
+        const r = session.send(step.cmd);
+        if (!r.ok)
+          throw new Error(`[hub] script step ${script.current.i} of ${cp} rejected: ${JSON.stringify(r.reasons)}`);
+        played++;
+        await session.presentation.idle();
+      }
+      return played;
+    },
+    [session],
+  );
+
+  // Рендер: первый стиль, ввод мыши, размер мира.
+  useEffect(() => {
+    const world = worldRef.current;
+    if (!world) return;
+    const offPointer = host.bindPointer(world);
+    const ro = new ResizeObserver(() => {
+      const s = host.get();
+      if (s.ready) s.renderer?.resize(world.clientWidth, world.clientHeight);
+    });
+    ro.observe(world);
+    void host.show(host.get().requested);
+    return () => {
+      offPointer();
+      ro.disconnect();
+      host.dispose();
+      clearTheme();
+    };
+  }, [host]);
+
+  // Курсор мира и намерения камеры (после `<GameUI>`: он подписан первым).
+  useEffect(() => {
+    const world = worldRef.current;
+    const offInput = session.input.subscribe((s) => {
+      if (world) world.style.cursor = CURSOR[s.cursor] ?? 'default';
+    });
+    const offIntent = session.input.onIntent((i) => {
+      if (i.t !== 'focus') return;
+      host.get().renderer?.camera.focus({
+        ...(i.entity !== undefined ? { entity: i.entity } : {}),
+        ...(i.point ? { point: i.point } : {}),
+      });
+    });
+    return () => {
+      offInput();
+      offIntent();
+    };
+  }, [session, host]);
+
+  // Клавиши хаба: `` ` `` — dev-оверлей; F9 без HUD (с HUD её подаёт `<GameUI>` через `session.input`).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.repeat || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.code === 'Backquote' || e.code === 'IntlBackslash') {
+        e.preventDefault();
+        setDev((d) => !d);
+      } else if (e.code === 'F9' && !latest.current.route.ui) {
+        e.preventDefault();
+        nextSkin();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [nextSkin]);
+
+  // Debug API (контракты §10).
+  useEffect(() => {
+    const api: HubDebug = {
+      session,
+      send: (cmd) => session.send(cmd),
+      state: () => session.getState(),
+      setSkin: (id) => {
+        const s = normalizeSkinId(id);
+        if (!s) throw new Error(`[hub] unknown skin: ${id}`);
+        setSkin(s);
+      },
+      jump,
+      get seed() {
+        return session.debug.seed;
+      },
+      get skin() {
+        return host.get().requested;
+      },
+      get layout() {
+        const s = host.get();
+        return s.active?.module.theme.layout ?? skinEntry(s.requested).layout;
+      },
+      skins: SKINS.map((s) => s.id),
+      status: () => {
+        const s = host.get();
+        return {
+          requested: s.requested,
+          ...(s.active ? { active: s.active.entry.id } : {}),
+          fallback: s.active?.fallback ?? null,
+          ready: s.ready,
+          ...(s.error || s.active?.error ? { error: s.error ?? s.active?.error } : {}),
+        };
+      },
+      ready: async () => {
+        await host.idle();
+        await session.presentation.idle();
+      },
+      nextSkin,
+      renderer: () => host.get().renderer,
+      playScript,
+    };
+    window.__luprodo = api;
+    return () => {
+      if (window.__luprodo === api) delete window.__luprodo;
+    };
+  }, [session, host, setSkin, nextSkin, jump, playScript]);
+
+  useEffect(() => {
+    document.documentElement.lang = route.lang;
+    document.title = `LUPRODO — ${t(entry.titleKey)}`;
+  }, [route.lang, t, entry.titleKey]);
+
+  const worldToScreen = useCallback<WorldToScreen>(
+    (p) => {
+      const s = host.get();
+      return s.ready && s.renderer ? s.renderer.worldToScreen(p) : OFFSCREEN;
+    },
+    [host],
+  );
+  const hub = useMemo<HubCallbacks>(
+    () => ({
+      onNextSkin: nextSkin,
+      onNewGame: (rules) => latest.current.onNewGame(rules),
+      onMainMenu: () => latest.current.onExit(),
+      onSettingsChange: (s: UiSettings) => latest.current.onRoute({ lang: s.lang }),
+    }),
+    [nextSkin],
+  );
+  const [settings] = useState<Partial<UiSettings>>(() => ({ lang: route.lang }));
+  const name = t(entry.titleKey);
+
+  return (
+    <div className={`gh gh--${layout}`} data-game data-skin={hs.requested} data-ready={hs.ready ? '1' : '0'}>
+      <div className="gh-world" ref={worldRef} data-lp-world />
+      {hs.ready ? null : (
+        <div className="gh-veil" role="status">
+          {t('ui.game.loading', { name })}
+        </div>
+      )}
+      {route.ui ? (
+        <GameUI
+          session={session}
+          layout={layout}
+          {...(hs.active?.module.ui ? { overrides: hs.active.module.ui } : {})}
+          worldToScreen={worldToScreen}
+          assetsBase="/assets"
+          settings={settings}
+          hub={hub}
+        />
+      ) : null}
+      {hs.ready && hs.active?.fallback ? (
+        <div className="gh-badge" data-fallback={hs.active.fallback} title={hs.active.error}>
+          {t(hs.active.fallback === 'missing' ? 'ui.game.fallback' : 'ui.game.failed', { name })}
+        </div>
+      ) : null}
+      {dev ? (
+        <DevOverlay
+          session={session}
+          host={hs}
+          lang={route.lang}
+          hubT={t}
+          onJump={jump}
+          onSkin={setSkin}
+          onStep={() => void playScript(1)}
+          onExit={() => latest.current.onExit()}
+        />
+      ) : null}
+    </div>
+  );
+}

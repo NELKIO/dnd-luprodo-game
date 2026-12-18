@@ -1,7 +1,17 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": ".", "outDir": "dist", "tsBuildInfoFile": "dist/.tsbuildinfo" },
-  "include": ["src", "vite.config.ts"],
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist",
+    "tsBuildInfoFile": "dist/.tsbuildinfo",
+    "resolveJsonModule": true,
+    "allowImportingTsExtensions": true,
+    "types": ["node"],
+    "paths": {
+      "three": ["../../packages/render-core/node_modules/@types/three/index.d.ts"]
+    }
+  },
+  "include": ["src", "src/**/*.json", "vite.config.ts"],
   "references": [
     { "path": "../../packages/ui" },
     { "path": "../../packages/game" },
