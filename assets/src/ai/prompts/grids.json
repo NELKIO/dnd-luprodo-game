@@ -1,0 +1,101 @@
+[
+ {
+  "dir": "icons_grid",
+  "name": "grid-01",
+  "icons": [
+   "icon-attack-sword",
+   "icon-second-wind",
+   "icon-action-surge",
+   "icon-trip-attack"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a steel longsword blade slash with a pale curved light trail. top-right cell: a swirl of warm green-gold wind spiraling around a glowing heart-shaped breath. bottom-left cell: a burst of golden lightning bolts radiating from a bright core. bottom-right cell: a sweeping low arc of a sword blade cutting through dust and broken ground. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-02",
+  "icons": [
+   "icon-precision-attack",
+   "icon-riposte",
+   "icon-sneak-attack",
+   "icon-cunning-action"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a sword tip aimed at a small glowing red target point with fine crosshair rings. top-right cell: two crossed swords with a bright spark at the crossing and a counter-thrust streak. bottom-left cell: a dagger emerging from black shadow with a red glow on its edge. bottom-right cell: a swirl of dark smoke with a pair of glowing boot-print dashes and a faint feathery trail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-03",
+  "icons": [
+   "icon-steady-aim",
+   "icon-healing-word",
+   "icon-cure-wounds",
+   "icon-bless"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a drawn bow with a nocked arrow and a glowing ring sight in front of the arrow tip. top-right cell: concentric rings of soft golden sound waves with healing sparkles. bottom-left cell: a warm golden-green healing light burst with small cross-shaped sparkles. bottom-right cell: a radiant golden halo ring with light rays. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-04",
+  "icons": [
+   "icon-guiding-bolt",
+   "icon-spiritual-weapon",
+   "icon-sacred-flame",
+   "icon-fire-bolt"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a white-gold radiant bolt streaking diagonally like a comet with a long tail. top-right cell: a spectral glowing blue-white floating mace made of light. bottom-left cell: a white-gold flame column descending from above with sparks. bottom-right cell: a compact orange fireball with a flame tail flying diagonally. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-05",
+  "icons": [
+   "icon-ray-of-frost",
+   "icon-magic-missile",
+   "icon-burning-hands",
+   "icon-grease"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a pale blue beam of frost with ice crystals. top-right cell: three glowing violet-blue darts of force with comet trails. bottom-left cell: a fan of orange flames spreading from a point at the bottom. bottom-right cell: a shiny black oily puddle with rainbow sheen and a few drips. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-06",
+  "icons": [
+   "icon-shield-spell",
+   "icon-scorching-ray",
+   "icon-misty-step",
+   "icon-dash"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a translucent blue magical shield barrier glowing with runes. top-right cell: three fiery orange rays of heat converging into a bright point. bottom-left cell: a swirl of silvery blue mist dissolving into sparkles. bottom-right cell: a winged boot-shaped streak of speed lines and dust clouds. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-07",
+  "icons": [
+   "icon-longsword",
+   "icon-shortsword",
+   "icon-mace",
+   "icon-shortbow"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a steel longsword with brass crossguard, pointing diagonally. top-right cell: a steel short sword with leather grip, pointing diagonally. bottom-left cell: an iron flanged mace with wooden handle. bottom-right cell: a wooden short bow with string. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-08",
+  "icons": [
+   "icon-staff",
+   "icon-shield",
+   "icon-mentor-shield",
+   "icon-ring"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a wooden staff topped with a brass astrolabe. top-right cell: a round wooden shield with iron rim. bottom-left cell: a round shield with a silver bell crossed out crest, aged, blue and white. bottom-right cell: a gold ring with a small blue gem. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ },
+ {
+  "dir": "icons_grid",
+  "name": "grid-09",
+  "icons": [
+   "icon-potion-healing",
+   "icon-key",
+   "icon-scroll",
+   "icon-pouch"
+  ],
+  "prompt": "A 2x2 grid of four separate square game icons of identical size, cells separated by thin dark gaps, no labels. All four share the same style: oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. Cells: top-left cell: a glass flask of glowing red healing potion with cork. top-right cell: an old iron key with brass tint. bottom-left cell: a rolled parchment scroll with a red wax seal. bottom-right cell: a leather coin pouch with coins spilling. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+ }
+]

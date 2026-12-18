@@ -3,11 +3,6 @@
   tool: agy-hydro
   attempts: 1
   prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions. Kairen Irsan: human man 18, shoulder-length silver-white hair, grey eyes, pale, thin features; dark navy doublet with silver embroidery over grey uniform, white neck cravat with crest brooch. Warm low evening light. No text, no watermark, no logo, no extra fingers, no modern items, no frame."
-- file: ilvera-tess.png
-  runtime: portraits/painted/ilvera-tess.webp
-  tool: agy-hydro
-  attempts: 1
-  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, dark burgundy skin, short backswept horns, amber eyes, black hair with a braid; grey uniform jacket with rolled sleeves, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
 - file: corvin-gast.png
   runtime: portraits/painted/corvin-gast.webp
   tool: agy-hydro
@@ -48,3 +43,8 @@
   tool: gemini-web
   attempts: 2
   prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."
+- file: ilvera-tess.png
+  runtime: portraits/painted/ilvera-tess.webp
+  tool: gemini-web
+  attempts: 2
+  prompt: "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters."

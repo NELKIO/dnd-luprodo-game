@@ -5,10 +5,6 @@
    "file": "portraits/painted/kairen-irsan.webp"
   },
   {
-   "key": "ilvera-tess",
-   "file": "portraits/painted/ilvera-tess.webp"
-  },
-  {
    "key": "corvin-gast",
    "file": "portraits/painted/corvin-gast.webp"
   },
@@ -39,6 +35,10 @@
   {
    "key": "pim-okar",
    "file": "portraits/painted/pim-okar.webp"
+  },
+  {
+   "key": "ilvera-tess",
+   "file": "portraits/painted/ilvera-tess.webp"
   }
  ],
  "portraits/manhwa": [
@@ -149,8 +149,148 @@
  ],
  "icons": [
   {
+   "key": "attack-sword",
+   "file": "icons/icon-attack-sword.webp"
+  },
+  {
+   "key": "second-wind",
+   "file": "icons/icon-second-wind.webp"
+  },
+  {
    "key": "action-surge",
    "file": "icons/icon-action-surge.webp"
+  },
+  {
+   "key": "trip-attack",
+   "file": "icons/icon-trip-attack.webp"
+  },
+  {
+   "key": "precision-attack",
+   "file": "icons/icon-precision-attack.webp"
+  },
+  {
+   "key": "riposte",
+   "file": "icons/icon-riposte.webp"
+  },
+  {
+   "key": "sneak-attack",
+   "file": "icons/icon-sneak-attack.webp"
+  },
+  {
+   "key": "cunning-action",
+   "file": "icons/icon-cunning-action.webp"
+  },
+  {
+   "key": "steady-aim",
+   "file": "icons/icon-steady-aim.webp"
+  },
+  {
+   "key": "healing-word",
+   "file": "icons/icon-healing-word.webp"
+  },
+  {
+   "key": "cure-wounds",
+   "file": "icons/icon-cure-wounds.webp"
+  },
+  {
+   "key": "bless",
+   "file": "icons/icon-bless.webp"
+  },
+  {
+   "key": "guiding-bolt",
+   "file": "icons/icon-guiding-bolt.webp"
+  },
+  {
+   "key": "spiritual-weapon",
+   "file": "icons/icon-spiritual-weapon.webp"
+  },
+  {
+   "key": "sacred-flame",
+   "file": "icons/icon-sacred-flame.webp"
+  },
+  {
+   "key": "fire-bolt",
+   "file": "icons/icon-fire-bolt.webp"
+  },
+  {
+   "key": "ray-of-frost",
+   "file": "icons/icon-ray-of-frost.webp"
+  },
+  {
+   "key": "magic-missile",
+   "file": "icons/icon-magic-missile.webp"
+  },
+  {
+   "key": "burning-hands",
+   "file": "icons/icon-burning-hands.webp"
+  },
+  {
+   "key": "grease",
+   "file": "icons/icon-grease.webp"
+  },
+  {
+   "key": "shield-spell",
+   "file": "icons/icon-shield-spell.webp"
+  },
+  {
+   "key": "scorching-ray",
+   "file": "icons/icon-scorching-ray.webp"
+  },
+  {
+   "key": "misty-step",
+   "file": "icons/icon-misty-step.webp"
+  },
+  {
+   "key": "dash",
+   "file": "icons/icon-dash.webp"
+  },
+  {
+   "key": "longsword",
+   "file": "icons/icon-longsword.webp"
+  },
+  {
+   "key": "shortsword",
+   "file": "icons/icon-shortsword.webp"
+  },
+  {
+   "key": "mace",
+   "file": "icons/icon-mace.webp"
+  },
+  {
+   "key": "shortbow",
+   "file": "icons/icon-shortbow.webp"
+  },
+  {
+   "key": "staff",
+   "file": "icons/icon-staff.webp"
+  },
+  {
+   "key": "shield",
+   "file": "icons/icon-shield.webp"
+  },
+  {
+   "key": "mentor-shield",
+   "file": "icons/icon-mentor-shield.webp"
+  },
+  {
+   "key": "ring",
+   "file": "icons/icon-ring.webp"
+  },
+  {
+   "key": "potion-healing",
+   "file": "icons/icon-potion-healing.webp"
+  },
+  {
+   "key": "key",
+   "file": "icons/icon-key.webp"
+  },
+  {
+   "key": "scroll",
+   "file": "icons/icon-scroll.webp"
+  },
+  {
+   "key": "pouch",
+   "file": "icons/icon-pouch.webp"
   }
  ]
 }

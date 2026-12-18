@@ -8,13 +8,6 @@
  },
  {
   "dir": "portraits_painted",
-  "name": "ilvera-tess",
-  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, dark burgundy skin, short backswept horns, amber eyes, black hair with a braid; grey uniform jacket with rolled sleeves, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
-  "tool": "agy-hydro",
-  "attempts": 1
- },
- {
-  "dir": "portraits_painted",
   "name": "corvin-gast",
   "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Corvin Gast: tall man, old Upper Court uniform dyed black, scar across lips, rapier at hip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
   "tool": "agy-hydro",
@@ -45,13 +38,6 @@
   "dir": "portraits_manhwa",
   "name": "wolf",
   "prompt": "Square 1:1 manhwa webtoon style portrait, chest-up, clean line art, cel shading in 2-3 tones, bright accent colors, expressive eyes, modern Korean webtoon aesthetic, simple soft gradient background. Wolf: large grey wolf, spiked iron collar. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
-  "tool": "agy-hydro",
-  "attempts": 1
- },
- {
-  "dir": "icons",
-  "name": "icon-action-surge",
-  "prompt": "Square 1:1 game icon, oil painting style, soft brushstrokes, muted palette, dramatic rim light, single subject centered on dark textured vignette background, readable at small size. a burst of golden lightning energy around a clenched fist. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
   "tool": "agy-hydro",
   "attempts": 1
  },
@@ -250,5 +236,264 @@
   "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Pim Okar: gnome man 24, small, red curly hair, round glasses on a chain, freckles; oversized charcoal-grey Lower Court uniform with brass buttons and dark green piping, too-long sleeves visibly hemmed up (NOT a navy or burgundy coat, no robe), satchel of books and chalk. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
   "tool": "gemini-web",
   "attempts": 2
+ },
+ {
+  "dir": "portraits_painted",
+  "name": "ilvera-tess",
+  "prompt": "Square 1:1 oil painting portrait, chest-up, 3/4 view, dark textured background, dramatic rim light, muted palette, soft brushstrokes, realistic proportions, warm low evening light. Ilvera Tess: tiefling woman 19, deep dark burgundy-red skin (clearly red-brown wine colour, not pink, not purple), short backswept horns, amber eyes, black hair with a braid; charcoal-grey Lower Court uniform jacket with brass buttons and dark green piping, sleeves rolled up, leather vest, rust-colored scarf. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 2
+ },
+ {
+  "dir": "icons",
+  "name": "icon-attack-sword",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a steel longsword blade slash with a pale curved light trail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-second-wind",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a swirl of warm green-gold wind spiraling around a glowing heart-shaped breath. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-action-surge",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a burst of golden lightning bolts radiating from a bright core. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-trip-attack",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a sweeping low arc of a sword blade cutting through dust and broken ground. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-precision-attack",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a sword tip aimed at a small glowing red target point with fine crosshair rings. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-riposte",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. two crossed swords with a bright spark at the crossing and a counter-thrust streak. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-sneak-attack",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a dagger emerging from black shadow with a red glow on its edge. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-cunning-action",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a swirl of dark smoke with a pair of glowing boot-print dashes and a faint feathery trail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-steady-aim",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a drawn bow with a nocked arrow and a glowing ring sight in front of the arrow tip. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-healing-word",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. concentric rings of soft golden sound waves with healing sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-cure-wounds",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a warm golden-green healing light burst with small cross-shaped sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-bless",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a radiant golden halo ring with light rays. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-guiding-bolt",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a white-gold radiant bolt streaking diagonally like a comet with a long tail. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-spiritual-weapon",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a spectral glowing blue-white floating mace made of light. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-sacred-flame",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a white-gold flame column descending from above with sparks. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-fire-bolt",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a compact orange fireball with a flame tail flying diagonally. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-ray-of-frost",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a pale blue beam of frost with ice crystals. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-magic-missile",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. three glowing violet-blue darts of force with comet trails. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-burning-hands",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a fan of orange flames spreading from a point at the bottom. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-grease",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a shiny black oily puddle with rainbow sheen and a few drips. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shield-spell",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a translucent blue magical shield barrier glowing with runes. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-scorching-ray",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. three fiery orange rays of heat converging into a bright point. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-misty-step",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a swirl of silvery blue mist dissolving into sparkles. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-dash",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a winged boot-shaped streak of speed lines and dust clouds. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-longsword",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a steel longsword with brass crossguard, pointing diagonally. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shortsword",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a steel short sword with leather grip, pointing diagonally. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-mace",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. an iron flanged mace with wooden handle. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shortbow",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a wooden short bow with string. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-staff",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a wooden staff topped with a brass astrolabe. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-shield",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a round wooden shield with iron rim. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-mentor-shield",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a round shield with a silver bell crossed out crest, aged, blue and white. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-ring",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a gold ring with a small blue gem. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-potion-healing",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a glass flask of glowing red healing potion with cork. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-key",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. an old iron key with brass tint. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-scroll",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a rolled parchment scroll with a red wax seal. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
+ },
+ {
+  "dir": "icons",
+  "name": "icon-pouch",
+  "prompt": "Square 1:1 game icon, oil painting style, soft visible brushstrokes, muted palette, one single subject or effect centered filling about 70 percent of the frame, dark textured vignette background, soft warm rim light from the upper left, bold readable silhouette that works at 48 pixels, no characters, no people, no hands, no faces. a leather coin pouch with coins spilling. No text, no letters, no watermark, no logo, no extra fingers, no modern items, no frame or border, no existing franchise characters.",
+  "tool": "gemini-web",
+  "attempts": 1
  }
 ]

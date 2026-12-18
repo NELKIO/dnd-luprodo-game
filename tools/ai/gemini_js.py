@@ -5,6 +5,8 @@ import sys,json,os
 ROOT=os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 q={f"{j['dir']}/{j['name']}":j['prompt'] for j in json.load(open(f'{ROOT}/assets/src/ai/prompts/queue.json'))}
 extra=os.environ.get('EXTRA','')
+g={'icons_grid/'+j['name']:j['prompt'] for j in json.load(open(f'{ROOT}/assets/src/ai/prompts/grids.json'))}
+q.update(g)
 jobs={k:'Create an image: '+q[k]+(' '+extra if extra else '') for k in sys.argv[1:]}
 js="""async (page) => {
   const jobs = %s;
