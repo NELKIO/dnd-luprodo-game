@@ -86,6 +86,11 @@ export interface Creature {
   /** Временные действия от эффекта `grantAction` (A2): истекают по `duration` в `tickStatuses`. */
   grantedActions?: GrantedAction[];
   reactionPolicy: Record<ReactionId, ReactionPolicy>;
+  /**
+   * (A4) Счётчики ограничений `limit`/`limits` (действия, триггеры, реакции, мастерство «раз в ход»):
+   * ключ `<per>|<id>` → сколько раз использовано. Сбрасываются по `per` (`resetUsage`). Нет — ничего не потрачено.
+   */
+  usage?: Record<string, number>;
   /** Ключи ассетов; скин сам решает, что показать. */
   portrait?: string;
   modelKey: string;
@@ -136,6 +141,8 @@ export interface PropState {
   locked?: boolean;
   destroyed?: boolean;
   lootIds?: string[];
+  /** (A4) Оставшиеся хиты разрушаемого объекта (`PropDef.breakable.hp`); нет — целый. */
+  hp?: number;
 }
 
 export interface HazardInstance {
@@ -163,11 +170,23 @@ export interface CombatState {
   turn: {
     actorId: EntityId;
     movementLeft: number;
+    /**
+     * Сколько действий потрачено. (A4) Ресурс хода `'action'` (Action Surge) вычитает: может стать отрицательным,
+     * если лишнее действие получено до основного. Доступно действий: `actionsAllowed` − `actionUsed`.
+     */
     actionUsed: number;
     bonusUsed: boolean;
     reactionUsed: Record<EntityId, boolean>;
+    /**
+     * (A4) Сколько атак осталось в уже начатом действии «Атака» (Extra Attack); 0 — действие «Атака» не начато.
+     * В начале хода — 0 (`newTurnState`).
+     */
     attacksLeft: number;
     spellSlotSpentThisTurn: boolean;
+    /** (A4) Экземпляр лёгкого оружия, которым атаковали в действии «Атака» в этот ход (свойство Light). */
+    lightAttackItem?: string;
+    /** (A4) Дополнительная атака свойства Light в этот ход уже сделана. */
+    lightExtraUsed?: boolean;
   };
 }
 

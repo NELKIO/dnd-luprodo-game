@@ -1,12 +1,18 @@
 /**
  * `resource`: изменение ресурса (по умолчанию у `self`) в пределах 0..max; `level` — ячейка этого круга
  * (`byLevel[level − 1]` и общий `current` меняются вместе). Нет ресурса — ничего. Событие — с фактическим `delta`.
+ *
+ * (A4) Встроенные ресурсы хода без `ResourceDef` (у существа нет записи в `resources`), только в бою:
+ * - `'action'` — `+n` даёт ещё `n` действий в текущем ходу (Action Surge): `turn.actionUsed −= n` (может стать
+ *   отрицательным — действие получено до основного); только в свой ход;
+ * - `'reaction'` — `−1` тратит реакцию (`turn.reactionUsed`), `+1` возвращает.
  */
 
 import { emit } from '../../events/emit';
 import { evaluateValue } from '../../math/values';
 import { requireCreature } from '../../queries/creature';
 import type { ContentBundle, Effect } from '../../types/content';
+import type { EntityId } from '../../types/core';
 import type { GameEvent } from '../../types/events';
 import type { GameState } from '../../types/state';
 import { type EffectContext, subjectOf, valueContext } from '../context';
@@ -20,7 +26,10 @@ export function resourceEffect(
 ): void {
   const who = subjectOf(ctx, effect.who, 'self');
   const r = requireCreature(draft, who).resources[effect.res];
-  if (!r) return;
+  if (!r) {
+    if (effect.res === 'action' || effect.res === 'reaction') turnResource(draft, effect, who, ctx, content, out);
+    return;
+  }
   const want = evaluateValue(effect.delta, valueContext(draft, content, ctx), draft.rng);
   let delta = Math.min(r.max - r.current, Math.max(-r.current, want));
   const i = effect.level !== undefined ? effect.level - 1 : -1;
@@ -40,4 +49,34 @@ export function resourceEffect(
     delta,
     ...(effect.level !== undefined ? { level: effect.level } : {}),
   });
+}
+
+/** Встроенные ресурсы хода `'action'` и `'reaction'` (см. описание модуля). */
+function turnResource(
+  draft: GameState,
+  effect: Extract<Effect, { e: 'resource' }>,
+  who: EntityId,
+  ctx: EffectContext,
+  content: ContentBundle,
+  out: GameEvent[],
+): void {
+  const turn = draft.combat?.turn;
+  if (!turn) return;
+  const want = evaluateValue(effect.delta, valueContext(draft, content, ctx), draft.rng);
+  let delta = 0;
+  if (effect.res === 'action') {
+    if (turn.actorId !== who || want === 0) return;
+    turn.actionUsed -= want;
+    delta = want;
+  } else if (want < 0 && !turn.reactionUsed[who]) {
+    turn.reactionUsed = { ...turn.reactionUsed, [who]: true };
+    delta = -1;
+  } else if (want > 0 && turn.reactionUsed[who]) {
+    const next = { ...turn.reactionUsed };
+    delete next[who];
+    turn.reactionUsed = next;
+    delta = 1;
+  }
+  if (delta === 0) return;
+  emit(draft, out, { t: 'resource', who, res: effect.res, delta });
 }

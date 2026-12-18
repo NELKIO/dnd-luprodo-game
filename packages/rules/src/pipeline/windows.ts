@@ -1,0 +1,328 @@
+/**
+ * Окна реакций конвейера (документ 11 §8: beforeAction, afterRoll, onHit, beforeDamage, afterDamage, leftReach,
+ * reducedToZero).
+ *
+ * Кандидаты: реакции существ (`reactionsOf`) с этим окном.
+ * - `scope: 'self'` — только участники события: действующий (`actor`) и цель (`target`);
+ * - `scope: { observerWithin }` — остальные существа не дальше `d` от действующего или цели (от края до края),
+ *   при `canSee` — видящие действующего; окно `leftReach` берёт реагирующих из `ctx.candidates` (кого покинули —
+ *   досягаемость уже проверена), без проверки дистанции.
+ * Порядок: цель, действующий, остальные по id.
+ * Роли условия и эффектов: `self` = `observer` = реагирующий; `attacker` = `source` = действующий;
+ * `defender` = `target` = цель.
+ *
+ * Проверки: жив и может реагировать (если в цене есть `reaction`), `if`, `limit`, хватает ли ресурсов (для
+ * `chosenSlot` варианты — круги доступных ячеек не ниже круга заклинания реакции, по возрастанию).
+ * Полезность `changesOutcome`: реакция пробно исполняется на копии состояния; полезна, только если класс исхода
+ * броска (успех/провал) меняется в пользу реагирующего: бросающий и его союзники хотят успеха, остальные —
+ * провала (Shield на собственной атаке бесполезен). Без броска (afterDamage, leftReach) — всегда полезна.
+ * Политика: `Creature.reactionPolicy[id] ?? def.prompt`; `off` — пропуск; `ask` у существа игрока — запрос
+ * (`ask`, пауза конвейера), у ИИ и при `auto` — принимается с наименьшим вариантом.
+ * Исполнение: цена (реакция хода, ресурсы, ячейка выбранного круга), `limit`, событие `reactionUsed`, эффекты `do`.
+ * После каждой реакции в `afterRoll` бросок пересчитывается: КД цели заново (+ укрытие), `recomputeOutcome`.
+ */
+import type { EvalEvent } from '../conditions/evaluate';
+import { evaluateCondition } from '../conditions/evaluate';
+import { relationOf } from '../conditions/predicates';
+import { valueContext } from '../effects/context';
+import { emit } from '../events/emit';
+import { toMeters } from '../math/abilities';
+import { evaluateValue } from '../math/values';
+import { acOf } from '../queries/ac';
+import { rollDie } from '../rng/dice';
+import { recomputeOutcome } from '../rolls/d20';
+import { creatureDistance } from '../spatial/footprint';
+import type { ContentBundle, Effect, PipelineWindow, ReactionDef } from '../types/content';
+import type { EntityId, ReactionId, Subject } from '../types/core';
+import type { GameEvent, RollBreakdown } from '../types/events';
+import type { Creature, GameState } from '../types/state';
+import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './economy';
+import { runEffects } from './run';
+import { ask, cloneState, PipelinePause, type Session, type WindowContext } from './session';
+import { EPS, lineOfSightFn } from './targets';
+
+/** Исход броска для предиката `outcome`. */
+export function rollOutcomeEvent(roll: RollBreakdown): EvalEvent['outcome'] {
+  const ok = roll.outcome === 'success' || roll.outcome === 'critSuccess';
+  if (roll.kind === 'attack') return roll.outcome === 'critSuccess' ? 'crit' : ok ? 'hit' : 'miss';
+  if (roll.kind === 'save') return ok ? 'saveSucceeded' : 'saveFailed';
+  return undefined;
+}
+
+function isSuccess(roll: RollBreakdown): boolean {
+  return roll.outcome === 'success' || roll.outcome === 'critSuccess';
+}
+
+/** Событие окна для условий: данные действия + исход и режим текущего броска. */
+export function windowEvent(ctx: WindowContext): EvalEvent {
+  const ev: EvalEvent = { ...ctx.event };
+  if (ctx.roll) {
+    const o = rollOutcomeEvent(ctx.roll);
+    if (o) ev.outcome = o;
+    ev.rollMode = ctx.roll.mode;
+  }
+  if (ctx.action !== undefined && ev.action === undefined) ev.action = ctx.action;
+  if (ctx.slotLevel !== undefined && ev.slotLevel === undefined) ev.slotLevel = ctx.slotLevel;
+  return ev;
+}
+
+function rolesFor(reactor: EntityId, ctx: WindowContext): Partial<Record<Subject, EntityId>> {
+  return {
+    ...(ctx.actor !== undefined ? { attacker: ctx.actor, source: ctx.actor } : {}),
+    ...(ctx.target !== undefined ? { target: ctx.target, defender: ctx.target } : {}),
+    self: reactor,
+    observer: reactor,
+  };
+}
+
+function candidateOrder(state: GameState, ctx: WindowContext): EntityId[] {
+  if (ctx.candidates) return [...ctx.candidates];
+  const ids = Object.keys(state.entities).sort();
+  const first = [ctx.target, ctx.actor].filter((x): x is EntityId => x !== undefined);
+  return [...new Set([...first, ...ids])];
+}
+
+function inScope(state: GameState, session: Session, def: ReactionDef, c: Creature, ctx: WindowContext): boolean {
+  if (ctx.candidates) return ctx.candidates.includes(c.id);
+  if (def.scope === 'self') return c.id === ctx.actor || c.id === ctx.target;
+  if (c.id === ctx.actor || c.id === ctx.target) return false;
+  const d = toMeters(def.scope.observerWithin);
+  const near = [ctx.actor, ctx.target].some((id) => {
+    const o = id !== undefined ? state.entities[id] : undefined;
+    return o !== undefined && creatureDistance(c, o) <= d + EPS;
+  });
+  if (!near) return false;
+  if (def.scope.canSee && ctx.actor !== undefined) {
+    const los = lineOfSightFn(state, session.map);
+    return evaluateCondition(
+      { p: 'canSee', who: 'self', target: 'source' },
+      { state, content: session.content, roles: rolesFor(c.id, ctx), ...(los ? { lineOfSight: los } : {}) },
+      'fast',
+    ).ok;
+  }
+  return true;
+}
+
+/** Варианты ячеек для цены `chosenSlot` (круги по возрастанию) или `undefined`, если выбора нет. */
+function slotOptions(def: ReactionDef, c: Creature, content: ContentBundle): string[] | undefined {
+  const cost = def.cost.find((x) => x.level === 'chosenSlot');
+  if (!cost) return undefined;
+  const r = c.resources[cost.res];
+  const min = minSlotLevel(def, content);
+  const out: string[] = [];
+  (r?.byLevel ?? []).forEach((n, i) => {
+    if (i + 1 >= min && n >= cost.amount) out.push(String(i + 1));
+  });
+  return out;
+}
+
+/** Круг заклинания реакции (по одноимённому действию-заклинанию; нет — 1). */
+function minSlotLevel(def: ReactionDef, content: ContentBundle): number {
+  return content.actions[def.id]?.spell?.level || 1;
+}
+
+function eligible(
+  state: GameState,
+  session: Session,
+  def: ReactionDef,
+  c: Creature,
+  roles: Partial<Record<Subject, EntityId>>,
+  ctx: WindowContext,
+): boolean {
+  const content = session.content;
+  if (c.life.state !== 'alive') return false;
+  const usesReaction = def.cost.some((x) => x.res === ECONOMY.reaction);
+  const los = lineOfSightFn(state, session.map);
+  const ectx = { state, content, roles, event: windowEvent(ctx), ...(los ? { lineOfSight: los } : {}) };
+  if (usesReaction && !evaluateCondition({ p: 'canReact', who: 'self' }, ectx, 'fast').ok) return false;
+  if (def.limit) {
+    const used =
+      def.limit.per === 'attack'
+        ? (session.attackUsage.get(`${ctx.roll?.id ?? ''}|${c.id}|reaction:${def.id}`) ?? 0)
+        : usageOf(c, def.limit.per, `reaction:${def.id}`);
+    if (used >= def.limit.count) return false;
+  }
+  for (const cost of def.cost) {
+    if (cost.level === 'chosenSlot') continue;
+    if (!canPay(state, c, cost.res, cost.amount, cost.level)) return false;
+  }
+  return evaluateCondition(def.if, ectx, 'fast').ok;
+}
+
+/** Пересчёт броска атаки окна: КД цели (+ укрытие) и исход. */
+export function refreshRoll(state: GameState, content: ContentBundle, ctx: WindowContext): void {
+  const roll = ctx.roll;
+  if (!roll) return;
+  if (
+    roll.kind === 'attack' &&
+    roll.target?.kind === 'AC' &&
+    roll.against !== undefined &&
+    state.entities[roll.against]
+  ) {
+    roll.target = { kind: 'AC', value: acOf(state, roll.against, content) + (ctx.acBonus ?? 0) };
+  }
+  recomputeOutcome(state, roll);
+}
+
+function payAndRun(
+  draft: GameState,
+  session: Session,
+  def: ReactionDef,
+  c: Creature,
+  roles: Partial<Record<Subject, EntityId>>,
+  ctx: WindowContext,
+  option: string | undefined,
+  out: GameEvent[],
+): void {
+  const level = option !== undefined && Number.isFinite(Number(option)) ? Number(option) : undefined;
+  for (const cost of def.cost) {
+    const lvl = cost.level === 'chosenSlot' ? level : cost.level;
+    spend(draft, c.id, cost.res, cost.amount, lvl, out);
+  }
+  if (def.limit) {
+    if (def.limit.per === 'attack') {
+      const k = `${ctx.roll?.id ?? ''}|${c.id}|reaction:${def.id}`;
+      session.attackUsage.set(k, (session.attackUsage.get(k) ?? 0) + 1);
+    } else addUsage(c, def.limit.per, `reaction:${def.id}`);
+  }
+  emit(draft, out, { t: 'reactionUsed', who: c.id, reaction: def.id });
+  runEffects(
+    draft,
+    session,
+    def.do,
+    { roles, event: windowEvent(ctx), ...(level !== undefined ? { slotLevel: level } : {}) },
+    out,
+    ctx.roll ? { roll: ctx.roll } : undefined,
+  );
+  if (ctx.roll) refreshRoll(draft, session.content, ctx);
+}
+
+/** Полезна ли реакция: пробный прогон на копии меняет исход броска в пользу реагирующего. */
+function useful(
+  draft: GameState,
+  session: Session,
+  def: ReactionDef,
+  c: Creature,
+  roles: Partial<Record<Subject, EntityId>>,
+  ctx: WindowContext,
+  option: string | undefined,
+): boolean {
+  const roll = ctx.roll;
+  if (!roll) return true;
+  const roller = draft.entities[roll.who];
+  const wantsSuccess = roller !== undefined && (roller.id === c.id || relationOf(c, roller) === 'ally');
+  const before = isSuccess(roll);
+  if (before === wantsSuccess) return false;
+  const sim = cloneState(draft);
+  const simCtx: WindowContext = { ...ctx, roll: cloneState(roll) };
+  const simC = sim.entities[c.id];
+  if (!simC) return false;
+  try {
+    payAndRun(sim, session.fork(), def, simC, roles, simCtx, option, []);
+  } catch (e) {
+    if (e instanceof PipelinePause) return true;
+    throw e;
+  }
+  return simCtx.roll !== undefined && isSuccess(simCtx.roll) === wantsSuccess;
+}
+
+/**
+ * Открывает окно реакций на черновике. МУТИРУЕТ `draft`, `ctx.roll`. Решение игрока по `ask` — из сессии или
+ * пауза (`PipelinePause`).
+ */
+export function openWindowIn(
+  draft: GameState,
+  session: Session,
+  window: PipelineWindow,
+  ctx: WindowContext,
+  out: GameEvent[],
+): void {
+  const content = session.content;
+  for (const id of candidateOrder(draft, ctx)) {
+    const c0 = draft.entities[id];
+    if (!c0) continue;
+    for (const rid of reactionsOf(draft, c0, content)) {
+      const def = content.reactions[rid];
+      const c = draft.entities[id];
+      if (!def || def.window !== window || !c) continue;
+      if (!inScope(draft, session, def, c, ctx)) continue;
+      const policy = c.reactionPolicy[rid] ?? def.prompt;
+      if (policy === 'off') continue;
+      const roles = rolesFor(c.id, ctx);
+      if (!eligible(draft, session, def, c, roles, ctx)) continue;
+      const options = slotOptions(def, c, content);
+      if (options && options.length === 0) continue;
+      let option = options?.[0];
+      if (def.usefulness === 'changesOutcome' && !useful(draft, session, def, c, roles, ctx, option)) continue;
+      if (policy === 'ask' && c.controller !== 'ai') {
+        const d = ask(
+          draft,
+          session,
+          {
+            who: c.id,
+            reaction: rid as ReactionId,
+            window,
+            trigger: {
+              ...(ctx.actor !== undefined ? { actor: ctx.actor } : {}),
+              ...(ctx.target !== undefined ? { target: ctx.target } : {}),
+              ...(ctx.action !== undefined ? { action: ctx.action } : {}),
+              ...(ctx.roll ? { roll: cloneState(ctx.roll) } : {}),
+              ...(ctx.damage !== undefined ? { damage: ctx.damage } : {}),
+            },
+            ...(options ? { options } : {}),
+          },
+          out,
+        );
+        if (!d.accept) continue;
+        if (d.option !== undefined && options?.includes(d.option)) option = d.option;
+      }
+      payAndRun(draft, session, def, c, roles, ctx, option, out);
+    }
+  }
+}
+
+// ─── Правка броска (`adjustRoll`) ────────────────────────────────────────────
+
+/**
+ * Обработчик `adjustRoll` для текущего броска окна: `add` — слагаемое (кости бросаются), `setD20` — выбранный d20,
+ * `reroll` — переброс одного (выбранного) или всех d20 (`keep: 'best'` — лучший из старого и нового, иначе новый).
+ * Исход пересчитывается (`recomputeOutcome`).
+ */
+export function adjustRoll(
+  draft: GameState,
+  roll: RollBreakdown,
+  effect: Extract<Effect, { e: 'adjustRoll' }>,
+  vctxRoles: Partial<Record<Subject, EntityId>>,
+  content: ContentBundle,
+  slotLevel?: number,
+): void {
+  if (effect.reroll) {
+    const fresh = roll.d20.map(() => rollDie(draft.rng, 20));
+    const best = roll.mode === 'disadvantage' ? Math.min(...fresh) : Math.max(...fresh);
+    const next =
+      effect.reroll === 'one' ? (fresh[0] ?? roll.kept) : roll.mode === 'normal' ? (fresh[0] ?? roll.kept) : best;
+    roll.d20 = [...roll.d20, ...(effect.reroll === 'one' ? fresh.slice(0, 1) : fresh)];
+    roll.kept = effect.keep === 'best' ? Math.max(roll.kept, next) : next;
+  }
+  if (effect.setD20 !== undefined) roll.kept = effect.setD20;
+  if (effect.add !== undefined) {
+    const value = evaluateValue(
+      effect.add,
+      valueContext(draft, content, { roles: vctxRoles, ...(slotLevel !== undefined ? { slotLevel } : {}) }),
+      draft.rng,
+    );
+    const dice = typeof effect.add === 'object' && 'dice' in effect.add ? effect.add.dice : undefined;
+    roll.mods.push({ label: 'rules.roll.reaction', value, ...(dice !== undefined ? { dice } : {}) });
+  }
+  recomputeOutcome(draft, roll);
+}
+
+/**
+ * Окно `afterRoll` для текущего броска: если реакции изменили бросок (Shield, Parry, приёмы), пишется повторное
+ * событие `roll` с тем же `id` — обновлённая раскладка (событие при броске — снимок до реакций).
+ */
+export function afterRollWindow(draft: GameState, session: Session, ctx: WindowContext, out: GameEvent[]): void {
+  const before = JSON.stringify(ctx.roll);
+  openWindowIn(draft, session, 'afterRoll', ctx, out);
+  if (ctx.roll && JSON.stringify(ctx.roll) !== before) emit(draft, out, { t: 'roll', roll: cloneState(ctx.roll) });
+}

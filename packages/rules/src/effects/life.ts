@@ -60,6 +60,13 @@ function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEve
   endConcentration(draft, c.id, content, out);
 }
 
+/** (A4) Смерть без урона (эффект `kill`: Exhaustion 6). Мёртвого не трогает. */
+export function killCreature(draft: GameState, who: EntityId, content: ContentBundle, out: GameEvent[]): void {
+  const c = requireCreature(draft, who);
+  if (c.life.state === 'dead') return;
+  die(draft, c, content, out);
+}
+
 function dropToZero(draft: GameState, c: Creature, overflow: number, content: ContentBundle, out: GameEvent[]): void {
   if (!isCharacter(c, content) || overflow >= c.hp.max) {
     die(draft, c, content, out);

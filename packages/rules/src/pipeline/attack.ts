@@ -1,0 +1,641 @@
+/**
+ * Бросок атаки и урон (документ 11 §8, `02_combat.md` §6, SRD 5.2.1 «Making an Attack»).
+ *
+ * Порядок атаки по существу:
+ * 1. Ситуативные помеха и прибавки: дальняя атака при враге в 1,5 м (видит атакующего, не недееспособен), цель
+ *    дальше нормальной дистанции, тяжёлое оружие при Сил/Лов < 13; укрытие (лучшее из карты и существ на линии) —
+ *    к КД; высота (`houseRules.highGroundAdvantage`): дальняя атака оружием с высоты ≥ 2,5 м над целью +2, снизу −2.
+ * 2. `d20Test` (d20 + мод + БМ против КД), событие `roll`; затем окончание статусов `endsOn attackRolled` у
+ *    атакующего (`as: 'actor'`) и у цели (`as: 'target'`), триггеры `attackRolled`.
+ * 3. Окно `afterRoll` (Shield, Parry, приёмы) — бросок пересчитывается после каждой реакции.
+ * 4. Попадание (натуральная 20 — крит; `critOnHit` цели в пределах дистанции — тоже крит): окно `onHit`, пакет урона
+ *    (урон `onHit`/`onCrit` по цели + `extraDamage` + `damageBonus` атакующего, по типам; на крите кости дважды,
+ *    модификаторы — один раз), окно `beforeDamage`, урон, триггеры `attackHit` (Sneak Attack), окно `afterDamage`,
+ *    окно `reducedToZero`, прочие эффекты попадания, мастерство оружия.
+ * 5. Промах: эффекты `onMiss`, триггеры `attackMissed`, мастерство (Graze).
+ * Атака по объекту карты — против `PropDef.breakable.ac`, урон — `damageProp`, без окон.
+ */
+
+import { afterEvents, damageProp } from '../combat/hazards';
+import type { EvalEvent } from '../conditions/evaluate';
+import { evaluateCondition } from '../conditions/evaluate';
+import { activeStatusIds, relationOf } from '../conditions/predicates';
+import { type EffectContext, valueContext } from '../effects/context';
+import { rollDamage } from '../effects/handlers/damage';
+import { applyDamage } from '../effects/life';
+import { emit } from '../events/emit';
+import { toMeters } from '../math/abilities';
+import { collectModifiers, levelFactor } from '../modifiers/collect';
+import { abilityScore } from '../queries/abilities';
+import { acOf } from '../queries/ac';
+import { equippedItem } from '../queries/creature';
+import { attackInfoOf, d20Test } from '../rolls/d20';
+import { creatureDistance, distanceToPoint } from '../spatial/footprint';
+import { HIGH_GROUND_MIN_DELTA, heightDelta } from '../spatial/height';
+import { endStatusesOnEvent } from '../statuses/tick';
+import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../types/content';
+import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
+import type { DamagePart, GameEvent, RollBreakdown, RollMod } from '../types/events';
+import type { Creature, GameState } from '../types/state';
+import { type WeaponUse, weaponFor } from './declare';
+import { ownActions } from './economy';
+import { applyMastery } from './mastery';
+import { runEffects } from './run';
+import { cloneState, type Session, type WindowContext } from './session';
+import { coverAgainst, coverBonus, EPS, hostileAdjacent, lineOfSightFn, mapProp, reachOf } from './targets';
+import { fireTriggers } from './triggers';
+import { afterRollWindow, openWindowIn } from './windows';
+
+/** Предел вложенности атак (Cleave → реакция → …). */
+const MAX_DEPTH = 8;
+
+export interface AttackRequest {
+  attacker: EntityId;
+  target?: EntityId;
+  /** Объект карты вместо существа. */
+  prop?: string;
+  /** Действие (для событий и условий `action`). */
+  action: string;
+  kind: AttackKind;
+  weapon: WeaponUse;
+  onHit: readonly Effect[];
+  onCrit?: readonly Effect[];
+  onMiss?: readonly Effect[];
+  /** Урон без положительного мода характеристики (Light-атака, Cleave). */
+  noAbilityModToDamage?: boolean;
+  extraDamage?: ValueExpr;
+  slotLevel?: number;
+  /** Может сработать мастерство оружия. */
+  mastery: boolean;
+  /** Характеристика атаки вместо выбора ядра. */
+  ability?: Ability;
+}
+
+export interface AttackResult {
+  roll: RollBreakdown;
+  hit: boolean;
+  crit: boolean;
+  /** Урон цели (после сопротивлений), включая урон триггеров. */
+  dealt: number;
+}
+
+export interface DamageGroup {
+  type: DamageType;
+  amount: number;
+  parts: DamagePart[];
+}
+
+/** `{ abilityMod: 'attack' }` → `min(мод, 0)`: положительный мод не добавляется, отрицательный — да. */
+export function withoutPositiveMod(expr: ValueExpr): ValueExpr {
+  if (typeof expr !== 'object') return expr;
+  if ('abilityMod' in expr && expr.abilityMod === 'attack') return { min: [expr, 0] };
+  if ('sum' in expr) return { sum: expr.sum.map(withoutPositiveMod) };
+  return expr;
+}
+
+/** Кости оружия для `{ weaponDamage }`: Versatile — двумя руками, если вторая рука пуста. */
+export function weaponDice(
+  state: GameState,
+  c: Creature,
+  content: ContentBundle,
+  use: WeaponUse,
+): { main?: string; off?: string } {
+  const off = equippedItem(state, c, 'offHand', content);
+  const dice = (def: ItemDef | undefined, slot: string | undefined): string | undefined => {
+    const w = def?.weapon;
+    if (!w) return undefined;
+    return w.versatile && slot === 'mainHand' && !off ? w.versatile : w.damage;
+  };
+  const mainUse = use.hand === 'main' && use.def ? use : undefined;
+  const main = mainUse
+    ? dice(mainUse.def, mainUse.slot)
+    : dice(equippedItem(state, c, 'mainHand', content)?.def, 'mainHand');
+  const offDice = use.hand === 'off' && use.def ? use.def.weapon?.damage : off?.def.weapon?.damage;
+  return { ...(main !== undefined ? { main } : {}), ...(offDice !== undefined ? { off: offDice } : {}) };
+}
+
+function isTargetDamage(e: Effect): e is Extract<Effect, { e: 'damage' }> {
+  return e.e === 'damage' && (e.to === undefined || e.to === 'target' || e.to === 'defender');
+}
+
+function addGroup(groups: DamageGroup[], type: DamageType, r: { total: number; parts: DamagePart[] }): void {
+  const g = groups.find((x) => x.type === type);
+  if (g) {
+    g.amount += r.total;
+    g.parts.push(...r.parts);
+  } else groups.push({ type, amount: r.total, parts: [...r.parts] });
+}
+
+function bonusMatches(
+  on: { attack?: 'melee' | 'ranged' | 'weapon' | 'spell' },
+  info: NonNullable<EvalEvent['attack']>,
+): boolean {
+  if (on.attack === undefined) return true;
+  if (on.attack === 'melee' || on.attack === 'ranged') return info.range === on.attack;
+  return info.via === on.attack;
+}
+
+/** Бросок пакета урона атаки по типам. МУТИРУЕТ `rng`. */
+export function rollPacket(
+  draft: GameState,
+  content: ContentBundle,
+  req: AttackRequest,
+  effects: readonly Extract<Effect, { e: 'damage' }>[],
+  ctx: EffectContext,
+  target: EntityId | undefined,
+): DamageGroup[] {
+  const groups: DamageGroup[] = [];
+  const vctx = valueContext(draft, content, ctx);
+  const weaponType = ctx.weaponDamageType;
+  const typeOf = (t: DamageType | 'weapon'): DamageType => {
+    if (t !== 'weapon') return t;
+    if (!weaponType) throw new Error('rules.error.noWeaponDamageType');
+    return t === 'weapon' ? weaponType : t;
+  };
+  for (const e of effects) {
+    const type = typeOf(e.type);
+    const amount = req.noAbilityModToDamage ? withoutPositiveMod(e.amount) : e.amount;
+    addGroup(groups, type, rollDamage(amount, vctx, draft.rng, ctx.crit === true && e.crit !== 'none', type));
+  }
+  const firstType = groups[0]?.type ?? weaponType;
+  if (req.extraDamage !== undefined && firstType) {
+    addGroup(groups, firstType, rollDamage(req.extraDamage, vctx, draft.rng, ctx.crit === true, firstType));
+  }
+  const info = attackInfoOf(req.kind);
+  const mods = collectModifiers(draft, req.attacker, content, {
+    ...(target !== undefined ? { roles: { target } } : {}),
+    ...(ctx.event ? { event: ctx.event } : {}),
+  });
+  for (const a of mods) {
+    if (a.mod.m !== 'damageBonus' || !bonusMatches(a.mod.on, info)) continue;
+    const type = a.mod.type ?? firstType;
+    if (!type) continue;
+    const f = levelFactor(a);
+    const value: ValueExpr = f === 1 ? a.mod.value : { mul: [a.mod.value, f] };
+    addGroup(
+      groups,
+      type,
+      rollDamage(value, { ...vctx, roles: { ...vctx.roles, self: req.attacker } }, draft.rng, ctx.crit === true, type),
+    );
+  }
+  return groups;
+}
+
+/**
+ * Урон пакета существу с окнами: `beforeDamage` → урон по типам → `between` (триггеры попадания) → `afterDamage`
+ * → `reducedToZero` (если цель упала до 0). Возвращает итоговый урон цели (по событиям `damage`).
+ */
+export function dealDamage(
+  draft: GameState,
+  session: Session,
+  d: { source?: EntityId; target: EntityId; groups: DamageGroup[]; crit: boolean; event?: EvalEvent; action?: string },
+  out: GameEvent[],
+  between?: () => void,
+): number {
+  const content = session.content;
+  const t = draft.entities[d.target];
+  if (!t || t.life.state === 'dead') return 0;
+  const total = d.groups.reduce((s, g) => s + g.amount, 0);
+  const base: WindowContext = {
+    ...(d.source !== undefined ? { actor: d.source } : {}),
+    target: d.target,
+    ...(d.action !== undefined ? { action: d.action } : {}),
+    ...(d.event ? { event: d.event } : {}),
+  };
+  openWindowIn(draft, session, 'beforeDamage', { ...base, damage: total }, out);
+  const wasUp = t.hp.current > 0;
+  const from = out.length;
+  for (const g of d.groups) {
+    applyDamage(
+      draft,
+      d.target,
+      {
+        amount: g.amount,
+        type: g.type,
+        crit: d.crit,
+        parts: g.parts,
+        ...(d.source !== undefined ? { source: d.source } : {}),
+      },
+      content,
+      out,
+      d.event,
+    );
+  }
+  const mid = out.length;
+  between?.();
+  afterEvents(draft, session, from, mid, out);
+  let dealt = 0;
+  for (let i = from; i < out.length; i++) {
+    const ev = out[i];
+    if (ev?.t === 'damage' && ev.target === d.target) dealt += ev.amount;
+  }
+  if (dealt > 0) {
+    const roles = { ...(d.source !== undefined ? { attacker: d.source, source: d.source } : {}), target: d.target };
+    fireTriggers(
+      draft,
+      session,
+      { on: 'damageTaken', who: d.target, as: 'target', roles, ...(d.event ? { event: d.event } : {}) },
+      out,
+    );
+    if (d.source !== undefined) {
+      fireTriggers(
+        draft,
+        session,
+        { on: 'damageDealt', who: d.source, as: 'actor', roles, ...(d.event ? { event: d.event } : {}) },
+        out,
+      );
+    }
+  }
+  openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
+  const now = draft.entities[d.target];
+  if (wasUp && now && now.hp.current <= 0) {
+    openWindowIn(draft, session, 'reducedToZero', { ...base, damage: dealt }, out);
+    if (d.source !== undefined) {
+      fireTriggers(
+        draft,
+        session,
+        { on: 'reducedToZero', who: d.source, as: 'actor', roles: { target: d.target, attacker: d.source } },
+        out,
+      );
+    }
+  }
+  return dealt;
+}
+
+function critOnHit(state: GameState, content: ContentBundle, a: Creature, t: Creature, event: EvalEvent): boolean {
+  const d = creatureDistance(a, t);
+  return collectModifiers(state, t.id, content, { roles: { attacker: a.id }, event }).some(
+    (x) => x.mod.m === 'critOnHit' && d <= toMeters(x.mod.within) + EPS,
+  );
+}
+
+/** Ситуативная помеха атаки (дальний бой, дистанция, тяжёлое оружие). */
+function situationalDisadvantage(
+  state: GameState,
+  session: Session,
+  a: Creature,
+  req: AttackRequest,
+  targetDist: number,
+): boolean {
+  const content = session.content;
+  const info = attackInfoOf(req.kind);
+  const w = req.weapon.def?.weapon;
+  if (info.range === 'ranged') {
+    const los = lineOfSightFn(state, session.map);
+    const sees = (x: Creature) =>
+      evaluateCondition(
+        { p: 'canSee', who: 'self', target: 'target' },
+        { state, content, roles: { self: x.id, target: a.id }, ...(los ? { lineOfSight: los } : {}) },
+        'fast',
+      ).ok;
+    if (hostileAdjacent(state, a, sees, (x) => activeStatusIds(x, content).has('incapacitated'))) return true;
+    const normal = w?.rangeNormal;
+    if (normal && targetDist > toMeters(normal) + EPS) return true;
+  }
+  if (w?.properties.includes('heavy')) {
+    const need = w.range === 'ranged' ? 'dex' : 'str';
+    if (abilityScore(state, a.id, content, need) < 13) return true;
+  }
+  return false;
+}
+
+/** Атака по существу или объекту. МУТИРУЕТ `draft`; `undefined` — атака невозможна (цель исчезла, атакующий выбыл). */
+export function performAttack(
+  draft: GameState,
+  session: Session,
+  req: AttackRequest,
+  out: GameEvent[],
+): AttackResult | undefined {
+  if (session.depth >= MAX_DEPTH) return undefined;
+  session.depth += 1;
+  try {
+    return attackOnce(draft, session, req, out);
+  } finally {
+    session.depth -= 1;
+  }
+}
+
+function attackOnce(
+  draft: GameState,
+  session: Session,
+  req: AttackRequest,
+  out: GameEvent[],
+): AttackResult | undefined {
+  const content = session.content;
+  const a = draft.entities[req.attacker];
+  if (a?.life.state !== 'alive') return undefined;
+  const t = req.target !== undefined ? draft.entities[req.target] : undefined;
+  const prop = req.prop !== undefined ? mapProp(session.map, req.prop) : undefined;
+  const breakable = prop ? content.props?.[prop.kind]?.breakable : undefined;
+  if (t ? t.life.state === 'dead' : !prop || !breakable || draft.props[prop.id]?.destroyed) return undefined;
+
+  const info = attackInfoOf(req.kind);
+  const targetPos = t ? t.pos : (prop as NonNullable<typeof prop>).pos;
+  const dist = t ? creatureDistance(a, t) : distanceToPoint(a, targetPos);
+  const mods: RollMod[] = [];
+  if (draft.houseRules.highGroundAdvantage && req.kind === 'rangedWeapon') {
+    const dh = heightDelta(a.pos, targetPos);
+    if (dh >= HIGH_GROUND_MIN_DELTA - EPS) mods.push({ label: 'rules.roll.highGround', value: 2 });
+    else if (dh <= -HIGH_GROUND_MIN_DELTA + EPS) mods.push({ label: 'rules.roll.lowGround', value: -2 });
+  }
+  const acBonus = t ? coverBonus(coverAgainst(draft, session.map, a.pos, t, [a.id])) : 0;
+  const event: EvalEvent = {
+    attack: info,
+    action: req.action,
+    ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
+  };
+  const roll = d20Test(
+    draft,
+    {
+      kind: 'attack',
+      who: a.id,
+      ...(t ? { against: t.id } : {}),
+      attack: {
+        kind: req.kind,
+        ...(req.weapon.itemId !== undefined ? { itemId: req.weapon.itemId } : {}),
+        ...(req.ability ? { ability: req.ability } : {}),
+      },
+      target: { kind: 'AC', value: t ? acOf(draft, t.id, content) + acBonus : (breakable?.ac ?? 10) },
+      mods,
+      disadvantage: situationalDisadvantage(draft, session, a, req, dist),
+      event,
+    },
+    content,
+  );
+  emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+  const ability: Ability = roll.ability ?? req.ability ?? 'str';
+  const wctx: WindowContext = {
+    actor: a.id,
+    ...(t ? { target: t.id } : {}),
+    action: req.action,
+    roll,
+    acBonus,
+    event,
+    ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
+  };
+  if (t) {
+    endStatusesOnEvent(
+      draft,
+      a.id,
+      'attackRolled',
+      { as: 'actor', roles: { attacker: a.id, target: t.id }, event },
+      content,
+      out,
+    );
+    endStatusesOnEvent(draft, t.id, 'attackRolled', { as: 'target', roles: { attacker: a.id }, event }, content, out);
+    const rolled = { ...event, rollMode: roll.mode };
+    fireTriggers(
+      draft,
+      session,
+      {
+        on: 'attackRolled',
+        who: a.id,
+        as: 'actor',
+        roles: { target: t.id, attacker: a.id, defender: t.id },
+        event: rolled,
+        attackId: roll.id,
+      },
+      out,
+    );
+    fireTriggers(
+      draft,
+      session,
+      {
+        on: 'attackRolled',
+        who: t.id,
+        as: 'target',
+        roles: { target: t.id, attacker: a.id, source: a.id },
+        event: rolled,
+        attackId: roll.id,
+      },
+      out,
+    );
+    afterRollWindow(draft, session, wctx, out);
+  }
+
+  const hit = roll.outcome === 'success' || roll.outcome === 'critSuccess';
+  const crit = roll.outcome === 'critSuccess' || (hit && t !== undefined && critOnHit(draft, content, a, t, event));
+  const evAfter: EvalEvent = { ...event, rollMode: roll.mode, outcome: crit ? 'crit' : hit ? 'hit' : 'miss' };
+  const ctx: EffectContext = {
+    roles: { self: a.id, attacker: a.id, ...(t ? { target: t.id, defender: t.id } : {}) },
+    event: evAfter,
+    crit,
+    attackAbility: ability,
+    weaponDice: weaponDice(draft, a, content, req.weapon),
+    ...(req.weapon.def?.weapon
+      ? { weaponDamageType: req.weapon.def.weapon.damageType }
+      : req.kind === 'unarmed'
+        ? { weaponDamageType: 'bludgeoning' as DamageType }
+        : {}),
+    ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
+  };
+  const fx = [...req.onHit, ...(crit ? (req.onCrit ?? []) : [])];
+  const damageFx = fx.filter(isTargetDamage);
+  const otherFx = fx.filter((e) => !isTargetDamage(e));
+
+  if (!t) {
+    if (hit && prop) {
+      for (const g of rollPacket(draft, content, req, damageFx, ctx, undefined)) {
+        if (damageProp(draft, session, prop.id, g.amount, g.type, a.id, out)) break;
+      }
+    }
+    return { roll, hit, crit, dealt: 0 };
+  }
+
+  let dealt = 0;
+  if (hit) {
+    openWindowIn(draft, session, 'onHit', { ...wctx, event: evAfter }, out);
+    const groups = rollPacket(draft, content, req, damageFx, ctx, t.id);
+    dealt = dealDamage(
+      draft,
+      session,
+      { source: a.id, target: t.id, groups, crit, event: evAfter, action: req.action },
+      out,
+      () => {
+        fireTriggers(
+          draft,
+          session,
+          {
+            on: 'attackHit',
+            who: a.id,
+            as: 'actor',
+            roles: { target: t.id, attacker: a.id, defender: t.id },
+            event: evAfter,
+            ctx,
+            attackId: roll.id,
+          },
+          out,
+        );
+        fireTriggers(
+          draft,
+          session,
+          {
+            on: 'attackHit',
+            who: t.id,
+            as: 'target',
+            roles: { target: t.id, attacker: a.id, source: a.id },
+            event: evAfter,
+            attackId: roll.id,
+          },
+          out,
+        );
+      },
+    );
+    if (draft.entities[t.id]?.life.state !== 'dead') runEffects(draft, session, otherFx, ctx, out);
+  } else {
+    runEffects(draft, session, req.onMiss, ctx, out);
+    fireTriggers(
+      draft,
+      session,
+      {
+        on: 'attackMissed',
+        who: a.id,
+        as: 'actor',
+        roles: { target: t.id, attacker: a.id },
+        event: evAfter,
+        attackId: roll.id,
+      },
+      out,
+    );
+    fireTriggers(
+      draft,
+      session,
+      {
+        on: 'attackMissed',
+        who: t.id,
+        as: 'target',
+        roles: { target: t.id, attacker: a.id, source: a.id },
+        event: evAfter,
+        attackId: roll.id,
+      },
+      out,
+    );
+  }
+  if (req.mastery) {
+    applyMastery(
+      draft,
+      session,
+      {
+        attacker: a.id,
+        target: t.id,
+        weapon: req.weapon,
+        roll,
+        hit,
+        dealt,
+        ability,
+        melee: info.range === 'melee',
+        event: { action: req.action },
+      },
+      (d, attacker, second, weapon) => {
+        const { extraDamage: _extra, onCrit: _crit, onMiss: _miss, ...rest } = req;
+        performAttack(d, session, { ...rest, attacker, target: second, weapon, noAbilityModToDamage: true }, out);
+      },
+      out,
+    );
+  }
+  return { roll, hit, crit, dealt };
+}
+
+// ─── Атака из эффекта (`attack`: атака по возможности, Multiattack, Riposte) ───
+
+const WEAPON_HIT = (hand: 'main' | 'off'): Effect => ({
+  e: 'damage',
+  amount: { sum: [{ weaponDamage: hand }, { abilityMod: 'attack' }] },
+  type: 'weapon',
+});
+
+const UNARMED_HIT: Effect = { e: 'damage', amount: { sum: [1, { abilityMod: 'str' }] }, type: 'bludgeoning' };
+
+/** Атака существа «основным оружием», «второй рукой», безоружным ударом или действием `ActionId`. */
+export function attackRequestFor(
+  state: GameState,
+  c: Creature,
+  withSpec: 'main' | 'off' | 'unarmed' | string,
+  target: EntityId,
+  content: ContentBundle,
+): AttackRequest | undefined {
+  const unarmed: AttackRequest = {
+    attacker: c.id,
+    target,
+    action: 'unarmedStrike',
+    kind: 'unarmed',
+    weapon: { hand: 'main' },
+    onHit: [UNARMED_HIT],
+    mastery: false,
+  };
+  if (withSpec === 'unarmed') return unarmed;
+  if (withSpec === 'main' || withSpec === 'off') {
+    const slot = withSpec === 'main' ? 'mainHand' : 'offHand';
+    const it = equippedItem(state, c, slot, content);
+    if (it?.def.weapon && it.def.weapon.range === 'melee') {
+      return {
+        attacker: c.id,
+        target,
+        action: withSpec === 'main' ? 'meleeAttack' : 'offhandAttack',
+        kind: 'meleeWeapon',
+        weapon: { itemId: it.itemId, def: it.def, slot, hand: withSpec },
+        onHit: [WEAPON_HIT(withSpec)],
+        mastery: true,
+        ...(withSpec === 'off' ? { noAbilityModToDamage: true } : {}),
+      };
+    }
+    if (withSpec === 'off') return undefined;
+    // естественное оружие монстра: рукопашное действие-атака без `weaponDamage`
+    for (const id of ownActions(state, c, content)) {
+      const def = content.actions[id];
+      if (def?.resolution.kind !== 'attack' || def.resolution.attack !== 'meleeWeapon') continue;
+      if (JSON.stringify(def.outcomes.onHit ?? []).includes('weaponDamage')) continue;
+      return fromAction(state, c, def, target, content);
+    }
+    return unarmed;
+  }
+  const def = content.actions[withSpec];
+  return def ? fromAction(state, c, def, target, content) : undefined;
+}
+
+/** Запрос атаки по записи действия (разрешение `attack`). */
+export function fromAction(
+  state: GameState,
+  c: Creature,
+  def: ActionDef,
+  target: EntityId,
+  content: ContentBundle,
+  itemId?: string,
+): AttackRequest | undefined {
+  if (def.resolution.kind !== 'attack') return undefined;
+  const weapon = weaponFor(state, c, def, content, itemId);
+  return {
+    attacker: c.id,
+    target,
+    action: def.id,
+    kind: def.resolution.attack,
+    weapon,
+    onHit: def.outcomes.onHit ?? [],
+    ...(def.outcomes.onCrit ? { onCrit: def.outcomes.onCrit } : {}),
+    ...(def.outcomes.onMiss ? { onMiss: def.outcomes.onMiss } : {}),
+    mastery: weapon.def?.weapon !== undefined && !def.spell,
+  };
+}
+
+/** Цель `chooseWithin`: ближайший к атакующему враг в `within` от текущей цели (кроме неё) и в досягаемости. */
+export function chooseWithin(
+  state: GameState,
+  c: Creature,
+  around: EntityId | undefined,
+  within: number,
+  content: ContentBundle,
+): EntityId | undefined {
+  const center = around !== undefined ? state.entities[around] : undefined;
+  const reach = reachOf(state, c, content);
+  return Object.values(state.entities)
+    .filter(
+      (x) =>
+        x.id !== c.id &&
+        x.id !== around &&
+        x.life.state !== 'dead' &&
+        relationOf(c, x) === 'enemy' &&
+        (!center || creatureDistance(x, center) <= within + EPS) &&
+        creatureDistance(c, x) <= reach + EPS,
+    )
+    .sort((x, y) => creatureDistance(c, x) - creatureDistance(c, y) || (x.id < y.id ? -1 : 1))[0]?.id;
+}

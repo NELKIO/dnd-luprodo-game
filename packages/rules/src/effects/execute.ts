@@ -6,7 +6,7 @@
 import type { ContentBundle, Effect } from '../types/content';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
-import type { EffectContext } from './context';
+import { type EffectContext, subjectOf } from './context';
 import { applyStatusEffect } from './handlers/applyStatus';
 import { attackEffect } from './handlers/attack';
 import { chanceEffect } from './handlers/chance';
@@ -22,6 +22,7 @@ import { resourceEffect } from './handlers/resource';
 import { saveEffect } from './handlers/save';
 import { setFlagEffect } from './handlers/setFlag';
 import { tempHpEffect } from './handlers/tempHp';
+import { killCreature } from './life';
 
 function needsPipeline(e: Effect['e']): Error {
   return new Error(`rules.error.effectNeedsPipeline: ${e}`);
@@ -70,6 +71,9 @@ export function executeEffect(
       return;
     case 'endConcentration':
       endConcentrationEffect(draft, effect, ctx, content, out);
+      return;
+    case 'kill':
+      killCreature(draft, subjectOf(ctx, effect.who, 'target'), content, out);
       return;
     case 'setFlag':
       setFlagEffect(draft, effect, ctx, content, out);

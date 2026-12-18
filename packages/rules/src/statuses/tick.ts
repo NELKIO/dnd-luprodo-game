@@ -95,12 +95,14 @@ export function tickStatuses(draft: GameState, at: TickAt, content: ContentBundl
  * Снимает статусы `who` с `endsOn { event }` (и выполненным `if`). Роли условия: `self = target = who`,
  * `source` — наложивший, плюс `ctx.roles`. Вызывается ядром для `damageTaken`, `turnStart`, `turnEnd`;
  * конвейер действий (A4) — для остальных событий.
+ * `ctx.as` (A4) — роль `who` в событии (`'actor'` — действует сам, `'target'` — действуют на него): записи
+ * `endsOn` с другим `as` не срабатывают; без `ctx.as` или без `as` в записи роль не проверяется.
  */
 export function endStatusesOnEvent(
   draft: GameState,
   who: EntityId,
   event: EventType,
-  ctx: { roles?: Partial<Record<Subject, EntityId>>; event?: EvalEvent },
+  ctx: { roles?: Partial<Record<Subject, EntityId>>; event?: EvalEvent; as?: 'actor' | 'target' },
   content: ContentBundle,
   out: GameEvent[],
 ): void {
@@ -112,6 +114,7 @@ export function endStatusesOnEvent(
       (e) =>
         'event' in e &&
         e.event === event &&
+        (e.as === undefined || ctx.as === undefined || e.as === ctx.as) &&
         (e.if === undefined ||
           evaluateCondition(
             e.if,

@@ -10,7 +10,8 @@
  *   `DialogueDef`, `ScenarioDef`, `HouseRuleDef`, `PropDef`, `ContentBundle`;
  * - A6 (контент): `ActionResolution` `abilityCheck` и `save.orAbility`, исходы `once` и `onCheckSuccess|onCheckFail`,
  *   `Effect attack.extraDamage`, `CreatureTemplate.species|background|weaponMasteries`, `ScenarioDef.zoneTriggers`,
- *   `ContentBundle.houseRules|props`, `Effect heal.upToPercentOfMax`, встроенный ресурс хода `'action'`.
+ *   `ContentBundle.houseRules|props`, `Effect heal.upToPercentOfMax`, встроенный ресурс хода `'action'`;
+ * - A4 (конвейер): `StatusEndsOn.as` (чей бросок атаки снимает статус), `Effect kill`.
  */
 import type {
   Ability,
@@ -107,7 +108,7 @@ export type Effect =
       amount: ValueExpr;
       /**
        * A6: лечение не поднимает хиты цели выше этого процента её максимума (Preserve Life — 50);
-       * если хиты уже выше — не лечит. Исполнитель (A4) ещё не учитывает поле.
+       * если хиты уже выше — не лечит.
        */
       upToPercentOfMax?: number;
     }
@@ -134,9 +135,12 @@ export type Effect =
       extraDamage?: ValueExpr;
     }
   | { e: 'useAction'; action: ActionId; free: boolean; target?: Subject }
+  /** (A4) Смерть цели без урона и спасбросков (Exhaustion 6: `levels.onMax`). */
+  | { e: 'kill'; who?: Subject }
   /**
    * Встроенные ресурсы хода (без `ResourceDef`, по `CombatState.turn`): `'reaction'` и `'action'`.
-   * A6: `{ res: 'action', delta: 1 }` — ещё одно действие в этом ходу (Action Surge); исполнитель (A4) ещё не учитывает.
+   * A6: `{ res: 'action', delta: 1 }` — ещё одно действие в этом ходу (Action Surge); `'reaction'`: −1 тратит реакцию
+   * хода, +1 возвращает (A4, только в бою; у существа нет записи ресурса с таким id).
    */
   | { e: 'resource'; who?: Subject; res: ResourceId; delta: ValueExpr; level?: number }
   | { e: 'hazard'; op: 'create'; hazard: HazardId; at: Subject | 'point'; radius: Distance; duration?: DurationSpec }
@@ -252,8 +256,14 @@ export type DurationSpec =
   | 'concentration'
   | { untilRest: 'short' | 'long' };
 
+/**
+ * Окончание статуса. `event` — по событию; `as` (A4) — роль носителя в событии: `'actor'` — он действует
+ * (Sapped, Hidden: его собственный бросок атаки), `'target'` — действуют на него (Vexed, Guided, Distracted:
+ * бросок атаки по нему); нет — любая роль. `saveAt` — спасбросок в начале или конце хода носителя.
+ */
 export type StatusEndsOn =
-  { event: EventType; if?: Condition } | { saveAt: 'endOfTurn' | 'startOfTurn'; ability: Ability; dc: DcExpr };
+  | { event: EventType; as?: 'actor' | 'target'; if?: Condition }
+  | { saveAt: 'endOfTurn' | 'startOfTurn'; ability: Ability; dc: DcExpr };
 
 export interface StatusDef extends Provenance {
   id: StatusId;

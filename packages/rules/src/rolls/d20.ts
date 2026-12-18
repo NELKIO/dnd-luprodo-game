@@ -260,20 +260,48 @@ export function flatTotal(state: GameState, prep: PreparedD20, content: ContentB
   return sum;
 }
 
-function outcomeOf(state: GameState, prep: PreparedD20, kept: number, total: number): RollOutcome {
-  if (prep.auto === 'fail') return 'failure';
-  if (prep.auto === 'success') return 'success';
-  const kind = prep.info.kind;
+interface OutcomeInput {
+  kind: RollKind;
+  auto?: 'fail' | 'success';
+  critMin: number;
+  target?: { kind: 'AC' | 'DC'; value: number };
+}
+
+function outcomeOf(state: GameState, p: OutcomeInput, kept: number, total: number): RollOutcome {
+  if (p.auto === 'fail') return 'failure';
+  if (p.auto === 'success') return 'success';
+  const kind = p.kind;
   if (kind === 'attack') {
     if (kept === 1) return 'critFailure';
-    if (kept >= prep.critMin) return 'critSuccess';
+    if (kept >= p.critMin) return 'critSuccess';
   }
   if (kind === 'deathSave' || (kind === 'check' && state.houseRules.nat20AutoSuccessChecks)) {
     if (kept === 20) return 'critSuccess';
     if (kept === 1) return 'critFailure';
   }
-  if (!prep.target) return 'success';
-  return total >= prep.target.value ? 'success' : 'failure';
+  if (!p.target) return 'success';
+  return total >= p.target.value ? 'success' : 'failure';
+}
+
+/**
+ * Пересчёт броска после правок окна `afterRoll` (A4): `total` = `kept` + Σ `mods`, исход — по тем же правилам,
+ * что в `d20Test` (натуральные 1/20, `critMin`, `auto`, КД/Сл из `roll.target`). МУТИРУЕТ `roll`, возвращает его.
+ * Shield меняет `roll.target.value`, Bardic Inspiration — добавляет слагаемое, перебросы — `d20`/`kept`.
+ */
+export function recomputeOutcome(state: GameState, roll: RollBreakdown): RollBreakdown {
+  roll.total = roll.kept + roll.mods.reduce((s, m) => s + m.value, 0);
+  roll.outcome = outcomeOf(
+    state,
+    {
+      kind: roll.kind,
+      ...(roll.auto ? { auto: roll.auto } : {}),
+      critMin: roll.critMin ?? 20,
+      ...(roll.target ? { target: roll.target } : {}),
+    },
+    roll.kept,
+    roll.total,
+  );
+  return roll;
 }
 
 /**
@@ -308,7 +336,19 @@ export function d20Test(draft: GameState, p: D20TestParams, content: ContentBund
     kept,
     mods,
     total,
-    ...(prep.target ? { target: prep.target } : {}),
-    outcome: outcomeOf(draft, prep, kept, total),
+    ...(prep.target ? { target: { ...prep.target } } : {}),
+    outcome: outcomeOf(
+      draft,
+      {
+        kind: prep.info.kind,
+        ...(prep.auto ? { auto: prep.auto } : {}),
+        critMin: prep.critMin,
+        ...(prep.target ? { target: prep.target } : {}),
+      },
+      kept,
+      total,
+    ),
+    ...(p.kind === 'attack' && prep.critMin < 20 ? { critMin: prep.critMin } : {}),
+    ...(prep.auto ? { auto: prep.auto } : {}),
   };
 }

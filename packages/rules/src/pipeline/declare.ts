@@ -1,0 +1,486 @@
+/**
+ * Объявление действия (документ 11 §8 «Конвейер действия»: declare → validate): итоговое описание действия
+ * (вариант, апкаст, рост заговора), выбор оружия, проверка доступности, экономии, стоимости и целей —
+ * с объяснением всех причин отказа (`CondResult`, коды → `rules.reason.<code>`).
+ */
+import { evaluateCondition } from '../conditions/evaluate';
+import { activeStatusIds } from '../conditions/predicates';
+import { toMeters } from '../math/abilities';
+import { evaluateValue } from '../math/values';
+import { collectModifiers } from '../modifiers/collect';
+import { characterLevel, equippedItem } from '../queries/creature';
+import { parseDice } from '../rng/dice';
+import { creatureDistance, distanceToPoint } from '../spatial/footprint';
+import { hasLineOfSight } from '../spatial/los';
+import type { TargetSpec } from '../types/commands';
+import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } from '../types/content';
+import type { ActionId, EntityId, ValueExpr } from '../types/core';
+import type { CompiledMap } from '../types/map';
+import type { Creature, EquipSlot, GameState } from '../types/state';
+import { actionSource, actionsAllowed, ECONOMY, usageOf } from './economy';
+import { BASE_REACH, EPS, lineOfSightFn, mapProp, reachOf } from './targets';
+
+// ─── Итоговое описание действия ──────────────────────────────────────────────
+
+/** `'2d6'` × 2 → `'4d6'` (каждая группа костей и константа). */
+export function scaleDice(expr: string, n: number): string {
+  const parts: string[] = [];
+  let bonus = 0;
+  for (const t of parseDice(expr)) {
+    bonus += t.bonus * n;
+    if (t.count !== 0) parts.push(`${t.count * n}d${t.sides}`);
+  }
+  const dice = parts.join('+').replace(/\+-/g, '-');
+  if (bonus === 0) return dice || '0';
+  return dice ? `${dice}${bonus > 0 ? '+' : ''}${bonus}` : `${bonus}`;
+}
+
+function addDice(amount: ValueExpr, dice: string): ValueExpr {
+  return { sum: [amount, { dice }] };
+}
+
+/** Добавляет кости к урону и лечению (верхний уровень и ветви `if`/`chance`/`save`). */
+function withExtraDice(effects: readonly Effect[] | undefined, dice: string): Effect[] | undefined {
+  if (!effects) return undefined;
+  return effects.map((e): Effect => {
+    switch (e.e) {
+      case 'damage':
+      case 'heal':
+        return { ...e, amount: addDice(e.amount, dice) };
+      case 'if': {
+        const thenFx = withExtraDice(e.then, dice) ?? [];
+        const elseFx = withExtraDice(e.else, dice);
+        // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+        return { ...e, then: thenFx, ...(elseFx ? { else: elseFx } : {}) };
+      }
+      case 'chance':
+        // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+        return { ...e, then: withExtraDice(e.then, dice) ?? [] };
+      default:
+        return e;
+    }
+  });
+}
+
+function scaleOutcomes(def: ActionDef, dice: string): ActionDef {
+  const o = def.outcomes;
+  const pick = (
+    k: 'once' | 'always' | 'onHit' | 'onCrit' | 'onMiss' | 'onSaveFail' | 'onCheckSuccess' | 'onCheckFail',
+  ) => {
+    const v = withExtraDice(o[k], dice);
+    return v ? { [k]: v } : {};
+  };
+  const success = o.onSaveSuccess;
+  return {
+    ...def,
+    outcomes: {
+      ...o,
+      ...pick('always'),
+      ...pick('onHit'),
+      ...pick('onCrit'),
+      ...pick('onMiss'),
+      ...pick('onSaveFail'),
+      ...pick('onCheckSuccess'),
+      ...pick('onCheckFail'),
+      ...(Array.isArray(success) ? { onSaveSuccess: withExtraDice(success, dice) ?? [] } : {}),
+    },
+  };
+}
+
+/** Уровень, на котором сотворено заклинание: выбранная ячейка или круг заклинания. */
+export function castLevel(def: ActionDef, slotLevel: number | undefined): number | undefined {
+  if (!def.spell) return undefined;
+  return slotLevel ?? def.spell.level;
+}
+
+/**
+ * Итоговое действие: вариант (`patch` поверх записи), апкаст (`perSlotAbove.damageDice` — кости к урону и лечению,
+ * `targets` — к числу целей), рост заговора (`cantripScaling` — по уровню персонажа: +кость на 5/11/17).
+ */
+export function effectiveAction(
+  base: ActionDef,
+  opts: { variant?: string; slotLevel?: number },
+  actor: Creature,
+): ActionDef {
+  let def = base;
+  if (opts.variant !== undefined) {
+    const v = base.variants?.find((x) => x.id === opts.variant);
+    if (v) def = { ...base, ...v.patch, id: base.id };
+  }
+  const spell = def.spell;
+  if (spell && spell.level > 0 && opts.slotLevel !== undefined && opts.slotLevel > spell.level) {
+    const extra = opts.slotLevel - spell.level;
+    const per = spell.upcast?.perSlotAbove;
+    if (typeof per?.damageDice === 'string') def = scaleOutcomes(def, scaleDice(per.damageDice, extra));
+    if (per?.targets !== undefined && def.targeting.type === 'creature') {
+      const add = Number(per.targets) * extra;
+      def = { ...def, targeting: { ...def.targeting, count: { sum: [def.targeting.count ?? 1, add] } } };
+    }
+  }
+  if (spell && spell.level === 0 && spell.cantripScaling) {
+    const lvl = characterLevel(actor);
+    const tiers = spell.cantripScaling.at.filter((at) => lvl >= at).length;
+    if (tiers > 0) def = scaleOutcomes(def, scaleDice(spell.cantripScaling.damageDice, tiers));
+  }
+  return def;
+}
+
+// ─── Оружие ─────────────────────────────────────────────────────────────────
+
+export interface WeaponUse {
+  itemId?: string;
+  def?: ItemDef;
+  slot?: EquipSlot;
+  /** Какая рука для `{ weaponDamage }`. */
+  hand: 'main' | 'off';
+}
+
+function usesOffHand(effects: readonly Effect[] | undefined): boolean {
+  return (effects ?? []).some((e) => e.e === 'damage' && JSON.stringify(e.amount).includes('"weaponDamage":"off"'));
+}
+
+/**
+ * Оружие атаки: явный экземпляр (`itemId` — надет на существо), иначе по действию: урон `{ weaponDamage: 'off' }` —
+ * вторая рука; рукопашная — основная рука; дальняя — слот `ranged`, затем основная рука.
+ */
+export function weaponFor(
+  state: GameState,
+  c: Creature,
+  def: ActionDef,
+  content: ContentBundle,
+  itemId?: string,
+): WeaponUse {
+  if (def.resolution.kind !== 'attack') return { hand: 'main' };
+  const kind = def.resolution.attack;
+  if (kind === 'unarmed' || kind === 'meleeSpell' || kind === 'rangedSpell') return { hand: 'main' };
+  if (itemId !== undefined) {
+    const slot = (Object.keys(c.equipment) as EquipSlot[]).find((s) => c.equipment[s] === itemId);
+    const it = slot ? equippedItem(state, c, slot, content) : undefined;
+    if (it?.def.weapon) return { itemId, def: it.def, slot: it.slot, hand: slot === 'offHand' ? 'off' : 'main' };
+  }
+  if (usesOffHand(def.outcomes.onHit)) {
+    const it = equippedItem(state, c, 'offHand', content);
+    return it?.def.weapon ? { itemId: it.itemId, def: it.def, slot: 'offHand', hand: 'off' } : { hand: 'off' };
+  }
+  const slots: EquipSlot[] = kind === 'rangedWeapon' ? ['ranged', 'mainHand'] : ['mainHand'];
+  for (const slot of slots) {
+    const it = equippedItem(state, c, slot, content);
+    if (!it?.def.weapon) continue;
+    if (kind === 'rangedWeapon' && it.def.weapon.range !== 'ranged' && !it.def.weapon.properties.includes('thrown')) {
+      continue;
+    }
+    return { itemId: it.itemId, def: it.def, slot, hand: 'main' };
+  }
+  return { hand: 'main' };
+}
+
+/** Часть действия «Атака»: атака оружием или безоружным ударом за действие (не заклинание). */
+export function isAttackActionPart(def: ActionDef): boolean {
+  return (
+    def.economy === 'action' &&
+    def.tags.includes('attack') &&
+    !def.spell &&
+    !def.tags.includes('spell') &&
+    def.resolution.kind === 'attack' &&
+    (def.resolution.attack === 'meleeWeapon' ||
+      def.resolution.attack === 'rangedWeapon' ||
+      def.resolution.attack === 'unarmed')
+  );
+}
+
+/** Дополнительная атака свойства Light: бонусная атака оружием. */
+export function isLightExtraAttack(def: ActionDef): boolean {
+  return (
+    def.economy === 'bonus' &&
+    def.tags.includes('weapon') &&
+    def.resolution.kind === 'attack' &&
+    (def.resolution.attack === 'meleeWeapon' || def.resolution.attack === 'rangedWeapon')
+  );
+}
+
+/** Есть ли у существа мастерство вида оружия (`CreatureTemplate.weaponMasteries`). */
+export function hasMastery(c: Creature, weapon: ItemDef | undefined, content: ContentBundle): boolean {
+  const kind = weapon?.weapon?.kind;
+  return kind !== undefined && (content.creatures[c.templateId]?.weaponMasteries ?? []).includes(kind);
+}
+
+/** Lineage безоружного удара (захват и толчок 2024): Сл `weaponMastery` считается от Силы. */
+export function unarmedLineage(def: ActionDef, content: ContentBundle): boolean {
+  const seen = new Set<string>();
+  let cur: ActionDef | undefined = def;
+  while (cur && !seen.has(cur.id)) {
+    seen.add(cur.id);
+    const base = content.actions[cur.id];
+    if (base?.resolution.kind === 'attack' && base.resolution.attack === 'unarmed') return true;
+    if (cur.resolution.kind === 'attack' && cur.resolution.attack === 'unarmed') return true;
+    cur = cur.extends !== undefined ? content.actions[cur.extends] : undefined;
+  }
+  return false;
+}
+
+/**
+ * Свойство Light в этот ход: атака бонусом другим лёгким оружием после атаки лёгким оружием в действии «Атака».
+ * С мастерством Nick этого оружия — частью действия «Атака» (бонусное действие не тратится).
+ */
+export function lightExtraEconomy(
+  state: GameState,
+  c: Creature,
+  weapon: WeaponUse,
+  content: ContentBundle,
+): { ok: boolean; nick: boolean; reasons: Reason[] } {
+  const turn = state.combat?.turn;
+  const reasons: Reason[] = [];
+  if (!weapon.def?.weapon?.properties.includes('light')) reasons.push({ code: 'notLightWeapon' });
+  if (!turn?.lightAttackItem) reasons.push({ code: 'noLightAttack' });
+  else if (turn.lightAttackItem === weapon.itemId) reasons.push({ code: 'sameLightWeapon' });
+  if (turn?.lightExtraUsed) reasons.push({ code: 'lightExtraUsed' });
+  const nick = weapon.def?.weapon?.mastery === 'nick' && hasMastery(c, weapon.def, content);
+  return { ok: reasons.length === 0, nick, reasons };
+}
+
+// ─── Дальность ──────────────────────────────────────────────────────────────
+
+/** Дальность действия против существ, м: досягаемость, касание, дальность оружия (дальняя граница) или данные. */
+export function actionRange(
+  state: GameState,
+  c: Creature,
+  def: ActionDef,
+  weapon: WeaponUse,
+  content: ContentBundle,
+): number {
+  const t = def.targeting;
+  if (t.type !== 'creature' && t.type !== 'point') return Number.POSITIVE_INFINITY;
+  const range = t.range;
+  const w = weapon.def?.weapon;
+  if (def.resolution.kind === 'attack' && def.resolution.attack === 'rangedWeapon' && w) {
+    const far = w.rangeLong ?? w.rangeNormal;
+    if (far) return toMeters(far);
+  }
+  if (range === 'reach') {
+    if (w?.properties.includes('reach') || weapon.slot === undefined) return reachOf(state, c, content);
+    return BASE_REACH + (w?.properties.includes('reach') ? BASE_REACH : 0);
+  }
+  if (range === 'touch') return BASE_REACH;
+  return toMeters(range);
+}
+
+// ─── Проверка ───────────────────────────────────────────────────────────────
+
+export interface ValidateOptions {
+  slotLevel?: number;
+  variant?: string;
+  itemId?: string;
+}
+
+function blocked(state: GameState, c: Creature, content: ContentBundle, what: string): boolean {
+  return collectModifiers(state, c.id, content).some((a) => a.mod.m === 'block' && a.mod.what === what);
+}
+
+/** Сколько целей допускает действие (с апкастом). */
+export function targetCount(state: GameState, def: ActionDef, actor: EntityId, content: ContentBundle): number {
+  if (def.targeting.type !== 'creature') return 1;
+  return Math.max(1, evaluateValue(def.targeting.count ?? 1, { state, content, roles: { self: actor } }));
+}
+
+function costReasons(state: GameState, c: Creature, def: ActionDef, slot: number | undefined): Reason[] {
+  const out: Reason[] = [];
+  for (const cost of def.costs ?? []) {
+    const r = c.resources[cost.res];
+    if (cost.level !== undefined) {
+      const level = cost.level === 'chosenSlot' ? (slot ?? def.spell?.level ?? 1) : cost.level;
+      if (def.spell && level < def.spell.level) out.push({ code: 'slotTooLow', params: { level } });
+      const have = r?.byLevel?.[level - 1] ?? 0;
+      if (have < cost.amount) out.push({ code: 'noSpellSlot', params: { res: cost.res, level } });
+      const turn = state.combat?.turn;
+      if (turn?.actorId === c.id && turn.spellSlotSpentThisTurn && cost.level === 'chosenSlot') {
+        out.push({ code: 'oneSlotPerTurn' });
+      }
+    } else if ((r?.current ?? 0) < cost.amount) {
+      out.push({ code: 'noResource', params: { res: cost.res } });
+    }
+  }
+  return out;
+}
+
+function economyReasons(
+  state: GameState,
+  c: Creature,
+  def: ActionDef,
+  weapon: WeaponUse,
+  content: ContentBundle,
+): Reason[] {
+  const combat = state.combat;
+  if (!combat) return [];
+  const turn = combat.turn;
+  if (turn.actorId !== c.id) return [{ code: 'notYourTurn' }];
+  const out: Reason[] = [];
+  const e = def.economy;
+  if (e === 'reaction') out.push({ code: 'reactionOnly' });
+  else if (e === 'action') {
+    const attackLeft = isAttackActionPart(def) && turn.attacksLeft > 0;
+    if (!attackLeft && turn.actionUsed >= actionsAllowed(state, c.id, content)) out.push({ code: 'noActionLeft' });
+  } else if (e === 'bonus') {
+    if (isLightExtraAttack(def) && weapon.def?.weapon?.properties.includes('light')) {
+      const light = lightExtraEconomy(state, c, weapon, content);
+      out.push(...light.reasons);
+      if (light.ok && !light.nick && turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
+    } else if (turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
+  } else if (typeof e === 'object') {
+    if (turn.movementLeft + EPS < toMeters(e.movement)) out.push({ code: 'noMovementLeft' });
+  }
+  return out;
+}
+
+function limitReasons(c: Creature, def: ActionDef): Reason[] {
+  const l = def.limits;
+  if (!l) return [];
+  if ('recharge' in l) return usageOf(c, 'recharge', def.id) > 0 ? [{ code: 'recharging' }] : [];
+  return usageOf(c, l.per, `action:${def.id}`) >= l.count ? [{ code: 'limitReached', params: { per: l.per } }] : [];
+}
+
+/**
+ * Можно ли выполнить действие (режим explain: все причины). Цели: существа (`entities`), разрушаемые объекты
+ * карты (`props`) для вредящих действий против существ, точка (`point`) для действий по точке и области.
+ */
+export function validateAction(
+  state: GameState,
+  actor: EntityId,
+  action: ActionId,
+  targets: TargetSpec,
+  opts: ValidateOptions,
+  content: ContentBundle,
+  map?: CompiledMap,
+): CondResult {
+  const reasons: Reason[] = [];
+  if (state.pendingReaction) reasons.push({ code: 'reactionPending' });
+  const c = state.entities[actor];
+  if (!c) return { ok: false, reasons: [...reasons, { code: 'noActor' }] };
+  if (c.life.state === 'dead') reasons.push({ code: 'actorDead' });
+  else if (c.life.state !== 'alive') reasons.push({ code: 'actorDown' });
+  const base = content.actions[action];
+  if (!base) return { ok: false, reasons: [...reasons, { code: 'unknownAction', params: { action } }] };
+  if (opts.variant !== undefined && !base.variants?.some((v) => v.id === opts.variant)) {
+    reasons.push({ code: 'unknownVariant', params: { variant: opts.variant } });
+  }
+  if (!actionSource(state, c, action, content, opts.itemId))
+    reasons.push({ code: 'actionUnavailable', params: { action } });
+  const def = effectiveAction(base, opts, c);
+
+  if (activeStatusIds(c, content).has('incapacitated')) reasons.push({ code: 'incapacitated' });
+  if (def.economy === 'action' && blocked(state, c, content, 'actions')) reasons.push({ code: 'actionsBlocked' });
+  if (def.economy === 'bonus' && blocked(state, c, content, 'bonusActions'))
+    reasons.push({ code: 'bonusActionsBlocked' });
+  if ((def.spell || def.tags.includes('spell')) && blocked(state, c, content, 'spellcasting')) {
+    reasons.push({ code: 'spellcastingBlocked' });
+  }
+  if (def.spell && opts.slotLevel !== undefined && def.spell.level === 0) reasons.push({ code: 'cantripNoSlot' });
+
+  const weapon = weaponFor(state, c, def, content, opts.itemId);
+  if (
+    def.resolution.kind === 'attack' &&
+    def.resolution.attack === 'rangedWeapon' &&
+    def.tags.includes('weapon') &&
+    !weapon.def
+  ) {
+    reasons.push({ code: 'noWeapon' });
+  }
+  reasons.push(...economyReasons(state, c, def, weapon, content));
+  reasons.push(...limitReasons(c, def));
+  reasons.push(...costReasons(state, c, def, opts.slotLevel));
+
+  const firstTarget = targets.entities?.[0];
+  if (def.requires) {
+    const r = evaluateCondition(
+      def.requires,
+      {
+        state,
+        content,
+        roles: { self: actor, ...(firstTarget !== undefined ? { target: firstTarget } : {}) },
+        event: { action: def.id, ...(opts.slotLevel !== undefined ? { slotLevel: opts.slotLevel } : {}) },
+      },
+      'explain',
+    );
+    reasons.push(...r.reasons);
+  }
+  reasons.push(...targetReasons(state, c, def, weapon, targets, content, map));
+  return { ok: reasons.length === 0, reasons };
+}
+
+function targetReasons(
+  state: GameState,
+  c: Creature,
+  def: ActionDef,
+  weapon: WeaponUse,
+  targets: TargetSpec,
+  content: ContentBundle,
+  map: CompiledMap | undefined,
+): Reason[] {
+  const out: Reason[] = [];
+  const t = def.targeting;
+  const los = lineOfSightFn(state, map);
+  if (t.type === 'creature') {
+    const ids = targets.entities ?? [];
+    const props = targets.props ?? [];
+    const n = ids.length + props.length;
+    const max = targetCount(state, def, c.id, content);
+    if (n === 0) out.push({ code: 'noTargets' });
+    if (n > max) out.push({ code: 'tooManyTargets', params: { max } });
+    if (t.distinct !== false && new Set(ids).size !== ids.length) out.push({ code: 'duplicateTarget' });
+    const range = actionRange(state, c, def, weapon, content);
+    for (const id of new Set(ids)) {
+      const tc = state.entities[id];
+      if (!tc) {
+        out.push({ code: 'unknownTarget', params: { target: id } });
+        continue;
+      }
+      if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
+      if (id !== c.id && creatureDistance(c, tc) > range + EPS)
+        out.push({ code: 'tooFar', params: { m: range, target: id } });
+      if (id !== c.id && los && !los(c.id, id)) out.push({ code: 'noLineOfSight', params: { target: id } });
+      if (t.filter) {
+        const r = evaluateCondition(
+          t.filter,
+          { state, content, roles: { self: c.id, target: id }, ...(los ? { lineOfSight: los } : {}) },
+          'explain',
+        );
+        out.push(...r.reasons);
+      }
+    }
+    for (const pid of props) {
+      const p = mapProp(map, pid);
+      const breakable = p ? content.props?.[p.kind]?.breakable : undefined;
+      if (!p || !breakable || !def.tags.includes('harmful'))
+        out.push({ code: 'propNotTargetable', params: { prop: pid } });
+      else if (state.props[pid]?.destroyed) out.push({ code: 'propDestroyed', params: { prop: pid } });
+      else {
+        const d = distanceToPoint(c, p.pos);
+        if (d > range + EPS) out.push({ code: 'tooFar', params: { m: range, prop: pid } });
+        if (map && !hasLineOfSight(map, c.pos, p.pos, { toHeight: 0.5 })) {
+          out.push({ code: 'noLineOfSight', params: { prop: pid } });
+        }
+      }
+    }
+  } else if (t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
+    const p = targets.point;
+    const range = t.type === 'point' ? toMeters(t.range) : t.range ? toMeters(t.range) : Number.POSITIVE_INFINITY;
+    if (!p) out.push({ code: 'noPoint' });
+    else {
+      if (distanceToPoint(c, p) > range + EPS) out.push({ code: 'tooFar', params: { m: range } });
+      if (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.1 })) out.push({ code: 'noLineOfSight' });
+    }
+  } else if (
+    t.type === 'area' &&
+    t.origin === 'self' &&
+    (t.shape === 'cone' || t.shape === 'line' || t.shape === 'cube')
+  ) {
+    if (!targets.point && !targets.direction) out.push({ code: 'noDirection' });
+  }
+  return out;
+}
+
+/** Требование `economy` в метрах (`{ movement }`), иначе 0. */
+export function movementEconomy(def: ActionDef): number {
+  return typeof def.economy === 'object' ? toMeters(def.economy.movement) : 0;
+}
+
+export { ECONOMY };

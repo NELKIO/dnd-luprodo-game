@@ -3,6 +3,16 @@
  * Без DOM, three и React; вся случайность — через `GameState.rng` (sfc32).
  */
 
+export { FIRST_AID_DC, firstAid, rollDeathSave, stabilize } from './combat/death';
+export {
+  BREAK_HAZARD_RADIUS,
+  damageProp,
+  expireHazards,
+  hazardEntries,
+  hazardTurn,
+  igniteAt,
+  touchesHazard,
+} from './combat/hazards';
 export { type EvalContext, type EvalEvent, evaluateCondition } from './conditions/evaluate';
 export {
   activeStatusIds,
@@ -20,6 +30,7 @@ export {
   applyHealing,
   type DamageInstance,
   isCharacter,
+  killCreature,
   resistanceOf,
   setDeathSaves,
 } from './effects/life';
@@ -37,10 +48,56 @@ export {
   type ModifierSource,
 } from './modifiers/collect';
 export { type RollInfo, selectorMatches } from './modifiers/select';
+export { type AttackRequest, type AttackResult, withoutPositiveMod } from './pipeline/attack';
+export {
+  actionRange,
+  effectiveAction,
+  isAttackActionPart,
+  isLightExtraAttack,
+  targetCount,
+  type ValidateOptions,
+  validateAction,
+  type WeaponUse,
+  weaponFor,
+} from './pipeline/declare';
+export {
+  type ActionSource,
+  actionSource,
+  actionsAllowed,
+  attacksPerAction,
+  ECONOMY,
+  featuresOf,
+  newTurnState,
+  ownActions,
+  reactionsOf,
+  resetUsage,
+  type UsagePer,
+  usageOf,
+} from './pipeline/economy';
+export { CLEAVE_RADIUS, cleaveTarget, PUSH_DISTANCE } from './pipeline/mastery';
+export { leavingReachProvokes, movementCost } from './pipeline/reactions';
+export {
+  openWindow,
+  resolveAction,
+  resolveMove,
+  resumeAfterReaction,
+  roundStartRules,
+  turnEndRules,
+  turnStartRules,
+  validateReactionDecision,
+} from './pipeline/resolve';
+export {
+  type MoveSpec,
+  type PipelineOp,
+  PipelinePause,
+  type ReactionDecision,
+  type WindowContext,
+} from './pipeline/session';
+export { BASE_REACH, coverAgainst, creatureCover, reachOf } from './pipeline/targets';
 export { type HitChanceOptions, queries } from './queries';
 export { averageDice, type DiceTerm, diceDistribution, parseDice, rollDice, rollDie } from './rng/dice';
 export { createRng, nextU32 } from './rng/sfc32';
-export { type AttackSpec, attackInfoOf, type D20TestParams, d20Test } from './rolls/d20';
+export { type AttackSpec, attackInfoOf, type D20TestParams, d20Test, recomputeOutcome } from './rolls/d20';
 export { inArea } from './spatial/aoe';
 export { CLIMB_COST_FACTOR, compileMap, isDifficultTerrain } from './spatial/compileMap';
 export { COVER_HALF_HEIGHT, COVER_HALF_WIDTH, type CoverDegree, coverBetween } from './spatial/cover';

@@ -1,0 +1,260 @@
+/**
+ * Поверхности, облака и разрушаемые объекты карты (документ 11 §8 «hazards», `homerules-bg3style`).
+ *
+ * - Существо «в поверхности», если его след задевает круг поверхности (как предикат `inHazard`): земля — по высоте
+ *   не дальше 1 м, облако — в пределах радиуса.
+ * - Эффекты поверхности (`onEnter`, `onTurnStart`, `onTurnEnd`) исполняются с ролями `target` — существо в
+ *   поверхности, `self` и `source` — владелец (кто создал; без владельца — само существо).
+ * - Вход: при перемещении своим ходом — в точке пути, где след впервые задел поверхность (конвейер движения);
+ *   при принудительном перемещении и телепорте — по событию `moved`. Поверхность, созданная под существом,
+ *   входом не считается.
+ * - Срок: `HazardDef.duration` (раунды; минуты × 10) задаёт `expiresAtRound` при создании и превращении, если его
+ *   не задал эффект; `expireHazards` в начале раунда убирает истёкшие.
+ * - Огонь поджигает (`transform ignite`): урон огнём по существу — поверхности под его следом; огненная область —
+ *   поверхности, которые она задевает. Масло/жир → горящая поверхность — правило пака (BG3-стиль).
+ * - Объекты (`PropDef.breakable`): атака против КД объекта, урон уменьшает хиты; `breakOn` (тип урона или урон
+ *   не меньше N) или 0 хитов — объект разрушен: событие `prop` (`explode`, если есть `burst`, иначе `break`),
+ *   розыгрыш `burst` в точке объекта без действующего существа (источник — разрушивший), затем поверхность
+ *   `MapProp.hazardOnBreak` радиусом 1,5 м. Объекты не получают урон ядом и психической энергией.
+ */
+import { emit } from '../events/emit';
+import { provokeAlong } from '../pipeline/reactions';
+import { runEffects } from '../pipeline/run';
+import type { Session } from '../pipeline/session';
+import { circleInArea, EPS, mapProp, type ResolvedArea } from '../pipeline/targets';
+import { flatDistance, footprintRadius } from '../spatial/footprint';
+import { resolveDuration } from '../statuses/duration';
+import { endStatusesOnEvent } from '../statuses/tick';
+import type { ContentBundle } from '../types/content';
+import type { DamageType, EntityId, Vec3 } from '../types/core';
+import type { GameEvent } from '../types/events';
+import type { Creature, GameState, HazardInstance } from '../types/state';
+
+/** Шаг выборки пути (м). */
+const STEP = 0.05;
+/** Радиус поверхности от разрушенного объекта (м). */
+export const BREAK_HAZARD_RADIUS = 1.5;
+
+/** Задевает ли след существа (в точке `pos`) поверхность. */
+export function touchesHazard(
+  c: Pick<Creature, 'size'>,
+  pos: Vec3,
+  h: HazardInstance,
+  content: ContentBundle,
+): boolean {
+  const layer = content.hazards[h.hazard]?.layer;
+  const dy = Math.abs(pos.y - h.center.y);
+  return (
+    flatDistance(pos, h.center) <= h.radius + footprintRadius(c.size) + EPS && dy <= (layer === 'cloud' ? h.radius : 1)
+  );
+}
+
+/** Исполняет эффекты поверхности для существа в ней. */
+export function runHazard(
+  draft: GameState,
+  session: Session,
+  h: HazardInstance,
+  victim: EntityId,
+  which: 'onEnter' | 'onTurnStart' | 'onTurnEnd',
+  out: GameEvent[],
+): void {
+  const effects = session.content.hazards[h.hazard]?.[which];
+  const c = draft.entities[victim];
+  if (!effects || effects.length === 0 || !c || c.life.state === 'dead') return;
+  if (!draft.hazards.some((x) => x.id === h.id)) return;
+  const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : undefined;
+  runEffects(
+    draft,
+    session,
+    effects,
+    {
+      roles: { self: owner ?? victim, target: victim, ...(owner !== undefined ? { source: owner } : {}) },
+      point: { ...h.center },
+    },
+    out,
+  );
+}
+
+/** Точки пути, где след существа впервые задевает поверхность (не задетую в начале пути); `s` — пройденные метры. */
+export function hazardEntries(
+  state: GameState,
+  content: ContentBundle,
+  c: Pick<Creature, 'size'>,
+  path: Vec3[],
+): { s: number; at: Vec3; hazard: string }[] {
+  const out: { s: number; at: Vec3; hazard: string }[] = [];
+  const first = path[0];
+  if (!first) return out;
+  for (const h of state.hazards) {
+    let inside = touchesHazard(c, first, h, content);
+    let s = 0;
+    let found: { s: number; at: Vec3 } | undefined;
+    for (let i = 0; i + 1 < path.length && !found; i++) {
+      const a = path[i] as Vec3;
+      const b = path[i + 1] as Vec3;
+      const len = Math.sqrt((b.x - a.x) ** 2 + (b.z - a.z) ** 2);
+      const n = Math.max(1, Math.ceil(len / STEP));
+      for (let k = 1; k <= n; k++) {
+        const t = k / n;
+        const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+        const now = touchesHazard(c, p, h, content);
+        if (now && !inside) {
+          found = { s: s + len * t, at: p };
+          break;
+        }
+        inside = now;
+      }
+      s += len;
+    }
+    if (found) out.push({ ...found, hazard: h.id });
+  }
+  return out.sort((x, y) => x.s - y.s || (x.hazard < y.hazard ? -1 : 1));
+}
+
+/** Срок поверхности по `HazardDef.duration`, если эффект его не задал (`force` — при превращении). */
+function syncExpiry(draft: GameState, content: ContentBundle, h: HazardInstance, force: boolean): void {
+  const combat = draft.combat;
+  const spec = content.hazards[h.hazard]?.duration;
+  if (!combat || spec === undefined || (h.expiresAtRound !== undefined && !force)) return;
+  const roles = h.ownerId !== undefined ? { self: h.ownerId, source: h.ownerId } : {};
+  const d = resolveDuration(spec, roles, draft);
+  if (typeof d === 'object' && 'rounds' in d) h.expiresAtRound = combat.round + d.rounds;
+  else if (typeof d === 'object' && 'minutes' in d) h.expiresAtRound = combat.round + d.minutes * 10;
+}
+
+/** Начало раунда: убирает поверхности с истёкшим `expiresAtRound`. */
+export function expireHazards(draft: GameState, out: GameEvent[]): void {
+  const round = draft.combat?.round;
+  if (round === undefined) return;
+  for (const h of [...draft.hazards]) {
+    if (h.expiresAtRound === undefined || h.expiresAtRound > round) continue;
+    draft.hazards.splice(draft.hazards.indexOf(h), 1);
+    emit(draft, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
+  }
+}
+
+/** Начало или конец хода `who`: эффекты всех поверхностей, которые задевает его след. */
+export function hazardTurn(
+  draft: GameState,
+  session: Session,
+  who: EntityId,
+  phase: 'turnStart' | 'turnEnd',
+  out: GameEvent[],
+): void {
+  const c = draft.entities[who];
+  if (!c) return;
+  for (const h of [...draft.hazards]) {
+    if (!touchesHazard(c, c.pos, h, session.content)) continue;
+    runHazard(draft, session, h, who, phase === 'turnStart' ? 'onTurnStart' : 'onTurnEnd', out);
+  }
+}
+
+/** Поджог поверхностей, которые задевает круг (`transform ignite`). */
+export function igniteAt(draft: GameState, session: Session, center: Vec3, radius: number, out: GameEvent[]): void {
+  const hit = draft.hazards.some(
+    (h) =>
+      flatDistance(h.center, center) <= h.radius + radius + EPS &&
+      session.content.hazards[h.hazard]?.transforms?.ignite !== undefined,
+  );
+  if (!hit) return;
+  runEffects(
+    draft,
+    session,
+    [{ e: 'hazard', op: 'transform', reaction: 'ignite', radius: { m: radius } }],
+    { roles: {}, point: { ...center } },
+    out,
+  );
+}
+
+/** Поджог поверхностей, которые задевает огненная область. */
+export function igniteArea(draft: GameState, session: Session, area: ResolvedArea, out: GameEvent[]): void {
+  for (const h of [...draft.hazards]) {
+    if (!draft.hazards.includes(h)) continue;
+    if (session.content.hazards[h.hazard]?.transforms?.ignite === undefined) continue;
+    if (circleInArea(h.center, h.radius, area)) igniteAt(draft, session, h.center, 0, out);
+  }
+}
+
+/**
+ * Разбор новых событий `out[from..to)`: принудительное перемещение → вход в поверхности (и атаки по возможности,
+ * если перемещение провоцирует — прыжок), урон огнём → поджог, создание/превращение поверхности → срок,
+ * наложение статуса → `endsOn statusApplied` (Dodge снимается недееспособностью).
+ */
+export function afterEvents(
+  draft: GameState,
+  session: Session,
+  from: number,
+  to: number,
+  out: GameEvent[],
+  opts: { provoking?: boolean } = {},
+): void {
+  const content = session.content;
+  for (let i = from; i < to; i++) {
+    const ev = out[i];
+    if (!ev) continue;
+    if (ev.t === 'moved' && (ev.kind === 'forced' || ev.kind === 'teleport')) {
+      const c = draft.entities[ev.actor];
+      if (!c || c.life.state === 'dead') continue;
+      if (opts.provoking) provokeAlong(draft, session, ev.actor, ev.path, out);
+      for (const e of hazardEntries(draft, content, c, ev.path)) {
+        const h = draft.hazards.find((x) => x.id === e.hazard);
+        if (h) runHazard(draft, session, h, ev.actor, 'onEnter', out);
+      }
+    } else if (ev.t === 'damage' && ev.type === 'fire') {
+      const c = draft.entities[ev.target];
+      if (c) igniteAt(draft, session, c.pos, footprintRadius(c.size), out);
+    } else if (ev.t === 'hazard' && ev.op !== 'removed') {
+      const h = draft.hazards.find((x) => x.id === ev.hazard.id);
+      if (h) syncExpiry(draft, content, h, ev.op === 'changed');
+    } else if (ev.t === 'statusApplied') {
+      endStatusesOnEvent(draft, ev.target, 'statusApplied', { as: 'target' }, content, out);
+    }
+  }
+}
+
+/** Объекты не получают урон этих типов. */
+const OBJECT_IMMUNE: readonly DamageType[] = ['poison', 'psychic'];
+
+/** Урон объекту карты. Возвращает, разрушен ли объект. */
+export function damageProp(
+  draft: GameState,
+  session: Session,
+  propId: string,
+  amount: number,
+  type: DamageType,
+  source: EntityId | undefined,
+  out: GameEvent[],
+): boolean {
+  const p = mapProp(session.map, propId);
+  const def = p ? session.content.props?.[p.kind]?.breakable : undefined;
+  const st = draft.props[propId];
+  if (!p || !def || st?.destroyed || OBJECT_IMMUNE.includes(type) || amount <= 0) return false;
+  const hp = Math.max(0, (st?.hp ?? def.hp) - amount);
+  const breaks =
+    hp <= 0 ||
+    (def.breakOn?.damageTypes?.includes(type) ?? false) ||
+    (def.breakOn?.minDamage !== undefined && amount >= def.breakOn.minDamage);
+  if (!breaks) {
+    draft.props[propId] = { ...st, hp };
+    emit(draft, out, { t: 'prop', prop: propId, change: { hp } });
+    return false;
+  }
+  draft.props[propId] = { ...st, hp: 0, destroyed: true };
+  emit(draft, out, {
+    t: 'prop',
+    prop: propId,
+    change: { hp: 0, destroyed: true },
+    fx: def.burst ? 'explode' : 'break',
+  });
+  if (def.burst) session.burst(draft, def.burst, { ...p.pos }, source, out);
+  if (p.hazardOnBreak && session.content.hazards[p.hazardOnBreak]) {
+    runEffects(
+      draft,
+      session,
+      [{ e: 'hazard', op: 'create', hazard: p.hazardOnBreak, at: 'point', radius: { m: BREAK_HAZARD_RADIUS } }],
+      { roles: source !== undefined ? { self: source } : {}, point: { ...p.pos } },
+      out,
+    );
+  }
+  return true;
+}

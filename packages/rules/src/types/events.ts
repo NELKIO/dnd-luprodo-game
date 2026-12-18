@@ -44,6 +44,12 @@ export interface RollBreakdown {
   total: number;
   target?: { kind: 'AC' | 'DC'; value: number };
   outcome: RollOutcome;
+  /**
+   * (A4) Нижняя граница критического попадания на момент броска (только атаки; нет — 20) и автоисход
+   * (`autoResult`). Нужны, чтобы пересчитать исход после правок окна `afterRoll` (`recomputeOutcome`).
+   */
+  critMin?: number;
+  auto?: 'fail' | 'success';
 }
 
 export type DamagePart = { dice: string; rolls: number[]; bonus: number; type: DamageType };
@@ -99,7 +105,7 @@ export type GameEventBody =
     }
   | {
       t: 'item';
-      op: 'equipped' | 'unequipped' | 'transferred' | 'gained';
+      op: 'equipped' | 'unequipped' | 'transferred' | 'gained' | 'consumed';
       who: EntityId;
       itemId: string;
       slot?: EquipSlot;

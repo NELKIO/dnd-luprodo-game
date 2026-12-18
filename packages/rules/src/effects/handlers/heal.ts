@@ -1,7 +1,9 @@
 /**
  * `heal`: лечение (кости через rng), не выше максимума; поднимает с 0 хитов (`applyHealing`).
+ * `upToPercentOfMax` (Preserve Life — 50): не выше `⌊max × p / 100⌋` хитов; если хиты уже не ниже — не лечит.
  */
 import { evaluateValue } from '../../math/values';
+import { requireCreature } from '../../queries/creature';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { GameEvent } from '../../types/events';
 import type { GameState } from '../../types/state';
@@ -17,5 +19,12 @@ export function healEffect(
 ): void {
   const target = subjectOf(ctx, effect.to, 'target');
   if (draft.entities[target]?.life.state === 'dead') return;
-  applyHealing(draft, target, evaluateValue(effect.amount, valueContext(draft, content, ctx), draft.rng), content, out);
+  let amount = evaluateValue(effect.amount, valueContext(draft, content, ctx), draft.rng);
+  if (effect.upToPercentOfMax !== undefined) {
+    const hp = requireCreature(draft, target).hp;
+    const cap = Math.floor((hp.max * effect.upToPercentOfMax) / 100);
+    amount = Math.min(amount, Math.max(0, cap - hp.current));
+  }
+  if (amount <= 0) return;
+  applyHealing(draft, target, amount, content, out);
 }

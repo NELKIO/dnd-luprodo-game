@@ -7,6 +7,9 @@
  *
  * Один и тот же статус не складывается сам с собой (2024: одинаковые эффекты не суммируются) —
  * действует один экземпляр (с наибольшим `level`), кроме `stacking.policy = 'stackInstances'`.
+ *
+ * Роли `when`: `self` — владелец, плюс `opts.roles`; у модификаторов статуса роль `source` — тот, кто наложил
+ * экземпляр (A4: Vex и Help «только для наложившего», Frightened «видит источник»), она перекрывает `opts.roles.source`.
  */
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { equippedItems } from '../queries/creature';
@@ -156,11 +159,14 @@ export function collectModifiers(
   fromEquipment(state, c, content, all);
   if (opts.unconditionalOnly) return all.filter((a) => a.mod.when === undefined);
   const roles = { ...opts.roles, self: who };
-  return all.filter(
-    (a) =>
-      a.mod.when === undefined ||
-      evaluateCondition(a.mod.when, { state, content, roles, ...(opts.event ? { event: opts.event } : {}) }, 'fast').ok,
-  );
+  const event = opts.event ? { event: opts.event } : {};
+  return all.filter((a) => {
+    if (a.mod.when === undefined) return true;
+    // У модификатора статуса `source` — наложивший статус (как в триггерах и `endsOn`): «только против наложившего».
+    const own =
+      a.source.kind === 'status' && a.source.entity !== undefined ? { ...roles, source: a.source.entity } : roles;
+    return evaluateCondition(a.mod.when, { state, content, roles: own, ...event }, 'fast').ok;
+  });
 }
 
 /** Множитель `perLevel`: уровень статуса-источника (нет уровня — 1). */

@@ -1,0 +1,259 @@
+/**
+ * Перемещение своим ходом и атаки по возможности (`02_combat.md` §6.4, SRD 5.2.1 «Opportunity Attacks»).
+ *
+ * - Провоцирует выход из досягаемости врага, который видит движущегося, не недееспособен, может реагировать и
+ *   имеет реакцию окна `leftReach`. Досягаемость — от края до края (`creatureDistance`), с оружием Reach — 3 м.
+ *   Каждый провоцирует не больше раза за перемещение (первый выход); вошёл и вышел — тоже выход.
+ * - Не провоцируют: Disengage (статус `disengaged`), принудительное перемещение и телепорт (эффект `move`), движение
+ *   вне боя. Прыжок (`move` с `provokes`) проверяется по прямой — `provokeAlong`.
+ * - Конвейер движения: путь режется в точках выхода из досягаемости и входа в поверхности (по порядку вдоль пути);
+ *   до каждой точки — событие `moved`, затем окно `leftReach` (реагирующий — `ctx.candidates`) или `onEnter`
+ *   поверхности. Если движущийся упал, умер или сдвинут — движение кончается.
+ * - Стоимость: `pathCost` карты с трудной местностью (A3: A* её не учитывает) — клетки карты и поверхности с
+ *   `difficultTerrain`; без карты — длина по горизонтали (трудные поверхности — ×2). Списывается из
+ *   `turn.movementLeft`, если это ход движущегося.
+ */
+
+import { hazardEntries, runHazard, touchesHazard } from '../combat/hazards';
+import { evaluateCondition } from '../conditions/evaluate';
+import { activeStatusIds, relationOf } from '../conditions/predicates';
+import { emit } from '../events/emit';
+import { isDifficultTerrain } from '../spatial/compileMap';
+import { creatureDistance, flatDistance } from '../spatial/footprint';
+import { pathCost } from '../spatial/nav';
+import type { ContentBundle } from '../types/content';
+import type { EntityId, Vec3 } from '../types/core';
+import type { GameEvent } from '../types/events';
+import type { CompiledMap } from '../types/map';
+import type { Creature, GameState } from '../types/state';
+import { reactionsOf } from './economy';
+import type { MoveSpec, Session } from './session';
+import { EPS, lineOfSightFn, reachOf } from './targets';
+import { openWindowIn } from './windows';
+
+/** Шаг выборки пути (м). */
+const STEP = 0.05;
+
+function len2d(a: Vec3, b: Vec3): number {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  return Math.sqrt(dx * dx + dz * dz);
+}
+
+/** Путь с текущей позицией в начале. */
+export function normalizePath(c: Creature, path: Vec3[]): Vec3[] {
+  const first = path[0];
+  if (first && flatDistance(first, c.pos) < EPS && Math.abs(first.y - c.pos.y) < 0.5)
+    return [{ ...c.pos }, ...path.slice(1)];
+  return [{ ...c.pos }, ...path];
+}
+
+function pathLength(path: Vec3[]): number {
+  let s = 0;
+  for (let i = 0; i + 1 < path.length; i++) s += len2d(path[i] as Vec3, path[i + 1] as Vec3);
+  return s;
+}
+
+/** Точки ломаной между пройденными (по горизонтали) `s0` и `s1` метрами. */
+export function slicePath(path: Vec3[], s0: number, s1: number): Vec3[] {
+  const out: Vec3[] = [];
+  let s = 0;
+  const at = (a: Vec3, b: Vec3, t: number): Vec3 => ({
+    x: a.x + (b.x - a.x) * t,
+    y: a.y + (b.y - a.y) * t,
+    z: a.z + (b.z - a.z) * t,
+  });
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i] as Vec3;
+    const b = path[i + 1] as Vec3;
+    const l = len2d(a, b);
+    const e = s + l;
+    if (e + EPS >= s0 && s - EPS <= s1 && l > 0) {
+      const t0 = Math.max(0, (s0 - s) / l);
+      const t1 = Math.min(1, (s1 - s) / l);
+      if (out.length === 0) out.push(at(a, b, t0));
+      if (t1 > t0) out.push(at(a, b, t1));
+    }
+    s = e;
+  }
+  if (out.length === 0 && path[0]) out.push({ ...path[0] });
+  return out;
+}
+
+/** Может ли `r` провоцироваться движением `c` (враг, видит, может реагировать, есть реакция `leftReach`). */
+function canProvoke(
+  state: GameState,
+  content: ContentBundle,
+  map: CompiledMap | undefined,
+  r: Creature,
+  c: Creature,
+): boolean {
+  if (r.id === c.id || r.life.state !== 'alive' || relationOf(r, c) !== 'enemy') return false;
+  if (activeStatusIds(r, content).has('incapacitated')) return false;
+  if (!reactionsOf(state, r, content).some((id) => content.reactions[id]?.window === 'leftReach')) return false;
+  const los = lineOfSightFn(state, map);
+  const roles = { self: r.id, target: c.id };
+  const ectx = { state, content, roles, ...(los ? { lineOfSight: los } : {}) };
+  return (
+    evaluateCondition({ p: 'canReact', who: 'self' }, ectx, 'fast').ok &&
+    evaluateCondition({ p: 'canSee', who: 'self', target: 'target' }, ectx, 'fast').ok
+  );
+}
+
+interface Provocation {
+  s: number;
+  at: Vec3;
+  by: EntityId;
+}
+
+function provocations(
+  state: GameState,
+  content: ContentBundle,
+  map: CompiledMap | undefined,
+  mover: EntityId,
+  rawPath: Vec3[],
+): Provocation[] {
+  const c = state.entities[mover];
+  if (!c || !state.combat || c.life.state !== 'alive') return [];
+  if (activeStatusIds(c, content).has('disengaged')) return [];
+  const path = normalizePath(c, rawPath);
+  const out: Provocation[] = [];
+  for (const r of Object.values(state.entities).sort((x, y) => (x.id < y.id ? -1 : 1))) {
+    if (!canProvoke(state, content, map, r, c)) continue;
+    const reach = reachOf(state, r, content);
+    const inReach = (p: Vec3) => creatureDistance({ pos: p, size: c.size }, r) <= reach + EPS;
+    let inside = inReach(path[0] as Vec3);
+    let last = path[0] as Vec3;
+    let s = 0;
+    let found: Provocation | undefined;
+    for (let i = 0; i + 1 < path.length && !found; i++) {
+      const a = path[i] as Vec3;
+      const b = path[i + 1] as Vec3;
+      const l = len2d(a, b);
+      const n = Math.max(1, Math.ceil(l / STEP));
+      for (let k = 1; k <= n; k++) {
+        const t = k / n;
+        const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+        const now = inReach(p);
+        if (inside && !now) {
+          found = { s: s + l * ((k - 1) / n), at: last, by: r.id };
+          break;
+        }
+        inside = now;
+        last = p;
+      }
+      s += l;
+    }
+    if (found) out.push(found);
+  }
+  return out.sort((x, y) => x.s - y.s || (x.by < y.by ? -1 : 1));
+}
+
+/**
+ * Кто и где атакует движущегося по возможности на пути `path` (точки — по порядку; первая — текущая позиция или
+ * следующая точка). Для предпросмотра пути и конвейера движения. Вне боя и после Disengage — пусто.
+ */
+export function leavingReachProvokes(
+  state: GameState,
+  mover: EntityId,
+  path: Vec3[],
+  content: ContentBundle,
+  map?: CompiledMap,
+): { at: Vec3; by: EntityId }[] {
+  return provocations(state, content, map, mover, path).map(({ at, by }) => ({ at: { ...at }, by }));
+}
+
+/** Стоимость пути в метрах движения (трудная местность карты и поверхностей — ×2). */
+export function movementCost(
+  state: GameState,
+  content: ContentBundle,
+  map: CompiledMap | undefined,
+  who: EntityId,
+  path: Vec3[],
+): number {
+  const c = state.entities[who];
+  if (!c || path.length < 2) return 0;
+  const difficultHazard = (p: Vec3) =>
+    state.hazards.some((h) => content.hazards[h.hazard]?.difficultTerrain && touchesHazard(c, p, h, content));
+  if (map) return pathCost(map, path, { difficult: (p) => isDifficultTerrain(map, p) || difficultHazard(p) });
+  let total = 0;
+  for (let i = 0; i + 1 < path.length; i++) {
+    const a = path[i] as Vec3;
+    const b = path[i + 1] as Vec3;
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
+    total += len2d(a, b) * (difficultHazard(mid) ? 2 : 1);
+  }
+  return total;
+}
+
+function stillMoving(state: GameState, who: EntityId, at: Vec3): boolean {
+  const c = state.entities[who];
+  return !!c && c.life.state === 'alive' && flatDistance(c.pos, at) < EPS && Math.abs(c.pos.y - at.y) < EPS;
+}
+
+/** Конвейер перемещения своим ходом. МУТИРУЕТ `draft`; пауза — `PipelinePause` из окна `leftReach`. */
+export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec, out: GameEvent[]): void {
+  const content = session.content;
+  const c = draft.entities[move.actor];
+  if (c?.life.state !== 'alive') return;
+  const path = normalizePath(c, move.path);
+  const total = pathLength(path);
+  type Stop = { s: number; at: Vec3; oa?: EntityId; hazard?: string };
+  const stops: Stop[] = [
+    ...provocations(draft, content, session.map, c.id, path).map((p): Stop => ({ s: p.s, at: p.at, oa: p.by })),
+    ...hazardEntries(draft, content, c, path).map((h): Stop => ({ s: h.s, at: h.at, hazard: h.hazard })),
+  ];
+  stops.sort((x, y) => x.s - y.s || (x.oa !== undefined ? -1 : 1));
+  let sPrev = 0;
+  let spent = 0;
+  const step = (s1: number): Vec3 | undefined => {
+    const seg = slicePath(path, sPrev, s1);
+    const end = seg[seg.length - 1];
+    sPrev = s1;
+    if (!end || seg.length < 2 || pathLength(seg) < EPS) return end;
+    const cost = movementCost(draft, content, session.map, c.id, seg);
+    spent += cost;
+    c.pos = { ...end };
+    emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
+    return end;
+  };
+  let stopped = false;
+  for (const stop of stops) {
+    const at = step(stop.s) ?? c.pos;
+    if (stop.oa !== undefined) {
+      openWindowIn(draft, session, 'leftReach', { actor: c.id, candidates: [stop.oa] }, out);
+    } else if (stop.hazard !== undefined) {
+      const h = draft.hazards.find((x) => x.id === stop.hazard);
+      if (h) runHazard(draft, session, h, c.id, 'onEnter', out);
+    }
+    if (!stillMoving(draft, c.id, at)) {
+      stopped = true;
+      break;
+    }
+  }
+  if (!stopped) step(total);
+  const turn = draft.combat?.turn;
+  if (turn && turn.actorId === c.id) turn.movementLeft = Math.max(0, turn.movementLeft - spent);
+}
+
+/**
+ * Атаки по возможности на уже совершённом перемещении-эффекте с `provokes` (прыжок): существо на время окна
+ * возвращается в точку выхода из досягаемости, затем — в конечную точку (если его не сдвинули).
+ */
+export function provokeAlong(draft: GameState, session: Session, who: EntityId, path: Vec3[], out: GameEvent[]): void {
+  const c = draft.entities[who];
+  if (!c) return;
+  const end = { ...c.pos };
+  c.pos = { ...(path[0] ?? end) };
+  const provs = provocations(draft, session.content, session.map, who, path);
+  c.pos = end;
+  for (const p of provs) {
+    const x = draft.entities[who];
+    if (x?.life.state !== 'alive') return;
+    x.pos = { ...p.at };
+    openWindowIn(draft, session, 'leftReach', { actor: who, candidates: [p.by] }, out);
+    const y = draft.entities[who];
+    if (!y || !stillMoving(draft, who, p.at)) return;
+    y.pos = { ...end };
+  }
+}
