@@ -13,6 +13,8 @@ export {
   igniteAt,
   touchesHazard,
 } from './combat/hazards';
+export { startCombat } from './combat/initiative';
+export { beginTurn, checkCombatEnd, endTurn } from './combat/turns';
 export { type EvalContext, type EvalEvent, evaluateCondition } from './conditions/evaluate';
 export {
   activeStatusIds,
@@ -22,6 +24,7 @@ export {
   SIZE_ORDER,
 } from './conditions/predicates';
 export { emptyContentBundle } from './contentBundle';
+export type { Draft } from './context';
 export type { EffectContext, EffectHooks, PipelineHandler } from './effects/context';
 export { executeEffect, executeEffects } from './effects/execute';
 export { rollDamage } from './effects/handlers/damage';
@@ -34,6 +37,7 @@ export {
   resistanceOf,
   setDeathSaves,
 } from './effects/life';
+export { applyCommand, createInitialState, type InitialStateParams } from './engine';
 export { emit } from './events/emit';
 export { isGameState } from './guards';
 export { DEFAULT_HOUSE_RULES } from './houseRules';
@@ -75,7 +79,7 @@ export {
   usageOf,
 } from './pipeline/economy';
 export { CLEAVE_RADIUS, cleaveTarget, PUSH_DISTANCE } from './pipeline/mastery';
-export { leavingReachProvokes, movementCost } from './pipeline/reactions';
+export { leavingReachProvokes, movementCost, validateMove } from './pipeline/reactions';
 export {
   openWindow,
   resolveAction,
@@ -111,6 +115,7 @@ export {
 } from './spatial/footprint';
 export { groundHeightAt, HIGH_GROUND_MIN_DELTA, heightDelta } from './spatial/height';
 export { EYE_HEIGHT, hasLineOfSight, type SightOptions, TARGET_CENTER_HEIGHT } from './spatial/los';
+export { mapView } from './spatial/mapView';
 export {
   type FindPathOptions,
   findPath,
@@ -137,9 +142,15 @@ export {
 } from './statuses/concentration';
 export { durationExpires, type ResolvedDuration, resolveDuration } from './statuses/duration';
 export { endStatusesOnEvent, type TickAt, tickStatuses } from './statuses/tick';
+export { dialogueCommand, startDialogue, triggerZone } from './story/dialogue';
+export { applyStoryEffects, spawnEntity } from './story/storyEffects';
 export type * from './types/commands';
 export type * from './types/content';
 export type * from './types/core';
 export type * from './types/events';
 export type * from './types/map';
 export type * from './types/state';
+export { moveTo, stop } from './world/exploration';
+export { interact } from './world/interact';
+export { createItem, equip, transferItem } from './world/items';
+export { awardXp, levelUp, rest, XP_FOR_LEVEL } from './world/progression';

@@ -2,18 +2,50 @@
  * Конец захвата (SRD 5.2.1 «Grappled»): состояние кончается, если схвативший недееспособен (или выбыл), либо
  * расстояние между ними больше дальности захвата — досягаемости безоружного удара, 1,5 м (принудительное
  * перемещение, уход схватившего).
- * Схвативший — источник статуса `grappled` (соглашение паков). Перетаскивание схваченного — A5.
+ * Схвативший — источник статуса `grappled` (соглашение паков).
  */
-import { activeStatusIds } from '../conditions/predicates';
+import { activeStatusIds, SIZE_ORDER } from '../conditions/predicates';
 import { BASE_REACH, EPS } from '../pipeline/targets';
 import { creatureDistance } from '../spatial/footprint';
 import { removeStatusInstance } from '../statuses/apply';
 import type { ContentBundle } from '../types/content';
+import type { Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
-import type { GameState } from '../types/state';
+import type { Creature, GameState } from '../types/state';
 
 /** Статус захвата (соглашение паков контента). */
 export const GRAPPLED = 'grappled';
+
+export function heldBy(c: Creature, actor: string): boolean {
+  return (
+    c.id !== actor &&
+    c.life.state !== 'dead' &&
+    c.statuses.some((st) => st.statusId === GRAPPLED && st.sourceId === actor)
+  );
+}
+
+/** Tiny или на два размера меньше можно нести без доплаты за движение. */
+export function dragFactor(s: GameState, actor: Creature, ids: readonly string[] = []): number {
+  return ids.some((id) => {
+    const c = s.entities[id];
+    return (
+      c && heldBy(c, actor.id) && c.size !== 'tiny' && SIZE_ORDER.indexOf(actor.size) - SIZE_ORDER.indexOf(c.size) < 2
+    );
+  })
+    ? 2
+    : 1;
+}
+
+/** Перенос цели с сохранением смещения относительно схватившего. */
+export function dragPath(c: Creature, path: Vec3[]): Vec3[] {
+  const first = path[0];
+  if (!first) return [];
+  return path.map((p) => ({
+    x: c.pos.x + (p.x - first.x),
+    y: c.pos.y + (p.y - first.y),
+    z: c.pos.z + (p.z - first.z),
+  }));
+}
 
 /** Снимает захваты, которые больше не держатся. МУТИРУЕТ `draft`. */
 export function releaseGrapples(draft: GameState, content: ContentBundle, out: GameEvent[]): void {

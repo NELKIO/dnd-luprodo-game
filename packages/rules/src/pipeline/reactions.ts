@@ -14,7 +14,7 @@
  *   `turn.movementLeft`, если это ход движущегося.
  */
 
-import { releaseGrapples } from '../combat/grapple';
+import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
 import { hazardEntries, runHazard, touchesHazard } from '../combat/hazards';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
@@ -22,7 +22,7 @@ import { emit } from '../events/emit';
 import { isDifficultTerrain } from '../spatial/compileMap';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
 import { pathCost } from '../spatial/nav';
-import type { ContentBundle } from '../types/content';
+import type { CondResult, ContentBundle } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
@@ -194,6 +194,20 @@ export function movementCost(
   return total;
 }
 
+/** До первого шага проверяем всю стоимость: отказ не должен открывать окна реакций. */
+export function validateMove(s: GameState, move: MoveSpec, content: ContentBundle, map?: CompiledMap): CondResult {
+  const c = s.entities[move.actor];
+  if (!c) return { ok: false, reasons: [{ code: 'noActor' }] };
+  const turn = s.combat?.turn;
+  if (turn && turn.actorId !== c.id) return { ok: false, reasons: [{ code: 'notYourTurn' }] };
+  if (turn) {
+    const need = movementCost(s, content, map, c.id, normalizePath(c, move.path)) * dragFactor(s, c, move.drag);
+    if (need > turn.movementLeft + EPS)
+      return { ok: false, reasons: [{ code: 'notEnoughMovement', params: { need, left: turn.movementLeft } }] };
+  }
+  return { ok: true, reasons: [] };
+}
+
 function stillMoving(state: GameState, who: EntityId, at: Vec3): boolean {
   const c = state.entities[who];
   return !!c && c.life.state === 'alive' && flatDistance(c.pos, at) < EPS && Math.abs(c.pos.y - at.y) < EPS;
@@ -219,10 +233,23 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     const end = seg[seg.length - 1];
     sPrev = s1;
     if (!end || seg.length < 2 || pathLength(seg) < EPS) return end;
-    const cost = movementCost(draft, content, session.map, c.id, seg);
+    const cost = movementCost(draft, content, session.map, c.id, seg) * dragFactor(draft, c, move.drag);
     spent += cost;
     c.pos = { ...end };
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
+    for (const id of move.drag ?? []) {
+      const target = draft.entities[id];
+      if (!target || !heldBy(target, c.id)) continue;
+      const forced = dragPath(target, seg),
+        dest = forced.at(-1);
+      if (!dest) continue;
+      target.pos = { ...dest };
+      emit(draft, out, { t: 'moved', actor: id, path: forced, kind: 'forced', cost: 0 });
+      for (const entry of hazardEntries(draft, content, target, forced)) {
+        const hazard = draft.hazards.find((h) => h.id === entry.hazard);
+        if (hazard) runHazard(draft, session, hazard, id, 'onEnter', out);
+      }
+    }
     releaseGrapples(draft, content, out);
     return end;
   };

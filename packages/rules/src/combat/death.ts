@@ -10,8 +10,11 @@
 
 import { applyHealing, killCreature, setDeathSaves } from '../effects/life';
 import { emit } from '../events/emit';
+import { checkRolled } from '../pipeline/saves';
+import type { Session } from '../pipeline/session';
 import { requireCreature } from '../queries/creature';
 import { d20Test } from '../rolls/d20';
+import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
@@ -63,6 +66,7 @@ export function firstAid(
   target: EntityId,
   content: ContentBundle,
   out: GameEvent[],
+  session?: Session,
 ): void {
   const t = requireCreature(draft, target);
   if (t.life.state !== 'downed') return;
@@ -76,5 +80,7 @@ export function firstAid(
     content,
   );
   emit(draft, out, { t: 'roll', roll });
+  if (session) checkRolled(draft, session, helper, undefined, out);
+  else endStatusesOnEvent(draft, helper, 'checkRolled', { as: 'actor' }, content, out);
   if (roll.outcome === 'success' || roll.outcome === 'critSuccess') stabilize(draft, target, out);
 }

@@ -63,13 +63,13 @@ export function runHazard(
   const c = draft.entities[victim];
   if (!effects || effects.length === 0 || !c || c.life.state === 'dead') return;
   if (!draft.hazards.some((x) => x.id === h.id)) return;
-  const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : undefined;
+  const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : victim;
   runEffects(
     draft,
     session,
     effects,
     {
-      roles: { self: owner ?? victim, target: victim, ...(owner !== undefined ? { source: owner } : {}) },
+      roles: { self: owner, target: victim, source: owner },
       point: { ...h.center },
     },
     out,

@@ -34,9 +34,11 @@ export function resourceEffect(
   let delta = Math.min(r.max - r.current, Math.max(-r.current, want));
   const i = effect.level !== undefined ? effect.level - 1 : -1;
   if (i >= 0) {
+    if (r.byLevelMax && i >= r.byLevelMax.length) return;
     const slots = r.byLevel ?? [];
     while (slots.length <= i) slots.push(0);
-    delta = Math.max(-(slots[i] ?? 0), delta);
+    const available = slots[i] ?? 0;
+    delta = Math.max(-available, Math.min(delta, (r.byLevelMax?.[i] ?? r.max) - available));
     slots[i] = (slots[i] ?? 0) + delta;
     r.byLevel = slots;
   }

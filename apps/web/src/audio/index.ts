@@ -1,0 +1,20 @@
+/** Процедурный звук LUPRODO (D8): синтезатор без аудиофайлов + контроллер, подписанный на события ядра. */
+export {
+  type AudioVolumes,
+  attachUnlock,
+  DEFAULT_MAX_SAME_SOUND_PER_BATCH,
+  DEFAULT_MAX_SOUNDS_PER_BATCH,
+  DEFAULT_VOLUMES,
+  defaultContextFactory,
+  GameAudio,
+  type GameAudioOptions,
+  type GameAudioState,
+  perceptualGain,
+  type SoundsForEventsOptions,
+  soundForAction,
+  soundForReaction,
+  soundsForEvent,
+  soundsForEvents,
+  volumesFromSettings,
+} from './gameAudio';
+export { ATMOSPHERES, type Atmosphere, type AudioTimers, isSfxKind, SFX_KINDS, type SfxKind } from './synth';

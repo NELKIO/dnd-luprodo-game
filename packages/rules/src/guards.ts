@@ -71,11 +71,16 @@ function isCreature(x: unknown, key: string): boolean {
   );
 }
 
+function biasedSnapshot(value: unknown): boolean {
+  return isObj(value) && isObj(value.snapshot) && isObj(value.snapshot.rng) && 'bias' in value.snapshot.rng;
+}
+
 export function isGameState(x: unknown): x is GameState {
   if (!isObj(x) || x.version !== 1) return false;
   const { rng, houseRules, entities, party } = x;
   return (
     isObj(rng) &&
+    !('bias' in rng) &&
     isStr(rng.seed) &&
     isArr(rng.s) &&
     rng.s.length === 4 &&
@@ -90,13 +95,14 @@ export function isGameState(x: unknown): x is GameState {
     isObj(entities) &&
     Object.entries(entities).every(([key, c]) => isCreature(c, key)) &&
     isObj(party) &&
+    (party.gold === undefined || isNum(party.gold)) &&
     isStrArr(party.members) &&
     isStr(party.leader) &&
     isArr(party.groups) &&
     party.groups.every(isStrArr) &&
     (x.combat === undefined || isObj(x.combat)) &&
     (x.dialogue === undefined || isObj(x.dialogue)) &&
-    (x.pendingReaction === undefined || isObj(x.pendingReaction)) &&
+    (x.pendingReaction === undefined || (isObj(x.pendingReaction) && !biasedSnapshot(x.pendingReaction.resume))) &&
     isObj(x.items) &&
     isObj(x.flags) &&
     isNum(x.xp)

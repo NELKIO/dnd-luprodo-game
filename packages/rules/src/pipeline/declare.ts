@@ -12,6 +12,7 @@ import { characterLevel, equippedItem } from '../queries/creature';
 import { parseDice } from '../rng/dice';
 import { creatureDistance, distanceToPoint } from '../spatial/footprint';
 import { hasLineOfSight } from '../spatial/los';
+import { mapView } from '../spatial/mapView';
 import type { TargetSpec } from '../types/commands';
 import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } from '../types/content';
 import type { ActionId, EntityId, ValueExpr } from '../types/core';
@@ -179,23 +180,35 @@ export function weaponFor(
   if (def.resolution.kind !== 'attack') return { hand: 'main' };
   const kind = def.resolution.attack;
   if (kind === 'unarmed' || kind === 'meleeSpell' || kind === 'rangedSpell') return { hand: 'main' };
-  if (itemId !== undefined) {
-    const slot = (Object.keys(c.equipment) as EquipSlot[]).find((s) => c.equipment[s] === itemId);
-    const it = slot ? equippedItem(state, c, slot, content) : undefined;
-    if (it?.def.weapon) return { itemId, def: it.def, slot: it.slot, hand: slot === 'offHand' ? 'off' : 'main' };
-  }
-  if (effectsUseWeaponDamage(def.outcomes.onHit, 'off')) {
+  const off = effectsUseWeaponDamage(def.outcomes.onHit, 'off');
+  if (off && itemId === undefined) {
     const it = equippedItem(state, c, 'offHand', content);
     return it?.def.weapon ? { itemId: it.itemId, def: it.def, slot: 'offHand', hand: 'off' } : { hand: 'off' };
   }
-  const slots: EquipSlot[] = kind === 'rangedWeapon' ? ['ranged', 'mainHand'] : ['mainHand'];
+  const throwing =
+    def.requires &&
+    'p' in def.requires &&
+    def.requires.p === 'wielding' &&
+    def.requires.weapon?.properties?.includes('thrown');
+  const slots: EquipSlot[] =
+    kind === 'rangedWeapon'
+      ? ['ranged', 'mainHand', 'offHand']
+      : itemId !== undefined
+        ? ['mainHand', 'offHand']
+        : ['mainHand'];
   for (const slot of slots) {
     const it = equippedItem(state, c, slot, content);
-    if (!it?.def.weapon) continue;
+    if (
+      !it?.def.weapon ||
+      (itemId !== undefined && it.itemId !== itemId) ||
+      (throwing && !it.def.weapon.properties.includes('thrown'))
+    )
+      continue;
+    if (kind === 'meleeWeapon' && it.def.weapon.range !== 'melee') continue;
     if (kind === 'rangedWeapon' && it.def.weapon.range !== 'ranged' && !it.def.weapon.properties.includes('thrown')) {
       continue;
     }
-    return { itemId: it.itemId, def: it.def, slot, hand: 'main' };
+    return { itemId: it.itemId, def: it.def, slot, hand: off ? 'off' : 'main' };
   }
   return { hand: 'main' };
 }
@@ -227,7 +240,9 @@ export function isLightExtraAttack(def: ActionDef): boolean {
 /** Есть ли у существа мастерство вида оружия (`CreatureTemplate.weaponMasteries`). */
 export function hasMastery(c: Creature, weapon: ItemDef | undefined, content: ContentBundle): boolean {
   const kind = weapon?.weapon?.kind;
-  return kind !== undefined && (content.creatures[c.templateId]?.weaponMasteries ?? []).includes(kind);
+  return (
+    kind !== undefined && (c.weaponMasteries ?? content.creatures[c.templateId]?.weaponMasteries ?? []).includes(kind)
+  );
 }
 
 /** Lineage безоружного удара (захват и толчок 2024): Сл `weaponMastery` считается от Силы. */
@@ -283,7 +298,8 @@ export function actionRange(
     if (far) return toMeters(far);
   }
   if (range === 'reach') {
-    // Без оружия в руке (безоружный удар, естественное оружие) и с Reach — досягаемость существа; оружие без
+    if (unarmedLineage(def, content)) return BASE_REACH;
+    // Естественное оружие и с Reach — досягаемость существа; оружие без
     // Reach (в том числе во второй руке при Reach в основной) — 1,5 м.
     if (w?.properties.includes('reach') || weapon.slot === undefined) return reachOf(state, c, content);
     return BASE_REACH;
@@ -415,6 +431,13 @@ export function validateAction(
   ) {
     reasons.push({ code: 'noRangedWeapon' });
   }
+  if (
+    def.resolution.kind === 'attack' &&
+    def.resolution.attack === 'meleeWeapon' &&
+    effectsUseWeaponDamage(def.outcomes.onHit) &&
+    !weapon.def
+  )
+    reasons.push({ code: 'notWielding' });
   reasons.push(...economyReasons(state, c, def, weapon, content));
   reasons.push(...limitReasons(c, def));
   reasons.push(...costReasons(state, c, def, opts.slotLevel));
@@ -433,7 +456,7 @@ export function validateAction(
     );
     reasons.push(...r.reasons);
   }
-  reasons.push(...targetReasons(state, c, def, weapon, targets, content, map));
+  reasons.push(...targetReasons(state, c, def, weapon, targets, content, map ? mapView(map, state) : undefined));
   return { ok: reasons.length === 0, reasons };
 }
 
@@ -486,7 +509,12 @@ function targetReasons(
       else {
         const d = distanceToPoint(c, p.pos);
         if (d > range + EPS) out.push({ code: 'tooFar', params: { m: range, prop: pid } });
-        if (map && !hasLineOfSight(map, c.pos, p.pos, { toHeight: 0.5 })) {
+        if (
+          map &&
+          !hasLineOfSight({ ...map, blockers: map.blockers.filter((b) => b.propId !== pid) }, c.pos, p.pos, {
+            toHeight: 0.5,
+          })
+        ) {
           out.push({ code: 'noLineOfSight', params: { prop: pid } });
         }
       }

@@ -1,0 +1,163 @@
+import { evaluateCondition } from '../conditions/evaluate';
+import { type Draft, reject, scenarioOf } from '../context';
+import { emit } from '../events/emit';
+import { evaluateDc } from '../math/dc';
+import { spend } from '../pipeline/economy';
+import { makeSession } from '../pipeline/resolve';
+import { checkRolled } from '../pipeline/saves';
+import { lineOfSightFn } from '../pipeline/targets';
+import { d20Test } from '../rolls/d20';
+import type { Command } from '../types/commands';
+import type { DialogueNode, DialogueOption } from '../types/content';
+import type { GameEventBody, RollBreakdown } from '../types/events';
+import type { DialogueState } from '../types/state';
+import { applyStoryEffects } from './storyEffects';
+
+type DialogueOp = Extract<GameEventBody, { t: 'dialogue' }>['op'];
+function event(d: Draft, dialogue: DialogueState, op: DialogueOp, payload?: unknown): void {
+  const { dialogueId, nodeId } = dialogue;
+  emit(d.s, d.out, { t: 'dialogue', op, dialogueId, nodeId, ...(payload !== undefined ? { payload } : {}) });
+}
+function visible(d: Draft, dialogue: DialogueState, option: DialogueOption): boolean {
+  const { actor, npc } = dialogue;
+  const los = lineOfSightFn(d.s, d.map);
+  return (
+    !option.if ||
+    evaluateCondition(
+      option.if,
+      {
+        state: d.s,
+        content: d.content,
+        roles: { self: actor, ...(npc ? { target: npc } : {}) },
+        ...(los ? { lineOfSight: los } : {}),
+      },
+      'fast',
+    ).ok
+  );
+}
+function success(roll: RollBreakdown): boolean {
+  return roll.outcome === 'success' || roll.outcome === 'critSuccess';
+}
+function check(
+  d: Draft,
+  dialogue: DialogueState,
+  node: Extract<DialogueNode, { kind: 'check' }>,
+  rerolled: boolean,
+): void {
+  const { s, content, out, map } = d;
+  const who = node.who === 'leader' ? s.party.leader : dialogue.actor;
+  const dc = evaluateDc(node.dc, {
+    state: s,
+    content,
+    roles: { self: who, ...(dialogue.npc ? { target: dialogue.npc } : {}) },
+  });
+  const roll = d20Test(
+    s,
+    {
+      kind: 'check',
+      who,
+      ability: node.ability,
+      ...(node.skill ? { skill: node.skill } : {}),
+      target: { kind: 'DC', value: dc },
+    },
+    content,
+  );
+  emit(s, out, { t: 'roll', roll });
+  checkRolled(s, makeSession(content, map, []), who, undefined, out);
+  dialogue.lastCheck = { nodeId: dialogue.nodeId, roll, rerolled };
+  event(d, dialogue, 'checkResult', dialogue.lastCheck);
+}
+
+/** Автоматически проходим служебные узлы effect. Цикл без ввода — ошибка данных. */
+function enter(d: Draft, dialogue: DialogueState, next: string): void {
+  const { s, content } = d;
+  const def = content.dialogues[dialogue.dialogueId];
+  if (!def) reject('unknownDialogue');
+  const visited = new Set<string>();
+  delete dialogue.lastCheck;
+  while (s.dialogue === dialogue) {
+    const node = def.nodes[next];
+    if (!node || visited.has(next)) reject('unknownNode');
+    visited.add(next);
+    dialogue.nodeId = next;
+    switch (node.kind) {
+      case 'line':
+        event(d, dialogue, 'line', { speaker: node.speaker, text: node.text });
+        return;
+      case 'choice':
+        event(d, dialogue, 'choices', {
+          options: node.options.filter((o) => visible(d, dialogue, o)).map(({ id, text }) => ({ id, text })),
+        });
+        return;
+      case 'check':
+        check(d, dialogue, node, false);
+        return;
+      case 'effect':
+        applyStoryEffects(d, dialogue.actor, node.effects);
+        next = node.next;
+        break;
+      case 'end':
+        event(d, dialogue, 'end');
+        delete s.dialogue;
+        s.mode = 'exploration';
+        applyStoryEffects(d, dialogue.actor, node.effects ?? []);
+        return;
+    }
+  }
+}
+
+export function startDialogue(d: Draft, dialogueId: string, actor: string, npc?: string): void {
+  const { s, content } = d;
+  if (s.mode !== 'exploration') reject('busy');
+  const def = content.dialogues[dialogueId];
+  if (!def) reject('unknownDialogue');
+  const first = def.nodes[def.start];
+  const speaker = first && 'speaker' in first ? first.speaker : undefined;
+  const partner = npc ?? (speaker && s.entities[speaker] ? speaker : undefined);
+  s.mode = 'dialogue';
+  s.dialogue = { dialogueId, actor, nodeId: def.start, ...(partner ? { npc: partner } : {}) };
+  delete s.paths;
+  event(d, s.dialogue, 'start');
+  enter(d, s.dialogue, def.start);
+}
+
+export function triggerZone(d: Draft, zone: string, actor: string): void {
+  const trigger = scenarioOf(d)?.zoneTriggers?.find((t) => t.zone === zone);
+  if (!trigger) reject('cannotInteract');
+  const key = `zone:${zone}`;
+  if (trigger.once && d.s.flags[key]) reject('alreadyTriggered');
+  if (trigger.once) applyStoryEffects(d, actor, [{ e: 'setFlag', flag: key, value: true }]);
+  applyStoryEffects(d, actor, trigger.effects ?? []);
+  if (d.s.mode === 'exploration') startDialogue(d, trigger.dialogue, actor);
+}
+
+export function dialogueCommand(
+  d: Draft,
+  cmd: Extract<Command, { t: 'dialogueChoose' | 'dialogueContinue' | 'useInspiration' }>,
+): void {
+  const { s, content, out } = d;
+  const dlg = s.dialogue;
+  if (!dlg) reject('notInDialogue');
+  const node = content.dialogues[dlg.dialogueId]?.nodes[dlg.nodeId];
+  if (!node) reject('unknownNode');
+  const result = dlg.lastCheck;
+  if (cmd.t === 'dialogueChoose') {
+    const option = node.kind === 'choice' && node.options.find((o) => o.id === cmd.optionId);
+    if (!option || !visible(d, dlg, option)) reject('noOption');
+    enter(d, dlg, option.next);
+    return;
+  }
+  if (cmd.t === 'useInspiration') {
+    if (node.kind !== 'check' || !result || result.nodeId !== dlg.nodeId) reject('noRollToReroll');
+    if (result.rerolled) reject('alreadyRerolled');
+    if (success(result.roll)) reject('alreadySucceeded');
+    const who = result.roll.who;
+    if (!s.entities[who]?.resources.heroicInspiration?.current) reject('noInspiration');
+    spend(s, who, 'heroicInspiration', 1, undefined, out);
+    check(d, dlg, node, true);
+    return;
+  }
+  if (node.kind === 'line') enter(d, dlg, node.next);
+  else if (node.kind === 'check' && result) enter(d, dlg, success(result.roll) ? node.onSuccess : node.onFail);
+  else reject('nothingToContinue');
+}

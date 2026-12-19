@@ -14,6 +14,7 @@ import { requireCreature } from '../../queries/creature';
 import { cellAt } from '../../spatial/compileMap';
 import { flatDistance as flat, footprintRadius } from '../../spatial/footprint';
 import { groundHeightAt } from '../../spatial/height';
+import { mapView } from '../../spatial/mapView';
 import { MAX_STEP_HEIGHT } from '../../spatial/nav';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { Vec3 } from '../../types/core';
@@ -34,6 +35,7 @@ function blockedByMap(map: CompiledMap, prevY: number, x: number, z: number): nu
 
 /** Скольжение от `start` по `dir` на `len` м до первого препятствия. */
 function slide(draft: GameState, mover: Creature, dir: { x: number; z: number }, len: number, map?: CompiledMap): Vec3 {
+  if (map) map = mapView(map, draft);
   const start = mover.pos;
   const others = Object.values(draft.entities).filter((e) => e.id !== mover.id && e.life.state !== 'dead');
   let last: Vec3 = { ...start };

@@ -55,6 +55,10 @@ export interface RollBreakdown {
 export type DamagePart = { dice: string; rolls: number[]; bonus: number; type: DamageType };
 
 export type GameEventBody =
+  | { t: 'spawned'; who: EntityId }
+  | { t: 'despawned'; who: EntityId }
+  | { t: 'rested'; kind: 'short' | 'long' }
+  | { t: 'levelUp'; who: EntityId; level: number; hp: number }
   | {
       t: 'moved';
       actor: EntityId;
@@ -105,7 +109,8 @@ export type GameEventBody =
     }
   | {
       t: 'item';
-      op: 'equipped' | 'unequipped' | 'transferred' | 'gained' | 'consumed';
+      op: 'equipped' | 'unequipped' | 'transferred' | 'gained' | 'consumed' | 'dropped';
+      prop?: PropId;
       who: EntityId;
       itemId: string;
       slot?: EquipSlot;

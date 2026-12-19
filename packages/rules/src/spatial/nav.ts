@@ -618,7 +618,9 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, difficult?:
   let tMaxX = stepX > 0 ? ((cx + 1) * cell - a.x) / dx : stepX < 0 ? (cx * cell - a.x) / dx : Number.POSITIVE_INFINITY;
   let tMaxZ = stepZ > 0 ? ((cz + 1) * cell - a.z) / dz : stepZ < 0 ? (cz * cell - a.z) / dz : Number.POSITIVE_INFINITY;
   const idx = (c: number, r: number) => (c >= 0 && r >= 0 && c < map.cols && r < map.rows ? r * map.cols + c : -1);
-  let total = 0;
+  // На ровном участке не накапливаем погрешность разбиения по клеткам:
+  // к длине проекции добавляем только надбавки за уклон и местность.
+  let total = planar;
   let t = 0;
   for (;;) {
     const tNext = Math.min(tMaxX, tMaxZ, 1);
@@ -639,7 +641,7 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, difficult?:
         const mz = (z0 + z1) / 2;
         if (difficult({ x: mx, y: surfaceY(map, meta, i, mx, mz), z: mz })) k = 2;
       }
-      total += ds * k;
+      total += ds * k - run;
     }
     if (tNext >= 1) break;
     if (Math.abs(tMaxX - tMaxZ) < 1e-12) {

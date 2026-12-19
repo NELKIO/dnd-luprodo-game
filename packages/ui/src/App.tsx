@@ -28,6 +28,8 @@ import { handleGameKey, hasModal } from './keyboard';
 import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
 import { CharacterSheet } from './slots/CharacterSheet';
 import { CombatLog } from './slots/CombatLog';
+import { CutInOverlay } from './slots/CutInOverlay';
+import type { CutInVoiceRegistry } from './slots/cutIn';
 import { DialogueView } from './slots/DialogueView';
 import { EndScreen } from './slots/EndScreen';
 import { FloatingText } from './slots/FloatingText';
@@ -112,6 +114,10 @@ export interface GameUIProps {
   captureKeyboard?: boolean;
   /** Набор портретов; по умолчанию — из раскладки. */
   portraitStyle?: PortraitStyle;
+  /** Аниме-врезки в бою (крит, заклинание, реакция, добивание — D18). По умолчанию включены. */
+  cutIns?: boolean;
+  /** Личные реплики героев во врезках (по `templateId` / `modelKey`). */
+  cutInVoices?: CutInVoiceRegistry;
   className?: string;
   /**
    * Отладка производительности: вызывается при каждом коммите поддерева слота (React Profiler; работает в
@@ -433,6 +439,11 @@ export function GameUI(props: GameUIProps) {
                   </div>
                   <div className="lp-layer lp-layer--world">{slot('FloatingText')}</div>
                   <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
+                  {props.cutIns !== false ? (
+                    <div className="lp-layer lp-layer--cutin">
+                      <CutInOverlay session={session} voices={props.cutInVoices} />
+                    </div>
+                  ) : null}
                   <div className="lp-layer lp-layer--scene">
                     {slot('DialogueView')}
                     {slot('RollView')}

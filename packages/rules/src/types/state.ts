@@ -41,13 +41,19 @@ export interface GameState {
   mode: 'exploration' | 'combat' | 'dialogue' | 'ended';
   houseRules: HouseRules;
   mapId: string;
+  scenarioId?: string;
+  /** Последняя траектория исследования до остановки или следующей команды перемещения. */
+  paths?: Record<EntityId, Vec3[]>;
+  /** Места выпадения предметов (propId → позиция; содержимое в props). */
+  pickups?: Record<PropId, Vec3>;
+  nextItemId?: number;
   /** Двери, сундуки, бочки. */
   props: Record<PropId, PropState>;
   /** Поверхности и облака. */
   hazards: HazardInstance[];
   entities: Record<EntityId, Creature>;
   /** `groups` — сцепки. */
-  party: { members: EntityId[]; leader: EntityId; groups: EntityId[][] };
+  party: { members: EntityId[]; leader: EntityId; groups: EntityId[][]; gold?: number };
   combat?: CombatState;
   dialogue?: DialogueState;
   /** Ожидание решения игрока по реакции. */
@@ -65,6 +71,10 @@ export type LifeState = 'alive' | 'downed' | 'stable' | 'dead';
 export interface Creature {
   id: EntityId;
   templateId: string;
+  species?: string;
+  background?: string;
+  weaponMasteries?: string[];
+  fled?: boolean;
   name: LocKeyOrText;
   faction: 'party' | 'hostile' | 'neutral';
   controller: PlayerId | 'ai';
@@ -73,10 +83,10 @@ export interface Creature {
   facing: number;
   size: Size;
   abilities: Record<Ability, number>;
-  classes: { classId: string; subclassId?: string; level: number }[];
+  classes: { classId: string; subclassId?: string; level: number; hitDiceSpent?: number }[];
   hp: { current: number; max: number; temp: number };
   /** Ячейки заклинаний: `byLevel` (индекс 0 — 1-й круг). */
-  resources: Record<ResourceId, { current: number; max: number; byLevel?: number[] }>;
+  resources: Record<ResourceId, { current: number; max: number; byLevel?: number[]; byLevelMax?: number[] }>;
   statuses: StatusInstance[];
   features: FeatureId[];
   actions: ActionId[];
@@ -142,6 +152,8 @@ export interface StatusInstance {
 }
 
 export interface PropState {
+  passableWhenOpen?: boolean;
+  active?: boolean;
   open?: boolean;
   locked?: boolean;
   destroyed?: boolean;

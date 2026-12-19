@@ -179,10 +179,14 @@ export function actionSource(
     const inst = state.items[itemId];
     const def = inst ? content.items[inst.defId] : undefined;
     const carried = c.inventory.includes(itemId) || Object.values(c.equipment).includes(itemId);
-    if (def?.use?.action === action && carried) return { via: 'item', itemId };
+    if (def?.use && (swaps(state, content).get(def.use.action) ?? def.use.action) === action && carried)
+      return { via: 'item', itemId };
   }
+  if (content.actions[action]?.tags.includes('item')) return undefined;
   if (ownActions(state, c, content).includes(action)) return { via: 'own' };
-  const grant = (c.grantedActions ?? []).find((g) => g.action === action && (g.uses === undefined || g.uses > 0));
+  const grant = (c.grantedActions ?? []).find(
+    (g) => (swaps(state, content).get(g.action) ?? g.action) === action && (g.uses === undefined || g.uses > 0),
+  );
   return grant ? { via: 'granted', grant } : undefined;
 }
 

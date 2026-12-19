@@ -1,0 +1,140 @@
+import { startCombat } from '../combat/initiative';
+import { type Draft, reject, scenarioOf } from '../context';
+import { applyHealing } from '../effects/life';
+import { emit } from '../events/emit';
+import { cloneState } from '../pipeline/session';
+import { EQUIP_SLOTS } from '../queries/creature';
+import { applyStatus } from '../statuses/apply';
+import { endConcentration } from '../statuses/concentration';
+import type { ScenarioDef, StoryEffect } from '../types/content';
+import type { Creature } from '../types/state';
+import { createItem, receiveItem } from '../world/items';
+import { awardXp } from '../world/progression';
+
+export function spawnEntity(d: Draft, id: string, initial?: ScenarioDef): void {
+  const { s, content, map, out } = d;
+  if (s.entities[id]) return;
+  const scenario = initial ?? scenarioOf(d);
+  const spawn = map.def.spawns.find((p) => p.id === id);
+  if (!spawn) reject('noEntity');
+  const pc = scenario?.party.find((p) => p.spawnId === id);
+  const npc = scenario?.npcs.find((p) => p.spawnId === id);
+  const templateId = pc?.templateId ?? npc?.templateId ?? spawn.entityTemplate;
+  const t = content.creatures[templateId];
+  if (!t) reject('noEntity');
+  const c: Creature = cloneState({
+    id,
+    templateId,
+    name: t.name,
+    faction: pc ? 'party' : (npc?.faction ?? spawn.faction),
+    controller: pc?.controller ?? 'ai',
+    pos: spawn.pos,
+    facing: spawn.facing,
+    size: t.size,
+    abilities: t.abilities,
+    classes: t.classes ?? [],
+    hp: { max: t.hp.max, current: t.hp.max, temp: 0 },
+    resources: t.resources ?? {},
+    statuses: [],
+    features: t.features ?? [],
+    actions: t.actions ?? [],
+    reactions: t.reactions ?? [],
+    proficiencies: t.proficiencies,
+    equipment: {},
+    inventory: [],
+    life: { state: 'alive', deathSaves: { s: 0, f: 0 } },
+    reactionPolicy: {},
+    modelKey: t.modelKey,
+    ...(t.species ? { species: t.species } : {}),
+    ...(t.background ? { background: t.background } : {}),
+    ...(t.weaponMasteries ? { weaponMasteries: t.weaponMasteries } : {}),
+    ...(t.portrait ? { portrait: t.portrait } : {}),
+  });
+  s.entities[id] = c;
+  for (const r of Object.values(c.resources)) if (r.byLevel && !r.byLevelMax) r.byLevelMax = [...r.byLevel];
+  for (const slot of EQUIP_SLOTS) {
+    const def = t.equipment?.[slot];
+    if (def) c.equipment[slot] = createItem(s, content, def);
+  }
+  for (const def of t.inventory ?? []) {
+    const cp = content.items[def]?.currencyCp;
+    if (pc && cp !== undefined) s.party.gold = (s.party.gold ?? 0) + cp;
+    else c.inventory.push(createItem(s, content, def));
+  }
+  if (!initial) emit(s, out, { t: 'spawned', who: id });
+}
+
+function despawn(d: Draft, who: string): void {
+  const { s, out, content } = d;
+  const c = s.entities[who];
+  if (!c) return;
+  if (s.party.members.includes(who)) reject('invalidTarget');
+  endConcentration(s, who, content, out);
+  for (const id of [...c.inventory, ...Object.values(c.equipment)]) delete s.items[id];
+  delete s.entities[who];
+  emit(s, out, { t: 'despawned', who });
+}
+
+export function applyStoryEffects(d: Draft, actor: string, effects: readonly StoryEffect[]): void {
+  const { s, content, out, map } = d;
+  for (const e of effects) {
+    const who = 'to' in e && e.to === 'leader' ? s.party.leader : actor;
+    switch (e.e) {
+      case 'setFlag':
+        s.flags[e.flag] = e.value;
+        emit(s, out, { t: 'flag', key: e.flag, value: e.value });
+        break;
+      case 'spawn':
+        spawnEntity(d, e.entity);
+        break;
+      case 'removeEntity':
+      case 'despawn':
+        despawn(d, e.entity);
+        break;
+      case 'heal':
+        applyHealing(s, who, e.amount, content, out);
+        break;
+      case 'applyStatus':
+        applyStatus(
+          s,
+          who,
+          e.status,
+          { sourceId: actor, ...(e.duration ? { duration: e.duration } : {}) },
+          content,
+          out,
+        );
+        break;
+      case 'giveItem': {
+        const c = s.entities[who];
+        if (!c) reject('noEntity');
+        for (let i = 0; i < (e.count ?? 1); i++) receiveItem(d, c, createItem(s, content, e.item));
+        break;
+      }
+      case 'xp':
+        awardXp(d, e.amount);
+        break;
+      case 'startCombat': {
+        const encounter = scenarioOf(d)?.encounters[e.encounter];
+        if (!encounter) reject('noCombatants');
+        const extra = e.ambush ? (encounter.ambushSpawnIds ?? []) : [];
+        for (const id of extra) spawnEntity(d, id);
+        startCombat(
+          s,
+          {
+            participants: [...s.party.members, ...encounter.spawnIds, ...extra],
+            surprised: e.ambush ? s.party.members : [],
+          },
+          content,
+          out,
+          map,
+        );
+        break;
+      }
+      case 'endScene':
+        delete s.dialogue;
+        s.mode = 'ended';
+        emit(s, out, { t: 'sceneEnded', outcome: e.outcome });
+        break;
+    }
+  }
+}

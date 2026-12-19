@@ -573,6 +573,8 @@ export interface ItemDef extends Provenance {
   rarity?: Rarity;
   weightLb?: number;
   costCp?: number;
+  /** Денежная добыча, зачисляемая в общую казну при получении. */
+  currencyCp?: number;
   weapon?: WeaponInfo;
   armor?: ArmorInfo;
   /** Щит: прибавка к КД. */
@@ -686,6 +688,10 @@ export type StoryEffect =
   | { e: 'giveItem'; item: ItemDefId; to?: 'actor' | 'leader'; count?: number }
   | { e: 'startCombat'; encounter: string; ambush?: boolean }
   | { e: 'removeEntity'; entity: string }
+  | { e: 'spawn'; entity: string }
+  | { e: 'despawn'; entity: string }
+  | { e: 'heal'; amount: number; to?: 'actor' | 'leader' }
+  | { e: 'applyStatus'; status: StatusId; duration?: DurationSpec; to?: 'actor' | 'leader' }
   | { e: 'xp'; amount: number }
   | { e: 'endScene'; outcome: string };
 
@@ -755,7 +761,7 @@ export interface ScenarioDef {
   dialogues: string[];
   startDialogue?: string;
   /** Зоны-триггеры карты (`MapZone kind: 'trigger'`): вход персонажа отряда запускает диалог (один раз при `once`). */
-  zoneTriggers?: { zone: string; dialogue: string; once?: boolean }[];
+  zoneTriggers?: { zone: string; dialogue: string; once?: boolean; effects?: StoryEffect[] }[];
   houseRules?: Partial<HouseRules>;
 }
 

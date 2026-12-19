@@ -1,7 +1,7 @@
 /**
  * Команды и результат их применения (контракты §4). Ядро чистое: возвращает новое состояние.
  */
-import type { ReactionPolicy, Reason } from './content';
+import type { HouseRules, ReactionPolicy, Reason } from './content';
 import type { ActionId, EntityId, PropId, ReactionId, Vec3 } from './core';
 import type { GameEvent } from './events';
 import type { EquipSlot, GameState } from './state';
@@ -16,6 +16,15 @@ export interface TargetSpec {
 export type InteractVerb = 'talk' | 'open' | 'loot' | 'pickLock' | 'climb' | 'use';
 
 export type Command =
+  | { t: 'setHouseRules'; houseRules: Partial<HouseRules> }
+  | { t: 'rest'; kind: 'short' | 'long' }
+  | {
+      t: 'levelUp';
+      actor: EntityId;
+      classId?: string;
+      hpMode?: 'fixed' | 'roll';
+      choice?: { subclassId?: string; weaponMasteries?: string[] };
+    }
   /** `group`: ведомые идут строем. */
   | { t: 'moveTo'; actor: EntityId; dest: Vec3; group?: boolean }
   /** Прерывание real-time-движения (§5.3). */

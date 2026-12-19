@@ -28,7 +28,7 @@ function engineKeys(): Map<string, string> {
   };
   for (const file of sources(RULES_SRC)) {
     const text = readFileSync(file, 'utf8');
-    for (const m of text.matchAll(/code: '([A-Za-z0-9]+)'/g)) add(`rules.reason.${m[1]}`, file);
+    for (const m of text.matchAll(/(?:code: |reject\()'([A-Za-z0-9]+)'/g)) add(`rules.reason.${m[1]}`, file);
     for (const m of text.matchAll(/'(rules\.(?:reason|roll)\.[A-Za-z0-9]+)'/g)) add(m[1] as string, file);
     if (file.endsWith('predicates.ts')) {
       for (const m of text.matchAll(/\['([A-Za-z]+)', '([A-Za-z]+)'\]/g)) {

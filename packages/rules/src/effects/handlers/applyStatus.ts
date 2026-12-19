@@ -15,7 +15,8 @@ export function applyStatusEffect(
   out: GameEvent[],
 ): void {
   const target = subjectOf(ctx, effect.to, 'target');
-  const sourceId = ctx.roles.self ?? target;
+  const source = ctx.roles.self ?? ctx.roles.source;
+  const sourceId = source && draft.entities[source] ? source : target;
   applyStatus(
     draft,
     target,

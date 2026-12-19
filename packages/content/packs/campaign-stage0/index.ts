@@ -387,7 +387,7 @@ export const campaignStage0: ContentPack = {
         costCp: gp(250),
         modifiers: [{ m: 'rollBonus', on: { roll: 'save', ability: 'all' }, value: 1 }],
       }),
-      A.item('coinPouch', { icon: 'coin-pouch', kind: 'treasure', weightLb: 1, costCp: gp(45) }),
+      A.item('coinPouch', { icon: 'coin-pouch', kind: 'treasure', weightLb: 1, costCp: gp(45), currencyCp: gp(45) }),
       A.item('trialSeal', { kind: 'treasure', rarity: 'common', weightLb: 0.5 }),
       A.item('chestKey', { icon: 'key', kind: 'key', weightLb: 0, key: { props: ['chest_trial'] } }),
     ],

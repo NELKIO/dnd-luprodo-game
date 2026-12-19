@@ -1,0 +1,104 @@
+import { type Draft, reject } from '../context';
+import { emit } from '../events/emit';
+import { newTurnState } from '../pipeline/economy';
+import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resolve';
+import { speedOf } from '../queries/speed';
+import { removeStatuses } from '../statuses/apply';
+import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
+import type { ContentBundle } from '../types/content';
+import type { GameEvent } from '../types/events';
+import type { CompiledMap } from '../types/map';
+import type { Creature, GameState } from '../types/state';
+import { awardXp } from '../world/progression';
+
+const XP_BY_CR: Record<number, number> = {
+  0: 10,
+  0.125: 25,
+  0.25: 50,
+  0.5: 100,
+  1: 200,
+  2: 450,
+  3: 700,
+  4: 1100,
+  5: 1800,
+};
+
+export function checkCombatEnd(d: Draft): boolean {
+  const { s, content, out } = d;
+  const battle = s.combat;
+  if (!battle || s.pendingReaction) return false;
+  const combatants = battle.order.flatMap(({ entityId }) => s.entities[entityId] ?? []);
+  const enemies = combatants.filter((c) => c.faction === 'hostile');
+  const allies = combatants.filter((c) => c.faction === 'party');
+  const present = (c: Creature) => c.life.state !== 'dead' && !c.fled;
+  const won = !enemies.some(present);
+  if (!won && allies.some((c) => present(c) && c.life.state === 'alive')) return false;
+  const result = won ? 'victory' : allies.some((c) => c.fled) ? 'fled' : 'defeat';
+  for (const c of combatants) {
+    removeStatuses(s, c.id, 'notYetActed', content, out);
+    endStatusesOnEvent(s, c.id, 'combatEnd', {}, content, out);
+  }
+  delete s.combat;
+  s.mode = result === 'defeat' ? 'ended' : 'exploration';
+  emit(s, out, { t: 'combatEnded', result });
+  if (won) {
+    let amount = 0;
+    for (const c of enemies) {
+      const def = content.creatures[c.templateId];
+      amount += def?.xp ?? XP_BY_CR[def?.cr ?? -1] ?? 0;
+    }
+    if (amount) awardXp(d, amount);
+  }
+  return true;
+}
+
+export function beginTurn(
+  s: GameState,
+  content: ContentBundle,
+  out: GameEvent[],
+  map?: CompiledMap,
+  newRound = false,
+): void {
+  const b = s.combat;
+  if (!b) return;
+  const actor = b.order[b.index]?.entityId;
+  if (!actor) reject('noCombatants');
+  if (newRound) {
+    emit(s, out, { t: 'roundStarted', round: b.round });
+    roundStartRules(s, out);
+  }
+  b.turn = newTurnState(s, actor, content, b.turn);
+  emit(s, out, { t: 'turnStarted', actor });
+  tickStatuses(s, { phase: 'turnStart', actor }, content, out);
+  b.turn.movementLeft = speedOf(s, actor, content);
+  turnStartRules(s, actor, content, map, out);
+}
+
+/** Продолжение после onTurnEnd, в том числе при паузе на реакции на урон поверхности. */
+export function advanceTurn(d: Draft): void {
+  const { s, content, out, map } = d;
+  const b = s.combat;
+  if (!b || s.pendingReaction) return;
+  const actor = b.turn.actorId;
+  tickStatuses(s, { phase: 'turnEnd', actor }, content, out);
+  emit(s, out, { t: 'turnEnded', actor });
+  if (checkCombatEnd(d)) return;
+  const previousRound = b.round;
+  for (let i = 0; i < b.order.length; i++) {
+    b.index = (b.index + 1) % b.order.length;
+    if (b.index === 0) b.round++;
+    const entry = b.order[b.index];
+    const c = entry && s.entities[entry.entityId];
+    if (!c || c.fled || c.life.state === 'dead') continue;
+    beginTurn(s, content, out, map, b.round !== previousRound);
+    return;
+  }
+  reject('noCombatants');
+}
+
+export function endTurn(d: Draft, actor: string): void {
+  const { s, content, out, map } = d;
+  if (!s.combat) reject('notInCombat');
+  if (s.combat.turn.actorId !== actor) reject('notYourTurn');
+  if (turnEndRules(s, actor, content, map, out) === 'continue') advanceTurn(d);
+}

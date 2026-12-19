@@ -24,6 +24,7 @@ import { toMeters } from '../math/abilities';
 import { requireCreature } from '../queries/creature';
 import { speedOf } from '../queries/speed';
 import { rollDie } from '../rng/dice';
+import { mapView } from '../spatial/mapView';
 import { startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
@@ -31,6 +32,7 @@ import type { Ability, EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
+import { dropThrown } from '../world/items';
 import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, performAttack } from './attack';
 import { damageHook, isTargetDamage, rollGroups } from './damage';
 import {
@@ -357,6 +359,7 @@ export function resolveActionIn(
   if (!ableToAct(draft, actor.id, content)) return;
 
   const speedBefore = speedOf(draft, actor.id, content);
+  const alreadyDashing = activeStatusIds(actor, content).has('dashing');
   if (!mode.free) payAction(draft, actor, def, weapon, cmd, source, content, out);
   const concentration = def.spell?.concentration === true;
   if (concentration) startConcentration(draft, actor.id, def.id, content, out);
@@ -378,6 +381,8 @@ export function resolveActionIn(
   const res = def.resolution;
   if (res.kind === 'attack') {
     const light = isLightExtraAttack(def) && weapon.def?.weapon?.properties.includes('light') === true;
+    const propId = targets.props[0];
+    const aim = first !== undefined ? draft.entities[first]?.pos : map?.def.props.find((p) => p.id === propId)?.pos;
     for (const id of targets.entities) {
       const req = fromAction(draft, actor, def, id, content, cmd.itemId);
       if (!req) continue;
@@ -395,6 +400,8 @@ export function resolveActionIn(
       const { target: _t, ...rest } = req;
       performAttack(draft, session, { ...rest, prop: pid, ...(slotLevel !== undefined ? { slotLevel } : {}) }, out);
     }
+    if (aim && res.attack === 'rangedWeapon' && weapon.slot && weapon.def?.weapon?.properties.includes('thrown'))
+      dropThrown(draft, actor, weapon.slot, aim, out);
   } else if (res.kind === 'save') {
     resolveSave(
       draft,
@@ -424,7 +431,7 @@ export function resolveActionIn(
   for (const id of targets.entities) {
     const t = draft.entities[id];
     if (isFirstAid(def, cmd, content, t)) {
-      firstAid(draft, actor.id, id, content, out);
+      firstAid(draft, actor.id, id, content, out, session);
       continue;
     }
     if (!t || t.life.state === 'dead') continue;
@@ -461,7 +468,12 @@ export function resolveActionIn(
 
   const turn = draft.combat?.turn;
   if (turn && turn.actorId === actor.id && draft.entities[actor.id]?.life.state === 'alive') {
-    const delta = speedOf(draft, actor.id, content) - speedBefore;
+    const speed = speedOf(draft, actor.id, content);
+    // Повторный рывок (например, Cunning Action) обновляет статус, но также даёт ещё одну базовую скорость.
+    const repeatDash =
+      alreadyDashing &&
+      out.slice(from, to).some((e) => e.t === 'statusApplied' && e.target === actor.id && e.statusId === 'dashing');
+    const delta = speed - speedBefore + (repeatDash ? speed / 2 : 0);
     if (delta !== 0) turn.movementLeft = Math.max(0, turn.movementLeft + delta);
   }
   fireTriggers(
@@ -555,10 +567,13 @@ function runOp(
   out: GameEvent[],
   resume?: { snapshot: GameState; seq: number },
 ): 'continue' | 'paused' {
-  if (resume) restore(draft, resume.snapshot);
+  if (resume) {
+    restore(draft, resume.snapshot);
+    delete draft.rng.bias;
+  }
   const snapshot = resume?.snapshot ?? cloneState(draft);
   const skip = resume?.seq ?? Number.NEGATIVE_INFINITY;
-  const session = makeSession(content, map, decisions);
+  const session = makeSession(content, map ? mapView(map, draft) : undefined, decisions);
   const local: GameEvent[] = [];
   const flush = () => {
     for (const ev of local) if (ev.seq > skip) out.push(ev);
@@ -569,7 +584,7 @@ function runOp(
     return 'continue';
   } catch (e) {
     if (!(e instanceof PipelinePause)) throw e;
-    const rec: ResumeRecord = { op, snapshot, decisions, seq: draft.seq };
+    const rec: ResumeRecord = { op: cloneState(op), snapshot, decisions, seq: draft.seq };
     draft.pendingReaction = { ...e.prompt, resume: toJson(rec) };
     flush();
     return 'paused';

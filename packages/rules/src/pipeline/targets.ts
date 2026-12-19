@@ -17,6 +17,7 @@ import { inArea } from '../spatial/aoe';
 import { type CoverDegree, coverBetween } from '../spatial/cover';
 import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { EYE_HEIGHT, hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
+import { mapView } from '../spatial/mapView';
 import type { ContentBundle, Targeting } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { CompiledMap, MapProp } from '../types/map';
@@ -43,7 +44,7 @@ export function lineOfSightFn(
   return (from, to) => {
     const a = state.entities[from];
     const b = state.entities[to];
-    return !!a && !!b && hasLineOfSight(map, a.pos, b.pos);
+    return !!a && !!b && hasLineOfSight(mapView(map, state), a.pos, b.pos);
   };
 }
 
@@ -85,7 +86,7 @@ export function coverAgainst(
   target: Creature,
   exclude: EntityId[],
 ): CoverDegree {
-  const mapCover: CoverDegree = map ? coverBetween(map, from, target.pos) : 'none';
+  const mapCover: CoverDegree = map ? coverBetween(mapView(map, state), from, target.pos) : 'none';
   const byCreature: CoverDegree = creatureCover(state, from, target.pos, [...exclude, target.id]) ? 'half' : 'none';
   return COVER_RANK[byCreature] > COVER_RANK[mapCover] ? byCreature : mapCover;
 }
@@ -225,9 +226,10 @@ export function circleInArea(center: Vec3, radius: number, a: ResolvedArea): boo
 
 /** Существа в области в порядке id (детерминированно), без полного укрытия от происхождения. */
 export function creaturesInArea(state: GameState, map: CompiledMap | undefined, a: ResolvedArea): EntityId[] {
+  const view = map ? mapView(map, state) : undefined;
   return Object.values(state.entities)
-    .filter((c) => c.life.state !== 'dead' && c.id !== a.exclude && creatureInArea(c, a))
-    .filter((c) => !map || hasLineOfSight(map, a.origin, c.pos, { fromHeight: a.fromHeight }))
+    .filter((c) => !c.fled && c.life.state !== 'dead' && c.id !== a.exclude && creatureInArea(c, a))
+    .filter((c) => !view || hasLineOfSight(view, a.origin, c.pos, { fromHeight: a.fromHeight }))
     .map((c) => c.id)
     .sort();
 }

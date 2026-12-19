@@ -208,6 +208,26 @@
   --ui-bell-dur: 180ms;
   --ui-ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 
+  /* Аниме-врезки (cut-in, D18) */
+  --ui-cutin-bg: rgba(11, 9, 15, 0.94);
+  --ui-cutin-bg-2: rgba(24, 18, 28, 0.96);
+  --ui-cutin-ink: var(--ui-text-strong);
+  --ui-cutin-dim: var(--ui-text-dim);
+  --ui-cutin-line: rgba(255, 255, 255, 0.09);
+  --ui-cutin-shadow: rgba(0, 0, 0, 0.72);
+  --ui-cutin-crimson: #d9434f;
+  --ui-cutin-crimson-hi: #ff9a96;
+  --ui-cutin-crimson-bg: rgba(68, 12, 18, 0.94);
+  --ui-cutin-azure: #4da6e8;
+  --ui-cutin-azure-hi: #9ce0ff;
+  --ui-cutin-azure-bg: rgba(12, 34, 62, 0.94);
+  --ui-cutin-gold: #e0b454;
+  --ui-cutin-gold-hi: #ffe6a1;
+  --ui-cutin-gold-bg: rgba(58, 42, 12, 0.94);
+  --ui-cutin-violet: #a76cf0;
+  --ui-cutin-violet-hi: #dab8ff;
+  --ui-cutin-violet-bg: rgba(42, 18, 66, 0.94);
+
   /* Сетка HUD */
   --hud-pad: 14px;
   --hud-gap: 12px;
@@ -319,6 +339,9 @@
 .lp-layer--toasts,
 .lp-layer--tips {
   z-index: 5;
+}
+.lp-layer--cutin {
+  z-index: 8;
 }
 .lp-layer--scene {
   z-index: 10;
@@ -4263,4 +4286,264 @@
 .lp-dragghost.is-bad {
   border-color: var(--ui-danger);
   opacity: 0.6;
+}
+
+/* ─── Аниме-врезки (cut-in, D18) ────────────────────────────────────────── */
+.lp-cutins {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding-bottom: 10%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.lp-cutin {
+  --cutin-accent: var(--ui-cutin-gold);
+  --cutin-accent-hi: var(--ui-cutin-gold-hi);
+  --cutin-accent-bg: var(--ui-cutin-gold-bg);
+  position: relative;
+  width: 112%;
+  max-width: none;
+  margin: 0 -6%;
+  pointer-events: none;
+  filter: drop-shadow(0 18px 34px var(--ui-cutin-shadow));
+  animation: lp-cutin-life var(--cutin-dur, 990ms) var(--ui-ease) both;
+}
+.lp-cutin.is-crimson {
+  --cutin-accent: var(--ui-cutin-crimson);
+  --cutin-accent-hi: var(--ui-cutin-crimson-hi);
+  --cutin-accent-bg: var(--ui-cutin-crimson-bg);
+}
+.lp-cutin.is-azure {
+  --cutin-accent: var(--ui-cutin-azure);
+  --cutin-accent-hi: var(--ui-cutin-azure-hi);
+  --cutin-accent-bg: var(--ui-cutin-azure-bg);
+}
+.lp-cutin.is-gold {
+  --cutin-accent: var(--ui-cutin-gold);
+  --cutin-accent-hi: var(--ui-cutin-gold-hi);
+  --cutin-accent-bg: var(--ui-cutin-gold-bg);
+}
+.lp-cutin.is-violet {
+  --cutin-accent: var(--ui-cutin-violet);
+  --cutin-accent-hi: var(--ui-cutin-violet-hi);
+  --cutin-accent-bg: var(--ui-cutin-violet-bg);
+}
+.lp-cutin__band {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  min-height: 158px;
+  padding: 18px 10% 18px 8%;
+  overflow: hidden;
+  background: linear-gradient(
+    104deg,
+    var(--ui-cutin-bg) 0%,
+    var(--cutin-accent-bg) 42%,
+    var(--ui-cutin-bg-2) 74%,
+    var(--ui-cutin-bg) 100%
+  );
+  clip-path: polygon(0 18%, 100% 0, 100% 82%, 0 100%);
+}
+.lp-cutin__lines {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    -14deg,
+    transparent 0 22px,
+    var(--ui-cutin-line) 22px 24px,
+    transparent 24px 52px
+  );
+  animation: lp-cutin-lines var(--cutin-dur, 990ms) linear both;
+}
+.lp-cutin__edge {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    var(--cutin-accent) 16%,
+    var(--cutin-accent-hi) 50%,
+    var(--cutin-accent) 84%,
+    transparent 100%
+  );
+  opacity: 0.95;
+}
+.lp-cutin__edge--top {
+  clip-path: polygon(0 18%, 100% 0, 100% 3.5%, 0 21.5%);
+}
+.lp-cutin__edge--bottom {
+  clip-path: polygon(0 96.5%, 100% 78.5%, 100% 82%, 0 100%);
+}
+.lp-cutin__portrait {
+  position: relative;
+  flex: none;
+  width: 248px;
+  height: 126px;
+  overflow: hidden;
+  border: 2px solid var(--cutin-accent-hi);
+  background: var(--ui-cutin-bg);
+  box-shadow:
+    0 0 22px var(--cutin-accent),
+    inset 0 0 18px var(--ui-cutin-shadow);
+  clip-path: polygon(10% 0, 100% 0, 90% 100%, 0 100%);
+  animation: lp-cutin-portrait var(--cutin-dur, 990ms) var(--ui-ease) both;
+}
+.lp-cutin__img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 16%;
+  transform: scale(1.16);
+}
+.lp-cutin__text {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 560px;
+  min-width: 0;
+  animation: lp-cutin-text var(--cutin-dur, 990ms) var(--ui-ease) both;
+}
+.lp-cutin__badge {
+  display: inline-block;
+  padding: 2px 10px;
+  margin-bottom: 2px;
+  border-left: 3px solid var(--cutin-accent-hi);
+  background: var(--ui-cutin-bg);
+  color: var(--cutin-accent-hi);
+  font-family: var(--ui-font-body);
+  font-size: var(--ui-font-size-sm);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  text-shadow: var(--ui-text-shadow);
+}
+.lp-cutin__title {
+  color: var(--ui-cutin-ink);
+  font-family: var(--ui-font-title);
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.02;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-shadow:
+    0 2px 0 var(--ui-cutin-shadow),
+    0 0 18px var(--cutin-accent);
+}
+.lp-cutin__actor {
+  color: var(--cutin-accent-hi);
+  font-family: var(--ui-font-body);
+  font-size: var(--ui-font-size-sm);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  text-shadow: var(--ui-text-shadow);
+}
+.lp-cutin__shout {
+  margin-top: 2px;
+  color: var(--ui-cutin-dim);
+  font-family: var(--ui-font-title);
+  font-size: 20px;
+  font-style: italic;
+  font-weight: 600;
+  line-height: 1.15;
+  text-shadow: var(--ui-text-shadow);
+}
+@keyframes lp-cutin-life {
+  0% {
+    opacity: 0;
+    transform: translateX(-18%) skewX(-8deg) scaleY(0.76);
+  }
+  16% {
+    opacity: 1;
+    transform: translateX(0) skewX(0deg) scaleY(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translateX(1.5%) skewX(0deg) scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(12%) skewX(4deg) scaleY(0.86);
+  }
+}
+@keyframes lp-cutin-portrait {
+  0% {
+    opacity: 0;
+    transform: translateX(-48px) scale(1.08);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+  82% {
+    transform: translateX(8px) scale(1.02);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(36px) scale(1.04);
+  }
+}
+@keyframes lp-cutin-text {
+  0% {
+    opacity: 0;
+    transform: translateX(52px);
+  }
+  18% {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  82% {
+    opacity: 1;
+    transform: translateX(-4px);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes lp-cutin-lines {
+  0% {
+    transform: translateX(-60px);
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.85;
+  }
+  100% {
+    transform: translateX(60px);
+    opacity: 0.2;
+  }
+}
+@keyframes lp-cutin-fade {
+  0% {
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-cutin {
+    animation-name: lp-cutin-fade;
+  }
+  .lp-cutin__lines,
+  .lp-cutin__portrait,
+  .lp-cutin__text {
+    animation: none;
+  }
 }

@@ -76,6 +76,7 @@ export const ItemDefSchema: z.ZodType<ItemDef> = z.strictObject({
   rarity: z.enum(['common', 'uncommon', 'rare', 'veryRare', 'legendary', 'artifact']).optional(),
   weightLb: z.number().min(0).optional(),
   costCp: z.number().int().min(0).optional(),
+  currencyCp: z.number().int().min(0).optional(),
   weapon: z
     .strictObject({
       kind: IdSchema,
@@ -136,7 +137,12 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
   speed: DistanceSchema,
   classes: z
     .array(
-      z.strictObject({ classId: IdSchema, subclassId: IdSchema.optional(), level: z.number().int().min(1).max(20) }),
+      z.strictObject({
+        classId: IdSchema,
+        subclassId: IdSchema.optional(),
+        level: z.number().int().min(1).max(20),
+        hitDiceSpent: z.number().int().min(0).optional(),
+      }),
     )
     .optional(),
   species: IdSchema.optional(),
@@ -162,6 +168,7 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
         current: z.number().int().min(0),
         max: z.number().int().min(0),
         byLevel: z.array(z.number().int().min(0)).optional(),
+        byLevelMax: z.array(z.number().int().min(0)).optional(),
       }),
     )
     .optional(),
@@ -225,6 +232,19 @@ const storyEffectUnion = z.union([
   }),
   z.strictObject({ e: z.literal('startCombat'), encounter: IdSchema, ambush: z.boolean().optional() }),
   z.strictObject({ e: z.literal('removeEntity'), entity: IdSchema }),
+  z.strictObject({ e: z.literal('spawn'), entity: IdSchema }),
+  z.strictObject({ e: z.literal('despawn'), entity: IdSchema }),
+  z.strictObject({
+    e: z.literal('heal'),
+    amount: z.number().int().positive(),
+    to: z.enum(['actor', 'leader']).optional(),
+  }),
+  z.strictObject({
+    e: z.literal('applyStatus'),
+    status: IdSchema,
+    duration: DurationSpecSchema.optional(),
+    to: z.enum(['actor', 'leader']).optional(),
+  }),
   z.strictObject({ e: z.literal('xp'), amount: z.number().int().min(0) }),
   z.strictObject({ e: z.literal('endScene'), outcome: IdSchema }),
 ]);
@@ -369,7 +389,14 @@ const scenarioShape = {
   dialogues: z.array(IdSchema),
   startDialogue: IdSchema.optional(),
   zoneTriggers: z
-    .array(z.strictObject({ zone: IdSchema, dialogue: IdSchema, once: z.boolean().optional() }))
+    .array(
+      z.strictObject({
+        zone: IdSchema,
+        dialogue: IdSchema,
+        once: z.boolean().optional(),
+        effects: z.array(StoryEffectSchema).optional(),
+      }),
+    )
     .optional(),
   houseRules: houseRulesPartial.optional(),
 };
