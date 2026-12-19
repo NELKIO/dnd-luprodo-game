@@ -47,6 +47,51 @@ export function CutInBanner(props: { item: CutInItem }) {
   );
 }
 
+/**
+ * Подписка оверлея на подачу событий и смену состояния сессии: сбрасывает устаревшие врезки при откате `seq`
+ * (загрузка сохранения, прыжок к контрольной точке) или выходе из боя (кроме врезки самого завершения боя).
+ */
+export function bindCutInSession(
+  session: Pick<GameSession, 'getState' | 'subscribe' | 'content'> & {
+    presentation: Pick<GameSession['presentation'], 'subscribe'>;
+  },
+  director: CutInDirector,
+  getVoices?: () => CutInVoiceRegistry | undefined,
+): () => void {
+  let lastSeq = session.getState().seq;
+  const combatEndIds = new Set<string>();
+  const offPres = director.bind(session.presentation, (events) => {
+    const voices = getVoices?.();
+    const items = extractCutIns(events, session.getState(), session.content, voices ? { voices } : {});
+    if (events.some((e) => e.t === 'combatEnded')) {
+      for (const item of items) combatEndIds.add(item.id);
+    }
+    return items;
+  });
+  const offState = session.subscribe((state) => {
+    const seqDropped = state.seq < lastSeq;
+    lastSeq = state.seq;
+    if (seqDropped) {
+      combatEndIds.clear();
+      director.reset();
+      return;
+    }
+    if (state.mode !== 'combat') {
+      const cur = director.get();
+      if (!cur || !combatEndIds.has(cur.id)) {
+        combatEndIds.clear();
+        director.reset();
+      }
+    } else if (combatEndIds.size > 0) {
+      combatEndIds.clear();
+    }
+  });
+  return () => {
+    offPres();
+    offState();
+  };
+}
+
 export const CutInOverlay = memo(function CutInOverlay(props: CutInOverlayProps) {
   const { session } = props;
   const [own] = useState(() => new CutInDirector());
@@ -55,9 +100,7 @@ export const CutInOverlay = memo(function CutInOverlay(props: CutInOverlayProps)
   voices.current = props.voices;
 
   useEffect(() => {
-    const off = director.bind(session.presentation, (events) =>
-      extractCutIns(events, session.getState(), session.content, voices.current ? { voices: voices.current } : {}),
-    );
+    const off = bindCutInSession(session, director, () => voices.current);
     return () => {
       off();
       if (director === own) director.dispose();

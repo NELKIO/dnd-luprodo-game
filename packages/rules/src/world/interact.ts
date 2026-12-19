@@ -7,6 +7,7 @@ import { d20Test } from '../rolls/d20';
 import { creatureDistance, distanceToPoint, flatDistance } from '../spatial/footprint';
 import { startDialogue } from '../story/dialogue';
 import type { Command } from '../types/commands';
+import type { Vec3 } from '../types/core';
 import type { PropState } from '../types/state';
 import { moveTo } from './exploration';
 import { transferItem } from './items';
@@ -75,13 +76,17 @@ export function interact(d: Draft, { actor, verb, target }: Extract<Command, { t
     return;
   }
   if (verb === 'use') {
+    if (st.locked && !key) reject('locked');
     change({ active: !st.active });
     return;
   }
   if (verb === 'climb') {
-    const link = map.def.climbLinks?.find((l) => l.kind === 'ladder' && flatDistance(l.from, pos) <= BASE_REACH);
+    const near = (p: Vec3) => flatDistance(p, pos) <= BASE_REACH + EPS && Math.abs(pos.y - p.y) <= BASE_REACH + EPS;
+    const link = map.def.climbLinks?.find((l) => l.kind === 'ladder' && (near(l.from) || near(l.to)));
     if (!link) reject('noPath');
-    moveTo(d, actor, link.to, false, true);
+    const dist = (p: Vec3) => flatDistance(p, pos) + Math.abs(pos.y - p.y);
+    const dest = near(link.from) && (!near(link.to) || dist(link.from) <= dist(link.to)) ? link.to : link.from;
+    moveTo(d, actor, dest, false, true);
     return;
   }
   if (st.locked && !key) reject('locked');

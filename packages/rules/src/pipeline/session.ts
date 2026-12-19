@@ -15,6 +15,7 @@
  */
 
 import type { EvalEvent } from '../conditions/evaluate';
+import { reject } from '../context';
 import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
 import type { Command } from '../types/commands';
@@ -140,18 +141,28 @@ export function toJson(rec: ResumeRecord): JsonValue {
   return rec as unknown as JsonValue;
 }
 
-/** Разбор `pendingReaction.resume`; чужая или повреждённая запись — ошибка. */
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** Разбор `pendingReaction.resume`; чужая или повреждённая запись — отказ `invalidTarget`. */
 export function parseResume(value: JsonValue | undefined): ResumeRecord {
-  const rec = value as unknown as Partial<ResumeRecord> | null | undefined;
+  if (!isPlainObject(value)) reject('invalidTarget');
+  const { op, snapshot, decisions, seq } = value;
   if (
-    !rec ||
-    typeof rec !== 'object' ||
-    !rec.op ||
-    !rec.snapshot ||
-    !Array.isArray(rec.decisions) ||
-    typeof rec.seq !== 'number'
+    !isPlainObject(op) ||
+    typeof op.t !== 'string' ||
+    !isPlainObject(snapshot) ||
+    !isPlainObject(snapshot.rng) ||
+    typeof snapshot.rng.seed !== 'string' ||
+    !Array.isArray(snapshot.rng.s) ||
+    snapshot.rng.s.length !== 4 ||
+    !snapshot.rng.s.every((n) => typeof n === 'number' && Number.isFinite(n)) ||
+    !Array.isArray(decisions) ||
+    typeof seq !== 'number' ||
+    !Number.isFinite(seq)
   ) {
-    throw new Error('rules.error.badResume');
+    reject('invalidTarget');
   }
-  return rec as ResumeRecord;
+  return value as unknown as ResumeRecord;
 }

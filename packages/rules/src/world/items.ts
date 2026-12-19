@@ -1,5 +1,6 @@
 import { type Draft, reject } from '../context';
 import { emit } from '../events/emit';
+import { BASE_REACH, EPS } from '../pipeline/targets';
 import { EQUIP_SLOTS, equippedItem } from '../queries/creature';
 import { creatureDistance, distanceToPoint } from '../spatial/footprint';
 import type { Command } from '../types/commands';
@@ -56,6 +57,7 @@ export function equip(d: Draft, cmd: Extract<Command, { t: 'equip' | 'unequip' }
   const def = content.items[item.defId];
   if (!def?.slots) reject('notEquippable');
   if (!def.slots.includes(slot)) reject('wrongSlot');
+  if (c.equipment[slot] === itemId) return;
   for (const other of EQUIP_SLOTS) if (c.equipment[other] === itemId) unequip(d, c, other);
   const i = c.inventory.indexOf(itemId);
   if (i < 0) reject('noItem');
@@ -84,10 +86,19 @@ export function transferItem(d: Draft, { from, to, itemId }: Extract<Command, { 
   const { s, out, map } = d;
   const dest = s.entities[to];
   if (!dest || !s.party.members.includes(to)) reject('notInParty');
+  if (s.combat) {
+    const actorId = s.combat.turn.actorId;
+    const acting = to === actorId ? dest : typeof from === 'string' && from === actorId ? s.entities[from] : undefined;
+    if (!acting) reject('notYourTurn');
+    if (acting.life.state !== 'alive') reject(acting.life.state === 'dead' ? 'actorDead' : 'actorDown');
+  }
   if (typeof from === 'string') {
     const owner = s.entities[from];
     if (!owner) reject('noEntity');
-    if (!s.party.members.includes(from) && (owner.life.state !== 'dead' || creatureDistance(owner, dest) > 1.5))
+    if (
+      !s.party.members.includes(from) &&
+      (owner.life.state !== 'dead' || creatureDistance(owner, dest) > BASE_REACH + EPS)
+    )
       reject('cannotInteract');
     for (const slot of EQUIP_SLOTS) if (owner.equipment[slot] === itemId) unequip(d, owner, slot);
     const idx = owner.inventory.indexOf(itemId);
@@ -98,8 +109,9 @@ export function transferItem(d: Draft, { from, to, itemId }: Extract<Command, { 
     const st = s.props[prop];
     const pos = s.pickups?.[prop] ?? map.def.props.find((p) => p.id === prop)?.pos;
     if (!st || !pos) reject('noProp');
+    if (st.destroyed && !s.pickups?.[prop]) reject('propDestroyed');
     if (st.locked) reject('locked');
-    if (distanceToPoint(dest, pos) > 1.5) reject('outOfRange');
+    if (distanceToPoint(dest, pos) > BASE_REACH + EPS) reject('outOfRange');
     if (!st.lootIds?.includes(itemId)) reject('noItem');
     st.lootIds = st.lootIds.filter((id) => id !== itemId);
     if (!st.lootIds.length && s.pickups?.[prop]) {

@@ -22,8 +22,16 @@ export function createPresentationQueue(
   let current: GameEvent[] | null = null;
   /** Поколение: `flush`/`reset` делают устаревшими пакеты, которые ещё проигрываются. */
   let generation = 0;
+  let activeTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<(p: PresentationProgress) => void>();
   let waiters: (() => void)[] = [];
+
+  const clearActiveTimer = () => {
+    if (activeTimer !== undefined) {
+      clearTimeout(activeTimer);
+      activeTimer = undefined;
+    }
+  };
 
   const lastSeq = (events: GameEvent[]) => events.reduce((m, e) => Math.max(m, e.seq), presentedSeq);
   const notify = (phase: PresentationProgress['phase'], events: GameEvent[]) => {
@@ -42,9 +50,12 @@ export function createPresentationQueue(
     current = batch;
     const gen = generation;
     notify('start', batch);
-    let timer: ReturnType<typeof setTimeout> | undefined;
+    clearActiveTimer();
     const timeout = new Promise<'timeout'>((resolve) => {
-      timer = setTimeout(() => resolve('timeout'), timeoutPerEventMs * Math.max(1, batch.length));
+      activeTimer = setTimeout(() => {
+        activeTimer = undefined;
+        resolve('timeout');
+      }, timeoutPerEventMs * Math.max(1, batch.length));
     });
     // Приёмник может бросить синхронно или вернуть не-промис: очередь от этого не встаёт.
     const target = sink;
@@ -55,8 +66,8 @@ export function createPresentationQueue(
         () => 'done' as const,
       );
     void Promise.race([shown, timeout]).then((phase) => {
-      if (timer !== undefined) clearTimeout(timer);
       if (gen !== generation) return;
+      clearActiveTimer();
       current = null;
       presentedSeq = lastSeq(batch);
       notify(phase, batch);
@@ -66,6 +77,7 @@ export function createPresentationQueue(
   };
 
   const skipAll = () => {
+    clearActiveTimer();
     const skipped = [...(current ?? []), ...queue.flat()];
     generation += 1;
     current = null;
@@ -106,6 +118,7 @@ export function createPresentationQueue(
       return () => listeners.delete(fn);
     },
     reset(seq) {
+      clearActiveTimer();
       generation += 1;
       current = null;
       queue = [];

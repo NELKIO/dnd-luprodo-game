@@ -84,4 +84,10 @@ export interface HubCallbacks {
   onNewGame?(houseRules: HouseRules): void;
   onMainMenu?(): void;
   onSettingsChange?(s: UiSettings): void;
+  /** F5 / «Быстрое сохранение» в меню паузы. */
+  onQuickSave?(): void;
+  /** F8 / «Загрузить сохранение» в меню паузы. */
+  onQuickLoad?(): void;
+  /** Доступно ли сохранение для быстрой загрузки (по умолчанию `true`, если передан `onQuickLoad`). */
+  canQuickLoad?: boolean;
 }

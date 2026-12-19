@@ -1,20 +1,24 @@
 import { loadFixture } from '@luprodo/game';
 import type { GameState } from '@luprodo/rules';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOSAVE_SLOT,
+  cleanState,
   createMemoryStorage,
   defaultSaveStorage,
   deleteSave,
   exportSaveJson,
   hasSaves,
   importSaveJson,
+  isSaveSlotId,
   latestSave,
   listSaves,
   loadGame,
   QUICKSAVE_SLOT,
   SAVE_INDEX_KEY,
+  SAVE_KEY_PREFIX,
   SaveError,
+  type SaveRecord,
   type SaveStorage,
   saveGame,
   saveKey,
@@ -213,5 +217,208 @@ describe('saves', () => {
     expect(s.getItem('k')).toBe('v');
     expect(defaultSaveStorage()).toBe(s);
     s.removeItem('k');
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('defaultSaveStorage uses a probe key outside SAVE_KEY_PREFIX and survives QuotaExceededError', () => {
+    for (const errName of ['QuotaExceededError', 'NS_ERROR_DOM_QUOTA_REACHED']) {
+      const seenKeys: string[] = [];
+      const data = new Map<string, string>([[saveKey('slot-1'), '{"ok":true}']]);
+      const fullStorage = {
+        get length() {
+          return data.size;
+        },
+        key: (i: number) => [...data.keys()][i] ?? null,
+        getItem: (k: string) => {
+          seenKeys.push(k);
+          return data.get(k) ?? null;
+        },
+        setItem: (k: string) => {
+          seenKeys.push(k);
+          const err = new Error('full');
+          err.name = errName;
+          throw err;
+        },
+        removeItem: (k: string) => {
+          seenKeys.push(k);
+          data.delete(k);
+        },
+      };
+      vi.stubGlobal('window', { localStorage: fullStorage });
+      const s = defaultSaveStorage();
+      expect(s).toBe(fullStorage);
+      expect(seenKeys.length).toBeGreaterThan(0);
+      expect(seenKeys.every((k) => !k.startsWith(SAVE_KEY_PREFIX))).toBe(true);
+      expect(s.getItem(saveKey('slot-1'))).toBe('{"ok":true}');
+      s.removeItem(saveKey('slot-1'));
+      expect(s.getItem(saveKey('slot-1'))).toBeNull();
+    }
+
+    // SecurityError на getItem возвращает memory fallback.
+    const blocked = {
+      getItem: () => {
+        const err = new Error('blocked');
+        err.name = 'SecurityError';
+        throw err;
+      },
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    vi.stubGlobal('window', { localStorage: blocked });
+    expect(defaultSaveStorage()).not.toBe(blocked);
+  });
+
+  it('reconciles stale index against enumerated keys across tabs or failed writeIndex', () => {
+    const storage = createMemoryStorage();
+    saveGame(storage, 'slot-1', exploreState(), { preset: 'sakura', savedAt: 100 });
+    // Записываем slot-2 напрямую без обновления индекса (как из другой вкладки или при сбое writeIndex).
+    const otherTab = createMemoryStorage();
+    const rec2 = saveGame(otherTab, 'slot-2', combatState(), { preset: 'twilight', savedAt: 500 });
+    storage.setItem(saveKey('slot-2'), otherTab.getItem(saveKey('slot-2')) as string);
+    // Также добавляем в индекс удалённый слот и дубль.
+    const staleIndex = JSON.parse(storage.getItem(SAVE_INDEX_KEY) as string);
+    staleIndex.push(staleIndex[0]);
+    staleIndex.push({ ...staleIndex[0], slot: 'slot-3', savedAt: 999 });
+    storage.setItem(SAVE_INDEX_KEY, JSON.stringify(staleIndex));
+
+    const listed = listSaves(storage);
+    expect(listed.map((m) => m.slot)).toEqual(['slot-2', 'slot-1']);
+    expect(latestSave(storage)?.slot).toBe('slot-2');
+    expect(latestSave(storage)?.savedAt).toBe(rec2.savedAt);
+    expect(JSON.parse(storage.getItem(SAVE_INDEX_KEY) as string).map((m: { slot: string }) => m.slot)).toEqual([
+      'slot-2',
+      'slot-1',
+    ]);
+  });
+
+  it('strips rng.bias recursively through nested pendingReaction snapshots', () => {
+    const storage = createMemoryStorage();
+    const state = combatState();
+    const innerRng = { ...state.rng, bias: 'min' as const };
+    const midRng = { ...state.rng, bias: 'max' as const };
+    state.pendingReaction = {
+      id: 'p1',
+      who: 'ilvera',
+      reaction: 'shield',
+      window: 'afterRoll' as NonNullable<GameState['pendingReaction']>['window'],
+      trigger: {},
+      resume: {
+        snapshot: {
+          rng: midRng,
+          pendingReaction: {
+            id: 'p2',
+            who: 'kairen',
+            reaction: 'parry',
+            window: 'afterRoll',
+            trigger: {},
+            resume: { snapshot: { rng: innerRng } },
+          },
+        },
+      },
+    };
+    const saved = saveGame(storage, 'slot-1', state, { preset: 'sakura', savedAt: 1 });
+    expect(JSON.stringify(saved.state)).not.toContain('"bias"');
+    expect(innerRng.bias).toBe('min'); // исходник не мутирован
+    expect(midRng.bias).toBe('max');
+  });
+
+  it('rejects non-JSON-serializable states with invalidState (not storageFailed)', () => {
+    const storage = createMemoryStorage();
+    const withBigInt = combatState() as unknown as Record<string, unknown>;
+    withBigInt.flags = { big: 1n };
+    expect(cleanState(withBigInt)).toBeNull();
+    for (const run of [
+      () => saveGame(storage, 'slot-1', withBigInt as unknown as GameState, { preset: 'sakura' }),
+      () =>
+        storeSaveRecord(storage, {
+          schemaVersion: 1,
+          slot: 'slot-1',
+          savedAt: 1,
+          title: 'bad',
+          preset: 'sakura',
+          mode: 'combat',
+          partyNames: [],
+          state: withBigInt as unknown as GameState,
+        }),
+    ]) {
+      try {
+        run();
+        expect.unreachable('should throw SaveError');
+      } catch (e) {
+        expect(e).toBeInstanceOf(SaveError);
+        expect((e as SaveError).code).toBe('invalidState');
+      }
+    }
+
+    const circular = combatState() as unknown as Record<string, unknown>;
+    circular.flags = { self: circular };
+    expect(cleanState(circular)).toBeNull();
+    try {
+      storeSaveRecord(storage, {
+        schemaVersion: 1,
+        slot: 'slot-2',
+        savedAt: 1,
+        title: 'circ',
+        preset: 'sakura',
+        mode: 'combat',
+        partyNames: [],
+        state: circular as unknown as GameState,
+      });
+      expect.unreachable('should throw SaveError');
+    } catch (e) {
+      expect(e).toBeInstanceOf(SaveError);
+      expect((e as SaveError).code).toBe('invalidState');
+    }
+  });
+
+  it('validates exportSaveJson and throws SaveError(invalidState) on invalid records', () => {
+    const withBigInt = combatState() as unknown as Record<string, unknown>;
+    withBigInt.flags = { big: 1n };
+    const badRecords: SaveRecord[] = [
+      { schemaVersion: 2, slot: 'slot-1' } as unknown as SaveRecord,
+      {
+        schemaVersion: 1,
+        slot: 'slot-1',
+        savedAt: 1,
+        title: 'big',
+        preset: 'sakura',
+        mode: 'combat',
+        partyNames: [],
+        state: withBigInt as unknown as GameState,
+      },
+    ];
+    for (const bad of badRecords) {
+      try {
+        exportSaveJson(bad);
+        expect.unreachable('should throw SaveError');
+      } catch (e) {
+        expect(e).toBeInstanceOf(SaveError);
+        expect((e as SaveError).code).toBe('invalidState');
+      }
+    }
+  });
+
+  it('derives round strictly from state.combat?.round in parseSaveRecord', () => {
+    const storage = createMemoryStorage();
+    const exploreRec = saveGame(storage, 'slot-1', exploreState(), { preset: 'sakura', savedAt: 1 });
+    const importedExplore = importSaveJson(JSON.stringify({ ...exploreRec, mode: 'combat', round: 42 }));
+    expect(importedExplore?.mode).toBe('exploration');
+    expect(importedExplore && 'round' in importedExplore).toBe(false);
+
+    const combatRec = saveGame(storage, 'slot-2', combatState(), { preset: 'twilight', savedAt: 2 });
+    const importedCombat = importSaveJson(JSON.stringify({ ...combatRec, round: 999 }));
+    expect(importedCombat?.round).toBe(combatRec.state.combat?.round);
+  });
+
+  it('rejects prototype-polluting slot IDs', () => {
+    const storage = createMemoryStorage();
+    for (const slot of ['__proto__', 'constructor', 'prototype', 'toString', 'valueOf']) {
+      expect(isSaveSlotId(slot)).toBe(false);
+      expect(() => saveGame(storage, slot, combatState(), { preset: 'sakura' })).toThrow(/invalidSlot/);
+      expect(loadGame(storage, slot)).toBeNull();
+    }
   });
 });

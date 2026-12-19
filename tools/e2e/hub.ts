@@ -86,11 +86,19 @@ export type HubDebugApi = {
     camera: { rotate(deg: number): void; zoom(d: number): void };
   };
   playScript(n?: number): Promise<number>;
-  state(): { mode: string; seq: number };
+  state(): {
+    mode: string;
+    seq: number;
+    combat?: { round: number; index: number; turn: { actorId: string } };
+    pendingReaction?: { id: string; who: string };
+    entities: Record<string, { faction: string; controller: string; life: { state: string } }>;
+  };
   session: {
-    debug: { checkpoint?: string };
+    debug: { checkpoint?: string; mock: boolean };
     vm: { dialogue(): unknown; pendingRoll(): unknown };
     input: { mode: { kind: string } };
+    subscribe(fn: () => void): () => void;
+    send(cmd: { t: string; [k: string]: unknown }): { ok: boolean };
   };
   seed: string;
 };

@@ -11,16 +11,29 @@ import type { CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
 import type { HouseRules } from '@luprodo/rules';
 import {
+  createT,
+  DEFAULT_SETTINGS,
   GameUI,
   type HubCallbacks,
   isTypingTarget,
+  type Lang,
   type Translate,
   type UiSettings,
   type WorldToScreen,
 } from '@luprodo/ui';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { attachUnlock, GameAudio, volumesFromSettings } from './audio';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
+import {
+  AUTOSAVE_SLOT,
+  defaultSaveStorage,
+  latestSave,
+  loadGame,
+  QUICKSAVE_SLOT,
+  type SaveRecord,
+  saveGame,
+} from './saves';
 import { createGameSession, type HubGame } from './session';
 import { SkinHost } from './skinHost';
 import { type AnySkin, type FallbackReason, fallbackSkin, loadSkin, SKINS, skinEntry } from './skins';
@@ -45,6 +58,8 @@ export interface HubDebug extends LuprodoDebugGlobal {
   renderer(): Renderer | undefined;
   /** Проиграть `n` записанных шагов текущей контрольной точки (`fixture.script`), ждать подачи каждого. */
   playScript(n?: number): Promise<number>;
+  quickSave(): SaveRecord | null;
+  quickLoad(): SaveRecord | null;
 }
 
 declare global {
@@ -57,6 +72,7 @@ export type RoutePatch = Partial<Omit<GameRoute, 'page'>>;
 
 export interface GameHostProps {
   route: GameRoute;
+  initialSave?: SaveRecord;
   onRoute(patch: RoutePatch): void;
   onExit(): void;
 }
@@ -80,6 +96,15 @@ const CURSOR: Record<CursorKind, string> = {
 
 /** Сколько ждать CSS темы и шрифтов скина перед созданием рендера, мс. */
 const THEME_WAIT_MS = 2500;
+const SAVE_TOAST_MS = 2200;
+
+function partyNamesFor(session: HubGame['session'], lang: Lang): string[] {
+  const ct = createT(lang, session.content.loc as Partial<Record<Lang, Record<string, string>>>);
+  return session.getState().party.members.map((id) => {
+    const p = session.vm.portrait(id);
+    return p ? ct(p.name) : id;
+  });
+}
 
 const isCss = (f: string) => /\.css([?#]|$)/.test(f);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -131,18 +156,22 @@ function clearTheme() {
 export function GameHost(props: GameHostProps) {
   const [game, setGame] = useState(() => ({
     n: 0,
-    hub: createGameSession({ cp: props.route.cp, ...(props.route.seed ? { seed: props.route.seed } : {}) }),
+    hub: createGameSession({
+      cp: props.route.cp,
+      ...(props.route.seed ? { seed: props.route.seed } : {}),
+      ...(props.initialSave ? { saveState: props.initialSave.state } : {}),
+      autoAi: false,
+    }),
   }));
   const newGame = useCallback(
     (houseRules: HouseRules) => {
-      setGame((g) => ({
-        n: g.n + 1,
-        hub: createGameSession({
-          cp: 'start',
-          houseRules,
-          ...(props.route.seed ? { seed: props.route.seed } : {}),
-        }),
-      }));
+      const hub = createGameSession({
+        cp: 'start',
+        houseRules,
+        autoAi: false,
+        ...(props.route.seed ? { seed: props.route.seed } : {}),
+      });
+      setGame((g) => ({ n: g.n + 1, hub }));
       props.onRoute({ cp: 'start' });
     },
     [props.route.seed, props.onRoute],
@@ -269,9 +298,10 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
       offPointer();
       ro.disconnect();
       host.dispose();
+      session.dispose?.();
       clearTheme();
     };
-  }, [host]);
+  }, [host, session]);
 
   // Курсор мира и намерения камеры (после `<GameUI>`: он подписан первым).
   useEffect(() => {
@@ -292,13 +322,145 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     };
   }, [session, host]);
 
-  // Клавиши хаба: `` ` `` — dev-оверлей; F9 без HUD (с HUD её подаёт `<GameUI>` через `session.input`).
+  // Настройки UI переживают пересоздание `<GameUI>` при переходе на контрольную точку и загрузке.
+  const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang });
+  const audioRef = useRef<GameAudio | null>(null);
+  const [canQuickLoad, setCanQuickLoad] = useState<boolean>(() => latestSave(defaultSaveStorage()) !== null);
+  const [saveToast, setSaveToast] = useState<{ id: number; text: string; tone: 'ok' | 'warn' } | null>(null);
+  const toastId = useRef(0);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showSaveToast = useCallback((text: string, tone: 'ok' | 'warn' = 'ok') => {
+    if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+    toastId.current += 1;
+    setSaveToast({ id: toastId.current, text, tone });
+    toastTimer.current = setTimeout(() => {
+      toastTimer.current = null;
+      setSaveToast(null);
+    }, SAVE_TOAST_MS);
+  }, []);
+  useEffect(
+    () => () => {
+      if (toastTimer.current !== null) clearTimeout(toastTimer.current);
+    },
+    [],
+  );
+
+  // WebAudio: один контроллер на игровую сессию, разблокировка по первому жесту, SFX на старте подачи.
+  useEffect(() => {
+    const audio = new GameAudio({
+      volumes: volumesFromSettings({ volume: uiSettings.current.volume ?? DEFAULT_SETTINGS.volume }),
+      atmosphere: host.get().preset,
+    });
+    audioRef.current = audio;
+    const detachUnlock = attachUnlock(audio, window);
+    const offAudio = session.presentation.subscribe((p) => {
+      if (p.phase === 'start') audio.onEvents(p.events);
+    });
+    return () => {
+      offAudio();
+      detachUnlock();
+      audio.dispose();
+      if (audioRef.current === audio) audioRef.current = null;
+    };
+  }, [session, host]);
+  useEffect(() => {
+    audioRef.current?.setAtmosphere(hs.preset);
+  }, [hs.preset]);
+
+  // Включаем тактический ИИ только после готовности рендера (или ошибки), чтобы ходы врагов не шли до монтажа WebGL и звука.
+  useEffect(() => {
+    if (hs.ready || hs.error) session.setAutoAi?.(true);
+  }, [session, hs.ready, hs.error]);
+
+  // Автосейв при начале боя, новом раунде и победе (не перезаписываем при поражении или в финале).
+  useEffect(
+    () =>
+      session.onEvents((events) => {
+        const shouldSave = events.some(
+          (e) => e.t === 'combatStarted' || e.t === 'roundStarted' || (e.t === 'combatEnded' && e.result === 'victory'),
+        );
+        if (!shouldSave) return;
+        if (events.some((e) => e.t === 'combatEnded' && e.result === 'defeat')) return;
+        const st = session.getState();
+        if (st.mode === 'ended') return;
+        try {
+          saveGame(defaultSaveStorage(), AUTOSAVE_SLOT, st, {
+            preset: host.get().preset,
+            title: st.mapId,
+            partyNames: partyNamesFor(session, latest.current.route.lang),
+          });
+          setCanQuickLoad(true);
+        } catch {
+          // Хранилище недоступно или переполнено — не мешаем игре.
+        }
+      }),
+    [session, host],
+  );
+  useEffect(() => {
+    const onStorage = () => setCanQuickLoad(latestSave(defaultSaveStorage()) !== null);
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
+
+  const quickSave = useCallback((): SaveRecord | null => {
+    const lang = latest.current.route.lang;
+    const tr = hubT(lang);
+    const st = session.getState();
+    try {
+      const rec = saveGame(defaultSaveStorage(), QUICKSAVE_SLOT, st, {
+        preset: host.get().preset,
+        title: st.mapId,
+        partyNames: partyNamesFor(session, lang),
+      });
+      setCanQuickLoad(true);
+      showSaveToast(tr('ui.game.saved'), 'ok');
+      return rec;
+    } catch {
+      showSaveToast(tr('ui.game.saveFailed'), 'warn');
+      return null;
+    }
+  }, [session, host, showSaveToast]);
+
+  const quickLoad = useCallback((): SaveRecord | null => {
+    const tr = hubT(latest.current.route.lang);
+    const storage = defaultSaveStorage();
+    const rec = loadGame(storage, QUICKSAVE_SLOT) ?? latestSave(storage);
+    if (!rec) {
+      setCanQuickLoad(false);
+      showSaveToast(tr('ui.game.noSave'), 'warn');
+      return null;
+    }
+    try {
+      session.debug.load(rec.state);
+    } catch {
+      showSaveToast(tr('ui.game.noSave'), 'warn');
+      return null;
+    }
+    const superseded = jumps.current;
+    jumps.current = [];
+    for (const j of superseded) j.done();
+    script.current = { cp: undefined, i: 0 };
+    setPreset(rec.preset);
+    host.resync();
+    setUiEpoch((e) => e + 1);
+    setCanQuickLoad(true);
+    showSaveToast(tr('ui.game.loaded'), 'ok');
+    return rec;
+  }, [session, host, setPreset, showSaveToast]);
+
+  // Клавиши хаба: `` ` `` — dev-оверлей; F5/F8 — сохранение/загрузка; F9 без HUD (с HUD её подаёт `<GameUI>`).
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.repeat || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === 'Backquote' || e.code === 'IntlBackslash') {
         e.preventDefault();
         setDev((d) => !d);
+      } else if (e.code === 'F5') {
+        e.preventDefault();
+        quickSave();
+      } else if (e.code === 'F8') {
+        e.preventDefault();
+        quickLoad();
       } else if (e.code === 'F9' && !latest.current.route.ui) {
         e.preventDefault();
         nextSkin();
@@ -306,7 +468,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [nextSkin]);
+  }, [nextSkin, quickSave, quickLoad]);
 
   // Debug API (контракты §10).
   useEffect(() => {
@@ -353,12 +515,14 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
       nextSkin,
       renderer: () => host.get().renderer,
       playScript,
+      quickSave,
+      quickLoad,
     };
     window.__luprodo = api;
     return () => {
       if (window.__luprodo === api) delete window.__luprodo;
     };
-  }, [session, host, setSkin, setPreset, nextSkin, jump, playScript]);
+  }, [session, host, setSkin, setPreset, nextSkin, jump, playScript, quickSave, quickLoad]);
 
   useEffect(() => {
     document.documentElement.lang = route.lang;
@@ -372,8 +536,6 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     },
     [host],
   );
-  // Настройки UI переживают пересоздание `<GameUI>` при переходе на контрольную точку.
-  const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang });
   const settings = useMemo(() => {
     void uiEpoch;
     return { ...uiSettings.current };
@@ -383,12 +545,20 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
       onNextSkin: nextSkin,
       onNewGame: (rules) => latest.current.onNewGame(rules),
       onMainMenu: () => latest.current.onExit(),
+      onQuickSave: () => {
+        quickSave();
+      },
+      onQuickLoad: () => {
+        quickLoad();
+      },
+      canQuickLoad,
       onSettingsChange: (s: UiSettings) => {
         uiSettings.current = s;
+        audioRef.current?.applySettings(s);
         latest.current.onRoute({ lang: s.lang });
       },
     }),
-    [nextSkin],
+    [nextSkin, quickSave, quickLoad, canQuickLoad],
   );
   const name = t(entry.titleKey);
 
@@ -402,7 +572,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
       )}
       {route.ui ? (
         <GameUI
-          key={uiEpoch}
+          key={`ui-${uiEpoch}`}
           session={session}
           layout={layout}
           dialogueMode={hs.active?.module.theme.dialogueMode}
@@ -431,6 +601,16 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           onRetry={() => setSkin(hs.requested)}
           onExit={() => latest.current.onExit()}
         />
+      ) : null}
+      {saveToast ? (
+        <div
+          key={`toast-${saveToast.id}`}
+          className={`gh-toast ${saveToast.tone === 'warn' ? 'gh-toast--warn' : ''}`}
+          role="status"
+          data-save-toast={saveToast.tone}
+        >
+          {saveToast.text}
+        </div>
       ) : null}
       {dev ? (
         <DevOverlay

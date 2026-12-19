@@ -94,11 +94,20 @@ export function createSynthBus(ctx: BaseAudioContext): SynthBus {
   };
 }
 
+function holdParamAt(param: AudioParam, now: number): void {
+  const p = param as AudioParam & { cancelAndHoldAtTime?: (cancelTime: number) => AudioParam };
+  if (typeof p.cancelAndHoldAtTime === 'function') {
+    p.cancelAndHoldAtTime(now);
+  } else {
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+  }
+}
+
 /** Плавно ведёт параметр к значению (без «ступеньки» и щелчка). */
 export function rampParam(ctx: BaseAudioContext, param: AudioParam, value: number, seconds = 0.08): void {
   const now = ctx.currentTime;
-  param.cancelScheduledValues(now);
-  param.setValueAtTime(param.value, now);
+  holdParamAt(param, now);
   param.setTargetAtTime(value, now, Math.max(0.005, seconds / 3));
 }
 
@@ -858,74 +867,96 @@ export function startAmbient(
   atmosphere: Atmosphere,
   timers: AudioTimers = defaultTimers,
   random: RandomFn = Math.random,
+  onStopped?: () => void,
 ): AmbientHandle {
   const p = PROFILES[atmosphere];
   const now = ctx.currentTime;
-  const output = ctx.createGain();
-  output.gain.setValueAtTime(SILENT, now);
-  output.gain.setTargetAtTime(1, now, 0.9);
-  output.connect(dest);
-
   const sources: AudioScheduledSourceNode[] = [];
-  const nodes: AudioNode[] = [output];
+  const nodes: AudioNode[] = [];
+  const release = () => {
+    for (const s of sources) safeStop(s);
+    for (const n of [...sources, ...nodes]) safeDisconnect(n);
+  };
 
-  // Ветер.
-  const wind = ctx.createBufferSource();
-  wind.buffer = noiseBuffer(ctx);
-  wind.loop = true;
-  const filter = ctx.createBiquadFilter();
-  filter.type = p.filter.type;
-  filter.frequency.value = p.filter.freq;
-  filter.Q.value = p.filter.q ?? 0.7;
-  const windGain = ctx.createGain();
-  windGain.gain.value = p.windGain;
-  wind.connect(filter);
-  filter.connect(windGain);
-  windGain.connect(output);
+  let output: GainNode;
+  try {
+    output = ctx.createGain();
+    nodes.push(output);
+    output.gain.setValueAtTime(SILENT, now);
+    output.gain.setTargetAtTime(1, now, 0.9);
+    output.connect(dest);
 
-  // Медленное «дыхание» фильтра и порывы громкости.
-  const lfo = ctx.createOscillator();
-  lfo.frequency.value = p.lfoRate;
-  const lfoGain = ctx.createGain();
-  lfoGain.gain.value = p.lfoDepth;
-  lfo.connect(lfoGain);
-  lfoGain.connect(filter.frequency);
-  const gust = ctx.createOscillator();
-  gust.frequency.value = p.gustRate;
-  const gustGain = ctx.createGain();
-  gustGain.gain.value = p.gustDepth;
-  gust.connect(gustGain);
-  gustGain.connect(windGain.gain);
+    // Ветер.
+    const wind = ctx.createBufferSource();
+    sources.push(wind);
+    wind.buffer = noiseBuffer(ctx);
+    wind.loop = true;
+    const filter = ctx.createBiquadFilter();
+    nodes.push(filter);
+    filter.type = p.filter.type;
+    filter.frequency.value = p.filter.freq;
+    filter.Q.value = p.filter.q ?? 0.7;
+    const windGain = ctx.createGain();
+    nodes.push(windGain);
+    windGain.gain.value = p.windGain;
+    wind.connect(filter);
+    filter.connect(windGain);
+    windGain.connect(output);
 
-  sources.push(wind, lfo, gust);
-  nodes.push(filter, windGain, lfoGain, gustGain);
+    // Медленное «дыхание» фильтра и порывы громкости.
+    const lfo = ctx.createOscillator();
+    sources.push(lfo);
+    lfo.frequency.value = p.lfoRate;
+    const lfoGain = ctx.createGain();
+    nodes.push(lfoGain);
+    lfoGain.gain.value = p.lfoDepth;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+    const gust = ctx.createOscillator();
+    sources.push(gust);
+    gust.frequency.value = p.gustRate;
+    const gustGain = ctx.createGain();
+    nodes.push(gustGain);
+    gustGain.gain.value = p.gustDepth;
+    gust.connect(gustGain);
+    gustGain.connect(windGain.gain);
 
-  if (p.drone) {
-    const drone = ctx.createOscillator();
-    drone.frequency.value = p.drone.freq;
-    const droneGain = ctx.createGain();
-    droneGain.gain.value = p.drone.gain;
-    drone.connect(droneGain);
-    droneGain.connect(output);
-    sources.push(drone);
-    nodes.push(droneGain);
+    if (p.drone) {
+      const drone = ctx.createOscillator();
+      sources.push(drone);
+      drone.frequency.value = p.drone.freq;
+      const droneGain = ctx.createGain();
+      nodes.push(droneGain);
+      droneGain.gain.value = p.drone.gain;
+      drone.connect(droneGain);
+      droneGain.connect(output);
+    }
+
+    wind.start(now, random() * 0.9);
+    lfo.start(now);
+    gust.start(now);
+    for (const s of sources.slice(3)) s.start(now);
+  } catch (err) {
+    release();
+    throw err;
   }
-
-  wind.start(now, random() * 0.9);
-  lfo.start(now);
-  gust.start(now);
-  for (const s of sources.slice(3)) s.start(now);
 
   // Колокольчики — по таймеру, чтобы не держать бесконечное расписание в графе.
   let chimeTimer: unknown = null;
   let stopTimer: unknown = null;
   let stopped = false;
+  let notified = false;
+  const notifyStopped = () => {
+    if (notified) return;
+    notified = true;
+    onStopped?.();
+  };
   const scheduleChime = () => {
     const { minMs, maxMs } = p.chimes;
     chimeTimer = timers.setTimeout(
       () => {
         chimeTimer = null;
-        if (stopped) return;
+        if (stopped || ctx.state === 'closed') return;
         const count = 1 + Math.floor(random() * p.chimes.maxNotes);
         let t = ctx.currentTime + 0.05;
         for (let i = 0; i < count; i++) {
@@ -940,11 +971,6 @@ export function startAmbient(
   };
   scheduleChime();
 
-  const release = () => {
-    for (const s of sources) safeStop(s);
-    for (const n of [...sources, ...nodes]) safeDisconnect(n);
-  };
-
   return {
     atmosphere,
     output,
@@ -956,21 +982,23 @@ export function startAmbient(
           timers.clearTimeout(stopTimer);
           stopTimer = null;
           release();
+          notifyStopped();
         }
         return;
       }
       stopped = true;
-      if (immediate) {
+      if (immediate || ctx.state === 'closed') {
         release();
+        notifyStopped();
         return;
       }
       const t = ctx.currentTime;
-      output.gain.cancelScheduledValues(t);
-      output.gain.setValueAtTime(output.gain.value, t);
+      holdParamAt(output.gain, t);
       output.gain.setTargetAtTime(0, t, 0.5);
       stopTimer = timers.setTimeout(() => {
         stopTimer = null;
         release();
+        notifyStopped();
       }, 2800);
     },
   };

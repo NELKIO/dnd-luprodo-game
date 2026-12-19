@@ -237,6 +237,8 @@
   "ui.menu.quit": "Quit",
   "ui.menu.pause": "Paused",
   "ui.menu.resume": "Resume",
+  "ui.menu.quickSave": "Quick save",
+  "ui.menu.quickLoad": "Quick load",
   "ui.menu.nextSkin": "Switch atmosphere",
   "ui.menu.mainMenu": "Main menu",
   "ui.menu.tagline": "The bell above the Lower Court stays silent. Let us see if steel does too.",

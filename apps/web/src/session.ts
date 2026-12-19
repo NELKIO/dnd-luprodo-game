@@ -1,16 +1,15 @@
 /**
- * Единственное место, где хаб создаёт игровую сессию и знает о моке (`createMockSession`, `loadFixture`).
- * A7: заменить тело `createGameSession` на `createSession({ cp, seed, houseRules })`; `script` — записанные шаги
- * сценария точки, если ядро их даёт (иначе `() => null`: `__luprodo.playScript` тогда ничего не играет).
+ * Единственное место, где хаб создаёт игровую сессию (`createSession` на реальном ядре `@luprodo/rules`,
+ * контенте `STAGE0_PACKS` и модульном тактическом ИИ).
  */
-import { type CheckpointId, createMockSession, type GameSession, loadFixture } from '@luprodo/game';
-import type { Command, HouseRules } from '@luprodo/rules';
+import { type CheckpointId, createSession, type GameSession } from '@luprodo/game';
+import type { Command, GameState, HouseRules } from '@luprodo/rules';
 
 export interface HubGame {
   session: GameSession;
   /** Записанные шаги контрольной точки (для `__luprodo.playScript`); `null` — записи нет. */
   script(cp: CheckpointId): readonly { cmd: Command }[] | null;
-  /** Учитывает ли сессия `seed` из URL. MockSession — нет: зерно берётся из фикстуры точки. */
+  /** Учитывает ли сессия `seed` из URL. Живая сессия A7 — да. */
   readonly seeded: boolean;
 }
 
@@ -18,12 +17,17 @@ export interface GameOptions {
   cp: CheckpointId;
   seed?: string;
   houseRules?: HouseRules;
+  saveState?: GameState;
+  autoAi?: boolean;
 }
 
 export function createGameSession(opts: GameOptions): HubGame {
-  const session = createMockSession(opts.cp);
-  const st = session.getState();
-  if (opts.houseRules && JSON.stringify(opts.houseRules) !== JSON.stringify(st.houseRules))
-    session.debug.load({ ...st, houseRules: opts.houseRules });
-  return { session, script: (cp) => loadFixture(cp).script, seeded: false };
+  const session = createSession({
+    checkpoint: opts.cp,
+    ...(opts.seed ? { seed: opts.seed } : {}),
+    ...(opts.houseRules ? { houseRules: opts.houseRules } : {}),
+    ...(opts.saveState ? { saveState: opts.saveState } : {}),
+    ...(opts.autoAi !== undefined ? { autoAi: opts.autoAi } : {}),
+  });
+  return { session, script: (cp) => session.script(cp), seeded: true };
 }

@@ -87,7 +87,14 @@ const DEFAULT_SHOUT: Readonly<Record<CutInKind, string>> = {
 };
 
 const text = (v: string | { text: string }): UiText => (typeof v === 'string' ? { key: v } : v);
-const hasLoc = (content: ContentBundle, key: string) => !!(content.loc?.ru?.[key] ?? content.loc?.en?.[key]);
+const hasLoc = (content: ContentBundle, key: string) => !!(content.loc?.ru?.[key] || content.loc?.en?.[key]);
+
+const actorFor = (kind: CutInKind, actorId: EntityId, state: Readonly<GameState>, opts: CutInOptions) => {
+  const actor = state.entities[actorId];
+  if (!actor) return undefined;
+  const allowed = opts.factions?.[kind] ?? DEFAULT_FACTIONS[kind];
+  return allowed.includes(actor.faction) ? actor : undefined;
+};
 
 interface Candidate {
   kind: CutInKind;
@@ -113,18 +120,25 @@ function voiceFor(
   return {};
 }
 
-/** Все кандидаты пакета в порядке событий (без отбора). */
-function candidates(events: readonly GameEvent[], state: Readonly<GameState>, content: ContentBundle): Candidate[] {
+/** Все кандидаты пакета в порядке событий (без отбора по приоритету). */
+function candidates(
+  events: readonly GameEvent[],
+  state: Readonly<GameState>,
+  content: ContentBundle,
+  opts: CutInOptions,
+): Candidate[] {
   const out: Candidate[] = [];
   const inCombat = state.mode === 'combat' || events.some((e) => e.t === 'combatEnded' || e.t === 'combatStarted');
-  let critFromRoll = false;
+  const critActors = new Set<EntityId>();
   for (const e of events) {
     if (e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess') {
-      critFromRoll = true;
-      out.push({ kind: 'crit', actor: e.roll.who, seq: e.seq, badge: { key: 'ui.cutin.badge.crit' } });
-    } else if (e.t === 'damage' && e.crit && e.source && !critFromRoll) {
+      if (actorFor('crit', e.roll.who, state, opts)) {
+        critActors.add(e.roll.who);
+        out.push({ kind: 'crit', actor: e.roll.who, seq: e.seq, badge: { key: 'ui.cutin.badge.crit' } });
+      }
+    } else if (e.t === 'damage' && e.crit && e.source && !critActors.has(e.source)) {
       out.push({ kind: 'crit', actor: e.source, seq: e.seq, badge: { key: 'ui.cutin.badge.crit' } });
-    } else if (e.t === 'actionDeclared' && (e.slotLevel ?? 0) >= 1) {
+    } else if (e.t === 'actionDeclared' && (e.slotLevel ?? 0) >= 1 && inCombat) {
       const def = content.actions[e.action];
       if (!def) continue;
       out.push({
@@ -144,13 +158,16 @@ function candidates(events: readonly GameEvent[], state: Readonly<GameState>, co
         title: { key: 'ui.cutin.reactionTitle', params: { reaction: { key: def.name } } },
         badge: { key: 'ui.cutin.badge.reaction' },
       });
-    } else if (e.t === 'life' && e.state === 'dead' && inCombat) {
+    } else if (e.t === 'life' && (e.state === 'dead' || e.state === 'downed') && inCombat) {
       const victim = state.entities[e.who];
       if (victim?.faction !== 'hostile') continue;
-      const blow = [...events]
-        .reverse()
-        .find((d) => d.t === 'damage' && d.target === e.who && d.source && d.seq <= e.seq);
-      const killer = blow?.t === 'damage' ? blow.source : undefined;
+      let blow: Extract<GameEvent, { t: 'damage' }> | undefined;
+      for (const d of events) {
+        if (d.t === 'damage' && d.target === e.who && d.seq <= e.seq && (!blow || d.seq >= blow.seq)) {
+          blow = d;
+        }
+      }
+      const killer = blow?.source;
       if (!killer) continue;
       out.push({
         kind: 'finisher',
@@ -174,13 +191,11 @@ export function extractCutIns(
   opts: CutInOptions = {},
 ): CutInItem[] {
   let best: CutInItem | undefined;
-  for (const c of candidates(events, state, content)) {
+  for (const c of candidates(events, state, content, opts)) {
     const priority = CUTIN_PRIORITY[c.kind];
     if (best && best.priority >= priority) continue;
-    const actor = state.entities[c.actor];
+    const actor = actorFor(c.kind, c.actor, state, opts);
     if (!actor) continue;
-    const allowed = opts.factions?.[c.kind] ?? DEFAULT_FACTIONS[c.kind];
-    if (!allowed.includes(actor.faction)) continue;
     const voice = voiceFor(c.kind, actor, content, opts.voices);
     const portrait = voice.portrait ?? actor.portrait;
     best = {
@@ -230,7 +245,7 @@ export class CutInDirector {
   constructor(opts: CutInDirectorOptions = {}) {
     this.now = opts.now ?? (() => Date.now());
     this.cooldownMs = opts.cooldownMs ?? CUTIN_COOLDOWN_MS;
-    this.maxQueue = opts.maxQueue ?? CUTIN_MAX_QUEUE;
+    this.maxQueue = Math.max(0, opts.maxQueue ?? CUTIN_MAX_QUEUE);
   }
 
   readonly get = (): CutInItem | null => this.current;
@@ -246,6 +261,7 @@ export class CutInDirector {
   /** Предложить врезку; `true` — показана сразу или поставлена в очередь. */
   offer(item: CutInItem): boolean {
     const cur = this.current;
+    if (cur && (cur.id === item.id || this.queue.some((q) => q.id === item.id))) return false;
     if (!cur) {
       if (!URGENT.has(item.kind) && this.now() - this.lastStart < this.cooldownMs) return false;
       this.show(item);
@@ -256,6 +272,7 @@ export class CutInDirector {
       this.show(item);
       return true;
     }
+    if (this.maxQueue <= 0) return false;
     if (this.queue.length < this.maxQueue) {
       this.queue.push(item);
     } else {
@@ -283,15 +300,20 @@ export class CutInDirector {
     });
   }
 
-  /** Снять всё (размонтирование, `cutIns={false}`). */
-  dispose(): void {
+  /** Сбросить активную врезку, очередь, таймер и кулдаун (загрузка сохранения, прыжок, смена режима). */
+  reset(): void {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
+    const hadState = this.current !== null || this.queue.length > 0;
+    this.current = null;
     this.queue = [];
-    if (this.current) {
-      this.current = null;
-      this.emit();
-    }
+    this.lastStart = Number.NEGATIVE_INFINITY;
+    if (hadState) this.emit();
+  }
+
+  /** Снять всё (размонтирование, `cutIns={false}`). */
+  dispose(): void {
+    this.reset();
   }
 
   private show(item: CutInItem): void {

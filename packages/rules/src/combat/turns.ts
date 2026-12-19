@@ -40,10 +40,12 @@ export function checkCombatEnd(d: Draft): boolean {
   }
   delete s.combat;
   s.mode = result === 'defeat' ? 'ended' : 'exploration';
+  if (result === 'defeat') s.flags['scene.outcome'] = 'defeat';
   emit(s, out, { t: 'combatEnded', result });
   if (won) {
     let amount = 0;
     for (const c of enemies) {
+      if (c.fled) continue;
       const def = content.creatures[c.templateId];
       amount += def?.xp ?? XP_BY_CR[def?.cr ?? -1] ?? 0;
     }

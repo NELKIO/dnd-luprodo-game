@@ -1,0 +1,161 @@
+/**
+ * Вывод тактического профиля и ролей действий исключительно из данных существа, состояния и контента.
+ * Никаких зашитых имён или идентификаторов существ.
+ */
+import type { ActionDef, ContentBundle, Creature, GameState } from '@luprodo/rules';
+import { attackInfoOf, queries } from '@luprodo/rules';
+import { healEffectOf } from '../client/common';
+import { actionIds, actionRange, attackOf } from '../rulesAdapter';
+
+export type TacticalProfile = 'ranged' | 'caster' | 'melee' | 'support' | 'beast';
+
+export type ActionRole =
+  | 'rangedAttack'
+  | 'meleeAttack'
+  | 'aoeHarmful'
+  | 'singleHarmful'
+  | 'heal'
+  | 'buff'
+  | 'dash'
+  | 'disengage'
+  | 'dodge'
+  | 'other';
+
+function allOutcomes(def: ActionDef) {
+  const o = def.outcomes;
+  return [
+    ...(o.once ?? []),
+    ...(o.always ?? []),
+    ...(o.onHit ?? []),
+    ...(o.onCrit ?? []),
+    ...(o.onSaveFail ?? []),
+    ...(Array.isArray(o.onSaveSuccess) ? o.onSaveSuccess : []),
+    ...(o.onCheckSuccess ?? []),
+  ];
+}
+
+export function dealsFireDamage(def: ActionDef): boolean {
+  return allOutcomes(def).some((e) => e.e === 'damage' && e.type === 'fire');
+}
+
+export function hasControlEffect(def: ActionDef): boolean {
+  return allOutcomes(def).some(
+    (e) =>
+      e.e === 'applyStatus' &&
+      (e.status === 'paralyzed' ||
+        e.status === 'holdPerson' ||
+        e.status === 'stunned' ||
+        e.status === 'prone' ||
+        e.status === 'turned' ||
+        e.status === 'restrained'),
+  );
+}
+
+/** Классификация действия по его полям (`targeting`, `resolution`, `outcomes`, `tags`, `spell`). */
+export function classifyAction(
+  s: GameState,
+  c: Creature,
+  def: ActionDef,
+  content: ContentBundle,
+  itemId?: string,
+): ActionRole {
+  const always = def.outcomes.always ?? [];
+  if (healEffectOf(def) || always.some((e) => e.e === 'heal')) return 'heal';
+  if (always.some((e) => e.e === 'applyStatus' && e.status === 'dashing')) return 'dash';
+  if (always.some((e) => e.e === 'applyStatus' && e.status === 'disengaged')) return 'disengage';
+  if (always.some((e) => e.e === 'applyStatus' && e.status === 'dodging')) return 'dodge';
+
+  if (def.targeting.type === 'area' && def.tags.includes('harmful')) return 'aoeHarmful';
+
+  const req = attackOf(s, c, def, content, '', itemId);
+  if (req) {
+    const range = actionRange(s, c, def, content).long;
+    if (attackInfoOf(req.kind).range === 'ranged' || range > 3.5) return 'rangedAttack';
+    return 'meleeAttack';
+  }
+
+  if (def.tags.includes('harmful')) return 'singleHarmful';
+
+  if (
+    always.some((e) => e.e === 'applyStatus' || (e.e === 'resource' && e.res === 'action' && Number(e.delta) > 0)) &&
+    !def.tags.includes('harmful')
+  ) {
+    return 'buff';
+  }
+
+  return 'other';
+}
+
+export function isOffensiveRole(role: ActionRole): boolean {
+  return role === 'rangedAttack' || role === 'meleeAttack' || role === 'aoeHarmful' || role === 'singleHarmful';
+}
+
+export function isRangedAction(
+  s: GameState,
+  c: Creature,
+  def: ActionDef,
+  content: ContentBundle,
+  itemId?: string,
+): boolean {
+  const role = classifyAction(s, c, def, content, itemId);
+  if (role === 'rangedAttack') return true;
+  if (role === 'singleHarmful') return actionRange(s, c, def, content).long > 3.5;
+  if (role === 'aoeHarmful') return def.targeting.type === 'area' && def.targeting.origin === 'point';
+  return false;
+}
+
+/** Определение тактической роли существа исключительно по статам, экипировке, заклинаниям и действиям. */
+export function inferProfile(s: GameState, c: Creature, content: ContentBundle): TacticalProfile {
+  const tpl = content.creatures[c.templateId];
+  const ids = actionIds(s, c, content);
+  const defs = ids.map((id) => content.actions[id]).filter((d): d is ActionDef => !!d);
+
+  const hasSpellSlots = (c.resources.spellSlot?.max ?? 0) > 0;
+  const hasSpellcasting =
+    hasSpellSlots || !!tpl?.spellcasting || c.classes.some((cl) => !!content.classes[cl.classId]?.spellcasting);
+
+  const hasAllyHealSpell = defs.some(
+    (d) => !d.tags.includes('item') && d.targeting.type === 'creature' && classifyAction(s, c, d, content) === 'heal',
+  );
+  if (hasSpellSlots && hasAllyHealSpell) return 'support';
+
+  const hasRangedWeapon = (() => {
+    const itemId = c.equipment.ranged;
+    const def = itemId ? content.items[s.items[itemId]?.defId ?? ''] : undefined;
+    const w = def?.weapon;
+    return !!w && w.range === 'ranged' && !w.properties.includes('thrown');
+  })();
+
+  const hasDedicatedRangedMulti = defs.some((d) => {
+    if (d.spell) return false;
+    const req = attackOf(s, c, d, content);
+    return !!req && req.count > 1 && attackInfoOf(req.kind).range === 'ranged';
+  });
+
+  const offensiveSpells = defs.filter((d) => d.spell && isOffensiveRole(classifyAction(s, c, d, content)));
+  const ac = queries.ac(s, c.id, content);
+
+  if (hasSpellSlots && offensiveSpells.length >= 2) return 'caster';
+  if (hasSpellcasting && !hasRangedWeapon && offensiveSpells.length >= 1 && ac <= 14 && c.hp.max <= 24) {
+    return 'caster';
+  }
+
+  if (tpl?.creatureType === 'beast') return 'beast';
+
+  if (hasDedicatedRangedMulti) return 'ranged';
+  if (hasRangedWeapon) {
+    const hasMainMelee = (() => {
+      const id = c.equipment.mainHand;
+      const w = id ? content.items[s.items[id]?.defId ?? '']?.weapon : undefined;
+      return !!w && w.range === 'melee';
+    })();
+    const dex = queries.abilityScore(s, c.id, content, 'dex');
+    const str = queries.abilityScore(s, c.id, content, 'str');
+    if (!hasMainMelee || dex >= str + 2) return 'ranged';
+  }
+
+  const hasAnyWeapon = !!(c.equipment.mainHand || c.equipment.ranged);
+  if (!hasAnyWeapon && !hasSpellcasting) return 'beast';
+
+  return 'melee';
+}

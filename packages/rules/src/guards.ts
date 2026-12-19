@@ -71,8 +71,53 @@ function isCreature(x: unknown, key: string): boolean {
   );
 }
 
-function biasedSnapshot(value: unknown): boolean {
-  return isObj(value) && isObj(value.snapshot) && isObj(value.snapshot.rng) && 'bias' in value.snapshot.rng;
+const MAX_RESUME_DEPTH = 64;
+
+function biasedSnapshot(value: unknown, seen = new Set<unknown>(), depth = 0): boolean {
+  if (!isObj(value)) return false;
+  if (depth > MAX_RESUME_DEPTH) return true;
+  if (seen.has(value)) return false;
+  seen.add(value);
+  const snap = value.snapshot;
+  if (!isObj(snap)) return false;
+  if (isObj(snap.rng) && 'bias' in snap.rng) return true;
+  return isObj(snap.pendingReaction) && biasedSnapshot(snap.pendingReaction.resume, seen, depth + 1);
+}
+
+function isCombatState(x: unknown): boolean {
+  if (!isObj(x)) return false;
+  const { order, turn } = x;
+  return (
+    isNum(x.round) &&
+    isArr(order) &&
+    order.every((e) => isObj(e) && isStr(e.entityId) && isNum(e.initiative) && isNum(e.tiebreak)) &&
+    isNum(x.index) &&
+    isObj(turn) &&
+    isStr(turn.actorId) &&
+    isNum(turn.movementLeft) &&
+    isNum(turn.actionUsed) &&
+    typeof turn.bonusUsed === 'boolean' &&
+    isObj(turn.reactionUsed) &&
+    Object.values(turn.reactionUsed).every((v) => typeof v === 'boolean') &&
+    isNum(turn.attacksLeft) &&
+    typeof turn.spellSlotSpentThisTurn === 'boolean'
+  );
+}
+
+function isDialogueState(x: unknown): boolean {
+  return isObj(x) && isStr(x.dialogueId) && isStr(x.nodeId) && isStr(x.actor) && (x.npc === undefined || isStr(x.npc));
+}
+
+function isPendingReaction(x: unknown): boolean {
+  return (
+    isObj(x) &&
+    isStr(x.id) &&
+    isStr(x.who) &&
+    isStr(x.reaction) &&
+    isStr(x.window) &&
+    isObj(x.trigger) &&
+    !biasedSnapshot(x.resume)
+  );
 }
 
 export function isGameState(x: unknown): x is GameState {
@@ -91,7 +136,9 @@ export function isGameState(x: unknown): x is GameState {
     HOUSE_RULES.every((k) => typeof houseRules[k] === 'boolean') &&
     isStr(x.mapId) &&
     isObj(x.props) &&
+    Object.values(x.props).every(isObj) &&
     isArr(x.hazards) &&
+    x.hazards.every(isObj) &&
     isObj(entities) &&
     Object.entries(entities).every(([key, c]) => isCreature(c, key)) &&
     isObj(party) &&
@@ -100,10 +147,11 @@ export function isGameState(x: unknown): x is GameState {
     isStr(party.leader) &&
     isArr(party.groups) &&
     party.groups.every(isStrArr) &&
-    (x.combat === undefined || isObj(x.combat)) &&
-    (x.dialogue === undefined || isObj(x.dialogue)) &&
-    (x.pendingReaction === undefined || (isObj(x.pendingReaction) && !biasedSnapshot(x.pendingReaction.resume))) &&
+    (x.combat === undefined || isCombatState(x.combat)) &&
+    (x.dialogue === undefined || isDialogueState(x.dialogue)) &&
+    (x.pendingReaction === undefined || isPendingReaction(x.pendingReaction)) &&
     isObj(x.items) &&
+    Object.values(x.items).every(isObj) &&
     isObj(x.flags) &&
     isNum(x.xp)
   );

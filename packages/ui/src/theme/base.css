@@ -227,6 +227,8 @@
   --ui-cutin-violet: #a76cf0;
   --ui-cutin-violet-hi: #dab8ff;
   --ui-cutin-violet-bg: rgba(42, 18, 66, 0.94);
+  --ui-cutin-title-size: 40px;
+  --ui-cutin-line-size: 20px;
 
   /* Сетка HUD */
   --hud-pad: 14px;
@@ -368,6 +370,7 @@
 }
 .lp-layer--world > *,
 .lp-layer--hover > *,
+.lp-layer--cutin > *,
 .lp-layer--scene > *,
 .lp-layer--windows > *,
 .lp-layer--tips > * {
@@ -4429,7 +4432,7 @@
 .lp-cutin__title {
   color: var(--ui-cutin-ink);
   font-family: var(--ui-font-title);
-  font-size: 40px;
+  font-size: var(--ui-cutin-title-size);
   font-weight: 700;
   line-height: 1.02;
   letter-spacing: 0.03em;
@@ -4451,7 +4454,7 @@
   margin-top: 2px;
   color: var(--ui-cutin-dim);
   font-family: var(--ui-font-title);
-  font-size: 20px;
+  font-size: var(--ui-cutin-line-size);
   font-style: italic;
   font-weight: 600;
   line-height: 1.15;
@@ -4546,4 +4549,14 @@
   .lp-cutin__text {
     animation: none;
   }
+}
+.lp-ui.is-reduced-motion .lp-cutin {
+  /* biome-ignore lint/complexity/noImportantStyles: перекрывает animation-duration: 1ms из .lp-ui.is-reduced-motion * */
+  animation: lp-cutin-fade var(--cutin-dur, 990ms) var(--ui-ease) both !important;
+}
+.lp-ui.is-reduced-motion .lp-cutin__lines,
+.lp-ui.is-reduced-motion .lp-cutin__portrait,
+.lp-ui.is-reduced-motion .lp-cutin__text {
+  /* biome-ignore lint/complexity/noImportantStyles: отключает движение подэлементов при «меньше движения» */
+  animation: none !important;
 }

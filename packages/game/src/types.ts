@@ -123,6 +123,10 @@ export interface GameSession {
   presentation: PresentationQueue;
   live: LivePositions;
   debug: DebugApi;
+  /** Остановить асинхронный драйвер ИИ и сбросить незавершённую подачу (live-сессия). */
+  dispose?(): void;
+  /** Включить или приостановить асинхронный драйвер ИИ (например, до готовности рендера). */
+  setAutoAi?(enabled: boolean): void;
 }
 
 // ─── Живые позиции (контракты §5.3) ──────────────────────────────────────────

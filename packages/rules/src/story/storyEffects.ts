@@ -1,10 +1,12 @@
+import { GRAPPLED } from '../combat/grapple';
 import { startCombat } from '../combat/initiative';
+import { advanceTurn, checkCombatEnd } from '../combat/turns';
 import { type Draft, reject, scenarioOf } from '../context';
 import { applyHealing } from '../effects/life';
 import { emit } from '../events/emit';
 import { cloneState } from '../pipeline/session';
 import { EQUIP_SLOTS } from '../queries/creature';
-import { applyStatus } from '../statuses/apply';
+import { applyStatus, removeStatusInstance } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
 import type { ScenarioDef, StoryEffect } from '../types/content';
 import type { Creature } from '../types/state';
@@ -70,9 +72,18 @@ function despawn(d: Draft, who: string): void {
   if (!c) return;
   if (s.party.members.includes(who)) reject('invalidTarget');
   endConcentration(s, who, content, out);
+  for (const other of Object.values(s.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (other.id === who) continue;
+    for (const inst of [...other.statuses]) {
+      if (inst.statusId === GRAPPLED && inst.sourceId === who) {
+        removeStatusInstance(s, other.id, inst.id, content, out);
+      }
+    }
+  }
   for (const id of [...c.inventory, ...Object.values(c.equipment)]) delete s.items[id];
   delete s.entities[who];
   emit(s, out, { t: 'despawned', who });
+  if (s.combat?.turn.actorId === who && !checkCombatEnd(d)) advanceTurn(d);
 }
 
 export function applyStoryEffects(d: Draft, actor: string, effects: readonly StoryEffect[]): void {
@@ -132,6 +143,7 @@ export function applyStoryEffects(d: Draft, actor: string, effects: readonly Sto
       }
       case 'endScene':
         delete s.dialogue;
+        s.flags['scene.outcome'] = e.outcome;
         s.mode = 'ended';
         emit(s, out, { t: 'sceneEnded', outcome: e.outcome });
         break;

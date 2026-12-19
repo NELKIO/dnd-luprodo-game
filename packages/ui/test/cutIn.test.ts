@@ -2,6 +2,8 @@
  * Тесты аниме-врезок (cut-in, D18): чистый отбор и приоритеты (`extractCutIns`), реестр голосов
  * (`CutInVoiceRegistry`), режиссёр очереди/кулдауна (`CutInDirector`), рендер `CutInOverlay`/`GameUI` и локализация.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { createMockSession, type PresentationProgress } from '@luprodo/game';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
@@ -21,6 +23,7 @@ import {
   UI_STRINGS,
 } from '../src';
 import type { ContentBundle, GameEvent, GameState } from '../src/gameTypes';
+import { bindCutInSession } from '../src/slots/CutInOverlay';
 
 function combatFixture() {
   const session = createMockSession('combat');
@@ -187,15 +190,72 @@ describe('extractCutIns', () => {
     });
   });
 
-  it('не запускает finisher вне боя и уважает фильтр сторон по умолчанию', () => {
+  it('не запускает finisher и spell вне боя и уважает фильтр сторон по умолчанию', () => {
     const { state, content, actorId, enemyId, spellId } = combatFixture();
     const exploration: GameState = { ...state, mode: 'exploration' };
     expect(extractCutIns(finisherEvents(40, actorId, enemyId), exploration, content)).toEqual([]);
+    expect(extractCutIns([spellEvent(40, actorId, spellId, 2)], exploration, content)).toEqual([]);
+    expect(
+      extractCutIns(
+        [spellEvent(40, actorId, spellId, 2), { seq: 41, t: 'combatEnded', result: 'victory' }],
+        exploration,
+        content,
+      ),
+    ).toHaveLength(1);
     expect(extractCutIns([spellEvent(41, enemyId, spellId, 1)], state, content)).toEqual([]);
     expect(
       extractCutIns([spellEvent(41, enemyId, spellId, 1)], state, content, { factions: { spell: ['hostile'] } }),
     ).toHaveLength(1);
     expect(extractCutIns([], state, content)).toEqual([]);
+  });
+
+  it('отслеживает critActors по актёрам: отклонённый critSuccess не глушит damage.crit другого актёра', () => {
+    const { state, content, actorId, enemyId } = combatFixture();
+    const items = extractCutIns(
+      [critRollEvent(55, enemyId, actorId), critDamageEvent(56, actorId, enemyId)],
+      state,
+      content,
+      { factions: { crit: ['party'] } },
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: 'crit:56', kind: 'crit', actorId });
+  });
+
+  it('атрибутирует finisher только по последнему удару до смерти/downed и не вешает убийство от окружения на прошлого атакующего', () => {
+    const { state, content, actorId, enemyId } = combatFixture();
+    const hazardKill: GameEvent[] = [
+      { seq: 60, t: 'damage', source: actorId, target: enemyId, amount: 5, type: 'slashing', crit: false, parts: [] },
+      { seq: 61, t: 'damage', target: enemyId, amount: 5, type: 'fire', crit: false, parts: [] },
+      { seq: 62, t: 'life', who: enemyId, state: 'dead' },
+    ];
+    expect(extractCutIns(hazardKill, state, content)).toEqual([]);
+
+    const downedKill: GameEvent[] = [
+      { seq: 63, t: 'damage', source: actorId, target: enemyId, amount: 9, type: 'slashing', crit: false, parts: [] },
+      { seq: 64, t: 'life', who: enemyId, state: 'downed' },
+      { seq: 65, t: 'damage', target: enemyId, amount: 3, type: 'fire', crit: false, parts: [] },
+    ];
+    expect(extractCutIns(downedKill, state, content)[0]).toMatchObject({
+      id: 'finisher:64',
+      kind: 'finisher',
+      actorId,
+    });
+  });
+
+  it('hasLoc использует ||, чтобы пустая строка в ru не скрывала запасную локаль en', () => {
+    const { state, content, actorId, enemyId } = combatFixture();
+    const actor = state.entities[actorId];
+    expect.assert(actor);
+    const key = `cutin.${actor.templateId}.crit`;
+    const locContent: ContentBundle = {
+      ...content,
+      loc: {
+        ...content.loc,
+        ru: { ...content.loc.ru, [key]: '' },
+        en: { ...content.loc.en, [key]: 'Fallback EN shout!' },
+      },
+    };
+    expect(extractCutIns([critRollEvent(66, actorId, enemyId)], state, locContent)[0]?.shout).toEqual({ key });
   });
 
   it('поддерживает приоритет CutInVoiceRegistry: byTemplate > byModelKey > content.loc > default', () => {
@@ -303,9 +363,138 @@ describe('CutInDirector: анти-спам, перебивание, очеред
     vi.advanceTimersByTime(CUTIN_DURATION_MS);
     expect(dir.get()).toBeNull();
   });
+
+  it('reset и dispose сбрасывают текущую врезку, очередь, таймер и lastStart и уведомляют подписчиков', () => {
+    vi.useFakeTimers();
+    let now = 0;
+    const { state, content, actorId, enemyId, spellId } = combatFixture();
+    const [spell] = extractCutIns([spellEvent(1, actorId, spellId, 1)], state, content);
+    const [crit1] = extractCutIns([critRollEvent(2, actorId, enemyId)], state, content);
+    const [crit2] = extractCutIns([critRollEvent(3, actorId, enemyId)], state, content);
+    expect.assert(spell && crit1 && crit2);
+
+    const dir = new CutInDirector({ now: () => now, cooldownMs: CUTIN_COOLDOWN_MS });
+    const listener = vi.fn();
+    const unsub = dir.subscribe(listener);
+
+    expect(dir.offer(crit1)).toBe(true);
+    expect(dir.offer(crit2)).toBe(true);
+    expect(dir.pending()).toHaveLength(1);
+    listener.mockClear();
+
+    dir.reset();
+    expect(dir.get()).toBeNull();
+    expect(dir.pending()).toHaveLength(0);
+    expect(listener).toHaveBeenCalledTimes(1);
+    now = 1;
+    expect(dir.offer(spell)).toBe(true);
+
+    dir.dispose();
+    expect(dir.get()).toBeNull();
+    now = 2;
+    expect(dir.offer(spell)).toBe(true);
+
+    unsub();
+    dir.dispose();
+  });
+
+  it('maxQueue <= 0 не падает и не ставит в очередь, но позволяет перебивание; дубликаты id пропускаются', () => {
+    vi.useFakeTimers();
+    const { state, content, actorId, enemyId, spellId, reactionId } = combatFixture();
+    const [spell] = extractCutIns([spellEvent(1, actorId, spellId, 1)], state, content);
+    const [reaction] = extractCutIns([reactionEvent(2, actorId, reactionId)], state, content);
+    const [crit1] = extractCutIns([critRollEvent(3, actorId, enemyId)], state, content);
+    const [crit2] = extractCutIns([critRollEvent(4, actorId, enemyId)], state, content);
+    expect.assert(spell && reaction && crit1 && crit2);
+
+    const zeroQueue = new CutInDirector({ maxQueue: 0 });
+    expect(zeroQueue.offer(reaction)).toBe(true);
+    expect(zeroQueue.offer(reaction)).toBe(false);
+    expect(zeroQueue.offer(crit1)).toBe(true);
+    expect(zeroQueue.get()?.id).toBe(crit1.id);
+    expect(zeroQueue.offer(crit2)).toBe(false);
+    expect(zeroQueue.pending()).toHaveLength(0);
+    zeroQueue.dispose();
+
+    const dir = new CutInDirector({ maxQueue: 2 });
+    expect(dir.offer(crit1)).toBe(true);
+    expect(dir.offer(crit1)).toBe(false);
+    expect(dir.offer(crit2)).toBe(true);
+    expect(dir.offer(crit2)).toBe(false);
+    expect(dir.pending()).toHaveLength(1);
+    expect(dir.offer(spell)).toBe(false);
+    dir.dispose();
+  });
 });
 
 describe('CutInOverlay и GameUI', () => {
+  it('bindCutInSession сбрасывает врезки при откате seq и выходе из боя, но сохраняет врезку combatEnded', () => {
+    vi.useFakeTimers();
+    const { state, content, actorId, enemyId } = combatFixture();
+    let curState: GameState = { ...state, mode: 'combat', seq: 10 };
+    const stateListeners = new Set<(s: GameState) => void>();
+    const pres = fakePresentation();
+    const fakeSession = {
+      content,
+      presentation: pres,
+      getState: () => curState,
+      subscribe: (fn: (s: GameState) => void) => {
+        stateListeners.add(fn);
+        return () => {
+          stateListeners.delete(fn);
+        };
+      },
+    };
+    const emitState = (next: GameState) => {
+      curState = next;
+      for (const fn of [...stateListeners]) fn(next);
+    };
+
+    const dir = new CutInDirector();
+    const off = bindCutInSession(fakeSession, dir);
+
+    pres.emit('start', [critRollEvent(10, actorId, enemyId)]);
+    expect(dir.get()?.id).toBe('crit:10');
+
+    emitState({ ...curState, mode: 'combat', seq: 5 });
+    expect(dir.get()).toBeNull();
+
+    pres.emit('start', [critRollEvent(11, actorId, enemyId)]);
+    expect(dir.get()?.id).toBe('crit:11');
+
+    emitState({ ...curState, mode: 'exploration', seq: 6 });
+    expect(dir.get()).toBeNull();
+
+    emitState({ ...curState, mode: 'combat', seq: 20 });
+    pres.emit('start', [...finisherEvents(20, actorId, enemyId), { seq: 22, t: 'combatEnded', result: 'victory' }]);
+    expect(dir.get()?.id).toBe('finisher:21');
+
+    emitState({ ...curState, mode: 'exploration', seq: 22 });
+    expect(dir.get()?.id).toBe('finisher:21');
+
+    emitState({ ...curState, mode: 'exploration', seq: 15 });
+    expect(dir.get()).toBeNull();
+
+    off();
+    expect(pres.count()).toBe(0);
+    expect(stateListeners.size).toBe(0);
+    dir.dispose();
+  });
+
+  it('base.css задаёт токены размеров, pointer-events: none для .lp-layer--cutin > * и переопределение is-reduced-motion', () => {
+    const css = readFileSync(join(import.meta.dirname, '../src/theme/base.css'), 'utf8');
+    expect(css).toContain('--ui-cutin-title-size: 40px;');
+    expect(css).toContain('--ui-cutin-line-size: 20px;');
+    expect(css).toContain('font-size: var(--ui-cutin-title-size);');
+    expect(css).toContain('font-size: var(--ui-cutin-line-size);');
+    expect(css).toMatch(/\.lp-layer--cutin\s*>\s*\*[\s\S]*?pointer-events:\s*none;/);
+    expect(css).toMatch(
+      /\.lp-ui\.is-reduced-motion\s+\.lp-cutin\s*\{[\s\S]*?animation:\s*lp-cutin-fade\s+var\(--cutin-dur,\s*990ms\)\s+var\(--ui-ease\)\s+both\s+!important;/,
+    );
+    expect(css).toMatch(
+      /\.lp-ui\.is-reduced-motion\s+\.lp-cutin__lines,\s*\.lp-ui\.is-reduced-motion\s+\.lp-cutin__portrait,\s*\.lp-ui\.is-reduced-motion\s+\.lp-cutin__text\s*\{[\s\S]*?animation:\s*none\s+!important;/,
+    );
+  });
   it('реагирует на phase=start в presentation, рендерит врезку без сырых ключей и автоскрывается', () => {
     vi.useFakeTimers();
     const { session, state, content, actorId, enemyId, spellId } = combatFixture();

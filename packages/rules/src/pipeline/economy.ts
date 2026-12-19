@@ -90,9 +90,10 @@ export function addUsage(c: Creature, per: UsagePer, id: string, n = 1): void {
   c.usage = { ...(c.usage ?? {}), [key]: (c.usage?.[key] ?? 0) + n };
 }
 
-/** Обнуляет счётчики с данными `per` у всех существ (A5: ход — `turn`, раунд — `round`, отдых, бой). */
-export function resetUsage(draft: GameState, pers: UsagePer[]): void {
-  for (const c of Object.values(draft.entities)) {
+/** Обнуляет счётчики с данными `per` у указанных (или всех) существ (A5: ход — `turn`, раунд — `round`, отдых, бой). */
+export function resetUsage(draft: GameState, pers: UsagePer[], entityIds?: readonly EntityId[]): void {
+  const targets = entityIds ? entityIds.flatMap((id) => draft.entities[id] ?? []) : Object.values(draft.entities);
+  for (const c of targets) {
     if (!c.usage) continue;
     const next: Record<string, number> = {};
     for (const [k, v] of Object.entries(c.usage)) {

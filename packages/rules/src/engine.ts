@@ -75,7 +75,6 @@ function dispatch(d: Draft, cmd: Command) {
     const v = validateReactionDecision(s, cmd);
     if (!v.ok) throw new Rejected(v.reasons);
     const rec = parseResume(s.pendingReaction?.resume);
-    delete rec.snapshot.rng.bias;
     if (resumeAfterReaction(s, cmd, content, map, out) === 'continue' && rec.op.t === 'turnEnd') advanceTurn(d);
     return;
   }
@@ -151,10 +150,27 @@ function dispatch(d: Draft, cmd: Command) {
   }
 }
 
+function stripBias(state: GameState): void {
+  const seen = new Set<object>();
+  let cur: unknown = state;
+  while (typeof cur === 'object' && cur !== null && !Array.isArray(cur) && !seen.has(cur)) {
+    seen.add(cur);
+    const rec = cur as Record<string, unknown>;
+    if (typeof rec.rng === 'object' && rec.rng !== null && !Array.isArray(rec.rng)) {
+      delete (rec.rng as Record<string, unknown>).bias;
+    }
+    const pending = rec.pendingReaction;
+    if (typeof pending !== 'object' || pending === null || Array.isArray(pending)) break;
+    const resume = (pending as Record<string, unknown>).resume;
+    if (typeof resume !== 'object' || resume === null || Array.isArray(resume)) break;
+    cur = (resume as Record<string, unknown>).snapshot;
+  }
+}
+
 /** Команда транзакционна: при отказе ни события, ни черновик наружу не выходят. */
 export function applyCommand(state: GameState, cmd: Command, content: ContentBundle, map: CompiledMap): CommandResult {
   const s = cloneState(state);
-  delete s.rng.bias;
+  stripBias(s);
   const d: Draft = { s, content, map: mapView(map, s), out: [] };
   try {
     dispatch(d, cmd);

@@ -8,6 +8,7 @@ import type { MoveSpec } from '../pipeline/session';
 import { EPS } from '../pipeline/targets';
 import { speedOf } from '../queries/speed';
 import { flatDistance, footprintRadius } from '../spatial/footprint';
+import { mapView } from '../spatial/mapView';
 import { findPath } from '../spatial/nav';
 import type { Vec3 } from '../types/core';
 import type { Creature } from '../types/state';
@@ -87,6 +88,7 @@ export function moveTo(d: Draft, actor: string, dest: Vec3, group = false, climb
   for (const id of members) {
     const follower = s.entities[id];
     if (!follower || id === actor || follower.life.state !== 'alive' || speedOf(s, id, content) <= 0) continue;
+    d.map = mapView(d.map, s);
     for (const side of [0, 1, -1, 2, -2]) {
       const p = { x: c.pos.x - 1.5 * (row * dx + side * dz), y: c.pos.y, z: c.pos.z - 1.5 * (row * dz - side * dx) };
       const route = plan(d, follower, p);
@@ -95,7 +97,7 @@ export function moveTo(d: Draft, actor: string, dest: Vec3, group = false, climb
       row++;
       break;
     }
-    if (s.pendingReaction) return;
+    if (s.pendingReaction || s.combat) return;
   }
 }
 

@@ -92,16 +92,21 @@ export function levelUp(d: Draft, cmd: Extract<Command, { t: 'levelUp' }>): void
     cl.subclassId = choice.subclassId;
   }
   if (choice?.weaponMasteries) {
-    const kinds = new Set(Object.values(content.items).map((i) => i.weapon?.kind));
-    const mastery = def.levels
+    const kinds = new Set(
+      Object.values(content.items)
+        .map((i) => i.weapon?.kind)
+        .filter((k): k is string => k !== undefined),
+    );
+    const masteryChoices = def.levels
       .filter((l) => l.level <= cl.level)
       .flatMap((l) => l.choices ?? [])
-      .find((x) => x.c === 'weaponMastery');
-    const count = mastery
-      ? evaluateValue(mastery.count, { state: s, content, roles: { self: c.id } })
+      .filter((x) => x.c === 'weaponMastery');
+    const count = masteryChoices.length
+      ? Math.max(...masteryChoices.map((x) => evaluateValue(x.count, { state: s, content, roles: { self: c.id } })))
       : (c.weaponMasteries?.length ?? 0);
-    if (choice.weaponMasteries.length > count || choice.weaponMasteries.some((k) => !kinds.has(k))) reject('notKnown');
-    c.weaponMasteries = [...new Set(choice.weaponMasteries)];
+    const unique = [...new Set(choice.weaponMasteries)];
+    if (unique.length > count || unique.some((k) => !kinds.has(k))) reject('notKnown');
+    c.weaponMasteries = unique;
   }
   const gain = cmd.hpMode === 'roll' ? rollDie(s.rng, def.hitDie) : def.hitDie / 2 + 1;
   const hp = Math.max(1, gain + abilityMod(c.abilities.con));
@@ -118,6 +123,10 @@ function expires(duration: InstanceDuration, long: boolean): boolean {
     duration.hours -= long ? 8 : 1;
     return duration.hours <= 0;
   }
+  if ('minutes' in duration) {
+    duration.minutes -= long ? 480 : 60;
+    return duration.minutes <= 0;
+  }
   if ('rounds' in duration) {
     duration.rounds -= long ? 4800 : 600;
     return duration.rounds <= 0;
@@ -127,14 +136,21 @@ function expires(duration: InstanceDuration, long: boolean): boolean {
 
 export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
   const long = kind === 'long';
-  resetUsage(s, long ? ['shortRest', 'longRest'] : ['shortRest']);
+  const resting = s.party.members.filter((id) => {
+    const c = s.entities[id];
+    return c && c.life.state !== 'dead';
+  });
+  resetUsage(s, long ? ['shortRest', 'longRest'] : ['shortRest'], resting);
   for (const who of s.party.members) {
     const c = s.entities[who];
     if (!c || c.life.state === 'dead') continue;
     if (long) {
       endConcentration(s, who, content, out);
       applyHealing(s, who, c.hp.max, content, out);
-      c.hp.temp = 0;
+      if (c.hp.temp > 0) {
+        c.hp.temp = 0;
+        emit(s, out, { t: 'tempHp', target: who, amount: 0 });
+      }
     }
     for (const cl of c.classes) {
       if (long) {

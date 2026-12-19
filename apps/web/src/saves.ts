@@ -73,11 +73,15 @@ export class SaveError extends Error {
 
 export const SAVE_KEY_PREFIX = 'luprodo.save.v1.';
 export const SAVE_INDEX_KEY = 'luprodo.saves.v1.index';
+const SAVE_PROBE_KEY = 'luprodo.saves.probe';
 
 const SLOT_RE = /^[a-z0-9_-]{1,40}$/i;
+const RESERVED_SLOT_IDS = new Set(['__proto__', 'constructor', 'prototype', 'toString', 'valueOf']);
 const MODES: readonly string[] = ['exploration', 'combat', 'dialogue', 'ended'];
+const MAX_BIAS_DEPTH = 32;
 
-export const isSaveSlotId = (x: unknown): x is SaveSlotId => typeof x === 'string' && SLOT_RE.test(x);
+export const isSaveSlotId = (x: unknown): x is SaveSlotId =>
+  typeof x === 'string' && SLOT_RE.test(x) && !RESERVED_SLOT_IDS.has(x);
 export const saveKey = (slot: string): string => `${SAVE_KEY_PREFIX}${slot}`;
 
 // ───────────────────────────── хранилища ─────────────────────────────
@@ -103,18 +107,29 @@ export function createMemoryStorage(initial?: Record<string, string>): SaveStora
 
 let memoryFallback: SaveStorage | null = null;
 
+function isQuotaExceededError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const name = (err as { name?: unknown }).name;
+  return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED';
+}
+
 /**
- * `globalThis.localStorage`, если он доступен и пишется (приватный режим Safari, запрет cookies, Node — нет);
- * иначе общий in-memory fallback на время жизни страницы.
+ * `globalThis.localStorage`, если он доступен (приватный режим Safari, запрет cookies, Node — нет);
+ * при `QuotaExceededError` на пробной записи всё равно возвращает `localStorage`, чтобы старые сохранения
+ * оставались доступны для чтения и удаления. Иначе — общий in-memory fallback на время жизни страницы.
  */
 export function defaultSaveStorage(): SaveStorage {
   try {
     // Через `window`: в Node 25+ обращение к глобальному `localStorage` без `--localstorage-file` шумит warning'ом.
     const ls = (globalThis as { window?: { localStorage?: Storage } }).window?.localStorage;
     if (ls) {
-      const probe = `${SAVE_KEY_PREFIX}__probe__`;
-      ls.setItem(probe, '1');
-      ls.removeItem(probe);
+      ls.getItem(SAVE_PROBE_KEY);
+      try {
+        ls.setItem(SAVE_PROBE_KEY, '1');
+        ls.removeItem(SAVE_PROBE_KEY);
+      } catch (err) {
+        if (!isQuotaExceededError(err)) throw err;
+      }
       return ls;
     }
   } catch {
@@ -133,28 +148,30 @@ function stripBias(rng: unknown): void {
   if (isPlainObj(rng) && 'bias' in rng) delete rng.bias;
 }
 
-/** Удалить `rng.bias` на месте (само состояние + снимок продолжения ожидающей реакции). */
-function stripStateBias(state: unknown): void {
-  if (!isPlainObj(state)) return;
+/** Удалить `rng.bias` на месте (само состояние + рекурсивно в `pendingReaction.resume.snapshot`). */
+function stripStateBias(state: unknown, seen = new WeakSet<object>(), depth = 0): void {
+  if (!isPlainObj(state) || depth > MAX_BIAS_DEPTH || seen.has(state)) return;
+  seen.add(state);
   stripBias(state.rng);
   const pending = state.pendingReaction;
   if (isPlainObj(pending) && isPlainObj(pending.resume) && isPlainObj(pending.resume.snapshot)) {
-    stripBias(pending.resume.snapshot.rng);
+    stripStateBias(pending.resume.snapshot, seen, depth + 1);
   }
 }
 
 /**
- * Глубокая копия состояния без `rng.bias` (в самом состоянии и в снимке продолжения ожидающей реакции
- * `pendingReaction.resume.snapshot.rng`), проверенная `isGameState`; `null` — не состояние.
+ * Глубокая JSON-копия состояния без `rng.bias` (в самом состоянии и рекурсивно в снимках продолжения
+ * ожидающей реакции `pendingReaction.resume.snapshot`), проверенная `isGameState`; `null` — не состояние.
  */
 export function cleanState(x: unknown): GameState | null {
   if (!isPlainObj(x)) return null;
-  let copy: Record<string, unknown>;
+  let copy: unknown;
   try {
-    copy = structuredClone(x);
+    copy = JSON.parse(JSON.stringify(x));
   } catch {
     return null;
   }
+  if (!isPlainObj(copy)) return null;
   stripStateBias(copy);
   return isGameState(copy) ? copy : null;
 }
@@ -230,8 +247,7 @@ export function parseSaveRecord(x: unknown): SaveRecord | null {
         : partyNamesOf(state),
     state,
   };
-  if (typeof r.round === 'number' && Number.isFinite(r.round)) record.round = r.round;
-  else if (state.combat && Number.isFinite(state.combat.round)) record.round = state.combat.round;
+  if (state.combat && Number.isFinite(state.combat.round)) record.round = state.combat.round;
   return record;
 }
 
@@ -344,8 +360,14 @@ export function storeSaveRecord(storage: SaveStorage, record: SaveRecord, slot: 
   if (!isSaveSlotId(slot)) throw new SaveError('invalidSlot', `saves.invalidSlot: ${String(slot)}`);
   const normalized = parseSaveRecord({ ...record, slot });
   if (!normalized) throw new SaveError('invalidState', 'saves.invalidRecord');
+  let serialized: string;
   try {
-    storage.setItem(saveKey(slot), JSON.stringify(normalized));
+    serialized = JSON.stringify(normalized);
+  } catch (cause) {
+    throw new SaveError('invalidState', 'saves.invalidRecord', { cause });
+  }
+  try {
+    storage.setItem(saveKey(slot), serialized);
   } catch (cause) {
     throw new SaveError('storageFailed', 'saves.storageFailed', { cause });
   }
@@ -364,18 +386,42 @@ export function loadGame(storage: SaveStorage, slot: SaveSlotId): SaveRecord | n
   return record ? { ...record, slot } : null;
 }
 
-/** Метаданные всех сохранений, свежие сверху. */
+/** Метаданные всех сохранений, свежие сверху (со сверкой индекса по ключам хранилища, если оно перечислимо). */
 export function listSaves(storage: SaveStorage): SaveSlotMeta[] {
   const index = readIndex(storage);
   if (index === null) return rebuildSaveIndex(storage);
+  const enumerable = typeof storage.length === 'number' && typeof storage.key === 'function';
+  const presentSlots = enumerable ? new Set(enumerateSlots(storage)) : null;
   const seen = new Set<string>();
   const out: SaveSlotMeta[] = [];
+  let dirty = false;
   for (const m of index) {
-    if (seen.has(m.slot) || safeGet(storage, saveKey(m.slot)) === null) continue;
+    if (seen.has(m.slot)) {
+      dirty = true;
+      continue;
+    }
+    const exists = (presentSlots?.has(m.slot) ?? false) || safeGet(storage, saveKey(m.slot)) !== null;
+    if (!exists) {
+      dirty = true;
+      continue;
+    }
     seen.add(m.slot);
     out.push(m);
   }
-  return out.sort(bySavedAtDesc);
+  if (presentSlots) {
+    for (const slot of presentSlots) {
+      if (seen.has(slot)) continue;
+      const r = loadGame(storage, slot);
+      if (r) {
+        out.push(metaOf(r));
+        seen.add(slot);
+        dirty = true;
+      }
+    }
+  }
+  out.sort(bySavedAtDesc);
+  if (dirty) writeIndex(storage, out);
+  return out;
 }
 
 /** Самое свежее валидное сохранение (кнопка «Продолжить»); `null` — нет ни одного. */
@@ -409,11 +455,11 @@ export function deleteSave(storage: SaveStorage, slot: SaveSlotId): boolean {
   return existed;
 }
 
-/** JSON записи для экспорта в файл (состояние без `rng.bias`). */
+/** JSON записи для экспорта в файл (валидация + состояние без `rng.bias`). */
 export function exportSaveJson(record: SaveRecord): string {
-  const copy = structuredClone(record);
-  stripStateBias(copy.state);
-  return JSON.stringify(copy);
+  const normalized = parseSaveRecord(record);
+  if (!normalized) throw new SaveError('invalidState', 'saves.invalidRecord');
+  return JSON.stringify(normalized);
 }
 
 /** Разобрать экспортированный JSON; `null` — битый JSON или невалидная запись. Ничего не пишет. */

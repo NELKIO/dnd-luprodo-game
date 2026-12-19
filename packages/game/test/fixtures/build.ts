@@ -15,7 +15,7 @@
 import { trialCourtyard } from '@luprodo/content/packs/campaign-stage0/maps/trialCourtyard';
 import type { Command, EntityId, GameEvent, GameState, TargetSpec } from '@luprodo/rules';
 import { compileMap, createRng, DEFAULT_HOUSE_RULES } from '@luprodo/rules';
-import { levelUpTo } from '../../src/mock/common';
+import { levelUpTo } from '../../src/client/common';
 import { createMockContent } from '../../src/mock/content';
 import { Draft, endConcentration, type MockCtx, mustApply, removeStatus } from '../../src/mock/engine';
 import { addItem, spawnCreature } from '../../src/mock/world';

@@ -53,8 +53,9 @@ export function releaseGrapples(draft: GameState, content: ContentBundle, out: G
     for (const inst of [...c.statuses]) {
       if (inst.statusId !== GRAPPLED || !c.statuses.includes(inst)) continue;
       const g = draft.entities[inst.sourceId];
-      if (!g || g.id === c.id) continue;
+      if (g?.id === c.id) continue;
       const holds =
+        !!g &&
         g.life.state === 'alive' &&
         !activeStatusIds(g, content).has('incapacitated') &&
         creatureDistance(g, c) <= BASE_REACH + EPS;

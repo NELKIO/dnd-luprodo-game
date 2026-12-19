@@ -2,10 +2,10 @@ import { trialCourtyard } from '@luprodo/content/packs/campaign-stage0/maps/tria
 import type { Command } from '@luprodo/rules';
 import { compileMap, groundHeightAt, inArea, isGameState, queries } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
+import { createPresentationQueue } from '../src/client/presentation';
 import { createMockContent } from '../src/mock/content';
 import { FIXTURE_FILES, loadFixture } from '../src/mock/fixtures';
 import { createMockSession } from '../src/mock/mockSession';
-import { createPresentationQueue } from '../src/mock/presentation';
 import { CHECKPOINT_IDS, type PresentationSink, type RecordedFixture, type UiIntent } from '../src/types';
 import { buildFixture } from './fixtures/build';
 

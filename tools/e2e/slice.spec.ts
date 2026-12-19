@@ -187,3 +187,168 @@ test('URL: ui=0, seed, debug API и F9 без HUD, EN, «Назад» в мен�
   con.report(test.info());
   expect(con.errors).toEqual([]);
 });
+
+test('Живая сессия и тактический ИИ: передача хода врагу и возврат управления без зависаний', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/?cp=combat&seed=42');
+  await lpReady(page);
+  await expectCheckpoint(page, 'combat');
+
+  const initial = await page.evaluate(() => {
+    const lp = (window as unknown as { __luprodo: Lp }).__luprodo;
+    const st = lp.state();
+    const actorId = st.combat?.turn.actorId;
+    return {
+      mock: lp.session.debug.mock,
+      mode: st.mode,
+      seq: st.seq,
+      actorId,
+      controller: actorId ? st.entities[actorId]?.controller : undefined,
+      turnKey: st.combat ? `${st.combat.round}:${st.combat.index}:${actorId}` : undefined,
+    };
+  });
+  expect(initial.mock).toBe(false);
+  expect(initial.mode).toBe('combat');
+  expect(initial.actorId).toBeTruthy();
+  expect(initial.controller).not.toBe('ai');
+
+  // Подписываемся на обновления сессии, чтобы зафиксировать ход(ы) ИИ даже если они пройдут быстрее опроса.
+  await page.evaluate(() => {
+    const w = window as unknown as {
+      __luprodo: Lp;
+      __e2eAiTracker?: { aiTurns: string[]; unsub(): void };
+    };
+    w.__e2eAiTracker?.unsub();
+    const aiTurns: string[] = [];
+    const record = () => {
+      const st = w.__luprodo.state();
+      if (st.mode !== 'combat' || !st.combat) return;
+      const id = st.combat.turn.actorId;
+      const key = `${st.combat.round}:${st.combat.index}:${id}`;
+      if (st.entities[id]?.controller === 'ai' && aiTurns[aiTurns.length - 1] !== key) aiTurns.push(key);
+    };
+    record();
+    const unsub = w.__luprodo.session.subscribe(record);
+    w.__e2eAiTracker = { aiTurns, unsub };
+  });
+
+  try {
+    const getSnapshot = () =>
+      page.evaluate(() => {
+        const w = window as unknown as { __luprodo: Lp; __e2eAiTracker?: { aiTurns: string[] } };
+        const st = w.__luprodo.state();
+        const actorId = st.combat?.turn.actorId;
+        const pendingWho = st.pendingReaction?.who;
+        return {
+          mode: st.mode,
+          seq: st.seq,
+          actorId,
+          controller: actorId ? st.entities[actorId]?.controller : undefined,
+          pendingReactionForPlayer: !!pendingWho && st.entities[pendingWho]?.controller !== 'ai',
+          turnKey: st.combat ? `${st.combat.round}:${st.combat.index}:${actorId}` : undefined,
+          aiTurns: w.__e2eAiTracker?.aiTurns ?? [],
+        };
+      });
+
+    // Завершаем ход(ы) партии, пока очередь не дойдёт до врага под управлением ИИ.
+    for (let i = 0; i < 6; i++) {
+      const snap = await getSnapshot();
+      if (snap.mode !== 'combat' || snap.aiTurns.length > 0) break;
+      const endBtn = page.locator('.lp-endturn.is-ready');
+      await expect(endBtn).toBeVisible();
+      await expect(endBtn).toBeEnabled();
+      await endBtn.click();
+      await expect
+        .poll(
+          async () => {
+            const next = await getSnapshot();
+            return next.mode !== 'combat' || next.aiTurns.length > 0 || next.turnKey !== snap.turnKey;
+          },
+          { timeout: 15_000 },
+        )
+        .toBe(true);
+    }
+
+    const duringOrAfterAi = await getSnapshot();
+    expect(duringOrAfterAi.aiTurns.length, 'должен выполниться хотя бы один ход ИИ').toBeGreaterThan(0);
+
+    // Ждём завершения всех подряд идущих ходов ИИ (и отклоняем всплывшую реакцию игрока, если она случится).
+    const deadline = Date.now() + 45_000;
+    while (Date.now() < deadline) {
+      const snap = await getSnapshot();
+      if (snap.mode !== 'combat' || (snap.controller !== 'ai' && !snap.pendingReactionForPlayer)) break;
+      if (snap.pendingReactionForPlayer) {
+        const declineBtn = page.locator('.lp-reaction__actions .lp-btn--ghost');
+        if (await declineBtn.isVisible()) await declineBtn.click();
+      }
+      await page.waitForTimeout(200);
+    }
+
+    const final = await getSnapshot();
+    expect(final.mode !== 'combat' || final.controller !== 'ai', 'ход должен вернуться партии или завершить бой').toBe(
+      true,
+    );
+    expect(final.seq).toBeGreaterThan(initial.seq);
+    await lpReady(page);
+  } finally {
+    await page.evaluate(() => {
+      const w = window as unknown as { __e2eAiTracker?: { unsub(): void } };
+      w.__e2eAiTracker?.unsub();
+      delete w.__e2eAiTracker;
+    });
+  }
+
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('QuickSave (F5) → «Продолжить» в главном меню → восстановление состояния боя', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/?cp=combat&seed=42');
+  await lpReady(page);
+  await expectCheckpoint(page, 'combat');
+
+  const before = await page.evaluate(() => {
+    const lp = (window as unknown as { __luprodo: Lp }).__luprodo;
+    const st = lp.state();
+    return {
+      mock: lp.session.debug.mock,
+      mode: st.mode,
+      seq: st.seq,
+      round: st.combat?.round,
+      actorId: st.combat?.turn.actorId,
+      preset: lp.preset,
+    };
+  });
+  expect(before.mock).toBe(false);
+  expect(before.mode).toBe('combat');
+
+  await page.keyboard.press('F5');
+  await expect(page.locator('[data-save-toast]')).toBeVisible();
+  await expect(page.locator('[data-save-toast]')).toHaveText('Игра сохранена');
+
+  await page.goto('/');
+  const continueBtn = page.locator('[data-menu-continue]');
+  await expect(continueBtn).toBeEnabled();
+  await expect(page.locator('#hub-saves')).toHaveText(/Бой · раунд \d+ · \d{2}:\d{2}/);
+
+  await continueBtn.click();
+  await lpReady(page);
+
+  const after = await page.evaluate(() => {
+    const lp = (window as unknown as { __luprodo: Lp }).__luprodo;
+    const st = lp.state();
+    return {
+      mock: lp.session.debug.mock,
+      mode: st.mode,
+      seq: st.seq,
+      round: st.combat?.round,
+      actorId: st.combat?.turn.actorId,
+      preset: lp.preset,
+    };
+  });
+  expect(after).toEqual(before);
+
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});

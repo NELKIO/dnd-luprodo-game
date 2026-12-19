@@ -237,6 +237,8 @@
   "ui.menu.quit": "Выход",
   "ui.menu.pause": "Пауза",
   "ui.menu.resume": "Вернуться в игру",
+  "ui.menu.quickSave": "Быстрое сохранение",
+  "ui.menu.quickLoad": "Загрузить сохранение",
   "ui.menu.nextSkin": "Сменить атмосферу",
   "ui.menu.mainMenu": "Главное меню",
   "ui.menu.tagline": "Колокол над Нижним двором молчит. Посмотрим, промолчит ли сталь.",

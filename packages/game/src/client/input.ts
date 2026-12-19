@@ -1,9 +1,10 @@
 /**
- * Контроллер ввода MockSession (контракты §5.2): режимы выбор/движение/таргетинг/диалог, оверлей, курсор,
+ * Контроллер ввода (контракты §5.2): режимы выбор/движение/таргетинг/диалог, оверлей, курсор,
  * горячие клавиши. Скин передаёт сырые события (`pick = renderer.pick(x, y)`), UI — клики по хотбару и портретам.
  */
 import type { Command, CommandResult, EntityId, GameEvent, GameState, Reason } from '@luprodo/rules';
-import { evaluateValue } from '@luprodo/rules';
+import { effectiveAction, targetCount } from '@luprodo/rules';
+import type { Adapter, Context } from '../rulesAdapter';
 import type {
   ActionChoice,
   CursorKind,
@@ -19,12 +20,11 @@ import type {
   RecordedFixture,
   UiIntent,
 } from '../types';
-import { actionReasons, type MockCtx } from './engine';
 import { type Analysis, analyze } from './intent';
 
 export interface InputDeps {
   getState(): GameState;
-  ctx: MockCtx;
+  ctx: Context & { adapter: Adapter };
   send(cmd: Command): CommandResult;
   hotbar(actor: EntityId): HotbarVM;
 }
@@ -92,7 +92,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     const highlights = [...analysis.highlights];
     if (showInteractables) {
       for (const p of deps.ctx.map.def.props)
-        if (p.interact?.length && !highlights.some((h) => h.prop === p.id))
+        if (p.interact?.length && !s.props[p.id]?.destroyed && !highlights.some((h) => h.prop === p.id))
           highlights.push({ prop: p.id, kind: 'interactable' });
     }
     overlay = {
@@ -133,20 +133,8 @@ export function createInputController(deps: InputDeps): InputImpl {
 
   const neededTargets = (choice: ActionChoice): number => {
     const def = deps.ctx.content.actions[choice.action];
-    const t = def?.targeting;
-    if (!def || t?.type !== 'creature') return 1;
-    const s = S();
-    const actor = currentActor() ?? '';
-    let n =
-      t.count === undefined
-        ? 1
-        : evaluateValue(t.count, { state: s, content: deps.ctx.content, roles: { self: actor } });
-    const spell = def.spell;
-    const extra = spell?.upcast?.perSlotAbove.targets;
-    if (spell && typeof extra === 'number' && choice.slotLevel && choice.slotLevel > spell.level) {
-      n += extra * (choice.slotLevel - spell.level);
-    }
-    return Math.max(1, n);
+    const c = S().entities[currentActor() ?? ''];
+    return def && c ? targetCount(S(), effectiveAction(def, choice, c), c.id, deps.ctx.content) : 1;
   };
 
   const ctl: InputImpl = {
@@ -264,9 +252,11 @@ export function createInputController(deps: InputDeps): InputImpl {
       const actor = actorId ?? currentActor();
       const def = deps.ctx.content.actions[choice.action];
       if (!actor || !def || mode.kind === 'dialogue') return;
-      const reasons = actionReasons(s, actor, def.id, deps.ctx.content, choice.slotLevel);
+      const reasons = deps.ctx.adapter.actionReasons(s, actor, def.id, deps.ctx.content, choice);
       if (reasons.length > 0) return reject('useAction', reasons);
-      const t = def.targeting;
+      const c = s.entities[actor];
+      if (!c) return;
+      const t = effectiveAction(def, choice, c).targeting;
       if (t.type === 'self' || (t.type === 'area' && t.origin === 'self' && t.shape === 'emanation')) {
         run([
           {
@@ -353,7 +343,13 @@ export function createInputController(deps: InputDeps): InputImpl {
     reset(init) {
       const s = S();
       held = [];
-      selection = [...(init?.selection ?? [s.party.leader])];
+      selection = [
+        ...(init?.selection ?? [
+          s.combat?.turn.actorId && s.party.members.includes(s.combat.turn.actorId)
+            ? s.combat.turn.actorId
+            : s.party.leader,
+        ]),
+      ];
       hover = init?.hover ? structuredClone(init.hover) : undefined;
       showInteractables = false;
       mode = SELECT;

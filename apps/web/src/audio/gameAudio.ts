@@ -99,31 +99,6 @@ export function soundForReaction(reaction: string): SfxKind {
 const outcomeSound = (outcome: string): SfxKind =>
   outcome === 'success' || outcome === 'critSuccess' ? 'checkSuccess' : 'checkFail';
 
-/**
- * Совместимость с названиями событий из брифа/старых записей, которых нет в `GameEventBody`
- * (`attack` → `roll{kind:'attack'}`, `checkRolled` → `roll{kind:'check'}`, `reactionApplied` → `reactionUsed`).
- */
-function legacySounds(e: { t: string } & Record<string, unknown>): SfxKind[] {
-  switch (e.t) {
-    case 'attack': {
-      const hit = e.hit ?? e.success;
-      return hit === false ? ['swing', 'miss'] : ['swing'];
-    }
-    case 'checkRolled': {
-      const roll = e.roll as { outcome?: unknown } | undefined;
-      const outcome =
-        typeof roll?.outcome === 'string' ? roll.outcome : typeof e.outcome === 'string' ? e.outcome : null;
-      if (outcome) return ['diceRoll', outcomeSound(outcome)];
-      if (typeof e.success === 'boolean') return ['diceRoll', e.success ? 'checkSuccess' : 'checkFail'];
-      return ['diceRoll'];
-    }
-    case 'reactionApplied':
-      return [typeof e.reaction === 'string' ? soundForReaction(e.reaction) : 'shield'];
-    default:
-      return [];
-  }
-}
-
 /** Звуки одного события (без лимитов). */
 export function soundsForEvent(e: GameEvent): SfxKind[] {
   switch (e.t) {
@@ -155,6 +130,24 @@ export function soundsForEvent(e: GameEvent): SfxKind[] {
       return [e.crit ? 'crit' : 'hit'];
     case 'healed':
       return e.amount > 0 ? ['heal'] : [];
+    case 'prop':
+      switch (e.fx) {
+        case 'explode':
+          return ['spellFire', 'hit'];
+        case 'break':
+          return ['hit'];
+        case 'open':
+        case 'unlock':
+          return ['uiClick'];
+        default:
+          return [];
+      }
+    case 'life':
+      return e.state === 'downed' || e.state === 'dead' ? ['defeat'] : [];
+    case 'levelUp':
+      return ['victory'];
+    case 'levelUpAvailable':
+      return ['checkSuccess'];
     case 'reactionUsed':
       return [soundForReaction(e.reaction)];
     case 'combatStarted':
@@ -162,8 +155,19 @@ export function soundsForEvent(e: GameEvent): SfxKind[] {
     case 'combatEnded':
       return [e.result === 'victory' ? 'victory' : e.result === 'defeat' ? 'defeat' : 'checkFail'];
     default:
-      return legacySounds(e as { t: string } & Record<string, unknown>);
+      return [];
   }
+}
+
+function hasFollowingDamage(events: readonly GameEvent[], fromIndex: number): boolean {
+  for (let i = fromIndex + 1; i < events.length; i++) {
+    const next = events[i];
+    if (!next) continue;
+    if (next.t === 'damage') return true;
+    if (next.t === 'actionDeclared') return false;
+    if (next.t === 'roll' && next.roll.kind === 'attack') return false;
+  }
+  return false;
 }
 
 /**
@@ -176,8 +180,13 @@ export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEve
   const maxPerKind = Math.max(1, opts.maxPerKind ?? DEFAULT_MAX_SAME_SOUND_PER_BATCH);
   const counts = new Map<SfxKind, number>();
   const out: SfxKind[] = [];
-  for (const e of events) {
-    for (const kind of soundsForEvent(e)) {
+  for (let i = 0; i < events.length; i++) {
+    const e = events[i] as GameEvent;
+    const kinds: readonly SfxKind[] =
+      e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess' && !hasFollowingDamage(events, i)
+        ? ['crit']
+        : soundsForEvent(e);
+    for (const kind of kinds) {
       const n = counts.get(kind) ?? 0;
       if (n >= Math.min(maxPerKind, PER_KIND_CAP[kind] ?? maxPerKind)) continue;
       counts.set(kind, n + 1);
@@ -270,11 +279,16 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private bus: SynthBus | null = null;
   private ambient: AmbientHandle | null = null;
+  private readonly fadingAmbients = new Set<AmbientHandle>();
   private unavailable = false;
   private disposed = false;
   private suspendTimer: unknown = null;
   private unlocking: Promise<boolean> | null = null;
   private readonly lastPlayed = new Map<SfxKind, number>();
+  private readonly onStateChange = (): void => {
+    if (this.disposed) return;
+    this.syncAmbient();
+  };
 
   constructor(opts: GameAudioOptions = {}) {
     this.createContext = opts.createContext ?? defaultContextFactory;
@@ -336,12 +350,13 @@ export class GameAudio {
         return Promise.resolve(false);
       }
       this.applyVolumes(true);
+      ctx.onstatechange = this.onStateChange;
     }
     const ctx = this.ctx;
     const done = async (): Promise<boolean> => {
       // Возобновляем даже при mute: разрешение браузера выдаётся только в жесте пользователя;
       // `updateSuspension` усыпит контекст снова, если сейчас тишина.
-      if (ctx.state === 'suspended') {
+      if (ctx.state !== 'running' && ctx.state !== 'closed') {
         try {
           await ctx.resume();
         } catch {
@@ -350,7 +365,7 @@ export class GameAudio {
       }
       if (this.disposed) return false;
       const running = ctx.state === 'running';
-      this.syncAmbient();
+      if (running) this.syncAmbient();
       this.updateSuspension();
       return running;
     };
@@ -391,7 +406,8 @@ export class GameAudio {
     const bus = this.bus;
     if (!ctx || !bus || this.disposed || ctx.state !== 'running') return false;
     if (this.volumes.muted || this.volumes.master <= 0 || this.volumes.sfx <= 0) return false;
-    const at = ctx.currentTime + Math.max(0, delay);
+    const safeDelay = Number.isFinite(delay) ? Math.max(0, delay) : 0;
+    const at = ctx.currentTime + safeDelay;
     const last = this.lastPlayed.get(kind);
     if (last !== undefined && Math.abs(at - last) < this.minRepeatGap) return false;
     try {
@@ -469,15 +485,23 @@ export class GameAudio {
       this.suspendTimer = this.timers.setTimeout(() => {
         this.suspendTimer = null;
         if (this.disposed || !this.isSilent() || this.ctx?.state !== 'running') return;
-        this.ctx.suspend().catch(() => {});
+        const suspending = this.ctx;
+        suspending
+          .suspend()
+          .then(() => {
+            if (!this.disposed && this.ctx === suspending && !this.isSilent()) this.updateSuspension();
+          })
+          .catch(() => {});
       }, this.suspendDelayMs);
       return;
     }
     this.clearSuspendTimer();
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       ctx
         .resume()
-        .then(() => this.syncAmbient())
+        .then(() => {
+          if (!this.disposed && this.ctx === ctx && ctx.state === 'running') this.syncAmbient();
+        })
         .catch(() => {});
     }
   }
@@ -496,14 +520,26 @@ export class GameAudio {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus || this.disposed) return;
-    const want = this.wantsAmbient() && ctx.state !== 'closed' ? this.atmosphere : null;
+    const want = this.wantsAmbient() && ctx.state === 'running' ? this.atmosphere : null;
     if (this.ambient && this.ambient.atmosphere === want) return;
     // Кроссфейд: старая атмосфера затухает сама, новая плавно нарастает.
-    this.ambient?.stop();
+    const prev = this.ambient;
     this.ambient = null;
+    if (prev) {
+      if (ctx.state === 'closed') {
+        prev.stop(true);
+      } else {
+        this.fadingAmbients.add(prev);
+        prev.stop();
+      }
+    }
     if (!want) return;
+    let handle: AmbientHandle | null = null;
     try {
-      this.ambient = startAmbient(ctx, bus.music, want, this.timers, this.random);
+      handle = startAmbient(ctx, bus.music, want, this.timers, this.random, () => {
+        if (handle) this.fadingAmbients.delete(handle);
+      });
+      this.ambient = handle;
     } catch {
       this.ambient = null;
     }
@@ -513,22 +549,27 @@ export class GameAudio {
     this.clearSuspendTimer();
     this.ambient?.stop(true);
     this.ambient = null;
+    for (const h of [...this.fadingAmbients]) h.stop(true);
+    this.fadingAmbients.clear();
     this.bus?.disconnect();
     this.bus = null;
     const ctx = this.ctx;
     this.ctx = null;
     this.lastPlayed.clear();
-    if (ctx && ctx.state !== 'closed') ctx.close().catch(() => {});
+    if (ctx) {
+      if (ctx.onstatechange === this.onStateChange) ctx.onstatechange = null;
+      if (ctx.state !== 'closed') ctx.close().catch(() => {});
+    }
   }
 }
 
 /**
- * Разблокировать звук на первом жесте пользователя (`pointerdown` / `keydown` / `touchstart`).
+ * Разблокировать звук на первом жесте пользователя (`pointerdown` / `click` / `keydown` / `touchstart` / `touchend`).
  * Слушатели снимаются после успешного `unlock()`; возвращает функцию отписки.
  */
 export function attachUnlock(audio: GameAudio, target: EventTarget | undefined = globalThis.window): () => void {
   if (!target || typeof target.addEventListener !== 'function') return () => {};
-  const types = ['pointerdown', 'keydown', 'touchstart'] as const;
+  const types = ['pointerdown', 'click', 'keydown', 'touchstart', 'touchend'] as const;
   let attached = true;
   const detach = () => {
     if (!attached) return;

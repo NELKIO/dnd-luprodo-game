@@ -1,6 +1,6 @@
 /**
- * ViewModels MockSession (контракты §5.1): чистые функции от состояния сессии, истории событий, очереди подачи
- * и состояния ввода. UI только рисует их. A7 может взять реализацию как основу (ядро заменит `./engine`).
+ * ViewModels (контракты §5.1): чистые функции от состояния сессии, истории событий, очереди подачи
+ * и состояния ввода. UI только рисует их.
  */
 import type {
   Ability,
@@ -22,8 +22,23 @@ import type {
   StatusInstance,
   Targeting,
 } from '@luprodo/rules';
-import { ABILITIES, abilityMod, collectModifiers, queries, SKILL_ABILITY, toMeters } from '@luprodo/rules';
+import {
+  ABILITIES,
+  abilityMod,
+  actionsAllowed,
+  attacksPerAction,
+  collectModifiers,
+  effectiveAction,
+  evaluateCondition,
+  featuresOf,
+  hasLineOfSight,
+  queries,
+  reactionsOf,
+  SKILL_ABILITY,
+  toMeters,
+} from '@luprodo/rules';
 import { parseRichText, refName } from '../richText';
+import { type Adapter, attackOf, usableItems } from '../rulesAdapter';
 import type {
   CharacterSheetVM,
   ClassLineVM,
@@ -62,7 +77,6 @@ import {
   initiativeBonus,
   levelOf,
   levelUpTo,
-  meleeOrRanged,
   nameOf,
   nextLevelAt,
   propName as propNameOf,
@@ -70,10 +84,11 @@ import {
   successChance,
   toUi,
 } from './common';
-import { fullCasterSlots } from './content';
-import { actionRange, actionReasons, dcOf, spellSlotsOf } from './engine';
+
+const spellSlotsOf = (c: Creature) => c.resources.spellSlot?.byLevel ?? [];
 
 export interface VmDeps {
+  adapter: Adapter;
   state(): GameState;
   content: ContentBundle;
   map: CompiledMap;
@@ -151,7 +166,8 @@ function polarityOf(content: ContentBundle, statusId: string): StatusChipVM['pol
 }
 
 export function createViewModels(deps: VmDeps): ViewModels {
-  const { content } = deps;
+  const { content, adapter } = deps;
+  const { actionRange, actionReasons, dcOf } = adapter;
   const S = () => deps.state();
 
   // ─── Существа ──────────────────────────────────────────────────────────────
@@ -246,7 +262,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         kind: 'action',
         amount: 1,
         label: glossary('action'),
-        available: !mine || (turn?.actionUsed ?? 0) < 1,
+        available: !mine || (turn?.actionUsed ?? 0) < actionsAllowed(s, c.id, content),
       });
     else if (econ === 'bonus')
       out.push({ kind: 'bonus', amount: 1, label: glossary('bonusAction'), available: !mine || !turn?.bonusUsed });
@@ -269,7 +285,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
           amount: cost.amount,
           level,
           label: { key: 'ui.cost.spellSlot', params: { level } },
-          available: spellSlotsOf(c).some((n, i) => i + 1 >= level && n > 0),
+          available: (spellSlotsOf(c)[level - 1] ?? 0) >= cost.amount,
         });
       } else {
         const r = c.resources[cost.res];
@@ -316,8 +332,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     itemId?: string,
     uses?: { current: number; max: number },
   ): HotbarSlotVM => {
-    const reasons: Reason[] = actionReasons(s, c.id, def.id, content);
-    if (def.id === 'drinkPotion' && !itemId) reasons.push({ code: 'noItem' });
+    const reasons: Reason[] = actionReasons(s, c.id, def.id, content, { itemId });
     const mode = deps.input()?.mode;
     const t = def.targeting;
     const resUses = (def.costs ?? []).find((x) => x.res !== 'spellSlot');
@@ -357,9 +372,10 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const tabs: Record<HotbarTabId, HotbarSlotVM[]> = { common: [], class: [], spells: [], items: [] };
     if (!c) return { actorId, tabs: [], quick: [], endTurn: { visible: false, enabled: false, reasons: [] } };
     const byAction = new Map<string, HotbarSlotVM>();
-    for (const id of c.actions) {
+    const ids = adapter.actionIds(s, c, content);
+    for (const id of ids) {
       const def = content.actions[id];
-      if (!def || id === 'drinkPotion') continue;
+      if (!def || def.tags.includes('item')) continue;
       const slot = slotOf(s, c, def);
       byAction.set(id, slot);
       if (def.spell) tabs.spells.push(slot);
@@ -367,18 +383,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
       else tabs.class.push(slot);
     }
     // Предметы с действием (зелья): один слот на вид предмета, `uses` — сколько их в сумке.
-    const usable = new Map<string, string[]>();
-    for (const itemId of c.inventory) {
-      const def = content.items[s.items[itemId]?.defId ?? ''];
-      if (def?.use) usable.set(def.id, [...(usable.get(def.id) ?? []), itemId]);
-    }
-    for (const [defId, ids] of usable) {
-      const action = content.actions[content.items[defId]?.use?.action ?? ''];
+    for (const { action: actionId, ids } of usableItems(s, c, content)) {
+      const action = content.actions[actionId];
       const first = ids[0];
       if (action && first) tabs.items.push(slotOf(s, c, action, first, { current: ids.length, max: ids.length }));
     }
     // Клавиши 1–0: в порядке `Creature.actions` (у волшебника сначала заклинания), затем предметы.
-    const ordered = [...c.actions.map((id) => byAction.get(id)), ...tabs.items].filter((x): x is HotbarSlotVM => !!x);
+    const ordered = [...ids.map((id) => byAction.get(id)), ...tabs.items].filter((x): x is HotbarSlotVM => !!x);
     const quick = ordered.slice(0, HOTKEYS.length).map((x) => x.id);
     for (const slot of ordered) {
       const i = quick.indexOf(slot.id);
@@ -386,7 +397,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
     }
     const inCombat = s.mode === 'combat';
     const isTurn = s.combat?.turn.actorId === actorId;
-    const endReasons: Reason[] = !inCombat ? [{ code: 'notInCombat' }] : !isTurn ? [{ code: 'notYourTurn' }] : [];
+    const endReasons: Reason[] = s.pendingReaction
+      ? [{ code: 'reactionPending' }]
+      : !inCombat
+        ? [{ code: 'notInCombat' }]
+        : !isTurn
+          ? [{ code: 'notYourTurn' }]
+          : [];
     const order: HotbarTabId[] = ['common', 'class', 'spells', 'items'];
     return {
       actorId,
@@ -406,10 +423,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const isTurn = turn?.actorId === actorId;
     const speed = c ? queries.speed(s, actorId, content) : 0;
     const live = inCombat && isTurn && turn;
-    const caster = c?.classes.find((cl) => content.classes[cl.classId]?.spellcasting);
-    const maxByLevel = caster ? fullCasterSlots(caster.level) : [];
+    const maxByLevel = c ? adapter.slotMax(c, content) : [];
     const cur = c ? spellSlotsOf(c) : [];
-    const actionTotal = live ? Math.max(1, 1 - turn.actionUsed) : 1;
+    const actionTotal = live ? actionsAllowed(s, actorId, content) - Math.min(0, turn.actionUsed) : 1;
     return {
       actorId,
       inCombat,
@@ -418,7 +434,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       bonus: { left: live && turn.bonusUsed ? 0 : 1, total: 1 },
       reaction: { left: turn?.reactionUsed[actorId] ? 0 : 1, total: 1 },
       movement: { left: live ? turn.movementLeft : speed, max: speed },
-      ...(live ? { attacks: { left: turn.attacksLeft, max: 1 } } : {}),
+      ...(live ? { attacks: { left: turn.attacksLeft, max: attacksPerAction(s, actorId, content) } } : {}),
       spellSlots: maxByLevel.map((max, i) => ({ level: i + 1, current: cur[i] ?? 0, max })),
       pools: Object.entries(c?.resources ?? {})
         .filter(([id]) => id !== 'spellSlot' && content.resources[id]?.ui?.panel !== false)
@@ -603,7 +619,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
         case 'hazard':
           line(e, 'hazard', {
             key: `ui.log.hazard.${e.op}`,
-            params: { hazard: { key: `content.core-srd521.hazard.${e.hazard.hazard}.name` } },
+            params: {
+              hazard: {
+                key: content.hazards[e.hazard.hazard]?.name ?? `content.core-srd521.hazard.${e.hazard.hazard}.name`,
+              },
+            },
           });
           break;
         case 'prop':
@@ -625,7 +645,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
           break;
         case 'dialogue':
           if (e.op === 'checkResult') {
-            const ok = (e.payload as { success?: boolean } | undefined)?.success === true;
+            const p = e.payload as { success?: boolean; roll?: RollBreakdown } | undefined;
+            const ok = p?.success ?? (p?.roll?.outcome === 'success' || p?.roll?.outcome === 'critSuccess');
             line(e, 'dialogue', { key: ok ? 'ui.log.check.success' : 'ui.log.check.failure' });
           }
           break;
@@ -639,7 +660,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     return out;
   };
 
-  const propName = (propId: string): UiText => propNameOf(deps.map, propId);
+  const propName = (propId: string): UiText => propNameOf(deps.map, propId, content);
 
   // ─── Тултипы ───────────────────────────────────────────────────────────────
 
@@ -692,14 +713,16 @@ export function createViewModels(deps: VmDeps): ViewModels {
 
   const actionTooltip = (ref: Extract<TooltipRef, { kind: 'action' }>): TooltipVM | null => {
     const s = S();
-    const def = content.actions[ref.id];
-    if (!def) return null;
+    const base = content.actions[ref.id];
+    if (!base) return null;
     const c = ref.actor ? s.entities[ref.actor] : undefined;
+    const def = c ? effectiveAction(base, ref, c) : base;
+    const attack = c && attackOf(s, c, def, content);
     const facts = targetingFacts(s, c, def);
     const res = def.resolution;
     if (res.kind === 'attack') {
       const kind = res.attack;
-      const bonus = c ? queries.attackBonus(s, c.id, content, { kind }) : undefined;
+      const bonus = c ? queries.attackBonus(s, c.id, content, { kind, itemId: attack?.weapon.itemId }) : undefined;
       facts.push(
         fact('attack', [
           ruleLink('attackRoll'),
@@ -714,13 +737,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
           ...(dc !== undefined ? [{ t: 'text' as const, text: { key: 'ui.fact.dc', params: { dc } } }] : []),
         ]),
       );
-    } else if (def.id === 'multiattack' && c) {
-      const kind = meleeOrRanged(s, c, undefined, content);
+    } else if (attack && c) {
+      const { kind } = attack;
       facts.push(
         fact('attack', [
           ruleLink('attackRoll'),
           { t: 'value', value: queries.attackBonus(s, c.id, content, { kind }), signed: true },
-          { t: 'text', text: { key: 'ui.fact.times', params: { n: 2 } } },
+          { t: 'text', text: { key: 'ui.fact.times', params: { n: attack.count } } },
         ]),
       );
     }
@@ -769,7 +792,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         facts,
         body: body(def.description),
         costs: c ? costsOf(s, c, def, ref.slotLevel) : [],
-        reasons: c ? actionReasons(s, c.id, def.id, content, ref.slotLevel) : [],
+        reasons: c ? actionReasons(s, c.id, def.id, content, ref) : [],
         source: { source: def.source, license: def.license },
       },
       def.description,
@@ -1016,6 +1039,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
         const prop = deps.map.def.props.find((p) => p.id === ref.id);
         if (!prop) return null;
         const st = { ...prop.state, ...s.props[ref.id] };
+        const desc =
+          content.props?.[prop.kind]?.description ?? `${deps.map.def.name.split('.map.')[0]}.prop.${prop.kind}.desc`;
         const facts: TooltipFactVM[] = [];
         if (st.locked)
           facts.push(fact('lock', [{ t: 'text', text: { key: 'ui.fact.lockDc', params: { dc: prop.lockDc ?? 10 } } }]));
@@ -1025,11 +1050,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
             ref,
             title: propName(prop.id),
             facts,
-            body: body(`content.campaign-stage0.prop.${prop.kind}.desc`),
+            body: body(desc),
             costs: [],
             reasons: [],
           },
-          `content.campaign-stage0.prop.${prop.kind}.desc`,
+          desc,
         );
       }
       case 'rule':
@@ -1114,7 +1139,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
             },
           }
         : {}),
-      features: c.features
+      features: featuresOf(c, content)
         .map((f) => content.features[f])
         .filter((f): f is NonNullable<typeof f> => !!f && !f.hidden)
         .map((f) => ({ id: f.id, name: { key: f.name }, tooltip: { kind: 'feature' as const, id: f.id, actor: id } })),
@@ -1126,7 +1151,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       masteries,
       defenses,
       statuses: c.statuses.map((st) => chip(s, c, st)),
-      reactions: c.reactions.map((r) => ({
+      reactions: reactionsOf(s, c, content).map((r) => ({
         id: r,
         name: { key: content.reactions[r]?.name ?? r },
         policy: c.reactionPolicy[r] ?? content.reactions[r]?.prompt ?? 'ask',
@@ -1217,7 +1242,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       name: toUi(c.name),
       equipment,
       bag,
-      gold: Number(s.flags['party.gold'] ?? 0),
+      gold: s.party.gold !== undefined ? s.party.gold / 100 : Number(s.flags['party.gold'] ?? 0),
       weight: { carried: Math.round(weight * 10) / 10, capacity: queries.abilityScore(s, id, content, 'str') * 15 },
       ac: queries.ac(s, id, content),
       ...(box ? { container: box } : {}),
@@ -1258,24 +1283,43 @@ export function createViewModels(deps: VmDeps): ViewModels {
     }
     const options =
       node.kind === 'choice'
-        ? node.options.map((o) => {
-            const next = def.nodes[o.next];
-            let check: DialogueVM['options'][number]['check'];
-            if (next?.kind === 'check') {
-              const who = next.who === 'leader' ? s.party.leader : dlg.actor;
-              const dc = dcOf(s, who, next.dc, content);
-              const bonus = queries.checkBonus(s, who, content, next.ability, next.skill);
-              const mode = rollModeFor(s, who, content, 'check', next.ability);
-              check = {
-                ability: next.ability,
-                ...(next.skill ? { skill: next.skill as Skill } : {}),
-                dc,
-                bonus,
-                chance: successChance(bonus + diceBonusAvg(s, who, content, 'check'), dc, mode),
-              };
-            }
-            return { id: o.id, text: { key: o.text }, ...(check ? { check } : {}), enabled: true, reasons: [] };
-          })
+        ? node.options
+            .filter(
+              (o) =>
+                !o.if ||
+                evaluateCondition(
+                  o.if,
+                  {
+                    state: s,
+                    content,
+                    roles: { self: dlg.actor, target: dlg.npc },
+                    lineOfSight: (a, b) => {
+                      const x = s.entities[a],
+                        y = s.entities[b];
+                      return !!x && !!y && hasLineOfSight(deps.map, x.pos, y.pos);
+                    },
+                  },
+                  'fast',
+                ).ok,
+            )
+            .map((o) => {
+              const next = def.nodes[o.next];
+              let check: DialogueVM['options'][number]['check'];
+              if (next?.kind === 'check') {
+                const who = next.who === 'leader' ? s.party.leader : dlg.actor;
+                const dc = dcOf(s, who, next.dc, content);
+                const bonus = queries.checkBonus(s, who, content, next.ability, next.skill);
+                const mode = rollModeFor(s, who, content, 'check', next.ability);
+                check = {
+                  ability: next.ability,
+                  ...(next.skill ? { skill: next.skill as Skill } : {}),
+                  dc,
+                  bonus,
+                  chance: successChance(bonus + diceBonusAvg(s, who, content, 'check'), dc, mode),
+                };
+              }
+              return { id: o.id, text: { key: o.text }, ...(check ? { check } : {}), enabled: true, reasons: [] };
+            })
         : [];
     const speaker =
       node.kind === 'line'
@@ -1350,8 +1394,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
       .map((e) => itemVM(s, s.entities[e.who], e.itemId))
       .filter((x): x is ItemVM => !!x);
     const notes: UiText[] = [];
-    if (s.flags.ambushHint) notes.push({ key: 'ui.end.note.ambushHint' });
-    if (s.flags.banditsLeft) notes.push({ key: 'ui.end.note.banditsLeft' });
+    for (const [flag, value] of Object.entries(s.flags))
+      if (value && content.loc.en[`ui.end.note.${flag}`]) notes.push({ key: `ui.end.note.${flag}` });
     return {
       outcome,
       title: { key: `ui.end.${outcome}.title` },

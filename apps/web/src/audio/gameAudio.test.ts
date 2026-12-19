@@ -11,7 +11,7 @@ import {
   soundsForEvents,
   volumesFromSettings,
 } from './index';
-import { playSynthSfx, startAmbient } from './synth';
+import { playSynthSfx, rampParam, startAmbient } from './synth';
 
 // ───────────────────────────── фабрики событий ─────────────────────────────
 
@@ -137,6 +137,7 @@ class FakeAudioContext {
   resumeCalls = 0;
   suspendCalls = 0;
   closeCalls = 0;
+  onstatechange: ((ev: Event) => void) | null = null;
   constructor() {
     FakeAudioContext.instances.push(this);
   }
@@ -282,10 +283,54 @@ describe('soundsForEvents', () => {
     expect(soundForAction('dash')).toBeNull();
   });
 
-  it('accepts brief/legacy event names (attack, checkRolled, reactionApplied)', () => {
-    expect(soundsForEvents([ev({ t: 'attack', hit: false })])).toEqual(['swing', 'miss']);
-    expect(soundsForEvents([ev({ t: 'checkRolled', success: true })])).toEqual(['diceRoll', 'checkSuccess']);
-    expect(soundsForEvents([ev({ t: 'reactionApplied', reaction: 'parry' })])).toEqual(['shield']);
+  it('rejects non-contract legacy event names', () => {
+    expect(soundsForEvents([ev({ t: 'attack', hit: false })])).toEqual([]);
+    expect(soundsForEvents([ev({ t: 'checkRolled', success: true })])).toEqual([]);
+    expect(soundsForEvents([ev({ t: 'reactionApplied', reaction: 'parry' })])).toEqual([]);
+  });
+
+  it('maps prop, levelUp, life, and standalone crit attack rolls', () => {
+    expect(soundsForEvents([ev({ t: 'prop', prop: 'barrel', change: { destroyed: true }, fx: 'explode' })])).toEqual([
+      'spellFire',
+      'hit',
+    ]);
+    expect(soundsForEvents([ev({ t: 'prop', prop: 'crate', change: { destroyed: true }, fx: 'break' })])).toEqual([
+      'hit',
+    ]);
+    expect(soundsForEvents([ev({ t: 'prop', prop: 'door', change: { open: true }, fx: 'open' })])).toEqual(['uiClick']);
+    expect(soundsForEvents([ev({ t: 'prop', prop: 'chest', change: { locked: false }, fx: 'unlock' })])).toEqual([
+      'uiClick',
+    ]);
+    expect(soundsForEvents([ev({ t: 'prop', prop: 'lever', change: { active: true } })])).toEqual([]);
+
+    expect(soundsForEvents([ev({ t: 'levelUp', who: 'kairen', level: 2, hp: 8 })])).toEqual(['victory']);
+    expect(soundsForEvents([ev({ t: 'levelUpAvailable', who: 'kairen', level: 2 })])).toEqual(['checkSuccess']);
+
+    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'downed' })])).toEqual(['defeat']);
+    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'dead' })])).toEqual(['defeat']);
+    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'alive' })])).toEqual([]);
+    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'stable' })])).toEqual([]);
+
+    // Крит без последующего damage (например, крит по предмету) озвучивается из самого roll.
+    expect(
+      soundsForEvents([
+        declared('meleeAttack'),
+        roll('attack', 'critSuccess'),
+        ev({ t: 'prop', prop: 'crate', change: { destroyed: true }, fx: 'break' }),
+      ]),
+    ).toEqual(['swing', 'crit', 'hit']);
+    expect(soundsForEvents([roll('attack', 'critSuccess')])).toEqual(['crit']);
+    // При наличии damage дубля crit нет (даже если урон 0 / иммунитет).
+    expect(soundsForEvents([declared('meleeAttack'), roll('attack', 'critSuccess'), damage(0)])).toEqual(['swing']);
+    // Две атаки в одном пакете: первый крит без damage, вторая атака с damage.
+    expect(
+      soundsForEvents([
+        roll('attack', 'critSuccess'),
+        ev({ t: 'prop', prop: 'crate', change: { destroyed: true }, fx: 'break' }),
+        roll('attack', 'success'),
+        damage(5),
+      ]),
+    ).toEqual(['crit', 'hit', 'hit']);
   });
 
   it('limits spam per batch and keeps the most important sounds', () => {
@@ -491,5 +536,210 @@ describe('GameAudio with a mocked AudioContext', () => {
     target.dispatchEvent(new Event('pointerdown'));
     expect(FakeAudioContext.instances).toHaveLength(1);
     detach();
+  });
+
+  it('attachUnlock handles click and touchend for Safari/iOS', async () => {
+    for (const evName of ['click', 'touchend'] as const) {
+      const { audio } = makeAudio();
+      const target = new EventTarget();
+      const detach = attachUnlock(audio, target);
+      target.dispatchEvent(new Event(evName));
+      await vi.waitFor(() => expect(audio.state).toBe('running'));
+      detach();
+    }
+  });
+
+  it('never starts ambient or chimes while ctx.state !== running and syncs on onstatechange', async () => {
+    const t = manualTimers();
+    const ctx = new FakeAudioContext();
+    ctx.resume = () => {
+      ctx.resumeCalls++;
+      return Promise.resolve(); // остаётся suspended (автозапуск заблокирован)
+    };
+    const audio = new GameAudio({
+      createContext: () => asCtx(ctx),
+      timers: t.timers,
+      random: () => 0.5,
+      atmosphere: 'sakura',
+    });
+    await expect(audio.unlock()).resolves.toBe(false);
+    expect(audio.activeAtmosphere).toBeNull();
+    expect(ctx.started).toBe(0);
+    expect(t.pending.size).toBe(0);
+
+    // Попытка сменить атмосферу в interrupted тоже ничего не запускает.
+    ctx.state = 'interrupted' as AudioContextState;
+    audio.setAtmosphere('twilight');
+    expect(audio.activeAtmosphere).toBeNull();
+    expect(ctx.started).toBe(0);
+    expect(t.pending.size).toBe(0);
+
+    // Браузер сам переводит контекст в running → onstatechange запускает эмбиент.
+    ctx.state = 'running';
+    ctx.onstatechange?.(new Event('statechange'));
+    expect(audio.activeAtmosphere).toBe('twilight');
+    expect(ctx.started).toBeGreaterThan(0);
+    expect(t.pending.size).toBe(1);
+
+    // Входящее прерывание на iOS останавливает активный эмбиент.
+    ctx.state = 'interrupted' as AudioContextState;
+    ctx.onstatechange?.(new Event('statechange'));
+    expect(audio.activeAtmosphere).toBeNull();
+    // Повторное пробуждение перезапускает эмбиент.
+    ctx.state = 'running';
+    ctx.onstatechange?.(new Event('statechange'));
+    expect(audio.activeAtmosphere).toBe('twilight');
+    audio.dispose();
+    expect(t.pending.size).toBe(0);
+  });
+
+  it('resumes iOS interrupted contexts in unlock() and updateSuspension()', async () => {
+    const t = manualTimers();
+    const ctx = new FakeAudioContext();
+    ctx.state = 'interrupted' as AudioContextState;
+    const audio = new GameAudio({
+      createContext: () => asCtx(ctx),
+      timers: t.timers,
+      random: () => 0.5,
+      atmosphere: 'sakura',
+    });
+    await expect(audio.unlock()).resolves.toBe(true);
+    expect(ctx.resumeCalls).toBe(1);
+    expect(audio.state).toBe('running');
+    expect(audio.activeAtmosphere).toBe('sakura');
+
+    // После внешнего прерывания изменение громкости будит контекст и запускает эмбиент.
+    ctx.state = 'interrupted' as AudioContextState;
+    audio.setVolumes({ music: 0.7 });
+    await Promise.resolve();
+    expect(ctx.resumeCalls).toBe(2);
+    expect(audio.state).toBe('running');
+    expect(audio.activeAtmosphere).toBe('sakura');
+    audio.dispose();
+  });
+
+  it('dispose stops fading ambient handles and cancels all timers', async () => {
+    const { audio, ctx, t } = makeAudio({ atmosphere: 'sakura' });
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    const sakuraSources = c.sources.filter((s) => s.started);
+    audio.setAtmosphere('twilight');
+    const twilightSources = c.sources.filter((s) => s.started && !sakuraSources.includes(s));
+    expect(t.pending.size).toBeGreaterThanOrEqual(2); // fade-out timer + twilight chime timer
+
+    audio.dispose();
+    expect(t.pending.size).toBe(0);
+    expect([...sakuraSources, ...twilightSources].every((s) => s.stopped && s.disconnected)).toBe(true);
+  });
+
+  it('fixes mute to unmute race when suspend() resolves asynchronously', async () => {
+    const t = manualTimers();
+    const ctx = new FakeAudioContext();
+    let resolveSuspend!: () => void;
+    ctx.suspend = () => {
+      ctx.suspendCalls++;
+      return new Promise<void>((resolve) => {
+        resolveSuspend = () => {
+          ctx.state = 'suspended';
+          resolve();
+        };
+      });
+    };
+    const audio = new GameAudio({
+      createContext: () => asCtx(ctx),
+      timers: t.timers,
+      random: () => 0.5,
+      atmosphere: 'sakura',
+    });
+    await audio.unlock();
+    audio.setVolumes({ muted: true });
+    t.flush(1000);
+    expect(ctx.suspendCalls).toBe(1);
+    const resumesBefore = ctx.resumeCalls;
+
+    // Размучиваем, пока suspend() ещё в полёте.
+    audio.setVolumes({ muted: false });
+    resolveSuspend();
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(ctx.resumeCalls).toBe(resumesBefore + 1);
+    expect(ctx.state).toBe('running');
+    expect(audio.activeAtmosphere).toBe('sakura');
+    audio.dispose();
+  });
+
+  it('guards non-finite and negative delays in playSfx', async () => {
+    const { audio, ctx } = makeAudio();
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    c.currentTime = 2;
+    expect(audio.playSfx('hit', Number.NaN)).toBe(true);
+    expect(audio.playSfx('hit', -5)).toBe(false); // анти-спам не сломан NaN'ом
+    expect(audio.playSfx('miss', Number.POSITIVE_INFINITY)).toBe(true);
+    expect(audio.playSfx('miss', 0)).toBe(false);
+  });
+
+  it('skips ambient chimes if context closes before timer fires', () => {
+    const c = new FakeAudioContext();
+    c.state = 'running';
+    const t = manualTimers();
+    const dest = c.createGain();
+    startAmbient(asCtx(c), dest as unknown as AudioNode, 'sakura', t.timers, () => 0.5);
+    const before = c.started;
+    c.state = 'closed';
+    t.flush();
+    expect(c.started).toBe(before);
+    expect(t.pending.size).toBe(0);
+  });
+
+  it('cleans up created nodes if startAmbient throws during setup', () => {
+    const c = new FakeAudioContext();
+    c.state = 'running';
+    const origStart = FakeSource.prototype.start;
+    let call = 0;
+    FakeSource.prototype.start = function (this: FakeSource) {
+      call++;
+      if (call === 2) throw new Error('start boom');
+      return origStart.call(this);
+    };
+    try {
+      const dest = c.createGain();
+      expect(() => startAmbient(asCtx(c), dest as unknown as AudioNode, 'sakura', manualTimers().timers)).toThrow(
+        'start boom',
+      );
+      expect(c.sources[0]?.stopped).toBe(true);
+      expect(c.sources.every((s) => s.disconnected)).toBe(true);
+    } finally {
+      FakeSource.prototype.start = origStart;
+    }
+  });
+
+  it('prefers cancelAndHoldAtTime when available', () => {
+    const c = new FakeAudioContext();
+    c.state = 'running';
+    const holdSpy = vi.fn();
+    const cancelSpy = vi.fn();
+    const setSpy = vi.fn();
+    const param = {
+      value: 0.4,
+      cancelAndHoldAtTime: holdSpy,
+      cancelScheduledValues: cancelSpy,
+      setValueAtTime: setSpy,
+      setTargetAtTime: vi.fn(),
+    } as unknown as AudioParam;
+    rampParam(asCtx(c), param, 0.8, 0.1);
+    expect(holdSpy).toHaveBeenCalledWith(0);
+    expect(cancelSpy).not.toHaveBeenCalled();
+
+    const dest = c.createGain();
+    const h = startAmbient(asCtx(c), dest as unknown as AudioNode, 'sakura', manualTimers().timers);
+    const outHold = vi.fn();
+    const outCancel = vi.fn();
+    Object.assign(h.output.gain, { cancelAndHoldAtTime: outHold, cancelScheduledValues: outCancel });
+    h.stop();
+    expect(outHold).toHaveBeenCalledWith(0);
+    expect(outCancel).not.toHaveBeenCalled();
+    h.stop(true);
   });
 });

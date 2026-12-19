@@ -1,5 +1,5 @@
 /**
- * Общие вычисления для ViewModels и превью ввода MockSession: имена, опыт, кости урона, шансы.
+ * Общие вычисления для ViewModels и превью ввода: имена, опыт, кости урона, шансы.
  * Чистые функции от состояния и контента (RNG не трогают).
  */
 import type {
@@ -16,8 +16,40 @@ import type {
   ValueExpr,
 } from '@luprodo/rules';
 import { abilityMod, collectModifiers, evaluateValue, hasDice, parseDice, queries } from '@luprodo/rules';
+import { resourceDieEntry, tableEntry } from '@luprodo/rules/src/math/values';
+import { attackOf } from '../rulesAdapter';
 import type { UiText } from '../types';
-import { attackAbilityOf, attackKindOf, BODY_SLACK, dist, REACH_M, splitDice, weaponOf } from './engine';
+
+function splitDice(
+  state: GameState,
+  content: ContentBundle,
+  expr: ValueExpr,
+  v: { actor: string; target?: string; weaponDice?: string; attackAbility?: Ability; slotLevel?: number },
+) {
+  const ctx = {
+    state,
+    content,
+    roles: { self: v.actor, target: v.target },
+    attackAbility: v.attackAbility,
+    slotLevel: v.slotLevel,
+  };
+  const result = { dice: [] as string[], flat: 0 };
+  const add = (value: number | string) => {
+    if (typeof value === 'number') result.flat += value;
+    else result.dice.push(value.startsWith('d') ? `1${value}` : value);
+  };
+  function walk(e: ValueExpr) {
+    if (typeof e === 'number') add(e);
+    else if ('sum' in e) e.sum.forEach(walk);
+    else if ('weaponDamage' in e) add(v.weaponDice ?? 1);
+    else if ('dice' in e) add(e.dice);
+    else if ('resourceDie' in e) add(resourceDieEntry(e.resourceDie, ctx));
+    else if ('table' in e) add(tableEntry(e, ctx));
+    else add(evaluateValue(e, ctx));
+  }
+  walk(expr);
+  return result;
+}
 
 /** Опыт для уровней 1–20 (2024). */
 export const XP_FOR_LEVEL = [
@@ -51,10 +83,10 @@ export const actionName = (content: ContentBundle, id: string): UiText => ({
   key: content.actions[id]?.name ?? `content.unknown.action.${id}.name`,
 });
 
-/** Имя объекта карты: `content.campaign-stage0.prop.<kind>.name` (вид объекта, а не его id). */
-export function propName(map: CompiledMap, propId: string): UiText {
+export function propName(map: CompiledMap, propId: string, content: ContentBundle): UiText {
   const prop = map.def.props.find((p) => p.id === propId);
-  return { key: `content.campaign-stage0.prop.${prop?.kind ?? propId}.name` };
+  if (!prop) return { text: propId };
+  return { key: content.props?.[prop.kind]?.name ?? `${map.def.name.split('.map.')[0]}.prop.${prop.kind}.name` };
 }
 
 /** Предмет-ключ: локализованное имя по экземпляру. */
@@ -109,24 +141,23 @@ export function damageOf(
   slotLevel?: number,
 ): (DiceSummary & { type: DamageType }) | undefined {
   const a = s.entities[actorId];
-  const eff = damageEffectOf(def);
-  if (!a || !eff) return undefined;
-  const kind = attackKindOf(def) ?? (def.id === 'multiattack' ? meleeOrRanged(s, a, targetId, content) : 'meleeWeapon');
-  const w = weaponOf(s, a, kind, content)?.weapon;
+  if (!a) return;
+  const attack = attackOf(s, a, def, content, targetId);
+  const eff = damageEffectOf(def) ?? attack?.onHit.find((e) => e.e === 'damage');
+  if (!eff) return;
+  const w = attack?.weapon.def?.weapon;
   const type: DamageType = eff.type === 'weapon' ? (w?.damageType ?? 'bludgeoning') : eff.type;
-  const expr: ValueExpr =
-    def.id === 'multiattack' ? { sum: [{ weaponDamage: 'main' }, { abilityMod: 'attack' }] } : eff.amount;
-  const split = splitDice(s, content, expr, {
+  const split = splitDice(s, content, eff.amount, {
     actor: actorId,
     ...(targetId ? { target: targetId } : {}),
     ...(w ? { weaponDice: w.damage } : {}),
-    attackAbility: attackAbilityOf(s, a, kind, content),
+    attackAbility:
+      attack?.ability ??
+      (w?.range === 'ranged' || (w?.properties.includes('finesse') && a.abilities.dex > a.abilities.str)
+        ? 'dex'
+        : 'str'),
     ...(slotLevel ? { slotLevel } : {}),
   });
-  const upcast = def.spell?.upcast?.perSlotAbove.damageDice;
-  if (slotLevel && def.spell && typeof upcast === 'string' && slotLevel > def.spell.level) {
-    for (let i = def.spell.level; i < slotLevel; i++) split.dice.push(upcast);
-  }
   return { ...summarizeDice(split.dice, split.flat), type };
 }
 
@@ -144,18 +175,6 @@ export function healOf(
   const split = splitDice(s, content, eff.amount, { actor: actorId, ...(slotLevel ? { slotLevel } : {}) });
   if (def.spell && a.features.includes('discipleOfLife')) split.flat += 2 + (slotLevel ?? def.spell.level);
   return summarizeDice(split.dice, split.flat);
-}
-
-/** Мультиатака: рукопашная рядом с целью, иначе дальнобойная (если есть оружие). */
-export function meleeOrRanged(
-  s: GameState,
-  a: Creature,
-  targetId: EntityId | undefined,
-  content: ContentBundle,
-): 'meleeWeapon' | 'rangedWeapon' {
-  const t = targetId ? s.entities[targetId] : undefined;
-  const near = !t || dist(a.pos, t.pos) <= REACH_M + BODY_SLACK;
-  return near || !weaponOf(s, a, 'rangedWeapon', content) ? 'meleeWeapon' : 'rangedWeapon';
 }
 
 // ─── Шансы ───────────────────────────────────────────────────────────────────

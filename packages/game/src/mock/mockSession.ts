@@ -8,14 +8,25 @@
  */
 import type { CompiledMap, GameEvent, GameState, MapDef } from '@luprodo/rules';
 import { compileMap } from '@luprodo/rules';
+import { createInputController } from '../client/input';
+import { createLivePositions } from '../client/live';
+import { createPresentationQueue } from '../client/presentation';
+import { createViewModels } from '../client/vm';
+import type { Adapter } from '../rulesAdapter';
 import type { CheckpointId, GameSession, PresentationSink, RecordedFixture } from '../types';
-import { createMockContent } from './content';
+import { createMockContent, fullCasterSlots } from './content';
+import * as engine from './engine';
 import { applyMockCommand } from './engine';
 import { loadFixture } from './fixtures';
-import { createInputController } from './input';
-import { createLivePositions } from './live';
-import { createPresentationQueue } from './presentation';
-import { createViewModels } from './vm';
+
+const adapter: Adapter = {
+  ...engine,
+  actionIds: (_, c) => c.actions,
+  slotMax: (c, content) =>
+    fullCasterSlots(c.classes.find((cl) => content.classes[cl.classId]?.spellcasting)?.level ?? 0),
+  actionReasons: (s, id, a, b, o) => engine.actionReasons(s, id, a, b, o?.slotLevel),
+  planPath: (s, id, dest, ctx) => engine.planPath(s, id, dest, ctx.map),
+};
 
 export interface MockSessionOptions {
   /** Часы сессии, мс (живые позиции); тесты передают фейковые. */
@@ -86,7 +97,7 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
   // Ввод и VM ссылаются друг на друга и на сессию только из замыканий, вызываемых после сборки.
   const input = createInputController({
     getState: () => state,
-    ctx: { content, map },
+    ctx: { content, map, adapter },
     send: (cmd) => session.send(cmd),
     hotbar: (id) => vm.hotbar(id),
   });
@@ -94,6 +105,7 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
     state: () => state,
     content,
     map,
+    adapter,
     history: () => history,
     presentation,
     input: () => input.snapshot(),

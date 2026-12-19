@@ -1,9 +1,10 @@
 import shots from 'virtual:luprodo-hub-shots';
 import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
-import { Glyph } from '@luprodo/ui';
+import { Glyph, type Translate } from '@luprodo/ui';
 import { useEffect, useRef, useState } from 'react';
 import { Credits } from './Credits';
 import { hubT } from './i18n/hubT';
+import { defaultSaveStorage, latestSave, type SaveRecord } from './saves';
 import { type AtmospherePreset, DEFAULT_PRESET, DEFAULT_SKIN, type Lang, PRESETS } from './url';
 import './hub.css';
 
@@ -13,6 +14,19 @@ export interface HubProps {
   onLang(lang: Lang): void;
   onCredits(open: boolean): void;
   onPlay(preset: AtmospherePreset, cp: CheckpointId): void;
+  onContinue(record: SaveRecord): void;
+}
+
+function formatSaveMeta(save: SaveRecord, lang: Lang, t: Translate): string {
+  const time = new Date(save.savedAt).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'en-GB', {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  const mode = t(`ui.hub.mode.${save.mode}`);
+  if (save.mode === 'combat' && save.round !== undefined) {
+    return t('ui.hub.saveMetaCombat', { mode, round: save.round, time });
+  }
+  return t('ui.hub.saveMeta', { mode, time });
 }
 
 function preview(preset: AtmospherePreset) {
@@ -20,12 +34,24 @@ function preview(preset: AtmospherePreset) {
   return shots.includes(shot) ? `/hub/${shot}.jpg` : '/assets/art/panels/panel-prologue-01.webp';
 }
 
-export function Hub({ lang, credits, onLang, onCredits, onPlay }: HubProps) {
+export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue }: HubProps) {
   const t = hubT(lang);
   const [cp, setCp] = useState<CheckpointId>('start');
   const [preset, setPreset] = useState<AtmospherePreset>(DEFAULT_PRESET);
+  const [save, setSave] = useState<SaveRecord | null>(() => latestSave(defaultSaveStorage()));
   const creditsBtn = useRef<HTMLButtonElement>(null);
   const wasCredits = useRef(credits);
+
+  useEffect(() => {
+    const refresh = () => setSave(latestSave(defaultSaveStorage()));
+    refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -73,10 +99,21 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay }: HubProps) {
               <button type="button" className="hub-btn hub-new" onClick={() => onPlay(preset, cp)} data-menu-new>
                 <Glyph name="book" /> {t('ui.hub.new')}
               </button>
-              <button type="button" className="hub-btn" data-menu-continue disabled aria-describedby="hub-saves">
-                <Glyph name="lock" /> {t('ui.hub.continue')}
+              <button
+                type="button"
+                className="hub-btn"
+                data-menu-continue
+                disabled={!save}
+                aria-describedby="hub-saves"
+                onClick={() => {
+                  if (save) onContinue(save);
+                }}
+              >
+                <Glyph name={save ? 'book' : 'lock'} /> {t('ui.hub.continue')}
               </button>
-              <small id="hub-saves">{t('ui.hub.saves')}</small>
+              <small id="hub-saves" data-has-save={save ? '1' : '0'}>
+                {save ? formatSaveMeta(save, lang, t) : t('ui.hub.saves')}
+              </small>
               <button type="button" className="hub-btn" onClick={() => onPlay(preset, 'combat')} data-menu-battle>
                 <Glyph name="sword" /> {t('ui.hub.battle')}
               </button>

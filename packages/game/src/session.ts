@@ -1,0 +1,402 @@
+/**
+ * Живая игровая сессия (`createSession`, A7): связывает `@luprodo/content`, `@luprodo/rules`,
+ * локальный транспорт, `rulesAdapter`, контроллер ввода, ViewModels, живые позиции, очередь подачи
+ * и асинхронный драйвер тактического ИИ.
+ */
+import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
+import type { Command, CompiledMap, ContentBundle, GameEvent, GameState, HouseRules, MapDef } from '@luprodo/rules';
+import { compileMap, isGameState, mapView } from '@luprodo/rules';
+import { chooseAiCommand, chooseAiReaction } from './ai/brain';
+import { createInputController } from './client/input';
+import { createLivePositions } from './client/live';
+import { createPresentationQueue } from './client/presentation';
+import { createViewModels } from './client/vm';
+import { rulesAdapter } from './rulesAdapter';
+import { type BuiltCheckpoint, buildCheckpoint } from './scenario/checkpoints';
+import { createLocalTransport } from './transport/local';
+import type { CheckpointId, CheckpointUi, GameSession, PresentationSink } from './types';
+
+export interface CreateSessionOptions {
+  seed?: string;
+  scenarioId?: string;
+  checkpoint?: CheckpointId;
+  houseRules?: Partial<HouseRules>;
+  saveState?: GameState;
+  locale?: 'ru' | 'en';
+  packs?: readonly string[];
+  autoAi?: boolean;
+  clock?: () => number;
+  presenter?: PresentationSink;
+}
+
+export type LiveGameSession = GameSession & {
+  dispose(): void;
+  script(cp: CheckpointId): readonly { cmd: Command }[] | null;
+};
+
+const bundleCache = new Map<string, ContentBundle>();
+function cachedBundle(packs: readonly string[]): ContentBundle {
+  const key = packs.join(',');
+  let b = bundleCache.get(key);
+  if (!b) {
+    b = loadBundle(packs);
+    bundleCache.set(key, b);
+  }
+  return b;
+}
+
+const compiledMaps = new WeakMap<MapDef, CompiledMap>();
+function cachedMap(def: MapDef): CompiledMap {
+  let m = compiledMaps.get(def);
+  if (!m) {
+    m = compileMap(def);
+    compiledMaps.set(def, m);
+  }
+  return m;
+}
+
+const MAX_BIAS_DEPTH = 32;
+
+function stripStateBias(value: unknown, seen = new WeakSet<object>(), depth = 0): void {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return;
+  if (depth > MAX_BIAS_DEPTH || seen.has(value)) return;
+  seen.add(value);
+  const rec = value as Record<string, unknown>;
+  if (rec.rng && typeof rec.rng === 'object' && !Array.isArray(rec.rng)) {
+    delete (rec.rng as Record<string, unknown>).bias;
+  }
+  const pending = rec.pendingReaction;
+  if (pending && typeof pending === 'object' && !Array.isArray(pending)) {
+    const resume = (pending as Record<string, unknown>).resume;
+    if (resume && typeof resume === 'object' && !Array.isArray(resume)) {
+      stripStateBias((resume as Record<string, unknown>).snapshot, seen, depth + 1);
+    }
+  }
+}
+
+function sanitizeLoadedState(raw: GameState): GameState {
+  if (!raw || typeof raw !== 'object') throw new Error('game.invalidState');
+  const next = structuredClone(raw);
+  stripStateBias(next);
+  if (!isGameState(next)) throw new Error('game.invalidState');
+  return next;
+}
+
+const MAX_AI_COMMANDS_PER_TURN = 12;
+
+export function createSession(opts: CreateSessionOptions = {}): LiveGameSession {
+  const packs = opts.packs ?? STAGE0_PACKS;
+  const content = cachedBundle(packs);
+  const scenarioId = opts.scenarioId ?? opts.saveState?.scenarioId ?? 'stage0-trial';
+  const scenario = content.scenarios[scenarioId];
+  const mapId = opts.saveState?.mapId ?? scenario?.mapId;
+  const mapDef = mapId ? content.maps[mapId] : undefined;
+  if (!mapDef) throw new Error(`game.unknownMap: ${mapId ?? 'none'}`);
+
+  const baseMap = cachedMap(mapDef);
+  const transport = createLocalTransport(content, baseMap);
+  const clock = opts.clock ?? (() => Date.now());
+  let autoAi = opts.autoAi !== false;
+  const houseRules = opts.houseRules ? { ...opts.houseRules } : undefined;
+
+  let seed = opts.saveState ? (opts.seed ?? opts.saveState.rng.seed) : (opts.seed ?? '42');
+  let checkpoint: CheckpointId | undefined;
+  let state: GameState;
+  let history: GameEvent[];
+  let currentUi: CheckpointUi | undefined;
+  let initialInput: BuiltCheckpoint['input'];
+
+  const build = (cp: CheckpointId): BuiltCheckpoint =>
+    buildCheckpoint(cp, {
+      seed,
+      content,
+      map: baseMap,
+      scenarioId,
+      ...(houseRules ? { houseRules } : {}),
+    });
+
+  if (opts.saveState) {
+    state = sanitizeLoadedState(opts.saveState);
+    history = [];
+    checkpoint = undefined;
+    currentUi = undefined;
+  } else {
+    const cp = opts.checkpoint ?? 'start';
+    const built = build(cp);
+    state = structuredClone(built.state);
+    history = structuredClone(built.log);
+    checkpoint = cp;
+    currentUi = built.ui ? structuredClone(built.ui) : undefined;
+    initialInput = built.input ? structuredClone(built.input) : undefined;
+  }
+
+  let epoch = 0;
+  let aiRunning = false;
+  let haltedOnError = false;
+  let disposed = false;
+
+  const stateFns = new Set<(s: GameState) => void>();
+  const eventFns = new Set<(ev: GameEvent[]) => void>();
+  const currentMap = (): CompiledMap => mapView(baseMap, state);
+
+  const presentation = createPresentationQueue(state.seq);
+  const live = createLivePositions({
+    getState: () => state,
+    get map() {
+      return currentMap();
+    },
+    clock,
+    onZone: (zoneId, actor) => {
+      session.send({ t: 'triggerZone', zoneId, actor });
+    },
+  });
+  presentation.subscribe((p) => {
+    if (p.phase === 'start') live.begin(p.events);
+  });
+
+  const inputCtx = {
+    content,
+    get map() {
+      return currentMap();
+    },
+    adapter: rulesAdapter,
+  };
+
+  const input = createInputController({
+    getState: () => state,
+    ctx: inputCtx,
+    send: (cmd) => session.send(cmd),
+    hotbar: (id) => vm.hotbar(id),
+  });
+
+  const vm = createViewModels({
+    state: () => state,
+    content,
+    get map() {
+      return currentMap();
+    },
+    adapter: rulesAdapter,
+    history: () => history,
+    presentation,
+    input: () => input.snapshot(),
+    hover: () => input.hoverInfo(),
+  });
+
+  function openWindows(): void {
+    const ui = currentUi;
+    if (ui?.inventory) {
+      input.emit(
+        {
+          t: 'toggleInventory',
+          actor: ui.inventory.owner,
+          ...(ui.inventory.container ? { container: ui.inventory.container } : {}),
+        },
+        { held: true },
+      );
+    }
+    if (ui?.sheet) input.emit({ t: 'toggleCharacterSheet', actor: ui.sheet }, { held: true });
+  }
+
+  function needsAiStep(): boolean {
+    if (state.mode !== 'combat') return false;
+    if (state.pendingReaction) {
+      return state.entities[state.pendingReaction.who]?.controller === 'ai';
+    }
+    const actorId = state.combat?.turn.actorId;
+    return !!actorId && state.entities[actorId]?.controller === 'ai';
+  }
+
+  async function runAiLoop(myEpoch: number): Promise<void> {
+    let lastTurnKey = '';
+    let cmdsThisTurn = 0;
+
+    while (!disposed && myEpoch === epoch && state.mode === 'combat') {
+      if (state.pendingReaction) {
+        const who = state.pendingReaction.who;
+        if (state.entities[who]?.controller !== 'ai') break;
+        await presentation.idle();
+        if (disposed || myEpoch !== epoch || !state.pendingReaction || state.pendingReaction.who !== who) break;
+        const cmd = chooseAiReaction(state, content, currentMap());
+        if (!cmd) {
+          if (myEpoch === epoch) haltedOnError = true;
+          break;
+        }
+        const res = session.send(cmd);
+        if (!res.ok) {
+          if (myEpoch === epoch) haltedOnError = true;
+          break;
+        }
+        continue;
+      }
+
+      const combat = state.combat;
+      const actorId = combat?.turn.actorId;
+      if (!combat || !actorId || state.entities[actorId]?.controller !== 'ai') break;
+
+      const turnKey = `${combat.round}:${combat.index}:${actorId}`;
+      if (turnKey !== lastTurnKey) {
+        lastTurnKey = turnKey;
+        cmdsThisTurn = 0;
+      }
+
+      await presentation.idle();
+      if (
+        disposed ||
+        myEpoch !== epoch ||
+        state.mode !== 'combat' ||
+        state.pendingReaction ||
+        state.combat?.turn.actorId !== actorId
+      ) {
+        continue;
+      }
+
+      let cmd: Command;
+      if (cmdsThisTurn >= MAX_AI_COMMANDS_PER_TURN) {
+        cmd = { t: 'endTurn', actor: actorId };
+      } else {
+        cmd = chooseAiCommand(state, actorId, content, currentMap());
+      }
+      cmdsThisTurn++;
+
+      const res = session.send(cmd);
+      if (!res.ok) {
+        const fallback = session.send({ t: 'endTurn', actor: actorId });
+        if (!fallback.ok) {
+          if (myEpoch === epoch) haltedOnError = true;
+          break;
+        }
+      }
+    }
+  }
+
+  function scheduleAi(): void {
+    if (!autoAi || disposed || aiRunning || haltedOnError || !needsAiStep()) return;
+    aiRunning = true;
+    const myEpoch = epoch;
+    void runAiLoop(myEpoch)
+      .catch((err) => {
+        if (myEpoch === epoch) haltedOnError = true;
+        console.error('game.aiLoopFailed', err);
+      })
+      .finally(() => {
+        if (myEpoch === epoch) aiRunning = false;
+        if (!disposed && myEpoch === epoch && !haltedOnError && needsAiStep()) scheduleAi();
+      });
+  }
+
+  function applyReset(
+    nextState: GameState,
+    nextLog: GameEvent[],
+    nextCp: CheckpointId | undefined,
+    nextUi: CheckpointUi | undefined,
+    nextInput: BuiltCheckpoint['input'],
+  ): void {
+    epoch++;
+    aiRunning = false;
+    haltedOnError = false;
+    checkpoint = nextCp;
+    state = nextState;
+    history = nextLog;
+    currentUi = nextUi;
+    presentation.reset(state.seq);
+    live.reset();
+    input.reset(nextInput);
+    for (const fn of [...stateFns]) fn(state);
+    openWindows();
+    scheduleAi();
+  }
+
+  const session: LiveGameSession = {
+    getState: () => state,
+    subscribe(fn) {
+      stateFns.add(fn);
+      return () => stateFns.delete(fn);
+    },
+    onEvents(fn) {
+      eventFns.add(fn);
+      return () => eventFns.delete(fn);
+    },
+    send(cmd) {
+      if (disposed) return { ok: false, reasons: [{ code: 'busy' }] };
+      const r = transport.apply(state, cmd);
+      if (!r.ok) return r;
+      haltedOnError = false;
+      state = r.state;
+      history.push(...r.events);
+      live.add(r.events);
+      if (cmd.t === 'stop') live.sync();
+      input.sync(r.events);
+      presentation.enqueue(r.events);
+      for (const fn of [...stateFns]) fn(state);
+      for (const fn of [...eventFns]) fn(r.events);
+      scheduleAi();
+      return r;
+    },
+    content,
+    get map() {
+      return currentMap();
+    },
+    vm,
+    input,
+    presentation,
+    live,
+    setAutoAi(enabled) {
+      autoAi = enabled;
+      if (!enabled) {
+        epoch++;
+        aiRunning = false;
+      } else {
+        scheduleAi();
+      }
+    },
+    dispose() {
+      disposed = true;
+      epoch++;
+      aiRunning = false;
+      presentation.attach(null);
+      presentation.flush();
+      live.reset();
+      stateFns.clear();
+      eventFns.clear();
+    },
+    script(cp) {
+      return build(cp).script ?? null;
+    },
+    debug: {
+      get seed() {
+        return seed;
+      },
+      get checkpoint() {
+        return checkpoint;
+      },
+      mock: false,
+      state: () => state,
+      jump(cp) {
+        if (disposed) return;
+        const built = build(cp);
+        applyReset(
+          structuredClone(built.state),
+          structuredClone(built.log),
+          cp,
+          built.ui ? structuredClone(built.ui) : undefined,
+          built.input ? structuredClone(built.input) : undefined,
+        );
+      },
+      load(next) {
+        if (disposed) return;
+        const clean = sanitizeLoadedState(next);
+        if (clean.mapId !== baseMap.def.id) throw new Error(`game.unknownMap: ${clean.mapId}`);
+        seed = clean.rng.seed;
+        applyReset(clean, [], undefined, undefined, undefined);
+      },
+      events: () => history,
+      ui: () => currentUi,
+    },
+  };
+
+  if (opts.presenter) presentation.attach(opts.presenter);
+  input.reset(initialInput);
+  openWindows();
+  scheduleAi();
+  return session;
+}

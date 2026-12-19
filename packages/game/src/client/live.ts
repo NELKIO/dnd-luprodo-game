@@ -160,7 +160,10 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
       }
     },
     reset() {
-      for (const id of [...tracks.keys()]) arrive(id);
+      tracks.clear();
+      const pending = [...waiters.values()].flat();
+      waiters.clear();
+      for (const fn of pending) fn();
     },
   };
   return live;

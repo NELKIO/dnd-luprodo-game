@@ -170,6 +170,29 @@ export function PauseMenu(_: SlotProps) {
         <Btn variant="primary" onClick={close} hotkey="Esc">
           {t('ui.menu.resume')}
         </Btn>
+        {hub.onQuickSave ? (
+          <Btn
+            onClick={() => {
+              close();
+              hub.onQuickSave?.();
+            }}
+            hotkey="F5"
+          >
+            {t('ui.menu.quickSave')}
+          </Btn>
+        ) : null}
+        {hub.onQuickLoad ? (
+          <Btn
+            disabled={hub.canQuickLoad === false}
+            onClick={() => {
+              close();
+              hub.onQuickLoad?.();
+            }}
+            hotkey="F8"
+          >
+            {t('ui.menu.quickLoad')}
+          </Btn>
+        ) : null}
         <Btn onClick={() => setWindows((w) => ({ ...w, settings: true }))}>{t('ui.menu.settings')}</Btn>
         {hub.onNextSkin ? (
           <Btn onClick={() => hub.onNextSkin?.()} hotkey="F9">
