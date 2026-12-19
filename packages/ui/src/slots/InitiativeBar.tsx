@@ -1,12 +1,12 @@
 /**
- * Полоса инициативы (`09_ui_ux.md` §1.4): только в бою; портреты в порядке ходов, текущий крупнее и со знаком
- * «Безмолвного колокола», союзники и враги различаются рамкой, сходившие приглушены, сцепленные ходы отряда
+ * Полоса инициативы (`09_ui_ux.md` §1.4): только в бою; портреты в порядке ходов, текущий крупнее и с золотой
+ * подсветкой активного хода, союзники и враги различаются рамкой, сходившие приглушены, сцепленные ходы отряда
  * объединены.
  */
 import type { InitiativeEntryVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
 import { PortraitImg } from '../components/Art';
-import { Bell } from '../components/Bits';
+import { TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
@@ -68,9 +68,7 @@ function InitEntry(props: { e: InitiativeEntryVM; index: number }) {
           {e.initiative}
         </span>
       </button>
-      {e.current ? (
-        <Bell key={`bell-${e.entityId}`} className="lp-init__bell" title={t('ui.hud.turnOf', { who: name })} />
-      ) : null}
+      {e.current ? <TurnBadge className="lp-init__turn" title={t('ui.hud.turnOf', { who: name })} /> : null}
       <span className="lp-init__name">{name}</span>
     </li>
   );

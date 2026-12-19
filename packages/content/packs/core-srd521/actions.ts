@@ -439,4 +439,22 @@ export const monsterActions: ActionDef[] = [
       ],
     },
   }),
+  A.action('direBite', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', amount: { sum: [{ dice: '1d10' }, { abilityMod: 'str' }] }, type: 'piercing' },
+        {
+          e: 'if',
+          cond: { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+          then: [KNOCK_PRONE],
+        },
+      ],
+    },
+  }),
 ];

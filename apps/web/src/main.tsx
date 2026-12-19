@@ -1,4 +1,5 @@
 /** Между страницами — pushState, настройки меню и игры — replaceState. */
+import type { BattleConfig } from '@luprodo/game';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import type { RoutePatch } from './GameHost';
@@ -8,16 +9,23 @@ import { DEFAULT_SKIN, parseRoute, type Route, routeSearch } from './url';
 
 const UiGallery = lazy(() => import('./gallery/UiGallery').then((m) => ({ default: m.UiGallery })));
 const GameHost = lazy(() => import('./GameHost').then((m) => ({ default: m.GameHost })));
+const CharacterCreator = lazy(() =>
+  import('./creator/CharacterCreator').then((m) => ({ default: m.CharacterCreator })),
+);
+const BattleLobby = lazy(() => import('./battle/BattleLobby').then((m) => ({ default: m.BattleLobby })));
 
 function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.search));
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
+  const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(undefined);
+  const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
   const current = useRef(route);
   current.current = route;
 
   useEffect(() => {
     const onPop = () => {
       setInitialSave(undefined);
+      setBattleConfig(undefined);
       setRoute(parseRoute(window.location.search));
     };
     window.addEventListener('popstate', onPop);
@@ -31,6 +39,7 @@ function App() {
     current.current = next;
     setRoute(next);
   }, []);
+
   const patchGame = useCallback(
     (patch: RoutePatch) => {
       const r = current.current;
@@ -38,16 +47,34 @@ function App() {
     },
     [go],
   );
+
   const toHub = useCallback(() => {
     const r = current.current;
     setInitialSave(undefined);
+    setBattleConfig(undefined);
     go({ page: 'hub', lang: r.page === 'gallery' ? 'ru' : r.lang, credits: false });
   }, [go]);
+
+  const toCreator = useCallback(() => {
+    const r = current.current;
+    setInitialSave(undefined);
+    setBattleConfig(undefined);
+    go({ page: 'creator', lang: r.page === 'gallery' ? 'ru' : r.lang });
+  }, [go]);
+
+  const toBattle = useCallback(() => {
+    const r = current.current;
+    setInitialSave(undefined);
+    setBattleConfig(undefined);
+    go({ page: 'battle', lang: r.page === 'gallery' ? 'ru' : r.lang });
+  }, [go]);
+
   const onContinue = useCallback(
     (record: SaveRecord) => {
       const r = current.current;
       const lang = r.page === 'gallery' ? 'ru' : r.lang;
       setInitialSave(record);
+      setBattleConfig(undefined);
       go({
         page: 'game',
         skin: DEFAULT_SKIN,
@@ -61,12 +88,72 @@ function App() {
     [go],
   );
 
+  const onStartBattle = useCallback(
+    (cfg: BattleConfig) => {
+      const r = current.current;
+      const lang = r.page === 'gallery' ? 'ru' : r.lang;
+      setInitialSave(undefined);
+      setBattleConfig(cfg);
+      setLastBattleConfig(cfg);
+      go({
+        page: 'game',
+        skin: DEFAULT_SKIN,
+        preset: cfg.preset,
+        cp: 'combat',
+        seed: cfg.seed,
+        lang,
+        ui: true,
+        dev: false,
+        sim: true,
+      });
+    },
+    [go],
+  );
+
+  const onExitGame = useCallback(() => {
+    const r = current.current;
+    setInitialSave(undefined);
+    setBattleConfig(undefined);
+    if (r.page === 'game' && r.sim) {
+      go({ page: 'battle', lang: r.lang });
+    } else {
+      go({ page: 'hub', lang: r.page === 'gallery' ? 'ru' : r.lang, credits: false });
+    }
+  }, [go]);
+
   if (route.page === 'gallery')
     return (
       <Suspense fallback={null}>
         <UiGallery />
       </Suspense>
     );
+
+  if (route.page === 'creator')
+    return (
+      <Suspense fallback={null}>
+        <CharacterCreator
+          lang={route.lang}
+          onBack={toHub}
+          onBattle={toBattle}
+          onLang={(lang) => go({ ...route, lang }, true)}
+        />
+      </Suspense>
+    );
+
+  if (route.page === 'battle')
+    return (
+      <Suspense fallback={null}>
+        <BattleLobby
+          lang={route.lang}
+          {...(lastBattleConfig ? { initialConfig: lastBattleConfig } : {})}
+          onBack={toHub}
+          onOpenCreator={toCreator}
+          onStart={onStartBattle}
+          onLang={(lang) => go({ ...route, lang }, true)}
+        />
+      </Suspense>
+    );
+
   if (route.page === 'hub')
     return (
       <Hub
@@ -76,14 +163,24 @@ function App() {
         onCredits={(credits) => go({ ...route, credits })}
         onPlay={(preset, cp) => {
           setInitialSave(undefined);
+          setBattleConfig(undefined);
           go({ page: 'game', skin: DEFAULT_SKIN, preset, cp, lang: route.lang, ui: true, dev: false });
         }}
         onContinue={onContinue}
+        onSimulator={toBattle}
+        onCreator={toCreator}
       />
     );
+
   return (
     <Suspense fallback={null}>
-      <GameHost route={route} {...(initialSave ? { initialSave } : {})} onRoute={patchGame} onExit={toHub} />
+      <GameHost
+        route={route}
+        {...(initialSave ? { initialSave } : {})}
+        {...(battleConfig ? { battleConfig } : {})}
+        onRoute={patchGame}
+        onExit={onExitGame}
+      />
     </Suspense>
   );
 }

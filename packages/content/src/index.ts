@@ -8,7 +8,18 @@
  * ```
  */
 
+export { academyHall } from '../packs/campaign-stage0/maps/academyHall';
+export { provincialRoad } from '../packs/campaign-stage0/maps/provincialRoad';
+export { throneHall } from '../packs/campaign-stage0/maps/throneHall';
 export { trialCourtyard } from '../packs/campaign-stage0/maps/trialCourtyard';
+export {
+  BATTLE_ARENAS,
+  BATTLE_ENEMIES,
+  BATTLE_HERO_PRESETS,
+  type BattleArenaMeta,
+  type BattleEnemyMeta,
+  type BattleHeroPresetMeta,
+} from './battleCatalog';
 export type { BundleMeta, ContentError, Locale } from './compiler/diagnostics';
 export { bundleMeta, contentPath, sectionOf } from './compiler/diagnostics';
 export { findTrademark, stopListPattern, TRADEMARK_STOP_LIST } from './compiler/lint';

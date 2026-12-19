@@ -7,7 +7,7 @@
  *   не открыто окно; на кнопках, вкладках, ссылках и ключевых словах они работают как обычно.
  * - Цифры в диалоге выбирают реплику; остальные горячие клавиши уходят в `session.input.key`.
  */
-import type { GameSession } from '@luprodo/game';
+import type { GameSession, HoverInfoVM } from '@luprodo/game';
 import type { Command } from './gameTypes';
 import type { UiStore } from './store';
 import type { TipStore } from './tooltip/store';
@@ -65,6 +65,28 @@ export function isWorldTarget(target: unknown): boolean {
 export const hasModal = (w: UiWindows): boolean =>
   !!(w.sheet || w.inventory || w.levelUp || w.pause || w.settings || w.mainMenu);
 
+/** Есть ли у `HoverInfoVM` видимое содержимое для `HoverPreview` (исключает «пустое» закрепление по T). */
+export function isHoverRenderable(info: HoverInfoVM | null | undefined): info is HoverInfoVM {
+  if (!info) return false;
+  if (
+    (info.preview?.length ?? 0) === 0 &&
+    !info.action &&
+    !info.title &&
+    !info.path &&
+    (info.reasons?.length ?? 0) === 0
+  ) {
+    return false;
+  }
+  if (info.valid === false) return true;
+  const hasCombat =
+    !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal;
+  if (hasCombat) return true;
+  if (info.path && info.path.cost > 0) return true;
+  if (!info.title) return false;
+  if ('text' in info.title) return info.title.text.trim().length > 0;
+  return !!info.title.key;
+}
+
 const FOCUS_KEYS = new Set(['Space', 'Tab', 'Enter', 'NumpadEnter']);
 
 export function handleGameKey(e: KeyLike, d: KeyDeps): void {
@@ -76,12 +98,13 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   const set = (patch: Partial<typeof st>) => ui.update((s) => ({ ...s, ...patch }));
 
   if (code === 'KeyT') {
-    if (e.repeat) return;
+    if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
+    if (st.windows.pause || st.windows.mainMenu) return;
     if (d.tips.pin()) return;
     if (st.pinnedHover) set({ pinnedHover: null });
     else {
       const h = session.vm.hoverInfo();
-      if (h) set({ pinnedHover: h });
+      if (isHoverRenderable(h)) set({ pinnedHover: h });
     }
     return;
   }
@@ -116,10 +139,18 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   }
   const dlg = session.vm.dialogue();
   if (dlg) {
+    if (hasModal(st.windows)) return;
     const n = /^Digit([1-9])$/.exec(code);
-    const opt = n ? dlg.options[Number(n[1]) - 1] : undefined;
-    if (opt?.enabled) d.send({ t: 'dialogueChoose', optionId: opt.id });
-    else if ((code === 'Space' || code === 'Enter') && dlg.canContinue && dlg.options.length === 0) {
+    if (n) {
+      if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+      const opt = dlg.options[Number(n[1]) - 1];
+      if (opt?.enabled) {
+        e.preventDefault();
+        d.send({ t: 'dialogueChoose', optionId: opt.id });
+      }
+      return;
+    }
+    if ((code === 'Space' || code === 'Enter') && dlg.canContinue && dlg.options.length === 0) {
       e.preventDefault();
       d.send({ t: 'dialogueContinue' });
     }

@@ -89,6 +89,7 @@ export type HubDebugApi = {
   state(): {
     mode: string;
     seq: number;
+    mapId?: string;
     combat?: { round: number; index: number; turn: { actorId: string } };
     pendingReaction?: { id: string; who: string };
     entities: Record<string, { faction: string; controller: string; life: { state: string } }>;
@@ -134,7 +135,7 @@ export async function expectCheckpoint(page: Page, cp: Checkpoint) {
     case 'dialogue':
       expect(s.mode).toBe('dialogue');
       expect(s.dialogue).toBe(true);
-      await expect(page.locator('.lp-story__panel')).toHaveCount(3);
+      await expect(page.locator('[data-dialogue-bubble]')).toBeVisible();
       break;
     case 'roll':
       expect(s.roll).toBe(true);

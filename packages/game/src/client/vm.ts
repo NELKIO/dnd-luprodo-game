@@ -37,6 +37,7 @@ import {
   SKILL_ABILITY,
   toMeters,
 } from '@luprodo/rules';
+import { controllable } from '../control';
 import { parseRichText, refName } from '../richText';
 import { type Adapter, attackOf, usableItems } from '../rulesAdapter';
 import type {
@@ -88,6 +89,7 @@ import {
 const spellSlotsOf = (c: Creature) => c.resources.spellSlot?.byLevel ?? [];
 
 export interface VmDeps {
+  localPlayerId?: string;
   adapter: Adapter;
   state(): GameState;
   content: ContentBundle;
@@ -169,6 +171,15 @@ export function createViewModels(deps: VmDeps): ViewModels {
   const { content, adapter } = deps;
   const { actionRange, actionReasons, dcOf } = adapter;
   const S = () => deps.state();
+  function localBeta(s: GameState) {
+    if (!deps.localPlayerId || !s.scenarioId?.startsWith('battle-sim:')) return;
+    const team = Object.values(s.entities).filter((c) => c.faction === 'hostile');
+    if (team.some((c) => controllable(c, deps.localPlayerId))) return team.map((c) => c.id);
+  }
+  function localOutcome(result: string, beta: boolean) {
+    if (result === 'betaVictory' || result === 'defeat') return beta ? 'victory' : 'defeat';
+    return beta && result === 'victory' ? 'defeat' : result;
+  }
 
   // ─── Существа ──────────────────────────────────────────────────────────────
 
@@ -245,7 +256,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
       selected: sel.includes(id),
       leader: s.party.leader === id,
       group: s.party.groups.findIndex((g) => g.includes(id)),
-      isTurn: s.combat?.turn.actorId === id,
+      isTurn:
+        s.combat?.turn.actorId === id && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId)),
       ...(up ? { levelUp: { level: up } } : {}),
     };
   };
@@ -333,6 +345,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
     uses?: { current: number; max: number },
   ): HotbarSlotVM => {
     const reasons: Reason[] = actionReasons(s, c.id, def.id, content, { itemId });
+    if (s.mode === 'combat' && !controllable(c, deps.localPlayerId) && !reasons.length)
+      reasons.push({ code: 'notYourTurn' });
     const mode = deps.input()?.mode;
     const t = def.targeting;
     const resUses = (def.costs ?? []).find((x) => x.res !== 'spellSlot');
@@ -396,7 +410,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
       if (i >= 0) slot.hotkey = HOTKEYS[i] as string;
     }
     const inCombat = s.mode === 'combat';
-    const isTurn = s.combat?.turn.actorId === actorId;
+    const local = controllable(c, deps.localPlayerId);
+    const isTurn = local && s.combat?.turn.actorId === actorId;
     const endReasons: Reason[] = s.pendingReaction
       ? [{ code: 'reactionPending' }]
       : !inCombat
@@ -411,7 +426,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         .filter((id) => tabs[id].length > 0)
         .map((id) => ({ id, label: { key: `ui.hotbar.tab.${id}` }, slots: tabs[id] })),
       quick,
-      endTurn: { visible: inCombat && c.faction === 'party', enabled: endReasons.length === 0, reasons: endReasons },
+      endTurn: { visible: inCombat && local, enabled: endReasons.length === 0, reasons: endReasons },
     };
   };
 
@@ -420,9 +435,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const c = s.entities[actorId];
     const inCombat = s.mode === 'combat';
     const turn = s.combat?.turn;
-    const isTurn = turn?.actorId === actorId;
+    const active = turn?.actorId === actorId;
+    const isTurn = active && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
     const speed = c ? queries.speed(s, actorId, content) : 0;
-    const live = inCombat && isTurn && turn;
+    // Spectators can inspect the real turn economy even though they cannot spend it.
+    const live = inCombat && active && turn;
     const maxByLevel = c ? adapter.slotMax(c, content) : [];
     const cur = c ? spellSlotsOf(c) : [];
     const actionTotal = live ? actionsAllowed(s, actorId, content) - Math.min(0, turn.actionUsed) : 1;
@@ -513,7 +530,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
           line(e, 'combat', { key: 'ui.log.combatStarted' });
           break;
         case 'combatEnded':
-          line(e, 'combat', { key: `ui.log.combatEnded.${e.result}` });
+          line(e, 'combat', { key: `ui.log.combatEnded.${localOutcome(e.result, !!localBeta(s))}` });
           round = undefined;
           break;
         case 'roundStarted':
@@ -1381,12 +1398,15 @@ export function createViewModels(deps: VmDeps): ViewModels {
     if (s.mode !== 'ended') return null;
     const events = deps.history();
     const ended = [...events].reverse().find((e) => e.t === 'sceneEnded');
-    const outcome = ended?.t === 'sceneEnded' ? ended.outcome : String(s.flags['scene.outcome'] ?? 'trialPassed');
+    const beta = localBeta(s);
+    const result = ended?.t === 'sceneEnded' ? ended.outcome : String(s.flags['scene.outcome'] ?? 'trialPassed');
+    const outcome = s.scenarioId?.startsWith('battle-sim:') ? localOutcome(result, !!beta) : result;
     const gained = events.reduce((a, e) => a + (e.t === 'xp' ? e.amount : 0), 0);
-    const members = s.party.members.map((m) => s.entities[m]).filter((m): m is Creature => !!m);
+    const ids = beta ?? s.party.members;
+    const members = ids.map((m) => s.entities[m]).filter((m): m is Creature => !!m);
     const level = Math.max(...members.map(levelOf), 1);
     const sum = (pred: (e: GameEvent) => number) => events.reduce((a, e) => a + pred(e), 0);
-    const party = new Set(s.party.members);
+    const party = new Set(ids);
     const loot = events
       .filter(
         (e): e is Extract<GameEvent, { t: 'item' }> => e.t === 'item' && e.op === 'transferred' && party.has(e.who),
@@ -1398,7 +1418,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
       if (value && content.loc.en[`ui.end.note.${flag}`]) notes.push({ key: `ui.end.note.${flag}` });
     return {
       outcome,
-      title: { key: `ui.end.${outcome}.title` },
+      title: {
+        key: s.scenarioId?.startsWith('battle-sim:') ? `ui.log.combatEnded.${outcome}` : `ui.end.${outcome}.title`,
+      },
       xp: { gained, total: s.xp, nextLevelAt: nextLevelAt(level) },
       levelUps: members
         .map((m) => ({ m, to: levelUpTo(s, m) }))
@@ -1440,12 +1462,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
   const party = (): PartyVM => {
     const s = S();
     const active = s.combat?.turn.actorId;
+    const beta = localBeta(s);
     return {
-      members: s.party.members.map((id) => portrait(id)).filter((p): p is PortraitVM => !!p),
-      leader: s.party.leader,
-      groups: s.party.groups.map((g) => [...g]),
+      members: (beta ?? s.party.members).map((id) => portrait(id)).filter((p): p is PortraitVM => !!p),
+      leader: beta?.[0] ?? s.party.leader,
+      groups: beta ? [beta] : s.party.groups.map((g) => [...g]),
       selection: [...(deps.input()?.selection ?? [])],
-      ...(active && s.party.members.includes(active) ? { active } : {}),
+      ...(active && controllable(s.entities[active], deps.localPlayerId) ? { active } : {}),
     };
   };
 

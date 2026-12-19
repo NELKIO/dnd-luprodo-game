@@ -1,15 +1,54 @@
 /**
- * UX-2 «Чек до оплаты» (Astra, отбор B1): у цели — строка превью «Пройти 4,5 м → выстрелить → останется 1,5 м»,
- * ниже шанс, средний урон с учётом промаха и первая атака по возможности на пути. Если действие недоступно —
- * вместо процента «как исправить» (причины и предупреждения). `T` закрепляет расчёт, `Esc` снимает.
+ * Компактный тактический бейдж наведения у курсора (UX-2):
+ * — Движение по земле: мини-пилюля с дистанцией (`4,5 м`) и меткой провокации только при OA.
+ * — Цель атаки/умения: компактный бейдж с крупным шансом попадания/СЛ, костями урона/лечения и чипами модификаторов.
+ * — Недоступная цель: красная пилюля с иконкой предупреждения и ровно первой краткой причиной.
  */
 import type { GameSession, HoverInfoVM } from '@luprodo/game';
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { Glyph } from '../components/Glyph';
 import { usePinnedHover, useScale, useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
+import { isHoverRenderable } from '../keyboard';
+import { LAYOUTS } from '../layout/layouts';
 import { Keyword } from '../tooltip/RichText';
 import type { SlotProps } from '../types';
+
+export const HOVER_PAD = 12;
+export const HOVER_OFFSET_X = 18;
+
+const FALLBACK_HOVER_SIZE: Record<'invalid' | 'move' | 'simple' | 'combat', { w: number; h: number }> = {
+  invalid: { w: 200, h: 32 },
+  move: { w: 120, h: 32 },
+  simple: { w: 160, h: 32 },
+  combat: { w: 260, h: 96 },
+};
+
+/** Зажимает координаты закреплённого у цели превью в границах холста HUD (с переворотом влево у правого края). */
+export function placeHover(
+  anchor: { x: number; y: number },
+  size: { w: number; h: number },
+  view: { w: number; h: number },
+  pad = HOVER_PAD,
+): { x: number; y: number; flipLeft: boolean } {
+  const maxX = Math.max(pad, view.w - size.w - pad);
+  const maxY = Math.max(pad, view.h - size.h - pad);
+  let x = anchor.x + HOVER_OFFSET_X;
+  let flipLeft = false;
+  if (x + size.w > view.w - pad) {
+    const leftX = anchor.x - HOVER_OFFSET_X - size.w;
+    if (leftX >= pad || anchor.x - HOVER_OFFSET_X - pad > view.w - pad - x) {
+      x = leftX;
+      flipLeft = true;
+    }
+  }
+  const y = anchor.y - size.h / 2;
+  return {
+    x: Math.max(pad, Math.min(maxX, x)),
+    y: Math.max(pad, Math.min(maxY, y)),
+    flipLeft,
+  };
+}
 
 function anchorOf(
   info: HoverInfoVM,
@@ -18,100 +57,177 @@ function anchorOf(
   scale: number,
 ): { x: number; y: number } | null {
   if (!worldToScreen) return null;
+  const sScale = scale > 0 ? scale : 1;
   const id = info.target.entity;
   const p = id ? (session.live.get(id)?.pos ?? session.getState().entities[id]?.pos) : info.target.point;
   if (!p) return null;
-  const s = worldToScreen({ x: p.x, y: p.y + (id ? 2.3 : 0.2), z: p.z });
+  const s = worldToScreen({ x: p.x, y: p.y + (id ? 2.2 : 0.25), z: p.z });
   if (!s.visible) return null;
-  return { x: s.x / scale, y: s.y / scale };
+  return { x: s.x / sScale, y: s.y / sScale };
 }
 
-export function HoverPreview(_: SlotProps) {
+export function HoverPreview(props: SlotProps) {
   const { session, worldToScreen } = useUi();
   const pinnedHover = usePinnedHover();
   const scale = useScale();
   const t = useT();
   const live = useSessionValue((vm) => vm.hoverInfo());
   const targeting = useSessionValue((_vm, s) => s.input.mode.kind === 'targeting');
-  const info = pinnedHover ?? live;
-  if (!info || (info.preview.length === 0 && !info.action && !info.title)) {
+  const rawInfo = pinnedHover ?? live;
+  const info = isHoverRenderable(rawInfo) ? rawInfo : null;
+  const hasCombat = info
+    ? !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal
+    : false;
+  const mode: 'none' | 'invalid' | 'move' | 'simple' | 'combat' = !info
+    ? 'none'
+    : !info.valid
+      ? 'invalid'
+      : !hasCombat && info.path && info.path.cost > 0
+        ? 'move'
+        : !hasCombat
+          ? 'simple'
+          : 'combat';
+
+  const at = info ? anchorOf(info, session, worldToScreen, scale) : null;
+  const atX = at?.x ?? null;
+  const atY = at?.y ?? null;
+  const cardRef = useRef<HTMLElement>(null);
+  const [box, setBox] = useState<{ w: number; h: number; vw: number; vh: number } | null>(null);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: пересчёт размера при смене содержимого, якоря или масштаба
+  useLayoutEffect(() => {
+    const el = cardRef.current;
+    const parent = el?.parentElement;
+    if (!el || !parent || atX === null || atY === null) return;
+    const pr = parent.getBoundingClientRect();
+    const s = scale > 0 ? scale : 1;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const fallback = LAYOUTS[props.layout].canvas;
+    const vw = pr.width > 0 ? pr.width / s : fallback.w;
+    const vh = pr.height > 0 ? pr.height / s : fallback.h;
+    setBox((prev) =>
+      prev && prev.w === w && prev.h === h && prev.vw === vw && prev.vh === vh ? prev : { w, h, vw, vh },
+    );
+  }, [atX, atY, scale, props.layout, mode, info, pinnedHover]);
+
+  if (!info) {
     return targeting ? <TargetingChip /> : null;
   }
-  const at = anchorOf(info, session, worldToScreen, scale);
-  const style = at ? ({ '--hover-x': `${at.x}px`, '--hover-y': `${at.y}px` } as CSSProperties) : undefined;
+
+  const view = box ? { w: box.vw, h: box.vh } : LAYOUTS[props.layout].canvas;
+  const size = box ? { w: box.w, h: box.h } : FALLBACK_HOVER_SIZE[mode === 'none' ? 'simple' : mode];
+  const placed = at ? placeHover(at, size, view) : null;
+  const style = placed ? ({ '--hover-x': `${placed.x}px`, '--hover-y': `${placed.y}px` } as CSSProperties) : undefined;
+  const anchorCls = `${placed ? 'is-anchored' : ''} ${pinnedHover ? 'is-pinned' : ''}`;
   const firstOa = info.warnings.find((w) => w.kind === 'opportunityAttack');
-  const otherWarnings = info.warnings.filter((w) => w !== firstOa);
+
+  // 1. Недоступная цель / заблокированное действие — компактная багровая пилюля с одной краткой причиной.
+  if (!info.valid) {
+    const firstReason = info.reasons[0];
+    const reasonText = firstReason
+      ? t(`rules.reason.${firstReason.code}`, firstReason.params as Record<string, number> | undefined)
+      : info.warnings[0]
+        ? t(info.warnings[0].text)
+        : t('ui.hover.invalid');
+    return (
+      <>
+        {targeting ? <TargetingChip /> : null}
+        <aside
+          ref={cardRef}
+          className={`lp-hover lp-hover--invalid is-invalid ${anchorCls}`}
+          data-hover-mode="invalid"
+          style={style}
+        >
+          <Glyph name="warning" className="lp-hover__warnicon" />
+          <span className="lp-hover__reason">{reasonText}</span>
+        </aside>
+      </>
+    );
+  }
+
+  // 2. Движение по земле (без боевого действия) — сверхкомпактная пилюля «4,5 м» (+ OA только при угрозе).
+  if (!hasCombat && info.path && info.path.cost > 0) {
+    return (
+      <>
+        {targeting ? <TargetingChip /> : null}
+        <aside
+          ref={cardRef}
+          className={`lp-hover lp-hover--move is-valid ${anchorCls}`}
+          data-hover-mode="move"
+          style={style}
+        >
+          <span className="lp-hover__dist lp-num">{t('ui.common.meters', { m: info.path.cost })}</span>
+          {firstOa ? (
+            <span className="lp-hover__oa">
+              <Glyph name="warning" />
+              {t('ui.hover.oaShort')}
+            </span>
+          ) : null}
+          {pinnedHover ? <span className="lp-hover__pinbadge">{t('ui.hover.pinned')}</span> : null}
+        </aside>
+      </>
+    );
+  }
+
+  // 3. Простое наведение на объект / персонажа вне боевого расчёта.
+  if (!hasCombat) {
+    const label = info.title ? t(info.title) : '';
+    if (!label) return targeting ? <TargetingChip /> : null;
+    return (
+      <>
+        {targeting ? <TargetingChip /> : null}
+        <aside
+          ref={cardRef}
+          className={`lp-hover lp-hover--simple is-valid ${anchorCls}`}
+          data-hover-mode="simple"
+          style={style}
+        >
+          <span className="lp-hover__label">{label}</span>
+          {info.targetHp ? (
+            <span className="lp-hover__hp lp-num">
+              {info.targetHp.current}/{info.targetHp.max}
+            </span>
+          ) : null}
+        </aside>
+      </>
+    );
+  }
+
+  // 4. Боевое действие / цель — компактный тактический бейдж.
+  const criticalWarnings = info.warnings.filter((w) => w.kind === 'opportunityAttack' || w.kind === 'friendlyFire');
+  const hasMods = info.modifiers.length > 0 || info.cover !== 'none' || info.highGround;
+  const label = info.title ?? info.action?.name;
   return (
     <>
       {targeting ? <TargetingChip /> : null}
       <aside
-        className={`lp-hover lp-frame ${at ? 'is-anchored' : ''} ${info.valid ? 'is-valid' : 'is-invalid'} ${pinnedHover ? 'is-pinned' : ''}`}
+        ref={cardRef}
+        className={`lp-hover lp-hover--combat is-valid ${anchorCls}`}
+        data-hover-mode="combat"
         style={style}
       >
-        {info.action || info.title ? (
-          <div className="lp-hover__title lp-title">{t(info.action?.name ?? info.title)}</div>
-        ) : null}
-        {info.preview.length > 0 ? (
-          <div className="lp-hover__plan">
-            {info.preview.map((p, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: части превью упорядочены
-              <span key={i} className="lp-hover__step">
-                {i > 0 ? <Glyph name="arrow" className="lp-hover__arrow" /> : null}
-                {t(p)}
-              </span>
-            ))}
-          </div>
-        ) : null}
-        {info.valid ? (
-          <div className="lp-hover__odds">
-            {info.hitChance !== undefined ? (
-              <span className="lp-hover__chance">
-                <b className="lp-num">{t.pct(info.hitChance)}</b>
-                <small>{t('ui.hover.hit')}</small>
-              </span>
-            ) : null}
+        <div className="lp-hover__top">
+          {label ? <span className="lp-hover__label">{t(label)}</span> : null}
+          <div className="lp-hover__metrics">
+            {info.hitChance !== undefined ? <b className="lp-hover__pct lp-num">{t.pct(info.hitChance)}</b> : null}
             {info.save ? (
-              <span className="lp-hover__chance">
-                <b className="lp-num">{t.pct(info.save.failChance)}</b>
-                <small>
-                  {t('ui.hover.saveFail')} ·{' '}
-                  {t('ui.hover.save', { ability: { key: `rules.ability.${info.save.ability}` }, dc: info.save.dc })}
-                </small>
+              <span className="lp-hover__save lp-num">
+                {t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}
               </span>
             ) : null}
             {info.expectedDamage ? (
               <span
-                className="lp-hover__dmg"
+                className="lp-hover__dmg lp-dice"
                 style={{ '--kw-color': `var(--dmg-${info.expectedDamage.type})` } as CSSProperties}
               >
-                <span className="lp-dice">
-                  {t('ui.hover.damage', {
-                    dice: info.expectedDamage.dice,
-                    min: info.expectedDamage.min,
-                    max: info.expectedDamage.max,
-                    avg: info.expectedDamage.avg,
-                  })}
-                </span>
-                <small>{t('ui.hover.expected', { n: Math.round(info.expectedDamage.expected * 10) / 10 })}</small>
+                {info.expectedDamage.dice}
               </span>
             ) : null}
-            {info.heal ? (
-              <span className="lp-hover__heal">
-                {t('ui.hover.heal', { dice: info.heal.dice, min: info.heal.min, max: info.heal.max })}
-              </span>
-            ) : null}
+            {info.heal ? <span className="lp-hover__heal lp-dice">+{info.heal.dice}</span> : null}
           </div>
-        ) : (
-          <div className="lp-hover__fix">
-            <span className="lp-hover__fixtitle">{t('ui.hover.fix')}</span>
-            {info.reasons.map((r) => (
-              <span key={r.code} className="lp-hover__reason">
-                {t(`rules.reason.${r.code}`, r.params as Record<string, number> | undefined)}
-              </span>
-            ))}
-          </div>
-        )}
-        {info.modifiers.length > 0 || info.cover !== 'none' || info.highGround ? (
+        </div>
+        {hasMods ? (
           <div className="lp-hover__mods">
             {info.highGround ? (
               <Keyword tref={{ kind: 'rule', id: 'highGround' }}>{t('ui.hover.highGround')}</Keyword>
@@ -123,32 +239,32 @@ export function HoverPreview(_: SlotProps) {
               </Keyword>
             ) : null}
             {info.modifiers.map((m, i) => {
-              const label = `${t(m.label)}${m.value !== undefined ? ` ${t.signed(m.value)}` : ''}${m.dice ? ` ${m.dice}` : ''}`;
+              const modLabel = `${t(m.label)}${m.value !== undefined ? ` ${t.signed(m.value)}` : ''}${m.dice ? ` ${m.dice}` : ''}`;
               return m.ref ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: модификаторы упорядочены
                 <Keyword key={i} tref={m.ref}>
-                  {label}
+                  {modLabel}
                 </Keyword>
               ) : (
                 // biome-ignore lint/suspicious/noArrayIndexKey: модификаторы упорядочены
                 <span key={i} className={`lp-chip ${m.mode ? `is-${m.mode}` : ''}`}>
-                  {label}
+                  {modLabel}
                 </span>
               );
             })}
           </div>
         ) : null}
-        {firstOa || otherWarnings.length > 0 ? (
+        {criticalWarnings.length > 0 ? (
           <ul className="lp-hover__warnings">
-            {[...(firstOa ? [firstOa] : []), ...otherWarnings].map((w) => (
+            {criticalWarnings.map((w) => (
               <li key={w.kind} className={`is-${w.kind}`}>
                 <Glyph name="warning" />
-                {t(w.text)}
+                {w.kind === 'opportunityAttack' ? t('ui.hover.oaShort') : t(w.text)}
               </li>
             ))}
           </ul>
         ) : null}
-        <div className="lp-hover__hint">{t(pinnedHover ? 'ui.hover.pinned' : 'ui.hover.pin')}</div>
+        {pinnedHover ? <div className="lp-hover__hint">{t('ui.hover.pinned')}</div> : null}
       </aside>
     </>
   );

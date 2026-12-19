@@ -14,6 +14,8 @@ describe('i18n', () => {
     const ru = UI_STRINGS.ru;
     const en = UI_STRINGS.en;
     expect(Object.keys(ru).sort()).toEqual(Object.keys(en).sort());
+    expect(ru).not.toHaveProperty('ui.hover.fix');
+    expect(en).not.toHaveProperty('ui.hover.fix');
     const ph = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join(',');
     for (const k of Object.keys(ru)) expect(ph(en[k] ?? ''), k).toBe(ph(ru[k] ?? ''));
   });

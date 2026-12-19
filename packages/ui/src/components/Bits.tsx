@@ -1,5 +1,5 @@
 /**
- * Общие куски: полоса хитов, окно, кнопка, знак хода «Безмолвный колокол».
+ * Общие куски: полоса хитов, окно, кнопка, метка активного хода.
  */
 import { type CSSProperties, type ReactNode, useId, useRef } from 'react';
 import { useT } from '../i18n/useT';
@@ -126,13 +126,12 @@ export function Window(props: {
 }
 
 /**
- * «Безмолвный колокол» — знак хода (Astra, черта 1): перечёркнутый колокол на портрете, в очереди и под ногами.
- * При передаче хода черта прочерчивается за `--ui-bell-dur` (180 мс); `key` по владельцу перезапускает анимацию.
+ * Аккуратный маркер активного хода (золотой шеврон-подсветка).
  */
-export function Bell(props: { className?: string; title?: string }) {
+export function TurnBadge(props: { className?: string; title?: string }) {
   return (
-    <span className={`lp-bell ${props.className ?? ''}`} title={props.title}>
-      <Glyph name="bell" />
+    <span className={`lp-turn-badge ${props.className ?? ''}`} title={props.title}>
+      <Glyph name="chevron" />
     </span>
   );
 }

@@ -114,6 +114,8 @@ export interface GameUIProps {
   captureKeyboard?: boolean;
   /** Набор портретов; по умолчанию — из раскладки. */
   portraitStyle?: PortraitStyle;
+  /** Цветовая гармония со сценой (`sakura` — дневной двор академии, `twilight` — лунные сумерки). */
+  preset?: 'sakura' | 'twilight' | (string & {});
   /** Аниме-врезки в бою (крит, заклинание, реакция, добивание — D18). По умолчанию включены. */
   cutIns?: boolean;
   /** Личные реплики героев во врезках (по `templateId` / `modelKey`). */
@@ -220,6 +222,22 @@ export function GameUI(props: GameUIProps) {
   );
   const mode = useTickerValue(ticker, (_, s) => s.getState().mode);
   const targeting = useTickerValue(ticker, (_, s) => s.input.mode.kind === 'targeting');
+  const pinScope = useTickerValue(ticker, (vm, s) => {
+    const st = s.getState();
+    const init = vm.initiative();
+    const turnEntity = init.inCombat ? (init.entries[init.currentIndex]?.entityId ?? '') : '';
+    const round = init.inCombat ? init.round : 0;
+    const actor = s.input.actor ?? '';
+    return `${st.mode}|${s.input.mode.kind}|${actor}|${round}|${turnEntity}`;
+  });
+
+  const pinKey = `${pinScope}|${modal ? 1 : 0}`;
+  const prevPinKey = useRef(pinKey);
+  useEffect(() => {
+    if (prevPinKey.current === pinKey) return;
+    prevPinKey.current = pinKey;
+    store.update((s) => (s.pinnedHover ? { ...s, pinnedHover: null } : s));
+  }, [store, pinKey]);
 
   const scale = fitScale(view, cfg, settings.uiScale);
   useEffect(() => store.update((s) => (s.scale === scale ? s : { ...s, scale })), [store, scale]);
@@ -425,6 +443,7 @@ export function GameUI(props: GameUIProps) {
                 ref={rootRef}
                 className={rootCls}
                 data-layout={layout}
+                data-preset={props.preset ?? 'sakura'}
                 lang={settings.lang}
                 style={{ '--ui-scale': scale } as CSSProperties}
               >

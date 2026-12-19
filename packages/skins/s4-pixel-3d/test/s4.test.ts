@@ -10,6 +10,7 @@ import defaultSkin, {
   createS4Renderer,
   createSakuraPetals,
   hideMicroDecor,
+  isOutdoorMap,
   OUTLINE_SOFT_BAND,
   PIXEL_OUTLINE_FRAG,
   renderHeightOf,
@@ -294,6 +295,11 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(high.pixelated).toBe(true);
     expect(high.multisampling).toBe(0);
     expect(high.rotateStepDeg).toBe(90);
+    expect(high.zoomRange).toEqual([2.2, 22.0]);
+    expect(high.initialZoom).toBe(7.5);
+    expect(high.tacticalZoom).toBe(12);
+    expect(high.paletteDither.strength).toBe(0.72);
+    expect(resolveS4Settings('high', { preset: 'sakura' }).paletteDither.strength).toBe(0.66);
     expect(high.bloom.enabled).toBe(true);
     expect(high.bloom.threshold).toBeGreaterThanOrEqual(1.1);
     expect(high.bloom.intensity).toBeLessThanOrEqual(0.35);
@@ -397,6 +403,28 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     const yawBefore = rigs.free.getView().yaw;
     rigs.free.rotate(90);
     expect(Math.abs(rigs.free.getView().yaw - yawBefore)).toBeCloseTo(Math.PI / 2, 5);
+
+    // Проверка расширенного диапазона зума [2.2, 22.0] и тактического [3.5, 26.0] без клиппинга.
+    const settle = (rig: { update(dt: number): void }) => {
+      for (let i = 0; i < 40; i++) rig.update(0.1);
+    };
+    rigs.free.zoom(40);
+    settle(rigs.free);
+    expect((rigs.free.camera as THREE.OrthographicCamera).top).toBeCloseTo(2.2, 3);
+    rigs.free.zoom(-80);
+    settle(rigs.free);
+    expect((rigs.free.camera as THREE.OrthographicCamera).top).toBeCloseTo(22.0, 3);
+    expect(rigs.free.camera.near).toBeLessThan(1);
+    expect(rigs.free.camera.far).toBeGreaterThanOrEqual(400);
+
+    if (rigs.tactical) {
+      rigs.tactical.zoom(40);
+      settle(rigs.tactical);
+      expect((rigs.tactical.camera as THREE.OrthographicCamera).top).toBeCloseTo(3.5, 3);
+      rigs.tactical.zoom(-80);
+      settle(rigs.tactical);
+      expect((rigs.tactical.camera as THREE.OrthographicCamera).top).toBeCloseTo(26.0, 3);
+    }
 
     rigs.free.dispose();
     rigs.tactical?.dispose();
@@ -539,13 +567,13 @@ describe('S4 shaders, postprocess, and materials', () => {
     retuneS4Lighting(scene, 'sakura');
     retuneS4Lighting(scene, 'sakura');
     expect(fog.density).toBeCloseTo(0.006);
-    expect(fog.color.getHexString()).toBe('d9e6f5');
-    expect(sun.color.getHexString()).toBe('fff2d6');
-    expect(sun.intensity).toBe(3.6);
-    expect(fill.intensity).toBe(0.55);
-    expect(hemi.color.getHexString()).toBe('a8d8ff');
-    expect(hemi.intensity).toBe(1.55);
-    expect(sky.material.uniforms.top?.value.getHexString()).toBe('3e84db');
+    expect(fog.color.getHexString()).toBe(S4_LIGHTS_SAKURA.fog.slice(1));
+    expect(sun.color.getHexString()).toBe(S4_LIGHTS_SAKURA.sun.slice(1));
+    expect(sun.intensity).toBe(3.7);
+    expect(fill.intensity).toBe(S4_LIGHTS_SAKURA.fillIntensity);
+    expect(hemi.color.getHexString()).toBe(S4_LIGHTS_SAKURA.hemiSky.slice(1));
+    expect(hemi.intensity).toBe(S4_LIGHTS_SAKURA.hemiIntensity);
+    expect(sky.material.uniforms.top?.value.getHexString()).toBe(S4_LIGHTS_SAKURA.skyTop.slice(1));
     expect((threeScene.background as THREE.Color).getHexString()).toBe(S4_LIGHTS_SAKURA.background.slice(1));
     retuneS4Lighting(scene);
     expect(fog.density).toBeCloseTo(0.012);
@@ -617,6 +645,65 @@ describe('S4 renderer preset lifecycle', () => {
     } finally {
       factory.mockRestore();
       vi.unstubAllGlobals();
+    }
+  });
+
+  it('skips sakura trees and petals on indoor arenas while keeping them on outdoor arenas', async () => {
+    expect(isOutdoorMap({ lighting: { timeOfDay: 'day', mood: 'indoor-academy' }, brushes: [] })).toBe(false);
+    expect(isOutdoorMap({ lighting: { timeOfDay: 'day', mood: 'indoor-throne' }, brushes: [] })).toBe(false);
+    expect(isOutdoorMap({ lighting: { timeOfDay: 'day', mood: 'outdoor-countryside' }, brushes: [] })).toBe(true);
+    expect(
+      isOutdoorMap({
+        lighting: { timeOfDay: 'day' },
+        brushes: [
+          {
+            id: 'floor',
+            kind: 'floor',
+            min: { x: 0, y: 0, z: 0 },
+            max: { x: 10, y: 0, z: 10 },
+            material: 'm',
+            tags: ['indoor'],
+          },
+        ],
+      }),
+    ).toBe(false);
+
+    const root = new THREE.Group();
+    const scene = {
+      root,
+      three: {
+        scene: new THREE.Scene(),
+        renderer: { shadowMap: {} },
+        size: { height: 900, pixelRatio: 0.5 },
+        camera: new THREE.OrthographicCamera(),
+      },
+      overlay: { setStyle: vi.fn() },
+      presentApi: {},
+      init: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as Scene3D;
+    const factory = vi.spyOn(scene3d, 'createScene3D').mockReturnValue(scene);
+    try {
+      const indoorCtx = {
+        quality: 'high',
+        session: {
+          map: {
+            def: {
+              id: 'academyHall',
+              size: { w: 28, d: 28 },
+              lighting: { timeOfDay: 'day', mood: 'indoor-academy' },
+              brushes: [],
+            },
+          },
+        },
+      } as never;
+      const renderer = createS4Renderer(indoorCtx, { settings: { preset: 'sakura' } });
+      await renderer.init();
+      expect(root.getObjectByName('s4:sakura-trees')).toBeUndefined();
+      expect(root.getObjectByName('s4:sakura-petals')).toBeUndefined();
+      renderer.dispose();
+    } finally {
+      factory.mockRestore();
     }
   });
 });

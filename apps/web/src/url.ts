@@ -1,4 +1,7 @@
-/** Меню и титры — по умолчанию. skin, cp или preset открывают игру; gallery — галерею UI. */
+/**
+ * Меню и титры — по умолчанию. skin, cp или preset открывают игру; gallery — галерею UI; `page=creator` — редактор
+ * персонажей, `page=battle` — лобби симулятора битв. `sim=1` у игры — бой из лобби (конфиг в `battle/lobbyModel`).
+ */
 import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
 import type { SkinId } from '@luprodo/render-core';
 
@@ -18,13 +21,23 @@ export interface GameRoute {
   lang: Lang;
   ui: boolean;
   dev: boolean;
+  /** Бой симулятора: конфиг из лобби, выход — обратно в лобби. Поле есть только при `sim=1`. */
+  sim?: true;
 }
 export interface HubRoute {
   page: 'hub';
   lang: Lang;
   credits: boolean;
 }
-export type Route = { page: 'gallery' } | HubRoute | GameRoute;
+export interface CreatorRoute {
+  page: 'creator';
+  lang: Lang;
+}
+export interface BattleLobbyRoute {
+  page: 'battle';
+  lang: Lang;
+}
+export type Route = { page: 'gallery' } | HubRoute | GameRoute | CreatorRoute | BattleLobbyRoute;
 
 export function normalizeSkinId(raw: string | null | undefined): SkinId | undefined {
   const v = raw?.trim().toLowerCase();
@@ -41,6 +54,8 @@ export function parseRoute(search: string): Route {
   const q = new URLSearchParams(search);
   if (q.has('gallery')) return { page: 'gallery' };
   const lang = parseLang(q.get('lang'));
+  const page = q.get('page');
+  if (page === 'creator' || page === 'battle') return { page, lang };
   const skin = q.get('skin');
   const cp = q.get('cp');
   const preset = q.get('preset');
@@ -55,6 +70,7 @@ export function parseRoute(search: string): Route {
     lang,
     ui: q.get('ui') !== '0',
     dev: q.get('dev') === '1',
+    ...(q.get('sim') === '1' ? { sim: true as const } : {}),
   };
 }
 
@@ -64,6 +80,9 @@ export function routeSearch(r: Route): string {
   else if (r.page === 'hub') {
     q.set('lang', r.lang);
     if (r.credits) q.set('credits', '1');
+  } else if (r.page === 'creator' || r.page === 'battle') {
+    q.set('page', r.page);
+    q.set('lang', r.lang);
   } else {
     q.set('skin', r.skin);
     q.set('cp', r.cp);
@@ -72,6 +91,7 @@ export function routeSearch(r: Route): string {
     q.set('lang', r.lang);
     if (!r.ui) q.set('ui', '0');
     if (r.dev) q.set('dev', '1');
+    if (r.sim) q.set('sim', '1');
   }
   return `?${q.toString()}`;
 }

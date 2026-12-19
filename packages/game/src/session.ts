@@ -11,10 +11,11 @@ import { createInputController } from './client/input';
 import { createLivePositions } from './client/live';
 import { createPresentationQueue } from './client/presentation';
 import { createViewModels } from './client/vm';
+import { ownsCommand } from './control';
 import { rulesAdapter } from './rulesAdapter';
 import { type BuiltCheckpoint, buildCheckpoint } from './scenario/checkpoints';
 import { createLocalTransport } from './transport/local';
-import type { CheckpointId, CheckpointUi, GameSession, PresentationSink } from './types';
+import type { CheckpointId, CheckpointUi, GameSession, PresentationSink, Transport } from './types';
 
 export interface CreateSessionOptions {
   seed?: string;
@@ -27,6 +28,10 @@ export interface CreateSessionOptions {
   autoAi?: boolean;
   clock?: () => number;
   presenter?: PresentationSink;
+  transport?: Transport;
+  localPlayerId?: string;
+  content?: ContentBundle;
+  initialEvents?: GameEvent[];
 }
 
 export type LiveGameSession = GameSession & {
@@ -86,7 +91,10 @@ const MAX_AI_COMMANDS_PER_TURN = 12;
 
 export function createSession(opts: CreateSessionOptions = {}): LiveGameSession {
   const packs = opts.packs ?? STAGE0_PACKS;
-  const content = cachedBundle(packs);
+  const localPlayerId = opts.localPlayerId ?? opts.transport?.playerId;
+  if (opts.transport?.playerId !== undefined && opts.transport.playerId !== localPlayerId)
+    throw new Error('game.playerMismatch');
+  const content = opts.content ?? cachedBundle(packs);
   const scenarioId = opts.scenarioId ?? opts.saveState?.scenarioId ?? 'stage0-trial';
   const scenario = content.scenarios[scenarioId];
   const mapId = opts.saveState?.mapId ?? scenario?.mapId;
@@ -117,7 +125,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
 
   if (opts.saveState) {
     state = sanitizeLoadedState(opts.saveState);
-    history = [];
+    history = structuredClone(opts.initialEvents ?? []);
     checkpoint = undefined;
     currentUi = undefined;
   } else {
@@ -163,6 +171,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
   };
 
   const input = createInputController({
+    localPlayerId,
     getState: () => state,
     ctx: inputCtx,
     send: (cmd) => session.send(cmd),
@@ -170,6 +179,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
   });
 
   const vm = createViewModels({
+    localPlayerId,
     state: () => state,
     content,
     get map() {
@@ -198,7 +208,8 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
   }
 
   function needsAiStep(): boolean {
-    if (state.mode !== 'combat') return false;
+    // Network matches run AI only on the authoritative host.
+    if (opts.transport || state.mode !== 'combat') return false;
     if (state.pendingReaction) {
       return state.entities[state.pendingReaction.who]?.controller === 'ai';
     }
@@ -221,7 +232,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
           if (myEpoch === epoch) haltedOnError = true;
           break;
         }
-        const res = session.send(cmd);
+        const res = submit(cmd);
         if (!res.ok) {
           if (myEpoch === epoch) haltedOnError = true;
           break;
@@ -258,9 +269,9 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
       }
       cmdsThisTurn++;
 
-      const res = session.send(cmd);
+      const res = submit(cmd);
       if (!res.ok) {
-        const fallback = session.send({ t: 'endTurn', actor: actorId });
+        const fallback = submit({ t: 'endTurn', actor: actorId });
         if (!fallback.ok) {
           if (myEpoch === epoch) haltedOnError = true;
           break;
@@ -306,6 +317,32 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     scheduleAi();
   }
 
+  function commit(events: GameEvent[], next: GameState, reset = false, stop = false) {
+    if (disposed) return;
+    if (reset) {
+      applyReset(next, events, undefined, undefined, undefined);
+      return;
+    }
+    haltedOnError = false;
+    state = next;
+    history.push(...events);
+    live.add(events);
+    if (stop) live.sync();
+    input.sync(events);
+    presentation.enqueue(events);
+    for (const fn of [...stateFns]) fn(state);
+    for (const fn of [...eventFns]) fn(events);
+    scheduleAi();
+  }
+
+  function submit(cmd: Command) {
+    const before = state;
+    const result = opts.transport?.submit(cmd) ?? transport.apply(state, cmd);
+    // Synchronous relays can echo this command (and subsequent turns) before submit returns.
+    if (result.ok && state === before) commit(result.events, result.state, false, cmd.t === 'stop');
+    return result;
+  }
+
   const session: LiveGameSession = {
     getState: () => state,
     subscribe(fn) {
@@ -318,19 +355,9 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     },
     send(cmd) {
       if (disposed) return { ok: false, reasons: [{ code: 'busy' }] };
-      const r = transport.apply(state, cmd);
-      if (!r.ok) return r;
-      haltedOnError = false;
-      state = r.state;
-      history.push(...r.events);
-      live.add(r.events);
-      if (cmd.t === 'stop') live.sync();
-      input.sync(r.events);
-      presentation.enqueue(r.events);
-      for (const fn of [...stateFns]) fn(state);
-      for (const fn of [...eventFns]) fn(r.events);
-      scheduleAi();
-      return r;
+      if (localPlayerId !== undefined && !ownsCommand(state, cmd, localPlayerId))
+        return { ok: false, reasons: [{ code: 'notYourTurn' }] };
+      return submit(cmd);
     },
     content,
     get map() {
@@ -350,7 +377,10 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
       }
     },
     dispose() {
+      if (disposed) return;
       disposed = true;
+      unsubscribe?.();
+      opts.transport?.dispose?.();
       epoch++;
       aiRunning = false;
       presentation.attach(null);
@@ -396,6 +426,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
 
   if (opts.presenter) presentation.attach(opts.presenter);
   input.reset(initialInput);
+  const unsubscribe = opts.transport?.onRemoteEvents?.(commit);
   openWindows();
   scheduleAi();
   return session;

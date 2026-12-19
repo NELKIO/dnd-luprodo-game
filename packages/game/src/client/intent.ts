@@ -37,7 +37,6 @@ import type {
   InputMode,
   OverlayState,
   PickResult,
-  UiText,
 } from '../types';
 import { actionName, damageOf, healOf, nameOf, propName, saveFailChance, successChance } from './common';
 
@@ -278,7 +277,7 @@ export function analyze({ s, ctx, mode, actor: id, pick }: AnalyzeInput): Analys
   if (entity && mode.kind === 'select') {
     const rel = relationOf(actor, entity);
     out.highlights.push({ entity: entity.id, kind: rel === 'self' ? 'ally' : rel });
-    if (s.party.members.includes(entity.id)) {
+    if (turn ? rel === 'self' : s.party.members.includes(entity.id)) {
       out.select = entity.id;
       return done('default');
     }

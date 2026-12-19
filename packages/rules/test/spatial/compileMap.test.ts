@@ -98,6 +98,34 @@ describe('compileMap', () => {
     expect(m.walkable[cellOf(m, 10, 10)]).toBe(1);
   });
 
+  it('потолок укрытия PROP_COVER: столы/троны/деревья — half, шкафы/повозки/валуны — threeQuarters, закрытые ворота — full', () => {
+    const box = { min: v(-0.5, 0, -0.5), max: v(0.5, 2, 0.5) };
+    const cases: readonly [string, 'half' | 'threeQuarters' | 'full'][] = [
+      ['brazier', 'half'],
+      ['desk', 'half'],
+      ['throne', 'half'],
+      ['tree', 'half'],
+      ['bookshelf', 'threeQuarters'],
+      ['wagon', 'threeQuarters'],
+      ['boulder', 'threeQuarters'],
+      ['gate', 'full'],
+    ];
+    const m = compileMap(
+      makeMapDef({
+        props: cases.map(([kind], i) => ({
+          id: `p_${kind}`,
+          kind,
+          pos: v(1 + i * 1.5, 0, 1),
+          rotY: 0,
+          blocks: box,
+        })),
+      }),
+    );
+    for (const [kind, expected] of cases) {
+      expect(m.blockers.find((b) => b.propId === `p_${kind}`)?.cover, kind).toBe(expected);
+    }
+  });
+
   it('поворот пропа на 90° поворачивает бокс', () => {
     const bench: MapProp = {
       id: 'bench',

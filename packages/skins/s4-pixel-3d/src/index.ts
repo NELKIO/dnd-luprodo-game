@@ -33,7 +33,7 @@ export { DEFAULT_PALETTE_DITHER, PaletteDitherEffect } from './paletteDitherEffe
 export { DEFAULT_PIXEL_OUTLINE, OUTLINE_SOFT_BAND, PIXEL_OUTLINE_FRAG, PixelOutlineEffect } from './pixelOutlineEffect';
 export { installS4Post, type S4Post } from './post';
 export { createS4Renderer, S4_SHADOW_MAP_TYPE, type S4Renderer, type S4RendererOptions } from './renderer';
-export { buildSakuraTrees, createSakuraPetals } from './sakuraDecor';
+export { buildSakuraTrees, createSakuraPetals, isOutdoorMap } from './sakuraDecor';
 export {
   buildScene3DOptions,
   createS4CameraRigs,

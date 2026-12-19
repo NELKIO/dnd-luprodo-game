@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createMockSession } from '@luprodo/game';
-import type { ActionDef, GameEvent } from '@luprodo/rules';
+import { type ActionDef, compileMap, type GameEvent, type MapDef } from '@luprodo/rules';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
@@ -27,6 +27,7 @@ import {
   splitActionGroup,
   visualForItem,
 } from '../src/index';
+import { PROP_MODELS } from '../src/props';
 
 const session = createMockSession('combat');
 const map = session.map;
@@ -77,6 +78,48 @@ describe('kitMapping', () => {
 
   it('кит детерминирован', () => {
     expect(JSON.stringify(mapKit(map))).toBe(JSON.stringify(mapKit(map)));
+  });
+
+  it.each(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall'] as const)(
+    'арена %s строится kitMapping и generateDecor без ошибок и в допуске ±10%%',
+    async (mapId) => {
+      const mod = (await import(
+        new URL(`../../content/packs/campaign-stage0/maps/${mapId}.ts`, import.meta.url).href
+      )) as Record<string, MapDef>;
+      const mapDef = mod[mapId];
+      expect(mapDef, mapId).toBeDefined();
+      const compiled = compileMap(mapDef as MapDef);
+      const kit = mapKit(compiled);
+      expect(kit.length).toBeGreaterThan(50);
+      for (const p of kit) {
+        if (p.piece.startsWith('proc:')) continue;
+        expect(catalog.models[p.piece], `${mapId}: ${p.piece}`).toBeDefined();
+        if (p.modular && !p.at && KIT_SIZE[p.piece]) {
+          const s = horizontalScale(p);
+          expect(s, p.piece).not.toBeNull();
+          const [len] = s as [number, number];
+          expect(Math.abs(len - 1), `${mapId} ${p.piece} @ ${p.brush}: ${len.toFixed(3)}`).toBeLessThanOrEqual(
+            SCALE_TOLERANCE + 1e-6,
+          );
+        }
+      }
+      const decor = generateDecor(compiled, 1);
+      const big = decor.placements.filter((p) => (p.scale ?? 1) > 0.5 && p.kind !== 'foliage');
+      for (const s of compiled.def.spawns) {
+        for (const p of big) {
+          const at = p.at ?? p.box.min;
+          expect(Math.hypot(at.x - s.pos.x, at.z - s.pos.z), `${mapId} ${p.piece} у спавна ${s.id}`).toBeGreaterThan(
+            0.5,
+          );
+        }
+      }
+    },
+  );
+
+  it('все модели PROP_MODELS присутствуют в catalog.json', () => {
+    for (const key of PROP_MODELS) {
+      expect(catalog.models[key], key).toBeDefined();
+    }
   });
 });
 
@@ -195,12 +238,30 @@ describe('characters', () => {
     }
   });
 
-  it('снаряжение героев имеет визуал', () => {
+  it('снаряжение героев и врагов имеет визуал', () => {
     expect(visualForItem('longsword', 'kairen', 'mainHand')).toBe('sword');
+    expect(visualForItem('greataxe', 'banditBruiser', 'mainHand')).toBe('greataxe');
     expect(visualForItem('mentorShield', 'kairen', 'offHand')).toBe('shield_mentor');
     expect(visualForItem('shield', 'skeleton', 'offHand')).toBe('skeleton_shield');
+    expect(visualForItem('shortsword', 'skeletonArcher', 'mainHand')).toBe('skeleton_blade');
     expect(visualForItem('quarterstaff', 'pim', 'mainHand')).toBe('staff');
     expect(visualForItem('chainMail', 'kairen', 'body')).toBeNull();
+  });
+
+  it('каждый новый враг бестиария имеет выделенный профиль в CHARACTER_DEFS', () => {
+    for (const key of [
+      'goblin',
+      'goblin-archer',
+      'skeleton-archer',
+      'dire-wolf',
+      'bandit-bruiser',
+      'battle-mage',
+      'assassin',
+    ]) {
+      const { key: resolved, def } = characterDefFor({ id: key, modelKey: key });
+      expect(resolved, key).toBe(key);
+      expect(catalog.models[def.base], def.base).toBeDefined();
+    }
   });
 
   it('Animator с headScale держит масштаб головы ровно 0,78 за 100 кадров без схлопывания (с треком и без)', () => {

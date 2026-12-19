@@ -12,12 +12,12 @@
 import type { OverlayState, PickResult } from '@luprodo/game';
 import type { Renderer, RendererContext } from '@luprodo/render-core';
 import type { GameEvent, GameState, Vec3 } from '@luprodo/rules';
-import { createScene3D, type Scene3D, type Scene3DHooks } from '@luprodo/scene3d';
+import { type CharacterAppearance3D, createScene3D, type Scene3D, type Scene3DHooks } from '@luprodo/scene3d';
 import * as THREE from 'three';
 import { createS4MaterialHook, retuneS4Lighting } from './materials';
 import type { S4PresetId } from './palette';
 import { installS4Post, type S4Post } from './post';
-import { buildSakuraTrees, createSakuraPetals } from './sakuraDecor';
+import { buildSakuraTrees, createSakuraPetals, isOutdoorMap } from './sakuraDecor';
 import { buildScene3DOptions, resolveS4Settings, S4_PRESETS, type S4Settings } from './settings';
 import {
   createLightStabilizer,
@@ -35,6 +35,7 @@ import {
 export const S4_SHADOW_MAP_TYPE: THREE.ShadowMapType = THREE.PCFShadowMap;
 
 export interface S4RendererOptions {
+  appearances?: Record<string, CharacterAppearance3D>;
   settings?: Partial<S4Settings>;
   followTurns?: boolean;
   autoStart?: boolean;
@@ -51,7 +52,9 @@ export interface S4Renderer extends Renderer {
 
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
   const query = new URLSearchParams(globalThis.location?.search).get('preset');
-  const preset = opts.settings?.preset ?? (query === 'sakura' ? 'sakura' : 'twilight');
+  const sunny = ['trialCourtyard', 'provincialRoad'].includes(ctx.session.map.def.id);
+  const preset =
+    opts.settings?.preset ?? (query === 'twilight' || query === 'sakura' ? query : sunny ? 'sakura' : 'twilight');
   const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset });
   const materials = createS4MaterialHook(settings.toonSteps, settings.preset);
   let trees: ReturnType<typeof buildSakuraTrees> | undefined;
@@ -79,19 +82,22 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     ...(opts.followTurns !== undefined ? { followTurns: opts.followTurns } : {}),
     ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
   });
+  if (opts.appearances) options.appearances = opts.appearances;
   const scene = createScene3D(ctx, options);
 
   function applyAtmosphere() {
     retuneS4Lighting(scene, settings.preset);
     const spring = settings.preset === 'sakura';
-    if (spring && !trees) {
+    const outdoor = isOutdoorMap(ctx.session.map.def);
+    const showSakura = spring && outdoor;
+    if (showSakura && !trees) {
       const size = ctx.session.map.def.size;
       trees = buildSakuraTrees(size, materials.toonRamp);
       petals = createSakuraPetals(size);
       scene.root.add(trees, petals.mesh);
     }
-    if (trees) trees.visible = spring;
-    if (petals) petals.mesh.visible = spring;
+    if (trees) trees.visible = showSakura;
+    if (petals) petals.mesh.visible = showSakura;
   }
 
   // Стабильные тени без «ползущей» лесенки (задаём до `init` и компиляции материалов).

@@ -63,8 +63,8 @@ export const S4_PALETTE_SIZE = S4_PALETTE.length;
 
 export const S4_OUTLINE_COLOR_SAKURA = '#1e1c2e';
 export const S4_PALETTE_SAKURA = [
-  // Тёплый известняк и брусчатка
-  '#fbf5ea',
+  // Тёплый золотисто-кремовый известняк и брусчатка
+  '#fdf7ec',
   '#e5dac7',
   '#c4b6a1',
   '#968a7c',
@@ -87,8 +87,8 @@ export const S4_PALETTE_SAKURA = [
   // Небо и лазурная магия
   '#2d68bf',
   '#5ea2e6',
-  '#9fd5fa',
-  '#def2ff',
+  '#a2d8ff',
+  '#e2f4ff',
   // Дерево и латунь
   '#543929',
   '#855b3e',
@@ -125,18 +125,18 @@ export const S4_LIGHTS = {
 } as const;
 
 export const S4_LIGHTS_SAKURA = {
-  sun: '#fff2d6',
-  sunIntensity: 3.6,
-  hemiSky: '#a8d8ff',
-  hemiGround: '#d4b8a8',
-  hemiIntensity: 1.55,
-  fill: '#cfe4ff',
-  fillIntensity: 0.55,
-  skyTop: '#3e84db',
-  skyMid: '#8ec7f7',
-  skyHorizon: '#fff1e6',
-  background: '#9fd5fa',
-  fog: '#d9e6f5',
+  sun: '#fff4da',
+  sunIntensity: 3.7,
+  hemiSky: '#b2dcff',
+  hemiGround: '#dcc0ad',
+  hemiIntensity: 1.6,
+  fill: '#d6e8ff',
+  fillIntensity: 0.58,
+  skyTop: '#428be0',
+  skyMid: '#94cdfa',
+  skyHorizon: '#fff4e8',
+  background: '#a2d8ff',
+  fog: '#ddeaf7',
 } as const;
 
 /** Упорядоченная матрица дизеринга Байера 4×4, нормированная в диапазон `[-0.5, +0.4375]`. */

@@ -2,13 +2,11 @@
  * Всплывающие числа над юнитами (контракты §8): урон цветом типа, «Крит!», «Промах», лечение. Привязка —
  * `worldToScreen(live-позиция)` каждый кадр, появление — по старту пакета подачи (синхронно с анимацией, §5.4).
  * Клик по числу урона открывает в журнале бросок, который его вызвал («кость с историей»).
- * Здесь же — «Безмолвный колокол» под ногами того, чей ход.
  */
 import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { damageRollInBatch } from '../adapters/rolls';
-import { Bell } from '../components/Bits';
-import { useScale, useSessionValue, useUi } from '../context';
+import { useScale, useUi } from '../context';
 import type { EntityId, GameEvent, Vec3 } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
@@ -107,11 +105,6 @@ export function FloatingText(_: SlotProps) {
     };
   }, [session]);
 
-  const turnActor = useSessionValue((_vm, s) => {
-    const state = s.getState();
-    return state.mode === 'combat' ? state.combat?.turn.actorId : undefined;
-  });
-
   // Привязка к юнитам каждый кадр (юниты двигаются, камера вращается).
   useEffect(() => {
     if (!worldToScreen) return;
@@ -119,10 +112,10 @@ export function FloatingText(_: SlotProps) {
     const pos = (id: EntityId): Vec3 | undefined => session.live.get(id)?.pos ?? session.getState().entities[id]?.pos;
     const frame = () => {
       for (const [key, el] of nodes.current) {
-        const [kind, id] = key.split('|') as [string, string];
+        const [, id] = key.split('|') as [string, string];
         const p = pos(id);
         if (!p) continue;
-        const s = worldToScreen({ x: p.x, y: p.y + (kind === 'bell' ? 0.02 : HEAD_HEIGHT), z: p.z });
+        const s = worldToScreen({ x: p.x, y: p.y + HEAD_HEIGHT, z: p.z });
         el.style.transform = `translate(${s.x / scale}px, ${s.y / scale}px)`;
         el.style.visibility = s.visible ? 'visible' : 'hidden';
       }
@@ -139,11 +132,6 @@ export function FloatingText(_: SlotProps) {
   };
   return (
     <div className="lp-floats" aria-hidden>
-      {turnActor ? (
-        <span key={`bell-${turnActor}`} className="lp-floats__anchor lp-turnmark" ref={bind(`bell|${turnActor}`)}>
-          <Bell className="lp-turnmark__bell" />
-        </span>
-      ) : null}
       {items.map((it) => (
         <span key={it.id} className="lp-floats__anchor" ref={bind(`float${it.id}|${it.entity}`)}>
           <button

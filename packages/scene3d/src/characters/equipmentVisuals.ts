@@ -12,6 +12,7 @@ import { PALETTE } from '../materials/palette';
 
 export type VisualKey =
   | 'sword'
+  | 'greataxe'
   | 'shortsword'
   | 'scimitar'
   | 'dagger'
@@ -35,6 +36,7 @@ interface VisualDef {
 
 export const VISUALS: Record<VisualKey, VisualDef> = {
   sword: { model: 'kaykit-adventurers/items/sword_1handed' },
+  greataxe: { model: 'kaykit-adventurers/items/axe_2handed' },
   shortsword: { model: 'kaykit-adventurers/items/sword_1handed', scale: 0.85 },
   scimitar: { model: 'kaykit-adventurers/items/sword_1handed', scale: 0.92, tint: '#c9b8a0' },
   dagger: { model: 'kaykit-adventurers/items/dagger' },
@@ -52,10 +54,12 @@ export const VISUALS: Record<VisualKey, VisualDef> = {
 
 /** Предмет → визуал; `templateId` уточняет (скелеты получают свои клинки). */
 export function visualForItem(defId: string, templateId: string, slot: string): VisualKey | null {
-  const skeleton = templateId === 'skeleton';
+  const skeleton = templateId === 'skeleton' || templateId === 'skeletonArcher';
   switch (defId) {
     case 'longsword':
       return 'sword';
+    case 'greataxe':
+      return 'greataxe';
     case 'shortsword':
       return skeleton ? 'skeleton_blade' : 'shortsword';
     case 'scimitar':

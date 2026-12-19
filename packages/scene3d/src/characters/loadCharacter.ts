@@ -13,9 +13,10 @@ import type { Creature, GameState } from '@luprodo/rules';
 import * as THREE from 'three';
 import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { AssetLoader } from '../assets';
-import type { MaterialFactory, MaterialKind } from '../materials/palette';
+import type { MaterialFactory, MaterialHook, MaterialKind } from '../materials/palette';
 import { type RecolorRule, recolorTexture } from '../materials/recolor';
 import { Animator, type ClipMap } from './animator';
+import { applyCharacterAppearance, type CharacterAppearance3D, disposeAppearance, proportions } from './appearance3d';
 import { createEquipmentRig, type EquipmentRig, findNode } from './equipmentVisuals';
 
 export type RigKind = 'kaykit' | 'skeleton' | 'wolf';
@@ -204,6 +205,100 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   },
   // «Большой серый волк» вожака: крупнее и теплее исходного бирюзового меха.
   wolf: { base: 'oga-animated-wolf/wolf', rig: 'wolf', scale: 1.0, radius: 0.5, tint: [3.2, 2.0, 1.9] },
+  // ─── Расширенный бестиарий симулятора боёв ───
+  goblin: {
+    base: `${ADV}Rogue`,
+    rig: 'kaykit',
+    scale: 0.56,
+    hide: ROGUE_ITEMS,
+    radius: 0.3,
+    recolor: [
+      { from: '#f5bd98', to: '#639148' }, // зелёная кожа гоблина
+      { from: '#f3b08a', to: '#557d3e' },
+      { from: '#e1b394', to: '#5d8743' },
+      { from: '#086253', to: '#6b472c' }, // кожаный обвес и лохмотья
+      { from: '#008454', to: '#593b24' },
+      { from: '#008453', to: '#593b24' },
+      { from: '#67b46f', to: '#7d5738' },
+    ],
+  },
+  'goblin-archer': {
+    base: `${ADV}Rogue_Hooded`,
+    rig: 'kaykit',
+    scale: 0.56,
+    hide: ROGUE_ITEMS,
+    radius: 0.3,
+    recolor: [
+      { from: '#f5bd98', to: '#639148' },
+      { from: '#f3b08a', to: '#557d3e' },
+      { from: '#e1b394', to: '#5d8743' },
+      { from: '#086253', to: '#3d5e37' }, // лесной капюшон снайпера
+      { from: '#008454', to: '#4b5932' },
+      { from: '#008453', to: '#4b5932' },
+      { from: '#67b46f', to: '#8a6b43' },
+    ],
+  },
+  'skeleton-archer': {
+    base: `${SK}Skeleton_Rogue`,
+    rig: 'skeleton',
+    scale: 0.78,
+    hide: [],
+    radius: 0.35,
+    recolor: [
+      { from: '#e8ceb4', to: '#dfd0a4' }, // выбеленные кости
+      { from: '#e7ceb4', to: '#dfd0a4' },
+      { from: '#ac2741', to: '#353e59' }, // тёмно-синий капюшон стрелка
+      { from: '#6d233c', to: '#282f45' },
+      { from: '#575884', to: '#434a66' },
+    ],
+  },
+  'dire-wolf': {
+    base: 'oga-animated-wolf/wolf',
+    rig: 'wolf',
+    scale: 1.38,
+    widen: 1.1,
+    radius: 0.65,
+    tint: [1.45, 1.4, 1.6],
+  },
+  'bandit-bruiser': {
+    base: `${ADV}Barbarian`,
+    rig: 'kaykit',
+    scale: 0.88,
+    widen: 1.14,
+    hide: ['Barbarian_Hat', '1H_Axe', '1H_Axe_Offhand'],
+    radius: 0.44,
+    recolor: [
+      { from: '#4d6c83', to: '#6e2328' }, // багровый наплечник и плащ громилы
+      { from: '#d5dcdf', to: '#636875' }, // потемневшая сталь
+      { from: '#908781', to: '#2b201c', cells: [[1, 0]] }, // тёмная борода
+    ],
+  },
+  'battle-mage': {
+    base: `${ADV}Mage`,
+    rig: 'kaykit',
+    scale: 0.8,
+    hide: ['Spellbook', '1H_Wand'],
+    radius: 0.36,
+    recolor: [
+      { from: '#47436e', to: '#2b3275' }, // королевский академический индиго
+      { from: '#2c294c', to: '#1e2254' },
+      { from: '#a41a5a', to: '#b8324a' }, // алая окантовка боевого мага
+      { from: '#b45829', to: '#e0b75e' }, // золотые пряжки
+    ],
+  },
+  assassin: {
+    base: `${ADV}Rogue_Hooded`,
+    rig: 'kaykit',
+    scale: 0.8,
+    hide: ROGUE_ITEMS,
+    radius: 0.36,
+    recolor: [
+      { from: '#086253', to: '#8a1f30' }, // алый шарф
+      { from: '#008454', to: '#1b1d26' }, // обсидиановый капюшон и плащ
+      { from: '#008453', to: '#1b1d26' },
+      { from: '#67b46f', to: '#353847' },
+    ],
+  },
 };
 
 /** Запасной вид для неизвестного `modelKey`. */
@@ -354,6 +449,8 @@ export function createCharacter(
   c: Creature,
   state: GameState,
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
+  appearance?: CharacterAppearance3D,
+  materialHook?: MaterialHook,
 ): CharacterView {
   const { key, def } = characterDefFor(c);
   const shape = modelScaleFor(def);
@@ -366,6 +463,7 @@ export function createCharacter(
     if (node) node.visible = false;
   }
   const meshes: THREE.Mesh[] = [];
+  const extraGeometries: THREE.BufferGeometry[] = [];
   model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
@@ -379,6 +477,7 @@ export function createCharacter(
       let t = textureCache.get(tk);
       if (!t) {
         t = recolorTexture(map, def.recolor ?? [], 512, muted ? { saturation: CHARACTER_SATURATION } : {});
+        t.userData.shared = true;
         textureCache.set(tk, t);
       }
       map = t;
@@ -407,6 +506,7 @@ export function createCharacter(
     if (head) {
       const mat = mats.get({ kind: 'character', color: '#2a1d1f', roughness: 0.62 });
       const geo = hornGeometry();
+      extraGeometries.push(geo);
       for (const side of [-1, 1]) {
         const h = new THREE.Mesh(geo, mat);
         h.position.set(0.26 * side, 0.78, 0.05);
@@ -422,17 +522,20 @@ export function createCharacter(
     const head = findNode(model, 'head');
     if (head) {
       const mat = mats.get({ kind: 'character', color: '#3a2f2a', roughness: 0.9 });
-      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5), mat);
+      const capGeo = new THREE.SphereGeometry(0.5, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.5);
+      const cap = new THREE.Mesh(capGeo, mat);
       cap.position.set(0, 0.6, -0.02);
       cap.scale.set(1.04, 0.78, 1.04);
       cap.castShadow = true;
       head.add(cap);
       meshes.push(cap);
-      const knot = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.3, 5), mat);
+      const knotGeo = new THREE.ConeGeometry(0.08, 0.3, 5);
+      const knot = new THREE.Mesh(knotGeo, mat);
       knot.position.set(0.18, 0.62, -0.5);
       knot.rotation.set(-2.2, 0, 0.4);
       head.add(knot);
       meshes.push(knot);
+      extraGeometries.push(capGeo, knotGeo);
     }
   }
   // Повязка на глазу экзаменатора.
@@ -440,14 +543,17 @@ export function createCharacter(
     const head = findNode(model, 'head');
     if (head) {
       const mat = mats.get({ kind: 'character', color: '#1d1716', roughness: 0.8 });
-      const patch = new THREE.Mesh(new THREE.CircleGeometry(0.11, 10), mat);
+      const patchGeo = new THREE.CircleGeometry(0.11, 10);
+      const patch = new THREE.Mesh(patchGeo, mat);
       patch.position.set(-0.16, 0.54, 0.475);
       head.add(patch);
-      const strap = new THREE.Mesh(new THREE.TorusGeometry(0.47, 0.016, 4, 28), mat);
+      const strapGeo = new THREE.TorusGeometry(0.47, 0.016, 4, 28);
+      const strap = new THREE.Mesh(strapGeo, mat);
       strap.position.set(0, 0.6, 0);
       strap.rotation.set(Math.PI / 2 - 0.25, 0.35, 0);
       head.add(strap);
       meshes.push(patch, strap);
+      extraGeometries.push(patchGeo, strapGeo);
     }
   }
   if (def.extras?.includes('glasses')) {
@@ -455,18 +561,32 @@ export function createCharacter(
     if (head) {
       const mat = mats.get({ kind: 'metal', color: '#c99a3e', roughness: 0.3, metalness: 0.8 });
       const ring = new THREE.TorusGeometry(0.1, 0.018, 4, 12);
+      extraGeometries.push(ring);
       for (const side of [-1, 1]) {
         const g = new THREE.Mesh(ring, mat);
         g.position.set(0.15 * side, 0.52, 0.47);
         head.add(g);
+        meshes.push(g);
       }
     }
+  }
+
+  let height = shape.height;
+  if (appearance && def.rig !== 'wolf') {
+    const known = new Set<THREE.Object3D>(meshes);
+    applyCharacterAppearance(model, appearance, materialHook ? { materialHook } : {});
+    height *= proportions(appearance).height;
+    model.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || known.has(m)) return;
+      meshes.push(m);
+      onMesh?.('character', m);
+    });
   }
 
   const root = new THREE.Group();
   root.name = `entity:${c.id}`;
   root.add(model);
-  const height = shape.height;
   const collider = new THREE.Mesh(
     new THREE.CylinderGeometry(def.radius, def.radius, height, 8),
     new THREE.MeshBasicMaterial({ visible: false }),
@@ -503,6 +623,9 @@ export function createCharacter(
     dispose() {
       animator.dispose();
       equipment?.dispose();
+      disposeAppearance(model);
+      for (const geo of extraGeometries) geo.dispose();
+      extraGeometries.length = 0;
       collider.geometry.dispose();
       (collider.material as THREE.Material).dispose();
     },

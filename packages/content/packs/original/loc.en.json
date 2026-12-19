@@ -1,4 +1,16 @@
 {
+  "content.original.action.poisonStrike.desc": "A venomous blade thrust dealing weapon damage plus 2d6 [[rule:damage.poison|poison]] damage.",
+  "content.original.action.poisonStrike.name": "Venomous Strike",
+  "content.original.creature.assassin.desc": "A lethal mobile duelist armed with poisoned blades and a shortbow.",
+  "content.original.creature.assassin.name": "Assassin",
+  "content.original.creature.banditBruiser.desc": "A heavy frontline thug wielding a greataxe who breaks formations with brutal shoves.",
+  "content.original.creature.banditBruiser.name": "Bandit Bruiser",
+  "content.original.creature.battleMage.desc": "A rogue academy caster wielding fire and force spells, protected by Shield and Misty Step.",
+  "content.original.creature.battleMage.name": "Battle Mage",
+  "content.original.creature.goblinArcher.desc": "A nimble gallery marksman who peppers foes with arrows and ducks behind cover.",
+  "content.original.creature.goblinArcher.name": "Goblin Archer",
+  "content.original.creature.skeletonArcher.desc": "An undead marksman that keeps corridors pinned under steady shortbow fire.",
+  "content.original.creature.skeletonArcher.name": "Skeleton Archer",
   "content.original.status.notYetActed.desc": "The creature has not taken its first turn in this combat.",
   "content.original.status.notYetActed.name": "Has not acted yet"
 }

@@ -4,6 +4,8 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { GameUI } from '../src/App';
 import type { ReactionPrompt } from '../src/gameTypes';
+import { HOVER_PAD, placeHover } from '../src/slots/HoverPreview';
+import { computeOrbRing } from '../src/slots/ResourceBar';
 import { SLOT_NAMES, UI_LAYOUT_IDS, type UiOverrides, type UiWindows } from '../src/types';
 
 const render = (props: Parameters<typeof GameUI>[0]) => renderToString(createElement(GameUI, props));
@@ -86,5 +88,231 @@ describe('GameUI: окна и сцены', () => {
     expect(html).toContain('my-hotbar');
     expect(html).not.toContain('lp-hotbar__grid');
     expect(SLOT_NAMES).toContain('Hotbar');
+  });
+
+  it('колокольчик полностью удалён из HUD и 3D-маркера хода', () => {
+    const html = render({
+      session: createMockSession('combat'),
+      layout: 'bg3',
+      worldToScreen: () => ({ x: 400, y: 300, visible: true }),
+    });
+    expect(html).not.toContain('lp-bell');
+    expect(html).not.toContain('lp-turnmark');
+    expect(html).toContain('lp-turn-badge');
+  });
+
+  it('тактическая сфера HP + кольцо движения + кристаллы экономии и отсутствие буквенных монограмм в хотбаре', () => {
+    for (const layout of ['bg3', 'diablo'] as const) {
+      const html = render({ session: createMockSession('combat'), layout });
+      expect(html).toContain('data-tactical-orb');
+      expect(html).toContain('lp-tactical-orb__ring');
+      expect(html).toContain('lp-eco-crystals');
+      // В иконках ресурсов и хотбара не должно быть буквенных монограмм.
+      expect(html).not.toContain('lp-icon--fallback"><span class="lp-monogram"');
+    }
+  });
+
+  it('preset передаёт data-preset на корень (sakura по умолчанию, twilight по пропсу)', () => {
+    expect(render({ session: createMockSession('combat'), layout: 'bg3' })).toContain('data-preset="sakura"');
+    expect(render({ session: createMockSession('combat'), layout: 'bg3', preset: 'twilight' })).toContain(
+      'data-preset="twilight"',
+    );
+  });
+
+  it('компактный HoverPreview: пилюля движения, боевой бейдж и багровая пилюля без «Как исправить»', () => {
+    const base = createMockSession('combat');
+    const withHover = (info: ReturnType<typeof base.vm.hoverInfo>) => ({
+      ...base,
+      vm: { ...base.vm, hoverInfo: () => info },
+    });
+
+    const moveHtml = render({
+      session: withHover({
+        mode: 'move',
+        target: { point: { x: 2, y: 0, z: 2 } },
+        path: { length: 4.5, cost: 4.5, remaining: 4.5, reachable: true },
+        cover: 'none',
+        highGround: false,
+        modifiers: [],
+        warnings: [],
+        reasons: [],
+        valid: true,
+        preview: [{ text: 'Пройти 4,5 м' }],
+        cursor: 'move',
+      }),
+      layout: 'bg3',
+    });
+    expect(moveHtml).toContain('data-hover-mode="move"');
+    expect(moveHtml).toContain('4,5 м');
+    expect(moveHtml).not.toContain('T — закрепить');
+
+    const invalidHtml = render({
+      session: withHover({
+        mode: 'targeting',
+        target: { entity: 'corvin' },
+        cover: 'none',
+        highGround: false,
+        modifiers: [],
+        warnings: [],
+        reasons: [{ code: 'outOfRange' }],
+        valid: false,
+        preview: [],
+        cursor: 'invalid',
+      }),
+      layout: 'bg3',
+    });
+    expect(invalidHtml).toContain('data-hover-mode="invalid"');
+    expect(invalidHtml).not.toContain('Как исправить');
+    expect(invalidHtml).not.toContain('How to fix');
+
+    const combatHtml = render({
+      session: withHover({
+        mode: 'targeting',
+        target: { entity: 'corvin' },
+        title: { text: 'Корвин' },
+        action: { choice: { action: 'meleeAttack' }, name: { text: 'Удар' } },
+        hitChance: 0.75,
+        expectedDamage: { dice: '1d8+3', type: 'slashing', min: 4, max: 11, avg: 7.5, expected: 5.8 },
+        cover: 'half',
+        highGround: true,
+        modifiers: [],
+        warnings: [],
+        reasons: [],
+        valid: true,
+        preview: [],
+        cursor: 'attack',
+      }),
+      layout: 'bg3',
+    });
+    expect(combatHtml).toContain('data-hover-mode="combat"');
+    expect(combatHtml).toContain('75');
+    expect(combatHtml).toContain('1d8+3');
+    expect(combatHtml).not.toContain('T — закрепить');
+  });
+
+  it('HoverPreview зажимает координаты в границах холста HUD и переворачивается у правого края', () => {
+    const view = { w: 1600, h: 900 };
+    const size = { w: 260, h: 96 };
+    const right = placeHover({ x: 1590, y: 450 }, size, view);
+    expect(right.flipLeft).toBe(true);
+    expect(right.x).toBeGreaterThanOrEqual(HOVER_PAD);
+    expect(right.x + size.w).toBeLessThanOrEqual(view.w - HOVER_PAD);
+
+    const topLeft = placeHover({ x: 0, y: 0 }, size, view);
+    expect(topLeft.x).toBeGreaterThanOrEqual(HOVER_PAD);
+    expect(topLeft.y).toBe(HOVER_PAD);
+
+    const bottomRight = placeHover({ x: 1600, y: 900 }, size, view);
+    expect(bottomRight.x + size.w).toBeLessThanOrEqual(view.w - HOVER_PAD);
+    expect(bottomRight.y + size.h).toBe(view.h - HOVER_PAD);
+
+    const base = createMockSession('combat');
+    const session = {
+      ...base,
+      vm: {
+        ...base.vm,
+        hoverInfo: () => ({
+          mode: 'targeting' as const,
+          target: { point: { x: 2, y: 0, z: 2 } },
+          title: { text: 'Цель' },
+          action: { choice: { action: 'meleeAttack' }, name: { text: 'Удар' } },
+          hitChance: 0.7,
+          cover: 'none' as const,
+          highGround: false,
+          modifiers: [],
+          warnings: [],
+          reasons: [],
+          valid: true,
+          preview: [],
+          cursor: 'attack' as const,
+        }),
+      },
+    };
+    const html = render({
+      session,
+      layout: 'bg3',
+      worldToScreen: () => ({ x: 1595, y: 895, visible: true }),
+    });
+    const mx = /--hover-x:([\d.]+)px/.exec(html);
+    const my = /--hover-y:([\d.]+)px/.exec(html);
+    expect(mx).not.toBeNull();
+    expect(my).not.toBeNull();
+    expect(Number(mx?.[1])).toBeLessThan(1595);
+    expect(Number(my?.[1])).toBeLessThan(895);
+  });
+
+  it('классический DialogueView получает inert при активном броске и a11y-атрибуты истории и реплики', () => {
+    const base = createMockSession('dialogue');
+    const baseDlg = base.vm.dialogue();
+    if (!baseDlg) throw new Error('expected dialogue fixture');
+    const dlg = {
+      ...baseDlg,
+      line: { text: 'Текущая реплика' },
+      history: [
+        { speaker: { text: 'Страж' }, text: { text: 'Предыдущая реплика' } },
+        { speaker: { text: 'Пим' }, text: { text: 'Ответ' } },
+      ],
+    };
+    const sessionNormal = {
+      ...base,
+      vm: { ...base.vm, dialogue: () => dlg, pendingRoll: () => null },
+    };
+    const normalHtml = render({ session: sessionNormal, layout: 'bg3' });
+    expect(normalHtml).not.toMatch(/lp-dlg-wrap[^>]*inert/);
+    expect(normalHtml).toMatch(/lp-vn__text[^>]*aria-live="polite"/);
+    const ctrl = /aria-controls="([^"]+)"/.exec(normalHtml)?.[1];
+    expect(ctrl).toBeTruthy();
+    expect(normalHtml).toContain(`id="${ctrl}"`);
+    expect(normalHtml).toMatch(/<ol[^>]*class="lp-vn__history"[^>]*aria-label="[^"]+"/);
+
+    const roll = createMockSession('roll').vm.pendingRoll();
+    expect(roll).not.toBeNull();
+    const sessionRolling = {
+      ...base,
+      vm: {
+        ...base.vm,
+        dialogue: () => dlg,
+        pendingRoll: () => roll,
+      },
+    };
+    const rollingHtml = render({ session: sessionRolling, layout: 'bg3' });
+    expect(rollingHtml).toMatch(/class="lp-dlg-wrap lp-vn-wrap is-behind"[^>]*inert/);
+  });
+
+  it('TacticalOrb: Рывок не перекручивает кольцо > 360°, temp HP отображается и при 100% HP', () => {
+    const dash = computeOrbRing(18, 9, 0);
+    expect(dash.keepFrac).toBe(1);
+    expect(dash.planFrac).toBe(0);
+    const dashPlan = computeOrbRing(18, 9, 4.5);
+    expect(dashPlan.keepFrac).toBeCloseTo(0.75);
+    expect(dashPlan.planFrac).toBeCloseTo(0.25);
+    expect(dashPlan.keepFrac + dashPlan.planFrac).toBeLessThanOrEqual(1);
+    expect(dashPlan.keepMove).toBe(13.5);
+    expect(computeOrbRing(0, 0, 5)).toEqual({ planMove: 0, keepMove: 0, keepFrac: 0, planFrac: 0 });
+    expect(computeOrbRing(9, 9, Number.NaN)).toEqual({ planMove: 0, keepMove: 9, keepFrac: 1, planFrac: 0 });
+
+    const base = createMockSession('combat');
+    const actor = base.input.actor ?? base.vm.party().members[0]?.id;
+    if (!actor) throw new Error('expected actor fixture');
+    const baseRes = base.vm.resources(actor);
+    const basePort = base.vm.portrait(actor);
+    if (!baseRes || !basePort) throw new Error('expected resources and portrait fixture');
+    const session = {
+      ...base,
+      vm: {
+        ...base.vm,
+        resources: (id: string) =>
+          id === actor ? { ...baseRes, movement: { left: 18, max: 9 } } : base.vm.resources(id),
+        portrait: (id: string) =>
+          id === actor
+            ? { ...basePort, hp: { ...basePort.hp, current: basePort.hp.max, shown: basePort.hp.max, temp: 7 } }
+            : base.vm.portrait(id),
+      },
+    };
+    const html = render({ session, layout: 'bg3' });
+    expect(html).toContain('18 м');
+    expect(html).toContain('has-temp');
+    expect(html).toContain('lp-tactical-orb__temp');
+    expect(html).toMatch(/lp-tactical-orb__temptag[^>]*>\+(?:<!-- -->)?7</);
   });
 });

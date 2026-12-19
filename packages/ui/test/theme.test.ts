@@ -88,4 +88,65 @@ describe('тема UI-кита', () => {
   it('у каждой раскладки есть свой файл с корневым классом', () => {
     for (const id of UI_LAYOUT_IDS) expect(read(`layouts/${id}.css`)).toContain(`.lp-ui--${id}`);
   });
+
+  it('tabletop задаёт контрастные токены для HoverPreview и DialogueView (≥ 4.5:1)', () => {
+    const css = read('layouts/tabletop.css');
+    const hoverBlock = /\.lp-ui--tabletop\s+\.lp-hover\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    const dlgBlock = /\.lp-ui--tabletop\s+\.lp-dlg\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(hoverBlock).toContain('--ui-hover-bg: var(--t-paper)');
+    expect(hoverBlock).toContain('--ui-move-color:');
+    expect(dlgBlock).toContain('--ui-vn-bubble-c1:');
+    expect(dlgBlock).toContain('--ui-vn-opt-bg:');
+    expect(dlgBlock).toContain('--ui-vn-text:');
+
+    const lum = (hex: string) => {
+      const [r = 0, g = 0, b = 0] = (hex.replace('#', '').match(/.{2}/g) ?? []).map((x) => {
+        const v = parseInt(x, 16) / 255;
+        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const contrast = (a: string, b: string) => {
+      const [l1 = 0, l2 = 0] = [lum(a), lum(b)].sort((x, y) => y - x);
+      return (l1 + 0.05) / (l2 + 0.05);
+    };
+    const token = (block: string, name: string) => {
+      const m = new RegExp(`${name}:\\s*(#[0-9a-fA-F]{6})`).exec(block);
+      expect(m, `${name} token`).not.toBeNull();
+      return m?.[1] ?? '#000000';
+    };
+
+    const paperDark = token(css, '--t-paper-c3');
+    for (const fg of ['--ui-text-dim', '--ui-move-color', '--ui-ok', '--ui-warn', '--ui-danger']) {
+      expect(contrast(token(hoverBlock, fg), paperDark), `hover ${fg}`).toBeGreaterThanOrEqual(4.5);
+    }
+    const vnBubbleDark = token(dlgBlock, '--ui-vn-bubble-c2');
+    const vnOpt = token(dlgBlock, '--ui-vn-opt-bg');
+    expect(contrast(token(dlgBlock, '--ui-vn-text'), vnBubbleDark)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token(dlgBlock, '--ui-vn-text'), vnOpt)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token(dlgBlock, '--ui-text-dim'), vnBubbleDark)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(token(dlgBlock, '--ui-danger'), vnOpt)).toBeGreaterThanOrEqual(4.5);
+    expect(
+      contrast(token(dlgBlock, '--ui-vn-ribbon-ink'), token(dlgBlock, '--ui-vn-ribbon-bg')),
+    ).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('base.css: temp HP зажат внутри сферы и reduced-motion останавливает бесконечные пульсации', () => {
+    const css = read('base.css');
+    expect(css).toContain('bottom: min(var(--orb-fill), calc(100% - max(5px, var(--orb-temp))))');
+    const reducedBlock = /\.lp-ui\.is-reduced-motion\s*\*\s*\{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(reducedBlock).toContain('animation-iteration-count: 1 !important');
+    const stopRules = [...css.matchAll(/([^{}]*)\{\s*animation:\s*none\s*!important;\s*\}/g)]
+      .map((m) => m[1] ?? '')
+      .join('\n');
+    for (const sel of [
+      '.lp-member__levelup',
+      '.lp-pip.is-planned',
+      '.lp-d20.is-rolling',
+      '.lp-tactical-orb__plan',
+      '.lp-tactical-orb__body.is-bloodied .lp-tactical-orb__liquid',
+    ]) {
+      expect(stopRules, sel).toContain(`.lp-ui.is-reduced-motion ${sel}`);
+    }
+  });
 });

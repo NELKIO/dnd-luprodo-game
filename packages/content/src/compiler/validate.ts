@@ -345,10 +345,15 @@ function checkCreatures(ctx: Ctx): void {
         ctx.d.error('subclassClass', path(`classes.${i}.subclassId`), `подкласс ${k.subclassId} — не для ${k.classId}`);
       }
     }
-    // КД стат-блока совпадает с доспехом и Ловкостью.
+    // КД стат-блока совпадает с доспехом, Ловкостью и щитом.
     const bodyAc = armorAc(c.equipment?.body ? b.items[c.equipment.body] : undefined, c.abilities.dex);
-    if (c.ac && bodyAc !== undefined && bodyAc !== c.ac.value) {
-      ctx.d.error('acMismatch', path('ac.value'), `КД ${c.ac.value}, а доспех с Ловкостью даёт ${bodyAc}`);
+    const shieldBonus = c.equipment?.offHand ? (b.items[c.equipment.offHand]?.shield?.bonus ?? 0) : 0;
+    if (c.ac && bodyAc !== undefined && bodyAc + shieldBonus !== c.ac.value) {
+      ctx.d.error(
+        'acMismatch',
+        path('ac.value'),
+        `КД ${c.ac.value}, а доспех с Ловкостью и щитом даёт ${bodyAc + shieldBonus}`,
+      );
     }
     if (c.hp.dice) {
       try {

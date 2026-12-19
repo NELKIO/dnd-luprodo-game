@@ -7,6 +7,13 @@ export { type AssetLoader, type Catalog, createAssetLoader, resolveAsset } from 
 export { buildBackdrop } from './backdrop';
 export { buildKit, DUNGEON_RECOLOR, fitMatrix, placeMatrix, stairsGeometry } from './buildMap';
 export { ANIM_STATES, Animator, type AnimatorOptions, type AnimState, type ClipMap } from './characters/animator';
+export {
+  applyCharacterAppearance,
+  buildHairMesh,
+  type CharacterAppearance3D,
+  disposeAppearance,
+  proportions,
+} from './characters/appearance3d';
 export { type VisualKey, visualForItem } from './characters/equipmentVisuals';
 export {
   CHARACTER_DEFS,
@@ -17,6 +24,13 @@ export {
   HEROIC_PROPORTIONS,
   modelScaleFor,
 } from './characters/loadCharacter';
+export {
+  attachEquipmentVisuals,
+  type CharacterPreviewEquipment,
+  type CharacterPreviewStage,
+  type CharacterPreviewStageOptions,
+  createCharacterPreviewStage,
+} from './characters/previewStage';
 export { type DecorResult, generateDecor } from './decor';
 export {
   GRID,

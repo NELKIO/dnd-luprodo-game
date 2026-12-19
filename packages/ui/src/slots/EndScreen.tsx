@@ -42,7 +42,7 @@ export function EndScreen(_: SlotProps) {
     <div className="lp-end" style={bg ? ({ '--end-art': `url("${bg}")` } as CSSProperties) : undefined}>
       <section className="lp-end__sheet lp-frame">
         <header className="lp-end__head">
-          <Glyph name="bell" className="lp-end__seal" />
+          <Glyph name="d20" className="lp-end__seal" />
           <h1 className="lp-title lp-end__title">{t(e.title)}</h1>
         </header>
         <div className="lp-end__xp">

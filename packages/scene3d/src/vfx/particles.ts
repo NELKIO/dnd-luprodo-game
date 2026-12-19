@@ -4,6 +4,7 @@
  * Обновление на CPU без аллокаций в кадре.
  */
 import * as THREE from 'three';
+import { AnimeCombat } from './animeCombat';
 
 export type BlendLayer = 'add' | 'alpha';
 
@@ -149,6 +150,7 @@ function makeLayer(blend: BlendLayer, uniforms: Record<string, THREE.IUniform>):
 }
 
 export interface ParticleSystem {
+  readonly combat?: AnimeCombat;
   readonly group: THREE.Group;
   emit(spec: EmitterSpec, at: THREE.Vector3 | THREE.Object3D, offset?: THREE.Vector3): Emitter;
   update(dt: number, camera: THREE.Camera, viewportHeight: number): void;
@@ -170,7 +172,8 @@ export function createParticleSystem(): ParticleSystem {
   const layers: Record<BlendLayer, Layer> = { add: makeLayer('add', uniforms), alpha: makeLayer('alpha', uniforms) };
   const group = new THREE.Group();
   group.name = 'vfx:particles';
-  group.add(layers.alpha.points, layers.add.points);
+  const combat = new AnimeCombat();
+  group.add(layers.alpha.points, layers.add.points, combat.vfxGroup);
   /** Эмиттеры — массив (кадр без итераторов), удаление перестановкой с последним. */
   const emitters: EmitterImpl[] = [];
   let live = 0;
@@ -233,6 +236,7 @@ export function createParticleSystem(): ParticleSystem {
 
   const sys: ParticleSystem = {
     group,
+    combat,
     get live() {
       return live;
     },
@@ -266,6 +270,7 @@ export function createParticleSystem(): ParticleSystem {
       return e;
     },
     update(dt, camera, viewportHeight) {
+      combat.tick(dt, camera);
       uniforms.uViewport.value = viewportHeight;
       uniforms.uPersp.value = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? 1 : 0;
       for (let n = emitters.length - 1; n >= 0; n--) {
@@ -343,6 +348,7 @@ export function createParticleSystem(): ParticleSystem {
       }
     },
     clear() {
+      combat.dispose();
       for (const L of Object.values(layers)) {
         L.owner.fill(null);
         L.alpha.fill(0);
@@ -353,6 +359,8 @@ export function createParticleSystem(): ParticleSystem {
       live = 0;
     },
     dispose() {
+      combat.dispose();
+      combat.vfxGroup.removeFromParent();
       for (const L of Object.values(layers)) {
         L.points.geometry.dispose();
         (L.points.material as THREE.Material).dispose();

@@ -17,7 +17,7 @@ const KIND_GLYPH: Record<CombatLogKind, GlyphName> = {
   damage: 'sword',
   heal: 'heart',
   status: 'status',
-  turn: 'bell',
+  turn: 'bolt',
   round: 'star',
   combat: 'sword',
   life: 'skull',

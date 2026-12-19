@@ -152,7 +152,11 @@ export function dungeonAtlas(src: THREE.Texture): THREE.Texture {
   const cached = atlasCache.get(src);
   if (cached) return cached;
   // Все куски KayKit Dungeon используют одну и ту же картинку-палитру (сравниваем размер; содержимое одинаково).
-  if (!sharedDungeonAtlas) sharedDungeonAtlas = { image: src.image, tex: recolorTexture(src, DUNGEON_RECOLOR, 512) };
+  if (!sharedDungeonAtlas) {
+    const tex = recolorTexture(src, DUNGEON_RECOLOR, 512);
+    tex.userData.shared = true;
+    sharedDungeonAtlas = { image: src.image, tex };
+  }
   atlasCache.set(src, sharedDungeonAtlas.tex);
   return sharedDungeonAtlas.tex;
 }
@@ -187,6 +191,28 @@ export function kitMaterial(kc: KitContext, piece: string, kind: MaterialKind, s
 }
 
 // ─── Процедурные куски ───────────────────────────────────────────────────────
+
+/** Continuous slope, matching rampY even between cell centres. */
+function rampGeometry(box: Box3Like, turn: number) {
+  const { min, max } = box;
+  const swap = Math.abs(Math.sin(turn)) > 0.5;
+  const w = swap ? max.z - min.z : max.x - min.x;
+  const d = swap ? max.x - min.x : max.z - min.z;
+  const h = max.y - min.y;
+  const profile = new THREE.Shape([
+    new THREE.Vector2(-d / 2, 0),
+    new THREE.Vector2(-d / 2, h),
+    new THREE.Vector2(d / 2, 0),
+  ]);
+  const g = new THREE.ExtrudeGeometry(profile, { depth: w, bevelEnabled: false });
+  g.translate(0, 0, -w / 2)
+    .rotateY(Math.PI / 2 + turn)
+    .translate((min.x + max.x) / 2, min.y, (min.z + max.z) / 2);
+  const uv = g.getAttribute('uv');
+  const [u, v] = atlasCellUv(1, 0);
+  for (let i = 0; i < uv.count; i++) uv.setXY(i, u, v);
+  return g;
+}
 
 /** Лестница: `n` ступеней сплошными блоками, подъём вдоль +Z локально (поворот `rotY` — направление вверх). */
 export function stairsGeometry(box: Box3Like, rotY: number, riser = 0.25): THREE.BufferGeometry {
@@ -336,7 +362,7 @@ function proceduralPiece(kc: KitContext, p: KitPlacement): THREE.Object3D {
     const mat = src
       ? kitMaterial(kc, 'kaykit-dungeon/wall', p.kind, src)
       : kc.mats.get({ kind: p.kind, color: '#d6b07a', detail: kc.detail ?? null });
-    const geo = stairsGeometry(p.box, p.rotY, p.piece === 'proc:ramp' ? 0.12 : 0.25);
+    const geo = p.piece === 'proc:ramp' ? rampGeometry(p.box, p.rotY) : stairsGeometry(p.box, p.rotY);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `kit:${p.piece}:${p.brush ?? ''}`;
     mesh.castShadow = !!p.castShadow;

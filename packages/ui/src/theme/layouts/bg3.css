@@ -1,126 +1,223 @@
 /*
- * Раскладка bg3: тёмные полупрозрачные панели с золотыми линиями и уголками, хотбар по центру с портретом
- * активного героя и круглой кнопкой «Конец хода», портреты слева, инициатива сверху.
+ * Раскладка bg3 (по умолчанию): гармонизированный с 3D-двором академии палитрой slate-indigo + тёплое золото,
+ * полноширинная нижняя панель-док, фирменная тактическая сфера HP/движения + кристаллы экономии хода,
+ * компактный 2-рядный хотбар и медальон «Конец хода».
  */
 .lp-ui--bg3 {
-  --ui-bg: rgba(13, 11, 9, 0.8);
-  --ui-bg-2: rgba(30, 25, 20, 0.9);
-  --ui-bg-3: rgba(0, 0, 0, 0.3);
-  --ui-text: #ece2cc;
-  --ui-text-dim: #a8997e;
-  --ui-text-strong: #fff6df;
-  --ui-accent: #d8b46c;
-  --ui-accent-2: #8ec1d6;
-  --ui-line: rgba(216, 180, 108, 0.24);
-  --ui-glow: rgba(255, 210, 130, 0.5);
-  --ui-panel-bg-c1: rgba(28, 24, 19, 0.9);
-  --ui-panel-bg-c2: rgba(10, 9, 7, 0.86);
+  --ui-bg: rgba(20, 25, 44, 0.88);
+  --ui-bg-2: rgba(31, 38, 66, 0.94);
+  --ui-bg-3: rgba(10, 13, 26, 0.46);
+  --ui-text: #f3ecdc;
+  --ui-text-dim: #c5bdd4;
+  --ui-text-strong: #faf4e8;
+  --ui-accent: #e2bc6b;
+  --ui-accent-2: #7fd4f5;
+  --ui-accent-text: #161a2e;
+  --ui-line: rgba(226, 188, 107, 0.28);
+  --ui-glow: rgba(242, 204, 126, 0.48);
+  --ui-panel-bg-c1: rgba(30, 36, 62, 0.93);
+  --ui-panel-bg-c2: rgba(16, 20, 36, 0.94);
   --ui-panel-bg: linear-gradient(180deg, var(--ui-panel-bg-c1), var(--ui-panel-bg-c2));
-  --ui-blur: blur(5px);
-  --ui-frame-color: rgba(190, 152, 90, 0.8);
+  --ui-blur: blur(8px);
+  --ui-frame-color: rgba(226, 188, 107, 0.78);
   --ui-frame-width: 6px;
   --ui-frame-bw: 12px;
   --ui-frame-slice: 12;
-  --ui-frame-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect x='.5' y='.5' width='47' height='47' fill='none' stroke='%23c7a061' stroke-opacity='.85'/><rect x='3.5' y='3.5' width='41' height='41' fill='none' stroke='%23c7a061' stroke-opacity='.25'/><g fill='%23e0bd78'><path d='M0 0h7v1.5H1.5V7H0z'/><path d='M48 0h-7v1.5h5.5V7H48z'/><path d='M0 48h7v-1.5H1.5V41H0z'/><path d='M48 48h-7v-1.5h5.5V41H48z'/><rect x='2' y='2' width='3' height='3' transform='rotate(45 3.5 3.5)'/><rect x='43' y='2' width='3' height='3' transform='rotate(45 44.5 3.5)'/><rect x='2' y='43' width='3' height='3' transform='rotate(45 3.5 44.5)'/><rect x='43' y='43' width='3' height='3' transform='rotate(45 44.5 44.5)'/></g></svg>");
-  --ui-radius: 2px;
-  --ui-shadow-color: rgba(0, 0, 0, 0.6);
-  --ui-shadow: 0 10px 30px var(--ui-shadow-color);
+  --ui-frame-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'><rect x='.5' y='.5' width='47' height='47' fill='none' stroke='%23e2bc6b' stroke-opacity='.82'/><rect x='3.5' y='3.5' width='41' height='41' fill='none' stroke='%23e2bc6b' stroke-opacity='.24'/><g fill='%23f2d28a'><path d='M0 0h7v1.5H1.5V7H0z'/><path d='M48 0h-7v1.5h5.5V7H48z'/><path d='M0 48h7v-1.5H1.5V41H0z'/><path d='M48 48h-7v-1.5h5.5V41H48z'/><rect x='2' y='2' width='3' height='3' transform='rotate(45 3.5 3.5)'/><rect x='43' y='2' width='3' height='3' transform='rotate(45 44.5 3.5)'/><rect x='2' y='43' width='3' height='3' transform='rotate(45 3.5 44.5)'/><rect x='43' y='43' width='3' height='3' transform='rotate(45 44.5 44.5)'/></g></svg>");
+  --ui-radius: 6px;
+  --ui-shadow-color: rgba(7, 9, 20, 0.62);
+  --ui-shadow: 0 10px 28px var(--ui-shadow-color);
+  --ui-targeting-bottom: 206px;
 
   --ui-font-body: "Golos Text", system-ui, sans-serif;
   --ui-font-title: "Cormorant Garamond", Georgia, serif;
   --ui-font-num: "Golos Text", system-ui, sans-serif;
-  --ui-title-size: 23px;
-  --ui-title-color: #e2c27e;
+  --ui-title-size: 22px;
+  --ui-title-color: #eed08a;
 
-  --ui-tip-bg-c1: rgba(27, 23, 18, 0.97);
-  --ui-tip-bg-c2: rgba(12, 10, 8, 0.97);
+  --ui-tip-bg-c1: rgba(28, 34, 58, 0.98);
+  --ui-tip-bg-c2: rgba(14, 18, 34, 0.98);
   --ui-tip-bg: linear-gradient(180deg, var(--ui-tip-bg-c1), var(--ui-tip-bg-c2));
   --ui-tip-frame-image: var(--ui-frame-image);
   --ui-tip-frame-slice: 12;
   --ui-tip-frame-width: 6px;
   --ui-tip-frame-bw: 12px;
-  --ui-tip-radius: 2px;
+  --ui-tip-radius: 4px;
 
-  --ui-btn-bg-c1: rgba(58, 48, 36, 0.95);
-  --ui-btn-bg-c2: rgba(26, 22, 17, 0.95);
+  --ui-btn-bg-c1: rgba(46, 55, 90, 0.95);
+  --ui-btn-bg-c2: rgba(24, 29, 50, 0.96);
   --ui-btn-bg: linear-gradient(180deg, var(--ui-btn-bg-c1), var(--ui-btn-bg-c2));
-  --ui-btn-primary-bg-c1: #e6c47f;
-  --ui-btn-primary-bg-c2: #a37b3d;
+  --ui-btn-bg-hover-c1: rgba(62, 74, 118, 0.98);
+  --ui-btn-bg-hover-c2: rgba(34, 41, 68, 0.98);
+  --ui-btn-bg-hover: linear-gradient(180deg, var(--ui-btn-bg-hover-c1), var(--ui-btn-bg-hover-c2));
+  --ui-btn-primary-bg-c1: #f0cf84;
+  --ui-btn-primary-bg-c2: #b88b41;
   --ui-btn-primary-bg: linear-gradient(180deg, var(--ui-btn-primary-bg-c1), var(--ui-btn-primary-bg-c2));
-  --ui-btn-radius: 2px;
+  --ui-btn-radius: 5px;
 
-  --ui-slot-size: 54px;
-  --ui-slot-bg-c1: rgba(58, 48, 36, 0.95);
-  --ui-slot-bg-c2: rgba(10, 9, 7, 0.97);
+  --ui-slot-size: 46px;
+  --ui-slot-gap: 4px;
+  --ui-slot-bg-c1: rgba(42, 50, 82, 0.94);
+  --ui-slot-bg-c2: rgba(16, 20, 36, 0.97);
   --ui-slot-bg: radial-gradient(circle at 50% 30%, var(--ui-slot-bg-c1), var(--ui-slot-bg-c2));
-  --ui-slot-frame: rgba(160, 128, 76, 0.7);
-  --ui-slot-radius: 3px;
+  --ui-slot-frame: rgba(226, 188, 107, 0.52);
+  --ui-slot-radius: 5px;
+  --hotbar-cols: 9;
 
-  --ui-portrait-w: 78px;
-  --ui-portrait-h: 96px;
-  --ui-portrait-frame: rgba(199, 160, 97, 0.85);
-  --ui-portrait-radius: 3px;
-  --bg3-rim-c1: rgba(0, 0, 0, 0.7);
-  --bg3-rim-c2: rgba(0, 0, 0, 0.85);
-  --bg3-rim: inset 0 0 0 1px var(--bg3-rim-c1), inset 0 -24px 30px -18px var(--bg3-rim-c2);
-  --bg3-tray-c1: rgba(10, 9, 7, 0.82);
-  --bg3-tray-c2: rgba(10, 9, 7, 0.5);
-  --bg3-tray-c3: rgba(10, 9, 7, 0);
-  --bg3-tray: radial-gradient(
-    ellipse 60% 100% at 50% 100%,
-    var(--bg3-tray-c1),
-    var(--bg3-tray-c2) 55%,
-    var(--bg3-tray-c3) 100%
-  );
-  --bg3-react-bg-c1: rgba(31, 26, 22, 0.97);
-  --bg3-react-bg-c2: rgba(14, 12, 10, 0.98);
+  --ui-portrait-w: 76px;
+  --ui-portrait-h: 92px;
+  --ui-portrait-bg: #1a1f36;
+  --ui-portrait-frame: rgba(226, 188, 107, 0.85);
+  --ui-portrait-radius: 6px;
+
+  --bg3-dock-c1: rgba(26, 31, 54, 0.96);
+  --bg3-dock-c2: rgba(14, 18, 34, 0.98);
+  --bg3-dock-bg: linear-gradient(180deg, var(--bg3-dock-c1), var(--bg3-dock-c2));
+  --bg3-dock-border: #e2bc6b;
+  --bg3-dock-shadow: rgba(6, 8, 18, 0.72);
+  --bg3-rim-c1: rgba(10, 12, 24, 0.55);
+  --bg3-rim-c2: rgba(10, 12, 24, 0.72);
+  --bg3-rim: inset 0 0 0 1px var(--bg3-rim-c1), inset 0 -20px 26px -16px var(--bg3-rim-c2);
+  --bg3-wait-c1: rgba(44, 52, 82, 0.94);
+  --bg3-wait-c2: rgba(24, 30, 50, 0.96);
+  --bg3-wait-bg: linear-gradient(180deg, var(--bg3-wait-c1), var(--bg3-wait-c2));
+  --bg3-react-bg-c1: rgba(31, 36, 62, 0.97);
+  --bg3-react-bg-c2: rgba(14, 17, 32, 0.98);
   --bg3-react-bg: linear-gradient(180deg, var(--bg3-react-bg-c1), var(--bg3-react-bg-c2));
-  --bg3-react-frame-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='56' height='56'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23d6ad6c'/><stop offset='.45' stop-color='%236e5230'/><stop offset='1' stop-color='%23a57d46'/></linearGradient></defs><rect x='2' y='2' width='52' height='52' fill='none' stroke='url(%23g)' stroke-width='3.5'/><rect x='.5' y='.5' width='55' height='55' fill='none' stroke='%230d0b09'/><rect x='5.5' y='5.5' width='45' height='45' fill='none' stroke='%230d0b09' stroke-width='1.5'/><g fill='%23c9a065' stroke='%230d0b09'><circle cx='7' cy='7' r='3.5'/><circle cx='49' cy='7' r='3.5'/><circle cx='7' cy='49' r='3.5'/><circle cx='49' cy='49' r='3.5'/></g><g fill='%23f3d9a0'><circle cx='6' cy='6' r='1.1'/><circle cx='48' cy='6' r='1.1'/><circle cx='6' cy='48' r='1.1'/><circle cx='48' cy='48' r='1.1'/></g></svg>");
-  --bg3-react-btn-c1: #a8322a;
-  --bg3-react-btn-c2: #5e1610;
+  --bg3-react-frame-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='56' height='56'><defs><linearGradient id='g' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23e2bc6b'/><stop offset='.45' stop-color='%237e6338'/><stop offset='1' stop-color='%23b5904e'/></linearGradient></defs><rect x='2' y='2' width='52' height='52' fill='none' stroke='url(%23g)' stroke-width='3.5'/><rect x='.5' y='.5' width='55' height='55' fill='none' stroke='%23101426'/><rect x='5.5' y='5.5' width='45' height='45' fill='none' stroke='%23101426' stroke-width='1.5'/><g fill='%23d8b46c' stroke='%23101426'><circle cx='7' cy='7' r='3.5'/><circle cx='49' cy='7' r='3.5'/><circle cx='7' cy='49' r='3.5'/><circle cx='49' cy='49' r='3.5'/></g><g fill='%23f5dfab'><circle cx='6' cy='6' r='1.1'/><circle cx='48' cy='6' r='1.1'/><circle cx='6' cy='48' r='1.1'/><circle cx='48' cy='48' r='1.1'/></g></svg>");
+  --bg3-react-btn-c1: #b83b36;
+  --bg3-react-btn-c2: #6b1a17;
   --bg3-react-btn-bg: linear-gradient(180deg, var(--bg3-react-btn-c1), var(--bg3-react-btn-c2));
-  --bg3-react-btn-hover-c1: #be3b31;
-  --bg3-react-btn-hover-c2: #701c15;
+  --bg3-react-btn-hover-c1: #ce4540;
+  --bg3-react-btn-hover-c2: #7e211c;
   --bg3-react-btn-hover: linear-gradient(180deg, var(--bg3-react-btn-hover-c1), var(--bg3-react-btn-hover-c2));
-  --bg3-react-btn-border: #9e7642;
-  --bg3-react-btn-text: #f6e3c0;
-  --bg3-react-seg-c1: #8e2a23;
-  --bg3-react-seg-c2: #521410;
+  --bg3-react-btn-border: #e2bc6b;
+  --bg3-react-btn-text: #faf4e8;
+  --bg3-react-seg-c1: #9a302b;
+  --bg3-react-seg-c2: #5a1714;
   --bg3-react-seg-bg: linear-gradient(180deg, var(--bg3-react-seg-c1), var(--bg3-react-seg-c2));
 }
 
+.lp-ui--bg3[data-preset="twilight"] {
+  --ui-bg: rgba(14, 19, 36, 0.9);
+  --ui-bg-2: rgba(23, 30, 56, 0.95);
+  --ui-panel-bg-c1: rgba(22, 29, 54, 0.94);
+  --ui-panel-bg-c2: rgba(11, 15, 30, 0.95);
+  --ui-accent: #d8c698;
+  --ui-accent-2: #86bdf2;
+  --ui-title-color: #e6d8b0;
+  --ui-portrait-bg: #101526;
+  --bg3-dock-c1: rgba(18, 24, 46, 0.97);
+  --bg3-dock-c2: rgba(9, 13, 26, 0.99);
+  --bg3-dock-border: #c9b98c;
+}
+
+/* Полноширинный нижний док с максимальным обзором 3D-поля */
+.lp-ui--bg3 .lp-hud {
+  grid-template-areas:
+    "party init top"
+    "party . log"
+    "dock dock dock";
+  grid-template-columns: 280px 1fr 356px;
+}
+
 .lp-ui--bg3 .lp-portrait-frame {
-  box-shadow: var(--ui-portrait-shadow), var(--bg3-rim);
+  box-shadow: var(--ui-portrait-shadow), var(--bg3-rim), var(--ui-portrait-rim);
 }
+
 .lp-ui--bg3 .lp-area--dock {
-  margin: 0 -40px calc(-1 * var(--hud-pad));
-  padding: 30px 40px var(--hud-pad);
-  background: var(--bg3-tray);
+  position: relative;
+  margin: 0 calc(-1 * var(--hud-pad)) calc(-1 * var(--hud-pad));
+  padding: 8px 22px 10px;
+  background: var(--bg3-dock-bg);
+  border-top: 2px solid var(--bg3-dock-border);
+  box-shadow:
+    0 -10px 30px var(--bg3-dock-shadow),
+    inset 0 1px 0 var(--ui-line);
+  backdrop-filter: var(--ui-blur);
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "actor orb strip endturn"
+    "actor orb hotbar endturn";
+  align-items: end;
+  column-gap: 16px;
+  row-gap: 4px;
 }
+
+.lp-ui--bg3 .lp-resources--dock,
+.lp-ui--bg3 .lp-hotbar-wrap {
+  display: contents;
+}
+
+.lp-ui--bg3 .lp-actorcard {
+  grid-area: actor;
+  align-self: center;
+}
+
+.lp-ui--bg3 .lp-tactical-cluster {
+  grid-area: orb;
+  align-self: center;
+}
+
+.lp-ui--bg3 .lp-resource-strip {
+  grid-area: strip;
+  justify-self: center;
+}
+
 .lp-ui--bg3 .lp-hotbar {
-  padding: 6px 12px 12px;
+  grid-area: hotbar;
+  justify-self: center;
+  padding: 4px 10px 6px;
+  border: 1px solid var(--ui-line);
+  border-image: none;
+  border-radius: 6px;
+  background: var(--ui-bg-3);
+  box-shadow: none;
+  gap: 4px;
 }
-.lp-ui--bg3 .lp-actorcard__frame {
-  border-radius: 50% 50% 6px 6px;
+
+.lp-ui--bg3 .lp-tab {
+  padding: 1px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
 }
+
 .lp-ui--bg3 .lp-endturn {
+  grid-area: endturn;
+  align-self: center;
+  width: 96px;
+  height: 96px;
   border-width: 3px;
   box-shadow:
     var(--ui-shadow),
     inset 0 0 0 3px var(--ui-bg),
     inset 0 0 0 4px var(--ui-accent);
 }
+
+.lp-ui--bg3 .lp-endturn.is-waiting {
+  background: var(--bg3-wait-bg);
+  color: var(--ui-text-dim);
+  border-color: var(--ui-line);
+  box-shadow:
+    var(--ui-shadow),
+    inset 0 0 0 3px var(--ui-bg);
+}
+
 .lp-ui--bg3 .lp-member__frame {
-  border-radius: 3px;
+  border-radius: 6px;
 }
-.lp-ui--bg3 .lp-resources {
-  border-radius: 2px;
-  background: var(--ui-panel-bg);
-}
+
 .lp-ui--bg3 .lp-init__frame {
-  border-radius: 3px;
+  border-radius: 6px;
 }
-/* Престижные акценты Diablo-класса на модальной реакции: обсидиановый камень, заклёпки и багровое действие. */
+
+.lp-ui--bg3 .lp-log {
+  height: 210px;
+}
+
+/* Престижные акценты на модальной реакции */
 .lp-ui--bg3 .lp-reaction {
   background: var(--bg3-react-bg);
   border-image-source: var(--bg3-react-frame-image);

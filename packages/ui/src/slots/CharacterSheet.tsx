@@ -81,7 +81,7 @@ function Sheet(props: { s: CharacterSheetVM }) {
           <Stat label={t('ui.hud.ac')} value={s.ac} glyph="shield" />
           <Stat label={t('ui.sheet.hp')} value={`${s.hp.current}/${s.hp.max}`} glyph="heart" />
           <Stat label={t('ui.sheet.speed')} value={t('ui.common.meters', { m: s.speed })} glyph="boot" />
-          <Stat label={t('ui.sheet.initiative')} value={t.signed(s.initiative)} glyph="bell" />
+          <Stat label={t('ui.sheet.initiative')} value={t.signed(s.initiative)} glyph="bolt" />
           <Stat label={t('ui.sheet.prof')} value={t.signed(s.proficiencyBonus)} glyph="star" tip={profTip} />
           <Stat label={t('ui.sheet.passivePerception')} value={s.passivePerception} glyph="eye" />
         </div>

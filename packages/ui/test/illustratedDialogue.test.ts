@@ -49,19 +49,25 @@ describe('Иллюстрированный диалог', () => {
   });
 
   it.each([
-    ['ru', 'СЦЕНА · АРКА ДВОРА', 'БЛЕСК!', 'Безгласный наследник.', 'Убеждение, Сл', 'шанс'],
-    ['en', 'SCENE · THE ARCH', 'GLINT!', 'The voiceless heir.', 'Persuasion, DC', 'chance'],
-  ] as const)('%s: заголовок, титры, реплики и проверка d20', (lang, chapter, sfx, line, check, chance) => {
-    const html = render({
-      session: createMockSession('dialogue'),
-      layout: 'pixel',
-      dialogueMode: 'illustrated',
-      settings: { lang },
-    });
-    expect(html.match(/data-story-panel=/g)).toHaveLength(3);
-    for (const text of [chapter, sfx, line, `[${check}`, 'd20 ', chance]) expect(html).toContain(text);
-    expect(html).not.toMatch(/\b(ui|story|rules)\.[a-z]/);
-  });
+    ['ru', 'СЦЕНА · АРКА ДВОРА', 'пропуск обратно.', 'Ранее', 'Убеждение · СЛ', 'шанс'],
+    ['en', 'SCENE · THE ARCH', 'This courtyard is ours', 'Earlier', 'Persuasion · DC', 'chance'],
+  ] as const)(
+    '%s: split-side VN диалог — портреты, речевой пузырь, глава и проверка d20',
+    (lang, chapter, line, historyLabel, check, chance) => {
+      const html = render({
+        session: createMockSession('dialogue'),
+        layout: 'bg3',
+        dialogueMode: 'illustrated',
+        settings: { lang },
+      });
+      expect(html).toContain('data-dialogue-bubble=""');
+      expect(html).toContain('data-speaker-side="right"');
+      expect(html).toContain('lp-vn__flank--left');
+      expect(html).toContain('lp-vn__flank--right');
+      for (const text of [chapter, line, historyLabel, `[${check}`, 'd20 ', chance]) expect(html).toContain(text);
+      expect(html).not.toMatch(/\b(ui|story|rules)\.[a-z]/);
+    },
+  );
 
   it('клик по варианту с проверкой отправляет dialogueChoose и открывает бросок', () => {
     const session = createMockSession('dialogue');

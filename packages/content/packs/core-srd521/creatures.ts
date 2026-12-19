@@ -1,5 +1,5 @@
 /**
- * Монстры 2024 (SRD 5.2.1): Bandit, Bandit Captain, Scout, Skeleton, Wolf — и поверхность Grease.
+ * Монстры 2024 (SRD 5.2.1): Bandit, Bandit Captain, Scout, Skeleton, Wolf, Goblin (Warrior), Dire Wolf — и поверхность Grease.
  * КД существ с доспехом считает ядро (доспех + Ловкость); `ac.value` повторяет стат-блок для проверки и показа.
  */
 import type { CreatureTemplate, HazardDef } from '@luprodo/rules';
@@ -103,6 +103,45 @@ export const creatures: CreatureTemplate[] = [
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
     modelKey: 'wolf',
     portrait: 'wolf',
+  }),
+  // КД 15 (кожаный доспех + щит), 10 хитов (3d6), ПО 1/4 — Goblin Warrior (SRD 5.2.1): фея со скимитаром и луком.
+  A.creature('goblin', {
+    kind: 'monster',
+    size: 'small',
+    creatureType: 'fey',
+    abilities: abilities(8, 15, 10, 10, 8, 8),
+    speed: { ft: 30 },
+    cr: 0.25,
+    xp: 50,
+    ac: { value: 15 },
+    hp: { max: 10, dice: '3d6' },
+    proficiencies: { saves: [], skills: { stealth: 2 }, weapons: ['simple', 'martial'], armor: ['light', 'shield'] },
+    actions: ['meleeAttack', 'rangedAttack', 'cunningDisengage', 'cunningHide', 'dash', 'disengage', 'escapeGrapple'],
+    reactions: ['opportunityAttack'],
+    equipment: { body: 'leatherArmor', mainHand: 'scimitar', offHand: 'shield', ranged: 'shortbow' },
+    inventory: ['arrows'],
+    senses: [{ sense: 'darkvision', range: { ft: 60 } }],
+    modelKey: 'goblin',
+    portrait: 'goblin',
+  }),
+  // КД 14, 22 хита (3d10 + 6), скорость 15 м, ПО 1 — крупный стайный хищник с мощным укусом (SRD 5.2.1).
+  A.creature('direWolf', {
+    kind: 'monster',
+    size: 'large',
+    creatureType: 'beast',
+    abilities: abilities(17, 15, 15, 3, 12, 7),
+    speed: { ft: 50 },
+    cr: 1,
+    xp: 200,
+    ac: { value: 14 },
+    hp: { max: 22, dice: '3d10+6' },
+    proficiencies: { saves: [], skills: { perception: 2, stealth: 1 }, weapons: [], armor: [] },
+    features: ['packTactics'],
+    actions: ['direBite', 'dash', 'escapeGrapple'],
+    reactions: ['opportunityAttack'],
+    senses: [{ sense: 'darkvision', range: { ft: 60 } }],
+    modelKey: 'dire-wolf',
+    portrait: 'dire-wolf',
   }),
 ];
 

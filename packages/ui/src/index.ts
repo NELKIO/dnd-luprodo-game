@@ -7,7 +7,7 @@ export { type ReactionPromptVM, reactionPromptVM } from './adapters/reaction';
 export { damageRollLinks, shortRollId } from './adapters/rolls';
 export { type Art, ArtProvider, createArt, type PortraitStyle, parseArtIndex, useArt } from './art';
 export { ArtIcon, PortraitImg } from './components/Art';
-export { Bell, Btn, HpBar, Window } from './components/Bits';
+export { Btn, HpBar, TurnBadge, Window } from './components/Bits';
 export { Glyph, type GlyphName } from './components/Glyph';
 export {
   type Toast,
@@ -79,7 +79,7 @@ export { MainMenu } from './slots/MainMenu';
 export { PartyPanel } from './slots/PartyPanel';
 export { PauseMenu, SettingsPanel } from './slots/PauseMenu';
 export { ReactionPrompt } from './slots/ReactionPrompt';
-export { ResourceBar } from './slots/ResourceBar';
+export { ResourceBar, TacticalOrb } from './slots/ResourceBar';
 export { D20, RollView } from './slots/RollView';
 export { Toasts } from './slots/Toasts';
 export { TopBar } from './slots/TopBar';

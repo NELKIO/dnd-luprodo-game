@@ -1,0 +1,202 @@
+import type { CompiledMap, MapBrush } from '@luprodo/rules';
+import * as THREE from 'three';
+import type { KitContext } from './buildMap';
+import { rngFrom } from './kitMapping';
+import { type Point, Sculpt, TAU } from './sculpt';
+
+const gold = '#f5cb70',
+  ink = '#463659',
+  marble = '#fff1d2';
+
+/** Constellation of two interlocking triangles, compass rose and twelve inlaid glyphs. */
+export function academySeal() {
+  const s = new Sculpt();
+  for (const r of [0.49, 1.39, 1.82]) s.add('#a2edff', new THREE.RingGeometry(r - 0.051, r, 64).rotateX(-Math.PI / 2));
+  const at = (a: number, r: number): Point => [r * Math.cos(a), 0, r * Math.sin(a)];
+  for (let i = 0; i < 12; i++) {
+    const a = (TAU * i) / 12;
+    if (i % 2 === 0) s.rod('#78bdff', at(a, 1.32), at(a + TAU / 3, 1.32), 0.025);
+    s.rod(gold, at(a - 0.063, 1.49), at(a, 1.735), 0.036);
+    s.rod(gold, at(a, 1.735), at(a + 0.063, i % 2 ? 1.58 : 1.49), 0.036);
+    if (i % 3 === 0) s.rod('#fff9dc', [0, 0, 0], at(a, 0.87), 0.151, 0, 4);
+  }
+  return s.geometry().scale(1, 0.01, 1);
+}
+
+function academy(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
+  const dais = brushes.find((b) => b.id === 'dais_core');
+  if (!dais) return;
+  const seal = new THREE.Mesh(
+    academySeal(),
+    kc.mats.get({ kind: 'vfx', vertexColors: true, emissive: '#4383d7', emissiveIntensity: 1.2 }),
+  );
+  seal.name = 'academy:seal';
+  seal.position.set((dais.min.x + dais.max.x) / 2, dais.max.y + 0.008, (dais.min.z + dais.max.z) / 2);
+  kc.onMesh?.('vfx', seal);
+  root.add(seal);
+  const arch = new Sculpt(),
+    glass = new Sculpt(),
+    shafts = new Sculpt();
+  for (const wall of brushes) {
+    if (wall.id !== 'wall_w' && wall.id !== 'wall_e') continue;
+    const k = wall.id === 'wall_w' ? 1 : -1;
+    const x = k === 1 ? wall.max.x : wall.min.x;
+    const y = wall.max.y - 1.42;
+    for (let i = 0; i < 6; i++) {
+      const z = wall.min.z + ((i + 0.5) * (wall.max.z - wall.min.z)) / 6;
+      for (const side of [-1, 1]) {
+        const p = z + side * 1.024;
+        arch.box(marble, x - k * 0.066, y / 2, p, 0.22, y, 0.307);
+        arch.box(gold, x - k * 0.039, y, p, 0.253, 0.194, 0.431);
+        arch.box(ink, x - k * 0.06, 1.741, p, 0.235, 0.207, 0.343);
+      }
+      const point = (a: number): Point => [x + k * 0.012, y + Math.sin(a), z + Math.cos(a)];
+      for (let j = 0; j < 8; j++)
+        arch.rod(j === 3 || j === 4 ? gold : marble, point((Math.PI * j) / 8), point((Math.PI * (j + 1)) / 8), 0.129);
+      glass.box('#8bbaf1', x + k * 0.034, y - 0.96, z, 0.021, 1.92, 1.772);
+      glass.add(
+        '#ffcaa6',
+        new THREE.CircleGeometry(0.89, 12, 0, Math.PI).rotateY((k * Math.PI) / 2),
+        x + k * 0.045,
+        y,
+        z,
+      );
+      arch.box(ink, x + k * 0.071, y - 0.98, z, 0.066, 2.1, 0.109);
+      arch.box(gold, x + k * 0.075, y - 0.035, z, 0.067, 0.117, 1.845);
+      arch.gem('#fff5b7', x + k * 0.089, y + 0.35, z, 0.084, 0.359, 0.244);
+      if (k === 1 && i < 4) {
+        const g = new THREE.PlaneGeometry(1.62, 1, 1, 1);
+        const p = g.getAttribute('position');
+        for (let j = 0; j < p.count; j++) {
+          const high = p.getY(j) > 0;
+          p.setXYZ(j, x + (high ? 0.12 : 5.7), high ? y + 0.369 : 0.03, z + p.getX(j) + (high ? 0 : 1.75));
+        }
+        g.computeVertexNormals();
+        shafts.add('#ffefbb', g);
+      }
+    }
+  }
+  const rays = shafts.mesh(kc, 'vfx', 'academy:rays', {
+    transparent: true,
+    opacity: 0.09,
+    side: THREE.DoubleSide,
+    emissive: '#ffc369',
+    emissiveIntensity: 0.7,
+  });
+  (rays.material as THREE.Material).depthWrite = false;
+  root.add(
+    arch.mesh(kc, 'stone', 'academy:arcade'),
+    glass.mesh(kc, 'vfx', 'academy:glass', { emissive: '#6388aa' }),
+    rays,
+  );
+}
+
+function palace(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
+  const s = new Sculpt(),
+    rug = new Sculpt();
+  for (const { min, max, kind } of brushes) {
+    if (kind !== 'pillar') continue;
+    const x = (min.x + max.x) / 2,
+      z = (min.z + max.z) / 2;
+    // Centre shaft is a separate inset kit piece. All tiers fit the pillar brush.
+    for (const k of [-1, 1]) {
+      const y = k === 1 ? min.y : max.y;
+      s.box(ink, x, y + k * 0.101, z, 1, 0.202, 1);
+      s.box(gold, x, y + k * 0.245, z, 0.965, 0.088, 0.965);
+      s.drum(marble, x, y + k * 0.46, z, k > 0 ? 0.484 : 0.377, k > 0 ? 0.377 : 0.484, 0.342);
+      s.drum(gold, x, y + k * 0.663, z, 0.434, 0.434, 0.089);
+      s.gem(gold, x, max.y - 0.954, z + k * 0.408, 0.21, 0.328, 0.085);
+      s.gem('#a82640', x, max.y - 0.954, z + k * 0.472, 0.117, 0.192, 0.028);
+    }
+  }
+  const carpet = brushes.find((b) => b.id === 'carpet_main');
+  if (!carpet) return;
+  const x = (carpet.min.x + carpet.max.x) / 2;
+  const width = carpet.max.x - carpet.min.x;
+  const run = (start: number, end: number, y: number, rise = 0) => {
+    const angle = -Math.atan2(rise, end - start),
+      d = Math.hypot(end - start, rise);
+    const mid = (start + end) / 2;
+    const strip = (dx: number, w: number, c: string) =>
+      rug.box(c, x + dx, y + rise / 2 + 0.006, mid, w, 0.006, d, angle);
+    strip(0, width - 1.24, '#ae173c');
+    for (const k of [-1, 1]) {
+      strip(k * (width / 2 - 0.55), 0.14, gold);
+      strip(k * (width / 2 - 0.34), 0.28, '#721736');
+      strip(k * (width / 2 - 0.155), 0.09, gold);
+      strip(k * (width / 2 - 0.055), 0.11, '#84203a');
+    }
+  };
+  const stairs = brushes
+    .filter((b) => b.id === 'stairs_center' || b.id === 'stairs_throne')
+    .sort((a, b) => a.min.z - b.min.z);
+  let start = carpet.min.z;
+  for (const { min, max } of stairs) {
+    run(start, min.z, min.y);
+    run(min.z, max.z, min.y, max.y - min.y);
+    start = max.z;
+  }
+  const top = brushes.find((b) => b.id === 'dais_upper');
+  if (top) run(start, top.max.z, top.max.y);
+  for (let z = carpet.min.z + 1; z < carpet.max.z; z += 2)
+    for (const k of [-1, 1]) rug.gem(gold, x + k * (width / 2 - 0.809), 0.012, z, 0.16, 0.003, 0.29);
+  const runner = rug.mesh(kc, 'cloth', 'palace:brocade');
+  runner.castShadow = false;
+  root.add(s.mesh(kc, 'prop', 'palace:capitals'), runner);
+}
+
+function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
+  const road = brushes.find((b) => b.id === 'road_main');
+  if (!road) return;
+  const rnd = rngFrom('roadside');
+  const s = new Sculpt();
+  // Milestones and fence caps replace the ends of the four parapets, never new obstacles.
+  for (const b of brushes) {
+    if (!b.tags?.includes('parapet')) continue;
+    const z = (b.min.z + b.max.z) / 2;
+    for (const x of [b.min.x + 0.21, b.max.x - 0.21]) {
+      s.box('#6a4130', x, 0.44, z, 0.38, 0.88, 0.42);
+      s.box('#af8352', x, 0.75, z, 0.397, 0.09, 0.455);
+      s.box(marble, x, 0.935, z, 0.413, 0.13, 0.486);
+      for (const k of [-1, 1]) s.gem(gold, x, 0.508, z + k * 0.217, 0.12, 0.171, 0.029);
+    }
+  }
+  for (const k of [-1, 1]) {
+    const edge = k === 1 ? road.max.z : road.min.z;
+    for (let x = road.min.x + 0.33; x < road.max.x - 0.27; x += 0.52) {
+      if (x > 9.75 && x < 22.25) continue;
+      const z = edge + k * 0.19;
+      s.add(rnd() > 0.5 ? '#b8a783' : '#998773', new THREE.DodecahedronGeometry().scale(0.302, 0.074, 0.207), x, 0, z);
+      for (let i = 0; i < 3; i++) {
+        const dz = z + k * (0.31 + rnd() * 0.408);
+        s.rod(
+          i === 1 ? '#99c65c' : '#658d46',
+          [x, 0, dz],
+          [x - 0.16 + i * 0.14, 0.12 + rnd() * 0.129, dz + 0.06],
+          0.08,
+          0,
+          4,
+        );
+      }
+    }
+  }
+  root.add(s.mesh(kc, 'prop', 'road:verges'));
+}
+
+export function buildArena(map: CompiledMap, kc: KitContext) {
+  const root = new THREE.Group();
+  root.name = `arena:${map.def.id}`;
+  const brushes = map.def.brushes;
+  switch (map.def.id) {
+    case 'academyHall':
+      academy(root, kc, brushes);
+      break;
+    case 'throneHall':
+      palace(root, kc, brushes);
+      break;
+    case 'provincialRoad':
+      roadside(root, kc, brushes);
+      break;
+  }
+  return root;
+}

@@ -174,6 +174,7 @@ export const S4_PRESETS = {
     overlay: S4_OVERLAY_STYLE,
     outlineColor: S4_OUTLINE_COLOR,
     tiltColor: S4_OUTLINE_COLOR,
+    ditherStrength: 0.72,
     tiltShade: 0.14,
     vignette: 0.28,
     bloom: { threshold: 1.2, intensity: 0.28 },
@@ -183,7 +184,8 @@ export const S4_PRESETS = {
     lights: S4_LIGHTS_SAKURA,
     overlay: S4_OVERLAY_STYLE_SAKURA,
     outlineColor: S4_OUTLINE_COLOR_SAKURA,
-    tiltColor: '#dfdcf7',
+    tiltColor: '#e4e0f8',
+    ditherStrength: 0.66,
     tiltShade: 0.04,
     vignette: 0.04,
     bloom: { threshold: 1.35, intensity: 0.22 },
@@ -202,7 +204,7 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
     angleDeg: 30,
     yaw: -Math.PI / 4,
     rotateStepDeg: 90,
-    zoomRange: [4.5, 13.5],
+    zoomRange: [2.2, 22.0],
     initialZoom: 7.5,
     tacticalZoom: 12,
     decorDensity: high ? 1 : 0.7,
@@ -221,7 +223,7 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
     paletteDither: {
       enabled: true,
       ditherSpread: 0.032,
-      strength: 0.72,
+      strength: style.ditherStrength,
       tiltShade: style.tiltShade,
     },
     bloom: {
@@ -262,7 +264,10 @@ export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOpt
     tactical: createIsoFixedRig(ctx, {
       angleDeg: 35.264,
       yaw: settings.yaw,
-      zoomRange: [settings.initialZoom, Math.max(settings.tacticalZoom + 4, settings.zoomRange[1])],
+      zoomRange: [
+        Math.min(3.5, settings.initialZoom),
+        Math.max(26.0, settings.tacticalZoom + 4, settings.zoomRange[1]),
+      ],
       initialZoom: settings.tacticalZoom,
       rotateStepDeg: settings.rotateStepDeg,
       snapPixels: settings.internalHeight,

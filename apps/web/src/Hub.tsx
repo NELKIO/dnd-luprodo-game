@@ -15,6 +15,8 @@ export interface HubProps {
   onCredits(open: boolean): void;
   onPlay(preset: AtmospherePreset, cp: CheckpointId): void;
   onContinue(record: SaveRecord): void;
+  onSimulator(): void;
+  onCreator(): void;
 }
 
 function formatSaveMeta(save: SaveRecord, lang: Lang, t: Translate): string {
@@ -34,7 +36,7 @@ function preview(preset: AtmospherePreset) {
   return shots.includes(shot) ? `/hub/${shot}.jpg` : '/assets/art/panels/panel-prologue-01.webp';
 }
 
-export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue }: HubProps) {
+export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSimulator, onCreator }: HubProps) {
   const t = hubT(lang);
   const [cp, setCp] = useState<CheckpointId>('start');
   const [preset, setPreset] = useState<AtmospherePreset>(DEFAULT_PRESET);
@@ -116,6 +118,12 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue }: Hu
               </small>
               <button type="button" className="hub-btn" onClick={() => onPlay(preset, 'combat')} data-menu-battle>
                 <Glyph name="sword" /> {t('ui.hub.battle')}
+              </button>
+              <button type="button" className="hub-btn hub-btn--studio" onClick={onSimulator} data-menu-simulator>
+                <Glyph name="daggers" /> {t('ui.hub.simulator')}
+              </button>
+              <button type="button" className="hub-btn hub-btn--studio" onClick={onCreator} data-menu-creator>
+                <Glyph name="star" /> {t('ui.hub.creator')}
               </button>
               <button
                 type="button"

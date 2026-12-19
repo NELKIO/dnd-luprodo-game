@@ -115,14 +115,15 @@ test('Backquote: смена атмосферы на месте без потер
   expect(con.errors).toEqual([]);
 });
 
-test('Иллюстрированный диалог: три тёмные манхва-панели → бросок', async ({ page }) => {
+test('Split-Side VN диалог: портреты по бокам, речевое облачко → бросок', async ({ page }) => {
   const con = watchConsole(page);
   await page.goto('/?cp=dialogue');
   await lpReady(page);
   await expectCheckpoint(page, 'dialogue');
-  await expect(page.locator('.lp-story')).toHaveCSS('background-color', 'rgb(17, 15, 23)');
-  await expect(page.locator('[data-story-panel] img')).toHaveCount(3);
-  await page.locator('.lp-story__optbtn').first().click();
+  await expect(page.locator('.lp-vn')).toBeVisible();
+  await expect(page.locator('[data-dialogue-bubble]')).toBeVisible();
+  await expect(page.locator('.lp-vn__flank')).toHaveCount(2);
+  await page.locator('.lp-vn__optbtn').first().click();
   await expect(page.locator('.lp-rollview')).toBeVisible();
   con.report(test.info());
   expect(con.errors).toEqual([]);
@@ -349,6 +350,58 @@ test('QuickSave (F5) → «Продолжить» в главном меню →
   });
   expect(after).toEqual(before);
 
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('Этап 3A UI: тактическая сфера HP/движения, ноль колокольчиков и буквенных иконок, data-preset', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/?cp=combat&preset=sakura');
+  await lpReady(page);
+  await expectCheckpoint(page, 'combat');
+  await expect(page.locator('.lp-ui--bg3')).toHaveAttribute('data-preset', 'sakura');
+  await expect(page.locator('.lp-tactical-orb')).toBeVisible();
+  await expect(page.locator('.lp-tactical-orb__ring')).toBeVisible();
+  await expect(page.locator('.lp-turnmark, .lp-bell')).toHaveCount(0);
+  await expect(page.locator('.lp-resources .lp-monogram, .lp-hotbar .lp-monogram')).toHaveCount(0);
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('Этап 3C Редактор персонажей BG3: настройка, сохранение в ростер и 0 ошибок', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/');
+  await page.locator('[data-menu-creator]').click();
+  await expect(page.locator('[data-creator]')).toBeVisible();
+  const nameInput = page.locator('[data-creator] .cc-name input');
+  await nameInput.fill('Ария Лупродо');
+  await page.locator('[data-creator-tab="appearance"]').click();
+  await page.locator('[data-creator-save]').click();
+  await expect(page.locator('[data-creator]')).toContainText('Ария Лупродо');
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('Этап 3D Симулятор битв: 4 арены, Зал Магии и запуск живого боя', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/');
+  await page.locator('[data-menu-simulator]').click();
+  await expect(page.locator('[data-battle-lobby]')).toBeVisible();
+  for (const arena of ['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall']) {
+    await expect(page.locator(`[data-arena-card="${arena}"]`)).toBeVisible();
+  }
+  await page.locator('[data-arena-card="academyHall"]').click();
+  await page.locator('[data-battle-mode="pvp"]').click();
+  await page.locator('[data-battle-mode="pve"]').click();
+  await page.locator('[data-battle-start]').click();
+  await lpReady(page);
+  const st = await page.evaluate(() => {
+    const lp = (window as unknown as { __luprodo: Lp }).__luprodo;
+    const s = lp.state();
+    return { mode: s.mode, mapId: s.mapId, mock: lp.session.debug.mock };
+  });
+  expect(st).toEqual({ mode: 'combat', mapId: 'academyHall', mock: false });
+  await expect(page.locator('.lp-tactical-orb')).toBeVisible();
   con.report(test.info());
   expect(con.errors).toEqual([]);
 });

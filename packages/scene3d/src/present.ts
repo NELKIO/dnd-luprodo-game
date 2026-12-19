@@ -331,11 +331,15 @@ function createRun(
     from: THREE.Vector3 | null,
     crit: boolean,
     lethal: boolean,
+    melee?: boolean,
   ) {
     const tc = api.character(target);
     const chest = api.point(target, 'chest');
     if (chest) {
       impactBurst(api.particles, chest, type, from ?? undefined, crit);
+      if (melee ?? ['melee', 'slashing', 'piercing', 'bludgeoning'].includes(type))
+        api.particles.combat?.slash(chest, type);
+      if (crit) api.particles.combat?.crit(chest);
       const glow = FLASH_OF[type];
       if (glow) api.flash(chest, glow, crit ? 10 : 6, 0.35);
     }
@@ -386,6 +390,16 @@ function createRun(
         await hit(e.target, e.type, from, e.crit, false);
         return;
       }
+      case 'reactionUsed': {
+        const chest = api.point(e.who, 'chest');
+        if (!chest) return;
+        if (e.reaction === 'riposte' || e.reaction === 'hellishRebuke') {
+          api.particles.combat?.wave(chest, '#ff531a', 1.4);
+        } else if (e.reaction === 'shield' || e.reaction === 'parry') {
+          api.particles.combat?.shield(chest, api.character(e.who)?.height);
+        }
+        return;
+      }
       case 'healed':
       case 'tempHp': {
         const feet = api.point(e.target, 'feet');
@@ -427,7 +441,9 @@ function createRun(
         const p = api.prop(e.prop);
         if (!p) return;
         if (e.fx === 'explode') {
-          const at = p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.5, 0));
+          const ground = p.root.getWorldPosition(new THREE.Vector3());
+          api.particles.combat?.wave(ground);
+          const at = ground.clone().add(new THREE.Vector3(0, 0.5, 0));
           fireball(api.particles, at, 1.2);
           api.flash(at, '#ff8a2a', 16, 0.8);
           api.shake(0.6);
@@ -534,6 +550,10 @@ function createRun(
     const style = actionStyle(def, !!actor?.equipment?.hasRanged, dist);
     const dtype = actionDamageType(def);
     await api.wait(sp(160)); // поворот
+    if (decl.slotLevel !== undefined || def?.tags.includes('spell')) {
+      const feet = api.point(decl.actor, 'feet');
+      if (feet) api.particles.combat?.cast(feet, style === 'heal' ? 'healing' : dtype);
+    }
 
     const attackRolls = group.filter(
       (e): e is Extract<GameEvent, { t: 'roll' }> =>
@@ -589,7 +609,14 @@ function createRun(
         for (const d of dmg) {
           const onTarget = d.target === target;
           const src = onTarget ? from : d.source ? api.point(d.source, 'chest') : null;
-          await hit(d.target, d.type, src, d.crit || (onTarget && crit), lethal(d.target));
+          await hit(
+            d.target,
+            d.type,
+            src,
+            d.crit || (onTarget && crit),
+            lethal(d.target),
+            onTarget ? !ranged : undefined,
+          );
         }
         for (const e of chunk) if (e.t !== 'damage') await presentEvent(e);
         await withTimeout(h.done, sp(ranged ? 350 : 500));
@@ -636,6 +663,7 @@ function createRun(
         }
       } else if (style === 'heal') {
         for (const t of targetIds) {
+          if (group.some((e) => e.t === 'healed' && e.target === t)) continue;
           const feet = api.point(t, 'feet');
           const c = api.character(t);
           if (feet) healBurst(api.particles, feet, c?.height ?? 1.7);
@@ -648,7 +676,7 @@ function createRun(
           const lethal = group.some(
             (x) => x.t === 'life' && x.who === e.target && (x.state === 'dead' || x.state === 'downed'),
           );
-          hit(e.target, e.type, hand, e.crit, lethal).catch(swallow);
+          hit(e.target, e.type, hand, e.crit, lethal, style === 'melee').catch(swallow);
         }
       }
       await api.wait(sp(180));

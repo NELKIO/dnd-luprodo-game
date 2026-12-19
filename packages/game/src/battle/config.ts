@@ -1,0 +1,151 @@
+import {
+  type ContentBundle,
+  DEFAULT_HOUSE_RULES,
+  type HouseRules,
+  type MapDef,
+  type PlayerId,
+  queries,
+} from '@luprodo/rules';
+import { inferProfile } from '../ai/tactics';
+import { type CharacterAppearance, isCharacterAppearance } from '../creator/appearance';
+import {
+  type CharacterDraft,
+  sanitizeCharacterName,
+  type ValidationResult,
+  validateCharacterDraft,
+} from '../creator/builder';
+import { inspectTemplate, unique } from '../creator/catalog';
+
+export type BattleMode = 'pve' | 'pvp' | 'coop' | 'spectate';
+export type TeamSide = 'alpha' | 'beta';
+export interface CombatantSlot {
+  slotId: string;
+  team: TeamSide;
+  controller: PlayerId | 'ai';
+  source: { kind: 'template'; templateId: string } | { kind: 'custom'; draft: CharacterDraft };
+  displayName?: string;
+  appearance?: CharacterAppearance;
+}
+export interface BattleConfig {
+  arenaId: string;
+  preset: 'sakura' | 'twilight';
+  mode: BattleMode;
+  seed: string;
+  houseRules?: Partial<HouseRules>;
+  alpha: CombatantSlot[];
+  beta: CombatantSlot[];
+  localPlayerId?: PlayerId;
+}
+
+export function spawnHints(map: MapDef, team: TeamSide) {
+  const prefix = team === 'alpha' ? 'teamA_' : 'teamB_';
+  const named = map.spawns
+    .filter((p) => p.id.startsWith(prefix))
+    .sort((a, b) => Number(a.id.slice(prefix.length)) - Number(b.id.slice(prefix.length)));
+  return named.length ? named : map.spawns.filter((p) => p.faction === (team === 'alpha' ? 'party' : 'hostile'));
+}
+export function listAvailableArenas(content: ContentBundle) {
+  return Object.values(content.maps).map((map) => ({
+    ...map,
+    spawnCapacity: { alpha: spawnHints(map, 'alpha').length, beta: spawnHints(map, 'beta').length },
+  }));
+}
+export function listAvailableEnemies(bundle: ContentBundle) {
+  return Object.values(bundle.creatures)
+    .filter((t) => t.kind !== 'character' && (t.kind === 'monster' || t.actions?.length))
+    .map((t) => {
+      const { state, content } = inspectTemplate(t, bundle);
+      const actor = state.entities.hero;
+      if (!actor) throw new Error('battle.missingTemplate');
+      const role = inferProfile(state, actor, content);
+      return {
+        id: t.id,
+        templateId: t.id,
+        name: t.name,
+        cr: t.cr ?? 0,
+        hp: t.hp.max,
+        ac: queries.ac(state, actor.id, content),
+        role,
+        tags: unique([role, t.creatureType, ...(t.tags ?? [])]),
+        template: t,
+      };
+    });
+}
+// Presets are compositions over the live registry; never synthesize missing templates.
+const encounters: Record<string, string[]> = {
+  skirmish: ['bandit', 'bandit', 'scout'],
+  goblinAmbush: ['goblin', 'goblin', 'goblinArcher'],
+  wolfPack: ['wolf', 'wolf', 'direWolf'],
+  arcaneDuel: ['battleMage'],
+  mixedSquad: ['banditBruiser', 'skeletonArcher', 'assassin', 'skeleton'],
+  bossFight: ['banditCaptain', 'banditBruiser', 'battleMage'],
+};
+export function listEncounterPresets(content: ContentBundle) {
+  const available = new Set(listAvailableEnemies(content).map((t) => t.id));
+  return Object.entries(encounters)
+    .map(([id, ids]) => ({ id, templateIds: ids.filter((i) => available.has(i)) }))
+    .filter((p) => p.templateIds.length);
+}
+
+const validId = (id: unknown): id is string =>
+  typeof id === 'string' && /^[a-zA-Z0-9_:-]{1,64}$/.test(id) && !Object.hasOwn(Object.prototype, id);
+export function validateBattleConfig(config: BattleConfig, content: ContentBundle): ValidationResult {
+  const errors: ValidationResult['errors'] = [];
+  const error = (field: string, code: string) => errors.push({ field, code });
+  if (!config || typeof config !== 'object') return { ok: false, errors: [{ field: 'config', code: 'invalid' }] };
+  if (typeof config.arenaId !== 'string' || !Object.hasOwn(content.maps, config.arenaId)) error('arenaId', 'unknown');
+  if (!['sakura', 'twilight'].includes(config.preset)) error('preset', 'invalid');
+  if (!['pve', 'coop', 'pvp', 'spectate'].includes(config.mode)) error('mode', 'invalid');
+  if (typeof config.seed !== 'string' || !config.seed.trim() || config.seed.length > 256) error('seed', 'invalid');
+  if (config.localPlayerId !== undefined && (!validId(config.localPlayerId) || config.localPlayerId === 'ai'))
+    error('localPlayerId', 'invalid');
+  if (
+    config.houseRules !== undefined &&
+    (!config.houseRules ||
+      typeof config.houseRules !== 'object' ||
+      Array.isArray(config.houseRules) ||
+      Object.entries(config.houseRules).some(
+        ([k, v]) => !Object.hasOwn(DEFAULT_HOUSE_RULES, k) || typeof v !== 'boolean',
+      ))
+  )
+    error('houseRules', 'invalid');
+  const ids = new Set<string>();
+  for (const team of ['alpha', 'beta'] as const) {
+    const slots = config[team];
+    if (!Array.isArray(slots) || !slots.length) {
+      error(team, 'empty');
+      continue;
+    }
+    for (const [index, slot] of slots.entries()) {
+      const path = `${team}.${index}`;
+      if (!slot || slot.team !== team) {
+        error(path, 'wrongTeam');
+        continue;
+      }
+      if (!validId(slot.slotId) || ids.has(slot.slotId)) error(`${path}.slotId`, 'invalid');
+      ids.add(slot.slotId);
+      if (!validId(slot.controller) || (config.mode === 'spectate' && slot.controller !== 'ai'))
+        error(`${path}.controller`, 'invalid');
+      if (slot.appearance !== undefined && !isCharacterAppearance(slot.appearance))
+        error(`${path}.appearance`, 'invalid');
+      if (
+        slot.displayName !== undefined &&
+        (typeof slot.displayName !== 'string' ||
+          !slot.displayName ||
+          slot.displayName !== sanitizeCharacterName(slot.displayName))
+      )
+        error(`${path}.displayName`, 'invalid');
+      const source = slot.source;
+      if (source?.kind === 'custom') {
+        for (const e of validateCharacterDraft(source.draft, content).errors)
+          errors.push({ ...e, field: `${path}.source.draft.${e.field}` });
+      } else if (
+        source?.kind !== 'template' ||
+        typeof source.templateId !== 'string' ||
+        !Object.hasOwn(content.creatures, source.templateId)
+      )
+        error(`${path}.source`, 'unknown');
+    }
+  }
+  return { ok: !errors.length, errors };
+}

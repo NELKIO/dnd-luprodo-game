@@ -156,6 +156,10 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
   const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
   const W = map.def.size.w;
   const D = map.def.size.d;
+  const isCourtyard = map.def.id === 'trialCourtyard';
+  const isIndoor =
+    (map.def.lighting.mood?.toLowerCase().includes('indoor') ?? false) ||
+    map.def.brushes.some((b) => b.tags?.includes('indoor'));
   const spawns = map.def.spawns.map((s) => s.pos);
   const props = map.def.props;
   /** Свободно ли место от спавнов и пропов (крупный декор их не загораживает). */
@@ -236,27 +240,29 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
   }
 
   // ─── Обломки у оснований стен ───────────────────────────────────────────────
-  for (const f of wallFaces(map)) {
-    if (f.brush.kind === 'platform' && f.n > 0) continue;
-    const len = f.to - f.from;
-    const n = Math.round((len / 2.4) * density);
-    for (let i = 0; i < n; i++) {
-      const s = f.from + rnd() * len;
-      const p = onFace(f, s, 0.12 + rnd() * 0.25, 0);
-      if (p.x < 0 || p.z < 0 || p.x > W || p.z > D) continue;
-      const y = groundAt(map, p.x, p.z);
-      if (y > 0.6) continue;
-      put(pick(BRICKS), v(p.x, y, p.z), rnd() * Math.PI * 2, 1 + rnd() * 0.5, 'stone', '#e8cfa0');
-      if (rnd() < 0.35)
-        put(pick(BRICKS), v(p.x + rnd() * 0.4 - 0.2, y, p.z + rnd() * 0.4 - 0.2), rnd() * 6, 0.9, 'stone', '#dcc093');
-      // Трава у основания.
-      for (let k = 0; k < 3; k++) {
-        const q = onFace(f, s + (rnd() - 0.5) * 1.6, 0.08 + rnd() * 0.35, 0);
-        grass.push({ x: q.x, y: groundAt(map, q.x, q.z), z: q.z, s: 0.6 + rnd() * 0.7, tone: rnd() });
+  if (!isIndoor) {
+    for (const f of wallFaces(map)) {
+      if (f.brush.kind === 'platform' && f.n > 0) continue;
+      const len = f.to - f.from;
+      const n = Math.round((len / 2.4) * density);
+      for (let i = 0; i < n; i++) {
+        const s = f.from + rnd() * len;
+        const p = onFace(f, s, 0.12 + rnd() * 0.25, 0);
+        if (p.x < 0 || p.z < 0 || p.x > W || p.z > D) continue;
+        const y = groundAt(map, p.x, p.z);
+        if (y > 0.6) continue;
+        put(pick(BRICKS), v(p.x, y, p.z), rnd() * Math.PI * 2, 1 + rnd() * 0.5, 'stone', '#e8cfa0');
+        if (rnd() < 0.35)
+          put(pick(BRICKS), v(p.x + rnd() * 0.4 - 0.2, y, p.z + rnd() * 0.4 - 0.2), rnd() * 6, 0.9, 'stone', '#dcc093');
+        // Трава у основания.
+        for (let k = 0; k < 3; k++) {
+          const q = onFace(f, s + (rnd() - 0.5) * 1.6, 0.08 + rnd() * 0.35, 0);
+          grass.push({ x: q.x, y: groundAt(map, q.x, q.z), z: q.z, s: 0.6 + rnd() * 0.7, tone: rnd() });
+        }
       }
     }
   }
-  // Колонны: обломки у обломанных, трава у всех.
+  // Колонны: обломки у обломанных, трава у всех (на открытых картах).
   for (const b of map.def.brushes) {
     if (b.kind !== 'pillar') continue;
     const cx = (b.min.x + b.max.x) / 2;
@@ -266,10 +272,12 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
       put(pick(BRICKS), v(cx - 0.7, 0, cz - 0.4), rnd() * 6, 1.3, 'stone', '#e8cfa0');
       put(pick(BRICKS), v(cx + 0.2, 0, cz - 0.75), rnd() * 6, 1.1, 'stone', '#e8cfa0');
     }
-    for (let k = 0; k < Math.round(6 * density); k++) {
-      const a = rnd() * Math.PI * 2;
-      const r = 0.6 + rnd() * 0.25;
-      grass.push({ x: cx + Math.cos(a) * r, y: 0, z: cz + Math.sin(a) * r, s: 0.5 + rnd() * 0.6, tone: rnd() });
+    if (!isIndoor) {
+      for (let k = 0; k < Math.round(6 * density); k++) {
+        const a = rnd() * Math.PI * 2;
+        const r = 0.6 + rnd() * 0.25;
+        grass.push({ x: cx + Math.cos(a) * r, y: 0, z: cz + Math.sin(a) * r, s: 0.5 + rnd() * 0.6, tone: rnd() });
+      }
     }
   }
   // Щебень: россыпь кирпичей вокруг.
@@ -283,28 +291,30 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
     }
   }
 
-  // ─── Углы двора ─────────────────────────────────────────────────────────────
-  // ЮЗ-угол (у ворот слева): штабель ящиков и бочки — вплотную к стенам.
-  const corners: { x: number; z: number; set: 'crates' | 'barrels' | 'rubble' }[] = [
-    { x: 1.4, z: 4.6, set: 'crates' },
-    { x: 30.4, z: 8.5, set: 'barrels' },
-    { x: 30.3, z: 25.8, set: 'rubble' },
-    { x: 4.2, z: 26.6, set: 'rubble' },
-  ];
-  for (const c of corners) {
-    if (density < 0.3) break;
-    if (!clear(c.x, c.z, 0.8)) continue;
-    if (c.set === 'crates') {
-      put('kaykit-dungeon/crates_stacked', v(c.x, 0, c.z), 0.3, 0.62, 'wood');
-      put('kaykit-dungeon/barrel_small', v(c.x + 1.3, 0, c.z - 0.6), 1.1, 0.62, 'wood');
-      put('quaternius-fantasy-props/Bag', v(c.x + 0.9, 0, c.z + 0.6), 0.8, 0.9, 'cloth');
-    } else if (c.set === 'barrels') {
-      put('kaykit-dungeon/barrel_small_stack', v(c.x, 0, c.z), -Math.PI / 2, 0.6, 'wood');
-      put('quaternius-fantasy-props/Bucket_Wooden_1', v(c.x - 0.4, 0, c.z - 1.1), 0.2, 1.1, 'wood');
-      put('quaternius-fantasy-props/Rope_2', v(c.x - 0.6, 0, c.z + 1.1), 0.7, 1, 'cloth', undefined, false);
-    } else {
-      put('kaykit-dungeon/rubble_half', v(c.x, groundAt(map, c.x, c.z), c.z), rnd() * 6, 0.26, 'stone', '#f2d5a5');
-      put('quaternius-fantasy-props/Vase_Rubble_Medium', v(c.x - 0.7, 0, c.z + 0.2), 0.5, 1, 'prop');
+  // ─── Углы двора (только Старый двор испытаний) ───────────────────────────────
+  if (isCourtyard) {
+    // ЮЗ-угол (у ворот слева): штабель ящиков и бочки — вплотную к стенам.
+    const corners: { x: number; z: number; set: 'crates' | 'barrels' | 'rubble' }[] = [
+      { x: 1.4, z: 4.6, set: 'crates' },
+      { x: 30.4, z: 8.5, set: 'barrels' },
+      { x: 30.3, z: 25.8, set: 'rubble' },
+      { x: 4.2, z: 26.6, set: 'rubble' },
+    ];
+    for (const c of corners) {
+      if (density < 0.3) break;
+      if (!clear(c.x, c.z, 0.8)) continue;
+      if (c.set === 'crates') {
+        put('kaykit-dungeon/crates_stacked', v(c.x, 0, c.z), 0.3, 0.62, 'wood');
+        put('kaykit-dungeon/barrel_small', v(c.x + 1.3, 0, c.z - 0.6), 1.1, 0.62, 'wood');
+        put('quaternius-fantasy-props/Bag', v(c.x + 0.9, 0, c.z + 0.6), 0.8, 0.9, 'cloth');
+      } else if (c.set === 'barrels') {
+        put('kaykit-dungeon/barrel_small_stack', v(c.x, 0, c.z), -Math.PI / 2, 0.6, 'wood');
+        put('quaternius-fantasy-props/Bucket_Wooden_1', v(c.x - 0.4, 0, c.z - 1.1), 0.2, 1.1, 'wood');
+        put('quaternius-fantasy-props/Rope_2', v(c.x - 0.6, 0, c.z + 1.1), 0.7, 1, 'cloth', undefined, false);
+      } else {
+        put('kaykit-dungeon/rubble_half', v(c.x, groundAt(map, c.x, c.z), c.z), rnd() * 6, 0.26, 'stone', '#f2d5a5');
+        put('quaternius-fantasy-props/Vase_Rubble_Medium', v(c.x - 0.7, 0, c.z + 0.2), 0.5, 1, 'prop');
+      }
     }
   }
 
@@ -356,7 +366,7 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
   }
 
   // ─── Лагерь бандитов (у ящика): лежанка, оружейная стойка, костёр ───────────
-  const camp = props.find((p) => p.id === 'crate_camp' || p.kind === 'crate');
+  const camp = isCourtyard ? props.find((p) => p.id === 'crate_camp' || p.kind === 'crate') : undefined;
   if (camp && density >= 0.3) {
     put('kaykit-dungeon/bed_floor', v(camp.pos.x + 1.9, 0, camp.pos.z + 1.6), 0.25, 0.5, 'cloth');
     put(
@@ -377,8 +387,8 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
     }
   }
 
-  // ─── Галерея: гнездо лучницы у северной стены ───────────────────────────────
-  const gallery = map.def.brushes.find((b) => b.kind === 'platform');
+  // ─── Галерея: гнездо лучницы у северной стены (только Старый двор) ─────────
+  const gallery = isCourtyard ? map.def.brushes.find((b) => b.kind === 'platform') : undefined;
   if (gallery && density >= 0.3) {
     const y = gallery.max.y;
     const z = gallery.max.z - 0.35;
@@ -400,7 +410,7 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
   }
 
   // ─── Подход за воротами: телега, ограда, бочки (вне двора) ──────────────────
-  if (density >= 0.3) {
+  if (isCourtyard && density >= 0.3) {
     put('quaternius-medieval-village/Prop_Wagon', v(7.5, 0, 1.2), Math.PI / 2 + 0.15, 0.95, 'wood');
     put('kaykit-dungeon/barrel_small', v(10.2, 0, 2.3), 0.4, 0.62, 'wood');
     put('kaykit-dungeon/box_small', v(22.5, 0, 2.2), 0.3, 0.7, 'wood');
@@ -410,6 +420,8 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
     for (let i = 0; i < 4; i++)
       put('quaternius-medieval-village/Prop_WoodenFence_Single', v(33.5 + i * 2.05, 0, -1), 0, 1, 'wood');
   }
+
+  if (isIndoor) return { placements, grass, flames, decals, pebbles };
 
   // ─── Трава по швам плит у стен и в углах ────────────────────────────────────
   const tufts = Math.round(140 * density);
@@ -422,11 +434,13 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
     grass.push({ x, y: groundAt(map, x, z), z, s: 0.45 + rnd() * 0.6, tone: rnd() });
   }
   // За воротами — гуще.
-  for (let i = 0; i < Math.round(60 * density); i++) {
-    const x = rnd() * W;
-    const z = rnd() * 2.8;
-    if (Math.abs(x - 16) < 3) continue;
-    grass.push({ x, y: 0, z, s: 0.6 + rnd() * 0.8, tone: rnd() });
+  if (isCourtyard) {
+    for (let i = 0; i < Math.round(60 * density); i++) {
+      const x = rnd() * W;
+      const z = rnd() * 2.8;
+      if (Math.abs(x - 16) < 3) continue;
+      grass.push({ x, y: 0, z, s: 0.6 + rnd() * 0.8, tone: rnd() });
+    }
   }
 
   // ─── Пятна на плитах: мох у стен, грязь и листва по двору, трещины ─────────
@@ -471,48 +485,50 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
     decals.push({ x, y, z, rot: rnd() * Math.PI * 2, size, cell, alpha: 0.6 + rnd() * 0.4 });
   }
   // Натоптанная тропа от ворот к арке и в обход колонн: грязь и песок, вдоль неё — листва.
-  for (let z = 3.8; z < 17.5; z += 0.7) {
-    const x = 16 + Math.sin(z * 0.45) * 0.9 + (rnd() - 0.5) * 0.9;
-    const y = flat(x, z, 0.6);
-    if (y === null) continue;
-    decals.push({
-      x,
-      y,
-      z,
-      rot: rnd() * Math.PI * 2,
-      size: 1.7 + rnd() * 0.9,
-      cell: DECAL_DIRT,
-      alpha: 0.55 + rnd() * 0.3,
-    });
-    if (rnd() < 0.45) {
-      const lx = x + (rnd() < 0.5 ? -1 : 1) * (1.3 + rnd() * 0.8);
-      const ly = flat(lx, z, 0.4);
-      if (ly !== null)
-        decals.push({
-          x: lx,
-          y: ly,
-          z,
-          rot: rnd() * Math.PI * 2,
-          size: 0.8 + rnd() * 0.7,
-          cell: DECAL_LEAVES,
-          alpha: 0.85,
-        });
+  if (isCourtyard) {
+    for (let z = 3.8; z < 17.5; z += 0.7) {
+      const x = 16 + Math.sin(z * 0.45) * 0.9 + (rnd() - 0.5) * 0.9;
+      const y = flat(x, z, 0.6);
+      if (y === null) continue;
+      decals.push({
+        x,
+        y,
+        z,
+        rot: rnd() * Math.PI * 2,
+        size: 1.7 + rnd() * 0.9,
+        cell: DECAL_DIRT,
+        alpha: 0.55 + rnd() * 0.3,
+      });
+      if (rnd() < 0.45) {
+        const lx = x + (rnd() < 0.5 ? -1 : 1) * (1.3 + rnd() * 0.8);
+        const ly = flat(lx, z, 0.4);
+        if (ly !== null)
+          decals.push({
+            x: lx,
+            y: ly,
+            z,
+            rot: rnd() * Math.PI * 2,
+            size: 0.8 + rnd() * 0.7,
+            cell: DECAL_LEAVES,
+            alpha: 0.85,
+          });
+      }
     }
-  }
 
-  // За воротами — грязь дороги и листва.
-  for (let i = 0; i < Math.round(30 * density); i++) {
-    const x = 2 + rnd() * (W - 4);
-    const z = 0.2 + rnd() * 2.6;
-    decals.push({
-      x,
-      y: 0,
-      z,
-      rot: rnd() * Math.PI * 2,
-      size: 1.2 + rnd() * 1.8,
-      cell: rnd() < 0.6 ? DECAL_DIRT : DECAL_LEAVES,
-      alpha: 0.7 + rnd() * 0.3,
-    });
+    // За воротами — грязь дороги и листва.
+    for (let i = 0; i < Math.round(30 * density); i++) {
+      const x = 2 + rnd() * (W - 4);
+      const z = 0.2 + rnd() * 2.6;
+      decals.push({
+        x,
+        y: 0,
+        z,
+        rot: rnd() * Math.PI * 2,
+        size: 1.2 + rnd() * 1.8,
+        cell: rnd() < 0.6 ? DECAL_DIRT : DECAL_LEAVES,
+        alpha: 0.7 + rnd() * 0.3,
+      });
+    }
   }
   // Камешки: кучнее у стен и вокруг обломков, редко — посреди двора.
   for (let i = 0; i < Math.round(320 * density); i++) {
@@ -532,7 +548,7 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
   }
   // Вход во двор изнутри (первый кадр `start`): натоптано от ворот — грязь, листва, сколы, трава в швах, камешки.
   // В конце генератора — прежний декор не сдвигается.
-  if (density >= 0.3) {
+  if (isCourtyard && density >= 0.3) {
     const inYard = (x: number, z: number) => cellWalkable(map, x, z) && groundAt(map, x, z) < 0.3;
     for (let i = 0; i < Math.round(26 * density); i++) {
       const x = 9.5 + rnd() * 13;

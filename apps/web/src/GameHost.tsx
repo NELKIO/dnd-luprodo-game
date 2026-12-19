@@ -7,7 +7,7 @@
  * первым подписан на `input.onIntent` и получает удержанные намерения контрольной точки (окна инвентаря и листа).
  * При смене атмосферы `<GameUI>` не пересоздаётся (окна и настройки остаются); при `jump` — пересоздаётся (см. `jump`).
  */
-import type { CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game';
+import type { BattleConfig, CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game';
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
 import type { HouseRules } from '@luprodo/rules';
 import {
@@ -73,6 +73,7 @@ export type RoutePatch = Partial<Omit<GameRoute, 'page'>>;
 export interface GameHostProps {
   route: GameRoute;
   initialSave?: SaveRecord;
+  battleConfig?: BattleConfig;
   onRoute(patch: RoutePatch): void;
   onExit(): void;
 }
@@ -160,21 +161,28 @@ export function GameHost(props: GameHostProps) {
       cp: props.route.cp,
       ...(props.route.seed ? { seed: props.route.seed } : {}),
       ...(props.initialSave ? { saveState: props.initialSave.state } : {}),
+      ...(props.battleConfig ? { battleConfig: props.battleConfig } : {}),
       autoAi: false,
     }),
   }));
   const newGame = useCallback(
     (houseRules: HouseRules) => {
-      const hub = createGameSession({
-        cp: 'start',
-        houseRules,
-        autoAi: false,
-        ...(props.route.seed ? { seed: props.route.seed } : {}),
-      });
+      const hub = props.battleConfig
+        ? createGameSession({
+            cp: props.route.cp,
+            battleConfig: { ...props.battleConfig, houseRules },
+            autoAi: false,
+          })
+        : createGameSession({
+            cp: 'start',
+            houseRules,
+            autoAi: false,
+            ...(props.route.seed ? { seed: props.route.seed } : {}),
+          });
       setGame((g) => ({ n: g.n + 1, hub }));
-      props.onRoute({ cp: 'start' });
+      if (!props.battleConfig) props.onRoute({ cp: 'start' });
     },
-    [props.route.seed, props.onRoute],
+    [props.battleConfig, props.route.cp, props.route.seed, props.onRoute],
   );
   return <GameView key={game.n} game={game.hub} {...props} onNewGame={newGame} />;
 }
@@ -372,30 +380,30 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     if (hs.ready || hs.error) session.setAutoAi?.(true);
   }, [session, hs.ready, hs.error]);
 
-  // Автосейв при начале боя, новом раунде и победе (не перезаписываем при поражении или в финале).
-  useEffect(
-    () =>
-      session.onEvents((events) => {
-        const shouldSave = events.some(
-          (e) => e.t === 'combatStarted' || e.t === 'roundStarted' || (e.t === 'combatEnded' && e.result === 'victory'),
-        );
-        if (!shouldSave) return;
-        if (events.some((e) => e.t === 'combatEnded' && e.result === 'defeat')) return;
-        const st = session.getState();
-        if (st.mode === 'ended') return;
-        try {
-          saveGame(defaultSaveStorage(), AUTOSAVE_SLOT, st, {
-            preset: host.get().preset,
-            title: st.mapId,
-            partyNames: partyNamesFor(session, latest.current.route.lang),
-          });
-          setCanQuickLoad(true);
-        } catch {
-          // Хранилище недоступно или переполнено — не мешаем игре.
-        }
-      }),
-    [session, host],
-  );
+  // Автосейв при начале боя, новом раунде и победе (в симуляторе не перезаписываем слот кампании).
+  const isBattleSim = Boolean(props.battleConfig);
+  useEffect(() => {
+    if (isBattleSim) return;
+    return session.onEvents((events) => {
+      const shouldSave = events.some(
+        (e) => e.t === 'combatStarted' || e.t === 'roundStarted' || (e.t === 'combatEnded' && e.result === 'victory'),
+      );
+      if (!shouldSave) return;
+      if (events.some((e) => e.t === 'combatEnded' && e.result === 'defeat')) return;
+      const st = session.getState();
+      if (st.mode === 'ended') return;
+      try {
+        saveGame(defaultSaveStorage(), AUTOSAVE_SLOT, st, {
+          preset: host.get().preset,
+          title: st.mapId,
+          partyNames: partyNamesFor(session, latest.current.route.lang),
+        });
+        setCanQuickLoad(true);
+      } catch {
+        // Хранилище недоступно или переполнено — не мешаем игре.
+      }
+    });
+  }, [session, host, isBattleSim]);
   useEffect(() => {
     const onStorage = () => setCanQuickLoad(latestSave(defaultSaveStorage()) !== null);
     window.addEventListener('storage', onStorage);
@@ -575,6 +583,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           key={`ui-${uiEpoch}`}
           session={session}
           layout={layout}
+          preset={hs.preset}
           dialogueMode={hs.active?.module.theme.dialogueMode}
           {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
           {...(hs.active?.module.ui ? { overrides: hs.active.module.ui } : {})}

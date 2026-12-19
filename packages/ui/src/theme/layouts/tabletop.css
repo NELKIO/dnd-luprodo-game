@@ -191,6 +191,35 @@
   --rarity-legendary: #9c5208;
   --rarity-artifact: #9e2219;
 }
+/* Превью наведения и классический диалог — контрастные пергаментные токены (≥ 4.5:1). */
+.lp-ui--tabletop .lp-hover {
+  --ui-hover-bg: var(--t-paper);
+  --ui-text-dim: #4f3d2b;
+  --ui-move-color: #0b4a63;
+  --ui-ok: #24520f;
+  --ui-warn: #6b3900;
+  --ui-danger: #8a1e14;
+}
+.lp-ui--tabletop .lp-dlg {
+  --ui-text-dim: #4f3d2b;
+  --ui-ok: #24520f;
+  --ui-warn: #6b3900;
+  --ui-danger: #8a1e14;
+  --ui-vn-bubble-c1: #f6ebd0;
+  --ui-vn-bubble-c2: #e5d2a7;
+  --ui-vn-chronicle-c1: #efe0bd;
+  --ui-vn-chronicle-c2: #dcc595;
+  --ui-vn-border: #6b3f16;
+  --ui-vn-border-soft: rgba(107, 63, 22, 0.35);
+  --ui-vn-text: #23170d;
+  --ui-vn-ribbon-bg: #6b3f16;
+  --ui-vn-ribbon-ink: #fbf2dc;
+  --ui-vn-opt-bg: #f2e5c5;
+  --ui-vn-opt-hover: #faf2de;
+  --ui-vn-check-bg: rgba(14, 77, 102, 0.12);
+  --ui-vn-check-ink: #0e4d66;
+  --ui-vn-check-border: rgba(14, 77, 102, 0.42);
+}
 .lp-ui--tabletop .lp-tip {
   --ui-kw: #7a3510;
   --ui-text-shadow: none;

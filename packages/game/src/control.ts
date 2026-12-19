@@ -1,0 +1,32 @@
+import type { Command, Creature, GameState, PlayerId } from '@luprodo/rules';
+
+export function controllable(c: Creature | undefined, player?: PlayerId): boolean {
+  return !!c && c.controller !== 'ai' && (player === undefined || c.controller === player);
+}
+
+/** Combat commands are owned by the turn actor, except for interrupting reactions. */
+export function ownsCommand(state: GameState, cmd: Command, player: PlayerId): boolean {
+  if (state.pendingReaction || cmd.t === 'reaction') {
+    const prompt = state.pendingReaction;
+    return (
+      !!prompt && cmd.t === 'reaction' && prompt.id === cmd.promptId && controllable(state.entities[prompt.who], player)
+    );
+  }
+  if (cmd.t === 'transferItem') {
+    // Loot can go to the active hero. Giving an item requires control of its owner.
+    const corpse =
+      typeof cmd.from === 'string' &&
+      !state.party.members.includes(cmd.from) &&
+      state.entities[cmd.from]?.life.state === 'dead';
+    const owner = typeof cmd.from === 'string' && !corpse ? cmd.from : cmd.to;
+    return (!state.combat || state.combat.turn.actorId === owner) && controllable(state.entities[owner], player);
+  }
+  if (!('actor' in cmd) || typeof cmd.actor !== 'string' || !controllable(state.entities[cmd.actor], player))
+    return false;
+  return (
+    cmd.t === 'setReactionPolicy' ||
+    !state.combat ||
+    (state.combat.turn.actorId === cmd.actor &&
+      ['useAction', 'moveTo', 'endTurn', 'interact', 'equip', 'unequip'].includes(cmd.t))
+  );
+}

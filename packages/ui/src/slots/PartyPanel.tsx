@@ -6,7 +6,7 @@
 import type { PartyVM, PortraitVM } from '@luprodo/game';
 import { type CSSProperties, useMemo } from 'react';
 import { PortraitImg } from '../components/Art';
-import { Bell, HpBar } from '../components/Bits';
+import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { StatusRow } from '../components/Status';
 import { useSessionValue, useUi } from '../context';
@@ -81,7 +81,7 @@ function PartyMember(props: { m: PortraitVM; linked: boolean; index: number }) {
         {...tip}
       >
         <PortraitImg portrait={m.portrait} name={name} />
-        {m.isTurn ? <Bell key={`bell-${m.id}`} className="lp-member__bell" title={t('ui.hud.yourTurn')} /> : null}
+        {m.isTurn ? <TurnBadge className="lp-member__turn" title={t('ui.hud.yourTurn')} /> : null}
         {m.life !== 'alive' ? (
           <span className="lp-member__life">
             <Glyph name={m.life === 'dead' ? 'skull' : 'downed'} />

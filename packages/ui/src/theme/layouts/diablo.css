@@ -89,7 +89,7 @@
   --ui-btn-transform: uppercase;
   --ui-btn-font: "Forum", Georgia, serif;
 
-  --ui-slot-size: 52px;
+  --ui-slot-size: 48px;
   --ui-slot-gap: 3px;
   --ui-slot-bg-c1: #2b2520;
   --ui-slot-bg-c2: #0e0c0a;
@@ -98,6 +98,8 @@
   --ui-slot-frame-width: 2px;
   --ui-slot-radius: 0;
   --ui-slot-active: #e2b062;
+  --ui-orb-rim: #c9a065;
+  --ui-orb-shell: #120e0b;
 
   --ui-portrait-w: 70px;
   --ui-portrait-h: 84px;
@@ -135,7 +137,7 @@
   --ui-menu-bg: #0d0b09;
 
   --hud-pad: 14px;
-  --hotbar-cols: 14;
+  --hotbar-cols: 8;
 }
 .lp-ui--diablo .lp-tip {
   --ui-kw: #7a2810;
@@ -173,41 +175,57 @@
 .lp-ui--diablo .lp-area--dock {
   position: relative;
   margin: 0 calc(-1 * var(--hud-pad)) calc(-1 * var(--hud-pad));
-  padding: 10px 210px 10px;
-  gap: 6px;
+  padding: 8px 206px 10px 24px;
   background: var(--d-stone);
   border-top: 3px solid var(--d-bronze);
   box-shadow:
     0 -1px 0 var(--d-dark),
     0 -10px 30px var(--d-cast),
     inset 0 1px 0 var(--d-bronze-hi);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    "orb strip endturn"
+    "orb hotbar endturn";
+  align-items: end;
+  column-gap: 16px;
+  row-gap: 4px;
 }
 .lp-ui--diablo .lp-area--dock > * {
   z-index: 1;
 }
-.lp-ui--diablo .lp-orb {
-  bottom: 18px;
-  width: 168px;
-  height: 168px;
-  z-index: 2;
+.lp-ui--diablo .lp-resources--dock,
+.lp-ui--diablo .lp-hotbar-wrap {
+  display: contents;
 }
-.lp-ui--diablo .lp-orb--hp {
-  left: 20px;
+.lp-ui--diablo .lp-tactical-cluster {
+  grid-area: orb;
+  align-self: center;
+}
+.lp-ui--diablo .lp-resource-strip {
+  grid-area: strip;
+  justify-self: center;
+  border-radius: 0;
+  border-color: var(--d-bronze);
+  background: var(--d-dark);
+}
+.lp-ui--diablo .lp-orb {
+  bottom: 14px;
+  width: 156px;
+  height: 156px;
+  z-index: 2;
 }
 .lp-ui--diablo .lp-orb--res {
   right: 20px;
 }
 .lp-ui--diablo .lp-orb__value {
   font-family: var(--ui-font-title);
-  font-size: 30px;
-}
-.lp-ui--diablo .lp-resources {
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+  font-size: 28px;
 }
 .lp-ui--diablo .lp-hotbar {
+  grid-area: hotbar;
+  justify-self: center;
   padding: 4px 8px 8px;
   background: var(--d-dark);
   box-shadow: inset 0 0 0 1px var(--d-bronze);
@@ -215,6 +233,8 @@
   border-image: none;
 }
 .lp-ui--diablo .lp-endturn {
+  grid-area: endturn;
+  align-self: center;
   width: 92px;
   height: 92px;
   border: 3px solid var(--d-bronze);

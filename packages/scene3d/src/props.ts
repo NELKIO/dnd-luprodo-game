@@ -6,6 +6,7 @@
 import type { CompiledMap, MapProp, PropId, PropState } from '@luprodo/rules';
 import * as THREE from 'three';
 import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { arenaProp, forgeFire } from './arenaProps';
 import { fitMatrix, type KitContext, kitMaterial, pieceInfo } from './buildMap';
 import { hash01, type KitPlacement } from './kitMapping';
 import { PALETTE } from './materials/palette';
@@ -16,7 +17,6 @@ export const PROP_MODELS = [
   'kaykit-dungeon/torch_mounted',
   'kaykit-dungeon/box_small',
   'kaykit-dungeon/box_large',
-  'kaykit-dungeon/banner_patternA_green',
   'kaykit-dungeon/rubble_half',
   'kaykit-dungeon/pillar',
   'kaykit-dungeon/wall_half',
@@ -394,12 +394,36 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       collider = crate;
       break;
     }
-    case 'banner': {
-      const banner = fitted(kc, 'kaykit-dungeon/banner_patternA_green', 'cloth', {
-        min: v3(-0.8, -3.0, -0.18),
-        max: v3(0.8, 0.35, 0.12),
-      });
-      root.add(banner);
+    case 'banner':
+    case 'banner_royal':
+    case 'desk':
+    case 'bookshelf':
+    case 'throne':
+    case 'wagon':
+    case 'tree':
+    case 'boulder':
+    case 'brazier': {
+      collider = arenaProp(kc, map, p);
+      root.add(collider);
+      if (p.kind === 'desk' || p.kind === 'bookshelf') {
+        setState = (s) => {
+          if (s.destroyed !== undefined) collider.visible = !s.destroyed;
+        };
+        setState(st, true);
+      }
+      if (p.kind === 'brazier') {
+        const fire = forgeFire(kc);
+        fire.position.y = p.blocks?.max.y ?? 1.1;
+        root.add(fire);
+        torch = { id: p.id, flame: fire.position.clone().add(root.position), out: new THREE.Vector3(0, 1, 0) };
+        // Only animate the silhouette. Point intensity belongs to the existing torch/stableLights path.
+        let t = hash01(p.id) * Math.PI * 2;
+        update = (dt) => {
+          t += dt * 4;
+          fire.scale.y = 1 + 0.075 * Math.sin(t) + 0.045 * Math.sin(1.7 * t);
+          fire.rotation.z = 0.057 * Math.cos(t);
+        };
+      }
       break;
     }
     case 'debris': {

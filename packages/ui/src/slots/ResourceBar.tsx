@@ -1,7 +1,8 @@
 /**
- * Ресурсы хода (`09_ui_ux.md` §1.2): действие ●, бонусное ▲, реакция ◆, движение — полоса в метрах, ячейки по
- * кругам, классовые ресурсы. Потраченное перечёркнуто, планируемая трата (наведение на кнопку хотбара, путь)
- * заштрихована — UX-2 «чек до оплаты». В раскладке diablo — сферы хитов и ресурса по краям панели.
+ * Ресурсы хода (`09_ui_ux.md` §1.2): действие ●, бонусное ▲, реакция ◆, движение в метрах, ячейки по кругам,
+ * классовые ресурсы. В раскладках bg3 и diablo — фирменная тактическая сфера (жидкий HP + внешнее SVG-кольцо
+ * движения с превью траты при наведении + интегрированные кристаллы экономии хода) и компактная полоса ячеек
+ * и ресурсов прямо над хотбаром.
  */
 import type { CostVM, ResourcePoolVM, ResourcesVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
@@ -29,6 +30,8 @@ export function usePlannedCosts(actor: string | undefined): CostVM[] {
 
 const NO_COSTS: CostVM[] = [];
 
+const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+
 const planned = (costs: CostVM[], kind: CostVM['kind'], pred?: (c: CostVM) => boolean) =>
   costs.filter((c) => c.kind === kind && (!pred || pred(c))).reduce((n, c) => n + c.amount, 0);
 
@@ -46,6 +49,7 @@ function Pips(props: { total: number; left: number; plan: number; glyph: GlyphNa
   return <>{out}</>;
 }
 
+/** Классическая горизонтальная полоса экономии (webtoon, pixel, tabletop). */
 function Economy(props: { r: ResourcesVM; costs: CostVM[] }) {
   const t = useT();
   const { r, costs } = props;
@@ -56,7 +60,7 @@ function Economy(props: { r: ResourcesVM; costs: CostVM[] }) {
   const pathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
   const planMove = Math.min(r.movement.left, pathCost);
   const keep = Math.max(0, r.movement.left - planMove);
-  const pct = (v: number) => `${r.movement.max > 0 ? (v / r.movement.max) * 100 : 0}%`;
+  const pct = (v: number) => `${r.movement.max > 0 ? clamp01(v / r.movement.max) * 100 : 0}%`;
   return (
     <div className="lp-economy">
       <span className="lp-economy__group lp-economy__group--action" {...tipA}>
@@ -106,6 +110,161 @@ function Economy(props: { r: ResourcesVM; costs: CostVM[] }) {
   );
 }
 
+const ORB_RING_R = 52;
+const ORB_RING_C = 2 * Math.PI * ORB_RING_R;
+
+/** Доли SVG-кольца движения сферы (`[0, 1]`, сумма ≤ 1 даже при Рывке `left > max`). Числовая подпись показывает истинное `left`. */
+export function computeOrbRing(left: number, max: number, pathCost: number) {
+  const safeLeft = Number.isFinite(left) ? Math.max(0, left) : 0;
+  const safeMax = Number.isFinite(max) ? Math.max(0, max) : 0;
+  const safePath = Number.isFinite(pathCost) ? Math.max(0, pathCost) : 0;
+  const planMove = Math.min(safeLeft, safePath);
+  const keepMove = Math.max(0, safeLeft - planMove);
+  const ringMax = Math.max(safeMax, safeLeft);
+  const keepFrac = safeMax > 0 && ringMax > 0 ? clamp01(keepMove / ringMax) : 0;
+  const planFrac = safeMax > 0 && ringMax > 0 ? clamp01(planMove / ringMax) : 0;
+  return { planMove, keepMove, keepFrac, planFrac };
+}
+
+/**
+ * Фирменная тактическая сфера: внутренняя рубиновая сфера HP + щит КД на ободке + внешнее SVG-кольцо
+ * оставшегося движения (с живым превью планируемого пути) + кристаллы экономии хода рядом.
+ */
+export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostVM[] }) {
+  const t = useT();
+  const { actor, r, costs } = props;
+  const p = useSessionValue((vm) => vm.portrait(actor));
+  const pathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
+  const tipEntity = useTip({ kind: 'entity', id: actor });
+  const tipA = useTip({ kind: 'rule', id: 'action' });
+  const tipB = useTip({ kind: 'rule', id: 'bonusAction' });
+  const tipR = useTip({ kind: 'rule', id: 'reaction' });
+  const tipM = useTip({ kind: 'rule', id: 'movement' });
+  if (!p) return null;
+
+  const hpPct = `${p.hp.max > 0 ? clamp01(p.hp.shown / p.hp.max) * 100 : 0}%`;
+  const tempPct = `${p.hp.max > 0 && p.hp.temp > 0 ? clamp01(p.hp.temp / p.hp.max) * 100 : 0}%`;
+  const { planMove, keepMove, keepFrac, planFrac } = computeOrbRing(r.movement.left, r.movement.max, pathCost);
+
+  const actPlan = planned(costs, 'action');
+  const bonPlan = planned(costs, 'bonus');
+  const reaPlan = planned(costs, 'reaction');
+
+  const crystalState = (left: number, plan: number) => (left <= 0 ? 'is-spent' : plan > 0 ? 'is-planned' : 'is-full');
+
+  return (
+    <div className="lp-tactical-cluster" data-tactical-orb>
+      <div className="lp-tactical-orb">
+        <div
+          className={`lp-tactical-orb__body ${p.bloodied ? 'is-bloodied' : ''} ${p.hp.temp > 0 ? 'has-temp' : ''}`}
+          style={{ '--orb-fill': hpPct, '--orb-temp': tempPct } as CSSProperties}
+          {...tipEntity}
+        >
+          <svg className="lp-tactical-orb__ring" viewBox="0 0 118 118" aria-hidden>
+            <circle className="lp-tactical-orb__track" cx="59" cy="59" r={ORB_RING_R} />
+            {keepFrac > 0 ? (
+              <circle
+                className="lp-tactical-orb__move"
+                cx="59"
+                cy="59"
+                r={ORB_RING_R}
+                strokeDasharray={`${keepFrac * ORB_RING_C} ${ORB_RING_C}`}
+                strokeDashoffset={0}
+              />
+            ) : null}
+            {planFrac > 0 ? (
+              <circle
+                className="lp-tactical-orb__plan"
+                cx="59"
+                cy="59"
+                r={ORB_RING_R}
+                strokeDasharray={`${planFrac * ORB_RING_C} ${ORB_RING_C}`}
+                strokeDashoffset={-keepFrac * ORB_RING_C}
+              />
+            ) : null}
+          </svg>
+          <div className="lp-tactical-orb__sphere">
+            <span className="lp-tactical-orb__liquid" />
+            {p.hp.temp > 0 ? <span className="lp-tactical-orb__temp" /> : null}
+            <span className="lp-tactical-orb__glass" />
+            <span className="lp-tactical-orb__hp lp-num">
+              <span className="lp-tactical-orb__hpcur">{p.hp.shown}</span>
+              <small className="lp-tactical-orb__hpmax">/{p.hp.max}</small>
+            </span>
+            {p.hp.temp > 0 ? <span className="lp-tactical-orb__temptag lp-num">+{p.hp.temp}</span> : null}
+          </div>
+          <span className="lp-tactical-orb__ac" title={t('ui.hud.acValue', { n: p.ac })}>
+            <Glyph name="shield" />
+            <span className="lp-num">{p.ac}</span>
+          </span>
+        </div>
+        <div
+          className={`lp-tactical-orb__movepill lp-num ${planMove > 0 ? 'is-planning' : ''}`}
+          data-move-pill
+          {...tipM}
+        >
+          {planMove > 0
+            ? t('ui.hud.movePlan', { from: r.movement.left, to: keepMove })
+            : t('ui.common.meters', { m: r.movement.left })}
+        </div>
+      </div>
+
+      <div className="lp-eco-crystals">
+        <span className={`lp-crystal lp-crystal--action ${crystalState(r.action.left, actPlan)}`} {...tipA}>
+          <Pips total={r.action.total} left={r.action.left} plan={actPlan} glyph="action" cls="lp-pip--action" />
+        </span>
+        <span className={`lp-crystal lp-crystal--bonus ${crystalState(r.bonus.left, bonPlan)}`} {...tipB}>
+          <Pips total={r.bonus.total} left={r.bonus.left} plan={bonPlan} glyph="bonus" cls="lp-pip--bonus" />
+        </span>
+        <span className={`lp-crystal lp-crystal--reaction ${crystalState(r.reaction.left, reaPlan)}`} {...tipR}>
+          <Pips
+            total={r.reaction.total}
+            left={r.reaction.left}
+            plan={reaPlan}
+            glyph="reaction"
+            cls="lp-pip--reaction"
+          />
+        </span>
+        {r.attacks && r.attacks.max > 1 ? (
+          <span className="lp-crystal lp-crystal--attacks lp-num" title={t('ui.hud.attacks', r.attacks)}>
+            <Glyph name="sword" />
+            <span>
+              {r.attacks.left}/{r.attacks.max}
+            </span>
+          </span>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+/** Правая сфера маны/ресурса для раскладки diablo. */
+function RightOrb(props: { r: ResourcesVM }) {
+  const t = useT();
+  const { r } = props;
+  const slotsCur = r.spellSlots.reduce((n, s) => n + s.current, 0);
+  const slotsMax = r.spellSlots.reduce((n, s) => n + s.max, 0);
+  const pool = r.pools[0];
+  const right =
+    slotsMax > 0
+      ? { label: t('ui.hud.orb.slots'), cur: slotsCur, max: slotsMax, kind: 'mana' }
+      : pool
+        ? { label: t(pool.name), cur: pool.current, max: pool.max, kind: 'stamina' }
+        : { label: t('ui.hud.orb.movement'), cur: r.movement.left, max: r.movement.max, kind: 'stamina' };
+  const fill = `${right.max > 0 ? clamp01(right.cur / right.max) * 100 : 0}%`;
+  return (
+    <div className={`lp-orb lp-orb--res is-${right.kind}`} style={{ '--orb-fill': fill } as CSSProperties}>
+      <span className="lp-orb__liquid" />
+      <span className="lp-orb__glass" />
+      <span className="lp-orb__value">
+        {t.num(right.cur)}
+        <small>/{t.num(right.max)}</small>
+      </span>
+      <span className="lp-orb__label">{right.label}</span>
+    </div>
+  );
+}
+
 function SpellSlots(props: { r: ResourcesVM; costs: CostVM[] }) {
   const tip = useTip({ kind: 'rule', id: 'spellSlot' });
   if (props.r.spellSlots.length === 0) return null;
@@ -134,7 +293,7 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
   const plan = planned(props.costs, 'resource', (c) => c.resource === p.id);
   return (
     <span className="lp-pool" {...tip}>
-      <ArtIcon icon={p.icon ?? p.id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} label={t(p.name)} />
+      <ArtIcon icon={p.icon ?? p.id} kind={p.id} label={t(p.name)} />
       {p.die ? <span className="lp-pool__die">{p.die}</span> : null}
       {p.max <= 6 ? (
         <span className="lp-pool__pips">
@@ -147,56 +306,37 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
   );
 }
 
-function Orbs(props: { actor: string }) {
-  const t = useT();
-  const p = useSessionValue((vm) => vm.portrait(props.actor));
-  const r = useSessionValue((vm) => vm.resources(props.actor));
-  if (!p) return null;
-  const slotsCur = r.spellSlots.reduce((n, s) => n + s.current, 0);
-  const slotsMax = r.spellSlots.reduce((n, s) => n + s.max, 0);
-  const pool = r.pools[0];
-  const right =
-    slotsMax > 0
-      ? { label: t('ui.hud.orb.slots'), cur: slotsCur, max: slotsMax, kind: 'mana' }
-      : pool
-        ? { label: t(pool.name), cur: pool.current, max: pool.max, kind: 'stamina' }
-        : { label: t('ui.hud.orb.movement'), cur: r.movement.left, max: r.movement.max, kind: 'stamina' };
-  const fill = (c: number, m: number) => `${m > 0 ? Math.max(0, Math.min(1, c / m)) * 100 : 0}%`;
-  return (
-    <>
-      <div className="lp-orb lp-orb--hp" style={{ '--orb-fill': fill(p.hp.shown, p.hp.max) } as CSSProperties}>
-        <span className="lp-orb__liquid" />
-        <span className="lp-orb__glass" />
-        <span className="lp-orb__value">
-          {p.hp.shown}
-          <small>/{p.hp.max}</small>
-        </span>
-        <span className="lp-orb__label">{t('ui.hud.orb.hp')}</span>
-      </div>
-      <div
-        className={`lp-orb lp-orb--res is-${right.kind}`}
-        style={{ '--orb-fill': fill(right.cur, right.max) } as CSSProperties}
-      >
-        <span className="lp-orb__liquid" />
-        <span className="lp-orb__glass" />
-        <span className="lp-orb__value">
-          {t.num(right.cur)}
-          <small>/{t.num(right.max)}</small>
-        </span>
-        <span className="lp-orb__label">{right.label}</span>
-      </div>
-    </>
-  );
-}
-
 export function ResourceBar(props: SlotProps) {
   const actor = useActor();
   const costs = usePlannedCosts(actor);
   const r = useSessionValue((vm) => (actor ? vm.resources(actor) : null));
   if (!actor || !r) return null;
+  const cfg = LAYOUTS[props.layout];
+  const hasStrip = r.spellSlots.length > 0 || r.pools.length > 0;
+  if (cfg.tacticalOrb) {
+    return (
+      <div
+        className={`lp-resources lp-resources--dock ${r.inCombat ? 'is-combat' : 'is-idle'} ${r.isTurn ? 'is-turn' : ''}`}
+      >
+        <TacticalOrb actor={actor} r={r} costs={costs} />
+        {hasStrip ? (
+          <div className="lp-resource-strip">
+            <SpellSlots r={r} costs={costs} />
+            {r.pools.length > 0 ? (
+              <div className="lp-pools">
+                {r.pools.map((p) => (
+                  <Pool key={p.id} p={p} costs={costs} />
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+        {cfg.orbs ? <RightOrb r={r} /> : null}
+      </div>
+    );
+  }
   return (
     <div className={`lp-resources ${r.inCombat ? 'is-combat' : 'is-idle'} ${r.isTurn ? 'is-turn' : ''}`}>
-      {LAYOUTS[props.layout].orbs ? <Orbs actor={actor} /> : null}
       <Economy r={r} costs={costs} />
       <SpellSlots r={r} costs={costs} />
       {r.pools.length > 0 ? (

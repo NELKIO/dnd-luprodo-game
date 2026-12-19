@@ -49,6 +49,14 @@ export const items: ItemDef[] = [
     },
     'longsword',
   ),
+  weapon('greataxe', ONE_HAND, 7, gp(30), {
+    category: 'martial',
+    range: 'melee',
+    damage: '1d12',
+    damageType: 'slashing',
+    properties: ['heavy', 'twoHanded'],
+    mastery: 'cleave',
+  }),
   weapon(
     'shortsword',
     LIGHT_HAND,

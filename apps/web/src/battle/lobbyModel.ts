@@ -1,0 +1,352 @@
+/**
+ * Чистая модель конфигурации боя для `BattleLobby`: сборка и изменение `BattleConfig`, смена режима с
+ * автоназначением контроллеров (`pve` / `pvp` / `coop` / `spectate`), пресеты стычек, форматирование CR и сводка сил.
+ */
+import { BATTLE_ARENAS, BATTLE_ENEMIES, BATTLE_HERO_PRESETS, type BattleArenaMeta } from '@luprodo/content';
+import {
+  type BattleArchetypeId,
+  type BattleConfig,
+  type BattleMode,
+  type CharacterDraft,
+  type CombatantSlot,
+  computeCharacterPreview,
+  createArchetypeDraft,
+  listAvailableArenas,
+  listAvailableEnemies,
+  listEncounterPresets,
+  sanitizeCharacterName,
+  type TeamSide,
+} from '@luprodo/game';
+import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules } from '@luprodo/rules';
+
+export const BATTLE_MODES: readonly BattleMode[] = ['pve', 'pvp', 'coop', 'spectate'] as const;
+export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
+export type SlotController = (typeof CONTROLLERS)[number];
+export const MAX_ALPHA_SLOTS = 4;
+export const MAX_BETA_SLOTS = 6;
+
+export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
+  'highGroundAdvantage',
+  'bonusActionPotions',
+  'shoveAsBonusAction',
+  'jumpAsBonusAction',
+  'helpRevivesDowned',
+  'karmicDice',
+  'nat20AutoSuccessChecks',
+] as const;
+
+export interface ArenaInfo {
+  id: string;
+  nameKey: string;
+  indoor: boolean;
+  size: { w: number; d: number };
+  defaultAtmosphere: 'sakura' | 'twilight';
+  spawnCapacity: { alpha: number; beta: number };
+}
+
+export interface EnemyInfo {
+  id: string;
+  templateId: string;
+  nameKey: string;
+  cr: number;
+  hp: number;
+  ac: number;
+  role: string;
+  portrait?: string;
+}
+
+const ARENA_META_MAP = new Map<string, BattleArenaMeta>(BATTLE_ARENAS.map((a) => [a.id, a]));
+const ENEMY_META_ORDER = new Map<string, number>(BATTLE_ENEMIES.map((e, i) => [e.templateId, i]));
+const ENEMY_ROLE_MAP = new Map<string, string>(BATTLE_ENEMIES.map((e) => [e.templateId, e.role]));
+
+const arenaCache = new WeakMap<ContentBundle, ArenaInfo[]>();
+const enemyCache = new WeakMap<ContentBundle, EnemyInfo[]>();
+const enemyByIdCache = new WeakMap<ContentBundle, Map<string, EnemyInfo>>();
+
+/** Все доступные арены в каноническом порядке `BATTLE_ARENAS` с живыми лимитами спавна из контента. */
+export function resolveArenas(content: ContentBundle): ArenaInfo[] {
+  const cached = arenaCache.get(content);
+  if (cached) return cached;
+  const live = listAvailableArenas(content);
+  const byId = new Map(live.map((m) => [m.id, m]));
+  const orderedIds = [
+    ...BATTLE_ARENAS.map((a) => a.id).filter((id) => byId.has(id)),
+    ...live.map((m) => m.id).filter((id) => !ARENA_META_MAP.has(id)),
+  ];
+  const result: ArenaInfo[] = [];
+  for (const id of orderedIds) {
+    const map = byId.get(id);
+    if (!map) continue;
+    const meta = ARENA_META_MAP.get(id);
+    result.push({
+      id,
+      nameKey: meta?.nameKey ?? map.name,
+      indoor: meta?.indoor ?? false,
+      size: meta?.size ?? map.size,
+      defaultAtmosphere: meta?.defaultAtmosphere ?? 'sakura',
+      spawnCapacity: map.spawnCapacity,
+    });
+  }
+  arenaCache.set(content, result);
+  return result;
+}
+
+/** Все 12 монстров бестиария в порядке возрастания опасности (`BATTLE_ENEMIES`) с живыми HP/AC/CR. */
+export function resolveEnemies(content: ContentBundle): EnemyInfo[] {
+  const cached = enemyCache.get(content);
+  if (cached) return cached;
+  const result = listAvailableEnemies(content)
+    .map((e) => ({
+      id: e.id,
+      templateId: e.templateId,
+      nameKey: e.name,
+      cr: e.cr,
+      hp: e.hp,
+      ac: e.ac,
+      role: ENEMY_ROLE_MAP.get(e.id) ?? e.role,
+      ...(e.template.portrait ? { portrait: e.template.portrait } : {}),
+    }))
+    .sort((a, b) => {
+      const oa = ENEMY_META_ORDER.get(a.id) ?? 999;
+      const ob = ENEMY_META_ORDER.get(b.id) ?? 999;
+      return oa - ob || a.cr - b.cr || a.id.localeCompare(b.id);
+    });
+  enemyCache.set(content, result);
+  enemyByIdCache.set(content, new Map(result.map((e) => [e.id, e])));
+  return result;
+}
+
+/** Красивое отображение CR: 0.125 → 1/8, 0.25 → 1/4, 0.5 → 1/2. */
+export function formatCr(cr: number): string {
+  if (cr === 0.125) return '1/8';
+  if (cr === 0.25) return '1/4';
+  if (cr === 0.5) return '1/2';
+  return String(cr);
+}
+
+/** Читаемый случайный сид матча. */
+export function randomSeed(rnd = Math.random): string {
+  const words = ['sakura', 'bastion', 'arcane', 'valor', 'twilight', 'aegis', 'ember', 'crest'];
+  const word = words[Math.floor(rnd() * words.length)] ?? 'battle';
+  const num = Math.floor(1000 + rnd() * 9000);
+  return `${word}-${num}`;
+}
+
+/** Контроллер по умолчанию для слота команды в выбранном режиме. */
+export function defaultControllerFor(mode: BattleMode, team: TeamSide, index: number): SlotController {
+  if (mode === 'spectate') return 'ai';
+  if (mode === 'pvp') return team === 'alpha' ? 'p1' : 'p2';
+  if (mode === 'coop') return team === 'alpha' ? (index % 2 === 0 ? 'p1' : 'p2') : 'ai';
+  return team === 'alpha' ? 'p1' : 'ai';
+}
+
+export function nextSlotId(config: Pick<BattleConfig, 'alpha' | 'beta'>, team: TeamSide): string {
+  const used = new Set([...config.alpha, ...config.beta].map((s) => s.slotId));
+  let n = 1;
+  while (used.has(`${team}_${n}`)) n += 1;
+  return `${team}_${n}`;
+}
+
+export function makeTemplateSlot(
+  config: Pick<BattleConfig, 'alpha' | 'beta' | 'mode'>,
+  team: TeamSide,
+  templateId: string,
+): CombatantSlot {
+  return {
+    slotId: nextSlotId(config, team),
+    team,
+    controller: defaultControllerFor(config.mode, team, config[team].length),
+    source: { kind: 'template', templateId },
+  };
+}
+
+export function makeCustomSlot(
+  config: Pick<BattleConfig, 'alpha' | 'beta' | 'mode'>,
+  team: TeamSide,
+  draft: CharacterDraft,
+  displayName?: string,
+): CombatantSlot {
+  const cleanName = sanitizeCharacterName(displayName ?? draft.name) || 'Hero';
+  const cleanDraft: CharacterDraft = { ...draft, name: cleanName };
+  return {
+    slotId: nextSlotId(config, team),
+    team,
+    controller: defaultControllerFor(config.mode, team, config[team].length),
+    source: { kind: 'custom', draft: cleanDraft },
+    displayName: cleanName,
+    appearance: { ...cleanDraft.appearance },
+  };
+}
+
+export function makeArchetypeSlot(
+  config: Pick<BattleConfig, 'alpha' | 'beta' | 'mode'>,
+  team: TeamSide,
+  archetypeId: BattleArchetypeId,
+  content: ContentBundle,
+  localizedName?: string,
+): CombatantSlot {
+  const draft = createArchetypeDraft(archetypeId, content);
+  return makeCustomSlot(config, team, draft, localizedName ?? draft.name);
+}
+
+/** Стартовая готовая к запуску конфигурация: 2 героя против отряда `skirmish` во Дворе Академии. */
+export function createInitialBattleConfig(
+  content: ContentBundle,
+  customRoster: readonly CharacterDraft[] = [],
+): BattleConfig {
+  const arenas = resolveArenas(content);
+  const firstArena = arenas[0];
+  const base: BattleConfig = {
+    arenaId: firstArena?.id ?? 'trialCourtyard',
+    preset: firstArena?.defaultAtmosphere ?? 'sakura',
+    mode: 'pve',
+    seed: 'academy-1024',
+    houseRules: { ...DEFAULT_HOUSE_RULES },
+    alpha: [],
+    beta: [],
+  };
+
+  // Команда Альфа: до 2 сохранённых персонажей или стартовая пара героев (Кайрен + Илвера).
+  const initialCustom = customRoster.slice(0, 2);
+  if (initialCustom.length > 0) {
+    for (const draft of initialCustom) {
+      base.alpha.push(makeCustomSlot(base, 'alpha', draft));
+    }
+  } else {
+    for (const hero of BATTLE_HERO_PRESETS.slice(0, 2)) {
+      if (content.creatures[hero.templateId]) {
+        base.alpha.push(makeTemplateSlot(base, 'alpha', hero.templateId));
+      }
+    }
+  }
+
+  // Команда Бета: первый доступный пресет стычки (`skirmish`).
+  const preset = listEncounterPresets(content)[0];
+  if (preset) {
+    for (const templateId of preset.templateIds) {
+      base.beta.push(makeTemplateSlot(base, 'beta', templateId));
+    }
+  } else {
+    const firstEnemy = listAvailableEnemies(content)[0];
+    if (firstEnemy) base.beta.push(makeTemplateSlot(base, 'beta', firstEnemy.templateId));
+  }
+
+  return base;
+}
+
+/** Смена режима боя с умным переназначением контроллеров всех слотов. */
+export function applyBattleMode(config: BattleConfig, mode: BattleMode): BattleConfig {
+  return {
+    ...config,
+    mode,
+    alpha: config.alpha.map((slot, i) => ({
+      ...slot,
+      controller: defaultControllerFor(mode, 'alpha', i),
+    })),
+    beta: config.beta.map((slot, i) => ({
+      ...slot,
+      controller: defaultControllerFor(mode, 'beta', i),
+    })),
+  };
+}
+
+/** Применить готовый пресет противников к команде Бета. */
+export function applyEncounterPreset(
+  config: BattleConfig,
+  templateIds: readonly string[],
+  maxSlots = MAX_BETA_SLOTS,
+): BattleConfig {
+  const next: BattleConfig = { ...config, beta: [] };
+  for (const templateId of templateIds.slice(0, maxSlots)) {
+    next.beta.push(makeTemplateSlot(next, 'beta', templateId));
+  }
+  return next;
+}
+
+/** Изменить контроллер отдельного слота (в `spectate` всегда остаётся `ai`). */
+export function setSlotController(
+  config: BattleConfig,
+  team: TeamSide,
+  slotId: string,
+  controller: SlotController,
+): BattleConfig {
+  if (config.mode === 'spectate') return config;
+  return {
+    ...config,
+    [team]: config[team].map((s) => (s.slotId === slotId ? { ...s, controller } : s)),
+  };
+}
+
+export function removeSlot(config: BattleConfig, team: TeamSide, slotId: string): BattleConfig {
+  return {
+    ...config,
+    [team]: config[team].filter((s) => s.slotId !== slotId),
+  };
+}
+
+export function clearTeam(config: BattleConfig, team: TeamSide): BattleConfig {
+  return { ...config, [team]: [] };
+}
+
+export function toggleHouseRule(config: BattleConfig, key: keyof HouseRules): BattleConfig {
+  const current = { ...DEFAULT_HOUSE_RULES, ...config.houseRules };
+  return {
+    ...config,
+    houseRules: { ...current, [key]: !current[key] },
+  };
+}
+
+/** Короткая статистика слота (HP, AC, CR/уровень, портрет) для отображения в карточке и итоговой сводке. */
+export function slotStats(
+  slot: CombatantSlot,
+  content: ContentBundle,
+): { hp: number; ac: number; level?: number; cr?: number; portrait?: string } {
+  if (slot.source.kind === 'custom') {
+    try {
+      const p = computeCharacterPreview(slot.source.draft, content);
+      return {
+        hp: p.maxHp,
+        ac: p.ac,
+        level: slot.source.draft.level,
+        portrait: slot.appearance?.portraitId ?? slot.source.draft.appearance.portraitId,
+      };
+    } catch {
+      return { hp: 0, ac: 10, level: slot.source.draft.level };
+    }
+  }
+  const tpl = content.creatures[slot.source.templateId];
+  if (!tpl) return { hp: 0, ac: 10 };
+  if (!enemyByIdCache.has(content)) resolveEnemies(content);
+  const found = enemyByIdCache.get(content)?.get(tpl.id);
+  const level = tpl.classes?.reduce((sum, c) => sum + c.level, 0);
+  const bodyAc = tpl.equipment?.body ? content.items[tpl.equipment.body]?.armor?.base : undefined;
+  const shieldAc = tpl.equipment?.offHand ? (content.items[tpl.equipment.offHand]?.shield?.bonus ?? 0) : 0;
+  const dexMod = Math.floor(((tpl.abilities.dex ?? 10) - 10) / 2);
+  const fallbackAc = (bodyAc ?? 10 + dexMod) + shieldAc;
+  return {
+    hp: tpl.hp.max,
+    ac: found?.ac ?? fallbackAc,
+    ...(level ? { level } : {}),
+    ...(tpl.cr !== undefined ? { cr: tpl.cr } : {}),
+    ...(tpl.portrait ? { portrait: tpl.portrait } : {}),
+  };
+}
+
+export function summarizeTeam(slots: readonly CombatantSlot[], content: ContentBundle) {
+  let hp = 0;
+  let cr = 0;
+  let hasCr = false;
+  for (const s of slots) {
+    const st = slotStats(s, content);
+    hp += st.hp;
+    if (st.cr !== undefined) {
+      cr += st.cr;
+      hasCr = true;
+    }
+  }
+  return {
+    count: slots.length,
+    totalHp: hp,
+    totalCr: hasCr ? Math.round(cr * 100) / 100 : undefined,
+  };
+}

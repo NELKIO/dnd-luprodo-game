@@ -1,8 +1,14 @@
 /**
  * Единственное место, где хаб создаёт игровую сессию (`createSession` на реальном ядре `@luprodo/rules`,
- * контенте `STAGE0_PACKS` и модульном тактическом ИИ).
+ * контенте `STAGE0_PACKS` и модульном тактическом ИИ, либо `createBattleSession` для симулятора битв).
  */
-import { type CheckpointId, createSession, type GameSession } from '@luprodo/game';
+import {
+  type BattleConfig,
+  type CheckpointId,
+  createBattleSession,
+  createSession,
+  type GameSession,
+} from '@luprodo/game';
 import type { Command, GameState, HouseRules } from '@luprodo/rules';
 
 export interface HubGame {
@@ -19,9 +25,16 @@ export interface GameOptions {
   houseRules?: HouseRules;
   saveState?: GameState;
   autoAi?: boolean;
+  battleConfig?: BattleConfig;
 }
 
 export function createGameSession(opts: GameOptions): HubGame {
+  if (opts.battleConfig) {
+    const session = createBattleSession(opts.battleConfig, {
+      ...(opts.autoAi !== undefined ? { autoAi: opts.autoAi } : {}),
+    });
+    return { session, script: (cp) => session.script(cp), seeded: true };
+  }
   const session = createSession({
     checkpoint: opts.cp,
     ...(opts.seed ? { seed: opts.seed } : {}),

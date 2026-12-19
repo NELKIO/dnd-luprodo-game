@@ -4,6 +4,7 @@
  */
 import type { Command, CommandResult, EntityId, GameEvent, GameState, Reason } from '@luprodo/rules';
 import { effectiveAction, targetCount } from '@luprodo/rules';
+import { controllable } from '../control';
 import type { Adapter, Context } from '../rulesAdapter';
 import type {
   ActionChoice,
@@ -23,6 +24,7 @@ import type {
 import { type Analysis, analyze } from './intent';
 
 export interface InputDeps {
+  localPlayerId?: string;
   getState(): GameState;
   ctx: Context & { adapter: Adapter };
   send(cmd: Command): CommandResult;
@@ -62,8 +64,7 @@ export function createInputController(deps: InputDeps): InputImpl {
   const currentActor = (): EntityId | undefined => {
     const s = S();
     const turn = s.combat?.turn.actorId;
-    if (s.mode === 'combat' && turn && s.party.members.includes(turn) && s.entities[turn]?.controller !== 'ai')
-      return turn;
+    if (s.mode === 'combat') return turn && controllable(s.entities[turn], deps.localPlayerId) ? turn : undefined;
     return selection[0] ?? s.party.leader;
   };
 
@@ -240,7 +241,7 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     select(ids, opts) {
       const s = S();
-      const valid = ids.filter((id) => s.party.members.includes(id));
+      const valid = ids.filter((id) => (s.mode === 'combat' ? id === currentActor() : s.party.members.includes(id)));
       if (valid.length === 0) return;
       selection = opts?.additive ? [...selection, ...valid.filter((id) => !selection.includes(id))] : valid;
       if (mode.kind === 'move' || (mode.kind === 'targeting' && !selection.includes(mode.actor))) mode = SELECT;
@@ -251,7 +252,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       const s = S();
       const actor = actorId ?? currentActor();
       const def = deps.ctx.content.actions[choice.action];
-      if (!actor || !def || mode.kind === 'dialogue') return;
+      if (!actor || !def || mode.kind === 'dialogue' || (s.mode === 'combat' && actor !== currentActor())) return;
       const reasons = deps.ctx.adapter.actionReasons(s, actor, def.id, deps.ctx.content, choice);
       if (reasons.length > 0) return reject('useAction', reasons);
       const c = s.entities[actor];
@@ -285,7 +286,7 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     beginMove(actorId) {
       const actor = actorId ?? currentActor();
-      if (!actor || mode.kind === 'dialogue') return;
+      if (!actor || mode.kind === 'dialogue' || (S().mode === 'combat' && actor !== currentActor())) return;
       mode = { kind: 'move', actor };
       recompute();
     },
@@ -326,45 +327,42 @@ export function createInputController(deps: InputDeps): InputImpl {
       run([{ t: 'setGroups', groups: next }]);
     },
 
-    sync(events = []) {
+    sync() {
       const s = S();
       if (s.mode === 'dialogue') mode = { kind: 'dialogue' };
       else if (mode.kind === 'dialogue') mode = SELECT;
-      for (const e of events) {
-        if (e.t === 'turnStarted' && s.party.members.includes(e.actor) && s.entities[e.actor]?.controller !== 'ai')
-          selection = [e.actor];
+      if (s.mode === 'combat') {
+        const actor = currentActor();
+        if ((mode.kind === 'targeting' || mode.kind === 'move') && mode.actor !== actor) mode = SELECT;
+        selection = actor ? [actor] : [];
+      } else {
+        selection = selection.filter((id) => s.party.members.includes(id) && s.entities[id]);
+        if (!selection.length && s.entities[s.party.leader]) selection = [s.party.leader];
       }
-      if (mode.kind === 'targeting' && s.mode === 'combat' && s.combat?.turn.actorId !== mode.actor) mode = SELECT;
-      selection = selection.filter((id) => s.party.members.includes(id) && s.entities[id]);
-      if (selection.length === 0 && s.entities[s.party.leader]) selection = [s.party.leader];
       recompute();
     },
 
     reset(init) {
       const s = S();
       held = [];
-      selection = [
-        ...(init?.selection ?? [
-          s.combat?.turn.actorId && s.party.members.includes(s.combat.turn.actorId)
-            ? s.combat.turn.actorId
-            : s.party.leader,
-        ]),
-      ];
+      const active = s.mode === 'combat' ? currentActor() : s.party.leader;
+      const restored = s.mode === 'combat' && deps.localPlayerId !== undefined ? undefined : init;
+      selection = [...(restored?.selection ?? (active ? [active] : []))];
       hover = init?.hover ? structuredClone(init.hover) : undefined;
       showInteractables = false;
       mode = SELECT;
       if (s.mode === 'dialogue') mode = { kind: 'dialogue' };
-      else if (init?.action) {
-        const actor = init.actor ?? currentActor();
-        const def = deps.ctx.content.actions[init.action.action];
+      else if (restored?.action) {
+        const actor = restored.actor ?? currentActor();
+        const def = deps.ctx.content.actions[restored.action.action];
         if (actor && def)
           mode = {
             kind: 'targeting',
             actor,
-            choice: { ...init.action },
+            choice: { ...restored.action },
             targeting: def.targeting.type,
             picked: [],
-            needed: neededTargets(init.action),
+            needed: neededTargets(restored.action),
           };
       }
       recompute();

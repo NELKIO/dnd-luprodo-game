@@ -21,7 +21,6 @@ import {
   createOverlayLayer,
   createTacticalRig,
   createThreeContext,
-  disposeObject3D,
   mapHeightSamplers,
   type OutlineItem,
   OVERLAY_STYLES,
@@ -50,11 +49,13 @@ import {
   VignetteEffect,
 } from 'postprocessing';
 import * as THREE from 'three';
+import { buildArena } from './arena';
 import { type AssetLoader, createAssetLoader } from './assets';
 import { type Atmosphere, createAtmosphere } from './atmosphere';
 import { type Backdrop, buildBackdrop } from './backdrop';
 import { type BuiltKit, buildKit, type KitContext } from './buildMap';
 import { type CharacterSet, createCharacterSet } from './characters';
+import type { CharacterAppearance3D } from './characters/appearance3d';
 import { EQUIPMENT_MODELS } from './characters/equipmentVisuals';
 import { CHARACTER_MODELS, type CharacterView, createCharacter } from './characters/loadCharacter';
 import { generateDecor } from './decor';
@@ -185,6 +186,7 @@ export interface Scene3DHooks {
 }
 
 export interface Scene3DOptions {
+  appearances?: Record<string, CharacterAppearance3D>;
   materialMode: MaterialMode;
   /**
    * Контуры подсветки (OutlineEffect по `onOutline` оверлея: выделение, цели, наведённый). По умолчанию — да.
@@ -267,6 +269,41 @@ const FOG_COLOR = '#9b8794';
 /** Точечных источников в пуле эффектов (снаряды, вспышки, горящие поверхности; поверхностям — не больше одного). */
 const FX_LIGHTS = 3;
 
+/**
+ * Освободить геометрии, материалы и не-общие текстуры поддерева.
+ * Текстуры общих модульных кэшей (`userData.shared === true`) пропускаются — их удаляет `retainSharedCaches()`,
+ * когда закрыта последняя живая сцена.
+ */
+export function disposeObject3D(root: THREE.Object3D): void {
+  const seen = new Set<object>();
+  const disposeTexture = (v: unknown) => {
+    if (!(v instanceof THREE.Texture) || seen.has(v)) return;
+    seen.add(v);
+    if (v.userData?.shared) return;
+    v.dispose();
+  };
+  const disposeMaterial = (m: THREE.Material) => {
+    if (seen.has(m)) return;
+    seen.add(m);
+    for (const v of Object.values(m)) disposeTexture(v);
+    const uniforms = (m as THREE.ShaderMaterial).uniforms;
+    if (uniforms) {
+      for (const u of Object.values(uniforms)) disposeTexture(u.value);
+    }
+    m.dispose();
+  };
+  root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.geometry && !seen.has(mesh.geometry)) {
+      seen.add(mesh.geometry);
+      mesh.geometry.dispose();
+    }
+    const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
+    if (Array.isArray(mat)) for (const m of mat) disposeMaterial(m);
+    else if (mat) disposeMaterial(mat);
+  });
+}
+
 export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scene3D {
   const session: GameSession = rctx.session;
   const map: CompiledMap = session.map;
@@ -326,7 +363,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     session,
     parent: root,
     auras,
-    create: (c, st) => (assets ? createCharacter(assets, mats, c, st, onMesh) : undefined),
+    create: (c, st) => {
+      const appearance =
+        opts.appearances?.[c.id] ?? (session as GameSession & Pick<Scene3DOptions, 'appearances'>).appearances?.[c.id];
+      return assets ? createCharacter(assets, mats, c, st, onMesh, appearance, hooks.material) : undefined;
+    },
     presenting: () => presenter?.active ?? false,
   });
   const surfaces: SurfaceSet = createSurfaces({ parent: root, particles: ps, lights: lightPool, mats, onMesh });
@@ -676,7 +717,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       root.add(sky);
       lights = createLights(map, { shadows, shadowSize: high ? 4096 : 2048 });
       root.add(lights.group);
-      root.add(kit.group, deco.group);
+      root.add(kit.group, deco.group, buildArena(map, kc));
       backdrop = buildBackdrop(map, mats);
       root.add(backdrop.group);
 
@@ -861,6 +902,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       ps.dispose();
       projectiles.dispose();
       mats.dispose();
+      // Освобождаем поддерево здесь и очищаем сцену до `ctx.dispose()`, чтобы `render-core` не трогал общие текстуры.
+      disposeObject3D(scene);
+      scene.clear();
       releaseCaches();
       ctx.dispose();
     },

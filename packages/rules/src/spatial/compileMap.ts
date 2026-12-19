@@ -45,6 +45,12 @@ const PROP_COVER: Readonly<Record<string, CoverLevel>> = {
   chest: 'half',
   debris: 'half',
   brazier: 'half',
+  desk: 'half',
+  throne: 'half',
+  tree: 'half',
+  bookshelf: 'threeQuarters',
+  wagon: 'threeQuarters',
+  boulder: 'threeQuarters',
   statue: 'threeQuarters',
 };
 

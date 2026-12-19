@@ -106,8 +106,11 @@ export interface PresentationQueue {
 // ─── Транспорт и сессия (контракты §5) ───────────────────────────────────────
 
 export interface Transport {
+  readonly playerId?: string;
   submit(cmd: Command): CommandResult;
-  onRemoteEvents?(fn: (ev: GameEvent[]) => void): () => void;
+  /** A snapshot replaces history on reconnect; ordinary batches append to it. */
+  onRemoteEvents?(fn: (ev: GameEvent[], state: GameState, reset?: boolean) => void): () => void;
+  dispose?(): void;
 }
 
 export interface GameSession {
@@ -362,7 +365,7 @@ export interface PartyVM {
   leader: EntityId;
   groups: EntityId[][];
   selection: EntityId[];
-  /** Чей ход в бою (если персонаж отряда). */
+  /** Кто сейчас ходит под локальным управлением (включая соперника в hotseat). */
   active?: EntityId;
 }
 

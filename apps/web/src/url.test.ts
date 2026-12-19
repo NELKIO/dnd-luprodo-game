@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { normalizeSkinId, parseRoute, routeSearch } from './url';
 
 describe('url', () => {
-  it('routes gallery, menu, credits and game', () => {
+  it('routes gallery, menu, credits, creator, battle lobby and game', () => {
     expect(parseRoute('?gallery=1&layout=bg3')).toEqual({ page: 'gallery' });
     expect(parseRoute('')).toEqual({ page: 'hub', lang: 'ru', credits: false });
     expect(parseRoute('?lang=en&credits=1')).toEqual({ page: 'hub', lang: 'en', credits: true });
     expect(parseRoute('?compare=1')).toEqual(parseRoute(''));
+    expect(parseRoute('?page=creator')).toEqual({ page: 'creator', lang: 'ru' });
+    expect(parseRoute('?page=creator&lang=en')).toEqual({ page: 'creator', lang: 'en' });
+    expect(parseRoute('?page=battle')).toEqual({ page: 'battle', lang: 'ru' });
+    expect(parseRoute('?page=battle&lang=en')).toEqual({ page: 'battle', lang: 'en' });
     expect(parseRoute('?skin=s4-pixel-3d&seed=42&cp=combat&lang=ru&ui=1')).toEqual({
       page: 'game',
       skin: 's4-pixel-3d',
@@ -16,6 +20,16 @@ describe('url', () => {
       lang: 'ru',
       ui: true,
       dev: false,
+    });
+    expect(parseRoute('?skin=s4-pixel-3d&cp=combat&preset=twilight&lang=en&sim=1')).toEqual({
+      page: 'game',
+      skin: 's4-pixel-3d',
+      preset: 'twilight',
+      cp: 'combat',
+      lang: 'en',
+      ui: true,
+      dev: false,
+      sim: true,
     });
   });
 
@@ -41,7 +55,12 @@ describe('url', () => {
     '?cp=start',
     '?skin=4&preset=sakura',
     '?skin=s4&cp=dialogue&preset=twilight&seed=7&lang=en&ui=0&dev=1',
+    '?skin=s4-pixel-3d&cp=combat&preset=sakura&seed=academy-1024&lang=ru&sim=1',
     '?lang=ru&credits=1',
+    '?page=creator&lang=ru',
+    '?page=creator&lang=en',
+    '?page=battle&lang=ru',
+    '?page=battle&lang=en',
     '?gallery=1',
   ])('round-trips %s', (s) => {
     const r = parseRoute(s);

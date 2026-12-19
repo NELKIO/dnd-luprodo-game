@@ -83,6 +83,7 @@ export function installS4Post(composer: EffectComposer, ctx: PostprocessContext,
     ctx.vignette.darkness = style.vignette;
     outline?.setOutlineColor(next.outline.color);
     paletteDither?.setPalette(style.palette, style.tiltColor, next.paletteDither.tiltShade);
+    paletteDither?.setStrength(next.paletteDither.strength);
     if (bloom) {
       bloom.luminanceMaterial.threshold = next.bloom.threshold;
       bloom.intensity = next.bloom.intensity;

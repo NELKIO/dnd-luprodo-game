@@ -5,6 +5,7 @@ import type { ParticleSystem } from './particles';
 const UP = new THREE.Vector3(0, 1, 0);
 
 export function healBurst(ps: ParticleSystem, feet: THREE.Vector3, height = 1.7, temp = false): void {
+  if (!temp) ps.combat?.halo(feet, height);
   const c0 = temp ? '#d8f0ff' : '#f6ffb0';
   const c1 = temp ? '#4a90d8' : '#46c25a';
   ps.emit(

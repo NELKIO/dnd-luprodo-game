@@ -10,7 +10,7 @@ export function StatusChip(props: { chip: StatusChipVM }) {
   const tip = useTip(c.tooltip);
   return (
     <span className={`lp-status is-${c.polarity}`} {...tip}>
-      <ArtIcon icon={c.icon} kind="status" label={t(c.name)} />
+      <ArtIcon icon={c.icon ?? c.statusId} kind="status" label={t(c.name)} />
       {c.rounds !== undefined ? <span className="lp-status__rounds">{c.rounds}</span> : null}
       {c.concentrationOf ? <span className="lp-status__conc" /> : null}
     </span>

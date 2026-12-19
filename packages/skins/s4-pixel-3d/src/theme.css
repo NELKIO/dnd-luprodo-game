@@ -1,74 +1,230 @@
 /*
- * S4 «Пиксель-арт 3D (Готика HD-2D)» — престижная тёмная тема BG3 × Diablo поверх раскладки `bg3` (@luprodo/ui):
- * глубокий лунно-сланцевый обсидиан (в гармонии с 32-цветной готической палитрой мира), родные резные золотые
- * уголки и арочный портрет BG3, античная бронза и тёплое золото заголовков, багровые акценты Diablo на кнопках
- * действий, реакциях (с бронзовыми заклёпками) и HP, кристально читаемая кириллица (`Forum` + `Golos Text`).
+ * S4 «Пиксель-арт 3D (Академия HD-2D)» — гармоничная тема BG3 × Diablo поверх раскладки `bg3` (@luprodo/ui):
+ * оба пресета (`sakura` — солнечный двор академии, `twilight` — лунно-сумеречная готика) полностью синхронизированы
+ * с полноширинным доком Stage 3A (`--bg3-dock-*`), `TacticalOrb` (`--ui-orb-*`, `--ui-move-*`), тултипами и реакциями.
+ * `--ui-panel-bg` связан с `--ui-panel-bg-c1` / `--ui-panel-bg-c2`, чтобы пресеты корректно переопределяли градиент.
  */
 .lp-ui--bg3 {
-  --s4-obs-1: rgba(21, 24, 36, 0.93);
-  --s4-obs-2: rgba(10, 12, 20, 0.96);
-  --s4-bronze: #a47e47;
-  --s4-gold: #d6b26b;
-  --s4-crimson-1: #a8322a;
-  --s4-crimson-2: #5c1410;
+  --s4-obs-1: rgba(26, 31, 52, 0.93);
+  --s4-obs-2: rgba(15, 19, 34, 0.96);
+  --s4-bronze: #b0884d;
+  --s4-gold: #e2bc6b;
+  --s4-crimson-1: #b03730;
+  --s4-crimson-2: #641714;
 
-  --ui-bg: rgba(11, 13, 21, 0.89);
-  --ui-bg-2: rgba(22, 25, 38, 0.96);
-  --ui-bg-3: rgba(6, 7, 13, 0.56);
-  --ui-text: #ebe3d3;
-  --ui-text-dim: #a49e90;
-  --ui-text-strong: #fcf5e4;
-  --ui-accent: #d6b26b;
-  --ui-accent-2: #94c2ed;
-  --ui-danger: #d4525a;
-  --ui-ok: #72b88d;
-  --ui-warn: #e0a653;
-  --ui-line: rgba(214, 178, 107, 0.28);
-  --ui-glow: rgba(226, 176, 98, 0.45);
+  --ui-bg: rgba(21, 25, 43, 0.91);
+  --ui-bg-2: rgba(28, 34, 56, 0.96);
+  --ui-bg-3: rgba(13, 16, 30, 0.62);
+  --ui-text: #f8f2e4;
+  --ui-text-dim: #b5aec2;
+  --ui-text-strong: #fff9ec;
+  --ui-accent: #e2bc6b;
+  --ui-accent-2: #94c7f5;
+  --ui-accent-text: #161a2e;
+  --ui-danger: #de5962;
+  --ui-ok: #74be91;
+  --ui-warn: #ebb058;
+  --ui-line: rgba(226, 188, 107, 0.32);
+  --ui-glow: rgba(235, 190, 108, 0.48);
   --ui-panel-bg-c1: var(--s4-obs-1);
   --ui-panel-bg-c2: var(--s4-obs-2);
-  --ui-panel-bg: linear-gradient(180deg, var(--s4-obs-1), var(--s4-obs-2));
+  --ui-panel-bg: linear-gradient(180deg, var(--ui-panel-bg-c1), var(--ui-panel-bg-c2));
   --ui-blur: blur(6px);
 
   --ui-font-body: "Golos Text", system-ui, sans-serif;
   --ui-font-title: "Forum", "Cormorant Garamond", Georgia, serif;
   --ui-font-num: "Golos Text", system-ui, sans-serif;
-  --ui-title-color: #e2c17d;
+  --ui-title-color: #ecc982;
   --ui-title-spacing: 0.04em;
 
-  --ui-tip-bg-c1: rgba(21, 24, 36, 0.98);
-  --ui-tip-bg-c2: rgba(10, 12, 20, 0.98);
+  --ui-tip-bg-c1: rgba(26, 31, 52, 0.98);
+  --ui-tip-bg-c2: rgba(15, 19, 34, 0.98);
   --ui-tip-bg: linear-gradient(180deg, var(--ui-tip-bg-c1), var(--ui-tip-bg-c2));
 
-  --ui-btn-bg-c1: rgba(41, 45, 62, 0.95);
-  --ui-btn-bg-c2: rgba(19, 22, 33, 0.96);
+  --ui-btn-bg-c1: rgba(44, 51, 77, 0.95);
+  --ui-btn-bg-c2: rgba(22, 27, 45, 0.96);
   --ui-btn-bg: linear-gradient(180deg, var(--ui-btn-bg-c1), var(--ui-btn-bg-c2));
-  --ui-btn-frame: #8a6a3d;
+  --ui-btn-frame: #987544;
   --ui-btn-primary-bg-c1: var(--s4-crimson-1);
   --ui-btn-primary-bg-c2: var(--s4-crimson-2);
   --ui-btn-primary-bg: linear-gradient(180deg, var(--s4-crimson-1), var(--s4-crimson-2));
-  --ui-btn-primary-text: #faebd0;
+  --ui-btn-primary-text: #fdf2da;
 
-  --ui-slot-bg-c1: rgba(34, 38, 54, 0.95);
-  --ui-slot-bg-c2: rgba(10, 12, 20, 0.98);
-  --ui-slot-frame: rgba(176, 142, 86, 0.74);
-  --ui-slot-active: #e8c47a;
+  --ui-slot-bg-c1: rgba(36, 42, 66, 0.95);
+  --ui-slot-bg-c2: rgba(16, 20, 35, 0.98);
+  --ui-slot-frame: rgba(196, 158, 95, 0.78);
+  --ui-slot-active: #f0cc80;
 
-  --ui-portrait-frame: rgba(199, 160, 97, 0.88);
-  --ui-hp-c1: #c23532;
-  --ui-hp-c2: #6e1513;
+  --ui-portrait-bg: #15192b;
+  --ui-portrait-frame: rgba(216, 176, 106, 0.92);
+  --ui-hp-c1: #cb3b38;
+  --ui-hp-c2: #761917;
 
-  --bg3-tray-c1: rgba(10, 12, 20, 0.86);
-  --bg3-tray-c2: rgba(10, 12, 20, 0.52);
-  --bg3-tray-c3: rgba(10, 12, 20, 0);
+  --ui-move-color: #6cc4f5;
+  --ui-move-plan: #f5c678;
+  --ui-orb-track: rgba(248, 242, 228, 0.16);
+  --ui-orb-hp-hi: #f06060;
+  --ui-orb-hp-mid: #b6282c;
+  --ui-orb-hp-lo: #4a0e16;
+  --ui-orb-bloodied: #ff7052;
+  --ui-orb-shell: #14192d;
+  --ui-orb-rim: #e2bc6b;
 
-  --bg3-react-bg-c1: rgba(24, 27, 40, 0.98);
-  --bg3-react-bg-c2: rgba(11, 13, 21, 0.98);
+  --bg3-dock-c1: rgba(24, 30, 52, 0.96);
+  --bg3-dock-c2: rgba(12, 16, 32, 0.98);
+  --bg3-dock-bg: linear-gradient(180deg, var(--bg3-dock-c1), var(--bg3-dock-c2));
+  --bg3-dock-border: #e2bc6b;
+  --bg3-dock-shadow: rgba(6, 8, 18, 0.72);
+  --bg3-wait-c1: rgba(42, 49, 76, 0.94);
+  --bg3-wait-c2: rgba(22, 27, 46, 0.96);
+  --bg3-wait-bg: linear-gradient(180deg, var(--bg3-wait-c1), var(--bg3-wait-c2));
+
+  --bg3-tray-c1: rgba(17, 21, 38, 0.88);
+  --bg3-tray-c2: rgba(17, 21, 38, 0.56);
+  --bg3-tray-c3: rgba(17, 21, 38, 0);
+
+  --bg3-react-bg-c1: rgba(28, 34, 56, 0.98);
+  --bg3-react-bg-c2: rgba(16, 20, 35, 0.98);
+  --bg3-react-bg: linear-gradient(180deg, var(--bg3-react-bg-c1), var(--bg3-react-bg-c2));
 }
 
-/* Тёплый золотой медальон «Конец хода» в стиле BG3 (как в S3) */
+/* Сумеречный пресет «Лунная готика»: глубокий сланец #0e111c–#252c3f, состаренная латунь и лунная лазурь */
+.lp-ui--bg3[data-preset="twilight"] {
+  --s4-obs-1: rgba(22, 29, 52, 0.94);
+  --s4-obs-2: rgba(11, 15, 30, 0.97);
+  --s4-bronze: #9c865e;
+  --s4-gold: #d8c698;
+
+  --ui-bg: rgba(14, 19, 36, 0.92);
+  --ui-bg-2: rgba(23, 30, 56, 0.96);
+  --ui-bg-3: rgba(9, 12, 24, 0.62);
+  --ui-text: #eef1f7;
+  --ui-text-dim: #a8b3c7;
+  --ui-text-strong: #f8f6f0;
+  --ui-accent: #d8c698;
+  --ui-accent-2: #86bdf2;
+  --ui-accent-text: #101526;
+  --ui-line: rgba(201, 185, 140, 0.3);
+  --ui-glow: rgba(156, 194, 245, 0.42);
+  --ui-panel-bg-c1: var(--s4-obs-1);
+  --ui-panel-bg-c2: var(--s4-obs-2);
+  --ui-title-color: #e6d8b0;
+
+  --ui-tip-bg-c1: rgba(22, 29, 52, 0.98);
+  --ui-tip-bg-c2: rgba(11, 15, 30, 0.99);
+
+  --ui-btn-bg-c1: rgba(37, 44, 68, 0.95);
+  --ui-btn-bg-c2: rgba(17, 22, 40, 0.97);
+  --ui-btn-frame: #8f7e5b;
+
+  --ui-slot-bg-c1: rgba(32, 40, 64, 0.95);
+  --ui-slot-bg-c2: rgba(13, 17, 32, 0.98);
+  --ui-slot-frame: rgba(182, 157, 114, 0.72);
+  --ui-slot-active: #e6d8b0;
+
+  --ui-portrait-bg: #101526;
+  --ui-portrait-frame: rgba(201, 185, 140, 0.88);
+  --ui-hp-c1: #b83d48;
+  --ui-hp-c2: #641b24;
+
+  --ui-move-color: #86bdf2;
+  --ui-move-plan: #f5c678;
+  --ui-orb-track: rgba(212, 220, 232, 0.16);
+  --ui-orb-hp-hi: #e0686e;
+  --ui-orb-hp-mid: #a63342;
+  --ui-orb-hp-lo: #3b121b;
+  --ui-orb-bloodied: #f06d62;
+  --ui-orb-shell: #0e1324;
+  --ui-orb-rim: #c9b98c;
+
+  --bg3-dock-c1: rgba(18, 24, 46, 0.97);
+  --bg3-dock-c2: rgba(9, 13, 26, 0.99);
+  --bg3-dock-border: #c9b98c;
+  --bg3-dock-shadow: rgba(4, 6, 14, 0.82);
+  --bg3-wait-c1: rgba(32, 40, 66, 0.94);
+  --bg3-wait-c2: rgba(16, 21, 38, 0.97);
+
+  --bg3-tray-c1: rgba(12, 16, 30, 0.9);
+  --bg3-tray-c2: rgba(12, 16, 30, 0.56);
+  --bg3-tray-c3: rgba(12, 16, 30, 0);
+
+  --bg3-react-bg-c1: rgba(22, 29, 52, 0.98);
+  --bg3-react-bg-c2: rgba(11, 15, 30, 0.99);
+}
+
+/* Дневной пресет «Сакура / Академия»: тёплый сланец-индиго, светлое золото и акценты сакуры/лазури на солнечном дворе */
+.lp-ui--bg3[data-preset="sakura"] {
+  --s4-obs-1: rgba(34, 41, 68, 0.92);
+  --s4-obs-2: rgba(21, 26, 46, 0.96);
+  --s4-bronze: #c49654;
+  --s4-gold: #f0d088;
+
+  --ui-bg: rgba(26, 32, 54, 0.9);
+  --ui-bg-2: rgba(38, 46, 76, 0.95);
+  --ui-bg-3: rgba(18, 22, 40, 0.5);
+  --ui-text: #fcf6ea;
+  --ui-text-dim: #cbc4da;
+  --ui-text-strong: #fffdf6;
+  --ui-accent: #f0d088;
+  --ui-accent-2: #8ad0ff;
+  --ui-accent-text: #1c192b;
+  --ui-line: rgba(240, 208, 136, 0.4);
+  --ui-glow: rgba(247, 191, 212, 0.52);
+  --ui-panel-bg-c1: var(--s4-obs-1);
+  --ui-panel-bg-c2: var(--s4-obs-2);
+  --ui-title-color: #f5da98;
+
+  --ui-tip-bg-c1: rgba(34, 41, 68, 0.98);
+  --ui-tip-bg-c2: rgba(20, 24, 43, 0.98);
+
+  --ui-btn-bg-c1: rgba(54, 63, 96, 0.95);
+  --ui-btn-bg-c2: rgba(29, 36, 60, 0.96);
+  --ui-btn-frame: #c49654;
+
+  --ui-slot-bg-c1: rgba(45, 53, 82, 0.94);
+  --ui-slot-bg-c2: rgba(22, 27, 46, 0.97);
+  --ui-slot-frame: rgba(235, 198, 122, 0.82);
+  --ui-slot-active: #f7d894;
+
+  --ui-portrait-bg: #242844;
+  --ui-portrait-frame: rgba(240, 208, 136, 0.92);
+  --ui-hp-c1: #dc4650;
+  --ui-hp-c2: #7e1c24;
+
+  --ui-move-color: #6bc4ff;
+  --ui-move-plan: #fae078;
+  --ui-orb-track: rgba(255, 244, 232, 0.2);
+  --ui-orb-hp-hi: #f56c72;
+  --ui-orb-hp-mid: #c73642;
+  --ui-orb-hp-lo: #57121e;
+  --ui-orb-bloodied: #ff7e66;
+  --ui-orb-shell: #1a2038;
+  --ui-orb-rim: #f0d088;
+
+  --bg3-dock-c1: rgba(30, 36, 62, 0.95);
+  --bg3-dock-c2: rgba(18, 22, 40, 0.98);
+  --bg3-dock-border: #f0d088;
+  --bg3-dock-shadow: rgba(14, 16, 32, 0.58);
+  --bg3-wait-c1: rgba(48, 56, 86, 0.94);
+  --bg3-wait-c2: rgba(26, 32, 54, 0.96);
+
+  --bg3-tray-c1: rgba(21, 25, 43, 0.86);
+  --bg3-tray-c2: rgba(21, 25, 43, 0.48);
+  --bg3-tray-c3: rgba(21, 25, 43, 0);
+
+  --bg3-react-bg-c1: rgba(34, 41, 68, 0.98);
+  --bg3-react-bg-c2: rgba(20, 24, 43, 0.98);
+}
+
+/* Медальон «Конец хода» в стиле BG3, согласованный с обоими пресетами */
 .lp-ui--bg3 .lp-endturn.is-ready {
-  background: radial-gradient(circle at 50% 35%, #d6b26b 0%, #8c662e 78%, #5b3f18 100%);
+  background: radial-gradient(circle at 50% 35%, #f0d088 0%, #aa7d38 78%, #6d4d1f 100%);
   color: #161009;
-  text-shadow: 0 1px 0 rgba(255, 242, 208, 0.45);
+  text-shadow: 0 1px 0 rgba(255, 245, 216, 0.48);
+}
+
+.lp-ui--bg3[data-preset="twilight"] .lp-endturn.is-ready {
+  background: radial-gradient(circle at 50% 35%, #dfcaa0 0%, #8f7a4d 78%, #544528 100%);
+  color: #101526;
+  text-shadow: 0 1px 0 rgba(248, 246, 240, 0.36);
 }

@@ -37,7 +37,7 @@ export function MainMenu(_: SlotProps) {
       <div className="lp-mainmenu__panel">
         <h1 className="lp-mainmenu__title lp-title">{t('ui.menu.title')}</h1>
         <div className="lp-mainmenu__subtitle">
-          <Glyph name="bell" />
+          <Glyph name="sword" />
           {t('ui.menu.subtitle')}
         </div>
         <p className="lp-mainmenu__tagline">{t('ui.menu.tagline')}</p>

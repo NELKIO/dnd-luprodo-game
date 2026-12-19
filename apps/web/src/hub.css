@@ -147,12 +147,21 @@ body,
 }
 .hub-actions {
   display: grid;
-  gap: 12px;
+  gap: 10px;
 }
 .hub .hub-btn {
-  font: 700 22px var(--hub-font-title);
-  padding: 11px 22px;
+  font: 700 21px var(--hub-font-title);
+  padding: 10px 20px;
   background: linear-gradient(90deg, #0003, #ffd5940a, #0003), #201c20;
+}
+.hub .hub-btn--studio {
+  background: linear-gradient(90deg, rgb(20 24 42 / 92%), rgb(34 41 72 / 92%), rgb(20 24 42 / 92%));
+  border-color: #7c6745;
+  color: #f9eed8;
+}
+.hub .hub-btn--studio:hover:enabled {
+  background: linear-gradient(90deg, rgb(28 34 59 / 96%), rgb(48 58 98 / 96%), rgb(28 34 59 / 96%));
+  border-color: var(--hub-accent);
 }
 .hub .hub-new {
   background: radial-gradient(ellipse, #be283c66, transparent 80%), #690f1e;

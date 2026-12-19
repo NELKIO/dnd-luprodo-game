@@ -6,7 +6,14 @@
 import type { DialogueVM, GameSession, HoverInfoVM } from '@luprodo/game';
 import { describe, expect, it, vi } from 'vitest';
 import type { Command } from '../src/gameTypes';
-import { handleGameKey, isTypingTarget, isWorldTarget, type KeyLike, nextTrapIndex } from '../src/keyboard';
+import {
+  handleGameKey,
+  isHoverRenderable,
+  isTypingTarget,
+  isWorldTarget,
+  type KeyLike,
+  nextTrapIndex,
+} from '../src/keyboard';
 import { UiStore } from '../src/store';
 import { OPEN_DELAY_MS, TipStore } from '../src/tooltip/store';
 import { DEFAULT_SETTINGS, type UiWindows } from '../src/types';
@@ -44,13 +51,20 @@ function key(code: string, target: unknown = BODY, over: Partial<KeyLike> = {}):
   return e;
 }
 
-function setup(opts: { dialogue?: Partial<DialogueVM>; hover?: Partial<HoverInfoVM>; windows?: UiWindows } = {}) {
+function setup(
+  opts: {
+    dialogue?: Partial<DialogueVM>;
+    hover?: Partial<HoverInfoVM> | null;
+    roll?: boolean;
+    windows?: UiWindows;
+  } = {},
+) {
   const keys: string[] = [];
   const sent: Command[] = [];
   const session = {
     vm: {
       hoverInfo: () => (opts.hover ?? null) as HoverInfoVM | null,
-      pendingRoll: () => null,
+      pendingRoll: () => (opts.roll ? { canContinue: false } : null),
       dialogue: () => (opts.dialogue ? ({ options: [], canContinue: false, ...opts.dialogue } as DialogueVM) : null),
     },
     input: { key: (code: string) => keys.push(code) },
@@ -126,6 +140,38 @@ describe('клавиатура: T и Esc', () => {
     expect(k.ui.get().focusRoll).toBeNull();
     expect(k.keys).toEqual([]);
   });
+
+  it('T не закрепляет пустой или нерендеримый hoverInfo и не глотает Esc', () => {
+    const empties: (Partial<HoverInfoVM> | null)[] = [
+      null,
+      { valid: true, preview: [], reasons: [] },
+      { valid: true, preview: [], reasons: [], path: { length: 0, cost: 0, remaining: 9, reachable: true } },
+      { valid: true, preview: [], reasons: [], title: { text: '   ' } },
+    ];
+    for (const hover of empties) {
+      expect(isHoverRenderable(hover as HoverInfoVM | null)).toBe(false);
+      const k = setup({ hover, windows: { sheet: 'pim' } });
+      k.press(key('KeyT'));
+      expect(k.ui.get().pinnedHover).toBeNull();
+      k.press(key('Escape'));
+      expect(k.ui.get().windows.sheet).toBeUndefined();
+    }
+  });
+
+  it('T игнорируется на паузе, в главном меню, при повторе и с модификаторами', () => {
+    const hover: Partial<HoverInfoVM> = { valid: true, title: { text: 'Цель' } };
+    for (const windows of [{ pause: true }, { mainMenu: true }] as UiWindows[]) {
+      const k = setup({ hover, windows });
+      k.press(key('KeyT'));
+      expect(k.ui.get().pinnedHover).toBeNull();
+    }
+    const k = setup({ hover });
+    k.press(key('KeyT', BODY, { repeat: true }));
+    k.press(key('KeyT', BODY, { ctrlKey: true }));
+    k.press(key('KeyT', BODY, { metaKey: true }));
+    k.press(key('KeyT', BODY, { altKey: true }));
+    expect(k.ui.get().pinnedHover).toBeNull();
+  });
 });
 
 describe('клавиатура: диалог', () => {
@@ -139,12 +185,41 @@ describe('клавиатура: диалог', () => {
 
   it('цифры выбирают реплику и не уходят в хотбар', () => {
     const k = setup({ dialogue });
-    k.press(key('Digit2'));
+    const e = k.press(key('Digit2'));
+    expect(e.defaultPrevented).toBe(true);
     expect(k.sent).toEqual([{ t: 'dialogueChoose', optionId: 'b' }]);
     k.press(key('Digit3'));
     k.press(key('Digit9'));
     expect(k.sent).toHaveLength(1);
     expect(k.keys).toEqual([]);
+  });
+
+  it('цифры диалога игнорируют автоповтор, модификаторы, открытые модальные окна и активный бросок', () => {
+    const k = setup({ dialogue });
+    for (const over of [
+      { repeat: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+      { shiftKey: true },
+    ] as Partial<KeyLike>[]) {
+      const e = k.press(key('Digit1', BODY, over));
+      expect(e.defaultPrevented).toBe(false);
+    }
+    expect(k.sent).toEqual([]);
+    expect(k.keys).toEqual([]);
+
+    for (const windows of [{ sheet: 'pim' }, { inventory: { owner: 'pim' } }, { settings: true }] as UiWindows[]) {
+      const km = setup({ dialogue, windows });
+      km.press(key('Digit1'));
+      expect(km.sent).toEqual([]);
+      expect(km.keys).toEqual([]);
+    }
+
+    const kr = setup({ dialogue, roll: true });
+    kr.press(key('Digit1'));
+    expect(kr.sent).toEqual([]);
+    expect(kr.keys).toEqual([]);
   });
 
   it('Space продолжает реплику только с фокусом на мире; на кнопке — обычное нажатие кнопки', () => {

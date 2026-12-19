@@ -1,4 +1,5 @@
 /** Только визуальный декор S4: не участвует в навигации и выборе целей. */
+import type { MapDef } from '@luprodo/rules';
 import * as THREE from 'three';
 import { createPixelToonRamp } from './palette';
 
@@ -6,6 +7,17 @@ type CourtSize = { w: number; d: number };
 const DEFAULT_COURT = { w: 24, d: 24 };
 const UP = new THREE.Vector3(0, 1, 0);
 const TAU = 2 * Math.PI;
+
+/**
+ * Определяет, является ли арена открытой (на улице): на закрытых аренах (Зал Магии, Тронный зал)
+ * деревья сакуры и падающие лепестки не спавнятся внутри помещения.
+ */
+export function isOutdoorMap(mapDef: Partial<Pick<MapDef, 'id' | 'lighting' | 'brushes'>> | undefined): boolean {
+  if (!mapDef) return true;
+  if (mapDef.lighting?.mood?.toLowerCase().includes('indoor')) return false;
+  if (mapDef.brushes?.some((b) => b.tags?.includes('indoor'))) return false;
+  return true;
+}
 
 // Доли ширины/глубины, масштаб, разворот. При yaw = −π/4 камера со стороны (+X, −Z):
 // оставляем этот угол и центральную диагональ свободными, кроны обрамляют кадр в два яруса.

@@ -7,6 +7,9 @@ import type { CreatureTemplate, DialogueDef } from '@luprodo/rules';
 import { abilities, authoring, type ContentPack, ORIGINAL, SRD } from '../../src/pack';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
+import { academyHall } from './maps/academyHall';
+import { provincialRoad } from './maps/provincialRoad';
+import { throneHall } from './maps/throneHall';
 import { trialCourtyard } from './maps/trialCourtyard';
 
 const PACK = 'campaign-stage0';
@@ -414,7 +417,15 @@ export const campaignStage0: ContentPack = {
       A.prop('ladder'),
       A.prop('crate', { cover: 'half', breakable: { ac: 12, hp: 10 } }),
       A.prop('banner'),
+      A.prop('banner_royal'),
       A.prop('debris', { cover: 'half' }),
+      A.prop('brazier', { cover: 'half' }),
+      A.prop('desk', { cover: 'half', breakable: { ac: 11, hp: 8 } }),
+      A.prop('bookshelf', { cover: 'threeQuarters', breakable: { ac: 12, hp: 14 } }),
+      A.prop('wagon', { cover: 'threeQuarters' }),
+      A.prop('throne', { cover: 'half' }),
+      A.prop('boulder', { cover: 'threeQuarters' }),
+      A.prop('tree', { cover: 'half' }),
     ],
     lists: [
       // Сундук испытания: щит наставника, кольцо, 2 зелья лечения, печать испытания и 45 зм.
@@ -428,7 +439,12 @@ export const campaignStage0: ContentPack = {
       ]),
     ],
     dialogues,
-    maps: [{ ...trialCourtyard, ...ORIGINAL }],
+    maps: [
+      { ...trialCourtyard, ...ORIGINAL },
+      { ...academyHall, ...ORIGINAL },
+      { ...provincialRoad, ...ORIGINAL },
+      { ...throneHall, ...ORIGINAL },
+    ],
     scenarios: [
       {
         id: 'stage0-trial',
