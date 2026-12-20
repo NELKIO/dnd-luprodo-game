@@ -47,7 +47,10 @@ export function hasControlEffect(def: ActionDef): boolean {
         e.status === 'stunned' ||
         e.status === 'prone' ||
         e.status === 'turned' ||
-        e.status === 'restrained'),
+        e.status === 'restrained' ||
+        e.status === 'hypnotized' ||
+        e.status === 'faerieFire' ||
+        e.status === 'viciousMockery'),
   );
 }
 
@@ -77,7 +80,10 @@ export function classifyAction(
   if (def.tags.includes('harmful')) return 'singleHarmful';
 
   if (
-    always.some((e) => e.e === 'applyStatus' || (e.e === 'resource' && e.res === 'action' && Number(e.delta) > 0)) &&
+    always.some(
+      (e) =>
+        e.e === 'applyStatus' || e.e === 'tempHp' || (e.e === 'resource' && e.res === 'action' && Number(e.delta) > 0),
+    ) &&
     !def.tags.includes('harmful')
   ) {
     return 'buff';
@@ -155,7 +161,8 @@ export function inferProfile(s: GameState, c: Creature, content: ContentBundle):
   }
 
   const hasAnyWeapon = !!(c.equipment.mainHand || c.equipment.ranged);
-  if (!hasAnyWeapon && !hasSpellcasting) return 'beast';
+  const isMonk = c.classes.some((cl) => cl.classId === 'monk');
+  if (!hasAnyWeapon && !hasSpellcasting && !isMonk) return 'beast';
 
   return 'melee';
 }

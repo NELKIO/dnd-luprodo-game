@@ -269,6 +269,7 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
 
   const disposeGlyphs = () => {
     for (const g of glyphList) {
+      g.mesh.dispose();
       g.mesh.geometry.dispose();
       (g.mesh.material as THREE.Material).dispose();
       g.owned?.dispose();
@@ -367,6 +368,7 @@ export function createMarkersOverlay(style: OverlayStyle): MarkersOverlay {
       disposeGlyphs();
       glyphs.removeFromParent();
       for (const m of [ground, icons]) {
+        m.dispose();
         m.geometry.dispose();
         (m.material as THREE.Material).dispose();
         m.removeFromParent();

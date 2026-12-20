@@ -8,25 +8,138 @@ import type { MoveSpec } from '../pipeline/session';
 import { EPS } from '../pipeline/targets';
 import { speedOf } from '../queries/speed';
 import { flatDistance, footprintRadius } from '../spatial/footprint';
+import { groundHeightAt } from '../spatial/height';
 import { mapView } from '../spatial/mapView';
-import { findPath } from '../spatial/nav';
+import { canLand, findPath, movementBlockers } from '../spatial/nav';
 import type { Vec3 } from '../types/core';
-import type { Creature } from '../types/state';
+import type { Creature, GameState } from '../types/state';
+
+/** Смещения тактической формации клин/ромб: { back: позади лидера, side: вправо (+) / влево (−) }. */
+const WEDGE_SLOTS: readonly (readonly { back: number; side: number }[])[] = [
+  // 1-й спутник: левый фланг клина
+  [
+    { back: 1.45, side: -1.15 },
+    { back: 1.45, side: 1.15 },
+    { back: 1.35, side: -0.75 },
+    { back: 1.35, side: 0.75 },
+    { back: 1.55, side: 0 },
+    { back: 1.25, side: -1.6 },
+    { back: 1.25, side: 1.6 },
+    { back: 2.1, side: 0 },
+  ],
+  // 2-й спутник: правый фланг клина (лёгкая естественная асимметрия)
+  [
+    { back: 1.55, side: 1.2 },
+    { back: 1.55, side: -1.2 },
+    { back: 1.4, side: 0.8 },
+    { back: 1.4, side: -0.8 },
+    { back: 1.7, side: 0 },
+    { back: 1.3, side: 1.65 },
+    { back: 1.3, side: -1.65 },
+    { back: 2.15, side: 0 },
+  ],
+  // 3-й спутник: замыкающий ромба (сзади по центру / фланг, симметрично крыльям)
+  [
+    { back: 2.85, side: -0.1 },
+    { back: 2.85, side: 0.25 },
+    { back: 2.35, side: -1.45 },
+    { back: 2.35, side: 1.45 },
+    { back: 3.15, side: 0 },
+    { back: 2.6, side: -1.1 },
+    { back: 2.6, side: 1.1 },
+  ],
+];
+
+function formationCandidates(slotIndex: number): readonly { back: number; side: number }[] {
+  const preset = WEDGE_SLOTS[slotIndex];
+  if (preset) return preset;
+  const rank = Math.floor((slotIndex - 1) / 2) + 1;
+  const wing = slotIndex % 2 === 1 ? -1 : 1;
+  const back = 1.45 + rank * 0.85;
+  return [
+    { back, side: wing * 1.25 },
+    { back, side: -wing * 1.25 },
+    { back: back + 0.4, side: 0 },
+    { back: back + 0.5, side: wing * 1.7 },
+    { back: back + 0.5, side: -wing * 1.7 },
+  ];
+}
+
+function overlapsOther(s: GameState, c: Creature, p: Vec3, ignoreMoving = false): Creature | undefined {
+  const radius = footprintRadius(c.size);
+  return Object.values(s.entities).find(
+    (o) =>
+      o.id !== c.id &&
+      !heldBy(o, c.id) &&
+      !o.fled &&
+      o.life.state !== 'dead' &&
+      !(ignoreMoving && s.paths?.[o.id] !== undefined) &&
+      Math.abs(o.pos.y - p.y) < 1.5 &&
+      flatDistance(o.pos, p) + EPS < radius + footprintRadius(o.size),
+  );
+}
+
+/** 12 фиксированных направлений (sin/cos как константы — детерминизм между JS-движками). */
+const H3 = 0.8660254037844386;
+const RING_12: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [H3, 0.5],
+  [H3, -0.5],
+  [0.5, H3],
+  [0.5, -H3],
+  [0, 1],
+  [0, -1],
+  [-0.5, H3],
+  [-0.5, -H3],
+  [-H3, 0.5],
+  [-H3, -0.5],
+  [-1, 0],
+];
+
+/** Если точка `p` перекрывает другое существо, мягко подбирает ближайшую проходимую свободную точку. */
+function resolveOverlapPos(d: Draft, c: Creature, p: Vec3, ignoreMoving = false): Vec3 {
+  const { s, map } = d;
+  const blocker = overlapsOther(s, c, p, ignoreMoving);
+  if (!blocker) return p;
+  const radius = footprintRadius(c.size);
+  const dx0 = p.x - blocker.pos.x;
+  const dz0 = p.z - blocker.pos.z;
+  const len = Math.sqrt(dx0 * dx0 + dz0 * dz0);
+  const ux = len > 1e-6 ? dx0 / len : 1;
+  const uz = len > 1e-6 ? dz0 / len : 0;
+  const minDist = radius + footprintRadius(blocker.size) + 0.08;
+  for (const dist of [minDist, minDist + 0.35, minDist + 0.75, minDist + 1.2]) {
+    for (const [ca, sa] of RING_12) {
+      const rx = ux * ca - uz * sa;
+      const rz = ux * sa + uz * ca;
+      const cx = p.x + rx * dist;
+      const cz = p.z + rz * dist;
+      const cy = groundHeightAt(map, cx, cz);
+      if (cy === undefined || Math.abs(cy - p.y) > 0.6) continue;
+      const cand: Vec3 = { x: cx, y: cy, z: cz };
+      if (!canLand(map, cand, radius)) continue;
+      if (overlapsOther(s, c, cand, ignoreMoving)) continue;
+      return cand;
+    }
+  }
+  return p;
+}
+
+function separateIfOverlapping(d: Draft, c: Creature): void {
+  const { s, out } = d;
+  const resolved = resolveOverlapPos(d, c, c.pos);
+  if (flatDistance(resolved, c.pos) < EPS) return;
+  const from = { ...c.pos };
+  c.pos = resolved;
+  emit(s, out, { t: 'moved', actor: c.id, kind: 'walk', cost: 0, path: [from, { ...resolved }] });
+}
 
 function plan({ s, map }: Draft, c: Creature, dest: Vec3) {
-  const others = Object.values(s.entities).filter(
-    (o) => o.id !== c.id && !heldBy(o, c.id) && !o.fled && o.life.state !== 'dead',
-  );
   const radius = footprintRadius(c.size);
-  const path = findPath(map, c.pos, dest, { radius, blockedBy: others.map((o) => o.pos) });
+  const { blockedBy, passableOccupants } = movementBlockers(s, c);
+  const path = findPath(map, c.pos, dest, { radius, blockedBy, passableOccupants });
   const end = path?.points.at(-1);
-  if (
-    !end ||
-    others.some(
-      (o) => Math.abs(o.pos.y - end.y) < 1.5 && flatDistance(o.pos, end) + EPS < radius + footprintRadius(o.size),
-    )
-  )
-    return;
+  if (!end || overlapsOther(s, c, end)) return;
   return path?.points;
 }
 
@@ -41,14 +154,13 @@ function walk(d: Draft, c: Creature, path: Vec3[], climb = false): void {
   };
   if (drag.length) {
     move.drag = drag.map((o) => o.id);
-    const blockedBy = Object.values(s.entities)
-      .filter((o) => o !== c && !drag.includes(o) && o.life.state !== 'dead' && !o.fled)
-      .map((o) => o.pos);
+    const exclude = new Set([c.id, ...drag.map((o) => o.id)]);
     // Схваченные проходят те же отрезки со смещением, а не срезают углы сквозь стены.
     for (const target of drag) {
+      const { blockedBy, passableOccupants } = movementBlockers(s, target, exclude);
       let prev = target.pos;
       for (const p of dragPath(target, path).slice(1)) {
-        const route = findPath(map, prev, p, { blockedBy, radius: footprintRadius(target.size) });
+        const route = findPath(map, prev, p, { blockedBy, passableOccupants, radius: footprintRadius(target.size) });
         if (!route || route.points.length > 2 || Math.abs((route.points.at(-1)?.y ?? p.y) - p.y) > EPS)
           reject('noPath');
         prev = p;
@@ -83,25 +195,35 @@ export function moveTo(d: Draft, actor: string, dest: Vec3, group = false, climb
   if (length < EPS) return;
   const dx = (c.pos.x - from.x) / length,
     dz = (c.pos.z - from.z) / length;
+  // Вправо от направления движения в плоскости XZ: (-dz, dx).
+  const rx = -dz,
+    rz = dx;
   const members = s.party.groups.find((ids) => ids.includes(actor)) ?? [];
-  let row = 1;
+  let slotIdx = 0;
   for (const id of members) {
     const follower = s.entities[id];
     if (!follower || id === actor || follower.life.state !== 'alive' || speedOf(s, id, content) <= 0) continue;
     d.map = mapView(d.map, s);
-    for (const side of [0, 1, -1, 2, -2]) {
-      const p = { x: c.pos.x - 1.5 * (row * dx + side * dz), y: c.pos.y, z: c.pos.z - 1.5 * (row * dz - side * dx) };
-      const route = plan(d, follower, p);
+    for (const off of formationCandidates(slotIdx)) {
+      const px = c.pos.x - off.back * dx + off.side * rx;
+      const pz = c.pos.z - off.back * dz + off.side * rz;
+      const py = groundHeightAt(d.map, px, pz) ?? c.pos.y;
+      const route = plan(d, follower, { x: px, y: py, z: pz });
       if (!route) continue;
       walk(d, follower, route);
-      row++;
       break;
     }
+    slotIdx++;
     if (s.pendingReaction || s.combat) return;
+  }
+  d.map = mapView(d.map, s);
+  for (const id of members) {
+    const member = s.entities[id];
+    if (member && member.life.state === 'alive') separateIfOverlapping(d, member);
   }
 }
 
-/** Остановка допустима внутри сегмента, а не только на узлах A*. */
+/** Остановка допустима внутри сегмента, а не только на узлах A*. При перекрытии мягко разводит союзников. */
 export function stop(d: Draft, actor: string, at: Vec3): void {
   const { s, out } = d;
   const c = s.entities[actor];
@@ -128,7 +250,8 @@ export function stop(d: Draft, actor: string, at: Vec3): void {
     if (!best || d2 < best.dist2) best = { p, dist2: d2 };
   }
   if (!best) reject('notOnPath');
-  c.pos = { ...best.p };
+  const finalPos = resolveOverlapPos(d, c, best.p, true);
+  c.pos = { ...finalPos };
   if (s.paths) delete s.paths[actor];
-  emit(s, out, { t: 'moved', actor, kind: 'walk', cost: 0, path: [{ ...best.p }] });
+  emit(s, out, { t: 'moved', actor, kind: 'walk', cost: 0, path: [{ ...finalPos }] });
 }

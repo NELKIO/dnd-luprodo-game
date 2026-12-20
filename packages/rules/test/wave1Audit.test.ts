@@ -491,7 +491,8 @@ describe('Wave-1 audit P1 fixes', () => {
         layer: 'ground',
         onEnter: [{ e: 'damage', to: 'target', amount: 3, type: 'fire' }],
       };
-      s.hazards.push({ id: 'h', hazard: 'fire', ownerId: 'x', center: v(3, 0, 8.5), radius: 0.5 });
+      // Позиция 1-го спутника в клине при движении лидера в (3, 0, 10) по +Z: (4.15, 0, 8.55).
+      s.hazards.push({ id: 'h', hazard: 'fire', ownerId: 'x', center: v(4.15, 0, 8.55), radius: 0.5 });
 
       const out: GameEvent[] = [];
       moveTo({ s, content, map, out }, 'a', v(3, 0, 10), true);

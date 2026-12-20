@@ -61,7 +61,7 @@ export interface EffectContext {
    */
   dealer?: EntityId;
   /** Mutable only within the reaction's own pipeline window. */
-  window?: { interrupted?: boolean; halveDamage?: boolean };
+  window?: { interrupted?: boolean; halveDamage?: boolean; reduceDamage?: number };
   /** Данные события для `if` и `when` (атака, исход, действие). */
   event?: EvalEvent;
   /** Критическое попадание: кости урона бросаются дважды (кроме `crit: 'none'`). */

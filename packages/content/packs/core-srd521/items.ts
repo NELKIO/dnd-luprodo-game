@@ -261,7 +261,7 @@ export const items: ItemDef[] = [
     rarity: 'common',
     weightLb: 0.5,
     costCp: gp(50),
-    use: { action: 'drinkPotion', consume: true },
+    use: { action: 'drinkPotion', altActions: ['throwPotion'], consume: true },
   }),
   A.item('thievesTools', { kind: 'tool', weightLb: 1, costCp: gp(25) }),
   A.item('holySymbol', { kind: 'focus', slots: ['neck'], weightLb: 1, costCp: gp(5) }),

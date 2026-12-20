@@ -298,6 +298,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       const actor = currentActor();
       if (a.loot && actor) return emit({ t: 'toggleInventory', actor, container: a.loot });
       if (a.addTarget && mode.kind === 'targeting') {
+        if (a.click.length > 0 && !run(a.click)) return;
         mode = { ...mode, picked: [...mode.picked, a.addTarget] };
         recompute();
         return;

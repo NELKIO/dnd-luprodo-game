@@ -9,11 +9,16 @@
  */
 import type { TooltipRef } from '@luprodo/game';
 
-export interface Anchor {
+export interface Rect {
   x: number;
   y: number;
   w: number;
   h: number;
+}
+
+export interface Anchor extends Rect {
+  /** Зона выдвижного ящика (круги/варианты слота хотбара), которую тултип не должен перекрывать. */
+  drawer?: Rect;
 }
 
 export interface TipEntry {

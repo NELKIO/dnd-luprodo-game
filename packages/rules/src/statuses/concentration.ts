@@ -10,6 +10,7 @@ import type { ActionId, EntityId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
 import { removeStatusInstance } from './apply';
+import { endStatusesOnEvent } from './tick';
 
 export const CONCENTRATION_DC_MIN = 10;
 export const CONCENTRATION_DC_MAX = 30;
@@ -96,5 +97,6 @@ export function concentrationCheck(
     content,
   );
   emit(draft, out, { t: 'roll', roll });
+  endStatusesOnEvent(draft, who, 'saveRolled', { as: 'actor' }, content, out);
   if (roll.outcome === 'failure' || roll.outcome === 'critFailure') endConcentration(draft, who, content, out);
 }

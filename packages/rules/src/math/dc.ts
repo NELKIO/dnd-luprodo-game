@@ -53,6 +53,7 @@ export function evaluateDc(dc: DcExpr, ctx: DcContext): number {
   const pb = creaturePb(requireCreature(ctx.state, who), ctx.content);
   const mod = (a: Ability) => abilityMod(abilityScore(ctx.state, who, ctx.content, a));
   const best = Math.max(mod('str'), mod('dex'));
+  if (dc.formula === 'focus') return 8 + mod('wis') + pb;
   if (dc.formula === 'weaponMastery') return 8 + (ctx.attackAbility ? mod(ctx.attackAbility) : best) + pb;
   return 8 + pb + best;
 }

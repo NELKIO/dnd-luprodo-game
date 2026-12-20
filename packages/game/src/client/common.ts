@@ -15,7 +15,21 @@ import type {
   LocKeyOrText,
   ValueExpr,
 } from '@luprodo/rules';
-import { abilityMod, collectModifiers, evaluateValue, hasDice, parseDice, queries, weaponFor } from '@luprodo/rules';
+import {
+  abilityMod,
+  averageDice,
+  collectModifiers,
+  evaluateValue,
+  hasDice,
+  hasMartialArts,
+  hasShillelaghWeapon,
+  isMonkWeapon,
+  martialArtsDie,
+  parseDice,
+  queries,
+  shillelaghDie,
+  weaponFor,
+} from '@luprodo/rules';
 import { resourceDieEntry, tableEntry } from '@luprodo/rules/src/math/values';
 import { type Adapter, attackOf } from '../rulesAdapter';
 import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
@@ -153,7 +167,14 @@ function splitDice(
   state: GameState,
   content: ContentBundle,
   expr: ValueExpr,
-  v: { actor: string; target?: string; weaponDice?: string; attackAbility?: Ability; slotLevel?: number },
+  v: {
+    actor: string;
+    target?: string;
+    weaponDice?: string;
+    attackAbility?: Ability;
+    slotLevel?: number;
+    noPositiveAbilityMod?: boolean;
+  },
 ) {
   const ctx = {
     state,
@@ -174,6 +195,7 @@ function splitDice(
     else if ('dice' in e) add(e.dice);
     else if ('resourceDie' in e) add(resourceDieEntry(e.resourceDie, ctx));
     else if ('table' in e) add(tableEntry(e, ctx));
+    else if ('abilityMod' in e && v.noPositiveAbilityMod) add(Math.min(0, evaluateValue(e, ctx)));
     else add(evaluateValue(e, ctx));
   }
   walk(expr);
@@ -273,22 +295,30 @@ export function damageOf(
   const a = s.entities[actorId];
   if (!a) return;
   const attack = attackOf(s, a, def, content, targetId, itemId);
-  const eff = damageEffectOf(def) ?? attack?.onHit.find((e) => e.e === 'damage');
+  const eff = attack?.onHit.find((e) => e.e === 'damage') ?? damageEffectOf(def);
   if (!eff) return;
   const w = attack?.weapon.def?.weapon;
-  const weaponDice =
+  const ma = hasMartialArts(s, a, content);
+  const rawWeaponDice =
     w && attack?.weapon.hand === 'main' && !a.equipment.offHand && w.versatile ? w.versatile : w?.damage;
+  const maDie = ma ? martialArtsDie(a) : undefined;
+  const sDie = hasShillelaghWeapon(a, w) ? shillelaghDie(a) : undefined;
+  let weaponDice = rawWeaponDice;
+  if (weaponDice && sDie && averageDice(sDie) > averageDice(weaponDice)) weaponDice = sDie;
+  if (weaponDice && maDie && isMonkWeapon(w) && averageDice(maDie) > averageDice(weaponDice)) weaponDice = maDie;
   const type: DamageType = eff.type === 'weapon' ? (w?.damageType ?? 'bludgeoning') : eff.type;
+  const dexBeatsStr = a.abilities.dex > a.abilities.str;
+  const usesDex =
+    w?.range === 'ranged' ||
+    ((w?.properties.includes('finesse') || (ma && (attack?.kind === 'unarmed' || isMonkWeapon(w)))) && dexBeatsStr);
+  const usesShillelaghWis = sDie !== undefined && a.abilities.wis >= a.abilities.str;
   const split = splitDice(s, content, eff.amount, {
     actor: actorId,
     ...(targetId ? { target: targetId } : {}),
     ...(weaponDice ? { weaponDice } : {}),
-    attackAbility:
-      attack?.ability ??
-      (w?.range === 'ranged' || (w?.properties.includes('finesse') && a.abilities.dex > a.abilities.str)
-        ? 'dex'
-        : 'str'),
+    attackAbility: attack?.ability ?? (usesShillelaghWis ? 'wis' : usesDex ? 'dex' : 'str'),
     ...(slotLevel ? { slotLevel } : {}),
+    ...(attack?.noAbilityModToDamage ? { noPositiveAbilityMod: true } : {}),
   });
   return { ...summarizeDice(split.dice, split.flat), type };
 }

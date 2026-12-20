@@ -499,6 +499,7 @@ describe('GameAudio with a mocked AudioContext', () => {
 
   it('ambient chimes are scheduled by timers and stop cleanly', () => {
     const c = new FakeAudioContext();
+    c.state = 'running';
     const t = manualTimers();
     const dest = c.createGain();
     const h = startAmbient(asCtx(c), dest as unknown as AudioNode, 'sakura', t.timers, () => 0.5);
@@ -507,6 +508,20 @@ describe('GameAudio with a mocked AudioContext', () => {
     t.flush(); // колокольчик
     expect(c.started).toBeGreaterThan(before);
     expect(t.pending.size).toBe(1); // следующий запланирован
+    h.stop(true);
+    expect(t.pending.size).toBe(0);
+  });
+
+  it('skips creating bell nodes while ctx.state is suspended and reschedules', () => {
+    const c = new FakeAudioContext();
+    c.state = 'suspended';
+    const t = manualTimers();
+    const dest = c.createGain();
+    const h = startAmbient(asCtx(c), dest as unknown as AudioNode, 'sakura', t.timers, () => 0.5);
+    const before = c.started;
+    t.flush();
+    expect(c.started).toBe(before);
+    expect(t.pending.size).toBe(1);
     h.stop(true);
     expect(t.pending.size).toBe(0);
   });

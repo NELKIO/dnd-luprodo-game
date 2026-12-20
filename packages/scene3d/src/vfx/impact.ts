@@ -54,6 +54,24 @@ const LOOKS: Record<string, ImpactLook> = {
     size: [0.2, 0.5],
     gravity: -0.4,
   },
+  acid: {
+    c0: '#d8ff60',
+    c1: '#3a8414',
+    layer: 'add',
+    count: 34,
+    speed: [1.4, 3.6],
+    size: [0.2, 0.05],
+    gravity: 4,
+  },
+  psychic: {
+    c0: '#ffa8ff',
+    c1: '#6e1ca8',
+    layer: 'add',
+    count: 34,
+    speed: [1.2, 3.2],
+    size: [0.2, 0.04],
+    gravity: -0.3,
+  },
 };
 
 /** Вспышка попадания в точке (обычно грудь цели), направленная от атакующего. */

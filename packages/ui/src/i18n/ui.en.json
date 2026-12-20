@@ -274,6 +274,16 @@
   "ui.settings.hr.helpRevivesDowned": "Help revives the downed",
   "ui.settings.hr.karmicDice": "Karmic dice",
   "ui.settings.hr.nat20AutoSuccessChecks": "Natural 20 on a check succeeds",
+  "ui.end.victory.title": "Victory!",
+  "ui.end.victory.subtitle": "The battlefield is yours.",
+  "ui.end.defeat.title": "Defeat",
+  "ui.end.defeat.subtitle": "Your party has fallen in battle.",
+  "ui.end.fled.title": "Retreated",
+  "ui.end.fled.subtitle": "Your party withdrew from battle.",
+  "ui.end.trialPassed.title": "Trial Passed",
+  "ui.log.combatEnded.victory": "Victory",
+  "ui.log.combatEnded.defeat": "Defeat",
+  "ui.log.combatEnded.fled": "Retreated",
   "ui.endScreen.xp": "Experience",
   "ui.endScreen.gained": "+{n}",
   "ui.endScreen.rematch": "Rematch",
@@ -340,5 +350,9 @@
   "ui.self.turnUndead": "9 m emanation · targets in range: {count}",
   "ui.upcast.targets": "+{n} tgt",
   "ui.variant.hp5": "5 HP",
-  "ui.warning.breaksConcentration": "Breaks concentration: {action}"
+  "ui.warning.breaksConcentration": "Breaks concentration: {action}",
+  "ui.creatureType.fey": "Fey",
+  "rules.reason.desync": "Out of sync with server",
+  "rules.reason.disconnected": "Disconnected from server",
+  "rules.reason.invalidCommand": "Invalid command"
 }

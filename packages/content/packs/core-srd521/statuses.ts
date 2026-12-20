@@ -282,4 +282,129 @@ export const statuses: StatusDef[] = [
     implies: ['paralyzed'],
     endsOn: [{ saveAt: 'endOfTurn', ability: 'wis', dc: { spellSave: 'source' } }],
   }),
+  // ─── 6 новых классов D&D 2024 ───
+  A.status('rage', {
+    icon: 'rage',
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: { attack: 'melee' },
+        value: { table: 'rageDamage', by: { classLevel: 'barbarian' } },
+        when: { p: 'attack', kind: 'melee' },
+      },
+      { m: 'resistance', types: ['bludgeoning', 'piercing', 'slashing'], level: 'resist' },
+      { m: 'rollMode', on: { roll: 'check', ability: 'str' }, mode: 'advantage' },
+      { m: 'rollMode', on: { roll: 'save', ability: 'str' }, mode: 'advantage' },
+      { m: 'block', what: 'spellcasting' },
+    ],
+    endsOn: [
+      { event: 'statusApplied', if: { p: 'hasCondition', who: 'self', condition: 'incapacitated' } },
+      { event: 'combatEnd' },
+    ],
+  }),
+  A.status('reckless', {
+    icon: 'reckless',
+    modifiers: [
+      { m: 'rollMode', on: { roll: 'attack', side: 'by', attack: 'melee' }, mode: 'advantage' },
+      attacksAgainst('advantage'),
+    ],
+  }),
+  A.status('bardicInspiration', {
+    icon: 'bardic-inspiration',
+    modifiers: [{ m: 'rollBonus', on: { roll: 'd20Test' }, value: { resourceDie: 'bardicInspiration' } }],
+    endsOn: [
+      { event: 'attackRolled', as: 'actor' },
+      { event: 'saveRolled', as: 'actor' },
+      { event: 'checkRolled', as: 'actor' },
+    ],
+  }),
+  A.status('viciousMockery', {
+    icon: 'vicious-mockery',
+    groups: ['magical'],
+    modifiers: [ownAttacks('disadvantage')],
+    endsOn: [{ event: 'attackRolled', as: 'actor' }],
+  }),
+  A.status('faerieFire', {
+    icon: 'faerie-fire',
+    groups: ['magical'],
+    modifiers: [attacksAgainst('advantage')],
+  }),
+  A.status('hypnotized', {
+    icon: 'hypnotic-pattern',
+    groups: ['magical', 'charm'],
+    implies: ['charmed', 'incapacitated'],
+    modifiers: [speedZero],
+    endsOn: [{ event: 'damageTaken' }],
+  }),
+  A.status('wildShape', {
+    icon: 'wild-shape',
+    modifiers: [
+      { m: 'speed', add: { ft: 10 } },
+      { m: 'grant', actions: ['beastClaw'] },
+    ],
+    endsOn: [{ event: 'statusApplied', if: { p: 'hasCondition', who: 'self', condition: 'unconscious' } }],
+  }),
+  A.status('shillelagh', {
+    icon: 'shillelagh',
+    groups: ['magical'],
+    modifiers: [{ m: 'tag', tags: ['shillelagh'] }],
+  }),
+  A.status('innateSorcery', {
+    icon: 'innate-sorcery',
+    groups: ['magical'],
+    modifiers: [
+      { m: 'rollMode', on: { roll: 'attack', side: 'by', attack: 'spell' }, mode: 'advantage' },
+      { m: 'tag', tags: ['innateSorcery'] },
+    ],
+  }),
+  A.status('empoweredSpell', {
+    icon: 'empowered-spell',
+    groups: ['magical'],
+    modifiers: [
+      { m: 'damageBonus', on: { attack: 'spell' }, value: { max: [1, { abilityMod: 'cha' }] } },
+      { m: 'rollBonus', on: { roll: 'attack', side: 'by', attack: 'spell' }, value: 1 },
+    ],
+    endsOn: [{ event: 'actionResolved', as: 'actor', if: { p: 'action', isSpell: true } }],
+  }),
+  A.status('hex', {
+    icon: 'hex',
+    groups: ['magical'],
+    stacking: { policy: 'stackInstances' },
+  }),
+  A.status('armorOfAgathys', {
+    icon: 'frost-armor',
+    groups: ['magical'],
+  }),
+  // ─── Статусы новых заговоров D&D 2024 ───
+  A.status('chillTouch', {
+    icon: 'toll-the-dead',
+    groups: ['magical'],
+    modifiers: [{ m: 'tag', tags: ['noHealing'] }],
+  }),
+  A.status('starryWisp', {
+    icon: 'faerie-fire',
+    groups: ['magical'],
+    modifiers: [{ m: 'tag', tags: ['illuminated'] }],
+  }),
+  A.status('mindSliver', {
+    icon: 'vicious-mockery',
+    groups: ['magical'],
+    modifiers: [{ m: 'rollBonus', on: { roll: 'save', ability: 'all' }, value: { mul: [{ dice: '1d4' }, -1] } }],
+    endsOn: [{ event: 'saveRolled', as: 'actor' }],
+  }),
+  A.status('bladeWard', {
+    icon: 'shield',
+    groups: ['magical'],
+    modifiers: [{ m: 'rollBonus', on: { roll: 'attack', side: 'against' }, value: { mul: [{ dice: '1d4' }, -1] } }],
+  }),
+  A.status('guidance', {
+    icon: 'bless',
+    groups: ['magical'],
+    modifiers: [{ m: 'rollBonus', on: { roll: 'check', ability: 'all' }, value: { dice: '1d4' } }],
+  }),
+  A.status('resistanceSpell', {
+    icon: 'shield',
+    groups: ['magical'],
+    modifiers: [{ m: 'rollBonus', on: { roll: 'save', ability: 'all' }, value: { dice: '1d4' } }],
+  }),
 ];

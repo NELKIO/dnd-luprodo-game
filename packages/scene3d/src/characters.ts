@@ -14,6 +14,100 @@ import type { AuraSet } from './vfx/buff';
 
 export type BodyPoint = 'chest' | 'hand' | 'feet' | 'head';
 
+/** Сэмпл процедуры 3D-прыжка в момент времени `elapsed` (без аллокаций). */
+export interface JumpPoseSample {
+  x: number;
+  y: number;
+  z: number;
+  scaleY: number;
+  scaleXZ: number;
+  pitchX: number;
+  phase: 'anticipation' | 'flight' | 'landing' | 'done';
+}
+
+export interface JumpTimings {
+  anticipation: number;
+  flight: number;
+  landing: number;
+  total: number;
+}
+
+/** Высота параболической дуги прыжка по горизонтальной дистанции, м. */
+export function jumpArcHeight(dist: number): number {
+  return THREE.MathUtils.clamp(dist * 0.28, 0.7, 1.8);
+}
+
+/** Длительности фаз прыжка (присед → полёт → мягкое приземление), с. */
+export function jumpTimings(dist: number, speed = 1): JumpTimings {
+  const k = Math.max(0.1, speed);
+  const anticipation = 0.08 / k;
+  const flight = THREE.MathUtils.clamp(dist / 5.5, 0.36, 0.72) / k;
+  const landing = 0.12 / k;
+  return { anticipation, flight, landing, total: anticipation + flight + landing };
+}
+
+/**
+ * Рассчитать позу 3D-прыжка в `out`:
+ * 1) присед-толчок (`anticipation`), 2) параболическая дуга `y = lerp(y0, y1, t) + 4·arcH·t·(1 - t)` с наклоном
+ * корпуса вперёд (`flight`), 3) мягкое приземление со сквишем (`landing`).
+ */
+export function sampleJumpPose(
+  from: Vec3,
+  to: Vec3,
+  elapsed: number,
+  timings: Pick<JumpTimings, 'anticipation' | 'flight' | 'landing'>,
+  arcH: number,
+  out: JumpPoseSample,
+): JumpPoseSample {
+  const t0 = timings.anticipation;
+  const t1 = t0 + timings.flight;
+  const t2 = t1 + timings.landing;
+  if (elapsed < t0 && t0 > 0) {
+    const u = Math.max(0, elapsed / t0);
+    const s = Math.sin(u * Math.PI * 0.5);
+    out.x = from.x;
+    out.y = from.y;
+    out.z = from.z;
+    out.scaleY = 1 - 0.15 * s;
+    out.scaleXZ = 1 + 0.08 * s;
+    out.pitchX = 0.16 * u;
+    out.phase = 'anticipation';
+    return out;
+  }
+  if (elapsed < t1 && timings.flight > 0) {
+    const t = THREE.MathUtils.clamp((elapsed - t0) / timings.flight, 0, 1);
+    const arc = Math.sin(t * Math.PI);
+    out.x = from.x + (to.x - from.x) * t;
+    out.z = from.z + (to.z - from.z) * t;
+    out.y = from.y + (to.y - from.y) * t + 4 * arcH * t * (1 - t);
+    out.scaleY = 1 + 0.08 * arc;
+    out.scaleXZ = 1 - 0.036 * arc;
+    out.pitchX = 0.22 * arc + 0.1 * (1 - t);
+    out.phase = 'flight';
+    return out;
+  }
+  if (elapsed < t2 && timings.landing > 0) {
+    const u = THREE.MathUtils.clamp((elapsed - t1) / timings.landing, 0, 1);
+    const squash = Math.sin(u * Math.PI) * 0.17;
+    out.x = to.x;
+    out.y = to.y;
+    out.z = to.z;
+    out.scaleY = 1 - squash;
+    out.scaleXZ = 1 + squash * 0.55;
+    out.pitchX = 0.14 * (1 - u);
+    out.phase = 'landing';
+    return out;
+  }
+  out.x = to.x;
+  out.y = to.y;
+  out.z = to.z;
+  out.scaleY = 1;
+  out.scaleXZ = 1;
+  out.pitchX = 0;
+  out.phase = 'done';
+  return out;
+}
+
 export interface CharacterSetDeps {
   session: GameSession;
   parent: THREE.Object3D;
@@ -43,6 +137,10 @@ export interface CharacterSet {
   revealSettledSpawns(): void;
   point(id: EntityId, where: BodyPoint): THREE.Vector3 | null;
   faceToward(id: EntityId, p: Vec3 | THREE.Vector3): void;
+  /** Запустить настоящую 3D-анимацию прыжка по параболической дуге (присед → полёт → приземление). */
+  playJump(id: EntityId, from: Vec3, to: Vec3, opts?: { speed?: number; onLand?: () => void }): Promise<void>;
+  /** Прервать активный прыжок (или все прыжки) с восстановлением масштаба и наклона модели. */
+  cancelJump(id?: EntityId): void;
   /** Коллайдеры видимых существ (пикинг). */
   colliders(): Map<EntityId, THREE.Object3D>;
   /** Кадр: живые позы, повороты, локомоция, аниматоры, восстановление скрытых. */
@@ -55,6 +153,20 @@ export interface CharacterSet {
 interface Entry {
   id: EntityId;
   view: CharacterView;
+}
+
+interface JumpMotion {
+  from: Vec3;
+  to: Vec3;
+  facing: number;
+  arcH: number;
+  timings: JumpTimings;
+  elapsed: number;
+  baseScale: THREE.Vector3;
+  airborneFired: boolean;
+  landedFired: boolean;
+  onLand?: (() => void) | undefined;
+  resolve: () => void;
 }
 
 function restingPose(c: Creature) {
@@ -70,10 +182,24 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   /** Плоский список для кадра (без итераторов Map). */
   const list: Entry[] = [];
   const faceOverride = new Map<EntityId, number>();
+  const activeJumps = new Map<EntityId, JumpMotion>();
+  const jumpSample: JumpPoseSample = { x: 0, y: 0, z: 0, scaleY: 1, scaleXZ: 1, pitchX: 0, phase: 'done' };
   const hiddenIds = new Set<EntityId>();
   const spawnHidden = new Set<EntityId>();
   const interval = deps.revealInterval ?? 0.25;
   let revealClock = 0;
+
+  function finishJump(id: EntityId, entry?: Entry) {
+    const jm = activeJumps.get(id);
+    if (!jm) return;
+    activeJumps.delete(id);
+    const view = entry?.view ?? byId.get(id)?.view;
+    if (view?.model) {
+      view.model.scale.copy(jm.baseScale);
+      view.model.rotation.x = 0;
+    }
+    jm.resolve();
+  }
 
   /** Есть ли в непоказанной очереди появление этого существа. */
   const spawnPending = (id: EntityId) =>
@@ -110,6 +236,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
 
   function remove(id: EntityId) {
     const entry = byId.get(id);
+    finishJump(id, entry);
     spawnHidden.delete(id);
     hiddenIds.delete(id);
     faceOverride.delete(id);
@@ -175,6 +302,42 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       const dz = p.z - e.view.root.position.z;
       if (Math.hypot(dx, dz) > 1e-3) faceOverride.set(id, Math.atan2(dx, dz));
     },
+    playJump(id, from, to, opts = {}) {
+      const e = byId.get(id);
+      if (!e) return Promise.resolve();
+      finishJump(id, e);
+      const dx = to.x - from.x;
+      const dz = to.z - from.z;
+      const dist = Math.hypot(dx, dz);
+      const facing = dist > 1e-4 ? Math.atan2(dx, dz) : e.view.root.rotation.y;
+      const timings = jumpTimings(dist, opts.speed ?? 1);
+      const arcH = jumpArcHeight(dist);
+      const baseScale = e.view.model ? e.view.model.scale.clone() : new THREE.Vector3(1, 1, 1);
+      e.view.root.position.set(from.x, from.y, from.z);
+      faceOverride.set(id, facing);
+      return new Promise<void>((resolve) => {
+        activeJumps.set(id, {
+          from: { x: from.x, y: from.y, z: from.z },
+          to: { x: to.x, y: to.y, z: to.z },
+          facing,
+          arcH,
+          timings,
+          elapsed: 0,
+          baseScale,
+          airborneFired: false,
+          landedFired: false,
+          onLand: opts.onLand,
+          resolve,
+        });
+      });
+    },
+    cancelJump(id) {
+      if (id !== undefined) {
+        finishJump(id);
+        return;
+      }
+      for (const k of [...activeJumps.keys()]) finishJump(k);
+    },
     colliders() {
       const out = new Map<EntityId, THREE.Object3D>();
       for (const e of list) if (!hiddenIds.has(e.id)) out.set(e.id, e.view.root);
@@ -183,7 +346,34 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     update(dt, state) {
       const live = session.live;
       for (let i = 0; i < list.length; i++) {
-        const { id, view: v } = list[i] as Entry;
+        const entry = list[i] as Entry;
+        const { id, view: v } = entry;
+        const jm = activeJumps.get(id);
+        if (jm) {
+          jm.elapsed += dt;
+          const s = sampleJumpPose(jm.from, jm.to, jm.elapsed, jm.timings, jm.arcH, jumpSample);
+          v.root.position.set(s.x, s.y, s.z);
+          let d = jm.facing - v.root.rotation.y;
+          d = Math.atan2(Math.sin(d), Math.cos(d));
+          v.root.rotation.y += d * Math.min(1, dt * 18);
+          if (v.model) {
+            v.model.scale.set(jm.baseScale.x * s.scaleXZ, jm.baseScale.y * s.scaleY, jm.baseScale.z * s.scaleXZ);
+            v.model.rotation.x = s.pitchX;
+          }
+          if (!jm.airborneFired && s.phase === 'flight') {
+            jm.airborneFired = true;
+            v.animator.play('jump');
+          }
+          if (!jm.landedFired && (s.phase === 'landing' || s.phase === 'done')) {
+            jm.landedFired = true;
+            jm.onLand?.();
+          }
+          if (s.phase === 'done') {
+            finishJump(id, entry);
+          }
+          v.animator.update(dt);
+          continue;
+        }
         const pose = live.get(id);
         if (pose) {
           v.root.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
@@ -217,6 +407,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       }
     },
     snap(state) {
+      set.cancelJump();
       set.reconcile(state, true);
       for (const { id, view: v } of list) {
         const c = state.entities[id];

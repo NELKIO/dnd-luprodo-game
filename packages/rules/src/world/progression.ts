@@ -5,7 +5,7 @@ import { abilityMod } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
 import { featuresOf, resetUsage } from '../pipeline/economy';
-import { characterLevel } from '../queries/creature';
+import { characterLevel, pactSlotSpec } from '../queries/creature';
 import { rollDie } from '../rng/dice';
 import { removeStatusInstance } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
@@ -19,7 +19,7 @@ export const XP_FOR_LEVEL: readonly number[] = [
   0, 0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000,
   265000, 305000, 355000,
 ];
-export function awardXp({ s, out }: Draft, amount: number): void {
+export function awardXp({ s, out }: Pick<Draft, 's' | 'out'>, amount: number): void {
   const before = s.xp;
   s.xp += amount;
   emit(s, out, { t: 'xp', amount, total: s.xp });
@@ -173,7 +173,41 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
       });
     endStatusesOnEvent(s, who, long ? 'restLong' : 'restShort', {}, content, out);
     for (const [res, pool] of Object.entries(c.resources)) {
-      const recharge = content.resources[res]?.recharge ?? (res === 'spellSlot' ? 'longRest' : 'never');
+      if (res === 'spellSlot' && !long) {
+        // Магия договора (колдун): ячейки договора восстанавливаются на короткий отдых.
+        const pactByLevel: number[] = [];
+        for (const cl of c.classes) {
+          if (content.classes[cl.classId]?.spellcasting?.progression !== 'pact' || cl.level <= 0) continue;
+          const spec = pactSlotSpec(cl.level);
+          while (pactByLevel.length < spec.level) pactByLevel.push(0);
+          pactByLevel[spec.level - 1] = (pactByLevel[spec.level - 1] ?? 0) + spec.count;
+        }
+        if (pactByLevel.length > 0 && pool.byLevel) {
+          let restored = 0;
+          const maxArr = pool.byLevelMax ?? pactByLevel;
+          for (let i = 0; i < pactByLevel.length; i++) {
+            const pCount = pactByLevel[i] ?? 0;
+            if (pCount <= 0) continue;
+            while (pool.byLevel.length <= i) pool.byLevel.push(0);
+            const cur = pool.byLevel[i] ?? 0;
+            const cap = maxArr[i] ?? pCount;
+            const next = Math.min(cap, cur + pCount);
+            if (next > cur) {
+              pool.byLevel[i] = next;
+              restored += next - cur;
+            }
+          }
+          if (restored > 0) {
+            pool.current = Math.min(pool.max, pool.current + restored);
+            emit(s, out, { t: 'resource', who, res, delta: restored });
+          }
+        }
+        continue;
+      }
+      const recharge =
+        res === 'bardicInspiration' && featuresOf(c, content).includes('fontOfInspiration')
+          ? 'shortRest'
+          : (content.resources[res]?.recharge ?? (res === 'spellSlot' ? 'longRest' : 'never'));
       if (
         recharge !== 'shortRest' &&
         !(long && (recharge === 'longRest' || (typeof recharge === 'object' && 'dawn' in recharge)))

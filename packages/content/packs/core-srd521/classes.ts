@@ -21,12 +21,13 @@ const fourth: ClassLevel = { level: 4, choices: [featChoice] };
 const extraAttack: ClassLevel = { level: 5, grants: [{ feature: 'extraAttack' }] };
 function casterLevels(id: 'wizard' | 'cleric'): ClassLevel[] {
   const count = id === 'wizard' ? 2 : 1;
+  const cantripList = id === 'cleric' ? 'clericCoreCantrips' : `${id}Cantrips`;
   return [
     {
       level: 4,
       choices: [
         featChoice,
-        { c: 'spells', from: `${id}Cantrips`, count: 1, maxLevel: 0 },
+        { c: 'spells', from: cantripList, count: 1, maxLevel: 0 },
         { c: 'spells', from: `${id}Spells`, count, maxLevel: 2, prepared: id === 'cleric' },
       ],
     },
@@ -130,7 +131,8 @@ const clericLevels: ClassLevel[] = [
     grants: fullCasterSlots('cleric'),
     choices: [
       { c: 'feature', from: 'divineOrders', count: 1, id: 'divineOrder' },
-      { c: 'spells', from: 'clericCantrips', count: 3, maxLevel: 0 },
+      { c: 'spells', from: 'clericCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'clericCoreCantrips', count: 2, maxLevel: 0 },
       { c: 'spells', from: 'clericSpells', count: 4, maxLevel: 1, prepared: true },
     ],
   },
@@ -163,6 +165,172 @@ const wizardLevels: ClassLevel[] = [
     ],
   },
   { level: 3, choices: [{ c: 'subclass' }, { c: 'spells', from: 'wizardSpells', count: 2, maxLevel: 2 }] },
+];
+
+/** Ячейки Магии договора колдуна (1–5 ур.): 1→1×1, 2→2×1, 3–4→2×2, 5→2×3. */
+const pactCasterSlots = (classId: string): Grant[] =>
+  [1, 2, 3].map((level) => ({
+    modifier: {
+      m: 'resourceMax',
+      res: 'spellSlot',
+      level,
+      add: { table: `pactSlots${level}`, by: { classLevel: classId } },
+    },
+  }));
+
+const barbarianLevels: ClassLevel[] = [
+  {
+    level: 1,
+    grants: [{ feature: 'rage' }, { feature: 'unarmoredDefenseBarbarian' }, { feature: 'weaponMastery' }],
+    choices: [
+      {
+        c: 'weaponMastery',
+        count: { table: 'weaponMasteryBarbarian', by: { classLevel: 'barbarian' } },
+        kinds: {},
+        swapOn: 'longRest',
+      },
+    ],
+  },
+  { level: 2, grants: [{ feature: 'dangerSense' }, { feature: 'recklessAttack' }] },
+  { level: 3, choices: [{ c: 'subclass' }] },
+  fourth,
+  { level: 5, grants: [{ feature: 'extraAttack' }, { feature: 'fastMovement' }] },
+];
+
+const bardLevels: ClassLevel[] = [
+  {
+    level: 1,
+    grants: [...fullCasterSlots('bard'), { feature: 'bardicInspiration' }],
+    choices: [
+      { c: 'spells', from: 'bardCantrips', count: 2, maxLevel: 0 },
+      { c: 'spells', from: 'bardSpells', count: 4, maxLevel: 1, prepared: true },
+    ],
+  },
+  {
+    level: 2,
+    grants: [{ feature: 'expertise' }, { feature: 'jackOfAllTrades' }],
+    choices: [
+      { c: 'expertise', from: 'bardSkills', count: 2 },
+      { c: 'spells', from: 'bardSpells', count: 1, maxLevel: 1, prepared: true },
+    ],
+  },
+  {
+    level: 3,
+    choices: [{ c: 'subclass' }, { c: 'spells', from: 'bardSpells', count: 1, maxLevel: 2, prepared: true }],
+  },
+  {
+    level: 4,
+    choices: [
+      featChoice,
+      { c: 'spells', from: 'bardCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'bardSpells', count: 1, maxLevel: 2, prepared: true },
+    ],
+  },
+  {
+    level: 5,
+    grants: [{ feature: 'fontOfInspiration' }],
+    choices: [{ c: 'spells', from: 'bardSpells', count: 2, maxLevel: 3, prepared: true }],
+  },
+];
+
+const druidLevels: ClassLevel[] = [
+  {
+    level: 1,
+    grants: [...fullCasterSlots('druid'), { feature: 'druidic' }],
+    choices: [
+      { c: 'spells', from: 'druidCantrips', count: 2, maxLevel: 0 },
+      { c: 'spells', from: 'druidSpells', count: 4, maxLevel: 1, prepared: true },
+    ],
+  },
+  {
+    level: 2,
+    grants: [{ feature: 'wildShape' }],
+    choices: [{ c: 'spells', from: 'druidSpells', count: 1, maxLevel: 1, prepared: true }],
+  },
+  {
+    level: 3,
+    choices: [{ c: 'subclass' }, { c: 'spells', from: 'druidSpells', count: 1, maxLevel: 2, prepared: true }],
+  },
+  {
+    level: 4,
+    choices: [
+      featChoice,
+      { c: 'spells', from: 'druidCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'druidSpells', count: 1, maxLevel: 2, prepared: true },
+    ],
+  },
+  {
+    level: 5,
+    choices: [{ c: 'spells', from: 'druidSpells', count: 2, maxLevel: 3, prepared: true }],
+  },
+];
+
+const monkLevels: ClassLevel[] = [
+  { level: 1, grants: [{ feature: 'martialArts' }, { feature: 'unarmoredDefenseMonk' }] },
+  { level: 2, grants: [{ feature: 'monksFocus' }, { feature: 'unarmoredMovement' }] },
+  { level: 3, grants: [{ feature: 'deflectAttacks' }], choices: [{ c: 'subclass' }] },
+  fourth,
+  { level: 5, grants: [{ feature: 'extraAttack' }, { feature: 'stunningStrike' }] },
+];
+
+const sorcererLevels: ClassLevel[] = [
+  {
+    level: 1,
+    grants: [...fullCasterSlots('sorcerer'), { feature: 'innateSorcery' }],
+    choices: [
+      { c: 'spells', from: 'sorcererCantrips', count: 4, maxLevel: 0 },
+      { c: 'spells', from: 'sorcererSpells', count: 2, maxLevel: 1, prepared: true },
+    ],
+  },
+  {
+    level: 2,
+    grants: [{ feature: 'fontOfMagic' }, { feature: 'metamagic' }],
+    choices: [{ c: 'spells', from: 'sorcererSpells', count: 2, maxLevel: 1, prepared: true }],
+  },
+  {
+    level: 3,
+    choices: [{ c: 'subclass' }, { c: 'spells', from: 'sorcererSpells', count: 2, maxLevel: 2, prepared: true }],
+  },
+  {
+    level: 4,
+    choices: [featChoice, { c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 2, prepared: true }],
+  },
+  {
+    level: 5,
+    choices: [{ c: 'spells', from: 'sorcererSpells', count: 2, maxLevel: 3, prepared: true }],
+  },
+];
+
+const warlockLevels: ClassLevel[] = [
+  {
+    level: 1,
+    grants: [...pactCasterSlots('warlock'), { feature: 'pactMagic' }],
+    choices: [
+      { c: 'spells', from: 'warlockCantrips', count: 2, maxLevel: 0 },
+      { c: 'spells', from: 'warlockSpells', count: 2, maxLevel: 1, prepared: true },
+    ],
+  },
+  {
+    level: 2,
+    grants: [{ feature: 'eldritchInvocations' }, { feature: 'agonizingBlast' }, { feature: 'repellingBlast' }],
+    choices: [{ c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 1, prepared: true }],
+  },
+  {
+    level: 3,
+    choices: [{ c: 'subclass' }, { c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 2, prepared: true }],
+  },
+  {
+    level: 4,
+    choices: [
+      featChoice,
+      { c: 'spells', from: 'warlockCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 2, prepared: true },
+    ],
+  },
+  {
+    level: 5,
+    choices: [{ c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 3, prepared: true }],
+  },
 ];
 
 export const classes: ClassDef[] = [
@@ -241,6 +409,82 @@ export const classes: ClassDef[] = [
     subclassLevel: 3,
     levels: halfCaster('ranger'),
   }),
+  A.cls('barbarian', {
+    hitDie: 12,
+    primary: ['str'],
+    saves: ['str', 'con'],
+    proficiencies: {
+      armor: ['light', 'medium', 'shield'],
+      weapons: ['simple', 'martial'],
+      skills: { choose: 2, from: 'barbarianSkills' },
+    },
+    subclassLevel: 3,
+    levels: barbarianLevels,
+  }),
+  A.cls('bard', {
+    hitDie: 8,
+    primary: ['cha'],
+    saves: ['dex', 'cha'],
+    proficiencies: {
+      armor: ['light'],
+      weapons: ['simple'],
+      skills: { choose: 3, from: 'bardSkills' },
+    },
+    spellcasting: { ability: 'cha', progression: 'full', prepared: 'list' },
+    subclassLevel: 3,
+    levels: bardLevels,
+  }),
+  A.cls('druid', {
+    hitDie: 8,
+    primary: ['wis'],
+    saves: ['int', 'wis'],
+    proficiencies: {
+      armor: ['light', 'shield'],
+      weapons: ['simple'],
+      skills: { choose: 2, from: 'druidSkills' },
+    },
+    spellcasting: { ability: 'wis', progression: 'full', prepared: 'list' },
+    subclassLevel: 3,
+    levels: druidLevels,
+  }),
+  A.cls('monk', {
+    hitDie: 8,
+    primary: ['dex', 'wis'],
+    saves: ['str', 'dex'],
+    proficiencies: {
+      armor: [],
+      weapons: ['simple', 'shortsword', 'scimitar'],
+      skills: { choose: 2, from: 'monkSkills' },
+    },
+    subclassLevel: 3,
+    levels: monkLevels,
+  }),
+  A.cls('sorcerer', {
+    hitDie: 6,
+    primary: ['cha'],
+    saves: ['con', 'cha'],
+    proficiencies: {
+      armor: [],
+      weapons: ['simple'],
+      skills: { choose: 2, from: 'sorcererSkills' },
+    },
+    spellcasting: { ability: 'cha', progression: 'full', prepared: 'list' },
+    subclassLevel: 3,
+    levels: sorcererLevels,
+  }),
+  A.cls('warlock', {
+    hitDie: 8,
+    primary: ['cha'],
+    saves: ['wis', 'cha'],
+    proficiencies: {
+      armor: ['light'],
+      weapons: ['simple'],
+      skills: { choose: 2, from: 'warlockSkills' },
+    },
+    spellcasting: { ability: 'cha', progression: 'pact', prepared: 'list' },
+    subclassLevel: 3,
+    levels: warlockLevels,
+  }),
 ];
 
 export const subclasses: SubclassDef[] = [
@@ -258,6 +502,30 @@ export const subclasses: SubclassDef[] = [
   A.subclass('evoker', {
     classId: 'wizard',
     levels: [{ level: 3, grants: [{ feature: 'evocationSavant' }, { feature: 'potentCantrip' }] }],
+  }),
+  A.subclass('berserker', {
+    classId: 'barbarian',
+    levels: [{ level: 3, grants: [{ feature: 'frenzy' }] }],
+  }),
+  A.subclass('lore', {
+    classId: 'bard',
+    levels: [{ level: 3, grants: [{ feature: 'cuttingWords' }, { feature: 'bonusProficienciesLore' }] }],
+  }),
+  A.subclass('moon', {
+    classId: 'druid',
+    levels: [{ level: 3, grants: [{ feature: 'circleForms' }] }],
+  }),
+  A.subclass('openHand', {
+    classId: 'monk',
+    levels: [{ level: 3, grants: [{ feature: 'openHandTechnique' }] }],
+  }),
+  A.subclass('draconic', {
+    classId: 'sorcerer',
+    levels: [{ level: 3, grants: [{ feature: 'draconicResilience' }] }],
+  }),
+  A.subclass('fiend', {
+    classId: 'warlock',
+    levels: [{ level: 3, grants: [{ feature: 'darkOnesBlessing' }] }],
   }),
 ];
 
@@ -351,7 +619,8 @@ export const lists: WithProvenance<ListDef>[] = [
   A.list('rangerSpells', ['cureWounds', 'entangle', 'fogCloud', 'goodberry', 'hailOfThorns']),
   A.list('paladinSpells', ['cureWounds', 'bless', 'shieldOfFaith', 'searingSmite']),
   A.list('divineOrders', ['divineOrderProtector', 'divineOrderThaumaturge']),
-  A.list('clericCantrips', ['sacredFlame']),
+  A.list('clericCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),
+  A.list('clericCoreCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),
   A.list('clericSpells', [
     'bless',
     'cureWounds',
@@ -362,7 +631,17 @@ export const lists: WithProvenance<ListDef>[] = [
     'spiritGuardians',
     'shieldOfFaith',
   ]),
-  A.list('wizardCantrips', ['fireBolt', 'rayOfFrost']),
+  A.list('wizardCantrips', [
+    'fireBolt',
+    'rayOfFrost',
+    'chillTouch',
+    'acidSplash',
+    'mindSliver',
+    'poisonSpray',
+    'trueStrike',
+    'bladeWard',
+    'thunderclap',
+  ]),
   A.list('wizardSpells', [
     'burningHands',
     'grease',
@@ -380,4 +659,111 @@ export const lists: WithProvenance<ListDef>[] = [
   ]),
   A.list('criminalKit', ['dagger', 'dagger', 'thievesTools']),
   A.list('sageKit', ['quarterstaff', 'spellbook']),
+  A.list('barbarianSkills', ['animalHandling', 'athletics', 'intimidation', 'nature', 'perception', 'survival']),
+  A.list('bardSkills', [
+    'acrobatics',
+    'animalHandling',
+    'arcana',
+    'athletics',
+    'deception',
+    'history',
+    'insight',
+    'intimidation',
+    'investigation',
+    'medicine',
+    'nature',
+    'perception',
+    'performance',
+    'persuasion',
+    'religion',
+    'sleightOfHand',
+    'stealth',
+    'survival',
+  ]),
+  A.list('druidSkills', [
+    'arcana',
+    'animalHandling',
+    'insight',
+    'medicine',
+    'nature',
+    'perception',
+    'religion',
+    'survival',
+  ]),
+  A.list('monkSkills', ['acrobatics', 'athletics', 'history', 'insight', 'religion', 'stealth']),
+  A.list('sorcererSkills', ['arcana', 'deception', 'insight', 'intimidation', 'persuasion', 'religion']),
+  A.list('warlockSkills', ['arcana', 'deception', 'history', 'intimidation', 'investigation', 'nature', 'religion']),
+  A.list('bardCantrips', ['viciousMockery', 'starryWisp', 'trueStrike', 'mindSliver', 'bladeWard', 'thunderclap']),
+  A.list('bardSpells', [
+    'faerieFire',
+    'thunderwave',
+    'healingWord',
+    'cureWounds',
+    'shatter',
+    'holdPerson',
+    'hypnoticPattern',
+  ]),
+  A.list('druidCantrips', [
+    'produceFlame',
+    'shillelagh',
+    'thornWhip',
+    'starryWisp',
+    'poisonSpray',
+    'guidance',
+    'resistance',
+    'thunderclap',
+  ]),
+  A.list('druidSpells', [
+    'entangle',
+    'healingWord',
+    'cureWounds',
+    'faerieFire',
+    'fogCloud',
+    'goodberry',
+    'moonbeam',
+    'holdPerson',
+    'callLightning',
+  ]),
+  A.list('sorcererCantrips', [
+    'fireBolt',
+    'rayOfFrost',
+    'mindSliver',
+    'acidSplash',
+    'chillTouch',
+    'poisonSpray',
+    'trueStrike',
+    'bladeWard',
+    'thunderclap',
+  ]),
+  A.list('sorcererSpells', [
+    'chromaticOrb',
+    'magicMissile',
+    'shield',
+    'burningHands',
+    'mistyStep',
+    'scorchingRay',
+    'shatter',
+    'fireball',
+    'lightningBolt',
+    'haste',
+    'counterspell',
+  ]),
+  A.list('warlockCantrips', [
+    'eldritchBlast',
+    'mindSliver',
+    'chillTouch',
+    'poisonSpray',
+    'trueStrike',
+    'bladeWard',
+    'thunderclap',
+  ]),
+  A.list('warlockSpells', [
+    'hex',
+    'armorOfAgathys',
+    'hellishRebuke',
+    'mistyStep',
+    'holdPerson',
+    'hungerOfHadar',
+    'counterspell',
+  ]),
 ];

@@ -111,6 +111,10 @@ export function chooseAiReaction(
             : undefined;
       const opponent = opponentId ? state.entities[opponentId] : undefined;
       shouldAccept = !!opponent && opponent.life.state === 'alive' && relationOf(reactor, opponent) === 'enemy';
+    } else if (prompt.reaction === 'counterspell') {
+      // Не тратим ячейку 3-го круга на заговоры 0-го круга.
+      const spell = prompt.trigger.action ? content.actions[prompt.trigger.action]?.spell : undefined;
+      shouldAccept = (spell?.level ?? 0) >= 1;
     } else if (def.usefulness === 'changesOutcome' && roll) {
       // Precision Attack / Parry и аналоги: принимаем, если исход не критический и правка выгодна стороне реактора.
       if (roll.outcome !== 'critSuccess' && roll.outcome !== 'critFailure' && !roll.auto) {

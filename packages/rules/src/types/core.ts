@@ -126,7 +126,10 @@ export type ValueExpr =
 export type DcTier = 'veryEasy' | 'easy' | 'medium' | 'hard' | 'veryHard' | 'nearlyImpossible';
 
 export type DcExpr =
-  number | { spellSave: Subject } | { formula: 'weaponMastery' | 'maneuver'; of?: Subject } | { tier: DcTier };
+  | number
+  | { spellSave: Subject }
+  | { formula: 'weaponMastery' | 'maneuver' | 'focus'; of?: Subject }
+  | { tier: DcTier };
 
 export type WeaponProperty =
   'ammunition' | 'finesse' | 'heavy' | 'light' | 'loading' | 'range' | 'reach' | 'thrown' | 'twoHanded' | 'versatile';

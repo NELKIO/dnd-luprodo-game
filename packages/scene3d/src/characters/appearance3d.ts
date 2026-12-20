@@ -23,7 +23,7 @@ export interface CharacterAppearance3D {
 
 type Style = CharacterAppearance3D['hairStyle'];
 type Dye = 'skinTone' | 'outfitPrimary' | 'outfitSecondary' | 'accentColor' | 'cloakColor' | 'hairColor';
-type Options = { materialHook?: MaterialHook };
+type Options = { materialHook?: MaterialHook; portraitId?: string };
 const white = '#ffffff';
 
 const SPECIES_PROPORTIONS: Record<SpeciesId, { width: number; height: number; head: number }> = {
@@ -62,89 +62,517 @@ function hook(m: THREE.Material, opts: Options) {
   return m;
 }
 
-/** Local coordinates relative to the KayKit neck joint, +Z forward. */
-function locks(style: Style) {
-  const s = new Sculpt();
-  const tip = (a: Point, b: Point, r: number, c = white) => s.rod(c, a, b, r, 0, 6);
-  const hood = style === 'hood';
-  const radius = hood ? 0.551 : 0.485;
-  s.add(white, new THREE.SphereGeometry(radius, 12, 6, 0, TAU, 0, 1.46).scale(1, 0.95, 1.035), 0, 0.538, -0.012);
-  // Nape: leave a 130-degree opening for the face.
-  for (let i = 0; i < 9; i++) {
-    const a = 1.214 + i * 0.481;
-    const x = Math.sin(a),
-      z = Math.cos(a);
-    const long = style === 'long';
-    const start: Point = [x * (radius - 0.105), 0.63, z * (radius - 0.1)];
-    const end: Point = [x * (hood ? 0.501 : 0.396), long ? -0.24 : 0.194, z * 0.431 - (long ? 0.182 : 0)];
-    s.rod(i % 2 ? '#e1e1ea' : white, start, end, hood ? 0.192 : 0.158, hood ? 0.169 : 0.117);
-    tip(
-      end,
-      [x * (hood ? 0.65 : 0.444), long ? -0.68 + 0.14 * Math.sin(i * 2) : hood ? -0.25 : 0.04, end[2] - 0.073],
-      hood ? 0.201 : 0.141,
+/** Closed ellipsoid with the bottom pulled down behind the ears. Unlike a spherical cap,
+ * the underside is solid at low camera angles. The fringe, not the scalp, defines the brow. */
+function hairShell(hood: boolean) {
+  const g = new THREE.SphereGeometry(1, 24, 16);
+  const p = g.getAttribute('position');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i),
+      y = p.getY(i),
+      z = p.getZ(i);
+    const back = THREE.MathUtils.smoothstep(-z, -0.75, 0.45);
+    const fall = (1 - y) * 0.5;
+    const brow = THREE.MathUtils.smoothstep(z, 0.32, 0.88) * THREE.MathUtils.smoothstep(fall, 0.32, 0.65);
+    p.setXYZ(
+      i,
+      x * (hood ? 0.59 : 0.54),
+      0.59 + y * (hood ? 0.495 : 0.446) - fall * back * (hood ? 0.46 : 0.27),
+      z * (hood ? 0.61 : 0.56) - 0.06 - fall * 0.095 - 0.25 * brow,
     );
   }
-  if (hood) {
-    for (const k of [-1, 1]) {
-      s.rod(white, [k * 0.485, 0.574, 0.197], [k * 0.368, -0.112, 0.297], 0.158, 0.213);
-      s.rod('#ded4dc', [k * 0.421, 0.639, 0.351], [0, 0.855, 0.42], 0.105, 0.116);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** A single closed sweep per lock. Bézier centres and radii share parameters;
+ * independent rings would leave cylinder rims visible at the bends. */
+function ribbon(points: Point[], radii: number[], sides: number) {
+  const steps = points.length * 2;
+  const pos: number[] = [],
+    idx: number[] = [];
+  const samples = points.map(([x, y, z], i) => new THREE.Vector4(x, y, z, radii[i]));
+  const sample = (t: number) => {
+    const work = samples.map((p) => p.clone());
+    for (let n = work.length - 1; n > 0; n--)
+      for (let i = 0; i < n; i++) (work[i] as THREE.Vector4).lerp(work[i + 1] as THREE.Vector4, t);
+    return work[0] as THREE.Vector4;
+  };
+  const path = Array.from({ length: steps + 1 }, (_, i) => sample(i / steps));
+  const center = (i: number) => {
+    const p = path[THREE.MathUtils.clamp(i, 0, steps)] as THREE.Vector4;
+    return new THREE.Vector3(p.x, p.y, p.z);
+  };
+  const tangent = (i: number) =>
+    center(i + 1)
+      .sub(center(i - 1))
+      .normalize();
+  const u = new THREE.Vector3(1, 0, 0);
+  if (Math.abs(tangent(0).x) > 0.8) u.set(0, 0, 1);
+  const ring = (i: number, along: number, scale: number) => {
+    const dir = tangent(i),
+      v = new THREE.Vector3().crossVectors(dir, u).normalize();
+    u.crossVectors(v, dir).normalize();
+    const r = (path[i] as THREE.Vector4).w,
+      c = center(i).addScaledVector(dir, r * along);
+    const start = pos.length / 3;
+    for (let j = 0; j < sides; j++) {
+      const a = (TAU * j) / sides;
+      const point = c
+        .clone()
+        .addScaledVector(u, scale * r * Math.cos(a))
+        .addScaledVector(v, scale * r * 0.8 * Math.sin(a));
+      pos.push(point.x, point.y, point.z);
+      if (start) {
+        const a = start + j,
+          b = start + ((j + 1) % sides);
+        idx.push(a - sides, b - sides, a, b - sides, b, a);
+      }
     }
-    tip([0, 0.777, -0.195], [0, 0.533, -0.79], 0.321);
-  } else {
-    for (let i = -2; i <= 2; i++) {
-      const x = 0.152 * i;
-      tip(
-        [x - 0.066, 0.828 - 0.033 * Math.abs(i), 0.281 - 0.013 * i * i],
-        [x + 0.117, 0.476 + 0.077 * Math.cos(2 * i), 0.503 - 0.036 * i * i],
-        0.149,
-        i % 2 ? white : '#eee9fa',
+  };
+  ring(0, -0.65, 0.71);
+  for (let i = 0; i <= steps; i++) ring(i, 0, 1);
+  ring(steps, 0.7, 0.69);
+  const last = pos.length / 3,
+    start = center(0).addScaledVector(tangent(0), -(path[0] as THREE.Vector4).w * 0.9);
+  const end = center(steps).addScaledVector(tangent(steps), (path[steps] as THREE.Vector4).w);
+  pos.push(start.x, start.y, start.z, end.x, end.y, end.z);
+  for (let j = 0; j < sides; j++) {
+    const next = (j + 1) % sides;
+    idx.push(last, next, j, last + 1, last - sides + j, last - sides + next);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return g;
+}
+
+/** Local coordinates relative to the KayKit neck joint, +Z forward.
+ * Sculpted as soft, layered anime hair volumes harmonizing with painted portraits (no harsh hedgehog spikes). */
+function locks(style: Style) {
+  const s = new Sculpt();
+  const hi = white;
+  const mid = '#efedf7';
+  const shade = '#dcd9e8';
+  const deep = '#cbc7da';
+
+  /** Smooth multi-segment curved hair lock with soft tapered tip (never a rigid needle spike). */
+  const strand = (pts: Point[], radii: number[], color = hi, sides = 7) => {
+    s.add(
+      color,
+      ribbon(
+        pts,
+        radii.map((r) => Math.max(r, 0.038)),
+        sides,
+      ),
+    );
+  };
+
+  if (style === 'hood') {
+    // Draped dark-fantasy cowl with soft folded brow brim and rounded trailing fold.
+    s.add(hi, hairShell(true));
+    s.add(mid, new THREE.SphereGeometry(0.44, 12, 8).scale(1.06, 0.88, 1.08), 0, 0.56, -0.22);
+    for (let i = 0; i < 7; i++) {
+      const a = 1.48 + (i / 6) * (TAU - 2.96);
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      strand(
+        [
+          [x * 0.44, 0.62, z * 0.44 - 0.04],
+          [x * 0.48, 0.16, z * 0.48 - 0.08],
+          [x * 0.52, -0.18, z * 0.5 - 0.1],
+        ],
+        [0.18, 0.17, 0.12],
+        i % 2 ? shade : mid,
+        7,
       );
     }
-    for (const k of [-1, 1])
-      tip([k * 0.361, 0.666, 0.235], [k * 0.439, style === 'long' ? -0.18 : 0.219, 0.334], 0.155);
-    if (style === 'short' || style === 'long') {
-      // Lift the parting clear of the cap. A swept silhouette still reads from the tactical camera.
-      for (let i = -1; i <= 1; i++) {
-        tip(
-          [0.13 * i, 0.92, 0.06],
-          [0.25 * i - 0.21, 1.08 - 0.06 * Math.abs(i), -0.31],
-          0.139,
-          i === 0 ? white : '#e6e2fc',
+    for (const k of [-1, 1]) {
+      strand(
+        [
+          [k * 0.46, 0.62, 0.16],
+          [k * 0.44, 0.24, 0.26],
+          [k * 0.36, -0.14, 0.28],
+        ],
+        [0.15, 0.16, 0.13],
+        hi,
+        7,
+      );
+      strand(
+        [
+          [k * 0.45, 0.6, 0.31],
+          [k * 0.26, 0.85, 0.47],
+          [0, 0.82, 0.45],
+        ],
+        [0.105, 0.096, 0.085],
+        '#e3dae6',
+      );
+    }
+    // Soft draped cowl tail curving gracefully behind the head.
+    strand(
+      [
+        [0, 0.76, -0.22],
+        [0, 0.64, -0.48],
+        [0, 0.46, -0.66],
+      ],
+      [0.27, 0.2, 0.08],
+      mid,
+      8,
+    );
+    return s.geometry();
+  }
+
+  // Smooth plush anime scalp base hugging the skull (top ≈ 1.01, zero protruding cones).
+  s.add(mid, hairShell(false));
+  // Soft rounded crown volume pillows (creates a gentle anime parting silhouette from above).
+  for (const k of [-1, 1]) {
+    s.add(k > 0 ? hi : mid, new THREE.SphereGeometry(0.305, 12, 8).scale(0.96, 0.64, 1.22), k * 0.145, 0.775, -0.02);
+  }
+  s.add(mid, new THREE.SphereGeometry(0.39, 12, 8).scale(1.12, 0.86, 0.95), 0, 0.62, -0.16);
+
+  if (style === 'short') {
+    // Neat layered anime cut (Эйрен, Леон): soft curtain bangs, temple wisps, smooth rounded nape.
+    for (const k of [-1, 1]) {
+      // Inner parted forehead locks draping smoothly along the brow.
+      strand(
+        [
+          [k * 0.05, 0.85, 0.26],
+          [k * 0.16, 0.72, 0.54],
+          [k * 0.23, 0.59, 0.45],
+        ],
+        [0.105, 0.078, 0.022],
+        k > 0 ? hi : mid,
+      );
+      // Outer brow locks curving softly toward the temples.
+      strand(
+        [
+          [k * 0.17, 0.83, 0.23],
+          [k * 0.31, 0.68, 0.36],
+          [k * 0.39, 0.53, 0.34],
+        ],
+        [0.11, 0.082, 0.025],
+        hi,
+      );
+      // Soft sideburn locks framing the ears.
+      strand(
+        [
+          [k * 0.37, 0.65, 0.15],
+          [k * 0.45, 0.44, 0.2],
+          [k * 0.41, 0.26, 0.17],
+        ],
+        [0.105, 0.074, 0.022],
+        mid,
+      );
+    }
+    // Delicate off-center forehead wisp for natural anime charm.
+    strand(
+      [
+        [0.03, 0.84, 0.29],
+        [-0.06, 0.69, 0.57],
+        [0.02, 0.535, 0.465],
+      ],
+      [0.085, 0.058, 0.018],
+      hi,
+    );
+    // Layered smooth nape curving gently inward around the neck.
+    for (let i = 0; i < 9; i++) {
+      const a = 1.44 + (i / 8) * (TAU - 2.88);
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      strand(
+        [
+          [x * 0.39, 0.61, z * 0.4 - 0.03],
+          [x * 0.42, 0.32, z * 0.43 - 0.05],
+          [x * 0.37, 0.17, z * 0.38 - 0.04],
+        ],
+        [0.135, 0.105, 0.032],
+        i % 2 ? shade : mid,
+      );
+    }
+  } else if (style === 'spiky') {
+    // Fluffy windswept tousled anime hair (Широн, Юджин): dynamic soft feathered tufts, zero sea-urchin horns!
+    // Feathered choppy bangs sweeping across forehead.
+    const bangSpecs: [Point[], number[]][] = [
+      [
+        [
+          [-0.04, 0.86, 0.26],
+          [-0.09, 0.71, 0.435],
+          [-0.14, 0.54, 0.44],
+        ],
+        [0.105, 0.072, 0.02],
+      ],
+      [
+        [
+          [0.06, 0.86, 0.26],
+          [0.08, 0.7, 0.445],
+          [0.04, 0.525, 0.45],
+        ],
+        [0.1, 0.068, 0.018],
+      ],
+      [
+        [
+          [0.16, 0.84, 0.22],
+          [0.26, 0.68, 0.39],
+          [0.33, 0.52, 0.39],
+        ],
+        [0.105, 0.074, 0.02],
+      ],
+      [
+        [
+          [-0.17, 0.83, 0.22],
+          [-0.29, 0.67, 0.38],
+          [-0.36, 0.51, 0.37],
+        ],
+        [0.105, 0.074, 0.02],
+      ],
+    ];
+    for (const [idx, [pts, rads]] of bangSpecs.entries()) strand(pts, rads, idx % 2 ? hi : mid);
+    for (const k of [-1, 1]) {
+      // Cheek-framing tousled side wisps.
+      strand(
+        [
+          [k * 0.38, 0.66, 0.15],
+          [k * 0.47, 0.45, 0.21],
+          [k * 0.44, 0.24, 0.19],
+        ],
+        [0.11, 0.078, 0.022],
+        hi,
+      );
+      // Soft windswept side-crown tufts curving gently outward and back (never sky-high cones).
+      strand(
+        [
+          [k * 0.26, 0.84, 0.02],
+          [k * 0.45, 0.86, -0.08],
+          [k * 0.57, 0.78, -0.18],
+        ],
+        [0.115, 0.082, 0.024],
+        mid,
+      );
+      strand(
+        [
+          [k * 0.18, 0.89, -0.06],
+          [k * 0.34, 0.98, -0.22],
+          [k * 0.44, 0.94, -0.37],
+        ],
+        [0.11, 0.078, 0.024],
+        hi,
+      );
+      strand(
+        [
+          [k * 0.36, 0.68, -0.12],
+          [k * 0.51, 0.58, -0.26],
+          [k * 0.55, 0.44, -0.36],
+        ],
+        [0.11, 0.078, 0.022],
+        shade,
+      );
+    }
+    // Subtle swept crown crest & back volume (max Y ≈ 1.05).
+    strand(
+      [
+        [0.02, 0.9, 0.04],
+        [-0.04, 1.02, -0.14],
+        [-0.1, 0.99, -0.34],
+      ],
+      [0.11, 0.08, 0.026],
+      hi,
+    );
+    // Slightly tousled nape flicks around the back of the neck.
+    for (let i = 0; i < 9; i++) {
+      const a = 1.4 + (i / 8) * (TAU - 2.8);
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      const flick = i % 2 ? 0.055 : 0.02;
+      strand(
+        [
+          [x * 0.4, 0.6, z * 0.41 - 0.04],
+          [x * 0.44, 0.31, z * 0.45 - 0.06],
+          [x * (0.42 + flick), 0.15 + (i % 2) * 0.04, z * (0.43 + flick) - 0.08],
+        ],
+        [0.135, 0.1, 0.028],
+        i % 2 ? shade : mid,
+      );
+    }
+  } else if (style === 'long') {
+    // Flowing silky wavy long hair (Селена, Амелия, Сиенна): parted bangs, shoulder locks, cascading wavy back.
+    for (const k of [-1, 1]) {
+      // Soft sweeping curtain bangs framing the forehead.
+      strand(
+        [
+          [k * 0.04, 0.86, 0.27],
+          [k * 0.22, 0.73, 0.54],
+          [k * 0.37, 0.55, 0.35],
+        ],
+        [0.11, 0.084, 0.036],
+        hi,
+      );
+      // Lush front-shoulder locks draping past cheeks and collarbones (matches Selena/Amelia/Sienna portraits).
+      strand(
+        [
+          [k * 0.36, 0.64, 0.2],
+          [k * 0.45, 0.3, 0.25],
+          [k * 0.42, -0.06, 0.23],
+          [k * 0.37, -0.36, 0.18],
+        ],
+        [0.115, 0.098, 0.075, 0.024],
+        mid,
+      );
+    }
+    // Cascading layered wavy locks flowing gracefully down the back past the shoulders.
+    for (let i = 0; i < 9; i++) {
+      const u = (i - 4) / 4; // -1..+1
+      const a = Math.PI + u * 1.48;
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      const wave = Math.sin(i * 1.9) * 0.045;
+      const drop = -0.62 + Math.abs(u) * 0.14 + (i % 2) * 0.05;
+      strand(
+        [
+          [x * 0.4, 0.62, z * 0.41 - 0.04],
+          [x * 0.44 + wave * 0.5, 0.16, z * 0.47 - 0.12],
+          [x * 0.46 - wave, -0.26, z * 0.48 - 0.22],
+          [x * 0.48 + wave * 0.8, drop, z * 0.46 - 0.27],
+        ],
+        [0.15, 0.145, 0.12, 0.038],
+        i % 2 ? shade : hi,
+      );
+    }
+    // Extra outer flowing lower wisps for graceful wavy anime silhouette.
+    for (const k of [-1, 1]) {
+      strand(
+        [
+          [k * 0.35, 0.44, -0.26],
+          [k * 0.45, -0.05, -0.4],
+          [k * 0.51, -0.52, -0.45],
+        ],
+        [0.14, 0.115, 0.032],
+        mid,
+      );
+    }
+  } else if (style === 'ponytail') {
+    // Sleek pulled-back crown + soft side bangs + high billowing dynamic ponytail (Рия).
+    for (const k of [-1, 1]) {
+      strand(
+        [
+          [k * 0.04, 0.85, 0.27],
+          [k * 0.2, 0.72, 0.42],
+          [k * 0.35, 0.54, 0.36],
+        ],
+        [0.105, 0.078, 0.026],
+        hi,
+      );
+      // Playful cheek-framing front wisps.
+      strand(
+        [
+          [k * 0.36, 0.64, 0.2],
+          [k * 0.43, 0.42, 0.27],
+          [k * 0.39, 0.24, 0.25],
+        ],
+        [0.095, 0.068, 0.02],
+        mid,
+      );
+    }
+    // Smooth pulled-up back hair gathering cleanly into the ponytail knot.
+    for (let i = 0; i < 7; i++) {
+      const a = 1.55 + (i / 6) * (TAU - 3.1);
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      strand(
+        [
+          [x * 0.38, 0.32, z * 0.39 - 0.02],
+          [x * 0.24, 0.58, z * 0.36 - 0.14],
+          [0, 0.8, -0.35],
+        ],
+        [0.115, 0.11, 0.09],
+        i % 2 ? shade : deep,
+      );
+    }
+    // Lush, billowing high sweeping ponytail (central plume + dynamic side strands).
+    strand(
+      [
+        [0, 0.81, -0.38],
+        [0.05, 0.99, -0.6],
+        [0.12, 0.68, -0.82],
+        [0.19, 0.18, -0.9],
+        [0.27, -0.3, -0.85],
+      ],
+      [0.145, 0.195, 0.19, 0.135, 0.032],
+      hi,
+      8,
+    );
+    strand(
+      [
+        [-0.03, 0.82, -0.4],
+        [-0.13, 0.92, -0.64],
+        [-0.17, 0.56, -0.85],
+        [-0.14, 0.08, -0.94],
+        [-0.06, -0.22, -0.92],
+      ],
+      [0.11, 0.14, 0.13, 0.09, 0.025],
+      mid,
+      7,
+    );
+    strand(
+      [
+        [0.05, 0.8, -0.4],
+        [0.18, 0.89, -0.62],
+        [0.25, 0.5, -0.78],
+        [0.32, 0.04, -0.78],
+      ],
+      [0.105, 0.135, 0.12, 0.028],
+      shade,
+      7,
+    );
+  } else if (style === 'braid') {
+    // Soft parted bangs + smooth nape + twin sculpted shoulder braids.
+    for (const k of [-1, 1]) {
+      strand(
+        [
+          [k * 0.04, 0.85, 0.27],
+          [k * 0.21, 0.72, 0.41],
+          [k * 0.36, 0.55, 0.35],
+        ],
+        [0.105, 0.078, 0.028],
+        hi,
+      );
+      for (let i = 0; i < 6; i++) {
+        const x = k * 0.445,
+          y = 0.34 - 0.138 * i,
+          z = 0.14 + 0.035 * i;
+        const dx = (i % 2 ? 1 : -1) * k * 0.062;
+        strand(
+          [
+            [x - dx, y + 0.09, z - 0.03],
+            [x, y, z + 0.07],
+            [x + dx, y - 0.09, z],
+          ],
+          [0.074, 0.115 - i * 0.008, 0.066],
+          i % 2 ? shade : hi,
         );
       }
-      if (style === 'long')
-        for (const k of [-1, 1]) {
-          const elbow: Point = [k * 0.39, -0.18, -0.51];
-          s.rod('#e8e4fa', [k * 0.26, 0.56, -0.31], elbow, 0.19, 0.15);
-          tip(elbow, [k * 0.5, -0.94, -0.64], 0.154);
-        }
+      strand(
+        [
+          [k * 0.45, -0.42, 0.33],
+          [k * 0.42, -0.62, 0.35],
+        ],
+        [0.075, 0.02],
+        mid,
+      );
     }
-    if (style === 'spiky')
-      for (let i = 0; i < 10; i++) {
-        const a = (i * TAU) / 10,
-          x = Math.sin(a),
-          z = Math.cos(a),
-          r = i % 2 ? 0.729 : 0.44;
-        tip([x * 0.244, 0.746, z * 0.24], [x * r + 0.09, i % 2 ? 1.005 : 1.324, z * r - 0.244], 0.195);
-      }
-    if (style === 'ponytail') {
-      s.rod(white, [0, 0.81, -0.37], [0.067, 1.027, -0.722], 0.143, 0.192);
-      s.rod(white, [0.067, 1.027, -0.722], [0.148, 0.652, -0.871], 0.192, 0.206);
-      tip([0.148, 0.652, -0.871], [0.345, -0.381, -0.969], 0.224);
-      tip([0.02, 0.69, -0.83], [-0.086, 0.072, -1.083], 0.152, '#ded4ee');
+    for (let i = 0; i < 7; i++) {
+      const a = 1.55 + (i / 6) * (TAU - 3.1);
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      strand(
+        [
+          [x * 0.39, 0.6, z * 0.4 - 0.03],
+          [x * 0.4, 0.26, z * 0.41 - 0.04],
+        ],
+        [0.135, 0.095],
+        i % 2 ? shade : mid,
+      );
     }
-    if (style === 'braid')
-      for (const k of [-1, 1]) {
-        for (let i = 0; i < 6; i++)
-          s.add(
-            i % 2 ? '#dedbe5' : white,
-            new THREE.DodecahedronGeometry(0.132 - i * 0.008).scale(1, 1.28, 1),
-            k * (0.463 + 0.042 * (i % 2)),
-            0.288 - 0.144 * i,
-            0.145 + 0.049 * i,
-          );
-        tip([k * 0.505, -0.484, 0.411], [k * 0.43, -0.696, 0.421], 0.089);
-      }
   }
   return s.geometry();
 }
@@ -160,12 +588,37 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
   }
   const mat = hook(new THREE.MeshToonMaterial({ color, vertexColors: true }), opts);
   const hair = new THREE.Mesh(template.clone(), mat);
+  // Silhouette variants share a template; only deform the owned geometry, not the cached scalp.
+  const portrait = opts.portraitId;
+  if (portrait) {
+    const p = hair.geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i),
+        y = p.getY(i),
+        z = p.getZ(i);
+      const crown = THREE.MathUtils.smoothstep(y, 0.62, 1);
+      const tail = THREE.MathUtils.smoothstep(-y, 0, 0.6);
+      if (portrait === 'tamir-vale' && style === 'short')
+        p.setXYZ(i, x - 0.115 * crown, y + crown * 0.062, z - crown * 0.09);
+      if (portrait === 'eugene-reincarnated' && style === 'spiky')
+        p.setXYZ(i, x + 0.1 * crown, y - crown * 0.035, z - 0.14 * crown);
+      if (portrait === 'amy-crimson' && style === 'long') p.setX(i, x - 0.18 * tail + 0.08 * crown);
+      if (portrait === 'sienna-archmage' && style === 'long')
+        p.setXYZ(i, x * (1 + tail * 0.19), y - 0.16 * tail, z - 0.05 * tail);
+    }
+    hair.geometry.computeVertexNormals();
+    hair.geometry.computeBoundingSphere();
+    hair.geometry.computeBoundingBox();
+  }
   hair.name = `hair:${style}`;
   hair.castShadow = hair.receiveShadow = true;
   if (style === 'braid' || style === 'ponytail') {
     const s = new Sculpt();
-    if (style === 'braid') for (const k of [-1, 1]) s.gem('#fc627b', k * 0.481, -0.475, 0.411, 0.167, 0.064, 0.11);
-    else s.rod('#ffd35d', [0, 0.854, -0.438], [0.039, 0.916, -0.544], 0.193);
+    if (style === 'braid') for (const k of [-1, 1]) s.gem('#d94862', k * 0.45, -0.41, 0.33, 0.14, 0.058, 0.095);
+    else {
+      s.rod('#4a2d22', [0, 0.8, -0.38], [0.015, 0.84, -0.43], 0.175, 0.175, 8);
+      s.rod('#e8bc58', [0.01, 0.825, -0.41], [0.025, 0.865, -0.465], 0.185, 0.185, 8);
+    }
     hair.add(new THREE.Mesh(s.geometry(), hook(new THREE.MeshToonMaterial({ vertexColors: true }), opts)));
   }
   return hair;
@@ -208,7 +661,13 @@ function cape() {
     0.048,
     0.018,
   );
-  for (const k of [-1, 1]) s.rod('#dbd9ef', [k * 0.2, 0.145, -0.275], [k * 0.22, 0.132, 0.035], 0.076, 0.052);
+  for (const k of [-1, 1]) {
+    s.rod('#dbd9ef', [k * 0.2, 0.145, -0.275], [k * 0.22, 0.132, 0.035], 0.076, 0.052);
+    // Two bands taper into the swallowtail and frame a faceted clasp. Baked into the cape draw.
+    s.rod('#ada5ca', [k * 0.206, 0.1, -0.35], [k * 0.25, -0.51, -0.351], 0.019, 0.012, 5);
+    s.rod('#d4cde8', [k * 0.206, 0.1, -0.35], [0, -0.06, -0.35], 0.018, 0.017, 5);
+  }
+  s.gem('#fff1bd', 0, -0.065, -0.355, 0.058, 0.098, 0.024);
   const g = s.geometry();
   const pos = g.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
@@ -531,11 +990,11 @@ function buildOutfitGroup(style: OutfitStyle, a: CharacterAppearance3D, opts: Op
         5,
       );
     }
-    // A band of compass stars around the lower robe.
+    // A band of compass stars following the skirt's taper, not a floating ring.
     for (let i = 0; i < 12; i++) {
       const a = (i * TAU) / 12;
-      const x = 0.49 * Math.sin(a),
-        z = 0.39 * Math.cos(a);
+      const x = 0.475 * Math.sin(a),
+        z = 0.372 * Math.cos(a);
       trim.gem(white, x, -0.71, z, 0.028, 0.084, 0.028, a);
       trim.gem(white, x, -0.71, z, 0.059, 0.026, 0.029, a);
     }
@@ -760,11 +1219,11 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     assign(b, b.owned);
   }
   const color = a.hairStyle === 'hood' ? a.cloakColor : a.hairColor;
-  const cut = `${a.hairStyle}:${color}`;
+  const cut = `${a.hairStyle}:${color}:${a.portraitId ?? ''}`;
   if (cut !== state.cut) {
     if (state.hair) disposeParts(state.hair);
     delete state.hair;
-    const hair = buildHairMesh(a.hairStyle, color, opts);
+    const hair = buildHairMesh(a.hairStyle, color, a.portraitId ? { ...opts, portraitId: a.portraitId } : opts);
     if (hair) {
       state.head.add(hair);
       if (state.head === root) {

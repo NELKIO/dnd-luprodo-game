@@ -4,7 +4,7 @@
  * принимает груз. Короткий клик без сдвига остаётся обычным кликом.
  */
 import type { ContainerRef } from '@luprodo/game';
-import { createContext, type PointerEvent, useContext, useEffect, useSyncExternalStore } from 'react';
+import { createContext, type PointerEvent, useContext, useEffect, useRef, useSyncExternalStore } from 'react';
 import type { EntityId, EquipSlot, Rarity } from '../gameTypes';
 
 export const DRAG_THRESHOLD_PX = 5;
@@ -109,13 +109,47 @@ function hitTest(x: number, y: number): string | undefined {
 /** Обработчик `onPointerDown` для перетаскиваемого элемента. */
 export function useDraggable(item: DragItem | null): { onPointerDown?: (e: PointerEvent<HTMLElement>) => void } {
   const store = useContext(DndContext);
+  const cleanupRef = useRef<(() => void) | null>(null);
+  const clickTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(
+    () => () => {
+      cleanupRef.current?.();
+      if (clickTimerRef.current !== null) {
+        clearTimeout(clickTimerRef.current);
+        clickTimerRef.current = null;
+        store.suppressClick = false;
+      }
+    },
+    [store],
+  );
+
   if (!item) return {};
   return {
     onPointerDown(e) {
       if (e.button !== 0) return;
+      cleanupRef.current?.();
       const x0 = e.clientX;
       const y0 = e.clientY;
       let dragging = false;
+      let active = true;
+      const detach = () => {
+        if (!active) return;
+        active = false;
+        window.removeEventListener('pointermove', move);
+        window.removeEventListener('pointerup', up);
+        window.removeEventListener('pointercancel', cancel);
+        window.removeEventListener('blur', cancel);
+        window.removeEventListener('keydown', key);
+        if (cleanupRef.current === cancel) cleanupRef.current = null;
+      };
+      const cancel = () => {
+        detach();
+        if (dragging) {
+          dragging = false;
+          store.cancel();
+        }
+      };
       const move = (ev: globalThis.PointerEvent) => {
         if (!dragging && Math.hypot(ev.clientX - x0, ev.clientY - y0) < DRAG_THRESHOLD_PX) return;
         if (!dragging) {
@@ -125,25 +159,26 @@ export function useDraggable(item: DragItem | null): { onPointerDown?: (e: Point
         store.move(ev.clientX, ev.clientY, hitTest);
       };
       const up = () => {
-        window.removeEventListener('pointermove', move);
-        window.removeEventListener('pointerup', up);
-        window.removeEventListener('keydown', key);
+        detach();
         if (dragging) {
+          dragging = false;
           store.suppressClick = true;
-          setTimeout(() => {
+          if (clickTimerRef.current !== null) clearTimeout(clickTimerRef.current);
+          clickTimerRef.current = setTimeout(() => {
+            clickTimerRef.current = null;
             store.suppressClick = false;
           }, 0);
           store.end();
         }
       };
       const key = (ev: KeyboardEvent) => {
-        if (ev.code === 'Escape' && dragging) {
-          dragging = false;
-          store.cancel();
-        }
+        if (ev.code === 'Escape') cancel();
       };
+      cleanupRef.current = cancel;
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
+      window.addEventListener('pointercancel', cancel);
+      window.addEventListener('blur', cancel);
       window.addEventListener('keydown', key);
     },
   };

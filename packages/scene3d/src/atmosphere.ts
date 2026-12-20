@@ -115,8 +115,9 @@ export function createAtmosphere(
     const p = new THREE.Vector3();
     const c = new THREE.Color();
     const tones = [new THREE.Color('#ffffff'), new THREE.Color('#d8c890'), new THREE.Color('#b8d09a')];
+    const upAxis = new THREE.Vector3(0, 1, 0);
     decor.grass.forEach((g, i) => {
-      q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), g.tone * 12.3);
+      q.setFromAxisAngle(upAxis, g.tone * 12.3);
       s.set(g.s * 0.55, g.s * 0.5, g.s * 0.55);
       p.set(g.x, g.y, g.z);
       m.compose(p, q, s);
@@ -129,7 +130,7 @@ export function createAtmosphere(
     mesh.name = 'atmo:grass';
     mesh.computeBoundingSphere();
     group.add(mesh);
-    disposables.push(geo);
+    disposables.push(mesh, geo);
   }
 
   // Камешки и сколы на плитах: один инстанс-меш, тона известняка и кирпича.
@@ -159,7 +160,7 @@ export function createAtmosphere(
     mesh.name = 'atmo:pebbles';
     mesh.computeBoundingSphere();
     group.add(mesh);
-    disposables.push(geo);
+    disposables.push(mesh, geo);
   }
 
   // Пятна на плитах.
@@ -170,46 +171,48 @@ export function createAtmosphere(
   }
 
   // Пылинки в закатном свете над двором.
-  ps.emit(
-    {
-      layer: 'add',
-      rate: 9,
-      burst: 80,
-      life: [7, 12],
-      dir: new THREE.Vector3(0.4, 0.3, 0.2),
-      spread: 1.2,
-      speed: [0.05, 0.18],
-      radius: Math.max(bounds.w, bounds.d) * 0.45,
-      color0: '#ffe4b0',
-      color1: '#ffc880',
-      size: [0.045, 0.03],
-      alpha: 0.55,
-      duration: Number.POSITIVE_INFINITY,
-      swirl: 0.02,
-    },
-    new THREE.Vector3(bounds.w / 2, 2.6, bounds.d / 2),
-  );
-  // Редкие листья с плюща.
-  ps.emit(
-    {
-      layer: 'alpha',
-      rate: 1.4,
-      life: [5, 8],
-      dir: new THREE.Vector3(0.3, -1, 0.2),
-      spread: 0.6,
-      speed: [0.25, 0.5],
-      radius: Math.max(bounds.w, bounds.d) * 0.45,
-      shape: 'disk',
-      drag: 0.3,
-      color0: '#6d7a34',
-      color1: '#8a6a30',
-      size: [0.07, 0.06],
-      alpha: 0.9,
-      duration: Number.POSITIVE_INFINITY,
-      swirl: 0.05,
-    },
-    new THREE.Vector3(bounds.w / 2, 6, bounds.d / 2),
-  );
+  const ambientEmitters = [
+    ps.emit(
+      {
+        layer: 'add',
+        rate: 9,
+        burst: 80,
+        life: [7, 12],
+        dir: new THREE.Vector3(0.4, 0.3, 0.2),
+        spread: 1.2,
+        speed: [0.05, 0.18],
+        radius: Math.max(bounds.w, bounds.d) * 0.45,
+        color0: '#ffe4b0',
+        color1: '#ffc880',
+        size: [0.045, 0.03],
+        alpha: 0.55,
+        duration: Number.POSITIVE_INFINITY,
+        swirl: 0.02,
+      },
+      new THREE.Vector3(bounds.w / 2, 2.6, bounds.d / 2),
+    ),
+    // Редкие листья с плюща.
+    ps.emit(
+      {
+        layer: 'alpha',
+        rate: 1.4,
+        life: [5, 8],
+        dir: new THREE.Vector3(0.3, -1, 0.2),
+        spread: 0.6,
+        speed: [0.25, 0.5],
+        radius: Math.max(bounds.w, bounds.d) * 0.45,
+        shape: 'disk',
+        drag: 0.3,
+        color0: '#6d7a34',
+        color1: '#8a6a30',
+        size: [0.07, 0.06],
+        alpha: 0.9,
+        duration: Number.POSITIVE_INFINITY,
+        swirl: 0.05,
+      },
+      new THREE.Vector3(bounds.w / 2, 6, bounds.d / 2),
+    ),
+  ];
 
   // Огоньки декора: свечи (без света), костёр (со светом).
   const flames: FlameHandle[] = [];
@@ -230,7 +233,10 @@ export function createAtmosphere(
         ph = t;
         glow.intensity = 3.2 * (0.9 + 0.1 * Math.sin(ph * 7.3) * Math.sin(ph * 3.1 + 1));
       },
-      stop() {},
+      stop() {
+        glow.parent?.remove(glow);
+        glow.dispose();
+      },
     });
   }
   decor.flames.forEach((f, i) => {
@@ -308,7 +314,7 @@ export function createAtmosphere(
   birds.name = 'atmo:birds';
   group.add(birds);
   opts.onMesh?.('prop', birds);
-  disposables.push(birdGeo);
+  disposables.push(birds, birdGeo);
   const birdM = new THREE.Matrix4();
   const birdQ = new THREE.Quaternion();
   const birdS = new THREE.Vector3();
@@ -340,6 +346,7 @@ export function createAtmosphere(
       void dt;
     },
     dispose() {
+      for (const e of ambientEmitters) e.stop();
       for (const f of flames) f.stop();
       for (const d of disposables) d.dispose();
       void PALETTE;

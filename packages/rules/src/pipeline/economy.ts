@@ -14,10 +14,10 @@
 import { emit } from '../events/emit';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
-import { requireCreature, templateOf } from '../queries/creature';
+import { featuresOf, requireCreature, templateOf } from '../queries/creature';
 import { speedOf } from '../queries/speed';
 import type { ActionLimit, ContentBundle, FeatureDef, TriggerLimit } from '../types/content';
-import type { ActionId, EntityId, FeatureId, ReactionId, ResourceId } from '../types/core';
+import type { ActionId, EntityId, ReactionId, ResourceId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CombatState, Creature, GameState, GrantedAction } from '../types/state';
 
@@ -106,20 +106,7 @@ export function resetUsage(draft: GameState, pers: UsagePer[], entityIds?: reado
 
 // ─── Что есть у существа ─────────────────────────────────────────────────────
 
-/** Фичи существа: собственные + выданные уровнями классов/подклассов. */
-export function featuresOf(c: Creature, content: ContentBundle): FeatureId[] {
-  const out = new Set<FeatureId>(c.features);
-  for (const cl of c.classes) {
-    const lists = [content.classes[cl.classId]?.levels, cl.subclassId ? content.subclasses[cl.subclassId]?.levels : []];
-    for (const levels of lists) {
-      for (const lvl of levels ?? []) {
-        if (lvl.level > cl.level) continue;
-        for (const g of lvl.grants ?? []) if ('feature' in g) out.add(g.feature);
-      }
-    }
-  }
-  return [...out];
-}
+export { featuresOf };
 
 function featureDefs(c: Creature, content: ContentBundle): FeatureDef[] {
   return featuresOf(c, content)
@@ -137,15 +124,18 @@ function swaps(state: GameState, content: ContentBundle): Map<string, string> {
   return out;
 }
 
-/** Постоянные действия существа (без выданных на время): свои, фич, уровней классов, модификаторов `grant`. */
+/** Постоянные действия существа (без выданных на время): свои, фич, уровней классов/подклассов, модификаторов `grant`. */
 export function ownActions(state: GameState, c: Creature, content: ContentBundle): ActionId[] {
   const out = new Set<ActionId>(c.actions);
   for (const id of templateOf(c, content)?.actions ?? []) out.add(id);
   for (const f of featureDefs(c, content)) for (const a of f.grants?.actions ?? []) out.add(a);
   for (const cl of c.classes) {
-    for (const lvl of content.classes[cl.classId]?.levels ?? []) {
-      if (lvl.level > cl.level) continue;
-      for (const g of lvl.grants ?? []) if ('action' in g) out.add(g.action);
+    const lists = [content.classes[cl.classId]?.levels, cl.subclassId ? content.subclasses[cl.subclassId]?.levels : []];
+    for (const levels of lists) {
+      for (const lvl of levels ?? []) {
+        if (lvl.level > cl.level) continue;
+        for (const g of lvl.grants ?? []) if ('action' in g) out.add(g.action);
+      }
     }
   }
   for (const { mod } of collectModifiers(state, c.id, content)) {
@@ -180,8 +170,11 @@ export function actionSource(
     const inst = state.items[itemId];
     const def = inst ? content.items[inst.defId] : undefined;
     const carried = c.inventory.includes(itemId) || Object.values(c.equipment).includes(itemId);
-    if (def?.use && (swaps(state, content).get(def.use.action) ?? def.use.action) === action && carried)
-      return { via: 'item', itemId };
+    if (def?.use && carried) {
+      const swapMap = swaps(state, content);
+      const allowed = [def.use.action, ...(def.use.altActions ?? [])];
+      if (allowed.some((a) => (swapMap.get(a) ?? a) === action)) return { via: 'item', itemId };
+    }
   }
   if (content.actions[action]?.tags.includes('item')) return undefined;
   if (ownActions(state, c, content).includes(action)) return { via: 'own' };

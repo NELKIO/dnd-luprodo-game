@@ -8,7 +8,7 @@ import type { ActionDef, Effect } from '@luprodo/rules';
 import type { ActionExtension } from '../../src/pack';
 import { A, END_OF_MY_TURN, START_OF_MY_NEXT_TURN, WEAPON_DAMAGE } from './shared';
 
-const UNARMED_DAMAGE: Effect = { e: 'damage', amount: { sum: [1, { abilityMod: 'str' }] }, type: 'bludgeoning' };
+const UNARMED_DAMAGE: Effect = { e: 'damage', amount: { sum: [1, { abilityMod: 'attack' }] }, type: 'bludgeoning' };
 const GRAPPLE_SAVE = { kind: 'save', ability: 'str', orAbility: 'dex', dc: { formula: 'weaponMastery' } } as const;
 /** Цель захвата или толчка — не больше чем на размер крупнее действующего. */
 const AT_MOST_ONE_SIZE_LARGER = { p: 'size', who: 'target', cmp: '<=', size: 'large', relativeTo: 'self' } as const;
@@ -285,6 +285,15 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     resolution: { kind: 'auto' },
     outcomes: { always: [{ e: 'heal', amount: { sum: [{ dice: '2d4' }, 2] } }] },
   }),
+  // Бросок зелья лечения: дальность 9 м, сфера 1,5 м, лечит всех живых и без сознания (поднимает с 0 хитов).
+  A.action('throwPotion', {
+    icon: 'potion-of-healing',
+    tags: ['item'],
+    economy: 'action',
+    targeting: { type: 'area', shape: 'sphere', size: { ft: 5 }, origin: 'point', range: { ft: 30 } },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'heal', amount: { sum: [{ dice: '2d4' }, 2] } }] },
+  }),
 ];
 
 const healingPoints = (amount: number): Pick<ActionDef, 'costs' | 'outcomes'> => ({
@@ -440,6 +449,182 @@ export const classActions: ActionDef[] = [
     outcomes: {
       always: [{ e: 'heal', amount: { mul: [{ level: { class: 'cleric' } }, 5] }, upToPercentOfMax: 50 }],
     },
+  }),
+  // ─── Варвар ───
+  A.action('rage', {
+    icon: 'rage',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'rage', amount: 1 }],
+    requires: { p: 'armor', who: 'self', is: 'notHeavy' },
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('rage', { minutes: 1 })] },
+  }),
+  A.action('recklessAttack', {
+    icon: 'reckless',
+    tags: [],
+    economy: 'free',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('reckless', START_OF_MY_NEXT_TURN)] },
+    limits: { per: 'turn', count: 1 },
+  }),
+  // ─── Бард ───
+  A.action('bardicInspiration', {
+    icon: 'bardic-inspiration',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'bardicInspiration', amount: 1 }],
+    targeting: {
+      type: 'creature',
+      range: { ft: 60 },
+      filter: { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+    },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [{ e: 'applyStatus', to: 'target', status: 'bardicInspiration', duration: { minutes: 10 } }],
+    },
+  }),
+  // ─── Друид ───
+  A.action('wildShape', {
+    icon: 'wild-shape',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'wildShape', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        {
+          e: 'if',
+          cond: { p: 'hasFeature', who: 'self', feature: 'circleForms' },
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+          then: [{ e: 'tempHp', to: 'self', amount: { mul: [{ level: { class: 'druid' } }, 3] } }],
+          else: [{ e: 'tempHp', to: 'self', amount: { sum: [{ level: { class: 'druid' } }, 5] } }],
+        },
+        selfStatus('wildShape', { hours: 1 }),
+      ],
+    },
+  }),
+  A.action('beastClaw', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', amount: { sum: [{ dice: '1d8' }, { abilityMod: 'wis' }] }, type: 'slashing' },
+        {
+          e: 'if',
+          cond: { p: 'hasFeature', who: 'self', feature: 'circleForms' },
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+          then: [{ e: 'damage', amount: { dice: '1d4' }, type: 'radiant' }],
+        },
+      ],
+    },
+  }),
+  A.action('callLightningBolt', {
+    icon: 'lightning-bolt',
+    tags: ['harmful'],
+    economy: 'action',
+    targeting: { type: 'area', shape: 'sphere', origin: 'point', range: { ft: 120 }, size: { ft: 5 } },
+    resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
+    outcomes: { onSaveFail: [{ e: 'damage', type: 'lightning', amount: { dice: '3d10' } }], onSaveSuccess: 'half' },
+  }),
+  // ─── Монах ───
+  A.action('martialArtsStrike', {
+    icon: 'unarmed-strike',
+    tags: ['attack', 'harmful'],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'unarmed' },
+    outcomes: { onHit: [UNARMED_DAMAGE] },
+  }),
+  A.action('flurryOfBlows', {
+    icon: 'flurry-of-blows',
+    tags: ['attack', 'harmful'],
+    economy: 'bonus',
+    costs: [{ res: 'focus', amount: 1 }],
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        { e: 'attack', with: 'unarmed', target: 'target' },
+        { e: 'attack', with: 'unarmed', target: 'target' },
+      ],
+    },
+  }),
+  A.action('patientDefense', {
+    icon: 'dodge',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'focus', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('dodging', START_OF_MY_NEXT_TURN), selfStatus('disengaged', END_OF_MY_TURN)] },
+  }),
+  A.action('stepOfTheWind', {
+    icon: 'dash',
+    tags: ['movement'],
+    economy: 'bonus',
+    costs: [{ res: 'focus', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('dashing', END_OF_MY_TURN), selfStatus('disengaged', END_OF_MY_TURN)] },
+  }),
+  A.action('stunningStrike', {
+    icon: 'stunning-strike',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    costs: [{ res: 'focus', amount: 1 }],
+    limits: { per: 'turn', count: 1 },
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'unarmed' },
+    outcomes: {
+      onHit: [
+        UNARMED_DAMAGE,
+        {
+          e: 'save',
+          who: 'target',
+          ability: 'con',
+          dc: { formula: 'focus' },
+          onFail: [{ e: 'applyStatus', to: 'target', status: 'stunned', duration: START_OF_MY_NEXT_TURN }],
+          onSuccess: [{ e: 'applyStatus', to: 'target', status: 'sapped', duration: START_OF_MY_NEXT_TURN }],
+        },
+      ],
+    },
+  }),
+  // ─── Чародей ───
+  A.action('innateSorcery', {
+    icon: 'innate-sorcery',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'innateSorcery', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('innateSorcery', { minutes: 1 })] },
+  }),
+  A.action('quickenedSpell', {
+    icon: 'quickened-spell',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'sorceryPoints', amount: 2 }],
+    limits: { per: 'turn', count: 1 },
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'resource', who: 'self', res: 'action', delta: 1 }] },
+  }),
+  A.action('empoweredSpell', {
+    icon: 'empowered-spell',
+    tags: [],
+    economy: 'free',
+    costs: [{ res: 'sorceryPoints', amount: 1 }],
+    limits: { per: 'turn', count: 1 },
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('empoweredSpell', END_OF_MY_TURN)] },
   }),
 ];
 

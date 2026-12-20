@@ -26,6 +26,12 @@ const CLASS_PORTRAIT_DEFAULT: Record<string, string> = {
   rogue: 'ilvera-tess',
   cleric: 'tamir-vale',
   ranger: 'eugene-reincarnated',
+  barbarian: 'horven-dol',
+  bard: 'lissa-magpie',
+  druid: 'sienna-archmage',
+  monk: 'corvin-gast',
+  sorcerer: 'siren-infinite',
+  warlock: 'sienna-archmage',
 };
 
 const PORTRAIT_BY_CLASS_SPECIES: Record<string, Partial<Record<string, string>>> = {
@@ -77,6 +83,54 @@ const PORTRAIT_BY_CLASS_SPECIES: Record<string, Partial<Record<string, string>>>
     tiefling: 'ilvera-tess',
     gnome: 'pim-okar',
   },
+  barbarian: {
+    human: 'horven-dol',
+    elf: 'eugene-reincarnated',
+    dwarf: 'horven-dol',
+    halfling: 'corvin-gast',
+    tiefling: 'ilvera-tess',
+    gnome: 'pim-okar',
+  },
+  bard: {
+    human: 'lissa-magpie',
+    elf: 'lissa-magpie',
+    dwarf: 'tamir-vale',
+    halfling: 'pim-okar',
+    tiefling: 'amy-crimson',
+    gnome: 'pim-okar',
+  },
+  druid: {
+    human: 'eugene-reincarnated',
+    elf: 'sienna-archmage',
+    dwarf: 'horven-dol',
+    halfling: 'tamir-vale',
+    tiefling: 'sienna-archmage',
+    gnome: 'pim-okar',
+  },
+  monk: {
+    human: 'corvin-gast',
+    elf: 'eugene-reincarnated',
+    dwarf: 'corvin-gast',
+    halfling: 'tamir-vale',
+    tiefling: 'ilvera-tess',
+    gnome: 'pim-okar',
+  },
+  sorcerer: {
+    human: 'siren-infinite',
+    elf: 'sienna-archmage',
+    dwarf: 'horven-dol',
+    halfling: 'lissa-magpie',
+    tiefling: 'siren-infinite',
+    gnome: 'pim-okar',
+  },
+  warlock: {
+    human: 'sienna-archmage',
+    elf: 'sienna-archmage',
+    dwarf: 'corvin-gast',
+    halfling: 'lissa-magpie',
+    tiefling: 'ilvera-tess',
+    gnome: 'pim-okar',
+  },
 };
 
 /** Подбирает портрет под пару (класс, вид) из реальных рисованных ключей `PORTRAIT_IDS`. */
@@ -88,14 +142,18 @@ export function suggestedPortrait(classId: string, speciesId?: string): string {
   );
 }
 
-export function previewAppearance(draft: CharacterDraft, content: ContentBundle): CharacterDraft['appearance'] {
+export function previewAppearance(
+  draft: Pick<CharacterDraft, 'appearance' | 'speciesId' | 'classId'> & {
+    equipment: Pick<CharacterDraft['equipment'], 'body'>;
+  },
+  content: ContentBundle,
+): CharacterDraft['appearance'] {
   return {
     ...draft.appearance,
     speciesId: draft.speciesId,
-    // Unarmored half-casters use their martial rig, not the generic robe fallback.
     outfitStyle: inferOutfitStyle({
       bodyItemId: draft.equipment.body,
-      classId: draft.classId === 'paladin' ? 'fighter' : draft.classId === 'ranger' ? 'rogue' : draft.classId,
+      classId: draft.classId,
       content,
     }),
   };
@@ -119,8 +177,13 @@ export function catalogOf(content: ContentBundle): CreatorCatalog {
 
 const unique = <T>(list: readonly T[]) => [...new Set(list)];
 
-export function levelOptions(content: ContentBundle, d: Pick<CharacterDraft, 'classId' | 'level'>) {
-  return catalogOf(content).levelsByClass[d.classId]?.[d.level];
+export function levelOptions(content: ContentBundle, d: Pick<CharacterDraft, 'classId' | 'level' | 'subclassId'>) {
+  const cat = catalogOf(content);
+  if (d.subclassId && content.subclasses[d.subclassId]?.classId === d.classId) {
+    const subOpts = cat.levelsBySubclass[d.subclassId]?.[d.level];
+    if (subOpts) return subOpts;
+  }
+  return cat.levelsByClass[d.classId]?.[d.level];
 }
 
 /** Уникальный slug для нового персонажа ростера. */
@@ -333,7 +396,16 @@ export function setSubclass(content: ContentBundle, d: CharacterDraft, subclassI
   const sub = content.subclasses[subclassId];
   const cls = content.classes[d.classId];
   if (!sub || !cls || sub.classId !== d.classId || d.level < cls.subclassLevel) return d;
-  return { ...d, subclassId };
+  const next: CharacterDraft = { ...d, subclassId };
+  const opts = levelOptions(content, next);
+  if (!opts) return next;
+  return reconcileTraining(content, {
+    ...next,
+    skills: normalizeSkills(content, next, true),
+    weaponMasteries: d.weaponMasteries.filter((m) => opts.masteries.includes(m)).slice(0, opts.masteryLimit),
+    cantrips: d.cantrips.filter((c) => opts.cantrips.includes(c)).slice(0, opts.cantripLimit),
+    spells: d.spells.filter((s) => opts.spells.includes(s)).slice(0, opts.spellLimit),
+  });
 }
 
 // ——— Характеристики ———

@@ -1,28 +1,29 @@
 import type { GameSession } from '@luprodo/game';
-import type { Creature } from '@luprodo/rules';
 import type { Scene3D } from '@luprodo/scene3d';
 import { BlendFunction, Effect } from 'postprocessing';
 import * as THREE from 'three';
 
-// Packed linear RG8 values: R = faction priority, G = inspected/hovered.
+// Packed linear RG8 values: R = faction priority (0 for hovered/interactable props), G = inspected/hovered/targeted.
 // This effect reads a separate texture (not inputBuffer); keep the same attributes
 // as PaletteDitherEffect so EffectPass runs the two in declaration order.
 const ink = `
 uniform highp sampler2D uTeams;
 uniform float uPulse;
+uniform float uActive;
 vec2 teamCross(vec2 uv, vec2 d) {
   vec2 h = max(texture2D(uTeams, uv + vec2(d.x,0.)).rg, texture2D(uTeams, uv - vec2(d.x,0.)).rg);
   vec2 v = max(texture2D(uTeams, uv + vec2(0.,d.y)).rg, texture2D(uTeams, uv - vec2(0.,d.y)).rg);
   return max(h,v);
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
-  float self = texture2D(uTeams, uv).r;
-  vec2 nearTeam = teamCross(uv, texelSize);
   outputColor = inputColor;
-  if (nearTeam.r > self) {
+  if (uActive < .5) return;
+  vec2 self = texture2D(uTeams, uv).rg;
+  vec2 nearTeam = teamCross(uv, texelSize);
+  if (nearTeam.r > self.r) {
     vec3 dye = nearTeam.r > .8 ? vec3(1.,.105,.18) : nearTeam.r > .5 ? vec3(.075,.43,1.) : vec3(.97,.68,.23);
     outputColor = vec4(dye,1.);
-  } else if (self == 0. && teamCross(uv, texelSize * 2.).g > .5) {
+  } else if (self.r == 0. && self.g == 0. && teamCross(uv, texelSize * 2.).g > .5) {
     outputColor = vec4(mix(vec3(1.,.78,.32),vec3(1.),uPulse),1.);
   }
 }`;
@@ -31,6 +32,7 @@ const ids = { hostile: 1, party: 2 / 3, neutral: 1 / 3 };
 export interface TeamSource {
   session: GameSession;
   entity: Scene3D['entity'];
+  prop?: Scene3D['prop'];
 }
 
 /** Render the already posed meshes, never the map, shadow casters, auras or picking cylinders.
@@ -49,6 +51,10 @@ export class TeamInk extends Effect {
   private readonly dyes = new Map<number, THREE.MeshBasicMaterial>();
   private readonly clear = new THREE.Color();
   private readonly pulse = new THREE.Uniform(0);
+  private readonly active = new THREE.Uniform(0);
+  private readonly targetedEntities = new Set<string>();
+  private readonly highlightedProps = new Set<string>();
+  private maskDirty = false;
   private elapsed = 0;
   private ping: string | undefined;
   private until = 0;
@@ -62,6 +68,7 @@ export class TeamInk extends Effect {
     this.inputColorSpace = THREE.SRGBColorSpace;
     this.uniforms.set('uTeams', new THREE.Uniform(this.mask.texture));
     this.uniforms.set('uPulse', this.pulse);
+    this.uniforms.set('uActive', this.active);
     this.batch.matrixWorldAutoUpdate = false;
     this.unsubscribe = source.session.input.onIntent((i) => {
       if (i.t === 'focus') {
@@ -74,10 +81,13 @@ export class TeamInk extends Effect {
     this.cam = camera;
   }
   override setSize(w: number, h: number) {
-    this.mask.setSize(w, h);
+    const rw = Math.max(1, Math.floor(w));
+    const rh = Math.max(1, Math.floor(h));
+    if (this.mask.width !== rw || this.mask.height !== rh) {
+      this.mask.setSize(rw, rh);
+    }
   }
-  private dye(faction: Creature['faction'], focus: boolean) {
-    const r = ids[faction];
+  private dye(r: number, focus: boolean) {
     const key = r + (focus ? 2 : 0);
     let mat = this.dyes.get(key);
     if (!mat) {
@@ -86,26 +96,48 @@ export class TeamInk extends Effect {
     }
     return mat;
   }
-  override update(renderer: THREE.WebGLRenderer, _input: THREE.WebGLRenderTarget, dt = 0) {
+  override update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget, dt = 0) {
     this.elapsed += dt;
     this.pulse.value = 0.5 + 0.5 * Math.sin(this.elapsed * 5);
-    const { session, entity } = this.source;
+    // Keep mask strictly at internal render resolution (e.g. 450p), never Retina full-res.
+    if (inputBuffer && inputBuffer.width > 0 && inputBuffer.height > 0) {
+      if (this.mask.width !== inputBuffer.width || this.mask.height !== inputBuffer.height) {
+        this.mask.setSize(inputBuffer.width, inputBuffer.height);
+      }
+    }
+    const { session, entity, prop } = this.source;
     const input = session.input.snapshot();
     const entities = session.getState().entities;
+    const list = this.batch.children;
+
+    this.targetedEntities.clear();
+    this.highlightedProps.clear();
+    const highlights = input.overlay?.highlights;
+    if (highlights) {
+      for (let i = 0; i < highlights.length; i++) {
+        const h = highlights[i];
+        if (!h) continue;
+        if (h.entity && h.kind === 'target') this.targetedEntities.add(h.entity);
+        if (h.prop && (h.kind === 'interactable' || h.kind === 'target')) this.highlightedProps.add(h.prop);
+      }
+    }
+    if (input.hover?.prop) this.highlightedProps.add(input.hover.prop);
+
     const oldTarget = renderer.getRenderTarget();
     renderer.getClearColor(this.clear);
     const alpha = renderer.getClearAlpha();
     const auto = renderer.autoClear;
-    const list = this.batch.children;
     try {
       for (const id in entities) {
         const c = entities[id];
         const view = entity(id);
         if (!c || !view?.root.visible || view.animator.baseState === 'dead') continue;
-        const mat = this.dye(
-          c.faction,
-          id === input.inspected || id === input.hover?.entity || (this.elapsed < this.until && id === this.ping),
-        );
+        const focus =
+          id === input.inspected ||
+          id === input.hover?.entity ||
+          this.targetedEntities.has(id) ||
+          (this.elapsed < this.until && id === this.ping);
+        const mat = this.dye(ids[c.faction], focus);
         for (const m of view.meshes) {
           // Borrow world matrices from RenderPass without reparenting the skeleton.
           this.saved.push(m.material);
@@ -113,11 +145,37 @@ export class TeamInk extends Effect {
           list.push(m);
         }
       }
+      if (prop && this.highlightedProps.size > 0) {
+        const propMat = this.dye(0, true);
+        for (const propId of this.highlightedProps) {
+          const pv = prop(propId);
+          if (!pv?.root.visible) continue;
+          for (const m of pv.meshes) {
+            if (!m.visible) continue;
+            this.saved.push(m.material);
+            m.material = propMat;
+            list.push(m);
+          }
+        }
+      }
+      if (!list.length) {
+        this.active.value = 0;
+        if (this.maskDirty) {
+          renderer.autoClear = false;
+          renderer.setRenderTarget(this.mask);
+          renderer.setClearColor(0, 0);
+          renderer.clear();
+          this.maskDirty = false;
+        }
+        return;
+      }
+      this.active.value = 1;
+      this.maskDirty = true;
       renderer.autoClear = false;
       renderer.setRenderTarget(this.mask);
       renderer.setClearColor(0, 0);
       renderer.clear();
-      if (list.length) renderer.render(this.batch, this.cam);
+      renderer.render(this.batch, this.cam);
     } finally {
       while (list.length) (list.pop() as THREE.Mesh).material = this.saved.pop() as THREE.Mesh['material'];
       renderer.setClearColor(this.clear, alpha);

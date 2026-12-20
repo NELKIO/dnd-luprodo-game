@@ -1,3 +1,4 @@
+import { ENCOUNTER_PRESETS } from '@luprodo/content';
 import {
   type ContentBundle,
   DEFAULT_HOUSE_RULES,
@@ -101,19 +102,15 @@ export function listAvailableEnemies(bundle: ContentBundle) {
     });
 }
 // Presets are compositions over the live registry; never synthesize missing templates.
-const encounters: Record<string, string[]> = {
-  skirmish: ['bandit', 'bandit', 'scout'],
-  goblinAmbush: ['goblin', 'goblin', 'goblinArcher'],
-  wolfPack: ['wolf', 'wolf', 'direWolf'],
-  arcaneDuel: ['battleMage'],
-  mixedSquad: ['banditBruiser', 'skeletonArcher', 'assassin', 'skeleton'],
-  bossFight: ['banditCaptain', 'banditBruiser', 'battleMage'],
-};
 export function listEncounterPresets(content: ContentBundle) {
   const available = new Set(listAvailableEnemies(content).map((t) => t.id));
-  return Object.entries(encounters)
-    .map(([id, ids]) => ({ id, templateIds: ids.filter((i) => available.has(i)) }))
-    .filter((p) => p.templateIds.length);
+  return ENCOUNTER_PRESETS.map((p) => ({
+    id: p.id,
+    nameKey: p.nameKey,
+    recommendedLevel: p.recommendedLevel,
+    tier: p.tier,
+    templateIds: p.templateIds.filter((i) => available.has(i)),
+  })).filter((p) => p.templateIds.length);
 }
 
 const validId = (id: unknown): id is string =>

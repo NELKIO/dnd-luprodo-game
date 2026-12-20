@@ -231,6 +231,241 @@ export const features: FeatureDef[] = [
       { m: 'sense', sense: 'darkvision', range: { ft: 60 } },
     ],
   }),
+  // ─── Варвар ───
+  A.feature('rage', {
+    origin: 'class',
+    grants: {
+      actions: ['rage'],
+      resources: [{ res: 'rage', max: { table: 'rageUses', by: { classLevel: 'barbarian' } } }],
+    },
+  }),
+  A.feature('unarmoredDefenseBarbarian', {
+    origin: 'class',
+    modifiers: [
+      { m: 'ac', formula: { base: 10, abilities: ['dex', 'con'] }, when: { p: 'armor', who: 'self', is: 'none' } },
+    ],
+  }),
+  A.feature('dangerSense', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'rollMode',
+        on: { roll: 'save', ability: 'dex' },
+        mode: 'advantage',
+        when: { not: { p: 'hasCondition', who: 'self', condition: 'incapacitated' } },
+      },
+    ],
+  }),
+  A.feature('recklessAttack', {
+    origin: 'class',
+    grants: { actions: ['recklessAttack'] },
+  }),
+  A.feature('fastMovement', {
+    origin: 'class',
+    modifiers: [{ m: 'speed', add: { ft: 10 }, when: { p: 'armor', who: 'self', is: 'notHeavy' } }],
+  }),
+  A.feature('frenzy', {
+    origin: 'subclass',
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: {
+          all: [
+            { p: 'hasStatus', who: 'self', status: 'rage' },
+            { p: 'hasStatus', who: 'self', status: 'reckless' },
+            { p: 'isOwnTurn', who: 'self' },
+            { p: 'attack', kind: 'melee', via: 'weapon' },
+          ],
+        },
+        do: [{ e: 'damage', to: 'target', amount: { dice: '2d6' }, type: 'weapon' }],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  // ─── Бард ───
+  A.feature('bardicInspiration', {
+    origin: 'class',
+    grants: {
+      actions: ['bardicInspiration'],
+      resources: [{ res: 'bardicInspiration', max: { max: [1, { abilityMod: 'cha' }] } }],
+    },
+  }),
+  A.feature('jackOfAllTrades', { origin: 'class' }),
+  A.feature('fontOfInspiration', { origin: 'class' }),
+  A.feature('cuttingWords', { origin: 'subclass', grants: { reactions: ['cuttingWords'] } }),
+  A.feature('bonusProficienciesLore', {
+    origin: 'subclass',
+    modifiers: [{ m: 'proficiency', in: ['arcana', 'history', 'insight'] }],
+  }),
+  // ─── Друид ───
+  A.feature('druidic', { origin: 'class' }),
+  A.feature('wildShape', {
+    origin: 'class',
+    grants: {
+      actions: ['wildShape'],
+      resources: [{ res: 'wildShape', max: { table: 'wildShapeUses', by: { classLevel: 'druid' } } }],
+    },
+  }),
+  A.feature('circleForms', {
+    origin: 'subclass',
+    modifiers: [
+      {
+        m: 'ac',
+        formula: { base: 13, abilities: ['wis'] },
+        when: { p: 'hasStatus', who: 'self', status: 'wildShape' },
+      },
+    ],
+  }),
+  // ─── Монах ───
+  A.feature('martialArts', {
+    origin: 'class',
+    grants: { actions: ['martialArtsStrike'] },
+  }),
+  A.feature('unarmoredDefenseMonk', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'ac',
+        formula: { base: 10, abilities: ['dex', 'wis'] },
+        when: {
+          all: [
+            { p: 'armor', who: 'self', is: 'none' },
+            { p: 'wielding', who: 'self', shield: false },
+          ],
+        },
+      },
+    ],
+  }),
+  A.feature('unarmoredMovement', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'speed',
+        add: { ft: 10 },
+        when: {
+          all: [
+            { p: 'armor', who: 'self', is: 'none' },
+            { p: 'wielding', who: 'self', shield: false },
+          ],
+        },
+      },
+    ],
+  }),
+  A.feature('monksFocus', {
+    origin: 'class',
+    grants: {
+      actions: ['flurryOfBlows', 'patientDefense', 'stepOfTheWind'],
+      resources: [{ res: 'focus', max: { level: { class: 'monk' } } }],
+    },
+  }),
+  A.feature('deflectAttacks', {
+    origin: 'class',
+    grants: { reactions: ['deflectAttacks'] },
+  }),
+  A.feature('stunningStrike', {
+    origin: 'class',
+    grants: { actions: ['stunningStrike'] },
+  }),
+  A.feature('openHandTechnique', {
+    origin: 'subclass',
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: { p: 'attack', via: 'unarmed' },
+        do: [
+          {
+            e: 'save',
+            who: 'target',
+            ability: 'dex',
+            dc: { formula: 'focus' },
+            onFail: [{ e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' }],
+          },
+        ],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  // ─── Чародей ───
+  A.feature('innateSorcery', {
+    origin: 'class',
+    grants: {
+      actions: ['innateSorcery'],
+      resources: [{ res: 'innateSorcery', max: 2 }],
+    },
+  }),
+  A.feature('fontOfMagic', {
+    origin: 'class',
+    grants: {
+      resources: [{ res: 'sorceryPoints', max: { level: { class: 'sorcerer' } } }],
+    },
+  }),
+  A.feature('metamagic', {
+    origin: 'class',
+    grants: { actions: ['quickenedSpell', 'empoweredSpell'] },
+  }),
+  A.feature('draconicResilience', {
+    origin: 'subclass',
+    modifiers: [
+      { m: 'hpMax', add: { level: { class: 'sorcerer' } } },
+      { m: 'ac', formula: { base: 10, abilities: ['dex', 'cha'] }, when: { p: 'armor', who: 'self', is: 'none' } },
+    ],
+  }),
+  // ─── Колдун ───
+  A.feature('pactMagic', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: {},
+        type: 'necrotic',
+        value: { dice: '1d6' },
+        when: { p: 'hasStatus', who: 'target', status: 'hex', from: 'self' },
+      },
+    ],
+  }),
+  A.feature('eldritchInvocations', { origin: 'class' }),
+  A.feature('agonizingBlast', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: { attack: 'spell' },
+        type: 'force',
+        value: { max: [1, { abilityMod: 'cha' }] },
+        when: { p: 'action', id: 'eldritchBlast' },
+      },
+    ],
+  }),
+  A.feature('repellingBlast', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: { p: 'action', id: 'eldritchBlast' },
+        do: [{ e: 'move', who: 'target', kind: 'push', d: { ft: 10 }, from: 'self' }],
+      },
+    ],
+  }),
+  A.feature('darkOnesBlessing', {
+    origin: 'subclass',
+    triggers: [
+      {
+        on: 'reducedToZero',
+        as: 'actor',
+        if: { p: 'relation', a: 'self', b: 'target', is: 'enemy' },
+        do: [
+          {
+            e: 'tempHp',
+            to: 'self',
+            amount: { sum: [{ max: [1, { abilityMod: 'cha' }] }, { level: { class: 'warlock' } }] },
+          },
+        ],
+      },
+    ],
+  }),
 ];
 
 export const reactions: ReactionDef[] = [
@@ -320,6 +555,7 @@ export const reactions: ReactionDef[] = [
     do: [{ e: 'adjustRoll', add: -2 }],
   }),
   A.reaction('hellishRebuke', {
+    minSlotLevel: 1,
     window: 'afterDamage',
     scope: 'self',
     if: {
@@ -340,8 +576,58 @@ export const reactions: ReactionDef[] = [
         who: 'attacker',
         ability: 'dex',
         dc: { spellSave: 'self' },
-        onFail: [{ e: 'damage', to: 'attacker', amount: { dice: '2d10' }, type: 'fire' }],
-        onSuccess: [{ e: 'damage', to: 'attacker', amount: { half: { dice: '2d10' } }, type: 'fire' }],
+        onFail: [
+          {
+            e: 'damage',
+            to: 'attacker',
+            amount: { table: 'hellishRebukeDice', by: 'slotLevel' },
+            type: 'fire',
+          },
+        ],
+        onSuccess: [
+          {
+            e: 'damage',
+            to: 'attacker',
+            amount: { half: { table: 'hellishRebukeDice', by: 'slotLevel' } },
+            type: 'fire',
+          },
+        ],
+      },
+    ],
+  }),
+  A.reaction('cuttingWords', {
+    icon: 'bardic-inspiration',
+    window: 'afterRoll',
+    scope: { observerWithin: { ft: 60 }, canSee: true },
+    if: {
+      all: [{ p: 'relation', a: 'self', b: 'attacker', is: 'enemy' }, { p: 'attack' }, { p: 'outcome', is: 'hit' }],
+    },
+    cost: [
+      { res: 'reaction', amount: 1 },
+      { res: 'bardicInspiration', amount: 1 },
+    ],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [{ e: 'adjustRoll', add: { mul: [{ resourceDie: 'bardicInspiration' }, -1] } }],
+  }),
+  A.reaction('deflectAttacks', {
+    icon: 'dodge',
+    window: 'beforeDamage',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'relation', a: 'self', b: 'target', is: 'self' },
+        { p: 'attack' },
+        { p: 'damageType', in: ['bludgeoning', 'piercing', 'slashing'] },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'ask',
+    do: [
+      {
+        e: 'modifyWindow',
+        op: 'reduceDamage',
+        amount: { sum: [{ dice: '1d10' }, { abilityMod: 'dex' }, { level: { class: 'monk' } }] },
       },
     ],
   }),
@@ -368,6 +654,33 @@ export const resources: ResourceDef[] = [
   A.resource('arcaneRecovery', { max: 1, recharge: 'longRest', ui: { panel: false } }),
   A.resource('heroicInspiration', { max: 1, recharge: 'longRest', ui: { panel: true } }),
   A.resource('hellishRebuke', { max: 1, recharge: 'longRest', ui: { panel: false } }),
+  A.resource('rage', {
+    max: { table: 'rageUses', by: { classLevel: 'barbarian' } },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
+  A.resource('bardicInspiration', {
+    max: { max: [1, { abilityMod: 'cha' }] },
+    recharge: 'longRest',
+    die: { table: 'bardicInspirationDie' },
+    ui: { panel: true },
+  }),
+  A.resource('wildShape', {
+    max: { table: 'wildShapeUses', by: { classLevel: 'druid' } },
+    recharge: 'shortRest',
+    ui: { panel: true },
+  }),
+  A.resource('focus', {
+    max: { level: { class: 'monk' } },
+    recharge: 'shortRest',
+    ui: { panel: true },
+  }),
+  A.resource('innateSorcery', { max: 2, recharge: 'longRest', ui: { panel: true } }),
+  A.resource('sorceryPoints', {
+    max: { level: { class: 'sorcerer' } },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
 ];
 
 export const conditionDefs: WithProvenance<ConditionDef>[] = [
@@ -475,6 +788,56 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
     { at: 7, value: '2d8' },
     { at: 13, value: '3d8' },
     { at: 18, value: '4d8' },
+  ]),
+  A.table('rageUses', [
+    { at: 1, value: 2 },
+    { at: 3, value: 3 },
+    { at: 6, value: 4 },
+    { at: 12, value: 5 },
+    { at: 17, value: 6 },
+  ]),
+  A.table('rageDamage', [
+    { at: 1, value: 2 },
+    { at: 9, value: 3 },
+    { at: 16, value: 4 },
+  ]),
+  A.table('weaponMasteryBarbarian', [
+    { at: 1, value: 2 },
+    { at: 4, value: 3 },
+    { at: 10, value: 4 },
+  ]),
+  A.table('bardicInspirationDie', [
+    { at: 1, value: '1d6' },
+    { at: 5, value: '1d8' },
+    { at: 10, value: '1d10' },
+    { at: 15, value: '1d12' },
+  ]),
+  A.table('wildShapeUses', [
+    { at: 1, value: 0 },
+    { at: 2, value: 2 },
+    { at: 6, value: 3 },
+    { at: 17, value: 4 },
+  ]),
+  A.table('hellishRebukeDice', [
+    { at: 0, value: '2d10' },
+    { at: 2, value: '3d10' },
+    { at: 3, value: '4d10' },
+    { at: 4, value: '5d10' },
+    { at: 5, value: '6d10' },
+  ]),
+  A.table('pactSlots1', [
+    { at: 1, value: 1 },
+    { at: 2, value: 2 },
+    { at: 3, value: 0 },
+  ]),
+  A.table('pactSlots2', [
+    { at: 1, value: 0 },
+    { at: 3, value: 2 },
+    { at: 5, value: 0 },
+  ]),
+  A.table('pactSlots3', [
+    { at: 1, value: 0 },
+    { at: 5, value: 2 },
   ]),
   // Тождественная таблица: `{ table: 'slotLevel', by: 'slotLevel' }` — круг ячейки как число.
   A.table(

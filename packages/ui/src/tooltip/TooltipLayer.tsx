@@ -118,19 +118,51 @@ export function TooltipCard(props: { vm: TooltipVM; pinned?: boolean; onClose?: 
   );
 }
 
-/** Положение карточки: над/под якорем по центру (HUD), справа от слова (вложенные); не за краем экрана. */
-function place(anchor: Anchor, size: { w: number; h: number }, view: { w: number; h: number }, nested: boolean) {
-  const pad = 8;
+export const TIP_PAD = 8;
+export const TIP_GAP = 14;
+
+/**
+ * Положение карточки: над/под якорем по центру (HUD), справа от слова (вложенные); не за краем экрана.
+ * Если у якоря есть выдвижной ящик (`anchor.drawer`), карточка ставится строго выше ящика с зазором `TIP_GAP`,
+ * а при нехватке высоты — сбоку от него, чтобы никогда не перекрывать кнопки кругов/вариантов.
+ */
+export function placeTooltip(
+  anchor: Anchor,
+  size: { w: number; h: number },
+  view: { w: number; h: number },
+  nested: boolean,
+): { x: number; y: number } {
+  const pad = TIP_PAD;
   let x: number;
   let y: number;
   if (nested) {
     x = anchor.x + anchor.w + 10;
     if (x + size.w > view.w - pad) x = anchor.x - size.w - 10;
     y = anchor.y - 12;
+  } else if (anchor.drawer) {
+    const avoid = anchor.drawer;
+    const aboveY = avoid.y - size.h - TIP_GAP;
+    x = anchor.x + anchor.w / 2 - size.w / 2;
+    if (aboveY >= pad) {
+      y = aboveY;
+    } else {
+      const rightX = avoid.x + avoid.w + TIP_GAP;
+      const leftX = avoid.x - size.w - TIP_GAP;
+      const fitsRight = rightX + size.w <= view.w - pad;
+      const fitsLeft = leftX >= pad;
+      if (fitsRight || fitsLeft) {
+        const rightSpace = view.w - (avoid.x + avoid.w) - TIP_GAP - pad;
+        const leftSpace = avoid.x - TIP_GAP - pad;
+        x = fitsRight && (!fitsLeft || rightSpace >= leftSpace) ? rightX : leftX;
+        y = avoid.y + avoid.h - size.h;
+      } else {
+        y = aboveY;
+      }
+    }
   } else {
     x = anchor.x + anchor.w / 2 - size.w / 2;
     const above = anchor.y + anchor.h / 2 > view.h / 2;
-    y = above ? anchor.y - size.h - 14 : anchor.y + anchor.h + 10;
+    y = above ? anchor.y - size.h - TIP_GAP : anchor.y + anchor.h + 10;
     if (above && y < pad) y = anchor.y + anchor.h + 10;
   }
   x = Math.max(pad, Math.min(view.w - size.w - pad, x));
@@ -156,14 +188,24 @@ function TipBox(props: {
     const layer = props.layerRef.current;
     if (!el || !layer) return;
     const lr = layer.getBoundingClientRect();
-    const a = {
+    const a: Anchor = {
       x: (anchor.x - lr.left) / scale,
       y: (anchor.y - lr.top) / scale,
       w: anchor.w / scale,
       h: anchor.h / scale,
+      ...(anchor.drawer
+        ? {
+            drawer: {
+              x: (anchor.drawer.x - lr.left) / scale,
+              y: (anchor.drawer.y - lr.top) / scale,
+              w: anchor.drawer.w / scale,
+              h: anchor.drawer.h / scale,
+            },
+          }
+        : {}),
     };
     const view = { w: lr.width / scale, h: lr.height / scale };
-    setPos(place(a, { w: el.offsetWidth, h: el.offsetHeight }, view, props.level > 0));
+    setPos(placeTooltip(a, { w: el.offsetWidth, h: el.offsetHeight }, view, props.level > 0));
   }, [anchor, scale, props.entry.id, !!vm]);
   if (!vm) return null;
   return (

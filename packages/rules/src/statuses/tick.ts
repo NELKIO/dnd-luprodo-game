@@ -50,16 +50,21 @@ function expireDurations(draft: GameState, at: TickAt, content: ContentBundle, o
 
 function ownTurnBoundary(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
   const owner = draft.entities[at.actor];
-  if (!owner) return;
+  const dead = () => draft.entities[at.actor]?.life.state === 'dead';
+  if (!owner || dead()) return;
   for (const inst of [...owner.statuses]) {
+    if (dead()) return;
     if (!owner.statuses.includes(inst)) continue;
     const def = content.statuses[inst.statusId];
     if (def) runStatusTriggers(draft, at.actor, inst, def, at.phase, content, out);
   }
+  if (dead()) return;
   endStatusesOnEvent(draft, at.actor, at.phase, {}, content, out);
+  if (dead()) return;
 
   const when = at.phase === 'turnStart' ? 'startOfTurn' : 'endOfTurn';
   for (const inst of [...owner.statuses]) {
+    if (dead()) return;
     if (!owner.statuses.includes(inst)) continue;
     const def = content.statuses[inst.statusId];
     for (const end of def?.endsOn ?? []) {
@@ -72,6 +77,7 @@ function ownTurnBoundary(draft: GameState, at: TickAt, content: ContentBundle, o
         content,
       );
       emit(draft, out, { t: 'roll', roll });
+      endStatusesOnEvent(draft, at.actor, 'saveRolled', { as: 'actor' }, content, out);
       if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
         removeStatusInstance(draft, at.actor, inst.id, content, out);
         break;

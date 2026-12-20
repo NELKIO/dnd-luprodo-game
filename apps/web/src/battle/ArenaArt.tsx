@@ -5,7 +5,8 @@ export function ArenaArt({ id }: { id: string }) {
   const sky = useId();
   const road = id === 'provincialRoad',
     throne = id === 'throneHall',
-    academy = id === 'academyHall';
+    academy = id === 'academyHall',
+    bridge = id === 'astralBridge';
   return (
     <svg className="bl-art" viewBox="0 0 320 112" preserveAspectRatio="xMidYMid slice" aria-hidden>
       <defs>
@@ -17,7 +18,19 @@ export function ArenaArt({ id }: { id: string }) {
       <rect width="320" height="112" fill={`url(#${sky})`} />
       <circle cx={road ? 222 : 160} cy="32" r="23" fill="#fff2bd" />
       <path fill="#86432b" opacity=".55" d="M0 29L70 60 126 36 182 59 280 26 320 56V112H0Z" />
-      {road ? (
+      {bridge ? (
+        <>
+          <path fill="#382548" opacity=".8" d="M0 44L48 64V112H0ZM320 44L272 64V112H320Z" />
+          <path d="M0 64H320V76H268A32 32 0 0 0 204 76H192A32 32 0 0 0 128 76H116A32 32 0 0 0 52 76H0Z" />
+          <path d="M126 64V48L160 30L194 48V64H180V53L160 42L140 53V64Z" />
+          <path
+            fill="#9de0ff"
+            opacity=".85"
+            d="M62 24L68 38L62 46L56 38ZM258 22L264 36L258 44L252 36ZM160 12L166 23L160 30L154 23Z"
+          />
+          <circle cx="160" cy="54" r="5" fill="#ffd97a" />
+        </>
+      ) : road ? (
         <>
           <path fill="#542d1a" d="M0 42Q98 56 160 65Q236 48 320 41V112H0Z" />
           <path fill="#eebe75" d="M60 112Q277 74 157 64Q315 72 169 112Z" />

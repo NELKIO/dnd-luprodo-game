@@ -6,7 +6,22 @@ import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import type { Emitter, EmitterSpec, ParticleSystem } from './particles';
 
-export type ProjectileKind = 'fireBolt' | 'arrow' | 'bolt' | 'force' | 'frost' | 'radiant' | 'generic';
+export type ProjectileKind =
+  | 'fireBolt'
+  | 'arrow'
+  | 'bolt'
+  | 'javelin'
+  | 'dagger'
+  | 'force'
+  | 'frost'
+  | 'radiant'
+  | 'eldritch'
+  | 'lightning'
+  | 'acid'
+  | 'poison'
+  | 'psychic'
+  | 'potion'
+  | 'generic';
 
 interface Flight {
   obj: THREE.Object3D;
@@ -18,6 +33,7 @@ interface Flight {
   trail: Emitter | null;
   resolve: () => void;
   spin: boolean;
+  tumble: boolean;
   glow: Emitter | null;
   light: THREE.PointLight | null;
 }
@@ -34,6 +50,12 @@ const LIGHT_OF: Partial<Record<ProjectileKind, string>> = {
   force: '#b48cff',
   frost: '#8fd8ff',
   radiant: '#ffd770',
+  eldritch: '#c654ff',
+  lightning: '#5eeeff',
+  acid: '#a8f038',
+  poison: '#82d63c',
+  psychic: '#e878ff',
+  potion: '#ff5c72',
 };
 
 /** Мягкое гало вокруг ядра снаряда: короткоживущие крупные частицы. */
@@ -109,6 +131,91 @@ const TRAILS: Partial<Record<ProjectileKind, EmitterSpec>> = {
     alpha: 0.9,
     duration: Number.POSITIVE_INFINITY,
   },
+  eldritch: {
+    layer: 'add',
+    rate: 175,
+    life: [0.18, 0.36],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.5,
+    speed: [0.1, 0.55],
+    radius: 0.06,
+    color0: '#f5b8ff',
+    color1: '#5a1ec8',
+    size: [0.28, 0.05],
+    alpha: 0.95,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  lightning: {
+    layer: 'add',
+    rate: 170,
+    life: [0.14, 0.3],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.5,
+    speed: [0.2, 0.8],
+    radius: 0.05,
+    color0: '#ebffff',
+    color1: '#1eb8ff',
+    size: [0.22, 0.04],
+    alpha: 0.95,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  acid: {
+    layer: 'add',
+    rate: 140,
+    life: [0.2, 0.45],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.3,
+    speed: [0.1, 0.4],
+    radius: 0.05,
+    color0: '#dbff66',
+    color1: '#3a8c14',
+    size: [0.24, 0.05],
+    alpha: 0.9,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  poison: {
+    layer: 'alpha',
+    rate: 110,
+    life: [0.25, 0.5],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.4,
+    speed: [0.1, 0.35],
+    radius: 0.06,
+    color0: '#b6eb54',
+    color1: '#2f5e16',
+    size: [0.24, 0.4],
+    alpha: 0.65,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  psychic: {
+    layer: 'add',
+    rate: 130,
+    life: [0.18, 0.4],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.4,
+    speed: [0.08, 0.35],
+    radius: 0.05,
+    color0: '#ffb8ff',
+    color1: '#7d20b8',
+    size: [0.24, 0.04],
+    alpha: 0.9,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  potion: {
+    layer: 'add',
+    rate: 135,
+    life: [0.22, 0.46],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.2,
+    speed: [0.15, 0.55],
+    radius: 0.06,
+    gravity: 2.2,
+    color0: '#ff6482',
+    color1: '#ffe078',
+    size: [0.18, 0.04],
+    alpha: 0.95,
+    duration: Number.POSITIVE_INFINITY,
+  },
 };
 
 /** Материалы снарядов — из фабрики сцены (вид `vfx`, хук скина), каждый меш — через `onMesh`. */
@@ -123,6 +230,11 @@ const CORE_GLOW: Partial<Record<ProjectileKind, [string, number]>> = {
   force: ['#e6d4ff', 2.5],
   frost: ['#eaffff', 2.5],
   radiant: ['#fff4c0', 3],
+  eldritch: ['#e078ff', 2.8],
+  lightning: ['#9ef8ff', 3],
+  acid: ['#ccff54', 2.3],
+  poison: ['#9ce84a', 1.8],
+  psychic: ['#ff96f5', 2.5],
 };
 
 export interface ProjectileSystem {
@@ -143,6 +255,15 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
   headGeo.rotateX(Math.PI / 2);
   headGeo.translate(0, 0, 0.42);
   const coreGeo = new THREE.SphereGeometry(0.15, 12, 8);
+  // Геометрия склянки зелья лечения (бросок по дуге).
+  const flaskBulbGeo = new THREE.SphereGeometry(0.115, 10, 8);
+  const flaskNeckGeo = new THREE.CylinderGeometry(0.04, 0.052, 0.085, 8);
+  flaskNeckGeo.translate(0, 0.125, 0);
+  const flaskRingGeo = new THREE.TorusGeometry(0.052, 0.014, 5, 10);
+  flaskRingGeo.rotateX(Math.PI / 2);
+  flaskRingGeo.translate(0, 0.105, 0);
+  const flaskCorkGeo = new THREE.CylinderGeometry(0.042, 0.036, 0.055, 8);
+  flaskCorkGeo.translate(0, 0.18, 0);
   /** Свои материалы (без фабрики) — освобождаются здесь; из фабрики — фабрикой. */
   const ownMats: THREE.Material[] = [];
   const matCache = new Map<string, THREE.Material>();
@@ -180,6 +301,31 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       { kind: 'vfx', color: '#000000', emissive: c, emissiveIntensity: k, roughness: 1 },
     );
   };
+  const flaskRuby = () =>
+    material(
+      'potion.ruby',
+      () => new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff3e5e').multiplyScalar(1.9), toneMapped: false }),
+      { kind: 'vfx', color: '#8a1228', emissive: '#ff3858', emissiveIntensity: 2.1, roughness: 0.2 },
+    );
+  const flaskGold = () =>
+    material(
+      'potion.gold',
+      () => new THREE.MeshStandardMaterial({ color: '#f2c864', roughness: 0.3, metalness: 0.8 }),
+      {
+        kind: 'vfx',
+        color: '#f2c864',
+        emissive: '#e6a832',
+        emissiveIntensity: 0.6,
+        roughness: 0.3,
+        metalness: 0.8,
+      },
+    );
+  const flaskCork = () =>
+    material('potion.cork', () => new THREE.MeshStandardMaterial({ color: '#b88552', roughness: 0.85 }), {
+      kind: 'vfx',
+      color: '#b88552',
+      roughness: 0.85,
+    });
   const mesh = (geo: THREE.BufferGeometry, mat: THREE.Material) => {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = false;
@@ -187,11 +333,26 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
     return m;
   };
 
+  const physical = (kind: ProjectileKind) =>
+    kind === 'arrow' || kind === 'bolt' || kind === 'javelin' || kind === 'dagger';
   const makeObj = (kind: ProjectileKind): THREE.Object3D => {
-    if (kind === 'arrow' || kind === 'bolt') {
+    if (physical(kind)) {
       const g = new THREE.Group();
-      g.add(mesh(shaftGeo, wood()), mesh(headGeo, iron()));
+      g.add(mesh(shaftGeo, kind === 'dagger' ? iron() : wood()), mesh(headGeo, iron()));
       if (kind === 'bolt') g.scale.setScalar(0.6);
+      if (kind === 'javelin') g.scale.set(2, 2, 1.65);
+      if (kind === 'dagger') g.scale.set(2.4, 1, 0.58);
+      return g;
+    }
+    if (kind === 'potion') {
+      const g = new THREE.Group();
+      g.name = 'vfx:potionFlask';
+      g.add(
+        mesh(flaskBulbGeo, flaskRuby()),
+        mesh(flaskNeckGeo, flaskRuby()),
+        mesh(flaskRingGeo, flaskGold()),
+        mesh(flaskCorkGeo, flaskCork()),
+      );
       return g;
     }
     return mesh(coreGeo, core(kind));
@@ -207,7 +368,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       group.add(obj);
       const dist = from.distanceTo(to);
       // Заклинания летят медленнее стрел: глаз успевает прочитать снаряд и его след.
-      const speed = opts.speed ?? (kind === 'arrow' || kind === 'bolt' ? 26 : 11);
+      const speed = opts.speed ?? (physical(kind) ? 26 : kind === 'eldritch' ? 16 : kind === 'potion' ? 9.5 : 11);
       const trailSpec = TRAILS[kind];
       const trail = trailSpec ? ps.emit(trailSpec, obj) : null;
       const lightColor = LIGHT_OF[kind];
@@ -221,17 +382,24 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
         light.distance = 7;
       }
       obj.position.copy(from);
+      const arc =
+        kind === 'potion'
+          ? THREE.MathUtils.clamp(dist * 0.24, 0.85, 2.2)
+          : physical(kind)
+            ? Math.min(1.2, dist * 0.06)
+            : Math.min(0.8, dist * 0.04);
       return new Promise<void>((resolve) => {
         flights.push({
           obj,
           from: from.clone(),
           to: to.clone(),
-          arc: kind === 'arrow' || kind === 'bolt' ? Math.min(1.2, dist * 0.06) : Math.min(0.8, dist * 0.04),
+          arc,
           t: 0,
-          dur: Math.max(kind === 'arrow' || kind === 'bolt' ? 0.18 : 0.34, dist / speed),
+          dur: Math.max(physical(kind) ? 0.18 : kind === 'potion' ? 0.42 : 0.34, dist / speed),
           trail,
           resolve,
-          spin: kind !== 'arrow' && kind !== 'bolt',
+          spin: !physical(kind),
+          tumble: kind === 'potion',
           glow,
           light,
         });
@@ -250,7 +418,12 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
         _n.y += Math.sin(Math.PI * k2) * f.arc;
         f.obj.position.copy(_p);
         f.light?.position.copy(_p);
-        if (!f.spin && _n.distanceToSquared(_p) > 1e-8) f.obj.lookAt(_n);
+        if (f.tumble) {
+          f.obj.rotation.x += dt * 9.5;
+          f.obj.rotation.z += dt * 4.5;
+        } else if (!f.spin && _n.distanceToSquared(_p) > 1e-8) {
+          f.obj.lookAt(_n);
+        }
         if (k >= 1) {
           flights[i] = flights[flights.length - 1] as Flight;
           flights.pop();
@@ -275,6 +448,10 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       shaftGeo.dispose();
       headGeo.dispose();
       coreGeo.dispose();
+      flaskBulbGeo.dispose();
+      flaskNeckGeo.dispose();
+      flaskRingGeo.dispose();
+      flaskCorkGeo.dispose();
       for (const m of ownMats) m.dispose();
       ownMats.length = 0;
       matCache.clear();

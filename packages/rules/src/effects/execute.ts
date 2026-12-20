@@ -3,10 +3,11 @@
  * Эффекты исполняются по порядку на черновике состояния; события пишутся в `out` с `seq`.
  * `attack`, `useAction`, `summon`, `adjustRoll` требуют конвейера действий (A4) — через `ctx.hooks`.
  */
+import { evaluateValue } from '../math/values';
 import type { ContentBundle, Effect } from '../types/content';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
-import { type EffectContext, subjectOf } from './context';
+import { type EffectContext, subjectOf, valueContext } from './context';
 import { applyStatusEffect } from './handlers/applyStatus';
 import { attackEffect } from './handlers/attack';
 import { chanceEffect } from './handlers/chance';
@@ -99,7 +100,13 @@ export function executeEffect(
     case 'modifyWindow':
       if (!ctx.window) throw needsPipeline(effect.e);
       if (effect.op === 'interrupt') ctx.window.interrupted = true;
-      else ctx.window.halveDamage = true;
+      else if (effect.op === 'reduceDamage') {
+        const reduced =
+          effect.amount !== undefined
+            ? Math.max(0, evaluateValue(effect.amount, valueContext(draft, content, ctx), draft.rng))
+            : 0;
+        ctx.window.reduceDamage = (ctx.window.reduceDamage ?? 0) + reduced;
+      } else ctx.window.halveDamage = true;
       return;
     case 'adjustRoll': {
       const hook = ctx.hooks?.adjustRoll;

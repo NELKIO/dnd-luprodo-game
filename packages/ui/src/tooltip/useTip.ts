@@ -4,7 +4,7 @@
  */
 import type { TooltipRef } from '@luprodo/game';
 import { createContext, type FocusEvent, type PointerEvent, useContext, useMemo } from 'react';
-import { TipStore } from './store';
+import { type Anchor, TipStore } from './store';
 
 export const TipStoreContext = createContext<TipStore>(new TipStore());
 export const TipLevelContext = createContext(0);
@@ -17,17 +17,38 @@ export interface TipHandlers {
   'data-tip'?: string;
 }
 
+export const DRAWER_FALLBACK_HEIGHT = 56;
+
 /**
  * Якорь тултипа. Ключевое слово внутри карточки якорится к самой карточке по горизонтали (и к слову по
  * вертикали): вложенный тултип встаёт рядом с родителем, а не поверх него.
+ * У слотов хотбара с выдвижным ящиком (`.lp-slot__drawer`) сохраняем область ящика, чтобы тултип
+ * открывался строго выше него или сбоку и никогда не перекрывал кнопки кругов/вариантов.
  */
-function anchorOf(el: HTMLElement) {
+export function anchorOf(el: HTMLElement): Anchor {
   const r = el.getBoundingClientRect();
   const card = el.closest('.lp-tip')?.getBoundingClientRect();
   if (card) return { x: card.left, y: r.top, w: card.width, h: r.height };
   // Тултипы портретов в полосе инициативы открываются строго под всей полосой и подписями имён.
   const initBar = el.closest('.lp-initiative')?.getBoundingClientRect();
   if (initBar) return { x: r.left, y: r.top, w: r.width, h: Math.max(r.height, initBar.bottom - r.top + 8) };
+  const slotWrap = el.closest('.lp-slot-wrap');
+  const drawerEl = slotWrap?.querySelector<HTMLElement>('.lp-slot__drawer');
+  if (drawerEl) {
+    const dr = drawerEl.getBoundingClientRect();
+    const hasLayout = dr.height > 0;
+    const top = hasLayout ? Math.min(r.top, dr.top) : r.top - DRAWER_FALLBACK_HEIGHT;
+    const bottom = hasLayout ? Math.max(r.bottom, dr.bottom) : r.bottom;
+    const left = dr.width > 0 ? Math.min(r.left, dr.left) : r.left;
+    const right = dr.width > 0 ? Math.max(r.right, dr.right) : r.right;
+    return {
+      x: r.left,
+      y: top,
+      w: r.width,
+      h: bottom - top,
+      drawer: { x: left, y: top, w: right - left, h: bottom - top },
+    };
+  }
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
 

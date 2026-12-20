@@ -7,12 +7,21 @@
  */
 import type { EvalEvent } from '../conditions/evaluate';
 import { abilityMod, SKILL_ABILITY } from '../math/abilities';
-import { evaluateValue, hasDice } from '../math/values';
+import { evaluateValue, hasDice, resourceDieEntry } from '../math/values';
 import { type ActiveModifier, collectModifiers, levelFactor } from '../modifiers/collect';
 import { type RollInfo, selectorMatches } from '../modifiers/select';
 import { effectiveScore } from '../queries/abilities';
 import { acOf } from '../queries/ac';
-import { creaturePb, equippedItem, requireCreature, spellcastingAbility } from '../queries/creature';
+import {
+  creaturePb,
+  equippedItem,
+  featuresOf,
+  hasMartialArts,
+  hasShillelaghWeapon,
+  isMonkWeapon,
+  requireCreature,
+  spellcastingAbility,
+} from '../queries/creature';
 import { rollDie } from '../rng/dice';
 import type { AttackKind, ContentBundle, ItemDef, RollSelector } from '../types/content';
 import type { Ability, EntityId, LocKey, Skill, ValueExpr } from '../types/core';
@@ -63,6 +72,7 @@ interface Bonus {
   value: ValueExpr;
   factor: number;
   owner: EntityId;
+  source?: EntityId;
 }
 
 /** Всё, что известно о броске до броска костей. Общая основа `d20Test` и запросов (`queries`). */
@@ -114,11 +124,21 @@ function attackParts(
     if (!ability) throw new Error(`rules.error.noSpellcasting: ${c.id}`);
     return { ability, proficient: true, info: { range, via } };
   }
-  if (via === 'unarmed') return { ability: spec.ability ?? 'str', proficient: true, info: { range, via } };
+  const ma = hasMartialArts(state, c, content);
+  if (via === 'unarmed') {
+    const ability: Ability = spec.ability ?? (ma && score('dex') > score('str') ? 'dex' : 'str');
+    return { ability, proficient: true, info: { range, via } };
+  }
   const weapon = weaponFor(state, c, spec, content);
   const w = weapon?.weapon;
   let ability: Ability = w?.range === 'ranged' || (!w && range === 'ranged') ? 'dex' : 'str';
-  if (w?.properties.includes('finesse')) ability = score('dex') > score('str') ? 'dex' : 'str';
+  if (w?.properties.includes('finesse') || (ma && isMonkWeapon(w))) {
+    ability = score('dex') > score('str') ? 'dex' : 'str';
+  }
+  if (hasShillelaghWeapon(c, w)) {
+    const cast = spellcastingAbility(c, content, spec.classId) ?? 'wis';
+    if (score(cast) >= score(ability)) ability = cast;
+  }
   const proficient =
     !weapon ||
     !w ||
@@ -195,10 +215,19 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
       if (c.proficiencies.saves.includes(ability) || hasProficiencyMod(own, [`save:${ability}`])) {
         base.push({ label: 'rules.roll.proficiency', value: pb });
       }
-    } else if (p.kind === 'check' && p.skill !== undefined) {
-      const rank = skillRank(c, own, p.skill);
-      if (rank === 1) base.push({ label: 'rules.roll.proficiency', value: pb });
-      if (rank === 2) base.push({ label: 'rules.roll.expertise', value: 2 * pb });
+    } else if (p.kind === 'check') {
+      if (p.skill !== undefined) {
+        const rank = skillRank(c, own, p.skill);
+        if (rank === 1) base.push({ label: 'rules.roll.proficiency', value: pb });
+        else if (rank === 2) base.push({ label: 'rules.roll.expertise', value: 2 * pb });
+        else if (featuresOf(c, content).includes('jackOfAllTrades')) {
+          const half = Math.floor(pb / 2);
+          if (half > 0) base.push({ label: 'rules.roll.proficiency', value: half });
+        }
+      } else if (featuresOf(c, content).includes('jackOfAllTrades')) {
+        const half = Math.floor(pb / 2);
+        if (half > 0) base.push({ label: 'rules.roll.proficiency', value: half });
+      }
     }
   }
 
@@ -212,10 +241,26 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
     if (sel && !selectorMatches(sel, info, side)) return;
     const m = a.mod;
     if (m.m === 'rollMode') {
+      // Безрассудная атака варвара (D&D 2024): преимущество только на рукопашные атаки Силой.
+      if (
+        a.source.kind === 'status' &&
+        a.source.id === 'reckless' &&
+        side === 'by' &&
+        m.on.roll === 'attack' &&
+        ability !== 'str'
+      ) {
+        return;
+      }
       if (m.mode === 'advantage') advantage = true;
       else disadvantage = true;
     } else if (m.m === 'rollBonus') {
-      bonuses.push({ label: a.label, value: m.value, factor: levelFactor(a), owner: a.owner });
+      bonuses.push({
+        label: a.label,
+        value: m.value,
+        factor: levelFactor(a),
+        owner: a.owner,
+        ...(a.source.entity !== undefined ? { source: a.source.entity } : {}),
+      });
     } else if (m.m === 'autoResult') {
       if (auto !== 'fail') auto = m.result;
     } else if (m.m === 'critRange' && side === 'by' && p.kind === 'attack') {
@@ -317,8 +362,17 @@ export function d20Test(draft: GameState, p: D20TestParams, content: ContentBund
 
   const mods: RollMod[] = [...prep.base];
   for (const b of prep.bonuses) {
-    const value = evaluateValue(b.value, { state: draft, content, roles: { self: b.owner } }, draft.rng) * b.factor;
-    const dice = typeof b.value === 'object' && 'dice' in b.value ? b.value.dice : undefined;
+    const resDie = typeof b.value === 'object' && 'resourceDie' in b.value ? b.value.resourceDie : undefined;
+    const roller = resDie !== undefined && b.source !== undefined && draft.entities[b.source] ? b.source : b.owner;
+    const vctx = { state: draft, content, roles: { self: roller } };
+    const value = evaluateValue(b.value, vctx, draft.rng) * b.factor;
+    const rawDice =
+      typeof b.value === 'object' && 'dice' in b.value
+        ? b.value.dice
+        : resDie !== undefined
+          ? resourceDieEntry(resDie, vctx)
+          : undefined;
+    const dice = typeof rawDice === 'string' ? rawDice : undefined;
     mods.push({ label: b.label, value, ...(dice !== undefined ? { dice } : {}) });
   }
   mods.push(...(p.mods ?? []));

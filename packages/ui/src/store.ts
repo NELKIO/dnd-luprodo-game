@@ -36,13 +36,18 @@ type Listener = () => void;
 
 export class UiStore {
   private state: UiLocal;
+  private previewValue: CostVM[] | null;
   private readonly listeners = new Set<Listener>();
+  private readonly previewListeners = new Set<Listener>();
 
   constructor(initial: UiLocal) {
     this.state = initial;
+    this.previewValue = initial.preview;
   }
 
   get = (): UiLocal => this.state;
+
+  getPreview = (): CostVM[] | null => this.previewValue;
 
   subscribe = (fn: Listener): (() => void) => {
     this.listeners.add(fn);
@@ -51,12 +56,30 @@ export class UiStore {
     };
   };
 
+  subscribePreview = (fn: Listener): (() => void) => {
+    this.previewListeners.add(fn);
+    return () => {
+      this.previewListeners.delete(fn);
+    };
+  };
+
+  /** Обновить превью трат без уведомления общих подписчиков UiStore (только `usePreview`). */
+  setPreview(preview: CostVM[] | null): void {
+    if (Object.is(this.previewValue, preview)) return;
+    this.previewValue = preview;
+    this.state = { ...this.state, preview };
+    for (const l of [...this.previewListeners]) l();
+  }
+
   /** Новое состояние из старого; та же ссылка — без уведомлений. */
   update(fn: (s: UiLocal) => UiLocal): void {
     const next = fn(this.state);
     if (next === this.state) return;
+    const previewChanged = !Object.is(this.previewValue, next.preview);
     this.state = next;
+    this.previewValue = next.preview;
     for (const l of [...this.listeners]) l();
+    if (previewChanged) for (const l of [...this.previewListeners]) l();
   }
 }
 
@@ -74,18 +97,25 @@ export const animationFrames: FrameScheduler = {
 
 type VM = GameSession['vm'];
 
+/** View-модели, зависящие только от состояния, истории и подачи (не от `input`/`hover`). */
+const STATE_ONLY_VMS = new Set(['combatLog']);
+
 /**
- * Версия сессии: растёт при изменении состояния, событиях и шагах подачи — сразу; при изменении ввода (наведение,
- * режим) — не чаще раза в кадр. На сессию подписывается, пока есть хотя бы один подписчик.
- * `vm` — те же view-модели, но каждая вычисляется один раз на версию, сколько бы слотов её ни читали.
+ * Версия сессии: растёт при изменении состояния, событиях и шагах подачи — сразу (`stateVersion` + `version`);
+ * при изменении ввода (наведение, режим) — не чаще раза в кадр (только `version`). На сессию подписывается, пока
+ * есть хотя бы один подписчик. `vm` — те же view-модели, но каждая вычисляется один раз на версию.
  */
 export class SessionTicker {
   version = 0;
+  stateVersion = 0;
   private readonly listeners = new Set<Listener>();
+  private readonly stateListeners = new Set<Listener>();
   private offs: (() => void)[] = [];
   private frame: number | null = null;
   private cacheVersion = -1;
+  private stateCacheVersion = -1;
   private readonly cache = new Map<string, unknown>();
+  private readonly stateCache = new Map<string, unknown>();
   readonly vm: VM;
 
   constructor(
@@ -97,12 +127,23 @@ export class SessionTicker {
       get: (_, name) => {
         const fn = source[name as string];
         if (typeof fn !== 'function' || typeof name !== 'string') return fn;
+        const stateOnly = STATE_ONLY_VMS.has(name);
         return (...args: unknown[]) => {
+          const key = args.length === 0 ? name : `${name}${JSON.stringify(args)}`;
+          if (stateOnly) {
+            if (this.stateCacheVersion !== this.stateVersion) {
+              this.stateCache.clear();
+              this.stateCacheVersion = this.stateVersion;
+            }
+            if (this.stateCache.has(key)) return this.stateCache.get(key);
+            const v = (fn as (...a: unknown[]) => unknown).apply(source, args);
+            this.stateCache.set(key, v);
+            return v;
+          }
           if (this.cacheVersion !== this.version) {
             this.cache.clear();
             this.cacheVersion = this.version;
           }
-          const key = args.length === 0 ? name : `${name}${JSON.stringify(args)}`;
           if (this.cache.has(key)) return this.cache.get(key);
           const v = (fn as (...a: unknown[]) => unknown).apply(source, args);
           this.cache.set(key, v);
@@ -112,16 +153,31 @@ export class SessionTicker {
     });
   }
 
+  private hasListeners() {
+    return this.listeners.size > 0 || this.stateListeners.size > 0;
+  }
+
   subscribe = (fn: Listener): (() => void) => {
-    if (this.listeners.size === 0) this.attach();
+    if (!this.hasListeners()) this.attach();
     this.listeners.add(fn);
     return () => {
       if (!this.listeners.delete(fn)) return;
-      if (this.listeners.size === 0) this.detach();
+      if (!this.hasListeners()) this.detach();
+    };
+  };
+
+  /** Подписка только на изменения состояния, событий и подачи (без `input`/`pointermove`). */
+  subscribeState = (fn: Listener): (() => void) => {
+    if (!this.hasListeners()) this.attach();
+    this.stateListeners.add(fn);
+    return () => {
+      if (!this.stateListeners.delete(fn)) return;
+      if (!this.hasListeners()) this.detach();
     };
   };
 
   getVersion = (): number => this.version;
+  getStateVersion = (): number => this.stateVersion;
 
   private attach() {
     const now = () => this.flush();
@@ -129,6 +185,7 @@ export class SessionTicker {
     const s = this.session;
     this.offs = [s.subscribe(now), s.onEvents(now), s.presentation.subscribe(now), s.input.subscribe(later)];
     // Пока подписки не было, изменения не считались: новая версия сбрасывает кэш VM первого рендера.
+    this.stateVersion += 1;
     this.version += 1;
   }
 
@@ -152,7 +209,10 @@ export class SessionTicker {
       this.frames.cancel(this.frame);
       this.frame = null;
     }
-    this.bump();
+    this.stateVersion += 1;
+    this.version += 1;
+    for (const l of [...this.listeners]) l();
+    for (const l of [...this.stateListeners]) l();
   }
 
   private bump() {

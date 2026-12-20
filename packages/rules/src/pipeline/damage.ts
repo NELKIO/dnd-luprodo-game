@@ -92,11 +92,13 @@ export function dealDamage(
   const t = draft.entities[d.target];
   if (!t || t.life.state === 'dead') return 0;
   const total = d.groups.reduce((s, g) => s + g.amount, 0);
+  const damageTypes = d.groups.filter((g) => g.amount > 0).map((g) => g.type);
+  const mergedEvent: EvalEvent = { ...d.event, ...(damageTypes.length ? { damageTypes } : {}) };
   const base: WindowContext = {
     ...(d.source !== undefined ? { actor: d.source } : {}),
     target: d.target,
     ...(d.action !== undefined ? { action: d.action } : {}),
-    ...(d.event ? { event: d.event } : {}),
+    event: mergedEvent,
   };
   const incoming: WindowContext = { ...base, damage: total };
   openWindowIn(draft, session, 'beforeDamage', incoming, out);
@@ -104,7 +106,16 @@ export function dealDamage(
   const wasUp = t.hp.current > 0;
   const from = out.length;
   let applied = false;
-  for (const g of incoming.halveDamage ? halve(d.groups) : d.groups) {
+  let groups = incoming.halveDamage ? halve(d.groups) : d.groups;
+  let remReduce = Math.max(0, incoming.reduceDamage ?? 0);
+  if (remReduce > 0) {
+    groups = groups.map((g) => {
+      const sub = Math.min(g.amount, remReduce);
+      remReduce -= sub;
+      return { ...g, amount: g.amount - sub };
+    });
+  }
+  for (const g of groups) {
     const amount = applyDamage(
       draft,
       d.target,
@@ -129,6 +140,7 @@ export function dealDamage(
       applied,
       target: d.target,
       halveDamage: incoming.halveDamage,
+      ...(remReduce > 0 ? { reduceDamage: remReduce } : {}),
       ...(d.source !== undefined ? { source: d.source } : {}),
     };
     try {
@@ -184,12 +196,18 @@ export function damageHook(session: Session): DamageHook {
   return (draft, p, ctx, content, out) => {
     const cur = session.packet;
     if (cur && cur.target === p.target && cur.source === p.source) {
+      let amt = cur.halveDamage ? Math.floor(p.amount / 2) : p.amount;
+      if (cur.reduceDamage && cur.reduceDamage > 0) {
+        const sub = Math.min(amt, cur.reduceDamage);
+        amt -= sub;
+        cur.reduceDamage -= sub;
+      }
       const amount = applyDamage(
         draft,
         p.target,
         {
           secondary: cur.applied,
-          amount: cur.halveDamage ? Math.floor(p.amount / 2) : p.amount,
+          amount: amt,
           type: p.type,
           crit: p.crit,
           parts: p.parts,

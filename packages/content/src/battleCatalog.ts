@@ -26,6 +26,14 @@ export interface BattleHeroPresetMeta {
   readonly role: 'tank' | 'striker' | 'healer' | 'caster';
 }
 
+export interface EncounterPresetMeta {
+  readonly id: string;
+  readonly nameKey: LocKey;
+  readonly recommendedLevel: number;
+  readonly tier: 'starter' | 'standard' | 'hard' | 'elite';
+  readonly templateIds: readonly string[];
+}
+
 export const BATTLE_ARENAS: readonly BattleArenaMeta[] = [
   {
     id: 'trialCourtyard',
@@ -63,6 +71,15 @@ export const BATTLE_ARENAS: readonly BattleArenaMeta[] = [
     teamBSpawnIds: ['teamB_1', 'teamB_2', 'teamB_3', 'teamB_4', 'teamB_5', 'teamB_6'],
     defaultAtmosphere: 'sakura',
   },
+  {
+    id: 'astralBridge',
+    nameKey: 'content.campaign-stage0.map.astralBridge.name',
+    indoor: false,
+    size: { w: 44, d: 34 },
+    teamASpawnIds: ['teamA_1', 'teamA_2', 'teamA_3', 'teamA_4'],
+    teamBSpawnIds: ['teamB_1', 'teamB_2', 'teamB_3', 'teamB_4', 'teamB_5', 'teamB_6'],
+    defaultAtmosphere: 'twilight',
+  },
 ] as const;
 
 export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
@@ -85,4 +102,77 @@ export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
   { templateId: 'ilvera', classId: 'rogue', role: 'striker' },
   { templateId: 'tamir', classId: 'cleric', role: 'healer' },
   { templateId: 'pim', classId: 'wizard', role: 'caster' },
+] as const;
+
+export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
+  {
+    id: 'skirmish',
+    nameKey: 'ui.lobby.enc.skirmish',
+    recommendedLevel: 1,
+    tier: 'starter',
+    templateIds: ['bandit', 'bandit', 'scout'],
+  },
+  {
+    id: 'goblinAmbush',
+    nameKey: 'ui.lobby.enc.goblinAmbush',
+    recommendedLevel: 1,
+    tier: 'starter',
+    templateIds: ['goblin', 'goblin', 'goblinArcher'],
+  },
+  {
+    id: 'wolfPack',
+    nameKey: 'ui.lobby.enc.wolfPack',
+    recommendedLevel: 2,
+    tier: 'standard',
+    templateIds: ['wolf', 'wolf', 'direWolf'],
+  },
+  {
+    id: 'undeadCrypt',
+    nameKey: 'ui.lobby.enc.undeadCrypt',
+    recommendedLevel: 2,
+    tier: 'standard',
+    templateIds: ['skeleton', 'skeleton', 'skeletonArcher', 'skeletonArcher'],
+  },
+  {
+    id: 'arcaneDuel',
+    nameKey: 'ui.lobby.enc.arcaneDuel',
+    recommendedLevel: 3,
+    tier: 'standard',
+    templateIds: ['battleMage'],
+  },
+  {
+    id: 'mixedSquad',
+    nameKey: 'ui.lobby.enc.mixedSquad',
+    recommendedLevel: 3,
+    tier: 'hard',
+    templateIds: ['banditBruiser', 'skeletonArcher', 'assassin', 'skeleton'],
+  },
+  {
+    id: 'assassinCell',
+    nameKey: 'ui.lobby.enc.assassinCell',
+    recommendedLevel: 4,
+    tier: 'hard',
+    templateIds: ['assassin', 'assassin', 'scout', 'goblinArcher'],
+  },
+  {
+    id: 'bossFight',
+    nameKey: 'ui.lobby.enc.bossFight',
+    recommendedLevel: 4,
+    tier: 'hard',
+    templateIds: ['banditCaptain', 'banditBruiser', 'battleMage'],
+  },
+  {
+    id: 'eliteVanguard',
+    nameKey: 'ui.lobby.enc.eliteVanguard',
+    recommendedLevel: 5,
+    tier: 'elite',
+    templateIds: ['banditCaptain', 'battleMage', 'assassin', 'banditBruiser', 'direWolf'],
+  },
+  {
+    id: 'darkCoven',
+    nameKey: 'ui.lobby.enc.darkCoven',
+    recommendedLevel: 5,
+    tier: 'elite',
+    templateIds: ['battleMage', 'battleMage', 'skeletonArcher', 'banditBruiser', 'assassin'],
+  },
 ] as const;

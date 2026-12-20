@@ -27,7 +27,15 @@ import { toMeters } from '../math/abilities';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { acOf } from '../queries/ac';
-import { equippedItem } from '../queries/creature';
+import {
+  equippedItem,
+  hasMartialArts,
+  hasShillelaghWeapon,
+  isMonkWeapon,
+  martialArtsDie,
+  shillelaghDie,
+} from '../queries/creature';
+import { averageDice } from '../rng/dice';
 import { attackInfoOf, d20Test } from '../rolls/d20';
 import { creatureDistance, distanceToPoint } from '../spatial/footprint';
 import { HIGH_GROUND_MIN_DELTA, heightDelta } from '../spatial/height';
@@ -87,7 +95,7 @@ export function withoutPositiveMod(expr: ValueExpr): ValueExpr {
   return expr;
 }
 
-/** Кости оружия для `{ weaponDamage }`: Versatile — двумя руками, если вторая рука пуста. */
+/** Кости оружия для `{ weaponDamage }`: Versatile — двумя руками, если вторая рука пуста; у монаха — не ниже кости Боевых искусств. */
 export function weaponDice(
   state: GameState,
   c: Creature,
@@ -95,16 +103,22 @@ export function weaponDice(
   use: WeaponUse,
 ): { main?: string; off?: string } {
   const off = equippedItem(state, c, 'offHand', content);
+  const ma = hasMartialArts(state, c, content);
+  const maDie = ma ? martialArtsDie(c) : undefined;
+  const sDie = shillelaghDie(c);
   const dice = (def: ItemDef | undefined, slot: string | undefined): string | undefined => {
     const w = def?.weapon;
     if (!w) return undefined;
-    return w.versatile && slot === 'mainHand' && !off ? w.versatile : w.damage;
+    let raw = w.versatile && slot === 'mainHand' && !off ? w.versatile : w.damage;
+    if (hasShillelaghWeapon(c, w) && averageDice(sDie) > averageDice(raw)) raw = sDie;
+    if (maDie && isMonkWeapon(w) && averageDice(maDie) > averageDice(raw)) return maDie;
+    return raw;
   };
   const mainUse = use.hand === 'main' && use.def ? use : undefined;
   const main = mainUse
     ? dice(mainUse.def, mainUse.slot)
     : dice(equippedItem(state, c, 'mainHand', content)?.def, 'mainHand');
-  const offDice = use.hand === 'off' && use.def ? use.def.weapon?.damage : off?.def.weapon?.damage;
+  const offDice = use.hand === 'off' && use.def ? dice(use.def, 'offHand') : dice(off?.def, 'offHand');
   return { ...(main !== undefined ? { main } : {}), ...(offDice !== undefined ? { off: offDice } : {}) };
 }
 
@@ -165,6 +179,8 @@ export function rollPacket(
   });
   for (const a of mods) {
     if (a.mod.m !== 'damageBonus' || !bonusMatches(a.mod.on, info)) continue;
+    // Ярость варвара (D&D 2024): бонус к урону только для рукопашных атак Силой (оружием или безоружных).
+    if (a.source.kind === 'status' && a.source.id === 'rage' && ctx.attackAbility !== 'str') continue;
     const type = a.mod.type ?? firstType;
     if (!type) continue;
     const f = levelFactor(a);
@@ -363,6 +379,12 @@ function attackOnce(
   let dealt = 0;
   if (hit) {
     openWindowIn(draft, session, 'onHit', { ...wctx, event: evAfter }, out);
+    // Доспех Агатиса: фиксируем возвратный урон холодом до списания временных ХП (срабатывает и на ломающий удар).
+    const agathysInst =
+      info.range === 'melee' && t.hp.temp > 0 ? t.statuses.find((st) => st.statusId === 'armorOfAgathys') : undefined;
+    const agathysDamage = agathysInst
+      ? 5 * Math.max(1, Number(agathysInst.params?.slotLevel ?? agathysInst.level ?? 1))
+      : 0;
     const groups = rollPacket(draft, content, req, damageFx, ctx, t.id);
     dealt = dealDamage(
       draft,
@@ -399,6 +421,26 @@ function attackOnce(
         );
       },
     );
+    if (agathysDamage > 0 && draft.entities[a.id]?.life.state !== 'dead') {
+      dealDamage(
+        draft,
+        session,
+        {
+          source: t.id,
+          target: a.id,
+          groups: [
+            {
+              type: 'cold',
+              amount: agathysDamage,
+              parts: [{ dice: '', rolls: [], bonus: agathysDamage, type: 'cold' }],
+            },
+          ],
+          crit: false,
+          action: 'armorOfAgathys',
+        },
+        out,
+      );
+    }
     if (draft.entities[t.id]?.life.state !== 'dead') runEffects(draft, session, otherFx, ctx, out);
   } else {
     if (
@@ -475,7 +517,18 @@ const WEAPON_HIT = (hand: 'main' | 'off'): Effect => ({
   type: 'weapon',
 });
 
-const UNARMED_HIT: Effect = { e: 'damage', amount: { sum: [1, { abilityMod: 'str' }] }, type: 'bludgeoning' };
+const UNARMED_HIT: Effect = { e: 'damage', amount: { sum: [1, { abilityMod: 'attack' }] }, type: 'bludgeoning' };
+
+function unarmedHitFor(state: GameState, c: Creature, content: ContentBundle): Effect {
+  if (hasMartialArts(state, c, content)) {
+    return {
+      e: 'damage',
+      amount: { sum: [{ dice: martialArtsDie(c) }, { abilityMod: 'attack' }] },
+      type: 'bludgeoning',
+    };
+  }
+  return UNARMED_HIT;
+}
 
 /** Атака существа «основным оружием», «второй рукой», безоружным ударом или действием `ActionId`. */
 export function attackRequestFor(
@@ -491,7 +544,7 @@ export function attackRequestFor(
     action: 'unarmedStrike',
     kind: 'unarmed',
     weapon: { hand: 'main' },
-    onHit: [UNARMED_HIT],
+    onHit: [unarmedHitFor(state, c, content)],
     mastery: false,
   };
   if (withSpec === 'unarmed') return unarmed;
@@ -535,13 +588,26 @@ export function fromAction(
 ): AttackRequest | undefined {
   if (def.resolution.kind !== 'attack') return undefined;
   const weapon = weaponFor(state, c, def, content, itemId);
+  const rawOnHit = def.outcomes.onHit ?? [];
+  const onHit =
+    def.resolution.attack === 'unarmed' && hasMartialArts(state, c, content)
+      ? rawOnHit.map((e) =>
+          e.e === 'damage' &&
+          e.type === 'bludgeoning' &&
+          typeof e.amount === 'object' &&
+          'sum' in e.amount &&
+          e.amount.sum[0] === 1
+            ? unarmedHitFor(state, c, content)
+            : e,
+        )
+      : rawOnHit;
   return {
     attacker: c.id,
     target,
     action: def.id,
     kind: def.resolution.attack,
     weapon,
-    onHit: def.outcomes.onHit ?? [],
+    onHit,
     ...(def.outcomes.onCrit ? { onCrit: def.outcomes.onCrit } : {}),
     ...(def.outcomes.onMiss ? { onMiss: def.outcomes.onMiss } : {}),
     mastery: weapon.def?.weapon !== undefined && !def.spell,

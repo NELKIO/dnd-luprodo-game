@@ -110,11 +110,20 @@ export function inferOutfitStyle(opts: {
   }
   switch (opts.classId) {
     case 'wizard':
+    case 'sorcerer':
+    case 'warlock':
     case 'cleric':
+    case 'monk':
       return 'robe';
     case 'fighter':
+    case 'paladin':
       return 'heavy';
+    case 'barbarian':
+    case 'druid':
+      return 'medium';
     case 'rogue':
+    case 'ranger':
+    case 'bard':
       return 'light';
     default:
       return 'robe';

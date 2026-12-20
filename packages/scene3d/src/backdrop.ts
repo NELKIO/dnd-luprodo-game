@@ -10,6 +10,7 @@ import { type Point, Sculpt, TAU } from './sculpt';
 export interface Backdrop {
   group: THREE.Group;
   windows: THREE.Mesh;
+  setDaylight?(sun: THREE.Color): void;
   dispose(): void;
 }
 
@@ -339,6 +340,204 @@ function valley({ stone: s, light: l, w, d, random }: SetPiece) {
   }
 }
 
+/** Broken aqueducts flank a much lower cloud sea. Keep the centre hollow even in plan view. */
+function canyon({ w, d, stone: s, light: l, random }: SetPiece, map: CompiledMap) {
+  const cx = w / 2,
+    cz = d / 2;
+  for (const { kind, min, max } of map.def.brushes) {
+    if (kind !== 'floor') continue;
+    const x = (min.x + max.x) / 2,
+      z = (min.z + max.z) / 2;
+    const width = max.x - min.x,
+      depth = max.z - min.z;
+    // The tiles are 15 cm deep. Cornice, gilt stringcourse and foundations follow their exact footprint.
+    s.box('#aca5c4', x, -0.245, z, width, 0.19, depth);
+    s.box(gold, x, -0.385, z, width, 0.09, depth);
+    s.box('#595072', x, -0.615, z, width, 0.37, depth);
+  }
+  for (const k of [-1, 1]) {
+    for (const x of [6, cx, w - 6]) {
+      const z = cz + 13 * k;
+      s.drum('#49436b', x, -16.4, z, 3.8, 1.83, 31.2, 8);
+      s.drum('#807395', x, -1.6, z, 1.98, 2.45, 1.58);
+      s.drum(gold, x, -2.52, z, 2.04, 2.04, 0.22);
+    }
+    for (const x of [14, 30]) {
+      arch(s, x, -8.61, cz + 13 * k, 7.64, '#817493');
+      arch(s, x, -9.56, cz + 13 * k, 7.64, gold);
+    }
+    for (const x of [6, 18, 26, 38]) {
+      const z = cz + k * (x === 6 || x === 38 ? 3 : 6);
+      s.drum('#4c4864', x, -16.4, z, 4, 2.3, 31.2);
+    }
+    const z = cz + k * 35;
+    for (let i = -4; i <= 4; i++) {
+      const x = cx + i * 10;
+      s.box('#746585', x, -18.5, z, 2.1, 27, 2.5);
+      s.box('#b39bb0', x, -5.3, z, 2.6, 0.67, 2.85);
+      if (i < 4 && i !== k) {
+        arch(s, x + 5, -5, z, 4.74, '#b8a5be');
+        s.box('#ac98aa', x + 5, 0.38, z, 10, 0.78, 2.24);
+      }
+      if (i % 3 !== 0) continue;
+      // Observatory lanterns; wind has left only one of the two spires intact.
+      s.drum('#b1a3b2', x, 2.41, z, 2.16, 1.74, 5.7);
+      s.drum(gold, x, 5.29, z, 2.07, 2.23, 0.32);
+      for (let j = 0; j < 6; j++) {
+        const a = (TAU * j) / 6;
+        s.drum('#dfc7a6', x + Math.sin(a) * 1.6, 6.7, z + Math.cos(a) * 1.6, 0.23, 0.17, 2.5);
+      }
+      l.gem(amber, x, 6.69, z, 0.52, 1.16, 0.52);
+      if (i !== 3 * k) s.drum(slate, x, 10.96, z, 2.7, 0.1, 6.04);
+    }
+    // Vertical basalt organ pipes and terraces with silhouetted cypresses.
+    for (let i = 0; i < 32; i++) {
+      const x = cx + k * (28 + random() * 9),
+        z = cz + (random() - 0.5) * 65;
+      const top = -11 + random() * 11,
+        r = 2 + random() * 4;
+      s.drum(i % 2 ? '#796f91' : '#655e80', x, (top - 33) / 2, z, r * 1.45, r, top + 33, 6);
+      s.drum('#63958a', x, top + 0.15, z, r, r * 0.93, 0.3, 6);
+      if (i % 3 === 0) s.drum('#284f62', x, top + 1.7, z, 0.84, 0.04, 3.1, 6);
+    }
+  }
+  for (let i = 0; i < 32; i++) {
+    const a = (TAU * i) / 32,
+      r = 62 + random() * 14;
+    const x = cx + Math.cos(a) * r,
+      z = cz + Math.sin(a) * r,
+      h = 2 + random() * 21;
+    s.drum(i % 2 ? '#928bb4' : '#7188ac', x, (h - 34) / 2, z, 19, 1.2, h + 34, 6);
+    if (h > 14) s.drum('#ebddeb', x, h + 0.5, z, 2.61, 0, 6.5, 6);
+  }
+  // Tilted sapphire monoliths with two gold orbital arcs and a luminous diamond on each face.
+  for (const k of [-1, 1]) {
+    for (const x of [1, 13, 31, 43]) {
+      const near = x === 13 || x === 31;
+      const z = cz + k * (near ? 8 : 19),
+        y = near ? -2.8 : -0.4;
+      const scale = near ? 0.72 : 1.55;
+      const crystal = new Sculpt(),
+        glyph = new Sculpt();
+      crystal.drum('#5249a6', 0, 0, 0, 0.69, 0.6, 2.4, 4);
+      crystal.drum('#342c68', 0, -2, 0, 0, 0.69, 1.6, 4);
+      glyph.drum('#73eeff', 0, 1.86, 0, 0.6, 0, 1.32, 4);
+      for (let j = 0; j < 4; j++) {
+        const face = new Sculpt();
+        for (const side of [-1, 1]) {
+          face.rod(amber, [0, -0.58, 0.5], [side * 0.22, 0, 0.5], 0.047);
+          face.rod(amber, [side * 0.22, 0, 0.5], [0, 0.58, 0.5], 0.047);
+        }
+        glyph.append(face.geometry().rotateY(((j + 0.5) * TAU) / 4));
+      }
+      for (const tilt of [1.12, 1.94]) crystal.add(gold, new THREE.TorusGeometry(1.12, 0.047, 4, 24).rotateX(tilt));
+      const place = (part: Sculpt) =>
+        part
+          .geometry()
+          .scale(scale, scale, scale)
+          .rotateZ(k * 0.19)
+          .translate(x, y, z);
+      s.append(place(crystal));
+      l.append(place(glyph));
+      for (let i = 0; i < 6; i++) {
+        const a = (TAU * i) / 6;
+        l.gem(
+          i % 2 ? '#8b90ff' : '#66dcff',
+          x + 1.45 * Math.sin(a),
+          y - random() * 5,
+          z + 1.45 * Math.cos(a),
+          0.12,
+          0.42,
+          0.12,
+        );
+      }
+    }
+  }
+}
+
+/** A baked height gradient provides depth even in orthographic mode (no distance fog).
+ * Colour buffers change only when the key light switches from moonlight to sunlight. */
+function astralAir(
+  map: CompiledMap,
+  group: THREE.Group,
+  stage: THREE.Mesh,
+  windows: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>,
+) {
+  const { w, d } = map.def.size,
+    rnd = rngFrom('astral:air');
+  const sea = new Sculpt(),
+    rays = new Sculpt();
+  sea.add('#ffffff', new THREE.PlaneGeometry(300, 300).rotateX(-Math.PI / 2), w / 2, -31, d / 2);
+  for (let i = 0; i < 460; i++) {
+    const x = (rnd() - 0.5) * 85 + w / 2,
+      y = -29 + rnd() * 25,
+      z = (rnd() - 0.5) * 85 + d / 2;
+    const r = 0.036 + rnd() ** 3 * 0.126;
+    sea.gem(i % 3 ? '#f2dfff' : '#82dcff', x, y, z, r, r, r);
+  }
+  for (const z of [-8, 9, 25, 42]) {
+    for (const dx of [0, 1.7, 5.2]) {
+      const g = new THREE.PlaneGeometry(dx === 0 ? 2.1 : 0.65, 1);
+      const p = g.getAttribute('position');
+      for (let i = 0; i < p.count; i++) {
+        const t = p.getY(i) + 0.5;
+        p.setXYZ(i, 13 + dx + p.getX(i) + t * 26, -0.9 - t * 29, z + t * 12);
+      }
+      rays.add('#ffdb82', g);
+    }
+  }
+  const mist = new THREE.Mesh(sea.geometry(), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
+  const shafts = new THREE.Mesh(
+    rays.geometry(),
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.13,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    }),
+  );
+  shafts.material.forceSinglePass = true;
+  mist.name = 'backdrop:stars';
+  shafts.name = 'backdrop:shafts';
+  group.add(mist, shafts);
+  const colors = stage.geometry.getAttribute('color'),
+    p = stage.geometry.getAttribute('position');
+  const original = colors.array.slice();
+  let day: boolean | undefined;
+  function setDaylight(sun: THREE.Color) {
+    if (day === sun.r > sun.b) return;
+    day = sun.r > sun.b;
+    shafts.visible = day;
+    const sky = new THREE.Color(day ? '#80c6e7' : '#312057'),
+      c = new THREE.Color();
+    const stars = mist.geometry.getAttribute('color');
+    // Only the two sea triangles in daylight. Never draw sky-coloured stars over the cliffs.
+    mist.geometry.setDrawRange(0, day ? 6 : Infinity);
+    for (let i = 0; i < 4; i++) stars.setXYZ(i, sky.r, sky.g, sky.b);
+    stars.needsUpdate = true;
+    windows.material.color.setScalar(day ? 1.4 : 2.2);
+    for (let i = 0; i < p.count; i++) {
+      const depth = THREE.MathUtils.smoothstep(-p.getY(i), 0, 26);
+      const distance = Math.hypot(p.getX(i) - w / 2, p.getZ(i) - d / 2);
+      c.fromArray(original, 3 * i).lerp(sky, Math.max(depth, THREE.MathUtils.smoothstep(distance, 26, 80) * 0.75));
+      colors.setXYZ(i, c.r, c.g, c.b);
+    }
+    colors.needsUpdate = true;
+  }
+  setDaylight(new THREE.Color('#a9beff'));
+  return {
+    setDaylight,
+    dispose() {
+      mist.geometry.dispose();
+      mist.material.dispose();
+      shafts.geometry.dispose();
+      shafts.material.dispose();
+    },
+  };
+}
+
 function themeFor({ id, lighting, brushes }: CompiledMap['def']) {
   switch (id) {
     case 'trialCourtyard':
@@ -356,9 +555,9 @@ function themeFor({ id, lighting, brushes }: CompiledMap['def']) {
 
 export function buildBackdrop(map: CompiledMap, mats: MaterialFactory): Backdrop {
   const { id, size } = map.def;
-  const build = themeFor(map.def);
   const set: SetPiece = { ...size, stone: new Sculpt(), light: new Sculpt(), random: rngFrom(`${id}:backdrop`) };
-  build(set);
+  if (id === 'astralBridge') canyon(set, map);
+  else themeFor(map.def)(set);
   const group = new THREE.Group();
   group.name = 'backdrop';
   const stage = new THREE.Mesh(
@@ -379,10 +578,13 @@ export function buildBackdrop(map: CompiledMap, mats: MaterialFactory): Backdrop
   );
   windows.name = 'backdrop:windows';
   group.add(stage, windows);
+  const air = id === 'astralBridge' ? astralAir(map, group, stage, windows) : null;
   return {
     group,
     windows,
+    ...(air ? { setDaylight: air.setDaylight } : {}),
     dispose() {
+      air?.dispose();
       stage.geometry.dispose();
       windows.geometry.dispose();
       windows.material.dispose();

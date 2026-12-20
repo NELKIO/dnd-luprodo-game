@@ -119,13 +119,16 @@ describe('Character creator', () => {
       const t = buildCreatureTemplate(d, bundle);
       const p = computeCharacterPreview(d, bundle);
       expect(p.proficiencyBonus).toBe(level === 5 ? 3 : 2);
-      expect(p.maxHp).toBe(cls.hitDie + level * p.mods.con + (level - 1) * (cls.hitDie / 2 + 1));
+      const draconicBonus = id === 'sorcerer' && level >= 3 ? level : 0;
+      expect(p.maxHp).toBe(cls.hitDie + level * p.mods.con + (level - 1) * (cls.hitDie / 2 + 1) + draconicBonus);
       expect(p.spellSlots).toEqual(
         cls.spellcasting?.progression === 'half'
           ? [[2], [2], [3], [3], [4, 2]][level - 1]
-          : cls.spellcasting
-            ? [[2], [3], [4, 2], [4, 3], [4, 3, 2]][level - 1]
-            : [],
+          : cls.spellcasting?.progression === 'pact'
+            ? [[1], [2], [0, 2], [0, 2], [0, 0, 2]][level - 1]
+            : cls.spellcasting
+              ? [[2], [3], [4, 2], [4, 3], [4, 3, 2]][level - 1]
+              : [],
       );
       if (cls.spellcasting) {
         expect(t.resources?.spellSlot?.byLevelMax).toEqual(p.spellSlots);

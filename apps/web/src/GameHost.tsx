@@ -124,7 +124,24 @@ function partyNamesFor(session: HubGame['session'], lang: Lang): string[] {
 }
 
 const isCss = (f: string) => /\.css([?#]|$)/.test(f);
-const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+function deadlineTimer(ms: number): { promise: Promise<void>; cancel(): void } {
+  let id: ReturnType<typeof setTimeout> | undefined;
+  const promise = new Promise<void>((resolve) => {
+    id = setTimeout(() => {
+      id = undefined;
+      resolve();
+    }, ms);
+  });
+  return {
+    promise,
+    cancel() {
+      if (id !== undefined) {
+        clearTimeout(id);
+        id = undefined;
+      }
+    },
+  };
+}
 
 /**
  * Тема скина: новые `<link>` (`cssUrl`, css-шрифты) грузятся до снятия старых — без кадра без стилей; затем шрифты
@@ -155,15 +172,19 @@ async function applyTheme(theme: AnySkin['theme']): Promise<void> {
     el.href = abs;
     head.append(el);
   }
-  const deadline = sleep(THEME_WAIT_MS);
-  await Promise.race([Promise.all(loads), deadline]);
-  for (const el of old) if (!keep.has(el)) el.remove();
-  const families = (theme.fonts ?? []).filter((f) => !isCss(f));
-  if (families.length > 0 && document.fonts)
-    await Promise.race([
-      Promise.all(families.map((f) => document.fonts.load(`1em "${f}"`).catch(() => undefined))),
-      deadline,
-    ]);
+  const deadline = deadlineTimer(THEME_WAIT_MS);
+  try {
+    await Promise.race([Promise.all(loads), deadline.promise]);
+    for (const el of old) if (!keep.has(el)) el.remove();
+    const families = (theme.fonts ?? []).filter((f) => !isCss(f));
+    if (families.length > 0 && document.fonts)
+      await Promise.race([
+        Promise.all(families.map((f) => document.fonts.load(`1em "${f}"`).catch(() => undefined))),
+        deadline.promise,
+      ]);
+  } finally {
+    deadline.cancel();
+  }
 }
 
 function clearTheme() {
@@ -443,7 +464,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   }, []);
 
   const quickSave = useCallback((): SaveRecord | null => {
-    if (latest.current.match) return null;
+    if (latest.current.match || latest.current.battleConfig) return null;
     const lang = latest.current.route.lang;
     const tr = hubT(lang);
     const st = session.getState();
@@ -463,7 +484,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   }, [session, host, showSaveToast]);
 
   const quickLoad = useCallback((): SaveRecord | null => {
-    if (latest.current.match) return null;
+    if (latest.current.match || latest.current.battleConfig) return null;
     const tr = hubT(latest.current.route.lang);
     const storage = defaultSaveStorage();
     const rec = loadGame(storage, QUICKSAVE_SLOT) ?? latestSave(storage);
@@ -490,17 +511,17 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     return rec;
   }, [session, host, setPreset, showSaveToast]);
 
-  // Клавиши хаба: `` ` `` — dev-оверлей; F5/F8 — сохранение/загрузка; F9 без HUD (с HUD её подаёт `<GameUI>`).
+  // Клавиши хаба: `` ` `` — dev-оверлей; F5/F8 — сохранение/загрузка (только в кампании); F9 без HUD.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.repeat || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.repeat || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if (e.code === 'Backquote' || e.code === 'IntlBackslash') {
         e.preventDefault();
         setDev((d) => !d);
-      } else if (e.code === 'F5') {
+      } else if (e.code === 'F5' && !latest.current.battleConfig && !latest.current.match) {
         e.preventDefault();
         quickSave();
-      } else if (e.code === 'F8') {
+      } else if (e.code === 'F8' && !latest.current.battleConfig && !latest.current.match) {
         e.preventDefault();
         quickLoad();
       } else if (e.code === 'F9' && !latest.current.route.ui) {
@@ -595,8 +616,8 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
             },
           }
         : {}),
-      onQuickSave: match ? undefined : quickSave,
-      onQuickLoad: match ? undefined : quickLoad,
+      onQuickSave: match || isBattleSim ? undefined : quickSave,
+      onQuickLoad: match || isBattleSim ? undefined : quickLoad,
       canQuickLoad,
       onSettingsChange: (s: UiSettings) => {
         uiSettings.current = s;
@@ -608,7 +629,11 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   );
   // Keep the badge in the scaled HUD grid, below the active skin's controls and inspected target.
   const skinUi = hs.active?.module.ui;
-  const overrides = match ? { ...skinUi, TopBar: OnlineTopBar } : skinUi;
+  const overrides = useMemo(() => (match ? { ...skinUi, TopBar: OnlineTopBar } : skinUi), [match, skinUi]);
+  const onlineHudValue = useMemo(
+    () => (match ? { Controls: skinUi?.TopBar ?? TopBar, room: match.room, t, onExit: props.onExit } : null),
+    [match, skinUi?.TopBar, t, props.onExit],
+  );
   const name = t(entry.titleKey);
 
   return (
@@ -620,9 +645,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
         </div>
       )}
       {route.ui ? (
-        <OnlineHud.Provider
-          value={match ? { Controls: skinUi?.TopBar ?? TopBar, room: match.room, t, onExit: props.onExit } : null}
-        >
+        <OnlineHud.Provider value={onlineHudValue}>
           <GameUI
             key={`ui-${uiEpoch}`}
             session={session}

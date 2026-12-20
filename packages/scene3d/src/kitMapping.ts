@@ -233,7 +233,8 @@ function courtyardRect(brushes: readonly MapBrush[], w: number, d: number): Box3
   let minZ = 0;
   for (const b of brushes) {
     // Южная стена — длинная по X, ближе к z = 0: двор начинается за ней.
-    if (b.kind === 'wall' && b.max.x - b.min.x > w / 4 && b.min.z < d / 2) minZ = Math.max(minZ, b.max.z);
+    if (b.kind === 'wall' && b.material !== 'void' && b.max.x - b.min.x > w / 4 && b.min.z < d / 2)
+      minZ = Math.max(minZ, b.max.z);
   }
   return { min: v(0, 0, minZ), max: v(w, 0, d) };
 }
@@ -661,6 +662,7 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
     indoor: map.def.lighting.mood?.startsWith('indoor') ?? false,
   };
   for (const b of map.def.brushes) {
+    if (b.material === 'void') continue;
     const w = b.max.x - b.min.x;
     const d = b.max.z - b.min.z;
     switch (b.kind) {
@@ -722,6 +724,13 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
           receiveShadow: true,
         });
         break;
+    }
+  }
+  if (map.def.id === 'astralBridge') {
+    for (const p of out) {
+      if (p.kind === 'stone') p.tint = '#b7c8ee';
+      if (p.kind === 'ground')
+        p.tint = RUNIC_TONES[Math.floor(hash01(`${p.box.min.x}:${p.box.min.z}`) * RUNIC_TONES.length)] as string;
     }
   }
   if (ctx.indoor)

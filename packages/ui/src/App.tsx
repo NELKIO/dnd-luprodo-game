@@ -4,7 +4,7 @@
  * Перерисовка точечная: корень не подписан на тики сессии, каждый слот — `memo`-хост со своими подписками
  * (`useSessionValue`, `useUiState`), контекст `useUi()` стабилен. Клавиатура — `keyboard.ts`.
  */
-import type { GameSession, UiIntent } from '@luprodo/game';
+import type { CostVM, GameSession, UiIntent } from '@luprodo/game';
 import {
   type ComponentType,
   type CSSProperties,
@@ -296,6 +296,7 @@ export function GameUI(props: GameUIProps) {
     return true;
   }, [store]);
 
+  const setPreview = useCallback((preview: CostVM[] | null) => store.setPreview(preview), [store]);
   const api = useMemo<UiApi>(
     () => ({
       session,
@@ -308,7 +309,7 @@ export function GameUI(props: GameUIProps) {
       setWindows,
       closeTop,
       setSettings,
-      setPreview: (preview) => store.update((s) => (s.preview === preview ? s : { ...s, preview })),
+      setPreview,
       setPinnedHover: (pinnedHover) => store.update((s) => ({ ...s, pinnedHover })),
       setFocusRoll: (focusRoll) => store.update((s) => ({ ...s, focusRoll })),
       pushToast,
@@ -326,6 +327,7 @@ export function GameUI(props: GameUIProps) {
       setWindows,
       closeTop,
       setSettings,
+      setPreview,
       pushToast,
       dismissToast,
       send,

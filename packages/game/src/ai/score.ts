@@ -155,7 +155,14 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle)
         continue;
       }
 
-      // Проверяем варианты, если среди них есть лечение или урон (например, Divine Spark).
+      // Паладин: перебираем базовый вариант (5 ХП) и все доступные варианты Lay on Hands для точного подбора лечения.
+      if (raw.id === 'layOnHands') {
+        tryPush(raw);
+        for (const v of raw.variants) tryPush(raw, v.id);
+        continue;
+      }
+
+      // Проверяем варианты, если среди них есть лечение или урон (например, Divine Spark, Chromatic Orb).
       let addedHeal = false;
       let addedOffense = false;
       for (const v of raw.variants) {
@@ -492,6 +499,11 @@ function evaluateOffenseFrom(
         if (hasControlEffect(def)) extraScore += fail * 20;
       } else if (dmg) {
         expectedDmg = dmg.avg * entities.length;
+      } else if (def.id === 'hex' || def.id === 'huntersMark') {
+        if (actor.concentration || target.statuses.some((st) => st.statusId === def.id && st.sourceId === actor.id)) {
+          continue;
+        }
+        extraScore += 18;
       }
 
       if (hasControlEffect(def) && preview) extraScore += 4 * preview.chance;
@@ -648,6 +660,46 @@ export function scoreCandidates(
       continue;
     }
 
+    if (def.targeting.type === 'area' && def.targeting.origin === 'point') {
+      // Бросок зелья лечения (`throwPotion`): выбираем точку на павшем или раненом союзнике, избегая лечения врагов.
+      const healAvg = healOf(state, content, actorId, def, u.slotLevel)?.avg ?? 7;
+      for (const ally of allies) {
+        const downed = ally.life.state === 'downed';
+        const hpRatio = ally.hp.current / Math.max(1, ally.hp.max);
+        if (!downed && hpRatio > 0.45) continue;
+        if (!validateAction(state, actorId, def.id, { point: ally.pos }, u.opts, content, view).ok) continue;
+        const splash = areaTargets(state, actor, def.targeting, { point: ally.pos }, ctx);
+        if (!splash) continue;
+        let areaScore = 0;
+        let useful = false;
+        for (const tid of splash.targets) {
+          const tc = state.entities[tid];
+          if (!tc || tc.life.state === 'dead') continue;
+          const rel = relationOf(actor, tc);
+          if (rel === 'ally' || rel === 'self') {
+            if (tc.life.state === 'downed') {
+              areaScore += 116;
+              useful = true;
+            } else if (tc.hp.current < tc.hp.max) {
+              const r = tc.hp.current / Math.max(1, tc.hp.max);
+              areaScore += (r <= 0.5 ? 64 : 20) + (1 - r) * 28 + Math.min(tc.hp.max - tc.hp.current, healAvg) * 0.6;
+              if (r <= 0.5) useful = true;
+            }
+          } else if (rel === 'enemy' && tc.hp.current < tc.hp.max) {
+            areaScore -= 42;
+          }
+        }
+        if (useful && areaScore > 0) {
+          candidates.push({
+            cmd: makeActionCmd(actorId, u, { point: ally.pos }),
+            score: areaScore - slotPenalty,
+            tag: `areaHeal:${def.id}:${ally.id}`,
+          });
+        }
+      }
+      continue;
+    }
+
     if (def.targeting.type !== 'creature') continue;
 
     for (const ally of allies) {
@@ -656,9 +708,22 @@ export function scoreCandidates(
       if (isReviveOnly && !downed) continue;
       if (!downed && hpRatio > 0.45) continue;
 
+      let layBonus = 0;
+      if (def.id === 'layOnHands') {
+        const healAmt = healOf(state, content, actorId, def, u.slotLevel)?.avg ?? 5;
+        if (downed) {
+          layBonus = (healAmt <= 1 ? 14 : 0) - healAmt * 0.6;
+        } else {
+          const missing = Math.max(1, ally.hp.max - ally.hp.current);
+          const effective = Math.min(missing, healAmt);
+          const waste = Math.max(0, healAmt - missing);
+          layBonus = effective * 1.4 - waste * 0.8;
+        }
+      }
+
       const baseScore = downed
-        ? 112 + (isBonus ? 10 : 0) - slotPenalty
-        : 68 + (1 - hpRatio) * 32 + (isBonus ? 12 : 0) + (ally.id === actorId ? 8 : 0) - slotPenalty;
+        ? 112 + (isBonus ? 10 : 0) - slotPenalty + layBonus
+        : 68 + (1 - hpRatio) * 32 + (isBonus ? 12 : 0) + (ally.id === actorId ? 8 : 0) - slotPenalty + layBonus;
 
       if (validateAction(state, actorId, def.id, { entities: [ally.id] }, u.opts, content, view).ok) {
         candidates.push({
@@ -754,6 +819,50 @@ export function scoreCandidates(
       validateAction(state, actorId, def.id, {}, u.opts, content, view).ok
     ) {
       candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: bestStaticOffense + 5, tag: `buff:${def.id}` });
+      continue;
+    }
+    // Баффы 6 новых классов: Ярость, Безрассудная атака, Дикий облик, Врождённое чародейство, Ледяной доспех,
+    // Усиленное заклинание, Дубинка, Вдохновение барда.
+    if (def.targeting.type === 'self' && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
+      const applies = (st: string) => always.some((e) => e.e === 'applyStatus' && e.status === st);
+      if (applies('rage') && !statuses.has('rage')) {
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 58, tag: `buff:${def.id}` });
+      } else if (applies('reckless') && !statuses.has('reckless') && bestStaticOffense > 0) {
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: bestStaticOffense + 6, tag: `buff:${def.id}` });
+      } else if (
+        applies('wildShape') &&
+        !statuses.has('wildShape') &&
+        (pinned || actor.hp.current <= actor.hp.max * 0.75)
+      ) {
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 54, tag: `buff:${def.id}` });
+      } else if (applies('innateSorcery') && !statuses.has('innateSorcery')) {
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 56, tag: `buff:${def.id}` });
+      } else if (applies('armorOfAgathys') && actor.hp.temp === 0 && !statuses.has('armorOfAgathys')) {
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, {}),
+          score: 52 - (u.slotLevel ?? 0) * 2,
+          tag: `buff:${def.id}`,
+        });
+      } else if (applies('empoweredSpell') && !statuses.has('empoweredSpell') && bestStaticOffense > 0) {
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: bestStaticOffense + 4, tag: `buff:${def.id}` });
+      } else if (applies('shillelagh') && !statuses.has('shillelagh') && pinned) {
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 44, tag: `buff:${def.id}` });
+      }
+      continue;
+    }
+    if (def.id === 'bardicInspiration' && def.targeting.type === 'creature' && otherAllies.length > 0) {
+      const ally = otherAllies.find(
+        (a) =>
+          !activeStatusIds(a, content).has('bardicInspiration') &&
+          validateAction(state, actorId, def.id, { entities: [a.id] }, u.opts, content, view).ok,
+      );
+      if (ally) {
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, { entities: [ally.id] }),
+          score: 44,
+          tag: `buff:${def.id}:${ally.id}`,
+        });
+      }
     }
   }
 

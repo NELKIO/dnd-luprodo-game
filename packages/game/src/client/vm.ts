@@ -216,8 +216,18 @@ function polarityOf(content: ContentBundle, statusId: string): StatusChipVM['pol
       const by = 'side' in m.on && m.on.side === 'by';
       score += (m.mode === 'advantage') === by ? 1 : -1;
     } else if (m.m === 'rollMode') score += m.mode === 'advantage' ? 1 : -1;
-    else if (m.m === 'rollBonus' || m.m === 'ac') score += 1;
-    else if (m.m === 'speed' && m.add) score -= 1;
+    else if (m.m === 'rollBonus') {
+      const neg =
+        (typeof m.value === 'number' && m.value < 0) ||
+        (typeof m.value === 'object' && 'mul' in m.value && m.value.mul[1] < 0);
+      const against = m.on.roll === 'attack' && 'side' in m.on && m.on.side === 'against';
+      score += neg === against ? 1 : -1;
+    } else if (m.m === 'ac' || m.m === 'damageBonus' || m.m === 'grant') score += 1;
+    else if (m.m === 'speed' && m.add) score += toMeters(m.add) >= 0 ? 1 : -1;
+    else if (m.m === 'tag') {
+      if (m.tags.includes('shillelagh') || m.tags.includes('innateSorcery')) score += 1;
+      if (m.tags.includes('noHealing') || m.tags.includes('illuminated')) score -= 1;
+    }
   }
   return score > 0 ? 'buff' : score < 0 ? 'debuff' : 'neutral';
 }
@@ -448,7 +458,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       choice,
       tier,
       ...(tier === 'urgent' && enabled ? { urgentGlow: true } : {}),
-      name: itemDef ? { key: itemDef.name } : { key: def.name },
+      name: itemDef && itemDef.use?.action === def.id ? { key: itemDef.name } : { key: def.name },
       ...(weapon ? { weaponName: weapon.name } : {}),
       ...((itemDef?.icon ?? def.icon) ? { icon: itemDef?.icon ?? def.icon } : {}),
       economy: economyOf(def),
@@ -496,6 +506,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
         continue;
       if (id === 'escapeGrapple' && !statuses.has('grappled')) continue;
       if (id === 'escapeRestraint' && !statuses.has('restrained')) continue;
+      if (id === 'offhandAttack') {
+        const offId = c.equipment.offHand;
+        const offItem = offId ? content.items[s.items[offId]?.defId ?? ''] : undefined;
+        if (!offItem?.weapon) continue;
+      }
       const def = content.actions[id];
       if (!def || def.tags.includes('item')) continue;
       const slot = slotOf(s, c, def, undefined, undefined, smiteReady);
@@ -1180,13 +1195,20 @@ export function createViewModels(deps: VmDeps): ViewModels {
                     available: !s.combat?.turn.reactionUsed[c?.id ?? ''],
                   }
                 : x.res === 'spellSlot'
-                  ? {
-                      kind: 'spellSlot' as const,
-                      amount: x.amount,
-                      level: 1,
-                      label: { key: 'ui.cost.spellSlot', params: { level: 1 } },
-                      available: (c?.resources.spellSlot?.current ?? 0) > 0,
-                    }
+                  ? (() => {
+                      const level =
+                        typeof x.level === 'number'
+                          ? x.level
+                          : (def.minSlotLevel ?? content.actions[def.id]?.spell?.level ?? 1);
+                      const slots = c?.resources.spellSlot?.byLevel ?? [];
+                      return {
+                        kind: 'spellSlot' as const,
+                        amount: x.amount,
+                        level,
+                        label: { key: 'ui.cost.spellSlot', params: { level } },
+                        available: slots.some((n, i) => i + 1 >= level && n >= x.amount),
+                      };
+                    })()
                   : {
                       kind: 'resource' as const,
                       amount: x.amount,

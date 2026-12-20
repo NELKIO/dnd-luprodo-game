@@ -33,7 +33,11 @@ export const HAZARD_REACTIONS = ['ignite', 'douse', 'freeze', 'melt', 'electrify
 
 const effectUnion = () =>
   z.union([
-    z.strictObject({ e: z.literal('modifyWindow'), op: z.enum(['interrupt', 'halveDamage']) }),
+    z.strictObject({
+      e: z.literal('modifyWindow'),
+      op: z.enum(['interrupt', 'halveDamage', 'reduceDamage']),
+      amount: ValueExprSchema.optional(),
+    }),
     z.strictObject({
       e: z.literal('damage'),
       to: SubjectSchema.optional(),

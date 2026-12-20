@@ -1,9 +1,11 @@
+import { createLoop } from '@luprodo/render-core';
 import * as THREE from 'three';
 import { academySeal } from '../arena';
 import { createToonRamp, type MaterialHook } from '../materials/palette';
 import { Sculpt, TAU } from '../sculpt';
 import { applyCharacterAppearance, type CharacterAppearance3D, disposeAppearance, disposeParts } from './appearance3d';
-import { findNode } from './equipmentVisuals';
+import { forge } from './armory';
+import { findNode, makeBow, stowWeapon, visualForItem } from './equipmentVisuals';
 
 export interface CharacterPreviewEquipment {
   mainHand?: string;
@@ -267,7 +269,17 @@ function buildWeaponMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
   const s = new Sculpt();
   const id = kind.toLowerCase();
 
-  if (id.includes('axe')) {
+  if (
+    kind === 'rapier' ||
+    kind === 'spear' ||
+    kind === 'javelin' ||
+    kind === 'greatsword' ||
+    kind === 'scimitar' ||
+    kind === 'whip' ||
+    kind === 'druidStaff'
+  ) {
+    s.append(forge(kind));
+  } else if (id.includes('axe')) {
     s.rod('#6d4429', [0, -0.25, 0], [0, 1.05, 0], 0.036, 0.032, 8);
     s.drum('#d9a44a', 0, 0.85, 0, 0.05, 0.05, 0.12, 8);
     s.relief(
@@ -312,23 +324,6 @@ function buildWeaponMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
     s.rod('#543424', [0, -0.12, 0], [0, 0.1, 0], 0.028, 0.028, 6);
     s.box('#e8b854', 0, 0.12, 0, 0.18, 0.035, 0.045);
     s.rod('#d6e0ec', [0, 0.14, 0], [0, 0.52, 0], 0.038, 0.004, 4);
-  } else if (id.includes('scimitar')) {
-    s.rod('#543424', [0, -0.14, 0], [0, 0.12, 0], 0.032, 0.032, 8);
-    s.box('#e8b854', 0, 0.14, 0, 0.24, 0.04, 0.055);
-    s.relief(
-      '#d5dfec',
-      [
-        [-0.035, 0.16],
-        [0.04, 0.16],
-        [0.1, 0.55],
-        [0.06, 0.94],
-        [-0.04, 0.84],
-        [0.02, 0.52],
-      ],
-      0,
-      0.028,
-      0.008,
-    );
   } else {
     // Longsword / shortsword / default blade
     const len = id.includes('short') ? 0.72 : 0.96;
@@ -350,7 +345,7 @@ function buildWeaponMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
   const mesh = new THREE.Mesh(s.geometry(), mat);
   mesh.name = `preview:weapon:${kind}`;
   mesh.castShadow = true;
-  mesh.rotation.x = Math.PI * 0.42;
+  mesh.rotation.x = isArcane || kind === 'spear' || kind === 'javelin' ? 0.32 : 0.68;
   return mesh;
 }
 
@@ -394,7 +389,7 @@ function buildShieldMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
   return mesh;
 }
 
-function buildRangedMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh {
+function buildRangedMesh(kind: string, materialHook?: MaterialHook): THREE.Object3D {
   const s = new Sculpt();
   const id = kind.toLowerCase();
   if (id.includes('crossbow')) {
@@ -402,16 +397,24 @@ function buildRangedMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
     s.box('#9aa6ba', 0, 0.02, 0.28, 0.58, 0.045, 0.06);
     s.rod('#f2e6cc', [-0.28, 0.02, 0.26], [0, 0.03, 0.05], 0.008);
     s.rod('#f2e6cc', [0.28, 0.02, 0.26], [0, 0.03, 0.05], 0.008);
+  } else if (id === 'shortbow' || id === 'longbow') {
+    const bow = makeBow(id === 'longbow');
+    bow.name = `preview:ranged:${kind}`;
+    bow.traverse((node) => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const src = node.material as THREE.MeshStandardMaterial;
+      node.material = applyHook(
+        new THREE.MeshToonMaterial({ color: src.color, vertexColors: src.vertexColors }),
+        materialHook,
+      );
+      src.dispose();
+      node.castShadow = true;
+    });
+    return bow;
   } else {
-    const long = id.includes('long');
-    const h = long ? 0.68 : 0.52;
-    const curve = long ? 0.22 : 0.18;
-    s.rod('#7a4d2c', [0, 0, 0], [0, h * 0.55, -curve * 0.55], 0.032, 0.024, 6);
-    s.rod('#7a4d2c', [0, h * 0.55, -curve * 0.55], [0, h, -curve], 0.024, 0.016, 6);
-    s.rod('#7a4d2c', [0, 0, 0], [0, -h * 0.55, -curve * 0.55], 0.032, 0.024, 6);
-    s.rod('#7a4d2c', [0, -h * 0.55, -curve * 0.55], [0, -h, -curve], 0.024, 0.016, 6);
-    s.rod('#d9a44a', [0, -0.09, 0], [0, 0.09, 0], 0.038, 0.038, 8);
-    s.rod('#f2e6cc', [0, -h, -curve], [0, h, -curve], 0.008, 0.008, 4);
+    const weapon = buildWeaponMesh(kind, materialHook);
+    weapon.name = `preview:ranged:${kind}`;
+    return weapon;
   }
   const mat = applyHook(new THREE.MeshToonMaterial({ vertexColors: true }), materialHook);
   const mesh = new THREE.Mesh(s.geometry(), mat);
@@ -474,7 +477,9 @@ export function attachEquipmentVisuals(
   const chest = findNode(heroRoot, 'chest') ?? heroRoot;
 
   if (eq.mainHand) {
-    const weapon = buildWeaponMesh(eq.mainHand, materialHook);
+    const druid = eq.mainHand === 'quarterstaff' && eq.offHand === 'shield';
+    const weapon = buildWeaponMesh(druid ? 'druidStaff' : eq.mainHand, materialHook);
+    weapon.name = `preview:weapon:${eq.mainHand}`;
     right.add(weapon);
     next.push(weapon);
   }
@@ -489,12 +494,12 @@ export function attachEquipmentVisuals(
   if (eq.ranged) {
     const ranged = buildRangedMesh(eq.ranged, materialHook);
     if (!eq.mainHand && !eq.offHand) {
-      left.add(ranged);
-      ranged.position.set(0, 0.06, 0.08);
+      const bow = eq.ranged === 'shortbow' || eq.ranged === 'longbow';
+      (bow ? left : right).add(ranged);
+      if (bow) ranged.rotation.set(0.13, 0.5, -0.35);
     } else {
       chest.add(ranged);
-      ranged.position.set(0, 0.08, -0.32);
-      ranged.rotation.set(0, Math.PI, 0.55);
+      stowWeapon(ranged, visualForItem(eq.ranged, '', 'ranged'));
     }
     next.push(ranged);
   }
@@ -566,7 +571,7 @@ export function createCharacterPreviewStage(
   const initW = Math.max(1, container.clientWidth || 320);
   const initH = Math.max(1, container.clientHeight || 420);
 
-  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 2));
+  renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, 1.5));
   renderer.setSize(initW, initH, false);
   renderer.setClearColor(0x000000, 0);
   renderer.shadowMap.enabled = true;
@@ -670,14 +675,10 @@ export function createCharacterPreviewStage(
   canvas.addEventListener('pointerup', onPointerUp);
   canvas.addEventListener('pointercancel', onPointerUp);
 
-  let rafId = 0;
   let elapsed = 0;
-  let prevTime = 0;
 
-  const renderFrame = (now: number) => {
+  const stepFrame = (dt: number) => {
     if (disposed) return;
-    const dt = prevTime > 0 ? Math.min(0.05, Math.max(0, (now - prevTime) / 1000)) : 0;
-    prevTime = now;
     elapsed += dt;
 
     currentYaw += (targetYaw - currentYaw) * Math.min(1, dt * 14 || 1);
@@ -691,12 +692,14 @@ export function createCharacterPreviewStage(
     pedestal.sealMat.emissiveIntensity = 0.85 + 0.18 * Math.sin(elapsed * 1.6);
 
     renderer.render(scene, camera);
-    if (typeof globalThis.requestAnimationFrame === 'function') {
-      rafId = globalThis.requestAnimationFrame(renderFrame);
-    }
   };
 
-  renderFrame(0);
+  stepFrame(0);
+  const loop =
+    typeof globalThis.requestAnimationFrame === 'function'
+      ? createLoop({ frame: (dt) => stepFrame(dt) }, { maxDelta: 0.05, maxFps: 30, pauseWhenHidden: true })
+      : null;
+  loop?.start();
 
   return {
     setAppearance(a) {
@@ -723,9 +726,7 @@ export function createCharacterPreviewStage(
     dispose() {
       if (disposed) return;
       disposed = true;
-      if (rafId && typeof globalThis.cancelAnimationFrame === 'function') {
-        globalThis.cancelAnimationFrame(rafId);
-      }
+      loop?.stop();
       canvas.removeEventListener('pointerdown', onPointerDown);
       canvas.removeEventListener('pointermove', onPointerMove);
       canvas.removeEventListener('pointerup', onPointerUp);
@@ -748,8 +749,8 @@ export function createCharacterPreviewStage(
       scene.remove(keyLight, hemi, fillLight, rimLight);
       scene.clear();
       toonRamp.dispose();
-      renderer.forceContextLoss?.();
       renderer.dispose();
+      renderer.forceContextLoss?.();
       canvas.remove();
     },
   };

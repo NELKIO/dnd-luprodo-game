@@ -95,84 +95,84 @@ function cadet(
 export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'kairen-irsan': cadet('Knight', 0.8, 0.38, {
     bodyType: 'athletic',
-    hairStyle: 'spiky',
-    hairColor: '#ffc736',
+    hairStyle: 'short',
+    hairColor: '#e8c474',
     outfitStyle: 'light',
-    outfitPrimary: '#172650',
-    outfitSecondary: '#ac1837',
-    accentColor: '#ffce5c',
-    cloakColor: '#162047',
+    outfitPrimary: '#1e283b',
+    outfitSecondary: '#6b232a',
+    accentColor: '#d4ae58',
+    cloakColor: '#192133',
   }),
   'ilvera-tess': cadet('Rogue', 0.78, 0.36, {
     bodyType: 'slim',
     hairStyle: 'ponytail',
-    hairColor: '#ed143d',
+    hairColor: '#c94524',
     outfitStyle: 'light',
-    outfitPrimary: '#bb1635',
-    outfitSecondary: '#471931',
-    accentColor: '#ffce60',
-    cloakColor: '#941735',
+    outfitPrimary: '#6d212b',
+    outfitSecondary: '#3b2420',
+    accentColor: '#d6ae56',
+    cloakColor: '#581922',
   }),
   'tamir-vale': cadet('Knight', 0.84, 0.4, {
     bodyType: 'athletic',
     hairStyle: 'short',
-    hairColor: '#1556d1',
+    hairColor: '#1f3666',
     outfitStyle: 'medium',
-    outfitPrimary: '#163a83',
-    outfitSecondary: '#adc7e6',
-    accentColor: '#f6c660',
-    cloakColor: '#0e337d',
+    outfitPrimary: '#242d52',
+    outfitSecondary: '#47506d',
+    accentColor: '#d8b25a',
+    cloakColor: '#292e54',
   }),
   'pim-okar': cadet('Mage', 0.78, 0.3, {
     bodyType: 'slim',
     hairStyle: 'long',
-    hairColor: '#f0f3ff',
+    hairColor: '#e8ecf5',
     outfitStyle: 'robe',
-    outfitPrimary: '#fffaeb',
-    outfitSecondary: '#a1b7df',
-    accentColor: '#efb342',
-    cloakColor: '#dae4fa',
+    outfitPrimary: '#ebe5d8',
+    outfitSecondary: '#2f2726',
+    accentColor: '#cfa852',
+    cloakColor: '#3a3030',
   }),
   'siren-infinite': cadet('Mage', 0.79, 0.35, {
     bodyType: 'slim',
-    hairStyle: 'short',
-    hairColor: '#f4ad43',
+    hairStyle: 'spiky',
+    hairColor: '#be6a34',
     outfitStyle: 'robe',
-    outfitPrimary: '#eda233',
-    outfitSecondary: '#743834',
-    accentColor: '#fff1ab',
-    cloakColor: '#b75928',
+    outfitPrimary: '#24232a',
+    outfitSecondary: '#1a1920',
+    accentColor: '#d4ac54',
+    cloakColor: '#2c2933',
   }),
   'amy-crimson': cadet('Knight', 0.8, 0.37, {
     bodyType: 'slim',
     hairStyle: 'long',
-    hairColor: '#b4133b',
-    outfitStyle: 'heavy',
-    outfitPrimary: '#940f36',
-    outfitSecondary: '#632440',
-    accentColor: '#ffcd68',
-    cloakColor: '#ad103c',
+    hairColor: '#a82e2b',
+    outfitStyle: 'light',
+    outfitPrimary: '#5e1d25',
+    outfitSecondary: '#261f24',
+    accentColor: '#d4ac54',
+    cloakColor: '#231d24',
   }),
   'eugene-reincarnated': cadet('Knight', 0.85, 0.4, {
     bodyType: 'athletic',
     hairStyle: 'spiky',
-    hairColor: '#bcc6db',
+    hairColor: '#bfc7d4',
     outfitStyle: 'medium',
-    outfitPrimary: '#28212e',
-    outfitSecondary: '#211d2b',
-    accentColor: '#dea249',
-    cloakColor: '#201931',
+    outfitPrimary: '#252a38',
+    outfitSecondary: '#4a4e58',
+    accentColor: '#cfa552',
+    cloakColor: '#26272c',
   }),
   'sienna-archmage': cadet('Mage', 0.78, 0.35, {
     speciesId: 'elf',
     bodyType: 'slim',
-    hairStyle: 'braid',
-    hairColor: '#c7a6fa',
+    hairStyle: 'long',
+    hairColor: '#d4cee4',
     outfitStyle: 'robe',
-    outfitPrimary: '#29204f',
-    outfitSecondary: '#121333',
-    accentColor: '#f6c05b',
-    cloakColor: '#392563',
+    outfitPrimary: '#231e30',
+    outfitSecondary: '#181422',
+    accentColor: '#d4ac54',
+    cloakColor: '#2a223a',
   }),
   'horven-dol': {
     base: `${ADV}Barbarian`,
@@ -452,7 +452,7 @@ const CLIPS: Record<RigKind, ClipMap> = {
     walk: { clip: 'Walking_A' },
     run: { clip: 'Running_A' },
     attack_melee: { clip: ['1H_Melee_Attack_Chop', '1H_Melee_Attack_Slice_Diagonal'], impactAt: 0.42 },
-    attack_ranged: { clip: '1H_Ranged_Shoot', impactAt: 0.45 },
+    attack_ranged: { clip: ['2H_Ranged_Shoot', '1H_Ranged_Shoot'], impactAt: 0.45 },
     cast: { clip: 'Spellcast_Shoot', impactAt: 0.5 },
     hit: { clip: ['Hit_A', 'Hit_B'] },
     dodge: { clip: ['Dodge_Backward', 'Block'], endAt: 0.85 },
@@ -504,6 +504,27 @@ export interface CharacterView {
 
 const textureCache = new Map<string, THREE.Texture>();
 
+/** Hair is baked into the skinned head primitive of these KayKit bases (atlas column 1,
+ * including the Mage's tied tail). Never edit the GLTF shared by other party members. */
+function removeStockHair(m: THREE.Mesh, owned: THREE.BufferGeometry[]) {
+  const g = m.geometry,
+    uv = g.getAttribute('uv');
+  if (!uv || !g.index || !/^(Knight|Rogue|Mage)_Head$/.test(m.name)) return false;
+  const keep: number[] = [];
+  for (let i = 0; i < g.index.count; i += 3) {
+    const a = g.index.getX(i),
+      b = g.index.getX(i + 1),
+      c = g.index.getX(i + 2);
+    if (Math.floor(uv.getX(a) * 8) === 1 && Math.floor(uv.getX(b) * 8) === 1 && Math.floor(uv.getX(c) * 8) === 1)
+      continue;
+    keep.push(a, b, c);
+  }
+  if (!keep.length || keep.length === g.index.count) return false;
+  m.geometry = g.clone().setIndex(keep);
+  owned.push(m.geometry);
+  return true;
+}
+
 export function createCharacter(
   assets: AssetLoader,
   mats: MaterialFactory,
@@ -525,12 +546,15 @@ export function createCharacter(
   }
   const meshes: THREE.Mesh[] = [];
   const extraGeometries: THREE.BufferGeometry[] = [];
+  const look = appearance ?? def.appearance;
+  let needsScalp = false;
   model.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     let hidden = false;
     for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) hidden = true;
     if (hidden) return;
+    if (look && def.appearance && removeStockHair(m, extraGeometries)) needsScalp = true;
     // KayKit meshes use a multi-colour atlas: dyeing the entire head/body a second
     // time would tint the eyes and turn gold buttons into navy ones.
     if (def.appearance && !appearance) m.userData.appearanceIgnore = true;
@@ -603,11 +627,25 @@ export function createCharacter(
       extraGeometries.push(patchGeo, strapGeo);
     }
   }
-  const look = appearance ?? def.appearance;
   let height = shape.height;
   if (look && def.rig !== 'wolf') {
     const known = new Set<THREE.Object3D>(meshes);
-    applyCharacterAppearance(model, look, materialHook ? { materialHook } : {});
+    if (needsScalp) {
+      // Stock faces are open behind the temples. Close them even for the bald creator option.
+      const skull = new THREE.SphereGeometry(1, 16, 12).scale(0.47, 0.48, 0.455);
+      extraGeometries.push(skull);
+      const skin = new THREE.Mesh(skull, mats.get({ kind: 'character', color: look.skinTone }));
+      skin.userData.appearanceIgnore = true;
+      skin.name = 'appearance:scalp';
+      skin.position.set(0, 0.435, -0.045);
+      skin.castShadow = true;
+      findNode(model, 'head')?.add(skin);
+    }
+    applyCharacterAppearance(
+      model,
+      appearance ? look : { ...look, portraitId: key },
+      materialHook ? { materialHook } : {},
+    );
     height *= proportions(look).height;
     model.traverseVisible((o) => {
       const m = o as THREE.Mesh;

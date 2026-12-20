@@ -198,4 +198,44 @@ export const hazards: HazardDef[] = [
     ],
     duration: { minutes: 1 },
   }),
+  A.hazard('moonbeam', {
+    layer: 'ground',
+    onEnter: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'con',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'damage', type: 'radiant', amount: { dice: '2d10' } }],
+        onSuccess: [{ e: 'damage', type: 'radiant', amount: { half: { dice: '2d10' } } }],
+      },
+    ],
+    onTurnStart: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'con',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'damage', type: 'radiant', amount: { dice: '2d10' } }],
+        onSuccess: [{ e: 'damage', type: 'radiant', amount: { half: { dice: '2d10' } } }],
+      },
+    ],
+    duration: { minutes: 1 },
+  }),
+  A.hazard('voidHunger', {
+    layer: 'cloud',
+    blocksSight: true,
+    difficultTerrain: true,
+    onTurnStart: [{ e: 'damage', type: 'cold', amount: { dice: '2d6' } }],
+    onTurnEnd: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'damage', type: 'acid', amount: { dice: '2d6' } }],
+      },
+    ],
+    duration: { minutes: 1 },
+  }),
 ];

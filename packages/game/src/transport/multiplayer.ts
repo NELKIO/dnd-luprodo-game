@@ -270,12 +270,23 @@ export function createMemoryRoomRelay(options: MemoryRoomOptions = {}) {
           turnKey = key;
           aiCommands = 0;
         }
-        const cmd = state.pendingReaction
-          ? chooseAiReaction(state, content, map)
-          : ++aiCommands > 12
-            ? { t: 'endTurn' as const, actor }
-            : chooseAiCommand(state, actor, content, map);
-        if (cmd) command('ai', cmd);
+        let cmd: Command | null = null;
+        try {
+          cmd = state.pendingReaction
+            ? chooseAiReaction(state, content, map)
+            : ++aiCommands > 12
+              ? { t: 'endTurn' as const, actor }
+              : chooseAiCommand(state, actor, content, map);
+        } catch {
+          cmd = null;
+        }
+        const res = cmd ? command('ai', cmd) : undefined;
+        if (!res?.ok) {
+          const fallback: Command = state.pendingReaction
+            ? { t: 'reaction', promptId: state.pendingReaction.id, accept: false }
+            : { t: 'endTurn', actor };
+          command('ai', fallback);
+        }
       }),
     );
   }

@@ -66,7 +66,11 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   const hooks: Partial<Scene3DHooks> = {
     material: materials.hook,
     postprocess: (composer, pctx) => {
-      post = installS4Post(composer, pctx, settings, { session: ctx.session, entity: (id) => scene.entity(id) });
+      post = installS4Post(composer, pctx, settings, {
+        session: ctx.session,
+        entity: (id) => scene.entity(id),
+        prop: (id) => scene.prop(id),
+      });
     },
     frame: (dt, s) => {
       if (anti.stableLights) stabilizer.apply();

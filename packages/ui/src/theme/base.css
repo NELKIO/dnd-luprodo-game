@@ -7,7 +7,7 @@
 /* ─── Переменные темы (значения по умолчанию) ─────────────────────────────── */
 .lp-ui {
   /* Палитра (единая тёплая палитра Diablo × BG3: дымчатый обсидиан, античная бронза, тёплый янтарь) */
-  --ui-bg: rgba(22, 16, 11, 0.88);
+  --ui-bg: rgba(22, 16, 11, 0.92);
   --ui-bg-2: rgba(38, 28, 19, 0.93);
   --ui-bg-3: rgba(12, 8, 5, 0.52);
   --ui-text: #f5ebd7;
@@ -479,7 +479,7 @@
   border-image-repeat: var(--ui-frame-repeat);
   border-radius: var(--ui-radius);
   box-shadow: var(--ui-shadow);
-  backdrop-filter: var(--ui-blur);
+  backdrop-filter: var(--ui-blur, none);
 }
 .lp-title {
   font-family: var(--ui-font-title);
@@ -892,7 +892,7 @@
   border-radius: 999px;
   background: var(--ui-bg);
   box-shadow: var(--ui-shadow);
-  backdrop-filter: var(--ui-blur);
+  backdrop-filter: var(--ui-blur, none);
   font-size: var(--ui-font-size-sm);
   color: var(--ui-text-dim);
   text-shadow: var(--ui-text-shadow);
@@ -1681,7 +1681,6 @@
   stroke: var(--ui-move-plan);
   stroke-width: 7;
   stroke-linecap: butt;
-  filter: drop-shadow(0 0 7px color-mix(in srgb, var(--ui-move-plan) 85%, transparent));
   animation: lp-planned 0.85s ease-in-out infinite alternate;
 }
 .lp-tactical-orb__sphere {
@@ -1731,7 +1730,7 @@
 }
 @keyframes lp-bloodied-pulse {
   50% {
-    filter: brightness(1.24);
+    opacity: 0.78;
   }
 }
 .lp-tactical-orb__temp {
@@ -2047,6 +2046,10 @@
   position: relative;
   flex: none;
 }
+.lp-slot-wrap:hover,
+.lp-slot-wrap:focus-within {
+  z-index: 20;
+}
 .lp-slot {
   position: relative;
   display: block;
@@ -2089,19 +2092,25 @@
   box-shadow:
     0 0 0 1.5px var(--ui-accent),
     0 0 14px var(--ui-glow);
+}
+.lp-slot.is-urgent::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow:
+    inset 0 0 0 2px var(--ui-focus),
+    inset 0 0 14px var(--ui-glow);
   animation: lp-urgent-pulse 1.6s ease-in-out infinite;
 }
 @keyframes lp-urgent-pulse {
   0%,
   100% {
-    box-shadow:
-      0 0 0 1.5px var(--ui-accent),
-      0 0 10px var(--ui-glow);
+    opacity: 0.25;
   }
   50% {
-    box-shadow:
-      0 0 0 2px var(--ui-focus),
-      0 0 20px var(--ui-glow);
+    opacity: 1;
   }
 }
 .lp-slot.is-compact {
@@ -2191,7 +2200,7 @@
   padding-bottom: 6px;
   display: none;
   transform: translateX(-50%);
-  z-index: 12;
+  z-index: 25;
 }
 .lp-slot-wrap:hover .lp-slot__drawer,
 .lp-slot-wrap:focus-within .lp-slot__drawer {
@@ -2206,7 +2215,7 @@
   border-radius: var(--ui-radius-sm);
   background: var(--ui-bg-2);
   box-shadow: var(--ui-shadow);
-  backdrop-filter: var(--ui-blur);
+  backdrop-filter: var(--ui-blur, none);
   white-space: nowrap;
 }
 .lp-slot__upcasts,
@@ -2334,6 +2343,7 @@
   width: 100%;
 }
 .lp-endturn {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2369,20 +2379,22 @@
   border-color: var(--ui-line);
   cursor: default;
 }
-.lp-endturn.is-spent {
+.lp-endturn.is-spent::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: 0 0 24px var(--ui-glow);
   animation: lp-endturn-ready 1.8s ease-in-out infinite;
 }
 @keyframes lp-endturn-ready {
   0%,
   100% {
-    box-shadow:
-      var(--ui-shadow),
-      0 0 10px var(--ui-glow);
+    opacity: 0.25;
   }
   50% {
-    box-shadow:
-      var(--ui-shadow),
-      0 0 26px var(--ui-glow);
+    opacity: 1;
   }
 }
 .lp-endturn__icon {
@@ -2876,7 +2888,7 @@
   border: 1px solid color-mix(in srgb, var(--ui-move-color) 55%, transparent);
   color: var(--ui-text-strong);
   box-shadow: var(--ui-shadow);
-  backdrop-filter: var(--ui-blur);
+  backdrop-filter: var(--ui-blur, none);
 }
 .lp-hover--simple {
   border-color: var(--ui-line);
@@ -2924,7 +2936,7 @@
   border: 1px solid var(--ui-frame-color);
   color: var(--ui-text-strong);
   box-shadow: var(--ui-shadow);
-  backdrop-filter: var(--ui-blur);
+  backdrop-filter: var(--ui-blur, none);
 }
 .lp-hover__top {
   display: flex;
@@ -5551,7 +5563,9 @@
   .lp-tactical-orb__body.is-bloodied .lp-tactical-orb__liquid,
   .lp-focus-beacon.is-pulsing,
   .lp-slot.is-urgent,
-  .lp-endturn.is-spent {
+  .lp-slot.is-urgent::before,
+  .lp-endturn.is-spent,
+  .lp-endturn.is-spent::before {
     animation: none;
   }
 }
@@ -5572,7 +5586,9 @@
 .lp-ui.is-reduced-motion .lp-tactical-orb__body.is-bloodied .lp-tactical-orb__liquid,
 .lp-ui.is-reduced-motion .lp-focus-beacon.is-pulsing,
 .lp-ui.is-reduced-motion .lp-slot.is-urgent,
-.lp-ui.is-reduced-motion .lp-endturn.is-spent {
+.lp-ui.is-reduced-motion .lp-slot.is-urgent::before,
+.lp-ui.is-reduced-motion .lp-endturn.is-spent,
+.lp-ui.is-reduced-motion .lp-endturn.is-spent::before {
   /* biome-ignore lint/complexity/noImportantStyles: отключает бесконечные пульсации при «меньше движения» */
   animation: none !important;
 }

@@ -24,12 +24,8 @@ type CreateStage = (
 export type PreviewMode = 'loading' | 'stage' | 'fallback';
 
 export function hasWebGL(): boolean {
-  try {
-    const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
-  } catch {
-    return false;
-  }
+  if (typeof window === 'undefined') return false;
+  return typeof window.WebGL2RenderingContext === 'function' || typeof window.WebGLRenderingContext === 'function';
 }
 
 async function loadCreateStage(): Promise<CreateStage | null> {

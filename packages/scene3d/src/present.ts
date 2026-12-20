@@ -33,7 +33,7 @@ import type { CharacterView } from './characters/loadCharacter';
 import type { PropView } from './props';
 import type { AuraSet } from './vfx/buff';
 import { fireball, flameCone } from './vfx/fire';
-import { healBurst } from './vfx/heal';
+import { healBurst, potionSplash } from './vfx/heal';
 import { dustRing, impactBurst, missPuff } from './vfx/impact';
 import type { ParticleSystem } from './vfx/particles';
 import type { ProjectileKind, ProjectileSystem } from './vfx/projectile';
@@ -83,6 +83,8 @@ export interface PresentApi {
   faceToward(id: EntityId, p: Vec3 | THREE.Vector3): void;
   /** Точка на теле: `chest` — центр груди, `hand` — откуда летит снаряд, `feet`. */
   point(id: EntityId, where: 'chest' | 'hand' | 'feet' | 'head'): THREE.Vector3 | null;
+  /** 3D-прыжок по параболической дуге (присед → полёт → мягкое приземление). */
+  jump?(id: EntityId, from: Vec3, to: Vec3, opts?: { speed?: number; onLand?: () => void }): Promise<void>;
   /** Показать/скрыть существо (появление). */
   setVisible(id: EntityId, v: boolean): void;
   /** Освежить снаряжение по состоянию. */
@@ -209,7 +211,8 @@ export function actionDamageType(def: ActionDef | undefined): DamageType | undef
   return d?.type as DamageType | undefined;
 }
 
-export function projectileFor(dt: DamageType | undefined): ProjectileKind {
+export function projectileFor(dt: DamageType | undefined, actionId?: string): ProjectileKind {
+  if (actionId === 'eldritchBlast') return 'eldritch';
   switch (dt) {
     case 'fire':
       return 'fireBolt';
@@ -217,9 +220,17 @@ export function projectileFor(dt: DamageType | undefined): ProjectileKind {
       return 'frost';
     case 'radiant':
       return 'radiant';
-    case 'force':
+    case 'lightning':
+      return 'lightning';
+    case 'acid':
+      return 'acid';
+    case 'poison':
+      return 'poison';
     case 'psychic':
+      return 'psychic';
+    case 'force':
     case 'necrotic':
+    case 'thunder':
       return 'force';
     default:
       return 'fireBolt';
@@ -331,14 +342,47 @@ function createRun(
 
   // ─── Попадание и промах ────────────────────────────────────────────────────
 
-  /** Какие попадания подсвечивают цель (огонь, сила, свет, холод, молния). */
+  /** Какие попадания подсвечивают цель (огонь, сила, свет, холод, молния, психика, кислота, яд, некротика). */
   const FLASH_OF: Record<string, string> = {
     fire: '#ff7a24',
     force: '#b48cff',
     radiant: '#ffd770',
     cold: '#8fd8ff',
     lightning: '#b8d8ff',
+    thunder: '#8faaff',
+    psychic: '#d966ff',
+    acid: '#a6f03c',
+    poison: '#8cd642',
+    necrotic: '#80e88a',
   };
+
+  async function performJump(actor: EntityId, path: Vec3[]): Promise<void> {
+    const from = path[0];
+    const to = path[path.length - 1];
+    if (!from || !to) return;
+    api.faceToward(actor, to);
+    const len = Math.hypot(to.x - from.x, to.z - from.z);
+    const landPt = new THREE.Vector3(to.x, to.y, to.z);
+    if (api.jump) {
+      await withTimeout(
+        api.jump(actor, from, to, {
+          speed: opts.speed,
+          onLand: () => dustRing(api.particles, landPt, 0.5, 22),
+        }),
+        sp(2200) + len * 180,
+      );
+      if (api.session?.live?.arrival) {
+        await withTimeout(api.session.live.arrival(actor), 800);
+      }
+      return;
+    }
+    const c = api.character(actor);
+    if (c) play(c, 'jump');
+    if (api.session?.live?.arrival) {
+      await withTimeout(api.session.live.arrival(actor), (len / Math.max(0.5, api.session.live.speed)) * 1000 + 1500);
+    }
+    dustRing(api.particles, landPt, 0.5, 22);
+  }
 
   async function hit(
     target: EntityId,
@@ -380,7 +424,6 @@ function createRun(
     if (!skipOverride && (await overridden(e, () => presentEvent(e, true), 1))) return;
     switch (e.t) {
       case 'moved': {
-        const c = api.character(e.actor);
         if (e.kind === 'teleport') {
           const from = e.path[0];
           const to = e.path[e.path.length - 1];
@@ -388,7 +431,10 @@ function createRun(
           if (to) dustRing(api.particles, new THREE.Vector3(to.x, to.y, to.z), 0.4, 20);
           return;
         }
-        if (e.kind === 'jump' && c) play(c, 'jump');
+        if (e.kind === 'jump') {
+          await performJump(e.actor, e.path);
+          return;
+        }
         const len = e.path.reduce(
           (acc, p, i) =>
             i === 0 ? 0 : acc + Math.hypot(p.x - (e.path[i - 1] as Vec3).x, p.z - (e.path[i - 1] as Vec3).z),
@@ -594,6 +640,31 @@ function createRun(
       await api.wait(sp(300));
       return;
     }
+
+    // Бросок зелья лечения (`throwPotion`): светящаяся рубиново-золотая склянка летит по высокой дуге и разбивается.
+    if (decl.action === 'throwPotion') {
+      const land = decl.targets.point
+        ? new THREE.Vector3(decl.targets.point.x, decl.targets.point.y, decl.targets.point.z)
+        : firstTarget
+          ? (api.point(firstTarget, 'feet') ?? targetPoint)
+          : targetPoint;
+      const throwAnim: AnimState = actor?.animator.has('attack_ranged') ? 'attack_ranged' : 'cast';
+      const h = play(actor, throwAnim, 0);
+      await withTimeout(h.impact, sp(900));
+      const hand = api.point(decl.actor, 'hand') ?? origin;
+      const splashRadius =
+        def?.targeting.type === 'area' && 'size' in def.targeting ? Math.max(1.2, toMeters(def.targeting.size)) : 1.6;
+      if (hand && land) {
+        const hitTarget = land.clone().add(new THREE.Vector3(0, 0.22, 0));
+        await withTimeout(api.projectiles.fire('potion', hand, hitTarget, { speed: 9.5 }), 2500);
+        potionSplash(api.particles, land, splashRadius);
+        api.flash(land.clone().add(new THREE.Vector3(0, 0.5, 0)), '#ff6b7a', 11, 0.45);
+      }
+      for (const e of group) await presentEvent(e);
+      await withTimeout(h.done, sp(350));
+      return;
+    }
+
     const attackRolls = group.filter(
       (e): e is Extract<GameEvent, { t: 'roll' }> =>
         e.t === 'roll' && e.roll.kind === 'attack' && e.roll.who === decl.actor,
@@ -618,11 +689,17 @@ function createRun(
         if (style === 'ranged') actor?.equipment?.wield('ranged');
         const anim: AnimState =
           style === 'spellAttack' ? 'cast' : style === 'ranged' ? 'attack_ranged' : 'attack_melee';
-        const h = play(actor, anim, style === 'spellAttack' ? 0 : ri);
+        const weapon = actor?.equipment?.rangedKind;
+        const bow = weapon === 'shortbow' || weapon === 'longbow';
+        const variant = style === 'spellAttack' ? 0 : style === 'ranged' ? (bow ? 0 : 1) : ri;
+        const h = play(actor, anim, variant);
         await withTimeout(h.impact, sp(1400));
         const hitRoll = r.outcome === 'success' || r.outcome === 'critSuccess';
         const crit = r.outcome === 'critSuccess';
-        const from = api.point(decl.actor, ranged ? 'hand' : 'chest');
+        const dmg = chunk.filter((e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage');
+        const rollDtype = (dmg.find((d) => d.target === target)?.type ?? dtype) as DamageType | undefined;
+        const released = style === 'ranged' ? actor?.equipment?.release?.() : undefined;
+        const from = released ?? api.point(decl.actor, ranged ? 'hand' : 'chest');
         if (ranged && target && from) {
           const to = api.point(target, 'chest') ?? from;
           // Промах — мимо, чуть в сторону и дальше.
@@ -634,20 +711,33 @@ function createRun(
                 .add(new THREE.Vector3(0.5, -0.6, 0));
           const kind: ProjectileKind =
             style === 'spellAttack'
-              ? projectileFor(dtype)
-              : actor?.equipment?.rangedKind === 'crossbow'
+              ? projectileFor(rollDtype, decl.action)
+              : weapon === 'crossbow'
                 ? 'bolt'
-                : 'arrow';
+                : weapon === 'spear' || weapon === 'javelin'
+                  ? 'javelin'
+                  : weapon === 'dagger'
+                    ? 'dagger'
+                    : 'arrow';
           await withTimeout(api.projectiles.fire(kind, from, aim), 2500);
         }
         // Урон куска — всем, кого он задел: цели броска (с критом броска), себе, шипам, брызгам.
-        const dmg = chunk.filter((e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage');
         const lethal = (id: EntityId) =>
           chunk.some((e) => e.t === 'life' && e.who === id && (e.state === 'dead' || e.state === 'downed'));
         if (target && !hitRoll && !dmg.some((d) => d.target === target)) await miss(target, from);
         for (const d of dmg) {
           const onTarget = d.target === target;
           const src = onTarget ? from : d.source ? api.point(d.source, 'chest') : null;
+          if (onTarget && decl.action === 'eldritchBlast') {
+            const chest = api.point(d.target, 'chest');
+            if (chest) api.particles.combat?.eldritchImpact(chest);
+          } else if (onTarget && decl.action === 'flurryOfBlows') {
+            const chest = api.point(d.target, 'chest');
+            if (chest) {
+              api.particles.combat?.flurryWave(chest);
+              api.flash(chest, '#ffd978', 7, 0.25);
+            }
+          }
           await hit(
             d.target,
             d.type,
@@ -679,6 +769,77 @@ function createRun(
       } else if (decl.action === 'spiritGuardians') {
         const feet = api.point(decl.actor, 'feet');
         if (feet && def?.targeting.type === 'area') fx?.wave(feet, '#ffe470', toMeters(def.targeting.size), 0.66);
+      } else if (decl.action === 'rage') {
+        const feet = api.point(decl.actor, 'feet');
+        if (feet) {
+          fx?.rageBurst(feet);
+          api.flash(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#ff3b1a', 12, 0.45);
+          api.shake(0.22);
+        }
+      } else if (decl.action === 'wildShape') {
+        const feet = api.point(decl.actor, 'feet');
+        if (feet) {
+          fx?.wildShapeBurst(feet);
+          api.flash(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#6ef28a', 11, 0.5);
+        }
+      } else if (decl.action === 'viciousMockery') {
+        for (const t of targetIds) {
+          const headPt = api.point(t, 'head') ?? api.point(t, 'chest');
+          if (headPt) {
+            fx?.viciousMockery(headPt);
+            impactBurst(api.particles, headPt, 'psychic');
+            api.flash(headPt, '#d966ff', 9, 0.35);
+          }
+        }
+      } else if (decl.action === 'moonbeam' && aim) {
+        const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 1.6;
+        fx?.moonbeam(aim, len);
+        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.9, 0)), 'radiant');
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.5, 0)), '#c4ecff', 13, 0.7);
+        await api.wait(sp(300));
+      } else if (decl.action === 'callLightning' && aim) {
+        const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 1.8;
+        fx?.callLightning(aim, len);
+        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.4, 0)), 'lightning', undefined, true);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#66ecff', 16, 0.45);
+        api.shake(0.36);
+        await api.wait(sp(280));
+      } else if (decl.action === 'hypnoticPattern' && aim) {
+        const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 3.2;
+        fx?.hypnoticPattern(aim, len);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#e88cff', 12, 0.7);
+        await api.wait(sp(320));
+      } else if (decl.action === 'hungerOfHadar' && aim) {
+        const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 3.2;
+        fx?.hungerOfHadar(aim, len);
+        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.6, 0)), 'necrotic', undefined, true);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 0.8, 0)), '#6b2cd8', 11, 0.75);
+        await api.wait(sp(320));
+      } else if (decl.action === 'armorOfAgathys') {
+        const chest = api.point(decl.actor, 'chest');
+        if (chest) {
+          impactBurst(api.particles, chest, 'cold');
+          api.flash(chest, '#8fd8ff', 9, 0.4);
+        }
+      } else if (decl.action === 'innateSorcery') {
+        const feet = api.point(decl.actor, 'feet');
+        const chest = api.point(decl.actor, 'chest');
+        if (feet) fx?.wave(feet, '#d268ff', 2, 0.48);
+        if (chest) api.flash(chest, '#d268ff', 11, 0.45);
+      } else if (decl.action === 'bardicInspiration') {
+        for (const t of targetIds) {
+          const feet = api.point(t, 'feet');
+          const chest = api.point(t, 'chest');
+          if (feet) fx?.halo(feet, api.character(t)?.height ?? 1.7);
+          if (chest) api.flash(chest, '#ffe488', 8, 0.4);
+        }
+      } else if (decl.action === 'hex') {
+        for (const t of targetIds) {
+          const feet = api.point(t, 'feet');
+          const chest = api.point(t, 'chest');
+          if (feet) fx?.wave(feet, '#a844ff', 1.4, 0.45);
+          if (chest) impactBurst(api.particles, chest, 'necrotic');
+        }
       } else if (style === 'area' && hand && aim) {
         const ta = def?.targeting.type === 'area' ? def.targeting : null;
         const len = ta && 'size' in ta ? toMeters(ta.size) : 4.5;
@@ -721,7 +882,7 @@ function createRun(
             return to
               ? api
                   .wait(sp(i * 120))
-                  .then(() => withTimeout(api.projectiles.fire(projectileFor(dtype), hand, to), 2500))
+                  .then(() => withTimeout(api.projectiles.fire(projectileFor(dtype, decl.action), hand, to), 2500))
               : Promise.resolve();
           }),
         );
@@ -764,6 +925,27 @@ function createRun(
       if (e.t === 'actionDeclared') {
         const end = splitActionGroup(events, i);
         const group = events.slice(i + 1, end);
+        const nextEv = events[end];
+        if (e.action === 'jump') {
+          const pairedMove =
+            nextEv?.t === 'moved' && nextEv.actor === e.actor && (nextEv.kind === 'jump' || nextEv.kind === 'teleport')
+              ? nextEv
+              : null;
+          let stocked = false;
+          const stock = async () => {
+            stocked = true;
+            for (const g of group) await presentEvent(g);
+            if (pairedMove) await performJump(e.actor, pairedMove.path);
+          };
+          const count = 1 + group.length + (pairedMove ? 1 : 0);
+          if (!(await overridden(e, stock, count))) await stock();
+          else if (!stocked) {
+            for (const g of group) await presentEvent(g);
+            if (pairedMove) await performJump(e.actor, pairedMove.path);
+          }
+          i = end + (pairedMove ? 1 : 0);
+          continue;
+        }
         let stocked = false;
         const stock = () => {
           stocked = true;

@@ -107,11 +107,15 @@ export function tableEntry(expr: Extract<ValueExpr, { table: unknown }>, ctx: Va
   return tableValue(ctx, expr.table, at);
 }
 
-/** Кость ресурса (`{ resourceDie }`): строка костей или ступень таблицы по уровню персонажа, без броска. */
+/** Кость ресурса (`{ resourceDie }`): строка костей или ступень таблицы по уровню персонажа (или класса барда), без броска. */
 export function resourceDieEntry(res: ResourceId, ctx: ValueContext): number | string {
   const die = ctx.content.resources[res]?.die;
   if (die === undefined) throw new Error(`rules.value.noResourceDie: ${res}`);
   if (typeof die === 'string') return die;
   const c = requireCreature(ctx.state, subject(ctx, 'self'));
-  return tableValue(ctx, die.table, characterLevel(c));
+  const lvl =
+    res === 'bardicInspiration'
+      ? (c.classes.find((cl) => cl.classId === 'bard')?.level ?? characterLevel(c))
+      : characterLevel(c);
+  return tableValue(ctx, die.table, Math.max(1, lvl));
 }

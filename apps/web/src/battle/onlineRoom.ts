@@ -78,6 +78,7 @@ export class OnlineRoom {
   private socket?: BrowserSocket;
   private transport: MultiplayerTransport | undefined;
   private game: HubGame | undefined;
+  private unsubSession: (() => void) | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private detach = () => {};
   private retries = 0;
@@ -149,12 +150,13 @@ export class OnlineRoom {
     const { lobby } = message;
     const previous = this.view.lobby;
     if (!lobby.members.some((m) => m.playerId === this.playerId)) return;
+    clearTimeout(this.timer);
+    this.timer = undefined;
     if (lobby.status !== 'lobby') {
       this.publish({ lobby });
       if (!this.transport) this.attachMatch(lobby);
       return;
     }
-    clearTimeout(this.timer);
     this.retries = 0;
     this.publish({ lobby, connection: 'online', error: null });
     if (lobby.hostId !== this.playerId) return;
@@ -209,7 +211,7 @@ export class OnlineRoom {
     const game = this.game ?? createGameSession({ cp: 'combat', battleConfig: config, transport: adapter });
     if (!this.game) {
       this.game = game;
-      game.session.subscribe((state) => {
+      this.unsubSession = game.session.subscribe((state) => {
         const actor = state.pendingReaction?.who ?? state.combat?.turn.actorId;
         const owner = actor && state.entities[actor]?.controller;
         const turn = state.mode !== 'combat' ? 'ended' : owner === playerId ? 'mine' : owner === 'ai' ? 'ai' : 'other';
@@ -225,6 +227,7 @@ export class OnlineRoom {
       this.commit?.(events, state, reset);
       if (!reset) return;
       clearTimeout(this.timer);
+      this.timer = undefined;
       this.retries = 0;
       this.publish({
         match: this.view.match ?? { game, config, room: this },
@@ -257,6 +260,7 @@ export class OnlineRoom {
 
   private disconnect() {
     clearTimeout(this.timer);
+    this.timer = undefined;
     this.detach();
     this.detach = () => {};
     if (this.transport) this.transport.dispose();
@@ -279,6 +283,8 @@ export class OnlineRoom {
 
   leave() {
     this.disconnect();
+    this.unsubSession?.();
+    this.unsubSession = undefined;
     this.game?.session.dispose?.();
     this.game = undefined;
     this.view = initialView();

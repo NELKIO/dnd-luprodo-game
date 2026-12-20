@@ -32,7 +32,7 @@
   --ui-panel-bg:
     linear-gradient(155deg, var(--s4-amber-wash), transparent 58%),
     linear-gradient(180deg, var(--ui-panel-bg-c1), var(--ui-panel-bg-c2));
-  --ui-blur: blur(8px);
+  --ui-blur: none;
 
   --ui-font-body: "Golos Text", system-ui, sans-serif;
   --ui-font-title: "Forum", "Cormorant Garamond", Georgia, serif;

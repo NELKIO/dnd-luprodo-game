@@ -6,6 +6,17 @@
 export { type AssetLoader, type Catalog, createAssetLoader, resolveAsset } from './assets';
 export { buildBackdrop } from './backdrop';
 export { buildKit, DUNGEON_RECOLOR, fitMatrix, placeMatrix, stairsGeometry } from './buildMap';
+export {
+  type BodyPoint,
+  type CharacterSet,
+  type CharacterSetDeps,
+  createCharacterSet,
+  type JumpPoseSample,
+  type JumpTimings,
+  jumpArcHeight,
+  jumpTimings,
+  sampleJumpPose,
+} from './characters';
 export { ANIM_STATES, Animator, type AnimatorOptions, type AnimState, type ClipMap } from './characters/animator';
 export {
   applyCharacterAppearance,
@@ -14,7 +25,7 @@ export {
   disposeAppearance,
   proportions,
 } from './characters/appearance3d';
-export { type VisualKey, visualForItem } from './characters/equipmentVisuals';
+export { makeBow, type VisualKey, visualForItem } from './characters/equipmentVisuals';
 export {
   CHARACTER_DEFS,
   CHARACTER_SATURATION,
@@ -76,6 +87,7 @@ export {
   DEFAULT_ORBIT,
   defaultCameraRigs,
   type PostprocessContext,
+  resolveShadowSize,
   type Scene3D,
   type Scene3DHooks,
   type Scene3DOptions,

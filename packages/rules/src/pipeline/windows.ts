@@ -95,7 +95,8 @@ function candidateOrder(state: GameState, ctx: WindowContext): EntityId[] {
 function inScope(state: GameState, session: Session, def: ReactionDef, c: Creature, ctx: WindowContext): boolean {
   if (ctx.candidates) return ctx.candidates.includes(c.id);
   if (def.scope === 'self') return c.id === ctx.actor || c.id === ctx.target;
-  if (c.id === ctx.actor || (def.window !== 'beforeAction' && c.id === ctx.target)) return false;
+  if (c.id === ctx.actor || (def.window !== 'beforeAction' && def.window !== 'afterRoll' && c.id === ctx.target))
+    return false;
   const d = toMeters(def.scope.observerWithin);
   const near = (def.window === 'beforeAction' ? [ctx.actor] : [ctx.actor, ctx.target]).some((id) => {
     const o = id !== undefined ? state.entities[id] : undefined;
@@ -116,12 +117,14 @@ function inScope(state: GameState, session: Session, def: ReactionDef, c: Creatu
 /** Варианты ячеек для цены `chosenSlot` (круги по возрастанию) или `undefined`, если выбора нет. */
 function slotOptions(def: ReactionDef, c: Creature, content: ContentBundle): string[] | undefined {
   const cost = def.cost.find((x) => x.level === 'chosenSlot');
-  if (!cost) return undefined;
-  const r = c.resources[cost.res];
+  const hellishSlotFallback = !cost && def.id === 'hellishRebuke' && (c.resources.hellishRebuke?.current ?? 0) < 1;
+  if (!cost && !hellishSlotFallback) return undefined;
+  const r = c.resources[cost?.res ?? 'spellSlot'];
   const min = minSlotLevel(def, content);
+  const amount = cost?.amount ?? 1;
   const out: string[] = [];
   (r?.byLevel ?? []).forEach((n, i) => {
-    if (i + 1 >= min && n >= cost.amount) out.push(String(i + 1));
+    if (i + 1 >= min && n >= amount) out.push(String(i + 1));
   });
   return out;
 }
@@ -153,7 +156,12 @@ function eligible(
     if (used >= def.limit.count) return false;
   }
   const turn = state.combat?.turn;
+  const hellishUseSlot =
+    def.id === 'hellishRebuke' &&
+    !canPay(state, c, 'hellishRebuke', 1) &&
+    !(turn?.actorId === c.id && turn.spellSlotSpentThisTurn);
   for (const cost of def.cost) {
+    if (hellishUseSlot && cost.res === 'hellishRebuke') continue;
     if (cost.level !== undefined && turn?.actorId === c.id && turn.spellSlotSpentThisTurn) return false;
     if (cost.level === 'chosenSlot') continue;
     if (!canPay(state, c, cost.res, cost.amount, cost.level)) return false;
@@ -188,7 +196,13 @@ function payAndRun(
 ): void {
   const level = option !== undefined && Number.isFinite(Number(option)) ? Number(option) : undefined;
   const turn = draft.combat?.turn;
+  const hellishUseSlot = def.id === 'hellishRebuke' && !canPay(draft, c, 'hellishRebuke', 1);
   for (const cost of def.cost) {
+    if (hellishUseSlot && cost.res === 'hellishRebuke') {
+      spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
+      if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
+      continue;
+    }
     const lvl = cost.level === 'chosenSlot' ? level : cost.level;
     spend(draft, c.id, cost.res, cost.amount, lvl, out);
     // 2024: в свой ход — одна потраченная ячейка заклинания (реакции тоже).

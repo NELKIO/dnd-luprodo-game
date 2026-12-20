@@ -957,6 +957,10 @@ export function startAmbient(
       () => {
         chimeTimer = null;
         if (stopped || ctx.state === 'closed') return;
+        if (ctx.state !== 'running') {
+          scheduleChime();
+          return;
+        }
         const count = 1 + Math.floor(random() * p.chimes.maxNotes);
         let t = ctx.currentTime + 0.05;
         for (let i = 0; i < count; i++) {

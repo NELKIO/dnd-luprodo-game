@@ -39,6 +39,8 @@ export function creatureName(t: Translate, templateId: string): string {
 /** Модификатор со знаком: +3 / −1. */
 export const signed = (n: number) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
 
-/** Портрет по ключу арта (`/assets/art/portraits/painted/<id>.webp`). */
+export const ART_VERSION = '2';
+
+/** Портрет по ключу арта (`/assets/art/portraits/painted/<id>.webp?v=2`). */
 export const portraitUrl = (id: string | undefined, style: 'painted' | 'manhwa' = 'painted') =>
-  id ? `/assets/art/portraits/${style}/${id}.webp` : undefined;
+  id ? `/assets/art/portraits/${style}/${id}.webp?v=${ART_VERSION}` : undefined;

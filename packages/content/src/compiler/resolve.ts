@@ -173,6 +173,9 @@ class Collector implements Collected {
         this.effects(e.onFail, `${f}.onFail`);
         this.effects(e.onSuccess, `${f}.onSuccess`);
         break;
+      case 'modifyWindow':
+        this.value(e.amount, `${f}.amount`);
+        break;
       case 'adjustRoll':
         this.value(e.add, `${f}.add`);
         break;
@@ -441,7 +444,12 @@ export function collect(section: Section, rec: unknown): Collected {
         if (x.weapon.versatile) c.dice.push({ expr: x.weapon.versatile, field: 'weapon.versatile' });
       }
       c.modifiers(x.modifiers, 'modifiers');
-      if (x.use) c.ref('actions', x.use.action, 'use.action');
+      if (x.use) {
+        c.ref('actions', x.use.action, 'use.action');
+        x.use.altActions?.forEach((a, i) => {
+          c.ref('actions', a, `use.altActions.${i}`);
+        });
+      }
       if (x.charges?.recharge && typeof x.charges.recharge === 'object' && 'roll' in x.charges.recharge) {
         c.dice.push({ expr: x.charges.recharge.roll, field: 'charges.recharge.roll' });
       }

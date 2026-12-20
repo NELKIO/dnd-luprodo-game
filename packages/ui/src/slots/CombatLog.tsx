@@ -4,12 +4,13 @@
  * урон — с костями и типом. «Кость с историей»: у урона — ссылка на бросок, который его вызвал.
  */
 import type { CombatLogKind, CombatLogLineVM } from '@luprodo/game';
-import { type CSSProperties, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { damageRollLinks, shortRollId } from '../adapters/rolls';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useFocusRoll, useSessionValue, useUi, useUiState } from '../context';
+import { useFocusRoll, useSessionStateValue, useUi, useUiState } from '../context';
 import type { RollBreakdown } from '../gameTypes';
 import { useT } from '../i18n/useT';
+import { deepEqual } from '../store';
 import type { SlotProps } from '../types';
 
 const KIND_GLYPH: Record<CombatLogKind, GlyphName> = {
@@ -86,99 +87,121 @@ export function RollDetail(props: { roll: RollBreakdown }) {
   );
 }
 
-function LogLine(props: {
-  line: CombatLogLineVM;
-  open: boolean;
-  focused: boolean;
-  rollRef: string | undefined;
-  onToggle(): void;
-  onShowRoll(id: string): void;
-}) {
-  const t = useT();
-  const l = props.line;
-  const ref = useRef<HTMLLIElement>(null);
-  useEffect(() => {
-    if (props.focused) ref.current?.scrollIntoView({ block: 'nearest' });
-  }, [props.focused]);
-  if (l.kind === 'round')
+const LogLine = memo(
+  function LogLine(props: {
+    line: CombatLogLineVM;
+    open: boolean;
+    focused: boolean;
+    rollRef: string | undefined;
+    onToggle(id: string): void;
+    onShowRoll(id: string): void;
+  }) {
+    const t = useT();
+    const l = props.line;
+    const ref = useRef<HTMLLIElement>(null);
+    useEffect(() => {
+      if (props.focused) ref.current?.scrollIntoView({ block: 'nearest' });
+    }, [props.focused]);
+    if (l.kind === 'round')
+      return (
+        <li className="lp-log__round">
+          <span>{t(l.text)}</span>
+        </li>
+      );
+    const dmgStyle = l.damage ? ({ '--kw-color': `var(--dmg-${l.damage.type})` } as CSSProperties) : undefined;
+    const good = l.outcome === 'success' || l.outcome === 'critSuccess';
+    const cls = [
+      'lp-log__line',
+      `is-${l.kind}`,
+      l.roll ? 'is-expandable' : '',
+      props.open ? 'is-open' : '',
+      props.focused ? 'is-focused' : '',
+      l.outcome ? (good ? 'is-good' : 'is-bad') : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     return (
-      <li className="lp-log__round">
-        <span>{t(l.text)}</span>
+      <li ref={ref} className={cls} style={dmgStyle}>
+        <div className="lp-log__row">
+          <span className="lp-log__icon">
+            <Glyph name={KIND_GLYPH[l.kind]} />
+          </span>
+          {l.roll ? (
+            <button
+              type="button"
+              className="lp-log__text lp-log__toggle"
+              onClick={() => props.onToggle(l.id)}
+              aria-expanded={props.open}
+            >
+              {t(l.text)}
+              {l.outcome ? <span className="lp-log__outcome">{t(outcomeKey(l.roll))}</span> : null}
+            </button>
+          ) : (
+            <span className="lp-log__text">
+              {t(l.text)}
+              {l.damage?.crit ? <span className="lp-log__crit"> {t('ui.combatLog.crit')}</span> : null}
+              {l.damage?.resisted ? (
+                <span className="lp-log__resist"> · {t(`ui.combatLog.resisted.${l.damage.resisted}`)}</span>
+              ) : null}
+            </span>
+          )}
+          {props.rollRef ? (
+            <button
+              type="button"
+              className="lp-log__rollref"
+              title={t('ui.combatLog.rollRef', { id: props.rollRef })}
+              onClick={() => props.rollRef && props.onShowRoll(props.rollRef)}
+            >
+              <Glyph name="d20" />
+            </button>
+          ) : null}
+        </div>
+        {l.damage ? (
+          <div className="lp-log__parts">
+            {l.damage.parts.map((p, i) => (
+              // biome-ignore lint/suspicious/noArrayIndexKey: части урона статичны
+              <span key={i} className="lp-dice" style={{ '--kw-color': `var(--dmg-${p.type})` } as CSSProperties}>
+                {p.dice}
+                {p.rolls.length > 0 ? ` [${p.rolls.join(', ')}]` : ''}
+                {p.bonus ? `${p.dice || p.rolls.length > 0 ? ' ' : ''}${t.signed(p.bonus)}` : ''}
+              </span>
+            ))}
+          </div>
+        ) : null}
+        {l.roll && props.open ? <RollDetail roll={l.roll} /> : null}
       </li>
     );
-  const dmgStyle = l.damage ? ({ '--kw-color': `var(--dmg-${l.damage.type})` } as CSSProperties) : undefined;
-  const good = l.outcome === 'success' || l.outcome === 'critSuccess';
-  const cls = [
-    'lp-log__line',
-    `is-${l.kind}`,
-    l.roll ? 'is-expandable' : '',
-    props.open ? 'is-open' : '',
-    props.focused ? 'is-focused' : '',
-    l.outcome ? (good ? 'is-good' : 'is-bad') : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
-  return (
-    <li ref={ref} className={cls} style={dmgStyle}>
-      <div className="lp-log__row">
-        <span className="lp-log__icon">
-          <Glyph name={KIND_GLYPH[l.kind]} />
-        </span>
-        {l.roll ? (
-          <button
-            type="button"
-            className="lp-log__text lp-log__toggle"
-            onClick={props.onToggle}
-            aria-expanded={props.open}
-          >
-            {t(l.text)}
-            {l.outcome ? <span className="lp-log__outcome">{t(outcomeKey(l.roll))}</span> : null}
-          </button>
-        ) : (
-          <span className="lp-log__text">
-            {t(l.text)}
-            {l.damage?.crit ? <span className="lp-log__crit"> {t('ui.combatLog.crit')}</span> : null}
-            {l.damage?.resisted ? (
-              <span className="lp-log__resist"> · {t(`ui.combatLog.resisted.${l.damage.resisted}`)}</span>
-            ) : null}
-          </span>
-        )}
-        {props.rollRef ? (
-          <button
-            type="button"
-            className="lp-log__rollref"
-            title={t('ui.combatLog.rollRef', { id: props.rollRef })}
-            onClick={() => props.rollRef && props.onShowRoll(props.rollRef)}
-          >
-            <Glyph name="d20" />
-          </button>
-        ) : null}
-      </div>
-      {l.damage ? (
-        <div className="lp-log__parts">
-          {l.damage.parts.map((p, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: части урона статичны
-            <span key={i} className="lp-dice" style={{ '--kw-color': `var(--dmg-${p.type})` } as CSSProperties}>
-              {p.dice} [{p.rolls.join(', ')}]{p.bonus ? ` ${t.signed(p.bonus)}` : ''}
-            </span>
-          ))}
-        </div>
-      ) : null}
-      {l.roll && props.open ? <RollDetail roll={l.roll} /> : null}
-    </li>
-  );
-}
+  },
+  (a, b) =>
+    a.open === b.open &&
+    a.focused === b.focused &&
+    a.rollRef === b.rollRef &&
+    a.onToggle === b.onToggle &&
+    a.onShowRoll === b.onShowRoll &&
+    (a.line === b.line || deepEqual(a.line, b.line)),
+);
 
 export function CombatLog(_: SlotProps) {
   const { setWindows, setFocusRoll } = useUi();
   const focusRoll = useFocusRoll();
+  const focusRollRef = useRef(focusRoll);
+  focusRollRef.current = focusRoll;
   const expanded = useUiState((s) => !!s.windows.logExpanded);
   const t = useT();
-  const lines = useSessionValue((vm) => vm.combatLog().filter((l) => l.presented));
+  const lines = useSessionStateValue((vm) => vm.combatLog().filter((l) => l.presented));
   const links = useMemo(() => damageRollLinks(lines), [lines]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const listRef = useRef<HTMLOListElement>(null);
   const last = lines[lines.length - 1]?.id;
+  const onToggle = useCallback((id: string) => {
+    setOpen((o) => ({ ...o, [id]: !o[id] }));
+  }, []);
+  const onShowRoll = useCallback(
+    (id: string) => {
+      setFocusRoll(focusRollRef.current === id ? null : id);
+    },
+    [setFocusRoll],
+  );
   // biome-ignore lint/correctness/useExhaustiveDependencies: прокрутка к новой строке
   useEffect(() => {
     if (focusRoll) return;
@@ -213,8 +236,8 @@ export function CombatLog(_: SlotProps) {
               open={!!open[l.id] || isFocus}
               focused={isFocus}
               rollRef={links.get(l.id)}
-              onToggle={() => setOpen((o) => ({ ...o, [l.id]: !o[l.id] }))}
-              onShowRoll={(id) => setFocusRoll(focusRoll === id ? null : id)}
+              onToggle={onToggle}
+              onShowRoll={onShowRoll}
             />
           );
         })}

@@ -153,7 +153,11 @@
   color: var(--dim);
   gap: 6px;
 }
-.bl-arenas,
+.bl-arenas {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px;
+}
 .bl-rules {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));

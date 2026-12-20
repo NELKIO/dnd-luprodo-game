@@ -208,6 +208,8 @@ export interface CombatState {
     lightAttackItem?: string;
     /** (A4) Дополнительная атака свойства Light в этот ход уже сделана. */
     lightExtraUsed?: boolean;
+    /** В этом ходу использовано «Твёрдое прицеливание» (скорость остаётся 0 до конца хода). */
+    steadyAimUsed?: boolean;
   };
 }
 

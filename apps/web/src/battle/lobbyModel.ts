@@ -4,10 +4,12 @@
  */
 import { BATTLE_ARENAS, BATTLE_ENEMIES, BATTLE_HERO_PRESETS, type BattleArenaMeta } from '@luprodo/content';
 import {
+  type AcademyHeroId,
   type BattleArchetypeId,
   type BattleConfig,
   type BattleMode,
   type CharacterDraft,
+  type ClassArchetypeId,
   type CombatantSlot,
   computeCharacterPreview,
   computeTemplateStats,
@@ -16,6 +18,8 @@ import {
   listAvailableEnemies,
   listAvailableHeroes,
   listEncounterPresets,
+  PRESET_ACADEMY_HEROES,
+  PRESET_CLASS_ARCHETYPES,
   sanitizeCharacterName,
   type TeamSide,
 } from '@luprodo/game';
@@ -69,6 +73,22 @@ export interface HeroInfo {
   portrait?: string;
 }
 
+export interface PresetHeroInfo<Id extends BattleArchetypeId = BattleArchetypeId> {
+  id: Id;
+  classId: string;
+  level: number;
+  portraitId: string;
+  hp: number;
+  ac: number;
+}
+
+type CharacterPreview = ReturnType<typeof computeCharacterPreview>;
+interface PreviewCacheBucket {
+  byRef: WeakMap<CharacterDraft, CharacterPreview | null>;
+  byKey: Map<string, CharacterPreview | null>;
+}
+const MAX_PREVIEW_KEY_CACHE = 200;
+
 const ARENA_META_MAP = new Map<string, BattleArenaMeta>(BATTLE_ARENAS.map((a) => [a.id, a]));
 const ENEMY_META_ORDER = new Map<string, number>(BATTLE_ENEMIES.map((e, i) => [e.templateId, i]));
 const ENEMY_ROLE_MAP = new Map<string, string>(BATTLE_ENEMIES.map((e) => [e.templateId, e.role]));
@@ -77,7 +97,123 @@ const HERO_META_MAP = new Map(BATTLE_HERO_PRESETS.map((h, i) => [h.templateId, {
 const arenaCache = new WeakMap<ContentBundle, ArenaInfo[]>();
 const enemyCache = new WeakMap<ContentBundle, EnemyInfo[]>();
 const heroCache = new WeakMap<ContentBundle, HeroInfo[]>();
+const academyHeroCache = new WeakMap<ContentBundle, PresetHeroInfo<AcademyHeroId>[]>();
+const classArchetypeCache = new WeakMap<ContentBundle, PresetHeroInfo<ClassArchetypeId>[]>();
 const templateStatsCache = new WeakMap<ContentBundle, Map<string, ReturnType<typeof computeTemplateStats>>>();
+const previewCache = new WeakMap<ContentBundle, PreviewCacheBucket>();
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value !== null && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(value).sort()) {
+      const v = (value as Record<string, unknown>)[key];
+      if (v !== undefined) out[key] = canonicalize(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+/** Канонический JSON (сортированные ключи, без `undefined`-полей) для надёжного сравнения конфигов. */
+export function canonicalJson(value: unknown): string {
+  return JSON.stringify(canonicalize(value));
+}
+
+/** Сравнение `BattleConfig` без зависимости от порядка ключей и `undefined`-полей. */
+export function configsEqual(a: BattleConfig, b: BattleConfig): boolean {
+  return canonicalJson(a) === canonicalJson(b);
+}
+
+/** Реальная вместимость команд на арене (ограничена глобальными лимитами лобби). */
+export function arenaCaps(arena: Pick<ArenaInfo, 'spawnCapacity'> | undefined): { alpha: number; beta: number } {
+  return {
+    alpha: Math.min(MAX_ALPHA_SLOTS, arena?.spawnCapacity.alpha ?? MAX_ALPHA_SLOTS),
+    beta: Math.min(MAX_BETA_SLOTS, arena?.spawnCapacity.beta ?? MAX_BETA_SLOTS),
+  };
+}
+
+/** Кэшированный расчёт `computeCharacterPreview` (WeakMap по ссылке + ограниченный Map по ключу). */
+export function cachedCharacterPreview(draft: CharacterDraft, content: ContentBundle): CharacterPreview | null {
+  let bucket = previewCache.get(content);
+  if (!bucket) {
+    bucket = { byRef: new WeakMap(), byKey: new Map() };
+    previewCache.set(content, bucket);
+  }
+  if (bucket.byRef.has(draft)) return bucket.byRef.get(draft) ?? null;
+
+  const key = canonicalJson(draft);
+  if (bucket.byKey.has(key)) {
+    const hit = bucket.byKey.get(key) ?? null;
+    bucket.byRef.set(draft, hit);
+    return hit;
+  }
+
+  let computed: CharacterPreview | null;
+  try {
+    computed = computeCharacterPreview(draft, content);
+  } catch {
+    computed = null;
+  }
+  bucket.byRef.set(draft, computed);
+  if (bucket.byKey.size >= MAX_PREVIEW_KEY_CACHE) {
+    const oldest = bucket.byKey.keys().next().value;
+    if (oldest !== undefined) bucket.byKey.delete(oldest);
+  }
+  bucket.byKey.set(key, computed);
+  return computed;
+}
+
+function resolvePresetList<
+  T extends {
+    readonly id: BattleArchetypeId;
+    readonly classId: string;
+    readonly level: number;
+    readonly portraitId: string;
+  },
+>(presets: readonly T[], content: ContentBundle): PresetHeroInfo<T['id']>[] {
+  return presets.map((preset) => {
+    let hp = 0;
+    let ac = 10;
+    try {
+      const draft = createArchetypeDraft(preset.id, content);
+      const preview = cachedCharacterPreview(draft, content);
+      if (preview) {
+        hp = preview.maxHp;
+        ac = preview.ac;
+      }
+    } catch {
+      hp = 0;
+      ac = 10;
+    }
+    return {
+      id: preset.id,
+      classId: preset.classId,
+      level: preset.level,
+      portraitId: preset.portraitId,
+      hp,
+      ac,
+    };
+  });
+}
+
+/** Все 8 именных героев Академии Лупродо с кэшированными ОЗ и КД. */
+export function resolveAcademyHeroes(content: ContentBundle): PresetHeroInfo<AcademyHeroId>[] {
+  const cached = academyHeroCache.get(content);
+  if (cached) return cached;
+  const result = resolvePresetList(PRESET_ACADEMY_HEROES, content);
+  academyHeroCache.set(content, result);
+  return result;
+}
+
+/** Все 12 классовых архетипов D&D 2024 с кэшированными ОЗ и КД. */
+export function resolveClassArchetypes(content: ContentBundle): PresetHeroInfo<ClassArchetypeId>[] {
+  const cached = classArchetypeCache.get(content);
+  if (cached) return cached;
+  const result = resolvePresetList(PRESET_CLASS_ARCHETYPES, content);
+  classArchetypeCache.set(content, result);
+  return result;
+}
 
 /** Все доступные арены в каноническом порядке `BATTLE_ARENAS` с живыми лимитами спавна из контента. */
 export function resolveArenas(content: ContentBundle): ArenaInfo[] {
@@ -287,6 +423,18 @@ export function createInitialBattleConfig(
   return base;
 }
 
+/** Смена арены с обрезкой команд по реальной вместимости спавнов новой арены. */
+export function applyArena(config: BattleConfig, arenaId: string, content: ContentBundle): BattleConfig {
+  const arena = resolveArenas(content).find((a) => a.id === arenaId);
+  const caps = arenaCaps(arena);
+  return {
+    ...config,
+    arenaId,
+    alpha: config.alpha.slice(0, caps.alpha),
+    beta: config.beta.slice(0, caps.beta),
+  };
+}
+
 /** Смена режима боя с умным переназначением контроллеров всех слотов. */
 export function applyBattleMode(config: BattleConfig, mode: BattleMode): BattleConfig {
   return {
@@ -354,17 +502,14 @@ export function slotStats(
   content: ContentBundle,
 ): { hp: number; ac: number; level?: number; cr?: number; portrait?: string } {
   if (slot.source.kind === 'custom') {
-    try {
-      const p = computeCharacterPreview(slot.source.draft, content);
-      return {
-        hp: p.maxHp,
-        ac: p.ac,
-        level: slot.source.draft.level,
-        portrait: slot.appearance?.portraitId ?? slot.source.draft.appearance.portraitId,
-      };
-    } catch {
-      return { hp: 0, ac: 10, level: slot.source.draft.level };
-    }
+    const p = cachedCharacterPreview(slot.source.draft, content);
+    if (!p) return { hp: 0, ac: 10, level: slot.source.draft.level };
+    return {
+      hp: p.maxHp,
+      ac: p.ac,
+      level: slot.source.draft.level,
+      portrait: slot.appearance?.portraitId ?? slot.source.draft.appearance.portraitId,
+    };
   }
   const st = cachedTemplateStats(content, slot.source.templateId);
   if (!st) return { hp: 0, ac: 10 };

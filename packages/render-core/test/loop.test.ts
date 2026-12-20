@@ -136,3 +136,55 @@ describe('createLoop — видимость вкладки и ручная па�
     expect(vis.count()).toBe(0);
   });
 });
+
+describe('createLoop — maxFps', () => {
+  it('ограничивает 120 Гц rAF до ~60 FPS через фазовый дедлайн', () => {
+    const m = manualScheduler();
+    const times: number[] = [];
+    const loop = createLoop({ frame: (_dt, _a, now) => times.push(now) }, { scheduler: m.sched, maxFps: 60 });
+    loop.start();
+    const step = 1000 / 120;
+    for (let i = 0; i < 240; i++) m.frame(i * step);
+    expect(times.length).toBe(120);
+    expect(loop.stats.fps).toBeCloseTo(60, 2);
+  });
+
+  it('не пропускает кадры на 60 Гц с небольшим джиттером', () => {
+    const m = manualScheduler();
+    let count = 0;
+    const loop = createLoop({ frame: () => count++ }, { scheduler: m.sched, maxFps: 60 });
+    loop.start();
+    for (const now of [0, 15.8, 33.1, 49.0, 66.2, 82.5, 100.0]) m.frame(now);
+    expect(count).toBe(7);
+  });
+
+  it('ограничивает 60 Гц rAF до 30 FPS и позволяет отключить лимит при maxFps: 0', () => {
+    const m30 = manualScheduler();
+    let count30 = 0;
+    const loop30 = createLoop({ frame: () => count30++ }, { scheduler: m30.sched, maxFps: 30 });
+    loop30.start();
+    for (let i = 0; i < 60; i++) m30.frame(i * (1000 / 60));
+    expect(count30).toBe(30);
+
+    const m0 = manualScheduler();
+    let count0 = 0;
+    const loop0 = createLoop({ frame: () => count0++ }, { scheduler: m0.sched, maxFps: 0 });
+    loop0.start();
+    for (let i = 0; i < 60; i++) m0.frame(i * (1000 / 120));
+    expect(count0).toBe(60);
+  });
+
+  it('сбрасывает дедлайн после pause() / resume()', () => {
+    const m = manualScheduler();
+    const times: number[] = [];
+    const loop = createLoop({ frame: (_dt, _a, now) => times.push(now) }, { scheduler: m.sched, maxFps: 30 });
+    loop.start();
+    m.frame(0);
+    m.frame(10); // пропускается (< 33.3 - slack)
+    expect(times).toEqual([0]);
+    loop.pause();
+    loop.resume();
+    m.frame(15); // сразу после resume выполняется без ожидания старого дедлайна
+    expect(times).toEqual([0, 15]);
+  });
+});

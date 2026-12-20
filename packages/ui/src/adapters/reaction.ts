@@ -105,13 +105,23 @@ function extractEffectPreview(
   return undefined;
 }
 
-export function reactionPromptVM(session: GameSession): ReactionPromptVM | null {
+export function reactionPromptVM(
+  session: GameSession,
+  opts?: { vm?: GameSession['vm']; localPlayerId?: string },
+): ReactionPromptVM | null {
   const state = session.getState();
   const p = state.pendingReaction;
   if (!p) return null;
+  const creature = state.entities[p.who];
+  if (!creature || creature.controller === 'ai') return null;
+  if (opts?.localPlayerId !== undefined && creature.controller !== opts.localPlayerId) return null;
+  const vms = opts?.vm ?? session.vm;
+  if (opts?.localPlayerId === undefined && state.mode === 'combat' && !vms.hotbar(p.who).endTurn.visible) {
+    return null;
+  }
   const def = session.content.reactions[p.reaction];
-  const who = session.vm.portrait(p.who);
-  const res = session.vm.resources(p.who);
+  const who = vms.portrait(p.who);
+  const res = vms.resources(p.who);
   if (!def || !who) return null;
 
   // Прибавка к КД от статуса, который накладывает реакция (Shield: +5), или сдвиг броска (Parry: −2).
@@ -195,7 +205,6 @@ export function reactionPromptVM(session: GameSession): ReactionPromptVM | null 
     outcome = !crit && roll.total + rollAdd < roll.target.value + acAdd ? 'miss' : 'hit';
   }
 
-  const creature = state.entities[p.who];
   return {
     promptId: p.id,
     who: p.who,

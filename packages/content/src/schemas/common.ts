@@ -171,7 +171,7 @@ export const DC_TIERS = [
 export const DcExprSchema: z.ZodType<DcExpr> = z.union([
   z.number().int().min(1).max(40),
   z.strictObject({ spellSave: SubjectSchema }),
-  z.strictObject({ formula: z.enum(['weaponMastery', 'maneuver']), of: SubjectSchema.optional() }),
+  z.strictObject({ formula: z.enum(['weaponMastery', 'maneuver', 'focus']), of: SubjectSchema.optional() }),
   z.strictObject({ tier: z.enum(DC_TIERS) }),
 ]);
 

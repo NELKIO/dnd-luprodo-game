@@ -151,7 +151,8 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
   const flames: DecorResult['flames'] = [];
   const decals: GroundDecal[] = [];
   const pebbles: DecorResult['pebbles'] = [];
-  if (density <= 0) return { placements, grass, flames, decals, pebbles };
+  // Bridge trim is baked in the arena. Ground scatter would hang over the chasms.
+  if (density <= 0 || map.def.id === 'astralBridge') return { placements, grass, flames, decals, pebbles };
   const rnd = rngFrom(`${map.def.id}:decor`);
   const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)] as T;
   const W = map.def.size.w;

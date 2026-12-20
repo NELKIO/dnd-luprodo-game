@@ -84,7 +84,9 @@ export function levelOptions(content: ContentBundle, cls: ClassDef, level: numbe
   const fightingStyles = optionsFor('fightingStyle');
   const features = unique([
     ...grants.flatMap((g) => ('feature' in g ? [g.feature] : [])),
-    ...choices.flatMap((c) => (c.c === 'feature' && c.id !== 'feat' ? list(c.from).slice(0, c.count) : [])),
+    ...choices.flatMap((c) =>
+      c.c === 'feature' && c.id !== 'feat' && c.id !== 'divineOrder' ? list(c.from).slice(0, c.count) : [],
+    ),
   ]);
   const bonusProfs = features.flatMap(
     (f) => content.features[f]?.modifiers?.flatMap((m) => (m.m === 'proficiency' ? m.in : [])) ?? [],
@@ -119,12 +121,16 @@ export function levelOptions(content: ContentBundle, cls: ClassDef, level: numbe
   );
   const leveled = spellChoices.filter((c) => c.maxLevel !== 0);
   const spells = unique(leveled.flatMap((c) => list(c.from))).filter((id) => {
-    // Some spell-list entries (e.g. Shield) are reactions rather than actions.
-    const slot = content.reactions[id]?.cost.find((r) => r.res === 'spellSlot');
-    const circle = content.actions[id]?.spell?.level ?? (slot ? (typeof slot.level === 'number' ? slot.level : 1) : 0);
+    // Some spell-list entries (e.g. Shield, Counterspell, Hellish Rebuke) are reactions rather than actions.
+    const reaction = content.reactions[id];
+    const slot = reaction?.cost.find((r) => r.res === 'spellSlot');
+    const circle =
+      content.actions[id]?.spell?.level ??
+      reaction?.minSlotLevel ??
+      (slot ? (typeof slot.level === 'number' ? slot.level : 1) : 0);
     return (
       circle > 0 &&
-      !!spellSlots[circle - 1] &&
+      spellSlots.some((n, idx) => idx + 1 >= circle && n > 0) &&
       leveled.some((c) => list(c.from).includes(id) && (c.maxLevel === undefined || c.maxLevel >= circle))
     );
   });
@@ -159,6 +165,15 @@ export function getCreatorCatalog(content: ContentBundle) {
   const levelsByClass = byClass((c) =>
     Object.fromEntries([1, 2, 3, 4, 5].map((level) => [level, levelOptions(content, c, level)])),
   );
+  const levelsBySubclass = Object.fromEntries(
+    subclasses.flatMap((s) => {
+      const cls = content.classes[s.classId];
+      if (!cls) return [];
+      return [
+        [s.id, Object.fromEntries([1, 2, 3, 4, 5].map((level) => [level, levelOptions(content, cls, level, s.id)]))],
+      ];
+    }),
+  );
   return {
     classes,
     feats: (content.lists.levelFourFeats?.items ?? []).flatMap((id) => content.features[id] ?? []),
@@ -168,6 +183,7 @@ export function getCreatorCatalog(content: ContentBundle) {
     backgrounds: Object.values(content.backgrounds),
     skills: [...skills],
     levelsByClass,
+    levelsBySubclass,
     weapons: items.filter((i) => i.weapon),
     armors: items.filter((i) => i.armor),
     shields: items.filter((i) => i.shield),

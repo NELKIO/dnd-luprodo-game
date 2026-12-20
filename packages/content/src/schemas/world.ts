@@ -103,7 +103,9 @@ export const ItemDefSchema: z.ZodType<ItemDef> = z.strictObject({
     .optional(),
   shield: z.strictObject({ bonus: z.number().int() }).optional(),
   modifiers: z.array(ModifierSchema).optional(),
-  use: z.strictObject({ action: IdSchema, consume: z.boolean().optional() }).optional(),
+  use: z
+    .strictObject({ action: IdSchema, altActions: z.array(IdSchema).optional(), consume: z.boolean().optional() })
+    .optional(),
   charges: z.strictObject({ max: z.number().int().min(1), recharge: RechargeSchema.optional() }).optional(),
   key: z.strictObject({ props: z.array(IdSchema).min(1) }).optional(),
   attunement: z.boolean().optional(),

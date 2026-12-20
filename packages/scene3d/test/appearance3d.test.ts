@@ -7,6 +7,7 @@ import type { AssetLoader } from '../src/assets';
 import { buildBackdrop } from '../src/backdrop';
 import type { KitContext } from '../src/buildMap';
 import { type OutfitStyle, resolveSpeciesId, type SpeciesId } from '../src/characters/appearance3d';
+import { makeVisual, resetEquipmentProcs, visualForItem } from '../src/characters/equipmentVisuals';
 import { createCharacter } from '../src/characters/loadCharacter';
 import {
   applyCharacterAppearance,
@@ -459,8 +460,42 @@ describe('appearance3d', () => {
   });
 });
 
+describe('armory', () => {
+  it('every core weapon has a visual; the druid, spears and duelling blades use one batched mesh each', async () => {
+    const { items } = (await import(new URL('../../content/packs/core-srd521/items.ts', import.meta.url).href)) as {
+      items: { kind: string; id: string }[];
+    };
+    for (const w of items.filter((it) => it.kind === 'weapon'))
+      expect(visualForItem(w.id, 'hero', 'mainHand'), w.id).not.toBeNull();
+    const kc = makeKitContext();
+    expect(visualForItem('quarterstaff', 'hero', 'mainHand', 'druid')).toBe('druidStaff');
+    for (const key of ['greatsword', 'rapier', 'whip', 'scimitar', 'spear', 'javelin', 'druidStaff'] as const) {
+      const item = makeVisual(kc.assets, key, kc) as THREE.Mesh;
+      expect(assertFiniteGeometry(item, key)).toBe(1);
+      expect((item.material as THREE.MeshToonMaterial).vertexColors).toBe(true);
+    }
+    kc.mats.dispose();
+    resetEquipmentProcs();
+  });
+
+  it.each(['shortbow', 'longbow'])('preview %s lies outside the cape and parallel to the back', (ranged) => {
+    const { root } = makeTestRig();
+    applyCharacterAppearance(root, { ...BASE_APPEARANCE, outfitStyle: 'robe' });
+    attachEquipmentVisuals(root, { mainHand: 'quarterstaff', ranged });
+    root.updateMatrixWorld(true);
+    const cape = root.getObjectByName('appearance:cape') as THREE.Mesh;
+    const limit = new THREE.Box3().setFromObject(cape).min.z;
+    for (const name of ['limbs', 'string', 'brass', 'grip']) {
+      const mesh = root.getObjectByName(`bow:${name}`) as THREE.Mesh;
+      expect(new THREE.Box3().setFromObject(mesh, true).max.z).toBeLessThan(limit);
+    }
+    attachEquipmentVisuals(root, {});
+    disposeAppearance(root);
+  });
+});
+
 describe('arenas & carved props', () => {
-  it.each(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall'] as const)(
+  it.each(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall', 'astralBridge'] as const)(
     'арена %s собирается buildArena с валидной конечной геометрией',
     async (mapId) => {
       const mod = (await import(
@@ -477,7 +512,15 @@ describe('arenas & carved props', () => {
         expect(meshes, `${mapId}: arena geometry meshes`).toBeGreaterThan(0);
       }
       const backdrop = buildBackdrop(compiled, kc.mats);
-      expect(backdrop.group.children).toHaveLength(2);
+      expect(backdrop.group.children).toHaveLength(mapId === 'astralBridge' ? 4 : 2);
+      if (mapId === 'astralBridge') {
+        const rays = backdrop.group.getObjectByName('backdrop:shafts');
+        for (const day of [false, true, false]) {
+          backdrop.setDaylight?.(new THREE.Color(day ? '#fff4da' : '#c6d5f2'));
+          expect(rays?.visible).toBe(day);
+          expect(assertFiniteGeometry(backdrop.group, 'canyon')).toBe(4);
+        }
+      }
       const stage = backdrop.group.getObjectByName(`backdrop:${mapId}`) as THREE.Mesh;
       for (const { geometry } of [stage, backdrop.windows]) {
         expect(geometry.getAttribute('position').count).toBeGreaterThan(0);
@@ -661,15 +704,29 @@ describe('geometry safety & GPU cleanup regressions', () => {
     sharedUniformTex.dispose();
   });
 
+  it.each(['short', 'spiky', 'long', 'ponytail'] as const)(
+    'причёска %s не образует гигантских торчащих вверх шипов',
+    (style) => {
+      const hair = buildHairMesh(style, '#92513d');
+      expect(hair).not.toBeNull();
+      const box = new THREE.Box3().setFromObject(hair as THREE.Object3D);
+      // Основание черепа около y ≈ 0.54, макушка шапочки ≈ 1.01; прежние «ежиные» шипы доходили до 1.32+.
+      expect(box.max.y, `hair:${style} max.y`).toBeGreaterThan(0.95);
+      expect(box.max.y, `hair:${style} max.y`).toBeLessThan(1.22);
+      expect(box.max.x - box.min.x, `hair:${style} width`).toBeLessThan(1.4);
+      disposeAppearance(hair as THREE.Object3D);
+    },
+  );
+
   it.each([
-    ['kairen-irsan', 'spiky', 'light'],
+    ['kairen-irsan', 'short', 'light'],
     ['ilvera-tess', 'ponytail', 'light'],
     ['tamir-vale', 'short', 'medium'],
     ['pim-okar', 'long', 'robe'],
-    ['siren-infinite', 'short', 'robe'],
-    ['amy-crimson', 'long', 'heavy'],
+    ['siren-infinite', 'spiky', 'robe'],
+    ['amy-crimson', 'long', 'light'],
     ['eugene-reincarnated', 'spiky', 'medium'],
-    ['sienna-archmage', 'braid', 'robe'],
+    ['sienna-archmage', 'long', 'robe'],
   ] as const)('preset %s wears an owned hairstyle and uniform by default', (modelKey, cut, style) => {
     const modelScene = new THREE.Group();
     const head = new THREE.Group();
@@ -777,6 +834,9 @@ describe('geometry safety & GPU cleanup regressions', () => {
     expect(view.meshes.some((m) => m.name === 'shield_mesh')).toBe(false);
     expect(view.meshes.some((m) => m.parent?.name === 'equip:shortbow')).toBe(true);
 
+    expect(view.meshes.some((m) => m.parent?.name === 'bow:arrow')).toBe(true);
+    expect(view.equipment?.release()).toBeInstanceOf(THREE.Vector3);
+    expect(view.meshes.some((m) => m.parent?.name === 'bow:arrow')).toBe(false);
     view.equipment?.wield('melee');
     expect(view.meshes.some((m) => m.name === 'sword_mesh')).toBe(true);
     expect(view.meshes.some((m) => m.name === 'shield_mesh')).toBe(true);

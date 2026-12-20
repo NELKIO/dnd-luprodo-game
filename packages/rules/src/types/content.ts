@@ -117,7 +117,7 @@ export type Effect =
   | { e: 'applyStatus'; to?: Subject; status: StatusId; duration?: DurationSpec; level?: number }
   | { e: 'removeStatus'; from?: Subject; status: StatusId | { group: string }; count?: number }
   | { e: 'save'; who: Subject; ability: Ability; dc: DcExpr; onFail: Effect[]; onSuccess?: Effect[] }
-  | { e: 'modifyWindow'; op: 'interrupt' | 'halveDamage' }
+  | { e: 'modifyWindow'; op: 'interrupt' | 'halveDamage' | 'reduceDamage'; amount?: ValueExpr }
   | { e: 'adjustRoll'; add?: ValueExpr; setD20?: number; reroll?: 'one' | 'all'; keep?: 'new' | 'best' }
   | {
       e: 'move';
@@ -584,8 +584,8 @@ export interface ItemDef extends Provenance {
   shield?: { bonus: number };
   /** Действуют, пока предмет надет. */
   modifiers?: Modifier[];
-  /** Использование (зелье, свиток): действие и расход предмета. */
-  use?: { action: ActionId; consume?: boolean };
+  /** Использование (зелье, свиток): основное действие, дополнительные действия (бросок зелья) и расход предмета. */
+  use?: { action: ActionId; altActions?: ActionId[]; consume?: boolean };
   charges?: { max: number; recharge?: RechargeSpec };
   /** Ключ: какие объекты открывает без проверки. */
   key?: { props: PropId[] };

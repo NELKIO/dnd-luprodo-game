@@ -19,6 +19,7 @@ export {
   usePinnedHover,
   usePreview,
   useScale,
+  useSessionStateValue,
   useSessionValue,
   useSettings,
   useToasts,

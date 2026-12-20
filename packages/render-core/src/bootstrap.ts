@@ -58,7 +58,7 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
   const renderer = new THREE.WebGLRenderer({
     antialias: opts.antialias,
     alpha: opts.alpha ?? false,
-    powerPreference: opts.powerPreference ?? 'high-performance',
+    powerPreference: opts.powerPreference ?? 'default',
   });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const canvas = renderer.domElement;

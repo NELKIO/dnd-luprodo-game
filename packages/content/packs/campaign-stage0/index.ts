@@ -8,6 +8,7 @@ import { abilities, authoring, type ContentPack, ORIGINAL, SRD } from '../../src
 import en from './loc.en.json';
 import ru from './loc.ru.json';
 import { academyHall } from './maps/academyHall';
+import { astralBridge } from './maps/astralBridge';
 import { provincialRoad } from './maps/provincialRoad';
 import { throneHall } from './maps/throneHall';
 import { trialCourtyard } from './maps/trialCourtyard';
@@ -462,6 +463,7 @@ export const campaignStage0: ContentPack = {
       { ...academyHall, ...ORIGINAL },
       { ...provincialRoad, ...ORIGINAL },
       { ...throneHall, ...ORIGINAL },
+      { ...astralBridge, ...ORIGINAL },
     ],
     scenarios: [
       {

@@ -176,7 +176,7 @@ function findBestConePoint(
       candidates.push({ x: (a.pos.x + b.pos.x) / 2, y: a.pos.y, z: (a.pos.z + b.pos.z) / 2 });
     }
   }
-  const angles = [-0.4, -0.2, 0.2, 0.4];
+  const angles = [-0.75, -0.5, -0.35, -0.2, 0.2, 0.35, 0.5, 0.75];
   for (const e of near) {
     const dx = e.pos.x - pos.x;
     const dz = e.pos.z - pos.z;
@@ -243,7 +243,7 @@ function setupBurningHands(r: Runner, casterId: EntityId): Vec3 | null {
   }
   pairs.sort((a, b) => a.dist - b.dist);
 
-  let bestMove: { dest: Vec3; point: Vec3; score: number } | null = null;
+  const moves: { dest: Vec3; point: Vec3; score: number }[] = [];
   for (const pair of pairs.slice(0, 3)) {
     for (const rad of [2.4, 3.2, 1.8, 3.8]) {
       const pts = [
@@ -263,25 +263,105 @@ function setupBurningHands(r: Runner, casterId: EntityId): Vec3 | null {
         const cone = findBestConePoint(r.state, caster, dest, r.content, r.map);
         if (!cone) continue;
         const oa = leavingReachProvokes(r.state, casterId, plan.points, r.content, view).length;
-        const score = cone.hostilesHit * 25 - cone.alliesHit * 60 - oa * 18 - plan.cost * 0.5;
-        if (!bestMove || score > bestMove.score) bestMove = { dest, point: cone.point, score };
+        const score = cone.hostilesHit * 25 - cone.alliesHit * 60 - oa * 60 - plan.cost * 0.5;
+        moves.push({ dest, point: cone.point, score });
       }
-      if (bestMove && bestMove.score >= 40) break;
+      if (moves.some((m) => m.score >= 45)) break;
     }
-    if (bestMove && bestMove.score >= 40) break;
+    if (moves.some((m) => m.score >= 45)) break;
   }
 
-  if (bestMove) {
-    if (r.tryRun({ t: 'moveTo', actor: casterId, dest: bestMove.dest })) {
-      r.resolveReactions();
-      const updated = r.state.entities[casterId];
-      if (updated) {
-        const verified = findBestConePoint(r.state, updated, updated.pos, r.content, r.map);
-        if (verified) return verified.point;
+  moves.sort((a, b) => b.score - a.score);
+  for (const cand of moves.slice(0, 6)) {
+    const probe = r.clone();
+    if (!probe.tryRun({ t: 'moveTo', actor: casterId, dest: cand.dest })) continue;
+    probe.resolveReactions();
+    const updated = probe.state.entities[casterId];
+    if (!updated || updated.life.state !== 'alive') continue;
+    const verified = findBestConePoint(probe.state, updated, updated.pos, probe.content, probe.map);
+    if (!verified) continue;
+    r.state = probe.state;
+    r.log = probe.log;
+    return verified.point;
+  }
+  return direct?.point ?? null;
+}
+
+/** Сближает кастера с ближайшей группой врагов (не тратя ячейки), если `burningHands` пока не достаёт. */
+function approachHostilesForAoe(r: Runner, casterId: EntityId): void {
+  const caster = r.state.entities[casterId];
+  const turn = r.state.combat?.turn;
+  if (!caster || !turn || turn.actorId !== casterId) return;
+  const hostiles = Object.values(r.state.entities).filter(
+    (e) =>
+      e.life.state === 'alive' &&
+      !e.fled &&
+      relationOf(caster, e) === 'enemy' &&
+      Math.abs(e.pos.y - caster.pos.y) < 1.5,
+  );
+  if (hostiles.length === 0) return;
+  let targetPos = hostiles[0]?.pos as Vec3;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < hostiles.length; i++) {
+    const a = hostiles[i] as Creature;
+    for (let j = i + 1; j < hostiles.length; j++) {
+      const b = hostiles[j] as Creature;
+      if (flatDistance(a.pos, b.pos) > 5.0) continue;
+      const mid = { x: (a.pos.x + b.pos.x) / 2, y: a.pos.y, z: (a.pos.z + b.pos.z) / 2 };
+      const d = flatDistance(caster.pos, mid);
+      if (d < bestDist) {
+        bestDist = d;
+        targetPos = mid;
       }
     }
   }
-  return direct?.point ?? null;
+  if (!Number.isFinite(bestDist)) {
+    hostiles.sort((a, b) => flatDistance(caster.pos, a.pos) - flatDistance(caster.pos, b.pos));
+    targetPos = hostiles[0]?.pos as Vec3;
+  }
+  const view = mapView(r.map, r.state);
+  const ctx = { content: r.content, map: view };
+  const tryStep = () => {
+    const cur = r.state.entities[casterId];
+    const t = r.state.combat?.turn;
+    if (!cur || !t || t.actorId !== casterId || t.movementLeft < 0.8) return false;
+    const dist = flatDistance(cur.pos, targetPos);
+    if (dist <= 3.0) return false;
+    const step = Math.min(t.movementLeft - 0.3, Math.max(0.5, dist - 2.5));
+    for (const frac of [1, 0.8, 0.6, 0.4]) {
+      const len = step * frac;
+      if (len < 0.5) continue;
+      const raw = {
+        x: cur.pos.x + ((targetPos.x - cur.pos.x) / dist) * len,
+        y: cur.pos.y,
+        z: cur.pos.z + ((targetPos.z - cur.pos.z) / dist) * len,
+      };
+      const cand = { x: raw.x, y: groundHeightAt(view, raw.x, raw.z), z: raw.z };
+      const plan = planPath(r.state, casterId, cand, ctx);
+      if (!plan || plan.cost > t.movementLeft + EPS) continue;
+      const dest = plan.points.at(-1);
+      if (dest && r.tryRun({ t: 'moveTo', actor: casterId, dest })) {
+        r.resolveReactions();
+        return true;
+      }
+    }
+    return false;
+  };
+  tryStep();
+  if (r.state.mode === 'combat' && r.state.combat?.turn.actorId === casterId) {
+    const cur = r.state.entities[casterId];
+    if (
+      cur &&
+      flatDistance(cur.pos, targetPos) > 4.5 &&
+      r.tryRun({ t: 'useAction', actor: casterId, action: 'dash', targets: {} })
+    ) {
+      r.resolveReactions();
+      tryStep();
+    }
+  }
+  if (r.state.mode === 'combat' && r.state.combat?.turn.actorId === casterId) {
+    r.tryRun({ t: 'endTurn', actor: casterId });
+  }
 }
 
 /** Перемещает персонажа рядом с точкой, если он дальше `reach`. */
@@ -471,9 +551,23 @@ export function buildCheckpoint(cp: CheckpointId, opts: BuildCheckpointOptions):
     let conePoint: Vec3 | null = null;
     for (let guard = 0; guard < 36 && aoeR.state.mode === 'combat'; guard++) {
       aoeR.resolveReactions();
-      if (aoeR.state.combat?.turn.actorId === casterId) {
+      const activeId = aoeR.state.combat?.turn.actorId;
+      if (!activeId) break;
+      if (activeId === casterId) {
         conePoint = setupBurningHands(aoeR, casterId);
         if (conePoint) break;
+        approachHostilesForAoe(aoeR, casterId);
+        continue;
+      }
+      const active = aoeR.state.entities[activeId];
+      if (active?.faction === 'party') {
+        // Союзники держат оборону, пока кастер выходит на позицию конуса — так враги сближаются и не погибают раньше времени.
+        aoeR.tryRun({ t: 'useAction', actor: activeId, action: 'dodge', targets: {} });
+        aoeR.resolveReactions();
+        if (aoeR.state.mode === 'combat' && aoeR.state.combat?.turn.actorId === activeId) {
+          aoeR.tryRun({ t: 'endTurn', actor: activeId });
+        }
+        continue;
       }
       playOneTurn(aoeR);
     }

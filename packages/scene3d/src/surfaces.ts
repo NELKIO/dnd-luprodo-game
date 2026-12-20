@@ -24,6 +24,10 @@ export const HAZARD_VISUALS: Readonly<Record<string, HazardVisual>> = {
   acid: { kind: 'pool', color: '#5e7a1c', roughness: 0.2, metalness: 0 },
   water: { kind: 'pool', color: '#3b5566', roughness: 0.04, metalness: 0 },
   blood: { kind: 'pool', color: '#4a0f0c', roughness: 0.15, metalness: 0 },
+  moonbeam: { kind: 'pool', color: '#a8dcff', roughness: 0.05, metalness: 0 },
+  hungerOfHadar: { kind: 'pool', color: '#140826', roughness: 0.18, metalness: 0.1 },
+  darkness: { kind: 'pool', color: '#0b0914', roughness: 0.25, metalness: 0 },
+  hypnoticPattern: { kind: 'pool', color: '#8a42b8', roughness: 0.1, metalness: 0.1 },
 };
 
 export const DEFAULT_HAZARD_VISUAL: HazardVisual = { kind: 'pool', color: '#3a2f4a', roughness: 0.2, metalness: 0 };

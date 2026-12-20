@@ -1,4 +1,10 @@
-import { computeCharacterPreview, inferOutfitStyle, PORTRAIT_IDS, validateCharacterDraft } from '@luprodo/game';
+import {
+  ALL_BATTLE_PRESETS,
+  computeCharacterPreview,
+  inferOutfitStyle,
+  PORTRAIT_IDS,
+  validateCharacterDraft,
+} from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
 import {
@@ -208,6 +214,57 @@ describe('character creator draftOps', () => {
     delete legacy.appearance.outfitStyle;
     expect(previewAppearance(legacy, content).speciesId).toBe('elf');
     expect(previewAppearance(legacy, content).outfitStyle).toBe('robe');
+  });
+
+  it('supports all 12 D&D 2024 classes with portraits, roles, unarmored outfits, and subclass levelOptions', () => {
+    const classes = [
+      'fighter',
+      'rogue',
+      'cleric',
+      'wizard',
+      'paladin',
+      'ranger',
+      'barbarian',
+      'bard',
+      'druid',
+      'monk',
+      'sorcerer',
+      'warlock',
+    ] as const;
+
+    const catalogClasses = catalogOf(content).classes.map((c) => c.id);
+    for (const cls of classes) {
+      expect(catalogClasses).toContain(cls);
+      expect(tRu(`ui.creator.role.${cls}`)).not.toBe(`ui.creator.role.${cls}`);
+      expect(tEn(`ui.creator.role.${cls}`)).not.toBe(`ui.creator.role.${cls}`);
+
+      const d = newDraft(content, 'Hero', cls);
+      expect(validateCharacterDraft(d, content).ok, `invalid draft for ${cls}`).toBe(true);
+      expect(PORTRAIT_IDS).toContain(d.appearance.portraitId);
+
+      const unarmored = { ...d, equipment: {} };
+      expect(previewAppearance(unarmored, content).outfitStyle).toBe(
+        inferOutfitStyle({ bodyItemId: undefined, classId: cls, content }),
+      );
+
+      for (const s of catalogOf(content).species) {
+        expect(PORTRAIT_IDS).toContain(suggestedPortrait(cls, s.id));
+      }
+    }
+
+    for (const preset of ALL_BATTLE_PRESETS) {
+      const d = archetypeDraft(preset.id, content);
+      expect(validateCharacterDraft(d, content).ok, `invalid preset ${preset.id}`).toBe(true);
+      expect(PORTRAIT_IDS).toContain(d.appearance.portraitId);
+    }
+
+    // Subclass-aware levelOptions delegates to levelsBySubclass when available.
+    const subOpts = catalogOf(content).levelsBySubclass.bellWarden?.[5];
+    if (subOpts) {
+      expect(levelOptions(content, { classId: 'wizard', level: 5, subclassId: 'bellWarden' })).toBe(subOpts);
+    }
+    const classOpts = catalogOf(content).levelsByClass.wizard?.[5];
+    expect(levelOptions(content, { classId: 'wizard', level: 5 })).toBe(classOpts);
   });
 
   it('assigns distinct valid auto-portraits per (class, species) unless keepPortrait is set', () => {

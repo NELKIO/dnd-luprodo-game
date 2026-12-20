@@ -19,7 +19,7 @@ import { initiativeBonus } from '../client/common';
 import { type CharacterAppearance, inferOutfitStyle, isCharacterAppearance, sanitizeAppearance } from './appearance';
 import { abilityRecord, inspectTemplate, levelOptions, skills, unique } from './catalog';
 
-export { getCreatorCatalog } from './catalog';
+export { getCreatorCatalog, levelOptions } from './catalog';
 
 export type AbilityMethod = 'pointBuy' | 'standardArray';
 export type BackgroundBonusMode = '2-1' | '1-1-1';
@@ -369,7 +369,16 @@ export function computeCharacterPreview(draft: CharacterDraft, bundle: ContentBu
 }
 
 function classArt(content: ContentBundle, classId: string) {
-  const rig = classId === 'ranger' ? 'rogue' : classId === 'paladin' ? 'fighter' : classId;
+  const rig =
+    classId === 'ranger' || classId === 'monk' || classId === 'bard'
+      ? 'rogue'
+      : classId === 'paladin' || classId === 'barbarian'
+        ? 'fighter'
+        : classId === 'druid'
+          ? 'cleric'
+          : classId === 'sorcerer' || classId === 'warlock'
+            ? 'wizard'
+            : classId;
   return Object.values(content.creatures).find(
     (t) => t.kind === 'character' && t.classes?.some((cl) => cl.classId === rig),
   );
@@ -383,6 +392,12 @@ const starters: Record<string, CharacterDraft['equipment']> = {
   wizard: { mainHand: 'quarterstaff' },
   paladin: { body: 'chainMail', mainHand: 'longsword', offHand: 'shield', ranged: 'javelin' },
   ranger: { body: 'studdedLeather', mainHand: 'shortsword', offHand: 'scimitar', ranged: 'longbow' },
+  barbarian: { mainHand: 'greataxe', ranged: 'javelin' },
+  bard: { body: 'leatherArmor', mainHand: 'dagger', ranged: 'lightCrossbow' },
+  druid: { body: 'leatherArmor', mainHand: 'quarterstaff', offHand: 'shield' },
+  monk: { mainHand: 'quarterstaff', ranged: 'dagger' },
+  sorcerer: { mainHand: 'quarterstaff' },
+  warlock: { body: 'leatherArmor', mainHand: 'quarterstaff' },
 };
 export function createDefaultDraft(
   classId: string,
@@ -397,7 +412,7 @@ export function createDefaultDraft(
   const choices = levelOptions(content, cls, level, subclassId);
   const order = unique<Ability>([
     cls.primary[0] ?? 'str',
-    ...(cls.spellcasting?.progression === 'half' ? cls.primary : []),
+    ...(cls.spellcasting?.progression === 'half' || classId === 'monk' ? cls.primary : []),
     'con',
     'dex',
     ...cls.primary,
@@ -453,27 +468,27 @@ export function createDefaultDraft(
   };
 }
 
-/** Stable archetype IDs are also used by saved lobby drafts and localization. */
-export const PRESET_BATTLE_ARCHETYPES = [
+/** 8 именных героев Академии Лупродо. Стабильные ID используются сохранениями лобби и локализацией. */
+export const PRESET_ACADEMY_HEROES = [
   {
     id: 'vanguard',
     name: 'Эйрен Лупродо',
     speciesId: 'human',
     subclassId: 'battleMaster',
-    hairColor: '#ffe297',
+    hairColor: '#d79255',
     outfitPrimary: '#304880',
     accentColor: '#ebc775',
     classId: 'fighter',
     level: 3,
     mainHand: 'longsword',
     hairStyle: 'short',
-    bodyType: 'sturdy',
+    bodyType: 'athletic',
     portraitId: 'kairen-irsan',
   },
   {
     id: 'shadowblade',
     name: 'Рия Алая',
-    speciesId: 'tiefling',
+    speciesId: 'human',
     subclassId: 'assassin',
     hairColor: '#de272c',
     outfitPrimary: '#242233',
@@ -503,7 +518,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
   {
     id: 'arcaneEvoker',
     name: 'Селена Вейс',
-    speciesId: 'gnome',
+    speciesId: 'human',
     subclassId: 'evoker',
     hairColor: '#f3f5ff',
     outfitPrimary: '#589acf',
@@ -572,7 +587,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
     level: 5,
     mainHand: 'quarterstaff',
     spells: ['spiritGuardians', 'counterspell', 'fireball'],
-    hairStyle: 'braid',
+    hairStyle: 'long',
     hairColor: '#c7b5ee',
     outfitPrimary: '#7b4ca9',
     accentColor: '#aa9dcf',
@@ -581,9 +596,208 @@ export const PRESET_BATTLE_ARCHETYPES = [
   },
 ] as const;
 
-export type BattleArchetypeId = (typeof PRESET_BATTLE_ARCHETYPES)[number]['id'];
+/** 12 классовых архетипов — по одному на каждый базовый класс D&D 2024. */
+export const PRESET_CLASS_ARCHETYPES = [
+  {
+    id: 'classFighter',
+    name: 'Воин (Мастер боя)',
+    speciesId: 'human',
+    classId: 'fighter',
+    subclassId: 'battleMaster',
+    level: 3,
+    mainHand: 'longsword',
+    hairStyle: 'short',
+    hairColor: '#57352c',
+    outfitPrimary: '#304880',
+    accentColor: '#ebc775',
+    bodyType: 'sturdy',
+    portraitId: 'kairen-irsan',
+  },
+  {
+    id: 'classRogue',
+    name: 'Плут (Убийца)',
+    speciesId: 'halfling',
+    classId: 'rogue',
+    subclassId: 'assassin',
+    level: 3,
+    mainHand: 'shortsword',
+    hairStyle: 'ponytail',
+    hairColor: '#251c23',
+    outfitPrimary: '#242233',
+    accentColor: '#992e46',
+    bodyType: 'slim',
+    portraitId: 'ilvera-tess',
+  },
+  {
+    id: 'classCleric',
+    name: 'Жрец (Домен Жизни)',
+    speciesId: 'dwarf',
+    classId: 'cleric',
+    subclassId: 'lifeDomain',
+    level: 3,
+    mainHand: 'mace',
+    hairStyle: 'short',
+    hairColor: '#d79255',
+    outfitPrimary: '#b3becd',
+    accentColor: '#ebc775',
+    bodyType: 'sturdy',
+    portraitId: 'tamir-vale',
+  },
+  {
+    id: 'classWizard',
+    name: 'Волшебник (Воплотитель)',
+    speciesId: 'gnome',
+    classId: 'wizard',
+    subclassId: 'evoker',
+    level: 5,
+    mainHand: 'quarterstaff',
+    spells: ['fireball', 'lightningBolt', 'counterspell', 'shield'],
+    hairStyle: 'long',
+    hairColor: '#f3f5ff',
+    outfitPrimary: '#589acf',
+    accentColor: '#fcf0d7',
+    bodyType: 'slim',
+    portraitId: 'pim-okar',
+  },
+  {
+    id: 'classPaladin',
+    name: 'Паладин (Клятва преданности)',
+    speciesId: 'human',
+    classId: 'paladin',
+    subclassId: 'oathOfDevotion',
+    level: 5,
+    mainHand: 'greatsword',
+    featId: 'greatWeaponMaster',
+    hairStyle: 'long',
+    hairColor: '#ffe297',
+    outfitPrimary: '#fcf0d7',
+    accentColor: '#ebc775',
+    bodyType: 'athletic',
+    portraitId: 'amy-crimson',
+  },
+  {
+    id: 'classRanger',
+    name: 'Следопыт (Охотник)',
+    speciesId: 'elf',
+    classId: 'ranger',
+    subclassId: 'hunter',
+    level: 5,
+    mainHand: 'shortsword',
+    featId: 'sharpshooter',
+    hairStyle: 'braid',
+    hairColor: '#92513d',
+    outfitPrimary: '#467454',
+    accentColor: '#b3becd',
+    bodyType: 'athletic',
+    portraitId: 'eugene-reincarnated',
+  },
+  {
+    id: 'classBarbarian',
+    name: 'Варвар (Берсерк)',
+    speciesId: 'dwarf',
+    classId: 'barbarian',
+    subclassId: 'berserker',
+    level: 5,
+    mainHand: 'greataxe',
+    featId: 'greatWeaponMaster',
+    hairStyle: 'spiky',
+    hairColor: '#de272c',
+    outfitPrimary: '#6e5546',
+    accentColor: '#d88643',
+    bodyType: 'sturdy',
+    portraitId: 'horven-dol',
+  },
+  {
+    id: 'classBard',
+    name: 'Бард (Коллегия знаний)',
+    speciesId: 'elf',
+    classId: 'bard',
+    subclassId: 'lore',
+    level: 5,
+    mainHand: 'dagger',
+    spells: ['hypnoticPattern', 'faerieFire', 'healingWord', 'shatter', 'thunderwave', 'holdPerson'],
+    hairStyle: 'long',
+    hairColor: '#ed527d',
+    outfitPrimary: '#992e46',
+    accentColor: '#ebc775',
+    bodyType: 'slim',
+    portraitId: 'lissa-magpie',
+  },
+  {
+    id: 'classDruid',
+    name: 'Друид (Круг Луны)',
+    speciesId: 'elf',
+    classId: 'druid',
+    subclassId: 'moon',
+    level: 5,
+    mainHand: 'quarterstaff',
+    spells: ['moonbeam', 'callLightning', 'entangle', 'healingWord', 'faerieFire', 'goodberry'],
+    hairStyle: 'braid',
+    hairColor: '#62d5c1',
+    outfitPrimary: '#467454',
+    accentColor: '#d88643',
+    bodyType: 'athletic',
+    portraitId: 'lissa-magpie',
+  },
+  {
+    id: 'classMonk',
+    name: 'Монах (Открытая ладонь)',
+    speciesId: 'human',
+    classId: 'monk',
+    subclassId: 'openHand',
+    level: 5,
+    mainHand: 'quarterstaff',
+    hairStyle: 'bald',
+    hairColor: '#251c23',
+    outfitPrimary: '#d88643',
+    accentColor: '#fcf0d7',
+    bodyType: 'athletic',
+    portraitId: 'corvin-gast',
+  },
+  {
+    id: 'classSorcerer',
+    name: 'Чародей (Драконья магия)',
+    speciesId: 'tiefling',
+    classId: 'sorcerer',
+    subclassId: 'draconic',
+    level: 5,
+    mainHand: 'quarterstaff',
+    spells: ['chromaticOrb', 'fireball', 'haste', 'shield', 'mistyStep', 'counterspell'],
+    hairStyle: 'spiky',
+    hairColor: '#ee9435',
+    outfitPrimary: '#992e46',
+    accentColor: '#ec637d',
+    bodyType: 'slim',
+    portraitId: 'siren-infinite',
+  },
+  {
+    id: 'classWarlock',
+    name: 'Колдун (Договор Исчадия)',
+    speciesId: 'tiefling',
+    classId: 'warlock',
+    subclassId: 'fiend',
+    level: 5,
+    mainHand: 'quarterstaff',
+    spells: ['hex', 'armorOfAgathys', 'hungerOfHadar', 'hellishRebuke', 'mistyStep', 'counterspell'],
+    hairStyle: 'hood',
+    hairColor: '#995def',
+    outfitPrimary: '#473746',
+    accentColor: '#7b4ca9',
+    bodyType: 'slim',
+    portraitId: 'sienna-archmage',
+  },
+] as const;
+
+/** Обратная совместимость: список героев Академии (8) + объединённый реестр всех пресетов (20). */
+export const PRESET_BATTLE_ARCHETYPES = PRESET_ACADEMY_HEROES;
+export const ALL_BATTLE_PRESETS = [...PRESET_ACADEMY_HEROES, ...PRESET_CLASS_ARCHETYPES] as const;
+
+export type AcademyHeroId = (typeof PRESET_ACADEMY_HEROES)[number]['id'];
+export type ClassArchetypeId = (typeof PRESET_CLASS_ARCHETYPES)[number]['id'];
+export type BattleArchetypeId = (typeof ALL_BATTLE_PRESETS)[number]['id'];
+
 export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBundle): CharacterDraft {
-  const preset = PRESET_BATTLE_ARCHETYPES.find((p) => p.id === id);
+  const preset = ALL_BATTLE_PRESETS.find((p) => p.id === id);
   if (!preset) throw new Error('creator.unknownArchetype');
   const d = createDefaultDraft(preset.classId, content, preset);
   const cls = content.classes[d.classId];
@@ -624,3 +838,5 @@ export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBund
   });
   return d;
 }
+
+export const buildArchetypeDraft = createArchetypeDraft;

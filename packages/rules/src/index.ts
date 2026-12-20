@@ -99,6 +99,16 @@ export {
 } from './pipeline/session';
 export { BASE_REACH, coverAgainst, creatureCover, reachOf } from './pipeline/targets';
 export { type HitChanceOptions, queries } from './queries';
+export {
+  defaultSpellSlotLevel,
+  hasMartialArts,
+  hasShillelaghWeapon,
+  isMonkWeapon,
+  martialArtsDie,
+  pactSlotLevel,
+  pactSlotSpec,
+  shillelaghDie,
+} from './queries/creature';
 export { standUpCost } from './queries/speed';
 export { averageDice, type DiceTerm, diceDistribution, parseDice, rollDice, rollDie } from './rng/dice';
 export { createRng, nextU32 } from './rng/sfc32';
@@ -121,6 +131,7 @@ export {
   type FindPathOptions,
   findPath,
   MAX_STEP_HEIGHT,
+  movementBlockers,
   OCCUPANT_RADIUS,
   type PathCostMods,
   type PathResult,

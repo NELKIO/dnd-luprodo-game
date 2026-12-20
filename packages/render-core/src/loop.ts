@@ -29,6 +29,11 @@ export interface LoopOptions {
   pauseWhenHidden?: boolean;
   /** Источник видимости (по умолчанию `document`); `null` — не следить. */
   visibility?: VisibilitySource | null;
+  /**
+   * Верхний предел FPS (например `60` на экранах ProMotion 120 Гц); `0` или не задано — без ограничения.
+   * Работает через фазовый дедлайн с допуском джиттера (на 60 Гц кадры не пропускаются).
+   */
+  maxFps?: number;
   scheduler?: FrameScheduler;
 }
 
@@ -92,6 +97,8 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
   const step = opts.fixedStep ?? 1 / 60;
   const maxDelta = opts.maxDelta ?? 0.1;
   const maxSub = opts.maxSubSteps ?? 5;
+  const minInterval = opts.maxFps && opts.maxFps > 0 ? 1000 / opts.maxFps : 0;
+  const slack = minInterval > 0 ? Math.min(1.5, minInterval * 0.1) : 0;
   const sched = opts.scheduler ?? defaultScheduler();
   const acc: Accumulator = { acc: 0 };
   const stats: LoopStats = { fps: 0, frameMs: 0, frames: 0 };
@@ -100,12 +107,24 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
   let hiddenPaused = false;
   let rafId = -1;
   let last = -1;
+  let nextFrameAt = -1;
 
   const active = () => running && !userPaused && !hiddenPaused;
 
   const onFrame = (now: number) => {
     rafId = -1;
     if (!active()) return;
+    if (minInterval > 0) {
+      if (nextFrameAt >= 0 && now < nextFrameAt - slack) {
+        if (active() && rafId < 0) rafId = sched.request(onFrame);
+        return;
+      }
+      if (nextFrameAt < 0 || now - nextFrameAt > minInterval) {
+        nextFrameAt = now + minInterval;
+      } else {
+        nextFrameAt += minInterval;
+      }
+    }
     loop.tick(now);
     if (active() && rafId < 0) rafId = sched.request(onFrame);
   };
@@ -115,6 +134,7 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
     if (active()) {
       if (rafId < 0) {
         last = -1;
+        nextFrameAt = -1;
         rafId = sched.request(onFrame);
       }
     } else if (rafId >= 0) {
@@ -156,6 +176,7 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
       userPaused = false;
       hiddenPaused = vis?.hidden ?? false;
       last = -1;
+      nextFrameAt = -1;
       acc.acc = 0;
       vis?.addEventListener('visibilitychange', onVisibility);
       sync();

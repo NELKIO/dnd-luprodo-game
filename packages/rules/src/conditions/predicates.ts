@@ -15,7 +15,7 @@
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
-import { equippedItem, equippedItems, templateOf } from '../queries/creature';
+import { equippedItem, equippedItems, featuresOf, templateOf } from '../queries/creature';
 import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
 import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
 import type { Distance, EntityId, Size, Subject, Vec3, WeaponFilter } from '../types/core';
@@ -226,7 +226,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
     case 'hasCondition':
       return yes(activeStatusIds(c, content).has(p.condition));
     case 'hasFeature':
-      return yes(c.features.includes(p.feature));
+      return yes(featuresOf(c, content).includes(p.feature));
     case 'hasTag': {
       if (templateOf(c, content)?.tags?.includes(p.tag)) return yes(true);
       const mods = collectModifiers(state, c.id, content, { unconditionalOnly: true });
@@ -298,7 +298,13 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
       if (obscured(state, content, c, t.pos, d)) return yes(false);
       if (blind && !reaches(blindsight)) return yes(false);
       if (activeStatusIds(t, content).has('invisible')) {
-        if (!reaches(blindsight) && !reaches(senseRange(state, c, content, 'truesight'))) return yes(false);
+        const revealed =
+          activeStatusIds(t, content).has('faerieFire') ||
+          collectModifiers(state, t.id, content, { unconditionalOnly: true }).some(
+            (a) => a.mod.m === 'tag' && a.mod.tags.includes('illuminated'),
+          );
+        if (!revealed && !reaches(blindsight) && !reaches(senseRange(state, c, content, 'truesight')))
+          return yes(false);
       }
       return yes(ctx.lineOfSight ? ctx.lineOfSight(c.id, t.id) : true);
     }

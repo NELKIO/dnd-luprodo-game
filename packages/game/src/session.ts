@@ -239,15 +239,19 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
         if (state.entities[who]?.controller !== 'ai') break;
         await presentation.idle();
         if (disposed || myEpoch !== epoch || !state.pendingReaction || state.pendingReaction.who !== who) break;
-        const cmd = chooseAiReaction(state, content, currentMap());
-        if (!cmd) {
-          if (myEpoch === epoch) haltedOnError = true;
-          break;
+        let cmd: Command | null = null;
+        try {
+          cmd = chooseAiReaction(state, content, currentMap());
+        } catch {
+          cmd = null;
         }
-        const res = submit(cmd);
-        if (!res.ok) {
-          if (myEpoch === epoch) haltedOnError = true;
-          break;
+        const res = cmd ? submit(cmd) : undefined;
+        if (!res?.ok) {
+          const declined = submit({ t: 'reaction', promptId: state.pendingReaction.id, accept: false });
+          if (!declined.ok) {
+            if (myEpoch === epoch) haltedOnError = true;
+            break;
+          }
         }
         continue;
       }
@@ -277,7 +281,11 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
       if (cmdsThisTurn >= MAX_AI_COMMANDS_PER_TURN) {
         cmd = { t: 'endTurn', actor: actorId };
       } else {
-        cmd = chooseAiCommand(state, actorId, content, currentMap());
+        try {
+          cmd = chooseAiCommand(state, actorId, content, currentMap());
+        } catch {
+          cmd = { t: 'endTurn', actor: actorId };
+        }
       }
       cmdsThisTurn++;
 

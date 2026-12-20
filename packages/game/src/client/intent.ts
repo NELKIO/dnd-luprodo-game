@@ -352,17 +352,19 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
     let reasons = [...base, ...plan.reasons.filter((r) => !base.some((b) => b.code === r.code))];
     let from = a.pos;
     const target = t.type === 'creature' ? entity : undefined;
-    if (
-      target &&
-      !picked.length &&
-      reasons.length &&
-      reasons.every((r) => ['tooFar', 'outOfRange', 'noLineOfSight'].includes(r.code))
-    ) {
+    if (target && reasons.length && reasons.every((r) => ['tooFar', 'outOfRange', 'noLineOfSight'].includes(r.code))) {
       const walk = adapter.approach(s, a.id, def, target.id, ctx, choice);
       if (walk) {
-        from = walk.dest;
-        reasons = showPath(walk);
-        out.click.push(move(walk.dest));
+        const afterMove = atPosition(s, a, walk.dest);
+        const allOk =
+          !picked.length ||
+          adapter.planTargets(afterMove, a.id, def, { entities: [...picked, target.id] }, ctx, choice).reasons
+            .length === 0;
+        if (allOk) {
+          from = walk.dest;
+          reasons = showPath(walk);
+          out.click.push(move(walk.dest));
+        }
       }
     }
     for (const { code } of reasons) {

@@ -178,7 +178,11 @@ export const original: ContentPack = {
         classId: 'wizard',
         levels: [
           { level: 3, grants: [{ feature: 'potentCantrip' }] },
-          { level: 5, choices: [{ c: 'spells', from: 'bellWardenSpells', count: 1, maxLevel: 3 }] },
+          {
+            level: 5,
+            grants: [{ action: 'spiritGuardians' }],
+            choices: [{ c: 'spells', from: 'bellWardenSpells', count: 1, maxLevel: 3 }],
+          },
         ],
       }),
     ],

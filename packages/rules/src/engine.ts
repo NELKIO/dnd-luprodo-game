@@ -2,7 +2,7 @@ import { advanceTurn, checkCombatEnd, endTurn } from './combat/turns';
 import { type Draft, Rejected, reject } from './context';
 import { DEFAULT_HOUSE_RULES } from './houseRules';
 import { validateAction } from './pipeline/declare';
-import { resolveAction, resumeAfterReaction, validateReactionDecision } from './pipeline/resolve';
+import { resolveAction, resumeAfterReaction, turnEndRules, validateReactionDecision } from './pipeline/resolve';
 import { cloneState, parseResume } from './pipeline/session';
 import { characterLevel } from './queries/creature';
 import { createRng } from './rng/sfc32';
@@ -174,7 +174,16 @@ export function applyCommand(state: GameState, cmd: Command, content: ContentBun
   const d: Draft = { s, content, map: mapView(map, s), out: [] };
   try {
     dispatch(d, cmd);
-    if (!s.pendingReaction) checkCombatEnd(d);
+    if (!s.pendingReaction) {
+      const ended = checkCombatEnd(d);
+      if (!ended && s.combat && cmd.t !== 'setReactionPolicy' && cmd.t !== 'setLeader' && cmd.t !== 'setHouseRules') {
+        const actorId = s.combat.turn.actorId;
+        const cur = s.entities[actorId];
+        if (!cur || cur.fled || cur.life.state !== 'alive') {
+          if (turnEndRules(s, actorId, content, d.map, d.out) === 'continue') advanceTurn(d);
+        }
+      }
+    }
     return { ok: true, state: s, events: d.out };
   } catch (err) {
     if (err instanceof Rejected) return { ok: false, reasons: err.reasons };

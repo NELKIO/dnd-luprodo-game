@@ -184,11 +184,58 @@ function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   root.add(s.mesh(kc, 'prop', 'road:verges'));
 }
 
+/** Recessed night-blue dial with a split eight-point wind rose. Every inlay has its own footprint. */
+function astrolabe(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
+  const plaza = brushes.find((b) => b.id === 'sanctuary');
+  if (!plaza) return;
+  const stone = new Sculpt(),
+    fire = new Sculpt();
+  stone.add('#34385f', new THREE.CircleGeometry(4.86, 64).rotateX(-Math.PI / 2));
+  for (const [radius, width] of [
+    [0.59, 0.09],
+    [3.36, 0.045],
+    [3.64, 0.105],
+    [4.57, 0.065],
+    [4.8, 0.04],
+  ] as const) {
+    fire.add(gold, new THREE.RingGeometry(radius - width, radius, 64).rotateX(-Math.PI / 2), 0, 0.008);
+  }
+  for (let i = 0; i < 16; i++) {
+    const angle = (TAU * i) / 16;
+    const at = (da: number, r: number): Point => [Math.cos(angle + da) * r, 0.012, Math.sin(angle + da) * r];
+    const tip = at(0, 4.42);
+    for (const k of [-1, 1]) {
+      fire.rod(i % 2 ? '#fbb365' : '#ffe69a', at(k * 0.075, 3.85), tip, 0.049, 0.037, 5);
+      if (i % 2) continue;
+      const ray = new THREE.BufferGeometry();
+      const p = at(k * 0.31, 1.17);
+      const q = at(0, i % 4 ? 2.45 : 3.26);
+      ray.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute([...at(0, 0.68), ...(k > 0 ? p : q), ...(k > 0 ? q : p)], 3),
+      );
+      ray.computeVertexNormals();
+      fire.add(k > 0 ? '#ffe29b' : '#ba703a', ray);
+    }
+  }
+  fire.gem('#fff1bb', 0, 0.01, 0, 0.44, 0.012, 0.44);
+  const dial = stone.mesh(kc, 'stone', 'astral:dial');
+  const runes = fire.mesh(kc, 'vfx', 'astral:runes', { emissive: '#ff942b', emissiveIntensity: 0.78 });
+  runes.scale.y = 0.16;
+  dial.castShadow = false;
+  dial.position.set((plaza.min.x + plaza.max.x) / 2, plaza.max.y + 0.008, (plaza.min.z + plaza.max.z) / 2);
+  runes.position.copy(dial.position).y += 0.012;
+  root.add(dial, runes);
+}
+
 export function buildArena(map: CompiledMap, kc: KitContext) {
   const root = new THREE.Group();
   root.name = `arena:${map.def.id}`;
   const brushes = map.def.brushes;
   switch (map.def.id) {
+    case 'astralBridge':
+      astrolabe(root, kc, brushes);
+      break;
     case 'academyHall':
       academy(root, kc, brushes);
       break;

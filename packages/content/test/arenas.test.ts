@@ -2,6 +2,7 @@ import { compileMap, createInitialState, findPath, isGameState, ownActions, type
 import { describe, expect, it } from 'vitest';
 import {
   academyHall,
+  astralBridge,
   BATTLE_ARENAS,
   BATTLE_ENEMIES,
   BATTLE_HERO_PRESETS,
@@ -32,8 +33,8 @@ describe('боевые арены и расширенный бестиарий',
     expect(warnings).toEqual([]);
   });
 
-  it('все 4 арены экспортируются, присутствуют в бандле и имеют переводы ru/en', () => {
-    for (const map of [trialCourtyard, academyHall, provincialRoad, throneHall]) {
+  it('все 5 арен экспортируются, присутствуют в бандле и имеют переводы ru/en', () => {
+    for (const map of [trialCourtyard, academyHall, provincialRoad, throneHall, astralBridge]) {
       expect(bundle.maps[map.id], map.id).toBeDefined();
       expect(bundle.loc.ru[map.name]?.trim(), `${map.id}@ru`).toBeTruthy();
       expect(bundle.loc.en[map.name]?.trim(), `${map.id}@en`).toBeTruthy();
@@ -47,6 +48,7 @@ describe('боевые арены и расширенный бестиарий',
     ['academyHall', academyHall],
     ['provincialRoad', provincialRoad],
     ['throneHall', throneHall],
+    ['astralBridge', astralBridge],
   ] as const)('арена %s компилируется и соединяет все спауны Team A с Team B через findPath', (_name, mapDef) => {
     const compiled = compileMap(mapDef);
     const teamA = mapDef.spawns.filter((s) => s.id.startsWith('teamA_'));
@@ -134,7 +136,13 @@ describe('боевые арены и расширенный бестиарий',
   });
 
   it('метаданные BATTLE_ARENAS, BATTLE_ENEMIES и BATTLE_HERO_PRESETS согласованы с бандлом', () => {
-    expect(BATTLE_ARENAS.map((a) => a.id)).toEqual(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall']);
+    expect(BATTLE_ARENAS.map((a) => a.id)).toEqual([
+      'trialCourtyard',
+      'academyHall',
+      'provincialRoad',
+      'throneHall',
+      'astralBridge',
+    ]);
     for (const arena of BATTLE_ARENAS) {
       const map = bundle.maps[arena.id];
       expect(map, arena.id).toBeDefined();

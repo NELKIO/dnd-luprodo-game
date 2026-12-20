@@ -2,8 +2,8 @@
  * Общие помощники запросов: поиск существа, шаблона, надетых предметов, уровня, бонуса мастерства.
  */
 import { proficiencyBonus } from '../math/abilities';
-import type { ContentBundle, CreatureTemplate, ItemDef } from '../types/content';
-import type { Ability, EntityId } from '../types/core';
+import type { ActionDef, ContentBundle, CreatureTemplate, ItemDef, WeaponInfo } from '../types/content';
+import type { Ability, EntityId, FeatureId } from '../types/core';
 import type { Creature, EquipSlot, GameState } from '../types/state';
 
 /** Порядок обхода слотов (детерминированный порядок модификаторов). */
@@ -86,4 +86,96 @@ export function spellcastingAbility(c: Creature, content: ContentBundle, classId
     if (ability) return ability;
   }
   return templateOf(c, content)?.spellcasting?.ability;
+}
+
+/** Фичи существа: собственные + выданные уровнями классов/подклассов. */
+export function featuresOf(c: Creature, content: ContentBundle): FeatureId[] {
+  const out = new Set<FeatureId>(c.features);
+  for (const cl of c.classes) {
+    const lists = [content.classes[cl.classId]?.levels, cl.subclassId ? content.subclasses[cl.subclassId]?.levels : []];
+    for (const levels of lists) {
+      for (const lvl of levels ?? []) {
+        if (lvl.level > cl.level) continue;
+        for (const g of lvl.grants ?? []) if ('feature' in g) out.add(g.feature);
+      }
+    }
+  }
+  return [...out];
+}
+
+/** Действуют ли Боевые искусства монаха (есть фича `martialArts`, нет доспехов и щита). */
+export function hasMartialArts(state: GameState, c: Creature, content: ContentBundle): boolean {
+  if (!featuresOf(c, content).includes('martialArts')) return false;
+  if (equippedItem(state, c, 'body', content)?.def.armor) return false;
+  if (equippedItems(state, c, content).some((it) => it.def.shield !== undefined || it.def.kind === 'shield'))
+    return false;
+  return true;
+}
+
+/** Подходит ли оружие для Боевых искусств монаха: простое оружие или лёгкое рукопашное (2024). */
+export function isMonkWeapon(w: WeaponInfo | undefined): boolean {
+  if (!w) return false;
+  return w.category === 'simple' || (w.range === 'melee' && w.properties.includes('light'));
+}
+
+/** Кость Боевых искусств 2024 по уровню монаха (`1d6` → `1d8` на 5 ур., `1d10` на 11, `1d12` на 17). */
+export function martialArtsDie(c: Creature): string {
+  const lvl = c.classes.find((cl) => cl.classId === 'monk')?.level ?? characterLevel(c);
+  if (lvl >= 17) return '1d12';
+  if (lvl >= 11) return '1d10';
+  if (lvl >= 5) return '1d8';
+  return '1d6';
+}
+
+/** Действует ли Дубинка (`shillelagh`) на это рукопашное оружие (посох/дубинка). */
+export function hasShillelaghWeapon(c: Creature, w: WeaponInfo | undefined): boolean {
+  if (!w || w.range !== 'melee') return false;
+  if (w.kind !== 'quarterstaff' && w.kind !== 'club') return false;
+  return c.statuses.some((s) => s.statusId === 'shillelagh');
+}
+
+/** Кость урона Дубинки 2024 по уровню персонажа (`1d8` → `1d10` на 5 ур., `1d12` на 11, `2d6` на 17). */
+export function shillelaghDie(c: Creature): string {
+  const lvl = characterLevel(c);
+  if (lvl >= 17) return '2d6';
+  if (lvl >= 11) return '1d12';
+  if (lvl >= 5) return '1d10';
+  return '1d8';
+}
+
+/** Круг и число ячеек Магии договора по уровню класса-договорщика (D&D 2024). */
+export function pactSlotSpec(classLevel: number): { level: number; count: number } {
+  const level = classLevel >= 9 ? 5 : classLevel >= 7 ? 4 : classLevel >= 5 ? 3 : classLevel >= 3 ? 2 : 1;
+  const count = classLevel >= 17 ? 4 : classLevel >= 11 ? 3 : classLevel >= 2 ? 2 : 1;
+  return { level, count };
+}
+
+/** Есть ли у существа класс с Магией договора (`progression: 'pact'`); возвращает наибольший авто-круг договора. */
+export function pactSlotLevel(c: Creature, content: ContentBundle): number | undefined {
+  let best: number | undefined;
+  for (const cl of c.classes) {
+    if (content.classes[cl.classId]?.spellcasting?.progression === 'pact' && cl.level > 0) {
+      const lvl = pactSlotSpec(cl.level).level;
+      best = best === undefined ? lvl : Math.max(best, lvl);
+    }
+  }
+  return best;
+}
+
+/** Круг ячейки по умолчанию: явный `chosen`, иначе минимальный доступный для Магии договора (авто-круг), иначе круг заклинания. */
+export function defaultSpellSlotLevel(c: Creature, def: ActionDef, content: ContentBundle, chosen?: number): number {
+  if (chosen !== undefined) return chosen;
+  const base = def.spell?.level ?? 1;
+  const slots = c.resources.spellSlot?.byLevel;
+  if (slots && (slots[base - 1] ?? 0) > 0) return base;
+  const pact = pactSlotLevel(c, content);
+  if (pact !== undefined) {
+    if (slots) {
+      for (let lvl = base; lvl <= slots.length; lvl++) {
+        if ((slots[lvl - 1] ?? 0) > 0) return lvl;
+      }
+    }
+    return Math.max(base, pact);
+  }
+  return base;
 }

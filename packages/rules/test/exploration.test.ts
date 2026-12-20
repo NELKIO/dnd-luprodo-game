@@ -7,7 +7,9 @@ it('group, loose companion, stop only on last path', () => {
   const { s, content, map, play } = campaign();
   s.party.groups = [['a', 'b'], ['c']];
   const r = play({ t: 'moveTo', actor: 'a', dest: v(3, 0, 10), group: true });
-  expect(r.state.entities.b?.pos).toEqual(v(3, 0, 8.5));
+  // Спутник занимает позицию клина позади и сбоку от лидера (не «паровозик»).
+  expect(r.state.entities.b?.pos.x).toBeCloseTo(4.15, 2);
+  expect(r.state.entities.b?.pos.z).toBeCloseTo(8.55, 2);
   expect(r.state.entities.c?.pos).toEqual(s.entities.c?.pos);
   const stop = (x: number) => applyCommand(r.state, { t: 'stop', actor: 'a', at: v(x, 0, 6) }, content, map);
   expect(stop(4)).toMatchObject({ ok: false, reasons: [{ code: 'notOnPath' }] });

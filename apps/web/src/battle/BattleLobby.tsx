@@ -1,8 +1,8 @@
 /**
  * Лобби тактического симулятора битв (PvE / PvP Hotseat / Co-op / AI vs AI):
  * выбор арены (4 карты), атмосферы (`sakura`/`twilight`), режима боя, сида и домашних правил;
- * слева — команда Альфа (сохранённый ростер, 6 архетипов, 4 героя-пресета, кнопка редактора);
- * справа — команда Бета (пресеты стычек, бестиарий из 12 монстров, в PvP — также герои для P2);
+ * слева — команда Альфа (мои герои, 8 именных героев Академии, 12 классовых архетипов, кнопка редактора);
+ * справа — команда Бета (10 пресетов стычек, бестиарий из 12 монстров, в PvP — также герои для P2);
  * внизу — сводка сил, живая валидация `validateBattleConfig` и запуск битвы.
  */
 import {
@@ -10,10 +10,8 @@ import {
   type BattleConfig,
   type CharacterDraft,
   type CombatantSlot,
-  computeCharacterPreview,
   listCustomCharacters,
   listEncounterPresets,
-  PRESET_BATTLE_ARCHETYPES,
   type RoomMember,
   type TeamSide,
   type ValidationError,
@@ -26,24 +24,27 @@ import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { type AtmospherePreset, type Lang, PRESETS } from '../url';
 import { ArenaArt } from './ArenaArt';
 import {
+  applyArena,
   applyBattleMode,
   applyEncounterPreset,
+  arenaCaps,
   BATTLE_MODES,
   CONTROLLERS,
+  cachedCharacterPreview,
   clearTeam,
+  configsEqual,
   createInitialBattleConfig,
   formatCr,
   HOUSE_RULE_KEYS,
-  MAX_ALPHA_SLOTS,
-  MAX_BETA_SLOTS,
   makeArchetypeSlot,
   makeCustomSlot,
   makeTemplateSlot,
   randomSeed,
   removeSlot,
+  resolveAcademyHeroes,
   resolveArenas,
+  resolveClassArchetypes,
   resolveEnemies,
-  resolveHeroes,
   setSlotController,
   slotStats,
   summarizeTeam,
@@ -57,12 +58,13 @@ export interface BattleLobbyProps {
   lang: Lang;
   initialConfig?: BattleConfig;
   onBack(): void;
-  onOpenCreator(): void;
+  onOpenCreator(currentConfig: BattleConfig): void;
   onStart(config: BattleConfig, match?: OnlineMatch): void;
   onLang?(lang: Lang): void;
 }
 
-type AlphaSourceTab = 'roster' | 'archetypes' | 'heroes';
+type AlphaSourceTab = 'roster' | 'heroes' | 'archetypes';
+const HERO_PICKER_TABS: readonly AlphaSourceTab[] = ['roster', 'heroes', 'archetypes'];
 type BetaSourceTab = 'bestiary' | 'heroes' | 'encounters';
 
 function slotTitle(slot: CombatantSlot, t: Translate): string {
@@ -71,9 +73,8 @@ function slotTitle(slot: CombatantSlot, t: Translate): string {
   return creatureName(t, slot.source.templateId);
 }
 
-function slotMeta(slot: CombatantSlot, t: Translate): string {
+function slotMeta(slot: CombatantSlot, st: ReturnType<typeof slotStats>, t: Translate): string {
   const content = appContent();
-  const st = slotStats(slot, content);
   if (slot.source.kind === 'custom') {
     const cls = content.classes[slot.source.draft.classId];
     return `${cls ? t(cls.name) : slot.source.draft.classId}\u00A0${slot.source.draft.level} · ${t('ui.lobby.hp')}\u00A0${st.hp} · ${t('ui.creator.acShort')}\u00A0${st.ac}`;
@@ -88,9 +89,11 @@ function slotMeta(slot: CombatantSlot, t: Translate): string {
 function lobbyErrorText(t: Translate, e: ValidationError): string {
   const root = e.field.split('.')[0] ?? e.field;
   const key = `ui.lobby.err.${root}.${e.code}`;
-  if (t.has(key)) return t(key);
+  if (t.has(key)) return t(key, e.params ?? {});
   const codeKey = `ui.lobby.err.${e.code}`;
-  if (t.has(codeKey)) return `${e.field}: ${t(codeKey)}`;
+  if (t.has(codeKey)) return `${e.field}: ${t(codeKey, e.params ?? {})}`;
+  const creatorCodeKey = `ui.creator.err.${e.code}`;
+  if (t.has(creatorCodeKey)) return `${e.field}: ${t(creatorCodeKey, e.params ?? {})}`;
   return `${e.field}: ${e.code}`;
 }
 
@@ -134,9 +137,10 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
     if (validateBattleConfig(next, content).ok) room.updateConfig(next);
   };
   useEffect(() => {
-    if (!lobby || view.error || (draft && JSON.stringify(draft) === JSON.stringify(lobby.config))) setDraft(undefined);
+    if (!lobby || view.error || (draft && configsEqual(draft, lobby.config))) setDraft(undefined);
   }, [lobby, draft, view.error]);
   const [alphaTab, setAlphaTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
+  const [betaHeroTab, setBetaHeroTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaTab, setBetaTab] = useState<BetaSourceTab>('encounters');
   const [drawer, setDrawer] = useState<TeamSide | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -163,8 +167,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
   }, [config.mode, betaTab]);
 
   const activeArena = useMemo(() => arenas.find((a) => a.id === config.arenaId) ?? arenas[0], [arenas, config.arenaId]);
-  const alphaCap = Math.min(MAX_ALPHA_SLOTS, activeArena?.spawnCapacity.alpha ?? MAX_ALPHA_SLOTS);
-  const betaCap = Math.min(MAX_BETA_SLOTS, Math.max(4, activeArena?.spawnCapacity.beta ?? MAX_BETA_SLOTS));
+  const { alpha: alphaCap, beta: betaCap } = arenaCaps(activeArena);
 
   const validation = useMemo(() => validateBattleConfig(config, content), [config, content]);
   const alphaSummary = useMemo(() => summarizeTeam(config.alpha, content), [config.alpha, content]);
@@ -324,13 +327,14 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                 <div className="bl-arenas">
                   {arenas.map((arena) => {
                     const selected = config.arenaId === arena.id;
+                    const caps = arenaCaps(arena);
                     return (
                       <button
                         type="button"
                         key={arena.id}
                         className="bl-arena"
                         aria-pressed={selected}
-                        onClick={() => setConfig((c) => ({ ...c, arenaId: arena.id }))}
+                        onClick={() => setConfig((c) => applyArena(c, arena.id, content))}
                         data-arena-card={arena.id}
                       >
                         <ArenaArt id={arena.id} />
@@ -342,12 +346,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                           <span>
                             {arena.size.w}×{arena.size.d} {t('ui.creator.m')}
                           </span>
-                          <span>
-                            {t('ui.lobby.capacity', {
-                              a: Math.min(MAX_ALPHA_SLOTS, arena.spawnCapacity.alpha),
-                              b: Math.min(MAX_BETA_SLOTS, arena.spawnCapacity.beta),
-                            })}
-                          </span>
+                          <span>{t('ui.lobby.capacity', { a: caps.alpha, b: caps.beta })}</span>
                         </div>
                       </button>
                     );
@@ -392,7 +391,12 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                     </div>
                     <div className="bl-team__head-actions">
                       {!lobby && (
-                        <button type="button" className="bl-btn bl-btn--sm" onClick={onOpenCreator} data-open-creator>
+                        <button
+                          type="button"
+                          className="bl-btn bl-btn--sm"
+                          onClick={() => onOpenCreator(config)}
+                          data-open-creator
+                        >
                           + {t('ui.lobby.createChar')}
                         </button>
                       )}
@@ -428,7 +432,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                   {drawer === 'alpha' && (
                     <div className="bl-picker">
                       <div className="bl-picker__tabs" role="tablist">
-                        {(['roster', 'archetypes', 'heroes'] as const).map((tabId) => (
+                        {HERO_PICKER_TABS.map((tabId) => (
                           <button
                             type="button"
                             role="tab"
@@ -451,8 +455,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                         t={t}
                         onAddCustom={(d) => addCustomDraft('alpha', d)}
                         onAddArchetype={(id) => addArchetype('alpha', id)}
-                        onAddHero={(id) => addHeroTemplate('alpha', id)}
-                        onOpenCreator={lobby ? undefined : onOpenCreator}
+                        onOpenCreator={lobby ? undefined : () => onOpenCreator(config)}
                       />
                     </div>
                   )}
@@ -582,28 +585,29 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                       ) : (
                         <div>
                           <div className="bl-picker__tabs" role="tablist">
-                            {(['roster', 'archetypes', 'heroes'] as const).map((tabId) => (
+                            {HERO_PICKER_TABS.map((tabId) => (
                               <button
                                 type="button"
                                 role="tab"
                                 key={tabId}
-                                aria-selected={alphaTab === tabId}
+                                aria-selected={betaHeroTab === tabId}
                                 className="bl-tab"
-                                onClick={() => setAlphaTab(tabId)}
+                                onClick={() => setBetaHeroTab(tabId)}
+                                data-beta-hero-tab={tabId}
                               >
                                 {t(`ui.lobby.source.${tabId}`)}
+                                {tabId === 'roster' ? ` (${roster.length})` : null}
                               </button>
                             ))}
                           </div>
                           <HeroPickerBody
-                            tab={alphaTab}
+                            tab={betaHeroTab}
                             roster={roster}
                             disabled={config.beta.length >= betaCap}
                             t={t}
                             onAddCustom={(d) => addCustomDraft('beta', d)}
                             onAddArchetype={(id) => addArchetype('beta', id)}
-                            onAddHero={(id) => addHeroTemplate('beta', id)}
-                            onOpenCreator={lobby ? undefined : onOpenCreator}
+                            onOpenCreator={lobby ? undefined : () => onOpenCreator(config)}
                           />
                         </div>
                       )}
@@ -720,7 +724,7 @@ function SlotList(props: {
             </div>
             <div className="bl-slot__info">
               <strong>{slotTitle(slot, props.t)}</strong>
-              <small>{slotMeta(slot, props.t)}</small>
+              <small>{slotMeta(slot, st, props.t)}</small>
             </div>
             <select
               className="bl-slot__ctrl"
@@ -777,11 +781,11 @@ function HeroPickerBody(props: {
   t: Translate;
   onAddCustom(draft: CharacterDraft): void;
   onAddArchetype(id: BattleArchetypeId): void;
-  onAddHero(templateId: string): void;
   onOpenCreator?(): void;
 }) {
   const content = appContent();
-  const heroes = useMemo(() => resolveHeroes(content), [content]);
+  const academyHeroes = useMemo(() => resolveAcademyHeroes(content), [content]);
+  const classArchetypes = useMemo(() => resolveClassArchetypes(content), [content]);
   if (props.tab === 'roster') {
     if (props.roster.length === 0) {
       return (
@@ -799,13 +803,10 @@ function HeroPickerBody(props: {
       <div className="bl-cards">
         {props.roster.map((d) => {
           const cls = content.classes[d.classId];
-          let statText = '';
-          try {
-            const p = computeCharacterPreview(d, content);
-            statText = ` · ${props.t('ui.lobby.hp')}\u00A0${p.maxHp} · ${props.t('ui.creator.acShort')}\u00A0${p.ac}`;
-          } catch {
-            statText = '';
-          }
+          const p = cachedCharacterPreview(d, content);
+          const statText = p
+            ? ` · ${props.t('ui.lobby.hp')}\u00A0${p.maxHp} · ${props.t('ui.creator.acShort')}\u00A0${p.ac}`
+            : '';
           return (
             <button
               type="button"
@@ -833,60 +834,32 @@ function HeroPickerBody(props: {
     );
   }
 
-  if (props.tab === 'archetypes') {
-    return (
-      <div className="bl-cards">
-        {PRESET_BATTLE_ARCHETYPES.map((arch) => {
-          const cls = content.classes[arch.classId];
-          return (
-            <button
-              type="button"
-              key={arch.id}
-              className="bl-pick"
-              disabled={props.disabled}
-              onClick={() => props.onAddArchetype(arch.id)}
-              data-pick-archetype={arch.id}
-            >
-              <Avatar portrait={arch.portraitId} className="bl-pick__img" />
-              <span className="bl-pick__text">
-                <strong>{props.t(`ui.archetype.${arch.id}`)}</strong>
-                <small>
-                  {cls ? props.t(cls.name) : arch.classId} · {props.t('ui.creator.levelShort', { level: arch.level })}
-                </small>
-              </span>
-              <span className="bl-pick__plus" aria-hidden>
-                +
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
+  const isHeroes = props.tab === 'heroes';
+  const items = isHeroes ? academyHeroes : classArchetypes;
   return (
     <div className="bl-cards">
-      {heroes.map((hero) => {
-        const cls = content.classes[hero.classId];
+      {items.map((item) => {
+        const cls = content.classes[item.classId];
         return (
           <button
             type="button"
-            key={hero.templateId}
+            key={item.id}
             className="bl-pick"
             disabled={props.disabled}
-            onClick={() => props.onAddHero(hero.templateId)}
-            data-pick-hero={hero.templateId}
+            onClick={() => props.onAddArchetype(item.id)}
+            data-pick-hero={isHeroes ? item.id : undefined}
+            data-pick-archetype={isHeroes ? undefined : item.id}
           >
-            <Avatar portrait={hero.portrait} className="bl-pick__img" />
+            <Avatar portrait={item.portraitId} className="bl-pick__img" />
             <span className="bl-pick__text">
-              <strong>{props.t(hero.nameKey)}</strong>
+              <strong>{props.t(`ui.archetype.${item.id}`)}</strong>
               <small>
-                {cls ? props.t(cls.name) : hero.classId} · {props.t(`ui.lobby.heroRole.${hero.role}`)} ·{' '}
+                {cls ? props.t(cls.name) : item.classId} · {props.t('ui.creator.levelShort', { level: item.level })} ·{' '}
                 {props.t('ui.lobby.hp')}
                 {'\u00A0'}
-                {hero.hp} · {props.t('ui.creator.acShort')}
+                {item.hp} · {props.t('ui.creator.acShort')}
                 {'\u00A0'}
-                {hero.ac}
+                {item.ac}
               </small>
             </span>
             <span className="bl-pick__plus" aria-hidden>

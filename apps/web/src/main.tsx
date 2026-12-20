@@ -67,6 +67,14 @@ function App() {
     go({ page: 'creator', lang: r.page === 'gallery' ? 'ru' : r.lang });
   }, [go]);
 
+  const toCreatorFromBattle = useCallback(
+    (cfg: BattleConfig) => {
+      setLastBattleConfig(cfg);
+      toCreator();
+    },
+    [toCreator],
+  );
+
   const toBattle = useCallback(() => {
     const r = current.current;
     setInitialSave(undefined);
@@ -154,7 +162,7 @@ function App() {
           lang={route.lang}
           {...(lastBattleConfig ? { initialConfig: lastBattleConfig } : {})}
           onBack={toHub}
-          onOpenCreator={toCreator}
+          onOpenCreator={toCreatorFromBattle}
           onStart={onStartBattle}
           onLang={(lang) => go({ ...route, lang }, true)}
         />

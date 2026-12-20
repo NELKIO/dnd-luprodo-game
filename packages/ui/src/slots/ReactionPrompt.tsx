@@ -40,10 +40,11 @@ export function PolicySwitch(props: { who: string; reaction: string; policy: Rea
 export function ReactionPrompt(_: SlotProps) {
   const { send } = useUi();
   const t = useT();
-  const vm = useSessionValue((_vm, s) => reactionPromptVM(s));
-  const [option, setOption] = useState<string | undefined>(undefined);
+  const vm = useSessionValue((vms, s) => reactionPromptVM(s, { vm: vms }));
+  const [selection, setSelection] = useState<{ promptId: string; option: string } | null>(null);
   const tip = useTip(vm?.tooltip);
   if (!vm) return null;
+  const option = selection?.promptId === vm.promptId ? selection.option : undefined;
   const chosen = vm.options.find((o) => o.id === option) ?? vm.options[0];
   const changes = chosen
     ? [...vm.changes.filter((c) => 'key' in c && c.key === 'ui.reaction.change.ac'), ...chosen.changes]
@@ -105,7 +106,7 @@ export function ReactionPrompt(_: SlotProps) {
                   key={o.id}
                   type="button"
                   className={`lp-seg__opt ${chosen?.id === o.id ? 'is-active' : ''}`}
-                  onClick={() => setOption(o.id)}
+                  onClick={() => setSelection({ promptId: vm.promptId, option: o.id })}
                 >
                   {t(o.label)}
                 </button>

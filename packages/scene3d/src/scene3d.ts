@@ -230,6 +230,8 @@ export interface Scene3DOptions {
   presentSpeed?: number;
   /** Запускать кадровый цикл в `init` (по умолчанию — да). */
   autoStart?: boolean;
+  /** Верхний предел FPS кадрового цикла (по умолчанию `60`; `0` — без ограничения). */
+  maxFps?: number;
 }
 
 export interface Scene3DStats {
@@ -270,6 +272,15 @@ export interface Scene3D extends Renderer {
 const FOG_COLOR = '#9b8794';
 /** Точечных источников в пуле эффектов (снаряды, вспышки, горящие поверхности; поверхностям — не больше одного). */
 const FX_LIGHTS = 3;
+
+/**
+ * Адаптивный размер карты теней солнца: в пиксельном HD-2D режиме (`internalHeight > 0`) 4096² — 16× перерасход;
+ * 1024² (и 1536² на больших аренах > 36 м при `high`) даёт чистые стабильные PCF-тени при минимальной нагрузке GPU.
+ */
+export function resolveShadowSize(opts: { high: boolean; internalHeight: number; mapSpan: number }): number {
+  if (opts.internalHeight > 0) return opts.high && opts.mapSpan > 36 ? 1536 : 1024;
+  return opts.high ? 2048 : 1024;
+}
 
 /**
  * Освободить геометрии, материалы и не-общие текстуры поддерева.
@@ -318,7 +329,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     antialias: !usePost && !pixelated,
     ...(opts.pixelRatio !== undefined && !internalHeight ? { pixelRatio: opts.pixelRatio } : {}),
     maxPixelRatio: opts.maxPixelRatio ?? (high ? 1.5 : 1),
-    powerPreference: 'high-performance',
+    powerPreference: 'default',
   });
   if (pixelated) ctx.canvas.style.imageRendering = 'pixelated';
   // Целочисленный апскейл: k строк экрана на строку кадра.
@@ -400,7 +411,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let outlineHover: OutlineEffect | null = null;
   let presentApi: PresentApi | null = null;
   let pmrem: THREE.PMREMGenerator | null = null;
-  let envTex: THREE.Texture | null = null;
+  let envRt: THREE.WebGLRenderTarget | null = null;
   let detachInput: (() => void) | null = null;
   let unsubState: (() => void) | null = null;
   let unsubPresentation: (() => void) | null = null;
@@ -408,6 +419,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let lastCamera: THREE.Camera | null = null;
   let shake = 0;
   let time = 0;
+  let endedAcc = 0;
+  let endedPrimed = false;
   let initStarted = false;
   let disposed = false;
   const shakeOffset = new THREE.Vector3();
@@ -495,18 +508,53 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   // ─── Кадр ────────────────────────────────────────────────────────────────
 
+  /** Повторно вывести уже отрендеренный буфер композера (1 draw call, без пересчёта 3D-сцены и теней). */
+  function blitCachedComposerFrame(): boolean {
+    if (!composer) return false;
+    const enabled = composer.passes.filter((p) => p.enabled);
+    const last = enabled.at(-1);
+    if (!last?.renderToScreen) return false;
+    let swaps = 0;
+    for (let i = 0; i < enabled.length - 1; i++) {
+      if (enabled[i]?.needsSwap) swaps++;
+    }
+    const readBuf = swaps % 2 === 0 ? composer.inputBuffer : composer.outputBuffer;
+    last.render(renderer, readBuf, null, 0, false);
+    return true;
+  }
+
   function frame(dt: number) {
     if (disposed) return;
+    const state = session.getState();
+    // Позади экрана финала (`EndScreen`) прореживаем полный 3D-рендер до ~15 FPS и замораживаем тени;
+    // на промежуточных rAF выводим кэшированный буфер за 1 draw call (не оставляя WebGL drawingBuffer пустым).
+    if (state.mode === 'ended') {
+      if (endedPrimed) {
+        endedAcc += dt;
+        if (endedAcc < 1 / 15) {
+          if (blitCachedComposerFrame()) return;
+        }
+        dt = endedAcc;
+        endedAcc = 0;
+      } else {
+        endedAcc = 0;
+      }
+    } else if (endedPrimed || endedAcc > 0) {
+      endedAcc = 0;
+      endedPrimed = false;
+      if (shadows) renderer.shadowMap.autoUpdate = true;
+    }
     // Композер рендерит несколько проходов; статистика — за весь кадр.
     renderer.info.reset();
     time += dt;
     session.live.tick();
-    characters.update(dt, session.getState());
+    characters.update(dt, state);
     for (let i = 0; i < propList.length; i++) (propList[i] as PropView).update(dt);
     for (let i = 0; i < torchFlames.length; i++) (torchFlames[i] as FlameHandle).update(time);
     surfaces.update(time, dt);
     auras.update(time);
     atmosphere?.update(time, dt);
+    if (lights) backdrop?.setDaylight?.(lights.sun.color);
     projectiles.update(dt);
     lightPool.update(dt);
     controller?.update(dt);
@@ -524,7 +572,6 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       shake *= Math.exp(-dt * 7);
     }
     // Прозрачный вырез препятствий (арки, стены, колонны, кроны сакуры) — ноль аллокаций в кадре.
-    const state = session.getState();
     const charEntries = characters.entries;
     let occCount = 0;
     for (let i = 0; i < charEntries.length; i++) {
@@ -550,6 +597,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     hooks.frame?.(dt, self);
     if (composer) composer.render(dt);
     else ctx.render();
+    if (state.mode === 'ended' && !endedPrimed) {
+      endedPrimed = true;
+      if (shadows) renderer.shadowMap.autoUpdate = false;
+    }
     const info = renderer.info.render;
     stats.calls = info.calls;
     stats.triangles = info.triangles;
@@ -613,8 +664,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     lights = null;
     composer?.dispose();
     composer = null;
-    envTex?.dispose();
-    envTex = null;
+    outline = null;
+    outlineHover = null;
+    if (envRt && scene.environment === envRt.texture) scene.environment = null;
+    envRt?.dispose();
+    envRt = null;
     pmrem?.dispose();
     pmrem = null;
     for (const k of kits) {
@@ -658,6 +712,23 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       return assets;
     },
     refreshOccluders() {
+      // The optional spring grove uses courtyard coordinates. Root it on the bridge abutments,
+      // not on the archer decks or over open air. Refit before taking the cutaway bounds.
+      if (map.def.id === 'astralBridge') {
+        const grove = root.getObjectByName('s4:sakura-trees');
+        const footholds = [
+          [2.9, 7],
+          [2.9, 27],
+          [1, 21],
+          [41.1, 7],
+          [43, 13],
+          [41.1, 27],
+        ] as const;
+        grove?.children.forEach((tree, i) => {
+          const at = footholds[i];
+          if (at) tree.position.set(at[0], 0, at[1]);
+        });
+      }
       occlusion.refresh();
     },
     entity: (id) => characters.get(id),
@@ -719,8 +790,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           const hdr = await loader.hdri('qwantani_dusk_2_puresky_2k');
           if (!disposed) {
             pmrem = new THREE.PMREMGenerator(renderer);
-            envTex = pmrem.fromEquirectangular(hdr).texture;
-            scene.environment = envTex;
+            envRt = pmrem.fromEquirectangular(hdr);
+            scene.environment = envRt.texture;
             scene.environmentIntensity = 0.32;
           }
         } catch (err) {
@@ -759,7 +830,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       }
       sky.position.set(map.def.size.w / 2, 0, map.def.size.d / 2);
       root.add(sky);
-      lights = createLights(map, { shadows, shadowSize: high ? 4096 : 2048 });
+      const mapSpan = Math.max(map.def.size.w, map.def.size.d);
+      lights = createLights(map, {
+        shadows,
+        shadowSize: resolveShadowSize({ high, internalHeight, mapSpan }),
+      });
       root.add(lights.group);
       root.add(kit.group, deco.group, buildArena(map, kc));
       backdrop = buildBackdrop(map, mats);
@@ -848,7 +923,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Постобработка.
       if (usePost) buildComposer();
-      unsubResize = ctx.onResize((s) => composer?.setSize(s.width, s.height, false));
+      unsubResize = ctx.onResize((s) => {
+        endedPrimed = false;
+        composer?.setSize(s.width, s.height, false);
+      });
 
       // Подача.
       presentApi = {
@@ -861,6 +939,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         surfaces,
         faceToward: (id, p) => characters.faceToward(id, p),
         point: (id, where) => characters.point(id, where),
+        jump: (id, from, to, o) => characters.playJump(id, from, to, o),
         setVisible: (id, v) => characters.setVisible(id, v),
         refreshEquipment(id) {
           const s = session.getState();
@@ -890,17 +969,23 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       );
       // Пакет, просроченный очередью или пропущенный (`skipAll`), прерывается: подача не трогает сцену после.
       unsubPresentation = session.presentation.subscribe((p) => {
-        if (p.phase === 'timeout' || p.phase === 'skipped') presenter?.cancel();
+        if (p.phase === 'timeout' || p.phase === 'skipped') {
+          presenter?.cancel();
+          characters.cancelJump();
+        }
         if (p.phase !== 'start') characters.revealSettledSpawns();
       });
 
       occlusion.refresh();
-      loop = createLoop({ frame }, { maxDelta: 0.1 });
+      loop = createLoop({ frame }, { maxDelta: 0.1, maxFps: opts.maxFps ?? 60 });
       if (opts.autoStart ?? true) loop.start();
     },
 
     sync(state) {
       if (disposed) return;
+      endedPrimed = false;
+      endedAcc = 0;
+      if (shadows) renderer.shadowMap.autoUpdate = true;
       presenter?.cancel();
       characters.snap(state);
       // A seek/skip can bypass the statusApplied or statusRemoved presentation entirely.

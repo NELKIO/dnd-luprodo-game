@@ -339,11 +339,13 @@ export function createParticleSystem(): ParticleSystem {
         if (L.free.length > MAX) L.free = L.free.filter((j) => j < L.count && !L.owner[j]);
         const g = L.points.geometry;
         g.setDrawRange(0, L.count);
-        for (let ai = 0; ai < ATTRS.length; ai++) {
-          const a = g.getAttribute(ATTRS[ai] as string) as THREE.BufferAttribute;
-          a.clearUpdateRanges();
-          a.addUpdateRange(0, L.count * a.itemSize);
-          a.needsUpdate = true;
+        if (L.count > 0) {
+          for (let ai = 0; ai < ATTRS.length; ai++) {
+            const a = g.getAttribute(ATTRS[ai] as string) as THREE.BufferAttribute;
+            a.clearUpdateRanges();
+            a.addUpdateRange(0, L.count * a.itemSize);
+            a.needsUpdate = true;
+          }
         }
       }
     },

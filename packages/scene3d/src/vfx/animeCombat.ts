@@ -9,6 +9,9 @@ const COLORS: Record<string, string> = {
   radiant: '#ffe478',
   necrotic: '#72e09b',
   force: '#ff7ad9',
+  psychic: '#e87aff',
+  acid: '#b6ff4a',
+  poison: '#8ee654',
   healing: '#7ef2a6',
   slashing: '#ff365b',
   piercing: '#76deff',
@@ -349,5 +352,193 @@ export class AnimeCombat {
       m.scale.setScalar(0.42 + 0.24 * e);
       m.material.opacity = 0.82 * (1 - t * t);
     });
+  }
+
+  /** Всплеск разбившегося зелья лечения: рубиново-золотое кольцо брызг и изумрудный ореол исцеления. */
+  potionSplash(at: THREE.Vector3, radius = 1.6) {
+    this.wave(at, '#ff4868', radius * 1.05, 0.5);
+    this.wave(at.clone().setY(at.y + 0.04), '#5ef29d', radius * 0.82, 0.62);
+    const glyph = new Glyph();
+    glyph.strip(48, '#ff5c7a', '#ffe888', () => [0.68, 1]);
+    this.add(at, glyph.geometry(), 0.56, (m, t, e) => {
+      m.position.y = at.y + 0.05;
+      m.scale.setScalar(0.25 + radius * 0.85 * e);
+      m.material.opacity = 0.72 * (1 - t * t);
+    });
+  }
+
+  /** Мистический залп (Eldritch Blast): резкая фиолетово-пурпурная волна попадания. */
+  eldritchImpact(at: THREE.Vector3) {
+    this.wave(at, '#c84cff', 1.35, 0.34, true);
+    const glyph = new Glyph();
+    glyph.strip(10, '#ffffff', '#b842ff', (u) => [0, Math.round(u * 10) % 2 ? 0.16 : 0.95]);
+    this.add(
+      at,
+      glyph.geometry(),
+      0.32,
+      (m, t, e) => {
+        m.rotateZ(0.4 + t * 0.8);
+        m.scale.setScalar((0.45 + 0.7 * e) * (1 - t * t));
+      },
+      true,
+    );
+  }
+
+  /** Лунный луч (Moonbeam): высокий серебристо-голубой столб света с лунной руной на земле. */
+  moonbeam(at: THREE.Vector3, radius = 1.6) {
+    this.wave(at, '#a8e4ff', radius * 1.1, 0.68);
+    const glyph = new Glyph();
+    glyph.strip(56, '#bfeaff', '#ffffff', () => [0.88, 1]);
+    glyph.strip(48, '#7cc6ff', '#e8f7ff', () => [0.62, 0.68]);
+    this.add(at, glyph.geometry(), 0.85, (m, t, e) => {
+      m.position.y = at.y + 0.05;
+      m.rotation.z = t * 0.7;
+      m.scale.setScalar(radius * (0.4 + 0.62 * e));
+      m.material.opacity = 0.88 * (1 - t * t);
+    });
+    for (const core of [false, true]) {
+      const col = new THREE.CylinderGeometry(
+        radius * (core ? 0.42 : 0.92),
+        radius * (core ? 0.48 : 0.98),
+        1,
+        14,
+        1,
+        true,
+      ).translate(0, 0.5, 0);
+      this.add(at, col, core ? 0.55 : 0.82, (m, t, e) => {
+        const w = 0.7 + 0.32 * e - 0.35 * t * t;
+        m.rotation.set(0, t * (core ? 1.2 : -0.7), 0);
+        m.position.y = at.y + 0.04;
+        m.scale.set(w, 9.5 - 1.5 * t, w);
+        m.material.color.set(core ? '#ffffff' : '#8ed6ff');
+        m.material.opacity = (core ? 0.85 : 0.36) * (1 - t * t);
+      });
+    }
+  }
+
+  /** Призыв молнии (Call Lightning): вертикальный зигзаг с неба + ударная волна и электрические осколки. */
+  callLightning(at: THREE.Vector3, radius = 1.8) {
+    this.wave(at, '#4eeaff', radius * 1.15, 0.48);
+    this.shards(at, radius * 0.95, '#6cf4ff');
+    const skyH = 12;
+    const segments = 11;
+    for (const phase of [0, 1]) {
+      const bolt = new SpellGeometry();
+      const glow = new SpellGeometry();
+      let prev = new THREE.Vector3(0, skyH, 0);
+      for (let i = 1; i <= segments; i++) {
+        const y = skyH * (1 - i / segments);
+        const jitter = i === segments ? 0 : 0.48;
+        const p = new THREE.Vector3(
+          jitter * Math.sin(i * 2.7 + phase * 3.1),
+          y,
+          jitter * Math.cos(i * 3.3 + phase * 2.4),
+        );
+        bolt.stroke(prev, p, 0.085, '#f0ffff');
+        glow.stroke(prev, p, 0.22, '#00b4ff');
+        if (i % 3 === 1 && i < segments - 1) {
+          const sign = phase ? -1 : 1;
+          const fork = p.clone().add(new THREE.Vector3(0.75 * sign, -1.1, 0.45 * -sign));
+          bolt.stroke(p, fork, 0.045, '#72f6ff');
+        }
+        prev = p;
+      }
+      for (const g of [bolt, glow]) {
+        const alpha = g === bolt ? 1 : 0.32;
+        this.add(at, g.build(), 0.5, (m, t) => {
+          m.rotation.set(0, 0, 0);
+          const on = Math.floor(t * 10) % 2 === phase;
+          m.material.opacity = (on ? 1 : 0.12) * (1 - t * t) * alpha;
+        });
+      }
+    }
+  }
+
+  /** Гипнотический узор (Hypnotic Pattern): вращающиеся радужно-призматические кольца в воздухе. */
+  hypnoticPattern(at: THREE.Vector3, radius = 3.2) {
+    const palette: [string, string][] = [
+      ['#ff6be8', '#ffe478'],
+      ['#66f0ff', '#c270ff'],
+      ['#ffe066', '#ff64a8'],
+    ];
+    this.wave(at, '#e87aff', radius * 0.9, 0.72);
+    for (let i = 0; i < 3; i++) {
+      const [c0, c1] = palette[i] as [string, string];
+      const glyph = new Glyph();
+      glyph.strip(48, c0, c1, (u) => [0.76 + 0.12 * Math.sin(u * TAU * 4), 1]);
+      this.add(at, glyph.geometry(), 0.78 + i * 0.1, (m, t, e) => {
+        m.position.y = at.y + 1.05 + 0.25 * Math.sin(t * 6 + i);
+        m.rotation.set(0.45 + i * 0.8 + t * 2.2, i * 1.1 + t * 2.8, t * 3.1);
+        m.scale.setScalar(radius * (0.28 + 0.56 * e) * (1 - 0.18 * t * t));
+        m.material.opacity = 0.85 * (1 - t * t);
+      });
+    }
+  }
+
+  /** Голод Хадара (Hunger of Hadar): мрачная сфера пустоты с фиолетово-ледяной решёткой бездны. */
+  hungerOfHadar(at: THREE.Vector3, radius = 3.2) {
+    this.wave(at, '#7c38e8', radius * 0.95, 0.75);
+    const dome = new THREE.IcosahedronGeometry(1, 2);
+    const voidMat = this.add(at, dome, 0.82, (m, t, e) => {
+      m.rotation.set(0, t * 0.5, 0);
+      m.position.y = at.y + 0.25;
+      m.scale.setScalar(radius * (0.18 + 0.76 * e));
+      m.material.color.set('#140826');
+      m.material.opacity = 0.72 * (1 - t * t);
+    });
+    voidMat.blending = THREE.NormalBlending;
+    voidMat.side = THREE.FrontSide;
+    const cage = new THREE.IcosahedronGeometry(1, 1);
+    const wireMat = this.add(at, cage, 0.85, (m, t, e) => {
+      m.rotation.set(t * 0.4, -t * 0.9, 0);
+      m.position.y = at.y + 0.3;
+      m.scale.setScalar(radius * (0.24 + 0.82 * e));
+      m.material.color.set('#9c52ff');
+      m.material.opacity = 0.78 * (1 - t * t);
+    });
+    wireMat.wireframe = true;
+  }
+
+  /** Злая насмешка (Vicious Mockery): фиолетово-пурпурные психические импульсы вокруг головы цели. */
+  viciousMockery(at: THREE.Vector3) {
+    for (let i = 0; i < 2; i++) {
+      this.wave(at, i === 0 ? '#ff6ee8' : '#9642ff', 0.95 + i * 0.4, 0.36 + i * 0.12, true);
+    }
+    this.shards(at.clone().setY(at.y - 0.35), 1.05, '#e878ff');
+  }
+
+  /** Ярость варвара (Rage): взрыв ало-огненной волны и столб боевого жара. */
+  rageBurst(feet: THREE.Vector3) {
+    this.wave(feet, '#ff3a1a', 2.2, 0.52);
+    this.shards(feet, 1.4, '#ff6824');
+    const col = new THREE.CylinderGeometry(0.75, 0.48, 1, 10, 1, true).translate(0, 0.5, 0);
+    this.add(feet, col, 0.46, (m, t, e) => {
+      m.rotation.set(0, t * 2.5, 0);
+      m.position.y = feet.y + 0.04;
+      const w = 0.85 + 0.65 * e;
+      m.scale.set(w, 2.4 + 1.4 * e, w);
+      m.material.color.set('#ff4518');
+      m.material.opacity = 0.62 * (1 - t * t);
+    });
+  }
+
+  /** Дикий облик друида (Wild Shape): изумрудно-золотой вихрь природы. */
+  wildShapeBurst(feet: THREE.Vector3) {
+    this.wave(feet, '#5ce67e', 1.9, 0.56);
+    for (let i = 0; i < 3; i++) {
+      const swirl = new Glyph();
+      for (const a of [0, Math.PI]) swirl.strip(24, '#4ee072', '#fff09c', (u) => [1 - 0.2 * u, 1], a, 2.4);
+      this.add(feet, swirl.geometry(), 0.52 + i * 0.12, (m, t, e) => {
+        m.rotation.set(-Math.PI / 2, 0, i * 2 + t * 7);
+        m.position.y = feet.y + 0.1 + i * 0.36 + t * 1.25;
+        m.scale.setScalar(0.5 + 0.65 * e - 0.3 * t * t);
+      });
+    }
+  }
+
+  /** Шквал ударов монаха (Flurry of Blows): быстрый золотистый импульс ци. */
+  flurryWave(at: THREE.Vector3) {
+    this.slash(at, 'bludgeoning');
+    this.wave(at, '#ffd978', 1.25, 0.26, true);
   }
 }

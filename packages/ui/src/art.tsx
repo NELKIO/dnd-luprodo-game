@@ -55,6 +55,24 @@ export function parseArtIndex(json: unknown): ArtIndex {
   return out;
 }
 
+export const ART_VERSION = '2';
+
+/** Добавляет версионирующий query-параметр `?v=<version>`, не ломая существующие параметры и хеш. */
+export function withArtVersion(url: string | undefined, version = ART_VERSION): string | undefined {
+  if (!url) return undefined;
+  const hashIdx = url.indexOf('#');
+  const base = hashIdx >= 0 ? url.slice(0, hashIdx) : url;
+  const hash = hashIdx >= 0 ? url.slice(hashIdx) : '';
+  const qIdx = base.indexOf('?');
+  if (qIdx >= 0) {
+    const params = new URLSearchParams(base.slice(qIdx + 1));
+    if (params.has('v')) return url;
+    params.set('v', version);
+    return `${base.slice(0, qIdx)}?${params.toString()}${hash}`;
+  }
+  return `${base}?v=${encodeURIComponent(version)}${hash}`;
+}
+
 export function createArt(index: ArtIndex, base: string, style: PortraitStyle, pixelate = false): Art {
   const url = (file: string | undefined) => (file ? `${base}/art/${file}` : undefined);
   const get = (g: Group, key: string | undefined) => (key ? url(index[g]?.[key]) : undefined);
@@ -63,7 +81,9 @@ export function createArt(index: ArtIndex, base: string, style: PortraitStyle, p
     base,
     pixelate,
     portrait: (key) =>
-      get(style === 'manhwa' ? 'portraits/manhwa' : 'portraits/painted', key) ?? get('portraits/painted', key),
+      withArtVersion(
+        get(style === 'manhwa' ? 'portraits/manhwa' : 'portraits/painted', key) ?? get('portraits/painted', key),
+      ),
     standee: (key) => get('standees', key),
     icon: (key) => (key ? (get('icons', ICON_ALIASES[key] ?? key) ?? get('icons', key)) : undefined),
     panel: (key) => get('panels', key),

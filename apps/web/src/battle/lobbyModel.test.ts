@@ -1,19 +1,31 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BATTLE_ENEMIES } from '@luprodo/content';
-import { listEncounterPresets, PRESET_BATTLE_ARCHETYPES, validateBattleConfig } from '@luprodo/game';
+import {
+  ALL_BATTLE_PRESETS,
+  listEncounterPresets,
+  PRESET_ACADEMY_HEROES,
+  PRESET_CLASS_ARCHETYPES,
+  validateBattleConfig,
+} from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
-import { appContent } from '../content';
+import { appContent, appT } from '../content';
 import { createGameSession } from '../session';
 import {
+  applyArena,
   applyBattleMode,
   applyEncounterPreset,
+  arenaCaps,
   BATTLE_MODES,
+  cachedCharacterPreview,
+  configsEqual,
   createInitialBattleConfig,
   formatCr,
   makeArchetypeSlot,
   removeSlot,
+  resolveAcademyHeroes,
   resolveArenas,
+  resolveClassArchetypes,
   resolveEnemies,
   resolveHeroes,
   setSlotController,
@@ -47,9 +59,15 @@ describe('battle lobby model', () => {
       expect(existsSync(resolve(PORTRAITS_DIR, `${e.portrait}.webp`)), `broken portrait ${e.portrait}.webp`).toBe(true);
     }
   });
-  it('exposes all 4 arenas and 12 bestiary enemies', () => {
+  it('exposes all 5 arenas and 12 bestiary enemies', () => {
     const arenas = resolveArenas(content);
-    expect(arenas.map((a) => a.id)).toEqual(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall']);
+    expect(arenas.map((a) => a.id)).toEqual([
+      'trialCourtyard',
+      'academyHall',
+      'provincialRoad',
+      'throneHall',
+      'astralBridge',
+    ]);
     for (const a of arenas) {
       expect(a.spawnCapacity.alpha).toBeGreaterThanOrEqual(4);
       expect(a.spawnCapacity.beta).toBeGreaterThanOrEqual(4);
@@ -89,15 +107,113 @@ describe('battle lobby model', () => {
     }
   });
 
-  it('supports encounter presets, archetypes, slot overrides, and house rules', () => {
+  it('separates 8 Academy heroes from 12 class archetypes with cached stats and RU/EN labels', () => {
+    const tRu = appT('ru');
+    const tEn = appT('en');
+
+    const academy = resolveAcademyHeroes(content);
+    const archetypes = resolveClassArchetypes(content);
+    expect(academy.map((h) => h.id)).toEqual(PRESET_ACADEMY_HEROES.map((h) => h.id));
+    expect(academy).toHaveLength(8);
+    expect(archetypes.map((a) => a.id)).toEqual(PRESET_CLASS_ARCHETYPES.map((a) => a.id));
+    expect(archetypes).toHaveLength(12);
+    expect(new Set(archetypes.map((a) => a.classId)).size).toBe(12);
+
+    // Cached references remain stable across calls.
+    expect(resolveAcademyHeroes(content)).toBe(academy);
+    expect(resolveClassArchetypes(content)).toBe(archetypes);
+
+    const cfg = createInitialBattleConfig(content);
+    for (const item of [...academy, ...archetypes]) {
+      expect(existsSync(resolve(PORTRAITS_DIR, `${item.portraitId}.webp`)), `broken ${item.portraitId}.webp`).toBe(
+        true,
+      );
+      expect(item.hp).toBeGreaterThan(0);
+      expect(item.ac).toBeGreaterThanOrEqual(10);
+      expect(tRu(`ui.archetype.${item.id}`)).not.toBe(`ui.archetype.${item.id}`);
+      expect(tEn(`ui.archetype.${item.id}`)).not.toBe(`ui.archetype.${item.id}`);
+
+      const slot = makeArchetypeSlot(cfg, 'alpha', item.id, content, tRu(`ui.archetype.${item.id}`));
+      expect(validateBattleConfig({ ...cfg, alpha: [slot] }, content).ok).toBe(true);
+      if (slot.source.kind === 'custom') {
+        const p1 = cachedCharacterPreview(slot.source.draft, content);
+        const p2 = cachedCharacterPreview(slot.source.draft, content);
+        const pClone = cachedCharacterPreview({ ...slot.source.draft }, content);
+        expect(p1).toBe(p2);
+        expect(pClone).toBe(p1);
+        expect(slotStats(slot, content)).toMatchObject({ hp: item.hp, ac: item.ac, level: item.level });
+      }
+    }
+    expect(academy.length + archetypes.length).toBe(ALL_BATTLE_PRESETS.length);
+  });
+
+  it('compares BattleConfig canonically regardless of key order or undefined fields', () => {
+    const base = createInitialBattleConfig(content);
+    const reordered = {
+      beta: base.beta,
+      alpha: base.alpha,
+      houseRules: Object.fromEntries(Object.entries(base.houseRules ?? {}).reverse()) as typeof base.houseRules,
+      seed: base.seed,
+      mode: base.mode,
+      preset: base.preset,
+      arenaId: base.arenaId,
+      localPlayerId: undefined,
+    };
+    expect(configsEqual(base, reordered)).toBe(true);
+    expect(configsEqual(base, { ...reordered, seed: 'other-seed' })).toBe(false);
+    expect(configsEqual(base, toggleHouseRule(base, 'karmicDice'))).toBe(false);
+  });
+
+  it('trims alpha and beta to the target arena real spawn capacity', () => {
+    const baseMap = content.maps.trialCourtyard;
+    if (!baseMap) throw new Error('missing trialCourtyard map');
+    const tinyMap = {
+      ...baseMap,
+      id: 'tinyDuel',
+      spawns: [
+        ...baseMap.spawns.filter((s) => s.faction === 'party').slice(0, 2),
+        ...baseMap.spawns.filter((s) => s.faction === 'hostile').slice(0, 2),
+      ],
+    };
+    const customContent = { ...content, maps: { ...content.maps, tinyDuel: tinyMap } };
+    const tinyArena = resolveArenas(customContent).find((a) => a.id === 'tinyDuel');
+    expect(arenaCaps(tinyArena)).toEqual({ alpha: 2, beta: 2 });
+
+    let cfg = createInitialBattleConfig(customContent);
+    cfg = {
+      ...cfg,
+      alpha: [
+        ...cfg.alpha,
+        makeArchetypeSlot(cfg, 'alpha', 'vanguard', customContent),
+        makeArchetypeSlot(cfg, 'alpha', 'sunCleric', customContent),
+      ],
+    };
+    expect(cfg.alpha.length).toBe(4);
+    expect(cfg.beta.length).toBe(3);
+
+    const trimmed = applyArena(cfg, 'tinyDuel', customContent);
+    expect(trimmed.arenaId).toBe('tinyDuel');
+    expect(trimmed.alpha.length).toBe(2);
+    expect(trimmed.beta.length).toBe(2);
+    expect(validateBattleConfig(trimmed, customContent).ok).toBe(true);
+  });
+
+  it('supports all 10 encounter presets, archetypes, slot overrides, and house rules', () => {
+    const tRu = appT('ru');
+    const tEn = appT('en');
+    const presets = listEncounterPresets(content);
+    expect(presets).toHaveLength(10);
+
     let cfg = createInitialBattleConfig(content);
-    for (const preset of listEncounterPresets(content)) {
+    for (const preset of presets) {
+      expect(tRu(`ui.lobby.enc.${preset.id}`)).not.toBe(`ui.lobby.enc.${preset.id}`);
+      expect(tEn(`ui.lobby.enc.${preset.id}`)).not.toBe(`ui.lobby.enc.${preset.id}`);
       cfg = applyEncounterPreset(cfg, preset.templateIds);
       expect(cfg.beta.length).toBe(preset.templateIds.length);
       expect(validateBattleConfig(cfg, content).ok).toBe(true);
     }
 
-    const arch = PRESET_BATTLE_ARCHETYPES[0];
+    const arch = PRESET_CLASS_ARCHETYPES[0];
     cfg = { ...cfg, alpha: [...cfg.alpha, makeArchetypeSlot(cfg, 'alpha', arch.id, content, 'Vanguard')] };
     expect(validateBattleConfig(cfg, content).ok).toBe(true);
 

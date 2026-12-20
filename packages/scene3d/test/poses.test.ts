@@ -1,9 +1,10 @@
 import { createMockSession } from '@luprodo/game';
 import type { Creature } from '@luprodo/rules';
 import * as THREE from 'three';
-import { expect, it, vi } from 'vitest';
-import { createCharacterSet } from '../src/characters';
+import { describe, expect, it, vi } from 'vitest';
+import { createCharacterSet, type JumpPoseSample, jumpArcHeight, jumpTimings, sampleJumpPose } from '../src/characters';
 import { Animator } from '../src/characters/animator';
+import { makeBow } from '../src/characters/equipmentVisuals';
 import { type CharacterView, clipMapFor } from '../src/characters/loadCharacter';
 import { createPresenter, type PresentApi } from '../src/present';
 
@@ -80,4 +81,179 @@ it('applies and clears the prone base immediately in the presenter, except on un
     expect(animator.baseState).toBe(life === 'alive' ? 'idle' : 'downed');
   }
   characters.dispose();
+});
+
+describe('makeBow geometry', () => {
+  it.each([
+    ['shortbow', false, 0.58, 0.24],
+    ['longbow', true, 0.76, 0.29],
+  ] as const)(
+    '%s — вертикальная дуга (Y > X), вертикальная тетива соединяет концы дуги',
+    (_name, long, halfH, depth) => {
+      const bow = makeBow(long);
+      const limbs = bow.getObjectByName('bow:limbs') as THREE.Mesh;
+      const str = bow.getObjectByName('bow:string') as THREE.Mesh;
+      const arrow = bow.getObjectByName('bow:arrow') as THREE.Object3D;
+      expect(limbs).toBeInstanceOf(THREE.Mesh);
+      expect(str).toBeInstanceOf(THREE.Mesh);
+      expect(arrow.visible).toBe(false);
+
+      bow.updateMatrixWorld(true);
+      const limbBox = new THREE.Box3().setFromObject(limbs);
+      const limbSize = limbBox.getSize(new THREE.Vector3());
+      expect(limbSize.y).toBeGreaterThan(limbSize.x);
+      expect(limbSize.y).toBeGreaterThan(limbSize.z);
+      expect(limbSize.y).toBeCloseTo(halfH * 2, 1);
+
+      const strBox = new THREE.Box3().setFromObject(str);
+      const strSize = strBox.getSize(new THREE.Vector3());
+      const strCenter = strBox.getCenter(new THREE.Vector3());
+      const tipZ = -0.9 * depth;
+
+      // Тетива строго вертикальна (ось Y, минимальный разброс по X и Z).
+      // CylinderGeometry с 5 гранями смещает центр AABB по Z на доли радиуса (0.007).
+      expect(strSize.x).toBeLessThan(0.02);
+      expect(strSize.z).toBeLessThan(0.02);
+      expect(strSize.y).toBeCloseTo(halfH * 2, 3);
+      expect(strCenter.x).toBeCloseTo(0, 4);
+      expect(Math.abs(strCenter.z - tipZ)).toBeLessThan(0.002);
+
+      // Концы тетивы совпадают с верхним и нижним кончиками дуги.
+      expect(strBox.max.y).toBeCloseTo(halfH, 3);
+      expect(strBox.min.y).toBeCloseTo(-halfH, 3);
+      const pos = limbs.geometry.getAttribute('position') as THREE.BufferAttribute;
+      let hasTopTip = false;
+      let hasBotTip = false;
+      for (let i = 0; i < pos.count; i++) {
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (Math.abs(y - halfH) < 0.04 && Math.abs(z - tipZ) < 0.05) hasTopTip = true;
+        if (Math.abs(y + halfH) < 0.04 && Math.abs(z - tipZ) < 0.05) hasBotTip = true;
+      }
+      expect(hasTopTip).toBe(true);
+      expect(hasBotTip).toBe(true);
+
+      // Освобождение созданной тестовой геометрии/материалов.
+      bow.traverse((o) => {
+        if (!(o instanceof THREE.Mesh)) return;
+        o.geometry.dispose();
+        for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose();
+      });
+    },
+  );
+});
+
+describe('3D jump arc animation', () => {
+  it('sampleJumpPose строит параболическую дугу по Y со сквишем при толчке и мягким приземлением', () => {
+    const from = { x: 1, y: 0, z: 2 };
+    const to = { x: 5, y: 0.5, z: 2 };
+    const dist = Math.hypot(to.x - from.x, to.z - from.z);
+    const arcH = jumpArcHeight(dist);
+    const t = jumpTimings(dist, 1);
+    const out: JumpPoseSample = { x: 0, y: 0, z: 0, scaleY: 1, scaleXZ: 1, pitchX: 0, phase: 'done' };
+
+    sampleJumpPose(from, to, t.anticipation * 0.6, t, arcH, out);
+    expect(out.phase).toBe('anticipation');
+    expect(out.scaleY).toBeLessThan(1);
+    expect(out.y).toBeCloseTo(from.y, 5);
+
+    sampleJumpPose(from, to, t.anticipation + t.flight * 0.5, t, arcH, out);
+    expect(out.phase).toBe('flight');
+    expect(out.x).toBeCloseTo((from.x + to.x) * 0.5, 5);
+    expect(out.y).toBeCloseTo((from.y + to.y) * 0.5 + arcH, 5);
+    expect(out.scaleY).toBeGreaterThan(1);
+
+    sampleJumpPose(from, to, t.anticipation + t.flight + t.landing * 0.5, t, arcH, out);
+    expect(out.phase).toBe('landing');
+    expect(out.x).toBeCloseTo(to.x, 5);
+    expect(out.y).toBeCloseTo(to.y, 5);
+    expect(out.scaleY).toBeLessThan(1);
+
+    sampleJumpPose(from, to, t.total + 0.01, t, arcH, out);
+    expect(out.phase).toBe('done');
+    expect(out.x).toBeCloseTo(to.x, 5);
+    expect(out.y).toBeCloseTo(to.y, 5);
+    expect(out.scaleY).toBe(1);
+    expect(out.scaleXZ).toBe(1);
+    expect(out.pitchX).toBe(0);
+  });
+
+  it('playJump поднимает персонажа по параболе, вызывает onLand и мягко возвращает масштаб и наклон', async () => {
+    const { actor, view, session, state, characters } = fixture();
+    const live = vi.spyOn(session.live, 'get').mockReturnValue(undefined);
+    const model = new THREE.Group();
+    model.scale.set(1.2, 1.1, 1.2);
+    view.model = model;
+    view.root.add(model);
+    characters.snap(state);
+
+    const from = { x: actor.pos.x, y: actor.pos.y, z: actor.pos.z };
+    const to = { x: from.x + 4, y: from.y, z: from.z };
+    const onLand = vi.fn(() => {
+      actor.pos = { ...to };
+    });
+    let resolved = false;
+    const promise = characters.playJump(actor.id, from, to, { onLand }).then(() => {
+      resolved = true;
+    });
+
+    const t = jumpTimings(4, 1);
+    let maxY = 0;
+    let landedOnce = false;
+    const step = 0.02;
+    for (let elapsed = 0; elapsed <= t.total + step * 2; elapsed += step) {
+      characters.update(step, state);
+      maxY = Math.max(maxY, view.root.position.y);
+      if (onLand.mock.calls.length === 1) landedOnce = true;
+    }
+
+    await promise;
+    expect(resolved).toBe(true);
+    expect(maxY).toBeGreaterThan(from.y + jumpArcHeight(4) * 0.9);
+    expect(landedOnce).toBe(true);
+    expect(onLand).toHaveBeenCalledOnce();
+    expect(view.root.position.x).toBeCloseTo(to.x, 4);
+    expect(view.root.position.y).toBeCloseTo(to.y, 4);
+    expect(model.scale.x).toBeCloseTo(1.2, 5);
+    expect(model.scale.y).toBeCloseTo(1.1, 5);
+    expect(model.scale.z).toBeCloseTo(1.2, 5);
+    expect(model.rotation.x).toBe(0);
+
+    // cancelJump прерывает полёт и восстанавливает масштаб и наклон.
+    const cancelled = characters.playJump(actor.id, to, from);
+    characters.update(t.anticipation + t.flight * 0.4, state);
+    expect(view.root.position.y).toBeGreaterThan(from.y + 0.1);
+    characters.cancelJump(actor.id);
+    await cancelled;
+    expect(model.scale.y).toBeCloseTo(1.1, 5);
+    expect(model.rotation.x).toBe(0);
+
+    live.mockRestore();
+    characters.dispose();
+  });
+
+  it('presenter передаёт событие moved (kind: jump) в api.jump', async () => {
+    const { actor, view, state, characters, auras } = fixture();
+    characters.snap(state);
+    const jump = vi.fn().mockResolvedValue(undefined);
+    const faceToward = vi.fn();
+    const api = {
+      character: () => view,
+      session: { getState: () => state, live: { speed: 6, arrival: () => Promise.resolve() } },
+      auras,
+      particles: { emit: vi.fn() },
+      faceToward,
+      jump,
+    } as unknown as PresentApi;
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 1 });
+    const from = { x: 0, y: 0, z: 0 };
+    const to = { x: 3, y: 0, z: 1 };
+    await presenter.present([{ t: 'moved', seq: 1, actor: actor.id, path: [from, to], kind: 'jump', cost: 10 }]);
+    expect(faceToward).toHaveBeenCalledWith(actor.id, to);
+    expect(jump).toHaveBeenCalledOnce();
+    expect(jump.mock.calls[0]?.[0]).toBe(actor.id);
+    expect(jump.mock.calls[0]?.[1]).toEqual(from);
+    expect(jump.mock.calls[0]?.[2]).toEqual(to);
+    characters.dispose();
+  });
 });

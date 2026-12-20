@@ -18,7 +18,8 @@ import {
   OUTFIT_COLORS,
   POINT_BUY_BUDGET,
   PORTRAIT_IDS,
-  PRESET_BATTLE_ARCHETYPES,
+  PRESET_ACADEMY_HEROES,
+  PRESET_CLASS_ARCHETYPES,
   parseRichText,
   pointBuySpent,
   SKIN_TONES,
@@ -136,7 +137,29 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const [toast, setToast] = useState<Toast | null>(null);
   const [armDelete, setArmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const toolsRef = useRef<HTMLDetailsElement>(null);
+  const presetsRef = useRef<HTMLDetailsElement>(null);
   const toastId = useRef(0);
+
+  useEffect(() => {
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (toolsRef.current?.open && !toolsRef.current.contains(target)) toolsRef.current.open = false;
+      if (presetsRef.current?.open && !presetsRef.current.contains(target)) presetsRef.current.open = false;
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (toolsRef.current) toolsRef.current.open = false;
+      if (presetsRef.current) presetsRef.current.open = false;
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -208,6 +231,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       return;
     }
     setArmDelete(false);
+    if (toolsRef.current) toolsRef.current.open = false;
     deleteCustomCharacter(draft.id);
     const list = refreshRoster();
     setPortraitLocked(Boolean(list[0]));
@@ -228,6 +252,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       // Без Blob/URL (старые окружения) — только буфер обмена.
     }
     void navigator.clipboard?.writeText(json).catch(() => undefined);
+    if (toolsRef.current) toolsRef.current.open = false;
     say(t('ui.creator.toast.exported'));
   };
 
@@ -244,6 +269,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   };
 
   const applyArchetype = (id: BattleArchetypeId) => {
+    if (presetsRef.current) presetsRef.current.open = false;
     const name = savedCopy ? draft.name : t(`ui.archetype.${id}`);
     const d = archetypeDraft(id, content, name);
     setPortraitLocked(false);
@@ -258,7 +284,64 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const cls = content.classes[draft.classId];
   const sp = content.species[draft.speciesId];
   const step = CREATOR_TABS.indexOf(tab);
-  const appearance = useMemo(() => previewAppearance(draft, content), [draft, content]);
+  const {
+    speciesId: appSpeciesId,
+    outfitStyle: appOutfitStyle,
+    bodyType,
+    heightScale,
+    skinTone,
+    hairStyle,
+    hairColor,
+    outfitPrimary,
+    outfitSecondary,
+    accentColor,
+    cloakColor,
+    portraitId,
+  } = draft.appearance;
+  const bodyItemId = draft.equipment.body;
+  const appearance = useMemo(
+    () =>
+      previewAppearance(
+        {
+          speciesId: draft.speciesId,
+          classId: draft.classId,
+          equipment: { body: bodyItemId },
+          appearance: {
+            ...(appSpeciesId !== undefined ? { speciesId: appSpeciesId } : {}),
+            ...(appOutfitStyle !== undefined ? { outfitStyle: appOutfitStyle } : {}),
+            bodyType,
+            heightScale,
+            skinTone,
+            hairStyle,
+            hairColor,
+            outfitPrimary,
+            outfitSecondary,
+            accentColor,
+            cloakColor,
+            portraitId,
+          },
+        },
+        content,
+      ),
+    [
+      content,
+      draft.speciesId,
+      draft.classId,
+      bodyItemId,
+      appSpeciesId,
+      appOutfitStyle,
+      bodyType,
+      heightScale,
+      skinTone,
+      hairStyle,
+      hairColor,
+      outfitPrimary,
+      outfitSecondary,
+      accentColor,
+      cloakColor,
+      portraitId,
+    ],
+  );
   const subtitle = [
     cls ? t(cls.name) : draft.classId,
     t('ui.creator.levelShort', { level: draft.level }),
@@ -335,8 +418,8 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
           >
             {t('ui.creator.save')}
           </button>
-          <details className="cc-tools">
-            <summary aria-label={t('ui.creator.roster')}>•••</summary>
+          <details className="cc-tools" ref={toolsRef}>
+            <summary aria-label={t('ui.creator.moreActions')}>•••</summary>
             <div>
               <button
                 type="button"
@@ -350,7 +433,15 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               <button type="button" className="cc-btn" onClick={exportJson} data-creator-export>
                 {t('ui.creator.export')}
               </button>
-              <button type="button" className="cc-btn" onClick={() => fileRef.current?.click()} data-creator-import>
+              <button
+                type="button"
+                className="cc-btn"
+                onClick={() => {
+                  if (toolsRef.current) toolsRef.current.open = false;
+                  fileRef.current?.click();
+                }}
+                data-creator-import
+              >
                 {t('ui.creator.import')}
               </button>
               <input
@@ -429,19 +520,14 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             <span>
               {step + 1} / {CREATOR_TABS.length}
             </span>
-            {step + 1 < CREATOR_TABS.length ? (
-              <button
-                className="cc-btn cc-btn--gold"
-                type="button"
-                onClick={() => setTab(CREATOR_TABS[step + 1] ?? tab)}
-              >
-                {t('ui.creator.next')} →
-              </button>
-            ) : (
-              <button className="cc-btn cc-btn--gold" type="button" disabled={!validation.ok} onClick={save}>
-                {t('ui.creator.save')}
-              </button>
-            )}
+            <button
+              className="cc-btn cc-btn--gold"
+              type="button"
+              disabled={step + 1 >= CREATOR_TABS.length}
+              onClick={() => setTab(CREATOR_TABS[step + 1] ?? tab)}
+            >
+              {t('ui.creator.next')} →
+            </button>
           </footer>
         </section>
 
@@ -454,22 +540,45 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             t={t}
           />
           <div className="cc-quick">
-            <details>
+            <details ref={presetsRef}>
               <summary>{t('ui.creator.archetypes')}</summary>
-              <div className="cc-quick__pills">
-                {PRESET_BATTLE_ARCHETYPES.map((p) => (
-                  <button
-                    type="button"
-                    key={p.id}
-                    className="cc-pill"
-                    onClick={() => applyArchetype(p.id)}
-                    data-creator-archetype={p.id}
-                  >
-                    {t(`ui.archetype.${p.id}`)}
-                    <small>
-                      {t(content.classes[p.classId]?.name ?? p.classId)} {p.level}
-                    </small>
-                  </button>
+              <div
+                className="cc-quick__pills"
+                style={{ maxHeight: '55vh', overflowY: 'auto', display: 'grid', gap: 12 }}
+              >
+                {(
+                  [
+                    {
+                      key: 'heroes',
+                      label: t('ui.creator.groupHeroes', { n: PRESET_ACADEMY_HEROES.length }),
+                      items: PRESET_ACADEMY_HEROES,
+                    },
+                    {
+                      key: 'archetypes',
+                      label: t('ui.creator.groupArchetypes', { n: PRESET_CLASS_ARCHETYPES.length }),
+                      items: PRESET_CLASS_ARCHETYPES,
+                    },
+                  ] as const
+                ).map((group) => (
+                  <div key={group.key} data-creator-preset-group={group.key} style={{ display: 'grid', gap: 6 }}>
+                    <strong className="cc-eyebrow">{group.label}</strong>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                      {group.items.map((p) => (
+                        <button
+                          type="button"
+                          key={p.id}
+                          className="cc-pill"
+                          onClick={() => applyArchetype(p.id)}
+                          data-creator-archetype={p.id}
+                        >
+                          {t(`ui.archetype.${p.id}`)}
+                          <small>
+                            {t(content.classes[p.classId]?.name ?? p.classId)} {p.level}
+                          </small>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
                 ))}
               </div>
             </details>
@@ -822,6 +931,11 @@ function AsiControls({ t, draft, update }: TabProps) {
       (a) => a !== first && canBoost(draft, a, 1),
     );
   const amount = second ? 1 : 2;
+  const singleTarget = canBoost(draft, first, 2)
+    ? first
+    : second && canBoost(draft, second, 2)
+      ? second
+      : [...(content.classes[draft.classId]?.primary ?? []), ...ABILITY_KEYS].find((a) => canBoost(draft, a, 2));
   return (
     <div className="cc-asi">
       <div className="cc-sec__head">
@@ -830,9 +944,9 @@ function AsiControls({ t, draft, update }: TabProps) {
           <button
             type="button"
             aria-pressed={!second}
-            disabled={!canBoost(draft, first, 2)}
+            disabled={!singleTarget}
             data-creator-asi-mode="2"
-            onClick={() => update((d) => setAsi(d, first))}
+            onClick={() => singleTarget && update((d) => setAsi(d, singleTarget))}
           >
             +2
           </button>

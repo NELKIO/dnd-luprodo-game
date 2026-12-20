@@ -15,7 +15,7 @@ import { activeStatusIds } from '../conditions/predicates';
 import { emit } from '../events/emit';
 import { collectModifiers } from '../modifiers/collect';
 import { requireCreature, templateOf } from '../queries/creature';
-import { applyStatus, removeStatusInstance } from '../statuses/apply';
+import { applyStatus, removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { concentrationCheck, endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
@@ -33,8 +33,9 @@ export interface DamageInstance {
   source?: EntityId;
 }
 
-/** Персонаж (не умирает сразу на 0 хитов): член отряда или шаблон персонажа. */
+/** Персонаж (не умирает сразу на 0 хитов): член отряда или игрок/PvP-персонаж. Враги под ИИ умирают сразу (BG3). */
 export function isCharacter(c: Creature, content: ContentBundle): boolean {
+  if (c.faction === 'hostile' && c.controller === 'ai') return false;
   return c.faction === 'party' || templateOf(c, content)?.kind === 'character';
 }
 
@@ -162,8 +163,12 @@ export function applyDamage(
   });
   if (amount <= 0) return 0;
 
+  const hadTemp = c.hp.temp > 0;
   const absorbed = Math.min(c.hp.temp, amount);
   c.hp.temp -= absorbed;
+  if (hadTemp && c.hp.temp === 0 && c.statuses.some((s) => s.statusId === 'armorOfAgathys')) {
+    removeStatuses(draft, target, 'armorOfAgathys', content, out);
+  }
   const rest = amount - absorbed;
   if (rest > 0) {
     if (c.hp.current <= 0) {
@@ -199,6 +204,14 @@ export function applyHealing(
 ): number {
   const c = requireCreature(draft, target);
   if (c.life.state === 'dead') return 0;
+  if (
+    activeStatusIds(c, content).has('chillTouch') ||
+    collectModifiers(draft, target, content, { unconditionalOnly: true }).some(
+      (a) => a.mod.m === 'tag' && a.mod.tags.includes('noHealing'),
+    )
+  ) {
+    return 0;
+  }
   const healed = Math.min(c.hp.max - c.hp.current, Math.max(0, amount));
   if (healed <= 0) return 0;
   const wasDown = c.hp.current <= 0;

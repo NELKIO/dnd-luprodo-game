@@ -2,6 +2,7 @@
  * Бонусы спасбросков и проверок, Сл заклинаний. Без бросков: RNG не трогается.
  */
 import { abilityMod } from '../math/abilities';
+import { collectModifiers } from '../modifiers/collect';
 import { flatTotal, prepareD20 } from '../rolls/d20';
 import type { ContentBundle } from '../types/content';
 import type { Ability, EntityId } from '../types/core';
@@ -26,7 +27,7 @@ export function checkBonus(
   return flatTotal(state, prepareD20(state, p, content), content);
 }
 
-/** Сл спасброска от заклинаний: 8 + мод заклинательной характеристики + БМ. Не заклинатель — `undefined`. */
+/** Сл спасброска от заклинаний: 8 + мод заклинательной характеристики + БМ (+1 при Innate Sorcery). Не заклинатель — `undefined`. */
 export function spellSaveDc(
   state: GameState,
   who: EntityId,
@@ -36,5 +37,10 @@ export function spellSaveDc(
   const c = requireCreature(state, who);
   const ability = spellcastingAbility(c, content, classId);
   if (!ability) return undefined;
-  return 8 + abilityMod(abilityScore(state, who, content, ability)) + creaturePb(c, content);
+  const innateBonus = collectModifiers(state, who, content).some(
+    (a) => a.mod.m === 'tag' && a.mod.tags.includes('innateSorcery'),
+  )
+    ? 1
+    : 0;
+  return 8 + abilityMod(abilityScore(state, who, content, ability)) + creaturePb(c, content) + innateBonus;
 }

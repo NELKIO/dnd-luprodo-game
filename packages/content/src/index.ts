@@ -9,6 +9,7 @@
  */
 
 export { academyHall } from '../packs/campaign-stage0/maps/academyHall';
+export { astralBridge } from '../packs/campaign-stage0/maps/astralBridge';
 export { provincialRoad } from '../packs/campaign-stage0/maps/provincialRoad';
 export { throneHall } from '../packs/campaign-stage0/maps/throneHall';
 export { trialCourtyard } from '../packs/campaign-stage0/maps/trialCourtyard';
@@ -19,6 +20,8 @@ export {
   type BattleArenaMeta,
   type BattleEnemyMeta,
   type BattleHeroPresetMeta,
+  ENCOUNTER_PRESETS,
+  type EncounterPresetMeta,
 } from './battleCatalog';
 export type { BundleMeta, ContentError, Locale } from './compiler/diagnostics';
 export { bundleMeta, contentPath, sectionOf } from './compiler/diagnostics';

@@ -12,7 +12,7 @@
  * экземпляр (A4: Vex и Help «только для наложившего», Frightened «видит источник»), она перекрывает `opts.roles.source`.
  */
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
-import { equippedItems } from '../queries/creature';
+import { equippedItems, featuresOf } from '../queries/creature';
 import type { ClassLevel, ContentBundle, Modifier, StatusDef } from '../types/content';
 import type { EntityId, LocKey, Subject } from '../types/core';
 import type { Creature, GameState, StatusInstance } from '../types/state';
@@ -102,7 +102,7 @@ function fromStatuses(c: Creature, content: ContentBundle, out: ActiveModifier[]
 }
 
 function fromFeatures(c: Creature, content: ContentBundle, out: ActiveModifier[]): void {
-  for (const featureId of new Set(c.features)) {
+  for (const featureId of featuresOf(c, content)) {
     const def = content.features[featureId];
     if (!def) continue;
     for (const mod of def.modifiers ?? []) {

@@ -67,7 +67,7 @@ export function installS4Post(
       luminanceSmoothing: 0.08,
       intensity: settings.bloom.intensity,
       radius: settings.bloom.radius,
-      levels: 5,
+      levels: 3,
     });
     hdrEffects.push(bloom);
   }

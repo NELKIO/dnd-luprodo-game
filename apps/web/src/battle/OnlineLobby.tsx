@@ -29,16 +29,20 @@ function useDirectory(endpoint: string) {
     rooms: [],
   });
   const [version, refresh] = useState(0);
+  const prevEndpoint = useRef(endpoint);
   useEffect(() => {
     // Manual refresh and polling both restart discovery, even at the same endpoint.
     void version;
     let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let reqTimeout: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const { signal } = controller;
-    setDirectory({ status: 'checking', rooms: [] });
+    const endpointChanged = prevEndpoint.current !== endpoint;
+    prevEndpoint.current = endpoint;
+    setDirectory((prev) => (endpointChanged ? { status: 'checking', rooms: [] } : { ...prev, status: 'checking' }));
     async function check() {
-      const timeout = setTimeout(() => controller.abort(), 4500);
+      reqTimeout = setTimeout(() => controller.abort(), 4500);
       let online = false;
       let rooms: OpenRoom[] = [];
       try {
@@ -46,22 +50,28 @@ function useDirectory(endpoint: string) {
         online = health.ok && (await health.json()).ok === true;
         if (online) {
           const response = await fetch(serverUrl(endpoint, 'rooms'), { signal, cache: 'no-store' });
-          const list = (await response.json()).rooms;
-          if (Array.isArray(list))
-            rooms = list.filter(
-              (r: OpenRoom) =>
-                r?.status === 'lobby' &&
-                r.memberCount > 0 &&
-                typeof r.roomId === 'string' &&
-                ROOM_CODE.test(r.roomId) &&
-                typeof r.arenaId === 'string' &&
-                typeof r.mode === 'string',
-            );
+          if (response.ok) {
+            const list = (await response.json()).rooms;
+            if (Array.isArray(list))
+              rooms = list.filter(
+                (r: OpenRoom) =>
+                  r?.status === 'lobby' &&
+                  r.memberCount > 0 &&
+                  typeof r.roomId === 'string' &&
+                  ROOM_CODE.test(r.roomId) &&
+                  typeof r.arenaId === 'string' &&
+                  typeof r.mode === 'string',
+              );
+          } else {
+            online = false;
+          }
         }
       } catch {
         /* The socket can still work when discovery is unavailable. */
+      } finally {
+        clearTimeout(reqTimeout);
+        reqTimeout = undefined;
       }
-      clearTimeout(timeout);
       if (stopped) return;
       setDirectory({ status: online ? 'online' : 'offline', rooms });
       timer = setTimeout(() => refresh((n) => n + 1), 10000);
@@ -70,6 +80,7 @@ function useDirectory(endpoint: string) {
     return () => {
       stopped = true;
       clearTimeout(timer);
+      clearTimeout(reqTimeout);
       controller.abort();
     };
   }, [endpoint, version]);

@@ -187,6 +187,7 @@ describe('OnlineRoom', () => {
     expect(url().searchParams.get('player')).toBe(room.playerId);
     const next = socket();
     next.receive({ t: 'lobby', lobby: playing });
+    expect(vi.getTimerCount()).toBe(0);
     expect(next.sent).toEqual([{ t: 'resyncRequest' }]);
     expect(room.get().connection).toBe('reconnecting');
     const resumed = structuredClone(state);

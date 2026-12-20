@@ -94,13 +94,53 @@ function entityBarHeight(entity: { size?: string } | undefined): number {
   return BAR_HEIGHT;
 }
 
+interface AnchorNode {
+  el: HTMLElement;
+  entity: EntityId;
+  yOff: number;
+  lastX?: number;
+  lastY?: number;
+  lastVis?: 'visible' | 'hidden';
+}
+
+const roundHalf = (n: number) => Math.round(n * 2) / 2;
+
+export function syncAnchorNode(
+  entry: AnchorNode,
+  screen: { x: number; y: number; visible: boolean } | null,
+  scale: number,
+): boolean {
+  if (!screen) {
+    if (entry.lastVis === 'hidden') return false;
+    entry.el.style.visibility = 'hidden';
+    entry.lastVis = 'hidden';
+    return true;
+  }
+  const x = roundHalf(screen.x / scale);
+  const y = roundHalf(screen.y / scale);
+  const vis: 'visible' | 'hidden' = screen.visible ? 'visible' : 'hidden';
+  let changed = false;
+  if (entry.lastX !== x || entry.lastY !== y) {
+    entry.el.style.transform = `translate(${x}px, ${y}px)`;
+    entry.lastX = x;
+    entry.lastY = y;
+    changed = true;
+  }
+  if (entry.lastVis !== vis) {
+    entry.el.style.visibility = vis;
+    entry.lastVis = vis;
+    changed = true;
+  }
+  return changed;
+}
+
 export function FloatingText(_: SlotProps) {
   const { session, worldToScreen, setFocusRoll, setWindows } = useUi();
   const scale = useScale();
   const t = useT();
   const [items, setItems] = useState<FloatItem[]>([]);
   const [pulseFocus, setPulseFocus] = useState<{ entity: EntityId; seq: number } | null>(null);
-  const nodes = useRef(new Map<string, { el: HTMLElement; entity: EntityId; yOff: number }>());
+  const nodes = useRef(new Map<string, AnchorNode>());
   const tRef = useRef(t);
   tRef.current = t;
   const seq = useRef(0);
@@ -182,26 +222,52 @@ export function FloatingText(_: SlotProps) {
     };
   }, [session]);
 
-  // Привязка к юнитам каждый кадр (юниты двигаются, камера вращается).
+  // Привязка к юнитам с dirty-check: пишем DOM только когда позиция (0.5px) или видимость изменились,
+  // и приостанавливаем rAF при скрытой вкладке.
   useEffect(() => {
     if (!worldToScreen) return;
     let raf = 0;
+    let active = true;
     const pos = (id: EntityId): Vec3 | undefined => session.live.get(id)?.pos ?? session.getState().entities[id]?.pos;
     const frame = () => {
-      for (const entry of nodes.current.values()) {
-        const p = pos(entry.entity);
-        if (!p) {
-          entry.el.style.visibility = 'hidden';
-          continue;
+      raf = 0;
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      if (nodes.current.size > 0) {
+        for (const entry of nodes.current.values()) {
+          const p = pos(entry.entity);
+          if (!p) {
+            syncAnchorNode(entry, null, scale);
+            continue;
+          }
+          const s = worldToScreen({ x: p.x, y: p.y + entry.yOff, z: p.z });
+          syncAnchorNode(entry, s, scale);
         }
-        const s = worldToScreen({ x: p.x, y: p.y + entry.yOff, z: p.z });
-        entry.el.style.transform = `translate(${s.x / scale}px, ${s.y / scale}px)`;
-        entry.el.style.visibility = s.visible ? 'visible' : 'hidden';
       }
       raf = requestAnimationFrame(frame);
     };
-    raf = requestAnimationFrame(frame);
-    return () => cancelAnimationFrame(raf);
+    const startLoop = () => {
+      if (!active || raf !== 0) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      raf = requestAnimationFrame(frame);
+    };
+    const onVisChange = () => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        if (raf !== 0) {
+          cancelAnimationFrame(raf);
+          raf = 0;
+        }
+      } else {
+        startLoop();
+      }
+    };
+    if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisChange);
+    startLoop();
+    return () => {
+      active = false;
+      if (raf !== 0) cancelAnimationFrame(raf);
+      if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisChange);
+    };
   }, [worldToScreen, scale, session]);
 
   if (!worldToScreen) return null;
@@ -211,7 +277,7 @@ export function FloatingText(_: SlotProps) {
     if (!p) return undefined;
     const s = worldToScreen({ x: p.x, y: p.y + yOff, z: p.z });
     return {
-      transform: `translate(${s.x / scale}px, ${s.y / scale}px)`,
+      transform: `translate(${roundHalf(s.x / scale)}px, ${roundHalf(s.y / scale)}px)`,
       visibility: s.visible ? 'visible' : 'hidden',
     };
   };

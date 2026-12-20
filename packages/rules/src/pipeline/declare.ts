@@ -8,7 +8,7 @@ import { activeStatusIds, obscured, relationOf } from '../conditions/predicates'
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
-import { characterLevel, equippedItem } from '../queries/creature';
+import { characterLevel, defaultSpellSlotLevel, equippedItem } from '../queries/creature';
 import { standUpCost } from '../queries/speed';
 import { parseDice } from '../rng/dice';
 import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
@@ -287,7 +287,10 @@ export function lightExtraEconomy(
 ): { ok: boolean; nick: boolean; reasons: Reason[] } {
   const turn = state.combat?.turn;
   const reasons: Reason[] = [];
-  if (!weapon.def?.weapon?.properties.includes('light')) reasons.push({ code: 'notLightWeapon' });
+  const main = equippedItem(state, c, 'mainHand', content)?.def;
+  const off = weapon.hand === 'off' ? weapon.def : equippedItem(state, c, 'offHand', content)?.def;
+  if (!main?.weapon?.properties.includes('light')) reasons.push({ code: 'needLightMainHand' });
+  if (!off?.weapon?.properties.includes('light')) reasons.push({ code: 'needLightOffHand' });
   if (!turn?.lightAttackItem) reasons.push({ code: 'noLightAttack' });
   else if (turn.lightAttackItem === weapon.itemId) reasons.push({ code: 'sameLightWeapon' });
   if (turn?.lightExtraUsed) reasons.push({ code: 'lightExtraUsed' });
@@ -362,12 +365,18 @@ export function targetCount(state: GameState, def: ActionDef, actor: EntityId, c
   return Math.max(1, evaluateValue(def.targeting.count ?? 1, { state, content, roles: { self: actor } }));
 }
 
-function costReasons(state: GameState, c: Creature, def: ActionDef, slot: number | undefined): Reason[] {
+function costReasons(
+  state: GameState,
+  c: Creature,
+  def: ActionDef,
+  slot: number | undefined,
+  content: ContentBundle,
+): Reason[] {
   const out: Reason[] = [];
   for (const cost of def.costs ?? []) {
     const r = c.resources[cost.res];
     if (cost.level !== undefined) {
-      const level = cost.level === 'chosenSlot' ? (slot ?? def.spell?.level ?? 1) : cost.level;
+      const level = cost.level === 'chosenSlot' ? defaultSpellSlotLevel(c, def, content, slot) : cost.level;
       if (def.spell && level < def.spell.level) out.push({ code: 'slotTooLow', params: { level } });
       const have = r?.byLevel?.[level - 1] ?? 0;
       if (have < cost.amount) out.push({ code: 'noSpellSlot', params: { res: cost.res, level } });
@@ -403,7 +412,7 @@ function economyReasons(
     if (!attackLeft && turn.actionUsed >= actionsAllowed(state, c.id, content) && !canUseHaste(state, c, def))
       out.push({ code: 'noActionLeft' });
   } else if (e === 'bonus') {
-    if (isLightExtraAttack(def) && weapon.def?.weapon?.properties.includes('light')) {
+    if (isLightExtraAttack(def)) {
       const light = lightExtraEconomy(state, c, weapon, content);
       out.push(...light.reasons);
       if (light.ok && !light.nick && turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
@@ -424,6 +433,18 @@ function limitReasons(c: Creature, def: ActionDef): Reason[] {
   return usageOf(c, l.per, `action:${def.id}`) >= l.count ? [{ code: 'limitReached', params: { per: l.per } }] : [];
 }
 
+function dedupeReasons(reasons: Reason[]): Reason[] {
+  const seen = new Set<string>();
+  const out: Reason[] = [];
+  for (const r of reasons) {
+    const key = `${r.code}|${r.params ? JSON.stringify(r.params) : ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(r);
+  }
+  return out;
+}
+
 /**
  * Можно ли выполнить действие (режим explain: все причины). Цели: существа (`entities`), разрушаемые объекты
  * карты (`props`) для вредящих действий против существ, точка (`point`) для действий по точке и области.
@@ -440,11 +461,11 @@ export function validateAction(
   const reasons: Reason[] = [];
   if (state.pendingReaction) reasons.push({ code: 'reactionPending' });
   const c = state.entities[actor];
-  if (!c) return { ok: false, reasons: [...reasons, { code: 'noActor' }] };
+  if (!c) return { ok: false, reasons: dedupeReasons([...reasons, { code: 'noActor' }]) };
   if (c.life.state === 'dead') reasons.push({ code: 'actorDead' });
   else if (c.life.state !== 'alive') reasons.push({ code: 'actorDown' });
   const base = content.actions[action];
-  if (!base) return { ok: false, reasons: [...reasons, { code: 'unknownAction', params: { action } }] };
+  if (!base) return { ok: false, reasons: dedupeReasons([...reasons, { code: 'unknownAction', params: { action } }]) };
   if (opts.variant !== undefined && !base.variants?.some((v) => v.id === opts.variant)) {
     reasons.push({ code: 'unknownVariant', params: { variant: opts.variant } });
   }
@@ -464,6 +485,7 @@ export function validateAction(
   if (def.spell && opts.slotLevel !== undefined && def.spell.level === 0) reasons.push({ code: 'cantripNoSlot' });
 
   const weapon = weaponFor(state, c, def, content, opts.itemId);
+  const lightExtra = isLightExtraAttack(def);
   if (
     def.resolution.kind === 'attack' &&
     def.resolution.attack === 'rangedWeapon' &&
@@ -472,7 +494,14 @@ export function validateAction(
   ) {
     reasons.push({ code: 'noRangedWeapon' });
   }
+  if (lightExtra && !state.combat) {
+    const main = equippedItem(state, c, 'mainHand', content)?.def;
+    const off = weapon.hand === 'off' ? weapon.def : equippedItem(state, c, 'offHand', content)?.def;
+    if (!main?.weapon?.properties.includes('light')) reasons.push({ code: 'needLightMainHand' });
+    if (!off?.weapon?.properties.includes('light')) reasons.push({ code: 'needLightOffHand' });
+  }
   if (
+    !lightExtra &&
     def.resolution.kind === 'attack' &&
     def.resolution.attack === 'meleeWeapon' &&
     effectsUseWeaponDamage(def.outcomes.onHit) &&
@@ -481,7 +510,7 @@ export function validateAction(
     reasons.push({ code: 'notWielding' });
   reasons.push(...economyReasons(state, c, def, weapon, content));
   reasons.push(...limitReasons(c, def));
-  reasons.push(...costReasons(state, c, def, opts.slotLevel));
+  reasons.push(...costReasons(state, c, def, opts.slotLevel, content));
 
   const firstTarget = targets.entities?.[0];
   if (def.requires) {
@@ -495,10 +524,11 @@ export function validateAction(
       },
       'explain',
     );
-    reasons.push(...r.reasons);
+    reasons.push(...(lightExtra ? r.reasons.filter((x) => x.code !== 'notWielding') : r.reasons));
   }
   reasons.push(...targetReasons(state, c, def, weapon, targets, content, map ? mapView(map, state) : undefined));
-  return { ok: reasons.length === 0, reasons };
+  const deduped = dedupeReasons(reasons);
+  return { ok: deduped.length === 0, reasons: deduped };
 }
 
 function targetReasons(

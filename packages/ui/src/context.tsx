@@ -58,7 +58,10 @@ export function useUiState<T>(select: (s: UiLocal) => T): T {
 
 export const useWindows = (): UiWindows => useUiState((s) => s.windows);
 export const useSettings = (): UiSettings => useUiState((s) => s.settings);
-export const usePreview = (): CostVM[] | null => useUiState((s) => s.preview);
+export const usePreview = (): CostVM[] | null => {
+  const { store } = useUi();
+  return useSyncExternalStore(store.subscribePreview, store.getPreview, store.getPreview);
+};
 export const usePinnedHover = (): HoverInfoVM | null => useUiState((s) => s.pinnedHover);
 export const useFocusRoll = (): string | null => useUiState((s) => s.focusRoll);
 export const useToasts = (): Toast[] => useUiState((s) => s.toasts);
@@ -88,6 +91,22 @@ export function useSessionValue<T>(
 ): T {
   const { ticker } = useUi();
   return useTickerValue(ticker, select, eq);
+}
+
+/**
+ * Выборка из сессии только при изменении состояния/событий/подачи (игнорирует `input` / `pointermove`).
+ */
+export function useSessionStateValue<T>(
+  select: (vm: GameSession['vm'], session: GameSession) => T,
+  eq: (a: T, b: T) => boolean = deepEqual,
+): T {
+  const { ticker } = useUi();
+  const cache = useRef<SelectCache<T> | null>(null);
+  if (!cache.current) cache.current = new SelectCache<T>();
+  const c = cache.current;
+  const thunk = () => select(ticker.vm, ticker.session);
+  const get = () => c.read(ticker.stateVersion, thunk, eq);
+  return useSyncExternalStore(ticker.subscribeState, get, get);
 }
 
 /** Текущий персонаж игрока (в бою — чей ход, если свой; иначе первый выбранный). */

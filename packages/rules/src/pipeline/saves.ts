@@ -12,18 +12,19 @@
 
 import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
-import type { EffectContext } from '../effects/context';
+import { type EffectContext, valueContext } from '../effects/context';
+import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
-import { collectModifiers } from '../modifiers/collect';
+import { collectModifiers, levelFactor } from '../modifiers/collect';
 import { saveBonus } from '../queries/save';
 import { d20Test } from '../rolls/d20';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, ContentBundle } from '../types/content';
-import type { Ability, EntityId, Vec3 } from '../types/core';
+import type { Ability, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { GameEvent, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
-import { type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
+import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
 import { runEffects } from './run';
 import { cloneState, type Session, type WindowContext } from './session';
 import { coverAgainst, coverBonus, type ResolvedArea } from './targets';
@@ -70,6 +71,23 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
   const dmgFx = failFx.filter(isTargetDamage);
   const otherFail = failFx.filter((e) => !isTargetDamage(e));
   const groups = rollGroups(draft, content, dmgFx, a.base);
+  if (a.actor && a.def.spell && groups.length > 0) {
+    const firstType = groups[0]?.type;
+    const vctx = valueContext(draft, content, a.base);
+    const spellMods = collectModifiers(draft, a.actor.id, content, { event: a.event });
+    for (const m of spellMods) {
+      if (m.mod.m !== 'damageBonus' || m.mod.on.attack !== 'spell') continue;
+      const type = m.mod.type ?? firstType;
+      if (!type) continue;
+      const f = levelFactor(m);
+      const value: ValueExpr = f === 1 ? m.mod.value : { mul: [m.mod.value, f] };
+      addGroup(
+        groups,
+        type,
+        rollDamage(value, { ...vctx, roles: { ...vctx.roles, self: a.actor.id } }, draft.rng, false, type),
+      );
+    }
+  }
   const success = a.def.outcomes.onSaveSuccess;
   const potent =
     a.actor !== undefined && a.def.spell?.level === 0 && hasTag(draft, a.actor.id, content, 'potentCantrip');
@@ -93,6 +111,14 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       content,
     );
     emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+    endStatusesOnEvent(
+      draft,
+      id,
+      'saveRolled',
+      { as: 'actor', ...(source !== undefined ? { roles: { source } } : {}), event: a.event },
+      content,
+      out,
+    );
     const wctx: WindowContext = {
       ...(source !== undefined ? { actor: source } : {}),
       target: id,

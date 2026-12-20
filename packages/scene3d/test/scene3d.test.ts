@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createMockSession } from '@luprodo/game';
-import { type ActionDef, compileMap, type GameEvent, groundHeightAt, type MapDef } from '@luprodo/rules';
+import { type ActionDef, compileMap, findPath, type GameEvent, groundHeightAt, type MapDef } from '@luprodo/rules';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
@@ -34,6 +34,51 @@ const map = session.map;
 const catalog = JSON.parse(
   readFileSync(fileURLToPath(new URL('../../../apps/web/public/assets/catalog.json', import.meta.url)), 'utf8'),
 ) as { models: Record<string, { animations?: string[] }> };
+
+it('astralBridge: каждый спавн связан с остальными; обе башни проходимы и без центрального пролёта', async () => {
+  const { astralBridge: def } = (await import(
+    new URL('../../content/packs/campaign-stage0/maps/astralBridge.ts', import.meta.url).href
+  )) as { astralBridge: MapDef };
+  const { MapDefSchema } = await import(new URL('../../content/src/schemas/world.ts', import.meta.url).href);
+  expect(MapDefSchema.parse(def)).toEqual(def);
+  const compiled = compileMap(def);
+  expect(compiled.blockers.filter((b) => b.propId && b.cover === 'half')).toHaveLength(8);
+  const ids = [
+    'teamA_1',
+    'teamA_2',
+    'teamA_3',
+    'teamA_4',
+    'teamB_1',
+    'teamB_2',
+    'teamB_3',
+    'teamB_4',
+    'teamB_5',
+    'teamB_6',
+  ];
+  expect(def.spawns.map((s) => s.id)).toEqual(ids);
+  for (const a of def.spawns) {
+    for (const b of def.spawns) {
+      if (a !== b) expect(findPath(compiled, a.pos, b.pos, { radius: 0.5 }), `${a.id} → ${b.id}`).not.toBeNull();
+    }
+  }
+  const kit = mapKit(compiled);
+  for (const b of def.brushes.filter((b) => b.material === 'void')) {
+    expect(kit.some((p) => p.brush === b.id)).toBe(false);
+    expect(compiled.blockers.some((p) => p.max.y === b.max.y)).toBe(false);
+    for (let z = b.min.z; z < b.max.z; z += def.cell) {
+      for (let x = b.min.x; x < b.max.x; x += def.cell) {
+        if (compiled.walkable[(z * compiled.cols + x) / def.cell]) throw new Error(`${b.id}: ${x}, ${z}`);
+      }
+    }
+  }
+  for (const z of [4.25, 29.75]) {
+    const path = findPath(compiled, { x: 8.25, y: 0, z }, { x: 35.75, y: 0, z }, { radius: 0.5 });
+    // A* string pulling can reduce the entire straight crossing to two endpoints.
+    expect(groundHeightAt(compiled, 22.25, z)).toBe(2);
+    expect(path?.length).toBeCloseTo(15.5 + 2 * Math.hypot(6, 2), 3);
+    expect(path?.points.every((p) => Math.abs(p.z - z) < 2)).toBe(true);
+  }
+});
 
 describe('kitMapping', () => {
   it('segmentRun укладывает длину целыми модулями в пределах ±10%', () => {
@@ -80,7 +125,7 @@ describe('kitMapping', () => {
     expect(JSON.stringify(mapKit(map))).toBe(JSON.stringify(mapKit(map)));
   });
 
-  it.each(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall'] as const)(
+  it.each(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall', 'astralBridge'] as const)(
     'арена %s строится kitMapping и generateDecor без ошибок и в допуске ±10%%',
     async (mapId) => {
       const mod = (await import(

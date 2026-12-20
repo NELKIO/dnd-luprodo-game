@@ -13,8 +13,11 @@
  * - Стартовая клетка не проверяется (существо может выйти из «тесной» точки); целевая обязана быть открытой.
  * - Высота точек пути берётся с карты (y из `from`/`to` игнорируется: карта 2.5D).
  */
+import { heldBy } from '../combat/grapple';
+import { relationOf, SIZE_ORDER } from '../conditions/predicates';
 import type { Vec3 } from '../types/core';
 import type { CompiledMap } from '../types/map';
+import type { Creature, GameState } from '../types/state';
 import { type ClearanceData, cellAt, type LinkEdge, type MapMeta, mapMeta, surfaceY } from './compileMap';
 
 /** Наибольший перепад высот между соседними клетками, который можно перешагнуть (м). */
@@ -28,7 +31,33 @@ const MAX_CLEARANCE_CACHE = 8;
 
 export interface FindPathOptions {
   blockedBy?: Vec3[];
+  /** Существа, сквозь которых можно проходить (союзники, бессознательные, ≥2 размеров), но нельзя финишировать внутри. */
+  passableOccupants?: Vec3[];
   radius?: number;
+}
+
+/**
+ * Разделяет существ на непроходимых (`blockedBy`: живые враги, разница размеров < 2) и проходимых насквозь
+ * (`passableOccupants`: союзники, нейтральные, бессознательные, существа на 2+ размера больше/меньше).
+ */
+export function movementBlockers(
+  state: GameState,
+  mover: Creature,
+  excludeIds?: ReadonlySet<string>,
+): { blockedBy: Vec3[]; passableOccupants: Vec3[] } {
+  const blockedBy: Vec3[] = [];
+  const passableOccupants: Vec3[] = [];
+  for (const o of Object.values(state.entities)) {
+    if (o.id === mover.id || o.fled || o.life.state === 'dead') continue;
+    if (excludeIds?.has(o.id) || heldBy(o, mover.id)) continue;
+    const sizeDiff = Math.abs(SIZE_ORDER.indexOf(mover.size) - SIZE_ORDER.indexOf(o.size));
+    if (o.life.state === 'alive' && relationOf(mover, o) === 'enemy' && sizeDiff < 2) {
+      blockedBy.push(o.pos);
+    } else {
+      passableOccupants.push(o.pos);
+    }
+  }
+  return { blockedBy, passableOccupants };
 }
 
 export interface PathResult {
@@ -565,7 +594,17 @@ export function findPath(map: CompiledMap, from: Vec3, to: Vec3, opts: FindPathO
   const meta = mapMeta(map);
   const radius = Math.max(0, opts.radius ?? 0);
   const reach = OCCUPANT_RADIUS + radius;
-  // Существа, с которыми старт уже перекрывается, не мешают отойти (их клетки всё равно закрыты для A*).
+  const toY = surfaceY(map, meta, goal, to.x, to.z);
+  const endOverlaps = (p: Vec3) => {
+    if (Math.abs(p.y - toY) >= 1.5) return false;
+    const dx = p.x - to.x;
+    const dz = p.z - to.z;
+    return dx * dx + dz * dz < (reach - EPS) * (reach - EPS);
+  };
+  if ((opts.blockedBy ?? []).some(endOverlaps) || (opts.passableOccupants ?? []).some(endOverlaps)) {
+    return null;
+  }
+  // Существа, с которыми старт уже перекрывается, не запирают выход из стартовой точки (можно выйти наружу).
   const awayFromStart = (p: Vec3) => {
     const dx = p.x - from.x;
     const dz = p.z - from.z;
@@ -573,8 +612,7 @@ export function findPath(map: CompiledMap, from: Vec3, to: Vec3, opts: FindPathO
   };
   const occupants = Float64Array.from((opts.blockedBy ?? []).filter(awayFromStart).flatMap((p) => [p.x, p.z]));
   const clearance = clearanceData(map, meta, radius);
-  const allOccupants = Float64Array.from((opts.blockedBy ?? []).flatMap((p) => [p.x, p.z]));
-  const blocked = blockedMask(map, meta, clearance.blocked, radius, allOccupants);
+  const blocked = blockedMask(map, meta, clearance.blocked, radius, occupants);
   if (blocked[goal] === 1) return null;
   const ctx: Ctx = {
     map,

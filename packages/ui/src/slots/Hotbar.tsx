@@ -5,7 +5,7 @@
  * «Конец хода», слева (bg3) — компактный портрет активного персонажа.
  */
 import type { HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
-import { memo, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
@@ -25,6 +25,13 @@ type TabSel = HotbarTabId | 'all';
 
 const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: string; compact?: boolean }) {
   const { session, setPreview } = useUi();
+  const hoverRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (hoverRef.current) setPreview(null);
+    },
+    [setPreview],
+  );
   const t = useT();
   const s = props.s;
   const tip = useTip(s.tooltip);
@@ -50,8 +57,15 @@ const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: str
   return (
     <div
       className={`lp-slot-wrap ${props.compact ? 'is-compact' : ''}`}
-      onPointerEnter={() => setPreview(s.costs)}
-      onPointerLeave={() => setPreview(null)}
+      data-has-drawer={hasDrawer ? 'true' : undefined}
+      onPointerEnter={() => {
+        hoverRef.current = true;
+        setPreview(s.costs);
+      }}
+      onPointerLeave={() => {
+        hoverRef.current = false;
+        setPreview(null);
+      }}
     >
       <button
         type="button"

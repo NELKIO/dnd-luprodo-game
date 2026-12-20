@@ -20,6 +20,7 @@ import {
   hasLineOfSight,
   heightDelta,
   mapView,
+  movementBlockers,
   movementCost,
   ownActions,
   queries,
@@ -83,11 +84,15 @@ export function usableItems(s: GameState, c: Creature, content: ContentBundle) {
   for (const id of new Set([...c.inventory, ...Object.values(c.equipment)])) {
     const def = content.items[s.items[id]?.defId ?? ''];
     if (!def?.use) continue;
-    const action = swapped(s, content, def.use.action);
-    if (actionSource(s, c, action, content, id)?.via !== 'item') continue;
-    const group = groups.get(def.id) ?? { action, ids: [] };
-    group.ids.push(id);
-    groups.set(def.id, group);
+    const rawActions = [def.use.action, ...(def.use.altActions ?? [])];
+    for (const raw of rawActions) {
+      const action = swapped(s, content, raw);
+      if (actionSource(s, c, action, content, id)?.via !== 'item') continue;
+      const key = `${def.id}:${action}`;
+      const group = groups.get(key) ?? { action, ids: [] };
+      group.ids.push(id);
+      groups.set(key, group);
+    }
   }
   return [...groups.values()];
 }
@@ -213,8 +218,16 @@ export function areaTargets(
     (target) =>
       !t.filter || evaluateCondition(t.filter, { state: s, content, roles: { self: c.id, target } }, 'fast').ok,
   );
+  const view = mapView(map, s);
   const props = map.def.props.filter(
-    (p) => content.props?.[p.kind]?.breakable?.burst && !s.props[p.id]?.destroyed && pointInArea(p.pos, area),
+    (p) =>
+      content.props?.[p.kind]?.breakable?.burst &&
+      !s.props[p.id]?.destroyed &&
+      pointInArea(p.pos, area) &&
+      hasLineOfSight({ ...view, blockers: view.blockers.filter((b) => b.propId !== p.id) }, area.origin, p.pos, {
+        fromHeight: area.fromHeight,
+        toHeight: 0.5,
+      }),
   );
   return { ...area, targets, props };
 }
@@ -240,7 +253,8 @@ export function planPath(s: GameState, id: string, dest: Vec3, ctx: Context): Pa
   const entities = Object.values(s.entities);
   const others = entities.filter((x) => x.id !== id && !x.fled && x.life.state !== 'dead' && !heldBy(x, id));
   const radius = footprintRadius(actor.size);
-  const path = findPath(map, actor.pos, dest, { radius, blockedBy: others.map((o) => o.pos) });
+  const { blockedBy, passableOccupants } = movementBlockers(s, actor);
+  const path = findPath(map, actor.pos, dest, { radius, blockedBy, passableOccupants });
   const end = path?.points.at(-1);
   if (
     !path ||
