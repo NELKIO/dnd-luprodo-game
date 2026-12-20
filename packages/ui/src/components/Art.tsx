@@ -19,22 +19,22 @@ const FALLBACK_GLYPH: Record<string, GlyphName> = {
   multiattack: 'daggers',
   'multiattack-ranged': 'bow',
   multiattackRanged: 'bow',
-  dash: 'wind',
-  'cunning-dash': 'wind',
-  cunningDash: 'wind',
-  disengage: 'boot',
-  'cunning-disengage': 'boot',
-  cunningDisengage: 'boot',
-  dodge: 'swirl',
+  dash: 'wingedBoot',
+  'cunning-dash': 'wingedBoot',
+  cunningDash: 'wingedBoot',
+  disengage: 'disengage',
+  'cunning-disengage': 'disengage',
+  cunningDisengage: 'disengage',
+  dodge: 'dodge',
   help: 'hand',
   'help-revive': 'heartPlus',
   helpRevive: 'heartPlus',
-  shove: 'push',
-  'shove-bonus': 'push',
-  shoveBonus: 'push',
-  hide: 'mask',
-  'cunning-hide': 'mask',
-  cunningHide: 'mask',
+  shove: 'shove',
+  'shove-bonus': 'shove',
+  shoveBonus: 'shove',
+  hide: 'stealth',
+  'cunning-hide': 'stealth',
+  cunningHide: 'stealth',
   jump: 'leap',
   'jump-bonus': 'leap',
   jumpBonus: 'leap',
@@ -46,12 +46,12 @@ const FALLBACK_GLYPH: Record<string, GlyphName> = {
   drinkPotion: 'flask',
   'steady-aim': 'crosshair',
   steadyAim: 'crosshair',
-  'trip-attack': 'daggers',
-  tripAttack: 'daggers',
+  'trip-attack': 'trip',
+  tripAttack: 'trip',
   'precision-attack': 'crosshair',
   precisionAttack: 'crosshair',
   parry: 'shieldPlus',
-  riposte: 'daggers',
+  riposte: 'riposte',
   'opportunity-attack': 'sword',
   opportunityAttack: 'sword',
   search: 'search',
@@ -87,10 +87,27 @@ const FALLBACK_GLYPH: Record<string, GlyphName> = {
   spellSlot: 'sparkles',
 
   // Заклинания
-  'fire-bolt': 'flame',
-  fireBolt: 'flame',
-  'burning-hands': 'flame',
-  burningHands: 'flame',
+  fireball: 'inferno',
+  'lightning-bolt': 'forkedBolt',
+  shatter: 'shatter',
+  web: 'web',
+  haste: 'haste',
+  'spirit-guardians': 'guardians',
+  counterspell: 'counterspell',
+  'divine-smite': 'divineSmite',
+  'searing-smite': 'searingSmite',
+  'lay-on-hands': 'layOnHands',
+  'hunters-mark': 'huntersMark',
+  entangle: 'entangle',
+  'fog-cloud': 'fogCloud',
+  goodberry: 'goodberry',
+  'eat-berry': 'eatBerry',
+  'hail-of-thorns': 'thornRain',
+  'shield-of-faith': 'faithShield',
+  'fire-bolt': 'fireball',
+  fireBolt: 'fireball',
+  'burning-hands': 'burningFan',
+  burningHands: 'burningFan',
   'scorching-ray': 'flame',
   scorchingRay: 'flame',
   shield: 'shieldPlus',
@@ -107,8 +124,8 @@ const FALLBACK_GLYPH: Record<string, GlyphName> = {
   magicMissile: 'magicBolt',
   'guiding-bolt': 'lightning',
   guidingBolt: 'lightning',
-  'misty-step': 'sparkles',
-  mistyStep: 'sparkles',
+  'misty-step': 'mistyStep',
+  mistyStep: 'mistyStep',
   'ray-of-frost': 'frost',
   rayOfFrost: 'frost',
   'toll-the-dead': 'ghost',
@@ -217,6 +234,72 @@ const FALLBACK_GLYPH: Record<string, GlyphName> = {
 
 const toKebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
+export type IconTone =
+  'martial' | 'fire' | 'radiant' | 'arcane' | 'frost' | 'heal' | 'defense' | 'mobility' | 'stealth' | 'potion';
+
+const GLYPH_TONE: Partial<Record<GlyphName, IconTone>> = {
+  inferno: 'fire',
+  forkedBolt: 'frost',
+  shatter: 'arcane',
+  web: 'stealth',
+  haste: 'mobility',
+  guardians: 'radiant',
+  counterspell: 'arcane',
+  divineSmite: 'radiant',
+  searingSmite: 'fire',
+  layOnHands: 'heal',
+  huntersMark: 'potion',
+  entangle: 'heal',
+  fogCloud: 'frost',
+  goodberry: 'potion',
+  eatBerry: 'heal',
+  thornRain: 'martial',
+  faithShield: 'defense',
+  sword: 'martial',
+  bow: 'martial',
+  daggers: 'martial',
+  fist: 'martial',
+  trip: 'martial',
+  riposte: 'martial',
+  shove: 'martial',
+  grapple: 'martial',
+  crosshair: 'martial',
+  target: 'martial',
+  flame: 'fire',
+  fireball: 'fire',
+  burningFan: 'fire',
+  burst: 'fire',
+  sun: 'radiant',
+  lightning: 'radiant',
+  bolt: 'radiant',
+  star: 'radiant',
+  magicBolt: 'arcane',
+  mistyStep: 'arcane',
+  sparkles: 'arcane',
+  spectralBlade: 'arcane',
+  ghost: 'arcane',
+  hourglass: 'arcane',
+  frost: 'frost',
+  droplet: 'frost',
+  heartPlus: 'heal',
+  heart: 'heal',
+  hand: 'heal',
+  shield: 'defense',
+  shieldPlus: 'defense',
+  dodge: 'defense',
+  armor: 'defense',
+  wingedBoot: 'mobility',
+  disengage: 'mobility',
+  leap: 'mobility',
+  boot: 'mobility',
+  wind: 'mobility',
+  stealth: 'stealth',
+  mask: 'stealth',
+  eye: 'stealth',
+  flask: 'potion',
+  potion: 'potion',
+};
+
 export function glyphFor(...keys: (string | undefined)[]): GlyphName | undefined {
   for (const k of keys) {
     if (!k) continue;
@@ -266,7 +349,13 @@ function PixelImg(props: { src: string; px: number; className: string; onError()
 /** Иконка действия, предмета или состояния. `kind` — запасной ключ для глифа (вид предмета, слот, id действия). */
 export function ArtIcon(props: { icon?: string | undefined; kind?: string; label: string; className?: string }) {
   const art = useArt();
-  const url = art.icon(props.icon);
+  // The pack reuses Cure Wounds, Goodberry and Shield art for these actions.
+  // Prefer their own glyphs even when the shared bitmap is available.
+  const action = props.kind && toKebab(props.kind);
+  const key = action === 'lay-on-hands' || action === 'eat-berry' || action === 'shield-of-faith' ? action : props.icon;
+  const normalizedKey = key ? toKebab(key) : undefined;
+  // Skip the cold-blue shield-spell raster so Shield reactions match the warm gold/bronze HUD.
+  const url = normalizedKey === 'shield-of-faith' || normalizedKey === 'shield-spell' ? undefined : art.icon(key);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
   const broken = !!url && failedUrl === url;
   const cls = props.className ? `lp-icon ${props.className}` : 'lp-icon';
@@ -274,9 +363,10 @@ export function ArtIcon(props: { icon?: string | undefined; kind?: string; label
     if (art.pixelate) return <PixelImg src={url} px={20} className={cls} onError={() => setFailedUrl(url)} />;
     return <img className={cls} src={url} alt="" draggable={false} onError={() => setFailedUrl(url)} />;
   }
-  const g = glyphFor(props.icon, props.kind) ?? 'sparkles';
+  const g = glyphFor(key, props.kind) ?? 'sparkles';
+  const tone = GLYPH_TONE[g] ?? 'defense';
   return (
-    <span className={`${cls} lp-icon--fallback`} aria-hidden>
+    <span className={`${cls} lp-icon--fallback is-tone-${tone}`} data-icon-tone={tone} aria-hidden>
       <Glyph name={g} />
     </span>
   );

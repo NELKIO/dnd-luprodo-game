@@ -1,12 +1,15 @@
 /**
- * UX-5 «Реакция с объяснением» (Astra, отбор B1): что изменит реакция — «КД 13 → 18 · ячейка I 4 → 3» — и чем
- * кончится атака. В `ViewModels` нет `reactionPrompt()`, поэтому модель окна собирается здесь из
- * `state.pendingReaction`, данных контента и `vm.portrait/resources` (только чтение).
- * Пожелание к контракту: `vm.reactionPrompt(): ReactionPromptVM | null` в `@luprodo/game` (тот же расчёт, что и ядро).
+ * UX-5 «Реакция с объяснением» (Astra, отбор B1): что изменит реакция — «КД 13 → 18 · ячейка I 4 → 3»,
+ * превью урона/эффекта боевых реакций (Адское возмездие, Ответный удар и т. п.) и исход атаки.
  */
 import type { GameSession, TooltipRef, UiText } from '@luprodo/game';
-import type { EntityId, ReactionPolicy } from '../gameTypes';
+import type { DamageType, EntityId, ReactionPolicy } from '../gameTypes';
 import { roman } from '../i18n/useT';
+
+export interface ReactionEffectPreview {
+  text: UiText;
+  damageType?: DamageType;
+}
 
 export interface ReactionPromptVM {
   promptId: string;
@@ -18,6 +21,8 @@ export interface ReactionPromptVM {
   icon: string;
   tooltip: TooltipRef;
   trigger: UiText | null;
+  /** Превью боевого эффекта (урон, спасбросок, контратака) для наступательных реакций. */
+  effect?: ReactionEffectPreview;
   /** Изменения: «КД 13 → 18», «ячейка I 4 → 3», «реакция 1 → 0». */
   changes: UiText[];
   /** Исход атаки, если реакцию применить (только когда его можно вывести из открытых данных). */
@@ -32,6 +37,73 @@ const nameOf = (n: string | { text: string } | undefined): UiText =>
   n === undefined ? { text: '?' } : typeof n === 'string' ? { key: n } : n;
 
 const kebab = (id: string) => id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+function extractDiceExpr(expr: unknown): string | undefined {
+  if (!expr || typeof expr !== 'object') return undefined;
+  const o = expr as Record<string, unknown>;
+  if (typeof o.dice === 'string') return o.dice;
+  if (typeof o.half === 'object' && o.half !== null) return extractDiceExpr(o.half);
+  if (typeof o.table === 'string') return o.table;
+  return undefined;
+}
+
+function extractEffectPreview(
+  session: GameSession,
+  whoId: EntityId,
+  def: GameSession['content']['reactions'][string],
+  res: ReturnType<GameSession['vm']['resources']>,
+): ReactionEffectPreview | undefined {
+  const sheet = session.vm.characterSheet(whoId);
+  for (const e of def.do) {
+    if (e.e === 'save') {
+      const dmgNode = e.onFail?.find((x) => x.e === 'damage');
+      if (dmgNode && dmgNode.e === 'damage') {
+        const dice = extractDiceExpr(dmgNode.amount);
+        if (dice) {
+          const half = !!e.onSuccess?.some((x) => x.e === 'damage');
+          const dc = typeof e.dc === 'number' ? e.dc : sheet?.spellcasting?.saveDc;
+          const ability: UiText = { key: `rules.ability.${e.ability}` };
+          const dmgType = dmgNode.type === 'weapon' ? undefined : dmgNode.type;
+          const type: UiText = dmgType ? { key: `rules.glossary.damage.${dmgType}.name` } : { text: '' };
+          const key =
+            dc !== undefined
+              ? half
+                ? 'ui.reaction.effect.saveDamageHalf'
+                : 'ui.reaction.effect.saveDamage'
+              : half
+                ? 'ui.reaction.effect.saveDamageHalfNoDc'
+                : 'ui.reaction.effect.saveDamageNoDc';
+          return {
+            text: { key, params: { dice, type, ability, ...(dc !== undefined ? { dc } : {}) } },
+            ...(dmgType ? { damageType: dmgType } : {}),
+          };
+        }
+      }
+    }
+    if (e.e === 'attack') {
+      const extraRaw = 'extraDamage' in e ? e.extraDamage : undefined;
+      const extraDie =
+        extraRaw && typeof extraRaw === 'object' && 'die' in extraRaw
+          ? (res.pools.find((p) => p.die)?.die ?? '1d8')
+          : extractDiceExpr(extraRaw);
+      return {
+        text: extraDie
+          ? { key: 'ui.reaction.effect.counterAttackBonus', params: { extra: extraDie } }
+          : { key: 'ui.reaction.effect.counterAttack' },
+      };
+    }
+    if (e.e === 'adjustRoll') {
+      const add = e.add;
+      if (typeof add === 'number') {
+        const delta = add >= 0 ? `+${add}` : `−${Math.abs(add)}`;
+        return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta } } };
+      }
+      const die = res.pools.find((p) => p.die)?.die ?? '1d8';
+      return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta: `+${die}` } } };
+    }
+  }
+  return undefined;
+}
 
 export function reactionPromptVM(session: GameSession): ReactionPromptVM | null {
   const state = session.getState();
@@ -115,6 +187,7 @@ export function reactionPromptVM(session: GameSession): ReactionPromptVM | null 
   });
   const firstLevel = options[0] ? Number(options[0].id) : undefined;
   const changes = [...base, ...costChanges(Number.isFinite(firstLevel) ? firstLevel : undefined)];
+  const effect = extractEffectPreview(session, p.who, def, res);
 
   let outcome: ReactionPromptVM['outcome'];
   if (roll?.kind === 'attack' && roll.target?.kind === 'AC' && (acAdd !== 0 || rollAdd !== 0)) {
@@ -133,6 +206,7 @@ export function reactionPromptVM(session: GameSession): ReactionPromptVM | null 
     icon: kebab(p.reaction === 'shield' ? 'shieldSpell' : p.reaction),
     tooltip: { kind: 'reaction', id: p.reaction, actor: p.who },
     trigger,
+    ...(effect ? { effect } : {}),
     changes,
     ...(outcome ? { outcome } : {}),
     options,

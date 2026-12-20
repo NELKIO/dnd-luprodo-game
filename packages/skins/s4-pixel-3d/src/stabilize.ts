@@ -31,6 +31,7 @@ const FX_LIGHT_PREFIX = 'fx-light-';
 export function stableLightIntensity(light: THREE.PointLight): number | null {
   if (light.name.startsWith(FX_LIGHT_PREFIX)) return null;
   if (light.name === 'atmo:candle-glow') return S4_CANDLE_GLOW_INTENSITY;
+  if (light.name !== 'torch:flame') return null;
   const base = light.userData.base as unknown;
   const b = typeof base === 'number' && Number.isFinite(base) ? base : S4_TORCH_BASE_INTENSITY;
   return b * S4_TORCH_MEAN_FACTOR;

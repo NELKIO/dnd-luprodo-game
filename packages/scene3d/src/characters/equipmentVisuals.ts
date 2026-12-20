@@ -211,6 +211,8 @@ export interface EquipmentRig {
   readonly hasRanged: boolean;
   /** Ключ визуала дальнобойного оружия: лук/арбалет. */
   readonly rangedKind: VisualKey | null;
+  /** Видимые меши прикреплённого снаряжения (для контуров подсветки и `TeamInk`). */
+  readonly meshes: readonly THREE.Mesh[];
   dispose(): void;
 }
 
@@ -243,10 +245,26 @@ export function createEquipmentRig(
     off: null as THREE.Object3D | null,
     ranged: null as THREE.Object3D | null,
   };
+  const visibleMeshes: THREE.Mesh[] = [];
   let keys = { main: null as VisualKey | null, off: null as VisualKey | null, ranged: null as VisualKey | null };
   let mode: 'melee' | 'ranged' = 'melee';
 
   const detach = (o: THREE.Object3D | null) => o?.parent?.remove(o);
+
+  const collectVisible = (root: THREE.Object3D | null) => {
+    if (!root?.visible || !root.parent) return;
+    root.traverseVisible((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) visibleMeshes.push(m);
+    });
+  };
+
+  const refreshMeshes = () => {
+    visibleMeshes.length = 0;
+    collectVisible(slots.main);
+    collectVisible(slots.off);
+    collectVisible(slots.ranged);
+  };
 
   const placeRanged = () => {
     const r = slots.ranged;
@@ -280,6 +298,9 @@ export function createEquipmentRig(
     get rangedKind() {
       return keys.ranged;
     },
+    get meshes() {
+      return visibleMeshes;
+    },
     apply(c, state) {
       const vis = (slot: 'mainHand' | 'offHand' | 'ranged'): VisualKey | null => {
         const itemId = c.equipment[slot];
@@ -301,15 +322,23 @@ export function createEquipmentRig(
         left.add(slots.off);
       }
       placeRanged();
+      refreshMeshes();
       opts.onChange?.();
     },
     wield(m) {
       if (m === mode) return;
       mode = m;
       placeRanged();
+      refreshMeshes();
+      opts.onChange?.();
     },
     dispose() {
-      for (const s of ['main', 'off', 'ranged'] as const) detach(slots[s]);
+      for (const s of ['main', 'off', 'ranged'] as const) {
+        detach(slots[s]);
+        slots[s] = null;
+      }
+      visibleMeshes.length = 0;
+      opts.onChange?.();
     },
   };
   return rig;

@@ -14,7 +14,10 @@ import { PaletteDitherEffect } from './paletteDitherEffect';
 import { PixelOutlineEffect } from './pixelOutlineEffect';
 import { S4_PRESETS, type S4Settings } from './settings';
 
+import { TeamInk, type TeamSource } from './teamInk';
+
 export interface S4Post {
+  teamInk: TeamInk | null;
   outline: PixelOutlineEffect | null;
   bloom: BloomEffect | null;
   paletteDither: PaletteDitherEffect | null;
@@ -24,7 +27,12 @@ export interface S4Post {
   dispose(): void;
 }
 
-export function installS4Post(composer: EffectComposer, ctx: PostprocessContext, settings: S4Settings): S4Post {
+export function installS4Post(
+  composer: EffectComposer,
+  ctx: PostprocessContext,
+  settings: S4Settings,
+  source?: TeamSource,
+): S4Post {
   const camera = ctx.camera;
 
   // Нейтральный тонмаппинг сохраняет сочность ретро-палитры и тактических маркеров.
@@ -72,9 +80,10 @@ export function installS4Post(composer: EffectComposer, ctx: PostprocessContext,
   // ─── LDR sRGB-проход после тонмаппинга: 32-цветная палитра + Байер 4×4 ─────
   let paletteDither: PaletteDitherEffect | null = null;
   let ditherPass: EffectPass | null = null;
-  if (settings.paletteDither.enabled) {
-    paletteDither = new PaletteDitherEffect(settings.paletteDither);
-    ditherPass = new EffectPass(camera, paletteDither);
+  const teamInk = source ? new TeamInk(camera, source) : null;
+  if (settings.paletteDither.enabled) paletteDither = new PaletteDitherEffect(settings.paletteDither);
+  if (paletteDither || teamInk) {
+    ditherPass = new EffectPass(camera, ...(paletteDither ? [paletteDither] : []), ...(teamInk ? [teamInk] : []));
     composer.addPass(ditherPass);
   }
 
@@ -84,15 +93,18 @@ export function installS4Post(composer: EffectComposer, ctx: PostprocessContext,
     outline?.setOutlineColor(next.outline.color);
     paletteDither?.setPalette(style.palette, style.tiltColor, next.paletteDither.tiltShade);
     paletteDither?.setStrength(next.paletteDither.strength);
+    paletteDither?.setDitherSpread(next.paletteDither.ditherSpread);
     if (bloom) {
       bloom.luminanceMaterial.threshold = next.bloom.threshold;
       bloom.intensity = next.bloom.intensity;
+      bloom.mipmapBlurPass.radius = next.bloom.radius;
     }
   }
   applyPreset(settings);
 
   return {
     applyPreset,
+    teamInk,
     outline,
     bloom,
     paletteDither,

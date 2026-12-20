@@ -246,6 +246,8 @@ export interface InputSnapshot {
   /** Кем управляет игрок сейчас: в бою — чей ход (если свой), иначе первый выбранный. */
   actor?: EntityId;
   hover?: PickResult;
+  /** Выбранное/осматриваемое существо (включая врага — для подсветки в верхней полосе и карточки цели). */
+  inspected?: EntityId;
   /** Tab: подсветка интерактива включена. */
   showInteractables: boolean;
 }
@@ -270,10 +272,16 @@ export type UiIntent =
  */
 export interface InputController {
   pointerMove(pick: PickResult): void;
+  /** Сбросить текущее наведение по миру (уход с холста, клик по портрету, зум/вращение камеры). */
+  clearHover?(): void;
   pointerDown(pick: PickResult, button: PointerButton, mods?: KeyMods): void;
   key(code: string, mods?: KeyMods): void;
   /** Выбор по портрету (`additive` — Shift/Ctrl-клик). */
   select(ids: EntityId[], opts?: { additive?: boolean }): void;
+  /** Выделить/осмотреть любое существо (в том числе врага) без атаки. */
+  inspect?(id: EntityId | null): void;
+  /** Сфокусировать камеру и подсветить существо на карте (клик по портрету в верхней полосе). */
+  focus?(id: EntityId): void;
   /** Клик по кнопке хотбара: самонаводящееся действие исполняется сразу, иначе — режим `targeting`. */
   beginAction(choice: ActionChoice, actor?: EntityId): void;
   beginMove(actor?: EntityId): void;
@@ -287,6 +295,7 @@ export interface InputController {
   readonly selection: readonly EntityId[];
   readonly actor: EntityId | undefined;
   readonly hover: PickResult | undefined;
+  readonly inspected?: EntityId;
   snapshot(): InputSnapshot;
   subscribe(fn: (s: InputSnapshot) => void): () => void;
   onIntent(fn: (i: UiIntent) => void): () => void;
@@ -340,6 +349,8 @@ export interface PortraitVM {
   faction: Creature['faction'];
   controller: PlayerId | 'ai';
   level: number;
+  /** Показатель опасности (для существ без уровней класса). */
+  cr?: number;
   classes: ClassLineVM[];
   /** `shown` — хиты с учётом только показанных событий (синхронно с анимацией, по `seq`). */
   hp: { current: number; max: number; temp: number; shown: number };
@@ -455,6 +466,14 @@ export interface InitiativeEntryVM {
   life: LifeState;
   /** Подряд идущие ходы отряда (сцепленные портреты). */
   linkedWithPrev: boolean;
+  /** Текущие и отображаемые хиты (синхронизированы с очередью подачи). */
+  hp?: { current: number; max: number; temp: number; shown: number };
+  /** Актуальный КД по правилам. */
+  ac?: number;
+  /** Существо сейчас выбрано для осмотра (`input.inspected`). */
+  inspected?: boolean;
+  /** Курсор наведён на существо на сцене. */
+  hovered?: boolean;
 }
 
 export interface InitiativeVM {
@@ -612,6 +631,7 @@ export interface HoverInfoVM {
   target: PickResult;
   title?: UiText;
   targetHp?: { current: number; max: number };
+  targetAc?: number;
   action?: { choice: ActionChoice; name: UiText };
   /** Шанс попадания 0..1 (атаки). */
   hitChance?: number;
@@ -653,6 +673,8 @@ export interface CharacterSheetVM {
   name: UiText;
   portrait?: string;
   level: number;
+  /** Показатель опасности (для существ без уровней класса). */
+  cr?: number;
   classes: ClassLineVM[];
   xp: { current: number; nextLevelAt: number };
   abilities: AbilityRowVM[];

@@ -5,6 +5,7 @@ import { buildArena } from '../src/arena';
 import { arenaProp, forgeFire } from '../src/arenaProps';
 import type { AssetLoader } from '../src/assets';
 import type { KitContext } from '../src/buildMap';
+import { type OutfitStyle, resolveSpeciesId, type SpeciesId } from '../src/characters/appearance3d';
 import { createCharacter } from '../src/characters/loadCharacter';
 import {
   applyCharacterAppearance,
@@ -14,6 +15,8 @@ import {
   createCharacterPreviewStage,
   createMaterialFactory,
   disposeAppearance,
+  HEROIC_PROPORTIONS,
+  proportions,
 } from '../src/index';
 import { disposeObject3D } from '../src/scene3d';
 import { Sculpt } from '../src/sculpt';
@@ -100,7 +103,17 @@ function makeTestRig() {
   buckleMesh.userData.appearanceSlot = 'accentColor';
   chest.add(buckleMesh);
 
-  return { root, chest, head, handR, handL, skinMesh, tunicMesh, bootsMesh, buckleMesh };
+  const earR = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), new THREE.MeshToonMaterial({ color: '#ffffff' }));
+  earR.name = 'ear.r';
+  earR.userData.appearanceSlot = 'skinTone';
+  head.add(earR);
+
+  const earL = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), new THREE.MeshToonMaterial({ color: '#ffffff' }));
+  earL.name = 'ear.l';
+  earL.userData.appearanceSlot = 'skinTone';
+  head.add(earL);
+
+  return { root, chest, head, handR, handL, skinMesh, tunicMesh, bootsMesh, buckleMesh, earR, earL };
 }
 
 function makeKitContext(): KitContext {
@@ -180,6 +193,268 @@ describe('appearance3d', () => {
     expect(rig.chest.children.length).toBe(baseChestChildren);
     expect(rig.root.scale.x).toBeCloseTo(1, 5);
     expect(rig.root.scale.y).toBeCloseTo(1, 5);
+  });
+
+  const SPECIES_CASES: readonly [SpeciesId, number, number, number][] = [
+    ['human', 1, 1, 1],
+    ['elf', 0.91, 1.06, 0.98],
+    ['dwarf', 1.24, 0.8, 1.04],
+    ['halfling', 0.86, 0.7, 1.18],
+    ['tiefling', 0.96, 1.02, 1],
+    ['gnome', 0.88, 0.68, 1.2],
+  ];
+
+  it.each(SPECIES_CASES)(
+    'вид %s задаёт характерные пропорции (%f × %f, голова × %f)',
+    (speciesId, expectedW, expectedH, expectedHead) => {
+      const p = proportions({ ...BASE_APPEARANCE, speciesId });
+      expect(p.width).toBeCloseTo(expectedW, 5);
+      expect(p.height).toBeCloseTo(expectedH, 5);
+      expect(p.head).toBeCloseTo(expectedHead, 5);
+    },
+  );
+
+  it('неизвестный speciesId безопасно сводится к human', () => {
+    expect(resolveSpeciesId('dragonborn_future')).toBe('human');
+    expect(resolveSpeciesId(undefined)).toBe('human');
+    expect(proportions({ ...BASE_APPEARANCE, speciesId: 'unknown' })).toEqual({ width: 1, height: 1, head: 1 });
+  });
+
+  it('все 6 видов строят выразительную анатомию, отслеживаются и освобождаются без утечек GPU', () => {
+    const rig = makeTestRig();
+    const baseHeadChildren = rig.head.children.length;
+    const baseChestChildren = rig.chest.children.length;
+    const trackedDisposes: ReturnType<typeof vi.spyOn>[] = [];
+
+    const spySubtree = (nodes: THREE.Object3D[]) => {
+      for (const node of nodes) {
+        node.traverse((n) => {
+          if (!(n instanceof THREE.Mesh)) return;
+          trackedDisposes.push(vi.spyOn(n.geometry, 'dispose'));
+          for (const m of Array.isArray(n.material) ? n.material : [n.material]) {
+            trackedDisposes.push(vi.spyOn(m, 'dispose'));
+          }
+        });
+      }
+    };
+
+    const speciesChecks: {
+      id: SpeciesId;
+      headDelta: number;
+      chestDelta: number;
+      mustFind: string[];
+      hidesBaseEars: boolean;
+      skinTone?: string;
+      hairColor?: string;
+    }[] = [
+      { id: 'human', headDelta: 0, chestDelta: 0, mustFind: [], hidesBaseEars: false },
+      {
+        id: 'elf',
+        headDelta: 1,
+        chestDelta: 0,
+        mustFind: ['species:elf:ears'],
+        hidesBaseEars: true,
+        skinTone: '#f0c8a8',
+      },
+      {
+        id: 'dwarf',
+        headDelta: 1,
+        chestDelta: 0,
+        mustFind: ['species:dwarf:beard', 'species:dwarf:clasp'],
+        hidesBaseEars: false,
+        hairColor: '#b5562a',
+      },
+      {
+        id: 'halfling',
+        headDelta: 1,
+        chestDelta: 0,
+        mustFind: ['species:halfling:ears'],
+        hidesBaseEars: true,
+        skinTone: '#e8b08a',
+      },
+      {
+        id: 'tiefling',
+        headDelta: 1,
+        chestDelta: 1,
+        mustFind: ['species:tiefling:horns', 'species:tiefling:tail'],
+        hidesBaseEars: false,
+        skinTone: '#a04452',
+      },
+      {
+        id: 'gnome',
+        headDelta: 1,
+        chestDelta: 0,
+        mustFind: ['species:gnome:ears'],
+        hidesBaseEars: true,
+        skinTone: '#d4a6f0',
+      },
+    ];
+
+    const earBounds: Record<string, THREE.Vector3> = {};
+
+    for (const sc of speciesChecks) {
+      applyCharacterAppearance(rig.root, {
+        ...BASE_APPEARANCE,
+        speciesId: sc.id,
+        hairStyle: 'bald',
+        ...(sc.skinTone ? { skinTone: sc.skinTone } : {}),
+        ...(sc.hairColor ? { hairColor: sc.hairColor } : {}),
+      });
+      expect(rig.head.children.length, `${sc.id}: head children`).toBe(baseHeadChildren + sc.headDelta);
+      // baseChest + cape + optional tail
+      expect(rig.chest.children.length, `${sc.id}: chest children`).toBe(baseChestChildren + 1 + sc.chestDelta);
+      expect(rig.earR.visible, `${sc.id}: earR visible`).toBe(!sc.hidesBaseEars);
+      expect(rig.earL.visible, `${sc.id}: earL visible`).toBe(!sc.hidesBaseEars);
+
+      const tracked = (rig.root.userData.appearanceSpecies ?? []) as THREE.Object3D[];
+      if (sc.id === 'human') {
+        expect(rig.root.userData.appearanceSpecies).toBeNull();
+      } else {
+        expect(tracked.length, `${sc.id}: tracked species nodes`).toBeGreaterThan(0);
+        for (const node of tracked) {
+          assertFiniteGeometry(node, `species:${sc.id}`);
+          node.traverse((n) => {
+            if (n instanceof THREE.Mesh) expect(n.userData.appearanceSpecies).toBe(true);
+          });
+        }
+        spySubtree(tracked);
+      }
+
+      for (const name of sc.mustFind) {
+        const found = rig.root.getObjectByName(name) as THREE.Mesh;
+        expect(found, `${sc.id}: missing ${name}`).toBeInstanceOf(THREE.Mesh);
+        if (name === 'species:dwarf:beard') {
+          expect((found.material as THREE.MeshToonMaterial).color.getHexString()).toBe(
+            new THREE.Color('#b5562a').getHexString(),
+          );
+        }
+        if (name === 'species:dwarf:clasp') {
+          // Золотые пряжки не должны перекрашиваться цветом бороды.
+          expect((found.material as THREE.MeshToonMaterial).color.getHexString()).toBe('ffffff');
+        }
+        if (name === 'species:elf:ears' || name === 'species:gnome:ears') {
+          found.geometry.computeBoundingBox();
+          earBounds[name] = found.geometry.boundingBox?.getSize(new THREE.Vector3()) as THREE.Vector3;
+          expect((found.material as THREE.MeshToonMaterial).color.getHexString()).toBe(
+            new THREE.Color(sc.skinTone).getHexString(),
+          );
+        }
+        if (name === 'species:tiefling:tail') {
+          expect((found.material as THREE.MeshToonMaterial).color.getHexString()).toBe(
+            new THREE.Color('#a04452').getHexString(),
+          );
+        }
+      }
+    }
+
+    // Уши эльфа и гнома имеют разные скульптурные пропорции (у гнома ниже/шире, у эльфа выше).
+    expect(earBounds['species:elf:ears']?.y).toBeGreaterThan(earBounds['species:gnome:ears']?.y ?? 0);
+
+    // Смена цвета бороды у дварфа пересоздаёт и освобождает старый меш.
+    applyCharacterAppearance(rig.root, { ...BASE_APPEARANCE, speciesId: 'dwarf', hairColor: '#222222' });
+    applyCharacterAppearance(rig.root, { ...BASE_APPEARANCE, speciesId: 'dwarf', hairColor: '#eeeeee' });
+    const beard = rig.root.getObjectByName('species:dwarf:beard') as THREE.Mesh;
+    expect((beard.material as THREE.MeshToonMaterial).color.getHexString()).toBe('eeeeee');
+
+    disposeAppearance(rig.root);
+    for (const spy of trackedDisposes) {
+      expect(spy).toHaveBeenCalledOnce();
+    }
+    expect(rig.root.userData.appearanceSpecies).toBeUndefined();
+    expect(rig.earR.visible).toBe(true);
+    expect(rig.earL.visible).toBe(true);
+    expect(rig.head.scale.x).toBeCloseTo(1, 5);
+    expect(rig.root.scale.x).toBeCloseTo(1, 5);
+  });
+
+  it('все 4 outfitStyle создают различимые силуэты и чисто освобождаются', () => {
+    const rig = makeTestRig();
+    const styles: OutfitStyle[] = ['robe', 'light', 'medium', 'heavy'];
+    const boxes: Record<string, THREE.Box3> = {};
+    const spies: ReturnType<typeof vi.spyOn>[] = [];
+
+    for (const style of styles) {
+      applyCharacterAppearance(rig.root, {
+        ...BASE_APPEARANCE,
+        outfitStyle: style,
+        outfitPrimary: '#2a4c99',
+        outfitSecondary: '#3b3240',
+        accentColor: '#f2c866',
+      });
+      const outfitNodes = rig.root.userData.appearanceOutfit as THREE.Object3D[];
+      expect(outfitNodes).toHaveLength(1);
+      expect(rig.root.userData.appearanceOutfitStyle).toBe(style);
+      const group = outfitNodes[0] as THREE.Object3D;
+      expect(group.name).toBe(`outfit:${style}`);
+      assertFiniteGeometry(group, `outfit:${style}`);
+
+      const box = new THREE.Box3().setFromObject(group);
+      boxes[style] = box;
+      group.traverse((n) => {
+        if (n instanceof THREE.Mesh) {
+          expect(n.userData.appearanceOutfit).toBe(true);
+          spies.push(vi.spyOn(n.geometry, 'dispose'));
+          spies.push(vi.spyOn(n.material as THREE.Material, 'dispose'));
+        }
+      });
+    }
+
+    // Мантия уходит ниже остальных силуэтов (длинная юбка мага), а тяжёлый доспех шире в плечах (наплечники рыцаря).
+    expect(boxes.robe?.min.y).toBeLessThan(boxes.light?.min.y ?? 0);
+    expect(boxes.robe?.min.y).toBeLessThan(boxes.medium?.min.y ?? 0);
+    expect(boxes.robe?.min.y).toBeLessThan(boxes.heavy?.min.y ?? 0);
+    const widthOf = (b?: THREE.Box3) => (b ? b.max.x - b.min.x : 0);
+    expect(widthOf(boxes.heavy)).toBeGreaterThan(widthOf(boxes.medium));
+    expect(widthOf(boxes.heavy)).toBeGreaterThan(widthOf(boxes.light));
+
+    // При активном outfitStyle previewStage не дублирует накладную коробку брони.
+    attachEquipmentVisuals(rig.root, { mainHand: 'longsword', body: 'chainMail' });
+    expect(rig.root.getObjectByName('preview:weapon:longsword')).toBeDefined();
+    expect(rig.root.getObjectByName('preview:armor:chainMail')).toBeUndefined();
+
+    disposeAppearance(rig.root);
+    for (const spy of spies) expect(spy).toHaveBeenCalledOnce();
+    expect(rig.root.userData.appearanceOutfit).toBeUndefined();
+    expect(rig.root.userData.appearanceOutfitStyle).toBeUndefined();
+  });
+
+  it('борода дварфа компактна по ширине и тонально отделена от волос; плащ мага спрятан за мантией', () => {
+    const rig = makeTestRig();
+    applyCharacterAppearance(rig.root, {
+      ...BASE_APPEARANCE,
+      speciesId: 'dwarf',
+      hairStyle: 'short',
+      hairColor: '#b5562a',
+      outfitStyle: 'heavy',
+    });
+    const beard = rig.root.getObjectByName('species:dwarf:beard') as THREE.Mesh;
+    beard.geometry.computeBoundingBox();
+    const beardBox = beard.geometry.boundingBox as THREE.Box3;
+    // Компактная ширина бороды — не задевает массивные наплечники/рукоять меча.
+    expect(beardBox.max.x - beardBox.min.x).toBeLessThan(0.92);
+    // Вершинные цвета бороды дают мягкий тональный контраст (не чисто белый 1.0, как у волос головы).
+    const vColor = beard.geometry.getAttribute('color') as THREE.BufferAttribute;
+    let maxR = 0;
+    for (let i = 0; i < vColor.count; i++) maxR = Math.max(maxR, vColor.getX(i));
+    expect(maxR).toBeLessThan(0.96);
+
+    applyCharacterAppearance(rig.root, {
+      ...BASE_APPEARANCE,
+      speciesId: 'human',
+      outfitStyle: 'robe',
+      cloakColor: '#e06699',
+    });
+    const cape = rig.root.getObjectByName('appearance:cape') as THREE.Mesh;
+    expect(cape).toBeInstanceOf(THREE.Mesh);
+    cape.updateMatrixWorld(true);
+    cape.geometry.computeBoundingBox();
+    const capeBox = (cape.geometry.boundingBox as THREE.Box3).clone().applyMatrix4(cape.matrix);
+    // Плащ мага сдвинут за спину и уже плеч/руки с посохом (arm.r = -0.37, handslot.r = -0.445).
+    expect(capeBox.min.x).toBeGreaterThan(-0.32);
+    expect(capeBox.max.x).toBeLessThan(0.32);
+    expect(capeBox.max.z).toBeLessThan(0.05);
+
+    disposeAppearance(rig.root);
   });
 });
 
@@ -398,6 +673,106 @@ describe('geometry safety & GPU cleanup regressions', () => {
 
     view.dispose();
     expect(disposeSpy).toHaveBeenCalledOnce();
+    mats.dispose();
+  });
+
+  it('createCharacter: tiefling избегает двойных рогов, halfling держит голову через Animator, а оружие/щит попадают в meshes', () => {
+    const makeHeroScene = () => {
+      const modelScene = new THREE.Group();
+      const chest = new THREE.Group();
+      chest.name = 'chest';
+      const head = new THREE.Group();
+      head.name = 'head';
+      const handR = new THREE.Group();
+      handR.name = 'handslot.r';
+      const handL = new THREE.Group();
+      handL.name = 'handslot.l';
+      chest.add(head, handR, handL);
+      modelScene.add(chest);
+      return modelScene;
+    };
+
+    const swordMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.9, 0.05), new THREE.MeshStandardMaterial());
+    swordMesh.name = 'sword_mesh';
+    const shieldMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 0.1), new THREE.MeshStandardMaterial());
+    shieldMesh.name = 'shield_mesh';
+    const assets = {
+      has: (k: string) => k.includes('sword_1handed') || k.includes('shield_round_color'),
+      get: (k: string) => {
+        if (k.includes('sword_1handed')) {
+          const g = new THREE.Group();
+          g.add(swordMesh.clone());
+          return { key: k, scene: g, animations: [] };
+        }
+        if (k.includes('shield_round_color')) {
+          const g = new THREE.Group();
+          g.add(shieldMesh.clone());
+          return { key: k, scene: g, animations: [] };
+        }
+        return { key: k, scene: makeHeroScene(), animations: [] };
+      },
+    } as unknown as AssetLoader;
+
+    const mats = createMaterialFactory('toon');
+    const creature = {
+      id: 'hero1',
+      templateId: 'ilvera',
+      modelKey: 'ilvera-tess',
+      equipment: { mainHand: 'it_sword', offHand: 'it_shield', ranged: 'it_bow' },
+    } as unknown as Creature;
+    const state = {
+      items: {
+        it_sword: { defId: 'longsword' },
+        it_shield: { defId: 'shield' },
+        it_bow: { defId: 'shortbow' },
+      },
+    } as unknown as GameState;
+
+    const view = createCharacter(assets, mats, creature, state, undefined, {
+      ...BASE_APPEARANCE,
+      speciesId: 'tiefling',
+      outfitStyle: 'robe',
+    });
+
+    // Скульптурные рога и хвост тифлинга есть, а запасных конусов из def.extras нет.
+    const hornsMeshes = view.meshes.filter((m) => m.name === 'species:tiefling:horns');
+    expect(hornsMeshes).toHaveLength(1);
+    expect(view.meshes.some((m) => m.name === 'species:tiefling:tail')).toBe(true);
+    expect(view.meshes.some((m) => m.name === 'outfit:robe:cloth')).toBe(true);
+    expect(view.meshes.some((m) => m.name === 'sword_mesh')).toBe(true);
+    expect(view.meshes.some((m) => m.name === 'shield_mesh')).toBe(true);
+    expect(view.meshes.some((m) => m.parent?.name === 'equip:shortbow')).toBe(true);
+
+    // В режиме стрельбы из лука меч и щит скрываются и убираются из meshes (чтобы TeamInk не рисовал призрачный контур).
+    view.equipment?.wield('ranged');
+    expect(view.meshes.some((m) => m.name === 'sword_mesh')).toBe(false);
+    expect(view.meshes.some((m) => m.name === 'shield_mesh')).toBe(false);
+    expect(view.meshes.some((m) => m.parent?.name === 'equip:shortbow')).toBe(true);
+
+    view.equipment?.wield('melee');
+    expect(view.meshes.some((m) => m.name === 'sword_mesh')).toBe(true);
+    expect(view.meshes.some((m) => m.name === 'shield_mesh')).toBe(true);
+
+    view.dispose();
+    expect(view.meshes.some((m) => m.name === 'sword_mesh')).toBe(false);
+
+    // Полурослик сохраняет выразительную увеличенную голову через тики Animator.
+    const halflingView = createCharacter(
+      assets,
+      mats,
+      { id: 'half1', templateId: 'pim', modelKey: 'kairen-irsan', equipment: {} } as unknown as Creature,
+      { items: {} } as unknown as GameState,
+      undefined,
+      { ...BASE_APPEARANCE, speciesId: 'halfling' },
+    );
+    const head = halflingView.model.getObjectByName('head') as THREE.Object3D;
+    for (let i = 0; i < 10; i++) halflingView.animator.update(1 / 60);
+    expect(head.scale.x).toBeCloseTo(HEROIC_PROPORTIONS.head * 1.18, 4);
+    halflingView.dispose();
+    swordMesh.geometry.dispose();
+    (swordMesh.material as THREE.Material).dispose();
+    shieldMesh.geometry.dispose();
+    (shieldMesh.material as THREE.Material).dispose();
     mats.dispose();
   });
 });

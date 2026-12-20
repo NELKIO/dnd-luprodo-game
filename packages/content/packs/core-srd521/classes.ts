@@ -1,5 +1,5 @@
 /**
- * Классы 1–3 уровней (Fighter, Rogue, Cleric — домен Жизни, Wizard — Evoker), виды и предыстории SRD 5.2.1.
+ * Классы 1–5 уровней, виды и предыстории SRD 5.2.1.
  */
 import type { BackgroundDef, ClassDef, ClassLevel, Grant, ListDef, SpeciesDef, SubclassDef } from '@luprodo/rules';
 import type { WithProvenance } from '../../src/pack';
@@ -16,6 +16,70 @@ const fullCasterSlots = (classId: string): Grant[] =>
     },
   }));
 
+const featChoice = { c: 'feature', id: 'feat', from: 'levelFourFeats', count: 1 } as const;
+const fourth: ClassLevel = { level: 4, choices: [featChoice] };
+const extraAttack: ClassLevel = { level: 5, grants: [{ feature: 'extraAttack' }] };
+function casterLevels(id: 'wizard' | 'cleric'): ClassLevel[] {
+  const count = id === 'wizard' ? 2 : 1;
+  return [
+    {
+      level: 4,
+      choices: [
+        featChoice,
+        { c: 'spells', from: `${id}Cantrips`, count: 1, maxLevel: 0 },
+        { c: 'spells', from: `${id}Spells`, count, maxLevel: 2, prepared: id === 'cleric' },
+      ],
+    },
+    { level: 5, choices: [{ c: 'spells', from: `${id}Spells`, count: 2, maxLevel: 3, prepared: id === 'cleric' }] },
+  ];
+}
+function halfCaster(id: 'paladin' | 'ranger'): ClassLevel[] {
+  const holy = id === 'paladin';
+  const spells = (count: number, maxLevel = 1) => ({
+    c: 'spells' as const,
+    from: `${id}Spells`,
+    count,
+    maxLevel,
+    prepared: true,
+  });
+  return [
+    {
+      level: 1,
+      grants: [
+        { feature: 'weaponMastery' },
+        { feature: holy ? 'layOnHands' : 'favoredEnemy' },
+        ...[1, 2].map(
+          (level): Grant => ({
+            modifier: {
+              m: 'resourceMax',
+              res: 'spellSlot',
+              level,
+              add: { table: `halfCasterSlots${level}`, by: { classLevel: id } },
+            },
+          }),
+        ),
+      ],
+      choices: [{ c: 'weaponMastery', count: 2, kinds: {}, swapOn: 'longRest' }, spells(2)],
+    },
+    {
+      level: 2,
+      grants: [{ feature: 'fightingStyle' }, ...(holy ? [{ feature: 'paladinsSmite' }] : [])],
+      choices: [
+        {
+          c: 'feature',
+          id: 'fightingStyle',
+          from: holy ? 'fightingStyles' : 'rangerStyles',
+          count: 1,
+          replaceOn: 'levelUp',
+        },
+        spells(1),
+      ],
+    },
+    { level: 3, choices: [{ c: 'subclass' }, spells(1)] },
+    fourth,
+    { ...extraAttack, choices: [spells(1, 2)] },
+  ];
+}
 const fighterLevels: ClassLevel[] = [
   {
     level: 1,
@@ -112,7 +176,7 @@ export const classes: ClassDef[] = [
       skills: { choose: 2, from: 'fighterSkills' },
     },
     subclassLevel: 3,
-    levels: fighterLevels,
+    levels: [...fighterLevels, fourth, extraAttack],
   }),
   A.cls('rogue', {
     hitDie: 8,
@@ -127,7 +191,7 @@ export const classes: ClassDef[] = [
       skills: { choose: 4, from: 'rogueSkills' },
     },
     subclassLevel: 3,
-    levels: rogueLevels,
+    levels: [...rogueLevels, fourth, { level: 5, grants: [{ feature: 'uncannyDodge' }] }],
   }),
   A.cls('cleric', {
     hitDie: 8,
@@ -140,7 +204,7 @@ export const classes: ClassDef[] = [
     },
     spellcasting: { ability: 'wis', progression: 'full', prepared: 'list' },
     subclassLevel: 3,
-    levels: clericLevels,
+    levels: [...clericLevels, ...casterLevels('cleric')],
   }),
   A.cls('wizard', {
     hitDie: 6,
@@ -149,11 +213,39 @@ export const classes: ClassDef[] = [
     proficiencies: { armor: [], weapons: ['simple'], skills: { choose: 2, from: 'wizardSkills' } },
     spellcasting: { ability: 'int', progression: 'full', prepared: 'book' },
     subclassLevel: 3,
-    levels: wizardLevels,
+    levels: [...wizardLevels, ...casterLevels('wizard')],
+  }),
+  A.cls('paladin', {
+    hitDie: 10,
+    primary: ['str', 'cha'],
+    saves: ['wis', 'cha'],
+    proficiencies: {
+      armor: ['light', 'medium', 'heavy', 'shield'],
+      weapons: ['simple', 'martial'],
+      skills: { choose: 2, from: 'paladinSkills' },
+    },
+    spellcasting: { ability: 'cha', progression: 'half', prepared: 'list' },
+    subclassLevel: 3,
+    levels: halfCaster('paladin'),
+  }),
+  A.cls('ranger', {
+    hitDie: 10,
+    primary: ['dex', 'wis'],
+    saves: ['str', 'dex'],
+    proficiencies: {
+      armor: ['light', 'medium', 'shield'],
+      weapons: ['simple', 'martial'],
+      skills: { choose: 3, from: 'rangerSkills' },
+    },
+    spellcasting: { ability: 'wis', progression: 'half', prepared: 'list' },
+    subclassLevel: 3,
+    levels: halfCaster('ranger'),
   }),
 ];
 
 export const subclasses: SubclassDef[] = [
+  A.subclass('oathOfDevotion', { classId: 'paladin', levels: [{ level: 3, grants: [{ feature: 'sacredWeapon' }] }] }),
+  A.subclass('hunter', { classId: 'ranger', levels: [{ level: 3, grants: [{ feature: 'colossusSlayer' }] }] }),
   A.subclass('lifeDomain', {
     classId: 'cleric',
     levels: [
@@ -174,6 +266,21 @@ export const species: SpeciesDef[] = [
     size: ['medium', 'small'],
     speed: { ft: 30 },
     traits: ['resourceful', 'skillful', 'versatile'],
+  }),
+  A.species('elf', {
+    size: ['medium'],
+    speed: { ft: 30 },
+    traits: ['darkvision', 'feyAncestry', 'keenSenses', 'trance'],
+  }),
+  A.species('dwarf', {
+    size: ['medium'],
+    speed: { ft: 30 },
+    traits: ['darkvisionSuperior', 'dwarvenResilience', 'dwarvenToughness', 'stonecunning'],
+  }),
+  A.species('halfling', {
+    size: ['small'],
+    speed: { ft: 30 },
+    traits: ['brave', 'halflingNimbleness', 'luck', 'naturallyStealthy'],
   }),
   A.species('tiefling', {
     size: ['medium', 'small'],
@@ -227,10 +334,34 @@ export const lists: WithProvenance<ListDef>[] = [
   A.list('clericSkills', ['history', 'insight', 'medicine', 'persuasion', 'religion']),
   A.list('wizardSkills', ['arcana', 'history', 'insight', 'investigation', 'medicine', 'nature', 'religion']),
   A.list('scholarSkills', ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion']),
-  A.list('fightingStyles', ['defense']),
+  A.list('fightingStyles', ['defense', 'archery', 'twoWeaponFighting']),
+  A.list('rangerStyles', ['archery', 'twoWeaponFighting', 'defense']),
+  A.list('levelFourFeats', ['asi', 'tough', 'alert']),
+  A.list('paladinSkills', ['athletics', 'insight', 'intimidation', 'medicine', 'persuasion', 'religion']),
+  A.list('rangerSkills', [
+    'perception',
+    'survival',
+    'animalHandling',
+    'athletics',
+    'insight',
+    'investigation',
+    'nature',
+    'stealth',
+  ]),
+  A.list('rangerSpells', ['cureWounds', 'entangle', 'fogCloud', 'goodberry', 'hailOfThorns']),
+  A.list('paladinSpells', ['cureWounds', 'bless', 'shieldOfFaith', 'searingSmite']),
   A.list('divineOrders', ['divineOrderProtector', 'divineOrderThaumaturge']),
   A.list('clericCantrips', ['sacredFlame']),
-  A.list('clericSpells', ['bless', 'cureWounds', 'guidingBolt', 'healingWord', 'holdPerson', 'spiritualWeapon']),
+  A.list('clericSpells', [
+    'bless',
+    'cureWounds',
+    'guidingBolt',
+    'healingWord',
+    'holdPerson',
+    'spiritualWeapon',
+    'spiritGuardians',
+    'shieldOfFaith',
+  ]),
   A.list('wizardCantrips', ['fireBolt', 'rayOfFrost']),
   A.list('wizardSpells', [
     'burningHands',
@@ -240,6 +371,12 @@ export const lists: WithProvenance<ListDef>[] = [
     'holdPerson',
     'mistyStep',
     'scorchingRay',
+    'shatter',
+    'web',
+    'fireball',
+    'lightningBolt',
+    'haste',
+    'counterspell',
   ]),
   A.list('criminalKit', ['dagger', 'dagger', 'thievesTools']),
   A.list('sageKit', ['quarterstaff', 'spellbook']),

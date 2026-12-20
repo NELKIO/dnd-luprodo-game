@@ -19,6 +19,7 @@ import {
   POINT_BUY_BUDGET,
   PORTRAIT_IDS,
   PRESET_BATTLE_ARCHETYPES,
+  parseRichText,
   pointBuySpent,
   SKIN_TONES,
   STANDARD_ARRAY,
@@ -28,14 +29,16 @@ import {
   validateCharacterDraft,
 } from '@luprodo/game';
 import type { Ability, Skill } from '@luprodo/rules';
-import { Glyph, type Translate } from '@luprodo/ui';
+import { ArtIcon, Glyph, type GlyphName, type Translate } from '@luprodo/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
 import type { Lang } from '../url';
 import { CharacterPreviewCanvas } from './CharacterPreviewCanvas';
 import {
   archetypeDraft,
+  asiTargets,
   bonusMode,
+  canBoost,
   canStepAbility,
   catalogOf,
   EQUIP_SLOTS,
@@ -47,12 +50,16 @@ import {
   MAX_POTIONS,
   newDraft,
   potionCount,
+  previewAppearance,
   setAbilityMethod,
+  setAsi,
   setBackground,
   setBonus,
   setBonusMode,
   setClass,
   setEquipment,
+  setFeat,
+  setFightingStyle,
   setLevel,
   setPotions,
   setSpecies,
@@ -82,7 +89,7 @@ const TAB_GLYPH = {
 export function tabOfField(field: string): CreatorTab | 'header' {
   const root = field.split('.')[0] ?? field;
   if (root === 'speciesId' || root === 'backgroundId' || root === 'backgroundBonuses') return 'origin';
-  if (root === 'classId' || root === 'level' || root === 'subclassId') return 'class';
+  if (['classId', 'level', 'subclassId', 'fightingStyleId', 'featId', 'asiBonuses'].includes(root)) return 'class';
   if (root === 'baseAbilities' || root === 'abilityMethod') return 'abilities';
   if (root === 'skills' || root === 'weaponMasteries' || root === 'cantrips' || root === 'spells') return 'skills';
   if (root === 'equipment' || root === 'consumables') return 'equipment';
@@ -94,7 +101,7 @@ export function tabOfField(field: string): CreatorTab | 'header' {
 export function errorText(t: Translate, e: ValidationError, prefix = 'ui.creator'): string {
   const root = e.field.split('.').at(-1) === e.field ? e.field : (e.field.split('.')[0] ?? e.field);
   const fieldKey = `${prefix}.field.${root}`;
-  const codeKey = `${prefix}.err.${e.code}`;
+  const codeKey = `${prefix}.err.${root === 'asiBonuses' && e.code === 'invalidDistribution' ? 'asiDistribution' : e.code}`;
   const field = t.has(fieldKey) ? t(fieldKey) : e.field;
   const msg = t.has(codeKey) ? t(codeKey, e.params ?? {}) : e.code;
   return `${field}: ${msg}`;
@@ -102,6 +109,13 @@ export function errorText(t: Translate, e: ValidationError, prefix = 'ui.creator
 
 const speedM = (s: { m: number } | { ft: number } | undefined) =>
   !s ? 0 : 'm' in s ? s.m : Math.round(s.ft * 0.3 * 10) / 10;
+
+const plainRich = (t: Translate, raw: string | undefined): string => {
+  if (!raw) return '';
+  return parseRichText(t(raw), appContent())
+    .map((n) => (n.t === 'text' || n.t === 'link' ? t(n.text) : ''))
+    .join('');
+};
 
 export interface CharacterCreatorProps {
   lang: Lang;
@@ -117,6 +131,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const t = appT(lang);
   const [roster, setRoster] = useState<CharacterDraft[]>(() => listCustomCharacters(undefined, content));
   const [draft, setDraft] = useState<CharacterDraft>(() => roster[0] ?? newDraft(content, t('ui.creator.defaultName')));
+  const [portraitLocked, setPortraitLocked] = useState(() => Boolean(roster[0]));
   const [tab, setTab] = useState<CreatorTab>('origin');
   const [toast, setToast] = useState<Toast | null>(null);
   const [armDelete, setArmDelete] = useState(false);
@@ -158,8 +173,10 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const errorTabs = useMemo(() => new Set(validation.errors.map((e) => tabOfField(e.field))), [validation]);
 
   const update = useCallback((fn: (d: CharacterDraft) => CharacterDraft) => setDraft((d) => fn(d)), []);
-  const setAppearance = (patch: Partial<CharacterAppearance>) =>
+  const setAppearance = (patch: Partial<CharacterAppearance>) => {
+    if ('portraitId' in patch) setPortraitLocked(true);
     update((d) => ({ ...d, appearance: { ...d.appearance, ...patch } }));
+  };
 
   const refreshRoster = () => {
     const list = listCustomCharacters(undefined, content);
@@ -193,6 +210,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     setArmDelete(false);
     deleteCustomCharacter(draft.id);
     const list = refreshRoster();
+    setPortraitLocked(Boolean(list[0]));
     setDraft(list[0] ?? newDraft(content, t('ui.creator.defaultName')));
     say(t('ui.creator.toast.deleted', { name: savedCopy.name }));
   };
@@ -217,6 +235,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     if (!file) return;
     try {
       const d = importCharacterJson(await file.text(), content);
+      setPortraitLocked(true);
       setDraft(d);
       say(t('ui.creator.toast.imported', { name: d.name }));
     } catch {
@@ -227,19 +246,23 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const applyArchetype = (id: BattleArchetypeId) => {
     const name = savedCopy ? draft.name : t(`ui.archetype.${id}`);
     const d = archetypeDraft(id, content, name);
+    setPortraitLocked(false);
     setDraft({ ...d, id: draft.id });
   };
 
   const toBattle = () => {
-    if (validation.ok && dirty) save();
+    if (dirty && !save()) return;
     onBattle();
   };
 
   const cls = content.classes[draft.classId];
+  const sp = content.species[draft.speciesId];
+  const step = CREATOR_TABS.indexOf(tab);
+  const appearance = useMemo(() => previewAppearance(draft, content), [draft, content]);
   const subtitle = [
     cls ? t(cls.name) : draft.classId,
     t('ui.creator.levelShort', { level: draft.level }),
-    content.species[draft.speciesId] ? t(content.species[draft.speciesId]?.name) : '',
+    sp ? t(sp.name) : '',
   ]
     .filter(Boolean)
     .join(' · ');
@@ -250,9 +273,6 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
         <div className="cc-head__nav">
           <button type="button" className="cc-btn cc-btn--ghost" onClick={onBack} data-creator-back>
             <span aria-hidden>←</span> {t('ui.creator.toMenu')}
-          </button>
-          <button type="button" className="cc-btn cc-btn--ghost" onClick={toBattle} data-creator-to-lobby>
-            <Glyph name="sword" /> {t('ui.creator.toLobby')}
           </button>
         </div>
         <div className="cc-head__title">
@@ -277,7 +297,10 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             value={savedCopy ? draft.id : ''}
             onChange={(e) => {
               const d = roster.find((r) => r.id === e.target.value);
-              if (d) setDraft(d);
+              if (d) {
+                setPortraitLocked(true);
+                setDraft(d);
+              }
             }}
             data-creator-roster
           >
@@ -293,7 +316,10 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
           <button
             type="button"
             className="cc-btn"
-            onClick={() => setDraft(newDraft(content, t('ui.creator.defaultName'), draft.classId))}
+            onClick={() => {
+              setPortraitLocked(false);
+              setDraft(newDraft(content, t('ui.creator.defaultName'), draft.classId));
+            }}
             data-creator-new
           >
             + {t('ui.creator.new')}
@@ -309,31 +335,36 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
           >
             {t('ui.creator.save')}
           </button>
-          <button
-            type="button"
-            className={`cc-btn ${armDelete ? 'cc-btn--danger' : ''}`}
-            disabled={!savedCopy}
-            onClick={remove}
-            data-creator-delete
-          >
-            {armDelete ? t('ui.creator.deleteConfirm') : t('ui.creator.delete')}
-          </button>
-          <button type="button" className="cc-btn" onClick={exportJson} data-creator-export>
-            {t('ui.creator.export')}
-          </button>
-          <button type="button" className="cc-btn" onClick={() => fileRef.current?.click()} data-creator-import>
-            {t('ui.creator.import')}
-          </button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              void importFile(e.target.files?.[0]);
-              e.target.value = '';
-            }}
-          />
+          <details className="cc-tools">
+            <summary aria-label={t('ui.creator.roster')}>•••</summary>
+            <div>
+              <button
+                type="button"
+                className={`cc-btn ${armDelete ? 'cc-btn--danger' : ''}`}
+                disabled={!savedCopy}
+                onClick={remove}
+                data-creator-delete
+              >
+                {armDelete ? t('ui.creator.deleteConfirm') : t('ui.creator.delete')}
+              </button>
+              <button type="button" className="cc-btn" onClick={exportJson} data-creator-export>
+                {t('ui.creator.export')}
+              </button>
+              <button type="button" className="cc-btn" onClick={() => fileRef.current?.click()} data-creator-import>
+                {t('ui.creator.import')}
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                hidden
+                onChange={(e) => {
+                  void importFile(e.target.files?.[0]);
+                  e.target.value = '';
+                }}
+              />
+            </div>
+          </details>
           {onLang ? (
             <fieldset className="cc-seg cc-seg--mini" aria-label={t('ui.hub.lang')}>
               {(['ru', 'en'] as const).map((l) => (
@@ -356,65 +387,101 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
         ) : null}
       </header>
 
+      <div className="cc-tabs" role="tablist" aria-label={t('ui.creator.editor')}>
+        {CREATOR_TABS.map((id, index) => (
+          <button
+            type="button"
+            role="tab"
+            key={id}
+            id={`cc-tab-${id}`}
+            aria-selected={tab === id}
+            aria-controls="cc-tabpanel"
+            className="cc-tab"
+            onClick={() => setTab(id)}
+            data-creator-tab={id}
+            data-has-error={errorTabs.has(id) ? '1' : '0'}
+          >
+            <b>{index + 1}</b>
+            <Glyph name={TAB_GLYPH[id]} />
+            <span>{t(`ui.creator.tab.${id}`)}</span>
+          </button>
+        ))}
+      </div>
       <div className="cc-body">
         <section className="cc-panel cc-editor" aria-label={t('ui.creator.editor')}>
-          <div className="cc-tabs" role="tablist" aria-label={t('ui.creator.editor')}>
-            {CREATOR_TABS.map((id) => (
-              <button
-                type="button"
-                role="tab"
-                key={id}
-                id={`cc-tab-${id}`}
-                aria-selected={tab === id}
-                aria-controls="cc-tabpanel"
-                className="cc-tab"
-                onClick={() => setTab(id)}
-                data-creator-tab={id}
-                data-has-error={errorTabs.has(id) ? '1' : '0'}
-              >
-                <Glyph name={TAB_GLYPH[id]} />
-                <span>{t(`ui.creator.tab.${id}`)}</span>
-              </button>
-            ))}
-          </div>
-          <div className="cc-tabpanel" id="cc-tabpanel" role="tabpanel" aria-labelledby={`cc-tab-${tab}`}>
-            {tab === 'origin' ? <OriginTab t={t} draft={draft} update={update} /> : null}
-            {tab === 'class' ? <ClassTab t={t} draft={draft} update={update} /> : null}
+          <div key={tab} className="cc-tabpanel" id="cc-tabpanel" role="tabpanel" aria-labelledby={`cc-tab-${tab}`}>
+            {tab === 'origin' ? <OriginTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} /> : null}
+            {tab === 'class' ? <ClassTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} /> : null}
             {tab === 'abilities' ? <AbilitiesTab t={t} draft={draft} update={update} preview={preview} /> : null}
             {tab === 'skills' ? <SkillsTab t={t} draft={draft} update={update} preview={preview} /> : null}
             {tab === 'equipment' ? <EquipmentTab t={t} draft={draft} update={update} /> : null}
             {tab === 'appearance' ? <AppearanceTab t={t} a={draft.appearance} set={setAppearance} /> : null}
           </div>
+          <footer className="cc-walk">
+            <button
+              className="cc-btn"
+              type="button"
+              disabled={step === 0}
+              onClick={() => setTab(CREATOR_TABS[step - 1] ?? tab)}
+            >
+              ← {t('ui.creator.prev')}
+            </button>
+            <span>
+              {step + 1} / {CREATOR_TABS.length}
+            </span>
+            {step + 1 < CREATOR_TABS.length ? (
+              <button
+                className="cc-btn cc-btn--gold"
+                type="button"
+                onClick={() => setTab(CREATOR_TABS[step + 1] ?? tab)}
+              >
+                {t('ui.creator.next')} →
+              </button>
+            ) : (
+              <button className="cc-btn cc-btn--gold" type="button" disabled={!validation.ok} onClick={save}>
+                {t('ui.creator.save')}
+              </button>
+            )}
+          </footer>
         </section>
 
         <section className="cc-center" aria-label={t('ui.creator.preview.title')}>
           <CharacterPreviewCanvas
-            appearance={draft.appearance}
+            appearance={appearance}
             equipment={draft.equipment}
             name={checked.name}
             subtitle={subtitle}
             t={t}
           />
           <div className="cc-quick">
-            <span className="cc-label">{t('ui.creator.archetypes')}</span>
-            <div className="cc-quick__pills">
-              {PRESET_BATTLE_ARCHETYPES.map((p) => (
-                <button
-                  type="button"
-                  key={p.id}
-                  className="cc-pill"
-                  onClick={() => applyArchetype(p.id)}
-                  data-creator-archetype={p.id}
-                >
-                  {t(`ui.archetype.${p.id}`)}
-                  <small>
-                    {t(content.classes[p.classId]?.name ?? p.classId)} {p.level}
-                  </small>
-                </button>
-              ))}
-            </div>
-            <button type="button" className="cc-cta" onClick={toBattle} data-creator-battle>
-              <Glyph name="sword" /> {t('ui.creator.toBattle')}
+            <details>
+              <summary>{t('ui.creator.archetypes')}</summary>
+              <div className="cc-quick__pills">
+                {PRESET_BATTLE_ARCHETYPES.map((p) => (
+                  <button
+                    type="button"
+                    key={p.id}
+                    className="cc-pill"
+                    onClick={() => applyArchetype(p.id)}
+                    data-creator-archetype={p.id}
+                  >
+                    {t(`ui.archetype.${p.id}`)}
+                    <small>
+                      {t(content.classes[p.classId]?.name ?? p.classId)} {p.level}
+                    </small>
+                  </button>
+                ))}
+              </div>
+            </details>
+            <button
+              type="button"
+              className="cc-cta"
+              disabled={!validation.ok}
+              onClick={toBattle}
+              data-creator-battle
+              data-creator-to-lobby
+            >
+              <Glyph name="sword" /> {dirty ? t('ui.creator.saveBattle') : t('ui.creator.toBattle')}
             </button>
           </div>
         </section>
@@ -473,28 +540,53 @@ function Card(props: {
 
 const abbr = (t: Translate, a: Ability) => t(`ui.creator.ab.${a}`);
 
-function OriginTab({ t, draft, update }: TabProps) {
+function OriginTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?: boolean }) {
   const content = appContent();
   const cat = catalogOf(content);
   const bg = content.backgrounds[draft.backgroundId];
+  const activeSpecies = content.species[draft.speciesId];
   const mode = bonusMode(draft);
   return (
     <>
       <Section title={t('ui.creator.species')}>
-        <div className="cc-grid cc-grid--3">
-          {cat.species.map((s) => (
-            <Card
-              key={s.id}
-              selected={draft.speciesId === s.id}
-              onClick={() => update((d) => setSpecies(d, s.id))}
-              title={t(s.name)}
-              meta={`${t('ui.creator.speed')} ${speedM(s.speed)} ${t('ui.creator.m')}`}
-              data={{ 'data-creator-species': s.id }}
-            >
-              {s.traits.map((f) => (content.features[f] ? t(content.features[f]?.name) : f)).join(' · ')}
-            </Card>
-          ))}
+        <div className="cc-grid cc-grid--3 cc-species-grid">
+          {cat.species.map((s) => {
+            const traitSummary = s.traits
+              .map((f) => {
+                const feat = content.features[f];
+                if (!feat) return f;
+                const name = t(feat.name);
+                const desc = plainRich(t, feat.description);
+                return desc ? `${name}: ${desc}` : name;
+              })
+              .join('\n');
+            return (
+              <Card
+                key={s.id}
+                selected={draft.speciesId === s.id}
+                onClick={() => update((d) => setSpecies(d, s.id, { keepPortrait }))}
+                title={t(s.name)}
+                meta={`${t('ui.creator.speed')} ${speedM(s.speed)} ${t('ui.creator.m')}`}
+                data={{ 'data-creator-species': s.id, title: traitSummary }}
+              >
+                {s.traits.map((f) => (content.features[f] ? t(content.features[f]?.name) : f)).join(' · ')}
+              </Card>
+            );
+          })}
         </div>
+        {activeSpecies ? (
+          <ul className="cc-species-traits" data-creator-species-traits={activeSpecies.id}>
+            {activeSpecies.traits.map((f) => {
+              const feat = content.features[f];
+              if (!feat) return null;
+              return (
+                <li key={f}>
+                  <strong>{t(feat.name)}:</strong> {plainRich(t, feat.description)}
+                </li>
+              );
+            })}
+          </ul>
+        ) : null}
       </Section>
       <Section title={t('ui.creator.background')}>
         <div className="cc-grid cc-grid--2">
@@ -568,11 +660,12 @@ function OriginTab({ t, draft, update }: TabProps) {
   );
 }
 
-function ClassTab({ t, draft, update }: TabProps) {
+function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?: boolean }) {
   const content = appContent();
   const cat = catalogOf(content);
   const cls = content.classes[draft.classId];
   const subs = cat.subclassesByClass[draft.classId] ?? [];
+  const opts = levelOptions(content, draft);
   return (
     <>
       <Section title={t('ui.creator.class')}>
@@ -581,7 +674,7 @@ function ClassTab({ t, draft, update }: TabProps) {
             <Card
               key={c.id}
               selected={draft.classId === c.id}
-              onClick={() => update((d) => setClass(content, d, c.id))}
+              onClick={() => update((d) => setClass(content, d, c.id, { keepPortrait }))}
               title={t(c.name)}
               meta={
                 <>
@@ -629,6 +722,9 @@ function ClassTab({ t, draft, update }: TabProps) {
           </span>
         </div>
       </Section>
+      {opts?.fightingStyles.length ? (
+        <TrainingChoices t={t} draft={draft} update={update} kind="fightingStyle" options={opts.fightingStyles} />
+      ) : null}
       {cls ? (
         <Section title={t('ui.creator.subclass')}>
           {draft.level >= cls.subclassLevel ? (
@@ -650,11 +746,139 @@ function ClassTab({ t, draft, update }: TabProps) {
           )}
         </Section>
       ) : null}
+      {draft.level >= 4 && opts?.feats.length ? (
+        <TrainingChoices t={t} draft={draft} update={update} kind="feat" options={opts.feats} />
+      ) : null}
     </>
   );
 }
 
+const TRAINING_GLYPHS: Record<string, GlyphName> = {
+  defense: 'shield',
+  archery: 'bow',
+  twoWeaponFighting: 'daggers',
+  asi: 'd20',
+  tough: 'heartPlus',
+  alert: 'eye',
+  warCaster: 'concentration',
+  greatWeaponMaster: 'sword',
+  sharpshooter: 'crosshair',
+};
+
+function TrainingChoices({
+  t,
+  draft,
+  update,
+  kind,
+  options,
+}: TabProps & { kind: 'fightingStyle' | 'feat'; options: string[] }) {
+  const content = appContent();
+  const feat = kind === 'feat';
+  const selected = feat ? draft.featId : (draft.fightingStyleId ?? options[0]);
+  const choose = feat ? setFeat : setFightingStyle;
+  return (
+    <Section title={t(`ui.creator.${kind}`)}>
+      <div className="cc-grid cc-grid--2 cc-training">
+        {options.map((id) => {
+          const feature = content.features[id];
+          if (!feature) return null;
+          const description = plainRich(t, feature.description);
+          const styleKey = `ui.creator.style.${id}`;
+          const granted = content.backgrounds[draft.backgroundId]?.originFeat === id;
+          return (
+            <button
+              type="button"
+              className="cc-card"
+              key={id}
+              title={description}
+              data-creator-feat={feat ? id : undefined}
+              data-creator-fighting-style={feat ? undefined : id}
+              aria-pressed={selected === id}
+              onClick={() => update((d) => choose(content, d, id))}
+            >
+              <span className="cc-card__title">
+                <Glyph name={TRAINING_GLYPHS[id] ?? 'book'} />
+                {t(!feat && t.has(styleKey) ? styleKey : feature.name)}
+              </span>
+              <span className="cc-card__body">{description}</span>
+              {granted && <span className="cc-card__meta">{t('ui.creator.alreadyGranted')}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {feat && selected === 'asi' && <AsiControls t={t} draft={draft} update={update} />}
+    </Section>
+  );
+}
+
+function AsiControls({ t, draft, update }: TabProps) {
+  const content = appContent();
+  const targets = asiTargets(content, draft);
+  const [first, second] = targets;
+  if (!first) return null;
+  const extra =
+    second ??
+    [...(content.classes[draft.classId]?.primary ?? []), 'con' as const, ...ABILITY_KEYS].find(
+      (a) => a !== first && canBoost(draft, a, 1),
+    );
+  const amount = second ? 1 : 2;
+  return (
+    <div className="cc-asi">
+      <div className="cc-sec__head">
+        <strong>{t('ui.creator.field.asiBonuses')}</strong>
+        <fieldset className="cc-seg" aria-label={t('ui.creator.field.asiBonuses')}>
+          <button
+            type="button"
+            aria-pressed={!second}
+            disabled={!canBoost(draft, first, 2)}
+            data-creator-asi-mode="2"
+            onClick={() => update((d) => setAsi(d, first))}
+          >
+            +2
+          </button>
+          <button
+            type="button"
+            aria-pressed={!!second}
+            disabled={!extra}
+            data-creator-asi-mode="1-1"
+            onClick={() => update((d) => setAsi(d, first, extra))}
+          >
+            +1 / +1
+          </button>
+        </fieldset>
+      </div>
+      {targets.map((target, i) => {
+        const before = draft.baseAbilities[target] + (draft.backgroundBonuses[target] ?? 0);
+        return (
+          <label key={i === 0 ? 'primary' : 'secondary'} className="cc-asi__row">
+            +{amount}
+            <select
+              data-creator-asi={i}
+              value={target}
+              aria-label={t('ui.creator.asiTarget', { n: i + 1 })}
+              onChange={(e) => {
+                const ability = e.target.value as Ability;
+                update((d) => (i === 0 ? setAsi(d, ability, second) : setAsi(d, first, ability)));
+              }}
+            >
+              {ABILITY_KEYS.map((a) => (
+                <option key={a} value={a} disabled={a === targets[1 - i] || !canBoost(draft, a, amount)}>
+                  {t(`rules.ability.${a}`)}
+                </option>
+              ))}
+            </select>
+            <span>
+              {before} → <b>{before + amount}</b>
+            </span>
+          </label>
+        );
+      })}
+    </div>
+  );
+}
+
 function AbilitiesTab({ t, draft, update, preview }: TabProps & { preview: Preview }) {
+  const asi = asiTargets(appContent(), draft);
   const pb = pointBuySpent(draft.baseAbilities);
   const pointBuy = draft.abilityMethod === 'pointBuy';
   return (
@@ -701,7 +925,7 @@ function AbilitiesTab({ t, draft, update, preview }: TabProps & { preview: Previ
         </div>
         {ABILITY_KEYS.map((a) => {
           const base = draft.baseAbilities[a];
-          const bonus = draft.backgroundBonuses[a] ?? 0;
+          const bonus = (draft.backgroundBonuses[a] ?? 0) + (asi.includes(a) ? 2 / asi.length : 0);
           const final = preview?.abilities[a] ?? base + bonus;
           const mod = preview?.mods[a] ?? Math.floor((final - 10) / 2);
           return (
@@ -880,6 +1104,11 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
                   title={spellName(t, id)}
                   meta={
                     <>
+                      <ArtIcon
+                        icon={content.actions[id]?.icon ?? content.reactions[id]?.icon}
+                        kind={id}
+                        label={spellName(t, id)}
+                      />
                       <span className="cc-tag cc-tag--violet">{t('ui.creator.circle', { n: circle })}</span>
                       {content.reactions[id] ? <span className="cc-tag">{t('ui.creator.reaction')}</span> : null}
                     </>
@@ -1130,7 +1359,10 @@ function StatSheet({
   };
   return (
     <aside className="cc-panel cc-sheet" aria-label={t('ui.creator.sheet')} data-creator-sheet>
-      <h2 className="cc-sheet__title">{t('ui.creator.sheet')}</h2>
+      <h2 className="cc-sheet__title">
+        <img alt="" src={portraitUrl(draft.appearance.portraitId)} />
+        {t('ui.creator.sheet')}
+      </h2>
       {preview ? (
         <>
           <div className="cc-stats">

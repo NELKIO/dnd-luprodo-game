@@ -13,6 +13,7 @@ import {
   importCharacterJson,
   isCharacterAppearance,
   listCustomCharacters,
+  PORTRAIT_IDS,
   PRESET_BATTLE_ARCHETYPES,
   pointBuySpent,
   sanitizeAppearance,
@@ -75,13 +76,21 @@ describe('Character creator', () => {
     expect(catalog.levelsByClass.wizard?.[1]?.spells).toContain('shield');
     expect(catalog.levelsByClass.wizard?.[1]?.spells).not.toContain('mistyStep');
     expect(catalog.levelsByClass.wizard?.[3]?.spells).toContain('mistyStep');
-    expect(PRESET_BATTLE_ARCHETYPES).toHaveLength(6);
+    expect(PRESET_BATTLE_ARCHETYPES).toHaveLength(8);
     for (const preset of PRESET_BATTLE_ARCHETYPES) {
       const hero = createArchetypeDraft(preset.id, bundle);
       expect(validateCharacterDraft(hero, bundle).errors).toEqual([]);
       expect(hero.equipment.mainHand).toBe(preset.mainHand);
+      expect(PORTRAIT_IDS).toContain(hero.appearance.portraitId);
+      expect(hero.appearance.portraitId).toBe(preset.portraitId);
       expect(bundle.creatures[hero.id]).toBeUndefined();
     }
+    const firstSeven = PRESET_BATTLE_ARCHETYPES.slice(0, 7).map((p) => p.portraitId);
+    expect(new Set(firstSeven).size).toBe(7);
+    const lv3 = PRESET_BATTLE_ARCHETYPES.filter((p) => p.level === 3).map((p) => p.portraitId);
+    const lv5 = PRESET_BATTLE_ARCHETYPES.filter((p) => p.level === 5).map((p) => p.portraitId);
+    expect(new Set(lv3).size).toBe(lv3.length);
+    expect(new Set(lv5).size).toBe(lv5.length);
   });
   it.each(Object.keys(bundle.classes))('builds playable %s levels 1–5 with rules-equivalent preview', (id) => {
     const cls = bundle.classes[id];
@@ -93,7 +102,13 @@ describe('Character creator', () => {
       const p = computeCharacterPreview(d, bundle);
       expect(p.proficiencyBonus).toBe(level === 5 ? 3 : 2);
       expect(p.maxHp).toBe(cls.hitDie + level * p.mods.con + (level - 1) * (cls.hitDie / 2 + 1));
-      expect(p.spellSlots).toEqual(cls.spellcasting ? [[2], [3], [4, 2], [4, 3], [4, 3, 2]][level - 1] : []);
+      expect(p.spellSlots).toEqual(
+        cls.spellcasting?.progression === 'half'
+          ? [[2], [2], [3], [3], [4, 2]][level - 1]
+          : cls.spellcasting
+            ? [[2], [3], [4, 2], [4, 3], [4, 3, 2]][level - 1]
+            : [],
+      );
       if (cls.spellcasting) {
         expect(t.resources?.spellSlot?.byLevelMax).toEqual(p.spellSlots);
         expect(p.spellDc).toBe(8 + (p.spellAttack ?? 0));
@@ -108,6 +123,32 @@ describe('Character creator', () => {
       if (id === 'cleric') expect(t.resources?.channelDivinity?.max).toBe(level >= 2 ? 2 : undefined);
       if (id === 'rogue' && level >= 2) expect(p.actions).toContain('cunningDash');
       expect(t.resources?.heroicInspiration?.max).toBe(1);
+    }
+  });
+  it.each(['paladin', 'ranger'])('builds level 4–5 %s with chosen ASI, style and class grants', (classId) => {
+    const holy = classId === 'paladin';
+    const primary = holy ? 'str' : 'dex';
+    const secondary = holy ? 'cha' : 'wis';
+    for (const level of [4, 5]) {
+      const base = createDefaultDraft(classId, bundle, { level });
+      const fightingStyleId = holy ? 'archery' : 'twoWeaponFighting';
+      const asiBonuses = level === 4 ? { [primary]: 1, [secondary]: 1 } : { [primary]: 2 };
+      const d = { ...base, featId: 'asi', asiBonuses, fightingStyleId };
+      expect(validateCharacterDraft(d, bundle).errors).toEqual([]);
+      const t = buildCreatureTemplate(d, bundle);
+      expect(t.classes).toEqual([{ classId, level, subclassId: holy ? 'oathOfDevotion' : 'hunter' }]);
+      expect(t.features).toEqual(expect.arrayContaining(['asi', fightingStyleId]));
+      expect(t.features).not.toContain(holy ? 'defense' : 'archery');
+      expect(t.features?.includes('extraAttack')).toBe(level === 5);
+      expect(t.actions).toContain(holy ? 'divineSmite' : 'huntersMark');
+      if (holy) expect(t.resources?.layOnHands).toMatchObject({ max: level * 5, current: level * 5 });
+      const tough = buildCreatureTemplate({ ...base, featId: 'tough' }, bundle);
+      expect(tough.hp.max).toBe(t.hp.max + level * 2);
+      for (const a of [primary, secondary] as const)
+        expect(t.abilities[a]).toBe(tough.abilities[a] + (asiBonuses[a] ?? 0));
+      expect(validateCharacterDraft({ ...d, featId: 'tough' }, bundle).ok).toBe(false);
+      expect(validateCharacterDraft({ ...d, asiBonuses: { dex: 3 } }, bundle).ok).toBe(false);
+      expect(validateCharacterDraft({ ...d, fightingStyleId: 'alert' }, bundle).ok).toBe(false);
     }
   });
   it('spawns a custom hero into real rules combat', () => {

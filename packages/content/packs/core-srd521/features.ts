@@ -7,6 +7,63 @@ import type { WithProvenance } from '../../src/pack';
 import { A } from './shared';
 
 export const features: FeatureDef[] = [
+  A.feature('extraAttack', { origin: 'class', modifiers: [{ m: 'resourceMax', res: 'attack', add: 1 }] }),
+  A.feature('uncannyDodge', { origin: 'class', grants: { reactions: ['uncannyDodge'] } }),
+  A.feature('layOnHands', {
+    origin: 'class',
+    grants: {
+      actions: ['layOnHands'],
+      resources: [{ res: 'layOnHands', max: { mul: [{ level: { class: 'paladin' } }, 5] } }],
+    },
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: { p: 'attack', kind: 'melee', via: 'weapon' },
+        do: [
+          {
+            e: 'applyStatus',
+            to: 'target',
+            status: 'smiteOpening',
+            duration: { until: 'endOfTurn', whose: 'self', which: 'current' },
+          },
+        ],
+      },
+    ],
+  }),
+  A.feature('paladinsSmite', { origin: 'class', grants: { actions: ['divineSmite'] } }),
+  A.feature('sacredWeapon', {
+    origin: 'subclass',
+    grants: { actions: ['sacredWeapon'], resources: [{ res: 'channelDivinity', max: 2 }] },
+  }),
+  A.feature('favoredEnemy', {
+    origin: 'class',
+    grants: { actions: ['huntersMark'] },
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: { attack: 'weapon' },
+        type: 'force',
+        value: { dice: '1d6' },
+        when: { p: 'hasStatus', who: 'target', status: 'huntersMark', from: 'self' },
+      },
+    ],
+  }),
+  A.feature('colossusSlayer', { origin: 'subclass' }),
+  A.feature('asi', { origin: 'feat' }),
+  A.feature('tough', { origin: 'feat', modifiers: [{ m: 'hpMax', add: { mul: [{ level: 'character' }, 2] } }] }),
+  A.feature('archery', {
+    origin: 'feat',
+    modifiers: [
+      {
+        m: 'rollBonus',
+        on: { roll: 'attack', side: 'by', attack: 'ranged' },
+        value: 2,
+        when: { p: 'attack', via: 'weapon' },
+      },
+    ],
+  }),
+  A.feature('twoWeaponFighting', { origin: 'feat' }),
   // ─── Воин ───
   A.feature('weaponMastery', { origin: 'class' }),
   A.feature('fightingStyle', { origin: 'class' }),
@@ -95,6 +152,26 @@ export const features: FeatureDef[] = [
   A.feature('skillful', { origin: 'species' }),
   A.feature('versatile', { origin: 'species' }),
   A.feature('darkvision', { origin: 'species', modifiers: [{ m: 'sense', sense: 'darkvision', range: { ft: 60 } }] }),
+  A.feature('darkvisionSuperior', {
+    origin: 'species',
+    modifiers: [{ m: 'sense', sense: 'darkvision', range: { ft: 120 } }],
+  }),
+  A.feature('feyAncestry', { origin: 'species' }),
+  A.feature('keenSenses', { origin: 'species', modifiers: [{ m: 'proficiency', in: ['perception'] }] }),
+  A.feature('trance', { origin: 'species' }),
+  A.feature('dwarvenResilience', {
+    origin: 'species',
+    modifiers: [{ m: 'resistance', types: ['poison'], level: 'resist' }],
+  }),
+  A.feature('dwarvenToughness', {
+    origin: 'species',
+    modifiers: [{ m: 'hpMax', add: { level: 'character' } }],
+  }),
+  A.feature('stonecunning', { origin: 'species' }),
+  A.feature('brave', { origin: 'species' }),
+  A.feature('halflingNimbleness', { origin: 'species' }),
+  A.feature('luck', { origin: 'species' }),
+  A.feature('naturallyStealthy', { origin: 'species' }),
   // Наследие Преисподней: сопротивление огню, Fire Bolt, с 3-го уровня персонажа — Hellish Rebuke раз в долгий отдых.
   A.feature('infernalLegacy', {
     origin: 'species',
@@ -149,6 +226,46 @@ export const features: FeatureDef[] = [
 ];
 
 export const reactions: ReactionDef[] = [
+  A.reaction('counterspell', {
+    icon: 'counterspell',
+    window: 'beforeAction',
+    scope: { observerWithin: { ft: 60 }, canSee: true },
+    if: {
+      all: [
+        { p: 'relation', a: 'self', b: 'source', is: 'enemy' },
+        { p: 'action', isSpell: true },
+      ],
+    },
+    cost: [
+      { res: 'reaction', amount: 1 },
+      { res: 'spellSlot', amount: 1, level: 3 },
+    ],
+    prompt: 'ask',
+    do: [
+      {
+        e: 'save',
+        who: 'source',
+        ability: 'con',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'modifyWindow', op: 'interrupt' }],
+      },
+    ],
+  }),
+  A.reaction('uncannyDodge', {
+    icon: 'dodge',
+    window: 'beforeDamage',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'relation', a: 'self', b: 'target', is: 'self' },
+        { p: 'attack' },
+        { p: 'canSee', who: 'self', target: 'attacker' },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'ask',
+    do: [{ e: 'modifyWindow', op: 'halveDamage' }],
+  }),
   A.reaction('opportunityAttack', {
     window: 'leftReach',
     scope: { observerWithin: { ft: 5 } },
@@ -216,6 +333,11 @@ export const reactions: ReactionDef[] = [
 ];
 
 export const resources: ResourceDef[] = [
+  A.resource('layOnHands', {
+    max: { mul: [{ level: { class: 'paladin' } }, 5] },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
   A.resource('spellSlot', { max: 0, recharge: 'longRest', levels: 9, ui: { panel: true } }),
   A.resource('secondWind', {
     max: { table: 'secondWindUses', by: { classLevel: 'fighter' } },
@@ -295,6 +417,15 @@ function slotTable(circle: number): WithProvenance<ScaleTable> {
 }
 
 export const scaleTables: WithProvenance<ScaleTable>[] = [
+  A.table('halfCasterSlots1', [
+    { at: 1, value: 2 },
+    { at: 3, value: 3 },
+    { at: 5, value: 4 },
+  ]),
+  A.table('halfCasterSlots2', [
+    { at: 1, value: 0 },
+    { at: 5, value: 2 },
+  ]),
   A.table('sneakAttackDice', [
     { at: 1, value: '1d6' },
     { at: 3, value: '2d6' },

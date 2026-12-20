@@ -92,6 +92,7 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
   });
   presentation.subscribe((p) => {
     if (p.phase === 'start') live.begin(p.events);
+    else if (p.phase === 'skipped' || p.phase === 'timeout') live.finish(p.events, p.presentedSeq);
   });
 
   // Ввод и VM ссылаются друг на друга и на сессию только из замыканий, вызываемых после сборки.
@@ -100,6 +101,8 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
     ctx: { content, map, adapter },
     send: (cmd) => session.send(cmd),
     hotbar: (id) => vm.hotbar(id),
+    live,
+    presentation,
   });
   const vm = createViewModels({
     state: () => state,

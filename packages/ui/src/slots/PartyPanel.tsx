@@ -15,6 +15,13 @@ import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 
+function formatCr(cr: number): string {
+  if (cr === 0.125) return '1/8';
+  if (cr === 0.25) return '1/4';
+  if (cr === 0.5) return '1/2';
+  return String(cr);
+}
+
 function linkedToPrev(party: PartyVM, i: number): boolean {
   const m = party.members[i];
   const prev = party.members[i - 1];
@@ -77,7 +84,12 @@ function PartyMember(props: { m: PortraitVM; linked: boolean; index: number }) {
         className="lp-member__frame lp-portrait-frame"
         aria-pressed={m.selected}
         aria-label={name}
-        onClick={(e) => session.input.select([m.id], { additive: e.shiftKey || e.ctrlKey || e.metaKey })}
+        onClick={(e) => {
+          const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+          session.input.select([m.id], { additive });
+          if (!additive && m.selected) session.input.focus?.(m.id);
+        }}
+        onDoubleClick={() => session.input.focus?.(m.id)}
         {...tip}
       >
         <PortraitImg portrait={m.portrait} name={name} />
@@ -106,7 +118,11 @@ function PartyMember(props: { m: PortraitVM; linked: boolean; index: number }) {
       <div className="lp-member__info">
         <div className="lp-member__name">
           <span className="lp-member__nametext">{name}</span>
-          <span className="lp-member__level">{t('ui.hud.level', { n: m.level })}</span>
+          <span className="lp-member__level">
+            {m.level === 0 && m.cr !== undefined
+              ? t('ui.hud.cr', { n: formatCr(m.cr) })
+              : t('ui.hud.level', { n: m.level })}
+          </span>
         </div>
         <HpBar current={m.hp.current} max={m.hp.max} temp={m.hp.temp} shown={m.hp.shown} bloodied={m.bloodied} />
         <div className="lp-member__marks">

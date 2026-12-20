@@ -25,6 +25,9 @@ function anchorOf(el: HTMLElement) {
   const r = el.getBoundingClientRect();
   const card = el.closest('.lp-tip')?.getBoundingClientRect();
   if (card) return { x: card.left, y: r.top, w: card.width, h: r.height };
+  // Тултипы портретов в полосе инициативы открываются строго под всей полосой и подписями имён.
+  const initBar = el.closest('.lp-initiative')?.getBoundingClientRect();
+  if (initBar) return { x: r.left, y: r.top, w: r.width, h: Math.max(r.height, initBar.bottom - r.top + 8) };
   return { x: r.left, y: r.top, w: r.width, h: r.height };
 }
 

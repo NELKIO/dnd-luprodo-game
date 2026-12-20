@@ -96,6 +96,11 @@ export function executeEffect(
       hook(draft, effect, ctx, content, out);
       return;
     }
+    case 'modifyWindow':
+      if (!ctx.window) throw needsPipeline(effect.e);
+      if (effect.op === 'interrupt') ctx.window.interrupted = true;
+      else ctx.window.halveDamage = true;
+      return;
     case 'adjustRoll': {
       const hook = ctx.hooks?.adjustRoll;
       if (!hook) throw needsPipeline(effect.e);

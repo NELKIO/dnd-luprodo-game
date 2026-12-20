@@ -53,7 +53,7 @@ const creatures: CreatureTemplate[] = [
     inventory: ['arrows'],
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
     modelKey: 'goblin-archer',
-    portrait: 'goblin-archer',
+    portrait: 'bandit',
   }),
   // Скелет-лучник (ПО 1/4): КД 13, 13 хитов (2d8 + 4), природа нежити, короткий лук + короткий меч.
   A.creature('skeletonArcher', {
@@ -73,7 +73,7 @@ const creatures: CreatureTemplate[] = [
     equipment: { mainHand: 'shortsword', ranged: 'shortbow' },
     inventory: ['arrows'],
     modelKey: 'skeleton-archer',
-    portrait: 'skeleton-archer',
+    portrait: 'skeleton',
   }),
   // Бандит-громила (ПО 1): КД 14 (кольчужная рубаха 13 + Лов +1), 32 хита (5d8 + 10), секира + толчок.
   A.creature('banditBruiser', {
@@ -97,7 +97,7 @@ const creatures: CreatureTemplate[] = [
     reactions: ['opportunityAttack'],
     equipment: { body: 'chainShirt', mainHand: 'greataxe' },
     modelKey: 'bandit-bruiser',
-    portrait: 'bandit-bruiser',
+    portrait: 'bandit',
   }),
   // Боевой маг (ПО 2): КД 12, 33 хита (6d8 + 6), огненный снаряд, волшебная стрела, огненные ладони, туманный шаг, Щит.
   A.creature('battleMage', {
@@ -127,7 +127,7 @@ const creatures: CreatureTemplate[] = [
     equipment: { mainHand: 'quarterstaff' },
     inventory: ['spellbook'],
     modelKey: 'battle-mage',
-    portrait: 'battle-mage',
+    portrait: 'horven-dol',
   }),
   // Ассасин (ПО 2, оригинальный стат-блок): КД 16 (клёпаная кожа), 39 хитов (6d8 + 12), отравленные клинки и лук.
   A.creature('assassin', {
@@ -163,13 +163,39 @@ const creatures: CreatureTemplate[] = [
     equipment: { body: 'studdedLeather', mainHand: 'shortsword', offHand: 'dagger', ranged: 'shortbow' },
     inventory: ['arrows'],
     modelKey: 'assassin',
-    portrait: 'assassin',
+    portrait: 'lissa-magpie',
   }),
 ];
 
 export const original: ContentPack = {
   id: 'original',
+  patches: {
+    lists: { levelFourFeats: { items: ['asi', 'tough', 'alert', 'warCaster', 'greatWeaponMaster', 'sharpshooter'] } },
+  },
   records: {
+    features: [
+      A.feature('warCaster', {
+        origin: 'feat',
+        modifiers: [{ m: 'rollMode', on: { roll: 'concentration' }, mode: 'advantage' }],
+      }),
+      A.feature('greatWeaponMaster', {
+        origin: 'feat',
+        modifiers: [
+          {
+            m: 'damageBonus',
+            on: { attack: 'melee' },
+            value: { pb: 'self' },
+            when: {
+              all: [
+                { p: 'attack', via: 'weapon' },
+                { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['heavy'], range: 'melee' } },
+              ],
+            },
+          },
+        ],
+      }),
+      A.feature('sharpshooter', { origin: 'feat' }),
+    ],
     actions,
     statuses: [
       A.status('notYetActed', {

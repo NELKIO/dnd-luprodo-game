@@ -3,7 +3,7 @@
  * атаки, выбор круга ячейки и три режима на будущее: «Спросить / Авто, если спасёт / Пропустить»
  * (`setReactionPolicy`). Решение уходит командой `reaction`.
  */
-import { useState } from 'react';
+import { type CSSProperties, useState } from 'react';
 import { reactionPromptVM } from '../adapters/reaction';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Btn } from '../components/Bits';
@@ -67,6 +67,20 @@ export function ReactionPrompt(_: SlotProps) {
           </div>
         </header>
         {vm.trigger ? <p className="lp-reaction__trigger">{t(vm.trigger)}</p> : null}
+        {vm.effect ? (
+          <div
+            className="lp-reaction__effect"
+            data-reaction-effect=""
+            style={
+              vm.effect.damageType
+                ? ({ '--kw-color': `var(--dmg-${vm.effect.damageType})` } as CSSProperties)
+                : undefined
+            }
+          >
+            <Glyph name={vm.effect.damageType === 'fire' ? 'flame' : 'sword'} />
+            <span>{t(vm.effect.text)}</span>
+          </div>
+        ) : null}
         <div className="lp-reaction__changes">
           {changes.map((c, i) => (
             // biome-ignore lint/suspicious/noArrayIndexKey: изменения упорядочены

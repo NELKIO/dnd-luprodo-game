@@ -118,13 +118,22 @@ export const EQUIP_SLOTS: EquipSlot[] = [
 const COMMON_ACTIONS = new Set([
   'meleeAttack',
   'rangedAttack',
+  'offhandAttack',
+  'throw',
   'multiattack',
+  'multiattackRanged',
   'bite',
+  'direBite',
+  'unarmedStrike',
   'dash',
   'disengage',
   'dodge',
   'help',
+  'hide',
   'shove',
+  'grapple',
+  'jump',
+  'escapeGrapple',
 ]);
 const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
@@ -222,12 +231,17 @@ export function createViewModels(deps: VmDeps): ViewModels {
     return Math.max(0, Math.min(c.hp.max, hp));
   };
 
+  const statusVisible = (statusId: string, where: 'portrait' | 'log' | 'overhead'): boolean =>
+    content.statuses[statusId]?.visibility?.[where] !== false;
+
   const portrait = (id: EntityId): PortraitVM | null => {
     const s = S();
     const c = s.entities[id];
     if (!c) return null;
     const sel = deps.input()?.selection ?? [];
     const up = c.faction === 'party' ? levelUpTo(s, c) : undefined;
+    const shown = shownHp(c);
+    const cr = content.creatures[c.templateId]?.cr;
     return {
       id,
       name: toUi(c.name),
@@ -236,13 +250,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
       faction: c.faction,
       controller: c.controller,
       level: levelOf(c),
+      ...(cr !== undefined ? { cr } : {}),
       classes: classLines(c),
-      hp: { current: c.hp.current, max: c.hp.max, temp: c.hp.temp, shown: shownHp(c) },
-      bloodied: c.hp.current * 2 <= c.hp.max,
+      hp: { current: c.hp.current, max: c.hp.max, temp: c.hp.temp, shown },
+      bloodied: shown * 2 <= c.hp.max,
       ac: queries.ac(s, id, content),
       life: c.life.state,
       deathSaves: { ...c.life.deathSaves },
-      statuses: c.statuses.map((st) => chip(s, c, st)),
+      statuses: c.statuses.filter((st) => statusVisible(st.statusId, 'portrait')).map((st) => chip(s, c, st)),
       ...(c.concentration
         ? {
             concentration: {
@@ -385,13 +400,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const c = s.entities[actorId];
     const tabs: Record<HotbarTabId, HotbarSlotVM[]> = { common: [], class: [], spells: [], items: [] };
     if (!c) return { actorId, tabs: [], quick: [], endTurn: { visible: false, enabled: false, reasons: [] } };
-    const byAction = new Map<string, HotbarSlotVM>();
     const ids = adapter.actionIds(s, c, content);
     for (const id of ids) {
       const def = content.actions[id];
       if (!def || def.tags.includes('item')) continue;
       const slot = slotOf(s, c, def);
-      byAction.set(id, slot);
       if (def.spell) tabs.spells.push(slot);
       else if (COMMON_ACTIONS.has(id)) tabs.common.push(slot);
       else tabs.class.push(slot);
@@ -402,12 +415,18 @@ export function createViewModels(deps: VmDeps): ViewModels {
       const first = ids[0];
       if (action && first) tabs.items.push(slotOf(s, c, action, first, { current: ids.length, max: ids.length }));
     }
-    // Клавиши 1–0: в порядке `Creature.actions` (у волшебника сначала заклинания), затем предметы.
-    const ordered = [...ids.map((id) => byAction.get(id)), ...tabs.items].filter((x): x is HotbarSlotVM => !!x);
-    const quick = ordered.slice(0, HOTKEYS.length).map((x) => x.id);
-    for (const slot of ordered) {
-      const i = quick.indexOf(slot.id);
-      if (i >= 0) slot.hotkey = HOTKEYS[i] as string;
+    const isPrimaryCaster = c.classes.some((cl) => Boolean(content.classes[cl.classId]?.spellcasting));
+    const order: HotbarTabId[] = isPrimaryCaster
+      ? ['spells', 'class', 'common', 'items']
+      : ['common', 'class', 'spells', 'items'];
+    const visibleTabs = order
+      .filter((id) => tabs[id].length > 0)
+      .map((id) => ({ id, label: { key: `ui.hotbar.tab.${id}` }, slots: tabs[id] }));
+    // Клавиши 1–0 строго слева направо по визуальному порядку основной вкладки «Все».
+    const visualSlots = visibleTabs.flatMap((t) => t.slots);
+    const quick = visualSlots.slice(0, HOTKEYS.length).map((x) => x.id);
+    for (const [i, slot] of visualSlots.slice(0, HOTKEYS.length).entries()) {
+      slot.hotkey = HOTKEYS[i] as string;
     }
     const inCombat = s.mode === 'combat';
     const local = controllable(c, deps.localPlayerId);
@@ -419,12 +438,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
         : !isTurn
           ? [{ code: 'notYourTurn' }]
           : [];
-    const order: HotbarTabId[] = ['common', 'class', 'spells', 'items'];
     return {
       actorId,
-      tabs: order
-        .filter((id) => tabs[id].length > 0)
-        .map((id) => ({ id, label: { key: `ui.hotbar.tab.${id}` }, slots: tabs[id] })),
+      tabs: visibleTabs,
       quick,
       endTurn: { visible: inCombat && local, enabled: endReasons.length === 0, reasons: endReasons },
     };
@@ -474,6 +490,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const s = S();
     const cs = s.combat;
     if (!cs) return { inCombat: false, round: 0, currentIndex: -1, entries: [] };
+    const inp = deps.input();
     let prevParty = false;
     const entries = cs.order.map((o, i) => {
       const c = s.entities[o.entityId];
@@ -490,6 +507,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
         acted: i < cs.index,
         life: c?.life.state ?? 'dead',
         linkedWithPrev: linked,
+        ...(c
+          ? {
+              hp: { current: c.hp.current, max: c.hp.max, temp: c.hp.temp, shown: shownHp(c) },
+              ac: queries.ac(s, o.entityId, content),
+            }
+          : {}),
+        inspected: inp?.inspected === o.entityId,
       };
     });
     return { inCombat: s.mode === 'combat', round: cs.round, currentIndex: cs.index, entries };
@@ -598,6 +622,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
           break;
         case 'statusApplied':
         case 'statusRemoved':
+          if (!statusVisible(e.statusId, 'log')) break;
           line(
             e,
             'status',
@@ -1027,15 +1052,18 @@ export function createViewModels(deps: VmDeps): ViewModels {
         const c = s.entities[ref.id];
         if (!c) return null;
         const tpl = content.creatures[c.templateId];
+        const visibleStatuses = c.statuses.filter((st) => statusVisible(st.statusId, 'portrait'));
         const facts: TooltipFactVM[] = [
-          fact('hp', [{ t: 'text', text: { key: 'ui.fact.ofMax', params: { current: c.hp.current, max: c.hp.max } } }]),
+          fact('hp', [{ t: 'text', text: { key: 'ui.fact.ofMax', params: { current: shownHp(c), max: c.hp.max } } }]),
           fact('ac', [{ t: 'value', value: queries.ac(s, c.id, content) }]),
         ];
-        if (c.statuses.length)
+        if (visibleStatuses.length)
           facts.push(
             fact(
               'statuses',
-              c.statuses.map((st) => link({ kind: 'status', id: st.statusId, instanceId: st.id, on: c.id }, content)),
+              visibleStatuses.map((st) =>
+                link({ kind: 'status', id: st.statusId, instanceId: st.id, on: c.id }, content),
+              ),
             ),
           );
         return finish(
@@ -1167,7 +1195,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       },
       masteries,
       defenses,
-      statuses: c.statuses.map((st) => chip(s, c, st)),
+      statuses: c.statuses.filter((st) => statusVisible(st.statusId, 'portrait')).map((st) => chip(s, c, st)),
       reactions: reactionsOf(s, c, content).map((r) => ({
         id: r,
         name: { key: content.reactions[r]?.name ?? r },

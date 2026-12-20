@@ -1,6 +1,12 @@
 {
   "content.original.action.poisonStrike.desc": "Выпад отравленным клинком: урон оружия и дополнительно 2d6 урона [[rule:damage.poison|ядом]].",
   "content.original.action.poisonStrike.name": "Ядовитый удар",
+  "content.original.feature.warCaster.name": "Боевой заклинатель",
+  "content.original.feature.warCaster.desc": "Преимущество на спасброски для поддержания концентрации.",
+  "content.original.feature.greatWeaponMaster.name": "Мастер тяжёлого оружия",
+  "content.original.feature.greatWeaponMaster.desc": "При попадании тяжёлым рукопашным оружием прибавьте к урону бонус мастерства.",
+  "content.original.feature.sharpshooter.name": "Меткий стрелок",
+  "content.original.feature.sharpshooter.desc": "Дальнобойные атаки оружием игнорируют половинное укрытие и укрытие на три четверти, а также помеху за дальнюю дистанцию.",
   "content.original.creature.assassin.desc": "Ловкий наёмник с отравленными клинками и коротким луком, мгновенно меняющий позицию.",
   "content.original.creature.assassin.name": "Ассасин",
   "content.original.creature.banditBruiser.desc": "Тяжёлый боец с двуручной секирой, проламывающий строй и сбивающий противников толчком.",

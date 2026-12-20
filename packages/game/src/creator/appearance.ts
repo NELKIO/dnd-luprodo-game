@@ -1,4 +1,8 @@
+import type { ContentBundle } from '@luprodo/rules';
+
 export const BODY_TYPES = ['athletic', 'slim', 'sturdy'] as const;
+export const OUTFIT_STYLES = ['robe', 'light', 'medium', 'heavy'] as const;
+export type OutfitStyle = (typeof OUTFIT_STYLES)[number];
 export const HAIR_STYLES = ['short', 'long', 'ponytail', 'spiky', 'braid', 'hood', 'bald'] as const;
 export const SKIN_TONES = [
   '#ffdfc4',
@@ -54,6 +58,8 @@ export const PORTRAIT_IDS = [
 ];
 
 export interface CharacterAppearance {
+  speciesId?: string;
+  outfitStyle?: OutfitStyle;
   bodyType: (typeof BODY_TYPES)[number];
   heightScale: number;
   skinTone: string;
@@ -79,12 +85,43 @@ export const DEFAULT_APPEARANCE: Readonly<CharacterAppearance> = {
   portraitId: 'kairen-irsan',
 };
 
+const VALID_SPECIES_SLUG = /^[a-z0-9_-]{1,40}$/;
+
+/** Derive the 3D outfit silhouette from equipped body armor, falling back to class identity. */
+export function inferOutfitStyle(opts: {
+  bodyItemId?: string;
+  classId?: string;
+  content?: Pick<ContentBundle, 'items'>;
+}): OutfitStyle {
+  const armor = opts.bodyItemId ? opts.content?.items[opts.bodyItemId]?.armor : undefined;
+  if (armor) {
+    if (armor.category === 'heavy') return 'heavy';
+    if (armor.category === 'medium') return 'medium';
+    return 'light';
+  }
+  switch (opts.classId) {
+    case 'wizard':
+    case 'cleric':
+      return 'robe';
+    case 'fighter':
+      return 'heavy';
+    case 'rogue':
+      return 'light';
+    default:
+      return 'robe';
+  }
+}
+
 export function sanitizeAppearance(value: unknown): CharacterAppearance {
   const a = value && typeof value === 'object' ? (value as Partial<CharacterAppearance>) : {};
   const d = DEFAULT_APPEARANCE;
   const pick = <T extends string>(options: readonly T[], candidate: T | undefined, fallback: T) =>
     candidate && options.includes(candidate) ? candidate : fallback;
+  const speciesId = typeof a.speciesId === 'string' && VALID_SPECIES_SLUG.test(a.speciesId) ? a.speciesId : undefined;
+  const outfitStyle = a.outfitStyle && OUTFIT_STYLES.includes(a.outfitStyle) ? a.outfitStyle : undefined;
   return {
+    ...(speciesId ? { speciesId } : {}),
+    ...(outfitStyle ? { outfitStyle } : {}),
     bodyType: pick(BODY_TYPES, a.bodyType, d.bodyType),
     heightScale:
       typeof a.heightScale === 'number' && Number.isFinite(a.heightScale)
@@ -102,10 +139,10 @@ export function sanitizeAppearance(value: unknown): CharacterAppearance {
 }
 
 export function isCharacterAppearance(value: unknown): value is CharacterAppearance {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.entries(sanitizeAppearance(value)).every(([k, v]) => Reflect.get(value, k) === v)
-  );
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const raw = value as Record<string, unknown>;
+  if (raw.speciesId !== undefined && (typeof raw.speciesId !== 'string' || !VALID_SPECIES_SLUG.test(raw.speciesId)))
+    return false;
+  if (raw.outfitStyle !== undefined && !OUTFIT_STYLES.includes(raw.outfitStyle as OutfitStyle)) return false;
+  return Object.entries(sanitizeAppearance(value)).every(([k, v]) => Reflect.get(value, k) === v);
 }

@@ -155,11 +155,20 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     },
     clock,
     onZone: (zoneId, actor) => {
+      // Stop any party members currently mid-walk at their live positions so they halt at the trigger border.
+      if (state.mode === 'exploration' && state.paths) {
+        for (const id of Object.keys(state.paths)) {
+          if (!live.isMoving(id)) continue;
+          const pose = live.get(id);
+          if (pose) session.send({ t: 'stop', actor: id, at: pose.pos });
+        }
+      }
       session.send({ t: 'triggerZone', zoneId, actor });
     },
   });
   presentation.subscribe((p) => {
     if (p.phase === 'start') live.begin(p.events);
+    else if (p.phase === 'skipped' || p.phase === 'timeout') live.finish(p.events, p.presentedSeq);
   });
 
   const inputCtx = {
@@ -176,6 +185,8 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     ctx: inputCtx,
     send: (cmd) => session.send(cmd),
     hotbar: (id) => vm.hotbar(id),
+    live,
+    presentation,
   });
 
   const vm = createViewModels({

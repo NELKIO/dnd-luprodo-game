@@ -79,9 +79,12 @@ export function levelOptions(content: ContentBundle, cls: ClassDef, level: numbe
   }
   while (spellSlots.length && !spellSlots.at(-1)) spellSlots.pop();
   const list = (id: string) => content.lists[id]?.items ?? [];
+  const optionsFor = (id: string) => choices.flatMap((c) => (c.c === 'feature' && c.id === id ? list(c.from) : []));
+  const feats = optionsFor('feat');
+  const fightingStyles = optionsFor('fightingStyle');
   const features = unique([
     ...grants.flatMap((g) => ('feature' in g ? [g.feature] : [])),
-    ...choices.flatMap((c) => (c.c === 'feature' ? list(c.from).slice(0, c.count) : [])),
+    ...choices.flatMap((c) => (c.c === 'feature' && c.id !== 'feat' ? list(c.from).slice(0, c.count) : [])),
   ]);
   const bonusProfs = features.flatMap(
     (f) => content.features[f]?.modifiers?.flatMap((m) => (m.m === 'proficiency' ? m.in : [])) ?? [],
@@ -129,6 +132,8 @@ export function levelOptions(content: ContentBundle, cls: ClassDef, level: numbe
   const classSkills = list(cls.proficiencies.skills.from).filter((s): s is Skill => Object.hasOwn(SKILL_ABILITY, s));
   return {
     features,
+    feats,
+    fightingStyles,
     grants,
     choices,
     armor,
@@ -156,6 +161,7 @@ export function getCreatorCatalog(content: ContentBundle) {
   );
   return {
     classes,
+    feats: (content.lists.levelFourFeats?.items ?? []).flatMap((id) => content.features[id] ?? []),
     subclasses,
     subclassesByClass: byClass((c) => subclasses.filter((s) => s.classId === c.id)),
     species: Object.values(content.species),

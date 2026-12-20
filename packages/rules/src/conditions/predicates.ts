@@ -193,7 +193,13 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
   const { state, content } = ctx;
   switch (p.p) {
     case 'hasStatus':
-      return yes(hasActiveStatus(c, content, p.status));
+      return yes(
+        hasActiveStatus(
+          p.from ? { ...c, statuses: c.statuses.filter((s) => s.sourceId === ctx.roles[p.from ?? 'self']) } : c,
+          content,
+          p.status,
+        ),
+      );
     case 'hasCondition':
       return yes(activeStatusIds(c, content).has(p.condition));
     case 'hasFeature':

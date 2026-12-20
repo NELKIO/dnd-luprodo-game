@@ -39,6 +39,7 @@ export function checkCombatEnd(d: Draft): boolean {
     endStatusesOnEvent(s, c.id, 'combatEnd', {}, content, out);
   }
   delete s.combat;
+  delete s.paths;
   s.mode = result === 'defeat' ? 'ended' : 'exploration';
   if (result === 'defeat') s.flags['scene.outcome'] = 'defeat';
   emit(s, out, { t: 'combatEnded', result });

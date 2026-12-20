@@ -174,6 +174,15 @@ const BUILD: Record<CharacterAppearance['bodyType'], { w: number; shoulders: num
   sturdy: { w: 1.18, shoulders: 1.16 },
 };
 
+const SPECIES_SILHOUETTE: Record<string, { h: number; w: number }> = {
+  human: { h: 1, w: 1 },
+  elf: { h: 1.06, w: 0.91 },
+  dwarf: { h: 0.82, w: 1.2 },
+  halfling: { h: 0.72, w: 0.88 },
+  tiefling: { h: 1.02, w: 0.96 },
+  gnome: { h: 0.7, w: 0.9 },
+};
+
 function Hair({ a }: { a: CharacterAppearance }) {
   const c = a.hairColor;
   switch (a.hairStyle) {
@@ -225,10 +234,16 @@ function Hair({ a }: { a: CharacterAppearance }) {
 
 function Silhouette({ a }: { a: CharacterAppearance }) {
   const b = BUILD[a.bodyType];
-  const sx = b.w;
+  const sp = SPECIES_SILHOUETTE[a.speciesId ?? 'human'] ?? { h: 1, w: 1 };
+  const sx = b.w * sp.w;
   const sh = b.shoulders;
+  const isRobe = a.outfitStyle === 'robe';
+  const isHeavy = a.outfitStyle === 'heavy';
+  const isTiefling = a.speciesId === 'tiefling';
+  const isDwarf = a.speciesId === 'dwarf';
+  const pointedEars = a.speciesId === 'elf' || a.speciesId === 'gnome' || a.speciesId === 'halfling';
   return (
-    <svg viewBox="0 0 200 330" role="img" aria-hidden style={{ height: `${Math.round(a.heightScale * 100)}%` }}>
+    <svg viewBox="0 0 200 330" role="img" aria-hidden style={{ height: `${Math.round(a.heightScale * sp.h * 100)}%` }}>
       <defs>
         <linearGradient id="cc-cloak-g" x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stopColor={a.cloakColor} />
@@ -238,22 +253,48 @@ function Silhouette({ a }: { a: CharacterAppearance }) {
       <g transform={`translate(100 0) scale(${sx} 1) translate(-100 0)`}>
         {/* плащ */}
         <path fill="url(#cc-cloak-g)" d={`M${100 - 40 * sh} 92 L${100 + 40 * sh} 92 L150 296 Q100 310 50 296 Z`} />
+        {isTiefling ? (
+          <path
+            d="M112 204 Q158 214 152 262 Q148 286 164 294"
+            fill="none"
+            stroke={a.skinTone}
+            strokeWidth="7"
+            strokeLinecap="round"
+          />
+        ) : null}
         {/* ноги */}
         <rect x="80" y="214" width="17" height="86" rx="6" fill={a.outfitSecondary} />
         <rect x="103" y="214" width="17" height="86" rx="6" fill={a.outfitSecondary} />
-        <rect x="76" y="292" width="23" height="12" rx="5" fill="#1b1622" />
-        <rect x="101" y="292" width="23" height="12" rx="5" fill="#1b1622" />
+        <rect x="76" y="292" width="23" height="12" rx="5" fill="#21170f" />
+        <rect x="101" y="292" width="23" height="12" rx="5" fill="#21170f" />
         {/* руки */}
         <rect x={100 - 46 * sh} y="98" width="15" height="92" rx="7" fill={a.outfitPrimary} />
         <rect x={100 + 46 * sh - 15} y="98" width="15" height="92" rx="7" fill={a.outfitPrimary} />
         <circle cx={100 - 46 * sh + 7.5} cy="194" r="7" fill={a.skinTone} />
         <circle cx={100 + 46 * sh - 7.5} cy="194" r="7" fill={a.skinTone} />
-        {/* корпус */}
+        {/* корпус / мантия / броня */}
+        {isRobe ? (
+          <path
+            fill={a.outfitPrimary}
+            d={`M${100 - 34 * sh} 92 Q100 84 ${100 + 34 * sh} 92 L140 286 Q100 298 60 286 Z`}
+          />
+        ) : (
+          <path
+            fill={a.outfitPrimary}
+            d={`M${100 - 34 * sh} 92 Q100 84 ${100 + 34 * sh} 92 L126 220 Q100 228 74 220 Z`}
+          />
+        )}
         <path
-          fill={a.outfitPrimary}
-          d={`M${100 - 34 * sh} 92 Q100 84 ${100 + 34 * sh} 92 L126 220 Q100 228 74 220 Z`}
+          fill={a.outfitSecondary}
+          opacity="0.55"
+          d={isRobe ? 'M92 94 L108 94 L118 286 L82 286 Z' : 'M94 94 L106 94 L110 218 L90 218 Z'}
         />
-        <path fill={a.outfitSecondary} opacity="0.55" d="M94 94 L106 94 L110 218 L90 218 Z" />
+        {isHeavy ? (
+          <>
+            <ellipse cx={100 - 38 * sh} cy="100" rx="16" ry="11" fill={a.accentColor} opacity="0.92" />
+            <ellipse cx={100 + 38 * sh} cy="100" rx="16" ry="11" fill={a.accentColor} opacity="0.92" />
+          </>
+        ) : null}
         <rect x="74" y="166" width="52" height="9" rx="3" fill={a.accentColor} />
         <rect x="95" y="164" width="10" height="13" rx="2" fill="#fff6" />
         <path fill={a.accentColor} d={`M${100 - 34 * sh} 92 L${100 - 22 * sh} 104 L100 96 Z`} opacity="0.9" />
@@ -261,11 +302,24 @@ function Silhouette({ a }: { a: CharacterAppearance }) {
       </g>
       {/* шея и голова */}
       <rect x="92" y="76" width="16" height="18" rx="5" fill={a.skinTone} />
+      {pointedEars ? (
+        <g fill={a.skinTone}>
+          <path d="M74 52 L50 42 L72 66 Z" />
+          <path d="M126 52 L150 42 L128 66 Z" />
+        </g>
+      ) : null}
       <ellipse cx="100" cy="56" rx="28" ry="31" fill={a.skinTone} />
-      <ellipse cx="90" cy="60" rx="3" ry="4" fill="#1e1a2a" />
-      <ellipse cx="110" cy="60" rx="3" ry="4" fill="#1e1a2a" />
+      <ellipse cx="90" cy="60" rx="3" ry="4" fill="#241a12" />
+      <ellipse cx="110" cy="60" rx="3" ry="4" fill="#241a12" />
       <path d="M93 74 Q100 78 107 74" stroke="#7a3b3b" strokeWidth="2" fill="none" strokeLinecap="round" />
+      {isDwarf ? <path fill={a.hairColor} d="M76 66 Q100 84 124 66 L118 122 Q100 138 82 122 Z" /> : null}
       <Hair a={a} />
+      {isTiefling ? (
+        <g fill="#422624" stroke="#1e1210" strokeWidth="1.5">
+          <path d="M84 32 Q68 12 76 2 Q78 16 92 26 Z" />
+          <path d="M116 32 Q132 12 124 2 Q122 16 108 26 Z" />
+        </g>
+      ) : null}
     </svg>
   );
 }

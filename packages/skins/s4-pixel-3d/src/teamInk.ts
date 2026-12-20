@@ -1,0 +1,134 @@
+import type { GameSession } from '@luprodo/game';
+import type { Creature } from '@luprodo/rules';
+import type { Scene3D } from '@luprodo/scene3d';
+import { BlendFunction, Effect } from 'postprocessing';
+import * as THREE from 'three';
+
+// Packed linear RG8 values: R = faction priority, G = inspected/hovered.
+// This effect reads a separate texture (not inputBuffer); keep the same attributes
+// as PaletteDitherEffect so EffectPass runs the two in declaration order.
+const ink = `
+uniform highp sampler2D uTeams;
+uniform float uPulse;
+vec2 teamCross(vec2 uv, vec2 d) {
+  vec2 h = max(texture2D(uTeams, uv + vec2(d.x,0.)).rg, texture2D(uTeams, uv - vec2(d.x,0.)).rg);
+  vec2 v = max(texture2D(uTeams, uv + vec2(0.,d.y)).rg, texture2D(uTeams, uv - vec2(0.,d.y)).rg);
+  return max(h,v);
+}
+void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
+  float self = texture2D(uTeams, uv).r;
+  vec2 nearTeam = teamCross(uv, texelSize);
+  outputColor = inputColor;
+  if (nearTeam.r > self) {
+    vec3 dye = nearTeam.r > .8 ? vec3(1.,.105,.18) : nearTeam.r > .5 ? vec3(.075,.43,1.) : vec3(.97,.68,.23);
+    outputColor = vec4(dye,1.);
+  } else if (self == 0. && teamCross(uv, texelSize * 2.).g > .5) {
+    outputColor = vec4(mix(vec3(1.,.78,.32),vec3(1.),uPulse),1.);
+  }
+}`;
+
+const ids = { hostile: 1, party: 2 / 3, neutral: 1 / 3 };
+export interface TeamSource {
+  session: GameSession;
+  entity: Scene3D['entity'];
+}
+
+/** Render the already posed meshes, never the map, shadow casters, auras or picking cylinders.
+ * The independent depth attachment keeps silhouettes readable even behind a pillar. */
+export class TeamInk extends Effect {
+  readonly mask = new THREE.WebGLRenderTarget(1, 1, {
+    minFilter: THREE.NearestFilter,
+    magFilter: THREE.NearestFilter,
+    generateMipmaps: false,
+    type: THREE.UnsignedByteType,
+    depthBuffer: true,
+    samples: 0,
+  });
+  private readonly batch = new THREE.Scene();
+  private readonly saved: (THREE.Material | THREE.Material[])[] = [];
+  private readonly dyes = new Map<number, THREE.MeshBasicMaterial>();
+  private readonly clear = new THREE.Color();
+  private readonly pulse = new THREE.Uniform(0);
+  private elapsed = 0;
+  private ping: string | undefined;
+  private until = 0;
+  private readonly unsubscribe: () => void;
+
+  constructor(
+    private cam: THREE.Camera,
+    private readonly source: TeamSource,
+  ) {
+    super('S4TeamInk', ink, { blendFunction: BlendFunction.SRC });
+    this.inputColorSpace = THREE.SRGBColorSpace;
+    this.uniforms.set('uTeams', new THREE.Uniform(this.mask.texture));
+    this.uniforms.set('uPulse', this.pulse);
+    this.batch.matrixWorldAutoUpdate = false;
+    this.unsubscribe = source.session.input.onIntent((i) => {
+      if (i.t === 'focus') {
+        this.ping = i.entity;
+        this.until = this.elapsed + 1.6;
+      }
+    });
+  }
+  override set mainCamera(camera: THREE.Camera) {
+    this.cam = camera;
+  }
+  override setSize(w: number, h: number) {
+    this.mask.setSize(w, h);
+  }
+  private dye(faction: Creature['faction'], focus: boolean) {
+    const r = ids[faction];
+    const key = r + (focus ? 2 : 0);
+    let mat = this.dyes.get(key);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({ color: new THREE.Color(r, Number(focus), 0), toneMapped: false, fog: false });
+      this.dyes.set(key, mat);
+    }
+    return mat;
+  }
+  override update(renderer: THREE.WebGLRenderer, _input: THREE.WebGLRenderTarget, dt = 0) {
+    this.elapsed += dt;
+    this.pulse.value = 0.5 + 0.5 * Math.sin(this.elapsed * 5);
+    const { session, entity } = this.source;
+    const input = session.input.snapshot();
+    const entities = session.getState().entities;
+    const oldTarget = renderer.getRenderTarget();
+    renderer.getClearColor(this.clear);
+    const alpha = renderer.getClearAlpha();
+    const auto = renderer.autoClear;
+    const list = this.batch.children;
+    try {
+      for (const id in entities) {
+        const c = entities[id];
+        const view = entity(id);
+        if (!c || !view?.root.visible || view.animator.baseState === 'dead') continue;
+        const mat = this.dye(
+          c.faction,
+          id === input.inspected || id === input.hover?.entity || (this.elapsed < this.until && id === this.ping),
+        );
+        for (const m of view.meshes) {
+          // Borrow world matrices from RenderPass without reparenting the skeleton.
+          this.saved.push(m.material);
+          m.material = mat;
+          list.push(m);
+        }
+      }
+      renderer.autoClear = false;
+      renderer.setRenderTarget(this.mask);
+      renderer.setClearColor(0, 0);
+      renderer.clear();
+      if (list.length) renderer.render(this.batch, this.cam);
+    } finally {
+      while (list.length) (list.pop() as THREE.Mesh).material = this.saved.pop() as THREE.Mesh['material'];
+      renderer.setClearColor(this.clear, alpha);
+      renderer.setRenderTarget(oldTarget);
+      renderer.autoClear = auto;
+    }
+  }
+  override dispose() {
+    this.unsubscribe();
+    for (const m of this.dyes.values()) m.dispose();
+    this.dyes.clear();
+    super.dispose(); // Effect disposes owned render targets
+  }
+}

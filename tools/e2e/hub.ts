@@ -90,6 +90,8 @@ export type HubDebugApi = {
     mode: string;
     seq: number;
     mapId?: string;
+    party: { leader: string; members: string[] };
+    paths?: Record<string, { x: number; y: number; z: number }[]>;
     combat?: { round: number; index: number; turn: { actorId: string } };
     pendingReaction?: { id: string; who: string };
     entities: Record<string, { faction: string; controller: string; life: { state: string } }>;
@@ -98,6 +100,7 @@ export type HubDebugApi = {
     debug: { checkpoint?: string; mock: boolean };
     vm: { dialogue(): unknown; pendingRoll(): unknown };
     input: { mode: { kind: string } };
+    live: { isMoving(id?: string): boolean };
     subscribe(fn: () => void): () => void;
     send(cmd: { t: string; [k: string]: unknown }): { ok: boolean };
   };

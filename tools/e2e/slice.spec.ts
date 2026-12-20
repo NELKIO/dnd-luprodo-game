@@ -27,8 +27,15 @@ for (const preset of PRESETS) {
     await page.locator(`[data-preset-pick="${preset}"]`).click();
     await expect(page.locator('.hub-shot')).toHaveAttribute('src', `/hub/${preset}.jpg`);
     await expect.poll(() => page.locator('.hub-shot').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+    await expect(page.locator('[data-menu-battle]')).toHaveCount(0);
     const battle = preset === 'twilight';
-    await page.locator(battle ? '[data-menu-battle]' : '[data-menu-new]').click();
+    if (battle) {
+      await page.locator('details.hub-dev summary').click();
+      await page.locator('[data-cp-select]').selectOption('combat');
+      await page.locator('details.hub-dev > div button').click();
+    } else {
+      await page.locator('[data-menu-new]').click();
+    }
     await lpReady(page);
     await expectPreset(page, preset);
     await expectCheckpoint(page, battle ? 'combat' : 'start');
@@ -402,6 +409,131 @@ test('Этап 3D Симулятор битв: 4 арены, Зал Магии �
   });
   expect(st).toEqual({ mode: 'combat', mapId: 'academyHall', mock: false });
   await expect(page.locator('.lp-tactical-orb')).toBeVisible();
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('Этап 4 RollView: 3D canvas отображается и нет сырых отладочных ID', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/?cp=roll');
+  await lpReady(page);
+  await expectCheckpoint(page, 'roll');
+  const canvas = page.locator('.lp-rollview canvas').first();
+  await expect(canvas).toBeVisible();
+  const box = await canvas.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box?.width ?? 0).toBeGreaterThan(0);
+  expect(box?.height ?? 0).toBeGreaterThan(0);
+  await expect(page.locator('.lp-rollview[data-roll-state]:not([data-roll-state="rolling"])')).toBeVisible();
+  const rollText = (await page.locator('.lp-rollview').textContent()) ?? '';
+  expect(rollText).not.toMatch(/#\d+|бросок #|roll #|·[a-z0-9]{2,}/i);
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('Этап 4 Исследование: Escape останавливает движение по двору без ошибок', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/?cp=start');
+  await lpReady(page);
+  await expectCheckpoint(page, 'start');
+  const started = await page.evaluate(() => {
+    const lp = (window as unknown as { __luprodo: Lp }).__luprodo;
+    const leader = lp.state().party.leader;
+    const res = lp.session.send({
+      t: 'moveTo',
+      actor: leader,
+      dest: { x: 22.25, y: 0, z: 11.75 },
+      group: true,
+    });
+    return { ok: res.ok, leader, moving: lp.session.live.isMoving(leader) };
+  });
+  expect(started.ok).toBe(true);
+  expect(started.moving).toBe(true);
+  await page.waitForTimeout(120);
+  await page.keyboard.press('Escape');
+  await expect
+    .poll(() =>
+      page.evaluate((leader) => {
+        const lp = (window as unknown as { __luprodo: Lp }).__luprodo;
+        return {
+          moving: lp.session.live.isMoving(leader),
+          hasPaths: Object.keys(lp.state().paths ?? {}).length > 0,
+          mode: lp.state().mode,
+        };
+      }, started.leader),
+    )
+    .toEqual({ moving: false, hasPaths: false, mode: 'exploration' });
+  await expect(page.locator('.lp-pause')).toHaveCount(0);
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('Этап 4 Редактор: 6 видов, паладин/следопыт и черты 4-го уровня сохраняются', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.goto('/');
+  await page.locator('[data-menu-creator]').click();
+  await expect(page.locator('[data-creator]')).toBeVisible();
+  await expect(page.locator('[data-creator-species]')).toHaveCount(6);
+  for (const species of ['elf', 'dwarf', 'tiefling'] as const) {
+    const card = page.locator(`[data-creator-species="${species}"]`);
+    await card.click();
+    await expect(card).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator(`[data-creator-species-traits="${species}"]`)).toBeVisible();
+  }
+  await page.locator('[data-creator-tab="class"]').click();
+  await expect(page.locator('[data-creator-class="paladin"]')).toBeVisible();
+  await expect(page.locator('[data-creator-class="ranger"]')).toBeVisible();
+  await page.locator('[data-creator-class="paladin"]').click();
+  await expect(page.locator('[data-creator-class="paladin"]')).toHaveAttribute('aria-pressed', 'true');
+  const levelOut = page.locator('[data-creator-level]');
+  while (Number(await levelOut.textContent()) < 4) {
+    await page.locator('[data-creator-level-up]').click();
+  }
+  await expect(levelOut).toHaveText('4');
+  const toughFeat = page.locator('[data-creator-feat="tough"]');
+  await expect(toughFeat).toBeVisible();
+  await toughFeat.click();
+  await expect(toughFeat).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-creator-class="ranger"]').click();
+  await expect(page.locator('[data-creator-class="ranger"]')).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('[data-creator-level-up]').click();
+  await expect(levelOut).toHaveText('5');
+  await expect(toughFeat).toBeVisible();
+  await expect(toughFeat).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-creator-errors="0"]')).toBeVisible();
+  await page.locator('[data-creator-name]').fill('Элира Следопыт');
+  await page.locator('[data-creator-save]').click();
+  await expect(page.locator('[data-creator-toast="ok"]')).toBeVisible();
+  await expect(page.locator('[data-creator-roster]')).toContainText('Элира Следопыт');
+  con.report(test.info());
+  expect(con.errors).toEqual([]);
+});
+
+test('Этап 4 Симулятор битв: вкладка онлайн-комнаты открывает браузер комнат без ошибок', async ({ page }) => {
+  const con = watchConsole(page);
+  await page.route('http://127.0.0.1:8787/**', (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname === '/health') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true }) });
+    }
+    if (url.pathname === '/rooms') {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ rooms: [] }) });
+    }
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({}) });
+  });
+  await page.goto('/');
+  await page.locator('[data-menu-simulator]').click();
+  await expect(page.locator('[data-battle-lobby]')).toBeVisible();
+  const onlineToggle = page.getByRole('button', { name: 'Онлайн-комната' });
+  await onlineToggle.click();
+  await expect(onlineToggle).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.bl-directory')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Создать комнату' })).toBeEnabled();
+  const joinBtn = page.getByRole('button', { name: 'Войти по коду' });
+  await expect(joinBtn).toBeDisabled();
+  await page.locator('.bl-join input.bl-code').fill('ABC123');
+  await expect(joinBtn).toBeEnabled();
+  await expect(page.locator('.bl-light--online')).toBeVisible();
   con.report(test.info());
   expect(con.errors).toEqual([]);
 });

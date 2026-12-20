@@ -97,7 +97,7 @@ export interface Creature {
   equipment: Partial<Record<EquipSlot, string>>;
   inventory: string[];
   life: { state: LifeState; deathSaves: { s: number; f: number } };
-  concentration?: { actionId: ActionId; statusIds: string[] };
+  concentration?: { actionId: ActionId; statusIds: string[]; slotLevel?: number; expiresAtRound?: number };
   /** Временные действия от эффекта `grantAction` (A2): истекают по `duration` в `tickStatuses`. */
   grantedActions?: GrantedAction[];
   reactionPolicy: Record<ReactionId, ReactionPolicy>;
@@ -165,6 +165,7 @@ export interface PropState {
 export interface HazardInstance {
   id: string;
   hazard: HazardId;
+  concentrationOf?: EntityId;
   center: Vec3;
   /** Метры. */
   radius: number;
@@ -192,6 +193,7 @@ export interface CombatState {
      * если лишнее действие получено до основного. Доступно действий: `actionsAllowed` − `actionUsed`.
      */
     actionUsed: number;
+    hasteUsed?: boolean;
     bonusUsed: boolean;
     reactionUsed: Record<EntityId, boolean>;
     /**

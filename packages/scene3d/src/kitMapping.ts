@@ -40,6 +40,8 @@ export interface KitPlacement {
   receiveShadow?: boolean;
   /** Браш-источник. */
   brush?: string;
+  /** Группа прозрачного выреза препятствий (occlusion cutaway): сегмент стены, колонна, плющ. */
+  occluder?: string;
   /** Для процедурных кусков: параметры. */
   params?: Record<string, number>;
   /**
@@ -114,7 +116,7 @@ export function rngFrom(seed: string): () => number {
 
 /**
  * Разбить длину `L` на куски номинальных размеров `units` (по убыванию) с общим масштабом в пределах `±tol`.
- * Минимум кусков, затем — масштаб ближе к 1. `null` — разбиения нет (тогда вызывающий растягивает один кусок).
+ * Сначала точный масштаб (единая сетка), затем минимум кусков. `null` — разбиения нет (тогда вызывающий растягивает один кусок).
  */
 export function segmentRun(L: number, units: readonly number[], tol = SCALE_TOLERANCE): number[] | null {
   if (L <= 1e-6) return [];
@@ -129,7 +131,8 @@ export function segmentRun(L: number, units: readonly number[], tol = SCALE_TOLE
       const s = L / sum;
       if (Math.abs(s - 1) > tol + 1e-9) return;
       const err = Math.abs(s - 1);
-      if (!best || n < best.n || (n === best.n && err < best.err - 1e-9)) best = { counts: [...counts], n, err };
+      if (!best || err < best.err - 1e-9 || (Math.abs(err - best.err) < 1e-9 && n < best.n))
+        best = { counts: [...counts], n, err };
       return;
     }
     const unit = u[i] as number;
@@ -283,13 +286,15 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
       const cz = z0 + zz.len / 2;
       x0 += xx.len;
       if (hiddenUnder(brushes, tile, top)) continue;
-      if (grate && overlapXZ(grate, tile) > 0.5) continue;
+      if (grate && overlapXZ(grate, tile) > 1e-6) continue;
+      const occupied = brushes.some((o) => o.kind !== 'floor' && overlapXZ(o, tile) > 0);
       const key = `${b.id}:${cx.toFixed(2)}:${cz.toFixed(2)}`;
       const r = hash01(key);
+      const dirt = DIRT_VARIANTS[Math.floor(r * (occupied ? 3 : 4))] as string;
       const rot = Math.floor(hash01(`${key}:r`) * 4) * (Math.PI / 2);
       if (!isIndoor && !isMeadow && cz < yard.min.z - 0.25) {
         out.push({
-          piece: DIRT_VARIANTS[Math.floor(r * DIRT_VARIANTS.length)] as string,
+          piece: dirt,
           box: { min: v(tile.min.x, top - 0.19, tile.min.z), max: tile.max },
           rotY: rot,
           kind: 'ground',
@@ -317,7 +322,7 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
       const inRoad = roads.some((rd) => overlapXZ(rd, tile) >= area(tile) * 0.5);
       if (isMeadow && !inRoad) {
         out.push({
-          piece: DIRT_VARIANTS[Math.floor(r * DIRT_VARIANTS.length)] as string,
+          piece: dirt,
           box: { min: v(tile.min.x, top - 0.19, tile.min.z), max: tile.max },
           rotY: rot,
           kind: 'foliage',
@@ -332,7 +337,7 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
       const ivyNear = isIndoor ? Number.POSITIVE_INFINITY : distToWalls(brushes, cx, cz, 'ivy');
       const weedChance = isIndoor ? 0 : ivyNear < 1.6 ? 0.55 : ivyNear < 3.5 ? 0.18 : 0.04;
       let piece: string;
-      if (!inCrypt && hash01(`${key}:w`) < weedChance)
+      if (!occupied && !inCrypt && hash01(`${key}:w`) < weedChance)
         piece = WEED_VARIANTS[Math.floor(r * WEED_VARIANTS.length)] as string;
       else
         piece = isIndoor
@@ -344,7 +349,17 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
         box: { min: v(tile.min.x, top - 0.15, tile.min.z), max: v(tile.max.x, weeds ? top + 0.145 : top, tile.max.z) },
         rotY: rot,
         kind: 'ground',
-        tint: inCrypt ? '#a79e8e' : (FLOOR_TONES[Math.floor(hash01(`${key}:t`) * FLOOR_TONES.length)] as string),
+        tint: isIndoor
+          ? map.def.id === 'throneHall'
+            ? (x0 + z0) % 4
+              ? '#bcb0bd'
+              : '#dad2d2'
+            : (x0 + z0) % 4
+              ? '#b3c1dc'
+              : '#cbd7ed'
+          : inCrypt
+            ? '#a79e8e'
+            : (FLOOR_TONES[Math.floor(hash01(`${key}:t`) * FLOOR_TONES.length)] as string),
         modular: true,
         brush: inCrypt && crypt ? crypt.id : b.id,
         receiveShadow: true,
@@ -387,7 +402,11 @@ function runBox(run: Run, start: number, len: number, y0: number, y1: number, ac
 
 const WALL_4 = ['kaykit-dungeon/wall', 'kaykit-dungeon/wall', 'kaykit-dungeon/wall_cracked'] as const;
 
-function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): void {
+function wallPieces(
+  b: MapBrush,
+  out: KitPlacement[],
+  ctx: { mapD: number; brushes: MapBrush[]; indoor: boolean },
+): void {
   const w = b.max.x - b.min.x;
   const d = b.max.z - b.min.z;
   const h = b.max.y - b.min.y;
@@ -401,6 +420,17 @@ function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): vo
     y0: b.min.y,
     y1: b.max.y,
   };
+  // A north/south run owns its corner. Shorten the cross run, not the map collider.
+  if (axis === 'x' && h > 1.2)
+    for (const side of ctx.brushes) {
+      if (side.kind !== 'wall' || side.max.z - side.min.z <= 1.6 || side.min.y !== b.min.y || overlapXZ(side, b) <= 0)
+        continue;
+      if (side.min.x <= b.min.x) {
+        run.start = side.max.x;
+        run.len = b.max.x - run.start;
+      }
+      if (side.max.x >= b.max.x) run.len = side.min.x - run.start;
+    }
   if (h <= 1.2) {
     // Парапет / балюстрада; столбик 0,7 м добирает короткие пролёты (2,5 м = 2 + 0,7 при масштабе 0,93).
     for (const p of runPieces(run, [4, 2, 0.7])) {
@@ -422,6 +452,8 @@ function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): vo
   }
   // Северная стена над галереей: окна с аркой (видно небо и башни за стеной).
   const north = axis === 'x' && b.min.z > ctx.mapD * 0.75;
+  const tallOccluder = h > 1.8;
+  const segId = (start: number) => `${b.id}:s${Math.floor(Math.max(0, start - run.start) / 8)}`;
   let wallY0 = b.min.y;
   if (h > WALL_HEIGHT + 0.4) {
     wallY0 = b.max.y - WALL_HEIGHT;
@@ -429,12 +461,13 @@ function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): vo
     for (const p of runPieces(run, [2])) {
       out.push({
         piece: 'kaykit-dungeon/floor_foundation_front',
-        box: runBox(run, p.start, p.len, b.min.y - 0.05, wallY0 + 0.02),
-        rotY: rotY + (axis === 'x' ? 0 : 0),
+        box: runBox(run, p.start, p.len, b.min.y, wallY0),
+        rotY,
         kind: 'stone',
         tint: PAL_STONE_DARK,
         modular: true,
         brush: b.id,
+        ...(tallOccluder ? { occluder: segId(p.start) } : {}),
         castShadow: true,
         receiveShadow: true,
       });
@@ -445,6 +478,7 @@ function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): vo
     const key = `${b.id}:${i}`;
     let piece: string;
     if (p.nominal === 2) piece = 'kaykit-dungeon/wall_half';
+    else if (ctx.indoor) piece = 'kaykit-dungeon/wall';
     else if (north && i % 2 === 1) piece = 'kaykit-dungeon/wall_archedwindow_open';
     else if (!north && hash01(`${key}:win`) < 0.18) piece = 'kaykit-dungeon/wall_window_open';
     else piece = WALL_4[Math.floor(hash01(key) * WALL_4.length)] as string;
@@ -456,6 +490,7 @@ function wallPieces(b: MapBrush, out: KitPlacement[], ctx: { mapD: number }): vo
       tint: PAL_STONE,
       modular: true,
       brush: b.id,
+      ...(tallOccluder ? { occluder: segId(p.start) } : {}),
       castShadow: true,
       receiveShadow: true,
     });
@@ -467,13 +502,18 @@ const PAL_STONE_DARK = '#c9a675';
 
 function pillarPiece(b: MapBrush, out: KitPlacement[]): void {
   const inset = b.material === 'imperial_column' ? 0.096 : 0;
+  const trim = inset ? 0.71 : 0;
   out.push({
     piece: 'kaykit-dungeon/pillar',
-    box: { min: v(b.min.x + inset, b.min.y, b.min.z + inset), max: v(b.max.x - inset, b.max.y, b.max.z - inset) },
+    box: {
+      min: v(b.min.x + inset, b.min.y + trim, b.min.z + inset),
+      max: v(b.max.x - inset, b.max.y - trim, b.max.z - inset),
+    },
     rotY: 0,
     kind: 'stone',
     tint: PAL_STONE,
     brush: b.id,
+    ...(b.max.y - b.min.y > 1.8 ? { occluder: b.id } : {}),
     castShadow: true,
     receiveShadow: true,
     ...(b.tags?.includes('broken') ? { params: { broken: 1 } } : {}),
@@ -492,7 +532,7 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
   if (top - b.min.y <= 1.2 && top - b.min.y >= 0.25) {
     out.push({
       piece: 'kaykit-dungeon/floor_foundation_allsides',
-      box: { min: v(b.min.x, b.min.y, b.min.z), max: v(b.max.x, top - 0.05, b.max.z) },
+      box: { min: v(b.min.x, b.min.y, b.min.z), max: v(b.max.x, top - 0.15, b.max.z) },
       rotY: 0,
       kind: 'stone',
       tint: isRunic ? '#aebed9' : PAL_STONE_DARK,
@@ -510,7 +550,13 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
     for (const xx of xs) {
       const key = `${b.id}:${x0.toFixed(2)}:${z0.toFixed(2)}`;
       const r = hash01(key);
-      const hasWeed = !cleanTop && r < 0.12;
+      const footprint = { min: v(x0, top - 0.15, z0), max: v(x0 + xx.len, top, z0 + zz.len) };
+      if (hiddenUnder(brushes, footprint, top)) {
+        x0 += xx.len;
+        continue;
+      }
+      const hasWeed =
+        !cleanTop && r < 0.12 && !brushes.some((o) => o !== b && o.max.y > top && overlapXZ(o, footprint) > 0);
       out.push({
         piece: hasWeed
           ? (WEED_VARIANTS[Math.floor(r * 16) % 2] as string)
@@ -520,7 +566,7 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
         box: { min: v(x0, top - 0.15, z0), max: v(x0 + xx.len, hasWeed ? top + 0.145 : top, z0 + zz.len) },
         rotY: Math.floor(hash01(`${key}:r`) * 4) * (Math.PI / 2),
         kind: 'ground',
-        tint: isRunic ? (RUNIC_TONES[Math.floor(r * RUNIC_TONES.length)] as string) : '#ecd3aa',
+        tint: isRunic ? (RUNIC_TONES[Math.floor(r * RUNIC_TONES.length)] as string) : isIndoor ? '#cdbecc' : '#ecd3aa',
         modular: true,
         brush: b.id,
         receiveShadow: true,
@@ -562,6 +608,15 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
       else runs.push({ from: s, to: s + step, broken });
     }
     for (const r of runs) {
+      // X fascias are emitted first and own the full corner square.
+      if (f.axis === 'z')
+        for (const p of out) {
+          if (p.brush !== b.id || !p.piece.includes('/wall') || Math.abs(Math.sin(p.rotY)) > 0.5) continue;
+          if (f.at < p.box.min.x - 1e-6 || f.at > p.box.max.x + 1e-6) continue;
+          if (p.box.min.z <= r.from) r.from = Math.max(r.from, p.box.max.z);
+          if (p.box.max.z >= r.to) r.to = Math.min(r.to, p.box.min.z);
+        }
+      if (r.to <= r.from) continue;
       const run: Run = {
         axis: f.axis,
         start: r.from,
@@ -581,11 +636,11 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
               : 'kaykit-dungeon/wall';
         out.push({
           piece,
-          box: runBox(run, p.start, p.len, b.min.y, top - 0.145),
-          rotY: f.rot + (f.axis === 'z' ? 0 : 0),
+          box: runBox(run, p.start, p.len, b.min.y, top - 0.15),
+          rotY: f.rot,
           kind: 'stone',
           tint: PAL_STONE,
-          modular: true,
+          modular: Math.abs(p.len / p.nominal - 1) <= SCALE_TOLERANCE + 1e-6,
           brush: b.id,
           castShadow: true,
           receiveShadow: true,
@@ -600,7 +655,11 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
 /** Все размещения кита для карты. */
 export function mapKit(map: CompiledMap): KitPlacement[] {
   const out: KitPlacement[] = [];
-  const ctx = { mapD: map.def.size.d };
+  const ctx = {
+    mapD: map.def.size.d,
+    brushes: map.def.brushes,
+    indoor: map.def.lighting.mood?.startsWith('indoor') ?? false,
+  };
   for (const b of map.def.brushes) {
     const w = b.max.x - b.min.x;
     const d = b.max.z - b.min.z;
@@ -665,6 +724,10 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
         break;
     }
   }
+  if (ctx.indoor)
+    for (const p of out)
+      if (p.kind === 'stone')
+        p.tint = p.tint === PAL_STONE_DARK ? '#716886' : map.def.id === 'academyHall' ? '#bccbe3' : '#c2afbd';
   return out;
 }
 

@@ -6,27 +6,49 @@ body,
 }
 .hub {
   --hub-panel: #18161b;
-  --hub-line: #695139;
+  --hub-line: #7a5b3c;
   --hub-text: #f5ebd7;
   --hub-dim: #c3b39c;
   --hub-accent: #ecc578;
-  --hub-glow: #b7475738;
+  --hub-glow: #c85c524f;
+  --hub-glow-2: #d9973830;
+  --hub-base: #150e0e;
+  --hub-wash: linear-gradient(180deg, #1b110d80, #16100fd1 55%, #0d090af5);
+  --hub-vignette: radial-gradient(ellipse at 50% 50%, transparent 45%, #090506aa 100%);
+  --hub-card-bg: linear-gradient(135deg, #241b1ef5, #0f0d12fa 60%, #1d1519f7);
+  --hub-card-border: #977144;
+  --hub-card-outline: #97714488;
+  --hub-card-rim: 0 18px 60px #000b, inset 0 0 28px #0008, 0 0 42px #d9824518;
   --hub-font-title: "Cormorant Garamond", Georgia, serif;
   display: flex;
   flex-direction: column;
   min-height: 100svh;
   background:
-    radial-gradient(ellipse at 75% 26%, var(--hub-glow), transparent 58%),
-    linear-gradient(#0b0910aa, #100e14d9 55%, #09090efc),
-    #100e14 url("/assets/art/panels/panel-prologue-01.webp") center / cover fixed;
+    radial-gradient(ellipse at 75% 24%, var(--hub-glow), transparent 58%),
+    radial-gradient(ellipse at 18% 78%, var(--hub-glow-2), transparent 52%),
+    var(--hub-vignette),
+    var(--hub-wash),
+    var(--hub-base) url("/assets/art/panels/panel-prologue-01.webp") center / cover fixed;
   color: var(--hub-text);
   font:
     14px "Golos Text",
     system-ui,
     sans-serif;
+  transition: background-color 280ms ease;
 }
 .hub--twilight {
-  --hub-glow: #4c6bf94a;
+  --hub-line: #686b8f;
+  --hub-dim: #b9bdd6;
+  --hub-accent: #f0cf88;
+  --hub-glow: #4e63b866;
+  --hub-glow-2: #d4a65733;
+  --hub-base: #070a18;
+  --hub-wash: linear-gradient(180deg, #090d228c, #0a0e20d4 52%, #050712fa);
+  --hub-vignette: radial-gradient(ellipse at 50% 50%, transparent 42%, #040614c9 100%);
+  --hub-card-bg: linear-gradient(135deg, #151930f5, #080b18fa 60%, #11152af7);
+  --hub-card-border: #8a86a8;
+  --hub-card-outline: #d4a6575c;
+  --hub-card-rim: 0 18px 60px #020410cc, inset 0 0 30px #020410aa, 0 0 48px #6b84df2b, inset 0 1px 0 #a8baf544;
 }
 .hub-bar,
 .hub-link,
@@ -99,13 +121,14 @@ body,
 .hub-menu,
 .hub-world {
   text-align: center;
-  background: linear-gradient(135deg, #211c21f5, #0d0d13fa 60%, #1b161cf7);
-  border: 1px solid #977144;
-  outline: 1px solid #97714488;
+  background: var(--hub-card-bg);
+  border: 1px solid var(--hub-card-border);
+  outline: 1px solid var(--hub-card-outline);
   outline-offset: 4px;
-  box-shadow:
-    0 18px 60px #000b,
-    inset 0 0 28px #0008;
+  box-shadow: var(--hub-card-rim);
+  transition:
+    border-color 280ms ease,
+    box-shadow 280ms ease;
 }
 .hub-menu {
   padding: clamp(22px, 4vh, 44px) 7%;
@@ -154,14 +177,27 @@ body,
   padding: 10px 20px;
   background: linear-gradient(90deg, #0003, #ffd5940a, #0003), #201c20;
 }
-.hub .hub-btn--studio {
-  background: linear-gradient(90deg, rgb(20 24 42 / 92%), rgb(34 41 72 / 92%), rgb(20 24 42 / 92%));
-  border-color: #7c6745;
-  color: #f9eed8;
+.hub-dev {
+  position: relative;
+  color: var(--hub-dim);
+  font-size: 12px;
+  z-index: 2;
 }
-.hub .hub-btn--studio:hover:enabled {
-  background: linear-gradient(90deg, rgb(28 34 59 / 96%), rgb(48 58 98 / 96%), rgb(28 34 59 / 96%));
-  border-color: var(--hub-accent);
+.hub-dev summary {
+  cursor: pointer;
+}
+.hub-dev > div {
+  position: absolute;
+  right: 0;
+  top: 150%;
+  display: grid;
+  gap: 12px;
+  padding: 20px;
+  border: 1px solid var(--hub-line);
+  background: #201710;
+}
+.hub-dev label {
+  white-space: nowrap;
 }
 .hub .hub-new {
   background: radial-gradient(ellipse, #be283c66, transparent 80%), #690f1e;

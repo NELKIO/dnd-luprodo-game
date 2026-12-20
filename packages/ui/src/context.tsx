@@ -10,6 +10,7 @@
 import type { CostVM, GameSession, HoverInfoVM } from '@luprodo/game';
 import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import type { Command } from './gameTypes';
+import type { CutInDirector } from './slots/cutIn';
 import { deepEqual, SelectCache, type SessionTicker, type Toast, type UiLocal, type UiStore } from './store';
 import type { HubCallbacks, UiLayoutId, UiSettings, UiWindows, WorldToScreen } from './types';
 
@@ -25,6 +26,8 @@ export interface UiApi {
   store: UiStore;
   /** Версия сессии и VM с кэшем на версию. */
   ticker: SessionTicker;
+  /** Общий режиссёр аниме-врезок (EndScreen ждёт окончания добивающей врезки перед показом). */
+  cutInDirector?: CutInDirector;
   setWindows(fn: (w: UiWindows) => UiWindows): void;
   /** Esc: закрыть верхнее окно; `false` — закрывать нечего. */
   closeTop(): boolean;

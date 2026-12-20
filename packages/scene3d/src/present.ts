@@ -252,6 +252,8 @@ type Hooks = { presentOverride?: PresentOverride | undefined };
 
 export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOptions): Presenter {
   const runs = new Set<{ cancelled: boolean }>();
+  // Player Counterspell prompts split the declaration and its resolution across two packets.
+  let pending: { decl: Declared; nextSeq: number } | undefined;
   const cancelAll = () => {
     for (const r of runs) r.cancelled = true;
     runs.clear();
@@ -260,9 +262,22 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
     get active() {
       return runs.size > 0;
     },
-    cancel: cancelAll,
+    cancel() {
+      pending = undefined;
+      cancelAll();
+    },
     async present(events) {
       cancelAll();
+      if (pending && events[0]?.seq === pending.nextSeq) events = [pending.decl, ...events];
+      pending = undefined;
+      const last = events.at(-1);
+      if (last?.t === 'reactionPrompt' && last.prompt.reaction === 'counterspell') {
+        const decl = events.findLast((e): e is Declared => e.t === 'actionDeclared');
+        if (decl && decl.actor === last.prompt.trigger.actor && decl.action === last.prompt.trigger.action) {
+          pending = { decl, nextSeq: last.seq + 1 };
+          events = events.filter((e) => e !== decl);
+        }
+      }
       const run = { cancelled: false };
       runs.add(run);
       const check = () => {
@@ -393,7 +408,11 @@ function createRun(
       case 'reactionUsed': {
         const chest = api.point(e.who, 'chest');
         if (!chest) return;
-        if (e.reaction === 'riposte' || e.reaction === 'hellishRebuke') {
+        if (e.reaction === 'counterspell') {
+          api.particles.combat?.counterspell(chest);
+          api.flash(chest, '#7f4bff', 10, 0.35);
+          api.shake(0.13);
+        } else if (e.reaction === 'riposte' || e.reaction === 'hellishRebuke') {
           api.particles.combat?.wave(chest, '#ff531a', 1.4);
         } else if (e.reaction === 'shield' || e.reaction === 'parry') {
           api.particles.combat?.shield(chest, api.character(e.who)?.height);
@@ -544,8 +563,11 @@ function createRun(
       : decl.targets.point
         ? new THREE.Vector3(decl.targets.point.x, decl.targets.point.y, decl.targets.point.z)
         : null;
-    if (targetPoint) api.faceToward(decl.actor, targetPoint);
     const origin = api.point(decl.actor, 'chest');
+    const direction = decl.targets.direction;
+    const directional = def?.targeting.type === 'area' && def.targeting.origin === 'self';
+    const aim = origin && direction && directional ? origin.clone().add(direction) : targetPoint;
+    if (aim) api.faceToward(decl.actor, aim);
     const dist = origin && targetPoint ? origin.distanceTo(targetPoint) : 0;
     const style = actionStyle(def, !!actor?.equipment?.hasRanged, dist);
     const dtype = actionDamageType(def);
@@ -555,6 +577,24 @@ function createRun(
       if (feet) api.particles.combat?.cast(feet, style === 'heal' ? 'healing' : dtype);
     }
 
+    // Counterspell resolves before costs and impacts. A failed CON save leaves only the wind-up.
+    const interrupted = group.some((event, i) => {
+      if (event.t !== 'reactionUsed' || event.reaction !== 'counterspell') return false;
+      const save = group[i + 1];
+      return (
+        save?.t === 'roll' &&
+        save.roll.kind === 'save' &&
+        save.roll.who === decl.actor &&
+        save.roll.ability === 'con' &&
+        (save.roll.outcome === 'failure' || save.roll.outcome === 'critFailure')
+      );
+    });
+    if (interrupted) {
+      for (const e of group) await presentEvent(e);
+      if (origin) api.particles.combat?.counterspell(origin);
+      await api.wait(sp(300));
+      return;
+    }
     const attackRolls = group.filter(
       (e): e is Extract<GameEvent, { t: 'roll' }> =>
         e.t === 'roll' && e.roll.kind === 'attack' && e.roll.who === decl.actor,
@@ -628,19 +668,49 @@ function createRun(
       const h = play(actor, anim, variant);
       await withTimeout(h.impact, sp(1400));
       const hand = api.point(decl.actor, 'hand');
-      if (style === 'area' && hand && targetPoint) {
+      const fx = api.particles.combat;
+      if (decl.action === 'divineSmite' || decl.action === 'searingSmite') {
+        const at = firstTarget && api.point(firstTarget, 'feet');
+        if (at) {
+          const fire = decl.action === 'searingSmite';
+          fx?.smite(at, fire);
+          api.flash(at.clone().setY(at.y + 1), fire ? '#ff5112' : '#ffe785', 16, 0.48);
+          api.shake(0.34);
+        }
+      } else if (decl.action === 'spiritGuardians') {
+        const feet = api.point(decl.actor, 'feet');
+        if (feet && def?.targeting.type === 'area') fx?.wave(feet, '#ffe470', toMeters(def.targeting.size), 0.66);
+      } else if (style === 'area' && hand && aim) {
         const ta = def?.targeting.type === 'area' ? def.targeting : null;
         const len = ta && 'size' in ta ? toMeters(ta.size) : 4.5;
         if (ta?.shape === 'cone' || ta?.shape === 'line') {
-          const dir = targetPoint.clone().sub(hand).setY(0).normalize();
-          if (dtype === 'fire' || !dtype) {
+          const dir = direction
+            ? new THREE.Vector3().copy(direction).normalize()
+            : aim
+                .clone()
+                .sub(origin ?? hand)
+                .setY(0)
+                .normalize();
+          if (decl.action === 'lightningBolt') {
+            const start = origin ?? hand;
+            fx?.lightning(start, dir, len);
+            for (let d = 1; d < len; d += 3)
+              impactBurst(api.particles, start.clone().addScaledVector(dir, d), 'lightning');
+            api.flash(hand, '#51efff', 14, 0.32);
+            api.shake(0.24);
+          } else if (dtype === 'fire' || !dtype) {
             flameCone(api.particles, hand, dir, len);
             api.flash(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', 12, 0.9);
           } else impactBurst(api.particles, hand.clone().addScaledVector(dir, len / 2), dtype);
         } else {
-          const at = targetPoint.clone();
-          if (dtype === 'fire') {
-            fireball(api.particles, at, len / 4);
+          const at = aim.clone();
+          if (decl.action === 'shatter') {
+            fx?.shatter(at, len);
+            api.flash(at, '#90dfff', 11, 0.4);
+            api.shake(0.32);
+          } else if (dtype === 'fire') {
+            if (decl.action === 'fireball') api.shake(0.52);
+            fireball(api.particles, at, len / 4, decl.action === 'fireball' ? len : undefined);
             api.flash(at, '#ff8a2a', 14, 0.7);
           } else impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true);
         }
@@ -659,7 +729,8 @@ function createRun(
       } else if (style === 'buff') {
         for (const t of targetIds) {
           const feet = api.point(t, 'feet');
-          if (feet) impactBurst(api.particles, feet.add(new THREE.Vector3(0, 1, 0)), 'radiant');
+          if (feet && decl.action === 'haste') fx?.haste(feet);
+          if (feet) impactBurst(api.particles, feet.clone().add(new THREE.Vector3(0, 1, 0)), 'radiant');
         }
       } else if (style === 'heal') {
         for (const t of targetIds) {

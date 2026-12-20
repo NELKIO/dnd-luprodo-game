@@ -17,12 +17,26 @@ import {
   type HubCallbacks,
   isTypingTarget,
   type Lang,
+  type SlotProps,
+  TopBar,
   type Translate,
   type UiSettings,
   type WorldToScreen,
 } from '@luprodo/ui';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  type ComponentType,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { attachUnlock, GameAudio, volumesFromSettings } from './audio';
+import type { OnlineMatch, OnlineRoom } from './battle/onlineRoom';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
 import {
@@ -74,8 +88,10 @@ export interface GameHostProps {
   route: GameRoute;
   initialSave?: SaveRecord;
   battleConfig?: BattleConfig;
+  match?: OnlineMatch;
   onRoute(patch: RoutePatch): void;
   onExit(): void;
+  onHub(): void;
 }
 
 const OFFSCREEN = { x: Number.NaN, y: Number.NaN, visible: false };
@@ -157,16 +173,19 @@ function clearTheme() {
 export function GameHost(props: GameHostProps) {
   const [game, setGame] = useState(() => ({
     n: 0,
-    hub: createGameSession({
-      cp: props.route.cp,
-      ...(props.route.seed ? { seed: props.route.seed } : {}),
-      ...(props.initialSave ? { saveState: props.initialSave.state } : {}),
-      ...(props.battleConfig ? { battleConfig: props.battleConfig } : {}),
-      autoAi: false,
-    }),
+    hub:
+      props.match?.game ??
+      createGameSession({
+        cp: props.route.cp,
+        ...(props.route.seed ? { seed: props.route.seed } : {}),
+        ...(props.initialSave ? { saveState: props.initialSave.state } : {}),
+        ...(props.battleConfig ? { battleConfig: props.battleConfig } : {}),
+        autoAi: false,
+      }),
   }));
   const newGame = useCallback(
     (houseRules: HouseRules) => {
+      if (props.match) return props.onExit();
       const hub = props.battleConfig
         ? createGameSession({
             cp: props.route.cp,
@@ -182,13 +201,13 @@ export function GameHost(props: GameHostProps) {
       setGame((g) => ({ n: g.n + 1, hub }));
       if (!props.battleConfig) props.onRoute({ cp: 'start' });
     },
-    [props.battleConfig, props.route.cp, props.route.seed, props.onRoute],
+    [props.battleConfig, props.route.cp, props.route.seed, props.onRoute, props.match, props.onExit],
   );
   return <GameView key={game.n} game={game.hub} {...props} onNewGame={newGame} />;
 }
 
 function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: HouseRules): void }) {
-  const { game, route } = props;
+  const { game, route, match } = props;
   const { session } = game;
   const worldRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
@@ -253,6 +272,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   const jumps = useRef<{ cp: CheckpointId; done(): void }[]>([]);
   const jumpDone = useRef<Promise<void>>(Promise.resolve());
   const jump = useCallback((cp: CheckpointId): Promise<void> => {
+    if (latest.current.match) return Promise.resolve();
     const p = new Promise<void>((done) => jumps.current.push({ cp, done }));
     jumpDone.current = p;
     setUiEpoch((e) => e + 1);
@@ -377,8 +397,20 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
 
   // Включаем тактический ИИ только после готовности рендера (или ошибки), чтобы ходы врагов не шли до монтажа WebGL и звука.
   useEffect(() => {
-    if (hs.ready || hs.error) session.setAutoAi?.(true);
-  }, [session, hs.ready, hs.error]);
+    if (!match && (hs.ready || hs.error)) session.setAutoAi?.(true);
+  }, [session, hs.ready, hs.error, match]);
+
+  useEffect(() => {
+    if (!match) return;
+    const { room } = match;
+    let last = room.get().resets;
+    return room.subscribe(() => {
+      const { resets } = room.get();
+      if (last === resets) return;
+      last = resets;
+      host.resync();
+    });
+  }, [match, host]);
 
   // Автосейв при начале боя, новом раунде и победе (в симуляторе не перезаписываем слот кампании).
   const isBattleSim = Boolean(props.battleConfig);
@@ -411,6 +443,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   }, []);
 
   const quickSave = useCallback((): SaveRecord | null => {
+    if (latest.current.match) return null;
     const lang = latest.current.route.lang;
     const tr = hubT(lang);
     const st = session.getState();
@@ -430,6 +463,7 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   }, [session, host, showSaveToast]);
 
   const quickLoad = useCallback((): SaveRecord | null => {
+    if (latest.current.match) return null;
     const tr = hubT(latest.current.route.lang);
     const storage = defaultSaveStorage();
     const rec = loadGame(storage, QUICKSAVE_SLOT) ?? latestSave(storage);
@@ -551,14 +585,18 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   const hub = useMemo<HubCallbacks>(
     () => ({
       onNextSkin: nextSkin,
-      onNewGame: (rules) => latest.current.onNewGame(rules),
-      onMainMenu: () => latest.current.onExit(),
-      onQuickSave: () => {
-        quickSave();
-      },
-      onQuickLoad: () => {
-        quickLoad();
-      },
+      onNewGame: match ? undefined : (rules) => latest.current.onNewGame(rules),
+      onMainMenu: () => latest.current.onHub(),
+      ...(isBattleSim
+        ? {
+            battle: {
+              rematch: () => latest.current.onNewGame(session.getState().houseRules),
+              lobby: () => latest.current.onExit(),
+            },
+          }
+        : {}),
+      onQuickSave: match ? undefined : quickSave,
+      onQuickLoad: match ? undefined : quickLoad,
       canQuickLoad,
       onSettingsChange: (s: UiSettings) => {
         uiSettings.current = s;
@@ -566,8 +604,11 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
         latest.current.onRoute({ lang: s.lang });
       },
     }),
-    [nextSkin, quickSave, quickLoad, canQuickLoad],
+    [nextSkin, quickSave, quickLoad, canQuickLoad, isBattleSim, session, match],
   );
+  // Keep the badge in the scaled HUD grid, below the active skin's controls and inspected target.
+  const skinUi = hs.active?.module.ui;
+  const overrides = match ? { ...skinUi, TopBar: OnlineTopBar } : skinUi;
   const name = t(entry.titleKey);
 
   return (
@@ -579,19 +620,23 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
         </div>
       )}
       {route.ui ? (
-        <GameUI
-          key={`ui-${uiEpoch}`}
-          session={session}
-          layout={layout}
-          preset={hs.preset}
-          dialogueMode={hs.active?.module.theme.dialogueMode}
-          {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
-          {...(hs.active?.module.ui ? { overrides: hs.active.module.ui } : {})}
-          worldToScreen={worldToScreen}
-          assetsBase="/assets"
-          settings={settings}
-          hub={hub}
-        />
+        <OnlineHud.Provider
+          value={match ? { Controls: skinUi?.TopBar ?? TopBar, room: match.room, t, onExit: props.onExit } : null}
+        >
+          <GameUI
+            key={`ui-${uiEpoch}`}
+            session={session}
+            layout={layout}
+            preset={hs.preset}
+            dialogueMode={hs.active?.module.theme.dialogueMode}
+            {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
+            {...(overrides ? { overrides } : {})}
+            worldToScreen={worldToScreen}
+            assetsBase="/assets"
+            settings={settings}
+            hub={hub}
+          />
+        </OnlineHud.Provider>
       ) : null}
       {hs.ready && hs.active?.fallback ? (
         <div
@@ -621,7 +666,8 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           {saveToast.text}
         </div>
       ) : null}
-      {dev ? (
+      {match && !route.ui && <OnlineBadge room={match.room} t={t} onExit={props.onExit} />}
+      {dev && !match ? (
         <DevOverlay
           session={session}
           host={hs}
@@ -634,6 +680,64 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
           onExit={() => latest.current.onExit()}
         />
       ) : null}
+    </div>
+  );
+}
+
+interface BadgeProps {
+  room: OnlineRoom;
+  t: Translate;
+  onExit(): void;
+}
+const OnlineHud = createContext<(BadgeProps & { Controls: ComponentType<SlotProps> }) | null>(null);
+
+function OnlineTopBar(slot: SlotProps) {
+  const hud = useContext(OnlineHud);
+  if (!hud) return null;
+  const { Controls, ...badge } = hud;
+  return (
+    <div className="gh-online-stack">
+      <Controls {...slot} />
+      <OnlineBadge {...badge} />
+    </div>
+  );
+}
+
+function OnlineBadge({ room, t, onExit }: BadgeProps) {
+  const { connection, turn, lobby } = useSyncExternalStore(room.subscribe, room.get);
+  const [confirm, setConfirm] = useState(false);
+  const absent =
+    lobby &&
+    [...lobby.config.alpha, ...lobby.config.beta].some(
+      (s) => s.controller !== 'ai' && !lobby.members.some((m) => m.playerId === s.controller),
+    );
+  const indicator = absent && turn !== 'ended' ? 'absent' : turn;
+  return (
+    <div className="gh-online" data-connection={connection} data-turn={indicator}>
+      <strong title={t('ui.online.code')}>{lobby?.roomId}</strong>
+      <span role="status">
+        {t(`ui.online.${connection}`)}
+        {connection === 'online' && <b>{t(`ui.online.${indicator}`)}</b>}
+      </span>
+      {confirm ? (
+        <div className="gh-online-confirm">
+          <button className="gh-online-leave" type="button" onClick={onExit}>
+            {t('ui.online.leave')}
+          </button>
+          <button type="button" onClick={() => setConfirm(false)}>
+            {t('ui.online.cancel')}
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          aria-label={t('ui.online.leave')}
+          title={t('ui.online.leave')}
+          onClick={() => setConfirm(true)}
+        >
+          ×
+        </button>
+      )}
     </div>
   );
 }

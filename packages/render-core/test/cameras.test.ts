@@ -28,12 +28,14 @@ describe('орбитальная камера (BG3)', () => {
     rig.activate();
     rig.focus({ x: 10, y: 0, z: 10 }, { instant: true });
     expect(rig.polar).toBeCloseTo(1.2, 9);
-    expect(pitchDown(rig.camera)).toBeCloseTo(Math.PI / 2 - 1.2, 9);
+    expect(rig.pitch).toBeCloseTo(Math.PI / 2 - 1.2, 9);
+    expect(pitchDown(rig.camera)).toBeCloseTo(rig.pitch, 9);
     expect(rig.camera.position.distanceTo(new THREE.Vector3(10, 0, 10))).toBeCloseTo(4, 9);
     rig.zoom(-100);
     settle(rig, 600);
     expect(rig.zoomValue).toBeCloseTo(28, 3);
     expect(rig.polar).toBeCloseTo(0.6, 3);
+    expect(rig.pitch).toBeCloseTo(Math.PI / 2 - 0.6, 3);
     // Цель в центре кадра.
     const s = worldToScreen(rig.camera, host.size, { x: 10, y: 0, z: 10 });
     expect(s.x).toBeCloseTo(400, 6);

@@ -80,6 +80,7 @@ export const ReactionDefSchema: z.ZodType<ReactionDef> = z.strictObject({
   id: IdSchema,
   name: LocKeySchema,
   description: LocKeySchema.optional(),
+  icon: z.string().optional(),
   window: z.enum(PIPELINE_WINDOWS),
   scope: z.union([
     z.literal('self'),

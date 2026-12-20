@@ -71,12 +71,14 @@ import {
   type MaterialMode,
   PALETTE,
 } from './materials/palette';
+import { createOcclusionCutaway, type OcclusionCutaway } from './occlusion';
 import { createPresenter, type PresentApi, type Presenter, type PresentOverride } from './present';
 import { createProp, PROP_MODELS, type PropView } from './props';
 import { retainSharedCaches } from './sharedCaches';
 import { createSurfaces, type SurfaceSet } from './surfaces';
 import { type AuraSet, createAuras } from './vfx/buff';
 import { type FlameHandle, torchFlame } from './vfx/fire';
+import { spellSurfaces } from './vfx/hazards';
 import { createParticleSystem, type ParticleSystem } from './vfx/particles';
 import { createProjectiles, type ProjectileSystem } from './vfx/projectile';
 
@@ -223,6 +225,7 @@ export interface Scene3DOptions {
   pixelated?: boolean;
   /** Риги камеры (по умолчанию `defaultCameraRigs`: орбитальная + тактическая). */
   cameraRigs?: CameraRigsFactory;
+  fogDensity?: number;
   shadows?: boolean;
   /** Камера следует за тем, чей ход. По умолчанию — да. */
   followTurns?: boolean;
@@ -261,6 +264,8 @@ export interface Scene3D extends Renderer {
   readonly presentApi: PresentApi | null;
   /** Заполненный `init` загрузчик ассетов. */
   readonly assets: AssetLoader | null;
+  /** Пересканировать `root` на предмет новых групп-окклюдеров (`userData.occluder = true`). */
+  refreshOccluders?(): void;
 }
 
 // ─── Реализация ──────────────────────────────────────────────────────────────
@@ -340,7 +345,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   renderer.toneMapping = usePost ? THREE.NoToneMapping : THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1;
   const scene = ctx.scene;
-  const fogDensity = Math.min(0.02, (map.def.lighting.fog ?? 0.012) * 0.9);
+  const fogDensity = opts.fogDensity ?? Math.min(0.02, (map.def.lighting.fog ?? 0.012) * 0.9);
   const fog = new THREE.FogExp2(FOG_COLOR, fogDensity);
   scene.fog = fog;
   scene.background = new THREE.Color(FOG_COLOR);
@@ -355,6 +360,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const lightPool = createLightPool(root, FX_LIGHTS, 1);
   const projectiles: ProjectileSystem = createProjectiles(ps, lightPool, { mats, onMesh });
   const auras: AuraSet = createAuras(ps);
+  const occlusion: OcclusionCutaway = createOcclusionCutaway(root);
+  const occTargets: { x: number; y: number; z: number }[] = [];
   root.add(ps.group, projectiles.group);
 
   let assets: AssetLoader | null = null;
@@ -370,7 +377,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     },
     presenting: () => presenter?.active ?? false,
   });
-  const surfaces: SurfaceSet = createSurfaces({ parent: root, particles: ps, lights: lightPool, mats, onMesh });
+  const surfaces: SurfaceSet = spellSurfaces(
+    root,
+    createSurfaces({ parent: root, particles: ps, lights: lightPool, mats, onMesh }),
+  );
   const props = new Map<PropId, PropView>();
   const propList: PropView[] = [];
   const propColliders = new Map<PropId, THREE.Object3D>();
@@ -496,6 +506,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     for (let i = 0; i < propList.length; i++) (propList[i] as PropView).update(dt);
     for (let i = 0; i < torchFlames.length; i++) (torchFlames[i] as FlameHandle).update(time);
     surfaces.update(time, dt);
+    auras.update(time);
     atmosphere?.update(time, dt);
     projectiles.update(dt);
     lightPool.update(dt);
@@ -513,6 +524,27 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       ctx.camera.updateMatrixWorld();
       shake *= Math.exp(-dt * 7);
     }
+    // Прозрачный вырез препятствий (арки, стены, колонны, кроны сакуры) — ноль аллокаций в кадре.
+    const state = session.getState();
+    const charEntries = characters.entries;
+    let occCount = 0;
+    for (let i = 0; i < charEntries.length; i++) {
+      const entry = charEntries[i] as (typeof charEntries)[number];
+      if (!entry.view.root.visible) continue;
+      const c = state.entities[entry.id];
+      if (!c || c.life.state === 'dead') continue;
+      const p = entry.view.root.position;
+      let slot = occTargets[occCount];
+      if (!slot) {
+        slot = { x: 0, y: 0, z: 0 };
+        occTargets[occCount] = slot;
+      }
+      slot.x = p.x;
+      slot.y = p.y;
+      slot.z = p.z;
+      occCount++;
+    }
+    occlusion.update(dt, ctx.camera, occTargets, occCount);
     ps.update(dt, ctx.camera, ctx.size.height * ctx.size.pixelRatio);
     if (resolution && loop) resolution.update(loop.stats.frameMs);
     overlay?.update(dt);
@@ -561,6 +593,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     loop = null;
     detachInput?.();
     detachInput = null;
+    occlusion.dispose();
     controller?.dispose();
     controller = null;
     overlay?.dispose();
@@ -624,6 +657,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     },
     get assets() {
       return assets;
+    },
+    refreshOccluders() {
+      occlusion.refresh();
     },
     entity: (id) => characters.get(id),
     prop: (id) => props.get(id),
@@ -850,6 +886,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         if (p.phase !== 'start') characters.revealSettledSpawns();
       });
 
+      occlusion.refresh();
       loop = createLoop({ frame }, { maxDelta: 0.1 });
       if (opts.autoStart ?? true) loop.start();
     },
@@ -858,6 +895,14 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       if (disposed) return;
       presenter?.cancel();
       characters.snap(state);
+      // A seek/skip can bypass the statusApplied or statusRemoved presentation entirely.
+      auras.clear();
+      for (const actor of Object.values(state.entities)) {
+        const view = characters.get(actor.id);
+        if (!view || actor.life.state === 'dead') continue;
+        for (const s of actor.statuses) auras.add(`${actor.id}:${s.id}`, s.statusId, view.root, view.height);
+        if (actor.concentration) auras.add(`${actor.id}:conc`, 'concentration', view.root, view.height);
+      }
       for (const [id, p] of props) {
         const s = state.props[id];
         if (s) p.setState(s, true);

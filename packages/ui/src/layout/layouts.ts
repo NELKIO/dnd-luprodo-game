@@ -36,7 +36,7 @@ const base: LayoutConfig = {
 };
 
 export const LAYOUTS: Record<UiLayoutId, LayoutConfig> = {
-  bg3: { ...base, actorCard: true, tacticalOrb: true, hotbarCells: 18 },
+  bg3: { ...base, actorCard: true, tacticalOrb: true, hotbarCells: 16 },
   diablo: { ...base, orbs: true, tacticalOrb: true, hotbarCells: 16 },
   webtoon: { ...base, portraitStyle: 'manhwa', canvas: { w: 1500, h: 860 } },
   pixel: { ...base, pixelate: true, canvas: { w: 1500, h: 860 } },

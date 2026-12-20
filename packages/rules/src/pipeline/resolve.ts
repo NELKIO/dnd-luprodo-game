@@ -15,6 +15,7 @@
  */
 
 import { firstAid, rollDeathSave } from '../combat/death';
+import { pulseGuardians } from '../combat/guardians';
 import { damageProp, expireHazards, hazardTurn, igniteArea } from '../combat/hazards';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
@@ -25,7 +26,7 @@ import { requireCreature } from '../queries/creature';
 import { speedOf } from '../queries/speed';
 import { rollDie } from '../rng/dice';
 import { mapView } from '../spatial/mapView';
-import { startConcentration } from '../statuses/concentration';
+import { endConcentration, startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
 import type { Ability, EntityId, Vec3 } from '../types/core';
@@ -36,6 +37,7 @@ import { dropThrown } from '../world/items';
 import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, performAttack } from './attack';
 import { damageHook, isTargetDamage, rollGroups } from './damage';
 import {
+  canUseHaste,
   castLevel,
   effectiveAction,
   isAttackActionPart,
@@ -46,7 +48,16 @@ import {
   type WeaponUse,
   weaponFor,
 } from './declare';
-import { type ActionSource, actionSource, addUsage, attacksPerAction, resetUsage, spend } from './economy';
+import {
+  type ActionSource,
+  actionSource,
+  actionsAllowed,
+  addUsage,
+  attacksPerAction,
+  featuresOf,
+  resetUsage,
+  spend,
+} from './economy';
 import { resolveMoveIn } from './reactions';
 import { runEffects } from './run';
 import { type ResolvedTargets, resolveAbilityCheck, resolveContest, resolveSave } from './saves';
@@ -203,6 +214,13 @@ function payAction(
     const e = def.economy;
     if (e === 'action') {
       if (isAttackActionPart(def) && turn.attacksLeft > 0) turn.attacksLeft -= 1;
+      else if (
+        canUseHaste(draft, actor, def) &&
+        (turn.actionUsed >= actionsAllowed(draft, actor.id, content) ||
+          !isAttackActionPart(def) ||
+          attacksPerAction(draft, actor.id, content) === 1)
+      )
+        turn.hasteUsed = true;
       else {
         turn.actionUsed += 1;
         if (isAttackActionPart(def)) turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
@@ -343,26 +361,29 @@ export function resolveActionIn(
     { on: 'actionDeclared', who: actor.id, as: 'actor', roles: first !== undefined ? { target: first } : {}, event },
     out,
   );
-  openWindowIn(
-    draft,
-    session,
-    'beforeAction',
-    {
-      actor: actor.id,
-      ...(first !== undefined ? { target: first } : {}),
-      action: def.id,
-      event,
-      ...(slotLevel !== undefined ? { slotLevel } : {}),
-    },
-    out,
-  );
+  const before: WindowContext = {
+    actor: actor.id,
+    ...(first !== undefined ? { target: first } : {}),
+    action: def.id,
+    event,
+    ...(slotLevel !== undefined ? { slotLevel } : {}),
+  };
+  openWindowIn(draft, session, 'beforeAction', before, out);
   if (!ableToAct(draft, actor.id, content)) return;
+  if (before.interrupted) {
+    // The attempted cast costs its action, but not a slot or the old concentration.
+    if (!mode.free) payAction(draft, actor, { ...def, costs: [] }, weapon, cmd, source, content, out);
+    return;
+  }
 
   const speedBefore = speedOf(draft, actor.id, content);
   const alreadyDashing = activeStatusIds(actor, content).has('dashing');
   if (!mode.free) payAction(draft, actor, def, weapon, cmd, source, content, out);
   const concentration = def.spell?.concentration === true;
-  if (concentration) startConcentration(draft, actor.id, def.id, content, out);
+  if (concentration) {
+    startConcentration(draft, actor.id, def.id, content, out);
+    if (actor.concentration && slotLevel !== undefined) actor.concentration.slotLevel = slotLevel;
+  }
 
   const targets = resolveTargets(draft, session, actor, def, cmd);
   const roles = { self: actor.id, caster: actor.id };
@@ -378,9 +399,13 @@ export function resolveActionIn(
   const point = targets.point ?? targets.area?.origin;
   runEffects(draft, session, def.outcomes.once, { ...baseCtx, ...(point ? { point } : {}) }, out);
 
+  if (def.id === 'spiritGuardians') for (const id of targets.entities) addUsage(actor, 'turn', `guardians:${id}`);
   const res = def.resolution;
   if (res.kind === 'attack') {
-    const light = isLightExtraAttack(def) && weapon.def?.weapon?.properties.includes('light') === true;
+    const light =
+      isLightExtraAttack(def) &&
+      weapon.def?.weapon?.properties.includes('light') === true &&
+      !featuresOf(actor, content).includes('twoWeaponFighting');
     const propId = targets.props[0];
     const aim = first !== undefined ? draft.entities[first]?.pos : map?.def.props.find((p) => p.id === propId)?.pos;
     for (const id of targets.entities) {
@@ -545,6 +570,7 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
       turnStartIn(draft, session, op.who, out);
       return;
     case 'turnEnd':
+      pulseGuardians(draft, session, op.who, out);
       hazardTurn(draft, session, op.who, 'turnEnd', out);
       return;
   }
@@ -662,6 +688,8 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   resetUsage(draft, ['turn']);
   const c = draft.entities[who];
   if (!c) return;
+  if (c.concentration?.expiresAtRound !== undefined && (draft.combat?.round ?? 0) >= c.concentration.expiresAtRound)
+    endConcentration(draft, who, session.content, out);
   const speedBefore = speedOf(draft, who, session.content);
   // Перезарядка способностей монстра (`limits.recharge`): к6 в начале его хода.
   for (const key of Object.keys(c.usage ?? {})) {

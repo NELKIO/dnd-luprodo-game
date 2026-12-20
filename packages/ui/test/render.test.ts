@@ -315,4 +315,169 @@ describe('GameUI: окна и сцены', () => {
     expect(html).toContain('lp-tactical-orb__temp');
     expect(html).toMatch(/lp-tactical-orb__temptag[^>]*>\+(?:<!-- -->)?7</);
   });
+
+  it('3D RollView: рендерит canvas-икосаэдр без отладочного ID и без спойлера исхода во время броска', () => {
+    const session = createMockSession('roll');
+    const rollingHtml = render({ session, layout: 'bg3', settings: { reducedMotion: false } });
+    expect(rollingHtml).toContain('data-d20-canvas=""');
+    expect(rollingHtml).toContain('class="lp-d20__canvas"');
+    expect(rollingHtml).toContain('data-roll-state="rolling"');
+    expect(rollingHtml).toContain('lp-rollview__outcome lp-title is-rolling');
+    expect(rollingHtml).not.toContain('lp-rollview__id');
+    // Во время вращения журнал скрыт, чтобы не просвечивал за диалогом/броском.
+    expect(rollingHtml).not.toContain('lp-area--log');
+
+    const settledHtml = render({ session, layout: 'bg3', settings: { reducedMotion: true } });
+    expect(settledHtml).not.toContain('data-roll-state="rolling"');
+    expect(settledHtml).toContain('lp-d20__sr');
+
+    // Преимущество: две 3D-кости.
+    const baseRoll = session.vm.pendingRoll();
+    if (!baseRoll) throw new Error('expected roll fixture');
+    const dualSession = {
+      ...session,
+      vm: {
+        ...session.vm,
+        pendingRoll: () => ({
+          ...baseRoll,
+          mode: 'advantage' as const,
+          roll: { ...baseRoll.roll, mode: 'advantage' as const, d20: [7, 18], kept: 18 },
+        }),
+      },
+    };
+    const dualHtml = render({ session: dualSession, layout: 'bg3', settings: { reducedMotion: true } });
+    expect(dualHtml).toContain('lp-rollview__dice is-dual');
+    expect(dualHtml.match(/class="lp-d20__canvas"/g)?.length).toBe(2);
+  });
+
+  it('мировые полосы HP над юнитами, маяк фокуса и двусторонняя подсветка в InitiativeBar и TopBar', () => {
+    const combat = createMockSession('combat');
+    const init = combat.vm.initiative();
+    const enemy = init.entries.find((e) => e.faction === 'hostile');
+    if (!enemy) throw new Error('expected hostile entry in combat fixture');
+    const combatInspected = {
+      ...combat,
+      input: {
+        ...combat.input,
+        snapshot: () => ({ ...combat.input.snapshot(), inspected: enemy.entityId }),
+      },
+    };
+    const combatHtml = render({
+      session: combatInspected,
+      layout: 'bg3',
+      worldToScreen: () => ({ x: 520, y: 310, visible: true }),
+    });
+    expect(combatHtml).toContain(`data-world-hp="${enemy.entityId}"`);
+    expect(combatHtml).toContain(`data-focus-beacon="${enemy.entityId}"`);
+    expect(combatHtml).toContain(`data-init-entity="${enemy.entityId}"`);
+    expect(combatHtml).toContain('data-inspected="1"');
+    expect(combatHtml).toContain('lp-init__hp');
+
+    // Вне боя осмотренное существо отображается компактной карточкой в TopBar.
+    const explore = createMockSession('start');
+    const anyEntity =
+      Object.values(explore.getState().entities).find((e) => e.faction !== 'party') ??
+      Object.values(explore.getState().entities)[0];
+    if (!anyEntity) throw new Error('expected entity in exploration fixture');
+    const exploreInspected = {
+      ...explore,
+      input: {
+        ...explore.input,
+        snapshot: () => ({ ...explore.input.snapshot(), inspected: anyEntity.id }),
+      },
+    };
+    const exploreHtml = render({ session: exploreInspected, layout: 'bg3' });
+    expect(exploreHtml).toContain(`data-inspected-card="${anyEntity.id}"`);
+  });
+
+  it('AoE-таргетинг без якоря не дублирует два баннера заклинания одновременно', () => {
+    const aoe = createMockSession('aoe');
+    const html = render({ session: aoe, layout: 'bg3' });
+    expect(html).toContain('lp-targeting');
+    expect(html).not.toContain('data-hover-mode="combat"');
+  });
+
+  it('исследование скрывает боевой бюджет движения и показывает спокойное кольцо с ∞', () => {
+    const base = createMockSession('start');
+    const session = {
+      ...base,
+      vm: {
+        ...base.vm,
+        hoverInfo: () => ({
+          mode: 'select' as const,
+          target: { point: { x: 4, y: 0, z: 4 } },
+          path: { length: 5, cost: 5, remaining: 4, reachable: true },
+          cover: 'none' as const,
+          highGround: false,
+          modifiers: [],
+          warnings: [],
+          reasons: [],
+          valid: true,
+          preview: [],
+          cursor: 'move' as const,
+        }),
+      },
+    };
+    const html = render({ session, layout: 'bg3' });
+    expect(html).toContain('lp-tactical-orb__ring-idle');
+    expect(html).toContain('data-move-pill="explore"');
+    expect(html).toContain('∞');
+    expect(html).not.toContain('lp-tactical-orb__plan');
+    expect(html).not.toContain('lp-tactical-orb__move"');
+    expect(html).not.toContain('9 →');
+  });
+
+  it('PartyPanel показывает ПО 1/2 (RU) / CR 1/2 (EN) вместо Ур. 0 для монстров', () => {
+    const base = createMockSession('combat');
+    const baseParty = base.vm.party();
+    const first = baseParty.members[0];
+    if (!first) throw new Error('expected party member');
+    const session = {
+      ...base,
+      vm: {
+        ...base.vm,
+        party: () => ({
+          ...baseParty,
+          members: [{ ...first, level: 0, cr: 0.5 }, ...baseParty.members.slice(1)],
+        }),
+      },
+    };
+    const ruHtml = render({ session, layout: 'bg3', settings: { lang: 'ru' } });
+    const enHtml = render({ session, layout: 'bg3', settings: { lang: 'en' } });
+    expect(ruHtml).toContain('ПО 1/2');
+    expect(ruHtml).not.toContain('Ур. 0');
+    expect(enHtml).toContain('CR 1/2');
+    expect(enHtml).not.toContain('Lv 0');
+  });
+
+  it('RollView показывает кнопку Пропустить во время броска и яркую Продолжить после приземления', () => {
+    const session = createMockSession('roll');
+    const rollingRu = render({ session, layout: 'bg3', settings: { reducedMotion: false, lang: 'ru' } });
+    const rollingEn = render({ session, layout: 'bg3', settings: { reducedMotion: false, lang: 'en' } });
+    expect(rollingRu).toContain('lp-rollview__primary is-skipping');
+    expect(rollingRu).toContain('Пропустить');
+    expect(rollingEn).toContain('Skip');
+
+    const settledRu = render({ session, layout: 'bg3', settings: { reducedMotion: true, lang: 'ru' } });
+    const settledEn = render({ session, layout: 'bg3', settings: { reducedMotion: true, lang: 'en' } });
+    expect(settledRu).toContain('lp-rollview__primary is-continue');
+    expect(settledRu).toContain('Продолжить');
+    expect(settledEn).toContain('Continue');
+  });
+
+  it('реакция Щит рендерит тёплую золотисто-бронзовую SVG-иконку вместо холодного растра', () => {
+    const base = createMockSession('combat');
+    const prompt = {
+      id: 'p',
+      who: 'pim',
+      reaction: 'shield',
+      window: 'afterRoll',
+      trigger: { actor: 'corvin', target: 'pim' },
+      options: ['1'],
+    } as ReactionPrompt;
+    const session = { ...base, getState: () => ({ ...base.getState(), pendingReaction: prompt }) };
+    const html = render({ session, layout: 'bg3' });
+    expect(html).toContain('data-icon-tone="defense"');
+    expect(html).not.toContain('icon-shield-spell');
+  });
 });

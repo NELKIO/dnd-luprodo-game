@@ -2,6 +2,7 @@ import { createMockSession, type GameSession } from '@luprodo/game';
 import { describe, expect, it, vi } from 'vitest';
 import { reactionPromptVM } from '../src/adapters/reaction';
 import { damageRollLinks, shortRollId } from '../src/adapters/rolls';
+import { glyphFor } from '../src/components/Art';
 import { DndStore, type DragItem } from '../src/dnd/dnd';
 import type { GameEvent, ReactionPrompt } from '../src/gameTypes';
 import { createT, roman, UI_STRINGS } from '../src/i18n/useT';
@@ -199,5 +200,72 @@ describe('UX-5: объяснение реакции', () => {
     expect(vm?.options).toHaveLength(2);
     expect(vm?.policy).toBe('ask');
     expect(reactionPromptVM(base)).toBeNull();
+  });
+
+  it('различает «Пропустить сейчас» и «Всегда пропускать» в ru/en и даёт превью урона для Адского возмездия', () => {
+    expect(UI_STRINGS.ru['ui.reaction.decline']).not.toBe(UI_STRINGS.ru['ui.reaction.policy.off']);
+    expect(UI_STRINGS.en['ui.reaction.decline']).not.toBe(UI_STRINGS.en['ui.reaction.policy.off']);
+
+    const base = createMockSession('combat');
+    const hellish = (base.content.reactions.hellishRebuke ?? {
+      id: 'hellishRebuke',
+      name: 'ui.reaction.title',
+      desc: 'ui.reaction.title',
+      window: 'afterDamage' as const,
+      scope: 'self' as const,
+      cost: [{ res: 'reaction', amount: 1 }],
+      prompt: 'ask' as const,
+      do: [
+        {
+          e: 'save' as const,
+          who: 'attacker' as const,
+          ability: 'dex' as const,
+          dc: 13,
+          onFail: [{ e: 'damage' as const, to: 'attacker' as const, amount: { dice: '2d10' }, type: 'fire' as const }],
+          onSuccess: [
+            {
+              e: 'damage' as const,
+              to: 'attacker' as const,
+              amount: { half: { dice: '2d10' } },
+              type: 'fire' as const,
+            },
+          ],
+        },
+      ],
+    }) as GameSession['content']['reactions'][string];
+    const prompt: ReactionPrompt = {
+      id: 'p-hr',
+      who: 'pim',
+      reaction: 'hellishRebuke',
+      window: 'afterDamage',
+      trigger: { actor: 'corvin', target: 'pim' },
+    } as ReactionPrompt;
+    const session: GameSession = {
+      ...base,
+      content: { ...base.content, reactions: { ...base.content.reactions, hellishRebuke: hellish } },
+      getState: () => ({ ...base.getState(), pendingReaction: prompt }),
+    };
+    const vm = reactionPromptVM(session);
+    expect(vm?.effect).toBeDefined();
+    expect(vm?.effect?.damageType).toBe('fire');
+    const t = createT('ru', base.content.loc as never);
+    expect(vm?.effect ? t(vm.effect.text) : '').toContain('2d10');
+  });
+
+  it('базовые действия и заклинания получают узнаваемые и различные глифы', () => {
+    expect(glyphFor('meleeAttack')).toBe('sword');
+    expect(glyphFor('rangedAttack')).toBe('bow');
+    expect(glyphFor('burningHands')).toBe('burningFan');
+    expect(glyphFor('fireBolt')).toBe('fireball');
+    expect(glyphFor('dash')).toBe('wingedBoot');
+    expect(glyphFor('disengage')).toBe('disengage');
+    expect(glyphFor('dodge')).toBe('dodge');
+    expect(glyphFor('hide')).toBe('stealth');
+    expect(glyphFor('shove')).toBe('shove');
+    expect(glyphFor('drinkPotion')).toBe('flask');
+    expect(glyphFor('shield')).toBe('shieldPlus');
+    expect(glyphFor('steadyAim')).toBe('crosshair');
+    expect(glyphFor('tripAttack')).toBe('trip');
+    expect(glyphFor('riposte')).toBe('riposte');
   });
 });

@@ -29,6 +29,8 @@ export interface CharacterSetDeps {
 export interface CharacterSet {
   get(id: EntityId): CharacterView | undefined;
   readonly size: number;
+  /** Плоский список активных существ для обхода без аллокаций. */
+  readonly entries: readonly { readonly id: EntityId; readonly view: CharacterView }[];
   /** Привести набор к состоянию; `initial` — без скрытия до появления (старт, `sync`). */
   reconcile(state: GameState, initial: boolean): void;
   /** Показать/скрыть (подача появления/ухода). */
@@ -119,6 +121,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     get size() {
       return list.length;
     },
+    entries: list,
     spawnHidden,
     reconcile(state, initial) {
       for (const c of Object.values(state.entities)) {
@@ -187,7 +190,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
           const life = state.entities[id]?.life.state ?? 'alive';
           if (v.animator.baseState !== 'dead' && v.animator.baseState !== 'downed' && life === 'alive') {
             if (pose.moving) {
-              v.animator.setBase(pose.kind === 'walk' && live.speed < 3 ? 'walk' : 'run');
+              v.animator.setBase(pose.kind === 'walk' ? 'walk' : 'run');
               v.animator.setLocomotionScale(live.speed / 4.2);
             } else v.animator.setBase('idle');
           }

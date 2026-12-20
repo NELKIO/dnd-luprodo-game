@@ -95,9 +95,9 @@ function candidateOrder(state: GameState, ctx: WindowContext): EntityId[] {
 function inScope(state: GameState, session: Session, def: ReactionDef, c: Creature, ctx: WindowContext): boolean {
   if (ctx.candidates) return ctx.candidates.includes(c.id);
   if (def.scope === 'self') return c.id === ctx.actor || c.id === ctx.target;
-  if (c.id === ctx.actor || c.id === ctx.target) return false;
+  if (c.id === ctx.actor || (def.window !== 'beforeAction' && c.id === ctx.target)) return false;
   const d = toMeters(def.scope.observerWithin);
-  const near = [ctx.actor, ctx.target].some((id) => {
+  const near = (def.window === 'beforeAction' ? [ctx.actor] : [ctx.actor, ctx.target]).some((id) => {
     const o = id !== undefined ? state.entities[id] : undefined;
     return o !== undefined && creatureDistance(c, o) <= d + EPS;
   });
@@ -205,7 +205,7 @@ function payAndRun(
     draft,
     session,
     def.do,
-    { roles, dealer: c.id, event: windowEvent(ctx), ...(level !== undefined ? { slotLevel: level } : {}) },
+    { roles, window: ctx, dealer: c.id, event: windowEvent(ctx), ...(level !== undefined ? { slotLevel: level } : {}) },
     out,
     ctx.roll ? { roll: ctx.roll } : undefined,
   );
@@ -274,7 +274,7 @@ export function openWindowIn(
         break;
       }
     }
-    if (!accepted) return;
+    if (!accepted || ctx.interrupted) return;
   }
 }
 
@@ -331,6 +331,7 @@ function windowPass(
         if (d.option !== undefined && options?.includes(d.option)) option = d.option;
       }
       payAndRun(draft, session, def, c, roles, ctx, option, out);
+      if (ctx.interrupted) return true;
       accepted = true;
     }
   }

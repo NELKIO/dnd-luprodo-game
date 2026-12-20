@@ -2,7 +2,7 @@
  * Контроллер ввода (контракты §5.2): режимы выбор/движение/таргетинг/диалог, оверлей, курсор,
  * горячие клавиши. Скин передаёт сырые события (`pick = renderer.pick(x, y)`), UI — клики по хотбару и портретам.
  */
-import type { Command, CommandResult, EntityId, GameEvent, GameState, Reason } from '@luprodo/rules';
+import type { Command, CommandResult, Creature, EntityId, GameEvent, GameState, Reason } from '@luprodo/rules';
 import { effectiveAction, targetCount } from '@luprodo/rules';
 import { controllable } from '../control';
 import type { Adapter, Context } from '../rulesAdapter';
@@ -15,9 +15,11 @@ import type {
   InputMode,
   InputSnapshot,
   KeyMods,
+  LivePositions,
   OverlayState,
   PickResult,
   PointerButton,
+  PresentationQueue,
   RecordedFixture,
   UiIntent,
 } from '../types';
@@ -29,6 +31,8 @@ export interface InputDeps {
   ctx: Context & { adapter: Adapter };
   send(cmd: Command): CommandResult;
   hotbar(actor: EntityId): HotbarVM;
+  live?: LivePositions;
+  presentation?: PresentationQueue;
 }
 
 export interface InputImpl extends InputController {
@@ -53,19 +57,47 @@ export function createInputController(deps: InputDeps): InputImpl {
   let mode: InputMode = SELECT;
   let selection: EntityId[] = [];
   let hover: PickResult | undefined;
+  let inspected: EntityId | undefined;
   let showInteractables = false;
   let analysis: Analysis = { hover: null, cursor: 'default', highlights: [], markers: [], rangeRings: [], click: [] };
   let overlay: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
   const listeners = new Set<(s: InputSnapshot) => void>();
   const intents = new Set<(i: UiIntent) => void>();
-  /** Намерения `held`, отправленные до первого подписчика. */
+  /** Намерения `held`, отправленные до первого подписчика; очищаются после синхронного коммита монтирования. */
   let held: UiIntent[] = [];
+  let heldGen = 0;
+
+  const shownHp = (c: Creature): number => {
+    let hp = c.hp.current;
+    for (const e of deps.presentation?.queued() ?? []) {
+      if (e.t === 'damage' && e.target === c.id) hp += e.amount;
+      else if (e.t === 'healed' && e.target === c.id) hp -= e.amount;
+    }
+    return Math.max(0, Math.min(c.hp.max, hp));
+  };
 
   const currentActor = (): EntityId | undefined => {
     const s = S();
     const turn = s.combat?.turn.actorId;
     if (s.mode === 'combat') return turn && controllable(s.entities[turn], deps.localPlayerId) ? turn : undefined;
     return selection[0] ?? s.party.leader;
+  };
+
+  const stopExplorationWalk = (): boolean => {
+    const s = S();
+    if (s.mode !== 'exploration' || !deps.live) return false;
+    const pathActors = Object.keys(s.paths ?? {});
+    const candidates = pathActors.length > 0 ? pathActors : s.party.members;
+    const moving = candidates.filter((id) => deps.live?.isMoving(id));
+    if (moving.length === 0) return false;
+    let stopped = false;
+    for (const actor of moving) {
+      const pose = deps.live.get(actor);
+      if (!pose) continue;
+      const r = deps.send({ t: 'stop', actor, at: pose.pos });
+      if (r.ok) stopped = true;
+    }
+    return stopped;
   };
 
   const snapshot = (): InputSnapshot => {
@@ -77,20 +109,30 @@ export function createInputController(deps: InputDeps): InputImpl {
       selection: [...selection],
       ...(actor ? { actor } : {}),
       ...(hover ? { hover: { ...hover } } : {}),
+      ...(inspected ? { inspected } : {}),
       showInteractables,
     };
   };
 
   const recompute = () => {
     const s = S();
+    if (inspected && !s.entities[inspected]) inspected = undefined;
     analysis = analyze({
       s,
       ctx: deps.ctx,
       mode,
       ...(currentActor() ? { actor: currentActor() as EntityId } : {}),
       ...(hover ? { pick: hover } : {}),
+      shownHp,
     });
     const highlights = [...analysis.highlights];
+    if (inspected) {
+      const target = s.entities[inspected];
+      if (target && !highlights.some((h) => h.entity === inspected)) {
+        const kind = target.faction === 'hostile' ? 'enemy' : target.faction === 'party' ? 'ally' : 'neutral';
+        highlights.push({ entity: inspected, kind });
+      }
+    }
     if (showInteractables) {
       for (const p of deps.ctx.map.def.props)
         if (p.interact?.length && !s.props[p.id]?.destroyed && !highlights.some((h) => h.prop === p.id))
@@ -114,7 +156,10 @@ export function createInputController(deps: InputDeps): InputImpl {
   };
 
   const emit = (i: UiIntent, opts?: { held?: boolean }) => {
-    if (intents.size === 0 && opts?.held) held.push(i);
+    if (intents.size === 0 && opts?.held) {
+      heldGen += 1;
+      held.push(i);
+    }
     for (const fn of [...intents]) fn(i);
   };
 
@@ -157,6 +202,9 @@ export function createInputController(deps: InputDeps): InputImpl {
     get hover() {
       return hover;
     },
+    get inspected() {
+      return inspected;
+    },
     snapshot,
     subscribe(fn) {
       listeners.add(fn);
@@ -164,16 +212,29 @@ export function createInputController(deps: InputDeps): InputImpl {
     },
     onIntent(fn) {
       intents.add(fn);
-      const waiting = held;
-      held = [];
-      for (const i of waiting) fn(i);
+      if (held.length > 0) {
+        const waiting = [...held];
+        const gen = heldGen;
+        queueMicrotask(() => {
+          if (heldGen === gen) held = [];
+        });
+        for (const i of waiting) fn(i);
+      }
       return () => intents.delete(fn);
     },
     hoverInfo: () => analysis.hover,
     emit,
 
     pointerMove(pick) {
-      hover = { ...pick };
+      const next = pick.entity || pick.prop || pick.point ? { ...pick } : undefined;
+      if (!next && !hover) return;
+      hover = next;
+      recompute();
+    },
+
+    clearHover() {
+      if (!hover) return;
+      hover = undefined;
       recompute();
     },
 
@@ -184,12 +245,16 @@ export function createInputController(deps: InputDeps): InputImpl {
       if (button === 'right') {
         if (mode.kind === 'targeting' && mode.picked.length > 0) mode = { ...mode, picked: mode.picked.slice(0, -1) };
         else if (mode.kind !== 'select') mode = SELECT;
+        else if (pick.entity && S().entities[pick.entity]) {
+          inspected = pick.entity;
+        }
         recompute();
         return;
       }
       if (button !== 'left') return;
-      const a = analysis;
-      if (a.select) return ctl.select([a.select], { additive: !!(mods?.shift || mods?.ctrl) });
+      let a = analysis;
+      if (a.select) return ctl.select([a.select], { additive: !!(mods?.shift || mods?.ctrl || mods?.meta) });
+      if (a.inspect) return ctl.inspect?.(a.inspect);
       const actor = currentActor();
       if (a.loot && actor) return emit({ t: 'toggleInventory', actor, container: a.loot });
       if (a.addTarget && mode.kind === 'targeting') {
@@ -198,9 +263,27 @@ export function createInputController(deps: InputDeps): InputImpl {
         return;
       }
       if (a.click.length === 0) {
-        if (a.hover && !a.hover.valid) reject(mode.kind === 'targeting' ? 'useAction' : 'moveTo', a.hover.reasons);
+        if (mode.kind === 'select' && pick.entity && S().entities[pick.entity]) {
+          ctl.inspect?.(pick.entity);
+          return;
+        }
+        if (a.hover && !a.hover.valid) {
+          const cmd: Command['t'] =
+            mode.kind === 'targeting' ? 'useAction' : pick.prop ? 'interact' : pick.entity ? 'useAction' : 'moveTo';
+          reject(cmd, a.hover.reasons);
+        }
         return;
       }
+      // Re-clicking a new destination while walking in exploration: halt at current live positions first so
+      // the new A* path begins smoothly from where the party actually stands instead of teleporting.
+      if (S().mode === 'exploration' && deps.live?.isMoving() && a.click.some((c) => c.t === 'moveTo')) {
+        if (stopExplorationWalk()) {
+          recompute();
+          a = analysis;
+          if (a.click.length === 0) return;
+        }
+      }
+      if (pick.entity && S().entities[pick.entity]?.faction === 'hostile') inspected = pick.entity;
       const wasTargeting = mode.kind !== 'select';
       if (run(a.click) && wasTargeting) mode = SELECT;
       recompute();
@@ -222,6 +305,7 @@ export function createInputController(deps: InputDeps): InputImpl {
           return ctl.endTurn();
         case 'Escape':
           if (mode.kind === 'targeting' || mode.kind === 'move') return ctl.cancel();
+          if (stopExplorationWalk()) return recompute();
           return emit({ t: 'closeTop' });
         case 'Tab':
           showInteractables = !showInteractables;
@@ -245,6 +329,21 @@ export function createInputController(deps: InputDeps): InputImpl {
       if (valid.length === 0) return;
       selection = opts?.additive ? [...selection, ...valid.filter((id) => !selection.includes(id))] : valid;
       if (mode.kind === 'move' || (mode.kind === 'targeting' && !selection.includes(mode.actor))) mode = SELECT;
+      hover = undefined;
+      recompute();
+    },
+
+    inspect(id) {
+      inspected = id && S().entities[id] ? id : undefined;
+      hover = undefined;
+      recompute();
+    },
+
+    focus(id) {
+      if (!S().entities[id]) return;
+      inspected = id;
+      hover = undefined;
+      emit({ t: 'focus', entity: id });
       recompute();
     },
 
@@ -293,8 +392,12 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     cancel() {
       if (mode.kind === 'dialogue') return;
-      mode = SELECT;
-      recompute();
+      if (mode.kind !== 'select') {
+        mode = SELECT;
+        recompute();
+        return;
+      }
+      if (stopExplorationWalk()) recompute();
     },
 
     endTurn() {
@@ -329,8 +432,11 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     sync() {
       const s = S();
-      if (s.mode === 'dialogue') mode = { kind: 'dialogue' };
-      else if (mode.kind === 'dialogue') mode = SELECT;
+      if (s.mode === 'dialogue') {
+        mode = { kind: 'dialogue' };
+        hover = undefined;
+      } else if (mode.kind === 'dialogue') mode = SELECT;
+      if (s.mode === 'ended') hover = undefined;
       if (s.mode === 'combat') {
         const actor = currentActor();
         if ((mode.kind === 'targeting' || mode.kind === 'move') && mode.actor !== actor) mode = SELECT;
@@ -345,10 +451,12 @@ export function createInputController(deps: InputDeps): InputImpl {
     reset(init) {
       const s = S();
       held = [];
+      heldGen += 1;
       const active = s.mode === 'combat' ? currentActor() : s.party.leader;
       const restored = s.mode === 'combat' && deps.localPlayerId !== undefined ? undefined : init;
       selection = [...(restored?.selection ?? (active ? [active] : []))];
       hover = init?.hover ? structuredClone(init.hover) : undefined;
+      inspected = undefined;
       showInteractables = false;
       mode = SELECT;
       if (s.mode === 'dialogue') mode = { kind: 'dialogue' };

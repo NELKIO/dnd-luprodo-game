@@ -68,6 +68,7 @@ export function torchFlame(ps: ParticleSystem, at: THREE.Vector3, light: boolean
     ps.emit(EMBERS, at),
   ];
   const l = light ? new THREE.PointLight(PALETTE.torch, 9, 9, 1.7) : null;
+  if (l) l.name = 'torch:flame';
   if (l) {
     l.position.copy(at).add(new THREE.Vector3(0, 0.15, 0));
     l.castShadow = false;
@@ -155,7 +156,30 @@ export function fireSurface(
 }
 
 /** Огненный шар (взрыв бочки): вспышка, огонь, дым, искры. Возвращает длительность вспышки, с. */
-export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1): number {
+export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spellRadius?: number): number {
+  if (spellRadius !== undefined) {
+    ps.combat?.fireball(at, spellRadius);
+    // Lift bright cinders across the footprint, outside the smoky centre.
+    ps.emit(
+      {
+        ...EMBERS,
+        burst: 84,
+        rate: 0,
+        duration: 0.05,
+        shape: 'disk',
+        radius: spellRadius * 0.9,
+        life: [0.7, 1.45],
+        speed: [2, 5.5],
+        spread: 0.36,
+        gravity: 1.6,
+        size: [0.19, 0.055],
+        color0: '#fff69c',
+        color1: '#ff4209',
+        swirl: 0.1,
+      },
+      at,
+    );
+  }
   ps.emit(
     {
       layer: 'add',

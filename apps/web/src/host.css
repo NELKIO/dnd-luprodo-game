@@ -53,6 +53,140 @@ body,
   white-space: nowrap;
   cursor: help;
 }
+.gh-online-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.gh-online {
+  --signal: #e7a54a;
+  box-sizing: border-box;
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px 9px;
+  max-width: 100%;
+  white-space: nowrap;
+  padding: 4px 5px 4px 9px;
+  border: 1px solid #906638;
+  border-block-color: #ba8c50 #654426;
+  border-radius: 3px;
+  background: linear-gradient(170deg, #392819f7, #181310f5 42%, #0c0a09fa);
+  box-shadow:
+    inset 0 0 0 2px #100c09,
+    inset 0 3px 1px #ffdb8d3d,
+    0 3px 10px #0009;
+  font: 500 12px / 1.3 var(--gh-font);
+  color: var(--gh-dim);
+  text-shadow: 0 1px 2px #000;
+}
+.gh > .gh-online {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  max-width: calc(100% - 24px);
+}
+.gh-online[data-connection="online"] {
+  --signal: #82db9b;
+}
+.gh-online[data-connection="disconnected"] {
+  --signal: #ff5c62;
+}
+.gh-online strong {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 7px;
+  padding: 3px 8px;
+  border: 1px solid #62492f;
+  border-radius: 12px;
+  background: #080706;
+  font: 700 13px / 1.1 var(--gh-mono);
+  color: #ffdda0;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  user-select: all;
+}
+.gh-online strong::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--signal);
+  box-shadow:
+    0 0 7px var(--signal),
+    inset 0 1px #fff9;
+}
+.gh-online [role="status"] {
+  flex: 0 0 auto;
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--signal);
+}
+.gh-online b {
+  color: var(--gh-text);
+  font-size: 13px;
+}
+.gh-online[data-turn="mine"] b {
+  color: #ffce72;
+  text-shadow: 0 0 8px #f290295e;
+}
+.gh-online[data-turn="absent"] b {
+  color: var(--gh-bad);
+}
+.gh-online-confirm {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  gap: 6px;
+  white-space: nowrap;
+}
+.gh-online button {
+  padding: 4px 9px;
+  border: 1px solid #725336;
+  border-radius: 2px;
+  background: #2b2118;
+  font: inherit;
+  color: var(--gh-text);
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.gh-online > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  font-size: 19px;
+  line-height: 1;
+  color: var(--gh-dim);
+  background: transparent;
+  border-color: transparent;
+}
+.gh-online-confirm .gh-online-leave {
+  color: #ffad93;
+  background: #441c17;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .gh-online:is([data-connection="connecting"], [data-connection="reconnecting"]) strong::before {
+    animation: gh-signal 1.4s ease-in-out infinite;
+  }
+}
+@keyframes gh-signal {
+  50% {
+    opacity: 0.42;
+  }
+}
 .gh-toast {
   position: absolute;
   left: 50%;
@@ -183,6 +317,11 @@ body,
   background: var(--gh-on);
   color: var(--gh-on-ink);
   border-color: var(--gh-on);
+}
+.gh-online button:is(:hover, :focus-visible) {
+  border-color: var(--gh-on);
+  color: #ffe0aa;
+  background: #483222;
 }
 .gh-error button:focus-visible,
 .dev-btns button:focus-visible {

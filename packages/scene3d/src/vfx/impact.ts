@@ -43,6 +43,8 @@ const LOOKS: Record<string, ImpactLook> = {
     gravity: -0.5,
   },
   cold: { c0: '#f0ffff', c1: '#3f8fd8', layer: 'add', count: 36, speed: [1.2, 3.2], size: [0.16, 0.04], gravity: 2 },
+  lightning: { c0: '#e5ffff', c1: '#00afff', layer: 'add', count: 22, speed: [2, 6], size: [0.13, 0.02], gravity: 5 },
+  thunder: { c0: '#e1fdff', c1: '#786bff', layer: 'add', count: 30, speed: [2, 5], size: [0.18, 0.03], gravity: 1 },
   poison: {
     c0: '#c8f070',
     c1: '#3c6a18',

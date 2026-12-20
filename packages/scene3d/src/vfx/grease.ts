@@ -1,6 +1,6 @@
 /**
  * Поверхность-лужа (жир, лёд, кислота…): глянцевое пятно с неровным краем и медленно ползущим бликом, появляется и
- * исчезает плавно. Прозрачная декаль на 2 см над полом; меш на каждую опасность. Материал даёт вызывающий
+ * исчезает плавно. Прозрачная декаль на 3 см над полом; меш на каждую опасность. Материал даёт вызывающий
  * (из фабрики материалов сцены — с хуком скина); лужа владеет им и освобождает при удалении.
  */
 import * as THREE from 'three';
@@ -39,10 +39,11 @@ export function greaseSurface(center: THREE.Vector3, r: number, mat: THREE.Mater
   mat.depthWrite = false;
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -2;
+  mat.polygonOffsetUnits = -2;
   const std = mat as THREE.MeshStandardMaterial;
   const baseRough = std.isMeshStandardMaterial ? std.roughness : 0;
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.position.copy(center).add(new THREE.Vector3(0, 0.02, 0));
+  mesh.position.copy(center).add(new THREE.Vector3(0, 0.03, 0));
   mesh.scale.setScalar(r);
   mesh.receiveShadow = true;
   mesh.renderOrder = 2;
@@ -69,7 +70,7 @@ export function greaseSurface(center: THREE.Vector3, r: number, mat: THREE.Mater
       if (target === 0 && mat.opacity < 0.02 && done) dispose();
     },
     setShape(c, radius) {
-      mesh.position.copy(c).add(new THREE.Vector3(0, 0.02, 0));
+      mesh.position.copy(c).add(new THREE.Vector3(0, 0.03, 0));
       mesh.scale.setScalar(radius);
     },
     remove() {

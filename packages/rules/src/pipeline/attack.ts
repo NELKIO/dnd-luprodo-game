@@ -38,7 +38,7 @@ import type { GameEvent, RollBreakdown, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
 import { addGroup, type DamageGroup, dealDamage, isTargetDamage } from './damage';
 import { effectsUseWeaponDamage, type WeaponUse, weaponFor } from './declare';
-import { ownActions } from './economy';
+import { addUsage, featuresOf, ownActions, usageOf } from './economy';
 import { applyMastery } from './mastery';
 import { runEffects } from './run';
 import { cloneState, type Session, type WindowContext } from './session';
@@ -140,6 +140,21 @@ export function rollPacket(
     addGroup(groups, type, rollDamage(amount, vctx, draft.rng, ctx.crit === true && e.crit !== 'none', type));
   }
   const firstType = groups[0]?.type ?? weaponType;
+  // Check wounds before this packet lands, not in attackHit after HP loss.
+  const victim = target && draft.entities[target];
+  const attacker = draft.entities[req.attacker];
+  if (
+    firstType &&
+    victim &&
+    attacker &&
+    victim.hp.current < victim.hp.max &&
+    weaponType &&
+    featuresOf(attacker, content).includes('colossusSlayer') &&
+    !usageOf(attacker, 'turn', 'colossusSlayer')
+  ) {
+    addUsage(attacker, 'turn', 'colossusSlayer');
+    addGroup(groups, firstType, rollDamage({ dice: '1d8' }, vctx, draft.rng, ctx.crit === true, firstType));
+  }
   if (req.extraDamage !== undefined && firstType) {
     addGroup(groups, firstType, rollDamage(req.extraDamage, vctx, draft.rng, ctx.crit === true, firstType));
   }
@@ -191,7 +206,7 @@ function situationalDisadvantage(
       ).ok;
     if (hostileAdjacent(state, a, sees, (x) => activeStatusIds(x, content).has('incapacitated'))) return true;
     const normal = w?.rangeNormal;
-    if (normal && targetDist > toMeters(normal) + EPS) return true;
+    if (normal && targetDist > toMeters(normal) + EPS && !featuresOf(a, content).includes('sharpshooter')) return true;
   }
   if (w?.properties.includes('heavy')) {
     const need = w.range === 'ranged' ? 'dex' : 'str';
@@ -239,7 +254,8 @@ function attackOnce(
     if (dh >= HIGH_GROUND_MIN_DELTA - EPS) mods.push({ label: 'rules.roll.highGround', value: 2 });
     else if (dh <= -HIGH_GROUND_MIN_DELTA + EPS) mods.push({ label: 'rules.roll.lowGround', value: -2 });
   }
-  const acBonus = t ? coverBonus(coverAgainst(draft, session.map, a.pos, t, [a.id])) : 0;
+  const ignoresCover = req.kind === 'rangedWeapon' && featuresOf(a, content).includes('sharpshooter');
+  const acBonus = t && !ignoresCover ? coverBonus(coverAgainst(draft, session.map, a.pos, t, [a.id])) : 0;
   const event: EvalEvent = {
     attack: info,
     action: req.action,

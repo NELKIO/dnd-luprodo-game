@@ -74,9 +74,27 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
   return (
     <div className={`hub hub--${preset}`} data-hub>
       <nav className="hub-bar">
-        <a className="hub-link" href={`?gallery=1&lang=${lang}`}>
-          <Glyph name="book" /> {t('ui.hub.gallery')}
-        </a>
+        <details className="hub-dev">
+          <summary>Dev</summary>
+          <div>
+            <a className="hub-link" href={`?gallery=1&lang=${lang}`}>
+              <Glyph name="book" /> {t('ui.hub.gallery')}
+            </a>
+            <label className="hub-cp">
+              {t('ui.hub.startAt')}
+              <select value={cp} onChange={(e) => setCp(e.target.value as CheckpointId)} data-cp-select>
+                {CHECKPOINT_IDS.map((id) => (
+                  <option key={id} value={id}>
+                    {t(`ui.hub.cp.${id}`)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button type="button" onClick={() => onPlay(preset, cp)}>
+              {t(`ui.hub.cp.${cp}`)} →
+            </button>
+          </div>
+        </details>
         <fieldset className="hub-seg" aria-label={t('ui.hub.lang')}>
           {(['ru', 'en'] as const).map((l) => (
             <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
@@ -98,32 +116,33 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
             <h1 id="hub-title">{t('ui.hub.title')}</h1>
             <p className="hub-sub">{t('ui.hub.subtitle')}</p>
             <div className="hub-actions">
-              <button type="button" className="hub-btn hub-new" onClick={() => onPlay(preset, cp)} data-menu-new>
-                <Glyph name="book" /> {t('ui.hub.new')}
-              </button>
-              <button
-                type="button"
-                className="hub-btn"
-                data-menu-continue
-                disabled={!save}
-                aria-describedby="hub-saves"
-                onClick={() => {
-                  if (save) onContinue(save);
-                }}
-              >
-                <Glyph name={save ? 'book' : 'lock'} /> {t('ui.hub.continue')}
-              </button>
-              <small id="hub-saves" data-has-save={save ? '1' : '0'}>
-                {save ? formatSaveMeta(save, lang, t) : t('ui.hub.saves')}
-              </small>
-              <button type="button" className="hub-btn" onClick={() => onPlay(preset, 'combat')} data-menu-battle>
-                <Glyph name="sword" /> {t('ui.hub.battle')}
-              </button>
-              <button type="button" className="hub-btn hub-btn--studio" onClick={onSimulator} data-menu-simulator>
+              <button type="button" className="hub-btn hub-new" onClick={onSimulator} data-menu-simulator>
                 <Glyph name="daggers" /> {t('ui.hub.simulator')}
               </button>
-              <button type="button" className="hub-btn hub-btn--studio" onClick={onCreator} data-menu-creator>
+              <small>{t('ui.hub.simHint')}</small>
+              <button type="button" className="hub-btn" onClick={onCreator} data-menu-creator>
                 <Glyph name="star" /> {t('ui.hub.creator')}
+              </button>
+              {save && (
+                <>
+                  <button
+                    type="button"
+                    className="hub-btn"
+                    data-menu-continue
+                    aria-describedby="hub-saves"
+                    onClick={() => {
+                      if (save) onContinue(save);
+                    }}
+                  >
+                    <Glyph name={save ? 'book' : 'lock'} /> {t('ui.hub.continue')}
+                  </button>
+                  <small id="hub-saves" data-has-save={save ? '1' : '0'}>
+                    {save ? formatSaveMeta(save, lang, t) : t('ui.hub.saves')}
+                  </small>
+                </>
+              )}
+              <button type="button" className="hub-btn" onClick={() => onPlay(preset, 'start')} data-menu-new>
+                <Glyph name="book" /> {t('ui.hub.new')}
               </button>
               <button
                 type="button"
@@ -153,16 +172,6 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
                 </button>
               ))}
             </div>
-            <label className="hub-cp">
-              {t('ui.hub.startAt')}
-              <select value={cp} onChange={(e) => setCp(e.target.value as CheckpointId)} data-cp-select>
-                {CHECKPOINT_IDS.map((id) => (
-                  <option key={id} value={id}>
-                    {t(`ui.hub.cp.${id}`)}
-                  </option>
-                ))}
-              </select>
-            </label>
           </section>
         </main>
       )}

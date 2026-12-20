@@ -14,7 +14,7 @@ import {
   startCombat,
   type Vec3,
 } from '@luprodo/rules';
-import type { CharacterAppearance } from '../creator/appearance';
+import { type CharacterAppearance, inferOutfitStyle } from '../creator/appearance';
 import { buildCreatureTemplate } from '../creator/builder';
 import { createSession, type LiveGameSession } from '../session';
 import type { PresentationSink, Transport } from '../types';
@@ -103,8 +103,34 @@ export function buildBattleScenario(config: BattleConfig, packs: readonly string
       source.kind === 'custom' ? buildCreatureTemplate(source.draft, base) : base.creatures[source.templateId];
     if (!template) throw new Error('battle.noTemplate');
     const display = slot.displayName ?? custom?.name;
-    const appearance = slot.appearance ?? custom?.appearance;
-    if (appearance) appearances[slotId] = { ...appearance };
+    const rawAppearance = slot.appearance ?? custom?.appearance;
+    const appearance = rawAppearance
+      ? {
+          ...rawAppearance,
+          ...(custom
+            ? {
+                speciesId: custom.speciesId,
+                outfitStyle: inferOutfitStyle({
+                  bodyItemId: custom.equipment.body,
+                  classId: custom.classId,
+                  content: base,
+                }),
+              }
+            : {
+                ...(rawAppearance.speciesId || template.species
+                  ? { speciesId: rawAppearance.speciesId ?? template.species }
+                  : {}),
+                outfitStyle:
+                  rawAppearance.outfitStyle ??
+                  inferOutfitStyle({
+                    bodyItemId: template.equipment?.body,
+                    classId: template.classes?.[0]?.classId,
+                    content: base,
+                  }),
+              }),
+        }
+      : undefined;
+    if (appearance) appearances[slotId] = appearance;
     if (display || appearance) {
       // Namespace per slot: two players may import the same draft or rename the same monster.
       const id = `battle:${slotId}`;

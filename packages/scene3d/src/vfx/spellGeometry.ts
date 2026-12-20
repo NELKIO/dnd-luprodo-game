@@ -1,0 +1,50 @@
+import * as THREE from 'three';
+
+export const TAU = Math.PI * 2;
+
+/** Batch the small, solid-colour pieces of a spell into one draw call. */
+export class SpellGeometry {
+  private positions: number[] = [];
+  private colors: number[] = [];
+  private indices: number[] = [];
+
+  piece(geometry: THREE.BufferGeometry, color: string) {
+    const offset = this.positions.length / 3;
+    const c = new THREE.Color(color);
+    const p = geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      this.positions.push(p.getX(i), p.getY(i), p.getZ(i));
+      this.colors.push(c.r, c.g, c.b);
+    }
+    const index = geometry.index;
+    for (let i = 0; i < (index?.count ?? p.count); i++) this.indices.push(offset + (index ? index.getX(i) : i));
+    geometry.dispose();
+  }
+
+  /** Straight segments preserve sharp corners even seen end-on. */
+  stroke(a: THREE.Vector3, b: THREE.Vector3, width: number, color: string) {
+    // A diamond cross-section, directly in the shared buffers (hundreds of web segments).
+    const axis = b.clone().sub(a).normalize();
+    const u = new THREE.Vector3(0, 1, 0);
+    if (Math.abs(axis.y) > 0.99) u.set(1, 0, 0);
+    u.cross(axis).normalize().multiplyScalar(width);
+    const v = axis.clone().cross(u);
+    const c = new THREE.Color(color);
+    const offset = this.positions.length / 3;
+    for (const [i, d] of [u, v, u.clone().negate(), v.clone().negate()].entries()) {
+      this.positions.push(a.x + d.x, a.y + d.y, a.z + d.z, b.x + d.x, b.y + d.y, b.z + d.z);
+      this.colors.push(c.r, c.g, c.b, c.r, c.g, c.b);
+      const j = offset + i * 2;
+      const next = offset + ((i + 1) % 4) * 2;
+      this.indices.push(j, next, j + 1, j + 1, next, next + 1);
+    }
+  }
+
+  build() {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
+    g.setIndex(this.indices);
+    return g;
+  }
+}

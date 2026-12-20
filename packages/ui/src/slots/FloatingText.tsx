@@ -1,19 +1,23 @@
 /**
- * Всплывающие числа над юнитами (контракты §8): урон цветом типа, «Крит!», «Промах», лечение. Привязка —
- * `worldToScreen(live-позиция)` каждый кадр, появление — по старту пакета подачи (синхронно с анимацией, §5.4).
- * Клик по числу урона открывает в журнале бросок, который его вызвал («кость с историей»).
+ * Мировой слой поверх 3D-сцены (контракты §8):
+ * — Всегда видимые компактные полосы HP над врагами (и союзниками в бою / при ранении), синхронизированные с `shownHp` (`pointer-events: none`).
+ * — Пульсирующий золотой маяк фокуса у ног существа при клике по портрету в верхней полосе / отряде (`pointer-events: none`).
+ * — Всплывающие числа урона цветом типа, «Крит!», «Промах», лечение; клик по числу урона раскрывает бросок в журнале.
  */
 import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { damageRollInBatch } from '../adapters/rolls';
-import { useScale, useUi } from '../context';
+import { useScale, useSessionValue, useUi } from '../context';
 import type { EntityId, GameEvent, Vec3 } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 
 export const FLOAT_LIFETIME_MS = 1500;
-/** Высота числа над точкой существа, м. */
-const HEAD_HEIGHT = 2.1;
+export const FOCUS_BEACON_MS = 2200;
+/** Высота полосы HP и чисел урона над точкой существа, м. */
+const BAR_HEIGHT = 2.02;
+const FLOAT_HEIGHT = 2.38;
+const FEET_HEIGHT = 0.08;
 
 interface FloatItem {
   id: number;
@@ -25,6 +29,19 @@ interface FloatItem {
   note?: string;
   rollId?: string;
   stack: number;
+}
+
+interface WorldBarVM {
+  id: EntityId;
+  faction: 'party' | 'hostile' | 'neutral';
+  shown: number;
+  max: number;
+  temp: number;
+  bloodied: boolean;
+  downed: boolean;
+  inspected: boolean;
+  hovered: boolean;
+  height: number;
 }
 
 /** Числа из пакета событий (чистая функция — тестируется отдельно). */
@@ -69,18 +86,60 @@ export function floatsFromEvents(
   return out;
 }
 
+function entityBarHeight(entity: { size?: string } | undefined): number {
+  const sz = entity?.size;
+  if (sz === 'large') return 2.65;
+  if (sz === 'huge' || sz === 'gargantuan') return 3.2;
+  if (sz === 'small') return 1.68;
+  return BAR_HEIGHT;
+}
+
 export function FloatingText(_: SlotProps) {
   const { session, worldToScreen, setFocusRoll, setWindows } = useUi();
   const scale = useScale();
   const t = useT();
   const [items, setItems] = useState<FloatItem[]>([]);
-  const nodes = useRef(new Map<string, HTMLElement>());
+  const [pulseFocus, setPulseFocus] = useState<{ entity: EntityId; seq: number } | null>(null);
+  const nodes = useRef(new Map<string, { el: HTMLElement; entity: EntityId; yOff: number }>());
   const tRef = useRef(t);
   tRef.current = t;
   const seq = useRef(0);
+  const pulseSeq = useRef(0);
 
+  // Живой список полос HP (все враги + союзники в бою или при ранении/осмотре).
+  const worldState = useSessionValue((vm, s) => {
+    const st = s.getState();
+    const inCombat = st.mode === 'combat';
+    const snap = s.input.snapshot();
+    const inspected = snap.inspected;
+    const hovered = snap.hover?.entity;
+    const bars: WorldBarVM[] = [];
+    for (const c of Object.values(st.entities)) {
+      const p = vm.portrait(c.id);
+      if (!p || p.life === 'dead') continue;
+      const isEnemy = p.faction !== 'party';
+      const isInspected = inspected === c.id;
+      const isHovered = hovered === c.id;
+      const injured = p.hp.shown < p.hp.max || p.hp.temp > 0 || p.life === 'downed';
+      if (!isEnemy && !inCombat && !injured && !isInspected && !isHovered) continue;
+      bars.push({
+        id: c.id,
+        faction: p.faction,
+        shown: p.hp.shown,
+        max: p.hp.max,
+        temp: p.hp.temp,
+        bloodied: p.bloodied,
+        downed: p.life === 'downed',
+        inspected: isInspected,
+        hovered: isHovered,
+        height: entityBarHeight(c as { size?: string }),
+      });
+    }
+    return { bars, inspected };
+  });
+
+  // Подписка на пакеты подачи (всплывающие числа урона).
   useEffect(() => {
-    // Таймеры исчезновения чисел снимаются вместе со слотом — без setState после размонтирования.
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const off = session.presentation.subscribe((p) => {
       if (p.phase !== 'start') return;
@@ -105,19 +164,39 @@ export function FloatingText(_: SlotProps) {
     };
   }, [session]);
 
+  // Пульсирующий маяк фокуса при намерении `focus` (клик по портрету в верхней полосе / отряде).
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const off = session.input.onIntent((intent) => {
+      if (intent.t !== 'focus' || !intent.entity) return;
+      const nextSeq = ++pulseSeq.current;
+      setPulseFocus({ entity: intent.entity, seq: nextSeq });
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setPulseFocus((cur) => (cur?.seq === nextSeq ? null : cur));
+      }, FOCUS_BEACON_MS);
+    });
+    return () => {
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [session]);
+
   // Привязка к юнитам каждый кадр (юниты двигаются, камера вращается).
   useEffect(() => {
     if (!worldToScreen) return;
     let raf = 0;
     const pos = (id: EntityId): Vec3 | undefined => session.live.get(id)?.pos ?? session.getState().entities[id]?.pos;
     const frame = () => {
-      for (const [key, el] of nodes.current) {
-        const [, id] = key.split('|') as [string, string];
-        const p = pos(id);
-        if (!p) continue;
-        const s = worldToScreen({ x: p.x, y: p.y + HEAD_HEIGHT, z: p.z });
-        el.style.transform = `translate(${s.x / scale}px, ${s.y / scale}px)`;
-        el.style.visibility = s.visible ? 'visible' : 'hidden';
+      for (const entry of nodes.current.values()) {
+        const p = pos(entry.entity);
+        if (!p) {
+          entry.el.style.visibility = 'hidden';
+          continue;
+        }
+        const s = worldToScreen({ x: p.x, y: p.y + entry.yOff, z: p.z });
+        entry.el.style.transform = `translate(${s.x / scale}px, ${s.y / scale}px)`;
+        entry.el.style.visibility = s.visible ? 'visible' : 'hidden';
       }
       raf = requestAnimationFrame(frame);
     };
@@ -126,14 +205,90 @@ export function FloatingText(_: SlotProps) {
   }, [worldToScreen, scale, session]);
 
   if (!worldToScreen) return null;
-  const bind = (key: string) => (el: HTMLElement | null) => {
-    if (el) nodes.current.set(key, el);
+
+  const initialPos = (entity: EntityId, yOff: number): CSSProperties | undefined => {
+    const p = session.live.get(entity)?.pos ?? session.getState().entities[entity]?.pos;
+    if (!p) return undefined;
+    const s = worldToScreen({ x: p.x, y: p.y + yOff, z: p.z });
+    return {
+      transform: `translate(${s.x / scale}px, ${s.y / scale}px)`,
+      visibility: s.visible ? 'visible' : 'hidden',
+    };
+  };
+
+  const bind = (key: string, entity: EntityId, yOff: number) => (el: HTMLElement | null) => {
+    if (el) nodes.current.set(key, { el, entity, yOff });
     else nodes.current.delete(key);
   };
+
+  const beaconEntity = pulseFocus?.entity ?? worldState.inspected;
+  const beaconPulsing = !!pulseFocus && pulseFocus.entity === beaconEntity;
+
   return (
     <div className="lp-floats" aria-hidden>
+      {beaconEntity ? (
+        <span
+          key={`beacon-${beaconEntity}-${beaconPulsing ? pulseFocus.seq : 'steady'}`}
+          className="lp-floats__anchor lp-floats__anchor--pass"
+          style={initialPos(beaconEntity, FEET_HEIGHT)}
+          ref={bind(`beacon|${beaconEntity}`, beaconEntity, FEET_HEIGHT)}
+        >
+          <span
+            className={`lp-focus-beacon ${beaconPulsing ? 'is-pulsing' : 'is-steady'}`}
+            data-focus-beacon={beaconEntity}
+          />
+        </span>
+      ) : null}
+
+      {worldState.bars.map((b) => {
+        const pct = b.max > 0 ? Math.max(0, Math.min(100, (b.shown / b.max) * 100)) : 0;
+        const tempPct = b.max > 0 && b.temp > 0 ? Math.max(0, Math.min(100, (b.temp / b.max) * 100)) : 0;
+        const isFocused = pulseFocus?.entity === b.id;
+        const showNums = b.inspected || b.hovered || isFocused || b.shown < b.max;
+        const cls = [
+          'lp-worldbar',
+          `is-${b.faction}`,
+          b.bloodied ? 'is-bloodied' : '',
+          b.downed ? 'is-downed' : '',
+          b.inspected ? 'is-inspected' : '',
+          b.hovered ? 'is-hovered' : '',
+          isFocused ? 'is-focused' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+        return (
+          <span
+            key={`bar-${b.id}`}
+            className="lp-floats__anchor lp-floats__anchor--pass"
+            style={initialPos(b.id, b.height)}
+            ref={bind(`bar|${b.id}`, b.id, b.height)}
+          >
+            <span
+              className={cls}
+              data-world-hp={b.id}
+              style={{ '--wb-pct': `${pct}%`, '--wb-temp': `${tempPct}%` } as CSSProperties}
+            >
+              <span className="lp-worldbar__track">
+                <span className="lp-worldbar__fill" />
+                {b.temp > 0 ? <span className="lp-worldbar__temp" /> : null}
+              </span>
+              {showNums ? (
+                <span className="lp-worldbar__num lp-num">
+                  {b.shown}/{b.max}
+                </span>
+              ) : null}
+            </span>
+          </span>
+        );
+      })}
+
       {items.map((it) => (
-        <span key={it.id} className="lp-floats__anchor" ref={bind(`float${it.id}|${it.entity}`)}>
+        <span
+          key={it.id}
+          className="lp-floats__anchor"
+          style={initialPos(it.entity, FLOAT_HEIGHT)}
+          ref={bind(`float${it.id}|${it.entity}`, it.entity, FLOAT_HEIGHT)}
+        >
           <button
             type="button"
             tabIndex={-1}

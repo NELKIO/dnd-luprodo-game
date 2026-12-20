@@ -18,7 +18,7 @@ import {
 const statusRef = z.union([IdSchema, z.strictObject({ group: IdSchema })]);
 
 const predicateUnion = z.union([
-  z.strictObject({ p: z.literal('hasStatus'), who: SubjectSchema, status: statusRef }),
+  z.strictObject({ p: z.literal('hasStatus'), who: SubjectSchema, status: statusRef, from: SubjectSchema.optional() }),
   z.strictObject({ p: z.literal('hasCondition'), who: SubjectSchema, condition: ConditionNameSchema }),
   z.strictObject({ p: z.literal('hasFeature'), who: SubjectSchema, feature: IdSchema }),
   z.strictObject({ p: z.literal('hasTag'), who: SubjectSchema, tag: IdSchema }),

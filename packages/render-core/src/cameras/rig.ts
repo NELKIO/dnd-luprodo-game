@@ -40,7 +40,7 @@ export const BOOM_CLEARANCE = 0.3;
 /** Подъём стрелы в живом кадре быстрее возврата во столько раз (доля сглаживания `k · 2,5`). */
 const BOOM_RISE_RATE = 2.5;
 /** Порог перетаскивания правой кнопкой, px: короче — клик (его обрабатывает хост). */
-export const DRAG_THRESHOLD_PX = 5;
+export const DRAG_THRESHOLD_PX = 6;
 /** Вращение при перетаскивании, рад на пиксель; наклон правой кнопкой, рад на пиксель. */
 const ROTATE_PER_PX = 0.008;
 const PITCH_PER_PX = 0.004;
@@ -57,8 +57,12 @@ export interface RigConfig {
   camera: RigCamera;
   /** Зум: для перспективы — дистанция до цели, для орто — полувысота кадра, м. `step` — множитель на шаг колеса. */
   zoom: { min: number; max: number; initial: number; step: number };
+  /** Dolly zoom: zoom now means half-frame height at the target, FOV in degrees. */
+  fovFor?: (t: number) => number;
   /** Полярный угол (рад от вертикали) по доле зума `t` (0 — ближе всего) и свободному наклону (стол). */
   polarFor(t: number, freePolar: number): number;
+  /** Вертикальный сдвиг точки взгляда над `target.y` (м) по доле зума `t` (0 — ближе всего). */
+  targetYOffsetFor?: (t: number) => number;
   /** Свободный наклон (рад от вертикали), меняется вертикальным перетаскиванием средней кнопкой. */
   freePolar?: { min: number; max: number; initial: number };
   yaw: number;
@@ -182,7 +186,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   let freePolar = cfg.freePolar?.initial ?? 0;
   let goalFreePolar = freePolar;
   /** Наклон правой кнопкой: добавка к полярному углу зума (в пределах полярных углов рига). */
-  let pitch = 0;
+  let pitchOffset = 0;
   let goalPitch = 0;
   let polar = 0;
   let bounds: CameraBounds | null = cfg.bounds ?? null;
@@ -208,6 +212,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const fwd = new THREE.Vector3();
   const right = new THREE.Vector3();
   const axis = new THREE.Vector3();
+  const lookTarget = new THREE.Vector3();
   let lastAspect = -1;
   let lastHalfH = -1;
   /** Предел полярного угла от рельефа после сглаживания (перспектива); < 0 — ещё не считали. */
@@ -228,7 +233,9 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     const aspect = host.size.width > 0 && host.size.height > 0 ? host.size.width / host.size.height : 1;
     if (persp) {
       const pc = cam as THREE.PerspectiveCamera;
-      if (aspect !== lastAspect) {
+      const fov = cfg.fovFor?.(zoomT(zoom)) ?? pc.fov;
+      if (aspect !== lastAspect || pc.fov !== fov) {
+        pc.fov = fov;
         pc.aspect = aspect;
         pc.updateProjectionMatrix();
         lastAspect = aspect;
@@ -248,7 +255,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   };
 
   /** Наибольший полярный угол, при котором стрела длиной `dist` идёт над рельефом с зазором (`MAX_POLAR` — свободна). */
-  const boomCap = (dist: number, polar0: number): number => {
+  const boomCap = (dist: number, polar0: number, baseY: number): number => {
     const terrain = cfg.terrainAt;
     if (!terrain) return MAX_POLAR;
     let cap = MAX_POLAR;
@@ -258,7 +265,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       if (!Number.isFinite(h)) continue;
       // Только то, что выше цели; зазор набирается за первые 2 м (у ног стрела неизбежно низко). Высота образца
       // считается и на шаг ближе к цели — край препятствия между образцами не срезается.
-      const rise = h - target.y;
+      const rise = h - baseY;
       if (rise > 0) {
         const near = Math.max(d - BOOM_STEP, BOOM_STEP / 2);
         cap = Math.min(cap, Math.atan2(near, rise + BOOM_CLEARANCE * Math.min(1, near / 2)));
@@ -280,18 +287,21 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   /** `k` — доля сглаживания кадра (1 — мгновенно). */
   const apply = (k = 1) => {
     updateProjection();
-    let p = cfg.polarFor(zoomT(zoom), freePolar);
-    if (pitch !== 0) {
+    const tZoom = zoomT(zoom);
+    let p = cfg.polarFor(tZoom, freePolar);
+    if (pitchOffset !== 0) {
       const [lo, hi] = polarRange(freePolar);
-      p = clamp(p + pitch, lo, hi);
+      p = clamp(p + pitchOffset, lo, hi);
     }
     polar = clamp(p, MIN_POLAR, MAX_POLAR);
     yawForward(yaw, fwd);
-    const dist = persp ? zoom : orthoDistance;
+    const dist = !persp ? orthoDistance : cfg.fovFor ? zoom * cam.projectionMatrix.elements[5] : zoom;
+    const liftY = cfg.targetYOffsetFor ? cfg.targetYOffsetFor(tZoom) : 0;
+    lookTarget.set(target.x, target.y + liftY, target.z);
     if (persp && cfg.terrainAt) {
       // Мгновенный кадр — сразу на предел; в живом кадре подъём быстрый, но плавный (камера не «прыгает»,
       // проходя мимо препятствия), возврат к углу зума — медленнее.
-      const want = boomCap(dist, polar);
+      const want = boomCap(dist, polar, lookTarget.y);
       if (k >= 1 || polarCap < 0) polarCap = want;
       else if (want <= polarCap) polarCap = stepTo(polarCap, want, Math.min(1, k * BOOM_RISE_RATE));
       else polarCap = stepTo(polarCap, want, k);
@@ -300,13 +310,13 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     const sp = Math.sin(polar);
     const cp = Math.cos(polar);
     const h = dist * sp;
-    cam.position.set(target.x - fwd.x * h, target.y + dist * cp, target.z - fwd.z * h);
+    cam.position.set(lookTarget.x - fwd.x * h, lookTarget.y + dist * cp, lookTarget.z - fwd.z * h);
     if (persp && cfg.terrainAt) {
       const g = cfg.terrainAt(cam.position.x, cam.position.z);
       if (Number.isFinite(g) && cam.position.y < g + BOOM_CLEARANCE) cam.position.y = g + BOOM_CLEARANCE;
     }
     cam.up.set(0, 1, 0);
-    cam.lookAt(target);
+    cam.lookAt(lookTarget);
     if (!persp && cfg.snapPixels && cfg.snapPixels > 0) {
       // Сдвиг камеры только на целые пиксели кадра: статичная сцена не «мерцает» при панорамировании.
       const wpp = (2 * zoom) / cfg.snapPixels;
@@ -327,7 +337,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   /** Мир под курсором: метры на пиксель кадра на глубине цели. */
   const worldPerPixel = () => {
     const h = host.size.height > 0 ? host.size.height : 1;
-    if (!persp) return (2 * zoom) / h;
+    if (!persp || cfg.fovFor) return (2 * zoom) / h;
     const fov = (cam as THREE.PerspectiveCamera).fov * DEG;
     return (2 * zoom * Math.tan(fov / 2)) / h;
   };
@@ -354,7 +364,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     if (hi - lo < 1e-6) return;
     const base = cfg.polarFor(zoomT(goalZoom), goalFreePolar);
     const next = clamp(goalPitch - dy * PITCH_PER_PX, lo - base, hi - base);
-    pitch += next - goalPitch;
+    pitchOffset += next - goalPitch;
     goalPitch = next;
   };
 
@@ -366,6 +376,9 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     },
     get yaw() {
       return yaw;
+    },
+    get pitch() {
+      return Math.PI / 2 - polar;
     },
     get goal() {
       return { target: goalTarget, yaw: goalYaw, zoom: goalZoom, pitch: goalPitch };
@@ -400,7 +413,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       yaw = stepTo(yaw, goalYaw, k, epsYaw);
       zoom = stepTo(zoom, goalZoom, k, epsZoom);
       freePolar = stepTo(freePolar, goalFreePolar, k);
-      pitch = stepTo(pitch, goalPitch, k);
+      pitchOffset = stepTo(pitchOffset, goalPitch, k);
       target.set(
         stepTo(target.x, goalTarget.x, k, epsPos),
         stepTo(target.y, goalTarget.y, k, epsPos),

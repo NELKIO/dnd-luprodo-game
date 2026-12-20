@@ -8,7 +8,8 @@
     "typecheck": "tsc -b",
     "lint": "biome check .",
     "dev": "pnpm --filter @luprodo/web dev",
-    "build": "pnpm -r build"
+    "build": "pnpm -r build",
+    "multiplayer": "node tools/multiplayer/serve.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

@@ -25,6 +25,8 @@ export interface UiLocal {
   pinnedHover: HoverInfoVM | null;
   /** Бросок, на который смотрит игрок («кость с историей»: число урона → строка журнала). */
   focusRoll: string | null;
+  /** Курсор вне холста мира (над HUD, во время зума/вращения камеры) — живой HoverPreview скрывается. */
+  hoverSuppressed?: boolean;
   toasts: Toast[];
   /** Итоговый масштаб HUD (подгонка под окно × настройка). */
   scale: number;

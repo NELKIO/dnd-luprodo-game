@@ -10,6 +10,7 @@ import {
   createArchetypeDraft,
   createDefaultDraft,
   getCreatorCatalog,
+  inferOutfitStyle,
   POINT_BUY_BUDGET,
   POINT_BUY_COSTS,
   pointBuySpent,
@@ -18,6 +19,87 @@ import {
 import type { Ability, ContentBundle, ItemDef, Skill } from '@luprodo/rules';
 import { ABILITY_KEYS } from '../content';
 
+const CLASS_PORTRAIT_DEFAULT: Record<string, string> = {
+  fighter: 'kairen-irsan',
+  paladin: 'horven-dol',
+  wizard: 'pim-okar',
+  rogue: 'ilvera-tess',
+  cleric: 'tamir-vale',
+  ranger: 'lissa-magpie',
+};
+
+const PORTRAIT_BY_CLASS_SPECIES: Record<string, Partial<Record<string, string>>> = {
+  fighter: {
+    human: 'kairen-irsan',
+    elf: 'lissa-magpie',
+    dwarf: 'corvin-gast',
+    halfling: 'tamir-vale',
+    tiefling: 'ilvera-tess',
+    gnome: 'pim-okar',
+  },
+  paladin: {
+    human: 'horven-dol',
+    elf: 'kairen-irsan',
+    dwarf: 'corvin-gast',
+    halfling: 'tamir-vale',
+    tiefling: 'ilvera-tess',
+    gnome: 'pim-okar',
+  },
+  wizard: {
+    human: 'pim-okar',
+    elf: 'ilvera-tess',
+    dwarf: 'horven-dol',
+    halfling: 'lissa-magpie',
+    tiefling: 'corvin-gast',
+    gnome: 'pim-okar',
+  },
+  rogue: {
+    human: 'ilvera-tess',
+    elf: 'lissa-magpie',
+    dwarf: 'corvin-gast',
+    halfling: 'pim-okar',
+    tiefling: 'ilvera-tess',
+    gnome: 'tamir-vale',
+  },
+  cleric: {
+    human: 'tamir-vale',
+    elf: 'kairen-irsan',
+    dwarf: 'horven-dol',
+    halfling: 'pim-okar',
+    tiefling: 'ilvera-tess',
+    gnome: 'lissa-magpie',
+  },
+  ranger: {
+    human: 'lissa-magpie',
+    elf: 'lissa-magpie',
+    dwarf: 'corvin-gast',
+    halfling: 'tamir-vale',
+    tiefling: 'ilvera-tess',
+    gnome: 'pim-okar',
+  },
+};
+
+/** Подбирает портрет под пару (класс, вид) из реальных рисованных ключей `PORTRAIT_IDS`. */
+export function suggestedPortrait(classId: string, speciesId?: string): string {
+  return (
+    (speciesId ? PORTRAIT_BY_CLASS_SPECIES[classId]?.[speciesId] : undefined) ??
+    CLASS_PORTRAIT_DEFAULT[classId] ??
+    'kairen-irsan'
+  );
+}
+
+export function previewAppearance(draft: CharacterDraft, content: ContentBundle): CharacterDraft['appearance'] {
+  return {
+    ...draft.appearance,
+    speciesId: draft.speciesId,
+    // Unarmored half-casters use their martial rig, not the generic robe fallback.
+    outfitStyle: inferOutfitStyle({
+      bodyItemId: draft.equipment.body,
+      classId: draft.classId === 'paladin' ? 'fighter' : draft.classId === 'ranger' ? 'rogue' : draft.classId,
+      content,
+    }),
+  };
+}
 export type CreatorCatalog = ReturnType<typeof getCreatorCatalog>;
 export type LevelOptions = NonNullable<CreatorCatalog['levelsByClass'][string]>[number];
 export type EquipSlot = 'body' | 'mainHand' | 'offHand' | 'ranged';
@@ -50,12 +132,14 @@ export function newDraftId(now = Date.now(), rnd = Math.random()): string {
 
 export function newDraft(content: ContentBundle, name: string, classId?: string): CharacterDraft {
   const cls = classId ?? catalogOf(content).classes[0]?.id ?? 'fighter';
-  return createDefaultDraft(cls, content, { id: newDraftId(), name, level: 3 });
+  const d = reconcileTraining(content, createDefaultDraft(cls, content, { id: newDraftId(), name, level: 3 }));
+  return { ...d, appearance: { ...d.appearance, portraitId: suggestedPortrait(d.classId, d.speciesId) } };
 }
 
 export function archetypeDraft(id: BattleArchetypeId, content: ContentBundle, name?: string): CharacterDraft {
-  const d = createArchetypeDraft(id, content);
-  return name ? { ...d, name } : d;
+  const d = reconcileTraining(content, createArchetypeDraft(id, content));
+  const portraitId = suggestedPortrait(d.classId, d.speciesId);
+  return { ...d, ...(name ? { name } : {}), appearance: { ...d.appearance, portraitId } };
 }
 
 // ——— Происхождение ———
@@ -126,8 +210,9 @@ export function normalizeSkills(content: ContentBundle, d: CharacterDraft, fill:
   return [...required, ...chosen];
 }
 
-export function setSpecies(d: CharacterDraft, speciesId: string): CharacterDraft {
-  return { ...d, speciesId };
+export function setSpecies(d: CharacterDraft, speciesId: string, opts?: { keepPortrait?: boolean }): CharacterDraft {
+  const portraitId = opts?.keepPortrait ? d.appearance.portraitId : suggestedPortrait(d.classId, speciesId);
+  return { ...d, speciesId, appearance: { ...d.appearance, speciesId, portraitId } };
 }
 
 export function setBackground(content: ContentBundle, d: CharacterDraft, backgroundId: string): CharacterDraft {
@@ -142,10 +227,70 @@ export function setBackground(content: ContentBundle, d: CharacterDraft, backgro
 
 // ——— Класс и уровень ———
 
+export function canBoost(d: CharacterDraft, a: Ability, amount: 1 | 2) {
+  return d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0) + amount <= 20;
+}
+
+/** Older drafts may rely on the builder's implicit +2 to the primary ability. */
+export function asiTargets(content: ContentBundle, d: CharacterDraft): Ability[] {
+  if (d.featId !== 'asi') return [];
+  const chosen = Object.keys(d.asiBonuses ?? {}) as Ability[];
+  if (chosen.length) return chosen;
+  return [content.classes[d.classId]?.primary[0] ?? 'str'];
+}
+
+export function setAsi(d: CharacterDraft, first: Ability, second?: Ability): CharacterDraft {
+  if (d.level < 4 || d.featId !== 'asi' || !canBoost(d, first, second ? 1 : 2)) return d;
+  if (second && (first === second || !canBoost(d, second, 1))) return d;
+  return { ...d, asiBonuses: second ? { [first]: 1, [second]: 1 } : { [first]: 2 } };
+}
+
+/** Preserve unlocked choices on level changes; never carry a stale optional field into a save. */
+function reconcileTraining(content: ContentBundle, d: CharacterDraft): CharacterDraft {
+  const opts = levelOptions(content, d);
+  if (!opts) return d;
+  const next = { ...d };
+  delete next.fightingStyleId;
+  delete next.featId;
+  delete next.asiBonuses;
+  const style =
+    d.fightingStyleId && opts.fightingStyles.includes(d.fightingStyleId) ? d.fightingStyleId : opts.fightingStyles[0];
+  if (style) next.fightingStyleId = style;
+  const feat = d.featId && opts.feats.includes(d.featId) ? d.featId : opts.feats[0];
+  if (d.level < 4 || !feat) return next;
+  next.featId = feat;
+  if (feat !== 'asi') return next;
+  const [first, second] = asiTargets(content, d);
+  if (first) {
+    const chosen = setAsi(next, first, second);
+    if (chosen.asiBonuses) return chosen;
+  }
+  const order = unique([...(content.classes[d.classId]?.primary ?? []), ...ABILITY_KEYS]);
+  const major = order.find((a) => canBoost(d, a, 2));
+  if (major) return setAsi(next, major);
+  const [a, b] = order.filter((key) => canBoost(d, key, 1));
+  return a && b ? setAsi(next, a, b) : next;
+}
+
+export function setFightingStyle(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  return levelOptions(content, d)?.fightingStyles.includes(id) ? { ...d, fightingStyleId: id } : d;
+}
+
+export function setFeat(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  if (d.level < 4 || !levelOptions(content, d)?.feats.includes(id)) return d;
+  return reconcileTraining(content, { ...d, featId: id });
+}
+
 /** Новый класс: стартовый набор класса (снаряжение, заклинания, приёмы), но имя, id, происхождение и внешность — свои. */
-export function setClass(content: ContentBundle, d: CharacterDraft, classId: string): CharacterDraft {
+export function setClass(
+  content: ContentBundle,
+  d: CharacterDraft,
+  classId: string,
+  opts?: { keepPortrait?: boolean },
+): CharacterDraft {
   if (d.classId === classId || !content.classes[classId]) return d;
   const base = createDefaultDraft(classId, content, { id: d.id, name: d.name || 'Hero', level: d.level });
+  const portraitId = opts?.keepPortrait ? d.appearance.portraitId : suggestedPortrait(classId, d.speciesId);
   const next: CharacterDraft = {
     ...base,
     id: d.id,
@@ -153,10 +298,14 @@ export function setClass(content: ContentBundle, d: CharacterDraft, classId: str
     speciesId: d.speciesId,
     backgroundId: d.backgroundId,
     backgroundBonuses: defaultBonuses(content, classId, d.backgroundId, bonusMode(d)),
-    appearance: { ...d.appearance },
+    ...(d.featId ? { featId: d.featId } : {}),
+    appearance: previewAppearance(
+      { ...base, speciesId: d.speciesId, appearance: { ...d.appearance, portraitId } },
+      content,
+    ),
     consumables: [...d.consumables],
   };
-  return { ...next, skills: normalizeSkills(content, next, true) };
+  return reconcileTraining(content, { ...next, skills: normalizeSkills(content, next, true) });
 }
 
 export function setLevel(content: ContentBundle, d: CharacterDraft, level: number): CharacterDraft {
@@ -171,13 +320,13 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
   const next: CharacterDraft = { ...rest, level: lv, ...(subclassId ? { subclassId } : {}) };
   const opts = levelOptions(content, next);
   if (!opts) return next;
-  return {
+  return reconcileTraining(content, {
     ...next,
     skills: normalizeSkills(content, next, true),
     weaponMasteries: d.weaponMasteries.filter((m) => opts.masteries.includes(m)).slice(0, opts.masteryLimit),
     cantrips: d.cantrips.filter((c) => opts.cantrips.includes(c)).slice(0, opts.cantripLimit),
     spells: d.spells.filter((s) => opts.spells.includes(s)).slice(0, opts.spellLimit),
-  };
+  });
 }
 
 export function setSubclass(content: ContentBundle, d: CharacterDraft, subclassId: string): CharacterDraft {
@@ -290,7 +439,8 @@ export function setEquipment(
   if (id) equipment[slot] = id;
   else delete equipment[slot];
   if (slot === 'mainHand' && isTwoHanded(content, id)) delete equipment.offHand;
-  return { ...d, equipment };
+  const appearance = slot === 'body' ? previewAppearance({ ...d, equipment }, content) : d.appearance;
+  return { ...d, equipment, appearance };
 }
 
 export function potionId(content: ContentBundle): string | undefined {

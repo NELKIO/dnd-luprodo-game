@@ -3,6 +3,9 @@ import type { MaterialHook } from '../materials/palette';
 import { type Point, Sculpt, TAU } from '../sculpt';
 import { findNode } from './equipmentVisuals';
 
+export type SpeciesId = 'human' | 'elf' | 'dwarf' | 'halfling' | 'tiefling' | 'gnome';
+export type OutfitStyle = 'robe' | 'light' | 'medium' | 'heavy';
+
 export interface CharacterAppearance3D {
   bodyType: 'athletic' | 'slim' | 'sturdy';
   heightScale: number;
@@ -14,6 +17,8 @@ export interface CharacterAppearance3D {
   accentColor: string;
   cloakColor: string;
   portraitId?: string;
+  speciesId?: string;
+  outfitStyle?: OutfitStyle;
 }
 
 type Style = CharacterAppearance3D['hairStyle'];
@@ -21,10 +26,30 @@ type Dye = 'skinTone' | 'outfitPrimary' | 'outfitSecondary' | 'accentColor' | 'c
 type Options = { materialHook?: MaterialHook };
 const white = '#ffffff';
 
+const SPECIES_PROPORTIONS: Record<SpeciesId, { width: number; height: number; head: number }> = {
+  human: { width: 1, height: 1, head: 1 },
+  elf: { width: 0.91, height: 1.06, head: 0.98 },
+  dwarf: { width: 1.24, height: 0.8, head: 1.04 },
+  halfling: { width: 0.86, height: 0.7, head: 1.18 },
+  tiefling: { width: 0.96, height: 1.02, head: 1 },
+  gnome: { width: 0.88, height: 0.68, head: 1.2 },
+};
+
+export function resolveSpeciesId(speciesId?: string): SpeciesId {
+  if (speciesId && Object.hasOwn(SPECIES_PROPORTIONS, speciesId)) {
+    return speciesId as SpeciesId;
+  }
+  return 'human';
+}
+
 export function proportions(a: CharacterAppearance3D) {
+  const baseW = a.bodyType === 'slim' ? 0.9 : a.bodyType === 'sturdy' ? 1.14 : 1;
+  const baseH = Number.isFinite(a.heightScale) ? THREE.MathUtils.clamp(a.heightScale, 0.85, 1.15) : 1;
+  const sp = SPECIES_PROPORTIONS[resolveSpeciesId(a.speciesId)];
   return {
-    width: a.bodyType === 'slim' ? 0.9 : a.bodyType === 'sturdy' ? 1.14 : 1,
-    height: Number.isFinite(a.heightScale) ? THREE.MathUtils.clamp(a.heightScale, 0.85, 1.15) : 1,
+    width: baseW * sp.width,
+    height: baseH * sp.height,
+    head: sp.head,
   };
 }
 
@@ -149,32 +174,469 @@ function dye(name: string): Dye | undefined {
 
 function cape() {
   const s = new Sculpt();
+  // Tucked tapered cloak silhouette: stays cleanly behind the torso/arms without poking past hands or staff.
   s.relief(
     white,
     [
-      [-0.298, 0.188],
-      [0.298, 0.188],
-      [0.468, -0.565],
-      [0.317, -0.514],
-      [0.14, -0.692],
-      [-0.194, -0.595],
-      [-0.467, -0.68],
+      [-0.245, 0.18],
+      [0.245, 0.18],
+      [0.31, -0.55],
+      [0.2, -0.515],
+      [0.085, -0.65],
+      [-0.12, -0.585],
+      [-0.3, -0.625],
     ],
-    -0.28,
-    0.064,
-    0.024,
+    -0.305,
+    0.048,
+    0.018,
   );
-  for (const k of [-1, 1]) s.rod('#dbd9ef', [k * 0.235, 0.138, -0.25], [k * 0.293, 0.118, 0.139], 0.116, 0.076);
+  for (const k of [-1, 1]) s.rod('#dbd9ef', [k * 0.2, 0.145, -0.275], [k * 0.22, 0.132, 0.035], 0.076, 0.052);
   const g = s.geometry();
   const pos = g.getAttribute('position');
   for (let i = 0; i < pos.count; i++) {
     const y = pos.getY(i);
-    pos.setZ(i, pos.getZ(i) + Math.min(0, y) * (0.29 + 0.069 * Math.cos(pos.getX(i) * 25)));
+    pos.setZ(i, pos.getZ(i) + Math.min(0, y) * (0.34 + 0.045 * Math.cos(pos.getX(i) * 20)));
   }
   g.computeVertexNormals();
   g.computeBoundingSphere();
   g.computeBoundingBox();
   return g;
+}
+
+function sculptToon(
+  s: Sculpt,
+  name: string,
+  color: string | THREE.Color,
+  opts: Options,
+  tag: 'appearanceSpecies' | 'appearanceOutfit',
+): THREE.Mesh {
+  const mat = hook(new THREE.MeshToonMaterial({ color, vertexColors: true }), opts);
+  const mesh = new THREE.Mesh(s.geometry(), mat);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  mesh.userData[tag] = true;
+  return mesh;
+}
+
+function buildEarMesh(name: string, skinTone: string, opts: Options, shape: 'elf' | 'gnome' | 'halfling'): THREE.Mesh {
+  const s = new Sculpt();
+  const outer = white;
+  const inner = '#efd0cd';
+  const tipTint = '#ffe8e4';
+
+  for (const k of [-1, 1]) {
+    if (shape === 'elf') {
+      // Sculpted angular pointed anime ears sweeping gracefully back and upward.
+      s.rod(outer, [k * 0.37, 0.43, -0.02], [k * 0.58, 0.49, -0.09], 0.078, 0.048, 5);
+      s.rod(tipTint, [k * 0.58, 0.49, -0.09], [k * 0.77, 0.63, -0.18], 0.048, 0.008, 5);
+      s.rod(outer, [k * 0.37, 0.5, -0.01], [k * 0.57, 0.55, -0.07], 0.064, 0.04, 5);
+      s.rod(tipTint, [k * 0.57, 0.55, -0.07], [k * 0.77, 0.63, -0.18], 0.04, 0.008, 5);
+      s.rod(inner, [k * 0.41, 0.47, 0.01], [k * 0.64, 0.56, -0.1], 0.044, 0.016, 4);
+      s.add(outer, new THREE.SphereGeometry(0.068, 6, 5).scale(0.8, 1.15, 0.72), k * 0.4, 0.45, -0.02);
+    } else if (shape === 'gnome') {
+      // Broader, perkier whimsical pointed ears tilted more horizontally.
+      s.rod(outer, [k * 0.36, 0.41, -0.01], [k * 0.57, 0.44, -0.05], 0.092, 0.064, 6);
+      s.rod(tipTint, [k * 0.57, 0.44, -0.05], [k * 0.74, 0.53, -0.1], 0.062, 0.014, 5);
+      s.rod(outer, [k * 0.36, 0.5, 0], [k * 0.55, 0.51, -0.04], 0.074, 0.048, 5);
+      s.rod(tipTint, [k * 0.55, 0.51, -0.04], [k * 0.74, 0.53, -0.1], 0.048, 0.014, 5);
+      s.rod(inner, [k * 0.4, 0.46, 0.02], [k * 0.63, 0.49, -0.06], 0.05, 0.02, 4);
+      s.add(outer, new THREE.SphereGeometry(0.082, 7, 5).scale(0.85, 1.12, 0.78), k * 0.4, 0.44, -0.01);
+    } else {
+      // Charming slightly perked rounded-taper halfling ears.
+      s.add(outer, new THREE.SphereGeometry(0.092, 8, 6).scale(0.85, 1.12, 0.72), k * 0.42, 0.46, -0.02);
+      s.rod(outer, [k * 0.4, 0.44, -0.01], [k * 0.54, 0.49, -0.05], 0.074, 0.05, 6);
+      s.rod(tipTint, [k * 0.54, 0.49, -0.05], [k * 0.61, 0.54, -0.08], 0.05, 0.022, 5);
+      s.add(inner, new THREE.SphereGeometry(0.054, 6, 5).scale(0.75, 0.92, 0.45), k * 0.44, 0.46, 0.02);
+    }
+  }
+  return sculptToon(s, name, skinTone, opts, 'appearanceSpecies');
+}
+
+function buildDwarfBeard(hairColor: string, opts: Options): THREE.Group {
+  const group = new THREE.Group();
+  group.name = 'species:dwarf:beardGroup';
+  group.userData.appearanceSpecies = true;
+
+  const hair = new Sculpt();
+  // Slightly warmer, deeper vertex palette than scalp hair (#ffffff/#e1e1ea) for subtle tonal separation.
+  const crest = '#eee5db';
+  const hi = '#dfd4c9';
+  const mid = '#bfb2a8';
+  const low = '#9c8f88';
+
+  // Sideburn curtains tucked neatly along cheeks (clearing heavy pauldrons/haute-pieces) with shadowed root crease.
+  for (const k of [-1, 1]) {
+    hair.rod(low, [k * 0.315, 0.38, 0.16], [k * 0.265, 0.16, 0.3], 0.105, 0.118, 7);
+    hair.rod(mid, [k * 0.26, 0.24, 0.27], [k * 0.195, 0.08, 0.35], 0.11, 0.102, 7);
+    // Swept bushy dwarf mustache curling neatly around mouth corners.
+    hair.rod(crest, [0, 0.34, 0.45], [k * 0.15, 0.305, 0.44], 0.082, 0.088, 7);
+    hair.rod(hi, [k * 0.15, 0.305, 0.44], [k * 0.25, 0.225, 0.385], 0.084, 0.056, 6);
+    hair.rod(mid, [k * 0.25, 0.225, 0.385], [k * 0.295, 0.155, 0.34], 0.05, 0.025, 5);
+  }
+
+  // Tucked stout upper/lower jaw beard fan staying clear of armor collar flanges.
+  hair.add(hi, new THREE.SphereGeometry(0.265, 10, 7).scale(0.98, 0.7, 0.66), 0, 0.21, 0.28);
+  hair.add(low, new THREE.SphereGeometry(0.24, 10, 6).scale(0.92, 0.66, 0.6), 0, 0.08, 0.26);
+
+  // Center master braid (6 interlocking faceted links) + neat forked tassel.
+  for (let i = 0; i < 6; i++) {
+    const y = 0.08 - i * 0.066;
+    const z = 0.34 - i * 0.011;
+    const x = i % 2 ? 0.02 : -0.02;
+    const rad = 0.122 - i * 0.008;
+    hair.add(i % 2 ? mid : crest, new THREE.DodecahedronGeometry(rad).scale(1.06, 0.88, 0.86), x, y, z);
+  }
+  for (const k of [-1, 1]) {
+    hair.rod(hi, [k * 0.035, -0.28, 0.285], [k * 0.085, -0.41, 0.26], 0.064, 0.02, 6);
+  }
+
+  // Flanking side braids tucked inward over the cuirass (never crowding heavy pauldrons or sword hilt).
+  for (const k of [-1, 1]) {
+    for (let i = 0; i < 5; i++) {
+      const y = 0.12 - i * 0.065;
+      const z = 0.315 - i * 0.008;
+      const x = k * (0.155 + (i % 2 ? 0.014 : -0.01));
+      const rad = 0.08 - i * 0.007;
+      hair.add(i % 2 ? low : hi, new THREE.DodecahedronGeometry(rad).scale(0.96, 0.92, 0.88), x, y, z);
+    }
+    hair.rod(mid, [k * 0.155, -0.2, 0.285], [k * 0.145, -0.32, 0.268], 0.05, 0.015, 5);
+  }
+
+  const beardMesh = sculptToon(hair, 'species:dwarf:beard', hairColor, opts, 'appearanceSpecies');
+  group.add(beardMesh);
+
+  // Gleaming forged golden beard clasps (independent of hairColor so gold always pops!).
+  const clasp = new Sculpt();
+  const goldHi = '#f7cf62';
+  const goldMid = '#d89f38';
+  // Upper center master clasp + rim rings + tiny dwarven rune gem.
+  clasp.drum(goldMid, 0, -0.04, 0.332, 0.12, 0.12, 0.074, 6);
+  clasp.drum(goldHi, 0, -0.006, 0.332, 0.134, 0.134, 0.022, 6);
+  clasp.drum(goldHi, 0, -0.074, 0.332, 0.134, 0.134, 0.022, 6);
+  clasp.gem('#7cd6ff', 0, -0.04, 0.452, 0.038, 0.048, 0.024);
+  // Lower center wide cuff band.
+  clasp.drum(goldHi, 0, -0.24, 0.295, 0.102, 0.094, 0.064, 6);
+  clasp.drum(goldMid, 0, -0.208, 0.295, 0.11, 0.11, 0.018, 6);
+  // Side braid forged cuffs.
+  for (const k of [-1, 1]) {
+    clasp.drum(goldHi, k * 0.155, -0.095, 0.305, 0.076, 0.076, 0.052, 6);
+    clasp.drum(goldMid, k * 0.155, -0.069, 0.305, 0.084, 0.084, 0.016, 6);
+  }
+  group.add(sculptToon(clasp, 'species:dwarf:clasp', white, opts, 'appearanceSpecies'));
+  return group;
+}
+
+function buildTieflingHorns(skinTone: string, opts: Options): THREE.Mesh {
+  const s = new Sculpt();
+  const hornTint = new THREE.Color('#2b1d27').lerp(new THREE.Color(skinTone), 0.3);
+  const path: Point[] = [
+    [0.18, 0.7, 0.24],
+    [0.28, 0.84, 0.2],
+    [0.41, 0.96, 0.08],
+    [0.5, 1.04, -0.08],
+    [0.55, 1.09, -0.26],
+    [0.52, 1.19, -0.4],
+    [0.45, 1.33, -0.47],
+  ];
+  const radii = [0.095, 0.082, 0.07, 0.058, 0.044, 0.028, 0.01];
+  const shades = ['#d8c4ce', '#c2aeb8', '#a08b96', '#7f6c77', '#60505b', '#41343e', '#281f27'];
+
+  for (const k of [-1, 1]) {
+    for (let i = 0; i < path.length - 1; i++) {
+      const a = path[i] as Point;
+      const b = path[i + 1] as Point;
+      s.rod(
+        shades[i] as string,
+        [k * a[0], a[1], a[2]],
+        [k * b[0], b[1], b[2]],
+        radii[i] as number,
+        radii[i + 1] as number,
+        7,
+      );
+      if (i < 3) {
+        const ringPos: Point = [k * (a[0] * 0.45 + b[0] * 0.55), a[1] * 0.45 + b[1] * 0.55, a[2] * 0.45 + b[2] * 0.55];
+        s.add(
+          '#efe2e8',
+          new THREE.SphereGeometry((radii[i] as number) * 1.12, 7, 5).scale(1, 0.52, 1),
+          ringPos[0],
+          ringPos[1],
+          ringPos[2],
+        );
+      }
+    }
+  }
+  return sculptToon(s, 'species:tiefling:horns', hornTint, opts, 'appearanceSpecies');
+}
+
+function buildTieflingTail(skinTone: string, opts: Options): THREE.Mesh {
+  const s = new Sculpt();
+  // Graceful S-curved devil tail emerging behind waist/cape and curling upward along the hero's side.
+  const curvePts: Point[] = [
+    [0, -0.26, -0.18],
+    [0.06, -0.4, -0.34],
+    [0.19, -0.56, -0.52],
+    [0.39, -0.62, -0.6],
+    [0.59, -0.5, -0.56],
+    [0.7, -0.28, -0.46],
+    [0.72, -0.06, -0.38],
+    [0.65, 0.12, -0.32],
+  ];
+  const radii = [0.062, 0.056, 0.05, 0.044, 0.04, 0.036, 0.032, 0.028];
+  for (let i = 0; i < curvePts.length - 1; i++) {
+    const a = curvePts[i] as Point;
+    const b = curvePts[i + 1] as Point;
+    const shade = i % 2 ? '#e6dde6' : white;
+    s.rod(shade, a, b, radii[i] as number, radii[i + 1] as number, 7);
+    s.add(shade, new THREE.SphereGeometry(radii[i + 1] as number, 6, 5), b[0], b[1], b[2]);
+  }
+
+  // Sculpted bevelled spade tip aligned with the final tail tangent.
+  const prev = new THREE.Vector3(...(curvePts[curvePts.length - 2] as Point));
+  const tipBase = new THREE.Vector3(...(curvePts[curvePts.length - 1] as Point));
+  const tangent = tipBase.clone().sub(prev).normalize();
+  const spadeShape = new THREE.Shape(
+    [
+      [0, -0.04],
+      [0.085, -0.09],
+      [0.115, 0.0],
+      [0.055, 0.12],
+      [0, 0.24],
+      [-0.055, 0.12],
+      [-0.115, 0.0],
+      [-0.085, -0.09],
+    ].map(([x, y]) => new THREE.Vector2(x, y)),
+  );
+  const spadeGeo = new THREE.ExtrudeGeometry(spadeShape, {
+    depth: 0.03,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.01,
+    bevelSegments: 1,
+  });
+  spadeGeo.translate(0, 0, -0.015);
+  spadeGeo.rotateY(0.35);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), tangent);
+  spadeGeo.applyQuaternion(q);
+  s.add('#dcd0dc', spadeGeo, tipBase.x, tipBase.y, tipBase.z);
+
+  const spineGeo = new THREE.ConeGeometry(0.034, 0.2, 4);
+  spineGeo.translate(0, 0.1, 0);
+  spineGeo.applyQuaternion(q);
+  s.add(white, spineGeo, tipBase.x, tipBase.y, tipBase.z);
+
+  return sculptToon(s, 'species:tiefling:tail', skinTone, opts, 'appearanceSpecies');
+}
+
+function buildOutfitGroup(style: OutfitStyle, a: CharacterAppearance3D, opts: Options): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `outfit:${style}`;
+  group.userData.appearanceOutfit = true;
+
+  if (style === 'robe') {
+    // Flowing flared wizard/caster lower robe skirt, vertical pleats, draped mantle & high arcane collar.
+    const cloth = new Sculpt();
+    cloth.add(white, new THREE.CylinderGeometry(0.285, 0.5, 0.7, 14, 1, false).scale(1.07, 1, 0.84), 0, -0.56, 0);
+    // Vertical sculpted cloth pleat folds around skirt perimeter.
+    for (let i = 0; i < 8; i++) {
+      const ang = (i * TAU) / 8 + 0.2;
+      const sx = Math.sin(ang);
+      const cz = Math.cos(ang);
+      cloth.rod(
+        i % 2 ? '#e0e0f0' : white,
+        [sx * 0.305, -0.22, cz * 0.24],
+        [sx * 0.515, -0.9, cz * 0.41],
+        0.045,
+        0.068,
+        5,
+      );
+    }
+    // Draped soft shoulder mantle shawl (zero bulky plate pauldrons!).
+    cloth.add(
+      '#f4f2fc',
+      new THREE.CylinderGeometry(0.28, 0.42, 0.16, 12, 1, false).scale(1.08, 1, 0.8),
+      0,
+      0.165,
+      -0.01,
+    );
+    // Dramatic upturned high arcane collar curving behind neck & shoulders.
+    for (let i = 0; i < 7; i++) {
+      const ang = Math.PI * 0.58 + (i / 6) * Math.PI * 0.84;
+      const sx = Math.sin(ang);
+      const cz = Math.cos(ang);
+      const taper = 1 - Math.abs(i - 3) / 4.2;
+      cloth.rod(
+        i % 2 ? '#e6e4f2' : white,
+        [sx * 0.26, 0.16, cz * 0.22 - 0.02],
+        [sx * (0.33 + taper * 0.06), 0.33 + taper * 0.13, cz * (0.29 + taper * 0.05) - 0.04],
+        0.062,
+        0.048,
+        6,
+      );
+    }
+    group.add(sculptToon(cloth, 'outfit:robe:cloth', a.outfitPrimary, opts, 'appearanceOutfit'));
+
+    // Academy sash/stole, waist silk belt, hem border, and arcane collar rim.
+    const trim = new Sculpt();
+    trim.add(
+      white,
+      new THREE.TorusGeometry(0.495, 0.026, 6, 18).rotateX(Math.PI / 2).scale(1.07, 1, 0.84),
+      0,
+      -0.895,
+      0,
+    );
+    trim.add(
+      '#f5e8c2',
+      new THREE.TorusGeometry(0.295, 0.036, 6, 14).rotateX(Math.PI / 2).scale(1.08, 1, 0.82),
+      0,
+      -0.21,
+      0,
+    );
+    // Flowing front academy stole stripes descending from shoulders down the robe skirt.
+    for (const k of [-1, 1]) {
+      trim.box(white, k * 0.16, 0.03, 0.235, 0.072, 0.42, 0.028);
+      trim.rod('#d8ecff', [k * 0.16, 0.18, 0.255], [k * 0.16, -0.17, 0.255], 0.018, 0.018, 4);
+      trim.rod(white, [k * 0.155, -0.22, 0.25], [k * 0.17, -0.84, 0.405], 0.038, 0.046, 5);
+    }
+    // High collar gilded inner rim tracing the archmage silhouette.
+    for (let i = 0; i < 6; i++) {
+      const a0 = Math.PI * 0.58 + (i / 6) * Math.PI * 0.84;
+      const a1 = Math.PI * 0.58 + ((i + 1) / 6) * Math.PI * 0.84;
+      const t0 = 1 - Math.abs(i - 3) / 4.2;
+      const t1 = 1 - Math.abs(i + 1 - 3) / 4.2;
+      trim.rod(
+        white,
+        [Math.sin(a0) * (0.33 + t0 * 0.06), 0.34 + t0 * 0.13, Math.cos(a0) * (0.29 + t0 * 0.05) - 0.04],
+        [Math.sin(a1) * (0.33 + t1 * 0.06), 0.34 + t1 * 0.13, Math.cos(a1) * (0.29 + t1 * 0.05) - 0.04],
+        0.022,
+        0.022,
+        5,
+      );
+    }
+    trim.gem('#7cd6ff', 0, 0.15, 0.27, 0.055, 0.075, 0.028);
+    group.add(sculptToon(trim, 'outfit:robe:trim', a.accentColor, opts, 'appearanceOutfit'));
+  } else if (style === 'light') {
+    // Nimble adventurer split tunic coattails, lapel collar, bandolier & chunky belt pouches.
+    const tunic = new Sculpt();
+    for (const k of [-1, 1]) {
+      // Split agile side-front coat tails (leaving legs completely free & dynamic!).
+      tunic.box(white, k * 0.22, -0.36, 0.12, 0.17, 0.28, 0.12, 0.08, k * -0.18);
+      tunic.box('#e2e0ec', k * 0.16, -0.38, -0.17, 0.19, 0.32, 0.1, -0.1, k * -0.14);
+      // Agile turned scout lapels.
+      tunic.box('#f2eef8', k * 0.14, 0.18, 0.21, 0.12, 0.09, 0.06, -0.3, k * -0.22);
+    }
+    group.add(sculptToon(tunic, 'outfit:light:tunic', a.outfitPrimary, opts, 'appearanceOutfit'));
+
+    const gear = new Sculpt();
+    // Diagonal leather baldric across torso.
+    gear.rod(white, [-0.26, 0.22, 0.21], [0.26, -0.2, 0.22], 0.044, 0.044, 6);
+    gear.rod('#d8d4e0', [0.26, -0.2, 0.22], [0.25, -0.22, -0.2], 0.038, 0.038, 6);
+    gear.rod('#d8d4e0', [0.25, -0.22, -0.2], [-0.26, 0.22, -0.2], 0.042, 0.042, 6);
+    // Two chunky waist belt pouches + rear hip potion/scroll satchel.
+    for (const k of [-1, 1]) {
+      gear.box(white, k * 0.31, -0.26, 0.08, 0.11, 0.14, 0.14, 0, k * -0.1);
+      gear.box('#d8d4e0', k * 0.32, -0.205, 0.085, 0.12, 0.05, 0.15, 0, k * -0.1);
+    }
+    gear.drum('#e8e4ec', 0.24, -0.26, -0.19, 0.065, 0.065, 0.22, 8);
+    group.add(sculptToon(gear, 'outfit:light:gear', a.outfitSecondary, opts, 'appearanceOutfit'));
+
+    const trim = new Sculpt();
+    trim.box(white, 0.01, 0.02, 0.248, 0.085, 0.08, 0.035);
+    for (const k of [-1, 1]) {
+      trim.gem(white, k * 0.37, -0.225, 0.085, 0.024, 0.03, 0.02);
+    }
+    group.add(sculptToon(trim, 'outfit:light:trim', a.accentColor, opts, 'appearanceOutfit'));
+  } else if (style === 'medium') {
+    // Layered brigandine / scale shoulder guards, reinforced chest yoke, and armored hip tassets.
+    const plateTint = new THREE.Color(a.outfitSecondary).lerp(new THREE.Color('#b9c2d2'), 0.22);
+    const plates = new Sculpt();
+    for (const k of [-1, 1]) {
+      // Two sleek overlapping shoulder lames (lighter than knight pauldrons).
+      plates.add(
+        white,
+        new THREE.SphereGeometry(0.165, 10, 6, 0, TAU, 0, Math.PI * 0.54).scale(1.06, 0.9, 1.02),
+        k * 0.38,
+        0.165,
+        0,
+      );
+      plates.add('#d6dae6', new THREE.CylinderGeometry(0.135, 0.152, 0.09, 10).scale(1.04, 1, 1.02), k * 0.4, 0.075, 0);
+      // Layered waist armored tassets flanking sides & front corners.
+      plates.box(white, k * 0.31, -0.32, 0.02, 0.085, 0.24, 0.26, 0, k * -0.14);
+      plates.box('#d6dae6', k * 0.17, -0.33, 0.21, 0.18, 0.23, 0.06, -0.12, k * -0.06);
+    }
+    // Reinforced chest yoke & gorget lip.
+    plates.box(white, 0, 0.09, 0.215, 0.44, 0.24, 0.065);
+    plates.add('#dadde8', new THREE.TorusGeometry(0.195, 0.036, 6, 14).rotateX(Math.PI / 2), 0, 0.215, 0.01);
+    group.add(sculptToon(plates, 'outfit:medium:plates', plateTint, opts, 'appearanceOutfit'));
+
+    const trim = new Sculpt();
+    for (const k of [-1, 1]) {
+      trim.add(
+        white,
+        new THREE.TorusGeometry(0.165, 0.018, 5, 12).rotateX(Math.PI / 2).scale(1.06, 1, 1.02),
+        k * 0.38,
+        0.155,
+        0,
+      );
+      trim.box(white, k * 0.17, -0.445, 0.228, 0.19, 0.03, 0.065, -0.12, k * -0.06);
+      trim.box(white, k * 0.328, -0.435, 0.02, 0.09, 0.03, 0.27, 0, k * -0.14);
+    }
+    trim.box(white, 0, 0.09, 0.252, 0.045, 0.24, 0.024);
+    trim.gem('#f7e4a8', 0, 0.12, 0.268, 0.048, 0.06, 0.025);
+    group.add(sculptToon(trim, 'outfit:medium:trim', a.accentColor, opts, 'appearanceOutfit'));
+  } else {
+    // Bold sculpted knight pauldrons, paladin haute-pieces, beveled cuirass, heavy gorget & plate tassets.
+    const steelTint = new THREE.Color(a.outfitSecondary).lerp(new THREE.Color('#c8d2e2'), 0.42);
+    const plates = new Sculpt();
+    for (const k of [-1, 1]) {
+      // Oversized heroic domed knight pauldrons + lower lame tier.
+      plates.add(
+        white,
+        new THREE.SphereGeometry(0.215, 12, 7, 0, TAU, 0, Math.PI * 0.6).scale(1.12, 0.96, 1.08),
+        k * 0.41,
+        0.185,
+        0,
+      );
+      plates.add('#d2d8e8', new THREE.CylinderGeometry(0.165, 0.19, 0.11, 10).scale(1.06, 1, 1.04), k * 0.44, 0.075, 0);
+      // High upturned knight neck-guard flange (haute-piece).
+      plates.box(white, k * 0.26, 0.275, 0.0, 0.055, 0.18, 0.24, 0, k * 0.24);
+      // Broad beveled plate hip tassets.
+      plates.box(white, k * 0.34, -0.37, 0.01, 0.095, 0.31, 0.31, 0, k * -0.18);
+      plates.box('#d2d8e8', k * 0.19, -0.38, 0.225, 0.21, 0.3, 0.075, -0.14, k * -0.06);
+    }
+    // Sculpted beveled cuirass breastplate with central V-keel ridge + waist fauld hoop + gorget.
+    plates.box(white, 0, 0.05, 0.22, 0.5, 0.36, 0.09);
+    plates.box('#e4eaf4', 0, 0.06, 0.262, 0.24, 0.32, 0.048);
+    plates.add('#d2d8e8', new THREE.CylinderGeometry(0.29, 0.325, 0.12, 12).scale(1.08, 1, 0.84), 0, -0.2, 0);
+    plates.add(white, new THREE.CylinderGeometry(0.2, 0.26, 0.1, 12).scale(1.04, 1, 0.92), 0, 0.23, 0.01);
+    group.add(sculptToon(plates, 'outfit:heavy:plates', steelTint, opts, 'appearanceOutfit'));
+
+    const trim = new Sculpt();
+    for (const k of [-1, 1]) {
+      trim.add(
+        white,
+        new THREE.TorusGeometry(0.218, 0.025, 6, 14).rotateX(Math.PI / 2).scale(1.12, 1, 1.08),
+        k * 0.41,
+        0.16,
+        0,
+      );
+      trim.gem(white, k * 0.49, 0.215, 0, 0.048, 0.056, 0.048);
+      trim.box(white, k * 0.26, 0.365, 0, 0.07, 0.032, 0.255, 0, k * 0.24);
+      trim.box(white, k * 0.365, -0.525, 0.01, 0.105, 0.036, 0.325, 0, k * -0.18);
+      trim.box(white, k * 0.19, -0.53, 0.248, 0.225, 0.036, 0.085, -0.14, k * -0.06);
+      trim.rod(white, [k * 0.24, 0.22, 0.27], [0, -0.12, 0.285], 0.024, 0.024, 5);
+    }
+    trim.add(
+      white,
+      new THREE.TorusGeometry(0.21, 0.024, 6, 14).rotateX(Math.PI / 2).scale(1.04, 1, 0.92),
+      0,
+      0.272,
+      0.01,
+    );
+    trim.gem('#fff2bd', 0, 0.09, 0.292, 0.078, 0.105, 0.036);
+    group.add(sculptToon(trim, 'outfit:heavy:trim', a.accentColor, opts, 'appearanceOutfit'));
+  }
+  return group;
 }
 
 interface Binding {
@@ -187,17 +649,32 @@ interface Binding {
 }
 interface Look {
   scale: THREE.Vector3;
+  headScale: THREE.Vector3;
   head: THREE.Object3D;
+  chest: THREE.Object3D;
   bindings: Binding[];
+  baseEars: THREE.Object3D[];
   hair?: THREE.Mesh;
   cape?: THREE.Mesh;
+  speciesParts: THREE.Object3D[];
+  outfitParts: THREE.Object3D[];
   cut?: string;
   cloak?: string;
+  speciesKey?: string;
+  outfitKey?: string;
 }
 const looks = new WeakMap<THREE.Object3D, Look>();
 
 function bind(root: THREE.Object3D) {
   const head = findNode(root, 'head') ?? findNode(root, 'HeadAnchor') ?? root;
+  const chest = findNode(root, 'chest') ?? findNode(root, 'spine') ?? root;
+  const baseEars: THREE.Object3D[] = [];
+  if (head !== root) {
+    for (const earName of ['ear.r', 'ear.l']) {
+      const ear = findNode(head, earName);
+      if (ear) baseEars.push(ear);
+    }
+  }
   const bindings: Binding[] = [];
   root.traverseVisible((mesh) => {
     if (!(mesh instanceof THREE.Mesh) || mesh.userData.appearanceIgnore) return;
@@ -209,7 +686,16 @@ function bind(root: THREE.Object3D) {
       if (slot && 'color' in source) bindings.push({ mesh, index, source, slot });
     });
   });
-  const look: Look = { head, scale: root.scale.clone(), bindings };
+  const look: Look = {
+    head,
+    chest,
+    scale: root.scale.clone(),
+    headScale: head.scale.clone(),
+    bindings,
+    baseEars,
+    speciesParts: [],
+    outfitParts: [],
+  };
   looks.set(root, look);
   return look;
 }
@@ -219,10 +705,18 @@ function assign(b: Binding, mat: THREE.Material) {
   else b.mesh.material = mat;
 }
 
+function clearParts(parts: THREE.Object3D[]) {
+  for (const part of parts) disposeParts(part);
+  parts.length = 0;
+}
+
 export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppearance3D, opts: Options = {}): void {
   const state = looks.get(root) ?? bind(root);
-  const { width, height } = proportions(a);
+  const { width, height, head } = proportions(a);
   root.scale.set(width, height, width).multiply(state.scale);
+  if (state.head !== root) {
+    state.head.scale.copy(state.headScale).multiplyScalar(head);
+  }
   for (const b of state.bindings) {
     const value = a[b.slot];
     if (b.value === value) continue;
@@ -251,7 +745,6 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     state.cut = cut;
   }
   if (state.cloak !== a.cloakColor && !state.bindings.some((b) => b.slot === 'cloakColor')) {
-    const chest = findNode(root, 'chest') ?? findNode(root, 'spine') ?? root;
     const mat = hook(new THREE.MeshToonMaterial({ color: a.cloakColor, vertexColors: true }), opts);
     if (state.cape) {
       (state.cape.material as THREE.Material).dispose();
@@ -260,10 +753,68 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
       state.cape = new THREE.Mesh(cape(), mat);
       state.cape.name = 'appearance:cape';
       state.cape.castShadow = true;
-      if (chest === root) state.cape.position.y = 1;
-      chest.add(state.cape);
+      if (state.chest === root) state.cape.position.y = 1;
+      state.chest.add(state.cape);
     }
     state.cloak = a.cloakColor;
+  }
+  if (state.cape) {
+    // Layer cloak cleanly behind flared wizard robes so corners never poke past right hand/staff.
+    const isRobe = a.outfitStyle === 'robe';
+    state.cape.position.set(0, state.chest === root ? 1 : 0, isRobe ? -0.055 : 0);
+    state.cape.scale.set(isRobe ? 0.86 : 1, 1, 1);
+  }
+
+  const species = resolveSpeciesId(a.speciesId);
+  const speciesKey = `${species}:${a.skinTone}:${a.hairColor}`;
+  if (speciesKey !== state.speciesKey) {
+    clearParts(state.speciesParts);
+    const hideBaseEars = species === 'elf' || species === 'gnome' || species === 'halfling';
+    for (const ear of state.baseEars) ear.visible = !hideBaseEars;
+
+    const placeHead = (obj: THREE.Object3D) => {
+      state.head.add(obj);
+      if (state.head === root) {
+        obj.position.y = 1.18;
+        obj.scale.setScalar(0.68);
+      }
+      state.speciesParts.push(obj);
+    };
+    const placeChest = (obj: THREE.Object3D) => {
+      if (state.chest === root) obj.position.y = 1;
+      state.chest.add(obj);
+      state.speciesParts.push(obj);
+    };
+
+    if (species === 'elf') {
+      placeHead(buildEarMesh('species:elf:ears', a.skinTone, opts, 'elf'));
+    } else if (species === 'gnome') {
+      placeHead(buildEarMesh('species:gnome:ears', a.skinTone, opts, 'gnome'));
+    } else if (species === 'halfling') {
+      placeHead(buildEarMesh('species:halfling:ears', a.skinTone, opts, 'halfling'));
+    } else if (species === 'dwarf') {
+      placeHead(buildDwarfBeard(a.hairColor, opts));
+    } else if (species === 'tiefling') {
+      placeHead(buildTieflingHorns(a.skinTone, opts));
+      placeChest(buildTieflingTail(a.skinTone, opts));
+    }
+
+    root.userData.appearanceSpecies = state.speciesParts.length ? state.speciesParts : null;
+    state.speciesKey = speciesKey;
+  }
+
+  const outfitKey = `${a.outfitStyle ?? ''}:${a.outfitPrimary}:${a.outfitSecondary}:${a.accentColor}`;
+  if (outfitKey !== state.outfitKey) {
+    clearParts(state.outfitParts);
+    if (a.outfitStyle) {
+      const outfit = buildOutfitGroup(a.outfitStyle, a, opts);
+      if (state.chest === root) outfit.position.y = 1;
+      state.chest.add(outfit);
+      state.outfitParts.push(outfit);
+    }
+    root.userData.appearanceOutfit = state.outfitParts.length ? state.outfitParts : null;
+    root.userData.appearanceOutfitStyle = a.outfitStyle ?? null;
+    state.outfitKey = outfitKey;
   }
 }
 
@@ -272,11 +823,18 @@ export function disposeAppearance(root: THREE.Object3D) {
   if (!state) return;
   if (state.hair) disposeParts(state.hair);
   if (state.cape) disposeParts(state.cape);
+  clearParts(state.speciesParts);
+  clearParts(state.outfitParts);
+  for (const ear of state.baseEars) ear.visible = true;
   for (const b of state.bindings) {
     assign(b, b.source);
     b.owned?.dispose();
   }
   delete root.userData.appearanceHair;
+  delete root.userData.appearanceSpecies;
+  delete root.userData.appearanceOutfit;
+  delete root.userData.appearanceOutfitStyle;
   root.scale.copy(state.scale);
+  if (state.head !== root) state.head.scale.copy(state.headScale);
   looks.delete(root);
 }

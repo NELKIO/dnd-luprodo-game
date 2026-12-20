@@ -15,10 +15,12 @@
  */
 
 import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
+import { pulseGuardians } from '../combat/guardians';
 import { hazardEntries, runHazard, touchesHazard } from '../combat/hazards';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
+import { speedOf } from '../queries/speed';
 import { isDifficultTerrain } from '../spatial/compileMap';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
 import { pathCost } from '../spatial/nav';
@@ -237,6 +239,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     spent += cost;
     c.pos = { ...end };
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
+    pulseGuardians(draft, session, c.id, out, seg);
     for (const id of move.drag ?? []) {
       const target = draft.entities[id];
       if (!target || !heldBy(target, c.id)) continue;
@@ -245,6 +248,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       if (!dest) continue;
       target.pos = { ...dest };
       emit(draft, out, { t: 'moved', actor: id, path: forced, kind: 'forced', cost: 0 });
+      pulseGuardians(draft, session, id, out, forced);
       for (const entry of hazardEntries(draft, content, target, forced)) {
         const hazard = draft.hazards.find((h) => h.id === entry.hazard);
         if (hazard) runHazard(draft, session, hazard, id, 'onEnter', out);
@@ -262,14 +266,15 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       const h = draft.hazards.find((x) => x.id === stop.hazard);
       if (h) runHazard(draft, session, h, c.id, 'onEnter', out);
     }
-    if (!stillMoving(draft, c.id, at)) {
+    if (!stillMoving(draft, c.id, at) || speedOf(draft, c.id, content) === 0) {
       stopped = true;
       break;
     }
   }
   if (!stopped) step(total);
   const turn = draft.combat?.turn;
-  if (turn && turn.actorId === c.id) turn.movementLeft = Math.max(0, turn.movementLeft - spent);
+  if (turn && turn.actorId === c.id)
+    turn.movementLeft = speedOf(draft, c.id, content) === 0 ? 0 : Math.max(0, turn.movementLeft - spent);
 }
 
 /**

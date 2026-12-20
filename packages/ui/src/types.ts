@@ -83,6 +83,7 @@ export interface HubCallbacks {
   /** «Новая игра» в главном меню (с выбранными домашними правилами). */
   onNewGame?(houseRules: HouseRules): void;
   onMainMenu?(): void;
+  battle?: { rematch(): void; lobby(): void };
   onSettingsChange?(s: UiSettings): void;
   /** F5 / «Быстрое сохранение» в меню паузы. */
   onQuickSave?(): void;

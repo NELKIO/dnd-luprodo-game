@@ -10,9 +10,11 @@ import {
   type CharacterDraft,
   type CombatantSlot,
   computeCharacterPreview,
+  computeTemplateStats,
   createArchetypeDraft,
   listAvailableArenas,
   listAvailableEnemies,
+  listAvailableHeroes,
   listEncounterPresets,
   sanitizeCharacterName,
   type TeamSide,
@@ -55,13 +57,27 @@ export interface EnemyInfo {
   portrait?: string;
 }
 
+export interface HeroInfo {
+  id: string;
+  templateId: string;
+  nameKey: string;
+  classId: string;
+  role: string;
+  hp: number;
+  ac: number;
+  level?: number;
+  portrait?: string;
+}
+
 const ARENA_META_MAP = new Map<string, BattleArenaMeta>(BATTLE_ARENAS.map((a) => [a.id, a]));
 const ENEMY_META_ORDER = new Map<string, number>(BATTLE_ENEMIES.map((e, i) => [e.templateId, i]));
 const ENEMY_ROLE_MAP = new Map<string, string>(BATTLE_ENEMIES.map((e) => [e.templateId, e.role]));
+const HERO_META_MAP = new Map(BATTLE_HERO_PRESETS.map((h, i) => [h.templateId, { ...h, order: i }]));
 
 const arenaCache = new WeakMap<ContentBundle, ArenaInfo[]>();
 const enemyCache = new WeakMap<ContentBundle, EnemyInfo[]>();
-const enemyByIdCache = new WeakMap<ContentBundle, Map<string, EnemyInfo>>();
+const heroCache = new WeakMap<ContentBundle, HeroInfo[]>();
+const templateStatsCache = new WeakMap<ContentBundle, Map<string, ReturnType<typeof computeTemplateStats>>>();
 
 /** Все доступные арены в каноническом порядке `BATTLE_ARENAS` с живыми лимитами спавна из контента. */
 export function resolveArenas(content: ContentBundle): ArenaInfo[] {
@@ -112,8 +128,45 @@ export function resolveEnemies(content: ContentBundle): EnemyInfo[] {
       return oa - ob || a.cr - b.cr || a.id.localeCompare(b.id);
     });
   enemyCache.set(content, result);
-  enemyByIdCache.set(content, new Map(result.map((e) => [e.id, e])));
   return result;
+}
+
+/** Все герои-пресеты с живыми HP и истинным КД из `listAvailableHeroes` (`queries.ac`). */
+export function resolveHeroes(content: ContentBundle): HeroInfo[] {
+  const cached = heroCache.get(content);
+  if (cached) return cached;
+  const result = listAvailableHeroes(content)
+    .map((h) => {
+      const meta = HERO_META_MAP.get(h.templateId);
+      return {
+        id: h.id,
+        templateId: h.templateId,
+        nameKey: h.name,
+        classId: meta?.classId ?? h.template.classes?.[0]?.classId ?? 'fighter',
+        role: meta?.role ?? 'striker',
+        hp: h.hp,
+        ac: h.ac,
+        ...(h.level ? { level: h.level } : {}),
+        ...(h.portrait ? { portrait: h.portrait } : {}),
+      };
+    })
+    .sort((a, b) => {
+      const oa = HERO_META_MAP.get(a.templateId)?.order ?? 999;
+      const ob = HERO_META_MAP.get(b.templateId)?.order ?? 999;
+      return oa - ob || a.id.localeCompare(b.id);
+    });
+  heroCache.set(content, result);
+  return result;
+}
+
+function cachedTemplateStats(content: ContentBundle, templateId: string) {
+  let cache = templateStatsCache.get(content);
+  if (!cache) {
+    cache = new Map();
+    templateStatsCache.set(content, cache);
+  }
+  if (!cache.has(templateId)) cache.set(templateId, computeTemplateStats(templateId, content));
+  return cache.get(templateId) ?? null;
 }
 
 /** Красивое отображение CR: 0.125 → 1/8, 0.25 → 1/4, 0.5 → 1/2. */
@@ -268,7 +321,7 @@ export function setSlotController(
   config: BattleConfig,
   team: TeamSide,
   slotId: string,
-  controller: SlotController,
+  controller: CombatantSlot['controller'],
 ): BattleConfig {
   if (config.mode === 'spectate') return config;
   return {
@@ -296,7 +349,6 @@ export function toggleHouseRule(config: BattleConfig, key: keyof HouseRules): Ba
   };
 }
 
-/** Короткая статистика слота (HP, AC, CR/уровень, портрет) для отображения в карточке и итоговой сводке. */
 export function slotStats(
   slot: CombatantSlot,
   content: ContentBundle,
@@ -314,21 +366,14 @@ export function slotStats(
       return { hp: 0, ac: 10, level: slot.source.draft.level };
     }
   }
-  const tpl = content.creatures[slot.source.templateId];
-  if (!tpl) return { hp: 0, ac: 10 };
-  if (!enemyByIdCache.has(content)) resolveEnemies(content);
-  const found = enemyByIdCache.get(content)?.get(tpl.id);
-  const level = tpl.classes?.reduce((sum, c) => sum + c.level, 0);
-  const bodyAc = tpl.equipment?.body ? content.items[tpl.equipment.body]?.armor?.base : undefined;
-  const shieldAc = tpl.equipment?.offHand ? (content.items[tpl.equipment.offHand]?.shield?.bonus ?? 0) : 0;
-  const dexMod = Math.floor(((tpl.abilities.dex ?? 10) - 10) / 2);
-  const fallbackAc = (bodyAc ?? 10 + dexMod) + shieldAc;
+  const st = cachedTemplateStats(content, slot.source.templateId);
+  if (!st) return { hp: 0, ac: 10 };
   return {
-    hp: tpl.hp.max,
-    ac: found?.ac ?? fallbackAc,
-    ...(level ? { level } : {}),
-    ...(tpl.cr !== undefined ? { cr: tpl.cr } : {}),
-    ...(tpl.portrait ? { portrait: tpl.portrait } : {}),
+    hp: st.hp,
+    ac: st.ac,
+    ...(st.level ? { level: st.level } : {}),
+    ...(st.cr !== undefined ? { cr: st.cr } : {}),
+    ...(st.portrait ? { portrait: st.portrait } : {}),
   };
 }
 

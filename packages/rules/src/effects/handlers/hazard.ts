@@ -10,6 +10,7 @@ import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
 import { requireCreature } from '../../queries/creature';
 import { flatDistance } from '../../spatial/footprint';
+import { endConcentration } from '../../statuses/concentration';
 import { resolveDuration } from '../../statuses/duration';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { Vec3 } from '../../types/core';
@@ -45,6 +46,7 @@ export function hazardEffect(
     const h: HazardInstance = {
       id: `hz${draft.seq + 1}`,
       hazard: effect.hazard,
+      ...(ctx.concentrationOf ? { concentrationOf: ctx.concentrationOf } : {}),
       center,
       radius,
       ...(ctx.roles.self !== undefined ? { ownerId: ctx.roles.self } : {}),
@@ -62,6 +64,11 @@ export function hazardEffect(
     if (flatDistance(h.center, center) > radius + h.radius + EPS) continue;
     const next = content.hazards[h.hazard]?.transforms?.[effect.reaction];
     if (next === undefined) continue;
+    if (h.concentrationOf) {
+      const holder = h.concentrationOf;
+      delete h.concentrationOf;
+      endConcentration(draft, holder, content, out);
+    }
     if (next === null) {
       draft.hazards.splice(draft.hazards.indexOf(h), 1);
       emit(draft, out, { t: 'hazard', op: 'removed', hazard: snapshot(h) });

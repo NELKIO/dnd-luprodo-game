@@ -153,6 +153,33 @@ export const conditions: StatusDef[] = [
 
 export const statuses: StatusDef[] = [
   ...conditions,
+  A.status('haste', {
+    icon: 'haste',
+    modifiers: [
+      { m: 'ac', add: 2 },
+      { m: 'speed', multiply: 2 },
+      { m: 'rollMode', on: { roll: 'save', ability: 'dex' }, mode: 'advantage' },
+    ],
+  }),
+  A.status('spiritGuardians', { icon: 'spirit-guardians' }),
+  A.status('huntersMark', { icon: 'hunters-mark', stacking: { policy: 'stackInstances' } }),
+  A.status('shieldOfFaith', { icon: 'shield', modifiers: [{ m: 'ac', add: 2 }] }),
+  A.status('smiteOpening', { icon: 'divine-smite', stacking: { policy: 'stackInstances' } }),
+  A.status('searing', {
+    icon: 'searing-smite',
+    triggers: [{ on: 'turnStart', do: [{ e: 'damage', to: 'self', amount: { dice: '1d6' }, type: 'fire' }] }],
+    endsOn: [{ saveAt: 'endOfTurn', ability: 'con', dc: { spellSave: 'source' } }],
+  }),
+  A.status('sacredWeapon', {
+    icon: 'divine-smite',
+    modifiers: [
+      {
+        m: 'rollBonus',
+        on: { roll: 'attack', side: 'by', attack: 'melee' },
+        value: { max: [1, { abilityMod: 'cha' }] },
+      },
+    ],
+  }),
   // Действия.
   A.status('dashing', { icon: 'dash', modifiers: [{ m: 'speed', multiply: 2 }] }),
   A.status('disengaged', { icon: 'disengage' }),

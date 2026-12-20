@@ -8,6 +8,7 @@ import {
   createBattleSession,
   createSession,
   type GameSession,
+  type Transport,
 } from '@luprodo/game';
 import type { Command, GameState, HouseRules } from '@luprodo/rules';
 
@@ -26,12 +27,17 @@ export interface GameOptions {
   saveState?: GameState;
   autoAi?: boolean;
   battleConfig?: BattleConfig;
+  transport?: Transport;
 }
 
 export function createGameSession(opts: GameOptions): HubGame {
   if (opts.battleConfig) {
     const session = createBattleSession(opts.battleConfig, {
-      ...(opts.autoAi !== undefined ? { autoAi: opts.autoAi } : {}),
+      ...(opts.transport
+        ? { transport: opts.transport, autoAi: false }
+        : opts.autoAi !== undefined
+          ? { autoAi: opts.autoAi }
+          : {}),
     });
     return { session, script: (cp) => session.script(cp), seeded: true };
   }

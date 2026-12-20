@@ -500,8 +500,8 @@ export function createCharacter(
   // Выше и стройнее (гуманоиды и скелеты); голову уменьшает аниматор поверх позы.
   model.scale.set(shape.x, shape.y, shape.z);
 
-  // Рога тифлинга — на кости головы.
-  if (def.extras?.includes('horns')) {
+  // Рога тифлинга — на кости головы (при appearance.speciesId === 'tiefling' строятся изогнутые рога и хвост из appearance3d).
+  if (def.extras?.includes('horns') && appearance?.speciesId !== 'tiefling') {
     const head = findNode(model, 'head');
     if (head) {
       const mat = mats.get({ kind: 'character', color: '#2a1d1f', roughness: 0.62 });
@@ -600,15 +600,23 @@ export function createCharacter(
   // Небольшой сдвиг фазы, чтобы толпа не дышала в унисон (через аниматор — с масштабом головы с первого кадра).
   animator.update(Math.random() * 2);
 
-  const equipment =
-    def.rig === 'wolf'
-      ? null
-      : createEquipmentRig(assets, model, {
-          templateId: c.templateId,
-          mats,
-          ...(onMesh ? { onMesh } : {}),
-        });
-  equipment?.apply(c, state);
+  const baseMeshCount = meshes.length;
+  let equipment: EquipmentRig | null = null;
+  const syncEquipmentMeshes = () => {
+    meshes.length = baseMeshCount;
+    if (!equipment) return;
+    for (const m of equipment.meshes) meshes.push(m);
+  };
+  if (def.rig !== 'wolf') {
+    equipment = createEquipmentRig(assets, model, {
+      templateId: c.templateId,
+      mats,
+      ...(onMesh ? { onMesh } : {}),
+      onChange: syncEquipmentMeshes,
+    });
+    equipment.apply(c, state);
+    syncEquipmentMeshes();
+  }
   return {
     id: c.id,
     key,

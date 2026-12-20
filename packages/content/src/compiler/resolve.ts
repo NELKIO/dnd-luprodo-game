@@ -62,7 +62,7 @@ export interface Collected {
 }
 
 /** Встроенные ресурсы хода — без записи `ResourceDef` (`CombatState.turn`): реакция и действие (Action Surge). */
-export const BUILTIN_RESOURCES: ReadonlySet<string> = new Set(['reaction', 'action']);
+export const BUILTIN_RESOURCES: ReadonlySet<string> = new Set(['reaction', 'action', 'attack', 'bonusAction']);
 
 const BUILTIN_WEAPONS = new Set(['main', 'off', 'unarmed']);
 

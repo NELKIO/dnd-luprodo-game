@@ -16,7 +16,7 @@ import {
   type Skill,
 } from '@luprodo/rules';
 import { initiativeBonus } from '../client/common';
-import { type CharacterAppearance, isCharacterAppearance, sanitizeAppearance } from './appearance';
+import { type CharacterAppearance, inferOutfitStyle, isCharacterAppearance, sanitizeAppearance } from './appearance';
 import { abilityRecord, inspectTemplate, levelOptions, skills, unique } from './catalog';
 
 export { getCreatorCatalog } from './catalog';
@@ -31,6 +31,9 @@ export interface CharacterDraft {
   backgroundId: string;
   classId: string;
   subclassId?: string;
+  featId?: string;
+  asiBonuses?: Partial<Record<Ability, number>>;
+  fightingStyleId?: string;
   level: number;
   abilityMethod: AbilityMethod;
   baseAbilities: Record<Ability, number>;
@@ -154,6 +157,19 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   )
     error('subclassId', 'unavailable');
   const opts = levelOptions(content, cls, d.level, typeof d.subclassId === 'string' ? d.subclassId : undefined);
+  if (d.featId !== undefined && !opts.feats.includes(d.featId)) error('featId', 'unavailable');
+  if (d.fightingStyleId !== undefined && !opts.fightingStyles.includes(d.fightingStyleId))
+    error('fightingStyleId', 'unavailable');
+  if (d.asiBonuses !== undefined) {
+    const values = d.asiBonuses;
+    if (
+      d.featId !== 'asi' ||
+      !abilityMap(values) ||
+      Object.values(values).some((n) => n !== 1 && n !== 2) ||
+      Object.values(values).reduce((a, b) => a + b, 0) !== 2
+    )
+      error('asiBonuses', 'invalidDistribution');
+  }
   const check = (field: 'skills' | 'weaponMasteries' | 'cantrips' | 'spells', choices: string[], limit: number) => {
     const values = d[field];
     if (
@@ -216,11 +232,24 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   const bg = content.backgrounds[d.backgroundId];
   if (!cls || !species || !bg) throw new Error('creator.unknownOrigin');
   const opts = levelOptions(content, cls, d.level, d.subclassId);
+  const feat = opts.feats.includes(d.featId ?? '') ? d.featId : undefined;
+  const asi: Partial<Record<Ability, number>> =
+    feat === 'asi' ? (d.asiBonuses ?? { [cls.primary[0] ?? 'str']: 2 }) : {};
   const abilities = abilityRecord(
-    (a) => d.baseAbilities[a] + (Object.hasOwn(d.backgroundBonuses, a) ? (d.backgroundBonuses[a] ?? 0) : 0),
+    (a) =>
+      d.baseAbilities[a] + (Object.hasOwn(d.backgroundBonuses, a) ? (d.backgroundBonuses[a] ?? 0) : 0) + (asi[a] ?? 0),
   );
   const con = abilityMod(abilities.con);
-  const features = unique([...opts.features, ...species.traits, bg.originFeat]);
+  const features = unique([
+    ...opts.features.map((id) =>
+      opts.fightingStyles.includes(id) && d.fightingStyleId && opts.fightingStyles.includes(d.fightingStyleId)
+        ? d.fightingStyleId
+        : id,
+    ),
+    ...species.traits,
+    bg.originFeat,
+    ...(feat ? [feat] : []),
+  ]);
   const grants = features.flatMap((id) => {
     const grant = content.features[id]?.grants;
     if (!grant) return [];
@@ -340,8 +369,9 @@ export function computeCharacterPreview(draft: CharacterDraft, bundle: ContentBu
 }
 
 function classArt(content: ContentBundle, classId: string) {
+  const rig = classId === 'ranger' ? 'rogue' : classId === 'paladin' ? 'fighter' : classId;
   return Object.values(content.creatures).find(
-    (t) => t.kind === 'character' && t.classes?.some((cl) => cl.classId === classId),
+    (t) => t.kind === 'character' && t.classes?.some((cl) => cl.classId === rig),
   );
 }
 
@@ -351,6 +381,8 @@ const starters: Record<string, CharacterDraft['equipment']> = {
   rogue: { body: 'leatherArmor', mainHand: 'shortsword', offHand: 'dagger', ranged: 'shortbow' },
   cleric: { body: 'chainShirt', mainHand: 'mace', offHand: 'shield' },
   wizard: { mainHand: 'quarterstaff' },
+  paladin: { body: 'chainMail', mainHand: 'longsword', offHand: 'shield', ranged: 'javelin' },
+  ranger: { body: 'studdedLeather', mainHand: 'shortsword', offHand: 'scimitar', ranged: 'longbow' },
 };
 export function createDefaultDraft(
   classId: string,
@@ -363,7 +395,14 @@ export function createDefaultDraft(
   const subclassId =
     level >= cls.subclassLevel ? Object.values(content.subclasses).find((s) => s.classId === classId)?.id : undefined;
   const choices = levelOptions(content, cls, level, subclassId);
-  const order = unique<Ability>([cls.primary[0] ?? 'str', 'con', 'dex', ...cls.primary, ...ABILITIES]);
+  const order = unique<Ability>([
+    cls.primary[0] ?? 'str',
+    ...(cls.spellcasting?.progression === 'half' ? cls.primary : []),
+    'con',
+    'dex',
+    ...cls.primary,
+    ...ABILITIES,
+  ]);
   const score = (a: Ability) => order.indexOf(a);
   const backgrounds = Object.values(content.backgrounds).filter(
     (bg) => unique([...bg.skills, ...choices.skills]).length >= choices.skillCount + bg.skills.length,
@@ -382,6 +421,7 @@ export function createDefaultDraft(
   }
   const equipped = Object.values(equipment).flatMap((id) => content.items[id]?.weapon?.kind ?? []);
   const portraitId = classArt(content, classId)?.portrait;
+  const outfitStyle = inferOutfitStyle({ bodyItemId: equipment.body, classId, content });
   return {
     id:
       (opts.id ?? classId)
@@ -403,16 +443,37 @@ export function createDefaultDraft(
       .slice(0, choices.masteryLimit),
     cantrips: choices.cantrips.slice(0, choices.cantripLimit),
     spells: choices.spells.slice(0, choices.spellLimit),
+    ...(level >= 4 && choices.feats.includes('asi') ? { featId: 'asi' } : {}),
     equipment,
     consumables: Object.values(content.items)
       .filter((i) => i.kind === 'consumable')
       .slice(0, 1)
       .map((i) => i.id),
-    appearance: sanitizeAppearance({ portraitId }),
+    appearance: sanitizeAppearance({ portraitId, speciesId: species.id, outfitStyle }),
   };
 }
 
 export const PRESET_BATTLE_ARCHETYPES = [
+  {
+    id: 'dawnKnight',
+    name: 'Dawn Knight',
+    classId: 'paladin',
+    level: 5,
+    mainHand: 'greatsword',
+    hairStyle: 'short',
+    bodyType: 'sturdy',
+    portraitId: 'corvin-gast',
+  },
+  {
+    id: 'wildHunter',
+    name: 'Wild Hunter',
+    classId: 'ranger',
+    level: 5,
+    mainHand: 'shortsword',
+    hairStyle: 'hood',
+    bodyType: 'athletic',
+    portraitId: 'lissa-magpie',
+  },
   {
     id: 'vanguard',
     name: 'Vanguard',
@@ -421,6 +482,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
     mainHand: 'longsword',
     hairStyle: 'short',
     bodyType: 'sturdy',
+    portraitId: 'kairen-irsan',
   },
   {
     id: 'shadowblade',
@@ -430,6 +492,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
     mainHand: 'shortsword',
     hairStyle: 'hood',
     bodyType: 'slim',
+    portraitId: 'ilvera-tess',
   },
   {
     id: 'sunCleric',
@@ -439,6 +502,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
     mainHand: 'mace',
     hairStyle: 'braid',
     bodyType: 'athletic',
+    portraitId: 'tamir-vale',
   },
   {
     id: 'arcaneEvoker',
@@ -448,6 +512,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
     mainHand: 'quarterstaff',
     hairStyle: 'long',
     bodyType: 'slim',
+    portraitId: 'pim-okar',
   },
   {
     id: 'duelist',
@@ -457,6 +522,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
     mainHand: 'rapier',
     hairStyle: 'ponytail',
     bodyType: 'athletic',
+    portraitId: 'horven-dol',
   },
   {
     id: 'scoutMarksman',
@@ -466,6 +532,7 @@ export const PRESET_BATTLE_ARCHETYPES = [
     mainHand: 'dagger',
     hairStyle: 'spiky',
     bodyType: 'athletic',
+    portraitId: 'ilvera-tess',
   },
 ] as const;
 
@@ -474,6 +541,11 @@ export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBund
   const preset = PRESET_BATTLE_ARCHETYPES.find((p) => p.id === id);
   if (!preset) throw new Error('creator.unknownArchetype');
   const d = createDefaultDraft(preset.classId, content, preset);
+  if (id === 'dawnKnight') {
+    delete d.equipment.offHand;
+    d.featId = 'greatWeaponMaster';
+  }
+  if (id === 'wildHunter') d.featId = 'sharpshooter';
   const weapon = content.items[preset.mainHand]?.weapon;
   if (weapon && d.equipment.mainHand !== preset.mainHand) {
     const old = content.items[d.equipment.mainHand ?? '']?.weapon?.kind;
@@ -484,6 +556,13 @@ export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBund
     };
     if (validateCharacterDraft(updated, content).ok) Object.assign(d, updated);
   }
-  d.appearance = { ...d.appearance, hairStyle: preset.hairStyle, bodyType: preset.bodyType };
+  d.appearance = sanitizeAppearance({
+    ...d.appearance,
+    portraitId: preset.portraitId,
+    speciesId: d.speciesId,
+    outfitStyle: inferOutfitStyle({ bodyItemId: d.equipment.body, classId: d.classId, content }),
+    hairStyle: preset.hairStyle,
+    bodyType: preset.bodyType,
+  });
   return d;
 }

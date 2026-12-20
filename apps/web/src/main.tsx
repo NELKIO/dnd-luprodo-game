@@ -2,6 +2,7 @@
 import type { BattleConfig } from '@luprodo/game';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import type { OnlineMatch } from './battle/onlineRoom';
 import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
 import type { SaveRecord } from './saves';
@@ -19,11 +20,14 @@ function App() {
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
   const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(undefined);
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
+  const [match, setMatch] = useState<OnlineMatch>();
+  useEffect(() => () => match?.room.leave(), [match]);
   const current = useRef(route);
   current.current = route;
 
   useEffect(() => {
     const onPop = () => {
+      setMatch(undefined);
       setInitialSave(undefined);
       setBattleConfig(undefined);
       setRoute(parseRoute(window.location.search));
@@ -50,6 +54,7 @@ function App() {
 
   const toHub = useCallback(() => {
     const r = current.current;
+    setMatch(undefined);
     setInitialSave(undefined);
     setBattleConfig(undefined);
     go({ page: 'hub', lang: r.page === 'gallery' ? 'ru' : r.lang, credits: false });
@@ -89,12 +94,13 @@ function App() {
   );
 
   const onStartBattle = useCallback(
-    (cfg: BattleConfig) => {
+    (cfg: BattleConfig, online?: OnlineMatch) => {
       const r = current.current;
       const lang = r.page === 'gallery' ? 'ru' : r.lang;
       setInitialSave(undefined);
       setBattleConfig(cfg);
-      setLastBattleConfig(cfg);
+      setMatch(online);
+      if (!online) setLastBattleConfig(cfg);
       go({
         page: 'game',
         skin: DEFAULT_SKIN,
@@ -112,6 +118,7 @@ function App() {
 
   const onExitGame = useCallback(() => {
     const r = current.current;
+    setMatch(undefined);
     setInitialSave(undefined);
     setBattleConfig(undefined);
     if (r.page === 'game' && r.sim) {
@@ -175,11 +182,14 @@ function App() {
   return (
     <Suspense fallback={null}>
       <GameHost
+        key={match?.room.playerId ?? 'local'}
+        match={match}
         route={route}
         {...(initialSave ? { initialSave } : {})}
         {...(battleConfig ? { battleConfig } : {})}
         onRoute={patchGame}
         onExit={onExitGame}
+        onHub={toHub}
       />
     </Suspense>
   );

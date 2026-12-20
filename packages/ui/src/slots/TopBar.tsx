@@ -1,9 +1,14 @@
 /**
- * Верхняя панель: режим сцены и раунд, чей ход, кнопки окон (C, I, журнал), смена стиля (F9) и меню (Esc).
+ * Верхняя панель: режим сцены и раунд, чей ход, компактная карточка осматриваемой цели (если она вне полосы
+ * инициативы), кнопки окон (C, I, журнал), смена стиля (F9) и меню (Esc).
  */
+import type { PortraitVM } from '@luprodo/game';
+import { PortraitImg } from '../components/Art';
+import { HpBar } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useActor, useSessionValue, useUi, useWindows } from '../context';
 import { useT } from '../i18n/useT';
+import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 
 function TopBtn(props: { glyph: GlyphName; label: string; hotkey?: string; onClick(): void; active?: boolean }) {
@@ -22,6 +27,48 @@ function TopBtn(props: { glyph: GlyphName; label: string; hotkey?: string; onCli
   );
 }
 
+function InspectedTargetCard(props: { p: PortraitVM }) {
+  const { session } = useUi();
+  const t = useT();
+  const p = props.p;
+  const tip = useTip({ kind: 'entity', id: p.id });
+  const name = t(p.name);
+  return (
+    <div className={`lp-inspected lp-frame is-${p.faction}`} data-inspected-card={p.id}>
+      <button
+        type="button"
+        className="lp-inspected__main"
+        onClick={() => session.input.focus?.(p.id)}
+        title={t('ui.hud.focusTarget', { who: name })}
+        {...tip}
+      >
+        <span className="lp-inspected__portrait lp-portrait-frame">
+          <PortraitImg portrait={p.portrait} name={name} />
+        </span>
+        <span className="lp-inspected__body">
+          <span className="lp-inspected__head">
+            <span className="lp-inspected__name lp-title">{name}</span>
+            <span className="lp-inspected__ac lp-num" title={t('ui.hud.acValue', { n: p.ac })}>
+              <Glyph name="shield" />
+              {p.ac}
+            </span>
+          </span>
+          <HpBar current={p.hp.current} max={p.hp.max} temp={p.hp.temp} shown={p.hp.shown} bloodied={p.bloodied} />
+        </span>
+      </button>
+      <button
+        type="button"
+        className="lp-inspected__close"
+        aria-label={t('ui.hud.inspectedDismiss')}
+        title={t('ui.hud.inspectedDismiss')}
+        onClick={() => session.input.inspect?.(null)}
+      >
+        <Glyph name="close" />
+      </button>
+    </div>
+  );
+}
+
 export function TopBar(_: SlotProps) {
   const { setWindows, hub } = useUi();
   const windows = useWindows();
@@ -29,10 +76,14 @@ export function TopBar(_: SlotProps) {
   const actor = useActor();
   const head = useSessionValue((vm, s) => {
     const init = vm.initiative();
+    const inspectedId = s.input.snapshot().inspected;
+    const inInit = init.inCombat && !!inspectedId && init.entries.some((e) => e.entityId === inspectedId);
+    const inspectedTarget = inspectedId && !inInit ? vm.portrait(inspectedId) : null;
     return {
       mode: s.getState().mode,
       round: init.inCombat ? init.round : null,
       cur: init.inCombat ? init.entries[init.currentIndex]?.name : undefined,
+      inspectedTarget,
     };
   });
   return (
@@ -73,6 +124,7 @@ export function TopBar(_: SlotProps) {
           onClick={() => setWindows((w) => ({ ...w, pause: true }))}
         />
       </div>
+      {head.inspectedTarget ? <InspectedTargetCard p={head.inspectedTarget} /> : null}
     </div>
   );
 }

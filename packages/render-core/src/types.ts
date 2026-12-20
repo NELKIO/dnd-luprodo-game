@@ -144,6 +144,8 @@ export interface CameraRig {
   readonly target: Readonly<THREE.Vector3>;
   /** Текущее рыскание после сглаживания, рад. */
   readonly yaw: number;
+  /** Текущий угол наклона взгляда камеры вниз от горизонтали (`π/2 − polar`), рад. */
+  readonly pitch: number;
   /** Сглаживание, ввод с клавиатуры, обновление матриц камеры. Раз в кадр. */
   update(dt: number): void;
   focus(p: Vec3, opts?: { instant?: boolean }): void;

@@ -174,6 +174,7 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
     kind: KitPlacement['kind'],
     tint?: string,
     shadow = true,
+    occluder?: string,
   ) =>
     placements.push({
       piece,
@@ -183,6 +184,7 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
       scale,
       kind,
       ...(tint ? { tint } : {}),
+      ...(occluder ? { occluder } : {}),
       castShadow: shadow,
       receiveShadow: true,
     });
@@ -199,6 +201,10 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
       const h = (VINE_H[piece] ?? 2.5) * (0.8 + rnd() * 0.6);
       const sc = h / (VINE_H[piece] ?? 2.5);
       const top = f.y1 - rnd() * 0.25;
+      const ivyOcc =
+        f.brush.kind === 'wall' && f.y1 - f.y0 > 1.8
+          ? `${f.brush.id}:ivy:s${Math.floor(Math.max(0, s - f.from) / 8)}`
+          : undefined;
       put(
         piece,
         onFace(f, s, 0.06, Math.max(f.y0, top - h)),
@@ -207,6 +213,7 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
         'foliage',
         rnd() < 0.5 ? '#9fb07a' : '#c4c98e',
         false,
+        ivyOcc,
       );
     }
   }
@@ -235,6 +242,7 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
         'foliage',
         '#a8b47e',
         false,
+        b.max.y - b.min.y > 1.8 ? `${b.id}:ivy` : undefined,
       );
     }
   }
@@ -247,13 +255,20 @@ export function generateDecor(map: CompiledMap, density: number): DecorResult {
       const n = Math.round((len / 2.4) * density);
       for (let i = 0; i < n; i++) {
         const s = f.from + rnd() * len;
-        const p = onFace(f, s, 0.12 + rnd() * 0.25, 0);
+        const p = onFace(f, s, 0.45 + rnd() * 0.25, 0);
         if (p.x < 0 || p.z < 0 || p.x > W || p.z > D) continue;
         const y = groundAt(map, p.x, p.z);
         if (y > 0.6) continue;
-        put(pick(BRICKS), v(p.x, y, p.z), rnd() * Math.PI * 2, 1 + rnd() * 0.5, 'stone', '#e8cfa0');
+        put(pick(BRICKS), v(p.x, y - 0.012, p.z), rnd() * Math.PI * 2, 1 + rnd() * 0.5, 'stone', '#e8cfa0');
         if (rnd() < 0.35)
-          put(pick(BRICKS), v(p.x + rnd() * 0.4 - 0.2, y, p.z + rnd() * 0.4 - 0.2), rnd() * 6, 0.9, 'stone', '#dcc093');
+          put(
+            pick(BRICKS),
+            v(p.x + rnd() * 0.2 - 0.1, y - 0.014, p.z + rnd() * 0.2 - 0.1),
+            rnd() * 6,
+            0.9,
+            'stone',
+            '#dcc093',
+          );
         // Трава у основания.
         for (let k = 0; k < 3; k++) {
           const q = onFace(f, s + (rnd() - 0.5) * 1.6, 0.08 + rnd() * 0.35, 0);

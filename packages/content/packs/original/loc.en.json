@@ -1,6 +1,12 @@
 {
   "content.original.action.poisonStrike.desc": "A venomous blade thrust dealing weapon damage plus 2d6 [[rule:damage.poison|poison]] damage.",
   "content.original.action.poisonStrike.name": "Venomous Strike",
+  "content.original.feature.warCaster.name": "War Caster",
+  "content.original.feature.warCaster.desc": "Advantage on saving throws to maintain concentration.",
+  "content.original.feature.greatWeaponMaster.name": "Great Weapon Master",
+  "content.original.feature.greatWeaponMaster.desc": "Add your proficiency bonus to damage on heavy melee weapon hits.",
+  "content.original.feature.sharpshooter.name": "Sharpshooter",
+  "content.original.feature.sharpshooter.desc": "Ranged weapon attacks ignore half and three-quarters cover and do not suffer disadvantage from long range.",
   "content.original.creature.assassin.desc": "A lethal mobile duelist armed with poisoned blades and a shortbow.",
   "content.original.creature.assassin.name": "Assassin",
   "content.original.creature.banditBruiser.desc": "A heavy frontline thug wielding a greataxe who breaks formations with brutal shoves.",

@@ -107,6 +107,9 @@ export function stop(d: Draft, actor: string, at: Vec3): void {
   const c = s.entities[actor];
   const path = s.paths?.[actor];
   if (!c || !path) reject('notOnPath');
+  if (![at.x, at.y, at.z].every(Number.isFinite)) reject('invalidPoint');
+  const STOP_TOL = 1e-3;
+  let best: { p: Vec3; dist2: number } | undefined;
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1],
       b = path[i];
@@ -114,14 +117,18 @@ export function stop(d: Draft, actor: string, at: Vec3): void {
     const dx = b.x - a.x,
       dy = b.y - a.y,
       dz = b.z - a.z;
-    const t = ((at.x - a.x) * dx + (at.y - a.y) * dy + (at.z - a.z) * dz) / (dx * dx + dy * dy + dz * dz);
-    if (!(t >= -EPS && t <= 1 + EPS)) continue;
+    const len2 = dx * dx + dy * dy + dz * dz;
+    const rawT = len2 > EPS ? ((at.x - a.x) * dx + (at.y - a.y) * dy + (at.z - a.z) * dz) / len2 : 0;
+    const t = Math.max(0, Math.min(1, rawT));
     const p = { x: a.x + dx * t, y: a.y + dy * t, z: a.z + dz * t };
-    if (flatDistance(p, at) > 1e-5 || Math.abs(p.y - at.y) > 1e-5) continue;
-    emit(s, out, { t: 'moved', actor, kind: 'walk', cost: 0, path: [{ ...c.pos }, { ...at }] });
-    c.pos = { ...at };
-    if (s.paths) delete s.paths[actor];
-    return;
+    const flat = flatDistance(p, at);
+    const vy = Math.abs(p.y - at.y);
+    if (flat > STOP_TOL || vy > STOP_TOL) continue;
+    const d2 = flat * flat + vy * vy;
+    if (!best || d2 < best.dist2) best = { p, dist2: d2 };
   }
-  reject('notOnPath');
+  if (!best) reject('notOnPath');
+  c.pos = { ...best.p };
+  if (s.paths) delete s.paths[actor];
+  emit(s, out, { t: 'moved', actor, kind: 'walk', cost: 0, path: [{ ...best.p }] });
 }

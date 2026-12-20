@@ -60,7 +60,7 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
   // руки. Урон второй руки (`weaponDamage: 'off'`); положительный модификатор к урону конвейер (A4) не добавляет.
   // С мастерством «Надрез» (Nick) у оружия второй руки атака — часть действия «Атака», бонус не тратится (A4).
   A.action('offhandAttack', {
-    icon: 'melee-attack',
+    icon: 'offhand-attack',
     tags: ['attack', 'weapon', 'harmful'],
     economy: 'bonus',
     requires: {
@@ -260,7 +260,29 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
   }),
 ];
 
+const healingPoints = (amount: number): Pick<ActionDef, 'costs' | 'outcomes'> => ({
+  costs: [{ res: 'layOnHands', amount }],
+  outcomes: { always: [{ e: 'heal', amount }] },
+});
 export const classActions: ActionDef[] = [
+  A.action('layOnHands', {
+    icon: 'cure-wounds',
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: 'touch' },
+    resolution: { kind: 'auto' },
+    ...healingPoints(5),
+    variants: [1, 10, 15, 20, 25].map((n) => A.variant('layOnHands', `hp${n}`, healingPoints(n))),
+  }),
+  A.action('sacredWeapon', {
+    icon: 'divine-smite',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'channelDivinity', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'applyStatus', status: 'sacredWeapon', duration: { minutes: 10 } }] },
+  }),
   // Воин.
   A.action('secondWind', {
     icon: 'second-wind',
@@ -286,7 +308,7 @@ export const classActions: ActionDef[] = [
   }),
   // Плут.
   A.action('cunningDash', {
-    icon: 'cunning-action',
+    icon: 'cunning-dash',
     tags: ['movement'],
     economy: 'bonus',
     targeting: { type: 'self' },
@@ -294,7 +316,7 @@ export const classActions: ActionDef[] = [
     outcomes: { always: [selfStatus('dashing', END_OF_MY_TURN)] },
   }),
   A.action('cunningDisengage', {
-    icon: 'cunning-action',
+    icon: 'cunning-disengage',
     tags: ['movement'],
     economy: 'bonus',
     targeting: { type: 'self' },
@@ -302,7 +324,7 @@ export const classActions: ActionDef[] = [
     outcomes: { always: [selfStatus('disengaged', END_OF_MY_TURN)] },
   }),
   A.action('cunningHide', {
-    icon: 'cunning-action',
+    icon: 'cunning-hide',
     tags: [],
     economy: 'bonus',
     targeting: { type: 'self' },
@@ -409,7 +431,7 @@ export const monsterActions: ActionDef[] = [
     },
   }),
   A.action('multiattackRanged', {
-    icon: 'multiattack',
+    icon: 'multiattack-ranged',
     tags: ['attack', 'weapon', 'harmful'],
     economy: 'action',
     targeting: { type: 'creature', range: { ft: 150 } },

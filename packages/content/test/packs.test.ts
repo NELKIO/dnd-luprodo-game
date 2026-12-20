@@ -115,7 +115,7 @@ describe('паки этапа 0: бандл', () => {
 
   it('публичные паки собираются без extended-2024 и без ошибок', () => {
     const pub = loadBundle(PUBLIC_PACKS);
-    expect(validateBundle(pub).errors).toEqual([]);
+    expect(validateBundle(pub)).toEqual({ errors: [], warnings: [] });
     for (const [, , r] of allRecords(pub)) expect(r.license).not.toBe('proprietary-internal');
     expect(validateBundle(loadBundle(['core-srd521'])).errors).toEqual([]);
   });
@@ -222,7 +222,7 @@ describe('core-srd521', () => {
       ['cleric', 'lifeDomain'],
       ['wizard', 'evoker'],
     ] as const) {
-      expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([1, 2, 3]);
+      expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([1, 2, 3, 4, 5]);
       expect(bundle.subclasses[sub]?.classId).toBe(cls);
     }
   });

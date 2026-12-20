@@ -3,7 +3,7 @@
  * экзаменатора, карточки повышения уровня → превью повышения.
  */
 import type { ItemVM } from '@luprodo/game';
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { useArt } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Btn, SectionTitle } from '../components/Bits';
@@ -12,6 +12,11 @@ import { useSessionValue, useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
+
+/** Пауза после завершения подачи, живых движений и аниме-врезки перед показом экрана итогов. */
+export const END_SCREEN_BREATHER_MS = 800;
+/** Жёсткий верхний предел ожидания при живом переходе в `ended`, чтобы экран итогов никогда не зависал. */
+export const END_SCREEN_MAX_WAIT_MS = 2600;
 
 function Loot(props: { item: ItemVM }) {
   const t = useT();
@@ -28,13 +33,82 @@ function Loot(props: { item: ItemVM }) {
   );
 }
 
+/**
+ * Задержка показа `<EndScreen>` только при живом переходе в `mode === 'ended'` (не при старте сразу в `ended`,
+ * как `?cp=end`): ждёт опустошения `presentation`, завершения `live`-перемещений и окончания аниме-врезки,
+ * затем держит короткую паузу `END_SCREEN_BREATHER_MS` (жёстко ограничено `END_SCREEN_MAX_WAIT_MS`).
+ */
+export function useEndScreenReady(ended: boolean): boolean {
+  const { session, cutInDirector } = useUi();
+  const [ready, setReady] = useState(() => session.getState().mode === 'ended');
+  const prevSessionRef = useRef(session);
+
+  useEffect(() => {
+    const sessionChanged = prevSessionRef.current !== session;
+    prevSessionRef.current = session;
+    if (!ended) {
+      setReady(false);
+      return;
+    }
+    if (sessionChanged) {
+      setReady(session.getState().mode === 'ended');
+      return;
+    }
+    if (ready) return;
+
+    let done = false;
+    let breather: ReturnType<typeof setTimeout> | undefined;
+    const clearBreather = () => {
+      if (breather !== undefined) {
+        clearTimeout(breather);
+        breather = undefined;
+      }
+    };
+    const reveal = () => {
+      if (done) return;
+      done = true;
+      clearBreather();
+      clearTimeout(cap);
+      setReady(true);
+    };
+    const isDrained = () => session.presentation.isIdle() && !session.live.isMoving() && !cutInDirector?.get();
+    const check = () => {
+      if (done) return;
+      if (isDrained()) {
+        if (breather === undefined) breather = setTimeout(reveal, END_SCREEN_BREATHER_MS);
+      } else {
+        clearBreather();
+      }
+    };
+
+    const cap = setTimeout(reveal, END_SCREEN_MAX_WAIT_MS);
+    const offPres = session.presentation.subscribe(check);
+    const offLive = session.live.onArrive(check);
+    const offCutIn = cutInDirector?.subscribe(check);
+    check();
+
+    return () => {
+      done = true;
+      clearBreather();
+      clearTimeout(cap);
+      offPres();
+      offLive();
+      offCutIn?.();
+    };
+  }, [ended, ready, session, cutInDirector]);
+
+  return ended && ready;
+}
+
 export function EndScreen(_: SlotProps) {
-  const { setWindows } = useUi();
+  const { setWindows, hub } = useUi();
+  const ended = useSessionValue((_, s) => s.getState().mode === 'ended');
+  const ready = useEndScreenReady(ended);
   const dismissed = useUiState((s) => !!s.windows.endScreenDismissed);
   const t = useT();
   const art = useArt();
   const e = useSessionValue((vm) => vm.endScreen());
-  if (!e || dismissed) return null;
+  if (!e || !ready || dismissed) return null;
   const before = e.xp.total - e.xp.gained;
   const max = Math.max(e.xp.nextLevelAt, e.xp.total);
   const bg = art.panel('panel-prologue-04');
@@ -45,30 +119,32 @@ export function EndScreen(_: SlotProps) {
           <Glyph name="d20" className="lp-end__seal" />
           <h1 className="lp-title lp-end__title">{t(e.title)}</h1>
         </header>
-        <div className="lp-end__xp">
-          <div className="lp-end__xplabel">
-            <span>{t('ui.endScreen.xp')}</span>
-            <b className="lp-num">{t('ui.endScreen.gained', { n: e.xp.gained })}</b>
-            <span className="lp-num">{t('ui.endScreen.total', { total: e.xp.total, next: e.xp.nextLevelAt })}</span>
+        {!hub.battle && (
+          <div className="lp-end__xp">
+            <div className="lp-end__xplabel">
+              <span>{t('ui.endScreen.xp')}</span>
+              <b className="lp-num">{t('ui.endScreen.gained', { n: e.xp.gained })}</b>
+              <span className="lp-num">{t('ui.endScreen.total', { total: e.xp.total, next: e.xp.nextLevelAt })}</span>
+            </div>
+            <div
+              className="lp-xp lp-end__xpbar"
+              style={
+                {
+                  '--xp-before': `${(before / max) * 100}%`,
+                  '--xp-pct': `${(e.xp.total / max) * 100}%`,
+                  '--xp-mark': `${(e.xp.nextLevelAt / max) * 100}%`,
+                } as CSSProperties
+              }
+            >
+              <span className="lp-xp__bar">
+                <span className="lp-xp__gain" />
+                <span className="lp-xp__fill" />
+                <span className="lp-xp__mark" />
+              </span>
+            </div>
           </div>
-          <div
-            className="lp-xp lp-end__xpbar"
-            style={
-              {
-                '--xp-before': `${(before / max) * 100}%`,
-                '--xp-pct': `${(e.xp.total / max) * 100}%`,
-                '--xp-mark': `${(e.xp.nextLevelAt / max) * 100}%`,
-              } as CSSProperties
-            }
-          >
-            <span className="lp-xp__bar">
-              <span className="lp-xp__gain" />
-              <span className="lp-xp__fill" />
-              <span className="lp-xp__mark" />
-            </span>
-          </div>
-        </div>
-        <div className="lp-end__cols">
+        )}
+        <div className="lp-end__cols" style={hub.battle ? { gridTemplateColumns: '1fr' } : undefined}>
           <div>
             <SectionTitle>{t('ui.endScreen.stats')}</SectionTitle>
             <dl className="lp-end__stats">
@@ -80,27 +156,29 @@ export function EndScreen(_: SlotProps) {
               ))}
             </dl>
           </div>
-          <div>
-            <SectionTitle>{t('ui.endScreen.loot')}</SectionTitle>
-            <div className="lp-end__loot">
-              {e.loot.map((it) => (
-                <Loot key={it.id} item={it} />
-              ))}
+          {!hub.battle && (
+            <div>
+              <SectionTitle>{t('ui.endScreen.loot')}</SectionTitle>
+              <div className="lp-end__loot">
+                {e.loot.map((it) => (
+                  <Loot key={it.id} item={it} />
+                ))}
+              </div>
+              {e.notes.length > 0 ? (
+                <>
+                  <SectionTitle>{t('ui.endScreen.notes')}</SectionTitle>
+                  <ul className="lp-end__notes">
+                    {e.notes.map((n, i) => (
+                      // biome-ignore lint/suspicious/noArrayIndexKey: пометки статичны
+                      <li key={i}>{t(n)}</li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
             </div>
-            {e.notes.length > 0 ? (
-              <>
-                <SectionTitle>{t('ui.endScreen.notes')}</SectionTitle>
-                <ul className="lp-end__notes">
-                  {e.notes.map((n, i) => (
-                    // biome-ignore lint/suspicious/noArrayIndexKey: пометки статичны
-                    <li key={i}>{t(n)}</li>
-                  ))}
-                </ul>
-              </>
-            ) : null}
-          </div>
+          )}
         </div>
-        {e.levelUps.length > 0 ? (
+        {!hub.battle && e.levelUps.length > 0 ? (
           <>
             <SectionTitle>{t('ui.endScreen.levelUps')}</SectionTitle>
             <div className="lp-end__levelups">
@@ -123,9 +201,23 @@ export function EndScreen(_: SlotProps) {
           </>
         ) : null}
         <footer className="lp-end__foot">
-          <Btn variant="ghost" onClick={() => setWindows((w) => ({ ...w, endScreenDismissed: true }))}>
-            {t('ui.endScreen.continue')}
-          </Btn>
+          {hub.battle && (
+            <>
+              <Btn variant="primary" onClick={hub.battle.rematch}>
+                {t('ui.endScreen.rematch')}
+              </Btn>
+              <Btn onClick={hub.battle.lobby}>{t('ui.endScreen.lobby')}</Btn>
+            </>
+          )}
+          {(ended || hub.battle) && hub.onMainMenu ? (
+            <Btn variant="ghost" onClick={hub.onMainMenu}>
+              {t('ui.endScreen.menu')}
+            </Btn>
+          ) : (
+            <Btn variant="ghost" onClick={() => setWindows((w) => ({ ...w, endScreenDismissed: true }))}>
+              {t('ui.endScreen.continue')}
+            </Btn>
+          )}
         </footer>
       </section>
     </div>

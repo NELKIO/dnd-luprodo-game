@@ -8,7 +8,7 @@ import type { CostVM, ResourcePoolVM, ResourcesVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
 import { ArtIcon } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, usePreview, useSessionValue } from '../context';
+import { useActor, usePreview, useSessionValue, useUiState } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { useTip } from '../tooltip/useTip';
@@ -57,7 +57,9 @@ function Economy(props: { r: ResourcesVM; costs: CostVM[] }) {
   const tipB = useTip({ kind: 'rule', id: 'bonusAction' });
   const tipR = useTip({ kind: 'rule', id: 'reaction' });
   const tipM = useTip({ kind: 'rule', id: 'movement' });
-  const pathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
+  const hoverSuppressed = useUiState((s) => !!s.hoverSuppressed);
+  const rawPathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
+  const pathCost = r.inCombat && !hoverSuppressed ? rawPathCost : 0;
   const planMove = Math.min(r.movement.left, pathCost);
   const keep = Math.max(0, r.movement.left - planMove);
   const pct = (v: number) => `${r.movement.max > 0 ? clamp01(v / r.movement.max) * 100 : 0}%`;
@@ -82,16 +84,23 @@ function Economy(props: { r: ResourcesVM; costs: CostVM[] }) {
         />
       </span>
       <span
-        className="lp-move"
+        className={`lp-move ${r.inCombat ? '' : 'is-explore'}`}
         {...tipM}
-        style={{ '--move-keep': pct(keep), '--move-plan': pct(r.movement.left) } as CSSProperties}
+        title={r.inCombat ? undefined : t('ui.hud.outOfCombat')}
+        style={
+          (r.inCombat
+            ? { '--move-keep': pct(keep), '--move-plan': pct(r.movement.left) }
+            : { '--move-keep': '100%', '--move-plan': '100%' }) as CSSProperties
+        }
       >
         <span className="lp-move__track">
           <span className="lp-move__plan" />
           <span className="lp-move__fill" />
         </span>
         <span className="lp-move__label">
-          {t('ui.hud.movementLeft', { left: planMove > 0 ? keep : r.movement.left, max: r.movement.max })}
+          {r.inCombat
+            ? t('ui.hud.movementLeft', { left: planMove > 0 ? keep : r.movement.left, max: r.movement.max })
+            : '∞'}
         </span>
       </span>
       <span className="lp-economy__group lp-economy__group--reaction" {...tipR}>
@@ -134,7 +143,10 @@ export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostV
   const t = useT();
   const { actor, r, costs } = props;
   const p = useSessionValue((vm) => vm.portrait(actor));
-  const pathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
+  const hoverSuppressed = useUiState((s) => !!s.hoverSuppressed);
+  const rawPathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
+  const inCombat = r.inCombat;
+  const pathCost = inCombat && !hoverSuppressed ? rawPathCost : 0;
   const tipEntity = useTip({ kind: 'entity', id: actor });
   const tipA = useTip({ kind: 'rule', id: 'action' });
   const tipB = useTip({ kind: 'rule', id: 'bonusAction' });
@@ -161,32 +173,39 @@ export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostV
           {...tipEntity}
         >
           <svg className="lp-tactical-orb__ring" viewBox="0 0 118 118" aria-hidden>
-            <circle className="lp-tactical-orb__track" cx="59" cy="59" r={ORB_RING_R} />
-            {keepFrac > 0 ? (
-              <circle
-                className="lp-tactical-orb__move"
-                cx="59"
-                cy="59"
-                r={ORB_RING_R}
-                strokeDasharray={`${keepFrac * ORB_RING_C} ${ORB_RING_C}`}
-                strokeDashoffset={0}
-              />
-            ) : null}
-            {planFrac > 0 ? (
-              <circle
-                className="lp-tactical-orb__plan"
-                cx="59"
-                cy="59"
-                r={ORB_RING_R}
-                strokeDasharray={`${planFrac * ORB_RING_C} ${ORB_RING_C}`}
-                strokeDashoffset={-keepFrac * ORB_RING_C}
-              />
-            ) : null}
+            {inCombat ? (
+              <>
+                <circle className="lp-tactical-orb__track" cx="59" cy="59" r={ORB_RING_R} />
+                {keepFrac > 0 ? (
+                  <circle
+                    className="lp-tactical-orb__move"
+                    cx="59"
+                    cy="59"
+                    r={ORB_RING_R}
+                    strokeDasharray={`${keepFrac * ORB_RING_C} ${ORB_RING_C}`}
+                    strokeDashoffset={0}
+                  />
+                ) : null}
+                {planFrac > 0 ? (
+                  <circle
+                    className="lp-tactical-orb__plan"
+                    cx="59"
+                    cy="59"
+                    r={ORB_RING_R}
+                    strokeDasharray={`${planFrac * ORB_RING_C} ${ORB_RING_C}`}
+                    strokeDashoffset={-keepFrac * ORB_RING_C}
+                  />
+                ) : null}
+              </>
+            ) : (
+              <circle className="lp-tactical-orb__ring-idle" cx="59" cy="59" r={ORB_RING_R} />
+            )}
           </svg>
           <div className="lp-tactical-orb__sphere">
             <span className="lp-tactical-orb__liquid" />
             {p.hp.temp > 0 ? <span className="lp-tactical-orb__temp" /> : null}
             <span className="lp-tactical-orb__glass" />
+            <span className="lp-tactical-orb__bezel" aria-hidden />
             <span className="lp-tactical-orb__hp lp-num">
               <span className="lp-tactical-orb__hpcur">{p.hp.shown}</span>
               <small className="lp-tactical-orb__hpmax">/{p.hp.max}</small>
@@ -198,15 +217,26 @@ export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostV
             <span className="lp-num">{p.ac}</span>
           </span>
         </div>
-        <div
-          className={`lp-tactical-orb__movepill lp-num ${planMove > 0 ? 'is-planning' : ''}`}
-          data-move-pill
-          {...tipM}
-        >
-          {planMove > 0
-            ? t('ui.hud.movePlan', { from: r.movement.left, to: keepMove })
-            : t('ui.common.meters', { m: r.movement.left })}
-        </div>
+        {inCombat ? (
+          <div
+            className={`lp-tactical-orb__movepill lp-num ${planMove > 0 ? 'is-planning' : ''}`}
+            data-move-pill
+            {...tipM}
+          >
+            {planMove > 0
+              ? t('ui.hud.movePlan', { from: r.movement.left, to: keepMove })
+              : t('ui.common.meters', { m: r.movement.left })}
+          </div>
+        ) : (
+          <div
+            className="lp-tactical-orb__movepill is-explore"
+            data-move-pill="explore"
+            title={t('ui.hud.outOfCombat')}
+            {...tipM}
+          >
+            ∞
+          </div>
+        )}
       </div>
 
       <div className="lp-eco-crystals">

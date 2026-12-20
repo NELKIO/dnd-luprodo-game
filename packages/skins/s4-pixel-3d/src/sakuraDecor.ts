@@ -62,6 +62,7 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
     tree.position.set(x * w, 0, z * d);
     tree.scale.setScalar(scale);
     tree.rotation.y = turn;
+    tree.userData.occluder = true;
     const limbs = batch(wood, 24, 's4:sakura-branches');
     const flowers = batch(bloom, 32, 's4:sakura-blossoms');
     tree.add(limbs, flowers);
@@ -115,6 +116,14 @@ export function buildSakuraTrees({ w, d }: CourtSize = DEFAULT_COURT, ramp?: THR
     branch(fork, new THREE.Vector3(-0.32, 3.88, 0.15), 0.18);
     cloud(new THREE.Vector3(-0.25, 4.05, 0), 1.56, turn, '#f7bfd4');
     cloud(new THREE.Vector3(-0.62, 4.72, 0.24), 1.03, turn, '#fff2f6');
+    limbs.instanceMatrix.needsUpdate = true;
+    if (limbs.instanceColor) limbs.instanceColor.needsUpdate = true;
+    limbs.computeBoundingBox();
+    limbs.computeBoundingSphere();
+    flowers.instanceMatrix.needsUpdate = true;
+    if (flowers.instanceColor) flowers.instanceColor.needsUpdate = true;
+    flowers.computeBoundingBox();
+    flowers.computeBoundingSphere();
   }
 
   return Object.assign(grove, {
@@ -175,7 +184,7 @@ export function createSakuraPetals({ w, d }: CourtSize = DEFAULT_COURT) {
         vPetal = vec4(color, fade * 0.94);
         vAngle = phase + 0.8 * sin(phase + t * 1.6);
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp(size * uHeight * projectionMatrix[1][1] * 0.5, 3.0, 7.0);
+        gl_PointSize = clamp(size * uHeight * projectionMatrix[1][1] * 0.5 / max(0.05, gl_Position.w), 3.0, 7.0);
       }
     `,
     fragmentShader: /* glsl */ `

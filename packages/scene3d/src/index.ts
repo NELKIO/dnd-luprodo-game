@@ -53,6 +53,13 @@ export {
 } from './materials/palette';
 export { atlasAverages, mutePixels, type RecolorRule, recolorPixels } from './materials/recolor';
 export {
+  createOcclusionCutaway,
+  type OcclusionCutaway,
+  type OcclusionOptions,
+  type OcclusionTarget,
+  segmentIntersectsBox3,
+} from './occlusion';
+export {
   type ActionStyle,
   actionStyle,
   createPresenter,

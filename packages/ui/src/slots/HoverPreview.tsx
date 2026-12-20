@@ -7,7 +7,7 @@
 import type { GameSession, HoverInfoVM } from '@luprodo/game';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
 import { Glyph } from '../components/Glyph';
-import { usePinnedHover, useScale, useSessionValue, useUi } from '../context';
+import { usePinnedHover, useScale, useSessionValue, useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
 import { isHoverRenderable } from '../keyboard';
 import { LAYOUTS } from '../layout/layouts';
@@ -72,8 +72,9 @@ export function HoverPreview(props: SlotProps) {
   const scale = useScale();
   const t = useT();
   const live = useSessionValue((vm) => vm.hoverInfo());
+  const hoverSuppressed = useUiState((s) => !!s.hoverSuppressed);
   const targeting = useSessionValue((_vm, s) => s.input.mode.kind === 'targeting');
-  const rawInfo = pinnedHover ?? live;
+  const rawInfo = pinnedHover ?? (hoverSuppressed ? null : live);
   const info = isHoverRenderable(rawInfo) ? rawInfo : null;
   const hasCombat = info
     ? !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal
@@ -130,6 +131,9 @@ export function HoverPreview(props: SlotProps) {
       : info.warnings[0]
         ? t(info.warnings[0].text)
         : t('ui.hover.invalid');
+    if (targeting && !placed) {
+      return <TargetingChip invalidReason={reasonText} />;
+    }
     return (
       <>
         {targeting ? <TargetingChip /> : null}
@@ -194,10 +198,18 @@ export function HoverPreview(props: SlotProps) {
     );
   }
 
-  // 4. Боевое действие / цель — компактный тактический бейдж.
+  // 4. Боевое действие / цель — компактный тактический бейдж (никогда не дублируем баннер AoE поверх TargetingChip).
   const criticalWarnings = info.warnings.filter((w) => w.kind === 'opportunityAttack' || w.kind === 'friendlyFire');
   const hasMods = info.modifiers.length > 0 || info.cover !== 'none' || info.highGround;
-  const label = info.title ?? info.action?.name;
+  const hasMetrics = info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal;
+  if (targeting && !placed) {
+    return <TargetingChip info={info} />;
+  }
+  // При наведении на точку AoE без имени цели и без цифр/модификаторов не дублируем название заклинания вторым баннером.
+  if (targeting && !info.title && !hasMetrics && !hasMods && criticalWarnings.length === 0) {
+    return <TargetingChip />;
+  }
+  const label = targeting && !info.title ? undefined : (info.title ?? info.action?.name);
   return (
     <>
       {targeting ? <TargetingChip /> : null}
@@ -270,7 +282,7 @@ export function HoverPreview(props: SlotProps) {
   );
 }
 
-function TargetingChip() {
+function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
   const { session } = useUi();
   const t = useT();
   const chip = useSessionValue((vm, s) => {
@@ -286,11 +298,32 @@ function TargetingChip() {
     return { name: slot?.name, picked: mode.picked.length, needed: mode.needed };
   });
   if (!chip) return null;
+  const info = props.info;
   return (
     <div className="lp-targeting lp-frame">
       {chip.name ? <span className="lp-targeting__name lp-title">{t(chip.name)}</span> : null}
       {chip.needed > 1 ? (
         <span className="lp-targeting__count">{t('ui.hud.targets', { picked: chip.picked, needed: chip.needed })}</span>
+      ) : null}
+      {info?.save ? (
+        <span className="lp-targeting__metric lp-num">
+          {t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}
+        </span>
+      ) : null}
+      {info?.expectedDamage ? (
+        <span
+          className="lp-targeting__metric lp-dice"
+          style={{ '--kw-color': `var(--dmg-${info.expectedDamage.type})` } as CSSProperties}
+        >
+          {info.expectedDamage.dice}
+        </span>
+      ) : null}
+      {info?.heal ? <span className="lp-targeting__metric lp-hover__heal lp-dice">+{info.heal.dice}</span> : null}
+      {props.invalidReason ? (
+        <span className="lp-targeting__invalid">
+          <Glyph name="warning" />
+          {props.invalidReason}
+        </span>
       ) : null}
       <button type="button" className="lp-btn lp-btn--ghost" onClick={() => session.input.cancel()}>
         {t('ui.hud.cancelTargeting')}

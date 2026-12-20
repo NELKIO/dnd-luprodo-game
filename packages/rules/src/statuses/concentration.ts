@@ -29,7 +29,22 @@ export function startConcentration(
   const c = draft.entities[who];
   if (!c) throw new Error(`rules.error.noEntity: ${who}`);
   endConcentration(draft, who, content, out);
-  c.concentration = { actionId, statusIds: [] };
+  const duration = content.actions[actionId]?.spell?.duration;
+  const rounds =
+    typeof duration === 'object'
+      ? 'rounds' in duration
+        ? duration.rounds
+        : 'minutes' in duration
+          ? duration.minutes * 10
+          : 'hours' in duration
+            ? duration.hours * 600
+            : undefined
+      : undefined;
+  c.concentration = {
+    actionId,
+    statusIds: [],
+    ...(rounds && draft.combat ? { expiresAtRound: draft.combat.round + rounds } : {}),
+  };
   emit(draft, out, { t: 'concentration', who, op: 'start', actionId });
 }
 
@@ -43,6 +58,11 @@ export function endConcentration(draft: GameState, who: EntityId, content: Conte
   if (!c || !conc) return;
   delete c.concentration;
   emit(draft, out, { t: 'concentration', who, op: 'end', actionId: conc.actionId });
+  for (const h of [...draft.hazards])
+    if (h.concentrationOf === who) {
+      draft.hazards.splice(draft.hazards.indexOf(h), 1);
+      emit(draft, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
+    }
   const entities = Object.values(draft.entities);
   for (const id of conc.statusIds) {
     const owner = entities.find((e) => e.statuses.some((s) => s.id === id));

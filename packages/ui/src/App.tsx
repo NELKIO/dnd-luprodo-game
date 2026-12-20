@@ -24,12 +24,12 @@ import { type UiApi, UiContext, useScale, useTickerValue } from './context';
 import { DndContext, DndStore, useDragState } from './dnd/dnd';
 import type { Command, GameEvent } from './gameTypes';
 import { createT, type Lang, TContext, useT } from './i18n/useT';
-import { handleGameKey, hasModal } from './keyboard';
+import { handleGameKey, hasModal, isWorldTarget } from './keyboard';
 import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
 import { CharacterSheet } from './slots/CharacterSheet';
 import { CombatLog } from './slots/CombatLog';
 import { CutInOverlay } from './slots/CutInOverlay';
-import type { CutInVoiceRegistry } from './slots/cutIn';
+import { CutInDirector, type CutInVoiceRegistry } from './slots/cutIn';
 import { DialogueView } from './slots/DialogueView';
 import { EndScreen } from './slots/EndScreen';
 import { FloatingText } from './slots/FloatingText';
@@ -204,10 +204,12 @@ export function GameUI(props: GameUIProps) {
       scale: fitScale(view, cfg, settings.uiScale),
     });
   });
+  const [cutInDirector] = useState(() => new CutInDirector());
   const ticker = useMemo(() => new SessionTicker(session), [session]);
   const tipStore = useMemo(() => new TipStore(), []);
   const dnd = useMemo(() => new DndStore(), []);
   useEffect(() => () => tipStore.dispose(), [tipStore]);
+  useEffect(() => () => cutInDirector.dispose(), [cutInDirector]);
 
   // Корень подписан только на то, что меняет его разметку: настройки, «есть модальное окно», режим, таргетинг.
   const settings = useSyncExternalStore(
@@ -221,6 +223,7 @@ export function GameUI(props: GameUIProps) {
     () => hasModal(store.get().windows),
   );
   const mode = useTickerValue(ticker, (_, s) => s.getState().mode);
+  const cinematic = useTickerValue(ticker, (vm) => !!vm.dialogue() || !!vm.pendingRoll());
   const targeting = useTickerValue(ticker, (_, s) => s.input.mode.kind === 'targeting');
   const pinScope = useTickerValue(ticker, (vm, s) => {
     const st = s.getState();
@@ -301,6 +304,7 @@ export function GameUI(props: GameUIProps) {
       hub: props.hub ?? EMPTY_HUB,
       store,
       ticker,
+      cutInDirector,
       setWindows,
       closeTop,
       setSettings,
@@ -318,6 +322,7 @@ export function GameUI(props: GameUIProps) {
       props.hub,
       store,
       ticker,
+      cutInDirector,
       setWindows,
       closeTop,
       setSettings,
@@ -396,6 +401,40 @@ export function GameUI(props: GameUIProps) {
     [session, pushToast, setWindows],
   );
 
+  // Сброс устаревшего превью движения/наведения при уходе с холста, наведении на HUD или вращении/зуме камеры.
+  useEffect(() => {
+    const clearHover = () => {
+      store.update((s) => (s.hoverSuppressed ? s : { ...s, hoverSuppressed: true }));
+      if (session.input.clearHover) session.input.clearHover();
+      else session.input.pointerMove({});
+    };
+    const isCameraDrag = (buttons: number, altKey: boolean) => (buttons & 6) !== 0 || ((buttons & 1) !== 0 && altKey);
+    const onPointerMove = (e: PointerEvent) => {
+      if (isCameraDrag(e.buttons, e.altKey) || !isWorldTarget(e.target)) {
+        clearHover();
+        return;
+      }
+      store.update((s) => (s.hoverSuppressed ? { ...s, hoverSuppressed: false } : s));
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.button === 1 || (e.button === 0 && e.altKey)) clearHover();
+    };
+    const onWheel = () => clearHover();
+    const onLeave = () => clearHover();
+    window.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
+    window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
+    window.addEventListener('wheel', onWheel, { passive: true, capture: true });
+    window.addEventListener('blur', onLeave);
+    document.documentElement.addEventListener('pointerleave', onLeave);
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove, { capture: true });
+      window.removeEventListener('pointerdown', onPointerDown, { capture: true });
+      window.removeEventListener('wheel', onWheel, { capture: true });
+      window.removeEventListener('blur', onLeave);
+      document.documentElement.removeEventListener('pointerleave', onLeave);
+    };
+  }, [session, store]);
+
   // Клавиатура.
   const capture = props.captureKeyboard !== false;
   useEffect(() => {
@@ -451,7 +490,7 @@ export function GameUI(props: GameUIProps) {
                   <div className="lp-area lp-area--top">{slot('TopBar')}</div>
                   <div className="lp-area lp-area--party">{slot('PartyPanel')}</div>
                   <div className="lp-area lp-area--init">{slot('InitiativeBar')}</div>
-                  <div className="lp-area lp-area--log">{slot('CombatLog')}</div>
+                  {!cinematic && <div className="lp-area lp-area--log">{slot('CombatLog')}</div>}
                   <div className="lp-area lp-area--dock">
                     {slot('ResourceBar')}
                     {slot('Hotbar')}
@@ -460,7 +499,7 @@ export function GameUI(props: GameUIProps) {
                   <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
                   {props.cutIns !== false ? (
                     <div className="lp-layer lp-layer--cutin">
-                      <CutInOverlay session={session} voices={props.cutInVoices} />
+                      <CutInOverlay session={session} voices={props.cutInVoices} director={cutInDirector} />
                     </div>
                   ) : null}
                   <div className="lp-layer lp-layer--scene">

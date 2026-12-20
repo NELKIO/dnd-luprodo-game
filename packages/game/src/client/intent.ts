@@ -3,6 +3,7 @@ import {
   type ActionDef,
   BASE_REACH,
   type Command,
+  type CompiledMap,
   type Creature,
   creatureDistance,
   distanceToPoint,
@@ -27,6 +28,7 @@ import {
   type Context,
   EPS,
   type PathPlan,
+  ring,
 } from '../rulesAdapter';
 import type {
   ActionChoice,
@@ -51,6 +53,7 @@ export interface Analysis {
   click: Command[];
   addTarget?: string;
   select?: string;
+  inspect?: string;
   loot?: ContainerRef;
 }
 interface AnalyzeInput {
@@ -59,9 +62,35 @@ interface AnalyzeInput {
   mode: InputMode;
   actor?: string;
   pick?: PickResult;
+  shownHp?: (c: Creature) => number;
 }
 const round = (n: number) => Math.round(n * 10) / 10;
-export function analyze({ s, ctx, mode, actor: id, pick }: AnalyzeInput): Analysis {
+function isWalkableCell(map: CompiledMap, p: Vec3): boolean {
+  const c = Math.floor(p.x / map.def.cell);
+  const r = Math.floor(p.z / map.def.cell);
+  if (c < 0 || r < 0 || c >= map.cols || r >= map.rows) return false;
+  return map.walkable[r * map.cols + c] === 1;
+}
+function snapWalkableDest(
+  s: GameState,
+  actor: Creature,
+  dest: Vec3,
+  ctx: Context & { adapter: Adapter },
+): { dest: Vec3; path: PathPlan } | null {
+  if (!isWalkableCell(ctx.map, dest)) return null;
+  for (const r of [0.5, 0.85, 1.1]) {
+    const candidates = ring(dest, r)
+      .map((p) => ({ x: p.x, y: groundHeightAt(ctx.map, p.x, p.z), z: p.z }))
+      .filter((p) => isWalkableCell(ctx.map, p) && Math.abs(p.y - dest.y) < 0.6)
+      .sort((a, b) => flatDistance(a, dest) - flatDistance(b, dest));
+    for (const cand of candidates) {
+      const path = ctx.adapter.planPath(s, actor.id, cand, ctx);
+      if (path) return { dest: cand, path };
+    }
+  }
+  return null;
+}
+export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): Analysis {
   const { map, content, adapter } = ctx;
   const actor = s.entities[mode.kind === 'targeting' || mode.kind === 'move' ? mode.actor : (id ?? '')];
   const turn = s.combat?.turn;
@@ -88,7 +117,8 @@ export function analyze({ s, ctx, mode, actor: id, pick }: AnalyzeInput): Analys
   out.hover = hover;
   if (entity) {
     hover.title = nameOf(s, entity.id);
-    hover.targetHp = { current: entity.hp.current, max: entity.hp.max };
+    hover.targetHp = { current: shownHp ? shownHp(entity) : entity.hp.current, max: entity.hp.max };
+    hover.targetAc = queries.ac(s, entity.id, content);
   }
   if (prop) hover.title = propName(map, prop.id, content);
   function done(cursor: CursorKind, reasons: Reason[] = []) {
@@ -311,6 +341,7 @@ export function analyze({ s, ctx, mode, actor: id, pick }: AnalyzeInput): Analys
       out.click.push({ t: 'interact', actor: actor.id, target: { entity: entity.id }, verb: 'talk' });
       return done('talk');
     }
+    out.inspect = entity.id;
     return done('default');
   }
   let dest = pick.point ?? prop?.pos;
@@ -364,7 +395,14 @@ export function analyze({ s, ctx, mode, actor: id, pick }: AnalyzeInput): Analys
   }
   if (!dest) return done('default');
   dest = ground(dest);
-  const path = adapter.planPath(s, actor.id, dest, ctx);
+  let path = adapter.planPath(s, actor.id, dest, ctx);
+  if (!path && !climb) {
+    const snapped = snapWalkableDest(s, actor, dest, ctx);
+    if (snapped) {
+      dest = snapped.dest;
+      path = snapped.path;
+    }
+  }
   const reasons = path ? showPath(path) : [{ code: 'noPath' }];
   out.markers.push({ at: dest, kind: reasons.length ? 'invalid' : 'moveDest' });
   if (climb) hover.preview.push({ key: 'ui.preview.climb' });

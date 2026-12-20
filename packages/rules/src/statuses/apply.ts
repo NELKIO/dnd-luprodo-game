@@ -93,7 +93,8 @@ function untrack(
   const i = conc.statusIds.indexOf(instanceId);
   if (i < 0) return;
   conc.statusIds.splice(i, 1);
-  if (conc.statusIds.length === 0) endConcentration(draft, holder, content, out);
+  if (conc.statusIds.length === 0 && !draft.hazards.some((h) => h.concentrationOf === holder))
+    endConcentration(draft, holder, content, out);
 }
 
 function breakConcentrationIfIncapacitated(

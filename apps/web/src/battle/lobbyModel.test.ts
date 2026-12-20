@@ -1,3 +1,5 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { BATTLE_ENEMIES } from '@luprodo/content';
 import { listEncounterPresets, PRESET_BATTLE_ARCHETYPES, validateBattleConfig } from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
@@ -13,13 +15,38 @@ import {
   removeSlot,
   resolveArenas,
   resolveEnemies,
+  resolveHeroes,
   setSlotController,
+  slotStats,
   toggleHouseRule,
 } from './lobbyModel';
+
+const PORTRAITS_DIR = resolve(import.meta.dirname, '../../public/assets/art/portraits/painted');
 
 describe('battle lobby model', () => {
   const content = appContent();
 
+  it('displays equipped AC including Defense and the Dexterity modifier', () => {
+    expect(createInitialBattleConfig(content).alpha.map((s) => slotStats(s, content).ac)).toEqual([19, 14]);
+    const heroes = resolveHeroes(content);
+    expect(Object.fromEntries(heroes.map((h) => [h.templateId, h.ac]))).toEqual({
+      kairen: 19,
+      ilvera: 14,
+      tamir: 15,
+      pim: 11,
+    });
+  });
+
+  it('resolves existing portrait files for all heroes and enemies', () => {
+    for (const h of resolveHeroes(content)) {
+      expect(h.portrait, `missing portrait for hero ${h.templateId}`).toBeTruthy();
+      expect(existsSync(resolve(PORTRAITS_DIR, `${h.portrait}.webp`)), `broken portrait ${h.portrait}.webp`).toBe(true);
+    }
+    for (const e of resolveEnemies(content)) {
+      expect(e.portrait, `missing portrait for enemy ${e.templateId}`).toBeTruthy();
+      expect(existsSync(resolve(PORTRAITS_DIR, `${e.portrait}.webp`)), `broken portrait ${e.portrait}.webp`).toBe(true);
+    }
+  });
   it('exposes all 4 arenas and 12 bestiary enemies', () => {
     const arenas = resolveArenas(content);
     expect(arenas.map((a) => a.id)).toEqual(['trialCourtyard', 'academyHall', 'provincialRoad', 'throneHall']);

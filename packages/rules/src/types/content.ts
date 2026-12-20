@@ -53,7 +53,7 @@ export type Condition =
   { all: Condition[] } | { any: Condition[] } | { not: Condition } | { ref: ConditionDefId } | Predicate;
 
 export type Predicate =
-  | { p: 'hasStatus'; who: Subject; status: StatusId | { group: string } }
+  | { p: 'hasStatus'; who: Subject; status: StatusId | { group: string }; from?: Subject }
   | { p: 'hasCondition'; who: Subject; condition: ConditionName }
   | { p: 'hasFeature'; who: Subject; feature: FeatureId }
   | { p: 'hasTag'; who: Subject; tag: TagId }
@@ -117,6 +117,7 @@ export type Effect =
   | { e: 'applyStatus'; to?: Subject; status: StatusId; duration?: DurationSpec; level?: number }
   | { e: 'removeStatus'; from?: Subject; status: StatusId | { group: string }; count?: number }
   | { e: 'save'; who: Subject; ability: Ability; dc: DcExpr; onFail: Effect[]; onSuccess?: Effect[] }
+  | { e: 'modifyWindow'; op: 'interrupt' | 'halveDamage' }
   | { e: 'adjustRoll'; add?: ValueExpr; setD20?: number; reroll?: 'one' | 'all'; keep?: 'new' | 'best' }
   | {
       e: 'move';
@@ -409,6 +410,7 @@ export interface ReactionDef extends Provenance {
   id: ReactionId;
   name: LocKey;
   description?: LocKey;
+  icon?: string;
   window: PipelineWindow;
   scope: 'self' | { observerWithin: Distance; canSee?: boolean };
   if: Condition;

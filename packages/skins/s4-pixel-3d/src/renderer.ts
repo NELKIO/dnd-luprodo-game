@@ -1,8 +1,7 @@
 /**
  * Рендер скина S4 «Пиксель-арт 3D» поверх `@luprodo/scene3d`:
  * низкое внутреннее разрешение (`internalHeight` 450/360) с целочисленным nearest-neighbor апскейлом (`pixelated`),
- * без MSAA (`multisampling: 0`), фиксированная орто-изометрия (`createIsoFixedRig`) со снапом к сетке пикселей
- * и поворотом шагами 90°, 4-ступенчатый тун-свет, стабильные PCF-тени, 1px-обводка по глубине и нормалям
+ * без MSAA (`multisampling: 0`), свободная камера с переменным углом обзора, 4-ступенчатый тун-свет, стабильные PCF-тени, 1px-обводка по глубине и нормалям
  * (t3ssel8r, плавные пороги), сдержанный блум на факелах и 32-цветная палитра пресета с Байером 4×4.
  *
  * Анти-фликер (`settings.antiFlicker`, см. `stabilize.ts`): после `init` скрываем субпиксельный декор и собираем
@@ -67,7 +66,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
   const hooks: Partial<Scene3DHooks> = {
     material: materials.hook,
     postprocess: (composer, pctx) => {
-      post = installS4Post(composer, pctx, settings);
+      post = installS4Post(composer, pctx, settings, { session: ctx.session, entity: (id) => scene.entity(id) });
     },
     frame: (dt, s) => {
       if (anti.stableLights) stabilizer.apply();
@@ -95,6 +94,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       trees = buildSakuraTrees(size, materials.toonRamp);
       petals = createSakuraPetals(size);
       scene.root.add(trees, petals.mesh);
+      scene.refreshOccluders?.();
     }
     if (trees) trees.visible = showSakura;
     if (petals) petals.mesh.visible = showSakura;

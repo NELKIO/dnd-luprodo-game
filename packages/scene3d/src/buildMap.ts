@@ -145,30 +145,31 @@ export function placeMatrix(
   return out;
 }
 
-let atlasCache = new WeakMap<THREE.Texture, THREE.Texture>();
+const atlasCache = new Map<unknown, THREE.Texture>();
 /** Атлас KayKit Dungeon у материала куска → общий перекрашенный (один на все куски с одинаковой картинкой). */
-let sharedDungeonAtlas: { image: unknown; tex: THREE.Texture } | null = null;
 export function dungeonAtlas(src: THREE.Texture): THREE.Texture {
-  const cached = atlasCache.get(src);
+  const image = src.image ?? src;
+  const cached = atlasCache.get(image);
   if (cached) return cached;
-  // Все куски KayKit Dungeon используют одну и ту же картинку-палитру (сравниваем размер; содержимое одинаково).
-  if (!sharedDungeonAtlas) {
-    const tex = recolorTexture(src, DUNGEON_RECOLOR, 512);
-    tex.userData.shared = true;
-    sharedDungeonAtlas = { image: src.image, tex };
-  }
-  atlasCache.set(src, sharedDungeonAtlas.tex);
-  return sharedDungeonAtlas.tex;
+  const tex = recolorTexture(src, DUNGEON_RECOLOR, 512);
+  tex.userData.shared = true;
+  atlasCache.set(image, tex);
+  return tex;
 }
 /** Освободить общий атлас (вызывает `retainSharedCaches`, когда ушла последняя сцена). */
 export function resetDungeonAtlas(): void {
-  sharedDungeonAtlas?.tex.dispose();
-  sharedDungeonAtlas = null;
-  atlasCache = new WeakMap();
+  for (const tex of atlasCache.values()) tex.dispose();
+  atlasCache.clear();
 }
 
 /** Материал куска кита по исходному материалу glTF. */
-export function kitMaterial(kc: KitContext, piece: string, kind: MaterialKind, src: THREE.Material): THREE.Material {
+export function kitMaterial(
+  kc: KitContext,
+  piece: string,
+  kind: MaterialKind,
+  src: THREE.Material,
+  tint?: string,
+): THREE.Material {
   const s = src as THREE.MeshStandardMaterial;
   const isDungeon = piece.startsWith('kaykit-dungeon/');
   const map = s.map ? (isDungeon ? dungeonAtlas(s.map) : s.map) : null;
@@ -180,6 +181,7 @@ export function kitMaterial(kc: KitContext, piece: string, kind: MaterialKind, s
     map,
     // Куски подземелья берут цвет из перекрашенного атласа; у остальных (плющ Quaternius) цвет материала — часть вида.
     ...(isDungeon ? { color: '#ffffff' } : {}),
+    ...(tint ? { tint } : {}),
     roughness: kind === 'metal' ? 0.45 : 0.88,
     metalness: kind === 'metal' ? 0.6 : 0,
     ...(glow ? { emissive: glow, emissiveIntensity: 1.5 } : {}),
@@ -223,23 +225,24 @@ export function stairsGeometry(box: Box3Like, rotY: number, riser = 0.25): THREE
   const H = box.max.y - box.min.y;
   const n = Math.max(1, Math.round(H / riser));
   const tread = L / n;
-  const parts: THREE.BufferGeometry[] = [];
+  const profile = new THREE.Shape();
+  profile.moveTo(L / 2, 0);
+  for (let i = 0; i < n; i++) {
+    const y = (H * (i + 1)) / n;
+    profile.lineTo(L / 2 - i * tread, y);
+    profile.lineTo(L / 2 - (i + 1) * tread, y);
+  }
+  profile.lineTo(-L / 2, 0);
+  const merged = new THREE.ExtrudeGeometry(profile, { depth: W, bevelEnabled: false });
+  merged.translate(0, 0, -W / 2).rotateY(Math.PI / 2);
   const [u, vv] = atlasCellUv(1, 0);
   const [u2, v2] = atlasCellUv(0, 0);
-  for (let i = 0; i < n; i++) {
-    const h = ((i + 1) * H) / n;
-    const g = new THREE.BoxGeometry(W, h, tread + (i < n - 1 ? 0.002 : 0));
-    g.translate(0, h / 2, -L / 2 + tread * (i + 0.5));
-    // Край ступени — тёмная ячейка (карниз), остальное — кладка.
-    const uv = g.getAttribute('uv') as THREE.BufferAttribute;
-    const nrm = g.getAttribute('normal') as THREE.BufferAttribute;
-    for (let k = 0; k < uv.count; k++) {
-      const top = nrm.getY(k) > 0.5;
-      uv.setXY(k, top ? u : u2, top ? vv : v2);
-    }
-    parts.push(g);
+  const uv = merged.getAttribute('uv');
+  const nrm = merged.getAttribute('normal');
+  for (let k = 0; k < uv.count; k++) {
+    const top = nrm.getY(k) > 0.5;
+    uv.setXY(k, top ? u : u2, top ? vv : v2);
   }
-  const merged = mergeSimple(parts);
   merged.rotateY((quarter * Math.PI) / 2);
   merged.translate((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2);
   return merged;
@@ -306,9 +309,22 @@ export async function buildKit(placements: readonly KitPlacement[], kc: KitConte
   await Promise.all(keys.map((k) => kc.assets.model(k)));
   const counts: Record<string, number> = {};
   const meshes: THREE.InstancedMesh[] = [];
+  const occluderGroups = new Map<string, THREE.Group>();
   const color = new THREE.Color();
   const fit = new THREE.Matrix4();
   const inst = new THREE.Matrix4();
+
+  const occluderParent = (id: string): THREE.Group => {
+    let g = occluderGroups.get(id);
+    if (!g) {
+      g = new THREE.Group();
+      g.name = `${name}:occluder:${id}`;
+      g.userData.occluder = true;
+      occluderGroups.set(id, g);
+      group.add(g);
+    }
+    return g;
+  };
 
   for (const [piece, list] of byPiece) {
     counts[piece] = list.length;
@@ -317,16 +333,17 @@ export async function buildKit(placements: readonly KitPlacement[], kc: KitConte
       continue;
     }
     const info = pieceInfo(kc.assets.get(piece).scene);
-    // Разделить по (вид, тень) — у одного куска могут быть разные виды материала.
+    // Разделить по (вид, тень, группа-окклюдер) — у одного куска могут быть разные виды материала и секции выреза.
     const buckets = new Map<string, KitPlacement[]>();
     for (const p of list) {
-      const k = `${p.kind}|${p.castShadow ? 1 : 0}|${p.receiveShadow ? 1 : 0}`;
+      const k = `${p.kind}|${p.castShadow ? 1 : 0}|${p.receiveShadow ? 1 : 0}|${p.occluder ?? ''}`;
       const b = buckets.get(k);
       if (b) b.push(p);
       else buckets.set(k, [p]);
     }
     for (const bucket of buckets.values()) {
       const first = bucket[0] as KitPlacement;
+      const targetParent = first.occluder ? occluderParent(first.occluder) : group;
       for (const prim of info.prims) {
         const mat = kitMaterial(kc, piece, first.kind, prim.material);
         const mesh = new THREE.InstancedMesh(prim.geometry, mat, bucket.length);
@@ -334,6 +351,12 @@ export async function buildKit(placements: readonly KitPlacement[], kc: KitConte
         bucket.forEach((p, i) => {
           if (p.at) placeMatrix(info.box, p.at, p.rotY, p.scale ?? 1, fit, !!p.params?.lie);
           else fitMatrix(info.box, p.box, p.rotY, fit);
+          // Keep the vine's spread along the wall but compress its depth about the fitted centre.
+          if (p.at && p.piece.includes('Prop_Vine')) {
+            const z = (info.box.min.z + info.box.max.z) / 2;
+            const k = Math.min(1, 0.16 / ((info.box.max.z - info.box.min.z) * (p.scale ?? 1)));
+            fit.multiply(_s.makeScale(1, 1, k).setPosition(0, 0, z * (1 - k)));
+          }
           inst.multiplyMatrices(fit, prim.matrix);
           mesh.setMatrixAt(i, inst);
           mesh.setColorAt(i, color.set(p.tint ?? '#ffffff'));
@@ -346,7 +369,7 @@ export async function buildKit(placements: readonly KitPlacement[], kc: KitConte
         mesh.computeBoundingBox();
         mesh.userData.kind = first.kind;
         kc.onMesh?.(first.kind, mesh);
-        group.add(mesh);
+        targetParent.add(mesh);
         meshes.push(mesh);
       }
     }
@@ -360,8 +383,8 @@ function proceduralPiece(kc: KitContext, p: KitPlacement): THREE.Object3D {
     const wall = kc.assets.has('kaykit-dungeon/wall') ? pieceInfo(kc.assets.get('kaykit-dungeon/wall').scene) : null;
     const src = wall?.prims[0]?.material;
     const mat = src
-      ? kitMaterial(kc, 'kaykit-dungeon/wall', p.kind, src)
-      : kc.mats.get({ kind: p.kind, color: '#d6b07a', detail: kc.detail ?? null });
+      ? kitMaterial(kc, 'kaykit-dungeon/wall', p.kind, src, p.tint)
+      : kc.mats.get({ kind: p.kind, color: p.tint ?? '#d6b07a', detail: kc.detail ?? null });
     const geo = p.piece === 'proc:ramp' ? rampGeometry(p.box, p.rotY) : stairsGeometry(p.box, p.rotY);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `kit:${p.piece}:${p.brush ?? ''}`;

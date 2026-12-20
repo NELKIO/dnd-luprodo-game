@@ -156,6 +156,8 @@ function ladderObject(kc: KitContext, h: number): THREE.Object3D {
     g.add(r);
   }
   g.rotation.x = -0.2;
+  // Authoring point is the upper contact; extend feet out along local +Z.
+  g.position.z = h * Math.tan(0.2);
   return g;
 }
 
@@ -188,26 +190,30 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         leaves.push(hinge);
         root.add(hinge);
       }
-      // Башенки ворот и перемычка над проёмом.
+      // Башенки ворот и перемычка над проёмом (окклюдер — плавно исчезают, когда герои проходят под воротами).
+      const gateFrame = new THREE.Group();
+      gateFrame.name = 'gate:frame';
+      gateFrame.userData.occluder = true;
       for (const side of [-1, 1]) {
         const tower = fitted(kc, 'kaykit-dungeon/pillar', 'stone', {
-          min: v3(side < 0 ? b.min.x - 0.9 : b.max.x, 0, -0.45),
-          max: v3(side < 0 ? b.min.x : b.max.x + 0.9, 5.4, 0.45),
+          min: v3(side < 0 ? b.min.x - 0.95 : b.max.x + 0.05, -0.012, -0.45),
+          max: v3(side < 0 ? b.min.x - 0.05 : b.max.x + 0.95, 5.4, 0.45),
         });
-        root.add(tower);
+        gateFrame.add(tower);
       }
       const lintel = fitted(kc, 'kaykit-dungeon/wall_half', 'stone', {
         min: v3(b.min.x, h, -0.3),
         max: v3(b.max.x, 4.6, 0.3),
       });
-      root.add(lintel);
+      gateFrame.add(lintel);
+      root.add(gateFrame);
       let openT = st.open ? 1 : 0;
       let goal = openT;
       const apply = () => {
         for (const hinge of leaves) {
           const side = hinge.userData.side as number;
           // Открыто — створки внутрь двора (+Z локально), вдоль стены.
-          hinge.rotation.y = side * openT * (Math.PI * 0.47) * -1;
+          hinge.rotation.y = side * openT * (Math.PI * 0.47);
         }
       };
       apply();
@@ -229,6 +235,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
       break;
     }
     case 'arch': {
+      root.userData.occluder = true;
       // Опоры — браши `arch_pier_*` (их рисует кит); перемычку строим по ближайшим опорам.
       const piers = map.def.brushes.filter((b) => b.tags?.includes('arch'));
       const span =
@@ -274,7 +281,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         'kaykit-dungeon/barrel_small',
         'wood',
         {
-          min: v3(-0.31, 0, -0.31),
+          min: v3(-0.31, -0.012, -0.31),
           max: v3(0.31, 0.92, 0.31),
         },
         hash01(p.id) * Math.PI * 2,
@@ -289,24 +296,30 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         }
       });
       const band = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.315, 0.315, 0.09, 12, 1, true),
+        new THREE.CylinderGeometry(0.335, 0.335, 0.09, 12, 1, true),
         kc.mats.get({ kind: 'prop', color: '#a3241c', roughness: 0.6 }),
       );
       band.position.y = 0.62;
-      barrel.add(band);
+      root.add(band);
       const puddle = new THREE.Mesh(
         new THREE.CircleGeometry(0.55, 14),
         kc.mats.get({ kind: 'prop', color: '#1b1410', roughness: 0.12, transparent: true, opacity: 0.75 }),
       );
       puddle.rotation.x = -Math.PI / 2;
-      puddle.position.set(0.12, 0.012, 0.08);
+      puddle.position.set(0.12, 0.022, 0.08);
+      Object.assign(puddle.material, {
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -3,
+        polygonOffsetUnits: -3,
+      });
       puddle.scale.set(1, 0.7, 1);
-      puddle.renderOrder = 1;
+      puddle.renderOrder = 2;
       root.add(barrel, puddle);
       collider = barrel;
       setState = (s) => {
         if (s.destroyed) {
-          barrel.visible = false;
+          band.visible = barrel.visible = false;
           puddle.scale.set(1.8, 1.4, 1);
         }
       };
@@ -327,7 +340,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
     case 'chest': {
       const b = p.blocks ?? { min: v3(-0.5, 0, -0.5), max: v3(0.5, 0.7, 0.5) };
       const chest = fitted(kc, 'quaternius-fantasy-props/Chest_Wood', 'wood', {
-        min: v3(b.min.x - 0.1, 0, -0.38),
+        min: v3(b.min.x - 0.1, -0.012, -0.38),
         max: v3(b.max.x + 0.1, b.max.y, 0.38),
       });
       root.add(chest);
@@ -373,7 +386,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         kc,
         'kaykit-dungeon/box_small',
         'wood',
-        { min: b.min, max: b.max },
+        { min: { ...b.min, y: b.min.y - 0.012 }, max: b.max },
         hash01(p.id) < 0.5 ? 0 : Math.PI / 2,
       );
       root.add(crate);
@@ -405,6 +418,7 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
     case 'brazier': {
       collider = arenaProp(kc, map, p);
       root.add(collider);
+      if (p.kind === 'tree' || p.kind === 'bookshelf') root.userData.occluder = true;
       if (p.kind === 'desk' || p.kind === 'bookshelf') {
         setState = (s) => {
           if (s.destroyed !== undefined) collider.visible = !s.destroyed;

@@ -173,9 +173,9 @@ export class Animator {
 
   private applyBase(b: BaseState, opts: { instant?: boolean }): void {
     if (b === this.base && this.baseAction) return;
-    this.base = b;
     const { clip, spec, once } = this.baseClip(b);
     if (!clip) return;
+    this.base = b;
     const next = this.mixer.clipAction(clip);
     next.reset();
     next.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Number.POSITIVE_INFINITY);

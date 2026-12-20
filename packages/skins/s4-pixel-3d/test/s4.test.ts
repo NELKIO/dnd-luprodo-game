@@ -1,4 +1,4 @@
-import { createIsoFixedRig, type ViewHost } from '@luprodo/render-core';
+import type { ViewHost } from '@luprodo/render-core';
 import type { PostprocessContext, Scene3D } from '@luprodo/scene3d';
 import * as scene3d from '@luprodo/scene3d';
 import { type EffectComposer, EffectPass, ToneMappingMode } from 'postprocessing';
@@ -46,6 +46,7 @@ import { PaletteDitherEffect } from '../src/paletteDitherEffect';
 import { PixelOutlineEffect } from '../src/pixelOutlineEffect';
 import { installS4Post } from '../src/post';
 import { buildScene3DOptions, createS4CameraRigs, resolveS4Settings, S4_OVERLAY_STYLE } from '../src/settings';
+import { TeamInk } from '../src/teamInk';
 
 function mockViewHost(width = 1920, height = 1080): ViewHost {
   let camera: THREE.PerspectiveCamera | THREE.OrthographicCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
@@ -218,9 +219,12 @@ describe('S4 seasonal presets', () => {
     const grove = buildSakuraTrees({ w: 26, d: 22 });
     expect(grove.children).toHaveLength(6);
     for (const tree of grove.children) {
+      expect(tree.userData.occluder).toBe(true);
       expect(tree.position.distanceTo(new THREE.Vector3(13, 0, 11))).toBeGreaterThan(8);
       const branches = tree.getObjectByName('s4:sakura-branches') as THREE.InstancedMesh;
       const flowers = tree.getObjectByName('s4:sakura-blossoms') as THREE.InstancedMesh;
+      expect(branches.boundingBox?.isEmpty()).toBe(false);
+      expect(flowers.boundingBox?.isEmpty()).toBe(false);
       expect(branches.count).toBeGreaterThan(6);
       expect(flowers.material).toBeInstanceOf(THREE.MeshToonMaterial);
       const ramp = (flowers.material as THREE.MeshToonMaterial).gradientMap as THREE.DataTexture;
@@ -294,8 +298,10 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(low.internalHeight).toBeLessThan(high.internalHeight);
     expect(high.pixelated).toBe(true);
     expect(high.multisampling).toBe(0);
-    expect(high.rotateStepDeg).toBe(90);
-    expect(high.zoomRange).toEqual([2.2, 22.0]);
+    expect(high.rotateSpeedDeg).toBe(115);
+    expect(high.yaw).toBeCloseTo(-Math.PI / 4, 6);
+    expect('rotateStepDeg' in high).toBe(false);
+    expect(high.zoomRange).toEqual([3.8, 22.0]);
     expect(high.initialZoom).toBe(7.5);
     expect(high.tacticalZoom).toBe(12);
     expect(high.paletteDither.strength).toBe(0.72);
@@ -315,19 +321,23 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
   it('stabilizes flickering lights, hides micro-decor, and snaps ortho camera to render pixel grid', () => {
     const root = new THREE.Group();
     const torch = new THREE.PointLight('#ff9944', 11.4);
+    torch.name = 'torch:flame';
     torch.userData.base = 13;
     const defaultTorch = new THREE.PointLight('#ff9944', 6.2);
+    defaultTorch.name = 'torch:flame';
     const candle = new THREE.PointLight('#ffaa55', 3.4);
     candle.name = 'atmo:candle-glow';
     const fxLight = new THREE.PointLight('#66aaff', 5.0);
     fxLight.name = 'fx-light-0';
+    const miscLight = new THREE.PointLight('#ffffff', 2.5);
+    miscLight.name = 'misc:lamp';
     const grass = new THREE.Mesh();
     grass.name = 'atmo:grass';
     const pebbles = new THREE.Mesh();
     pebbles.name = 'atmo:pebbles';
     const wall = new THREE.Mesh();
     wall.name = 'wall';
-    root.add(torch, defaultTorch, candle, fxLight, grass, pebbles, wall);
+    root.add(torch, defaultTorch, candle, fxLight, miscLight, grass, pebbles, wall);
 
     expect(hideMicroDecor(root, S4_HIDDEN_DECOR)).toBe(2);
     expect(grass.visible).toBe(false);
@@ -341,7 +351,9 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(defaultTorch.intensity).toBeCloseTo(S4_TORCH_BASE_INTENSITY * S4_TORCH_MEAN_FACTOR, 5);
     expect(candle.intensity).toBeCloseTo(S4_CANDLE_GLOW_INTENSITY, 5);
     expect(fxLight.intensity).toBe(5.0);
+    expect(miscLight.intensity).toBe(2.5);
     expect(stableLightIntensity(fxLight)).toBeNull();
+    expect(stableLightIntensity(miscLight)).toBeNull();
     stabilizer.clear();
 
     const cam = new THREE.OrthographicCamera(-8, 8, 4.5, -4.5, 0.1, 200);
@@ -354,7 +366,7 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(snapOrthoCameraToRenderGrid(cam, 450)).toBe(false);
   });
 
-  it('builds Scene3DOptions using isoFixed cameraRigs, internalHeight, pixelated, no multisampling', () => {
+  it('builds Scene3DOptions using dynamic-perspective cameraRigs, internalHeight, pixelated, no multisampling', () => {
     const settings = resolveS4Settings('high');
     const opts = buildScene3DOptions(settings);
     expect(opts.materialMode).toBe('toon');
@@ -362,7 +374,7 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(opts.pixelated).toBe(true);
     expect(opts.multisampling).toBe(0);
     expect(opts.adaptiveResolution).toBe(false);
-    expect(opts.highlightOutline).toBe(true);
+    expect(opts.highlightOutline).toBe(false);
     expect(opts.decorDensity).toBeGreaterThan(0);
     expect(opts.overlayStyle).toEqual(S4_OVERLAY_STYLE);
     expect(S4_OVERLAY_STYLE.pixelSnap).toBeGreaterThan(0);
@@ -370,7 +382,7 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(typeof opts.cameraRigs).toBe('function');
   });
 
-  it('creates orthographic isoFixed camera rigs with 90-degree rotation and pixel snapping', () => {
+  it('creates dynamic-perspective dolly-zoom camera rigs with smooth free rotation', () => {
     const settings = resolveS4Settings('high');
     const factory = createS4CameraRigs(settings);
     const host = mockViewHost(1920, 1080);
@@ -381,54 +393,69 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
       terrainAt: () => 0,
       map: {} as never,
     });
-    expect(rigs.free.kind).toBe('isoFixed');
-    expect((rigs.free.camera as THREE.OrthographicCamera).isOrthographicCamera).toBe(true);
-    expect(rigs.tactical?.kind).toBe('isoFixed');
-    expect((rigs.tactical?.camera as THREE.OrthographicCamera | undefined)?.isOrthographicCamera).toBe(true);
+    expect(rigs.free.kind).toBe('orbit');
+    const freeCam = rigs.free.camera as THREE.PerspectiveCamera;
+    expect(freeCam.isPerspectiveCamera).toBe(true);
+    expect(rigs.tactical?.kind).toBe('tactical');
+    const tacCam = rigs.tactical?.camera as THREE.PerspectiveCamera | undefined;
+    expect(tacCam?.isPerspectiveCamera).toBe(true);
 
-    const ref = createIsoFixedRig(mockViewHost(1920, 1080), {
-      angleDeg: settings.angleDeg,
-      yaw: settings.yaw,
-      zoomRange: settings.zoomRange,
-      initialZoom: settings.initialZoom,
-      rotateStepDeg: 90,
-      snapPixels: settings.internalHeight,
-      bounds,
-      heightAt: () => 0,
-    });
-    rigs.free.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
-    ref.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
-    expect(rigs.free.camera.position.distanceTo(ref.camera.position)).toBeLessThan(1e-5);
-
-    const yawBefore = rigs.free.getView().yaw;
-    rigs.free.rotate(90);
-    expect(Math.abs(rigs.free.getView().yaw - yawBefore)).toBeCloseTo(Math.PI / 2, 5);
-
-    // Проверка расширенного диапазона зума [2.2, 22.0] и тактического [3.5, 26.0] без клиппинга.
     const settle = (rig: { update(dt: number): void }) => {
-      for (let i = 0; i < 40; i++) rig.update(0.1);
+      for (let i = 0; i < 60; i++) rig.update(0.1);
     };
+    const halfHeightAtPoint = (cam: THREE.PerspectiveCamera, point: THREE.Vector3) =>
+      cam.position.distanceTo(point) * Math.tan(THREE.MathUtils.degToRad(cam.fov) / 2);
+
+    rigs.free.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
+    expect(rigs.free.getView().yaw).toBeCloseTo(settings.yaw, 5);
+    expect(Number.isFinite(rigs.free.pitch)).toBe(true);
+    const initLift = 1.05 * (1 - (settings.initialZoom - 3.8) / (22.0 - 3.8)) ** 3;
+    expect(halfHeightAtPoint(freeCam, new THREE.Vector3(7.123, initLift, 5.456))).toBeCloseTo(settings.initialZoom, 3);
+
+    // Плавное свободное вращение на произвольный угол (без привязки к шагу 90°).
+    const yawBefore = rigs.free.getView().yaw;
+    rigs.free.rotate(37);
+    settle(rigs.free);
+    expect(Math.abs(rigs.free.getView().yaw - yawBefore)).toBeCloseTo(THREE.MathUtils.degToRad(37), 5);
+
+    // Динамическая перспектива (dolly zoom): вблизи — более широкий FOV 39°, издали — узкий изо-обзор 18°.
+    // При максимальном приближении точка взгляда плавно поднимается к торсу героя (~1,05 м),
+    // так что голова и торс остаются в центре кадра (под TopBar и над нижней панелью).
     rigs.free.zoom(40);
     settle(rigs.free);
-    expect((rigs.free.camera as THREE.OrthographicCamera).top).toBeCloseTo(2.2, 3);
+    expect(freeCam.fov).toBeCloseTo(39, 2);
+    expect(halfHeightAtPoint(freeCam, new THREE.Vector3(7.123, 1.05, 5.456))).toBeCloseTo(3.8, 2);
+    const closePitch = rigs.free.pitch;
+    expect(closePitch).toBeCloseTo(Math.PI / 2 - 1.09, 2);
+    const torsoNdc = new THREE.Vector3(7.123, 1.05, 5.456).project(freeCam);
+    const headNdc = new THREE.Vector3(7.123, 1.85, 5.456).project(freeCam);
+    const feetNdc = new THREE.Vector3(7.123, 0, 5.456).project(freeCam);
+    expect(Math.abs(torsoNdc.y)).toBeLessThan(0.05);
+    expect(headNdc.y).toBeLessThan(0.5);
+    expect(feetNdc.y).toBeGreaterThan(-0.5);
+
     rigs.free.zoom(-80);
     settle(rigs.free);
-    expect((rigs.free.camera as THREE.OrthographicCamera).top).toBeCloseTo(22.0, 3);
-    expect(rigs.free.camera.near).toBeLessThan(1);
-    expect(rigs.free.camera.far).toBeGreaterThanOrEqual(400);
+    expect(freeCam.fov).toBeCloseTo(18, 2);
+    expect(halfHeightAtPoint(freeCam, rigs.free.target)).toBeCloseTo(22.0, 2);
+    expect(rigs.free.pitch).toBeGreaterThan(closePitch + 0.35);
+    expect(freeCam.near).toBeLessThan(1);
+    expect(freeCam.far).toBeGreaterThanOrEqual(400);
 
-    if (rigs.tactical) {
+    if (rigs.tactical && tacCam) {
+      rigs.tactical.focus({ x: 7.123, y: 0, z: 5.456 }, { instant: true });
       rigs.tactical.zoom(40);
       settle(rigs.tactical);
-      expect((rigs.tactical.camera as THREE.OrthographicCamera).top).toBeCloseTo(3.5, 3);
+      expect(tacCam.fov).toBeCloseTo(39, 2);
+      expect(halfHeightAtPoint(tacCam, new THREE.Vector3(7.123, 0.65, 5.456))).toBeCloseTo(4.2, 2);
       rigs.tactical.zoom(-80);
       settle(rigs.tactical);
-      expect((rigs.tactical.camera as THREE.OrthographicCamera).top).toBeCloseTo(26.0, 3);
+      expect(tacCam.fov).toBeCloseTo(18, 2);
+      expect(halfHeightAtPoint(tacCam, rigs.tactical.target)).toBeCloseTo(26.0, 2);
     }
 
     rigs.free.dispose();
     rigs.tactical?.dispose();
-    ref.dispose();
   });
 });
 
@@ -520,6 +547,133 @@ describe('S4 shaders, postprocess, and materials', () => {
     expect(lowPost.bloom).toBeNull();
     expect(addedLow).toHaveLength(2);
     lowPost.dispose();
+  });
+
+  it('installs TeamInk post-dither with crisp red enemy / blue ally outlines and restores materials', () => {
+    const cam = new THREE.PerspectiveCamera(32, 16 / 9, 0.8, 400);
+    const added: Array<{ pass: unknown; index: number | undefined }> = [];
+    const composer = {
+      addPass: vi.fn((pass: unknown, index?: number) => {
+        added.push({ pass, index });
+      }),
+    } as unknown as EffectComposer;
+
+    let intentListener: ((intent: { t: string; entity?: string }) => void) | undefined;
+    const unsubscribe = vi.fn();
+    let inspected: string | undefined = 'ally1';
+    const hovered: { entity?: string } | undefined = undefined;
+
+    const allyBody = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshToonMaterial({ color: '#3366cc' }));
+    const allyWeapon = new THREE.Mesh(
+      new THREE.BoxGeometry(0.2, 1, 0.2),
+      new THREE.MeshToonMaterial({ color: '#dddddd' }),
+    );
+    const enemyBody = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshToonMaterial({ color: '#cc3344' }));
+    const deadBody = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshToonMaterial({ color: '#555555' }));
+    const origAllyMat = allyBody.material;
+    const origWeaponMat = allyWeapon.material;
+    const origEnemyMat = enemyBody.material;
+    const origDeadMat = deadBody.material;
+
+    const allyRoot = new THREE.Group();
+    const enemyRoot = new THREE.Group();
+    const deadRoot = new THREE.Group();
+    const entities = {
+      ally1: { faction: 'party' as const },
+      enemy1: { faction: 'hostile' as const },
+      dead1: { faction: 'hostile' as const },
+    };
+    const views: Record<string, { root: THREE.Group; animator: { baseState: string }; meshes: THREE.Mesh[] }> = {
+      ally1: { root: allyRoot, animator: { baseState: 'idle' }, meshes: [allyBody, allyWeapon] },
+      enemy1: { root: enemyRoot, animator: { baseState: 'idle' }, meshes: [enemyBody] },
+      dead1: { root: deadRoot, animator: { baseState: 'dead' }, meshes: [deadBody] },
+    };
+    const source = {
+      session: {
+        input: {
+          onIntent: (fn: (intent: { t: string; entity?: string }) => void) => {
+            intentListener = fn;
+            return unsubscribe;
+          },
+          snapshot: () => ({ inspected, hover: hovered }),
+        },
+        getState: () => ({ entities }),
+      },
+      entity: (id: string) => views[id],
+    } as never;
+
+    const ctx = {
+      camera: cam,
+      highlightOutline: null,
+      highlightHover: null,
+      toneMapping: { mode: ToneMappingMode.AGX },
+      vignette: { offset: 0.28, darkness: 0.42 },
+    } as unknown as PostprocessContext;
+
+    const post = installS4Post(composer, ctx, resolveS4Settings('high'), source);
+    expect(post.teamInk).toBeInstanceOf(TeamInk);
+    expect(post.teamInk?.inputColorSpace).toBe(THREE.SRGBColorSpace);
+    const shader = post.teamInk?.fragmentShader ?? '';
+    expect(shader).toContain('vec3(1.,.105,.18)'); // enemy red
+    expect(shader).toContain('vec3(.075,.43,1.)'); // ally blue
+    expect(shader).toContain('vec3(.97,.68,.23)'); // neutral amber
+    const ditherPass = added.find((a) => a.index === undefined)?.pass as EffectPass;
+    expect(ditherPass).toBeInstanceOf(EffectPass);
+
+    const seenMaterials = new Map<THREE.Mesh, THREE.Color>();
+    let activeTarget: unknown = null;
+    const prevTarget = { id: 'prev' } as unknown as THREE.WebGLRenderTarget;
+    const fakeRenderer = {
+      getRenderTarget: () => activeTarget,
+      setRenderTarget: vi.fn((t: unknown) => {
+        activeTarget = t;
+      }),
+      getClearColor: vi.fn((out: THREE.Color) => out.set('#112233')),
+      getClearAlpha: vi.fn(() => 0.75),
+      setClearColor: vi.fn(),
+      autoClear: true,
+      clear: vi.fn(),
+      render: vi.fn((scene: THREE.Scene) => {
+        for (const child of scene.children) {
+          const m = child as THREE.Mesh;
+          seenMaterials.set(m, (m.material as THREE.MeshBasicMaterial).color.clone());
+        }
+      }),
+    } as unknown as THREE.WebGLRenderer;
+    activeTarget = prevTarget;
+
+    intentListener?.({ t: 'focus', entity: 'enemy1' });
+    inspected = 'ally1';
+    post.teamInk?.update(fakeRenderer, prevTarget, 0.016);
+
+    // В проход попали живые меши (включая оружие союзника), но не мёртвый персонаж.
+    expect(seenMaterials.has(allyBody)).toBe(true);
+    expect(seenMaterials.has(allyWeapon)).toBe(true);
+    expect(seenMaterials.has(enemyBody)).toBe(true);
+    expect(seenMaterials.has(deadBody)).toBe(false);
+
+    // Проверка кодирования фракции (R) и фокуса/подсветки (G).
+    expect(seenMaterials.get(allyBody)?.r).toBeCloseTo(2 / 3, 5);
+    expect(seenMaterials.get(allyBody)?.g).toBeCloseTo(1, 5);
+    expect(seenMaterials.get(allyWeapon)?.r).toBeCloseTo(2 / 3, 5);
+    expect(seenMaterials.get(enemyBody)?.r).toBeCloseTo(1, 5);
+    expect(seenMaterials.get(enemyBody)?.g).toBeCloseTo(1, 5);
+
+    // Исходные материалы и рендер-таргет восстановлены без утечки.
+    expect(allyBody.material).toBe(origAllyMat);
+    expect(allyWeapon.material).toBe(origWeaponMat);
+    expect(enemyBody.material).toBe(origEnemyMat);
+    expect(deadBody.material).toBe(origDeadMat);
+    expect(activeTarget).toBe(prevTarget);
+    expect(fakeRenderer.autoClear).toBe(true);
+
+    post.teamInk?.dispose();
+    expect(unsubscribe).toHaveBeenCalledOnce();
+    post.dispose();
+    for (const m of [allyBody, allyWeapon, enemyBody, deadBody]) {
+      m.geometry.dispose();
+      (m.material as THREE.Material).dispose();
+    }
   });
 
   it('patches MeshToonMaterial with pixel toon ramp and ignores non-toon materials safely', () => {

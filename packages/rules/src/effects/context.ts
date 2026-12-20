@@ -60,6 +60,8 @@ export interface EffectContext {
    * события (цель Hellish Rebuke), а урон наносит реагирующий.
    */
   dealer?: EntityId;
+  /** Mutable only within the reaction's own pipeline window. */
+  window?: { interrupted?: boolean; halveDamage?: boolean };
   /** Данные события для `if` и `when` (атака, исход, действие). */
   event?: EvalEvent;
   /** Критическое попадание: кости урона бросаются дважды (кроме `crit: 'none'`). */

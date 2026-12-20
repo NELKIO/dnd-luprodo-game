@@ -30,6 +30,7 @@ import type { DamageType, EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState, HazardInstance } from '../types/state';
 import { releaseGrapples } from './grapple';
+import { pulseGuardians } from './guardians';
 
 /** Шаг выборки пути (м). */
 const STEP = 0.05;
@@ -71,6 +72,7 @@ export function runHazard(
     {
       roles: { self: owner, target: victim, source: owner },
       point: { ...h.center },
+      concentrationOf: h.concentrationOf,
     },
     out,
   );
@@ -201,6 +203,7 @@ export function afterEvents(
     if (ev.t === 'moved' && (ev.kind === 'forced' || ev.kind === 'teleport')) {
       const c = draft.entities[ev.actor];
       if (!c || c.life.state === 'dead') continue;
+      pulseGuardians(draft, session, ev.actor, out, ev.path);
       if (opts.provoking) provokeAlong(draft, session, ev.actor, ev.path, out);
       for (const e of hazardEntries(draft, content, c, ev.path)) {
         const h = draft.hazards.find((x) => x.id === e.hazard);

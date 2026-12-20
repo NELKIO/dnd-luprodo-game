@@ -147,16 +147,16 @@ function desk(s: Sculpt) {
 }
 
 function shelf(s: Sculpt) {
-  s.box('#432532', 0, 1.06, -0.34, 1.85, 2.06, 0.12);
+  s.box('#432532', 0, 1.06, -0.365, 1.85, 2.06, 0.12);
   for (const k of [-1, 1]) {
     s.box(oak, k * 0.901, 1.06, -0.014, 0.146, 2.07, 0.72);
     s.box(brass, k * 0.901, 1.06, 0.358, 0.048, 2, 0.034);
   }
   const bindings = ['#b63a52', '#447084', '#7c4972', '#c48742', '#345c59', '#454477'];
   for (let j = 0; j < 5; j++) {
-    const y = 0.08 + j * 0.488;
+    const y = 0.08 + j * 0.4865;
     s.box(walnut, 0, y, 0, 1.99, 0.148, 0.8);
-    s.box(brass, 0, y, 0.399, 1.96, 0.035, 0.01);
+    s.box(brass, 0, y, 0.409, 1.96, 0.035, 0.024);
     if (j === 4) break;
     for (let i = 0; i < 11; i++) {
       const x = -0.74 + i * 0.137 + (i > 5 ? 0.105 : 0);
@@ -364,7 +364,7 @@ export function arenaProp(kc: KitContext, map: CompiledMap, p: MapProp) {
       .copy(bounds.min)
       .multiply(mesh.scale)
       .negate()
-      .add(new THREE.Vector3(min.x, min.y, min.z));
+      .add(new THREE.Vector3(min.x, min.y - 0.012, min.z));
   } else if (p.kind.startsWith('banner')) {
     const floor = map.def.brushes.find(
       (b) =>

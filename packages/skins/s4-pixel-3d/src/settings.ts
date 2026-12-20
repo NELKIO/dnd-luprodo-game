@@ -1,19 +1,18 @@
 /**
- * Настройки скина S4 «Пиксель-арт 3D» и маппинг в опции `@luprodo/scene3d` + фабрика ригов `isoFixed`.
+ * Настройки скина S4 «Пиксель-арт 3D» и маппинг в опции `@luprodo/scene3d` + фабрика перспективных ригов.
  *
  * Ключевые параметры:
  * - `internalHeight`: 450 px на `high` (ровно 2× при 1600×900 без дробного ресемплинга; при других экранах scene3d
  *   берёт ближайший целый множитель: 1080p → 2× = 540 px, 1440p → 3× = 480 px) и 360 px на `low` — крупнее силуэты
  *   и читаемее мелкие детали при сохранении чёткого HD-2D пикселя.
- * - `snapPixels === internalHeight` — камера сдвигается по сетке пикселей рендера; рендерер дополнительно
- *   доснапливает орто-камеру к ФАКТИЧЕСКОЙ высоте кадра (`antiFlicker.renderGridSnap`), если целый множитель
- *   экрана дал другую высоту (например 540 px при 1080p).
- * - `pixelated: true`, `multisampling: 0`, `adaptiveResolution: false`, поворот шагами 90°.
+ * - `pixelated: true`, `multisampling: 0`, `adaptiveResolution: false`, свободный поворот.
  * - Анти-фликер: стабильные огни без мерцания, скрытый субпиксельный декор, мягкие пороги обводки, спокойный
  *   дизеринг и сдержанный блум.
  */
-import { createIsoFixedRig, mergeOverlayStyle, OVERLAY_STYLES, type OverlayStyle } from '@luprodo/render-core';
+
+import { createRig, mergeOverlayStyle, OVERLAY_STYLES, type OverlayStyle } from '@luprodo/render-core';
 import type { Scene3DOptions } from '@luprodo/scene3d';
+import { PerspectiveCamera } from 'three';
 import {
   S4_LIGHTS,
   S4_LIGHTS_SAKURA,
@@ -78,10 +77,9 @@ export interface S4Settings {
   internalHeight: number;
   pixelated: true;
   multisampling: 0;
-  angleDeg: 30 | 35.264;
   /** Стартовый угол обзора (рад): `-π/4` открывает вход через ворота и не перекрывает отряд южной стеной. */
   yaw: number;
-  rotateStepDeg: 90;
+  rotateSpeedDeg: number;
   zoomRange: [number, number];
   initialZoom: number;
   tacticalZoom: number;
@@ -112,7 +110,7 @@ export const S4_OVERLAY_STYLE: OverlayStyle = mergeOverlayStyle(OVERLAY_STYLES.p
     width: 0.125,
     hoverPulse: 0,
     colors: {
-      ally: '#68997e',
+      ally: '#5d7bc4',
       enemy: '#d46266',
       neutral: '#dfcaa0',
       interactable: '#d4dce8',
@@ -143,7 +141,7 @@ export const S4_OVERLAY_STYLE_SAKURA: OverlayStyle = mergeOverlayStyle(S4_OVERLA
   rings: { move: '#2d68bf', action: '#3a3d5e', width: 0.16 },
   highlight: {
     colors: {
-      ally: '#377a4d',
+      ally: '#2d68bf',
       enemy: '#c73642',
       neutral: '#855b3e',
       interactable: '#2d68bf',
@@ -201,10 +199,9 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
     internalHeight: high ? 450 : 360,
     pixelated: true,
     multisampling: 0,
-    angleDeg: 30,
     yaw: -Math.PI / 4,
-    rotateStepDeg: 90,
-    zoomRange: [2.2, 22.0],
+    rotateSpeedDeg: 115,
+    zoomRange: [3.8, 22.0],
     initialZoom: 7.5,
     tacticalZoom: 12,
     decorDensity: high ? 1 : 0.7,
@@ -248,33 +245,34 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
   };
 }
 
-/** Фабрика ригов камеры для `scene3d`: фиксированная орто-изометрия со снапом к `internalHeight` и шагом 90°. */
+/** Preserve the old framing in metres; compress depth towards the tactical end. */
 export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOptions['cameraRigs']> {
-  return (ctx, env) => ({
-    free: createIsoFixedRig(ctx, {
-      angleDeg: settings.angleDeg,
-      yaw: settings.yaw,
-      zoomRange: settings.zoomRange,
-      initialZoom: settings.initialZoom,
-      rotateStepDeg: settings.rotateStepDeg,
-      snapPixels: settings.internalHeight,
-      bounds: env.bounds,
-      heightAt: env.heightAt,
-    }),
-    tactical: createIsoFixedRig(ctx, {
-      angleDeg: 35.264,
-      yaw: settings.yaw,
-      zoomRange: [
-        Math.min(3.5, settings.initialZoom),
-        Math.max(26.0, settings.tacticalZoom + 4, settings.zoomRange[1]),
-      ],
-      initialZoom: settings.tacticalZoom,
-      rotateStepDeg: settings.rotateStepDeg,
-      snapPixels: settings.internalHeight,
-      bounds: env.bounds,
-      heightAt: env.heightAt,
-    }),
-  });
+  return (ctx, env) => {
+    const [min, max] = settings.zoomRange;
+    const orbit = (tactical: boolean) =>
+      createRig(ctx, {
+        kind: tactical ? 'tactical' : 'orbit',
+        camera: new PerspectiveCamera(32, 1, 0.8, 400),
+        zoom: {
+          min: tactical ? Math.min(4.2, settings.initialZoom) : min,
+          max: tactical ? Math.max(26, max, settings.tacticalZoom + 4) : max,
+          initial: tactical ? settings.tacticalZoom : settings.initialZoom,
+          step: 1.16,
+        },
+        fovFor: (t) => 39 - 21 * t * (2 - t),
+        polarFor: (t) => (tactical ? 0.98 : 1.09) - 0.43 * t * (2 - t),
+        targetYOffsetFor: (t) => (tactical ? 0.65 : 1.05) * (1 - t) ** 3,
+        yaw: settings.yaw,
+        rotateSpeedDeg: settings.rotateSpeedDeg,
+        damping: 16,
+        panZoomRange: [4, 14],
+        panSpeed: 1.55,
+        bounds: env.bounds,
+        heightAt: env.heightAt,
+        terrainAt: env.terrainAt,
+      });
+    return { free: orbit(false), tactical: orbit(true) };
+  };
 }
 
 /** Собрать `Scene3DOptions` из настроек S4 (чистая функция — проверяется юнит-тестами). */
@@ -289,7 +287,8 @@ export function buildScene3DOptions(
     pixelated: settings.pixelated,
     multisampling: settings.multisampling,
     adaptiveResolution: false,
-    highlightOutline: true,
+    highlightOutline: false,
+    fogDensity: 0.003,
     postprocess: true,
     shadows: settings.shadows,
     overlayStyle: S4_PRESETS[settings.preset].overlay,

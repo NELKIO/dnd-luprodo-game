@@ -499,7 +499,7 @@ export function attachEquipmentVisuals(
     next.push(ranged);
   }
 
-  if (eq.body) {
+  if (eq.body && !heroRoot.userData.appearanceOutfit) {
     const armor = buildArmorMesh(eq.body, materialHook);
     chest.add(armor);
     next.push(armor);
@@ -633,9 +633,10 @@ export function createCharacterPreviewStage(
 
   const baseChestY = hero.chest.position.y;
 
+  let currentEquipment: CharacterPreviewEquipment = opts.equipment ? { ...opts.equipment } : {};
   applyCharacterAppearance(hero.root, opts.initial ?? DEFAULT_APPEARANCE, { materialHook });
   if (opts.equipment) {
-    attachEquipmentVisuals(hero.root, opts.equipment, materialHook);
+    attachEquipmentVisuals(hero.root, currentEquipment, materialHook);
   }
 
   let disposed = false;
@@ -700,11 +701,17 @@ export function createCharacterPreviewStage(
   return {
     setAppearance(a) {
       if (disposed) return;
+      const hadOutfit = Boolean(hero.root.userData.appearanceOutfit);
       applyCharacterAppearance(hero.root, a, { materialHook });
+      const hasOutfit = Boolean(hero.root.userData.appearanceOutfit);
+      if (hadOutfit !== hasOutfit && currentEquipment.body) {
+        attachEquipmentVisuals(hero.root, currentEquipment, materialHook);
+      }
     },
     setEquipment(eq) {
       if (disposed) return;
-      attachEquipmentVisuals(hero.root, eq, materialHook);
+      currentEquipment = { ...eq };
+      attachEquipmentVisuals(hero.root, currentEquipment, materialHook);
     },
     resize(w, h) {
       if (disposed || w <= 0 || h <= 0) return;

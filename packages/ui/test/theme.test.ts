@@ -149,4 +149,46 @@ describe('тема UI-кита', () => {
       expect(stopRules, sel).toContain(`.lp-ui.is-reduced-motion ${sel}`);
     }
   });
+
+  it('базовая палитра, bg3 и s4-pixel-3d используют тёплую обсидианово-янтарную гамму без холодных синих панелей', () => {
+    const s4Path = join(import.meta.dirname, '../../skins/s4-pixel-3d/src/theme.css');
+    const s4Css = readFileSync(s4Path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const parseRgb = (raw: string): [number, number, number] | null => {
+      const mRgb = /rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/.exec(raw);
+      if (mRgb) return [Number(mRgb[1]), Number(mRgb[2]), Number(mRgb[3])];
+      const mHex = /^#([0-9a-f]{6})$/i.exec(raw.trim());
+      if (mHex?.[1]) {
+        const h = mHex[1];
+        return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+      }
+      return null;
+    };
+    const checkWarm = (label: string, css: string, vars: string[]) => {
+      for (const decl of declarations(css)) {
+        if (!vars.includes(decl.prop)) continue;
+        const rgb = parseRgb(decl.value);
+        if (!rgb) continue;
+        // В тёплой палитре обсидиана/бронзы/янтаря красный канал всегда ≥ синего (нет синей подложки).
+        expect(rgb[0], `${label} ${decl.prop}=${decl.value}`).toBeGreaterThanOrEqual(rgb[2]);
+      }
+    };
+    const surfaceVars = [
+      '--ui-bg',
+      '--ui-bg-2',
+      '--ui-panel-bg-c1',
+      '--ui-panel-bg-c2',
+      '--bg3-dock-c1',
+      '--bg3-dock-c2',
+      '--ui-orb-shell',
+      '--ui-hover-bg',
+      '--ui-vn-bubble-c1',
+      '--ui-vn-bubble-c2',
+      '--ui-vn-opt-bg',
+      '--s4-obs-1',
+      '--s4-obs-2',
+    ];
+    checkWarm('base.css', read('base.css'), surfaceVars);
+    checkWarm('bg3.css', read('layouts/bg3.css'), surfaceVars);
+    checkWarm('s4-pixel-3d/theme.css', s4Css, surfaceVars);
+  });
 });

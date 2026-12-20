@@ -50,6 +50,34 @@ export function listAvailableArenas(content: ContentBundle) {
     spawnCapacity: { alpha: spawnHints(map, 'alpha').length, beta: spawnHints(map, 'beta').length },
   }));
 }
+export function computeTemplateStats(templateId: string, bundle: ContentBundle) {
+  const t = bundle.creatures[templateId];
+  if (!t) return null;
+  const { state, content } = inspectTemplate(t, bundle);
+  const actor = state.entities.hero;
+  if (!actor) throw new Error('battle.missingTemplate');
+  const level = t.classes?.reduce((sum, c) => sum + c.level, 0);
+  return {
+    id: t.id,
+    templateId: t.id,
+    name: t.name,
+    hp: t.hp.max,
+    ac: queries.ac(state, actor.id, content),
+    speed: queries.speed(state, actor.id, content),
+    ...(level ? { level } : {}),
+    ...(t.cr !== undefined ? { cr: t.cr } : {}),
+    ...(t.portrait ? { portrait: t.portrait } : {}),
+    template: t,
+  };
+}
+
+export function listAvailableHeroes(bundle: ContentBundle) {
+  return Object.values(bundle.creatures)
+    .filter((t) => t.kind === 'character')
+    .map((t) => computeTemplateStats(t.id, bundle))
+    .filter((x): x is NonNullable<typeof x> => !!x);
+}
+
 export function listAvailableEnemies(bundle: ContentBundle) {
   return Object.values(bundle.creatures)
     .filter((t) => t.kind !== 'character' && (t.kind === 'monster' || t.actions?.length))
@@ -66,6 +94,7 @@ export function listAvailableEnemies(bundle: ContentBundle) {
         hp: t.hp.max,
         ac: queries.ac(state, actor.id, content),
         role,
+        ...(t.portrait ? { portrait: t.portrait } : {}),
         tags: unique([role, t.creatureType, ...(t.tags ?? [])]),
         template: t,
       };

@@ -126,6 +126,16 @@ export function effectiveAction(
   return def;
 }
 
+// Extra action is restricted, never a second spell or a full Extra Attack sequence.
+export function canUseHaste(state: GameState, c: Creature, def: ActionDef): boolean {
+  return (
+    def.economy === 'action' &&
+    !state.combat?.turn.hasteUsed &&
+    c.statuses.some((s) => s.statusId === 'haste') &&
+    (isAttackActionPart(def) || ['dash', 'disengage', 'hide', 'utilize'].includes(def.id))
+  );
+}
+
 // ─── Оружие ─────────────────────────────────────────────────────────────────
 
 export interface WeaponUse {
@@ -362,7 +372,8 @@ function economyReasons(
   if (e === 'reaction') out.push({ code: 'reactionOnly' });
   else if (e === 'action') {
     const attackLeft = isAttackActionPart(def) && turn.attacksLeft > 0;
-    if (!attackLeft && turn.actionUsed >= actionsAllowed(state, c.id, content)) out.push({ code: 'noActionLeft' });
+    if (!attackLeft && turn.actionUsed >= actionsAllowed(state, c.id, content) && !canUseHaste(state, c, def))
+      out.push({ code: 'noActionLeft' });
   } else if (e === 'bonus') {
     if (isLightExtraAttack(def) && weapon.def?.weapon?.properties.includes('light')) {
       const light = lightExtraEconomy(state, c, weapon, content);

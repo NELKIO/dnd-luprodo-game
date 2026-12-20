@@ -45,7 +45,7 @@ export const creatures: CreatureTemplate[] = [
     // Кинжал — в слоте дальнего боя: его можно метнуть действием «Бросок».
     equipment: { body: 'studdedLeather', mainHand: 'scimitar', ranged: 'dagger' },
     modelKey: 'bandit-captain',
-    portrait: 'bandit-captain',
+    portrait: 'corvin-gast',
   }),
   // КД 13 (кожаный доспех), 16 хитов (3d8 + 3), ПО 1/2.
   A.creature('scout', {
@@ -64,7 +64,7 @@ export const creatures: CreatureTemplate[] = [
     equipment: { body: 'leatherArmor', mainHand: 'shortsword', ranged: 'longbow' },
     inventory: ['arrows'],
     modelKey: 'scout',
-    portrait: 'scout',
+    portrait: 'lissa-magpie',
   }),
   // КД 14 (обрывки доспеха), 13 хитов (2d8 + 4), ПО 1/4.
   A.creature('skeleton', {
@@ -122,7 +122,7 @@ export const creatures: CreatureTemplate[] = [
     inventory: ['arrows'],
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
     modelKey: 'goblin',
-    portrait: 'goblin',
+    portrait: 'bandit',
   }),
   // КД 14, 22 хита (3d10 + 6), скорость 15 м, ПО 1 — крупный стайный хищник с мощным укусом (SRD 5.2.1).
   A.creature('direWolf', {
@@ -141,14 +141,40 @@ export const creatures: CreatureTemplate[] = [
     reactions: ['opportunityAttack'],
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
     modelKey: 'dire-wolf',
-    portrait: 'dire-wolf',
+    portrait: 'wolf',
   }),
 ];
 
 /**
  * Поверхности. В эффектах поверхности `target` — существо в ней, `self` — владелец (наложивший заклинание).
  */
+const webSave: NonNullable<HazardDef['onEnter']> = [
+  {
+    e: 'if',
+    cond: { not: { p: 'hasStatus', who: 'target', status: 'restrained', from: 'self' } },
+    // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+    then: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'applyStatus', status: 'restrained', duration: 'concentration' }],
+      },
+    ],
+  },
+];
 export const hazards: HazardDef[] = [
+  A.hazard('web', {
+    layer: 'ground',
+    difficultTerrain: true,
+    onEnter: webSave,
+    onTurnStart: webSave,
+    transforms: { ignite: null },
+    duration: { hours: 1 },
+  }),
+  A.hazard('vines', { layer: 'ground', difficultTerrain: true, duration: { minutes: 1 } }),
+  A.hazard('fog', { layer: 'cloud', duration: { hours: 1 } }),
   A.hazard('grease', {
     layer: 'ground',
     difficultTerrain: true,
