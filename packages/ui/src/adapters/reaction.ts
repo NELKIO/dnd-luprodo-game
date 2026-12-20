@@ -27,7 +27,7 @@ export interface ReactionPromptVM {
   changes: UiText[];
   /** Исход атаки, если реакцию применить (только когда его можно вывести из открытых данных). */
   outcome?: 'miss' | 'hit';
-  options: { id: string; label: UiText; changes: UiText[] }[];
+  options: { id: string; label: UiText; changes: UiText[]; effect?: ReactionEffectPreview }[];
   policy: ReactionPolicy;
   /** «Авто, если спасёт» доступно, когда реакция полезна только при смене исхода. */
   canAuto: boolean;
@@ -38,12 +38,36 @@ const nameOf = (n: string | { text: string } | undefined): UiText =>
 
 const kebab = (id: string) => id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
-function extractDiceExpr(expr: unknown): string | undefined {
+function parseSlotLevel(optionId: string): number | undefined {
+  const m = /^(?:slot:)?(\d+)$/.exec(optionId);
+  if (!m) return undefined;
+  const lv = Number(m[1]);
+  return Number.isFinite(lv) && lv > 0 ? lv : undefined;
+}
+
+function lookupScaleTable(content: GameSession['content'], tableId: string, at: number): string | undefined {
+  const table = content.scaleTables?.[tableId];
+  if (!table || !Array.isArray(table.points)) return undefined;
+  let bestAt = -Infinity;
+  let value: number | string | undefined;
+  for (const p of table.points) {
+    if (p.at <= at && p.at >= bestAt) {
+      bestAt = p.at;
+      value = p.value;
+    }
+  }
+  return value === undefined ? undefined : String(value);
+}
+
+function extractDiceExpr(expr: unknown, content: GameSession['content'], slotLevel: number): string | undefined {
   if (!expr || typeof expr !== 'object') return undefined;
   const o = expr as Record<string, unknown>;
   if (typeof o.dice === 'string') return o.dice;
-  if (typeof o.half === 'object' && o.half !== null) return extractDiceExpr(o.half);
-  if (typeof o.table === 'string') return o.table;
+  if (typeof o.half === 'object' && o.half !== null) return extractDiceExpr(o.half, content, slotLevel);
+  if (typeof o.table === 'string') {
+    if (o.by === undefined || o.by === 'slotLevel') return lookupScaleTable(content, o.table, slotLevel);
+    return undefined;
+  }
   return undefined;
 }
 
@@ -52,13 +76,14 @@ function extractEffectPreview(
   whoId: EntityId,
   def: GameSession['content']['reactions'][string],
   res: ReturnType<GameSession['vm']['resources']>,
+  slotLevel = def.minSlotLevel ?? 1,
 ): ReactionEffectPreview | undefined {
   const sheet = session.vm.characterSheet(whoId);
   for (const e of def.do) {
     if (e.e === 'save') {
       const dmgNode = e.onFail?.find((x) => x.e === 'damage');
       if (dmgNode && dmgNode.e === 'damage') {
-        const dice = extractDiceExpr(dmgNode.amount);
+        const dice = extractDiceExpr(dmgNode.amount, session.content, slotLevel);
         if (dice) {
           const half = !!e.onSuccess?.some((x) => x.e === 'damage');
           const dc = typeof e.dc === 'number' ? e.dc : sheet?.spellcasting?.saveDc;
@@ -85,7 +110,7 @@ function extractEffectPreview(
       const extraDie =
         extraRaw && typeof extraRaw === 'object' && 'die' in extraRaw
           ? (res.pools.find((p) => p.die)?.die ?? '1d8')
-          : extractDiceExpr(extraRaw);
+          : extractDiceExpr(extraRaw, session.content, slotLevel);
       return {
         text: extraDie
           ? { key: 'ui.reaction.effect.counterAttackBonus', params: { extra: extraDie } }
@@ -187,17 +212,21 @@ export function reactionPromptVM(
     return out;
   };
 
+  const optionLevels = (p.options ?? []).map(parseSlotLevel).filter((lv): lv is number => lv !== undefined);
+  const defaultSlotLevel = optionLevels.length > 0 ? Math.min(...optionLevels) : (def.minSlotLevel ?? 1);
   const options = (p.options ?? []).map((o) => {
-    const lv = Number(o);
+    const lv = parseSlotLevel(o);
+    const optEffect = lv !== undefined ? extractEffectPreview(session, p.who, def, res, lv) : undefined;
     return {
       id: o,
-      label: Number.isFinite(lv) ? { text: roman(lv) } : { text: o },
-      changes: costChanges(Number.isFinite(lv) ? lv : undefined),
+      label: lv !== undefined ? { text: roman(lv) } : { text: o },
+      changes: costChanges(lv),
+      ...(optEffect ? { effect: optEffect } : {}),
     };
   });
-  const firstLevel = options[0] ? Number(options[0].id) : undefined;
-  const changes = [...base, ...costChanges(Number.isFinite(firstLevel) ? firstLevel : undefined)];
-  const effect = extractEffectPreview(session, p.who, def, res);
+  const firstLevel = options[0] ? parseSlotLevel(options[0].id) : undefined;
+  const changes = [...base, ...costChanges(firstLevel ?? defaultSlotLevel)];
+  const effect = extractEffectPreview(session, p.who, def, res, defaultSlotLevel);
 
   let outcome: ReactionPromptVM['outcome'];
   if (roll?.kind === 'attack' && roll.target?.kind === 'AC' && (acAdd !== 0 || rollAdd !== 0)) {

@@ -236,6 +236,8 @@ export interface OverlayState {
     kind: 'ally' | 'enemy' | 'neutral' | 'interactable' | 'target' | 'invalid';
   }[];
   markers: { at: Vec3; kind: 'moveDest' | 'invalid' | 'jumpArc' }[];
+  /** Конусы обзора врагов (при удержании Shift, статусе `hidden` или прицеливании `hide`/`cunningHide`). */
+  visionCones?: { entityId: EntityId; points: Vec3[]; alert?: boolean }[];
 }
 
 export interface InputSnapshot {
@@ -284,8 +286,10 @@ export interface InputController {
   clearHover?(): void;
   pointerDown(pick: PickResult, button: PointerButton, mods?: KeyMods): void;
   key(code: string, mods?: KeyMods): void;
-  /** Выбор по портрету (`additive` — Shift/Ctrl-клик). */
+  /** Выбор по портрету (`additive` — Shift/Ctrl-клик). В бою переключает активного бойца в общем блоке инициативы. */
   select(ids: EntityId[], opts?: { additive?: boolean }): void;
+  /** Удобный выбор одного существа (портрет в PartyPanel/InitiativeBar): переключает ход в общем блоке инициативы. */
+  selectEntity?(id: EntityId): void;
   /** Выделить/осмотреть любое существо (в том числе врага) без атаки. */
   inspect?(id: EntityId | null): void;
   /** Сфокусировать камеру и подсветить существо на карте (клик по портрету в верхней полосе). */
@@ -301,6 +305,8 @@ export interface InputController {
   endTurn(): void;
   /** G: отцепить персонажа от группы или прицепить к группе лидера. */
   toggleGroup(actor?: EntityId): void;
+  /** Включить/выключить оверлей конусов обзора врагов (удержание клавиши Shift). */
+  setVisionOverlay?(visible: boolean): void;
   readonly mode: InputMode;
   readonly overlay: OverlayState;
   readonly cursor: CursorKind;
@@ -380,8 +386,17 @@ export interface PortraitVM {
   /** Индекс сцепки в `party.groups` (−1 — не в отряде). */
   group: number;
   isTurn: boolean;
+  /** Входит в текущий активный блок совместного хода (≥ 2 союзников подряд в инициативе). */
+  inTurnGroup?: boolean;
+  /** Можно прямо сейчас переключиться на этого бойца (в активном блоке, не текущий и ещё не завершил ход). */
+  canSwitchTurn?: boolean;
+  /** Уже завершил свой ход в текущем блоке инициативы. */
+  turnDone?: boolean;
   levelUp?: { level: number };
 }
+
+/** Алиас для участника отряда в панели портретов. */
+export type PartyMemberVM = PortraitVM;
 
 export interface PartyVM {
   members: PortraitVM[];
@@ -514,6 +529,12 @@ export interface InitiativeEntryVM {
   inspected?: boolean;
   /** Курсор наведён на существо на сцене. */
   hovered?: boolean;
+  /** Входит в текущий активный блок совместного хода (≥ 2 союзников подряд в инициативе). */
+  inTurnGroup?: boolean;
+  /** Можно прямо сейчас переключиться на этого бойца (в активном блоке, не текущий и ещё не завершил ход). */
+  canSwitchTurn?: boolean;
+  /** Уже завершил свой ход в текущем блоке инициативы. */
+  turnDone?: boolean;
 }
 
 export interface InitiativeVM {

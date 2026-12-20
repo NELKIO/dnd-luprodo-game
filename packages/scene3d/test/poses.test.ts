@@ -256,4 +256,66 @@ describe('3D jump arc animation', () => {
     expect(jump.mock.calls[0]?.[2]).toEqual(to);
     characters.dispose();
   });
+
+  it('moved (kind: jump) поднимает root.position.y > max(from.y, to.y) + 0.7 в середине полёта даже когда live.pos уже === to', async () => {
+    const { actor, view, session, state, characters, auras } = fixture();
+    const model = new THREE.Group();
+    model.scale.set(1, 1, 1);
+    view.model = model;
+    view.root.add(model);
+    characters.snap(state);
+
+    const from = { x: 2, y: 0, z: 3 };
+    const to = { x: 6, y: 0.4, z: 3 };
+    const dist = Math.hypot(to.x - from.x, to.z - from.z);
+    // Сессия уже телепортировала live.pos в целевую точку `to` до начала/во время 3D-подачи прыжка.
+    const liveSpy = vi.spyOn(session.live, 'get').mockReturnValue({
+      pos: { ...to },
+      facing: 0,
+      moving: false,
+      kind: 'jump',
+      progress: 1,
+    });
+    const wave = vi.fn();
+    const emit = vi.fn();
+    const api = {
+      character: () => view,
+      session: { getState: () => state, live: { speed: 6, arrival: () => Promise.resolve() } },
+      auras,
+      particles: { emit, combat: { wave } },
+      faceToward: (id: string, p: { x: number; y: number; z: number }) => characters.faceToward(id, p),
+      jump: (
+        id: string,
+        f: { x: number; y: number; z: number },
+        t: { x: number; y: number; z: number },
+        o?: { speed?: number; onLand?: () => void },
+      ) => characters.playJump(id, f, t, o),
+    } as unknown as PresentApi;
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 1 });
+
+    const timings = jumpTimings(dist, 1);
+    expect(timings.flight).toBeGreaterThanOrEqual(0.42);
+    expect(timings.flight).toBeLessThanOrEqual(0.6);
+
+    const presentPromise = presenter.present([
+      { t: 'moved', seq: 1, actor: actor.id, path: [from, to], kind: 'jump', cost: 10 },
+    ]);
+
+    // Проматываем до середины фазы полёта: live.pos === to НЕ должен перетирать root.position.
+    characters.update(timings.anticipation + timings.flight * 0.5, state);
+    expect(view.root.position.y).toBeGreaterThan(Math.max(from.y, to.y) + 0.7);
+    expect(view.root.position.x).toBeCloseTo((from.x + to.x) * 0.5, 2);
+
+    // Доводим прыжок до приземления и завершения.
+    characters.update(timings.flight * 0.5 + timings.landing + 0.05, state);
+    await presentPromise;
+
+    expect(view.root.position.x).toBeCloseTo(to.x, 4);
+    expect(view.root.position.y).toBeCloseTo(to.y, 4);
+    expect(wave).toHaveBeenCalledOnce();
+    expect(emit).toHaveBeenCalled();
+
+    liveSpy.mockRestore();
+    characters.dispose();
+  });
 });

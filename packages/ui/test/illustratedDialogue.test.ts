@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { buildIllustratedStoryboard, createArt, createT, GameUI, type GameUIProps, resolvePanelUrl } from '../src';
+import { ART_VERSION } from '../src/art';
 import { DialogueOptionButton } from '../src/slots/DialogueView';
 
 const render = (props: GameUIProps) => renderToString(createElement(GameUI, props));
@@ -102,8 +103,10 @@ describe('Иллюстрированный диалог', () => {
 
   it('арт от assetsBase до загрузки индекса и из индекса после', () => {
     const key = 'panel-prologue-01';
-    expect(resolvePanelUrl(createArt({}, '/base', 'painted'), key)).toBe(`/base/art/panels/${key}.webp`);
+    expect(resolvePanelUrl(createArt({}, '/base', 'painted'), key)).toBe(
+      `/base/art/panels/${key}.webp?v=${ART_VERSION}`,
+    );
     const indexed = createArt({ panels: { [key]: 'other.webp' } }, '/base', 'painted');
-    expect(resolvePanelUrl(indexed, key)).toBe('/base/art/other.webp');
+    expect(resolvePanelUrl(indexed, key)).toBe(`/base/art/other.webp?v=${ART_VERSION}`);
   });
 });

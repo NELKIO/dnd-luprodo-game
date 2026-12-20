@@ -228,6 +228,22 @@ const DIRT_VARIANTS = [
   'kaykit-dungeon/floor_dirt_small_weeds',
 ] as const;
 
+/**
+ * Все 4 земляные плитки KayKit имеют общую основу [-0.10..+0.02] (0.12 м) и разный верх (бугорок или трава).
+ * Масштабируем по высоте с единым коэффициентом `0.72` от `top - 0.145`, чтобы:
+ * - периметр всех 4 вариантов (включая `weeds`) состыковался строго на `top - 0.0586` без щелей и перепадов;
+ * - мощёная дорога (`floor_tile_small`, верх `top = 0`, кромка `-0.030`) чётко возвышалась над лугом без Z-fighting;
+ * - низ плиток (`-0.145`) лежал выше земляной подложки бэкдропа (`-0.17`).
+ */
+function dirtTileBox(piece: string, tile: Box3Like, top: number): Box3Like {
+  const nominalH = KIT_SIZE[piece]?.[1] ?? 0.19;
+  const minY = top - 0.145;
+  return {
+    min: v(tile.min.x, minY, tile.min.z),
+    max: v(tile.max.x, minY + nominalH * 0.72, tile.max.z),
+  };
+}
+
 /** Внутренность двора — внутри прямоугольника, ограниченного стенами (по брашам стен). */
 function courtyardRect(brushes: readonly MapBrush[], w: number, d: number): Box3Like {
   let minZ = 0;
@@ -296,7 +312,7 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
       if (!isIndoor && !isMeadow && cz < yard.min.z - 0.25) {
         out.push({
           piece: dirt,
-          box: { min: v(tile.min.x, top - 0.19, tile.min.z), max: tile.max },
+          box: dirtTileBox(dirt, tile, top),
           rotY: rot,
           kind: 'ground',
           tint: '#c7a983',
@@ -324,7 +340,7 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
       if (isMeadow && !inRoad) {
         out.push({
           piece: dirt,
-          box: { min: v(tile.min.x, top - 0.19, tile.min.z), max: tile.max },
+          box: dirtTileBox(dirt, tile, top),
           rotY: rot,
           kind: 'foliage',
           tint: MEADOW_TONES[Math.floor(hash01(`${key}:t`) * MEADOW_TONES.length)] as string,
@@ -434,12 +450,14 @@ function wallPieces(
     }
   if (h <= 1.2) {
     // Парапет / балюстрада; столбик 0,7 м добирает короткие пролёты (2,5 м = 2 + 0,7 при масштабе 0,93).
+    // На уровне земли утапливаем основание в грунт на 8 см, чтобы вдоль кромки луга не было щели.
+    const parapetMinY = b.min.y <= 0.01 ? b.min.y - 0.08 : b.min.y;
     for (const p of runPieces(run, [4, 2, 0.7])) {
       const post = p.nominal < 1;
       out.push({
         piece:
           p.nominal === 4 ? 'kaykit-dungeon/barrier' : post ? 'kaykit-dungeon/column' : 'kaykit-dungeon/barrier_half',
-        box: runBox(run, p.start, p.len, b.min.y, b.max.y),
+        box: runBox(run, p.start, p.len, parapetMinY, b.max.y),
         rotY,
         kind: 'stone',
         tint: '#f0d6a6',
@@ -635,9 +653,13 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
             : i % 2 === 0
               ? 'kaykit-dungeon/wall_arched'
               : 'kaykit-dungeon/wall';
+        // Утапливаем основание подпорной стены ниже грунта (до подложки) и заводим верх внутрь толщины верхних плит,
+        // чтобы по стыкам уступов (`ridge_n`/`ridge_s`, `gallery`) никогда не проглядывала щель неба или фона.
+        const wallBottom = b.min.y <= 0.01 ? b.min.y - 0.25 : b.min.y - 0.08;
+        const wallTop = top - 0.08;
         out.push({
           piece,
-          box: runBox(run, p.start, p.len, b.min.y, top - 0.15),
+          box: runBox(run, p.start, p.len, wallBottom, wallTop),
           rotY: f.rot,
           kind: 'stone',
           tint: PAL_STONE,

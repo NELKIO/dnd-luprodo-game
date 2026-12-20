@@ -20,18 +20,18 @@ import type { Ability, ContentBundle, ItemDef, Skill } from '@luprodo/rules';
 import { ABILITY_KEYS } from '../content';
 
 const CLASS_PORTRAIT_DEFAULT: Record<string, string> = {
-  fighter: 'kairen-irsan',
-  paladin: 'amy-crimson',
-  wizard: 'siren-infinite',
-  rogue: 'ilvera-tess',
-  cleric: 'tamir-vale',
-  ranger: 'eugene-reincarnated',
-  barbarian: 'horven-dol',
-  bard: 'lissa-magpie',
-  druid: 'sienna-archmage',
-  monk: 'corvin-gast',
-  sorcerer: 'siren-infinite',
-  warlock: 'sienna-archmage',
+  fighter: 'arch-fighter',
+  paladin: 'arch-paladin',
+  wizard: 'arch-wizard',
+  rogue: 'arch-rogue',
+  cleric: 'arch-cleric',
+  ranger: 'arch-ranger',
+  barbarian: 'arch-barbarian',
+  bard: 'arch-bard',
+  druid: 'arch-druid',
+  monk: 'arch-monk',
+  sorcerer: 'arch-sorcerer',
+  warlock: 'arch-warlock',
 };
 
 const PORTRAIT_BY_CLASS_SPECIES: Record<string, Partial<Record<string, string>>> = {

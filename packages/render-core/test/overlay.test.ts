@@ -322,3 +322,73 @@ describe('выразительность OverlayStyle', () => {
     expect(disposed).toBe(0); // текстура принадлежит скину — слой её не освобождает
   });
 });
+
+describe('конусы обзора врагов (visionCones)', () => {
+  it('скрыты (0 draw calls) при пустом списке, строят алый веер + контур на y + 0.045, поддерживают alert и чисто диспозятся', () => {
+    const scene = new THREE.Scene();
+    const layer = createOverlayLayer({ scene, camera: new THREE.PerspectiveCamera() }, MINI, DEFAULT_OVERLAY_STYLE);
+    const fill = layer.group.getObjectByName('overlay.visionCones') as THREE.Mesh;
+    const edge = layer.group.getObjectByName('overlay.visionCones.outline') as THREE.Mesh;
+    expect(fill).toBeInstanceOf(THREE.Mesh);
+    expect(edge).toBeInstanceOf(THREE.Mesh);
+    expect(fill.visible).toBe(false);
+    expect(edge.visible).toBe(false);
+
+    const base: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
+    layer.set({ ...base, visionCones: [] });
+    expect(fill.visible).toBe(false);
+    expect(edge.visible).toBe(false);
+    expect(fill.geometry.drawRange.count).toBe(0);
+    expect(edge.geometry.drawRange.count).toBe(0);
+
+    const fillGeoRef = fill.geometry;
+    const edgeGeoRef = edge.geometry;
+    layer.set({
+      ...base,
+      visionCones: [
+        {
+          entityId: 'bandit1',
+          points: [v(4, 0, 4), v(2, 0, 8), v(4, 0, 9), v(6, 0, 8)],
+        },
+        {
+          entityId: 'corvin',
+          alert: true,
+          points: [v(10, 1.5, 10), v(8, 1.5, 14), v(12, 1.5, 14)],
+        },
+      ],
+    });
+    expect(fill.visible).toBe(true);
+    expect(edge.visible).toBe(true);
+    // Буферы переиспользуются (без пересоздания BufferGeometry).
+    expect(fill.geometry).toBe(fillGeoRef);
+    expect(edge.geometry).toBe(edgeGeoRef);
+    // 2 треугольника (6 индексов) для 4-точечного веера + 1 треугольник (3 индекса) для 3-точечного = 9.
+    expect(fill.geometry.drawRange.count).toBe(9);
+    // 4 + 3 = 7 рёбер периметра × 6 индексов = 42.
+    expect(edge.geometry.drawRange.count).toBe(42);
+
+    const pos = fill.geometry.getAttribute('position') as THREE.BufferAttribute;
+    const alpha = fill.geometry.getAttribute('aAlpha') as THREE.BufferAttribute;
+    const alert = fill.geometry.getAttribute('aAlert') as THREE.BufferAttribute;
+    expect(pos.getY(0)).toBeCloseTo(0.045, 5);
+    expect(alpha.getX(0)).toBeCloseTo(0.18, 5);
+    expect(alert.getX(0)).toBe(0);
+    expect(pos.getY(4)).toBeCloseTo(1.545, 5);
+    expect(alpha.getX(4)).toBeCloseTo(0.3, 5);
+    expect(alert.getX(4)).toBe(1);
+
+    const fillMat = fill.material as THREE.ShaderMaterial;
+    expect(fillMat.polygonOffset).toBe(true);
+    expect(fillMat.depthWrite).toBe(false);
+    layer.update(0.1);
+    expect(fillMat.uniforms.uTime?.value).toBeCloseTo(0.1, 5);
+
+    // Очистка снова прячет оба меша (0 draw calls).
+    layer.set({ ...base });
+    expect(fill.visible).toBe(false);
+    expect(edge.visible).toBe(false);
+
+    layer.dispose();
+    expect(scene.children.length).toBe(0);
+  });
+});

@@ -48,6 +48,11 @@ class Glyph {
   }
 }
 
+const WAVE_FLASH = new THREE.Color('#fff3b0');
+const SHIELD_CYAN = new THREE.Color('#62efff');
+const FIREBALL_CORE_END = new THREE.Color('#ffb321');
+const FIREBALL_OUTER_END = new THREE.Color('#c31a06');
+
 type Flash = THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
 type Animate = (mesh: Flash, t: number, ease: number) => void;
 interface Layer {
@@ -55,12 +60,52 @@ interface Layer {
   age: number;
   duration: number;
   billboard: boolean;
+  sharedGeometry: boolean;
   animate: Animate;
 }
 
 export class AnimeCombat {
   readonly vfxGroup = new THREE.Group();
   private active = new Set<Layer>();
+  private sharedSphereGeo: THREE.BufferGeometry | null = null;
+  private sharedWaveGeo: THREE.BufferGeometry | null = null;
+
+  /** Общая геометрия сферы (`IcosahedronGeometry(1, 1)`) — освобождается только в `dispose()`. */
+  private sphereGeometry(): THREE.BufferGeometry {
+    if (!this.sharedSphereGeo) this.sharedSphereGeo = new THREE.IcosahedronGeometry(1, 1);
+    return this.sharedSphereGeo;
+  }
+
+  /** Общая геометрия ударного кольца (`RingGeometry`) — освобождается только в `dispose()`. */
+  private waveGeometry(): THREE.BufferGeometry {
+    if (!this.sharedWaveGeo) this.sharedWaveGeo = new THREE.RingGeometry(0.91, 1, 36);
+    return this.sharedWaveGeo;
+  }
+
+  /** Прогреть общие геометрии и базовую WebGL-программу до первого взрыва (убирает микрофриз первого каста). */
+  warmup(renderer?: THREE.WebGLRenderer, camera?: THREE.Camera) {
+    const sphere = this.sphereGeometry();
+    this.waveGeometry();
+    if (!renderer || !camera || typeof renderer.compile !== 'function') return;
+    const tmpScene = new THREE.Scene();
+    const mat = new THREE.MeshBasicMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      side: THREE.FrontSide,
+      forceSinglePass: true,
+      toneMapped: false,
+      fog: false,
+    });
+    const probe = new THREE.Mesh(sphere, mat);
+    tmpScene.add(probe);
+    try {
+      renderer.compile(tmpScene, camera);
+    } finally {
+      tmpScene.remove(probe);
+      mat.dispose();
+    }
+  }
 
   private add(
     at: THREE.Vector3,
@@ -68,6 +113,7 @@ export class AnimeCombat {
     duration: number,
     animate: Animate,
     billboard = false,
+    sharedGeometry = false,
   ) {
     const material = new THREE.MeshBasicMaterial({
       vertexColors: geometry.hasAttribute('color'),
@@ -77,6 +123,7 @@ export class AnimeCombat {
       side: THREE.DoubleSide,
       forceSinglePass: true,
       toneMapped: false,
+      fog: false,
     });
     const mesh = new THREE.Mesh(geometry, material);
     mesh.position.copy(at);
@@ -84,7 +131,7 @@ export class AnimeCombat {
     if (!billboard) mesh.rotation.x = -Math.PI / 2;
     animate(mesh, 0, 0);
     this.vfxGroup.add(mesh);
-    this.active.add({ mesh, duration, age: 0, animate, billboard });
+    this.active.add({ mesh, duration, age: 0, animate, billboard, sharedGeometry });
     return material;
   }
 
@@ -109,12 +156,16 @@ export class AnimeCombat {
   private remove(layer: Layer) {
     this.active.delete(layer);
     layer.mesh.removeFromParent();
-    layer.mesh.geometry.dispose();
+    if (!layer.sharedGeometry) layer.mesh.geometry.dispose();
     layer.mesh.material.dispose();
   }
 
   dispose() {
     for (const layer of this.active) this.remove(layer);
+    this.sharedSphereGeo?.dispose();
+    this.sharedSphereGeo = null;
+    this.sharedWaveGeo?.dispose();
+    this.sharedWaveGeo = null;
   }
 
   slash(at: THREE.Vector3, type: string) {
@@ -152,39 +203,52 @@ export class AnimeCombat {
   }
 
   wave(at: THREE.Vector3, color = '#ff6824', radius = 2.6, duration = 0.35, billboard = false) {
-    const glyph = new Glyph();
-    glyph.strip(48, color, '#fff3a0', () => [0.93, 1]);
+    const endColor = new THREE.Color(color);
     this.add(
       at,
-      glyph.geometry(),
+      this.waveGeometry(),
       duration,
       (m, t, e) => {
         m.scale.setScalar(0.18 + radius * e);
+        m.material.color.copy(WAVE_FLASH).lerp(endColor, Math.min(1, t * 2.2));
         m.material.opacity = 1 - t;
         if (!billboard) m.position.y = at.y + 0.06;
       },
       billboard,
+      true,
     );
   }
 
   shield(at: THREE.Vector3, height = 1.7) {
-    const shell = new THREE.IcosahedronGeometry(1, 1);
-    const rim = shell.clone();
+    const sphere = this.sphereGeometry();
     const expand: Animate = (m, _, e) => {
       m.rotation.set(0, e * 0.45, 0);
       m.scale.setScalar(height * (0.39 + 0.28 * e));
     };
-    this.add(at, shell, 0.45, (m, t, e) => {
-      expand(m, t, e);
-      m.material.color.set('#288aff');
-      m.material.opacity = 0.15 * (1 - t * t);
-    });
-    const cyan = new THREE.Color('#62efff');
-    this.add(at, rim, 0.45, (m, t, e) => {
-      expand(m, t, e);
-      m.material.color.set('#ffe478').lerp(cyan, e);
-      m.material.opacity = 0.85 * (1 - t * t);
-    }).wireframe = true;
+    this.add(
+      at,
+      sphere,
+      0.45,
+      (m, t, e) => {
+        expand(m, t, e);
+        m.material.color.set('#288aff');
+        m.material.opacity = 0.15 * (1 - t * t);
+      },
+      false,
+      true,
+    );
+    this.add(
+      at,
+      sphere,
+      0.45,
+      (m, t, e) => {
+        expand(m, t, e);
+        m.material.color.set('#ffe478').lerp(SHIELD_CYAN, e);
+        m.material.opacity = 0.85 * (1 - t * t);
+      },
+      false,
+      true,
+    ).wireframe = true;
   }
 
   cast(feet: THREE.Vector3, element = 'radiant') {
@@ -204,18 +268,25 @@ export class AnimeCombat {
   }
 
   fireball(at: THREE.Vector3, radius: number) {
-    this.wave(at, '#ff4714', radius, 0.62);
+    this.wave(at, '#ff4714', radius, 0.58);
+    const sphere = this.sphereGeometry();
     // An opaque-hot seed collapses before the red outer shell dissipates.
     for (const core of [false, true]) {
-      const sphere = new THREE.IcosahedronGeometry(1, core ? 2 : 1);
-      const end = new THREE.Color(core ? '#ffb321' : '#c31a06');
-      const mat = this.add(at, sphere, core ? 0.34 : 0.68, (m, t, e) => {
-        m.rotation.set(0, e, 0);
-        m.position.y = at.y + 0.25 + 0.65 * t;
-        m.scale.setScalar(radius * (0.07 + 0.93 * e) * (core ? 0.58 : 1));
-        m.material.color.set(core ? '#ffffed' : '#ff790b').lerp(end, t);
-        m.material.opacity = (core ? 1 : 0.68) * (1 - t * t);
-      });
+      const end = core ? FIREBALL_CORE_END : FIREBALL_OUTER_END;
+      const mat = this.add(
+        at,
+        sphere,
+        core ? 0.34 : 0.64,
+        (m, t, e) => {
+          m.rotation.set(0, e, 0);
+          m.position.y = at.y + 0.25 + 0.65 * t;
+          m.scale.setScalar(radius * (0.08 + 0.92 * e) * (core ? 0.58 : 1));
+          m.material.color.set(core ? '#ffffed' : '#ff790b').lerp(end, t);
+          m.material.opacity = (core ? 1 : 0.68) * (1 - t * t);
+        },
+        false,
+        true,
+      );
       mat.side = THREE.FrontSide;
       if (!core) mat.blending = THREE.NormalBlending;
     }
@@ -265,14 +336,21 @@ export class AnimeCombat {
   shatter(at: THREE.Vector3, radius: number) {
     for (let i = 0; i < 3; i++)
       this.wave(at.clone().setY(at.y + 0.12 * i), '#70ceff', radius - i * 0.24, 0.4 + i * 0.18);
-    const facets = new THREE.IcosahedronGeometry(1, 1);
+    const facets = this.sphereGeometry();
     for (const wire of [false, true]) {
-      const mat = this.add(at, wire ? facets.clone() : facets, 0.55, (m, t, e) => {
-        m.rotation.set(0, t * 0.6, 0);
-        m.scale.setScalar(radius * (0.1 + 0.9 * e));
-        m.material.color.set(wire ? '#bcffff' : '#886cff');
-        m.material.opacity = (wire ? 0.9 : 0.24) * (1 - t * t);
-      });
+      const mat = this.add(
+        at,
+        facets,
+        0.55,
+        (m, t, e) => {
+          m.rotation.set(0, t * 0.6, 0);
+          m.scale.setScalar(radius * (0.1 + 0.9 * e));
+          m.material.color.set(wire ? '#bcffff' : '#886cff');
+          m.material.opacity = (wire ? 0.9 : 0.24) * (1 - t * t);
+        },
+        false,
+        true,
+      );
       mat.wireframe = wire;
     }
     this.shards(at, radius, '#98eaff');
@@ -478,24 +556,37 @@ export class AnimeCombat {
   /** Голод Хадара (Hunger of Hadar): мрачная сфера пустоты с фиолетово-ледяной решёткой бездны. */
   hungerOfHadar(at: THREE.Vector3, radius = 3.2) {
     this.wave(at, '#7c38e8', radius * 0.95, 0.75);
-    const dome = new THREE.IcosahedronGeometry(1, 2);
-    const voidMat = this.add(at, dome, 0.82, (m, t, e) => {
-      m.rotation.set(0, t * 0.5, 0);
-      m.position.y = at.y + 0.25;
-      m.scale.setScalar(radius * (0.18 + 0.76 * e));
-      m.material.color.set('#140826');
-      m.material.opacity = 0.72 * (1 - t * t);
-    });
+    const sphere = this.sphereGeometry();
+    const voidMat = this.add(
+      at,
+      sphere,
+      0.82,
+      (m, t, e) => {
+        m.rotation.set(0, t * 0.5, 0);
+        m.position.y = at.y + 0.25;
+        m.scale.setScalar(radius * (0.18 + 0.76 * e));
+        m.material.color.set('#140826');
+        m.material.opacity = 0.72 * (1 - t * t);
+      },
+      false,
+      true,
+    );
     voidMat.blending = THREE.NormalBlending;
     voidMat.side = THREE.FrontSide;
-    const cage = new THREE.IcosahedronGeometry(1, 1);
-    const wireMat = this.add(at, cage, 0.85, (m, t, e) => {
-      m.rotation.set(t * 0.4, -t * 0.9, 0);
-      m.position.y = at.y + 0.3;
-      m.scale.setScalar(radius * (0.24 + 0.82 * e));
-      m.material.color.set('#9c52ff');
-      m.material.opacity = 0.78 * (1 - t * t);
-    });
+    const wireMat = this.add(
+      at,
+      sphere,
+      0.85,
+      (m, t, e) => {
+        m.rotation.set(t * 0.4, -t * 0.9, 0);
+        m.position.y = at.y + 0.3;
+        m.scale.setScalar(radius * (0.24 + 0.82 * e));
+        m.material.color.set('#9c52ff');
+        m.material.opacity = 0.78 * (1 - t * t);
+      },
+      false,
+      true,
+    );
     wireMat.wireframe = true;
   }
 

@@ -142,6 +142,7 @@ describe('боевые арены и расширенный бестиарий',
       'provincialRoad',
       'throneHall',
       'astralBridge',
+      'caravanAmbush',
     ]);
     for (const arena of BATTLE_ARENAS) {
       const map = bundle.maps[arena.id];

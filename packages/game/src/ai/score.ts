@@ -17,6 +17,7 @@ import type {
 import {
   actionsAllowed,
   activeStatusIds,
+  canSeeThroughHidden,
   creatureDistance,
   effectiveAction,
   findPath,
@@ -612,14 +613,16 @@ export function scoreCandidates(
   const view = mapView(map, state);
   const ctx: Context = { content, map: view };
   const allCreatures = Object.values(state.entities).filter((c) => !c.fled && c.life.state !== 'dead');
-  const hostiles = allCreatures
-    .filter((c) => c.life.state === 'alive' && relationOf(actor, c) === 'enemy')
-    .sort((a, b) => {
-      const diff = targetPriorityValue(state, actor, b, content) - targetPriorityValue(state, actor, a, content);
-      return Math.abs(diff) > 1e-9 ? diff : cmpStr(a.id, b.id);
-    });
+  const allHostiles = allCreatures.filter((c) => c.life.state === 'alive' && relationOf(actor, c) === 'enemy');
+  const isVisibleHostile = (c: Creature): boolean =>
+    !activeStatusIds(c, content).has('hidden') || canSeeThroughHidden(state, content, actor, c);
+  const hostiles = allHostiles.filter(isVisibleHostile).sort((a, b) => {
+    const diff = targetPriorityValue(state, actor, b, content) - targetPriorityValue(state, actor, a, content);
+    return Math.abs(diff) > 1e-9 ? diff : cmpStr(a.id, b.id);
+  });
+  const hasHiddenHostiles = allHostiles.length > hostiles.length;
 
-  if (hostiles.length === 0) return [];
+  if (allHostiles.length === 0) return [];
 
   const allies = allCreatures.filter((c) => c.id === actor.id || relationOf(actor, c) === 'ally');
   const otherAllies = allies.filter((c) => c.id !== actor.id && c.life.state === 'alive');
@@ -761,6 +764,61 @@ export function scoreCandidates(
         }
       }
     }
+  }
+
+  // 2. Если все противники скрыты — ищем (`search`) или патрулируем/поворачиваемся (без читерства по их координатам и без зацикливания).
+  if (hostiles.length === 0 && hasHiddenHostiles) {
+    const searchAct = actions.find((u) => u.def.id === 'search');
+    if (searchAct && validateAction(state, actorId, searchAct.def.id, {}, searchAct.opts, content, view).ok) {
+      candidates.push({
+        cmd: makeActionCmd(actorId, searchAct, {}),
+        score: 24,
+        tag: 'search:hidden',
+      });
+    }
+    if (!turn.moved && movementLeft >= 2.0) {
+      const stepDist = Math.min(movementLeft - 0.5, 4.5);
+      let bestPatrol: { dest: Vec3; score: number } | null = null;
+      const fx = Math.sin(actor.facing);
+      const fz = Math.cos(actor.facing);
+      for (const r of [stepDist, Math.min(stepDist, 2.5)]) {
+        if (r < 1.5) continue;
+        for (const pt of ring(actor.pos, r)) {
+          const destCand = { x: pt.x, y: groundHeightAt(view, pt.x, pt.z), z: pt.z };
+          const plan = planPath(state, actorId, destCand, ctx);
+          if (!plan || plan.cost > movementLeft + EPS) continue;
+          const dest = plan.points.at(-1);
+          if (!dest || flatDistance(actor.pos, dest) < 1.2) continue;
+          const dx = dest.x - actor.pos.x;
+          const dz = dest.z - actor.pos.z;
+          const len = Math.hypot(dx, dz) || 1;
+          // Предпочитаем повернуть обзор в сторону (осмотр флангов/тыла), а не упираться в стену.
+          const align = (dx * fx + dz * fz) / len;
+          const turnBonus = 1 - Math.abs(align);
+          const sc = 18 + turnBonus * 2 - plan.cost * 0.1;
+          if (!bestPatrol || sc > bestPatrol.score) bestPatrol = { dest, score: sc };
+        }
+        if (bestPatrol) break;
+      }
+      if (bestPatrol) {
+        candidates.push({
+          cmd: { t: 'moveTo', actor: actorId, dest: bestPatrol.dest },
+          score: bestPatrol.score,
+          tag: 'patrol:hidden',
+        });
+      }
+    }
+    if (candidates.length === 0) {
+      const dodge = actions.find((u) => u.role === 'dodge');
+      if (dodge && validateAction(state, actorId, dodge.def.id, {}, dodge.opts, content, view).ok) {
+        candidates.push({ cmd: makeActionCmd(actorId, dodge, {}), score: 4, tag: 'dodge' });
+      }
+    }
+    candidates.sort((a, b) => {
+      if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
+      return cmpStr(JSON.stringify(a.cmd), JSON.stringify(b.cmd));
+    });
+    return candidates;
   }
 
   // 2. Атакующие действия (включая AoE и бочки) из текущей позиции.

@@ -8,6 +8,7 @@
  * ```
  */
 
+export { caravanAmbush } from '../packs/campaign-stage0/caravanChapter';
 export { academyHall } from '../packs/campaign-stage0/maps/academyHall';
 export { astralBridge } from '../packs/campaign-stage0/maps/astralBridge';
 export { provincialRoad } from '../packs/campaign-stage0/maps/provincialRoad';

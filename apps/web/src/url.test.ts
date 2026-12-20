@@ -56,6 +56,8 @@ describe('url', () => {
     '?skin=4&preset=sakura',
     '?skin=s4&cp=dialogue&preset=twilight&seed=7&lang=en&ui=0&dev=1',
     '?skin=s4-pixel-3d&cp=combat&preset=sakura&seed=academy-1024&lang=ru&sim=1',
+    '?skin=s4-pixel-3d&cp=start&preset=twilight&scenario=stage0-caravan&lang=ru',
+    '?scenario=stage0-caravan',
     '?lang=ru&credits=1',
     '?page=creator&lang=ru',
     '?page=creator&lang=en',

@@ -96,7 +96,7 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'kairen-irsan': cadet('Knight', 0.8, 0.38, {
     bodyType: 'athletic',
     hairStyle: 'short',
-    hairColor: '#e8c474',
+    hairColor: '#f2c850',
     outfitStyle: 'light',
     outfitPrimary: '#1e283b',
     outfitSecondary: '#6b232a',
@@ -136,7 +136,7 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'siren-infinite': cadet('Mage', 0.79, 0.35, {
     bodyType: 'slim',
     hairStyle: 'spiky',
-    hairColor: '#be6a34',
+    hairColor: '#ecba40',
     outfitStyle: 'robe',
     outfitPrimary: '#24232a',
     outfitSecondary: '#1a1920',

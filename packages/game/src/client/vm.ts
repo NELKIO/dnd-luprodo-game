@@ -37,6 +37,7 @@ import {
   queries,
   reactionsOf,
   SKILL_ABILITY,
+  sharedTurnGroup,
   standUpCost,
   targetCount,
   toMeters,
@@ -290,6 +291,35 @@ export function createViewModels(deps: VmDeps): ViewModels {
   const statusVisible = (statusId: string, where: 'portrait' | 'log' | 'overhead'): boolean =>
     content.statuses[statusId]?.visibility?.[where] !== false;
 
+  const turnGroupMeta = (s: GameState) => {
+    const cs = s.combat;
+    if (!cs || s.mode !== 'combat') {
+      return {
+        groupSet: new Set<EntityId>(),
+        doneSet: new Set<EntityId>(),
+        inMultiGroup: false,
+        canLocalSwitch: false,
+        blockMinIndex: -1,
+      };
+    }
+    const group = sharedTurnGroup(s);
+    const groupSet = new Set<EntityId>(group);
+    const doneSet = new Set<EntityId>(cs.groupDone ?? []);
+    const blockIds = new Set<EntityId>([...group, ...doneSet, cs.turn.actorId]);
+    const inMultiGroup = group.length >= 2 || (group.length >= 1 && doneSet.size > 0 && blockIds.size >= 2);
+    const active = s.entities[cs.turn.actorId];
+    const canLocalSwitch =
+      !s.pendingReaction && (deps.localPlayerId === undefined || controllable(active, deps.localPlayerId));
+    let blockMinIndex = cs.index;
+    for (let i = 0; i < cs.order.length; i++) {
+      const id = cs.order[i]?.entityId;
+      if (id && (groupSet.has(id) || doneSet.has(id))) {
+        blockMinIndex = Math.min(blockMinIndex, i);
+      }
+    }
+    return { groupSet, doneSet, inMultiGroup, canLocalSwitch, blockMinIndex };
+  };
+
   const portrait = (id: EntityId): PortraitVM | null => {
     const s = S();
     const c = s.entities[id];
@@ -298,6 +328,17 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const up = c.faction === 'party' ? levelUpTo(s, c) : undefined;
     const shown = shownHp(c);
     const cr = content.creatures[c.templateId]?.cr;
+    const tg = turnGroupMeta(s);
+    const isTurn =
+      s.combat?.turn.actorId === id && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
+    const inTurnGroup = tg.inMultiGroup && (tg.groupSet.has(id) || tg.doneSet.has(id));
+    const turnDone = tg.doneSet.has(id);
+    const canSwitchTurn =
+      inTurnGroup &&
+      !turnDone &&
+      s.combat?.turn.actorId !== id &&
+      tg.canLocalSwitch &&
+      (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
     return {
       id,
       name: toUi(c.name),
@@ -327,8 +368,10 @@ export function createViewModels(deps: VmDeps): ViewModels {
       selected: sel.includes(id),
       leader: s.party.leader === id,
       group: s.party.groups.findIndex((g) => g.includes(id)),
-      isTurn:
-        s.combat?.turn.actorId === id && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId)),
+      isTurn,
+      ...(inTurnGroup ? { inTurnGroup: true } : {}),
+      ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
+      ...(turnDone ? { turnDone: true } : {}),
       ...(up ? { levelUp: { level: up } } : {}),
     };
   };
@@ -625,12 +668,23 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const cs = s.combat;
     if (!cs) return { inCombat: false, round: 0, currentIndex: -1, entries: [] };
     const inp = deps.input();
+    const tg = turnGroupMeta(s);
     let prevParty = false;
     const entries = cs.order.map((o, i) => {
       const c = s.entities[o.entityId];
       const faction = c?.faction ?? 'hostile';
       const linked = faction === 'party' && prevParty;
       prevParty = faction === 'party';
+      const inTurnGroup = tg.inMultiGroup && (tg.groupSet.has(o.entityId) || tg.doneSet.has(o.entityId));
+      const turnDone = tg.doneSet.has(o.entityId);
+      const canSwitchTurn =
+        inTurnGroup &&
+        !turnDone &&
+        cs.turn.actorId !== o.entityId &&
+        tg.canLocalSwitch &&
+        (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
+      const inCurrentBlock = tg.groupSet.has(o.entityId) || turnDone;
+      const acted = inCurrentBlock ? turnDone : i < tg.blockMinIndex;
       return {
         entityId: o.entityId,
         name: nameOf(s, o.entityId),
@@ -638,7 +692,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         faction,
         initiative: o.initiative,
         current: i === cs.index,
-        acted: i < cs.index,
+        acted,
         life: c?.life.state ?? 'dead',
         linkedWithPrev: linked,
         ...(c
@@ -648,6 +702,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
             }
           : {}),
         inspected: inp?.inspected === o.entityId,
+        ...(inTurnGroup ? { inTurnGroup: true } : {}),
+        ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
+        ...(turnDone ? { turnDone: true } : {}),
       };
     });
     return { inCombat: s.mode === 'combat', round: cs.round, currentIndex: cs.index, entries };

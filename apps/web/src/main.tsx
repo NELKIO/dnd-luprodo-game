@@ -176,10 +176,19 @@ function App() {
         credits={route.credits}
         onLang={(lang) => go({ ...route, lang }, true)}
         onCredits={(credits) => go({ ...route, credits })}
-        onPlay={(preset, cp) => {
+        onPlay={(preset, cp, scenario) => {
           setInitialSave(undefined);
           setBattleConfig(undefined);
-          go({ page: 'game', skin: DEFAULT_SKIN, preset, cp, lang: route.lang, ui: true, dev: false });
+          go({
+            page: 'game',
+            skin: DEFAULT_SKIN,
+            preset,
+            cp,
+            ...(scenario ? { scenario } : {}),
+            lang: route.lang,
+            ui: true,
+            dev: false,
+          });
         }}
         onContinue={onContinue}
         onSimulator={toBattle}

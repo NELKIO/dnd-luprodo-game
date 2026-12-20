@@ -15,6 +15,16 @@ import { deepEqual } from '../store';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 
+type SharedTurnFields = {
+  inTurnGroup?: boolean;
+  canSwitchTurn?: boolean;
+  turnDone?: boolean;
+};
+
+type TurnGroupInput = {
+  selectEntity?: (id: string) => void;
+};
+
 export function InitiativeBar(_: SlotProps) {
   const t = useT();
   const data = useSessionValue((vm, s) => ({
@@ -48,6 +58,10 @@ const InitEntry = memo(
     const { session } = useUi();
     const t = useT();
     const e = props.e;
+    const tg = e as InitiativeEntryVM & SharedTurnFields;
+    const inTurnGroup = tg.inTurnGroup === true;
+    const canSwitchTurn = tg.canSwitchTurn === true;
+    const turnDone = tg.turnDone === true;
     const tip = useTip({ kind: 'entity', id: e.entityId });
     const party = e.faction === 'party';
     const cls = [
@@ -55,6 +69,9 @@ const InitEntry = memo(
       `is-${e.faction}`,
       e.current ? 'is-current' : '',
       e.acted ? 'is-acted' : '',
+      inTurnGroup ? 'is-turn-group' : '',
+      canSwitchTurn ? 'is-turn-switchable' : '',
+      turnDone ? 'is-turn-done' : '',
       e.life !== 'alive' ? `is-${e.life}` : '',
       e.linkedWithPrev ? 'is-linked' : '',
       props.inspected ? 'is-inspected' : '',
@@ -64,6 +81,8 @@ const InitEntry = memo(
       .filter(Boolean)
       .join(' ');
     const name = t(e.name);
+    const frameTitle =
+      canSwitchTurn && !e.current ? t('ui.initiative.switchTurn') : t('ui.hud.focusTarget', { who: name });
     const hpPct = e.hp && e.hp.max > 0 ? Math.max(0, Math.min(100, (e.hp.shown / e.hp.max) * 100)) : 0;
     const pickOf = () => {
       const pos = session.live.get(e.entityId)?.pos ?? session.getState().entities[e.entityId]?.pos;
@@ -84,7 +103,7 @@ const InitEntry = memo(
           aria-label={name}
           aria-current={e.current ? 'true' : undefined}
           aria-pressed={props.inspected || undefined}
-          title={t('ui.hud.focusTarget', { who: name })}
+          title={frameTitle}
           {...tip}
           onPointerEnter={(ev) => {
             tip.onPointerEnter?.(ev);
@@ -101,7 +120,11 @@ const InitEntry = memo(
               return;
             }
             session.input.focus?.(e.entityId);
-            if (party) session.input.select([e.entityId]);
+            if (party) {
+              const selectEntity = (session.input as TurnGroupInput).selectEntity;
+              if (canSwitchTurn && selectEntity) selectEntity(e.entityId);
+              else session.input.select([e.entityId]);
+            }
           }}
         >
           <PortraitImg portrait={e.portrait} name={name} />

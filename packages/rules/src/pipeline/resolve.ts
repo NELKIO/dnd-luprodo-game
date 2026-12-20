@@ -30,6 +30,7 @@ import { speedOf, standUpCost } from '../queries/speed';
 import { rollDie } from '../rng/dice';
 import { hasLineOfSight } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
+import { detAtan2, facingBetween } from '../spatial/vision';
 import { endConcentration, startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
@@ -79,6 +80,7 @@ import {
   type UseActionCommand,
   type WindowContext,
 } from './session';
+import { checkStealthRevealByObserver } from './stealth';
 import { creaturesInArea, pointInArea, type ResolvedArea, resolveArea } from './targets';
 import { fireTriggers } from './triggers';
 import { adjustRoll, openWindowIn } from './windows';
@@ -419,6 +421,25 @@ export function resolveActionIn(
   }
 
   const targets = resolveTargets(draft, session, actor, def, cmd);
+  // Поворачиваем действующего лицом к выбранной цели / точке / направлению (если не self).
+  if (def.targeting.type !== 'self') {
+    const aimPoint =
+      (first !== undefined && first !== actor.id ? draft.entities[first]?.pos : undefined) ??
+      cmd.targets.point ??
+      targets.area?.origin;
+    let newFacing = aimPoint ? facingBetween(actor.pos, aimPoint) : undefined;
+    if (
+      newFacing === undefined &&
+      cmd.targets.direction &&
+      cmd.targets.direction.x * cmd.targets.direction.x + cmd.targets.direction.z * cmd.targets.direction.z > 1e-12
+    ) {
+      newFacing = detAtan2(cmd.targets.direction.x, cmd.targets.direction.z);
+    }
+    if (newFacing !== undefined) {
+      actor.facing = newFacing;
+      checkStealthRevealByObserver(draft, actor.id, content, session.map, out);
+    }
+  }
   const roles = { self: actor.id, caster: actor.id };
   const unarmedAbility: Ability =
     hasMartialArts(draft, actor, content) &&
@@ -784,7 +805,16 @@ export function resumeAfterReaction(
 // ─── Границы хода и раунда (A5) ─────────────────────────────────────────────
 
 function turnStartIn(draft: GameState, session: Session, who: EntityId, out: GameEvent[]): void {
-  resetUsage(draft, ['turn']);
+  const paused = draft.combat?.groupTurns ? new Set(Object.keys(draft.combat.groupTurns)) : undefined;
+  if (paused && paused.size > 0) {
+    resetUsage(
+      draft,
+      ['turn'],
+      Object.keys(draft.entities).filter((id) => !paused.has(id)),
+    );
+  } else {
+    resetUsage(draft, ['turn']);
+  }
   const c = draft.entities[who];
   if (!c) return;
   if (c.concentration?.expiresAtRound !== undefined && (draft.combat?.round ?? 0) >= c.concentration.expiresAtRound)

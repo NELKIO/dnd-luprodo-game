@@ -46,6 +46,7 @@ export function ReactionPrompt(_: SlotProps) {
   if (!vm) return null;
   const option = selection?.promptId === vm.promptId ? selection.option : undefined;
   const chosen = vm.options.find((o) => o.id === option) ?? vm.options[0];
+  const effect = chosen?.effect ?? vm.effect;
   const changes = chosen
     ? [...vm.changes.filter((c) => 'key' in c && c.key === 'ui.reaction.change.ac'), ...chosen.changes]
     : vm.changes;
@@ -68,18 +69,16 @@ export function ReactionPrompt(_: SlotProps) {
           </div>
         </header>
         {vm.trigger ? <p className="lp-reaction__trigger">{t(vm.trigger)}</p> : null}
-        {vm.effect ? (
+        {effect ? (
           <div
             className="lp-reaction__effect"
             data-reaction-effect=""
             style={
-              vm.effect.damageType
-                ? ({ '--kw-color': `var(--dmg-${vm.effect.damageType})` } as CSSProperties)
-                : undefined
+              effect.damageType ? ({ '--kw-color': `var(--dmg-${effect.damageType})` } as CSSProperties) : undefined
             }
           >
-            <Glyph name={vm.effect.damageType === 'fire' ? 'flame' : 'sword'} />
-            <span>{t(vm.effect.text)}</span>
+            <Glyph name={effect.damageType === 'fire' ? 'flame' : 'sword'} />
+            <span>{t(effect.text)}</span>
           </div>
         ) : null}
         <div className="lp-reaction__changes">

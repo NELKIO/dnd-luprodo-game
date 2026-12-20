@@ -60,6 +60,15 @@ export {
   surfaceGeometryFromArrays,
 } from './overlay/surface';
 export {
+  createVisionConesOverlay,
+  type OverlayStateWithVision,
+  VISION_CONE_COLORS,
+  VISION_CONE_EDGE_LIFT,
+  VISION_CONE_LIFT,
+  type VisionConeInput,
+  type VisionConesOverlay,
+} from './overlay/visionCones';
+export {
   groundPoint,
   type HeightfieldHit,
   type PickOptions,

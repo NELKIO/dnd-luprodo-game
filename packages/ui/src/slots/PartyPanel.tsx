@@ -16,6 +16,16 @@ import { deepEqual } from '../store';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 
+type SharedTurnFields = {
+  inTurnGroup?: boolean;
+  canSwitchTurn?: boolean;
+  turnDone?: boolean;
+};
+
+type TurnGroupInput = {
+  selectEntity?: (id: string) => void;
+};
+
 function formatCr(cr: number): string {
   if (cr === 0.125) return '1/8';
   if (cr === 0.25) return '1/4';
@@ -50,6 +60,10 @@ const PartyMember = memo(
     const { session, send } = useUi();
     const t = useT();
     const m = props.m;
+    const tg = m as PortraitVM & SharedTurnFields;
+    const inTurnGroup = tg.inTurnGroup === true;
+    const canSwitchTurn = tg.canSwitchTurn === true;
+    const turnDone = tg.turnDone === true;
     const tip = useTip({ kind: 'entity', id: m.id });
     const concTip = useTip(m.concentration?.tooltip);
     const name = t(m.name);
@@ -70,6 +84,9 @@ const PartyMember = memo(
       'lp-member',
       m.selected ? 'is-selected' : '',
       m.isTurn ? 'is-turn' : '',
+      inTurnGroup ? 'is-turn-group' : '',
+      canSwitchTurn ? 'is-turn-switchable' : '',
+      turnDone ? 'is-turn-done' : '',
       m.bloodied ? 'is-bloodied' : '',
       props.targeting ? 'is-targetable' : '',
       `is-${m.life}`,
@@ -95,6 +112,7 @@ const PartyMember = memo(
           data-lp-portrait-target="1"
           aria-pressed={m.selected}
           aria-label={name}
+          title={canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : undefined}
           {...tip}
           onPointerEnter={(e) => {
             tip.onPointerEnter?.(e);
@@ -111,7 +129,12 @@ const PartyMember = memo(
               return;
             }
             const additive = e.shiftKey || e.ctrlKey || e.metaKey;
-            session.input.select([m.id], { additive });
+            const selectEntity = (session.input as TurnGroupInput).selectEntity;
+            if (!additive && selectEntity) {
+              selectEntity(m.id);
+            } else {
+              session.input.select([m.id], { additive });
+            }
             if (!additive && m.selected) session.input.focus?.(m.id);
           }}
           onDoubleClick={() => {
@@ -119,7 +142,11 @@ const PartyMember = memo(
           }}
         >
           <PortraitImg portrait={m.portrait} name={name} />
-          {m.isTurn ? <TurnBadge className="lp-member__turn" title={t('ui.hud.yourTurn')} /> : null}
+          {m.isTurn ? (
+            <TurnBadge className="lp-member__turn" title={t('ui.hud.yourTurn')} />
+          ) : canSwitchTurn ? (
+            <span className="lp-member__turnready" title={t('ui.initiative.switchTurn')} aria-hidden="true" />
+          ) : null}
           {m.life !== 'alive' ? (
             <span className="lp-member__life">
               <Glyph name={m.life === 'dead' ? 'skull' : 'downed'} />

@@ -39,6 +39,7 @@ import { averageDice } from '../rng/dice';
 import { attackInfoOf, d20Test } from '../rolls/d20';
 import { creatureDistance, distanceToPoint } from '../spatial/footprint';
 import { HIGH_GROUND_MIN_DELTA, heightDelta } from '../spatial/height';
+import { facingBetween } from '../spatial/vision';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../types/content';
 import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
@@ -50,6 +51,7 @@ import { addUsage, featuresOf, ownActions, usageOf } from './economy';
 import { applyMastery } from './mastery';
 import { runEffects } from './run';
 import { cloneState, type Session, type WindowContext } from './session';
+import { checkStealthRevealByObserver } from './stealth';
 import { coverAgainst, coverBonus, EPS, hostileAdjacent, lineOfSightFn, mapProp, reachOf } from './targets';
 import { fireTriggers } from './triggers';
 import { afterRollWindow, openWindowIn } from './windows';
@@ -264,6 +266,11 @@ function attackOnce(
   if (t && a.statuses.some((s) => s.statusId === 'charmed' && s.sourceId === t.id)) return undefined;
   const info = attackInfoOf(req.kind);
   const targetPos = t ? t.pos : (prop as NonNullable<typeof prop>).pos;
+  const lookAt = facingBetween(a.pos, targetPos);
+  if (lookAt !== undefined) {
+    a.facing = lookAt;
+    checkStealthRevealByObserver(draft, a.id, content, session.map, out);
+  }
   const dist = t ? creatureDistance(a, t) : distanceToPoint(a, targetPos);
   const mods: RollMod[] = [];
   if (draft.houseRules.highGroundAdvantage && req.kind === 'rangedWeapon') {

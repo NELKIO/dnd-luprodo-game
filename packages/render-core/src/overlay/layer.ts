@@ -13,6 +13,7 @@ import { createMarkersOverlay, type MarkerInput } from './markers';
 import { createPathOverlay } from './path';
 import { createRingsOverlay } from './rings';
 import { buildSurfaceArrays, surfaceGeometryFromArrays } from './surface';
+import { createVisionConesOverlay, type OverlayStateWithVision } from './visionCones';
 
 const EMPTY: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
 const COVER_KIND = { half: 'coverHalf', threeQuarters: 'coverThreeQuarters', full: 'coverFull' } as const;
@@ -27,6 +28,7 @@ export function createOverlayLayer(
   group.name = 'overlay';
   const arrays = buildSurfaceArrays(map);
   const surface = surfaceGeometryFromArrays(arrays);
+  const visionCones = createVisionConesOverlay(style);
   const rings = createRingsOverlay(surface, style);
   const aoe = createAoeOverlay(surface, style);
   const path = createPathOverlay(map, style);
@@ -36,7 +38,17 @@ export function createOverlayLayer(
     ...(opts.onOutline ? { onOutline: opts.onOutline } : {}),
   });
   const markers = createMarkersOverlay(style);
-  group.add(rings.mesh, aoe.mesh, path.mesh, highlights.mesh, markers.ground, markers.icons, markers.glyphs);
+  group.add(
+    visionCones.fillMesh,
+    visionCones.edgeMesh,
+    rings.mesh,
+    aoe.mesh,
+    path.mesh,
+    highlights.mesh,
+    markers.ground,
+    markers.icons,
+    markers.glyphs,
+  );
   (opts.parent ?? ctx.scene).add(group);
 
   let overlay: OverlayState = EMPTY;
@@ -66,6 +78,7 @@ export function createOverlayLayer(
       }
       overlay = o;
       hints = h ?? {};
+      visionCones.set((o as OverlayStateWithVision).visionCones);
       rings.set(o.rangeRings);
       aoe.set(o.aoe);
       path.set(o.path, hints.reachLength);
@@ -78,6 +91,7 @@ export function createOverlayLayer(
       refreshMarkers();
     },
     setStyle(s) {
+      visionCones.setStyle(s);
       rings.setStyle(s);
       aoe.setStyle(s);
       path.setStyle(s);
@@ -87,6 +101,7 @@ export function createOverlayLayer(
     update(dt) {
       ctx.camera.getWorldDirection(fwd);
       const yaw = Math.atan2(fwd.x, fwd.z);
+      visionCones.update(dt);
       rings.update(dt);
       aoe.update(dt);
       path.update(dt);
@@ -94,6 +109,7 @@ export function createOverlayLayer(
       markers.update(dt, yaw);
     },
     dispose() {
+      visionCones.dispose();
       rings.dispose();
       aoe.dispose();
       path.dispose();

@@ -5,7 +5,8 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await expect(page).toHaveTitle('Академия Лупродо');
   await expect(page.locator('[data-menu-simulator]')).toHaveText('Симулятор битв');
   await expect(page.locator('[data-menu-creator]')).toHaveText('Редактор персонажей');
-  await expect(page.locator('[data-menu-new]')).toHaveText('Пробная глава');
+  await expect(page.locator('[data-menu-new]')).toHaveText('Пробная глава 1: Старый двор');
+  await expect(page.locator('[data-menu-caravan]')).toHaveText('Пробная глава 2: Караван');
   await expect(page.locator('[data-menu-battle]')).toHaveCount(0);
   await expect(page.locator('[data-menu-continue]')).toHaveCount(0);
   await expect(page.locator('#hub-saves')).toHaveCount(0);
@@ -16,7 +17,8 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await expect(page).toHaveTitle('LUPRODO Academy');
   await expect(page.locator('[data-menu-simulator]')).toHaveText('Battle Simulator');
   await expect(page.locator('[data-menu-creator]')).toHaveText('Character Creator');
-  await expect(page.locator('[data-menu-new]')).toHaveText('Story trial');
+  await expect(page.locator('[data-menu-new]')).toHaveText('Story trial 1: Old Courtyard');
+  await expect(page.locator('[data-menu-caravan]')).toHaveText('Story trial 2: Caravan');
   await expect(page.locator('[data-menu-battle]')).toHaveCount(0);
   await expect(page.locator('[data-menu-continue]')).toHaveCount(0);
   await page.locator('[data-credits-btn]').click();
@@ -36,6 +38,9 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await page.locator('[data-preset-pick="sakura"]').click();
   await page.locator('[data-menu-new]').click();
   await expect(page).toHaveURL(/cp=start&preset=sakura&lang=ru/);
+  await page.goBack();
+  await page.locator('[data-menu-caravan]').click();
+  await expect(page).toHaveURL(/cp=start&preset=sakura&scenario=stage0-caravan&lang=ru/);
   await page.goBack();
   await page.locator('[data-menu-simulator]').click();
   await expect(page).toHaveURL(/page=battle&lang=ru/);

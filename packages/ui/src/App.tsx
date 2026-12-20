@@ -24,7 +24,7 @@ import { type UiApi, UiContext, useScale, useTickerValue } from './context';
 import { DndContext, DndStore, useDragState } from './dnd/dnd';
 import type { Command, GameEvent } from './gameTypes';
 import { createT, type Lang, TContext, useT } from './i18n/useT';
-import { handleGameKey, hasModal, isWorldTarget } from './keyboard';
+import { handleGameKey, handleGameKeyUp, hasModal, isWorldTarget, setVisionOverlay } from './keyboard';
 import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
 import { CharacterSheet } from './slots/CharacterSheet';
 import { CombatLog } from './slots/CombatLog';
@@ -405,6 +405,14 @@ export function GameUI(props: GameUIProps) {
             state.items[e.itemId]?.defId === 'trialSeal'
           ) {
             pushToast({ text: { key: 'ui.toast.trialSeal' }, tone: 'good' });
+          } else if (
+            e.t === 'item' &&
+            (e.op === 'transferred' || e.op === 'gained') &&
+            state.mode === 'exploration' &&
+            state.party.members.includes(e.who) &&
+            state.items[e.itemId]?.defId === 'caravanManifest'
+          ) {
+            pushToast({ text: { key: 'ui.toast.caravanManifest' }, tone: 'good' });
           }
         }
       }),
@@ -458,8 +466,17 @@ export function GameUI(props: GameUIProps) {
   useEffect(() => {
     if (!capture) return;
     const onKey = (e: KeyboardEvent) => handleGameKey(e, { session, tips: tipStore, ui: store, closeTop, send });
+    const onKeyUp = (e: KeyboardEvent) => handleGameKeyUp(e, session);
+    const onBlur = () => setVisionOverlay(session, false);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlur);
+      setVisionOverlay(session, false);
+    };
   }, [capture, session, tipStore, store, closeTop, send]);
 
   const dialogue = props.dialogueMode === 'illustrated' ? IllustratedDialogueView : DialogueView;

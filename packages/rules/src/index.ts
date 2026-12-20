@@ -14,7 +14,7 @@ export {
   touchesHazard,
 } from './combat/hazards';
 export { startCombat } from './combat/initiative';
-export { beginTurn, checkCombatEnd, endTurn } from './combat/turns';
+export { beginTurn, checkCombatEnd, endTurn, sharedTurnGroup, switchTurnActor } from './combat/turns';
 export { type EvalContext, type EvalEvent, evaluateCondition } from './conditions/evaluate';
 export {
   activeStatusIds,
@@ -97,6 +97,15 @@ export {
   type ReactionDecision,
   type WindowContext,
 } from './pipeline/session';
+export {
+  checkStealthPair,
+  checkStealthReveal,
+  checkStealthRevealByObserver,
+  INSTANT_REVEAL_DISTANCE,
+  passivePerceptionOf,
+  revealBySearch,
+  stealthRollOf,
+} from './pipeline/stealth';
 export { BASE_REACH, coverAgainst, creatureCover, reachOf } from './pipeline/targets';
 export { type HitChanceOptions, queries } from './queries';
 export {
@@ -137,6 +146,18 @@ export {
   type PathResult,
   pathCost,
 } from './spatial/nav';
+export {
+  canSeeThroughHidden,
+  computeVisionConePolygon,
+  DEFAULT_VISION_RANGE,
+  EXTENDED_VISION_RANGE,
+  facingBetween,
+  isPointInVisionCone,
+  observedByEnemies,
+  VISION_CONE_ANGLE,
+  VISION_CONE_HALF_ANGLE,
+  visionRangeOf,
+} from './spatial/vision';
 export {
   type ApplyStatusOptions,
   applyStatus,

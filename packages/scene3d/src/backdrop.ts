@@ -243,6 +243,9 @@ function palace(set: SetPiece) {
 
 /** The road occupies actual strips in the rolling heightfield (no coplanar decal). */
 function valley({ stone: s, light: l, w, d, random }: SetPiece) {
+  // Сплошная тёмно-земляная подложка под ареной (верх на y = -0.17 — строго ниже низа всех плиток пола -0.15):
+  // исключает Z-fighting с плитками дороги/луга и полностью перекрывает просветы неба под картой и грядами.
+  s.box('#4e3f32', w / 2, -0.37, d / 2, w + 1.6, 0.4, d + 1.6);
   const outside = (x: number) => Math.max(0, -x, x - w);
   const line = (x: number) => d / 2 + Math.min(outside(x) * 0.22, 9) * Math.sin(outside(x) * 0.103);
   const half = (x: number) => Math.max(1.35, 4 - 0.052 * outside(x));
@@ -250,9 +253,9 @@ function valley({ stone: s, light: l, w, d, random }: SetPiece) {
     const distance = Math.max(outside(x), -z, z - d, 0);
     const shoulder = Math.max(0, Math.abs(z - line(x)) - half(x));
     return (
-      -0.14 +
+      -0.22 +
       Math.min(distance / 30, 1) *
-        (0.9 + Math.min(shoulder * 0.45, 10) * (0.63 + 0.26 * Math.cos(x * 0.12) + 0.23 * Math.sin(z * 0.16)))
+        (0.96 + Math.min(shoulder * 0.45, 10) * (0.63 + 0.26 * Math.cos(x * 0.12) + 0.23 * Math.sin(z * 0.16)))
     );
   };
   const rows = 14,
@@ -545,6 +548,7 @@ function themeFor({ id, lighting, brushes }: CompiledMap['def']) {
     case 'academyHall':
       return library;
     case 'provincialRoad':
+    case 'caravanAmbush':
       return valley;
     case 'throneHall':
       return palace;

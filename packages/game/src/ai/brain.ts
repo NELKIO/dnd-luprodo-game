@@ -3,7 +3,14 @@
  * Работает одинаково для врагов и автопилота отряда. Перед возвратом проверяет команду через `applyCommand`.
  */
 import type { Command, CompiledMap, ContentBundle, EntityId, GameState } from '@luprodo/rules';
-import { applyCommand, queries, relationOf, validateReactionDecision } from '@luprodo/rules';
+import {
+  activeStatusIds,
+  applyCommand,
+  canSeeThroughHidden,
+  queries,
+  relationOf,
+  validateReactionDecision,
+} from '@luprodo/rules';
 import { scoreCandidates } from './score';
 
 export interface AiReactionOptions {
@@ -110,7 +117,11 @@ export function chooseAiReaction(
             ? prompt.trigger.target
             : undefined;
       const opponent = opponentId ? state.entities[opponentId] : undefined;
-      shouldAccept = !!opponent && opponent.life.state === 'alive' && relationOf(reactor, opponent) === 'enemy';
+      shouldAccept =
+        !!opponent &&
+        opponent.life.state === 'alive' &&
+        relationOf(reactor, opponent) === 'enemy' &&
+        (!activeStatusIds(opponent, content).has('hidden') || canSeeThroughHidden(state, content, reactor, opponent));
     } else if (prompt.reaction === 'counterspell') {
       // Не тратим ячейку 3-го круга на заговоры 0-го круга.
       const spell = prompt.trigger.action ? content.actions[prompt.trigger.action]?.spell : undefined;

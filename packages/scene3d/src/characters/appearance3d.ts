@@ -153,17 +153,17 @@ function ribbon(points: Point[], radii: number[], sides: number) {
 function locks(style: Style) {
   const s = new Sculpt();
   const hi = white;
-  const mid = '#efedf7';
-  const shade = '#dcd9e8';
-  const deep = '#cbc7da';
+  const mid = '#f2efe9';
+  const shade = '#e0d9ce';
+  const deep = '#ccc3b6';
 
   /** Smooth multi-segment curved hair lock with soft tapered tip (never a rigid needle spike). */
-  const strand = (pts: Point[], radii: number[], color = hi, sides = 7) => {
+  const strand = (pts: Point[], radii: number[], color = hi, sides = 7, minTip = 0.038) => {
     s.add(
       color,
       ribbon(
         pts,
-        radii.map((r) => Math.max(r, 0.038)),
+        radii.map((r) => Math.max(r, minTip)),
         sides,
       ),
     );
@@ -223,174 +223,354 @@ function locks(style: Style) {
     return s.geometry();
   }
 
-  // Smooth plush anime scalp base hugging the skull (top ≈ 1.01, zero protruding cones).
+  // Smooth anime scalp base hugging the skull (top ≈ 1.01, zero protruding cones).
   s.add(mid, hairShell(false));
-  // Soft rounded crown volume pillows (creates a gentle anime parting silhouette from above).
-  for (const k of [-1, 1]) {
-    s.add(k > 0 ? hi : mid, new THREE.SphereGeometry(0.305, 12, 8).scale(0.96, 0.64, 1.22), k * 0.145, 0.775, -0.02);
+  if (style !== 'short' && style !== 'spiky') {
+    // Soft rounded crown volume pillows for long / ponytail / braid silhouettes.
+    for (const k of [-1, 1]) {
+      s.add(k > 0 ? hi : mid, new THREE.SphereGeometry(0.305, 12, 8).scale(0.96, 0.64, 1.22), k * 0.145, 0.775, -0.02);
+    }
+    s.add(mid, new THREE.SphereGeometry(0.39, 12, 8).scale(1.12, 0.86, 0.95), 0, 0.62, -0.16);
   }
-  s.add(mid, new THREE.SphereGeometry(0.39, 12, 8).scale(1.12, 0.86, 0.95), 0, 0.62, -0.16);
 
   if (style === 'short') {
-    // Neat layered anime cut (Эйрен, Леон): soft curtain bangs, temple wisps, smooth rounded nape.
-    for (const k of [-1, 1]) {
-      // Inner parted forehead locks draping smoothly along the brow.
-      strand(
-        [
-          [k * 0.05, 0.85, 0.26],
-          [k * 0.16, 0.72, 0.54],
-          [k * 0.23, 0.59, 0.45],
-        ],
-        [0.105, 0.078, 0.022],
-        k > 0 ? hi : mid,
-      );
-      // Outer brow locks curving softly toward the temples.
-      strand(
-        [
-          [k * 0.17, 0.83, 0.23],
-          [k * 0.31, 0.68, 0.36],
-          [k * 0.39, 0.53, 0.34],
-        ],
-        [0.11, 0.082, 0.025],
-        hi,
-      );
-      // Soft sideburn locks framing the ears.
-      strand(
-        [
-          [k * 0.37, 0.65, 0.15],
-          [k * 0.45, 0.44, 0.2],
-          [k * 0.41, 0.26, 0.17],
-        ],
-        [0.105, 0.074, 0.022],
-        mid,
-      );
-    }
-    // Delicate off-center forehead wisp for natural anime charm.
-    strand(
+    // Aristocratic layered anime cut (Эйрен, Леон): asymmetric side-parted crown wave,
+    // long tapering bangs sweeping gracefully across the brow & temples, feathered sides, graduated nape.
+    const fine = (pts: Point[], radii: number[], color = hi, sides = 7) => strand(pts, radii, color, sides, 0.015);
+
+    // Sculpted asymmetric crown volume: fuller lifted wave on the +X side of the off-center part (x ≈ -0.11).
+    s.add(hi, new THREE.SphereGeometry(0.285, 12, 8).scale(1.06, 0.62, 1.22), 0.135, 0.805, -0.03);
+    s.add(mid, new THREE.SphereGeometry(0.245, 12, 8).scale(0.92, 0.56, 1.14), -0.225, 0.765, -0.05);
+    s.add(mid, new THREE.SphereGeometry(0.355, 12, 8).scale(1.06, 0.82, 0.94), 0, 0.635, -0.175);
+
+    // Sweeping noble crown wave crest arching gracefully from the off-center parting.
+    fine(
       [
-        [0.03, 0.84, 0.29],
-        [-0.06, 0.69, 0.57],
-        [0.02, 0.535, 0.465],
+        [-0.08, 0.9, 0.17],
+        [0.16, 1.02, 0.08],
+        [0.4, 0.9, -0.06],
+        [0.5, 0.67, -0.18],
       ],
-      [0.085, 0.058, 0.018],
+      [0.098, 0.118, 0.084, 0.02],
       hi,
     );
-    // Layered smooth nape curving gently inward around the neck.
-    for (let i = 0; i < 9; i++) {
-      const a = 1.44 + (i / 8) * (TAU - 2.88);
-      const x = Math.sin(a);
-      const z = Math.cos(a);
-      strand(
-        [
-          [x * 0.39, 0.61, z * 0.4 - 0.03],
-          [x * 0.42, 0.32, z * 0.43 - 0.05],
-          [x * 0.37, 0.17, z * 0.38 - 0.04],
-        ],
-        [0.135, 0.105, 0.032],
-        i % 2 ? shade : mid,
-      );
-    }
-  } else if (style === 'spiky') {
-    // Fluffy windswept tousled anime hair (Широн, Юджин): dynamic soft feathered tufts, zero sea-urchin horns!
-    // Feathered choppy bangs sweeping across forehead.
-    const bangSpecs: [Point[], number[]][] = [
+    fine(
       [
-        [
-          [-0.04, 0.86, 0.26],
-          [-0.09, 0.71, 0.435],
-          [-0.14, 0.54, 0.44],
-        ],
-        [0.105, 0.072, 0.02],
+        [-0.06, 0.93, 0.02],
+        [0.15, 1.04, -0.14],
+        [0.36, 0.91, -0.34],
       ],
+      [0.092, 0.108, 0.024],
+      hi,
+    );
+    // Complementary left-side parted sweep (lower than the right crest for a clear aristocratic side part).
+    fine(
       [
-        [
-          [0.06, 0.86, 0.26],
-          [0.08, 0.7, 0.445],
-          [0.04, 0.525, 0.45],
-        ],
-        [0.1, 0.068, 0.018],
+        [-0.14, 0.87, 0.14],
+        [-0.34, 0.89, 0.02],
+        [-0.48, 0.72, -0.14],
       ],
+      [0.088, 0.095, 0.02],
+      mid,
+    );
+    // Subtle lifted noble crown wisp for aristocratic anime charm (max Y ≈ 1.11).
+    fine(
       [
-        [
-          [0.16, 0.84, 0.22],
-          [0.26, 0.68, 0.39],
-          [0.33, 0.52, 0.39],
-        ],
-        [0.105, 0.074, 0.02],
+        [-0.05, 0.94, 0.06],
+        [0.08, 1.09, -0.05],
+        [0.22, 1.04, -0.22],
       ],
+      [0.068, 0.056, 0.015],
+      hi,
+    );
+
+    // Long tapering curtain bangs sweeping asymmetrically across the forehead toward the eyes.
+    const shortBangs: [Point[], number[], string][] = [
+      // Primary right-swept aristocratic bang draping across the right brow.
       [
         [
-          [-0.17, 0.83, 0.22],
-          [-0.29, 0.67, 0.38],
-          [-0.36, 0.51, 0.37],
+          [-0.09, 0.89, 0.23],
+          [0.04, 0.74, 0.555],
+          [0.14, 0.57, 0.51],
+          [0.18, 0.45, 0.455],
         ],
-        [0.105, 0.074, 0.02],
+        [0.098, 0.082, 0.046, 0.015],
+        hi,
+      ],
+      // Secondary right brow lock layered just outward for rich volume.
+      [
+        [
+          [0.05, 0.88, 0.24],
+          [0.21, 0.73, 0.505],
+          [0.31, 0.55, 0.445],
+          [0.35, 0.43, 0.39],
+        ],
+        [0.095, 0.078, 0.044, 0.016],
+        hi,
+      ],
+      // Left-swept parted curtain bang framing the left brow.
+      [
+        [
+          [-0.12, 0.88, 0.24],
+          [-0.22, 0.72, 0.535],
+          [-0.29, 0.55, 0.48],
+          [-0.31, 0.44, 0.425],
+        ],
+        [0.096, 0.078, 0.045, 0.015],
+        mid,
+      ],
+      // Delicate central parting wisp falling softly between the eyes.
+      [
+        [
+          [-0.08, 0.87, 0.28],
+          [-0.04, 0.7, 0.57],
+          [0.01, 0.5, 0.485],
+        ],
+        [0.068, 0.046, 0.014],
+        hi,
+      ],
+      // Fine inner-left softening wisp.
+      [
+        [
+          [-0.13, 0.86, 0.28],
+          [-0.14, 0.68, 0.555],
+          [-0.11, 0.52, 0.48],
+        ],
+        [0.064, 0.044, 0.014],
+        hi,
       ],
     ];
-    for (const [idx, [pts, rads]] of bangSpecs.entries()) strand(pts, rads, idx % 2 ? hi : mid);
+    for (const [pts, rads, col] of shortBangs) fine(pts, rads, col);
+
     for (const k of [-1, 1]) {
-      // Cheek-framing tousled side wisps.
-      strand(
+      // Longer outer temple locks sweeping cleanly past the eyes.
+      fine(
         [
-          [k * 0.38, 0.66, 0.15],
-          [k * 0.47, 0.45, 0.21],
-          [k * 0.44, 0.24, 0.19],
+          [k * 0.22, 0.84, 0.18],
+          [k * 0.39, 0.66, 0.36],
+          [k * 0.45, 0.47, 0.33],
+          [k * 0.42, 0.33, 0.28],
         ],
-        [0.11, 0.078, 0.022],
-        hi,
+        [0.098, 0.078, 0.046, 0.016],
+        k > 0 ? hi : mid,
       );
-      // Soft windswept side-crown tufts curving gently outward and back (never sky-high cones).
-      strand(
+      // Graceful tapered cheek-framing sideburn locks.
+      fine(
         [
-          [k * 0.26, 0.84, 0.02],
-          [k * 0.45, 0.86, -0.08],
-          [k * 0.57, 0.78, -0.18],
+          [k * 0.36, 0.66, 0.14],
+          [k * 0.47, 0.44, 0.21],
+          [k * 0.43, 0.22, 0.18],
+          [k * 0.36, 0.13, 0.16],
         ],
-        [0.115, 0.082, 0.024],
+        [0.096, 0.072, 0.038, 0.015],
         mid,
       );
-      strand(
+      // Feathered side-swept back-temple tufts (breaks the round "bowl" silhouette from above!).
+      fine(
         [
-          [k * 0.18, 0.89, -0.06],
-          [k * 0.34, 0.98, -0.22],
-          [k * 0.44, 0.94, -0.37],
+          [k * 0.34, 0.75, -0.02],
+          [k * 0.51, 0.67, -0.13],
+          [k * 0.54, 0.51, -0.24],
         ],
-        [0.11, 0.078, 0.024],
-        hi,
+        [0.095, 0.068, 0.018],
+        k > 0 ? mid : shade,
       );
-      strand(
+      fine(
         [
-          [k * 0.36, 0.68, -0.12],
-          [k * 0.51, 0.58, -0.26],
-          [k * 0.55, 0.44, -0.36],
+          [k * 0.38, 0.54, -0.1],
+          [k * 0.5, 0.39, -0.22],
+          [k * 0.48, 0.23, -0.28],
         ],
-        [0.11, 0.078, 0.022],
+        [0.092, 0.062, 0.016],
         shade,
       );
     }
-    // Subtle swept crown crest & back volume (max Y ≈ 1.05).
-    strand(
+
+    // Graduated layered nape: upper feathered tier + sleek tapered collar-grazing lower locks.
+    for (let i = 0; i < 9; i++) {
+      const a = 1.42 + (i / 8) * (TAU - 2.84);
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      const centerWeight = 1 - Math.abs(i - 4) / 4;
+      const tipY = 0.07 + (i % 2) * 0.065 - centerWeight * 0.035;
+      const flare = i % 2 ? 0.035 : -0.02;
+      fine(
+        [
+          [x * 0.39, 0.65, z * 0.4 - 0.04],
+          [x * 0.44, 0.35, z * 0.45 - 0.08],
+          [x * (0.37 + flare), tipY, z * (0.38 + flare) - 0.06],
+        ],
+        [0.12, 0.082, 0.017],
+        i % 2 ? shade : mid,
+      );
+    }
+    // Upper back-crown layered feathers overlapping the nape cleanly.
+    for (let i = 0; i < 5; i++) {
+      const a = 2.05 + (i / 4) * (TAU - 4.1);
+      const x = Math.sin(a);
+      const z = Math.cos(a);
+      fine(
+        [
+          [x * 0.25, 0.86, z * 0.26 - 0.08],
+          [x * 0.43, 0.68, z * 0.45 - 0.14],
+          [x * 0.49, 0.43, z * 0.5 - 0.18],
+        ],
+        [0.105, 0.078, 0.018],
+        i % 2 ? hi : mid,
+      );
+    }
+  } else if (style === 'spiky') {
+    // Lush windswept noble anime hair (Широн, Юджин): dynamic layered golden feathers,
+    // parted sweeping bangs, airy sculpted silhouette (zero bowl-cut and zero rigid cones).
+    const fine = (pts: Point[], radii: number[], color = hi, sides = 7) => strand(pts, radii, color, sides, 0.015);
+
+    // Sculpted airy asymmetric crown base.
+    s.add(hi, new THREE.SphereGeometry(0.285, 12, 8).scale(1.04, 0.64, 1.18), 0.12, 0.81, -0.02);
+    s.add(mid, new THREE.SphereGeometry(0.26, 12, 8).scale(0.98, 0.6, 1.14), -0.17, 0.78, -0.04);
+    s.add(mid, new THREE.SphereGeometry(0.36, 12, 8).scale(1.08, 0.82, 0.94), 0, 0.63, -0.17);
+
+    // Dynamic parted anime bangs sweeping boldly over the brow with crisp tapered tips.
+    const bangSpecs: [Point[], number[], string][] = [
       [
-        [0.02, 0.9, 0.04],
-        [-0.04, 1.02, -0.14],
-        [-0.1, 0.99, -0.34],
+        [
+          [-0.08, 0.89, 0.24],
+          [-0.03, 0.72, 0.56],
+          [0.02, 0.54, 0.515],
+          [-0.01, 0.42, 0.465],
+        ],
+        [0.095, 0.074, 0.042, 0.014],
+        hi,
       ],
-      [0.11, 0.08, 0.026],
+      [
+        [
+          [0.05, 0.89, 0.24],
+          [0.13, 0.73, 0.545],
+          [0.19, 0.55, 0.495],
+          [0.22, 0.44, 0.44],
+        ],
+        [0.094, 0.072, 0.04, 0.014],
+        hi,
+      ],
+      [
+        [
+          [-0.14, 0.88, 0.23],
+          [-0.22, 0.71, 0.525],
+          [-0.28, 0.54, 0.47],
+          [-0.29, 0.43, 0.415],
+        ],
+        [0.094, 0.072, 0.042, 0.015],
+        mid,
+      ],
+      [
+        [
+          [0.17, 0.86, 0.2],
+          [0.31, 0.69, 0.445],
+          [0.39, 0.51, 0.4],
+          [0.4, 0.39, 0.35],
+        ],
+        [0.096, 0.074, 0.042, 0.015],
+        hi,
+      ],
+      [
+        [
+          [-0.19, 0.85, 0.2],
+          [-0.33, 0.68, 0.435],
+          [-0.41, 0.5, 0.385],
+          [-0.41, 0.38, 0.335],
+        ],
+        [0.096, 0.074, 0.042, 0.015],
+        mid,
+      ],
+    ];
+    for (const [pts, rads, col] of bangSpecs) fine(pts, rads, col);
+
+    for (const k of [-1, 1]) {
+      // Longer sculpted cheek-framing windswept side locks.
+      fine(
+        [
+          [k * 0.37, 0.67, 0.14],
+          [k * 0.48, 0.44, 0.22],
+          [k * 0.45, 0.23, 0.2],
+          [k * 0.39, 0.13, 0.17],
+        ],
+        [0.1, 0.074, 0.04, 0.015],
+        hi,
+      );
+      // Lush swept-out upper-side anime feathers (matches Siren's dynamic portrait silhouette!).
+      fine(
+        [
+          [k * 0.24, 0.85, 0.06],
+          [k * 0.47, 0.88, -0.04],
+          [k * 0.61, 0.78, -0.14],
+        ],
+        [0.105, 0.074, 0.016],
+        hi,
+      );
+      // Swept upper-crown layered plume arching gracefully up and back (max Y ≈ 1.11).
+      fine(
+        [
+          [k * 0.16, 0.91, -0.02],
+          [k * 0.34, 1.05, -0.18],
+          [k * 0.49, 0.99, -0.36],
+        ],
+        [0.104, 0.072, 0.016],
+        k > 0 ? hi : mid,
+      );
+      // Mid-side feathered wing-locks flaring gently back.
+      fine(
+        [
+          [k * 0.36, 0.68, -0.1],
+          [k * 0.54, 0.58, -0.24],
+          [k * 0.6, 0.42, -0.35],
+        ],
+        [0.102, 0.072, 0.016],
+        mid,
+      );
+      // Lower temple-back dynamic flick.
+      fine(
+        [
+          [k * 0.39, 0.48, -0.14],
+          [k * 0.52, 0.33, -0.26],
+          [k * 0.53, 0.18, -0.32],
+        ],
+        [0.094, 0.062, 0.016],
+        shade,
+      );
+    }
+
+    // Swept crown wave crests arching asymmetrically over the top (max Y ≈ 1.13 < 1.22).
+    fine(
+      [
+        [-0.06, 0.93, 0.08],
+        [0.12, 1.11, -0.05],
+        [0.29, 1.05, -0.25],
+      ],
+      [0.098, 0.076, 0.016],
       hi,
     );
-    // Slightly tousled nape flicks around the back of the neck.
+    fine(
+      [
+        [0.04, 0.91, 0.02],
+        [-0.08, 1.03, -0.14],
+        [-0.2, 0.96, -0.34],
+      ],
+      [0.09, 0.066, 0.016],
+      mid,
+    );
+
+    // Feathered tousled nape flicks neatly framing the collar.
     for (let i = 0; i < 9; i++) {
       const a = 1.4 + (i / 8) * (TAU - 2.8);
       const x = Math.sin(a);
       const z = Math.cos(a);
-      const flick = i % 2 ? 0.055 : 0.02;
-      strand(
+      const flick = i % 2 ? 0.085 : 0.025;
+      fine(
         [
-          [x * 0.4, 0.6, z * 0.41 - 0.04],
-          [x * 0.44, 0.31, z * 0.45 - 0.06],
-          [x * (0.42 + flick), 0.15 + (i % 2) * 0.04, z * (0.43 + flick) - 0.08],
+          [x * 0.4, 0.62, z * 0.41 - 0.04],
+          [x * 0.45, 0.32, z * 0.46 - 0.08],
+          [x * (0.42 + flick), 0.09 + (i % 2) * 0.06, z * (0.43 + flick) - 0.1],
         ],
-        [0.135, 0.1, 0.028],
+        [0.12, 0.082, 0.017],
         i % 2 ? shade : mid,
       );
     }

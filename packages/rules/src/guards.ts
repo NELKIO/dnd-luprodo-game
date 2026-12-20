@@ -84,14 +84,8 @@ function biasedSnapshot(value: unknown, seen = new Set<unknown>(), depth = 0): b
   return isObj(snap.pendingReaction) && biasedSnapshot(snap.pendingReaction.resume, seen, depth + 1);
 }
 
-function isCombatState(x: unknown): boolean {
-  if (!isObj(x)) return false;
-  const { order, turn } = x;
+function isTurnState(turn: unknown): boolean {
   return (
-    isNum(x.round) &&
-    isArr(order) &&
-    order.every((e) => isObj(e) && isStr(e.entityId) && isNum(e.initiative) && isNum(e.tiebreak)) &&
-    isNum(x.index) &&
     isObj(turn) &&
     isStr(turn.actorId) &&
     isNum(turn.movementLeft) &&
@@ -101,6 +95,20 @@ function isCombatState(x: unknown): boolean {
     Object.values(turn.reactionUsed).every((v) => typeof v === 'boolean') &&
     isNum(turn.attacksLeft) &&
     typeof turn.spellSlotSpentThisTurn === 'boolean'
+  );
+}
+
+function isCombatState(x: unknown): boolean {
+  if (!isObj(x)) return false;
+  const { order, turn } = x;
+  return (
+    isNum(x.round) &&
+    isArr(order) &&
+    order.every((e) => isObj(e) && isStr(e.entityId) && isNum(e.initiative) && isNum(e.tiebreak)) &&
+    isNum(x.index) &&
+    isTurnState(turn) &&
+    (x.groupTurns === undefined || (isObj(x.groupTurns) && Object.values(x.groupTurns).every(isTurnState))) &&
+    (x.groupDone === undefined || isStrArr(x.groupDone))
   );
 }
 

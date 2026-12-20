@@ -506,4 +506,121 @@ describe('GameUI: окна и сцены', () => {
     expect(html).toContain('data-icon-tone="defense"');
     expect(html).not.toContain('icon-shield-spell');
   });
+
+  it('InitiativeBar и PartyPanel показывают совместный ход (inTurnGroup / canSwitchTurn / turnDone)', () => {
+    const base = createMockSession('combat');
+    const init = base.vm.initiative();
+    const party = base.vm.party();
+    const partyIds = init.entries.filter((e) => e.faction === 'party').map((e) => e.entityId);
+    const activeId = partyIds[0];
+    const switchableId = partyIds[1];
+    const doneId = partyIds[2];
+    const patchedInit = {
+      ...init,
+      entries: init.entries.map((e) => {
+        if (e.entityId === activeId) return { ...e, current: true, inTurnGroup: true };
+        if (e.entityId === switchableId) return { ...e, current: false, inTurnGroup: true, canSwitchTurn: true };
+        if (e.entityId === doneId) return { ...e, current: false, inTurnGroup: true, turnDone: true };
+        return e;
+      }),
+    };
+    const patchedParty = {
+      ...party,
+      members: party.members.map((m) => {
+        if (m.id === activeId) return { ...m, isTurn: true, inTurnGroup: true };
+        if (m.id === switchableId) return { ...m, isTurn: false, inTurnGroup: true, canSwitchTurn: true };
+        if (m.id === doneId) return { ...m, isTurn: false, inTurnGroup: true, turnDone: true };
+        return m;
+      }),
+    };
+    const session = {
+      ...base,
+      vm: {
+        ...base.vm,
+        initiative: () => patchedInit,
+        party: () => patchedParty,
+      },
+    };
+    const ruHtml = render({ session, layout: 'bg3', settings: { lang: 'ru' } });
+    const enHtml = render({ session, layout: 'bg3', settings: { lang: 'en' } });
+    expect(ruHtml).toContain('is-turn-group');
+    expect(ruHtml).toContain('is-turn-switchable');
+    expect(ruHtml).toContain('lp-member__turnready');
+    expect(ruHtml).toContain('Клик — переключить ход на этого героя');
+    expect(enHtml).toContain('Click to switch turn to this hero');
+    expect(ruHtml).not.toContain('ui.initiative.switchTurn');
+    expect(enHtml).not.toContain('ui.initiative.switchTurn');
+    if (doneId) expect(ruHtml).toContain('is-turn-done');
+  });
+
+  it('ReactionPrompt рендерит кости из scaleTables для выбранного круга hellishRebuke', () => {
+    const base = createMockSession('combat');
+    const prompt = {
+      id: 'p-hr-render',
+      who: 'pim',
+      reaction: 'hellishRebuke',
+      window: 'afterDamage',
+      trigger: { actor: 'corvin', target: 'pim' },
+      options: ['2', '3'],
+    } as ReactionPrompt;
+    const hellish = {
+      id: 'hellishRebuke',
+      name: 'ui.reaction.title',
+      description: 'ui.reaction.title',
+      window: 'afterDamage' as const,
+      scope: 'self' as const,
+      if: { p: 'relation' as const, a: 'self' as const, b: 'attacker' as const, is: 'enemy' as const },
+      minSlotLevel: 1,
+      cost: [{ res: 'reaction', amount: 1 }],
+      prompt: 'ask' as const,
+      source: 'SRD 5.2.1',
+      license: 'CC-BY-4.0' as const,
+      do: [
+        {
+          e: 'save' as const,
+          who: 'attacker' as const,
+          ability: 'dex' as const,
+          dc: 12,
+          onFail: [
+            {
+              e: 'damage' as const,
+              to: 'attacker' as const,
+              amount: { table: 'hellishRebukeDice', by: 'slotLevel' as const },
+              type: 'fire' as const,
+            },
+          ],
+          onSuccess: [
+            {
+              e: 'damage' as const,
+              to: 'attacker' as const,
+              amount: { half: { table: 'hellishRebukeDice', by: 'slotLevel' as const } },
+              type: 'fire' as const,
+            },
+          ],
+        },
+      ],
+    };
+    const session = {
+      ...base,
+      content: {
+        ...base.content,
+        reactions: { ...base.content.reactions, hellishRebuke: hellish },
+        scaleTables: {
+          ...base.content.scaleTables,
+          hellishRebukeDice: {
+            id: 'hellishRebukeDice',
+            points: [
+              { at: 0, value: '2d10' },
+              { at: 2, value: '3d10' },
+              { at: 3, value: '4d10' },
+            ],
+          },
+        },
+      },
+      getState: () => ({ ...base.getState(), pendingReaction: prompt }),
+    };
+    const html = render({ session, layout: 'bg3' });
+    expect(html).toContain('3d10');
+    expect(html).not.toContain('hellishRebukeDice');
+  });
 });

@@ -5,6 +5,16 @@
  */
 import type { CreatureTemplate, DialogueDef } from '@luprodo/rules';
 import { abilities, authoring, type ContentPack, ORIGINAL, SRD } from '../../src/pack';
+import {
+  CARAVAN_CREATURES,
+  CARAVAN_DIALOGUES,
+  CARAVAN_ITEMS,
+  CARAVAN_LOC_EN,
+  CARAVAN_LOC_RU,
+  CARAVAN_LOOT_TABLES,
+  CARAVAN_SCENARIO,
+  caravanAmbush,
+} from './caravanChapter';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
 import { academyHall } from './maps/academyHall';
@@ -387,7 +397,7 @@ const dialogues: DialogueDef[] = [
 export const campaignStage0: ContentPack = {
   id: PACK,
   records: {
-    creatures: [...party, ...npcs],
+    creatures: [...party, ...npcs, ...CARAVAN_CREATURES],
     items: [
       // «Щит наставника» (необычный): щит +2 и ещё +1 к КД.
       A.item('mentorShield', {
@@ -412,6 +422,7 @@ export const campaignStage0: ContentPack = {
       A.item('coinPouch', { icon: 'coin-pouch', kind: 'treasure', weightLb: 1, costCp: gp(45), currencyCp: gp(45) }),
       A.item('trialSeal', { kind: 'treasure', rarity: 'common', weightLb: 0.5 }),
       A.item('chestKey', { icon: 'key', kind: 'key', weightLb: 0, key: { props: ['chest_trial'] } }),
+      ...CARAVAN_ITEMS,
     ],
     actions: [
       // Взрыв бочки с маслом: шар 3 м в точке бочки, спасбросок Ловкости Сл 13, 3d6 огнём, половина при успехе.
@@ -456,14 +467,16 @@ export const campaignStage0: ContentPack = {
         'trialSeal',
         'coinPouch',
       ]),
+      ...CARAVAN_LOOT_TABLES,
     ],
-    dialogues,
+    dialogues: [...dialogues, ...CARAVAN_DIALOGUES],
     maps: [
       { ...trialCourtyard, ...ORIGINAL },
       { ...academyHall, ...ORIGINAL },
       { ...provincialRoad, ...ORIGINAL },
       { ...throneHall, ...ORIGINAL },
       { ...astralBridge, ...ORIGINAL },
+      { ...caravanAmbush, ...ORIGINAL },
     ],
     scenarios: [
       {
@@ -497,6 +510,7 @@ export const campaignStage0: ContentPack = {
         startDialogue: 'proctor_intro',
         zoneTriggers: [{ zone: 'leaderConfrontation', dialogue: 'deserter_leader', once: true }],
       },
+      { ...CARAVAN_SCENARIO, ...ORIGINAL },
     ],
   },
   // Безымянные противники среза — «отчисленные» и стражи оссуария: описания кампании вместо общих из SRD.
@@ -508,5 +522,5 @@ export const campaignStage0: ContentPack = {
       skeleton: { description: 'content.campaign-stage0.creature.skeleton.desc' },
     },
   },
-  loc: { ru, en },
+  loc: { ru: { ...ru, ...CARAVAN_LOC_RU }, en: { ...en, ...CARAVAN_LOC_EN } },
 };

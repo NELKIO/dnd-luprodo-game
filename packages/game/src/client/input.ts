@@ -3,7 +3,7 @@
  * горячие клавиши. Скин передаёт сырые события (`pick = renderer.pick(x, y)`), UI — клики по хотбару и портретам.
  */
 import type { Command, CommandResult, Creature, EntityId, GameEvent, GameState, Reason } from '@luprodo/rules';
-import { effectiveAction, targetCount } from '@luprodo/rules';
+import { effectiveAction, sharedTurnGroup, targetCount } from '@luprodo/rules';
 import { controllable } from '../control';
 import type { Adapter, Context } from '../rulesAdapter';
 import type {
@@ -62,6 +62,7 @@ export function createInputController(deps: InputDeps): InputImpl {
   let hover: PickResult | undefined;
   let inspected: EntityId | undefined;
   let showInteractables = false;
+  let visionOverlay = false;
   let analysis: Analysis = { hover: null, cursor: 'default', highlights: [], markers: [], rangeRings: [], click: [] };
   let overlay: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
   const listeners = new Set<(s: InputSnapshot) => void>();
@@ -84,6 +85,24 @@ export function createInputController(deps: InputDeps): InputImpl {
     const turn = s.combat?.turn.actorId;
     if (s.mode === 'combat') return turn && controllable(s.entities[turn], deps.localPlayerId) ? turn : undefined;
     return selection[0] ?? s.party.leader;
+  };
+
+  const canSwitchTurnTo = (s: GameState, id: EntityId): boolean => {
+    if (s.mode !== 'combat' || !s.combat || s.pendingReaction) return false;
+    const curId = s.combat.turn.actorId;
+    if (id === curId) return false;
+    if (!controllable(s.entities[curId], deps.localPlayerId) || !controllable(s.entities[id], deps.localPlayerId))
+      return false;
+    if (s.combat.groupDone?.includes(id)) return false;
+    return sharedTurnGroup(s).includes(id);
+  };
+
+  const switchTurnTo = (id: EntityId): boolean => {
+    mode = SELECT;
+    hover = undefined;
+    const ok = run([{ t: 'switchTurnActor', actor: id }]);
+    recompute();
+    return ok;
   };
 
   const stopExplorationWalk = (): boolean => {
@@ -113,7 +132,9 @@ export function createInputController(deps: InputDeps): InputImpl {
     if (!c || !raw) return false;
     const def = effectiveAction(raw, mode.choice, c);
     if (deps.ctx.adapter.actionReasons(s, c.id, def.id, deps.ctx.content, mode.choice).length > 0) return false;
-    if (isSelfConfirmAction(def)) return true;
+    if (isSelfConfirmAction(def)) {
+      return deps.ctx.adapter.planTargets(s, c.id, def, {}, deps.ctx, mode.choice).reasons.length === 0;
+    }
     if (def.targeting.type === 'creature' && mode.picked.length >= 1 && mode.picked.length < mode.needed) {
       const plan = deps.ctx.adapter.planTargets(s, c.id, def, { entities: mode.picked }, deps.ctx, mode.choice);
       return plan.reasons.length === 0;
@@ -158,6 +179,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       ...(currentActor() ? { actor: currentActor() as EntityId } : {}),
       ...(hover ? { pick: hover } : {}),
       shownHp,
+      visionOverlay,
     });
     const highlights = [...analysis.highlights];
     if (inspected) {
@@ -181,6 +203,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         : {}),
       ...(analysis.path ? { path: analysis.path } : {}),
       ...(analysis.aoe ? { aoe: analysis.aoe } : {}),
+      ...(analysis.visionCones ? { visionCones: analysis.visionCones } : {}),
       rangeRings: analysis.rangeRings,
       highlights,
       markers: analysis.markers,
@@ -292,6 +315,10 @@ export function createInputController(deps: InputDeps): InputImpl {
         return;
       }
       if (button !== 'left') return;
+      if (mode.kind !== 'targeting' && pick.entity && canSwitchTurnTo(S(), pick.entity)) {
+        switchTurnTo(pick.entity);
+        return;
+      }
       let a = analysis;
       if (a.select) return ctl.select([a.select], { additive: !!(mods?.shift || mods?.ctrl || mods?.meta) });
       if (a.inspect) return ctl.inspect?.(a.inspect);
@@ -391,12 +418,25 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     select(ids, opts) {
       const s = S();
+      if (ids.length === 1 && ids[0] && canSwitchTurnTo(s, ids[0])) {
+        switchTurnTo(ids[0]);
+        return;
+      }
       const valid = ids.filter((id) => (s.mode === 'combat' ? id === currentActor() : s.party.members.includes(id)));
       if (valid.length === 0) return;
       selection = opts?.additive ? [...selection, ...valid.filter((id) => !selection.includes(id))] : valid;
       if (mode.kind === 'move' || (mode.kind === 'targeting' && !selection.includes(mode.actor))) mode = SELECT;
       hover = undefined;
       recompute();
+    },
+
+    selectEntity(id) {
+      const s = S();
+      if (canSwitchTurnTo(s, id)) {
+        switchTurnTo(id);
+        return;
+      }
+      ctl.select([id]);
     },
 
     inspect(id) {
@@ -531,6 +571,12 @@ export function createInputController(deps: InputDeps): InputImpl {
       run([{ t: 'setGroups', groups: next }]);
     },
 
+    setVisionOverlay(visible) {
+      if (visionOverlay === visible) return;
+      visionOverlay = visible;
+      recompute();
+    },
+
     sync() {
       const s = S();
       if (s.mode === 'dialogue') {
@@ -559,6 +605,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       hover = init?.hover ? structuredClone(init.hover) : undefined;
       inspected = undefined;
       showInteractables = false;
+      visionOverlay = false;
       mode = SELECT;
       if (s.mode === 'dialogue') mode = { kind: 'dialogue' };
       else if (restored?.action) {

@@ -194,17 +194,25 @@ export function kitMaterial(
 
 // ─── Процедурные куски ───────────────────────────────────────────────────────
 
-/** Continuous slope, matching rampY even between cell centres. */
+/** Continuous slope, matching rampY even between cell centres.
+ * Skirt sinks below floor tiles (`-0.20`), toe clears ground (`+0.012`), sides inset 1 cm and high back wall
+ * tucks 2 cm into the ridge — preventing both Z-fighting and ground-seam gaps at ramp/platform edges. */
 function rampGeometry(box: Box3Like, turn: number) {
   const { min, max } = box;
   const swap = Math.abs(Math.sin(turn)) > 0.5;
-  const w = swap ? max.z - min.z : max.x - min.x;
+  const rawW = swap ? max.z - min.z : max.x - min.x;
+  const w = rawW > 0.5 ? rawW - 0.02 : rawW;
   const d = swap ? max.x - min.x : max.z - min.z;
   const h = max.y - min.y;
+  const skirt = 0.2;
+  const toe = Math.min(0.012, h * 0.05);
+  const tuck = 0.02;
   const profile = new THREE.Shape([
-    new THREE.Vector2(-d / 2, 0),
+    new THREE.Vector2(-d / 2 - tuck, -skirt),
+    new THREE.Vector2(-d / 2 - tuck, Math.max(toe, h - 0.08)),
     new THREE.Vector2(-d / 2, h),
-    new THREE.Vector2(d / 2, 0),
+    new THREE.Vector2(d / 2, toe),
+    new THREE.Vector2(d / 2, -skirt),
   ]);
   const g = new THREE.ExtrudeGeometry(profile, { depth: w, bevelEnabled: false });
   g.translate(0, 0, -w / 2)

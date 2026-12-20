@@ -27,6 +27,7 @@ export function applyStatusEffect(
       ...(effect.status === 'searing' || effect.status === 'armorOfAgathys'
         ? { params: { slotLevel: ctx.slotLevel ?? 1 } }
         : {}),
+      ...(effect.status === 'hidden' ? { params: { stealthRoll: Math.max(10, ctx.checkTotal ?? 10) } } : {}),
       ...(effect.duration !== undefined ? { duration: effect.duration } : {}),
       ...(ctx.concentrationOf !== undefined ? { concentrationOf: ctx.concentrationOf } : {}),
       ...(effect.level !== undefined ? { level: effect.level } : {}),

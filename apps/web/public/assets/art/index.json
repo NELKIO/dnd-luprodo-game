@@ -57,6 +57,54 @@
   {
    "key": "wolf",
    "file": "portraits/painted/wolf.webp"
+  },
+  {
+   "key": "arch-fighter",
+   "file": "portraits/painted/arch-fighter.webp"
+  },
+  {
+   "key": "arch-rogue",
+   "file": "portraits/painted/arch-rogue.webp"
+  },
+  {
+   "key": "arch-cleric",
+   "file": "portraits/painted/arch-cleric.webp"
+  },
+  {
+   "key": "arch-wizard",
+   "file": "portraits/painted/arch-wizard.webp"
+  },
+  {
+   "key": "arch-paladin",
+   "file": "portraits/painted/arch-paladin.webp"
+  },
+  {
+   "key": "arch-ranger",
+   "file": "portraits/painted/arch-ranger.webp"
+  },
+  {
+   "key": "arch-barbarian",
+   "file": "portraits/painted/arch-barbarian.webp"
+  },
+  {
+   "key": "arch-bard",
+   "file": "portraits/painted/arch-bard.webp"
+  },
+  {
+   "key": "arch-druid",
+   "file": "portraits/painted/arch-druid.webp"
+  },
+  {
+   "key": "arch-monk",
+   "file": "portraits/painted/arch-monk.webp"
+  },
+  {
+   "key": "arch-sorcerer",
+   "file": "portraits/painted/arch-sorcerer.webp"
+  },
+  {
+   "key": "arch-warlock",
+   "file": "portraits/painted/arch-warlock.webp"
   }
  ],
  "portraits/manhwa": [
@@ -115,6 +163,54 @@
   {
    "key": "wolf",
    "file": "portraits/manhwa/wolf.webp"
+  },
+  {
+   "key": "arch-fighter",
+   "file": "portraits/manhwa/arch-fighter.webp"
+  },
+  {
+   "key": "arch-rogue",
+   "file": "portraits/manhwa/arch-rogue.webp"
+  },
+  {
+   "key": "arch-cleric",
+   "file": "portraits/manhwa/arch-cleric.webp"
+  },
+  {
+   "key": "arch-wizard",
+   "file": "portraits/manhwa/arch-wizard.webp"
+  },
+  {
+   "key": "arch-paladin",
+   "file": "portraits/manhwa/arch-paladin.webp"
+  },
+  {
+   "key": "arch-ranger",
+   "file": "portraits/manhwa/arch-ranger.webp"
+  },
+  {
+   "key": "arch-barbarian",
+   "file": "portraits/manhwa/arch-barbarian.webp"
+  },
+  {
+   "key": "arch-bard",
+   "file": "portraits/manhwa/arch-bard.webp"
+  },
+  {
+   "key": "arch-druid",
+   "file": "portraits/manhwa/arch-druid.webp"
+  },
+  {
+   "key": "arch-monk",
+   "file": "portraits/manhwa/arch-monk.webp"
+  },
+  {
+   "key": "arch-sorcerer",
+   "file": "portraits/manhwa/arch-sorcerer.webp"
+  },
+  {
+   "key": "arch-warlock",
+   "file": "portraits/manhwa/arch-warlock.webp"
   }
  ],
  "standees": [

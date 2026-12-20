@@ -362,12 +362,17 @@ function createRun(
     if (!from || !to) return;
     api.faceToward(actor, to);
     const len = Math.hypot(to.x - from.x, to.z - from.z);
+    const fromPt = new THREE.Vector3(from.x, from.y, from.z);
     const landPt = new THREE.Vector3(to.x, to.y, to.z);
     if (api.jump) {
+      dustRing(api.particles, fromPt, 0.36, 12);
       await withTimeout(
         api.jump(actor, from, to, {
           speed: opts.speed,
-          onLand: () => dustRing(api.particles, landPt, 0.5, 22),
+          onLand: () => {
+            dustRing(api.particles, landPt, 0.6, 26);
+            api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28);
+          },
         }),
         sp(2200) + len * 180,
       );
@@ -381,7 +386,8 @@ function createRun(
     if (api.session?.live?.arrival) {
       await withTimeout(api.session.live.arrival(actor), (len / Math.max(0.5, api.session.live.speed)) * 1000 + 1500);
     }
-    dustRing(api.particles, landPt, 0.5, 22);
+    dustRing(api.particles, landPt, 0.6, 26);
+    api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28);
   }
 
   async function hit(
@@ -421,7 +427,7 @@ function createRun(
   // ─── Отдельные события ─────────────────────────────────────────────────────
 
   async function presentEvent(e: GameEvent, skipOverride = false): Promise<void> {
-    if (!skipOverride && (await overridden(e, () => presentEvent(e, true), 1))) return;
+    if (!skipOverride && hooks.presentOverride && (await overridden(e, () => presentEvent(e, true), 1))) return;
     switch (e.t) {
       case 'moved': {
         if (e.kind === 'teleport') {
@@ -926,7 +932,7 @@ function createRun(
         const end = splitActionGroup(events, i);
         const group = events.slice(i + 1, end);
         const nextEv = events[end];
-        if (e.action === 'jump') {
+        if (e.action === 'jump' || e.action === 'jumpBonus') {
           const pairedMove =
             nextEv?.t === 'moved' && nextEv.actor === e.actor && (nextEv.kind === 'jump' || nextEv.kind === 'teleport')
               ? nextEv
@@ -938,7 +944,7 @@ function createRun(
             if (pairedMove) await performJump(e.actor, pairedMove.path);
           };
           const count = 1 + group.length + (pairedMove ? 1 : 0);
-          if (!(await overridden(e, stock, count))) await stock();
+          if (!hooks.presentOverride || !(await overridden(e, stock, count))) await stock();
           else if (!stocked) {
             for (const g of group) await presentEvent(g);
             if (pairedMove) await performJump(e.actor, pairedMove.path);
@@ -951,7 +957,7 @@ function createRun(
           stocked = true;
           return presentAction(e, group);
         };
-        if (!(await overridden(e, stock, 1 + group.length))) await presentAction(e, group);
+        if (!hooks.presentOverride || !(await overridden(e, stock, 1 + group.length))) await presentAction(e, group);
         else if (!stocked) for (const g of group) await presentEvent(g);
         i = end;
       } else {

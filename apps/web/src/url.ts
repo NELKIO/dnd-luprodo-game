@@ -17,6 +17,7 @@ export interface GameRoute {
   skin: SkinId;
   preset: AtmospherePreset;
   cp: CheckpointId;
+  scenario?: string;
   seed?: string;
   lang: Lang;
   ui: boolean;
@@ -59,13 +60,16 @@ export function parseRoute(search: string): Route {
   const skin = q.get('skin');
   const cp = q.get('cp');
   const preset = q.get('preset');
-  if (skin === null && cp === null && preset === null) return { page: 'hub', lang, credits: q.get('credits') === '1' };
+  const scenario = q.get('scenario');
+  if (skin === null && cp === null && preset === null && scenario === null)
+    return { page: 'hub', lang, credits: q.get('credits') === '1' };
   const seed = q.get('seed');
   return {
     page: 'game',
     skin: normalizeSkinId(skin) ?? DEFAULT_SKIN,
     preset: preset === 'twilight' ? preset : DEFAULT_PRESET,
     cp: isCheckpoint(cp) ? cp : 'start',
+    ...(scenario ? { scenario } : {}),
     ...(seed ? { seed } : {}),
     lang,
     ui: q.get('ui') !== '0',
@@ -87,6 +91,7 @@ export function routeSearch(r: Route): string {
     q.set('skin', r.skin);
     q.set('cp', r.cp);
     q.set('preset', r.preset);
+    if (r.scenario) q.set('scenario', r.scenario);
     if (r.seed) q.set('seed', r.seed);
     q.set('lang', r.lang);
     if (!r.ui) q.set('ui', '0');

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { AnimeCombat } from '../src/vfx/animeCombat';
+import { fireball } from '../src/vfx/fire';
 import { healBurst } from '../src/vfx/heal';
 import { createParticleSystem } from '../src/vfx/particles';
 
@@ -52,5 +53,47 @@ describe('AnimeCombat', () => {
     ps.dispose();
     expect(group?.children).toHaveLength(0);
     expect(group?.parent).toBeNull();
+  });
+
+  it('fireball reuses cached sphere/ring geometries across casts, warms up safely, and keeps particle bursts lean', () => {
+    const fx = new AnimeCombat();
+    expect(() => fx.warmup()).not.toThrow();
+
+    fx.fireball(at, 6);
+    const first = [...fx.vfxGroup.children] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[];
+    expect(first).toHaveLength(3);
+    const [ring1, outer1, core1] = first as [
+      THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>,
+      THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>,
+      THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>,
+    ];
+    expect(outer1.geometry).toBe(core1.geometry);
+    const sphereDispose = vi.spyOn(outer1.geometry, 'dispose');
+    const ringDispose = vi.spyOn(ring1.geometry, 'dispose');
+
+    // После завершения первого взрыва общие геометрии НЕ диспозятся и переиспользуются вторым.
+    fx.tick(0.7, camera);
+    expect(fx.vfxGroup.children).toHaveLength(0);
+    expect(sphereDispose).not.toHaveBeenCalled();
+    expect(ringDispose).not.toHaveBeenCalled();
+
+    fx.fireball(at, 6);
+    const second = [...fx.vfxGroup.children] as THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>[];
+    expect(second).toHaveLength(3);
+    expect(second[0]?.geometry).toBe(ring1.geometry);
+    expect(second[1]?.geometry).toBe(outer1.geometry);
+    expect(second[2]?.geometry).toBe(core1.geometry);
+
+    fx.dispose();
+    expect(sphereDispose).toHaveBeenCalledTimes(1);
+    expect(ringDispose).toHaveBeenCalledTimes(1);
+
+    // Оптимизированный взрыв Огненного шара (radius 6, scale 1.5): ~90–120 сочных частиц вместо 339.
+    const ps = createParticleSystem();
+    fireball(ps, at, 1.5, 6);
+    expect(ps.live).toBeGreaterThanOrEqual(80);
+    expect(ps.live).toBeLessThanOrEqual(125);
+    expect(ps.combat?.vfxGroup.children).toHaveLength(3);
+    ps.dispose();
   });
 });

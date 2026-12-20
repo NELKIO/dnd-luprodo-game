@@ -15,6 +15,7 @@ import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from
 import { hasLineOfSight } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
 import { canLand } from '../spatial/nav';
+import { canSeeThroughHidden, observedByEnemies } from '../spatial/vision';
 import type { TargetSpec } from '../types/commands';
 import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } from '../types/content';
 import type { ActionId, EntityId, ValueExpr } from '../types/core';
@@ -526,7 +527,15 @@ export function validateAction(
     );
     reasons.push(...(lightExtra ? r.reasons.filter((x) => x.code !== 'notWielding') : r.reasons));
   }
-  reasons.push(...targetReasons(state, c, def, weapon, targets, content, map ? mapView(map, state) : undefined));
+  const view = map ? mapView(map, state) : undefined;
+  if (
+    (def.id === 'hide' || def.id === 'cunningHide') &&
+    view &&
+    observedByEnemies(state, c.id, content, view).length > 0
+  ) {
+    reasons.push({ code: 'inEnemySight' });
+  }
+  reasons.push(...targetReasons(state, c, def, weapon, targets, content, view));
   const deduped = dedupeReasons(reasons);
   return { ok: deduped.length === 0, reasons: deduped };
 }
@@ -572,6 +581,14 @@ function targetReasons(
         relationOf(c, tc) !== 'ally'
       )
         out.push({ code: 'invalidTarget' });
+      if (
+        id !== c.id &&
+        relationOf(c, tc) === 'enemy' &&
+        activeStatusIds(tc, content).has('hidden') &&
+        !canSeeThroughHidden(state, content, c, tc)
+      ) {
+        out.push({ code: 'targetHidden', params: { target: id } });
+      }
       if (id !== c.id && ((los && !los(c.id, id)) || obscured(state, content, c, tc.pos, creatureDistance(c, tc))))
         out.push({ code: 'noLineOfSight', params: { target: id } });
       if (t.filter) {

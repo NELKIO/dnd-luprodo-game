@@ -150,15 +150,29 @@ function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   if (!road) return;
   const rnd = rngFrom('roadside');
   const s = new Sculpt();
-  // Milestones and fence caps replace the ends of the four parapets, never new obstacles.
+  // Сплошная каменная сердцевина внутри гряд (`ridge_n`/`ridge_s`) от подложки (`-0.30`) до плит верха:
+  // гарантирует, что через стыки стен, углы или трещины плит никогда не проглянет небо или фон.
+  for (const b of brushes) {
+    if (b.kind !== 'platform' || !b.tags?.includes('ridge')) continue;
+    const inset = 0.08;
+    const w = b.max.x - b.min.x - inset * 2;
+    const d = b.max.z - b.min.z - inset * 2;
+    const minY = b.min.y - 0.3;
+    const maxY = b.max.y - 0.14;
+    if (w > 0.2 && d > 0.2 && maxY > minY) {
+      s.box('#6d5d4b', (b.min.x + b.max.x) / 2, (minY + maxY) / 2, (b.min.z + b.max.z) / 2, w, maxY - minY, d);
+    }
+  }
+  // Столбики на концах парапетов мостика: оборачивают балюстраду 0,5 м СНАРУЖИ (глубина 0,56–0,64, верх 1,08)
+  // и уходят на 8 см в грунт — полностью исключают Z-fighting с гранями `barrier` на z и y = 1.0.
   for (const b of brushes) {
     if (!b.tags?.includes('parapet')) continue;
     const z = (b.min.z + b.max.z) / 2;
-    for (const x of [b.min.x + 0.21, b.max.x - 0.21]) {
-      s.box('#6a4130', x, 0.44, z, 0.38, 0.88, 0.42);
-      s.box('#af8352', x, 0.75, z, 0.397, 0.09, 0.455);
-      s.box(marble, x, 0.935, z, 0.413, 0.13, 0.486);
-      for (const k of [-1, 1]) s.gem(gold, x, 0.508, z + k * 0.217, 0.12, 0.171, 0.029);
+    for (const x of [b.min.x + 0.22, b.max.x - 0.22]) {
+      s.box('#6a4130', x, 0.42, z, 0.44, 1.0, 0.56);
+      s.box('#af8352', x, 0.82, z, 0.47, 0.1, 0.6);
+      s.box(marble, x, 1.01, z, 0.5, 0.14, 0.64);
+      for (const k of [-1, 1]) s.gem(gold, x, 0.52, z + k * 0.3, 0.12, 0.171, 0.032);
     }
   }
   for (const k of [-1, 1]) {
@@ -167,13 +181,19 @@ function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
       if (brushes.some((b) => b.tags?.includes('parapet') && x > b.min.x - 0.25 && x < b.max.x + 0.25)) continue;
       if (brushes.some((b) => b.id === 'road_cross' && x > b.min.x && x < b.max.x)) continue;
       const z = edge + k * 0.19;
-      s.add(rnd() > 0.5 ? '#b8a783' : '#998773', new THREE.DodecahedronGeometry().scale(0.302, 0.074, 0.207), x, 0, z);
+      s.add(
+        rnd() > 0.5 ? '#b8a783' : '#998773',
+        new THREE.DodecahedronGeometry().scale(0.302, 0.074, 0.207),
+        x,
+        -0.025,
+        z,
+      );
       for (let i = 0; i < 3; i++) {
         const dz = z + k * (0.31 + rnd() * 0.408);
         s.rod(
           i === 1 ? '#99c65c' : '#658d46',
-          [x, 0, dz],
-          [x - 0.16 + i * 0.14, 0.12 + rnd() * 0.129, dz + 0.06],
+          [x, -0.06, dz],
+          [x - 0.16 + i * 0.14, 0.09 + rnd() * 0.129, dz + 0.06],
           0.08,
           0,
           4,

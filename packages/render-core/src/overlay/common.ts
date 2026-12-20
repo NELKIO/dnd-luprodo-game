@@ -6,7 +6,16 @@ import * as THREE from 'three';
 import type { OverlayBlending, OverlayColor, OverlayStyle } from '../types';
 
 /** Порядок отрисовки прозрачных слоёв оверлея (после сцены). */
-export const RENDER_ORDER = { rings: 900, aoe: 901, path: 902, highlights: 903, markers: 904, icons: 920 } as const;
+export const RENDER_ORDER = {
+  visionCones: 898,
+  visionConesEdge: 899,
+  rings: 900,
+  aoe: 901,
+  path: 902,
+  highlights: 903,
+  markers: 904,
+  icons: 920,
+} as const;
 
 /** Общие uniforms: снап, мягкость, свечение, прозрачность, подъём, время, режим смешивания. */
 export const GLSL_COMMON = /* glsl */ `

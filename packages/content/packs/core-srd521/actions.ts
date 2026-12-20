@@ -265,7 +265,7 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     economy: { movement: { ft: 15 } },
     targeting: { type: 'point', range: { ft: 15 } },
     resolution: { kind: 'auto' },
-    outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { ft: 15 }, provokes: true }] },
+    outcomes: { once: [{ e: 'move', who: 'self', kind: 'jump', d: { ft: 15 }, provokes: true }] },
   }),
   // 2024: выпить зелье или дать его существу рядом — бонусное действие.
   A.action('drinkPotion', {

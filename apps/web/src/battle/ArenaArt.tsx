@@ -4,6 +4,7 @@ import { useId } from 'react';
 export function ArenaArt({ id }: { id: string }) {
   const sky = useId();
   const road = id === 'provincialRoad',
+    caravan = id === 'caravanAmbush',
     throne = id === 'throneHall',
     academy = id === 'academyHall',
     bridge = id === 'astralBridge';
@@ -16,7 +17,7 @@ export function ArenaArt({ id }: { id: string }) {
         </linearGradient>
       </defs>
       <rect width="320" height="112" fill={`url(#${sky})`} />
-      <circle cx={road ? 222 : 160} cy="32" r="23" fill="#fff2bd" />
+      <circle cx={road || caravan ? 222 : 160} cy="32" r="23" fill="#fff2bd" />
       <path fill="#86432b" opacity=".55" d="M0 29L70 60 126 36 182 59 280 26 320 56V112H0Z" />
       {bridge ? (
         <>
@@ -29,6 +30,29 @@ export function ArenaArt({ id }: { id: string }) {
             d="M62 24L68 38L62 46L56 38ZM258 22L264 36L258 44L252 36ZM160 12L166 23L160 30L154 23Z"
           />
           <circle cx="160" cy="54" r="5" fill="#ffd97a" />
+        </>
+      ) : caravan ? (
+        <>
+          <path fill="#542d1a" d="M0 44Q96 58 160 66Q238 48 320 42V112H0Z" />
+          <path fill="#eebe75" d="M36 112Q156 80 164 74Q178 82 284 112Z" />
+          {[14, 48, 272, 306].map((x, i) => (
+            <path
+              key={x}
+              transform={`translate(${x} 82) scale(${i === 0 || i === 3 ? 1.15 : 0.85})`}
+              d="M-23 0L-8-27H-18L-6-48H-13L0-82 14-48H7L21-27H9L27 0Z"
+            />
+          ))}
+          {[116, 204].map((x) => (
+            <g key={x} transform={`translate(${x} 78)`}>
+              <path fill="#e6cfa2" d="M-24 0V-14A24 16 0 0 1 24-14V0Z" />
+              <path d="M-28 0H28V10H-28Z" />
+              <circle cx="-16" cy="11" r="7" />
+              <circle cx="16" cy="11" r="7" />
+              <circle cx="-16" cy="11" r="2.5" fill="#d8a25e" />
+              <circle cx="16" cy="11" r="2.5" fill="#d8a25e" />
+              <circle cx="29" cy="-4" r="3" fill="#ffd26e" />
+            </g>
+          ))}
         </>
       ) : road ? (
         <>

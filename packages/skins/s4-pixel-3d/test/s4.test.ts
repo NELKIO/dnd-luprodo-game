@@ -875,4 +875,15 @@ describe('S4 SkinModule export', () => {
     expect(s4Skin.theme.fonts).toEqual(['Cormorant Garamond', 'Forum', 'Golos Text']);
     expect(typeof s4Skin.createRenderer).toBe('function');
   });
+
+  it('quantizes Kairen and Siren golden hair shades to rich gold palette entries in both sakura and twilight', () => {
+    const sakuraGolds = new Set(['#fae078', '#f2d28b', '#eb9b38', '#c49654']);
+    const twilightGolds = new Set(['#f5c678', '#dfcaa0', '#d97f34', '#b69d72']);
+    for (const hex of ['#f2c850', '#ecba40']) {
+      expect(sakuraGolds.has(nearestPaletteColor(hexToRgb(hex), S4_PALETTE_SAKURA).hex), `${hex}@sakura`).toBe(true);
+      expect(twilightGolds.has(nearestPaletteColor(hexToRgb(hex), S4_PALETTE_TWILIGHT).hex), `${hex}@twilight`).toBe(
+        true,
+      );
+    }
+  });
 });

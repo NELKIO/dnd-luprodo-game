@@ -20,6 +20,8 @@ export const HAIR_COLORS = [
   '#57352c',
   '#92513d',
   '#d79255',
+  '#f2c850',
+  '#ecba40',
   '#ffe297',
   '#ffffed',
   '#a6b0bd',
@@ -64,6 +66,18 @@ export const PORTRAIT_IDS = [
   'amy-crimson',
   'eugene-reincarnated',
   'sienna-archmage',
+  'arch-fighter',
+  'arch-rogue',
+  'arch-cleric',
+  'arch-wizard',
+  'arch-paladin',
+  'arch-ranger',
+  'arch-barbarian',
+  'arch-bard',
+  'arch-druid',
+  'arch-monk',
+  'arch-sorcerer',
+  'arch-warlock',
 ];
 
 export interface CharacterAppearance {

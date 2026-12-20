@@ -16,6 +16,7 @@ import { flatDistance as flat, footprintRadius } from '../../spatial/footprint';
 import { groundHeightAt } from '../../spatial/height';
 import { mapView } from '../../spatial/mapView';
 import { MAX_STEP_HEIGHT } from '../../spatial/nav';
+import { facingBetween } from '../../spatial/vision';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { Vec3 } from '../../types/core';
 import type { GameEvent } from '../../types/events';
@@ -98,14 +99,21 @@ export function moveEffect(
     }
   }
   if (flat(start, end) < EPS && Math.abs(start.y - end.y) < EPS) return;
-  if (draft.combat?.turn.actorId === who && (effect.kind === 'teleport' || effect.kind === 'shift'))
+  if (
+    draft.combat?.turn.actorId === who &&
+    (effect.kind === 'teleport' || effect.kind === 'shift' || effect.kind === 'jump')
+  )
     draft.combat.turn.moved = true;
+  if (effect.kind === 'jump' || effect.kind === 'shift') {
+    const f = facingBetween(start, end);
+    if (f !== undefined) c.facing = f;
+  }
   c.pos = end;
   emit(draft, out, {
     t: 'moved',
     actor: who,
     path: [start, { ...end }],
-    kind: effect.kind === 'teleport' ? 'teleport' : 'forced',
+    kind: effect.kind === 'teleport' ? 'teleport' : effect.kind === 'jump' ? 'jump' : 'forced',
     cost: 0,
   });
 }

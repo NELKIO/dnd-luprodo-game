@@ -863,4 +863,35 @@ describe('geometry safety & GPU cleanup regressions', () => {
     (shieldMesh.material as THREE.Material).dispose();
     mats.dispose();
   });
+
+  it('Эйрен и Широн имеют благородный золотой цвет и многослойную аниме-причёску с асимметричным пробором и чёлкой', async () => {
+    const { CHARACTER_DEFS } = await import('../src/characters/loadCharacter');
+    expect(CHARACTER_DEFS['kairen-irsan']?.appearance?.hairColor).toBe('#f2c850');
+    expect(CHARACTER_DEFS['siren-infinite']?.appearance?.hairColor).toBe('#ecba40');
+
+    for (const style of ['short', 'spiky'] as const) {
+      const hair = buildHairMesh(style, style === 'short' ? '#f2c850' : '#ecba40') as THREE.Mesh;
+      expect(hair).toBeInstanceOf(THREE.Mesh);
+      const pos = hair.geometry.getAttribute('position') as THREE.BufferAttribute;
+      let frontLowestY = Number.POSITIVE_INFINITY;
+      let sumXHigh = 0;
+      let countHigh = 0;
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        if (z > 0.36) frontLowestY = Math.min(frontLowestY, y);
+        if (y > 0.98) {
+          sumXHigh += x;
+          countHigh++;
+        }
+      }
+      // Изящная удлинённая чёлка спускается на лоб/виски ниже 0.50, а верхний гребень макушки имеет асимметричный пробор.
+      expect(frontLowestY, `${style}: bangs reach brow`).toBeLessThan(0.5);
+      expect(countHigh).toBeGreaterThan(0);
+      expect(Math.abs(sumXHigh / countHigh), `${style}: asymmetric crown crest`).toBeGreaterThan(0.015);
+      hair.geometry.dispose();
+      (hair.material as THREE.Material).dispose();
+    }
+  });
 });

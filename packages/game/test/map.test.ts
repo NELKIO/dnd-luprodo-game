@@ -77,12 +77,13 @@ describe('trialCourtyard', () => {
     }
   });
 
-  it('объекты: 6 колонн, 3 бочки с маслом, 4 факела, запертый сундук (Сл 13), ворота и арка', () => {
+  it('объекты: 6 колонн, 3 бочки с маслом, 4 факела, запертый сундук (Сл 13), ворота (без центральной перемычки арки)', () => {
     expect(trialCourtyard.brushes.filter((b) => b.kind === 'pillar')).toHaveLength(6);
     const kinds = trialCourtyard.props.map((p) => p.kind);
     expect(kinds.filter((k) => k === 'barrel_oil')).toHaveLength(3);
     expect(kinds.filter((k) => k === 'torch')).toHaveLength(4);
-    expect(kinds).toEqual(expect.arrayContaining(['gate', 'arch', 'chest', 'ladder']));
+    expect(kinds).toEqual(expect.arrayContaining(['gate', 'chest', 'ladder']));
+    expect(kinds).not.toContain('arch');
     const chest = trialCourtyard.props.find((p) => p.id === 'chest_trial');
     expect(chest).toMatchObject({ lockDc: 13, state: { locked: true } });
     expect(trialCourtyard.lighting.timeOfDay).toBe('dusk');

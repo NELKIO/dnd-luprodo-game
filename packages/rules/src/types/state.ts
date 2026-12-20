@@ -181,36 +181,42 @@ export interface ItemInstance {
   identified?: boolean;
 }
 
+export interface TurnState {
+  actorId: EntityId;
+  movementLeft: number;
+  moved?: boolean;
+  /**
+   * Сколько действий потрачено. (A4) Ресурс хода `'action'` (Action Surge) вычитает: может стать отрицательным,
+   * если лишнее действие получено до основного. Доступно действий: `actionsAllowed` − `actionUsed`.
+   */
+  actionUsed: number;
+  hasteUsed?: boolean;
+  bonusUsed: boolean;
+  reactionUsed: Record<EntityId, boolean>;
+  /**
+   * (A4) Сколько атак осталось в уже начатом действии «Атака» (Extra Attack); 0 — действие «Атака» не начато.
+   * В начале хода — 0 (`newTurnState`).
+   */
+  attacksLeft: number;
+  spellSlotSpentThisTurn: boolean;
+  /** (A4) Экземпляр лёгкого оружия, которым атаковали в действии «Атака» в этот ход (свойство Light). */
+  lightAttackItem?: string;
+  /** (A4) Дополнительная атака свойства Light в этот ход уже сделана. */
+  lightExtraUsed?: boolean;
+  /** В этом ходу использовано «Твёрдое прицеливание» (скорость остаётся 0 до конца хода). */
+  steadyAimUsed?: boolean;
+}
+
 export interface CombatState {
   round: number;
   order: { entityId: EntityId; initiative: number; tiebreak: number }[];
   /** Чей ход. */
   index: number;
-  turn: {
-    actorId: EntityId;
-    movementLeft: number;
-    moved?: boolean;
-    /**
-     * Сколько действий потрачено. (A4) Ресурс хода `'action'` (Action Surge) вычитает: может стать отрицательным,
-     * если лишнее действие получено до основного. Доступно действий: `actionsAllowed` − `actionUsed`.
-     */
-    actionUsed: number;
-    hasteUsed?: boolean;
-    bonusUsed: boolean;
-    reactionUsed: Record<EntityId, boolean>;
-    /**
-     * (A4) Сколько атак осталось в уже начатом действии «Атака» (Extra Attack); 0 — действие «Атака» не начато.
-     * В начале хода — 0 (`newTurnState`).
-     */
-    attacksLeft: number;
-    spellSlotSpentThisTurn: boolean;
-    /** (A4) Экземпляр лёгкого оружия, которым атаковали в действии «Атака» в этот ход (свойство Light). */
-    lightAttackItem?: string;
-    /** (A4) Дополнительная атака свойства Light в этот ход уже сделана. */
-    lightExtraUsed?: boolean;
-    /** В этом ходу использовано «Твёрдое прицеливание» (скорость остаётся 0 до конца хода). */
-    steadyAimUsed?: boolean;
-  };
+  turn: TurnState;
+  /** Сохранённые состояния ходов участников текущего непрерывного блока инициативы (BG3 Shared Initiative Group). */
+  groupTurns?: Record<EntityId, TurnState>;
+  /** Кто из текущего блока инициативы уже завершил свой ход. */
+  groupDone?: EntityId[];
 }
 
 export interface DialogueState {

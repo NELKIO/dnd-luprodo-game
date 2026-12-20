@@ -3,14 +3,16 @@ import { type Draft, reject } from '../context';
 import { emit } from '../events/emit';
 import { newTurnState } from '../pipeline/economy';
 import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resolve';
+import { cloneState } from '../pipeline/session';
 import { speedOf } from '../queries/speed';
 import { removeStatuses } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
+import type { EntityId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
-import type { Creature, GameState } from '../types/state';
+import type { CombatState, Creature, GameState } from '../types/state';
 import { awardXp } from '../world/progression';
 
 const XP_BY_CR: Record<number, number> = {
@@ -62,6 +64,123 @@ export function checkCombatEnd(d: TurnDraft): boolean {
   return true;
 }
 
+interface BlockSpan {
+  indices: number[];
+  ids: EntityId[];
+  doneIndices: number[];
+}
+
+/**
+ * Внутренний расчёт границ текущего непрерывного блока инициативы вокруг `combat.index`
+ * (строго в рамках одного раунда, без перескока через конец/начало массива).
+ * Пропускает мёртвых и сбежавших между союзниками с тем же не-AI контроллером.
+ */
+function blockSpan(state: GameState): BlockSpan {
+  const b = state.combat;
+  if (!b || b.order.length === 0) return { indices: [], ids: [], doneIndices: [] };
+  const curIdx =
+    b.index >= 0 && b.index < b.order.length ? b.index : b.order.findIndex((o) => o.entityId === b.turn.actorId);
+  if (curIdx < 0) return { indices: [], ids: [], doneIndices: [] };
+  const curEntry = b.order[curIdx];
+  const cur = curEntry ? state.entities[curEntry.entityId] : undefined;
+  if (!cur || cur.controller === 'ai') return { indices: [], ids: [], doneIndices: [] };
+  const ctrl = cur.controller;
+  const doneSet = new Set(b.groupDone ?? []);
+  // Нижняя граница блока: при входе в блок без истории переключений (`groupTurns`/`groupDone`)
+  // бойцы левее `curIdx` уже отходили в этом раунде (и даже если враг между блоками умер, они не ходят повторно).
+  let blockFloor = curIdx;
+  if (b.groupTurns) {
+    for (const id of Object.keys(b.groupTurns)) {
+      const idx = b.order.findIndex((o) => o.entityId === id);
+      if (idx >= 0 && idx < blockFloor) blockFloor = idx;
+    }
+  }
+  for (const id of doneSet) {
+    const idx = b.order.findIndex((o) => o.entityId === id);
+    if (idx >= 0 && idx < blockFloor) blockFloor = idx;
+  }
+
+  const indices: number[] = [];
+  const doneIndices: number[] = [];
+  const scan = (step: -1 | 1) => {
+    const minI = step < 0 ? blockFloor : 0;
+    for (let i = curIdx + step; i >= minI && i < b.order.length; i += step) {
+      const entry = b.order[i];
+      const e = entry ? state.entities[entry.entityId] : undefined;
+      if (!e || e.fled || e.life.state === 'dead') {
+        if (entry && doneSet.has(entry.entityId)) doneIndices.push(i);
+        continue;
+      }
+      if (doneSet.has(e.id)) {
+        if (e.controller === ctrl) {
+          doneIndices.push(i);
+          if (e.life.state === 'alive') indices.push(i);
+          continue;
+        }
+        break;
+      }
+      if (e.controller === ctrl && e.life.state === 'alive') {
+        indices.push(i);
+        continue;
+      }
+      break;
+    }
+  };
+  scan(-1);
+  if (!cur.fled && cur.life.state === 'alive') indices.push(curIdx);
+  if (doneSet.has(cur.id)) doneIndices.push(curIdx);
+  scan(1);
+  indices.sort((a, z) => a - z);
+  return {
+    indices,
+    ids: indices.map((i) => (b.order[i] as CombatState['order'][number]).entityId),
+    doneIndices,
+  };
+}
+
+/**
+ * Непрерывный блок инициативы (BG3 Shared Initiative Group) вокруг текущего `combat.index`:
+ * все живые (`life.state === 'alive' && !fled`) бойцы с тем же не-AI `controller`, идущие подряд
+ * в пределах текущего раунда (пропуская мёртвых/сбежавших между ними).
+ */
+export function sharedTurnGroup(state: GameState): EntityId[] {
+  const b = state.combat;
+  if (!b) return [];
+  const cur = state.entities[b.turn.actorId];
+  if (!cur || cur.controller === 'ai' || cur.life.state !== 'alive' || cur.fled) return [];
+  return blockSpan(state).ids;
+}
+
+/** Активирует участника текущего блока инициативы: восстанавливает сохранённый ход или начинает новый. */
+function activateGroupActor(
+  s: GameState,
+  content: ContentBundle,
+  out: GameEvent[],
+  map: CompiledMap | undefined,
+  actor: EntityId,
+  hops = 0,
+): void {
+  const b = s.combat;
+  if (!b) return;
+  const nextIdx = b.order.findIndex((o) => o.entityId === actor);
+  if (nextIdx < 0) reject('noCombatants');
+  b.index = nextIdx;
+
+  const saved = b.groupTurns?.[actor];
+  if (saved) {
+    const currentReactions = { ...b.turn.reactionUsed };
+    b.turn = { ...saved, reactionUsed: currentReactions };
+    if (b.groupTurns) {
+      delete b.groupTurns[actor];
+      if (Object.keys(b.groupTurns).length === 0) delete b.groupTurns;
+    }
+    emit(s, out, { t: 'turnStarted', actor });
+    return;
+  }
+
+  beginTurn(s, content, out, map, false, hops);
+}
+
 export function beginTurn(
   s: GameState,
   content: ContentBundle,
@@ -74,6 +193,7 @@ export function beginTurn(
   if (!b) return;
   const actor = b.order[b.index]?.entityId;
   if (!actor) reject('noCombatants');
+  const startedAlive = s.entities[actor]?.life.state === 'alive' && !s.entities[actor]?.fled;
   if (newRound) {
     emit(s, out, { t: 'roundStarted', round: b.round });
     roundStartRules(s, out);
@@ -89,13 +209,29 @@ export function beginTurn(
     const td: TurnDraft = { s, content, out, ...(map ? { map } : {}) };
     if (checkCombatEnd(td)) return;
     if (hops < b.order.length && turnEndRules(s, actor, content, map, out) === 'continue') {
-      advanceTurn(td, hops + 1);
+      advanceTurn(td, hops + 1, !startedAlive);
     }
   }
 }
 
+/** Свободное переключение активного бойца внутри общего блока инициативы (BG3 Shared Initiative Group). */
+export function switchTurnActor(d: Draft, actor: EntityId): void {
+  const { s, content, out, map } = d;
+  const b = s.combat;
+  if (!b) reject('notInCombat');
+  if (s.pendingReaction) reject('reactionPending');
+  const curId = b.turn.actorId;
+  if (actor === curId) reject('invalidTarget');
+  const group = sharedTurnGroup(s);
+  if (!group.includes(actor)) reject('notYourTurn');
+  if (b.groupDone?.includes(actor)) reject('notYourTurn');
+
+  b.groupTurns = { ...(b.groupTurns ?? {}), [curId]: cloneState(b.turn) };
+  activateGroupActor(s, content, out, map, actor, 0);
+}
+
 /** Продолжение после onTurnEnd, в том числе при паузе на реакции на урон поверхности. */
-export function advanceTurn(d: TurnDraft, hops = 0): void {
+export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
   const { s, content, out, map } = d;
   const b = s.combat;
   if (!b || s.pendingReaction) return;
@@ -103,6 +239,33 @@ export function advanceTurn(d: TurnDraft, hops = 0): void {
   tickStatuses(s, { phase: 'turnEnd', actor }, content, out);
   emit(s, out, { t: 'turnEnded', actor });
   if (checkCombatEnd(d)) return;
+
+  if (!skipGroup) {
+    const done = new Set(b.groupDone ?? []);
+    done.add(actor);
+    b.groupDone = [...done];
+    if (b.groupTurns) {
+      delete b.groupTurns[actor];
+      if (Object.keys(b.groupTurns).length === 0) delete b.groupTurns;
+    }
+
+    const span = blockSpan(s);
+    const remaining = span.ids.filter((id) => !done.has(id));
+    if (remaining.length > 0) {
+      activateGroupActor(s, content, out, map, remaining[0] as EntityId, hops);
+      return;
+    }
+
+    // Весь блок завершён: очищаем состояние блока и переходим к первому живому бойцу ПОСЛЕ конца блока.
+    const blockEnd = Math.max(b.index, ...span.indices, ...span.doneIndices);
+    delete b.groupTurns;
+    delete b.groupDone;
+    b.index = blockEnd;
+  } else {
+    delete b.groupTurns;
+    delete b.groupDone;
+  }
+
   const previousRound = b.round;
   for (let i = 0; i < b.order.length; i++) {
     b.index = (b.index + 1) % b.order.length;

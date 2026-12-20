@@ -114,9 +114,10 @@ describe('Tooltip: не перекрывает .lp-slot__drawer', () => {
   });
 });
 
-describe('Арт: сброс HTTP-кеша портретов (?v=2)', () => {
-  it('withArtVersion добавляет ?v=2, сохраняет существующие параметры и хеш, не дублирует v=', () => {
+describe('Арт: сброс HTTP-кеша портретов и панелей (?v=3)', () => {
+  it('withArtVersion добавляет ?v=3, сохраняет существующие параметры и хеш, не дублирует v=', () => {
     expect(withArtVersion(undefined)).toBeUndefined();
+    expect(ART_VERSION).toBe('3');
     expect(withArtVersion('/assets/art/portraits/painted/tamir-vale.webp')).toBe(
       `/assets/art/portraits/painted/tamir-vale.webp?v=${ART_VERSION}`,
     );
@@ -128,7 +129,7 @@ describe('Арт: сброс HTTP-кеша портретов (?v=2)', () => {
     );
   });
 
-  it('createArt().portrait добавляет ?v=2, не ломая panel/icon URL', () => {
+  it('createArt().portrait и panel добавляют ?v=3, не ломая icon URL', () => {
     const art = createArt(
       {
         'portraits/painted': { 'tamir-vale': 'portraits/painted/tamir-vale.webp' },
@@ -139,7 +140,7 @@ describe('Арт: сброс HTTP-кеша портретов (?v=2)', () => {
       'painted',
     );
     expect(art.portrait('tamir-vale')).toBe(`/assets/art/portraits/painted/tamir-vale.webp?v=${ART_VERSION}`);
-    expect(art.panel('p1')).toBe('/assets/art/panels/p1.webp');
+    expect(art.panel('p1')).toBe(`/assets/art/panels/p1.webp?v=${ART_VERSION}`);
     expect(art.icon('sword')).toBe('/assets/art/icons/sword.webp');
   });
 });

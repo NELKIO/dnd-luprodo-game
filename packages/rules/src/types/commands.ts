@@ -39,6 +39,7 @@ export type Command =
       itemId?: string;
     }
   | { t: 'endTurn'; actor: EntityId }
+  | { t: 'switchTurnActor'; actor: EntityId }
   | { t: 'reaction'; promptId: string; accept: boolean; option?: string }
   | { t: 'interact'; actor: EntityId; target: { prop: PropId } | { entity: EntityId }; verb: InteractVerb }
   | { t: 'dialogueChoose'; optionId: string }

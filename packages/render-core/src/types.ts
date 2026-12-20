@@ -300,13 +300,19 @@ export interface OverlayLayerOptions {
   parent?: THREE.Object3D;
 }
 
+export interface VisionConeOverlaySpec {
+  readonly entityId: string;
+  readonly points: readonly Vec3[];
+  readonly alert?: boolean;
+}
+
 export interface OverlayLayer {
   readonly group: THREE.Group;
   /**
    * Новый оверлей. Ожидается **новый объект** на каждое изменение (как публикует контроллер ввода): тот же объект —
    * без работы. Подсказки прошлого оверлея сбрасываются; новые можно передать вторым аргументом или `setHints`.
    */
-  set(o: OverlayState, hints?: OverlayHints): void;
+  set(o: OverlayState & { readonly visionCones?: readonly VisionConeOverlaySpec[] }, hints?: OverlayHints): void;
   setHints(h: OverlayHints): void;
   setStyle(style: OverlayStyle): void;
   /** Анимация и позиции подсветок по живым позициям. Без аллокаций. */

@@ -147,10 +147,15 @@ export function applyStatus(
     }
   };
 
+  const params =
+    statusId === 'hidden' && typeof opts.params?.stealthRoll !== 'number'
+      ? { ...(opts.params ?? {}), stealthRoll: 10 }
+      : opts.params;
+
   const refresh = (inst: StatusInstance): string => {
     if (duration !== 'instant') inst.duration = duration;
     inst.sourceId = sourceId;
-    if (opts.params) inst.params = { ...opts.params };
+    if (params) inst.params = { ...params };
     const holder = inst.concentrationOf;
     if (holder !== opts.concentrationOf) {
       if (opts.concentrationOf === undefined) delete inst.concentrationOf;
@@ -213,7 +218,7 @@ export function applyStatus(
     duration: duration === 'instant' ? 'permanent' : duration,
     ...(def.levels ? { level: Math.min(def.levels.max, opts.level ?? 1) } : {}),
     ...(opts.concentrationOf !== undefined ? { concentrationOf: opts.concentrationOf } : {}),
-    ...(opts.params ? { params: { ...opts.params } } : {}),
+    ...(params ? { params: { ...params } } : {}),
   };
   c.statuses.push(inst);
   track(draft, inst);

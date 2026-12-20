@@ -122,7 +122,7 @@ export type Effect =
   | {
       e: 'move';
       who: Subject;
-      kind: 'push' | 'pull' | 'teleport' | 'shift';
+      kind: 'push' | 'pull' | 'teleport' | 'shift' | 'jump';
       d: Distance;
       from?: Subject;
       provokes?: boolean;

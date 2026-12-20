@@ -198,6 +198,7 @@ export function GameHost(props: GameHostProps) {
       props.match?.game ??
       createGameSession({
         cp: props.route.cp,
+        ...(props.route.scenario ? { scenarioId: props.route.scenario } : {}),
         ...(props.route.seed ? { seed: props.route.seed } : {}),
         ...(props.initialSave ? { saveState: props.initialSave.state } : {}),
         ...(props.battleConfig ? { battleConfig: props.battleConfig } : {}),
@@ -215,6 +216,7 @@ export function GameHost(props: GameHostProps) {
           })
         : createGameSession({
             cp: 'start',
+            ...(props.route.scenario ? { scenarioId: props.route.scenario } : {}),
             houseRules,
             autoAi: false,
             ...(props.route.seed ? { seed: props.route.seed } : {}),
@@ -222,7 +224,15 @@ export function GameHost(props: GameHostProps) {
       setGame((g) => ({ n: g.n + 1, hub }));
       if (!props.battleConfig) props.onRoute({ cp: 'start' });
     },
-    [props.battleConfig, props.route.cp, props.route.seed, props.onRoute, props.match, props.onExit],
+    [
+      props.battleConfig,
+      props.route.cp,
+      props.route.scenario,
+      props.route.seed,
+      props.onRoute,
+      props.match,
+      props.onExit,
+    ],
   );
   return <GameView key={game.n} game={game.hub} {...props} onNewGame={newGame} />;
 }

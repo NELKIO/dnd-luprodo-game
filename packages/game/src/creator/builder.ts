@@ -475,7 +475,7 @@ export const PRESET_ACADEMY_HEROES = [
     name: 'Эйрен Лупродо',
     speciesId: 'human',
     subclassId: 'battleMaster',
-    hairColor: '#d79255',
+    hairColor: '#f2c850',
     outfitPrimary: '#304880',
     accentColor: '#ebc775',
     classId: 'fighter',
@@ -540,7 +540,7 @@ export const PRESET_ACADEMY_HEROES = [
     mainHand: 'quarterstaff',
     spells: ['fireball', 'lightningBolt', 'haste'],
     hairStyle: 'spiky',
-    hairColor: '#ee9435',
+    hairColor: '#ecba40',
     outfitPrimary: '#242233',
     accentColor: '#d88643',
     bodyType: 'slim',
@@ -611,7 +611,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#304880',
     accentColor: '#ebc775',
     bodyType: 'sturdy',
-    portraitId: 'kairen-irsan',
+    portraitId: 'arch-fighter',
   },
   {
     id: 'classRogue',
@@ -626,7 +626,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#242233',
     accentColor: '#992e46',
     bodyType: 'slim',
-    portraitId: 'ilvera-tess',
+    portraitId: 'arch-rogue',
   },
   {
     id: 'classCleric',
@@ -641,7 +641,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#b3becd',
     accentColor: '#ebc775',
     bodyType: 'sturdy',
-    portraitId: 'tamir-vale',
+    portraitId: 'arch-cleric',
   },
   {
     id: 'classWizard',
@@ -657,7 +657,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#589acf',
     accentColor: '#fcf0d7',
     bodyType: 'slim',
-    portraitId: 'pim-okar',
+    portraitId: 'arch-wizard',
   },
   {
     id: 'classPaladin',
@@ -673,7 +673,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#fcf0d7',
     accentColor: '#ebc775',
     bodyType: 'athletic',
-    portraitId: 'amy-crimson',
+    portraitId: 'arch-paladin',
   },
   {
     id: 'classRanger',
@@ -689,7 +689,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#467454',
     accentColor: '#b3becd',
     bodyType: 'athletic',
-    portraitId: 'eugene-reincarnated',
+    portraitId: 'arch-ranger',
   },
   {
     id: 'classBarbarian',
@@ -705,7 +705,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#6e5546',
     accentColor: '#d88643',
     bodyType: 'sturdy',
-    portraitId: 'horven-dol',
+    portraitId: 'arch-barbarian',
   },
   {
     id: 'classBard',
@@ -721,7 +721,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#992e46',
     accentColor: '#ebc775',
     bodyType: 'slim',
-    portraitId: 'lissa-magpie',
+    portraitId: 'arch-bard',
   },
   {
     id: 'classDruid',
@@ -737,7 +737,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#467454',
     accentColor: '#d88643',
     bodyType: 'athletic',
-    portraitId: 'lissa-magpie',
+    portraitId: 'arch-druid',
   },
   {
     id: 'classMonk',
@@ -752,7 +752,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#d88643',
     accentColor: '#fcf0d7',
     bodyType: 'athletic',
-    portraitId: 'corvin-gast',
+    portraitId: 'arch-monk',
   },
   {
     id: 'classSorcerer',
@@ -768,7 +768,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#992e46',
     accentColor: '#ec637d',
     bodyType: 'slim',
-    portraitId: 'siren-infinite',
+    portraitId: 'arch-sorcerer',
   },
   {
     id: 'classWarlock',
@@ -784,7 +784,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     outfitPrimary: '#473746',
     accentColor: '#7b4ca9',
     bodyType: 'slim',
-    portraitId: 'sienna-archmage',
+    portraitId: 'arch-warlock',
   },
 ] as const;
 

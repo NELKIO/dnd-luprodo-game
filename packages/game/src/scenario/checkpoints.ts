@@ -430,6 +430,18 @@ export function buildCheckpoint(cp: CheckpointId, opts: BuildCheckpointOptions):
     });
     const r = createRunner(initial, [], opts.content, opts.map);
     const leader = r.state.party.leader;
+    // Для дополнительных сюжетных глав (например, stage0-caravan) на `start` сохраняем
+    // стартовый диалог засады, чтобы игрок сам прошёл сцену и выбрал исход проверки/боя.
+    if (scenarioId !== 'stage0-trial') {
+      save({
+        cp: 'start',
+        seed: opts.seed,
+        state: structuredClone(r.state),
+        log: structuredClone(r.log),
+        input: { selection: [leader] },
+      });
+      return r;
+    }
     // Закрываем стартовый диалог (proctor_intro) до режима исследования.
     let guard = 0;
     while (r.state.mode === 'dialogue' && r.state.dialogue && guard++ < 16) {
@@ -462,9 +474,11 @@ export function buildCheckpoint(cp: CheckpointId, opts: BuildCheckpointOptions):
 
   // ─── 2. dialogue ────────────────────────────────────────────────────────────
   const leader = r.state.party.leader;
-  r.tryRun({ t: 'moveTo', actor: leader, dest: { x: 16.25, y: 0, z: 15.25 }, group: true });
-  const trigger = scenario.zoneTriggers?.[0];
-  if (trigger) r.run({ t: 'triggerZone', zoneId: trigger.zone, actor: leader });
+  if (r.state.mode !== 'dialogue') {
+    r.tryRun({ t: 'moveTo', actor: leader, dest: { x: 16.25, y: 0, z: 15.25 }, group: true });
+    const trigger = scenario.zoneTriggers?.[0];
+    if (trigger) r.run({ t: 'triggerZone', zoneId: trigger.zone, actor: leader });
+  }
   let dlgGuard = 0;
   while (r.state.mode === 'dialogue' && r.state.dialogue && dlgGuard++ < 12) {
     const dlg = r.content.dialogues[r.state.dialogue.dialogueId];

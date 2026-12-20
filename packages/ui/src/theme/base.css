@@ -1106,6 +1106,32 @@
     0 0 0 2px var(--ui-accent),
     0 0 22px var(--ui-glow);
 }
+.lp-member.is-turn-group .lp-member__frame {
+  border-color: color-mix(in srgb, var(--ui-accent) 60%, transparent);
+}
+.lp-member.is-turn-switchable .lp-member__frame {
+  border-color: var(--ui-accent);
+  box-shadow:
+    0 0 0 1px var(--ui-accent),
+    0 0 12px color-mix(in srgb, var(--ui-glow) 80%, transparent);
+}
+.lp-member.is-turn-done .lp-portrait-img {
+  filter: brightness(0.75) saturate(0.8);
+}
+.lp-member__turnready {
+  position: absolute;
+  left: 5px;
+  top: 5px;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: var(--ui-accent);
+  border: 1px solid var(--ui-bg);
+  box-shadow: 0 0 8px var(--ui-glow);
+  animation: lp-pulse 1.8s ease-in-out infinite;
+  pointer-events: none;
+}
 .lp-member.is-downed .lp-portrait-img,
 .lp-member.is-dead .lp-portrait-img {
   filter: grayscale(1) brightness(0.55);
@@ -1328,6 +1354,37 @@
   box-shadow:
     0 0 0 2px var(--ui-accent),
     0 0 20px var(--ui-glow);
+}
+.lp-init.is-turn-group .lp-init__frame {
+  border-color: color-mix(in srgb, var(--ui-accent) 75%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--ui-accent) 45%, transparent);
+}
+.lp-init.is-turn-group + .lp-init.is-turn-group::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 29px;
+  width: 7px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ui-accent);
+  box-shadow: 0 0 6px var(--ui-glow);
+  pointer-events: none;
+  z-index: 2;
+}
+.lp-init.is-turn-switchable .lp-init__frame {
+  border-color: var(--ui-accent);
+  cursor: pointer;
+}
+.lp-init.is-turn-switchable:hover .lp-init__frame {
+  transform: translateY(-2px);
+  box-shadow:
+    0 0 0 2px var(--ui-accent),
+    0 0 14px var(--ui-glow);
+}
+.lp-init.is-turn-done:not(.is-current) .lp-portrait-img {
+  filter: brightness(0.6) saturate(0.65);
+  opacity: 0.78;
 }
 .lp-init.is-acted .lp-portrait-img {
   filter: brightness(0.55) saturate(0.6);
@@ -5557,6 +5614,7 @@
   .lp-cutin__portrait,
   .lp-cutin__text,
   .lp-member__levelup,
+  .lp-member__turnready,
   .lp-pip.is-planned,
   .lp-d20.is-rolling,
   .lp-tactical-orb__plan,
@@ -5580,6 +5638,7 @@
   animation: none !important;
 }
 .lp-ui.is-reduced-motion .lp-member__levelup,
+.lp-ui.is-reduced-motion .lp-member__turnready,
 .lp-ui.is-reduced-motion .lp-pip.is-planned,
 .lp-ui.is-reduced-motion .lp-d20.is-rolling,
 .lp-ui.is-reduced-motion .lp-tactical-orb__plan,

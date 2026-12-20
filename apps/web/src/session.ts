@@ -22,6 +22,7 @@ export interface HubGame {
 
 export interface GameOptions {
   cp: CheckpointId;
+  scenarioId?: string;
   seed?: string;
   houseRules?: HouseRules;
   saveState?: GameState;
@@ -43,6 +44,7 @@ export function createGameSession(opts: GameOptions): HubGame {
   }
   const session = createSession({
     checkpoint: opts.cp,
+    ...(opts.scenarioId ? { scenarioId: opts.scenarioId } : {}),
     ...(opts.seed ? { seed: opts.seed } : {}),
     ...(opts.houseRules ? { houseRules: opts.houseRules } : {}),
     ...(opts.saveState ? { saveState: opts.saveState } : {}),

@@ -51,7 +51,7 @@ export interface S4Renderer extends Renderer {
 
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
   const query = new URLSearchParams(globalThis.location?.search).get('preset');
-  const sunny = ['trialCourtyard', 'provincialRoad'].includes(ctx.session.map.def.id);
+  const sunny = ['trialCourtyard', 'provincialRoad', 'caravanAmbush'].includes(ctx.session.map.def.id);
   const preset =
     opts.settings?.preset ?? (query === 'twilight' || query === 'sakura' ? query : sunny ? 'sakura' : 'twilight');
   const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset });
@@ -94,7 +94,8 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     const outdoor = isOutdoorMap(ctx.session.map.def);
     // The trade road has its own groves. The courtyard layout would put a
     // decorative tree through the western approach and two under the ridges.
-    const showSakura = spring && outdoor && ctx.session.map.def.id !== 'provincialRoad';
+    const showSakura =
+      spring && outdoor && ctx.session.map.def.id !== 'provincialRoad' && ctx.session.map.def.id !== 'caravanAmbush';
     if (showSakura && !trees) {
       const size = ctx.session.map.def.size;
       trees = buildSakuraTrees(size, materials.toonRamp);

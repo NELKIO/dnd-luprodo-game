@@ -34,15 +34,15 @@ export interface JumpTimings {
 
 /** Высота параболической дуги прыжка по горизонтальной дистанции, м. */
 export function jumpArcHeight(dist: number): number {
-  return THREE.MathUtils.clamp(dist * 0.28, 0.7, 1.8);
+  return THREE.MathUtils.clamp(dist * 0.34, 0.95, 2.1);
 }
 
 /** Длительности фаз прыжка (присед → полёт → мягкое приземление), с. */
 export function jumpTimings(dist: number, speed = 1): JumpTimings {
   const k = Math.max(0.1, speed);
-  const anticipation = 0.08 / k;
-  const flight = THREE.MathUtils.clamp(dist / 5.5, 0.36, 0.72) / k;
-  const landing = 0.12 / k;
+  const anticipation = 0.09 / k;
+  const flight = THREE.MathUtils.clamp(0.38 + dist * 0.045, 0.42, 0.6) / k;
+  const landing = 0.13 / k;
   return { anticipation, flight, landing, total: anticipation + flight + landing };
 }
 
@@ -68,9 +68,9 @@ export function sampleJumpPose(
     out.x = from.x;
     out.y = from.y;
     out.z = from.z;
-    out.scaleY = 1 - 0.15 * s;
-    out.scaleXZ = 1 + 0.08 * s;
-    out.pitchX = 0.16 * u;
+    out.scaleY = 1 - 0.18 * s;
+    out.scaleXZ = 1 + 0.1 * s;
+    out.pitchX = 0.2 * u;
     out.phase = 'anticipation';
     return out;
   }
@@ -80,21 +80,21 @@ export function sampleJumpPose(
     out.x = from.x + (to.x - from.x) * t;
     out.z = from.z + (to.z - from.z) * t;
     out.y = from.y + (to.y - from.y) * t + 4 * arcH * t * (1 - t);
-    out.scaleY = 1 + 0.08 * arc;
-    out.scaleXZ = 1 - 0.036 * arc;
-    out.pitchX = 0.22 * arc + 0.1 * (1 - t);
+    out.scaleY = 1 + 0.1 * arc;
+    out.scaleXZ = 1 - 0.045 * arc;
+    out.pitchX = 0.28 * arc + 0.12 * (1 - t);
     out.phase = 'flight';
     return out;
   }
   if (elapsed < t2 && timings.landing > 0) {
     const u = THREE.MathUtils.clamp((elapsed - t1) / timings.landing, 0, 1);
-    const squash = Math.sin(u * Math.PI) * 0.17;
+    const squash = Math.sin(u * Math.PI) * 0.2;
     out.x = to.x;
     out.y = to.y;
     out.z = to.z;
     out.scaleY = 1 - squash;
-    out.scaleXZ = 1 + squash * 0.55;
-    out.pitchX = 0.14 * (1 - u);
+    out.scaleXZ = 1 + squash * 0.58;
+    out.pitchX = 0.16 * (1 - u);
     out.phase = 'landing';
     return out;
   }

@@ -155,79 +155,86 @@ export function fireSurface(
   };
 }
 
-/** Огненный шар (взрыв бочки): вспышка, огонь, дым, искры. Возвращает длительность вспышки, с. */
+/** Огненный шар (взрыв бочки или заклинание): вспышка, выразительные языки огня, кольцо дыма, крупные угли. */
 export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spellRadius?: number): number {
+  const s = Math.min(Math.max(scale, 0.5), 1.35);
+  const countScale = Math.sqrt(Math.max(0.4, scale));
   if (spellRadius !== undefined) {
     ps.combat?.fireball(at, spellRadius);
-    // Lift bright cinders across the footprint, outside the smoky centre.
+    // Яркие крупные угли, поднимающиеся по всей площади взрыва (без лишнего овердро).
     ps.emit(
       {
         ...EMBERS,
-        burst: 84,
+        burst: 30,
         rate: 0,
         duration: 0.05,
         shape: 'disk',
-        radius: spellRadius * 0.9,
-        life: [0.7, 1.45],
-        speed: [2, 5.5],
-        spread: 0.36,
-        gravity: 1.6,
-        size: [0.19, 0.055],
+        radius: spellRadius * 0.88,
+        life: [0.65, 1.35],
+        speed: [2.2, 5.4],
+        spread: 0.38,
+        gravity: 1.8,
+        size: [0.22, 0.06],
         color0: '#fff69c',
         color1: '#ff4209',
-        swirl: 0.1,
+        swirl: 0.12,
       },
       at,
     );
   }
+  // Выразительные языки пламени — сочные, читаемые, без 135+ перекрывающихся спрайтов.
   ps.emit(
     {
       layer: 'add',
       rate: 0,
-      burst: Math.round(90 * scale),
-      life: [0.35, 0.8],
+      burst: Math.round(34 * countScale),
+      life: [0.32, 0.72],
       dir: UP,
-      spread: 1.5,
-      speed: [2.5 * scale, 6 * scale],
-      radius: 0.3 * scale,
-      drag: 3,
-      color0: '#ffa040',
-      color1: '#b02a08',
-      size: [0.9 * scale, 0.3],
-      alpha: 0.7,
+      spread: 1.45,
+      speed: [2.4 * s, 5.4 * s],
+      radius: 0.35 * s,
+      drag: 2.8,
+      color0: '#ffb84d',
+      color1: '#c42e08',
+      size: [0.78 * s, 0.24],
+      alpha: 0.78,
       duration: 0.05,
     },
     at,
   );
+  // Контрастное кольцо дыма вокруг ядра взрыва (компактный размер → низкий pixel overdraw).
   ps.emit(
     {
       layer: 'alpha',
       rate: 0,
-      burst: Math.round(30 * scale),
-      life: [1.2, 2.4],
+      burst: Math.round(14 * countScale),
+      life: [0.95, 1.85],
       dir: UP,
-      spread: 1.1,
-      speed: [1, 2.5],
-      radius: 0.4 * scale,
-      drag: 1.5,
-      gravity: -0.6,
+      spread: 1.0,
+      speed: [1.0, 2.3],
+      radius: 0.65 * s,
+      shape: 'ring',
+      drag: 1.6,
+      gravity: -0.55,
       color0: '#2c2324',
       color1: '#5e5560',
-      size: [0.8 * scale, 2.2 * scale],
-      alpha: 0.55,
+      size: [0.65 * s, 1.55 * s],
+      alpha: 0.52,
       duration: 0.05,
     },
-    at.clone().add(new THREE.Vector3(0, 0.6, 0)),
+    at.clone().add(new THREE.Vector3(0, 0.5, 0)),
   );
+  // Яркие быстрые искры из центра взрыва.
   ps.emit(
     {
       ...EMBERS,
       rate: 0,
-      burst: Math.round(50 * scale),
-      speed: [3, 7],
-      spread: 1.4,
+      burst: Math.round((spellRadius !== undefined ? 14 : 26) * countScale),
+      speed: [3.2, 7.2],
+      spread: 1.35,
       gravity: 6,
-      life: [0.6, 1.4],
+      size: [0.065, 0.025],
+      life: [0.55, 1.25],
       duration: 0.05,
     },
     at,

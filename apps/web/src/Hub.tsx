@@ -13,7 +13,7 @@ export interface HubProps {
   credits: boolean;
   onLang(lang: Lang): void;
   onCredits(open: boolean): void;
-  onPlay(preset: AtmospherePreset, cp: CheckpointId): void;
+  onPlay(preset: AtmospherePreset, cp: CheckpointId, scenario?: string): void;
   onContinue(record: SaveRecord): void;
   onSimulator(): void;
   onCreator(): void;
@@ -143,6 +143,14 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
               )}
               <button type="button" className="hub-btn" onClick={() => onPlay(preset, 'start')} data-menu-new>
                 <Glyph name="book" /> {t('ui.hub.new')}
+              </button>
+              <button
+                type="button"
+                className="hub-btn"
+                onClick={() => onPlay(preset, 'start', 'stage0-caravan')}
+                data-menu-caravan
+              >
+                <Glyph name="daggers" /> {t('ui.hub.caravan')}
               </button>
               <button
                 type="button"

@@ -55,7 +55,7 @@ export function parseArtIndex(json: unknown): ArtIndex {
   return out;
 }
 
-export const ART_VERSION = '2';
+export const ART_VERSION = '3';
 
 /** Добавляет версионирующий query-параметр `?v=<version>`, не ломая существующие параметры и хеш. */
 export function withArtVersion(url: string | undefined, version = ART_VERSION): string | undefined {
@@ -86,7 +86,7 @@ export function createArt(index: ArtIndex, base: string, style: PortraitStyle, p
       ),
     standee: (key) => get('standees', key),
     icon: (key) => (key ? (get('icons', ICON_ALIASES[key] ?? key) ?? get('icons', key)) : undefined),
-    panel: (key) => get('panels', key),
+    panel: (key) => withArtVersion(get('panels', key)),
   };
 }
 

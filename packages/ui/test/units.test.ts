@@ -252,6 +252,94 @@ describe('UX-5: объяснение реакции', () => {
     expect(vm?.effect ? t(vm.effect.text) : '').toContain('2d10');
   });
 
+  it('hellishRebuke с таблицей hellishRebukeDice подставляет 2d10/3d10/4d10 вместо сырого имени таблицы', () => {
+    const base = createMockSession('combat');
+    const hellishTable = {
+      id: 'hellishRebukeDice',
+      points: [
+        { at: 0, value: '2d10' },
+        { at: 2, value: '3d10' },
+        { at: 3, value: '4d10' },
+      ],
+    };
+    const hellish: GameSession['content']['reactions'][string] = {
+      id: 'hellishRebuke',
+      name: 'ui.reaction.title',
+      description: 'ui.reaction.title',
+      window: 'afterDamage',
+      scope: 'self',
+      if: { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+      minSlotLevel: 1,
+      cost: [{ res: 'reaction', amount: 1 }],
+      prompt: 'ask',
+      source: 'SRD 5.2.1',
+      license: 'CC-BY-4.0',
+      do: [
+        {
+          e: 'save',
+          who: 'attacker',
+          ability: 'dex',
+          dc: 12,
+          onFail: [
+            {
+              e: 'damage',
+              to: 'attacker',
+              amount: { table: 'hellishRebukeDice', by: 'slotLevel' },
+              type: 'fire',
+            },
+          ],
+          onSuccess: [
+            {
+              e: 'damage',
+              to: 'attacker',
+              amount: { half: { table: 'hellishRebukeDice', by: 'slotLevel' } },
+              type: 'fire',
+            },
+          ],
+        },
+      ],
+    };
+    const makeSession = (options?: string[], includeTable = true): GameSession => {
+      const prompt: ReactionPrompt = {
+        id: 'p-hr-table',
+        who: 'pim',
+        reaction: 'hellishRebuke',
+        window: 'afterDamage',
+        trigger: { actor: 'corvin', target: 'pim' },
+        ...(options ? { options } : {}),
+      } as ReactionPrompt;
+      return {
+        ...base,
+        content: {
+          ...base.content,
+          reactions: { ...base.content.reactions, hellishRebuke: hellish },
+          scaleTables: includeTable
+            ? { ...base.content.scaleTables, hellishRebukeDice: hellishTable }
+            : Object.fromEntries(
+                Object.entries(base.content.scaleTables ?? {}).filter(([k]) => k !== 'hellishRebukeDice'),
+              ),
+        },
+        getState: () => ({ ...base.getState(), pendingReaction: prompt }),
+      };
+    };
+
+    const t = createT('ru', base.content.loc as never);
+    const vm1 = reactionPromptVM(makeSession(['1', '2', '3']));
+    expect(vm1?.effect ? t(vm1.effect.text) : '').toContain('2d10');
+    expect(vm1?.effect ? t(vm1.effect.text) : '').not.toContain('hellishRebukeDice');
+    expect(vm1?.options[0]?.effect ? t(vm1.options[0].effect.text) : '').toContain('2d10');
+    expect(vm1?.options[1]?.effect ? t(vm1.options[1].effect.text) : '').toContain('3d10');
+    expect(vm1?.options[2]?.effect ? t(vm1.options[2].effect.text) : '').toContain('4d10');
+
+    const vmSlotPrefix = reactionPromptVM(makeSession(['slot:2', 'slot:3']));
+    expect(vmSlotPrefix?.effect ? t(vmSlotPrefix.effect.text) : '').toContain('3d10');
+    expect(vmSlotPrefix?.options[1]?.effect ? t(vmSlotPrefix.options[1].effect.text) : '').toContain('4d10');
+
+    const vmMissing = reactionPromptVM(makeSession(['1', '2'], false));
+    expect(vmMissing?.effect).toBeUndefined();
+    expect(vmMissing?.options[0]?.effect).toBeUndefined();
+  });
+
   it('базовые действия и заклинания получают узнаваемые и различные глифы', () => {
     expect(glyphFor('meleeAttack')).toBe('sword');
     expect(glyphFor('rangedAttack')).toBe('bow');

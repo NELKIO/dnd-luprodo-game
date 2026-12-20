@@ -15,6 +15,7 @@ import type { UiWindows } from './types';
 
 export interface KeyLike {
   code: string;
+  key?: string;
   repeat: boolean;
   shiftKey: boolean;
   ctrlKey: boolean;
@@ -23,6 +24,17 @@ export interface KeyLike {
   target: unknown;
   defaultPrevented: boolean;
   preventDefault(): void;
+}
+
+type VisionOverlayInput = {
+  setVisionOverlay?: (v: boolean) => void;
+};
+
+export const isShiftKey = (e: Pick<KeyLike, 'code' | 'key'>): boolean =>
+  e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.key === 'Shift';
+
+export function setVisionOverlay(session: GameSession, active: boolean): void {
+  (session.input as VisionOverlayInput).setVisionOverlay?.(active);
 }
 
 export interface KeyDeps {
@@ -97,6 +109,10 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   const mods = { shift: e.shiftKey, ctrl: e.ctrlKey, alt: e.altKey, meta: e.metaKey };
   const set = (patch: Partial<typeof st>) => ui.update((s) => ({ ...s, ...patch }));
 
+  if (isShiftKey(e)) {
+    if (!e.repeat && !st.windows.pause && !st.windows.mainMenu) setVisionOverlay(session, true);
+    return;
+  }
   if (code === 'KeyT') {
     if (e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
     if (st.windows.pause || st.windows.mainMenu) return;
@@ -170,6 +186,10 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   } else if (isTargeting && (code === 'Enter' || code === 'NumpadEnter') && !e.repeat) {
     session.input.key(code, mods);
   }
+}
+
+export function handleGameKeyUp(e: Pick<KeyLike, 'code' | 'key'>, session: GameSession): void {
+  if (isShiftKey(e)) setVisionOverlay(session, false);
 }
 
 /**

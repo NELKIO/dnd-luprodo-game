@@ -23,6 +23,9 @@ export function ownsCommand(state: GameState, cmd: Command, player: PlayerId): b
   }
   if (!('actor' in cmd) || typeof cmd.actor !== 'string' || !controllable(state.entities[cmd.actor], player))
     return false;
+  if (cmd.t === 'switchTurnActor') {
+    return !!state.combat && controllable(state.entities[state.combat.turn.actorId], player);
+  }
   return (
     cmd.t === 'setReactionPolicy' ||
     !state.combat ||

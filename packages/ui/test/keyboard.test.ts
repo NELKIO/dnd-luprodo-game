@@ -8,11 +8,13 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Command } from '../src/gameTypes';
 import {
   handleGameKey,
+  handleGameKeyUp,
   isHoverRenderable,
   isTypingTarget,
   isWorldTarget,
   type KeyLike,
   nextTrapIndex,
+  setVisionOverlay,
 } from '../src/keyboard';
 import { UiStore } from '../src/store';
 import { OPEN_DELAY_MS, TipStore } from '../src/tooltip/store';
@@ -60,6 +62,7 @@ function setup(
   } = {},
 ) {
   const keys: string[] = [];
+  const visionCalls: boolean[] = [];
   const sent: Command[] = [];
   const session = {
     vm: {
@@ -67,7 +70,10 @@ function setup(
       pendingRoll: () => (opts.roll ? { canContinue: false } : null),
       dialogue: () => (opts.dialogue ? ({ options: [], canContinue: false, ...opts.dialogue } as DialogueVM) : null),
     },
-    input: { key: (code: string) => keys.push(code) },
+    input: {
+      key: (code: string) => keys.push(code),
+      setVisionOverlay: (v: boolean) => visionCalls.push(v),
+    },
   } as unknown as GameSession;
   const tips = new TipStore();
   const ui = new UiStore({
@@ -93,7 +99,11 @@ function setup(
     handleGameKey(e, { session, tips, ui, closeTop, send });
     return e;
   };
-  return { keys, sent, tips, ui, closeTop, press };
+  const release = (e: KeyLike) => {
+    handleGameKeyUp(e, session);
+    return e;
+  };
+  return { session, keys, visionCalls, sent, tips, ui, closeTop, press, release };
 }
 
 describe('клавиатура: T и Esc', () => {
@@ -293,6 +303,31 @@ describe('клавиатура: защита ввода и правило фок
     const k2 = setup();
     k2.press(key('Digit1', BODY, { repeat: true }));
     expect(k2.keys).toEqual([]);
+  });
+});
+
+describe('клавиатура: Shift — конусы обзора врагов', () => {
+  it('Shift keydown включает, keyup и сброс по blur выключают setVisionOverlay', () => {
+    const k = setup();
+    k.press(key('ShiftLeft', BODY, { shiftKey: true }));
+    k.press(key('ShiftRight', BODY, { shiftKey: true, repeat: true }));
+    k.release(key('ShiftLeft'));
+    k.press(key('ShiftRight', BODY, { shiftKey: true }));
+    setVisionOverlay(k.session, false);
+    expect(k.visionCalls).toEqual([true, false, true, false]);
+  });
+
+  it('Shift игнорируется в input/textarea и на паузе, но keyup всегда сбрасывает оверлей', () => {
+    const k = setup();
+    k.press(key('ShiftLeft', INPUT, { shiftKey: true }));
+    k.press(key('ShiftLeft', el('TEXTAREA'), { shiftKey: true }));
+    expect(k.visionCalls).toEqual([]);
+    k.release(key('ShiftLeft', INPUT));
+    expect(k.visionCalls).toEqual([false]);
+
+    const paused = setup({ windows: { pause: true } });
+    paused.press(key('ShiftLeft', BODY, { shiftKey: true }));
+    expect(paused.visionCalls).toEqual([]);
   });
 });
 

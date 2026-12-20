@@ -297,7 +297,10 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
       const reaches = (range: number) => range > 0 && d <= range + EPS;
       if (obscured(state, content, c, t.pos, d)) return yes(false);
       if (blind && !reaches(blindsight)) return yes(false);
-      if (activeStatusIds(t, content).has('invisible')) {
+      if (
+        activeStatusIds(t, content).has('invisible') ||
+        (relationOf(c, t) === 'enemy' && activeStatusIds(t, content).has('hidden'))
+      ) {
         const revealed =
           activeStatusIds(t, content).has('faerieFire') ||
           collectModifiers(state, t.id, content, { unconditionalOnly: true }).some(

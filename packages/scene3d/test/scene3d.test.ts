@@ -356,3 +356,40 @@ describe('characters', () => {
     expect(px[3]).toBe(255);
   });
 });
+
+describe('provincialRoad & trialCourtyard geometry fixes', () => {
+  it('provincialRoad: стены гряд утоплены ниже пола, земляные плитки согласованы по высоте и не пересекают дорогу', async () => {
+    const { provincialRoad } = (await import(
+      new URL('../../content/packs/campaign-stage0/maps/provincialRoad.ts', import.meta.url).href
+    )) as { provincialRoad: MapDef };
+    const compiled = compileMap(provincialRoad);
+    const kit = mapKit(compiled);
+
+    const ridgeWalls = kit.filter((p) => (p.brush === 'ridge_n' || p.brush === 'ridge_s') && p.piece.includes('/wall'));
+    expect(ridgeWalls.length).toBeGreaterThan(8);
+    for (const w of ridgeWalls) {
+      expect(w.box.min.y, `${w.brush} wall bottom`).toBeLessThanOrEqual(-0.2);
+    }
+
+    const dirtTiles = kit.filter((p) => p.piece.includes('floor_dirt_small'));
+    expect(dirtTiles.length).toBeGreaterThan(50);
+    const weedTiles = dirtTiles.filter((p) => p.piece.includes('weeds'));
+    expect(weedTiles.length).toBeGreaterThan(5);
+    for (const d of dirtTiles) {
+      expect(d.box.min.y).toBeCloseTo(-0.145, 5);
+      // Все 4 варианта (включая weeds) приводят свою кромку (+0.12 от низа модели) к единой высоте -0.0586.
+      const nominalH = KIT_SIZE[d.piece]?.[1] ?? 0.19;
+      const sy = (d.box.max.y - d.box.min.y) / nominalH;
+      expect(d.box.min.y + 0.12 * sy, d.piece).toBeCloseTo(-0.0586, 3);
+    }
+  });
+
+  it('trialCourtyard: центральная перемычка арки (arch_inner) убрана, но опоры арки сохранены', async () => {
+    const { trialCourtyard } = (await import(
+      new URL('../../content/packs/campaign-stage0/maps/trialCourtyard.ts', import.meta.url).href
+    )) as { trialCourtyard: MapDef };
+    expect(trialCourtyard.props.some((p) => p.id === 'arch_inner')).toBe(false);
+    expect(trialCourtyard.brushes.some((b) => b.id === 'arch_pier_w')).toBe(true);
+    expect(trialCourtyard.brushes.some((b) => b.id === 'arch_pier_e')).toBe(true);
+  });
+});

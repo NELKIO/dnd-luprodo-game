@@ -59,7 +59,7 @@ describe('battle lobby model', () => {
       expect(existsSync(resolve(PORTRAITS_DIR, `${e.portrait}.webp`)), `broken portrait ${e.portrait}.webp`).toBe(true);
     }
   });
-  it('exposes all 5 arenas and 12 bestiary enemies', () => {
+  it('exposes all 6 arenas and 12 bestiary enemies', () => {
     const arenas = resolveArenas(content);
     expect(arenas.map((a) => a.id)).toEqual([
       'trialCourtyard',
@@ -67,6 +67,7 @@ describe('battle lobby model', () => {
       'provincialRoad',
       'throneHall',
       'astralBridge',
+      'caravanAmbush',
     ]);
     for (const a of arenas) {
       expect(a.spawnCapacity.alpha).toBeGreaterThanOrEqual(4);

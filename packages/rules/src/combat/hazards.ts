@@ -21,6 +21,7 @@ import { emit } from '../events/emit';
 import { provokeAlong } from '../pipeline/reactions';
 import { runEffects } from '../pipeline/run';
 import type { Session } from '../pipeline/session';
+import { checkStealthReveal, checkStealthRevealByObserver } from '../pipeline/stealth';
 import { circleInArea, EPS, mapProp, type ResolvedArea } from '../pipeline/targets';
 import { flatDistance, footprintRadius } from '../spatial/footprint';
 import { resolveDuration } from '../statuses/duration';
@@ -200,9 +201,11 @@ export function afterEvents(
     if (!ev || session.handled.has(ev.seq)) continue;
     session.handled.add(ev.seq);
     if (ev.t === 'moved' || ev.t === 'statusApplied' || ev.t === 'life') grapples = true;
-    if (ev.t === 'moved' && (ev.kind === 'forced' || ev.kind === 'teleport')) {
+    if (ev.t === 'moved' && (ev.kind === 'forced' || ev.kind === 'teleport' || ev.kind === 'jump')) {
       const c = draft.entities[ev.actor];
       if (!c || c.life.state === 'dead') continue;
+      checkStealthReveal(draft, ev.actor, content, session.map, out, ev.path);
+      checkStealthRevealByObserver(draft, ev.actor, content, session.map, out);
       pulseGuardians(draft, session, ev.actor, out, ev.path);
       if (opts.provoking) provokeAlong(draft, session, ev.actor, ev.path, out);
       for (const e of hazardEntries(draft, content, c, ev.path)) {

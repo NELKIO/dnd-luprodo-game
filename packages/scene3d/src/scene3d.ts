@@ -923,6 +923,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Постобработка.
       if (usePost) buildComposer();
+      ps.combat?.warmup(renderer, ctx.camera);
       unsubResize = ctx.onResize((s) => {
         endedPrimed = false;
         composer?.setSize(s.width, s.height, false);

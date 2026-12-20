@@ -66,6 +66,8 @@ export interface EffectContext {
   event?: EvalEvent;
   /** Критическое попадание: кости урона бросаются дважды (кроме `crit: 'none'`). */
   crit?: boolean;
+  /** Итог броска проверки характеристики действия (`abilityCheck`, например Скрытность для `hidden`). */
+  checkTotal?: number;
   slotLevel?: number;
   /** Характеристика атаки — `{ abilityMod: 'attack' }`, Сл мастерства оружия. */
   attackAbility?: Ability;

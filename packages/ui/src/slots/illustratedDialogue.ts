@@ -4,7 +4,7 @@
  * Не зависит от DOM и тестируется напрямую.
  */
 import type { DialogueOptionVM, DialogueVM, UiText } from '@luprodo/game';
-import type { Art } from '../art';
+import { ART_VERSION, type Art } from '../art';
 import type { Lang, Translate } from '../i18n/useT';
 
 export const PANEL_ART_KEYS = [
@@ -88,7 +88,7 @@ export function pickLang(b: Bilingual, lang: Lang): string {
 
 /** URL панели: сначала из индекса `useArt()`, до загрузки индекса — прямой путь от `art.base`. */
 export function resolvePanelUrl(art: Pick<Art, 'panel' | 'base'>, key: PanelArtKey): string {
-  return art.panel(key) ?? `${art.base}/art/panels/${key}.webp`;
+  return art.panel(key) ?? `${art.base}/art/panels/${key}.webp?v=${encodeURIComponent(ART_VERSION)}`;
 }
 
 /** Текст варианта без ведущей метки «[Навык] », если рядом рисуется бейдж проверки. */

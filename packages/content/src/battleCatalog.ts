@@ -80,6 +80,22 @@ export const BATTLE_ARENAS: readonly BattleArenaMeta[] = [
     teamBSpawnIds: ['teamB_1', 'teamB_2', 'teamB_3', 'teamB_4', 'teamB_5', 'teamB_6'],
     defaultAtmosphere: 'twilight',
   },
+  {
+    id: 'caravanAmbush',
+    nameKey: 'content.campaign-stage0.map.caravanAmbush.name',
+    indoor: false,
+    size: { w: 44, d: 36 },
+    teamASpawnIds: ['kairen', 'ilvera', 'tamir', 'pim'],
+    teamBSpawnIds: [
+      'caravanCaptain',
+      'caravanMage',
+      'caravanGuard1',
+      'caravanGuard2',
+      'caravanScout1',
+      'caravanScout2',
+    ],
+    defaultAtmosphere: 'sakura',
+  },
 ] as const;
 
 export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [

@@ -27,6 +27,7 @@ import type { Creature, GameState } from '../types/state';
 import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
 import { runEffects } from './run';
 import { cloneState, type Session, type WindowContext } from './session';
+import { revealBySearch } from './stealth';
 import { coverAgainst, coverBonus, type ResolvedArea } from './targets';
 import { fireTriggers } from './triggers';
 import { afterRollWindow } from './windows';
@@ -212,7 +213,8 @@ export function resolveAbilityCheck(
   const ok = roll.outcome === 'success' || roll.outcome === 'critSuccess';
   const fx = ok ? def.outcomes.onCheckSuccess : def.outcomes.onCheckFail;
   for (const id of [...new Set(targets.entities)])
-    runEffects(draft, session, fx, { ...base, roles: { ...base.roles, target: id } }, out);
+    runEffects(draft, session, fx, { ...base, roles: { ...base.roles, target: id }, checkTotal: roll.total }, out);
+  if (def.id === 'search') revealBySearch(draft, actor.id, roll.total, content, session.map, out);
 }
 
 /**

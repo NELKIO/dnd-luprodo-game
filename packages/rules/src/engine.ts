@@ -1,4 +1,4 @@
-import { advanceTurn, checkCombatEnd, endTurn } from './combat/turns';
+import { advanceTurn, checkCombatEnd, endTurn, switchTurnActor } from './combat/turns';
 import { type Draft, Rejected, reject } from './context';
 import { DEFAULT_HOUSE_RULES } from './houseRules';
 import { validateAction } from './pipeline/declare';
@@ -84,7 +84,13 @@ function dispatch(d: Draft, cmd: Command) {
   if ('actor' in cmd) {
     const c = s.entities[cmd.actor];
     if (!c) reject('noActor');
-    if (s.combat && cmd.t !== 'setReactionPolicy' && cmd.t !== 'setLeader' && cmd.actor !== s.combat.turn.actorId)
+    if (
+      s.combat &&
+      cmd.t !== 'setReactionPolicy' &&
+      cmd.t !== 'setLeader' &&
+      cmd.t !== 'switchTurnActor' &&
+      cmd.actor !== s.combat.turn.actorId
+    )
       reject('notYourTurn');
     if (cmd.t !== 'endTurn' && cmd.t !== 'setReactionPolicy' && c.life.state !== 'alive')
       reject(c.life.state === 'dead' ? 'actorDead' : 'actorDown');
@@ -93,6 +99,8 @@ function dispatch(d: Draft, cmd: Command) {
   switch (cmd.t) {
     case 'endTurn':
       return endTurn(d, cmd.actor);
+    case 'switchTurnActor':
+      return switchTurnActor(d, cmd.actor);
     case 'moveTo':
       return moveTo(d, cmd.actor, cmd.dest, cmd.group);
     case 'stop':

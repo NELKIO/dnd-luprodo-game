@@ -2,10 +2,12 @@
 import {
   type ActionDef,
   abilityMod,
+  activeStatusIds,
   BASE_REACH,
   type Command,
   type CompiledMap,
   type Creature,
+  computeVisionConePolygon,
   creatureDistance,
   distanceToPoint,
   effectiveAction,
@@ -13,13 +15,18 @@ import {
   footprintRadius,
   type GameState,
   groundHeightAt,
+  isPointInVisionCone,
   leavingReachProvokes,
+  mapView,
   queries,
   type Reason,
   relationOf,
+  sharedTurnGroup,
   type TargetSpec,
   toMeters,
   type Vec3,
+  VISION_CONE_HALF_ANGLE,
+  visionRangeOf,
 } from '@luprodo/rules';
 import {
   type Adapter,
@@ -62,6 +69,7 @@ export interface Analysis {
   highlights: OverlayState['highlights'];
   markers: OverlayState['markers'];
   rangeRings: OverlayState['rangeRings'];
+  visionCones?: OverlayState['visionCones'];
   click: Command[];
   addTarget?: string;
   select?: string;
@@ -75,6 +83,7 @@ interface AnalyzeInput {
   actor?: string;
   pick?: PickResult;
   shownHp?: (c: Creature) => number;
+  visionOverlay?: boolean;
 }
 const round = (n: number) => Math.round(n * 10) / 10;
 function isWalkableCell(map: CompiledMap, p: Vec3): boolean {
@@ -212,7 +221,63 @@ function selfSummaryFor(
   }
 }
 
-export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): Analysis {
+function computeVisionCones(
+  s: GameState,
+  ctx: Context,
+  mode: InputMode,
+  actor: Creature | undefined,
+  pick: PickResult | undefined,
+  path: OverlayState['path'] | undefined,
+  visionOverlay: boolean | undefined,
+): OverlayState['visionCones'] {
+  if (s.mode === 'dialogue' || s.mode === 'ended') return undefined;
+  const isHideTargeting =
+    mode.kind === 'targeting' && (mode.choice.action === 'hide' || mode.choice.action === 'cunningHide');
+  const isHidden = Boolean(actor && activeStatusIds(actor, ctx.content).has('hidden'));
+  if (!visionOverlay && !isHidden && !isHideTargeting) return undefined;
+
+  const view = mapView(ctx.map, s);
+  const checkPoints: Vec3[] = [];
+  if (actor && actor.life.state === 'alive') checkPoints.push(actor.pos);
+  if (path && path.points.length >= 2) {
+    const end = path.points[path.points.length - 1];
+    if (end) checkPoints.push(end);
+    // Проверяем также промежуточные точки пути, чтобы подсветить конус при пересечении его маршрутом.
+    for (let i = 1; i + 1 < path.points.length; i++) {
+      const pt = path.points[i];
+      if (pt) checkPoints.push(pt);
+    }
+  } else if ((mode.kind === 'select' || mode.kind === 'move') && pick?.point && !pick.entity) {
+    checkPoints.push(pick.point);
+  }
+
+  const cones: NonNullable<OverlayState['visionCones']> = [];
+  for (const e of Object.values(s.entities)) {
+    if (e.life.state !== 'alive' || e.fled) continue;
+    const isEnemy = actor ? relationOf(actor, e) === 'enemy' : e.faction === 'hostile';
+    if (!isEnemy) continue;
+    const range = visionRangeOf(e, ctx.content);
+    if (range <= 0) continue;
+    const points = computeVisionConePolygon(view, e.pos, e.facing, range);
+    if (points.length < 3) continue;
+    const alert = checkPoints.some((pt) =>
+      isPointInVisionCone(view, e, pt, range, VISION_CONE_HALF_ANGLE, { state: s, content: ctx.content }),
+    );
+    cones.push({ entityId: e.id, points, ...(alert ? { alert: true } : {}) });
+  }
+  return cones;
+}
+
+export function analyze(input: AnalyzeInput): Analysis {
+  const out = analyzeCore(input);
+  const { s, ctx, mode, actor: id, pick, visionOverlay } = input;
+  const actor = s.entities[mode.kind === 'targeting' || mode.kind === 'move' ? mode.actor : (id ?? '')];
+  const visionCones = computeVisionCones(s, ctx, mode, actor, pick, out.path, visionOverlay);
+  if (visionCones) out.visionCones = visionCones;
+  return out;
+}
+
+function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): Analysis {
   const { map, content, adapter } = ctx;
   const actor = s.entities[mode.kind === 'targeting' || mode.kind === 'move' ? mode.actor : (id ?? '')];
   const turn = s.combat?.turn;
@@ -503,7 +568,14 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
   if (entity && mode.kind === 'select') {
     const rel = relationOf(actor, entity);
     out.highlights.push({ entity: entity.id, kind: rel === 'self' ? 'ally' : rel });
-    if (turn ? rel === 'self' : s.party.members.includes(entity.id)) {
+    const canSwitchAlly =
+      !!turn &&
+      !s.pendingReaction &&
+      entity.id !== actor.id &&
+      entity.life.state === 'alive' &&
+      !s.combat?.groupDone?.includes(entity.id) &&
+      sharedTurnGroup(s).includes(entity.id);
+    if (turn ? rel === 'self' || canSwitchAlly : s.party.members.includes(entity.id)) {
       out.select = entity.id;
       return done('default');
     }

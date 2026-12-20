@@ -686,9 +686,9 @@ function spend(d: Draft, a: Creature, def: ActionDef, slotLevel: number | undefi
 
 /** Эффекты «на мир»: телепорт к точке, поверхность в точке. Возвращает `false`, если эффект не мировой. */
 function worldEffect(d: Draft, a: Creature, e: Effect, plan: TargetPlan): boolean {
-  if (e.e === 'move' && e.kind === 'teleport') {
+  if (e.e === 'move' && (e.kind === 'teleport' || e.kind === 'jump')) {
     const to = { ...plan.origin };
-    d.emit({ t: 'moved', actor: a.id, path: [{ ...a.pos }, to], kind: 'teleport', cost: 0 });
+    d.emit({ t: 'moved', actor: a.id, path: [{ ...a.pos }, to], kind: e.kind, cost: 0 });
     a.pos = to;
     return true;
   }

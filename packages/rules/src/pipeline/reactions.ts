@@ -24,6 +24,7 @@ import { speedOf, standUpCost } from '../queries/speed';
 import { isDifficultTerrain } from '../spatial/compileMap';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
 import { pathCost } from '../spatial/nav';
+import { facingBetween } from '../spatial/vision';
 import { removeStatuses } from '../statuses/apply';
 import type { CondResult, ContentBundle } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
@@ -32,6 +33,7 @@ import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
 import { reactionsOf } from './economy';
 import type { MoveSpec, Session } from './session';
+import { checkStealthReveal, checkStealthRevealByObserver } from './stealth';
 import { EPS, lineOfSightFn, reachOf } from './targets';
 import { openWindowIn } from './windows';
 
@@ -279,8 +281,17 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     const cost =
       terrainCost(draft, content, session.map, c.id, seg) * dragFactor(draft, c, move.drag) * (crawling ? 2 : 1);
     spent += cost;
+    for (let k = seg.length - 2; k >= 0; k--) {
+      const f = facingBetween(seg[k] as Vec3, end);
+      if (f !== undefined) {
+        c.facing = f;
+        break;
+      }
+    }
     c.pos = { ...end };
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
+    checkStealthReveal(draft, c.id, content, session.map, out, seg);
+    checkStealthRevealByObserver(draft, c.id, content, session.map, out);
     pulseGuardians(draft, session, c.id, out, seg);
     for (const id of move.drag ?? []) {
       const target = draft.entities[id];

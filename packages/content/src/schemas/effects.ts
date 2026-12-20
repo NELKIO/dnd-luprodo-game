@@ -84,7 +84,7 @@ const effectUnion = () =>
     z.strictObject({
       e: z.literal('move'),
       who: SubjectSchema,
-      kind: z.enum(['push', 'pull', 'teleport', 'shift']),
+      kind: z.enum(['push', 'pull', 'teleport', 'shift', 'jump']),
       d: DistanceSchema,
       from: SubjectSchema.optional(),
       provokes: z.boolean().optional(),
