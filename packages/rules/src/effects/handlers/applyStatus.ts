@@ -23,6 +23,8 @@ export function applyStatusEffect(
     effect.status,
     {
       sourceId,
+      ...(effect.status === 'smiteOpening' ? { params: { crit: ctx.crit === true } } : {}),
+      ...(effect.status === 'searing' ? { params: { slotLevel: ctx.slotLevel ?? 1 } } : {}),
       ...(effect.duration !== undefined ? { duration: effect.duration } : {}),
       ...(ctx.concentrationOf !== undefined ? { concentrationOf: ctx.concentrationOf } : {}),
       ...(effect.level !== undefined ? { level: effect.level } : {}),

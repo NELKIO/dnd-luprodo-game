@@ -617,6 +617,10 @@ export function scoreCandidates(
   const movementLeft = turn.movementLeft;
   const speed = queries.speed(state, actorId, content);
   const statuses = activeStatusIds(actor, content);
+  // Сначала встаём, затем заново оцениваем атаки и пути уже без помехи и с новым запасом движения.
+  if (statuses.has('prone') && validateAction(state, actorId, 'standUp', {}, {}, content, view).ok) {
+    return [{ cmd: { t: 'useAction', actor: actorId, action: 'standUp', targets: {} }, score: 100, tag: 'standUp' }];
+  }
   const pinned = isPinnedInMelee(actor, hostiles);
   const onHighGround = hasHighGroundOver(actor.pos, hostiles);
   const burstProps = findUsefulBurstProps(state, actor, ctx);
@@ -728,7 +732,7 @@ export function scoreCandidates(
         .slice(0, count)
         .map((a) => a.id);
       if (
-        picked.length >= Math.min(2, allies.length) &&
+        picked.length >= Math.min(count, allies.length) &&
         validateAction(state, actorId, def.id, { entities: picked }, u.opts, content, view).ok
       ) {
         candidates.push({

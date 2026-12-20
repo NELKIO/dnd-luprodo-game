@@ -26,15 +26,19 @@ import {
   ABILITIES,
   abilityMod,
   actionsAllowed,
+  activeStatusIds,
   attacksPerAction,
   collectModifiers,
   effectiveAction,
   evaluateCondition,
   featuresOf,
   hasLineOfSight,
+  isAttackActionPart,
   queries,
   reactionsOf,
   SKILL_ABILITY,
+  standUpCost,
+  targetCount,
   toMeters,
 } from '@luprodo/rules';
 import { controllable } from '../control';
@@ -84,6 +88,10 @@ import {
   rollModeFor,
   successChance,
   toUi,
+  upcastDeltaText,
+  upcastLevels,
+  variantsForAction,
+  weaponDisplayForAction,
 } from './common';
 
 const spellSlotsOf = (c: Creature) => c.resources.spellSlot?.byLevel ?? [];
@@ -134,7 +142,45 @@ const COMMON_ACTIONS = new Set([
   'grapple',
   'jump',
   'escapeGrapple',
+  'escapeRestraint',
+  'standUp',
+  'shoveBonus',
+  'jumpBonus',
+  'helpRevive',
+  'influence',
 ]);
+const UTILITY = new Set([
+  'dash',
+  'disengage',
+  'dodge',
+  'help',
+  'helpRevive',
+  'hide',
+  'jump',
+  'shove',
+  'shoveBonus',
+  'jumpBonus',
+  'grapple',
+  'throw',
+  'unarmedStrike',
+  'influence',
+  'cunningDash',
+  'cunningDisengage',
+  'cunningHide',
+]);
+const SMITE_ACTIONS = new Set(['divineSmite', 'searingSmite']);
+const WEAPON_DISPLAY_ACTIONS = new Set(['meleeAttack', 'rangedAttack', 'throw', 'offhandAttack']);
+function hasSmiteOpening(s: GameState, actorId: EntityId): boolean {
+  return Object.values(s.entities).some(
+    (e) =>
+      e.life.state !== 'dead' && e.statuses.some((st) => st.statusId === 'smiteOpening' && st.sourceId === actorId),
+  );
+}
+function hotbarTier(def: ActionDef, smiteReady = false): NonNullable<HotbarSlotVM['tier']> {
+  if (def.id === 'standUp' || def.id === 'escapeGrapple' || def.id === 'escapeRestraint') return 'urgent';
+  if (smiteReady && SMITE_ACTIONS.has(def.id)) return 'urgent';
+  return UTILITY.has(def.id) && !def.spell ? 'utility' : 'primary';
+}
 const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
 const glossary = (id: RuleKeyword): UiText => ({ key: `rules.glossary.${id}.name` });
@@ -284,24 +330,25 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const mine = s.mode === 'combat' && turn?.actorId === c.id;
     const out: CostVM[] = [];
     const econ = def.economy;
-    if (econ === 'action')
+    if (econ === 'action') {
+      const extraAttackReady = mine && isAttackActionPart(def) && (turn?.attacksLeft ?? 0) > 0;
       out.push({
         kind: 'action',
         amount: 1,
         label: glossary('action'),
-        available: !mine || (turn?.actionUsed ?? 0) < actionsAllowed(s, c.id, content),
+        available: !mine || extraAttackReady || (turn?.actionUsed ?? 0) < actionsAllowed(s, c.id, content),
       });
-    else if (econ === 'bonus')
+    } else if (econ === 'bonus')
       out.push({ kind: 'bonus', amount: 1, label: glossary('bonusAction'), available: !mine || !turn?.bonusUsed });
     else if (econ === 'reaction')
       out.push({ kind: 'reaction', amount: 1, label: glossary('reaction'), available: !turn?.reactionUsed[c.id] });
-    else if (typeof econ === 'object') {
-      const m = toMeters(econ.movement);
+    else if (typeof econ === 'object' || (def.id === 'standUp' && s.combat)) {
+      const m = typeof econ === 'object' ? toMeters(econ.movement) : (standUpCost(s, c.id, content) ?? 0);
       out.push({
         kind: 'movement',
         amount: m,
         label: glossary('movement'),
-        available: !mine || (turn?.movementLeft ?? 0) >= m,
+        available: (def.id !== 'standUp' || m > 0) && (!mine || (turn?.movementLeft ?? 0) >= m),
       });
     }
     for (const cost of def.costs ?? []) {
@@ -344,54 +391,95 @@ export function createViewModels(deps: VmDeps): ViewModels {
     return actionRange(s, c, def, content).long;
   };
 
-  const upcastLevels = (c: Creature, def: ActionDef): number[] | undefined => {
-    if (!def.spell || def.spell.level === 0 || !def.costs?.some((x) => x.res === 'spellSlot')) return undefined;
-    const slots = spellSlotsOf(c);
-    const out: number[] = [];
-    for (let l = def.spell.level; l <= slots.length; l++) if ((slots[l - 1] ?? 0) > 0) out.push(l);
-    return out;
-  };
-
   const slotOf = (
     s: GameState,
     c: Creature,
     def: ActionDef,
     itemId?: string,
     uses?: { current: number; max: number },
+    smiteReady = false,
   ): HotbarSlotVM => {
-    const reasons: Reason[] = actionReasons(s, c.id, def.id, content, { itemId });
+    const mode = deps.input()?.mode;
+    const active =
+      mode?.kind === 'targeting' &&
+      mode.actor === c.id &&
+      mode.choice.action === def.id &&
+      mode.choice.itemId === itemId;
+    const upcast = upcastLevels(c, def);
+    const slotLevel = (active ? mode.choice.slotLevel : undefined) ?? upcast?.[0];
+    const activeVariant = active ? mode.choice.variant : undefined;
+    const choice = {
+      action: def.id,
+      ...(itemId ? { itemId } : {}),
+      ...(slotLevel ? { slotLevel } : {}),
+      ...(activeVariant ? { variant: activeVariant } : {}),
+    };
+    const reasons: Reason[] = actionReasons(s, c.id, def.id, content, choice);
     if (s.mode === 'combat' && !controllable(c, deps.localPlayerId) && !reasons.length)
       reasons.push({ code: 'notYourTurn' });
-    const mode = deps.input()?.mode;
+    const enabled = reasons.length === 0;
+    const tier = hotbarTier(def, smiteReady);
     const t = def.targeting;
     const resUses = (def.costs ?? []).find((x) => x.res !== 'spellSlot');
     const pool = resUses ? c.resources[resUses.res] : undefined;
     const itemDef = itemId ? content.items[s.items[itemId]?.defId ?? ''] : undefined;
-    const upcast = upcastLevels(c, def);
     const range = rangeOf(s, c, def);
+    let upcastHints: Record<number, UiText> | undefined;
+    if (upcast && upcast.length > 1) {
+      const hints: Record<number, UiText> = {};
+      for (const lv of upcast) {
+        const h = upcastDeltaText(def, lv);
+        if (h) hints[lv] = h;
+      }
+      if (Object.keys(hints).length > 0) upcastHints = hints;
+    }
+    const variants = variantsForAction(s, c, def, content, adapter, choice);
+    const weapon =
+      !itemDef && WEAPON_DISPLAY_ACTIONS.has(def.id) ? weaponDisplayForAction(s, content, c, def, itemId) : undefined;
+    const breaksConcentration: UiText | undefined =
+      c.concentration && def.spell?.concentration
+        ? {
+            key: 'ui.warning.breaksConcentration',
+            params: { action: { key: content.actions[c.concentration.actionId]?.name ?? c.concentration.actionId } },
+          }
+        : undefined;
     return {
       id: itemDef ? `${def.id}@${itemDef.id}` : def.id,
-      choice: { action: def.id, ...(itemId ? { itemId } : {}) },
+      choice,
+      tier,
+      ...(tier === 'urgent' && enabled ? { urgentGlow: true } : {}),
       name: itemDef ? { key: itemDef.name } : { key: def.name },
+      ...(weapon ? { weaponName: weapon.name } : {}),
       ...((itemDef?.icon ?? def.icon) ? { icon: itemDef?.icon ?? def.icon } : {}),
       economy: economyOf(def),
-      costs: costsOf(s, c, def, undefined, itemId),
-      enabled: reasons.length === 0,
+      costs: costsOf(s, c, def, slotLevel, itemId),
+      enabled,
       reasons,
       ...(def.spell ? { spellLevel: def.spell.level } : {}),
       ...(upcast ? { upcast } : {}),
+      ...(upcastHints ? { upcastHints } : {}),
+      ...(variants?.length ? { variants } : {}),
       concentration: def.spell?.concentration === true,
-      ...(uses ? { uses } : pool ? { uses: { current: pool.current, max: pool.max } } : {}),
+      ...(breaksConcentration ? { breaksConcentration } : {}),
+      ...(uses
+        ? { uses, usesDisplay: itemDef ? ('count' as const) : ('ratio' as const) }
+        : pool
+          ? { uses: { current: pool.current, max: pool.max }, usesDisplay: 'ratio' as const }
+          : {}),
       targeting: t.type,
       ...(range !== undefined ? { range } : {}),
       ...(t.type === 'area' ? { aoe: { shape: t.shape, size: toMeters(t.size) } } : {}),
       tags: [...def.tags],
-      active:
-        mode?.kind === 'targeting' &&
-        mode.actor === c.id &&
-        mode.choice.action === def.id &&
-        mode.choice.itemId === itemId,
-      tooltip: itemDef ? { kind: 'itemDef', id: itemDef.id } : { kind: 'action', id: def.id, actor: c.id },
+      active,
+      tooltip: itemDef
+        ? { kind: 'action', id: def.id, actor: c.id, itemId }
+        : {
+            kind: 'action',
+            id: def.id,
+            actor: c.id,
+            ...(slotLevel ? { slotLevel } : {}),
+            ...(activeVariant ? { variant: activeVariant } : {}),
+          },
     };
   };
 
@@ -401,10 +489,16 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const tabs: Record<HotbarTabId, HotbarSlotVM[]> = { common: [], class: [], spells: [], items: [] };
     if (!c) return { actorId, tabs: [], quick: [], endTurn: { visible: false, enabled: false, reasons: [] } };
     const ids = adapter.actionIds(s, c, content);
+    const statuses = activeStatusIds(c, content);
+    const smiteReady = hasSmiteOpening(s, actorId);
     for (const id of ids) {
+      if (id === 'standUp' && (!statuses.has('prone') || c.life.state !== 'alive' || statuses.has('unconscious')))
+        continue;
+      if (id === 'escapeGrapple' && !statuses.has('grappled')) continue;
+      if (id === 'escapeRestraint' && !statuses.has('restrained')) continue;
       const def = content.actions[id];
       if (!def || def.tags.includes('item')) continue;
-      const slot = slotOf(s, c, def);
+      const slot = slotOf(s, c, def, undefined, undefined, smiteReady);
       if (def.spell) tabs.spells.push(slot);
       else if (COMMON_ACTIONS.has(id)) tabs.common.push(slot);
       else tabs.class.push(slot);
@@ -422,27 +516,52 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const visibleTabs = order
       .filter((id) => tabs[id].length > 0)
       .map((id) => ({ id, label: { key: `ui.hotbar.tab.${id}` }, slots: tabs[id] }));
-    // Клавиши 1–0 строго слева направо по визуальному порядку основной вкладки «Все».
-    const visualSlots = visibleTabs.flatMap((t) => t.slots);
-    const quick = visualSlots.slice(0, HOTKEYS.length).map((x) => x.id);
-    for (const [i, slot] of visualSlots.slice(0, HOTKEYS.length).entries()) {
-      slot.hotkey = HOTKEYS[i] as string;
-    }
+    // Сохраняем порядок вкладок внутри ряда. Тактические действия не занимают цифровые клавиши.
+    const slots = visibleTabs.flatMap((t) => t.slots);
+    const quick = [...slots.filter((x) => x.tier === 'urgent'), ...slots.filter((x) => x.tier === 'primary')]
+      .slice(0, HOTKEYS.length)
+      .map((slot, i) => {
+        slot.hotkey = HOTKEYS[i] as string;
+        return slot.id;
+      });
     const inCombat = s.mode === 'combat';
     const local = controllable(c, deps.localPlayerId);
-    const isTurn = local && s.combat?.turn.actorId === actorId;
-    const endReasons: Reason[] = s.pendingReaction
+    const turn = s.combat?.turn;
+    const isTurn = local && turn?.actorId === actorId;
+    const waitingReaction = Boolean(s.pendingReaction);
+    const endReasons: Reason[] = waitingReaction
       ? [{ code: 'reactionPending' }]
       : !inCombat
         ? [{ code: 'notInCombat' }]
         : !isTurn
           ? [{ code: 'notYourTurn' }]
           : [];
+    const actionTotal = isTurn && turn ? actionsAllowed(s, actorId, content) - Math.min(0, turn.actionUsed) : 0;
+    const actionLeft = isTurn && turn ? Math.max(0, actionTotal - Math.max(0, turn.actionUsed)) : 0;
+    const bonusLeft = isTurn && turn && !turn.bonusUsed ? 1 : 0;
+    const attacksLeft = isTurn && turn ? turn.attacksLeft : 0;
+    const allSpent = isTurn && !waitingReaction && actionLeft === 0 && bonusLeft === 0 && attacksLeft === 0;
     return {
       actorId,
       tabs: visibleTabs,
       quick,
-      endTurn: { visible: inCombat && local, enabled: endReasons.length === 0, reasons: endReasons },
+      endTurn: {
+        visible: inCombat && local,
+        enabled: endReasons.length === 0,
+        reasons: endReasons,
+        ...(waitingReaction ? { waitingReaction: true } : {}),
+        ...(allSpent ? { allSpent: true } : {}),
+        ...(isTurn
+          ? {
+              unused: {
+                action: actionLeft > 0,
+                bonus: bonusLeft > 0,
+                attacks: attacksLeft,
+                movement: turn?.movementLeft ?? 0,
+              },
+            }
+          : {}),
+      },
     };
   };
 
@@ -746,6 +865,10 @@ export function createViewModels(deps: VmDeps): ViewModels {
             },
           ]),
         );
+      if (t.type === 'creature' && c) {
+        const count = targetCount(s, def, c.id, content);
+        if (count > 1) out.push(fact('targets', [{ t: 'value', value: count }]));
+      }
     } else if (t.type === 'area') {
       out.push(fact('area', [{ t: 'text', text: { key: `ui.shape.${t.shape}`, params: { m: toMeters(t.size) } } }]));
       if (t.range) out.push(fact('range', [{ t: 'value', value: toMeters(t.range), unit: 'm' }]));
@@ -759,8 +882,18 @@ export function createViewModels(deps: VmDeps): ViewModels {
     if (!base) return null;
     const c = ref.actor ? s.entities[ref.actor] : undefined;
     const def = c ? effectiveAction(base, ref, c) : base;
-    const attack = c && attackOf(s, c, def, content);
+    const itemDef = ref.itemId ? content.items[s.items[ref.itemId]?.defId ?? ''] : undefined;
+    const attack = c && attackOf(s, c, def, content, '', ref.itemId);
     const facts = targetingFacts(s, c, def);
+    if (c && !itemDef && !def.spell && WEAPON_DISPLAY_ACTIONS.has(def.id)) {
+      const w = weaponDisplayForAction(s, content, c, def, ref.itemId);
+      if (w) {
+        const wDefId = w.itemId ? s.items[w.itemId]?.defId : undefined;
+        facts.unshift(
+          fact('weapon', [wDefId ? link({ kind: 'itemDef', id: wDefId }, content) : { t: 'text', text: w.name }]),
+        );
+      }
+    }
     const res = def.resolution;
     if (res.kind === 'attack') {
       const kind = res.attack;
@@ -789,7 +922,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         ]),
       );
     }
-    const dmg = c ? damageOf(s, content, c.id, def, undefined, ref.slotLevel) : undefined;
+    const dmg = c ? damageOf(s, content, c.id, def, undefined, ref.slotLevel, ref.itemId) : undefined;
     if (dmg) {
       facts.push(
         fact('damage', [{ t: 'dice', dice: dmg.dice, avg: dmg.avg, type: dmg.type }, ruleLink(`damage.${dmg.type}`)]),
@@ -807,7 +940,26 @@ export function createViewModels(deps: VmDeps): ViewModels {
     if (def.spell) {
       const d = def.spell.duration;
       if (d !== 'instant') facts.push(fact('duration', [{ t: 'text', text: durationText(d) }]));
-      if (def.spell.concentration) facts.push(fact('concentration', [ruleLink('concentration')]));
+      if (def.spell.concentration) {
+        facts.push(
+          fact('concentration', [
+            ruleLink('concentration'),
+            ...(c?.concentration
+              ? [
+                  {
+                    t: 'text' as const,
+                    text: {
+                      key: 'ui.warning.breaksConcentration',
+                      params: {
+                        action: { key: content.actions[c.concentration.actionId]?.name ?? c.concentration.actionId },
+                      },
+                    },
+                  },
+                ]
+              : []),
+          ]),
+        );
+      }
     }
     const subtitle: UiText = def.spell
       ? def.spell.level === 0
@@ -817,7 +969,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
             params: { level: def.spell.level, school: { key: `rules.school.${def.spell.school}` } },
           }
       : glossary(
-          typeof def.economy === 'object'
+          typeof def.economy === 'object' || def.id === 'standUp'
             ? 'movement'
             : def.economy === 'bonus'
               ? 'bonusAction'
@@ -825,19 +977,20 @@ export function createViewModels(deps: VmDeps): ViewModels {
                 ? 'action'
                 : def.economy,
         );
+    const descKey = itemDef?.description ?? def.description;
     return finish(
       {
         ref,
-        title: { key: def.name },
+        title: itemDef ? { key: itemDef.name } : { key: def.name },
         subtitle,
-        ...(def.icon ? { icon: def.icon } : {}),
+        ...((itemDef?.icon ?? def.icon) ? { icon: itemDef?.icon ?? def.icon } : {}),
         facts,
-        body: body(def.description),
-        costs: c ? costsOf(s, c, def, ref.slotLevel) : [],
+        body: body(descKey),
+        costs: c ? costsOf(s, c, def, ref.slotLevel, ref.itemId) : [],
         reasons: c ? actionReasons(s, c.id, def.id, content, ref) : [],
-        source: { source: def.source, license: def.license },
+        source: { source: (itemDef ?? def).source, license: (itemDef ?? def).license },
       },
-      def.description,
+      descKey,
     );
   };
 

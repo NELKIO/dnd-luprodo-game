@@ -82,6 +82,7 @@ export const ReactionDefSchema: z.ZodType<ReactionDef> = z.strictObject({
   description: LocKeySchema.optional(),
   icon: z.string().optional(),
   window: z.enum(PIPELINE_WINDOWS),
+  minSlotLevel: z.number().int().min(1).max(9).optional(),
   scope: z.union([
     z.literal('self'),
     z.strictObject({ observerWithin: DistanceSchema, canSee: z.boolean().optional() }),

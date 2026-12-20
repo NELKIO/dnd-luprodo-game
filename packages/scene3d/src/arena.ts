@@ -104,7 +104,7 @@ function palace(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
       s.box(ink, x, y + k * 0.101, z, 1, 0.202, 1);
       s.box(gold, x, y + k * 0.245, z, 0.965, 0.088, 0.965);
       s.drum(marble, x, y + k * 0.46, z, k > 0 ? 0.484 : 0.377, k > 0 ? 0.377 : 0.484, 0.342);
-      s.drum(gold, x, y + k * 0.663, z, 0.434, 0.434, 0.089);
+      s.drum(gold, x, y + k * 0.663, z, 0.435, 0.435, 0.089);
       s.gem(gold, x, max.y - 0.954, z + k * 0.408, 0.21, 0.328, 0.085);
       s.gem('#a82640', x, max.y - 0.954, z + k * 0.472, 0.117, 0.192, 0.028);
     }
@@ -164,7 +164,8 @@ function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   for (const k of [-1, 1]) {
     const edge = k === 1 ? road.max.z : road.min.z;
     for (let x = road.min.x + 0.33; x < road.max.x - 0.27; x += 0.52) {
-      if (x > 9.75 && x < 22.25) continue;
+      if (brushes.some((b) => b.tags?.includes('parapet') && x > b.min.x - 0.25 && x < b.max.x + 0.25)) continue;
+      if (brushes.some((b) => b.id === 'road_cross' && x > b.min.x && x < b.max.x)) continue;
       const z = edge + k * 0.19;
       s.add(rnd() > 0.5 ? '#b8a783' : '#998773', new THREE.DodecahedronGeometry().scale(0.302, 0.074, 0.207), x, 0, z);
       for (let i = 0; i < 3; i++) {

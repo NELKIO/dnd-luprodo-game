@@ -18,6 +18,13 @@ export class Sculpt {
     return geo;
   }
 
+  /** Append a transformed, already vertex-coloured module without losing its palette. */
+  append(geo: THREE.BufferGeometry) {
+    const c = geo.getAttribute('color');
+    for (let i = 0; i < c.count; i++) this.colors.push(c.getX(i), c.getY(i), c.getZ(i));
+    this.parts.push(geo);
+  }
+
   box(color: string, x: number, y: number, z: number, w: number, h: number, d: number, tilt = 0, roll = 0) {
     this.add(color, new THREE.BoxGeometry(w, h, d).rotateZ(roll).rotateX(tilt), x, y, z);
   }

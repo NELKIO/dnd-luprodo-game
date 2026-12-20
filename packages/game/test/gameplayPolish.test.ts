@@ -338,14 +338,17 @@ describe('gameplay & rules polish regressions', () => {
       for (const actorId of ['kairen', 'ilvera', 'tamir', 'pim']) {
         const bar = s.vm.hotbar(actorId);
         const visualSlots = bar.tabs.flatMap((t) => t.slots);
-        const top = visualSlots.slice(0, expectedKeys.length);
+        const primary = visualSlots.filter((slot) => slot.tier === 'primary');
+        const top = primary.slice(0, expectedKeys.length);
+        expect(top.length).toBeGreaterThan(0);
+        expect(visualSlots.some((slot) => slot.tier === 'utility')).toBe(true);
         expect(
           top.map((sl) => sl.hotkey),
           actorId,
         ).toEqual(expectedKeys.slice(0, top.length));
         expect(bar.quick, actorId).toEqual(top.map((sl) => sl.id));
-        // No slots past index 10 get stray hotkeys.
-        for (const extra of visualSlots.slice(expectedKeys.length)) {
+        // Utility actions and overflow never take a digit.
+        for (const extra of visualSlots.filter((slot) => !top.includes(slot))) {
           expect(extra.hotkey, `${actorId}:${extra.id}`).toBeUndefined();
         }
       }

@@ -1,324 +1,391 @@
-/**
- * Дальний план за стенами двора (декор, на правила не влияет): земля вокруг карты, дорога к воротам, силуэты
- * корпусов Лицея с горящими окнами, башня Безмолвного Колокола, кипарисы и кроны. Всё процедурное и слито в три меша
- * (массы, окна, деревья) — три вызова отрисовки; туман растворяет их в сумерках — отдельный слой глубины.
- */
+/** Painted stage sets. Local +Z faces the arena. Keep the near rim low: the camera
+ * can orbit from any map edge and the skyline must never cross the sight line. */
 import type { CompiledMap } from '@luprodo/rules';
 import * as THREE from 'three';
-import { hash01, rngFrom } from './kitMapping';
+import { academySeal } from './arena';
+import { rngFrom } from './kitMapping';
 import type { MaterialFactory } from './materials/palette';
-import { PALETTE } from './materials/palette';
-
-interface Builder {
-  pos: number[];
-  nor: number[];
-  col: number[];
-}
-const newBuilder = (): Builder => ({ pos: [], nor: [], col: [] });
-
-function pushTri(b: Builder, a: THREE.Vector3, c: THREE.Vector3, d: THREE.Vector3, color: THREE.Color): void {
-  const n = new THREE.Vector3().subVectors(c, a).cross(new THREE.Vector3().subVectors(d, a)).normalize();
-  for (const p of [a, c, d]) {
-    b.pos.push(p.x, p.y, p.z);
-    b.nor.push(n.x, n.y, n.z);
-    b.col.push(color.r, color.g, color.b);
-  }
-}
-function pushQuad(
-  b: Builder,
-  a: THREE.Vector3,
-  c: THREE.Vector3,
-  d: THREE.Vector3,
-  e: THREE.Vector3,
-  color: THREE.Color,
-): void {
-  pushTri(b, a, c, d, color);
-  pushTri(b, a, d, e, color);
-}
-
-/** Коробка с повёрнутым основанием (`rot` вокруг Y) от `y0` до `y1`; без дна. */
-function pushBox(
-  b: Builder,
-  cx: number,
-  cz: number,
-  w: number,
-  d: number,
-  y0: number,
-  y1: number,
-  rot: number,
-  color: THREE.Color,
-  shadeSides = true,
-): void {
-  const c = Math.cos(rot);
-  const s = Math.sin(rot);
-  const P = (x: number, y: number, z: number) => new THREE.Vector3(cx + x * c + z * s, y, cz - x * s + z * c);
-  const hw = w / 2;
-  const hd = d / 2;
-  const p = [P(-hw, 0, -hd), P(hw, 0, -hd), P(hw, 0, hd), P(-hw, 0, hd)];
-  const side = color.clone().multiplyScalar(shadeSides ? 0.92 : 1);
-  for (let i = 0; i < 4; i++) {
-    const a = p[i] as THREE.Vector3;
-    const e = p[(i + 1) % 4] as THREE.Vector3;
-    pushQuad(
-      b,
-      new THREE.Vector3(a.x, y0, a.z),
-      new THREE.Vector3(a.x, y1, a.z),
-      new THREE.Vector3(e.x, y1, e.z),
-      new THREE.Vector3(e.x, y0, e.z),
-      side,
-    );
-  }
-  const t = p.map((q) => new THREE.Vector3(q.x, y1, q.z));
-  pushQuad(b, t[3] as THREE.Vector3, t[2] as THREE.Vector3, t[1] as THREE.Vector3, t[0] as THREE.Vector3, color);
-}
-
-/** Двускатная крыша над коробкой `w × d`, конёк вдоль длинной стороны. */
-function pushGable(
-  b: Builder,
-  cx: number,
-  cz: number,
-  w: number,
-  d: number,
-  y: number,
-  h: number,
-  rot: number,
-  color: THREE.Color,
-): void {
-  const c = Math.cos(rot);
-  const s = Math.sin(rot);
-  const P = (x: number, yy: number, z: number) => new THREE.Vector3(cx + x * c + z * s, yy, cz - x * s + z * c);
-  const hw = w / 2 + 0.3;
-  const hd = d / 2 + 0.3;
-  // Конёк по оси X.
-  const a = P(-hw, y, -hd);
-  const bb = P(hw, y, -hd);
-  const cc = P(hw, y, hd);
-  const dd = P(-hw, y, hd);
-  const r0 = P(-hw, y + h, 0);
-  const r1 = P(hw, y + h, 0);
-  pushQuad(b, a, r0, r1, bb, color);
-  pushQuad(b, cc, r1, r0, dd, color.clone().multiplyScalar(0.8));
-  pushTri(b, dd, r0, a, color.clone().multiplyScalar(0.7));
-  pushTri(b, bb, r1, cc, color.clone().multiplyScalar(0.7));
-}
-
-function pushPyramid(b: Builder, cx: number, cz: number, w: number, y: number, h: number, color: THREE.Color): void {
-  const hw = w / 2 + 0.35;
-  const p = [
-    new THREE.Vector3(cx - hw, y, cz - hw),
-    new THREE.Vector3(cx + hw, y, cz - hw),
-    new THREE.Vector3(cx + hw, y, cz + hw),
-    new THREE.Vector3(cx - hw, y, cz + hw),
-  ];
-  const apex = new THREE.Vector3(cx, y + h, cz);
-  for (let i = 0; i < 4; i++)
-    pushTri(
-      b,
-      p[(i + 1) % 4] as THREE.Vector3,
-      p[i] as THREE.Vector3,
-      apex,
-      color.clone().multiplyScalar(0.75 + 0.1 * i),
-    );
-}
-
-/** Конус-кипарис или «шар» кроны из октаэдра. */
-function pushTree(b: Builder, x: number, z: number, h: number, r: number, kind: number, color: THREE.Color): void {
-  const trunk = new THREE.Color('#3b2a20');
-  pushBox(b, x, z, 0.3, 0.3, 0, h * 0.25, 0, trunk);
-  const seg = 7;
-  if (kind === 0) {
-    const apex = new THREE.Vector3(x, h, z);
-    for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI * 2;
-      const a1 = ((i + 1) / seg) * Math.PI * 2;
-      const p0 = new THREE.Vector3(x + Math.cos(a0) * r, h * 0.18, z + Math.sin(a0) * r);
-      const p1 = new THREE.Vector3(x + Math.cos(a1) * r, h * 0.18, z + Math.sin(a1) * r);
-      pushTri(b, p1, p0, apex, color.clone().multiplyScalar(0.8 + 0.25 * Math.max(0, Math.cos(a0 + 2.2))));
-    }
-  } else {
-    const cy = h * 0.62;
-    const top = new THREE.Vector3(x, cy + r, z);
-    const bot = new THREE.Vector3(x, cy - r * 0.8, z);
-    for (let i = 0; i < seg; i++) {
-      const a0 = (i / seg) * Math.PI * 2;
-      const a1 = ((i + 1) / seg) * Math.PI * 2;
-      const p0 = new THREE.Vector3(x + Math.cos(a0) * r, cy, z + Math.sin(a0) * r);
-      const p1 = new THREE.Vector3(x + Math.cos(a1) * r, cy, z + Math.sin(a1) * r);
-      const k = 0.8 + 0.25 * Math.max(0, Math.cos(a0 + 2.2));
-      pushTri(b, p1, p0, top, color.clone().multiplyScalar(k));
-      pushTri(b, p0, p1, bot, color.clone().multiplyScalar(k * 0.7));
-    }
-  }
-}
-
-function toGeometry(b: Builder): THREE.BufferGeometry {
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(b.pos, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.nor, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(b.col, 3));
-  g.computeBoundingSphere();
-  return g;
-}
+import { type Point, Sculpt, TAU } from './sculpt';
 
 export interface Backdrop {
   group: THREE.Group;
-  /** Окна (для мерцания скин может менять `material.color`). */
   windows: THREE.Mesh;
   dispose(): void;
 }
 
-/** Есть ли пересечение прямоугольника (повёрнутого — грубо по описанной окружности) с запретной зоной. */
-function blocked(x: number, z: number, r: number, W: number, D: number, gateX: number): boolean {
-  const margin = 4;
-  if (x > -margin - r && x < W + margin + r && z > -margin - r && z < D + margin + r) return true;
-  // Дорога к воротам на юг.
-  if (z < 0 && Math.abs(x - gateX) < 5 + r) return true;
-  return false;
+const gold = '#e6ae56',
+  amber = '#ffd083',
+  slate = '#354269',
+  sandstone = '#d7b48e';
+const marble = '#cbb5ae',
+  garnet = '#a52340',
+  ebony = '#291c31';
+interface SetPiece {
+  stone: Sculpt;
+  light: Sculpt;
+  w: number;
+  d: number;
+  random: () => number;
 }
 
-export function buildBackdrop(map: CompiledMap, mats: MaterialFactory): Backdrop {
-  const W = map.def.size.w;
-  const D = map.def.size.d;
-  const gate = map.def.props.find((p) => p.kind === 'gate');
-  const gateX = gate?.pos.x ?? W / 2;
-  const rnd = rngFrom(`${map.def.id}:backdrop`);
-  const masses = newBuilder();
-  const windows = newBuilder();
-  const trees = newBuilder();
-  const plaster = ['#d8b98a', '#cfae7f', '#e2c79c', '#bf9d74', '#c9a47a'].map((c) => new THREE.Color(c));
-  const roofs = ['#5b3f36', '#4d3a3e', '#6a4535', '#47393f'].map((c) => new THREE.Color(c));
-  const windowColor = new THREE.Color(PALETTE.torch);
-  const placed: { x: number; z: number; r: number }[] = [];
-  const free = (x: number, z: number, r: number) =>
-    !blocked(x, z, r, W, D, gateX) && placed.every((p) => Math.hypot(p.x - x, p.z - z) > p.r + r + 1.2);
+/** Work in metres from the middle of each edge, bake the four wings into two draws. */
+function perimeter(set: SetPiece, build: (s: Sculpt, l: Sculpt, length: number, side: number) => void) {
+  for (let side = 0; side < 4; side++) {
+    const yaw = (side * TAU) / 4;
+    const s = new Sculpt(),
+      l = new Sculpt();
+    build(s, l, side % 2 ? set.d : set.w, side);
+    const x = (set.w / 2) * (1 - Math.sin(yaw)),
+      z = (set.d / 2) * (1 - Math.cos(yaw));
+    set.stone.append(s.geometry().rotateY(yaw).translate(x, 0, z));
+    set.light.append(l.geometry().rotateY(yaw).translate(x, 0, z));
+  }
+}
 
-  // Корпуса Лицея: кольцо вокруг двора, ближние ниже, дальние выше.
-  for (let tries = 0; tries < 900 && placed.length < 46; tries++) {
-    const ang = rnd() * Math.PI * 2;
-    const dist = 10 + rnd() * 44;
-    const cx = W / 2 + Math.cos(ang) * (W / 2 + dist);
-    const cz = D / 2 + Math.sin(ang) * (D / 2 + dist);
-    const w = 5 + rnd() * 7;
-    const d = 4 + rnd() * 5;
-    const r = Math.hypot(w, d) / 2;
-    if (!free(cx, cz, r)) continue;
-    placed.push({ x: cx, z: cz, r });
-    // Фасадом к двору.
-    const rot = Math.atan2(W / 2 - cx, D / 2 - cz) + (rnd() < 0.5 ? 0 : Math.PI / 2);
-    const h = 5 + rnd() * 6 + dist * 0.08;
-    const col = plaster[Math.floor(rnd() * plaster.length)] as THREE.Color;
-    pushBox(masses, cx, cz, w, d, -0.2, h, rot, col);
-    pushGable(masses, cx, cz, w, d, h, 2 + rnd() * 1.6, rot, roofs[Math.floor(rnd() * roofs.length)] as THREE.Color);
-    // Окна: тёплые прямоугольники на двух фасадах, часть не горит.
-    const c = Math.cos(rot);
-    const s = Math.sin(rot);
-    const floors = Math.max(1, Math.floor((h - 1.5) / 3));
-    for (const side of [-1, 1]) {
-      const n = Math.max(1, Math.floor(w / 2.4));
-      for (let f = 0; f < floors; f++) {
-        for (let i = 0; i < n; i++) {
-          if (rnd() < 0.45) continue;
-          const lx = -w / 2 + ((i + 0.5) * w) / n;
-          const lz = side * (d / 2 + 0.03);
-          const y0 = 1.6 + f * 3;
-          const P = (x: number, y: number) => new THREE.Vector3(cx + x * c + lz * s, y, cz - x * s + lz * c);
-          const k = 0.55 + rnd() * 0.45;
-          const wc = windowColor.clone().multiplyScalar(k);
-          if (side > 0)
-            pushQuad(windows, P(lx - 0.4, y0), P(lx - 0.4, y0 + 1.2), P(lx + 0.4, y0 + 1.2), P(lx + 0.4, y0), wc);
-          else pushQuad(windows, P(lx + 0.4, y0), P(lx + 0.4, y0 + 1.2), P(lx - 0.4, y0 + 1.2), P(lx - 0.4, y0), wc);
+/** Continuous masonry rib, with a higher pointed profile in the library. */
+function arch(s: Sculpt, x: number, y: number, z: number, r: number, color: string, pointed = false) {
+  const outline: [number, number][] = [];
+  for (const outer of [true, false]) {
+    for (let j = 0; j <= 12; j++) {
+      const a = (Math.PI * (outer ? j : 12 - j)) / 12;
+      const dx = Math.cos(a);
+      const rise = Math.sin(a) * (pointed ? 1.53 - 0.64 * Math.abs(dx) : 1);
+      const radius = r + (outer ? 0.25 : -0.25);
+      outline.push([x + radius * dx, y + radius * rise]);
+    }
+  }
+  s.relief(color, outline, z, 0.84);
+}
+
+function campus(set: SetPiece) {
+  const { w, d, stone, light, random } = set;
+  // Lower garden sunk below the ashlar piers. The entry bridge lines up with the south gate.
+  stone.box('#788557', w / 2, -7, d / 2, 300, 1, 300);
+  stone.box('#99816b', w / 2, -0.6, d / 2, w + 5, 1, d + 5);
+  stone.box('#b89773', w / 2, -0.66, -13, 6, 1, 22);
+  perimeter(set, (s, l, len, side) => {
+    const bays = Math.ceil(len / 6),
+      pitch = len / bays;
+    for (let i = 0; i < bays; i++) {
+      const x = -len / 2 + (i + 0.5) * pitch;
+      if (side === 0 && Math.abs(x) < 4) continue;
+      s.box('#897061', x, -3.96, -6, pitch, 5.4, 6.6);
+      s.box('#87a474', x, -1.16, -6, pitch, 0.26, 6.8);
+      if (i % 3 === 1) {
+        s.rod('#583947', [x, -1.1, -6], [x + 0.3, 1.3, -6], 0.27, 0.17);
+        for (const k of [-1, 0, 1]) {
+          s.rod('#583947', [x + 0.1, 0.3, -6], [x + k * 1.35, 1.6, -6], 0.14, 0.05);
+          s.add(
+            k === 0 ? '#ffc9da' : k < 0 ? '#d975a1' : '#f599b9',
+            new THREE.DodecahedronGeometry().scale(1.7, 1.25, 1.73),
+            x + k * 1.32,
+            k === 0 ? 2.1 : 1.55,
+            -6 + k * 0.56,
+          );
+        }
+      } else {
+        for (const k of [-1, 1]) {
+          const h = 3 + random();
+          s.drum('#315454', x + k, -1 + h / 2, -6, 0.74, 0.08, h);
         }
       }
     }
-  }
+    // The cloister walk rides a continuous viaduct above the ravine.
+    const n = Math.ceil((len + 24) / 8),
+      width = (len + 24) / n;
+    for (let j = 0; j <= n; j++) {
+      const x = -len / 2 - 12 + j * width;
+      s.box(sandstone, x, -4.85, -14, 1.3, 4, 2.1);
+      if (j < n) arch(s, x + width / 2, -2.85, -14, width / 2, sandstone);
+      if (j % 2 === 0) {
+        s.box(slate, x, 1.84, -14, 0.3, 1.35, 0.3);
+        l.box(amber, x, 2.78, -14, 0.55, 0.68, 0.55);
+        s.drum(slate, x, 3.32, -14, 0.53, 0, 0.44, 4);
+      }
+    }
+    s.box('#c39870', 0, 1.06, -14, len + 25, 0.89, 2.6);
+    s.box(sandstone, 0, 1.72, -13, len + 25, 0.48, 0.35);
+    for (const wing of [-1, 0, 1]) {
+      const x = wing * 22,
+        z = wing === 0 ? -29 : -26,
+        y = wing === 0 ? 9.8 : 7.8;
+      s.box(sandstone, x, (y - 7) / 2, z, 21, y + 7, 7);
+      s.box('#edce9e', x, y, z, 21.6, 0.45, 7.6);
+      for (const k of [-1, 1]) {
+        s.box(slate, x, y + 1.68, z + k * 1.94, 21.9, 0.39, 5.08, k * 0.655);
+        s.box('#e9c79a', x + 9.7 * k, (y - 2) / 2, z + 3.46, 0.8, y + 2, 0.8);
+        s.drum(slate, x + 9.7 * k, y + 1.6, z + 3.46, 1, 0, 3.6, 6);
+      }
+      s.box(gold, x, y + 3.25, z, 22, 0.27, 0.3);
+      for (let f = 0; f < 3; f++) {
+        const level = y - 2 - 3 * f;
+        for (let i = -4; i <= 4; i++) {
+          const u = x + i * 2.08;
+          s.box(slate, u, level, z + 3.53, 1.14, 2.02, 0.12);
+          if (random() < 0.83) {
+            for (const k of [-1, 1])
+              l.box(f === 2 ? '#e98e55' : amber, u + k * 0.229, level, z + 3.61, 0.38, 1.7, 0.06);
+          }
+        }
+      }
+    }
+  });
+  // An open lantern stage: the bell itself is visible through all four pairs of piers.
+  const x = w * 0.78,
+    z = d + 48;
+  stone.box(sandstone, x, 3.5, z, 6.4, 21, 6.4);
+  for (const y of [5, 13.8, 18]) stone.box(gold, x, y, z, 7, 0.52, 7);
+  for (const a of [-1, 1])
+    for (const b of [-1, 1]) {
+      stone.drum('#f8dfaf', x + a * 2.65, 16, z + b * 2.65, 0.47, 0.41, 4.2);
+      stone.drum(slate, x + a * 2.65, 19.5, z + b * 2.65, 0.87, 0, 3.2);
+      light.box(amber, x + a * 1.44, 10, z + b * 3.23, 0.74, 4, 0.11);
+    }
+  stone.drum('#efad42', x, 16.55, z, 1.72, 0.84, 2.63, 12);
+  light.drum(amber, x, 15.2, z, 1.92, 1.74, 0.24, 12);
+  stone.gem(gold, x, 14.85, z, 0.34, 0.58, 0.34);
+  stone.drum(slate, x, 21, z, 4.43, 0.23, 5.8);
+  light.gem('#fff1aa', x, 24.38, z, 0.43, 1.15, 0.43);
+}
 
-  // Башня Безмолвного Колокола — за северо-восточным углом.
-  const tx = W * 0.82;
-  const tz = D + 26;
-  const towerCol = new THREE.Color('#d4b183');
-  pushBox(masses, tx, tz, 7, 7, -0.2, 20, 0, towerCol);
-  pushBox(masses, tx, tz, 6, 6, 20, 26, 0, towerCol.clone().multiplyScalar(0.9));
-  // Проёмы звонницы — тёмные.
-  const dark = new THREE.Color('#2a2230');
-  for (const [dx, dz, rot] of [
-    [0, -3.02, 0],
-    [0, 3.02, Math.PI],
-    [-3.02, 0, Math.PI / 2],
-    [3.02, 0, -Math.PI / 2],
-  ] as const) {
-    pushBox(masses, tx + dx, tz + dz, 2.2, 0.05, 21.2, 24.8, rot, dark, false);
-  }
-  pushPyramid(masses, tx, tz, 6, 26, 7, new THREE.Color('#4a3a40'));
-  placed.push({ x: tx, z: tz, r: 6 });
+function library(set: SetPiece) {
+  const { stone, w, d } = set;
+  stone.box('#211d37', w / 2, -13, d / 2, 280, 1, 280);
+  const spines = ['#7b3448', '#c67749', '#53416b', '#446280', '#876345'];
+  perimeter(set, (s, l, len) => {
+    const n = Math.ceil((len + 32) / 9),
+      step = (len + 32) / n;
+    const edge = -len / 2 - 16;
+    s.box('#392639', 0, 1, -29, len + 52, 28, 2);
+    for (const y of [-7, -1, 5, 11]) {
+      s.box('#654047', 0, y, -25, len + 43, 0.8, 6);
+      s.box(gold, 0, y + 0.21, -21.92, len + 43, 0.14, 0.2);
+      for (let i = 0; i < n; i++) {
+        const x = edge + (i + 0.5) * step;
+        s.box('#251931', x, y + 2.9, -27.5, step - 0.3, 5, 1.1);
+        for (let j = 0; j < 3; j++) {
+          const level = y + 1.15 + j * 1.47;
+          for (let k = -3; k <= 3; k++) {
+            const color = spines[Math.floor(set.random() * spines.length)] as string;
+            s.box(color, x + k * 1.02, level, -26.85, 0.97, 0.76 + set.random() * 0.49, 0.6);
+          }
+          s.box('#9b6343', x, level - 0.65, -26.61, step - 0.2, 0.16, 0.84);
+        }
+        l.gem('#ffb15e', x, y + 1.07, -22.4, 0.22, 0.65, 0.22);
+      }
+    }
+    for (let i = 0; i <= n; i++) {
+      const x = edge + i * step;
+      s.drum('#736582', x, -4.84, -18, 0.98, 0.67, 15.5);
+      s.drum(gold, x, 2.84, -18, 1.01, 0.96, 0.37);
+      if (i === n) continue;
+      const mid = x + step / 2;
+      arch(s, mid, 3, -18, step / 2, '#aa8a92', true);
+      arch(s, mid, 2.8, -18, step / 2 - 0.52, '#675773', true);
+      if (i % 2 === 0) {
+        // Hanging orrery: two inclined ecliptics, equator and a luminous captive prism.
+        for (const tilt of [0.39, 1.48, 2.51]) {
+          s.add(gold, new THREE.TorusGeometry(1.82, 0.083, 5, 24).rotateX(tilt).rotateY(tilt * 0.52), mid, 2.5, -11);
+        }
+        l.gem('#9ce9ff', mid, 2.5, -11, 0.65, 1.68, 0.65);
+        for (const k of [-1, 1]) l.gem(amber, mid + k * 1.7, 1.8, -11, 0.23, 0.7, 0.23);
+      }
+      // A second nave plunges below the combat floor.
+      if (i % 2 !== 0 && Math.abs(mid) < len / 2) {
+        s.drum('#433858', mid, -10, -9, 5, 4.9, 0.62, 24);
+        l.append(academySeal().scale(2.42, 1, 2.42).translate(mid, -9.62, -9));
+      }
+    }
+  });
+}
 
-  // Деревья: кипарисы и кроны в промежутках.
-  const greens = ['#2f4426', '#3a5130', '#283c25', '#41592f'].map((c) => new THREE.Color(c));
-  for (let tries = 0; tries < 700; tries++) {
-    const ang = rnd() * Math.PI * 2;
-    const dist = 5 + rnd() * 50;
-    const x = W / 2 + Math.cos(ang) * (W / 2 + dist);
-    const z = D / 2 + Math.sin(ang) * (D / 2 + dist);
-    if (!free(x, z, 1.2)) continue;
-    placed.push({ x, z, r: 0.6 });
-    const kind = rnd() < 0.55 ? 0 : 1;
-    const h = kind === 0 ? 7 + rnd() * 6 : 5 + rnd() * 4;
-    pushTree(
-      trees,
-      x,
-      z,
-      h,
-      kind === 0 ? 1.1 + rnd() * 0.5 : 2 + rnd() * 1.4,
-      kind,
-      greens[Math.floor(rnd() * 4)] as THREE.Color,
+function palace(set: SetPiece) {
+  const { stone, w, d } = set;
+  stone.box('#1c1524', w / 2, -8, d / 2, 250, 1, 250);
+  perimeter(set, (s, l, len) => {
+    const n = Math.ceil((len + 24) / 8),
+      step = (len + 24) / n;
+    s.box('#431b32', 0, 2.5, -29, len + 54, 22, 2);
+    s.box(ebony, 0, -4, -12, len + 16, 6.7, 7);
+    s.box(marble, 0, -0.64, -12, len + 16, 0.43, 7.25);
+    s.box(gold, 0, 0.54, -8.8, len + 16, 0.21, 0.32);
+    for (let j = 0; j <= n; j++) {
+      const x = (j - n / 2) * step;
+      // Raking buttress under the high cornice, with a second colonnade below it.
+      s.box('#765061', x, 1.15, -23, 1.96, 19.4, 2.62, 0.41);
+      s.box(marble, x, 10.36, -26, 2.34, 1.83, 4.4);
+      s.drum(marble, x, 2.46, -15, 0.86, 0.63, 5.85, 12);
+      for (const y of [-0.12, 5.25]) {
+        s.drum('#876454', x, y, -15, 1.03, 1.04, 0.6);
+        s.drum(gold, x, y + 0.05, -15, 1.11, 1.11, 0.22);
+      }
+      if (j === n) continue;
+      const mid = x + step / 2;
+      s.box(garnet, mid, 5, -27.76, 5, 14, 0.37);
+      s.box(gold, mid, 12, -27.49, 5.86, 0.3, 0.34);
+      for (const k of [-1, 1]) {
+        s.box(gold, mid + 2.16 * k, 5, -27.53, 0.18, 13.77, 0.15);
+        s.box(gold, mid + 0.57 * k, 5.85, -27.41, 0.28, 2.49, 0.21, 0, -k * 0.5);
+      }
+      s.gem(gold, mid, 5.96, -27.23, 0.48, 2.25, 0.23);
+      s.gem('#fce9b3', mid, 4.81, -27.02, 0.46, 0.67, 0.18);
+      for (const k of [-0.38, 0, 0.38]) s.drum('#aa8885', mid + k * step, 0.02, -8.8, 0.16, 0.12, 0.93, 6);
+      s.drum(ebony, mid, 0.26, -10, 0.56, 0.3, 1.48);
+      s.drum(gold, mid, 1.27, -10, 0.42, 1.05, 0.65);
+      for (const k of [-1, 0, 1])
+        l.gem(k === 0 ? '#ffeb9b' : '#ff7935', mid + k * 0.4, 1.99, -10, 0.42, k === 0 ? 1.31 : 0.74, 0.43);
+    }
+    s.box(marble, 0, 5.98, -15, len + 26, 1.04, 2.57);
+    s.box(gold, 0, 6.54, -15, len + 26.2, 0.24, 2.75);
+  });
+}
+
+/** The road occupies actual strips in the rolling heightfield (no coplanar decal). */
+function valley({ stone: s, light: l, w, d, random }: SetPiece) {
+  const outside = (x: number) => Math.max(0, -x, x - w);
+  const line = (x: number) => d / 2 + Math.min(outside(x) * 0.22, 9) * Math.sin(outside(x) * 0.103);
+  const half = (x: number) => Math.max(1.35, 4 - 0.052 * outside(x));
+  const ground = (x: number, z: number) => {
+    const distance = Math.max(outside(x), -z, z - d, 0);
+    const shoulder = Math.max(0, Math.abs(z - line(x)) - half(x));
+    return (
+      -0.14 +
+      Math.min(distance / 30, 1) *
+        (0.9 + Math.min(shoulder * 0.45, 10) * (0.63 + 0.26 * Math.cos(x * 0.12) + 0.23 * Math.sin(z * 0.16)))
     );
+  };
+  const rows = 14,
+    cols = 80;
+  const terrain = new THREE.PlaneGeometry(1, 1, cols, 2 * rows + 1);
+  const p = terrain.getAttribute('position');
+  const colors = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
+  const grass = new THREE.Color('#709958'),
+    wheat = new THREE.Color('#d6bd65');
+  for (let i = 0; i < p.count; i++) {
+    const x = w / 2 + (w / 14) * ((i % (cols + 1)) - cols / 2);
+    const row = Math.floor(i / (cols + 1));
+    const k = row <= rows ? -1 : 1;
+    const t = k < 0 ? rows - row : row - rows - 1;
+    const z = line(x) + k * (half(x) + (t <= 7 ? 2 * t : 14 + (t - 7) ** 2 * 2));
+    p.setXYZ(i, x, ground(x, z), z);
+    const c =
+      t === 0 ? new THREE.Color('#c38d5c') : grass.clone().lerp(wheat, random() * 0.45 + 0.2 * Math.sin(z * 0.3));
+    colors.setXYZ(i, c.r, c.g, c.b);
   }
-
-  // Земля вокруг: большой квадрат с вариацией цвета и дорогой на юг (под полом двора).
-  const ground = new THREE.PlaneGeometry(320, 320, 64, 64);
-  ground.rotateX(-Math.PI / 2);
-  ground.translate(W / 2, -0.04, D / 2);
-  const gp = ground.getAttribute('position') as THREE.BufferAttribute;
-  const gc = new Float32Array(gp.count * 3);
-  const soil = new THREE.Color('#7c6547');
-  const grass = new THREE.Color('#5a6236');
-  const road = new THREE.Color('#9a8566');
-  const tmp = new THREE.Color();
-  for (let i = 0; i < gp.count; i++) {
-    const x = gp.getX(i);
-    const z = gp.getZ(i);
-    const n = hash01(`${Math.round(x / 5)}:${Math.round(z / 5)}`);
-    tmp.copy(soil).lerp(grass, 0.35 + n * 0.5);
-    if (z < 1 && Math.abs(x - gateX) < 3.5) tmp.copy(road);
-    tmp.toArray(gc, i * 3);
+  terrain.setAttribute('color', colors);
+  // PlaneGeometry's first edge follows the next row (+Z), then the next column (+X).
+  terrain.computeVertexNormals();
+  s.append(terrain);
+  for (const k of [-1, 1])
+    for (const side of [-1, 1]) {
+      let last: Point | undefined;
+      for (let i = 0; i < 13; i++) {
+        const x = (k < 0 ? 0 : w) + k * (1 + 2.65 * i),
+          z = line(x) + side * (half(x) + 0.9),
+          y = ground(x, z);
+        s.box('#754c37', x, y + 0.46, z, 0.25, 1.57, 0.25);
+        const post: Point = [x, y + 0.8, z];
+        if (last && i % 5 !== 0) s.rod('#a87446', last, post, 0.16, 0.16, 4);
+        last = post;
+      }
+    }
+  for (const layer of [0, 1])
+    for (let i = 0; i < 24; i++) {
+      const a = (TAU * (i + layer * 0.48)) / 24,
+        r = 72 + layer * 35 + random() * 9;
+      const x = w / 2 + r * Math.cos(a),
+        z = d / 2 + r * Math.sin(a),
+        h = 16 + layer * 9 + random() * 12;
+      s.drum(layer ? '#969cc4' : '#687f9b', x, h / 2 - 7, z, 15 + random() * 9, 1, h, 6);
+      if (layer) s.drum('#e7def0', x, h - 8, z, 4.34, 0, 6, 6);
+    }
+  const tx = w + 22,
+    tz = d + 7;
+  for (let i = 0; i < 40; i++) {
+    const a = random() * TAU,
+      r = 33 + random() * 28;
+    for (let j = 0; j < 5; j++) {
+      const x = w / 2 + r * Math.cos(a) + random() * 7 - 3.5,
+        z = d / 2 + r * Math.sin(a) + random() * 7 - 3.5;
+      // Leave the orbit corridor clear even at the four map corners.
+      if (
+        Math.hypot(outside(x), Math.max(-z, z - d, 0)) < 15 ||
+        Math.abs(z - line(x)) < half(x) + 4 ||
+        Math.hypot(x - tx, z - tz) < 8
+      )
+        continue;
+      const h = 3 + random() * 4,
+        y = ground(x, z);
+      s.drum('#5e3a32', x, y + 0.62, z, 0.21, 0.14, 2.52, 5);
+      for (let t = 0; t < 2; t++)
+        s.drum(t ? '#417662' : '#27504b', x, y + h * (0.43 + 0.25 * t), z, h * (0.28 - 0.06 * t), 0, h * 0.64, 6);
+    }
   }
-  ground.setAttribute('color', new THREE.BufferAttribute(gc, 3));
+  const y = ground(tx, tz) + 3;
+  for (let i = 0; i < 8; i++)
+    s.add(
+      i % 2 ? '#756d72' : '#988a83',
+      new THREE.DodecahedronGeometry(4.5).scale(1, 1.45, 1),
+      tx + 4 * Math.sin(i),
+      y - 5 + random(),
+      tz + 4 * Math.cos(i),
+    );
+  s.drum('#a99689', tx, y + 3, tz, 3.71, 2.93, 10, 10);
+  s.drum('#665765', tx, y + 8.23, tz, 3.22, 3.61, 0.79, 10);
+  for (let i = 0; i < 10; i++) {
+    const a = (TAU * i) / 10;
+    s.box('#c6b59d', tx + 3.03 * Math.cos(a), y + 9, tz + 3.03 * Math.sin(a), 1.12, 0.95, 1.12);
+    if (i % 2 === 0) l.box(amber, tx + 3.08 * Math.cos(a), y + 5.88, tz + 3.08 * Math.sin(a), 0.38, 1.12, 0.38);
+  }
+}
 
-  const massMat = mats.get({ kind: 'backdrop', vertexColors: true, roughness: 0.95, key: 'backdrop.mass' });
-  const winMat = new THREE.MeshBasicMaterial({ vertexColors: true, fog: true, toneMapped: false });
-  winMat.name = 'scene3d.backdrop.windows';
-  const treeMat = mats.get({ kind: 'foliage', vertexColors: true, roughness: 1, key: 'backdrop.trees' });
-  const groundMat = mats.get({ kind: 'backdrop', vertexColors: true, roughness: 1, key: 'backdrop.ground' });
+function themeFor({ id, lighting, brushes }: CompiledMap['def']) {
+  switch (id) {
+    case 'trialCourtyard':
+      return campus;
+    case 'academyHall':
+      return library;
+    case 'provincialRoad':
+      return valley;
+    case 'throneHall':
+      return palace;
+    default:
+      return lighting.mood?.includes('indoor') || brushes.some((b) => b.tags?.includes('indoor')) ? library : valley;
+  }
+}
 
+export function buildBackdrop(map: CompiledMap, mats: MaterialFactory): Backdrop {
+  const { id, size } = map.def;
+  const build = themeFor(map.def);
+  const set: SetPiece = { ...size, stone: new Sculpt(), light: new Sculpt(), random: rngFrom(`${id}:backdrop`) };
+  build(set);
   const group = new THREE.Group();
   group.name = 'backdrop';
-  const massMesh = new THREE.Mesh(toGeometry(masses), massMat);
-  massMesh.name = 'backdrop:masses';
-  massMesh.castShadow = false;
-  massMesh.receiveShadow = false;
-  const winMesh = new THREE.Mesh(toGeometry(windows), winMat);
-  winMesh.name = 'backdrop:windows';
-  const treeMesh = new THREE.Mesh(toGeometry(trees), treeMat);
-  treeMesh.name = 'backdrop:trees';
-  const groundMesh = new THREE.Mesh(ground, groundMat);
-  groundMesh.name = 'backdrop:ground';
-  groundMesh.receiveShadow = true;
-  group.add(groundMesh, massMesh, winMesh, treeMesh);
+  const stage = new THREE.Mesh(
+    set.stone.geometry(),
+    mats.get({ kind: 'backdrop', vertexColors: true, roughness: 1, key: 'backdrop.mass' }),
+  );
+  stage.name = `backdrop:${id}`;
+  // Small HDR accents survive both the spring and twilight bloom thresholds;
+  // no animated lights or extra shadow passes in the distance.
+  const windows = new THREE.Mesh(
+    set.light.geometry(),
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color().setScalar(1.95),
+      vertexColors: true,
+      fog: true,
+      toneMapped: false,
+    }),
+  );
+  windows.name = 'backdrop:windows';
+  group.add(stage, windows);
   return {
     group,
-    windows: winMesh,
+    windows,
     dispose() {
-      for (const m of [massMesh, winMesh, treeMesh, groundMesh]) m.geometry.dispose();
-      winMat.dispose();
+      stage.geometry.dispose();
+      windows.geometry.dispose();
+      windows.material.dispose();
     },
   };
 }

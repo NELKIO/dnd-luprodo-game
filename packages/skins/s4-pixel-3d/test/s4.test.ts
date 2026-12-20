@@ -387,12 +387,14 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     const factory = createS4CameraRigs(settings);
     const host = mockViewHost(1920, 1080);
     const bounds = { minX: 0, maxX: 20, minZ: 0, maxZ: 20 };
+    const obstacles = vi.fn(() => 8);
     const rigs = factory(host as never, {
       bounds,
       heightAt: () => 0,
-      terrainAt: () => 0,
+      terrainAt: obstacles,
       map: {} as never,
     });
+    expect(obstacles).not.toHaveBeenCalled();
     expect(rigs.free.kind).toBe('orbit');
     const freeCam = rigs.free.camera as THREE.PerspectiveCamera;
     expect(freeCam.isPerspectiveCamera).toBe(true);
@@ -844,7 +846,7 @@ describe('S4 renderer preset lifecycle', () => {
           map: {
             def: {
               id: 'academyHall',
-              size: { w: 28, d: 28 },
+              size: { w: 38, d: 36 },
               lighting: { timeOfDay: 'day', mood: 'indoor-academy' },
               brushes: [],
             },

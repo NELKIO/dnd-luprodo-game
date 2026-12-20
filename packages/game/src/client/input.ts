@@ -23,6 +23,7 @@ import type {
   RecordedFixture,
   UiIntent,
 } from '../types';
+import { defaultVariantFor, isSelfConfirmAction, upcastLevels, variantsForAction } from './common';
 import { type Analysis, analyze } from './intent';
 
 export interface InputDeps {
@@ -51,6 +52,8 @@ export interface InputImpl extends InputController {
 
 const DIGITS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
 const SELECT: InputMode = { kind: 'select' };
+/** Единственное мгновенное self-действие без шага подтверждения (однозначный подъём с земли). */
+const INSTANT_SELF_ACTIONS = new Set(['standUp']);
 
 export function createInputController(deps: InputDeps): InputImpl {
   const S = () => deps.getState();
@@ -100,10 +103,41 @@ export function createInputController(deps: InputDeps): InputImpl {
     return stopped;
   };
 
+  const canConfirmTargeting = (): boolean => {
+    if (mode.kind !== 'targeting') return false;
+    const s = S();
+    if (s.pendingReaction) return false;
+    if (s.mode === 'combat' && s.combat?.turn.actorId !== mode.actor) return false;
+    const c = s.entities[mode.actor];
+    const raw = deps.ctx.content.actions[mode.choice.action];
+    if (!c || !raw) return false;
+    const def = effectiveAction(raw, mode.choice, c);
+    if (deps.ctx.adapter.actionReasons(s, c.id, def.id, deps.ctx.content, mode.choice).length > 0) return false;
+    if (isSelfConfirmAction(def)) return true;
+    if (def.targeting.type === 'creature' && mode.picked.length >= 1 && mode.picked.length < mode.needed) {
+      const plan = deps.ctx.adapter.planTargets(s, c.id, def, { entities: mode.picked }, deps.ctx, mode.choice);
+      return plan.reasons.length === 0;
+    }
+    return false;
+  };
+
   const snapshot = (): InputSnapshot => {
     const actor = currentActor();
+    const s = S();
+    const c = mode.kind === 'targeting' ? s.entities[mode.actor] : undefined;
+    const def = mode.kind === 'targeting' ? deps.ctx.content.actions[mode.choice.action] : undefined;
+    const upcast = c && def ? upcastLevels(c, def) : undefined;
+    const variants =
+      mode.kind === 'targeting' && c && def
+        ? variantsForAction(s, c, def, deps.ctx.content, deps.ctx.adapter, mode.choice)
+        : undefined;
+    const confirmable = canConfirmTargeting();
     return {
       mode,
+      ...(upcast && mode.kind === 'targeting' ? { upcast, slotLevel: mode.choice.slotLevel ?? upcast[0] } : {}),
+      ...(mode.kind === 'targeting' && mode.choice.variant ? { variant: mode.choice.variant } : {}),
+      ...(variants?.length ? { variants } : {}),
+      ...(confirmable ? { canConfirm: true } : {}),
       overlay,
       cursor: analysis.cursor,
       selection: [...selection],
@@ -177,10 +211,16 @@ export function createInputController(deps: InputDeps): InputImpl {
     return true;
   };
 
-  const neededTargets = (choice: ActionChoice): number => {
+  const withSlot = (choice: ActionChoice, c: Creature): ActionChoice => {
     const def = deps.ctx.content.actions[choice.action];
-    const c = S().entities[currentActor() ?? ''];
-    return def && c ? targetCount(S(), effectiveAction(def, choice, c), c.id, deps.ctx.content) : 1;
+    const slotLevel = choice.slotLevel ?? (def && upcastLevels(c, def)?.[0]);
+    const variant = choice.variant ?? (def && defaultVariantFor(S(), c, def, deps.ctx.content));
+    return {
+      action: choice.action,
+      ...(choice.itemId ? { itemId: choice.itemId } : {}),
+      ...(slotLevel !== undefined ? { slotLevel } : {}),
+      ...(variant !== undefined ? { variant } : {}),
+    };
   };
 
   const ctl: InputImpl = {
@@ -302,7 +342,32 @@ export function createInputController(deps: InputDeps): InputImpl {
       }
       switch (code) {
         case 'Space':
+          if (mode.kind === 'targeting') {
+            if (canConfirmTargeting()) ctl.confirmTargeting?.();
+            return;
+          }
           return ctl.endTurn();
+        case 'Enter':
+        case 'NumpadEnter':
+          if (mode.kind === 'targeting' && canConfirmTargeting()) {
+            ctl.confirmTargeting?.();
+          }
+          return;
+        case 'BracketLeft':
+        case 'BracketRight': {
+          if (mode.kind !== 'targeting') return;
+          const c = S().entities[mode.actor];
+          const def = deps.ctx.content.actions[mode.choice.action];
+          const levels = c && def ? upcastLevels(c, def) : undefined;
+          if (!levels || levels.length < 2) return;
+          const cur = mode.choice.slotLevel ?? levels[0];
+          const idx = levels.indexOf(cur as number);
+          const next = levels[Math.max(0, Math.min(levels.length - 1, idx + (code === 'BracketRight' ? 1 : -1)))];
+          if (next !== undefined && next !== cur) {
+            ctl.beginAction({ ...mode.choice, slotLevel: next }, mode.actor);
+          }
+          return;
+        }
         case 'Escape':
           if (mode.kind === 'targeting' || mode.kind === 'move') return ctl.cancel();
           if (stopExplorationWalk()) return recompute();
@@ -347,39 +412,74 @@ export function createInputController(deps: InputDeps): InputImpl {
       recompute();
     },
 
-    beginAction(choice, actorId) {
+    beginAction(request, actorId) {
       const s = S();
       const actor = actorId ?? currentActor();
-      const def = deps.ctx.content.actions[choice.action];
+      const def = deps.ctx.content.actions[request.action];
       if (!actor || !def || mode.kind === 'dialogue' || (s.mode === 'combat' && actor !== currentActor())) return;
-      const reasons = deps.ctx.adapter.actionReasons(s, actor, def.id, deps.ctx.content, choice);
-      if (reasons.length > 0) return reject('useAction', reasons);
       const c = s.entities[actor];
       if (!c) return;
-      const t = effectiveAction(def, choice, c).targeting;
-      if (t.type === 'self' || (t.type === 'area' && t.origin === 'self' && t.shape === 'emanation')) {
-        run([
-          {
-            t: 'useAction',
-            actor,
-            action: def.id,
-            targets: {},
-            ...(choice.variant ? { variant: choice.variant } : {}),
-            ...(choice.slotLevel ? { slotLevel: choice.slotLevel } : {}),
-            ...(choice.itemId ? { itemId: choice.itemId } : {}),
-          },
-        ]);
+      const choice = withSlot(request, c);
+      // Повторный клик по уже активной self-кнопке или многоцелевому заклинанию подтверждает применение.
+      if (
+        mode.kind === 'targeting' &&
+        mode.actor === actor &&
+        mode.choice.action === choice.action &&
+        mode.choice.variant === choice.variant &&
+        mode.choice.itemId === choice.itemId &&
+        mode.choice.slotLevel === choice.slotLevel &&
+        canConfirmTargeting()
+      ) {
+        ctl.confirmTargeting?.();
+        return;
+      }
+      const reasons = deps.ctx.adapter.actionReasons(s, actor, def.id, deps.ctx.content, choice);
+      if (reasons.length > 0) return reject('useAction', reasons);
+      const effective = effectiveAction(def, choice, c);
+      const t = effective.targeting;
+      if (INSTANT_SELF_ACTIONS.has(def.id) && isSelfConfirmAction(effective)) {
+        run([{ t: 'useAction', actor, ...choice, targets: {} }]);
         mode = SELECT;
         return recompute();
       }
-      mode = {
-        kind: 'targeting',
-        actor,
-        choice: { ...choice },
-        targeting: t.type,
-        picked: [],
-        needed: neededTargets(choice),
-      };
+      const needed = targetCount(s, effective, actor, deps.ctx.content);
+      // При смене круга не теряем выбранные цели; последний клик всегда подтверждает заклинание.
+      const picked =
+        mode.kind === 'targeting' &&
+        mode.actor === actor &&
+        mode.choice.action === choice.action &&
+        mode.choice.variant === choice.variant &&
+        mode.choice.itemId === choice.itemId &&
+        mode.choice.slotLevel !== choice.slotLevel
+          ? mode.picked.slice(0, needed - 1)
+          : [];
+      mode = { kind: 'targeting', actor, choice, targeting: t.type, picked, needed };
+      recompute();
+    },
+
+    confirmTargeting() {
+      if (mode.kind !== 'targeting') return false;
+      const s = S();
+      const c = s.entities[mode.actor];
+      const raw = deps.ctx.content.actions[mode.choice.action];
+      if (!c || !raw) return false;
+      const def = effectiveAction(raw, mode.choice, c);
+      const targets = isSelfConfirmAction(def)
+        ? {}
+        : mode.picked.length > 0
+          ? { entities: [...mode.picked] }
+          : undefined;
+      if (!targets) return false;
+      const ok = run([{ t: 'useAction', actor: mode.actor, ...mode.choice, targets }]);
+      if (ok) mode = SELECT;
+      recompute();
+      return ok;
+    },
+
+    removeTarget(index) {
+      if (mode.kind !== 'targeting' || mode.picked.length === 0) return;
+      const picked = index === undefined ? mode.picked.slice(0, -1) : mode.picked.filter((_, i) => i !== index);
+      mode = { ...mode, picked };
       recompute();
     },
 
@@ -463,15 +563,19 @@ export function createInputController(deps: InputDeps): InputImpl {
       else if (restored?.action) {
         const actor = restored.actor ?? currentActor();
         const def = deps.ctx.content.actions[restored.action.action];
-        if (actor && def)
+        const c = actor && s.entities[actor];
+        if (c && def) {
+          const choice = withSlot(restored.action, c);
+          const effective = effectiveAction(def, choice, c);
           mode = {
             kind: 'targeting',
-            actor,
-            choice: { ...restored.action },
-            targeting: def.targeting.type,
+            actor: c.id,
+            choice,
+            targeting: effective.targeting.type,
             picked: [],
-            needed: neededTargets(restored.action),
+            needed: targetCount(s, effective, c.id, deps.ctx.content),
           };
+        }
       }
       recompute();
     },

@@ -145,6 +145,17 @@ export const items: ItemDef[] = [
     rangeLong: { ft: 60 },
     mastery: 'nick',
   }),
+  weapon('spear', THROWN, 3, gp(1), {
+    category: 'simple',
+    range: 'melee',
+    damage: '1d6',
+    damageType: 'piercing',
+    properties: ['thrown', 'versatile'],
+    versatile: '1d8',
+    rangeNormal: { ft: 20 },
+    rangeLong: { ft: 60 },
+    mastery: 'sap',
+  }),
   weapon('javelin', THROWN, 2, 50, {
     category: 'simple',
     range: 'melee',

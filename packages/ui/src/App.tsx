@@ -395,6 +395,14 @@ export function GameUI(props: GameUIProps) {
                   run: () => setWindows((w) => ({ ...w, sheet: e.who })),
                 },
               });
+          } else if (
+            e.t === 'item' &&
+            (e.op === 'transferred' || e.op === 'gained') &&
+            state.mode === 'exploration' &&
+            state.party.members.includes(e.who) &&
+            state.items[e.itemId]?.defId === 'trialSeal'
+          ) {
+            pushToast({ text: { key: 'ui.toast.trialSeal' }, tone: 'good' });
           }
         }
       }),
@@ -410,6 +418,14 @@ export function GameUI(props: GameUIProps) {
     };
     const isCameraDrag = (buttons: number, altKey: boolean) => (buttons & 6) !== 0 || ((buttons & 1) !== 0 && altKey);
     const onPointerMove = (e: PointerEvent) => {
+      const portraitTarget =
+        session.input.mode.kind === 'targeting' &&
+        e.target instanceof Element &&
+        Boolean(e.target.closest('[data-lp-portrait-target]'));
+      if (portraitTarget) {
+        store.update((s) => (s.hoverSuppressed ? { ...s, hoverSuppressed: false } : s));
+        return;
+      }
       if (isCameraDrag(e.buttons, e.altKey) || !isWorldTarget(e.target)) {
         clearHover();
         return;

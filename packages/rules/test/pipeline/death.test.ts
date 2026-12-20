@@ -60,8 +60,9 @@ describe('спасброски от смерти', () => {
     expect(state.combat?.turn.movementLeft).toBe(9);
     const out: GameEvent[] = [];
     resolveMove(state, { actor: 'f', path: [v(0, 0, 3)], kind: 'walk' }, content, undefined, out);
+    expect(eventsOf(out, 'statusRemoved')).toMatchObject([{ target: 'f', statusId: 'prone' }]);
     expect(state.entities.f?.pos).toEqual(v(0, 0, 3));
-    expect(state.combat?.turn.movementLeft).toBeCloseTo(6, 5);
+    expect(state.combat?.turn.movementLeft).toBeCloseTo(9 - 4.5 - 3, 5);
   });
 
   it('натуральная 1 — два провала', () => {

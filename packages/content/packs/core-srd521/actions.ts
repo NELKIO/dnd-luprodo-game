@@ -117,6 +117,15 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
       }),
     ],
   }),
+  A.action('escapeRestraint', {
+    icon: 'restrained',
+    tags: [],
+    economy: 'action',
+    requires: { p: 'hasStatus', who: 'self', status: 'restrained' },
+    targeting: { type: 'self' },
+    resolution: { kind: 'abilityCheck', ability: 'str', skill: 'athletics', dc: { spellSave: 'source' } },
+    outcomes: { onCheckSuccess: [{ e: 'removeStatus', from: 'self', status: 'restrained' }] },
+  }),
   A.action('throw', {
     icon: 'throw',
     tags: ['attack', 'weapon', 'harmful'],
@@ -125,6 +134,15 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     targeting: { type: 'creature', range: { ft: 20 } },
     resolution: { kind: 'attack', attack: 'rangedWeapon' },
     outcomes: { onHit: [WEAPON_DAMAGE] },
+  }),
+  A.action('standUp', {
+    icon: 'stand-up',
+    tags: ['movement'],
+    economy: 'free',
+    requires: { p: 'hasStatus', who: 'self', status: 'prone' },
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'removeStatus', from: 'self', status: 'prone' }] },
   }),
   A.action('dash', {
     icon: 'dash',
@@ -254,7 +272,16 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     icon: 'potion-of-healing',
     tags: ['item'],
     economy: 'bonus',
-    targeting: { type: 'creature', range: { ft: 5 }, filter: { p: 'relation', a: 'self', b: 'target', is: 'ally' } },
+    targeting: {
+      type: 'creature',
+      range: { ft: 5 },
+      filter: {
+        any: [
+          { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+          { p: 'relation', a: 'self', b: 'target', is: 'self' },
+        ],
+      },
+    },
     resolution: { kind: 'auto' },
     outcomes: { always: [{ e: 'heal', amount: { sum: [{ dice: '2d4' }, 2] } }] },
   }),

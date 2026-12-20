@@ -21,33 +21,33 @@ import { ABILITY_KEYS } from '../content';
 
 const CLASS_PORTRAIT_DEFAULT: Record<string, string> = {
   fighter: 'kairen-irsan',
-  paladin: 'horven-dol',
-  wizard: 'pim-okar',
+  paladin: 'amy-crimson',
+  wizard: 'siren-infinite',
   rogue: 'ilvera-tess',
   cleric: 'tamir-vale',
-  ranger: 'lissa-magpie',
+  ranger: 'eugene-reincarnated',
 };
 
 const PORTRAIT_BY_CLASS_SPECIES: Record<string, Partial<Record<string, string>>> = {
   fighter: {
     human: 'kairen-irsan',
-    elf: 'lissa-magpie',
+    elf: 'siren-infinite',
     dwarf: 'corvin-gast',
     halfling: 'tamir-vale',
     tiefling: 'ilvera-tess',
     gnome: 'pim-okar',
   },
   paladin: {
-    human: 'horven-dol',
+    human: 'amy-crimson',
     elf: 'kairen-irsan',
-    dwarf: 'corvin-gast',
+    dwarf: 'horven-dol',
     halfling: 'tamir-vale',
     tiefling: 'ilvera-tess',
     gnome: 'pim-okar',
   },
   wizard: {
-    human: 'pim-okar',
-    elf: 'ilvera-tess',
+    human: 'siren-infinite',
+    elf: 'sienna-archmage',
     dwarf: 'horven-dol',
     halfling: 'lissa-magpie',
     tiefling: 'corvin-gast',
@@ -63,14 +63,14 @@ const PORTRAIT_BY_CLASS_SPECIES: Record<string, Partial<Record<string, string>>>
   },
   cleric: {
     human: 'tamir-vale',
-    elf: 'kairen-irsan',
+    elf: 'sienna-archmage',
     dwarf: 'horven-dol',
     halfling: 'pim-okar',
-    tiefling: 'ilvera-tess',
+    tiefling: 'amy-crimson',
     gnome: 'lissa-magpie',
   },
   ranger: {
-    human: 'lissa-magpie',
+    human: 'eugene-reincarnated',
     elf: 'lissa-magpie',
     dwarf: 'corvin-gast',
     halfling: 'tamir-vale',
@@ -138,7 +138,7 @@ export function newDraft(content: ContentBundle, name: string, classId?: string)
 
 export function archetypeDraft(id: BattleArchetypeId, content: ContentBundle, name?: string): CharacterDraft {
   const d = reconcileTraining(content, createArchetypeDraft(id, content));
-  const portraitId = suggestedPortrait(d.classId, d.speciesId);
+  const portraitId = d.appearance.portraitId || suggestedPortrait(d.classId, d.speciesId);
   return { ...d, ...(name ? { name } : {}), appearance: { ...d.appearance, portraitId } };
 }
 

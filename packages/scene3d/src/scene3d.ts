@@ -125,10 +125,7 @@ export interface CameraRigEnv {
   bounds: CameraBounds;
   /** Высота проходимой поверхности (`NaN` над стенами) — цель камеры и стрела орбитальной камеры (пол). */
   heightAt: (x: number, z: number) => number;
-  /**
-   * Высота рельефа с верхом стен и колонн. Для стрелы свободной камеры не годится: 4–5-метровые колонны
-   * и стены подбрасывают камеру при каждом повороте и сдвиге мимо них.
-   */
+  /** Проходимый пол для стрелы; 0 за картой и на непроходимых клетках. */
   terrainAt: (x: number, z: number) => number;
   map: CompiledMap;
 }
@@ -346,9 +343,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   renderer.toneMappingExposure = 1;
   const scene = ctx.scene;
   const fogDensity = opts.fogDensity ?? Math.min(0.02, (map.def.lighting.fog ?? 0.012) * 0.9);
-  const fog = new THREE.FogExp2(FOG_COLOR, fogDensity);
+  const indoor = map.def.lighting.mood?.includes('indoor') || map.def.brushes.some((b) => b.tags?.includes('indoor'));
+  const fogColor = indoor ? (map.def.id === 'throneHall' ? '#422039' : '#513852') : FOG_COLOR;
+  const fog = new THREE.FogExp2(fogColor, fogDensity);
   scene.fog = fog;
-  scene.background = new THREE.Color(FOG_COLOR);
+  scene.background = new THREE.Color(fogColor);
   const root = new THREE.Group();
   root.name = 'scene3d';
   scene.add(root);
@@ -744,11 +743,20 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       // Небо, туман, свет.
       const sky = gradientSky();
       const skyMat = sky.material as THREE.ShaderMaterial;
-      (skyMat.uniforms.sunDir as THREE.IUniform).value = sunDirection(map);
-      (skyMat.uniforms.horizon as THREE.IUniform).value = new THREE.Color(FOG_COLOR).lerp(
-        new THREE.Color(PALETTE.skyHorizon),
-        0.45,
-      );
+      // A dark ceiling rather than blue daylight in the gaps above the outer galleries.
+      sky.userData.indoor = indoor;
+      if (indoor) {
+        (skyMat.uniforms.sunDir as THREE.IUniform).value.set(0, 0, 0);
+        (skyMat.uniforms.top as THREE.IUniform).value.set('#120f21');
+        (skyMat.uniforms.mid as THREE.IUniform).value.set(fogColor).multiplyScalar(0.45);
+        (skyMat.uniforms.horizon as THREE.IUniform).value.set(fogColor);
+      } else {
+        (skyMat.uniforms.sunDir as THREE.IUniform).value = sunDirection(map);
+        (skyMat.uniforms.horizon as THREE.IUniform).value = new THREE.Color(FOG_COLOR).lerp(
+          new THREE.Color(PALETTE.skyHorizon),
+          0.45,
+        );
+      }
       sky.position.set(map.def.size.w / 2, 0, map.def.size.d / 2);
       root.add(sky);
       lights = createLights(map, { shadows, shadowSize: high ? 4096 : 2048 });

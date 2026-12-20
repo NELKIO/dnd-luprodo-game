@@ -156,8 +156,20 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
     }
     return;
   }
-  if (code === 'Space' || code === 'Tab' || code === 'F9') e.preventDefault();
-  if (/^(Digit\d|Space|Tab|KeyC|KeyI|KeyG|F9)$/.test(code) && !e.repeat) session.input.key(code, mods);
+  const isTargeting = session.input.mode?.kind === 'targeting';
+  if (
+    code === 'Space' ||
+    code === 'Tab' ||
+    code === 'F9' ||
+    (isTargeting && (code === 'Enter' || code === 'NumpadEnter'))
+  ) {
+    e.preventDefault();
+  }
+  if (/^(Digit\d|Space|Tab|KeyC|KeyI|KeyG|F9|BracketLeft|BracketRight)$/.test(code) && !e.repeat) {
+    session.input.key(code, mods);
+  } else if (isTargeting && (code === 'Enter' || code === 'NumpadEnter') && !e.repeat) {
+    session.input.key(code, mods);
+  }
 }
 
 /**

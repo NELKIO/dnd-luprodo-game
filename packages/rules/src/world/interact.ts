@@ -30,7 +30,14 @@ export function interact(d: Draft, { actor, verb, target }: Extract<Command, { t
     const id = scenario?.dialogues.find((id) => {
       const def = content.dialogues[id];
       const start = def?.nodes[def.start];
-      return start && 'speaker' in start && start.speaker === other.id;
+      if (!start || !('speaker' in start) || start.speaker !== other.id) return false;
+      const required = def?.requiresPartyItem;
+      return (
+        !required ||
+        s.party.members.some((member) =>
+          s.entities[member]?.inventory.some((item) => s.items[item]?.defId === required),
+        )
+      );
     });
     if (!id) reject('unknownDialogue');
     startDialogue(d, id, actor, other.id);

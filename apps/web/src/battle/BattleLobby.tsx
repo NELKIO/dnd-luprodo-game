@@ -847,9 +847,7 @@ function HeroPickerBody(props: {
               onClick={() => props.onAddArchetype(arch.id)}
               data-pick-archetype={arch.id}
             >
-              <span className="bl-pick__badge">
-                <Glyph name={arch.classId === 'wizard' ? 'sparkles' : arch.classId === 'cleric' ? 'sun' : 'sword'} />
-              </span>
+              <Avatar portrait={arch.portraitId} className="bl-pick__img" />
               <span className="bl-pick__text">
                 <strong>{props.t(`ui.archetype.${arch.id}`)}</strong>
                 <small>

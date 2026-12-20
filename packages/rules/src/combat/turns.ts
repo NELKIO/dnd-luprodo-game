@@ -1,9 +1,11 @@
+import { activeStatusIds } from '../conditions/predicates';
 import { type Draft, reject } from '../context';
 import { emit } from '../events/emit';
 import { newTurnState } from '../pipeline/economy';
 import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resolve';
 import { speedOf } from '../queries/speed';
 import { removeStatuses } from '../statuses/apply';
+import { endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
 import type { GameEvent } from '../types/events';
@@ -35,8 +37,11 @@ export function checkCombatEnd(d: Draft): boolean {
   if (!won && allies.some((c) => present(c) && c.life.state === 'alive')) return false;
   const result = won ? 'victory' : allies.some((c) => c.fled) ? 'fled' : 'defeat';
   for (const c of combatants) {
+    if (c.concentration?.actionId === 'spiritualWeapon') endConcentration(s, c.id, content, out);
     removeStatuses(s, c.id, 'notYetActed', content, out);
     endStatusesOnEvent(s, c.id, 'combatEnd', {}, content, out);
+    if (c.life.state === 'alive' && !activeStatusIds(c, content).has('unconscious'))
+      removeStatuses(s, c.id, 'prone', content, out);
   }
   delete s.combat;
   delete s.paths;

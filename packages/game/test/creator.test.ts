@@ -82,11 +82,29 @@ describe('Character creator', () => {
       expect(validateCharacterDraft(hero, bundle).errors).toEqual([]);
       expect(hero.equipment.mainHand).toBe(preset.mainHand);
       expect(PORTRAIT_IDS).toContain(hero.appearance.portraitId);
-      expect(hero.appearance.portraitId).toBe(preset.portraitId);
+      expect(hero.name).toBe(bundle.loc.ru[`ui.archetype.${preset.id}`]);
+      expect(hero.subclassId).toBe(preset.subclassId);
+      expect(hero.appearance).toMatchObject({
+        portraitId: preset.portraitId,
+        speciesId: preset.speciesId,
+        hairColor: preset.hairColor,
+        hairStyle: preset.hairStyle,
+      });
+      if (hero.classId === 'wizard') expect(hero.appearance.outfitStyle).toBe('robe');
+      const built = buildCreatureTemplate(hero, bundle);
+      if (preset.portraitId === 'siren-infinite')
+        expect(built.actions).toEqual(expect.arrayContaining(['fireball', 'lightningBolt', 'haste']));
+      if (preset.portraitId === 'sienna-archmage') {
+        expect(built.actions).toEqual(expect.arrayContaining(['fireball', 'spiritGuardians']));
+        expect(built.reactions).toContain('counterspell');
+      }
+      if (preset.portraitId === 'eugene-reincarnated') {
+        expect(built.equipment).toMatchObject({ mainHand: 'spear', ranged: 'longbow' });
+        expect(built.weaponMasteries).toEqual(['spear', 'longbow']);
+      }
       expect(bundle.creatures[hero.id]).toBeUndefined();
     }
-    const firstSeven = PRESET_BATTLE_ARCHETYPES.slice(0, 7).map((p) => p.portraitId);
-    expect(new Set(firstSeven).size).toBe(7);
+    expect(new Set(PRESET_BATTLE_ARCHETYPES.map((p) => p.portraitId)).size).toBe(8);
     const lv3 = PRESET_BATTLE_ARCHETYPES.filter((p) => p.level === 3).map((p) => p.portraitId);
     const lv5 = PRESET_BATTLE_ARCHETYPES.filter((p) => p.level === 5).map((p) => p.portraitId);
     expect(new Set(lv3).size).toBe(lv3.length);

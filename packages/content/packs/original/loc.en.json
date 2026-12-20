@@ -1,6 +1,8 @@
 {
   "content.original.action.poisonStrike.desc": "A venomous blade thrust dealing weapon damage plus 2d6 [[rule:damage.poison|poison]] damage.",
   "content.original.action.poisonStrike.name": "Venomous Strike",
+  "content.original.subclass.bellWarden.name": "Bell Warden",
+  "content.original.subclass.bellWarden.desc": "These wizards hear the echoes of oaths sworn by generations of graduates. At level 5 they can call the Academy’s spirit guardians.",
   "content.original.feature.warCaster.name": "War Caster",
   "content.original.feature.warCaster.desc": "Advantage on saving throws to maintain concentration.",
   "content.original.feature.greatWeaponMaster.name": "Great Weapon Master",

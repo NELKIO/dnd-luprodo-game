@@ -4,11 +4,11 @@
  * — Цель атаки/умения: компактный бейдж с крупным шансом попадания/СЛ, костями урона/лечения и чипами модификаторов.
  * — Недоступная цель: красная пилюля с иконкой предупреждения и ровно первой краткой причиной.
  */
-import type { GameSession, HoverInfoVM } from '@luprodo/game';
+import type { GameSession, HoverInfoVM, UiText } from '@luprodo/game';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
-import { Glyph } from '../components/Glyph';
+import { Glyph, type GlyphName } from '../components/Glyph';
 import { usePinnedHover, useScale, useSessionValue, useUi, useUiState } from '../context';
-import { useT } from '../i18n/useT';
+import { roman, useT } from '../i18n/useT';
 import { isHoverRenderable } from '../keyboard';
 import { LAYOUTS } from '../layout/layouts';
 import { Keyword } from '../tooltip/RichText';
@@ -66,6 +66,12 @@ function anchorOf(
   return { x: s.x / sScale, y: s.y / sScale };
 }
 
+function weaponGlyph(kind?: 'melee' | 'ranged' | 'spell'): GlyphName {
+  if (kind === 'ranged') return 'crosshair';
+  if (kind === 'spell') return 'sparkles';
+  return 'sword';
+}
+
 export function HoverPreview(props: SlotProps) {
   const { session, worldToScreen } = useUi();
   const pinnedHover = usePinnedHover();
@@ -73,7 +79,10 @@ export function HoverPreview(props: SlotProps) {
   const t = useT();
   const live = useSessionValue((vm) => vm.hoverInfo());
   const hoverSuppressed = useUiState((s) => !!s.hoverSuppressed);
-  const targeting = useSessionValue((_vm, s) => s.input.mode.kind === 'targeting');
+  const targetingKind = useSessionValue((_vm, s) =>
+    s.input.mode.kind === 'targeting' ? s.input.mode.targeting : null,
+  );
+  const targeting = targetingKind !== null;
   const rawInfo = pinnedHover ?? (hoverSuppressed ? null : live);
   const info = isHoverRenderable(rawInfo) ? rawInfo : null;
   const hasCombat = info
@@ -113,7 +122,7 @@ export function HoverPreview(props: SlotProps) {
   }, [atX, atY, scale, props.layout, mode, info, pinnedHover]);
 
   if (!info) {
-    return targeting ? <TargetingChip /> : null;
+    return targeting ? <TargetingChip info={live ?? undefined} /> : null;
   }
 
   const view = box ? { w: box.vw, h: box.vh } : LAYOUTS[props.layout].canvas;
@@ -122,6 +131,7 @@ export function HoverPreview(props: SlotProps) {
   const style = placed ? ({ '--hover-x': `${placed.x}px`, '--hover-y': `${placed.y}px` } as CSSProperties) : undefined;
   const anchorCls = `${placed ? 'is-anchored' : ''} ${pinnedHover ? 'is-pinned' : ''}`;
   const firstOa = info.warnings.find((w) => w.kind === 'opportunityAttack');
+  const isSelfConfirm = targeting && (targetingKind === 'self' || Boolean(info.selfSummary));
 
   // 1. Недоступная цель / заблокированное действие — компактная багровая пилюля с одной краткой причиной.
   if (!info.valid) {
@@ -131,12 +141,12 @@ export function HoverPreview(props: SlotProps) {
       : info.warnings[0]
         ? t(info.warnings[0].text)
         : t('ui.hover.invalid');
-    if (targeting && !placed) {
-      return <TargetingChip invalidReason={reasonText} />;
+    if (targeting && (!placed || isSelfConfirm)) {
+      return <TargetingChip info={info} invalidReason={reasonText} />;
     }
     return (
       <>
-        {targeting ? <TargetingChip /> : null}
+        {targeting ? <TargetingChip info={info} /> : null}
         <aside
           ref={cardRef}
           className={`lp-hover lp-hover--invalid is-invalid ${anchorCls}`}
@@ -198,21 +208,40 @@ export function HoverPreview(props: SlotProps) {
     );
   }
 
-  // 4. Боевое действие / цель — компактный тактический бейдж (никогда не дублируем баннер AoE поверх TargetingChip).
-  const criticalWarnings = info.warnings.filter((w) => w.kind === 'opportunityAttack' || w.kind === 'friendlyFire');
+  // 4. Боевое действие / цель — компактный тактический бейдж (никогда не дублируем баннер AoE / self поверх TargetingChip).
+  const criticalWarnings = info.warnings.filter(
+    (w) => w.kind === 'opportunityAttack' || w.kind === 'friendlyFire' || w.kind === 'breaksConcentration',
+  );
   const hasMods = info.modifiers.length > 0 || info.cover !== 'none' || info.highGround;
   const hasMetrics = info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal;
-  if (targeting && !placed) {
+  if (targeting && (!placed || isSelfConfirm)) {
     return <TargetingChip info={info} />;
   }
   // При наведении на точку AoE без имени цели и без цифр/модификаторов не дублируем название заклинания вторым баннером.
   if (targeting && !info.title && !hasMetrics && !hasMods && criticalWarnings.length === 0) {
-    return <TargetingChip />;
+    return <TargetingChip info={info} />;
   }
   const label = targeting && !info.title ? undefined : (info.title ?? info.action?.name);
+  const showWeaponLine = Boolean((info.weapon || info.action) && (info.title || (info.path && info.path.cost > 0)));
+  const weaponLabel = info.weapon ? info.weapon.name : info.action?.name;
+  const stEntities = session.getState().entities;
+  const warningText = (w: HoverInfoVM['warnings'][number]) => {
+    if (w.kind === 'opportunityAttack') return t('ui.hover.oaShort');
+    if (w.kind === 'friendlyFire' && w.entities?.length) {
+      const names = w.entities
+        .map((id) => {
+          const ent = stEntities[id];
+          if (!ent) return id;
+          return t(typeof ent.name === 'string' ? { key: ent.name } : { text: ent.name.text });
+        })
+        .join(', ');
+      return t('ui.hover.friendlyFireList', { names });
+    }
+    return t(w.text);
+  };
   return (
     <>
-      {targeting ? <TargetingChip /> : null}
+      {targeting ? <TargetingChip info={info} /> : null}
       <aside
         ref={cardRef}
         className={`lp-hover lp-hover--combat is-valid ${anchorCls}`}
@@ -220,7 +249,17 @@ export function HoverPreview(props: SlotProps) {
         style={style}
       >
         <div className="lp-hover__top">
-          {label ? <span className="lp-hover__label">{t(label)}</span> : null}
+          <div className="lp-hover__target">
+            {label ? <span className="lp-hover__label">{t(label)}</span> : null}
+            {info.title && info.targetAc !== undefined ? (
+              <span className="lp-hover__ac lp-num">{t('ui.hud.acValue', { n: info.targetAc })}</span>
+            ) : null}
+            {info.title && info.targetHp ? (
+              <span className="lp-hover__hp lp-num">
+                {info.targetHp.current}/{info.targetHp.max}
+              </span>
+            ) : null}
+          </div>
           <div className="lp-hover__metrics">
             {info.hitChance !== undefined ? <b className="lp-hover__pct lp-num">{t.pct(info.hitChance)}</b> : null}
             {info.save ? (
@@ -233,12 +272,29 @@ export function HoverPreview(props: SlotProps) {
                 className="lp-hover__dmg lp-dice"
                 style={{ '--kw-color': `var(--dmg-${info.expectedDamage.type})` } as CSSProperties}
               >
+                {info.targetCount && info.targetCount > 1 ? `${info.targetCount}× ` : ''}
                 {info.expectedDamage.dice}
               </span>
             ) : null}
             {info.heal ? <span className="lp-hover__heal lp-dice">+{info.heal.dice}</span> : null}
           </div>
         </div>
+        {showWeaponLine && weaponLabel ? (
+          <div className="lp-hover__weapon">
+            {info.path && info.path.cost > 0 ? (
+              <span className="lp-hover__walk">
+                <Glyph name="boot" />
+                {t('ui.hover.walkShort', { m: Math.round(info.path.cost * 10) / 10 })}
+                <span className="lp-hover__arrow">→</span>
+              </span>
+            ) : null}
+            <span className="lp-hover__weapon-name">
+              <Glyph name={weaponGlyph(info.weapon?.kind)} />
+              <span>{t(weaponLabel)}</span>
+              {info.weapon?.thrown ? <span className="lp-hover__thrown">({t('ui.hover.thrownDrop')})</span> : null}
+            </span>
+          </div>
+        ) : null}
         {hasMods ? (
           <div className="lp-hover__mods">
             {info.highGround ? (
@@ -271,7 +327,7 @@ export function HoverPreview(props: SlotProps) {
             {criticalWarnings.map((w) => (
               <li key={w.kind} className={`is-${w.kind}`}>
                 <Glyph name="warning" />
-                {w.kind === 'opportunityAttack' ? t('ui.hover.oaShort') : t(w.text)}
+                {warningText(w)}
               </li>
             ))}
           </ul>
@@ -286,25 +342,126 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
   const { session } = useUi();
   const t = useT();
   const chip = useSessionValue((vm, s) => {
-    const mode = s.input.mode;
+    const snap = s.input.snapshot();
+    const mode = snap.mode;
     if (mode.kind !== 'targeting') return null;
-    const actor = s.input.actor;
-    const slot = actor
-      ? vm
-          .hotbar(actor)
-          .tabs.flatMap((x) => x.slots)
-          .find((x) => x.active)
-      : undefined;
-    return { name: slot?.name, picked: mode.picked.length, needed: mode.needed };
+    const actor = mode.actor;
+    const slot = vm
+      .hotbar(actor)
+      .tabs.flatMap((x) => x.slots)
+      .find((x) => x.active);
+    const st = s.getState();
+    const grouped: { id: string; name: UiText; count: number; lastIndex: number }[] = [];
+    mode.picked.forEach((eid, idx) => {
+      const existing = grouped.find((g) => g.id === eid);
+      if (existing) {
+        existing.count += 1;
+        existing.lastIndex = idx;
+      } else {
+        const ent = st.entities[eid];
+        const name: UiText = ent
+          ? typeof ent.name === 'string'
+            ? { key: ent.name }
+            : { text: ent.name.text }
+          : { text: eid };
+        grouped.push({ id: eid, name, count: 1, lastIndex: idx });
+      }
+    });
+    return {
+      actor,
+      choice: mode.choice,
+      name: slot?.name ?? { key: s.content.actions[mode.choice.action]?.name ?? mode.choice.action },
+      picked: mode.picked.length,
+      needed: mode.needed,
+      grouped,
+      upcast: snap.upcast,
+      slotLevel: snap.slotLevel,
+      upcastHints: slot?.upcastHints,
+      variant: snap.variant,
+      variants: snap.variants,
+      canConfirm: Boolean(snap.canConfirm),
+    };
   });
   if (!chip) return null;
   const info = props.info;
+  const concWarn = info?.warnings.find((w) => w.kind === 'breaksConcentration');
+  const ffWarn = info?.warnings.find((w) => w.kind === 'friendlyFire');
   return (
     <div className="lp-targeting lp-frame">
       {chip.name ? <span className="lp-targeting__name lp-title">{t(chip.name)}</span> : null}
+      {chip.upcast && chip.upcast.length > 1 ? (
+        <fieldset className="lp-targeting__upcast" aria-label={t('ui.hud.circle')}>
+          <span className="lp-targeting__sub">{t('ui.hud.circle')}:</span>
+          {chip.upcast.map((lv) => {
+            const hint = chip.upcastHints?.[lv];
+            const active = (chip.slotLevel ?? chip.upcast?.[0]) === lv;
+            return (
+              <button
+                key={lv}
+                type="button"
+                className={`lp-targeting__circle ${active ? 'is-active' : ''}`}
+                aria-pressed={active}
+                title={hint ? t(hint) : undefined}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  session.input.beginAction({ ...chip.choice, slotLevel: lv }, chip.actor);
+                }}
+              >
+                <span>{roman(lv)}</span>
+                {hint ? <small>{t(hint)}</small> : null}
+              </button>
+            );
+          })}
+        </fieldset>
+      ) : null}
+      {chip.variants && chip.variants.length > 0 ? (
+        <div className="lp-targeting__variants">
+          {chip.variants.map((v) => {
+            const active = (chip.variant ?? 'hp5') === v.id;
+            return (
+              <button
+                key={v.id}
+                type="button"
+                className={`lp-targeting__variant ${active ? 'is-active' : ''}`}
+                aria-pressed={active}
+                disabled={!v.enabled}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  session.input.beginAction(v.choice, chip.actor);
+                }}
+              >
+                {t(v.name)}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {chip.needed > 1 ? (
         <span className="lp-targeting__count">{t('ui.hud.targets', { picked: chip.picked, needed: chip.needed })}</span>
       ) : null}
+      {chip.grouped.length > 0 ? (
+        <div className="lp-targeting__picks">
+          {chip.grouped.map((g) => (
+            <button
+              key={g.id}
+              type="button"
+              className="lp-targeting__pick"
+              aria-label={t('ui.hud.removeTarget', { who: g.name })}
+              onClick={(e) => {
+                e.currentTarget.blur();
+                session.input.removeTarget?.(g.lastIndex);
+              }}
+            >
+              <span>
+                {t(g.name)}
+                {g.count > 1 ? ` ×${g.count}` : ''}
+              </span>
+              <Glyph name="close" />
+            </button>
+          ))}
+        </div>
+      ) : null}
+      {info?.selfSummary ? <span className="lp-targeting__summary">{t(info.selfSummary)}</span> : null}
       {info?.save ? (
         <span className="lp-targeting__metric lp-num">
           {t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}
@@ -315,17 +472,51 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
           className="lp-targeting__metric lp-dice"
           style={{ '--kw-color': `var(--dmg-${info.expectedDamage.type})` } as CSSProperties}
         >
+          {chip.needed > 1 ? `${chip.needed}× ` : ''}
           {info.expectedDamage.dice}
         </span>
       ) : null}
       {info?.heal ? <span className="lp-targeting__metric lp-hover__heal lp-dice">+{info.heal.dice}</span> : null}
+      {concWarn ? (
+        <span className="lp-targeting__warn">
+          <Glyph name="warning" />
+          {t(concWarn.text)}
+        </span>
+      ) : null}
+      {ffWarn ? (
+        <span className="lp-targeting__warn">
+          <Glyph name="warning" />
+          {t(ffWarn.text)}
+        </span>
+      ) : null}
       {props.invalidReason ? (
         <span className="lp-targeting__invalid">
           <Glyph name="warning" />
           {props.invalidReason}
         </span>
       ) : null}
-      <button type="button" className="lp-btn lp-btn--ghost" onClick={() => session.input.cancel()}>
+      {chip.canConfirm && !props.invalidReason ? (
+        <button
+          type="button"
+          className="lp-btn lp-btn--primary lp-targeting__confirm"
+          onClick={(e) => {
+            e.currentTarget.blur();
+            session.input.confirmTargeting?.();
+          }}
+        >
+          {chip.needed > 1
+            ? t('ui.hud.confirmCount', { picked: chip.picked, needed: chip.needed })
+            : t('ui.hud.confirm')}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="lp-btn lp-btn--ghost"
+        onClick={(e) => {
+          e.currentTarget.blur();
+          session.input.cancel();
+        }}
+      >
         {t('ui.hud.cancelTargeting')}
       </button>
     </div>

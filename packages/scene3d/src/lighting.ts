@@ -97,7 +97,8 @@ export function gradientSky(): THREE.Mesh {
         float h = clamp( vDir.y, -0.2, 1.0 );
         vec3 c = mix( horizon, mid, smoothstep( 0.0, 0.25, h ) );
         c = mix( c, top, smoothstep( 0.2, 0.85, h ) );
-        float s = max( dot( normalize( vDir ), normalize( sunDir ) ), 0.0 );
+        // sunDir is a unit vector outdoors and zero indoors.
+        float s = max( dot( normalize( vDir ), sunDir ), 0.0 );
         c += vec3( 1.0, 0.62, 0.35 ) * ( pow( s, 24.0 ) * 0.55 + pow( s, 4.0 ) * 0.12 );
         gl_FragColor = vec4( c, 1.0 );
         #include <colorspace_fragment>

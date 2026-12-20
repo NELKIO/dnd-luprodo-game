@@ -136,7 +136,7 @@ function desk(s: Sculpt) {
   s.box(gold, 0, 0.605, 0.378, 1.44, 0.056, 0.04);
   for (const k of [-1, 1]) {
     s.box('#83304a', k * 0.18, 0.695, -0.022, 0.359, 0.04, 0.47, 0.155);
-    s.box(ivory, k * 0.175, 0.742, -0.017, 0.33, 0.057, 0.434, 0.155, k * 0.093);
+    s.box(ivory, k * 0.175, 0.742, -0.017, 0.33, 0.057, 0.435, 0.155, k * 0.093);
     for (let i = 0; i < 3; i++)
       s.box('#bc8452', k * 0.177, 0.781 - i * 0.012, -0.1 + i * 0.075, 0.181, 0.009, 0.022, 0.155, k * 0.093);
   }
@@ -172,7 +172,7 @@ function shelf(s: Sculpt) {
   s.gem(gold, 0, 2.05, 0.396, 0.148, 0.131, 0.044);
 }
 
-function wagon(s: Sculpt) {
+function wagon(s: Sculpt, broken: boolean) {
   s.box(walnut, -0.252, 0.49, 0, 1.92, 0.166, 1.12);
   for (const k of [-1, 1]) {
     s.rod(oak, [0.45, 0.48, k * 0.37], [1.25, 0.354, k * 0.321], 0.057, 0.039);
@@ -180,6 +180,12 @@ function wagon(s: Sculpt) {
       s.box(i === 1 ? '#bc7743' : oak, -0.25, 0.624 + 0.12 * i, k * 0.507, 1.887, 0.109, 0.089);
     for (const x of [-0.85, 0.342]) {
       const z = 0.638 * k;
+      if (broken && k < 0 && x > 0) {
+        // Split rim with two spokes left on the axle, below a torn canvas bay.
+        s.add(iron, new THREE.TorusGeometry(0.354, 0.051, 5, 9, 3.8).rotateZ(2.4), x, 0.405, z);
+        for (const dx of [-0.28, 0.17]) s.rod(oak, [x, 0.405, z], [x + dx, 0.12, z], 0.035);
+        continue;
+      }
       s.add(iron, new THREE.TorusGeometry(0.354, 0.051, 5, 14), x, 0.405, z);
       s.add(brass, new THREE.TorusGeometry(0.342, 0.026, 5, 14), x, 0.405, z + k * 0.042);
       for (let i = 0; i < 4; i++) {
@@ -198,7 +204,7 @@ function wagon(s: Sculpt) {
     for (let i = 0; i < 8; i++)
       s.rod(oak, arch(x, (i * Math.PI) / 8, 0.601), arch(x, ((i + 1) * Math.PI) / 8, 0.601), 0.038);
     for (const k of [-1, 1]) s.rod(walnut, [x, 0.497, k * 0.562], [x, 1.18, k * 0.601], 0.049);
-    if (j === 3) continue;
+    if (j === 3 || (broken && j === 2)) continue;
     const cloth = j === 1 ? '#e7c491' : '#fff0ce';
     const sail = new THREE.CylinderGeometry(0.586, 0.586, 0.425, 8, 1, true, 0, Math.PI).rotateZ(Math.PI / 2);
     s.add(cloth, sail, x + 0.2125, 1.161, 0);
@@ -227,7 +233,7 @@ function crag(s: Sculpt, c: string, x: number, y: number, z: number, r: number, 
 }
 function boulder(s: Sculpt) {
   crag(s, '#807887', -0.127, 0, -0.071, 0.682, 1.24, 0.23);
-  crag(s, '#b3a99b', 0.335, 0, 0.172, 0.434, 0.817, 2.18);
+  crag(s, '#b3a99b', 0.335, 0, 0.172, 0.435, 0.817, 2.18);
   crag(s, '#958b89', -0.212, 0, 0.383, 0.413, 0.48, 1.49);
   crag(s, '#62804c', -0.084, 1.146, -0.067, 0.435, 0.169, 0.5);
   crag(s, '#9db34f', -0.132, 1.274, 0.015, 0.271, 0.11, 0.52);
@@ -332,7 +338,7 @@ export function arenaProp(kc: KitContext, map: CompiledMap, p: MapProp) {
       throne(s);
       break;
     case 'wagon':
-      wagon(s);
+      wagon(s, p.id === 'wagon_w');
       break;
     case 'tree':
       tree(s);

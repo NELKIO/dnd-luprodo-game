@@ -102,6 +102,23 @@ function locks(style: Style) {
     }
     for (const k of [-1, 1])
       tip([k * 0.361, 0.666, 0.235], [k * 0.439, style === 'long' ? -0.18 : 0.219, 0.334], 0.155);
+    if (style === 'short' || style === 'long') {
+      // Lift the parting clear of the cap. A swept silhouette still reads from the tactical camera.
+      for (let i = -1; i <= 1; i++) {
+        tip(
+          [0.13 * i, 0.92, 0.06],
+          [0.25 * i - 0.21, 1.08 - 0.06 * Math.abs(i), -0.31],
+          0.139,
+          i === 0 ? white : '#e6e2fc',
+        );
+      }
+      if (style === 'long')
+        for (const k of [-1, 1]) {
+          const elbow: Point = [k * 0.39, -0.18, -0.51];
+          s.rod('#e8e4fa', [k * 0.26, 0.56, -0.31], elbow, 0.19, 0.15);
+          tip(elbow, [k * 0.5, -0.94, -0.64], 0.154);
+        }
+    }
     if (style === 'spiky')
       for (let i = 0; i < 10; i++) {
         const a = (i * TAU) / 10,
@@ -111,9 +128,10 @@ function locks(style: Style) {
         tip([x * 0.244, 0.746, z * 0.24], [x * r + 0.09, i % 2 ? 1.005 : 1.324, z * r - 0.244], 0.195);
       }
     if (style === 'ponytail') {
-      s.rod(white, [0, 0.861, -0.433], [0.148, 0.652, -0.871], 0.114, 0.206);
-      tip([0.148, 0.652, -0.871], [0.224, -0.232, -0.856], 0.224);
-      tip([0.02, 0.66, -0.83], [-0.086, 0.072, -1.083], 0.152);
+      s.rod(white, [0, 0.81, -0.37], [0.067, 1.027, -0.722], 0.143, 0.192);
+      s.rod(white, [0.067, 1.027, -0.722], [0.148, 0.652, -0.871], 0.192, 0.206);
+      tip([0.148, 0.652, -0.871], [0.345, -0.381, -0.969], 0.224);
+      tip([0.02, 0.69, -0.83], [-0.086, 0.072, -1.083], 0.152, '#ded4ee');
     }
     if (style === 'braid')
       for (const k of [-1, 1]) {
@@ -147,7 +165,7 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
   if (style === 'braid' || style === 'ponytail') {
     const s = new Sculpt();
     if (style === 'braid') for (const k of [-1, 1]) s.gem('#fc627b', k * 0.481, -0.475, 0.411, 0.167, 0.064, 0.11);
-    else s.rod('#ffd35d', [0, 0.83, -0.434], [0.045, 0.779, -0.573], 0.174);
+    else s.rod('#ffd35d', [0, 0.854, -0.438], [0.039, 0.916, -0.544], 0.193);
     hair.add(new THREE.Mesh(s.geometry(), hook(new THREE.MeshToonMaterial({ vertexColors: true }), opts)));
   }
   return hair;
@@ -513,6 +531,14 @@ function buildOutfitGroup(style: OutfitStyle, a: CharacterAppearance3D, opts: Op
         5,
       );
     }
+    // A band of compass stars around the lower robe.
+    for (let i = 0; i < 12; i++) {
+      const a = (i * TAU) / 12;
+      const x = 0.49 * Math.sin(a),
+        z = 0.39 * Math.cos(a);
+      trim.gem(white, x, -0.71, z, 0.028, 0.084, 0.028, a);
+      trim.gem(white, x, -0.71, z, 0.059, 0.026, 0.029, a);
+    }
     trim.gem('#7cd6ff', 0, 0.15, 0.27, 0.055, 0.075, 0.028);
     group.add(sculptToon(trim, 'outfit:robe:trim', a.accentColor, opts, 'appearanceOutfit'));
   } else if (style === 'light') {
@@ -541,7 +567,13 @@ function buildOutfitGroup(style: OutfitStyle, a: CharacterAppearance3D, opts: Op
     group.add(sculptToon(gear, 'outfit:light:gear', a.outfitSecondary, opts, 'appearanceOutfit'));
 
     const trim = new Sculpt();
-    trim.box(white, 0.01, 0.02, 0.248, 0.085, 0.08, 0.035);
+    // Braided cadet frogging and split gold-edged lapels.
+    for (const k of [-1, 1]) {
+      trim.rod(white, [k * 0.2, 0.23, 0.251], [0, 0.071, 0.272], 0.019);
+      trim.rod(white, [k * 0.25, -0.21, 0.19], [k * 0.27, -0.49, 0.185], 0.018);
+    }
+    for (const y of [-0.13, -0.045, 0.04]) trim.box(white, 0, y, 0.269, 0.215, 0.023, 0.022);
+    trim.gem(white, 0, 0.11, 0.275, 0.048, 0.072, 0.032);
     for (const k of [-1, 1]) {
       trim.gem(white, k * 0.37, -0.225, 0.085, 0.024, 0.03, 0.02);
     }

@@ -15,10 +15,139 @@ import type {
   LocKeyOrText,
   ValueExpr,
 } from '@luprodo/rules';
-import { abilityMod, collectModifiers, evaluateValue, hasDice, parseDice, queries } from '@luprodo/rules';
+import { abilityMod, collectModifiers, evaluateValue, hasDice, parseDice, queries, weaponFor } from '@luprodo/rules';
 import { resourceDieEntry, tableEntry } from '@luprodo/rules/src/math/values';
-import { attackOf } from '../rulesAdapter';
-import type { UiText } from '../types';
+import { type Adapter, attackOf } from '../rulesAdapter';
+import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
+
+/** Включает базовый круг, если ячейки ещё есть, даже у заклинаний без усиления. */
+export function upcastLevels(c: Creature, def: ActionDef): number[] | undefined {
+  const min = def.spell?.level;
+  if (!min || !def.costs?.some((cost) => cost.res === 'spellSlot')) return;
+  return (c.resources.spellSlot?.byLevel ?? []).flatMap((count, i) => (count > 0 && i + 1 >= min ? [i + 1] : []));
+}
+
+function scaleDiceStr(expr: string, mult: number): string {
+  const m = /^(\d*)d(\d+)([+-]\d+)?$/i.exec(expr.trim());
+  if (!m) return expr;
+  const count = (m[1] ? Number(m[1]) : 1) * mult;
+  const bonus = m[3] ? Number(m[3]) * mult : 0;
+  return `${count}d${m[2]}${bonus > 0 ? `+${bonus}` : bonus < 0 ? `${bonus}` : ''}`;
+}
+
+/** Краткая подсказка эффекта апкаста на `slotLevel` (`+1d6`, `+1 цель`). */
+export function upcastDeltaText(def: ActionDef, slotLevel: number): UiText | undefined {
+  const base = def.spell?.level;
+  if (!base || slotLevel <= base) return undefined;
+  const extra = slotLevel - base;
+  const per = def.spell?.upcast?.perSlotAbove;
+  if (typeof per?.damageDice === 'string') return { text: `+${scaleDiceStr(per.damageDice, extra)}` };
+  if (per?.targets !== undefined) return { key: 'ui.upcast.targets', params: { n: Number(per.targets) * extra } };
+  return undefined;
+}
+
+/** Экипированное оружие для оружейного действия (`meleeAttack`, `rangedAttack`, `throw`, `offhandAttack`). */
+export function weaponDisplayForAction(
+  s: GameState,
+  content: ContentBundle,
+  c: Creature,
+  def: ActionDef,
+  itemId?: string,
+): { name: UiText; itemId?: string; thrown: boolean } | undefined {
+  const w = weaponFor(s, c, def, content, itemId);
+  if (!w.def) return undefined;
+  return {
+    name: { key: w.def.name },
+    ...(w.itemId ? { itemId: w.itemId } : {}),
+    thrown:
+      def.id === 'throw' ||
+      Boolean(
+        w.def.weapon?.properties.includes('thrown') &&
+          def.resolution.kind === 'attack' &&
+          def.resolution.attack === 'rangedWeapon',
+      ),
+  };
+}
+
+/** Требует ли действие подтверждения «на себя» / эманацией от себя (без выбора отдельной цели на земле). */
+export function isSelfConfirmAction(def: ActionDef): boolean {
+  const t = def.targeting;
+  return t.type === 'self' || (t.type === 'area' && t.origin === 'self' && t.shape === 'emanation');
+}
+
+/** Вариант действия по умолчанию при первом клике (для `help`/`helpRevive` — `undefined`, чтобы ядро автоопределяло союзника/врага). */
+export function defaultVariantFor(
+  s: GameState,
+  c: Creature,
+  def: ActionDef,
+  content: ContentBundle,
+): string | undefined {
+  if (!def.variants?.length) return undefined;
+  if (def.id === 'help' || def.id === 'helpRevive') return undefined;
+  if (def.id === 'layOnHands') {
+    const cur = c.resources.layOnHands?.current ?? 0;
+    return cur > 0 && cur < 5 ? 'hp1' : undefined;
+  }
+  if (def.id === 'escapeGrapple') {
+    const dex = queries.checkBonus(s, c.id, content, 'dex', 'acrobatics');
+    const str = queries.checkBonus(s, c.id, content, 'str', 'athletics');
+    return dex > str ? 'acrobatics' : 'athletics';
+  }
+  return def.variants[0]?.id;
+}
+
+/** Список доступных вариантов действия для хотбара и панели таргетинга. */
+export function variantsForAction(
+  s: GameState,
+  c: Creature,
+  def: ActionDef,
+  content: ContentBundle,
+  adapter: Adapter,
+  baseChoice: ActionChoice,
+): HotbarVariantVM[] | undefined {
+  if (!def.variants?.length) return undefined;
+  if (def.id === 'layOnHands') {
+    const poolMax = c.resources.layOnHands?.max ?? 25;
+    const raw: { id: string; hp: number; variant?: string; name: UiText }[] = [
+      { id: 'hp5', hp: 5, name: { key: 'ui.variant.hp5' } },
+      ...def.variants.map((v) => ({
+        id: v.id,
+        hp: Number(v.id.replace(/^hp/, '')) || 5,
+        variant: v.id,
+        name: { key: v.name },
+      })),
+    ]
+      .filter((x) => x.hp <= Math.max(5, poolMax))
+      .sort((a, b) => a.hp - b.hp);
+    return raw.map((x) => {
+      const choice: ActionChoice = {
+        action: baseChoice.action,
+        ...(baseChoice.slotLevel ? { slotLevel: baseChoice.slotLevel } : {}),
+        ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
+        ...(x.variant ? { variant: x.variant } : {}),
+      };
+      const reasons = adapter.actionReasons(s, c.id, def.id, content, choice);
+      return { id: x.id, name: x.name, choice, enabled: reasons.length === 0, reasons };
+    });
+  }
+  const ordered =
+    def.id === 'help' || def.id === 'helpRevive'
+      ? [...def.variants].sort((a, b) => {
+          const rank = (id: string) => (id === 'assist' ? 0 : id === 'distract' ? 1 : id === 'revive' ? 2 : 3);
+          return rank(a.id) - rank(b.id);
+        })
+      : def.variants;
+  return ordered.map((v) => {
+    const choice: ActionChoice = {
+      action: baseChoice.action,
+      ...(baseChoice.slotLevel ? { slotLevel: baseChoice.slotLevel } : {}),
+      ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
+      variant: v.id,
+    };
+    const reasons = adapter.actionReasons(s, c.id, def.id, content, choice);
+    return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
+  });
+}
 
 function splitDice(
   state: GameState,
@@ -139,18 +268,21 @@ export function damageOf(
   def: ActionDef,
   targetId?: EntityId,
   slotLevel?: number,
+  itemId?: string,
 ): (DiceSummary & { type: DamageType }) | undefined {
   const a = s.entities[actorId];
   if (!a) return;
-  const attack = attackOf(s, a, def, content, targetId);
+  const attack = attackOf(s, a, def, content, targetId, itemId);
   const eff = damageEffectOf(def) ?? attack?.onHit.find((e) => e.e === 'damage');
   if (!eff) return;
   const w = attack?.weapon.def?.weapon;
+  const weaponDice =
+    w && attack?.weapon.hand === 'main' && !a.equipment.offHand && w.versatile ? w.versatile : w?.damage;
   const type: DamageType = eff.type === 'weapon' ? (w?.damageType ?? 'bludgeoning') : eff.type;
   const split = splitDice(s, content, eff.amount, {
     actor: actorId,
     ...(targetId ? { target: targetId } : {}),
-    ...(w ? { weaponDice: w.damage } : {}),
+    ...(weaponDice ? { weaponDice } : {}),
     attackAbility:
       attack?.ability ??
       (w?.range === 'ranged' || (w?.properties.includes('finesse') && a.abilities.dex > a.abilities.str)

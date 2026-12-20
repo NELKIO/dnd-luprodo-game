@@ -31,17 +31,20 @@ function linkedToPrev(party: PartyVM, i: number): boolean {
 
 export function PartyPanel(_: SlotProps) {
   const t = useT();
-  const party = useSessionValue((vm) => vm.party());
+  const data = useSessionValue((vm, s) => ({
+    party: vm.party(),
+    targeting: s.input.mode.kind === 'targeting',
+  }));
   return (
     <nav className="lp-party" aria-label={t('ui.hud.party')}>
-      {party.members.map((m, i) => (
-        <PartyMember key={m.id} m={m} linked={linkedToPrev(party, i)} index={i} />
+      {data.party.members.map((m, i) => (
+        <PartyMember key={m.id} m={m} linked={linkedToPrev(data.party, i)} index={i} targeting={data.targeting} />
       ))}
     </nav>
   );
 }
 
-function PartyMember(props: { m: PortraitVM; linked: boolean; index: number }) {
+function PartyMember(props: { m: PortraitVM; linked: boolean; index: number; targeting: boolean }) {
   const { session, send } = useUi();
   const t = useT();
   const m = props.m;
@@ -66,12 +69,17 @@ function PartyMember(props: { m: PortraitVM; linked: boolean; index: number }) {
     m.selected ? 'is-selected' : '',
     m.isTurn ? 'is-turn' : '',
     m.bloodied ? 'is-bloodied' : '',
+    props.targeting ? 'is-targetable' : '',
     `is-${m.life}`,
     props.linked ? 'is-linked' : '',
     drop.state !== 'idle' ? `drop-${drop.state}` : '',
   ]
     .filter(Boolean)
     .join(' ');
+  const pickOf = () => {
+    const pos = session.live.get(m.id)?.pos ?? session.getState().entities[m.id]?.pos;
+    return { entity: m.id, ...(pos ? { point: pos } : {}) };
+  };
   return (
     <div className={cls} {...drop.attrs} style={{ '--i': props.index } as CSSProperties}>
       {props.linked ? (
@@ -82,15 +90,31 @@ function PartyMember(props: { m: PortraitVM; linked: boolean; index: number }) {
       <button
         type="button"
         className="lp-member__frame lp-portrait-frame"
+        data-lp-portrait-target="1"
         aria-pressed={m.selected}
         aria-label={name}
+        {...tip}
+        onPointerEnter={(e) => {
+          tip.onPointerEnter?.(e);
+          if (props.targeting) session.input.pointerMove(pickOf());
+        }}
+        onPointerLeave={() => {
+          tip.onPointerLeave?.();
+          if (props.targeting) session.input.clearHover?.();
+        }}
         onClick={(e) => {
+          if (props.targeting) {
+            e.currentTarget.blur();
+            session.input.pointerDown(pickOf(), 'left');
+            return;
+          }
           const additive = e.shiftKey || e.ctrlKey || e.metaKey;
           session.input.select([m.id], { additive });
           if (!additive && m.selected) session.input.focus?.(m.id);
         }}
-        onDoubleClick={() => session.input.focus?.(m.id)}
-        {...tip}
+        onDoubleClick={() => {
+          if (!props.targeting) session.input.focus?.(m.id);
+        }}
       >
         <PortraitImg portrait={m.portrait} name={name} />
         {m.isTurn ? <TurnBadge className="lp-member__turn" title={t('ui.hud.yourTurn')} /> : null}

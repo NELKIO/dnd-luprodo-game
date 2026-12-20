@@ -20,10 +20,11 @@ import { hazardEntries, runHazard, touchesHazard } from '../combat/hazards';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
-import { speedOf } from '../queries/speed';
+import { speedOf, standUpCost } from '../queries/speed';
 import { isDifficultTerrain } from '../spatial/compileMap';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
 import { pathCost } from '../spatial/nav';
+import { removeStatuses } from '../statuses/apply';
 import type { CondResult, ContentBundle } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -174,7 +175,7 @@ export function leavingReachProvokes(
 }
 
 /** Стоимость пути в метрах движения (трудная местность карты и поверхностей — ×2). */
-export function movementCost(
+function terrainCost(
   state: GameState,
   content: ContentBundle,
   map: CompiledMap | undefined,
@@ -196,6 +197,36 @@ export function movementCost(
   return total;
 }
 
+/** Один подъём на весь путь, а не на каждый отрезок между окнами реакций. */
+function movementPlan(
+  state: GameState,
+  content: ContentBundle,
+  map: CompiledMap | undefined,
+  c: Creature,
+  path: Vec3[],
+  drag?: string[],
+) {
+  const walking = terrainCost(state, content, map, c.id, path) * dragFactor(state, c, drag);
+  if (walking < EPS || !activeStatusIds(c, content).has('prone')) return { cost: walking };
+  const stand = standUpCost(state, c.id, content);
+  if (stand !== undefined && walking + stand <= (state.combat?.turn.movementLeft ?? Infinity) + EPS)
+    return { cost: walking + stand, stand };
+  return { cost: walking * 2 };
+}
+
+/** Полная цена пути для проверки команды, ИИ и предпросмотра. */
+export function movementCost(
+  state: GameState,
+  content: ContentBundle,
+  map: CompiledMap | undefined,
+  who: EntityId,
+  path: Vec3[],
+  drag?: string[],
+): number {
+  const c = state.entities[who];
+  return c ? movementPlan(state, content, map, c, path, drag).cost : 0;
+}
+
 /** До первого шага проверяем всю стоимость: отказ не должен открывать окна реакций. */
 export function validateMove(s: GameState, move: MoveSpec, content: ContentBundle, map?: CompiledMap): CondResult {
   const c = s.entities[move.actor];
@@ -203,7 +234,7 @@ export function validateMove(s: GameState, move: MoveSpec, content: ContentBundl
   const turn = s.combat?.turn;
   if (turn && turn.actorId !== c.id) return { ok: false, reasons: [{ code: 'notYourTurn' }] };
   if (turn) {
-    const need = movementCost(s, content, map, c.id, normalizePath(c, move.path)) * dragFactor(s, c, move.drag);
+    const need = movementCost(s, content, map, c.id, normalizePath(c, move.path), move.drag);
     if (need > turn.movementLeft + EPS)
       return { ok: false, reasons: [{ code: 'notEnoughMovement', params: { need, left: turn.movementLeft } }] };
   }
@@ -222,6 +253,16 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
   if (c?.life.state !== 'alive') return;
   const path = normalizePath(c, move.path);
   const total = pathLength(path);
+  const turn = draft.combat?.turn;
+  let crawling = activeStatusIds(c, content).has('prone');
+  if (crawling) {
+    const { stand } = movementPlan(draft, content, session.map, c, path, move.drag);
+    if (stand !== undefined) {
+      if (turn?.actorId === c.id) turn.movementLeft = Math.max(0, turn.movementLeft - stand);
+      removeStatuses(draft, c.id, 'prone', content, out);
+      crawling = false;
+    }
+  }
   type Stop = { s: number; at: Vec3; oa?: EntityId; hazard?: string };
   const stops: Stop[] = [
     ...provocations(draft, content, session.map, c.id, path).map((p): Stop => ({ s: p.s, at: p.at, oa: p.by })),
@@ -235,7 +276,8 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     const end = seg[seg.length - 1];
     sPrev = s1;
     if (!end || seg.length < 2 || pathLength(seg) < EPS) return end;
-    const cost = movementCost(draft, content, session.map, c.id, seg) * dragFactor(draft, c, move.drag);
+    const cost =
+      terrainCost(draft, content, session.map, c.id, seg) * dragFactor(draft, c, move.drag) * (crawling ? 2 : 1);
     spent += cost;
     c.pos = { ...end };
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
@@ -266,13 +308,17 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       const h = draft.hazards.find((x) => x.id === stop.hazard);
       if (h) runHazard(draft, session, h, c.id, 'onEnter', out);
     }
-    if (!stillMoving(draft, c.id, at) || speedOf(draft, c.id, content) === 0) {
+    if (
+      !stillMoving(draft, c.id, at) ||
+      speedOf(draft, c.id, content) === 0 ||
+      (!crawling && activeStatusIds(c, content).has('prone'))
+    ) {
       stopped = true;
       break;
     }
   }
   if (!stopped) step(total);
-  const turn = draft.combat?.turn;
+  if (turn?.actorId === c.id && spent > EPS) turn.moved = true;
   if (turn && turn.actorId === c.id)
     turn.movementLeft = speedOf(draft, c.id, content) === 0 ? 0 : Math.max(0, turn.movementLeft - spent);
 }

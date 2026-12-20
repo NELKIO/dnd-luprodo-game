@@ -126,6 +126,7 @@ export type InstanceDuration =
 
 /** Действие, выданное эффектом `grantAction` на время (вместо «статуса-открывашки»). */
 export interface GrantedAction {
+  concentrationOf?: EntityId;
   id: string;
   action: ActionId;
   /** Кто выдал (часы длительности `rounds`, как у статусов). */
@@ -188,6 +189,7 @@ export interface CombatState {
   turn: {
     actorId: EntityId;
     movementLeft: number;
+    moved?: boolean;
     /**
      * Сколько действий потрачено. (A4) Ресурс хода `'action'` (Action Surge) вычитает: может стать отрицательным,
      * если лишнее действие получено до основного. Доступно действий: `actionsAllowed` − `actionUsed`.

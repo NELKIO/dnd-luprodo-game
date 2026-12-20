@@ -23,6 +23,15 @@ export function grantActionEffect(
   const sourceId = ctx.roles.self ?? to;
   const duration = resolveDuration(effect.until, { self: sourceId, source: sourceId, target: to, ...ctx.roles }, draft);
   if (duration === 'instant') return;
+  const holder = effect.until === 'concentration' ? (ctx.concentrationOf ?? sourceId) : undefined;
+  if (holder !== undefined) {
+    if (!draft.entities[holder]?.concentration) return;
+    c.grantedActions = (c.grantedActions ?? []).filter((g) => {
+      if (g.action !== effect.action || g.concentrationOf !== holder) return true;
+      emit(draft, out, { t: 'actionRevoked', who: to, action: g.action, grantId: g.id });
+      return false;
+    });
+  }
   const grantId = `ga${draft.seq + 1}`;
   c.grantedActions = [
     ...(c.grantedActions ?? []),
@@ -31,6 +40,7 @@ export function grantActionEffect(
       action: effect.action,
       sourceId,
       duration,
+      ...(holder !== undefined ? { concentrationOf: holder } : {}),
       ...(effect.uses !== undefined ? { uses: effect.uses } : {}),
     },
   ];

@@ -110,6 +110,13 @@ export function endStatusesOnEvent(
   if (!c) return;
   for (const inst of [...c.statuses]) {
     if (!c.statuses.includes(inst)) continue;
+    if (
+      inst.statusId === 'hidden' &&
+      event === 'actionDeclared' &&
+      ctx.event?.action &&
+      content.actions[ctx.event.action]?.resolution.kind === 'attack'
+    )
+      continue;
     const ends = content.statuses[inst.statusId]?.endsOn?.some(
       (e) =>
         'event' in e &&

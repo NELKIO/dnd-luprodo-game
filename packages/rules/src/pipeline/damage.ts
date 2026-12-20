@@ -103,11 +103,13 @@ export function dealDamage(
   if (draft.entities[d.target]?.life.state === 'dead') return 0;
   const wasUp = t.hp.current > 0;
   const from = out.length;
+  let applied = false;
   for (const g of incoming.halveDamage ? halve(d.groups) : d.groups) {
-    applyDamage(
+    const amount = applyDamage(
       draft,
       d.target,
       {
+        secondary: applied,
         amount: g.amount,
         type: g.type,
         crit: d.crit,
@@ -118,11 +120,13 @@ export function dealDamage(
       out,
       d.event,
     );
+    applied ||= amount > 0;
   }
   const mid = out.length;
   if (between) {
     const prev = session.packet;
     session.packet = {
+      applied,
       target: d.target,
       halveDamage: incoming.halveDamage,
       ...(d.source !== undefined ? { source: d.source } : {}),
@@ -180,10 +184,11 @@ export function damageHook(session: Session): DamageHook {
   return (draft, p, ctx, content, out) => {
     const cur = session.packet;
     if (cur && cur.target === p.target && cur.source === p.source) {
-      applyDamage(
+      const amount = applyDamage(
         draft,
         p.target,
         {
+          secondary: cur.applied,
           amount: cur.halveDamage ? Math.floor(p.amount / 2) : p.amount,
           type: p.type,
           crit: p.crit,
@@ -194,6 +199,7 @@ export function damageHook(session: Session): DamageHook {
         out,
         ctx.event,
       );
+      cur.applied ||= amount > 0;
       return;
     }
     dealDamage(

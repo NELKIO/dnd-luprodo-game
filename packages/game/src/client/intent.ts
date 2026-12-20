@@ -1,6 +1,7 @@
 /** One analysis drives hover text, cursor, 3D overlays and click commands. */
 import {
   type ActionDef,
+  abilityMod,
   BASE_REACH,
   type Command,
   type CompiledMap,
@@ -40,7 +41,18 @@ import type {
   OverlayState,
   PickResult,
 } from '../types';
-import { actionName, damageOf, healOf, nameOf, propName, saveFailChance, successChance } from './common';
+import {
+  actionName,
+  damageOf,
+  healOf,
+  isSelfConfirmAction,
+  nameOf,
+  propName,
+  rollModeFor,
+  saveFailChance,
+  successChance,
+  weaponDisplayForAction,
+} from './common';
 
 export interface Analysis {
   hover: HoverInfoVM | null;
@@ -90,6 +102,116 @@ function snapWalkableDest(
   }
   return null;
 }
+function pickDefaultAttack(
+  s: GameState,
+  actor: Creature,
+  target: Creature,
+  ctx: Context & { adapter: Adapter },
+): ActionDef | undefined {
+  const { content, adapter } = ctx;
+  const dist = creatureDistance(actor, target);
+  const all = adapter
+    .actionIds(s, actor, content)
+    .map((aid) => content.actions[aid])
+    .filter((d): d is ActionDef => {
+      if (!d || d.id === 'throw') return false;
+      if (d.spell?.level && d.spell.level > 0) return false;
+      if (d.costs?.length) return false;
+      if (d.targeting.type !== 'creature') return false;
+      const isFreeAttack = d.tags.includes('attack');
+      const isDamageCantrip =
+        d.spell?.level === 0 &&
+        d.tags.includes('harmful') &&
+        (d.resolution.kind === 'attack' || d.resolution.kind === 'save');
+      if (!isFreeAttack && !isDamageCantrip) return false;
+      return adapter.actionReasons(s, actor.id, d.id, content).length === 0;
+    });
+  if (all.length === 0) return undefined;
+
+  const inRange = (d: ActionDef) => dist <= adapter.actionRange(s, actor, d, content).long + EPS;
+  const isMelee = (d: ActionDef) =>
+    d.id === 'meleeAttack' ||
+    d.id === 'offhandAttack' ||
+    d.id === 'multiattack' ||
+    d.id === 'bite' ||
+    d.id === 'direBite' ||
+    (d.resolution.kind === 'attack' && d.resolution.attack === 'meleeWeapon');
+  const isRangedWeapon = (d: ActionDef) =>
+    d.id === 'rangedAttack' ||
+    d.id === 'multiattackRanged' ||
+    (d.resolution.kind === 'attack' && d.resolution.attack === 'rangedWeapon');
+  const isCantrip = (d: ActionDef) => d.spell?.level === 0;
+
+  const meleePrimary =
+    all.find((d) => d.id === 'meleeAttack') ??
+    all.find((d) => isMelee(d) && d.id !== 'unarmedStrike' && d.id !== 'offhandAttack');
+  const meleeFallback = all.find((d) => d.id === 'offhandAttack') ?? all.find((d) => d.id === 'unarmedStrike');
+  const rangedWeapon = all.find((d) => isRangedWeapon(d));
+  const cantrip = all.find((d) => isCantrip(d));
+
+  // 1. В рукопашной досягаемости — всегда предпочитаем рукопашное оружие (без помехи дальних атак вплотную).
+  if (meleePrimary && inRange(meleePrimary)) return meleePrimary;
+  if (meleeFallback && inRange(meleeFallback)) return meleeFallback;
+  // 2. Вне досягаемости — свободный выстрел (никогда не авто-бросаем метательное оружие!).
+  if (rangedWeapon && inRange(rangedWeapon)) return rangedWeapon;
+  // 3. Иначе — бесплатный боевой заговор (включая спасброски вроде Sacred Flame / Toll the Dead).
+  if (cantrip && inRange(cantrip)) return cantrip;
+  // 4. За пределами мгновенной дальности — сближение к дальнобойной/заговору или рукопашная.
+  if (rangedWeapon) return rangedWeapon;
+  if (cantrip) return cantrip;
+  if (meleePrimary) return meleePrimary;
+  return all[0];
+}
+
+function selfSummaryFor(
+  s: GameState,
+  a: Creature,
+  def: ActionDef,
+  ctx: Context,
+  budget: number,
+  affectedCount: number,
+): HoverInfoVM['selfSummary'] {
+  const { content } = ctx;
+  const speed = queries.speed(s, a.id, content);
+  switch (def.id) {
+    case 'dash':
+    case 'cunningDash':
+      return Number.isFinite(budget)
+        ? { key: 'ui.self.dash', params: { from: round(budget), to: round(budget + speed) } }
+        : { key: 'ui.self.dashExplore', params: { m: round(speed) } };
+    case 'disengage':
+    case 'cunningDisengage':
+      return { key: 'ui.self.disengage' };
+    case 'dodge':
+      return { key: 'ui.self.dodge' };
+    case 'hide':
+    case 'cunningHide': {
+      const bonus = queries.checkBonus(s, a.id, content, 'dex', 'stealth');
+      const mode = rollModeFor(s, a.id, content, 'check', 'dex');
+      return { key: 'ui.self.hide', params: { pct: Math.round(successChance(bonus, 15, mode) * 100) } };
+    }
+    case 'steadyAim':
+      return { key: 'ui.self.steadyAim' };
+    case 'actionSurge':
+      return { key: 'ui.self.actionSurge' };
+    case 'sacredWeapon':
+      return {
+        key: 'ui.self.sacredWeapon',
+        params: { bonus: Math.max(1, abilityMod(queries.abilityScore(s, a.id, content, 'cha'))) },
+      };
+    case 'turnUndead':
+      return { key: 'ui.self.turnUndead', params: { count: affectedCount } };
+    case 'spiritGuardians':
+      return { key: 'ui.self.spiritGuardians', params: { count: affectedCount } };
+    case 'goodberry':
+      return { key: 'ui.self.goodberry' };
+    case 'escapeRestraint':
+      return { key: 'ui.self.escapeRestraint' };
+    default:
+      return undefined;
+  }
+}
+
 export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): Analysis {
   const { map, content, adapter } = ctx;
   const actor = s.entities[mode.kind === 'targeting' || mode.kind === 'move' ? mode.actor : (id ?? '')];
@@ -98,13 +220,29 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
   const out: Analysis = { hover: null, cursor: 'default', highlights: [], markers: [], rangeRings: [], click: [] };
   if (!actor || s.mode === 'dialogue' || s.mode === 'ended') return out;
   if (turn?.actorId === actor.id) out.rangeRings.push({ center: actor.pos, radius: budget, kind: 'move' });
-  if (!pick || !(pick.entity || pick.prop || pick.point)) return out;
-  const entity = s.entities[pick.entity ?? ''];
-  const prop = map.def.props.find((p) => p.id === pick.prop);
+  const hasPick = !!(pick && (pick.entity || pick.prop || pick.point));
+  const rawArmed = mode.kind === 'targeting' ? content.actions[mode.choice.action] : undefined;
+  const armedDef = mode.kind === 'targeting' && rawArmed ? effectiveAction(rawArmed, mode.choice, actor) : undefined;
+  const armedSelf = Boolean(armedDef && isSelfConfirmAction(armedDef));
+  if (!hasPick) {
+    if (mode.kind === 'targeting' && armedDef) {
+      const t = armedDef.targeting;
+      const range = adapter.actionRange(s, actor, armedDef, content);
+      if (t.type === 'creature' || t.type === 'point' || (t.type === 'area' && t.origin === 'point'))
+        out.rangeRings.push({ center: actor.pos, radius: range.long, kind: 'action' });
+      for (const eid of new Set(mode.picked)) out.highlights.push({ entity: eid, kind: 'target' });
+      if (!armedSelf) return out;
+    } else {
+      return out;
+    }
+  }
+  const activePick: PickResult = pick ? { ...pick } : {};
+  const entity = hasPick ? s.entities[activePick.entity ?? ''] : undefined;
+  const prop = hasPick ? map.def.props.find((p) => p.id === activePick.prop) : undefined;
   const hover: HoverInfoVM = {
     actor: actor.id,
     mode: mode.kind,
-    target: { ...pick },
+    target: activePick,
     cover: 'none',
     highGround: false,
     valid: true,
@@ -115,12 +253,12 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
     modifiers: [],
   };
   out.hover = hover;
-  if (entity) {
+  if (entity && !armedSelf) {
     hover.title = nameOf(s, entity.id);
     hover.targetHp = { current: shownHp ? shownHp(entity) : entity.hp.current, max: entity.hp.max };
     hover.targetAc = queries.ac(s, entity.id, content);
   }
-  if (prop) hover.title = propName(map, prop.id, content);
+  if (prop && !armedSelf) hover.title = propName(map, prop.id, content);
   function done(cursor: CursorKind, reasons: Reason[] = []) {
     hover.reasons = reasons;
     hover.valid = !reasons.length;
@@ -173,14 +311,38 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
     if (!raw) return done('invalid', [{ code: 'unknownAction' }]);
     const def = effectiveAction(raw, choice, a),
       t = def.targeting;
+    const selfConfirm = isSelfConfirmAction(def);
     hover.action = { choice, name: actionName(content, def.id) };
+    if (needed > 1) hover.targetCount = needed;
     const range = adapter.actionRange(s, a, def, content);
-    if (t.type === 'creature' || t.type === 'point' || (t.type === 'area' && t.origin === 'point'))
+    if (
+      (t.type === 'creature' || t.type === 'point' || (t.type === 'area' && t.origin === 'point')) &&
+      !out.rangeRings.some((r) => r.kind === 'action' && r.radius === range.long)
+    )
       out.rangeRings.push({ center: a.pos, radius: range.long, kind: 'action' });
-    for (const entity of picked) out.highlights.push({ entity, kind: 'target' });
+    if (def.id === 'dash' || def.id === 'cunningDash') {
+      const speed = queries.speed(s, a.id, content);
+      const nextRadius = (Number.isFinite(budget) ? budget : speed) + speed;
+      if (!out.rangeRings.some((r) => r.kind === 'move' && Math.abs(r.radius - nextRadius) < EPS))
+        out.rangeRings.push({ center: a.pos, radius: nextRadius, kind: 'move' });
+    }
+    for (const eid of new Set(picked)) {
+      if (!out.highlights.some((h) => h.entity === eid)) out.highlights.push({ entity: eid, kind: 'target' });
+    }
+    if (a.concentration && def.spell?.concentration) {
+      hover.warnings.push({
+        kind: 'breaksConcentration',
+        text: {
+          key: 'ui.warning.breaksConcentration',
+          params: { action: actionName(content, a.concentration.actionId) },
+        },
+      });
+    }
     let spec: TargetSpec = {};
-    const point = pick?.point ?? entity?.pos ?? prop?.pos;
-    if (t.type === 'creature') {
+    const point = activePick.point ?? entity?.pos ?? prop?.pos;
+    if (selfConfirm) {
+      spec = {};
+    } else if (t.type === 'creature') {
       if (entity) spec = { entities: [...picked, entity.id] };
       else if (prop) spec = { props: [prop.id], ...(picked.length ? { entities: picked } : {}) };
       else return done('invalid', [{ code: 'noTarget' }]);
@@ -211,13 +373,35 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
     }
     const attack =
       target && attackPreview(atPosition(s, a, from), { ...a, pos: from }, target, def, ctx, choice.itemId);
+    if (attack?.weapon?.def) {
+      hover.weapon = {
+        name: { key: attack.weapon.def.name },
+        ...(attack.weapon.itemId ? { itemId: attack.weapon.itemId } : {}),
+        thrown:
+          def.id === 'throw' ||
+          Boolean(attack.weapon.def.weapon?.properties.includes('thrown') && attack.kind === 'rangedWeapon'),
+        kind: attack.kind === 'rangedWeapon' ? 'ranged' : 'melee',
+      };
+    } else if (def.spell) {
+      hover.weapon = { name: actionName(content, def.id), kind: 'spell' };
+    } else {
+      const wDisp = weaponDisplayForAction(s, content, a, def, choice.itemId);
+      if (wDisp) {
+        hover.weapon = {
+          ...wDisp,
+          kind: def.resolution.kind === 'attack' && def.resolution.attack === 'rangedWeapon' ? 'ranged' : 'melee',
+        };
+      }
+    }
     const res = def.resolution;
     let factor = needed;
     if (attack && target) {
-      const { cover, coverAc, elevation, long, chance, count } = attack;
+      const { cover, coverAc, elevation, long, pinned, heavy, chance, count } = attack;
       hover.hitChance = chance;
       hover.cover = cover;
       hover.highGround = elevation > 0;
+      if (pinned) hover.pinned = true;
+      if (heavy) hover.heavyDisadvantage = true;
       factor = chance * count * needed;
       if (coverAc && cover !== 'none')
         hover.modifiers.push({
@@ -234,6 +418,12 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
       if (long) {
         hover.modifiers.push({ label: { key: 'ui.mod.longRange' }, mode: 'disadvantage' });
         hover.warnings.push({ kind: 'longRange', text: { key: 'ui.warning.longRange' } });
+      }
+      if (pinned) {
+        hover.modifiers.push({ label: { key: 'ui.mod.pinned' }, mode: 'disadvantage' });
+      }
+      if (heavy) {
+        hover.modifiers.push({ label: { key: 'ui.mod.heavy' }, mode: 'disadvantage' });
       }
       for (const who of [a, target])
         for (const st of who.statuses) {
@@ -262,10 +452,14 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
       hover.save = { ability: res.ability, dc, failChance };
       factor = failChance + (def.outcomes.onSaveSuccess === 'half' ? (1 - failChance) / 2 : 0);
     }
-    const dmg = damageOf(s, content, a.id, def, target?.id, choice.slotLevel);
+    const dmg = damageOf(s, content, a.id, def, target?.id, choice.slotLevel, choice.itemId);
     if (dmg) hover.expectedDamage = { ...dmg, expected: dmg.avg * factor };
     hover.heal = healOf(s, content, a.id, def, choice.slotLevel);
     const kind = reasons.length ? 'invalid' : 'target';
+    if (selfConfirm) {
+      out.highlights.push({ entity: a.id, kind });
+      hover.selfSummary = selfSummaryFor(s, a, def, ctx, budget, plan.targets.length);
+    }
     if (t.type === 'area') {
       out.aoe = {
         shape: t.shape,
@@ -276,13 +470,13 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
         valid: !reasons.length,
         affected: plan.targets,
       };
-      for (const entity of plan.targets) out.highlights.push({ entity, kind: 'target' });
-      const allies = plan.targets.filter((x) => s.entities[x]?.faction === a.faction);
+      for (const eid of plan.targets) out.highlights.push({ entity: eid, kind: 'target' });
+      const allies = plan.targets.filter((x) => s.entities[x]?.faction === a.faction && x !== a.id);
       if (allies.length && def.tags.includes('harmful'))
         hover.warnings.push({ kind: 'friendlyFire', text: { key: 'ui.warning.friendlyFire' }, entities: allies });
     } else if (t.type === 'point') out.markers.push({ at: plan.origin, kind: reasons.length ? 'invalid' : 'jumpArc' });
-    else if (entity) out.highlights.push({ entity: entity.id, kind });
-    else if (prop) out.highlights.push({ prop: prop.id, kind });
+    else if (!selfConfirm && entity) out.highlights.push({ entity: entity.id, kind });
+    else if (!selfConfirm && prop) out.highlights.push({ prop: prop.id, kind });
     const verb = def.spell
       ? 'cast'
       : res.kind === 'attack' && res.attack === 'rangedWeapon'
@@ -320,19 +514,7 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
       return done('loot');
     }
     if (rel === 'enemy' && turn && entity.life.state !== 'dead') {
-      const attacks = adapter
-        .actionIds(s, actor, content)
-        .map((id) => content.actions[id])
-        .filter(
-          (d): d is ActionDef =>
-            !!d &&
-            d.tags.includes('attack') &&
-            !d.spell?.level &&
-            adapter.actionReasons(s, actor.id, d.id, content).length === 0,
-        );
-      const action =
-        attacks.find((d) => creatureDistance(actor, entity) <= adapter.actionRange(s, actor, d, content).long) ??
-        attacks[0];
+      const action = pickDefaultAttack(s, actor, entity, ctx);
       if (action) return targeting(actor, { action: action.id }, [], 1);
     }
     if (rel === 'neutral' && !turn) {
@@ -344,7 +526,7 @@ export function analyze({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput
     out.inspect = entity.id;
     return done('default');
   }
-  let dest = pick.point ?? prop?.pos;
+  let dest = activePick.point ?? prop?.pos;
   let climb = false;
   if (prop && mode.kind === 'select' && prop.interact?.length) {
     const st = { ...prop.state, ...s.props[prop.id] };

@@ -146,8 +146,7 @@ describe('reactions and concentration', () => {
     expect(queries.ac(state, 'hero', content)).toBe(ac);
   });
 
-  // Known rules gaps: keep the actual 2024 contracts executable until the engine implements them.
-  it.fails('ending haste prevents movement and actions through the next turn', () => {
+  it('ending haste prevents movement and actions through the next turn', () => {
     const { state } = setup();
     act(state, content, haste);
     endConcentration(state, 'hero', content, []);
@@ -170,6 +169,7 @@ describe('reactions and concentration', () => {
     expect(hero.resources.spellSlot?.byLevel?.[2]).toBe(1);
   });
 
+  // Known rules gaps: keep the actual 2024 contracts executable until the engine implements them.
   it.fails('guardians halve enemy speed only inside the emanation', () => {
     const { state, foe } = setup('cleric', 3);
     act(state, content, guardians);

@@ -268,10 +268,10 @@
   border-radius: 50% 50% 6px 6px;
 }
 .lp-ui--tabletop .lp-initiative__round,
-.lp-ui--tabletop .lp-topbar__badge {
-  font-size: 22px;
+.lp-ui--tabletop .lp-topbar__mode {
+  font-size: 20px;
   line-height: 1;
-  padding: 4px 12px;
+  padding: 5px 12px;
   background: var(--t-leather);
   border-color: var(--t-brass);
 }

@@ -29,6 +29,11 @@ export const HAIR_COLORS = [
   '#62d5c1',
   '#5095ed',
   '#995def',
+  '#de272c',
+  '#2257bd',
+  '#f3f5ff',
+  '#c81850',
+  '#c7b5ee',
 ];
 export const OUTFIT_COLORS = [
   '#242233',
@@ -55,6 +60,10 @@ export const PORTRAIT_IDS = [
   'corvin-gast',
   'lissa-magpie',
   'horven-dol',
+  'siren-infinite',
+  'amy-crimson',
+  'eugene-reincarnated',
+  'sienna-archmage',
 ];
 
 export interface CharacterAppearance {

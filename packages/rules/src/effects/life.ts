@@ -28,6 +28,7 @@ export interface DamageInstance {
   amount: number;
   type: DamageType;
   crit: boolean;
+  secondary?: boolean;
   parts: DamagePart[];
   source?: EntityId;
 }
@@ -165,8 +166,9 @@ export function applyDamage(
   c.hp.temp -= absorbed;
   const rest = amount - absorbed;
   if (rest > 0) {
-    if (c.hp.current <= 0) damageAtZero(draft, c, rest, dmg.crit, content, out);
-    else {
+    if (c.hp.current <= 0) {
+      if (!dmg.secondary || rest >= c.hp.max) damageAtZero(draft, c, rest, dmg.crit, content, out);
+    } else {
       const overflow = rest - c.hp.current;
       c.hp.current = Math.max(0, c.hp.current - rest);
       if (c.hp.current === 0) dropToZero(draft, c, overflow, content, out);

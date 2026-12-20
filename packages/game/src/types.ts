@@ -240,6 +240,14 @@ export interface OverlayState {
 
 export interface InputSnapshot {
   mode: InputMode;
+  /** Активная ячейка и все доступные круги во время прицеливания заклинанием. */
+  slotLevel?: number;
+  upcast?: number[];
+  /** Активный вариант действия и все доступные варианты во время прицеливания. */
+  variant?: string;
+  variants?: HotbarVariantVM[];
+  /** Можно ли сейчас подтвердить активное действие (self/эманация или ≥1 выбранной цели). */
+  canConfirm?: boolean;
   overlay: OverlayState;
   cursor: CursorKind;
   selection: EntityId[];
@@ -282,8 +290,12 @@ export interface InputController {
   inspect?(id: EntityId | null): void;
   /** Сфокусировать камеру и подсветить существо на карте (клик по портрету в верхней полосе). */
   focus?(id: EntityId): void;
-  /** Клик по кнопке хотбара: самонаводящееся действие исполняется сразу, иначе — режим `targeting`. */
+  /** Клик по кнопке хотбара: мгновенное восстановление (`standUp`) исполняется сразу, остальные — режим `targeting` с подтверждением. */
   beginAction(choice: ActionChoice, actor?: EntityId): void;
+  /** Подтвердить активное действие (self/эманация или частично набранные цели). */
+  confirmTargeting?(): boolean;
+  /** Убрать выбранную цель (по индексу или последнюю) во время многоцелевого таргетинга. */
+  removeTarget?(index?: number): void;
   beginMove(actor?: EntityId): void;
   cancel(): void;
   endTurn(): void;
@@ -382,11 +394,24 @@ export interface PartyVM {
 
 export type HotbarTabId = 'common' | 'class' | 'spells' | 'items';
 
+export interface HotbarVariantVM {
+  id: string;
+  name: UiText;
+  choice: ActionChoice;
+  enabled: boolean;
+  reasons: Reason[];
+}
+
 export interface HotbarSlotVM {
+  tier?: 'urgent' | 'primary' | 'utility';
+  /** Подсветка срочного/открывшегося действия (встать, вырваться, сработавший Smite). */
+  urgentGlow?: boolean;
   /** Уникален в пределах хотбара (действие + вариант + предмет). */
   id: string;
   choice: ActionChoice;
   name: UiText;
+  /** Имя экипированного оружия для оружейных атак. */
+  weaponName?: UiText;
   icon?: string;
   economy: 'action' | 'bonus' | 'reaction' | 'free' | 'movement';
   costs: CostVM[];
@@ -399,9 +424,17 @@ export interface HotbarSlotVM {
   spellLevel?: number;
   /** Доступные круги ячеек для апкаста. */
   upcast?: number[];
+  /** Краткие подсказки усиления для кругов апкаста (`+1d6`, `+1 цель`). */
+  upcastHints?: Record<number, UiText>;
+  /** Варианты действия (`Толчок`, `Помощь`, `Божественная искра`, `Наложение рук` и др.). */
+  variants?: HotbarVariantVM[];
   concentration: boolean;
+  /** Если применение прервёт текущую концентрацию — название прерываемого заклинания. */
+  breaksConcentration?: UiText;
   /** Заряды/использования (Second Wind 2/2, зелья ×2). */
   uses?: { current: number; max: number };
+  /** Формат показа счётчика: `count` (`×2`) для расходников, `ratio` (`2/2`) для пулов. */
+  usesDisplay?: 'count' | 'ratio';
   targeting: Targeting['type'];
   /** Дальность, м (касание/досягаемость — 1,5). */
   range?: number;
@@ -423,7 +456,14 @@ export interface HotbarVM {
   tabs: HotbarTabVM[];
   /** Id слотов под клавишами 1–0 (по порядку). */
   quick: string[];
-  endTurn: { visible: boolean; enabled: boolean; reasons: Reason[] };
+  endTurn: {
+    visible: boolean;
+    enabled: boolean;
+    reasons: Reason[];
+    waitingReaction?: boolean;
+    allSpent?: boolean;
+    unused?: { action: boolean; bonus: boolean; attacks: number; movement: number };
+  };
 }
 
 export interface ResourcePoolVM {
@@ -552,7 +592,7 @@ export type RuleKeyword =
 
 /** Ссылка на объект тултипа; узлы `link` ведут на вложенные тултипы. */
 export type TooltipRef =
-  | { kind: 'action'; id: ActionId; actor?: EntityId; variant?: string; slotLevel?: number }
+  | { kind: 'action'; id: ActionId; actor?: EntityId; variant?: string; slotLevel?: number; itemId?: string }
   | { kind: 'status'; id: StatusId; instanceId?: string; on?: EntityId }
   | { kind: 'feature'; id: FeatureId; actor?: EntityId }
   /** Экземпляр предмета (`GameState.items`). */
@@ -603,7 +643,8 @@ export type HoverWarningKind =
   | 'noLineOfSight'
   | 'notEnoughMovement'
   | 'hazard'
-  | 'fallDamage';
+  | 'fallDamage'
+  | 'breaksConcentration';
 
 export interface HoverWarningVM {
   kind: HoverWarningKind;
@@ -633,6 +674,16 @@ export interface HoverInfoVM {
   targetHp?: { current: number; max: number };
   targetAc?: number;
   action?: { choice: ActionChoice; name: UiText };
+  /** Конкретное оружие/режим, которым будет выполнен удар или выстрел. */
+  weapon?: { name: UiText; itemId?: string; thrown?: boolean; kind?: 'melee' | 'ranged' | 'spell' };
+  /** Враг вплотную при дальнобойной атаке (помеха). */
+  pinned?: boolean;
+  /** Тяжёлое оружие при недостаточной характеристике (помеха). */
+  heavyDisadvantage?: boolean;
+  /** Краткое тактическое описание для self-действий и эманаций при подтверждении. */
+  selfSummary?: UiText;
+  /** Число целей/снарядов для многоцелевых заклинаний (Magic Missile, Scorching Ray, Bless). */
+  targetCount?: number;
   /** Шанс попадания 0..1 (атаки). */
   hitChance?: number;
   /** Спасбросок цели: шанс провала 0..1. */

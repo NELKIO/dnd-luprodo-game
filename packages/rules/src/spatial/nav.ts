@@ -214,7 +214,30 @@ function segRectDist2(ax: number, az: number, bx: number, bz: number, x0: number
 }
 
 /** Часть отрезка внутри клетки `i` не ближе `radius` к препятствиям для этой клетки (и к краю карты). */
-function portionClear(ctx: Ctx, i: number, ax: number, az: number, bx: number, bz: number): boolean {
+export function canLand(map: CompiledMap, p: Vec3, radius: number): boolean {
+  if (![p.x, p.y, p.z].every(Number.isFinite)) return false;
+  const i = cellAt(map, p.x, p.z);
+  if (i < 0 || !map.walkable[i]) return false;
+  const meta = mapMeta(map);
+  if (Math.abs(surfaceY(map, meta, i, p.x, p.z) - p.y) > 0.1) return false;
+  return portionClear(
+    { map, meta, cols: map.cols, rows: map.rows, cell: meta.cell, radius, clearance: clearanceData(map, meta, radius) },
+    i,
+    p.x,
+    p.z,
+    p.x,
+    p.z,
+  );
+}
+
+function portionClear(
+  ctx: Pick<Ctx, 'map' | 'meta' | 'cols' | 'rows' | 'cell' | 'radius' | 'clearance'>,
+  i: number,
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+): boolean {
   const clear = ctx.clearance as ClearanceData;
   const { cols, rows, cell } = ctx;
   const c = i % cols;

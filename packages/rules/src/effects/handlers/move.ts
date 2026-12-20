@@ -98,6 +98,8 @@ export function moveEffect(
     }
   }
   if (flat(start, end) < EPS && Math.abs(start.y - end.y) < EPS) return;
+  if (draft.combat?.turn.actorId === who && (effect.kind === 'teleport' || effect.kind === 'shift'))
+    draft.combat.turn.moved = true;
   c.pos = end;
   emit(draft, out, {
     t: 'moved',

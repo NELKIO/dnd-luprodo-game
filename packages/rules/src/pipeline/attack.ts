@@ -36,7 +36,7 @@ import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../t
 import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
 import type { GameEvent, RollBreakdown, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
-import { addGroup, type DamageGroup, dealDamage, isTargetDamage } from './damage';
+import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
 import { effectsUseWeaponDamage, type WeaponUse, weaponFor } from './declare';
 import { addUsage, featuresOf, ownActions, usageOf } from './economy';
 import { applyMastery } from './mastery';
@@ -245,6 +245,7 @@ function attackOnce(
   const breakable = prop ? content.props?.[prop.kind]?.breakable : undefined;
   if (t ? t.life.state === 'dead' : !prop || !breakable || draft.props[prop.id]?.destroyed) return undefined;
 
+  if (t && a.statuses.some((s) => s.statusId === 'charmed' && s.sourceId === t.id)) return undefined;
   const info = attackInfoOf(req.kind);
   const targetPos = t ? t.pos : (prop as NonNullable<typeof prop>).pos;
   const dist = t ? creatureDistance(a, t) : distanceToPoint(a, targetPos);
@@ -290,15 +291,15 @@ function attackOnce(
     event,
     ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
   };
+  endStatusesOnEvent(
+    draft,
+    a.id,
+    'attackRolled',
+    { as: 'actor', roles: { attacker: a.id, ...(t ? { target: t.id } : {}) }, event },
+    content,
+    out,
+  );
   if (t) {
-    endStatusesOnEvent(
-      draft,
-      a.id,
-      'attackRolled',
-      { as: 'actor', roles: { attacker: a.id, target: t.id }, event },
-      content,
-      out,
-    );
     endStatusesOnEvent(draft, t.id, 'attackRolled', { as: 'target', roles: { attacker: a.id }, event }, content, out);
     const rolled = { ...event, rollMode: roll.mode };
     fireTriggers(
@@ -400,6 +401,19 @@ function attackOnce(
     );
     if (draft.entities[t.id]?.life.state !== 'dead') runEffects(draft, session, otherFx, ctx, out);
   } else {
+    if (
+      content.actions[req.action]?.spell?.level === 0 &&
+      collectModifiers(draft, a.id, content).some((m) => m.mod.m === 'tag' && m.mod.tags.includes('potentCantrip'))
+    ) {
+      const groups = halve(rollGroups(draft, content, damageFx, ctx));
+      if (groups.length)
+        dealt = dealDamage(
+          draft,
+          session,
+          { source: a.id, target: t.id, groups, crit: false, event: evAfter, action: req.action },
+          out,
+        );
+    }
     runEffects(draft, session, req.onMiss, ctx, out);
     fireTriggers(
       draft,

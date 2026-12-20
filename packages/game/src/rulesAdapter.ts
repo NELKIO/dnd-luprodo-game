@@ -34,7 +34,7 @@ import {
 } from '@luprodo/rules';
 // A5 doesn't re-export these pure helpers at the package root. Keep the pipeline boundary here:
 // the preview must use exactly the same footprint samples, ray heights and exclusions as resolveAction.
-import { dragFactor, heldBy } from '@luprodo/rules/src/combat/grapple';
+import { heldBy } from '@luprodo/rules/src/combat/grapple';
 import { attackRequestFor, fromAction } from '@luprodo/rules/src/pipeline/attack';
 import {
   coverBonus,
@@ -185,7 +185,18 @@ export function attackPreview(
       mods: [{ label: 'rules.roll.highGround', value: elevation }],
     },
   );
-  return { cover, coverAc, elevation, long, pinned, count: req.count, chance: Math.max(0.05, Math.min(0.95, chance)) };
+  return {
+    cover,
+    coverAc,
+    elevation,
+    long,
+    pinned,
+    heavy: Boolean(heavy),
+    kind,
+    weapon,
+    count: req.count,
+    chance: Math.max(0.05, Math.min(0.95, chance)),
+  };
 }
 export function areaTargets(
   s: GameState,
@@ -240,7 +251,7 @@ export function planPath(s: GameState, id: string, dest: Vec3, ctx: Context): Pa
   )
     return null;
   const drag = entities.filter((x) => heldBy(x, id)).map((x) => x.id);
-  return { ...path, cost: movementCost(s, ctx.content, map, id, path.points) * dragFactor(s, actor, drag) };
+  return { ...path, cost: movementCost(s, ctx.content, map, id, path.points, drag) };
 }
 export const directions = [
   [0, 1],

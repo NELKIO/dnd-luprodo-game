@@ -101,7 +101,10 @@ const originalFog = new WeakMap<THREE.Fog | THREE.FogExp2, { color: THREE.Color;
 export function retuneS4Lighting(scene: Scene3D, preset: S4PresetId = 'twilight'): void {
   const lights = S4_PRESETS[preset].lights;
   const threeScene = scene.three.scene;
-  threeScene.background = new THREE.Color(lights.background);
+  const sky = scene.root.getObjectByName('sky') as THREE.Mesh | undefined;
+  const indoor = sky?.userData.indoor === true;
+  const springSky = !indoor && preset === 'sakura';
+  threeScene.background = new THREE.Color(indoor ? '#1b142a' : lights.background);
   const fog = threeScene.fog;
   if (fog) {
     const original = originalFog.get(fog) ?? {
@@ -109,13 +112,12 @@ export function retuneS4Lighting(scene: Scene3D, preset: S4PresetId = 'twilight'
       density: 'density' in fog ? fog.density : 0,
     };
     originalFog.set(fog, original);
-    fog.color.set(preset === 'sakura' ? S4_LIGHTS_SAKURA.fog : original.color);
-    if ('density' in fog && fog.density > 0) fog.density = original.density * (preset === 'sakura' ? 0.5 : 1);
+    fog.color.set(springSky ? S4_LIGHTS_SAKURA.fog : original.color);
+    if ('density' in fog && fog.density > 0) fog.density = original.density * (springSky ? 0.5 : 1);
   }
 
-  const sky = scene.root.getObjectByName('sky') as THREE.Mesh | undefined;
   const skyMat = sky?.material as THREE.ShaderMaterial | undefined;
-  if (skyMat?.uniforms) {
+  if (!indoor && skyMat?.uniforms) {
     (skyMat.uniforms.top as THREE.IUniform<THREE.Color> | undefined)?.value.set(lights.skyTop);
     (skyMat.uniforms.mid as THREE.IUniform<THREE.Color> | undefined)?.value.set(lights.skyMid);
     (skyMat.uniforms.horizon as THREE.IUniform<THREE.Color> | undefined)?.value.set(lights.skyHorizon);
@@ -126,8 +128,8 @@ export function retuneS4Lighting(scene: Scene3D, preset: S4PresetId = 'twilight'
   lightsGroup?.traverse((obj) => {
     if (obj instanceof THREE.DirectionalLight) directional.push(obj);
     if (obj instanceof THREE.HemisphereLight) {
-      obj.color.set(lights.hemiSky);
-      obj.groundColor.set(lights.hemiGround);
+      obj.color.set(indoor && preset === 'sakura' ? '#ffe4d5' : lights.hemiSky);
+      obj.groundColor.set(indoor ? (preset === 'sakura' ? '#9a6473' : '#482940') : lights.hemiGround);
       obj.intensity = lights.hemiIntensity;
     }
   });

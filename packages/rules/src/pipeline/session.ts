@@ -92,7 +92,7 @@ export interface Session {
   /** Глубина вложенных атак (Cleave → …) — предохранитель от бесконечных цепочек в контенте. */
   depth: number;
   /** Пакет урона, к которому сейчас добавляют триггеры попадания (Sneak Attack) — без своих окон. */
-  packet?: { target: EntityId; source?: EntityId; halveDamage?: boolean };
+  packet?: { applied: boolean; target: EntityId; source?: EntityId; halveDamage?: boolean };
   /** `seq` событий, уже разобранных `afterEvents` (вложенные `runEffects` не разбирают их повторно). */
   handled: Set<number>;
   /** Сессия для пробного прогона (полезность реакции): без решений игрока, со своими счётчиками. */

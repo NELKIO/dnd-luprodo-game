@@ -430,17 +430,16 @@ function createRun(
       case 'statusApplied': {
         const c = api.character(e.target);
         if (!c) return;
-        if (e.statusId === 'prone' && c.animator.baseState !== 'dead') play(c, 'downed');
+        // В отличие от потери сознания, prone обратим даже в пределах одной пачки событий.
+        if (e.statusId === 'prone' && c.animator.baseState !== 'dead') c.animator.setBase('downed');
         api.auras.add(`${e.target}:${e.instanceId}`, e.statusId, c.root, c.height);
         return;
       }
       case 'statusRemoved': {
         api.auras.remove(`${e.target}:${e.instanceId}`);
         const c = api.character(e.target);
-        if (e.statusId === 'prone' && c && c.animator.baseState === 'downed') {
-          const life = api.session.getState().entities[e.target]?.life.state;
-          if (life === 'alive') c.animator.setBase('idle');
-        }
+        if (e.statusId === 'prone' && c && api.session.getState().entities[e.target]?.life.state === 'alive')
+          c.animator.setBase('idle');
         return;
       }
       case 'concentration': {

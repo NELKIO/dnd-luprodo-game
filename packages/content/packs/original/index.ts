@@ -173,6 +173,16 @@ export const original: ContentPack = {
     lists: { levelFourFeats: { items: ['asi', 'tough', 'alert', 'warCaster', 'greatWeaponMaster', 'sharpshooter'] } },
   },
   records: {
+    subclasses: [
+      A.subclass('bellWarden', {
+        classId: 'wizard',
+        levels: [
+          { level: 3, grants: [{ feature: 'potentCantrip' }] },
+          { level: 5, choices: [{ c: 'spells', from: 'bellWardenSpells', count: 1, maxLevel: 3 }] },
+        ],
+      }),
+    ],
+    lists: [A.list('bellWardenSpells', ['spiritGuardians'])],
     features: [
       A.feature('warCaster', {
         origin: 'feat',

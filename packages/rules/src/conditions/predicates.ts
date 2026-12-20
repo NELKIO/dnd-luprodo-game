@@ -18,7 +18,7 @@ import { collectModifiers } from '../modifiers/collect';
 import { equippedItem, equippedItems, templateOf } from '../queries/creature';
 import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
 import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
-import type { Distance, EntityId, Size, Subject, WeaponFilter } from '../types/core';
+import type { Distance, EntityId, Size, Subject, Vec3, WeaponFilter } from '../types/core';
 import type { Creature, EquipSlot, GameState } from '../types/state';
 import type { EvalContext } from './evaluate';
 
@@ -72,6 +72,29 @@ function weaponMatches(w: WeaponInfo, f: WeaponFilter): boolean {
 }
 
 /** Дальность чувств: шаблон + безусловные модификаторы `sense` (берётся наибольшая), м. */
+export function obscured(state: GameState, content: ContentBundle, c: Creature, to: Vec3, d: number): boolean {
+  if (!state.hazards.length) return false;
+  const from = c.pos;
+  const dx = to.x - from.x,
+    dy = to.y - from.y,
+    dz = to.z - from.z;
+  const length2 = dx * dx + dy * dy + dz * dz;
+  const blocked = state.hazards.some((h) => {
+    if (!content.hazards[h.hazard]?.blocksSight) return false;
+    const x = h.center.x - from.x,
+      y = h.center.y - from.y,
+      z = h.center.z - from.z;
+    const t = length2 ? Math.max(0, Math.min(1, (x * dx + y * dy + z * dz) / length2)) : 0;
+    const ox = x - t * dx;
+    const oy = y - t * dy;
+    const oz = z - t * dz;
+    return Math.sqrt(ox * ox + oy * oy + oz * oz) <= h.radius + EPS;
+  });
+  if (!blocked) return false;
+  const range = senseRange(state, c, content, 'blindsight');
+  return !(range > 0 && d <= range + EPS);
+}
+
 function senseRange(state: GameState, c: Creature, content: ContentBundle, sense: string): number {
   let best = 0;
   for (const s of templateOf(c, content)?.senses ?? []) if (s.sense === sense) best = Math.max(best, toMeters(s.range));
@@ -266,12 +289,13 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
     case 'canSee': {
       const blind = activeStatusIds(c, content).has('blinded');
       const blindsight = senseRange(state, c, content, 'blindsight');
-      if (p.target === undefined) return yes(!blind || blindsight > 0);
+      if (p.target === undefined) return yes(blindsight > 0 || (!blind && !obscured(state, content, c, c.pos, 0)));
       const t = creatureOf(ctx, p.target);
       if (!t) return noSubject(p.target);
       const d = creatureDistance(c, t);
       // чувство есть (дальность > 0) и цель в его пределах (от края до края; вплотную — 0)
       const reaches = (range: number) => range > 0 && d <= range + EPS;
+      if (obscured(state, content, c, t.pos, d)) return yes(false);
       if (blind && !reaches(blindsight)) return yes(false);
       if (activeStatusIds(t, content).has('invisible')) {
         if (!reaches(blindsight) && !reaches(senseRange(state, c, content, 'truesight'))) return yes(false);

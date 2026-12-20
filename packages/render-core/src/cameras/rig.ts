@@ -17,8 +17,8 @@
  * С `terrainAt` перспективная камера не уходит в рельеф: если стрела (отрезок цель → камера) задевает рельеф
  * (галерея за спиной, подъём лестницы; скины 3D передают сюда высоту пола, без колонн и стен), камера
  * поднимается — полярный угол уменьшается ровно настолько, чтобы стрела шла над поверхностью с зазором
- * `BOOM_CLEARANCE`; дистанция сохраняется, цель остаётся в прямой видимости. В живом кадре подъём быстрый, но
- * плавный (без рывков), возврат — плавный; мгновенные переходы (`instant`) — сразу. Последняя страховка — высота
+ * `BOOM_CLEARANCE`; дистанция сохраняется, цель остаётся в прямой видимости. Подъём и возврат сглажены;
+ * мгновенные переходы (`instant`) — сразу. Последняя страховка — высота
  * камеры не ниже рельефа под ней. Орто-риги стоят в `orthoDistance` (80 м) над сценой — им это не нужно.
  *
  * Орто со `snapPixels` (пиксельный стиль): сглаживание останавливается, как только до цели меньше полупикселя
@@ -37,8 +37,8 @@ const MAX_POLAR = Math.PI / 2 - 0.02;
 const BOOM_START = 0.4;
 const BOOM_STEP = 0.2;
 export const BOOM_CLEARANCE = 0.3;
-/** Подъём стрелы в живом кадре быстрее возврата во столько раз (доля сглаживания `k · 2,5`). */
-const BOOM_RISE_RATE = 2.5;
+/** Коррекция наклона реагирует вдвое медленнее горизонтального движения. */
+const BOOM_DAMPING_RATIO = 0.5;
 /** Порог перетаскивания правой кнопкой, px: короче — клик (его обрабатывает хост). */
 export const DRAG_THRESHOLD_PX = 6;
 /** Вращение при перетаскивании, рад на пиксель; наклон правой кнопкой, рад на пиксель. */
@@ -85,8 +85,8 @@ export interface RigConfig {
   /** Высота цели над землёй; `NaN` — оставить текущую. */
   heightAt?: (x: number, z: number) => number;
   /**
-   * Высота рельефа с верхом стен и колонн (обычно `groundHeightAt`): перспективная камера поднимается над
-   * рельефом на пути стрелы; `NaN` — без ограничения. Без опции камера рельеф не учитывает.
+   * Только проходимый пол для стрелы. Архитектуру и реквизит скрывает вырез, а не наклон камеры.
+   * `NaN` — игнорировать образец. Под самой камерой всегда действует нижний предел y = 0.
    */
   terrainAt?: (x: number, z: number) => number;
   bounds?: CameraBounds | null;
@@ -129,21 +129,22 @@ export function boundsFromMap(map: CompiledMap, margin = 0): CameraBounds {
 
 /**
  * Сэмплеры высоты карты для ригов: `heightAt` — поверхность только проходимых клеток (цель камеры не встаёт на
- * стены; иначе `NaN`), `terrainAt` — поверхность с верхом стен (камера над рельефом).
+ * стены; иначе `NaN`), `terrainAt` — тот же пол, с нулевой отметкой за картой и на препятствиях.
  */
 export function mapHeightSamplers(map: CompiledMap): {
   heightAt: (x: number, z: number) => number;
   terrainAt: (x: number, z: number) => number;
 } {
   const cell = map.def.cell;
+  const heightAt = (x: number, z: number) => {
+    const c = Math.floor(x / cell);
+    const r = Math.floor(z / cell);
+    if (c < 0 || r < 0 || c >= map.cols || r >= map.rows) return Number.NaN;
+    return map.walkable[r * map.cols + c] === 1 ? groundHeightAt(map, x, z) : Number.NaN;
+  };
   return {
-    heightAt: (x, z) => {
-      const c = Math.floor(x / cell);
-      const r = Math.floor(z / cell);
-      if (c < 0 || r < 0 || c >= map.cols || r >= map.rows) return Number.NaN;
-      return map.walkable[r * map.cols + c] === 1 ? groundHeightAt(map, x, z) : Number.NaN;
-    },
-    terrainAt: (x, z) => groundHeightAt(map, x, z),
+    heightAt,
+    terrainAt: (x, z) => heightAt(x, z) || 0,
   };
 }
 
@@ -215,8 +216,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const lookTarget = new THREE.Vector3();
   let lastAspect = -1;
   let lastHalfH = -1;
-  /** Предел полярного угла от рельефа после сглаживания (перспектива); < 0 — ещё не считали. */
-  let polarCap = -1;
+  let boomLift = 0;
 
   const clampGoal = () => {
     if (bounds) {
@@ -299,21 +299,19 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
     const liftY = cfg.targetYOffsetFor ? cfg.targetYOffsetFor(tZoom) : 0;
     lookTarget.set(target.x, target.y + liftY, target.z);
     if (persp && cfg.terrainAt) {
-      // Мгновенный кадр — сразу на предел; в живом кадре подъём быстрый, но плавный (камера не «прыгает»,
-      // проходя мимо препятствия), возврат к углу зума — медленнее.
-      const want = boomCap(dist, polar, lookTarget.y);
-      if (k >= 1 || polarCap < 0) polarCap = want;
-      else if (want <= polarCap) polarCap = stepTo(polarCap, want, Math.min(1, k * BOOM_RISE_RATE));
-      else polarCap = stepTo(polarCap, want, k);
-      polar = clamp(Math.min(polar, polarCap), MIN_POLAR, MAX_POLAR);
+      // Сглаживаем только добавку от рельефа, не пользовательский наклон и не зум.
+      const lift = Math.max(0, polar - boomCap(dist, polar, lookTarget.y));
+      boomLift = stepTo(boomLift, lift, 1 - (1 - k) ** BOOM_DAMPING_RATIO);
+      polar = Math.max(MIN_POLAR, polar - boomLift);
     }
     const sp = Math.sin(polar);
     const cp = Math.cos(polar);
     const h = dist * sp;
     cam.position.set(lookTarget.x - fwd.x * h, lookTarget.y + dist * cp, lookTarget.z - fwd.z * h);
-    if (persp && cfg.terrainAt) {
-      const g = cfg.terrainAt(cam.position.x, cam.position.z);
-      if (Number.isFinite(g) && cam.position.y < g + BOOM_CLEARANCE) cam.position.y = g + BOOM_CLEARANCE;
+    if (persp) {
+      const g = cfg.terrainAt?.(cam.position.x, cam.position.z) ?? 0;
+      const floor = Number.isFinite(g) ? Math.max(0, g) : 0;
+      cam.position.y = Math.max(cam.position.y, floor + BOOM_CLEARANCE);
     }
     cam.up.set(0, 1, 0);
     cam.lookAt(lookTarget);

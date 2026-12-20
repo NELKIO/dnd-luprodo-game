@@ -146,8 +146,19 @@ export class Animator {
     return { clip: this.resolve(b, 0), spec: this.map[b], once: false };
   }
 
-  /** Сменить базовую петлю (без прерывания разового действия). */
+  /** Смена базы не прерывает разовые действия, кроме отмены падения при вставании. */
   setBase(b: BaseState, opts: { instant?: boolean } = {}): void {
+    // A get-up can arrive before Lie_Down finishes. Retire that action first: its
+    // completion would otherwise overwrite the new standing base with Lie_Idle.
+    if (this.oneShot && this.current === 'downed' && b !== 'downed') {
+      this.withBaseHead(() => {
+        this.oneShot?.stop();
+        this.oneShot = null;
+        this.finishPending();
+        this.baseAction?.stop();
+        this.baseAction = null;
+      });
+    }
     if (b === this.base && this.baseAction) return;
     this.withBaseHead(() => this.applyBase(b, opts));
   }
@@ -288,7 +299,7 @@ export class Animator {
         next.reset().setLoop(THREE.LoopRepeat, Number.POSITIVE_INFINITY);
         next.play();
         next.crossFadeFrom(a, 0.25, false);
-        this.baseAction?.stop();
+        if (this.baseAction !== next) this.baseAction?.stop();
         this.baseAction = next;
       } else {
         this.baseAction?.stop();

@@ -4,15 +4,17 @@
  * с объяснением всех причин отказа (`CondResult`, коды → `rules.reason.<code>`).
  */
 import { evaluateCondition } from '../conditions/evaluate';
-import { activeStatusIds } from '../conditions/predicates';
+import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
 import { characterLevel, equippedItem } from '../queries/creature';
+import { standUpCost } from '../queries/speed';
 import { parseDice } from '../rng/dice';
-import { creatureDistance, distanceToPoint } from '../spatial/footprint';
+import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { hasLineOfSight } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
+import { canLand } from '../spatial/nav';
 import type { TargetSpec } from '../types/commands';
 import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } from '../types/content';
 import type { ActionId, EntityId, ValueExpr } from '../types/core';
@@ -68,7 +70,11 @@ function scaleOutcomes(def: ActionDef, dice: string): ActionDef {
   const pick = (
     k: 'once' | 'always' | 'onHit' | 'onCrit' | 'onMiss' | 'onSaveFail' | 'onCheckSuccess' | 'onCheckFail',
   ) => {
-    const v = withExtraDice(o[k], dice);
+    const list = o[k];
+    const v =
+      def.id === 'divineSmite' && k === 'always' && list
+        ? [...(withExtraDice(list.slice(0, 1), dice) ?? []), ...list.slice(1)]
+        : withExtraDice(list, dice);
     return v ? { [k]: v } : {};
   };
   const success = o.onSaveSuccess;
@@ -326,6 +332,26 @@ export interface ValidateOptions {
   itemId?: string;
 }
 
+export function declaredAction(
+  base: ActionDef,
+  opts: ValidateOptions,
+  actor: Creature,
+  target: Creature | undefined,
+): ActionDef {
+  if (
+    (base.id === 'help' || base.extends === 'help' || base.id === 'helpRevive') &&
+    opts.variant === undefined &&
+    target?.life.state === 'alive'
+  ) {
+    return effectiveAction(
+      base,
+      { ...opts, variant: relationOf(actor, target) === 'enemy' ? 'distract' : 'assist' },
+      actor,
+    );
+  }
+  return effectiveAction(base, opts, actor);
+}
+
 function blocked(state: GameState, c: Creature, content: ContentBundle, what: string): boolean {
   return collectModifiers(state, c.id, content).some((a) => a.mod.m === 'block' && a.mod.what === what);
 }
@@ -364,6 +390,8 @@ function economyReasons(
   content: ContentBundle,
 ): Reason[] {
   const combat = state.combat;
+  const stand = def.id === 'standUp' ? standUpCost(state, c.id, content) : undefined;
+  if (def.id === 'standUp' && stand === undefined) return [{ code: 'actionUnavailable', params: { action: def.id } }];
   if (!combat) return [];
   const turn = combat.turn;
   if (turn.actorId !== c.id) return [{ code: 'notYourTurn' }];
@@ -380,8 +408,8 @@ function economyReasons(
       out.push(...light.reasons);
       if (light.ok && !light.nick && turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
     } else if (turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
-  } else if (typeof e === 'object') {
-    const need = toMeters(e.movement);
+  } else if (typeof e === 'object' || stand !== undefined) {
+    const need = stand ?? movementEconomy(def);
     if (turn.movementLeft + EPS < need) {
       out.push({ code: 'notEnoughMovement', params: { need, left: Math.round(turn.movementLeft * 10) / 10 } });
     }
@@ -422,7 +450,9 @@ export function validateAction(
   }
   if (!actionSource(state, c, action, content, opts.itemId))
     reasons.push({ code: 'actionUnavailable', params: { action } });
-  const def = effectiveAction(base, opts, c);
+  const targetId = targets.entities?.[0];
+  const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
+  if (def.id === 'steadyAim' && state.combat?.turn.moved) reasons.push({ code: 'alreadyMoved' });
 
   if (activeStatusIds(c, content).has('incapacitated')) reasons.push({ code: 'incapacitated' });
   if (def.economy === 'action' && blocked(state, c, content, 'actions')) reasons.push({ code: 'actionsBlocked' });
@@ -501,7 +531,19 @@ function targetReasons(
       if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
       if (id !== c.id && creatureDistance(c, tc) > range + EPS)
         out.push({ code: 'tooFar', params: { m: range, target: id } });
-      if (id !== c.id && los && !los(c.id, id)) out.push({ code: 'noLineOfSight', params: { target: id } });
+      if (
+        (def.tags.includes('harmful') || def.resolution.kind === 'attack') &&
+        c.statuses.some((s) => s.statusId === 'charmed' && s.sourceId === id)
+      )
+        out.push({ code: 'invalidTarget' });
+      if (
+        (def.id === 'help' || def.extends === 'help' || def.id === 'helpRevive') &&
+        tc.life.state !== 'alive' &&
+        relationOf(c, tc) !== 'ally'
+      )
+        out.push({ code: 'invalidTarget' });
+      if (id !== c.id && ((los && !los(c.id, id)) || obscured(state, content, c, tc.pos, creatureDistance(c, tc))))
+        out.push({ code: 'noLineOfSight', params: { target: id } });
       if (t.filter) {
         const r = evaluateCondition(
           t.filter,
@@ -521,10 +563,11 @@ function targetReasons(
         const d = distanceToPoint(c, p.pos);
         if (d > range + EPS) out.push({ code: 'tooFar', params: { m: range, prop: pid } });
         if (
-          map &&
-          !hasLineOfSight({ ...map, blockers: map.blockers.filter((b) => b.propId !== pid) }, c.pos, p.pos, {
-            toHeight: 0.5,
-          })
+          obscured(state, content, c, p.pos, d) ||
+          (map &&
+            !hasLineOfSight({ ...map, blockers: map.blockers.filter((b) => b.propId !== pid) }, c.pos, p.pos, {
+              toHeight: 0.5,
+            }))
         ) {
           out.push({ code: 'noLineOfSight', params: { prop: pid } });
         }
@@ -536,7 +579,29 @@ function targetReasons(
     if (!p) out.push({ code: 'noPoint' });
     else {
       if (distanceToPoint(c, p) > range + EPS) out.push({ code: 'tooFar', params: { m: range } });
-      if (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.1 })) out.push({ code: 'noLineOfSight' });
+      if (t.type === 'point' && def.outcomes.once?.some((e) => e.e === 'move')) {
+        const radius = footprintRadius(c.size);
+        const dx = p.x - c.pos.x;
+        const dy = p.y - c.pos.y;
+        const dz = p.z - c.pos.z;
+        if (
+          (map && !canLand(map, p, radius)) ||
+          Math.sqrt(dx * dx + dy * dy + dz * dz) > range + EPS ||
+          Object.values(state.entities).some(
+            (o) =>
+              o.id !== c.id &&
+              o.life.state !== 'dead' &&
+              Math.abs(o.pos.y - p.y) < 1.5 &&
+              flatDistance(o.pos, p) < radius + footprintRadius(o.size) - EPS,
+          )
+        )
+          out.push({ code: 'invalidPoint' });
+      }
+      if (
+        obscured(state, content, c, p, distanceToPoint(c, p)) ||
+        (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.1 }))
+      )
+        out.push({ code: 'noLineOfSight' });
     }
   } else if (
     t.type === 'area' &&

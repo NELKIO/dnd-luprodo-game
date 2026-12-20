@@ -174,7 +174,7 @@ export const hazards: HazardDef[] = [
     duration: { hours: 1 },
   }),
   A.hazard('vines', { layer: 'ground', difficultTerrain: true, duration: { minutes: 1 } }),
-  A.hazard('fog', { layer: 'cloud', duration: { hours: 1 } }),
+  A.hazard('fog', { layer: 'cloud', blocksSight: true, duration: { hours: 1 } }),
   A.hazard('grease', {
     layer: 'ground',
     difficultTerrain: true,

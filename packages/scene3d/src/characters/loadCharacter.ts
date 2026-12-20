@@ -1,12 +1,12 @@
 /**
  * Персонаж на сцене: `Creature.modelKey` → база KayKit (рыцарь, плут, маг, варвар, скелеты) или волк, перекраска
  * атласа под персонажа (`docs/design/stage0_characters.md`), скрытые встроенные предметы, мелкие процедурные детали
- * (рога тифлинга), масштаб по росту, аниматор, снаряжение и невидимый коллайдер пикинга у ног.
+ * (причёски и форма кадетов), масштаб по росту, аниматор, снаряжение и невидимый коллайдер пикинга у ног.
  *
  * KayKit — чиби (голова ≈ 1 : 2,2 роста, короткие ноги, яркий пластик). Для тёмной готической академии
  * гуманоиды и скелеты получают `HEROIC_PROPORTIONS` (выше и стройнее, голова × 0,78 поверх анимации — см.
  * `Animator`), а атлас — приглушённую насыщенность (`CHARACTER_SATURATION`) и более матовую поверхность. Волк — как
- * есть. Рога, очки, повязка и шапочка висят на кости головы и масштабируются вместе с ней, оружие — на
+ * есть. Волосы, повязка и шапочка висят на кости головы и масштабируются вместе с ней, оружие — на
  * костях рук. Материалы идут через фабрику (`kind: 'character'`) — хуки туна S3 и палитры S4 работают как раньше.
  */
 import type { Creature, GameState } from '@luprodo/rules';
@@ -31,7 +31,9 @@ export interface CharacterDef {
   recolor?: RecolorRule[];
   /** Узлы модели, которые скрыть (встроенные предметы, шляпы). */
   hide?: string[];
-  extras?: ('horns' | 'glasses' | 'cap' | 'eyepatch')[];
+  extras?: ('cap' | 'eyepatch')[];
+  /** Presets use the same bone-mounted wardrobe as custom heroes. */
+  appearance?: CharacterAppearance3D;
   /** Линейный множитель цвета материала (мех волка: из бирюзового в серый). */
   tint?: [number, number, number];
   /** Радиус коллайдера и кольца подсветки, м. */
@@ -42,71 +44,136 @@ const ADV = 'kaykit-adventurers/characters/';
 const SK = 'kaykit-skeletons/characters/';
 const KNIGHT_ITEMS = ['1H_Sword', '1H_Sword_Offhand', 'Knight_Helmet'];
 const ROGUE_ITEMS = ['1H_Crossbow', 'Knife_Offhand'];
+const MAGE_ITEMS = ['Mage_Hat', 'Spellbook', '1H_Wand'];
+
+// The base atlas and the procedural wardrobe share one palette. Keep skin, eyes and metal gradients intact.
+function cadet(
+  base: 'Knight' | 'Rogue' | 'Mage',
+  scale: number,
+  radius: number,
+  look: Omit<CharacterAppearance3D, 'heightScale' | 'skinTone'>,
+): CharacterDef {
+  const { hairColor, outfitPrimary, outfitSecondary, accentColor, cloakColor } = look;
+  const hide = base === 'Knight' ? KNIGHT_ITEMS : base === 'Mage' ? MAGE_ITEMS : ROGUE_ITEMS;
+  const recolor: RecolorRule[] =
+    base === 'Knight'
+      ? [
+          { from: '#c63843', to: cloakColor },
+          { from: '#eac058', to: accentColor },
+          { from: '#daae7d', to: hairColor },
+          { from: '#995842', to: outfitPrimary, tol: 10 },
+          { from: '#d5dcdf', to: outfitSecondary },
+        ]
+      : base === 'Rogue'
+        ? [
+            { from: '#086253', to: cloakColor },
+            { from: '#008454', to: outfitPrimary },
+            { from: '#67b46f', to: accentColor },
+            { from: '#b27052', to: hairColor, tol: 10 },
+          ]
+        : [
+            { from: '#47436e', to: outfitPrimary },
+            { from: '#2c294c', to: outfitSecondary },
+            { from: '#a41a5a', to: accentColor },
+            { from: '#b45829', to: accentColor },
+          ];
+  return {
+    base: `${ADV}${base}`,
+    rig: 'kaykit',
+    scale,
+    radius,
+    hide: [...hide, `${base}_Cape`],
+    recolor,
+    appearance: { speciesId: 'human', skinTone: '#fac3a0', heightScale: 1, ...look },
+  };
+}
 
 /**
  * Решения по персонажам (B4): база, перекраска, что скрыть.
  * Цвета `from` — средние цвета ячеек атласа KayKit (см. отчёт), `to` — палитра сеттинга.
  */
 export const CHARACTER_DEFS: Record<string, CharacterDef> = {
-  'kairen-irsan': {
-    base: `${ADV}Knight`,
-    rig: 'kaykit',
-    scale: 0.8,
-    hide: KNIGHT_ITEMS,
-    radius: 0.38,
-    recolor: [
-      { from: '#c63843', to: '#24315c' }, // плащ/камзол дома Ирсан — тёмно-синий
-      { from: '#eac058', to: '#c7ccd4' }, // золото → серебряная вышивка
-      { from: '#daae7d', to: '#e9e6df' }, // волосы — серебристо-белые
-      { from: '#995842', to: '#4a4c54', tol: 10 }, // кожаные детали → серая форма
-    ],
-  },
-  'ilvera-tess': {
-    base: `${ADV}Rogue`,
-    rig: 'kaykit',
-    scale: 0.78,
-    hide: ROGUE_ITEMS,
-    extras: ['horns'],
-    radius: 0.36,
-    recolor: [
-      { from: '#f5bd98', to: '#8a3e46' }, // кожа тифлинга — тёмно-бордовая
-      { from: '#f3b08a', to: '#7e3840' },
-      { from: '#e1b394', to: '#86404a' },
-      { from: '#086253', to: '#8e4a2a' }, // шарф — ржавчина
-      { from: '#008454', to: '#55575e' }, // жакет — серая форма
-      { from: '#008453', to: '#55575e' },
-      { from: '#67b46f', to: '#6c6e74' },
-    ],
-  },
-  'tamir-vale': {
-    base: `${ADV}Knight`,
-    rig: 'kaykit',
-    scale: 0.84,
-    widen: 1.06,
-    hide: KNIGHT_ITEMS,
-    radius: 0.4,
-    recolor: [
-      { from: '#c63843', to: '#e8e3d6' }, // белая накидка Приливной часовни
-      { from: '#eac058', to: '#2f5d8c' }, // синяя волна
-      { from: '#f5bd98', to: '#b57b55' }, // смуглый
-      { from: '#daae7d', to: '#2b211c' }, // коротко стриженные тёмные волосы
-    ],
-  },
-  'pim-okar': {
-    base: `${ADV}Mage`,
-    rig: 'kaykit',
-    scale: 0.56,
-    hide: ['Mage_Hat', 'Spellbook', '1H_Wand'],
-    extras: ['glasses'],
-    radius: 0.3,
-    recolor: [
-      { from: '#47436e', to: '#45474d' }, // мантия → угольно-серая форма Нижнего двора
-      { from: '#2c294c', to: '#2e3035' },
-      { from: '#a41a5a', to: '#2c4a36' }, // окантовка — тёмно-зелёная
-      { from: '#1c191b', to: '#b5562a' }, // рыжие кудри
-      { from: '#b45829', to: '#c99a3e' }, // латунь
-    ],
-  },
+  'kairen-irsan': cadet('Knight', 0.8, 0.38, {
+    bodyType: 'athletic',
+    hairStyle: 'spiky',
+    hairColor: '#ffc736',
+    outfitStyle: 'light',
+    outfitPrimary: '#172650',
+    outfitSecondary: '#ac1837',
+    accentColor: '#ffce5c',
+    cloakColor: '#162047',
+  }),
+  'ilvera-tess': cadet('Rogue', 0.78, 0.36, {
+    bodyType: 'slim',
+    hairStyle: 'ponytail',
+    hairColor: '#ed143d',
+    outfitStyle: 'light',
+    outfitPrimary: '#bb1635',
+    outfitSecondary: '#471931',
+    accentColor: '#ffce60',
+    cloakColor: '#941735',
+  }),
+  'tamir-vale': cadet('Knight', 0.84, 0.4, {
+    bodyType: 'athletic',
+    hairStyle: 'short',
+    hairColor: '#1556d1',
+    outfitStyle: 'medium',
+    outfitPrimary: '#163a83',
+    outfitSecondary: '#adc7e6',
+    accentColor: '#f6c660',
+    cloakColor: '#0e337d',
+  }),
+  'pim-okar': cadet('Mage', 0.78, 0.3, {
+    bodyType: 'slim',
+    hairStyle: 'long',
+    hairColor: '#f0f3ff',
+    outfitStyle: 'robe',
+    outfitPrimary: '#fffaeb',
+    outfitSecondary: '#a1b7df',
+    accentColor: '#efb342',
+    cloakColor: '#dae4fa',
+  }),
+  'siren-infinite': cadet('Mage', 0.79, 0.35, {
+    bodyType: 'slim',
+    hairStyle: 'short',
+    hairColor: '#f4ad43',
+    outfitStyle: 'robe',
+    outfitPrimary: '#eda233',
+    outfitSecondary: '#743834',
+    accentColor: '#fff1ab',
+    cloakColor: '#b75928',
+  }),
+  'amy-crimson': cadet('Knight', 0.8, 0.37, {
+    bodyType: 'slim',
+    hairStyle: 'long',
+    hairColor: '#b4133b',
+    outfitStyle: 'heavy',
+    outfitPrimary: '#940f36',
+    outfitSecondary: '#632440',
+    accentColor: '#ffcd68',
+    cloakColor: '#ad103c',
+  }),
+  'eugene-reincarnated': cadet('Knight', 0.85, 0.4, {
+    bodyType: 'athletic',
+    hairStyle: 'spiky',
+    hairColor: '#bcc6db',
+    outfitStyle: 'medium',
+    outfitPrimary: '#28212e',
+    outfitSecondary: '#211d2b',
+    accentColor: '#dea249',
+    cloakColor: '#201931',
+  }),
+  'sienna-archmage': cadet('Mage', 0.78, 0.35, {
+    speciesId: 'elf',
+    bodyType: 'slim',
+    hairStyle: 'braid',
+    hairColor: '#c7a6fa',
+    outfitStyle: 'robe',
+    outfitPrimary: '#29204f',
+    outfitSecondary: '#121333',
+    accentColor: '#f6c05b',
+    cloakColor: '#392563',
+  }),
   'horven-dol': {
     base: `${ADV}Barbarian`,
     rig: 'kaykit',
@@ -437,12 +504,6 @@ export interface CharacterView {
 
 const textureCache = new Map<string, THREE.Texture>();
 
-function hornGeometry(): THREE.BufferGeometry {
-  const g = new THREE.ConeGeometry(0.085, 0.38, 7);
-  g.translate(0, 0.19, 0);
-  return g;
-}
-
 export function createCharacter(
   assets: AssetLoader,
   mats: MaterialFactory,
@@ -470,6 +531,9 @@ export function createCharacter(
     let hidden = false;
     for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) hidden = true;
     if (hidden) return;
+    // KayKit meshes use a multi-colour atlas: dyeing the entire head/body a second
+    // time would tint the eyes and turn gold buttons into navy ones.
+    if (def.appearance && !appearance) m.userData.appearanceIgnore = true;
     const srcMat = m.material as THREE.MeshStandardMaterial;
     let map = srcMat.map;
     if (map && (def.recolor?.length || muted)) {
@@ -500,23 +564,6 @@ export function createCharacter(
   // Выше и стройнее (гуманоиды и скелеты); голову уменьшает аниматор поверх позы.
   model.scale.set(shape.x, shape.y, shape.z);
 
-  // Рога тифлинга — на кости головы (при appearance.speciesId === 'tiefling' строятся изогнутые рога и хвост из appearance3d).
-  if (def.extras?.includes('horns') && appearance?.speciesId !== 'tiefling') {
-    const head = findNode(model, 'head');
-    if (head) {
-      const mat = mats.get({ kind: 'character', color: '#2a1d1f', roughness: 0.62 });
-      const geo = hornGeometry();
-      extraGeometries.push(geo);
-      for (const side of [-1, 1]) {
-        const h = new THREE.Mesh(geo, mat);
-        h.position.set(0.26 * side, 0.78, 0.05);
-        h.rotation.set(-0.9, 0, -0.45 * side);
-        h.castShadow = true;
-        head.add(h);
-        meshes.push(h);
-      }
-    }
-  }
   // Тёмная шапочка-повязка (второй тип бандита: «отчисленный» громила).
   if (def.extras?.includes('cap')) {
     const head = findNode(model, 'head');
@@ -556,27 +603,13 @@ export function createCharacter(
       extraGeometries.push(patchGeo, strapGeo);
     }
   }
-  if (def.extras?.includes('glasses')) {
-    const head = findNode(model, 'head');
-    if (head) {
-      const mat = mats.get({ kind: 'metal', color: '#c99a3e', roughness: 0.3, metalness: 0.8 });
-      const ring = new THREE.TorusGeometry(0.1, 0.018, 4, 12);
-      extraGeometries.push(ring);
-      for (const side of [-1, 1]) {
-        const g = new THREE.Mesh(ring, mat);
-        g.position.set(0.15 * side, 0.52, 0.47);
-        head.add(g);
-        meshes.push(g);
-      }
-    }
-  }
-
+  const look = appearance ?? def.appearance;
   let height = shape.height;
-  if (appearance && def.rig !== 'wolf') {
+  if (look && def.rig !== 'wolf') {
     const known = new Set<THREE.Object3D>(meshes);
-    applyCharacterAppearance(model, appearance, materialHook ? { materialHook } : {});
-    height *= proportions(appearance).height;
-    model.traverse((o) => {
+    applyCharacterAppearance(model, look, materialHook ? { materialHook } : {});
+    height *= proportions(look).height;
+    model.traverseVisible((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || known.has(m)) return;
       meshes.push(m);

@@ -9,6 +9,7 @@ import { compileMap, isGameState, mapView } from '@luprodo/rules';
 import { chooseAiCommand, chooseAiReaction } from './ai/brain';
 import { createInputController } from './client/input';
 import { createLivePositions } from './client/live';
+import { withGameClientLoc } from './client/loc';
 import { createPresentationQueue } from './client/presentation';
 import { createViewModels } from './client/vm';
 import { ownsCommand } from './control';
@@ -94,7 +95,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
   const localPlayerId = opts.localPlayerId ?? opts.transport?.playerId;
   if (opts.transport?.playerId !== undefined && opts.transport.playerId !== localPlayerId)
     throw new Error('game.playerMismatch');
-  const content = opts.content ?? cachedBundle(packs);
+  const content = withGameClientLoc(opts.content ?? cachedBundle(packs));
   const scenarioId = opts.scenarioId ?? opts.saveState?.scenarioId ?? 'stage0-trial';
   const scenario = content.scenarios[scenarioId];
   const mapId = opts.saveState?.mapId ?? scenario?.mapId;

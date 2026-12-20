@@ -83,7 +83,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       ability = res.orAbility;
     }
     const mods: RollMod[] = [];
-    if (ability === 'dex') {
+    if (ability === 'dex' && a.def.id !== 'sacredFlame') {
       const cover = coverBonus(coverAgainst(draft, session.map, a.origin, t, a.actor ? [a.actor.id] : []));
       if (cover > 0) mods.push({ label: 'rules.roll.cover', value: cover });
     }
@@ -153,7 +153,13 @@ export function resolveAbilityCheck(
   const dc = evaluateDc(res.dc, {
     state: draft,
     content,
-    roles: { ...base.roles, ...(first !== undefined ? { target: first } : {}) },
+    roles: {
+      ...base.roles,
+      ...(first !== undefined ? { target: first } : {}),
+      ...(def.id === 'escapeRestraint'
+        ? { source: actor.statuses.find((s) => s.statusId === 'restrained')?.sourceId ?? actor.id }
+        : {}),
+    },
     // Сл захвата 2024 — 8 + мод Силы + БМ схватившего (захват — безоружный удар Силой).
     ...(mastery ? { attackAbility: 'str' as Ability } : {}),
   });

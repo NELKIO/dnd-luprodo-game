@@ -69,6 +69,12 @@ export function endConcentration(draft: GameState, who: EntityId, content: Conte
     if (owner) removeStatusInstance(draft, owner.id, id, content, out);
   }
   for (const e of entities) {
+    if (e.grantedActions)
+      e.grantedActions = e.grantedActions.filter((g) => {
+        if (g.concentrationOf !== who) return true;
+        emit(draft, out, { t: 'actionRevoked', who: e.id, action: g.action, grantId: g.id });
+        return false;
+      });
     for (const s of e.statuses.filter((x) => x.concentrationOf === who)) {
       removeStatusInstance(draft, e.id, s.id, content, out);
     }

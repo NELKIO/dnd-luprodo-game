@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildArena } from '../src/arena';
 import { arenaProp, forgeFire } from '../src/arenaProps';
 import type { AssetLoader } from '../src/assets';
+import { buildBackdrop } from '../src/backdrop';
 import type { KitContext } from '../src/buildMap';
 import { type OutfitStyle, resolveSpeciesId, type SpeciesId } from '../src/characters/appearance3d';
 import { createCharacter } from '../src/characters/loadCharacter';
@@ -475,6 +476,20 @@ describe('arenas & carved props', () => {
       if (mapId !== 'trialCourtyard') {
         expect(meshes, `${mapId}: arena geometry meshes`).toBeGreaterThan(0);
       }
+      const backdrop = buildBackdrop(compiled, kc.mats);
+      expect(backdrop.group.children).toHaveLength(2);
+      const stage = backdrop.group.getObjectByName(`backdrop:${mapId}`) as THREE.Mesh;
+      for (const { geometry } of [stage, backdrop.windows]) {
+        expect(geometry.getAttribute('position').count).toBeGreaterThan(0);
+        expect(geometry.getAttribute('color').count).toBe(geometry.getAttribute('position').count);
+        expect(Number.isFinite(geometry.boundingSphere?.radius)).toBe(true);
+      }
+      const bounds = stage.geometry.boundingBox as THREE.Box3;
+      if (mapId === 'academyHall') expect(bounds.min.y).toBeLessThan(-10);
+      if (mapId === 'throneHall') expect(bounds.max.y).toBeLessThan(16);
+      if (mapId === 'trialCourtyard') expect(bounds.max.y).toBeGreaterThan(22);
+      if (mapId === 'provincialRoad') expect(bounds.max.y).toBeGreaterThan(30);
+      backdrop.dispose();
       kc.mats.dispose();
     },
   );
@@ -646,7 +661,16 @@ describe('geometry safety & GPU cleanup regressions', () => {
     sharedUniformTex.dispose();
   });
 
-  it('createCharacter освобождает геометрии extras и включает очки в meshes', () => {
+  it.each([
+    ['kairen-irsan', 'spiky', 'light'],
+    ['ilvera-tess', 'ponytail', 'light'],
+    ['tamir-vale', 'short', 'medium'],
+    ['pim-okar', 'long', 'robe'],
+    ['siren-infinite', 'short', 'robe'],
+    ['amy-crimson', 'long', 'heavy'],
+    ['eugene-reincarnated', 'spiky', 'medium'],
+    ['sienna-archmage', 'braid', 'robe'],
+  ] as const)('preset %s wears an owned hairstyle and uniform by default', (modelKey, cut, style) => {
     const modelScene = new THREE.Group();
     const head = new THREE.Group();
     head.name = 'head';
@@ -660,16 +684,20 @@ describe('geometry safety & GPU cleanup regressions', () => {
     const creature = {
       id: 'pim1',
       templateId: 'pim',
-      modelKey: 'pim-okar',
+      modelKey,
       equipment: {},
     } as unknown as Creature;
     const state = { items: {} } as unknown as GameState;
 
     const view = createCharacter(assets, mats, creature, state);
-    expect(view.meshes).toHaveLength(2);
-    const ringGeo = (view.meshes[0] as THREE.Mesh).geometry;
-    expect((view.meshes[1] as THREE.Mesh).geometry).toBe(ringGeo);
-    const disposeSpy = vi.spyOn(ringGeo, 'dispose');
+    const hair = view.model.getObjectByName(`hair:${cut}`) as THREE.Mesh;
+    expect(view.meshes).toContain(hair);
+    expect(hair.parent?.name).toBe('head');
+    expect(view.model.userData.appearanceOutfitStyle).toBe(style);
+    expect(view.model.getObjectByName('species:tiefling:horns')).toBeUndefined();
+    if (modelKey === 'sienna-archmage') expect(view.model.getObjectByName('species:elf:ears')).toBeDefined();
+    if (modelKey === 'pim-okar') expect(view.def.scale).toBe(0.78);
+    const disposeSpy = vi.spyOn(hair.geometry, 'dispose');
 
     view.dispose();
     expect(disposeSpy).toHaveBeenCalledOnce();

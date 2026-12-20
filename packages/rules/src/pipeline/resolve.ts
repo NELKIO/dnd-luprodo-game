@@ -23,7 +23,7 @@ import type { EffectContext } from '../effects/context';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
 import { requireCreature } from '../queries/creature';
-import { speedOf } from '../queries/speed';
+import { speedOf, standUpCost } from '../queries/speed';
 import { rollDie } from '../rng/dice';
 import { mapView } from '../spatial/mapView';
 import { endConcentration, startConcentration } from '../statuses/concentration';
@@ -39,7 +39,7 @@ import { damageHook, isTargetDamage, rollGroups } from './damage';
 import {
   canUseHaste,
   castLevel,
-  effectiveAction,
+  declaredAction,
   isAttackActionPart,
   isLightExtraAttack,
   lightExtraEconomy,
@@ -238,8 +238,9 @@ function payAction(
         turn.lightExtraUsed = true;
         if (!light.nick) turn.bonusUsed = true;
       } else turn.bonusUsed = true;
-    } else if (typeof e === 'object') {
-      turn.movementLeft = Math.max(0, turn.movementLeft - toMeters(e.movement));
+    } else if (typeof e === 'object' || def.id === 'standUp') {
+      const cost = typeof e === 'object' ? toMeters(e.movement) : (standUpCost(draft, actor.id, content) ?? 0);
+      turn.movementLeft = Math.max(0, turn.movementLeft - cost);
     }
   }
   for (const cost of def.costs ?? []) {
@@ -332,7 +333,9 @@ export function resolveActionIn(
     if (!v.ok) throw new Error(`rules.error.invalidAction: ${v.reasons.map((r) => r.code).join(',')}`);
   }
   const actor = requireCreature(draft, cmd.actor);
-  const def = effectiveAction(base, opts, actor);
+  const targetId = cmd.targets.entities?.[0];
+  const target = targetId !== undefined ? draft.entities[targetId] : undefined;
+  const def = declaredAction(base, opts, actor, target);
   const weapon = weaponFor(draft, actor, def, content, cmd.itemId);
   const slotLevel = castLevel(def, cmd.slotLevel);
   const source = mode.free ? undefined : actionSource(draft, actor, cmd.action, content, cmd.itemId);
@@ -390,6 +393,14 @@ export function resolveActionIn(
   const baseCtx: EffectContext = {
     roles,
     event,
+    ...(def.id === 'divineSmite' || def.id === 'searingSmite'
+      ? {
+          crit:
+            target?.statuses.some(
+              (s) => s.statusId === 'smiteOpening' && s.sourceId === actor.id && s.params?.crit === true,
+            ) === true,
+        }
+      : {}),
     ...(slotLevel !== undefined ? { slotLevel } : {}),
     ...(unarmedLineage(def, content) ? { attackAbility: 'str' as Ability } : {}),
     ...(concentration ? { concentrationOf: actor.id } : {}),
@@ -453,8 +464,21 @@ export function resolveActionIn(
     resolveContest(draft, session, actor, def, targets, baseCtx, event, out);
   }
 
+  const missileTargets = new Set<EntityId>();
   for (const id of targets.entities) {
     const t = draft.entities[id];
+    if (def.id === 'magicMissile' && t && t.life.state !== 'dead') {
+      if (!missileTargets.has(id) && !activeStatusIds(t, content).has('shieldSpell'))
+        openWindowIn(
+          draft,
+          session,
+          'afterRoll',
+          { actor: actor.id, target: id, candidates: [id], action: def.id, event },
+          out,
+        );
+      missileTargets.add(id);
+      if (activeStatusIds(t, content).has('shieldSpell')) continue;
+    }
     if (isFirstAid(def, cmd, content, t)) {
       firstAid(draft, actor.id, id, content, out, session);
       continue;
@@ -705,6 +729,17 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
     }
   }
   if (c.life.state === 'downed') rollDeathSave(draft, who, session.content, out);
+  // Ongoing spell damage needs a replayable session for reaction windows and afterEvents.
+  for (const burn of c.statuses.filter((s) => s.statusId === 'searing')) {
+    const level = Number(burn.params?.slotLevel ?? 1);
+    runEffects(
+      draft,
+      session,
+      [{ e: 'damage', type: 'fire', amount: { dice: `${level}d6` } }],
+      { roles: { self: burn.sourceId, target: who }, event: { action: 'searingSmite' }, slotLevel: level },
+      out,
+    );
+  }
   hazardTurn(draft, session, who, 'turnStart', out);
   // Движение хода считалось при `newTurnState` (без сознания — 0): очнувшийся (натуральная 20) и прочие перемены
   // скорости в начале хода — как после действия.

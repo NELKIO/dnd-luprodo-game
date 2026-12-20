@@ -17,7 +17,7 @@ export interface TabletopRigOptions {
   yaw?: number;
   fov?: number;
   bounds?: CameraBounds | null;
-  /** Рельеф с верхом стен для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
+  /** Проходимый пол для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
   terrainAt?: (x: number, z: number) => number;
 }
 

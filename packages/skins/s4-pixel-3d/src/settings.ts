@@ -265,11 +265,11 @@ export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOpt
         yaw: settings.yaw,
         rotateSpeedDeg: settings.rotateSpeedDeg,
         damping: 16,
-        panZoomRange: [4, 14],
-        panSpeed: 1.55,
+        panZoomRange: [5, 16],
+        panSpeed: 2.5,
         bounds: env.bounds,
         heightAt: env.heightAt,
-        terrainAt: env.terrainAt,
+        terrainAt: env.heightAt,
       });
     return { free: orbit(false), tactical: orbit(true) };
   };

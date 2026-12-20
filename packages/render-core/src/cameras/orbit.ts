@@ -21,7 +21,7 @@ export interface OrbitRigOptions {
   fov?: number;
   bounds?: CameraBounds | null;
   heightAt?: (x: number, z: number) => number;
-  /** Рельеф с верхом стен для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
+  /** Проходимый пол для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
   terrainAt?: (x: number, z: number) => number;
 }
 
@@ -42,7 +42,7 @@ export function createOrbitRig(ctx: ViewHost, opts: OrbitRigOptions): RigInterna
     yaw: opts.yaw ?? 0,
     ...(opts.rotateStepDeg !== undefined ? { rotateStepDeg: opts.rotateStepDeg } : {}),
     rotateSpeedDeg: 140,
-    panSpeed: 1.6,
+    panSpeed: 2.2,
     damping: 14,
     bounds: opts.bounds ?? null,
     ...(opts.heightAt ? { heightAt: opts.heightAt } : {}),

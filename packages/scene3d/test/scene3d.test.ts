@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createMockSession } from '@luprodo/game';
-import { type ActionDef, compileMap, type GameEvent, type MapDef } from '@luprodo/rules';
+import { type ActionDef, compileMap, type GameEvent, groundHeightAt, type MapDef } from '@luprodo/rules';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import {
@@ -106,6 +106,10 @@ describe('kitMapping', () => {
       const decor = generateDecor(compiled, 1);
       const big = decor.placements.filter((p) => (p.scale ?? 1) > 0.5 && p.kind !== 'foliage');
       for (const s of compiled.def.spawns) {
+        const { x, y, z } = s.pos;
+        const cell = Math.floor(z / compiled.def.cell) * compiled.cols + Math.floor(x / compiled.def.cell);
+        expect(compiled.walkable[cell], `${mapId} ${s.id}`).toBe(1);
+        expect(groundHeightAt(compiled, x, z), `${mapId} ${s.id}`).toBeCloseTo(y);
         for (const p of big) {
           const at = p.at ?? p.box.min;
           expect(Math.hypot(at.x - s.pos.x, at.z - s.pos.z), `${mapId} ${p.piece} у спавна ${s.id}`).toBeGreaterThan(

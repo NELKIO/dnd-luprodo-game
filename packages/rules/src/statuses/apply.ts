@@ -135,6 +135,7 @@ export function applyStatus(
   });
 
   const announce = (inst: StatusInstance) => {
+    if (inst.statusId === 'lethargic' && draft.combat?.turn.actorId === target) draft.combat.turn.movementLeft = 0;
     emit(draft, out, { t: 'statusApplied', target, statusId: inst.statusId, instanceId: inst.id });
     runStatusTriggers(draft, target, inst, def, 'statusApplied', content, out);
     breakConcentrationIfIncapacitated(draft, c, content, out);
@@ -149,6 +150,7 @@ export function applyStatus(
   const refresh = (inst: StatusInstance): string => {
     if (duration !== 'instant') inst.duration = duration;
     inst.sourceId = sourceId;
+    if (opts.params) inst.params = { ...opts.params };
     const holder = inst.concentrationOf;
     if (holder !== opts.concentrationOf) {
       if (opts.concentrationOf === undefined) delete inst.concentrationOf;

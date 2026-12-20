@@ -307,6 +307,24 @@ const story = (dialogue: string, node: string) => `story.${dialogue}.${node}`;
 
 const dialogues: DialogueDef[] = [
   {
+    id: 'proctor_complete',
+    ...ORIGINAL,
+    requiresPartyItem: 'trialSeal',
+    start: 'seal',
+    nodes: {
+      seal: { kind: 'line', speaker: 'horven', text: story('proctor_complete', 'seal'), next: 'bell' },
+      bell: { kind: 'line', speaker: 'horven', text: story('proctor_complete', 'bell'), next: 'end' },
+      end: {
+        kind: 'end',
+        effects: [
+          { e: 'setFlag', flag: 'trialPassed', value: true },
+          { e: 'xp', amount: 50 },
+          { e: 'endScene', outcome: 'victory' },
+        ],
+      },
+    },
+  },
+  {
     id: 'proctor_intro',
     ...ORIGINAL,
     start: 'greet',
@@ -473,7 +491,7 @@ export const campaignStage0: ContentPack = {
           },
           light: { spawnIds: ['corvin', 'wolf', 'lissa'] },
         },
-        dialogues: ['proctor_intro', 'deserter_leader'],
+        dialogues: ['proctor_complete', 'proctor_intro', 'deserter_leader'],
         startDialogue: 'proctor_intro',
         zoneTriggers: [{ zone: 'leaderConfrontation', dialogue: 'deserter_leader', once: true }],
       },

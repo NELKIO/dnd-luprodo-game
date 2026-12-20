@@ -19,6 +19,7 @@ export function InitiativeBar(_: SlotProps) {
   const data = useSessionValue((vm, s) => ({
     init: vm.initiative(),
     inspected: s.input.snapshot().inspected,
+    targeting: s.input.mode.kind === 'targeting',
   }));
   if (!data.init.inCombat) return null;
   return (
@@ -28,14 +29,20 @@ export function InitiativeBar(_: SlotProps) {
       </div>
       <ol className="lp-initiative__list">
         {data.init.entries.map((e, i) => (
-          <InitEntry key={e.entityId} e={e} index={i} inspected={!!e.inspected || data.inspected === e.entityId} />
+          <InitEntry
+            key={e.entityId}
+            e={e}
+            index={i}
+            inspected={!!e.inspected || data.inspected === e.entityId}
+            targeting={data.targeting}
+          />
         ))}
       </ol>
     </div>
   );
 }
 
-function InitEntry(props: { e: InitiativeEntryVM; index: number; inspected: boolean }) {
+function InitEntry(props: { e: InitiativeEntryVM; index: number; inspected: boolean; targeting: boolean }) {
   const { session } = useUi();
   const t = useT();
   const e = props.e;
@@ -49,12 +56,17 @@ function InitEntry(props: { e: InitiativeEntryVM; index: number; inspected: bool
     e.life !== 'alive' ? `is-${e.life}` : '',
     e.linkedWithPrev ? 'is-linked' : '',
     props.inspected ? 'is-inspected' : '',
+    props.targeting && e.life !== 'dead' ? 'is-targetable' : '',
     e.hovered ? 'is-hovered' : '',
   ]
     .filter(Boolean)
     .join(' ');
   const name = t(e.name);
   const hpPct = e.hp && e.hp.max > 0 ? Math.max(0, Math.min(100, (e.hp.shown / e.hp.max) * 100)) : 0;
+  const pickOf = () => {
+    const pos = session.live.get(e.entityId)?.pos ?? session.getState().entities[e.entityId]?.pos;
+    return { entity: e.entityId, ...(pos ? { point: pos } : {}) };
+  };
 
   return (
     <li
@@ -66,15 +78,29 @@ function InitEntry(props: { e: InitiativeEntryVM; index: number; inspected: bool
       <button
         type="button"
         className="lp-init__frame lp-portrait-frame"
+        data-lp-portrait-target="1"
         aria-label={name}
         aria-current={e.current ? 'true' : undefined}
         aria-pressed={props.inspected || undefined}
         title={t('ui.hud.focusTarget', { who: name })}
-        onClick={() => {
+        {...tip}
+        onPointerEnter={(ev) => {
+          tip.onPointerEnter?.(ev);
+          if (props.targeting) session.input.pointerMove(pickOf());
+        }}
+        onPointerLeave={() => {
+          tip.onPointerLeave?.();
+          if (props.targeting) session.input.clearHover?.();
+        }}
+        onClick={(ev) => {
+          if (props.targeting) {
+            ev.currentTarget.blur();
+            session.input.pointerDown(pickOf(), 'left');
+            return;
+          }
           session.input.focus?.(e.entityId);
           if (party) session.input.select([e.entityId]);
         }}
-        {...tip}
       >
         <PortraitImg portrait={e.portrait} name={name} />
         {e.life === 'dead' ? (

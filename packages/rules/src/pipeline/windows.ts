@@ -128,7 +128,7 @@ function slotOptions(def: ReactionDef, c: Creature, content: ContentBundle): str
 
 /** Круг заклинания реакции (по одноимённому действию-заклинанию; нет — 1). */
 function minSlotLevel(def: ReactionDef, content: ContentBundle): number {
-  return content.actions[def.id]?.spell?.level || 1;
+  return def.minSlotLevel ?? content.actions[def.id]?.spell?.level ?? 1;
 }
 
 function eligible(
@@ -294,7 +294,11 @@ function windowPass(
     const c0 = draft.entities[id];
     if (!c0) continue;
     for (const rid of reactionsOf(draft, c0, content)) {
-      const def = content.reactions[rid];
+      const missile = window === 'afterRoll' && ctx.action === 'magicMissile' && !ctx.roll;
+      if (missile && rid !== 'shield') continue;
+      const reaction = content.reactions[rid];
+      const def: ReactionDef | undefined =
+        missile && reaction ? { ...reaction, if: { p: 'relation', a: 'self', b: 'target', is: 'self' } } : reaction;
       const c = draft.entities[id];
       const key = `${id}|${rid}`;
       if (!def || def.window !== window || !c || !phase(def) || offered.has(key)) continue;
@@ -306,7 +310,8 @@ function windowPass(
       const options = slotOptions(def, c, content);
       if (options && options.length === 0) continue;
       let option = options?.[0];
-      if (def.usefulness === 'changesOutcome' && !useful(draft, session, def, c, roles, ctx, option)) continue;
+      if (!missile && def.usefulness === 'changesOutcome' && !useful(draft, session, def, c, roles, ctx, option))
+        continue;
       offered.add(key);
       if (policy === 'ask' && c.controller !== 'ai') {
         const d = ask(

@@ -15,11 +15,20 @@ export const features: FeatureDef[] = [
       actions: ['layOnHands'],
       resources: [{ res: 'layOnHands', max: { mul: [{ level: { class: 'paladin' } }, 5] } }],
     },
+  }),
+  A.feature('paladinsSmite', {
+    origin: 'class',
+    grants: { actions: ['divineSmite'] },
     triggers: [
       {
         on: 'attackHit',
         as: 'actor',
-        if: { p: 'attack', kind: 'melee', via: 'weapon' },
+        if: {
+          any: [
+            { p: 'attack', kind: 'melee', via: 'weapon' },
+            { p: 'attack', via: 'unarmed' },
+          ],
+        },
         do: [
           {
             e: 'applyStatus',
@@ -31,7 +40,6 @@ export const features: FeatureDef[] = [
       },
     ],
   }),
-  A.feature('paladinsSmite', { origin: 'class', grants: { actions: ['divineSmite'] } }),
   A.feature('sacredWeapon', {
     origin: 'subclass',
     grants: { actions: ['sacredWeapon'], resources: [{ res: 'channelDivinity', max: 2 }] },
@@ -228,6 +236,7 @@ export const features: FeatureDef[] = [
 export const reactions: ReactionDef[] = [
   A.reaction('counterspell', {
     icon: 'counterspell',
+    minSlotLevel: 3,
     window: 'beforeAction',
     scope: { observerWithin: { ft: 60 }, canSee: true },
     if: {
@@ -238,7 +247,7 @@ export const reactions: ReactionDef[] = [
     },
     cost: [
       { res: 'reaction', amount: 1 },
-      { res: 'spellSlot', amount: 1, level: 3 },
+      { res: 'spellSlot', amount: 1, level: 'chosenSlot' },
     ],
     prompt: 'ask',
     do: [
@@ -313,7 +322,13 @@ export const reactions: ReactionDef[] = [
   A.reaction('hellishRebuke', {
     window: 'afterDamage',
     scope: 'self',
-    if: { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+    if: {
+      all: [
+        { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+        { p: 'canSee', who: 'self', target: 'attacker' },
+        { p: 'distance', a: 'self', b: 'attacker', cmp: '<=', d: { ft: 60 } },
+      ],
+    },
     cost: [
       { res: 'reaction', amount: 1 },
       { res: 'hellishRebuke', amount: 1 },

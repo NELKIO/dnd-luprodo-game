@@ -407,6 +407,7 @@ export type PipelineWindow =
 export type ReactionPolicy = 'ask' | 'auto' | 'off';
 
 export interface ReactionDef extends Provenance {
+  minSlotLevel?: number;
   id: ReactionId;
   name: LocKey;
   description?: LocKey;
@@ -640,6 +641,7 @@ export interface CreatureTemplate extends Provenance {
 export type HazardReaction = 'ignite' | 'douse' | 'freeze' | 'melt' | 'electrify' | 'clear';
 
 export interface HazardDef extends Provenance {
+  blocksSight?: boolean;
   id: HazardId;
   name: LocKey;
   description: LocKey;
@@ -724,6 +726,8 @@ export type DialogueNode =
 
 export interface DialogueDef extends Provenance {
   id: string;
+  /** При разговоре выбирается первый диалог, для которого у отряда есть нужный предмет. */
+  requiresPartyItem?: ItemDefId;
   start: string;
   /** Узлы по id. */
   nodes: Record<string, DialogueNode>;

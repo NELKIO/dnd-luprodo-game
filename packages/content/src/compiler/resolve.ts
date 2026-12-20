@@ -506,6 +506,7 @@ export function collect(section: Section, rec: unknown): Collected {
       break;
     case 'dialogues': {
       const x = rec as DialogueDef;
+      if (x.requiresPartyItem) c.ref('items', x.requiresPartyItem, 'requiresPartyItem');
       for (const [id, n] of Object.entries(x.nodes)) {
         const f = `nodes.${id}`;
         if (n.kind === 'line') c.loc(n.text, `${f}.text`);

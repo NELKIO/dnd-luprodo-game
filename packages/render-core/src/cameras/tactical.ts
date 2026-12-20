@@ -16,7 +16,7 @@ export interface TacticalRigOptions {
   fov?: number;
   bounds?: CameraBounds | null;
   heightAt?: (x: number, z: number) => number;
-  /** Рельеф с верхом стен для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
+  /** Проходимый пол для пружины стрелы (`mapHeightSamplers(map).terrainAt`). */
   terrainAt?: (x: number, z: number) => number;
 }
 
@@ -32,7 +32,7 @@ export function createTacticalRig(ctx: ViewHost, opts: TacticalRigOptions = {}):
     polarFor: () => polar,
     yaw: 0,
     rotateSpeedDeg: 110,
-    panSpeed: 1.2,
+    panSpeed: 2,
     damping: 10,
     bounds: opts.bounds ?? null,
     ...(opts.heightAt ? { heightAt: opts.heightAt } : {}),

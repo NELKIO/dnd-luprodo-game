@@ -1,6 +1,8 @@
 {
   "content.original.action.poisonStrike.desc": "Выпад отравленным клинком: урон оружия и дополнительно 2d6 урона [[rule:damage.poison|ядом]].",
   "content.original.action.poisonStrike.name": "Ядовитый удар",
+  "content.original.subclass.bellWarden.name": "Хранитель колокола",
+  "content.original.subclass.bellWarden.desc": "Волшебники этой школы слышат отголоски клятв прежних выпускников. С 5-го уровня они могут призывать духов-стражей Академии.",
   "content.original.feature.warCaster.name": "Боевой заклинатель",
   "content.original.feature.warCaster.desc": "Преимущество на спасброски для поддержания концентрации.",
   "content.original.feature.greatWeaponMaster.name": "Мастер тяжёлого оружия",

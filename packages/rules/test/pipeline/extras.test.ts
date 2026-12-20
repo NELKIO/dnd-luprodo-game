@@ -124,19 +124,62 @@ describe('пауза в глубине: атака по возможности �
 });
 
 describe('окончание статусов по событиям правил', () => {
-  it('Hidden кончается при сотворении заклинания (actionDeclared), но не от Dash', () => {
-    const w = fighter('w', 'duel.wizard', v(0, 0, 0), { actions: ['fireBolt', 'dash'] });
-    const b = fighter('b', 'duel.brute', v(0, 0, 6));
-    const state = duelState([w, b], content);
-    applyStatus(state, 'w', 'hidden', { sourceId: 'w' }, content, []);
-    act(state, content, { actor: 'w', action: 'dash' });
+  it('Hidden: Dash не снимает; атака-заклинание держит преимущество до attackRolled; не-атакующее снимает на actionDeclared', () => {
+    const hiddenContent = {
+      ...content,
+      statuses: {
+        ...content.statuses,
+        invisible: {
+          id: 'invisible',
+          name: 'test.status.invisible.name',
+          description: 'test.status.invisible.desc',
+          source: 'test',
+          license: 'project' as const,
+          groups: ['condition' as const],
+          modifiers: [
+            {
+              m: 'rollMode' as const,
+              on: { roll: 'attack' as const, side: 'against' as const },
+              mode: 'disadvantage' as const,
+            },
+            {
+              m: 'rollMode' as const,
+              on: { roll: 'attack' as const, side: 'by' as const },
+              mode: 'advantage' as const,
+            },
+          ],
+        },
+        ...(content.statuses.hidden ? { hidden: { ...content.statuses.hidden, implies: ['invisible' as const] } } : {}),
+      },
+    };
+    const w = fighter('w', 'duel.wizard', v(0, 0, 0), { actions: ['fireBolt', 'burningHands', 'dash'] });
+    slots(w, [1]);
+    const b = fighter('b', 'duel.brute', v(0, 0, 3));
+    const state = duelState([w, b], hiddenContent);
+    applyStatus(state, 'w', 'hidden', { sourceId: 'w' }, hiddenContent, []);
+
+    act(state, hiddenContent, { actor: 'w', action: 'dash' });
     expect(state.entities.w?.statuses.map((s) => s.statusId)).toEqual(['hidden', 'dashing']);
+
     const turn = state.combat?.turn;
     if (turn) turn.actionUsed = 0;
-    const events = act(state, content, { actor: 'w', action: 'fireBolt', targets: { entities: ['b'] } });
-    const removed = events.findIndex((e) => e.t === 'statusRemoved' && e.statusId === 'hidden');
-    expect(removed).toBeGreaterThan(-1);
-    expect(removed).toBeLessThan(events.findIndex((e) => e.t === 'roll'));
+    const attackEvents = act(state, hiddenContent, { actor: 'w', action: 'fireBolt', targets: { entities: ['b'] } });
+    const attackRollIndex = attackEvents.findIndex((e) => e.t === 'roll');
+    const attackRemoved = attackEvents.findIndex((e) => e.t === 'statusRemoved' && e.statusId === 'hidden');
+    expect(eventsOf(attackEvents, 'roll')[0]?.roll).toMatchObject({ mode: 'advantage' });
+    expect(attackRollIndex).toBeGreaterThan(-1);
+    expect(attackRemoved).toBeGreaterThan(attackRollIndex);
+
+    applyStatus(state, 'w', 'hidden', { sourceId: 'w' }, hiddenContent, []);
+    if (turn) turn.actionUsed = 0;
+    const saveEvents = act(state, hiddenContent, {
+      actor: 'w',
+      action: 'burningHands',
+      targets: { direction: v(0, 0, 1) },
+    });
+    const saveRemoved = saveEvents.findIndex((e) => e.t === 'statusRemoved' && e.statusId === 'hidden');
+    expect(saveRemoved).toBeGreaterThan(-1);
+    expect(saveRemoved).toBeLessThan(saveEvents.findIndex((e) => e.t === 'roll'));
   });
 
   it('Help (assisted): проверка с преимуществом, статус кончается на ней (checkRolled)', () => {

@@ -181,7 +181,7 @@ describe('камера не уходит в рельеф (terrainAt)', () => {
     expect(seen?.z).toBeCloseTo(goal.z, 1);
   });
 
-  it('камера не оказывается внутри колонны; без terrainAt пик из колонны всё равно находит землю', () => {
+  it('колонну скрывает вырез: ни стрела, ни страховка под камерой не меняют наклон', () => {
     const host = stubHost();
     const goal = { x: 5.5, y: 0, z: 0.6 };
     const opts = { ...base, initialDist: 3.2, yaw: Math.PI };
@@ -189,15 +189,18 @@ describe('камера не уходит в рельеф (terrainAt)', () => {
     free.activate();
     free.focus(goal, { instant: true });
     const fp = free.camera.position;
-    expect(fp.y).toBeLessThan(terrainAt(fp.x, fp.z)); // сценарий: без опции камера в колонне (5–6 × 3–4, 4 м)
+    expect(fp.y).toBeLessThan(4); // камера в колонне (5–6 × 3–4, 4 м)
+    expect(mapHeightSamplers(MINI).heightAt(fp.x, fp.z)).toBeNaN();
+    expect(terrainAt(fp.x, fp.z)).toBe(0);
     expect(center(host)?.z).toBeCloseTo(goal.z, 1);
 
     const rig = createOrbitRig(host, { ...opts, terrainAt });
     rig.activate();
     rig.focus(goal, { instant: true });
-    const p = rig.camera.position;
-    expect(p.y).toBeGreaterThan(terrainAt(p.x, p.z));
+    expect(rig.camera.position).toEqual(fp);
     expect(center(host)?.z).toBeCloseTo(goal.z, 1);
+    rig.focus({ ...goal, y: -10 }, { instant: true });
+    expect(rig.camera.position.y).toBeGreaterThan(0);
   });
 
   it('свободная стрела не меняется; после препятствия угол плавно возвращается', () => {

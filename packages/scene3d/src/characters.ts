@@ -57,6 +57,13 @@ interface Entry {
   view: CharacterView;
 }
 
+function restingPose(c: Creature) {
+  if (c.life.state === 'dead') return 'dead';
+  if (c.life.state === 'downed' || c.life.state === 'stable' || c.statuses.some((s) => s.statusId === 'prone'))
+    return 'downed';
+  return 'idle';
+}
+
 export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   const { session } = deps;
   const byId = new Map<EntityId, Entry>();
@@ -86,8 +93,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     if (!view) return;
     view.root.position.set(c.pos.x, c.pos.y, c.pos.z);
     view.root.rotation.y = c.facing;
-    if (c.life.state === 'dead') view.animator.setBase('dead', { instant: true });
-    else if (c.life.state === 'downed' || c.life.state === 'stable') view.animator.setBase('downed', { instant: true });
+    view.animator.setBase(restingPose(c), { instant: true });
     for (const s of c.statuses) deps.auras.add(`${c.id}:${s.id}`, s.statusId, view.root, view.height);
     if (c.concentration) deps.auras.add(`${c.id}:conc`, 'concentration', view.root, view.height);
     if (!initial && spawnPending(c.id)) {
@@ -187,12 +193,17 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
           let d = goal - v.root.rotation.y;
           d = Math.atan2(Math.sin(d), Math.cos(d));
           v.root.rotation.y += d * Math.min(1, dt * 12);
-          const life = state.entities[id]?.life.state ?? 'alive';
-          if (v.animator.baseState !== 'dead' && v.animator.baseState !== 'downed' && life === 'alive') {
-            if (pose.moving) {
-              v.animator.setBase(pose.kind === 'walk' ? 'walk' : 'run');
-              v.animator.setLocomotionScale(live.speed / 4.2);
-            } else v.animator.setBase('idle');
+        }
+        // Поза восстанавливается и без live-записи (например, после пропуска подачи).
+        const c = state.entities[id];
+        if (c) {
+          const base = restingPose(c);
+          if (base === 'idle') {
+            v.animator.setBase(pose?.moving ? (pose.kind === 'walk' ? 'walk' : 'run') : 'idle');
+            if (pose?.moving) v.animator.setLocomotionScale(live.speed / 4.2);
+          } else if (c.life.state === 'alive' || (!deps.presenting() && !v.animator.busy)) {
+            // Смерть и потеря сознания имеют свои разовые клипы в очереди подачи.
+            v.animator.setBase(base);
           }
         }
         v.animator.update(dt);
@@ -212,10 +223,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         if (!c) continue;
         if (spawnHidden.has(id) && !spawnPending(id)) set.setVisible(id, true);
         v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
-        if (c.life.state === 'dead') v.animator.setBase('dead', { instant: true });
-        else if (c.life.state === 'downed' || c.life.state === 'stable')
-          v.animator.setBase('downed', { instant: true });
-        else v.animator.setBase('idle', { instant: true });
+        v.animator.setBase(restingPose(c), { instant: true });
       }
     },
     dispose() {

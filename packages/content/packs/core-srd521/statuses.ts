@@ -122,6 +122,7 @@ export const conditions: StatusDef[] = [
     icon: 'prone',
     groups: COND,
     modifiers: [
+      { m: 'grant', actions: ['standUp'] },
       ownAttacks('disadvantage'),
       { ...attacksAgainst('advantage'), when: { p: 'distance', a: 'attacker', b: 'self', cmp: '<=', d: { ft: 5 } } },
       { ...attacksAgainst('disadvantage'), when: { p: 'distance', a: 'attacker', b: 'self', cmp: '>', d: { ft: 5 } } },
@@ -131,6 +132,7 @@ export const conditions: StatusDef[] = [
     icon: 'restrained',
     groups: COND,
     modifiers: [
+      { m: 'grant', actions: ['escapeRestraint'] },
       speedZero,
       attacksAgainst('advantage'),
       ownAttacks('disadvantage'),
@@ -153,8 +155,31 @@ export const conditions: StatusDef[] = [
 
 export const statuses: StatusDef[] = [
   ...conditions,
+  A.status('lethargic', {
+    icon: 'haste',
+    modifiers: [
+      speedZero,
+      { m: 'block', what: 'actions' },
+      { m: 'block', what: 'bonusActions' },
+      { m: 'block', what: 'reactions' },
+    ],
+    endsOn: [{ event: 'combatEnd' }],
+  }),
   A.status('haste', {
     icon: 'haste',
+    triggers: [
+      {
+        on: 'statusRemoved',
+        do: [
+          {
+            e: 'applyStatus',
+            to: 'self',
+            status: 'lethargic',
+            duration: { until: 'endOfTurn', whose: 'self', which: 'next' },
+          },
+        ],
+      },
+    ],
     modifiers: [
       { m: 'ac', add: 2 },
       { m: 'speed', multiply: 2 },
@@ -167,7 +192,6 @@ export const statuses: StatusDef[] = [
   A.status('smiteOpening', { icon: 'divine-smite', stacking: { policy: 'stackInstances' } }),
   A.status('searing', {
     icon: 'searing-smite',
-    triggers: [{ on: 'turnStart', do: [{ e: 'damage', to: 'self', amount: { dice: '1d6' }, type: 'fire' }] }],
     endsOn: [{ saveAt: 'endOfTurn', ability: 'con', dc: { spellSave: 'source' } }],
   }),
   A.status('sacredWeapon', {
@@ -212,6 +236,7 @@ export const statuses: StatusDef[] = [
   A.status('steadyAim', {
     icon: 'steady-aim',
     modifiers: [ownAttacks('advantage'), speedZero],
+    endsOn: [{ event: 'attackRolled', as: 'actor' }],
   }),
   // Мастерство оружия.
   A.status('sapped', {

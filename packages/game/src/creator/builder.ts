@@ -453,30 +453,16 @@ export function createDefaultDraft(
   };
 }
 
+/** Stable archetype IDs are also used by saved lobby drafts and localization. */
 export const PRESET_BATTLE_ARCHETYPES = [
   {
-    id: 'dawnKnight',
-    name: 'Dawn Knight',
-    classId: 'paladin',
-    level: 5,
-    mainHand: 'greatsword',
-    hairStyle: 'short',
-    bodyType: 'sturdy',
-    portraitId: 'corvin-gast',
-  },
-  {
-    id: 'wildHunter',
-    name: 'Wild Hunter',
-    classId: 'ranger',
-    level: 5,
-    mainHand: 'shortsword',
-    hairStyle: 'hood',
-    bodyType: 'athletic',
-    portraitId: 'lissa-magpie',
-  },
-  {
     id: 'vanguard',
-    name: 'Vanguard',
+    name: 'Эйрен Лупродо',
+    speciesId: 'human',
+    subclassId: 'battleMaster',
+    hairColor: '#ffe297',
+    outfitPrimary: '#304880',
+    accentColor: '#ebc775',
     classId: 'fighter',
     level: 3,
     mainHand: 'longsword',
@@ -486,27 +472,42 @@ export const PRESET_BATTLE_ARCHETYPES = [
   },
   {
     id: 'shadowblade',
-    name: 'Shadowblade',
+    name: 'Рия Алая',
+    speciesId: 'tiefling',
+    subclassId: 'assassin',
+    hairColor: '#de272c',
+    outfitPrimary: '#242233',
+    accentColor: '#992e46',
     classId: 'rogue',
     level: 3,
     mainHand: 'shortsword',
-    hairStyle: 'hood',
+    hairStyle: 'ponytail',
     bodyType: 'slim',
     portraitId: 'ilvera-tess',
   },
   {
     id: 'sunCleric',
-    name: 'Sun Cleric',
+    name: 'Леон Крей',
+    speciesId: 'human',
+    subclassId: 'lifeDomain',
+    hairColor: '#2257bd',
+    outfitPrimary: '#b3becd',
+    accentColor: '#304880',
     classId: 'cleric',
     level: 3,
     mainHand: 'mace',
-    hairStyle: 'braid',
+    hairStyle: 'short',
     bodyType: 'athletic',
     portraitId: 'tamir-vale',
   },
   {
     id: 'arcaneEvoker',
-    name: 'Arcane Evoker',
+    name: 'Селена Вейс',
+    speciesId: 'gnome',
+    subclassId: 'evoker',
+    hairColor: '#f3f5ff',
+    outfitPrimary: '#589acf',
+    accentColor: '#fcf0d7',
     classId: 'wizard',
     level: 3,
     mainHand: 'quarterstaff',
@@ -516,23 +517,67 @@ export const PRESET_BATTLE_ARCHETYPES = [
   },
   {
     id: 'duelist',
-    name: 'Duelist',
-    classId: 'fighter',
+    name: 'Широн Вейл',
+    speciesId: 'human',
+    classId: 'wizard',
+    subclassId: 'evoker',
     level: 5,
-    mainHand: 'rapier',
-    hairStyle: 'ponytail',
+    mainHand: 'quarterstaff',
+    spells: ['fireball', 'lightningBolt', 'haste'],
+    hairStyle: 'spiky',
+    hairColor: '#ee9435',
+    outfitPrimary: '#242233',
+    accentColor: '#d88643',
+    bodyType: 'slim',
+    portraitId: 'siren-infinite',
+  },
+  {
+    id: 'dawnKnight',
+    name: 'Амелия Кармис',
+    speciesId: 'human',
+    classId: 'paladin',
+    subclassId: 'oathOfDevotion',
+    level: 5,
+    mainHand: 'greatsword',
+    featId: 'greatWeaponMaster',
+    hairStyle: 'long',
+    hairColor: '#c81850',
+    outfitPrimary: '#992e46',
+    accentColor: '#ebc775',
     bodyType: 'athletic',
-    portraitId: 'horven-dol',
+    portraitId: 'amy-crimson',
+  },
+  {
+    id: 'wildHunter',
+    name: 'Юджин Лион',
+    speciesId: 'human',
+    classId: 'ranger',
+    subclassId: 'hunter',
+    level: 5,
+    mainHand: 'spear',
+    featId: 'sharpshooter',
+    hairStyle: 'spiky',
+    hairColor: '#a6b0bd',
+    outfitPrimary: '#467454',
+    accentColor: '#b3becd',
+    bodyType: 'athletic',
+    portraitId: 'eugene-reincarnated',
   },
   {
     id: 'scoutMarksman',
-    name: 'Scout Marksman',
-    classId: 'rogue',
+    name: 'Сиенна Аркана',
+    speciesId: 'elf',
+    classId: 'wizard',
+    subclassId: 'bellWarden',
     level: 5,
-    mainHand: 'dagger',
-    hairStyle: 'spiky',
-    bodyType: 'athletic',
-    portraitId: 'ilvera-tess',
+    mainHand: 'quarterstaff',
+    spells: ['spiritGuardians', 'counterspell', 'fireball'],
+    hairStyle: 'braid',
+    hairColor: '#c7b5ee',
+    outfitPrimary: '#7b4ca9',
+    accentColor: '#aa9dcf',
+    bodyType: 'slim',
+    portraitId: 'sienna-archmage',
   },
 ] as const;
 
@@ -541,26 +586,39 @@ export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBund
   const preset = PRESET_BATTLE_ARCHETYPES.find((p) => p.id === id);
   if (!preset) throw new Error('creator.unknownArchetype');
   const d = createDefaultDraft(preset.classId, content, preset);
-  if (id === 'dawnKnight') {
-    delete d.equipment.offHand;
-    d.featId = 'greatWeaponMaster';
+  const cls = content.classes[d.classId];
+  if (!cls) throw new Error('creator.unknownClass');
+  if (content.species[preset.speciesId]) d.speciesId = preset.speciesId;
+  if (content.subclasses[preset.subclassId]) d.subclassId = preset.subclassId;
+  const opts = levelOptions(content, cls, d.level, d.subclassId);
+  if ('featId' in preset && opts.feats.includes(preset.featId)) d.featId = preset.featId;
+  if ('spells' in preset) {
+    d.spells = unique([...preset.spells, ...d.spells])
+      .filter((spell) => opts.spells.includes(spell))
+      .slice(0, opts.spellLimit);
   }
-  if (id === 'wildHunter') d.featId = 'sharpshooter';
-  const weapon = content.items[preset.mainHand]?.weapon;
-  if (weapon && d.equipment.mainHand !== preset.mainHand) {
-    const old = content.items[d.equipment.mainHand ?? '']?.weapon?.kind;
-    const updated = {
-      ...d,
-      equipment: { ...d.equipment, mainHand: preset.mainHand },
-      weaponMasteries: unique(d.weaponMasteries.map((k) => (k === old ? weapon.kind : k))),
-    };
-    if (validateCharacterDraft(updated, content).ok) Object.assign(d, updated);
+  if (equipmentAllowed('mainHand', preset.mainHand, content, opts)) {
+    d.equipment.mainHand = preset.mainHand;
+    const weapon = content.items[preset.mainHand]?.weapon;
+    if (
+      weapon?.properties.includes('twoHanded') ||
+      (!weapon?.properties.includes('light') && content.items[d.equipment.offHand ?? '']?.weapon)
+    )
+      delete d.equipment.offHand;
+    const equipped = Object.values(d.equipment).flatMap((item) => content.items[item]?.weapon?.kind ?? []);
+    d.weaponMasteries = unique([...equipped, ...d.weaponMasteries])
+      .filter((k) => opts.masteries.includes(k))
+      .slice(0, opts.masteryLimit);
   }
   d.appearance = sanitizeAppearance({
     ...d.appearance,
     portraitId: preset.portraitId,
     speciesId: d.speciesId,
     outfitStyle: inferOutfitStyle({ bodyItemId: d.equipment.body, classId: d.classId, content }),
+    hairColor: preset.hairColor,
+    outfitPrimary: preset.outfitPrimary,
+    accentColor: preset.accentColor,
+    cloakColor: preset.outfitPrimary,
     hairStyle: preset.hairStyle,
     bodyType: preset.bodyType,
   });

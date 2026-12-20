@@ -395,6 +395,32 @@ describe('GameUI: окна и сцены', () => {
     const html = render({ session: aoe, layout: 'bg3' });
     expect(html).toContain('lp-targeting');
     expect(html).not.toContain('data-hover-mode="combat"');
+    expect(html).toContain('lp-targeting__circle');
+  });
+
+  it('2-уровневый хотбар (Primary + Utility), компактный TopBar без Атмосферы/Журнала и self-action Confirm', () => {
+    const combat = createMockSession('combat');
+    const html = render({
+      session: combat,
+      layout: 'bg3',
+      hub: { onNextSkin: () => {} },
+    });
+    expect(html).toContain('lp-hotbar__primary');
+    expect(html).toContain('lp-hotbar__utility');
+    expect(html).toContain('lp-topbar__row');
+    expect(html).not.toContain('Атмосфера');
+    expect(html).not.toContain('title="Журнал"');
+    expect((html.match(/class="lp-topbtn /g) ?? []).length).toBe(3);
+    expect(html).toContain('Персонаж');
+    expect(html).toContain('Инвентарь');
+    expect(html).toContain('Меню');
+
+    // Вооружение self-действия (Рывок) показывает TargetingChip с кнопкой «Применить».
+    combat.input.beginAction({ action: 'dash' });
+    const dashHtml = render({ session: combat, layout: 'bg3' });
+    expect(dashHtml).toContain('lp-targeting');
+    expect(dashHtml).toContain('lp-targeting__confirm');
+    expect(dashHtml).toContain('Применить');
   });
 
   it('исследование скрывает боевой бюджет движения и показывает спокойное кольцо с ∞', () => {

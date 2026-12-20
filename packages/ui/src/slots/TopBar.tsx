@@ -1,11 +1,12 @@
 /**
- * Верхняя панель: режим сцены и раунд, чей ход, компактная карточка осматриваемой цели (если она вне полосы
- * инициативы), кнопки окон (C, I, журнал), смена стиля (F9) и меню (Esc).
+ * Верхняя панель: компактная однострочная панель — режим сцены/хода + 3 кнопки окон (C, I, Esc),
+ * и компактная карточка осматриваемой цели со статусами (если она вне полосы инициативы).
  */
 import type { PortraitVM } from '@luprodo/game';
 import { PortraitImg } from '../components/Art';
 import { HpBar } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
+import { StatusRow } from '../components/Status';
 import { useActor, useSessionValue, useUi, useWindows } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
@@ -32,7 +33,9 @@ function InspectedTargetCard(props: { p: PortraitVM }) {
   const t = useT();
   const p = props.p;
   const tip = useTip({ kind: 'entity', id: p.id });
+  const concTip = useTip(p.concentration?.tooltip);
   const name = t(p.name);
+  const hasMarks = Boolean(p.concentration || p.statuses.length > 0);
   return (
     <div className={`lp-inspected lp-frame is-${p.faction}`} data-inspected-card={p.id}>
       <button
@@ -54,6 +57,20 @@ function InspectedTargetCard(props: { p: PortraitVM }) {
             </span>
           </span>
           <HpBar current={p.hp.current} max={p.hp.max} temp={p.hp.temp} shown={p.hp.shown} bloodied={p.bloodied} />
+          {hasMarks ? (
+            <span className="lp-inspected__marks">
+              {p.concentration ? (
+                <span
+                  className="lp-conc"
+                  {...concTip}
+                  title={t('ui.hud.concentration', { action: p.concentration.name })}
+                >
+                  <Glyph name="concentration" />
+                </span>
+              ) : null}
+              <StatusRow chips={p.statuses} max={5} />
+            </span>
+          ) : null}
         </span>
       </button>
       <button
@@ -70,7 +87,7 @@ function InspectedTargetCard(props: { p: PortraitVM }) {
 }
 
 export function TopBar(_: SlotProps) {
-  const { setWindows, hub } = useUi();
+  const { setWindows } = useUi();
   const windows = useWindows();
   const t = useT();
   const actor = useActor();
@@ -88,41 +105,50 @@ export function TopBar(_: SlotProps) {
   });
   return (
     <div className="lp-topbar">
-      <div className="lp-topbar__mode">
-        <span className={`lp-topbar__badge is-${head.mode}`}>{t(`ui.hud.mode.${head.mode}`)}</span>
-        {head.round !== null ? <span className="lp-topbar__round">{t('ui.hud.round', { n: head.round })}</span> : null}
-        {head.cur ? <span className="lp-topbar__turn">{t('ui.hud.turnOf', { who: head.cur })}</span> : null}
-      </div>
-      <div className="lp-topbar__btns">
-        <TopBtn
-          glyph="book"
-          label={t('ui.hud.sheet')}
-          hotkey="C"
-          active={!!windows.sheet}
-          onClick={() => actor && setWindows((w) => ({ ...w, sheet: w.sheet ? undefined : actor }))}
-        />
-        <TopBtn
-          glyph="bag"
-          label={t('ui.hud.inventory')}
-          hotkey="I"
-          active={!!windows.inventory}
-          onClick={() => actor && setWindows((w) => ({ ...w, inventory: w.inventory ? undefined : { owner: actor } }))}
-        />
-        <TopBtn
-          glyph="scroll"
-          label={t('ui.hud.log')}
-          active={!!windows.logExpanded}
-          onClick={() => setWindows((w) => ({ ...w, logExpanded: !w.logExpanded }))}
-        />
-        {hub.onNextSkin ? (
-          <TopBtn glyph="palette" label={t('ui.hud.style')} hotkey="F9" onClick={() => hub.onNextSkin?.()} />
-        ) : null}
-        <TopBtn
-          glyph="menu"
-          label={t('ui.hud.menu')}
-          hotkey="Esc"
-          onClick={() => setWindows((w) => ({ ...w, pause: true }))}
-        />
+      <div className="lp-topbar__row">
+        <div className={`lp-topbar__mode is-${head.mode}`}>
+          <span className={`lp-topbar__badge is-${head.mode}`}>{t(`ui.hud.mode.${head.mode}`)}</span>
+          {head.round !== null ? (
+            <>
+              <span className="lp-topbar__sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="lp-topbar__round">{t('ui.hud.round', { n: head.round })}</span>
+            </>
+          ) : null}
+          {head.cur ? (
+            <>
+              <span className="lp-topbar__sep" aria-hidden="true">
+                ·
+              </span>
+              <span className="lp-topbar__turn">{t('ui.hud.turnOf', { who: head.cur })}</span>
+            </>
+          ) : null}
+        </div>
+        <div className="lp-topbar__btns">
+          <TopBtn
+            glyph="book"
+            label={t('ui.hud.sheet')}
+            hotkey="C"
+            active={!!windows.sheet}
+            onClick={() => actor && setWindows((w) => ({ ...w, sheet: w.sheet ? undefined : actor }))}
+          />
+          <TopBtn
+            glyph="bag"
+            label={t('ui.hud.inventory')}
+            hotkey="I"
+            active={!!windows.inventory}
+            onClick={() =>
+              actor && setWindows((w) => ({ ...w, inventory: w.inventory ? undefined : { owner: actor } }))
+            }
+          />
+          <TopBtn
+            glyph="menu"
+            label={t('ui.hud.menu')}
+            hotkey="Esc"
+            onClick={() => setWindows((w) => ({ ...w, pause: true }))}
+          />
+        </div>
       </div>
       {head.inspectedTarget ? <InspectedTargetCard p={head.inspectedTarget} /> : null}
     </div>

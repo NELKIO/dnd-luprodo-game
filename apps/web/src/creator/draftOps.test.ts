@@ -223,11 +223,18 @@ describe('character creator draftOps', () => {
     }
 
     let d = newDraft(content, 'Hero', 'wizard');
-    expect(d.appearance.portraitId).toBe('pim-okar');
+    expect(d.appearance.portraitId).toBe('siren-infinite');
     d = setSpecies(d, 'elf');
-    expect(d.appearance.portraitId).toBe('ilvera-tess');
+    expect(d.appearance.portraitId).toBe('sienna-archmage');
     d = setClass(content, d, 'paladin');
     expect(d.appearance.portraitId).toBe('kairen-irsan');
+    d = setSpecies(d, 'human');
+    expect(d.appearance.portraitId).toBe('amy-crimson');
+
+    expect(archetypeDraft('duelist', content).appearance.portraitId).toBe('siren-infinite');
+    expect(archetypeDraft('dawnKnight', content).appearance.portraitId).toBe('amy-crimson');
+    expect(archetypeDraft('wildHunter', content).appearance.portraitId).toBe('eugene-reincarnated');
+    expect(archetypeDraft('scoutMarksman', content).appearance.portraitId).toBe('sienna-archmage');
 
     const custom = { ...d, appearance: { ...d.appearance, portraitId: 'corvin-gast' } };
     expect(setClass(content, custom, 'ranger', { keepPortrait: true }).appearance.portraitId).toBe('corvin-gast');

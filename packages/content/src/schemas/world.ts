@@ -187,6 +187,7 @@ export const HazardDefSchema: z.ZodType<HazardDef> = z.strictObject({
   name: LocKeySchema,
   description: LocKeySchema,
   layer: z.enum(['ground', 'cloud']),
+  blocksSight: z.boolean().optional(),
   difficultTerrain: z.boolean().optional(),
   onEnter: z.array(EffectSchema).optional(),
   onTurnStart: z.array(EffectSchema).optional(),
@@ -284,6 +285,7 @@ export const DialogueDefSchema: z.ZodType<DialogueDef> = z.strictObject({
   ...provenanceShape,
   id: IdSchema,
   start: IdSchema,
+  requiresPartyItem: IdSchema.optional(),
   nodes: z.record(z.string(), DialogueNodeSchema),
 });
 

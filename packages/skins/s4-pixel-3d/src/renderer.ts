@@ -88,7 +88,9 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     retuneS4Lighting(scene, settings.preset);
     const spring = settings.preset === 'sakura';
     const outdoor = isOutdoorMap(ctx.session.map.def);
-    const showSakura = spring && outdoor;
+    // The trade road has its own groves. The courtyard layout would put a
+    // decorative tree through the western approach and two under the ridges.
+    const showSakura = spring && outdoor && ctx.session.map.def.id !== 'provincialRoad';
     if (showSakura && !trees) {
       const size = ctx.session.map.def.size;
       trees = buildSakuraTrees(size, materials.toonRamp);

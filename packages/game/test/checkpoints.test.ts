@@ -202,8 +202,8 @@ describe('deterministic checkpoints (stage0-trial)', () => {
     } finally {
       s.dispose();
     }
-    const missingRu = [...keys].filter((k) => !(k in content.loc.ru)).sort();
-    const missingEn = [...keys].filter((k) => !(k in content.loc.en)).sort();
+    const missingRu = [...keys].filter((k) => !(k in s.content.loc.ru)).sort();
+    const missingEn = [...keys].filter((k) => !(k in s.content.loc.en)).sort();
     expect(missingRu).toEqual([]);
     expect(missingEn).toEqual([]);
   });
