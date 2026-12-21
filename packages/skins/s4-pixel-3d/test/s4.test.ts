@@ -725,7 +725,7 @@ describe('S4 shaders, postprocess, and materials', () => {
     expect(fog.density).toBeCloseTo(0.006);
     expect(fog.color.getHexString()).toBe(S4_LIGHTS_SAKURA.fog.slice(1));
     expect(sun.color.getHexString()).toBe(S4_LIGHTS_SAKURA.sun.slice(1));
-    expect(sun.intensity).toBe(3.7);
+    expect(sun.intensity).toBe(S4_LIGHTS_SAKURA.sunIntensity);
     expect(fill.intensity).toBe(S4_LIGHTS_SAKURA.fillIntensity);
     expect(hemi.color.getHexString()).toBe(S4_LIGHTS_SAKURA.hemiSky.slice(1));
     expect(hemi.intensity).toBe(S4_LIGHTS_SAKURA.hemiIntensity);
@@ -884,6 +884,93 @@ describe('S4 SkinModule export', () => {
       expect(twilightGolds.has(nearestPaletteColor(hexToRgb(hex), S4_PALETTE_TWILIGHT).hex), `${hex}@twilight`).toBe(
         true,
       );
+    }
+  });
+
+  it('uses muted natural greens, calmer sakura lights, lower fog density, and respects map timeOfDay', () => {
+    expect(S4_PALETTE_SAKURA).toEqual(expect.arrayContaining(['#223f32', '#3e6348', '#638458', '#9eb078']));
+    for (const acid of ['#1f4f38', '#377a4d', '#62ad64', '#a2d47e']) {
+      expect(S4_PALETTE_SAKURA).not.toContain(acid);
+    }
+    expect(S4_LIGHTS_SAKURA.sunIntensity).toBeCloseTo(2.8, 5);
+    expect(S4_LIGHTS_SAKURA.hemiIntensity).toBeCloseTo(1.25, 5);
+    expect(S4_LIGHTS_SAKURA.fillIntensity).toBeCloseTo(0.45, 5);
+    const opts = buildScene3DOptions(resolveS4Settings('high'));
+    expect(opts.fogDensity).toBeLessThanOrEqual(0.002);
+    expect(opts.fogDensity).toBeGreaterThanOrEqual(0.0012);
+
+    // Meadow and foliage grades stay natural (no neon lime blow-out).
+    const patcher = createS4MaterialHook(4, 'sakura');
+    const meadow = new THREE.MeshToonMaterial({ color: '#7c8d5e' });
+    const foliage = new THREE.MeshToonMaterial({ color: '#5c8444' });
+    patcher.hook('meadow', meadow);
+    patcher.hook('foliage', foliage);
+    expect(nearestPaletteColor([meadow.color.r, meadow.color.g, meadow.color.b], S4_PALETTE_SAKURA).hex).not.toBe(
+      '#a2d47e',
+    );
+    expect(nearestPaletteColor([foliage.color.r, foliage.color.g, foliage.color.b], S4_PALETTE_SAKURA).hex).not.toBe(
+      '#a2d47e',
+    );
+    patcher.dispose();
+    meadow.dispose();
+    foliage.dispose();
+
+    // Trial courtyard trees stay clear of the south gate (14.5..17.5, 3.25) so crowns never pierce the starting view.
+    const grove = buildSakuraTrees({ w: 32, d: 32 });
+    const gate = new THREE.Vector3(16, 0, 3.25);
+    for (const tree of grove.children) {
+      expect(tree.position.distanceTo(gate)).toBeGreaterThan(6.5);
+    }
+    grove.dispose();
+
+    // Default preset respects lighting.timeOfDay: dusk caravanAmbush -> twilight, daytime provincialRoad -> sakura.
+    const scene = {
+      root: new THREE.Group(),
+      three: {
+        scene: new THREE.Scene(),
+        renderer: { shadowMap: {} },
+        size: { height: 900, pixelRatio: 0.5 },
+        camera: new THREE.OrthographicCamera(),
+      },
+      overlay: { setStyle: vi.fn() },
+      presentApi: {},
+      init: vi.fn(),
+      dispose: vi.fn(),
+    } as unknown as Scene3D;
+    const factory = vi.spyOn(scene3d, 'createScene3D').mockReturnValue(scene);
+    try {
+      const duskCaravan = createS4Renderer({
+        quality: 'high',
+        session: { map: { def: { id: 'caravanAmbush', size: { w: 44, d: 36 }, lighting: { timeOfDay: 'dusk' } } } },
+      } as never);
+      expect(duskCaravan.preset).toBe('twilight');
+      duskCaravan.dispose();
+
+      const explicitSakuraCaravan = createS4Renderer(
+        {
+          quality: 'high',
+          session: { map: { def: { id: 'caravanAmbush', size: { w: 44, d: 36 }, lighting: { timeOfDay: 'dusk' } } } },
+        } as never,
+        { settings: { preset: 'sakura' } },
+      );
+      expect(explicitSakuraCaravan.preset).toBe('sakura');
+      explicitSakuraCaravan.dispose();
+
+      const dayRoad = createS4Renderer({
+        quality: 'high',
+        session: { map: { def: { id: 'provincialRoad', size: { w: 44, d: 36 }, lighting: { timeOfDay: 'day' } } } },
+      } as never);
+      expect(dayRoad.preset).toBe('sakura');
+      dayRoad.dispose();
+
+      const courtyard = createS4Renderer({
+        quality: 'high',
+        session: { map: { def: { id: 'trialCourtyard', size: { w: 32, d: 32 }, lighting: { timeOfDay: 'dusk' } } } },
+      } as never);
+      expect(courtyard.preset).toBe('sakura');
+      courtyard.dispose();
+    } finally {
+      factory.mockRestore();
     }
   });
 });

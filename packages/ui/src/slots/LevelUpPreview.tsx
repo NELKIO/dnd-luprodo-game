@@ -3,7 +3,7 @@
  * изменившиеся числа в два столбца («Сила 17 → 18 · мод. +3 → +4»). Команды повышения уровня в контракте этапа 0
  * нет, поэтому подтверждение выключено с пояснением.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Btn, SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
@@ -22,6 +22,11 @@ export function LevelUpPreview(_: SlotProps) {
   const [mode, setMode] = useState<'asi' | 'feat'>('asi');
   const [add, setAdd] = useState<Partial<Record<Ability, number>>>({});
   const id = useUiState((x) => x.windows.levelUp);
+  useEffect(() => {
+    void id;
+    setMode('asi');
+    setAdd({});
+  }, [id]);
   const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
   const p = useSessionValue((vm) => (id ? vm.portrait(id) : null));
   if (!id || !s || !p) return null;

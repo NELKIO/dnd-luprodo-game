@@ -1,13 +1,24 @@
 import type { ContentBundle, Reason, ScenarioDef } from './types/content';
 import type { GameEvent } from './types/events';
 import type { CompiledMap } from './types/map';
-import type { GameState } from './types/state';
+import type { GameState, ReactionPrompt } from './types/state';
+
+/** Синхронный выбор реакции для ИИ (`controller === 'ai'`); `undefined` — принять по умолчанию. */
+export type AiReactionDecider = (
+  state: GameState,
+  prompt: ReactionPrompt,
+) => { accept: boolean; option?: string } | undefined;
+
+export interface ApplyOptions {
+  decideAiReaction?: AiReactionDecider;
+}
 
 export interface Draft {
   s: GameState;
   content: ContentBundle;
   map: CompiledMap;
   out: GameEvent[];
+  decideAiReaction?: AiReactionDecider;
 }
 export function scenarioOf({ s, content }: Draft): ScenarioDef | undefined {
   return s.scenarioId

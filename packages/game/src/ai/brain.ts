@@ -2,7 +2,16 @@
  * Тактический ИИ (`chooseAiCommand`, `chooseAiReaction`): чистый, детерминированный и независимый от ID существ.
  * Работает одинаково для врагов и автопилота отряда. Перед возвратом проверяет команду через `applyCommand`.
  */
-import type { Command, CompiledMap, ContentBundle, EntityId, GameState } from '@luprodo/rules';
+import type {
+  Command,
+  CompiledMap,
+  ContentBundle,
+  Effect,
+  EntityId,
+  GameState,
+  ReactionPrompt,
+  ValueExpr,
+} from '@luprodo/rules';
 import {
   activeStatusIds,
   applyCommand,
@@ -11,7 +20,9 @@ import {
   relationOf,
   validateReactionDecision,
 } from '@luprodo/rules';
+import { healEffectOf } from '../client/common';
 import { scoreCandidates } from './score';
+import { hasControlEffect } from './tactics';
 
 export interface AiReactionOptions {
   /** Разрешить принимать решение за персонажа игрока (для автопилота в сценариях и тестах). */
@@ -55,11 +66,191 @@ function reactionAcBonus(reactionId: string, content: ContentBundle): number {
   return bonus;
 }
 
+/** Рекурсивно проверяет, содержит ли список эффектов атаку или урон (включая ветки `save`, `if`, `chance`). */
+function hasOffensiveEffect(effects: readonly Effect[] | undefined): boolean {
+  if (!effects) return false;
+  return effects.some((eff) => {
+    if (eff.e === 'attack' || eff.e === 'damage' || eff.e === 'useAction') return true;
+    if (eff.e === 'save') return hasOffensiveEffect(eff.onFail) || hasOffensiveEffect(eff.onSuccess);
+    if (eff.e === 'if') return hasOffensiveEffect(eff.then) || hasOffensiveEffect(eff.else);
+    if (eff.e === 'chance') return hasOffensiveEffect(eff.then);
+    return false;
+  });
+}
+
 /** Проверяет, наносит ли реакция урон или совершает атаку (Opportunity Attack, Riposte, Hellish Rebuke и т.п.). */
 function reactionIsOffensive(reactionId: string, content: ContentBundle): boolean {
   const def = content.reactions[reactionId];
   if (!def) return false;
-  return def.do.some((eff) => eff.e === 'attack' || eff.e === 'damage' || eff.e === 'useAction');
+  return hasOffensiveEffect(def.do);
+}
+
+/** Определяет знак числовой поправки к броску (`adjustRoll.add`), включая отрицательные `mul` выражения (Cutting Words). */
+function adjustRollSign(expr: ValueExpr): number {
+  if (typeof expr === 'number') return Math.sign(expr);
+  if ('mul' in expr) return adjustRollSign(expr.mul[0]) * Math.sign(expr.mul[1]);
+  if ('half' in expr) return adjustRollSign(expr.half);
+  if ('sum' in expr) {
+    let total = 0;
+    for (const part of expr.sum) total += adjustRollSign(part);
+    return Math.sign(total);
+  }
+  if ('max' in expr || 'min' in expr) {
+    const items = 'max' in expr ? expr.max : expr.min;
+    return items.length > 0 ? adjustRollSign(items[0] as ValueExpr) : 1;
+  }
+  return 1;
+}
+
+/** Чистая оценка решения ИИ по конкретному запросу реакции (без привязки к `state.pendingReaction`). */
+export function evaluateAiReaction(
+  state: GameState,
+  prompt: ReactionPrompt,
+  content: ContentBundle,
+  _map: CompiledMap,
+): { accept: boolean; option?: string } {
+  const reactor = state.entities[prompt.who];
+  if (!reactor) return { accept: false };
+
+  const def = content.reactions[prompt.reaction];
+  if (!def) return { accept: false };
+
+  const option = prompt.options?.[0];
+  const acceptResult = (): { accept: boolean; option?: string } => ({
+    accept: true,
+    ...(option !== undefined ? { option } : {}),
+  });
+  const declineResult = (): { accept: boolean; option?: string } => ({ accept: false });
+
+  const acBonus = reactionAcBonus(prompt.reaction, content);
+  const roll = prompt.trigger.roll;
+  const hpRatio = reactor.hp.current / Math.max(1, reactor.hp.max);
+
+  if (prompt.reaction === 'counterspell') {
+    // НИКОГДА не тратим ячейку 3-го круга на заговоры (уровень 0) и не-боевые мелочи.
+    const actionDef = prompt.trigger.action ? content.actions[prompt.trigger.action] : undefined;
+    const spellLevel = actionDef?.spell?.level ?? 0;
+    const caster = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
+    if (!actionDef || spellLevel < 1) return declineResult();
+    if (caster && relationOf(reactor, caster) !== 'enemy') return declineResult();
+    const worthCountering =
+      spellLevel >= 2 ||
+      actionDef.targeting.type === 'area' ||
+      hasControlEffect(actionDef) ||
+      Boolean(healEffectOf(actionDef)) ||
+      Boolean(actionDef.spell?.concentration) ||
+      actionDef.tags.includes('harmful');
+    return worthCountering ? acceptResult() : declineResult();
+  }
+
+  if (prompt.reaction === 'shield' && !roll && prompt.trigger.action === 'magicMissile') {
+    // Против Magic Missile броска атаки нет — Shield полностью блокирует все дротики.
+    const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
+    const targetsSelf = !prompt.trigger.target || prompt.trigger.target === reactor.id;
+    const fromEnemy = !attacker || relationOf(reactor, attacker) === 'enemy';
+    return targetsSelf && fromEnemy ? acceptResult() : declineResult();
+  }
+
+  if (prompt.reaction === 'deflectAttacks' || prompt.reaction === 'uncannyDodge') {
+    const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
+    const targetsSelf = !prompt.trigger.target || prompt.trigger.target === reactor.id;
+    if (!targetsSelf || (attacker && relationOf(reactor, attacker) !== 'enemy')) return declineResult();
+    if (prompt.trigger.damage !== undefined && prompt.trigger.damage <= 2 && hpRatio > 0.5) return declineResult();
+    return acceptResult();
+  }
+
+  if (prompt.reaction === 'hellishRebuke') {
+    const opponentId =
+      prompt.trigger.actor && prompt.trigger.actor !== reactor.id
+        ? prompt.trigger.actor
+        : prompt.trigger.target && prompt.trigger.target !== reactor.id
+          ? prompt.trigger.target
+          : undefined;
+    const opponent = opponentId ? state.entities[opponentId] : undefined;
+    const validEnemy =
+      !!opponent &&
+      opponent.life.state === 'alive' &&
+      relationOf(reactor, opponent) === 'enemy' &&
+      (!activeStatusIds(opponent, content).has('hidden') || canSeeThroughHidden(state, content, reactor, opponent));
+    if (!validEnemy || !opponent) return declineResult();
+    const damage = prompt.trigger.damage;
+    const hasFreeCharge = (reactor.resources.hellishRebuke?.current ?? 0) >= 1;
+    if (hasFreeCharge) {
+      // Не жжём даже бесплатный заряд на 1–3 урона при почти полном здоровье (если враг не на грани смерти).
+      if (damage !== undefined && damage <= 3 && hpRatio > 0.75 && opponent.hp.current > 11) return declineResult();
+      return acceptResult();
+    }
+    // Из ячеек магии: никогда не тратим на мелкий урон (<= 3), только на серьёзную угрозу или добивание.
+    if (damage === undefined || damage <= 3) return declineResult();
+    const seriousDamage = damage >= Math.max(8, reactor.hp.max * 0.25);
+    const lowHpThreat = hpRatio <= 0.5 && damage >= 5;
+    const canFinish = opponent.hp.current <= 11;
+    return seriousDamage || lowHpThreat || canFinish ? acceptResult() : declineResult();
+  }
+
+  let shouldAccept = false;
+
+  if (acBonus > 0 && roll && roll.kind === 'attack') {
+    // Shield и аналоги: принимаем только если атака врага попала в нас, не крит/автоуспех, и бонус КД реально превращает попадание в промах.
+    const attacker = state.entities[roll.who];
+    const isHit = roll.outcome === 'success';
+    const targetAc = roll.target?.value ?? queries.ac(state, reactor.id, content);
+    shouldAccept =
+      roll.against === reactor.id &&
+      roll.auto !== 'success' &&
+      !!attacker &&
+      relationOf(reactor, attacker) === 'enemy' &&
+      isHit &&
+      roll.kept !== 20 &&
+      roll.total >= targetAc &&
+      roll.total < targetAc + acBonus;
+  } else if (prompt.reaction === 'shield') {
+    shouldAccept = false;
+  } else if (reactionIsOffensive(prompt.reaction, content)) {
+    // Opportunity Attack / Riposte: бьём только по живому видимому врагу.
+    const opponentId =
+      prompt.trigger.actor && prompt.trigger.actor !== reactor.id
+        ? prompt.trigger.actor
+        : prompt.trigger.target && prompt.trigger.target !== reactor.id
+          ? prompt.trigger.target
+          : undefined;
+    const opponent = opponentId ? state.entities[opponentId] : undefined;
+    shouldAccept =
+      !!opponent &&
+      opponent.life.state === 'alive' &&
+      relationOf(reactor, opponent) === 'enemy' &&
+      (!activeStatusIds(opponent, content).has('hidden') || canSeeThroughHidden(state, content, reactor, opponent));
+  } else if (def.usefulness === 'changesOutcome' && roll) {
+    // Precision Attack / Parry / Cutting Words и аналоги: принимаем, если исход не критический и правка выгодна стороне реактора.
+    if (roll.outcome !== 'critSuccess' && roll.outcome !== 'critFailure' && !roll.auto) {
+      const roller = state.entities[roll.who];
+      const rollerRel = roller ? relationOf(reactor, roller) : undefined;
+      const target = roll.against ? state.entities[roll.against] : undefined;
+      const targetRel = target ? relationOf(reactor, target) : undefined;
+      const wantsSuccess =
+        (rollerRel === 'self' || rollerRel === 'ally') &&
+        !(roll.kind === 'attack' && (targetRel === 'self' || targetRel === 'ally'));
+      const wantsFailure = rollerRel === 'enemy' && !(roll.kind === 'attack' && targetRel === 'enemy');
+      let adjustDelta = 0;
+      let hasReroll = false;
+      for (const eff of def.do) {
+        if (eff.e !== 'adjustRoll') continue;
+        if (eff.reroll || eff.setD20 !== undefined) hasReroll = true;
+        if (eff.add !== undefined) adjustDelta += adjustRollSign(eff.add);
+      }
+      if (adjustDelta > 0) shouldAccept = wantsSuccess && roll.outcome === 'failure';
+      else if (adjustDelta < 0) shouldAccept = wantsFailure && roll.outcome === 'success';
+      else if (hasReroll) {
+        shouldAccept = (wantsSuccess && roll.outcome === 'failure') || (wantsFailure && roll.outcome === 'success');
+      } else {
+        shouldAccept = wantsFailure && roll.outcome === 'success';
+      }
+    }
+  } else {
+    shouldAccept = true;
+  }
+
+  return shouldAccept ? acceptResult() : declineResult();
 }
 
 /**
@@ -78,86 +269,17 @@ export function chooseAiReaction(
   if (!reactor) return null;
   if (!opts?.anyController && reactor.controller !== 'ai') return null;
 
-  const def = content.reactions[prompt.reaction];
-  const option = prompt.options?.[0];
+  const decision = evaluateAiReaction(state, prompt, content, map);
   const decline: Command = { t: 'reaction', promptId: prompt.id, accept: false };
-  const accept: Command = {
-    t: 'reaction',
-    promptId: prompt.id,
-    accept: true,
-    ...(option !== undefined ? { option } : {}),
-  };
-
-  let shouldAccept = false;
-
-  if (def) {
-    const acBonus = reactionAcBonus(prompt.reaction, content);
-    const roll = prompt.trigger.roll;
-
-    if (acBonus > 0 && roll && roll.kind === 'attack') {
-      // Shield и аналоги: принимаем только если атака врага попала в нас, не крит/автоуспех, и бонус КД реально превращает попадание в промах.
-      const attacker = state.entities[roll.who];
-      const isHit = roll.outcome === 'success';
-      const targetAc = roll.target?.value ?? queries.ac(state, reactor.id, content);
-      shouldAccept =
-        roll.against === reactor.id &&
-        roll.auto !== 'success' &&
-        !!attacker &&
-        relationOf(reactor, attacker) === 'enemy' &&
-        isHit &&
-        roll.kept !== 20 &&
-        roll.total >= targetAc &&
-        roll.total < targetAc + acBonus;
-    } else if (reactionIsOffensive(prompt.reaction, content)) {
-      // Opportunity Attack / Riposte / Hellish Rebuke: бьём только по врагу.
-      const opponentId =
-        prompt.trigger.actor && prompt.trigger.actor !== reactor.id
-          ? prompt.trigger.actor
-          : prompt.trigger.target && prompt.trigger.target !== reactor.id
-            ? prompt.trigger.target
-            : undefined;
-      const opponent = opponentId ? state.entities[opponentId] : undefined;
-      shouldAccept =
-        !!opponent &&
-        opponent.life.state === 'alive' &&
-        relationOf(reactor, opponent) === 'enemy' &&
-        (!activeStatusIds(opponent, content).has('hidden') || canSeeThroughHidden(state, content, reactor, opponent));
-    } else if (prompt.reaction === 'counterspell') {
-      // Не тратим ячейку 3-го круга на заговоры 0-го круга.
-      const spell = prompt.trigger.action ? content.actions[prompt.trigger.action]?.spell : undefined;
-      shouldAccept = (spell?.level ?? 0) >= 1;
-    } else if (def.usefulness === 'changesOutcome' && roll) {
-      // Precision Attack / Parry и аналоги: принимаем, если исход не критический и правка выгодна стороне реактора.
-      if (roll.outcome !== 'critSuccess' && roll.outcome !== 'critFailure' && !roll.auto) {
-        const roller = state.entities[roll.who];
-        const rollerRel = roller ? relationOf(reactor, roller) : undefined;
-        const target = roll.against ? state.entities[roll.against] : undefined;
-        const targetRel = target ? relationOf(reactor, target) : undefined;
-        const wantsSuccess =
-          (rollerRel === 'self' || rollerRel === 'ally') &&
-          !(roll.kind === 'attack' && (targetRel === 'self' || targetRel === 'ally'));
-        const wantsFailure = rollerRel === 'enemy' && !(roll.kind === 'attack' && targetRel === 'enemy');
-        let adjustDelta = 0;
-        let hasReroll = false;
-        for (const eff of def.do) {
-          if (eff.e !== 'adjustRoll') continue;
-          if (eff.reroll || eff.setD20 !== undefined) hasReroll = true;
-          if (eff.add !== undefined) adjustDelta += typeof eff.add === 'number' ? eff.add : 1;
-        }
-        if (adjustDelta > 0) shouldAccept = wantsSuccess && roll.outcome === 'failure';
-        else if (adjustDelta < 0) shouldAccept = wantsFailure && roll.outcome === 'success';
-        else if (hasReroll) {
-          shouldAccept = (wantsSuccess && roll.outcome === 'failure') || (wantsFailure && roll.outcome === 'success');
-        } else {
-          shouldAccept = wantsFailure && roll.outcome === 'success';
-        }
+  const chosen: Command = decision.accept
+    ? {
+        t: 'reaction',
+        promptId: prompt.id,
+        accept: true,
+        ...(decision.option !== undefined ? { option: decision.option } : {}),
       }
-    } else {
-      shouldAccept = true;
-    }
-  }
+    : decline;
 
-  const chosen = shouldAccept ? accept : decline;
   if (chosen.t === 'reaction' && validateReactionDecision(state, chosen).ok) {
     if (prompt.resume === undefined) return chosen;
     const probe = applyCommand(state, chosen, content, map);

@@ -356,6 +356,19 @@ describe('soundsForEvents', () => {
     expect(out.indexOf('crit')).toBeLessThan(out.indexOf('victory'));
     expect(soundsForEvents(aoe, { maxTotal: 2 })).toEqual(['crit', 'victory']);
   });
+
+  it('splits events between start and impact phases and plays shield deflection on immune damage', () => {
+    const batch: GameEvent[] = [
+      declared('fireBolt'),
+      moved(),
+      roll('attack', 'failure'),
+      ev({ t: 'damage', target: 'goblin', amount: 0, type: 'fire', resisted: 'immune', crit: false, parts: [] }),
+      ev({ t: 'healed', target: 'kairen', amount: 6 }),
+      ev({ t: 'combatEnded', result: 'victory' }),
+    ];
+    expect(soundsForEvents(batch, { phase: 'start' })).toEqual(['spellFire', 'step']);
+    expect(soundsForEvents(batch, { phase: 'impact' })).toEqual(['miss', 'shield', 'heal', 'victory']);
+  });
 });
 
 describe('volumes', () => {

@@ -25,11 +25,15 @@ import {
 
 // ───────────────────────────── события → звуки ─────────────────────────────
 
+export type AudioPhase = 'all' | 'start' | 'impact';
+
 export interface SoundsForEventsOptions {
   /** Максимум звуков на один пакет событий (кадр). */
   maxTotal?: number;
   /** Максимум одинаковых звуков на пакет (для отдельных видов см. `PER_KIND_CAP`). */
   maxPerKind?: number;
+  /** Фаза подачи (`start` — каст/движение/начало боя; `impact` — попадания/промахи/лечение/смерть/итог; `all` — всё). */
+  phase?: AudioPhase;
 }
 
 export const DEFAULT_MAX_SOUNDS_PER_BATCH = 6;
@@ -99,6 +103,24 @@ export function soundForReaction(reaction: string): SfxKind {
 const outcomeSound = (outcome: string): SfxKind =>
   outcome === 'success' || outcome === 'critSuccess' ? 'checkSuccess' : 'checkFail';
 
+/** Относится ли событие к фазе `'start'` (начало действия/движения) или `'impact'` (контакт/исход). */
+export function audioPhaseOfEvent(e: GameEvent): 'start' | 'impact' {
+  switch (e.t) {
+    case 'moved':
+    case 'actionDeclared':
+    case 'combatStarted':
+    case 'levelUp':
+    case 'levelUpAvailable':
+      return 'start';
+    case 'prop':
+      return e.fx === 'open' || e.fx === 'unlock' ? 'start' : 'impact';
+    case 'roll':
+      return e.roll.kind === 'check' || e.roll.kind === 'initiative' ? 'start' : 'impact';
+    default:
+      return 'impact';
+  }
+}
+
 /** Звуки одного события (без лимитов). */
 export function soundsForEvent(e: GameEvent): SfxKind[] {
   switch (e.t) {
@@ -126,7 +148,8 @@ export function soundsForEvent(e: GameEvent): SfxKind[] {
       return [];
     }
     case 'damage':
-      if (e.amount <= 0 || e.resisted === 'immune') return [];
+      if (e.resisted === 'immune') return ['shield'];
+      if (e.amount <= 0) return [];
       return [e.crit ? 'crit' : 'hit'];
     case 'healed':
       return e.amount > 0 ? ['heal'] : [];
@@ -178,10 +201,12 @@ function hasFollowingDamage(events: readonly GameEvent[], fromIndex: number): bo
 export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEventsOptions = {}): SfxKind[] {
   const maxTotal = Math.max(0, opts.maxTotal ?? DEFAULT_MAX_SOUNDS_PER_BATCH);
   const maxPerKind = Math.max(1, opts.maxPerKind ?? DEFAULT_MAX_SAME_SOUND_PER_BATCH);
+  const phase = opts.phase ?? 'all';
   const counts = new Map<SfxKind, number>();
   const out: SfxKind[] = [];
   for (let i = 0; i < events.length; i++) {
     const e = events[i] as GameEvent;
+    if (phase !== 'all' && audioPhaseOfEvent(e) !== phase) continue;
     const kinds: readonly SfxKind[] =
       e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess' && !hasFollowingDamage(events, i)
         ? ['crit']

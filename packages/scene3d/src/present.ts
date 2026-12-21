@@ -34,7 +34,7 @@ import type { PropView } from './props';
 import type { AuraSet } from './vfx/buff';
 import { fireball, flameCone } from './vfx/fire';
 import { healBurst, potionSplash } from './vfx/heal';
-import { dustRing, impactBurst, missPuff } from './vfx/impact';
+import { dustRing, impactBurst, missFizzle, saveDeflect } from './vfx/impact';
 import type { ParticleSystem } from './vfx/particles';
 import type { ProjectileKind, ProjectileSystem } from './vfx/projectile';
 
@@ -124,6 +124,8 @@ export interface PresenterOptions {
   followTurns: boolean;
   /** Множитель скорости подачи (1 — норма). */
   speed: number;
+  /** Коллбэк момента контакта (попадание, промах, взрыв, смерть) — синхронизирует FloatingText и SFX. */
+  onImpact?: (events: GameEvent[]) => void;
 }
 
 /** Дождаться промиса, но не дольше `ms` (таймер снимается, когда промис успел). */
@@ -199,20 +201,53 @@ export function actionStyle(def: ActionDef | undefined, hasRanged: boolean, dist
   return 'buff';
 }
 
+/** Подмешать выбранный вариант действия (`decl.variant`) поверх базового определения. */
+export function resolveVariantDef(def: ActionDef | undefined, variant?: string): ActionDef | undefined {
+  if (!def || !variant || !def.variants) return def;
+  const found = def.variants.find((v) => v.id === variant);
+  if (!found) return def;
+  return {
+    ...def,
+    ...found.patch,
+    outcomes: found.patch.outcomes ? { ...found.patch.outcomes } : def.outcomes,
+    tags: found.patch.tags ?? def.tags,
+    resolution: found.patch.resolution ?? def.resolution,
+    targeting: found.patch.targeting ?? def.targeting,
+  };
+}
+
+/** Рекурсивно найти тип урона в списке эффектов (включая ветки `{ e: 'if', then, else }`). */
+function findDamageTypeInEffects(effects: readonly unknown[] | undefined): DamageType | undefined {
+  if (!effects) return undefined;
+  for (const item of effects) {
+    if (!item || typeof item !== 'object') continue;
+    const o = item as { e?: string; type?: string; then?: readonly unknown[]; else?: readonly unknown[] };
+    if (o.e === 'damage' && o.type && o.type !== 'weapon') return o.type as DamageType;
+    if (o.e === 'if') {
+      const fromThen = findDamageTypeInEffects(o.then);
+      if (fromThen) return fromThen;
+      const fromElse = findDamageTypeInEffects(o.else);
+      if (fromElse) return fromElse;
+    }
+  }
+  return undefined;
+}
+
 /** Тип урона, который наносит действие (для снаряда и вспышки). */
-export function actionDamageType(def: ActionDef | undefined): DamageType | undefined {
-  if (!def) return undefined;
-  const all = [
-    ...(def.outcomes.onHit ?? []),
-    ...(def.outcomes.always ?? []),
-    ...(def.outcomes.onSaveFail ?? []),
-  ] as unknown as { e: string; type?: string }[];
-  const d = all.find((o) => o.e === 'damage' && o.type && o.type !== 'weapon');
-  return d?.type as DamageType | undefined;
+export function actionDamageType(def: ActionDef | undefined, variant?: string): DamageType | undefined {
+  const effective = resolveVariantDef(def, variant);
+  if (!effective) return undefined;
+  return (
+    findDamageTypeInEffects(effective.outcomes.onHit) ??
+    findDamageTypeInEffects(effective.outcomes.always) ??
+    findDamageTypeInEffects(effective.outcomes.onSaveFail) ??
+    findDamageTypeInEffects(effective.outcomes.once)
+  );
 }
 
 export function projectileFor(dt: DamageType | undefined, actionId?: string): ProjectileKind {
   if (actionId === 'eldritchBlast') return 'eldritch';
+  if (actionId === 'tollTheDead') return 'necrotic';
   switch (dt) {
     case 'fire':
       return 'fireBolt';
@@ -222,6 +257,10 @@ export function projectileFor(dt: DamageType | undefined, actionId?: string): Pr
       return 'radiant';
     case 'lightning':
       return 'lightning';
+    case 'thunder':
+      return 'thunder';
+    case 'necrotic':
+      return 'necrotic';
     case 'acid':
       return 'acid';
     case 'poison':
@@ -229,8 +268,6 @@ export function projectileFor(dt: DamageType | undefined, actionId?: string): Pr
     case 'psychic':
       return 'psychic';
     case 'force':
-    case 'necrotic':
-    case 'thunder':
       return 'force';
     default:
       return 'fireBolt';
@@ -305,6 +342,9 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
   };
 }
 
+const UP_VEC = new THREE.Vector3(0, 1, 0);
+const CHROMATIC_ELEMENTS = new Set<string>(['fire', 'cold', 'lightning', 'acid', 'thunder', 'poison']);
+
 /** Подача одного пакета: все функции замкнуты на `api` с жетоном этого пакета. */
 function createRun(
   api: PresentApi,
@@ -313,6 +353,12 @@ function createRun(
   check: () => void,
 ): (events: GameEvent[]) => Promise<void> {
   const sp = (ms: number) => ms / Math.max(0.1, opts.speed);
+  const impact = (events: readonly (GameEvent | undefined)[]) => {
+    check();
+    if (!opts.onImpact) return;
+    const list = events.filter((x): x is GameEvent => x !== undefined);
+    if (list.length > 0) opts.onImpact(list);
+  };
 
   /**
    * Перехват скина. `false` — перехвата нет, подавать по умолчанию; `true` — событие обработано (промис перехвата
@@ -413,15 +459,34 @@ function createRun(
     await api.wait(sp(120));
   }
 
-  async function miss(target: EntityId, from: THREE.Vector3 | null) {
+  async function miss(
+    target: EntityId,
+    from: THREE.Vector3 | null,
+    missPoint?: THREE.Vector3 | null,
+    element?: DamageType | string,
+  ) {
     const tc = api.character(target);
-    if (tc && tc.animator.baseState !== 'dead') play(tc, 'dodge');
-    const feet = api.point(target, 'feet');
-    if (feet) {
-      const off = from ? feet.clone().sub(from).setY(0).normalize().multiplyScalar(0.7) : new THREE.Vector3(0.5, 0, 0);
-      missPuff(api.particles, feet.clone().add(off));
+    if (tc && tc.animator.baseState !== 'dead' && tc.animator.baseState !== 'downed') play(tc, 'dodge');
+    if (missPoint) {
+      missFizzle(api.particles, missPoint, element);
+    } else {
+      const chest = api.point(target, 'chest') ?? api.point(target, 'feet');
+      if (chest) {
+        const dir = from ? chest.clone().sub(from).setY(0) : new THREE.Vector3(1, 0, 0);
+        if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+        else dir.normalize();
+        const perp = new THREE.Vector3().crossVectors(dir, UP_VEC).normalize();
+        missFizzle(api.particles, chest.clone().addScaledVector(perp, 0.55), element);
+      }
     }
     await api.wait(sp(120));
+  }
+
+  function deflect(target: EntityId) {
+    const tc = api.character(target);
+    if (tc && tc.animator.baseState !== 'dead' && tc.animator.baseState !== 'downed') play(tc, 'dodge');
+    const chest = api.point(target, 'chest');
+    if (chest) saveDeflect(api.particles, chest);
   }
 
   // ─── Отдельные события ─────────────────────────────────────────────────────
@@ -453,11 +518,13 @@ function createRun(
         return;
       }
       case 'damage': {
+        impact([e]);
         const from = e.source ? api.point(e.source, 'chest') : null;
         await hit(e.target, e.type, from, e.crit, false);
         return;
       }
       case 'reactionUsed': {
+        impact([e]);
         const chest = api.point(e.who, 'chest');
         if (!chest) return;
         if (e.reaction === 'counterspell') {
@@ -473,6 +540,7 @@ function createRun(
       }
       case 'healed':
       case 'tempHp': {
+        impact([e]);
         const feet = api.point(e.target, 'feet');
         const c = api.character(e.target);
         if (feet) healBurst(api.particles, feet, c?.height ?? 1.7, e.t === 'tempHp');
@@ -480,6 +548,7 @@ function createRun(
         return;
       }
       case 'statusApplied': {
+        impact([e]);
         const c = api.character(e.target);
         if (!c) return;
         // В отличие от потери сознания, prone обратим даже в пределах одной пачки событий.
@@ -488,6 +557,7 @@ function createRun(
         return;
       }
       case 'statusRemoved': {
+        impact([e]);
         api.auras.remove(`${e.target}:${e.instanceId}`);
         const c = api.character(e.target);
         if (e.statusId === 'prone' && c && api.session.getState().entities[e.target]?.life.state === 'alive')
@@ -495,6 +565,7 @@ function createRun(
         return;
       }
       case 'concentration': {
+        impact([e]);
         const c = api.character(e.who);
         if (!c) return;
         if (e.op === 'start') api.auras.add(`${e.who}:conc`, 'concentration', c.root, c.height);
@@ -508,6 +579,7 @@ function createRun(
         return;
       }
       case 'prop': {
+        impact([e]);
         const p = api.prop(e.prop);
         if (!p) return;
         if (e.fx === 'explode') {
@@ -533,6 +605,7 @@ function createRun(
         return;
       }
       case 'life': {
+        impact([e]);
         const c = api.character(e.who);
         if (!c) return;
         if (e.state === 'dead') {
@@ -555,9 +628,18 @@ function createRun(
         return;
       }
       case 'deathSaves': {
+        impact([e]);
         const chest = api.point(e.who, 'chest');
         if (chest) impactBurst(api.particles, chest, e.f > 0 ? 'necrotic' : 'radiant');
         await api.wait(sp(150));
+        return;
+      }
+      case 'combatEnded': {
+        impact([e]);
+        return;
+      }
+      case 'roll': {
+        impact([e]);
         return;
       }
       case 'flag': {
@@ -605,7 +687,9 @@ function createRun(
   // ─── Действие ──────────────────────────────────────────────────────────────
 
   async function presentAction(decl: Declared, group: GameEvent[]): Promise<void> {
-    const def = api.session.content.actions[decl.action];
+    const variant = (decl as Declared & { variant?: string }).variant;
+    const rawDef = api.session.content.actions[decl.action];
+    const def = resolveVariantDef(rawDef, variant);
     const actor = api.character(decl.actor);
     const targetIds = decl.targets.entities ?? [];
     const firstTarget = targetIds[0];
@@ -620,10 +704,34 @@ function createRun(
     const aim = origin && direction && directional ? origin.clone().add(direction) : targetPoint;
     if (aim) api.faceToward(decl.actor, aim);
     const dist = origin && targetPoint ? origin.distanceTo(targetPoint) : 0;
-    const style = actionStyle(def, !!actor?.equipment?.hasRanged, dist);
-    const dtype = actionDamageType(def);
+    let style = actionStyle(def, !!actor?.equipment?.hasRanged, dist);
+    let dtype = actionDamageType(def);
+    if (decl.action === 'chromaticOrb') {
+      if (variant && CHROMATIC_ELEMENTS.has(variant)) {
+        dtype = variant as DamageType;
+      } else {
+        const dmgType = group.find((e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage')?.type;
+        if (dmgType) dtype = dmgType;
+      }
+    } else if (decl.action === 'divineSpark') {
+      if (variant === 'radiant' || variant === 'necrotic') {
+        style = 'spellTarget';
+        dtype = variant;
+      } else if (variant === 'heal') {
+        style = 'heal';
+        dtype = undefined;
+      } else if (!variant) {
+        const firstDmg = group.find((e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage');
+        const hasSave = group.some((e) => e.t === 'roll' && e.roll.kind === 'save');
+        const hasHeal = group.some((e) => e.t === 'healed');
+        if (firstDmg || (hasSave && !hasHeal)) {
+          style = 'spellTarget';
+          dtype = firstDmg?.type ?? 'radiant';
+        }
+      }
+    }
     await api.wait(sp(160)); // поворот
-    if (decl.slotLevel !== undefined || def?.tags.includes('spell')) {
+    if (decl.slotLevel !== undefined || def?.tags.includes('spell') || decl.action === 'divineSpark') {
       const feet = api.point(decl.actor, 'feet');
       if (feet) api.particles.combat?.cast(feet, style === 'heal' ? 'healing' : dtype);
     }
@@ -666,6 +774,7 @@ function createRun(
         potionSplash(api.particles, land, splashRadius);
         api.flash(land.clone().add(new THREE.Vector3(0, 0.5, 0)), '#ff6b7a', 11, 0.45);
       }
+      impact(group.filter((e) => e.t === 'healed' || e.t === 'tempHp' || e.t === 'statusApplied'));
       for (const e of group) await presentEvent(e);
       await withTimeout(h.done, sp(350));
       return;
@@ -706,15 +815,24 @@ function createRun(
         const rollDtype = (dmg.find((d) => d.target === target)?.type ?? dtype) as DamageType | undefined;
         const released = style === 'ranged' ? actor?.equipment?.release?.() : undefined;
         const from = released ?? api.point(decl.actor, ranged ? 'hand' : 'chest');
+        let missPoint: THREE.Vector3 | null = null;
         if (ranged && target && from) {
           const to = api.point(target, 'chest') ?? from;
-          // Промах — мимо, чуть в сторону и дальше.
-          const aim = hitRoll
-            ? to
-            : to
-                .clone()
-                .add(to.clone().sub(from).setY(0).normalize().multiplyScalar(1.6))
-                .add(new THREE.Vector3(0.5, -0.6, 0));
+          // Промах — уводим траекторию по перпендикуляру cross(dir, UP) и чуть дальше цели.
+          let shotAim = to;
+          if (!hitRoll) {
+            const dir = to.clone().sub(from).setY(0);
+            if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+            else dir.normalize();
+            const perp = new THREE.Vector3().crossVectors(dir, UP_VEC).normalize();
+            const side = ri % 2 === 0 ? 1 : -1;
+            shotAim = to
+              .clone()
+              .addScaledVector(dir, 1.45)
+              .addScaledVector(perp, side * 0.72)
+              .add(new THREE.Vector3(0, -0.25, 0));
+            missPoint = shotAim;
+          }
           const kind: ProjectileKind =
             style === 'spellAttack'
               ? projectileFor(rollDtype, decl.action)
@@ -725,12 +843,26 @@ function createRun(
                   : weapon === 'dagger'
                     ? 'dagger'
                     : 'arrow';
-          await withTimeout(api.projectiles.fire(kind, from, aim), 2500);
+          await withTimeout(api.projectiles.fire(kind, from, shotAim), 2500);
         }
+        // Точный момент контакта (для ближнего — на impact анимации, для дальнего — после полёта снаряда).
+        impact([
+          rollEv,
+          ...dmg,
+          ...chunk.filter(
+            (e) =>
+              e.t === 'reactionUsed' ||
+              e.t === 'statusApplied' ||
+              e.t === 'statusRemoved' ||
+              (e.t === 'roll' && e.roll.kind === 'save'),
+          ),
+        ]);
         // Урон куска — всем, кого он задел: цели броска (с критом броска), себе, шипам, брызгам.
         const lethal = (id: EntityId) =>
           chunk.some((e) => e.t === 'life' && e.who === id && (e.state === 'dead' || e.state === 'downed'));
-        if (target && !hitRoll && !dmg.some((d) => d.target === target)) await miss(target, from);
+        if (target && !hitRoll && !dmg.some((d) => d.target === target)) {
+          await miss(target, from, missPoint, style === 'spellAttack' ? rollDtype : undefined);
+        }
         for (const d of dmg) {
           const onTarget = d.target === target;
           const src = onTarget ? from : d.source ? api.point(d.source, 'chest') : null;
@@ -803,7 +935,7 @@ function createRun(
         impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.9, 0)), 'radiant');
         api.flash(aim.clone().add(new THREE.Vector3(0, 1.5, 0)), '#c4ecff', 13, 0.7);
         await api.wait(sp(300));
-      } else if (decl.action === 'callLightning' && aim) {
+      } else if ((decl.action === 'callLightning' || decl.action === 'callLightningBolt') && aim) {
         const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 1.8;
         fx?.callLightning(aim, len);
         impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.4, 0)), 'lightning', undefined, true);
@@ -864,10 +996,10 @@ function createRun(
               impactBurst(api.particles, start.clone().addScaledVector(dir, d), 'lightning');
             api.flash(hand, '#51efff', 14, 0.32);
             api.shake(0.24);
-          } else if (dtype === 'fire' || !dtype) {
+          } else if (dtype === 'fire') {
             flameCone(api.particles, hand, dir, len);
             api.flash(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', 12, 0.9);
-          } else impactBurst(api.particles, hand.clone().addScaledVector(dir, len / 2), dtype);
+          } else impactBurst(api.particles, hand.clone().addScaledVector(dir, len / 2), dtype ?? 'force');
         } else {
           const at = aim.clone();
           if (decl.action === 'shatter') {
@@ -875,7 +1007,11 @@ function createRun(
             api.flash(at, '#90dfff', 11, 0.4);
             api.shake(0.32);
           } else if (dtype === 'fire') {
-            if (decl.action === 'fireball') api.shake(0.52);
+            if (decl.action === 'fireball') {
+              const flyTo = at.clone().add(new THREE.Vector3(0, 0.35, 0));
+              await withTimeout(api.projectiles.fire('fireBolt', hand, flyTo, { speed: 18 }), 1500);
+              api.shake(0.52);
+            }
             fireball(api.particles, at, len / 4, decl.action === 'fireball' ? len : undefined);
             api.flash(at, '#ff8a2a', 14, 0.7);
           } else impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true);
@@ -892,6 +1028,26 @@ function createRun(
               : Promise.resolve();
           }),
         );
+        if (decl.action === 'tollTheDead') {
+          for (const t of targetIds) {
+            const chest = api.point(t, 'chest');
+            if (chest) {
+              fx?.tollBell(chest);
+              api.flash(chest, '#58e07c', 11, 0.45);
+            }
+          }
+        } else if (decl.action === 'divineSpark') {
+          const sparkType = dtype === 'necrotic' ? 'necrotic' : 'radiant';
+          const sparkColor = sparkType === 'necrotic' ? '#62e084' : '#ffe478';
+          for (const t of targetIds) {
+            const chest = api.point(t, 'chest');
+            if (chest) {
+              fx?.wave(chest, sparkColor, 1.35, 0.35, true);
+              impactBurst(api.particles, chest, sparkType, hand, false);
+              api.flash(chest, sparkColor, 12, 0.42);
+            }
+          }
+        }
       } else if (style === 'buff') {
         for (const t of targetIds) {
           const feet = api.point(t, 'feet');
@@ -906,14 +1062,42 @@ function createRun(
           if (feet) healBurst(api.particles, feet, c?.height ?? 1.7);
         }
       }
-      // Урон по всем целям области почти одновременно.
+      // Точный момент контакта AoE / targeted-заклинания (после полёта снаряда и взрыва).
+      impact(
+        group.filter(
+          (e) =>
+            e.t === 'roll' ||
+            e.t === 'damage' ||
+            e.t === 'statusApplied' ||
+            e.t === 'statusRemoved' ||
+            e.t === 'reactionUsed' ||
+            e.t === 'concentration' ||
+            (style === 'heal' && (e.t === 'healed' || e.t === 'tempHp')),
+        ),
+      );
+      // Успешный спасбросок на 0 урона: короткое уклонение + вспышка отражения на цели.
+      const deflected = new Set<EntityId>();
+      for (const e of group) {
+        if (
+          e.t === 'roll' &&
+          e.roll.kind === 'save' &&
+          (e.roll.outcome === 'success' || e.roll.outcome === 'critSuccess') &&
+          !deflected.has(e.roll.who) &&
+          !group.some((d) => d.t === 'damage' && d.target === e.roll.who && d.amount > 0)
+        ) {
+          deflected.add(e.roll.who);
+          deflect(e.roll.who);
+        }
+      }
+      // Урон по всем целям области почти одновременно; для AoE направление искр — из центра взрыва `aim`.
+      const hitFrom = style === 'area' && aim ? aim : hand;
       for (const e of group) {
         if (e.t === 'damage') {
           handled.add(e);
           const lethal = group.some(
             (x) => x.t === 'life' && x.who === e.target && (x.state === 'dead' || x.state === 'downed'),
           );
-          hit(e.target, e.type, hand, e.crit, lethal, style === 'melee').catch(swallow);
+          hit(e.target, e.type, hitFrom, e.crit, lethal, style === 'melee').catch(swallow);
         }
       }
       await api.wait(sp(180));
@@ -961,6 +1145,26 @@ function createRun(
         else if (!stocked) for (const g of group) await presentEvent(g);
         i = end;
       } else {
+        // События вне `actionDeclared` (OA, Riposte, перекаст концентрации):
+        // склеиваем связанные `roll(attack) + damage*` и `concentration(end + start)` в один impact-пакет,
+        // чтобы не было двойного звука `crit`, потери `rollId` и ложной плашки «Концентрация сорвана».
+        if (e.t === 'roll' && e.roll.kind === 'attack') {
+          const bundled: GameEvent[] = [e];
+          let j = i + 1;
+          while (j < events.length) {
+            const nxt = events[j] as GameEvent;
+            if (nxt.t === 'damage' && nxt.source === e.roll.who && (!e.roll.against || nxt.target === e.roll.against)) {
+              bundled.push(nxt);
+              j++;
+            } else break;
+          }
+          if (bundled.length > 1) impact(bundled);
+        } else if (e.t === 'concentration' && e.op === 'end') {
+          const nxt = events[i + 1];
+          if (nxt?.t === 'concentration' && nxt.op === 'start' && nxt.who === e.who) {
+            impact([e, nxt]);
+          }
+        }
         await presentEvent(e);
         i++;
       }

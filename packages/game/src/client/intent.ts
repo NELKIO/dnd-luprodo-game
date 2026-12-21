@@ -99,15 +99,84 @@ function snapWalkableDest(
   ctx: Context & { adapter: Adapter },
 ): { dest: Vec3; path: PathPlan } | null {
   if (!isWalkableCell(ctx.map, dest)) return null;
+  const directDist = flatDistance(actor.pos, dest);
+  const maxDetour = Math.max(directDist * 2.0 + 2.0, directDist + 6.0);
   for (const r of [0.5, 0.85, 1.1]) {
     const candidates = ring(dest, r)
       .map((p) => ({ x: p.x, y: groundHeightAt(ctx.map, p.x, p.z), z: p.z }))
-      .filter((p) => isWalkableCell(ctx.map, p) && Math.abs(p.y - dest.y) < 0.6)
-      .sort((a, b) => flatDistance(a, dest) - flatDistance(b, dest));
+      .filter((p) => isWalkableCell(ctx.map, p) && Math.abs(p.y - dest.y) < 0.6);
+    let best: { dest: Vec3; path: PathPlan; score: number } | null = null;
     for (const cand of candidates) {
       const path = ctx.adapter.planPath(s, actor.id, cand, ctx);
-      if (path) return { dest: cand, path };
+      if (!path || path.length > maxDetour) continue;
+      const score = path.length + flatDistance(cand, dest) * 2;
+      if (!best || score < best.score) best = { dest: cand, path, score };
     }
+    if (best) return { dest: best.dest, path: best.path };
+  }
+  return null;
+}
+
+const APPROACH_DIRS = Array.from({ length: 16 }, (_, i) => {
+  const a = (i * Math.PI * 2) / 16;
+  return [Math.sin(a), Math.cos(a)] as const;
+});
+
+/** Ищет ближайшую достижимую точку в пределах `budget`, откуда проходит `point`/`area(origin='point')` действие. */
+function approachPointForSpec(
+  s: GameState,
+  actor: Creature,
+  def: ActionDef,
+  spec: TargetSpec,
+  rangeLong: number,
+  budget: number,
+  ctx: Context & { adapter: Adapter },
+  choice: ActionChoice,
+): (PathPlan & { dest: Vec3 }) | null {
+  const targetPt = spec.point;
+  if (!targetPt || budget < 0.5) return null;
+  const maxBudget = Number.isFinite(budget) ? budget : 12;
+  const isValidAt = (p: Vec3) =>
+    ctx.adapter.planTargets(atPosition(s, actor, p), actor.id, def, spec, ctx, choice).reasons.length === 0;
+
+  const dist = flatDistance(actor.pos, targetPt);
+  const directCandidates: Vec3[] = [];
+  if (dist > rangeLong && dist > EPS) {
+    const ux = (targetPt.x - actor.pos.x) / dist;
+    const uz = (targetPt.z - actor.pos.z) / dist;
+    const need = dist - rangeLong;
+    for (const step of [need + 0.5, need + 1.5, maxBudget]) {
+      if (step < 0.5 || step > maxBudget + EPS) continue;
+      const x = actor.pos.x + ux * step;
+      const z = actor.pos.z + uz * step;
+      const cand = { x, y: groundHeightAt(ctx.map, x, z), z };
+      if (isWalkableCell(ctx.map, cand) && isValidAt(cand)) directCandidates.push(cand);
+    }
+  }
+
+  let best: (PathPlan & { dest: Vec3 }) | null = null;
+  const consider = (cand: Vec3) => {
+    const path = ctx.adapter.planPath(s, actor.id, cand, ctx);
+    const dest = path?.points.at(-1);
+    if (!path || !dest || path.cost > maxBudget + EPS) return;
+    if (!isValidAt(dest)) return;
+    if (!best || path.cost < best.cost - EPS) best = { ...path, dest };
+  };
+
+  for (const cand of directCandidates) consider(cand);
+  if (best) return best;
+
+  for (const r of [1.0, 2.0, 3.0, 4.5, 6.0, 7.5, 9.0, 12.0]) {
+    if (r > maxBudget + EPS) break;
+    const valid = APPROACH_DIRS.map(([dx, dz]) => {
+      const x = actor.pos.x + dx * r;
+      const z = actor.pos.z + dz * r;
+      return { x, y: groundHeightAt(ctx.map, x, z), z };
+    })
+      .filter((p) => isWalkableCell(ctx.map, p) && isValidAt(p))
+      .sort((a, b) => flatDistance(a, targetPt) - flatDistance(b, targetPt));
+    for (const cand of valid) consider(cand);
+    if (best) return best;
   }
   return null;
 }
@@ -417,15 +486,25 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
     let reasons = [...base, ...plan.reasons.filter((r) => !base.some((b) => b.code === r.code))];
     let from = a.pos;
     const target = t.type === 'creature' ? entity : undefined;
-    if (target && reasons.length && reasons.every((r) => ['tooFar', 'outOfRange', 'noLineOfSight'].includes(r.code))) {
-      const walk = adapter.approach(s, a.id, def, target.id, ctx, choice);
-      if (walk) {
-        const afterMove = atPosition(s, a, walk.dest);
-        const allOk =
-          !picked.length ||
-          adapter.planTargets(afterMove, a.id, def, { entities: [...picked, target.id] }, ctx, choice).reasons
-            .length === 0;
-        if (allOk) {
+    const isPointSpec = t.type === 'point' || (t.type === 'area' && t.origin === 'point');
+    if (reasons.length && reasons.every((r) => ['tooFar', 'outOfRange', 'noLineOfSight'].includes(r.code))) {
+      if (target) {
+        const walk = adapter.approach(s, a.id, def, target.id, ctx, choice);
+        if (walk) {
+          const afterMove = atPosition(s, a, walk.dest);
+          const allOk =
+            !picked.length ||
+            adapter.planTargets(afterMove, a.id, def, { entities: [...picked, target.id] }, ctx, choice).reasons
+              .length === 0;
+          if (allOk) {
+            from = walk.dest;
+            reasons = showPath(walk);
+            out.click.push(move(walk.dest));
+          }
+        }
+      } else if (isPointSpec && spec.point) {
+        const walk = approachPointForSpec(s, a, def, spec, range.long, budget, ctx, choice);
+        if (walk) {
           from = walk.dest;
           reasons = showPath(walk);
           out.click.push(move(walk.dest));

@@ -1,5 +1,5 @@
 import { activeStatusIds } from '../conditions/predicates';
-import { type Draft, reject } from '../context';
+import { type AiReactionDecider, type Draft, reject } from '../context';
 import { emit } from '../events/emit';
 import { newTurnState } from '../pipeline/economy';
 import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resolve';
@@ -37,9 +37,14 @@ export function checkCombatEnd(d: TurnDraft): boolean {
   const enemies = combatants.filter((c) => c.faction === 'hostile');
   const allies = combatants.filter((c) => c.faction === 'party');
   const active = (c: Creature) => c.life.state === 'alive' && !c.fled;
-  const won = !enemies.some(active);
-  if (!won && allies.some(active)) return false;
-  const result = won ? 'victory' : allies.some((c) => c.fled) ? 'fled' : 'defeat';
+  const anyAllies = allies.some(active);
+  const anyEnemies = enemies.some(active);
+  if (anyAllies && anyEnemies) return false;
+  const result: 'victory' | 'defeat' | 'fled' = !anyAllies
+    ? allies.some((c) => c.fled)
+      ? 'fled'
+      : 'defeat'
+    : 'victory';
   for (const c of combatants) {
     if (c.concentration?.actionId === 'spiritualWeapon') endConcentration(s, c.id, content, out);
     removeStatuses(s, c.id, 'notYetActed', content, out);
@@ -52,7 +57,7 @@ export function checkCombatEnd(d: TurnDraft): boolean {
   s.mode = result === 'defeat' ? 'ended' : 'exploration';
   if (result === 'defeat') s.flags['scene.outcome'] = 'defeat';
   emit(s, out, { t: 'combatEnded', result });
-  if (won) {
+  if (result === 'victory') {
     let amount = 0;
     for (const c of enemies) {
       if (c.fled) continue;
@@ -159,6 +164,7 @@ function activateGroupActor(
   map: CompiledMap | undefined,
   actor: EntityId,
   hops = 0,
+  decideAiReaction?: AiReactionDecider,
 ): void {
   const b = s.combat;
   if (!b) return;
@@ -178,7 +184,7 @@ function activateGroupActor(
     return;
   }
 
-  beginTurn(s, content, out, map, false, hops);
+  beginTurn(s, content, out, map, false, hops, decideAiReaction);
 }
 
 export function beginTurn(
@@ -188,6 +194,7 @@ export function beginTurn(
   map?: CompiledMap,
   newRound = false,
   hops = 0,
+  decideAiReaction?: AiReactionDecider,
 ): void {
   const b = s.combat;
   if (!b) return;
@@ -202,13 +209,19 @@ export function beginTurn(
   emit(s, out, { t: 'turnStarted', actor });
   tickStatuses(s, { phase: 'turnStart', actor }, content, out);
   b.turn.movementLeft = speedOf(s, actor, content);
-  const startStatus = turnStartRules(s, actor, content, map, out);
+  const startStatus = turnStartRules(s, actor, content, map, out, decideAiReaction);
   if (startStatus === 'paused' || s.pendingReaction) return;
   const cur = s.entities[actor];
   if (!cur || cur.fled || cur.life.state !== 'alive') {
-    const td: TurnDraft = { s, content, out, ...(map ? { map } : {}) };
+    const td: TurnDraft = {
+      s,
+      content,
+      out,
+      ...(map ? { map } : {}),
+      ...(decideAiReaction ? { decideAiReaction } : {}),
+    };
     if (checkCombatEnd(td)) return;
-    if (hops < b.order.length && turnEndRules(s, actor, content, map, out) === 'continue') {
+    if (hops < b.order.length && turnEndRules(s, actor, content, map, out, decideAiReaction) === 'continue') {
       advanceTurn(td, hops + 1, !startedAlive);
     }
   }
@@ -216,7 +229,7 @@ export function beginTurn(
 
 /** Свободное переключение активного бойца внутри общего блока инициативы (BG3 Shared Initiative Group). */
 export function switchTurnActor(d: Draft, actor: EntityId): void {
-  const { s, content, out, map } = d;
+  const { s, content, out, map, decideAiReaction } = d;
   const b = s.combat;
   if (!b) reject('notInCombat');
   if (s.pendingReaction) reject('reactionPending');
@@ -227,12 +240,12 @@ export function switchTurnActor(d: Draft, actor: EntityId): void {
   if (b.groupDone?.includes(actor)) reject('notYourTurn');
 
   b.groupTurns = { ...(b.groupTurns ?? {}), [curId]: cloneState(b.turn) };
-  activateGroupActor(s, content, out, map, actor, 0);
+  activateGroupActor(s, content, out, map, actor, 0, decideAiReaction);
 }
 
 /** Продолжение после onTurnEnd, в том числе при паузе на реакции на урон поверхности. */
 export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
-  const { s, content, out, map } = d;
+  const { s, content, out, map, decideAiReaction } = d;
   const b = s.combat;
   if (!b || s.pendingReaction) return;
   const actor = b.turn.actorId;
@@ -252,7 +265,7 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
     const span = blockSpan(s);
     const remaining = span.ids.filter((id) => !done.has(id));
     if (remaining.length > 0) {
-      activateGroupActor(s, content, out, map, remaining[0] as EntityId, hops);
+      activateGroupActor(s, content, out, map, remaining[0] as EntityId, hops, decideAiReaction);
       return;
     }
 
@@ -273,15 +286,15 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
     const entry = b.order[b.index];
     const c = entry && s.entities[entry.entityId];
     if (!c || c.fled || c.life.state === 'dead') continue;
-    beginTurn(s, content, out, map, b.round !== previousRound, hops);
+    beginTurn(s, content, out, map, b.round !== previousRound, hops, decideAiReaction);
     return;
   }
   reject('noCombatants');
 }
 
 export function endTurn(d: Draft, actor: string): void {
-  const { s, content, out, map } = d;
+  const { s, content, out, map, decideAiReaction } = d;
   if (!s.combat) reject('notInCombat');
   if (s.combat.turn.actorId !== actor) reject('notYourTurn');
-  if (turnEndRules(s, actor, content, map, out) === 'continue') advanceTurn(d);
+  if (turnEndRules(s, actor, content, map, out, decideAiReaction) === 'continue') advanceTurn(d);
 }

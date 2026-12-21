@@ -1695,7 +1695,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
       stats: [
         {
           label: { key: 'ui.end.stat.rounds' },
-          value: s.combat?.round ?? Math.max(0, ...events.map((e) => (e.t === 'roundStarted' ? e.round : 0))),
+          value:
+            s.combat?.round ??
+            (() => {
+              const maxRound = Math.max(0, ...events.map((e) => (e.t === 'roundStarted' ? e.round : 0)));
+              if (maxRound > 0) return maxRound;
+              return events.some((e) => e.t === 'combatStarted' || e.t === 'combatEnded') ? 1 : 0;
+            })(),
         },
         {
           label: { key: 'ui.end.stat.damageDealt' },

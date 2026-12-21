@@ -15,7 +15,7 @@
  */
 
 import type { EvalEvent } from '../conditions/evaluate';
-import { reject } from '../context';
+import { type AiReactionDecider, reject } from '../context';
 import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
 import type { Command } from '../types/commands';
@@ -96,6 +96,8 @@ export interface Session {
   packet?: { applied: boolean; target: EntityId; source?: EntityId; halveDamage?: boolean; reduceDamage?: number };
   /** `seq` событий, уже разобранных `afterEvents` (вложенные `runEffects` не разбирают их повторно). */
   handled: Set<number>;
+  /** Синхронный выбор реакции для ИИ (`controller === 'ai'`). */
+  decideAiReaction?: AiReactionDecider;
   /** Сессия для пробного прогона (полезность реакции): без решений игрока, со своими счётчиками. */
   fork: () => Session;
 }

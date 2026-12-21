@@ -8,7 +8,7 @@ import { checkRolled } from '../pipeline/saves';
 import { lineOfSightFn } from '../pipeline/targets';
 import { d20Test } from '../rolls/d20';
 import type { Command } from '../types/commands';
-import type { DialogueNode, DialogueOption } from '../types/content';
+import type { DialogueDef, DialogueNode, DialogueOption } from '../types/content';
 import type { GameEventBody, RollBreakdown } from '../types/events';
 import type { DialogueState } from '../types/state';
 import { applyStoryEffects } from './storyEffects';
@@ -106,6 +106,36 @@ function enter(d: Draft, dialogue: DialogueState, next: string): void {
   }
 }
 
+/** Ищет первого не-партийного NPC-спикера в графе диалога (если диалог начинается с рассказчика). */
+function findDialogueNpcPartner(d: Draft, def: DialogueDef): string | undefined {
+  const { s } = d;
+  const visited = new Set<string>();
+  const queue: string[] = [def.start];
+  while (queue.length > 0) {
+    const id = queue.shift();
+    if (!id || visited.has(id)) continue;
+    visited.add(id);
+    const node = def.nodes[id];
+    if (!node) continue;
+    if (
+      'speaker' in node &&
+      node.speaker &&
+      node.speaker !== 'narrator' &&
+      !s.party.members.includes(node.speaker) &&
+      s.entities[node.speaker]
+    ) {
+      return node.speaker;
+    }
+    if (node.kind === 'line' || node.kind === 'effect') queue.push(node.next);
+    else if (node.kind === 'choice') {
+      for (const opt of node.options) queue.push(opt.next);
+    } else if (node.kind === 'check') {
+      queue.push(node.onSuccess, node.onFail);
+    }
+  }
+  return undefined;
+}
+
 export function startDialogue(d: Draft, dialogueId: string, actor: string, npc?: string): void {
   const { s, content } = d;
   if (s.mode !== 'exploration') reject('busy');
@@ -113,7 +143,9 @@ export function startDialogue(d: Draft, dialogueId: string, actor: string, npc?:
   if (!def) reject('unknownDialogue');
   const first = def.nodes[def.start];
   const speaker = first && 'speaker' in first ? first.speaker : undefined;
-  const partner = npc ?? (speaker && s.entities[speaker] ? speaker : undefined);
+  const partner =
+    npc ??
+    (speaker && s.entities[speaker] ? speaker : speaker === 'narrator' ? findDialogueNpcPartner(d, def) : undefined);
   s.mode = 'dialogue';
   s.dialogue = { dialogueId, actor, nodeId: def.start, ...(partner ? { npc: partner } : {}) };
   delete s.paths;

@@ -6,7 +6,7 @@
  * — Снизу — док пронумерованных ответов с бейджами проверок `[Убеждение · СЛ 15 · 65%]` или кнопкой «Далее» (`Space`).
  */
 import type { DialogueOptionVM, DialogueVM, UiText } from '@luprodo/game';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Glyph } from '../components/Glyph';
 import { type UiApi, useSessionValue, useUi } from '../context';
@@ -101,21 +101,41 @@ interface FlankCharacter {
   portrait?: string | undefined;
 }
 
+interface FlankCharacterRaw {
+  name: UiText;
+  portrait?: string | undefined;
+}
+
 export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass; chapter?: string | undefined }) {
   const t = useT();
   const { d, prefix, chapter } = props;
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
+  const memRef = useRef<{ dialogueId: string; left: FlankCharacterRaw | null; right: FlankCharacterRaw | null }>({
+    dialogueId: d.dialogueId,
+    left: null,
+    right: null,
+  });
+
+  if (memRef.current.dialogueId !== d.dialogueId) {
+    memRef.current = { dialogueId: d.dialogueId, left: null, right: null };
+  }
+  useEffect(() => {
+    void d.dialogueId;
+    setHistoryOpen(false);
+  }, [d.dialogueId]);
 
   const partyData = useSessionValue((vm, s) => {
     const actor = vm.portrait(d.actor);
     const partyIds = vm.party().members.map((m) => m.id);
     const npcId = s.getState().dialogue?.npc;
     const npc = npcId && npcId !== d.actor ? vm.portrait(npcId) : null;
+    const speakerPortrait = d.speaker?.entity ? vm.portrait(d.speaker.entity)?.portrait : undefined;
     return {
       actor: actor ? { name: actor.name, portrait: actor.portrait } : null,
       npc: npc ? { name: npc.name, portrait: npc.portrait } : null,
       partyIds,
+      speakerPortrait,
     };
   });
 
@@ -131,21 +151,30 @@ export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass
 
   const speakerSide: SpeakerSide = isNarrator ? 'narrator' : isPartySpeaking ? 'left' : 'right';
   const speakerName = d.speaker ? t(d.speaker.name) : t('ui.dialogue.narrator');
+  const resolvedSpeakerPortrait = d.speaker?.portrait ?? partyData.speakerPortrait;
 
-  const leftChar: FlankCharacter | null = partyData.actor
-    ? { name: t(partyData.actor.name), portrait: partyData.actor.portrait }
-    : isPartySpeaking && d.speaker
-      ? { name: t(d.speaker.name), portrait: d.speaker.portrait }
-      : null;
+  if (isPartySpeaking && d.speaker) {
+    memRef.current.left = { name: d.speaker.name, portrait: resolvedSpeakerPortrait };
+  } else if (!isNarrator && !isPartySpeaking && d.speaker) {
+    memRef.current.right = { name: d.speaker.name, portrait: resolvedSpeakerPortrait };
+  }
 
-  const rightChar: FlankCharacter | null =
+  const leftRaw: FlankCharacterRaw | null =
+    isPartySpeaking && d.speaker
+      ? { name: d.speaker.name, portrait: resolvedSpeakerPortrait }
+      : (memRef.current.left ??
+        (partyData.actor ? { name: partyData.actor.name, portrait: partyData.actor.portrait } : null));
+
+  const rightRaw: FlankCharacterRaw | null =
     !isNarrator && !isPartySpeaking && d.speaker
-      ? { name: t(d.speaker.name), portrait: d.speaker.portrait }
-      : partyData.npc
-        ? { name: t(partyData.npc.name), portrait: partyData.npc.portrait }
-        : null;
+      ? { name: d.speaker.name, portrait: resolvedSpeakerPortrait }
+      : (memRef.current.right ??
+        (partyData.npc ? { name: partyData.npc.name, portrait: partyData.npc.portrait } : null));
 
-  const showRight = rightChar !== null && !(isNarrator && !partyData.npc);
+  const leftChar: FlankCharacter | null = leftRaw ? { name: t(leftRaw.name), portrait: leftRaw.portrait } : null;
+  const rightChar: FlankCharacter | null = rightRaw ? { name: t(rightRaw.name), portrait: rightRaw.portrait } : null;
+
+  const showRight = rightChar !== null;
   const leftActive = isPartySpeaking || isChoosing;
   const rightActive = !isNarrator && !isPartySpeaking && !isChoosing;
 
@@ -159,7 +188,7 @@ export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass
         {leftChar ? (
           <div className={`lp-vn__flank lp-vn__flank--left ${leftActive ? 'is-active' : 'is-dim'}`}>
             <div className="lp-vn__portrait lp-portrait-frame">
-              <PortraitImg portrait={leftChar.portrait} name={leftChar.name} />
+              <PortraitImg key={leftChar.portrait ?? leftChar.name} portrait={leftChar.portrait} name={leftChar.name} />
             </div>
             <div className="lp-vn__flankname lp-title">{leftChar.name}</div>
           </div>
@@ -220,7 +249,11 @@ export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass
         {showRight && rightChar ? (
           <div className={`lp-vn__flank lp-vn__flank--right ${rightActive ? 'is-active' : 'is-dim'}`}>
             <div className="lp-vn__portrait lp-portrait-frame">
-              <PortraitImg portrait={rightChar.portrait} name={rightChar.name} />
+              <PortraitImg
+                key={rightChar.portrait ?? rightChar.name}
+                portrait={rightChar.portrait}
+                name={rightChar.name}
+              />
             </div>
             <div className="lp-vn__flankname lp-title">{rightChar.name}</div>
           </div>

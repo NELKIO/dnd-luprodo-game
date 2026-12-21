@@ -421,4 +421,13 @@ describe('saves', () => {
       expect(loadGame(storage, slot)).toBeNull();
     }
   });
+
+  it('persists scenarioId in SaveRecord and SaveSlotMeta index', () => {
+    const storage = createMemoryStorage();
+    const state = { ...exploreState(), scenarioId: 'stage0-caravan' };
+    const saved = saveGame(storage, QUICKSAVE_SLOT, state, { preset: 'sakura', savedAt: 500 });
+    expect(saved.scenarioId).toBe('stage0-caravan');
+    expect(listSaves(storage)[0]?.scenarioId).toBe('stage0-caravan');
+    expect(loadGame(storage, QUICKSAVE_SLOT)?.scenarioId).toBe('stage0-caravan');
+  });
 });

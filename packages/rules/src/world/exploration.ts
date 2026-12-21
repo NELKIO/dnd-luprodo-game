@@ -169,7 +169,7 @@ function walk(d: Draft, c: Creature, path: Vec3[], climb = false): void {
   }
   const valid = validateMove(s, move, content, map);
   if (!valid.ok) throw new Rejected(valid.reasons);
-  resolveMove(s, move, content, map, out);
+  resolveMove(s, move, content, map, out, d.decideAiReaction);
   if (!turn && !s.pendingReaction) {
     const end = path.at(-1);
     if (end && flatDistance(c.pos, end) < EPS) {

@@ -23,7 +23,7 @@ function rail(id: string, x: number, z: number, right: number, end: number, y = 
     id,
     kind: 'wall',
     min: v(x, y, z),
-    max: v(right, y + 0.9, end),
+    max: v(right, y + 0.6, end),
     material: 'astral_balustrade',
     tags: ['parapet'],
   });
@@ -71,7 +71,7 @@ for (const side of ['s', 'n'] as const) {
     });
     for (const [u, t, height] of [
       [17.5, 11.5, 3.75],
-      [10.5, 14.5, 2.75],
+      [9.5, 10.5, 2.75],
     ] as const) {
       const cx = x(u),
         cz = z(t);
@@ -116,13 +116,13 @@ export const astralBridge: MapDef = {
   props,
   spawns: [
     { id: 'teamA_1', entityTemplate: 'kairen', pos: v(8.25, 0, 16.25), facing: east, faction: 'party' },
-    { id: 'teamA_2', entityTemplate: 'ilvera', pos: v(6.75, 0, 13.75), facing: east, faction: 'party' },
+    { id: 'teamA_2', entityTemplate: 'ilvera', pos: v(7.25, 0, 14.75), facing: east, faction: 'party' },
     { id: 'teamA_3', entityTemplate: 'tamir', pos: v(8.25, 0, 18.25), facing: east, faction: 'party' },
-    { id: 'teamA_4', entityTemplate: 'pim', pos: v(5.75, 0, 17.25), facing: east, faction: 'party' },
+    { id: 'teamA_4', entityTemplate: 'pim', pos: v(6.25, 0, 17.25), facing: east, faction: 'party' },
     { id: 'teamB_1', entityTemplate: 'battleMage', pos: v(38.25, 0, 17.25), facing: -east, faction: 'hostile' },
     { id: 'teamB_2', entityTemplate: 'banditBruiser', pos: v(35.75, 0, 16.25), facing: -east, faction: 'hostile' },
     { id: 'teamB_3', entityTemplate: 'goblin', pos: v(35.75, 0, 18.25), facing: -east, faction: 'hostile' },
-    { id: 'teamB_4', entityTemplate: 'assassin', pos: v(37.25, 0, 20.25), facing: -east, faction: 'hostile' },
+    { id: 'teamB_4', entityTemplate: 'assassin', pos: v(36.75, 0, 19.25), facing: -east, faction: 'hostile' },
     { id: 'teamB_5', entityTemplate: 'goblinArcher', pos: v(23.25, H, 30.25), facing: Math.PI, faction: 'hostile' },
     { id: 'teamB_6', entityTemplate: 'skeletonArcher', pos: v(23.25, H, 3.75), facing: 0, faction: 'hostile' },
   ],

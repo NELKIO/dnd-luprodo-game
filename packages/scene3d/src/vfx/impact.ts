@@ -150,6 +150,80 @@ export function missPuff(ps: ParticleSystem, at: THREE.Vector3): void {
   );
 }
 
+/** Чёткий эффект промаха / рикошета: заметные искры, тонкое кольцо «мимо» и рассеивание. */
+export function missFizzle(ps: ParticleSystem, at: THREE.Vector3, element?: DamageType | string): void {
+  const look = element ? LOOKS[element] : undefined;
+  const c0 = look?.c0 ?? '#fff0c4';
+  const c1 = look?.c1 ?? '#d49a4a';
+  ps.combat?.missRing(at, c0);
+  ps.emit(
+    {
+      layer: 'add',
+      rate: 0,
+      burst: 18,
+      life: [0.22, 0.46],
+      dir: UP,
+      spread: 1.45,
+      speed: [1.5, 3.6],
+      radius: 0.1,
+      drag: 2.6,
+      gravity: 4.2,
+      color0: c0,
+      color1: c1,
+      size: [0.14, 0.035],
+      alpha: 0.95,
+      duration: 0.05,
+    },
+    at,
+  );
+  ps.emit(
+    {
+      layer: 'alpha',
+      rate: 0,
+      burst: 10,
+      life: [0.35, 0.65],
+      dir: UP,
+      spread: 1.35,
+      speed: [0.45, 1.3],
+      radius: 0.14,
+      shape: 'disk',
+      drag: 2.4,
+      color0: '#dcd0bc',
+      color1: '#8f8474',
+      size: [0.18, 0.42],
+      alpha: 0.52,
+      duration: 0.05,
+    },
+    at,
+  );
+}
+
+/** Отражение / успешный спасбросок на 0 урона: короткая вспышка-отскок вокруг цели. */
+export function saveDeflect(ps: ParticleSystem, at: THREE.Vector3): void {
+  ps.combat?.missRing(at, '#c8f0ff');
+  ps.emit(
+    {
+      layer: 'add',
+      rate: 0,
+      burst: 14,
+      life: [0.2, 0.4],
+      dir: UP,
+      spread: 1.5,
+      speed: [1.2, 2.8],
+      radius: 0.22,
+      shape: 'ring',
+      drag: 3,
+      gravity: 0,
+      color0: '#eefbff',
+      color1: '#6cc4ff',
+      size: [0.12, 0.03],
+      alpha: 0.9,
+      duration: 0.05,
+    },
+    at,
+  );
+}
+
 /** Пыль от земли (подъём скелета, падение тела). */
 export function dustRing(ps: ParticleSystem, at: THREE.Vector3, r = 0.6, count = 30): void {
   ps.emit(

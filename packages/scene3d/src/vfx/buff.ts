@@ -195,6 +195,38 @@ const AURAS: Record<string, EmitterSpec> = {
     duration: Number.POSITIVE_INFINITY,
     swirl: 1.2,
   },
+  hidden: {
+    layer: 'alpha',
+    rate: 4.5,
+    life: [0.9, 1.5],
+    dir: UP,
+    spread: 0.25,
+    speed: [0.08, 0.22],
+    radius: 0.42,
+    shape: 'ring',
+    color0: '#6472a0',
+    color1: '#1a1e33',
+    size: [0.22, 0.36],
+    alpha: 0.42,
+    duration: Number.POSITIVE_INFINITY,
+    swirl: 0.6,
+  },
+  invisible: {
+    layer: 'add',
+    rate: 5,
+    life: [0.75, 1.2],
+    dir: UP,
+    spread: 0.2,
+    speed: [0.12, 0.28],
+    radius: 0.4,
+    shape: 'ring',
+    color0: '#d8eeff',
+    color1: '#7098d8',
+    size: [0.08, 0.02],
+    alpha: 0.55,
+    duration: Number.POSITIVE_INFINITY,
+    swirl: 1.0,
+  },
   generic: {
     layer: 'add',
     rate: 4,
@@ -212,20 +244,23 @@ const AURAS: Record<string, EmitterSpec> = {
 };
 
 /** Статусы без ауры (видны позой или ничем). */
-const NO_AURA = new Set(['prone', 'dodging', 'hidden', 'dashing', 'disengaged', 'surprised']);
+const NO_AURA = new Set(['prone', 'dodging', 'dashing', 'disengaged', 'surprised']);
 
 function guardians(follow: THREE.Object3D, height: number) {
   const halo = new SpellGeometry();
-  halo.piece(new THREE.RingGeometry(1.11, 1.16, 64).rotateX(-Math.PI / 2), '#ffbd23');
-  for (let i = 0; i < 5; i++) {
-    const angle = (i * TAU) / 5;
-    halo.piece(new THREE.ConeGeometry(0.13, 0.84, 4).rotateZ(-0.3).translate(1.13, 0.31, 0).rotateY(angle), '#fffacc');
+  const baseY = height * 0.54;
+  // Внешнее кольцо эманации ближе к реальному радиусу 15 фт (~4.0 м) у пола + внутренний хоровод духов на 2.35 м.
+  halo.piece(new THREE.RingGeometry(3.88, 4.02, 64).rotateX(-Math.PI / 2).translate(0, -baseY + 0.1, 0), '#ffbd23');
+  halo.piece(new THREE.RingGeometry(2.26, 2.36, 64).rotateX(-Math.PI / 2), '#ffd95e');
+  for (let i = 0; i < 6; i++) {
+    const angle = (i * TAU) / 6;
+    halo.piece(new THREE.ConeGeometry(0.16, 0.96, 4).rotateZ(-0.28).translate(2.35, 0.34, 0).rotateY(angle), '#fffacc');
     halo.piece(
-      new THREE.OctahedronGeometry(1).scale(0.12, 0.09, 0.32).translate(1.04, -0.05, 0).rotateY(angle),
+      new THREE.OctahedronGeometry(1).scale(0.15, 0.11, 0.38).translate(2.22, -0.04, 0).rotateY(angle),
       '#ffae22',
     );
     halo.piece(
-      new THREE.OctahedronGeometry(1).scale(0.07, 0.18, 0.07).translate(1, -0.22, 0).rotateY(angle),
+      new THREE.OctahedronGeometry(1).scale(0.08, 0.22, 0.08).translate(2.18, -0.24, 0).rotateY(angle),
       '#ffe966',
     );
   }
@@ -234,7 +269,7 @@ function guardians(follow: THREE.Object3D, height: number) {
     new THREE.MeshBasicMaterial({
       vertexColors: true,
       transparent: true,
-      opacity: 0.87,
+      opacity: 0.84,
       side: THREE.DoubleSide,
       forceSinglePass: true,
       depthWrite: false,
@@ -242,12 +277,12 @@ function guardians(follow: THREE.Object3D, height: number) {
     }),
   );
   mesh.name = 'vfx:spiritGuardians';
-  mesh.position.y = height * 0.56;
+  mesh.position.y = baseY;
   follow.add(mesh);
   return {
     update(time: number) {
-      mesh.rotation.set(0.16, time * 1.65, 0);
-      mesh.position.y = height * 0.56 + 0.12 * Math.sin(time * 3);
+      mesh.rotation.set(0, time * 1.15, 0);
+      mesh.position.y = baseY + 0.06 * Math.sin(time * 2.6);
     },
     stop() {
       mesh.removeFromParent();

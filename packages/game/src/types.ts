@@ -74,7 +74,7 @@ export interface PresentationSink {
 
 /** Прогресс очереди подачи. `presentedSeq` — последний показанный `seq` (числа урона и полосы HP показываются по нему). */
 export interface PresentationProgress {
-  phase: 'start' | 'done' | 'timeout' | 'skipped';
+  phase: 'start' | 'impact' | 'done' | 'timeout' | 'skipped';
   events: GameEvent[];
   presentedSeq: number;
 }
@@ -89,6 +89,11 @@ export interface PresentationQueue {
   attach(sink: PresentationSink | null): void;
   /** Поставить пакет в очередь (сессия делает это сама после `send` и удалённых событий). */
   enqueue(events: GameEvent[]): void;
+  /**
+   * Сообщить подписчикам (FloatingText, боевые SFX), что подмножество событий достигло момента контакта/удара.
+   * Каждое событие доставляется не более раза; неуведомлённые события автоматически досылаются при завершении пакета.
+   */
+  notifyImpact(events: GameEvent[]): void;
   /** Последний показанный `seq` (или пропущенный по таймауту). */
   readonly presentedSeq: number;
   /** События, ещё не показанные (в порядке `seq`, включая проигрываемый пакет). */

@@ -570,6 +570,14 @@ function targetReasons(
       if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
       if (id !== c.id && creatureDistance(c, tc) > range + EPS)
         out.push({ code: 'tooFar', params: { m: range, target: id } });
+      const hostileAction =
+        def.tags.includes('harmful') ||
+        def.resolution.kind === 'attack' ||
+        def.resolution.kind === 'save' ||
+        def.resolution.kind === 'check';
+      if (hostileAction && tc.faction === 'neutral') {
+        out.push({ code: 'isNeutral', params: { target: id } });
+      }
       if (
         (def.tags.includes('harmful') || def.resolution.kind === 'attack') &&
         c.statuses.some((s) => s.statusId === 'charmed' && s.sourceId === id)
@@ -646,7 +654,7 @@ function targetReasons(
       }
       if (
         obscured(state, content, c, p, distanceToPoint(c, p)) ||
-        (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.1 }))
+        (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.9 }))
       )
         out.push({ code: 'noLineOfSight' });
     }

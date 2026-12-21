@@ -174,6 +174,8 @@ export interface Sight {
   cx: number;
   cy: number;
   cz: number;
+  /** Нижняя граница лучей силуэта по Y (`to.y + 0,05`), чтобы лучи не уходили в пол под целью. */
+  minY: number;
   /** Полуширина силуэта вдоль горизонтали поперёк линии взгляда. */
   rx: number;
   rz: number;
@@ -193,6 +195,7 @@ export function prepareSight(map: CompiledMap, from: Vec3, to: Vec3, opts: Sight
     cx: to.x,
     cy: to.y + (opts.toHeight ?? TARGET_CENTER_HEIGHT),
     cz: to.z,
+    minY: to.y + 0.05,
     rx: hl > 1e-9 ? (hz / hl) * COVER_HALF_WIDTH : COVER_HALF_WIDTH,
     rz: hl > 1e-9 ? (-hx / hl) * COVER_HALF_WIDTH : 0,
   };
@@ -205,7 +208,7 @@ export function sightRayRank(s: Sight, k: number): CoverRank {
   let tz = s.cz;
   if (k > 0) {
     const side = k % 2 === 1 ? -1 : 1;
-    ty = s.cy + (k <= 2 ? -COVER_HALF_HEIGHT : COVER_HALF_HEIGHT);
+    ty = k <= 2 ? Math.max(s.minY, s.cy - COVER_HALF_HEIGHT) : s.cy + COVER_HALF_HEIGHT;
     // Угол силуэта внутри стены/колонны рядом с целью — не часть тела: подтягиваем его к оси цели.
     for (const pull of CORNER_PULL) {
       tx = s.cx + side * s.rx * pull;
@@ -219,12 +222,23 @@ export function sightRayRank(s: Sight, k: number): CoverRank {
 /** Число лучей силуэта. */
 export const SIGHT_RAYS = 5;
 
+/** Односторонняя проверка линии видимости (от `from` к силуэту в `to`). */
+export function hasDirectLineOfSight(map: CompiledMap, from: Vec3, to: Vec3, opts: SightOptions = {}): boolean {
+  const s = prepareSight(map, from, to, opts);
+  for (let k = 0; k < SIGHT_RAYS; k++) if (sightRayRank(s, k) < 3) return true;
+  return false;
+}
+
 /**
  * Видит ли существо в `from` существо в `to` (y — опора): хотя бы один луч силуэта не перекрыт полным блокером.
+ * Для проверки «существо → существо» (без явных высот AoE/точки) учитывает симметричное выглядывание из-за укрытия
+ * (`from → to || to → from`), устраняя одностороннюю асимметрию «глаз за колонной vs 0,8 м силуэт».
  * Равносильно `coverBetween(map, from, to, opts) !== 'full'`.
  */
 export function hasLineOfSight(map: CompiledMap, from: Vec3, to: Vec3, opts: SightOptions = {}): boolean {
-  const s = prepareSight(map, from, to, opts);
-  for (let k = 0; k < SIGHT_RAYS; k++) if (sightRayRank(s, k) < 3) return true;
+  if (hasDirectLineOfSight(map, from, to, opts)) return true;
+  if (opts.fromHeight === undefined && opts.toHeight === undefined) {
+    return hasDirectLineOfSight(map, to, from, opts);
+  }
   return false;
 }

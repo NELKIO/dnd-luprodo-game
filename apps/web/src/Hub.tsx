@@ -19,16 +19,24 @@ export interface HubProps {
   onCreator(): void;
 }
 
+function saveChapterLabel(save: SaveRecord, t: Translate): string {
+  const sid = save.scenarioId ?? save.state.scenarioId;
+  if (sid === 'stage0-caravan') return t('ui.hub.chapter.caravan');
+  return t('ui.hub.chapter.trial');
+}
+
 function formatSaveMeta(save: SaveRecord, lang: Lang, t: Translate): string {
   const time = new Date(save.savedAt).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'en-GB', {
     hour: '2-digit',
     minute: '2-digit',
   });
+  const chapter = saveChapterLabel(save, t);
   const mode = t(`ui.hub.mode.${save.mode}`);
-  if (save.mode === 'combat' && save.round !== undefined) {
-    return t('ui.hub.saveMetaCombat', { mode, round: save.round, time });
-  }
-  return t('ui.hub.saveMeta', { mode, time });
+  const detail =
+    save.mode === 'combat' && save.round !== undefined
+      ? t('ui.hub.saveMetaCombat', { mode, round: save.round, time })
+      : t('ui.hub.saveMeta', { mode, time });
+  return `${chapter} · ${detail}`;
 }
 
 function preview(preset: AtmospherePreset) {
@@ -147,7 +155,7 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
               <button
                 type="button"
                 className="hub-btn"
-                onClick={() => onPlay(preset, 'start', 'stage0-caravan')}
+                onClick={() => onPlay('twilight', 'start', 'stage0-caravan')}
                 data-menu-caravan
               >
                 <Glyph name="daggers" /> {t('ui.hub.caravan')}

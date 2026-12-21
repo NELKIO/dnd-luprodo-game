@@ -5,7 +5,6 @@
  */
 import type { ContainerRef, InventoryVM, ItemVM } from '@luprodo/game';
 import { type CSSProperties, useMemo } from 'react';
-import { useArt } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Btn, SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
@@ -231,9 +230,8 @@ function InvPartyTab(props: {
 }
 
 function Paperdoll(props: { inv: InventoryVM; portrait?: string | undefined }) {
-  const art = useArt();
   const t = useT();
-  const standee = art.standee(props.portrait);
+  const name = t(props.inv.name);
   return (
     <div className="lp-doll">
       <div className="lp-doll__col">
@@ -241,12 +239,8 @@ function Paperdoll(props: { inv: InventoryVM; portrait?: string | undefined }) {
           <EquipCell key={s} inv={props.inv} slot={s} />
         ))}
       </div>
-      <div className="lp-doll__figure">
-        {standee ? (
-          <img src={standee} alt="" draggable={false} />
-        ) : (
-          <PortraitImg portrait={props.portrait} name={t(props.inv.name)} />
-        )}
+      <div className="lp-doll__figure lp-portrait-frame">
+        <PortraitImg key={props.portrait ?? props.inv.ownerId} portrait={props.portrait} name={name} />
         <span className="lp-doll__ac" title={t('ui.hud.acValue', { n: props.inv.ac })}>
           <Glyph name="shield" />
           <b>{props.inv.ac}</b>

@@ -44,6 +44,16 @@ describe('url', () => {
       dev: true,
     });
     expect(parseRoute('?preset=twilight')).toMatchObject({ page: 'game', preset: 'twilight', cp: 'start' });
+    expect(parseRoute('?scenario=stage0-caravan')).toMatchObject({
+      page: 'game',
+      preset: 'twilight',
+      scenario: 'stage0-caravan',
+    });
+    expect(parseRoute('?scenario=stage0-caravan&preset=sakura')).toMatchObject({
+      page: 'game',
+      preset: 'sakura',
+      scenario: 'stage0-caravan',
+    });
   });
 
   it('normalizes S4 only', () => {

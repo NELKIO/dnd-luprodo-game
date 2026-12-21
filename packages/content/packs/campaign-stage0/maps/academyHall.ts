@@ -133,7 +133,7 @@ for (const side of ['w', 'e']) {
     ['s', 11],
     ['n', 25],
   ] as const) {
-    props.push({ id: `brazier_${end}${side}`, kind: 'brazier', pos: v(x(12.25), 0, z), rotY: 0, blocks: brazier });
+    props.push({ id: `brazier_${end}${side}`, kind: 'brazier', pos: v(x(12.5), 0, z), rotY: 0, blocks: brazier });
   }
   props.push(
     {
@@ -144,7 +144,7 @@ for (const side of ['w', 'e']) {
       blocks: { min: v(-0.25, 0, -0.25), max: v(0.25, 1, 0.25) },
       hazardOnBreak: 'fire',
     },
-    { id: `desk_gallery_${side}`, kind: 'desk', pos: v(x(12), H, 31.75), rotY: Math.PI, blocks: desk },
+    { id: `desk_gallery_${side}`, kind: 'desk', pos: v(x(10.25), H, 32.5), rotY: Math.PI, blocks: desk },
     { id: `bookshelf_n_${side}`, kind: 'bookshelf', pos: v(x(9), H, 34.75), rotY: Math.PI, blocks: shelf },
     { id: `banner_n_${side}`, kind: 'banner', pos: v(x(14), 5.2, 35.45), rotY: Math.PI },
     { id: `torch_${side}1`, kind: 'torch', pos: v(x(0.6), 2.6, 7.5), rotY: inward, interact: ['use'] },

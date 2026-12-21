@@ -8,7 +8,7 @@
  */
 import type { Vec3 } from '../types/core';
 import type { CompiledMap, CoverLevel } from '../types/map';
-import { prepareSight, SIGHT_RAYS, type SightOptions, sightRayRank } from './los';
+import { hasDirectLineOfSight, prepareSight, SIGHT_RAYS, type SightOptions, sightRayRank } from './los';
 
 export { COVER_HALF_HEIGHT, COVER_HALF_WIDTH } from './los';
 
@@ -25,7 +25,12 @@ export function coverBetween(map: CompiledMap, from: Vec3, to: Vec3, opts: Sight
     if (rank >= 2) threeQuarters++;
     if (rank >= 3) full++;
   }
-  if (full === SIGHT_RAYS) return 'full';
+  if (full === SIGHT_RAYS) {
+    if (opts.fromHeight === undefined && opts.toHeight === undefined && hasDirectLineOfSight(map, to, from, opts)) {
+      return 'threeQuarters';
+    }
+    return 'full';
+  }
   if (threeQuarters >= 3) return 'threeQuarters';
   if (any >= 1) return 'half';
   return 'none';

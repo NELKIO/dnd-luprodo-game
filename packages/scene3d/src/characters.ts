@@ -150,9 +150,21 @@ export interface CharacterSet {
   dispose(): void;
 }
 
+type StealthVisual = 'none' | 'hidden' | 'invisible';
+
+interface SavedMeshMat {
+  orig: THREE.Material | THREE.Material[];
+  clone: THREE.Material | THREE.Material[];
+  castShadow: boolean;
+}
+
 interface Entry {
   id: EntityId;
   view: CharacterView;
+  stealth: StealthVisual;
+  baseScale: THREE.Vector3;
+  basePosY: number;
+  stealthSaved: Map<THREE.Mesh, SavedMeshMat> | null;
 }
 
 interface JumpMotion {
@@ -167,6 +179,86 @@ interface JumpMotion {
   landedFired: boolean;
   onLand?: (() => void) | undefined;
   resolve: () => void;
+}
+
+function stealthVisualOf(c: Creature): StealthVisual {
+  if (c.life.state === 'dead') return 'none';
+  let hidden = false;
+  for (const s of c.statuses) {
+    if (s.statusId === 'invisible') return 'invisible';
+    if (s.statusId === 'hidden') hidden = true;
+  }
+  return hidden ? 'hidden' : 'none';
+}
+
+const STEALTH_HIDDEN_TINT = new THREE.Color('#3a4668');
+const STEALTH_INVISIBLE_TINT = new THREE.Color('#9cb8e8');
+
+function cloneStealthMaterial(mat: THREE.Material, mode: 'hidden' | 'invisible'): THREE.Material {
+  const c = mat.clone();
+  c.transparent = true;
+  c.opacity = mode === 'invisible' ? 0.32 : 0.54;
+  c.depthWrite = mode !== 'invisible';
+  const tinted = c as THREE.Material & { color?: THREE.Color };
+  if (tinted.color?.isColor) {
+    tinted.color.lerp(
+      mode === 'invisible' ? STEALTH_INVISIBLE_TINT : STEALTH_HIDDEN_TINT,
+      mode === 'invisible' ? 0.32 : 0.38,
+    );
+  }
+  c.needsUpdate = true;
+  return c;
+}
+
+function disposeMaterialOrList(mat: THREE.Material | THREE.Material[]) {
+  if (Array.isArray(mat)) for (const m of mat) m.dispose();
+  else mat.dispose();
+}
+
+function clearStealthVisual(entry: Entry, restorePose = true) {
+  if (entry.stealthSaved) {
+    for (const [mesh, saved] of entry.stealthSaved) {
+      mesh.material = saved.orig;
+      mesh.castShadow = saved.castShadow;
+      disposeMaterialOrList(saved.clone);
+    }
+    entry.stealthSaved.clear();
+    entry.stealthSaved = null;
+  }
+  entry.stealth = 'none';
+  if (restorePose && entry.view.model) {
+    entry.view.model.scale.copy(entry.baseScale);
+    entry.view.model.position.y = entry.basePosY;
+  }
+}
+
+function applyStealthVisual(entry: Entry, mode: StealthVisual, jumping: boolean) {
+  if (mode !== entry.stealth) {
+    clearStealthVisual(entry, !jumping);
+    if (mode !== 'none') {
+      const saved = new Map<THREE.Mesh, SavedMeshMat>();
+      for (const mesh of entry.view.meshes) {
+        const orig = mesh.material;
+        const clone = Array.isArray(orig)
+          ? orig.map((m) => cloneStealthMaterial(m, mode))
+          : cloneStealthMaterial(orig, mode);
+        saved.set(mesh, { orig, clone, castShadow: mesh.castShadow });
+        mesh.material = clone;
+        if (mode === 'invisible') mesh.castShadow = false;
+      }
+      entry.stealthSaved = saved;
+      entry.stealth = mode;
+    }
+  }
+  if (!jumping && entry.view.model) {
+    if (mode === 'hidden') {
+      entry.view.model.scale.set(entry.baseScale.x * 1.03, entry.baseScale.y * 0.88, entry.baseScale.z * 1.03);
+      entry.view.model.position.y = entry.basePosY - 0.04;
+    } else {
+      entry.view.model.scale.copy(entry.baseScale);
+      entry.view.model.position.y = entry.basePosY;
+    }
+  }
 }
 
 function restingPose(c: Creature) {
@@ -229,7 +321,15 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     }
     view.animator.update(0);
     deps.parent.add(view.root);
-    const entry = { id: c.id, view };
+    const entry: Entry = {
+      id: c.id,
+      view,
+      stealth: 'none',
+      baseScale: view.model ? view.model.scale.clone() : new THREE.Vector3(1, 1, 1),
+      basePosY: view.model ? view.model.position.y : 0,
+      stealthSaved: null,
+    };
+    applyStealthVisual(entry, stealthVisualOf(c), false);
     byId.set(c.id, entry);
     list.push(entry);
   }
@@ -241,6 +341,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     hiddenIds.delete(id);
     faceOverride.delete(id);
     if (!entry) return;
+    clearStealthVisual(entry, false);
     deps.auras.removeAll(`${id}:`);
     deps.parent.remove(entry.view.root);
     entry.view.dispose();
@@ -312,7 +413,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       const facing = dist > 1e-4 ? Math.atan2(dx, dz) : e.view.root.rotation.y;
       const timings = jumpTimings(dist, opts.speed ?? 1);
       const arcH = jumpArcHeight(dist);
-      const baseScale = e.view.model ? e.view.model.scale.clone() : new THREE.Vector3(1, 1, 1);
+      const baseScale = e.baseScale.clone();
       e.view.root.position.set(from.x, from.y, from.z);
       faceOverride.set(id, facing);
       return new Promise<void>((resolve) => {
@@ -387,6 +488,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         // Поза восстанавливается и без live-записи (например, после пропуска подачи).
         const c = state.entities[id];
         if (c) {
+          applyStealthVisual(entry, stealthVisualOf(c), false);
           const base = restingPose(c);
           if (base === 'idle') {
             v.animator.setBase(pose?.moving ? (pose.kind === 'walk' ? 'walk' : 'run') : 'idle');
@@ -409,12 +511,14 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     snap(state) {
       set.cancelJump();
       set.reconcile(state, true);
-      for (const { id, view: v } of list) {
+      for (const entry of list) {
+        const { id, view: v } = entry;
         const c = state.entities[id];
         if (!c) continue;
         if (spawnHidden.has(id) && !spawnPending(id)) set.setVisible(id, true);
         v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
         v.animator.setBase(restingPose(c), { instant: true });
+        applyStealthVisual(entry, stealthVisualOf(c), false);
       }
     },
     dispose() {

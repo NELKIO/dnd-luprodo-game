@@ -392,4 +392,50 @@ describe('provincialRoad & trialCourtyard geometry fixes', () => {
     expect(trialCourtyard.brushes.some((b) => b.id === 'arch_pier_w')).toBe(true);
     expect(trialCourtyard.brushes.some((b) => b.id === 'arch_pier_e')).toBe(true);
   });
+
+  it('provincialRoad и caravanAmbush: плитки луга имеют kind meadow, caravanAmbush получает roadside, а valley не экстраполирует цвета ниже 0', async () => {
+    const { buildArena } = await import('../src/arena');
+    const { buildBackdrop } = await import('../src/backdrop');
+    const { createMaterialFactory } = await import('../src/materials/palette');
+    const { caravanAmbush } = (await import(
+      new URL('../../content/packs/campaign-stage0/caravanChapter.ts', import.meta.url).href
+    )) as { caravanAmbush: MapDef };
+    const compiled = compileMap(caravanAmbush);
+    const kit = mapKit(compiled);
+    const meadowTiles = kit.filter((p) => p.kind === 'meadow');
+    expect(meadowTiles.length).toBeGreaterThan(50);
+
+    const mats = createMaterialFactory('toon');
+    const arena = buildArena(compiled, { assets: {} as never, mats, detail: null });
+    expect(arena.getObjectByName('road:verges')).toBeDefined();
+
+    const bd = buildBackdrop(compiled, mats);
+    const stage = bd.group.getObjectByName('backdrop:caravanAmbush') as THREE.Mesh;
+    const colors = stage.geometry.getAttribute('color');
+    for (let i = 0; i < colors.count; i++) {
+      expect(colors.getX(i)).toBeGreaterThanOrEqual(0);
+      expect(colors.getY(i)).toBeGreaterThanOrEqual(0);
+      expect(colors.getZ(i)).toBeGreaterThanOrEqual(0);
+    }
+    bd.dispose();
+    mats.dispose();
+  });
+
+  it('astralBridge: опорные точки сакур находятся вне проходимых клеток на каменных устоях', async () => {
+    const { astralBridge: def } = (await import(
+      new URL('../../content/packs/campaign-stage0/maps/astralBridge.ts', import.meta.url).href
+    )) as { astralBridge: MapDef };
+    const compiled = compileMap(def);
+    for (const [x, z] of [
+      [0.6, 4.2],
+      [0.6, 10.4],
+      [0.6, 29.8],
+      [43.4, 4.2],
+      [43.4, 23.6],
+      [43.4, 29.8],
+    ] as const) {
+      const cell = Math.floor(z / def.cell) * compiled.cols + Math.floor(x / def.cell);
+      expect(compiled.walkable[cell], `foothold (${x}, ${z})`).toBe(0);
+    }
+  });
 });

@@ -127,6 +127,14 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   if (code === 'Escape') {
     e.preventDefault();
     if (d.tips.closeAll()) return;
+    if (st.windows.mainMenu) {
+      if (st.windows.settings) d.closeTop();
+      return;
+    }
+    if (st.windows.settings || st.windows.pause) {
+      d.closeTop();
+      return;
+    }
     if (st.pinnedHover) {
       set({ pinnedHover: null });
       return;
@@ -135,19 +143,19 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
       set({ focusRoll: null });
       return;
     }
-    if (st.windows.mainMenu) return;
     if (d.closeTop()) return;
     session.input.key('Escape', mods);
     return;
   }
-  if (st.windows.pause || st.windows.mainMenu) return;
+  if (st.windows.pause || st.windows.mainMenu || st.windows.settings) return;
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
   // Space/Tab/Enter на кнопке, вкладке, ссылке, ключевом слове или в окне — обычное поведение браузера.
   const gameFocus = isWorldTarget(e.target) && !hasModal(st.windows);
   if (FOCUS_KEYS.has(code) && !gameFocus) return;
 
   const roll = session.vm.pendingRoll();
   if (roll) {
-    if ((code === 'Space' || code === 'Enter') && roll.canContinue) {
+    if ((code === 'Space' || code === 'Enter' || code === 'NumpadEnter') && roll.canContinue) {
       e.preventDefault();
       d.send({ t: 'dialogueContinue' });
     }
@@ -166,12 +174,18 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
       }
       return;
     }
-    if ((code === 'Space' || code === 'Enter') && dlg.canContinue && dlg.options.length === 0) {
+    if (
+      (code === 'Space' || code === 'Enter' || code === 'NumpadEnter') &&
+      dlg.canContinue &&
+      dlg.options.length === 0
+    ) {
       e.preventDefault();
       d.send({ t: 'dialogueContinue' });
     }
     return;
   }
+  if (session.getState?.()?.mode === 'ended') return;
+  if (hasModal(st.windows)) return;
   const isTargeting = session.input.mode?.kind === 'targeting';
   if (
     code === 'Space' ||

@@ -72,10 +72,13 @@ export {
 } from './occlusion';
 export {
   type ActionStyle,
+  actionDamageType,
   actionStyle,
   createPresenter,
   type PresentApi,
   type PresentOverride,
+  projectileFor,
+  resolveVariantDef,
   spawnChangeOf,
   splitActionGroup,
 } from './present';

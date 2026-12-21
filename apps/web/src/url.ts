@@ -12,6 +12,11 @@ export const PRESETS = ['sakura', 'twilight'] as const;
 export type AtmospherePreset = (typeof PRESETS)[number];
 export const DEFAULT_PRESET = PRESETS[0];
 
+/** Пресет по умолчанию для конкретного сценария (сумеречные главы открываются в `twilight`). */
+export function defaultPresetForScenario(scenario?: string): AtmospherePreset {
+  return scenario === 'stage0-caravan' ? 'twilight' : DEFAULT_PRESET;
+}
+
 export interface GameRoute {
   page: 'game';
   skin: SkinId;
@@ -67,7 +72,7 @@ export function parseRoute(search: string): Route {
   return {
     page: 'game',
     skin: normalizeSkinId(skin) ?? DEFAULT_SKIN,
-    preset: preset === 'twilight' ? preset : DEFAULT_PRESET,
+    preset: preset === 'sakura' || preset === 'twilight' ? preset : defaultPresetForScenario(scenario ?? undefined),
     cp: isCheckpoint(cp) ? cp : 'start',
     ...(scenario ? { scenario } : {}),
     ...(seed ? { seed } : {}),

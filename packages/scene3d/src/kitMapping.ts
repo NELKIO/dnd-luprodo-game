@@ -259,7 +259,7 @@ function courtyardRect(brushes: readonly MapBrush[], w: number, d: number): Box3
 /** Тон плиты 2 × 2 м: разброс заметнее рисунка кита — сетка 2 м читается. */
 const FLOOR_TONES = ['#f6e2bf', '#e6cb9f', '#d5bb93', '#efd5ab', '#dccab0', '#e1c494'];
 const CARPET_TONES = ['#a8323e', '#982a36', '#b03844'];
-const MEADOW_TONES = ['#96ab68', '#89a05d', '#a2b474', '#8e9e62'];
+const MEADOW_TONES = ['#7c8d5e', '#718254', '#889668', '#6d7d52'];
 const RUNIC_TONES = ['#c7d4ee', '#b8c8e6', '#d4dff5'];
 
 function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
@@ -342,7 +342,7 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
           piece: dirt,
           box: dirtTileBox(dirt, tile, top),
           rotY: rot,
-          kind: 'foliage',
+          kind: 'meadow',
           tint: MEADOW_TONES[Math.floor(hash01(`${key}:t`) * MEADOW_TONES.length)] as string,
           modular: true,
           brush: b.id,

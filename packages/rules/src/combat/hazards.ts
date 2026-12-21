@@ -17,6 +17,7 @@
  *   розыгрыш `burst` в точке объекта без действующего существа (источник — разрушивший), затем поверхность
  *   `MapProp.hazardOnBreak` радиусом 1,5 м. Объекты не получают урон ядом и психической энергией.
  */
+import { isProtectedNeutralNpc } from '../effects/life';
 import { emit } from '../events/emit';
 import { provokeAlong } from '../pipeline/reactions';
 import { runEffects } from '../pipeline/run';
@@ -63,7 +64,8 @@ export function runHazard(
 ): void {
   const effects = session.content.hazards[h.hazard]?.[which];
   const c = draft.entities[victim];
-  if (!effects || effects.length === 0 || !c || c.life.state === 'dead') return;
+  if (!effects || effects.length === 0 || !c || c.life.state === 'dead' || isProtectedNeutralNpc(c, session.content))
+    return;
   if (!draft.hazards.some((x) => x.id === h.id)) return;
   const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : victim;
   runEffects(

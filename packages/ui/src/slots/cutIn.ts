@@ -63,7 +63,7 @@ export const CUTIN_ACCENT: Readonly<Record<CutInKind, CutInAccent>> = {
   finisher: 'violet',
 };
 /** Тайминг врезки: въезд, удержание, исчезновение (CSS-анимация растягивается на `durationMs`). */
-export const CUTIN_TIMING = { enterMs: 160, holdMs: 650, exitMs: 180 } as const;
+export const CUTIN_TIMING = { enterMs: 130, holdMs: 420, exitMs: 150 } as const;
 export const CUTIN_DURATION_MS = CUTIN_TIMING.enterMs + CUTIN_TIMING.holdMs + CUTIN_TIMING.exitMs;
 /** Кулдаун для «низких» врезок (`spell`, `finisher`) с начала предыдущей врезки. */
 export const CUTIN_COOLDOWN_MS = 1400;
@@ -86,6 +86,40 @@ const DEFAULT_SHOUT: Readonly<Record<CutInKind, string>> = {
   finisher: 'ui.cutin.shout.finisher',
 };
 
+const SPELL_FIRE_RE = /fire|flame|burn|scorch|hellish|inferno|ember/i;
+const SPELL_LIGHTNING_RE = /lightning|thunder|shatter|storm|bolt/i;
+const SPELL_COLD_RE = /frost|cold|ice|freez|chill|agathys/i;
+const SPELL_RADIANT_RE = /heal|cure|wound|bless|sacred|guiding|moonbeam|guardian|preserve|layonhands|radiant|smite/i;
+const SPELL_SHADOW_RE = /hex|hunger|hadar|toll|blight|necrotic|curse|mockery|dark|shadow|fear/i;
+const SPELL_CONTROL_RE = /hold|web|grease|entangle|hypnotic|faerie|sleep|fog|command|charm|slow|banish/i;
+const SPELL_DEFENSE_RE = /shield|haste|misty|ward|mirror|blur|wildshape|barkskin|invis|armor|protect|sanctuary/i;
+const SPELL_MARTIAL_RE = /smite|surge|rage|flurry|trip|strike|weapon|slash|cleave/i;
+
+function spellShoutKey(actionId: string, def: ContentBundle['actions'][string]): string {
+  const school = def.spell?.school;
+  const heals = def.outcomes.always?.some((e) => e.e === 'heal') || def.outcomes.onHit?.some((e) => e.e === 'heal');
+  if (SPELL_FIRE_RE.test(actionId)) return 'ui.cutin.shout.fire';
+  if (SPELL_COLD_RE.test(actionId)) return 'ui.cutin.shout.cold';
+  if (SPELL_RADIANT_RE.test(actionId) || heals) return 'ui.cutin.shout.radiant';
+  if (SPELL_SHADOW_RE.test(actionId) || school === 'necromancy') return 'ui.cutin.shout.shadow';
+  if (SPELL_LIGHTNING_RE.test(actionId) && !/guiding|fire/i.test(actionId)) return 'ui.cutin.shout.lightning';
+  if (SPELL_CONTROL_RE.test(actionId) || school === 'enchantment' || school === 'illusion') {
+    return 'ui.cutin.shout.control';
+  }
+  if (SPELL_DEFENSE_RE.test(actionId) || school === 'abjuration') return 'ui.cutin.shout.defense';
+  if (SPELL_MARTIAL_RE.test(actionId) || def.tags.includes('weapon')) return 'ui.cutin.shout.martial';
+  return DEFAULT_SHOUT.spell;
+}
+
+function reactionShoutKey(reactionId: string): string {
+  if (/shield|ward|deflect|parry/i.test(reactionId)) return 'ui.cutin.shout.reactionDefense';
+  if (/counterspell/i.test(reactionId)) return 'ui.cutin.shout.reactionCounter';
+  if (/cuttingWords/i.test(reactionId)) return 'ui.cutin.shout.reactionMock';
+  if (/hellish|rebuke/i.test(reactionId)) return 'ui.cutin.shout.fire';
+  if (/opportunity|riposte|attack/i.test(reactionId)) return 'ui.cutin.shout.martial';
+  return DEFAULT_SHOUT.reaction;
+}
+
 const text = (v: string | { text: string }): UiText => (typeof v === 'string' ? { key: v } : v);
 const hasLoc = (content: ContentBundle, key: string) => !!(content.loc?.ru?.[key] || content.loc?.en?.[key]);
 
@@ -102,6 +136,7 @@ interface Candidate {
   seq: number;
   title?: UiText;
   badge?: UiText;
+  shoutKey?: string;
 }
 
 function voiceFor(
@@ -147,6 +182,7 @@ function candidates(
         seq: e.seq,
         title: { key: def.name },
         badge: { key: 'ui.cutin.badge.spell', params: { level: e.slotLevel ?? 1 } },
+        shoutKey: spellShoutKey(e.action, def),
       });
     } else if (e.t === 'reactionUsed') {
       const def = content.reactions[e.reaction];
@@ -157,6 +193,7 @@ function candidates(
         seq: e.seq,
         title: { key: 'ui.cutin.reactionTitle', params: { reaction: { key: def.name } } },
         badge: { key: 'ui.cutin.badge.reaction' },
+        shoutKey: reactionShoutKey(e.reaction),
       });
     } else if (e.t === 'life' && (e.state === 'dead' || e.state === 'downed') && inCombat) {
       const victim = state.entities[e.who];
@@ -205,7 +242,7 @@ export function extractCutIns(
       ...(portrait !== undefined ? { portrait } : {}),
       actorName: text(actor.name),
       title: voice.title ?? c.title ?? { key: `ui.cutin.${c.kind}` },
-      shout: voice.shout ?? { key: DEFAULT_SHOUT[c.kind], params: { who: text(actor.name) } },
+      shout: voice.shout ?? { key: c.shoutKey ?? DEFAULT_SHOUT[c.kind], params: { who: text(actor.name) } },
       ...(c.badge ? { badge: c.badge } : {}),
       accent: voice.accent ?? CUTIN_ACCENT[c.kind],
       durationMs: CUTIN_DURATION_MS,

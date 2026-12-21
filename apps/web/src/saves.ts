@@ -28,6 +28,7 @@ export interface SaveRecord {
   /** Unix-время, мс. */
   savedAt: number;
   title: string;
+  scenarioId?: string;
   preset: SavePreset;
   mode: GameState['mode'];
   round?: number;
@@ -43,6 +44,8 @@ export interface SaveMeta {
   preset: SavePreset;
   /** По умолчанию — `state.mapId`. */
   title?: string;
+  /** По умолчанию — `state.scenarioId`. */
+  scenarioId?: string;
   /** По умолчанию — имена (или ключи локализации имён) членов отряда. */
   partyNames?: string[];
   /** По умолчанию — `Date.now()`. */
@@ -210,11 +213,13 @@ export function createSaveRecord(slot: string, state: GameState, meta: SaveMeta)
     throw new SaveError('invalidState', `saves.invalidPreset: ${String(meta.preset)}`);
   }
   const clean = sanitizeState(state);
+  const scenarioId = meta.scenarioId ?? clean.scenarioId;
   const record: SaveRecord = {
     schemaVersion: SAVE_SCHEMA_VERSION,
     slot,
     savedAt: Number.isFinite(meta.savedAt) ? (meta.savedAt as number) : Date.now(),
     title: meta.title ?? clean.mapId,
+    ...(scenarioId ? { scenarioId } : {}),
     preset: meta.preset,
     mode: clean.mode,
     partyNames: meta.partyNames ? [...meta.partyNames] : partyNamesOf(clean),
@@ -234,11 +239,13 @@ export function parseSaveRecord(x: unknown): SaveRecord | null {
   if (typeof r.preset !== 'string' || !(SAVE_PRESETS as readonly string[]).includes(r.preset)) return null;
   const state = cleanState(r.state);
   if (!state) return null;
+  const scenarioId = typeof r.scenarioId === 'string' && r.scenarioId ? r.scenarioId : state.scenarioId;
   const record: SaveRecord = {
     schemaVersion: SAVE_SCHEMA_VERSION,
     slot: r.slot,
     savedAt: r.savedAt,
     title: typeof r.title === 'string' ? r.title : state.mapId,
+    ...(scenarioId ? { scenarioId } : {}),
     preset: r.preset as SavePreset,
     mode: state.mode,
     partyNames:
@@ -270,6 +277,7 @@ function parseMeta(x: unknown): SaveSlotMeta | null {
     slot: m.slot,
     savedAt: m.savedAt,
     title: m.title,
+    ...(typeof m.scenarioId === 'string' && m.scenarioId ? { scenarioId: m.scenarioId } : {}),
     preset: m.preset as SavePreset,
     mode: m.mode as GameState['mode'],
     partyNames: [...(m.partyNames as string[])],

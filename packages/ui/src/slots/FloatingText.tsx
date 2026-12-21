@@ -8,11 +8,12 @@ import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { damageRollInBatch } from '../adapters/rolls';
 import { useScale, useSessionValue, useUi } from '../context';
-import type { EntityId, GameEvent, Vec3 } from '../gameTypes';
+import type { ContentBundle, EntityId, GameEvent, Vec3 } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 
 export const FLOAT_LIFETIME_MS = 1500;
+export const FLOAT_MISS_LIFETIME_MS = 1900;
 export const FOCUS_BEACON_MS = 2200;
 /** Высота полосы HP и чисел урона над точкой существа, м. */
 const BAR_HEIGHT = 2.02;
@@ -28,6 +29,7 @@ interface FloatItem {
   crit?: boolean;
   note?: string;
   rollId?: string;
+  durationMs?: number;
   stack: number;
 }
 
@@ -48,18 +50,27 @@ interface WorldBarVM {
 export function floatsFromEvents(
   events: readonly GameEvent[],
   t: ReturnType<typeof useT>,
+  content?: ContentBundle,
 ): Omit<FloatItem, 'id' | 'stack'>[] {
   const out: Omit<FloatItem, 'id' | 'stack'>[] = [];
+  const restartedConc = new Set<EntityId>();
+  for (const ev of events) {
+    if (ev.t === 'concentration' && ev.op === 'start') restartedConc.add(ev.who);
+  }
   events.forEach((e, i) => {
     if (e.t === 'damage') {
       const roll = damageRollInBatch(events, i);
-      const note = e.crit
-        ? t('ui.float.crit')
-        : e.resisted === 'resist'
-          ? t('ui.float.resisted')
-          : e.resisted === 'immune'
-            ? t('ui.float.immune')
-            : undefined;
+      if (e.resisted === 'immune') {
+        out.push({
+          entity: e.target,
+          text: t('ui.float.immune'),
+          kind: 'info',
+          type: e.type,
+          ...(roll ? { rollId: roll.id } : {}),
+        });
+        return;
+      }
+      const note = e.crit ? t('ui.float.crit') : e.resisted === 'resist' ? t('ui.float.resisted') : undefined;
       out.push({
         entity: e.target,
         text: t('ui.float.damage', { n: e.amount }),
@@ -71,8 +82,21 @@ export function floatsFromEvents(
       });
     } else if (e.t === 'healed') {
       out.push({ entity: e.target, text: t('ui.float.heal', { n: e.amount }), kind: 'heal' });
-    } else if (e.t === 'roll' && e.roll.kind === 'attack' && e.roll.against && e.roll.outcome === 'failure') {
-      out.push({ entity: e.roll.against, text: t('ui.float.miss'), kind: 'miss', rollId: e.roll.id });
+    } else if (
+      e.t === 'roll' &&
+      e.roll.kind === 'attack' &&
+      e.roll.against &&
+      (e.roll.outcome === 'failure' || e.roll.outcome === 'critFailure')
+    ) {
+      const fumble = e.roll.outcome === 'critFailure';
+      out.push({
+        entity: e.roll.against,
+        text: t(fumble ? 'ui.float.critFailure' : 'ui.float.miss'),
+        kind: 'miss',
+        ...(fumble ? { crit: true } : {}),
+        durationMs: FLOAT_MISS_LIFETIME_MS,
+        rollId: e.roll.id,
+      });
     } else if (e.t === 'roll' && e.roll.kind === 'save') {
       const ok = e.roll.outcome === 'success' || e.roll.outcome === 'critSuccess';
       out.push({
@@ -80,6 +104,20 @@ export function floatsFromEvents(
         text: t(`ui.float.save.${ok ? 'success' : 'failure'}`),
         kind: 'info',
         rollId: e.roll.id,
+      });
+    } else if (e.t === 'reactionUsed') {
+      const def = content?.reactions?.[e.reaction];
+      const name = def ? t(def.name) : t('ui.reaction.title');
+      out.push({
+        entity: e.who,
+        text: t('ui.float.reaction', { name }),
+        kind: 'info',
+      });
+    } else if (e.t === 'concentration' && e.op === 'end' && !restartedConc.has(e.who)) {
+      out.push({
+        entity: e.who,
+        text: t('ui.float.concentrationLost'),
+        kind: 'info',
       });
     }
   });
@@ -178,24 +216,38 @@ export function FloatingText(_: SlotProps) {
     return { bars, inspected };
   });
 
-  // Подписка на пакеты подачи (всплывающие числа урона).
+  // Подписка на пакеты подачи (всплывающие числа урона и промахи — в момент контакта `phase === 'impact'`).
   useEffect(() => {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const off = session.presentation.subscribe((p) => {
-      if (p.phase !== 'start') return;
-      const fresh = floatsFromEvents(p.events, tRef.current).map((f) => ({ ...f, id: ++seq.current }));
+      if (p.phase !== 'impact') return;
+      const fresh = floatsFromEvents(p.events, tRef.current, session.content).map((f) => ({
+        ...f,
+        id: ++seq.current,
+      }));
       if (fresh.length === 0) return;
-      const lastId = seq.current;
       setItems((cur) => {
         const next = [...cur];
         for (const f of fresh) next.push({ ...f, stack: next.filter((x) => x.entity === f.entity).length });
         return next;
       });
-      const timer = setTimeout(() => {
-        timers.delete(timer);
-        setItems((cur) => cur.filter((x) => x.id > lastId));
-      }, FLOAT_LIFETIME_MS);
-      timers.add(timer);
+      const byDur = new Map<number, Set<number>>();
+      for (const f of fresh) {
+        const ms = f.durationMs ?? FLOAT_LIFETIME_MS;
+        let ids = byDur.get(ms);
+        if (!ids) {
+          ids = new Set<number>();
+          byDur.set(ms, ids);
+        }
+        ids.add(f.id);
+      }
+      for (const [ms, ids] of byDur) {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          setItems((cur) => cur.filter((x) => !ids.has(x.id)));
+        }, ms);
+        timers.add(timer);
+      }
     });
     return () => {
       off();
@@ -362,6 +414,7 @@ export function FloatingText(_: SlotProps) {
             style={
               {
                 '--float-stack': it.stack,
+                ...(it.durationMs ? { '--float-dur': `${Math.max(400, it.durationMs - 100)}ms` } : {}),
                 ...(it.type ? { '--kw-color': `var(--dmg-${it.type})` } : {}),
               } as CSSProperties
             }

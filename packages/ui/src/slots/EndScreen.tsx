@@ -101,7 +101,7 @@ export function useEndScreenReady(ended: boolean): boolean {
 }
 
 export function EndScreen(_: SlotProps) {
-  const { setWindows, hub } = useUi();
+  const { session, setWindows, hub } = useUi();
   const ended = useSessionValue((_, s) => s.getState().mode === 'ended');
   const ready = useEndScreenReady(ended);
   const dismissed = useUiState((s) => !!s.windows.endScreenDismissed);
@@ -209,6 +209,19 @@ export function EndScreen(_: SlotProps) {
               <Btn onClick={hub.battle.lobby}>{t('ui.endScreen.lobby')}</Btn>
             </>
           )}
+          {!hub.battle && ended && hub.onQuickLoad && hub.canQuickLoad !== false ? (
+            <Btn variant="primary" onClick={hub.onQuickLoad}>
+              {t('ui.endScreen.loadSave')}
+            </Btn>
+          ) : null}
+          {!hub.battle && ended && hub.onNewGame ? (
+            <Btn
+              {...(!hub.onQuickLoad || hub.canQuickLoad === false ? { variant: 'primary' as const } : {})}
+              onClick={() => hub.onNewGame?.(session.getState().houseRules)}
+            >
+              {t('ui.endScreen.restartChapter')}
+            </Btn>
+          ) : null}
           {(ended || hub.battle) && hub.onMainMenu ? (
             <Btn variant="ghost" onClick={hub.onMainMenu}>
               {t('ui.endScreen.menu')}

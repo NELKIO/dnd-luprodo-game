@@ -151,6 +151,21 @@ function overlapRange(lo: number, hi: number, cell: number, count: number): [num
   return [a, b];
 }
 
+/**
+ * Диапазон клеток для пропов с порогом перекрытия (`0,2 × cell`), чтобы касание края на пару сантиметров
+ * не раздувало мебель/повозки на целую клетку 0,5 м. Непустой проп всегда закрывает хотя бы клетку центра.
+ */
+function propOverlapRange(lo: number, hi: number, cell: number, count: number): [number, number] {
+  const inset = 0.2 * cell;
+  const a = Math.max(0, Math.floor((lo + inset) / cell));
+  const b = Math.min(count - 1, Math.ceil((hi - inset) / cell) - 1);
+  if (a <= b) return [a, b];
+  if (hi - lo <= EPS) return [1, 0];
+  const mid = Math.floor(((lo + hi) * 0.5) / cell);
+  if (mid < 0 || mid >= count) return [1, 0];
+  return [mid, mid];
+}
+
 function propIsPassable(p: MapProp): boolean {
   if (p.state?.destroyed) return true;
   return p.state?.open === true && /door|gate/.test(p.kind);
@@ -257,9 +272,10 @@ function rasterize(def: MapDef): Raster {
     height[i] = s === Number.NEGATIVE_INFINITY ? 0 : s;
   }
 
-  const block = (min: Vec3, max: Vec3, raiseHeight: boolean) => {
-    const [c0, c1] = overlapRange(min.x, max.x, cell, cols);
-    const [r0, r1] = overlapRange(min.z, max.z, cell, rows);
+  const block = (min: Vec3, max: Vec3, raiseHeight: boolean, isProp = false) => {
+    const rangeFn = isProp ? propOverlapRange : overlapRange;
+    const [c0, c1] = rangeFn(min.x, max.x, cell, cols);
+    const [r0, r1] = rangeFn(min.z, max.z, cell, rows);
     for (let r = r0; r <= r1; r++) {
       for (let c = c0; c <= c1; c++) {
         const i = r * cols + c;
@@ -274,7 +290,7 @@ function rasterize(def: MapDef): Raster {
   for (const p of def.props) {
     if (!p.blocks || propIsPassable(p)) continue;
     const box = propBox(p, p.blocks);
-    block(box.min, box.max, false);
+    block(box.min, box.max, false, true);
   }
 
   return { cols, rows, height, walkable, rampOf, difficult };

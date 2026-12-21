@@ -2,7 +2,7 @@
  * Вывод тактического профиля и ролей действий исключительно из данных существа, состояния и контента.
  * Никаких зашитых имён или идентификаторов существ.
  */
-import type { ActionDef, ContentBundle, Creature, GameState } from '@luprodo/rules';
+import type { ActionDef, ContentBundle, Creature, Effect, GameState } from '@luprodo/rules';
 import { attackInfoOf, queries } from '@luprodo/rules';
 import { healEffectOf } from '../client/common';
 import { actionIds, actionRange, attackOf } from '../rulesAdapter';
@@ -21,17 +21,34 @@ export type ActionRole =
   | 'dodge'
   | 'other';
 
-function allOutcomes(def: ActionDef) {
+function collectEffects(effects: readonly Effect[] | undefined, out: Effect[]): void {
+  if (!effects) return;
+  for (const e of effects) {
+    out.push(e);
+    if (e.e === 'save') {
+      collectEffects(e.onFail, out);
+      collectEffects(e.onSuccess, out);
+    } else if (e.e === 'if') {
+      collectEffects(e.then, out);
+      collectEffects(e.else, out);
+    } else if (e.e === 'chance') {
+      collectEffects(e.then, out);
+    }
+  }
+}
+
+export function allOutcomes(def: ActionDef): Effect[] {
   const o = def.outcomes;
-  return [
-    ...(o.once ?? []),
-    ...(o.always ?? []),
-    ...(o.onHit ?? []),
-    ...(o.onCrit ?? []),
-    ...(o.onSaveFail ?? []),
-    ...(Array.isArray(o.onSaveSuccess) ? o.onSaveSuccess : []),
-    ...(o.onCheckSuccess ?? []),
-  ];
+  const out: Effect[] = [];
+  collectEffects(o.once, out);
+  collectEffects(o.always, out);
+  collectEffects(o.onHit, out);
+  collectEffects(o.onCrit, out);
+  collectEffects(o.onSaveFail, out);
+  if (Array.isArray(o.onSaveSuccess)) collectEffects(o.onSaveSuccess, out);
+  collectEffects(o.onCheckSuccess, out);
+  collectEffects(o.onCheckFail, out);
+  return out;
 }
 
 export function dealsFireDamage(def: ActionDef): boolean {
@@ -68,6 +85,7 @@ export function classifyAction(
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'disengaged')) return 'disengage';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'dodging')) return 'dodge';
 
+  if (def.id === 'fogCloud') return 'other';
   if (def.targeting.type === 'area' && def.tags.includes('harmful')) return 'aoeHarmful';
 
   const req = attackOf(s, c, def, content, '', itemId);

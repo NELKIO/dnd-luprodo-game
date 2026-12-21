@@ -86,6 +86,7 @@ function App() {
     (record: SaveRecord) => {
       const r = current.current;
       const lang = r.page === 'gallery' ? 'ru' : r.lang;
+      const scenario = record.state.scenarioId ?? record.scenarioId;
       setInitialSave(record);
       setBattleConfig(undefined);
       go({
@@ -93,6 +94,7 @@ function App() {
         skin: DEFAULT_SKIN,
         preset: record.preset,
         cp: record.mode === 'combat' ? 'combat' : 'start',
+        ...(scenario ? { scenario } : {}),
         lang,
         ui: true,
         dev: false,

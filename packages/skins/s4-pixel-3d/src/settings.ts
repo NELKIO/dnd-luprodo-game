@@ -288,7 +288,7 @@ export function buildScene3DOptions(
     multisampling: settings.multisampling,
     adaptiveResolution: false,
     highlightOutline: false,
-    fogDensity: 0.003,
+    fogDensity: 0.0016,
     postprocess: true,
     shadows: settings.shadows,
     overlayStyle: S4_PRESETS[settings.preset].overlay,

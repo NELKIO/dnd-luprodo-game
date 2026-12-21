@@ -1,4 +1,4 @@
-export { type AiReactionOptions, chooseAiCommand, chooseAiReaction } from './ai/brain';
+export { type AiReactionOptions, chooseAiCommand, chooseAiReaction, evaluateAiReaction } from './ai/brain';
 export { type ActionRole, classifyAction, inferProfile, type TacticalProfile } from './ai/tactics';
 export * from './battle/config';
 export * from './battle/scenarioBuilder';

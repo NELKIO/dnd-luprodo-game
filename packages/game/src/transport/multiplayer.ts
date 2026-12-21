@@ -107,6 +107,8 @@ function validCommand(c: Command, content: ContentBundle): boolean {
   switch (c.t) {
     case 'endTurn':
       return true;
+    case 'switchTurnActor':
+      return id(c.actor);
     case 'reaction':
       return typeof c.accept === 'boolean' && (c.option === undefined || id(c.option));
     case 'moveTo':

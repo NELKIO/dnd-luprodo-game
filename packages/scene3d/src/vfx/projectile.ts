@@ -17,6 +17,8 @@ export type ProjectileKind =
   | 'radiant'
   | 'eldritch'
   | 'lightning'
+  | 'thunder'
+  | 'necrotic'
   | 'acid'
   | 'poison'
   | 'psychic'
@@ -52,6 +54,8 @@ const LIGHT_OF: Partial<Record<ProjectileKind, string>> = {
   radiant: '#ffd770',
   eldritch: '#c654ff',
   lightning: '#5eeeff',
+  thunder: '#8faaff',
+  necrotic: '#58d87a',
   acid: '#a8f038',
   poison: '#82d63c',
   psychic: '#e878ff',
@@ -159,6 +163,34 @@ const TRAILS: Partial<Record<ProjectileKind, EmitterSpec>> = {
     alpha: 0.95,
     duration: Number.POSITIVE_INFINITY,
   },
+  thunder: {
+    layer: 'add',
+    rate: 150,
+    life: [0.16, 0.34],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.5,
+    speed: [0.18, 0.65],
+    radius: 0.06,
+    color0: '#e0f4ff',
+    color1: '#5a68e8',
+    size: [0.26, 0.05],
+    alpha: 0.95,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  necrotic: {
+    layer: 'add',
+    rate: 155,
+    life: [0.22, 0.46],
+    dir: new THREE.Vector3(0, 1, 0),
+    spread: 1.4,
+    speed: [0.1, 0.45],
+    radius: 0.06,
+    color0: '#8cf59a',
+    color1: '#173822',
+    size: [0.28, 0.05],
+    alpha: 0.92,
+    duration: Number.POSITIVE_INFINITY,
+  },
   acid: {
     layer: 'add',
     rate: 140,
@@ -232,6 +264,8 @@ const CORE_GLOW: Partial<Record<ProjectileKind, [string, number]>> = {
   radiant: ['#fff4c0', 3],
   eldritch: ['#e078ff', 2.8],
   lightning: ['#9ef8ff', 3],
+  thunder: ['#b8d4ff', 2.6],
+  necrotic: ['#78ee8c', 2.4],
   acid: ['#ccff54', 2.3],
   poison: ['#9ce84a', 1.8],
   psychic: ['#ff96f5', 2.5],
@@ -430,6 +464,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
           f.trail?.stop();
           if (f.trail) f.trail.follow = null;
           f.glow?.stop();
+          if (f.glow) f.glow.follow = null;
           if (f.light) {
             f.light.intensity = 0;
             lights?.release(f.light);
@@ -441,7 +476,15 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
     },
     dispose() {
       for (const f of flights) {
-        if (f.light) lights?.release(f.light);
+        f.trail?.stop();
+        if (f.trail) f.trail.follow = null;
+        f.glow?.stop();
+        if (f.glow) f.glow.follow = null;
+        if (f.light) {
+          f.light.intensity = 0;
+          lights?.release(f.light);
+        }
+        group.remove(f.obj);
         f.resolve();
       }
       flights.length = 0;

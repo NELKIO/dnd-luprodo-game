@@ -263,8 +263,8 @@ function valley({ stone: s, light: l, w, d, random }: SetPiece) {
   const terrain = new THREE.PlaneGeometry(1, 1, cols, 2 * rows + 1);
   const p = terrain.getAttribute('position');
   const colors = new THREE.BufferAttribute(new Float32Array(p.count * 3), 3);
-  const grass = new THREE.Color('#709958'),
-    wheat = new THREE.Color('#d6bd65');
+  const grass = new THREE.Color('#5c7848'),
+    wheat = new THREE.Color('#bfa968');
   for (let i = 0; i < p.count; i++) {
     const x = w / 2 + (w / 14) * ((i % (cols + 1)) - cols / 2);
     const row = Math.floor(i / (cols + 1));
@@ -272,8 +272,8 @@ function valley({ stone: s, light: l, w, d, random }: SetPiece) {
     const t = k < 0 ? rows - row : row - rows - 1;
     const z = line(x) + k * (half(x) + (t <= 7 ? 2 * t : 14 + (t - 7) ** 2 * 2));
     p.setXYZ(i, x, ground(x, z), z);
-    const c =
-      t === 0 ? new THREE.Color('#c38d5c') : grass.clone().lerp(wheat, random() * 0.45 + 0.2 * Math.sin(z * 0.3));
+    const mix = Math.min(1, Math.max(0, random() * 0.45 + 0.2 * Math.sin(z * 0.3)));
+    const c = t === 0 ? new THREE.Color('#c38d5c') : grass.clone().lerp(wheat, mix);
     colors.setXYZ(i, c.r, c.g, c.b);
   }
   terrain.setAttribute('color', colors);
@@ -357,6 +357,20 @@ function canyon({ w, d, stone: s, light: l, random }: SetPiece, map: CompiledMap
     s.box('#aca5c4', x, -0.245, z, width, 0.19, depth);
     s.box(gold, x, -0.385, z, width, 0.09, depth);
     s.box('#595072', x, -0.615, z, width, 0.37, depth);
+  }
+  // Outer stone abutment piers flanking the non-walkable bridgehead corners (also anchor optional sakura trees).
+  for (const [px, pz] of [
+    [0.6, 4.2],
+    [0.6, 10.4],
+    [0.6, 29.8],
+    [43.4, 4.2],
+    [43.4, 23.6],
+    [43.4, 29.8],
+  ] as const) {
+    s.drum('#49436b', px, -15.8, pz, 1.35, 0.92, 30.8, 8);
+    s.box('#595072', px, -0.58, pz, 1.9, 0.54, 1.9);
+    s.box(gold, px, -0.27, pz, 2.02, 0.08, 2.02);
+    s.box('#aca5c4', px, -0.115, pz, 1.96, 0.23, 1.96);
   }
   for (const k of [-1, 1]) {
     for (const x of [6, cx, w - 6]) {

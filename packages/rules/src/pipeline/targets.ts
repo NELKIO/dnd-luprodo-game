@@ -135,13 +135,19 @@ export function resolveArea(
       ...(direction ? { dir: direction } : {}),
       size,
       ...(width !== undefined ? { width } : {}),
-      fromHeight: 0,
+      fromHeight: TARGET_CENTER_HEIGHT,
     };
   }
   // «от себя»: конус/линия — из центра тела, направление — к точке или явное; эманация — от края следа.
   const center = { x: actor.pos.x, y: actor.pos.y + TARGET_CENTER_HEIGHT, z: actor.pos.z };
   let dir = direction;
-  if (!dir && point) dir = { x: point.x - actor.pos.x, y: 0, z: point.z - actor.pos.z };
+  if (!dir && point) {
+    dir = {
+      x: point.x - actor.pos.x,
+      y: point.y + TARGET_CENTER_HEIGHT - center.y,
+      z: point.z - actor.pos.z,
+    };
+  }
   // Направление обязательно для конуса/линии/куба (`validateAction`); запасное — +Z (без sin/cos: детерминизм движков).
   if (!dir) dir = { x: 0, y: 0, z: 1 };
   if (t.shape === 'emanation' || t.shape === 'sphere') {
@@ -225,10 +231,22 @@ export function circleInArea(center: Vec3, radius: number, a: ResolvedArea): boo
 }
 
 /** Существа в области в порядке id (детерминированно), без полного укрытия от происхождения. */
-export function creaturesInArea(state: GameState, map: CompiledMap | undefined, a: ResolvedArea): EntityId[] {
+export function creaturesInArea(
+  state: GameState,
+  map: CompiledMap | undefined,
+  a: ResolvedArea,
+  opts?: { excludeNeutral?: boolean },
+): EntityId[] {
   const view = map ? mapView(map, state) : undefined;
   return Object.values(state.entities)
-    .filter((c) => !c.fled && c.life.state !== 'dead' && c.id !== a.exclude && creatureInArea(c, a))
+    .filter(
+      (c) =>
+        !c.fled &&
+        c.life.state !== 'dead' &&
+        c.id !== a.exclude &&
+        !(opts?.excludeNeutral && c.faction === 'neutral') &&
+        creatureInArea(c, a),
+    )
     .filter((c) => !view || hasLineOfSight(view, a.origin, c.pos, { fromHeight: a.fromHeight }))
     .map((c) => c.id)
     .sort();

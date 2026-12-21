@@ -38,6 +38,7 @@ import {
 import type { CompiledMap, EntityId, GameEvent, HazardInstance, PropId, Vec3 } from '@luprodo/rules';
 import {
   BlendFunction,
+  CopyPass,
   type Effect,
   EffectComposer,
   EffectPass,
@@ -272,6 +273,10 @@ export interface Scene3D extends Renderer {
 const FOG_COLOR = '#9b8794';
 /** Точечных источников в пуле эффектов (снаряды, вспышки, горящие поверхности; поверхностям — не больше одного). */
 const FX_LIGHTS = 3;
+/** Задержка после завершения финальной подачи/движения перед мягким снижением FPS позади EndScreen, с. */
+const ENDED_SETTLE_SEC = 1.5;
+/** Частота обновления фона после стабилизации EndScreen (плавно, без рывков 15 FPS). */
+const ENDED_FPS = 30;
 
 /**
  * Адаптивный размер карты теней солнца: в пиксельном HD-2D режиме (`internalHeight > 0`) 4096² — 16× перерасход;
@@ -406,6 +411,16 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let controller: CameraController | null = null;
   let loop: RenderLoop | null = null;
   let composer: EffectComposer | null = null;
+  let blitPass: CopyPass | null = null;
+  let endedCachedBuf: THREE.WebGLRenderTarget | null = null;
+  let cachedLastPass: { renderToScreen: boolean; enabled: boolean; needsSwap: boolean } | null = null;
+  function clearEndedCache(): void {
+    endedCachedBuf = null;
+    if (cachedLastPass) {
+      cachedLastPass.renderToScreen = true;
+      cachedLastPass = null;
+    }
+  }
   let renderPass: RenderPass | null = null;
   let outline: OutlineEffect | null = null;
   let outlineHover: OutlineEffect | null = null;
@@ -419,6 +434,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let lastCamera: THREE.Camera | null = null;
   let shake = 0;
   let time = 0;
+  let endedSettle = 0;
   let endedAcc = 0;
   let endedPrimed = false;
   let initStarted = false;
@@ -487,6 +503,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     };
     hooks.postprocess?.(composer, post);
     composer.setSize(ctx.size.width, ctx.size.height, false);
+    blitPass = new CopyPass(null as unknown as THREE.WebGLRenderTarget, false);
+    blitPass.renderToScreen = true;
+    (blitPass.fullscreenMaterial as THREE.ShaderMaterial).defines.FRAMEBUFFER_PRECISION_HIGH = '1';
   }
 
   /** Контуры подсветки: наведённый — отдельным пульсирующим эффектом, остальные — общим. */
@@ -508,40 +527,83 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   // ─── Кадр ────────────────────────────────────────────────────────────────
 
-  /** Повторно вывести уже отрендеренный буфер композера (1 draw call, без пересчёта 3D-сцены и теней). */
+  /**
+   * Повторно вывести уже готовый финальный кадр чистым fullscreen quad copy (1 draw call):
+   * без пересчёта 3D-сцены, без теней, без повторного `PaletteDitherEffect` и без `TeamInk.update()`.
+   */
   function blitCachedComposerFrame(): boolean {
-    if (!composer) return false;
+    if (!composer || !blitPass || !endedCachedBuf) return false;
+    blitPass.render(renderer, endedCachedBuf, null, 0, false);
+    return true;
+  }
+
+  /** Отрендерить композер с сохранением финального пост-кадра в свободный RT и вывести его чистым CopyPass. */
+  function renderComposerAndCache(dt: number): void {
+    if (!composer) return;
     const enabled = composer.passes.filter((p) => p.enabled);
     const last = enabled.at(-1);
-    if (!last?.renderToScreen) return false;
-    let swaps = 0;
-    for (let i = 0; i < enabled.length - 1; i++) {
-      if (enabled[i]?.needsSwap) swaps++;
+    if (!last || !blitPass) {
+      clearEndedCache();
+      composer.render(dt);
+      return;
     }
-    const readBuf = swaps % 2 === 0 ? composer.inputBuffer : composer.outputBuffer;
-    last.render(renderer, readBuf, null, 0, false);
-    return true;
+    if (cachedLastPass && cachedLastPass !== last) {
+      cachedLastPass.renderToScreen = true;
+      cachedLastPass = null;
+    }
+    if (!cachedLastPass && !last.renderToScreen) {
+      endedCachedBuf = null;
+      composer.render(dt);
+      return;
+    }
+    let swapsBeforeLast = 0;
+    for (let i = 0; i < enabled.length - 1; i++) {
+      if (enabled[i]?.needsSwap) swapsBeforeLast++;
+    }
+    // Переключаем `renderToScreen = false` только один раз при входе в кэшируемый режим (без повторных needsUpdate).
+    if (!cachedLastPass) {
+      last.renderToScreen = false;
+      cachedLastPass = last;
+    }
+    composer.render(dt);
+    const writeToOutput = last.needsSwap;
+    endedCachedBuf = (swapsBeforeLast % 2 === 0) === writeToOutput ? composer.outputBuffer : composer.inputBuffer;
+    blitPass.render(renderer, endedCachedBuf, null, 0, false);
   }
 
   function frame(dt: number) {
     if (disposed) return;
     const state = session.getState();
-    // Позади экрана финала (`EndScreen`) прореживаем полный 3D-рендер до ~15 FPS и замораживаем тени;
-    // на промежуточных rAF выводим кэшированный буфер за 1 draw call (не оставляя WebGL drawingBuffer пустым).
+    // Финальный удар, взрыв, падение последнего врага, частицы и пауза 1.5 с перед EndScreen идут на полных 60 FPS
+    // с живыми тенями; только после полного затухания мягко снижаем шаг до 30 FPS и блитим кэш чистым CopyPass.
+    const endedBusy =
+      state.mode === 'ended' &&
+      (!session.presentation.isIdle() || session.live.isMoving() || (presenter?.active ?? false));
     if (state.mode === 'ended') {
-      if (endedPrimed) {
+      if (endedBusy) {
+        endedSettle = 0;
+        endedAcc = 0;
+        clearEndedCache();
+        if (endedPrimed) {
+          endedPrimed = false;
+          if (shadows) renderer.shadowMap.autoUpdate = true;
+        }
+      } else if (endedPrimed) {
         endedAcc += dt;
-        if (endedAcc < 1 / 15) {
+        if (endedAcc < 1 / ENDED_FPS) {
           if (blitCachedComposerFrame()) return;
         }
         dt = endedAcc;
         endedAcc = 0;
       } else {
+        endedSettle += dt;
         endedAcc = 0;
       }
-    } else if (endedPrimed || endedAcc > 0) {
+    } else if (endedPrimed || endedAcc > 0 || endedSettle > 0 || endedCachedBuf || cachedLastPass) {
       endedAcc = 0;
+      endedSettle = 0;
       endedPrimed = false;
+      clearEndedCache();
       if (shadows) renderer.shadowMap.autoUpdate = true;
     }
     // Композер рендерит несколько проходов; статистика — за весь кадр.
@@ -595,9 +657,20 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     if (resolution && loop) resolution.update(loop.stats.frameMs);
     overlay?.update(dt);
     hooks.frame?.(dt, self);
-    if (composer) composer.render(dt);
-    else ctx.render();
-    if (state.mode === 'ended' && !endedPrimed) {
+    const readyToPrimeEnded =
+      state.mode === 'ended' &&
+      !endedBusy &&
+      endedSettle >= ENDED_SETTLE_SEC &&
+      session.presentation.isIdle() &&
+      !session.live.isMoving() &&
+      !(presenter?.active ?? false);
+    if (composer) {
+      if (endedPrimed || readyToPrimeEnded) renderComposerAndCache(dt);
+      else composer.render(dt);
+    } else {
+      ctx.render();
+    }
+    if (readyToPrimeEnded && !endedPrimed) {
       endedPrimed = true;
       if (shadows) renderer.shadowMap.autoUpdate = false;
     }
@@ -662,6 +735,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     backdrop = null;
     lights?.dispose();
     lights = null;
+    clearEndedCache();
+    blitPass?.fullscreenMaterial?.dispose();
+    blitPass?.dispose();
+    blitPass = null;
     composer?.dispose();
     composer = null;
     outline = null;
@@ -712,17 +789,17 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       return assets;
     },
     refreshOccluders() {
-      // The optional spring grove uses courtyard coordinates. Root it on the bridge abutments,
-      // not on the archer decks or over open air. Refit before taking the cutaway bounds.
+      // The optional spring grove uses courtyard coordinates. Root it on the outer masonry abutment piers,
+      // never over the open chasm and never on walkable bridge tiles. Refit before taking the cutaway bounds.
       if (map.def.id === 'astralBridge') {
         const grove = root.getObjectByName('s4:sakura-trees');
         const footholds = [
-          [2.9, 7],
-          [2.9, 27],
-          [1, 21],
-          [41.1, 7],
-          [43, 13],
-          [41.1, 27],
+          [0.6, 4.2],
+          [0.6, 10.4],
+          [0.6, 29.8],
+          [43.4, 4.2],
+          [43.4, 23.6],
+          [43.4, 29.8],
         ] as const;
         grove?.children.forEach((tree, i) => {
           const at = footholds[i];
@@ -926,6 +1003,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       ps.combat?.warmup(renderer, ctx.camera);
       unsubResize = ctx.onResize((s) => {
         endedPrimed = false;
+        endedSettle = 0;
+        clearEndedCache();
         composer?.setSize(s.width, s.height, false);
       });
 
@@ -966,7 +1045,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
             return hooks.presentOverride;
           },
         },
-        { followTurns: opts.followTurns ?? true, speed: opts.presentSpeed ?? 1 },
+        {
+          followTurns: opts.followTurns ?? true,
+          speed: opts.presentSpeed ?? 1,
+          onImpact: (events) => session.presentation.notifyImpact?.(events),
+        },
       );
       // Пакет, просроченный очередью или пропущенный (`skipAll`), прерывается: подача не трогает сцену после.
       unsubPresentation = session.presentation.subscribe((p) => {
@@ -974,7 +1057,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           presenter?.cancel();
           characters.cancelJump();
         }
-        if (p.phase !== 'start') characters.revealSettledSpawns();
+        if (p.phase !== 'start' && p.phase !== 'impact') characters.revealSettledSpawns();
       });
 
       occlusion.refresh();
@@ -985,7 +1068,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     sync(state) {
       if (disposed) return;
       endedPrimed = false;
+      endedSettle = 0;
       endedAcc = 0;
+      clearEndedCache();
       if (shadows) renderer.shadowMap.autoUpdate = true;
       presenter?.cancel();
       characters.snap(state);

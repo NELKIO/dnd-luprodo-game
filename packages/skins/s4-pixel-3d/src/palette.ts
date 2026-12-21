@@ -79,11 +79,11 @@ export const S4_PALETTE_SAKURA = [
   '#e088ab',
   '#f7bfd4',
   '#fff2f6',
-  // Молодая зелень
-  '#1f4f38',
-  '#377a4d',
-  '#62ad64',
-  '#a2d47e',
+  // Природная сдержанная зелень (хвоя, мох, луг, сухой шалфей — без кислотного лайма)
+  '#223f32',
+  '#3e6348',
+  '#638458',
+  '#9eb078',
   // Небо и лазурная магия
   '#2d68bf',
   '#5ea2e6',
@@ -126,12 +126,12 @@ export const S4_LIGHTS = {
 
 export const S4_LIGHTS_SAKURA = {
   sun: '#fff4da',
-  sunIntensity: 3.7,
+  sunIntensity: 2.8,
   hemiSky: '#b2dcff',
   hemiGround: '#dcc0ad',
-  hemiIntensity: 1.6,
+  hemiIntensity: 1.25,
   fill: '#d6e8ff',
-  fillIntensity: 0.58,
+  fillIntensity: 0.45,
   skyTop: '#428be0',
   skyMid: '#94cdfa',
   skyHorizon: '#fff4e8',

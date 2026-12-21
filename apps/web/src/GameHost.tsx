@@ -234,10 +234,36 @@ export function GameHost(props: GameHostProps) {
       props.onExit,
     ],
   );
-  return <GameView key={game.n} game={game.hub} {...props} onNewGame={newGame} />;
+  const loadSave = useCallback(
+    (rec: SaveRecord) => {
+      if (props.match || props.battleConfig) return;
+      const scenarioId = rec.state.scenarioId ?? rec.scenarioId ?? 'stage0-trial';
+      const cp: CheckpointId = rec.mode === 'combat' ? 'combat' : 'start';
+      const hub = createGameSession({
+        cp,
+        scenarioId,
+        saveState: rec.state,
+        autoAi: false,
+      });
+      setGame((g) => ({ n: g.n + 1, hub }));
+      props.onRoute({
+        preset: rec.preset,
+        cp,
+        scenario: scenarioId,
+      });
+    },
+    [props.match, props.battleConfig, props.onRoute],
+  );
+  return <GameView key={game.n} game={game.hub} {...props} onNewGame={newGame} onLoadSave={loadSave} />;
 }
 
-function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: HouseRules): void }) {
+function GameView(
+  props: GameHostProps & {
+    game: HubGame;
+    onNewGame(houseRules: HouseRules): void;
+    onLoadSave(record: SaveRecord): void;
+  },
+) {
   const { game, route, match } = props;
   const { session } = game;
   const worldRef = useRef<HTMLDivElement>(null);
@@ -404,7 +430,8 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     [],
   );
 
-  // WebAudio: один контроллер на игровую сессию, разблокировка по первому жесту, SFX на старте подачи.
+  // WebAudio: один контроллер на игровую сессию, разблокировка по первому жесту,
+  // разделённая озвучка: `start` (каст/движение/начало) и `impact` (попадание/промах/лечение/смерть/итог).
   useEffect(() => {
     const audio = new GameAudio({
       volumes: volumesFromSettings({ volume: uiSettings.current.volume ?? DEFAULT_SETTINGS.volume }),
@@ -413,7 +440,8 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     audioRef.current = audio;
     const detachUnlock = attachUnlock(audio, window);
     const offAudio = session.presentation.subscribe((p) => {
-      if (p.phase === 'start') audio.onEvents(p.events);
+      if (p.phase === 'start') audio.onEvents(p.events, { phase: 'start' });
+      else if (p.phase === 'impact') audio.onEvents(p.events, { phase: 'impact' });
     });
     return () => {
       offAudio();
@@ -448,17 +476,17 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
   useEffect(() => {
     if (isBattleSim) return;
     return session.onEvents((events) => {
-      const shouldSave = events.some(
-        (e) => e.t === 'combatStarted' || e.t === 'roundStarted' || (e.t === 'combatEnded' && e.result === 'victory'),
-      );
+      const isVictory = events.some((e) => e.t === 'combatEnded' && e.result === 'victory');
+      const shouldSave = isVictory || events.some((e) => e.t === 'combatStarted' || e.t === 'roundStarted');
       if (!shouldSave) return;
       if (events.some((e) => e.t === 'combatEnded' && e.result === 'defeat')) return;
       const st = session.getState();
-      if (st.mode === 'ended') return;
+      if (!isVictory && st.mode === 'ended') return;
       try {
         saveGame(defaultSaveStorage(), AUTOSAVE_SLOT, st, {
           preset: host.get().preset,
           title: st.mapId,
+          ...(st.scenarioId ? { scenarioId: st.scenarioId } : {}),
           partyNames: partyNamesFor(session, latest.current.route.lang),
         });
         setCanQuickLoad(true);
@@ -478,10 +506,15 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
     const lang = latest.current.route.lang;
     const tr = hubT(lang);
     const st = session.getState();
+    if (st.mode === 'ended') {
+      showSaveToast(tr('ui.game.saveUnavailable'), 'warn');
+      return null;
+    }
     try {
       const rec = saveGame(defaultSaveStorage(), QUICKSAVE_SLOT, st, {
         preset: host.get().preset,
         title: st.mapId,
+        ...(st.scenarioId ? { scenarioId: st.scenarioId } : {}),
         partyNames: partyNamesFor(session, lang),
       });
       setCanQuickLoad(true);
@@ -503,11 +536,18 @@ function GameView(props: GameHostProps & { game: HubGame; onNewGame(houseRules: 
       showSaveToast(tr('ui.game.noSave'), 'warn');
       return null;
     }
+    const curState = session.getState();
+    const targetScenario = rec.state.scenarioId ?? rec.scenarioId;
+    const sameWorld = curState.mapId === rec.state.mapId && curState.scenarioId === targetScenario;
+    if (!sameWorld) {
+      latest.current.onLoadSave(rec);
+      return rec;
+    }
     try {
       session.debug.load(rec.state);
     } catch {
-      showSaveToast(tr('ui.game.noSave'), 'warn');
-      return null;
+      latest.current.onLoadSave(rec);
+      return rec;
     }
     const superseded = jumps.current;
     jumps.current = [];

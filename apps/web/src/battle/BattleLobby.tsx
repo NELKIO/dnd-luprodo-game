@@ -127,8 +127,17 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
   }, [match, onStart]);
   const [draft, setDraft] = useState<BattleConfig>();
   const config = lobby ? (draft ?? lobby.config) : localConfig;
+  const [seedInput, setSeedInput] = useState<string>(() => config.seed);
+  const lastConfigSeed = useRef(config.seed);
+  useEffect(() => {
+    if (config.seed !== lastConfigSeed.current) {
+      lastConfigSeed.current = config.seed;
+      setSeedInput(config.seed);
+    }
+  }, [config.seed]);
   const guest = !!lobby && lobby.hostId !== room.playerId;
   const busy = !!lobby && (view.connection !== 'online' || lobby.status !== 'lobby');
+  const hasUnsyncedDraft = !!lobby && !!draft && !configsEqual(draft, lobby.config);
   const setConfig = (edit: (c: BattleConfig) => BattleConfig) => {
     if (!lobby) return setLocalConfig(edit);
     if (guest || busy) return;
@@ -137,8 +146,8 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
     if (validateBattleConfig(next, content).ok) room.updateConfig(next);
   };
   useEffect(() => {
-    if (!lobby || view.error || (draft && configsEqual(draft, lobby.config))) setDraft(undefined);
-  }, [lobby, draft, view.error]);
+    if (!lobby || (draft && configsEqual(draft, lobby.config))) setDraft(undefined);
+  }, [lobby, draft]);
   const [alphaTab, setAlphaTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaHeroTab, setBetaHeroTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaTab, setBetaTab] = useState<BetaSourceTab>('encounters');
@@ -269,14 +278,14 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
         <>
           <div className={`bl-scroll${guest ? ' bl-review' : ''}`}>
             {lobby && <RoomBanner room={room} lobby={lobby} t={t} />}
-            <fieldset className="bl-editor" disabled={guest || busy}>
-              {/* Верхняя полоса: 4 арены + атмосфера, сид и домашние правила */}
-              <section className="bl-top" aria-label={t('ui.lobby.arenaSection')}>
-                <div className="bl-top__head">
-                  <h2>
-                    <Glyph name="target" /> {t('ui.lobby.arenas')}
-                  </h2>
-                  <div className="bl-top__tools">
+            {/* Верхняя полоса: 4 арены + атмосфера, сид и домашние правила (кнопка правил доступна и гостям) */}
+            <section className="bl-top" aria-label={t('ui.lobby.arenaSection')}>
+              <div className="bl-top__head">
+                <h2>
+                  <Glyph name="target" /> {t('ui.lobby.arenas')}
+                </h2>
+                <div className="bl-top__tools">
+                  <fieldset className="bl-editor-inline" disabled={guest || busy}>
                     <fieldset className="bl-seg" aria-label={t('ui.hub.atmosphere')}>
                       {PRESETS.map((p) => (
                         <button
@@ -294,9 +303,14 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                     <label className="bl-seed">
                       <span>{t('ui.lobby.seed')}</span>
                       <input
-                        value={config.seed}
+                        value={seedInput}
                         maxLength={64}
-                        onChange={(e) => setConfig((c) => ({ ...c, seed: e.target.value }))}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setSeedInput(v);
+                          lastConfigSeed.current = v;
+                          setConfig((c) => ({ ...c, seed: v }));
+                        }}
                         data-battle-seed
                       />
                       <button
@@ -304,26 +318,32 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                         className="bl-icon-btn"
                         title={t('ui.lobby.randomizeSeed')}
                         aria-label={t('ui.lobby.randomizeSeed')}
-                        onClick={() => setConfig((c) => ({ ...c, seed: randomSeed() }))}
+                        onClick={() => {
+                          const s = randomSeed();
+                          setSeedInput(s);
+                          lastConfigSeed.current = s;
+                          setConfig((c) => ({ ...c, seed: s }));
+                        }}
                         data-battle-randomize
                       >
                         <Glyph name="d20" />
                       </button>
                     </label>
+                  </fieldset>
 
-                    <button
-                      type="button"
-                      className="bl-btn"
-                      aria-expanded={rulesOpen}
-                      onClick={() => setRulesOpen((v) => !v)}
-                      data-house-rules-toggle
-                    >
-                      <Glyph name="gear" /> {t('ui.lobby.houseRules')} ({activeHouseRulesCount}/{HOUSE_RULE_KEYS.length}
-                      )
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    className="bl-btn"
+                    aria-expanded={rulesOpen}
+                    onClick={() => setRulesOpen((v) => !v)}
+                    data-house-rules-toggle
+                  >
+                    <Glyph name="gear" /> {t('ui.lobby.houseRules')} ({activeHouseRulesCount}/{HOUSE_RULE_KEYS.length})
+                  </button>
                 </div>
+              </div>
 
+              <fieldset className="bl-editor" disabled={guest || busy}>
                 <div className="bl-arenas">
                   {arenas.map((arena) => {
                     const selected = config.arenaId === arena.id;
@@ -368,9 +388,11 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                     ))}
                   </div>
                 ) : null}
-              </section>
+              </fieldset>
+            </section>
 
-              {/* Две тактические колонки: Команда Альфа и Команда Бета */}
+            <fieldset className="bl-editor" disabled={guest || busy}>
+              {/* Две тактические колонки: Отряд А и Отряд Б */}
               <div className="bl-teams">
                 {/* КОМАНДА АЛЬФА */}
                 <section
@@ -663,7 +685,23 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
             </div>
 
             {lobby ? (
-              <RoomActions room={room} lobby={lobby} t={t} disabled={busy || !!draft} />
+              <div className="bl-top__tools bl-room-actions">
+                {hasUnsyncedDraft ? (
+                  <button
+                    type="button"
+                    className="bl-btn bl-btn--ghost"
+                    onClick={() => {
+                      setDraft(undefined);
+                      setSeedInput(lobby.config.seed);
+                      lastConfigSeed.current = lobby.config.seed;
+                    }}
+                    data-discard-draft
+                  >
+                    {t('ui.online.discardDraft')}
+                  </button>
+                ) : null}
+                <RoomActions room={room} lobby={lobby} t={t} disabled={busy || hasUnsyncedDraft} />
+              </div>
             ) : (
               <button
                 type="button"

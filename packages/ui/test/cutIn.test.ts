@@ -166,18 +166,18 @@ describe('extractCutIns', () => {
       kind: 'spell',
       accent: 'azure',
       title: { key: content.actions[spellId]?.name },
-      shout: { key: 'ui.cutin.spell' },
       badge: { key: 'ui.cutin.badge.spell', params: { level: 3 } },
     });
+    expect(spell?.shout && 'key' in spell.shout ? spell.shout.key : '').toMatch(/^ui\.cutin\./);
 
     const reaction = extractCutIns([reactionEvent(31, actorId, reactionId)], state, content)[0];
     expect(reaction).toMatchObject({
       kind: 'reaction',
       accent: 'gold',
       title: { key: 'ui.cutin.reactionTitle', params: { reaction: { key: content.reactions[reactionId]?.name } } },
-      shout: { key: 'ui.cutin.reaction' },
       badge: { key: 'ui.cutin.badge.reaction' },
     });
+    expect(reaction?.shout && 'key' in reaction.shout ? reaction.shout.key : '').toMatch(/^ui\.cutin\./);
 
     const finisher = extractCutIns(finisherEvents(32, actorId, enemyId), state, content)[0];
     expect(finisher).toMatchObject({
@@ -489,7 +489,7 @@ describe('CutInOverlay и GameUI', () => {
     expect(css).toContain('font-size: var(--ui-cutin-line-size);');
     expect(css).toMatch(/\.lp-layer--cutin\s*>\s*\*[\s\S]*?pointer-events:\s*none;/);
     expect(css).toMatch(
-      /\.lp-ui\.is-reduced-motion\s+\.lp-cutin\s*\{[\s\S]*?animation:\s*lp-cutin-fade\s+var\(--cutin-dur,\s*990ms\)\s+var\(--ui-ease\)\s+both\s+!important;/,
+      /\.lp-ui\.is-reduced-motion\s+\.lp-cutin\s*\{[\s\S]*?animation:\s*lp-cutin-fade\s+var\(--cutin-dur,\s*700ms\)\s+var\(--ui-ease\)\s+both\s+!important;/,
     );
     expect(css).toMatch(
       /\.lp-ui\.is-reduced-motion\s+\.lp-cutin__lines,\s*\.lp-ui\.is-reduced-motion\s+\.lp-cutin__portrait,\s*\.lp-ui\.is-reduced-motion\s+\.lp-cutin__text\s*\{[\s\S]*?animation:\s*none\s+!important;/,
@@ -581,8 +581,19 @@ describe('локализация ui.cutin.*', () => {
       'ui.cutin.quote',
       'ui.cutin.reaction',
       'ui.cutin.reactionTitle',
+      'ui.cutin.shout.cold',
+      'ui.cutin.shout.control',
       'ui.cutin.shout.crit',
+      'ui.cutin.shout.defense',
       'ui.cutin.shout.finisher',
+      'ui.cutin.shout.fire',
+      'ui.cutin.shout.lightning',
+      'ui.cutin.shout.martial',
+      'ui.cutin.shout.radiant',
+      'ui.cutin.shout.reactionCounter',
+      'ui.cutin.shout.reactionDefense',
+      'ui.cutin.shout.reactionMock',
+      'ui.cutin.shout.shadow',
       'ui.cutin.spell',
     ];
     expect(ruKeys).toEqual(expected);

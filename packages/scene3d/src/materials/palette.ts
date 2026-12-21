@@ -20,7 +20,7 @@ export type MaterialMode = 'pbr' | 'toon' | 'flat';
  * `vfx` (снаряды: стрелы, болты, ядра заклинаний).
  */
 export type MaterialKind =
-  'stone' | 'ground' | 'wood' | 'metal' | 'foliage' | 'cloth' | 'character' | 'prop' | 'backdrop' | 'vfx';
+  'stone' | 'ground' | 'meadow' | 'wood' | 'metal' | 'foliage' | 'cloth' | 'character' | 'prop' | 'backdrop' | 'vfx';
 
 export const PALETTE = {
   limestone: '#e3c48e',

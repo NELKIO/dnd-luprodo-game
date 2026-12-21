@@ -42,7 +42,7 @@ import { creatureDistance } from '../spatial/footprint';
 import type { ContentBundle, Effect, PipelineWindow, ReactionDef } from '../types/content';
 import type { EntityId, ReactionId, Subject } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
-import type { Creature, GameState } from '../types/state';
+import type { Creature, GameState, ReactionPrompt } from '../types/state';
 import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './economy';
 import { runEffects } from './run';
 import { ask, cloneState, PipelinePause, type Session, type WindowContext } from './session';
@@ -327,27 +327,32 @@ function windowPass(
       if (!missile && def.usefulness === 'changesOutcome' && !useful(draft, session, def, c, roles, ctx, option))
         continue;
       offered.add(key);
-      if (policy === 'ask' && c.controller !== 'ai') {
-        const d = ask(
-          draft,
-          session,
-          {
-            who: c.id,
-            reaction: rid as ReactionId,
-            window,
-            trigger: {
-              ...(ctx.actor !== undefined ? { actor: ctx.actor } : {}),
-              ...(ctx.target !== undefined ? { target: ctx.target } : {}),
-              ...(ctx.action !== undefined ? { action: ctx.action } : {}),
-              ...(ctx.roll ? { roll: cloneState(ctx.roll) } : {}),
-              ...(ctx.damage !== undefined ? { damage: ctx.damage } : {}),
-            },
-            ...(options ? { options } : {}),
+      if (policy === 'ask') {
+        const promptBody = {
+          who: c.id,
+          reaction: rid as ReactionId,
+          window,
+          trigger: {
+            ...(ctx.actor !== undefined ? { actor: ctx.actor } : {}),
+            ...(ctx.target !== undefined ? { target: ctx.target } : {}),
+            ...(ctx.action !== undefined ? { action: ctx.action } : {}),
+            ...(ctx.roll ? { roll: cloneState(ctx.roll) } : {}),
+            ...(ctx.damage !== undefined ? { damage: ctx.damage } : {}),
           },
-          out,
-        );
-        if (!d.accept) continue;
-        if (d.option !== undefined && options?.includes(d.option)) option = d.option;
+          ...(options ? { options } : {}),
+        };
+        if (c.controller !== 'ai') {
+          const d = ask(draft, session, promptBody, out);
+          if (!d.accept) continue;
+          if (d.option !== undefined && options?.includes(d.option)) option = d.option;
+        } else if (session.decideAiReaction) {
+          const full: ReactionPrompt = { id: `rp${draft.seq + 1}`, ...promptBody };
+          const d = session.decideAiReaction(draft, full);
+          if (d !== undefined) {
+            if (!d.accept) continue;
+            if (d.option !== undefined && options?.includes(d.option)) option = d.option;
+          }
+        }
       }
       payAndRun(draft, session, def, c, roles, ctx, option, out);
       if (ctx.interrupted) return true;

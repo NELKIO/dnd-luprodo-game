@@ -10,12 +10,14 @@ import {
   deleteCustomCharacter,
   exportCharacterJson,
   getCreatorCatalog,
+  getRosterStatus,
   importCharacterJson,
   isCharacterAppearance,
   listCustomCharacters,
   PORTRAIT_IDS,
   PRESET_BATTLE_ARCHETYPES,
   pointBuySpent,
+  RosterStorageError,
   sanitizeAppearance,
   saveCustomCharacter,
   validateCharacterDraft,
@@ -143,6 +145,7 @@ describe('Character creator', () => {
       if (id === 'wizard') expect(t.reactions).toContain('shield');
       if (id === 'cleric') expect(t.resources?.channelDivinity?.max).toBe(level >= 2 ? 2 : undefined);
       if (id === 'rogue' && level >= 2) expect(p.actions).toContain('cunningDash');
+      expect(t.actions).toContain('search');
       expect(t.resources?.heroicInspiration?.max).toBe(1);
     }
   });
@@ -237,17 +240,38 @@ describe('Character creator', () => {
       },
     };
     expect(listCustomCharacters(store)).toEqual(roster.slice(0, 50));
+    expect(getRosterStatus(store)).toMatchObject({ ok: true, count: 50 });
     expect(() => saveCustomCharacter(draft, store)).toThrow('creator.rosterFull');
     const future = JSON.stringify({ version: 2, roster });
     raw = future;
-    saveCustomCharacter(draft, store);
+    expect(() => saveCustomCharacter(draft, store)).toThrow('creator.rosterCorrupt');
+    expect(getRosterStatus(store)).toMatchObject({ ok: false, code: 'creator.rosterCorrupt' });
     expect(deleteCustomCharacter('hero0', store)).toBe(false);
+    raw = '{broken-json';
+    expect(listCustomCharacters(store)).toEqual([]);
+    expect(() => saveCustomCharacter(draft, store)).toThrow(RosterStorageError);
+    expect(() => saveCustomCharacter(draft, store)).toThrow('creator.rosterCorrupt');
+    expect(raw).toBe('{broken-json');
+    raw = future;
     store.getItem = () => {
       throw new Error('unavailable');
     };
     expect(listCustomCharacters(store)).toEqual([]);
-    saveCustomCharacter(draft, store);
+    expect(() => saveCustomCharacter(draft, store)).toThrow('creator.rosterCorrupt');
     expect(raw).toBe(future);
+  });
+  it('throws creator.quotaExceeded without falling back silently to volatile memory', () => {
+    const quotaStore = {
+      getItem: () => null,
+      setItem: () => {
+        const err = new Error('Storage quota exceeded');
+        err.name = 'QuotaExceededError';
+        throw err;
+      },
+    };
+    expect(() => saveCustomCharacter(draft, quotaStore)).toThrow(RosterStorageError);
+    expect(() => saveCustomCharacter(draft, quotaStore)).toThrow('creator.quotaExceeded');
+    expect(getRosterStatus(quotaStore)).toMatchObject({ ok: true, count: 0, volatile: false });
   });
   it('sanitizes appearance, name and slug', () => {
     expect(isCharacterAppearance({ ...draft.appearance, heightScale: 4 })).toBe(false);

@@ -39,6 +39,11 @@ export function isCharacter(c: Creature, content: ContentBundle): boolean {
   return c.faction === 'party' || templateOf(c, content)?.kind === 'character';
 }
 
+/** Мирный квестовый NPC (`faction: 'neutral'` и `kind: 'npc'`): защищён от урона, AoE и гибели. */
+export function isProtectedNeutralNpc(c: Creature, content: ContentBundle): boolean {
+  return c.faction === 'neutral' && templateOf(c, content)?.kind === 'npc';
+}
+
 function setLife(draft: GameState, c: Creature, state: Creature['life']['state'], out: GameEvent[]): void {
   if (c.life.state === state) return;
   c.life.state = state;
@@ -65,7 +70,7 @@ function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEve
 /** (A4) Смерть без урона (эффект `kill`: Exhaustion 6). Мёртвого не трогает. */
 export function killCreature(draft: GameState, who: EntityId, content: ContentBundle, out: GameEvent[]): void {
   const c = requireCreature(draft, who);
-  if (c.life.state === 'dead') return;
+  if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return;
   die(draft, c, content, out);
 }
 
@@ -136,7 +141,7 @@ export function applyDamage(
   event?: EvalEvent,
 ): number {
   const c = requireCreature(draft, target);
-  if (c.life.state === 'dead') return 0;
+  if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return 0;
   const r = resistanceOf(draft, target, dmg.type, content, dmg.source, event);
   let amount = Math.max(0, dmg.amount);
   if (r.immune) amount = 0;
@@ -203,7 +208,7 @@ export function applyHealing(
   out: GameEvent[],
 ): number {
   const c = requireCreature(draft, target);
-  if (c.life.state === 'dead') return 0;
+  if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return 0;
   if (
     activeStatusIds(c, content).has('chillTouch') ||
     collectModifiers(draft, target, content, { unconditionalOnly: true }).some(

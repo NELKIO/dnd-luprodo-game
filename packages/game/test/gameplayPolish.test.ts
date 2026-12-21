@@ -1,5 +1,6 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { GameEvent, GameState } from '@luprodo/rules';
+import { compileMap } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import {
   buildBattleScenario,
@@ -15,10 +16,13 @@ import {
   listAvailableEnemies,
   listAvailableHeroes,
   type PresentationSink,
+  rulesAdapter,
   sanitizeAppearance,
   type UiIntent,
   validateCharacterDraft,
 } from '../src';
+import { analyze } from '../src/client/intent';
+import { applySessionCommand } from '../src/transport/local';
 
 const bundle = loadBundle(STAGE0_PACKS);
 
@@ -451,6 +455,91 @@ describe('gameplay & rules polish regressions', () => {
       expect(s.vm.portrait('b')).toMatchObject({ level: 0, cr: 0.125 });
     } finally {
       s.dispose();
+    }
+  });
+
+  it('battle-sim mutual death (0 living party & 0 living hostile) ends in defeat, never victory', () => {
+    const hero = createDefaultDraft('fighter', bundle, { level: 3, name: 'Knight' });
+    const built = buildBattleScenario({
+      arenaId: 'trialCourtyard',
+      mode: 'pve',
+      preset: 'sakura',
+      seed: 'mutual-death',
+      alpha: [{ slotId: 'a', team: 'alpha', controller: 'p1', source: { kind: 'custom', draft: hero } }],
+      beta: [{ slotId: 'b', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'bandit' } }],
+    });
+    const st = structuredClone(built.state);
+    if (!st.entities.a || !st.entities.b || !st.combat) throw new Error('expected battle entities and combat');
+    st.entities.a.life.state = 'dead';
+    st.entities.b.life.state = 'dead';
+    const actor = st.combat.turn.actorId;
+    const res = applySessionCommand(st, { t: 'endTurn', actor }, built.content, built.map);
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.state.mode).toBe('ended');
+      expect(res.state.flags['scene.outcome']).toBe('defeat');
+      expect(res.events.find((e) => e.t === 'combatEnded')?.result).toBe('defeat');
+    }
+  });
+
+  it('snapWalkableDest stays on the actor side of a wall and point AoE auto-approaches around a pillar', () => {
+    // 1. snapWalkableDest: не перепрыгивает на обратную сторону широкой стены в длинный обход.
+    const wallMap = compileMap({
+      id: 'snap-test',
+      name: 'snap-test',
+      size: { w: 24, d: 24 },
+      cell: 0.5,
+      brushes: [
+        { id: 'wall', kind: 'wall', min: { x: 2, y: 0, z: 9 }, max: { x: 20, y: 3, z: 10 }, material: 'stone' },
+      ],
+      props: [],
+      spawns: [],
+      zones: [],
+      lighting: { timeOfDay: 'day' },
+    });
+    const base = createSession({ checkpoint: 'combat', seed: '42', autoAi: false });
+    try {
+      const st = structuredClone(base.getState());
+      const ilvera = st.entities.ilvera;
+      const combat = st.combat;
+      if (!ilvera || !combat) throw new Error('expected ilvera and combat');
+      ilvera.pos = { x: 11, y: 0, z: 7.5 };
+      ilvera.statuses = [];
+      combat.index = combat.order.findIndex((o) => o.entityId === 'ilvera');
+      combat.turn.actorId = 'ilvera';
+      combat.turn.movementLeft = 9;
+      // Клик по проходимой кромке прямо перед стеной со стороны актёра: выбирается ближняя сторона (z < 9), без обхода > 15 м!
+      const wallRes = analyze({
+        s: st,
+        ctx: { content: base.content, map: wallMap, adapter: rulesAdapter },
+        mode: { kind: 'select' },
+        actor: 'ilvera',
+        pick: { point: { x: 11, y: 0, z: 8.8 } },
+      });
+      expect(wallRes.path).toBeDefined();
+      expect(wallRes.path?.points.at(-1)?.z ?? 99).toBeLessThan(9);
+      expect(wallRes.path?.total ?? 99).toBeLessThan(3);
+
+      // 2. Клик point-AoE (grease) прямо за arch_pier_e → автоподход в точку с прямой видимостью в пределах movementLeft.
+      const pim = st.entities.pim;
+      if (!pim) throw new Error('expected pim');
+      pim.actions = [...new Set([...pim.actions, 'fireball', 'grease'])];
+      pim.resources.spellSlot = { current: 4, max: 4, byLevel: [2, 0, 2], byLevelMax: [2, 0, 2] };
+      pim.statuses = [];
+      pim.pos = { x: 18.75, y: 0, z: 14.25 };
+      combat.index = combat.order.findIndex((o) => o.entityId === 'pim');
+      combat.turn.actorId = 'pim';
+      combat.turn.movementLeft = 9;
+      base.debug.load(st);
+
+      base.input.beginAction({ action: 'grease' }, 'pim');
+      base.input.pointerMove({ point: { x: 18.75, y: 0, z: 22.0 } });
+      const hover = base.vm.hoverInfo();
+      expect(hover?.valid).toBe(true);
+      expect(base.input.overlay.path?.points.length ?? 0).toBeGreaterThanOrEqual(2);
+      expect(hover?.path?.reachable).toBe(true);
+    } finally {
+      base.dispose();
     }
   });
 });

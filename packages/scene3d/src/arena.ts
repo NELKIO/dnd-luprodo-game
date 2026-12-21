@@ -191,7 +191,7 @@ function roadside(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
       for (let i = 0; i < 3; i++) {
         const dz = z + k * (0.31 + rnd() * 0.408);
         s.rod(
-          i === 1 ? '#99c65c' : '#658d46',
+          i === 1 ? '#839f59' : '#5c8444',
           [x, -0.06, dz],
           [x - 0.16 + i * 0.14, 0.09 + rnd() * 0.129, dz + 0.06],
           0.08,
@@ -263,6 +263,7 @@ export function buildArena(map: CompiledMap, kc: KitContext) {
       palace(root, kc, brushes);
       break;
     case 'provincialRoad':
+    case 'caravanAmbush':
       roadside(root, kc, brushes);
       break;
   }

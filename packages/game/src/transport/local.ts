@@ -3,6 +3,7 @@
  */
 import type { Command, CommandResult, CompiledMap, ContentBundle, GameState } from '@luprodo/rules';
 import { applyCommand, emit } from '@luprodo/rules';
+import { evaluateAiReaction } from '../ai/brain';
 
 /** Unlike the campaign, a match ends when either side cannot continue (including stable, downed PCs). */
 export function applySessionCommand(
@@ -11,19 +12,20 @@ export function applySessionCommand(
   content: ContentBundle,
   map: CompiledMap,
 ): CommandResult {
-  const result = applyCommand(state, cmd, content, map);
+  const result = applyCommand(state, cmd, content, map, {
+    decideAiReaction: (st, pr) => evaluateAiReaction(st, pr, content, map),
+  });
   if (!result.ok || !state.scenarioId?.startsWith('battle-sim:')) return result;
   const next = result.state;
-  if (
-    next.combat &&
-    !next.pendingReaction &&
-    !Object.values(next.entities).some((c) => c.faction === 'hostile' && !c.fled && c.life.state === 'alive')
-  ) {
+  const hasAlive = (faction: 'party' | 'hostile') =>
+    Object.values(next.entities).some((c) => c.faction === faction && !c.fled && c.life.state === 'alive');
+  if (next.combat && !next.pendingReaction && !hasAlive('hostile')) {
     delete next.combat;
-    emit(next, result.events, { t: 'combatEnded', result: 'victory' });
+    emit(next, result.events, { t: 'combatEnded', result: hasAlive('party') ? 'victory' : 'defeat' });
   }
   const end = result.events.find((e) => e.t === 'combatEnded');
   if (end) {
+    if (end.result === 'victory' && !hasAlive('party')) end.result = 'defeat';
     next.mode = 'ended';
     // Rules events use Alpha's perspective; keep the shared match outcome independent of the viewer.
     const betaWon =

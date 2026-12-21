@@ -7,6 +7,7 @@ import {
 } from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
+import { spellCircle } from './CharacterCreator';
 import {
   archetypeDraft,
   catalogOf,
@@ -296,5 +297,11 @@ describe('character creator draftOps', () => {
     const custom = { ...d, appearance: { ...d.appearance, portraitId: 'corvin-gast' } };
     expect(setClass(content, custom, 'ranger', { keepPortrait: true }).appearance.portraitId).toBe('corvin-gast');
     expect(setSpecies(custom, 'dwarf', { keepPortrait: true }).appearance.portraitId).toBe('corvin-gast');
+  });
+
+  it('reports 3rd circle for counterspell reaction via minSlotLevel', () => {
+    expect(spellCircle('counterspell')).toBe(3);
+    expect(spellCircle('shield')).toBe(1);
+    expect(spellCircle('fireball')).toBe(3);
   });
 });

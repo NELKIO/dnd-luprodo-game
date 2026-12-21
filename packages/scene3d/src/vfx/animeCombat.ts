@@ -632,4 +632,24 @@ export class AnimeCombat {
     this.slash(at, 'bludgeoning');
     this.wave(at, '#ffd978', 1.25, 0.26, true);
   }
+
+  /** Погребальный звон (Toll the Dead): тёмно-зелёные призрачные кольца колокола и некротические осколки. */
+  tollBell(at: THREE.Vector3) {
+    this.wave(at, '#6cf08a', 1.55, 0.44, true);
+    this.wave(at.clone().setY(at.y + 0.12), '#2b7a48', 1.15, 0.56, false);
+    const glyph = new Glyph();
+    glyph.strip(48, '#286e42', '#9affad', (u) => [0.76 + 0.08 * Math.sin(u * TAU * 6), 1]);
+    this.add(at, glyph.geometry(), 0.52, (m, t, e) => {
+      m.position.y = at.y + 0.1 + t * 0.55;
+      m.rotation.z = -t * 1.6;
+      m.scale.setScalar(0.35 + 1.05 * e);
+      m.material.opacity = 0.88 * (1 - t * t);
+    });
+    this.shards(at.clone().setY(at.y - 0.35), 1.1, '#5ae07c');
+  }
+
+  /** Чёткое тонкое кольцо промаха / отражения заклинания. */
+  missRing(at: THREE.Vector3, color = '#ffe2a8') {
+    this.wave(at, color, 0.88, 0.26, true);
+  }
 }

@@ -22,8 +22,10 @@ import {
   PRESET_CLASS_ARCHETYPES,
   parseRichText,
   pointBuySpent,
+  ROSTER_KEY,
   SKIN_TONES,
   STANDARD_ARRAY,
+  type StorageLike,
   sanitizeCharacterName,
   saveCustomCharacter,
   type ValidationError,
@@ -127,6 +129,38 @@ export interface CharacterCreatorProps {
 
 type Toast = { id: number; text: string; tone: 'ok' | 'warn' };
 
+function browserRosterStorage(): StorageLike | undefined {
+  try {
+    const ls = globalThis.window?.localStorage;
+    if (ls) {
+      ls.getItem(ROSTER_KEY);
+      return ls;
+    }
+  } catch {
+    // Private mode / blocked localStorage
+  }
+  return undefined;
+}
+
+function isQuotaError(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) return false;
+  const name = (err as { name?: unknown }).name;
+  const msg = err instanceof Error ? err.message : '';
+  return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED' || /quotaExceeded/i.test(msg);
+}
+
+function isRosterCorrupt(store: StorageLike | undefined): boolean {
+  if (!store) return false;
+  try {
+    const raw = store.getItem(ROSTER_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return parsed?.version !== 1 || !Array.isArray(parsed.roster);
+  } catch {
+    return true;
+  }
+}
+
 export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCreatorProps) {
   const content = appContent();
   const t = appT(lang);
@@ -201,8 +235,8 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     update((d) => ({ ...d, appearance: { ...d.appearance, ...patch } }));
   };
 
-  const refreshRoster = () => {
-    const list = listCustomCharacters(undefined, content);
+  const refreshRoster = (store = browserRosterStorage()) => {
+    const list = listCustomCharacters(store, content);
     setRoster(list);
     return list;
   };
@@ -212,14 +246,27 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       say(t('ui.creator.toast.invalid'), 'warn');
       return false;
     }
+    const store = browserRosterStorage();
+    if (isRosterCorrupt(store)) {
+      say(t('ui.creator.toast.rosterCorrupt'), 'warn');
+      return false;
+    }
     try {
-      saveCustomCharacter(checked, undefined, content);
+      saveCustomCharacter(checked, store, content);
+      const list = refreshRoster(store);
+      if (!list.some((d) => d.id === checked.id)) {
+        say(t('ui.creator.toast.rosterCorrupt'), 'warn');
+        return false;
+      }
       setDraft(checked);
-      refreshRoster();
       say(t('ui.creator.toast.saved', { name: checked.name }));
       return true;
-    } catch {
-      say(t('ui.creator.toast.saveFailed'), 'warn');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (isQuotaError(err)) say(t('ui.creator.toast.quotaExceeded'), 'warn');
+      else if (msg.includes('creator.rosterFull')) say(t('ui.creator.toast.rosterFull'), 'warn');
+      else if (msg.includes('creator.rosterCorrupt')) say(t('ui.creator.toast.rosterCorrupt'), 'warn');
+      else say(t('ui.creator.toast.saveFailed'), 'warn');
       return false;
     }
   };
@@ -232,8 +279,18 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     }
     setArmDelete(false);
     if (toolsRef.current) toolsRef.current.open = false;
-    deleteCustomCharacter(draft.id);
-    const list = refreshRoster();
+    const store = browserRosterStorage();
+    let deleted = false;
+    try {
+      deleted = deleteCustomCharacter(draft.id, store);
+    } catch {
+      deleted = false;
+    }
+    if (!deleted) {
+      say(t('ui.creator.toast.deleteFailed'), 'warn');
+      return;
+    }
+    const list = refreshRoster(store);
     setPortraitLocked(Boolean(list[0]));
     setDraft(list[0] ?? newDraft(content, t('ui.creator.defaultName')));
     say(t('ui.creator.toast.deleted', { name: savedCopy.name }));
@@ -1080,11 +1137,13 @@ function AbilitiesTab({ t, draft, update, preview }: TabProps & { preview: Previ
   );
 }
 
-function spellCircle(id: string): number {
+export function spellCircle(id: string): number {
   const content = appContent();
   const lvl = content.actions[id]?.spell?.level;
   if (lvl !== undefined) return lvl;
-  const slot = content.reactions[id]?.cost.find((r) => r.res === 'spellSlot');
+  const rx = content.reactions[id];
+  if (rx?.minSlotLevel !== undefined) return rx.minSlotLevel;
+  const slot = rx?.cost.find((r) => r.res === 'spellSlot');
   return slot ? (typeof slot.level === 'number' ? slot.level : 1) : 0;
 }
 const spellName = (t: Translate, id: string) => {
@@ -1553,11 +1612,22 @@ function StatSheet({
           </div>
           <h3 className="cc-sheet__sub">{t('ui.creator.features')}</h3>
           <div className="cc-tags">
-            {preview.features.map((id) => (
-              <span className="cc-tag cc-tag--gold" key={id}>
-                {nameOf(id, 'features')}
-              </span>
-            ))}
+            {(() => {
+              const styleIds = new Set<string>([
+                'defense',
+                'archery',
+                'twoWeaponFighting',
+                ...(content.lists?.fightingStyles?.items ?? []),
+                ...(content.lists?.rangerStyles?.items ?? []),
+              ]);
+              const hasStyle = preview.features.some((id) => styleIds.has(id));
+              const list = hasStyle ? preview.features.filter((id) => id !== 'fightingStyle') : preview.features;
+              return list.map((id) => (
+                <span className="cc-tag cc-tag--gold" key={id}>
+                  {nameOf(id, 'features')}
+                </span>
+              ));
+            })()}
           </div>
         </>
       ) : (

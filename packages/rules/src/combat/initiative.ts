@@ -1,4 +1,4 @@
-import { reject } from '../context';
+import { type AiReactionDecider, reject } from '../context';
 import { emit } from '../events/emit';
 import { newTurnState, resetUsage } from '../pipeline/economy';
 import { makeSession } from '../pipeline/resolve';
@@ -20,6 +20,7 @@ export function startCombat(
   content: ContentBundle,
   out: GameEvent[],
   map?: CompiledMap,
+  decideAiReaction?: AiReactionDecider,
 ): void {
   if (s.combat || s.pendingReaction) reject('busy');
   const ids = [...new Set(opts.participants)].filter((id) => {
@@ -32,7 +33,7 @@ export function startCombat(
   delete s.paths;
   s.mode = 'combat';
   resetUsage(s, ['combat', 'round', 'turn']);
-  const session = makeSession(content, map, []);
+  const session = makeSession(content, map, [], decideAiReaction);
   const scores = ids.map((who) => {
     const dex = abilityScore(s, who, content, 'dex');
     const roll = d20Test(s, { kind: 'initiative', who, disadvantage: surprise.includes(who) }, content);
@@ -59,5 +60,5 @@ export function startCombat(
         content,
         out,
       );
-  beginTurn(s, content, out, map, true);
+  beginTurn(s, content, out, map, true, 0, decideAiReaction);
 }

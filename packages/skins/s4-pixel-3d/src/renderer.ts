@@ -51,7 +51,12 @@ export interface S4Renderer extends Renderer {
 
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
   const query = new URLSearchParams(globalThis.location?.search).get('preset');
-  const sunny = ['trialCourtyard', 'provincialRoad', 'caravanAmbush'].includes(ctx.session.map.def.id);
+  const mapDef = ctx.session.map.def;
+  const timeOfDay = mapDef.lighting?.timeOfDay;
+  const isDarkTime = timeOfDay === 'dusk' || timeOfDay === 'night';
+  const sunny =
+    (mapDef.id === 'trialCourtyard' && timeOfDay !== 'night') ||
+    (['provincialRoad', 'caravanAmbush'].includes(mapDef.id) && !isDarkTime);
   const preset =
     opts.settings?.preset ?? (query === 'twilight' || query === 'sakura' ? query : sunny ? 'sakura' : 'twilight');
   const settings = resolveS4Settings(ctx.quality, { ...opts.settings, preset });

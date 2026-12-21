@@ -181,7 +181,7 @@ function reasonToast(reasons: { code: string; params?: Record<string, string | n
     : { key: 'ui.toast.rejected' };
 }
 
-const CLOSE_ORDER: (keyof UiWindows)[] = ['levelUp', 'settings', 'inventory', 'sheet', 'logExpanded', 'pause'];
+const CLOSE_ORDER: (keyof UiWindows)[] = ['settings', 'pause', 'levelUp', 'inventory', 'sheet', 'logExpanded'];
 
 export function GameUI(props: GameUIProps) {
   const { session, layout } = props;
@@ -545,9 +545,9 @@ export function GameUI(props: GameUIProps) {
                   <div className="lp-layer lp-layer--windows">
                     {slot('CharacterSheet')}
                     {slot('Inventory')}
-                    {slot('LevelUpPreview')}
                   </div>
                   <div className="lp-layer lp-layer--end">{slot('EndScreen')}</div>
+                  <div className="lp-layer lp-layer--levelup">{slot('LevelUpPreview')}</div>
                   <div className="lp-layer lp-layer--menu">
                     {slot('PauseMenu')}
                     {slot('MainMenu')}

@@ -60,11 +60,11 @@ const boulder = { min: v(-0.75, 0, -0.75), max: v(0.75, 1.4, 0.75) };
 const tree = { min: v(-0.5, 0, -0.5), max: v(0.5, 3.8, 0.5) };
 const props: MapProp[] = [
   // Поперёк северной колеи — сломанная повозка; вторая застряла на южной.
-  { id: 'wagon_w', kind: 'wagon', pos: v(19, 0, 20), rotY: east, blocks: wagon },
-  { id: 'wagon_e', kind: 'wagon', pos: v(25, 0, 16), rotY: Math.PI, blocks: wagon },
+  { id: 'wagon_w', kind: 'wagon', pos: v(19.25, 0, 18.75), rotY: east, blocks: wagon },
+  { id: 'wagon_e', kind: 'wagon', pos: v(25.25, 0, 16.75), rotY: Math.PI, blocks: wagon },
   { id: 'debris_w', kind: 'debris', pos: v(18, 0, 18.5), rotY: east },
-  { id: 'crate_w1', kind: 'crate', pos: v(15.5, 0, 15.5), rotY: 0, blocks: crate },
-  { id: 'crate_e1', kind: 'crate', pos: v(28.5, 0, 20.5), rotY: east, blocks: crate },
+  { id: 'crate_w1', kind: 'crate', pos: v(15.5, 0, 16.5), rotY: 0, blocks: crate },
+  { id: 'crate_e1', kind: 'crate', pos: v(28.5, 0, 19.5), rotY: east, blocks: crate },
   { id: 'crate_n', kind: 'crate', pos: v(17.5, north, 27.5), rotY: 0, blocks: crate },
   { id: 'crate_s', kind: 'crate', pos: v(26.5, south, 8.5), rotY: 0, blocks: crate },
   { id: 'boulder_nw', kind: 'boulder', pos: v(12.25, 0, 23.75), rotY: 0, blocks: boulder },
@@ -74,9 +74,9 @@ const props: MapProp[] = [
   { id: 'ladder_ridge_n', kind: 'ladder', pos: v(22.25, 0, 25.9), rotY: Math.PI, interact: ['climb'] },
 ];
 for (const [id, x, z] of [
-  ['w', 17.75, 20.25],
-  ['c', 22.25, 17.75],
-  ['e', 26.75, 15.75],
+  ['w', 16.25, 19.75],
+  ['c', 21.75, 17.75],
+  ['e', 28.75, 16.25],
 ] as const) {
   props.push({
     id: `barrel_oil_${id}`,

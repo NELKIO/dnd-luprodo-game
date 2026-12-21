@@ -19,6 +19,7 @@ import { pulseGuardians } from '../combat/guardians';
 import { damageProp, expireHazards, hazardTurn, igniteArea } from '../combat/hazards';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
+import type { AiReactionDecider } from '../context';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
@@ -28,7 +29,7 @@ import { abilityScore } from '../queries/abilities';
 import { defaultSpellSlotLevel, hasMartialArts, requireCreature } from '../queries/creature';
 import { speedOf, standUpCost } from '../queries/speed';
 import { rollDie } from '../rng/dice';
-import { hasLineOfSight } from '../spatial/los';
+import { hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
 import { detAtan2, facingBetween } from '../spatial/vision';
 import { endConcentration, startConcentration } from '../statuses/concentration';
@@ -95,6 +96,7 @@ export function makeSession(
   content: ContentBundle,
   map: CompiledMap | undefined,
   decisions: ReactionDecision[],
+  decideAiReaction?: AiReactionDecider,
 ): Session {
   const session: Session = {
     content,
@@ -105,6 +107,7 @@ export function makeSession(
     attackUsage: new Map(),
     depth: 0,
     handled: new Set(),
+    ...(decideAiReaction ? { decideAiReaction } : {}),
     hooks: (extra) => ({
       damage: damageHook(session),
       attack: (d, effect, ctx, c, out) => {
@@ -191,7 +194,12 @@ function resolveTargets(
     return { entities: [], props: [], ...(cmd.targets.point ? { point: { ...cmd.targets.point } } : {}) };
   const area = resolveArea(actor, t, cmd.targets.point, cmd.targets.direction);
   if (!area) return { entities: [], props: [] };
-  let entities = creaturesInArea(draft, session.map, area);
+  const excludeNeutral =
+    def.tags.includes('harmful') ||
+    def.resolution.kind === 'attack' ||
+    def.resolution.kind === 'save' ||
+    def.resolution.kind === 'check';
+  let entities = creaturesInArea(draft, session.map, area, { excludeNeutral });
   if (t.filter) {
     const filter = t.filter;
     entities = entities.filter(
@@ -505,10 +513,7 @@ export function resolveActionIn(
         base: baseCtx,
         event,
         origin:
-          targets.area?.origin &&
-          targets.area.fromHeight === 0 &&
-          def.targeting.type === 'area' &&
-          def.targeting.origin === 'point'
+          targets.area?.origin && def.targeting.type === 'area' && def.targeting.origin === 'point'
             ? targets.area.origin
             : actor.pos,
       },
@@ -647,10 +652,10 @@ function resolveBurst(
     origin: { ...at },
     size: toMeters(t.size),
     ...(t.width ? { width: toMeters(t.width) } : {}),
-    fromHeight: 0.5,
+    fromHeight: TARGET_CENTER_HEIGHT,
   };
   const targets: ResolvedTargets = {
-    entities: creaturesInArea(draft, session.map, area),
+    entities: creaturesInArea(draft, session.map, area, { excludeNeutral: true }),
     props: propsInArea(draft, session, area),
     area,
     point: { ...at },
@@ -712,6 +717,7 @@ function runOp(
   decisions: ReactionDecision[],
   out: GameEvent[],
   resume?: { snapshot: GameState; seq: number },
+  decideAiReaction?: AiReactionDecider,
 ): 'continue' | 'paused' {
   if (resume) {
     restore(draft, resume.snapshot);
@@ -719,7 +725,7 @@ function runOp(
   }
   const snapshot = resume?.snapshot ?? cloneState(draft);
   const skip = resume?.seq ?? Number.NEGATIVE_INFINITY;
-  const session = makeSession(content, map ? mapView(map, draft) : undefined, decisions);
+  const session = makeSession(content, map ? mapView(map, draft) : undefined, decisions, decideAiReaction);
   const local: GameEvent[] = [];
   const flush = () => {
     for (const ev of local) if (ev.seq > skip) out.push(ev);
@@ -744,8 +750,9 @@ export function resolveAction(
   content: ContentBundle,
   map: CompiledMap | undefined,
   out: GameEvent[],
+  decideAiReaction?: AiReactionDecider,
 ): void {
-  runOp(draft, { t: 'useAction', cmd }, content, map, [], out);
+  runOp(draft, { t: 'useAction', cmd }, content, map, [], out, undefined, decideAiReaction);
 }
 
 /** Перемещение своим ходом (атаки по возможности, поверхности). */
@@ -755,8 +762,9 @@ export function resolveMove(
   content: ContentBundle,
   map: CompiledMap | undefined,
   out: GameEvent[],
+  decideAiReaction?: AiReactionDecider,
 ): 'continue' | 'paused' {
-  return runOp(draft, { t: 'move', move }, content, map, [], out);
+  return runOp(draft, { t: 'move', move }, content, map, [], out, undefined, decideAiReaction);
 }
 
 /** Окно реакций вне действия (A5: начало хода, свои события). */
@@ -767,8 +775,18 @@ export function openWindow(
   content: ContentBundle,
   out: GameEvent[],
   map?: CompiledMap,
+  decideAiReaction?: AiReactionDecider,
 ): 'continue' | 'paused' {
-  return runOp(draft, { t: 'window', window, ctx: cloneState(ctx) }, content, map, [], out);
+  return runOp(
+    draft,
+    { t: 'window', window, ctx: cloneState(ctx) },
+    content,
+    map,
+    [],
+    out,
+    undefined,
+    decideAiReaction,
+  );
 }
 
 /** Проверка решения по `pendingReaction`: есть запрос, тот же id, вариант из предложенных. */
@@ -789,6 +807,7 @@ export function resumeAfterReaction(
   content: ContentBundle,
   map: CompiledMap | undefined,
   out: GameEvent[],
+  decideAiReaction?: AiReactionDecider,
 ): 'continue' | 'paused' {
   const v = validateReactionDecision(draft, decision);
   if (!v.ok) throw new Error(`rules.error.badReaction: ${v.reasons.map((r) => r.code).join(',')}`);
@@ -799,7 +818,16 @@ export function resumeAfterReaction(
     accept: decision.accept,
     ...(decision.option !== undefined ? { option: decision.option } : {}),
   };
-  return runOp(draft, rec.op, content, map, [...rec.decisions, d], out, { snapshot: rec.snapshot, seq: rec.seq });
+  return runOp(
+    draft,
+    rec.op,
+    content,
+    map,
+    [...rec.decisions, d],
+    out,
+    { snapshot: rec.snapshot, seq: rec.seq },
+    decideAiReaction,
+  );
 }
 
 // ─── Границы хода и раунда (A5) ─────────────────────────────────────────────
@@ -866,8 +894,9 @@ export function turnStartRules(
   content: ContentBundle,
   map: CompiledMap | undefined,
   out: GameEvent[],
+  decideAiReaction?: AiReactionDecider,
 ): 'continue' | 'paused' {
-  return runOp(draft, { t: 'turnStart', who }, content, map, [], out);
+  return runOp(draft, { t: 'turnStart', who }, content, map, [], out, undefined, decideAiReaction);
 }
 
 /** Конец хода существа: поверхности `onTurnEnd`. */
@@ -877,8 +906,9 @@ export function turnEndRules(
   content: ContentBundle,
   map: CompiledMap | undefined,
   out: GameEvent[],
+  decideAiReaction?: AiReactionDecider,
 ): 'continue' | 'paused' {
-  return runOp(draft, { t: 'turnEnd', who }, content, map, [], out);
+  return runOp(draft, { t: 'turnEnd', who }, content, map, [], out, undefined, decideAiReaction);
 }
 
 /** Начало раунда: сброс счётчиков «раз в раунд», истечение поверхностей. */

@@ -11,9 +11,9 @@ import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { Creature, EntityId, GameState } from '@luprodo/rules';
 import { applyCommand, compileMap, createInitialState, relationOf } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
-import { chooseAiCommand, chooseAiReaction } from '../src/ai/brain';
+import { chooseAiCommand, chooseAiReaction, evaluateAiReaction } from '../src/ai/brain';
 import { scoreCandidates } from '../src/ai/score';
-import { inferProfile } from '../src/ai/tactics';
+import { classifyAction, hasControlEffect, inferProfile } from '../src/ai/tactics';
 import { areaTargets } from '../src/rulesAdapter';
 
 function must<T>(x: T | undefined | null, msg = 'expected defined'): T {
@@ -566,5 +566,523 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
       },
     };
     expect(chooseAiReaction(st, content, map)).toMatchObject({ accept: false });
+  });
+
+  it('evaluateAiReaction: cuttingWords (-mul), counterspell (skip cantrips), hellishRebuke (no slot on 1 dmg), shield (magicMissile), deflect/uncannyDodge', () => {
+    const reactor = cloneAs('pim', 'eval_reactor', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 16.25, y: 0, z: 14.25 },
+    });
+    const ally = cloneAs('kairen', 'eval_ally', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 15.25, y: 0, z: 14.25 },
+    });
+    const foe = cloneAs('bandit1', 'eval_foe', {
+      faction: 'party',
+      controller: 'p1',
+      pos: { x: 17.25, y: 0, z: 14.25 },
+    });
+    reactor.creature.hp = { current: 30, max: 30, temp: 0 };
+    foe.creature.hp = { current: 30, max: 30, temp: 0 };
+    reactor.creature.resources.spellSlot = { current: 3, max: 3, byLevel: [2, 0, 1], byLevelMax: [2, 0, 1] };
+    reactor.creature.resources.bardicInspiration = { current: 3, max: 3 };
+    reactor.creature.resources.hellishRebuke = { current: 0, max: 1 };
+    const st = makeCombatState('ai-eval-react', [reactor.creature, ally.creature, foe.creature], 'eval_foe');
+    Object.assign(st.items, reactor.items, ally.items, foe.items);
+
+    const hitRoll = {
+      id: 'rcw',
+      kind: 'attack' as const,
+      who: 'eval_foe',
+      against: 'eval_ally',
+      d20: [12],
+      kept: 12,
+      mode: 'normal' as const,
+      mods: [],
+      total: 16,
+      target: { kind: 'AC' as const, value: 15 },
+      outcome: 'success' as 'success' | 'failure' | 'critSuccess',
+    };
+
+    // cuttingWords: отрицательное mul-выражение → принимает на попадании врага по союзнику, отклоняет на промахе/крите/атаке союзника.
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_cw_hit',
+          who: 'eval_reactor',
+          reaction: 'cuttingWords',
+          window: 'afterRoll',
+          trigger: { actor: 'eval_foe', target: 'eval_ally', roll: hitRoll },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: true });
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_cw_miss',
+          who: 'eval_reactor',
+          reaction: 'cuttingWords',
+          window: 'afterRoll',
+          trigger: { actor: 'eval_foe', target: 'eval_ally', roll: { ...hitRoll, outcome: 'failure' } },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_cw_ally',
+          who: 'eval_reactor',
+          reaction: 'cuttingWords',
+          window: 'afterRoll',
+          trigger: {
+            actor: 'eval_ally',
+            target: 'eval_foe',
+            roll: { ...hitRoll, who: 'eval_ally', against: 'eval_foe' },
+          },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+
+    // counterspell: пропускает заговор (fireBolt) и не-боевой 1 круг (goodberry), контрит fireball и healingWord.
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_cs_cantrip',
+          who: 'eval_reactor',
+          reaction: 'counterspell',
+          window: 'beforeAction',
+          options: ['3'],
+          trigger: { actor: 'eval_foe', action: 'fireBolt' },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_cs_goodberry',
+          who: 'eval_reactor',
+          reaction: 'counterspell',
+          window: 'beforeAction',
+          options: ['3'],
+          trigger: { actor: 'eval_foe', action: 'goodberry' },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_cs_fireball',
+          who: 'eval_reactor',
+          reaction: 'counterspell',
+          window: 'beforeAction',
+          options: ['3'],
+          trigger: { actor: 'eval_foe', action: 'fireball' },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: true, option: '3' });
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_cs_heal',
+          who: 'eval_reactor',
+          reaction: 'counterspell',
+          window: 'beforeAction',
+          options: ['3'],
+          trigger: { actor: 'eval_foe', action: 'healingWord' },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: true, option: '3' });
+
+    // hellishRebuke: без бесплатного заряда НЕ тратит ячейку на 1 урона (даже при низком HP!), но тратит на серьёзный урон.
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_hr_tiny_slot',
+          who: 'eval_reactor',
+          reaction: 'hellishRebuke',
+          window: 'afterDamage',
+          options: ['1'],
+          trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 1 },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+    must(st.entities.eval_reactor).hp.current = 8;
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_hr_tiny_lowhp_slot',
+          who: 'eval_reactor',
+          reaction: 'hellishRebuke',
+          window: 'afterDamage',
+          options: ['1'],
+          trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 1 },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+    must(st.entities.eval_reactor).hp.current = 30;
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_hr_big_slot',
+          who: 'eval_reactor',
+          reaction: 'hellishRebuke',
+          window: 'afterDamage',
+          options: ['1'],
+          trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 12 },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: true, option: '1' });
+    // С бесплатным зарядом тоже экономит на 1 уроне при полном HP, но бьёт на 8 урона.
+    must(st.entities.eval_reactor).resources.hellishRebuke = { current: 1, max: 1 };
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_hr_tiny_free',
+          who: 'eval_reactor',
+          reaction: 'hellishRebuke',
+          window: 'afterDamage',
+          trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 1 },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_hr_big_free',
+          who: 'eval_reactor',
+          reaction: 'hellishRebuke',
+          window: 'afterDamage',
+          trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 8 },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: true });
+
+    // shield против magicMissile (roll === undefined) → accept!
+    expect(
+      evaluateAiReaction(
+        st,
+        {
+          id: 'p_shield_mm',
+          who: 'eval_reactor',
+          reaction: 'shield',
+          window: 'afterRoll',
+          options: ['1'],
+          trigger: { actor: 'eval_foe', target: 'eval_reactor', action: 'magicMissile' },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: true, option: '1' });
+
+    // deflectAttacks и uncannyDodge не тратят реакцию на <= 2 урона при HP > 50%.
+    for (const rid of ['deflectAttacks', 'uncannyDodge'] as const) {
+      must(st.entities.eval_reactor).hp.current = 30;
+      expect(
+        evaluateAiReaction(
+          st,
+          {
+            id: `p_${rid}_tiny`,
+            who: 'eval_reactor',
+            reaction: rid,
+            window: 'beforeDamage',
+            trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 2 },
+          },
+          content,
+          map,
+        ),
+      ).toEqual({ accept: false });
+      expect(
+        evaluateAiReaction(
+          st,
+          {
+            id: `p_${rid}_big`,
+            who: 'eval_reactor',
+            reaction: rid,
+            window: 'beforeDamage',
+            trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 6 },
+          },
+          content,
+          map,
+        ),
+      ).toEqual({ accept: true });
+      must(st.entities.eval_reactor).hp.current = 12;
+      expect(
+        evaluateAiReaction(
+          st,
+          {
+            id: `p_${rid}_lowhp`,
+            who: 'eval_reactor',
+            reaction: rid,
+            window: 'beforeDamage',
+            trigger: { actor: 'eval_foe', target: 'eval_reactor', damage: 2 },
+          },
+          content,
+          map,
+        ),
+      ).toEqual({ accept: true });
+    }
+  });
+
+  it('сохраняет концентрацию (haste, hex на живой цели), не перекастовывает статусы и соблюдает приоритет баффов', () => {
+    const caster = cloneAs('pim', 'conc_caster', {
+      faction: 'party',
+      controller: 'ai',
+      pos: { x: 16.25, y: 0, z: 12.25 },
+    });
+    const fighter = cloneAs('kairen', 'conc_fighter', {
+      faction: 'party',
+      controller: 'p1',
+      pos: { x: 15.25, y: 0, z: 12.25 },
+    });
+    const e1 = cloneAs('bandit1', 'conc_foe_1', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 16.25, y: 0, z: 20.25 },
+    });
+    const e2 = cloneAs('bandit2', 'conc_foe_2', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 17.75, y: 0, z: 20.25 },
+    });
+    caster.creature.actions = [
+      ...new Set([
+        ...caster.creature.actions,
+        'haste',
+        'bless',
+        'shieldOfFaith',
+        'guidance',
+        'resistance',
+        'hypnoticPattern',
+        'faerieFire',
+        'holdPerson',
+        'spiritGuardians',
+        'fogCloud',
+        'hex',
+      ]),
+    ];
+    caster.creature.resources.spellSlot = { current: 9, max: 9, byLevel: [4, 3, 2], byLevelMax: [4, 3, 2] };
+
+    // 1. При удержании haste ни одно концентрационное заклинание не появляется среди кандидатов.
+    const stHaste = makeCombatState(
+      'ai-haste',
+      [caster.creature, fighter.creature, e1.creature, e2.creature],
+      'conc_caster',
+    );
+    Object.assign(stHaste.items, caster.items, fighter.items, e1.items, e2.items);
+    must(stHaste.entities.conc_caster).concentration = { actionId: 'haste', statusIds: ['haste'] };
+    const rankedHaste = scoreCandidates(stHaste, 'conc_caster', content, map);
+    for (const c of rankedHaste) {
+      if (c.cmd.t !== 'useAction') continue;
+      expect(content.actions[c.cmd.action]?.spell?.concentration).toBeFalsy();
+    }
+
+    // 2. fogCloud не классифицируется как наступательное AoE и не кастуется как атака.
+    expect(classifyAction(stHaste, must(stHaste.entities.conc_caster), must(content.actions.fogCloud), content)).toBe(
+      'other',
+    );
+    expect(rankedHaste.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'fogCloud')).toBe(false);
+
+    // 3. Приоритет баффов: haste > bless > shieldOfFaith > guidance / resistance.
+    const stBuffs = makeCombatState(
+      'ai-buffs',
+      [caster.creature, fighter.creature, e1.creature, e2.creature],
+      'conc_caster',
+    );
+    Object.assign(stBuffs.items, caster.items, fighter.items, e1.items, e2.items);
+    const rankedBuffs = scoreCandidates(stBuffs, 'conc_caster', content, map);
+    const scoreOf = (id: string) => rankedBuffs.find((c) => c.tag === `buff:${id}`)?.score ?? -Infinity;
+    expect(scoreOf('haste')).toBeGreaterThan(scoreOf('bless'));
+    expect(scoreOf('bless')).toBeGreaterThan(scoreOf('shieldOfFaith'));
+    expect(scoreOf('shieldOfFaith')).toBeGreaterThan(scoreOf('guidance'));
+    expect(scoreOf('shieldOfFaith')).toBeGreaterThan(scoreOf('resistance'));
+
+    // 4. Не перекастовывает spiritGuardians на себе и faerieFire/holdPerson на уже поражённых врагах.
+    const stDup = makeCombatState(
+      'ai-dup',
+      [caster.creature, fighter.creature, e1.creature, e2.creature],
+      'conc_caster',
+    );
+    Object.assign(stDup.items, caster.items, fighter.items, e1.items, e2.items);
+    must(stDup.entities.conc_caster).statuses.push({
+      id: 'st_sg',
+      statusId: 'spiritGuardians',
+      sourceId: 'conc_caster',
+      appliedSeq: 1,
+      duration: 'concentration',
+    });
+    for (const eid of ['conc_foe_1', 'conc_foe_2']) {
+      must(stDup.entities[eid]).statuses.push(
+        { id: `ff_${eid}`, statusId: 'faerieFire', sourceId: 'conc_caster', appliedSeq: 1, duration: 'concentration' },
+        { id: `hp_${eid}`, statusId: 'holdPerson', sourceId: 'conc_caster', appliedSeq: 1, duration: 'concentration' },
+      );
+    }
+    const rankedDup = scoreCandidates(stDup, 'conc_caster', content, map);
+    expect(rankedDup.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'spiritGuardians')).toBe(false);
+    expect(rankedDup.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'faerieFire')).toBe(false);
+    expect(rankedDup.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'holdPerson')).toBe(false);
+
+    // 5. hex на живой цели защищён, но если носитель hex мёртв — можно перекастовать на живого врага.
+    const stHexLive = makeCombatState(
+      'ai-hex-live',
+      [caster.creature, fighter.creature, e1.creature, e2.creature],
+      'conc_caster',
+    );
+    Object.assign(stHexLive.items, caster.items, fighter.items, e1.items, e2.items);
+    must(stHexLive.entities.conc_caster).concentration = { actionId: 'hex', statusIds: ['hex'] };
+    must(stHexLive.entities.conc_foe_1).statuses.push({
+      id: 'hx1',
+      statusId: 'hex',
+      sourceId: 'conc_caster',
+      concentrationOf: 'conc_caster',
+      appliedSeq: 1,
+      duration: 'concentration',
+    });
+    expect(
+      scoreCandidates(stHexLive, 'conc_caster', content, map).some(
+        (c) => c.cmd.t === 'useAction' && c.cmd.action === 'hex',
+      ),
+    ).toBe(false);
+    must(stHexLive.entities.conc_foe_1).life.state = 'dead';
+    expect(
+      scoreCandidates(stHexLive, 'conc_caster', content, map).some(
+        (c) => c.cmd.t === 'useAction' && c.cmd.action === 'hex' && c.cmd.targets.entities?.[0] === 'conc_foe_2',
+      ),
+    ).toBe(true);
+
+    // 6. Рекурсия allOutcomes: stunningStrike и tripAttack получают hasControlEffect === true.
+    expect(hasControlEffect(must(content.actions.stunningStrike))).toBe(true);
+    expect(hasControlEffect(must(content.actions.tripAttack))).toBe(true);
+  });
+
+  it('AoE жёстко запрещает попадание по self, downed союзнику, neutral NPC и штрафует живого союзника >= 220', () => {
+    const caster = cloneAs('pim', 'ff_caster', {
+      faction: 'party',
+      controller: 'ai',
+      pos: { x: 16.25, y: 0, z: 12.25 },
+    });
+    caster.creature.actions = ['fireball', 'fireBolt'];
+    caster.creature.resources.spellSlot = { current: 2, max: 2, byLevel: [0, 0, 2], byLevelMax: [0, 0, 2] };
+    const e1 = cloneAs('bandit1', 'ff_e1', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 16.25, y: 0, z: 16.25 },
+    });
+    const e2 = cloneAs('bandit2', 'ff_e2', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 18.25, y: 0, z: 16.25 },
+    });
+
+    // 1. Враги рядом с кастером — fireball заденет self → запрещён!
+    const stSelf = makeCombatState('ai-ff-self', [caster.creature, e1.creature, e2.creature], 'ff_caster');
+    Object.assign(stSelf.items, caster.items, e1.items, e2.items);
+    const rankedSelf = scoreCandidates(stSelf, 'ff_caster', content, map);
+    expect(rankedSelf.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'fireball')).toBe(false);
+
+    // 2. Дальше от кастера, но рядом neutral NPC → запрещён!
+    caster.creature.pos = { x: 16.25, y: 0, z: 2.25 };
+    const neutral = cloneAs('horven', 'ff_neutral', {
+      faction: 'neutral',
+      controller: 'ai',
+      pos: { x: 17.25, y: 0, z: 16.25 },
+    });
+    const stNeutral = makeCombatState(
+      'ai-ff-neutral',
+      [caster.creature, neutral.creature, e1.creature, e2.creature],
+      'ff_caster',
+    );
+    Object.assign(stNeutral.items, caster.items, neutral.items, e1.items, e2.items);
+    const rankedNeutral = scoreCandidates(stNeutral, 'ff_caster', content, map);
+    expect(rankedNeutral.some((c) => c.tag === 'aoe:fireball')).toBe(false);
+
+    // 3. Рядом downed союзник → запрещён!
+    const downedAlly = cloneAs('kairen', 'ff_downed', {
+      faction: 'party',
+      controller: 'p1',
+      pos: { x: 17.25, y: 0, z: 16.25 },
+    });
+    downedAlly.creature.life.state = 'downed';
+    downedAlly.creature.hp.current = 0;
+    const stDowned = makeCombatState(
+      'ai-ff-downed',
+      [caster.creature, downedAlly.creature, e1.creature, e2.creature],
+      'ff_caster',
+    );
+    Object.assign(stDowned.items, caster.items, downedAlly.items, e1.items, e2.items);
+    expect(scoreCandidates(stDowned, 'ff_caster', content, map).some((c) => c.tag === 'aoe:fireball')).toBe(false);
+
+    // 4. Живой союзник между 2 врагами (в радиусе 6 м даже со сдвигом) → fireball отклонён (штраф >= 220)!
+    const liveAlly = cloneAs('kairen', 'ff_ally', {
+      faction: 'party',
+      controller: 'p1',
+      pos: { x: 17.25, y: 0, z: 16.25 },
+    });
+    const eClose1 = cloneAs('bandit1', 'ff_ec1', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 16.25, y: 0, z: 16.25 },
+    });
+    const eClose2 = cloneAs('bandit2', 'ff_ec2', {
+      faction: 'hostile',
+      controller: 'ai',
+      pos: { x: 18.25, y: 0, z: 16.25 },
+    });
+    // Разносим на 10м? Нет, чтобы любой fireball по >=2 врагам обязательно задевал союзника, ставим его точно в середину.
+    const stAlly = makeCombatState(
+      'ai-ff-ally',
+      [caster.creature, liveAlly.creature, eClose1.creature, eClose2.creature],
+      'ff_caster',
+    );
+    Object.assign(stAlly.items, caster.items, liveAlly.items, eClose1.items, eClose2.items);
+    const rankedAlly = scoreCandidates(stAlly, 'ff_caster', content, map);
+    const fbAlly = rankedAlly.find((c) => c.tag === 'aoe:fireball');
+    // Если сдвинутый край задевает только 1 врага без союзника — это безопасно; но союзника fireball задевать НЕ смеет!
+    if (fbAlly && fbAlly.cmd.t === 'useAction') {
+      const def = must(content.actions.fireball);
+      if (def.targeting.type === 'area') {
+        const area = must(
+          areaTargets(stAlly, must(stAlly.entities.ff_caster), def.targeting, fbAlly.cmd.targets, { content, map }),
+        );
+        expect(area.targets).not.toContain('ff_ally');
+      }
+    }
   });
 });

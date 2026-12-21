@@ -95,7 +95,7 @@ const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: str
           </span>
         ) : null}
         {s.uses ? (
-          <span className="lp-slot__uses">
+          <span className={`lp-slot__uses ${shownSpellLevel ? 'has-level' : ''}`}>
             {s.usesDisplay === 'count' ? `×${s.uses.current}` : t('ui.hud.uses', s.uses)}
           </span>
         ) : null}

@@ -1,5 +1,5 @@
 import { advanceTurn, checkCombatEnd, endTurn, switchTurnActor } from './combat/turns';
-import { type Draft, Rejected, reject } from './context';
+import { type ApplyOptions, type Draft, Rejected, reject } from './context';
 import { DEFAULT_HOUSE_RULES } from './houseRules';
 import { validateAction } from './pipeline/declare';
 import { resolveAction, resumeAfterReaction, turnEndRules, validateReactionDecision } from './pipeline/resolve';
@@ -75,7 +75,8 @@ function dispatch(d: Draft, cmd: Command) {
     const v = validateReactionDecision(s, cmd);
     if (!v.ok) throw new Rejected(v.reasons);
     const rec = parseResume(s.pendingReaction?.resume);
-    if (resumeAfterReaction(s, cmd, content, map, out) === 'continue' && rec.op.t === 'turnEnd') advanceTurn(d);
+    if (resumeAfterReaction(s, cmd, content, map, out, d.decideAiReaction) === 'continue' && rec.op.t === 'turnEnd')
+      advanceTurn(d);
     return;
   }
   if (cmd.t === 'dialogueChoose' || cmd.t === 'dialogueContinue' || cmd.t === 'useInspiration')
@@ -109,7 +110,7 @@ function dispatch(d: Draft, cmd: Command) {
       const v = validateAction(s, cmd.actor, cmd.action, cmd.targets, cmd, content, map);
       if (!v.ok) throw new Rejected(v.reasons);
       delete s.paths;
-      return resolveAction(s, cmd, content, map, out);
+      return resolveAction(s, cmd, content, map, out, d.decideAiReaction);
     }
     case 'setReactionPolicy': {
       const c = s.entities[cmd.actor];
@@ -155,6 +156,8 @@ function dispatch(d: Draft, cmd: Command) {
     case 'levelUp':
       if (s.combat) reject('inCombat');
       return levelUp(d, cmd);
+    default:
+      reject('invalidCommand');
   }
 }
 
@@ -176,10 +179,22 @@ function stripBias(state: GameState): void {
 }
 
 /** Команда транзакционна: при отказе ни события, ни черновик наружу не выходят. */
-export function applyCommand(state: GameState, cmd: Command, content: ContentBundle, map: CompiledMap): CommandResult {
+export function applyCommand(
+  state: GameState,
+  cmd: Command,
+  content: ContentBundle,
+  map: CompiledMap,
+  opts?: ApplyOptions,
+): CommandResult {
   const s = cloneState(state);
   stripBias(s);
-  const d: Draft = { s, content, map: mapView(map, s), out: [] };
+  const d: Draft = {
+    s,
+    content,
+    map: mapView(map, s),
+    out: [],
+    ...(opts?.decideAiReaction ? { decideAiReaction: opts.decideAiReaction } : {}),
+  };
   try {
     dispatch(d, cmd);
     if (!s.pendingReaction) {
@@ -188,7 +203,7 @@ export function applyCommand(state: GameState, cmd: Command, content: ContentBun
         const actorId = s.combat.turn.actorId;
         const cur = s.entities[actorId];
         if (!cur || cur.fled || cur.life.state !== 'alive') {
-          if (turnEndRules(s, actorId, content, d.map, d.out) === 'continue') advanceTurn(d);
+          if (turnEndRules(s, actorId, content, d.map, d.out, d.decideAiReaction) === 'continue') advanceTurn(d);
         }
       }
     }

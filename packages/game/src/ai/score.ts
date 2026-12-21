@@ -8,6 +8,7 @@ import type {
   CompiledMap,
   ContentBundle,
   Creature,
+  Effect,
   EntityId,
   GameState,
   TargetSpec,
@@ -54,6 +55,7 @@ import {
 } from '../rulesAdapter';
 import {
   type ActionRole,
+  allOutcomes,
   classifyAction,
   dealsFireDamage,
   hasControlEffect,
@@ -62,6 +64,70 @@ import {
   isRangedAction,
   type TacticalProfile,
 } from './tactics';
+
+const VALUABLE_CONCENTRATION = new Set([
+  'haste',
+  'spiritGuardians',
+  'moonbeam',
+  'callLightning',
+  'hungerOfHadar',
+  'hypnoticPattern',
+  'holdPerson',
+  'web',
+  'entangle',
+  'bless',
+  'shieldOfFaith',
+  'spiritualWeapon',
+  'faerieFire',
+]);
+
+const NO_RECAST_STATUSES = new Set(['faerieFire', 'hypnotized', 'holdPerson', 'restrained', 'spiritGuardians']);
+
+function hasActiveConcentrationValue(s: GameState, actor: Creature): 'neverBreak' | 'valuable' | 'none' {
+  const conc = actor.concentration;
+  if (!conc) return 'none';
+  // Haste при срыве накладывает lethargic — НИКОГДА не перезаписываем концентрацию на haste.
+  if (conc.actionId === 'haste') return 'neverBreak';
+  if (conc.actionId === 'hex' || conc.actionId === 'huntersMark') {
+    const liveTarget = Object.values(s.entities).some(
+      (c) =>
+        !c.fled &&
+        c.life.state === 'alive' &&
+        c.statuses.some(
+          (st) => st.statusId === conc.actionId && (st.concentrationOf === actor.id || st.sourceId === actor.id),
+        ),
+    );
+    return liveTarget ? 'valuable' : 'none';
+  }
+  if (VALUABLE_CONCENTRATION.has(conc.actionId)) {
+    const activeStatus =
+      conc.statusIds.length > 0 &&
+      Object.values(s.entities).some(
+        (c) =>
+          !c.fled &&
+          c.life.state === 'alive' &&
+          c.statuses.some((st) => conc.statusIds.includes(st.statusId) && st.concentrationOf === actor.id),
+      );
+    const activeHazard = s.hazards.some((h) => h.concentrationOf === actor.id);
+    const activeGrant = (actor.grantedActions ?? []).some((g) => g.concentrationOf === actor.id);
+    if (activeStatus || activeHazard || activeGrant) return 'valuable';
+  }
+  return 'none';
+}
+
+function nonDamageControlStatuses(def: ActionDef): string[] {
+  const outcomes = allOutcomes(def);
+  if (outcomes.some((e) => e.e === 'damage')) return [];
+  return [
+    ...new Set(
+      outcomes
+        .filter(
+          (e): e is Extract<Effect, { e: 'applyStatus' }> => e.e === 'applyStatus' && NO_RECAST_STATUSES.has(e.status),
+        )
+        .map((e) => e.status),
+    ),
+  ];
+}
 
 export interface ScoredCandidate {
   cmd: Command;
@@ -322,7 +388,7 @@ function findUsefulBurstProps(s: GameState, actor: Creature, ctx: Context): Burs
       if (!target || target.life.state === 'dead') continue;
       const rel = relationOf(actor, target);
       if (rel === 'enemy') hostilesHit++;
-      else if (rel === 'ally' || rel === 'self') alliesHit++;
+      else if (rel === 'ally' || rel === 'self' || rel === 'neutral') alliesHit++;
     }
     if (hostilesHit > 0 && alliesHit === 0) {
       out.push({ id: p.id, pos: p.pos, hostilesHit, alliesHit });
@@ -350,11 +416,17 @@ function evaluateOffenseFrom(
   const activeBurstProps = atOrigin ? burstProps : findUsefulBurstProps(simS, simActor, ctx);
   const isRangedOrCaster = profile === 'ranged' || profile === 'caster';
   const elevated = hasHighGroundOver(pos, hostiles);
+  const concValue = hasActiveConcentrationValue(simS, simActor);
+  const simActorStatuses = activeStatusIds(simActor, content);
   const out: ScoredCandidate[] = [];
 
   for (const u of actions) {
     if (!isOffensiveRole(u.role)) continue;
     const def = u.def;
+    if (def.id === 'fogCloud') continue;
+    if (def.spell?.concentration && concValue !== 'none') continue;
+    if (def.id === 'spiritGuardians' && simActorStatuses.has('spiritGuardians')) continue;
+    const controlStatuses = nonDamageControlStatuses(def);
     const t = def.targeting;
     const slotPenalty = (u.slotLevel ?? 0) * 3.5;
     const bonusBonus = def.economy === 'bonus' ? 6 : 0;
@@ -371,19 +443,32 @@ function evaluateOffenseFrom(
         if (!area || area.targets.length === 0) continue;
         const hTargets: Creature[] = [];
         let alliesHit = 0;
+        let forbiddenHit = false;
         for (const tid of area.targets) {
           const target = simS.entities[tid];
           if (!target || target.life.state === 'dead') continue;
           const rel = relationOf(simActor, target);
           if (rel === 'enemy') hTargets.push(target);
-          else if (rel === 'ally' || rel === 'self') alliesHit++;
+          else if (rel === 'self' || rel === 'neutral') forbiddenHit = true;
+          else if (rel === 'ally') {
+            if (target.life.state === 'downed' || target.life.state === 'stable') forbiddenHit = true;
+            else alliesHit++;
+          }
         }
-        if (hTargets.length === 0) continue;
+        if (forbiddenHit || hTargets.length === 0) continue;
+        const freshTargets =
+          controlStatuses.length > 0
+            ? hTargets.filter((target) => {
+                const stIds = activeStatusIds(target, content);
+                return !controlStatuses.every((st) => stIds.has(st));
+              })
+            : hTargets;
+        if (freshTargets.length === 0) continue;
         if (!validateAction(simS, actor.id, def.id, spec, u.opts, content, map).ok) continue;
 
-        const dmg = damageOf(simS, content, actor.id, def, hTargets[0]?.id, u.slotLevel);
+        const dmg = damageOf(simS, content, actor.id, def, freshTargets[0]?.id, u.slotLevel);
         let score = 0;
-        for (const target of hTargets) {
+        for (const target of freshTargets) {
           let expected = 0;
           if (def.resolution.kind === 'save') {
             const dc = dcOf(simS, actor.id, def.resolution.dc, content);
@@ -395,9 +480,10 @@ function evaluateOffenseFrom(
           }
           score += expected * 2.2 + targetFocusBonus(simS, target, expected, content) * 0.65;
         }
-        score += (hTargets.length - 1) * 20;
+        score += (freshTargets.length - 1) * 20;
         const burstAllies = new Set<EntityId>();
         let hasSafeBurst = false;
+        let forbiddenBurst = false;
         for (const p of area.props) {
           const burstId = content.props?.[p.kind]?.breakable?.burst;
           const burstDef = burstId ? content.actions[burstId] : undefined;
@@ -409,16 +495,22 @@ function evaluateOffenseFrom(
             const target = simS.entities[tid];
             if (!target || target.life.state === 'dead') continue;
             const rel = relationOf(simActor, target);
-            if (rel === 'ally' || rel === 'self') {
-              burstAllies.add(tid);
+            if (rel === 'self' || rel === 'neutral') {
+              forbiddenBurst = true;
+              hitsAlly = true;
+            } else if (rel === 'ally') {
+              if (target.life.state === 'downed' || target.life.state === 'stable') forbiddenBurst = true;
+              else burstAllies.add(tid);
               hitsAlly = true;
             }
           }
           if (!hitsAlly) hasSafeBurst = true;
         }
+        if (forbiddenBurst) continue;
         if (hasSafeBurst && alliesHit === 0 && burstAllies.size === 0) score += 12;
         const totalAlliesHit = alliesHit + burstAllies.size;
-        score -= totalAlliesHit * 80;
+        const allyPenalty = Math.max(220, (dmg?.avg ?? 0) * 4);
+        score -= totalAlliesHit * allyPenalty;
         score += bonusBonus - slotPenalty;
         if (totalAlliesHit > 0 && score <= 12) continue;
 
@@ -453,6 +545,10 @@ function evaluateOffenseFrom(
 
     // 2. Атаки и заклинания по существам.
     for (const target of hostiles) {
+      if (controlStatuses.length > 0) {
+        const targetStatuses = activeStatusIds(target, content);
+        if (controlStatuses.every((st) => targetStatuses.has(st))) continue;
+      }
       let entities: EntityId[];
       if (count <= 1) {
         entities = [target.id];
@@ -501,7 +597,7 @@ function evaluateOffenseFrom(
       } else if (dmg) {
         expectedDmg = dmg.avg * entities.length;
       } else if (def.id === 'hex' || def.id === 'huntersMark') {
-        if (actor.concentration || target.statuses.some((st) => st.statusId === def.id && st.sourceId === actor.id)) {
+        if (concValue !== 'none' || target.statuses.some((st) => st.statusId === def.id && st.sourceId === actor.id)) {
           continue;
         }
         extraScore += 18;
@@ -849,18 +945,46 @@ export function scoreCandidates(
     }
     if (def.spell?.concentration && !actor.concentration && def.targeting.type === 'creature') {
       const count = targetCount(state, def, actorId, content);
-      const picked = allies
+      const appliedStatuses = always.flatMap((e) => (e.e === 'applyStatus' ? [e.status] : []));
+      const eligible = allies
         .filter((a) => a.life.state === 'alive')
-        .filter((a) => validateAction(state, actorId, def.id, { entities: [a.id] }, u.opts, content, view).ok)
-        .slice(0, count)
-        .map((a) => a.id);
+        .filter((a) => {
+          const stIds = activeStatusIds(a, content);
+          if (appliedStatuses.length > 0 && appliedStatuses.every((st) => stIds.has(st))) return false;
+          return validateAction(state, actorId, def.id, { entities: [a.id] }, u.opts, content, view).ok;
+        })
+        .sort((a, b) => {
+          if (def.id === 'haste' || def.id === 'shieldOfFaith') {
+            const rank = (c: Creature) => {
+              const p = inferProfile(state, c, content);
+              if (p === 'melee') return 3;
+              if (p === 'ranged') return 2;
+              if (p === 'beast') return 1;
+              return 0;
+            };
+            const diff = rank(b) - rank(a);
+            if (diff !== 0) return diff;
+          }
+          const hpDiff = b.hp.max - a.hp.max;
+          if (hpDiff !== 0) return hpDiff;
+          return cmpStr(a.id, b.id);
+        });
+      const picked = eligible.slice(0, count).map((a) => a.id);
       if (
-        picked.length >= Math.min(count, allies.length) &&
+        picked.length >= 1 &&
+        picked.length >= Math.min(count, eligible.length) &&
         validateAction(state, actorId, def.id, { entities: picked }, u.opts, content, view).ok
       ) {
+        const spellLevel = def.spell.level ?? 0;
+        let buffScore: number;
+        if (def.id === 'haste') buffScore = 56;
+        else if (def.id === 'bless') buffScore = 46;
+        else if (def.id === 'shieldOfFaith') buffScore = 40;
+        else if (def.id === 'guidance' || def.id === 'resistance' || spellLevel === 0) buffScore = 18;
+        else buffScore = 38 + spellLevel * 4 - (u.slotLevel ?? spellLevel) * 1.5;
         candidates.push({
           cmd: makeActionCmd(actorId, u, { entities: picked }),
-          score: 36 - (u.slotLevel ?? 0) * 3,
+          score: buffScore,
           tag: `buff:${def.id}`,
         });
       }

@@ -222,6 +222,7 @@ const commonActions = [
   'dodge',
   'help',
   'hide',
+  'search',
   'jump',
   'escapeGrapple',
   'drinkPotion',

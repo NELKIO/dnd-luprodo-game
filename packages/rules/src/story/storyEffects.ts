@@ -138,6 +138,7 @@ export function applyStoryEffects(d: Draft, actor: string, effects: readonly Sto
           content,
           out,
           map,
+          d.decideAiReaction,
         );
         break;
       }

@@ -1,7 +1,9 @@
 /** Процедурный звук LUPRODO (D8): синтезатор без аудиофайлов + контроллер, подписанный на события ядра. */
 export {
+  type AudioPhase,
   type AudioVolumes,
   attachUnlock,
+  audioPhaseOfEvent,
   DEFAULT_MAX_SAME_SOUND_PER_BATCH,
   DEFAULT_MAX_SOUNDS_PER_BATCH,
   DEFAULT_VOLUMES,

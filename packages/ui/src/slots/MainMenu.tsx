@@ -15,11 +15,12 @@ import { SettingsPanel } from './PauseMenu';
 export function MainMenu(_: SlotProps) {
   const { session, setWindows, hub } = useUi();
   const open = useUiState((s) => !!s.windows.mainMenu);
+  const settings = useUiState((s) => !!s.windows.settings);
   const t = useT();
   const art = useArt();
-  const [settings, setSettings] = useState(false);
   const [rules, setRules] = useState<HouseRules>(() => ({ ...session.getState().houseRules }));
   if (!open) return null;
+  const setSettings = (v: boolean) => setWindows((w) => ({ ...w, settings: v || undefined }));
   const bg = art.panel('panel-prologue-01');
   const party = art.panel('panel-prologue-04');
   return (

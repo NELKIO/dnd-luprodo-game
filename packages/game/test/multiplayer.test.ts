@@ -337,4 +337,40 @@ describe('Authoritative multiplayer room', () => {
     host.close();
     guest.close();
   });
+  it('accepts switchTurnActor for shared initiative group over relay and rejects non-owners or bad actor ids', () => {
+    const battle: BattleConfig = {
+      ...config,
+      mode: 'pvp',
+      seed: 'shared-turn-net',
+      alpha: [
+        { slotId: 'a1', team: 'alpha', controller: 'p1', source: { kind: 'template', templateId: 'scout' } },
+        { slotId: 'a2', team: 'alpha', controller: 'p1', source: { kind: 'template', templateId: 'scout' } },
+      ],
+      beta: [{ slotId: 'b1', team: 'beta', controller: 'p2', source: { kind: 'template', templateId: 'bandit' } }],
+    };
+    const relay = createMemoryRoomRelay({ config: battle, autoAi: false });
+    const c1 = client(relay.connect('p1'), 'p1', battle).session;
+    const c2 = client(relay.connect('p2'), 'p2', battle).session;
+    for (let i = 0; i < 4; i++) {
+      const act = actor(c1.getState());
+      if (act.controller === 'p1') break;
+      c2.send({ t: 'endTurn', actor: act.id });
+    }
+    const before = c1.getState();
+    const curId = before.combat?.turn.actorId;
+    const otherId = curId === 'a1' ? 'a2' : 'a1';
+    const order = before.combat?.order ?? [];
+    const curIdx = order.findIndex((o) => o.entityId === curId);
+    const otherIdx = order.findIndex((o) => o.entityId === otherId);
+    expect(Math.abs(curIdx - otherIdx)).toBe(1);
+    expect(c2.send({ t: 'switchTurnActor', actor: otherId }).ok).toBe(false);
+    expect(c1.send({ t: 'switchTurnActor', actor: '' }).ok).toBe(false);
+    const switched = c1.send({ t: 'switchTurnActor', actor: otherId });
+    expect(switched.ok).toBe(true);
+    expect(c1.getState().combat?.turn.actorId).toBe(otherId);
+    expect(c2.getState().combat?.turn.actorId).toBe(otherId);
+    expect(relay.getState()?.combat?.turn.actorId).toBe(otherId);
+    c1.dispose();
+    c2.dispose();
+  });
 });

@@ -384,6 +384,26 @@ describe('MockSession', () => {
     await q.idle();
     expect(q.isIdle()).toBe(true);
     expect(q.presentedSeq).toBe(b.seq);
-    expect(phases).toEqual(['start', 'done', 'start', 'done']);
+    expect(phases).toEqual(['start', 'impact', 'done', 'start', 'impact', 'done']);
+  });
+
+  it('presentation: notifyImpact доставляет события ровно один раз и досылает остаток на done', async () => {
+    const log = loadFixture('combat').log;
+    const [a, b] = log.slice(-2);
+    if (!a || !b) throw new Error('combat: пустой журнал');
+    const q = createPresentationQueue(a.seq - 1, 100);
+    const impacted: number[] = [];
+    q.subscribe((p) => {
+      if (p.phase === 'impact') impacted.push(...p.events.map((e) => e.seq));
+    });
+    q.attach({
+      present: async (batch) => {
+        q.notifyImpact([batch[0]!]);
+        q.notifyImpact([batch[0]!]); // повтор должен игнорироваться
+      },
+    });
+    q.enqueue([a, b]);
+    await q.idle();
+    expect(impacted).toEqual([a.seq, b.seq]);
   });
 });

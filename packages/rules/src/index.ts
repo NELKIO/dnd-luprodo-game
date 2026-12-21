@@ -24,7 +24,7 @@ export {
   SIZE_ORDER,
 } from './conditions/predicates';
 export { emptyContentBundle } from './contentBundle';
-export type { Draft } from './context';
+export type { AiReactionDecider, ApplyOptions, Draft } from './context';
 export type { EffectContext, EffectHooks, PipelineHandler } from './effects/context';
 export { executeEffect, executeEffects } from './effects/execute';
 export { rollDamage } from './effects/handlers/damage';
@@ -33,6 +33,7 @@ export {
   applyHealing,
   type DamageInstance,
   isCharacter,
+  isProtectedNeutralNpc,
   killCreature,
   resistanceOf,
   setDeathSaves,
@@ -106,7 +107,7 @@ export {
   revealBySearch,
   stealthRollOf,
 } from './pipeline/stealth';
-export { BASE_REACH, coverAgainst, creatureCover, reachOf } from './pipeline/targets';
+export { BASE_REACH, coverAgainst, creatureCover, creaturesInArea, reachOf, resolveArea } from './pipeline/targets';
 export { type HitChanceOptions, queries } from './queries';
 export {
   defaultSpellSlotLevel,
@@ -137,6 +138,7 @@ export { groundHeightAt, HIGH_GROUND_MIN_DELTA, heightDelta } from './spatial/he
 export { EYE_HEIGHT, hasLineOfSight, type SightOptions, TARGET_CENTER_HEIGHT } from './spatial/los';
 export { mapView } from './spatial/mapView';
 export {
+  canLand,
   type FindPathOptions,
   findPath,
   MAX_STEP_HEIGHT,

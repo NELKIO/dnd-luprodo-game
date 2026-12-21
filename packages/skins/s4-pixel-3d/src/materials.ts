@@ -16,6 +16,7 @@ const KIND_GRADE: Record<S4PresetId, Record<MaterialKind, KindGrade>> = {
   twilight: {
     stone: { sat: -0.38, light: 0.86, tint: '#63708c', tintMix: 0.56 },
     ground: { sat: -0.34, light: 0.8, tint: '#465068', tintMix: 0.46 },
+    meadow: { sat: -0.22, light: 0.84, tint: '#385247', tintMix: 0.36 },
     wood: { sat: -0.22, light: 0.88, tint: '#4e4246', tintMix: 0.28 },
     metal: { sat: -0.1, light: 1.04, tint: '#8a97b0', tintMix: 0.24 },
     foliage: { sat: -0.06, light: 0.94, tint: '#3f705c', tintMix: 0.34 },
@@ -28,9 +29,10 @@ const KIND_GRADE: Record<S4PresetId, Record<MaterialKind, KindGrade>> = {
   sakura: {
     stone: { sat: -0.26, light: 1.25, tint: '#f4ead8', tintMix: 0.68 },
     ground: { sat: -0.28, light: 1.21, tint: '#e2d4bc', tintMix: 0.7 },
+    meadow: { sat: -0.1, light: 0.94, tint: '#869464', tintMix: 0.22 },
     wood: { sat: 0.05, light: 1.13, tint: '#8c6142', tintMix: 0.3 },
     metal: { sat: -0.06, light: 1.12, tint: '#9aa4c9', tintMix: 0.16 },
-    foliage: { sat: 0.16, light: 1.16, tint: '#6cb868', tintMix: 0.5 },
+    foliage: { sat: -0.04, light: 0.96, tint: '#7b9662', tintMix: 0.25 },
     backdrop: { sat: -0.14, light: 1.14, tint: '#a2d8ff', tintMix: 0.3 },
     cloth: { sat: 0.2, light: 1.13 },
     character: { sat: 0.16, light: 1.19 },

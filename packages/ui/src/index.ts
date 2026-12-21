@@ -54,7 +54,7 @@ export {
 } from './slots/cutIn';
 export { DialogueBody, DialogueView } from './slots/DialogueView';
 export { EndScreen } from './slots/EndScreen';
-export { FloatingText, floatsFromEvents } from './slots/FloatingText';
+export { FLOAT_LIFETIME_MS, FLOAT_MISS_LIFETIME_MS, FloatingText, floatsFromEvents } from './slots/FloatingText';
 export { Hotbar } from './slots/Hotbar';
 export { HoverPreview } from './slots/HoverPreview';
 export { IllustratedDialogueBody, IllustratedDialogueView } from './slots/IllustratedDialogueView';

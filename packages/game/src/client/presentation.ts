@@ -20,6 +20,7 @@ export function createPresentationQueue(
   let presentedSeq = initialSeq;
   let queue: GameEvent[][] = [];
   let current: GameEvent[] | null = null;
+  let impactedSeqs = new Set<number>();
   /** Поколение: `flush`/`reset` делают устаревшими пакеты, которые ещё проигрываются. */
   let generation = 0;
   let activeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -37,6 +38,13 @@ export function createPresentationQueue(
   const notify = (phase: PresentationProgress['phase'], events: GameEvent[]) => {
     for (const fn of [...listeners]) fn({ phase, events, presentedSeq });
   };
+  const emitImpact = (events: GameEvent[]) => {
+    if (events.length === 0) return;
+    const fresh = events.filter((e) => !impactedSeqs.has(e.seq));
+    if (fresh.length === 0) return;
+    for (const e of fresh) impactedSeqs.add(e.seq);
+    notify('impact', fresh);
+  };
   const settle = () => {
     if (current || queue.length > 0) return;
     const w = waiters;
@@ -48,6 +56,7 @@ export function createPresentationQueue(
     if (current || queue.length === 0 || !sink) return;
     const batch = queue.shift() as GameEvent[];
     current = batch;
+    impactedSeqs = new Set<number>();
     const gen = generation;
     notify('start', batch);
     clearActiveTimer();
@@ -68,7 +77,9 @@ export function createPresentationQueue(
     void Promise.race([shown, timeout]).then((phase) => {
       if (gen !== generation) return;
       clearActiveTimer();
+      emitImpact(batch);
       current = null;
+      impactedSeqs = new Set<number>();
       presentedSeq = lastSeq(batch);
       notify(phase, batch);
       settle();
@@ -79,10 +90,15 @@ export function createPresentationQueue(
   const skipAll = () => {
     clearActiveTimer();
     const skipped = [...(current ?? []), ...queue.flat()];
+    const curRemaining = current ? current.filter((e) => !impactedSeqs.has(e.seq)) : [];
+    const queuedAll = queue.flat();
     generation += 1;
     current = null;
+    impactedSeqs = new Set<number>();
     queue = [];
     if (skipped.length > 0) {
+      const toImpact = [...curRemaining, ...queuedAll];
+      if (toImpact.length > 0) notify('impact', toImpact);
       presentedSeq = lastSeq(skipped);
       notify('skipped', skipped);
     }
@@ -102,12 +118,16 @@ export function createPresentationQueue(
       if (events.length === 0) return;
       if (!sink) {
         notify('start', events);
+        notify('impact', events);
         presentedSeq = lastSeq(events);
         notify('done', events);
         return;
       }
       queue.push(events);
       pump();
+    },
+    notifyImpact(events) {
+      emitImpact(events);
     },
     queued: () => [...(current ?? []), ...queue.flat()],
     isIdle: () => !current && queue.length === 0,
@@ -121,6 +141,7 @@ export function createPresentationQueue(
       clearActiveTimer();
       generation += 1;
       current = null;
+      impactedSeqs = new Set<number>();
       queue = [];
       presentedSeq = seq;
       settle();

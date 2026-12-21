@@ -71,6 +71,44 @@ function extractDiceExpr(expr: unknown, content: GameSession['content'], slotLev
   return undefined;
 }
 
+function isNegativeExpr(expr: unknown): boolean {
+  if (typeof expr === 'number') return expr < 0;
+  if (!expr || typeof expr !== 'object') return false;
+  const o = expr as Record<string, unknown>;
+  if ('neg' in o) return !isNegativeExpr(o.neg);
+  if (Array.isArray(o.mul)) {
+    let neg = false;
+    for (const part of o.mul) {
+      if (isNegativeExpr(part)) neg = !neg;
+    }
+    return neg;
+  }
+  return false;
+}
+
+function extractResourceDie(expr: unknown, res: ReturnType<GameSession['vm']['resources']>): string | undefined {
+  if (!expr || typeof expr !== 'object') return undefined;
+  const o = expr as Record<string, unknown>;
+  if (typeof o.resourceDie === 'string') {
+    return res.pools.find((p) => p.id === o.resourceDie)?.die ?? res.pools.find((p) => p.die)?.die;
+  }
+  if (typeof o.die === 'string') return o.die;
+  if ('neg' in o) return extractResourceDie(o.neg, res);
+  if (Array.isArray(o.mul)) {
+    for (const part of o.mul) {
+      const found = extractResourceDie(part, res);
+      if (found) return found;
+    }
+  }
+  if (Array.isArray(o.add)) {
+    for (const part of o.add) {
+      const found = extractResourceDie(part, res);
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
 function extractEffectPreview(
   session: GameSession,
   whoId: EntityId,
@@ -89,8 +127,8 @@ function extractEffectPreview(
           const dc = typeof e.dc === 'number' ? e.dc : sheet?.spellcasting?.saveDc;
           const ability: UiText = { key: `rules.ability.${e.ability}` };
           const dmgType = dmgNode.type === 'weapon' ? undefined : dmgNode.type;
-          const type: UiText = dmgType ? { key: `rules.glossary.damage.${dmgType}.name` } : { text: '' };
-          const key =
+          const type: UiText | undefined = dmgType ? { key: `rules.glossary.damage.${dmgType}.name` } : undefined;
+          const baseKey =
             dc !== undefined
               ? half
                 ? 'ui.reaction.effect.saveDamageHalf'
@@ -98,8 +136,12 @@ function extractEffectPreview(
               : half
                 ? 'ui.reaction.effect.saveDamageHalfNoDc'
                 : 'ui.reaction.effect.saveDamageNoDc';
+          const key = type ? baseKey : `${baseKey}Untyped`;
           return {
-            text: { key, params: { dice, type, ability, ...(dc !== undefined ? { dc } : {}) } },
+            text: {
+              key,
+              params: { dice, ability, ...(type ? { type } : {}), ...(dc !== undefined ? { dc } : {}) },
+            },
             ...(dmgType ? { damageType: dmgType } : {}),
           };
         }
@@ -108,8 +150,8 @@ function extractEffectPreview(
     if (e.e === 'attack') {
       const extraRaw = 'extraDamage' in e ? e.extraDamage : undefined;
       const extraDie =
-        extraRaw && typeof extraRaw === 'object' && 'die' in extraRaw
-          ? (res.pools.find((p) => p.die)?.die ?? '1d8')
+        extraRaw && typeof extraRaw === 'object' && ('die' in extraRaw || 'resourceDie' in extraRaw)
+          ? (extractResourceDie(extraRaw, res) ?? res.pools.find((p) => p.die)?.die ?? '1d8')
           : extractDiceExpr(extraRaw, session.content, slotLevel);
       return {
         text: extraDie
@@ -123,8 +165,14 @@ function extractEffectPreview(
         const delta = add >= 0 ? `+${add}` : `−${Math.abs(add)}`;
         return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta } } };
       }
-      const die = res.pools.find((p) => p.die)?.die ?? '1d8';
-      return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta: `+${die}` } } };
+      const neg = isNegativeExpr(add);
+      const die =
+        extractResourceDie(add, res) ??
+        extractDiceExpr(add, session.content, slotLevel) ??
+        res.pools.find((p) => p.die)?.die ??
+        '1d8';
+      const delta = `${neg ? '−' : '+'}${die}`;
+      return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta } } };
     }
   }
   return undefined;

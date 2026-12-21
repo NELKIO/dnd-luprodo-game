@@ -52,11 +52,21 @@ function Stat(props: {
 }
 
 function Sheet(props: { s: CharacterSheetVM }) {
+  const { session } = useUi();
   const t = useT();
   const s = props.s;
   const profTip = useTip({ kind: 'rule', id: 'proficiency' });
   const dcTip = useTip({ kind: 'rule', id: 'spellSaveDc' });
   const xpPct = `${Math.min(100, (s.xp.current / Math.max(1, s.xp.nextLevelAt)) * 100)}%`;
+  const fightingStyleIds = new Set<string>([
+    'defense',
+    'archery',
+    'twoWeaponFighting',
+    ...(session.content.lists?.fightingStyles?.items ?? []),
+    ...(session.content.lists?.rangerStyles?.items ?? []),
+  ]);
+  const hasConcreteStyle = s.features.some((f) => fightingStyleIds.has(f.id));
+  const features = hasConcreteStyle ? s.features.filter((f) => f.id !== 'fightingStyle') : s.features;
   return (
     <div className="lp-sheet">
       <aside className="lp-sheet__hero">
@@ -121,7 +131,7 @@ function Sheet(props: { s: CharacterSheetVM }) {
       <div className="lp-sheet__col lp-sheet__col--wide">
         <SectionTitle>{t('ui.sheet.features')}</SectionTitle>
         <div className="lp-chips">
-          {s.features.map((f) => (
+          {features.map((f) => (
             <Keyword key={f.id} tref={f.tooltip}>
               {t(f.name)}
             </Keyword>
@@ -173,7 +183,12 @@ function Sheet(props: { s: CharacterSheetVM }) {
           {s.reactions.map((r) => (
             <li key={r.id}>
               <Keyword tref={r.tooltip}>{t(r.name)}</Keyword>
-              <PolicySwitch who={s.id} reaction={r.id} policy={r.policy} canAuto />
+              <PolicySwitch
+                who={s.id}
+                reaction={r.id}
+                policy={r.policy}
+                canAuto={session.content.reactions[r.id]?.usefulness === 'changesOutcome'}
+              />
             </li>
           ))}
         </ul>

@@ -16,6 +16,7 @@ export function interact(d: Draft, { actor, verb, target }: Extract<Command, { t
   const { s, content, map, out } = d;
   const c = s.entities[actor];
   if (!c) reject('noActor');
+  if (!target || typeof target !== 'object') reject('invalidTarget');
   if ('entity' in target) {
     const other = s.entities[target.entity];
     if (!other) reject('noEntity');
@@ -51,6 +52,17 @@ export function interact(d: Draft, { actor, verb, target }: Extract<Command, { t
   if (st.destroyed) reject('propDestroyed');
   if (verb === 'talk' || !(def?.interact?.includes(verb) || (verb === 'loot' && s.pickups?.[prop])))
     reject('cannotInteract');
+  if (verb === 'climb') {
+    const nearProp = (p: Vec3) => flatDistance(p, pos) <= BASE_REACH + EPS && Math.abs(pos.y - p.y) <= BASE_REACH + EPS;
+    const link = map.def.climbLinks?.find((l) => l.kind === 'ladder' && (nearProp(l.from) || nearProp(l.to)));
+    if (!link) reject('noPath');
+    const distFrom = distanceToPoint(c, link.from);
+    const distTo = distanceToPoint(c, link.to);
+    if (Math.min(distFrom, distTo) > BASE_REACH + EPS) reject('outOfRange');
+    const dest = distFrom <= distTo ? link.to : link.from;
+    moveTo(d, actor, dest, false, true);
+    return;
+  }
   if (distanceToPoint(c, pos) > BASE_REACH + EPS) reject('outOfRange');
   const change = (patch: PropState, fx?: 'unlock' | 'open') => {
     Object.assign(st, patch);
@@ -85,15 +97,6 @@ export function interact(d: Draft, { actor, verb, target }: Extract<Command, { t
   if (verb === 'use') {
     if (st.locked && !key) reject('locked');
     change({ active: !st.active });
-    return;
-  }
-  if (verb === 'climb') {
-    const near = (p: Vec3) => flatDistance(p, pos) <= BASE_REACH + EPS && Math.abs(pos.y - p.y) <= BASE_REACH + EPS;
-    const link = map.def.climbLinks?.find((l) => l.kind === 'ladder' && (near(l.from) || near(l.to)));
-    if (!link) reject('noPath');
-    const dist = (p: Vec3) => flatDistance(p, pos) + Math.abs(pos.y - p.y);
-    const dest = near(link.from) && (!near(link.to) || dist(link.from) <= dist(link.to)) ? link.to : link.from;
-    moveTo(d, actor, dest, false, true);
     return;
   }
   if (st.locked && !key) reject('locked');

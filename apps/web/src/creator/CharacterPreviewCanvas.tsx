@@ -58,6 +58,16 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
     if (!host) return;
     let disposed = false;
     let ro: ResizeObserver | undefined;
+    let boundCanvas: HTMLCanvasElement | null = null;
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      if (disposed) return;
+      ro?.disconnect();
+      ro = undefined;
+      stageRef.current?.dispose();
+      stageRef.current = null;
+      setMode('fallback');
+    };
     if (!hasWebGL()) {
       setMode('fallback');
       return;
@@ -73,9 +83,17 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
         const { appearance: initial, equipment: eq } = latest.current;
         const stage = await create(host, { initial, equipment: eq, assetsBase: '/assets' });
         if (disposed) {
-          stage.dispose();
+          stage?.dispose();
           return;
         }
+        const canvas = host.querySelector('canvas');
+        if (!stage || !canvas) {
+          stage?.dispose();
+          setMode('fallback');
+          return;
+        }
+        boundCanvas = canvas;
+        canvas.addEventListener('webglcontextlost', onContextLost);
         stageRef.current = stage;
         stage.setAppearance(latest.current.appearance);
         stage.setEquipment(latest.current.equipment);
@@ -90,6 +108,7 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
     })();
     return () => {
       disposed = true;
+      boundCanvas?.removeEventListener('webglcontextlost', onContextLost);
       ro?.disconnect();
       stageRef.current?.dispose();
       stageRef.current = null;
