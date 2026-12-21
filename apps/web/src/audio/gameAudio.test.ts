@@ -1,9 +1,14 @@
-import type { GameEvent, RollBreakdown, RollKind, RollOutcome } from '@luprodo/rules';
+import type { GameEvent, GameState, RollBreakdown, RollKind, RollOutcome } from '@luprodo/rules';
 import type { UiSettings } from '@luprodo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createGameSession } from '../session';
+import { acousticSpace, startAmbient } from './ambience';
+import { AUDIO_SETTINGS_KEY, controlSound, createAppAudio, gameTheme, saveAudioSettings } from './appAudio';
+import { playSynthSfx } from './effects';
 import {
   type AudioTimers,
   attachUnlock,
+  bindSessionAudio,
   GameAudio,
   isSfxKind,
   SFX_KINDS,
@@ -11,7 +16,8 @@ import {
   soundsForEvents,
   volumesFromSettings,
 } from './index';
-import { playSynthSfx, rampParam, startAmbient } from './synth';
+import { MUSIC_THEMES, startMusic } from './music';
+import { rampParam, Voices } from './synth';
 
 // ───────────────────────────── фабрики событий ─────────────────────────────
 
@@ -82,6 +88,7 @@ class FakeParam {
     return this;
   }
   linearRampToValueAtTime(v: number) {
+    this.max = Math.max(this.max, v);
     this.value = v;
     return this;
   }
@@ -166,6 +173,7 @@ class FakeAudioContext {
       type: 'sine',
       frequency: new FakeParam(440),
       detune: new FakeParam(),
+      setPeriodicWave: vi.fn(),
     });
     this.sources.push(o);
     return o;
@@ -187,9 +195,21 @@ class FakeAudioContext {
       release: new FakeParam(),
     });
   }
-  createBuffer(_channels: number, length: number) {
-    const data = new Float32Array(length);
-    return { getChannelData: () => data };
+  createPeriodicWave() {
+    return {};
+  }
+  createStereoPanner() {
+    return Object.assign(new FakeNode(), { pan: new FakeParam() });
+  }
+  createConvolver() {
+    return Object.assign(new FakeNode(), { buffer: null });
+  }
+  createWaveShaper() {
+    return Object.assign(new FakeNode(), { curve: null });
+  }
+  createBuffer(channels: number, length: number) {
+    const data = Array.from({ length: channels }, () => new Float32Array(length));
+    return { getChannelData: (i: number) => data[i] };
   }
 }
 
@@ -245,12 +265,15 @@ afterEach(() => {
 
 describe('soundsForEvents', () => {
   it('maps core events to sounds in event order', () => {
-    expect(soundsForEvents([declared('meleeAttack'), roll('attack', 'success'), damage(7)])).toEqual(['swing', 'hit']);
+    expect(soundsForEvents([declared('meleeAttack'), roll('attack', 'success'), damage(7)])).toEqual([
+      'swordSlash',
+      'hit',
+    ]);
     expect(soundsForEvents([declared('meleeAttack'), roll('attack', 'critSuccess'), damage(14, true)])).toEqual([
-      'swing',
+      'swordSlash',
       'crit',
     ]);
-    expect(soundsForEvents([declared('rangedAttack'), roll('attack', 'failure')])).toEqual(['swing', 'miss']);
+    expect(soundsForEvents([declared('rangedAttack'), roll('attack', 'failure')])).toEqual(['bowShot', 'miss']);
     expect(soundsForEvents([ev({ t: 'healed', target: 'pim', amount: 5 })])).toEqual(['heal']);
     expect(soundsForEvents([ev({ t: 'healed', target: 'pim', amount: 0 })])).toEqual([]);
     expect(soundsForEvents([damage(0)])).toEqual([]);
@@ -262,9 +285,9 @@ describe('soundsForEvents', () => {
     expect(soundsForEvents([ev({ t: 'combatEnded', result: 'defeat' })])).toEqual(['defeat']);
     expect(soundsForEvents([moved()])).toEqual(['step']);
     expect(soundsForEvents([moved('teleport')])).toEqual(['spellArcane']);
-    expect(soundsForEvents([ev({ t: 'reactionUsed', who: 'ilvera', reaction: 'shield' })])).toEqual(['shield']);
+    expect(soundsForEvents([ev({ t: 'reactionUsed', who: 'ilvera', reaction: 'shield' })])).toEqual(['spellCounter']);
     expect(soundsForEvents([ev({ t: 'reactionUsed', who: 'tamir', reaction: 'opportunityAttack' })])).toEqual([
-      'swing',
+      'swordSlash',
     ]);
     expect(soundsForEvents([ev({ t: 'turnStarted', actor: 'kairen' }), ev({ t: 'xp', amount: 5, total: 5 })])).toEqual(
       [],
@@ -276,10 +299,10 @@ describe('soundsForEvents', () => {
     expect(soundForAction('burningHands', 1)).toBe('spellFire');
     expect(soundForAction('rayOfFrost')).toBe('spellIce');
     expect(soundForAction('magicMissile', 1)).toBe('spellArcane');
-    expect(soundForAction('spiritualWeapon', 2)).toBe('spellArcane');
+    expect(soundForAction('spiritualWeapon', 2)).toBe('spiritualWeapon');
     expect(soundForAction('cureWounds', 1)).toBeNull(); // озвучит `healed`
-    expect(soundForAction('shield')).toBe('shield');
-    expect(soundForAction('multiattack')).toBe('swing');
+    expect(soundForAction('shield')).toBe('spellCounter');
+    expect(soundForAction('multiattack')).toBe('swordSlash');
     expect(soundForAction('dash')).toBeNull();
   });
 
@@ -291,23 +314,24 @@ describe('soundsForEvents', () => {
 
   it('maps prop, levelUp, life, and standalone crit attack rolls', () => {
     expect(soundsForEvents([ev({ t: 'prop', prop: 'barrel', change: { destroyed: true }, fx: 'explode' })])).toEqual([
-      'spellFire',
-      'hit',
+      'barrelExplode',
     ]);
     expect(soundsForEvents([ev({ t: 'prop', prop: 'crate', change: { destroyed: true }, fx: 'break' })])).toEqual([
       'hit',
     ]);
-    expect(soundsForEvents([ev({ t: 'prop', prop: 'door', change: { open: true }, fx: 'open' })])).toEqual(['uiClick']);
+    expect(soundsForEvents([ev({ t: 'prop', prop: 'door', change: { open: true }, fx: 'open' })])).toEqual([
+      'doorOpen',
+    ]);
     expect(soundsForEvents([ev({ t: 'prop', prop: 'chest', change: { locked: false }, fx: 'unlock' })])).toEqual([
-      'uiClick',
+      'chestOpen',
     ]);
     expect(soundsForEvents([ev({ t: 'prop', prop: 'lever', change: { active: true } })])).toEqual([]);
 
-    expect(soundsForEvents([ev({ t: 'levelUp', who: 'kairen', level: 2, hp: 8 })])).toEqual(['victory']);
+    expect(soundsForEvents([ev({ t: 'levelUp', who: 'kairen', level: 2, hp: 8 })])).toEqual(['levelUp']);
     expect(soundsForEvents([ev({ t: 'levelUpAvailable', who: 'kairen', level: 2 })])).toEqual(['checkSuccess']);
 
-    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'downed' })])).toEqual(['defeat']);
-    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'dead' })])).toEqual(['defeat']);
+    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'downed' })])).toEqual(['death']);
+    expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'dead' })])).toEqual(['death']);
     expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'alive' })])).toEqual([]);
     expect(soundsForEvents([ev({ t: 'life', who: 'kairen', state: 'stable' })])).toEqual([]);
 
@@ -318,10 +342,12 @@ describe('soundsForEvents', () => {
         roll('attack', 'critSuccess'),
         ev({ t: 'prop', prop: 'crate', change: { destroyed: true }, fx: 'break' }),
       ]),
-    ).toEqual(['swing', 'crit', 'hit']);
+    ).toEqual(['swordSlash', 'crit', 'hit']);
     expect(soundsForEvents([roll('attack', 'critSuccess')])).toEqual(['crit']);
     // При наличии damage дубля crit нет (даже если урон 0 / иммунитет).
-    expect(soundsForEvents([declared('meleeAttack'), roll('attack', 'critSuccess'), damage(0)])).toEqual(['swing']);
+    expect(soundsForEvents([declared('meleeAttack'), roll('attack', 'critSuccess'), damage(0)])).toEqual([
+      'swordSlash',
+    ]);
     // Две атаки в одном пакете: первый крит без damage, вторая атака с damage.
     expect(
       soundsForEvents([
@@ -368,6 +394,201 @@ describe('soundsForEvents', () => {
     ];
     expect(soundsForEvents(batch, { phase: 'start' })).toEqual(['spellFire', 'step']);
     expect(soundsForEvents(batch, { phase: 'impact' })).toEqual(['miss', 'shield', 'heal', 'victory']);
+  });
+});
+
+describe('orchestration and foley', () => {
+  it.each([
+    ['swordSlash', 'meleeAttack offhandAttack rapier'],
+    ['heavyCleave', 'greatsword greataxe warhammer'],
+    ['bluntImpact', 'club quarterstaff mace unarmedStrike'],
+    ['bowShot', 'rangedAttack longbow shortbow multiattackRanged'],
+    ['crossbowShot', 'lightCrossbow handCrossbow heavyCrossbow'],
+    ['throwItem', 'throw throwItem'],
+    ['beastBite', 'wolf direWolf beastBite direBite direWolfBite'],
+    ['spellLightning', 'lightningBolt callLightning callLightningBolt thunderwave shatter'],
+    ['spellRadiant', 'sacredFlame guidingBolt divineSmite spiritGuardians wordOfRadiance turnUndead bless'],
+    ['spellNecrotic', 'tollTheDead chillTouch hungerOfHadar hex'],
+    ['spellCounter', 'counterspell shield'],
+    ['spellNature', 'entangle hailOfThorns shillelagh moveMoonbeam moonbeam'],
+    ['spellArcane', 'magicMissile eldritchBlast chromaticOrb mistyStep'],
+    ['wildShape', 'wildShape revertWildShape'],
+    ['spiritualWeapon', 'spiritualWeapon spiritualWeaponStrike'],
+    ['buff', 'rage actionSurge secondWind haste bardicInspiration'],
+    ['potionDrink', 'drinkPotion'],
+    ['potionThrow', 'throwPotion'],
+    ['parry', 'parry'],
+    ['jump', 'jump'],
+  ])('selects %s by action', (kind, actions) => {
+    for (const id of actions.split(' ')) expect(soundForAction(id), id).toBe(kind);
+  });
+  it('resolves equipment instances, local turns, inventory, jumps and conversation', () => {
+    const state = {
+      entities: { kairen: { controller: 'me', templateId: 'human', equipment: { mainHand: 'a', ranged: 'b' } } },
+      items: { a: { defId: 'greatsword' }, b: { defId: 'heavyCrossbow' } },
+    } as unknown as GameState;
+    const turn = ev({ t: 'turnStarted', actor: 'kairen' });
+    expect(
+      soundsForEvents([declared('meleeAttack'), declared('rangedAttack'), turn], { state, localPlayerId: 'me' }),
+    ).toEqual(['heavyCleave', 'crossbowShot', 'turnStart']);
+    expect(soundsForEvents([turn], { state, localPlayerId: 'them' })).toEqual([]);
+    expect(
+      soundsForEvents([
+        ev({ t: 'item', op: 'gained' }),
+        ev({ t: 'item', op: 'equipped' }),
+        ev({ t: 'dialogue', op: 'line' }),
+        declared('jump'),
+        ev({ t: 'moved', kind: 'jump' }),
+      ]),
+    ).toEqual(['lootPickup', 'equip', 'dialogueAdvance', 'jump']);
+  });
+  it('routes controls without conflating disabled, spell and tab clicks', () => {
+    for (const [selector, kind] of Object.entries({
+      button: 'uiClick',
+      ':disabled': 'uiError',
+      '.lp-slot': 'uiSpellSelect',
+      '.lp-tab': 'uiTab',
+    })) {
+      expect(controlSound({ matches: (s: string) => s.split(',').includes(selector) } as Element)).toBe(kind);
+    }
+  });
+  it('uses the combat roster, actual CR, remaining party HP and local outcome', () => {
+    const foe = { templateId: 'goblin', life: { state: 'alive' }, faction: 'hostile' };
+    const hero = { hp: { current: 10, max: 10 }, faction: 'party' };
+    const state = {
+      mode: 'combat',
+      combat: { order: [{ entityId: 'hero' }, { entityId: 'foe' }] },
+      entities: { hero, foe },
+    } as unknown as GameState;
+    const theme = () => gameTheme(state, () => 0);
+    expect(theme()).toBe('combat');
+    expect(gameTheme(state, () => 4)).toBe('combat-boss');
+    hero.hp.current = 2;
+    expect(theme()).toBe('combat-boss');
+    hero.hp.current = 9;
+    for (const name of ['caravanCaptain', 'usurperKing', 'eclipseArchmage', 'rivalCaptain']) {
+      foe.templateId = name;
+      expect(theme()).toBe('combat-boss');
+    }
+    delete state.combat;
+    state.mode = 'exploration';
+    expect(theme()).toBe('exploration');
+    state.mode = 'ended';
+    expect(gameTheme(state, () => 0, 'defeat')).toBe('defeat');
+  });
+  it('follows real session checkpoints and waits for presentation impact before a campaign fanfare', async () => {
+    const { session } = createGameSession({ cp: 'start', autoAi: false });
+    const { audio } = makeAudio();
+    const detach = bindSessionAudio(audio, session, 'sakura');
+    try {
+      await audio.unlock();
+      expect(audio.activeMusic).toBe('exploration');
+      session.debug.jump('combat');
+      expect(audio.activeMusic).toBe('combat');
+      session.debug.jump('start');
+      session.presentation.attach({ present: async () => {} });
+      const finish = [ev({ t: 'combatEnded', result: 'victory' })];
+      session.presentation.enqueue(finish);
+      expect(audio.activeMusic).toBe('exploration');
+      session.presentation.notifyImpact(finish);
+      expect(audio.activeMusic).toBe('victory');
+      await session.presentation.idle();
+      expect(audio.activeMusic).toBe('victory');
+      session.debug.jump('combat');
+      expect(audio.activeMusic).toBe('combat');
+      session.debug.jump('end');
+      expect(audio.activeMusic).toBe('victory');
+      detach();
+      session.debug.jump('start');
+      expect(audio.activeMusic).toBe('victory');
+    } finally {
+      detach();
+      session.dispose?.();
+      audio.dispose();
+    }
+  });
+  it('differentiates arena acoustics', () => {
+    expect(
+      [
+        'trialCourtyard',
+        'provincialRoad',
+        'caravanAmbush',
+        'throneHall',
+        'academyHall',
+        'astralBridge',
+        'tournamentBridge',
+      ].map(acousticSpace),
+    ).toEqual(['garden', 'garden', 'garden', 'hall', 'hall', 'sky', 'sky']);
+  });
+  it('starts every theme lazily, crossfades, respects music zero, and releases every scheduled voice', async () => {
+    const { audio, ctx, t } = makeAudio();
+    audio.setScene('hub-sakura', 'sakura');
+    expect(audio.activeMusic).toBeNull();
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    for (const theme of MUSIC_THEMES) {
+      const before = c.started;
+      audio.setScene(
+        theme,
+        theme === 'hub-sakura' ? 'sakura' : 'twilight',
+        theme === 'combat' ? 'academyHall' : 'astralBridge',
+      );
+      expect(audio.activeMusic).toBe(theme);
+      expect(c.started).toBeGreaterThan(before);
+      const after = c.started;
+      audio.setMusic(theme);
+      expect(c.started).toBe(after);
+      c.currentTime += 0.7;
+    }
+    audio.setMusic('exploration');
+    audio.setVolumes({ music: 0 });
+    expect(audio.activeMusic).toBeNull();
+    expect(audio.playSfx('uiClick')).toBe(true);
+    audio.setVolumes({ sfx: 0 });
+    t.flush(500);
+    expect(audio.state).toBe('suspended');
+    audio.setVolumes({ music: 1 });
+    await Promise.resolve();
+    expect(audio.activeMusic).toBe('exploration');
+    audio.dispose();
+    expect(c.sources.every((s) => s.disconnected && s.stopped)).toBe(true);
+    expect(t.pending.size).toBe(0);
+  });
+  it('aligns boss entry to the next bar and skips missed bars after background throttling', () => {
+    const c = new FakeAudioContext();
+    c.state = 'running';
+    const t = manualTimers();
+    c.currentTime = 0.93;
+    const handle = startMusic(
+      asCtx(c),
+      c.createGain() as unknown as AudioNode,
+      'combat-boss',
+      'sakura',
+      t.timers,
+      () => 0.5,
+      () => {},
+      0,
+    );
+    expect(handle.entry).toBeCloseTo((4 * 60) / 144);
+    c.currentTime = 520;
+    const before = c.started;
+    t.flush();
+    expect(c.started - before).toBeGreaterThan(8);
+    expect(c.started - before).toBeLessThan(160);
+    handle.stop(true);
+    expect(t.pending.size).toBe(0);
+  });
+  it('loads persisted sliders and mute before the first gesture, then saves changes', () => {
+    const storage = new Map([
+      [AUDIO_SETTINGS_KEY, JSON.stringify({ volume: { master: 0.31, sfx: 0.48, music: 0.2 }, muted: true })],
+    ]);
+    vi.stubGlobal('window', {
+      localStorage: { getItem: (k: string) => storage.get(k), setItem: (k: string, v: string) => storage.set(k, v) },
+    });
+    const audio = createAppAudio();
+    expect(audio.getVolumes()).toEqual({ master: 0.31, sfx: 0.48, music: 0.2, muted: true });
+    saveAudioSettings(audio, { volume: { master: 0.9, sfx: 0.5, music: 0.2 } });
+    expect(createAppAudio().getVolumes()).toEqual({ master: 0.9, sfx: 0.5, music: 0.2, muted: false });
   });
 });
 
@@ -444,7 +665,7 @@ describe('GameAudio with a mocked AudioContext', () => {
     expect(audio.playSfx('hit')).toBe(false); // тот же звук в тот же момент
     c.currentTime = 1;
     expect(audio.onEvents([declared('meleeAttack'), roll('attack', 'critSuccess'), damage(12, true)])).toEqual([
-      'swing',
+      'swordSlash',
       'crit',
     ]);
     expect(c.started).toBeGreaterThan(after);
@@ -454,11 +675,14 @@ describe('GameAudio with a mocked AudioContext', () => {
     const c = new FakeAudioContext();
     c.state = 'running';
     const out = c.createGain();
+    const voices = new Voices(asCtx(c), out as unknown as AudioNode, () => 0.3);
     for (const kind of SFX_KINDS) {
       const before = c.started;
-      expect(() => playSynthSfx(asCtx(c), out as unknown as AudioNode, kind, 0, () => 0.3)).not.toThrow();
+      expect(() => playSynthSfx(voices, kind, 0)).not.toThrow();
       expect(c.started, kind).toBeGreaterThan(before);
     }
+    for (const src of c.sources) src.onended?.();
+    expect(c.sources.every((src) => src.stopped && src.disconnected)).toBe(true);
     expect(isSfxKind('crit')).toBe(true);
     expect(isSfxKind('nope')).toBe(false);
     // Голоса ограничены по пику (без клиппинга до компрессора), огибающие экспоненциальные.
@@ -503,7 +727,7 @@ describe('GameAudio with a mocked AudioContext', () => {
     audio.setAtmosphere('twilight');
     expect(audio.activeAtmosphere).toBe('twilight');
     // Старая атмосфера ещё затухает — остановится по таймеру.
-    expect(sakuraSources.every((s) => !s.stopped)).toBe(true);
+    expect(sakuraSources.every((s) => !s.disconnected)).toBe(true); // release scheduled, still connected
     t.flush(3000);
     expect(sakuraSources.every((s) => s.stopped && s.disconnected)).toBe(true);
     audio.setAtmosphere('twilight'); // повтор — без перезапуска

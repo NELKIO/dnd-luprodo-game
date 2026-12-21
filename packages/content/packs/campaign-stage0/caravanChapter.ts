@@ -364,40 +364,43 @@ export const CARAVAN_LOC_RU: Record<string, string> = {
     'Развозит припасы по дворам Академии. Узнаёт в лицо всех, кто хоть раз помог ему разгрузить телегу.',
   'content.campaign-stage0.item.caravanManifest.name': 'Накладная контрабандистов',
   'content.campaign-stage0.item.caravanManifest.desc':
-    '«Язык говяжий, солёный. Одна штука, вес — девять пудов». Внизу печать Верхнего двора. Покажите накладную кучеру Ясу.',
+    'Под списком припасов приписка: «Бронзовый язык колокола Академии. Везти под мешками с мукой». Покажите накладную кучеру Ясу.',
   'content.campaign-stage0.item.caravanSignet.name': 'Перстень гильдии',
   'content.campaign-stage0.item.caravanSignet.desc':
     'Крошечное колесо на печатке поворачивается за миг до опасности. +1 к инициативе.',
   'story.caravan_ambush_intro.dusk':
-    'Сумерки на Провинциальном тракте. Поперёк дороги — ваш учебный шлагбаум. Обе повозки Верхнего двора встали. Из-под тента донёсся низкий звон.',
+    'Контрабандисты везут по Провинциальному тракту украденный язык старинного колокола Академии. Чтобы вернуть его, вы перекрыли дорогу и окружили обе повозки с четырёх сторон.',
   'story.caravan_ambush_intro.cargo':
-    'Нашла пропажу, Эйрен. У нашего Колокола с утра нет языка, а у их солонины вдруг появился слух.',
+    'А говорили, везут припасы! Эйрен, у них из-под мешков с мукой торчит полметра бронзы.',
   'story.caravan_ambush_intro.oil':
-    'С южной гряды вижу три бочки масла. У средней — Вейн и его маг. Скажи одно тёплое слово.',
+    'Рядом с охраной три бочки масла, а у средней сам Вейн с магом. Одно огненное заклинание — и они пожалеют, что выбрали это место для стоянки!',
   'story.caravan_ambush_intro.order':
-    'Восток перекрыл. Рия держит север. Помните, что сказал магистр? «Сундук между повозками. Накладную принести читаемой».',
-  'story.caravan_ambush_intro.toll':
-    'Сынок, я за проход уже заплатил. Академии Лупродо. Хочешь знать, кто у вас берёт деньги? Подойди поближе.',
+    'Из сундука между повозками надо забрать накладную контрабандистов. Селена, Академии нужны доказательства, а не горстка пепла.',
+  'story.caravan_ambush_intro.toll': 'Мне заплатили за доставку, ребятки, и я доставлю груз. С дороги, пока целы!',
   'story.caravan_ambush_intro.opt.persuade':
-    '[Убеждение, Сл 14] Стража, сложите мечи и сдайте груз. Даю слово Лупродо: уйдёте целыми.',
+    '[Убеждение, Сл 14] Стража, вас наняли охранять муку, а не краденое. Сложите мечи, и мы вас отпустим.',
   'story.caravan_ambush_intro.opt.deceive':
-    '[Обман, Сл 13] Ревизия Магического Надзора. Капитан, где справка о том, что мясо не поёт?',
+    '[Обман, Сл 13] Инспекция Академии! Капитан, где разрешение на вывоз бронзы в мучных изделиях?',
   'story.caravan_ambush_intro.opt.intimidate':
-    '[Запугивание, Сл 14] Повозки в кольце. Обе лучницы на мушке. Кто хочет жить — в канаву!',
-  'story.caravan_ambush_intro.opt.fight': 'Огонь по команде! Команда — огонь! (Начать бой немедленно.)',
-  'story.caravan_ambush_intro.yield': 'Слышал, брат? Сам Лупродо поручился. Мечи на землю. Капитан, дальше вы сами.',
+    '[Запугивание, Сл 14] Стража, бегите, пока наша волшебница выбирает, какую бочку взорвать первой!',
+  'story.caravan_ambush_intro.opt.fight': 'Селена, выбирай бочку! (Начать бой.)',
+  'story.caravan_ambush_intro.yield':
+    'Капитан, мы оба нанимались охранять муку. За кражу у магов нам точно не доплачивают!',
   'story.caravan_ambush_intro.papers':
-    'Как не поёт? Мне же выдали… Вы двое, бегом на заставу за справкой! Стойте. Да это ж студенты! К оружию!',
-  'story.caravan_ambush_intro.flee': 'Оба мечника уже в канаве. Лучницы на месте. Ну, обещание есть обещание.',
-  'story.caravan_ambush_intro.refuse': 'Пока ты говорил, мои девочки натянули тетивы. По грядам!',
-  'story.caravan_clear.call': 'Эй, звено! Это Яс, кучер, у задней повозки! У кого накладная — подходите, я распишусь!',
-  'story.caravan_driver.chest': 'В сундуке между телегами найдёте накладную. Принесите мне — я за груз распишусь.',
+    'Вы двое, живо на заставу за разрешением! Погодите-ка, какие ещё мучные изделия… К оружию!',
+  'story.caravan_ambush_intro.flee': 'Оба стражника удрали, а Селена ещё даже палочку не достала! Эйрен, за мной!',
+  'story.caravan_ambush_intro.refuse': 'Наговорились? Лучницы, бейте по грядам!',
+  'story.caravan_clear.call':
+    'Не стреляйте, я Яс, кучер, я под телегой прятался! Принесите мне накладную из сундука между повозками, я подпишу расписку о возврате.',
+  'story.caravan_driver.chest':
+    'Откройте сундук между повозками и заберите накладную контрабандистов. Потом вернитесь ко мне, ладно?',
   'story.caravan_victory.witness':
-    'Вот она, печать Верхнего двора. Я им сказал: язык Колокола через заставу не провезёшь. А они: «Везёшь солонину, Яс». Куда ставить крестик?',
+    'Вот и накладная, а я уж боялся, что сам пойду под суд за кражу! Где расписаться за возврат?',
   'story.caravan_victory.receipt':
-    'Под строкой «Возвращено Академии Лупродо». А здесь, где «Причина возврата»… Пиши: «Подало голос».',
+    'Вот здесь, Яс, под строкой «Возвращено Академии Лупродо». Мы поедем с вами, а разгружать на этот раз буду я.',
   'story.caravan_victory.bell':
-    'Яс ставит крестик. Под тентом гудит бронза. Впервые за весь день из Академии отвечает Колокол.',
+    'Яс с улыбкой подписывает расписку и разворачивает повозку. Наутро колокол Академии снова зовёт всех на занятия — и первым встаёт Эйрен.',
+  'ui.end.note.caravanSurprised': 'Вы отвлекли Вейна выдуманной инспекцией и оставили его без двух стражников.',
 };
 
 export const CARAVAN_LOC_EN: Record<string, string> = {
@@ -422,42 +425,42 @@ export const CARAVAN_LOC_EN: Record<string, string> = {
     'Delivers supplies to the Academy courts. Remembers the face of every student who ever helped him unload.',
   'content.campaign-stage0.item.caravanManifest.name': 'Smugglers’ Manifest',
   'content.campaign-stage0.item.caravanManifest.desc':
-    '“Salted ox tongue. One piece, weight: three hundred pounds.” The Upper Court seal is at the bottom. Show it to Yas the driver.',
+    'A note below the supplies: “Bronze clapper from the Academy bell. Hide under flour sacks.” Show the manifest to Yas the driver.',
   'content.campaign-stage0.item.caravanSignet.name': 'Guild Signet',
   'content.campaign-stage0.item.caravanSignet.desc':
     'The tiny wheel on the seal turns a heartbeat before danger strikes. +1 to initiative.',
   'story.caravan_ambush_intro.dusk':
-    'Dusk on the Provincial Road. Your practice tollgate has stopped both Upper Court wagons. A low chime sounds beneath the canvas.',
+    'Smugglers on the Provincial Road are making off with the stolen clapper of the Academy’s antique bell. To get it back, your squad has blocked the road and surrounded both wagons on all four sides.',
   'story.caravan_ambush_intro.cargo':
-    'Found it, Airen. Our Bell lost its tongue this morning, and their salted beef just developed an ear for music.',
+    'So much for a supply run! Airen, there’s two feet of bronze sticking out from under those flour sacks.',
   'story.caravan_ambush_intro.oil':
-    'I can see three oil barrels from the south ridge. Vane and his mage are by the middle one. Just say something warm.',
+    'Three oil barrels next to the guards, with Vane and his mage right by the middle one. One fire spell and they’ll regret parking there!',
   'story.caravan_ambush_intro.order':
-    'East is sealed. Riya has the north. Remember the Master’s words? “Chest between the wagons. Bring the manifest back legible.”',
+    'We need the Smugglers’ Manifest from the chest between the wagons. Selena, the Academy wants evidence, not a handful of ash.',
   'story.caravan_ambush_intro.toll':
-    'Son, I’ve already paid my toll. To Luprodo Academy. Want to know who takes the money at your school? Come a little closer.',
+    'I was paid to deliver this cargo, kids, and I intend to. Step aside while you still can!',
   'story.caravan_ambush_intro.opt.persuade':
-    '[Persuasion, DC 14] Guards, lay down your swords and hand over the cargo. You’ll walk away unharmed. You have my word as a Luprodo.',
+    '[Persuasion, DC 14] Guards, you signed on to protect flour, not stolen goods. Drop your swords and you’re free to go.',
   'story.caravan_ambush_intro.opt.deceive':
-    '[Deception, DC 13] Magic Inspectorate. Captain, where’s your certificate of non-singing meat?',
+    '[Deception, DC 13] Academy inspection! Captain, where’s your permit to export bronze in baked goods?',
   'story.caravan_ambush_intro.opt.intimidate':
-    '[Intimidation, DC 14] Wagons surrounded. Both archers in our sights. Into the ditch if you want to live!',
-  'story.caravan_ambush_intro.opt.fight': 'Fire on my command! Fire! (Start combat immediately.)',
+    '[Intimidation, DC 14] Guards, run while our mage is still deciding which barrel to blow up first!',
+  'story.caravan_ambush_intro.opt.fight': 'Selena, pick a barrel! (Start combat.)',
   'story.caravan_ambush_intro.yield':
-    'Hear that, brother? A Luprodo gave his word. Swords down. You’re on your own, Captain.',
+    'We both signed on for flour, Captain. You don’t pay us nearly enough to rob wizards!',
   'story.caravan_ambush_intro.papers':
-    'Non-singing? But they gave me… You two, back to the tollhouse for the papers! Wait. They’re students! To arms!',
-  'story.caravan_ambush_intro.flee':
-    'Both swordsmen hit the ditch. Archers haven’t moved. Well, a promise is a promise.',
-  'story.caravan_ambush_intro.refuse': 'While you were talking, my girls drew their bows. Sweep the ridges!',
+    'You two, run back to the tollhouse for that permit! Hang on, what baked goods… To arms!',
+  'story.caravan_ambush_intro.flee': 'Both guards bolted and Selena hasn’t even drawn her wand yet! Come on, Airen!',
+  'story.caravan_ambush_intro.refuse': 'Done talking? Archers, clear the ridges!',
   'story.caravan_clear.call':
-    'Squad! It’s Yas, by the rear wagon! Whoever has the manifest, come over and I’ll sign it!',
+    'Don’t shoot, I’m Yas, the driver — I was hiding under the wagon! Bring me the manifest from the chest between the wagons and I’ll sign the return receipt.',
   'story.caravan_driver.chest':
-    'Check the chest between the carts for the manifest. Bring it here and I’ll sign for the cargo.',
+    'Open the chest between the wagons and take the Smugglers’ Manifest. Then come back to me, all right?',
   'story.caravan_victory.witness':
-    'There’s the Upper Court seal. I told them, you’ll never get the Bell’s tongue past the gate. “It’s salted beef, Yas,” they said. Where do I put my mark?',
+    'There’s the manifest, and here I thought I’d be the one on trial for theft! Where do I sign for the return?',
   'story.caravan_victory.receipt':
-    'Under “Returned to Luprodo Academy”. And here, under “Reason for return”… Put “It spoke up.”',
+    'Right here, Yas, under “Returned to Luprodo Academy”. We’ll ride back with you, and this time I’ll do the unloading.',
   'story.caravan_victory.bell':
-    'Yas makes his mark. Bronze hums beneath the canvas. For the first time all day, the Bell answers from the Academy.',
+    'Yas signs the receipt with a grin and turns the wagon around. The next morning the Academy bell rings for class again, and Airen is first out of bed.',
+  'ui.end.note.caravanSurprised': 'Your bogus inspection distracted Vane and sent two guards running for paperwork.',
 };

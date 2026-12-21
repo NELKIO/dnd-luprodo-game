@@ -1,8 +1,16 @@
 import {
   ALL_BATTLE_PRESETS,
+  CLOAK_STYLES,
   computeCharacterPreview,
+  EYE_COLORS,
+  FACE_MARKS,
+  FACIAL_HAIR_STYLES,
+  HAIR_STYLES,
+  HEADGEAR_STYLES,
   inferOutfitStyle,
+  isCharacterAppearance,
   PORTRAIT_IDS,
+  randomizeAppearance,
   validateCharacterDraft,
 } from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
@@ -325,5 +333,63 @@ describe('character creator draftOps', () => {
     const fallbackArmor = thaum.equipment.body ? content.items[thaum.equipment.body] : undefined;
     expect(fallbackArmor?.armor?.category).toMatch(/^(medium|light)$/);
     expect(validateCharacterDraft(thaum, content).ok).toBe(true);
+  });
+
+  it('supports expanded appearance options, translations, previewAppearance preservation, and randomizeAppearance', () => {
+    for (const h of HAIR_STYLES) {
+      expect(tRu(`ui.creator.hairStyle.${h}`), `ru hair ${h}`).not.toBe(`ui.creator.hairStyle.${h}`);
+      expect(tEn(`ui.creator.hairStyle.${h}`), `en hair ${h}`).not.toBe(`ui.creator.hairStyle.${h}`);
+    }
+    for (const f of FACIAL_HAIR_STYLES) {
+      expect(tRu(`ui.creator.facialHairStyle.${f}`), `ru facial ${f}`).not.toBe(`ui.creator.facialHairStyle.${f}`);
+      expect(tEn(`ui.creator.facialHairStyle.${f}`), `en facial ${f}`).not.toBe(`ui.creator.facialHairStyle.${f}`);
+    }
+    for (const g of HEADGEAR_STYLES) {
+      expect(tRu(`ui.creator.headgearStyle.${g}`), `ru headgear ${g}`).not.toBe(`ui.creator.headgearStyle.${g}`);
+      expect(tEn(`ui.creator.headgearStyle.${g}`), `en headgear ${g}`).not.toBe(`ui.creator.headgearStyle.${g}`);
+    }
+    for (const c of CLOAK_STYLES) {
+      expect(tRu(`ui.creator.cloakStyle.${c}`), `ru cloak ${c}`).not.toBe(`ui.creator.cloakStyle.${c}`);
+      expect(tEn(`ui.creator.cloakStyle.${c}`), `en cloak ${c}`).not.toBe(`ui.creator.cloakStyle.${c}`);
+    }
+    for (const m of FACE_MARKS) {
+      expect(tRu(`ui.creator.faceMarkStyle.${m}`), `ru mark ${m}`).not.toBe(`ui.creator.faceMarkStyle.${m}`);
+      expect(tEn(`ui.creator.faceMarkStyle.${m}`), `en mark ${m}`).not.toBe(`ui.creator.faceMarkStyle.${m}`);
+    }
+
+    const base = newDraft(content, 'Stylist', 'paladin');
+    const customLook = {
+      ...base.appearance,
+      hairStyle: 'twinTails' as const,
+      eyeColor: EYE_COLORS[2],
+      facialHair: 'goatee' as const,
+      headgear: 'crown' as const,
+      cloakStyle: 'royal' as const,
+      faceMark: 'arcaneMark' as const,
+    };
+    const previewed = previewAppearance({ ...base, appearance: customLook }, content);
+    expect(previewed.hairStyle).toBe('twinTails');
+    expect(previewed.eyeColor).toBe(EYE_COLORS[2]);
+    expect(previewed.facialHair).toBe('goatee');
+    expect(previewed.headgear).toBe('crown');
+    expect(previewed.cloakStyle).toBe('royal');
+    expect(previewed.faceMark).toBe('arcaneMark');
+    expect(isCharacterAppearance(previewed)).toBe(true);
+    expect(validateCharacterDraft({ ...base, appearance: previewed }, content).ok).toBe(true);
+
+    let seed = 0.17;
+    const rng = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+    for (let i = 0; i < 10; i++) {
+      const rand = randomizeAppearance(base.appearance, rng);
+      expect(isCharacterAppearance(rand)).toBe(true);
+      expect(validateCharacterDraft({ ...base, appearance: rand }, content).ok).toBe(true);
+      expect(rand.portraitId).toBe(base.appearance.portraitId);
+      expect(HAIR_STYLES).toContain(rand.hairStyle);
+      expect(EYE_COLORS).toContain(rand.eyeColor);
+      expect(CLOAK_STYLES).toContain(rand.cloakStyle);
+    }
   });
 });

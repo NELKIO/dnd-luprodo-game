@@ -170,6 +170,33 @@ const UTILITY = new Set([
   'cunningHide',
   'revertWildShape',
 ]);
+const SHEET_HIDDEN_ACTIONS = new Set([
+  'standUp',
+  'escapeGrapple',
+  'escapeRestraint',
+  'dash',
+  'disengage',
+  'dodge',
+  'help',
+  'helpRevive',
+  'hide',
+  'influence',
+  'jump',
+  'jumpBonus',
+]);
+const SHEET_EQUIP_ORDER: EquipSlot[] = [
+  'mainHand',
+  'offHand',
+  'ranged',
+  'body',
+  'head',
+  'cloak',
+  'hands',
+  'feet',
+  'neck',
+  'ring1',
+  'ring2',
+];
 const SMITE_ACTIONS = new Set(['divineSmite', 'searingSmite']);
 const WEAPON_DISPLAY_ACTIONS = new Set(['meleeAttack', 'rangedAttack', 'throw', 'offhandAttack']);
 function hasSmiteOpening(s: GameState, actorId: EntityId): boolean {
@@ -940,16 +967,35 @@ export function createViewModels(deps: VmDeps): ViewModels {
     if (t.type === 'creature' || t.type === 'point') {
       if (t.type === 'creature' && (t.range === 'reach' || t.range === 'touch'))
         out.push(fact('range', [ruleLink('reach')]));
-      else
-        out.push(
-          fact('range', [
-            {
-              t: 'value',
-              value: c ? actionRange(s, c, def, content).long : toMeters(t.range as { ft: number }),
-              unit: 'm',
-            },
-          ]),
-        );
+      else {
+        const range = c ? actionRange(s, c, def, content) : undefined;
+        if (
+          range &&
+          def.resolution.kind === 'attack' &&
+          def.resolution.attack === 'rangedWeapon' &&
+          range.normal > 0 &&
+          range.normal < range.long - 1e-6
+        ) {
+          out.push(
+            fact('range', [
+              {
+                t: 'text',
+                text: { key: 'ui.fact.rangePair', params: { normal: range.normal, long: range.long } },
+              },
+            ]),
+          );
+        } else {
+          out.push(
+            fact('range', [
+              {
+                t: 'value',
+                value: range ? range.long : toMeters(t.range as { ft: number }),
+                unit: 'm',
+              },
+            ]),
+          );
+        }
+      }
       if (t.type === 'creature' && c) {
         const count = targetCount(s, def, c.id, content);
         if (count > 1) out.push(fact('targets', [{ t: 'value', value: count }]));
@@ -1401,11 +1447,55 @@ export function createViewModels(deps: VmDeps): ViewModels {
         if (!defenses.some((d) => d.type === type)) defenses.push({ type, level: mod.level });
     }
     const resolvedPortrait = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
+    const tpl = content.creatures[c.templateId];
+    const isPartyMember = s.party.members.includes(id);
+    const cr = tpl?.cr;
+    const creatureType = tpl?.creatureType;
+    const description: UiText | undefined = tpl?.description ? { key: tpl.description, rich: true } : undefined;
+    const rawActions = adapter
+      .actionIds(s, c, content)
+      .map((aid) => content.actions[aid])
+      .filter((def): def is ActionDef => !!def && !def.tags.includes('item'));
+    const uniqueActions = [...new Map(rawActions.map((def) => [def.id, def])).values()];
+    const focusedActions = uniqueActions.filter((def) => !SHEET_HIDDEN_ACTIONS.has(def.id));
+    const sheetActionDefs = (focusedActions.length > 0 ? focusedActions : uniqueActions).sort((a, b) => {
+      const aSpell = a.spell ? 1 : 0;
+      const bSpell = b.spell ? 1 : 0;
+      if (aSpell !== bSpell) return aSpell - bSpell;
+      if (a.spell && b.spell) return a.spell.level - b.spell.level;
+      const aAtk = a.tags.includes('attack') || a.resolution.kind === 'attack' ? 0 : 1;
+      const bAtk = b.tags.includes('attack') || b.resolution.kind === 'attack' ? 0 : 1;
+      return aAtk - bAtk;
+    });
+    const actions: NonNullable<CharacterSheetVM['actions']> = sheetActionDefs.map((def) => ({
+      id: def.id,
+      name: { key: def.name },
+      tooltip: { kind: 'action', id: def.id, actor: id },
+      ...(def.spell ? { isSpell: true, spellLevel: def.spell.level } : {}),
+    }));
+    const equipment: NonNullable<CharacterSheetVM['equipment']> = [];
+    for (const slot of SHEET_EQUIP_ORDER) {
+      const itemId = c.equipment[slot];
+      if (!itemId) continue;
+      const inst = s.items[itemId];
+      const def = inst ? content.items[inst.defId] : undefined;
+      if (!def) continue;
+      equipment.push({
+        slot,
+        name: { key: def.name },
+        tooltip: { kind: 'item', id: itemId },
+      });
+    }
     return {
       id,
       name: toUi(c.name),
       ...(resolvedPortrait ? { portrait: resolvedPortrait } : {}),
+      faction: c.faction,
+      isPartyMember,
       level,
+      ...(cr !== undefined ? { cr } : {}),
+      ...(creatureType ? { creatureType } : {}),
+      ...(description ? { description } : {}),
       classes: classLines(c),
       xp: { current: s.xp, nextLevelAt: nextLevelAt(level) },
       abilities: ABILITIES.map((ability) => {
@@ -1442,6 +1532,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
         .map((f) => content.features[f])
         .filter((f): f is NonNullable<typeof f> => !!f && !f.hidden)
         .map((f) => ({ id: f.id, name: { key: f.name }, tooltip: { kind: 'feature' as const, id: f.id, actor: id } })),
+      actions,
+      equipment,
       proficiencies: {
         armor: c.proficiencies.armor.map((a) => ({ key: `rules.armor.${a}` })),
         weapons: c.proficiencies.weapons.map((w) => ({ key: `rules.weapon.${w}` })),

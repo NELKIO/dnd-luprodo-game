@@ -8,11 +8,16 @@ import {
   BODY_TYPES,
   type CharacterAppearance,
   type CharacterDraft,
+  CLOAK_STYLES,
   computeCharacterPreview,
   deleteCustomCharacter,
+  EYE_COLORS,
   exportCharacterJson,
+  FACE_MARKS,
+  FACIAL_HAIR_STYLES,
   HAIR_COLORS,
   HAIR_STYLES,
+  HEADGEAR_STYLES,
   importCharacterJson,
   listCustomCharacters,
   OUTFIT_COLORS,
@@ -23,6 +28,7 @@ import {
   parseRichText,
   pointBuySpent,
   ROSTER_KEY,
+  randomizeAppearance,
   SKIN_TONES,
   STANDARD_ARRAY,
   type StorageLike,
@@ -234,7 +240,16 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const update = useCallback((fn: (d: CharacterDraft) => CharacterDraft) => setDraft((d) => fn(d)), []);
   const setAppearance = (patch: Partial<CharacterAppearance>) => {
     if ('portraitId' in patch) setPortraitLocked(true);
-    update((d) => ({ ...d, appearance: { ...d.appearance, ...patch } }));
+    update((d) => {
+      const next: CharacterAppearance = { ...d.appearance, ...patch };
+      if (next.facialHair === undefined || next.facialHair === 'none') delete next.facialHair;
+      if (next.headgear === undefined || next.headgear === 'none') delete next.headgear;
+      if (next.faceMark === undefined || next.faceMark === 'none') delete next.faceMark;
+      return { ...d, appearance: next };
+    });
+  };
+  const randomizeLook = () => {
+    update((d) => ({ ...d, appearance: randomizeAppearance(d.appearance) }));
   };
 
   const refreshRoster = (store = browserRosterStorage()) => {
@@ -351,6 +366,11 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     skinTone,
     hairStyle,
     hairColor,
+    eyeColor,
+    facialHair,
+    headgear,
+    cloakStyle,
+    faceMark,
     outfitPrimary,
     outfitSecondary,
     accentColor,
@@ -373,6 +393,11 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             skinTone,
             hairStyle,
             hairColor,
+            ...(eyeColor !== undefined ? { eyeColor } : {}),
+            ...(facialHair !== undefined ? { facialHair } : {}),
+            ...(headgear !== undefined ? { headgear } : {}),
+            ...(cloakStyle !== undefined ? { cloakStyle } : {}),
+            ...(faceMark !== undefined ? { faceMark } : {}),
             outfitPrimary,
             outfitSecondary,
             accentColor,
@@ -394,6 +419,11 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       skinTone,
       hairStyle,
       hairColor,
+      eyeColor,
+      facialHair,
+      headgear,
+      cloakStyle,
+      faceMark,
       outfitPrimary,
       outfitSecondary,
       accentColor,
@@ -565,7 +595,9 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             {tab === 'abilities' ? <AbilitiesTab t={t} draft={draft} update={update} preview={preview} /> : null}
             {tab === 'skills' ? <SkillsTab t={t} draft={draft} update={update} preview={preview} /> : null}
             {tab === 'equipment' ? <EquipmentTab t={t} draft={draft} update={update} /> : null}
-            {tab === 'appearance' ? <AppearanceTab t={t} a={draft.appearance} set={setAppearance} /> : null}
+            {tab === 'appearance' ? (
+              <AppearanceTab t={t} a={draft.appearance} set={setAppearance} onRandomize={randomizeLook} />
+            ) : null}
           </div>
           <footer className="cc-walk">
             <button
@@ -1416,10 +1448,12 @@ function AppearanceTab({
   t,
   a,
   set,
+  onRandomize,
 }: {
   t: Translate;
   a: CharacterAppearance;
   set(patch: Partial<CharacterAppearance>): void;
+  onRandomize(): void;
 }) {
   const colorRows = [
     ['outfitPrimary', 'primary'],
@@ -1427,8 +1461,24 @@ function AppearanceTab({
     ['accentColor', 'accent'],
     ['cloakColor', 'cloak'],
   ] as const;
+  const activeFacialHair = a.facialHair ?? 'none';
+  const activeHeadgear = a.headgear ?? 'none';
+  const activeFaceMark = a.faceMark ?? 'none';
+  const activeCloak = a.cloakStyle ?? 'long';
   return (
     <>
+      <div className="cc-look-toolbar">
+        <span className="cc-look-toolbar__hint">{t('ui.creator.appearanceHint')}</span>
+        <button
+          type="button"
+          className="cc-btn cc-btn--gold cc-look-randomize"
+          onClick={onRandomize}
+          data-creator-randomize-look
+        >
+          <Glyph name="dice" />
+          <span>{t('ui.creator.randomizeLook')}</span>
+        </button>
+      </div>
       <Section title={t('ui.creator.build')}>
         <div className="cc-seg cc-seg--wide">
           {BODY_TYPES.map((b) => (
@@ -1466,6 +1516,16 @@ function AppearanceTab({
           label={t('ui.creator.skin')}
           data="skin"
         />
+        <div className="cc-color-row">
+          <span className="cc-label">{t('ui.creator.eyes')}</span>
+          <Swatches
+            colors={EYE_COLORS}
+            value={a.eyeColor ?? ''}
+            onPick={(c) => set({ eyeColor: c })}
+            label={t('ui.creator.eyes')}
+            data="eye"
+          />
+        </div>
       </Section>
       <Section title={t('ui.creator.hair')}>
         <div className="cc-pills">
@@ -1489,6 +1549,70 @@ function AppearanceTab({
           label={t('ui.creator.hairColor')}
           data="hair"
         />
+      </Section>
+      <Section title={t('ui.creator.facialHair')}>
+        <div className="cc-pills">
+          {FACIAL_HAIR_STYLES.map((f) => (
+            <button
+              type="button"
+              key={f}
+              className="cc-pill"
+              aria-pressed={activeFacialHair === f}
+              onClick={() => set({ facialHair: f === 'none' ? undefined : f })}
+              data-creator-facial-hair={f}
+            >
+              {t(`ui.creator.facialHairStyle.${f}`)}
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section title={t('ui.creator.faceMark')}>
+        <div className="cc-pills">
+          {FACE_MARKS.map((m) => (
+            <button
+              type="button"
+              key={m}
+              className="cc-pill"
+              aria-pressed={activeFaceMark === m}
+              onClick={() => set({ faceMark: m === 'none' ? undefined : m })}
+              data-creator-face-mark={m}
+            >
+              {t(`ui.creator.faceMarkStyle.${m}`)}
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section title={t('ui.creator.headgear')}>
+        <div className="cc-pills">
+          {HEADGEAR_STYLES.map((g) => (
+            <button
+              type="button"
+              key={g}
+              className="cc-pill"
+              aria-pressed={activeHeadgear === g}
+              onClick={() => set({ headgear: g === 'none' ? undefined : g })}
+              data-creator-headgear={g}
+            >
+              {t(`ui.creator.headgearStyle.${g}`)}
+            </button>
+          ))}
+        </div>
+      </Section>
+      <Section title={t('ui.creator.cloak')}>
+        <div className="cc-pills">
+          {CLOAK_STYLES.map((c) => (
+            <button
+              type="button"
+              key={c}
+              className="cc-pill"
+              aria-pressed={activeCloak === c}
+              onClick={() => set({ cloakStyle: c })}
+              data-creator-cloak={c}
+            >
+              {t(`ui.creator.cloakStyle.${c}`)}
+            </button>
+          ))}
+        </div>
       </Section>
       <Section title={t('ui.creator.colors')}>
         {colorRows.map(([key, label]) => (

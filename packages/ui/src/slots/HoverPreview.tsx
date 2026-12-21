@@ -136,11 +136,23 @@ export function HoverPreview(props: SlotProps) {
   // 1. Недоступная цель / заблокированное действие — компактная багровая пилюля с одной краткой причиной.
   if (!info.valid) {
     const firstReason = info.reasons[0];
-    const reasonText = firstReason
-      ? t(`rules.reason.${firstReason.code}`, firstReason.params as Record<string, number> | undefined)
-      : info.warnings[0]
-        ? t(info.warnings[0].text)
-        : t('ui.hover.invalid');
+    const outOfRangeWarn = info.warnings.find((w) => w.kind === 'outOfRange');
+    const maxRange =
+      firstReason && (firstReason.code === 'tooFar' || firstReason.code === 'outOfRange')
+        ? ((firstReason.params?.m ??
+            firstReason.params?.range ??
+            (outOfRangeWarn && 'params' in outOfRangeWarn.text ? outOfRangeWarn.text.params?.m : undefined)) as
+            | number
+            | undefined)
+        : undefined;
+    const reasonText =
+      maxRange !== undefined
+        ? t('ui.hover.outOfRangeMax', { m: maxRange })
+        : firstReason
+          ? t(`rules.reason.${firstReason.code}`, firstReason.params as Record<string, number> | undefined)
+          : info.warnings[0]
+            ? t(info.warnings[0].text)
+            : t('ui.hover.invalid');
     if (targeting && (!placed || isSelfConfirm)) {
       return <TargetingChip info={info} invalidReason={reasonText} />;
     }
@@ -203,6 +215,7 @@ export function HoverPreview(props: SlotProps) {
               {info.targetHp.current}/{info.targetHp.max}
             </span>
           ) : null}
+          {info.target.entity ? <span className="lp-hover__pinbadge">{t('ui.hover.examineHint')}</span> : null}
         </aside>
       </>
     );
@@ -210,9 +223,17 @@ export function HoverPreview(props: SlotProps) {
 
   // 4. Боевое действие / цель — компактный тактический бейдж (никогда не дублируем баннер AoE / self поверх TargetingChip).
   const criticalWarnings = info.warnings.filter(
-    (w) => w.kind === 'opportunityAttack' || w.kind === 'friendlyFire' || w.kind === 'breaksConcentration',
+    (w) =>
+      w.kind === 'opportunityAttack' ||
+      w.kind === 'friendlyFire' ||
+      w.kind === 'breaksConcentration' ||
+      w.kind === 'longRange',
   );
-  const hasMods = info.modifiers.length > 0 || info.cover !== 'none' || info.highGround;
+  const hasLongRangeWarn = criticalWarnings.some((w) => w.kind === 'longRange');
+  const visibleModifiers = hasLongRangeWarn
+    ? info.modifiers.filter((m) => !('key' in m.label && m.label.key === 'ui.mod.longRange'))
+    : info.modifiers;
+  const hasMods = visibleModifiers.length > 0 || info.cover !== 'none' || info.highGround;
   const hasMetrics = info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal;
   if (targeting && (!placed || isSelfConfirm)) {
     return <TargetingChip info={info} />;
@@ -306,7 +327,7 @@ export function HoverPreview(props: SlotProps) {
                 {t(`rules.glossary.cover.${info.cover}.name`)}
               </Keyword>
             ) : null}
-            {info.modifiers.map((m, i) => {
+            {visibleModifiers.map((m, i) => {
               const modLabel = `${t(m.label)}${m.value !== undefined ? ` ${t.signed(m.value)}` : ''}${m.dice ? ` ${m.dice}` : ''}`;
               return m.ref ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: модификаторы упорядочены
@@ -332,7 +353,11 @@ export function HoverPreview(props: SlotProps) {
             ))}
           </ul>
         ) : null}
-        {pinnedHover ? <div className="lp-hover__hint">{t('ui.hover.pinned')}</div> : null}
+        {pinnedHover ? (
+          <div className="lp-hover__hint">{t('ui.hover.pinned')}</div>
+        ) : info.target.entity ? (
+          <div className="lp-hover__hint">{t('ui.hover.examineHint')}</div>
+        ) : null}
       </aside>
     </>
   );

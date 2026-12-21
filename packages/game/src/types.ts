@@ -276,7 +276,7 @@ export interface InputSnapshot {
 
 /** Намерения для UI и хаба (окна, камера, тосты), которые контроллер не исполняет сам. */
 export type UiIntent =
-  | { t: 'toggleCharacterSheet'; actor: EntityId }
+  | { t: 'toggleCharacterSheet'; actor: EntityId; open?: boolean }
   /** `container` — открыть вместе с контейнером для лута (клик по открытому сундуку). */
   | { t: 'toggleInventory'; actor: EntityId; container?: ContainerRef }
   | { t: 'nextSkin' }
@@ -290,7 +290,7 @@ export type UiIntent =
  * Общий для всех скинов контроллер. Скин передаёт сырые события (`pick = renderer.pick(x, y)`), UI — клики по
  * хотбару и портретам. Горячие клавиши (`KeyboardEvent.code`): `Digit1`…`Digit0` — хотбар (`HotbarVM.quick`),
  * `Space` — конец хода, `Escape` — отмена (или `closeTop`), `Tab` — подсветка интерактива, `KeyC` — лист персонажа,
- * `KeyI` — инвентарь, `KeyG` — сцепка/расцепка, `F9` — смена стиля.
+ * `KeyI` — инвентарь, `KeyV` — осмотреть профиль, `KeyG` — сцепка/расцепка, `F9` — смена стиля.
  */
 export interface InputController {
   pointerMove(pick: PickResult): void;
@@ -760,9 +760,13 @@ export interface CharacterSheetVM {
   id: EntityId;
   name: UiText;
   portrait?: string;
+  faction?: Creature['faction'];
+  isPartyMember?: boolean;
   level: number;
   /** Показатель опасности (для существ без уровней класса). */
   cr?: number;
+  creatureType?: string;
+  description?: UiText;
   classes: ClassLineVM[];
   xp: { current: number; nextLevelAt: number };
   abilities: AbilityRowVM[];
@@ -776,6 +780,8 @@ export interface CharacterSheetVM {
   passivePerception: number;
   spellcasting?: { ability: Ability; saveDc: number; attackBonus: number };
   features: { id: FeatureId; name: UiText; tooltip: TooltipRef }[];
+  actions?: { id: ActionId; name: UiText; tooltip: TooltipRef; isSpell?: boolean; spellLevel?: number }[];
+  equipment?: { slot: EquipSlot; name: UiText; tooltip?: TooltipRef }[];
   proficiencies: { armor: UiText[]; weapons: UiText[]; saves: Ability[] };
   /** Маcтерство оружия, доступное персонажу. */
   masteries: { weapon: UiText; mastery: WeaponMastery; tooltip: TooltipRef }[];

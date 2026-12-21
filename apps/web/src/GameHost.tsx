@@ -13,7 +13,6 @@ import type { HouseRules } from '@luprodo/rules';
 import {
   Btn,
   createT,
-  DEFAULT_SETTINGS,
   GameUI,
   type HubCallbacks,
   isTypingTarget,
@@ -43,7 +42,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { attachUnlock, GameAudio, volumesFromSettings } from './audio';
+import { bindSessionAudio, type GameAudio, saveAudioSettings } from './audio';
 import { ASSETS_BASE } from './baseUrl';
 import type { OnlineMatch, OnlineRoom } from './battle/onlineRoom';
 import { DevOverlay } from './devOverlay';
@@ -97,6 +96,7 @@ declare global {
 export type RoutePatch = Partial<Omit<GameRoute, 'page'>>;
 
 export interface GameHostProps {
+  audio: GameAudio;
   route: GameRoute;
   initialSave?: SaveRecord;
   battleConfig?: BattleConfig;
@@ -300,7 +300,7 @@ function GameView(
     onLoadSave(record: SaveRecord): void;
   },
 ) {
-  const { game, route, match } = props;
+  const { game, route, match, audio } = props;
   const { session } = game;
   const worldRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
@@ -453,8 +453,8 @@ function GameView(
   }, [session, host]);
 
   // Настройки UI переживают пересоздание `<GameUI>` при переходе на контрольную точку и загрузке.
-  const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang });
-  const audioRef = useRef<GameAudio | null>(null);
+  const { master, music, sfx } = audio.getVolumes();
+  const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang, volume: { master, music, sfx } });
   const isBattleSim = Boolean(props.battleConfig);
   const [canQuickLoad, setCanQuickLoad] = useState<boolean>(
     () => !isBattleSim && latestSave(defaultSaveStorage()) !== null,
@@ -481,29 +481,19 @@ function GameView(
     [],
   );
 
-  // WebAudio: один контроллер на игровую сессию, разблокировка по первому жесту,
-  // разделённая озвучка: `start` (каст/движение/начало) и `impact` (попадание/промах/лечение/смерть/итог).
+  // The app owns the context; only presentation and game-state subscriptions belong to this session.
+  const localPlayerId = props.battleConfig?.localPlayerId;
   useEffect(() => {
-    const audio = new GameAudio({
-      volumes: volumesFromSettings({ volume: uiSettings.current.volume ?? DEFAULT_SETTINGS.volume }),
-      atmosphere: host.get().preset,
-    });
-    audioRef.current = audio;
-    const detachUnlock = attachUnlock(audio, window);
-    const offAudio = session.presentation.subscribe((p) => {
-      if (p.phase === 'start') audio.onEvents(p.events, { phase: 'start' });
-      else if (p.phase === 'impact') audio.onEvents(p.events, { phase: 'impact' });
-    });
+    const offAudio = bindSessionAudio(audio, session, host.get().preset, localPlayerId);
     return () => {
       offAudio();
-      detachUnlock();
-      audio.dispose();
-      if (audioRef.current === audio) audioRef.current = null;
+      // Online matches are nested in the lobby: leaving doesn't change the route.
+      if (match) audio.setScene('prep', null);
     };
-  }, [session, host]);
+  }, [audio, session, host, localPlayerId, match]);
   useEffect(() => {
-    audioRef.current?.setAtmosphere(hs.preset);
-  }, [hs.preset]);
+    audio.setAtmosphere(hs.preset);
+  }, [audio, hs.preset]);
 
   // Включаем тактический ИИ только после готовности рендера (или ошибки), чтобы ходы врагов не шли до монтажа WebGL и звука.
   useEffect(() => {
@@ -754,11 +744,23 @@ function GameView(
       canQuickLoad,
       onSettingsChange: (s: UiSettings) => {
         uiSettings.current = s;
-        audioRef.current?.applySettings(s);
+        saveAudioSettings(audio, s);
         latest.current.onRoute({ lang: s.lang });
       },
     }),
-    [nextSkin, hs.preset, npcSpeed, cycleNpcSpeed, quickSave, quickLoad, canQuickLoad, isBattleSim, session, match],
+    [
+      nextSkin,
+      hs.preset,
+      npcSpeed,
+      cycleNpcSpeed,
+      quickSave,
+      quickLoad,
+      canQuickLoad,
+      isBattleSim,
+      session,
+      match,
+      audio,
+    ],
   );
   // Keep the badge in the scaled HUD grid, below the active skin's controls and inspected target.
   const skinUi = hs.active?.module.ui;

@@ -1367,6 +1367,12 @@ export function createCharacter(
     let hidden = false;
     for (let p: THREE.Object3D | null = m; p; p = p.parent) if (!p.visible) hidden = true;
     if (hidden) return;
+    // A creator face replaces the entire baked head (including the atlas eyes and hair).
+    // Only the rig clone is hidden; authored portraits still use their original expressions.
+    if (appearance && /^(Knight|Rogue|Mage)_Head$/.test(m.name)) {
+      m.visible = false;
+      return;
+    }
     if (look && def.appearance && removeStockHair(m, extraGeometries)) needsScalp = true;
     // KayKit meshes use a multi-colour atlas: dyeing the entire head/body a second
     // time would tint the eyes and turn gold buttons into navy ones.
@@ -1415,11 +1421,10 @@ export function createCharacter(
       skin.castShadow = true;
       findNode(model, 'head')?.add(skin);
     }
-    applyCharacterAppearance(
-      model,
-      appearance ? look : { ...look, portraitId: key },
-      materialHook ? { materialHook } : {},
-    );
+    applyCharacterAppearance(model, appearance ? look : { ...look, portraitId: key }, {
+      customFace: !!appearance,
+      ...(materialHook ? { materialHook } : {}),
+    });
     height *= proportions(look).height;
   }
   if (!appearance) dressPortrait(key, model, look, mats, extraGeometries);

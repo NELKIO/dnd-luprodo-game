@@ -8,6 +8,18 @@ const bundle = loadBundle(STAGE0_PACKS);
 const here = dirname(fileURLToPath(import.meta.url));
 const portraitsDir = resolve(here, '../../../apps/web/public/assets/art/portraits/painted');
 
+describe('arena weapon ranges', () => {
+  it.each([
+    ['handCrossbow', 12, 19.5],
+    ['shortbow', 16.5, 25.5],
+    ['lightCrossbow', 16.5, 25.5],
+    ['heavyCrossbow', 18, 30],
+    ['longbow', 19.5, 33],
+  ] as const)('%s compiles to %s m normal and %s m maximum', (id, normal, maximum) => {
+    expect(bundle.items[id]?.weapon).toMatchObject({ rangeNormal: { m: normal }, rangeLong: { m: maximum } });
+  });
+});
+
 describe('species roster, action icons & portrait integrity', () => {
   it('provides all 5 core D&D 2024 playable species (plus gnome) with authentic traits and RU/EN loc', () => {
     for (const id of ['human', 'elf', 'dwarf', 'halfling', 'tiefling', 'gnome'] as const) {

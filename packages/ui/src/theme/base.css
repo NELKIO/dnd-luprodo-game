@@ -1099,6 +1099,13 @@
   height: 20px;
   font-size: 14px;
 }
+.lp-inspected__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: none;
+}
+.lp-inspected__examine,
 .lp-inspected__close {
   flex: none;
   display: inline-flex;
@@ -1113,10 +1120,14 @@
   color: var(--ui-text-dim);
   cursor: pointer;
 }
+.lp-inspected__examine:hover,
 .lp-inspected__close:hover {
   color: var(--ui-text-strong);
   border-color: var(--ui-line);
   background: var(--ui-bg-3);
+}
+.lp-inspected__examine:hover {
+  color: var(--ui-accent);
 }
 
 /* ─── Отряд ─────────────────────────────────────────────────────────────── */
@@ -1262,6 +1273,26 @@
   gap: 4px;
   padding-top: 2px;
   min-width: 0;
+}
+.lp-member__select {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: 100%;
+  padding: 2px 4px;
+  margin: -2px -4px 0;
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background var(--ui-dur),
+    border-color var(--ui-dur);
+}
+.lp-member__select:hover {
+  background: var(--ui-bg-3);
+  border-color: var(--ui-line);
 }
 .lp-member__name {
   display: flex;
@@ -1555,6 +1586,44 @@
   position: absolute;
   top: -11px;
   transform: rotate(90deg);
+}
+.lp-init__examine {
+  position: absolute;
+  right: -4px;
+  top: -4px;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--ui-line);
+  border-radius: 50%;
+  background: var(--ui-bg);
+  color: var(--ui-accent);
+  box-shadow: var(--ui-shadow);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+  transition:
+    opacity var(--ui-dur),
+    background var(--ui-dur);
+}
+.lp-init__examine .lp-glyph {
+  width: 12px;
+  height: 12px;
+}
+.lp-init__examine:hover {
+  background: var(--ui-bg-2);
+  border-color: var(--ui-accent);
+  color: var(--ui-text-strong);
+}
+.lp-init:hover .lp-init__examine,
+.lp-init.is-inspected .lp-init__examine,
+.lp-init:focus-within .lp-init__examine {
+  opacity: 1;
+  pointer-events: auto;
 }
 .lp-init__name {
   max-width: 100%;
@@ -4356,6 +4425,66 @@
   width: 220px;
   height: 260px;
 }
+.lp-sheet__portrait.is-hostile {
+  border-color: var(--faction-hostile);
+}
+.lp-sheet__portrait.is-neutral {
+  border-color: var(--faction-neutral);
+}
+.lp-sheet__portrait.is-party {
+  border-color: var(--faction-party);
+}
+.lp-sheet__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: 999px;
+  background: var(--ui-bg-3);
+  color: var(--ui-text-dim);
+  font-size: var(--ui-font-size-sm);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.lp-sheet__badge.is-hostile {
+  border-color: var(--faction-hostile);
+  color: var(--faction-hostile);
+}
+.lp-sheet__badge.is-neutral {
+  border-color: var(--faction-neutral);
+  color: var(--faction-neutral);
+}
+.lp-sheet__badge.is-party {
+  border-color: var(--faction-party);
+  color: var(--faction-party);
+}
+.lp-sheet__badge .lp-glyph {
+  width: 14px;
+  height: 14px;
+}
+.lp-sheet__desc {
+  padding: 8px 10px;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-bg-3);
+  font-size: var(--ui-font-size-sm);
+  line-height: 1.4;
+  color: var(--ui-text-dim);
+}
+.lp-sheet__equip-slot {
+  color: var(--ui-text-dim);
+  font-weight: 400;
+  margin-right: 4px;
+}
+.lp-sheet__spell-lvl {
+  color: var(--ui-text-dim);
+  font-size: 0.9em;
+}
+.lp-sheet__muted {
+  color: var(--ui-text-dim);
+  font-size: var(--ui-font-size-sm);
+}
 .lp-sheet__classes {
   font-size: var(--ui-font-size-sm);
 }
@@ -5539,6 +5668,31 @@
   gap: 4px 10px;
   font-size: 11.5px;
   color: var(--ui-tip-dim);
+}
+.lp-tip__actions {
+  display: flex;
+  padding-top: 6px;
+  border-top: 1px solid var(--ui-tip-line);
+}
+.lp-tip__examine {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 10px;
+  font-size: var(--ui-font-size-sm);
+  font-weight: 700;
+  color: var(--ui-accent);
+  border-color: var(--ui-line);
+}
+.lp-tip__examine:hover:not(:disabled) {
+  color: var(--ui-text-strong);
+  border-color: var(--ui-accent);
+}
+.lp-tip__examine .lp-glyph {
+  width: 14px;
+  height: 14px;
+}
+.lp-tip__examine .lp-kbd {
+  margin-left: auto;
 }
 .lp-tip__foot {
   display: flex;

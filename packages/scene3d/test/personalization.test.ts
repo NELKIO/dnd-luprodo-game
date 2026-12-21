@@ -1,0 +1,228 @@
+import {
+  CLOAK_STYLES,
+  DEFAULT_APPEARANCE,
+  EYE_COLORS,
+  FACE_MARKS,
+  FACIAL_HAIR_STYLES,
+  HAIR_STYLES,
+  HEADGEAR_STYLES,
+} from '@luprodo/game';
+import type { Creature, GameState } from '@luprodo/rules';
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import type { AssetLoader } from '../src/assets';
+import {
+  applyCharacterAppearance,
+  type CharacterAppearance3D,
+  clearCharacterAppearance,
+} from '../src/characters/appearance3d';
+import { createCharacter } from '../src/characters/loadCharacter';
+import { createMaterialFactory } from '../src/materials/palette';
+
+function rig() {
+  const root = new THREE.Group(),
+    head = new THREE.Group(),
+    chest = new THREE.Group();
+  head.name = 'head';
+  chest.name = 'chest';
+  root.add(chest);
+  chest.add(head);
+  const apply = (changes: Partial<CharacterAppearance3D>) =>
+    applyCharacterAppearance(root, { ...DEFAULT_APPEARANCE, ...changes }, { customFace: true });
+  const get = (name: string) => root.getObjectByName(name);
+  const mesh = (name: string) => {
+    const part = get(name);
+    if (!(part instanceof THREE.Mesh)) throw Error(`Missing ${name}`);
+    const p = part.geometry.getAttribute('position');
+    expect(p.count).toBeGreaterThan(0);
+    expect(p.array.every(Number.isFinite)).toBe(true);
+    expect(part.geometry.getAttribute('normal').array.every(Number.isFinite)).toBe(true);
+    return part as THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial>;
+  };
+  return { root, head, chest, apply, get, mesh };
+}
+
+describe('live creator wardrobe', () => {
+  it('uses the game palette and all 12 cuts, with independently dyed ribbons', () => {
+    const { apply, get, mesh, root } = rig();
+    const silhouettes = new Set<string>();
+    expect(HAIR_STYLES).toHaveLength(12);
+    for (const hairStyle of HAIR_STYLES) {
+      apply({ hairStyle });
+      if (hairStyle === 'bald') {
+        expect(root.userData.appearanceHair).toBeNull();
+        continue;
+      }
+      const hair = mesh(`hair:${hairStyle}`);
+      const size = new THREE.Box3().setFromObject(hair).getSize(new THREE.Vector3());
+      silhouettes.add(
+        size
+          .toArray()
+          .map((n) => n.toFixed(3))
+          .join(','),
+      );
+      expect(hair.material.color.getHexString()).toBe(
+        (hairStyle === 'hood' ? DEFAULT_APPEARANCE.cloakColor : DEFAULT_APPEARANCE.hairColor).slice(1),
+      );
+    }
+    expect(silhouettes.size).toBe(11);
+    for (const accentColor of ['#304880', '#ec637d']) {
+      apply({ hairStyle: 'twinTails', accentColor });
+      expect(mesh('hair:ribbons').material.color.getHexString()).toBe(accentColor.slice(1));
+    }
+    apply({ hairStyle: 'bald' });
+    expect(get('hair:ribbons')).toBeUndefined();
+    clearCharacterAppearance(root);
+  });
+
+  it.each(EYE_COLORS)('renders %s irises separate from whites, pupils and catchlights', (eyeColor) => {
+    const { apply, mesh, head, root } = rig();
+    apply({ eyeColor });
+    const iris = mesh('eyes:iris');
+    expect(iris.parent).toBe(head);
+    expect(iris.material.color.getHexString()).toBe(eyeColor.slice(1));
+    const frame = mesh('eyes:frame');
+    expect(frame.geometry.getAttribute('color').array).toContain(1);
+    expect(frame.geometry.boundingBox?.max.z).toBeGreaterThan(iris.geometry.boundingBox?.max.z ?? Infinity);
+    clearCharacterAppearance(root);
+  });
+
+  it('covers every beard, head accessory and face mark, including explicit and omitted none', () => {
+    const { apply, get, mesh, head, root } = rig();
+    for (const [field, options] of [
+      ['facialHair', FACIAL_HAIR_STYLES],
+      ['headgear', HEADGEAR_STYLES],
+      ['faceMark', FACE_MARKS],
+    ] as const) {
+      for (const value of options) {
+        if (value === 'none') continue;
+        const name = `${field}:${value}`;
+        apply({ [field]: value });
+        const part = mesh(name);
+        expect(part.parent).toBe(head);
+        if (field === 'facialHair')
+          expect(part.material.color.getHexString()).toBe(DEFAULT_APPEARANCE.hairColor.slice(1));
+        if (value === 'arcaneMark') expect(part.material.emissiveIntensity).toBeGreaterThan(0);
+        apply({ [field]: 'none' });
+        expect(get(name)).toBeUndefined();
+        expect(part.parent).toBeNull();
+      }
+    }
+    apply({ speciesId: 'dwarf', facialHair: 'fullBeard' });
+    expect(get('species:dwarf:beard')).toBeUndefined();
+    apply({ speciesId: 'dwarf' });
+    expect(get('facialHair:fullBeard')).toBeUndefined();
+    expect(get('species:dwarf:beard')).toBeUndefined();
+    clearCharacterAppearance(root);
+  });
+
+  it('changes cloak silhouette and hides or restores an existing cape without disposing its source', () => {
+    const { apply, get, mesh, root, chest } = rig();
+    const original = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshToonMaterial());
+    original.name = 'cape';
+    const source = original.material;
+    chest.add(original);
+    const lengths = new Map<string, number>();
+    for (const cloakStyle of CLOAK_STYLES) {
+      apply({ cloakStyle });
+      expect(original.visible).toBe(false);
+      if (cloakStyle === 'none') {
+        expect(get('appearance:cape')).toBeUndefined();
+        continue;
+      }
+      const cloth = mesh('appearance:cape');
+      expect(cloth.parent).toBe(chest);
+      lengths.set(cloakStyle, new THREE.Box3().setFromObject(cloth).getSize(new THREE.Vector3()).y);
+      if (cloakStyle === 'royal' || cloakStyle === 'furMantle') expect(mesh(`cloak:${cloakStyle}`).parent).toBe(cloth);
+    }
+    expect(lengths.get('short')).toBeLessThan(lengths.get('long') ?? 0);
+    expect(lengths.get('royal')).toBeGreaterThan(lengths.get('long') ?? Infinity);
+    apply({ cloakStyle: 'none' });
+    expect(get('appearance:cape')).toBeUndefined();
+    clearCharacterAppearance(root);
+    expect(original.visible).toBe(true);
+    expect(original.material).toBe(source);
+    source.dispose();
+    original.geometry.dispose();
+  });
+
+  it('releases every submitted geometry and material exactly once across 60 switches, including nested parts', () => {
+    const { apply, root, head, chest } = rig();
+    const counts = new Map<THREE.BufferGeometry | THREE.Material, number>();
+    const pick = <T>(list: readonly T[], i: number) => list[i % list.length] as T;
+    for (let i = 0; i < 60; i++) {
+      const changes = {
+        hairStyle: pick(HAIR_STYLES, i),
+        eyeColor: pick(EYE_COLORS, i),
+        headgear: pick(HEADGEAR_STYLES, i),
+        faceMark: pick(FACE_MARKS, i),
+        facialHair: pick(FACIAL_HAIR_STYLES, i),
+        cloakStyle: pick(CLOAK_STYLES, i),
+      };
+      apply(changes);
+      const live = new Set<THREE.BufferGeometry | THREE.Material>();
+      root.traverse((node) => {
+        if (!(node instanceof THREE.Mesh)) return;
+        for (const resource of [node.geometry, node.material]) {
+          live.add(resource);
+          if (counts.has(resource)) continue;
+          counts.set(resource, 0);
+          resource.addEventListener('dispose', () => counts.set(resource, (counts.get(resource) ?? 0) + 1));
+        }
+      });
+      apply(changes);
+      for (const [part, n] of counts)
+        if (n !== (live.has(part) ? 0 : 1)) throw Error(`Unexpected disposal count ${n} at ${i}`);
+    }
+    clearCharacterAppearance(root);
+    clearCharacterAppearance(root);
+    expect(new Set(counts.values())).toEqual(new Set([1]));
+    expect(head.children).toHaveLength(0);
+    expect(chest.children).toEqual([head]);
+  });
+
+  it('replaces baked eyes on the combat clone only and tracks all custom meshes for rendering', () => {
+    const { root: scene } = rig();
+    const stock = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial());
+    stock.name = 'Knight_Head';
+    scene.add(stock);
+    const assets = { get: () => ({ scene, animations: [] }), has: () => false } as unknown as AssetLoader;
+    const mats = createMaterialFactory('toon');
+    const view = createCharacter(
+      assets,
+      mats,
+      { id: 'hero', templateId: 'kairen', modelKey: 'kairen-irsan', equipment: {} } as unknown as Creature,
+      { items: {} } as GameState,
+      undefined,
+      {
+        ...DEFAULT_APPEARANCE,
+        hairStyle: 'noble',
+        headgear: 'glasses',
+        faceMark: 'scar',
+        facialHair: 'goatee',
+        eyeColor: '#2e8b57',
+        cloakStyle: 'royal',
+      },
+    );
+    expect(stock.visible).toBe(true);
+    expect(view.model.getObjectByName(stock.name)?.visible).toBe(false);
+    const names = view.meshes.map((m) => m.name);
+    expect(names).not.toContain(stock.name);
+    expect(names).toEqual(
+      expect.arrayContaining([
+        'hair:noble',
+        'appearance:face',
+        'eyes:iris',
+        'headgear:glasses',
+        'facialHair:goatee',
+        'faceMark:scar',
+        'cloak:royal',
+      ]),
+    );
+    view.dispose();
+    expect(view.model.getObjectByName('appearance:face')).toBeUndefined();
+    stock.geometry.dispose();
+    stock.material.dispose();
+    mats.dispose();
+  });
+});

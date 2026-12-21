@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { ArtIcon } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useScale, useSessionValue } from '../context';
+import { useScale, useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 import { Keyword, Nodes, Txt } from './RichText';
@@ -31,7 +31,13 @@ const COST_GLYPH: Record<CostVM['kind'], GlyphName> = {
   item: 'potion',
 };
 
-export function TooltipCard(props: { vm: TooltipVM; pinned?: boolean; onClose?: () => void; nested?: boolean }) {
+export function TooltipCard(props: {
+  vm: TooltipVM;
+  pinned?: boolean;
+  onClose?: () => void;
+  onExamine?: () => void;
+  nested?: boolean;
+}) {
   const t = useT();
   const vm = props.vm;
   const rarity = vm.rarity ? ({ '--rarity': `var(--rarity-${vm.rarity})` } as CSSProperties) : undefined;
@@ -110,6 +116,20 @@ export function TooltipCard(props: { vm: TooltipVM; pinned?: boolean; onClose?: 
           ))}
         </div>
       ) : null}
+      {vm.ref.kind === 'entity' && props.onExamine ? (
+        <div className="lp-tip__actions">
+          <button
+            type="button"
+            className="lp-btn lp-btn--ghost lp-tip__examine"
+            data-tip-examine={vm.ref.id}
+            onClick={props.onExamine}
+          >
+            <Glyph name="search" />
+            <span>{t('ui.tip.examine')}</span>
+            <kbd className="lp-kbd">V</kbd>
+          </button>
+        </div>
+      ) : null}
       <footer className="lp-tip__foot">
         {vm.source ? <span className="lp-tip__source">{t('ui.tip.source', vm.source)}</span> : null}
         <span className="lp-tip__hint">{props.pinned ? t('ui.tip.pinned') : props.nested ? '' : t('ui.tip.hint')}</span>
@@ -176,6 +196,7 @@ function TipBox(props: {
   pinned: boolean;
   layerRef: RefObject<HTMLDivElement | null>;
 }) {
+  const { session, setWindows } = useUi();
   const scale = useScale();
   const store = useContext(TipStoreContext);
   const ref = useRef<HTMLDivElement>(null);
@@ -223,6 +244,16 @@ function TipBox(props: {
           pinned={props.pinned}
           nested={props.level > 0}
           onClose={() => store.unpin(props.entry.id)}
+          onExamine={
+            props.entry.ref.kind === 'entity'
+              ? () => {
+                  const targetId = props.entry.ref.id;
+                  session.input.inspect?.(targetId);
+                  setWindows((w) => ({ ...w, sheet: targetId }));
+                  store.closeAll();
+                }
+              : undefined
+          }
         />
       </div>
     </TipLevelContext.Provider>

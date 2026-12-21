@@ -10,11 +10,43 @@ import { SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { StatusRow } from '../components/Status';
 import { useSessionValue, useUi, useUiState } from '../context';
-import { useT } from '../i18n/useT';
-import { Keyword } from '../tooltip/RichText';
+import { roman, useT } from '../i18n/useT';
+import { Keyword, Txt } from '../tooltip/RichText';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 import { PolicySwitch } from './ReactionPrompt';
+
+function formatCr(cr: number): string {
+  if (cr === 0.125) return '1/8';
+  if (cr === 0.25) return '1/4';
+  if (cr === 0.5) return '1/2';
+  return String(cr);
+}
+
+function sheetSubtitle(s: CharacterSheetVM, t: ReturnType<typeof useT>): string {
+  const isParty = s.isPartyMember !== false;
+  const factionKey =
+    s.faction === 'hostile'
+      ? 'ui.sheet.faction.hostile'
+      : s.faction === 'neutral'
+        ? 'ui.sheet.faction.neutral'
+        : s.faction === 'party' && !isParty
+          ? 'ui.sheet.faction.summon'
+          : undefined;
+  const factionLabel = factionKey ? t(factionKey) : undefined;
+  if (isParty) {
+    if (s.level === 0 && s.cr !== undefined) return t('ui.hud.cr', { n: formatCr(s.cr) });
+    return t('ui.sheet.level', { n: s.level });
+  }
+  if (s.classes.length > 0) {
+    const cls = s.classes.map((c) => `${t(c.name)} ${c.level}`).join(' / ');
+    return [cls, factionLabel].filter(Boolean).join(' · ');
+  }
+  const crText = s.cr !== undefined ? t('ui.hud.cr', { n: formatCr(s.cr) }) : t('ui.sheet.level', { n: s.level });
+  const typeKey = s.creatureType ? `ui.creatureType.${s.creatureType}` : undefined;
+  const typeText = typeKey && t.has(typeKey) ? t(typeKey) : undefined;
+  return [crText, typeText, factionLabel].filter(Boolean).join(' · ');
+}
 
 export function PartySwitch(props: { current: string; onPick(id: string): void }) {
   const t = useT();
@@ -55,6 +87,7 @@ function Sheet(props: { s: CharacterSheetVM }) {
   const { session } = useUi();
   const t = useT();
   const s = props.s;
+  const isParty = s.isPartyMember !== false;
   const profTip = useTip({ kind: 'rule', id: 'proficiency' });
   const dcTip = useTip({ kind: 'rule', id: 'spellSaveDc' });
   const xpPct = `${Math.min(100, (s.xp.current / Math.max(1, s.xp.nextLevelAt)) * 100)}%`;
@@ -67,26 +100,47 @@ function Sheet(props: { s: CharacterSheetVM }) {
   ]);
   const hasConcreteStyle = s.features.some((f) => fightingStyleIds.has(f.id));
   const features = hasConcreteStyle ? s.features.filter((f) => f.id !== 'fightingStyle') : s.features;
+  const actions = s.actions ?? [];
+  const attacks = actions.filter((a) => !a.isSpell);
+  const spells = actions.filter((a) => a.isSpell);
+  const equipment = s.equipment ?? [];
+  const typeKey = s.creatureType ? `ui.creatureType.${s.creatureType}` : undefined;
+  const typeLabel = typeKey && t.has(typeKey) ? t(typeKey) : undefined;
   return (
-    <div className="lp-sheet">
+    <div className={`lp-sheet ${isParty ? '' : 'is-readonly'}`}>
       <aside className="lp-sheet__hero">
-        <div className="lp-sheet__portrait lp-portrait-frame">
+        <div className={`lp-sheet__portrait lp-portrait-frame ${s.faction ? `is-${s.faction}` : ''}`}>
           <PortraitImg portrait={s.portrait} name={t(s.name)} />
         </div>
         <div className="lp-sheet__classes">
-          {s.classes.map((c) => (
-            <div key={c.classId} className="lp-sheet__class">
-              <b>{t(c.name)}</b> {c.level}
-              {c.subclassName ? <span> · {t(c.subclassName)}</span> : null}
+          {s.classes.length > 0 ? (
+            s.classes.map((c) => (
+              <div key={c.classId} className="lp-sheet__class">
+                <b>{t(c.name)}</b> {c.level}
+                {c.subclassName ? <span> · {t(c.subclassName)}</span> : null}
+              </div>
+            ))
+          ) : (
+            <div className="lp-sheet__class">
+              {s.cr !== undefined ? <b>{t('ui.hud.cr', { n: formatCr(s.cr) })}</b> : null}
+              {s.cr !== undefined && typeLabel ? <span> · </span> : null}
+              {typeLabel ? <span>{typeLabel}</span> : null}
             </div>
-          ))}
+          )}
         </div>
-        <div className="lp-xp" style={{ '--xp-pct': xpPct } as CSSProperties}>
-          <span className="lp-xp__bar">
-            <span className="lp-xp__fill" />
-          </span>
-          <span className="lp-xp__label">{t('ui.sheet.xp', { current: s.xp.current, next: s.xp.nextLevelAt })}</span>
-        </div>
+        {isParty ? (
+          <div className="lp-xp" style={{ '--xp-pct': xpPct } as CSSProperties}>
+            <span className="lp-xp__bar">
+              <span className="lp-xp__fill" />
+            </span>
+            <span className="lp-xp__label">{t('ui.sheet.xp', { current: s.xp.current, next: s.xp.nextLevelAt })}</span>
+          </div>
+        ) : null}
+        {s.description ? (
+          <div className="lp-sheet__desc">
+            <Txt text={s.description} />
+          </div>
+        ) : null}
         <div className="lp-sheet__vitals">
           <Stat label={t('ui.hud.ac')} value={s.ac} glyph="shield" />
           <Stat label={t('ui.sheet.hp')} value={`${s.hp.current}/${s.hp.max}`} glyph="heart" />
@@ -129,14 +183,64 @@ function Sheet(props: { s: CharacterSheetVM }) {
         </ul>
       </div>
       <div className="lp-sheet__col lp-sheet__col--wide">
-        <SectionTitle>{t('ui.sheet.features')}</SectionTitle>
-        <div className="lp-chips">
-          {features.map((f) => (
-            <Keyword key={f.id} tref={f.tooltip}>
-              {t(f.name)}
-            </Keyword>
-          ))}
-        </div>
+        {equipment.length > 0 ? (
+          <>
+            <SectionTitle>{t('ui.sheet.equipment')}</SectionTitle>
+            <div className="lp-chips lp-sheet__equip">
+              {equipment.map((eq) => (
+                <span key={`${eq.slot}-${t(eq.name)}`} className="lp-chip lp-sheet__equip-item">
+                  <span className="lp-sheet__equip-slot">{t(`ui.inv.slot.${eq.slot}`)}:</span>{' '}
+                  {eq.tooltip ? <Keyword tref={eq.tooltip}>{t(eq.name)}</Keyword> : t(eq.name)}
+                </span>
+              ))}
+            </div>
+          </>
+        ) : null}
+        {attacks.length > 0 ? (
+          <>
+            <SectionTitle>{t('ui.sheet.actions')}</SectionTitle>
+            <div className="lp-chips lp-sheet__actions">
+              {attacks.map((a) => (
+                <Keyword key={a.id} tref={a.tooltip}>
+                  {t(a.name)}
+                </Keyword>
+              ))}
+            </div>
+          </>
+        ) : null}
+        {spells.length > 0 ? (
+          <>
+            <SectionTitle>{t('ui.sheet.spells')}</SectionTitle>
+            <div className="lp-chips lp-sheet__actions">
+              {spells.map((a) => (
+                <Keyword key={a.id} tref={a.tooltip}>
+                  {t(a.name)}
+                  {a.spellLevel !== undefined ? (
+                    <span className="lp-sheet__spell-lvl">
+                      {a.spellLevel === 0 ? ' · 0' : ` · ${roman(a.spellLevel)}`}
+                    </span>
+                  ) : null}
+                </Keyword>
+              ))}
+            </div>
+          </>
+        ) : null}
+        {features.length > 0 || isParty ? (
+          <>
+            <SectionTitle>{t('ui.sheet.features')}</SectionTitle>
+            <div className="lp-chips">
+              {features.length > 0 ? (
+                features.map((f) => (
+                  <Keyword key={f.id} tref={f.tooltip}>
+                    {t(f.name)}
+                  </Keyword>
+                ))
+              ) : (
+                <span className="lp-sheet__muted">{t('ui.sheet.nothing')}</span>
+              )}
+            </div>
+          </>
+        ) : null}
         {s.masteries.length > 0 ? (
           <>
             <SectionTitle>{t('ui.sheet.masteries')}</SectionTitle>
@@ -158,7 +262,7 @@ function Sheet(props: { s: CharacterSheetVM }) {
           <dt>{t('ui.sheet.weapons')}</dt>
           <dd>{s.proficiencies.weapons.map((x) => t(x)).join(', ') || t('ui.sheet.nothing')}</dd>
           <dt>{t('ui.sheet.saves')}</dt>
-          <dd>{s.proficiencies.saves.map((a) => t(`rules.ability.${a}`)).join(', ')}</dd>
+          <dd>{s.proficiencies.saves.map((a) => t(`rules.ability.${a}`)).join(', ') || t('ui.sheet.nothing')}</dd>
         </dl>
         {s.defenses.length > 0 ? (
           <>
@@ -178,20 +282,34 @@ function Sheet(props: { s: CharacterSheetVM }) {
             <StatusRow chips={s.statuses} max={10} />
           </>
         ) : null}
-        <SectionTitle>{t('ui.sheet.reactions')}</SectionTitle>
-        <ul className="lp-reactions">
-          {s.reactions.map((r) => (
-            <li key={r.id}>
-              <Keyword tref={r.tooltip}>{t(r.name)}</Keyword>
-              <PolicySwitch
-                who={s.id}
-                reaction={r.id}
-                policy={r.policy}
-                canAuto={session.content.reactions[r.id]?.usefulness === 'changesOutcome'}
-              />
-            </li>
-          ))}
-        </ul>
+        {s.reactions.length > 0 || isParty ? (
+          <>
+            <SectionTitle>{t('ui.sheet.reactions')}</SectionTitle>
+            {isParty ? (
+              <ul className="lp-reactions">
+                {s.reactions.map((r) => (
+                  <li key={r.id}>
+                    <Keyword tref={r.tooltip}>{t(r.name)}</Keyword>
+                    <PolicySwitch
+                      who={s.id}
+                      reaction={r.id}
+                      policy={r.policy}
+                      canAuto={session.content.reactions[r.id]?.usefulness === 'changesOutcome'}
+                    />
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="lp-chips lp-reactions--ro">
+                {s.reactions.map((r) => (
+                  <Keyword key={r.id} tref={r.tooltip}>
+                    {t(r.name)}
+                  </Keyword>
+                ))}
+              </div>
+            )}
+          </>
+        ) : null}
       </div>
     </div>
   );
@@ -220,15 +338,24 @@ export function CharacterSheet(_: SlotProps) {
   const id = useUiState((x) => x.windows.sheet);
   const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
   if (!id || !s) return null;
-  const level = t('ui.sheet.level', { n: s.level });
+  const isParty = s.isPartyMember !== false;
+  const subtitle = sheetSubtitle(s, t);
+  const headerActions = isParty ? (
+    <PartySwitch current={id} onPick={(next) => setWindows((w) => ({ ...w, sheet: next }))} />
+  ) : (
+    <span className={`lp-sheet__badge ${s.faction ? `is-${s.faction}` : ''}`} data-sheet-readonly="1">
+      <Glyph name="eye" />
+      <span>{t('ui.sheet.inspectBadge')}</span>
+    </span>
+  );
   return (
     <div className="lp-window-wrap lp-window-wrap--sheet">
       <Window
         className="lp-sheet-window"
         title={t(s.name)}
-        subtitle={level}
+        subtitle={subtitle}
         onClose={() => setWindows((w) => ({ ...w, sheet: undefined }))}
-        actions={<PartySwitch current={id} onPick={(next) => setWindows((w) => ({ ...w, sheet: next }))} />}
+        actions={headerActions}
       >
         <Sheet s={s} />
       </Window>

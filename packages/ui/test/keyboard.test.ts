@@ -285,8 +285,19 @@ describe('клавиатура: защита ввода и правило фок
     const k = setup();
     k.press(key('Digit1', BUTTON));
     k.press(key('KeyC', BUTTON));
+    k.press(key('KeyV', BUTTON));
     expect(k.press(key('F9', BUTTON)).defaultPrevented).toBe(true);
-    expect(k.keys).toEqual(['Digit1', 'KeyC', 'F9']);
+    expect(k.keys).toEqual(['Digit1', 'KeyC', 'KeyV', 'F9']);
+  });
+
+  it('KeyV открывает профиль сущности из живого тултипа и закрывает тултип', () => {
+    const k = setup();
+    k.tips.openNow(0, { kind: 'entity', id: 'corvin' }, { x: 10, y: 10, w: 40, h: 40 });
+    k.press(key('KeyV'));
+    expect(k.ui.get().windows.sheet).toBe('corvin');
+    expect(k.tips.get().live).toHaveLength(0);
+    expect(k.keys).toEqual([]);
+    k.tips.dispose();
   });
 
   it('с открытым окном Tab не уходит в игру (фокус держит окно)', () => {

@@ -5,14 +5,14 @@
  * — клик по любому портрету в полосе (союзник ИЛИ враг) фокусирует камеру и подсвечивает существо на карте.
  */
 import type { InitiativeEntryVM } from '@luprodo/game';
-import { type CSSProperties, memo } from 'react';
+import { type CSSProperties, memo, useContext } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
 import { deepEqual } from '../store';
-import { useTip } from '../tooltip/useTip';
+import { TipStoreContext, useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 
 type SharedTurnFields = {
@@ -92,7 +92,8 @@ const InitEntry = memo(
     targeting: boolean;
     summon?: SummonMeta | undefined;
   }) {
-    const { session } = useUi();
+    const { session, setWindows } = useUi();
+    const tips = useContext(TipStoreContext);
     const t = useT();
     const e = props.e;
     const tg = e as InitiativeEntryVM & SharedTurnFields;
@@ -166,6 +167,12 @@ const InitEntry = memo(
               else session.input.select([e.entityId]);
             }
           }}
+          onDoubleClick={() => {
+            if (props.targeting) return;
+            tips.closeAll();
+            session.input.inspect?.(e.entityId);
+            setWindows((w) => ({ ...w, sheet: e.entityId }));
+          }}
         >
           {isSummon &&
           (!e.portrait || e.portrait === 'spiritual-weapon' || props.summon?.kind === 'spiritualWeaponToken') ? (
@@ -203,6 +210,23 @@ const InitEntry = memo(
           </span>
         ) : null}
         {e.current ? <TurnBadge className="lp-init__turn" title={t('ui.hud.turnOf', { who: name })} /> : null}
+        {!party && !props.targeting ? (
+          <button
+            type="button"
+            className="lp-init__examine"
+            data-init-examine={e.entityId}
+            aria-label={t('ui.sheet.examineTarget', { who: name })}
+            title={t('ui.sheet.examineTarget', { who: name })}
+            onClick={(ev) => {
+              ev.stopPropagation();
+              tips.closeAll();
+              session.input.inspect?.(e.entityId);
+              setWindows((w) => ({ ...w, sheet: e.entityId }));
+            }}
+          >
+            <Glyph name="eye" />
+          </button>
+        ) : null}
         <span className="lp-init__name">{name}</span>
       </li>
     );

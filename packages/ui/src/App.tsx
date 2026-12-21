@@ -370,7 +370,10 @@ export function GameUI(props: GameUIProps) {
       session.input.onIntent((i: UiIntent) => {
         switch (i.t) {
           case 'toggleCharacterSheet':
-            return setWindows((w) => ({ ...w, sheet: w.sheet === i.actor ? undefined : i.actor }));
+            return setWindows((w) => ({
+              ...w,
+              sheet: i.open ? i.actor : w.sheet === i.actor ? undefined : i.actor,
+            }));
           case 'toggleInventory':
             return setWindows((w) => {
               const same =

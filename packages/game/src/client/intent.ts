@@ -365,8 +365,17 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
     if (mode.kind === 'targeting' && armedDef) {
       const t = armedDef.targeting;
       const range = adapter.actionRange(s, actor, armedDef, content);
-      if (t.type === 'creature' || t.type === 'point' || (t.type === 'area' && t.origin === 'point'))
+      if (t.type === 'creature' || t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
+        if (
+          armedDef.resolution.kind === 'attack' &&
+          armedDef.resolution.attack === 'rangedWeapon' &&
+          range.normal > 0 &&
+          range.normal < range.long - EPS
+        ) {
+          out.rangeRings.push({ center: actor.pos, radius: range.normal, kind: 'action' });
+        }
         out.rangeRings.push({ center: actor.pos, radius: range.long, kind: 'action' });
+      }
       for (const eid of new Set(mode.picked)) out.highlights.push({ entity: eid, kind: 'target' });
       if (!armedSelf) return out;
     } else {
@@ -452,11 +461,19 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
     hover.action = { choice, name: actionName(content, def.id) };
     if (needed > 1) hover.targetCount = needed;
     const range = adapter.actionRange(s, a, def, content);
-    if (
-      (t.type === 'creature' || t.type === 'point' || (t.type === 'area' && t.origin === 'point')) &&
-      !out.rangeRings.some((r) => r.kind === 'action' && r.radius === range.long)
-    )
-      out.rangeRings.push({ center: a.pos, radius: range.long, kind: 'action' });
+    if (t.type === 'creature' || t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
+      if (
+        def.resolution.kind === 'attack' &&
+        def.resolution.attack === 'rangedWeapon' &&
+        range.normal > 0 &&
+        range.normal < range.long - EPS &&
+        !out.rangeRings.some((r) => r.kind === 'action' && Math.abs(r.radius - range.normal) < EPS)
+      ) {
+        out.rangeRings.push({ center: a.pos, radius: range.normal, kind: 'action' });
+      }
+      if (!out.rangeRings.some((r) => r.kind === 'action' && Math.abs(r.radius - range.long) < EPS))
+        out.rangeRings.push({ center: a.pos, radius: range.long, kind: 'action' });
+    }
     if (def.id === 'dash' || def.id === 'cunningDash') {
       const speed = queries.speed(s, a.id, content);
       const nextRadius = (Number.isFinite(budget) ? budget : speed) + speed;

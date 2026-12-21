@@ -39,7 +39,7 @@ export function setVisionOverlay(session: GameSession, active: boolean): void {
 
 export interface KeyDeps {
   session: GameSession;
-  tips: Pick<TipStore, 'pin' | 'closeAll'>;
+  tips: Pick<TipStore, 'pin' | 'closeAll'> & { get?: TipStore['get'] };
   ui: UiStore;
   closeTop(): boolean;
   send(cmd: Command): boolean;
@@ -194,6 +194,22 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
     (isTargeting && (code === 'Enter' || code === 'NumpadEnter'))
   ) {
     e.preventDefault();
+  }
+  if (code === 'KeyV' && !e.repeat) {
+    const liveTip = d.tips.get?.().live;
+    if (liveTip?.length) {
+      for (let i = liveTip.length - 1; i >= 0; i--) {
+        const ref = liveTip[i]?.ref;
+        if (ref?.kind === 'entity') {
+          session.input.inspect?.(ref.id);
+          ui.update((s) => ({ ...s, windows: { ...s.windows, sheet: ref.id } }));
+          d.tips.closeAll();
+          return;
+        }
+      }
+    }
+    session.input.key(code, mods);
+    return;
   }
   if (/^(Digit\d|Space|Tab|KeyC|KeyI|KeyG|F9|BracketLeft|BracketRight)$/.test(code) && !e.repeat) {
     session.input.key(code, mods);

@@ -1077,7 +1077,29 @@
   border-color: var(--cc-gold);
 }
 
-/* ——— Внешность: ползунок, палитры, портреты ——— */
+/* ——— Внешность: панель рандомизации, ползунок, палитры, портреты ——— */
+
+.cc-look-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--cc-line-hi);
+  border-radius: var(--cc-radius-sm);
+  background: linear-gradient(135deg, rgb(236 197 120 / 12%), rgb(28 20 14 / 92%));
+}
+
+.cc-look-toolbar__hint {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--cc-dim);
+}
+
+.cc-look-randomize {
+  flex: none;
+  gap: 7px;
+}
 
 .cc-range {
   display: flex;

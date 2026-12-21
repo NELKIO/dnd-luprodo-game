@@ -7,20 +7,20 @@
  * - Сопоставление событий со звуками — чистая функция `soundsForEvents` (тестируется без WebAudio).
  * - При `muted` / нулевой громкости эмбиент останавливается, а контекст усыпляется (`suspend`) — нулевая нагрузка.
  */
-import type { GameEvent } from '@luprodo/rules';
+import type { GameEvent, GameState } from '@luprodo/rules';
 import type { UiSettings } from '@luprodo/ui';
+import { type AmbientHandle, acousticSpace, startAmbient } from './ambience';
+import { effectsChannel, playSynthSfx, type SfxKind } from './effects';
+import { isBattle, type MusicHandle, type MusicTheme, startMusic } from './music';
+import { createSynthBus, type SynthBus } from './reverb';
 import {
-  type AmbientHandle,
   type Atmosphere,
   type AudioTimers,
-  createSynthBus,
   defaultTimers,
-  playSynthSfx,
+  type Layer,
   type RandomFn,
   rampParam,
-  type SfxKind,
-  type SynthBus,
-  startAmbient,
+  Voices,
 } from './synth';
 
 // ───────────────────────────── события → звуки ─────────────────────────────
@@ -28,6 +28,10 @@ import {
 export type AudioPhase = 'all' | 'start' | 'impact';
 
 export interface SoundsForEventsOptions {
+  state?: Readonly<GameState>;
+  propKind?: (id: string) => string | undefined;
+  localPlayerId?: string;
+  outcome?: 'victory' | 'defeat';
   /** Максимум звуков на один пакет событий (кадр). */
   maxTotal?: number;
   /** Максимум одинаковых звуков на пакет (для отдельных видов см. `PER_KIND_CAP`). */
@@ -42,6 +46,13 @@ export const DEFAULT_MAX_SAME_SOUND_PER_BATCH = 2;
 /** Звуки, которые в одном пакете не повторяются. */
 const PER_KIND_CAP: Partial<Record<SfxKind, number>> = {
   step: 1,
+  jump: 1,
+  spellArcane: 1,
+  chestOpen: 1,
+  doorOpen: 1,
+  dialogueAdvance: 1,
+  lootPickup: 1,
+  turnStart: 1,
   diceRoll: 1,
   combatStart: 1,
   victory: 1,
@@ -51,7 +62,10 @@ const PER_KIND_CAP: Partial<Record<SfxKind, number>> = {
 };
 
 /** Что вытесняется последним при переполнении пакета (больше — важнее). */
-const PRIORITY: Record<SfxKind, number> = {
+const PRIORITY: Partial<Record<SfxKind, number>> = {
+  barrelExplode: 8,
+  levelUp: 8,
+  death: 6,
   victory: 10,
   defeat: 10,
   combatStart: 9,
@@ -65,39 +79,69 @@ const PRIORITY: Record<SfxKind, number> = {
   spellArcane: 5,
   hit: 4,
   miss: 4,
-  swing: 3,
+  swordSlash: 3,
   diceRoll: 3,
   step: 1,
   uiClick: 0,
   uiHover: 0,
 };
 
-const FIRE = /fire|flame|burn|scorch|hellish|inferno|ember/i;
-const ICE = /frost|ice|cold|freez|chill|snow/i;
-const HEALING = /heal|cure|wound|secondwind|potion|regen|restor/i;
-const WARD = /shield|ward|barrier|parry|deflect|protect/i;
-const WEAPON = /attack|strike|bite|claw|slash|stab|shove|trip|riposte|precision|smite|sweep|punch|kick|weapon/i;
-const ARCANE = /missile|bless|guiding|sacred|misty|spiritual|turnundead|bolt|ray|grease|magic|spell|hex|curse|step$/i;
-
-/** Звук объявления действия по id действия (данные контента не нужны). */
-export function soundForAction(action: string, slotLevel?: number): SfxKind | null {
-  if (FIRE.test(action)) return 'spellFire';
-  if (ICE.test(action)) return 'spellIce';
-  // Лечение озвучит событие `healed` — без дубля.
-  if (HEALING.test(action)) return null;
-  if (WARD.test(action)) return 'shield';
-  if (slotLevel !== undefined) return 'spellArcane';
-  if (WEAPON.test(action)) return 'swing';
-  if (ARCANE.test(action)) return 'spellArcane';
+// Specific exceptions precede schools (sacredFlame isn't fire, chillTouch isn't frost).
+const ACTIONS: [RegExp, SfxKind][] = [
+  [/throwPotion|potionThrow/i, 'potionThrow'],
+  [/drinkPotion|potionDrink/i, 'potionDrink'],
+  [/spiritualWeapon/i, 'spiritualWeapon'],
+  [/wildShape/i, 'wildShape'],
+  [/^shield$|counterspell/i, 'spellCounter'],
+  [/parry|deflect/i, 'parry'],
+  [/lightning|thunder|shatter/i, 'spellLightning'],
+  [
+    /sacred|guidingBolt|divine|spiritGuardians|radiance|turnUndead|bless|shieldOfFaith|starryWisp|guidance|trueStrike/i,
+    'spellRadiant',
+  ],
+  [/tollTheDead|chillTouch|hadar|hex|curse|mindSliver/i, 'spellNecrotic'],
+  [/entangle|thorn|shillelagh|moonbeam|huntersMark|goodberry|poisonSpray|web|fogCloud/i, 'spellNature'],
+  [/fire|flame|burn|scorch|hellish|inferno|searingSmite/i, 'spellFire'],
+  [/frost|ice|cold|freez|snow|agathys/i, 'spellIce'],
+  [
+    /^rage$|actionSurge|secondWind|haste|bardicInspiration|steadyAim|recklessAttack|innateSorcery|patientDefense|stepOfTheWind/i,
+    'buff',
+  ],
+  [
+    /missile|eldritch|chromatic|misty|bolt|ray|grease|magic|spell|viciousMockery|acidSplash|bladeWard|resistance|hypnotic|holdPerson/i,
+    'spellArcane',
+  ],
+  [/ward|barrier|protect|shield/i, 'shield'],
+  [/^jump$/i, 'jump'],
+  [/throw/i, 'throwItem'],
+];
+function weaponSound(action: string, weapon = ''): SfxKind | null {
+  const id = `${action} ${weapon}`;
+  if (/bite|wolf/i.test(id)) return 'beastBite';
+  if (/crossbow/i.test(id)) return 'crossbowShot';
+  if (/ranged|bow/i.test(id)) return 'bowShot';
+  if (/greatsword|greataxe|warhammer|maul|heavyCleave|halberd/i.test(id)) return 'heavyCleave';
+  if (/mace|club|staff|unarmed|martialArts|flurry|stunningStrike|punch|kick|shove|grapple|blunt/i.test(id))
+    return 'bluntImpact';
+  if (/attack|strike|slash|stab|trip|riposte|sweep|weapon|sword|dagger|rapier|scimitar|spear|axe/i.test(id))
+    return 'swordSlash';
   return null;
 }
-
-/** Звук реакции по id реакции. */
-export function soundForReaction(reaction: string): SfxKind {
-  if (FIRE.test(reaction)) return 'spellFire';
-  if (ICE.test(reaction)) return 'spellIce';
-  if (/opportunity|riposte|attack|strike/i.test(reaction)) return 'swing';
-  return 'shield';
+export function soundForAction(action: string, slotLevel?: number, weapon?: string): SfxKind | null {
+  for (const [pattern, kind] of ACTIONS) if (pattern.test(action)) return kind;
+  if (/heal|cure|wound|layOnHands|preserveLife|regen|restor/i.test(action)) return null;
+  return slotLevel !== undefined ? 'spellArcane' : weaponSound(action, weapon);
+}
+export function soundForReaction(reaction: string, weapon?: string): SfxKind {
+  return soundForAction(reaction, undefined, weapon) ?? 'shield';
+}
+function equipped(state: Readonly<GameState> | undefined, id: string, action: string) {
+  const actor = state?.entities[id];
+  if (!actor || !/attack|riposte|strike/i.test(action)) return undefined;
+  if (/wolf/i.test(actor.templateId)) return 'wolf';
+  const slot = /ranged/i.test(action) ? 'ranged' : /offhand/i.test(action) ? 'offHand' : 'mainHand';
+  const item = actor.equipment[slot];
+  return item ? state?.items[item]?.defId : slot === 'mainHand' ? 'unarmed' : undefined;
 }
 
 const outcomeSound = (outcome: string): SfxKind =>
@@ -122,13 +166,14 @@ export function audioPhaseOfEvent(e: GameEvent): 'start' | 'impact' {
 }
 
 /** Звуки одного события (без лимитов). */
-export function soundsForEvent(e: GameEvent): SfxKind[] {
+export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}): SfxKind[] {
   switch (e.t) {
     case 'moved':
       if (e.kind === 'teleport') return ['spellArcane'];
+      if (e.kind === 'jump') return ['jump'];
       return e.path.length > 0 || e.cost > 0 ? ['step'] : [];
     case 'actionDeclared': {
-      const s = soundForAction(e.action, e.slotLevel);
+      const s = soundForAction(e.action, e.slotLevel, equipped(opts.state, e.actor, e.action));
       return s ? [s] : [];
     }
     case 'roll': {
@@ -156,27 +201,41 @@ export function soundsForEvent(e: GameEvent): SfxKind[] {
     case 'prop':
       switch (e.fx) {
         case 'explode':
-          return ['spellFire', 'hit'];
+          return ['barrelExplode'];
         case 'break':
           return ['hit'];
         case 'open':
         case 'unlock':
-          return ['uiClick'];
+          return [/door|gate|portcullis/i.test(opts.propKind?.(e.prop) ?? e.prop) ? 'doorOpen' : 'chestOpen'];
         default:
           return [];
       }
+    case 'dialogue':
+      return e.op === 'line' || e.op === 'start' || e.op === 'choices' ? ['dialogueAdvance'] : [];
+    case 'item':
+      if (e.op === 'equipped' || e.op === 'unequipped') return ['equip'];
+      if (e.op === 'gained' || e.op === 'transferred') return ['lootPickup'];
+      return []; // consumed is paired with drinkPotion/throwPotion
+    case 'turnStarted': {
+      const actor = opts.state?.entities[e.actor];
+      return actor && actor.controller !== 'ai' && (!opts.localPlayerId || opts.localPlayerId === actor.controller)
+        ? ['turnStart']
+        : [];
+    }
     case 'life':
-      return e.state === 'downed' || e.state === 'dead' ? ['defeat'] : [];
+      return e.state === 'downed' || e.state === 'dead' ? ['death'] : [];
     case 'levelUp':
-      return ['victory'];
+      return ['levelUp'];
     case 'levelUpAvailable':
       return ['checkSuccess'];
     case 'reactionUsed':
-      return [soundForReaction(e.reaction)];
+      return [soundForReaction(e.reaction, equipped(opts.state, e.who, e.reaction))];
     case 'combatStarted':
       return ['combatStart'];
     case 'combatEnded':
-      return [e.result === 'victory' ? 'victory' : e.result === 'defeat' ? 'defeat' : 'checkFail'];
+      return [opts.outcome ?? (e.result === 'fled' ? 'checkFail' : e.result)];
+    case 'sceneEnded':
+      return [opts.outcome ?? (e.outcome === 'defeat' ? 'defeat' : 'victory')];
     default:
       return [];
   }
@@ -210,7 +269,7 @@ export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEve
     const kinds: readonly SfxKind[] =
       e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess' && !hasFollowingDamage(events, i)
         ? ['crit']
-        : soundsForEvent(e);
+        : soundsForEvent(e, opts);
     for (const kind of kinds) {
       const n = counts.get(kind) ?? 0;
       if (n >= Math.min(maxPerKind, PER_KIND_CAP[kind] ?? maxPerKind)) continue;
@@ -221,7 +280,7 @@ export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEve
   while (out.length > maxTotal) {
     let drop = out.length - 1;
     for (let i = out.length - 1; i >= 0; i--) {
-      if (PRIORITY[out[i] as SfxKind] < PRIORITY[out[drop] as SfxKind]) drop = i;
+      if ((PRIORITY[out[i] as SfxKind] ?? 5) < (PRIORITY[out[drop] as SfxKind] ?? 5)) drop = i;
     }
     out.splice(drop, 1);
   }
@@ -304,7 +363,11 @@ export class GameAudio {
   private ctx: AudioContext | null = null;
   private bus: SynthBus | null = null;
   private ambient: AmbientHandle | null = null;
-  private readonly fadingAmbients = new Set<AmbientHandle>();
+  private readonly fading = new Set<Layer>();
+  private music: MusicHandle | null = null;
+  private theme: MusicTheme | null = null;
+  private mapId = '';
+  private effects: Record<'ui' | 'sfx' | 'magic', Voices> | null = null;
   private unavailable = false;
   private disposed = false;
   private suspendTimer: unknown = null;
@@ -369,6 +432,11 @@ export class GameAudio {
       this.ctx = ctx;
       try {
         this.bus = createSynthBus(ctx);
+        this.effects = {
+          ui: new Voices(ctx, this.bus.ui, this.random),
+          magic: new Voices(ctx, this.bus.magic, this.random),
+          sfx: new Voices(ctx, this.bus.sfx, this.random),
+        };
       } catch {
         this.teardownContext();
         this.unavailable = true;
@@ -425,18 +493,34 @@ export class GameAudio {
     this.syncAmbient();
   }
 
+  get activeMusic(): MusicTheme | null {
+    return this.music?.theme ?? null;
+  }
+  getMusic(): MusicTheme | null {
+    return this.theme;
+  }
+  setMusic(theme: MusicTheme | null): void {
+    this.setScene(theme, this.atmosphere, this.mapId);
+  }
+  setScene(theme: MusicTheme | null, atmosphere: Atmosphere | null, mapId = ''): void {
+    if (this.disposed) return;
+    this.theme = theme;
+    this.mapId = mapId;
+    this.setAtmosphere(atmosphere);
+  }
+
   /** Сыграть эффект (через `delay` секунд). `false` — не прозвучал (нет контекста, mute, анти-спам). */
   playSfx(kind: SfxKind, delay = 0): boolean {
     const ctx = this.ctx;
-    const bus = this.bus;
-    if (!ctx || !bus || this.disposed || ctx.state !== 'running') return false;
+    if (!ctx || !this.effects || this.disposed || ctx.state !== 'running') return false;
     if (this.volumes.muted || this.volumes.master <= 0 || this.volumes.sfx <= 0) return false;
     const safeDelay = Number.isFinite(delay) ? Math.max(0, delay) : 0;
     const at = ctx.currentTime + safeDelay;
     const last = this.lastPlayed.get(kind);
-    if (last !== undefined && Math.abs(at - last) < this.minRepeatGap) return false;
+    const gap = kind === 'step' ? 0.41 : kind === 'uiHover' ? 0.1 : kind === 'turnStart' ? 0.48 : this.minRepeatGap;
+    if (last !== undefined && Math.abs(at - last) < gap) return false;
     try {
-      playSynthSfx(ctx, bus.sfx, kind, at, this.random);
+      playSynthSfx(this.effects[effectsChannel(kind)], kind, at);
     } catch {
       return false;
     }
@@ -446,11 +530,14 @@ export class GameAudio {
 
   /** Озвучить пакет событий ядра; возвращает фактически запланированные звуки. */
   onEvents(events: readonly GameEvent[], opts?: SoundsForEventsOptions): SfxKind[] {
-    if (!this.ctx || this.disposed || events.length === 0) return [];
+    if (this.disposed || events.length === 0) return [];
     const played: SfxKind[] = [];
     let slot = 0;
     for (const kind of soundsForEvents(events, opts)) {
-      if (this.playSfx(kind, slot * this.stagger)) {
+      if (kind === 'victory' || kind === 'defeat') {
+        this.setMusic(kind);
+        if (this.activeMusic === kind) played.push(kind);
+      } else if (this.playSfx(kind, slot * this.stagger)) {
         played.push(kind);
         slot++;
       }
@@ -490,15 +577,16 @@ export class GameAudio {
     const master = v.muted ? 0 : perceptualGain(v.master);
     const sfx = perceptualGain(v.sfx);
     const music = perceptualGain(v.music);
-    if (immediate) {
-      bus.master.gain.value = master;
-      bus.sfx.gain.value = sfx;
-      bus.music.gain.value = music;
-      return;
+    function level(node: GainNode, value: number, duration: number) {
+      if (immediate) node.gain.value = value;
+      else if (ctx) rampParam(ctx, node.gain, value, duration);
     }
-    rampParam(ctx, bus.master.gain, master, 0.12);
-    rampParam(ctx, bus.sfx.gain, sfx, 0.08);
-    rampParam(ctx, bus.music.gain, music, 0.25);
+    level(bus.master, master, 0.12);
+    level(bus.sfx, sfx, 0.08);
+    level(bus.magic, sfx, 0.08);
+    level(bus.ui, sfx * 0.78, 0.08);
+    level(bus.ambient, music, 0.25);
+    level(bus.music, music, 0.25);
   }
 
   /** Тишина → усыпить контекст после затухания; звук вернулся → разбудить. */
@@ -510,6 +598,8 @@ export class GameAudio {
       this.suspendTimer = this.timers.setTimeout(() => {
         this.suspendTimer = null;
         if (this.disposed || !this.isSilent() || this.ctx?.state !== 'running') return;
+        this.clearFades();
+        this.clearEffects();
         const suspending = this.ctx;
         suspending
           .suspend()
@@ -536,46 +626,84 @@ export class GameAudio {
     this.suspendTimer = null;
   }
 
-  private wantsAmbient(): boolean {
-    const v = this.volumes;
-    return this.atmosphere !== null && !v.muted && v.master > 0 && v.music > 0;
-  }
-
   private syncAmbient(): void {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus || this.disposed) return;
-    const want = this.wantsAmbient() && ctx.state === 'running' ? this.atmosphere : null;
-    if (this.ambient && this.ambient.atmosphere === want) return;
-    // Кроссфейд: старая атмосфера затухает сама, новая плавно нарастает.
-    const prev = this.ambient;
-    this.ambient = null;
-    if (prev) {
-      if (ctx.state === 'closed') {
-        prev.stop(true);
-      } else {
-        this.fadingAmbients.add(prev);
-        prev.stop();
+    const audible = !this.isSilent() && this.volumes.music > 0 && ctx.state === 'running';
+    const theme = audible ? this.theme : null;
+    const preset = audible ? this.atmosphere : null;
+    const prev = this.music;
+    if (prev?.theme !== theme || (theme === 'exploration' && prev?.preset !== preset)) {
+      this.music = null;
+      const epoch = prev && theme && isBattle(prev.theme) && isBattle(theme) ? prev.origin : undefined;
+      if (theme) {
+        let handle: MusicHandle | undefined;
+        try {
+          handle = startMusic(
+            ctx,
+            bus.music,
+            theme,
+            preset,
+            this.timers,
+            this.random,
+            () => {
+              if (handle) this.fading.delete(handle);
+            },
+            epoch,
+          );
+          this.music = handle;
+        } catch {
+          /* effects can still play */
+        }
+      }
+      if (prev) {
+        this.fading.add(prev);
+        prev.stop(false, epoch === undefined ? 0 : (this.music?.entry ?? 0) - ctx.currentTime);
       }
     }
-    if (!want) return;
-    let handle: AmbientHandle | null = null;
-    try {
-      handle = startAmbient(ctx, bus.music, want, this.timers, this.random, () => {
-        if (handle) this.fadingAmbients.delete(handle);
-      });
-      this.ambient = handle;
-    } catch {
+    if (this.ambient && this.ambient.atmosphere === preset && this.ambient.space === acousticSpace(this.mapId)) return;
+    if (this.ambient) {
+      this.fading.add(this.ambient);
+      this.ambient.stop();
       this.ambient = null;
     }
+    if (!preset) return;
+    let handle: AmbientHandle | undefined;
+    try {
+      handle = startAmbient(
+        ctx,
+        bus.ambient,
+        preset,
+        this.timers,
+        this.random,
+        () => {
+          if (handle) this.fading.delete(handle);
+        },
+        this.mapId,
+      );
+      this.ambient = handle;
+    } catch {
+      /* no ambience on unsupported hardware */
+    }
   }
-
+  private clearEffects() {
+    if (this.effects) for (const v of Object.values(this.effects)) v.clear();
+    this.lastPlayed.clear();
+  }
+  private clearFades() {
+    for (const h of this.fading) h.stop(true);
+    this.fading.clear();
+  }
   private teardownContext(): void {
     this.clearSuspendTimer();
     this.ambient?.stop(true);
     this.ambient = null;
-    for (const h of [...this.fadingAmbients]) h.stop(true);
-    this.fadingAmbients.clear();
+    this.music?.stop(true);
+    this.music = null;
+    this.clearEffects();
+    this.effects = null;
+    this.clearFades();
     this.bus?.disconnect();
     this.bus = null;
     const ctx = this.ctx;

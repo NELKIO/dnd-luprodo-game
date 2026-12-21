@@ -268,9 +268,9 @@ describe('level four feats', () => {
   });
   it('sharpshooter ignores long range disadvantage and creature cover', () => {
     const shot = (feat: boolean) => {
-      const { state, hero } = setup('fighter', 60, 4);
+      const { state, hero } = setup('fighter', 30, 4);
       if (feat) hero.features.push('sharpshooter');
-      state.entities.blocker = fighter('blocker', 'duel.brute', v(0, 0, 20));
+      state.entities.blocker = fighter('blocker', 'duel.brute', v(0, 0, 15));
       return eventsOf(act(state, content, ranged), 'roll')[0]?.roll;
     };
     expect(shot(false)).toMatchObject({ mode: 'disadvantage', target: { value: 16 } });

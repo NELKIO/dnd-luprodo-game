@@ -3,13 +3,23 @@
 import type { BattleConfig } from '@luprodo/game';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { attachUiSounds, attachUnlock, createAppAudio, type GameAudio } from './audio';
 import { initAssetCssVars } from './baseUrl';
 import type { OnlineMatch } from './battle/onlineRoom';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
 import type { SaveRecord } from './saves';
-import { DEFAULT_SKIN, type GameRoute, type Lang, parseRoute, type RoomInvite, type Route, routeSearch } from './url';
+import {
+  DEFAULT_PRESET,
+  DEFAULT_SKIN,
+  type GameRoute,
+  type Lang,
+  parseRoute,
+  type RoomInvite,
+  type Route,
+  routeSearch,
+} from './url';
 
 const UiGallery = import.meta.env.DEV
   ? lazy(() => import('./gallery/UiGallery').then((m) => ({ default: m.UiGallery })))
@@ -21,12 +31,14 @@ const CharacterCreator = lazy(() =>
 const BattleLobby = lazy(() => import('./battle/BattleLobby').then((m) => ({ default: m.BattleLobby })));
 
 function OnlineGame({
+  audio,
   match,
   lang,
   leave,
   onHub,
   onLang,
 }: {
+  audio: GameAudio;
   match: OnlineMatch;
   lang: Lang;
   leave(): void;
@@ -46,6 +58,7 @@ function OnlineGame({
   }));
   return (
     <GameHost
+      audio={audio}
       match={match}
       battleConfig={match.config}
       route={route}
@@ -61,6 +74,21 @@ function OnlineGame({
 
 function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.search));
+  const [audio] = useState(createAppAudio);
+  useEffect(() => {
+    const unlock = attachUnlock(audio, window);
+    const ui = attachUiSounds(document, audio);
+    return () => {
+      ui();
+      unlock();
+      audio.dispose();
+    };
+  }, [audio]);
+  useEffect(() => {
+    if (route.page === 'hub') audio.setScene(`hub-${DEFAULT_PRESET}`, DEFAULT_PRESET);
+    else if (route.page === 'battle' || route.page === 'creator') audio.setScene('prep', null);
+    else if (route.page === 'gallery') audio.setScene(null, null);
+  }, [route.page, audio]);
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
   const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(undefined);
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
@@ -212,6 +240,7 @@ function App() {
           renderMatch={(match, leave) => (
             <OnlineGame
               key={match.matchId}
+              audio={audio}
               match={match}
               lang={route.lang}
               leave={leave}
@@ -266,6 +295,7 @@ function App() {
   return (
     <Suspense fallback={null}>
       <GameHost
+        audio={audio}
         route={route}
         {...(initialSave ? { initialSave } : {})}
         {...(battleConfig ? { battleConfig } : {})}

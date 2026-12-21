@@ -310,6 +310,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         else if (mode.kind !== 'select') mode = SELECT;
         else if (pick.entity && S().entities[pick.entity]) {
           inspected = pick.entity;
+          emit({ t: 'toggleCharacterSheet', actor: pick.entity, open: true });
         }
         recompute();
         return;
@@ -405,6 +406,13 @@ export function createInputController(deps: InputDeps): InputImpl {
           return recompute();
         case 'KeyC':
           return actor ? emit({ t: 'toggleCharacterSheet', actor }) : undefined;
+        case 'KeyV': {
+          const target = hover?.entity ?? inspected;
+          if (!target || !S().entities[target]) return;
+          inspected = target;
+          emit({ t: 'toggleCharacterSheet', actor: target });
+          return recompute();
+        }
         case 'KeyI':
           return actor ? emit({ t: 'toggleInventory', actor }) : undefined;
         case 'KeyG':

@@ -4,7 +4,7 @@
  * (Shift/Ctrl — добавить), на портрет можно бросить предмет — передача.
  */
 import type { PartyVM, PortraitVM } from '@luprodo/game';
-import { type CSSProperties, memo, useMemo } from 'react';
+import { type CSSProperties, memo, useContext, useMemo } from 'react';
 import { PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
@@ -13,7 +13,7 @@ import { useSessionValue, useUi } from '../context';
 import { type DragItem, useDropTarget } from '../dnd/dnd';
 import { useT } from '../i18n/useT';
 import { deepEqual } from '../store';
-import { useTip } from '../tooltip/useTip';
+import { TipStoreContext, useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 
 type SharedTurnFields = {
@@ -57,7 +57,8 @@ export function PartyPanel(_: SlotProps) {
 
 const PartyMember = memo(
   function PartyMember(props: { m: PortraitVM; linked: boolean; index: number; targeting: boolean }) {
-    const { session, send } = useUi();
+    const { session, send, setWindows } = useUi();
+    const tips = useContext(TipStoreContext);
     const t = useT();
     const m = props.m;
     const tg = m as PortraitVM & SharedTurnFields;
@@ -110,9 +111,10 @@ const PartyMember = memo(
           type="button"
           className="lp-member__frame lp-portrait-frame"
           data-lp-portrait-target="1"
+          data-party-profile={m.id}
           aria-pressed={m.selected}
-          aria-label={name}
-          title={canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : undefined}
+          aria-label={props.targeting ? name : t('ui.party.openProfile', { name })}
+          title={props.targeting ? undefined : t('ui.party.openProfile', { name })}
           {...tip}
           onPointerEnter={(e) => {
             tip.onPointerEnter?.(e);
@@ -129,13 +131,16 @@ const PartyMember = memo(
               return;
             }
             const additive = e.shiftKey || e.ctrlKey || e.metaKey;
-            const selectEntity = (session.input as TurnGroupInput).selectEntity;
-            if (!additive && selectEntity) {
-              selectEntity(m.id);
-            } else {
-              session.input.select([m.id], { additive });
+            if (additive) {
+              session.input.select([m.id], { additive: true });
+              return;
             }
-            if (!additive && m.selected) session.input.focus?.(m.id);
+            tips.closeAll();
+            setWindows((w) => ({ ...w, sheet: w.sheet === m.id ? undefined : m.id }));
+            session.input.focus?.(m.id);
+            if (session.getState().mode !== 'combat') {
+              session.input.select([m.id]);
+            }
           }}
           onDoubleClick={() => {
             if (!props.targeting) session.input.focus?.(m.id);
@@ -169,15 +174,42 @@ const PartyMember = memo(
           </span>
         </button>
         <div className="lp-member__info">
-          <div className="lp-member__name">
-            <span className="lp-member__nametext">{name}</span>
-            <span className="lp-member__level">
-              {m.level === 0 && m.cr !== undefined
-                ? t('ui.hud.cr', { n: formatCr(m.cr) })
-                : t('ui.hud.level', { n: m.level })}
+          <button
+            type="button"
+            className="lp-member__select"
+            data-party-select={m.id}
+            aria-pressed={m.selected}
+            aria-label={`${name} — ${canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : t('ui.party.select')}`}
+            title={canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : t('ui.party.select')}
+            onClick={(e) => {
+              if (props.targeting) {
+                e.currentTarget.blur();
+                session.input.pointerDown(pickOf(), 'left');
+                return;
+              }
+              const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+              const selectEntity = (session.input as TurnGroupInput).selectEntity;
+              if (!additive && selectEntity) {
+                selectEntity(m.id);
+              } else {
+                session.input.select([m.id], { additive });
+              }
+              if (!additive && m.selected) session.input.focus?.(m.id);
+            }}
+            onDoubleClick={() => {
+              if (!props.targeting) session.input.focus?.(m.id);
+            }}
+          >
+            <span className="lp-member__name">
+              <span className="lp-member__nametext">{name}</span>
+              <span className="lp-member__level">
+                {m.level === 0 && m.cr !== undefined
+                  ? t('ui.hud.cr', { n: formatCr(m.cr) })
+                  : t('ui.hud.level', { n: m.level })}
+              </span>
             </span>
-          </div>
-          <HpBar current={m.hp.current} max={m.hp.max} temp={m.hp.temp} shown={m.hp.shown} bloodied={m.bloodied} />
+            <HpBar current={m.hp.current} max={m.hp.max} temp={m.hp.temp} shown={m.hp.shown} bloodied={m.bloodied} />
+          </button>
           <div className="lp-member__marks">
             {m.concentration ? (
               <span

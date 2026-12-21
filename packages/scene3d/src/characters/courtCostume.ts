@@ -7,7 +7,7 @@ const ruby = '#c8173e';
 const iron = '#202439';
 
 /** A turned lip, cut away at the front for the face. KayKit's eyes end at y=.43. */
-function brim(s: Sculpt, color: string, radius: number, inner: number, height: number, y: number) {
+export function brim(s: Sculpt, color: string, radius: number, inner: number, height: number, y: number) {
   const g = new THREE.CylinderGeometry(inner, radius, height, 24);
   const p = g.getAttribute('position');
   for (let i = 0; i < p.count; i++) {
@@ -38,7 +38,7 @@ function plume(s: Sculpt, color: string, x: number, height: number, length: numb
   s.add(color, g);
 }
 
-export function sallet(h: Sculpt) {
+export function sallet(h: Sculpt, accent = ruby, band = '#384259') {
   // Tail flares behind the neck. The cheek pieces leave a 90° opening at the front.
   h.add(
     '#8599b9',
@@ -48,7 +48,7 @@ export function sallet(h: Sculpt) {
     -0.025,
   );
   h.add('#cbdcf5', new THREE.SphereGeometry(0.575, 24, 10, 0, TAU, 0, Math.PI / 2).scale(1, 0.83, 1), 0, 0.56, -0.025);
-  brim(h, '#384259', 0.66, 0.56, 0.095, 0.51);
+  brim(h, band, 0.66, 0.56, 0.095, 0.51);
   brim(h, gilt, 0.668, 0.56, 0.06, 0.55);
   for (const k of [-1, 1]) {
     h.rod(ice, [k * 0.42, 0.57, 0.39], [k * 0.445, 0.045, 0.435], 0.091, 0.053);
@@ -65,10 +65,10 @@ export function sallet(h: Sculpt) {
     }
     plume(h, ice, 0.132 * k, 1.44, 0.69);
   }
-  plume(h, ruby, 0, 1.57, 0.86);
+  plume(h, accent, 0, 1.57, 0.86);
   h.drum(gilt, 0, 1.046, 0.085, 0.18, 0.115, 0.18, 12);
   h.gem(gilt, 0, 0.698, 0.557, 0.113, 0.152, 0.05);
-  h.gem(ruby, 0, 0.694, 0.594, 0.055, 0.095, 0.032);
+  h.gem(accent, 0, 0.694, 0.594, 0.055, 0.095, 0.032);
 }
 
 /** Breast flutes and split fauld. The two houses share the same armour smith. */
@@ -114,39 +114,43 @@ export function courtPlate(c: Sculpt, king: boolean) {
       c.rod(gilt, [k * 0.177, 0.21, 0.45], [k * 0.14, -0.29, 0.45], 0.017);
     }
   } else {
-    // Long, silver-tipped guard hairs over a dark, continuous pelt.
-    for (let i = 0; i <= 22; i++) {
-      const t = 0.46 + ((TAU - 0.92) * i) / 22,
-        x = Math.sin(t),
-        z = Math.cos(t);
-      const y = 0.295 - 0.125 * z;
-      c.gem(i % 2 ? '#6d6671' : '#9e94a0', x * 0.51, y, z * 0.4, 0.21, 0.203, 0.205);
-      c.rod(
-        i % 3 ? '#d9cabc' : '#b7b6c8',
-        [x * 0.53, y + 0.12, z * 0.424],
-        [x * 0.77, y - 0.13 - (i % 3) * 0.064, z * 0.587],
-        0.122,
-        0.006,
-        5,
-      );
-    }
-    for (const k of [-1, 1]) c.rod(gilt, [k * 0.34, 0.125, 0.415], [0, -0.115, 0.455], 0.029);
+    furMantle(c);
   }
   c.box('#39202e', 0, -0.29, 0.435, 0.42, 0.088, 0.06);
   c.box(gilt, 0, -0.29, 0.47, 0.15, 0.111, 0.03);
 }
 
-export function blackCrown(h: Sculpt) {
-  h.drum(iron, 0, 0.804, -0.04, 0.584, 0.584, 0.187, 18);
+export function furMantle(c: Sculpt, trim = gilt) {
+  // Long, silver-tipped guard hairs over a dark, continuous pelt.
+  for (let i = 0; i <= 22; i++) {
+    const t = 0.46 + ((TAU - 0.92) * i) / 22,
+      x = Math.sin(t),
+      z = Math.cos(t);
+    const y = 0.295 - 0.125 * z;
+    c.gem(i % 2 ? '#6d6671' : '#9e94a0', x * 0.51, y, z * 0.4, 0.21, 0.203, 0.205);
+    c.rod(
+      i % 3 ? '#d9cabc' : '#b7b6c8',
+      [x * 0.53, y + 0.12, z * 0.424],
+      [x * 0.77, y - 0.13 - (i % 3) * 0.064, z * 0.587],
+      0.122,
+      0.006,
+      5,
+    );
+  }
+  for (const k of [-1, 1]) c.rod(trim, [k * 0.34, 0.125, 0.415], [0, -0.115, 0.455], 0.029);
+}
+
+export function blackCrown(h: Sculpt, metal = iron, jewel = ruby) {
+  h.drum(metal, 0, 0.804, -0.04, 0.584, 0.584, 0.187, 18);
   for (const y of [0.728, 0.889]) h.drum(gilt, 0, y, -0.04, 0.595, 0.595, 0.038, 18);
   for (let i = 0; i < 12; i++) {
     const a = (TAU * i) / 12,
       x = Math.sin(a),
       z = Math.cos(a);
     const y = i === 0 ? 1.42 : i % 2 ? 1.065 : 1.27;
-    h.rod(iron, [x * 0.54, 0.84, z * 0.54 - 0.04], [x * 0.68, y, z * 0.68 - 0.04], 0.149, 0.005, 4);
+    h.rod(metal, [x * 0.54, 0.84, z * 0.54 - 0.04], [x * 0.68, y, z * 0.68 - 0.04], 0.149, 0.005, 4);
     h.rod(gilt, [x * 0.68, 0.88, z * 0.68 - 0.04], [x * 0.68, y, z * 0.68 - 0.04], 0.037, 0.009, 4);
-    h.gem(i % 2 ? gilt : ruby, x * 0.592, 0.812, z * 0.592 - 0.04, 0.063, 0.088, 0.035, a);
+    h.gem(i % 2 ? gilt : jewel, x * 0.592, 0.812, z * 0.592 - 0.04, 0.063, 0.088, 0.035, a);
   }
 }
 
@@ -195,13 +199,14 @@ export function highCollar(c: Sculpt, color: string, edge: string, tall: boolean
   c.add(color, g);
 }
 
-export function inquisitorHat(h: Sculpt) {
+export function inquisitorHat(h: Sculpt, band = ruby, visor = true) {
   h.add('#231e30', new THREE.CylinderGeometry(0.55, 0.5, 0.55, 18, 1, true, 0.91, TAU - 1.82), 0, 0.31, -0.025);
   brim(h, '#70788f', 0.912, 0.895, 0.033, 0.55);
   brim(h, iron, 0.922, 0.53, 0.092, 0.594);
   h.drum('#282638', 0, 0.878, -0.04, 0.546, 0.398, 0.52, 18);
-  h.drum(ruby, 0, 0.735, -0.04, 0.548, 0.519, 0.119, 18);
-  h.gem(gilt, 0, 0.79, 0.499, 0.093, 0.14, 0.043);
+  h.drum(band, 0, 0.735, -0.04, 0.548, 0.519, 0.119, 18);
+  h.gem(visor ? gilt : ice, 0, 0.79, 0.499, 0.093, 0.14, 0.043);
+  if (!visor) return;
   // The silver bevor covers the lower half only, with a bright keel and dark vents.
   h.add('#a8bad4', new THREE.CylinderGeometry(0.558, 0.456, 0.24, 14, 1, true, -1.05, 2.1), 0, 0.14, 0.042);
   for (const k of [-1, 1]) {

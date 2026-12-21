@@ -66,6 +66,10 @@ function win(state: GameState) {
     const actor = s.combat.turn.actorId;
     const target = required(Object.values(s.entities).find((c) => c.faction === 'hostile' && c.life.state === 'alive'));
     const attack = actor === 'teamA_2' ? 'rangedAttack' : actor === 'teamA_4' ? 'fireBolt' : undefined;
+    if (actor === 'teamA_2' && required(s.entities[actor]).pos.x < 12) {
+      // The eastern formation starts outside shortbow range. Advance along the bridge before firing.
+      s = run(s, { t: 'moveTo', actor, dest: { x: 13.25, y: 0, z: 14.75 } }).state;
+    }
     if (attack) {
       const missile = actor === 'teamA_4' && s.entities[actor]?.resources.spellSlot?.byLevel?.[0];
       const r = run(s, {

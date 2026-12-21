@@ -1,29 +1,27 @@
+import type { CharacterAppearance } from '@luprodo/game';
 import * as THREE from 'three';
 import type { MaterialHook } from '../materials/palette';
 import { type Point, Sculpt, TAU } from '../sculpt';
+import { cloakFabric, eyes, face, headwear, mantle, marks, whiskers } from './customCostume';
 import { findNode } from './equipmentVisuals';
 
 export type SpeciesId = 'human' | 'elf' | 'dwarf' | 'halfling' | 'tiefling' | 'gnome';
 export type OutfitStyle = 'robe' | 'light' | 'medium' | 'heavy';
 
-export interface CharacterAppearance3D {
-  bodyType: 'athletic' | 'slim' | 'sturdy';
-  heightScale: number;
-  skinTone: string;
-  hairStyle: 'short' | 'long' | 'ponytail' | 'spiky' | 'braid' | 'hood' | 'bald';
-  hairColor: string;
-  outfitPrimary: string;
-  outfitSecondary: string;
-  accentColor: string;
-  cloakColor: string;
+// Stock models can be dressed without a creator portrait. Keep all other choices in sync with saves.
+export interface CharacterAppearance3D extends Omit<CharacterAppearance, 'portraitId'> {
   portraitId?: string;
-  speciesId?: string;
-  outfitStyle?: OutfitStyle;
 }
 
 type Style = CharacterAppearance3D['hairStyle'];
 type Dye = 'skinTone' | 'outfitPrimary' | 'outfitSecondary' | 'accentColor' | 'cloakColor' | 'hairColor';
-type Options = { materialHook?: MaterialHook; portraitId?: string };
+type Options = {
+  materialHook?: MaterialHook;
+  portraitId?: string;
+  customFace?: boolean;
+  accentColor?: string;
+  headgear?: CharacterAppearance3D['headgear'];
+};
 const white = '#ffffff';
 
 const SPECIES_PROPORTIONS: Record<SpeciesId, { width: number; height: number; head: number }> = {
@@ -223,6 +221,27 @@ function locks(style: Style, singleBraid = false) {
     return s.geometry();
   }
 
+  if (style === 'mohawk') {
+    // Leave the temples shaved; interlock the roots along the sagittal arc.
+    for (let i = 0; i < 11; i++) {
+      const a = -1.16 + i * 0.275,
+        y = Math.cos(a),
+        z = -Math.sin(a);
+      strand(
+        [
+          [0, 0.43 + y * 0.37, z * 0.36],
+          [0, 0.43 + y * 0.63, z * 0.54],
+          [0, 0.43 + y * 0.806, z * 0.64 - 0.155],
+        ],
+        [0.127, 0.137, 0.013],
+        i % 2 ? mid : hi,
+        8,
+        0.013,
+      );
+    }
+    return s.geometry();
+  }
+
   // Smooth anime scalp base hugging the skull (top ≈ 1.01, zero protruding cones).
   s.add(mid, hairShell(false));
   if (style !== 'short' && style !== 'spiky') {
@@ -233,7 +252,83 @@ function locks(style: Style, singleBraid = false) {
     s.add(mid, new THREE.SphereGeometry(0.39, 12, 8).scale(1.12, 0.86, 0.95), 0, 0.62, -0.16);
   }
 
-  if (style === 'short') {
+  if (style === 'wavy' || style === 'noble' || style === 'bob' || style === 'twinTails') {
+    const bob = style === 'bob',
+      wave = style === 'wavy';
+    // Stagger the nape locks along a horseshoe; on the bob they curl back under the chin.
+    for (let i = 0; i <= 14; i++) {
+      const a = 0.93 + ((TAU - 1.86) * i) / 14,
+        x = Math.sin(a),
+        z = Math.cos(a);
+      const tip = wave ? -0.32 - 0.12 * Math.cos(4 * a) : bob ? 0.044 : style === 'noble' ? 0.14 + z * 0.145 : 0.23;
+      const pts: Point[] = [
+        [x * 0.36, 0.794, z * 0.39 - 0.065],
+        [x * 0.524, 0.61, z * 0.52 - 0.062],
+      ];
+      if (wave)
+        pts.push(
+          [x * 0.68, 0.31, z * 0.58 - 0.05],
+          [x * 0.27, 0.028, z * 0.5 - 0.08],
+          [x * 0.79, -0.174, z * 0.6 - 0.076],
+          [x * 0.534, tip, z * 0.59 - 0.057],
+        );
+      else pts.push([x * 0.516, tip + 0.08, z * 0.523 - 0.043], [x * 0.412, tip, z * 0.422 - 0.038]);
+      strand(
+        pts,
+        wave ? [0.115, 0.137, 0.161, 0.13, 0.134, 0.014] : [0.132, 0.12, 0.103, bob ? 0.065 : 0.018],
+        i % 3 === 0 ? shade : i % 2 ? mid : hi,
+        8,
+        0.013,
+      );
+    }
+    for (let i = -3; i <= 3; i++) {
+      const x = i * 0.107;
+      if (style === 'noble') {
+        strand(
+          [
+            [-0.245, 0.843, 0.172],
+            [x * 0.36, 0.94, 0.445],
+            [x * 0.78 + 0.159, 0.616, 0.52],
+            [x * 0.81 + 0.166, 0.51 + 0.103 * Math.abs(x), 0.441 - 0.6 * (x + 0.166) ** 2],
+          ],
+          [0.103, 0.115, 0.062, 0.011],
+          i % 2 ? mid : hi,
+          8,
+          0.011,
+        );
+      } else {
+        strand(
+          [
+            [x * 0.59, 0.846, 0.223],
+            [x, 0.706, 0.505 - x * x],
+            [x + (bob ? 0 : 0.045), bob ? 0.544 : 0.494 + 0.07 * Math.sin(i * 2), 0.453 - x * x],
+          ],
+          [0.096, 0.1, bob ? 0.05 : 0.013],
+          i % 2 ? hi : mid,
+          8,
+          0.013,
+        );
+      }
+    }
+    if (style === 'twinTails')
+      for (const k of [-1, 1])
+        for (let j = -1; j <= 1; j++) {
+          const x = k * (0.714 + j * 0.085);
+          strand(
+            [
+              [k * 0.411, 0.79, -0.145],
+              [x, 1.04, -0.2],
+              [x * 1.117, 0.455, -0.244 + j * 0.158],
+              [x * 0.76, 0.047, -0.349],
+              [x * 1.05, -0.432 + j * 0.135, -0.275],
+            ],
+            [0.099, 0.172, 0.14, 0.113, 0.02],
+            j === 0 ? hi : j < 0 ? shade : mid,
+            8,
+            0.02,
+          );
+        }
+  } else if (style === 'short') {
     // Aristocratic layered anime cut (Эйрен, Леон): asymmetric side-parted crown wave,
     // long tapering bangs sweeping gracefully across the brow & temples, feathered sides, graduated nape.
     const fine = (pts: Point[], radii: number[], color = hi, sides = 7) => strand(pts, radii, color, sides, 0.015);
@@ -758,6 +853,10 @@ function locks(style: Style, singleBraid = false) {
   return s.geometry();
 }
 
+function coversCrown(gear: CharacterAppearance3D['headgear']) {
+  return gear === 'knightPlume' || gear === 'kettleHelm' || gear === 'wizardHat' || gear === 'inquisitorHat';
+}
+
 // CPU templates only; every submitted geometry is an independent disposable clone.
 const templates = new Map<Style | 'sideBraid', THREE.BufferGeometry>();
 export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {}): THREE.Mesh | null {
@@ -805,9 +904,40 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
     hair.geometry.computeBoundingSphere();
     hair.geometry.computeBoundingBox();
   }
+  // Tuck roots and high-volume locks under solid hats; leave the bangs and lengths visible.
+  if (coversCrown(opts.headgear)) {
+    const p = hair.geometry.getAttribute('position');
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i),
+        x = p.getX(i),
+        z = p.getZ(i);
+      const tuck = THREE.MathUtils.smoothstep(y, 0.38, 0.67);
+      const width = 1 - tuck * 0.48;
+      p.setXYZ(i, x * width, y > 0.56 ? 0.56 + (y - 0.56) * 0.43 : y, z * width);
+    }
+    hair.geometry.computeVertexNormals();
+    hair.geometry.computeBoundingSphere();
+    hair.geometry.computeBoundingBox();
+  }
   hair.name = `hair:${style}`;
   hair.castShadow = hair.receiveShadow = true;
-  if (style === 'braid' || style === 'ponytail') {
+  if (style === 'twinTails' && !coversCrown(opts.headgear)) {
+    const bow = new Sculpt();
+    for (const k of [-1, 1]) {
+      for (const j of [-1, 1]) {
+        bow.rod(white, [k * 0.524, 0.841, -0.068], [k * (0.524 + j * 0.124), 0.932, -0.051], 0.025, 0.077, 6);
+        bow.rod('#ece1ff', [k * 0.524, 0.841, -0.068], [k * (0.578 + j * 0.081), 0.605, 0.022], 0.026, 0.048, 5);
+      }
+      bow.gem(white, k * 0.524, 0.841, -0.027, 0.069, 0.085, 0.056);
+    }
+    const ribbons = new THREE.Mesh(
+      bow.geometry(),
+      hook(new THREE.MeshToonMaterial({ color: opts.accentColor ?? '#e8bc58', vertexColors: true }), opts),
+    );
+    ribbons.name = 'hair:ribbons';
+    hair.add(ribbons);
+  }
+  if (style === 'braid' || (style === 'ponytail' && !coversCrown(opts.headgear))) {
     const s = new Sculpt();
     if (style === 'braid')
       for (const k of singleBraid ? [1] : [-1, 1])
@@ -1347,6 +1477,8 @@ interface Look {
   baseEars: THREE.Object3D[];
   hair?: THREE.Mesh;
   cape?: THREE.Mesh;
+  faceParts: THREE.Object3D[];
+  faceKey?: string;
   speciesParts: THREE.Object3D[];
   outfitParts: THREE.Object3D[];
   cut?: string;
@@ -1384,6 +1516,7 @@ function bind(root: THREE.Object3D) {
     headScale: head.scale.clone(),
     bindings,
     baseEars,
+    faceParts: [],
     speciesParts: [],
     outfitParts: [],
   };
@@ -1401,6 +1534,61 @@ function clearParts(parts: THREE.Object3D[]) {
   parts.length = 0;
 }
 
+function mountHead(root: THREE.Object3D, state: Look, part: THREE.Object3D) {
+  state.head.add(part);
+  if (state.head === root) {
+    part.position.y = 1.18;
+    part.scale.setScalar(0.68);
+  }
+}
+
+function dressHead(root: THREE.Object3D, state: Look, a: CharacterAppearance3D, opts: Options) {
+  const key = [
+    opts.customFace,
+    a.skinTone,
+    a.speciesId,
+    a.eyeColor,
+    a.facialHair,
+    a.faceMark,
+    a.headgear,
+    a.hairColor,
+    a.outfitPrimary,
+    a.outfitSecondary,
+    a.accentColor,
+    a.headgear === 'starPin' || a.headgear === 'circlet' ? state.cut : '',
+  ].join(':');
+  if (state.faceKey === key) return;
+  clearParts(state.faceParts);
+  const add = (sculpt: Sculpt, name: string, color = white, glow = 0) => {
+    const material = new THREE.MeshToonMaterial({
+      color,
+      vertexColors: true,
+      emissive: color,
+      emissiveIntensity: glow,
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(sculpt.geometry(), hook(material, opts));
+    mesh.name = name;
+    mesh.castShadow = name === 'appearance:face' || name.startsWith('headgear:') || name.startsWith('facialHair:');
+    mesh.receiveShadow = !glow;
+    mountHead(root, state, mesh);
+    state.faceParts.push(mesh);
+  };
+  if (opts.customFace) add(face(a), 'appearance:face', a.skinTone);
+  if (opts.customFace || a.eyeColor) {
+    const { frame, iris } = eyes(a);
+    add(frame, 'eyes:frame');
+    add(iris, 'eyes:iris', a.eyeColor ?? '#453153', 0.33);
+  }
+  if (a.faceMark && a.faceMark !== 'none') {
+    const rune = a.faceMark === 'arcaneMark';
+    add(marks(a), `faceMark:${a.faceMark}`, rune ? '#57e5ff' : white, rune ? 0.86 : 0);
+  }
+  if (a.facialHair && a.facialHair !== 'none') add(whiskers(a.facialHair), `facialHair:${a.facialHair}`, a.hairColor);
+  if (a.headgear && a.headgear !== 'none') add(headwear(a, state.hair), `headgear:${a.headgear}`);
+  state.faceKey = key;
+}
+
 export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppearance3D, opts: Options = {}): void {
   const state = looks.get(root) ?? bind(root);
   const { width, height, head } = proportions(a);
@@ -1409,6 +1597,7 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     state.head.scale.copy(state.headScale).multiplyScalar(head);
   }
   for (const b of state.bindings) {
+    if (b.slot === 'cloakColor') b.mesh.visible = a.cloakStyle === undefined;
     const value = a[b.slot];
     if (b.value === value) continue;
     const m = b.source.clone() as THREE.MeshToonMaterial;
@@ -1419,58 +1608,68 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     assign(b, b.owned);
   }
   const color = a.hairStyle === 'hood' ? a.cloakColor : a.hairColor;
-  const cut = `${a.hairStyle}:${color}:${a.portraitId ?? ''}`;
+  const portraitId = a.portraitId ?? opts.portraitId ?? '';
+  const cut = `${a.hairStyle}:${color}:${portraitId}:${coversCrown(a.headgear)}:${a.hairStyle === 'twinTails' ? a.accentColor : ''}`;
   if (cut !== state.cut) {
     if (state.hair) disposeParts(state.hair);
     delete state.hair;
-    const hair = buildHairMesh(a.hairStyle, color, a.portraitId ? { ...opts, portraitId: a.portraitId } : opts);
+    const hair = buildHairMesh(a.hairStyle, color, {
+      ...opts,
+      portraitId,
+      headgear: a.headgear,
+      accentColor: a.accentColor,
+    });
     if (hair) {
-      state.head.add(hair);
-      if (state.head === root) {
-        hair.position.y = 1.18;
-        hair.scale.setScalar(0.68);
-      }
+      mountHead(root, state, hair);
       state.hair = hair;
     }
     root.userData.appearanceHair = hair;
     state.cut = cut;
   }
-  if (state.cloak !== a.cloakColor && !state.bindings.some((b) => b.slot === 'cloakColor')) {
-    const mat = hook(new THREE.MeshToonMaterial({ color: a.cloakColor, vertexColors: true }), opts);
-    if (state.cape) {
-      (state.cape.material as THREE.Material).dispose();
-      state.cape.material = mat;
-    } else {
-      state.cape = new THREE.Mesh(cape(), mat);
+  dressHead(root, state, a, opts);
+  const cloak = `${a.cloakStyle}:${a.cloakColor}:${a.accentColor}`;
+  if (state.cloak !== cloak) {
+    if (state.cape) disposeParts(state.cape);
+    delete state.cape;
+    if (a.cloakStyle !== 'none' && (a.cloakStyle || !state.bindings.some((b) => b.slot === 'cloakColor'))) {
+      const mat = hook(
+        new THREE.MeshToonMaterial({ color: a.cloakColor, vertexColors: true, side: THREE.DoubleSide }),
+        opts,
+      );
+      state.cape = new THREE.Mesh(a.cloakStyle ? cloakFabric(a) : cape(), mat);
       state.cape.name = 'appearance:cape';
       state.cape.castShadow = true;
-      if (state.chest === root) state.cape.position.y = 1;
       state.chest.add(state.cape);
+      if (a.cloakStyle === 'royal' || a.cloakStyle === 'furMantle') {
+        const detail = mantle(a);
+        const trim = new THREE.Mesh(detail.geometry(), hook(new THREE.MeshToonMaterial({ vertexColors: true }), opts));
+        trim.name = `cloak:${a.cloakStyle}`;
+        state.cape.add(trim);
+      }
     }
-    state.cloak = a.cloakColor;
+    state.cloak = cloak;
   }
   if (state.cape) {
     // Layer cloak cleanly behind flared wizard robes so corners never poke past right hand/staff.
-    const isRobe = a.outfitStyle === 'robe';
+    const isRobe = a.outfitStyle === 'robe' && !a.cloakStyle;
     state.cape.position.set(0, state.chest === root ? 1 : 0, isRobe ? -0.055 : 0);
-    if (a.portraitId === 'iron-king') state.cape.scale.set(1.75, 1.48, 1.32);
+    if (a.cloakStyle) state.cape.scale.setScalar(1);
+    else if (a.portraitId === 'iron-king') state.cape.scale.set(1.75, 1.48, 1.32);
     else if (a.portraitId === 'royal-guard' || a.portraitId === 'scout') state.cape.scale.set(1.32, 1.2, 1.08);
     else state.cape.scale.set(isRobe ? 0.86 : 1, 1, 1);
   }
 
   const species = resolveSpeciesId(a.speciesId);
-  const speciesKey = `${species}:${a.skinTone}:${a.hairColor}`;
+  // Preserve the original braided species preset for non-creator rigs only.
+  const dwarfPreset = species === 'dwarf' && !opts.customFace && a.facialHair === undefined;
+  const speciesKey = `${species}:${a.skinTone}:${a.hairColor}:${dwarfPreset}`;
   if (speciesKey !== state.speciesKey) {
     clearParts(state.speciesParts);
     const hideBaseEars = species === 'elf' || species === 'gnome' || species === 'halfling';
     for (const ear of state.baseEars) ear.visible = !hideBaseEars;
 
     const placeHead = (obj: THREE.Object3D) => {
-      state.head.add(obj);
-      if (state.head === root) {
-        obj.position.y = 1.18;
-        obj.scale.setScalar(0.68);
-      }
+      mountHead(root, state, obj);
       state.speciesParts.push(obj);
     };
     const placeChest = (obj: THREE.Object3D) => {
@@ -1485,7 +1684,7 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
       placeHead(buildEarMesh('species:gnome:ears', a.skinTone, opts, 'gnome'));
     } else if (species === 'halfling') {
       placeHead(buildEarMesh('species:halfling:ears', a.skinTone, opts, 'halfling'));
-    } else if (species === 'dwarf') {
+    } else if (dwarfPreset) {
       placeHead(buildDwarfBeard(a.hairColor, opts));
     } else if (species === 'tiefling') {
       placeHead(buildTieflingHorns(a.skinTone, opts));
@@ -1516,10 +1715,12 @@ export function disposeAppearance(root: THREE.Object3D) {
   if (!state) return;
   if (state.hair) disposeParts(state.hair);
   if (state.cape) disposeParts(state.cape);
+  clearParts(state.faceParts);
   clearParts(state.speciesParts);
   clearParts(state.outfitParts);
   for (const ear of state.baseEars) ear.visible = true;
   for (const b of state.bindings) {
+    if (b.slot === 'cloakColor') b.mesh.visible = true;
     assign(b, b.source);
     b.owned?.dispose();
   }
@@ -1531,3 +1732,5 @@ export function disposeAppearance(root: THREE.Object3D) {
   if (state.head !== root) state.head.scale.copy(state.headScale);
   looks.delete(root);
 }
+
+export const clearCharacterAppearance = disposeAppearance;

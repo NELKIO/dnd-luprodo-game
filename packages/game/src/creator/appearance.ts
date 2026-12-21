@@ -3,7 +3,56 @@ import type { ContentBundle } from '@luprodo/rules';
 export const BODY_TYPES = ['athletic', 'slim', 'sturdy'] as const;
 export const OUTFIT_STYLES = ['robe', 'light', 'medium', 'heavy'] as const;
 export type OutfitStyle = (typeof OUTFIT_STYLES)[number];
-export const HAIR_STYLES = ['short', 'long', 'ponytail', 'spiky', 'braid', 'hood', 'bald'] as const;
+export const HAIR_STYLES = [
+  'short',
+  'long',
+  'ponytail',
+  'spiky',
+  'braid',
+  'hood',
+  'bald',
+  'wavy',
+  'noble',
+  'twinTails',
+  'bob',
+  'mohawk',
+] as const;
+export type HairStyle = (typeof HAIR_STYLES)[number];
+
+export const EYE_COLORS = [
+  '#2c4a80',
+  '#2e8b57',
+  '#d49a2a',
+  '#a82838',
+  '#7b4ca9',
+  '#8cb8d6',
+  '#6b4428',
+  '#1f1a24',
+] as const;
+
+export const FACIAL_HAIR_STYLES = ['none', 'stubble', 'shortBeard', 'fullBeard', 'mustache', 'goatee'] as const;
+export type FacialHairStyle = (typeof FACIAL_HAIR_STYLES)[number];
+
+export const HEADGEAR_STYLES = [
+  'none',
+  'circlet',
+  'crown',
+  'wizardHat',
+  'kettleHelm',
+  'knightPlume',
+  'inquisitorHat',
+  'glasses',
+  'eyepatch',
+  'starPin',
+] as const;
+export type HeadgearStyle = (typeof HEADGEAR_STYLES)[number];
+
+export const CLOAK_STYLES = ['none', 'short', 'long', 'furMantle', 'royal'] as const;
+export type CloakStyle = (typeof CLOAK_STYLES)[number];
+
+export const FACE_MARKS = ['none', 'scar', 'freckles', 'arcaneMark', 'warPaint'] as const;
+export type FaceMark = (typeof FACE_MARKS)[number];
+
 export const SKIN_TONES = [
   '#ffdfc4',
   '#edbb92',
@@ -66,6 +115,18 @@ export const PORTRAIT_IDS = [
   'amy-crimson',
   'eugene-reincarnated',
   'sienna-archmage',
+  'rival-captain',
+  'rival-mage',
+  'rival-archer',
+  'rival-cleric',
+  'caravan-captain',
+  'caravan-mage',
+  'caravan-guard',
+  'caravan-driver',
+  'royal-guard',
+  'dark-archmage',
+  'iron-king',
+  'spellbreaker-knight',
   'arch-fighter',
   'arch-rogue',
   'arch-cleric',
@@ -86,8 +147,13 @@ export interface CharacterAppearance {
   bodyType: (typeof BODY_TYPES)[number];
   heightScale: number;
   skinTone: string;
-  hairStyle: (typeof HAIR_STYLES)[number];
+  hairStyle: HairStyle;
   hairColor: string;
+  eyeColor?: string;
+  facialHair?: FacialHairStyle;
+  headgear?: HeadgearStyle;
+  cloakStyle?: CloakStyle;
+  faceMark?: FaceMark;
   outfitPrimary: string;
   outfitSecondary: string;
   accentColor: string;
@@ -149,8 +215,15 @@ export function sanitizeAppearance(value: unknown): CharacterAppearance {
   const d = DEFAULT_APPEARANCE;
   const pick = <T extends string>(options: readonly T[], candidate: T | undefined, fallback: T) =>
     candidate && options.includes(candidate) ? candidate : fallback;
+  const pickOpt = <T extends string>(options: readonly T[], candidate: T | undefined): T | undefined =>
+    candidate && options.includes(candidate) ? candidate : undefined;
   const speciesId = typeof a.speciesId === 'string' && VALID_SPECIES_SLUG.test(a.speciesId) ? a.speciesId : undefined;
-  const outfitStyle = a.outfitStyle && OUTFIT_STYLES.includes(a.outfitStyle) ? a.outfitStyle : undefined;
+  const outfitStyle = pickOpt(OUTFIT_STYLES, a.outfitStyle);
+  const eyeColor = pickOpt(EYE_COLORS, a.eyeColor as (typeof EYE_COLORS)[number] | undefined);
+  const facialHair = pickOpt(FACIAL_HAIR_STYLES, a.facialHair);
+  const headgear = pickOpt(HEADGEAR_STYLES, a.headgear);
+  const cloakStyle = pickOpt(CLOAK_STYLES, a.cloakStyle);
+  const faceMark = pickOpt(FACE_MARKS, a.faceMark);
   return {
     ...(speciesId ? { speciesId } : {}),
     ...(outfitStyle ? { outfitStyle } : {}),
@@ -162,6 +235,11 @@ export function sanitizeAppearance(value: unknown): CharacterAppearance {
     skinTone: pick(SKIN_TONES, a.skinTone, d.skinTone),
     hairStyle: pick(HAIR_STYLES, a.hairStyle, d.hairStyle),
     hairColor: pick(HAIR_COLORS, a.hairColor, d.hairColor),
+    ...(eyeColor ? { eyeColor } : {}),
+    ...(facialHair && facialHair !== 'none' ? { facialHair } : {}),
+    ...(headgear && headgear !== 'none' ? { headgear } : {}),
+    ...(cloakStyle ? { cloakStyle } : {}),
+    ...(faceMark && faceMark !== 'none' ? { faceMark } : {}),
     outfitPrimary: pick(OUTFIT_COLORS, a.outfitPrimary, d.outfitPrimary),
     outfitSecondary: pick(OUTFIT_COLORS, a.outfitSecondary, d.outfitSecondary),
     accentColor: pick(OUTFIT_COLORS, a.accentColor, d.accentColor),
@@ -176,5 +254,44 @@ export function isCharacterAppearance(value: unknown): value is CharacterAppeara
   if (raw.speciesId !== undefined && (typeof raw.speciesId !== 'string' || !VALID_SPECIES_SLUG.test(raw.speciesId)))
     return false;
   if (raw.outfitStyle !== undefined && !OUTFIT_STYLES.includes(raw.outfitStyle as OutfitStyle)) return false;
-  return Object.entries(sanitizeAppearance(value)).every(([k, v]) => Reflect.get(value, k) === v);
+  if (raw.eyeColor !== undefined && !EYE_COLORS.includes(raw.eyeColor as (typeof EYE_COLORS)[number])) return false;
+  if (raw.facialHair !== undefined && !FACIAL_HAIR_STYLES.includes(raw.facialHair as FacialHairStyle)) return false;
+  if (raw.headgear !== undefined && !HEADGEAR_STYLES.includes(raw.headgear as HeadgearStyle)) return false;
+  if (raw.cloakStyle !== undefined && !CLOAK_STYLES.includes(raw.cloakStyle as CloakStyle)) return false;
+  if (raw.faceMark !== undefined && !FACE_MARKS.includes(raw.faceMark as FaceMark)) return false;
+  const sanitized = sanitizeAppearance(value);
+  return Object.entries(sanitized).every(([k, v]) => Reflect.get(value, k) === v);
+}
+
+/** Генерирует гармоничный случайный образ для кнопки «Случайный образ» в редакторе внешности. */
+export function randomizeAppearance(
+  current: Partial<CharacterAppearance> = {},
+  rng: () => number = Math.random,
+): CharacterAppearance {
+  const one = <T>(list: readonly T[]): T => list[Math.floor(rng() * list.length) % list.length] as T;
+  const maybe = <T extends string>(list: readonly T[], chance: number): T | undefined => {
+    if (rng() > chance) return undefined;
+    const pool = list.filter((x) => x !== 'none');
+    return pool.length ? one(pool) : undefined;
+  };
+  const heightScale = Math.round((0.92 + rng() * 0.18) * 100) / 100;
+  return sanitizeAppearance({
+    ...(current.speciesId ? { speciesId: current.speciesId } : {}),
+    ...(current.outfitStyle ? { outfitStyle: current.outfitStyle } : {}),
+    portraitId: current.portraitId ?? one(PORTRAIT_IDS),
+    bodyType: one(BODY_TYPES),
+    heightScale,
+    skinTone: one(SKIN_TONES.slice(0, 6)),
+    hairStyle: one(HAIR_STYLES),
+    hairColor: one(HAIR_COLORS),
+    eyeColor: one(EYE_COLORS),
+    facialHair: maybe(FACIAL_HAIR_STYLES, 0.35),
+    headgear: maybe(HEADGEAR_STYLES, 0.45),
+    cloakStyle: one(CLOAK_STYLES),
+    faceMark: maybe(FACE_MARKS, 0.3),
+    outfitPrimary: one(OUTFIT_COLORS),
+    outfitSecondary: one(OUTFIT_COLORS),
+    accentColor: one(OUTFIT_COLORS),
+    cloakColor: one(OUTFIT_COLORS),
+  });
 }

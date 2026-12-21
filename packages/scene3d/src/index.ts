@@ -32,6 +32,7 @@ export {
   applyCharacterAppearance,
   buildHairMesh,
   type CharacterAppearance3D,
+  clearCharacterAppearance,
   disposeAppearance,
   proportions,
 } from './characters/appearance3d';

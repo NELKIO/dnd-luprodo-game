@@ -29,7 +29,7 @@ function TopBtn(props: { glyph: GlyphName; label: string; hotkey?: string; onCli
 }
 
 function InspectedTargetCard(props: { p: PortraitVM }) {
-  const { session } = useUi();
+  const { session, setWindows } = useUi();
   const t = useT();
   const p = props.p;
   const tip = useTip({ kind: 'entity', id: p.id });
@@ -73,15 +73,30 @@ function InspectedTargetCard(props: { p: PortraitVM }) {
           ) : null}
         </span>
       </button>
-      <button
-        type="button"
-        className="lp-inspected__close"
-        aria-label={t('ui.hud.inspectedDismiss')}
-        title={t('ui.hud.inspectedDismiss')}
-        onClick={() => session.input.inspect?.(null)}
-      >
-        <Glyph name="close" />
-      </button>
+      <div className="lp-inspected__actions">
+        <button
+          type="button"
+          className="lp-inspected__examine"
+          data-inspected-examine={p.id}
+          aria-label={t('ui.sheet.examineTarget', { who: name })}
+          title={t('ui.sheet.examineTarget', { who: name })}
+          onClick={() => {
+            session.input.inspect?.(p.id);
+            setWindows((w) => ({ ...w, sheet: p.id }));
+          }}
+        >
+          <Glyph name="eye" />
+        </button>
+        <button
+          type="button"
+          className="lp-inspected__close"
+          aria-label={t('ui.hud.inspectedDismiss')}
+          title={t('ui.hud.inspectedDismiss')}
+          onClick={() => session.input.inspect?.(null)}
+        >
+          <Glyph name="close" />
+        </button>
+      </div>
     </div>
   );
 }

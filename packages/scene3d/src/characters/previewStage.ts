@@ -229,38 +229,7 @@ function buildHeroRig(gradientMap: THREE.DataTexture): HeroRig {
   neck.position.set(0, 0.11, 0);
   head.add(neck);
 
-  // Skull centered at (0, 0.50, 0) with radius 0.43 — matches buildHairMesh (radius 0.485 at y=0.538).
-  const skull = part('face', new THREE.SphereGeometry(0.43, 16, 12).scale(0.98, 1.03, 0.96), 'skinTone');
-  skull.position.set(0, 0.5, 0);
-  head.add(skull);
-
-  for (const side of [-1, 1]) {
-    const ear = part(
-      `ear.${side < 0 ? 'r' : 'l'}`,
-      new THREE.SphereGeometry(0.085, 8, 6).scale(0.65, 1.15, 0.75),
-      'skinTone',
-    );
-    ear.position.set(side * 0.41, 0.47, -0.02);
-    head.add(ear);
-
-    const eye = part(
-      `eye.${side < 0 ? 'r' : 'l'}`,
-      new THREE.SphereGeometry(0.056, 8, 6).scale(0.85, 1.15, 0.45),
-      null,
-      '#241e30',
-    );
-    eye.position.set(side * 0.145, 0.48, 0.395);
-    head.add(eye);
-
-    const glint = part(`glint.${side < 0 ? 'r' : 'l'}`, new THREE.SphereGeometry(0.02, 6, 6), null, '#fff8f0');
-    glint.position.set(side * 0.145 + 0.018, 0.502, 0.418);
-    head.add(glint);
-
-    const brow = part(`brow.${side < 0 ? 'r' : 'l'}`, new THREE.BoxGeometry(0.12, 0.024, 0.02), null, '#382a2c');
-    brow.position.set(side * 0.145, 0.575, 0.392);
-    brow.rotation.z = side * -0.06;
-    head.add(brow);
-  }
+  // The face is attached by applyCharacterAppearance, exactly as on the animated rig.
 
   return { root, chest, head, armL, armR };
 }
@@ -639,7 +608,16 @@ export function createCharacterPreviewStage(
   const baseChestY = hero.chest.position.y;
 
   let currentEquipment: CharacterPreviewEquipment = opts.equipment ? { ...opts.equipment } : {};
-  applyCharacterAppearance(hero.root, opts.initial ?? DEFAULT_APPEARANCE, { materialHook });
+  const dress = (a: CharacterAppearance3D) => {
+    applyCharacterAppearance(hero.root, a, { materialHook, customFace: true });
+    // Frame the actual silhouette, including tall hats, horns and body scaling.
+    hero.head.updateWorldMatrix(true, false);
+    const top = new THREE.Box3().setFromObject(hero.head).max.y;
+    const center = Math.max(0.68, top / 2);
+    camera.position.set(0, center + 0.46, Math.max(3, center * 4.12));
+    camera.lookAt(0, center, 0);
+  };
+  dress(opts.initial ?? DEFAULT_APPEARANCE);
   if (opts.equipment) {
     attachEquipmentVisuals(hero.root, currentEquipment, materialHook);
   }
@@ -705,7 +683,7 @@ export function createCharacterPreviewStage(
     setAppearance(a) {
       if (disposed) return;
       const hadOutfit = Boolean(hero.root.userData.appearanceOutfit);
-      applyCharacterAppearance(hero.root, a, { materialHook });
+      dress(a);
       const hasOutfit = Boolean(hero.root.userData.appearanceOutfit);
       if (hadOutfit !== hasOutfit && currentEquipment.body) {
         attachEquipmentVisuals(hero.root, currentEquipment, materialHook);

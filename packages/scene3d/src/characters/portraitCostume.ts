@@ -8,7 +8,7 @@ import { findNode } from './equipmentVisuals';
 // Measurements are local to KayKit's bones: eyes at y=.36, belt at y=-.4.
 const gold = '#ffcb57',
   silver = '#e1efff';
-function star(s: Sculpt, x: number, y: number, z: number, r: number, color: string, rays = 5) {
+export function star(s: Sculpt, x: number, y: number, z: number, r: number, color: string, rays = 5) {
   const outline: [number, number][] = [];
   for (let i = 0; i < rays * 2; i++) {
     const a = (i * Math.PI) / rays,
@@ -18,7 +18,7 @@ function star(s: Sculpt, x: number, y: number, z: number, r: number, color: stri
   s.relief(color, outline, z, 0.036, 0.006);
 }
 
-function helm(s: Sculpt, heavy: boolean) {
+export function helm(s: Sculpt, heavy: boolean, band = '#302938') {
   // Open mail curtain: a scalloped edge below the temples and a clear face aperture.
   for (let i = 0; i < 4; i++) {
     const y = 0.07 + i * 0.145,
@@ -38,7 +38,7 @@ function helm(s: Sculpt, heavy: boolean) {
   const steel = heavy ? '#353540' : '#8494a9',
     edge = heavy ? '#b57b51' : silver;
   s.add(steel, new THREE.SphereGeometry(0.555, 20, 9, 0, TAU, 0, Math.PI / 2).scale(1, 0.77, 1), 0, 0.57, -0.02);
-  s.drum('#302938', 0, 0.62, -0.02, 0.562, 0.554, 0.1, 20);
+  s.drum(band, 0, 0.62, -0.02, 0.562, 0.554, 0.1, 20);
   for (let i = 0; i < 14; i++) {
     const a = (i * TAU) / 14;
     s.gem(edge, 0.561 * Math.sin(a), 0.626, 0.561 * Math.cos(a) - 0.02, 0.032, 0.032, 0.032);
@@ -76,7 +76,7 @@ function helm(s: Sculpt, heavy: boolean) {
   }
 }
 
-function beard(s: Sculpt, color: string, length: number) {
+export function beard(s: Sculpt, color: string, length: number) {
   for (let i = -5; i <= 5; i++) {
     const u = i / 5,
       z = 0.43 - 0.26 * u * u;
@@ -90,6 +90,20 @@ function beard(s: Sculpt, color: string, length: number) {
     );
   }
   for (const k of [-1, 1]) s.rod(color, [0, 0.155, 0.48], [k * 0.27, 0.093, 0.432], 0.06, 0.016);
+}
+
+export function spectacles(h: Sculpt, color = '#765233') {
+  for (const k of [-1, 1]) {
+    h.add(color, new THREE.TorusGeometry(0.148, 0.017, 6, 28), k * 0.166, 0.376, 0.479);
+    h.rod(color, [k * 0.312, 0.386, 0.48], [k * 0.454, 0.41, 0], 0.014);
+  }
+  h.box(gold, 0, 0.38, 0.487, 0.103, 0.027, 0.03);
+}
+
+export function eyePatch(h: Sculpt) {
+  h.add('#191522', new THREE.TorusGeometry(0.497, 0.027, 6, 32).rotateX(Math.PI / 2).rotateZ(0.31), 0, 0.428, 0);
+  h.rod('#201b24', [-0.194, 0.362, 0.391], [-0.208, 0.362, 0.502], 0.138, 0.112, 9);
+  h.gem(gold, -0.228, 0.41, 0.517, 0.023, 0.026, 0.018);
 }
 
 function brigandine(s: Sculpt, a: CharacterAppearance3D) {
@@ -342,9 +356,7 @@ export function dressPortrait(
         c.add(gold, new THREE.TorusGeometry(0.157, 0.026, 5, 18), 0, -0.084, 0.421);
         star(c, 0, -0.084, 0.45, 0.121, '#97eeff', 4);
       } else if (key === 'pim-okar') {
-        for (const k of [-1, 1])
-          h.add('#765233', new THREE.TorusGeometry(0.148, 0.021, 6, 20), k * 0.166, 0.376, 0.479);
-        h.box(gold, 0, 0.38, 0.487, 0.103, 0.027, 0.03);
+        spectacles(h);
         mount(head, h, 'reading-glasses');
       } else if (key === 'siren-infinite') {
         for (const k of [-1, 1])
@@ -500,9 +512,7 @@ export function dressPortrait(
       return;
     case 'horven-dol':
       beard(h, a.hairColor, 0.22);
-      h.add('#191522', new THREE.TorusGeometry(0.497, 0.027, 6, 20).rotateX(Math.PI / 2).rotateZ(0.31), 0, 0.428, 0);
-      h.rod('#201b24', [-0.194, 0.362, 0.391], [-0.208, 0.362, 0.502], 0.138, 0.112, 9);
-      h.gem(gold, -0.228, 0.41, 0.517, 0.023, 0.026, 0.018);
+      eyePatch(h);
       mount(head, h, 'eyepatch');
       break;
     case 'corvin-gast':
