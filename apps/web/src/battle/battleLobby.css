@@ -18,7 +18,7 @@
   background:
     radial-gradient(ellipse at 60% 0%, #ac5b1736, transparent 58%),
     linear-gradient(#130b06ce, #100b09f7),
-    url("/assets/art/panels/panel-prologue-01.webp") center / cover fixed;
+    var(--lp-bg-panel, none) center / cover fixed;
 }
 .bl--twilight {
   --sky: #44202a;
@@ -319,7 +319,7 @@
 .bl-picker {
   margin-top: 14px;
 }
-.bl-picker__tabs button {
+.bl .bl-picker__tabs button {
   flex: auto;
 }
 .bl-presets__row,
@@ -357,8 +357,8 @@
 }
 /* ——— Онлайн-лобби: браузер комнат, баннер комнаты, футер действий ——— */
 .bl-directory {
-  margin: 0 auto;
-  width: min(92%, 1450px);
+  margin: clamp(16px, 8vh, 100px) auto;
+  width: min(92%, 480px);
   padding: clamp(16px, 3vh, 36px) 0;
   display: flex;
   flex-direction: column;
@@ -367,27 +367,11 @@
 .bl-directory .bl-top__head {
   margin-bottom: 0;
 }
-.bl-endpoint {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 8px;
-  border: 1px solid var(--line);
-  background: #140d09;
-  color: var(--dim);
-}
-.bl .bl-endpoint input {
-  border: 0;
-  background: transparent;
-  padding: 7px 2px;
-  min-width: 190px;
-  cursor: text;
-  color: var(--ivory);
-  font:
-    13px / 1.2 ui-monospace,
-    "SF Mono",
-    Menlo,
-    monospace;
+.bl .bl-invite {
+  color: var(--gold);
+  border-color: var(--gold);
+  background: linear-gradient(160deg, #82252c, #4a1018);
+  font-weight: 600;
 }
 .bl-light {
   --dot: #e7a54a;
@@ -417,35 +401,6 @@
 .bl-light--offline,
 .bl-light--disconnected {
   --dot: #ff7a70;
-}
-.bl-note {
-  margin: 0;
-  padding: 10px 14px;
-  border: 1px solid #9c6c39;
-  border-left: 3px solid var(--gold);
-  background: #1d130ce8;
-  color: var(--dim);
-  font-size: 13px;
-}
-.bl-note code {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 2px 7px;
-  border: 1px solid #8a643d;
-  border-radius: 3px;
-  background: #100b08;
-  color: var(--gold);
-  font:
-    600 12.5px / 1.3 ui-monospace,
-    "SF Mono",
-    Menlo,
-    monospace;
-}
-.bl .bl-doors {
-  display: grid;
-  grid-template-columns: minmax(340px, 420px) minmax(0, 1fr);
-  gap: 20px;
-  align-items: start;
 }
 .bl-identity {
   display: flex;
@@ -481,11 +436,6 @@
   letter-spacing: normal;
   cursor: text;
 }
-.bl .bl-identity .bl-seg {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
 .bl .bl-identity input::placeholder {
   color: #8f7b60;
 }
@@ -497,60 +447,17 @@
   padding-top: 14px;
   border-top: 1px solid #f9cd842e;
 }
-.bl .bl-join input.bl-code {
-  width: 100%;
-  min-height: 42px;
-  text-align: center;
-  font:
-    700 16px / 1 ui-monospace,
-    "SF Mono",
-    Menlo,
-    monospace;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-}
 .bl .bl-join button {
   min-height: 42px;
   padding: 8px 16px;
   white-space: nowrap;
 }
 .bl-code {
+  user-select: all;
+  white-space: nowrap;
   font-family: ui-monospace, "SF Mono", Menlo, monospace;
   letter-spacing: 0.14em;
   color: var(--gold);
-}
-.bl-open {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  min-height: 220px;
-}
-.bl-open h2 small {
-  font:
-    600 13px / 1 "Golos Text",
-    system-ui,
-    sans-serif;
-  padding: 3px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #140d09;
-  color: var(--dim);
-}
-.bl .bl-room-row {
-  width: 100%;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 14px;
-  text-align: left;
-  background: #120c08b8;
-}
-.bl-room-row > span:nth-child(2) {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
 }
 .bl-room {
   margin-bottom: 18px;
@@ -646,11 +553,6 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
-.bl .bl-room-actions > button.bl-start {
-  min-width: 0;
-  padding: 10px 22px;
-  font-size: 22px;
-}
 .bl-launch {
   position: sticky;
   bottom: 0;
@@ -685,9 +587,10 @@
   font: 700 24px var(--display);
   padding: 10px 26px;
 }
-.bl .bl-identity .bl-seg button {
-  width: 100%;
-  min-height: 40px;
+.bl .bl-room-actions > button.bl-start {
+  min-width: 0;
+  padding: 10px 22px;
+  font-size: 22px;
 }
 .bl .bl-identity button.bl-start {
   width: 100%;
@@ -713,11 +616,6 @@
   }
   .bl-vs {
     margin: auto;
-  }
-}
-@media (max-width: 860px) {
-  .bl .bl-doors {
-    grid-template-columns: 1fr;
   }
 }
 @media (max-width: 560px) {

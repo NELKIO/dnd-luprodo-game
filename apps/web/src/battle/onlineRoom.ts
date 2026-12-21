@@ -1,93 +1,106 @@
 import {
+  applySessionCommand,
   type BattleConfig,
-  type BrowserSocket,
-  createMultiplayerTransport,
-  type MultiplayerMessage,
-  type MultiplayerTransport,
+  type CombatantSlot,
+  chooseAiCommand,
+  chooseAiReaction,
   type RoomLobbyState,
-  type RoomMember,
+  stateHash,
   type TeamSide,
   type Transport,
-  wrapWebSocket,
+  validCommand,
 } from '@luprodo/game';
+import { type Command, type CommandResult, type GameState, sharedTurnGroup } from '@luprodo/rules';
+import {
+  createHostAuthority,
+  type HostAuthority,
+  type Hosted,
+  HostlessError,
+  listSeats,
+  newRoomCode,
+  pruneSeats,
+  realClock,
+  type SessionOptions,
+} from 'hostless';
 import { createGameSession, type HubGame } from '../session';
+import type { RoomInvite } from '../url';
+import { activeOwner, type OnlineRoomAction, type OnlineRoomDoc, playerFor, roomEngine } from './hostlessEngine';
 
-export const DEFAULT_ENDPOINT = 'ws://127.0.0.1:8787';
-export const ROOM_CODE = /^[A-Z0-9]{6}$/;
+export { assignControllers, canStart } from './hostlessEngine';
 
-export function serverUrl(endpoint: string, path: 'ws' | 'health' | 'rooms') {
-  const url = new URL(endpoint);
-  if (!['ws:', 'wss:'].includes(url.protocol) || url.username || url.password) throw new Error('invalidEndpoint');
-  if (path !== 'ws') url.protocol = url.protocol === 'wss:' ? 'https:' : 'http:';
-  return new URL(`/${path}`, url);
-}
-
-export interface RoomOptions {
-  endpoint: string;
-  name: string;
-  team: TeamSide;
-  code: string;
-}
-
+const APP = { id: 'luprodo-dnd', protocol: 1 };
+type Authority = Hosted<HostAuthority<OnlineRoomDoc, OnlineRoomAction>>;
+type Network = Pick<SessionOptions, 'clock' | 'paths' | 'storage' | 'locks' | 'leaveOnPageHide' | 'kdfIterations'>;
 export interface OnlineMatch {
   game: HubGame;
   config: BattleConfig;
   room: OnlineRoom;
+  matchId: number;
 }
-
-type Connection = 'idle' | 'connecting' | 'online' | 'reconnecting' | 'disconnected';
 interface RoomView {
-  connection: Connection;
+  connection: 'idle' | 'connecting' | 'online' | 'reconnecting' | 'disconnected';
+  route: 'direct' | 'tabs' | 'relay' | 'waitingPeer' | 'absent';
+  offline: string[];
   lobby?: RoomLobbyState;
   match?: OnlineMatch;
   error: string | null;
   turn: 'mine' | 'other' | 'ai' | 'ended';
   resets: number;
+  countdown?: number;
+  canSkip?: boolean;
 }
-
 function initialView(): RoomView {
-  return { connection: 'idle', error: null, turn: 'other', resets: 0 };
+  return { connection: 'idle', route: 'waitingPeer', offline: [], error: null, turn: 'other', resets: 0 };
+}
+function fallback(state: GameState): Command | undefined {
+  if (state.pendingReaction) return { t: 'reaction', promptId: state.pendingReaction.id, accept: false };
+  if (state.combat) return { t: 'endTurn', actor: state.combat.turn.actorId };
 }
 
-/** Local P1/P2 are not network identities. Keep explicit assignments and fill new slots by side. */
-export function assignControllers(config: BattleConfig, members: RoomMember[]): BattleConfig {
-  function side(team: TeamSide) {
-    const players = members.filter((m) => (config.mode === 'coop' ? team === 'alpha' : m.team === team));
-    return config[team].map((slot, i) => {
-      if (config.mode === 'coop' && team === 'beta') return { ...slot, controller: 'ai' };
-      if (slot.controller !== 'p1' && slot.controller !== 'p2') return slot;
-      return { ...slot, controller: players[i % players.length]?.playerId ?? 'ai' };
-    });
+/** A tab may be the guest of another tab on this browser. Web Locks protect each saved identity. */
+function guestTab(code: string, save?: boolean | null) {
+  try {
+    const key = `${APP.id}:${code}`;
+    if (save === null) sessionStorage.removeItem(key);
+    else if (save !== undefined) sessionStorage.setItem(key, save ? 'guest' : 'host');
+    return sessionStorage.getItem(key) === 'guest';
+  } catch {
+    return false;
   }
-  return { ...config, alpha: side('alpha'), beta: side('beta') };
 }
 
-export function canStart(lobby: RoomLobbyState) {
-  const slots = [...lobby.config.alpha, ...lobby.config.beta];
-  return (
-    lobby.status === 'lobby' &&
-    lobby.members.every((m) => m.ready) &&
-    slots.every((s) => s.controller === 'ai' || lobby.members.some((m) => m.playerId === s.controller))
-  );
-}
-
-/** The room owns the socket across the lazy lobby → GameHost transition. Only the relay runs AI. */
+/** Room lifetime is independent of the current GameSession and its renderer. */
 export class OnlineRoom {
   private view = initialView();
   private listeners = new Set<() => void>();
-  private socket?: BrowserSocket;
-  private transport: MultiplayerTransport | undefined;
-  private game: HubGame | undefined;
-  private unsubSession: (() => void) | undefined;
-  private timer: ReturnType<typeof setTimeout> | undefined;
-  private detach = () => {};
-  private retries = 0;
-  private options!: RoomOptions;
-  private commit?: Parameters<MultiplayerTransport['onRemoteEvents']>[0];
-  readonly playerId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(16)).join('');
+  private authority?: Authority;
+  private epoch = 0;
+  private offs: (() => void)[] = [];
+  private commit?: Parameters<NonNullable<Transport['onRemoteEvents']>>[0];
+  private pending: { id: string; hash: string }[] = [];
+  private guard?: { key: string; since: number; retries?: number; gaveUp?: boolean };
+  private ai?: { key: string; count: number; due: number };
+  private pruned = false;
+  private readonly clock;
+  private rendered?: number;
+  private readonly network: Network;
+  private readonly waitForRenderer: boolean;
+  constructor({ waitForRenderer = false, ...network }: Network & { waitForRenderer?: boolean } = {}) {
+    this.network = network;
+    this.waitForRenderer = waitForRenderer;
+    this.clock = network.clock ?? realClock;
+  }
 
-  constructor(private dial = (url: string) => wrapWebSocket(new WebSocket(url))) {}
-
+  get playerId() {
+    return playerFor(this.authority?.seatNumber ?? -1);
+  }
+  get isHost() {
+    return !!this.authority?.isHost;
+  }
+  get invite(): RoomInvite | undefined {
+    const a = this.authority;
+    return a?.host ? { room: a.room.code, host: a.host.slice(0, 16) } : undefined;
+  }
   get = () => this.view;
   subscribe = (fn: () => void) => {
     this.listeners.add(fn);
@@ -95,199 +108,345 @@ export class OnlineRoom {
       this.listeners.delete(fn);
     };
   };
-
   private publish(change: Partial<RoomView>) {
     this.view = { ...this.view, ...change };
     for (const fn of this.listeners) fn();
   }
 
-  connect(options: RoomOptions) {
-    this.leave();
-    this.options = options;
-    this.retries = 0;
-    this.open();
+  async connect(name: string, invite?: RoomInvite) {
+    const closing = this.leave();
+    const epoch = this.epoch;
+    this.publish({ connection: 'connecting' });
+    try {
+      const code = invite?.room ?? newRoomCode();
+      await closing;
+      if (epoch !== this.epoch) return;
+      if (!this.pruned) {
+        this.pruned = true;
+        await pruneSeats(
+          APP.id,
+          { idleMs: 7 * 24 * 60 * 60 * 1000 },
+          { storage: this.network.storage, locks: this.network.locks, now: () => this.clock.now() },
+        ).catch(() => {});
+        if (epoch !== this.epoch) return;
+      }
+      const seats = listSeats(APP.id, this.network.storage).filter((s) => s.room === code);
+      const saved = seats.find((s) => s.role === 'authority:host' && s.hasJournal);
+      const asGuest = !this.network.storage && guestTab(code) && seats.some((s) => s.role === 'authority:guest');
+      const recoverHost = saved && !asGuest && (!invite?.host || saved.peerId.startsWith(invite.host));
+      const open = (role: 'host' | 'guest') =>
+        createHostAuthority({
+          ...this.network,
+          app: APP,
+          code,
+          role,
+          host: invite?.host,
+          engine: roomEngine(code),
+          meta: { name: name.trim().slice(0, 32) },
+          maxSeats: 8,
+          presenceMs: 3000,
+        });
+      let a: Authority;
+      try {
+        a = await open(!invite || recoverHost ? 'host' : 'guest');
+      } catch (e) {
+        if (!recoverHost || !(e instanceof HostlessError) || e.code !== 'seat-busy') throw e;
+        a = await open('guest');
+      }
+      if (epoch !== this.epoch) return a.close();
+      this.authority = a;
+      if (!this.network.storage) guestTab(code, !a.isHost);
+      this.listen(a);
+    } catch {
+      if (epoch === this.epoch) this.fail('connectionFailed');
+    }
   }
 
-  private open() {
-    const { endpoint, name, team, code } = this.options;
-    const lobby = this.view.lobby;
-    this.publish({ connection: lobby ? 'reconnecting' : 'connecting', error: null });
-    try {
-      const url = serverUrl(endpoint, 'ws');
-      url.search = new URLSearchParams({
-        room: lobby?.roomId ?? code,
-        player: this.playerId,
-        name,
-        team: lobby?.members.find((m) => m.playerId === this.playerId)?.team ?? team,
-      }).toString();
-      const socket = this.dial(url.href);
-      this.socket = socket;
-      const offClose = socket.onClose(() => this.lost());
-      const offMessage = socket.onMessage((data) => {
-        try {
-          this.receive(JSON.parse(data));
-        } catch {
-          this.fail('invalidRoom');
-        }
-      });
-      this.detach = () => {
-        offClose();
-        offMessage();
-      };
-      this.timer = setTimeout(() => this.lost(), 8000);
-    } catch {
+  private listen(a: Authority) {
+    const { room } = a;
+    const timeout = this.clock.setTimeout(() => {
+      if (!this.view.lobby) this.fail('roomNotFound');
+    }, 30000);
+    const timer = this.clock.setInterval(() => this.tick(), 250);
+    this.offs = [
+      () => this.clock.clearInterval(timer),
+      () => this.clock.clearTimeout(timeout),
+      a.on('state', (doc, info) => {
+        const batch = ['command', 'aiStep', 'skip'].includes(info.action?.t ?? '');
+        this.receive(doc, info.kind === 'snapshot', batch);
+        if (info.kind === 'join') this.presence();
+      }),
+      a.on('rejected', ({ id }) => {
+        if (this.pending.some((p) => p.id === id) && a.state) this.receive(a.state, true, false);
+        this.publish({ error: 'invalidConfig' });
+      }),
+      a.on('host', ({ online }) => {
+        if (this.view.lobby) this.publish({ connection: online ? 'online' : 'reconnecting' });
+        this.presence();
+      }),
+      a.on('desync', () => this.publish({ connection: 'reconnecting' })),
+      a.on('full', () => this.fail('full')),
+      room.on('incompatible', () => {
+        if (!a.isHost && !this.view.lobby) this.fail('invalidRoom');
+      }),
+      ...(['peer-join', 'peer-back', 'peer-away', 'peer-restart', 'peer-leave', 'route'] as const).map((event) =>
+        room.on(event, () => this.presence()),
+      ),
+    ];
+    if (a.state && a.seatNumber !== null) this.receive(a.state, true, false);
+    this.presence();
+  }
+
+  private presence() {
+    const a = this.authority;
+    if (!a) return;
+    const peers = a.room.getPeers().filter((p) => p.state === 'connected');
+    const peer = a.isHost ? peers.find((p) => a.seats[p.id] !== undefined) : peers.find((p) => p.id === a.host);
+    if (a.isHost && a.state) {
+      const offline = Object.entries(a.seats)
+        .filter(([id, seat]) => seat !== 0 && !peers.some((p) => p.id === id))
+        .map(([, seat]) => playerFor(seat))
+        .sort();
+      if (offline.join() !== a.state.offline.join()) a.act({ t: 'presence', offline });
+    }
+    const route = peer
+      ? peer.paths.includes('broadcast')
+        ? 'tabs'
+        : peer.route === 'relay'
+          ? 'relay'
+          : 'direct'
+      : this.view.offline.length
+        ? 'absent'
+        : 'waitingPeer';
+    this.publish({ route, ...(!a.isHost && !peer && this.view.lobby ? { connection: 'reconnecting' as const } : {}) });
+  }
+
+  private receive(doc: OnlineRoomDoc, snapshot: boolean, batch: boolean) {
+    const { lobby, match, offline } = doc;
+    if (!this.isHost && !lobby.members.some((m) => m.playerId === this.playerId)) {
       this.fail('connectionFailed');
-    }
-  }
-
-  private receive(message: MultiplayerMessage) {
-    if (message.t === 'commandRejected' && !this.view.match) {
-      const code = message.reasons[0]?.code;
-      if (!this.view.lobby) this.fail(code === 'roomNotFound' ? code : 'connectionFailed');
-      else this.publish({ error: code === 'invalidConfig' ? code : 'notReady' });
-    }
-    if (message.t !== 'lobby') return;
-    const { lobby } = message;
-    const previous = this.view.lobby;
-    if (!lobby.members.some((m) => m.playerId === this.playerId)) return;
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    if (lobby.status !== 'lobby') {
-      this.publish({ lobby });
-      if (!this.transport) this.attachMatch(lobby);
       return;
     }
-    this.retries = 0;
-    this.publish({ lobby, connection: 'online', error: null });
-    if (lobby.hostId !== this.playerId) return;
-    const { config } = lobby;
-    // The server starts with the host on Alpha and an AI scout on Beta.
-    if (!previous && this.options.team === 'beta' && config.mode === 'pvp') {
-      this.updateConfig({
-        ...config,
-        alpha: config.alpha.map((s) => ({ ...s, controller: 'ai' })),
-        beta: config.beta.map((s) => ({ ...s, controller: this.playerId })),
-      });
-      return;
+    let current = this.view.match;
+    let resets = this.view.resets;
+    if (current && (!match || current.matchId !== doc.matchId)) {
+      current.game.session.dispose?.();
+      current = undefined;
+      this.ai = this.guard = undefined;
+      this.pending = [];
     }
-    // connect() first announces a placeholder; join then publishes the display name and preference.
-    const guest = lobby.members.find(
-      (m) =>
-        m.playerId !== this.playerId &&
-        m.name !== m.playerId &&
-        !previous?.members.some((p) => p.playerId === m.playerId && p.name !== p.playerId),
-    );
-    if (!guest || [...config.alpha, ...config.beta].some((s) => s.controller === guest.playerId)) return;
-    const sides: TeamSide[] =
-      config.mode === 'coop' ? ['alpha'] : [guest.team, guest.team === 'alpha' ? 'beta' : 'alpha'];
-    for (const side of sides) {
-      const free = config[side].find((s) => s.controller === 'ai');
-      if (!free) continue;
-      this.updateConfig({
-        ...config,
-        [side]: config[side].map((s) => (s === free ? { ...s, controller: guest.playerId } : s)),
-      });
-      break;
-    }
-  }
-
-  private attachMatch(lobby: RoomLobbyState) {
-    const socket = this.socket;
-    if (!socket) return;
-    const playerId = this.playerId;
-    const config = { ...lobby.config, localPlayerId: playerId };
-    // A stable adapter lets a reconnect replace the wire, not the session or its renderer.
-    const adapter: Transport = {
-      playerId,
-      submit: (cmd) => this.transport?.submit(cmd) ?? { ok: false, reasons: [{ code: 'disconnected' }] },
-      onRemoteEvents: (fn) => {
-        this.commit = fn;
-        return () => {
-          this.commit = undefined;
+    if (match) {
+      if (!current) {
+        const playerId = this.playerId;
+        const config = { ...lobby.config, localPlayerId: playerId };
+        const transport: Transport = {
+          playerId,
+          submit: (cmd) => this.submit(cmd),
+          onRemoteEvents: (fn) => {
+            this.commit = fn;
+            return () => {
+              if (this.commit === fn) this.commit = undefined;
+            };
+          },
         };
-      },
-      dispose: () => this.disconnect(),
-    };
-    const game = this.game ?? createGameSession({ cp: 'combat', battleConfig: config, transport: adapter });
-    if (!this.game) {
-      this.game = game;
-      this.unsubSession = game.session.subscribe((state) => {
-        const actor = state.pendingReaction?.who ?? state.combat?.turn.actorId;
-        const owner = actor && state.entities[actor]?.controller;
-        const turn = state.mode !== 'combat' ? 'ended' : owner === playerId ? 'mine' : owner === 'ai' ? 'ai' : 'other';
-        if (turn !== this.view.turn) this.publish({ turn });
-      });
+        const game = createGameSession({ cp: 'combat', battleConfig: config, transport });
+        current = { room: this, config, game, matchId: doc.matchId };
+        snapshot = true;
+      }
+      // A guest may submit multiple commands in one click. Matched optimistic batches already played.
+      if (!snapshot && batch) {
+        const predicted = this.pending.shift();
+        if (predicted) snapshot = predicted.hash !== stateHash(match.state);
+        else this.commit?.(match.lastBatch, match.state, false);
+      }
+      if (snapshot) {
+        this.pending = [];
+        // GameSession appends to its history array; never give it the journal's array.
+        this.commit?.([...match.lastBatch], match.state, true);
+        resets++;
+      }
     }
-    const { content, map, getState } = game.session;
-    const transport = createMultiplayerTransport(socket, { playerId, content, map, getState });
-    this.transport = transport;
-    transport.onDesync(() => this.publish({ connection: 'reconnecting' }));
-    // onRemoteEvents requests a snapshot and validates its hash before calling us.
-    transport.onRemoteEvents((events, state, reset) => {
-      this.commit?.(events, state, reset);
-      if (!reset) return;
-      clearTimeout(this.timer);
-      this.timer = undefined;
-      this.retries = 0;
-      this.publish({
-        match: this.view.match ?? { game, config, room: this },
-        connection: 'online',
-        error: null,
-        resets: this.view.resets + 1,
-      });
+    const owner = match && activeOwner(match.state);
+    if (!owner || !offline.includes(owner)) this.guard = undefined;
+    const turn =
+      lobby.status === 'ended' ? 'ended' : owner === this.playerId ? 'mine' : owner === 'ai' ? 'ai' : 'other';
+    this.publish({
+      lobby,
+      offline,
+      match: current,
+      turn,
+      resets,
+      connection: 'online',
+      error: null,
+      ...(batch || !match || !offline.includes(owner ?? '') ? { countdown: undefined, canSkip: false } : {}),
     });
+    if (snapshot || (this.view.route === 'absent' && !offline.length)) this.presence();
   }
 
-  private send(message: MultiplayerMessage) {
-    if (this.view.connection !== 'online' || this.view.lobby?.status !== 'lobby') return;
+  private submit(cmd: Command): CommandResult {
+    const a = this.authority;
+    const doc = a?.state;
+    const session = this.view.match?.game.session;
+    if (!a || !doc?.match || !session || this.view.connection !== 'online')
+      return { ok: false, reasons: [{ code: 'disconnected' }] };
+    if (!validCommand(cmd, session.content)) return { ok: false, reasons: [{ code: 'invalidCommand' }] };
+    // GameSession requires a synchronous result. Host acts echo synchronously; guests reconcile by step + hash.
+    const result = applySessionCommand(session.getState(), cmd, session.content, session.map);
+    if (!result.ok) return result;
+    const id = a.act({ t: 'command', cmd, matchId: doc.matchId, step: doc.match.step + this.pending.length });
+    if (id === null) return { ok: false, reasons: [{ code: 'invalidCommand' }] };
+    if (typeof id === 'string') this.pending.push({ id, hash: stateHash(result.state) });
+    return result;
+  }
+
+  rendererReady(matchId: number) {
+    this.rendered = matchId;
+  }
+
+  /** Only the host consults the wall clock or AI planner. Peers replay the chosen command. */
+  private tick() {
+    const a = this.authority;
+    const doc = a?.state;
+    const session = this.view.match?.game.session;
+    if (!a?.isHost || !doc?.match || !session || doc.lobby.status !== 'playing') return;
+    const { state, step } = doc.match;
+    const owner = activeOwner(state);
+    const now = this.clock.now();
+    const actor = state.pendingReaction?.who ?? state.combat?.turn.actorId;
+    const key = `${doc.matchId}:${state.combat?.round}:${state.combat?.index}:${actor}:${state.pendingReaction?.id}`;
+    const pass = fallback(state);
+    if (!pass || !actor) return;
+    const group = state.pendingReaction ? undefined : sharedTurnGroup(state);
+    const guardKey = state.pendingReaction
+      ? key
+      : `${doc.matchId}:${state.combat?.round}:${owner}:${group?.join(',') || actor}`;
+    if (owner && doc.offline.includes(owner)) {
+      if (this.guard?.key !== guardKey) this.guard = { key: guardKey, since: now, retries: 0 };
+      const guard = this.guard;
+      const elapsed = now - guard.since;
+      if (state.pendingReaction) {
+        if (!guard.gaveUp) {
+          const countdown = Math.ceil((10000 - elapsed) / 1000);
+          if (countdown <= 0) {
+            if (a.act({ t: 'skip', cmd: pass, step, matchId: doc.matchId }) === null) {
+              if (this.guard === guard) {
+                guard.retries = (guard.retries ?? 0) + 1;
+                if (guard.retries >= 3) {
+                  guard.gaveUp = true;
+                  if (this.view.countdown !== undefined) this.publish({ countdown: undefined });
+                }
+              }
+            } else if (this.guard === guard) {
+              guard.retries = 0;
+            }
+          } else if (countdown !== this.view.countdown) this.publish({ countdown });
+        }
+      } else if (elapsed >= 15000 && !this.view.canSkip) this.publish({ canSkip: true });
+    } else this.guard = undefined;
+    if (owner !== 'ai' || (this.waitForRenderer && this.rendered !== doc.matchId)) return;
+    if (this.ai?.key !== key) this.ai = { key, count: 0, due: now + 750 };
+    if (now < this.ai.due || !session.presentation.isIdle()) return;
+    this.ai.due = now + 750;
+    let cmd: Command | null = null;
     try {
-      this.socket?.send(JSON.stringify(message));
+      if (this.ai.count++ < 12)
+        cmd = state.pendingReaction
+          ? chooseAiReaction(state, session.content, session.map)
+          : chooseAiCommand(state, actor, session.content, session.map);
     } catch {
-      this.lost();
+      /* End an unplannable turn rather than stalling. */
+    }
+    const act = (cmd: Command) => a.act({ t: 'aiStep', cmd, step, matchId: doc.matchId });
+    if (!cmd || act(cmd) === null) act(pass);
+  }
+
+  skipTurn() {
+    const a = this.authority;
+    const initial = a?.state;
+    if (!a?.isHost || !this.view.canSkip || !initial?.match || initial.match.state.pendingReaction) return;
+    const owner = activeOwner(initial.match.state);
+    const initialRound = initial.match.state.combat?.round;
+    if (!owner || !initial.offline.includes(owner) || initialRound === undefined) return;
+    const group = sharedTurnGroup(initial.match.state);
+    const max = Math.max(1, group.length);
+    for (let i = 0; i < max; i++) {
+      const doc = a.state;
+      if (!doc?.match || doc.lobby.status !== 'playing' || doc.match.state.pendingReaction) break;
+      const state = doc.match.state;
+      if (state.combat?.round !== initialRound || activeOwner(state) !== owner || !doc.offline.includes(owner)) break;
+      if (i > 0 && !group.includes(state.combat?.turn.actorId ?? '')) break;
+      const prevActor = state.combat?.turn.actorId;
+      const cmd = fallback(state);
+      if (cmd?.t !== 'endTurn') break;
+      if (a.act({ t: 'skip', cmd, step: doc.match.step, matchId: doc.matchId }) === null) {
+        this.publish({ error: 'invalidConfig' });
+        break;
+      }
+      const after = a.state?.match?.state;
+      if (!after?.combat || after.combat.turn.actorId === prevActor) break;
     }
   }
-
+  private send(action: OnlineRoomAction) {
+    if (this.view.connection !== 'online') return;
+    if (this.authority?.act(action) === null) this.publish({ error: 'invalidConfig' });
+  }
   updateConfig(config: BattleConfig) {
-    if (this.view.lobby?.hostId === this.playerId) this.send({ t: 'updateConfig', config });
+    if (this.isHost) this.send({ t: 'updateConfig', config });
   }
   setReady(ready: boolean) {
     this.send({ t: 'setReady', ready });
   }
+  setTeam(team: TeamSide) {
+    this.send({ t: 'setTeam', team });
+  }
+  submitSlot(team: TeamSide, slot: CombatantSlot) {
+    this.send({ t: 'submitSlot', team, slot });
+  }
+  removeOwnSlot(slotId: string) {
+    this.send({ t: 'removeOwnSlot', slotId });
+  }
   startMatch() {
-    const lobby = this.view.lobby;
-    if (lobby?.hostId === this.playerId && canStart(lobby)) this.send({ t: 'startMatch' });
+    if (this.isHost) this.send({ t: 'startMatch' });
   }
-
-  private disconnect() {
-    clearTimeout(this.timer);
-    this.timer = undefined;
-    this.detach();
-    this.detach = () => {};
-    if (this.transport) this.transport.dispose();
-    else this.socket?.close();
-    this.transport = undefined;
-    this.socket = undefined;
+  rematch() {
+    if (this.isHost) this.send({ t: 'rematch', seed: newRoomCode() });
   }
-
+  returnToLobby() {
+    if (this.isHost) this.send({ t: 'lobby' });
+  }
+  removeOffline(id: string) {
+    const a = this.authority;
+    if (!a?.isHost || a.state?.lobby.status !== 'lobby' || !a.state.offline.includes(id)) return;
+    const peer = Object.keys(a.seats).find((p) => playerFor(a.seats[p] ?? -1) === id);
+    if (peer) a.release(peer);
+  }
   private fail(error: string) {
-    this.disconnect();
+    void this.leave();
     this.publish({ connection: 'disconnected', error });
   }
-
-  private lost() {
-    this.disconnect();
-    if (!this.view.lobby || this.retries >= 3) return this.fail('connectionFailed');
-    this.publish({ connection: 'reconnecting' });
-    this.timer = setTimeout(() => this.open(), 750 * 2 ** this.retries++);
-  }
-
-  leave() {
-    this.disconnect();
-    this.unsubSession?.();
-    this.unsubSession = undefined;
-    this.game?.session.dispose?.();
-    this.game = undefined;
+  async leave(forget = false) {
+    this.epoch++;
+    for (const off of this.offs.splice(0)) off();
+    const a = this.authority;
+    this.authority = undefined;
+    this.rendered = undefined;
+    this.view.match?.game.session.dispose?.();
+    this.ai = this.guard = undefined;
+    this.pending = [];
     this.view = initialView();
     this.publish({});
+    if (forget && a) {
+      if (!this.network.storage) guestTab(a.room.code, null);
+      if (a.seat) {
+        try {
+          a.destroy();
+          await a.room.leave();
+        } finally {
+          await a.seat.remove();
+        }
+        return;
+      }
+    }
+    await a?.close();
   }
 }

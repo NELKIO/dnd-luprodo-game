@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { defaultPresetForScenario, normalizeSkinId, parseRoute, routeSearch } from './url';
+import { defaultPresetForScenario, inviteUrl, normalizeSkinId, parseInvite, parseRoute, routeSearch } from './url';
 
 describe('url', () => {
   it('routes gallery, menu, credits, creator, battle lobby and game', () => {
@@ -69,6 +69,18 @@ describe('url', () => {
     });
   });
 
+  it('opens invites without a page, normalizes codes and preserves the Pages path', () => {
+    const invite = { room: 'ABCD1234', host: 'abcdef1234567890' };
+    expect(parseRoute('?room=abcd-1234&host=ABCDEF1234567890')).toEqual({ page: 'battle', lang: 'ru', ...invite });
+    const link = inviteUrl(invite, new URL('https://user.github.io/luprodo_dnd/?credits=1#old'));
+    expect(link).toBe('https://user.github.io/luprodo_dnd/?page=battle&room=ABCD1234&host=abcdef1234567890');
+    expect(parseInvite(link)).toEqual(invite);
+    expect(parseInvite(' abcd 1234 ')).toEqual({ room: 'ABCD1234' });
+    expect(parseRoute('?room=abcde-fghjk&host=bad')).toEqual({ page: 'battle', lang: 'ru', room: 'ABCDEFGHJK' });
+    expect(parseRoute('?room=bad')).toEqual(parseRoute(''));
+    expect(parseInvite('https://example.com/not-a-room')).toBeUndefined();
+  });
+
   it('normalizes S4 only', () => {
     for (const id of ['s4', '4', 'S4-PIXEL-3D']) expect(normalizeSkinId(id)).toBe('s4-pixel-3d');
     for (const id of ['s2', '3', 's3', 's5', '', null]) expect(normalizeSkinId(id)).toBeUndefined();
@@ -88,6 +100,8 @@ describe('url', () => {
     '?page=creator&lang=en',
     '?page=battle&lang=ru',
     '?page=battle&lang=en',
+    '?page=battle&room=ABCDE-FGHJK&host=12345678&lang=en',
+    '?room=ABCD-1234',
     '?gallery=1',
   ])('round-trips %s', (s) => {
     const r = parseRoute(s);

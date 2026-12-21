@@ -28,7 +28,7 @@ body,
     radial-gradient(ellipse at 18% 78%, var(--hub-glow-2), transparent 52%),
     var(--hub-vignette),
     var(--hub-wash),
-    var(--hub-base) url("/assets/art/panels/panel-prologue-01.webp") center / cover fixed;
+    var(--hub-base) var(--lp-bg-panel, none) center / cover fixed;
   color: var(--hub-text);
   font:
     14px "Golos Text",

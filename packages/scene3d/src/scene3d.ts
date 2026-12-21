@@ -241,6 +241,10 @@ export interface Scene3DOptions {
   autoStart?: boolean;
   /** Верхний предел FPS кадрового цикла (по умолчанию `60`; `0` — без ограничения). */
   maxFps?: number;
+  /** Вызывается при потере WebGL-контекста (цикл кадров уже остановлен). */
+  onContextLost?: () => void;
+  /** Вызывается при восстановлении WebGL-контекста (перед повторным запуском/кадром). */
+  onContextRestored?: () => void;
 }
 
 export interface Scene3DStats {
@@ -341,12 +345,18 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const usePost = opts.postprocess ?? true;
   const internalHeight = opts.internalHeight && opts.internalHeight > 0 ? opts.internalHeight : 0;
   const pixelated = opts.pixelated ?? internalHeight > 0;
-  const ctx = createThreeContext(rctx.container, {
-    antialias: !usePost && !pixelated,
-    ...(opts.pixelRatio !== undefined && !internalHeight ? { pixelRatio: opts.pixelRatio } : {}),
-    maxPixelRatio: opts.maxPixelRatio ?? (high ? 1.5 : 1),
-    powerPreference: 'default',
-  });
+  let ctx: ReturnType<typeof createThreeContext>;
+  try {
+    ctx = createThreeContext(rctx.container, {
+      antialias: !usePost && !pixelated,
+      ...(opts.pixelRatio !== undefined && !internalHeight ? { pixelRatio: opts.pixelRatio } : {}),
+      maxPixelRatio: opts.maxPixelRatio ?? (high ? 1.5 : 1),
+      powerPreference: 'default',
+    });
+  } catch (err) {
+    const detail = err instanceof Error ? err.message : String(err);
+    throw new Error(`WebGL unavailable: unable to initialize 3D renderer (${detail})`, { cause: err });
+  }
   if (pixelated) ctx.canvas.style.imageRendering = 'pixelated';
   // Целочисленный апскейл: k строк экрана на строку кадра.
   if (internalHeight) ctx.setPixelRatio((_w, h, dpr) => dpr / Math.max(1, Math.round((h * dpr) / internalHeight)));
@@ -482,7 +492,71 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let endedPrimed = false;
   let initStarted = false;
   let disposed = false;
+  let contextLost = false;
+  let contextLostBanner: HTMLDivElement | null = null;
   const shakeOffset = new THREE.Vector3();
+
+  const hideContextLostBanner = () => {
+    contextLostBanner?.remove();
+    contextLostBanner = null;
+  };
+  const showContextLostBanner = () => {
+    if (contextLostBanner || typeof document === 'undefined') return;
+    const isEn = document.documentElement?.lang === 'en';
+    const el = document.createElement('div');
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.setAttribute('data-webgl-context-lost', '1');
+    el.textContent = isEn
+      ? 'WebGL context lost — waiting for graphics recovery…'
+      : 'Контекст WebGL потерян — ожидание восстановления графики…';
+    Object.assign(el.style, {
+      position: 'absolute',
+      left: '50%',
+      bottom: '24px',
+      transform: 'translateX(-50%)',
+      zIndex: '40',
+      maxWidth: 'min(90vw, 480px)',
+      padding: '10px 16px',
+      border: '1px solid #977144',
+      background: 'rgba(20, 16, 13, 0.92)',
+      color: '#f5ebd7',
+      fontFamily: '"Golos Text", system-ui, sans-serif',
+      fontSize: '13px',
+      textAlign: 'center',
+      pointerEvents: 'none',
+      boxShadow: '0 8px 24px rgba(0, 0, 0, 0.65)',
+    });
+    rctx.container.appendChild(el);
+    contextLostBanner = el;
+  };
+  const onContextLost = (e: Event) => {
+    e.preventDefault();
+    if (disposed) return;
+    contextLost = true;
+    loop?.stop();
+    if (opts.onContextLost) opts.onContextLost();
+    else showContextLostBanner();
+  };
+  const onContextRestored = () => {
+    if (disposed || !contextLost) return;
+    contextLost = false;
+    hideContextLostBanner();
+    clearEndedCache();
+    endedPrimed = false;
+    endedSettle = 0;
+    endedAcc = 0;
+    if (shadows) renderer.shadowMap.needsUpdate = true;
+    composer?.setSize(ctx.size.width, ctx.size.height, false);
+    opts.onContextRestored?.();
+    if (loop) {
+      if (opts.autoStart ?? true) loop.start();
+      frame(0);
+    }
+  };
+  const contextCanvas = renderer.domElement ?? ctx.canvas;
+  contextCanvas?.addEventListener?.('webglcontextlost', onContextLost);
+  contextCanvas?.addEventListener?.('webglcontextrestored', onContextRestored);
 
   // ─── Постобработка ───────────────────────────────────────────────────────
 
@@ -616,7 +690,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   }
 
   function frame(dt: number) {
-    if (disposed) return;
+    if (disposed || contextLost) return;
     const state = session.getState();
     // Финальный удар, взрыв, падение последнего врага, частицы и пауза 1.5 с перед EndScreen идут на полных 60 FPS
     // с живыми тенями; только после полного затухания мягко снижаем шаг до 30 FPS и блитим кэш чистым CopyPass.
@@ -1116,7 +1190,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       occlusion.refresh();
       loop = createLoop({ frame }, { maxDelta: 0.1, maxFps: opts.maxFps ?? 60 });
-      if (opts.autoStart ?? true) loop.start();
+      if ((opts.autoStart ?? true) && !contextLost) loop.start();
     },
 
     sync(state) {
@@ -1174,6 +1248,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     dispose() {
       if (disposed) return;
       disposed = true;
+      contextCanvas?.removeEventListener?.('webglcontextlost', onContextLost);
+      contextCanvas?.removeEventListener?.('webglcontextrestored', onContextRestored);
+      hideContextLostBanner();
       teardown();
       ps.dispose();
       projectiles.dispose();

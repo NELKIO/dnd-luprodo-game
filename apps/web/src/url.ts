@@ -39,9 +39,39 @@ export interface CreatorRoute {
   page: 'creator';
   lang: Lang;
 }
-export interface BattleLobbyRoute {
+export interface RoomInvite {
+  room: string;
+  host?: string;
+}
+export interface BattleLobbyRoute extends Partial<RoomInvite> {
   page: 'battle';
   lang: Lang;
+}
+
+/** Accept grouped short codes as well as hostless's default ten-character codes. */
+export function parseInvite(input: string): RoomInvite | undefined {
+  if (!input || input.length > 4096) return;
+  const query = new URLSearchParams(
+    input
+      .trim()
+      .split(/[?#]/)
+      .find((s) => /(?:^|&)room=/.test(s)),
+  );
+  const room = (query.get('room') ?? input).replace(/[\s-]/g, '').toUpperCase();
+  if (!/^[A-Z0-9]{8}(?:[A-Z0-9]{2})?$/.test(room)) return;
+  const host = query.get('host')?.toLowerCase();
+  return host && /^[a-f0-9]{8,64}$/.test(host) ? { room, host } : { room };
+}
+
+export function inviteUrl(
+  { room, host }: RoomInvite,
+  base: Pick<Location, 'origin' | 'pathname'> = window.location,
+  lang?: Lang,
+) {
+  const query = new URLSearchParams({ page: 'battle', room });
+  if (host) query.set('host', host);
+  if (lang && lang !== 'ru') query.set('lang', lang);
+  return `${base.origin}${base.pathname}?${query}`;
 }
 export type Route = { page: 'gallery' } | HubRoute | GameRoute | CreatorRoute | BattleLobbyRoute;
 
@@ -58,8 +88,10 @@ export const parseLang = (v: string | null | undefined): Lang => (v === 'en' ? '
 
 export function parseRoute(search: string): Route {
   const q = new URLSearchParams(search);
-  if (q.has('gallery')) return { page: 'gallery' };
+  if (import.meta.env.DEV && q.has('gallery')) return { page: 'gallery' };
   const lang = parseLang(q.get('lang'));
+  const invite = q.get('room') && parseInvite(search);
+  if (invite) return { page: 'battle', lang, ...invite };
   const page = q.get('page');
   if (page === 'creator' || page === 'battle') return { page, lang };
   const skin = q.get('skin');
@@ -78,7 +110,7 @@ export function parseRoute(search: string): Route {
     ...(seed ? { seed } : {}),
     lang,
     ui: q.get('ui') !== '0',
-    dev: q.get('dev') === '1',
+    dev: import.meta.env.DEV && q.get('dev') === '1',
     ...(q.get('sim') === '1' ? { sim: true as const } : {}),
   };
 }
@@ -91,6 +123,10 @@ export function routeSearch(r: Route): string {
     if (r.credits) q.set('credits', '1');
   } else if (r.page === 'creator' || r.page === 'battle') {
     q.set('page', r.page);
+    if (r.page === 'battle' && r.room) {
+      q.set('room', r.room);
+      if (r.host) q.set('host', r.host);
+    }
     q.set('lang', r.lang);
   } else {
     q.set('skin', r.skin);
@@ -100,7 +136,7 @@ export function routeSearch(r: Route): string {
     if (r.seed) q.set('seed', r.seed);
     q.set('lang', r.lang);
     if (!r.ui) q.set('ui', '0');
-    if (r.dev) q.set('dev', '1');
+    if (import.meta.env.DEV && r.dev) q.set('dev', '1');
     if (r.sim) q.set('sim', '1');
   }
   return `?${q.toString()}`;

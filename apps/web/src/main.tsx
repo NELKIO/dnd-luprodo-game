@@ -1,33 +1,76 @@
+/// <reference types="vite/client" />
 /** Между страницами — pushState, настройки меню и игры — replaceState. */
 import type { BattleConfig } from '@luprodo/game';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { initAssetCssVars } from './baseUrl';
 import type { OnlineMatch } from './battle/onlineRoom';
+import { ErrorBoundary } from './ErrorBoundary';
 import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
 import type { SaveRecord } from './saves';
-import { DEFAULT_SKIN, parseRoute, type Route, routeSearch } from './url';
+import { DEFAULT_SKIN, type GameRoute, type Lang, parseRoute, type RoomInvite, type Route, routeSearch } from './url';
 
-const UiGallery = lazy(() => import('./gallery/UiGallery').then((m) => ({ default: m.UiGallery })));
+const UiGallery = import.meta.env.DEV
+  ? lazy(() => import('./gallery/UiGallery').then((m) => ({ default: m.UiGallery })))
+  : null;
 const GameHost = lazy(() => import('./GameHost').then((m) => ({ default: m.GameHost })));
 const CharacterCreator = lazy(() =>
   import('./creator/CharacterCreator').then((m) => ({ default: m.CharacterCreator })),
 );
 const BattleLobby = lazy(() => import('./battle/BattleLobby').then((m) => ({ default: m.BattleLobby })));
 
+function OnlineGame({
+  match,
+  lang,
+  leave,
+  onHub,
+  onLang,
+}: {
+  match: OnlineMatch;
+  lang: Lang;
+  leave(): void;
+  onHub(): void;
+  onLang(lang: Lang): void;
+}) {
+  const [route, setRoute] = useState<GameRoute>(() => ({
+    page: 'game',
+    skin: DEFAULT_SKIN,
+    cp: 'combat',
+    lang,
+    ui: true,
+    dev: false,
+    sim: true,
+    preset: match.config.preset,
+    seed: match.config.seed,
+  }));
+  return (
+    <GameHost
+      match={match}
+      battleConfig={match.config}
+      route={route}
+      onExit={leave}
+      onHub={onHub}
+      onRoute={(patch) => {
+        setRoute((r) => ({ ...r, ...patch }));
+        if (patch.lang) onLang(patch.lang);
+      }}
+    />
+  );
+}
+
 function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.search));
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
   const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(undefined);
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
-  const [match, setMatch] = useState<OnlineMatch>();
-  useEffect(() => () => match?.room.leave(), [match]);
+  const [navigation, setNavigation] = useState(0);
   const current = useRef(route);
   current.current = route;
 
   useEffect(() => {
     const onPop = () => {
-      setMatch(undefined);
+      setNavigation((n) => n + 1);
       setInitialSave(undefined);
       setBattleConfig(undefined);
       setRoute(parseRoute(window.location.search));
@@ -52,9 +95,17 @@ function App() {
     [go],
   );
 
+  const onInvite = useCallback(
+    (invite?: RoomInvite) => {
+      const r = current.current;
+      if (r.page === 'battle' && (r.room !== invite?.room || r.host !== invite?.host))
+        go({ page: 'battle', lang: r.lang, ...invite }, true);
+    },
+    [go],
+  );
+
   const toHub = useCallback(() => {
     const r = current.current;
-    setMatch(undefined);
     setInitialSave(undefined);
     setBattleConfig(undefined);
     go({ page: 'hub', lang: r.page === 'gallery' ? 'ru' : r.lang, credits: false });
@@ -104,13 +155,12 @@ function App() {
   );
 
   const onStartBattle = useCallback(
-    (cfg: BattleConfig, online?: OnlineMatch) => {
+    (cfg: BattleConfig) => {
       const r = current.current;
       const lang = r.page === 'gallery' ? 'ru' : r.lang;
       setInitialSave(undefined);
       setBattleConfig(cfg);
-      setMatch(online);
-      if (!online) setLastBattleConfig(cfg);
+      setLastBattleConfig(cfg);
       go({
         page: 'game',
         skin: DEFAULT_SKIN,
@@ -128,7 +178,6 @@ function App() {
 
   const onExitGame = useCallback(() => {
     const r = current.current;
-    setMatch(undefined);
     setInitialSave(undefined);
     setBattleConfig(undefined);
     if (r.page === 'game' && r.sim) {
@@ -138,12 +187,7 @@ function App() {
     }
   }, [go]);
 
-  if (route.page === 'gallery')
-    return (
-      <Suspense fallback={null}>
-        <UiGallery />
-      </Suspense>
-    );
+  if (route.page === 'gallery') return <Suspense fallback={null}>{UiGallery && <UiGallery />}</Suspense>;
 
   if (route.page === 'creator')
     return (
@@ -161,7 +205,28 @@ function App() {
     return (
       <Suspense fallback={null}>
         <BattleLobby
+          key={navigation}
           lang={route.lang}
+          invite={route.room ? { room: route.room, host: route.host } : undefined}
+          onInvite={onInvite}
+          renderMatch={(match, leave) => (
+            <OnlineGame
+              key={match.matchId}
+              match={match}
+              lang={route.lang}
+              leave={leave}
+              onHub={toHub}
+              onLang={(lang) => go({ ...route, lang }, true)}
+            />
+          )}
+          renderCreator={(close) => (
+            <CharacterCreator
+              lang={route.lang}
+              onBack={close}
+              onBattle={close}
+              onLang={(lang) => go({ ...route, lang }, true)}
+            />
+          )}
           {...(lastBattleConfig ? { initialConfig: lastBattleConfig } : {})}
           onBack={toHub}
           onOpenCreator={toCreatorFromBattle}
@@ -201,8 +266,6 @@ function App() {
   return (
     <Suspense fallback={null}>
       <GameHost
-        key={match?.room.playerId ?? 'local'}
-        match={match}
         route={route}
         {...(initialSave ? { initialSave } : {})}
         {...(battleConfig ? { battleConfig } : {})}
@@ -218,5 +281,10 @@ function App() {
 const container = document.getElementById('root') as (HTMLElement & { __lpRoot?: Root }) | null;
 if (container) {
   container.__lpRoot ??= createRoot(container);
-  container.__lpRoot.render(<App />);
+  initAssetCssVars();
+  container.__lpRoot.render(
+    <ErrorBoundary onReset={() => window.location.assign(window.location.pathname)}>
+      <App />
+    </ErrorBoundary>,
+  );
 }

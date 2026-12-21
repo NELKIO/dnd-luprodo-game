@@ -203,10 +203,14 @@ export function EndScreen(_: SlotProps) {
         <footer className="lp-end__foot">
           {hub.battle && (
             <>
-              <Btn variant="primary" onClick={hub.battle.rematch}>
-                {t('ui.endScreen.rematch')}
+              {hub.battle.rematch ? (
+                <Btn variant="primary" onClick={hub.battle.rematch}>
+                  {t('ui.endScreen.rematch')}
+                </Btn>
+              ) : null}
+              <Btn {...(!hub.battle.rematch ? { variant: 'primary' as const } : {})} onClick={hub.battle.lobby}>
+                {t('ui.endScreen.lobby')}
               </Btn>
-              <Btn onClick={hub.battle.lobby}>{t('ui.endScreen.lobby')}</Btn>
             </>
           )}
           {!hub.battle && ended && hub.onQuickLoad && hub.canQuickLoad !== false ? (

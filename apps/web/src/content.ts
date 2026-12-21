@@ -5,6 +5,7 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { ContentBundle } from '@luprodo/rules';
 import { createT, type Lang, type Translate } from '@luprodo/ui';
+import { assetUrl } from './baseUrl';
 import { HUB_STRINGS } from './i18n/hubT';
 
 let bundle: ContentBundle | undefined;
@@ -41,6 +42,6 @@ export const signed = (n: number) => (n >= 0 ? `+${n}` : `−${Math.abs(n)}`);
 
 export const ART_VERSION = '3';
 
-/** Портрет по ключу арта (`/assets/art/portraits/painted/<id>.webp?v=2`). */
+/** Портрет по ключу арта (`assets/art/portraits/painted/<id>.webp?v=3` относительно `BASE_URL`). */
 export const portraitUrl = (id: string | undefined, style: 'painted' | 'manhwa' = 'painted') =>
-  id ? `/assets/art/portraits/${style}/${id}.webp?v=${ART_VERSION}` : undefined;
+  id ? assetUrl(`assets/art/portraits/${style}/${id}.webp?v=${ART_VERSION}`) : undefined;

@@ -47,10 +47,40 @@ const hubShots = () =>
       : [],
   );
 
+/** Переписывает абсолютные `url("/assets/...")` в собранных `dist/assets/*.css` на относительные `url("./...")`. */
+function relativeCssAssets(): Plugin {
+  return {
+    name: 'luprodo:relative-css-assets',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      for (const [fileName, asset] of Object.entries(bundle)) {
+        if (asset.type !== 'asset' || !fileName.startsWith('assets/') || !fileName.endsWith('.css')) continue;
+        const src = typeof asset.source === 'string' ? asset.source : new TextDecoder().decode(asset.source);
+        const rewritten = src.replace(/url\((["']?)\/assets\//g, 'url($1./');
+        if (rewritten !== src) asset.source = rewritten;
+      }
+    },
+  };
+}
+
 /**
  * `VITE_HMR=0` (e2e `tools/e2e`): без HMR — правки других пакетов во время прогона не перезапускают страницу на полпути.
  */
 export default defineConfig({
-  plugins: [react(), credits(), hubShots()],
+  base: './',
+  plugins: [react(), credits(), hubShots(), relativeCssAssets()],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'vendor-three', test: /[\\/]node_modules[\\/]three[\\/]/ },
+            { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'game-content', test: /[\\/]packages[\\/]content[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   ...(process.env.VITE_HMR === '0' ? { server: { hmr: false } } : {}),
 });

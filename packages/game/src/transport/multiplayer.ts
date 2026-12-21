@@ -16,6 +16,8 @@ import { ownsCommand } from '../control';
 import type { Transport } from '../types';
 import { applySessionCommand } from './local';
 
+// Shared by the browser host authority and the in-memory relay.
+export { applySessionCommand, ownsCommand };
 export type RoomId = string;
 export interface RoomMember {
   playerId: PlayerId;
@@ -57,7 +59,10 @@ export interface SocketLike {
 
 /** Fast deterministic divergence checksum, not a signature or authorization mechanism. */
 export function stateHash(state: GameState): string {
-  const text = JSON.stringify(state);
+  return multiplayerChecksum(JSON.stringify(state));
+}
+
+export function multiplayerChecksum(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193);
   return (hash >>> 0).toString(16).padStart(8, '0');
@@ -98,7 +103,7 @@ function reject(code: string): Extract<CommandResult, { ok: false }> {
 }
 
 // The engine takes typed commands. Check untrusted JSON before passing it to the engine.
-function validCommand(c: Command, content: ContentBundle): boolean {
+export function validCommand(c: Command, content: ContentBundle): boolean {
   const id = (v: unknown) => typeof v === 'string' && v.length > 0 && !Object.hasOwn(Object.prototype, v);
   const ids = (v: unknown) => v === undefined || (Array.isArray(v) && v.every(id));
   const point = (v: unknown) =>

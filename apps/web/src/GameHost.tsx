@@ -11,6 +11,7 @@ import type { BattleConfig, CheckpointId, CursorKind, LuprodoDebugGlobal } from 
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
 import type { HouseRules } from '@luprodo/rules';
 import {
+  Btn,
   createT,
   DEFAULT_SETTINGS,
   GameUI,
@@ -19,12 +20,17 @@ import {
   type Lang,
   type NpcSpeedMultiplier,
   nextNpcSpeed,
+  PauseMenu,
   type SlotProps,
   TopBar,
   type Translate,
   type UiSettings,
+  useT,
+  useUi,
+  useWindows,
   type WorldToScreen,
 } from '@luprodo/ui';
+import { formatCode } from 'hostless';
 import {
   type ComponentType,
   createContext,
@@ -38,6 +44,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { attachUnlock, GameAudio, volumesFromSettings } from './audio';
+import { ASSETS_BASE } from './baseUrl';
 import type { OnlineMatch, OnlineRoom } from './battle/onlineRoom';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
@@ -48,6 +55,7 @@ import {
   latestSave,
   loadGame,
   QUICKSAVE_SLOT,
+  SAVE_INDEX_KEY,
   type SaveRecord,
   type SaveSlotId,
   saveGame,
@@ -297,7 +305,7 @@ function GameView(
   const worldRef = useRef<HTMLDivElement>(null);
   const latest = useRef(props);
   latest.current = props;
-  const [dev, setDev] = useState(route.dev);
+  const [dev, setDev] = useState(import.meta.env.DEV && route.dev);
   const [npcSpeed, setNpcSpeed] = useState<NpcSpeedMultiplier>(() => readSavedNpcSpeed());
   const script = useRef<{ cp: CheckpointId | undefined; i: number }>({ cp: session.debug.checkpoint, i: 0 });
 
@@ -316,7 +324,7 @@ function GameView(
           },
           unmount: (el) => el.remove(),
           applyTheme,
-          assetsBase: '/assets',
+          assetsBase: ASSETS_BASE,
           quality: 'high',
         },
         route.skin,
@@ -447,7 +455,10 @@ function GameView(
   // Настройки UI переживают пересоздание `<GameUI>` при переходе на контрольную точку и загрузке.
   const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang });
   const audioRef = useRef<GameAudio | null>(null);
-  const [canQuickLoad, setCanQuickLoad] = useState<boolean>(() => latestSave(defaultSaveStorage()) !== null);
+  const isBattleSim = Boolean(props.battleConfig);
+  const [canQuickLoad, setCanQuickLoad] = useState<boolean>(
+    () => !isBattleSim && latestSave(defaultSaveStorage()) !== null,
+  );
   const [savesOpen, setSavesOpen] = useState(false);
   const savesOpenRef = useRef(savesOpen);
   savesOpenRef.current = savesOpen;
@@ -496,7 +507,10 @@ function GameView(
 
   // Включаем тактический ИИ только после готовности рендера (или ошибки), чтобы ходы врагов не шли до монтажа WebGL и звука.
   useEffect(() => {
-    if (!match && (hs.ready || hs.error)) session.setAutoAi?.(true);
+    if (hs.ready || hs.error) {
+      if (match) match.room.rendererReady(match.matchId);
+      else session.setAutoAi?.(true);
+    }
   }, [session, hs.ready, hs.error, match]);
 
   useEffect(() => {
@@ -512,7 +526,6 @@ function GameView(
   }, [match, host]);
 
   // Автосейв при начале боя, новом раунде и победе (в симуляторе не перезаписываем слот кампании).
-  const isBattleSim = Boolean(props.battleConfig);
   useEffect(() => {
     if (isBattleSim) return;
     return session.onEvents((events) => {
@@ -536,10 +549,14 @@ function GameView(
     });
   }, [session, host, isBattleSim]);
   useEffect(() => {
-    const onStorage = () => setCanQuickLoad(latestSave(defaultSaveStorage()) !== null);
+    // Probing save storage writes a key. Don't echo those writes (or seat journals) between tabs.
+    if (isBattleSim) return;
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === SAVE_INDEX_KEY) setCanQuickLoad(latestSave(defaultSaveStorage()) !== null);
+    };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, []);
+  }, [isBattleSim]);
 
   const saveToSlot = useCallback(
     (slot: SaveSlotId): SaveRecord | null => {
@@ -620,7 +637,7 @@ function GameView(
     const onKey = (e: KeyboardEvent) => {
       if (savesOpenRef.current) return;
       if (e.repeat || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
-      if (e.code === 'Backquote' || e.code === 'IntlBackslash') {
+      if (import.meta.env.DEV && (e.code === 'Backquote' || e.code === 'IntlBackslash')) {
         e.preventDefault();
         setDev((d) => !d);
       } else if (e.code === 'F5' && !latest.current.battleConfig && !latest.current.match) {
@@ -640,6 +657,7 @@ function GameView(
 
   // Debug API (контракты §10).
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const api: HubDebug = {
       session,
       send: (cmd) => session.send(cmd),
@@ -720,8 +738,13 @@ function GameView(
       ...(isBattleSim
         ? {
             battle: {
-              rematch: () => latest.current.onNewGame(session.getState().houseRules),
-              lobby: () => latest.current.onExit(),
+              ...(!match || match.room.isHost
+                ? {
+                    rematch: () =>
+                      match ? match.room.rematch() : latest.current.onNewGame(session.getState().houseRules),
+                  }
+                : {}),
+              lobby: () => (match?.room.isHost ? match.room.returnToLobby() : latest.current.onExit()),
             },
           }
         : {}),
@@ -739,7 +762,10 @@ function GameView(
   );
   // Keep the badge in the scaled HUD grid, below the active skin's controls and inspected target.
   const skinUi = hs.active?.module.ui;
-  const overrides = useMemo(() => (match ? { ...skinUi, TopBar: OnlineTopBar } : skinUi), [match, skinUi]);
+  const overrides = useMemo(
+    () => (match ? { ...skinUi, TopBar: OnlineTopBar, PauseMenu: OnlinePause } : skinUi),
+    [match, skinUi],
+  );
   const onlineHudValue = useMemo(
     () => (match ? { Controls: skinUi?.TopBar ?? TopBar, room: match.room, t, onExit: props.onExit } : null),
     [match, skinUi?.TopBar, t, props.onExit],
@@ -768,7 +794,7 @@ function GameView(
             {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
             {...(overrides ? { overrides } : {})}
             worldToScreen={worldToScreen}
-            assetsBase="/assets"
+            assetsBase={ASSETS_BASE}
             settings={settings}
             captureKeyboard={!(savesOpen && !match && !isBattleSim)}
             hub={hub}
@@ -817,7 +843,7 @@ function GameView(
         />
       ) : null}
       {match && !route.ui && <OnlineBadge room={match.room} t={t} onExit={props.onExit} />}
-      {dev && !match ? (
+      {import.meta.env.DEV && dev && !match ? (
         <DevOverlay
           session={session}
           host={hs}
@@ -841,6 +867,32 @@ interface BadgeProps {
 }
 const OnlineHud = createContext<(BadgeProps & { Controls: ComponentType<SlotProps> }) | null>(null);
 
+function OnlinePause(slot: SlotProps) {
+  const { hub, setWindows } = useUi();
+  const { pause, settings } = useWindows();
+  const t = useT();
+  if (!pause || settings || !hub.battle) return <PauseMenu {...slot} />;
+  return (
+    <div className="lp-modal">
+      <nav className="lp-pause lp-frame" role="dialog" aria-modal="true" aria-label={t('ui.menu.pause')}>
+        <h2 className="lp-title lp-pause__title">{t('ui.menu.pause')}</h2>
+        <Btn variant="primary" onClick={() => setWindows((w) => ({ ...w, pause: false }))} hotkey="Esc">
+          {t('ui.menu.resume')}
+        </Btn>
+        {hub.battle.rematch && <Btn onClick={hub.battle.rematch}>{t('ui.endScreen.rematch')}</Btn>}
+        <Btn onClick={hub.battle.lobby}>{t('ui.endScreen.lobby')}</Btn>
+        <Btn onClick={() => setWindows((w) => ({ ...w, settings: true }))}>{t('ui.menu.settings')}</Btn>
+        <Btn onClick={() => hub.onNextSkin?.()} hotkey="F9">
+          {t('ui.menu.nextSkin')}
+        </Btn>
+        <Btn variant="ghost" onClick={() => hub.onMainMenu?.()}>
+          {t('ui.menu.mainMenu')}
+        </Btn>
+      </nav>
+    </div>
+  );
+}
+
 function OnlineTopBar(slot: SlotProps) {
   const hud = useContext(OnlineHud);
   if (!hud) return null;
@@ -854,21 +906,29 @@ function OnlineTopBar(slot: SlotProps) {
 }
 
 function OnlineBadge({ room, t, onExit }: BadgeProps) {
-  const { connection, turn, lobby } = useSyncExternalStore(room.subscribe, room.get);
+  const { connection, turn, lobby, offline, route, countdown, canSkip } = useSyncExternalStore(
+    room.subscribe,
+    room.get,
+  );
   const [confirm, setConfirm] = useState(false);
-  const absent =
-    lobby &&
-    [...lobby.config.alpha, ...lobby.config.beta].some(
-      (s) => s.controller !== 'ai' && !lobby.members.some((m) => m.playerId === s.controller),
-    );
-  const indicator = absent && turn !== 'ended' ? 'absent' : turn;
+  const indicator = offline.length && turn !== 'ended' ? 'absent' : turn;
   return (
     <div className="gh-online" data-connection={connection} data-turn={indicator}>
-      <strong title={t('ui.online.code')}>{lobby?.roomId}</strong>
+      <strong title={t('ui.online.code')}>
+        {lobby?.roomId ? formatCode(lobby.roomId, lobby.roomId.length / 2) : ''}
+      </strong>
       <span role="status">
-        {t(`ui.online.${connection}`)}
-        {connection === 'online' && <b>{t(`ui.online.${indicator}`)}</b>}
+        {t(`ui.online.${connection === 'online' ? route : connection}`)}
+        {connection === 'online' && <b>{t(`ui.online.${turn}`)}</b>}
+        {countdown !== undefined && <b>{t('ui.online.decline', { n: countdown })}</b>}
       </span>
+      {canSkip && (
+        <div className="gh-online-confirm">
+          <button type="button" onClick={() => room.skipTurn()}>
+            {t('ui.online.skip')}
+          </button>
+        </div>
+      )}
       {confirm ? (
         <div className="gh-online-confirm">
           <button className="gh-online-leave" type="button" onClick={onExit}>

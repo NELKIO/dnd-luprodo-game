@@ -12,6 +12,7 @@ import {
   type CombatantSlot,
   listCustomCharacters,
   listEncounterPresets,
+  ROSTER_KEY,
   type RoomMember,
   type TeamSide,
   type ValidationError,
@@ -19,9 +20,9 @@ import {
 } from '@luprodo/game';
 import { DEFAULT_HOUSE_RULES, type HouseRules } from '@luprodo/rules';
 import { Glyph, type Translate } from '@luprodo/ui';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
-import { type AtmospherePreset, type Lang, PRESETS } from '../url';
+import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite } from '../url';
 import { ArenaArt } from './ArenaArt';
 import {
   applyArena,
@@ -51,7 +52,7 @@ import {
   summarizeTeam,
   toggleHouseRule,
 } from './lobbyModel';
-import { RoomActions, RoomBanner, RoomBrowser } from './OnlineLobby';
+import { playerName, RoomActions, RoomBanner, RoomBrowser } from './OnlineLobby';
 import { assignControllers, type OnlineMatch, OnlineRoom } from './onlineRoom';
 import './battleLobby.css';
 
@@ -60,7 +61,11 @@ export interface BattleLobbyProps {
   initialConfig?: BattleConfig;
   onBack(): void;
   onOpenCreator(currentConfig: BattleConfig): void;
-  onStart(config: BattleConfig, match?: OnlineMatch): void;
+  onStart(config: BattleConfig): void;
+  invite?: RoomInvite;
+  onInvite(invite?: RoomInvite): void;
+  renderMatch(match: OnlineMatch, leave: () => void): ReactNode;
+  renderCreator(close: () => void): ReactNode;
   onLang?(lang: Lang): void;
 }
 
@@ -98,7 +103,8 @@ function lobbyErrorText(t: Translate, e: ValidationError): string {
   return `${e.field}: ${e.code}`;
 }
 
-export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStart, onLang }: BattleLobbyProps) {
+export function BattleLobby(props: BattleLobbyProps) {
+  const { lang, initialConfig, onBack, onOpenCreator, onStart, onLang, onInvite } = props;
   const content = appContent();
   const t = appT(lang);
 
@@ -110,22 +116,30 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
   const [localConfig, setLocalConfig] = useState<BattleConfig>(
     () => initialConfig ?? createInitialBattleConfig(content, roster),
   );
-  const [online, setOnline] = useState(false);
-  const [room] = useState(() => new OnlineRoom());
+  // Keep the room mounted across creator, lobby, match and rematch. F5 always enters via this same route.
+  const [initial] = useState(() => ({ invite: props.invite, name: playerName(t) }));
+  const [online, setOnline] = useState(!!initial.invite);
+  const [creating, setCreating] = useState(false);
+  const [room] = useState(() => new OnlineRoom({ waitForRenderer: true }));
   const view = useSyncExternalStore(room.subscribe, room.get);
   const { lobby, match } = view;
-  const handedOff = useRef(false);
-  useEffect(
-    () => () => {
-      if (!handedOff.current) room.leave();
-    },
-    [room],
-  );
   useEffect(() => {
-    if (!match || handedOff.current) return;
-    handedOff.current = true;
-    onStart(match.config, match);
-  }, [match, onStart]);
+    if (initial.invite) void room.connect(initial.name, initial.invite);
+    return () => {
+      void room.leave();
+    };
+  }, [initial, room]);
+  useEffect(() => {
+    // connect() can already have started since the initial render; keep its deep link during discovery
+    // and on transient connect errors so F5 retries the same invite.
+    if (
+      view.connection !== room.get().connection ||
+      view.connection === 'connecting' ||
+      (view.connection === 'disconnected' && view.error !== null)
+    )
+      return;
+    onInvite(lobby ? room.invite : undefined);
+  }, [lobby, view.connection, view.error, room, onInvite]);
   const [draft, setDraft] = useState<BattleConfig>();
   const config = lobby ? (draft ?? lobby.config) : localConfig;
   const [seedInput, setSeedInput] = useState<string>(() => config.seed);
@@ -137,14 +151,24 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
     }
   }, [config.seed]);
   const guest = !!lobby && lobby.hostId !== room.playerId;
+  const myTeam = lobby?.members.find((m) => m.playerId === room.playerId)?.team;
   const busy = !!lobby && (view.connection !== 'online' || lobby.status !== 'lobby');
   const hasUnsyncedDraft = !!lobby && !!draft && !configsEqual(draft, lobby.config);
   const setConfig = (edit: (c: BattleConfig) => BattleConfig) => {
     if (!lobby) return setLocalConfig(edit);
     if (guest || busy) return;
-    const next = assignControllers(edit(config), lobby.members);
-    setDraft(next);
-    if (validateBattleConfig(next, content).ok) room.updateConfig(next);
+    const edited = edit(config);
+    const members =
+      edited.mode !== config.mode && edited.mode === 'pvp'
+        ? lobby.members.map((m): RoomMember => ({ ...m, team: m.playerId === lobby.hostId ? 'alpha' : 'beta' }))
+        : lobby.members;
+    const next = assignControllers(edited, members);
+    const errors = validateBattleConfig(next, content).errors;
+    if (errors.some((e) => e.code !== 'empty')) setDraft(next);
+    else {
+      setDraft(undefined);
+      room.updateConfig(next);
+    }
   };
   useEffect(() => {
     if (!lobby || (draft && configsEqual(draft, lobby.config))) setDraft(undefined);
@@ -164,11 +188,14 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
   // Обновляем кастомный ростер при возврате в окно/вкладку.
   useEffect(() => {
     const refresh = () => setRoster(listCustomCharacters(undefined, content));
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === ROSTER_KEY) refresh();
+    };
     window.addEventListener('focus', refresh);
-    window.addEventListener('storage', refresh);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('focus', refresh);
-      window.removeEventListener('storage', refresh);
+      window.removeEventListener('storage', onStorage);
     };
   }, [content]);
 
@@ -185,30 +212,32 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
   const betaSummary = useMemo(() => summarizeTeam(config.beta, content), [config.beta, content]);
   const houseRules: HouseRules = useMemo(() => ({ ...DEFAULT_HOUSE_RULES, ...config.houseRules }), [config.houseRules]);
 
-  const addHeroTemplate = (team: TeamSide, templateId: string) => {
-    const cap = team === 'alpha' ? alphaCap : betaCap;
-    setConfig((c) => {
-      if (c[team].length >= cap) return c;
-      return { ...c, [team]: [...c[team], makeTemplateSlot(c, team, templateId)] };
-    });
+  const recruit = (team: TeamSide, slot: CombatantSlot) => {
+    if (config[team].length >= (team === 'alpha' ? alphaCap : betaCap)) return;
+    if (guest) return room.submitSlot(team, slot);
+    setConfig((c) => ({ ...c, [team]: [...c[team], slot] }));
   };
-
-  const addCustomDraft = (team: TeamSide, draft: CharacterDraft) => {
-    const cap = team === 'alpha' ? alphaCap : betaCap;
-    setConfig((c) => {
-      if (c[team].length >= cap) return c;
-      return { ...c, [team]: [...c[team], makeCustomSlot(c, team, draft)] };
+  const addHeroTemplate = (team: TeamSide, id: string) => recruit(team, makeTemplateSlot(config, team, id));
+  const addCustomDraft = (team: TeamSide, d: CharacterDraft) => recruit(team, makeCustomSlot(config, team, d));
+  const addArchetype = (team: TeamSide, id: BattleArchetypeId) =>
+    recruit(team, makeArchetypeSlot(config, team, id, content, t(`ui.archetype.${id}`)));
+  const openCreator = () => (lobby ? setCreating(true) : onOpenCreator(config));
+  useEffect(() => {
+    if (match || !lobby) setCreating(false);
+  }, [match, lobby]);
+  if (match)
+    return props.renderMatch(match, () => {
+      void room.leave(true);
     });
-  };
-
-  const addArchetype = (team: TeamSide, id: BattleArchetypeId) => {
-    const cap = team === 'alpha' ? alphaCap : betaCap;
-    const label = t(`ui.archetype.${id}`);
-    setConfig((c) => {
-      if (c[team].length >= cap) return c;
-      return { ...c, [team]: [...c[team], makeArchetypeSlot(c, team, id, content, label)] };
+  if (creating && lobby)
+    return props.renderCreator(() => {
+      setCreating(false);
+      setRoster(listCustomCharacters(undefined, content));
+      setAlphaTab('roster');
+      setBetaHeroTab('roster');
+      setBetaTab('heroes');
+      setDrawer(myTeam ?? 'alpha');
     });
-  };
 
   const setPreset = (preset: AtmospherePreset) => setConfig((c) => ({ ...c, preset }));
 
@@ -226,7 +255,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                 aria-pressed={online === value}
                 onClick={() => {
                   if (value === online) return;
-                  room.leave();
+                  void room.leave(true);
                   setDrawer(null);
                   setOnline(value);
                 }}
@@ -279,7 +308,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
       ) : (
         <>
           <div className={`bl-scroll${guest ? ' bl-review' : ''}`}>
-            {lobby && <RoomBanner room={room} lobby={lobby} t={t} />}
+            {lobby && <RoomBanner room={room} lobby={lobby} t={t} lang={lang} />}
             {/* Верхняя полоса: 4 арены + атмосфера, сид и домашние правила (кнопка правил доступна и гостям) */}
             <section className="bl-top" aria-label={t('ui.lobby.arenaSection')}>
               <div className="bl-top__head">
@@ -393,7 +422,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
               </fieldset>
             </section>
 
-            <fieldset className="bl-editor" disabled={guest || busy}>
+            <fieldset className="bl-editor" disabled={busy}>
               {/* Две тактические колонки: Отряд А и Отряд Б */}
               <div className="bl-teams">
                 {/* КОМАНДА АЛЬФА */}
@@ -414,13 +443,8 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                       </span>
                     </div>
                     <div className="bl-team__head-actions">
-                      {!lobby && (
-                        <button
-                          type="button"
-                          className="bl-btn bl-btn--sm"
-                          onClick={() => onOpenCreator(config)}
-                          data-open-creator
-                        >
+                      {(!guest || myTeam === 'alpha') && (
+                        <button type="button" className="bl-btn bl-btn--sm" onClick={openCreator} data-open-creator>
                           + {t('ui.lobby.createChar')}
                         </button>
                       )}
@@ -442,18 +466,22 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                     mode={config.mode}
                     t={t}
                     onController={(slotId, ctrl) => setConfig((c) => setSlotController(c, 'alpha', slotId, ctrl))}
-                    onRemove={(slotId) => setConfig((c) => removeSlot(c, 'alpha', slotId))}
+                    guestId={guest ? room.playerId : undefined}
+                    onRemove={(slotId) =>
+                      guest ? room.removeOwnSlot(slotId) : setConfig((c) => removeSlot(c, 'alpha', slotId))
+                    }
                   />
 
                   <button
                     type="button"
                     className="bl-recruit"
+                    disabled={guest && myTeam !== 'alpha'}
                     aria-expanded={drawer === 'alpha'}
                     onClick={() => setDrawer(drawer === 'alpha' ? null : 'alpha')}
                   >
                     {drawer === 'alpha' ? '−' : '+'} {t('ui.lobby.recruit')}
                   </button>
-                  {drawer === 'alpha' && (
+                  {drawer === 'alpha' && (!guest || myTeam === 'alpha') && (
                     <div className="bl-picker">
                       <div className="bl-picker__tabs" role="tablist">
                         {HERO_PICKER_TABS.map((tabId) => (
@@ -466,7 +494,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                             onClick={() => setAlphaTab(tabId)}
                             data-alpha-tab={tabId}
                           >
-                            {t(`ui.lobby.source.${tabId}`)}
+                            {t(tabId === 'heroes' ? 'ui.lobby.academyHeroes' : `ui.lobby.source.${tabId}`)}
                             {tabId === 'roster' ? ` (${roster.length})` : null}
                           </button>
                         ))}
@@ -479,7 +507,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                         t={t}
                         onAddCustom={(d) => addCustomDraft('alpha', d)}
                         onAddArchetype={(id) => addArchetype('alpha', id)}
-                        onOpenCreator={lobby ? undefined : () => onOpenCreator(config)}
+                        onOpenCreator={openCreator}
                       />
                     </div>
                   )}
@@ -505,6 +533,11 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                       </span>
                     </div>
                     <div className="bl-team__head-actions">
+                      {guest && myTeam === 'beta' && (
+                        <button type="button" className="bl-btn bl-btn--sm" onClick={openCreator} data-open-creator>
+                          + {t('ui.lobby.createChar')}
+                        </button>
+                      )}
                       <button
                         type="button"
                         className="bl-btn bl-btn--sm bl-btn--automatch"
@@ -522,7 +555,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                       <button
                         type="button"
                         className="bl-btn bl-btn--sm bl-btn--ghost"
-                        disabled={config.beta.length === 0}
+                        disabled={guest || config.beta.length === 0}
                         onClick={() => setConfig((c) => clearTeam(c, 'beta'))}
                       >
                         {t('ui.lobby.clear')}
@@ -537,22 +570,29 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                     mode={config.mode}
                     t={t}
                     onController={(slotId, ctrl) => setConfig((c) => setSlotController(c, 'beta', slotId, ctrl))}
-                    onRemove={(slotId) => setConfig((c) => removeSlot(c, 'beta', slotId))}
+                    guestId={guest ? room.playerId : undefined}
+                    onRemove={(slotId) =>
+                      guest ? room.removeOwnSlot(slotId) : setConfig((c) => removeSlot(c, 'beta', slotId))
+                    }
                   />
 
                   <button
                     type="button"
                     className="bl-recruit"
+                    disabled={guest && myTeam !== 'beta'}
                     aria-expanded={drawer === 'beta'}
-                    onClick={() => setDrawer(drawer === 'beta' ? null : 'beta')}
+                    onClick={() => {
+                      if (guest) setBetaTab('heroes');
+                      setDrawer(drawer === 'beta' ? null : 'beta');
+                    }}
                   >
                     {drawer === 'beta' ? '−' : '+'} {t('ui.lobby.recruit')}
                   </button>
-                  {drawer === 'beta' && (
+                  {drawer === 'beta' && (!guest || myTeam === 'beta') && (
                     <div className="bl-picker">
                       <fieldset className="bl-picker__tabs" aria-label={t('ui.lobby.betaSource')}>
                         {(['encounters', 'bestiary', 'heroes'] as const).map((tab) =>
-                          tab === 'heroes' && config.mode !== 'pvp' ? null : (
+                          (tab === 'heroes' && config.mode !== 'pvp') || (guest && tab !== 'heroes') ? null : (
                             <button
                               type="button"
                               key={tab}
@@ -565,7 +605,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                           ),
                         )}
                       </fieldset>
-                      {betaTab === 'encounters' ? (
+                      {betaTab === 'encounters' && !guest ? (
                         <div className="bl-presets">
                           <div className="bl-presets__row">
                             {encounterPresets.map((ep) => (
@@ -582,7 +622,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                             ))}
                           </div>
                         </div>
-                      ) : betaTab === 'bestiary' ? (
+                      ) : betaTab === 'bestiary' && !guest ? (
                         <div className="bl-bestiary">
                           {enemies.map((enemy) => (
                             <button
@@ -633,7 +673,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                                 onClick={() => setBetaHeroTab(tabId)}
                                 data-beta-hero-tab={tabId}
                               >
-                                {t(`ui.lobby.source.${tabId}`)}
+                                {t(tabId === 'heroes' ? 'ui.lobby.academyHeroes' : `ui.lobby.source.${tabId}`)}
                                 {tabId === 'roster' ? ` (${roster.length})` : null}
                               </button>
                             ))}
@@ -645,7 +685,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                             t={t}
                             onAddCustom={(d) => addCustomDraft('beta', d)}
                             onAddArchetype={(id) => addArchetype('beta', id)}
-                            onOpenCreator={lobby ? undefined : () => onOpenCreator(config)}
+                            onOpenCreator={openCreator}
                           />
                         </div>
                       )}
@@ -755,6 +795,7 @@ function SlotList(props: {
   mode: BattleConfig['mode'];
   t: Translate;
   members?: RoomMember[];
+  guestId?: string;
   onController(slotId: string, ctrl: string): void;
   onRemove(slotId: string): void;
 }) {
@@ -784,7 +825,9 @@ function SlotList(props: {
               className="bl-slot__ctrl"
               value={slot.controller}
               disabled={
-                props.mode === 'spectate' || (!!props.members && props.mode === 'coop' && props.team === 'beta')
+                !!props.guestId ||
+                props.mode === 'spectate' ||
+                (!!props.members && props.mode === 'coop' && props.team === 'beta')
               }
               aria-label={props.t('ui.lobby.controller')}
               onChange={(e) => props.onController(slot.slotId, e.target.value)}
@@ -816,6 +859,7 @@ function SlotList(props: {
               type="button"
               className="bl-slot__del"
               aria-label={props.t('ui.lobby.remove')}
+              disabled={!!props.guestId && props.guestId !== slot.controller}
               onClick={() => props.onRemove(slot.slotId)}
               data-slot-remove={slot.slotId}
             >

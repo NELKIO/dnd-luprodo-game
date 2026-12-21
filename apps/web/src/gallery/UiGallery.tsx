@@ -6,6 +6,7 @@
 import { type GameSession, loadFixture } from '@luprodo/game';
 import { GameUI, type GameUIProps, type Lang, UI_LAYOUT_IDS, type UiLayoutId } from '@luprodo/ui';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { ASSETS_BASE } from '../baseUrl';
 import { createSceneSession, SCENES, type Scene } from './scenes';
 import { fitView, makeWorldToScreen, WorldStub } from './WorldStub';
 import './gallery.css';
@@ -191,6 +192,7 @@ export function UiGallery() {
           session={session}
           layout={layout}
           worldToScreen={worldToScreen}
+          assetsBase={ASSETS_BASE}
           settings={{ lang }}
           hub={hub}
           {...(initial.probe ? { onSlotRender: countSlotRender } : {})}

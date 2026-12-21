@@ -6,6 +6,7 @@ import type { GameSession } from '@luprodo/game';
 import type { EntityId, Vec3 } from '@luprodo/rules';
 import { type Art, createArt, parseArtIndex, type UiLayoutId, type WorldToScreen } from '@luprodo/ui';
 import { type PointerEvent as ReactPointerEvent, useEffect, useMemo, useState } from 'react';
+import { ASSETS_BASE } from '../baseUrl';
 
 const COS = Math.cos(Math.PI / 6);
 const SIN = 0.5;
@@ -102,12 +103,12 @@ function box(view: IsoView, min: Vec3, max: Vec3) {
 }
 
 function useArtIndex(style: 'painted' | 'manhwa'): Art {
-  const [art, setArt] = useState<Art>(() => createArt({}, '/assets', style));
+  const [art, setArt] = useState<Art>(() => createArt({}, ASSETS_BASE, style));
   useEffect(() => {
     let live = true;
-    fetch('/assets/art/index.json')
+    fetch(`${ASSETS_BASE}/art/index.json`)
       .then((r) => r.json())
-      .then((j) => live && setArt(createArt(parseArtIndex(j), '/assets', style)))
+      .then((j) => live && setArt(createArt(parseArtIndex(j), ASSETS_BASE, style)))
       .catch(() => undefined);
     return () => {
       live = false;

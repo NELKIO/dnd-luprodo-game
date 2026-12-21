@@ -6,6 +6,7 @@
 import type { CharacterAppearance, CharacterDraft } from '@luprodo/game';
 import type { Translate } from '@luprodo/ui';
 import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
+import { ASSETS_BASE } from '../baseUrl';
 import { portraitUrl } from '../content';
 
 type Equipment = CharacterDraft['equipment'];
@@ -81,7 +82,7 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
       }
       try {
         const { appearance: initial, equipment: eq } = latest.current;
-        const stage = await create(host, { initial, equipment: eq, assetsBase: '/assets' });
+        const stage = await create(host, { initial, equipment: eq, assetsBase: ASSETS_BASE });
         if (disposed) {
           stage?.dispose();
           return;
