@@ -10,7 +10,7 @@
 import type { GameEvent, GameState } from '@luprodo/rules';
 import type { UiSettings } from '@luprodo/ui';
 import { type AmbientHandle, acousticSpace, startAmbient } from './ambience';
-import { effectsChannel, playSynthSfx, type SfxKind } from './effects';
+import { effectsChannel, type ImpactFlavor, playSynthSfx, type SfxKind } from './effects';
 import { isBattle, type MusicHandle, type MusicTheme, startMusic } from './music';
 import { createSynthBus, type SynthBus } from './reverb';
 import {
@@ -77,8 +77,8 @@ const PRIORITY: Partial<Record<SfxKind, number>> = {
   spellFire: 5,
   spellIce: 5,
   spellArcane: 5,
-  hit: 4,
-  miss: 4,
+  hit: 7,
+  miss: 6,
   swordSlash: 3,
   diceRoll: 3,
   step: 1,
@@ -252,17 +252,22 @@ function hasFollowingDamage(events: readonly GameEvent[], fromIndex: number): bo
   return false;
 }
 
+interface SoundCue {
+  kind: SfxKind;
+  damage?: ImpactFlavor;
+}
+
 /**
  * Пакет событий (один кадр/одна команда) → упорядоченный список звуков с анти-спам лимитом: одинаковые звуки
  * не чаще `maxPerKind` (шаги, кости, фанфары — один раз), всего не больше `maxTotal`; при переполнении
  * первыми вытесняются наименее важные (позже идущие) звуки. Порядок событий сохраняется.
  */
-export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEventsOptions = {}): SfxKind[] {
+function cuesForEvents(events: readonly GameEvent[], opts: SoundsForEventsOptions = {}): SoundCue[] {
   const maxTotal = Math.max(0, opts.maxTotal ?? DEFAULT_MAX_SOUNDS_PER_BATCH);
   const maxPerKind = Math.max(1, opts.maxPerKind ?? DEFAULT_MAX_SAME_SOUND_PER_BATCH);
   const phase = opts.phase ?? 'all';
   const counts = new Map<SfxKind, number>();
-  const out: SfxKind[] = [];
+  const out: SoundCue[] = [];
   for (let i = 0; i < events.length; i++) {
     const e = events[i] as GameEvent;
     if (phase !== 'all' && audioPhaseOfEvent(e) !== phase) continue;
@@ -274,17 +279,21 @@ export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEve
       const n = counts.get(kind) ?? 0;
       if (n >= Math.min(maxPerKind, PER_KIND_CAP[kind] ?? maxPerKind)) continue;
       counts.set(kind, n + 1);
-      out.push(kind);
+      out.push({ kind, damage: e.t === 'damage' && (kind === 'hit' || kind === 'crit') ? e : undefined });
     }
   }
   while (out.length > maxTotal) {
     let drop = out.length - 1;
     for (let i = out.length - 1; i >= 0; i--) {
-      if ((PRIORITY[out[i] as SfxKind] ?? 5) < (PRIORITY[out[drop] as SfxKind] ?? 5)) drop = i;
+      if ((PRIORITY[(out[i] as SoundCue).kind] ?? 5) < (PRIORITY[(out[drop] as SoundCue).kind] ?? 5)) drop = i;
     }
     out.splice(drop, 1);
   }
   return out;
+}
+
+export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEventsOptions = {}): SfxKind[] {
+  return cuesForEvents(events, opts).map(({ kind }) => kind);
 }
 
 // ───────────────────────────── громкости ─────────────────────────────
@@ -510,7 +519,7 @@ export class GameAudio {
   }
 
   /** Сыграть эффект (через `delay` секунд). `false` — не прозвучал (нет контекста, mute, анти-спам). */
-  playSfx(kind: SfxKind, delay = 0): boolean {
+  playSfx(kind: SfxKind, delay = 0, damage?: ImpactFlavor): boolean {
     const ctx = this.ctx;
     if (!ctx || !this.effects || this.disposed || ctx.state !== 'running') return false;
     if (this.volumes.muted || this.volumes.master <= 0 || this.volumes.sfx <= 0) return false;
@@ -520,7 +529,10 @@ export class GameAudio {
     const gap = kind === 'step' ? 0.41 : kind === 'uiHover' ? 0.1 : kind === 'turnStart' ? 0.48 : this.minRepeatGap;
     if (last !== undefined && Math.abs(at - last) < gap) return false;
     try {
-      playSynthSfx(this.effects[effectsChannel(kind)], kind, at);
+      playSynthSfx(this.effects[effectsChannel(kind)], kind, at, damage);
+      if (kind === 'hit' || kind === 'crit' || kind === 'barrelExplode') {
+        this.bus?.duckMusic(at, kind !== 'hit' || (damage?.amount ?? 0) >= 12);
+      }
     } catch {
       return false;
     }
@@ -532,14 +544,24 @@ export class GameAudio {
   onEvents(events: readonly GameEvent[], opts?: SoundsForEventsOptions): SfxKind[] {
     if (this.disposed || events.length === 0) return [];
     const played: SfxKind[] = [];
-    let slot = 0;
-    for (const kind of soundsForEvents(events, opts)) {
+    const cues = cuesForEvents(events, opts);
+    // Saves often precede damage in a spell packet. Reserve the downbeat for contact
+    // without changing event order or delaying the detonation behind dice and chimes.
+    const contact = ({ kind }: SoundCue) =>
+      kind === 'hit' || kind === 'crit' || kind === 'barrelExplode' || kind === 'miss' || kind === 'shield';
+    let contactSlot = 0;
+    let slot = opts?.phase === 'impact' ? cues.filter(contact).length : 0;
+    for (const cue of cues) {
+      const { kind, damage } = cue;
       if (kind === 'victory' || kind === 'defeat') {
         this.setMusic(kind);
         if (this.activeMusic === kind) played.push(kind);
-      } else if (this.playSfx(kind, slot * this.stagger)) {
+      } else {
+        const immediate = opts?.phase === 'impact' && contact(cue);
+        if (!this.playSfx(kind, (immediate ? contactSlot : slot) * this.stagger, damage)) continue;
         played.push(kind);
-        slot++;
+        if (immediate) contactSlot++;
+        else slot++;
       }
     }
     return played;
@@ -688,6 +710,7 @@ export class GameAudio {
     }
   }
   private clearEffects() {
+    this.bus?.resetDuck();
     if (this.effects) for (const v of Object.values(this.effects)) v.clear();
     this.lastPlayed.clear();
   }

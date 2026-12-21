@@ -335,6 +335,8 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     if (c.concentration) deps.auras.add(`${c.id}:conc`, 'concentration', view.root, view.height);
   }
   const activeJumps = new Map<EntityId, JumpMotion>();
+  // Long live tracks can outlast the procedural arc. Don't rewind the model (and camera) after landing.
+  const landed = new Set<EntityId>();
   const jumpSample: JumpPoseSample = { x: 0, y: 0, z: 0, scaleY: 1, scaleXZ: 1, pitchX: 0, phase: 'done' };
   const hiddenIds = new Set<EntityId>();
   const spawnHidden = new Set<EntityId>();
@@ -567,6 +569,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   function remove(id: EntityId, withFx = false) {
     const entry = byId.get(id);
     finishJump(id, entry);
+    landed.delete(id);
     spawnHidden.delete(id);
     hiddenIds.delete(id);
     faceOverride.delete(id);
@@ -697,6 +700,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       const e = byId.get(id);
       if (!e) return Promise.resolve();
       finishJump(id, e);
+      landed.delete(id);
       const dx = to.x - from.x;
       const dz = to.z - from.z;
       const dist = Math.hypot(dx, dz);
@@ -725,8 +729,10 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     cancelJump(id) {
       if (id !== undefined) {
         finishJump(id);
+        landed.delete(id);
         return;
       }
+      landed.clear();
       for (const k of [...activeJumps.keys()]) finishJump(k);
     },
     colliders() {
@@ -783,12 +789,17 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
             jm.onLand?.();
           }
           if (s.phase === 'done') {
+            landed.add(id);
             finishJump(id, entry);
           }
           v.animator.update(dt * aiMult);
           continue;
         }
-        const pose = live.get(id);
+        let pose = live.get(id);
+        if (landed.has(id)) {
+          if (pose?.kind === 'jump' && pose.moving) pose = undefined;
+          else landed.delete(id);
+        }
         if (pose) {
           v.root.position.set(pose.pos.x, pose.pos.y, pose.pos.z);
           let goal = pose.facing;

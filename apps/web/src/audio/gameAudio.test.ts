@@ -1,4 +1,4 @@
-import type { GameEvent, GameState, RollBreakdown, RollKind, RollOutcome } from '@luprodo/rules';
+import type { DamageType, GameEvent, GameState, RollBreakdown, RollKind, RollOutcome } from '@luprodo/rules';
 import type { UiSettings } from '@luprodo/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGameSession } from '../session';
@@ -17,6 +17,7 @@ import {
   volumesFromSettings,
 } from './index';
 import { MUSIC_THEMES, startMusic } from './music';
+import { createSynthBus } from './reverb';
 import { rampParam, Voices } from './synth';
 
 // ───────────────────────────── фабрики событий ─────────────────────────────
@@ -38,12 +39,12 @@ function roll(kind: RollKind, outcome: RollOutcome): GameEvent {
   };
   return { seq: ++seq, t: 'roll', roll: r };
 }
-const damage = (amount: number, crit = false): GameEvent => ({
+const damage = (amount: number, crit = false, type: DamageType = 'slashing'): GameEvent => ({
   seq: ++seq,
   t: 'damage',
   target: 'goblin',
   amount,
-  type: 'slashing',
+  type,
   crit,
   parts: [],
 });
@@ -73,10 +74,14 @@ class FakeParam {
   value: number;
   max = 0;
   calls: string[] = [];
+  sets: [number, number][] = [];
+  ramps: [number, number][] = [];
+  targets: [number, number, number][] = [];
   constructor(v = 0) {
     this.value = v;
   }
-  setValueAtTime(v: number) {
+  setValueAtTime(v: number, at: number) {
+    this.sets.push([v, at]);
     this.calls.push('set');
     this.value = v;
     return this;
@@ -87,26 +92,32 @@ class FakeParam {
     this.max = Math.max(this.max, v);
     return this;
   }
-  linearRampToValueAtTime(v: number) {
+  linearRampToValueAtTime(v: number, at: number) {
+    this.ramps.push([v, at]);
     this.max = Math.max(this.max, v);
     this.value = v;
     return this;
   }
-  setTargetAtTime(v: number) {
+  setTargetAtTime(v: number, at: number, tau: number) {
+    this.targets.push([v, at, tau]);
     this.calls.push('target');
     this.value = v;
     return this;
   }
-  cancelScheduledValues() {
+  cancelScheduledValues(at: number) {
+    this.targets = this.targets.filter(([, time]) => time < at);
     return this;
   }
 }
 
 class FakeNode {
-  connections = 0;
+  outputs: unknown[] = [];
   disconnected = false;
+  constructor(ctx?: FakeAudioContext) {
+    ctx?.nodes.push(this);
+  }
   connect(dest: unknown) {
-    this.connections++;
+    this.outputs.push(dest);
     return dest;
   }
   disconnect() {
@@ -119,7 +130,7 @@ class FakeSource extends FakeNode {
   stopped = false;
   onended: (() => void) | null = null;
   constructor(private readonly ctx: FakeAudioContext) {
-    super();
+    super(ctx);
   }
   start() {
     if (this.started) throw new Error('InvalidStateError');
@@ -140,7 +151,11 @@ class FakeAudioContext {
   destination = new FakeNode();
   started = 0;
   sources: FakeSource[] = [];
-  gains: { gain: FakeParam }[] = [];
+  nodes: FakeNode[] = [];
+  gains: (FakeNode & { gain: FakeParam })[] = [];
+  filters: (FakeNode & { frequency: FakeParam; type: string })[] = [];
+  pitches: FakeParam[] = [];
+  shapers: (FakeNode & { curve: Float32Array | null })[] = [];
   resumeCalls = 0;
   suspendCalls = 0;
   closeCalls = 0;
@@ -164,7 +179,7 @@ class FakeAudioContext {
     return Promise.resolve();
   }
   createGain() {
-    const g = Object.assign(new FakeNode(), { gain: new FakeParam(1) });
+    const g = Object.assign(new FakeNode(this), { gain: new FakeParam(1) });
     this.gains.push(g);
     return g;
   }
@@ -175,6 +190,7 @@ class FakeAudioContext {
       detune: new FakeParam(),
       setPeriodicWave: vi.fn(),
     });
+    this.pitches.push(o.frequency);
     this.sources.push(o);
     return o;
   }
@@ -184,10 +200,17 @@ class FakeAudioContext {
     return s;
   }
   createBiquadFilter() {
-    return Object.assign(new FakeNode(), { type: 'lowpass', frequency: new FakeParam(350), Q: new FakeParam(1) });
+    const filter = Object.assign(new FakeNode(this), {
+      type: 'lowpass',
+      frequency: new FakeParam(350),
+      Q: new FakeParam(1),
+      gain: new FakeParam(),
+    });
+    this.filters.push(filter);
+    return filter;
   }
   createDynamicsCompressor() {
-    return Object.assign(new FakeNode(), {
+    return Object.assign(new FakeNode(this), {
       threshold: new FakeParam(),
       knee: new FakeParam(),
       ratio: new FakeParam(),
@@ -199,13 +222,15 @@ class FakeAudioContext {
     return {};
   }
   createStereoPanner() {
-    return Object.assign(new FakeNode(), { pan: new FakeParam() });
+    return Object.assign(new FakeNode(this), { pan: new FakeParam() });
   }
   createConvolver() {
-    return Object.assign(new FakeNode(), { buffer: null });
+    return Object.assign(new FakeNode(this), { buffer: null });
   }
   createWaveShaper() {
-    return Object.assign(new FakeNode(), { curve: null });
+    const shaper = Object.assign(new FakeNode(this), { curve: null });
+    this.shapers.push(shaper);
+    return shaper;
   }
   createBuffer(channels: number, length: number) {
     const data = Array.from({ length: channels }, () => new Float32Array(length));
@@ -592,6 +617,176 @@ describe('orchestration and foley', () => {
   });
 });
 
+describe('combat transients and mix', () => {
+  // One signature partial/filter per material, in addition to the shared dry contact.
+  // Fixed random at 0.5 centres pitch scatter. Use full bandwidth for these assertions.
+  const signatures: Record<DamageType, number> = {
+    slashing: 942,
+    piercing: 565,
+    bludgeoning: 318,
+    fire: 2850,
+    cold: 2360,
+    lightning: 2310,
+    thunder: 856,
+    radiant: 587,
+    necrotic: 196,
+    force: 1320,
+    acid: 558,
+    poison: 251,
+    psychic: 1231,
+  };
+
+  function hasAttack(c: FakeAudioContext, at: number) {
+    return c.filters.some((f) => {
+      const [hz, start] = f.frequency.sets[0] ?? [0, -1];
+      const env = c.gains.find((g) => f.outputs.includes(g));
+      const [peak, time] = env?.gain.ramps[0] ?? [0, Infinity];
+      return f.type === 'bandpass' && hz >= 3000 && start === at && peak >= 0.2 && time - at < 0.002;
+    });
+  }
+
+  it.each(Object.keys(signatures) as DamageType[])('voices %s damage on contact, including crits', async (type) => {
+    const { audio, ctx } = makeAudio();
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    c.sampleRate = 48000;
+    const busNodes = c.nodes.length;
+    for (const crit of [false, true]) {
+      const at = ++c.currentTime;
+      expect(audio.onEvents([damage(16, crit, type)], { phase: 'impact' })).toEqual([crit ? 'crit' : 'hit']);
+      expect(hasAttack(c, at)).toBe(true);
+      const freqs = [...c.pitches, ...c.filters.map((f) => f.frequency)];
+      const scheduled = freqs.flatMap((f) => f.sets.filter(([, t]) => t >= at && t < at + 0.1).map(([hz]) => hz));
+      expect(scheduled).toContain(signatures[type]);
+      expect(scheduled.includes(732)).toBe(crit); // extra metallic crit accent
+      expect(c.shapers.some((s) => !s.disconnected && !s.outputs.includes(c.destination))).toBe(true);
+      expect(c.gains.filter((g) => g.gain.calls.includes('exp')).every((g) => g.gain.max <= 0.45)).toBe(true);
+      for (const src of c.sources) src.onended?.();
+      expect(c.nodes.slice(busNodes).every((n) => n.disconnected)).toBe(true);
+    }
+    audio.dispose();
+    expect(c.nodes.every((n) => n.disconnected)).toBe(true);
+  });
+
+  it('keeps a sub-2ms high-mid edge on bare confirmations and bright onsets on spell casts', () => {
+    for (const kind of SFX_KINDS.filter((k) => /^(hit$|crit$|spell|barrelExplode)/.test(k))) {
+      const c = new FakeAudioContext();
+      c.sampleRate = 48000;
+      const v = new Voices(asCtx(c), c.destination as unknown as AudioNode, () => 0.5);
+      playSynthSfx(v, kind, 2);
+      if (kind === 'hit' || kind === 'crit' || kind === 'barrelExplode') expect(hasAttack(c, 2), kind).toBe(true);
+      expect(
+        c.filters.some((f) => f.type === 'bandpass' && f.frequency.sets.some(([hz, t]) => hz >= 3000 && t === 2)),
+        kind,
+      ).toBe(true);
+      v.clear();
+      expect(
+        c.nodes.every((n) => n.disconnected),
+        kind,
+      ).toBe(true);
+      expect(
+        c.sources.every((s) => s.stopped && !s.onended),
+        kind,
+      ).toBe(true);
+    }
+  });
+
+  it('keeps the detonation on notifyImpact even with saves, and does not double it on done', async () => {
+    const { session } = createGameSession({ cp: 'start', autoAi: false });
+    const { audio, ctx } = makeAudio();
+    const detach = bindSessionAudio(audio, session, 'sakura');
+    try {
+      await audio.unlock();
+      const c = ctx() as FakeAudioContext;
+      session.presentation.attach({ present: async () => {} });
+      const batch = [declared('burningHands', 1), roll('save', 'failure'), damage(18, false, 'fire')];
+      const bursts = () => c.filters.flatMap((f) => f.frequency.sets.filter(([hz]) => hz === 2850));
+      session.presentation.enqueue(batch);
+      expect(hasAttack(c, 0)).toBe(true);
+      expect(bursts()).toEqual([]);
+      c.currentTime = 0.47;
+      session.presentation.notifyImpact(batch.slice(1));
+      expect(hasAttack(c, 0.47)).toBe(true);
+      expect(bursts()).toEqual([[2850, 0.47]]);
+      await session.presentation.idle();
+      expect(bursts()).toHaveLength(1);
+    } finally {
+      detach();
+      session.dispose?.();
+      audio.dispose();
+    }
+  });
+
+  it('deepens and strengthens the body with damage, saturating at heavy damage', async () => {
+    const { audio, ctx } = makeAudio();
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    function body(amount: number) {
+      c.currentTime++;
+      const start = c.pitches.length;
+      audio.onEvents([damage(amount)]);
+      const drop = c.pitches[start];
+      return { pitch: drop?.value, peak: c.gains.find((g) => g.gain.sets[0]?.[1] === c.currentTime + 0.006)?.gain.max };
+    }
+    const light = body(1);
+    const heavy = body(24);
+    expect(heavy.pitch).toBeLessThan(light.pitch as number);
+    expect(heavy.peak).toBeGreaterThan(light.peak as number);
+    expect(body(999)).toEqual(heavy);
+    audio.dispose();
+  });
+
+  it('ducks only the music insert on audible impacts and clears pending automation on suspension', async () => {
+    const { audio, ctx, t } = makeAudio();
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    const music = c.gains.find((g) => g.gain.value === 0.36 && g.outputs.length === 1);
+    const duck = c.gains.find((g) => music?.outputs.includes(g))?.gain as FakeParam;
+    audio.playSfx('spellLightning');
+    audio.onEvents([damage(0), roll('attack', 'failure')]);
+    expect(duck.targets).toEqual([]);
+    audio.onEvents([damage(3), damage(15), damage(2, true)], { phase: 'impact' });
+    expect(duck.targets.filter(([level]) => level < 1)).toEqual([
+      [0.71, 0, 0.008],
+      [0.6, 0.07, 0.008],
+      [0.6, 0.14, 0.008],
+    ]);
+    expect(duck.targets.at(-1)).toEqual([1, 0.14 + 0.065, 0.06]);
+    audio.playSfx('barrelExplode', 1);
+    audio.setVolumes({ music: 0.4, sfx: 0 });
+    expect(audio.playSfx('crit')).toBe(false);
+    expect(duck.targets.slice(-2)).toEqual([
+      [0.6, 1, 0.008],
+      [1, 1.065, 0.06],
+    ]);
+    expect(music?.gain.value).toBeCloseTo(0.16);
+    audio.setMuted(true);
+    t.flush(500);
+    expect(duck.targets).toEqual([]);
+    expect(duck.value).toBe(1);
+    audio.dispose();
+    expect(c.nodes.every((n) => n.disconnected)).toBe(true);
+  });
+
+  it('routes the final output through a monotonic, symmetric ceiling with headroom even at overload', () => {
+    const c = new FakeAudioContext();
+    const bus = createSynthBus(asCtx(c));
+    const outputs = c.nodes.filter((n) => n.outputs.includes(c.destination));
+    expect(outputs).toHaveLength(1);
+    const ceiling = c.shapers.find((s) => s === outputs[0]);
+    const curve = ceiling?.curve as Float32Array;
+    expect(curve.every((x, i) => Math.abs(x) <= 0.95 && (i === 0 || x >= (curve[i - 1] as number)))).toBe(true);
+    expect(curve[0]).toBeCloseTo(-0.95);
+    expect(curve.at(-1)).toBeCloseTo(0.95);
+    const trim = c.gains.find((g) => g.outputs.includes(ceiling))?.gain.value as number;
+    for (const sample of [-0.5, 0, 0.5]) {
+      expect(curve[((sample * trim + 1) * (curve.length - 1)) / 2]).toBeCloseTo(sample);
+    }
+    bus.disconnect();
+    expect(c.nodes.every((node) => node.disconnected)).toBe(true);
+  });
+});
+
 describe('volumes', () => {
   it('maps UiSettings and clamps values', () => {
     const settings: Pick<UiSettings, 'volume'> = { volume: { master: 0.8, music: 0.6, sfx: 0.8 } };
@@ -678,11 +873,16 @@ describe('GameAudio with a mocked AudioContext', () => {
     const voices = new Voices(asCtx(c), out as unknown as AudioNode, () => 0.3);
     for (const kind of SFX_KINDS) {
       const before = c.started;
+      const index = c.nodes.length;
       expect(() => playSynthSfx(voices, kind, 0)).not.toThrow();
       expect(c.started, kind).toBeGreaterThan(before);
+      for (const src of c.sources.slice(before)) src.onended?.();
+      expect(
+        c.nodes.slice(index).every((node) => node.disconnected),
+        kind,
+      ).toBe(true);
     }
-    for (const src of c.sources) src.onended?.();
-    expect(c.sources.every((src) => src.stopped && src.disconnected)).toBe(true);
+    expect(c.sources.every((src) => src.stopped && src.disconnected && !src.onended)).toBe(true);
     expect(isSfxKind('crit')).toBe(true);
     expect(isSfxKind('nope')).toBe(false);
     // Голоса ограничены по пику (без клиппинга до компрессора), огибающие экспоненциальные.

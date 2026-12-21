@@ -1,3 +1,4 @@
+import type { DamageType } from '@luprodo/rules';
 import { finale } from './music';
 import { midi, type Voices } from './synth';
 
@@ -31,23 +32,137 @@ function scatter(v: Voices, t: number, hz: number, g: number, d: number, count =
 function glass(v: Voices, t: number, g: number) {
   v.noise(t, 3910, g * 2.3, 0.21, { sweep: 1410 });
   for (let i = 0; i < 8; i++) {
-    const dt = v.random();
+    const dt = (i + v.random()) / 8;
     v.tone(t + dt * dt * 0.4, 2360 * v.vary(0.64), g * (1 - dt * 0.66), 0.37 * v.vary(0.5), { pan: v.random() - 0.5 });
   }
 }
 function glints(v: Voices, t: number, notes: number[], gap = 0.075, g = 0.052) {
   for (const [i, n] of notes.entries()) v.bell(t + gap * i, midi(n), g, 1.14, i % 2 ? 0.31 : -0.28);
 }
-function impact(v: Voices, t: number, g: number) {
-  v.drum(t, 68 * v.vary(0.15), g, 0.36);
-  v.noise(t, 3020, g * 0.87, 0.167, { filter: 'lowpass', sweep: 395 });
-  wood(v, t + 0.007, 274, g * 0.37);
+// Stratified strikes: a tight cluster at ignition, isolated stereo embers in the tail.
+function crackle(v: Voices, t: number, hz: number, gain: number, span: number) {
+  for (let i = 0; i < 8; i++) {
+    const dt = ((i + v.random()) / 8) ** 2;
+    v.noise(t + span * dt, hz * v.vary(0.41), gain * (1 - 0.56 * dt), 0.036 * v.vary(0.6), {
+      attack: 0.0004,
+      sweep: hz * 0.4,
+      pan: v.random() - 0.5,
+    });
+  }
 }
-function fire(v: Voices, t: number) {
-  v.noise(t, 520, 0.37, 0.78, { attack: 0.07, sweep: 2800, hold: 0.09 });
-  v.noise(t + 0.09, 1860, 0.42, 1.24, { filter: 'lowpass', sweep: 175 });
-  v.drum(t + 0.085, 48, 0.37, 0.89);
-  scatter(v, t + 0.1, 3650, 0.16, 0.81, 11);
+function clang(v: Voices, t: number, hz: number, g: number) {
+  const f = hz * v.vary(0.021);
+  v.tone(t, f, g, 0.68, { attack: 0.001, fm: { hz: f * 2.71, depth: f * 4.2, decay: 0.092 } });
+  v.tone(t + 0.003, f * 3.19, g * 0.42, 0.39, { pan: 0.24 });
+}
+function arc(v: Voices, t: number, hz: number, g: number) {
+  v.tone(t, hz, g, 0.24, {
+    attack: 0.0008,
+    to: hz * 0.14,
+    glide: 0.086,
+    fm: { hz: 731, depth: 3300, decay: 0.12 },
+  });
+  crackle(v, t, 5250, g * 1.3, 0.16);
+}
+function eruption(v: Voices, t: number) {
+  v.noise(t, 2850, 0.39, 0.47, { attack: 0.002, sweep: 390, saturate: true });
+  v.noise(t + 0.031, 880, 0.36, 1.12, { filter: 'lowpass', sweep: 165, saturate: true });
+  v.drop(t + 0.037, 46, 0.22, 0.87);
+  crackle(v, t + 0.018, 3980, 0.29, 0.77);
+}
+function fizz(v: Voices, t: number, hz: number, span: number) {
+  v.noise(t, hz * 5, 0.32, span, { sweep: hz * 12, q: 1.3 });
+  for (let i = 0; i < 5; i++) {
+    const f = hz * v.vary(0.55);
+    v.tone(t + (span * i * i) / 42, f, 0.1, 0.091, { to: f * 2.8, glide: 0.025, pan: v.random() - 0.5 });
+  }
+}
+
+export interface ImpactFlavor {
+  type: DamageType;
+  amount: number;
+}
+// Material-specific aftermath, independent of the attack roll and weapon/cast wind-up.
+const impacts: Record<DamageType, (v: Voices, t: number) => void> = {
+  slashing(v, t) {
+    v.noise(t, 6370, 0.32, 0.17, { sweep: 940, pan: -0.29 });
+    v.noise(t + 0.017, 1560, 0.27, 0.18, { sweep: 490, saturate: true, pan: 0.26 });
+    steel(v, t + 0.009, 942, 0.108);
+  },
+  piercing(v, t) {
+    wood(v, t, 565, 0.22);
+    v.snap(t + 0.009, 6120, 0.24);
+    v.tone(t + 0.013, 418, 0.158, 0.27, { wave: 'lute', to: 199, glide: 0.056, vibrato: 32 });
+  },
+  bludgeoning(v, t) {
+    clang(v, t, 318, 0.18);
+    wood(v, t + 0.008, 221, 0.21);
+    v.noise(t + 0.015, 1130, 0.32, 0.38, { saturate: true, sweep: 265 });
+    crackle(v, t, 2750, 0.27, 0.21);
+  },
+  fire: eruption,
+  cold(v, t) {
+    glass(v, t, 0.115);
+    glints(v, t + 0.014, [93, 88, 85], 0.041, 0.077);
+    crackle(v, t + 0.035, 5930, 0.24, 0.46);
+  },
+  lightning(v, t) {
+    arc(v, t, 2310, 0.21);
+    v.snap(t + 0.037, 3810, 0.37, 0.29);
+    v.noise(t + 0.051, 1730, 0.41, 0.78, { sweep: 147, saturate: true });
+  },
+  thunder(v, t) {
+    arc(v, t, 856, 0.14);
+    for (const [i, dt] of [0, 0.055, 0.16].entries()) {
+      v.noise(t + dt, 2640 / (i + 1), 0.39 - i * 0.055, 0.71 + i * 0.32, {
+        saturate: true,
+        sweep: 122,
+        pan: i % 2 ? -0.43 : 0.37,
+      });
+    }
+    v.drop(t + 0.064, 42, 0.216, 1.05);
+  },
+  radiant(v, t) {
+    clang(v, t, 587, 0.16);
+    glints(v, t + 0.005, [81, 86, 90, 93], 0.026, 0.096);
+    v.noise(t, 2470, 0.19, 0.51, { sweep: 6840 });
+  },
+  necrotic(v, t) {
+    v.bell(t, 196, 0.17, 1.85);
+    v.tone(t, 831, 0.12, 0.76, { wave: 'choir', to: 138, cutoff: 3250, sweep: 450 });
+    v.noise(t + 0.01, 4580, 0.31, 0.94, { q: 3.6, sweep: 338 });
+  },
+  force(v, t) {
+    v.tone(t, 1320, 0.18, 0.32, { to: 110, glide: 0.117, fm: { hz: 660, depth: 1850, decay: 0.106 } });
+    v.noise(t, 3250, 0.34, 0.34, { sweep: 553 });
+    glints(v, t + 0.027, [76, 83, 88], 0.038, 0.086);
+  },
+  acid(v, t) {
+    fizz(v, t, 558, 0.69);
+    crackle(v, t, 4610, 0.22, 0.38);
+  },
+  poison(v, t) {
+    fizz(v, t, 251, 0.95);
+    v.noise(t, 2220, 0.28, 0.39, { sweep: 363, q: 2 });
+  },
+  psychic(v, t) {
+    v.bell(t, 1175, 0.105, 1.23, -0.38);
+    v.tone(t, 1231, 0.106, 1.18, { to: 1178, pan: 0.38 });
+    v.noise(t, 1640, 0.23, 0.62, { sweep: 6370, q: 5 });
+  },
+};
+function impact(v: Voices, t: number, damage?: ImpactFlavor, crit = false) {
+  // Keep the edge even on a graze. More damage adds body and lowers the pitch, not unbounded gain.
+  const weight = damage ? Math.min(1, Math.sqrt(damage.amount / 24)) : 0.6;
+  const power = crit ? 1 : weight;
+  v.snap(t, 4610, 0.32 + power * 0.11);
+  v.noise(t + 0.004, 1390, 0.2 + power * 0.1, 0.17, { sweep: 425, saturate: true });
+  v.drop(t + 0.006, (104 - weight * 43) * v.vary(0.07), 0.175 + power * 0.12, 0.22 + weight * 0.22);
+  if (damage) impacts[damage.type](v, t);
+  else {
+    wood(v, t + 0.011, 354, 0.192);
+    crackle(v, t, 3020, 0.19, 0.126);
+  }
 }
 function hinge(v: Voices, t: number, heavy: boolean) {
   wood(v, t, heavy ? 181 : 348, 0.16);
@@ -79,8 +194,9 @@ function growl(v: Voices, t: number) {
     });
 }
 function zip(v: Voices, t: number) {
-  rush(v, t, 1070, 0.149, 0.28, -0.43);
-  v.tone(t, 1740 * v.vary(), 0.038, 0.31, { attack: 0.045, to: 677, pan: 0.49 });
+  rush(v, t, 1250, 0.234, 0.21, -0.48);
+  v.noise(t + 0.045, 6330, 0.182, 0.17, { sweep: 2120, pan: 0.38 });
+  v.tone(t, 2040 * v.vary(), 0.057, 0.29, { attack: 0.037, to: 657, pan: 0.49 });
 }
 function step(v: Voices, t: number, pan: number) {
   const f = 114 * v.vary(0.16);
@@ -94,88 +210,108 @@ function swell(v: Voices, t: number, notes: number[], wave: 'horn' | 'bow' | 'ch
 }
 const recipes = {
   swordSlash(v, t) {
-    rush(v, t, 634, 0.31, 0.183, -0.34);
-    steel(v, t + 0.074, 1115, 0.069);
-    v.noise(t + 0.096, 4310, 0.21, 0.091, { sweep: 1380 });
+    v.snap(t, 5490, 0.33, -0.24);
+    rush(v, t, 1020, 0.38, 0.162, -0.42);
+    steel(v, t + 0.016, 1245, 0.121);
+    v.noise(t + 0.074, 5760, 0.25, 0.127, { sweep: 1380, pan: 0.38 });
   },
   heavyCleave(v, t) {
-    rush(v, t, 281, 0.41, 0.296, -0.45);
-    v.drum(t + 0.141, 72, 0.236, 0.32);
-    steel(v, t + 0.151, 459, 0.117);
+    clang(v, t, 482, 0.14);
+    rush(v, t, 382, 0.438, 0.27, -0.45);
+    v.noise(t + 0.013, 4810, 0.31, 0.223, { attack: 0.048, sweep: 730, saturate: true });
+    v.drop(t + 0.099, 79, 0.17, 0.33);
   },
   bluntImpact(v, t) {
-    rush(v, t, 345, 0.21, 0.17);
-    impact(v, t + 0.081, 0.31);
-    scatter(v, t + 0.075, 970, 0.18, 0.084);
+    wood(v, t, 310, 0.195);
+    rush(v, t, 567, 0.38, 0.226, 0.31);
+    clang(v, t + 0.042, 382, 0.123);
+    v.noise(t + 0.047, 1940, 0.32, 0.231, { sweep: 302, saturate: true });
   },
   bowShot(v, t) {
-    v.tone(t, 293 * v.vary(), 0.155, 0.46, { wave: 'lute', to: 138, glide: 0.074, vibrato: 21 });
-    v.tone(t, 491, 0.083, 0.21, { wave: 'harp', to: 376 });
+    v.snap(t, 4920, 0.332);
+    v.tone(t, 367 * v.vary(), 0.21, 0.49, { wave: 'lute', to: 164, glide: 0.067, vibrato: 36 });
+    v.tone(t, 1101, 0.103, 0.23, { wave: 'harp', to: 492, glide: 0.064 });
     zip(v, t + 0.034);
   },
   crossbowShot(v, t) {
-    wood(v, t, 291, 0.19);
-    steel(v, t + 0.013, 812, 0.074);
-    wood(v, t + 0.044, 561, 0.12);
+    v.snap(t, 5810, 0.354);
+    wood(v, t, 654, 0.17);
+    clang(v, t + 0.013, 924, 0.132);
+    v.tone(t + 0.028, 565, 0.154, 0.28, { wave: 'lute', to: 284, glide: 0.036 });
+    wood(v, t + 0.044, 261, 0.169);
     zip(v, t + 0.058);
   },
   throwItem(v, t) {
-    for (let i = 0; i < 3; i++) rush(v, t + i * 0.085, 415 + i * 220, 0.21 - i * 0.04, 0.131, i * 0.37 - 0.37);
+    v.snap(t, 3120, 0.213);
+    for (let i = 0; i < 3; i++) rush(v, t + i * 0.085, 670 + i * 289, 0.26 - i * 0.04, 0.131, i * 0.37 - 0.37);
   },
   beastBite(v, t) {
     growl(v, t);
-    wood(v, t + 0.165, 380, 0.21);
-    impact(v, t + 0.18, 0.21);
+    v.noise(t, 2470, 0.29, 0.37, { sweep: 610, saturate: true });
+    v.snap(t + 0.132, 4010, 0.37);
+    wood(v, t + 0.139, 417, 0.238);
   },
-  hit(v, t) {
-    impact(v, t, 0.374);
-  },
-  crit(v, t) {
-    impact(v, t, 0.436);
-    v.tone(t + 0.012, 91, 0.362, 0.89, { to: 36, glide: 0.19 });
-    steel(v, t + 0.02, 587, 0.101);
-    glints(v, t + 0.025, [74, 81, 86], 0.058, 0.093);
-    scatter(v, t + 0.04, 4360, 0.153, 0.41);
+  hit: impact,
+  crit(v, t, damage) {
+    impact(v, t, damage, true);
+    clang(v, t + 0.018, 732, 0.166);
+    v.drop(t + 0.051, 39, 0.248, 0.89);
+    glints(v, t + 0.052, [74, 81, 86, 90], 0.038, 0.124);
+    crackle(v, t + 0.034, 5360, 0.28, 0.46);
   },
   miss(v, t) {
-    rush(v, t, 995, 0.191, 0.164, 0.39);
+    v.noise(t, 4890, 0.179, 0.149, { sweep: 1660, pan: -0.36 });
+    rush(v, t, 1190, 0.241, 0.147, 0.54);
   },
   shield(v, t) {
-    v.drum(t, 136, 0.22, 0.37);
-    steel(v, t, 507, 0.14);
-    scatter(v, t, 3780, 0.13, 0.2);
+    v.snap(t, 3980, 0.34);
+    clang(v, t, 439, 0.192);
+    v.drop(t + 0.009, 129, 0.19, 0.36);
+    glints(v, t + 0.018, [76, 81], 0.056, 0.093);
   },
   parry(v, t) {
-    steel(v, t, 871, 0.119);
-    steel(v, t + 0.038, 1229, 0.075);
-    rush(v, t, 850, 0.17, 0.144);
+    v.snap(t, 5350, 0.354);
+    clang(v, t, 871, 0.18);
+    steel(v, t + 0.031, 1320, 0.11);
+    v.bell(t + 0.059, 1760, 0.086, 0.7, 0.33);
+    rush(v, t, 1190, 0.23, 0.144);
   },
   death(v, t) {
-    v.tone(t, 137, 0.186, 1.71, { wave: 'bow', cutoff: 612, sweep: 110, to: 44, attack: 0.061 });
-    rush(v, t, 294, 0.24, 0.51);
-    impact(v, t + 0.31, 0.22);
-    scatter(v, t + 0.26, 930, 0.116, 0.39);
+    rush(v, t, 539, 0.28, 0.41);
+    v.noise(t + 0.052, 2910, 0.22, 0.45, { sweep: 241 });
+    v.drop(t + 0.249, 47, 0.27, 0.78);
+    wood(v, t + 0.267, 193, 0.21);
+    scatter(v, t + 0.254, 1840, 0.16, 0.34);
+    for (const note of [38, 45, 53])
+      v.tone(t + 0.26, midi(note), 0.119, 2.06, { wave: 'bow', cutoff: 1540, sweep: 210, attack: 0.036 });
   },
-  spellFire: fire,
+  spellFire(v, t) {
+    v.snap(t, 3920, 0.336);
+    v.noise(t, 840, 0.39, 0.43, { attack: 0.012, sweep: 3830, saturate: true });
+    v.noise(t + 0.055, 1640, 0.36, 0.63, { sweep: 292, filter: 'lowpass' });
+    crackle(v, t + 0.013, 4530, 0.245, 0.46);
+  },
   spellIce(v, t) {
-    glass(v, t, 0.048);
-    glints(v, t, [78, 81, 88, 93], 0.043);
-    scatter(v, t, 5200, 0.171, 0.31);
+    v.snap(t, 5890, 0.285);
+    glass(v, t, 0.093);
+    glints(v, t, [78, 81, 88, 93], 0.043, 0.09);
+    v.noise(t, 2090, 0.186, 0.43, { sweep: 6570, q: 1.75 });
   },
   spellLightning(v, t) {
-    v.noise(t, 4220, 0.407, 0.145, { sweep: 760 });
-    scatter(v, t, 2530, 0.31, 0.122, 9);
-    for (const [i, dt] of [0.043, 0.29, 0.56].entries()) {
-      v.noise(t + dt, 730, 0.429 - i * 0.08, 1.87, { filter: 'lowpass', sweep: 111, q: 5, pan: i % 2 ? 0.48 : -0.33 });
-      v.drum(t + dt, 53 + i * 6, 0.29 - i * 0.07, 0.92);
-    }
+    v.snap(t, 5260, 0.36);
+    arc(v, t, 1650, 0.172);
+    v.tone(t + 0.029, 167, 0.136, 0.43, { to: 890, fm: { hz: 153, depth: 1370, decay: 0.32 } });
+    v.noise(t + 0.059, 1350, 0.26, 0.27, { sweep: 5460 });
   },
   spellRadiant(v, t) {
-    swell(v, t, [50, 57, 62, 69], 'choir');
-    glints(v, t + 0.09, [74, 81, 86]);
-    rush(v, t, 1080, 0.098, 0.41);
+    v.snap(t, 4730, 0.22);
+    glints(v, t, [74, 81, 86], 0.042, 0.115);
+    swell(v, t, [50, 57, 62, 69], 'choir', 0.107);
+    rush(v, t, 1280, 0.167, 0.33);
   },
   spellNecrotic(v, t) {
+    clang(v, t, 329, 0.158);
+    v.noise(t, 4180, 0.253, 0.38, { sweep: 1560, q: 2 });
     for (const n of [45, 51, 60])
       v.tone(t, midi(n), 0.126, 1.64, {
         wave: 'choir',
@@ -189,7 +325,9 @@ const recipes = {
     v.bell(t + 0.112, 164.81, 0.152, 2.4);
   },
   spellArcane(v, t) {
-    rush(v, t, 914, 0.156, 0.34);
+    v.snap(t, 4310, 0.29);
+    v.tone(t, 277, 0.144, 0.32, { to: 880, fm: { hz: 440, depth: 1370, decay: 0.16 } });
+    rush(v, t, 1020, 0.226, 0.29);
     for (const [i, n] of [57, 64, 69, 76].entries())
       v.tone(t + i * 0.041, midi(n) * 0.63, 0.105, 0.62, {
         wave: 'harp',
@@ -197,25 +335,31 @@ const recipes = {
         glide: 0.065,
         pan: i * 0.25 - 0.38,
       });
-    glints(v, t + 0.115, [83, 88], 0.095);
+    glints(v, t + 0.068, [83, 88], 0.072, 0.088);
   },
   spellNature(v, t) {
-    v.drum(t, 75, 0.253, 0.95);
-    v.noise(t, 427, 0.21, 0.92, { attack: 0.15, sweep: 2670 });
-    scatter(v, t + 0.043, 1370, 0.179, 0.5, 13);
+    v.snap(t, 3310, 0.23);
+    v.drop(t, 87, 0.197, 0.51);
+    v.noise(t, 690, 0.294, 0.75, { attack: 0.054, sweep: 3490 });
+    scatter(v, t + 0.014, 3370, 0.196, 0.46, 9);
     for (let i = 0; i < 4; i++) wood(v, t + 0.038 + i * 0.092, 241 + i * 57, 0.082);
   },
   spellCounter(v, t) {
-    rush(v, t, 1300, 0.24, 0.19);
-    glass(v, t + 0.083, 0.086);
-    v.drum(t + 0.086, 64, 0.31, 0.484);
+    v.snap(t, 5130, 0.328);
+    v.tone(t, 1175, 0.144, 0.23, { to: 147, glide: 0.08, fm: { hz: 587, depth: 1850, decay: 0.09 } });
+    rush(v, t, 1300, 0.24, 0.16);
+    glass(v, t + 0.071, 0.106);
+    v.drop(t + 0.076, 67, 0.236, 0.42);
   },
   spiritualWeapon(v, t) {
-    rush(v, t, 720, 0.217, 0.35);
-    steel(v, t + 0.134, 734, 0.091);
-    glints(v, t + 0.173, [81, 86, 90]);
+    clang(v, t, 734, 0.146);
+    rush(v, t, 970, 0.276, 0.31);
+    steel(v, t + 0.087, 1175, 0.095);
+    glints(v, t + 0.106, [81, 86, 90], 0.056, 0.082);
   },
   wildShape(v, t) {
+    v.snap(t, 3540, 0.311);
+    crackle(v, t + 0.025, 2490, 0.198, 0.27);
     growl(v, t);
     v.tone(t + 0.063, 173, 0.146, 1.43, {
       wave: 'choir',
@@ -228,11 +372,15 @@ const recipes = {
     glints(v, t + 0.212, [64, 71, 76, 83]);
   },
   heal(v, t) {
-    for (const [i, n] of [50, 57, 62, 66, 73, 76].entries()) v.pluck(t + i * 0.066, n, 0.118);
-    glints(v, t + 0.29, [81, 88], 0.084, 0.045);
+    v.bell(t, midi(78), 0.103, 0.91);
+    v.noise(t, 2870, 0.113, 0.37, { sweep: 5630 });
+    for (const [i, n] of [50, 57, 62, 66, 73, 76].entries()) v.pluck(t + i * 0.06, n, 0.143);
+    glints(v, t + 0.23, [81, 88, 90], 0.081, 0.071);
   },
   buff(v, t) {
-    swell(v, t, [50, 57, 62], 'horn', 0.118);
+    v.snap(t, 3890, 0.212);
+    glints(v, t, [74, 78, 81], 0.049, 0.082);
+    swell(v, t, [50, 57, 62], 'horn', 0.135);
     swell(v, t + 0.13, [66, 69], 'bow', 0.073);
     rush(v, t, 420, 0.124, 0.46);
   },
@@ -242,7 +390,8 @@ const recipes = {
   },
   jump(v, t) {
     rush(v, t, 521, 0.192, 0.32);
-    impact(v, t + 0.413, 0.171);
+    v.drum(t + 0.413, 68, 0.171, 0.36);
+    wood(v, t + 0.42, 274, 0.073);
   },
   chestOpen(v, t) {
     hinge(v, t, false);
@@ -254,22 +403,26 @@ const recipes = {
     v.drum(t + 0.54, 64, 0.173, 0.58);
   },
   barrelExplode(v, t) {
+    v.snap(t, 4550, 0.423);
     wood(v, t, 171, 0.234);
-    scatter(v, t, 1420, 0.25, 0.253, 12);
-    fire(v, t + 0.063);
-    v.drum(t + 0.24, 41, 0.334, 1.38);
+    eruption(v, t + 0.011);
+    scatter(v, t + 0.042, 1840, 0.25, 0.39, 9);
+    v.drop(t + 0.132, 41, 0.213, 1.17);
   },
   potionDrink(v, t) {
-    wood(v, t, 615, 0.108);
+    v.snap(t, 3220, 0.169);
+    v.bell(t, 1590, 0.076, 0.38);
+    wood(v, t, 615, 0.133);
     for (const [i, f] of [429, 212, 336, 193].entries())
       v.tone(t + i * 0.106, f * v.vary(), 0.129, 0.139, { to: f * 2.1, glide: 0.075, attack: 0.016 });
-    glints(v, t + 0.429, [78, 81], 0.072, 0.036);
+    glints(v, t + 0.39, [78, 81], 0.072, 0.067);
   },
   potionThrow(v, t) {
     zip(v, t);
-    glass(v, t + 0.235, 0.067);
-    v.noise(t + 0.246, 1790, 0.21, 0.471, { sweep: 620 });
-    glints(v, t + 0.28, [74, 81, 90]);
+    v.snap(t + 0.23, 5610, 0.317);
+    glass(v, t + 0.235, 0.108);
+    fizz(v, t + 0.246, 389, 0.39);
+    glints(v, t + 0.28, [74, 81, 90], 0.063, 0.084);
   },
   lootPickup(v, t) {
     steel(v, t, 1280, 0.047);
@@ -334,7 +487,7 @@ const recipes = {
   defeat(v, t) {
     finale(v, t, false);
   },
-} satisfies Record<string, (v: Voices, t: number) => void>;
+} satisfies Record<string, (v: Voices, t: number, damage?: ImpactFlavor) => void>;
 
 export type SfxKind = keyof typeof recipes;
 export const SFX_KINDS = Object.keys(recipes) as SfxKind[];
@@ -345,6 +498,6 @@ export function effectsChannel(kind: SfxKind) {
     ? 'magic'
     : 'sfx';
 }
-export function playSynthSfx(v: Voices, kind: SfxKind, at: number) {
-  recipes[kind](v, Math.max(at, v.ctx.currentTime));
+export function playSynthSfx(v: Voices, kind: SfxKind, at: number, damage?: ImpactFlavor) {
+  recipes[kind](v, Math.max(at, v.ctx.currentTime), damage);
 }

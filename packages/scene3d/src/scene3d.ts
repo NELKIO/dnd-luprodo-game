@@ -66,6 +66,7 @@ import {
   createWildShapeCharacter,
   WILD_SHAPE_DEFS,
 } from './characters/loadCharacter';
+import { createCombatCamera } from './combatCamera';
 import { generateDecor } from './decor';
 import { mapKit } from './kitMapping';
 import { createLights, gradientSky, type SceneLights, sunDirection } from './lighting';
@@ -1132,6 +1133,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Подача.
       presentApi = {
+        // Sample after characters.update: live positions alone miss the procedural jump arc.
+        ...createCombatCamera(ctx, controller, (id) => characters.get(id)?.root.position ?? session.live.get(id)?.pos),
         session,
         character: (id) => characters.get(id),
         prop: (id) => props.get(id),
@@ -1161,7 +1164,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
         focus(id) {
           const p = session.live.get(id)?.pos;
-          if (p) controller?.focus({ point: p });
+          if (p) controller?.rig.focus(p, { grounded: true, easeIn: true });
         },
       };
       presenter = createPresenter(
@@ -1201,6 +1204,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       clearEndedCache();
       if (shadows) renderer.shadowMap.autoUpdate = true;
       presenter?.cancel();
+      controller?.stopFollow();
       hitStop = 0;
       // Snap also restores status auras after a seek or skipped presentation.
       characters.snap(state);

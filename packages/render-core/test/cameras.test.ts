@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createIsoFixedRig } from '../src/cameras/isoFixed';
 import { createOrbitRig } from '../src/cameras/orbit';
 import { boundsFromMap, mapHeightSamplers, yawForward, yawRight } from '../src/cameras/rig';
@@ -140,6 +140,111 @@ describe('тактическая камера и контроллер (клав�
     expect(pitchDown(tactical.camera)).toBeGreaterThan(80 * DEG);
     ctl.setMode('free');
     expect(host.camera).toBe(free.camera);
+  });
+});
+
+describe('grounded camera tracking', () => {
+  function setup() {
+    const host = stubHost();
+    const { el, dom, win } = stubDom();
+    const free = createTacticalRig(host);
+    const tactical = createTacticalRig(host);
+    const onUserPan = vi.fn();
+    const ctl = createCameraController(host, { free, tactical, onUserPan });
+    ctl.attach(dom);
+    const point = new THREE.Vector3(12, 8, 1);
+    const source = vi.fn(() => point);
+    ctl.follow(source);
+    return { ctl, free, tactical, point, source, onUserPan, el, win };
+  }
+
+  it('samples once per frame, smooths XZ and transfers tracking across modes', () => {
+    const { ctl, free, point, source, tactical } = setup();
+    ctl.update(1 / 60);
+    expect(free.target.x).toBeGreaterThan(0);
+    expect(free.target.x).toBeLessThan(point.x);
+    point.set(15, 42, 3);
+    ctl.update(1 / 60);
+    expect(source).toHaveBeenCalledTimes(2);
+    expect(free.goal.target.toArray()).toEqual([15, 0, 3]);
+    ctl.setMode('tactical');
+    point.x = 18;
+    settle(ctl);
+    expect(tactical.target.x).toBeCloseTo(18);
+    ctl.stopFollow();
+    point.x = 45;
+    settle(ctl);
+    expect(tactical.target.x).toBeCloseTo(18);
+  });
+
+  it.each(['KeyW', 'ArrowUp', 'Alt+LMB', 'Shift+RMB'])(
+    '%s yields from visible position, cancelling even pending travel',
+    (input) => {
+      const { ctl, free, point, onUserPan, win, el, source } = setup();
+      ctl.update(1 / 60);
+      const visible = free.target.clone();
+      if (input.includes('+')) {
+        el.dispatch(
+          'pointerdown',
+          ev({
+            button: input === 'Alt+LMB' ? 0 : 2,
+            altKey: input === 'Alt+LMB',
+            stopPropagation: vi.fn(),
+            clientX: 0,
+            clientY: 0,
+          }),
+        );
+        el.dispatch('pointermove', ev({ clientX: 12, clientY: 0, shiftKey: input === 'Shift+RMB' }));
+      } else {
+        win.dispatch('keydown', ev({ code: input }));
+        ctl.update(1 / 60);
+        win.dispatch('keyup', ev({ code: input }));
+      }
+      expect(onUserPan).toHaveBeenCalledOnce();
+      point.x = 99;
+      source.mockClear();
+      settle(ctl);
+      expect(source).not.toHaveBeenCalled();
+      expect(visible.distanceTo(free.target)).toBeGreaterThan(0);
+      expect(visible.distanceTo(free.target)).toBeLessThan(2);
+    },
+  );
+
+  it('wheel, pinch, horizontal swipe, Q/E, orbit drag and programmatic pan do not signal user pan', () => {
+    const { ctl, free, point, onUserPan, el, win } = setup();
+    free.pan(2, 1);
+    for (const wheel of [{ deltaY: 10 }, { deltaY: 15, ctrlKey: true }, { deltaX: 50 }])
+      el.dispatch('wheel', ev(wheel));
+    for (const button of [1, 2]) {
+      el.dispatch('pointerdown', ev({ button, clientX: 0, clientY: 0 }));
+      el.dispatch('pointermove', ev({ clientX: 50, clientY: 20 }));
+      el.dispatch('pointerup', ev({ button }));
+    }
+    for (const code of ['KeyQ', 'KeyE']) {
+      win.dispatch('keydown', ev({ code }));
+      ctl.update(0.1);
+      win.dispatch('keyup', ev({ code }));
+    }
+    point.x = 11;
+    settle(ctl);
+    expect(free.target.x).toBeCloseTo(point.x);
+    expect(onUserPan).not.toHaveBeenCalled();
+  });
+
+  it('clamps before sampling the floor and retains the last valid elevation over a column', () => {
+    const host = stubHost();
+    const free = createTacticalRig(host, { ...mapHeightSamplers(MINI), bounds: boundsFromMap(MINI) });
+    const ctl = createCameraController(host, { free });
+    const p = new THREE.Vector3(2.25, 30, 7);
+    ctl.follow(() => p);
+    settle(ctl);
+    expect(free.target.y).toBeCloseTo(3);
+    p.set(5.5, 50, 3.5);
+    settle(ctl);
+    expect(free.target.y).toBeCloseTo(3);
+    p.set(-30, 90, 2);
+    settle(ctl);
+    expect(free.target.toArray()).toEqual([0, 0, 2]);
   });
 });
 

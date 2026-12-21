@@ -11,6 +11,7 @@ export const DEFAULT_SKIN: SkinId = SKIN_IDS[0];
 export const PRESETS = ['sakura', 'twilight'] as const;
 export type AtmospherePreset = (typeof PRESETS)[number];
 export const DEFAULT_PRESET = PRESETS[0];
+export const HUB_DEFAULT_PRESET: AtmospherePreset = 'twilight';
 
 /** Пресет по умолчанию для конкретного сценария (сумеречные главы открываются в `twilight`). */
 export function defaultPresetForScenario(scenario?: string): AtmospherePreset {

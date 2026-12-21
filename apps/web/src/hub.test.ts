@@ -34,6 +34,10 @@ describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданны
           onCreator: noop,
         }),
       );
+      expect(html).toContain('hub--twilight');
+      expect(html).toContain('hub/twilight.jpg');
+      expect(html).toMatch(/data-preset-pick="twilight"[^>]*aria-pressed="true"/);
+      expect(html).toMatch(/data-preset-pick="sakura"[^>]*aria-pressed="false"/);
       const i1 = html.indexOf('data-menu-tournament');
       const i2 = html.indexOf('data-menu-caravan');
       const i3 = html.indexOf('data-menu-trial');

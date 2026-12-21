@@ -11,9 +11,10 @@ import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
 import type { SaveRecord } from './saves';
 import {
-  DEFAULT_PRESET,
+  type AtmospherePreset,
   DEFAULT_SKIN,
   type GameRoute,
+  HUB_DEFAULT_PRESET,
   type Lang,
   parseRoute,
   type RoomInvite,
@@ -74,6 +75,7 @@ function OnlineGame({
 
 function App() {
   const [route, setRoute] = useState<Route>(() => parseRoute(window.location.search));
+  const [hubPreset, setHubPreset] = useState<AtmospherePreset>(HUB_DEFAULT_PRESET);
   const [audio] = useState(createAppAudio);
   useEffect(() => {
     const unlock = attachUnlock(audio, window);
@@ -85,10 +87,10 @@ function App() {
     };
   }, [audio]);
   useEffect(() => {
-    if (route.page === 'hub') audio.setScene(`hub-${DEFAULT_PRESET}`, DEFAULT_PRESET);
+    if (route.page === 'hub') audio.setScene(`hub-${hubPreset}`, hubPreset);
     else if (route.page === 'battle' || route.page === 'creator') audio.setScene('prep', null);
     else if (route.page === 'gallery') audio.setScene(null, null);
-  }, [route.page, audio]);
+  }, [route.page, hubPreset, audio]);
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
   const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(undefined);
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
@@ -270,6 +272,8 @@ function App() {
       <Hub
         lang={route.lang}
         credits={route.credits}
+        preset={hubPreset}
+        onPresetChange={setHubPreset}
         onLang={(lang) => go({ ...route, lang }, true)}
         onCredits={(credits) => go({ ...route, credits })}
         onPlay={(preset, cp, scenario) => {

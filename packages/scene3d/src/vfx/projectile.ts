@@ -25,7 +25,15 @@ export type ProjectileKind =
   | 'potion'
   | 'generic';
 
+export interface FlightOptions {
+  speed?: number;
+  orb?: boolean;
+  /** Borrowed vector, reused between flights. Copy coordinates if needed after the call. */
+  onUpdate?: (pos: THREE.Vector3, progress: number) => void;
+}
+
 interface Flight {
+  onUpdate: FlightOptions['onUpdate'];
   obj: THREE.Object3D;
   from: THREE.Vector3;
   to: THREE.Vector3;
@@ -286,12 +294,7 @@ export function flightDuration(kind: ProjectileKind, dist: number, speed = defau
 
 export interface ProjectileSystem {
   readonly group: THREE.Group;
-  fire(
-    kind: ProjectileKind,
-    from: THREE.Vector3,
-    to: THREE.Vector3,
-    opts?: { speed?: number; orb?: boolean },
-  ): Promise<void>;
+  fire(kind: ProjectileKind, from: THREE.Vector3, to: THREE.Vector3, opts?: FlightOptions): Promise<void>;
   update(dt: number): void;
   dispose(): void;
 }
@@ -452,6 +455,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
             : Math.min(0.8, dist * 0.04);
       return new Promise<void>((resolve) => {
         flights.push({
+          onUpdate: opts.onUpdate,
           obj,
           from: from.clone(),
           to: to.clone(),
@@ -488,6 +492,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
         } else if (!f.spin && _n.distanceToSquared(_p) > 1e-8) {
           f.obj.lookAt(_n);
         }
+        f.onUpdate?.(_p, k);
         if (k >= 1) {
           flights[i] = flights[flights.length - 1] as Flight;
           flights.pop();

@@ -15,12 +15,13 @@ vi.mock('@luprodo/render-core', async (importOriginal) => {
     ...core,
     createThreeContext: () => ({
       scene: new THREE.Scene(),
+      canvas: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
       renderer: { shadowMap: {}, info: {} },
       size: { width: 800, height: 600, pixelRatio: 1 },
       onResize: vi.fn(() => vi.fn()),
       dispose: vi.fn(),
     }),
-    createCameraController: vi.fn(() => ({ focus: vi.fn(), attach: vi.fn(() => vi.fn()), dispose: vi.fn() })),
+    createCameraController: vi.fn(core.createCameraController),
     createOverlayLayer: () => ({ dispose: vi.fn() }),
     pickMap: (_ctx: ThreeCtx, _map: unknown, _x: number, _y: number, colliders: Map<string, THREE.Object3D>) =>
       colliders.has('skeleton1') ? { entity: 'skeleton1' } : {},
@@ -99,6 +100,47 @@ describe('Scene3D без WebGL', () => {
       expect(skeleton.root.visible).toBe(true);
     } finally {
       session.presentation.attach(null);
+      scene.dispose();
+    }
+  });
+
+  it('sync releases the live presentation camera before the interrupted move resolves', async () => {
+    const { session, scene, loader } = setup();
+    vi.mocked(createAssetLoader).mockResolvedValueOnce(loader);
+    try {
+      await scene.init();
+      const actor = session.getState().party.leader;
+      const controller = scene.controller;
+      expect.assert(controller);
+      let arrive!: () => void;
+      vi.spyOn(session.live, 'arrival').mockReturnValue(
+        new Promise<void>((resolve) => {
+          arrive = resolve;
+        }),
+      );
+      const follow = vi.spyOn(controller, 'follow');
+      const stop = vi.spyOn(controller, 'stopFollow');
+      const packet = scene.present([
+        {
+          t: 'moved',
+          actor,
+          path: [
+            { x: 1, y: 0, z: 1 },
+            { x: 9, y: 0, z: 1 },
+          ],
+          seq: 1,
+          kind: 'walk',
+          cost: 0,
+        },
+      ]);
+      expect(follow).toHaveBeenCalledOnce();
+      scene.sync(session.getState());
+      expect(stop).toHaveBeenCalled();
+      stop.mockClear();
+      arrive();
+      await packet;
+      expect(stop).not.toHaveBeenCalled();
+    } finally {
       scene.dispose();
     }
   });

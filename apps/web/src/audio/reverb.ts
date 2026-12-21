@@ -31,43 +31,68 @@ export function createSynthBus(ctx: BaseAudioContext) {
   const master = own(ctx.createGain());
   master.gain.value = 0;
   const compressor = own(ctx.createDynamicsCompressor());
-  compressor.threshold.value = -13;
-  compressor.knee.value = 14;
-  compressor.ratio.value = 5;
-  compressor.attack.value = 0.003;
-  compressor.release.value = 0.21;
+  compressor.threshold.value = -8;
+  compressor.knee.value = 8;
+  compressor.ratio.value = 3;
+  compressor.attack.value = 0.014;
+  compressor.release.value = 0.15;
   master.connect(compressor);
-  // Smooth safety ceiling even for transients faster than the compressor's attack.
+  // WaveShaper clamps its input to ±1. Map ±2 into that domain so hot sums reach
+  // the flat part of the knee smoothly, with unity gain below the knee.
+  const trim = own(ctx.createGain());
+  trim.gain.value = 0.5;
+  compressor.connect(trim);
   const ceiling = own(ctx.createWaveShaper());
   ceiling.curve = Float32Array.from({ length: 4097 }, (_, i) => {
-    const x = i / 2048 - 1;
+    const x = i / 1024 - 2;
     return Math.abs(x) < 0.72 ? x : Math.sign(x) * (0.72 + 0.23 * Math.tanh((Math.abs(x) - 0.72) / 0.23));
   });
-  compressor.connect(ceiling);
+  trim.connect(ceiling);
   ceiling.connect(ctx.destination);
   const hall = own(ctx.createConvolver());
   hall.buffer = chamber(ctx);
   const cut = own(ctx.createBiquadFilter());
   cut.type = 'highpass';
-  cut.frequency.value = 155;
+  cut.frequency.value = 225;
   cut.connect(hall);
   hall.connect(master);
-  function channel(wet: number) {
+  const presence = own(ctx.createBiquadFilter());
+  presence.type = 'peaking';
+  presence.frequency.value = 3150;
+  presence.Q.value = 0.78;
+  presence.gain.value = 1.8;
+  presence.connect(master);
+  // Duck post-slider, including the music send, never the effects or ambient bed.
+  const duck = own(ctx.createGain());
+  function channel(wet: number, dest: AudioNode = master, insert?: AudioNode) {
     const dry = own(ctx.createGain());
     dry.gain.value = 0;
-    dry.connect(master);
+    if (insert) dry.connect(insert);
+    const post = insert ?? dry;
+    post.connect(dest);
     const send = own(ctx.createGain());
     send.gain.value = wet;
-    dry.connect(send);
+    post.connect(send);
     send.connect(cut);
     return dry;
   }
   return {
     master,
-    music: channel(0.35),
+    music: channel(0.29, master, duck),
     ambient: channel(0.28),
-    sfx: channel(0.12),
-    magic: channel(0.48),
+    sfx: channel(0.1, presence),
+    magic: channel(0.31, presence),
+    duckMusic(at: number, heavy: boolean) {
+      // Retrigger from the current level, not a stack of multiplicative dips.
+      // ~95% attack in 24 ms, 98% recovery in 240 ms.
+      duck.gain.cancelScheduledValues(at);
+      duck.gain.setTargetAtTime(heavy ? 0.6 : 0.71, at, 0.008);
+      duck.gain.setTargetAtTime(1, at + 0.065, 0.06);
+    },
+    resetDuck() {
+      duck.gain.cancelScheduledValues(ctx.currentTime);
+      duck.gain.setValueAtTime(1, ctx.currentTime);
+    },
     ui: channel(0.055),
     disconnect() {
       for (const node of nodes) node.disconnect();

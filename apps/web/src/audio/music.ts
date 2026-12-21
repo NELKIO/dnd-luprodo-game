@@ -339,8 +339,9 @@ export function startMusic(
     const span = (score.meter * 60) / score.bpm;
     let index = Math.max(0, Math.ceil((now - origin) / span));
     result.entry = origin + index * span;
-    // Match quieter plucked passages to the denser percussion mix.
-    track.output.gain.setTargetAtTime(isBattle(theme) ? 1.24 : 1.55, result.entry, isBattle(theme) ? 0.075 : 0.29);
+    // Leave space for contact transients, especially over the doubled boss percussion.
+    const level = theme === 'combat-boss' ? 0.76 : theme === 'combat' ? 0.91 : 1.34;
+    track.output.gain.setTargetAtTime(level, result.entry, isBattle(theme) ? 0.075 : 0.29);
     function queue() {
       // After tab throttling skip missed bars rather than playing a burst of late notes.
       index = Math.max(index, Math.ceil((ctx.currentTime - origin - 0.025) / span));

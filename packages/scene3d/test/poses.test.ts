@@ -315,6 +315,13 @@ describe('3D jump arc animation', () => {
     expect(wave).toHaveBeenCalledOnce();
     expect(emit).toHaveBeenCalled();
 
+    // A longer live interpolation must not drag the model and tracking camera back after landing.
+    liveSpy.mockReturnValue({ pos: from, facing: 0, moving: true, kind: 'jump', progress: 0.8 });
+    characters.update(1 / 60, state);
+    expect(view.root.position.x).toBeCloseTo(to.x, 4);
+    liveSpy.mockReturnValue({ pos: from, facing: 0, moving: true, kind: 'walk', progress: 0.1 });
+    characters.update(1 / 60, state);
+    expect(view.root.position.x).toBeCloseTo(from.x, 4);
     liveSpy.mockRestore();
     characters.dispose();
   });

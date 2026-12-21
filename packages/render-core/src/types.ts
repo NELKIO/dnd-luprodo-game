@@ -150,7 +150,10 @@ export interface CameraRig {
   readonly pitch: number;
   /** Сглаживание, ввод с клавиатуры, обновление матриц камеры. Раз в кадр. */
   update(dt: number): void;
-  focus(p: Vec3, opts?: { instant?: boolean }): void;
+  /** grounded: only use XZ; sample the floor after clamping, retaining the last height over obstacles. */
+  focus(p: Vec3, opts?: { instant?: boolean; grounded?: boolean; damping?: number; easeIn?: boolean }): void;
+  /** Physical pan input only, not programmatic pan, orbit or zoom. Returns an unsubscribe function. */
+  onUserPan?(listener: () => void): () => void;
   /** Поворот по рысканию на `deg` градусов (плавно). Положительный — взгляд поворачивается вправо по экрану (E). */
   rotate(deg: number): void;
   /** `steps > 0` — ближе. */

@@ -19,6 +19,17 @@ body,
   --hub-card-border: #977144;
   --hub-card-outline: #97714488;
   --hub-card-rim: 0 18px 60px #000b, inset 0 0 28px #0008, 0 0 42px #d9824518;
+  --hub-control-bg: #100e14e6;
+  --hub-hover-bg: #3a2c25;
+  --hub-pressed-bg: linear-gradient(130deg, #553525, #2c201c);
+  --hub-pressed-ring: inset 0 0 0 3px #160e1059;
+  --hub-btn-bg: linear-gradient(90deg, #0003, #ffd5940a, #0003), #201c20;
+  --hub-chapter-bg: linear-gradient(90deg, #0002, #ffd59408, #0002), #181418e0;
+  --hub-chapter-border: #6b5036;
+  --hub-util-divider: #97714438;
+  --hub-util-border: #7a5b3c66;
+  --hub-util-hover: #2c201b;
+  --hub-dev-bg: #201710;
   --hub-font-title: "Cormorant Garamond", Georgia, serif;
   display: flex;
   flex-direction: column;
@@ -37,6 +48,7 @@ body,
   transition: background-color 280ms ease;
 }
 .hub--twilight {
+  --hub-panel: #101426;
   --hub-line: #686b8f;
   --hub-dim: #b9bdd6;
   --hub-accent: #f0cf88;
@@ -49,6 +61,17 @@ body,
   --hub-card-border: #8a86a8;
   --hub-card-outline: #d4a6575c;
   --hub-card-rim: 0 18px 60px #020410cc, inset 0 0 30px #020410aa, 0 0 48px #6b84df2b, inset 0 1px 0 #a8baf544;
+  --hub-control-bg: #0b0f21e6;
+  --hub-hover-bg: #20274a;
+  --hub-pressed-bg: linear-gradient(130deg, #2b3460, #161c36);
+  --hub-pressed-ring: inset 0 0 0 3px #070a1866;
+  --hub-btn-bg: linear-gradient(90deg, #0003, #9db4ff0a, #0003), #13182e;
+  --hub-chapter-bg: linear-gradient(90deg, #0002, #9db4ff08, #0002), #101428e6;
+  --hub-chapter-border: #5c638a;
+  --hub-util-divider: #686b8f4d;
+  --hub-util-border: #686b8f7a;
+  --hub-util-hover: #1b2240;
+  --hub-dev-bg: #0e1226;
 }
 .hub-bar,
 .hub-link,
@@ -86,7 +109,7 @@ body,
 .hub select {
   font: inherit;
   color: inherit;
-  background: #100e14e6;
+  background: var(--hub-control-bg);
   border: 1px solid var(--hub-line);
   padding: 9px 14px;
   cursor: pointer;
@@ -101,13 +124,13 @@ body,
 .hub button:enabled:hover,
 .hub select:hover {
   border-color: var(--hub-accent);
-  background-color: #3a2c25;
+  background-color: var(--hub-hover-bg);
 }
 .hub button[aria-pressed="true"] {
   color: #ffe2a8;
-  background: linear-gradient(130deg, #553525, #2c201c);
+  background: var(--hub-pressed-bg);
   border-color: var(--hub-accent);
-  box-shadow: inset 0 0 0 3px #160e1059;
+  box-shadow: var(--hub-pressed-ring);
 }
 .hub-main {
   width: min(90%, 1240px);
@@ -175,7 +198,7 @@ body,
 .hub .hub-btn {
   font: 700 20px var(--hub-font-title);
   padding: 9px 18px;
-  background: linear-gradient(90deg, #0003, #ffd5940a, #0003), #201c20;
+  background: var(--hub-btn-bg);
 }
 .hub-save-group {
   display: grid;
@@ -221,8 +244,8 @@ body,
 .hub .hub-btn--chapter {
   font: 700 17px / 1.2 var(--hub-font-title);
   padding: 7px 14px;
-  background: linear-gradient(90deg, #0002, #ffd59408, #0002), #181418e0;
-  border-color: #6b5036;
+  background: var(--hub-chapter-bg);
+  border-color: var(--hub-chapter-border);
 }
 .hub-util-row {
   display: flex;
@@ -231,7 +254,7 @@ body,
   gap: 10px;
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid #97714438;
+  border-top: 1px solid var(--hub-util-divider);
 }
 .hub .hub-util-btn {
   flex: 1 1 0;
@@ -240,11 +263,11 @@ body,
   font-size: 13px;
   color: var(--hub-dim);
   background: transparent;
-  border-color: #7a5b3c66;
+  border-color: var(--hub-util-border);
 }
 .hub .hub-util-btn:enabled:hover {
   color: var(--hub-text);
-  background-color: #2c201b;
+  background-color: var(--hub-util-hover);
 }
 .hub-dev {
   position: relative;
@@ -263,7 +286,7 @@ body,
   gap: 12px;
   padding: 20px;
   border: 1px solid var(--hub-line);
-  background: #201710;
+  background: var(--hub-dev-bg);
 }
 .hub-dev label {
   white-space: nowrap;

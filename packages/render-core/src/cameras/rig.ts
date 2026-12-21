@@ -30,6 +30,7 @@ import * as THREE from 'three';
 import type { CameraBounds, CameraRig, CameraView, RigCamera, RigKind, ViewHost } from '../types';
 
 const DEG = Math.PI / 180;
+const FOCUS_RAMP = 0.08;
 /** Полярный угол держится вдали от вертикали, чтобы `lookAt` с `up = +Y` не вырождался. */
 const MIN_POLAR = 0.02;
 const MAX_POLAR = Math.PI / 2 - 0.02;
@@ -195,6 +196,17 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
   const panZoomRange = cfg.panZoomRange === undefined ? (persp ? PERSP_PAN_ZOOM : null) : cfg.panZoomRange;
   const snapPx = !persp && cfg.snapPixels && cfg.snapPixels > 0 ? cfg.snapPixels : 0;
 
+  const panListeners = new Set<() => void>();
+  let focusDamping = cfg.damping;
+  let focusing = false;
+  let easeIn = 0;
+  const userPan = () => {
+    // Take control from the visible position, not a possibly distant pending focus.
+    if (focusing) {
+      goalTarget.copy(target);
+    }
+    for (const listener of panListeners) listener();
+  };
   let rotHeld = 0;
   /** Зажатые клавиши сдвига и их сумма (без обхода множества в кадре). */
   const panHeld = new Set<string>();
@@ -342,6 +354,8 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
 
   /** Сдвиг перетаскиванием: точка земли под курсором едет вместе с ним (цель и текущее значение — сразу). */
   const dragPan = (dx: number, dy: number) => {
+    if (!dx && !dy) return;
+    userPan();
     const wpp = worldPerPixel();
     // По вертикали экран ложится на землю под углом: пиксель вертикали ≈ wpp / cos(полярного угла).
     const ground = Math.min(1 / Math.max(Math.cos(polar), 1e-3), MAX_GROUND_STRETCH);
@@ -391,6 +405,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       const d = clamp(dt, 0, 0.1);
       if (rotHeld !== 0 && cfg.rotateStepDeg === undefined) goalYaw -= rotHeld * cfg.rotateSpeedDeg * DEG * d;
       if (panR || panF) {
+        userPan();
         // W+D не быстрее W: вектор ввода нормируется.
         let ir = clamp(panR, -1, 1);
         let iff = clamp(panF, -1, 1);
@@ -412,15 +427,31 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       zoom = stepTo(zoom, goalZoom, k, epsZoom);
       freePolar = stepTo(freePolar, goalFreePolar, k);
       pitchOffset = stepTo(pitchOffset, goalPitch, k);
+      // Integrate a short linear acceleration ramp for fixed combat cuts. Continuous tracks
+      // already have motion of their own and need the full response from frame one.
+      let tracking = focusDamping === cfg.damping ? k : 1 - Math.exp(-focusDamping * d);
+      if (easeIn > 0) {
+        const remaining = Math.max(0, easeIn - d);
+        const travel = d - (easeIn * easeIn - remaining * remaining) / (2 * FOCUS_RAMP);
+        easeIn = remaining;
+        tracking = 1 - Math.exp(-focusDamping * travel);
+      }
       target.set(
-        stepTo(target.x, goalTarget.x, k, epsPos),
+        stepTo(target.x, goalTarget.x, tracking, epsPos),
         stepTo(target.y, goalTarget.y, k, epsPos),
-        stepTo(target.z, goalTarget.z, k, epsPos),
+        stepTo(target.z, goalTarget.z, tracking, epsPos),
       );
       apply(k);
     },
+    onUserPan(listener) {
+      panListeners.add(listener);
+      return () => panListeners.delete(listener);
+    },
     focus(p, opts) {
-      goalTarget.set(p.x, p.y, p.z);
+      focusing = !opts?.instant;
+      easeIn = focusing && opts?.easeIn ? FOCUS_RAMP : 0;
+      focusDamping = opts?.damping && Number.isFinite(opts.damping) && opts.damping > 0 ? opts.damping : cfg.damping;
+      goalTarget.set(p.x, opts?.grounded ? goalTarget.y : p.y, p.z);
       clampGoal();
       if (opts?.instant) {
         target.copy(goalTarget);
@@ -434,6 +465,9 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       goalZoom = clamp(goalZoom / cfg.zoom.step ** steps, cfg.zoom.min, cfg.zoom.max);
     },
     pan(r, f) {
+      easeIn = 0;
+      focusing = false;
+      focusDamping = cfg.damping;
       yawForward(goalYaw, fwd);
       yawRight(goalYaw, right);
       goalTarget.addScaledVector(right, r).addScaledVector(fwd, f);
@@ -443,6 +477,9 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       return { target: { x: goalTarget.x, y: goalTarget.y, z: goalTarget.z }, yaw: goalYaw };
     },
     setView(v: CameraView, opts) {
+      easeIn = 0;
+      focusing = !opts?.instant;
+      focusDamping = cfg.damping;
       goalTarget.set(v.target.x, v.target.y, v.target.z);
       clampGoal();
       goalYaw = v.yaw;
@@ -628,6 +665,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       };
     },
     dispose() {
+      panListeners.clear();
       unsubscribe();
     },
   };

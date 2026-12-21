@@ -47,12 +47,17 @@ export interface CameraControllerOptions {
   toggleKey?: string | null;
   /** Позиция существа для `focus({ entity })` (обычно `session.live.get(id)?.pos`). */
   resolveEntity?: (id: EntityId) => Vec3 | undefined;
+  onUserPan?: () => void;
 }
 
 export interface CameraController extends RendererCamera {
   readonly mode: CameraMode;
   /** Активный риг. */
   readonly rig: CameraRig;
+  /** Sample before smoothing each frame. The release function only stops this particular track. */
+  follow(source: () => Vec3 | null | undefined, opts?: { damping?: number }): () => void;
+  stopFollow(): void;
+  onUserPan(listener: () => void): () => void;
   update(dt: number): void;
   /** Ввод активного рига + клавиша режима. Возвращает отписку. */
   attach(dom: HTMLElement): () => void;
@@ -67,6 +72,14 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
   let detachKey: (() => void) | null = null;
   const toggleKey = opts.toggleKey === undefined ? 'KeyO' : opts.toggleKey;
 
+  const listeners = new Set<() => void>();
+  if (opts.onUserPan) listeners.add(opts.onUserPan);
+  let track: (() => void) | undefined;
+  const userPan = () => {
+    track = undefined;
+    for (const listener of listeners) listener();
+  };
+  let offPan = rig.onUserPan?.(userPan);
   rig.activate();
 
   const ctl: CameraController = {
@@ -80,7 +93,9 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       const next = m === 'tactical' && opts.tactical ? opts.tactical : opts.free;
       if (next === rig) return;
       next.setView(rig.getView(), { instant: true });
+      offPan?.();
       rig = next;
+      offPan = rig.onUserPan?.(userPan);
       mode = next === opts.free ? 'free' : 'tactical';
       rig.activate();
       if (dom) {
@@ -90,7 +105,28 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
     },
     focus(t, o) {
       const p = t.point ?? (t.entity !== undefined ? opts.resolveEntity?.(t.entity) : undefined);
-      if (p) rig.focus(p, o);
+      if (p) {
+        ctl.stopFollow();
+        rig.focus(p, o);
+      }
+    },
+    onUserPan(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    follow(source, options) {
+      const config = { ...options, grounded: true };
+      const sample = () => {
+        const p = source();
+        if (p) rig.focus(p, config);
+      };
+      track = sample;
+      return () => {
+        if (track === sample) ctl.stopFollow();
+      };
+    },
+    stopFollow() {
+      track = undefined;
     },
     rotate(deg) {
       rig.rotate(deg);
@@ -99,6 +135,7 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       rig.zoom(d);
     },
     update(dt) {
+      track?.();
       rig.update(dt);
     },
     attach(el) {
@@ -131,6 +168,9 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
       };
     },
     dispose() {
+      ctl.stopFollow();
+      offPan?.();
+      listeners.clear();
       detachRig?.();
       detachKey?.();
       opts.free.dispose();

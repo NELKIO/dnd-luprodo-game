@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { defaultPresetForScenario, inviteUrl, normalizeSkinId, parseInvite, parseRoute, routeSearch } from './url';
+import {
+  DEFAULT_PRESET,
+  defaultPresetForScenario,
+  HUB_DEFAULT_PRESET,
+  inviteUrl,
+  normalizeSkinId,
+  parseInvite,
+  parseRoute,
+  routeSearch,
+} from './url';
 
 describe('url', () => {
   it('routes gallery, menu, credits, creator, battle lobby and game', () => {
@@ -34,6 +43,8 @@ describe('url', () => {
   });
 
   it('defaults to S4 sakura even on retired links or invalid presets', () => {
+    expect(DEFAULT_PRESET).toBe('sakura');
+    expect(HUB_DEFAULT_PRESET).toBe('twilight');
     expect(parseRoute('?cp=aoe')).toMatchObject({ skin: 's4-pixel-3d', preset: 'sakura', cp: 'aoe' });
     expect(parseRoute('?skin=s2&cp=nowhere&lang=de&ui=0&dev=1&preset=night')).toMatchObject({
       skin: 's4-pixel-3d',

@@ -7,7 +7,7 @@ import { Credits } from './Credits';
 import { hubT } from './i18n/hubT';
 import { formatSaveMeta, SaveSlotsModal, saveChapterLabel } from './SaveSlotsModal';
 import { defaultSaveStorage, latestSave, type SaveRecord } from './saves';
-import { type AtmospherePreset, DEFAULT_PRESET, DEFAULT_SKIN, type Lang, PRESETS } from './url';
+import { type AtmospherePreset, DEFAULT_SKIN, HUB_DEFAULT_PRESET, type Lang, PRESETS } from './url';
 import './hub.css';
 
 export { formatSaveMeta, saveChapterLabel };
@@ -15,6 +15,8 @@ export { formatSaveMeta, saveChapterLabel };
 export interface HubProps {
   lang: Lang;
   credits: boolean;
+  preset?: AtmospherePreset;
+  onPresetChange?(preset: AtmospherePreset): void;
   onLang(lang: Lang): void;
   onCredits(open: boolean): void;
   onPlay(preset: AtmospherePreset, cp: CheckpointId, scenario?: string): void;
@@ -28,10 +30,26 @@ function preview(preset: AtmospherePreset) {
   return shots.includes(shot) ? assetUrl(`hub/${shot}.jpg`) : assetUrl('assets/art/panels/panel-prologue-01.webp');
 }
 
-export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSimulator, onCreator }: HubProps) {
+export function Hub({
+  lang,
+  credits,
+  preset: controlledPreset,
+  onPresetChange,
+  onLang,
+  onCredits,
+  onPlay,
+  onContinue,
+  onSimulator,
+  onCreator,
+}: HubProps) {
   const t = hubT(lang);
   const [cp, setCp] = useState<CheckpointId>('start');
-  const [preset, setPreset] = useState<AtmospherePreset>(DEFAULT_PRESET);
+  const [localPreset, setLocalPreset] = useState<AtmospherePreset>(HUB_DEFAULT_PRESET);
+  const preset = controlledPreset ?? localPreset;
+  const setPreset = (next: AtmospherePreset) => {
+    if (controlledPreset === undefined) setLocalPreset(next);
+    onPresetChange?.(next);
+  };
   const [save, setSave] = useState<SaveRecord | null>(() => latestSave(defaultSaveStorage()));
   const [savesOpen, setSavesOpen] = useState(false);
   const creditsBtn = useRef<HTMLButtonElement>(null);

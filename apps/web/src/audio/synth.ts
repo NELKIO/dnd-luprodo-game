@@ -61,6 +61,9 @@ function noiseBuffer(ctx: BaseAudioContext): AudioBuffer {
   return buf;
 }
 
+// Saturate the exciter, not the envelope: more harmonics without raising the voice peak.
+const crunch = Float32Array.from({ length: 1025 }, (_, i) => Math.tanh(2.6 * (i / 512 - 1)));
+
 interface Shape {
   attack?: number;
   hold?: number;
@@ -73,6 +76,8 @@ interface Shape {
   to?: number;
   glide?: number;
   vibrato?: number;
+  saturate?: boolean;
+  fm?: { hz: number; depth: number; decay: number };
 }
 
 /** A voice group owns every source, envelope and filter (also future notes cancelled mid-bar). */
@@ -139,6 +144,12 @@ export class Voices {
         filter.connect(env);
         input = filter;
       }
+      if (shape.saturate) {
+        const drive = own(ctx.createWaveShaper());
+        drive.curve = crunch;
+        drive.connect(input);
+        input = drive;
+      }
       if (shape.pan) {
         const pan = own(ctx.createStereoPanner());
         pan.pan.value = shape.pan;
@@ -161,16 +172,24 @@ export class Voices {
         else osc.setPeriodicWave(waveform(ctx, wave));
         osc.frequency.setValueAtTime(hz, at);
         if (shape.to) osc.frequency.exponentialRampToValueAtTime(shape.to, at + (shape.glide ?? attack + tail * 0.52));
-        if (shape.vibrato) {
-          const lfo = own(ctx.createOscillator());
-          sources.push(lfo);
+        if (shape.fm || shape.vibrato) {
+          const mod = own(ctx.createOscillator());
+          sources.push(mod);
           const depth = own(ctx.createGain());
-          lfo.frequency.value = 5.1 * this.vary(0.12);
-          depth.gain.setValueAtTime(0, at);
-          depth.gain.linearRampToValueAtTime(shape.vibrato, at + 0.32);
-          lfo.connect(depth);
-          depth.connect(osc.detune);
-          lfo.start(at);
+          mod.connect(depth);
+          if (shape.fm) {
+            // Audio-rate FM: noisy inharmonic sidebands collapse back into the carrier.
+            mod.frequency.value = shape.fm.hz;
+            depth.gain.setValueAtTime(shape.fm.depth, at);
+            depth.gain.linearRampToValueAtTime(0, at + shape.fm.decay);
+            depth.connect(osc.frequency);
+          } else {
+            mod.frequency.value = 5.1 * this.vary(0.12);
+            depth.gain.setValueAtTime(0, at);
+            depth.gain.linearRampToValueAtTime(shape.vibrato ?? 0, at + 0.32);
+            depth.connect(osc.detune);
+          }
+          mod.start(at);
         }
         osc.connect(input);
         osc.onended = cleanup;
@@ -187,6 +206,20 @@ export class Voices {
   }
   noise(at: number, cutoff: number, gain: number, tail: number, shape: Shape = {}) {
     this.voice(at, null, gain, tail, { filter: 'bandpass', cutoff, ...shape });
+  }
+  /** Dry leading edge, then the lower, wider fracture a few ms later. */
+  snap(at: number, hz: number, gain: number, pan = 0) {
+    this.noise(at, hz * this.vary(0.07), gain, 0.033, { attack: 0.0006, q: 0.9, pan });
+    this.noise(at + 0.005, hz * 0.58, gain * 0.72, 0.078, { attack: 0.001, sweep: hz * 0.22, pan: -pan });
+  }
+  /** Short, harmonically rich pitch dive that also reads on small speakers. */
+  drop(at: number, hz: number, gain: number, tail: number) {
+    this.tone(at, hz * 3.8, gain, tail, {
+      attack: 0.0015,
+      to: hz,
+      glide: Math.min(0.115, tail * 0.19),
+      saturate: true,
+    });
   }
   bell(at: number, hz: number, gain: number, tail = 1.4, pan = 0) {
     this.tone(at, hz, gain, tail, { pan });
