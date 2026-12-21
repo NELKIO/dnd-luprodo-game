@@ -11,6 +11,7 @@ import {
   DEFAULT_BAR,
   editBar,
   loadBar,
+  resolveBarRows,
   type Socket,
   saveBar,
 } from '../src/slots/hotbarLayout';
@@ -78,15 +79,27 @@ describe('hotbar editor', () => {
     expect(editBar(unlocked, move(main[0], main[0]))).toBe(unlocked);
   });
 
-  it('clamps rows to 2–4 and pages instead of deleting the last row', () => {
+  it('auto-collapses empty rows when rows is null, clamps explicit rows to 1–4, and pages instead of deleting bottom rows', () => {
+    // 2 actions in 16 columns -> 1 row (no empty 2nd row!)
+    expect(DEFAULT_BAR.rows).toBeNull();
+    expect(resolveBarRows(DEFAULT_BAR, actions, order, 16)).toBe(1);
+    // 18 actions in 16 columns -> 2 rows automatically
+    const many = Array.from({ length: 18 }, (_, i) => slot(`s${i}`));
+    expect(resolveBarRows(DEFAULT_BAR, many, arrangeBar(many, null), 16)).toBe(2);
+    // Moving an action into slot index 17 (row 2) expands auto rows to 2
+    const movedRow2 = editBar(unlocked, move(main[1], main[17]));
+    expect(movedRow2.rows).toBeNull();
+    if (!movedRow2.order) throw new Error('Missing layout');
+    expect(resolveBarRows(movedRow2, actions, movedRow2.order, 16)).toBe(2);
+
     let bar = unlocked;
     for (let i = 0; i < 6; i++) bar = editBar(bar, { type: 'rows', delta: 1 });
     expect(bar.rows).toBe(4);
     bar = editBar(bar, move(main[1], main[39]));
     for (let i = 0; i < 6; i++) bar = editBar(bar, { type: 'rows', delta: -1 });
-    expect(bar.rows).toBe(2);
+    expect(bar.rows).toBe(1);
     if (!bar.order) throw new Error('Missing layout');
-    const overflow = barPage(actions, bar.order, bar.rows * 10, 99);
+    const overflow = barPage(actions, bar.order, 20, 99);
     expect(overflow.pages).toBe(2);
     expect(overflow.main[19]?.slot?.id).toBe('fireball');
     expect(barPage(actions, bar.order, 40, 0).main[39]?.slot?.id).toBe('fireball');

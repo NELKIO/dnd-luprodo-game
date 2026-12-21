@@ -16,6 +16,7 @@ import {
   nextTrapIndex,
   setVisionOverlay,
 } from '../src/keyboard';
+import { nextReactionFocus } from '../src/slots/ReactionPrompt';
 import { UiStore } from '../src/store';
 import { OPEN_DELAY_MS, TipStore } from '../src/tooltip/store';
 import { DEFAULT_SETTINGS, type UiWindows } from '../src/types';
@@ -58,6 +59,7 @@ function setup(
     dialogue?: Partial<DialogueVM>;
     hover?: Partial<HoverInfoVM> | null;
     roll?: boolean;
+    reaction?: boolean;
     windows?: UiWindows;
   } = {},
 ) {
@@ -65,6 +67,7 @@ function setup(
   const visionCalls: boolean[] = [];
   const sent: Command[] = [];
   const session = {
+    getState: () => (opts.reaction ? { pendingReaction: { id: 'rx-1' } } : {}),
     vm: {
       hoverInfo: () => (opts.hover ?? null) as HoverInfoVM | null,
       pendingRoll: () => (opts.roll ? { canContinue: false } : null),
@@ -351,5 +354,38 @@ describe('ловушка фокуса окна', () => {
     expect(nextTrapIndex(3, 1, false)).toBeNull();
     expect(nextTrapIndex(3, 1, true)).toBeNull();
     expect(nextTrapIndex(0, -1, false)).toBe(-1);
+  });
+});
+
+describe('клавиатура: окно реакции', () => {
+  it('при активной реакции Space/Enter/цифры не уходят в конец хода и контроллер боя', () => {
+    const k = setup({ reaction: true });
+    k.press(key('Space'));
+    k.press(key('Enter'));
+    k.press(key('Digit1'));
+    expect(k.keys).toEqual([]);
+  });
+
+  it('стрелки переключают Применить/Пропустить, круги ячеек и политику на будущее', () => {
+    const dims = { optionCount: 3, policyCount: 3 };
+    let f = nextReactionFocus({ row: 'actions', index: 0 }, 'right', dims);
+    expect(f).toEqual({ row: 'actions', index: 1 });
+    f = nextReactionFocus(f, 'left', dims);
+    expect(f).toEqual({ row: 'actions', index: 0 });
+    f = nextReactionFocus(f, 'up', dims);
+    expect(f).toEqual({ row: 'options', index: 0 });
+    f = nextReactionFocus(f, 'right', dims);
+    expect(f).toEqual({ row: 'options', index: 1 });
+    f = nextReactionFocus(f, 'down', dims);
+    expect(f).toEqual({ row: 'actions', index: 1 });
+    f = nextReactionFocus(f, 'down', dims);
+    expect(f).toEqual({ row: 'policy', index: 1 });
+    f = nextReactionFocus(f, 'right', dims);
+    expect(f).toEqual({ row: 'policy', index: 2 });
+    // Без кругов ячеек стрелка вверх из actions не падает
+    expect(nextReactionFocus({ row: 'actions', index: 0 }, 'up', { optionCount: 1, policyCount: 2 })).toEqual({
+      row: 'actions',
+      index: 0,
+    });
   });
 });

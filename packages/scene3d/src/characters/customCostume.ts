@@ -18,7 +18,7 @@ export function skin(x: number, y: number, lift = 0.007): Point {
 }
 
 export function replacesEars(speciesId?: string) {
-  return ['elf', 'gnome', 'halfling', 'orc', 'dragonborn'].includes(speciesId ?? '');
+  return ['elf', 'dwarf', 'gnome', 'halfling', 'tiefling', 'orc', 'dragonborn'].includes(speciesId ?? '');
 }
 
 export function face(a: Look) {
@@ -49,9 +49,18 @@ export function eyes(a: Look) {
   for (const k of [-1, 1]) {
     const x = k * 0.168;
     if (k < 0 && a.headgear === 'eyepatch') continue;
-    const brow = skin(k * 0.17, 0.519);
-    frame.rod(a.hairColor, skin(k * 0.083, 0.493), brow, 0.017, 0.015);
-    frame.rod(a.hairColor, brow, skin(k * 0.252, 0.525), 0.015, 0.009);
+    // Dwarves carry their brows on the sculpted ridge, even on rigs with baked eyes.
+    if (a.speciesId !== 'dwarf') {
+      const arch = (root: number, peak: number, tip: number, length: number, weight: number) => {
+        const brow = skin(k * 0.17, peak);
+        frame.rod(a.hairColor, skin(k * 0.083, root), brow, weight, weight * 0.9);
+        frame.rod(a.hairColor, brow, skin(k * length, tip), weight * 0.9, weight * 0.45);
+      };
+      if (a.speciesId === 'gnome') arch(0.512, 0.574, 0.526, 0.257, 0.024);
+      else if (a.speciesId === 'halfling') arch(0.51, 0.539, 0.504, 0.253, 0.019);
+      else if (a.speciesId === 'elf') arch(0.494, 0.524, 0.549, 0.298, 0.014);
+      else arch(0.493, 0.519, 0.525, 0.252, 0.017);
+    }
     oval(frame, ink, x, 0.379, 0.413, 0.101, 0.092, 0.028);
     oval(frame, '#fff8ee', x, 0.367, 0.425, 0.096, 0.081, 0.026);
     oval(frame, ink, x, 0.374, 0.445, 0.067, 0.082, 0.012);

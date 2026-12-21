@@ -278,7 +278,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     if ('portraitId' in patch) setPortraitLocked(true);
     update((d) => {
       const next: CharacterAppearance = { ...d.appearance, ...patch };
-      if (next.facialHair === undefined || next.facialHair === 'none') delete next.facialHair;
+      if (next.facialHair === undefined) delete next.facialHair;
       if (next.headgear === undefined || next.headgear === 'none') delete next.headgear;
       if (next.faceMark === undefined || next.faceMark === 'none') delete next.faceMark;
       return { ...d, appearance: next };
@@ -2098,8 +2098,8 @@ function AppearanceTab({
               type="button"
               key={f}
               className="cc-pill"
-              aria-pressed={activeFacialHair === f}
-              onClick={() => set({ facialHair: f === 'none' ? undefined : f })}
+              aria-pressed={a.speciesId === 'dwarf' && a.facialHair === undefined ? false : activeFacialHair === f}
+              onClick={() => set({ facialHair: f })}
               data-creator-facial-hair={f}
             >
               {t(`ui.creator.facialHairStyle.${f}`)}

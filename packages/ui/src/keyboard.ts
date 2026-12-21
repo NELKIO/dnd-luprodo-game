@@ -162,6 +162,7 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
     }
     return;
   }
+  if (session.getState?.()?.pendingReaction) return;
   const dlg = session.vm.dialogue();
   if (dlg) {
     if (hasModal(st.windows)) return;

@@ -1,3 +1,4 @@
+import { FACIAL_HAIR_STYLES } from '@luprodo/game';
 import { type Creature, compileMap, type GameState, type MapDef, type MapProp } from '@luprodo/rules';
 import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
@@ -200,7 +201,7 @@ describe('appearance3d', () => {
   const SPECIES_CASES: readonly [SpeciesId, number, number, number][] = [
     ['human', 1, 1, 1],
     ['elf', 0.91, 1.06, 0.98],
-    ['dwarf', 1.24, 0.8, 1.04],
+    ['dwarf', 1.24, 0.84, 1.04],
     ['halfling', 0.86, 0.7, 1.18],
     ['tiefling', 0.96, 1.02, 1],
     ['gnome', 0.88, 0.68, 1.2],
@@ -270,10 +271,10 @@ describe('appearance3d', () => {
       },
       {
         id: 'dwarf',
-        headDelta: 1,
+        headDelta: 2,
         chestDelta: 0,
-        mustFind: ['species:dwarf:beard', 'species:dwarf:clasp'],
-        hidesBaseEars: false,
+        mustFind: ['species:dwarf:features', 'species:dwarf:beard', 'species:dwarf:clasp'],
+        hidesBaseEars: true,
         hairColor: '#b5562a',
       },
       {
@@ -286,10 +287,10 @@ describe('appearance3d', () => {
       },
       {
         id: 'tiefling',
-        headDelta: 1,
+        headDelta: 2,
         chestDelta: 1,
-        mustFind: ['species:tiefling:horns', 'species:tiefling:tail'],
-        hidesBaseEars: false,
+        mustFind: ['species:tiefling:ears', 'species:tiefling:horns', 'species:tiefling:tail'],
+        hidesBaseEars: true,
         skinTone: '#a04452',
       },
       {
@@ -354,7 +355,7 @@ describe('appearance3d', () => {
       } else {
         expect(tracked).toHaveLength(sc.headDelta + sc.chestDelta);
         expect(tracked[0]?.parent).toBe(rig.head);
-        if (sc.chestDelta) expect(tracked[1]?.parent).toBe(rig.chest);
+        if (sc.chestDelta) expect(tracked[sc.headDelta]?.parent).toBe(rig.chest);
         let draws = 0;
         for (const node of tracked) {
           draws += assertFiniteGeometry(node, `species:${sc.id}`);
@@ -381,9 +382,8 @@ describe('appearance3d', () => {
         if (name === 'species:elf:ears' || name === 'species:gnome:ears') {
           found.geometry.computeBoundingBox();
           earBounds[name] = found.geometry.boundingBox?.getSize(new THREE.Vector3()) as THREE.Vector3;
-          expect((found.material as THREE.MeshToonMaterial).color.getHexString()).toBe(
-            new THREE.Color(sc.skinTone).getHexString(),
-          );
+          const skin = new THREE.Color().fromBufferAttribute(found.geometry.getAttribute('color'), 0);
+          expect(skin.getHexString()).toBe(new THREE.Color(sc.skinTone).getHexString());
         }
         if (name === 'species:tiefling:tail') {
           expect((found.material as THREE.MeshToonMaterial).color.getHexString()).toBe(
@@ -411,6 +411,31 @@ describe('appearance3d', () => {
     expect(rig.earL.visible).toBe(true);
     expect(rig.head.scale.x).toBeCloseTo(1, 5);
     expect(rig.root.scale.x).toBeCloseTo(1, 5);
+  });
+
+  it.each([true, false])('keeps dwarf anatomy with exactly one facial hair choice (customFace=%s)', (customFace) => {
+    const { root, head, earL, earR } = makeTestRig();
+    const dwarf = { ...BASE_APPEARANCE, speciesId: 'dwarf' };
+    for (const style of [undefined, ...FACIAL_HAIR_STYLES, undefined]) {
+      applyCharacterAppearance(root, style ? { ...dwarf, facialHair: style } : dwarf, { customFace });
+      const features = head.getObjectByName('species:dwarf:features') as THREE.Mesh;
+      expect(features.parent).toBe(head);
+      expect(features.userData.appearanceSpecies).toBe(true);
+      const box = features.geometry.boundingBox as THREE.Box3;
+      expect(box.max.x).toBeGreaterThan(0.56); // broad ears
+      expect(box.max.y).toBeGreaterThan(0.57); // raised brows
+      expect(box.max.z).toBeGreaterThan(0.5); // nose
+      expect([earL.visible, earR.visible]).toEqual([false, false]);
+      const hair: string[] = [];
+      head.traverse(({ name }) => {
+        if (/^(facialHair:|species:dwarf:(beard$|clasp$))/.test(name)) hair.push(name);
+      });
+      if (style === undefined) expect(hair).toEqual(['species:dwarf:beard', 'species:dwarf:clasp']);
+      else expect(hair).toEqual(style === 'none' ? [] : [`facialHair:${style}`]);
+    }
+    disposeAppearance(root);
+    expect([earL.visible, earR.visible]).toEqual([true, true]);
+    expect(head.getObjectByName('species:dwarf:features')).toBeUndefined();
   });
 
   it('все 4 outfitStyle создают различимые силуэты и чисто освобождаются', () => {

@@ -25,6 +25,7 @@ import {
   loadBar,
   MAX_ROWS,
   MIN_ROWS,
+  resolveBarRows,
   saveBar,
 } from './hotbarLayout';
 
@@ -402,15 +403,16 @@ function ActionGrid({
   const editing = !layout.locked;
   const tabs = useMemo(() => bar.tabs.map((x) => ({ ...x, slots: stackHotbarSlots(x.slots) })), [bar]);
   const current = tabs.find((x) => x.id === tab);
-  const { page, pages, main, utility, order } = useMemo(() => {
+  const { page, pages, main, utility, order, displayRows } = useMemo(() => {
     const all = tabs.flatMap((x) => x.slots);
     const order = arrangeBar(
       [...all.filter((x) => x.tier === 'urgent'), ...all.filter((x) => x.tier !== 'urgent')],
       layout.order,
     );
     const visible = current ? { main: current.slots.map((s) => s.id), utility: [] } : order;
-    return { ...barPage(all, visible, columns * layout.rows, requested), order };
-  }, [columns, current, layout.order, layout.rows, requested, tabs]);
+    const displayRows = resolveBarRows(layout, all, visible, columns);
+    return { ...barPage(all, visible, columns * displayRows, requested), order, displayRows };
+  }, [columns, current, layout, requested, tabs]);
 
   // Remember new actions once slotted, without writing on hover, charge or targeting updates.
   useEffect(() => {
@@ -435,8 +437,8 @@ function ActionGrid({
     if (change.type === 'reset' || tab !== 'all') {
       setTab('all');
       setPage(0);
-    } else if (change.type === 'rows') {
-      setPage(Math.floor((page * layout.rows) / next.rows));
+    } else if (change.type === 'rows' && next.rows !== null) {
+      setPage(Math.floor((page * displayRows) / next.rows));
     }
   }
   const lockTip = t(editing ? 'ui.bar.lock' : 'ui.bar.unlock');
@@ -464,18 +466,18 @@ function ActionGrid({
               type="button"
               title={t('ui.bar.less')}
               aria-label={t('ui.bar.less')}
-              disabled={layout.rows === MIN_ROWS}
-              onClick={() => edit({ type: 'rows', delta: -1 })}
+              disabled={displayRows <= MIN_ROWS}
+              onClick={() => edit({ type: 'rows', delta: -1, current: displayRows })}
             >
               −
             </button>
-            <span title={t('ui.bar.rows', { n: layout.rows })}>{layout.rows}</span>
+            <span title={t('ui.bar.rows', { n: displayRows })}>{displayRows}</span>
             <button
               type="button"
               title={t('ui.bar.more')}
               aria-label={t('ui.bar.more')}
-              disabled={layout.rows === MAX_ROWS}
-              onClick={() => edit({ type: 'rows', delta: 1 })}
+              disabled={displayRows >= MAX_ROWS}
+              onClick={() => edit({ type: 'rows', delta: 1, current: displayRows })}
             >
               +
             </button>

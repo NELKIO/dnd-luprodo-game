@@ -108,11 +108,82 @@ describe('live creator wardrobe', () => {
         expect(part.parent).toBeNull();
       }
     }
-    apply({ speciesId: 'dwarf', facialHair: 'fullBeard' });
+    clearCharacterAppearance(root);
+  });
+
+  it('keeps the default dwarf braids below the eyes and in front of heavy plate on the turntable', () => {
+    const { apply, mesh, root, head } = rig();
+    head.position.y = 0.22;
+    head.scale.setScalar(0.78);
+    apply({ speciesId: 'dwarf', outfitStyle: 'heavy' });
+    root.updateMatrixWorld(true);
+    const frame = mesh('eyes:frame').geometry.boundingBox as THREE.Box3;
+    const braid = mesh('species:dwarf:beard');
+    const beard = braid.geometry.getAttribute('position');
+    const point = new THREE.Vector3();
+    const plate = new THREE.Box3().setFromObject(mesh('outfit:heavy:trim'), true);
+    let lowestDepth = Infinity;
+    let mustacheTop = -Infinity;
+    for (let i = 0; i < beard.count; i++) {
+      if (Math.abs(beard.getX(i)) < frame.max.x) mustacheTop = Math.max(mustacheTop, beard.getY(i));
+      if (beard.getY(i) < -0.07) {
+        point.fromBufferAttribute(beard, i).applyMatrix4(braid.matrixWorld);
+        lowestDepth = Math.min(lowestDepth, point.z);
+      }
+    }
+    expect(mustacheTop).toBeLessThan(frame.min.y);
+    expect(lowestDepth).toBeGreaterThan(plate.max.z);
+    const clasp = new THREE.Box3().setFromObject(mesh('species:dwarf:clasp'), true);
+    expect(clasp.min.z).toBeGreaterThan(plate.max.z);
+    clearCharacterAppearance(root);
+  });
+
+  it.each([
+    ['dwarf', 'clasp'],
+    ['elf', 'ears'],
+    ['tiefling', 'horns'],
+  ])('refreshes %s jewelry without losing the accent to skin or hair tint', (speciesId, part) => {
+    const { apply, mesh, root } = rig();
+    const name = `species:${speciesId}:${part}`;
+    apply({ speciesId });
+    const before = mesh(name);
+    const accentColor = '#22edaa';
+    apply({ speciesId, accentColor });
+    const after = mesh(name);
+    expect(after).not.toBe(before);
+    const colors = after.geometry.getAttribute('color');
+    const swatches = new Set<string>();
+    for (let i = 0; i < colors.count; i++) {
+      swatches.add(new THREE.Color().fromBufferAttribute(colors, i).multiply(after.material.color).getHexString());
+    }
+    expect(swatches.has(accentColor.slice(1))).toBe(true);
+    apply({ speciesId, accentColor });
+    expect(mesh(name)).toBe(after);
+    clearCharacterAppearance(root);
+  });
+
+  it('keeps dyed dwarf brows after shaving and restores the braid when the override is cleared', () => {
+    const { apply, mesh, get, root } = rig();
+    const dwarf = { speciesId: 'dwarf', hairStyle: 'bald' } as const;
+    apply(dwarf);
+    const faceWidth = mesh('appearance:face').geometry.boundingBox?.max.x;
+    const beard = mesh('species:dwarf:beard');
+    apply({ ...dwarf, facialHair: 'none' });
+    expect(get('species:dwarf:beardGroup')).toBeUndefined();
+    const features = mesh('species:dwarf:features');
+    expect(features.geometry.boundingBox?.max.x).toBeGreaterThan(faceWidth ?? Infinity);
+    const dyed = { ...dwarf, hairColor: '#b5562a' };
+    apply({ ...dyed, facialHair: 'none' });
+    expect(mesh('species:dwarf:features').geometry.getAttribute('color').array).not.toEqual(
+      features.geometry.getAttribute('color').array,
+    );
+    apply({ ...dyed, facialHair: 'goatee' });
+    expect(mesh('facialHair:goatee').material.color.getHexString()).toBe('b5562a');
     expect(get('species:dwarf:beard')).toBeUndefined();
-    apply({ speciesId: 'dwarf' });
-    expect(get('facialHair:fullBeard')).toBeUndefined();
-    expect(get('species:dwarf:beard')).toBeUndefined();
+    apply(dyed);
+    expect(get('facialHair:goatee')).toBeUndefined();
+    expect(mesh('species:dwarf:beard')).not.toBe(beard);
+    expect(mesh('species:dwarf:beard').material.color.getHexString()).toBe('b5562a');
     clearCharacterAppearance(root);
   });
 
@@ -231,7 +302,7 @@ describe('live creator wardrobe', () => {
         eyeColor: pick(EYE_COLORS, i),
         headgear: pick(HEADGEAR_STYLES, i),
         faceMark: pick(FACE_MARKS, i),
-        facialHair: pick(FACIAL_HAIR_STYLES, i),
+        ...(i % 3 === 0 ? {} : { facialHair: pick(FACIAL_HAIR_STYLES, i) }),
         cloakStyle: pick(CLOAK_STYLES, i),
       };
       apply(changes);

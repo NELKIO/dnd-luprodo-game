@@ -1,6 +1,6 @@
 import type { HotbarSlotVM } from '@luprodo/game';
 
-export const MIN_ROWS = 2;
+export const MIN_ROWS = 1;
 export const MAX_ROWS = 4;
 export const HOTKEYS = '1234567890';
 
@@ -8,11 +8,12 @@ type Strip = 'main' | 'utility';
 type Order = Record<Strip, (string | null)[]>;
 export interface BarLayout {
   locked: boolean;
-  rows: number;
+  /** null = automatically fit rows (1..MAX_ROWS) to occupied slots; integer = explicit user row count. */
+  rows: number | null;
   /** null keeps the VM's dynamic priority order until the first manual move. */
   order: Order | null;
 }
-export const DEFAULT_BAR: BarLayout = { locked: true, rows: MIN_ROWS, order: null };
+export const DEFAULT_BAR: BarLayout = { locked: true, rows: null, order: null };
 
 export function barKey(actor: string, template?: string, battleName?: string) {
   return `luprodo:hotbar:v1:${JSON.stringify([actor, template, battleName])}`;
@@ -32,14 +33,10 @@ export function loadBar(key: string, storage?: StorageLike): BarLayout {
     const raw = (storage ?? window.localStorage).getItem(key);
     if (!raw) return DEFAULT_BAR;
     const { locked, rows, order } = JSON.parse(raw);
-    if (
-      typeof locked === 'boolean' &&
-      Number.isInteger(rows) &&
-      rows >= MIN_ROWS &&
-      rows <= MAX_ROWS &&
-      (order === null || validOrder(order))
-    )
+    const validRows = rows === null || (Number.isInteger(rows) && rows >= MIN_ROWS && rows <= MAX_ROWS);
+    if (typeof locked === 'boolean' && validRows && (order === null || validOrder(order))) {
       return { locked, rows, order };
+    }
   } catch {
     // SSR, private browsing or malformed data.
   }
@@ -72,6 +69,22 @@ export function arrangeBar(slots: readonly HotbarSlotVM[], saved: Order | null):
   return order;
 }
 
+/**
+ * Effective visible row count: uses explicit user choice when pinned, otherwise collapses empty bottom rows
+ * so bars that fit on one row never waste space on an empty second row.
+ */
+export function resolveBarRows(
+  layout: Pick<BarLayout, 'rows'>,
+  slots: readonly HotbarSlotVM[],
+  visible: Order,
+  columns: number,
+): number {
+  if (layout.rows !== null) return Math.max(MIN_ROWS, Math.min(MAX_ROWS, layout.rows));
+  const live = new Set(slots.map((s) => s.id));
+  const extent = visible.main.findLastIndex((id) => id !== null && live.has(id)) + 1;
+  return Math.max(MIN_ROWS, Math.min(MAX_ROWS, Math.ceil(extent / Math.max(1, columns))));
+}
+
 export interface Socket {
   strip: Strip;
   index: number;
@@ -97,7 +110,7 @@ export function barPage(slots: readonly HotbarSlotVM[], order: Order, size: numb
 export type BarEdit =
   | { type: 'toggle' }
   | { type: 'reset' }
-  | { type: 'rows'; delta: 1 | -1 }
+  | { type: 'rows'; delta: 1 | -1; current?: number }
   | { type: 'move'; order: Order; from: Socket; to: Socket };
 
 export function editBar(layout: BarLayout, edit: BarEdit): BarLayout {
@@ -105,7 +118,8 @@ export function editBar(layout: BarLayout, edit: BarEdit): BarLayout {
   if (layout.locked) return layout;
   if (edit.type === 'reset') return DEFAULT_BAR;
   if (edit.type === 'rows') {
-    return { ...layout, rows: Math.max(MIN_ROWS, Math.min(MAX_ROWS, layout.rows + edit.delta)) };
+    const base = layout.rows ?? edit.current ?? MIN_ROWS;
+    return { ...layout, rows: Math.max(MIN_ROWS, Math.min(MAX_ROWS, base + edit.delta)) };
   }
   const { from, to, order } = edit;
   // A turn/equipment change between pick and drop can invalidate the source.

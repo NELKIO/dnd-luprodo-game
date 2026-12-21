@@ -242,7 +242,7 @@ export function sanitizeAppearance(value: unknown): CharacterAppearance {
     hairStyle: pick(HAIR_STYLES, a.hairStyle, d.hairStyle),
     hairColor: pick(HAIR_COLORS, a.hairColor, d.hairColor),
     ...(eyeColor ? { eyeColor } : {}),
-    ...(facialHair && facialHair !== 'none' ? { facialHair } : {}),
+    ...(facialHair ? { facialHair } : {}),
     ...(headgear && headgear !== 'none' ? { headgear } : {}),
     ...(cloakStyle ? { cloakStyle } : {}),
     ...(faceMark && faceMark !== 'none' ? { faceMark } : {}),
