@@ -85,6 +85,11 @@ export function HoverPreview(props: SlotProps) {
   const targeting = targetingKind !== null;
   const rawInfo = pinnedHover ?? (hoverSuppressed ? null : live);
   const info = isHoverRenderable(rawInfo) ? rawInfo : null;
+  const hoveredEntityId = info?.target.entity;
+  const liveTargetHp = useSessionValue((_vm, s) => {
+    const ent = hoveredEntityId ? s.getState().entities[hoveredEntityId] : undefined;
+    return ent ? `${ent.hp.current}/${ent.hp.max}` : null;
+  });
   const hasCombat = info
     ? !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal
     : false;
@@ -210,9 +215,9 @@ export function HoverPreview(props: SlotProps) {
           style={style}
         >
           <span className="lp-hover__label">{label}</span>
-          {info.targetHp ? (
+          {liveTargetHp || info.targetHp ? (
             <span className="lp-hover__hp lp-num">
-              {info.targetHp.current}/{info.targetHp.max}
+              {liveTargetHp ?? `${info.targetHp?.current}/${info.targetHp?.max}`}
             </span>
           ) : null}
           {info.target.entity ? <span className="lp-hover__pinbadge">{t('ui.hover.examineHint')}</span> : null}

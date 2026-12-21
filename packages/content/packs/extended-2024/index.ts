@@ -8,12 +8,63 @@
  * + уровень плута к урону Скрытой атаки по ним; набор убийцы. Плюс Toll the Dead, Tavern Brawler, Noble и Sailor.
  */
 import { authoring, type ContentPack, XPHB } from '../../src/pack';
+import { backgroundLists, backgrounds } from './backgrounds';
+import {
+  classOptionActions,
+  classOptionCreatures,
+  classOptionFeatures,
+  classOptionLists,
+  classOptionPatches,
+  classOptionReactions,
+  classOptionResources,
+  classOptionStatuses,
+  classOptionTables,
+} from './classOptions';
+import {
+  featActions,
+  featFeatures,
+  featLists,
+  featPatches,
+  featReactions,
+  featResources,
+  tavernBrawler,
+} from './feats';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
+import locClassesEn from './locClasses.en.json';
+import locClassesRu from './locClasses.ru.json';
+import locCoreEn from './locCore.en.json';
+import locCoreRu from './locCore.ru.json';
+import {
+  species,
+  speciesActions,
+  speciesFeatures,
+  speciesLists,
+  speciesPatches,
+  speciesReactions,
+  speciesResources,
+  speciesTables,
+} from './species';
+import { spellActionPatches, spellListsPatch, spellReactions, spells, spellTables } from './spells';
+import { hazards, statuses } from './statuses';
+import {
+  subclassActions,
+  subclassCreatures,
+  subclasses,
+  subclassFeatures,
+  subclassLists,
+  subclassReactions,
+  subclassResources,
+  subclassStatuses,
+  subclassTables,
+} from './subclasses';
 
 const A = authoring('extended-2024', XPHB);
 
 const SUPERIORITY_DIE = { resourceDie: 'superiorityDice' } as const;
+
+const { battleMasterManeuvers: maneuversPatch, ...externalClassListPatches } = classOptionPatches.lists;
+const spellListPatches = Object.fromEntries(Object.entries(spellListsPatch).map(([id, items]) => [id, { items }]));
 
 export const extended2024: ContentPack = {
   id: 'extended-2024',
@@ -33,7 +84,9 @@ export const extended2024: ContentPack = {
         classId: 'rogue',
         levels: [{ level: 3, grants: [{ feature: 'assassinate' }, { feature: 'assassinsTools' }] }],
       }),
+      ...subclasses,
     ],
+    species: [...species],
     features: [
       A.feature('combatSuperiority', {
         origin: 'subclass',
@@ -72,7 +125,11 @@ export const extended2024: ContentPack = {
         origin: 'subclass',
         modifiers: [{ m: 'proficiency', in: ['disguiseKit', 'poisonersKit'] }],
       }),
-      A.feature('tavernBrawler', { origin: 'feat', modifiers: [{ m: 'proficiency', in: ['improvised'] }] }),
+      tavernBrawler,
+      ...speciesFeatures,
+      ...featFeatures,
+      ...classOptionFeatures,
+      ...subclassFeatures,
     ],
     actions: [
       // Приём «Подсечка»: атака оружием + кость превосходства к урону; спасбросок Силы или Опрокинутый.
@@ -125,6 +182,11 @@ export const extended2024: ContentPack = {
           cantripScaling: { at: [5, 11, 17], damageDice: '1d8' },
         },
       }),
+      ...spells,
+      ...speciesActions,
+      ...featActions,
+      ...classOptionActions,
+      ...subclassActions,
     ],
     reactions: [
       // Ответный удар: враг промахнулся рукопашной атакой — атака по нему + кость превосходства к урону.
@@ -161,7 +223,15 @@ export const extended2024: ContentPack = {
         usefulness: 'changesOutcome',
         do: [{ e: 'adjustRoll', add: SUPERIORITY_DIE }],
       }),
+      ...spellReactions,
+      ...speciesReactions,
+      ...featReactions,
+      ...classOptionReactions,
+      ...subclassReactions,
     ],
+    statuses: [...statuses, ...classOptionStatuses, ...subclassStatuses],
+    hazards: [...hazards],
+    creatures: [...classOptionCreatures, ...subclassCreatures],
     resources: [
       A.resource('superiorityDice', {
         max: { table: 'superiorityDiceCount', by: { classLevel: 'fighter' } },
@@ -169,6 +239,10 @@ export const extended2024: ContentPack = {
         die: { table: 'superiorityDie' },
         ui: { panel: true },
       }),
+      ...speciesResources,
+      ...featResources,
+      ...classOptionResources,
+      ...subclassResources,
     ],
     scaleTables: [
       A.table('superiorityDie', [
@@ -182,11 +256,20 @@ export const extended2024: ContentPack = {
         { at: 7, value: 5 },
         { at: 15, value: 6 },
       ]),
+      ...spellTables,
+      ...speciesTables,
+      ...classOptionTables,
+      ...subclassTables,
     ],
     lists: [
-      A.list('battleMasterManeuvers', ['maneuverTripAttack', 'maneuverPrecisionAttack', 'maneuverRiposte']),
+      A.list('battleMasterManeuvers', maneuversPatch.items),
       A.list('nobleKit', []),
       A.list('sailorKit', ['dagger']),
+      ...speciesLists,
+      ...backgroundLists,
+      ...featLists,
+      ...classOptionLists,
+      ...subclassLists,
     ],
     backgrounds: [
       A.background('noble', {
@@ -203,9 +286,23 @@ export const extended2024: ContentPack = {
         tool: 'navigatorsTools',
         equipment: { packages: ['sailorKit'], orGold: 50 },
       }),
+      ...backgrounds,
     ],
   },
-  // Toll the Dead — в списке заговоров жреца.
-  patches: { lists: { clericCantrips: { items: ['sacredFlame', 'tollTheDead'] } } },
-  loc: { ru, en },
+  patches: {
+    actions: { ...spellActionPatches, ...classOptionPatches.actions },
+    reactions: { ...classOptionPatches.reactions },
+    features: { ...featPatches.features, ...classOptionPatches.features },
+    classes: { ...classOptionPatches.classes },
+    species: { ...speciesPatches },
+    lists: {
+      ...spellListPatches,
+      ...featPatches.lists,
+      ...externalClassListPatches,
+    },
+  },
+  loc: {
+    ru: { ...ru, ...locCoreRu, ...locClassesRu },
+    en: { ...en, ...locCoreEn, ...locClassesEn },
+  },
 };

@@ -13,6 +13,7 @@ import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
 import { createGameSession } from '../session';
 import {
+  ARENA_ENEMY_PROFILES,
   applyArena,
   applyBattleMode,
   applyEncounterPreset,
@@ -43,7 +44,13 @@ describe('battle lobby model', () => {
   const content = appContent();
 
   it('displays equipped AC including Defense and the Dexterity modifier', () => {
-    expect(createInitialBattleConfig(content).alpha.map((s) => slotStats(s, content).ac)).toEqual([19, 14]);
+    const initial = createInitialBattleConfig(content);
+    expect(initial.arenaId).toBe('academyHall');
+    expect(initial.alpha.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''))).toEqual([
+      'pim',
+      'ilvera',
+    ]);
+    expect(initial.alpha.map((s) => slotStats(s, content).ac)).toEqual([11, 14]);
     const heroes = resolveHeroes(content);
     expect(Object.fromEntries(heroes.map((h) => [h.templateId, h.ac]))).toEqual({
       kairen: 19,
@@ -66,12 +73,12 @@ describe('battle lobby model', () => {
   it('exposes all 6 arenas and 12 bestiary enemies', () => {
     const arenas = resolveArenas(content);
     expect(arenas.map((a) => a.id)).toEqual([
-      'trialCourtyard',
       'academyHall',
       'provincialRoad',
       'throneHall',
       'astralBridge',
       'caravanAmbush',
+      'trialCourtyard',
     ]);
     for (const a of arenas) {
       expect(a.spawnCapacity.alpha).toBeGreaterThanOrEqual(4);
@@ -400,5 +407,132 @@ describe('battle lobby model', () => {
     expect(tEn('ui.lobby.role.skirmisher')).toBe('Skirmisher');
     expect(tRu('ui.lobby.role.caster')).toBe('Маг');
     expect(tEn('ui.lobby.role.caster')).toBe('Caster');
+  });
+
+  it('matches initial Team B to academyHall and custom roster power instead of constant skirmish', () => {
+    const defaultInit = createInitialBattleConfig(content);
+    const academyProfile = new Set(ARENA_ENEMY_PROFILES.academyHall?.templateIds ?? []);
+    const defaultBetaIds = defaultInit.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+    expect(defaultBetaIds).not.toEqual(['bandit', 'bandit', 'scout']);
+    expect(defaultBetaIds.length).toBeGreaterThanOrEqual(2);
+    expect(defaultBetaIds.every((id) => academyProfile.has(id))).toBe(true);
+    expect(validateBattleConfig(defaultInit, content)).toEqual({ ok: true, errors: [] });
+
+    const lv5Draft = {
+      ...createArchetypeDraft('vanguard', content),
+      level: 5 as const,
+    };
+    const lv1Draft = {
+      ...createArchetypeDraft('vanguard', content),
+      level: 1 as const,
+    };
+    delete lv1Draft.subclassId;
+    delete lv1Draft.featId;
+    delete lv1Draft.asiBonuses;
+    const initLv1 = createInitialBattleConfig(content, [lv1Draft, lv1Draft]);
+    const initLv5 = createInitialBattleConfig(content, [lv5Draft, lv5Draft]);
+    expect(summarizeTeam(initLv5.beta, content).totalHp).toBeGreaterThan(summarizeTeam(initLv1.beta, content).totalHp);
+  });
+
+  it('generates valid, thematic, strength-scaled squads across all 6 arenas for L1, L3, and L5', () => {
+    const arenaIds = resolveArenas(content).map((a) => a.id);
+    expect(arenaIds).toHaveLength(6);
+
+    const makePartyAtLevel = (ids: readonly (typeof PRESET_ACADEMY_HEROES)[number]['id'][], level: 1 | 3 | 5) => {
+      const base = createInitialBattleConfig(content);
+      let cfg = { ...base, alpha: [] as typeof base.alpha };
+      for (const id of ids) {
+        const raw = createArchetypeDraft(id, content);
+        const draft = { ...raw, level };
+        if (level < 3) delete draft.subclassId;
+        if (level < 4) {
+          delete draft.featId;
+          delete draft.asiBonuses;
+        }
+        cfg = { ...cfg, alpha: [...cfg.alpha, makeCustomSlot(cfg, 'alpha', draft)] };
+      }
+      return cfg;
+    };
+
+    const lv1Base = makePartyAtLevel(['vanguard', 'shadowblade'], 1);
+    const lv3Base = createInitialBattleConfig(content);
+    const lv5Base = makePartyAtLevel(['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'], 5);
+    const signaturesLv5 = new Set<string>();
+
+    for (const arenaId of arenaIds) {
+      const profile = ARENA_ENEMY_PROFILES[arenaId];
+      expect(profile, `missing enemy profile for ${arenaId}`).toBeDefined();
+      const profileIds = profile?.templateIds ?? [];
+      for (const tid of profileIds) {
+        expect(content.creatures[tid], `unknown creature ${tid} in ${arenaId}`).toBeDefined();
+      }
+      const profileSet = new Set(profileIds);
+
+      const m1 = autoMatchBetaTeam({ ...lv1Base, arenaId }, content, { variation: 0 });
+      const m3 = autoMatchBetaTeam({ ...lv3Base, arenaId }, content, { variation: 0 });
+      const m5 = autoMatchBetaTeam({ ...lv5Base, arenaId }, content, { variation: 0 });
+
+      for (const m of [m1, m3, m5]) {
+        expect(validateBattleConfig(m, content)).toEqual({ ok: true, errors: [] });
+      }
+
+      const ids1 = m1.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+      const ids3 = m3.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+      const ids5 = m5.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+
+      // Low-level party never sees CR 4-5 bosses like usurperKing or eclipseArchmage.
+      expect(ids1).not.toContain('usurperKing');
+      expect(ids1).not.toContain('eclipseArchmage');
+      expect(ids1).not.toContain('spellbreakerKnight');
+
+      // High-level party receives predominantly arena-profile enemies and scales above L1.
+      const arenaHits5 = ids5.filter((id) => profileSet.has(id)).length;
+      expect(arenaHits5).toBeGreaterThanOrEqual(Math.ceil(ids5.length * 0.75));
+      expect(summarizeTeam(m5.beta, content).totalHp).toBeGreaterThan(summarizeTeam(m1.beta, content).totalHp);
+      expect(ids3.some((id) => profileSet.has(id))).toBe(true);
+
+      if (arenaId === 'throneHall') {
+        expect(ids5.some((id) => id === 'usurperKing' || id === 'eclipseArchmage')).toBe(true);
+      }
+      if (arenaId === 'astralBridge') {
+        expect(ids5.some((id) => id === 'eclipseArchmage' || id === 'rivalCaptain' || id === 'rivalMage')).toBe(true);
+      }
+      signaturesLv5.add([...ids5].sort().join(','));
+    }
+
+    // Distinct arenas produce distinct enemy lineups.
+    expect(signaturesLv5.size).toBeGreaterThanOrEqual(5);
+  });
+
+  it('applyArena adapts Team B when autoMatchBeta is true and preserves manual Team B otherwise', () => {
+    const base = createInitialBattleConfig(content);
+    const manual = applyEncounterPreset(base, ['skeleton', 'skeletonArcher']);
+
+    const preserved = applyArena(manual, 'throneHall', content);
+    expect(preserved.arenaId).toBe('throneHall');
+    expect(preserved.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''))).toEqual([
+      'skeleton',
+      'skeletonArcher',
+    ]);
+
+    const preservedExplicit = applyArena(manual, 'provincialRoad', content, { autoMatchBeta: false });
+    expect(preservedExplicit.arenaId).toBe('provincialRoad');
+    expect(preservedExplicit.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''))).toEqual([
+      'skeleton',
+      'skeletonArcher',
+    ]);
+
+    const adaptedRoad = applyArena(base, 'provincialRoad', content, { autoMatchBeta: true });
+    const adaptedCourtyard = applyArena(base, 'trialCourtyard', content, { autoMatchBeta: true });
+    const roadIds = adaptedRoad.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+    const courtyardIds = adaptedCourtyard.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+    const roadSet = new Set(ARENA_ENEMY_PROFILES.provincialRoad?.templateIds ?? []);
+    const courtSet = new Set(ARENA_ENEMY_PROFILES.trialCourtyard?.templateIds ?? []);
+
+    expect(roadIds.some((id) => roadSet.has(id))).toBe(true);
+    expect(courtyardIds.some((id) => courtSet.has(id))).toBe(true);
+    expect([...roadIds].sort().join(',')).not.toBe([...courtyardIds].sort().join(','));
+    expect(validateBattleConfig(adaptedRoad, content)).toEqual({ ok: true, errors: [] });
+    expect(validateBattleConfig(adaptedCourtyard, content)).toEqual({ ok: true, errors: [] });
   });
 });

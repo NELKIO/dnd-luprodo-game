@@ -1047,6 +1047,7 @@ describe('Чародей (Sorcerer + Draconic)', () => {
           subclassId: 'draconic',
           level: 5,
           abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 }, // +4 CHA
+          features: ['metamagicQuickened', 'metamagicEmpowered'],
           actions: ['chromaticOrb', 'rayOfFrost', 'fireBolt', 'fireball'],
         },
         { id: 'foe', faction: 'hostile', pos: v(14, 0, 10), ac: 10, hp: 100 },
@@ -1148,6 +1149,7 @@ describe('Колдун (Warlock + Fiend)', () => {
           subclassId: 'fiend',
           level: 5,
           abilities: { str: 8, dex: 14, con: 14, int: 10, wis: 10, cha: 18 }, // +4 CHA
+          features: ['agonizingBlast', 'repellingBlast'],
           actions: ['eldritchBlast', 'hex', 'hungerOfHadar'],
         },
         { id: 'foe', faction: 'hostile', pos: v(14, 0, 10), ac: 10, hp: 10 },

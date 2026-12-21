@@ -3,7 +3,7 @@
  * сессии. Слоты подписываются на них точечно (`useUiState`, `useSessionValue`) — изменение одной VM
  * перерисовывает только те слоты, чья выборка изменилась, а не весь HUD.
  */
-import type { CostVM, GameSession, HoverInfoVM, UiText } from '@luprodo/game';
+import type { CostVM, GameSession, HotbarSlotVM, HoverInfoVM, UiText } from '@luprodo/game';
 import type { UiSettings, UiWindows } from './types';
 
 export interface Toast {
@@ -35,6 +35,8 @@ export interface UiLocal {
 type Listener = () => void;
 
 export class UiStore {
+  /** Mounted hotbar owns the digit bindings, without invalidating any HUD subscribers. */
+  hotbar?: { actor: string; cells: readonly { slot?: HotbarSlotVM }[] };
   private state: UiLocal;
   private previewValue: CostVM[] | null;
   private readonly listeners = new Set<Listener>();

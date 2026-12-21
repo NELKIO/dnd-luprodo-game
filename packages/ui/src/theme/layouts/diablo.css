@@ -137,7 +137,6 @@
   --ui-menu-bg: #0d0b09;
 
   --hud-pad: 14px;
-  --hotbar-cols: 8;
 }
 .lp-ui--diablo .lp-tip {
   --ui-kw: #7a2810;
@@ -218,6 +217,7 @@
 }
 .lp-ui--diablo .lp-orb--res {
   right: 20px;
+  bottom: calc(50% - 78px);
 }
 .lp-ui--diablo .lp-orb__value {
   font-family: var(--ui-font-title);
@@ -225,12 +225,23 @@
 }
 .lp-ui--diablo .lp-hotbar {
   grid-area: hotbar;
-  justify-self: center;
-  padding: 4px 8px 8px;
+  justify-self: stretch;
+  padding: 5px 10px 9px;
   background: var(--d-dark);
   box-shadow: inset 0 0 0 1px var(--d-bronze);
   border: 0;
   border-image: none;
+}
+@container hud (max-width: 1200px) {
+  .lp-ui--diablo .lp-area--dock {
+    padding-inline: 14px 160px;
+    column-gap: 10px;
+  }
+  .lp-ui--diablo .lp-orb--res {
+    width: 120px;
+    height: 120px;
+    bottom: calc(50% - 60px);
+  }
 }
 .lp-ui--diablo .lp-dock-right {
   grid-area: endturn;

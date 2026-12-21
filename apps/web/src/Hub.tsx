@@ -1,5 +1,5 @@
 import shots from 'virtual:luprodo-hub-shots';
-import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
+import type { CheckpointId } from '@luprodo/game';
 import { Glyph } from '@luprodo/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { assetUrl } from './baseUrl';
@@ -7,7 +7,7 @@ import { Credits } from './Credits';
 import { hubT } from './i18n/hubT';
 import { formatSaveMeta, SaveSlotsModal, saveChapterLabel } from './SaveSlotsModal';
 import { defaultSaveStorage, latestSave, type SaveRecord } from './saves';
-import { type AtmospherePreset, DEFAULT_SKIN, HUB_DEFAULT_PRESET, type Lang, PRESETS } from './url';
+import { type AtmospherePreset, DEFAULT_SKIN, type Lang, PRESETS, systemHubPreset } from './url';
 import './hub.css';
 
 export { formatSaveMeta, saveChapterLabel };
@@ -43,8 +43,7 @@ export function Hub({
   onCreator,
 }: HubProps) {
   const t = hubT(lang);
-  const [cp, setCp] = useState<CheckpointId>('start');
-  const [localPreset, setLocalPreset] = useState<AtmospherePreset>(HUB_DEFAULT_PRESET);
+  const [localPreset, setLocalPreset] = useState<AtmospherePreset>(() => systemHubPreset());
   const preset = controlledPreset ?? localPreset;
   const setPreset = (next: AtmospherePreset) => {
     if (controlledPreset === undefined) setLocalPreset(next);
@@ -88,29 +87,6 @@ export function Hub({
   return (
     <div className={`hub hub--${preset}`} data-hub>
       <nav className="hub-bar">
-        {import.meta.env.DEV ? (
-          <details className="hub-dev">
-            <summary>Dev</summary>
-            <div>
-              <a className="hub-link" href={`?gallery=1&lang=${lang}`}>
-                <Glyph name="book" /> {t('ui.hub.gallery')}
-              </a>
-              <label className="hub-cp">
-                {t('ui.hub.startAt')}
-                <select value={cp} onChange={(e) => setCp(e.target.value as CheckpointId)} data-cp-select>
-                  {CHECKPOINT_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {t(`ui.hub.cp.${id}`)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <button type="button" onClick={() => onPlay(preset, cp)}>
-                {t(`ui.hub.cp.${cp}`)} →
-              </button>
-            </div>
-          </details>
-        ) : null}
         <fieldset className="hub-seg" aria-label={t('ui.hub.lang')}>
           {(['ru', 'en'] as const).map((l) => (
             <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>

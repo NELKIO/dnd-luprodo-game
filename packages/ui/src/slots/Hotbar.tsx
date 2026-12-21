@@ -5,7 +5,7 @@
  * «Конец хода», слева (bg3) — компактный портрет активного персонажа.
  */
 import type { GameSession, HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
-import { memo, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
@@ -14,6 +14,19 @@ import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { useTip } from '../tooltip/useTip';
 import type { NpcSpeedMultiplier, SlotProps } from '../types';
+import { HotbarEditor } from './HotbarEditor';
+import {
+  arrangeBar,
+  type BarEdit,
+  barKey,
+  barPage,
+  editBar,
+  HOTKEYS,
+  loadBar,
+  MAX_ROWS,
+  MIN_ROWS,
+  saveBar,
+} from './hotbarLayout';
 
 const ECONOMY_GLYPH: Partial<Record<HotbarSlotVM['economy'], GlyphName>> = {
   action: 'action',
@@ -94,7 +107,12 @@ export function stackHotbarSlots(slots: readonly HotbarSlotVM[]): HotbarSlotVM[]
   });
 }
 
-const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: string; compact?: boolean }) {
+const SlotButton = memo(function SlotButton(props: {
+  s: HotbarSlotVM;
+  actor: string;
+  compact?: boolean;
+  hotkey?: string;
+}) {
   const { session, setPreview } = useUi();
   const hoverRef = useRef(false);
   useEffect(
@@ -150,7 +168,7 @@ const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: str
         {...tip}
       >
         <ArtIcon icon={s.icon} kind={s.choice.action} label={name} />
-        {!props.compact && s.hotkey ? <kbd className="lp-slot__key">{s.hotkey}</kbd> : null}
+        {props.hotkey && <kbd className="lp-slot__key">{props.hotkey}</kbd>}
         {eco ? (
           <span className={`lp-slot__eco lp-pip--${s.economy}`}>
             <Glyph name={eco} />
@@ -365,64 +383,216 @@ function DockTools() {
   );
 }
 
-export function Hotbar(props: SlotProps) {
+function ActionGrid({
+  identity,
+  actor,
+  bar,
+  columns,
+}: {
+  identity: string;
+  actor: string;
+  bar: HotbarVM;
+  columns: number;
+}) {
+  const { store } = useUi();
   const t = useT();
-  const actor = useActor();
+  const [layout, setLayout] = useState(() => loadBar(identity));
   const [tab, setTab] = useState<TabSel>('all');
+  const [requested, setPage] = useState(0);
+  const editing = !layout.locked;
+  const tabs = useMemo(() => bar.tabs.map((x) => ({ ...x, slots: stackHotbarSlots(x.slots) })), [bar]);
+  const current = tabs.find((x) => x.id === tab);
+  const { page, pages, main, utility, order } = useMemo(() => {
+    const all = tabs.flatMap((x) => x.slots);
+    const order = arrangeBar(
+      [...all.filter((x) => x.tier === 'urgent'), ...all.filter((x) => x.tier !== 'urgent')],
+      layout.order,
+    );
+    const visible = current ? { main: current.slots.map((s) => s.id), utility: [] } : order;
+    return { ...barPage(all, visible, columns * layout.rows, requested), order };
+  }, [columns, current, layout.order, layout.rows, requested, tabs]);
+
+  // Remember new actions once slotted, without writing on hover, charge or targeting updates.
+  useEffect(() => {
+    if (!layout.order || layout.order === order) return;
+    const next = { ...layout, order };
+    setLayout(next);
+    saveBar(identity, next);
+  }, [identity, layout, order]);
+
+  useLayoutEffect(() => {
+    store.hotbar = { actor, cells: main };
+    return () => {
+      store.hotbar = undefined;
+    };
+  }, [actor, main, store]);
+
+  function edit(change: BarEdit) {
+    const next = editBar(layout, change);
+    if (next === layout) return;
+    setLayout(next);
+    saveBar(identity, next);
+    if (change.type === 'reset' || tab !== 'all') {
+      setTab('all');
+      setPage(0);
+    } else if (change.type === 'rows') {
+      setPage(Math.floor((page * layout.rows) / next.rows));
+    }
+  }
+  const lockTip = t(editing ? 'ui.bar.lock' : 'ui.bar.unlock');
+  return (
+    <div
+      className={`lp-hotbar lp-frame ${utility.length ? 'has-utility' : ''} ${editing ? 'is-editing' : ''}`}
+      style={{ '--hotbar-cols': columns } as CSSProperties}
+    >
+      <div className="lp-hotbar__head">
+        {editing ? (
+          <div className="lp-hotbar__tools">
+            <span className="lp-hotbar__hint" title={t('ui.bar.move')}>
+              <Glyph name="hand" />
+              {t('ui.bar.move')}
+            </span>
+            <button
+              type="button"
+              title={t('ui.bar.reset')}
+              aria-label={t('ui.bar.reset')}
+              onClick={() => edit({ type: 'reset' })}
+            >
+              <Glyph name="restore" />
+            </button>
+            <button
+              type="button"
+              title={t('ui.bar.less')}
+              aria-label={t('ui.bar.less')}
+              disabled={layout.rows === MIN_ROWS}
+              onClick={() => edit({ type: 'rows', delta: -1 })}
+            >
+              −
+            </button>
+            <span title={t('ui.bar.rows', { n: layout.rows })}>{layout.rows}</span>
+            <button
+              type="button"
+              title={t('ui.bar.more')}
+              aria-label={t('ui.bar.more')}
+              disabled={layout.rows === MAX_ROWS}
+              onClick={() => edit({ type: 'rows', delta: 1 })}
+            >
+              +
+            </button>
+          </div>
+        ) : (
+          <div className="lp-hotbar__tabs" role="tablist">
+            {(['all', ...tabs.map((x) => x.id)] as TabSel[]).map((id) => {
+              const active = (current?.id ?? 'all') === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`lp-tab ${active ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setTab(id);
+                    setPage(0);
+                  }}
+                >
+                  {id === 'all' ? t('ui.hud.tab.all') : t(tabs.find((x) => x.id === id)?.label)}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {pages > 1 && (
+          <div className="lp-hotbar__tools">
+            <button
+              type="button"
+              title={t('ui.bar.prev')}
+              aria-label={t('ui.bar.prev')}
+              disabled={!page}
+              onClick={() => setPage(page - 1)}
+            >
+              <Glyph name="chevron" />
+            </button>
+            <span aria-live="polite">
+              {page + 1}/{pages}
+            </span>
+            <button
+              type="button"
+              title={t('ui.bar.next')}
+              aria-label={t('ui.bar.next')}
+              disabled={page === pages - 1}
+              onClick={() => setPage(page + 1)}
+            >
+              <Glyph name="chevron" />
+            </button>
+          </div>
+        )}
+        <button
+          type="button"
+          className="lp-hotbar__lock"
+          title={lockTip}
+          aria-label={lockTip}
+          aria-pressed={editing}
+          onClick={(e) => {
+            if (e.detail) e.currentTarget.blur();
+            edit({ type: 'toggle' });
+          }}
+        >
+          <Glyph name={editing ? 'unlock' : 'lock'} />
+        </button>
+      </div>
+      {editing ? (
+        <HotbarEditor main={main} utility={utility} move={(from, to) => edit({ type: 'move', order, from, to })} />
+      ) : (
+        <>
+          <div className="lp-hotbar__grid lp-hotbar__primary">
+            {main.map(({ slot, index }, i) =>
+              slot ? (
+                <SlotButton key={slot.id} s={slot} actor={actor} hotkey={HOTKEYS[i]} />
+              ) : (
+                <span key={`empty-${index}`} className="lp-slot lp-slot--empty" />
+              ),
+            )}
+          </div>
+          {utility.length > 0 && (
+            <fieldset className="lp-hotbar__utility" aria-label={t('ui.hud.utilityStrip')}>
+              {utility.map(({ slot, index }) =>
+                slot ? (
+                  <SlotButton key={slot.id} s={slot} actor={actor} compact />
+                ) : (
+                  <span key={`empty-${index}`} className="lp-slot lp-slot--empty is-compact" />
+                ),
+              )}
+            </fieldset>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
+export function Hotbar(props: SlotProps) {
+  const actor = useActor();
   const bar = useSessionValue((vm) => (actor ? vm.hotbar(actor) : null));
-  if (!actor || !bar) return null;
+  const identity = useSessionValue((_, s) => {
+    if (!actor) return null;
+    const entity = s.getState().entities[actor];
+    const template = entity?.templateId;
+    // Battle templates can be named after the seat rather than the imported character.
+    const name = entity?.name;
+    const battleName = template?.startsWith('battle:')
+      ? typeof name === 'string'
+        ? (s.content.loc.ru?.[name] ?? name)
+        : name?.text
+      : undefined;
+    return barKey(actor, template, battleName);
+  });
+  if (!actor || !bar || !identity) return null;
   const cfg = LAYOUTS[props.layout];
-  const tabs = bar.tabs.map((x) => ({ ...x, slots: stackHotbarSlots(x.slots) }));
-  const effectiveTab: TabSel = tab === 'all' || tabs.some((x) => x.id === tab) ? tab : 'all';
-  const current = effectiveTab === 'all' ? null : tabs.find((x) => x.id === effectiveTab);
-  const allSlots = tabs.flatMap((x) => x.slots);
-  const primarySlots = current
-    ? current.slots
-    : stackHotbarSlots([
-        ...allSlots.filter((x) => x.tier === 'urgent'),
-        ...allSlots.filter((x) => x.tier !== 'urgent' && x.tier !== 'utility'),
-      ]);
-  const utilitySlots = current ? [] : stackHotbarSlots(allSlots.filter((x) => x.tier === 'utility'));
-  const minCells = Math.min(cfg.hotbarCells, 10);
-  const empty = Math.max(0, minCells - primarySlots.length);
   return (
     <div className="lp-hotbar-wrap">
       {cfg.actorCard ? <ActorCard actor={actor} compact={cfg.tacticalOrb} /> : null}
-      <div className={`lp-hotbar lp-frame ${utilitySlots.length > 0 ? 'has-utility' : ''}`}>
-        <div className="lp-hotbar__tabs" role="tablist">
-          {(['all', ...tabs.map((x) => x.id)] as TabSel[]).map((id) => {
-            const label = id === 'all' ? t('ui.hud.tab.all') : t(tabs.find((x) => x.id === id)?.label);
-            return (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={effectiveTab === id}
-                className={`lp-tab ${effectiveTab === id ? 'is-active' : ''}`}
-                onClick={() => setTab(id)}
-              >
-                {label}
-              </button>
-            );
-          })}
-        </div>
-        <div className="lp-hotbar__grid lp-hotbar__primary">
-          {primarySlots.map((s) => (
-            <SlotButton key={s.id} s={s} actor={actor} />
-          ))}
-          {Array.from({ length: empty }, (_, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: пустые гнёзда без идентичности
-            <span key={`e${i}`} className="lp-slot lp-slot--empty" />
-          ))}
-        </div>
-        {utilitySlots.length > 0 ? (
-          <fieldset className="lp-hotbar__utility" aria-label={t('ui.hud.utilityStrip')}>
-            {utilitySlots.map((s) => (
-              <SlotButton key={s.id} s={s} actor={actor} compact />
-            ))}
-          </fieldset>
-        ) : null}
-      </div>
+      <ActionGrid key={identity} identity={identity} actor={actor} bar={bar} columns={cfg.hotbarCells} />
       <div className="lp-dock-right">
         <EndTurn endTurn={bar.endTurn} />
         <DockTools />

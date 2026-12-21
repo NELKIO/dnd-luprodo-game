@@ -13,14 +13,18 @@ const rx = 0.46,
   ry = 0.46,
   rz = 0.45,
   cy = 0.43;
-function skin(x: number, y: number, lift = 0.007): Point {
+export function skin(x: number, y: number, lift = 0.007): Point {
   return [x, y, rz * Math.sqrt(Math.max(0, 1 - (x / rx) ** 2 - ((y - cy) / ry) ** 2)) + lift];
+}
+
+export function replacesEars(speciesId?: string) {
+  return ['elf', 'gnome', 'halfling', 'orc', 'dragonborn'].includes(speciesId ?? '');
 }
 
 export function face(a: Look) {
   const s = new Sculpt();
   s.add('#ffffff', new THREE.SphereGeometry(1, 40, 28).scale(rx, ry, rz), 0, cy, 0);
-  if (!['elf', 'gnome', 'halfling'].includes(a.speciesId ?? '')) {
+  if (!replacesEars(a.speciesId)) {
     for (const k of [-1, 1])
       s.add('#fff3ef', new THREE.SphereGeometry(1, 10, 8).scale(0.083, 0.11, 0.071), k * 0.452, 0.39, 0);
   }

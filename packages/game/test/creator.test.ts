@@ -1,9 +1,18 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
-import { applyCommand, isGameState, queries } from '@luprodo/rules';
+import {
+  applyCommand,
+  attacksPerAction,
+  isGameState,
+  queries,
+  resistanceOf,
+  type Skill,
+  toMeters,
+} from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import {
   buildBattleScenario,
   buildCreatureTemplate,
+  type CharacterDraft,
   computeCharacterPreview,
   createArchetypeDraft,
   createDefaultDraft,
@@ -13,15 +22,19 @@ import {
   getRosterStatus,
   importCharacterJson,
   isCharacterAppearance,
+  levelOptions,
   listCustomCharacters,
   PORTRAIT_IDS,
   PRESET_BATTLE_ARCHETYPES,
   pointBuySpent,
   RosterStorageError,
+  SKIN_TONES,
   sanitizeAppearance,
   saveCustomCharacter,
   validateCharacterDraft,
 } from '../src';
+
+import { inspectTemplate } from '../src/creator/catalog';
 
 const bundle = loadBundle(STAGE0_PACKS);
 const draft = createDefaultDraft('fighter', bundle);
@@ -298,5 +311,349 @@ describe('Character creator', () => {
     expect(listCustomCharacters(store)).toEqual([]);
     expect(() => importCharacterJson('{"version":1,"draft":{}}')).toThrow();
     expect(() => importCharacterJson(exportCharacterJson({ ...draft, spells: ['fake'] }))).toThrow();
+  });
+});
+
+function options(d: CharacterDraft) {
+  const cls = bundle.classes[d.classId];
+  if (!cls) throw new Error(d.classId);
+  return levelOptions(bundle, cls, d.level, d);
+}
+function invalid(d: CharacterDraft, field: string) {
+  expect(validateCharacterDraft(d, bundle).errors.map((e) => e.field)).toContain(field);
+}
+function combat(draft: CharacterDraft) {
+  const { state, map, content } = buildBattleScenario({
+    arenaId: 'trialCourtyard',
+    mode: 'pve',
+    preset: 'sakura',
+    seed: 'creator',
+    alpha: [{ slotId: 'hero', team: 'alpha', controller: 'p1', source: { kind: 'custom', draft } }],
+    beta: [{ slotId: 'wolf', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'wolf' } }],
+  });
+  if (state.combat?.turn.actorId === 'hero') return { state, map, content };
+  const turn = applyCommand(state, { t: 'endTurn', actor: 'wolf' }, content, map);
+  if (!turn.ok) throw new Error('hero turn');
+  return { state: turn.state, map, content };
+}
+
+describe('PHB 2024 creator', () => {
+  const catalog = getCreatorCatalog(bundle);
+  it('exposes and builds every species, lineage, background, style and feat', () => {
+    expect(catalog.species).toHaveLength(10);
+    expect(catalog.backgrounds).toHaveLength(16);
+    expect(catalog.originFeats).toHaveLength(10);
+    expect(catalog.feats).toHaveLength(31);
+    expect(catalog.primalOrders).toHaveLength(2);
+    expect(catalog.maneuvers).toHaveLength(10);
+    expect(catalog.metamagic).toHaveLength(8);
+    expect(catalog.invocations.map((f) => f.id)).toEqual(bundle.lists.warlockInvocations?.items);
+    for (const { id: speciesId, lineage } of catalog.species) {
+      const d = createDefaultDraft('fighter', bundle, { level: 5, speciesId });
+      expect(buildCreatureTemplate(d, bundle).species).toBe(speciesId);
+      if (!lineage) continue;
+      const ids = catalog.speciesLineagesBySpecies[speciesId]?.map((f) => f.id);
+      expect(ids).toEqual(bundle.lists[lineage.from]?.items);
+      expect(ids).toContain(d.speciesLineageId);
+      for (const speciesLineageId of ids ?? []) {
+        const hero = { ...d, speciesLineageId };
+        expect(buildCreatureTemplate(hero, bundle).features).toContain(speciesLineageId);
+        expect(computeCharacterPreview(hero, bundle).features).toContain(speciesLineageId);
+      }
+    }
+    for (const bg of catalog.backgrounds) {
+      const d = createDefaultDraft('fighter', bundle, { backgroundId: bg.id });
+      expect(d.backgroundId).toBe(bg.id);
+      expect(buildCreatureTemplate(d, bundle).features).toContain(bg.originFeat);
+      invalid({ ...d, originFeatId: bg.originFeat }, 'originFeatId');
+    }
+    for (const { id: fightingStyleId } of catalog.fightingStyles)
+      expect(buildCreatureTemplate({ ...draft, fightingStyleId }, bundle).features).toContain(fightingStyleId);
+    for (const { id: featId } of catalog.feats)
+      expect(buildCreatureTemplate({ ...draft, level: 4, featId }, bundle).features).toContain(featId);
+    for (const skinTone of SKIN_TONES.slice(9)) expect(sanitizeAppearance({ skinTone }).skinTone).toBe(skinTone);
+  });
+  it('builds every subclass with all level 5 feature, action and reaction grants', () => {
+    expect(catalog.subclasses).toHaveLength(49);
+    for (const sub of catalog.subclasses) {
+      const d = createDefaultDraft(sub.classId, bundle, { level: 5, subclassId: sub.id });
+      expect(d.subclassId).toBe(sub.id);
+      expect(validateCharacterDraft(d, bundle).errors, sub.id).toEqual([]);
+      const t = buildCreatureTemplate(d, bundle);
+      const p = computeCharacterPreview(d, bundle);
+      expect(p.maxHp).toBe(t.hp.max);
+      for (const g of options(d).grants) {
+        if ('feature' in g) expect(p.features).toContain(g.feature);
+        if ('action' in g) expect(p.actions).toContain(g.action);
+      }
+      for (const id of options(d).alwaysPreparedSpells) expect([...p.actions, ...p.reactions], sub.id).toContain(id);
+    }
+    const abjurer = createDefaultDraft('wizard', bundle, {
+      level: 5,
+      subclassId: 'abjurer',
+      backgroundId: 'guard',
+      speciesId: 'dwarf',
+    });
+    expect(options(abjurer).alwaysPreparedSpells).toEqual(
+      expect.arrayContaining(['shield', 'counterspell', 'mageArmor', 'dispelMagic']),
+    );
+    expect(options({ ...abjurer, level: 3 }).alwaysPreparedSpells).not.toContain('counterspell');
+  });
+  it.each([
+    ['fighter', 'eldritchKnight', 'thunderwave'],
+    ['rogue', 'arcaneTrickster', 'disguiseSelf'],
+  ])('casts using INT and real third-caster slots: %s', (cls, subclassId, action) => {
+    for (const level of [3, 4, 5]) {
+      const d = createDefaultDraft(cls, bundle, { level, subclassId });
+      const n = level === 3 ? 2 : 3;
+      expect(options(d)).toMatchObject({
+        spellcastingAbility: 'int',
+        spellSlots: [n],
+        cantripLimit: 2,
+        spellLimit: level === 3 ? 3 : 4,
+      });
+      expect(d.cantrips).toHaveLength(2);
+      d.spells = [action, 'shield'];
+      const p = computeCharacterPreview(d, bundle);
+      expect(p.spellDc).toBe(8 + p.proficiencyBonus + p.mods.int);
+      expect(p.spellAttack).toBe(p.proficiencyBonus + p.mods.int);
+      expect(p.reactions).toContain('shield');
+      expect(buildCreatureTemplate(d, bundle).spellcasting).toEqual({ ability: 'int' });
+      const { state, content, map } = combat(d);
+      expect(queries.spellSaveDc(state, 'hero', content, cls)).toBe(p.spellDc);
+      expect(queries.attackBonus(state, 'hero', content, { kind: 'rangedSpell', classId: cls })).toBe(p.spellAttack);
+      const targets = action === 'thunderwave' ? { direction: { x: 1, y: 0, z: 0 } } : {};
+      const cast = applyCommand(state, { t: 'useAction', actor: 'hero', action, targets }, content, map);
+      expect(cast.ok && cast.state.entities.hero?.resources.spellSlot?.byLevel).toEqual([n - 1]);
+    }
+  });
+  it('gates lineage resources, pinned spells, and species powers at their actual tiers', () => {
+    for (const level of [1, 3, 5]) {
+      const base = createDefaultDraft('fighter', bundle, { level });
+      const elf = { ...base, speciesId: 'elf', speciesLineageId: 'elfWood' };
+      expect(computeCharacterPreview(elf, bundle).speed).toBe(toMeters({ ft: 35 }));
+      expect(options(elf).alwaysPreparedSpells.includes('longstrider')).toBe(level >= 3);
+      expect(options(elf).alwaysPreparedSpells.includes('passWithoutTrace')).toBe(level >= 5);
+      const tiefling = { ...base, speciesId: 'tiefling', speciesLineageId: 'tieflingAbyssal' };
+      const p = computeCharacterPreview(tiefling, bundle);
+      expect(p.actions).toContain('poisonSpray');
+      expect(p.actions.includes('rayOfSickness')).toBe(level >= 3);
+      expect(p.actions.includes('holdPerson')).toBe(level >= 5);
+      expect(p.reactions).not.toContain('hellishRebuke');
+      const dragon = { ...base, speciesId: 'dragonborn', speciesLineageId: 'dragonbornFire' };
+      const { state, content } = inspectTemplate(buildCreatureTemplate(dragon, bundle), bundle);
+      expect(resistanceOf(state, 'hero', 'fire', content).resist).toBe(true);
+      expect(resistanceOf(state, 'hero', 'cold', content).resist).toBe(false);
+      expect(computeCharacterPreview(dragon, bundle).actions.includes('draconicFlight')).toBe(level >= 5);
+      expect(
+        computeCharacterPreview({ ...base, speciesId: 'aasimar' }, bundle).actions.includes('celestialRevelation'),
+      ).toBe(level >= 3);
+      expect(computeCharacterPreview({ ...base, speciesId: 'orc' }, bundle).reactions).toContain('relentlessEndurance');
+      const giant = buildCreatureTemplate({ ...base, speciesId: 'goliath', speciesLineageId: 'goliathCloud' }, bundle);
+      expect(giant.actions).toContain('cloudsJaunt');
+      expect(giant.resources?.giantAncestry?.max).toBe(level === 5 ? 3 : 2);
+      invalid({ ...dragon, speciesLineageId: 'elfWood' }, 'speciesLineageId');
+    }
+  });
+  it('casts innate magic without spell slots in live combat', () => {
+    const d = { ...draft, speciesId: 'elf', speciesLineageId: 'elfWood' };
+    const { state, map, content } = combat(d);
+    expect(state.entities.hero?.resources.spellSlot).toBeUndefined();
+    const cast = applyCommand(
+      state,
+      { t: 'useAction', actor: 'hero', action: 'longstrider', variant: 'innate', targets: { entities: ['hero'] } },
+      content,
+      map,
+    );
+    expect(cast.ok && cast.state.entities.hero?.resources.innate_longstrider?.current).toBe(0);
+  });
+  it('gives humans one unrestricted skill, without replacing class picks, and a distinct Versatile feat', () => {
+    const base = createDefaultDraft('fighter', bundle, { backgroundId: 'guard' });
+    const d: CharacterDraft = { ...base, originFeatId: 'magicInitiateWizard', skills: [...base.skills, 'arcana'] };
+    expect(options(d).extraSkillCount).toBe(1);
+    expect(options(d).alwaysPreparedSpells).toEqual(expect.arrayContaining(['fireBolt', 'rayOfFrost', 'shield']));
+    expect(buildCreatureTemplate(d, bundle).proficiencies.skills.arcana).toBe(1);
+    for (const { id: originFeatId } of catalog.magicInitiateTraditions)
+      expect(buildCreatureTemplate({ ...d, originFeatId }, bundle).features).toContain(originFeatId);
+    const skilled = buildCreatureTemplate({ ...d, originFeatId: 'skilled' }, bundle);
+    expect(skilled.proficiencies.skills).toMatchObject({ perception: 1, insight: 1, investigation: 1 });
+    invalid({ ...d, skills: ['athletics', 'perception', 'arcana', 'religion', 'history'] }, 'skills');
+    invalid({ ...d, originFeatId: 'alert' }, 'originFeatId');
+    invalid({ ...d, level: 4, featId: 'magicInitiateWizard' }, 'originFeatId');
+    invalid({ ...d, speciesId: 'orc' }, 'originFeatId');
+    invalid({ ...d, speciesId: 'orc', originFeatId: undefined }, 'skills');
+  });
+  it('switches Primal Order equipment and cantrip limits immediately', () => {
+    const warden = { ...createDefaultDraft('druid', bundle, { level: 1 }), primalOrderId: 'primalOrderWarden' };
+    const mage = { ...warden, primalOrderId: 'primalOrderMagician' };
+    expect(options(mage).cantripLimit).toBe(options(warden).cantripLimit + 1);
+    const gear = { body: 'chainShirt', mainHand: 'longsword' };
+    expect(buildCreatureTemplate({ ...warden, equipment: gear }, bundle).proficiencies.weapons).toContain('martial');
+    for (const slot of Object.keys(gear)) invalid({ ...mage, equipment: gear }, `equipment.${slot}`);
+    const cantrips = options(mage).cantrips.slice(0, options(mage).cantripLimit);
+    expect(validateCharacterDraft({ ...mage, cantrips }, bundle).ok).toBe(true);
+    invalid({ ...warden, cantrips }, 'cantrips');
+    invalid({ ...draft, primalOrderId: mage.primalOrderId }, 'primalOrderId');
+  });
+  it('replaces rather than appends default maneuvers and metamagic', () => {
+    const maneuverIds = ['maneuverParry', 'maneuverRally', 'maneuverPushingAttack'];
+    const t = buildCreatureTemplate({ ...draft, maneuverIds }, bundle);
+    expect(t.actions).toEqual(expect.arrayContaining(['rally', 'pushingAttack']));
+    expect(t.reactions).toContain('maneuverParry');
+    expect(t.actions).not.toContain('tripAttack');
+    expect(t.reactions).not.toContain('riposte');
+    invalid({ ...draft, maneuverIds: maneuverIds.slice(1) }, 'maneuverIds');
+    invalid({ ...draft, maneuverIds, subclassId: 'champion' }, 'maneuverIds');
+    const sorcerer = createDefaultDraft('sorcerer', bundle, { level: 2 });
+    const metamagicIds = ['metamagicSeeking', 'metamagicTwinned'];
+    const custom = buildCreatureTemplate({ ...sorcerer, metamagicIds }, bundle);
+    expect(custom.actions).toContain('twinnedSpell');
+    expect(custom.reactions).toContain('seekingSpell');
+    expect(custom.actions).not.toContain('quickenedSpell');
+    invalid({ ...sorcerer, metamagicIds: [] }, 'metamagicIds');
+    invalid({ ...sorcerer, metamagicIds: ['metamagicSeeking', 'metamagicSeeking'] }, 'metamagicIds');
+    invalid({ ...createDefaultDraft('sorcerer', bundle, { level: 1 }), metamagicIds }, 'metamagicIds');
+  });
+  it('keeps the legacy Metamagic and Blast effects in live combat only when selected', () => {
+    const sorcerer = createDefaultDraft('sorcerer', bundle, { level: 5 });
+    const quicken = (d: CharacterDraft) => {
+      const { state, map, content } = combat(d);
+      return applyCommand(
+        state,
+        { t: 'useAction', actor: 'hero', action: 'quickenedSpell', targets: {} },
+        content,
+        map,
+      );
+    };
+    const quick = quicken(sorcerer);
+    expect(quick.ok && quick.state.entities.hero?.resources.sorceryPoints?.current).toBe(3);
+    expect(quicken({ ...sorcerer, metamagicIds: ['metamagicSeeking', 'metamagicTwinned'] }).ok).toBe(false);
+
+    const warlock = createDefaultDraft('warlock', bundle, { level: 5 });
+    const blast = (d: CharacterDraft) => {
+      const { state, map, content } = combat(d);
+      const result = applyCommand(
+        state,
+        { t: 'useAction', actor: 'hero', action: 'eldritchBlast', targets: { entities: ['wolf'] } },
+        content,
+        map,
+      );
+      if (!result.ok) throw new Error(JSON.stringify(result.reasons));
+      const hit = result.events.find((e) => e.t === 'damage' && e.type === 'force');
+      if (hit?.t !== 'damage') throw new Error('Expected blast to hit');
+      return hit.amount - hit.parts.flatMap((p) => p.rolls).reduce((a, b) => a + b, 0);
+    };
+    expect(blast(warlock)).toBe(computeCharacterPreview(warlock, bundle).mods.cha);
+    expect(
+      blast({
+        ...warlock,
+        invocationIds: ['devilsSight', 'pactOfTheTome', 'pactOfTheBlade', 'pactOfTheChain', 'eldritchMind'],
+      }),
+    ).toBe(0);
+  });
+  it('aggregates unique invocation choices and enforces the Thirsting Blade level gate', () => {
+    const picks = ['pactOfTheChain', 'pactOfTheBlade', 'pactOfTheTome', 'devilsSight', 'thirstingBlade'];
+    for (const level of [1, 2, 3, 4, 5]) {
+      const n = level === 1 ? 1 : level === 5 ? 5 : 3;
+      const d = { ...createDefaultDraft('warlock', bundle, { level }), invocationIds: picks.slice(0, n) };
+      const opts = options(d);
+      expect(opts.invocationLimit).toBe(n);
+      expect(opts.invocations.includes('thirstingBlade')).toBe(level === 5);
+      const t = buildCreatureTemplate(d, bundle);
+      expect(t.features).not.toContain('agonizingBlast');
+      expect(t.resources?.chainCall?.max).toBe(1);
+      expect(t.actions).toContain('summonFamiliar');
+      expect(opts.weapons.includes('longsword')).toBe(level >= 2);
+      expect(opts.weapons).not.toContain('longbow');
+      const { state, content } = inspectTemplate(t, bundle);
+      expect(attacksPerAction(state, 'hero', content)).toBe(level === 5 ? 2 : 1);
+      invalid({ ...d, invocationIds: picks.slice(0, n - 1) }, 'invocationIds');
+      if (level < 5) invalid({ ...d, invocationIds: [...picks.slice(0, n - 1), 'thirstingBlade'] }, 'invocationIds');
+      else
+        invalid(
+          { ...d, invocationIds: picks.map((id) => (id === 'pactOfTheBlade' ? 'eldritchMind' : id)) },
+          'invocationIds',
+        );
+    }
+  });
+  it.each([
+    ['rogue', 1, 2],
+    ['bard', 2, 2],
+    ['wizard', 2, 1],
+  ] as const)('chooses only proficient, eligible Expertise skills: %s', (id, level, n) => {
+    const base = createDefaultDraft(id, bundle, { level });
+    const opts = options(base);
+    expect(opts.expertiseLimit).toBe(n);
+    const expertiseSkills = opts.expertiseOptions.slice(-n);
+    const t = buildCreatureTemplate({ ...base, expertiseSkills }, bundle);
+    for (const skill of opts.expertiseOptions)
+      expect(t.proficiencies.skills[skill]).toBe(expertiseSkills.includes(skill) ? 2 : 1);
+    invalid({ ...base, expertiseSkills: [] }, 'expertiseSkills');
+    const bad = catalog.skills.find((s) => !opts.proficientSkills.includes(s));
+    if (!bad) throw new Error('Missing untrained skill');
+    invalid({ ...base, expertiseSkills: [bad, ...expertiseSkills.slice(1)] }, 'expertiseSkills');
+    if (id === 'wizard') {
+      const skills: Skill[] = [...base.skills, 'performance'];
+      invalid({ ...base, skills, expertiseSkills: ['performance'] }, 'expertiseSkills');
+    }
+  });
+  it('raises every allowed half-feat ability exactly once, including fixed modifiers and Resilient saves', () => {
+    const base = { ...createDefaultDraft('wizard', bundle, { level: 4 }), featId: undefined };
+    const before = computeCharacterPreview(base, bundle);
+    for (const [featId, abilities] of Object.entries(catalog.featAbilityOptions)) {
+      for (const featAbility of abilities) {
+        const d = { ...base, featId, featAbility };
+        const t = buildCreatureTemplate(d, bundle);
+        const p = computeCharacterPreview(d, bundle);
+        expect(p.abilities, featId).toEqual({ ...before.abilities, [featAbility]: before.abilities[featAbility] + 1 });
+        if (featId !== 'resilient') continue;
+        expect(t.proficiencies.saves).toEqual([...new Set(['int', 'wis', featAbility])]);
+        expect(p.saves[featAbility]).toBe(p.mods[featAbility] + p.proficiencyBonus);
+        if (featAbility !== 'con') expect(p.saves.con).toBe(p.mods.con);
+      }
+    }
+    invalid({ ...base, featId: 'sharpshooter', featAbility: 'str' }, 'featAbility');
+    invalid({ ...base, featId: 'asi', featAbility: 'dex' }, 'featAbility');
+    invalid(
+      { ...base, baseAbilities: { ...base.baseAbilities, str: 20 }, featId: 'greatWeaponMaster', featAbility: 'str' },
+      'featAbility',
+    );
+  });
+  it('loads legacy v1 defaults without losing roster entries and round-trips explicit choices', () => {
+    const roster = ['fighter', 'rogue', 'druid', 'warlock', 'sorcerer'].map((cls) => {
+      const d = createDefaultDraft(cls, bundle, { level: 5 });
+      delete d.primalOrderId;
+      if (cls === 'fighter') d.featId = 'greatWeaponMaster';
+      if (cls === 'rogue') d.speciesId = 'tiefling';
+      return d;
+    });
+    let raw = JSON.stringify({ version: 1, roster });
+    const store = {
+      getItem: () => raw,
+      setItem: (_key: string, value: string) => {
+        raw = value;
+      },
+    };
+    const loaded = listCustomCharacters(store, bundle);
+    expect(loaded).toEqual(roster);
+    const heroes = loaded.map((d) => buildCreatureTemplate(d, bundle));
+    expect(heroes[0]?.actions).toContain('tripAttack');
+    expect(heroes[1]?.reactions).toContain('hellishRebuke');
+    expect(Object.values(heroes[1]?.proficiencies.skills ?? {}).filter((rank) => rank === 2)).toHaveLength(2);
+    expect(heroes[2]?.features).toContain('primalOrderWarden');
+    expect(heroes[3]?.features).toContain('agonizingBlast');
+    expect(heroes[4]?.actions).toContain('quickenedSpell');
+    const explicit: CharacterDraft = {
+      ...draft,
+      id: 'myhero',
+      level: 5,
+      originFeatId: 'lucky',
+      featId: 'resilient',
+      featAbility: 'wis',
+      maneuverIds: ['maneuverParry', 'maneuverRally', 'maneuverTripAttack'],
+    };
+    saveCustomCharacter(explicit, store, bundle);
+    expect(listCustomCharacters(store, bundle)).toEqual([...roster, explicit]);
+    expect(importCharacterJson(exportCharacterJson(explicit), bundle)).toEqual(explicit);
   });
 });

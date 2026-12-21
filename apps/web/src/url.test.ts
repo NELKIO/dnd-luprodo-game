@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_PRESET,
   defaultPresetForScenario,
@@ -8,11 +8,17 @@ import {
   parseInvite,
   parseRoute,
   routeSearch,
+  systemHubPreset,
 } from './url';
 
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
 describe('url', () => {
-  it('routes gallery, menu, credits, creator, battle lobby and game', () => {
-    expect(parseRoute('?gallery=1&layout=bg3')).toEqual({ page: 'gallery' });
+  it('routes menu, credits, creator, battle lobby and game (and ignores retired gallery query)', () => {
+    expect(parseRoute('?gallery=1&layout=bg3')).toEqual({ page: 'hub', lang: 'ru', credits: false });
+    expect(parseRoute('?gallery=1&lang=en')).toEqual({ page: 'hub', lang: 'en', credits: false });
     expect(parseRoute('')).toEqual({ page: 'hub', lang: 'ru', credits: false });
     expect(parseRoute('?lang=en&credits=1')).toEqual({ page: 'hub', lang: 'en', credits: true });
     expect(parseRoute('?compare=1')).toEqual(parseRoute(''));
@@ -80,6 +86,29 @@ describe('url', () => {
     });
   });
 
+  it('picks systemHubPreset from prefers-color-scheme with safe fallback', () => {
+    vi.stubGlobal('window', undefined);
+    expect(systemHubPreset()).toBe(HUB_DEFAULT_PRESET);
+
+    vi.stubGlobal('window', {});
+    expect(systemHubPreset()).toBe(HUB_DEFAULT_PRESET);
+
+    vi.stubGlobal('window', {
+      matchMedia: (query: string) => ({ matches: query === '(prefers-color-scheme: light)' }),
+    });
+    expect(systemHubPreset()).toBe('sakura');
+
+    vi.stubGlobal('window', {
+      matchMedia: (query: string) => ({ matches: query === '(prefers-color-scheme: dark)' }),
+    });
+    expect(systemHubPreset()).toBe('twilight');
+
+    vi.stubGlobal('window', {
+      matchMedia: () => ({ matches: false }),
+    });
+    expect(systemHubPreset()).toBe(HUB_DEFAULT_PRESET);
+  });
+
   it('opens invites without a page, normalizes codes and preserves the Pages path', () => {
     const invite = { room: 'ABCD1234', host: 'abcdef1234567890' };
     expect(parseRoute('?room=abcd-1234&host=ABCDEF1234567890')).toEqual({ page: 'battle', lang: 'ru', ...invite });
@@ -113,7 +142,6 @@ describe('url', () => {
     '?page=battle&lang=en',
     '?page=battle&room=ABCDE-FGHJK&host=12345678&lang=en',
     '?room=ABCD-1234',
-    '?gallery=1',
   ])('round-trips %s', (s) => {
     const r = parseRoute(s);
     expect(parseRoute(routeSearch(r))).toEqual(r);

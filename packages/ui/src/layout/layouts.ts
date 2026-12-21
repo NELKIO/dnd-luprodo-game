@@ -16,7 +16,7 @@ export interface LayoutConfig {
   actorCard: boolean;
   /** Картинки уменьшаются и увеличиваются без сглаживания (pixel). */
   pixelate: boolean;
-  /** Сколько ячеек хотбара показывать минимум (пустые гнёзда дополняют ряд). */
+  /** Число ячеек в одном ряду хотбара. */
   hotbarCells: number;
   /** Скрытые слоты (остальные видны). */
   hidden: SlotName[];
@@ -30,7 +30,7 @@ const base: LayoutConfig = {
   orbs: false,
   actorCard: false,
   pixelate: false,
-  hotbarCells: 14,
+  hotbarCells: 10,
   hidden: [],
   canvas: { w: 1600, h: 900 },
 };

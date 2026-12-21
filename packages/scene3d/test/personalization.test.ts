@@ -146,12 +146,87 @@ describe('live creator wardrobe', () => {
     original.geometry.dispose();
   });
 
-  it('releases every submitted geometry and material exactly once across 60 switches, including nested parts', () => {
+  it('replaces round creator ears with a finned muzzle or notched tusked profile', () => {
+    const { apply, mesh, root } = rig();
+    const bounds = (name: string) => mesh(name).geometry.boundingBox as THREE.Box3;
+    apply({ speciesId: 'human' });
+    const round = bounds('appearance:face').max.x;
+    apply({ speciesId: 'elf' });
+    const elf = bounds('species:elf:ears');
+    apply({ speciesId: 'orc' });
+    expect(bounds('appearance:face').max.x).toBeLessThan(round);
+    const orc = bounds('species:orc:features');
+    expect(orc.max.x).toBeGreaterThan(elf.max.x);
+    expect(orc.min.y).toBeLessThan(0.1);
+    apply({ speciesId: 'dragonborn' });
+    expect(bounds('appearance:face').max.x).toBeLessThan(round);
+    const dragon = bounds('species:dragonborn:head');
+    expect(dragon.max.z).toBeGreaterThan(0.6);
+    expect(dragon.min.z).toBeLessThan(-0.75);
+    expect(bounds('species:dragonborn:tail').max.y).toBeLessThan(0);
+    apply({ speciesId: 'human' });
+    expect(bounds('appearance:face').max.x).toBe(round);
+    clearCharacterAppearance(root);
+  });
+
+  it.each(['dragonborn', 'goliath', 'aasimar'])('refreshes both %s palettes on live accent edits', (speciesId) => {
+    const { apply, root, mesh } = rig();
+    apply({ speciesId });
+    const parts = root.userData.appearanceSpecies as THREE.Mesh[];
+    const previous = parts.slice();
+    apply({ speciesId, accentColor: '#22edaa' });
+    for (const part of previous) {
+      expect(part.parent).toBeNull();
+      expect(mesh(part.name).geometry.getAttribute('color').array).not.toEqual(
+        part.geometry.getAttribute('color').array,
+      );
+    }
+    clearCharacterAppearance(root);
+  });
+
+  it('raises the goliath shoulder ridge with the armor without crowding the gorget', () => {
+    const { apply, mesh, root } = rig();
+    let lastHeight = 0;
+    for (const outfitStyle of ['light', 'medium', 'heavy'] as const) {
+      apply({ speciesId: 'goliath', outfitStyle });
+      const ridge = mesh('species:goliath:lithoderms').geometry;
+      const height = ridge.boundingBox?.max.y ?? 0;
+      expect(height).toBeGreaterThan(lastHeight);
+      lastHeight = height;
+      const pos = ridge.getAttribute('position');
+      for (let i = 0; i < pos.count; i++) expect(Math.abs(pos.getX(i))).toBeGreaterThan(0.16);
+    }
+    clearCharacterAppearance(root);
+  });
+
+  it('keeps the luminous halo above headwear and the folded wings behind the shoulders', () => {
+    const { apply, root, mesh } = rig();
+    for (const headgear of HEADGEAR_STYLES) {
+      apply({ speciesId: 'aasimar', hairStyle: 'mohawk', headgear });
+      const halo = mesh('species:aasimar:halo');
+      expect(halo.material.emissiveIntensity).toBeGreaterThan(0);
+      const top = (name: string) => mesh(name).geometry.boundingBox?.max.y ?? Infinity;
+      const crown = Math.max(top('hair:mohawk'), headgear === 'none' ? 0 : top(`headgear:${headgear}`));
+      expect(halo.geometry.boundingBox?.min.y).toBeGreaterThan(crown);
+    }
+    const wings = mesh('species:aasimar:wings');
+    expect(wings.material.emissiveIntensity).toBeGreaterThan(0);
+    expect(wings.geometry.boundingBox?.max.z).toBeLessThan(0);
+    expect(wings.geometry.boundingBox?.min.z).toBeGreaterThan(-0.65);
+    expect(wings.geometry.boundingBox?.max.x).toBeLessThan(0.75);
+    clearCharacterAppearance(root);
+  });
+
+  it('releases every submitted geometry and material exactly once across 60 switches and all 10 species', () => {
     const { apply, root, head, chest } = rig();
     const counts = new Map<THREE.BufferGeometry | THREE.Material, number>();
     const pick = <T>(list: readonly T[], i: number) => list[i % list.length] as T;
     for (let i = 0; i < 60; i++) {
       const changes = {
+        speciesId: pick(
+          ['human', 'elf', 'dwarf', 'halfling', 'tiefling', 'gnome', 'dragonborn', 'goliath', 'orc', 'aasimar'],
+          i,
+        ),
         hairStyle: pick(HAIR_STYLES, i),
         eyeColor: pick(EYE_COLORS, i),
         headgear: pick(HEADGEAR_STYLES, i),

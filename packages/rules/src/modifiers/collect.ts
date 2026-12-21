@@ -13,7 +13,7 @@
  */
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { ABILITIES } from '../math/abilities';
-import { equippedItems, featuresOf } from '../queries/creature';
+import { equippedItems, featuresOf, templateOf } from '../queries/creature';
 import type { ClassLevel, ContentBundle, Modifier, StatusDef } from '../types/content';
 import type { EntityId, LocKey, Subject } from '../types/core';
 import type { Creature, GameState, StatusInstance } from '../types/state';
@@ -117,6 +117,8 @@ function fromFeatures(c: Creature, content: ContentBundle, out: ActiveModifier[]
     const def = content.features[featureId];
     if (!def) continue;
     for (const mod of def.modifiers ?? []) {
+      // A chosen Resilient save replaces the pack's default, not a second proficiency.
+      if (featureId === 'resilient' && mod.m === 'proficiency' && templateOf(c, content)?.resilientAbility) continue;
       out.push({ mod, owner: c.id, source: { kind: 'feature', id: featureId }, label: def.name });
     }
   }

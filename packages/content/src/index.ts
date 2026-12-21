@@ -14,6 +14,7 @@ export { astralBridge } from '../packs/campaign-stage0/maps/astralBridge';
 export { provincialRoad } from '../packs/campaign-stage0/maps/provincialRoad';
 export { throneHall } from '../packs/campaign-stage0/maps/throneHall';
 export { trialCourtyard } from '../packs/campaign-stage0/maps/trialCourtyard';
+export { FEAT_ABILITY_OPTIONS } from '../packs/extended-2024/feats';
 export {
   BATTLE_ARENAS,
   BATTLE_ENEMIES,

@@ -204,15 +204,25 @@ describe('appearance3d', () => {
     ['halfling', 0.86, 0.7, 1.18],
     ['tiefling', 0.96, 1.02, 1],
     ['gnome', 0.88, 0.68, 1.2],
+    ['dragonborn', 1.12, 1.1, 1.02],
+    ['goliath', 1.26, 1.17, 0.96],
+    ['orc', 1.2, 1.07, 1.03],
+    ['aasimar', 0.97, 1.05, 0.99],
   ];
 
   it.each(SPECIES_CASES)(
     'вид %s задаёт характерные пропорции (%f × %f, голова × %f)',
     (speciesId, expectedW, expectedH, expectedHead) => {
+      expect(resolveSpeciesId(speciesId)).toBe(speciesId);
       const p = proportions({ ...BASE_APPEARANCE, speciesId });
       expect(p.width).toBeCloseTo(expectedW, 5);
       expect(p.height).toBeCloseTo(expectedH, 5);
       expect(p.head).toBeCloseTo(expectedHead, 5);
+      const { root, head } = makeTestRig();
+      applyCharacterAppearance(root, { ...BASE_APPEARANCE, speciesId });
+      expect(root.scale.toArray()).toEqual([expectedW, expectedH, expectedW]);
+      expect(head.scale.toArray()).toEqual([expectedHead, expectedHead, expectedHead]);
+      disposeAppearance(root);
     },
   );
 
@@ -222,7 +232,7 @@ describe('appearance3d', () => {
     expect(proportions({ ...BASE_APPEARANCE, speciesId: 'unknown' })).toEqual({ width: 1, height: 1, head: 1 });
   });
 
-  it('все 6 видов строят выразительную анатомию, отслеживаются и освобождаются без утечек GPU', () => {
+  it('все 10 видов строят выразительную анатомию, отслеживаются и освобождаются без утечек GPU', () => {
     const rig = makeTestRig();
     const baseHeadChildren = rig.head.children.length;
     const baseChestChildren = rig.chest.children.length;
@@ -290,6 +300,36 @@ describe('appearance3d', () => {
         hidesBaseEars: true,
         skinTone: '#d4a6f0',
       },
+      {
+        id: 'dragonborn',
+        headDelta: 1,
+        chestDelta: 1,
+        mustFind: ['species:dragonborn:head', 'species:dragonborn:tail'],
+        hidesBaseEars: true,
+        skinTone: '#ac3d33',
+      },
+      {
+        id: 'goliath',
+        headDelta: 1,
+        chestDelta: 1,
+        mustFind: ['species:goliath:marks', 'species:goliath:lithoderms'],
+        hidesBaseEars: false,
+      },
+      {
+        id: 'orc',
+        headDelta: 1,
+        chestDelta: 0,
+        mustFind: ['species:orc:features'],
+        hidesBaseEars: true,
+        skinTone: '#728d58',
+      },
+      {
+        id: 'aasimar',
+        headDelta: 1,
+        chestDelta: 1,
+        mustFind: ['species:aasimar:halo', 'species:aasimar:wings'],
+        hidesBaseEars: false,
+      },
     ];
 
     const earBounds: Record<string, THREE.Vector3> = {};
@@ -303,7 +343,7 @@ describe('appearance3d', () => {
         ...(sc.hairColor ? { hairColor: sc.hairColor } : {}),
       });
       expect(rig.head.children.length, `${sc.id}: head children`).toBe(baseHeadChildren + sc.headDelta);
-      // baseChest + cape + optional tail
+      // baseChest + cape + optional species attachment
       expect(rig.chest.children.length, `${sc.id}: chest children`).toBe(baseChestChildren + 1 + sc.chestDelta);
       expect(rig.earR.visible, `${sc.id}: earR visible`).toBe(!sc.hidesBaseEars);
       expect(rig.earL.visible, `${sc.id}: earL visible`).toBe(!sc.hidesBaseEars);
@@ -312,19 +352,23 @@ describe('appearance3d', () => {
       if (sc.id === 'human') {
         expect(rig.root.userData.appearanceSpecies).toBeNull();
       } else {
-        expect(tracked.length, `${sc.id}: tracked species nodes`).toBeGreaterThan(0);
+        expect(tracked).toHaveLength(sc.headDelta + sc.chestDelta);
+        expect(tracked[0]?.parent).toBe(rig.head);
+        if (sc.chestDelta) expect(tracked[1]?.parent).toBe(rig.chest);
+        let draws = 0;
         for (const node of tracked) {
-          assertFiniteGeometry(node, `species:${sc.id}`);
-          node.traverse((n) => {
-            if (n instanceof THREE.Mesh) expect(n.userData.appearanceSpecies).toBe(true);
-          });
+          draws += assertFiniteGeometry(node, `species:${sc.id}`);
+          node.traverse((n) => expect(n.userData.appearanceSpecies).toBe(true));
         }
+        expect(draws).toBe(sc.mustFind.length);
         spySubtree(tracked);
       }
 
       for (const name of sc.mustFind) {
         const found = rig.root.getObjectByName(name) as THREE.Mesh;
         expect(found, `${sc.id}: missing ${name}`).toBeInstanceOf(THREE.Mesh);
+        expect(found.castShadow).toBe(sc.id !== 'aasimar');
+        expect(found.receiveShadow).toBe(sc.id !== 'aasimar');
         if (name === 'species:dwarf:beard') {
           expect((found.material as THREE.MeshToonMaterial).color.getHexString()).toBe(
             new THREE.Color('#b5562a').getHexString(),

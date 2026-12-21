@@ -13,6 +13,7 @@ import {
   type RefObject,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -70,6 +71,7 @@ import './theme/layouts/diablo.css';
 import './theme/layouts/webtoon.css';
 import './theme/layouts/pixel.css';
 import './theme/layouts/tabletop.css';
+import './theme/hotbar.css';
 
 export const DEFAULT_SLOTS: UiOverrides = {
   TopBar,
@@ -194,6 +196,21 @@ export function GameUI(props: GameUIProps) {
   const { session, layout } = props;
   const cfg = LAYOUTS[layout];
   const rootRef = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
+  // Position the targeting controls above the actual dock, including extra rows and wrapped resources.
+  useLayoutEffect(() => {
+    const dock = dockRef.current;
+    const hud = dock?.parentElement;
+    if (!dock || !hud || typeof ResizeObserver === 'undefined') return;
+    const position = () => {
+      hud.style.setProperty('--ui-targeting-bottom', `${hud.offsetHeight - dock.offsetTop + 8}px`);
+    };
+    const observer = new ResizeObserver(position);
+    observer.observe(dock, { box: 'border-box' });
+    observer.observe(hud);
+    position();
+    return () => observer.disconnect();
+  }, []);
   const [view, setView] = useState(() =>
     typeof window === 'undefined'
       ? { w: cfg.canvas.w, h: cfg.canvas.h }
@@ -549,7 +566,7 @@ export function GameUI(props: GameUIProps) {
                   <div className="lp-area lp-area--party">{slot('PartyPanel')}</div>
                   <div className="lp-area lp-area--init">{slot('InitiativeBar')}</div>
                   {!cinematic && <div className="lp-area lp-area--log">{slot('CombatLog')}</div>}
-                  <div className="lp-area lp-area--dock">
+                  <div ref={dockRef} className="lp-area lp-area--dock">
                     {slot('ResourceBar')}
                     {slot('Hotbar')}
                   </div>

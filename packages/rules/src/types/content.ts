@@ -632,6 +632,8 @@ export interface CreatureTemplate extends Provenance {
   immunities?: DamageType[];
   conditionImmunities?: StatusId[];
   proficiencies: Creature['proficiencies'];
+  /** Resilient save already materialized in proficiencies.saves (otherwise the feature defaults to CON). */
+  resilientAbility?: Ability;
   features?: FeatureId[];
   actions?: ActionId[];
   reactions?: ReactionId[];

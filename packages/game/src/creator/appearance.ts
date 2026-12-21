@@ -63,6 +63,12 @@ export const SKIN_TONES = [
   '#df887d',
   '#bda8dc',
   '#92bccb',
+  '#bb753f', // Dragonborn: bronze, crimson, jade
+  '#9c3540',
+  '#338776',
+  '#8592a4', // Goliath slate
+  '#788650', // Orc moss
+  '#fff0cc', // Aasimar ivory
 ];
 export const HAIR_COLORS = [
   '#251c23',

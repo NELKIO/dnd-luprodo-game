@@ -178,7 +178,8 @@ export function BattleLobby(props: BattleLobbyProps) {
   const [betaTab, setBetaTab] = useState<BetaSourceTab>('encounters');
   const [drawer, setDrawer] = useState<TeamSide | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
-  const autoMatchCycle = useRef(0);
+  const autoMatchCycle = useRef(initialConfig ? 0 : 1);
+  const betaManualRef = useRef(Boolean(initialConfig));
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -212,10 +213,20 @@ export function BattleLobby(props: BattleLobbyProps) {
   const betaSummary = useMemo(() => summarizeTeam(config.beta, content), [config.beta, content]);
   const houseRules: HouseRules = useMemo(() => ({ ...DEFAULT_HOUSE_RULES, ...config.houseRules }), [config.houseRules]);
 
+  const shouldAutoMatchBeta = (c: BattleConfig) =>
+    !betaManualRef.current && (c.mode === 'pve' || c.mode === 'spectate');
+
+  const maybeRebalanceBeta = (next: BattleConfig) =>
+    shouldAutoMatchBeta(next) && next.alpha.length > 0 ? autoMatchBetaTeam(next, content, { variation: 0 }) : next;
+
   const recruit = (team: TeamSide, slot: CombatantSlot) => {
     if (config[team].length >= (team === 'alpha' ? alphaCap : betaCap)) return;
     if (guest) return room.submitSlot(team, slot);
-    setConfig((c) => ({ ...c, [team]: [...c[team], slot] }));
+    if (team === 'beta') betaManualRef.current = true;
+    setConfig((c) => {
+      const next = { ...c, [team]: [...c[team], slot] };
+      return team === 'alpha' ? maybeRebalanceBeta(next) : next;
+    });
   };
   const addHeroTemplate = (team: TeamSide, id: string) => recruit(team, makeTemplateSlot(config, team, id));
   const addCustomDraft = (team: TeamSide, d: CharacterDraft) => recruit(team, makeCustomSlot(config, team, d));
@@ -385,7 +396,14 @@ export function BattleLobby(props: BattleLobbyProps) {
                         key={arena.id}
                         className="bl-arena"
                         aria-pressed={selected}
-                        onClick={() => setConfig((c) => applyArena(c, arena.id, content))}
+                        onClick={() => {
+                          if (config.arenaId === arena.id) return;
+                          setConfig((c) => {
+                            const autoMatchBeta = shouldAutoMatchBeta(c);
+                            if (autoMatchBeta) autoMatchCycle.current = 1;
+                            return applyArena(c, arena.id, content, { autoMatchBeta });
+                          });
+                        }}
                         data-arena-card={arena.id}
                       >
                         <ArenaArt id={arena.id} />
@@ -468,7 +486,9 @@ export function BattleLobby(props: BattleLobbyProps) {
                     onController={(slotId, ctrl) => setConfig((c) => setSlotController(c, 'alpha', slotId, ctrl))}
                     guestId={guest ? room.playerId : undefined}
                     onRemove={(slotId) =>
-                      guest ? room.removeOwnSlot(slotId) : setConfig((c) => removeSlot(c, 'alpha', slotId))
+                      guest
+                        ? room.removeOwnSlot(slotId)
+                        : setConfig((c) => maybeRebalanceBeta(removeSlot(c, 'alpha', slotId)))
                     }
                   />
 
@@ -544,9 +564,10 @@ export function BattleLobby(props: BattleLobbyProps) {
                         disabled={guest || busy || config.alpha.length === 0}
                         title={t('ui.lobby.autoMatchTitle')}
                         onClick={() => {
+                          betaManualRef.current = false;
                           const cycle = autoMatchCycle.current;
                           autoMatchCycle.current += 1;
-                          setConfig((c) => autoMatchBetaTeam(c, content, cycle));
+                          setConfig((c) => autoMatchBetaTeam(c, content, { variation: cycle }));
                         }}
                         data-auto-match-enemies
                       >
@@ -556,7 +577,10 @@ export function BattleLobby(props: BattleLobbyProps) {
                         type="button"
                         className="bl-btn bl-btn--sm bl-btn--ghost"
                         disabled={guest || config.beta.length === 0}
-                        onClick={() => setConfig((c) => clearTeam(c, 'beta'))}
+                        onClick={() => {
+                          betaManualRef.current = true;
+                          setConfig((c) => clearTeam(c, 'beta'));
+                        }}
                       >
                         {t('ui.lobby.clear')}
                       </button>
@@ -571,9 +595,11 @@ export function BattleLobby(props: BattleLobbyProps) {
                     t={t}
                     onController={(slotId, ctrl) => setConfig((c) => setSlotController(c, 'beta', slotId, ctrl))}
                     guestId={guest ? room.playerId : undefined}
-                    onRemove={(slotId) =>
-                      guest ? room.removeOwnSlot(slotId) : setConfig((c) => removeSlot(c, 'beta', slotId))
-                    }
+                    onRemove={(slotId) => {
+                      if (guest) return room.removeOwnSlot(slotId);
+                      betaManualRef.current = true;
+                      setConfig((c) => removeSlot(c, 'beta', slotId));
+                    }}
                   />
 
                   <button
@@ -613,7 +639,10 @@ export function BattleLobby(props: BattleLobbyProps) {
                                 type="button"
                                 key={ep.id}
                                 className="bl-pill"
-                                onClick={() => setConfig((c) => applyEncounterPreset(c, ep.templateIds, betaCap))}
+                                onClick={() => {
+                                  betaManualRef.current = true;
+                                  setConfig((c) => applyEncounterPreset(c, ep.templateIds, betaCap));
+                                }}
                                 data-encounter-preset={ep.id}
                               >
                                 {t.has(`ui.lobby.enc.${ep.id}`) ? t(`ui.lobby.enc.${ep.id}`) : t(ep.nameKey)}

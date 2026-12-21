@@ -2,10 +2,11 @@ import type { CharacterAppearance } from '@luprodo/game';
 import * as THREE from 'three';
 import type { MaterialHook } from '../materials/palette';
 import { type Point, Sculpt, TAU } from '../sculpt';
-import { cloakFabric, eyes, face, headwear, mantle, marks, whiskers } from './customCostume';
+import { cloakFabric, eyes, face, headwear, mantle, marks, replacesEars, skin, whiskers } from './customCostume';
 import { findNode } from './equipmentVisuals';
 
-export type SpeciesId = 'human' | 'elf' | 'dwarf' | 'halfling' | 'tiefling' | 'gnome';
+export type SpeciesId =
+  'human' | 'elf' | 'dwarf' | 'halfling' | 'tiefling' | 'gnome' | 'dragonborn' | 'goliath' | 'orc' | 'aasimar';
 export type OutfitStyle = 'robe' | 'light' | 'medium' | 'heavy';
 
 // Stock models can be dressed without a creator portrait. Keep all other choices in sync with saves.
@@ -31,6 +32,10 @@ const SPECIES_PROPORTIONS: Record<SpeciesId, { width: number; height: number; he
   halfling: { width: 0.86, height: 0.7, head: 1.18 },
   tiefling: { width: 0.96, height: 1.02, head: 1 },
   gnome: { width: 0.88, height: 0.68, head: 1.2 },
+  dragonborn: { width: 1.12, height: 1.1, head: 1.02 },
+  goliath: { width: 1.26, height: 1.17, head: 0.96 },
+  orc: { width: 1.2, height: 1.07, head: 1.03 },
+  aasimar: { width: 0.97, height: 1.05, head: 0.99 },
 };
 
 export function resolveSpeciesId(speciesId?: string): SpeciesId {
@@ -83,9 +88,14 @@ function hairShell(hood: boolean) {
   return g;
 }
 
-/** A single closed sweep per lock. Bézier centres and radii share parameters;
+/** A single closed sweep. Bézier centres and radii share parameters;
  * independent rings would leave cylinder rims visible at the bends. */
-function ribbon(points: Point[], radii: number[], sides: number) {
+function ribbon(
+  points: Point[],
+  radii: number[],
+  sides: number,
+  onRing?: (t: number, center: THREE.Vector3, tangent: THREE.Vector3, radius: number) => void,
+) {
   const steps = points.length * 2;
   const pos: number[] = [],
     idx: number[] = [];
@@ -113,6 +123,7 @@ function ribbon(points: Point[], radii: number[], sides: number) {
     u.crossVectors(v, dir).normalize();
     const r = (path[i] as THREE.Vector4).w,
       c = center(i).addScaledVector(dir, r * along);
+    if (along === 0) onRing?.(i / steps, c, dir, r);
     const start = pos.length / 3;
     for (let j = 0; j < sides; j++) {
       const a = (TAU * j) / sides;
@@ -1013,12 +1024,12 @@ function sculptToon(
   color: string | THREE.Color,
   opts: Options,
   tag: 'appearanceSpecies' | 'appearanceOutfit',
+  glow?: { emissive: THREE.Color; emissiveIntensity: number },
 ): THREE.Mesh {
-  const mat = hook(new THREE.MeshToonMaterial({ color, vertexColors: true }), opts);
+  const mat = hook(new THREE.MeshToonMaterial({ color, vertexColors: true, ...glow }), opts);
   const mesh = new THREE.Mesh(s.geometry(), mat);
   mesh.name = name;
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
+  mesh.castShadow = mesh.receiveShadow = !glow;
   mesh.userData[tag] = true;
   return mesh;
 }
@@ -1230,6 +1241,292 @@ function buildTieflingTail(skinTone: string, opts: Options): THREE.Mesh {
   s.add(white, spineGeo, tipBase.x, tipBase.y, tipBase.z);
 
   return sculptToon(s, 'species:tiefling:tail', skinTone, opts, 'appearanceSpecies');
+}
+
+function mix(a: string, b: string, t: number) {
+  return `#${new THREE.Color(a).lerp(new THREE.Color(b), t).getHexString()}`;
+}
+
+// Follow the same curved forehead as the eye ink. The low edge stops above the lids.
+function browRidges(s: Sculpt, color: string, thickness: number) {
+  for (const k of [-1, 1]) {
+    const arch = skin(k * 0.182, 0.545, 0.012);
+    s.rod(color, skin(k * 0.048, 0.503), arch, thickness * 0.66, thickness, 5);
+    s.rod(color, arch, skin(k * 0.314, 0.548), thickness, thickness * 0.38, 5);
+  }
+}
+
+function buildDragonbornHead(a: CharacterAppearance3D, opts: Options) {
+  const s = new Sculpt();
+  const scale = mix(a.skinTone, a.accentColor, 0.24);
+  const horn = mix(scale, '#231a29', 0.71);
+  const ridge = mix(scale, '#ffebbd', 0.28);
+  const ink = mix(a.skinTone, '#180f20', 0.92);
+  browRidges(s, scale, 0.059);
+
+  // Chamfered muzzle in plan view. Recess the bite line between the two bevels.
+  const muzzle = new Sculpt();
+  const jaw = (w: number, z: number): [number, number][] => [
+    [-0.25, 0.21],
+    [0.25, 0.21],
+    [w, z - 0.08],
+    [w * 0.62, z],
+    [-w * 0.62, z],
+    [-w, z - 0.08],
+  ];
+  muzzle.relief(mix(a.skinTone, ridge, 0.22), jaw(0.142, 0.623), -0.084, 0.046, 0.024);
+  muzzle.relief(ink, jaw(0.16, 0.645), -0.139, 0.015, 0.006);
+  muzzle.relief(a.skinTone, jaw(0.15, 0.64), -0.204, 0.065, 0.024);
+  s.append(muzzle.geometry().rotateX(Math.PI / 2));
+  s.gem(scale, 0, 0.249, 0.429, 0.113, 0.107, 0.195);
+  s.gem(ridge, 0, 0.547, 0.438, 0.07, 0.118, 0.039);
+  for (const k of [-1, 1]) {
+    s.gem(ink, k * 0.083, 0.229, 0.661, 0.026, 0.019, 0.015, k * 0.3);
+    s.rod(scale, [k * 0.184, 0.152, 0.423], [k * 0.424, 0.245, 0.186], 0.079, 0.036, 5);
+    s.gem(scale, ...skin(k * 0.322, 0.366), 0.052, 0.086, 0.039, k * 0.75);
+
+    // Straight, telescoping horn scutes with light catching on each growth ring.
+    const axis = (t: number): Point => [k * (0.32 + t * 0.36), 0.681 + t * 0.517, 0.094 - t * 0.987];
+    for (let i = 0; i < 4; i++) {
+      const t = i * 0.18;
+      const r = 0.146 - t * 0.124;
+      s.rod(horn, axis(t), axis(i === 3 ? 1 : t + 0.2), r, i === 3 ? 0.005 : r - 0.037, 7);
+      s.rod(i === 0 ? scale : ridge, axis(t), axis(t + 0.032), r * 1.06, r, 7);
+    }
+    // Scalloped fan behind the cheek. The ribs project past the web into three points.
+    const fin = new Sculpt();
+    fin.relief(
+      scale,
+      [
+        [0, 0.2],
+        [k * 0.11, 0.51],
+        [k * 0.5, 0.647],
+        [k * 0.38, 0.46],
+        [k * 0.525, 0.402],
+        [k * 0.337, 0.301],
+        [k * 0.418, 0.177],
+        [k * 0.183, 0.207],
+      ],
+      0,
+      0.04,
+      0.009,
+    );
+    for (const [x, y, root] of [
+      [0.56, 0.68, 0.453],
+      [0.575, 0.4, 0.34],
+      [0.46, 0.16, 0.239],
+    ] as const) {
+      fin.rod(ridge, [k * 0.043, root, 0.016], [k * x, y, 0], 0.054, 0.004, 5);
+    }
+    s.append(
+      fin
+        .geometry()
+        .rotateY(k * 0.65)
+        .translate(k * 0.355, 0, 0.131),
+    );
+  }
+  return sculptToon(s, 'species:dragonborn:head', white, opts, 'appearanceSpecies');
+}
+
+function buildDragonbornTail(a: CharacterAppearance3D, opts: Options) {
+  const s = new Sculpt();
+  // Low lateral sweep rather than the tiefling's upright hook. Dorsal plates follow
+  // the top of the actual sweep rings, shrinking with the tail all the way to the tip.
+  const ridge = mix(a.skinTone, a.accentColor, 0.47);
+  const tail = ribbon(
+    [
+      [0, -0.245, -0.155],
+      [0, -0.374, -0.61],
+      [0.22, -0.74, -0.94],
+      [0.685, -0.765, -0.873],
+      [0.904, -0.553, -0.604],
+      [0.913, -0.382, -0.415],
+    ],
+    [0.188, 0.186, 0.15, 0.109, 0.056, 0.009],
+    10,
+    (t, center, tangent, r) => {
+      if (t < 0.25 || t === 1) return;
+      const base = new THREE.Vector3(0, 1, 0)
+        .projectOnPlane(tangent)
+        .setLength(r * 0.68)
+        .add(center);
+      const plate = new THREE.OctahedronGeometry()
+        .scale(r * 0.42, r, r * 0.68)
+        .rotateX(0.52)
+        .rotateY(Math.atan2(tangent.x, tangent.z));
+      s.add(ridge, plate, base.x, base.y, base.z);
+    },
+  );
+  s.add(a.skinTone, tail);
+  return sculptToon(s, 'species:dragonborn:tail', white, opts, 'appearanceSpecies');
+}
+
+function buildGoliath(a: CharacterAppearance3D, opts: Options) {
+  const face = new Sculpt();
+  const shoulders = new Sculpt();
+  const slate = mix(a.skinTone, '#293651', 0.78);
+  const vein = mix(slate, a.accentColor, 0.36);
+  const rock = mix(a.skinTone, '#8190a3', 0.39);
+  browRidges(face, mix(rock, slate, 0.52), 0.066);
+  // Broken basalt diamonds wrap from the temples down to a forked mountain rune.
+  for (const k of [-1, 1]) {
+    for (const [x, y, r] of [
+      [0.322, 0.5, 0.06],
+      [0.391, 0.421, 0.052],
+      [0.343, 0.348, 0.044],
+    ] as const) {
+      face.gem(slate, ...skin(k * x, y), r, r * 1.56, r * 0.65, k * 0.9);
+    }
+    const peak = skin(k * 0.281, 0.279, 0.012);
+    face.rod(slate, skin(k * 0.158, 0.139), peak, 0.01, 0.031, 4);
+    face.rod(slate, peak, skin(k * 0.329, 0.207), 0.027, 0.009, 4);
+    face.gem(vein, ...skin(k * 0.243, 0.157), 0.043, 0.066, 0.024, k * 0.78);
+
+    // Nest a stepped outcrop against the rear seam of each pauldron, away from the gorget.
+    const heavy = a.outfitStyle === 'heavy';
+    const height = heavy ? 0.323 : a.outfitStyle === 'medium' ? 0.255 : 0.221;
+    for (let i = 0; i < 3; i++) {
+      const x = k * ((heavy ? 0.363 : 0.295) + i * 0.097);
+      const y = height - 0.037 * i;
+      const r = 0.126 - i * 0.019;
+      shoulders.add(
+        i === 1 ? slate : rock,
+        new THREE.DodecahedronGeometry(r).scale(0.79, 1.28, 0.86).rotateZ(-k * 0.48),
+        x,
+        y,
+        -0.081,
+      );
+      shoulders.gem(vein, x + k * 0.032, y + r * 0.74, -0.022, r * 0.33, r * 0.64, r * 0.32);
+    }
+  }
+  return {
+    marks: sculptToon(face, 'species:goliath:marks', white, opts, 'appearanceSpecies'),
+    lithoderms: sculptToon(shoulders, 'species:goliath:lithoderms', white, opts, 'appearanceSpecies'),
+  };
+}
+
+function buildOrcFeatures(skinTone: string, opts: Options) {
+  const s = new Sculpt();
+  const shade = mix(skinTone, '#341d30', 0.45);
+  browRidges(s, mix(skinTone, shade, 0.33), 0.049);
+  for (const k of [-1, 1]) {
+    // Cut a V out of the lower helix. The darker concha stops short of the notch.
+    const ear = new Sculpt();
+    ear.relief(
+      skinTone,
+      [
+        [0, 0.465],
+        [k * 0.192, 0.503],
+        [k * 0.491, 0.545],
+        [k * 0.359, 0.411],
+        [k * 0.287, 0.424],
+        [k * 0.308, 0.365],
+        [k * 0.156, 0.26],
+        [0, 0.285],
+      ],
+      0,
+      0.074,
+      0.013,
+    );
+    ear.relief(
+      shade,
+      [
+        [k * 0.063, 0.429],
+        [k * 0.394, 0.502],
+        [k * 0.222, 0.407],
+        [k * 0.16, 0.31],
+      ],
+      0.05,
+      0.012,
+      0.005,
+    );
+    ear.rod(skinTone, [k * 0.08, 0.308, 0.036], [k * 0.21, 0.438, 0.052], 0.044, 0.01);
+    s.append(
+      ear
+        .geometry()
+        .rotateY(k * 0.39)
+        .translate(k * 0.364, 0, 0.052),
+    );
+
+    // Broad roots sunk into the jaw, recurved tips just below the lower lids.
+    s.add(
+      '#fff0cb',
+      ribbon(
+        [
+          skin(k * 0.142, 0.097, -0.018),
+          [k * 0.153, 0.124, 0.408],
+          [k * 0.172, 0.201, 0.458],
+          [k * 0.202, 0.271, 0.407],
+        ],
+        [0.05, 0.055, 0.036, 0.004],
+        8,
+      ),
+    );
+  }
+  return sculptToon(s, 'species:orc:features', white, opts, 'appearanceSpecies');
+}
+
+function buildAasimar(accent: string, crown: number, opts: Options) {
+  const halo = new Sculpt();
+  const wings = new Sculpt();
+  const gold = mix('#ffb537', accent, 0.26);
+  const light = mix(gold, '#fffbea', 0.52);
+  const emissive = new THREE.Color(gold);
+  // Tilt the nimbus so it reads as an ellipse even on the front-facing turntable.
+  const y = crown + 0.19;
+  halo.add(gold, new THREE.TorusGeometry(0.46, 0.024, 7, 48).rotateX(Math.PI / 2 + 0.224), 0, y, -0.094);
+  halo.gem(light, 0, y - 0.102, 0.355, 0.046, 0.083, 0.037);
+  halo.gem(light, 0, y - 0.102, 0.355, 0.094, 0.024, 0.038);
+  for (const k of [-1, 1]) {
+    halo.gem(light, k * 0.46, y, -0.094, 0.067, 0.044, 0.044);
+    // Layer short coverts over long, swept flight feathers. Keep the rear edge
+    // between the cloak and the plane of a stowed bow.
+    const fan = new Sculpt();
+    const tips = [
+      [0.56, 0.66],
+      [0.62, 0.483],
+      [0.615, 0.301],
+      [0.57, 0.122],
+      [0.467, -0.045],
+    ] as const;
+    for (const [i, [x, tip]] of tips.entries()) {
+      const y = 0.18 - i * 0.034;
+      const z = i * 0.027;
+      fan.relief(
+        i % 2 ? gold : light,
+        [
+          [0, y],
+          [k * x * 0.53, y + (tip - y) * 0.55 + 0.058],
+          [k * x, tip],
+          [k * (x - 0.095), tip - 0.136],
+          [k * x * 0.52, y + (tip - y) * 0.32 - 0.055],
+          [0, y - 0.071],
+        ],
+        z,
+        0.04,
+        0.011,
+      );
+      fan.rod(gold, [k * 0.069, y - 0.044, z + 0.031], [k * (x - 0.053), tip - 0.059, z + 0.031], 0.016, 0.002, 5);
+    }
+    wings.append(
+      fan
+        .geometry()
+        .rotateY(k * 0.39)
+        .translate(k * 0.114, 0, -0.351),
+    );
+    wings.gem(gold, k * 0.246, 0.118, -0.433, 0.115, 0.167, 0.05, -k * 0.34);
+    wings.gem(light, k * 0.246, 0.118, -0.471, 0.067, 0.102, 0.035);
+  }
+  return {
+    halo: sculptToon(halo, 'species:aasimar:halo', white, opts, 'appearanceSpecies', {
+      emissive,
+      emissiveIntensity: 1.1,
+    }),
+    wings: sculptToon(wings, 'species:aasimar:wings', white, opts, 'appearanceSpecies', {
+      emissive,
+      emissiveIntensity: 0.38,
+    }),
+  };
 }
 
 function buildOutfitGroup(style: OutfitStyle, a: CharacterAppearance3D, opts: Options): THREE.Group {
@@ -1662,10 +1959,25 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
   const species = resolveSpeciesId(a.speciesId);
   // Preserve the original braided species preset for non-creator rigs only.
   const dwarfPreset = species === 'dwarf' && !opts.customFace && a.facialHair === undefined;
-  const speciesKey = `${species}:${a.skinTone}:${a.hairColor}:${dwarfPreset}`;
+  const usesAccent = species === 'dragonborn' || species === 'goliath' || species === 'aasimar';
+  // Owned head meshes share neck-local coordinates, even on rigs without a head bone.
+  let crown = 0.89;
+  if (species === 'aasimar') {
+    for (const part of [state.hair, ...state.faceParts]) {
+      if (part instanceof THREE.Mesh) crown = Math.max(crown, part.geometry.boundingBox?.max.y ?? 0);
+    }
+  }
+  const speciesKey = [
+    species,
+    species === 'aasimar' ? '' : a.skinTone,
+    dwarfPreset ? a.hairColor : '',
+    usesAccent ? a.accentColor : '',
+    species === 'goliath' ? a.outfitStyle : '',
+    crown,
+  ].join(':');
   if (speciesKey !== state.speciesKey) {
     clearParts(state.speciesParts);
-    const hideBaseEars = species === 'elf' || species === 'gnome' || species === 'halfling';
+    const hideBaseEars = replacesEars(species);
     for (const ear of state.baseEars) ear.visible = !hideBaseEars;
 
     const placeHead = (obj: THREE.Object3D) => {
@@ -1689,6 +2001,19 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     } else if (species === 'tiefling') {
       placeHead(buildTieflingHorns(a.skinTone, opts));
       placeChest(buildTieflingTail(a.skinTone, opts));
+    } else if (species === 'dragonborn') {
+      placeHead(buildDragonbornHead(a, opts));
+      placeChest(buildDragonbornTail(a, opts));
+    } else if (species === 'goliath') {
+      const { marks, lithoderms } = buildGoliath(a, opts);
+      placeHead(marks);
+      placeChest(lithoderms);
+    } else if (species === 'orc') {
+      placeHead(buildOrcFeatures(a.skinTone, opts));
+    } else if (species === 'aasimar') {
+      const { halo, wings } = buildAasimar(a.accentColor, crown, opts);
+      placeHead(halo);
+      placeChest(wings);
     }
 
     root.userData.appearanceSpecies = state.speciesParts.length ? state.speciesParts : null;

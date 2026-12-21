@@ -36,15 +36,6 @@ export interface EncounterPresetMeta {
 
 export const BATTLE_ARENAS: readonly BattleArenaMeta[] = [
   {
-    id: 'trialCourtyard',
-    nameKey: 'content.campaign-stage0.map.trialCourtyard.name',
-    indoor: false,
-    size: { w: 32, d: 32 },
-    teamASpawnIds: ['kairen', 'ilvera', 'tamir', 'pim'],
-    teamBSpawnIds: ['corvin', 'bandit1', 'bandit2', 'wolf', 'lissa', 'skeleton1', 'skeleton2'],
-    defaultAtmosphere: 'sakura',
-  },
-  {
     id: 'academyHall',
     nameKey: 'content.campaign-stage0.map.academyHall.name',
     indoor: true,
@@ -94,6 +85,15 @@ export const BATTLE_ARENAS: readonly BattleArenaMeta[] = [
       'caravanScout1',
       'caravanScout2',
     ],
+    defaultAtmosphere: 'sakura',
+  },
+  {
+    id: 'trialCourtyard',
+    nameKey: 'content.campaign-stage0.map.trialCourtyard.name',
+    indoor: false,
+    size: { w: 32, d: 32 },
+    teamASpawnIds: ['kairen', 'ilvera', 'tamir', 'pim'],
+    teamBSpawnIds: ['corvin', 'bandit1', 'bandit2', 'wolf', 'lissa', 'skeleton1', 'skeleton2'],
     defaultAtmosphere: 'sakura',
   },
 ] as const;

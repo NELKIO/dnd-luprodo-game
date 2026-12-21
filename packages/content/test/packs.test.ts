@@ -366,7 +366,7 @@ describe('extended-2024', () => {
     expect(res?.die).toEqual({ table: 'superiorityDie' });
     expect(bundle.scaleTables.superiorityDie?.points[0]).toEqual({ at: 1, value: 'd8' });
     expect(bundle.scaleTables.superiorityDiceCount?.points.find((p) => p.at === 3)?.value).toBe(4);
-    expect(bundle.lists.battleMasterManeuvers?.items).toHaveLength(3);
+    expect(bundle.lists.battleMasterManeuvers?.items).toHaveLength(10);
     const trip = action('tripAttack').outcomes.onHit?.find((e) => e.e === 'if');
     expect(trip?.cond).toMatchObject({ p: 'size', cmp: '<=', size: 'large' });
     expect(trip?.then).toContainEqual(
@@ -394,6 +394,23 @@ describe('extended-2024', () => {
     ]);
     expect(bundle.features.assassinsTools).toBeDefined();
     expect(bundle.statuses.notYetActed?.pack).toBe('original');
+  });
+
+  it('полный контент 2024 для 1–5 уровней: 10 видов, 16 предысторий, ≥4 подкласса на каждый класс, черты и заклинания', () => {
+    expect(Object.keys(bundle.species)).toHaveLength(10);
+    expect(Object.keys(bundle.backgrounds)).toHaveLength(16);
+    for (const cls of Object.values(bundle.classes)) {
+      const subs = Object.values(bundle.subclasses).filter((s) => s.classId === cls.id);
+      expect(subs.length, `${cls.id} subclasses`).toBeGreaterThanOrEqual(4);
+    }
+    expect(Object.keys(bundle.subclasses).length).toBeGreaterThanOrEqual(49);
+    expect(bundle.lists.originFeats?.items.length).toBeGreaterThanOrEqual(10);
+    expect(bundle.lists.levelFourFeats?.items.length).toBeGreaterThanOrEqual(30);
+    expect(bundle.lists.fightingStyles?.items.length).toBeGreaterThanOrEqual(7);
+    expect(bundle.lists.warlockInvocations?.items.length).toBeGreaterThanOrEqual(10);
+    expect(bundle.lists.metamagicOptions?.items.length).toBeGreaterThanOrEqual(6);
+    expect(bundle.lists.primalOrders?.items).toHaveLength(2);
+    expect(Object.values(bundle.actions).filter((a) => a.spell).length).toBeGreaterThanOrEqual(90);
   });
 });
 

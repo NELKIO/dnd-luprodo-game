@@ -1,6 +1,16 @@
 import { expect, test } from '@playwright/test';
 
+test('Главное меню: светлая системная тема открывает атмосферу сакуры', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.goto('/');
+  await expect(page.locator('[data-hub]')).toHaveClass(/hub--sakura/);
+  await expect(page.locator('.hub-shot')).toHaveAttribute('src', /hub\/sakura\.jpg$/);
+  await expect(page.locator('[data-preset-pick="sakura"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'false');
+});
+
 test('Академия Лупродо: язык, выбор атмосферы и сцены, авторы, назад', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/');
   await expect(page).toHaveTitle('Академия Лупродо');
   await expect(page.locator('[data-menu-simulator]')).toHaveText('Симулятор битв');
@@ -16,7 +26,16 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await expect(page.locator('.hub-shot')).toHaveAttribute('src', /hub\/twilight\.jpg$/);
   await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('[data-preset-pick="sakura"]')).toHaveAttribute('aria-pressed', 'false');
-  await expect(page.locator('details.hub-dev')).toHaveJSProperty('open', false);
+  // Live switch follows system color scheme before any manual preset choice.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('[data-hub]')).toHaveClass(/hub--sakura/);
+  await expect(page.locator('.hub-shot')).toHaveAttribute('src', /hub\/sakura\.jpg$/);
+  await expect(page.locator('[data-preset-pick="sakura"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'false');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expect(page.locator('[data-hub]')).toHaveClass(/hub--twilight/);
+  await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('[data-hub] .hub-dev')).toHaveCount(0);
   await page.locator('[data-preset-pick="sakura"]').click();
   await expect(page.locator('[data-hub]')).toHaveClass(/hub--sakura/);
   await expect(page.locator('.hub-shot')).toHaveAttribute('src', /hub\/sakura\.jpg$/);
@@ -24,6 +43,10 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await page.locator('[data-preset-pick="twilight"]').click();
   await expect(page.locator('[data-hub]')).toHaveClass(/hub--twilight/);
   await expect(page.locator('.hub-shot')).toHaveAttribute('src', /hub\/twilight\.jpg$/);
+  await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'true');
+  // Once the user picks a preset manually, system theme changes do not override it.
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expect(page.locator('[data-hub]')).toHaveClass(/hub--twilight/);
   await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'true');
   await page.locator('[data-lang-btn="en"]').click();
   await expect(page).toHaveTitle('LUPRODO Academy');
@@ -41,13 +64,6 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await page.goBack();
   await expect(page.locator('[data-credits-btn]')).toBeFocused();
   await expect(page.locator('[data-preset-pick="twilight"]')).toHaveAttribute('aria-pressed', 'true');
-  await page.locator('details.hub-dev summary').click();
-  await expect(page.locator('details.hub-dev')).toHaveJSProperty('open', true);
-  await expect(page.locator('[data-cp-select] option')).toHaveCount(7);
-  await page.locator('[data-cp-select]').selectOption('dialogue');
-  await page.locator('details.hub-dev > div button').click();
-  await expect(page).toHaveURL(/cp=dialogue&preset=twilight&lang=en/);
-  await page.goBack();
   await page.locator('[data-lang-btn="ru"]').click();
   await page.locator('[data-preset-pick="sakura"]').click();
   await page.locator('[data-menu-tournament]').click();
@@ -67,8 +83,9 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await expect(page).toHaveURL(/page=creator&lang=ru/);
   await expect(page.locator('[data-creator]')).toBeVisible();
   await page.goBack();
-  await page.locator('details.hub-dev summary').click();
-  await expect(page.getByRole('link', { name: 'Галерея UI' })).toHaveAttribute('href', /gallery=1/);
+  await page.goto('/?gallery=1');
+  await expect(page.locator('[data-hub]')).toBeVisible();
+  await expect(page.locator('[data-hub] .hub-dev')).toHaveCount(0);
 });
 
 test('Сохранения: F5 сохраняет, «Продолжить» в меню включается и загружает состояние, F8 загружает', async ({

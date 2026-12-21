@@ -1,0 +1,236 @@
+import { createMockSession, type HotbarSlotVM } from '@luprodo/game';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { GameUI } from '../src/App';
+import { handleGameKey, type KeyLike } from '../src/keyboard';
+import {
+  arrangeBar,
+  barKey,
+  barPage,
+  DEFAULT_BAR,
+  editBar,
+  loadBar,
+  type Socket,
+  saveBar,
+} from '../src/slots/hotbarLayout';
+import { UiStore } from '../src/store';
+import { TipStore } from '../src/tooltip/store';
+import { DEFAULT_SETTINGS } from '../src/types';
+
+function slot(id: string, tier: HotbarSlotVM['tier'] = 'primary'): HotbarSlotVM {
+  return {
+    id,
+    tier,
+    name: { text: id },
+    choice: { action: id },
+    economy: 'action',
+    costs: [],
+    enabled: true,
+    reasons: [],
+    targeting: 'self',
+    tags: [],
+    active: false,
+    concentration: false,
+    tooltip: { kind: 'action', id, actor: 'pim' },
+  };
+}
+
+const actions = [slot('frost'), slot('fireball'), slot('dash', 'utility')];
+const order = arrangeBar(actions, null);
+const { main, utility } = barPage(actions, order, 40, 0);
+const unlocked = editBar(DEFAULT_BAR, { type: 'toggle' });
+function move(from: Socket | undefined, to: Socket | undefined) {
+  if (!from || !to) throw new Error('Missing socket');
+  return { type: 'move', from, to, order } as const;
+}
+
+function memory() {
+  const data = new Map<string, string>();
+  return {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => data.set(key, value),
+  };
+}
+
+const key = barKey('pim', 'wizard');
+
+describe('hotbar editor', () => {
+  it('starts locked and guards all edits, including those submitted after relocking', () => {
+    expect(DEFAULT_BAR.locked).toBe(true);
+    expect(unlocked.locked).toBe(false);
+    const swap = move(main[0], main[1]);
+    expect(editBar(DEFAULT_BAR, swap)).toBe(DEFAULT_BAR);
+    const locked = editBar(editBar(unlocked, swap), { type: 'toggle' });
+    expect(locked.order?.main).toEqual(['fireball', 'frost']);
+    expect(editBar(locked, swap)).toBe(locked);
+    expect(editBar(locked, { type: 'rows', delta: 1 })).toBe(locked);
+    expect(editBar(locked, { type: 'reset' })).toBe(locked);
+  });
+
+  it('swaps with tactical actions and preserves empty sockets without mutating the source', () => {
+    const swapped = editBar(unlocked, move(utility[0], main[0]));
+    expect(swapped.order).toEqual({ main: ['dash', 'fireball'], utility: ['frost'] });
+    const moved = editBar(unlocked, move(utility[0], main[4]));
+    expect(moved.order).toEqual({ main: ['frost', 'fireball', null, null, 'dash'], utility: [null] });
+    expect(order).toEqual({ main: ['frost', 'fireball'], utility: ['dash'] });
+    expect(editBar(unlocked, move(main[4], main[0]))).toBe(unlocked);
+    expect(editBar(unlocked, move(main[0], main[0]))).toBe(unlocked);
+  });
+
+  it('clamps rows to 2–4 and pages instead of deleting the last row', () => {
+    let bar = unlocked;
+    for (let i = 0; i < 6; i++) bar = editBar(bar, { type: 'rows', delta: 1 });
+    expect(bar.rows).toBe(4);
+    bar = editBar(bar, move(main[1], main[39]));
+    for (let i = 0; i < 6; i++) bar = editBar(bar, { type: 'rows', delta: -1 });
+    expect(bar.rows).toBe(2);
+    if (!bar.order) throw new Error('Missing layout');
+    const overflow = barPage(actions, bar.order, bar.rows * 10, 99);
+    expect(overflow.pages).toBe(2);
+    expect(overflow.main[19]?.slot?.id).toBe('fireball');
+    expect(barPage(actions, bar.order, 40, 0).main[39]?.slot?.id).toBe('fireball');
+    const returned = editBar(bar, { ...move(overflow.main[19], main[0]), order: bar.order });
+    expect(returned.order?.main[0]).toBe('fireball');
+    expect(returned.order?.main[39]).toBe('frost');
+  });
+
+  it('round-trips edits per character, fills gaps before appending, and resets to the dynamic default', () => {
+    const storage = memory();
+    const custom = editBar(editBar(unlocked, move(main[0], main[9])), { type: 'rows', delta: 1 });
+    saveBar(key, custom, storage);
+    const reloaded = loadBar(key, storage);
+    expect(reloaded).toEqual(custom);
+    expect(loadBar(barKey('pim', 'bard'), storage)).toEqual(DEFAULT_BAR);
+    expect(loadBar(barKey('other', 'wizard'), storage)).toEqual(DEFAULT_BAR);
+    const expanded = arrangeBar(
+      [slot('newSpell'), ...actions, slot('potion'), slot('sneak', 'utility')],
+      reloaded.order,
+    );
+    expect(expanded.main.slice(0, 3)).toEqual(['newSpell', 'fireball', 'potion']);
+    expect(expanded.main[9]).toBe('frost');
+    expect(expanded.utility).toEqual(['dash', 'sneak']);
+    expect(arrangeBar(actions, expanded)).toBe(expanded);
+    const relocked = editBar({ ...reloaded, order: expanded }, { type: 'toggle' });
+    saveBar(key, relocked, storage);
+    expect(loadBar(key, storage)).toEqual(relocked);
+    saveBar(key, editBar(reloaded, { type: 'reset' }), storage);
+    expect(loadBar(key, storage)).toEqual(DEFAULT_BAR);
+  });
+
+  it('uses the live item choice on re-equip and leaves other placements alone while absent', () => {
+    const saved = { main: ['drink@potion', null, 'fireball'], utility: [] };
+    const spells = [slot('fireball')];
+    const absent = arrangeBar(spells, saved);
+    expect(barPage(spells, absent, 20, 0).main[0]?.slot).toBeUndefined();
+    const live = [...spells, { ...slot('drink@potion'), choice: { action: 'drink', itemId: 'new-id' } }];
+    const page = barPage(live, arrangeBar(live, absent), 20, 0);
+    expect(page.main[0]?.slot?.choice.itemId).toBe('new-id');
+    expect(page.main[2]?.slot?.id).toBe('fireball');
+  });
+
+  it('falls back safely without a DOM, with denied storage, and with invalid or duplicate ids', () => {
+    const storage = memory();
+    const denied = () => {
+      throw new Error('Access denied');
+    };
+    const unavailable = { getItem: denied, setItem: denied };
+    expect(loadBar(key)).toBe(DEFAULT_BAR);
+    expect(loadBar(key, unavailable)).toBe(DEFAULT_BAR);
+    expect(() => saveBar(key, unlocked, unavailable)).not.toThrow();
+    for (const raw of [
+      '{',
+      'null',
+      '{}',
+      JSON.stringify({ ...unlocked, rows: 8 }),
+      JSON.stringify({ ...unlocked, locked: 'false' }),
+      JSON.stringify({ ...unlocked, order: { main: ['a'], utility: ['a'] } }),
+      JSON.stringify({ ...unlocked, order: { main: [1], utility: [] } }),
+    ]) {
+      storage.setItem(key, raw);
+      expect(loadBar(key, storage)).toBe(DEFAULT_BAR);
+    }
+  });
+
+  it('binds the visible order including 0, ignores empty cells, and respects keyboard guards', () => {
+    const session = createMockSession('combat');
+    const begin = vi.spyOn(session.input, 'beginAction').mockImplementation(() => {});
+    const fallback = vi.spyOn(session.input, 'key');
+    const ui = new UiStore({
+      windows: {},
+      settings: DEFAULT_SETTINGS,
+      preview: null,
+      pinnedHover: null,
+      focusRoll: null,
+      toasts: [],
+      scale: 1,
+    });
+    const tips = new TipStore();
+    const press = (code: string, extra?: Partial<KeyLike>) =>
+      handleGameKey(
+        {
+          code,
+          repeat: false,
+          shiftKey: false,
+          ctrlKey: false,
+          metaKey: false,
+          altKey: false,
+          target: null,
+          defaultPrevented: false,
+          preventDefault() {},
+          ...extra,
+        },
+        { session, ui, tips, send: () => false, closeTop: () => false },
+      );
+    const swapped = editBar(unlocked, move(main[1], main[0]));
+    const actor = 'pim';
+    ui.hotbar = { actor, cells: barPage(actions, arrangeBar(actions, swapped.order), 20, 0).main };
+    press('Digit1');
+    expect(begin).toHaveBeenLastCalledWith({ action: 'fireball' }, actor);
+    const changed = editBar(unlocked, move(main[0], main[9]));
+    ui.hotbar = { actor, cells: barPage(actions, arrangeBar(actions, changed.order), 20, 0).main };
+    press('Digit0');
+    expect(begin).toHaveBeenLastCalledWith({ action: 'frost' }, actor);
+    press('Digit1');
+    expect(begin).toHaveBeenCalledTimes(2);
+    const nextPage = editBar(unlocked, move(main[0], main[20]));
+    ui.hotbar = { actor, cells: barPage(actions, arrangeBar(actions, nextPage.order), 20, 1).main };
+    press('Digit1');
+    expect(begin).toHaveBeenLastCalledWith({ action: 'frost' }, actor);
+    press('Digit1', { repeat: true });
+    press('Digit1', { ctrlKey: true });
+    press('Digit1', { target: { tagName: 'INPUT' } });
+    ui.update((s) => ({ ...s, windows: { pause: true } }));
+    press('Digit1');
+    expect(begin).toHaveBeenCalledTimes(3);
+    expect(fallback).not.toHaveBeenCalled();
+    tips.dispose();
+  });
+
+  it('renders the saved edit state and actual hotkey labels without rendering gameplay drawers in edit mode', () => {
+    const session = createMockSession('combat');
+    const actor = session.input.actor ?? 'pim';
+    const storage = memory();
+    const id = barKey(actor, session.getState().entities[actor]?.templateId);
+    const first = session.vm.hotbar(actor).quick[0];
+    if (!first) throw new Error('Expected a quick action');
+    const render = () => renderToString(createElement(GameUI, { session, layout: 'diablo', settings: { lang: 'en' } }));
+    vi.stubGlobal('window', { localStorage: storage, innerWidth: 1600, innerHeight: 900 });
+    try {
+      saveBar(id, { locked: false, rows: 3, order: null }, storage);
+      const editing = render();
+      expect(editing).toContain('Add a row');
+      expect(editing).toContain('data-socket="47"');
+      expect(editing).not.toContain('lp-slot__drawer');
+      const main = Array<string | null>(10).fill(null);
+      main[9] = first;
+      saveBar(id, { locked: true, rows: 2, order: { main, utility: [] } }, storage);
+      const locked = render();
+      expect(locked).not.toContain('data-socket=');
+      expect(locked).toContain('Unlock the hotbar');
+      expect(locked).toContain('<kbd class="lp-slot__key">0</kbd>');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

@@ -170,15 +170,15 @@
   box-shadow: var(--px-border-active);
   filter: none;
 }
+.lp-ui--pixel .lp-init__frame {
+  width: 48px;
+  height: 48px;
+}
 .lp-ui--pixel .lp-member.is-selected .lp-member__frame,
 .lp-ui--pixel .lp-member.is-turn .lp-member__frame,
 .lp-ui--pixel .lp-init.is-current .lp-init__frame,
 .lp-ui--pixel .lp-partyswitch__btn.is-active {
   box-shadow: var(--px-border-active);
-}
-.lp-ui--pixel .lp-init__frame {
-  width: 48px;
-  height: 48px;
 }
 .lp-ui--pixel .lp-init.is-current .lp-init__frame {
   width: 64px;

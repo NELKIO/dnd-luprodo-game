@@ -1,6 +1,6 @@
 /**
- * Меню и титры — по умолчанию. skin, cp или preset открывают игру; gallery — галерею UI; `page=creator` — редактор
- * персонажей, `page=battle` — лобби симулятора битв. `sim=1` у игры — бой из лобби (конфиг в `battle/lobbyModel`).
+ * Меню и титры — по умолчанию. skin, cp или preset открывают игру; `page=creator` — редактор персонажей,
+ * `page=battle` — лобби симулятора битв. `sim=1` у игры — бой из лобби (конфиг в `battle/lobbyModel`).
  */
 import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
 import type { SkinId } from '@luprodo/render-core';
@@ -12,6 +12,15 @@ export const PRESETS = ['sakura', 'twilight'] as const;
 export type AtmospherePreset = (typeof PRESETS)[number];
 export const DEFAULT_PRESET = PRESETS[0];
 export const HUB_DEFAULT_PRESET: AtmospherePreset = 'twilight';
+
+/** Пресет атмосферы главного меню, соответствующий системной цветовой схеме. */
+export function systemHubPreset(): AtmospherePreset {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(prefers-color-scheme: light)').matches) return 'sakura';
+    if (window.matchMedia('(prefers-color-scheme: dark)').matches) return 'twilight';
+  }
+  return HUB_DEFAULT_PRESET;
+}
 
 /** Пресет по умолчанию для конкретного сценария (сумеречные главы открываются в `twilight`). */
 export function defaultPresetForScenario(scenario?: string): AtmospherePreset {
@@ -74,7 +83,7 @@ export function inviteUrl(
   if (lang && lang !== 'ru') query.set('lang', lang);
   return `${base.origin}${base.pathname}?${query}`;
 }
-export type Route = { page: 'gallery' } | HubRoute | GameRoute | CreatorRoute | BattleLobbyRoute;
+export type Route = HubRoute | GameRoute | CreatorRoute | BattleLobbyRoute;
 
 export function normalizeSkinId(raw: string | null | undefined): SkinId | undefined {
   const v = raw?.trim().toLowerCase();
@@ -89,7 +98,6 @@ export const parseLang = (v: string | null | undefined): Lang => (v === 'en' ? '
 
 export function parseRoute(search: string): Route {
   const q = new URLSearchParams(search);
-  if (import.meta.env.DEV && q.has('gallery')) return { page: 'gallery' };
   const lang = parseLang(q.get('lang'));
   const invite = q.get('room') && parseInvite(search);
   if (invite) return { page: 'battle', lang, ...invite };
@@ -118,8 +126,7 @@ export function parseRoute(search: string): Route {
 
 export function routeSearch(r: Route): string {
   const q = new URLSearchParams();
-  if (r.page === 'gallery') q.set('gallery', '1');
-  else if (r.page === 'hub') {
+  if (r.page === 'hub') {
     q.set('lang', r.lang);
     if (r.credits) q.set('credits', '1');
   } else if (r.page === 'creator' || r.page === 'battle') {

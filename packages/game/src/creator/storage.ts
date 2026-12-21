@@ -2,6 +2,8 @@ import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { ContentBundle } from '@luprodo/rules';
 import { type CharacterDraft, validateCharacterDraft } from './builder';
 
+// Missing v1 choices are resolved by levelOptions at validation/build time.
+// Keep the stored shape intact: an omitted choice can follow class/level edits.
 export const ROSTER_KEY = 'luprodo.roster.v1';
 
 export type RosterErrorCode = 'creator.quotaExceeded' | 'creator.rosterCorrupt' | 'creator.rosterFull';

@@ -1,7 +1,7 @@
 import { loadFixture } from '@luprodo/game';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatSaveMeta, Hub, saveChapterLabel } from './Hub';
 import { hubT } from './i18n/hubT';
 import {
@@ -19,6 +19,36 @@ vi.mock('virtual:luprodo-credits', () => ({
 }));
 
 describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданные сохранений', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('выбирает стартовую атмосферу Hub по системной теме prefers-color-scheme', () => {
+    const noop = () => {};
+    for (const [scheme, expected] of [
+      ['light', 'sakura'],
+      ['dark', 'twilight'],
+    ] as const) {
+      vi.stubGlobal('window', {
+        matchMedia: (query: string) => ({ matches: query === `(prefers-color-scheme: ${scheme})` }),
+      });
+      const html = renderToString(
+        createElement(Hub, {
+          lang: 'ru',
+          credits: false,
+          onLang: noop,
+          onCredits: noop,
+          onPlay: noop,
+          onContinue: noop,
+          onSimulator: noop,
+          onCreator: noop,
+        }),
+      );
+      expect(html).toContain(`hub--${expected}`);
+      expect(html).toContain(`hub/${expected}.jpg`);
+      expect(html).toMatch(new RegExp(`data-preset-pick="${expected}"[^>]*aria-pressed="true"`));
+    }
+  });
   it('рендерит 3 пробные главы в порядке 1 → 2 → 3 в RU и EN без сырых ключей', () => {
     const noop = () => {};
     for (const lang of ['ru', 'en'] as const) {
@@ -47,6 +77,8 @@ describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданны
       expect(html).toContain('data-menu-new');
       expect(html).toContain('data-menu-saves');
       expect(html).toContain('data-credits-btn');
+      expect(html).not.toContain('hub-dev');
+      expect(html).not.toContain('gallery=1');
       expect(html).not.toMatch(/\bui\.hub\.[a-zA-Z.]+/);
       if (lang === 'ru') {
         expect(html).toContain('Пробные главы');

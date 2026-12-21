@@ -949,6 +949,45 @@ describe('GameAudio with a mocked AudioContext', () => {
     expect(t.pending.size).toBe(0);
   });
 
+  it('startAmbient creates zero BufferSource noise nodes across all atmospheres and spaces', () => {
+    const cases: readonly { mapId: string; space: 'garden' | 'hall' | 'sky'; rngs: readonly number[] }[] = [
+      { mapId: 'trialCourtyard', space: 'garden', rngs: [0.2, 0.85] },
+      { mapId: 'academyHall', space: 'hall', rngs: [0.5] },
+      { mapId: 'astralBridge', space: 'sky', rngs: [0.5] },
+    ];
+    for (const atmosphere of ['sakura', 'twilight'] as const) {
+      for (const { mapId, space, rngs } of cases) {
+        for (const rng of rngs) {
+          const c = new FakeAudioContext();
+          c.state = 'running';
+          const bufferSourceSpy = vi.spyOn(c, 'createBufferSource');
+          const t = manualTimers();
+          const dest = c.createGain();
+          const h = startAmbient(
+            asCtx(c),
+            dest as unknown as AudioNode,
+            atmosphere,
+            t.timers,
+            () => rng,
+            undefined,
+            mapId,
+          );
+          expect(h.atmosphere).toBe(atmosphere);
+          expect(h.space).toBe(space);
+          const initialStarted = c.started;
+          expect(initialStarted).toBeGreaterThan(0);
+          for (let i = 0; i < 6; i++) t.flush();
+          expect(c.started).toBeGreaterThan(initialStarted);
+          expect(bufferSourceSpy).not.toHaveBeenCalled();
+          expect(t.pending.size).toBe(1);
+          h.stop(true);
+          expect(t.pending.size).toBe(0);
+          expect(c.sources.every((s) => s.stopped && s.disconnected)).toBe(true);
+        }
+      }
+    }
+  });
+
   it('skips creating bell nodes while ctx.state is suspended and reschedules', () => {
     const c = new FakeAudioContext();
     c.state = 'suspended';

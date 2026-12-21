@@ -1,36 +1,58 @@
 import {
   ALL_BATTLE_PRESETS,
+  buildCreatureTemplate,
+  type CharacterDraft,
   CLOAK_STYLES,
   computeCharacterPreview,
+  createDefaultDraft,
   EYE_COLORS,
+  exportCharacterJson,
   FACE_MARKS,
   FACIAL_HAIR_STYLES,
   HAIR_STYLES,
   HEADGEAR_STYLES,
+  importCharacterJson,
   inferOutfitStyle,
   isCharacterAppearance,
   PORTRAIT_IDS,
   randomizeAppearance,
+  SKIN_TONES,
   validateCharacterDraft,
 } from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
-import { spellCircle } from './CharacterCreator';
+import { HUB_STRINGS } from '../i18n/hubT';
+import { errorText, spellCircle, tabOfField } from './CharacterCreator';
 import {
   archetypeDraft,
   catalogOf,
   levelOptions,
   newDraft,
   previewAppearance,
+  reconcileTraining,
   setAsi,
+  setBackground,
   setClass,
   setDivineOrder,
   setEquipment,
   setFeat,
+  setFeatAbility,
   setFightingStyle,
   setLevel,
+  setOriginFeat,
+  setPrimalOrder,
   setSpecies,
+  setSpeciesLineage,
+  setSubclass,
+  skillSlots,
+  skillsRemaining,
   suggestedPortrait,
+  toggleExpertise,
+  toggleInvocation,
+  toggleLimited,
+  toggleManeuver,
+  toggleMetamagic,
+  toggleSkill,
 } from './draftOps';
 
 describe('character creator draftOps', () => {
@@ -38,9 +60,29 @@ describe('character creator draftOps', () => {
   const tRu = appT('ru');
   const tEn = appT('en');
 
-  it('exposes all 6 playable D&D 2024 species with RU and EN names and trait descriptions', () => {
+  const catalog = catalogOf(content);
+  function valid(d: CharacterDraft) {
+    expect(
+      validateCharacterDraft(d, content).errors,
+      `${d.classId}/${d.subclassId}/${d.level}/${d.speciesId}/${d.backgroundId}`,
+    ).toEqual([]);
+    return d;
+  }
+
+  it('exposes all 10 playable D&D 2024 species with RU and EN names and trait descriptions', () => {
     const speciesIds = catalogOf(content).species.map((s) => s.id);
-    expect(speciesIds).toEqual(['human', 'elf', 'dwarf', 'halfling', 'tiefling', 'gnome']);
+    expect(speciesIds).toEqual([
+      'human',
+      'elf',
+      'dwarf',
+      'halfling',
+      'tiefling',
+      'gnome',
+      'dragonborn',
+      'goliath',
+      'orc',
+      'aasimar',
+    ]);
 
     for (const s of catalogOf(content).species) {
       expect(tRu(s.name)).not.toBe(s.name);
@@ -122,12 +164,13 @@ describe('character creator draftOps', () => {
     expect(validateCharacterDraft(caster, content).ok).toBe(true);
   });
 
-  it('unlocks six localized feats, applies Tough retroactively and cleans up on downgrade', () => {
+  it('unlocks 31 distinct localized feats, applies Tough retroactively and cleans up on downgrade', () => {
     const low = newDraft(content, 'Hero', 'fighter');
     expect(setFeat(content, low, 'tough')).toBe(low);
     const d = setLevel(content, low, 4);
     const feats = levelOptions(content, d)?.feats ?? [];
-    expect(feats).toEqual(['asi', 'tough', 'alert', 'warCaster', 'greatWeaponMaster', 'sharpshooter']);
+    expect(new Set(feats).size).toBe(31);
+    expect(feats).toEqual(catalog.feats.map((f) => f.id));
     for (const id of feats) {
       const feature = content.features[id];
       if (!feature?.description) throw new Error(`Missing feat ${id}`);
@@ -268,13 +311,10 @@ describe('character creator draftOps', () => {
       expect(PORTRAIT_IDS).toContain(d.appearance.portraitId);
     }
 
-    // Subclass-aware levelOptions delegates to levelsBySubclass when available.
-    const subOpts = catalogOf(content).levelsBySubclass.bellWarden?.[5];
-    if (subOpts) {
-      expect(levelOptions(content, { classId: 'wizard', level: 5, subclassId: 'bellWarden' })).toBe(subOpts);
-    }
-    const classOpts = catalogOf(content).levelsByClass.wizard?.[5];
-    expect(levelOptions(content, { classId: 'wizard', level: 5 })).toBe(classOpts);
+    const wizard = setLevel(content, newDraft(content, 'Hero', 'wizard'), 5);
+    const bell = valid(setSubclass(content, wizard, 'bellWarden'));
+    expect(levelOptions(content, bell)?.spells).toEqual(catalog.levelsBySubclass.bellWarden?.[5]?.spells);
+    expect(levelOptions(content, bell)?.proficientSkills).toEqual(expect.arrayContaining(bell.skills));
   });
 
   it('assigns distinct valid auto-portraits per (class, species) unless keepPortrait is set', () => {
@@ -306,6 +346,265 @@ describe('character creator draftOps', () => {
     const custom = { ...d, appearance: { ...d.appearance, portraitId: 'corvin-gast' } };
     expect(setClass(content, custom, 'ranger', { keepPortrait: true }).appearance.portraitId).toBe('corvin-gast');
     expect(setSpecies(custom, 'dwarf', { keepPortrait: true }).appearance.portraitId).toBe('corvin-gast');
+  });
+
+  it('localizes every new field and routes errors, including exact counts and Pact prerequisites', () => {
+    expect(Object.keys(HUB_STRINGS.en).sort()).toEqual(Object.keys(HUB_STRINGS.ru).sort());
+    for (const [tab, fields] of Object.entries({
+      origin: ['speciesLineageId', 'originFeatId'],
+      class: ['primalOrderId', 'maneuverIds', 'invocationIds', 'metamagicIds', 'featAbility'],
+      skills: ['expertiseSkills'],
+    })) {
+      for (const field of fields) {
+        expect(tabOfField(`${field}.0`)).toBe(tab);
+        for (const t of [tRu, tEn]) {
+          expect(t.has(`ui.creator.field.${field}`)).toBe(true);
+          expect(errorText(t, { field, code: 'invalidSelection', params: { limit: 2 } })).toContain('2');
+        }
+      }
+    }
+    for (const t of [tRu, tEn]) {
+      expect(
+        errorText(t, { field: 'invocationIds', code: 'required', params: { feature: 'pactOfTheBlade' } }),
+      ).toContain(t('ui.creator.err.blade'));
+      for (const id of PORTRAIT_IDS) expect(t.has(`ui.creator.portraitName.${id}`)).toBe(true);
+      for (const f of [
+        ...catalog.subclasses,
+        ...catalog.maneuvers,
+        ...catalog.metamagic,
+        ...catalog.invocations,
+        ...catalog.primalOrders,
+        ...Object.values(catalog.speciesLineagesBySpecies).flat(),
+      ]) {
+        expect(t.has(f.name), f.name).toBe(true);
+        expect(f.description && t.has(f.description), f.id).toBe(true);
+      }
+    }
+  });
+
+  it('switches every ancestry, removes incompatible features, and previews species skin tones', () => {
+    expect(SKIN_TONES).toHaveLength(15);
+    let d = newDraft(content, 'Hero', 'fighter');
+    for (const { id } of catalog.species) {
+      d = valid(setSpecies(d, id));
+      const lineages = catalog.speciesLineagesBySpecies[id] ?? [];
+      if (!lineages.length) expect(d.speciesLineageId).toBeUndefined();
+      else expect(lineages.map((f) => f.id)).toContain(d.speciesLineageId);
+      if (['dragonborn', 'orc', 'goliath', 'aasimar'].includes(id))
+        expect(SKIN_TONES.slice(9)).toContain(d.appearance.skinTone);
+      for (const f of lineages) {
+        d = valid(setSpeciesLineage(content, d, f.id));
+        expect(computeCharacterPreview(d, content).features).toContain(f.id);
+        expect(valid(setClass(content, d, 'wizard')).speciesLineageId).toBe(f.id);
+      }
+      expect(setSpeciesLineage(content, d, 'missing')).toBe(d);
+    }
+    const elf = setSpeciesLineage(content, setSpecies(d, 'elf'), 'elfHigh');
+    const five = valid(setLevel(content, elf, 5));
+    expect(levelOptions(content, five)?.alwaysPreparedSpells.length).toBeGreaterThan(
+      levelOptions(content, setLevel(content, elf, 1))?.alwaysPreparedSpells.length ?? 0,
+    );
+  });
+
+  it('materializes legacy human choices and handles duplicate feats, traditions and all backgrounds', () => {
+    const legacy = createDefaultDraft('fighter', content, { backgroundId: 'criminal' });
+    expect(skillsRemaining(content, legacy)).toBe(1);
+    let d = valid(reconcileTraining(content, legacy));
+    expect(skillsRemaining(content, d)).toBe(0);
+    expect(d.originFeatId).not.toBe('alert');
+    expect(setOriginFeat(content, d, 'alert')).toBe(d);
+    expect(catalog.originFeats).toHaveLength(10);
+    expect(catalog.backgrounds).toHaveLength(16);
+    for (const f of [...catalog.originFeats, ...catalog.magicInitiateTraditions]) {
+      if (f.id === 'alert') continue;
+      d = valid(setOriginFeat(content, d, f.id));
+      expect(buildCreatureTemplate(d, content).features).toContain(f.id);
+    }
+    expect(levelOptions(content, d)?.alwaysPreparedSpells).toContain('shield');
+    d = valid(setBackground(content, d, 'sage'));
+    expect(d.originFeatId).not.toBe('magicInitiateWizard');
+    expect(setOriginFeat(content, d, 'magicInitiateWizard')).toBe(d);
+    d = setLevel(content, setOriginFeat(content, d, 'lucky'), 4);
+    d = valid(setFeat(content, d, 'lucky'));
+    expect(d.originFeatId).not.toBe('lucky');
+    for (const bg of catalog.backgrounds) {
+      d = valid(setBackground(content, d, bg.id));
+      expect(d.skills).toEqual(expect.arrayContaining(bg.skills));
+      expect(d.originFeatId).not.toBe(bg.originFeat);
+      expect(d.featId).not.toBe(bg.originFeat);
+    }
+    const orc = valid(setSpecies(d, 'orc'));
+    expect(orc).not.toHaveProperty('originFeatId');
+    expect(orc.skills).toHaveLength(d.skills.length - 1);
+  });
+
+  it('swaps Skillful into any untrained skill without consuming a class slot', () => {
+    const d = setBackground(content, newDraft(content, 'Hero', 'fighter'), 'criminal');
+    const { required, picks, bonus } = skillSlots(content, d);
+    expect(bonus).toBeTruthy();
+    for (const s of catalog.skills) {
+      const next = valid(toggleSkill(content, d, s, bonus));
+      expect(next.skills).toContain(s);
+      expect(next.skills).toEqual(expect.arrayContaining([...required, ...picks.slice(0, 2)]));
+      expect(skillsRemaining(content, next)).toBe(0);
+    }
+    const extra = valid(toggleSkill(content, d, 'religion'));
+    expect(skillSlots(content, extra).bonus).toBe('religion');
+    const swapped = valid(toggleSkill(content, extra, 'athletics', picks[0]));
+    expect(swapped.skills).toContain('religion');
+    expect(swapped.skills).toContain('athletics');
+    expect(valid(setClass(content, swapped, 'rogue')).skills).toContain('religion');
+    const orc = valid(setSpecies(swapped, 'orc'));
+    expect(toggleSkill(content, orc, 'religion')).toBe(orc);
+  });
+
+  it('reconciles Warden gear, Magician cantrips and the pinned spell separately', () => {
+    const d = newDraft(content, 'Hero', 'druid');
+    expect(d.primalOrderId).toBe('primalOrderWarden');
+    const body = valid(setEquipment(content, d, 'body', 'chainShirt'));
+    const mage = valid(setPrimalOrder(content, body, 'primalOrderMagician'));
+    const opts = levelOptions(content, mage);
+    expect(opts?.armor).not.toContain('medium');
+    expect(mage.equipment.body).not.toBe('chainShirt');
+    expect(mage.cantrips).toHaveLength(d.cantrips.length + 1);
+    expect(opts?.alwaysPreparedSpells).toContain('elementalism');
+    expect(mage.cantrips).not.toContain('elementalism');
+    expect(valid(setPrimalOrder(content, mage, 'primalOrderWarden')).cantrips).toHaveLength(d.cantrips.length);
+  });
+
+  it('swaps exact picks, respects Pact prerequisites and cleans up level-gated choices', () => {
+    const fighter = setSubclass(content, newDraft(content, 'Hero', 'fighter'), 'battleMaster');
+    expect(levelOptions(content, fighter)?.maneuvers).toHaveLength(10);
+    const tactician = valid(toggleManeuver(content, fighter, 'maneuverParry', fighter.maneuverIds?.[1]));
+    expect(tactician.maneuverIds).toHaveLength(3);
+    expect(tactician.maneuverIds?.[1]).toBe('maneuverParry');
+    expect(valid(setSubclass(content, tactician, 'champion'))).not.toHaveProperty('maneuverIds');
+    let lock = valid(setLevel(content, setClass(content, tactician, 'warlock'), 1));
+    expect(lock.invocationIds).toHaveLength(1);
+    expect(toggleInvocation(content, lock, 'thirstingBlade')).toBe(lock);
+    lock = valid(toggleInvocation(content, lock, 'pactOfTheBlade'));
+    lock = valid(setEquipment(content, lock, 'mainHand', 'greatsword'));
+    lock = valid(setLevel(content, lock, 2));
+    expect(lock.invocationIds).toHaveLength(3);
+    lock = valid(setLevel(content, lock, 5));
+    expect(levelOptions(content, lock)?.invocations).toEqual(catalog.invocations.map((f) => f.id));
+    lock = valid(toggleInvocation(content, lock, 'thirstingBlade'));
+    expect(lock.invocationIds).toHaveLength(5);
+    expect(lock.invocationIds).toContain('thirstingBlade');
+    expect(toggleInvocation(content, lock, 'eldritchSpear', 'pactOfTheBlade')).toBe(lock);
+    lock = valid(setLevel(content, lock, 4));
+    expect(lock.invocationIds).not.toContain('thirstingBlade');
+    lock = valid(toggleInvocation(content, lock, 'eldritchSpear', 'pactOfTheBlade'));
+    expect(lock.equipment.mainHand).not.toBe('greatsword');
+    const sorc = valid(setClass(content, lock, 'sorcerer'));
+    expect(sorc).not.toHaveProperty('invocationIds');
+    expect(levelOptions(content, sorc)?.metamagic).toHaveLength(8);
+    const quick = valid(toggleMetamagic(content, sorc, 'metamagicQuickened'));
+    expect(quick.metamagicIds).toHaveLength(2);
+    expect(quick.metamagicIds).toContain('metamagicQuickened');
+    expect(valid(setLevel(content, quick, 1))).not.toHaveProperty('metamagicIds');
+  });
+
+  it.each(['rogue', 'bard', 'wizard'])('keeps Expertise on eligible proficiencies for %s', (cls) => {
+    const d = newDraft(content, 'Hero', cls);
+    const count = cls === 'wizard' ? 1 : 2;
+    expect(d.expertiseSkills).toHaveLength(count);
+    const s = levelOptions(content, d)?.expertiseOptions.find(
+      (v) => !d.expertiseSkills?.includes(v) && skillSlots(content, d).picks.includes(v),
+    );
+    if (!s) throw Error(`Missing Expertise option for ${cls}`);
+    const next = valid(toggleExpertise(content, d, s));
+    expect(buildCreatureTemplate(next, content).proficiencies.skills[s]).toBe(2);
+    const alt = levelOptions(content, next)?.skills.find((v) => !next.skills.includes(v));
+    if (!alt) throw Error('Missing alternate skill');
+    const changed = valid(toggleSkill(content, next, alt, s));
+    expect(changed.expertiseSkills).toHaveLength(count);
+    if (!levelOptions(content, changed)?.proficientSkills.includes(s)) expect(changed.expertiseSkills).not.toContain(s);
+    expect(valid(setClass(content, changed, 'fighter'))).not.toHaveProperty('expertiseSkills');
+  });
+
+  it('applies every half-feat exactly once, changes Resilient saves and clears the bonus', () => {
+    const d = setLevel(content, newDraft(content, 'Hero', 'fighter'), 4);
+    for (const [id, abilities] of Object.entries(catalog.featAbilityOptions)) {
+      const feat = valid(setFeat(content, d, id));
+      expect(abilities).toContain(feat.featAbility);
+      expect(feat).not.toHaveProperty('asiBonuses');
+      for (const a of abilities) {
+        const boosted = valid(setFeatAbility(content, feat, a));
+        expect(computeCharacterPreview(boosted, content).abilities[a]).toBe(
+          d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0) + 1,
+        );
+        if (id === 'resilient') expect(buildCreatureTemplate(boosted, content).proficiencies.saves).toContain(a);
+      }
+      expect(valid(setFeat(content, feat, 'asi'))).not.toHaveProperty('featAbility');
+      expect(valid(setLevel(content, feat, 3))).not.toHaveProperty('featAbility');
+    }
+    const capped = { ...setFeat(content, d, 'resilient'), baseAbilities: { ...d.baseAbilities, wis: 20 } };
+    expect(setFeatAbility(content, capped, 'wis')).toBe(capped);
+  });
+
+  it.each([
+    ['fighter', 'eldritchKnight'],
+    ['rogue', 'arcaneTrickster'],
+  ])('unlocks INT magic at L3 and removes stale spells for %s', (cls, sub) => {
+    const d = valid(setSubclass(content, newDraft(content, 'Hero', cls), sub));
+    const o = levelOptions(content, d);
+    if (!o?.cantrips[0] || !o.spells.includes('shield')) throw Error('Missing subclass spells');
+    expect(o.spellcastingAbility).toBe('int');
+    expect(o.cantripLimit).toBe(2);
+    expect(o.spellLimit).toBe(3);
+    const caster = valid({
+      ...d,
+      cantrips: toggleLimited(d.cantrips, o.cantrips[0], o.cantripLimit),
+      spells: toggleLimited(d.spells, 'shield', o.spellLimit),
+    });
+    const preview = computeCharacterPreview(caster, content);
+    expect(preview.spellDc).toBe(8 + preview.mods.int + preview.proficiencyBonus);
+    expect(preview.reactions).toContain('shield');
+    const low = valid(setLevel(content, caster, 2));
+    expect(low.spells).toEqual([]);
+    expect(low.cantrips).toEqual([]);
+    expect(low.subclassId).toBeUndefined();
+  });
+
+  it('keeps pinned gifts separate from elective spells when origins change', () => {
+    const base = setBackground(content, newDraft(content, 'Hero', 'wizard'), 'criminal');
+    const caster = valid({ ...base, spells: ['shield', 'magicMissile'], cantrips: ['fireBolt'] });
+    const gifted = valid(setOriginFeat(content, caster, 'magicInitiateWizard'));
+    expect(gifted.spells).toEqual(['magicMissile']);
+    expect(gifted.cantrips).toEqual([]);
+    expect(levelOptions(content, gifted)?.alwaysPreparedSpells).toEqual(expect.arrayContaining(['fireBolt', 'shield']));
+    const preview = computeCharacterPreview(gifted, content);
+    expect(preview.reactions).toContain('shield');
+    expect(preview.actions).toContain('fireBolt');
+    expect(levelOptions(content, valid(setSpecies(gifted, 'orc')))?.alwaysPreparedSpells).not.toContain('shield');
+  });
+
+  it('does not dirty a saved half-feat or change a custom skin when choosing ancestry', () => {
+    const base = setSpecies(newDraft(content, 'Hero', 'fighter'), 'dragonborn');
+    const jade = valid(setSpeciesLineage(content, base, 'dragonbornAcid'));
+    expect(jade.appearance.skinTone).not.toBe(base.appearance.skinTone);
+    const custom = { ...jade, appearance: { ...jade.appearance, skinTone: '#fff0cc' } };
+    const cold = valid(setSpeciesLineage(content, custom, 'dragonbornCold'));
+    expect(cold.appearance.skinTone).toBe(custom.appearance.skinTone);
+    const hero = valid(setClass(content, setFeat(content, setLevel(content, cold, 5), 'resilient'), 'wizard'));
+    expect(JSON.stringify(reconcileTraining(content, hero))).toBe(JSON.stringify(hero));
+  });
+
+  it('round-trips all 49 subclasses through levels 1–5 with changing species and backgrounds', () => {
+    expect(catalog.subclasses).toHaveLength(49);
+    let d = newDraft(content, 'Hero', 'fighter');
+    for (const [i, sub] of catalog.subclasses.entries()) {
+      d = valid(setClass(content, d, sub.classId));
+      d = valid(setSpecies(d, catalog.species[i % catalog.species.length]?.id ?? 'human'));
+      d = valid(setBackground(content, d, catalog.backgrounds[i % catalog.backgrounds.length]?.id ?? 'sage'));
+      for (const level of [1, 2, 3, 4, 5]) {
+        d = valid(setLevel(content, d, level));
+        if (level === 3) d = valid(setSubclass(content, d, sub.id));
+        if (level >= 3) expect(d.subclassId).toBe(sub.id);
+      }
+      expect(importCharacterJson(exportCharacterJson(d), content)).toEqual(d);
+    }
   });
 
   it('reports 3rd circle for counterspell reaction via minSlotLevel', () => {

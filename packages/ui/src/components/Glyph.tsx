@@ -83,6 +83,8 @@ export type GlyphName =
   | 'coin'
   | 'weight'
   | 'lock'
+  | 'unlock'
+  | 'restore'
   | 'palette'
   | 'close'
   | 'arrow'
@@ -657,7 +659,18 @@ const PATHS: Record<GlyphName, ReactNode> = {
   lock: (
     <g {...S}>
       <rect x="5" y="10.5" width="14" height="10" rx="2" />
-      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3" />
+      <path d="M8 10.5V7.5a4 4 0 0 1 8 0v3M12 14.5v2" />
+    </g>
+  ),
+  unlock: (
+    <g {...S}>
+      <rect x="5" y="10.5" width="14" height="10" rx="2" />
+      <path d="M8 10.5V7a4 4 0 0 1 8 0M12 14.5v2" />
+    </g>
+  ),
+  restore: (
+    <g {...S}>
+      <path d="M4 10a8 8 0 1 1 1 6M4 4v6h6" />
     </g>
   ),
   palette: (

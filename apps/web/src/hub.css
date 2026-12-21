@@ -29,7 +29,6 @@ body,
   --hub-util-divider: #97714438;
   --hub-util-border: #7a5b3c66;
   --hub-util-hover: #2c201b;
-  --hub-dev-bg: #201710;
   --hub-font-title: "Cormorant Garamond", Georgia, serif;
   display: flex;
   flex-direction: column;
@@ -71,11 +70,8 @@ body,
   --hub-util-divider: #686b8f4d;
   --hub-util-border: #686b8f7a;
   --hub-util-hover: #1b2240;
-  --hub-dev-bg: #0e1226;
 }
 .hub-bar,
-.hub-link,
-.hub-cp,
 .hub button {
   display: flex;
   align-items: center;
@@ -86,13 +82,6 @@ body,
   justify-content: flex-end;
   gap: 24px;
   padding: 18px 4vw;
-}
-.hub-link {
-  color: var(--hub-text);
-  text-decoration: none;
-}
-.hub-link:hover {
-  color: var(--hub-accent);
 }
 .hub .lp-glyph {
   width: 1.15em;
@@ -269,28 +258,6 @@ body,
   color: var(--hub-text);
   background-color: var(--hub-util-hover);
 }
-.hub-dev {
-  position: relative;
-  color: var(--hub-dim);
-  font-size: 12px;
-  z-index: 2;
-}
-.hub-dev summary {
-  cursor: pointer;
-}
-.hub-dev > div {
-  position: absolute;
-  right: 0;
-  top: 150%;
-  display: grid;
-  gap: 12px;
-  padding: 20px;
-  border: 1px solid var(--hub-line);
-  background: var(--hub-dev-bg);
-}
-.hub-dev label {
-  white-space: nowrap;
-}
 .hub .hub-new {
   background: radial-gradient(ellipse, #be283c66, transparent 80%), #690f1e;
   color: #fff2cc;
@@ -345,11 +312,6 @@ body,
   font:
     26px / 1 Georgia,
     serif;
-}
-.hub-cp {
-  margin: 16px 0 5px;
-  color: var(--hub-dim);
-  font-size: 13px;
 }
 @media (max-width: 920px) {
   .hub-main {

@@ -9,7 +9,7 @@ import { DAMAGE_TYPES, RARITIES } from '../src/gameTypes';
 import { UI_LAYOUT_IDS } from '../src/types';
 
 const THEME = join(import.meta.dirname, '../src/theme');
-const files = ['base.css', ...readdirSync(join(THEME, 'layouts')).map((f) => `layouts/${f}`)];
+const files = ['base.css', 'hotbar.css', ...readdirSync(join(THEME, 'layouts')).map((f) => `layouts/${f}`)];
 const read = (f: string) => readFileSync(join(THEME, f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 
 /** Объявления `prop: value` (без вложенных @keyframes-селекторов и `url(data:…)` внутри значений). */

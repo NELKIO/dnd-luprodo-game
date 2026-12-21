@@ -9,6 +9,7 @@
  */
 import type { GameSession, HoverInfoVM } from '@luprodo/game';
 import type { Command } from './gameTypes';
+import { HOTKEYS } from './slots/hotbarLayout';
 import type { UiStore } from './store';
 import type { TipStore } from './tooltip/store';
 import type { UiWindows } from './types';
@@ -186,6 +187,13 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   }
   if (session.getState?.()?.mode === 'ended') return;
   if (hasModal(st.windows)) return;
+  if (ui.hotbar && /^Digit\d$/.test(code)) {
+    // Empty cells consume their key too: never fall through to the VM's original quick order.
+    const { actor, cells } = ui.hotbar;
+    const slot = cells[HOTKEYS.indexOf(code.slice(-1))]?.slot;
+    if (!e.repeat && slot) session.input.beginAction(slot.choice, actor);
+    return;
+  }
   const isTargeting = session.input.mode?.kind === 'targeting';
   if (
     code === 'Space' ||

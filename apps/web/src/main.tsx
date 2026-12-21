@@ -14,17 +14,14 @@ import {
   type AtmospherePreset,
   DEFAULT_SKIN,
   type GameRoute,
-  HUB_DEFAULT_PRESET,
   type Lang,
   parseRoute,
   type RoomInvite,
   type Route,
   routeSearch,
+  systemHubPreset,
 } from './url';
 
-const UiGallery = import.meta.env.DEV
-  ? lazy(() => import('./gallery/UiGallery').then((m) => ({ default: m.UiGallery })))
-  : null;
 const GameHost = lazy(() => import('./GameHost').then((m) => ({ default: m.GameHost })));
 const CharacterCreator = lazy(() =>
   import('./creator/CharacterCreator').then((m) => ({ default: m.CharacterCreator })),
@@ -73,9 +70,49 @@ function OnlineGame({
   );
 }
 
+const SIM_BATTLE_KEY = 'luprodo.activeSimBattle.v1';
+
+function readStoredSimBattle(): BattleConfig | undefined {
+  try {
+    const raw = window.sessionStorage.getItem(SIM_BATTLE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as BattleConfig | null;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.arenaId !== 'string') return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+function writeStoredSimBattle(cfg: BattleConfig | undefined): void {
+  try {
+    if (cfg) window.sessionStorage.setItem(SIM_BATTLE_KEY, JSON.stringify(cfg));
+    else window.sessionStorage.removeItem(SIM_BATTLE_KEY);
+  } catch {
+    // Private mode / blocked sessionStorage
+  }
+}
+
 function App() {
-  const [route, setRoute] = useState<Route>(() => parseRoute(window.location.search));
-  const [hubPreset, setHubPreset] = useState<AtmospherePreset>(HUB_DEFAULT_PRESET);
+  const [route, setRoute] = useState<Route>(() => {
+    const parsed = parseRoute(window.location.search);
+    if (parsed.page === 'game' && parsed.sim && !readStoredSimBattle()) {
+      return { page: 'battle', lang: parsed.lang };
+    }
+    return parsed;
+  });
+  const [hubPreset, setHubPreset] = useState<AtmospherePreset>(() => systemHubPreset());
+  const hubPresetManual = useRef(false);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    if (typeof mq.addEventListener !== 'function') return;
+    const onChange = (e: MediaQueryListEvent) => {
+      if (!hubPresetManual.current) setHubPreset(e.matches ? 'twilight' : 'sakura');
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const [audio] = useState(createAppAudio);
   useEffect(() => {
     const unlock = attachUnlock(audio, window);
@@ -89,10 +126,12 @@ function App() {
   useEffect(() => {
     if (route.page === 'hub') audio.setScene(`hub-${hubPreset}`, hubPreset);
     else if (route.page === 'battle' || route.page === 'creator') audio.setScene('prep', null);
-    else if (route.page === 'gallery') audio.setScene(null, null);
   }, [route.page, hubPreset, audio]);
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
-  const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(undefined);
+  const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(() => {
+    const parsed = parseRoute(window.location.search);
+    return parsed.page === 'game' && parsed.sim ? readStoredSimBattle() : undefined;
+  });
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
   const [navigation, setNavigation] = useState(0);
   const current = useRef(route);
@@ -138,14 +177,14 @@ function App() {
     const r = current.current;
     setInitialSave(undefined);
     setBattleConfig(undefined);
-    go({ page: 'hub', lang: r.page === 'gallery' ? 'ru' : r.lang, credits: false });
+    go({ page: 'hub', lang: r.lang, credits: false });
   }, [go]);
 
   const toCreator = useCallback(() => {
     const r = current.current;
     setInitialSave(undefined);
     setBattleConfig(undefined);
-    go({ page: 'creator', lang: r.page === 'gallery' ? 'ru' : r.lang });
+    go({ page: 'creator', lang: r.lang });
   }, [go]);
 
   const toCreatorFromBattle = useCallback(
@@ -160,16 +199,17 @@ function App() {
     const r = current.current;
     setInitialSave(undefined);
     setBattleConfig(undefined);
-    go({ page: 'battle', lang: r.page === 'gallery' ? 'ru' : r.lang });
+    go({ page: 'battle', lang: r.lang });
   }, [go]);
 
   const onContinue = useCallback(
     (record: SaveRecord) => {
       const r = current.current;
-      const lang = r.page === 'gallery' ? 'ru' : r.lang;
+      const lang = r.lang;
       const scenario = record.state.scenarioId ?? record.scenarioId;
       setInitialSave(record);
       setBattleConfig(undefined);
+      writeStoredSimBattle(undefined);
       go({
         page: 'game',
         skin: DEFAULT_SKIN,
@@ -187,10 +227,11 @@ function App() {
   const onStartBattle = useCallback(
     (cfg: BattleConfig) => {
       const r = current.current;
-      const lang = r.page === 'gallery' ? 'ru' : r.lang;
+      const lang = r.lang;
       setInitialSave(undefined);
       setBattleConfig(cfg);
       setLastBattleConfig(cfg);
+      writeStoredSimBattle(cfg);
       go({
         page: 'game',
         skin: DEFAULT_SKIN,
@@ -213,11 +254,9 @@ function App() {
     if (r.page === 'game' && r.sim) {
       go({ page: 'battle', lang: r.lang });
     } else {
-      go({ page: 'hub', lang: r.page === 'gallery' ? 'ru' : r.lang, credits: false });
+      go({ page: 'hub', lang: r.lang, credits: false });
     }
   }, [go]);
-
-  if (route.page === 'gallery') return <Suspense fallback={null}>{UiGallery && <UiGallery />}</Suspense>;
 
   if (route.page === 'creator')
     return (
@@ -273,12 +312,16 @@ function App() {
         lang={route.lang}
         credits={route.credits}
         preset={hubPreset}
-        onPresetChange={setHubPreset}
+        onPresetChange={(next) => {
+          hubPresetManual.current = true;
+          setHubPreset(next);
+        }}
         onLang={(lang) => go({ ...route, lang }, true)}
         onCredits={(credits) => go({ ...route, credits })}
         onPlay={(preset, cp, scenario) => {
           setInitialSave(undefined);
           setBattleConfig(undefined);
+          writeStoredSimBattle(undefined);
           go({
             page: 'game',
             skin: DEFAULT_SKIN,

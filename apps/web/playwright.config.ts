@@ -2,7 +2,7 @@ import { defineConfig, devices } from '@playwright/test';
 
 const PORT = 5232;
 
-/** E2E веб-приложения: галерея UI (`?gallery=1`) — скриншоты раскладок и проверки ввода. */
+/** E2E веб-приложения: главный хаб, редактор, симулятор битв и боевой интерфейс. */
 export default defineConfig({
   testDir: './e2e',
   timeout: 60_000,
@@ -17,7 +17,7 @@ export default defineConfig({
   webServer: {
     command: `pnpm exec vite --port ${PORT} --strictPort --bypass-lock`,
     cwd: import.meta.dirname,
-    url: `http://localhost:${PORT}/?gallery=1`,
+    url: `http://localhost:${PORT}/`,
     reuseExistingServer: true,
     timeout: 60_000,
   },

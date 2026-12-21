@@ -378,7 +378,7 @@ export function makeArchetypeSlot(
   return makeCustomSlot(config, team, draft, localizedName ?? draft.name);
 }
 
-/** Стартовая готовая к запуску конфигурация: 2 героя против отряда `skirmish` во Дворе Академии. */
+/** Стартовая готовая к запуску конфигурация: 2 героя против тематического отряда на первой арене (`academyHall`). */
 export function createInitialBattleConfig(
   content: ContentBundle,
   customRoster: readonly CharacterDraft[] = [],
@@ -386,7 +386,7 @@ export function createInitialBattleConfig(
   const arenas = resolveArenas(content);
   const firstArena = arenas[0];
   const base: BattleConfig = {
-    arenaId: firstArena?.id ?? 'trialCourtyard',
+    arenaId: firstArena?.id ?? 'academyHall',
     preset: firstArena?.defaultAtmosphere ?? 'sakura',
     mode: 'pve',
     seed: 'academy-1024',
@@ -395,21 +395,29 @@ export function createInitialBattleConfig(
     beta: [],
   };
 
-  // Команда Альфа: до 2 сохранённых персонажей или стартовая пара героев (Кайрен + Илвера).
+  // Команда Альфа: до 2 сохранённых персонажей или стартовая пара героев (Селена Вейс + Рия Алая).
   const initialCustom = customRoster.slice(0, 2);
   if (initialCustom.length > 0) {
     for (const draft of initialCustom) {
       base.alpha.push(makeCustomSlot(base, 'alpha', draft));
     }
   } else {
-    for (const hero of BATTLE_HERO_PRESETS.slice(0, 2)) {
-      if (content.creatures[hero.templateId]) {
-        base.alpha.push(makeTemplateSlot(base, 'alpha', hero.templateId));
-      }
+    const preferredIds = ['pim', 'ilvera'];
+    const picked = [
+      ...preferredIds.filter((id) => content.creatures[id]),
+      ...BATTLE_HERO_PRESETS.map((h) => h.templateId).filter(
+        (id) => !preferredIds.includes(id) && content.creatures[id],
+      ),
+    ].slice(0, 2);
+    for (const templateId of picked) {
+      base.alpha.push(makeTemplateSlot(base, 'alpha', templateId));
     }
   }
 
-  // Команда Бета: первый доступный пресет стычки (`skirmish`).
+  // Команда Бета: тематический и сбалансированный автоподбор под арену и реальную силу Отряда А.
+  if (base.alpha.length > 0) {
+    return autoMatchBetaTeam(base, content, { variation: 0 });
+  }
   const preset = listEncounterPresets(content)[0];
   if (preset) {
     for (const templateId of preset.templateIds) {
@@ -423,16 +431,25 @@ export function createInitialBattleConfig(
   return base;
 }
 
-/** Смена арены с обрезкой команд по реальной вместимости спавнов новой арены. */
-export function applyArena(config: BattleConfig, arenaId: string, content: ContentBundle): BattleConfig {
+/** Смена арены с обрезкой команд по вместимости спавнов и опциональным автоподбором Отряда Б под новую арену. */
+export function applyArena(
+  config: BattleConfig,
+  arenaId: string,
+  content: ContentBundle,
+  opts?: { autoMatchBeta?: boolean },
+): BattleConfig {
   const arena = resolveArenas(content).find((a) => a.id === arenaId);
   const caps = arenaCaps(arena);
-  return {
+  const next: BattleConfig = {
     ...config,
     arenaId,
     alpha: config.alpha.slice(0, caps.alpha),
     beta: config.beta.slice(0, caps.beta),
   };
+  if (opts?.autoMatchBeta && next.alpha.length > 0) {
+    return autoMatchBetaTeam(next, content, { variation: 0 });
+  }
+  return next;
 }
 
 /** Смена режима боя с умным переназначением контроллеров всех слотов. */
@@ -479,17 +496,109 @@ interface AutoEnemyCandidate {
   isBeast: boolean;
 }
 
+type AutoThemeId = 'vanguard' | 'arcane' | 'pack' | 'rivals';
+
 interface AutoTheme {
-  id: 'vanguard' | 'arcane' | 'pack' | 'rivals';
+  id: AutoThemeId;
   roles: readonly TacticalBucket[];
 }
 
+export interface ArenaEnemyProfile {
+  readonly templateIds: readonly string[];
+  readonly preferredThemes: readonly AutoThemeId[];
+}
+
+export interface AutoMatchOptions {
+  /** Номер вариации (0 — сигнатурный тематический состав арены; 1, 2, 3… — ротация альтернативных формаций). */
+  variation?: number;
+}
+
+const AUTO_THEME_MAP: Readonly<Record<AutoThemeId, AutoTheme>> = {
+  vanguard: { id: 'vanguard', roles: ['frontline', 'ranged', 'caster', 'frontline', 'ranged', 'caster'] },
+  arcane: { id: 'arcane', roles: ['caster', 'ranged', 'frontline', 'caster', 'ranged', 'caster'] },
+  pack: { id: 'pack', roles: ['beast', 'beast', 'ranged', 'frontline', 'beast', 'ranged'] },
+  rivals: { id: 'rivals', roles: ['rival', 'caster', 'ranged', 'frontline', 'rival', 'ranged'] },
+};
+
 const AUTO_THEMES: readonly AutoTheme[] = [
-  { id: 'vanguard', roles: ['frontline', 'ranged', 'caster', 'frontline', 'ranged', 'caster'] },
-  { id: 'arcane', roles: ['caster', 'ranged', 'frontline', 'caster', 'ranged', 'caster'] },
-  { id: 'pack', roles: ['beast', 'beast', 'ranged', 'frontline', 'beast', 'ranged'] },
-  { id: 'rivals', roles: ['rival', 'caster', 'ranged', 'frontline', 'rival', 'ranged'] },
+  AUTO_THEME_MAP.vanguard,
+  AUTO_THEME_MAP.arcane,
+  AUTO_THEME_MAP.pack,
+  AUTO_THEME_MAP.rivals,
 ] as const;
+
+/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`). */
+export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> = {
+  academyHall: {
+    templateIds: [
+      'rivalCaptain',
+      'rivalMage',
+      'rivalArcher',
+      'rivalCleric',
+      'battleMage',
+      'spellbreakerKnight',
+      'royalGuard',
+      'scout',
+    ],
+    preferredThemes: ['rivals', 'arcane', 'vanguard', 'pack'],
+  },
+  provincialRoad: {
+    templateIds: ['bandit', 'scout', 'wolf', 'direWolf', 'banditBruiser', 'banditCaptain', 'assassin', 'goblinArcher'],
+    preferredThemes: ['pack', 'vanguard', 'arcane', 'rivals'],
+  },
+  throneHall: {
+    templateIds: [
+      'royalGuard',
+      'spellbreakerKnight',
+      'battleMage',
+      'eclipseArchmage',
+      'usurperKing',
+      'assassin',
+      'banditCaptain',
+    ],
+    preferredThemes: ['rivals', 'arcane', 'vanguard', 'pack'],
+  },
+  astralBridge: {
+    templateIds: [
+      'rivalCaptain',
+      'rivalMage',
+      'rivalArcher',
+      'rivalCleric',
+      'battleMage',
+      'eclipseArchmage',
+      'spellbreakerKnight',
+      'assassin',
+    ],
+    preferredThemes: ['arcane', 'rivals', 'vanguard', 'pack'],
+  },
+  caravanAmbush: {
+    templateIds: [
+      'caravanCaptain',
+      'caravanMage',
+      'caravanGuard',
+      'caravanScout',
+      'bandit',
+      'banditBruiser',
+      'scout',
+      'goblinArcher',
+      'banditCaptain',
+    ],
+    preferredThemes: ['vanguard', 'rivals', 'arcane', 'pack'],
+  },
+  trialCourtyard: {
+    templateIds: [
+      'corvinGast',
+      'lissaMagpie',
+      'bandit',
+      'wolf',
+      'skeleton',
+      'skeletonArcher',
+      'banditBruiser',
+      'banditCaptain',
+    ],
+    preferredThemes: ['vanguard', 'pack', 'rivals', 'arcane'],
+  },
+};
 
 const HERO_LEVEL_POWER: Record<number, number> = {
   1: 0.58,
@@ -515,6 +624,8 @@ const UNIQUE_NAMED_ENEMIES = new Set([
   'rivalMage',
   'rivalArcher',
   'rivalCleric',
+  'eclipseArchmage',
+  'usurperKing',
 ]);
 
 function collectAutoEnemyPool(content: ContentBundle): AutoEnemyCandidate[] {
@@ -611,12 +722,38 @@ function themeAffinityBonus(candidate: AutoEnemyCandidate, theme: AutoTheme, avg
   return 0;
 }
 
+function arenaAffinityBonus(
+  candidate: AutoEnemyCandidate,
+  profileSet: ReadonlySet<string> | null,
+  eligibleInProfileCount: number,
+  hasBalancedProfileUnit: boolean,
+  used: number,
+  isMonoSoFar: boolean,
+  normVariant: number,
+): number {
+  if (!profileSet) return 0;
+  if (profileSet.has(candidate.templateId)) {
+    const base = normVariant === 0 ? 1.35 : 0.95;
+    if (used === 0) return base;
+    if (isMonoSoFar) return base * 0.2;
+    return base * (normVariant === 0 ? 0.68 : 0.45);
+  }
+  if (eligibleInProfileCount >= 3 && hasBalancedProfileUnit) {
+    return normVariant === 0 ? -0.65 : -0.22;
+  }
+  return 0;
+}
+
 /**
- * Автоподбор сбалансированного и тактически разнообразного отряда противников (Команда Б) под силу Команды А.
- * Учитывает уровень и ОЗ героев, эффективный ПО (включая классовых соперников Академии), вместимость арены
- * и ротирует тактические темы по `variantIndex` (`0, 1, 2, 3…`).
+ * Автоподбор сбалансированного, тематичного под арену и тактически разнообразного отряда противников (Команда Б).
+ * Учитывает профиль арены, уровень и ОЗ/КД героев, эффективный ПО (включая классовых соперников Академии),
+ * вместимость спавнов и ротирует формации по `opts` (`variation` или числовой `variantIndex`).
  */
-export function autoMatchBetaTeam(config: BattleConfig, content: ContentBundle, variantIndex = 0): BattleConfig {
+export function autoMatchBetaTeam(
+  config: BattleConfig,
+  content: ContentBundle,
+  opts: number | AutoMatchOptions = 0,
+): BattleConfig {
   if (config.alpha.length === 0) return config;
 
   const pool = collectAutoEnemyPool(content);
@@ -625,13 +762,19 @@ export function autoMatchBetaTeam(config: BattleConfig, content: ContentBundle, 
   const arena = resolveArenas(content).find((a) => a.id === config.arenaId);
   const betaCap = Math.max(1, arenaCaps(arena).beta);
   const alpha = measureAlphaStrength(config.alpha, content);
-  const normVariant = Number.isFinite(variantIndex) ? Math.abs(Math.trunc(variantIndex)) : 0;
-  const theme: AutoTheme = AUTO_THEMES[normVariant % AUTO_THEMES.length] ?? {
-    id: 'vanguard',
-    roles: ['frontline', 'ranged', 'caster', 'frontline', 'ranged', 'caster'],
-  };
+  const rawVariant = typeof opts === 'number' ? opts : (opts.variation ?? 0);
+  const normVariant = Number.isFinite(rawVariant) ? Math.abs(Math.trunc(rawVariant)) : 0;
 
-  // Потолок одиночного врага, чтобы герои 1–2 уровня не гибли от одного удара босса ПО 2.
+  const profile = ARENA_ENEMY_PROFILES[config.arenaId];
+  const profileSet = profile ? new Set(profile.templateIds) : null;
+  const preferredThemeId = profile?.preferredThemes[normVariant % profile.preferredThemes.length];
+  const theme: AutoTheme = (preferredThemeId ? AUTO_THEME_MAP[preferredThemeId] : undefined) ??
+    AUTO_THEMES[normVariant % AUTO_THEMES.length] ?? {
+      id: 'vanguard',
+      roles: ['frontline', 'ranged', 'caster', 'frontline', 'ranged', 'caster'],
+    };
+
+  // Потолок одиночного врага, чтобы герои 1–2 уровня не гибли от одного удара босса ПО 2–5.
   const maxSingleCr = alpha.avgLevel <= 1.35 ? 0.5 : alpha.avgLevel <= 2.3 ? 1.1 : 99;
   const minPreferredCr = alpha.avgLevel >= 4.2 ? 1 : alpha.avgLevel >= 3.2 ? 0.5 : 0;
 
@@ -642,16 +785,30 @@ export function autoMatchBetaTeam(config: BattleConfig, content: ContentBundle, 
     if (highTier.length >= 3) eligible = highTier;
   }
 
-  // Целевой размер отряда врагов с учётом силы партии, уровня и лимита арены.
+  const eligibleInProfile = profileSet ? eligible.filter((e) => profileSet.has(e.templateId)) : [];
+  const hasHighTierArenaBoss = eligibleInProfile.some((e) => e.effectiveCr >= 4);
+
+  // Целевой размер отряда врагов с учётом силы партии, уровня, элитных боссов арены и лимита спавнов.
   let targetCount: number;
   if (alpha.totalPower <= 1.35) {
     targetCount = Math.max(1, Math.min(betaCap, Math.max(2, alpha.count)));
+  } else if (alpha.avgLevel >= 4.2 && alpha.count >= 3 && hasHighTierArenaBoss) {
+    targetCount = Math.min(betaCap, Math.max(4, alpha.count));
   } else if (alpha.avgLevel >= 4.4 && alpha.count >= 3) {
     targetCount = Math.min(betaCap, Math.max(4, alpha.count + 2));
   } else if (alpha.avgLevel >= 3.4 && alpha.count >= 3) {
     targetCount = Math.min(betaCap, Math.max(4, alpha.count + 1));
   } else {
     targetCount = Math.min(betaCap, Math.max(2, Math.min(5, alpha.count + 1)));
+  }
+
+  // Если минимальные бойцы профиля арены ощутимо сильнее среднего слота, немного сокращаем численность ради баланса и темы.
+  const lowestProfileUnit = eligibleInProfile[0];
+  if (targetCount > 2 && eligibleInProfile.length >= 2 && lowestProfileUnit) {
+    const avgDesired = alpha.totalPower / targetCount;
+    if (avgDesired < lowestProfileUnit.power * 0.78) {
+      targetCount = Math.max(2, Math.min(targetCount, Math.floor(alpha.totalPower / (lowestProfileUnit.power * 0.95))));
+    }
   }
 
   // Если максимальной силы одиночных врагов хватает только при большем числе — добираем до betaCap.
@@ -687,11 +844,27 @@ export function autoMatchBetaTeam(config: BattleConfig, content: ContentBundle, 
           ? cand.power * 0.9 - Math.abs(diff) * 0.5
           : -Math.abs(diff) * 1.15 - (diff > 0.65 ? (diff - 0.65) * 0.7 : 0);
 
+      const isMonoSoFar = chosen.length > 0 && chosen.every((entry) => entry.templateId === cand.templateId);
+      const hasBalancedProfileUnit = eligibleInProfile.some((e) => e.power <= desiredPower * 1.25);
       const roleBonus = cand.buckets.has(desiredRole) ? 0.52 : 0;
       const themeBonus = themeAffinityBonus(cand, theme, alpha.avgLevel);
-      const jitter = (((idx + normVariant * 3 + i * 5) % 7) - 3) * 0.035;
+      const arenaBonus = arenaAffinityBonus(
+        cand,
+        profileSet,
+        eligibleInProfile.length,
+        hasBalancedProfileUnit,
+        used,
+        isMonoSoFar,
+        normVariant,
+      );
+      const eliteShowcaseBonus =
+        alpha.avgLevel >= 4.2 && chosen.length === 0 && profileSet?.has(cand.templateId) && cand.effectiveCr >= 3
+          ? 0.55
+          : 0;
+      const jitterStep = normVariant === 0 ? 0.035 : 0.085;
+      const jitter = (((idx + normVariant * 5 + i * 7) % 7) - 3) * jitterStep;
 
-      const score = powerFit + roleBonus + themeBonus + overCapPenalty + jitter;
+      const score = powerFit + roleBonus + themeBonus + arenaBonus + eliteShowcaseBonus + overCapPenalty + jitter;
       if (score > bestScore) {
         bestScore = score;
         best = cand;
@@ -704,7 +877,7 @@ export function autoMatchBetaTeam(config: BattleConfig, content: ContentBundle, 
     remainingPower -= best.power;
   }
 
-  // Тонкая калибровка: если отряд вышел заметно слабее целевого бюджета, усиливаем самого слабого бойца или добираем слот.
+  // Тонкая калибровка: если отряд вышел заметно слабее целевого бюджета, усиливаем самого слабого бойца.
   let totalEnemyPower = chosen.reduce((sum, c) => sum + c.power, 0);
   if (totalEnemyPower < alpha.totalPower * 0.85) {
     for (let pass = 0; pass < 3 && totalEnemyPower < alpha.totalPower * 0.9; pass += 1) {
@@ -727,11 +900,11 @@ export function autoMatchBetaTeam(config: BattleConfig, content: ContentBundle, 
           const cap = cand.uniqueNamed ? 1 : maxCopiesDefault;
           return used < cap;
         })
-        .sort(
-          (a, b) =>
-            Math.abs(a.power - current.power - deficit) - Math.abs(b.power - current.power - deficit) ||
-            b.power - a.power,
-        )[0];
+        .sort((a, b) => {
+          const aScore = Math.abs(a.power - current.power - deficit) - (profileSet?.has(a.templateId) ? 0.9 : 0);
+          const bScore = Math.abs(b.power - current.power - deficit) - (profileSet?.has(b.templateId) ? 0.9 : 0);
+          return aScore - bScore || b.power - a.power;
+        })[0];
       if (!upgrade) break;
       counts.set(current.templateId, Math.max(0, (counts.get(current.templateId) ?? 1) - 1));
       counts.set(upgrade.templateId, (counts.get(upgrade.templateId) ?? 0) + 1);

@@ -204,12 +204,12 @@ describe('боевые арены и расширенный бестиарий',
 
   it('метаданные BATTLE_ARENAS, BATTLE_ENEMIES и BATTLE_HERO_PRESETS согласованы с бандлом', () => {
     expect(BATTLE_ARENAS.map((a) => a.id)).toEqual([
-      'trialCourtyard',
       'academyHall',
       'provincialRoad',
       'throneHall',
       'astralBridge',
       'caravanAmbush',
+      'trialCourtyard',
     ]);
     for (const arena of BATTLE_ARENAS) {
       const map = bundle.maps[arena.id];

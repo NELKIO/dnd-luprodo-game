@@ -69,7 +69,6 @@
   --ui-slot-bg: radial-gradient(circle at 50% 28%, var(--ui-slot-bg-c1), var(--ui-slot-bg-c2));
   --ui-slot-frame: rgba(212, 166, 94, 0.62);
   --ui-slot-radius: 5px;
-  --hotbar-cols: 16;
 
   --ui-portrait-w: 76px;
   --ui-portrait-h: 92px;
@@ -236,21 +235,9 @@
   overflow: visible;
 }
 
-.lp-ui--bg3 .lp-hotbar__tabs {
-  justify-content: flex-start;
-  align-items: center;
-  gap: 4px;
+.lp-ui--bg3 .lp-hotbar__head {
   border-bottom: 1px solid var(--ui-line);
   padding-bottom: 3px;
-}
-
-.lp-ui--bg3 .lp-hotbar__grid {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  width: 100%;
-  gap: var(--ui-slot-gap);
-  overflow: visible;
 }
 
 .lp-ui--bg3 .lp-slot {
