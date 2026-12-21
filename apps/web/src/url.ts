@@ -14,7 +14,7 @@ export const DEFAULT_PRESET = PRESETS[0];
 
 /** Пресет по умолчанию для конкретного сценария (сумеречные главы открываются в `twilight`). */
 export function defaultPresetForScenario(scenario?: string): AtmospherePreset {
-  return scenario === 'stage0-caravan' ? 'twilight' : DEFAULT_PRESET;
+  return scenario === 'stage0-tournament' || scenario === 'stage0-caravan' ? 'twilight' : DEFAULT_PRESET;
 }
 
 export interface GameRoute {

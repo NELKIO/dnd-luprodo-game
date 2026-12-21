@@ -97,7 +97,25 @@ export interface Creature {
   equipment: Partial<Record<EquipSlot, string>>;
   inventory: string[];
   life: { state: LifeState; deathSaves: { s: number; f: number } };
-  concentration?: { actionId: ActionId; statusIds: string[]; slotLevel?: number; expiresAtRound?: number };
+  summon?: {
+    ownerId: EntityId;
+    sourceAction: ActionId;
+    concentrationOf?: EntityId;
+    expiresAtRound?: number;
+    ephemeral?: boolean;
+    slotLevel?: number;
+    spellMod?: number;
+    proficiency?: number;
+  };
+  concentration?: {
+    actionId: ActionId;
+    statusIds: string[];
+    slotLevel?: number;
+    expiresAtRound?: number;
+    point?: Vec3;
+    variant?: string;
+    markedId?: EntityId;
+  };
   /** Временные действия от эффекта `grantAction` (A2): истекают по `duration` в `tickStatuses`. */
   grantedActions?: GrantedAction[];
   reactionPolicy: Record<ReactionId, ReactionPolicy>;
@@ -164,6 +182,7 @@ export interface PropState {
 }
 
 export interface HazardInstance {
+  slotLevel?: number;
   id: string;
   hazard: HazardId;
   concentrationOf?: EntityId;

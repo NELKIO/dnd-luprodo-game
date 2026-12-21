@@ -70,6 +70,7 @@ export function characterLevel(c: Creature): number {
 
 /** Бонус мастерства: по сумме уровней классов, у существ без классов — по CR шаблона. */
 export function creaturePb(c: Creature, content: ContentBundle): number {
+  if (c.summon?.proficiency !== undefined) return c.summon.proficiency;
   const level = characterLevel(c);
   if (level > 0) return proficiencyBonus(level);
   const cr = templateOf(c, content)?.cr ?? 0;
@@ -85,7 +86,7 @@ export function spellcastingAbility(c: Creature, content: ContentBundle, classId
       (cl.subclassId !== undefined ? content.subclasses[cl.subclassId]?.spellcasting?.ability : undefined);
     if (ability) return ability;
   }
-  return templateOf(c, content)?.spellcasting?.ability;
+  return templateOf(c, content)?.spellcasting?.ability ?? (c.features.includes('infernalLegacy') ? 'cha' : undefined);
 }
 
 /** Фичи существа: собственные + выданные уровнями классов/подклассов. */
@@ -167,6 +168,11 @@ export function defaultSpellSlotLevel(c: Creature, def: ActionDef, content: Cont
   if (chosen !== undefined) return chosen;
   const base = def.spell?.level ?? 1;
   const slots = c.resources.spellSlot?.byLevel;
+  if (
+    (def.id === 'huntersMark' && c.resources.huntersMarkFree?.current) ||
+    (def.id === 'divineSmite' && c.resources.paladinsSmiteFree?.current)
+  )
+    return base;
   if (slots && (slots[base - 1] ?? 0) > 0) return base;
   const pact = pactSlotLevel(c, content);
   if (pact !== undefined) {

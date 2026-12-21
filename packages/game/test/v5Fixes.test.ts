@@ -82,10 +82,10 @@ describe('V5 fixes: 12 классов, заговоры, пресеты, хот�
     }
   });
 
-  it('все 10 ENCOUNTER_PRESETS доступны через listEncounterPresets', () => {
-    expect(ENCOUNTER_PRESETS).toHaveLength(10);
+  it('все ENCOUNTER_PRESETS доступны через listEncounterPresets', () => {
+    expect(ENCOUNTER_PRESETS.length).toBeGreaterThanOrEqual(10);
     const live = listEncounterPresets(stage0);
-    expect(live).toHaveLength(10);
+    expect(live).toHaveLength(ENCOUNTER_PRESETS.length);
     for (const p of live) {
       expect(p.templateIds.length).toBeGreaterThan(0);
       for (const tid of p.templateIds) {
@@ -148,19 +148,27 @@ describe('V5 fixes: 12 классов, заговоры, пресеты, хот�
       }
       expect(battle.getState().combat?.turn.actorId).toBe('druid');
 
-      // Before Wild Shape: beastClaw is NOT in hotbar
+      // Before Wild Shape: beastBite and direBite are NOT in hotbar
       const beforeSlots = battle.vm.hotbar('druid').tabs.flatMap((t) => t.slots.map((sl) => sl.choice.action));
-      expect(beforeSlots).not.toContain('beastClaw');
+      expect(beforeSlots).not.toContain('beastBite');
+      expect(beforeSlots).not.toContain('direBite');
 
-      // Activate Wild Shape → beastClaw appears in vm.hotbar AND wildShape chip polarity is 'buff'!
-      const ws = battle.send({ t: 'useAction', actor: 'druid', action: 'wildShape', targets: {} });
+      // Activate Wild Shape (Circle of the Moon direWolf) → direBite and revertWildShape appear in vm.hotbar AND wildShape chip polarity is 'buff'!
+      const ws = battle.send({
+        t: 'useAction',
+        actor: 'druid',
+        action: 'wildShape',
+        variant: 'direWolf',
+        targets: {},
+      });
       expect(ws.ok).toBe(true);
       const afterSlots = battle.vm.hotbar('druid').tabs.flatMap((t) => t.slots.map((sl) => sl.choice.action));
-      expect(afterSlots).toContain('beastClaw');
+      expect(afterSlots).toContain('direBite');
+      expect(afterSlots).toContain('revertWildShape');
       const wsChip = battle.vm.portrait('druid')?.statuses.find((st) => st.statusId === 'wildShape');
       expect(wsChip?.polarity).toBe('buff');
 
-      // Walk within reach of foe across turns if needed, then UNCONDITIONALLY strike with beastClaw via session.send!
+      // Walk within reach of foe across turns if needed, then UNCONDITIONALLY strike with direBite via session.send!
       let struck = false;
       for (let round = 0; round < 4 && !struck; round++) {
         while (battle.getState().combat?.turn.actorId !== 'druid') {
@@ -185,7 +193,7 @@ describe('V5 fixes: 12 классов, заговоры, пресеты, хот�
         const strike = battle.send({
           t: 'useAction',
           actor: 'druid',
-          action: 'beastClaw',
+          action: 'direBite',
           targets: { entities: ['foe'] },
         });
         if (strike.ok) {

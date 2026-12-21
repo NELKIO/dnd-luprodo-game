@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { BATTLE_ENEMIES } from '@luprodo/content';
 import {
   ALL_BATTLE_PRESETS,
+  createArchetypeDraft,
   listEncounterPresets,
   PRESET_ACADEMY_HEROES,
   PRESET_CLASS_ARCHETYPES,
@@ -16,12 +17,14 @@ import {
   applyBattleMode,
   applyEncounterPreset,
   arenaCaps,
+  autoMatchBetaTeam,
   BATTLE_MODES,
   cachedCharacterPreview,
   configsEqual,
   createInitialBattleConfig,
   formatCr,
   makeArchetypeSlot,
+  makeCustomSlot,
   removeSlot,
   resolveAcademyHeroes,
   resolveArenas,
@@ -30,6 +33,7 @@ import {
   resolveHeroes,
   setSlotController,
   slotStats,
+  summarizeTeam,
   toggleHouseRule,
 } from './lobbyModel';
 
@@ -199,11 +203,11 @@ describe('battle lobby model', () => {
     expect(validateBattleConfig(trimmed, customContent).ok).toBe(true);
   });
 
-  it('supports all 10 encounter presets, archetypes, slot overrides, and house rules', () => {
+  it('supports all 13 encounter presets, archetypes, slot overrides, and house rules', () => {
     const tRu = appT('ru');
     const tEn = appT('en');
     const presets = listEncounterPresets(content);
-    expect(presets).toHaveLength(10);
+    expect(presets).toHaveLength(13);
 
     let cfg = createInitialBattleConfig(content);
     for (const preset of presets) {
@@ -237,5 +241,164 @@ describe('battle lobby model', () => {
     expect(state.mapId).toBe(cfg.arenaId);
     expect(Object.keys(state.entities).length).toBe(cfg.alpha.length + cfg.beta.length);
     game.session.dispose?.();
+  });
+
+  it('autoMatchBetaTeam scales from Level 1 through Level 3 up to Level 5 full parties', () => {
+    const base = createInitialBattleConfig(content);
+    const makePartyAtLevel = (
+      ids: readonly (typeof PRESET_ACADEMY_HEROES)[number]['id'][],
+      level: 1 | 2 | 3 | 4 | 5,
+    ) => {
+      let cfg = { ...base, alpha: [] as typeof base.alpha };
+      for (const id of ids) {
+        const raw = createArchetypeDraft(id, content);
+        const draft = { ...raw, level };
+        if (level < 3) delete draft.subclassId;
+        if (level < 4) {
+          delete draft.featId;
+          delete draft.asiBonuses;
+        }
+        cfg = { ...cfg, alpha: [...cfg.alpha, makeCustomSlot(cfg, 'alpha', draft)] };
+      }
+      return cfg;
+    };
+
+    const lv1Cfg = autoMatchBetaTeam(makePartyAtLevel(['vanguard', 'shadowblade'], 1), content, 0);
+    const lv3Cfg = autoMatchBetaTeam(
+      makePartyAtLevel(['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'], 3),
+      content,
+      0,
+    );
+    const lv5Cfg = autoMatchBetaTeam(
+      makePartyAtLevel(['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'], 5),
+      content,
+      0,
+    );
+
+    expect(validateBattleConfig(lv1Cfg, content)).toEqual({ ok: true, errors: [] });
+    expect(validateBattleConfig(lv3Cfg, content)).toEqual({ ok: true, errors: [] });
+    expect(validateBattleConfig(lv5Cfg, content)).toEqual({ ok: true, errors: [] });
+
+    const lv1Sum = summarizeTeam(lv1Cfg.beta, content);
+    const lv3Sum = summarizeTeam(lv3Cfg.beta, content);
+    const lv5Sum = summarizeTeam(lv5Cfg.beta, content);
+
+    // Level 1 small squad gets modest enemies; Level 3 scales up; Level 5 full party gets a genuinely tough squad.
+    expect(lv1Sum.count).toBeGreaterThanOrEqual(2);
+    expect(lv1Sum.count).toBeLessThanOrEqual(3);
+    expect(lv1Sum.totalHp).toBeLessThan(65);
+    expect(lv3Sum.totalHp).toBeGreaterThan(lv1Sum.totalHp);
+    expect(lv5Sum.count).toBeGreaterThanOrEqual(4);
+    expect(lv5Sum.totalHp).toBeGreaterThan(lv3Sum.totalHp);
+    expect(lv5Sum.totalHp).toBeGreaterThanOrEqual(150);
+
+    // Squads have tactical variety (not 6 copies of 1 monster) and exclude spiritualWeaponToken.
+    for (const cfg of [lv1Cfg, lv3Cfg, lv5Cfg]) {
+      const templateIds = cfg.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+      expect(templateIds).not.toContain('spiritualWeaponToken');
+      expect(templateIds).not.toContain('arbiterHorven');
+      expect(templateIds).not.toContain('caravanDriver');
+      expect(new Set(templateIds).size).toBeGreaterThanOrEqual(2);
+      expect(cfg.beta.every((s) => s.slotId.startsWith('beta_auto_'))).toBe(true);
+    }
+  });
+
+  it('autoMatchBetaTeam respects arena cap, rotates variants, and assigns controllers by battle mode', () => {
+    const baseMap = content.maps.trialCourtyard;
+    if (!baseMap) throw new Error('missing trialCourtyard map');
+    const tinyMap = {
+      ...baseMap,
+      id: 'cap3Arena',
+      spawns: [
+        ...baseMap.spawns.filter((s) => s.faction === 'party').slice(0, 4),
+        ...baseMap.spawns.filter((s) => s.faction === 'hostile').slice(0, 3),
+      ],
+    };
+    const customContent = { ...content, maps: { ...content.maps, cap3Arena: tinyMap } };
+
+    let lv5 = {
+      ...createInitialBattleConfig(customContent),
+      arenaId: 'cap3Arena',
+      alpha: [] as ReturnType<typeof createInitialBattleConfig>['alpha'],
+    };
+    for (const id of ['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'] as const) {
+      lv5 = {
+        ...lv5,
+        alpha: [...lv5.alpha, makeCustomSlot(lv5, 'alpha', { ...createArchetypeDraft(id, customContent), level: 5 })],
+      };
+    }
+
+    const capped = autoMatchBetaTeam(lv5, customContent, 0);
+    expect(capped.beta.length).toBeLessThanOrEqual(3);
+    expect(validateBattleConfig(capped, customContent).ok).toBe(true);
+
+    // Variants 0..3 rotate through distinct enemy compositions.
+    const fullArena = { ...lv5, arenaId: 'trialCourtyard' };
+    const signatures = [0, 1, 2, 3].map((v) =>
+      autoMatchBetaTeam(fullArena, content, v)
+        .beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''))
+        .sort()
+        .join(','),
+    );
+    expect(new Set(signatures).size).toBeGreaterThanOrEqual(3);
+
+    // Controller assignment follows battle mode (pvp -> p2, pve/coop/spectate -> ai).
+    const pvp = autoMatchBetaTeam(applyBattleMode(fullArena, 'pvp'), content, 1);
+    expect(pvp.beta.every((s) => s.controller === 'p2')).toBe(true);
+    expect(validateBattleConfig(pvp, content).ok).toBe(true);
+
+    const pve = autoMatchBetaTeam(applyBattleMode(fullArena, 'pve'), content, 1);
+    expect(pve.beta.every((s) => s.controller === 'ai')).toBe(true);
+
+    const spectate = autoMatchBetaTeam(applyBattleMode(fullArena, 'spectate'), content, 1);
+    expect(spectate.beta.every((s) => s.controller === 'ai')).toBe(true);
+    expect(validateBattleConfig(spectate, content).ok).toBe(true);
+
+    // Empty alpha leaves config untouched.
+    const emptyAlpha = { ...fullArena, alpha: [] };
+    expect(autoMatchBetaTeam(emptyAlpha, content, 0)).toBe(emptyAlpha);
+  });
+
+  it('autoMatchBetaTeam safely handles NaN/Infinity variantIndex and corrupt alpha level without wiping beta', () => {
+    const base = createInitialBattleConfig(content);
+    for (const badVariant of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, -2.9]) {
+      const matched = autoMatchBetaTeam(base, content, badVariant);
+      expect(matched.beta.length).toBeGreaterThan(0);
+      expect(validateBattleConfig(matched, content).ok).toBe(true);
+    }
+
+    const corruptDraft = {
+      ...createArchetypeDraft('vanguard', content),
+      level: Number.NaN,
+    };
+    const corruptAlpha = {
+      ...base,
+      alpha: [makeCustomSlot(base, 'alpha', corruptDraft)],
+    };
+    const matchedNaNLevel = autoMatchBetaTeam(corruptAlpha, content, 0);
+    expect(matchedNaNLevel.beta.length).toBeGreaterThan(0);
+    expect(matchedNaNLevel.beta.every((s) => s.source.kind === 'template')).toBe(true);
+
+    const infDraft = {
+      ...createArchetypeDraft('sunCleric', content),
+      level: Number.POSITIVE_INFINITY,
+    };
+    const matchedInfLevel = autoMatchBetaTeam(
+      { ...base, alpha: [makeCustomSlot(base, 'alpha', infDraft)] },
+      content,
+      1,
+    );
+    expect(matchedInfLevel.beta.length).toBeGreaterThan(0);
+
+    const tRu = appT('ru');
+    const tEn = appT('en');
+    expect(tRu('ui.lobby.role.boss')).toBe('Босс');
+    expect(tEn('ui.lobby.role.boss')).toBe('Boss');
+    expect(tRu('ui.lobby.role.tank')).toBe('Танк');
+    expect(tEn('ui.lobby.role.tank')).toBe('Tank');
+    expect(tRu('ui.lobby.role.skirmisher')).toBe('Застрельщик');
+    expect(tEn('ui.lobby.role.skirmisher')).toBe('Skirmisher');
+    expect(tRu('ui.lobby.role.caster')).toBe('Маг');
+    expect(tEn('ui.lobby.role.caster')).toBe('Caster');
   });
 });

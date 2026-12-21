@@ -115,7 +115,12 @@ export const SpellInfoSchema: z.ZodType<SpellInfo> = z.strictObject({
     })
     .optional(),
   cantripScaling: z
-    .strictObject({ at: z.tuple([z.literal(5), z.literal(11), z.literal(17)]), damageDice: z.string().min(1) })
+    .strictObject({
+      at: z.tuple([z.literal(5), z.literal(11), z.literal(17)]),
+      damageDice: z.string().min(1).optional(),
+      targets: z.number().int().positive().optional(),
+    })
+    .refine((x) => !!x.damageDice || !!x.targets)
     .optional(),
 });
 

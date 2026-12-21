@@ -211,7 +211,10 @@ export const spells: ActionDef[] = [
     costs: SLOT,
     targeting: { type: 'creature', range: { ft: 90 }, filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' } },
     resolution: { kind: 'auto' },
-    outcomes: { always: [{ e: 'applyStatus', status: 'huntersMark', duration: 'concentration' }] },
+    outcomes: {
+      once: [{ e: 'grantAction', action: 'moveHuntersMark', until: 'concentration' }],
+      always: [{ e: 'applyStatus', status: 'huntersMark', duration: 'concentration' }],
+    },
     spell: { level: 1, school: 'divination', components: ['V'], duration: { hours: 1 }, concentration: true },
   }),
   A.action('entangle', {
@@ -260,7 +263,11 @@ export const spells: ActionDef[] = [
     tags: ['spell', 'harmful'],
     economy: 'bonus',
     costs: SLOT,
-    targeting: { type: 'area', shape: 'sphere', origin: 'point', range: { ft: 150 }, size: { ft: 5 } },
+    targeting: {
+      type: 'creature',
+      range: { ft: 150 },
+      filter: { p: 'hasStatus', who: 'target', status: 'thornsOpening', from: 'self' },
+    },
     resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
     outcomes: { onSaveFail: [{ e: 'damage', type: 'piercing', amount: { dice: '1d10' } }], onSaveSuccess: 'half' },
     spell: {
@@ -348,7 +355,7 @@ export const spells: ActionDef[] = [
     tags: ['spell', 'harmful'],
     economy: 'action',
     costs: SLOT,
-    targeting: { type: 'area', shape: 'sphere', origin: 'point', range: { ft: 60 }, size: { ft: 10 } },
+    targeting: { type: 'area', shape: 'cube', origin: 'point', range: { ft: 60 }, size: { ft: 20 } },
     resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
     outcomes: {
       once: [{ e: 'hazard', op: 'create', hazard: 'web', at: 'point', radius: { ft: 10 } }],
@@ -422,6 +429,15 @@ export const spells: ActionDef[] = [
   }),
   A.action('spiritGuardians', {
     icon: 'spirit-guardians',
+    variants: (['radiant', 'necrotic'] as const).map((type) =>
+      A.variant('spiritGuardians', type, {
+        outcomes: {
+          once: [{ e: 'applyStatus', to: 'self', status: 'spiritGuardians', duration: 'concentration' }],
+          onSaveFail: [{ e: 'damage', type, amount: { dice: '3d8' } }],
+          onSaveSuccess: 'half',
+        },
+      }),
+    ),
     tags: ['spell', 'harmful'],
     economy: 'action',
     costs: SLOT,
@@ -473,17 +489,15 @@ export const spells: ActionDef[] = [
     outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { ft: 30 } }] },
     spell: { level: 2, school: 'conjuration', components: ['V'], duration: 'instant' },
   }),
-  // Призрачное оружие: атака при сотворении и бонусная атака `spiritualWeaponAttack` на время концентрации.
   A.action('spiritualWeapon', {
     icon: 'spiritual-weapon',
-    tags: ['spell', 'attack', 'harmful'],
+    tags: ['spell'],
     economy: 'bonus',
     costs: SLOT,
-    targeting: { type: 'creature', range: { ft: 60 } },
-    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    targeting: { type: 'point', range: { ft: 60 } },
+    resolution: { kind: 'auto' },
     outcomes: {
-      once: [{ e: 'grantAction', to: 'self', action: 'spiritualWeaponAttack', until: 'concentration' }],
-      onHit: [{ e: 'damage', amount: { sum: [{ dice: '1d8' }, SPELL_MOD] }, type: 'force' }],
+      always: [{ e: 'summon', creature: 'spiritualWeaponToken', duration: { minutes: 1 }, controlledBy: 'caster' }],
     },
     spell: {
       level: 2,
@@ -494,14 +508,20 @@ export const spells: ActionDef[] = [
       upcast: { perSlotAbove: { damageDice: '1d8' } },
     },
   }),
-  A.action('spiritualWeaponAttack', {
-    icon: 'spiritual-weapon',
-    tags: ['attack', 'harmful'],
-    economy: 'bonus',
-    targeting: { type: 'creature', range: { ft: 60 } },
-    resolution: { kind: 'attack', attack: 'meleeSpell' },
-    outcomes: { onHit: [{ e: 'damage', amount: { sum: [{ dice: '1d8' }, SPELL_MOD] }, type: 'force' }] },
-  }),
+  ...(['hex', 'huntersMark'] as const).map((status) =>
+    A.action(status === 'hex' ? 'moveHex' : 'moveHuntersMark', {
+      icon: status === 'hex' ? 'hex' : 'hunters-mark',
+      tags: ['harmful'],
+      economy: 'bonus',
+      targeting: {
+        type: 'creature',
+        range: { ft: 90 },
+        filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' },
+      },
+      resolution: { kind: 'auto' },
+      outcomes: { always: [{ e: 'applyStatus', status, duration: 'concentration' }] },
+    }),
+  ),
   A.action('holdPerson', {
     icon: 'hold-person',
     tags: ['spell', 'harmful'],
@@ -568,11 +588,29 @@ export const spells: ActionDef[] = [
   }),
   A.action('shillelagh', {
     icon: 'shillelagh',
+    requires: { p: 'wielding', who: 'self', weapon: { kinds: ['quarterstaff', 'club'] } },
+    variants: ['bludgeoning', 'force'].map((type) =>
+      A.variant('shillelagh', type, {
+        outcomes: {
+          always: [{ e: 'applyStatus', to: 'self', status: 'shillelagh', params: { type }, duration: { minutes: 1 } }],
+        },
+      }),
+    ),
     tags: ['spell', 'cantrip'],
     economy: 'bonus',
     targeting: { type: 'self' },
     resolution: { kind: 'auto' },
-    outcomes: { always: [{ e: 'applyStatus', to: 'self', status: 'shillelagh', duration: { minutes: 1 } }] },
+    outcomes: {
+      always: [
+        {
+          e: 'applyStatus',
+          to: 'self',
+          status: 'shillelagh',
+          params: { type: 'bludgeoning' },
+          duration: { minutes: 1 },
+        },
+      ],
+    },
     spell: {
       level: 0,
       school: 'transmutation',
@@ -592,7 +630,7 @@ export const spells: ActionDef[] = [
       school: 'evocation',
       components: ['V', 'S'],
       duration: 'instant',
-      cantripScaling: CANTRIP('1d10'),
+      cantripScaling: { at: [5, 11, 17], targets: 1 },
     },
   }),
   // ─── Дополнительные боевые и защитные заговоры D&D 2024 ───
@@ -891,7 +929,7 @@ export const spells: ActionDef[] = [
       duration: 'instant',
       upcast: { perSlotAbove: { damageDice: '1d8' } },
     },
-    variants: (['fire', 'cold', 'lightning', 'acid', 'thunder'] as const).map((type) =>
+    variants: (['fire', 'cold', 'lightning', 'acid', 'thunder', 'poison'] as const).map((type) =>
       A.variant('chromaticOrb', type, {
         outcomes: { onHit: [{ e: 'damage', amount: { dice: '3d8' }, type }] },
       }),
@@ -904,7 +942,14 @@ export const spells: ActionDef[] = [
     costs: SLOT,
     targeting: { type: 'creature', range: { ft: 90 }, filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' } },
     resolution: { kind: 'auto' },
-    outcomes: { always: [{ e: 'applyStatus', to: 'target', status: 'hex', duration: 'concentration' }] },
+    outcomes: {
+      once: [
+        { e: 'grantAction', action: 'moveHex', until: 'concentration' },
+        { e: 'applyStatus', to: 'self', status: 'hexCaster', duration: 'concentration' },
+      ],
+      always: [{ e: 'applyStatus', to: 'target', status: 'hex', duration: 'concentration' }],
+    },
+    variants: ['str', 'dex', 'con', 'int', 'wis', 'cha'].map((ability) => A.variant('hex', ability, {})),
     spell: {
       level: 1,
       school: 'enchantment',
@@ -938,10 +983,20 @@ export const spells: ActionDef[] = [
     tags: ['spell', 'harmful'],
     economy: 'action',
     costs: SLOT,
-    targeting: { type: 'area', shape: 'cylinder', origin: 'point', range: { ft: 120 }, size: { ft: 5 } },
+    targeting: {
+      type: 'area',
+      shape: 'cylinder',
+      origin: 'point',
+      range: { ft: 120 },
+      size: { ft: 5 },
+      width: { ft: 40 },
+    },
     resolution: { kind: 'save', ability: 'con', dc: { spellSave: 'self' } },
     outcomes: {
-      once: [{ e: 'hazard', op: 'create', hazard: 'moonbeam', at: 'point', radius: { ft: 5 } }],
+      once: [
+        { e: 'hazard', op: 'create', hazard: 'moonbeam', at: 'point', radius: { ft: 5 } },
+        { e: 'grantAction', action: 'moveMoonbeam', until: 'concentration' },
+      ],
       onSaveFail: [{ e: 'damage', type: 'radiant', amount: { dice: '2d10' } }],
       onSaveSuccess: 'half',
     },
@@ -999,14 +1054,9 @@ export const spells: ActionDef[] = [
     economy: 'action',
     costs: SLOT,
     targeting: { type: 'area', shape: 'sphere', origin: 'point', range: { ft: 150 }, size: { ft: 20 } },
-    resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
+    resolution: { kind: 'auto' },
     outcomes: {
       once: [{ e: 'hazard', op: 'create', hazard: 'voidHunger', at: 'point', radius: { ft: 20 } }],
-      onSaveFail: [
-        { e: 'damage', type: 'cold', amount: { dice: '2d6' } },
-        { e: 'damage', type: 'acid', amount: { dice: '2d6' } },
-      ],
-      onSaveSuccess: [{ e: 'damage', type: 'cold', amount: { dice: '2d6' } }],
     },
     spell: {
       level: 3,

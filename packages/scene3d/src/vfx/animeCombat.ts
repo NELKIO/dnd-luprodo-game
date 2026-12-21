@@ -1,7 +1,17 @@
 import * as THREE from 'three';
 import { SpellGeometry, TAU } from './spellGeometry';
+import { corona, grasp, radialBurst, shower, trace } from './spellShapes';
 
 const COLORS: Record<string, string> = {
+  abjuration: '#7bacff',
+  conjuration: '#9ad1ff',
+  divination: '#ffdf88',
+  enchantment: '#ff82cc',
+  evocation: '#ff9667',
+  illusion: '#ce8eff',
+  necromancy: '#aa67ff',
+  transmutation: '#70efd7',
+  primal: '#63ff93',
   fire: '#ff8c38',
   cold: '#7de3ff',
   lightning: '#42eaff',
@@ -168,14 +178,27 @@ export class AnimeCombat {
     this.sharedWaveGeo = null;
   }
 
-  slash(at: THREE.Vector3, type: string) {
+  slash(at: THREE.Vector3, type: string, speed = 1) {
     const glyph = new Glyph();
     glyph.strip(32, COLORS[type] ?? '#ff365b', '#ffffff', (u) => [1 - 0.21 * Math.sin(Math.PI * u), 1], -1.35, 2.7);
+    if (type === 'radiant') {
+      glyph.strip(44, '#ffa622', '#fffcd9', (u) => [1.13 - 0.09 * Math.sin(Math.PI * u), 1.13], -1.79, 3.54);
+      glyph.strip(34, '#72ddff', '#ffffff', (u) => [1.21 - 0.045 * Math.sin(Math.PI * u), 1.21], -1.6, 2.94);
+      for (let i = 0; i < 8; i++)
+        glyph.strip(
+          4,
+          '#ffe175',
+          '#ffffff',
+          (u) => [1.32, 1.32 + 0.125 * Math.sin(Math.PI * u)],
+          i * 0.36 - 1.35,
+          0.12,
+        );
+    }
     const geometry = glyph.geometry().translate(-0.74, 0, 0);
     this.add(
       at,
       geometry,
-      0.22,
+      (type === 'radiant' ? 0.36 : 0.22) / speed,
       (m, t, e) => {
         m.rotateZ(-1.25 + 0.95 * e);
         m.position.copy(at);
@@ -186,20 +209,22 @@ export class AnimeCombat {
     );
   }
 
-  crit(at: THREE.Vector3) {
+  crit(at: THREE.Vector3, speed = 1) {
     const glyph = new Glyph();
     glyph.strip(8, '#ffffff', '#ffbc30', (u) => [0, Math.round(u * 8) % 2 ? 0.17 : 1.25]);
+    for (let i = 0; i < 12; i++)
+      glyph.strip(2, '#ffb428', '#fff8d8', (u) => [0.52, u === 0.5 ? 1.18 : 0.52], (i * TAU) / 12, 0.1);
     this.add(
       at,
       glyph.geometry(),
-      0.38,
+      0.38 / speed,
       (m, t, e) => {
         m.rotateZ(0.18 + t * 0.25);
         m.scale.setScalar((0.55 + 0.8 * e) * (1 - t * t));
       },
       true,
     );
-    this.wave(at, '#ffe478', 1.55, 0.38, true);
+    this.wave(at, '#ffe478', 1.55, 0.38 / speed, true);
   }
 
   wave(at: THREE.Vector3, color = '#ff6824', radius = 2.6, duration = 0.35, billboard = false) {
@@ -251,7 +276,7 @@ export class AnimeCombat {
     ).wireframe = true;
   }
 
-  cast(feet: THREE.Vector3, element = 'radiant') {
+  cast(feet: THREE.Vector3, element = 'radiant', speed = 1) {
     const color = COLORS[element] ?? '#ffe478';
     const glyph = new Glyph();
     glyph.strip(64, color, '#ffffff', () => [0.96, 1]);
@@ -259,8 +284,20 @@ export class AnimeCombat {
     for (let i = 0; i < 24; i++) {
       glyph.strip(2, color, color, (u) => [0.81, u === 0.5 ? 0.94 : 0.85], (i * TAU) / 24, 0.14);
     }
-    for (const angle of [0, Math.PI]) glyph.strip(3, color, color, () => [0.65, 0.73], angle);
-    this.add(feet, glyph.geometry(), 0.42, (m, t, e) => {
+    if (element === 'primal') {
+      for (let i = 0; i < 6; i++)
+        glyph.strip(
+          10,
+          color,
+          '#fff6b8',
+          (u) => [0.31 + u * 0.38, 0.31 + u * 0.38 + 0.17 * Math.sin(Math.PI * u)],
+          (i * TAU) / 6,
+          0.8,
+        );
+    } else if (element === 'radiant' || element === 'healing') {
+      glyph.strip(24, '#fffced', color, (u) => [0.36, Math.round(u * 24) % 2 ? 0.44 : 0.73]);
+    } else for (const angle of [0, Math.PI]) glyph.strip(3, color, color, () => [0.65, 0.73], angle);
+    this.add(feet, glyph.geometry(), 0.42 / speed, (m, t, e) => {
       m.position.y = feet.y + 0.045;
       m.rotation.z = t * 0.9;
       m.scale.setScalar(0.45 + e * 0.65);
@@ -356,7 +393,7 @@ export class AnimeCombat {
     this.shards(at, radius, '#98eaff');
   }
 
-  private shards(at: THREE.Vector3, radius: number, color: string) {
+  private shards(at: THREE.Vector3, radius: number, color: string, speed = 1) {
     const shards = new SpellGeometry();
     for (let i = 0; i < 16; i++) {
       const a = (i * TAU) / 16;
@@ -367,7 +404,7 @@ export class AnimeCombat {
         i % 3 ? color : '#fffbe6',
       );
     }
-    this.add(at, shards.build(), 0.64, (m, t, e) => {
+    this.add(at, shards.build(), 0.64 / speed, (m, t, e) => {
       m.rotation.set(0, 0.3 * t, 0);
       m.scale.setScalar(0.08 + e);
       m.position.y = at.y + 0.12 + t;
@@ -446,14 +483,18 @@ export class AnimeCombat {
   }
 
   /** Мистический залп (Eldritch Blast): резкая фиолетово-пурпурная волна попадания. */
-  eldritchImpact(at: THREE.Vector3) {
-    this.wave(at, '#c84cff', 1.35, 0.34, true);
+  eldritchImpact(at: THREE.Vector3, speed = 1) {
+    this.wave(at, '#c84cff', 1.35, 0.34 / speed, true);
+    this.add(at, corona(1.05), 0.32 / speed, (m, t, e) => {
+      m.rotation.set(0, t * 2, 0);
+      m.scale.setScalar(0.18 + e);
+    });
     const glyph = new Glyph();
     glyph.strip(10, '#ffffff', '#b842ff', (u) => [0, Math.round(u * 10) % 2 ? 0.16 : 0.95]);
     this.add(
       at,
       glyph.geometry(),
-      0.32,
+      0.32 / speed,
       (m, t, e) => {
         m.rotateZ(0.4 + t * 0.8);
         m.scale.setScalar((0.45 + 0.7 * e) * (1 - t * t));
@@ -463,13 +504,22 @@ export class AnimeCombat {
   }
 
   /** Лунный луч (Moonbeam): высокий серебристо-голубой столб света с лунной руной на земле. */
-  moonbeam(at: THREE.Vector3, radius = 1.6) {
-    this.wave(at, '#a8e4ff', radius * 1.1, 0.68);
+  moonbeam(at: THREE.Vector3, radius = 1.6, speed = 1, from?: THREE.Vector3) {
+    const glide = (m: Flash, t: number) => {
+      m.position.lerpVectors(from ?? at, at, THREE.MathUtils.smoothstep(t, 0, 0.4));
+    };
+    this.add(at, shower(radius, 'moon'), 0.85 / speed, (m, t) => {
+      glide(m, t);
+      m.rotation.set(0, t * 1.65, 0);
+      m.position.y += t * 1.65;
+      m.material.opacity = (0.73 + 0.26 * Math.sin(t * 21)) * (1 - t * t);
+    });
     const glyph = new Glyph();
     glyph.strip(56, '#bfeaff', '#ffffff', () => [0.88, 1]);
     glyph.strip(48, '#7cc6ff', '#e8f7ff', () => [0.62, 0.68]);
-    this.add(at, glyph.geometry(), 0.85, (m, t, e) => {
-      m.position.y = at.y + 0.05;
+    this.add(at, glyph.geometry(), 0.85 / speed, (m, t, e) => {
+      glide(m, t);
+      m.position.y += 0.05;
       m.rotation.z = t * 0.7;
       m.scale.setScalar(radius * (0.4 + 0.62 * e));
       m.material.opacity = 0.88 * (1 - t * t);
@@ -483,10 +533,11 @@ export class AnimeCombat {
         1,
         true,
       ).translate(0, 0.5, 0);
-      this.add(at, col, core ? 0.55 : 0.82, (m, t, e) => {
+      this.add(at, col, 0.85 / speed, (m, t, e) => {
+        glide(m, t);
         const w = 0.7 + 0.32 * e - 0.35 * t * t;
         m.rotation.set(0, t * (core ? 1.2 : -0.7), 0);
-        m.position.y = at.y + 0.04;
+        m.position.y += 0.04;
         m.scale.set(w, 9.5 - 1.5 * t, w);
         m.material.color.set(core ? '#ffffff' : '#8ed6ff');
         m.material.opacity = (core ? 0.85 : 0.36) * (1 - t * t);
@@ -599,11 +650,11 @@ export class AnimeCombat {
   }
 
   /** Ярость варвара (Rage): взрыв ало-огненной волны и столб боевого жара. */
-  rageBurst(feet: THREE.Vector3) {
-    this.wave(feet, '#ff3a1a', 2.2, 0.52);
-    this.shards(feet, 1.4, '#ff6824');
+  rageBurst(feet: THREE.Vector3, speed = 1) {
+    this.wave(feet, '#ff163d', 2.2, 0.52 / speed);
+    this.shards(feet, 1.4, '#ff4824', speed);
     const col = new THREE.CylinderGeometry(0.75, 0.48, 1, 10, 1, true).translate(0, 0.5, 0);
-    this.add(feet, col, 0.46, (m, t, e) => {
+    this.add(feet, col, 0.46 / speed, (m, t, e) => {
       m.rotation.set(0, t * 2.5, 0);
       m.position.y = feet.y + 0.04;
       const w = 0.85 + 0.65 * e;
@@ -646,6 +697,143 @@ export class AnimeCombat {
       m.material.opacity = 0.88 * (1 - t * t);
     });
     this.shards(at.clone().setY(at.y - 0.35), 1.1, '#5ae07c');
+  }
+
+  thunder(at: THREE.Vector3, radius: number, speed = 1) {
+    this.wave(at, '#38dfff', radius, 0.41 / speed);
+    this.wave(at, '#ddffff', radius * 0.82, 0.52 / speed);
+    this.add(at, corona(radius), 0.44 / speed, (m, t, e) => {
+      m.rotation.set(0, -t * 1.2, 0);
+      m.scale.set(0.14 + e, 1, 0.14 + e);
+      m.material.opacity = (0.7 + 0.3 * Math.sin(t * 32)) * (1 - t * t);
+    });
+  }
+
+  dawn(at: THREE.Vector3, radius: number, speed = 1) {
+    this.wave(at, '#ffb432', radius, 0.56 / speed);
+    const dome = new THREE.SphereGeometry(1, 24, 9, 0, TAU, 0, Math.PI / 2);
+    this.add(at, dome, 0.62 / speed, (m, t, e) => {
+      m.rotation.set(0, 0, 0);
+      m.scale.setScalar(radius * (0.14 + 0.86 * e));
+      m.material.color.set('#ffb829');
+      m.material.opacity = 0.34 * (1 - t);
+    });
+    this.add(at, shower(radius, 'motes'), 0.82 / speed, (m, t, e) => {
+      m.rotation.set(0, 0.45 * t, 0);
+      m.scale.set(e, 1, e);
+      m.position.y = at.y + t * 1.36;
+    });
+  }
+
+  burst(
+    kind: 'hailOfThorns' | 'entangle' | 'thornWhip' | 'web' | 'grease' | 'acidSplash' | 'chillTouch',
+    at: THREE.Vector3,
+    radius: number,
+    speed = 1,
+  ) {
+    if (kind === 'chillTouch') {
+      this.add(at, grasp(), 0.55 / speed, (m, _t, e) => {
+        const pinch = 1.6 - e;
+        m.rotation.set(0, e * 1.4, 0);
+        m.position.y = at.y - 0.55 + e * 0.7;
+        m.scale.set(pinch, 0.55 + 0.72 * e, pinch);
+      });
+      return;
+    }
+    if (kind === 'web' || kind === 'entangle' || kind === 'hailOfThorns') {
+      this.add(at, radialBurst(kind, radius), 0.54 / speed, (m, t, e) => {
+        m.rotation.set(0, 0.3 * e, 0);
+        m.scale.set(e, kind === 'web' ? 1 - t : e, e);
+      });
+      if (kind === 'web') return;
+    }
+    const liquid = kind === 'acidSplash' || kind === 'grease';
+    const mat = this.add(
+      at,
+      shower(radius, kind === 'grease' ? 'grease' : liquid ? 'acid' : 'leaves'),
+      0.68 / speed,
+      (m, t, e) => {
+        m.rotation.set(0, liquid ? 0 : t * 1.32, 0);
+        m.position.y = at.y + (liquid ? 0 : t * 0.72);
+        m.scale.set(e, liquid ? 4 * t * (1 - t) : e, e);
+      },
+    );
+    mat.blending = THREE.NormalBlending;
+    if (liquid) {
+      const ring = this.add(
+        at,
+        this.waveGeometry(),
+        0.46 / speed,
+        (m, t, e) => {
+          m.scale.setScalar(radius * e);
+          m.position.y = at.y + 0.085;
+          m.material.color.set(kind === 'grease' ? '#362440' : '#96ff30');
+          m.material.opacity = 1 - t;
+        },
+        false,
+        true,
+      );
+      ring.blending = THREE.NormalBlending;
+    }
+  }
+
+  link(
+    kind: 'thornWhip' | 'eldritchBlast' | 'chromaticOrb',
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    duration: number,
+    phase = 0,
+    element = 'force',
+  ) {
+    const delta = to.clone().sub(from);
+    if (delta.lengthSq() < 0.001) return;
+    const color = kind === 'eldritchBlast' ? '#51ffff' : (COLORS[element] ?? '#fff4dc');
+    const geo = trace(delta, kind, color, phase);
+    const count = geo.index?.count ?? 0;
+    this.add(from, geo, duration * 1.34, (m, t) => {
+      m.rotation.set(0, 0, 0);
+      // Trace the route to contact, then let the arc sputter out.
+      const progress = Math.min(1, t * 1.34);
+      geo.setDrawRange(0, Math.floor((count * progress) / 3) * 3);
+      m.material.opacity = (1 - t ** 5) * (0.82 + 0.17 * Math.sin(phase + t * 25));
+    });
+  }
+
+  empower(kind: 'secondWind' | 'innateSorcery' | 'sacredWeapon' | 'actionSurge', at: THREE.Vector3, speed = 1) {
+    const wind = kind === 'secondWind',
+      prism = kind === 'innateSorcery',
+      blade = kind === 'sacredWeapon';
+    const color = wind ? '#3effad' : prism ? '#d85aff' : '#ffc02e';
+    if (blade) {
+      this.add(at, new THREE.OctahedronGeometry().scale(0.16, 1.04, 0.16), 0.48 / speed, (m, t, e) => {
+        m.rotation.set(0, 0, -0.23);
+        m.position.y = at.y + e * 0.66;
+        m.scale.set(1 - t * t, e, 1 - t * t);
+        m.material.color.set('#ffdc59');
+      });
+      this.wave(at, color, 0.74, 0.44 / speed, true);
+      return;
+    }
+    const mark = new Glyph();
+    if (wind) {
+      for (let i = 0; i < 3; i++)
+        mark.strip(18, color, '#efffff', (u) => [0.7, 0.7 + 0.19 * Math.sin(Math.PI * u)], (i * TAU) / 3, 1.82);
+    } else {
+      mark.strip(48, color, '#fffada', () => [0.94, 1]);
+      for (let i = 0; i < 12; i++)
+        mark.strip(2, color, '#ffffff', () => [i % 3 ? 0.79 : 0.53, 0.89], (i * TAU) / 12, 0.08);
+    }
+    this.add(at, mark.geometry(), 0.64 / speed, (m, t, e) => {
+      m.position.y = at.y + 0.09 + (wind ? 1.97 * t : 0);
+      m.scale.setScalar((wind ? 1.12 : 1.75) * (e + 0.12));
+      m.rotation.z = e * (wind ? 5 : -2.6);
+    });
+    if (prism || wind)
+      this.add(at, shower(1, prism ? 'prism' : 'leaves'), 0.66 / speed, (m, t, e) => {
+        m.rotation.set(0, t * 3, 0);
+        m.position.y = at.y + t;
+        m.scale.setScalar(e);
+      });
   }
 
   /** Чёткое тонкое кольцо промаха / отражения заклинания. */

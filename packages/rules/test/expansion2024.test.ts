@@ -170,7 +170,7 @@ describe('reactions and concentration', () => {
   });
 
   // Known rules gaps: keep the actual 2024 contracts executable until the engine implements them.
-  it.fails('guardians halve enemy speed only inside the emanation', () => {
+  it('guardians halve enemy speed only inside the emanation', () => {
     const { state, foe } = setup('cleric', 3);
     act(state, content, guardians);
     expect(queries.speed(state, 'foe', content)).toBe(4.5);

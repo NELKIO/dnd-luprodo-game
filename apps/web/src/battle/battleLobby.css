@@ -35,6 +35,7 @@
   flex-shrink: 0;
 }
 .bl-head,
+.bl-head__nav,
 .bl-launch,
 .bl-top__head,
 .bl-team__head,
@@ -85,12 +86,19 @@
 }
 .bl-head,
 .bl-launch {
-  padding: 10px 4vw;
+  padding: 12px 4vw;
   background: #100b08eb;
   border-bottom: 1px solid var(--line);
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 12px;
+  overflow: visible;
+}
+.bl-head__title {
+  text-align: center;
+}
+.bl-head__controls {
+  padding-block: 2px;
 }
 .bl-editor-inline {
   display: flex;
@@ -124,6 +132,10 @@
 .bl .bl-seg {
   gap: 0;
   flex-wrap: wrap;
+  align-items: stretch;
+}
+.bl .bl-seg button {
+  flex-shrink: 0;
 }
 .bl .bl-seg--mini button,
 .bl .bl-btn--sm,
@@ -131,11 +143,22 @@
   font-size: 13px;
   padding: 7px 10px;
 }
+.bl .bl-btn--automatch {
+  color: var(--gold);
+  border-color: #9b703d;
+  background: linear-gradient(125deg, #3c2615, #22150e);
+  box-shadow: inset 0 1px 0 #ecc57845;
+  gap: 6px;
+}
+.bl .bl-btn--automatch:hover:enabled {
+  background: linear-gradient(125deg, #56361c, #2f1c12);
+}
 .bl-scroll {
   margin: 0 auto;
   width: min(92%, 1450px);
   padding: clamp(10px, 1.6vh, 22px) 0 clamp(12px, 2vh, 24px);
 }
+.bl-head__nav,
 .bl-head__controls,
 .bl-top__tools,
 .bl-team__head,

@@ -5,7 +5,7 @@
  */
 import type { CompiledMap, EntityId, GameEvent, GameState, Vec2, Vec3 } from '@luprodo/rules';
 import { findPath, footprintRadius } from '@luprodo/rules';
-import type { LivePose, LivePositions, MoveKind } from '../types';
+import type { LivePose, LivePositions, MoveKind, NpcSpeedMultiplier } from '../types';
 
 export const WALK_SPEED = 4.5;
 
@@ -22,6 +22,8 @@ interface Track {
   total: number;
   /** Время старта, мс; `undefined` — ждёт подачи (стоит в начале пути). */
   start?: number;
+  /** Эффективная скорость этого трека, м/с (для ИИ масштабируется `npcSpeed`). */
+  speed?: number;
 }
 
 export interface LiveImpl extends LivePositions {
@@ -63,8 +65,11 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
   const queued = new Map<EntityId, Track[]>();
   const arriveFns = new Set<(id: EntityId) => void>();
   const waiters = new Map<EntityId, (() => void)[]>();
+  let npcSpeed: NpcSpeedMultiplier = 1;
 
-  const duration = (t: Track) => (t.total / WALK_SPEED) * 1000;
+  const speedFor = (id: EntityId) => WALK_SPEED * (deps.getState().entities[id]?.controller === 'ai' ? npcSpeed : 1);
+  const trackSpeed = (t: Track) => t.speed ?? WALK_SPEED;
+  const duration = (t: Track) => (t.total / trackSpeed(t)) * 1000;
   const finished = (t: Track, now: number) => t.start !== undefined && now - t.start >= duration(t);
 
   function buildTrack(seq: number, kind: MoveKind, path: Vec3[]): Track | null {
@@ -94,7 +99,7 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
     if (!c) return undefined;
     const t = active.get(id);
     if (t && !finished(t, now)) {
-      const d = Math.max(0, ((now - (t.start as number)) / 1000) * WALK_SPEED);
+      const d = Math.max(0, ((now - (t.start as number)) / 1000) * trackSpeed(t));
       let i = 1;
       while (i < t.path.length - 1 && (t.cum[i] as number) < d) i++;
       const a = t.path[i - 1] as Vec3;
@@ -134,6 +139,23 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
 
   const live: LiveImpl = {
     speed: WALK_SPEED,
+    get npcSpeed() {
+      return npcSpeed;
+    },
+    setNpcSpeed(mult) {
+      if (!Number.isFinite(mult) || mult <= 0 || mult === npcSpeed) return;
+      const now = deps.clock();
+      npcSpeed = mult;
+      const entities = deps.getState().entities;
+      for (const [id, t] of active) {
+        if (entities[id]?.controller !== 'ai' || t.start === undefined) continue;
+        const oldSpeed = trackSpeed(t);
+        const newSpeed = WALK_SPEED * mult;
+        const elapsed = Math.max(0, now - t.start);
+        t.start = now - elapsed * (oldSpeed / newSpeed);
+        t.speed = newSpeed;
+      }
+    },
     get: (id, now = deps.clock()) => pose(id, now),
     all(now = deps.clock()) {
       const out: Record<EntityId, LivePose> = {};
@@ -226,12 +248,14 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
             const bridged = buildTrack(track.seq, track.kind, bridgePath(e.actor, cur, track.path));
             if (bridged) {
               bridged.start = now;
+              bridged.speed = speedFor(e.actor);
               active.set(e.actor, bridged);
               continue;
             }
           }
         }
         track.start = now;
+        track.speed = speedFor(e.actor);
         active.set(e.actor, track);
       }
     },

@@ -16,8 +16,18 @@ export {
   jumpArcHeight,
   jumpTimings,
   sampleJumpPose,
+  wildShapeFormOf,
 } from './characters';
-export { ANIM_STATES, Animator, type AnimatorOptions, type AnimState, type ClipMap } from './characters/animator';
+export {
+  ANIM_STATES,
+  Animator,
+  type AnimatorOptions,
+  type AnimState,
+  type BaseState,
+  type CharacterAnimator,
+  type ClipMap,
+  type PlayHandle,
+} from './characters/animator';
 export {
   applyCharacterAppearance,
   buildHairMesh,
@@ -32,8 +42,14 @@ export {
   type CharacterView,
   characterDefFor,
   clipMapFor,
+  createCharacter,
+  createWildShapeCharacter,
   HEROIC_PROPORTIONS,
   modelScaleFor,
+  SPIRITUAL_WEAPON_DEF,
+  SpiritualWeaponAnimator,
+  WILD_SHAPE_DEFS,
+  type WildShapeForm,
 } from './characters/loadCharacter';
 export {
   attachEquipmentVisuals,
@@ -96,3 +112,4 @@ export {
   type Scene3DOptions,
   type Scene3DStats,
 } from './scene3d';
+export { defaultProjectileSpeed } from './vfx/projectile';

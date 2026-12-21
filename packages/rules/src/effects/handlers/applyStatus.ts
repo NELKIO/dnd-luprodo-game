@@ -15,6 +15,7 @@ export function applyStatusEffect(
   out: GameEvent[],
 ): void {
   const target = subjectOf(ctx, effect.to, 'target');
+  if (!draft.entities[target]) return;
   const source = ctx.roles.self ?? ctx.roles.source;
   const sourceId = source && draft.entities[source] ? source : target;
   applyStatus(
@@ -23,6 +24,10 @@ export function applyStatusEffect(
     effect.status,
     {
       sourceId,
+      ...(effect.params ? { params: { ...effect.params } } : {}),
+      ...(effect.status === 'hex'
+        ? { params: { ability: draft.entities[sourceId]?.concentration?.variant ?? 'str' } }
+        : {}),
       ...(effect.status === 'smiteOpening' ? { params: { crit: ctx.crit === true } } : {}),
       ...(effect.status === 'searing' || effect.status === 'armorOfAgathys'
         ? { params: { slotLevel: ctx.slotLevel ?? 1 } }

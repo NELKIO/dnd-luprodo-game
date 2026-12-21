@@ -83,7 +83,7 @@ export function createInputController(deps: InputDeps): InputImpl {
   const currentActor = (): EntityId | undefined => {
     const s = S();
     const turn = s.combat?.turn.actorId;
-    if (s.mode === 'combat') return turn && controllable(s.entities[turn], deps.localPlayerId) ? turn : undefined;
+    if (s.mode === 'combat') return turn && controllable(s.entities[turn], deps.localPlayerId, s) ? turn : undefined;
     return selection[0] ?? s.party.leader;
   };
 
@@ -91,7 +91,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     if (s.mode !== 'combat' || !s.combat || s.pendingReaction) return false;
     const curId = s.combat.turn.actorId;
     if (id === curId) return false;
-    if (!controllable(s.entities[curId], deps.localPlayerId) || !controllable(s.entities[id], deps.localPlayerId))
+    if (!controllable(s.entities[curId], deps.localPlayerId, s) || !controllable(s.entities[id], deps.localPlayerId, s))
       return false;
     if (s.combat.groupDone?.includes(id)) return false;
     return sharedTurnGroup(s).includes(id);

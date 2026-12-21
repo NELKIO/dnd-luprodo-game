@@ -38,9 +38,16 @@ describe('Battle simulator', () => {
     const enemies = listAvailableEnemies(bundle);
     expect(enemies.map((t) => t.id)).toEqual(
       Object.values(bundle.creatures)
-        .filter((t) => t.kind !== 'character' && (t.kind === 'monster' || t.actions?.length))
+        .filter(
+          (t) =>
+            t.kind !== 'character' &&
+            t.id !== 'spiritualWeaponToken' &&
+            !t.tags?.includes('summon') &&
+            (t.kind === 'monster' || t.actions?.length),
+        )
         .map((t) => t.id),
     );
+    expect(enemies.map((t) => t.id)).not.toContain('spiritualWeaponToken');
     for (const enemy of enemies) {
       expect(enemy.ac).toBeGreaterThan(0);
       expect(enemy.hp).toBeGreaterThan(0);

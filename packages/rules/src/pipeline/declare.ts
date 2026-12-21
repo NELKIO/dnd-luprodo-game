@@ -3,12 +3,13 @@
  * (вариант, апкаст, рост заговора), выбор оружия, проверка доступности, экономии, стоимости и целей —
  * с объяснением всех причин отказа (`CondResult`, коды → `rules.reason.<code>`).
  */
+import { summonLanding } from '../combat/summons';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
-import { characterLevel, defaultSpellSlotLevel, equippedItem } from '../queries/creature';
+import { characterLevel, defaultSpellSlotLevel, equippedItem, featuresOf } from '../queries/creature';
 import { standUpCost } from '../queries/speed';
 import { parseDice } from '../rng/dice';
 import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
@@ -116,6 +117,22 @@ export function effectiveAction(
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
   const spell = def.spell;
+  if (def.id === 'callLightningBolt' && actor.concentration?.actionId === 'callLightning') {
+    const extra = (actor.concentration.slotLevel ?? 3) - 3;
+    if (extra > 0) def = scaleOutcomes(def, `${extra}d10`);
+  }
+  if (def.id === 'fogCloud' && def.targeting.type === 'area' && opts.slotLevel) {
+    const radius = { ft: 20 * opts.slotLevel };
+    def = {
+      ...def,
+      targeting: { ...def.targeting, size: radius },
+      outcomes: { once: def.outcomes.once?.map((e) => (e.e === 'hazard' ? { ...e, radius } : e)) },
+    };
+  }
+  const free =
+    def.id === 'huntersMark' ? 'huntersMarkFree' : def.id === 'divineSmite' ? 'paladinsSmiteFree' : undefined;
+  if (free && (actor.resources[free]?.current ?? 0) > 0 && (opts.slotLevel ?? 1) === 1)
+    def = { ...def, costs: [{ res: free, amount: 1 }] };
   if (spell && spell.level > 0 && opts.slotLevel !== undefined && opts.slotLevel > spell.level) {
     const extra = opts.slotLevel - spell.level;
     const per = spell.upcast?.perSlotAbove;
@@ -128,7 +145,10 @@ export function effectiveAction(
   if (spell && spell.level === 0 && spell.cantripScaling) {
     const lvl = characterLevel(actor);
     const tiers = spell.cantripScaling.at.filter((at) => lvl >= at).length;
-    if (tiers > 0) def = scaleOutcomes(def, scaleDice(spell.cantripScaling.damageDice, tiers));
+    const { damageDice, targets } = spell.cantripScaling;
+    if (tiers > 0 && damageDice) def = scaleOutcomes(def, scaleDice(damageDice, tiers));
+    if (targets && def.targeting.type === 'creature')
+      def = { ...def, targeting: { ...def.targeting, count: 1 + tiers * targets, distinct: false } };
   }
   return def;
 }
@@ -194,7 +214,7 @@ export function weaponFor(
   content: ContentBundle,
   itemId?: string,
 ): WeaponUse {
-  if (def.resolution.kind !== 'attack') return { hand: 'main' };
+  if (def.resolution.kind !== 'attack' || ['beastBite', 'direBite'].includes(def.id)) return { hand: 'main' };
   const kind = def.resolution.attack;
   if (kind === 'unarmed' || kind === 'meleeSpell' || kind === 'rangedSpell') return { hand: 'main' };
   const off = effectsUseWeaponDamage(def.outcomes.onHit, 'off');
@@ -232,6 +252,12 @@ export function weaponFor(
 
 /** Часть действия «Атака»: атака оружием или безоружным ударом за действие (не заклинание). */
 export function isAttackActionPart(def: ActionDef): boolean {
+  if (
+    def.economy === 'action' &&
+    def.resolution.kind === 'save' &&
+    (def.id === 'unarmedStrike' || def.extends === 'unarmedStrike' || def.id === 'grapple' || def.id === 'shove')
+  )
+    return true;
   return (
     def.economy === 'action' &&
     def.tags.includes('attack') &&
@@ -295,7 +321,7 @@ export function lightExtraEconomy(
   if (!turn?.lightAttackItem) reasons.push({ code: 'noLightAttack' });
   else if (turn.lightAttackItem === weapon.itemId) reasons.push({ code: 'sameLightWeapon' });
   if (turn?.lightExtraUsed) reasons.push({ code: 'lightExtraUsed' });
-  const nick = weapon.def?.weapon?.mastery === 'nick' && hasMastery(c, weapon.def, content);
+  const nick = [main, weapon.def].some((w) => w?.weapon?.mastery === 'nick' && hasMastery(c, w, content));
   return { ok: reasons.length === 0, nick, reasons };
 }
 
@@ -318,6 +344,7 @@ export function actionRange(
     if (far) return toMeters(far);
   }
   if (range === 'reach') {
+    if (['beastBite', 'direBite'].includes(def.id)) return BASE_REACH;
     if (unarmedLineage(def, content)) return BASE_REACH;
     // Естественное оружие и с Reach — досягаемость существа; оружие без
     // Reach (в том числе во второй руке при Reach в основной) — 1,5 м.
@@ -353,7 +380,24 @@ export function declaredAction(
       actor,
     );
   }
-  return effectiveAction(base, opts, actor);
+  const def = effectiveAction(base, opts, actor);
+  if (def.id === 'tollTheDead') {
+    const sides = target && target.hp.current < target.hp.max ? 12 : 8;
+    const count = 1 + (def.spell?.cantripScaling?.at.filter((n) => characterLevel(actor) >= n).length ?? 0);
+    return {
+      ...def,
+      outcomes: { onSaveFail: [{ e: 'damage', type: 'necrotic', amount: { dice: `${count}d${sides}` } }] },
+    };
+  }
+  return def;
+}
+
+export function quickened(actor: Creature, def: ActionDef) {
+  return !!def.spell && def.economy === 'action' && actor.statuses.some((s) => s.statusId === 'quickenedSpellReady');
+}
+
+export function markForMove(action: string) {
+  return action === 'moveHex' ? 'hex' : action === 'moveHuntersMark' ? 'huntersMark' : undefined;
 }
 
 function blocked(state: GameState, c: Creature, content: ContentBundle, what: string): boolean {
@@ -410,7 +454,12 @@ function economyReasons(
   if (e === 'reaction') out.push({ code: 'reactionOnly' });
   else if (e === 'action') {
     const attackLeft = isAttackActionPart(def) && turn.attacksLeft > 0;
-    if (!attackLeft && turn.actionUsed >= actionsAllowed(state, c.id, content) && !canUseHaste(state, c, def))
+    if (
+      !attackLeft &&
+      !quickened(c, def) &&
+      turn.actionUsed >= actionsAllowed(state, c.id, content) &&
+      !canUseHaste(state, c, def)
+    )
       out.push({ code: 'noActionLeft' });
   } else if (e === 'bonus') {
     if (isLightExtraAttack(def)) {
@@ -472,7 +521,8 @@ export function validateAction(
   }
   if (!actionSource(state, c, action, content, opts.itemId))
     reasons.push({ code: 'actionUnavailable', params: { action } });
-  const targetId = targets.entities?.[0];
+  const safeTargets = targets ?? {};
+  const targetId = safeTargets.entities?.[0];
   const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
   if (def.id === 'steadyAim' && state.combat?.turn.moved) reasons.push({ code: 'alreadyMoved' });
 
@@ -480,8 +530,26 @@ export function validateAction(
   if (def.economy === 'action' && blocked(state, c, content, 'actions')) reasons.push({ code: 'actionsBlocked' });
   if (def.economy === 'bonus' && blocked(state, c, content, 'bonusActions'))
     reasons.push({ code: 'bonusActionsBlocked' });
-  if ((def.spell || def.tags.includes('spell')) && blocked(state, c, content, 'spellcasting')) {
-    reasons.push({ code: 'spellcastingBlocked' });
+  if (def.spell || def.tags.includes('spell')) {
+    const moon =
+      featuresOf(c, content).includes('circleForms') && ['cureWounds', 'moonbeam', 'starryWisp'].includes(def.id);
+    if (
+      collectModifiers(state, c.id, content).some(
+        ({ mod, source }) =>
+          mod.m === 'block' &&
+          mod.what === 'spellcasting' &&
+          !(moon && source.kind === 'status' && source.id === 'wildShape'),
+      )
+    )
+      reasons.push({ code: 'spellcastingBlocked' });
+  }
+  const mark = markForMove(def.id);
+  if (mark) {
+    const conc = c.concentration;
+    const prev = state.entities[conc?.markedId ?? ''];
+    if (conc?.actionId !== mark || !conc.markedId || (prev && prev.life.state !== 'dead' && prev.hp.current > 0))
+      reasons.push({ code: 'actionUnavailable', params: { action: def.id } });
+    if (targetId && state.entities[targetId]?.hp.current === 0) reasons.push({ code: 'invalidTarget' });
   }
   if (def.spell && opts.slotLevel !== undefined && def.spell.level === 0) reasons.push({ code: 'cantripNoSlot' });
 
@@ -513,7 +581,7 @@ export function validateAction(
   reasons.push(...limitReasons(c, def));
   reasons.push(...costReasons(state, c, def, opts.slotLevel, content));
 
-  const firstTarget = targets.entities?.[0];
+  const firstTarget = safeTargets.entities?.[0];
   if (def.requires) {
     const r = evaluateCondition(
       def.requires,
@@ -535,7 +603,7 @@ export function validateAction(
   ) {
     reasons.push({ code: 'inEnemySight' });
   }
-  reasons.push(...targetReasons(state, c, def, weapon, targets, content, view));
+  reasons.push(...targetReasons(state, c, def, weapon, safeTargets, content, view));
   const deduped = dedupeReasons(reasons);
   return { ok: deduped.length === 0, reasons: deduped };
 }
@@ -550,11 +618,12 @@ function targetReasons(
   map: CompiledMap | undefined,
 ): Reason[] {
   const out: Reason[] = [];
+  const safeTargets = targets ?? {};
   const t = def.targeting;
   const los = lineOfSightFn(state, map);
   if (t.type === 'creature') {
-    const ids = targets.entities ?? [];
-    const props = targets.props ?? [];
+    const ids = safeTargets.entities ?? [];
+    const props = safeTargets.props ?? [];
     const n = ids.length + props.length;
     const max = targetCount(state, def, c.id, content);
     if (n === 0) out.push({ code: 'noTarget' });
@@ -597,7 +666,21 @@ function targetReasons(
       ) {
         out.push({ code: 'targetHidden', params: { target: id } });
       }
-      if (id !== c.id && ((los && !los(c.id, id)) || obscured(state, content, c, tc.pos, creatureDistance(c, tc))))
+      const needsSight =
+        (!!def.spell || !!markForMove(def.id)) &&
+        def.resolution.kind !== 'attack' &&
+        t.range !== 'touch' &&
+        !['divineSmite', 'searingSmite', 'hailOfThorns'].includes(def.id);
+      if (
+        id !== c.id &&
+        ((los && !los(c.id, id)) ||
+          (needsSight &&
+            !evaluateCondition(
+              { p: 'canSee', who: 'self', target: 'target' },
+              { state, content, roles: { self: c.id, target: id } },
+              'fast',
+            ).ok))
+      )
         out.push({ code: 'noLineOfSight', params: { target: id } });
       if (t.filter) {
         const r = evaluateCondition(
@@ -618,7 +701,7 @@ function targetReasons(
         const d = distanceToPoint(c, p.pos);
         if (d > range + EPS) out.push({ code: 'tooFar', params: { m: range, prop: pid } });
         if (
-          obscured(state, content, c, p.pos, d) ||
+          (def.resolution.kind !== 'attack' && obscured(state, content, c, p.pos, d)) ||
           (map &&
             !hasLineOfSight({ ...map, blockers: map.blockers.filter((b) => b.propId !== pid) }, c.pos, p.pos, {
               toHeight: 0.5,
@@ -629,11 +712,32 @@ function targetReasons(
       }
     }
   } else if (t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
-    const p = targets.point;
-    const range = t.type === 'point' ? toMeters(t.range) : t.range ? toMeters(t.range) : Number.POSITIVE_INFINITY;
+    const p = safeTargets.point;
+    const center =
+      def.id === 'moveMoonbeam'
+        ? state.hazards.find((h) => h.hazard === 'moonbeam' && h.concentrationOf === c.id)?.center
+        : def.id === 'callLightningBolt'
+          ? c.concentration?.point
+          : undefined;
+    if (def.id === 'moveMoonbeam' && !center) out.push({ code: 'invalidPoint' });
+    const range = center
+      ? toMeters({ ft: 60 })
+      : t.type === 'point'
+        ? toMeters(t.range)
+        : t.range
+          ? toMeters(t.range)
+          : Number.POSITIVE_INFINITY;
     if (!p) out.push({ code: 'noPoint' });
     else {
-      if (distanceToPoint(c, p) > range + EPS) out.push({ code: 'tooFar', params: { m: range } });
+      const distance = center
+        ? Math.sqrt((center.x - p.x) ** 2 + (center.y - p.y) ** 2 + (center.z - p.z) ** 2)
+        : distanceToPoint(c, p);
+      if (distance > range + EPS) out.push({ code: 'tooFar', params: { m: range } });
+      if (t.type === 'point' && distance <= range + EPS) {
+        const summon = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find((e) => e.e === 'summon');
+        const template = summon && content.creatures[summon.creature];
+        if (template && !summonLanding(state, map, p, template.size, c, range)) out.push({ code: 'invalidPoint' });
+      }
       if (t.type === 'point' && def.outcomes.once?.some((e) => e.e === 'move')) {
         const radius = footprintRadius(c.size);
         const dx = p.x - c.pos.x;
@@ -653,7 +757,7 @@ function targetReasons(
           out.push({ code: 'invalidPoint' });
       }
       if (
-        obscured(state, content, c, p, distanceToPoint(c, p)) ||
+        (def.id === 'mistyStep' && obscured(state, content, c, p, distanceToPoint(c, p))) ||
         (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.9 }))
       )
         out.push({ code: 'noLineOfSight' });
@@ -663,7 +767,7 @@ function targetReasons(
     t.origin === 'self' &&
     (t.shape === 'cone' || t.shape === 'line' || t.shape === 'cube')
   ) {
-    if (!targets.point && !targets.direction) out.push({ code: 'noDirection' });
+    if (!safeTargets.point && !safeTargets.direction) out.push({ code: 'noDirection' });
   }
   return out;
 }

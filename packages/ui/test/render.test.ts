@@ -408,9 +408,13 @@ describe('GameUI: окна и сцены', () => {
     expect(html).toContain('lp-hotbar__primary');
     expect(html).toContain('lp-hotbar__utility');
     expect(html).toContain('lp-topbar__row');
-    expect(html).not.toContain('Атмосфера');
-    expect(html).not.toContain('title="Журнал"');
+    const topbarHtml =
+      /<div class="lp-topbar">[\s\S]*?<\/div><\/div><div class="lp-area lp-area--party">/.exec(html)?.[0] ?? '';
+    expect(topbarHtml).not.toContain('Атмосфера');
+    expect(topbarHtml).not.toContain('title="Журнал"');
     expect((html.match(/class="lp-topbtn /g) ?? []).length).toBe(3);
+    expect(html).toContain('data-dock-atmosphere');
+    expect(html).toContain('data-dock-npc-speed');
     expect(html).toContain('Персонаж');
     expect(html).toContain('Инвентарь');
     expect(html).toContain('Меню');

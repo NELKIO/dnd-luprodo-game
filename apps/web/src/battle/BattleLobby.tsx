@@ -28,6 +28,7 @@ import {
   applyBattleMode,
   applyEncounterPreset,
   arenaCaps,
+  autoMatchBetaTeam,
   BATTLE_MODES,
   CONTROLLERS,
   cachedCharacterPreview,
@@ -153,6 +154,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
   const [betaTab, setBetaTab] = useState<BetaSourceTab>('encounters');
   const [drawer, setDrawer] = useState<TeamSide | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const autoMatchCycle = useRef(0);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -425,7 +427,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                       <button
                         type="button"
                         className="bl-btn bl-btn--sm bl-btn--ghost"
-                        disabled={config.alpha.length === 0}
+                        disabled={guest || busy || config.alpha.length === 0}
                         onClick={() => setConfig((c) => clearTeam(c, 'alpha'))}
                       >
                         {t('ui.lobby.clear')}
@@ -505,6 +507,20 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                     <div className="bl-team__head-actions">
                       <button
                         type="button"
+                        className="bl-btn bl-btn--sm bl-btn--automatch"
+                        disabled={guest || busy || config.alpha.length === 0}
+                        title={t('ui.lobby.autoMatchTitle')}
+                        onClick={() => {
+                          const cycle = autoMatchCycle.current;
+                          autoMatchCycle.current += 1;
+                          setConfig((c) => autoMatchBetaTeam(c, content, cycle));
+                        }}
+                        data-auto-match-enemies
+                      >
+                        <Glyph name="sparkles" /> {t('ui.lobby.autoMatch')}
+                      </button>
+                      <button
+                        type="button"
                         className="bl-btn bl-btn--sm bl-btn--ghost"
                         disabled={config.beta.length === 0}
                         onClick={() => setConfig((c) => clearTeam(c, 'beta'))}
@@ -560,7 +576,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                                 onClick={() => setConfig((c) => applyEncounterPreset(c, ep.templateIds, betaCap))}
                                 data-encounter-preset={ep.id}
                               >
-                                {t(`ui.lobby.enc.${ep.id}`)}
+                                {t.has(`ui.lobby.enc.${ep.id}`) ? t(`ui.lobby.enc.${ep.id}`) : t(ep.nameKey)}
                                 <small>×{ep.templateIds.length}</small>
                               </button>
                             ))}
@@ -598,7 +614,7 @@ export function BattleLobby({ lang, initialConfig, onBack, onOpenCreator, onStar
                                   {enemy.ac}
                                 </span>
                                 <span className={`bl-role bl-role--${enemy.role}`}>
-                                  {t(`ui.lobby.role.${enemy.role}`)}
+                                  {t.has(`ui.lobby.role.${enemy.role}`) ? t(`ui.lobby.role.${enemy.role}`) : enemy.role}
                                 </span>
                               </span>
                             </button>

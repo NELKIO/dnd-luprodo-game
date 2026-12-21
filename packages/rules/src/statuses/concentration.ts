@@ -3,6 +3,7 @@
  * прерывает текущее; урон → спасбросок Телосложения Сл max(10, ⌊урон/2⌋), не больше 30 (2024);
  * недееспособность или 0 хитов — конец. Конец снимает все статусы, которые держит концентрация.
  */
+import { despawnSummon } from '../combat/summons';
 import { emit } from '../events/emit';
 import { d20Test } from '../rolls/d20';
 import type { ContentBundle } from '../types/content';
@@ -70,6 +71,10 @@ export function endConcentration(draft: GameState, who: EntityId, content: Conte
     if (owner) removeStatusInstance(draft, owner.id, id, content, out);
   }
   for (const e of entities) {
+    if (e.summon?.concentrationOf === who) {
+      despawnSummon(draft, e.id, content, out);
+      continue;
+    }
     if (e.grantedActions)
       e.grantedActions = e.grantedActions.filter((g) => {
         if (g.concentrationOf !== who) return true;

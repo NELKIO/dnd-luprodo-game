@@ -55,6 +55,7 @@ const effectUnion = () =>
     z.strictObject({ e: z.literal('tempHp'), to: SubjectSchema.optional(), amount: ValueExprSchema }),
     z.strictObject({
       e: z.literal('applyStatus'),
+      params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
       to: SubjectSchema.optional(),
       status: IdSchema,
       duration: DurationSpecSchema.optional(),
@@ -62,6 +63,7 @@ const effectUnion = () =>
     }),
     z.strictObject({
       e: z.literal('removeStatus'),
+      source: SubjectSchema.optional(),
       from: SubjectSchema.optional(),
       status: z.union([IdSchema, z.strictObject({ group: IdSchema })]),
       count: z.number().int().min(1).optional(),

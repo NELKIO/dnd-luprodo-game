@@ -25,6 +25,7 @@ import type { Session } from '../pipeline/session';
 import { checkStealthReveal, checkStealthRevealByObserver } from '../pipeline/stealth';
 import { circleInArea, EPS, mapProp, type ResolvedArea } from '../pipeline/targets';
 import { flatDistance, footprintRadius } from '../spatial/footprint';
+import { applyStatus, removeStatusInstance } from '../statuses/apply';
 import { resolveDuration } from '../statuses/duration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
@@ -39,6 +40,13 @@ const STEP = 0.05;
 /** Радиус поверхности от разрушенного объекта (м). */
 export const BREAK_HAZARD_RADIUS = 1.5;
 
+/** Проверяет пересечение куба `web` с кругом `(center, radius)` на той же высоте (включая углы). */
+export function webCubeOverlap(h: HazardInstance, center: Vec3, radius: number): boolean {
+  const dx = Math.max(0, Math.abs(center.x - h.center.x) - h.radius);
+  const dz = Math.max(0, Math.abs(center.z - h.center.z) - h.radius);
+  return Math.abs(center.y - h.center.y) <= h.radius && Math.sqrt(dx * dx + dz * dz) <= radius + EPS;
+}
+
 /** Задевает ли след существа (в точке `pos`) поверхность. */
 export function touchesHazard(
   c: Pick<Creature, 'size'>,
@@ -48,9 +56,47 @@ export function touchesHazard(
 ): boolean {
   const layer = content.hazards[h.hazard]?.layer;
   const dy = Math.abs(pos.y - h.center.y);
+  if (h.hazard === 'moonbeam')
+    return (
+      pos.y >= h.center.y - 1 &&
+      pos.y <= h.center.y + 12 + EPS &&
+      flatDistance(pos, h.center) <= h.radius + footprintRadius(c.size) + EPS
+    );
+  if (h.hazard === 'web') return webCubeOverlap(h, pos, footprintRadius(c.size));
   return (
     flatDistance(pos, h.center) <= h.radius + footprintRadius(c.size) + EPS && dy <= (layer === 'cloud' ? h.radius : 1)
   );
+}
+
+// Keep only the blindness caused by this particular cloud; other sources survive exit.
+export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBundle, out: GameEvent[]) {
+  for (const h of s.hazards) {
+    if (h.hazard !== 'voidHunger' || !h.concentrationOf || !content.statuses.blinded) continue;
+    const inside = touchesHazard(c, c.pos, h, content);
+    const status = c.statuses.find((x) => x.params?.cloud === h.id);
+    if (status && !inside) removeStatusInstance(s, c.id, status.id, content, out);
+    if (!status && inside && c.life.state === 'alive')
+      applyStatus(
+        s,
+        c.id,
+        'blinded',
+        { sourceId: h.concentrationOf, concentrationOf: h.concentrationOf, params: { cloud: h.id } },
+        content,
+        out,
+      );
+  }
+}
+
+export function moveMoonbeam(s: GameState, session: Session, owner: EntityId, point: Vec3, out: GameEvent[]) {
+  const h = s.hazards.find((h) => h.hazard === 'moonbeam' && h.concentrationOf === owner);
+  if (!h) return;
+  const alreadyTouching = new Set<EntityId>();
+  for (const c of Object.values(s.entities)) if (touchesHazard(c, c.pos, h, session.content)) alreadyTouching.add(c.id);
+  h.center = { ...point };
+  emit(s, out, { t: 'hazard', op: 'changed', hazard: { ...h, center: { ...point } } });
+  for (const c of Object.values(s.entities))
+    if (!alreadyTouching.has(c.id) && touchesHazard(c, c.pos, h, session.content))
+      runHazard(s, session, h, c.id, 'onEnter', out);
 }
 
 /** Исполняет эффекты поверхности для существа в ней. */
@@ -76,6 +122,7 @@ export function runHazard(
       roles: { self: owner, target: victim, source: owner },
       point: { ...h.center },
       concentrationOf: h.concentrationOf,
+      slotLevel: h.slotLevel,
     },
     out,
   );
@@ -159,7 +206,9 @@ export function hazardTurn(
 export function igniteAt(draft: GameState, session: Session, center: Vec3, radius: number, out: GameEvent[]): void {
   const hit = draft.hazards.some(
     (h) =>
-      flatDistance(h.center, center) <= h.radius + radius + EPS &&
+      (h.hazard === 'web'
+        ? webCubeOverlap(h, center, radius)
+        : flatDistance(h.center, center) <= h.radius + radius + EPS) &&
       session.content.hazards[h.hazard]?.transforms?.ignite !== undefined,
   );
   if (!hit) return;
@@ -206,6 +255,7 @@ export function afterEvents(
     if (ev.t === 'moved' && (ev.kind === 'forced' || ev.kind === 'teleport' || ev.kind === 'jump')) {
       const c = draft.entities[ev.actor];
       if (!c || c.life.state === 'dead') continue;
+      syncVoidBlindness(draft, c, content, out);
       checkStealthReveal(draft, ev.actor, content, session.map, out, ev.path);
       checkStealthRevealByObserver(draft, ev.actor, content, session.map, out);
       pulseGuardians(draft, session, ev.actor, out, ev.path);
@@ -219,7 +269,12 @@ export function afterEvents(
       if (c) igniteAt(draft, session, c.pos, footprintRadius(c.size), out);
     } else if (ev.t === 'hazard' && ev.op !== 'removed') {
       const h = draft.hazards.find((x) => x.id === ev.hazard.id);
-      if (h) syncExpiry(draft, content, h, ev.op === 'changed');
+      if (h) syncExpiry(draft, content, h, ev.op === 'changed' && h.hazard !== 'moonbeam');
+      if (h?.hazard === 'voidHunger')
+        for (const c of Object.values(draft.entities)) syncVoidBlindness(draft, c, content, out);
+    } else if (ev.t === 'spawned') {
+      const c = draft.entities[ev.who];
+      if (c) syncVoidBlindness(draft, c, content, out);
     } else if (ev.t === 'statusApplied') {
       endStatusesOnEvent(draft, ev.target, 'statusApplied', { as: 'target' }, content, out);
     }

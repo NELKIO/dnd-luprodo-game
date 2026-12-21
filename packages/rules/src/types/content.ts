@@ -114,8 +114,15 @@ export type Effect =
       upToPercentOfMax?: number;
     }
   | { e: 'tempHp'; to?: Subject; amount: ValueExpr }
-  | { e: 'applyStatus'; to?: Subject; status: StatusId; duration?: DurationSpec; level?: number }
-  | { e: 'removeStatus'; from?: Subject; status: StatusId | { group: string }; count?: number }
+  | {
+      e: 'applyStatus';
+      to?: Subject;
+      status: StatusId;
+      duration?: DurationSpec;
+      level?: number;
+      params?: Record<string, string | number | boolean>;
+    }
+  | { e: 'removeStatus'; from?: Subject; source?: Subject; status: StatusId | { group: string }; count?: number }
   | { e: 'save'; who: Subject; ability: Ability; dc: DcExpr; onFail: Effect[]; onSuccess?: Effect[] }
   | { e: 'modifyWindow'; op: 'interrupt' | 'halveDamage' | 'reduceDamage'; amount?: ValueExpr }
   | { e: 'adjustRoll'; add?: ValueExpr; setD20?: number; reroll?: 'one' | 'all'; keep?: 'new' | 'best' }
@@ -202,7 +209,7 @@ export interface SpellInfo {
   duration: DurationSpec;
   /** `damageDice` — кости основного эффекта заклинания: урон или лечение (Cure Wounds, Healing Word — +2d8 / +2d4). */
   upcast?: { perSlotAbove: Partial<Record<'damageDice' | 'targets' | 'duration', string | number>> };
-  cantripScaling?: { at: [5, 11, 17]; damageDice: string };
+  cantripScaling?: { at: [5, 11, 17]; damageDice?: string; targets?: number };
 }
 
 export type ActionLimit =
@@ -437,6 +444,7 @@ export interface ResourceDef extends Provenance {
   /** Из класса или уровня; может быть 0. */
   max: ValueExpr;
   recharge: RechargeSpec;
+  shortRestRestore?: number;
   /** Ячейки 1–9. */
   levels?: number;
   /** d6 → d8 → d10 → d12 (Bardic Inspiration, кости превосходства). */
@@ -621,6 +629,8 @@ export interface CreatureTemplate extends Provenance {
   ac?: { value: number; note?: LocKey };
   /** Максимум хитов; `dice` — формула из стат-блока (для отображения). */
   hp: { max: number; dice?: string };
+  immunities?: DamageType[];
+  conditionImmunities?: StatusId[];
   proficiencies: Creature['proficiencies'];
   features?: FeatureId[];
   actions?: ActionId[];

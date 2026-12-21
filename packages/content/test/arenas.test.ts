@@ -7,6 +7,7 @@ import {
   hasLineOfSight,
   isGameState,
   ownActions,
+  queries,
   type ScenarioDef,
   validateAction,
 } from '@luprodo/rules';
@@ -18,6 +19,7 @@ import {
   BATTLE_ENEMIES,
   BATTLE_HERO_PRESETS,
   caravanAmbush,
+  ENCOUNTER_PRESETS,
   loadBundle,
   provincialRoad,
   STAGE0_PACKS,
@@ -161,6 +163,43 @@ describe('боевые арены и расширенный бестиарий',
     expect(bundle.creatures.battleMage?.reactions).toContain('shield');
     // Проверяем скорость 15 м у лютого волка.
     expect(bundle.creatures.direWolf?.speed).toEqual({ m: 15 });
+  });
+
+  it('spawns the royal court in the throne hall with working armour and bilingual presets', () => {
+    const roster = ['royalGuard', 'spellbreakerKnight', 'eclipseArchmage', 'usurperKing'];
+    const npcs = roster.map((templateId, i) => ({
+      templateId,
+      spawnId: `teamB_${i + 1}`,
+      faction: 'hostile' as const,
+    }));
+    const scenario: ScenarioDef = {
+      id: 'court-test',
+      mapId: throneHall.id,
+      party: [{ templateId: 'kairen', spawnId: 'teamA_1', controller: 'p1' }],
+      npcs,
+      encounters: { all: { spawnIds: npcs.map((n) => n.spawnId) } },
+      dialogues: [],
+    };
+    const state = createInitialState({ seed: 'crown', scenario, content: bundle, map: compileMap(throneHall) });
+    expect(isGameState(state)).toBe(true);
+    for (const [i, npc] of npcs.entries()) {
+      const c = state.entities[npc.spawnId];
+      expect.assert(c);
+      expect(queries.ac(state, c.id, bundle)).toBe([18, 16, 14, 18][i]);
+      expect(c.hp.max).toBe([45, 52, 48, 88][i]);
+      expect(ownActions(state, c, bundle)).toContain('meleeAttack');
+      expect(BATTLE_ENEMIES.find((e) => e.templateId === npc.templateId)?.role).toBe(
+        ['tank', 'skirmisher', 'caster', 'boss'][i],
+      );
+      if (npc.templateId === 'spellbreakerKnight')
+        expect(c.inventory.some((id) => state.items[id]?.defId === 'bolts')).toBe(true);
+    }
+    for (const id of ['inquisitionStrike', 'eclipseCoven', 'royalCourt']) {
+      const preset = ENCOUNTER_PRESETS.find((p) => p.id === id);
+      expect.assert(preset);
+      for (const locale of ['ru', 'en'] as const) expect(bundle.loc[locale][preset.nameKey]).toBeTruthy();
+      for (const tid of preset.templateIds) expect(bundle.creatures[tid]?.kind).toBe('monster');
+    }
   });
 
   it('метаданные BATTLE_ARENAS, BATTLE_ENEMIES и BATTLE_HERO_PRESETS согласованы с бандлом', () => {
@@ -431,7 +470,8 @@ describe('боевые арены и расширенный бестиарий',
       license: 'CC-BY-4.0',
       hp: { max: 22, dice: '3d10+6' },
     });
-    expect(bundle.actions.direBite?.outcomes.onHit?.[0]).toMatchObject({
+    expect(bundle.creatures.direWolf?.actions).toContain('direWolfBite');
+    expect(bundle.actions.direWolfBite?.outcomes.onHit?.[0]).toMatchObject({
       e: 'damage',
       amount: { sum: [{ dice: '1d10' }, { abilityMod: 'str' }] },
       type: 'piercing',

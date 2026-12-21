@@ -219,6 +219,11 @@
   font-size: 11px;
   line-height: 1.4;
 }
+.lp-ui--pixel .lp-dock-tool {
+  border-radius: 0;
+  border: 0;
+  box-shadow: var(--px-border);
+}
 .lp-ui--pixel .lp-move__track,
 .lp-ui--pixel .lp-xp__bar,
 .lp-ui--pixel .lp-inv__wbar {

@@ -105,6 +105,54 @@
   {
    "key": "arch-warlock",
    "file": "portraits/painted/arch-warlock.webp"
+  },
+  {
+   "key": "rival-captain",
+   "file": "portraits/painted/rival-captain.webp"
+  },
+  {
+   "key": "rival-mage",
+   "file": "portraits/painted/rival-mage.webp"
+  },
+  {
+   "key": "rival-archer",
+   "file": "portraits/painted/rival-archer.webp"
+  },
+  {
+   "key": "rival-cleric",
+   "file": "portraits/painted/rival-cleric.webp"
+  },
+  {
+   "key": "caravan-captain",
+   "file": "portraits/painted/caravan-captain.webp"
+  },
+  {
+   "key": "caravan-mage",
+   "file": "portraits/painted/caravan-mage.webp"
+  },
+  {
+   "key": "caravan-guard",
+   "file": "portraits/painted/caravan-guard.webp"
+  },
+  {
+   "key": "caravan-driver",
+   "file": "portraits/painted/caravan-driver.webp"
+  },
+  {
+   "key": "royal-guard",
+   "file": "portraits/painted/royal-guard.webp"
+  },
+  {
+   "key": "dark-archmage",
+   "file": "portraits/painted/dark-archmage.webp"
+  },
+  {
+   "key": "iron-king",
+   "file": "portraits/painted/iron-king.webp"
+  },
+  {
+   "key": "spellbreaker-knight",
+   "file": "portraits/painted/spellbreaker-knight.webp"
   }
  ],
  "portraits/manhwa": [
@@ -211,6 +259,54 @@
   {
    "key": "arch-warlock",
    "file": "portraits/manhwa/arch-warlock.webp"
+  },
+  {
+   "key": "rival-captain",
+   "file": "portraits/manhwa/rival-captain.webp"
+  },
+  {
+   "key": "rival-mage",
+   "file": "portraits/manhwa/rival-mage.webp"
+  },
+  {
+   "key": "rival-archer",
+   "file": "portraits/manhwa/rival-archer.webp"
+  },
+  {
+   "key": "rival-cleric",
+   "file": "portraits/manhwa/rival-cleric.webp"
+  },
+  {
+   "key": "caravan-captain",
+   "file": "portraits/manhwa/caravan-captain.webp"
+  },
+  {
+   "key": "caravan-mage",
+   "file": "portraits/manhwa/caravan-mage.webp"
+  },
+  {
+   "key": "caravan-guard",
+   "file": "portraits/manhwa/caravan-guard.webp"
+  },
+  {
+   "key": "caravan-driver",
+   "file": "portraits/manhwa/caravan-driver.webp"
+  },
+  {
+   "key": "royal-guard",
+   "file": "portraits/manhwa/royal-guard.webp"
+  },
+  {
+   "key": "dark-archmage",
+   "file": "portraits/manhwa/dark-archmage.webp"
+  },
+  {
+   "key": "iron-king",
+   "file": "portraits/manhwa/iron-king.webp"
+  },
+  {
+   "key": "spellbreaker-knight",
+   "file": "portraits/manhwa/spellbreaker-knight.webp"
   }
  ],
  "standees": [
@@ -421,6 +517,262 @@
   {
    "key": "pouch",
    "file": "icons/icon-pouch.webp"
+  },
+  {
+   "key": "fireball",
+   "file": "icons/icon-fireball.webp"
+  },
+  {
+   "key": "lightning-bolt",
+   "file": "icons/icon-lightning-bolt.webp"
+  },
+  {
+   "key": "eldritch-blast",
+   "file": "icons/icon-eldritch-blast.webp"
+  },
+  {
+   "key": "chromatic-orb",
+   "file": "icons/icon-chromatic-orb.webp"
+  },
+  {
+   "key": "shatter",
+   "file": "icons/icon-shatter.webp"
+  },
+  {
+   "key": "thunderwave",
+   "file": "icons/icon-thunderwave.webp"
+  },
+  {
+   "key": "moonbeam",
+   "file": "icons/icon-moonbeam.webp"
+  },
+  {
+   "key": "void-hunger",
+   "file": "icons/icon-void-hunger.webp"
+  },
+  {
+   "key": "toll-the-dead",
+   "file": "icons/icon-toll-the-dead.webp"
+  },
+  {
+   "key": "hex",
+   "file": "icons/icon-hex.webp"
+  },
+  {
+   "key": "entangle",
+   "file": "icons/icon-entangle.webp"
+  },
+  {
+   "key": "web",
+   "file": "icons/icon-web.webp"
+  },
+  {
+   "key": "fog-cloud",
+   "file": "icons/icon-fog-cloud.webp"
+  },
+  {
+   "key": "faerie-fire",
+   "file": "icons/icon-faerie-fire.webp"
+  },
+  {
+   "key": "hypnotic-pattern",
+   "file": "icons/icon-hypnotic-pattern.webp"
+  },
+  {
+   "key": "hold-person",
+   "file": "icons/icon-hold-person.webp"
+  },
+  {
+   "key": "divine-smite",
+   "file": "icons/icon-divine-smite.webp"
+  },
+  {
+   "key": "searing-smite",
+   "file": "icons/icon-searing-smite.webp"
+  },
+  {
+   "key": "divine-spark",
+   "file": "icons/icon-divine-spark.webp"
+  },
+  {
+   "key": "spirit-guardians",
+   "file": "icons/icon-spirit-guardians.webp"
+  },
+  {
+   "key": "preserve-life",
+   "file": "icons/icon-preserve-life.webp"
+  },
+  {
+   "key": "turn-undead",
+   "file": "icons/icon-turn-undead.webp"
+  },
+  {
+   "key": "haste",
+   "file": "icons/icon-haste.webp"
+  },
+  {
+   "key": "frost-armor",
+   "file": "icons/icon-frost-armor.webp"
+  },
+  {
+   "key": "goodberry",
+   "file": "icons/icon-goodberry.webp"
+  },
+  {
+   "key": "shillelagh",
+   "file": "icons/icon-shillelagh.webp"
+  },
+  {
+   "key": "wild-shape",
+   "file": "icons/icon-wild-shape.webp"
+  },
+  {
+   "key": "hail-of-thorns",
+   "file": "icons/icon-hail-of-thorns.webp"
+  },
+  {
+   "key": "hunters-mark",
+   "file": "icons/icon-hunters-mark.webp"
+  },
+  {
+   "key": "vicious-mockery",
+   "file": "icons/icon-vicious-mockery.webp"
+  },
+  {
+   "key": "bardic-inspiration",
+   "file": "icons/icon-bardic-inspiration.webp"
+  },
+  {
+   "key": "innate-sorcery",
+   "file": "icons/icon-innate-sorcery.webp"
+  },
+  {
+   "key": "rage",
+   "file": "icons/icon-rage.webp"
+  },
+  {
+   "key": "reckless",
+   "file": "icons/icon-reckless.webp"
+  },
+  {
+   "key": "flurry-of-blows",
+   "file": "icons/icon-flurry-of-blows.webp"
+  },
+  {
+   "key": "stunning-strike",
+   "file": "icons/icon-stunning-strike.webp"
+  },
+  {
+   "key": "unarmed-strike",
+   "file": "icons/icon-unarmed-strike.webp"
+  },
+  {
+   "key": "quickened-spell",
+   "file": "icons/icon-quickened-spell.webp"
+  },
+  {
+   "key": "empowered-spell",
+   "file": "icons/icon-empowered-spell.webp"
+  },
+  {
+   "key": "bite",
+   "file": "icons/icon-bite.webp"
+  },
+  {
+   "key": "offhand-attack",
+   "file": "icons/icon-offhand-attack.webp"
+  },
+  {
+   "key": "throw",
+   "file": "icons/icon-throw.webp"
+  },
+  {
+   "key": "multiattack",
+   "file": "icons/icon-multiattack.webp"
+  },
+  {
+   "key": "multiattack-ranged",
+   "file": "icons/icon-multiattack-ranged.webp"
+  },
+  {
+   "key": "cunning-dash",
+   "file": "icons/icon-cunning-dash.webp"
+  },
+  {
+   "key": "cunning-disengage",
+   "file": "icons/icon-cunning-disengage.webp"
+  },
+  {
+   "key": "cunning-hide",
+   "file": "icons/icon-cunning-hide.webp"
+  },
+  {
+   "key": "spectral-blade",
+   "file": "icons/icon-spectral-blade.webp"
+  },
+  {
+   "key": "dodge",
+   "file": "icons/icon-dodge.webp"
+  },
+  {
+   "key": "disengage",
+   "file": "icons/icon-disengage.webp"
+  },
+  {
+   "key": "hide",
+   "file": "icons/icon-hide.webp"
+  },
+  {
+   "key": "jump",
+   "file": "icons/icon-jump.webp"
+  },
+  {
+   "key": "shove",
+   "file": "icons/icon-shove.webp"
+  },
+  {
+   "key": "grapple",
+   "file": "icons/icon-grapple.webp"
+  },
+  {
+   "key": "stand-up",
+   "file": "icons/icon-stand-up.webp"
+  },
+  {
+   "key": "help",
+   "file": "icons/icon-help.webp"
+  },
+  {
+   "key": "search",
+   "file": "icons/icon-search.webp"
+  },
+  {
+   "key": "coin-pouch",
+   "file": "icons/icon-coin-pouch.webp"
+  },
+  {
+   "key": "explosion",
+   "file": "icons/icon-explosion.webp"
+  },
+  {
+   "key": "poisoned",
+   "file": "icons/icon-poisoned.webp"
+  },
+  {
+   "key": "restrained",
+   "file": "icons/icon-restrained.webp"
+  },
+  {
+   "key": "hourglass",
+   "file": "icons/icon-hourglass.webp"
+  },
+  {
+   "key": "magic",
+   "file": "icons/icon-magic.webp"
+  },
+  {
+   "key": "utilize",
+   "file": "icons/icon-utilize.webp"
   }
  ]
 }

@@ -17,6 +17,8 @@ import {
   type HubCallbacks,
   isTypingTarget,
   type Lang,
+  type NpcSpeedMultiplier,
+  nextNpcSpeed,
   type SlotProps,
   TopBar,
   type Translate,
@@ -39,6 +41,7 @@ import { attachUnlock, GameAudio, volumesFromSettings } from './audio';
 import type { OnlineMatch, OnlineRoom } from './battle/onlineRoom';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
+import { SaveSlotsModal } from './SaveSlotsModal';
 import {
   AUTOSAVE_SLOT,
   defaultSaveStorage,
@@ -46,6 +49,7 @@ import {
   loadGame,
   QUICKSAVE_SLOT,
   type SaveRecord,
+  type SaveSlotId,
   saveGame,
 } from './saves';
 import { createGameSession, type HubGame } from './session';
@@ -114,6 +118,30 @@ const CURSOR: Record<CursorKind, string> = {
 /** Сколько ждать CSS темы и шрифтов скина перед созданием рендера, мс. */
 const THEME_WAIT_MS = 2500;
 const SAVE_TOAST_MS = 2200;
+export const NPC_SPEED_STORAGE_KEY = 'luprodo.npcSpeed.v1';
+
+export function parseNpcSpeed(raw: unknown): NpcSpeedMultiplier {
+  const n = Number(raw);
+  return n === 1.5 || n === 2 ? n : 1;
+}
+
+function readSavedNpcSpeed(): NpcSpeedMultiplier {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return 1;
+    return parseNpcSpeed(window.localStorage.getItem(NPC_SPEED_STORAGE_KEY));
+  } catch {
+    return 1;
+  }
+}
+
+function writeSavedNpcSpeed(mult: NpcSpeedMultiplier): void {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return;
+    window.localStorage.setItem(NPC_SPEED_STORAGE_KEY, String(mult));
+  } catch {
+    // Хранилище недоступно — пропускаем без ошибки.
+  }
+}
 
 function partyNamesFor(session: HubGame['session'], lang: Lang): string[] {
   const ct = createT(lang, session.content.loc as Partial<Record<Lang, Record<string, string>>>);
@@ -270,6 +298,7 @@ function GameView(
   const latest = useRef(props);
   latest.current = props;
   const [dev, setDev] = useState(route.dev);
+  const [npcSpeed, setNpcSpeed] = useState<NpcSpeedMultiplier>(() => readSavedNpcSpeed());
   const script = useRef<{ cp: CheckpointId | undefined; i: number }>({ cp: session.debug.checkpoint, i: 0 });
 
   const [host] = useState(
@@ -292,6 +321,7 @@ function GameView(
         },
         route.skin,
         route.preset,
+        npcSpeed,
       ),
   );
   const hs = useSyncExternalStore(host.subscribe, host.get);
@@ -314,11 +344,18 @@ function GameView(
     },
     [host],
   );
-  // F9 и кнопка палитры HUD теперь переключают время суток.
+  // F9 и кнопка атмосферы в нижней панели переключают время суток.
   const nextSkin = useCallback(
     () => setPreset(host.get().preset === 'sakura' ? 'twilight' : 'sakura'),
     [host, setPreset],
   );
+  const cycleNpcSpeed = useCallback(() => setNpcSpeed((cur) => nextNpcSpeed(cur)), []);
+  useEffect(() => {
+    const live = session.live as typeof session.live & { setNpcSpeed?(mult: NpcSpeedMultiplier): void };
+    live.setNpcSpeed?.(npcSpeed);
+    host.setNpcSpeed(npcSpeed);
+    writeSavedNpcSpeed(npcSpeed);
+  }, [session, host, npcSpeed]);
 
   /**
    * Переход на контрольную точку: сначала новый экземпляр `<GameUI>` (окна прошлой точки закрываются), затем — в
@@ -411,6 +448,9 @@ function GameView(
   const uiSettings = useRef<Partial<UiSettings>>({ lang: route.lang });
   const audioRef = useRef<GameAudio | null>(null);
   const [canQuickLoad, setCanQuickLoad] = useState<boolean>(() => latestSave(defaultSaveStorage()) !== null);
+  const [savesOpen, setSavesOpen] = useState(false);
+  const savesOpenRef = useRef(savesOpen);
+  savesOpenRef.current = savesOpen;
   const [saveToast, setSaveToast] = useState<{ id: number; text: string; tone: 'ok' | 'warn' } | null>(null);
   const toastId = useRef(0);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -501,30 +541,66 @@ function GameView(
     return () => window.removeEventListener('storage', onStorage);
   }, []);
 
-  const quickSave = useCallback((): SaveRecord | null => {
-    if (latest.current.match || latest.current.battleConfig) return null;
-    const lang = latest.current.route.lang;
-    const tr = hubT(lang);
-    const st = session.getState();
-    if (st.mode === 'ended') {
-      showSaveToast(tr('ui.game.saveUnavailable'), 'warn');
-      return null;
-    }
-    try {
-      const rec = saveGame(defaultSaveStorage(), QUICKSAVE_SLOT, st, {
-        preset: host.get().preset,
-        title: st.mapId,
-        ...(st.scenarioId ? { scenarioId: st.scenarioId } : {}),
-        partyNames: partyNamesFor(session, lang),
-      });
+  const saveToSlot = useCallback(
+    (slot: SaveSlotId): SaveRecord | null => {
+      if (latest.current.match || latest.current.battleConfig) return null;
+      const lang = latest.current.route.lang;
+      const tr = hubT(lang);
+      const st = session.getState();
+      if (st.mode === 'ended') {
+        showSaveToast(tr('ui.game.saveUnavailable'), 'warn');
+        return null;
+      }
+      try {
+        const rec = saveGame(defaultSaveStorage(), slot, st, {
+          preset: host.get().preset,
+          title: st.mapId,
+          ...(st.scenarioId ? { scenarioId: st.scenarioId } : {}),
+          partyNames: partyNamesFor(session, lang),
+        });
+        setCanQuickLoad(true);
+        showSaveToast(tr('ui.game.saved'), 'ok');
+        return rec;
+      } catch {
+        showSaveToast(tr('ui.game.saveFailed'), 'warn');
+        return null;
+      }
+    },
+    [session, host, showSaveToast],
+  );
+
+  const quickSave = useCallback((): SaveRecord | null => saveToSlot(QUICKSAVE_SLOT), [saveToSlot]);
+
+  const loadFromRecord = useCallback(
+    (rec: SaveRecord): SaveRecord | null => {
+      if (latest.current.match || latest.current.battleConfig) return null;
+      const tr = hubT(latest.current.route.lang);
+      const curState = session.getState();
+      const targetScenario = rec.state.scenarioId ?? rec.scenarioId;
+      const sameWorld = curState.mapId === rec.state.mapId && curState.scenarioId === targetScenario;
+      if (!sameWorld) {
+        latest.current.onLoadSave(rec);
+        return rec;
+      }
+      try {
+        session.debug.load(rec.state);
+      } catch {
+        latest.current.onLoadSave(rec);
+        return rec;
+      }
+      const superseded = jumps.current;
+      jumps.current = [];
+      for (const j of superseded) j.done();
+      script.current = { cp: undefined, i: 0 };
+      setPreset(rec.preset);
+      host.resync();
+      setUiEpoch((e) => e + 1);
       setCanQuickLoad(true);
-      showSaveToast(tr('ui.game.saved'), 'ok');
+      showSaveToast(tr('ui.game.loaded'), 'ok');
       return rec;
-    } catch {
-      showSaveToast(tr('ui.game.saveFailed'), 'warn');
-      return null;
-    }
-  }, [session, host, showSaveToast]);
+    },
+    [session, host, setPreset, showSaveToast],
+  );
 
   const quickLoad = useCallback((): SaveRecord | null => {
     if (latest.current.match || latest.current.battleConfig) return null;
@@ -536,34 +612,13 @@ function GameView(
       showSaveToast(tr('ui.game.noSave'), 'warn');
       return null;
     }
-    const curState = session.getState();
-    const targetScenario = rec.state.scenarioId ?? rec.scenarioId;
-    const sameWorld = curState.mapId === rec.state.mapId && curState.scenarioId === targetScenario;
-    if (!sameWorld) {
-      latest.current.onLoadSave(rec);
-      return rec;
-    }
-    try {
-      session.debug.load(rec.state);
-    } catch {
-      latest.current.onLoadSave(rec);
-      return rec;
-    }
-    const superseded = jumps.current;
-    jumps.current = [];
-    for (const j of superseded) j.done();
-    script.current = { cp: undefined, i: 0 };
-    setPreset(rec.preset);
-    host.resync();
-    setUiEpoch((e) => e + 1);
-    setCanQuickLoad(true);
-    showSaveToast(tr('ui.game.loaded'), 'ok');
-    return rec;
-  }, [session, host, setPreset, showSaveToast]);
+    return loadFromRecord(rec);
+  }, [loadFromRecord, showSaveToast]);
 
   // Клавиши хаба: `` ` `` — dev-оверлей; F5/F8 — сохранение/загрузка (только в кампании); F9 без HUD.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (savesOpenRef.current) return;
       if (e.repeat || isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
       if (e.code === 'Backquote' || e.code === 'IntlBackslash') {
         e.preventDefault();
@@ -656,6 +711,10 @@ function GameView(
   const hub = useMemo<HubCallbacks>(
     () => ({
       onNextSkin: nextSkin,
+      preset: hs.preset,
+      onTogglePreset: nextSkin,
+      npcSpeed,
+      onCycleNpcSpeed: cycleNpcSpeed,
       onNewGame: match ? undefined : (rules) => latest.current.onNewGame(rules),
       onMainMenu: () => latest.current.onHub(),
       ...(isBattleSim
@@ -668,6 +727,7 @@ function GameView(
         : {}),
       onQuickSave: match || isBattleSim ? undefined : quickSave,
       onQuickLoad: match || isBattleSim ? undefined : quickLoad,
+      onOpenSaves: match || isBattleSim ? undefined : () => setSavesOpen(true),
       canQuickLoad,
       onSettingsChange: (s: UiSettings) => {
         uiSettings.current = s;
@@ -675,7 +735,7 @@ function GameView(
         latest.current.onRoute({ lang: s.lang });
       },
     }),
-    [nextSkin, quickSave, quickLoad, canQuickLoad, isBattleSim, session, match],
+    [nextSkin, hs.preset, npcSpeed, cycleNpcSpeed, quickSave, quickLoad, canQuickLoad, isBattleSim, session, match],
   );
   // Keep the badge in the scaled HUD grid, below the active skin's controls and inspected target.
   const skinUi = hs.active?.module.ui;
@@ -701,12 +761,16 @@ function GameView(
             session={session}
             layout={layout}
             preset={hs.preset}
+            onTogglePreset={nextSkin}
+            npcSpeed={npcSpeed}
+            onCycleNpcSpeed={cycleNpcSpeed}
             dialogueMode={hs.active?.module.theme.dialogueMode}
             {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
             {...(overrides ? { overrides } : {})}
             worldToScreen={worldToScreen}
             assetsBase="/assets"
             settings={settings}
+            captureKeyboard={!(savesOpen && !match && !isBattleSim)}
             hub={hub}
           />
         </OnlineHud.Provider>
@@ -738,6 +802,19 @@ function GameView(
         >
           {saveToast.text}
         </div>
+      ) : null}
+      {savesOpen && !match && !isBattleSim ? (
+        <SaveSlotsModal
+          lang={route.lang}
+          mode="manage"
+          onClose={() => setSavesOpen(false)}
+          onSaveToSlot={saveToSlot}
+          onLoad={(rec) => {
+            setSavesOpen(false);
+            loadFromRecord(rec);
+          }}
+          onChanged={() => setCanQuickLoad(latestSave(defaultSaveStorage()) !== null)}
+        />
       ) : null}
       {match && !route.ui && <OnlineBadge room={match.room} t={t} onExit={props.onExit} />}
       {dev && !match ? (

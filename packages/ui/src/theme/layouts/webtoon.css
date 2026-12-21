@@ -213,6 +213,10 @@
   background: var(--ui-bg-2);
   border-color: var(--w-ink);
 }
+.lp-ui--webtoon .lp-dock-tool {
+  border: 2px solid var(--w-ink);
+  box-shadow: var(--w-hard);
+}
 .lp-ui--webtoon .lp-init__frame {
   border-radius: 12px;
   border-width: 3px;

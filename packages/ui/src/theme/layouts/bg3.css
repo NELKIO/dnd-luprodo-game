@@ -270,11 +270,14 @@
   font-weight: 600;
 }
 
-.lp-ui--bg3 .lp-endturn {
+.lp-ui--bg3 .lp-dock-right {
   grid-area: endturn;
-  align-self: center;
-  width: 98px;
-  height: 98px;
+  align-self: stretch;
+}
+
+.lp-ui--bg3 .lp-endturn {
+  width: 86px;
+  height: 86px;
   border-width: 3px;
   box-shadow:
     var(--ui-shadow),

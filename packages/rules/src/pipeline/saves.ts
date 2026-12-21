@@ -17,7 +17,7 @@ import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
-import { saveBonus } from '../queries/save';
+import { saveBonus, spellSaveDc } from '../queries/save';
 import { d20Test } from '../rolls/d20';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, ContentBundle } from '../types/content';
@@ -150,10 +150,11 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
     };
     if (!saved) {
       deal(groups);
-      if (draft.entities[id]?.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
+      const remaining = draft.entities[id];
+      if (remaining && remaining.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
     } else {
       if (halfOnSuccess) deal(halve(groups));
-      if (Array.isArray(success)) runEffects(draft, session, success, ctx, out);
+      if (draft.entities[id] && Array.isArray(success)) runEffects(draft, session, success, ctx, out);
     }
   }
   for (const pid of a.targets.props) {
@@ -177,19 +178,22 @@ export function resolveAbilityCheck(
   if (res.kind !== 'abilityCheck') return;
   const first = targets.entities[0];
   const mastery = typeof res.dc === 'object' && 'formula' in res.dc && res.dc.formula === 'weaponMastery';
-  const dc = evaluateDc(res.dc, {
-    state: draft,
-    content,
-    roles: {
-      ...base.roles,
-      ...(first !== undefined ? { target: first } : {}),
-      ...(def.id === 'escapeRestraint'
-        ? { source: actor.statuses.find((s) => s.statusId === 'restrained')?.sourceId ?? actor.id }
-        : {}),
-    },
-    // Сл захвата 2024 — 8 + мод Силы + БМ схватившего (захват — безоружный удар Силой).
-    ...(mastery ? { attackAbility: 'str' as Ability } : {}),
-  });
+  const restraintSource = actor.statuses.find((s) => s.statusId === 'restrained')?.sourceId;
+  const dc =
+    def.id === 'escapeRestraint'
+      ? restraintSource && draft.entities[restraintSource]
+        ? (spellSaveDc(draft, restraintSource, content) ?? 10)
+        : 10
+      : evaluateDc(res.dc, {
+          state: draft,
+          content,
+          roles: {
+            ...base.roles,
+            ...(first !== undefined ? { target: first } : {}),
+          },
+          // Сл захвата 2024 — 8 + мод Силы + БМ схватившего (захват — безоружный удар Силой).
+          ...(mastery ? { attackAbility: 'str' as Ability } : {}),
+        });
   const roll = d20Test(
     draft,
     {

@@ -18,7 +18,7 @@ function fixture() {
     (name) => new THREE.AnimationClip(name, 1, []),
   );
   const animator = new Animator(root, clips, clipMapFor('kaykit'));
-  const view = { root, animator, dispose: () => animator.dispose() } as CharacterView;
+  const view = { root, animator, dispose: () => animator.dispose() } as unknown as CharacterView;
   const auras = { add: vi.fn(), remove: vi.fn(), removeAll: vi.fn(), clear: vi.fn(), update: vi.fn() };
   const characters = createCharacterSet({
     session,

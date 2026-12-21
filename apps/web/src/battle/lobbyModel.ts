@@ -464,6 +464,320 @@ export function applyEncounterPreset(
   return next;
 }
 
+type TacticalBucket = 'frontline' | 'ranged' | 'caster' | 'beast' | 'rival';
+
+interface AutoEnemyCandidate {
+  templateId: string;
+  cr: number;
+  effectiveCr: number;
+  hp: number;
+  ac: number;
+  power: number;
+  buckets: Set<TacticalBucket>;
+  uniqueNamed: boolean;
+  isUndead: boolean;
+  isBeast: boolean;
+}
+
+interface AutoTheme {
+  id: 'vanguard' | 'arcane' | 'pack' | 'rivals';
+  roles: readonly TacticalBucket[];
+}
+
+const AUTO_THEMES: readonly AutoTheme[] = [
+  { id: 'vanguard', roles: ['frontline', 'ranged', 'caster', 'frontline', 'ranged', 'caster'] },
+  { id: 'arcane', roles: ['caster', 'ranged', 'frontline', 'caster', 'ranged', 'caster'] },
+  { id: 'pack', roles: ['beast', 'beast', 'ranged', 'frontline', 'beast', 'ranged'] },
+  { id: 'rivals', roles: ['rival', 'caster', 'ranged', 'frontline', 'rival', 'ranged'] },
+] as const;
+
+const HERO_LEVEL_POWER: Record<number, number> = {
+  1: 0.58,
+  2: 0.98,
+  3: 1.5,
+  4: 2.15,
+  5: 3.1,
+};
+
+const HERO_EXPECTED_HP: Record<number, number> = {
+  1: 10,
+  2: 17,
+  3: 24,
+  4: 32,
+  5: 42,
+};
+
+const UNIQUE_NAMED_ENEMIES = new Set([
+  'corvinGast',
+  'lissaMagpie',
+  'caravanCaptain',
+  'rivalCaptain',
+  'rivalMage',
+  'rivalArcher',
+  'rivalCleric',
+]);
+
+function collectAutoEnemyPool(content: ContentBundle): AutoEnemyCandidate[] {
+  const pool: AutoEnemyCandidate[] = [];
+  for (const e of listAvailableEnemies(content)) {
+    if (e.templateId === 'spiritualWeaponToken') continue;
+    const actions = e.template.actions;
+    if (!actions || actions.length === 0) continue;
+    const classLevel = e.template.classes?.reduce((sum, c) => sum + c.level, 0) ?? 0;
+    if (e.cr <= 0 && classLevel <= 0) continue;
+
+    const effectiveCr = e.cr > 0 ? e.cr : classLevel * 0.55;
+    const power = effectiveCr * 0.72 + (e.hp / 22) * 0.35 + Math.max(0, e.ac - 12) * 0.06;
+    const role = ENEMY_ROLE_MAP.get(e.templateId) ?? e.role;
+    const isBeast = role === 'beast' || e.template.creatureType === 'beast';
+    const isUndead = e.template.creatureType === 'undead';
+    const buckets = new Set<TacticalBucket>();
+    if (role === 'melee' || role === 'boss' || role === 'tank' || isBeast) buckets.add('frontline');
+    if (role === 'ranged' || role === 'skirmisher') buckets.add('ranged');
+    if (role === 'caster' || role === 'healer' || role === 'support' || e.template.spellcasting) {
+      buckets.add('caster');
+    }
+    if (isBeast) buckets.add('beast');
+    if (classLevel > 0 || e.templateId.startsWith('rival') || role === 'boss') buckets.add('rival');
+    if (buckets.size === 0) buckets.add('frontline');
+
+    pool.push({
+      templateId: e.templateId,
+      cr: e.cr,
+      effectiveCr,
+      hp: e.hp,
+      ac: e.ac,
+      power,
+      buckets,
+      uniqueNamed: UNIQUE_NAMED_ENEMIES.has(e.templateId) || classLevel > 0,
+      isUndead,
+      isBeast,
+    });
+  }
+  return pool.sort((a, b) => a.power - b.power || a.templateId.localeCompare(b.templateId));
+}
+
+function measureAlphaStrength(slots: readonly CombatantSlot[], content: ContentBundle) {
+  let totalPower = 0;
+  let totalHp = 0;
+  let totalLevel = 0;
+  for (const slot of slots) {
+    const st = slotStats(slot, content);
+    const rawLevel =
+      slot.source.kind === 'custom'
+        ? slot.source.draft.level
+        : (st.level ?? (st.cr !== undefined ? Math.max(1, Math.min(5, Math.round(st.cr * 1.5))) : 3));
+    const level = Number.isFinite(rawLevel) ? Math.max(1, Math.min(5, Math.round(rawLevel))) : 3;
+    const expectedHp = HERO_EXPECTED_HP[level] ?? 24;
+    const safeHp = Number.isFinite(st.hp) && st.hp > 0 ? st.hp : expectedHp;
+    const safeAc = Number.isFinite(st.ac) && st.ac > 0 ? st.ac : 14;
+    const hpRatio = Math.max(0.7, Math.min(1.4, safeHp / expectedHp));
+    const acAdj = 1 + Math.max(-0.1, Math.min(0.15, (safeAc - 14) * 0.025));
+    totalPower += (HERO_LEVEL_POWER[level] ?? 1.5) * (0.82 + 0.18 * hpRatio) * acAdj;
+    totalHp += Number.isFinite(st.hp) ? st.hp : 0;
+    totalLevel += level;
+  }
+  const count = slots.length;
+  return {
+    count,
+    totalPower,
+    totalHp,
+    avgLevel: count > 0 ? totalLevel / count : 1,
+  };
+}
+
+function themeAffinityBonus(candidate: AutoEnemyCandidate, theme: AutoTheme, avgLevel: number): number {
+  if (theme.id === 'vanguard') {
+    // Classic mixed bestiary squad: slight preference against full academy-rival override so theme 3 stays distinct.
+    return candidate.templateId.startsWith('rival') ? -0.18 : 0.12;
+  }
+  if (theme.id === 'arcane') {
+    if (candidate.buckets.has('caster')) return 0.55;
+    if (candidate.templateId === 'assassin' || candidate.buckets.has('ranged')) return 0.22;
+    return -0.05;
+  }
+  if (theme.id === 'pack') {
+    if (candidate.isBeast) return 0.72;
+    if (candidate.buckets.has('ranged')) return 0.2;
+    return -0.08;
+  }
+  // 'rivals': Academy rivals & captains at mid/high levels; undead + caravan squad at level 1-2.
+  if (avgLevel >= 2.5) {
+    if (candidate.templateId.startsWith('rival')) return 0.85;
+    if (candidate.buckets.has('rival') || candidate.templateId === 'corvinGast') return 0.45;
+    return -0.06;
+  }
+  if (candidate.isUndead || candidate.templateId.startsWith('caravan')) return 0.55;
+  return 0;
+}
+
+/**
+ * Автоподбор сбалансированного и тактически разнообразного отряда противников (Команда Б) под силу Команды А.
+ * Учитывает уровень и ОЗ героев, эффективный ПО (включая классовых соперников Академии), вместимость арены
+ * и ротирует тактические темы по `variantIndex` (`0, 1, 2, 3…`).
+ */
+export function autoMatchBetaTeam(config: BattleConfig, content: ContentBundle, variantIndex = 0): BattleConfig {
+  if (config.alpha.length === 0) return config;
+
+  const pool = collectAutoEnemyPool(content);
+  if (pool.length === 0) return config;
+
+  const arena = resolveArenas(content).find((a) => a.id === config.arenaId);
+  const betaCap = Math.max(1, arenaCaps(arena).beta);
+  const alpha = measureAlphaStrength(config.alpha, content);
+  const normVariant = Number.isFinite(variantIndex) ? Math.abs(Math.trunc(variantIndex)) : 0;
+  const theme: AutoTheme = AUTO_THEMES[normVariant % AUTO_THEMES.length] ?? {
+    id: 'vanguard',
+    roles: ['frontline', 'ranged', 'caster', 'frontline', 'ranged', 'caster'],
+  };
+
+  // Потолок одиночного врага, чтобы герои 1–2 уровня не гибли от одного удара босса ПО 2.
+  const maxSingleCr = alpha.avgLevel <= 1.35 ? 0.5 : alpha.avgLevel <= 2.3 ? 1.1 : 99;
+  const minPreferredCr = alpha.avgLevel >= 4.2 ? 1 : alpha.avgLevel >= 3.2 ? 0.5 : 0;
+
+  let eligible = pool.filter((e) => e.effectiveCr <= maxSingleCr);
+  if (eligible.length === 0) eligible = pool;
+  if (minPreferredCr > 0) {
+    const highTier = eligible.filter((e) => e.effectiveCr >= minPreferredCr);
+    if (highTier.length >= 3) eligible = highTier;
+  }
+
+  // Целевой размер отряда врагов с учётом силы партии, уровня и лимита арены.
+  let targetCount: number;
+  if (alpha.totalPower <= 1.35) {
+    targetCount = Math.max(1, Math.min(betaCap, Math.max(2, alpha.count)));
+  } else if (alpha.avgLevel >= 4.4 && alpha.count >= 3) {
+    targetCount = Math.min(betaCap, Math.max(4, alpha.count + 2));
+  } else if (alpha.avgLevel >= 3.4 && alpha.count >= 3) {
+    targetCount = Math.min(betaCap, Math.max(4, alpha.count + 1));
+  } else {
+    targetCount = Math.min(betaCap, Math.max(2, Math.min(5, alpha.count + 1)));
+  }
+
+  // Если максимальной силы одиночных врагов хватает только при большем числе — добираем до betaCap.
+  const maxUnitPower = Math.max(...eligible.map((e) => e.power));
+  while (targetCount < betaCap && targetCount * maxUnitPower * 0.9 < alpha.totalPower) {
+    targetCount += 1;
+  }
+
+  const chosen: AutoEnemyCandidate[] = [];
+  const counts = new Map<string, number>();
+  let remainingPower = alpha.totalPower;
+  const maxCopiesDefault = eligible.length >= 4 ? 2 : betaCap;
+
+  for (let i = 0; i < targetCount; i += 1) {
+    const slotsLeft = targetCount - i;
+    const desiredPower = Math.max(0.25, remainingPower / slotsLeft);
+    const desiredRole = theme.roles[i % theme.roles.length] ?? 'frontline';
+
+    let best: AutoEnemyCandidate | null = null;
+    let bestScore = Number.NEGATIVE_INFINITY;
+
+    for (let idx = 0; idx < eligible.length; idx += 1) {
+      const cand = eligible[idx];
+      if (!cand) continue;
+      const used = counts.get(cand.templateId) ?? 0;
+      const copyCap = cand.uniqueNamed ? 1 : maxCopiesDefault;
+      const overCapPenalty = used >= copyCap ? -4.5 - (used - copyCap) * 2 : used === 1 ? -0.52 : 0;
+
+      // При большом бюджете (например, 4× ур. 5) поощряем верхний эшелон врагов вместо слабого «добора».
+      const diff = cand.power - desiredPower;
+      const powerFit =
+        desiredPower >= maxUnitPower * 0.85
+          ? cand.power * 0.9 - Math.abs(diff) * 0.5
+          : -Math.abs(diff) * 1.15 - (diff > 0.65 ? (diff - 0.65) * 0.7 : 0);
+
+      const roleBonus = cand.buckets.has(desiredRole) ? 0.52 : 0;
+      const themeBonus = themeAffinityBonus(cand, theme, alpha.avgLevel);
+      const jitter = (((idx + normVariant * 3 + i * 5) % 7) - 3) * 0.035;
+
+      const score = powerFit + roleBonus + themeBonus + overCapPenalty + jitter;
+      if (score > bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+
+    if (!best) break;
+    chosen.push(best);
+    counts.set(best.templateId, (counts.get(best.templateId) ?? 0) + 1);
+    remainingPower -= best.power;
+  }
+
+  // Тонкая калибровка: если отряд вышел заметно слабее целевого бюджета, усиливаем самого слабого бойца или добираем слот.
+  let totalEnemyPower = chosen.reduce((sum, c) => sum + c.power, 0);
+  if (totalEnemyPower < alpha.totalPower * 0.85) {
+    for (let pass = 0; pass < 3 && totalEnemyPower < alpha.totalPower * 0.9; pass += 1) {
+      let weakestIdx = -1;
+      let weakestPower = Number.POSITIVE_INFINITY;
+      for (let i = 0; i < chosen.length; i += 1) {
+        const entry = chosen[i];
+        if (entry && entry.power < weakestPower) {
+          weakestPower = entry.power;
+          weakestIdx = i;
+        }
+      }
+      const current = weakestIdx >= 0 ? chosen[weakestIdx] : undefined;
+      if (!current) break;
+      const deficit = alpha.totalPower - totalEnemyPower;
+      const upgrade = eligible
+        .filter((cand) => {
+          if (cand.power <= current.power + 0.15) return false;
+          const used = counts.get(cand.templateId) ?? 0;
+          const cap = cand.uniqueNamed ? 1 : maxCopiesDefault;
+          return used < cap;
+        })
+        .sort(
+          (a, b) =>
+            Math.abs(a.power - current.power - deficit) - Math.abs(b.power - current.power - deficit) ||
+            b.power - a.power,
+        )[0];
+      if (!upgrade) break;
+      counts.set(current.templateId, Math.max(0, (counts.get(current.templateId) ?? 1) - 1));
+      counts.set(upgrade.templateId, (counts.get(upgrade.templateId) ?? 0) + 1);
+      chosen[weakestIdx] = upgrade;
+      totalEnemyPower = chosen.reduce((sum, c) => sum + c.power, 0);
+    }
+  }
+
+  // Защита от перегруза для слабых отрядов (ур. 1–2): не душим 1–2 героев первого уровня.
+  while (chosen.length > 1 && totalEnemyPower > alpha.totalPower * 1.42 && alpha.avgLevel <= 2.3) {
+    let weakestIdx = 0;
+    let weakestPower = chosen[0]?.power ?? Number.POSITIVE_INFINITY;
+    for (let i = 1; i < chosen.length; i += 1) {
+      const entry = chosen[i];
+      if (entry && entry.power < weakestPower) {
+        weakestPower = entry.power;
+        weakestIdx = i;
+      }
+    }
+    const [removed] = chosen.splice(weakestIdx, 1);
+    if (!removed) break;
+    totalEnemyPower -= removed.power;
+  }
+
+  const usedIds = new Set(config.alpha.map((s) => s.slotId));
+  const beta: CombatantSlot[] = chosen.map((enemy, idx) => {
+    let slotId = `beta_auto_${normVariant}_${idx + 1}`;
+    let suffix = 1;
+    while (usedIds.has(slotId)) {
+      slotId = `beta_auto_${normVariant}_${idx + 1}_${suffix++}`;
+    }
+    usedIds.add(slotId);
+    return {
+      slotId,
+      team: 'beta',
+      controller: defaultControllerFor(config.mode, 'beta', idx),
+      source: { kind: 'template', templateId: enemy.templateId },
+    };
+  });
+
+  return {
+    ...config,
+    beta,
+  };
+}
+
 /** Изменить контроллер отдельного слота (в `spectate` всегда остаётся `ai`). */
 export function setSlotController(
   config: BattleConfig,

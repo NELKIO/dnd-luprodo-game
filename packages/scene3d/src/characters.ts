@@ -8,9 +8,13 @@
 import type { GameSession } from '@luprodo/game';
 import type { Creature, EntityId, GameState, Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
-import type { CharacterView } from './characters/loadCharacter';
-import { spawnChangeOf } from './present';
+import type { CharacterAnimator } from './characters/animator';
+import type { EquipmentRig } from './characters/equipmentVisuals';
+import type { CharacterDef, CharacterView, WildShapeForm } from './characters/loadCharacter';
+import { safeNpcSpeed, spawnChangeOf } from './present';
 import type { AuraSet } from './vfx/buff';
+import { dustRing, impactBurst } from './vfx/impact';
+import type { ParticleSystem } from './vfx/particles';
 
 export type BodyPoint = 'chest' | 'hand' | 'feet' | 'head';
 
@@ -112,10 +116,22 @@ export interface CharacterSetDeps {
   session: GameSession;
   parent: THREE.Object3D;
   auras: AuraSet;
+  /** Система частиц для вспышек динамического спавна/деспавна (опционально). */
+  particles?: ParticleSystem;
   /** Создать вид существа (`undefined` — не вышло: существо без вида). */
   create(c: Creature, state: GameState): CharacterView | undefined;
+  /** Асинхронно догрузить модель существа при динамическом спавне, если её ещё нет в кэше. */
+  loadModel?(c: Creature): Promise<void>;
+  /** Создать 3D-вид зверя для статуса `wildShape` (`'wolf'` или `'direWolf'`). */
+  createWildShape?(c: Creature, form: WildShapeForm, state: GameState): CharacterView | undefined;
+  /** Асинхронно догрузить модель волка для `wildShape`, если её ещё нет в кэше. */
+  loadWildShapeModel?(form: WildShapeForm): Promise<void>;
   /** Идёт ли подача (пока идёт — скрытых до появления не показываем: их покажет она). */
   presenting(): boolean;
+  /** Текущий множитель скорости ходов ИИ (`1 | 1.5 | 2`). */
+  getNpcSpeed?: () => 1 | 1.5 | 2;
+  /** Уведомление об удалении или смене мешей вида (для очистки контуров подсветки). */
+  onViewChanged?: (id: EntityId) => void;
   /** Период проверки восстановления в кадре, с (по умолчанию 0,25). */
   revealInterval?: number;
 }
@@ -125,6 +141,8 @@ export interface CharacterSet {
   readonly size: number;
   /** Плоский список активных существ для обхода без аллокаций. */
   readonly entries: readonly { readonly id: EntityId; readonly view: CharacterView }[];
+  /** Динамически синхронизировать 3D-сущности с `state.entities` (спавн призывов, деспавн, `wildShape`). */
+  syncEntities(state: GameState, initial?: boolean): void;
   /** Привести набор к состоянию; `initial` — без скрытия до появления (старт, `sync`). */
   reconcile(state: GameState, initial: boolean): void;
   /** Показать/скрыть (подача появления/ухода). */
@@ -158,6 +176,20 @@ interface SavedMeshMat {
   castShadow: boolean;
 }
 
+interface SavedOriginalView {
+  key: string;
+  def: CharacterDef;
+  model: THREE.Object3D;
+  animator: CharacterAnimator;
+  equipment: EquipmentRig | null;
+  collider: THREE.Object3D;
+  meshes: THREE.Mesh[];
+  height: number;
+  baseScale: THREE.Vector3;
+  basePosY: number;
+  dispose: () => void;
+}
+
 interface Entry {
   id: EntityId;
   view: CharacterView;
@@ -165,6 +197,28 @@ interface Entry {
   baseScale: THREE.Vector3;
   basePosY: number;
   stealthSaved: Map<THREE.Mesh, SavedMeshMat> | null;
+  /** Исходный гуманоидный вид, скрытый на время действия `wildShape`. */
+  originalView: SavedOriginalView | null;
+  /** Активный 3D-вид зверя во время `wildShape`. */
+  wildShapeView: CharacterView | null;
+  /** Текущая активная форма зверя (`null` — гуманоид). */
+  wildShapeForm: WildShapeForm | null;
+  /** Идёт ли асинхронная догрузка модели зверя для этого слота. */
+  wildShapeLoading: WildShapeForm | null;
+}
+
+/** Определить активную 3D-форму `wildShape` для живого дееспособного существа (`null` — гуманоид). */
+export function wildShapeFormOf(c: Creature): WildShapeForm | null {
+  if (c.life.state !== 'alive') return null;
+  let found: WildShapeForm | null = null;
+  for (const s of c.statuses) {
+    if (s.statusId === 'incapacitated') return null;
+    if (s.statusId === 'wildShape') {
+      const form = (s as { params?: { form?: string } }).params?.form;
+      found = form === 'direWolf' ? 'direWolf' : 'wolf';
+    }
+  }
+  return found;
 }
 
 interface JumpMotion {
@@ -274,12 +328,21 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   /** Плоский список для кадра (без итераторов Map). */
   const list: Entry[] = [];
   const faceOverride = new Map<EntityId, number>();
+  function restoreAuras(c: Creature, view: CharacterView) {
+    deps.auras.removeAll(`${c.id}:`);
+    if (c.life.state === 'dead') return;
+    for (const s of c.statuses) deps.auras.add(`${c.id}:${s.id}`, s.statusId, view.root, view.height);
+    if (c.concentration) deps.auras.add(`${c.id}:conc`, 'concentration', view.root, view.height);
+  }
   const activeJumps = new Map<EntityId, JumpMotion>();
   const jumpSample: JumpPoseSample = { x: 0, y: 0, z: 0, scaleY: 1, scaleXZ: 1, pitchX: 0, phase: 'done' };
   const hiddenIds = new Set<EntityId>();
   const spawnHidden = new Set<EntityId>();
+  const loadingIds = new Set<EntityId>();
+  const skippedIds = new Set<EntityId>();
   const interval = deps.revealInterval ?? 0.25;
   let revealClock = 0;
+  let disposed = false;
 
   function finishJump(id: EntityId, entry?: Entry) {
     const jm = activeJumps.get(id);
@@ -300,20 +363,177 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       return sc?.id === id && sc.op === 'spawn';
     });
 
-  function add(c: Creature, state: GameState, initial: boolean) {
+  function applyWildShapeView(
+    entry: Entry,
+    wolfView: CharacterView,
+    form: WildShapeForm,
+    c: Creature,
+    state: GameState,
+  ) {
+    clearStealthVisual(entry, false);
+    const root = entry.view.root;
+    if (!entry.originalView) {
+      entry.originalView = {
+        key: entry.view.key,
+        def: entry.view.def,
+        model: entry.view.model,
+        animator: entry.view.animator,
+        equipment: entry.view.equipment,
+        collider: entry.view.collider,
+        meshes: entry.view.meshes,
+        height: entry.view.height,
+        baseScale: entry.baseScale.clone(),
+        basePosY: entry.basePosY,
+        dispose: entry.view.dispose,
+      };
+      if (entry.view.model) entry.view.model.visible = false;
+      if (entry.view.collider && entry.view.collider !== root) {
+        root.remove(entry.view.collider);
+      }
+    } else if (entry.wildShapeView) {
+      const prev = entry.wildShapeView;
+      if (prev.model) root.remove(prev.model);
+      if (prev.collider && prev.collider !== root) root.remove(prev.collider);
+      prev.dispose();
+    }
+
+    if (wolfView.model) {
+      wolfView.model.visible = true;
+      root.add(wolfView.model);
+    }
+    if (wolfView.collider && wolfView.collider !== wolfView.root && wolfView.collider !== root) {
+      wolfView.collider.visible = true;
+      root.add(wolfView.collider);
+    }
+
+    entry.view.key = wolfView.key;
+    entry.view.def = wolfView.def;
+    entry.view.model = wolfView.model;
+    entry.view.animator = wolfView.animator;
+    entry.view.equipment = null;
+    entry.view.collider = wolfView.collider;
+    entry.view.meshes = wolfView.meshes;
+    entry.view.height = wolfView.height;
+    entry.baseScale.copy(wolfView.model ? wolfView.model.scale : new THREE.Vector3(1, 1, 1));
+    entry.basePosY = wolfView.model ? wolfView.model.position.y : 0;
+    entry.wildShapeView = wolfView;
+    entry.wildShapeForm = form;
+    entry.wildShapeLoading = null;
+
+    wolfView.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
+    restoreAuras(c, entry.view);
+    wolfView.animator.update(0);
+    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id));
+    deps.onViewChanged?.(entry.id);
+    // Keep reference to state for future hooks if needed.
+    void state;
+  }
+
+  function revertWildShape(entry: Entry, c: Creature, state: GameState) {
+    entry.wildShapeLoading = null;
+    const orig = entry.originalView;
+    if (!orig) {
+      entry.wildShapeForm = null;
+      return;
+    }
+    clearStealthVisual(entry, false);
+    const root = entry.view.root;
+    if (entry.wildShapeView) {
+      const prev = entry.wildShapeView;
+      if (prev.model) root.remove(prev.model);
+      if (prev.collider && prev.collider !== root) root.remove(prev.collider);
+      prev.dispose();
+      entry.wildShapeView = null;
+    }
+    if (orig.model) {
+      orig.model.visible = true;
+      if (orig.model.parent !== root) root.add(orig.model);
+    }
+    if (orig.collider && orig.collider !== root && orig.collider.parent !== root) {
+      orig.collider.visible = true;
+      root.add(orig.collider);
+    }
+    entry.view.key = orig.key;
+    entry.view.def = orig.def;
+    entry.view.model = orig.model;
+    entry.view.animator = orig.animator;
+    entry.view.equipment = orig.equipment;
+    entry.view.collider = orig.collider;
+    entry.view.meshes = orig.meshes;
+    entry.view.height = orig.height;
+    entry.baseScale.copy(orig.baseScale);
+    entry.basePosY = orig.basePosY;
+    entry.originalView = null;
+    entry.wildShapeForm = null;
+
+    orig.equipment?.apply(c, state);
+    orig.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
+    restoreAuras(c, entry.view);
+    orig.animator.update(0);
+    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id));
+    deps.onViewChanged?.(entry.id);
+  }
+
+  function syncWildShape(entry: Entry, c: Creature, state: GameState) {
+    const wantForm = wildShapeFormOf(c);
+    if (wantForm === entry.wildShapeForm) return;
+    if (!wantForm) {
+      revertWildShape(entry, c, state);
+      return;
+    }
+    if (!deps.createWildShape) return;
+    if (entry.wildShapeLoading === wantForm) return;
+    let wolfView: CharacterView | undefined;
+    try {
+      wolfView = deps.createWildShape(c, wantForm, state);
+    } catch (err) {
+      console.warn('scene3d.wildShape', c.id, err);
+    }
+    if (wolfView) {
+      applyWildShapeView(entry, wolfView, wantForm, c, state);
+      return;
+    }
+    if (!deps.loadWildShapeModel) return;
+    entry.wildShapeLoading = wantForm;
+    deps
+      .loadWildShapeModel(wantForm)
+      .then(() => {
+        if (disposed || byId.get(entry.id) !== entry || entry.wildShapeLoading !== wantForm) return;
+        entry.wildShapeLoading = null;
+        const latestState = session.getState();
+        const latestC = latestState.entities[entry.id];
+        if (!latestC || wildShapeFormOf(latestC) !== wantForm) return;
+        const loaded = deps.createWildShape?.(latestC, wantForm, latestState);
+        if (loaded) applyWildShapeView(entry, loaded, wantForm, latestC, latestState);
+      })
+      .catch((err) => {
+        if (entry.wildShapeLoading === wantForm) entry.wildShapeLoading = null;
+        if (!disposed) console.warn('scene3d.wildShapeLoad', c.id, err);
+      });
+  }
+
+  function emitSpawnBurst(c: Creature, view: CharacterView) {
+    if (!deps.particles) return;
+    const feet = new THREE.Vector3(c.pos.x, c.pos.y, c.pos.z);
+    dustRing(deps.particles, feet, 0.65, 28);
+    const chest = new THREE.Vector3(c.pos.x, c.pos.y + view.height * 0.55, c.pos.z);
+    impactBurst(deps.particles, chest, view.key === 'spiritual-weapon' ? 'radiant' : 'force');
+  }
+
+  function add(c: Creature, state: GameState, initial: boolean): boolean {
     let view: CharacterView | undefined;
     try {
       view = deps.create(c, state);
     } catch (err) {
       console.warn('scene3d.character', c.id, err);
-      return;
+      return false;
     }
-    if (!view) return;
+    if (!view) return false;
+    skippedIds.delete(c.id);
     view.root.position.set(c.pos.x, c.pos.y, c.pos.z);
     view.root.rotation.y = c.facing;
-    view.animator.setBase(restingPose(c), { instant: true });
-    for (const s of c.statuses) deps.auras.add(`${c.id}:${s.id}`, s.statusId, view.root, view.height);
-    if (c.concentration) deps.auras.add(`${c.id}:conc`, 'concentration', view.root, view.height);
+    view.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
+    restoreAuras(c, view);
     if (!initial && spawnPending(c.id)) {
       view.root.visible = false;
       hiddenIds.add(c.id);
@@ -328,26 +548,103 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       baseScale: view.model ? view.model.scale.clone() : new THREE.Vector3(1, 1, 1),
       basePosY: view.model ? view.model.position.y : 0,
       stealthSaved: null,
+      originalView: null,
+      wildShapeView: null,
+      wildShapeForm: null,
+      wildShapeLoading: null,
     };
-    applyStealthVisual(entry, stealthVisualOf(c), false);
     byId.set(c.id, entry);
     list.push(entry);
+    syncWildShape(entry, c, state);
+    applyStealthVisual(entry, stealthVisualOf(c), false);
+    if (!initial && view.root.visible) {
+      emitSpawnBurst(c, entry.view);
+      entry.view.animator.play?.('spawn');
+    }
+    return true;
   }
 
-  function remove(id: EntityId) {
+  function remove(id: EntityId, withFx = false) {
     const entry = byId.get(id);
     finishJump(id, entry);
     spawnHidden.delete(id);
     hiddenIds.delete(id);
     faceOverride.delete(id);
+    loadingIds.delete(id);
+    skippedIds.delete(id);
     if (!entry) return;
     clearStealthVisual(entry, false);
+    entry.wildShapeLoading = null;
+    if (withFx && deps.particles && entry.view.root.visible) {
+      const feet = entry.view.root.position.clone();
+      dustRing(deps.particles, feet, 0.5, 20);
+      if (entry.view.key === 'spiritual-weapon') {
+        impactBurst(deps.particles, feet.clone().add(new THREE.Vector3(0, entry.view.height * 0.55, 0)), 'radiant');
+      }
+    }
     deps.auras.removeAll(`${id}:`);
     deps.parent.remove(entry.view.root);
-    entry.view.dispose();
+    if (entry.wildShapeView) {
+      if (entry.wildShapeView.model) entry.view.root.remove(entry.wildShapeView.model);
+      if (entry.wildShapeView.collider && entry.wildShapeView.collider !== entry.view.root) {
+        entry.view.root.remove(entry.wildShapeView.collider);
+      }
+      entry.wildShapeView.dispose();
+      entry.wildShapeView = null;
+    }
+    if (entry.originalView) {
+      entry.originalView.dispose();
+      entry.originalView = null;
+    } else {
+      entry.view.dispose();
+    }
     byId.delete(id);
     const i = list.indexOf(entry);
     if (i >= 0) list.splice(i, 1);
+    deps.onViewChanged?.(id);
+  }
+
+  function syncEntities(state: GameState, initial = false) {
+    if (disposed) return;
+    for (const c of Object.values(state.entities)) {
+      const e = byId.get(c.id);
+      if (e) {
+        syncWildShape(e, c, state);
+        if (!e.wildShapeForm) e.view.equipment?.apply(c, state);
+        continue;
+      }
+      if (loadingIds.has(c.id)) continue;
+      if (!initial && skippedIds.has(c.id)) continue;
+      if (add(c, state, initial)) continue;
+      if (deps.loadModel) {
+        loadingIds.add(c.id);
+        deps
+          .loadModel(c)
+          .then(() => {
+            if (disposed || byId.has(c.id)) return;
+            const latestState = session.getState();
+            const latestC = latestState.entities[c.id];
+            if (!latestC) return;
+            if (!add(latestC, latestState, initial)) skippedIds.add(c.id);
+          })
+          .catch((err) => {
+            skippedIds.add(c.id);
+            if (!disposed) console.warn('scene3d.characterLoad', c.id, err);
+          })
+          .finally(() => {
+            loadingIds.delete(c.id);
+          });
+      } else {
+        skippedIds.add(c.id);
+      }
+    }
+    for (let i = list.length - 1; i >= 0; i--) {
+      const id = (list[i] as Entry).id;
+      if (!state.entities[id]) remove(id, !initial);
+    }
+    for (const id of [...skippedIds]) {
+      if (!state.entities[id]) skippedIds.delete(id);
+    }
   }
 
   const set: CharacterSet = {
@@ -357,16 +654,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     },
     entries: list,
     spawnHidden,
+    syncEntities,
     reconcile(state, initial) {
-      for (const c of Object.values(state.entities)) {
-        const e = byId.get(c.id);
-        if (!e) add(c, state, initial);
-        else e.view.equipment?.apply(c, state);
-      }
-      for (let i = list.length - 1; i >= 0; i--) {
-        const id = (list[i] as Entry).id;
-        if (!state.entities[id]) remove(id);
-      }
+      syncEntities(state, initial);
     },
     setVisible(id, visible) {
       const e = byId.get(id);
@@ -445,10 +735,33 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       return out;
     },
     update(dt, state) {
+      // Динамический спавн/деспавн новых призывов, если state.entities обновился до подписки или в тестах.
+      let needsSync = false;
+      for (const id in state.entities) {
+        if (!byId.has(id) && !loadingIds.has(id) && !skippedIds.has(id)) {
+          needsSync = true;
+          break;
+        }
+      }
+      if (!needsSync) {
+        for (let i = 0; i < list.length; i++) {
+          if (!state.entities[(list[i] as Entry).id]) {
+            needsSync = true;
+            break;
+          }
+        }
+      }
+      if (needsSync) syncEntities(state, false);
+
       const live = session.live;
+      const npcSpeed = safeNpcSpeed(deps.getNpcSpeed?.());
       for (let i = 0; i < list.length; i++) {
         const entry = list[i] as Entry;
-        const { id, view: v } = entry;
+        const { id } = entry;
+        const c = state.entities[id];
+        if (c) syncWildShape(entry, c, state);
+        const v = entry.view;
+        const aiMult = c?.controller === 'ai' ? npcSpeed : 1;
         const jm = activeJumps.get(id);
         if (jm) {
           jm.elapsed += dt;
@@ -456,7 +769,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
           v.root.position.set(s.x, s.y, s.z);
           let d = jm.facing - v.root.rotation.y;
           d = Math.atan2(Math.sin(d), Math.cos(d));
-          v.root.rotation.y += d * Math.min(1, dt * 18);
+          v.root.rotation.y += d * Math.min(1, dt * aiMult * 18);
           if (v.model) {
             v.model.scale.set(jm.baseScale.x * s.scaleXZ, jm.baseScale.y * s.scaleY, jm.baseScale.z * s.scaleXZ);
             v.model.rotation.x = s.pitchX;
@@ -472,7 +785,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
           if (s.phase === 'done') {
             finishJump(id, entry);
           }
-          v.animator.update(dt);
+          v.animator.update(dt * aiMult);
           continue;
         }
         const pose = live.get(id);
@@ -483,22 +796,23 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
           else goal = faceOverride.get(id) ?? pose.facing;
           let d = goal - v.root.rotation.y;
           d = Math.atan2(Math.sin(d), Math.cos(d));
-          v.root.rotation.y += d * Math.min(1, dt * 12);
+          v.root.rotation.y += d * Math.min(1, dt * (pose.moving ? aiMult : 1) * 12);
         }
         // Поза восстанавливается и без live-записи (например, после пропуска подачи).
-        const c = state.entities[id];
         if (c) {
           applyStealthVisual(entry, stealthVisualOf(c), false);
           const base = restingPose(c);
+          // Wolves have no fallen loop. Keep the breathing idle low to the ground instead of playing death.
+          if (base === 'downed' && c.life.state === 'alive' && v.def?.rig === 'wolf') v.model.scale.y *= 0.48;
           if (base === 'idle') {
             v.animator.setBase(pose?.moving ? (pose.kind === 'walk' ? 'walk' : 'run') : 'idle');
             if (pose?.moving) v.animator.setLocomotionScale(live.speed / 4.2);
           } else if (c.life.state === 'alive' || (!deps.presenting() && !v.animator.busy)) {
             // Смерть и потеря сознания имеют свои разовые клипы в очереди подачи.
-            v.animator.setBase(base);
+            v.animator.setBase(base, { prone: c.life.state === 'alive' });
           }
         }
-        v.animator.update(dt);
+        v.animator.update(pose?.moving ? dt * aiMult : dt);
       }
       if (spawnHidden.size) {
         revealClock += dt;
@@ -510,19 +824,26 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     },
     snap(state) {
       set.cancelJump();
-      set.reconcile(state, true);
+      skippedIds.clear();
+      syncEntities(state, true);
       for (const entry of list) {
-        const { id, view: v } = entry;
+        const { id } = entry;
         const c = state.entities[id];
         if (!c) continue;
+        syncWildShape(entry, c, state);
+        const v = entry.view;
         if (spawnHidden.has(id) && !spawnPending(id)) set.setVisible(id, true);
         v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
-        v.animator.setBase(restingPose(c), { instant: true });
+        v.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
+        restoreAuras(c, v);
         applyStealthVisual(entry, stealthVisualOf(c), false);
       }
     },
     dispose() {
-      for (let i = list.length - 1; i >= 0; i--) remove((list[i] as Entry).id);
+      disposed = true;
+      loadingIds.clear();
+      skippedIds.clear();
+      for (let i = list.length - 1; i >= 0; i--) remove((list[i] as Entry).id, false);
     },
   };
   return set;

@@ -17,6 +17,10 @@ export type AnimState =
   | 'walk'
   | 'run'
   | 'attack_melee'
+  | 'attack_heavy'
+  | 'rally'
+  | 'guard'
+  | 'invoke'
   | 'attack_ranged'
   | 'cast'
   | 'hit'
@@ -32,6 +36,10 @@ export const ANIM_STATES: readonly AnimState[] = [
   'walk',
   'run',
   'attack_melee',
+  'attack_heavy',
+  'rally',
+  'guard',
+  'invoke',
   'attack_ranged',
   'cast',
   'hit',
@@ -48,17 +56,37 @@ export interface ClipSpec {
   timeScale?: number;
   /** Доля длительности, когда наступает «удар». */
   impactAt?: number;
+  /** Optional per-clip contact frame for attacks with different wind-ups. */
+  contact?: Record<string, number>;
   /** Обрезать клип (доля), чтобы быстрее вернуться к базе. */
   endAt?: number;
 }
 
-export type ClipMap = Partial<Record<AnimState | 'downedLoop' | 'deadPose', ClipSpec>>;
+export type ClipMap = Partial<Record<AnimState | 'downedLoop' | 'deadPose' | 'proneLoop', ClipSpec>>;
+export interface BaseOptions {
+  instant?: boolean;
+  prone?: boolean;
+}
 
 export type BaseState = 'idle' | 'walk' | 'run' | 'downed' | 'dead';
 
 export interface PlayHandle {
   impact: Promise<void>;
   done: Promise<void>;
+}
+
+/** Общий интерфейс аниматора персонажа (скелетный `Animator` и процедурные аниматоры, например `spiritual-weapon`). */
+export interface CharacterAnimator {
+  readonly state: AnimState;
+  readonly baseState: BaseState;
+  readonly busy: boolean;
+  locomotionScale: number;
+  has(s: AnimState | 'downedLoop' | 'deadPose'): boolean;
+  setBase(b: BaseState, opts?: BaseOptions): void;
+  setLocomotionScale(k: number): void;
+  play(s: AnimState, opts?: { variant?: number; timeScale?: number }): PlayHandle;
+  update(dt: number): void;
+  dispose(): void;
 }
 
 const FADE = 0.18;
@@ -73,10 +101,11 @@ export interface AnimatorOptions {
   headBone?: string;
 }
 
-export class Animator {
+export class Animator implements CharacterAnimator {
   readonly mixer: THREE.AnimationMixer;
   private readonly clips = new Map<string, THREE.AnimationClip>();
   private base: BaseState = 'idle';
+  private prone = false;
   private baseAction: THREE.AnimationAction | null = null;
   private oneShot: THREE.AnimationAction | null = null;
   private pending: { impactAt: number; resolveImpact: () => void; resolveDone: () => void; fired: boolean } | null =
@@ -123,7 +152,7 @@ export class Animator {
     return this.oneShot !== null;
   }
 
-  private resolve(s: AnimState | 'downedLoop' | 'deadPose', variant?: number): THREE.AnimationClip | null {
+  private resolve(s: keyof ClipMap, variant?: number): THREE.AnimationClip | null {
     const spec = this.map[s];
     if (!spec) return null;
     const names = Array.isArray(spec.clip) ? spec.clip : [spec.clip];
@@ -132,8 +161,10 @@ export class Animator {
     return this.clips.get(name) ?? this.clips.get(names[0] as string) ?? null;
   }
 
-  private baseClip(b: BaseState): { clip: THREE.AnimationClip | null; spec?: ClipSpec; once: boolean } {
+  private baseClip(b: BaseState, prone: boolean): { clip: THREE.AnimationClip | null; spec?: ClipSpec; once: boolean } {
     if (b === 'downed') {
+      const sitting = prone && this.resolve('proneLoop', 0);
+      if (sitting) return { clip: sitting, spec: this.map.proneLoop, once: false };
       const loop = this.resolve('downedLoop', 0);
       if (loop) return { clip: loop, spec: this.map.downedLoop, once: false };
       return { clip: this.resolve('downed', 0), spec: this.map.downed, once: true };
@@ -147,7 +178,7 @@ export class Animator {
   }
 
   /** Смена базы не прерывает разовые действия, кроме отмены падения при вставании. */
-  setBase(b: BaseState, opts: { instant?: boolean } = {}): void {
+  setBase(b: BaseState, opts: BaseOptions = {}): void {
     // A get-up can arrive before Lie_Down finishes. Retire that action first: its
     // completion would otherwise overwrite the new standing base with Lie_Idle.
     if (this.oneShot && this.current === 'downed' && b !== 'downed') {
@@ -159,8 +190,9 @@ export class Animator {
         this.baseAction = null;
       });
     }
-    if (b === this.base && this.baseAction) return;
-    this.withBaseHead(() => this.applyBase(b, opts));
+    const prone = b === 'downed' && !!opts.prone;
+    if (b === this.base && this.baseAction && prone === this.prone) return;
+    this.withBaseHead(() => this.applyBase(b, opts, prone));
   }
 
   /**
@@ -182,10 +214,11 @@ export class Animator {
     }
   }
 
-  private applyBase(b: BaseState, opts: { instant?: boolean }): void {
-    if (b === this.base && this.baseAction) return;
-    const { clip, spec, once } = this.baseClip(b);
+  private applyBase(b: BaseState, opts: BaseOptions, prone: boolean): void {
+    const { clip, spec, once } = this.baseClip(b, prone);
+    const fade = this.prone && b === 'idle' ? 0.34 : FADE;
     if (!clip) return;
+    this.prone = prone;
     this.base = b;
     const next = this.mixer.clipAction(clip);
     next.reset();
@@ -197,7 +230,7 @@ export class Animator {
     next.setEffectiveWeight(1);
     next.play();
     if (this.baseAction && this.baseAction !== next && !opts.instant) {
-      if (!this.oneShot) next.crossFadeFrom(this.baseAction, FADE, false);
+      if (!this.oneShot) next.crossFadeFrom(this.baseAction, fade, false);
       else this.baseAction.stop();
     } else if (this.baseAction && this.baseAction !== next) this.baseAction.stop();
     this.baseAction = next;
@@ -247,7 +280,7 @@ export class Animator {
     a.reset();
     a.setLoop(THREE.LoopOnce, 1);
     a.clampWhenFinished = true;
-    a.timeScale = opts.timeScale ?? spec.timeScale ?? 1;
+    a.timeScale = (spec.timeScale ?? 1) * (opts.timeScale ?? 1);
     a.enabled = true;
     a.setEffectiveWeight(1);
     a.play();
@@ -257,7 +290,8 @@ export class Animator {
     this.oneShot = a;
     this.current = s;
     const endAt = spec.endAt ?? 1;
-    this.pending = { impactAt: (spec.impactAt ?? 0.5) * clip.duration, resolveImpact, resolveDone, fired: false };
+    const contact = spec.contact?.[clip.name] ?? spec.impactAt ?? 0.5;
+    this.pending = { impactAt: contact * clip.duration, resolveImpact, resolveDone, fired: false };
     (a as THREE.AnimationAction & { _endAt?: number })._endAt = endAt * clip.duration;
     (a as THREE.AnimationAction & { _state?: AnimState })._state = s;
     return { impact, done };
@@ -293,6 +327,7 @@ export class Animator {
       this.current = 'death';
     } else if (s === 'downed') {
       const loop = this.resolve('downedLoop', 0);
+      this.prone = false;
       this.base = 'downed';
       if (loop) {
         const next = this.mixer.clipAction(loop);

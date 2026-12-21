@@ -58,7 +58,14 @@ import { type BuiltKit, buildKit, type KitContext } from './buildMap';
 import { type CharacterSet, createCharacterSet } from './characters';
 import type { CharacterAppearance3D } from './characters/appearance3d';
 import { EQUIPMENT_MODELS } from './characters/equipmentVisuals';
-import { CHARACTER_MODELS, type CharacterView, createCharacter } from './characters/loadCharacter';
+import {
+  CHARACTER_MODELS,
+  type CharacterView,
+  characterDefFor,
+  createCharacter,
+  createWildShapeCharacter,
+  WILD_SHAPE_DEFS,
+} from './characters/loadCharacter';
 import { generateDecor } from './decor';
 import { mapKit } from './kitMapping';
 import { createLights, gradientSky, type SceneLights, sunDirection } from './lighting';
@@ -76,6 +83,7 @@ import { createOcclusionCutaway, type OcclusionCutaway } from './occlusion';
 import { createPresenter, type PresentApi, type Presenter, type PresentOverride } from './present';
 import { createProp, PROP_MODELS, type PropView } from './props';
 import { retainSharedCaches } from './sharedCaches';
+import { disposeSkeletons } from './skinned';
 import { createSurfaces, type SurfaceSet } from './surfaces';
 import { type AuraSet, createAuras } from './vfx/buff';
 import { type FlameHandle, torchFlame } from './vfx/fire';
@@ -264,6 +272,8 @@ export interface Scene3D extends Renderer {
   readonly presentApi: PresentApi | null;
   /** Заполненный `init` загрузчик ассетов. */
   readonly assets: AssetLoader | null;
+  /** Задать множитель скорости анимаций ходов ИИ (`1 | 1.5 | 2`). */
+  setNpcSpeed(mult: 1 | 1.5 | 2): void;
   /** Пересканировать `root` на предмет новых групп-окклюдеров (`userData.occluder = true`). */
   refreshOccluders?(): void;
 }
@@ -293,6 +303,7 @@ export function resolveShadowSize(opts: { high: boolean; internalHeight: number;
  * когда закрыта последняя живая сцена.
  */
 export function disposeObject3D(root: THREE.Object3D): void {
+  disposeSkeletons(root);
   const seen = new Set<object>();
   const disposeTexture = (v: unknown) => {
     if (!(v instanceof THREE.Texture) || seen.has(v)) return;
@@ -381,16 +392,47 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   let assets: AssetLoader | null = null;
   let presenter: Presenter | null = null;
+  let npcSpeed: 1 | 1.5 | 2 = (session.live as { npcSpeed?: 1 | 1.5 | 2 } | undefined)?.npcSpeed ?? 1;
+  let lastOutlineItems: readonly OutlineItem[] = [];
   const characters: CharacterSet = createCharacterSet({
     session,
     parent: root,
     auras,
+    particles: ps,
     create: (c, st) => {
+      if (c.modelKey === 'spiritual-weapon') {
+        return createCharacter(assets, mats, c, st, onMesh, undefined, hooks.material);
+      }
+      if (!assets) return undefined;
+      const { def } = characterDefFor(c);
+      if (!assets.has(def.base)) return undefined;
       const appearance =
         opts.appearances?.[c.id] ?? (session as GameSession & Pick<Scene3DOptions, 'appearances'>).appearances?.[c.id];
-      return assets ? createCharacter(assets, mats, c, st, onMesh, appearance, hooks.material) : undefined;
+      return createCharacter(assets, mats, c, st, onMesh, appearance, hooks.material);
+    },
+    loadModel: async (c) => {
+      if (!assets || c.modelKey === 'spiritual-weapon') return;
+      const { def } = characterDefFor(c);
+      if (def.base.startsWith('proc:') || assets.has(def.base)) return;
+      await assets.model(def.base);
+    },
+    createWildShape: (c, form) => {
+      if (!assets) return undefined;
+      const base = WILD_SHAPE_DEFS[form].base;
+      if (!assets.has(base)) return undefined;
+      return createWildShapeCharacter(assets, mats, c, form, onMesh);
+    },
+    loadWildShapeModel: async (form) => {
+      if (!assets) return;
+      const base = WILD_SHAPE_DEFS[form].base;
+      if (assets.has(base)) return;
+      await assets.model(base);
     },
     presenting: () => presenter?.active ?? false,
+    getNpcSpeed: () => npcSpeed,
+    onViewChanged: () => {
+      if (outline && outlineHover) applyOutline(lastOutlineItems);
+    },
   });
   const surfaces: SurfaceSet = spellSurfaces(
     root,
@@ -433,6 +475,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let unsubResize: (() => void) | null = null;
   let lastCamera: THREE.Camera | null = null;
   let shake = 0;
+  let hitStop = 0;
   let time = 0;
   let endedSettle = 0;
   let endedAcc = 0;
@@ -510,6 +553,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   /** Контуры подсветки: наведённый — отдельным пульсирующим эффектом, остальные — общим. */
   function applyOutline(items: readonly OutlineItem[]) {
+    lastOutlineItems = items;
     if (!outline || !outlineHover) return;
     outline.selection.clear();
     outlineHover.selection.clear();
@@ -610,7 +654,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     renderer.info.reset();
     time += dt;
     session.live.tick();
-    characters.update(dt, state);
+    // A few frames of contact hold. Never suspend the camera, VFX, live movement or input.
+    const held = Math.min(hitStop, dt);
+    hitStop -= held;
+    characters.update(dt - held, state);
     for (let i = 0; i < propList.length; i++) (propList[i] as PropView).update(dt);
     for (let i = 0; i < torchFlames.length; i++) (torchFlames[i] as FlameHandle).update(time);
     surfaces.update(time, dt);
@@ -721,6 +768,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     controller = null;
     overlay?.dispose();
     overlay = null;
+    auras.clear();
     characters.dispose();
     for (const f of torchFlames) f.stop();
     torchFlames.length = 0;
@@ -957,9 +1005,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       root.add(atmosphere.group);
 
       // Существа и опасности.
-      characters.reconcile(st, true);
+      characters.syncEntities(st, true);
       for (const h of st.hazards) surfaces.create(h);
-      unsubState = session.subscribe((s) => characters.reconcile(s, false));
+      unsubState = session.subscribe((s) => characters.syncEntities(s, false));
 
       // Оверлеи и камеры.
       overlay = createOverlayLayer(ctx, map, opts.overlayStyle ?? OVERLAY_STYLES.stylized, {
@@ -1021,10 +1069,14 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         point: (id, where) => characters.point(id, where),
         jump: (id, from, to, o) => characters.playJump(id, from, to, o),
         setVisible: (id, v) => characters.setVisible(id, v),
+        syncEntities: () => characters.syncEntities(session.getState(), false),
         refreshEquipment(id) {
           const s = session.getState();
           const c = s.entities[id];
           if (c) characters.get(id)?.equipment?.apply(c, s);
+        },
+        hitStop(seconds) {
+          hitStop = Math.max(hitStop, seconds);
         },
         shake(k) {
           shake = Math.max(shake, k);
@@ -1048,6 +1100,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         {
           followTurns: opts.followTurns ?? true,
           speed: opts.presentSpeed ?? 1,
+          getNpcSpeed: () => npcSpeed,
           onImpact: (events) => session.presentation.notifyImpact?.(events),
         },
       );
@@ -1055,6 +1108,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       unsubPresentation = session.presentation.subscribe((p) => {
         if (p.phase === 'timeout' || p.phase === 'skipped') {
           presenter?.cancel();
+          hitStop = 0;
           characters.cancelJump();
         }
         if (p.phase !== 'start' && p.phase !== 'impact') characters.revealSettledSpawns();
@@ -1073,15 +1127,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       clearEndedCache();
       if (shadows) renderer.shadowMap.autoUpdate = true;
       presenter?.cancel();
+      hitStop = 0;
+      // Snap also restores status auras after a seek or skipped presentation.
       characters.snap(state);
-      // A seek/skip can bypass the statusApplied or statusRemoved presentation entirely.
-      auras.clear();
-      for (const actor of Object.values(state.entities)) {
-        const view = characters.get(actor.id);
-        if (!view || actor.life.state === 'dead') continue;
-        for (const s of actor.statuses) auras.add(`${actor.id}:${s.id}`, s.statusId, view.root, view.height);
-        if (actor.concentration) auras.add(`${actor.id}:conc`, 'concentration', view.root, view.height);
-      }
       for (const [id, p] of props) {
         const s = state.props[id];
         if (s) p.setState(s, true);
@@ -1113,6 +1161,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       setMode: (m) => controller?.setMode(m),
       rotate: (deg) => controller?.rotate(deg),
       zoom: (d) => controller?.zoom(d),
+    },
+
+    setNpcSpeed(mult) {
+      npcSpeed = mult;
     },
 
     resize(w, h) {

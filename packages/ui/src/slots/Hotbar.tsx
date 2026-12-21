@@ -4,7 +4,7 @@
  * Наведение подсвечивает траты в полосе ресурсов; у заклинаний с апкастом — «ящик» кругов. Справа — медальон
  * «Конец хода», слева (bg3) — компактный портрет активного персонажа.
  */
-import type { HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
+import type { GameSession, HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
 import { memo, useEffect, useRef, useState } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
@@ -13,7 +13,7 @@ import { useActor, useSessionValue, useUi } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { useTip } from '../tooltip/useTip';
-import type { SlotProps } from '../types';
+import type { NpcSpeedMultiplier, SlotProps } from '../types';
 
 const ECONOMY_GLYPH: Partial<Record<HotbarSlotVM['economy'], GlyphName>> = {
   action: 'action',
@@ -22,6 +22,77 @@ const ECONOMY_GLYPH: Partial<Record<HotbarSlotVM['economy'], GlyphName>> = {
 };
 
 type TabSel = HotbarTabId | 'all';
+
+type UsesWithLeft = { current?: number; max?: number; left?: number };
+
+export function nextNpcSpeed(cur: NpcSpeedMultiplier): NpcSpeedMultiplier {
+  if (cur === 1) return 1.5;
+  if (cur === 1.5) return 2;
+  return 1;
+}
+
+function slotNameKey(name: HotbarSlotVM['name']): string {
+  return 'key' in name ? `k:${name.key}:${JSON.stringify(name.params ?? null)}` : `t:${name.text}`;
+}
+
+function slotUsesCount(slot: HotbarSlotVM): number {
+  const u = slot.uses as UsesWithLeft | undefined;
+  if (!u) return 1;
+  return u.current ?? u.left ?? 1;
+}
+
+function slotUsesMax(slot: HotbarSlotVM): number {
+  const u = slot.uses as UsesWithLeft | undefined;
+  if (!u) return 1;
+  return u.max ?? u.current ?? u.left ?? 1;
+}
+
+/**
+ * Схлопывает одинаковые расходники/зелья (один `action`, `icon`, `name` и разные `itemId`) в один стек `×N`.
+ * Сохраняет раздельные `altAction` (выпить vs бросить) и выбирает первый доступный `itemId` при клике.
+ */
+export function stackHotbarSlots(slots: readonly HotbarSlotVM[]): HotbarSlotVM[] {
+  const order: (HotbarSlotVM | string)[] = [];
+  const groups = new Map<string, HotbarSlotVM[]>();
+  for (const s of slots) {
+    if (!s.choice.itemId) {
+      order.push(s);
+      continue;
+    }
+    const key = [
+      s.choice.action,
+      s.icon ?? '',
+      slotNameKey(s.name),
+      s.tier ?? 'primary',
+      s.choice.variant ?? '',
+      s.choice.slotLevel ?? '',
+    ].join('|');
+    const existing = groups.get(key);
+    if (existing) {
+      existing.push(s);
+    } else {
+      groups.set(key, [s]);
+      order.push(key);
+    }
+  }
+  return order.map((entry) => {
+    if (typeof entry !== 'string') return entry;
+    const group = groups.get(entry);
+    if (!group || group.length <= 1) return group?.[0] as HotbarSlotVM;
+    const rep = group.find((x) => x.enabled) ?? (group[0] as HotbarSlotVM);
+    const hotkey = group[0]?.hotkey ?? group.find((x) => x.hotkey)?.hotkey;
+    const totalCurrent = group.reduce((sum, x) => sum + slotUsesCount(x), 0);
+    const totalMax = group.reduce((sum, x) => sum + slotUsesMax(x), 0);
+    return {
+      ...rep,
+      ...(hotkey ? { hotkey } : {}),
+      active: group.some((x) => x.active),
+      ...(group.some((x) => x.urgentGlow) ? { urgentGlow: true } : {}),
+      uses: { current: totalCurrent, max: totalMax },
+      usesDisplay: 'count',
+    };
+  });
+}
 
 const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: string; compact?: boolean }) {
   const { session, setPreview } = useUi();
@@ -155,14 +226,33 @@ const SlotButton = memo(function SlotButton(props: { s: HotbarSlotVM; actor: str
 
 function ActorCard(props: { actor: string; compact: boolean }) {
   const t = useT();
-  const p = useSessionValue((vm) => vm.portrait(props.actor));
+  const data = useSessionValue((vm, s) => {
+    const p = vm.portrait(props.actor);
+    const ent = s.getState().entities[props.actor];
+    const isSummon = Boolean(
+      ent?.summon ||
+        (ent as { summonedBy?: string } | undefined)?.summonedBy ||
+        ent?.templateId === 'spiritualWeaponToken',
+    );
+    const fallbackIcon =
+      ent?.templateId === 'spiritualWeaponToken'
+        ? 'spiritual-weapon'
+        : (ent?.modelKey ?? (p?.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined));
+    return { p, isSummon, fallbackIcon };
+  });
   const tip = useTip({ kind: 'entity', id: props.actor });
+  const p = data.p;
   if (!p) return null;
   const name = t(p.name);
   return (
     <div className={`lp-actorcard ${props.compact ? 'is-compact' : ''} ${p.isTurn ? 'is-turn' : ''}`} {...tip}>
       <div className="lp-actorcard__frame lp-portrait-frame">
-        <PortraitImg portrait={p.portrait} name={name} />
+        <PortraitImg
+          portrait={p.portrait}
+          name={name}
+          isSummon={data.isSummon}
+          fallbackIcon={data.isSummon ? data.fallbackIcon : undefined}
+        />
         {p.isTurn ? <TurnBadge className="lp-actorcard__turn" title={t('ui.hud.yourTurn')} /> : null}
       </div>
       {!props.compact ? (
@@ -218,6 +308,63 @@ function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
   );
 }
 
+type LiveWithNpcSpeed = GameSession['live'] & {
+  readonly npcSpeed?: NpcSpeedMultiplier;
+  setNpcSpeed?(mult: NpcSpeedMultiplier): void;
+};
+
+function DockTools() {
+  const { session, preset, onTogglePreset, npcSpeed, onCycleNpcSpeed } = useUi();
+  const t = useT();
+  const live = session.live as LiveWithNpcSpeed | undefined;
+  const [localSpeed, setLocalSpeed] = useState<NpcSpeedMultiplier>(() => live?.npcSpeed ?? 1);
+  const speed = npcSpeed ?? localSpeed;
+  const speedText = `${speed}x`;
+  const boosted = speed > 1;
+  const presetLabel = t(preset === 'twilight' ? 'ui.hud.atmosphere.twilight' : 'ui.hud.atmosphere.sakura');
+  const atmoTip = t('ui.hud.atmosphere.tooltip', { mode: presetLabel });
+  const speedTip = t('ui.hud.npcSpeed.tooltip');
+  const speedAria = t('ui.hud.npcSpeed.label', { speed: speedText });
+  return (
+    <div className="lp-dock-tools">
+      <button
+        type="button"
+        className="lp-dock-tool lp-dock-tool--atmosphere"
+        data-dock-atmosphere={preset}
+        title={atmoTip}
+        aria-label={atmoTip}
+        onClick={(e) => {
+          if (e.detail > 0) e.currentTarget.blur();
+          onTogglePreset?.();
+        }}
+      >
+        <Glyph name={preset === 'twilight' ? 'moon' : 'sun'} />
+      </button>
+      <button
+        type="button"
+        className={`lp-dock-tool lp-dock-tool--speed ${boosted ? 'is-boosted' : ''}`}
+        data-dock-npc-speed={String(speed)}
+        title={speedTip}
+        aria-label={speedAria}
+        aria-pressed={boosted}
+        onClick={(e) => {
+          if (e.detail > 0) e.currentTarget.blur();
+          if (onCycleNpcSpeed) {
+            onCycleNpcSpeed();
+          } else {
+            const next = nextNpcSpeed(speed);
+            setLocalSpeed(next);
+            live?.setNpcSpeed?.(next);
+          }
+        }}
+      >
+        <Glyph name="fastForward" />
+        <span className="lp-dock-tool__text">{speedText}</span>
+      </button>
+    </div>
+  );
+}
+
 export function Hotbar(props: SlotProps) {
   const t = useT();
   const actor = useActor();
@@ -225,17 +372,17 @@ export function Hotbar(props: SlotProps) {
   const bar = useSessionValue((vm) => (actor ? vm.hotbar(actor) : null));
   if (!actor || !bar) return null;
   const cfg = LAYOUTS[props.layout];
-  const tabs = bar.tabs;
+  const tabs = bar.tabs.map((x) => ({ ...x, slots: stackHotbarSlots(x.slots) }));
   const effectiveTab: TabSel = tab === 'all' || tabs.some((x) => x.id === tab) ? tab : 'all';
   const current = effectiveTab === 'all' ? null : tabs.find((x) => x.id === effectiveTab);
   const allSlots = tabs.flatMap((x) => x.slots);
   const primarySlots = current
     ? current.slots
-    : [
+    : stackHotbarSlots([
         ...allSlots.filter((x) => x.tier === 'urgent'),
         ...allSlots.filter((x) => x.tier !== 'urgent' && x.tier !== 'utility'),
-      ];
-  const utilitySlots = current ? [] : allSlots.filter((x) => x.tier === 'utility');
+      ]);
+  const utilitySlots = current ? [] : stackHotbarSlots(allSlots.filter((x) => x.tier === 'utility'));
   const minCells = Math.min(cfg.hotbarCells, 10);
   const empty = Math.max(0, minCells - primarySlots.length);
   return (
@@ -276,7 +423,10 @@ export function Hotbar(props: SlotProps) {
           </fieldset>
         ) : null}
       </div>
-      <EndTurn endTurn={bar.endTurn} />
+      <div className="lp-dock-right">
+        <EndTurn endTurn={bar.endTurn} />
+        <DockTools />
+      </div>
     </div>
   );
 }

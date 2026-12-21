@@ -16,7 +16,8 @@
 
 import { firstAid, rollDeathSave } from '../combat/death';
 import { pulseGuardians } from '../combat/guardians';
-import { damageProp, expireHazards, hazardTurn, igniteArea } from '../combat/hazards';
+import { damageProp, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
+import { summonEffect } from '../combat/summons';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import type { AiReactionDecider } from '../context';
@@ -24,6 +25,7 @@ import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
+import { evaluateValue } from '../math/values';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { defaultSpellSlotLevel, hasMartialArts, requireCreature } from '../queries/creature';
@@ -32,6 +34,7 @@ import { rollDie } from '../rng/dice';
 import { hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
 import { detAtan2, facingBetween } from '../spatial/vision';
+import { removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { endConcentration, startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
@@ -49,6 +52,9 @@ import {
   isAttackActionPart,
   isLightExtraAttack,
   lightExtraEconomy,
+  markForMove,
+  quickened,
+  targetCount,
   unarmedLineage,
   validateAction,
   type WeaponUse,
@@ -110,6 +116,7 @@ export function makeSession(
     ...(decideAiReaction ? { decideAiReaction } : {}),
     hooks: (extra) => ({
       damage: damageHook(session),
+      summon: summonEffect,
       attack: (d, effect, ctx, c, out) => {
         const self = ctx.roles.self;
         const attacker = self !== undefined ? d.entities[self] : undefined;
@@ -187,12 +194,31 @@ function resolveTargets(
   cmd: UseActionCommand,
 ): ResolvedTargets {
   const t = def.targeting;
+  const spec = cmd.targets ?? {};
   if (t.type === 'self') return { entities: [actor.id], props: [] };
-  if (t.type === 'creature')
-    return { entities: [...(cmd.targets.entities ?? [])], props: [...(cmd.targets.props ?? [])] };
-  if (t.type === 'point')
-    return { entities: [], props: [], ...(cmd.targets.point ? { point: { ...cmd.targets.point } } : {}) };
-  const area = resolveArea(actor, t, cmd.targets.point, cmd.targets.direction);
+  if (t.type === 'creature') {
+    const entities = [...(spec.entities ?? [])];
+    const props = [...(spec.props ?? [])];
+    const first = draft.entities[entities[0] ?? ''];
+    if (def.id === 'hailOfThorns' && first) {
+      const area: ResolvedArea = {
+        shape: 'sphere',
+        origin: { ...first.pos },
+        size: toMeters({ ft: 5 }),
+        fromHeight: TARGET_CENTER_HEIGHT,
+      };
+      return {
+        area,
+        entities: creaturesInArea(draft, session.map, area, { excludeNeutral: true }),
+        props: propsInArea(draft, session, area),
+      };
+    }
+    if (def.id === 'eldritchBlast' && first && entities.length === 1 && !props.length)
+      while (entities.length < targetCount(draft, def, actor.id, session.content)) entities.push(first.id);
+    return { entities, props };
+  }
+  if (t.type === 'point') return { entities: [], props: [], ...(spec.point ? { point: { ...spec.point } } : {}) };
+  const area = resolveArea(actor, t, spec.point, spec.direction);
   if (!area) return { entities: [], props: [] };
   const excludeNeutral =
     def.tags.includes('harmful') ||
@@ -215,7 +241,7 @@ function resolveTargets(
     entities,
     props: propsInArea(draft, session, area),
     area,
-    ...(cmd.targets.point ? { point: { ...cmd.targets.point } } : {}),
+    ...(spec.point ? { point: { ...spec.point } } : {}),
   };
 }
 
@@ -236,7 +262,8 @@ function payAction(
   if (turn && mine) {
     const e = def.economy;
     if (e === 'action') {
-      if (isAttackActionPart(def) && turn.attacksLeft > 0) turn.attacksLeft -= 1;
+      if (quickened(actor, def)) removeStatuses(draft, actor.id, 'quickenedSpellReady', content, out);
+      else if (isAttackActionPart(def) && turn.attacksLeft > 0) turn.attacksLeft -= 1;
       else if (
         canUseHaste(draft, actor, def) &&
         (turn.actionUsed >= actionsAllowed(draft, actor.id, content) ||
@@ -272,7 +299,8 @@ function payAction(
     if (level !== undefined && turn && mine && def.spell) turn.spellSlotSpentThisTurn = true;
   }
   const l = def.limits;
-  if (l) {
+  // Stunning Strike uses its once-per-turn limit on a hit, not the attempt.
+  if (l && def.id !== 'stunningStrike') {
     if ('recharge' in l) addUsage(actor, 'recharge', def.id);
     else addUsage(actor, l.per, `action:${def.id}`);
   }
@@ -351,12 +379,13 @@ export function resolveActionIn(
   };
   const base = content.actions[cmd.action];
   if (!base) throw new Error(`rules.error.unknownAction: ${cmd.action}`);
+  const cmdTargets = cmd.targets ?? {};
   if (!mode.free) {
-    const v = validateAction(draft, cmd.actor, cmd.action, cmd.targets, opts, content, map);
+    const v = validateAction(draft, cmd.actor, cmd.action, cmdTargets, opts, content, map);
     if (!v.ok) throw new Error(`rules.error.invalidAction: ${v.reasons.map((r) => r.code).join(',')}`);
   }
   const actor = requireCreature(draft, cmd.actor);
-  const targetId = cmd.targets.entities?.[0];
+  const targetId = cmdTargets.entities?.[0];
   const target = targetId !== undefined ? draft.entities[targetId] : undefined;
   const resolvedSlot =
     cmd.slotLevel ??
@@ -372,13 +401,13 @@ export function resolveActionIn(
   const slotLevel = castLevel(def, resolvedSlot);
   const source = mode.free ? undefined : actionSource(draft, actor, cmd.action, content, cmd.itemId);
   const event: EvalEvent = { action: def.id, ...(slotLevel !== undefined ? { slotLevel } : {}) };
-  const first = cmd.targets.entities?.[0];
+  const first = cmdTargets.entities?.[0];
 
   emit(draft, out, {
     t: 'actionDeclared',
     actor: actor.id,
     action: def.id,
-    targets: cloneState(cmd.targets),
+    targets: cloneState(cmdTargets),
     ...(slotLevel !== undefined ? { slotLevel } : {}),
   });
   // `endsOn actionDeclared` (Hidden кончается, когда носитель творит заклинание).
@@ -425,23 +454,38 @@ export function resolveActionIn(
   const concentration = def.spell?.concentration === true;
   if (concentration) {
     startConcentration(draft, actor.id, def.id, content, out);
-    if (actor.concentration && slotLevel !== undefined) actor.concentration.slotLevel = slotLevel;
+    const conc = actor.concentration;
+    if (conc) {
+      if (slotLevel !== undefined) conc.slotLevel = slotLevel;
+      if (cmd.variant) conc.variant = cmd.variant;
+      if (def.id === 'callLightning' && cmdTargets.point) conc.point = { ...cmdTargets.point };
+      if ((def.id === 'hex' || def.id === 'huntersMark') && first) conc.markedId = first;
+    }
   }
+  const mark = markForMove(def.id);
+  if (mark && first && actor.concentration) {
+    const previous = draft.entities[actor.concentration.markedId ?? ''];
+    actor.concentration.markedId = first;
+    for (const inst of [...(previous?.statuses ?? [])])
+      if (previous && inst.statusId === mark && inst.sourceId === actor.id)
+        removeStatusInstance(draft, previous.id, inst.id, content, out);
+  }
+  if (def.id === 'wildShape') removeStatuses(draft, actor.id, 'wildShape', content, out);
 
-  const targets = resolveTargets(draft, session, actor, def, cmd);
+  const targets = resolveTargets(draft, session, actor, def, { ...cmd, targets: cmdTargets });
   // Поворачиваем действующего лицом к выбранной цели / точке / направлению (если не self).
   if (def.targeting.type !== 'self') {
     const aimPoint =
       (first !== undefined && first !== actor.id ? draft.entities[first]?.pos : undefined) ??
-      cmd.targets.point ??
+      cmdTargets.point ??
       targets.area?.origin;
     let newFacing = aimPoint ? facingBetween(actor.pos, aimPoint) : undefined;
     if (
       newFacing === undefined &&
-      cmd.targets.direction &&
-      cmd.targets.direction.x * cmd.targets.direction.x + cmd.targets.direction.z * cmd.targets.direction.z > 1e-12
+      cmdTargets.direction &&
+      cmdTargets.direction.x * cmdTargets.direction.x + cmdTargets.direction.z * cmdTargets.direction.z > 1e-12
     ) {
-      newFacing = detAtan2(cmd.targets.direction.x, cmd.targets.direction.z);
+      newFacing = detAtan2(cmdTargets.direction.x, cmdTargets.direction.z);
     }
     if (newFacing !== undefined) {
       actor.facing = newFacing;
@@ -467,13 +511,16 @@ export function resolveActionIn(
       : {}),
     ...(slotLevel !== undefined ? { slotLevel } : {}),
     ...(unarmedLineage(def, content) ? { attackAbility: unarmedAbility } : {}),
-    ...(concentration ? { concentrationOf: actor.id } : {}),
+    ...(concentration || mark ? { concentrationOf: actor.id } : {}),
     ...(weapon.def?.weapon ? { weaponDamageType: weapon.def.weapon.damageType } : {}),
   };
   const from = out.length;
   const point = targets.point ?? targets.area?.origin;
   runEffects(draft, session, def.outcomes.once, { ...baseCtx, ...(point ? { point } : {}) }, out);
 
+  if (def.targeting.type === 'point' && point)
+    runEffects(draft, session, def.outcomes.always, { ...baseCtx, point }, out);
+  if (def.id === 'moveMoonbeam' && point) moveMoonbeam(draft, session, actor.id, point, out);
   if (def.id === 'spiritGuardians') for (const id of targets.entities) addUsage(actor, 'turn', `guardians:${id}`);
   const res = def.resolution;
   if (res.kind === 'attack') {
@@ -513,7 +560,8 @@ export function resolveActionIn(
         base: baseCtx,
         event,
         origin:
-          targets.area?.origin && def.targeting.type === 'area' && def.targeting.origin === 'point'
+          targets.area?.origin &&
+          (def.id === 'hailOfThorns' || (def.targeting.type === 'area' && def.targeting.origin === 'point'))
             ? targets.area.origin
             : actor.pos,
       },
@@ -525,6 +573,9 @@ export function resolveActionIn(
     resolveContest(draft, session, actor, def, targets, baseCtx, event, out);
   }
 
+  // Preserve Life shares one pool, healing in the order selected, capped per creature.
+  const pool = def.id === 'preserveLife' ? def.outcomes.always?.find((e) => e.e === 'heal') : undefined;
+  let healingLeft = pool ? evaluateValue(pool.amount, valueContext(draft, content, baseCtx)) : 0;
   const missileTargets = new Set<EntityId>();
   let autoSpellBonusApplied = false;
   const autoHasDamage =
@@ -548,8 +599,16 @@ export function resolveActionIn(
       continue;
     }
     if (!t || t.life.state === 'dead') continue;
-    runEffects(draft, session, def.outcomes.always, { ...baseCtx, roles: { ...roles, target: id } }, out);
-    if (autoHasDamage && !autoSpellBonusApplied && draft.entities[id]?.life.state !== 'dead') {
+    const targetCtx = { ...baseCtx, roles: { ...roles, target: id } };
+    if (pool) {
+      const before = t.hp.current;
+      runEffects(draft, session, [{ ...pool, amount: healingLeft }], targetCtx, out);
+      healingLeft -= t.hp.current - before;
+      if (healingLeft <= 0) break;
+      continue;
+    }
+    runEffects(draft, session, def.outcomes.always, targetCtx, out);
+    if (autoHasDamage && !autoSpellBonusApplied && draft.entities[id] && draft.entities[id]?.life.state !== 'dead') {
       autoSpellBonusApplied = true;
       const firstDmg = (def.outcomes.always ?? []).find(isTargetDamage);
       const firstType = firstDmg && firstDmg.type !== 'weapon' ? firstDmg.type : undefined;
@@ -833,13 +892,11 @@ export function resumeAfterReaction(
 // ─── Границы хода и раунда (A5) ─────────────────────────────────────────────
 
 function turnStartIn(draft: GameState, session: Session, who: EntityId, out: GameEvent[]): void {
-  const paused = draft.combat?.groupTurns ? new Set(Object.keys(draft.combat.groupTurns)) : undefined;
-  if (paused && paused.size > 0) {
-    resetUsage(
-      draft,
-      ['turn'],
-      Object.keys(draft.entities).filter((id) => !paused.has(id)),
-    );
+  const inSharedGroup =
+    (draft.combat?.groupTurns !== undefined && Object.keys(draft.combat.groupTurns).length > 0) ||
+    (draft.combat?.groupDone !== undefined && draft.combat.groupDone.length > 0);
+  if (inSharedGroup) {
+    resetUsage(draft, ['turn'], [who]);
   } else {
     resetUsage(draft, ['turn']);
   }

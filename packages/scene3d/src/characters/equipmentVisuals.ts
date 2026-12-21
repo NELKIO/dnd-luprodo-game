@@ -5,12 +5,12 @@
  */
 import type { Creature, GameState } from '@luprodo/rules';
 import * as THREE from 'three';
-import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { AssetLoader } from '../assets';
 import { mergeSimple } from '../buildMap';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
 import { PALETTE } from '../materials/palette';
 import { Sculpt } from '../sculpt';
+import { cloneRig, disposeSkeletons } from '../skinned';
 import { type ForgedWeapon, forge } from './armory';
 
 export type VisualKey =
@@ -50,6 +50,7 @@ export const VISUALS: Record<VisualKey, VisualDef> = {
   whip: { proc: 'whip' },
   dagger: { model: 'kaykit-adventurers/items/dagger' },
   mace: { proc: 'mace' },
+  warhammer: { proc: 'warhammer' },
   staff: { model: 'kaykit-adventurers/items/staff' },
   shield_round: { model: 'kaykit-adventurers/items/shield_round_color' },
   shield_badge: { model: 'kaykit-adventurers/items/shield_badge_color' },
@@ -81,11 +82,15 @@ export function visualForItem(defId: string, templateId: string, slot: string, c
     case 'dagger':
       return 'dagger';
     case 'mace':
+    case 'club':
       return 'mace';
+    case 'warhammer':
+      return 'warhammer';
     case 'quarterstaff':
       return classId === 'druid' ? 'druidStaff' : 'staff';
     case 'shield':
-      return skeleton ? 'skeleton_shield' : templateId === 'tamir' ? 'shield_badge' : 'shield_round';
+      if (skeleton) return 'skeleton_shield';
+      return templateId === 'tamir' || templateId === 'royalGuard' ? 'shield_badge' : 'shield_round';
     case 'mentorShield':
       return 'shield_mentor';
     case 'shortbow':
@@ -94,6 +99,7 @@ export function visualForItem(defId: string, templateId: string, slot: string, c
       return 'longbow';
     case 'lightCrossbow':
     case 'handCrossbow':
+    case 'heavyCrossbow':
       return 'crossbow';
     default:
       if (slot === 'offHand' && defId.toLowerCase().includes('shield')) return 'shield_round';
@@ -344,7 +350,7 @@ export function makeVisual(assets: AssetLoader, key: VisualKey, em: EquipmentMat
     }
     obj = base.clone(true);
   } else if (def.model && assets.has(def.model)) {
-    obj = skClone(assets.get(def.model).scene);
+    obj = cloneRig(assets.get(def.model).scene);
   }
   if (!obj) return null;
   if (def.scale) obj.scale.multiplyScalar(def.scale);
@@ -374,7 +380,12 @@ export function makeVisual(assets: AssetLoader, key: VisualKey, em: EquipmentMat
   return obj;
 }
 
+const TWO_HAND_GRIPS = new Set<VisualKey>(['greatsword', 'greataxe', 'staff', 'druidStaff', 'spear', 'warhammer']);
+
 export interface EquipmentRig {
+  readonly twoHanded: boolean;
+  readonly meleeKind: VisualKey | null;
+  weaponOrigin(): THREE.Vector3 | undefined;
   /** Обновить снаряжение по состоянию (надето / снято). */
   apply(c: Creature, state: GameState): void;
   /** Взять дальнобойное оружие в руки (на время выстрела) или вернуть ближнее. */
@@ -430,7 +441,11 @@ export function createEquipmentRig(
   let keys = { main: null as VisualKey | null, off: null as VisualKey | null, ranged: null as VisualKey | null };
   let mode: 'melee' | 'ranged' = 'melee';
 
-  const detach = (o: THREE.Object3D | null) => o?.parent?.remove(o);
+  const releaseSlot = (o: THREE.Object3D | null) => {
+    if (!o) return;
+    o.removeFromParent();
+    disposeSkeletons(o);
+  };
 
   const collectVisible = (root: THREE.Object3D | null) => {
     if (!root?.visible || !root.parent) return;
@@ -453,7 +468,7 @@ export function createEquipmentRig(
     if (slots.off) slots.off.visible = true;
     if (!r) return;
     r.visible = true;
-    detach(r);
+    r.removeFromParent();
     const k = keys.ranged;
     const isBow = k === 'shortbow' || k === 'longbow';
     const arrow = isBow ? r.getObjectByName('bow:arrow') : undefined;
@@ -480,6 +495,15 @@ export function createEquipmentRig(
   };
 
   const rig: EquipmentRig = {
+    get twoHanded() {
+      return !!keys.main && TWO_HAND_GRIPS.has(keys.main);
+    },
+    get meleeKind() {
+      return keys.main;
+    },
+    weaponOrigin() {
+      return slots.main?.getWorldPosition(new THREE.Vector3());
+    },
     get hasRanged() {
       return !!slots.ranged;
     },
@@ -499,7 +523,7 @@ export function createEquipmentRig(
       if (next.main === keys.main && next.off === keys.off && next.ranged === keys.ranged) return;
       for (const s of ['main', 'off', 'ranged'] as const) {
         if (next[s] === keys[s]) continue;
-        detach(slots[s]);
+        releaseSlot(slots[s]);
         slots[s] = next[s] ? makeVisual(assets, next[s] as VisualKey, opts) : null;
       }
       keys = next;
@@ -533,7 +557,7 @@ export function createEquipmentRig(
     },
     dispose() {
       for (const s of ['main', 'off', 'ranged'] as const) {
-        detach(slots[s]);
+        releaseSlot(slots[s]);
         slots[s] = null;
       }
       visibleMeshes.length = 0;

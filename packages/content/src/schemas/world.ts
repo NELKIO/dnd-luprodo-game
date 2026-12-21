@@ -177,6 +177,8 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
   equipment: z.strictObject(equipmentShape).optional(),
   inventory: z.array(IdSchema).optional(),
   spellcasting: z.strictObject({ ability: AbilitySchema }).optional(),
+  immunities: z.array(DamageTypeSchema).optional(),
+  conditionImmunities: z.array(IdSchema).optional(),
   senses: z.array(z.strictObject({ sense: z.enum(SENSES), range: DistanceSchema })).optional(),
   tags: z.array(IdSchema).optional(),
   modelKey: z.string().min(1),

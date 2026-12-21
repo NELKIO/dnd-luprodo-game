@@ -254,6 +254,7 @@ export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): Surface
       return live.size + base.size;
     },
     ids: () => [...base.ids(), ...live.keys()],
+    center: (id) => live.get(id)?.mesh.position.clone() ?? base.center?.(id),
     has: (id) => live.has(id) || base.has(id),
     create: sync,
     change: sync,

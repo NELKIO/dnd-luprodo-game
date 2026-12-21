@@ -14,6 +14,7 @@ export {
   touchesHazard,
 } from './combat/hazards';
 export { startCombat } from './combat/initiative';
+export { despawnSummon } from './combat/summons';
 export { beginTurn, checkCombatEnd, endTurn, sharedTurnGroup, switchTurnActor } from './combat/turns';
 export { type EvalContext, type EvalEvent, evaluateCondition } from './conditions/evaluate';
 export {

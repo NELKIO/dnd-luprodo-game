@@ -2,9 +2,11 @@
  * Скорость ходьбы в метрах: база шаблона + `speed.add` → тяжёлый доспех без нужной Силы (−10 фт) →
  * × `speed.multiply`. Любой `speed.set` (Grappled, Paralyzed: 0) побеждает всё остальное (берётся наименьший).
  */
-import { activeStatusIds } from '../conditions/predicates';
+
+import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
+import { creatureInArea, resolveArea } from '../pipeline/targets';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
 import type { GameState } from '../types/state';
@@ -36,7 +38,15 @@ function walkingSpeed(state: GameState, who: EntityId, content: ContentBundle, i
 
   let set: number | undefined;
   let speed = toMeters(template.speed);
-  let factor = 1;
+  const aura = content.actions.spiritGuardians?.targeting;
+  const slowed =
+    aura?.type === 'area' &&
+    Object.values(state.entities).some((owner) => {
+      if (owner.concentration?.actionId !== 'spiritGuardians' || relationOf(owner, c) !== 'enemy') return false;
+      const area = resolveArea(owner, aura, undefined, undefined);
+      return !!area && creatureInArea(c, area);
+    });
+  let factor = slowed ? 0.5 : 1;
   for (const a of mods) {
     const m = a.mod;
     if (m.m !== 'speed') continue;

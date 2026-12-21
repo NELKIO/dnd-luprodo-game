@@ -46,7 +46,7 @@ import type { Creature, GameState, ReactionPrompt } from '../types/state';
 import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './economy';
 import { runEffects } from './run';
 import { ask, cloneState, PipelinePause, type Session, type WindowContext } from './session';
-import { EPS, lineOfSightFn } from './targets';
+import { EPS, lineOfSightFn, reachOf } from './targets';
 
 /** Исход броска для предиката `outcome`. */
 export function rollOutcomeEvent(roll: RollBreakdown): EvalEvent['outcome'] {
@@ -144,6 +144,15 @@ function eligible(
 ): boolean {
   const content = session.content;
   if (c.life.state !== 'alive') return false;
+  if (def.id === 'riposte') {
+    const attacker = state.entities[roles.attacker ?? ''];
+    if (!attacker || creatureDistance(c, attacker) > reachOf(state, c, content) + EPS) return false;
+  }
+  if (
+    (def.minSlotLevel || def.cost.some((x) => x.res === 'spellSlot')) &&
+    c.statuses.some((s) => s.statusId === 'wildShape')
+  )
+    return false;
   const usesReaction = def.cost.some((x) => x.res === ECONOMY.reaction);
   const los = lineOfSightFn(state, session.map);
   const ectx = { state, content, roles, event: windowEvent(ctx), ...(los ? { lineOfSight: los } : {}) };
@@ -219,7 +228,13 @@ function payAndRun(
     draft,
     session,
     def.do,
-    { roles, window: ctx, dealer: c.id, event: windowEvent(ctx), ...(level !== undefined ? { slotLevel: level } : {}) },
+    {
+      roles,
+      window: ctx,
+      dealer: c.id,
+      event: windowEvent(ctx),
+      ...(level !== undefined ? { slotLevel: level } : def.id === 'hellishRebuke' ? { slotLevel: 2 } : {}),
+    },
     out,
     ctx.roll ? { roll: ctx.roll } : undefined,
   );

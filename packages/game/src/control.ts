@@ -1,7 +1,10 @@
 import type { Command, Creature, GameState, PlayerId } from '@luprodo/rules';
 
-export function controllable(c: Creature | undefined, player?: PlayerId): boolean {
-  return !!c && c.controller !== 'ai' && (player === undefined || c.controller === player);
+export function controllable(c: Creature | undefined, player?: PlayerId, state?: GameState): boolean {
+  if (!c || c.controller === 'ai') return false;
+  if (player === undefined || c.controller === player) return true;
+  const owner = c.summon?.ownerId ? state?.entities[c.summon.ownerId] : undefined;
+  return !!owner && owner.controller !== 'ai' && owner.controller === player;
 }
 
 /** Combat commands are owned by the turn actor, except for interrupting reactions. */
@@ -9,7 +12,10 @@ export function ownsCommand(state: GameState, cmd: Command, player: PlayerId): b
   if (state.pendingReaction || cmd.t === 'reaction') {
     const prompt = state.pendingReaction;
     return (
-      !!prompt && cmd.t === 'reaction' && prompt.id === cmd.promptId && controllable(state.entities[prompt.who], player)
+      !!prompt &&
+      cmd.t === 'reaction' &&
+      prompt.id === cmd.promptId &&
+      controllable(state.entities[prompt.who], player, state)
     );
   }
   if (cmd.t === 'transferItem') {
@@ -19,12 +25,12 @@ export function ownsCommand(state: GameState, cmd: Command, player: PlayerId): b
       !state.party.members.includes(cmd.from) &&
       state.entities[cmd.from]?.life.state === 'dead';
     const owner = typeof cmd.from === 'string' && !corpse ? cmd.from : cmd.to;
-    return (!state.combat || state.combat.turn.actorId === owner) && controllable(state.entities[owner], player);
+    return (!state.combat || state.combat.turn.actorId === owner) && controllable(state.entities[owner], player, state);
   }
-  if (!('actor' in cmd) || typeof cmd.actor !== 'string' || !controllable(state.entities[cmd.actor], player))
+  if (!('actor' in cmd) || typeof cmd.actor !== 'string' || !controllable(state.entities[cmd.actor], player, state))
     return false;
   if (cmd.t === 'switchTurnActor') {
-    return !!state.combat && controllable(state.entities[state.combat.turn.actorId], player);
+    return !!state.combat && controllable(state.entities[state.combat.turn.actorId], player, state);
   }
   return (
     cmd.t === 'setReactionPolicy' ||

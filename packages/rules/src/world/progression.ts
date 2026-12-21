@@ -1,3 +1,4 @@
+import { despawnSummon } from '../combat/summons';
 import { type Draft, reject } from '../context';
 import { applyHealing } from '../effects/life';
 import { emit } from '../events/emit';
@@ -11,6 +12,7 @@ import { removeStatusInstance } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { Command } from '../types/commands';
+import type { DurationSpec } from '../types/content';
 import type { ValueExpr } from '../types/core';
 import type { Creature, InstanceDuration } from '../types/state';
 
@@ -80,6 +82,13 @@ export function levelUp(d: Draft, cmd: Extract<Command, { t: 'levelUp' }>): void
   if (!cl) reject('notKnown');
   const def = content.classes[cl.classId];
   if (!def) reject('notKnown');
+  const hpBonus = () =>
+    collectModifiers(s, c.id, content).reduce(
+      (sum, { mod }) =>
+        sum + (mod.m === 'hpMax' ? evaluateValue(mod.add, { state: s, content, roles: { self: c.id } }) : 0),
+      0,
+    );
+  const beforeBonus = hpBonus();
   cl.level++;
   const choice = cmd.choice;
   if (choice?.subclassId) {
@@ -109,11 +118,30 @@ export function levelUp(d: Draft, cmd: Extract<Command, { t: 'levelUp' }>): void
     c.weaponMasteries = unique;
   }
   const gain = cmd.hpMode === 'roll' ? rollDie(s.rng, def.hitDie) : def.hitDie / 2 + 1;
-  const hp = Math.max(1, gain + abilityMod(c.abilities.con));
+  const hp = Math.max(1, gain + abilityMod(c.abilities.con)) + hpBonus() - beforeBonus;
   c.hp.max += hp;
   if (c.life.state === 'alive') c.hp.current += hp;
   updateResources(d, c);
   emit(s, out, { t: 'levelUp', who: c.id, level, hp });
+}
+
+function isShortDuration(duration: DurationSpec | InstanceDuration | undefined): boolean {
+  if (!duration || typeof duration === 'string') return false;
+  if ('until' in duration) return true;
+  if ('untilRest' in duration) return duration.untilRest === 'short';
+  if ('rounds' in duration) return duration.rounds < 600;
+  if ('minutes' in duration) return duration.minutes < 60;
+  if ('hours' in duration) return duration.hours < 1;
+  return false;
+}
+
+function durationExpiresOnLongRest(duration: DurationSpec | InstanceDuration | undefined): boolean {
+  if (!duration || typeof duration === 'string') return false;
+  if ('until' in duration || 'untilRest' in duration) return true;
+  if ('rounds' in duration) return duration.rounds <= 4800;
+  if ('minutes' in duration) return duration.minutes <= 480;
+  if ('hours' in duration) return duration.hours <= 8;
+  return false;
 }
 
 function expires(duration: InstanceDuration, long: boolean): boolean {
@@ -151,6 +179,14 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
         c.hp.temp = 0;
         emit(s, out, { t: 'tempHp', target: who, amount: 0 });
       }
+    } else if (c.concentration) {
+      const actionDur = content.actions[c.concentration.actionId]?.spell?.duration;
+      const shouldEnd =
+        actionDur !== undefined
+          ? isShortDuration(actionDur)
+          : c.concentration.expiresAtRound !== undefined &&
+            c.concentration.expiresAtRound - (s.combat?.round ?? 1) < 600;
+      if (shouldEnd) endConcentration(s, who, content, out);
     }
     for (const cl of c.classes) {
       if (long) {
@@ -204,6 +240,13 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
         }
         continue;
       }
+      const partial = content.resources[res]?.shortRestRestore;
+      if (!long && partial) {
+        const delta = Math.min(partial, pool.max - pool.current);
+        pool.current += delta;
+        if (delta) emit(s, out, { t: 'resource', who, res, delta });
+        continue;
+      }
       const recharge =
         res === 'bardicInspiration' && featuresOf(c, content).includes('fontOfInspiration')
           ? 'shortRest'
@@ -218,6 +261,35 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
       if (pool.byLevelMax) pool.byLevel = [...pool.byLevelMax];
       if (delta) emit(s, out, { t: 'resource', who, res, delta });
     }
+  }
+  const curRound = s.combat?.round ?? 1;
+  for (const c of Object.values(s.entities)) {
+    if (!c.summon?.ephemeral) continue;
+    const actionDur = content.actions[c.summon.sourceAction]?.spell?.duration;
+    const expired =
+      c.summon.expiresAtRound !== undefined
+        ? long
+          ? c.summon.expiresAtRound - curRound <= 4800
+          : c.summon.expiresAtRound - curRound < 600
+        : long
+          ? durationExpiresOnLongRest(actionDur)
+          : isShortDuration(actionDur);
+    if (expired) despawnSummon(s, c.id, content, out);
+  }
+  for (const h of [...s.hazards]) {
+    const defDur = content.hazards[h.hazard]?.duration;
+    const expired =
+      h.expiresAtRound !== undefined
+        ? long
+          ? h.expiresAtRound - curRound <= 4800
+          : h.expiresAtRound - curRound < 600
+        : long
+          ? durationExpiresOnLongRest(defDur)
+          : isShortDuration(defDur);
+    if (!expired) continue;
+    const idx = s.hazards.indexOf(h);
+    if (idx >= 0) s.hazards.splice(idx, 1);
+    emit(s, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
   }
   emit(s, out, { t: 'rested', kind });
 }

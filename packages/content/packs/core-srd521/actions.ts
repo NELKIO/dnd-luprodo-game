@@ -39,6 +39,37 @@ const UNARMED_PATCHES: Record<'damage' | 'grapple' | 'shovePush' | 'shoveProne',
 const unarmedVariants = (actionId: string, ids: (keyof typeof UNARMED_PATCHES)[]) =>
   ids.map((id) => A.variant(actionId, id, UNARMED_PATCHES[id]));
 
+function wildShape(form: 'wolf' | 'direWolf'): ActionDef['outcomes'] {
+  return {
+    always: [
+      {
+        e: 'if',
+        cond: { p: 'hasFeature', who: 'self', feature: 'circleForms' },
+        // biome-ignore lint/suspicious/noThenProperty: effect branch
+        then: [{ e: 'tempHp', to: 'self', amount: { mul: [{ level: { class: 'druid' } }, 3] } }],
+        else: [{ e: 'tempHp', to: 'self', amount: { level: { class: 'druid' } } }],
+      },
+      { e: 'applyStatus', to: 'self', status: 'wildShape', params: { form }, duration: { hours: 1 } },
+      { e: 'grantAction', action: form === 'wolf' ? 'beastBite' : 'direBite', until: { hours: 1 } },
+      { e: 'grantAction', action: 'revertWildShape', until: { hours: 1 } },
+    ],
+  };
+}
+function bite(dire: boolean): ActionDef['outcomes'] {
+  return {
+    onHit: [
+      { e: 'damage', amount: { sum: [{ dice: dire ? '2d6' : '2d4' }, { abilityMod: 'attack' }] }, type: 'piercing' },
+      ...(dire ? [{ e: 'damage', type: 'radiant', amount: { dice: '1d4' } } as const] : []),
+      {
+        e: 'if',
+        cond: { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+        // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов
+        then: [{ e: 'save', who: 'target', ability: 'str', dc: { formula: 'weaponMastery' }, onFail: [KNOCK_PRONE] }],
+      },
+    ],
+  };
+}
+
 export const baseActions: (ActionDef | ActionExtension)[] = [
   A.action('meleeAttack', {
     icon: 'melee-attack',
@@ -107,9 +138,13 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     tags: [],
     economy: 'action',
     requires: { p: 'hasStatus', who: 'self', status: 'grappled' },
-    targeting: { type: 'creature', range: 'reach', filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' } },
+    targeting: {
+      type: 'creature',
+      range: 'reach',
+      filter: { p: 'hasStatus', who: 'self', status: 'grappled', from: 'target' },
+    },
     resolution: ESCAPE_CHECK,
-    outcomes: { onCheckSuccess: [{ e: 'removeStatus', from: 'self', status: 'grappled' }] },
+    outcomes: { onCheckSuccess: [{ e: 'removeStatus', from: 'self', source: 'target', status: 'grappled' }] },
     variants: [
       A.variant('escapeGrapple', 'athletics', {}),
       A.variant('escapeGrapple', 'acrobatics', {
@@ -123,7 +158,7 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     economy: 'action',
     requires: { p: 'hasStatus', who: 'self', status: 'restrained' },
     targeting: { type: 'self' },
-    resolution: { kind: 'abilityCheck', ability: 'str', skill: 'athletics', dc: { spellSave: 'source' } },
+    resolution: { kind: 'abilityCheck', ability: 'str', dc: { spellSave: 'source' } },
     outcomes: { onCheckSuccess: [{ e: 'removeStatus', from: 'self', status: 'restrained' }] },
   }),
   A.action('throw', {
@@ -444,7 +479,23 @@ export const classActions: ActionDef[] = [
     tags: [],
     economy: 'action',
     costs: [{ res: 'channelDivinity', amount: 1 }],
-    targeting: { type: 'creature', range: { ft: 30 }, filter: { ref: 'bloodied' } },
+    targeting: {
+      type: 'creature',
+      range: { ft: 30 },
+      count: { mul: [{ level: { class: 'cleric' } }, 5] },
+      distinct: true,
+      filter: {
+        all: [
+          {
+            any: [
+              { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+              { p: 'relation', a: 'self', b: 'target', is: 'self' },
+            ],
+          },
+          { p: 'hp', who: 'target', cmp: '<=', value: { percent: 50 } },
+        ],
+      },
+    },
     resolution: { kind: 'auto' },
     outcomes: {
       always: [{ e: 'heal', amount: { mul: [{ level: { class: 'cleric' } }, 5] }, upToPercentOfMax: 50 }],
@@ -494,33 +545,51 @@ export const classActions: ActionDef[] = [
     costs: [{ res: 'wildShape', amount: 1 }],
     targeting: { type: 'self' },
     resolution: { kind: 'auto' },
-    outcomes: {
-      always: [
-        {
-          e: 'if',
-          cond: { p: 'hasFeature', who: 'self', feature: 'circleForms' },
-          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
-          then: [{ e: 'tempHp', to: 'self', amount: { mul: [{ level: { class: 'druid' } }, 3] } }],
-          else: [{ e: 'tempHp', to: 'self', amount: { sum: [{ level: { class: 'druid' } }, 5] } }],
-        },
-        selfStatus('wildShape', { hours: 1 }),
-      ],
-    },
+    outcomes: wildShape('wolf'),
+    variants: [
+      A.variant('wildShape', 'wolf', {}),
+      A.variant('wildShape', 'direWolf', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'circleForms' },
+        outcomes: wildShape('direWolf'),
+      }),
+    ],
   }),
-  A.action('beastClaw', {
+  A.action('revertWildShape', {
+    icon: 'wild-shape',
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'removeStatus', status: 'wildShape' }] },
+  }),
+  A.action('beastBite', {
     icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: bite(false),
+  }),
+  A.action('moveMoonbeam', {
+    icon: 'moonbeam',
+    tags: ['harmful'],
+    economy: 'action',
+    targeting: { type: 'point', range: { ft: 60 } },
+    resolution: { kind: 'auto' },
+    outcomes: {},
+  }),
+  A.action('spiritualWeaponStrike', {
+    icon: 'spiritual-weapon',
     tags: ['attack', 'harmful'],
     economy: 'action',
     targeting: { type: 'creature', range: 'reach' },
     resolution: { kind: 'attack', attack: 'meleeSpell' },
     outcomes: {
       onHit: [
-        { e: 'damage', amount: { sum: [{ dice: '1d8' }, { abilityMod: 'wis' }] }, type: 'slashing' },
         {
-          e: 'if',
-          cond: { p: 'hasFeature', who: 'self', feature: 'circleForms' },
-          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
-          then: [{ e: 'damage', amount: { dice: '1d4' }, type: 'radiant' }],
+          e: 'damage',
+          type: 'force',
+          amount: { sum: [{ table: 'spiritualWeaponDice', by: 'slotLevel' }, { abilityMod: 'spellcasting' }] },
         },
       ],
     },
@@ -578,20 +647,24 @@ export const classActions: ActionDef[] = [
     icon: 'stunning-strike',
     tags: ['attack', 'harmful'],
     economy: 'action',
-    costs: [{ res: 'focus', amount: 1 }],
+    requires: { p: 'resource', who: 'self', res: 'focus', atLeast: 1 },
     limits: { per: 'turn', count: 1 },
     targeting: { type: 'creature', range: 'reach' },
     resolution: { kind: 'attack', attack: 'unarmed' },
     outcomes: {
       onHit: [
         UNARMED_DAMAGE,
+        { e: 'resource', res: 'focus', delta: -1 },
         {
           e: 'save',
           who: 'target',
           ability: 'con',
           dc: { formula: 'focus' },
           onFail: [{ e: 'applyStatus', to: 'target', status: 'stunned', duration: START_OF_MY_NEXT_TURN }],
-          onSuccess: [{ e: 'applyStatus', to: 'target', status: 'sapped', duration: START_OF_MY_NEXT_TURN }],
+          onSuccess: [
+            { e: 'applyStatus', to: 'target', status: 'sapped', duration: START_OF_MY_NEXT_TURN },
+            { e: 'applyStatus', status: 'halfSpeed', duration: START_OF_MY_NEXT_TURN },
+          ],
         },
       ],
     },
@@ -614,7 +687,7 @@ export const classActions: ActionDef[] = [
     limits: { per: 'turn', count: 1 },
     targeting: { type: 'self' },
     resolution: { kind: 'auto' },
-    outcomes: { always: [{ e: 'resource', who: 'self', res: 'action', delta: 1 }] },
+    outcomes: { always: [selfStatus('quickenedSpellReady', END_OF_MY_TURN)] },
   }),
   A.action('empoweredSpell', {
     icon: 'empowered-spell',
@@ -674,6 +747,14 @@ export const monsterActions: ActionDef[] = [
     },
   }),
   A.action('direBite', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: bite(true),
+  }),
+  A.action('direWolfBite', {
     icon: 'bite',
     tags: ['attack', 'harmful'],
     economy: 'action',

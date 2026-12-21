@@ -12,6 +12,7 @@
  * экземпляр (A4: Vex и Help «только для наложившего», Frightened «видит источник»), она перекрывает `opts.roles.source`.
  */
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
+import { ABILITIES } from '../math/abilities';
 import { equippedItems, featuresOf } from '../queries/creature';
 import type { ClassLevel, ContentBundle, Modifier, StatusDef } from '../types/content';
 import type { EntityId, LocKey, Subject } from '../types/core';
@@ -69,7 +70,17 @@ function fromStatuses(c: Creature, content: ContentBundle, out: ActiveModifier[]
   const seen = new Set<string>(byStatus.keys());
 
   const push = (def: StatusDef, inst: StatusInstance, id: string) => {
-    for (const mod of def.modifiers ?? []) {
+    const modifiers = [...(def.modifiers ?? [])];
+    if (id === 'hex') {
+      const ability = ABILITIES.find((a) => a === inst.params?.ability);
+      if (ability) modifiers.push({ m: 'rollMode', on: { roll: 'check', ability }, mode: 'disadvantage' });
+    }
+    if (id === 'wildShape') {
+      const dire = inst.params?.form === 'direWolf';
+      modifiers.push({ m: 'grant', actions: [dire ? 'direBite' : 'beastBite', 'revertWildShape'] });
+      if (dire) modifiers.push({ m: 'speed', add: { ft: 10 } }, { m: 'ac', formula: { base: 14, abilities: [] } });
+    }
+    for (const mod of modifiers) {
       out.push({
         mod,
         owner: c.id,

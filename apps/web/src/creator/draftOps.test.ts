@@ -16,6 +16,7 @@ import {
   previewAppearance,
   setAsi,
   setClass,
+  setDivineOrder,
   setEquipment,
   setFeat,
   setFightingStyle,
@@ -303,5 +304,26 @@ describe('character creator draftOps', () => {
     expect(spellCircle('counterspell')).toBe(3);
     expect(spellCircle('shield')).toBe(1);
     expect(spellCircle('fireball')).toBe(3);
+  });
+
+  it('switches Cleric Divine Order between Protector (heavy armor) and Thaumaturge (+1 cantrip)', () => {
+    const cleric = newDraft(content, 'Acolyte', 'cleric');
+    expect(cleric.divineOrderId).toBe('divineOrderProtector');
+    const protOpts = levelOptions(content, cleric);
+    expect(protOpts?.divineOrders).toEqual(['divineOrderProtector', 'divineOrderThaumaturge']);
+    expect(protOpts?.armor).toContain('heavy');
+    expect(validateCharacterDraft(cleric, content).ok).toBe(true);
+
+    const thaum = setDivineOrder(content, cleric, 'divineOrderThaumaturge');
+    const thaumOpts = levelOptions(content, thaum);
+    expect(thaum.divineOrderId).toBe('divineOrderThaumaturge');
+    expect(thaumOpts?.cantripLimit).toBe((protOpts?.cantripLimit ?? 0) + 1);
+    expect(thaum.cantrips.length).toBe(thaumOpts?.cantripLimit);
+    expect(thaumOpts?.armor).not.toContain('heavy');
+    expect(thaum.equipment.body).toBeTruthy();
+    expect(thaum.equipment.body).not.toBe('chainMail');
+    const fallbackArmor = thaum.equipment.body ? content.items[thaum.equipment.body] : undefined;
+    expect(fallbackArmor?.armor?.category).toMatch(/^(medium|light)$/);
+    expect(validateCharacterDraft(thaum, content).ok).toBe(true);
   });
 });

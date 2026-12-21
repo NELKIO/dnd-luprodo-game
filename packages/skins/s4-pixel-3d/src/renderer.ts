@@ -44,6 +44,7 @@ export interface S4Renderer extends Renderer {
   readonly scene3d: Scene3D;
   readonly preset: S4PresetId;
   setPreset(preset: S4PresetId): void;
+  setNpcSpeed(mult: 1 | 1.5 | 2): void;
   readonly settings: S4Settings;
   readonly post: S4Post | null;
   readonly lights: S4LightStabilizer;
@@ -159,6 +160,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     pick: (x: number, y: number): PickResult => scene.pick(x, y),
     worldToScreen: (p: Vec3) => scene.worldToScreen(p),
     camera: scene.camera,
+    setNpcSpeed: (mult: 1 | 1.5 | 2) => scene.setNpcSpeed(mult),
     resize: (w: number, h: number) => scene.resize(w, h),
     dispose() {
       ready = false;

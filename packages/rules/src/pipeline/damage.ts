@@ -116,6 +116,7 @@ export function dealDamage(
     });
   }
   for (const g of groups) {
+    if (!draft.entities[d.target]) break;
     const amount = applyDamage(
       draft,
       d.target,
@@ -134,7 +135,7 @@ export function dealDamage(
     applied ||= amount > 0;
   }
   const mid = out.length;
-  if (between) {
+  if (between && draft.entities[d.target]) {
     const prev = session.packet;
     session.packet = {
       applied,
@@ -155,6 +156,7 @@ export function dealDamage(
     const ev = out[i];
     if (ev?.t === 'damage' && ev.target === d.target) dealt += ev.amount;
   }
+  if (!draft.entities[d.target]) return dealt;
   if (dealt > 0) {
     const roles = { ...(d.source !== undefined ? { attacker: d.source, source: d.source } : {}), target: d.target };
     fireTriggers(

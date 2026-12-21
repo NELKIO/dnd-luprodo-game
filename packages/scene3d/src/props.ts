@@ -5,12 +5,12 @@
  */
 import type { CompiledMap, MapProp, PropId, PropState } from '@luprodo/rules';
 import * as THREE from 'three';
-import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { arenaProp, forgeFire } from './arenaProps';
 import { fitMatrix, type KitContext, kitMaterial, pieceInfo } from './buildMap';
 import { hash01, type KitPlacement } from './kitMapping';
 import { PALETTE } from './materials/palette';
 import { atlasCellUv } from './materials/recolor';
+import { cloneRig, disposeSkeletons } from './skinned';
 
 export const PROP_MODELS = [
   'kaykit-dungeon/barrel_small',
@@ -50,10 +50,11 @@ export interface PropView {
 /** Клон модели с материалами из фабрики (для пропов, которые двигаются целиком). */
 function cloneModel(kc: KitContext, key: string, kind: 'prop' | 'wood' | 'metal' | 'stone' | 'cloth'): THREE.Object3D {
   const src = kc.assets.get(key).scene;
-  const o = skClone(src) as THREE.Object3D;
+  const o = cloneRig(src);
   o.traverse((n) => {
     const m = n as THREE.Mesh;
     if (!m.isMesh) return;
+    if ((m as THREE.SkinnedMesh).isSkinnedMesh) m.frustumCulled = false;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
     const next = mats.map((mm) => kitMaterial(kc, key, kind, mm));
     m.material = Array.isArray(m.material) ? next : (next[0] as THREE.Material);
@@ -470,6 +471,8 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
     setState,
     update,
     ...(torch ? { torch } : {}),
-    dispose() {},
+    dispose() {
+      disposeSkeletons(root);
+    },
   };
 }

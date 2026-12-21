@@ -17,7 +17,7 @@ export interface BattleArenaMeta {
 export interface BattleEnemyMeta {
   readonly templateId: string;
   readonly cr: number;
-  readonly role: 'melee' | 'ranged' | 'caster' | 'skirmisher' | 'beast' | 'boss';
+  readonly role: 'tank' | 'melee' | 'ranged' | 'caster' | 'skirmisher' | 'beast' | 'boss';
 }
 
 export interface BattleHeroPresetMeta {
@@ -111,6 +111,10 @@ export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'battleMage', cr: 2, role: 'caster' },
   { templateId: 'assassin', cr: 2, role: 'ranged' },
   { templateId: 'banditCaptain', cr: 2, role: 'boss' },
+  { templateId: 'royalGuard', cr: 2, role: 'tank' },
+  { templateId: 'spellbreakerKnight', cr: 3, role: 'skirmisher' },
+  { templateId: 'eclipseArchmage', cr: 4, role: 'caster' },
+  { templateId: 'usurperKing', cr: 5, role: 'boss' },
 ] as const;
 
 export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
@@ -190,5 +194,26 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     recommendedLevel: 5,
     tier: 'elite',
     templateIds: ['battleMage', 'battleMage', 'skeletonArcher', 'banditBruiser', 'assassin'],
+  },
+  {
+    id: 'inquisitionStrike',
+    nameKey: 'ui.lobby.enc.inquisitionStrike',
+    recommendedLevel: 4,
+    tier: 'elite',
+    templateIds: ['spellbreakerKnight', 'royalGuard', 'royalGuard', 'battleMage'],
+  },
+  {
+    id: 'eclipseCoven',
+    nameKey: 'ui.lobby.enc.eclipseCoven',
+    recommendedLevel: 5,
+    tier: 'elite',
+    templateIds: ['eclipseArchmage', 'royalGuard', 'assassin', 'skeletonArcher', 'skeletonArcher'],
+  },
+  {
+    id: 'royalCourt',
+    nameKey: 'ui.lobby.enc.royalCourt',
+    recommendedLevel: 5,
+    tier: 'elite',
+    templateIds: ['usurperKing', 'royalGuard', 'royalGuard', 'eclipseArchmage'],
   },
 ] as const;

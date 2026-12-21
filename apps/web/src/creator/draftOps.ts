@@ -7,6 +7,7 @@ import {
   type BackgroundBonusMode,
   type BattleArchetypeId,
   type CharacterDraft,
+  levelOptions as computeLevelOptions,
   createArchetypeDraft,
   createDefaultDraft,
   getCreatorCatalog,
@@ -177,7 +178,14 @@ export function catalogOf(content: ContentBundle): CreatorCatalog {
 
 const unique = <T>(list: readonly T[]) => [...new Set(list)];
 
-export function levelOptions(content: ContentBundle, d: Pick<CharacterDraft, 'classId' | 'level' | 'subclassId'>) {
+export function levelOptions(
+  content: ContentBundle,
+  d: Pick<CharacterDraft, 'classId' | 'level' | 'subclassId' | 'divineOrderId'>,
+) {
+  if (d.divineOrderId) {
+    const cls = content.classes[d.classId];
+    if (cls) return computeLevelOptions(content, cls, d.level, d.subclassId, d.divineOrderId);
+  }
   const cat = catalogOf(content);
   if (d.subclassId && content.subclasses[d.subclassId]?.classId === d.classId) {
     const subOpts = cat.levelsBySubclass[d.subclassId]?.[d.level];
@@ -314,11 +322,15 @@ function reconcileTraining(content: ContentBundle, d: CharacterDraft): Character
   if (!opts) return d;
   const next = { ...d };
   delete next.fightingStyleId;
+  delete next.divineOrderId;
   delete next.featId;
   delete next.asiBonuses;
   const style =
     d.fightingStyleId && opts.fightingStyles.includes(d.fightingStyleId) ? d.fightingStyleId : opts.fightingStyles[0];
   if (style) next.fightingStyleId = style;
+  const divineOrder =
+    d.divineOrderId && opts.divineOrders.includes(d.divineOrderId) ? d.divineOrderId : opts.divineOrders[0];
+  if (divineOrder) next.divineOrderId = divineOrder;
   const feat = d.featId && opts.feats.includes(d.featId) ? d.featId : opts.feats[0];
   if (d.level < 4 || !feat) return next;
   next.featId = feat;
@@ -337,6 +349,38 @@ function reconcileTraining(content: ContentBundle, d: CharacterDraft): Character
 
 export function setFightingStyle(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
   return levelOptions(content, d)?.fightingStyles.includes(id) ? { ...d, fightingStyleId: id } : d;
+}
+
+export function setDivineOrder(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  if (!levelOptions(content, d)?.divineOrders.includes(id)) return d;
+  const next: CharacterDraft = { ...d, divineOrderId: id };
+  const opts = levelOptions(content, next);
+  if (!opts) return next;
+  const equipment = { ...next.equipment };
+  for (const slot of EQUIP_SLOTS) {
+    const itemId = equipment[slot];
+    const item = itemId ? content.items[itemId] : undefined;
+    if (itemId && (!item || !equipmentAllowed(slot, item, opts))) {
+      delete equipment[slot];
+      if (slot === 'body') {
+        const fallbackBody = Object.values(content.items)
+          .filter((i) => equipmentAllowed('body', i, opts))
+          .sort((a, b) => (b.armor?.base ?? 0) - (a.armor?.base ?? 0) || a.id.localeCompare(b.id))[0];
+        if (fallbackBody) equipment.body = fallbackBody.id;
+      }
+    }
+  }
+  const cantrips = next.cantrips.filter((c) => opts.cantrips.includes(c)).slice(0, opts.cantripLimit);
+  for (const c of opts.cantrips) {
+    if (cantrips.length >= opts.cantripLimit) break;
+    if (!cantrips.includes(c)) cantrips.push(c);
+  }
+  return {
+    ...next,
+    equipment,
+    cantrips,
+    appearance: previewAppearance({ ...next, equipment }, content),
+  };
 }
 
 export function setFeat(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {

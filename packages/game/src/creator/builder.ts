@@ -34,6 +34,7 @@ export interface CharacterDraft {
   featId?: string;
   asiBonuses?: Partial<Record<Ability, number>>;
   fightingStyleId?: string;
+  divineOrderId?: string;
   level: number;
   abilityMethod: AbilityMethod;
   baseAbilities: Record<Ability, number>;
@@ -156,10 +157,18 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
       content.subclasses[d.subclassId]?.classId !== cls.id)
   )
     error('subclassId', 'unavailable');
-  const opts = levelOptions(content, cls, d.level, typeof d.subclassId === 'string' ? d.subclassId : undefined);
+  const opts = levelOptions(
+    content,
+    cls,
+    d.level,
+    typeof d.subclassId === 'string' ? d.subclassId : undefined,
+    typeof d.divineOrderId === 'string' ? d.divineOrderId : undefined,
+  );
   if (d.featId !== undefined && !opts.feats.includes(d.featId)) error('featId', 'unavailable');
   if (d.fightingStyleId !== undefined && !opts.fightingStyles.includes(d.fightingStyleId))
     error('fightingStyleId', 'unavailable');
+  if (d.divineOrderId !== undefined && !opts.divineOrders.includes(d.divineOrderId))
+    error('divineOrderId', 'unavailable');
   if (d.asiBonuses !== undefined) {
     const values = d.asiBonuses;
     if (
@@ -232,7 +241,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   const species = content.species[d.speciesId];
   const bg = content.backgrounds[d.backgroundId];
   if (!cls || !species || !bg) throw new Error('creator.unknownOrigin');
-  const opts = levelOptions(content, cls, d.level, d.subclassId);
+  const opts = levelOptions(content, cls, d.level, d.subclassId, d.divineOrderId);
   const feat = opts.feats.includes(d.featId ?? '') ? d.featId : undefined;
   const asi: Partial<Record<Ability, number>> =
     feat === 'asi' ? (d.asiBonuses ?? { [cls.primary[0] ?? 'str']: 2 }) : {};
@@ -258,6 +267,14 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     return [grant];
   });
   const ranks: Creature['proficiencies']['skills'] = Object.fromEntries(d.skills.map((s) => [s, 1 as const]));
+  for (const id of features) {
+    for (const m of content.features[id]?.modifiers ?? []) {
+      if (m.m !== 'proficiency') continue;
+      for (const p of m.in) {
+        if (Object.hasOwn(SKILL_ABILITY, p) && !ranks[p]) ranks[p] = 1;
+      }
+    }
+  }
   for (const c of opts.choices) {
     if (c.c !== 'expertise') continue;
     const eligible = d.skills.filter((s) => content.lists[c.from]?.items.includes(s));
@@ -296,7 +313,14 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     proficiencies: {
       saves: [...cls.saves],
       skills: ranks,
-      weapons: opts.weapons.filter((p) => p !== 'disguiseKit' && p !== 'poisonersKit'),
+      weapons: opts.weapons.filter(
+        (p) =>
+          !Object.hasOwn(SKILL_ABILITY, p) &&
+          p !== 'disguiseKit' &&
+          p !== 'poisonersKit' &&
+          p !== 'thievesTools' &&
+          content.items[p]?.kind !== 'tool',
+      ),
       armor: opts.armor,
     },
     features,
@@ -410,7 +434,8 @@ export function createDefaultDraft(
   const level = Number.isFinite(opts.level) ? Math.max(1, Math.min(5, Math.trunc(opts.level ?? 3))) : 3;
   const subclassId =
     level >= cls.subclassLevel ? Object.values(content.subclasses).find((s) => s.classId === classId)?.id : undefined;
-  const choices = levelOptions(content, cls, level, subclassId);
+  const defaultDivineOrder = levelOptions(content, cls, level, subclassId).divineOrders[0];
+  const choices = levelOptions(content, cls, level, subclassId, defaultDivineOrder);
   const order = unique<Ability>([
     cls.primary[0] ?? 'str',
     ...(cls.spellcasting?.progression === 'half' || classId === 'monk' ? cls.primary : []),
@@ -448,6 +473,7 @@ export function createDefaultDraft(
     classId,
     level,
     ...(subclassId ? { subclassId } : {}),
+    ...(defaultDivineOrder ? { divineOrderId: defaultDivineOrder } : {}),
     speciesId: species.id,
     backgroundId: bg.id,
     abilityMethod: 'standardArray',
@@ -605,7 +631,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     speciesId: 'human',
     classId: 'fighter',
     subclassId: 'battleMaster',
-    level: 3,
+    level: 5,
     mainHand: 'longsword',
     hairStyle: 'short',
     hairColor: '#57352c',
@@ -620,7 +646,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     speciesId: 'halfling',
     classId: 'rogue',
     subclassId: 'assassin',
-    level: 3,
+    level: 5,
     mainHand: 'shortsword',
     hairStyle: 'ponytail',
     hairColor: '#251c23',
@@ -635,8 +661,9 @@ export const PRESET_CLASS_ARCHETYPES = [
     speciesId: 'dwarf',
     classId: 'cleric',
     subclassId: 'lifeDomain',
-    level: 3,
+    level: 5,
     mainHand: 'mace',
+    spells: ['spiritGuardians', 'spiritualWeapon', 'guidingBolt', 'healingWord', 'holdPerson', 'shieldOfFaith'],
     hairStyle: 'short',
     hairColor: '#d79255',
     outfitPrimary: '#b3becd',
@@ -732,6 +759,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     subclassId: 'moon',
     level: 5,
     mainHand: 'quarterstaff',
+    cantrips: ['produceFlame', 'shillelagh', 'starryWisp'],
     spells: ['moonbeam', 'callLightning', 'entangle', 'healingWord', 'faerieFire', 'goodberry'],
     hairStyle: 'braid',
     hairColor: '#62d5c1',
@@ -805,8 +833,25 @@ export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBund
   if (!cls) throw new Error('creator.unknownClass');
   if (content.species[preset.speciesId]) d.speciesId = preset.speciesId;
   if (content.subclasses[preset.subclassId]) d.subclassId = preset.subclassId;
-  const opts = levelOptions(content, cls, d.level, d.subclassId);
+  let opts = levelOptions(content, cls, d.level, d.subclassId, d.divineOrderId);
+  if (
+    'divineOrderId' in preset &&
+    typeof preset.divineOrderId === 'string' &&
+    opts.divineOrders.includes(preset.divineOrderId) &&
+    d.divineOrderId !== preset.divineOrderId
+  ) {
+    d.divineOrderId = preset.divineOrderId;
+    opts = levelOptions(content, cls, d.level, d.subclassId, d.divineOrderId);
+    d.cantrips = unique([...d.cantrips, ...opts.cantrips])
+      .filter((cantrip) => opts.cantrips.includes(cantrip))
+      .slice(0, opts.cantripLimit);
+  }
   if ('featId' in preset && opts.feats.includes(preset.featId)) d.featId = preset.featId;
+  if ('cantrips' in preset) {
+    d.cantrips = unique([...preset.cantrips, ...d.cantrips])
+      .filter((cantrip) => opts.cantrips.includes(cantrip))
+      .slice(0, opts.cantripLimit);
+  }
   if ('spells' in preset) {
     d.spells = unique([...preset.spells, ...d.spells])
       .filter((spell) => opts.spells.includes(spell))

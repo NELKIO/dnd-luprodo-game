@@ -34,6 +34,7 @@ const oil = (id: string, x: number, z: number): MapProp => ({
 // единого пола по XZ. Утапливаем её верх, чтобы и в геометрии не было двух плоскостей на y=0.
 const road = structuredClone(provincialRoad);
 const bounds = road.zones.find((z) => z.kind === 'cameraBounds');
+if (!bounds) throw new Error('provincialRoad: missing cameraBounds for caravanClear');
 export const caravanAmbush: MapDef = {
   id: 'caravanAmbush',
   name: A.key('map', 'caravanAmbush', 'name'),
@@ -107,7 +108,7 @@ export const caravanAmbush: MapDef = {
       hidden: true,
     },
   ],
-  zones: [...road.zones, { id: 'caravanClear', kind: 'trigger', poly: bounds!.poly }],
+  zones: [...road.zones, { id: 'caravanClear', kind: 'trigger', poly: bounds.poly }],
   lighting: { ...road.lighting, timeOfDay: 'dusk' },
 };
 
@@ -147,8 +148,8 @@ export const CARAVAN_CREATURES: CreatureTemplate[] = [
     actions: ['multiattack', 'meleeAttack', 'throw', 'dash', 'disengage', 'search', 'escapeGrapple'],
     reactions: ['opportunityAttack', 'parry'],
     equipment: { body: 'studdedLeather', mainHand: 'scimitar', ranged: 'dagger' },
-    modelKey: 'corvin-gast',
-    portrait: 'corvin-gast',
+    modelKey: 'caravan-captain',
+    portrait: 'caravan-captain',
   }),
   // Только I круг. На Щит уходит та же ячейка, что и на контроль узкого прохода.
   A.creature('caravanMage', {
@@ -175,8 +176,8 @@ export const CARAVAN_CREATURES: CreatureTemplate[] = [
     reactions: ['shield', 'opportunityAttack'],
     resources: { spellSlot: { current: 2, max: 2, byLevel: [2] } },
     equipment: { mainHand: 'quarterstaff' },
-    modelKey: 'battle-mage',
-    portrait: 'horven-dol',
+    modelKey: 'caravan-mage',
+    portrait: 'caravan-mage',
   }),
   A.creature('caravanGuard', {
     ...humanoid,
@@ -190,8 +191,8 @@ export const CARAVAN_CREATURES: CreatureTemplate[] = [
     actions: ['meleeAttack', 'shove', 'dash', 'disengage', 'search', 'escapeGrapple'],
     reactions: ['opportunityAttack'],
     equipment: { body: 'chainShirt', mainHand: 'shortsword' },
-    modelKey: 'bandit-bruiser',
-    portrait: 'bandit',
+    modelKey: 'caravan-guard',
+    portrait: 'caravan-guard',
   }),
   A.creature('caravanScout', {
     ...humanoid,
@@ -217,12 +218,20 @@ export const CARAVAN_CREATURES: CreatureTemplate[] = [
     ac: { value: 10 },
     hp: { max: 11, dice: '2d8+2' },
     proficiencies: { saves: [], skills: { animalHandling: 1 }, weapons: [], armor: [] },
-    modelKey: 'bandit',
-    portrait: 'bandit',
+    modelKey: 'caravan-driver',
+    portrait: 'caravan-driver',
   }),
 ];
 
+// Инициатива — проверка Ловкости: checkRolled снимает преимущество сразу после броска.
+export const caravanOpening = A.status('caravanOpening', {
+  icon: 'bless',
+  modifiers: [{ m: 'rollMode', on: { roll: 'initiative' }, mode: 'advantage' }],
+  endsOn: [{ event: 'checkRolled', as: 'actor' }, { event: 'combatEnd' }],
+});
+
 const intro = 'caravan_ambush_intro';
+const call = 'caravan_clear';
 const hint = 'caravan_driver';
 const victory = 'caravan_victory';
 const line = (dialogue: string, node: string) => `story.${dialogue}.${node}`;
@@ -256,7 +265,10 @@ export const CARAVAN_DIALOGUES: DialogueDef[] = [
       yield: { kind: 'line', speaker: 'caravanGuard1', text: line(intro, 'yield'), next: 'light' },
       distract: {
         kind: 'effect',
-        effects: [{ e: 'setFlag', flag: 'caravanSurprised', value: true }],
+        effects: [
+          { e: 'setFlag', flag: 'caravanSurprised', value: true },
+          { e: 'applyStatus', status: 'caravanOpening', to: 'actor' },
+        ],
         next: 'papers',
       },
       papers: { kind: 'line', speaker: 'caravanCaptain', text: line(intro, 'papers'), next: 'light' },
@@ -291,6 +303,15 @@ export const CARAVAN_DIALOGUES: DialogueDef[] = [
     },
   },
   {
+    id: call,
+    ...ORIGINAL,
+    start: 'call',
+    nodes: {
+      call: { kind: 'line', speaker: 'caravanDriver', text: line(call, 'call'), next: 'end' },
+      end: { kind: 'end' },
+    },
+  },
+  {
     id: hint,
     ...ORIGINAL,
     start: 'chest',
@@ -312,16 +333,20 @@ export const CARAVAN_SCENARIO: ScenarioDef = {
     .map((s) => ({ templateId: s.entityTemplate, spawnId: s.id, faction: s.faction })),
   encounters: { full: { spawnIds: [...escort, ...guards] }, light: { spawnIds: escort } },
   // talk выбирает первый подходящий диалог кучера: с накладной — финал, без неё — подсказка.
-  dialogues: [intro, victory, hint],
+  dialogues: [intro, victory, hint, call],
   startDialogue: intro,
-  // До победы нет ни одного тика exploration. Кучер вылезает независимо от места последнего удара.
+  // Триггер безусловный: Яс зовёт к себе, не предполагая, что сундук ещё полон.
+  // При разговоре с ним requiresPartyItem проверяет накладную у всего звена.
   zoneTriggers: [
-    { zone: 'caravanClear', once: true, effects: [{ e: 'spawn', entity: 'caravanDriver' }], dialogue: hint },
+    { zone: 'caravanClear', once: true, effects: [{ e: 'spawn', entity: 'caravanDriver' }], dialogue: call },
   ],
 };
 
 export const CARAVAN_LOC_RU: Record<string, string> = {
   'content.campaign-stage0.map.caravanAmbush.name': 'Засада на караван',
+  'content.campaign-stage0.status.caravanOpening.name': 'Пока капитан отвлёкся',
+  'content.campaign-stage0.status.caravanOpening.desc':
+    'Успешный обман даёт говорящему преимущество на бросок инициативы.',
   'content.campaign-stage0.creature.caravanCaptain.name': 'Капитан Гаральд Вейн',
   'content.campaign-stage0.creature.caravanCaptain.desc':
     'За двадцать лет на тракте Вейн потерял ухо, две роты и ни одной посылки. Парирует первый удар, отвечает двумя.',
@@ -365,8 +390,8 @@ export const CARAVAN_LOC_RU: Record<string, string> = {
     'Как не поёт? Мне же выдали… Вы двое, бегом на заставу за справкой! Стойте. Да это ж студенты! К оружию!',
   'story.caravan_ambush_intro.flee': 'Оба мечника уже в канаве. Лучницы на месте. Ну, обещание есть обещание.',
   'story.caravan_ambush_intro.refuse': 'Пока ты говорил, мои девочки натянули тетивы. По грядам!',
-  'story.caravan_driver.chest':
-    'Эй, звено! Яс, кучер, у задней повозки! В сундуке между телегами найдёте накладную. Принесите мне — я за груз распишусь.',
+  'story.caravan_clear.call': 'Эй, звено! Это Яс, кучер, у задней повозки! У кого накладная — подходите, я распишусь!',
+  'story.caravan_driver.chest': 'В сундуке между телегами найдёте накладную. Принесите мне — я за груз распишусь.',
   'story.caravan_victory.witness':
     'Вот она, печать Верхнего двора. Я им сказал: язык Колокола через заставу не провезёшь. А они: «Везёшь солонину, Яс». Куда ставить крестик?',
   'story.caravan_victory.receipt':
@@ -377,6 +402,9 @@ export const CARAVAN_LOC_RU: Record<string, string> = {
 
 export const CARAVAN_LOC_EN: Record<string, string> = {
   'content.campaign-stage0.map.caravanAmbush.name': 'Caravan Ambush',
+  'content.campaign-stage0.status.caravanOpening.name': 'Distracted Captain',
+  'content.campaign-stage0.status.caravanOpening.desc':
+    'The speaker rolls initiative with advantage after a successful deception.',
   'content.campaign-stage0.creature.caravanCaptain.name': 'Captain Harald Vane',
   'content.campaign-stage0.creature.caravanCaptain.desc':
     'In twenty years on the road, Vane has lost an ear, two companies and not a single parcel. He parries once and strikes twice.',
@@ -422,8 +450,10 @@ export const CARAVAN_LOC_EN: Record<string, string> = {
   'story.caravan_ambush_intro.flee':
     'Both swordsmen hit the ditch. Archers haven’t moved. Well, a promise is a promise.',
   'story.caravan_ambush_intro.refuse': 'While you were talking, my girls drew their bows. Sweep the ridges!',
+  'story.caravan_clear.call':
+    'Squad! It’s Yas, by the rear wagon! Whoever has the manifest, come over and I’ll sign it!',
   'story.caravan_driver.chest':
-    'Squad! Yas the driver, by the rear wagon! Check the chest between the carts for the manifest. Bring it here and I’ll sign for the cargo.',
+    'Check the chest between the carts for the manifest. Bring it here and I’ll sign for the cargo.',
   'story.caravan_victory.witness':
     'There’s the Upper Court seal. I told them, you’ll never get the Bell’s tongue past the gate. “It’s salted beef, Yas,” they said. Where do I put my mark?',
   'story.caravan_victory.receipt':

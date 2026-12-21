@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSkinId, parseRoute, routeSearch } from './url';
+import { defaultPresetForScenario, normalizeSkinId, parseRoute, routeSearch } from './url';
 
 describe('url', () => {
   it('routes gallery, menu, credits, creator, battle lobby and game', () => {
@@ -44,11 +44,24 @@ describe('url', () => {
       dev: true,
     });
     expect(parseRoute('?preset=twilight')).toMatchObject({ page: 'game', preset: 'twilight', cp: 'start' });
+    expect(parseRoute('?scenario=stage0-tournament')).toMatchObject({
+      page: 'game',
+      preset: 'twilight',
+      scenario: 'stage0-tournament',
+    });
     expect(parseRoute('?scenario=stage0-caravan')).toMatchObject({
       page: 'game',
       preset: 'twilight',
       scenario: 'stage0-caravan',
     });
+    expect(parseRoute('?scenario=stage0-trial')).toMatchObject({
+      page: 'game',
+      preset: 'sakura',
+      scenario: 'stage0-trial',
+    });
+    expect(defaultPresetForScenario('stage0-tournament')).toBe('twilight');
+    expect(defaultPresetForScenario('stage0-caravan')).toBe('twilight');
+    expect(defaultPresetForScenario('stage0-trial')).toBe('sakura');
     expect(parseRoute('?scenario=stage0-caravan&preset=sakura')).toMatchObject({
       page: 'game',
       preset: 'sakura',
@@ -66,6 +79,8 @@ describe('url', () => {
     '?skin=4&preset=sakura',
     '?skin=s4&cp=dialogue&preset=twilight&seed=7&lang=en&ui=0&dev=1',
     '?skin=s4-pixel-3d&cp=combat&preset=sakura&seed=academy-1024&lang=ru&sim=1',
+    '?skin=s4-pixel-3d&cp=start&preset=twilight&scenario=stage0-tournament&lang=ru',
+    '?scenario=stage0-tournament',
     '?skin=s4-pixel-3d&cp=start&preset=twilight&scenario=stage0-caravan&lang=ru',
     '?scenario=stage0-caravan',
     '?lang=ru&credits=1',

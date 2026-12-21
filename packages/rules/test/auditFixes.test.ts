@@ -200,8 +200,8 @@ describe('combat audit regression tests', () => {
     });
   });
 
-  describe('spiritualWeaponAttack concentration lifecycle', () => {
-    it('revokes spiritualWeaponAttack when concentration ends manually or fails a check', () => {
+  describe('spiritualWeapon concentration lifecycle', () => {
+    it('despawns the weapon when concentration ends manually or fails a check', () => {
       const cleric = creature('cleric', 'duel.wizard', v(0, 0, 0), {
         classes: [{ classId: 'cleric', level: 3 }],
         actions: ['spiritualWeapon'],
@@ -215,37 +215,18 @@ describe('combat audit regression tests', () => {
         actor: 'cleric',
         action: 'spiritualWeapon',
         slotLevel: 2,
-        targets: { entities: ['foe'] },
+        targets: { point: foe.pos },
       });
       expect(cleric.concentration?.actionId).toBe('spiritualWeapon');
-      expect(cleric.grantedActions).toEqual([
-        expect.objectContaining({ action: 'spiritualWeaponAttack', concentrationOf: 'cleric' }),
-      ]);
-
-      // Usable on next turn while concentrating
+      const token = () => Object.values(state.entities).find((x) => x.summon?.ownerId === 'cleric');
+      const id = token()?.id;
+      expect(id).toBeDefined();
       giveTurn(state, 'cleric', content);
-      expect(
-        reasons(state, content, {
-          actor: 'cleric',
-          action: 'spiritualWeaponAttack',
-          targets: { entities: ['foe'] },
-        }),
-      ).toEqual([]);
-
-      // Revoked when concentration ends
+      expect(token()?.actions).toContain('spiritualWeaponStrike');
       const ended: GameEvent[] = [];
       endConcentration(state, 'cleric', content, ended);
-      expect(eventsOf(ended, 'actionRevoked')).toEqual([
-        expect.objectContaining({ who: 'cleric', action: 'spiritualWeaponAttack' }),
-      ]);
-      expect(cleric.grantedActions).toEqual([]);
-      expect(
-        reasons(state, content, {
-          actor: 'cleric',
-          action: 'spiritualWeaponAttack',
-          targets: { entities: ['foe'] },
-        }),
-      ).toContain('actionUnavailable');
+      expect(eventsOf(ended, 'despawned')).toMatchObject([{ who: id }]);
+      expect(token()).toBeUndefined();
 
       // Also revoked when failing a concentration check from damage
       giveTurn(state, 'cleric', content);
@@ -253,17 +234,15 @@ describe('combat audit regression tests', () => {
         actor: 'cleric',
         action: 'spiritualWeapon',
         slotLevel: 2,
-        targets: { entities: ['foe'] },
+        targets: { point: foe.pos },
       });
-      expect(cleric.grantedActions).toHaveLength(1);
+      expect(token()).toBeDefined();
       reseed(state, failSeed);
       const checkEvents: GameEvent[] = [];
       concentrationCheck(state, 'cleric', 20, content, checkEvents);
       expect(cleric.concentration).toBeUndefined();
-      expect(cleric.grantedActions).toEqual([]);
-      expect(eventsOf(checkEvents, 'actionRevoked')).toEqual([
-        expect.objectContaining({ who: 'cleric', action: 'spiritualWeaponAttack' }),
-      ]);
+      expect(token()).toBeUndefined();
+      expect(eventsOf(checkEvents, 'despawned')).toHaveLength(1);
     });
   });
 
@@ -271,7 +250,7 @@ describe('combat audit regression tests', () => {
     it('blocks canSee and line-of-sight targeting inside/through fog unless viewer has blindsight', () => {
       const wizard = creature('wizard', 'duel.wizard', v(0, 0, 0), {
         classes: [{ classId: 'wizard', level: 3 }],
-        actions: ['fogCloud', 'fireBolt'],
+        actions: ['fogCloud', 'fireBolt', 'sacredFlame'],
       });
       slots(wizard, [4, 2]);
       const foe = creature('foe', 'duel.brute', v(0, 0, 15));
@@ -291,8 +270,11 @@ describe('combat audit regression tests', () => {
       ).toBe(false);
       giveTurn(state, 'wizard', content);
       expect(
-        reasons(state, content, { actor: 'wizard', action: 'fireBolt', targets: { entities: ['foe'] } }),
+        reasons(state, content, { actor: 'wizard', action: 'sacredFlame', targets: { entities: ['foe'] } }),
       ).toContain('noLineOfSight');
+      expect(reasons(state, content, { actor: 'wizard', action: 'fireBolt', targets: { entities: ['foe'] } })).toEqual(
+        [],
+      );
 
       // Inside fog: cannot see self/surroundings either
       wizard.pos = v(0, 0, 7.5);
@@ -391,7 +373,6 @@ describe('combat audit regression tests', () => {
       expect(eventsOf(failEvents, 'roll')[0]?.roll).toMatchObject({
         kind: 'check',
         ability: 'str',
-        skill: 'athletics',
         target: { kind: 'DC', value: queries.spellSaveDc(state, 'wizard', content) },
         outcome: 'failure',
       });

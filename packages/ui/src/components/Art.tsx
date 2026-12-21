@@ -159,9 +159,13 @@ const FALLBACK_GLYPH: Record<string, GlyphName> = {
   'hold-person': 'hourglass',
   holdPerson: 'hourglass',
   'spiritual-weapon': 'spectralBlade',
+  spiritual_weapon: 'spectralBlade',
   spiritualWeapon: 'spectralBlade',
+  spiritualWeaponToken: 'spectralBlade',
+  'spiritual-weapon-token': 'spectralBlade',
+  spiritualWeaponStrike: 'spectralBlade',
+  'spiritual-weapon-strike': 'spectralBlade',
   'spiritual-weapon-attack': 'spectralBlade',
-  spiritualWeaponAttack: 'spectralBlade',
   'eldritch-blast': 'eldritchBlast',
   eldritchBlast: 'eldritchBlast',
   hex: 'hex',
@@ -443,8 +447,14 @@ export function ArtIcon(props: { icon?: string | undefined; kind?: string; label
   );
 }
 
-/** Портрет существа (стиль — из `ArtProvider`), иначе монограмма. */
-export function PortraitImg(props: { portrait?: string | undefined; name: string; className?: string }) {
+/** Портрет существа (стиль — из `ArtProvider`), для призыва/духовного оружия — иконка вместо монограммы. */
+export function PortraitImg(props: {
+  portrait?: string | undefined;
+  name: string;
+  className?: string;
+  isSummon?: boolean;
+  fallbackIcon?: string | undefined;
+}) {
   const art = useArt();
   const url = art.portrait(props.portrait);
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
@@ -453,6 +463,18 @@ export function PortraitImg(props: { portrait?: string | undefined; name: string
   if (url && !broken) {
     if (art.pixelate) return <PixelImg src={url} px={36} className={cls} onError={() => setFailedUrl(url)} />;
     return <img className={cls} src={url} alt="" draggable={false} onError={() => setFailedUrl(url)} />;
+  }
+  const candidateIcon = props.fallbackIcon ?? props.portrait;
+  const useIcon =
+    props.portrait === 'spiritual-weapon' ||
+    props.fallbackIcon === 'spiritual-weapon' ||
+    Boolean(props.isSummon && candidateIcon && art.icon(candidateIcon));
+  if (useIcon && candidateIcon) {
+    return (
+      <span className={`${cls} lp-portrait-img--fallback lp-portrait-img--icon`}>
+        <ArtIcon icon={candidateIcon} kind={candidateIcon} label={props.name} className="lp-portrait-icon" />
+      </span>
+    );
   }
   return (
     <span className={`${cls} lp-portrait-img--fallback`} aria-hidden>

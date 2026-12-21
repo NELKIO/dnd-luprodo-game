@@ -6,6 +6,7 @@
  *   каждая задетая поверхность превращается по `HazardDef.transforms` (`null` — исчезает, нет записи — не меняется).
  * События `hazard` несут копию экземпляра.
  */
+import { touchesHazard, webCubeOverlap } from '../../combat/hazards';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
 import { requireCreature } from '../../queries/creature';
@@ -17,6 +18,7 @@ import type { Vec3 } from '../../types/core';
 import type { GameEvent } from '../../types/events';
 import type { GameState, HazardInstance } from '../../types/state';
 import { type EffectContext, subjectOf } from '../context';
+import { damageEffect } from './damage';
 
 const EPS = 1e-6;
 
@@ -46,6 +48,7 @@ export function hazardEffect(
     const h: HazardInstance = {
       id: `hz${draft.seq + 1}`,
       hazard: effect.hazard,
+      ...(ctx.slotLevel !== undefined ? { slotLevel: ctx.slotLevel } : {}),
       ...(ctx.concentrationOf ? { concentrationOf: ctx.concentrationOf } : {}),
       center,
       radius,
@@ -61,9 +64,30 @@ export function hazardEffect(
   const center = ctx.point ?? (anchor !== undefined ? requireCreature(draft, anchor).pos : undefined);
   if (!center) throw new Error('rules.error.hazardNoPoint');
   for (const h of [...draft.hazards]) {
-    if (flatDistance(h.center, center) > radius + h.radius + EPS) continue;
+    const overlaps =
+      h.hazard === 'web'
+        ? webCubeOverlap(h, center, radius)
+        : flatDistance(h.center, center) <= radius + h.radius + EPS;
+    if (!draft.hazards.includes(h) || !overlaps) continue;
     const next = content.hazards[h.hazard]?.transforms?.[effect.reaction];
     if (next === undefined) continue;
+    if (h.hazard === 'web' && effect.reaction === 'ignite') {
+      // Detach before applying fire: nested damage hooks can themselves ignite surfaces.
+      draft.hazards.splice(draft.hazards.indexOf(h), 1);
+      for (const c of Object.values(draft.entities)) {
+        if (!draft.entities[c.id] || !touchesHazard(c, c.pos, h, content)) continue;
+        damageEffect(
+          draft,
+          { e: 'damage', type: 'fire', amount: { dice: '2d4' } },
+          { ...ctx, roles: { self: h.ownerId, target: c.id } },
+          content,
+          out,
+        );
+      }
+      if (h.concentrationOf) endConcentration(draft, h.concentrationOf, content, out);
+      emit(draft, out, { t: 'hazard', op: 'removed', hazard: snapshot(h) });
+      continue;
+    }
     if (h.concentrationOf) {
       const holder = h.concentrationOf;
       delete h.concentrationOf;

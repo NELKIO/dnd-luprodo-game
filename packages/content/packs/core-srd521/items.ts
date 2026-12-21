@@ -33,6 +33,34 @@ const THROWN: ItemDef['slots'] = ['mainHand', 'ranged'];
 
 export const items: ItemDef[] = [
   // ─── Оружие ───
+  weapon('club', LIGHT_HAND, 2, gp(0.1), {
+    category: 'simple',
+    range: 'melee',
+    damage: '1d4',
+    damageType: 'bludgeoning',
+    properties: ['light'],
+    mastery: 'slow',
+  }),
+  weapon('warhammer', ONE_HAND, 5, gp(15), {
+    category: 'martial',
+    range: 'melee',
+    damage: '1d8',
+    damageType: 'bludgeoning',
+    properties: ['versatile'],
+    versatile: '1d10',
+    mastery: 'push',
+  }),
+  weapon('heavyCrossbow', RANGED, 18, gp(50), {
+    category: 'martial',
+    range: 'ranged',
+    damage: '1d10',
+    damageType: 'piercing',
+    properties: ['ammunition', 'heavy', 'loading', 'twoHanded'],
+    rangeNormal: { ft: 100 },
+    rangeLong: { ft: 400 },
+    ammo: 'bolt',
+    mastery: 'push',
+  }),
   weapon(
     'longsword',
     ONE_HAND,
@@ -238,6 +266,20 @@ export const items: ItemDef[] = [
     weightLb: 20,
     costCp: gp(50),
     armor: { category: 'medium', base: 13 },
+  }),
+  A.item('breastplate', {
+    kind: 'armor',
+    slots: ['body'],
+    weightLb: 20,
+    costCp: gp(400),
+    armor: { category: 'medium', base: 14 },
+  }),
+  A.item('plateArmor', {
+    kind: 'armor',
+    slots: ['body'],
+    weightLb: 65,
+    costCp: gp(1500),
+    armor: { category: 'heavy', base: 18, strReq: 15, stealthDisadvantage: true },
   }),
   A.item('chainMail', {
     kind: 'armor',

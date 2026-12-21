@@ -19,7 +19,7 @@
 import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { evaluateCondition } from '../conditions/evaluate';
-import { activeStatusIds, relationOf } from '../conditions/predicates';
+import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
@@ -40,6 +40,7 @@ import { attackInfoOf, d20Test } from '../rolls/d20';
 import { creatureDistance, distanceToPoint } from '../spatial/footprint';
 import { HIGH_GROUND_MIN_DELTA, heightDelta } from '../spatial/height';
 import { facingBetween } from '../spatial/vision';
+import { applyStatus } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../types/content';
 import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
@@ -87,6 +88,7 @@ export interface AttackResult {
   crit: boolean;
   /** Урон цели (после сопротивлений), включая урон триггеров. */
   dealt: number;
+  bounce?: boolean;
 }
 
 /** `{ abilityMod: 'attack' }` → `min(мод, 0)`: положительный мод не добавляется, отрицательный — да. */
@@ -243,7 +245,34 @@ export function performAttack(
   if (session.depth >= MAX_DEPTH) return undefined;
   session.depth += 1;
   try {
-    return attackOnce(draft, session, req, out);
+    if (req.action !== 'chromaticOrb' || !req.target) return attackOnce(draft, session, req, out);
+    // Each bounce is a fresh attack. A target may only be struck once per cast.
+    const seen = new Set<EntityId>();
+    const caster = draft.entities[req.attacker];
+    let target: EntityId | undefined = req.target;
+    let first: AttackResult | undefined;
+    const los = lineOfSightFn(draft, session.map);
+    for (let i = 0; caster && target && i <= (req.slotLevel ?? 1); i++) {
+      const center: Creature | undefined = draft.entities[target];
+      if (!center) break;
+      seen.add(target);
+      const result = attackOnce(draft, session, { ...req, target }, out);
+      first ??= result;
+      if (!result?.bounce) break;
+      const distance = (c: Creature): number => creatureDistance(center, c);
+      target = Object.values(draft.entities)
+        .filter(
+          (c): boolean =>
+            !seen.has(c.id) &&
+            c.life.state === 'alive' &&
+            !c.fled &&
+            relationOf(caster, c) === 'enemy' &&
+            distance(c) <= toMeters({ ft: 30 }) + EPS &&
+            (!los || los(center.id, c.id)),
+        )
+        .sort((a, b) => distance(a) - distance(b) || (a.id < b.id ? -1 : 1))[0]?.id;
+    }
+    return first;
   } finally {
     session.depth -= 1;
   }
@@ -293,12 +322,15 @@ function attackOnce(
       ...(t ? { against: t.id } : {}),
       attack: {
         kind: req.kind,
+        ...(req.action === 'beastBite' || req.action === 'direBite' ? { natural: true } : {}),
         ...(req.weapon.itemId !== undefined ? { itemId: req.weapon.itemId } : {}),
         ...(req.ability ? { ability: req.ability } : {}),
       },
       target: { kind: 'AC', value: t ? acOf(draft, t.id, content) + acBonus : (breakable?.ac ?? 10) },
       mods,
-      disadvantage: situationalDisadvantage(draft, session, a, req, dist),
+      disadvantage:
+        obscured(draft, content, a, targetPos, dist) || situationalDisadvantage(draft, session, a, req, dist),
+      advantage: !!t && obscured(draft, content, t, a.pos, dist),
       event,
     },
     content,
@@ -364,7 +396,13 @@ function attackOnce(
     attackAbility: ability,
     weaponDice: weaponDice(draft, a, content, req.weapon),
     ...(req.weapon.def?.weapon
-      ? { weaponDamageType: req.weapon.def.weapon.damageType }
+      ? {
+          weaponDamageType:
+            hasShillelaghWeapon(a, req.weapon.def.weapon) &&
+            a.statuses.some((s) => s.statusId === 'shillelagh' && s.params?.type === 'force')
+              ? 'force'
+              : req.weapon.def.weapon.damageType,
+        }
       : req.kind === 'unarmed'
         ? { weaponDamageType: 'bludgeoning' as DamageType }
         : {}),
@@ -372,7 +410,14 @@ function attackOnce(
   };
   const fx = [...req.onHit, ...(crit ? (req.onCrit ?? []) : [])];
   const damageFx = fx.filter(isTargetDamage);
-  const otherFx = fx.filter((e) => !isTargetDamage(e));
+  const hitCost = (e: Effect) =>
+    e.e === 'resource' && typeof e.delta === 'number' && e.delta < 0 && (!e.who || e.who === 'self');
+  const otherFx = fx.filter((e) => !isTargetDamage(e) && !hitCost(e));
+  // Pay hit-only costs before damage, even on a killing blow.
+  if (hit) {
+    if (req.action === 'stunningStrike') addUsage(a, 'turn', 'action:stunningStrike');
+    runEffects(draft, session, fx.filter(hitCost), ctx, out);
+  }
 
   if (!t) {
     if (hit && prop) {
@@ -384,6 +429,7 @@ function attackOnce(
   }
 
   let dealt = 0;
+  let bounce = false;
   if (hit) {
     openWindowIn(draft, session, 'onHit', { ...wctx, event: evAfter }, out);
     // Доспех Агатиса: фиксируем возвратный урон холодом до списания временных ХП (срабатывает и на ломающий удар).
@@ -393,6 +439,19 @@ function attackOnce(
       ? 5 * Math.max(1, Number(agathysInst.params?.slotLevel ?? agathysInst.level ?? 1))
       : 0;
     const groups = rollPacket(draft, content, req, damageFx, ctx, t.id);
+    if (req.action === 'chromaticOrb') {
+      const rolls = groups[0]?.parts.filter((p) => p.dice.endsWith('d8')).flatMap((p) => p.rolls) ?? [];
+      bounce = new Set(rolls).size < rolls.length;
+    }
+    if (req.kind === 'rangedWeapon' && ownActions(draft, a, content).includes('hailOfThorns'))
+      applyStatus(
+        draft,
+        t.id,
+        'thornsOpening',
+        { sourceId: a.id, duration: { until: 'endOfTurn', whose: 'self', which: 'current' } },
+        content,
+        out,
+      );
     dealt = dealDamage(
       draft,
       session,
@@ -428,7 +487,7 @@ function attackOnce(
         );
       },
     );
-    if (agathysDamage > 0 && draft.entities[a.id]?.life.state !== 'dead') {
+    if (agathysDamage > 0 && draft.entities[a.id]?.life.state === 'alive') {
       dealDamage(
         draft,
         session,
@@ -448,7 +507,8 @@ function attackOnce(
         out,
       );
     }
-    if (draft.entities[t.id]?.life.state !== 'dead') runEffects(draft, session, otherFx, ctx, out);
+    if (draft.entities[a.id] && draft.entities[t.id] && t.life.state !== 'dead')
+      runEffects(draft, session, otherFx, ctx, out);
   } else {
     if (
       content.actions[req.action]?.spell?.level === 0 &&
@@ -491,7 +551,7 @@ function attackOnce(
       out,
     );
   }
-  if (req.mastery) {
+  if (req.mastery && draft.entities[a.id] && draft.entities[t.id]) {
     applyMastery(
       draft,
       session,
@@ -513,7 +573,7 @@ function attackOnce(
       out,
     );
   }
-  return { roll, hit, crit, dealt };
+  return { roll, hit, crit, dealt, ...(bounce ? { bounce } : {}) };
 }
 
 // ─── Атака из эффекта (`attack`: атака по возможности, Multiattack, Riposte) ───
@@ -596,6 +656,12 @@ export function fromAction(
   if (def.resolution.kind !== 'attack') return undefined;
   const weapon = weaponFor(state, c, def, content, itemId);
   const rawOnHit = def.outcomes.onHit ?? [];
+  const natural = def.id === 'beastBite' || def.id === 'direBite';
+  const abilities: Ability[] = def.id === 'direBite' ? ['str', 'dex', 'wis'] : ['str', 'dex'];
+  const best = () =>
+    abilities.reduce((a, b) =>
+      abilityScore(state, c.id, content, a) >= abilityScore(state, c.id, content, b) ? a : b,
+    );
   const onHit =
     def.resolution.attack === 'unarmed' && hasMartialArts(state, c, content)
       ? rawOnHit.map((e) =>
@@ -612,6 +678,8 @@ export function fromAction(
     attacker: c.id,
     target,
     action: def.id,
+    ...(natural ? { ability: best() } : {}),
+    ...(c.summon?.slotLevel !== undefined ? { slotLevel: c.summon.slotLevel } : {}),
     kind: def.resolution.attack,
     weapon,
     onHit,

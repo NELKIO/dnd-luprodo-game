@@ -8,8 +8,8 @@ import { cloneState } from '../pipeline/session';
 import { EQUIP_SLOTS } from '../queries/creature';
 import { applyStatus, removeStatusInstance } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
-import type { ScenarioDef, StoryEffect } from '../types/content';
-import type { Creature } from '../types/state';
+import type { ContentBundle, CreatureTemplate, ScenarioDef, StoryEffect } from '../types/content';
+import type { Creature, GameState } from '../types/state';
 import { createItem, receiveItem } from '../world/items';
 import { awardXp } from '../world/progression';
 
@@ -24,14 +24,33 @@ export function spawnEntity(d: Draft, id: string, initial?: ScenarioDef): void {
   const templateId = pc?.templateId ?? npc?.templateId ?? spawn.entityTemplate;
   const t = content.creatures[templateId];
   if (!t) reject('noEntity');
+  instantiateCreature(
+    s,
+    content,
+    t,
+    {
+      id,
+      faction: pc ? 'party' : (npc?.faction ?? spawn.faction),
+      controller: pc?.controller ?? 'ai',
+      pos: spawn.pos,
+      facing: spawn.facing,
+    },
+    !!pc,
+  );
+  if (!initial) emit(s, out, { t: 'spawned', who: id });
+}
+
+export function instantiateCreature(
+  s: GameState,
+  content: ContentBundle,
+  t: CreatureTemplate,
+  placement: Pick<Creature, 'id' | 'faction' | 'controller' | 'pos' | 'facing' | 'summon'>,
+  pc = false,
+): Creature {
   const c: Creature = cloneState({
-    id,
-    templateId,
+    ...placement,
+    templateId: t.id,
     name: t.name,
-    faction: pc ? 'party' : (npc?.faction ?? spawn.faction),
-    controller: pc?.controller ?? 'ai',
-    pos: spawn.pos,
-    facing: spawn.facing,
     size: t.size,
     abilities: t.abilities,
     classes: t.classes ?? [],
@@ -52,7 +71,7 @@ export function spawnEntity(d: Draft, id: string, initial?: ScenarioDef): void {
     ...(t.weaponMasteries ? { weaponMasteries: t.weaponMasteries } : {}),
     ...(t.portrait ? { portrait: t.portrait } : {}),
   });
-  s.entities[id] = c;
+  s.entities[c.id] = c;
   for (const r of Object.values(c.resources)) if (r.byLevel && !r.byLevelMax) r.byLevelMax = [...r.byLevel];
   for (const slot of EQUIP_SLOTS) {
     const def = t.equipment?.[slot];
@@ -63,7 +82,7 @@ export function spawnEntity(d: Draft, id: string, initial?: ScenarioDef): void {
     if (pc && cp !== undefined) s.party.gold = (s.party.gold ?? 0) + cp;
     else c.inventory.push(createItem(s, content, def));
   }
-  if (!initial) emit(s, out, { t: 'spawned', who: id });
+  return c;
 }
 
 function despawn(d: Draft, who: string): void {

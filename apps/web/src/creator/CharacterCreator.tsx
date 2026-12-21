@@ -60,6 +60,7 @@ import {
   setBonus,
   setBonusMode,
   setClass,
+  setDivineOrder,
   setEquipment,
   setFeat,
   setFightingStyle,
@@ -92,7 +93,8 @@ const TAB_GLYPH = {
 export function tabOfField(field: string): CreatorTab | 'header' {
   const root = field.split('.')[0] ?? field;
   if (root === 'speciesId' || root === 'backgroundId' || root === 'backgroundBonuses') return 'origin';
-  if (['classId', 'level', 'subclassId', 'fightingStyleId', 'featId', 'asiBonuses'].includes(root)) return 'class';
+  if (['classId', 'level', 'subclassId', 'fightingStyleId', 'divineOrderId', 'featId', 'asiBonuses'].includes(root))
+    return 'class';
   if (root === 'baseAbilities' || root === 'abilityMethod') return 'abilities';
   if (root === 'skills' || root === 'weaponMasteries' || root === 'cantrips' || root === 'spells') return 'skills';
   if (root === 'equipment' || root === 'consumables') return 'equipment';
@@ -891,6 +893,9 @@ function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?
       {opts?.fightingStyles.length ? (
         <TrainingChoices t={t} draft={draft} update={update} kind="fightingStyle" options={opts.fightingStyles} />
       ) : null}
+      {opts?.divineOrders.length ? (
+        <TrainingChoices t={t} draft={draft} update={update} kind="divineOrder" options={opts.divineOrders} />
+      ) : null}
       {cls ? (
         <Section title={t('ui.creator.subclass')}>
           {draft.level >= cls.subclassLevel ? (
@@ -923,6 +928,8 @@ const TRAINING_GLYPHS: Record<string, GlyphName> = {
   defense: 'shield',
   archery: 'bow',
   twoWeaponFighting: 'daggers',
+  divineOrderProtector: 'shield',
+  divineOrderThaumaturge: 'sparkles',
   asi: 'd20',
   tough: 'heartPlus',
   alert: 'eye',
@@ -937,11 +944,16 @@ function TrainingChoices({
   update,
   kind,
   options,
-}: TabProps & { kind: 'fightingStyle' | 'feat'; options: string[] }) {
+}: TabProps & { kind: 'fightingStyle' | 'divineOrder' | 'feat'; options: string[] }) {
   const content = appContent();
   const feat = kind === 'feat';
-  const selected = feat ? draft.featId : (draft.fightingStyleId ?? options[0]);
-  const choose = feat ? setFeat : setFightingStyle;
+  const order = kind === 'divineOrder';
+  const selected = feat
+    ? draft.featId
+    : order
+      ? (draft.divineOrderId ?? options[0])
+      : (draft.fightingStyleId ?? options[0]);
+  const choose = feat ? setFeat : order ? setDivineOrder : setFightingStyle;
   return (
     <Section title={t(`ui.creator.${kind}`)}>
       <div className="cc-grid cc-grid--2 cc-training">
@@ -958,13 +970,14 @@ function TrainingChoices({
               key={id}
               title={description}
               data-creator-feat={feat ? id : undefined}
-              data-creator-fighting-style={feat ? undefined : id}
+              data-creator-divine-order={order ? id : undefined}
+              data-creator-fighting-style={!feat && !order ? id : undefined}
               aria-pressed={selected === id}
               onClick={() => update((d) => choose(content, d, id))}
             >
               <span className="cc-card__title">
                 <Glyph name={TRAINING_GLYPHS[id] ?? 'book'} />
-                {t(!feat && t.has(styleKey) ? styleKey : feature.name)}
+                {t(!feat && !order && t.has(styleKey) ? styleKey : feature.name)}
               </span>
               <span className="cc-card__body">{description}</span>
               {granted && <span className="cc-card__meta">{t('ui.creator.alreadyGranted')}</span>}

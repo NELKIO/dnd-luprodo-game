@@ -40,7 +40,7 @@ function setup(preset?: AtmospherePreset) {
     dispose: vi.fn(),
     pick: vi.fn((x: number, y: number) => ({ point: { x, y: 0, z: y } })),
   });
-  const real = { ...renderer(), setPreset: vi.fn() };
+  const real = { ...renderer(), setPreset: vi.fn(), setNpcSpeed: vi.fn() };
   const box = renderer();
   const entry = skinEntry(DEFAULT_SKIN);
   const module = (r: ReturnType<typeof renderer>): AnySkin => ({
@@ -103,6 +103,12 @@ describe('SkinHost (S4)', () => {
     await host.show(DEFAULT_SKIN);
     host.setPreset('sakura');
     expect(real.setPreset.mock.calls).toEqual([['sakura'], ['twilight'], ['sakura']]);
+    expect(real.setNpcSpeed).toHaveBeenCalledWith(1);
+    host.setNpcSpeed(1.5);
+    host.setNpcSpeed(1.5);
+    host.setNpcSpeed(2);
+    expect(real.setNpcSpeed.mock.calls).toEqual([[1], [1.5], [2]]);
+    expect(host.get().npcSpeed).toBe(2);
     expect(host.get().renderer).toBe(real);
     expect(mount).toHaveBeenCalledOnce();
     expect(real.sync).toHaveBeenCalledOnce();

@@ -63,6 +63,8 @@ export function evaluateValue(expr: ValueExpr, ctx: ValueContext, rng?: RngState
   if ('dice' in expr) return dice(expr.dice, rng);
   if ('abilityMod' in expr) {
     const who = subject(ctx, expr.of);
+    const mod = ctx.state.entities[who]?.summon?.spellMod;
+    if (expr.abilityMod === 'spellcasting' && mod !== undefined) return mod;
     let ability: Ability | undefined;
     if (expr.abilityMod === 'attack') ability = ctx.attackAbility;
     else if (expr.abilityMod === 'spellcasting')
@@ -95,7 +97,7 @@ export function evaluateValue(expr: ValueExpr, ctx: ValueContext, rng?: RngState
 /** Значение `{ table }` по уровню (число или выражение костей), без броска. */
 export function tableEntry(expr: Extract<ValueExpr, { table: unknown }>, ctx: ValueContext): number | string {
   let at: number;
-  if (expr.by === 'slotLevel') at = ctx.slotLevel ?? 0;
+  if (expr.by === 'slotLevel') at = ctx.slotLevel ?? ctx.state.entities[ctx.roles.self ?? '']?.summon?.slotLevel ?? 0;
   else {
     const c = requireCreature(ctx.state, subject(ctx, 'self'));
     if (expr.by === 'characterLevel') at = characterLevel(c);

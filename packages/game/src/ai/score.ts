@@ -34,6 +34,7 @@ import {
   relationOf,
   targetCount,
   toMeters,
+  touchesHazard,
   validateAction,
 } from '@luprodo/rules';
 import { damageOf, healOf, saveFailChance } from '../client/common';
@@ -110,7 +111,10 @@ function hasActiveConcentrationValue(s: GameState, actor: Creature): 'neverBreak
       );
     const activeHazard = s.hazards.some((h) => h.concentrationOf === actor.id);
     const activeGrant = (actor.grantedActions ?? []).some((g) => g.concentrationOf === actor.id);
-    if (activeStatus || activeHazard || activeGrant) return 'valuable';
+    const activeSummon = Object.values(s.entities).some(
+      (c) => c.summon?.concentrationOf === actor.id && c.life.state === 'alive',
+    );
+    if (activeStatus || activeHazard || activeGrant || activeSummon) return 'valuable';
   }
   return 'none';
 }
@@ -226,6 +230,26 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle)
       if (raw.id === 'layOnHands') {
         tryPush(raw);
         for (const v of raw.variants) tryPush(raw, v.id);
+        continue;
+      }
+
+      // Друид: Круг Луны выбирает Лютого волка, остальные — Волка.
+      if (raw.id === 'wildShape') {
+        if (actionReasons(s, actor.id, raw.id, content, { variant: 'direWolf' }).length === 0) {
+          tryPush(raw, 'direWolf');
+        } else {
+          tryPush(raw, 'wolf');
+        }
+        continue;
+      }
+
+      // Дубинка: предпочитаем урон силовым полем, иначе дробящий.
+      if (raw.id === 'shillelagh') {
+        if (actionReasons(s, actor.id, raw.id, content, { variant: 'force' }).length === 0) {
+          tryPush(raw, 'force');
+        } else {
+          tryPush(raw, 'bludgeoning');
+        }
         continue;
       }
 
@@ -522,6 +546,65 @@ function evaluateOffenseFrom(
       continue;
     }
 
+    if (def.id === 'moveMoonbeam' && t.type === 'point') {
+      const beam = simS.hazards.find((h) => h.hazard === 'moonbeam' && h.concentrationOf === actor.id);
+      if (!beam) continue;
+      const maxRange = toMeters({ ft: 60 }) + beam.radius + 1;
+      const near = hostiles.filter((e) => flatDistance(beam.center, e.pos) <= maxRange);
+      const pts: Vec3[] = [];
+      const seenPts = new Set<string>();
+      const pushPt = (x: number, z: number, yHint: number) => {
+        const k = `${Math.round(x * 2)},${Math.round(z * 2)}`;
+        if (seenPts.has(k)) return;
+        seenPts.add(k);
+        const y = groundHeightAt(map, x, z);
+        pts.push({ x, y: Number.isFinite(y) ? y : yHint, z });
+      };
+      for (const e of near) pushPt(e.pos.x, e.pos.z, e.pos.y);
+      for (let i = 0; i < near.length; i++) {
+        const a = near[i] as Creature;
+        for (let j = i + 1; j < near.length; j++) {
+          const b = near[j] as Creature;
+          if (flatDistance(a.pos, b.pos) <= beam.radius * 2) {
+            pushPt((a.pos.x + b.pos.x) / 2, (a.pos.z + b.pos.z) / 2, (a.pos.y + b.pos.y) / 2);
+          }
+        }
+      }
+      const dc = queries.spellSaveDc(simS, actor.id, content) ?? 13;
+      const avgDice = (beam.slotLevel ?? 2) * 5.5;
+      let bestBeam: ScoredCandidate | null = null;
+      for (const point of pts) {
+        if (!validateAction(simS, actor.id, def.id, { point }, u.opts, content, map).ok) continue;
+        const moved = { ...beam, center: point };
+        const enemiesHit: Creature[] = [];
+        let forbidden = false;
+        for (const c of Object.values(simS.entities)) {
+          if (c.fled || c.life.state === 'dead') continue;
+          if (!touchesHazard(c, c.pos, moved, content)) continue;
+          const rel = relationOf(simActor, c);
+          if (rel === 'enemy') enemiesHit.push(c);
+          else forbidden = true;
+        }
+        if (forbidden || enemiesHit.length === 0) continue;
+        let score = 0;
+        let hitsNewEnemy = 0;
+        for (const target of enemiesHit) {
+          if (touchesHazard(target, target.pos, beam, content)) continue;
+          hitsNewEnemy++;
+          const fail = saveFailChance(simS, target.id, content, 'con', dc);
+          const expected = avgDice * (fail + (1 - fail) * 0.5);
+          score += expected * 2.2 + targetFocusBonus(simS, target, expected, content) * 0.65;
+        }
+        if (hitsNewEnemy === 0) continue;
+        score += (hitsNewEnemy - 1) * 18 + 10;
+        if (!bestBeam || score > bestBeam.score) {
+          bestBeam = { cmd: makeActionCmd(actor.id, u, { point }), score, tag: 'moveMoonbeam' };
+        }
+      }
+      if (bestBeam && bestBeam.score > 0) out.push(bestBeam);
+      continue;
+    }
+
     if (t.type !== 'creature') continue;
 
     const count = targetCount(simS, def, actor.id, content);
@@ -597,10 +680,21 @@ function evaluateOffenseFrom(
       } else if (dmg) {
         expectedDmg = dmg.avg * entities.length;
       } else if (def.id === 'hex' || def.id === 'huntersMark') {
-        if (concValue !== 'none' || target.statuses.some((st) => st.statusId === def.id && st.sourceId === actor.id)) {
+        const moveId = def.id === 'hex' ? 'moveHex' : 'moveHuntersMark';
+        if (
+          concValue !== 'none' ||
+          actions.some((x) => x.def.id === moveId) ||
+          target.statuses.some((st) => st.statusId === def.id && st.sourceId === actor.id)
+        ) {
           continue;
         }
         extraScore += 18;
+      } else if (def.id === 'moveHex' || def.id === 'moveHuntersMark') {
+        const markStatus = def.id === 'moveHex' ? 'hex' : 'huntersMark';
+        if (target.statuses.some((st) => st.statusId === markStatus && st.sourceId === actor.id)) {
+          continue;
+        }
+        extraScore += 32;
       }
 
       if (hasControlEffect(def) && preview) extraScore += 4 * preview.chance;
@@ -1003,6 +1097,45 @@ export function scoreCandidates(
       candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: bestStaticOffense + 5, tag: `buff:${def.id}` });
       continue;
     }
+    // Призывы в точку рядом с врагом (например, Духовное оружие).
+    if (
+      def.targeting.type === 'point' &&
+      always.some((e) => e.e === 'summon') &&
+      (!def.spell?.concentration || hasActiveConcentrationValue(state, actor) === 'none')
+    ) {
+      const alreadySummoned = Object.values(state.entities).some(
+        (c) => c.summon?.ownerId === actor.id && c.summon.sourceAction === def.id && c.life.state === 'alive',
+      );
+      if (!alreadySummoned) {
+        let bestSummonPoint: Vec3 | undefined;
+        for (const target of hostiles.slice(0, 3)) {
+          const probes = [
+            ...ring(target.pos, 1.5).map((pt) => ({
+              x: pt.x,
+              y: groundHeightAt(view, pt.x, pt.z),
+              z: pt.z,
+            })),
+            target.pos,
+          ].sort((a, b) => flatDistance(a, actor.pos) - flatDistance(b, actor.pos));
+          for (const point of probes) {
+            if (validateAction(state, actorId, def.id, { point }, u.opts, content, view).ok) {
+              bestSummonPoint = point;
+              break;
+            }
+          }
+          if (bestSummonPoint) break;
+        }
+        if (bestSummonPoint) {
+          const slotPenalty = (u.slotLevel ?? def.spell?.level ?? 2) * 3;
+          candidates.push({
+            cmd: makeActionCmd(actorId, u, { point: bestSummonPoint }),
+            score: 56 - slotPenalty,
+            tag: `summon:${def.id}`,
+          });
+        }
+      }
+      continue;
+    }
     // Баффы 6 новых классов: Ярость, Безрассудная атака, Дикий облик, Врождённое чародейство, Ледяной доспех,
     // Усиленное заклинание, Дубинка, Вдохновение барда.
     if (def.targeting.type === 'self' && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
@@ -1014,9 +1147,28 @@ export function scoreCandidates(
       } else if (
         applies('wildShape') &&
         !statuses.has('wildShape') &&
-        (pinned || actor.hp.current <= actor.hp.max * 0.75)
+        (u.variant === 'direWolf' || pinned || actor.hp.current <= actor.hp.max * 0.75)
       ) {
-        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 54, tag: `buff:${def.id}` });
+        const hasRangedConcSpell =
+          !actor.concentration &&
+          actions.some(
+            (a) =>
+              (a.def.id === 'moonbeam' ||
+                a.def.id === 'callLightning' ||
+                a.def.id === 'faerieFire' ||
+                a.def.id === 'entangle') &&
+              a.slotLevel !== undefined &&
+              staticOffense.some((cand) => cand.tag === `aoe:${a.def.id}`),
+          );
+        const lowHp = actor.hp.current <= actor.hp.max * 0.75;
+        let wsScore = u.variant === 'direWolf' ? 58 : 54;
+        if (hasRangedConcSpell && !pinned && !lowHp) wsScore = 14;
+        else if (actor.concentration || pinned || lowHp) wsScore = u.variant === 'direWolf' ? 62 : 56;
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, {}),
+          score: wsScore,
+          tag: `buff:${def.id}`,
+        });
       } else if (applies('innateSorcery') && !statuses.has('innateSorcery')) {
         candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 56, tag: `buff:${def.id}` });
       } else if (applies('armorOfAgathys') && actor.hp.temp === 0 && !statuses.has('armorOfAgathys')) {
@@ -1044,6 +1196,42 @@ export function scoreCandidates(
           score: 44,
           tag: `buff:${def.id}:${ally.id}`,
         });
+      }
+    }
+  }
+
+  // 3b. Выход из Дикого облика, если союзник при смерти или нужен дальний AoE, недоступный в форме зверя.
+  if (statuses.has('wildShape')) {
+    const revert = actions.find((u) => u.def.id === 'revertWildShape');
+    if (revert && validateAction(state, actorId, revert.def.id, {}, revert.opts, content, view).ok) {
+      const downedAlly = allies.some((a) => a.life.state === 'downed');
+      const blockedSpellMatch = (pred: (aDef: ActionDef) => boolean) =>
+        actionIds(state, actor, content).some((id) => {
+          const aDef = content.actions[id];
+          if (!aDef || (!aDef.spell && !aDef.tags.includes('spell')) || !pred(aDef)) return false;
+          const minLvl = aDef.spell?.level ?? 0;
+          const slotLevel = minLvl > 0 ? lowestSlotLevel(actor, minLvl) : undefined;
+          if (minLvl > 0 && slotLevel === undefined) return false;
+          return actionReasons(state, actorId, id, content, slotLevel !== undefined ? { slotLevel } : {}).some(
+            (r) => r.code === 'spellcastingBlocked',
+          );
+        });
+      const hasBlockedHeal =
+        downedAlly && blockedSpellMatch((d) => classifyAction(state, actor, d, content) === 'heal');
+      const hasBlockedRangedAoe =
+        !downedAlly &&
+        !pinned &&
+        !actor.concentration &&
+        actor.hp.current >= actor.hp.max * 0.6 &&
+        bestStaticOffense < 20 &&
+        hostiles.length >= 2 &&
+        blockedSpellMatch(
+          (d) => d.targeting.type === 'area' && isOffensiveRole(classifyAction(state, actor, d, content)),
+        );
+      if (hasBlockedHeal) {
+        candidates.push({ cmd: makeActionCmd(actorId, revert, {}), score: 96, tag: 'revertWildShape:heal' });
+      } else if (hasBlockedRangedAoe) {
+        candidates.push({ cmd: makeActionCmd(actorId, revert, {}), score: 26, tag: 'revertWildShape:aoe' });
       }
     }
   }

@@ -6,7 +6,7 @@
  */
 import type { InitiativeEntryVM } from '@luprodo/game';
 import { type CSSProperties, memo } from 'react';
-import { PortraitImg } from '../components/Art';
+import { ArtIcon, PortraitImg } from '../components/Art';
 import { TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { useSessionValue, useUi } from '../context';
@@ -25,13 +25,43 @@ type TurnGroupInput = {
   selectEntity?: (id: string) => void;
 };
 
+type SummonMeta = {
+  icon?: string;
+  kind?: string;
+};
+
 export function InitiativeBar(_: SlotProps) {
   const t = useT();
-  const data = useSessionValue((vm, s) => ({
-    init: vm.initiative(),
-    inspected: s.input.snapshot().inspected,
-    targeting: s.input.mode.kind === 'targeting',
-  }));
+  const data = useSessionValue((vm, s) => {
+    const init = vm.initiative();
+    const st = s.getState();
+    const partyMembers = new Set(st.party.members);
+    const summons: Record<string, SummonMeta> = {};
+    for (const e of init.entries) {
+      const ent = st.entities[e.entityId];
+      const explicitSummon = Boolean(
+        (e as { isSummon?: boolean }).isSummon ||
+          ent?.summon ||
+          (ent as { summonedBy?: string } | undefined)?.summonedBy,
+      );
+      if (explicitSummon || (e.faction === 'party' && ent && !partyMembers.has(e.entityId))) {
+        const icon =
+          ent?.templateId === 'spiritualWeaponToken'
+            ? 'spiritual-weapon'
+            : (ent?.modelKey ?? (e.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined));
+        summons[e.entityId] = {
+          ...(icon ? { icon } : {}),
+          ...(ent?.templateId ? { kind: ent.templateId } : {}),
+        };
+      }
+    }
+    return {
+      init,
+      summons,
+      inspected: s.input.snapshot().inspected,
+      targeting: s.input.mode.kind === 'targeting',
+    };
+  });
   if (!data.init.inCombat) return null;
   return (
     <div className="lp-initiative">
@@ -46,6 +76,7 @@ export function InitiativeBar(_: SlotProps) {
             index={i}
             inspected={!!e.inspected || data.inspected === e.entityId}
             targeting={data.targeting}
+            summon={data.summons[e.entityId]}
           />
         ))}
       </ol>
@@ -54,7 +85,13 @@ export function InitiativeBar(_: SlotProps) {
 }
 
 const InitEntry = memo(
-  function InitEntry(props: { e: InitiativeEntryVM; index: number; inspected: boolean; targeting: boolean }) {
+  function InitEntry(props: {
+    e: InitiativeEntryVM;
+    index: number;
+    inspected: boolean;
+    targeting: boolean;
+    summon?: SummonMeta | undefined;
+  }) {
     const { session } = useUi();
     const t = useT();
     const e = props.e;
@@ -62,11 +99,13 @@ const InitEntry = memo(
     const inTurnGroup = tg.inTurnGroup === true;
     const canSwitchTurn = tg.canSwitchTurn === true;
     const turnDone = tg.turnDone === true;
+    const isSummon = Boolean(props.summon);
     const tip = useTip({ kind: 'entity', id: e.entityId });
     const party = e.faction === 'party';
     const cls = [
       'lp-init',
       `is-${e.faction}`,
+      isSummon ? 'is-summon' : '',
       e.current ? 'is-current' : '',
       e.acted ? 'is-acted' : '',
       inTurnGroup ? 'is-turn-group' : '',
@@ -95,6 +134,7 @@ const InitEntry = memo(
         style={{ '--i': props.index } as CSSProperties}
         data-init-entity={e.entityId}
         data-inspected={props.inspected ? '1' : undefined}
+        data-summon={isSummon ? '1' : undefined}
       >
         <button
           type="button"
@@ -127,7 +167,22 @@ const InitEntry = memo(
             }
           }}
         >
-          <PortraitImg portrait={e.portrait} name={name} />
+          {isSummon &&
+          (!e.portrait || e.portrait === 'spiritual-weapon' || props.summon?.kind === 'spiritualWeaponToken') ? (
+            <ArtIcon
+              icon={props.summon?.icon ?? props.summon?.kind}
+              kind={props.summon?.kind}
+              label={name}
+              className="lp-init__summon-art"
+            />
+          ) : (
+            <PortraitImg portrait={e.portrait} name={name} />
+          )}
+          {isSummon ? (
+            <span className="lp-init__summon" title={t('ui.initiative.summon')}>
+              <Glyph name="sparkles" />
+            </span>
+          ) : null}
           {e.life === 'dead' ? (
             <span className="lp-init__dead">
               <Glyph name="skull" />
@@ -156,5 +211,6 @@ const InitEntry = memo(
     a.index === b.index &&
     a.inspected === b.inspected &&
     a.targeting === b.targeting &&
+    deepEqual(a.summon, b.summon) &&
     (a.e === b.e || deepEqual(a.e, b.e)),
 );

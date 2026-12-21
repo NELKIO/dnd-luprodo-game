@@ -88,8 +88,8 @@ export const conditions: StatusDef[] = [
     groups: COND,
     modifiers: [
       { m: 'rollMode', on: { roll: 'initiative' }, mode: 'advantage' },
-      attacksAgainst('disadvantage'),
-      ownAttacks('advantage'),
+      when(attacksAgainst('disadvantage'), { not: { p: 'canSee', who: 'attacker', target: 'self' } }),
+      when(ownAttacks('advantage'), { not: { p: 'canSee', who: 'target', target: 'self' } }),
     ],
   }),
   A.status('paralyzed', {
@@ -189,7 +189,22 @@ export const statuses: StatusDef[] = [
   A.status('spiritGuardians', { icon: 'spirit-guardians' }),
   A.status('huntersMark', { icon: 'hunters-mark', stacking: { policy: 'stackInstances' } }),
   A.status('shieldOfFaith', { icon: 'shield', modifiers: [{ m: 'ac', add: 2 }] }),
-  A.status('smiteOpening', { icon: 'divine-smite', stacking: { policy: 'stackInstances' } }),
+  A.status('smiteOpening', { icon: 'divine-smite' }),
+  A.status('thornsOpening', { icon: 'hail-of-thorns' }),
+  A.status('halfSpeed', { icon: 'slow', modifiers: [{ m: 'speed', multiply: 0.5 }] }),
+  A.status('quickenedSpellReady', { icon: 'quickened-spell', endsOn: [{ event: 'combatEnd' }] }),
+  A.status('hexCaster', {
+    icon: 'hex',
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: {},
+        type: 'necrotic',
+        value: { dice: '1d6' },
+        when: { p: 'hasStatus', who: 'target', status: 'hex', from: 'self' },
+      },
+    ],
+  }),
   A.status('searing', {
     icon: 'searing-smite',
     endsOn: [{ saveAt: 'endOfTurn', ability: 'con', dc: { spellSave: 'source' } }],
@@ -340,9 +355,26 @@ export const statuses: StatusDef[] = [
     icon: 'wild-shape',
     modifiers: [
       { m: 'speed', add: { ft: 10 } },
-      { m: 'grant', actions: ['beastClaw'] },
+      { m: 'block', what: 'spellcasting' },
+      { m: 'ac', formula: { base: 13, abilities: [] } },
+      {
+        m: 'rollMode',
+        on: { roll: 'attack', side: 'by' },
+        mode: 'advantage',
+        when: {
+          all: [
+            {
+              any: [
+                { p: 'action', id: 'beastBite' },
+                { p: 'action', id: 'direBite' },
+              ],
+            },
+            { p: 'allyAdjacentTo', who: 'target', within: { ft: 5 }, excludeIncapacitated: true },
+          ],
+        },
+      },
     ],
-    endsOn: [{ event: 'statusApplied', if: { p: 'hasCondition', who: 'self', condition: 'unconscious' } }],
+    endsOn: [{ event: 'statusApplied', if: { p: 'hasCondition', who: 'self', condition: 'incapacitated' } }],
   }),
   A.status('shillelagh', {
     icon: 'shillelagh',

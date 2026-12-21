@@ -271,9 +271,27 @@ const CORE_GLOW: Partial<Record<ProjectileKind, [string, number]>> = {
   psychic: ['#ff96f5', 2.5],
 };
 
+const isPhysicalProjectile = (kind: ProjectileKind) =>
+  kind === 'arrow' || kind === 'bolt' || kind === 'javelin' || kind === 'dagger';
+
+/** Базовая скорость полёта снаряда (м/с) для данного вида. */
+export function defaultProjectileSpeed(kind: ProjectileKind): number {
+  return isPhysicalProjectile(kind) ? 26 : kind === 'eldritch' ? 16 : kind === 'potion' ? 9.5 : 11;
+}
+
+export function flightDuration(kind: ProjectileKind, dist: number, speed = defaultProjectileSpeed(kind)) {
+  const speedRatio = Math.max(1, speed / defaultProjectileSpeed(kind));
+  return Math.max((isPhysicalProjectile(kind) ? 0.18 : kind === 'potion' ? 0.42 : 0.34) / speedRatio, dist / speed);
+}
+
 export interface ProjectileSystem {
   readonly group: THREE.Group;
-  fire(kind: ProjectileKind, from: THREE.Vector3, to: THREE.Vector3, opts?: { speed?: number }): Promise<void>;
+  fire(
+    kind: ProjectileKind,
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    opts?: { speed?: number; orb?: boolean },
+  ): Promise<void>;
   update(dt: number): void;
   dispose(): void;
 }
@@ -289,6 +307,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
   headGeo.rotateX(Math.PI / 2);
   headGeo.translate(0, 0, 0.42);
   const coreGeo = new THREE.SphereGeometry(0.15, 12, 8);
+  const orbitGeo = new THREE.TorusGeometry(0.314, 0.023, 5, 20);
   // Геометрия склянки зелья лечения (бросок по дуге).
   const flaskBulbGeo = new THREE.SphereGeometry(0.115, 10, 8);
   const flaskNeckGeo = new THREE.CylinderGeometry(0.04, 0.052, 0.085, 8);
@@ -367,8 +386,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
     return m;
   };
 
-  const physical = (kind: ProjectileKind) =>
-    kind === 'arrow' || kind === 'bolt' || kind === 'javelin' || kind === 'dagger';
+  const physical = isPhysicalProjectile;
   const makeObj = (kind: ProjectileKind): THREE.Object3D => {
     if (physical(kind)) {
       const g = new THREE.Group();
@@ -399,10 +417,20 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
     group,
     fire(kind, from, to, opts = {}) {
       const obj = makeObj(kind);
+      if (opts.orb) {
+        obj.name = 'vfx:chromaticOrb';
+        obj.scale.setScalar(1.48);
+        for (const k of [-1, 1]) {
+          const band = mesh(orbitGeo, core(kind));
+          band.rotation.x = k * 0.91;
+          obj.add(band);
+        }
+      }
       group.add(obj);
       const dist = from.distanceTo(to);
       // Заклинания летят медленнее стрел: глаз успевает прочитать снаряд и его след.
-      const speed = opts.speed ?? (physical(kind) ? 26 : kind === 'eldritch' ? 16 : kind === 'potion' ? 9.5 : 11);
+      const baseSpeed = defaultProjectileSpeed(kind);
+      const speed = opts.speed ?? baseSpeed;
       const trailSpec = TRAILS[kind];
       const trail = trailSpec ? ps.emit(trailSpec, obj) : null;
       const lightColor = LIGHT_OF[kind];
@@ -429,7 +457,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
           to: to.clone(),
           arc,
           t: 0,
-          dur: Math.max(physical(kind) ? 0.18 : kind === 'potion' ? 0.42 : 0.34, dist / speed),
+          dur: flightDuration(kind, dist, speed),
           trail,
           resolve,
           spin: !physical(kind),
@@ -455,6 +483,8 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
         if (f.tumble) {
           f.obj.rotation.x += dt * 9.5;
           f.obj.rotation.z += dt * 4.5;
+        } else if (f.spin) {
+          f.obj.rotation.set(k * 2, k * 6, k * 4);
         } else if (!f.spin && _n.distanceToSquared(_p) > 1e-8) {
           f.obj.lookAt(_n);
         }
@@ -491,6 +521,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       shaftGeo.dispose();
       headGeo.dispose();
       coreGeo.dispose();
+      orbitGeo.dispose();
       flaskBulbGeo.dispose();
       flaskNeckGeo.dispose();
       flaskRingGeo.dispose();

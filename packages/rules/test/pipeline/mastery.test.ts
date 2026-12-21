@@ -177,12 +177,12 @@ describe('мастерство оружия', () => {
     );
   });
 
-  it('Nick только у основного оружия — дополнительная атака (без Nick) тратит бонусное действие', () => {
+  it('Nick только у основного оружия — дополнительная атака не тратит бонусное действие', () => {
     const state = setup('scimitar');
     arm(state, 'f', 'offHand', 'shortsword');
     act(state, content, { actor: 'f', action: 'meleeAttack', targets: { entities: ['b'] } });
     act(state, content, { actor: 'f', action: 'offhandAttack', targets: { entities: ['b'] } });
-    expect(state.combat?.turn.bonusUsed).toBe(true);
+    expect(state.combat?.turn.bonusUsed).toBe(false);
   });
 
   it('без мастерства вида оружия — эффекта нет', () => {

@@ -100,7 +100,10 @@ export function classifyAction(
   if (
     always.some(
       (e) =>
-        e.e === 'applyStatus' || e.e === 'tempHp' || (e.e === 'resource' && e.res === 'action' && Number(e.delta) > 0),
+        e.e === 'applyStatus' ||
+        e.e === 'tempHp' ||
+        e.e === 'summon' ||
+        (e.e === 'resource' && e.res === 'action' && Number(e.delta) > 0),
     ) &&
     !def.tags.includes('harmful')
   ) {

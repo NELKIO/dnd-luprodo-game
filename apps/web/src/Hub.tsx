@@ -1,12 +1,15 @@
 import shots from 'virtual:luprodo-hub-shots';
 import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
-import { Glyph, type Translate } from '@luprodo/ui';
-import { useEffect, useRef, useState } from 'react';
+import { Glyph } from '@luprodo/ui';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Credits } from './Credits';
 import { hubT } from './i18n/hubT';
+import { formatSaveMeta, SaveSlotsModal, saveChapterLabel } from './SaveSlotsModal';
 import { defaultSaveStorage, latestSave, type SaveRecord } from './saves';
 import { type AtmospherePreset, DEFAULT_PRESET, DEFAULT_SKIN, type Lang, PRESETS } from './url';
 import './hub.css';
+
+export { formatSaveMeta, saveChapterLabel };
 
 export interface HubProps {
   lang: Lang;
@@ -19,26 +22,6 @@ export interface HubProps {
   onCreator(): void;
 }
 
-function saveChapterLabel(save: SaveRecord, t: Translate): string {
-  const sid = save.scenarioId ?? save.state.scenarioId;
-  if (sid === 'stage0-caravan') return t('ui.hub.chapter.caravan');
-  return t('ui.hub.chapter.trial');
-}
-
-function formatSaveMeta(save: SaveRecord, lang: Lang, t: Translate): string {
-  const time = new Date(save.savedAt).toLocaleTimeString(lang === 'ru' ? 'ru-RU' : 'en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const chapter = saveChapterLabel(save, t);
-  const mode = t(`ui.hub.mode.${save.mode}`);
-  const detail =
-    save.mode === 'combat' && save.round !== undefined
-      ? t('ui.hub.saveMetaCombat', { mode, round: save.round, time })
-      : t('ui.hub.saveMeta', { mode, time });
-  return `${chapter} · ${detail}`;
-}
-
 function preview(preset: AtmospherePreset) {
   const shot = shots.includes(preset) ? preset : DEFAULT_SKIN;
   return shots.includes(shot) ? `/hub/${shot}.jpg` : '/assets/art/panels/panel-prologue-01.webp';
@@ -49,19 +32,23 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
   const [cp, setCp] = useState<CheckpointId>('start');
   const [preset, setPreset] = useState<AtmospherePreset>(DEFAULT_PRESET);
   const [save, setSave] = useState<SaveRecord | null>(() => latestSave(defaultSaveStorage()));
+  const [savesOpen, setSavesOpen] = useState(false);
   const creditsBtn = useRef<HTMLButtonElement>(null);
   const wasCredits = useRef(credits);
 
-  useEffect(() => {
-    const refresh = () => setSave(latestSave(defaultSaveStorage()));
-    refresh();
-    window.addEventListener('focus', refresh);
-    window.addEventListener('storage', refresh);
-    return () => {
-      window.removeEventListener('focus', refresh);
-      window.removeEventListener('storage', refresh);
-    };
+  const refreshSave = useCallback(() => {
+    setSave(latestSave(defaultSaveStorage()));
   }, []);
+
+  useEffect(() => {
+    refreshSave();
+    window.addEventListener('focus', refreshSave);
+    window.addEventListener('storage', refreshSave);
+    return () => {
+      window.removeEventListener('focus', refreshSave);
+      window.removeEventListener('storage', refreshSave);
+    };
+  }, [refreshSave]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -132,43 +119,79 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
                 <Glyph name="star" /> {t('ui.hub.creator')}
               </button>
               {save && (
-                <>
-                  <button
-                    type="button"
-                    className="hub-btn"
-                    data-menu-continue
-                    aria-describedby="hub-saves"
-                    onClick={() => {
-                      if (save) onContinue(save);
-                    }}
-                  >
-                    <Glyph name={save ? 'book' : 'lock'} /> {t('ui.hub.continue')}
-                  </button>
-                  <small id="hub-saves" data-has-save={save ? '1' : '0'}>
-                    {save ? formatSaveMeta(save, lang, t) : t('ui.hub.saves')}
+                <div className="hub-save-group">
+                  <div className="hub-save-row">
+                    <button
+                      type="button"
+                      className="hub-btn hub-btn--continue"
+                      data-menu-continue
+                      aria-describedby="hub-saves"
+                      onClick={() => onContinue(save)}
+                    >
+                      <Glyph name="book" /> {t('ui.hub.continue')}
+                    </button>
+                    <button
+                      type="button"
+                      className="hub-btn hub-btn--slots"
+                      data-menu-saves
+                      onClick={() => setSavesOpen(true)}
+                    >
+                      <Glyph name="scroll" /> {t('ui.hub.slots')}
+                    </button>
+                  </div>
+                  <small id="hub-saves" data-has-save="1">
+                    {formatSaveMeta(save, lang, t)}
                   </small>
-                </>
+                </div>
               )}
-              <button type="button" className="hub-btn" onClick={() => onPlay(preset, 'start')} data-menu-new>
-                <Glyph name="book" /> {t('ui.hub.new')}
-              </button>
-              <button
-                type="button"
-                className="hub-btn"
-                onClick={() => onPlay('twilight', 'start', 'stage0-caravan')}
-                data-menu-caravan
-              >
-                <Glyph name="daggers" /> {t('ui.hub.caravan')}
-              </button>
-              <button
-                type="button"
-                className="hub-btn"
-                ref={creditsBtn}
-                onClick={() => onCredits(true)}
-                data-credits-btn
-              >
-                <Glyph name="scroll" /> {t('ui.hub.credits')}
-              </button>
+
+              <section className="hub-trials" aria-labelledby="hub-trials-label">
+                <div id="hub-trials-label" className="hub-section-label">
+                  {t('ui.hub.trialsSection')}
+                </div>
+                <button
+                  type="button"
+                  className="hub-btn hub-btn--chapter"
+                  onClick={() => onPlay('twilight', 'start', 'stage0-tournament')}
+                  data-menu-tournament
+                >
+                  <Glyph name="crown" /> {t('ui.hub.tournament')}
+                </button>
+                <button
+                  type="button"
+                  className="hub-btn hub-btn--chapter"
+                  onClick={() => onPlay('twilight', 'start', 'stage0-caravan')}
+                  data-menu-caravan
+                >
+                  <Glyph name="daggers" /> {t('ui.hub.caravan')}
+                </button>
+                <button
+                  type="button"
+                  className="hub-btn hub-btn--chapter"
+                  onClick={() => onPlay('sakura', 'start', 'stage0-trial')}
+                  data-menu-trial
+                  data-menu-new
+                >
+                  <Glyph name="book" /> {t('ui.hub.new')}
+                </button>
+              </section>
+
+              <div className="hub-util-row">
+                {!save && (
+                  <button type="button" className="hub-util-btn" data-menu-saves onClick={() => setSavesOpen(true)}>
+                    <Glyph name="scroll" /> {t('ui.hub.savesBtn')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="hub-util-btn"
+                  ref={creditsBtn}
+                  onClick={() => onCredits(true)}
+                  data-credits-btn
+                >
+                  <Glyph name="scroll" /> {t('ui.hub.credits')}
+                </button>
+              </div>
             </div>
           </section>
           <section className="hub-world" aria-labelledby="hub-atmosphere">
@@ -191,6 +214,18 @@ export function Hub({ lang, credits, onLang, onCredits, onPlay, onContinue, onSi
           </section>
         </main>
       )}
+      {savesOpen ? (
+        <SaveSlotsModal
+          lang={lang}
+          mode="load"
+          onClose={() => setSavesOpen(false)}
+          onLoad={(record) => {
+            setSavesOpen(false);
+            onContinue(record);
+          }}
+          onChanged={refreshSave}
+        />
+      ) : null}
     </div>
   );
 }

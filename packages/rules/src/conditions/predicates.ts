@@ -12,11 +12,12 @@
  * - Модификаторы внутри предикатов (`hasTag`, `canSee`, `canReact`) берутся без `when`
  *   (`collectModifiers({ unconditionalOnly })`), чтобы условие о себе не зациклилось.
  */
+import { touchesHazard } from '../combat/hazards';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
 import { equippedItem, equippedItems, featuresOf, templateOf } from '../queries/creature';
-import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
+import { creatureDistance } from '../spatial/footprint';
 import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
 import type { Distance, EntityId, Size, Subject, Vec3, WeaponFilter } from '../types/core';
 import type { Creature, EquipSlot, GameState } from '../types/state';
@@ -323,9 +324,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
           const layer = content.hazards[h.hazard]?.layer;
           if (typeof p.hazard === 'string' && h.hazard !== p.hazard) return false;
           if (typeof p.hazard === 'object' && layer !== p.hazard.layer) return false;
-          const reach = h.radius + footprintRadius(c.size);
-          const dy = Math.abs(c.pos.y - h.center.y);
-          return flatDistance(c.pos, h.center) <= reach + EPS && dy <= (layer === 'cloud' ? h.radius : 1);
+          return touchesHazard(c, c.pos, h, content);
         }),
       );
     case 'allyAdjacentTo': {

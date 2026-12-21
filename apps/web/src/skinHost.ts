@@ -13,11 +13,15 @@
  */
 import type { GameSession } from '@luprodo/game';
 import type { Renderer, SkinId } from '@luprodo/render-core';
+import type { NpcSpeedMultiplier } from '@luprodo/ui';
 import type { AnySkin, FallbackReason, LoadedSkin, SkinEntry } from './skins';
 import { type AtmospherePreset, DEFAULT_PRESET } from './url';
 
-// Запасной рендер не поддерживает пресеты S4.
-type WorldRenderer = Renderer & { setPreset?(preset: AtmospherePreset): void };
+// Запасной рендер не поддерживает пресеты S4 и ускорение анимаций.
+type WorldRenderer = Renderer & {
+  setPreset?(preset: AtmospherePreset): void;
+  setNpcSpeed?(mult: NpcSpeedMultiplier): void;
+};
 
 export interface SkinHostDeps {
   session: GameSession;
@@ -46,6 +50,7 @@ export interface SkinHostState {
   active?: ActiveSkin;
   renderer?: WorldRenderer;
   preset: AtmospherePreset;
+  npcSpeed: NpcSpeedMultiplier;
   /** Рендер активного стиля прошёл `init`, `sync` и подключён к подаче. */
   ready: boolean;
   /** Стиль не показать: не запустился даже запасной рендер (или упали загрузка модуля, тема, `sync`). */
@@ -72,8 +77,9 @@ export class SkinHost {
     private readonly d: SkinHostDeps,
     initial: SkinId,
     preset: AtmospherePreset = DEFAULT_PRESET,
+    npcSpeed: NpcSpeedMultiplier = 1,
   ) {
-    this.state = { requested: initial, preset, ready: false };
+    this.state = { requested: initial, preset, npcSpeed, ready: false };
     this.offs.push(
       d.session.input.subscribe((s) => {
         const r = this.state.ready ? this.state.renderer : undefined;
@@ -103,6 +109,12 @@ export class SkinHost {
     if (this.disposed || preset === this.state.preset) return;
     this.state.renderer?.setPreset?.(preset);
     this.set({ preset });
+  }
+
+  setNpcSpeed(mult: NpcSpeedMultiplier) {
+    if (this.disposed || mult === this.state.npcSpeed) return;
+    this.state.renderer?.setNpcSpeed?.(mult);
+    this.set({ npcSpeed: mult });
   }
 
   show(id: SkinId): Promise<void> {
@@ -186,6 +198,7 @@ export class SkinHost {
         return { kind: 'stale' };
       }
       renderer.setPreset?.(this.state.preset);
+      renderer.setNpcSpeed?.(this.state.npcSpeed);
       renderer.sync(session.getState());
       renderer.setOverlay(session.input.snapshot().overlay);
       attached = true;

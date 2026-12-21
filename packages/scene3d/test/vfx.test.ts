@@ -560,4 +560,312 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     auras.clear();
     ps.dispose();
   });
+
+  it('setNpcSpeed (1x vs 2x) accelerates AI waits, projectile speed, clip timeScale and moving dt while keeping player strictly 1x', async () => {
+    const baseSession = createMockSession('combat');
+    const base = structuredClone(baseSession.getState());
+    const entities = Object.values(base.entities);
+    const playerEntity = { ...structuredClone(entities[0] as Creature), id: 'hero_p', controller: 'player' as const };
+    const aiEntity = { ...structuredClone(entities[0] as Creature), id: 'enemy_ai', controller: 'ai' as const };
+    const state = { ...base, entities: { [playerEntity.id]: playerEntity, [aiEntity.id]: aiEntity } };
+
+    const session = {
+      ...baseSession,
+      getState: () => state,
+      content: {
+        ...baseSession.content,
+        actions: { ...baseSession.content.actions, ...MOCK_ACTIONS },
+      },
+    } as typeof baseSession;
+
+    const ps = createParticleSystem();
+    const auras = createAuras(ps);
+    const waitLog: number[] = [];
+    const playCalls: Array<{ who: string; state: string; opts: unknown }> = [];
+    const fireCalls: Array<{ kind: string; speed?: number }> = [];
+
+    const makeChar = (id: string) =>
+      ({
+        id,
+        root: new THREE.Group(),
+        height: 1.7,
+        equipment: { hasRanged: false, wield: vi.fn() },
+        animator: {
+          baseState: 'idle',
+          has: () => true,
+          setBase: vi.fn(),
+          play: (st: string, opts?: unknown) => {
+            playCalls.push({ who: id, state: st, opts });
+            return { impact: Promise.resolve(), done: Promise.resolve() };
+          },
+        },
+      }) as unknown as CharacterView;
+
+    const chars = new Map([
+      ['hero_p', makeChar('hero_p')],
+      ['enemy_ai', makeChar('enemy_ai')],
+    ]);
+
+    const api: PresentApi = {
+      session,
+      character: (id) => chars.get(id),
+      prop: () => undefined,
+      particles: ps,
+      projectiles: {
+        group: new THREE.Group(),
+        fire: vi.fn((kind: string, _from: THREE.Vector3, _to: THREE.Vector3, opts?: { speed?: number }) => {
+          fireCalls.push({ kind, ...(opts?.speed !== undefined ? { speed: opts.speed } : {}) });
+          return Promise.resolve();
+        }),
+        update: vi.fn(),
+        dispose: vi.fn(),
+      } as never,
+      auras,
+      surfaces: { create: vi.fn(), change: vi.fn(), remove: vi.fn(async () => {}) },
+      faceToward: vi.fn(),
+      point: (id, where) => {
+        const x = id === 'hero_p' ? 0 : 8;
+        return new THREE.Vector3(x, where === 'feet' ? 0 : 1, 0);
+      },
+      setVisible: vi.fn(),
+      refreshEquipment: vi.fn(),
+      shake: vi.fn(),
+      flash: vi.fn(),
+      wait: (ms) => {
+        waitLog.push(ms);
+        return Promise.resolve();
+      },
+      focus: vi.fn(),
+    };
+
+    let npcSpeed: 1 | 1.5 | 2 = 1;
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 1, getNpcSpeed: () => npcSpeed });
+
+    const makeCast = (actor: string, target: string) =>
+      [
+        {
+          seq: 1,
+          t: 'actionDeclared',
+          actor,
+          action: 'chromaticOrb',
+          variant: 'fire',
+          targets: { entities: [target] },
+          slotLevel: 1,
+        },
+        { seq: 2, t: 'roll', roll: { kind: 'attack', who: actor, against: target, outcome: 'success' } },
+        { seq: 3, t: 'damage', target, source: actor, amount: 10, type: 'fire', crit: false, parts: [] },
+      ] as unknown as GameEvent[];
+
+    // 1. AI at 1x
+    npcSpeed = 1;
+    waitLog.length = 0;
+    playCalls.length = 0;
+    fireCalls.length = 0;
+    await presenter.present(makeCast('enemy_ai', 'hero_p'));
+    const aiWait1x = waitLog.reduce((a, b) => a + b, 0);
+    expect(aiWait1x).toBeGreaterThan(200);
+    expect(fireCalls[0]?.speed).toBeUndefined();
+    expect((playCalls[0]?.opts as { timeScale?: number })?.timeScale).toBeUndefined();
+
+    // 2. AI at 2x: waits halved, projectile speed doubled, clip timeScale = 2
+    npcSpeed = 2;
+    waitLog.length = 0;
+    playCalls.length = 0;
+    fireCalls.length = 0;
+    await presenter.present(makeCast('enemy_ai', 'hero_p'));
+    const aiWait2x = waitLog.reduce((a, b) => a + b, 0);
+    expect(aiWait2x).toBeCloseTo(aiWait1x / 2, 3);
+    expect(fireCalls[0]?.speed).toBeCloseTo(22, 3); // fireBolt base 11 * 2
+    expect((playCalls[0]?.opts as { timeScale?: number })?.timeScale).toBe(2);
+
+    // 3. Player at npcSpeed = 2x: MUST remain strictly 1x!
+    waitLog.length = 0;
+    playCalls.length = 0;
+    fireCalls.length = 0;
+    await presenter.present(makeCast('hero_p', 'enemy_ai'));
+    const playerWaitAt2x = waitLog.reduce((a, b) => a + b, 0);
+    expect(playerWaitAt2x).toBeCloseTo(aiWait1x, 3);
+    expect(fireCalls[0]?.speed).toBeUndefined();
+    expect((playCalls[0]?.opts as { timeScale?: number })?.timeScale).toBeUndefined();
+
+    // 4. characters.update scales dt * npcSpeed for moving AI only (never for player!)
+    const playerUpdate = vi.fn();
+    const aiUpdate = vi.fn();
+    const mockLiveSession = {
+      ...session,
+      live: {
+        ...session.live,
+        speed: 4.5,
+        get: () => ({ pos: { x: 1, y: 0, z: 1 }, facing: 0, moving: true, kind: 'walk' as const, progress: 0.5 }),
+      },
+      presentation: { ...session.presentation, queued: () => [] },
+    } as typeof session;
+    const set = createCharacterSet({
+      session: mockLiveSession,
+      parent: new THREE.Group(),
+      auras,
+      getNpcSpeed: () => 2,
+      create: (c) =>
+        ({
+          id: c.id,
+          key: c.id,
+          def: { radius: 0.4 } as never,
+          root: new THREE.Group(),
+          model: new THREE.Group(),
+          animator: {
+            state: 'idle',
+            baseState: 'idle',
+            busy: false,
+            locomotionScale: 1,
+            has: () => true,
+            setBase: vi.fn(),
+            setLocomotionScale: vi.fn(),
+            play: vi.fn(() => ({ impact: Promise.resolve(), done: Promise.resolve() })),
+            update: c.id === 'hero_p' ? playerUpdate : aiUpdate,
+            dispose: vi.fn(),
+          },
+          equipment: null,
+          collider: new THREE.Group(),
+          meshes: [],
+          height: 1.7,
+          dispose: vi.fn(),
+        }) as unknown as CharacterView,
+      presenting: () => false,
+    });
+    set.snap(state);
+    playerUpdate.mockClear();
+    aiUpdate.mockClear();
+    set.update(0.05, state);
+    expect(playerUpdate).toHaveBeenCalledWith(0.05);
+    expect(aiUpdate).toHaveBeenCalledWith(0.1);
+
+    set.dispose();
+    auras.clear();
+    ps.dispose();
+  });
+
+  it('plays VFX for wildShape statusApplied/Removed, moveMoonbeam, revertWildShape, spiritualWeaponStrike, beastBite/direBite & spawn:spawn/despawn', async () => {
+    const session = createMockSession('combat');
+    const ps = createParticleSystem();
+    const auras = createAuras(ps);
+    const syncEntities = vi.fn();
+    const setVisible = vi.fn();
+    const played: string[] = [];
+
+    const makeChar = (id: string, key = id) =>
+      ({
+        id,
+        key,
+        root: new THREE.Group(),
+        height: 1.7,
+        equipment: null,
+        animator: {
+          baseState: 'idle',
+          has: () => true,
+          setBase: vi.fn(),
+          play: (s: string) => {
+            played.push(`${id}:${s}`);
+            return { impact: Promise.resolve(), done: Promise.resolve() };
+          },
+        },
+      }) as unknown as CharacterView;
+
+    const chars = new Map([
+      ['druid', makeChar('druid')],
+      ['sw1', makeChar('sw1', 'spiritual-weapon')],
+      ['foe', makeChar('foe')],
+    ]);
+
+    const api: PresentApi = {
+      session,
+      character: (id) => chars.get(id),
+      prop: () => undefined,
+      particles: ps,
+      projectiles: {
+        group: new THREE.Group(),
+        fire: vi.fn(async () => {}),
+        update: vi.fn(),
+        dispose: vi.fn(),
+      } as never,
+      auras,
+      surfaces: { create: vi.fn(), change: vi.fn(), remove: vi.fn(async () => {}) },
+      faceToward: vi.fn(),
+      point: (id, where) => new THREE.Vector3(id === 'foe' ? 4 : 1, where === 'feet' ? 0 : 1, 0),
+      setVisible,
+      syncEntities,
+      refreshEquipment: vi.fn(),
+      shake: vi.fn(),
+      flash: vi.fn(),
+      wait: () => Promise.resolve(),
+      focus: vi.fn(),
+    };
+
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 10 });
+    const fx = ps.combat as AnimeCombat;
+    const wildSpy = vi.spyOn(fx, 'wildShapeBurst');
+    const moonSpy = vi.spyOn(fx, 'moonbeam');
+    const slashSpy = vi.spyOn(fx, 'slash');
+
+    // statusApplied & statusRemoved wildShape
+    await presenter.present([
+      { seq: 1, t: 'statusApplied', target: 'druid', statusId: 'wildShape', instanceId: 'ws1' },
+      { seq: 2, t: 'statusRemoved', target: 'druid', statusId: 'wildShape', instanceId: 'ws1' },
+    ] as unknown as GameEvent[]);
+    expect(wildSpy).toHaveBeenCalledTimes(2);
+    expect(syncEntities).toHaveBeenCalledTimes(2);
+
+    // revertWildShape (without statusRemoved in group)
+    await presenter.present([
+      { seq: 3, t: 'actionDeclared', actor: 'druid', action: 'revertWildShape', targets: {} },
+    ] as unknown as GameEvent[]);
+    expect(wildSpy).toHaveBeenCalledTimes(3);
+
+    // moveMoonbeam
+    await presenter.present([
+      { seq: 4, t: 'actionDeclared', actor: 'druid', action: 'moveMoonbeam', targets: { point: { x: 5, y: 0, z: 3 } } },
+    ] as unknown as GameEvent[]);
+    expect(moonSpy).toHaveBeenCalledOnce();
+
+    // spiritualWeaponStrike
+    vi.mocked(api.flash).mockClear();
+    await presenter.present([
+      { seq: 5, t: 'actionDeclared', actor: 'sw1', action: 'spiritualWeaponStrike', targets: { entities: ['foe'] } },
+      { seq: 6, t: 'roll', roll: { kind: 'attack', who: 'sw1', against: 'foe', outcome: 'success' } },
+      { seq: 7, t: 'damage', target: 'foe', source: 'sw1', amount: 9, type: 'force', crit: false, parts: [] },
+    ] as unknown as GameEvent[]);
+    expect(slashSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), 'radiant');
+    expect(played).toContain('sw1:attack_melee');
+    expect(api.flash).toHaveBeenCalledOnce();
+
+    // direBite
+    slashSpy.mockClear();
+    await presenter.present([
+      { seq: 8, t: 'actionDeclared', actor: 'druid', action: 'direBite', targets: { entities: ['foe'] } },
+      { seq: 9, t: 'roll', roll: { kind: 'attack', who: 'druid', against: 'foe', outcome: 'success' } },
+      { seq: 10, t: 'damage', target: 'foe', source: 'druid', amount: 11, type: 'piercing', crit: false, parts: [] },
+    ] as unknown as GameEvent[]);
+    expect(slashSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), 'slashing');
+    expect(played).toContain('druid:attack_melee');
+
+    slashSpy.mockClear();
+    await presenter.present([
+      { t: 'actionDeclared', actor: 'druid', action: 'direWolfBite', targets: { entities: ['foe'] } },
+      { t: 'roll', roll: { kind: 'attack', who: 'druid', against: 'foe', outcome: 'success' } },
+      { t: 'damage', target: 'foe', source: 'druid', amount: 8, type: 'piercing', crit: false, parts: [] },
+    ] as unknown as GameEvent[]);
+    expect(slashSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), 'slashing');
+
+    // spawn:spawn & spawn:despawn flags
+    syncEntities.mockClear();
+    await presenter.present([
+      { seq: 11, t: 'flag', key: 'spawn:spawn:sw1', value: true },
+      { seq: 12, t: 'flag', key: 'spawn:despawn:sw1', value: true },
+    ] as unknown as GameEvent[]);
+    expect(syncEntities).toHaveBeenCalledTimes(2);
+    expect(setVisible).toHaveBeenCalledWith('sw1', true);
+    expect(setVisible).toHaveBeenCalledWith('sw1', false);
+
+    auras.clear();
+    ps.dispose();
+  });
 });

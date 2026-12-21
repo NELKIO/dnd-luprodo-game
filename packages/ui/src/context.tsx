@@ -12,7 +12,7 @@ import { createContext, useContext, useRef, useSyncExternalStore } from 'react';
 import type { Command } from './gameTypes';
 import type { CutInDirector } from './slots/cutIn';
 import { deepEqual, SelectCache, type SessionTicker, type Toast, type UiLocal, type UiStore } from './store';
-import type { HubCallbacks, UiLayoutId, UiSettings, UiWindows, WorldToScreen } from './types';
+import type { HubCallbacks, NpcSpeedMultiplier, UiLayoutId, UiSettings, UiWindows, WorldToScreen } from './types';
 
 export type { Toast, UiLocal } from './store';
 
@@ -22,6 +22,14 @@ export interface UiApi {
   layout: UiLayoutId;
   worldToScreen: WorldToScreen | undefined;
   hub: HubCallbacks;
+  /** Текущая атмосфера сцены (`sakura` / `twilight`). */
+  preset: 'sakura' | 'twilight';
+  /** Переключение атмосферы сцены. */
+  onTogglePreset?: () => void;
+  /** Множитель скорости ходов/анимаций неписей (`1 | 1.5 | 2`). */
+  npcSpeed?: NpcSpeedMultiplier;
+  /** Циклическое переключение скорости неписей (`1 → 1.5 → 2 → 1`). */
+  onCycleNpcSpeed?: () => void;
   /** Локальное состояние UI (окна, настройки, превью, тосты, масштаб). */
   store: UiStore;
   /** Версия сессии и VM с кэшем на версию. */

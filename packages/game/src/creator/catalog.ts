@@ -46,7 +46,13 @@ export function inspectTemplate(template: CreatureTemplate, bundle: ContentBundl
   return { state, content, roles: { self: 'hero' } };
 }
 
-export function levelOptions(content: ContentBundle, cls: ClassDef, level: number, subclassId?: string) {
+export function levelOptions(
+  content: ContentBundle,
+  cls: ClassDef,
+  level: number,
+  subclassId?: string,
+  divineOrderId?: string,
+) {
   const sub = subclassId && level >= cls.subclassLevel ? content.subclasses[subclassId] : undefined;
   const levels = [...cls.levels, ...(sub?.classId === cls.id ? sub.levels : [])].filter((l) => l.level <= level);
   const grants = levels.flatMap((l) => l.grants ?? []);
@@ -82,20 +88,32 @@ export function levelOptions(content: ContentBundle, cls: ClassDef, level: numbe
   const optionsFor = (id: string) => choices.flatMap((c) => (c.c === 'feature' && c.id === id ? list(c.from) : []));
   const feats = optionsFor('feat');
   const fightingStyles = optionsFor('fightingStyle');
+  const divineOrders = optionsFor('divineOrder');
+  const activeDivineOrder =
+    divineOrders.length > 0
+      ? divineOrderId && divineOrders.includes(divineOrderId)
+        ? divineOrderId
+        : divineOrders[0]
+      : undefined;
   const features = unique([
     ...grants.flatMap((g) => ('feature' in g ? [g.feature] : [])),
     ...choices.flatMap((c) =>
       c.c === 'feature' && c.id !== 'feat' && c.id !== 'divineOrder' ? list(c.from).slice(0, c.count) : [],
     ),
+    ...(activeDivineOrder ? [activeDivineOrder] : []),
   ]);
+  const ARMOR_PROFS = new Set(['light', 'medium', 'heavy', 'shield']);
+  const TOOL_PROFS = new Set(['disguiseKit', 'poisonersKit', 'thievesTools']);
   const bonusProfs = features.flatMap(
     (f) => content.features[f]?.modifiers?.flatMap((m) => (m.m === 'proficiency' ? m.in : [])) ?? [],
   );
-  const armor = unique([
-    ...cls.proficiencies.armor,
-    ...bonusProfs.filter((p) => ['light', 'medium', 'heavy', 'shield'].includes(p)),
+  const armor = unique([...cls.proficiencies.armor, ...bonusProfs.filter((p) => ARMOR_PROFS.has(p))]);
+  const isToolProf = (p: string) => TOOL_PROFS.has(p) || content.items[p]?.kind === 'tool';
+  const isSkillProf = (p: string) => Object.hasOwn(SKILL_ABILITY, p);
+  const weapons = unique([
+    ...cls.proficiencies.weapons,
+    ...bonusProfs.filter((p) => !ARMOR_PROFS.has(p) && !isSkillProf(p) && !isToolProf(p)),
   ]);
-  const weapons = unique([...cls.proficiencies.weapons, ...bonusProfs.filter((p) => !armor.includes(p))]);
   const mastery = choices.find((c) => c.c === 'weaponMastery');
   const allowedWeapon = (item: ItemDef, filter: WeaponFilter = {}) => {
     const w = item.weapon;
@@ -135,11 +153,13 @@ export function levelOptions(content: ContentBundle, cls: ClassDef, level: numbe
     );
   });
   const count = (zero: boolean) => spellChoices.reduce((n, c) => n + ((c.maxLevel === 0) === zero ? c.count : 0), 0);
+  const cantripLimit = count(true) + (activeDivineOrder === 'divineOrderThaumaturge' ? 1 : 0);
   const classSkills = list(cls.proficiencies.skills.from).filter((s): s is Skill => Object.hasOwn(SKILL_ABILITY, s));
   return {
     features,
     feats,
     fightingStyles,
+    divineOrders,
     grants,
     choices,
     armor,
@@ -150,7 +170,7 @@ export function levelOptions(content: ContentBundle, cls: ClassDef, level: numbe
     skillCount: cls.proficiencies.skills.choose,
     cantrips,
     spells,
-    cantripLimit: count(true),
+    cantripLimit,
     spellLimit: count(false),
     spellSlots,
   };

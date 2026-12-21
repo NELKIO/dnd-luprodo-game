@@ -141,6 +141,28 @@ export function ownActions(state: GameState, c: Creature, content: ContentBundle
   for (const { mod } of collectModifiers(state, c.id, content)) {
     if (mod.m === 'grant') for (const a of mod.actions ?? []) out.add(a);
   }
+  // Resolve the extra cantrip only when the creature knows fewer than base + 1 cleric cantrips
+  // (Creator-built clerics with Thaumaturge already picked their bonus cantrip via raised cantripLimit).
+  if (featuresOf(c, content).includes('divineOrderThaumaturge')) {
+    const cleric = c.classes.find((cl) => cl.classId === 'cleric');
+    const baseCantrips = (content.classes.cleric?.levels ?? [])
+      .filter((lvl) => lvl.level <= (cleric?.level ?? 0))
+      .flatMap((lvl) => lvl.choices ?? [])
+      .reduce((n, ch) => n + (ch.c === 'spells' && ch.maxLevel === 0 ? ch.count : 0), 0);
+    const clericPool = new Set([
+      ...(content.lists.clericCantrips?.items ?? []),
+      ...(content.lists.clericCoreCantrips?.items ?? []),
+    ]);
+    let knownClericCantrips = 0;
+    for (const id of out) if (clericPool.has(id) && content.actions[id]?.spell?.level === 0) knownClericCantrips++;
+    const expected = baseCantrips > 0 ? baseCantrips + 1 : 1;
+    if (knownClericCantrips < expected) {
+      const bonus = content.lists.clericCoreCantrips?.items.find(
+        (id) => !out.has(id) && content.actions[id]?.spell?.level === 0,
+      );
+      if (bonus) out.add(bonus);
+    }
+  }
   const swap = swaps(state, content);
   return [...out].map((id) => swap.get(id) ?? id);
 }

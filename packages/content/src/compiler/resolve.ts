@@ -293,7 +293,7 @@ class Collector implements Collected {
     this.cond(a.requires, p('requires'));
     this.targeting(a.targeting, p('targeting'));
     this.outcomes(a.outcomes, p('outcomes'));
-    if (a.spell?.cantripScaling)
+    if (a.spell?.cantripScaling?.damageDice)
       this.dice.push({ expr: a.spell.cantripScaling.damageDice, field: p('spell.cantripScaling') });
     const dd = a.spell?.upcast?.perSlotAbove.damageDice;
     if (typeof dd === 'string') this.dice.push({ expr: dd, field: p('spell.upcast.perSlotAbove.damageDice') });
@@ -463,6 +463,9 @@ export function collect(section: Section, rec: unknown): Collected {
       c.loc(x.name, 'name');
       c.loc(x.description, 'description');
       c.loc(x.ac?.note, 'ac.note');
+      x.conditionImmunities?.forEach((id, i) => {
+        c.ref('statusOrCondition', id, `conditionImmunities.${i}`);
+      });
       x.classes?.forEach((k, i) => {
         c.ref('classes', k.classId, `classes.${i}.classId`);
         if (k.subclassId !== undefined) c.ref('subclasses', k.subclassId, `classes.${i}.subclassId`);

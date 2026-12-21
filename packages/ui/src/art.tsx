@@ -27,6 +27,19 @@ const ICON_ALIASES: Record<string, string> = {
   'thieves-tools': 'key',
   'ring-of-resolve': 'ring',
   'chest-key': 'key',
+  study: 'scroll',
+  influence: 'bardic-inspiration',
+  'spiritual-weapon': 'spectral-blade',
+  spiritual_weapon: 'spectral-blade',
+  spiritualWeapon: 'spectral-blade',
+  spiritualWeaponToken: 'spectral-blade',
+  'spiritual-weapon-token': 'spectral-blade',
+  spiritualWeaponStrike: 'spectral-blade',
+  'spiritual-weapon-strike': 'spectral-blade',
+  'revert-wild-shape': 'wild-shape',
+  'move-moonbeam': 'moonbeam',
+  'move-hex': 'hex',
+  'move-hunters-mark': 'hunters-mark',
 };
 
 export interface Art {

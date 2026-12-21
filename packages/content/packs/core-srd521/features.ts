@@ -18,7 +18,7 @@ export const features: FeatureDef[] = [
   }),
   A.feature('paladinsSmite', {
     origin: 'class',
-    grants: { actions: ['divineSmite'] },
+    grants: { actions: ['divineSmite'], resources: [{ res: 'paladinsSmiteFree', max: 1 }] },
     triggers: [
       {
         on: 'attackHit',
@@ -46,7 +46,10 @@ export const features: FeatureDef[] = [
   }),
   A.feature('favoredEnemy', {
     origin: 'class',
-    grants: { actions: ['huntersMark'] },
+    grants: {
+      actions: ['huntersMark'],
+      resources: [{ res: 'huntersMarkFree', max: { table: 'favoredEnemyUses', by: { classLevel: 'ranger' } } }],
+    },
     modifiers: [
       {
         m: 'damageBonus',
@@ -413,18 +416,7 @@ export const features: FeatureDef[] = [
     ],
   }),
   // ─── Колдун ───
-  A.feature('pactMagic', {
-    origin: 'class',
-    modifiers: [
-      {
-        m: 'damageBonus',
-        on: {},
-        type: 'necrotic',
-        value: { dice: '1d6' },
-        when: { p: 'hasStatus', who: 'target', status: 'hex', from: 'self' },
-      },
-    ],
-  }),
+  A.feature('pactMagic', { origin: 'class' }),
   A.feature('eldritchInvocations', { origin: 'class' }),
   A.feature('agonizingBlast', {
     origin: 'class',
@@ -640,13 +632,21 @@ export const resources: ResourceDef[] = [
     ui: { panel: true },
   }),
   A.resource('spellSlot', { max: 0, recharge: 'longRest', levels: 9, ui: { panel: true } }),
+  A.resource('huntersMarkFree', {
+    max: { table: 'favoredEnemyUses', by: { classLevel: 'ranger' } },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
+  A.resource('paladinsSmiteFree', { max: 1, recharge: 'longRest', ui: { panel: true } }),
   A.resource('secondWind', {
+    shortRestRestore: 1,
     max: { table: 'secondWindUses', by: { classLevel: 'fighter' } },
     recharge: 'longRest',
     ui: { panel: true },
   }),
   A.resource('actionSurge', { max: 1, recharge: 'shortRest', ui: { panel: true } }),
   A.resource('channelDivinity', {
+    shortRestRestore: 1,
     max: { table: 'channelDivinityUses', by: { classLevel: 'cleric' } },
     recharge: 'longRest',
     ui: { panel: true },
@@ -667,7 +667,8 @@ export const resources: ResourceDef[] = [
   }),
   A.resource('wildShape', {
     max: { table: 'wildShapeUses', by: { classLevel: 'druid' } },
-    recharge: 'shortRest',
+    recharge: 'longRest',
+    shortRestRestore: 1,
     ui: { panel: true },
   }),
   A.resource('focus', {
@@ -766,6 +767,25 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
     { at: 17, value: '9d6' },
     { at: 19, value: '10d6' },
   ]),
+  A.table('favoredEnemyUses', [
+    { at: 1, value: 2 },
+    { at: 5, value: 3 },
+    { at: 9, value: 4 },
+    { at: 13, value: 5 },
+    { at: 17, value: 6 },
+  ]),
+  A.table(
+    'spiritualWeaponDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(1, at - 1)}d8` })),
+  ),
+  A.table(
+    'moonbeamDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(2, at)}d10` })),
+  ),
+  A.table(
+    'hadarDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(2, at - 1)}d6` })),
+  ),
   A.table('secondWindUses', [
     { at: 1, value: 2 },
     { at: 4, value: 3 },

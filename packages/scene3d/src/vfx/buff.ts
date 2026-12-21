@@ -10,7 +10,37 @@ import { SpellGeometry, TAU } from './spellGeometry';
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
 
+function enchant(color0: string, color1: string): EmitterSpec {
+  return {
+    layer: 'add',
+    rate: 8,
+    life: [0.5, 1.1],
+    dir: UP,
+    spread: 0.14,
+    speed: [0.45, 0.87],
+    radius: 0.42,
+    shape: 'ring',
+    color0,
+    color1,
+    size: [0.109, 0.026],
+    alpha: 0.95,
+    duration: Infinity,
+    swirl: 2.6,
+  };
+}
 const AURAS: Record<string, EmitterSpec> = {
+  sacredWeapon: enchant('#fff9dc', '#ffac18'),
+  shillelagh: enchant('#d9ff87', '#1cbf75'),
+  frightened: {
+    ...enchant('#391554', '#933bc4'),
+    layer: 'alpha',
+    rate: 9,
+    size: [0.28, 0.068],
+    speed: [0.72, 1.23],
+    life: [1, 1.5],
+    swirl: 0.8,
+    alpha: 0.82,
+  },
   bless: {
     layer: 'add',
     rate: 9,
@@ -333,6 +363,100 @@ function agathysFrost(ps: ParticleSystem, follow: THREE.Object3D, height: number
   };
 }
 
+// Use one local-space batch per status, even for a cluster of orbiting stars.
+const ORBITS = new Set(['hypnotized', 'holdPerson', 'paralyzed', 'stunned', 'faerieFire']);
+function orbit(status: string, follow: THREE.Object3D, height: number) {
+  const g = new SpellGeometry();
+  const high = status === 'stunned' || status === 'hypnotized';
+  const baseY = high ? height + 0.21 : height * 0.52;
+  if (status === 'stunned') {
+    for (let i = 0; i < 3; i++) {
+      const shape = new THREE.Shape();
+      for (let j = 0; j < 10; j++) {
+        const a = (j * Math.PI) / 5,
+          r = j % 2 ? 0.068 : 0.169;
+        if (!j) shape.moveTo(0, r);
+        else shape.lineTo(r * Math.sin(a), r * Math.cos(a));
+      }
+      g.piece(
+        new THREE.ExtrudeGeometry(shape, { depth: 0.054, bevelEnabled: false })
+          .rotateX(-0.74)
+          .translate(0, 0, 0.39)
+          .rotateY((i * TAU) / 3),
+        '#ffdf45',
+      );
+    }
+  } else if (status === 'hypnotized') {
+    for (let i = 0; i < 3; i++)
+      g.piece(
+        new THREE.TorusGeometry(0.39, 0.035, 5, 20, 4.52)
+          .rotateZ((i * TAU) / 3)
+          .rotateX(1.23)
+          .rotateY((i * TAU) / 3),
+        ['#ff7dfa', '#7ffaff', '#e9a1ff'][i] as string,
+      );
+  } else if (status === 'faerieFire') {
+    for (let i = 0; i < 14; i++) {
+      const y = height * (((i * 0.618) % 1) - 0.44);
+      for (const side of [false, true])
+        g.piece(
+          new THREE.OctahedronGeometry()
+            .scale(0.038, 0.098, 0.038)
+            .rotateZ(side ? Math.PI / 2 : 0)
+            .translate(0, y, 0.53)
+            .rotateY(i * 2.35),
+          i % 3 ? '#d977ff' : '#ffdb68',
+        );
+    }
+  } else {
+    for (const k of [-1, 1]) {
+      g.piece(
+        new THREE.TorusGeometry(0.52, 0.041, 5, 32)
+          .rotateX(Math.PI / 2)
+          .rotateZ(k * 0.31)
+          .translate(0, k * 0.132, 0),
+        '#ffa521',
+      );
+      for (let i = 0; i < 8; i++)
+        g.piece(
+          new THREE.OctahedronGeometry()
+            .scale(0.054, 0.103, 0.054)
+            .translate(0, 0, 0.52)
+            .rotateY((i * TAU) / 8)
+            .rotateZ(k * 0.31)
+            .translate(0, k * 0.132, 0),
+          '#fff4a8',
+        );
+    }
+  }
+  const mesh = new THREE.Mesh(
+    g.build(),
+    new THREE.MeshBasicMaterial({
+      vertexColors: true,
+      transparent: true,
+      side: THREE.DoubleSide,
+      forceSinglePass: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  mesh.name = `vfx:${status}`;
+  follow.add(mesh);
+  mesh.position.y = baseY;
+  return {
+    update(time: number) {
+      mesh.rotation.y = time * (high ? 2.36 : 1.04);
+      mesh.position.y = baseY + 0.051 * Math.sin(time * 3);
+      mesh.material.opacity = 0.86 + 0.14 * Math.sin(time * 6);
+    },
+    stop() {
+      mesh.removeFromParent();
+      mesh.material.dispose();
+      mesh.geometry.dispose();
+    },
+  };
+}
+
 export interface AuraSet {
   update(time: number): void;
   add(key: string, statusId: string, follow: THREE.Object3D, height: number): void;
@@ -349,6 +473,10 @@ export function createAuras(ps: ParticleSystem): AuraSet {
     },
     add(key, statusId, follow, height) {
       if (active.has(key) || NO_AURA.has(statusId)) return;
+      if (ORBITS.has(statusId)) {
+        active.set(key, orbit(statusId, follow, height));
+        return;
+      }
       if (statusId === 'spiritGuardians') {
         active.set(key, guardians(follow, height));
         return;

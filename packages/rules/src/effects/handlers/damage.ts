@@ -69,6 +69,11 @@ export function rollDamage(
   crit: boolean,
   type: DamageType,
 ): { total: number; parts: DamagePart[] } {
+  // Save-for-half effects keep the actual dice for the combat log, like halve() in the save pipeline.
+  if (typeof expr === 'object' && 'half' in expr) {
+    const full = rollDamage(expr.half, vctx, rng, false, type);
+    return { ...full, total: Math.floor(full.total / 2) };
+  }
   const acc: Rolled = { dice: [], bonus: 0 };
   collect(expr, vctx, rng, crit, acc);
   const parts: DamagePart[] = acc.dice.map((d, i) => ({
@@ -90,7 +95,7 @@ export function damageEffect(
   out: GameEvent[],
 ): void {
   const target = subjectOf(ctx, effect.to, 'target');
-  if (draft.entities[target]?.life.state === 'dead') return;
+  if (!draft.entities[target] || draft.entities[target]?.life.state === 'dead') return;
   let type: DamageType;
   if (effect.type === 'weapon') {
     if (!ctx.weaponDamageType) throw new Error('rules.error.noWeaponDamageType');

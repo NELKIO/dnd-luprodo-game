@@ -47,10 +47,19 @@ function stackKey(def: StatusDef): string {
 }
 
 function isImmune(draft: GameState, target: EntityId, def: StatusDef, content: ContentBundle): boolean {
+  const ids = new Set([def.id]);
+  const groups = new Set<string>();
+  for (const id of ids) {
+    const status = content.statuses[id];
+    for (const next of status?.implies ?? []) ids.add(next);
+    for (const group of status?.groups ?? []) groups.add(group);
+  }
+  const template = content.creatures[requireCreature(draft, target).templateId];
+  if (template?.conditionImmunities?.some((id) => ids.has(id))) return true;
   return collectModifiers(draft, target, content).some(
     (a) =>
       a.mod.m === 'conditionImmunity' &&
-      a.mod.conditions.some((c) => (typeof c === 'string' ? c === def.id : (def.groups ?? []).includes(c.group))),
+      a.mod.conditions.some((c) => (typeof c === 'string' ? ids.has(c) : groups.has(c.group))),
   );
 }
 
@@ -93,7 +102,12 @@ function untrack(
   const i = conc.statusIds.indexOf(instanceId);
   if (i < 0) return;
   conc.statusIds.splice(i, 1);
-  if (conc.statusIds.length === 0 && !draft.hazards.some((h) => h.concentrationOf === holder))
+  if (
+    conc.statusIds.length === 0 &&
+    !conc.markedId &&
+    !draft.hazards.some((h) => h.concentrationOf === holder) &&
+    !Object.values(draft.entities).some((c) => c.summon?.concentrationOf === holder)
+  )
     endConcentration(draft, holder, content, out);
 }
 
@@ -103,7 +117,9 @@ function breakConcentrationIfIncapacitated(
   content: ContentBundle,
   out: GameEvent[],
 ): void {
-  if (c.concentration && activeStatusIds(c, content).has('incapacitated')) endConcentration(draft, c.id, content, out);
+  if (!activeStatusIds(c, content).has('incapacitated')) return;
+  removeStatuses(draft, c.id, 'wildShape', content, out);
+  if (c.concentration) endConcentration(draft, c.id, content, out);
 }
 
 /**
@@ -155,7 +171,9 @@ export function applyStatus(
   const refresh = (inst: StatusInstance): string => {
     if (duration !== 'instant') inst.duration = duration;
     inst.sourceId = sourceId;
-    if (params) inst.params = { ...params };
+    if (params)
+      inst.params =
+        statusId === 'smiteOpening' ? { ...params, crit: Boolean(inst.params?.crit || params.crit) } : { ...params };
     const holder = inst.concentrationOf;
     if (holder !== opts.concentrationOf) {
       if (opts.concentrationOf === undefined) delete inst.concentrationOf;
@@ -245,6 +263,13 @@ export function removeStatusInstance(
   const [inst] = c.statuses.splice(i, 1);
   if (!inst) return false;
   emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
+  if (inst.statusId === 'wildShape' && c.grantedActions) {
+    c.grantedActions = c.grantedActions.filter((g) => {
+      if (g.sourceId !== owner || !['beastBite', 'direBite', 'revertWildShape'].includes(g.action)) return true;
+      emit(draft, out, { t: 'actionRevoked', who: owner, action: g.action, grantId: g.id });
+      return false;
+    });
+  }
   const def = content.statuses[inst.statusId];
   if (def) runStatusTriggers(draft, owner, inst, def, 'statusRemoved', content, out);
   untrack(draft, inst.concentrationOf, inst.id, content, out);
@@ -262,13 +287,16 @@ export function removeStatuses(
   content: ContentBundle,
   out: GameEvent[],
   count?: number,
+  source?: EntityId,
 ): number {
   const c = draft.entities[owner];
   if (!c) return 0;
-  const hits = c.statuses.filter((s) =>
-    typeof match === 'string'
-      ? s.statusId === match
-      : (content.statuses[s.statusId]?.groups ?? []).includes(match.group),
+  const hits = c.statuses.filter(
+    (s) =>
+      (source === undefined || s.sourceId === source) &&
+      (typeof match === 'string'
+        ? s.statusId === match
+        : (content.statuses[s.statusId]?.groups ?? []).includes(match.group)),
   );
   let removed = 0;
   for (const s of hits.slice(0, count ?? hits.length)) {

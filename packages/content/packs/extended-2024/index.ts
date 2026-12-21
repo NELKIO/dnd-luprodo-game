@@ -80,12 +80,8 @@ export const extended2024: ContentPack = {
         icon: 'trip-attack',
         tags: ['attack', 'weapon', 'harmful'],
         economy: 'action',
-        costs: [{ res: 'superiorityDice', amount: 1 }],
-        targeting: {
-          type: 'creature',
-          range: 'reach',
-          filter: { p: 'size', who: 'target', cmp: '<=', size: 'large' },
-        },
+        requires: { p: 'resource', who: 'self', res: 'superiorityDice', atLeast: 1 },
+        targeting: { type: 'creature', range: 'reach' },
         resolution: { kind: 'attack', attack: 'meleeWeapon' },
         outcomes: {
           onHit: [
@@ -94,12 +90,20 @@ export const extended2024: ContentPack = {
               amount: { sum: [{ weaponDamage: 'main' }, { abilityMod: 'attack' }, SUPERIORITY_DIE] },
               type: 'weapon',
             },
+            { e: 'resource', res: 'superiorityDice', delta: -1 },
             {
-              e: 'save',
-              who: 'target',
-              ability: 'str',
-              dc: { formula: 'maneuver' },
-              onFail: [{ e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' }],
+              e: 'if',
+              cond: { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+              // biome-ignore lint/suspicious/noThenProperty: effect branch
+              then: [
+                {
+                  e: 'save',
+                  who: 'target',
+                  ability: 'str',
+                  dc: { formula: 'maneuver' },
+                  onFail: [{ e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' }],
+                },
+              ],
             },
           ],
         },
@@ -111,15 +115,7 @@ export const extended2024: ContentPack = {
         targeting: { type: 'creature', range: { ft: 60 } },
         resolution: { kind: 'save', ability: 'wis', dc: { spellSave: 'self' } },
         outcomes: {
-          onSaveFail: [
-            {
-              e: 'if',
-              cond: { p: 'hp', who: 'target', cmp: '<', value: { percent: 100 } },
-              // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
-              then: [{ e: 'damage', amount: { dice: '1d12' }, type: 'necrotic' }],
-              else: [{ e: 'damage', amount: { dice: '1d8' }, type: 'necrotic' }],
-            },
-          ],
+          onSaveFail: [{ e: 'damage', amount: { dice: '1d8' }, type: 'necrotic' }],
         },
         spell: {
           level: 0,

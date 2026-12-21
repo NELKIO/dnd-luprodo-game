@@ -14,5 +14,7 @@ export function removeStatusEffect(
   content: ContentBundle,
   out: GameEvent[],
 ): void {
-  removeStatuses(draft, subjectOf(ctx, effect.from, 'target'), effect.status, content, out, effect.count);
+  const owner = subjectOf(ctx, effect.from, 'target');
+  const source = effect.source ? subjectOf(ctx, effect.source, 'self') : undefined;
+  removeStatuses(draft, owner, effect.status, content, out, effect.count, source);
 }

@@ -763,6 +763,7 @@ describe('S4 renderer preset lifecycle', () => {
       overlay: { setStyle },
       presentApi: {},
       init: vi.fn(),
+      setNpcSpeed: vi.fn(),
       dispose: vi.fn(),
     } as unknown as Scene3D;
     const factory = vi.spyOn(scene3d, 'createScene3D').mockReturnValue(scene);
@@ -796,6 +797,8 @@ describe('S4 renderer preset lifecycle', () => {
       expect(root.children).toHaveLength(2);
       expect(trees?.visible).toBe(true);
       expect(petals.visible).toBe(true);
+      renderer.setNpcSpeed(2);
+      expect(scene.setNpcSpeed).toHaveBeenCalledWith(2);
       renderer.dispose();
       expect(root.children).toHaveLength(0);
     } finally {
@@ -836,6 +839,7 @@ describe('S4 renderer preset lifecycle', () => {
       overlay: { setStyle: vi.fn() },
       presentApi: {},
       init: vi.fn(),
+      setNpcSpeed: vi.fn(),
       dispose: vi.fn(),
     } as unknown as Scene3D;
     const factory = vi.spyOn(scene3d, 'createScene3D').mockReturnValue(scene);
@@ -935,6 +939,7 @@ describe('S4 SkinModule export', () => {
       overlay: { setStyle: vi.fn() },
       presentApi: {},
       init: vi.fn(),
+      setNpcSpeed: vi.fn(),
       dispose: vi.fn(),
     } as unknown as Scene3D;
     const factory = vi.spyOn(scene3d, 'createScene3D').mockReturnValue(scene);

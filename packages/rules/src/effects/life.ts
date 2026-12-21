@@ -10,6 +10,7 @@
  * Любое изменение счётчиков спасбросков от смерти пишет событие `deathSaves` (`setDeathSaves`).
  */
 
+import { despawnSummon } from '../combat/summons';
 import type { EvalEvent } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import { emit } from '../events/emit';
@@ -35,7 +36,7 @@ export interface DamageInstance {
 
 /** Персонаж (не умирает сразу на 0 хитов): член отряда или игрок/PvP-персонаж. Враги под ИИ умирают сразу (BG3). */
 export function isCharacter(c: Creature, content: ContentBundle): boolean {
-  if (c.faction === 'hostile' && c.controller === 'ai') return false;
+  if (c.summon || (c.faction === 'hostile' && c.controller === 'ai')) return false;
   return c.faction === 'party' || templateOf(c, content)?.kind === 'character';
 }
 
@@ -64,7 +65,11 @@ export function setDeathSaves(draft: GameState, who: EntityId, s: number, f: num
 
 function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEvent[]): void {
   setLife(draft, c, 'dead', out);
+  removeStatuses(draft, c.id, 'wildShape', content, out);
   endConcentration(draft, c.id, content, out);
+  for (const x of Object.values(draft.entities))
+    if (x.summon?.ownerId === c.id) despawnSummon(draft, x.id, content, out);
+  if (c.summon) despawnSummon(draft, c.id, content, out);
 }
 
 /** (A4) Смерть без урона (эффект `kill`: Exhaustion 6). Мёртвого не трогает. */
@@ -75,6 +80,7 @@ export function killCreature(draft: GameState, who: EntityId, content: ContentBu
 }
 
 function dropToZero(draft: GameState, c: Creature, overflow: number, content: ContentBundle, out: GameEvent[]): void {
+  removeStatuses(draft, c.id, 'wildShape', content, out);
   if (!isCharacter(c, content) || overflow >= c.hp.max) {
     die(draft, c, content, out);
     return;
@@ -117,7 +123,11 @@ export function resistanceOf(
     ...(source !== undefined ? { roles: { attacker: source, source } } : {}),
     event: { ...event, damageTypes: [type] },
   });
-  const r = { immune: false, resist: false, vulnerable: false };
+  const r = {
+    immune: templateOf(requireCreature(draft, target), content)?.immunities?.includes(type) ?? false,
+    resist: false,
+    vulnerable: false,
+  };
   for (const { mod } of mods) {
     if (mod.m !== 'resistance' || (mod.types !== 'all' && !mod.types.includes(type))) continue;
     if (mod.level === 'immune') r.immune = true;

@@ -193,6 +193,19 @@ export function PauseMenu(_: SlotProps) {
             {t('ui.menu.quickLoad')}
           </Btn>
         ) : null}
+        {hub.onOpenSaves ? (
+          <button
+            type="button"
+            className="lp-btn"
+            data-pause-saves
+            onClick={() => {
+              close();
+              hub.onOpenSaves?.();
+            }}
+          >
+            {t('ui.pause.saves')}
+          </button>
+        ) : null}
         <Btn onClick={() => setWindows((w) => ({ ...w, settings: true }))}>{t('ui.menu.settings')}</Btn>
         {hub.onNextSkin ? (
           <Btn onClick={() => hub.onNextSkin?.()} hotkey="F9">

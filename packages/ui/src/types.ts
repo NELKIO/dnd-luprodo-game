@@ -6,6 +6,9 @@ import type { ComponentType } from 'react';
 import type { EntityId, HouseRules, Vec3 } from './gameTypes';
 import type { Lang } from './i18n/useT';
 
+/** Множитель скорости ходов и анимаций неписей (совпадает с `@luprodo/game` `NpcSpeedMultiplier`). */
+export type NpcSpeedMultiplier = 1 | 1.5 | 2;
+
 export const UI_LAYOUT_IDS = ['bg3', 'diablo', 'webtoon', 'pixel', 'tabletop'] as const;
 export type UiLayoutId = (typeof UI_LAYOUT_IDS)[number];
 
@@ -80,6 +83,14 @@ export const DEFAULT_SETTINGS: UiSettings = {
 export interface HubCallbacks {
   /** F9 / «Сменить стиль». */
   onNextSkin?(): void;
+  /** Текущая атмосфера (пресет) сцены — используется в кнопке нижней панели. */
+  preset?: 'sakura' | 'twilight';
+  /** Переключить атмосферу (если не задан, используется `onNextSkin`). */
+  onTogglePreset?(): void;
+  /** Множитель скорости ходов/анимаций ИИ (`1 | 1.5 | 2`). */
+  npcSpeed?: NpcSpeedMultiplier;
+  /** Переключить скорость ходов ИИ (`1 → 1.5 → 2 → 1`). */
+  onCycleNpcSpeed?(): void;
   /** «Новая игра» в главном меню (с выбранными домашними правилами). */
   onNewGame?(houseRules: HouseRules): void;
   onMainMenu?(): void;
@@ -89,6 +100,8 @@ export interface HubCallbacks {
   onQuickSave?(): void;
   /** F8 / «Загрузить сохранение» в меню паузы. */
   onQuickLoad?(): void;
+  /** «Сохранения» в меню паузы — открыть окно управления слотами. */
+  onOpenSaves?(): void;
   /** Доступно ли сохранение для быстрой загрузки (по умолчанию `true`, если передан `onQuickLoad`). */
   canQuickLoad?: boolean;
 }

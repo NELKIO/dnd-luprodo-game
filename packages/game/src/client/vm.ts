@@ -132,7 +132,7 @@ const COMMON_ACTIONS = new Set([
   'multiattack',
   'multiattackRanged',
   'bite',
-  'direBite',
+  'direWolfBite',
   'unarmedStrike',
   'dash',
   'disengage',
@@ -168,6 +168,7 @@ const UTILITY = new Set([
   'cunningDash',
   'cunningDisengage',
   'cunningHide',
+  'revertWildShape',
 ]);
 const SMITE_ACTIONS = new Set(['divineSmite', 'searingSmite']);
 const WEAPON_DISPLAY_ACTIONS = new Set(['meleeAttack', 'rangedAttack', 'throw', 'offhandAttack']);
@@ -309,7 +310,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const inMultiGroup = group.length >= 2 || (group.length >= 1 && doneSet.size > 0 && blockIds.size >= 2);
     const active = s.entities[cs.turn.actorId];
     const canLocalSwitch =
-      !s.pendingReaction && (deps.localPlayerId === undefined || controllable(active, deps.localPlayerId));
+      !s.pendingReaction && (deps.localPlayerId === undefined || controllable(active, deps.localPlayerId, s));
     let blockMinIndex = cs.index;
     for (let i = 0; i < cs.order.length; i++) {
       const id = cs.order[i]?.entityId;
@@ -330,7 +331,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const cr = content.creatures[c.templateId]?.cr;
     const tg = turnGroupMeta(s);
     const isTurn =
-      s.combat?.turn.actorId === id && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
+      s.combat?.turn.actorId === id && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
     const inTurnGroup = tg.inMultiGroup && (tg.groupSet.has(id) || tg.doneSet.has(id));
     const turnDone = tg.doneSet.has(id);
     const canSwitchTurn =
@@ -338,11 +339,12 @@ export function createViewModels(deps: VmDeps): ViewModels {
       !turnDone &&
       s.combat?.turn.actorId !== id &&
       tg.canLocalSwitch &&
-      (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
+      (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
+    const resolvedPortrait = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
     return {
       id,
       name: toUi(c.name),
-      ...(c.portrait ? { portrait: c.portrait } : {}),
+      ...(resolvedPortrait ? { portrait: resolvedPortrait } : {}),
       modelKey: c.modelKey,
       faction: c.faction,
       controller: c.controller,
@@ -372,6 +374,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       ...(inTurnGroup ? { inTurnGroup: true } : {}),
       ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
       ...(turnDone ? { turnDone: true } : {}),
+      ...(c.summon ? { isSummon: true } : {}),
       ...(up ? { levelUp: { level: up } } : {}),
     };
   };
@@ -468,7 +471,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       ...(activeVariant ? { variant: activeVariant } : {}),
     };
     const reasons: Reason[] = actionReasons(s, c.id, def.id, content, choice);
-    if (s.mode === 'combat' && !controllable(c, deps.localPlayerId) && !reasons.length)
+    if (s.mode === 'combat' && !controllable(c, deps.localPlayerId, s) && !reasons.length)
       reasons.push({ code: 'notYourTurn' });
     const enabled = reasons.length === 0;
     const tier = hotbarTier(def, smiteReady);
@@ -583,7 +586,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         return slot.id;
       });
     const inCombat = s.mode === 'combat';
-    const local = controllable(c, deps.localPlayerId);
+    const local = controllable(c, deps.localPlayerId, s);
     const turn = s.combat?.turn;
     const isTurn = local && turn?.actorId === actorId;
     const waitingReaction = Boolean(s.pendingReaction);
@@ -629,7 +632,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const inCombat = s.mode === 'combat';
     const turn = s.combat?.turn;
     const active = turn?.actorId === actorId;
-    const isTurn = active && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
+    const isTurn = active && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
     const speed = c ? queries.speed(s, actorId, content) : 0;
     // Spectators can inspect the real turn economy even though they cannot spend it.
     const live = inCombat && active && turn;
@@ -682,13 +685,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
         !turnDone &&
         cs.turn.actorId !== o.entityId &&
         tg.canLocalSwitch &&
-        (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId));
+        (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
       const inCurrentBlock = tg.groupSet.has(o.entityId) || turnDone;
       const acted = inCurrentBlock ? turnDone : i < tg.blockMinIndex;
+      const resolvedPortrait = c?.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c?.portrait;
       return {
         entityId: o.entityId,
         name: nameOf(s, o.entityId),
-        ...(c?.portrait ? { portrait: c.portrait } : {}),
+        ...(resolvedPortrait ? { portrait: resolvedPortrait } : {}),
         faction,
         initiative: o.initiative,
         current: i === cs.index,
@@ -705,6 +709,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         ...(inTurnGroup ? { inTurnGroup: true } : {}),
         ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
         ...(turnDone ? { turnDone: true } : {}),
+        ...(c?.summon ? { isSummon: true } : {}),
       };
     });
     return { inCombat: s.mode === 'combat', round: cs.round, currentIndex: cs.index, entries };
@@ -712,10 +717,12 @@ export function createViewModels(deps: VmDeps): ViewModels {
 
   // ─── Журнал боя ────────────────────────────────────────────────────────────
 
-  const rollKey = (r: RollBreakdown): UiText => {
+  const rollKey = (r: RollBreakdown, propFallback?: string): UiText => {
     const s = S();
     const params: Record<string, UiText | number | string> = { who: nameOf(s, r.who), total: r.total };
     if (r.against) params.target = nameOf(s, r.against);
+    else if (propFallback) params.target = propName(propFallback);
+    else if (r.kind === 'attack') params.target = { text: '—' };
     if (r.target) params.vs = r.target.value;
     if (r.skill) params.what = glossary(`skill.${r.skill as Skill}`);
     else if (r.ability) params.what = glossary(`ability.${r.ability}`);
@@ -726,6 +733,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const s = S();
     const presented = deps.presentation.presentedSeq;
     const out: CombatLogLineVM[] = [];
+    const declaredProps = new Map<EntityId, string[]>();
     let round: number | undefined;
     const line = (e: GameEvent, kind: CombatLogKind, text: UiText, extra: Partial<CombatLogLineVM> = {}) =>
       out.push({
@@ -753,9 +761,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
           line(e, 'round', { key: 'ui.log.round', params: { n: e.round } });
           break;
         case 'turnStarted':
+          declaredProps.clear();
           line(e, 'turn', { key: 'ui.log.turn', params: { who: n(e.actor) } }, { actor: e.actor });
           break;
         case 'actionDeclared':
+          declaredProps.set(e.actor, [...(e.targets.props ?? [])]);
           line(
             e,
             'info',
@@ -766,14 +776,17 @@ export function createViewModels(deps: VmDeps): ViewModels {
             { actor: e.actor },
           );
           break;
-        case 'roll':
-          line(e, 'roll', rollKey(e.roll), {
+        case 'roll': {
+          const propFallback =
+            e.roll.kind === 'attack' && !e.roll.against ? declaredProps.get(e.roll.who)?.shift() : undefined;
+          line(e, 'roll', rollKey(e.roll, propFallback), {
             actor: e.roll.who,
             ...(e.roll.against ? { target: e.roll.against } : {}),
             roll: e.roll,
             outcome: e.roll.outcome,
           });
           break;
+        }
         case 'damage':
           line(
             e,
@@ -969,7 +982,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const res = def.resolution;
     if (res.kind === 'attack') {
       const kind = res.attack;
-      const bonus = c ? queries.attackBonus(s, c.id, content, { kind, itemId: attack?.weapon.itemId }) : undefined;
+      const bonus = c
+        ? queries.attackBonus(s, c.id, content, {
+            kind,
+            ...(def.id === 'beastBite' || def.id === 'direBite' ? { natural: true } : {}),
+            ...(attack?.weapon.itemId !== undefined ? { itemId: attack.weapon.itemId } : {}),
+            ...(attack?.ability ? { ability: attack.ability } : {}),
+          })
+        : undefined;
       facts.push(
         fact('attack', [
           ruleLink('attackRoll'),
@@ -1298,12 +1318,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
               ),
             ),
           );
+        const resolvedIcon = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
         return finish(
           {
             ref,
             title: toUi(c.name),
             subtitle: { key: `ui.creatureType.${tpl?.creatureType ?? 'humanoid'}` },
-            ...(c.portrait ? { icon: c.portrait } : {}),
+            ...(resolvedIcon ? { icon: resolvedIcon } : {}),
             facts,
             body: body(tpl?.description),
             costs: [],
@@ -1379,10 +1400,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
       for (const type of mod.types)
         if (!defenses.some((d) => d.type === type)) defenses.push({ type, level: mod.level });
     }
+    const resolvedPortrait = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
     return {
       id,
       name: toUi(c.name),
-      ...(c.portrait ? { portrait: c.portrait } : {}),
+      ...(resolvedPortrait ? { portrait: resolvedPortrait } : {}),
       level,
       classes: classLines(c),
       xp: { current: s.xp, nextLevelAt: nextLevelAt(level) },
@@ -1734,7 +1756,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       leader: beta?.[0] ?? s.party.leader,
       groups: beta ? [beta] : s.party.groups.map((g) => [...g]),
       selection: [...(deps.input()?.selection ?? [])],
-      ...(active && controllable(s.entities[active], deps.localPlayerId) ? { active } : {}),
+      ...(active && controllable(s.entities[active], deps.localPlayerId, s) ? { active } : {}),
     };
   };
 

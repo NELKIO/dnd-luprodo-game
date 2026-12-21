@@ -63,7 +63,28 @@ describe('Trial Chapter 2: Caravan Ambush (stage0-caravan)', () => {
     }
   });
 
-  it('starts combat from intro dialogue and resolves full heist loop to victory', () => {
+  it('gives the deceiver advantage on initiative only and consumes the opening', () => {
+    for (let i = 0; i < 24; i++) {
+      const choice = advanceToChoice(`bluff-${i}`);
+      const actor = requireValue(choice.dialogue).actor;
+      const check = execute(choice, { t: 'dialogueChoose', optionId: 'deceive' }).state;
+      const result = execute(check, { t: 'dialogueContinue' }).state;
+      if (!result.flags.caravanSurprised) continue;
+      const combat = execute(result, { t: 'dialogueContinue' });
+      expect(combat.state.mode).toBe('combat');
+      expect(combat.events).toContainEqual(
+        expect.objectContaining({
+          t: 'roll',
+          roll: expect.objectContaining({ who: actor, kind: 'initiative', mode: 'advantage' }),
+        }),
+      );
+      expect(combat.state.entities[actor]?.statuses.some((s) => s.statusId === 'caravanOpening')).toBe(false);
+      return;
+    }
+    throw Error('No successful deception roll');
+  });
+
+  it.each([false, true])('resolves the heist to victory (manifest taken before Yas appears: %s)', (early) => {
     let s = advanceToChoice('caravan-fight');
     s = execute(s, { t: 'dialogueChoose', optionId: 'fight' }).state;
     expect(s.mode).toBe('combat');
@@ -83,13 +104,14 @@ describe('Trial Chapter 2: Caravan Ambush (stage0-caravan)', () => {
     delete next.combat;
     s = next;
 
-    // Triggering caravanClear spawns Yas the Driver and opens his hint dialogue.
-    s = execute(s, { t: 'triggerZone', zoneId: 'caravanClear', actor: 'kairen' }).state;
-    expect(s.entities.caravanDriver).toBeDefined();
-    expect(s.mode).toBe('dialogue');
-    expect(s.dialogue?.dialogueId).toBe('caravan_driver');
-    s = execute(s, { t: 'dialogueContinue' }).state;
-    expect(s.mode).toBe('exploration');
+    const revealDriver = () => {
+      s = execute(s, { t: 'triggerZone', zoneId: 'caravanClear', actor: 'kairen' }).state;
+      expect(s.entities.caravanDriver).toBeDefined();
+      expect(s.dialogue?.dialogueId).toBe('caravan_clear');
+      s = execute(s, { t: 'dialogueContinue' }).state;
+      expect(s.mode).toBe('exploration');
+    };
+    if (!early) revealDriver();
 
     // Open and loot chest_caravan between the two wagons to obtain caravanManifest.
     const chestPos = requireValue(caravanAmbush.props.find((p) => p.id === 'chest_caravan')).pos;
@@ -98,8 +120,14 @@ describe('Trial Chapter 2: Caravan Ambush (stage0-caravan)', () => {
     const lootIds = [...(s.props.chest_caravan?.lootIds ?? [])];
     const manifestId = lootIds.find((id) => s.items[id]?.defId === 'caravanManifest');
     expect(manifestId).toBeDefined();
-    s = execute(s, { t: 'transferItem', itemId: manifestId!, from: { prop: 'chest_caravan' }, to: 'kairen' }).state;
+    s = execute(s, {
+      t: 'transferItem',
+      itemId: requireValue(manifestId),
+      from: { prop: 'chest_caravan' },
+      to: 'kairen',
+    }).state;
 
+    if (early) revealDriver();
     // Talk to Yas with the manifest to trigger caravan_victory -> victory EndScreen.
     const driverPos = requireValue(s.entities.caravanDriver).pos;
     s = execute(s, { t: 'moveTo', actor: 'kairen', dest: { x: driverPos.x - 1.5, y: 0, z: driverPos.z + 0.5 } }).state;

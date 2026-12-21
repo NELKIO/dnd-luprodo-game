@@ -16,7 +16,7 @@
 
 import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
 import { pulseGuardians } from '../combat/guardians';
-import { hazardEntries, runHazard, touchesHazard } from '../combat/hazards';
+import { hazardEntries, runHazard, syncVoidBlindness, touchesHazard } from '../combat/hazards';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
@@ -289,6 +289,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       }
     }
     c.pos = { ...end };
+    syncVoidBlindness(draft, c, content, out);
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
     checkStealthReveal(draft, c.id, content, session.map, out, seg);
     checkStealthRevealByObserver(draft, c.id, content, session.map, out);
@@ -300,6 +301,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
         dest = forced.at(-1);
       if (!dest) continue;
       target.pos = { ...dest };
+      syncVoidBlindness(draft, target, content, out);
       emit(draft, out, { t: 'moved', actor: id, path: forced, kind: 'forced', cost: 0 });
       pulseGuardians(draft, session, id, out, forced);
       for (const entry of hazardEntries(draft, content, target, forced)) {
@@ -330,7 +332,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
   }
   if (!stopped) step(total);
   if (turn?.actorId === c.id && spent > EPS) turn.moved = true;
-  if (turn && turn.actorId === c.id)
+  if (turn && turn.actorId === c.id && draft.entities[c.id])
     turn.movementLeft = speedOf(draft, c.id, content) === 0 ? 0 : Math.max(0, turn.movementLeft - spent);
 }
 

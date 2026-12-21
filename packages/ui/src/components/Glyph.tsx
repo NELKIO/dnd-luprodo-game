@@ -33,6 +33,7 @@ export type GlyphName =
   | 'sparkles'
   | 'sun'
   | 'moon'
+  | 'fastForward'
   | 'flame'
   | 'fireball'
   | 'inferno'
@@ -308,6 +309,12 @@ const PATHS: Record<GlyphName, ReactNode> = {
     </g>
   ),
   moon: <path d="M18.8 14.5A7.5 7.5 0 0 1 9.5 5.2a7.5 7.5 0 1 0 9.3 9.3z" fill="currentColor" />,
+  fastForward: (
+    <g fill="currentColor" stroke="none">
+      <path d="M3.5 6.2 11.5 12l-8 5.8z" />
+      <path d="M12.5 6.2 20.5 12l-8 5.8z" />
+    </g>
+  ),
   flame: (
     <g {...S}>
       <path

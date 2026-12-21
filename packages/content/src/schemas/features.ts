@@ -108,6 +108,7 @@ export const ResourceDefSchema: z.ZodType<ResourceDef> = z.strictObject({
   description: LocKeySchema.optional(),
   max: ValueExprSchema,
   recharge: RechargeSchema,
+  shortRestRestore: z.number().int().positive().optional(),
   levels: z.number().int().min(1).max(9).optional(),
   die: z.union([z.string().min(1), z.strictObject({ table: IdSchema })]).optional(),
   scope: z.enum(['character', 'party']).optional(),

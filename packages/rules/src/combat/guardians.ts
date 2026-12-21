@@ -46,7 +46,7 @@ export function pulseGuardians(draft: GameState, session: Session, who: string, 
       session,
       {
         actor,
-        def: effectiveAction(spell, event, actor),
+        def: effectiveAction(spell, { ...event, variant: conc.variant }, actor),
         targets: { entities, props: [], area },
         base: { roles: { self: actor.id, caster: actor.id }, event, slotLevel: conc.slotLevel },
         event,

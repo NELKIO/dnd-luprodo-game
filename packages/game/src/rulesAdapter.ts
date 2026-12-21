@@ -183,7 +183,12 @@ export function attackPreview(
     c.id,
     target.id,
     content,
-    { kind, itemId: weapon.itemId },
+    {
+      kind,
+      ...(req.action === 'beastBite' || req.action === 'direBite' ? { natural: true } : {}),
+      ...(weapon.itemId !== undefined ? { itemId: weapon.itemId } : {}),
+      ...(req.ability ? { ability: req.ability } : {}),
+    },
     {
       ac: queries.ac(s, target.id, content) + coverAc,
       disadvantage: long || pinned || heavy,

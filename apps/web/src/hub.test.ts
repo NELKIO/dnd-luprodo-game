@@ -1,0 +1,198 @@
+import { loadFixture } from '@luprodo/game';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { describe, expect, it, vi } from 'vitest';
+import { formatSaveMeta, Hub, saveChapterLabel } from './Hub';
+import { hubT } from './i18n/hubT';
+import {
+  resolveImportTargetSlot,
+  resolveSaveModalEscape,
+  SaveSlotsModal,
+  STANDARD_SAVE_SLOTS,
+  shouldConfirmSaveOverwrite,
+} from './SaveSlotsModal';
+import { AUTOSAVE_SLOT, createMemoryStorage, QUICKSAVE_SLOT, saveGame } from './saves';
+
+vi.mock('virtual:luprodo-hub-shots', () => ({ default: ['sakura', 'twilight'] }));
+vi.mock('virtual:luprodo-credits', () => ({
+  default: { source: 'test', rules: '', ccby: [], packs: [], fonts: [], ai: [] },
+}));
+
+describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданные сохранений', () => {
+  it('рендерит 3 пробные главы в порядке 1 → 2 → 3 в RU и EN без сырых ключей', () => {
+    const noop = () => {};
+    for (const lang of ['ru', 'en'] as const) {
+      const html = renderToString(
+        createElement(Hub, {
+          lang,
+          credits: false,
+          onLang: noop,
+          onCredits: noop,
+          onPlay: noop,
+          onContinue: noop,
+          onSimulator: noop,
+          onCreator: noop,
+        }),
+      );
+      const i1 = html.indexOf('data-menu-tournament');
+      const i2 = html.indexOf('data-menu-caravan');
+      const i3 = html.indexOf('data-menu-trial');
+      expect(i1).toBeGreaterThan(-1);
+      expect(i2).toBeGreaterThan(i1);
+      expect(i3).toBeGreaterThan(i2);
+      expect(html).toContain('data-menu-new');
+      expect(html).toContain('data-menu-saves');
+      expect(html).toContain('data-credits-btn');
+      expect(html).not.toMatch(/\bui\.hub\.[a-zA-Z.]+/);
+      if (lang === 'ru') {
+        expect(html).toContain('Пробные главы');
+        expect(html).toContain('Пробная глава 1: Финал турнира');
+        expect(html).toContain('Пробная глава 2: Засада на караван');
+        expect(html).toContain('Пробная глава 3: Двор испытаний');
+      } else {
+        expect(html).toContain('Story Trials');
+        expect(html).toContain('Story trial 1: Tournament Final');
+        expect(html).toContain('Story trial 2: Caravan Ambush');
+        expect(html).toContain('Story trial 3: Trial Courtyard');
+      }
+    }
+  });
+
+  it('подписывает главы в сохранениях для всех трёх сценариев (RU/EN)', () => {
+    const baseState = loadFixture('start').state;
+    const mk = (scenarioId?: string) => {
+      const storage = createMemoryStorage();
+      return saveGame(storage, QUICKSAVE_SLOT, scenarioId ? { ...baseState, scenarioId } : baseState, {
+        preset: 'twilight',
+        savedAt: 1_700_000_000_000,
+        ...(scenarioId ? { scenarioId } : {}),
+      });
+    };
+    const ru = hubT('ru');
+    const en = hubT('en');
+    expect(saveChapterLabel(mk('stage0-tournament'), ru)).toBe('Глава 1: Турнир');
+    expect(saveChapterLabel(mk('stage0-caravan'), ru)).toBe('Глава 2: Караван');
+    expect(saveChapterLabel(mk('stage0-trial'), ru)).toBe('Глава 3: Двор');
+    expect(saveChapterLabel(mk('stage0-tournament'), en)).toBe('Ch. 1: Tournament');
+    expect(saveChapterLabel(mk('stage0-caravan'), en)).toBe('Ch. 2: Caravan');
+    expect(saveChapterLabel(mk('stage0-trial'), en)).toBe('Ch. 3: Courtyard');
+    expect(formatSaveMeta(mk('stage0-tournament'), 'ru', ru)).toContain('Глава 1: Турнир · ');
+    expect(formatSaveMeta(mk('stage0-tournament'), 'en', en)).toContain('Ch. 1: Tournament · ');
+  });
+
+  it('SaveSlotsModal отображает все 5 слотов, метаданные и действия для режимов load и manage', () => {
+    const baseState = loadFixture('start').state;
+    const storage = createMemoryStorage();
+    saveGame(
+      storage,
+      AUTOSAVE_SLOT,
+      { ...baseState, scenarioId: 'stage0-tournament' },
+      {
+        preset: 'twilight',
+        savedAt: 1_700_000_000_000,
+        scenarioId: 'stage0-tournament',
+        partyNames: ['Кайрен', 'Ильвера'],
+      },
+    );
+    saveGame(
+      storage,
+      'slot-2',
+      { ...baseState, scenarioId: 'stage0-caravan' },
+      {
+        preset: 'sakura',
+        savedAt: 1_700_000_120_000,
+        scenarioId: 'stage0-caravan',
+        partyNames: ['Кайрен', 'Тамир'],
+      },
+    );
+
+    const noop = () => {};
+    const loadHtml = renderToString(
+      createElement(SaveSlotsModal, {
+        lang: 'ru',
+        mode: 'load',
+        storage,
+        onClose: noop,
+        onLoad: noop,
+      }),
+    );
+    for (const slot of STANDARD_SAVE_SLOTS) {
+      expect(loadHtml).toContain(`data-save-slot-row="${slot}"`);
+    }
+    expect(loadHtml).toContain('Глава 1: Турнир');
+    expect(loadHtml).toContain('Глава 2: Караван');
+    expect(loadHtml).toContain('Кайрен, Ильвера');
+    expect(loadHtml).toContain('Пусто');
+    expect(loadHtml).toContain('data-load-slot="autosave"');
+    expect(loadHtml).toContain('data-load-slot="slot-2"');
+    expect(loadHtml).not.toContain('data-load-slot="slot-1"');
+    expect(loadHtml).not.toContain('data-save-slot=');
+    expect(loadHtml).toContain('data-import-save');
+    expect(loadHtml).not.toMatch(/\bui\.saves\.[a-zA-Z.]+/);
+
+    const manageHtml = renderToString(
+      createElement(SaveSlotsModal, {
+        lang: 'en',
+        mode: 'manage',
+        storage,
+        onClose: noop,
+        onLoad: noop,
+        onSaveToSlot: () => null,
+      }),
+    );
+    // In manage mode: Save buttons exist for quicksave and slot-1..3, never for autosave.
+    expect(manageHtml).not.toContain('data-save-slot="autosave"');
+    expect(manageHtml).toContain('data-save-slot="quicksave"');
+    expect(manageHtml).toContain('data-save-slot="slot-1"');
+    expect(manageHtml).toContain('data-save-slot="slot-2"');
+    expect(manageHtml).toContain('data-save-slot="slot-3"');
+    expect(manageHtml).toContain('Ch. 1: Tournament');
+    expect(manageHtml).toContain('Empty');
+    expect(manageHtml).not.toMatch(/\bui\.saves\.[a-zA-Z.]+/);
+  });
+
+  it('SaveSlotsModal: подтверждение перезаписи, защита autosave при импорте и порядок Escape', () => {
+    const baseState = loadFixture('start').state;
+    const storage = createMemoryStorage();
+    const rec = saveGame(storage, QUICKSAVE_SLOT, baseState, { preset: 'sakura', savedAt: 1_700_000_000_000 });
+
+    // Escape cancels any armed confirmation first, only closes when idle.
+    expect(resolveSaveModalEscape({ kind: 'delete', slot: 'slot-1' })).toBe('cancelConfirm');
+    expect(resolveSaveModalEscape({ kind: 'overwrite', slot: 'slot-2' })).toBe('cancelConfirm');
+    expect(resolveSaveModalEscape({ kind: 'import', record: rec, targetSlot: 'slot-1' })).toBe('cancelConfirm');
+    expect(resolveSaveModalEscape(null)).toBe('close');
+
+    // Saving onto an occupied slot requires overwrite confirmation; empty slot does not.
+    const occupied = new Set<string>(['autosave', 'quicksave', 'slot-1']);
+    expect(shouldConfirmSaveOverwrite('quicksave', occupied)).toBe(true);
+    expect(shouldConfirmSaveOverwrite('slot-1', occupied)).toBe(true);
+    expect(shouldConfirmSaveOverwrite('slot-2', occupied)).toBe(false);
+
+    // Import never silently overwrites autosave or occupied slots.
+    expect(resolveImportTargetSlot('autosave', new Set(['autosave']))).toEqual({
+      slot: 'slot-1',
+      needsConfirm: false,
+    });
+    expect(resolveImportTargetSlot('slot-1', new Set(['autosave', 'slot-1']))).toEqual({
+      slot: 'slot-2',
+      needsConfirm: false,
+    });
+    expect(resolveImportTargetSlot('slot-2', new Set(['autosave']))).toEqual({
+      slot: 'slot-2',
+      needsConfirm: false,
+    });
+    // When all manual slots are occupied, require explicit overwrite confirmation on a writable slot (never autosave).
+    const full = new Set<string>(['autosave', 'quicksave', 'slot-1', 'slot-2', 'slot-3']);
+    expect(resolveImportTargetSlot('autosave', full)).toEqual({ slot: 'slot-1', needsConfirm: true });
+    expect(resolveImportTargetSlot('slot-3', full)).toEqual({ slot: 'slot-3', needsConfirm: true });
+    expect(resolveImportTargetSlot('quicksave', full)).toEqual({ slot: 'quicksave', needsConfirm: true });
+
+    // New confirmation labels exist in both RU and EN.
+    const ru = hubT('ru');
+    const en = hubT('en');
+    expect(ru('ui.saves.overwriteConfirm')).toBe('Перезаписать?');
+    expect(en('ui.saves.overwriteConfirm')).toBe('Overwrite?');
+    expect(ru('ui.saves.importConfirm', { slot: ru('ui.saves.slot.slot-1') })).toContain('Слот 1');
+    expect(en('ui.saves.importConfirm', { slot: en('ui.saves.slot.slot-1') })).toContain('Slot 1');
+  });
+});

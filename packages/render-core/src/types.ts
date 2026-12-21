@@ -44,6 +44,8 @@ export interface Renderer extends PresentationSink {
   pick(x: number, y: number): PickResult;
   worldToScreen(p: Vec3): ScreenPoint;
   camera: RendererCamera;
+  /** Множитель скорости анимаций ходов ИИ (`1 | 1.5 | 2`). */
+  setNpcSpeed?(mult: 1 | 1.5 | 2): void;
   resize(w: number, h: number): void;
   dispose(): void;
 }

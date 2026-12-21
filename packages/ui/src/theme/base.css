@@ -161,6 +161,10 @@
   --ui-hp-bg: rgba(0, 0, 0, 0.62);
   --ui-hp-trail: #f2dca8;
   --ui-hp-temp: #6fa8dc;
+  --ui-hp-temp-badge-bg: rgba(10, 16, 26, 0.82);
+  --ui-hp-temp-badge-ink: #d6eeff;
+  --ui-hp-temp-badge-shadow-color: rgba(0, 0, 0, 0.95);
+  --ui-hp-temp-badge-shadow: 0 1px 2px var(--ui-hp-temp-badge-shadow-color);
   --ui-hp-height: 14px;
   --ui-hp-radius: 3px;
   --ui-hp-frame: rgba(0, 0, 0, 0.6);
@@ -743,6 +747,18 @@
   align-items: center;
   justify-content: center;
 }
+.lp-portrait-img--icon {
+  background: radial-gradient(
+    circle at 50% 38%,
+    color-mix(in srgb, var(--res-slot) 22%, var(--ui-portrait-bg)),
+    var(--ui-portrait-bg)
+  );
+}
+.lp-portrait-icon {
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+}
 
 /* Полоса хитов */
 .lp-hp {
@@ -794,7 +810,17 @@
   text-shadow: var(--ui-text-shadow);
 }
 .lp-hp__templabel {
-  color: var(--ui-hp-temp);
+  display: inline-block;
+  margin-left: 3px;
+  padding: 0 3px;
+  border-radius: 2px;
+  background: var(--ui-hp-temp-badge-bg);
+  color: var(--ui-hp-temp-badge-ink);
+  font-size: 0.92em;
+  line-height: calc(var(--ui-hp-height) - 2px);
+  vertical-align: top;
+  margin-top: 1px;
+  text-shadow: var(--ui-hp-temp-badge-shadow);
 }
 
 /* Маркер активного хода (аккуратный золотой шеврон-подсветка) */
@@ -1365,6 +1391,39 @@
 .lp-init.is-party .lp-init__frame {
   border-color: var(--faction-party);
 }
+.lp-init.is-summon .lp-init__frame {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-color: var(--faction-party);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--res-slot) 55%, transparent),
+    inset 0 0 12px color-mix(in srgb, var(--res-slot) 30%, transparent);
+}
+.lp-init__summon-art {
+  width: 72%;
+  height: 72%;
+}
+.lp-init__summon {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  width: 14px;
+  height: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 3px;
+  background: var(--ui-bg);
+  color: var(--ui-accent);
+  box-shadow: 0 0 0 1px var(--ui-line);
+  pointer-events: none;
+  z-index: 2;
+}
+.lp-init__summon .lp-glyph {
+  width: 10px;
+  height: 10px;
+}
 .lp-init.is-hostile .lp-init__frame {
   border-color: var(--faction-hostile);
 }
@@ -1405,14 +1464,14 @@
     0 0 0 2px var(--ui-accent),
     0 0 14px var(--ui-glow);
 }
-.lp-init.is-turn-done:not(.is-current) .lp-portrait-img {
+.lp-init.is-turn-done:not(.is-current) :is(.lp-portrait-img, .lp-init__summon-art) {
   filter: brightness(0.6) saturate(0.65);
   opacity: 0.78;
 }
-.lp-init.is-acted .lp-portrait-img {
+.lp-init.is-acted :is(.lp-portrait-img, .lp-init__summon-art) {
   filter: brightness(0.55) saturate(0.6);
 }
-.lp-init.is-dead .lp-portrait-img {
+.lp-init.is-dead :is(.lp-portrait-img, .lp-init__summon-art) {
   filter: grayscale(1) brightness(0.4);
 }
 .lp-init__dead {
@@ -2456,15 +2515,89 @@
 .lp-actorcard .lp-hp {
   width: 100%;
 }
+.lp-dock-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  align-self: stretch;
+  gap: 0;
+  flex: none;
+}
+.lp-dock-right .lp-endturn {
+  margin: auto 0;
+}
+.lp-dock-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  width: 114px;
+}
+.lp-dock-tool {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 26px;
+  min-width: 0;
+  padding: 0 5px;
+  border: 1px solid var(--ui-btn-frame);
+  border-radius: var(--ui-btn-radius);
+  background: var(--ui-btn-bg);
+  color: var(--ui-text);
+  font-family: var(--ui-font-num);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: var(--ui-shadow);
+  transition:
+    transform 65ms,
+    border-color var(--ui-dur),
+    background var(--ui-dur),
+    box-shadow var(--ui-dur),
+    color var(--ui-dur);
+}
+.lp-dock-tool:hover:not(:disabled) {
+  background: var(--ui-btn-bg-hover);
+  border-color: var(--ui-accent);
+  color: var(--ui-text-strong);
+  box-shadow:
+    var(--ui-shadow),
+    0 0 10px var(--ui-glow);
+}
+.lp-dock-tool:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.lp-dock-tool .lp-glyph {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--ui-accent);
+}
+.lp-dock-tool__text {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.lp-dock-tool.is-boosted {
+  border-color: var(--ui-accent);
+  background: color-mix(in srgb, var(--ui-accent) 22%, var(--ui-bg-2));
+  color: var(--ui-accent);
+  box-shadow:
+    var(--ui-shadow),
+    inset 0 0 0 1px color-mix(in srgb, var(--ui-accent) 35%, transparent),
+    0 0 10px var(--ui-glow);
+}
 .lp-endturn {
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  width: 104px;
-  height: 104px;
+  gap: 1px;
+  width: 82px;
+  height: 82px;
   border-radius: 50%;
   border: 2px solid var(--ui-accent);
   background: var(--ui-btn-primary-bg);
@@ -2512,23 +2645,25 @@
   }
 }
 .lp-endturn__icon {
-  width: 24px;
-  height: 24px;
+  width: 18px;
+  height: 18px;
 }
 .lp-endturn__icon .lp-glyph {
   width: 100%;
   height: 100%;
 }
 .lp-endturn__label {
-  max-width: 88px;
-  font-size: 14px;
+  max-width: 72px;
+  font-size: 12px;
   line-height: 1.05;
   text-align: center;
 }
 .lp-endturn .lp-kbd {
   margin: 0;
+  padding: 0 4px;
+  font-size: 9.5px;
   color: inherit;
-  opacity: 0.75;
+  opacity: 0.78;
 }
 
 /* ─── Журнал боя ────────────────────────────────────────────────────────── */

@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { Sculpt } from '../sculpt';
 
-export type ForgedWeapon = 'greatsword' | 'rapier' | 'scimitar' | 'whip' | 'spear' | 'javelin' | 'druidStaff';
+export type ForgedWeapon =
+  'greatsword' | 'rapier' | 'scimitar' | 'whip' | 'spear' | 'javelin' | 'druidStaff' | 'warhammer';
 
 /** Shared creator/battle silhouettes. Local +Y along the blade, origin at the palm. */
 export function forge(kind: ForgedWeapon) {
@@ -19,6 +20,13 @@ export function forge(kind: ForgedWeapon) {
     s.gem(steel, 0, head + 0.08, 0, heavy ? 0.105 : 0.065, 0.21, 0.028);
     s.gem(silver, 0, head + 0.09, 0, 0.035, 0.2, 0.04);
     s.drum(gilt, 0, head - 0.04, 0, 0.046, 0.06, 0.05);
+  } else if (kind === 'warhammer') {
+    s.rod(leather, [0, -0.23, 0], [0, 0.86, 0], 0.042, 0.048, 8);
+    for (const y of [-0.22, 0.51, 0.67, 0.95]) s.drum(gilt, 0, y, 0, 0.067, 0.067, 0.052);
+    s.box(steel, 0, 0.82, 0, 0.46, 0.215, 0.19);
+    for (const k of [-1, 1]) s.box(silver, k * 0.246, 0.82, 0, 0.078, 0.27, 0.232);
+    s.box(gilt, 0, 0.82, 0, 0.175, 0.246, 0.214);
+    for (const k of [-1, 1]) s.gem('#7f2840', 0, 0.82, k * 0.108, 0.062, 0.087, 0.026);
   } else if (kind === 'druidStaff') {
     s.rod('#74412b', [0, -0.6, 0], [0, 0.77, 0], 0.033, 0.053);
     for (const k of [-1, 1]) {
@@ -98,5 +106,7 @@ export function forge(kind: ForgedWeapon) {
       }
     }
   }
-  return s.geometry();
+  const geo = s.geometry();
+  // The support hand on the 2H clips sits ~0.4 units above the right-hand anchor.
+  return kind === 'greatsword' ? geo.translate(0, 0.34, 0) : geo;
 }

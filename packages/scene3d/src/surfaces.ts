@@ -128,6 +128,7 @@ export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
     get size() {
       return live.size;
     },
+    center: (id) => live.get(id)?.center.clone(),
     has: (id) => live.has(id),
     ids: () => [...live.keys()],
     create(h) {

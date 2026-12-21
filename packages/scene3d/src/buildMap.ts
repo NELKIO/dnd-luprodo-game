@@ -58,8 +58,16 @@ export function pieceInfo(root: THREE.Object3D): PieceInfo {
     if (!m.isMesh) return;
     const matrix = inv.clone().multiply(m.matrixWorld);
     const mats = Array.isArray(m.material) ? m.material : [m.material];
-    if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
-    tmpBox.copy(m.geometry.boundingBox as THREE.Box3).applyMatrix4(matrix);
+    const sk = o as THREE.SkinnedMesh;
+    if (sk.isSkinnedMesh && sk.skeleton) {
+      sk.skeleton.update();
+      sk.computeBoundingBox();
+      sk.computeBoundingSphere();
+      tmpBox.copy(sk.boundingBox as THREE.Box3).applyMatrix4(matrix);
+    } else {
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      tmpBox.copy(m.geometry.boundingBox as THREE.Box3).applyMatrix4(matrix);
+    }
     box.union(tmpBox);
     if (mats.length === 1) prims.push({ geometry: m.geometry, material: mats[0] as THREE.Material, matrix });
     else

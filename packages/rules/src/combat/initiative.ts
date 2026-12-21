@@ -12,6 +12,7 @@ import type { EntityId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { GameState } from '../types/state';
+import { insertSummon } from './summons';
 import { beginTurn } from './turns';
 
 export function startCombat(
@@ -25,7 +26,7 @@ export function startCombat(
   if (s.combat || s.pendingReaction) reject('busy');
   const ids = [...new Set(opts.participants)].filter((id) => {
     const c = s.entities[id];
-    return c && c.life.state !== 'dead' && !c.fled;
+    return c && !c.summon && c.life.state !== 'dead' && !c.fled;
   });
   const surprise = ids.filter((id) => opts.surprised?.includes(id));
   if (!ids.length) reject('noCombatants');
@@ -49,7 +50,9 @@ export function startCombat(
   const first = order[0];
   if (!first) reject('noCombatants');
   s.combat = { round: 1, index: 0, order, turn: newTurnState(s, first.entityId, content) };
-  emit(s, out, { t: 'combatStarted', order, ...(surprise.length ? { surprise } : {}) });
+  for (const c of Object.values(s.entities))
+    if (c.summon && c.life.state !== 'dead' && !c.fled) insertSummon(s.combat, c);
+  emit(s, out, { t: 'combatStarted', order: [...order], ...(surprise.length ? { surprise } : {}) });
   if (content.statuses.notYetActed)
     for (const id of ids)
       applyStatus(

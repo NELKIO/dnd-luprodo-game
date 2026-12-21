@@ -31,7 +31,19 @@ const isVec3 = (x: unknown): boolean => isObj(x) && isNum(x.x) && isNum(x.y) && 
 
 function isCreature(x: unknown, key: string): boolean {
   if (!isObj(x) || x.id !== key) return false;
-  const { abilities, hp, proficiencies: prof, life } = x;
+  const { abilities, hp, proficiencies: prof, life, summon } = x;
+  if (
+    summon !== undefined &&
+    (!isObj(summon) ||
+      !isStr(summon.ownerId) ||
+      !isStr(summon.sourceAction) ||
+      (summon.concentrationOf !== undefined && !isStr(summon.concentrationOf)) ||
+      (summon.ephemeral !== undefined && typeof summon.ephemeral !== 'boolean') ||
+      ['slotLevel', 'spellMod', 'proficiency', 'expiresAtRound'].some(
+        (k) => summon[k] !== undefined && !isNum(summon[k]),
+      ))
+  )
+    return false;
   return (
     isStr(x.templateId) &&
     (isStr(x.name) || (isObj(x.name) && isStr(x.name.text))) &&

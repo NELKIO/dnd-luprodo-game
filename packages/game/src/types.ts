@@ -141,6 +141,9 @@ export interface GameSession {
 
 export type MoveKind = Extract<GameEvent, { t: 'moved' }>['kind'];
 
+/** Множитель скорости ходов ИИ (движение и анимации врагов). */
+export type NpcSpeedMultiplier = 1 | 1.5 | 2;
+
 /** Поза существа «сейчас»: на пути — интерполяция, иначе `state.entities[id].pos`. */
 export interface LivePose {
   pos: Vec3;
@@ -159,6 +162,10 @@ export interface LivePose {
  */
 export interface LivePositions {
   readonly speed: number;
+  /** Текущий множитель скорости ходов ИИ (`1 | 1.5 | 2`). */
+  readonly npcSpeed: NpcSpeedMultiplier;
+  /** Изменить множитель скорости перемещения ИИ (`1 | 1.5 | 2`) на лету без рывков. */
+  setNpcSpeed(mult: NpcSpeedMultiplier): void;
   get(id: EntityId, now?: number): LivePose | undefined;
   all(now?: number): Record<EntityId, LivePose>;
   isMoving(id?: EntityId): boolean;
@@ -397,6 +404,8 @@ export interface PortraitVM {
   canSwitchTurn?: boolean;
   /** Уже завершил свой ход в текущем блоке инициативы. */
   turnDone?: boolean;
+  /** Призванное существо/токен (например, Духовное оружие). */
+  isSummon?: boolean;
   levelUp?: { level: number };
 }
 
@@ -540,6 +549,8 @@ export interface InitiativeEntryVM {
   canSwitchTurn?: boolean;
   /** Уже завершил свой ход в текущем блоке инициативы. */
   turnDone?: boolean;
+  /** Призванное существо/токен (например, Духовное оружие). */
+  isSummon?: boolean;
 }
 
 export interface InitiativeVM {

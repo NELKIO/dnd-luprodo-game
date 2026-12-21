@@ -618,7 +618,7 @@ describe('Бард (Bard + Lore)', () => {
 // ─── 3. Друид (Druid + Moon) ─────────────────────────────────────────────────
 
 describe('Друид (Druid + Moon)', () => {
-  it('Дикий облик даёт больше врем. ХП Кругу Луны, +3 м скорости, КД 13+Мдр и боевую атаку Когти зверя', () => {
+  it('Лютый волк Круга Луны: врем. ХП, +6 м скорости, КД 13+Мдр и свирепый укус', () => {
     const hitSeed = seedWhere([20], ([r]) => r === 18);
     const {
       state: baseS,
@@ -659,27 +659,29 @@ describe('Друид (Druid + Moon)', () => {
     );
 
     const b1 = run(baseS, { t: 'useAction', actor: 'druid', action: 'wildShape', targets: {} }, c1, m1);
-    const mShape = run(moonS, { t: 'useAction', actor: 'druid', action: 'wildShape', targets: {} }, c2, m2);
-
-    // Moon Druid gets 3 × level (15) > base Druid level + 5 (10)
-    expect(mShape.state.entities.druid?.hp.temp).toBe(15);
-    expect(b1.state.entities.druid?.hp.temp).toBe(10);
-    expect(mShape.state.entities.druid!.hp.temp).toBeGreaterThan(b1.state.entities.druid!.hp.temp);
-
-    // Speed +3m (9m → 12m), Moon AC = 13 + WIS (+4) = 17, beastClaw granted in ownActions!
-    expect(queries.speed(mShape.state, 'druid', c2)).toBe(12);
-    expect(queries.ac(mShape.state, 'druid', c2)).toBe(17);
-    expect(ownActions(mShape.state, mShape.state.entities.druid!, c2)).toContain('beastClaw');
-
-    // Attack with beastClaw: slashing (1d8 + WIS) + radiant (1d4 for Circle of the Moon)!
-    const claw = run(
-      mShape.state,
-      { t: 'useAction', actor: 'druid', action: 'beastClaw', targets: { entities: ['foe'] } },
+    const mShape = run(
+      moonS,
+      { t: 'useAction', actor: 'druid', action: 'wildShape', variant: 'direWolf', targets: {} },
       c2,
       m2,
     );
-    const dmgs = eventsOf(claw.events, 'damage');
-    expect(dmgs.some((d) => d.type === 'slashing')).toBe(true);
+
+    // Moon Druid gets 3 × level (15) > base Druid level (5)
+    expect(mShape.state.entities.druid?.hp.temp).toBe(15);
+    expect(b1.state.entities.druid?.hp.temp).toBe(5);
+    expect(mShape.state.entities.druid!.hp.temp).toBeGreaterThan(b1.state.entities.druid!.hp.temp);
+
+    expect(queries.speed(mShape.state, 'druid', c2)).toBe(15);
+    expect(queries.ac(mShape.state, 'druid', c2)).toBe(17);
+    expect(ownActions(mShape.state, mShape.state.entities.druid!, c2)).toContain('direBite');
+    const bite = run(
+      mShape.state,
+      { t: 'useAction', actor: 'druid', action: 'direBite', targets: { entities: ['foe'] } },
+      c2,
+      m2,
+    );
+    const dmgs = eventsOf(bite.events, 'damage');
+    expect(dmgs.some((d) => d.type === 'piercing')).toBe(true);
     expect(dmgs.some((d) => d.type === 'radiant')).toBe(true);
   });
 
@@ -1174,12 +1176,16 @@ describe('Колдун (Warlock + Fiend)', () => {
     const forceDmg = dmgs.find((d) => d.type === 'force');
     const necroDmg = dmgs.find((d) => d.type === 'necrotic');
     expect(forceDmg).toBeDefined();
-    expect(forceDmg!.parts.flatMap((p) => p.rolls)).toHaveLength(2); // 2d10 at level 5!
+    expect(forceDmg!.parts.flatMap((p) => p.rolls)).toHaveLength(1);
+    expect(eventsOf(blast.events, 'roll').filter((x) => x.roll.kind === 'attack')).toHaveLength(2);
     const forceDiceSum = forceDmg!.parts.flatMap((p) => p.rolls).reduce((a, b) => a + b, 0);
     expect(forceDmg!.amount).toBe(forceDiceSum + 4); // Agonizing Blast +4 CHA!
     expect(necroDmg?.parts[0]?.dice).toBe('1d6'); // Hex +1d6 necrotic!
     // Repelling Blast pushes enemy 3m away!
-    expect(blast.state.entities.foe2!.pos.x - beforeX).toBeCloseTo(3, 1);
+    expect(blast.state.entities.foe2!.pos.x - beforeX).toBeCloseTo(
+      Math.min(5.9, 3 * dmgs.filter((x) => x.type === 'force').length), // edge of the arena
+      1,
+    );
 
     // Kill low-HP foe → Dark One's Blessing grants CHA (+4) + Warlock level (5) = 9 temp HP!
     const kill = run(
@@ -1191,7 +1197,7 @@ describe('Колдун (Warlock + Fiend)', () => {
     expect(kill.state.entities.foe?.life.state).toBe('dead');
     expect(kill.state.entities.wl?.hp.temp).toBe(9);
 
-    // Hunger of Hadar creates voidHunger cloud + deals cold damage
+    // No immediate packet when the cloud appears.
     const hadar = run(
       state,
       { t: 'useAction', actor: 'wl', action: 'hungerOfHadar', targets: { point: v(14, 0, 10) } },
@@ -1199,7 +1205,7 @@ describe('Колдун (Warlock + Fiend)', () => {
       map,
     );
     expect(hadar.state.hazards.some((h) => h.hazard === 'voidHunger')).toBe(true);
-    expect(eventsOf(hadar.events, 'damage').some((d) => d.type === 'cold')).toBe(true);
+    expect(eventsOf(hadar.events, 'damage')).toEqual([]);
   });
 
   it('Доспех Агатиса даёт 5×круг врем. ХП и наносит ответный урон холодом в ближнем бою (вкл. ломающий удар), но не в дальнем', () => {

@@ -29,7 +29,7 @@ export {
 } from './context';
 export { DndStore, type DragItem } from './dnd/dnd';
 export { createT, LANGS, type Lang, roman, TContext, type Translate, UI_STRINGS, useT } from './i18n/useT';
-export { handleGameKey, isTypingTarget, isWorldTarget } from './keyboard';
+export { handleGameKey, isTypingTarget, isWorldTarget, nextTrapIndex } from './keyboard';
 export { LAYOUTS, type LayoutConfig } from './layout/layouts';
 export { CharacterSheet } from './slots/CharacterSheet';
 export { CombatLog, RollDetail } from './slots/CombatLog';
@@ -55,7 +55,7 @@ export {
 export { DialogueBody, DialogueView } from './slots/DialogueView';
 export { EndScreen } from './slots/EndScreen';
 export { FLOAT_LIFETIME_MS, FLOAT_MISS_LIFETIME_MS, FloatingText, floatsFromEvents } from './slots/FloatingText';
-export { Hotbar } from './slots/Hotbar';
+export { Hotbar, nextNpcSpeed, stackHotbarSlots } from './slots/Hotbar';
 export { HoverPreview } from './slots/HoverPreview';
 export { IllustratedDialogueBody, IllustratedDialogueView } from './slots/IllustratedDialogueView';
 export { InitiativeBar } from './slots/InitiativeBar';
@@ -92,6 +92,7 @@ export { useTip } from './tooltip/useTip';
 export {
   DEFAULT_SETTINGS,
   type HubCallbacks,
+  type NpcSpeedMultiplier,
   SLOT_NAMES,
   type SlotName,
   type SlotProps,

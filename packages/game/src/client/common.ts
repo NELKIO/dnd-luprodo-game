@@ -17,20 +17,27 @@ import type {
 } from '@luprodo/rules';
 import {
   abilityMod,
+  attackInfoOf,
   averageDice,
   collectModifiers,
+  type EvalEvent,
+  evaluateCondition,
   evaluateValue,
+  featuresOf,
   hasDice,
   hasMartialArts,
   hasShillelaghWeapon,
   isMonkWeapon,
+  levelFactor,
   martialArtsDie,
   parseDice,
   queries,
   shillelaghDie,
+  usageOf,
   weaponFor,
 } from '@luprodo/rules';
 import { resourceDieEntry, tableEntry } from '@luprodo/rules/src/math/values';
+import { spellcastingAbility } from '@luprodo/rules/src/queries/creature';
 import { type Adapter, attackOf } from '../rulesAdapter';
 import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
 
@@ -106,6 +113,9 @@ export function defaultVariantFor(
     const dex = queries.checkBonus(s, c.id, content, 'dex', 'acrobatics');
     const str = queries.checkBonus(s, c.id, content, 'str', 'athletics');
     return dex > str ? 'acrobatics' : 'athletics';
+  }
+  if (def.id === 'wildShape') {
+    return featuresOf(c, content).includes('circleForms') ? 'direWolf' : 'wolf';
   }
   return def.variants[0]?.id;
 }
@@ -274,15 +284,65 @@ export function summarizeDice(dice: string[], flat: number): DiceSummary {
 
 /** Первый эффект урона действия (атака — `onHit`, спасбросок — `onSaveFail`, иначе `always`). */
 export function damageEffectOf(def: ActionDef): Extract<Effect, { e: 'damage' }> | undefined {
-  const all = [...(def.outcomes.onHit ?? []), ...(def.outcomes.onSaveFail ?? []), ...(def.outcomes.always ?? [])];
-  return all.find((e): e is Extract<Effect, { e: 'damage' }> => e.e === 'damage');
+  return damageEffectsOf(def)[0];
+}
+
+function isTargetDamageEffect(e: Effect): e is Extract<Effect, { e: 'damage' }> {
+  return e.e === 'damage' && (e.to === undefined || e.to === 'target' || e.to === 'defender');
+}
+
+function damageEffectsOf(def: ActionDef): Extract<Effect, { e: 'damage' }>[] {
+  const onHit = (def.outcomes.onHit ?? []).filter(isTargetDamageEffect);
+  if (onHit.length > 0) return onHit;
+  const onFail = (def.outcomes.onSaveFail ?? []).filter(isTargetDamageEffect);
+  if (onFail.length > 0) return onFail;
+  return (def.outcomes.always ?? []).filter(isTargetDamageEffect);
+}
+
+function damageBonusMatches(
+  on: { attack?: 'melee' | 'ranged' | 'weapon' | 'spell' },
+  info: NonNullable<EvalEvent['attack']>,
+): boolean {
+  if (on.attack === undefined) return true;
+  if (on.attack === 'melee' || on.attack === 'ranged') return info.range === on.attack;
+  return info.via === on.attack;
+}
+
+function previewAttackRollMode(
+  s: GameState,
+  actorId: EntityId,
+  targetId: EntityId,
+  content: ContentBundle,
+  event: EvalEvent,
+): 'normal' | 'advantage' | 'disadvantage' {
+  let adv = false;
+  let dis = false;
+  const info = event.attack;
+  const matchesAttack = (on: { roll: string; side?: string; attack?: string }, side: 'by' | 'against') => {
+    if (on.roll !== 'attack' || on.side !== side) return false;
+    if (!on.attack || !info) return true;
+    return on.attack === 'melee' || on.attack === 'ranged' ? info.range === on.attack : info.via === on.attack;
+  };
+  for (const { mod } of collectModifiers(s, actorId, content, { roles: { target: targetId }, event })) {
+    if (mod.m === 'rollMode' && matchesAttack(mod.on, 'by')) {
+      if (mod.mode === 'advantage') adv = true;
+      else dis = true;
+    }
+  }
+  for (const { mod } of collectModifiers(s, targetId, content, { roles: { attacker: actorId }, event })) {
+    if (mod.m === 'rollMode' && matchesAttack(mod.on, 'against')) {
+      if (mod.mode === 'advantage') adv = true;
+      else dis = true;
+    }
+  }
+  return adv === dis ? 'normal' : adv ? 'advantage' : 'disadvantage';
 }
 
 export function healEffectOf(def: ActionDef): Extract<Effect, { e: 'heal' }> | undefined {
   return (def.outcomes.always ?? []).find((e): e is Extract<Effect, { e: 'heal' }> => e.e === 'heal');
 }
 
-/** Урон действия этого существа: кости, тип (оружие — по надетому оружию). */
+/** Урон действия этого существа: кости, тип (оружие — по надетому оружию), плюс активные бонусы урона. */
 export function damageOf(
   s: GameState,
   content: ContentBundle,
@@ -295,8 +355,21 @@ export function damageOf(
   const a = s.entities[actorId];
   if (!a) return;
   const attack = attackOf(s, a, def, content, targetId, itemId);
-  const eff = attack?.onHit.find((e) => e.e === 'damage') ?? damageEffectOf(def);
-  if (!eff) return;
+  const effectiveSlotLevel = slotLevel ?? attack?.slotLevel ?? a.summon?.slotLevel;
+  const target = targetId ? s.entities[targetId] : undefined;
+
+  let effects: Extract<Effect, { e: 'damage' }>[];
+  if (def.id === 'tollTheDead') {
+    const sides = target && target.hp.current < target.hp.max ? 12 : 8;
+    const count = 1 + (def.spell?.cantripScaling?.at.filter((n) => levelOf(a) >= n).length ?? 0);
+    effects = [{ e: 'damage', type: 'necrotic', amount: { dice: `${count}d${sides}` } }];
+  } else {
+    const hitEffects = (attack?.onHit ?? []).filter(isTargetDamageEffect);
+    effects = hitEffects.length > 0 ? hitEffects : damageEffectsOf(def);
+  }
+  const first = effects[0];
+  if (!first) return;
+
   const w = attack?.weapon.def?.weapon;
   const ma = hasMartialArts(s, a, content);
   const rawWeaponDice =
@@ -306,21 +379,99 @@ export function damageOf(
   let weaponDice = rawWeaponDice;
   if (weaponDice && sDie && averageDice(sDie) > averageDice(weaponDice)) weaponDice = sDie;
   if (weaponDice && maDie && isMonkWeapon(w) && averageDice(maDie) > averageDice(weaponDice)) weaponDice = maDie;
-  const type: DamageType = eff.type === 'weapon' ? (w?.damageType ?? 'bludgeoning') : eff.type;
+  const shillelaghForce =
+    sDie !== undefined && a.statuses.some((st) => st.statusId === 'shillelagh' && st.params?.type === 'force');
+  const type: DamageType =
+    first.type === 'weapon' ? (shillelaghForce ? 'force' : (w?.damageType ?? 'bludgeoning')) : first.type;
   const dexBeatsStr = a.abilities.dex > a.abilities.str;
   const usesDex =
     w?.range === 'ranged' ||
     ((w?.properties.includes('finesse') || (ma && (attack?.kind === 'unarmed' || isMonkWeapon(w)))) && dexBeatsStr);
-  const usesShillelaghWis = sDie !== undefined && a.abilities.wis >= a.abilities.str;
-  const split = splitDice(s, content, eff.amount, {
+  const shillelaghAbility = sDie !== undefined ? (spellcastingAbility(a, content) ?? 'wis') : undefined;
+  const attackAbility: Ability = attack?.ability ?? shillelaghAbility ?? (usesDex ? 'dex' : 'str');
+  const splitOpts = {
     actor: actorId,
     ...(targetId ? { target: targetId } : {}),
     ...(weaponDice ? { weaponDice } : {}),
-    attackAbility: attack?.ability ?? (usesShillelaghWis ? 'wis' : usesDex ? 'dex' : 'str'),
-    ...(slotLevel ? { slotLevel } : {}),
+    attackAbility,
+    ...(effectiveSlotLevel !== undefined ? { slotLevel: effectiveSlotLevel } : {}),
     ...(attack?.noAbilityModToDamage ? { noPositiveAbilityMod: true } : {}),
-  });
-  return { ...summarizeDice(split.dice, split.flat), type };
+  };
+
+  const dice: string[] = [];
+  let flat = 0;
+  const addExpr = (expr: ValueExpr) => {
+    const part = splitDice(s, content, expr, splitOpts);
+    dice.push(...part.dice);
+    flat += part.flat;
+  };
+
+  for (const eff of effects) addExpr(eff.amount);
+
+  if (attack) {
+    const info = attackInfoOf(attack.kind);
+    const event: EvalEvent = {
+      attack: info,
+      action: def.id,
+      ...(effectiveSlotLevel !== undefined ? { slotLevel: effectiveSlotLevel } : {}),
+    };
+    const mods = collectModifiers(s, actorId, content, {
+      ...(targetId ? { roles: { target: targetId } } : {}),
+      event,
+    });
+    for (const m of mods) {
+      if (m.mod.m !== 'damageBonus' || !damageBonusMatches(m.mod.on, info)) continue;
+      if (m.source.kind === 'status' && m.source.id === 'rage' && attackAbility !== 'str') continue;
+      const f = levelFactor(m);
+      if (Number.isInteger(f) && f >= 1) {
+        for (let i = 0; i < f; i++) addExpr(m.mod.value);
+      } else if (f !== 0) {
+        addExpr({ mul: [m.mod.value, f] });
+      }
+    }
+    if (targetId && target) {
+      const feats = featuresOf(a, content);
+      if (
+        w &&
+        target.hp.current < target.hp.max &&
+        feats.includes('colossusSlayer') &&
+        !usageOf(a, 'turn', 'colossusSlayer')
+      ) {
+        addExpr({ dice: '1d8' });
+      }
+      if (info.via === 'weapon' && feats.includes('sneakAttack') && usageOf(a, 'turn', 'feature:sneakAttack#0') < 1) {
+        const rollMode = previewAttackRollMode(s, actorId, targetId, content, event);
+        const eligible = evaluateCondition(
+          { ref: 'sneakAttackEligible' },
+          { state: s, content, roles: { self: actorId, target: targetId }, event: { ...event, rollMode } },
+          'fast',
+        ).ok;
+        if (eligible) {
+          addExpr({ table: 'sneakAttackDice', by: { classLevel: 'rogue' } });
+        }
+      }
+    }
+  } else if (def.spell) {
+    const event: EvalEvent = {
+      action: def.id,
+      ...(effectiveSlotLevel !== undefined ? { slotLevel: effectiveSlotLevel } : {}),
+    };
+    const mods = collectModifiers(s, actorId, content, {
+      ...(targetId ? { roles: { target: targetId } } : {}),
+      event,
+    });
+    for (const m of mods) {
+      if (m.mod.m !== 'damageBonus' || m.mod.on.attack !== 'spell') continue;
+      const f = levelFactor(m);
+      if (Number.isInteger(f) && f >= 1) {
+        for (let i = 0; i < f; i++) addExpr(m.mod.value);
+      } else if (f !== 0) {
+        addExpr({ mul: [m.mod.value, f] });
+      }
+    }
+  }
+
+  return { ...summarizeDice(dice, flat), type };
 }
 
 /** Лечение действия (Disciple of Life: +2 + круг ячейки к заклинаниям лечения). */

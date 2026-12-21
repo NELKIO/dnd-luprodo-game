@@ -34,6 +34,8 @@ import type { Creature, GameState } from '../types/state';
  */
 export interface AttackSpec {
   kind: AttackKind;
+  /** Natural attacks do not inherit equipment or its proficiency requirements. */
+  natural?: boolean;
   /** Экземпляр оружия (`GameState.items`). */
   itemId?: string;
   /** Явная характеристика (Monk, фехтовальное по выбору); иначе — лучшая допустимая. */
@@ -120,7 +122,7 @@ function attackParts(
 ): { ability: Ability; proficient: boolean; info: NonNullable<RollInfo['attack']> } {
   const { range, via } = attackInfoOf(spec.kind);
   if (via === 'spell') {
-    const ability = spec.ability ?? spellcastingAbility(c, content, spec.classId);
+    const ability = spec.ability ?? spellcastingAbility(c, content, spec.classId) ?? (c.summon ? 'wis' : undefined);
     if (!ability) throw new Error(`rules.error.noSpellcasting: ${c.id}`);
     return { ability, proficient: true, info: { range, via } };
   }
@@ -129,7 +131,7 @@ function attackParts(
     const ability: Ability = spec.ability ?? (ma && score('dex') > score('str') ? 'dex' : 'str');
     return { ability, proficient: true, info: { range, via } };
   }
-  const weapon = weaponFor(state, c, spec, content);
+  const weapon = spec.natural ? undefined : weaponFor(state, c, spec, content);
   const w = weapon?.weapon;
   let ability: Ability = w?.range === 'ranged' || (!w && range === 'ranged') ? 'dex' : 'str';
   if (w?.properties.includes('finesse') || (ma && isMonkWeapon(w))) {
@@ -137,7 +139,7 @@ function attackParts(
   }
   if (hasShillelaghWeapon(c, w)) {
     const cast = spellcastingAbility(c, content, spec.classId) ?? 'wis';
-    if (score(cast) >= score(ability)) ability = cast;
+    ability = cast;
   }
   const proficient =
     !weapon ||
@@ -205,7 +207,8 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
     const parts = attackParts(state, c, p.attack, content, own, score);
     ability = parts.ability;
     info = { kind: 'attack', ability, attack: parts.info };
-    base.push({ label: `rules.ability.${ability}`, value: abilityMod(score(ability)) });
+    const snapshot = parts.info.via === 'spell' ? c.summon?.spellMod : undefined;
+    base.push({ label: `rules.ability.${ability}`, value: snapshot ?? abilityMod(score(ability)) });
     if (parts.proficient) base.push({ label: 'rules.roll.proficiency', value: pb });
   } else {
     ability = abilityFor(p);

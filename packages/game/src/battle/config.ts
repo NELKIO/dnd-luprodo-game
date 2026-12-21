@@ -81,7 +81,13 @@ export function listAvailableHeroes(bundle: ContentBundle) {
 
 export function listAvailableEnemies(bundle: ContentBundle) {
   return Object.values(bundle.creatures)
-    .filter((t) => t.kind !== 'character' && (t.kind === 'monster' || t.actions?.length))
+    .filter(
+      (t) =>
+        t.kind !== 'character' &&
+        t.id !== 'spiritualWeaponToken' &&
+        !t.tags?.includes('summon') &&
+        (t.kind === 'monster' || t.actions?.length),
+    )
     .map((t) => {
       const { state, content } = inspectTemplate(t, bundle);
       const actor = state.entities.hero;

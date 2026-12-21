@@ -212,7 +212,10 @@ function pickDefaultAttack(
     d.id === 'offhandAttack' ||
     d.id === 'multiattack' ||
     d.id === 'bite' ||
+    d.id === 'beastBite' ||
     d.id === 'direBite' ||
+    d.id === 'direWolfBite' ||
+    d.id === 'spiritualWeaponStrike' ||
     (d.resolution.kind === 'attack' && d.resolution.attack === 'meleeWeapon');
   const isRangedWeapon = (d: ActionDef) =>
     d.id === 'rangedAttack' ||

@@ -54,6 +54,7 @@ import { TipStoreContext } from './tooltip/useTip';
 import {
   DEFAULT_SETTINGS,
   type HubCallbacks,
+  type NpcSpeedMultiplier,
   type SlotName,
   type SlotProps,
   type UiLayoutId,
@@ -116,6 +117,12 @@ export interface GameUIProps {
   portraitStyle?: PortraitStyle;
   /** Цветовая гармония со сценой (`sakura` — дневной двор академии, `twilight` — лунные сумерки). */
   preset?: 'sakura' | 'twilight' | (string & {});
+  /** Переключение атмосферы сцены (альтернатива `hub.onTogglePreset` / `hub.onNextSkin`). */
+  onTogglePreset?(): void;
+  /** Множитель скорости ходов ИИ (`1 | 1.5 | 2`). */
+  npcSpeed?: NpcSpeedMultiplier;
+  /** Переключение скорости ходов ИИ (`1 → 1.5 → 2 → 1`). */
+  onCycleNpcSpeed?(): void;
   /** Аниме-врезки в бою (крит, заклинание, реакция, добивание — D18). По умолчанию включены. */
   cutIns?: boolean;
   /** Личные реплики героев во врезках (по `templateId` / `modelKey`). */
@@ -297,12 +304,21 @@ export function GameUI(props: GameUIProps) {
   }, [store]);
 
   const setPreview = useCallback((preview: CostVM[] | null) => store.setPreview(preview), [store]);
+  const effectivePreset: 'sakura' | 'twilight' =
+    (props.preset ?? props.hub?.preset) === 'twilight' ? 'twilight' : 'sakura';
+  const effectiveTogglePreset = props.onTogglePreset ?? props.hub?.onTogglePreset ?? props.hub?.onNextSkin;
+  const effectiveNpcSpeed = props.npcSpeed ?? props.hub?.npcSpeed;
+  const effectiveCycleNpcSpeed = props.onCycleNpcSpeed ?? props.hub?.onCycleNpcSpeed;
   const api = useMemo<UiApi>(
     () => ({
       session,
       layout,
       worldToScreen: props.worldToScreen,
       hub: props.hub ?? EMPTY_HUB,
+      preset: effectivePreset,
+      ...(effectiveTogglePreset ? { onTogglePreset: effectiveTogglePreset } : {}),
+      ...(effectiveNpcSpeed !== undefined ? { npcSpeed: effectiveNpcSpeed } : {}),
+      ...(effectiveCycleNpcSpeed ? { onCycleNpcSpeed: effectiveCycleNpcSpeed } : {}),
       store,
       ticker,
       cutInDirector,
@@ -321,6 +337,10 @@ export function GameUI(props: GameUIProps) {
       layout,
       props.worldToScreen,
       props.hub,
+      effectivePreset,
+      effectiveTogglePreset,
+      effectiveNpcSpeed,
+      effectiveCycleNpcSpeed,
       store,
       ticker,
       cutInDirector,

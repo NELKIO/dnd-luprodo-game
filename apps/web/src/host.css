@@ -192,7 +192,7 @@ body,
   left: 50%;
   top: 56px;
   transform: translateX(-50%);
-  z-index: 70;
+  z-index: 120;
   padding: 7px 18px;
   border: 1px solid var(--gh-on);
   border-radius: 6px;

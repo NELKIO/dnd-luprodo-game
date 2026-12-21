@@ -1,9 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createMockSession } from '@luprodo/game';
-import { type ActionDef, compileMap, findPath, type GameEvent, groundHeightAt, type MapDef } from '@luprodo/rules';
+import {
+  type ActionDef,
+  type Creature,
+  compileMap,
+  findPath,
+  type GameEvent,
+  groundHeightAt,
+  type MapDef,
+} from '@luprodo/rules';
 import * as THREE from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ANIM_STATES,
   Animator,
@@ -11,6 +19,10 @@ import {
   CHARACTER_DEFS,
   characterDefFor,
   clipMapFor,
+  createCharacter,
+  createCharacterSet,
+  createMaterialFactory,
+  createWildShapeCharacter,
   DUNGEON_RECOLOR,
   GRID,
   generateDecor,
@@ -22,12 +34,18 @@ import {
   mutePixels,
   recolorPixels,
   SCALE_TOLERANCE,
+  SPIRITUAL_WEAPON_DEF,
+  SpiritualWeaponAnimator,
   segmentRun,
   spawnChangeOf,
   splitActionGroup,
   visualForItem,
+  WILD_SHAPE_DEFS,
+  wildShapeFormOf,
 } from '../src/index';
 import { PROP_MODELS } from '../src/props';
+import { createAuras } from '../src/vfx/buff';
+import { createParticleSystem } from '../src/vfx/particles';
 
 const session = createMockSession('combat');
 const map = session.map;
@@ -211,6 +229,14 @@ describe('present', () => {
     });
     expect(spawnChangeOf({ t: 'flag', key: 'left.corvin', value: true } as GameEvent)).toEqual({
       id: 'corvin',
+      op: 'despawn',
+    });
+    expect(spawnChangeOf({ t: 'flag', key: 'spawn:spawn:sw1', value: true } as GameEvent)).toEqual({
+      id: 'sw1',
+      op: 'spawn',
+    });
+    expect(spawnChangeOf({ t: 'flag', key: 'spawn:despawn:sw1', value: true } as GameEvent)).toEqual({
+      id: 'sw1',
       op: 'despawn',
     });
     expect(spawnChangeOf({ t: 'flag', key: 'spawned.lissa', value: false } as GameEvent)).toBeNull();
@@ -437,5 +463,399 @@ describe('provincialRoad & trialCourtyard geometry fixes', () => {
       const cell = Math.floor(z / def.cell) * compiled.cols + Math.floor(x / def.cell);
       expect(compiled.walkable[cell], `foothold (${x}, ${z})`).toBe(0);
     }
+  });
+});
+
+describe('Wave 2C: spiritual-weapon, dynamic spawns & wildShape 3D wolf swap', () => {
+  it('spiritual-weapon: строится процедурно без GLB, парит в idle, наклоняется в run, рубит в attack и растворяется в death', async () => {
+    const baseState = structuredClone(session.getState());
+    const sample = Object.values(baseState.entities)[0];
+    expect.assert(sample);
+    const swCreature = {
+      ...structuredClone(sample),
+      id: 'spiritualWeapon_1',
+      modelKey: 'spiritual-weapon',
+      pos: { x: 4, y: 0, z: 5 },
+      facing: 0,
+      statuses: [],
+    };
+    const resolved = characterDefFor(swCreature);
+    expect(resolved.key).toBe('spiritual-weapon');
+    expect(resolved.def).toBe(SPIRITUAL_WEAPON_DEF);
+
+    const mats = createMaterialFactory('toon');
+    const seenMeshes: THREE.Mesh[] = [];
+    // assets === null доказывает, что никакая загрузка GLB не требуется.
+    const view = createCharacter(null, mats, swCreature, baseState, (_k, m) => seenMeshes.push(m));
+    expect(view.key).toBe('spiritual-weapon');
+    expect(view.meshes.length).toBeGreaterThanOrEqual(6);
+    expect(seenMeshes.length).toBe(view.meshes.length);
+    expect(view.animator).toBeInstanceOf(SpiritualWeaponAnimator);
+
+    const swordPivot = view.model.getObjectByName('spiritual-weapon:sword');
+    const runeHalo = view.model.getObjectByName('spiritual-weapon:halo');
+    expect(swordPivot).toBeDefined();
+    expect(runeHalo).toBeDefined();
+
+    // idle: парение около ~1.1 м и плавное покачивание/вращение
+    view.animator.setBase('idle', { instant: true });
+    view.animator.update(0.35);
+    expect(swordPivot?.position.y).toBeGreaterThan(0.95);
+    expect(swordPivot?.position.y).toBeLessThan(1.25);
+    expect(Math.abs(swordPivot?.rotation.y ?? 0)).toBeGreaterThan(0.05);
+
+    // run: наклон вперёд
+    view.animator.setBase('run', { instant: true });
+    view.animator.update(0.2);
+    expect(swordPivot?.rotation.x).toBeGreaterThan(0.3);
+
+    // attack_melee: быстрый замах и удар с вызовом impact и done
+    let impacted = false;
+    let finished = false;
+    const handle = view.animator.play('attack_melee');
+    void handle.impact.then(() => {
+      impacted = true;
+    });
+    void handle.done.then(() => {
+      finished = true;
+    });
+    view.animator.update(0.2);
+    await Promise.resolve();
+    expect(impacted).toBe(true);
+    expect(finished).toBe(false);
+    view.animator.update(0.3);
+    await handle.done;
+    expect(finished).toBe(true);
+
+    // death: растворение вверх и переход в базу dead
+    const death = view.animator.play('death');
+    view.animator.update(0.25);
+    expect(swordPivot?.position.y).toBeGreaterThan(1.5);
+    view.animator.update(0.25);
+    await death.done;
+    expect(view.animator.baseState).toBe('dead');
+    expect(runeHalo?.visible).toBe(false);
+
+    // Проверка освобождения геометрий без утечек
+    const geoDisposes = view.meshes.map((m) => vi.spyOn(m.geometry, 'dispose'));
+    view.dispose();
+    for (const spy of geoDisposes) expect(spy).toHaveBeenCalledTimes(1);
+    mats.dispose();
+  });
+
+  it('syncEntities динамически спавнит призывы со вспышкой, дедуплицирует async loadModel и чисто деспавнит без утечек', async () => {
+    const base = structuredClone(session.getState());
+    const template = structuredClone(Object.values(base.entities)[0]);
+    expect.assert(template);
+    const entities: Record<string, Creature> = {};
+    const state = { ...base, entities };
+    const mats = createMaterialFactory('toon');
+    const ps = createParticleSystem();
+    const auras = createAuras(ps);
+    const parent = new THREE.Group();
+
+    const loadedKeys = new Set<string>();
+    let releaseAsyncLoad!: () => void;
+    const loadModel = vi.fn(
+      (c: { modelKey: string }) =>
+        new Promise<void>((resolve) => {
+          releaseAsyncLoad = () => {
+            loadedKeys.add(c.modelKey);
+            resolve();
+          };
+        }),
+    );
+    const disposedIds: string[] = [];
+
+    const mockSession = {
+      ...session,
+      getState: () => state,
+      live: { ...session.live, get: () => undefined, speed: 4.5 },
+      presentation: { ...session.presentation, queued: () => [] },
+    } as typeof session;
+
+    const chars = createCharacterSet({
+      session: mockSession,
+      parent,
+      auras,
+      particles: ps,
+      create: (c, st) => {
+        if (c.modelKey === 'spiritual-weapon') {
+          const v = createCharacter(null, mats, c, st);
+          const origDispose = v.dispose;
+          v.dispose = () => {
+            disposedIds.push(c.id);
+            origDispose();
+          };
+          return v;
+        }
+        if (!loadedKeys.has(c.modelKey)) return undefined;
+        const root = new THREE.Group();
+        const model = new THREE.Group();
+        const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.8, 0.4), new THREE.MeshBasicMaterial());
+        model.add(mesh);
+        root.add(model);
+        return {
+          id: c.id,
+          key: c.modelKey,
+          def: { radius: 0.4 } as never,
+          root,
+          model,
+          animator: {
+            state: 'idle',
+            baseState: 'idle',
+            busy: false,
+            locomotionScale: 1,
+            has: () => true,
+            setBase: vi.fn(),
+            setLocomotionScale: vi.fn(),
+            play: vi.fn(() => ({ impact: Promise.resolve(), done: Promise.resolve() })),
+            update: vi.fn(),
+            dispose: vi.fn(),
+          },
+          equipment: null,
+          collider: root,
+          meshes: [mesh],
+          height: 1.4,
+          dispose: () => {
+            disposedIds.push(c.id);
+            mesh.geometry.dispose();
+            (mesh.material as THREE.Material).dispose();
+          },
+        };
+      },
+      loadModel,
+      presenting: () => false,
+    });
+
+    chars.syncEntities(state, true);
+    expect(chars.size).toBe(0);
+
+    // 1. Динамический спавн spiritualWeaponToken: создаётся сразу с частицами вспышки!
+    const sw = {
+      ...structuredClone(template),
+      id: 'sw_token',
+      modelKey: 'spiritual-weapon',
+      pos: { x: 6, y: 0, z: 4 },
+      statuses: [],
+    };
+    state.entities[sw.id] = sw;
+    const beforeParticles = ps.live;
+    chars.update(0.016, state);
+    expect(chars.get('sw_token')).toBeDefined();
+    expect(chars.get('sw_token')?.key).toBe('spiritual-weapon');
+    expect(ps.live).toBeGreaterThan(beforeParticles);
+
+    // 2. Асинхронный спавн: повторные syncEntities/update во время загрузки НЕ дублируют loadModel!
+    const summon = {
+      ...structuredClone(template),
+      id: 'summon_async',
+      modelKey: 'custom-summon',
+      pos: { x: 7, y: 0, z: 4 },
+      statuses: [],
+    };
+    state.entities[summon.id] = summon;
+    chars.syncEntities(state, false);
+    chars.syncEntities(state, false);
+    chars.update(0.016, state);
+    expect(loadModel).toHaveBeenCalledTimes(1);
+    expect(chars.get('summon_async')).toBeUndefined();
+
+    releaseAsyncLoad();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(chars.get('summon_async')).toBeDefined();
+    expect(chars.size).toBe(2);
+
+    // 3. Деспавн: удаление из state.entities убирает со сцены, чистит ауры и вызывает dispose!
+    auras.add('sw_token:glow', 'bless', chars.get('sw_token')?.root as THREE.Object3D, 1.7);
+    delete state.entities.sw_token;
+    chars.syncEntities(state, false);
+    expect(chars.get('sw_token')).toBeUndefined();
+    expect(disposedIds).toContain('sw_token');
+    expect(parent.children).toHaveLength(1);
+
+    chars.dispose();
+    expect(disposedIds).toContain('summon_async');
+    expect(parent.children).toHaveLength(0);
+    auras.clear();
+    ps.dispose();
+    mats.dispose();
+  });
+
+  it('wildShape подменяет 3D-модель на волка (1.0) и лютоволка (1.32), обновляет meshes/height и чисто возвращает гуманоида', () => {
+    const base = structuredClone(session.getState());
+    const druid = structuredClone(Object.values(base.entities)[0]);
+    expect.assert(druid);
+    druid.statuses = [];
+    druid.life.state = 'alive';
+    const state = { ...base, entities: { [druid.id]: druid } };
+
+    const mats = createMaterialFactory('toon');
+    const ps = createParticleSystem();
+    const auras = createAuras(ps);
+    const parent = new THREE.Group();
+
+    const makeMockWolfAssets = () => {
+      const scene = new THREE.Group();
+      const mesh = new THREE.Mesh(
+        new THREE.BoxGeometry(0.6, 0.7, 1.1),
+        new THREE.MeshStandardMaterial({ color: '#448888' }),
+      );
+      scene.add(mesh);
+      const clips = ['idle', 'run', 'ATK1', 'ATK2', 'hit', 'rotation', 'death'].map(
+        (n) => new THREE.AnimationClip(n, 1, []),
+      );
+      return {
+        get: () => ({ key: 'oga-animated-wolf/wolf', scene, animations: clips }),
+        has: () => true,
+        dispose: () => {
+          mesh.geometry.dispose();
+          (mesh.material as THREE.Material).dispose();
+        },
+      };
+    };
+    const wolfAssets = makeMockWolfAssets();
+
+    const humanModel = new THREE.Group();
+    const humanMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.7, 0.5), new THREE.MeshToonMaterial());
+    humanModel.add(humanMesh);
+    const humanCollider = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.4, 0.4, 1.7, 8),
+      new THREE.MeshBasicMaterial({ visible: false }),
+    );
+    const humanRoot = new THREE.Group();
+    humanRoot.add(humanModel, humanCollider);
+    const humanEquipmentApply = vi.fn();
+    const humanDispose = vi.fn(() => {
+      humanMesh.geometry.dispose();
+      (humanMesh.material as THREE.Material).dispose();
+      humanCollider.geometry.dispose();
+      (humanCollider.material as THREE.Material).dispose();
+    });
+
+    const mockSession = {
+      ...session,
+      getState: () => state,
+      live: { ...session.live, get: () => undefined, speed: 4.5 },
+      presentation: { ...session.presentation, queued: () => [] },
+    } as typeof session;
+
+    const wolfDisposes: number[] = [];
+    const onViewChanged = vi.fn();
+    const chars = createCharacterSet({
+      session: mockSession,
+      parent,
+      auras,
+      create: () => ({
+        id: druid.id,
+        key: 'druid-human',
+        def: { radius: 0.38 } as never,
+        root: humanRoot,
+        model: humanModel,
+        animator: {
+          state: 'idle',
+          baseState: 'idle',
+          busy: false,
+          locomotionScale: 1,
+          has: () => true,
+          setBase: vi.fn(),
+          setLocomotionScale: vi.fn(),
+          play: vi.fn(() => ({ impact: Promise.resolve(), done: Promise.resolve() })),
+          update: vi.fn(),
+          dispose: vi.fn(),
+        },
+        equipment: {
+          apply: humanEquipmentApply,
+          dispose: vi.fn(),
+          meshes: [],
+          wield: vi.fn(),
+          hasRanged: false,
+        } as never,
+        collider: humanCollider,
+        meshes: [humanMesh],
+        height: 1.72,
+        dispose: humanDispose,
+      }),
+      createWildShape: (c, form) => {
+        const wv = createWildShapeCharacter(wolfAssets as never, mats, c, form);
+        const origDispose = wv.dispose;
+        wv.dispose = () => {
+          wolfDisposes.push(1);
+          origDispose();
+        };
+        return wv;
+      },
+      onViewChanged,
+      presenting: () => false,
+    });
+
+    chars.snap(state);
+    const view = chars.get(druid.id);
+    expect.assert(view);
+    expect(view.key).toBe('druid-human');
+    expect(view.meshes).toEqual([humanMesh]);
+    expect(view.height).toBeCloseTo(1.72, 2);
+    expect(humanModel.visible).toBe(true);
+
+    // 1. Обычный лесной волк (без params): scale = 1.0, originalView скрыт, meshes и height обновлены!
+    druid.statuses = [{ id: 'ws1', statusId: 'wildShape', sourceId: druid.id, appliedSeq: 1, duration: 'permanent' }];
+    expect(wildShapeFormOf(druid)).toBe('wolf');
+    chars.update(0.016, state);
+    expect(view.key).toBe('wildShape:wolf');
+    expect(humanModel.visible).toBe(false);
+    expect(view.model).not.toBe(humanModel);
+    expect(view.model.scale.y).toBeCloseTo(WILD_SHAPE_DEFS.wolf.scale, 4);
+    expect(view.meshes).not.toContain(humanMesh);
+    expect(view.meshes.length).toBeGreaterThan(0);
+    expect(view.height).toBeCloseTo(0.85, 2);
+    expect(chars.colliders().get(druid.id)).toBe(humanRoot);
+
+    // 2. Переключение на Круг Луны — серебристо-лунный альфа-волк (direWolf, scale = 1.32)!
+    druid.statuses = [
+      {
+        id: 'ws2',
+        statusId: 'wildShape',
+        sourceId: druid.id,
+        appliedSeq: 2,
+        duration: 'permanent',
+        params: { form: 'direWolf' },
+      } as never,
+    ];
+    expect(wildShapeFormOf(druid)).toBe('direWolf');
+    chars.update(0.016, state);
+    expect(view.key).toBe('wildShape:direWolf');
+    expect(view.model.scale.y).toBeCloseTo(1.32, 4);
+    expect(view.height).toBeCloseTo(0.85 * 1.32, 2);
+    expect(wolfDisposes).toHaveLength(1); // предыдущая форма волка освобождена
+
+    // 3. Возврат при снятии wildShape: исходная гуманоидная модель, meshes, height и equipment восстановлены!
+    druid.statuses = [];
+    chars.update(0.016, state);
+    expect(view.key).toBe('druid-human');
+    expect(view.model).toBe(humanModel);
+    expect(humanModel.visible).toBe(true);
+    expect(view.meshes).toEqual([humanMesh]);
+    expect(view.height).toBeCloseTo(1.72, 2);
+    expect(humanEquipmentApply).toHaveBeenCalled();
+    expect(wolfDisposes).toHaveLength(2);
+
+    // 4. При 0 HP (downed) даже при оставшемся статусе wildShape форма немедленно возвращается (и в snap тоже)
+    druid.statuses = [{ id: 'ws3', statusId: 'wildShape', sourceId: druid.id, appliedSeq: 3, duration: 'permanent' }];
+    chars.snap(state);
+    expect(view.key).toBe('wildShape:wolf');
+    druid.life.state = 'downed';
+    expect(wildShapeFormOf(druid)).toBeNull();
+    chars.snap(state);
+    expect(view.key).toBe('druid-human');
+    expect(humanModel.visible).toBe(true);
+    expect(onViewChanged).toHaveBeenCalled();
+
+    chars.dispose();
+    expect(humanDispose).toHaveBeenCalledTimes(1);
+    wolfAssets.dispose();
+    auras.clear();
+    ps.dispose();
+    mats.dispose();
   });
 });

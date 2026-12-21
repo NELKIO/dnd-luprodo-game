@@ -6,7 +6,6 @@ import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resol
 import { cloneState } from '../pipeline/session';
 import { speedOf } from '../queries/speed';
 import { removeStatuses } from '../statuses/apply';
-import { endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
@@ -14,6 +13,7 @@ import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { CombatState, Creature, GameState } from '../types/state';
 import { awardXp } from '../world/progression';
+import { despawnSummon } from './summons';
 
 const XP_BY_CR: Record<number, number> = {
   0: 10,
@@ -34,8 +34,8 @@ export function checkCombatEnd(d: TurnDraft): boolean {
   const battle = s.combat;
   if (!battle || s.pendingReaction) return false;
   const combatants = battle.order.flatMap(({ entityId }) => s.entities[entityId] ?? []);
-  const enemies = combatants.filter((c) => c.faction === 'hostile');
-  const allies = combatants.filter((c) => c.faction === 'party');
+  const enemies = combatants.filter((c) => !c.summon && c.faction === 'hostile');
+  const allies = combatants.filter((c) => !c.summon && c.faction === 'party');
   const active = (c: Creature) => c.life.state === 'alive' && !c.fled;
   const anyAllies = allies.some(active);
   const anyEnemies = enemies.some(active);
@@ -45,8 +45,9 @@ export function checkCombatEnd(d: TurnDraft): boolean {
       ? 'fled'
       : 'defeat'
     : 'victory';
+  for (const c of Object.values(s.entities)) if (c.summon) despawnSummon(s, c.id, content, out);
   for (const c of combatants) {
-    if (c.concentration?.actionId === 'spiritualWeapon') endConcentration(s, c.id, content, out);
+    if (!s.entities[c.id]) continue;
     removeStatuses(s, c.id, 'notYetActed', content, out);
     endStatusesOnEvent(s, c.id, 'combatEnd', {}, content, out);
     if (c.life.state === 'alive' && !activeStatusIds(c, content).has('unconscious'))
@@ -198,6 +199,10 @@ export function beginTurn(
 ): void {
   const b = s.combat;
   if (!b) return;
+  if (newRound)
+    for (const c of Object.values(s.entities))
+      if (c.summon?.expiresAtRound !== undefined && c.summon.expiresAtRound <= b.round)
+        despawnSummon(s, c.id, content, out);
   const actor = b.order[b.index]?.entityId;
   if (!actor) reject('noCombatants');
   const startedAlive = s.entities[actor]?.life.state === 'alive' && !s.entities[actor]?.fled;
@@ -255,7 +260,7 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
 
   if (!skipGroup) {
     const done = new Set(b.groupDone ?? []);
-    done.add(actor);
+    if (s.entities[actor]) done.add(actor);
     b.groupDone = [...done];
     if (b.groupTurns) {
       delete b.groupTurns[actor];

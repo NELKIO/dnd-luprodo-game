@@ -150,7 +150,7 @@ function ribbon(points: Point[], radii: number[], sides: number) {
 
 /** Local coordinates relative to the KayKit neck joint, +Z forward.
  * Sculpted as soft, layered anime hair volumes harmonizing with painted portraits (no harsh hedgehog spikes). */
-function locks(style: Style) {
+function locks(style: Style, singleBraid = false) {
   const s = new Sculpt();
   const hi = white;
   const mid = '#f2efe9';
@@ -716,6 +716,7 @@ function locks(style: Style) {
         [0.105, 0.078, 0.028],
         hi,
       );
+      if (singleBraid && k < 0) continue;
       for (let i = 0; i < 6; i++) {
         const x = k * 0.445,
           y = 0.34 - 0.138 * i,
@@ -758,13 +759,15 @@ function locks(style: Style) {
 }
 
 // CPU templates only; every submitted geometry is an independent disposable clone.
-const templates = new Map<Style, THREE.BufferGeometry>();
+const templates = new Map<Style | 'sideBraid', THREE.BufferGeometry>();
 export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {}): THREE.Mesh | null {
   if (style === 'bald') return null;
-  let template = templates.get(style);
+  const singleBraid = style === 'braid' && opts.portraitId === 'rival-cleric';
+  const cut = singleBraid ? 'sideBraid' : style;
+  let template = templates.get(cut);
   if (!template) {
-    template = locks(style);
-    templates.set(style, template);
+    template = locks(style, singleBraid);
+    templates.set(cut, template);
   }
   const mat = hook(new THREE.MeshToonMaterial({ color, vertexColors: true }), opts);
   const hair = new THREE.Mesh(template.clone(), mat);
@@ -778,6 +781,18 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
         z = p.getZ(i);
       const crown = THREE.MathUtils.smoothstep(y, 0.62, 1);
       const tail = THREE.MathUtils.smoothstep(-y, 0, 0.6);
+      if (portrait === 'bandit-captain') p.setXYZ(i, x + 0.22 * crown, y + 0.06 * crown, z - 0.18 * crown);
+      if (portrait === 'iron-king') p.setXYZ(i, x * (1 - 0.14 * crown), y - 0.15 * crown, z * (1 - 0.2 * crown));
+      if (portrait === 'dark-archmage') p.setXYZ(i, x * (1 - 0.12 * crown), y - 0.11 * tail, z - 0.12 * tail);
+      if (portrait === 'kairen-irsan') p.setXYZ(i, x + 0.08 * crown, y, z - 0.1 * crown);
+      if (portrait === 'ilvera-tess' || portrait === 'lissa-magpie')
+        p.setX(i, x + tail * (portrait === 'ilvera-tess' ? -0.22 : 0.14));
+      if (portrait === 'pim-okar') p.setXYZ(i, x * (1 - 0.13 * tail), y + 0.13 * tail, z);
+      if (portrait === 'siren-infinite') p.setXYZ(i, x - 0.16 * crown, y + 0.08 * crown, z);
+      if (portrait === 'rival-captain') p.setXYZ(i, x - 0.17 * crown, y + 0.036 * crown, z - 0.15 * crown);
+      if (portrait === 'caravan-captain' || portrait === 'horven-dol')
+        p.setXYZ(i, x + 0.12 * crown, y - 0.049 * crown, z - 0.16 * crown);
+      if (portrait === 'rival-mage') p.setXYZ(i, x + 0.26 * tail, y - 0.28 * tail, z - 0.07 * tail);
       if (portrait === 'tamir-vale' && style === 'short')
         p.setXYZ(i, x - 0.115 * crown, y + crown * 0.062, z - crown * 0.09);
       if (portrait === 'eugene-reincarnated' && style === 'spiky')
@@ -794,7 +809,9 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
   hair.castShadow = hair.receiveShadow = true;
   if (style === 'braid' || style === 'ponytail') {
     const s = new Sculpt();
-    if (style === 'braid') for (const k of [-1, 1]) s.gem('#d94862', k * 0.45, -0.41, 0.33, 0.14, 0.058, 0.095);
+    if (style === 'braid')
+      for (const k of singleBraid ? [1] : [-1, 1])
+        s.gem(singleBraid ? '#fff5cf' : '#d94862', k * 0.45, -0.41, 0.33, 0.14, 0.058, 0.095);
     else {
       s.rod('#4a2d22', [0, 0.8, -0.38], [0.015, 0.84, -0.43], 0.175, 0.175, 8);
       s.rod('#e8bc58', [0.01, 0.825, -0.41], [0.025, 0.865, -0.465], 0.185, 0.185, 8);
@@ -1257,7 +1274,10 @@ function buildOutfitGroup(style: OutfitStyle, a: CharacterAppearance3D, opts: Op
     group.add(sculptToon(trim, 'outfit:medium:trim', a.accentColor, opts, 'appearanceOutfit'));
   } else {
     // Bold sculpted knight pauldrons, paladin haute-pieces, beveled cuirass, heavy gorget & plate tassets.
-    const steelTint = new THREE.Color(a.outfitSecondary).lerp(new THREE.Color('#c8d2e2'), 0.42);
+    const steelTint = new THREE.Color(a.outfitSecondary).lerp(
+      new THREE.Color('#c8d2e2'),
+      a.portraitId === 'iron-king' ? 0.035 : 0.42,
+    );
     const plates = new Sculpt();
     for (const k of [-1, 1]) {
       // Oversized heroic domed knight pauldrons + lower lame tier.
@@ -1433,7 +1453,9 @@ export function applyCharacterAppearance(root: THREE.Object3D, a: CharacterAppea
     // Layer cloak cleanly behind flared wizard robes so corners never poke past right hand/staff.
     const isRobe = a.outfitStyle === 'robe';
     state.cape.position.set(0, state.chest === root ? 1 : 0, isRobe ? -0.055 : 0);
-    state.cape.scale.set(isRobe ? 0.86 : 1, 1, 1);
+    if (a.portraitId === 'iron-king') state.cape.scale.set(1.75, 1.48, 1.32);
+    else if (a.portraitId === 'royal-guard' || a.portraitId === 'scout') state.cape.scale.set(1.32, 1.2, 1.08);
+    else state.cape.scale.set(isRobe ? 0.86 : 1, 1, 1);
   }
 
   const species = resolveSpeciesId(a.speciesId);
