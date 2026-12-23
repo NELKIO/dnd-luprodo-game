@@ -319,9 +319,9 @@ describe('spell layers', () => {
     ] as unknown as GameEvent[]);
     expect(play).toHaveBeenCalledOnce();
     expect(fire).toHaveBeenCalledTimes(2);
-    expect(fire).toHaveBeenLastCalledWith('frost', aim, new THREE.Vector3(8, 1, 0), { speed: 22, orb: true });
+    expect(fire).toHaveBeenLastCalledWith('frost', aim, new THREE.Vector3(8, 1, 0), { speed: 36, orb: true });
     expect(link).toHaveBeenCalledOnce();
-    expect(link.mock.calls[0]?.[3]).toBeCloseTo(0.17);
+    expect(link.mock.calls[0]?.[3]).toBeCloseTo(0.12);
     expect(hitStop).toHaveBeenCalledWith(0.0275);
     ps.dispose();
   });

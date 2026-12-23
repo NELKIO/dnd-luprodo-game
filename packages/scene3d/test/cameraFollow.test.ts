@@ -511,7 +511,7 @@ describe('active combat camera', () => {
       });
       await presenter.present([{ t: 'actionDeclared', actor: 'hero', action, targets: { point: from }, seq: 2 }]);
       expect(shots[0]).toBe(true);
-      if (action === 'fireball') expect(wait).toHaveBeenCalledWith(320);
+      if (action === 'fireball') expect(wait).toHaveBeenCalledWith(160);
     },
   );
 

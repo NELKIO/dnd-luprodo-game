@@ -284,12 +284,12 @@ const isPhysicalProjectile = (kind: ProjectileKind) =>
 
 /** Базовая скорость полёта снаряда (м/с) для данного вида. */
 export function defaultProjectileSpeed(kind: ProjectileKind): number {
-  return isPhysicalProjectile(kind) ? 26 : kind === 'eldritch' ? 16 : kind === 'potion' ? 9.5 : 11;
+  return isPhysicalProjectile(kind) ? 26 : kind === 'eldritch' ? 20 : kind === 'potion' ? 12.5 : 18;
 }
 
 export function flightDuration(kind: ProjectileKind, dist: number, speed = defaultProjectileSpeed(kind)) {
   const speedRatio = Math.max(1, speed / defaultProjectileSpeed(kind));
-  return Math.max((isPhysicalProjectile(kind) ? 0.18 : kind === 'potion' ? 0.42 : 0.34) / speedRatio, dist / speed);
+  return Math.max((isPhysicalProjectile(kind) ? 0.16 : kind === 'potion' ? 0.34 : 0.24) / speedRatio, dist / speed);
 }
 
 export interface ProjectileSystem {

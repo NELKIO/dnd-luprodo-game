@@ -67,7 +67,7 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
   const waiters = new Map<EntityId, (() => void)[]>();
   let npcSpeed: NpcSpeedMultiplier = 1;
 
-  const speedFor = (id: EntityId) => WALK_SPEED * (deps.getState().entities[id]?.controller === 'ai' ? npcSpeed : 1);
+  const speedFor = (_id: EntityId) => WALK_SPEED * npcSpeed;
   const trackSpeed = (t: Track) => t.speed ?? WALK_SPEED;
   const duration = (t: Track) => (t.total / trackSpeed(t)) * 1000;
   const finished = (t: Track, now: number) => t.start !== undefined && now - t.start >= duration(t);

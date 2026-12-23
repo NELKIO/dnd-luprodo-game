@@ -561,7 +561,7 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     ps.dispose();
   });
 
-  it('setNpcSpeed (1x vs 2x) accelerates AI waits, projectile speed, clip timeScale and moving dt while keeping player strictly 1x', async () => {
+  it('setNpcSpeed (1x vs 2x) accelerates waits, projectile speed, clip timeScale and moving dt for both AI and player', async () => {
     const baseSession = createMockSession('combat');
     const base = structuredClone(baseSession.getState());
     const entities = Object.values(base.entities);
@@ -675,20 +675,20 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     await presenter.present(makeCast('enemy_ai', 'hero_p'));
     const aiWait2x = waitLog.reduce((a, b) => a + b, 0);
     expect(aiWait2x).toBeCloseTo(aiWait1x / 2, 3);
-    expect(fireCalls[0]?.speed).toBeCloseTo(22, 3); // fireBolt base 11 * 2
+    expect(fireCalls[0]?.speed).toBeCloseTo(36, 3); // fireBolt base 18 * 2
     expect((playCalls[0]?.opts as { timeScale?: number })?.timeScale).toBe(2);
 
-    // 3. Player at npcSpeed = 2x: MUST remain strictly 1x!
+    // 3. Player at 2x: also accelerated symmetrically (waits halved, projectile doubled, timeScale = 2)
     waitLog.length = 0;
     playCalls.length = 0;
     fireCalls.length = 0;
     await presenter.present(makeCast('hero_p', 'enemy_ai'));
     const playerWaitAt2x = waitLog.reduce((a, b) => a + b, 0);
-    expect(playerWaitAt2x).toBeCloseTo(aiWait1x, 3);
-    expect(fireCalls[0]?.speed).toBeUndefined();
-    expect((playCalls[0]?.opts as { timeScale?: number })?.timeScale).toBeUndefined();
+    expect(playerWaitAt2x).toBeCloseTo(aiWait1x / 2, 3);
+    expect(fireCalls[0]?.speed).toBeCloseTo(36, 3);
+    expect((playCalls[0]?.opts as { timeScale?: number })?.timeScale).toBe(2);
 
-    // 4. characters.update scales dt * npcSpeed for moving AI only (never for player!)
+    // 4. characters.update scales dt * npcSpeed for both moving player and moving AI
     const playerUpdate = vi.fn();
     const aiUpdate = vi.fn();
     const mockLiveSession = {
@@ -736,7 +736,7 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     playerUpdate.mockClear();
     aiUpdate.mockClear();
     set.update(0.05, state);
-    expect(playerUpdate).toHaveBeenCalledWith(0.05);
+    expect(playerUpdate).toHaveBeenCalledWith(0.1);
     expect(aiUpdate).toHaveBeenCalledWith(0.1);
 
     set.dispose();

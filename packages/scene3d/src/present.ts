@@ -474,9 +474,7 @@ function createRun(
   check: () => void,
   camera: ReturnType<typeof createDirector> | undefined,
 ): (events: GameEvent[]) => Promise<void> {
-  const isAi = (actorId?: EntityId): boolean =>
-    !!actorId && api.session?.getState?.()?.entities?.[actorId]?.controller === 'ai';
-  const npcMult = (actorId?: EntityId): number => (actorId && isAi(actorId) ? safeNpcSpeed(opts.getNpcSpeed?.()) : 1);
+  const npcMult = (_actorId?: EntityId): number => safeNpcSpeed(opts.getNpcSpeed?.());
   const actorSpeed = (actorId?: EntityId): number => Math.max(0.1, opts.speed) * npcMult(actorId);
   const sp = (ms: number, actorId?: EntityId) => ms / actorSpeed(actorId);
   const impact = (events: readonly (GameEvent | undefined)[]) => {
@@ -1079,7 +1077,7 @@ function createRun(
         def?.targeting.type === 'area' && 'size' in def.targeting ? Math.max(1.2, toMeters(def.targeting.size)) : 1.6;
       if (hand && land) {
         const hitTarget = land.clone().add(new THREE.Vector3(0, 0.22, 0));
-        const shifted = await fire('potion', hand, hitTarget, { speed: 9.5 * aiK });
+        const shifted = await fire('potion', hand, hitTarget, { speed: defaultProjectileSpeed('potion') * aiK });
         potionSplash(api.particles, land, splashRadius);
         api.flash(land.clone().add(new THREE.Vector3(0, 0.5, 0)), '#ff6b7a', 11, 0.45);
         if (shifted && !group.some((e) => e.t === 'healed' || e.t === 'tempHp')) await api.wait(sp(200, actId));
@@ -1450,7 +1448,7 @@ function createRun(
           } else if (dtype === 'fire') {
             if (decl.action === 'fireball') {
               const flyTo = at.clone().add(new THREE.Vector3(0, 0.35, 0));
-              if (await fire('fireBolt', hand, flyTo, { speed: 18 * aiK })) settle = api.wait(sp(320, actId));
+              if (await fire('fireBolt', hand, flyTo, { speed: 20 * aiK })) settle = api.wait(sp(320, actId));
               api.shake(0.52);
             }
             fireball(api.particles, at, len / 4, decl.action === 'fireball' ? len : undefined);

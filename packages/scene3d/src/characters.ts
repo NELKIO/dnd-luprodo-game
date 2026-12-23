@@ -767,7 +767,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         const c = state.entities[id];
         if (c) syncWildShape(entry, c, state);
         const v = entry.view;
-        const aiMult = c?.controller === 'ai' ? npcSpeed : 1;
+        const aiMult = npcSpeed;
         const jm = activeJumps.get(id);
         if (jm) {
           jm.elapsed += dt;
