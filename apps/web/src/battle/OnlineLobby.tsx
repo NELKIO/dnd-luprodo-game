@@ -1,7 +1,7 @@
 import type { RoomLobbyState } from '@luprodo/game';
 import { Glyph, type Translate } from '@luprodo/ui';
 import { formatCode } from 'hostless';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { inviteUrl, type Lang, parseInvite, type RoomInvite } from '../url';
 import { canStart, type OnlineRoom } from './onlineRoom';
 
@@ -75,6 +75,10 @@ export function RoomBrowser({ room, t }: RoomProps) {
               aria-label={t('ui.online.code')}
               value={code}
               autoComplete="off"
+              autoCapitalize="off"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
               placeholder={t('ui.online.paste')}
               onChange={(e) => setCode(e.target.value)}
             />
@@ -90,12 +94,32 @@ export function RoomBrowser({ room, t }: RoomProps) {
 
 export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLobbyState; lang?: Lang }) {
   const [copy, setCopy] = useState('copy');
+  const manualLink = useRef<HTMLInputElement>(null);
   const { connection, error, route, offline } = room.get();
   const slots = [...lobby.config.alpha, ...lobby.config.beta];
   const me = lobby.members.find((m) => m.playerId === room.playerId);
   const invite = room.invite;
   const url = invite && inviteUrl(invite, window.location, lang);
+  async function copyInvite() {
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopy('copied');
+    } catch {
+      setCopy('copyManual');
+    }
+  }
+  async function shareInvite() {
+    if (!url) return;
+    try {
+      await navigator.share({ title: t('ui.hub.title'), url });
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      await copyInvite();
+    }
+  }
   useEffect(() => {
+    if (copy === 'copyManual') manualLink.current?.select();
     if (copy !== 'copied') return;
     const timer = setTimeout(() => setCopy('copy'), 2500);
     return () => clearTimeout(timer);
@@ -111,29 +135,28 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
             {t('ui.online.code')}{' '}
             <strong className="bl-code">{formatCode(lobby.roomId, lobby.roomId.length / 2)}</strong>
           </span>
-          <button
-            type="button"
-            className="bl-invite"
-            disabled={!url}
-            onClick={async () => {
-              if (!url) return;
-              try {
-                await navigator.clipboard.writeText(url);
-                setCopy('copied');
-              } catch {
-                setCopy('copyManual');
-              }
-            }}
-          >
+          <button type="button" className="bl-invite" disabled={!url} onClick={copyInvite} aria-live="polite">
             {t(`ui.online.${copy}`)}
           </button>
+          {typeof navigator.share === 'function' && (
+            <button type="button" className="bl-share" disabled={!url} onClick={shareInvite}>
+              {lang === 'en' ? 'Share' : 'Поделиться'}
+            </button>
+          )}
         </div>
         <button type="button" className="bl-btn--ghost" onClick={() => void room.leave(true)}>
           {t('ui.online.leave')}
         </button>
       </div>
       {copy === 'copyManual' && (
-        <input readOnly aria-label={t('ui.online.copy')} value={url} onFocus={(e) => e.target.select()} />
+        <input
+          ref={manualLink}
+          readOnly
+          aria-label={t('ui.online.copy')}
+          value={url}
+          onFocus={(e) => e.target.select()}
+          onClick={(e) => e.currentTarget.select()}
+        />
       )}
       <div className="bl-members" aria-live="polite">
         {lobby.members.map((m) => (

@@ -72,6 +72,8 @@ import './theme/layouts/webtoon.css';
 import './theme/layouts/pixel.css';
 import './theme/layouts/tabletop.css';
 import './theme/hotbar.css';
+import './theme/mobile.css';
+import './theme/mobileOverlays.css';
 
 export const DEFAULT_SLOTS: UiOverrides = {
   TopBar,
@@ -216,6 +218,7 @@ export function GameUI(props: GameUIProps) {
       ? { w: cfg.canvas.w, h: cfg.canvas.h }
       : { w: window.innerWidth, h: window.innerHeight },
   );
+  const mobile = view.w <= 1100 || (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches);
   const [store] = useState(() => {
     const settings = { ...DEFAULT_SETTINGS, ...props.settings };
     return new UiStore({
@@ -225,7 +228,7 @@ export function GameUI(props: GameUIProps) {
       pinnedHover: null,
       focusRoll: null,
       toasts: [],
-      scale: fitScale(view, cfg, settings.uiScale),
+      scale: mobile ? 1 : fitScale(view, cfg, settings.uiScale),
     });
   });
   const [cutInDirector] = useState(() => new CutInDirector());
@@ -266,7 +269,7 @@ export function GameUI(props: GameUIProps) {
     store.update((s) => (s.pinnedHover ? { ...s, pinnedHover: null } : s));
   }, [store, pinKey]);
 
-  const scale = fitScale(view, cfg, settings.uiScale);
+  const scale = mobile ? 1 : fitScale(view, cfg, settings.uiScale);
   useEffect(() => store.update((s) => (s.scale === scale ? s : { ...s, scale })), [store, scale]);
 
   const t = useMemo(
@@ -328,6 +331,7 @@ export function GameUI(props: GameUIProps) {
   const effectiveCycleNpcSpeed = props.onCycleNpcSpeed ?? props.hub?.onCycleNpcSpeed;
   const api = useMemo<UiApi>(
     () => ({
+      mobile,
       session,
       layout,
       worldToScreen: props.worldToScreen,
@@ -350,6 +354,7 @@ export function GameUI(props: GameUIProps) {
       send,
     }),
     [
+      mobile,
       session,
       layout,
       props.worldToScreen,
@@ -468,6 +473,7 @@ export function GameUI(props: GameUIProps) {
     };
     const isCameraDrag = (buttons: number, altKey: boolean) => (buttons & 6) !== 0 || ((buttons & 1) !== 0 && altKey);
     const onPointerMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') return;
       const portraitTarget =
         session.input.mode.kind === 'targeting' &&
         e.target instanceof Element &&
@@ -483,10 +489,15 @@ export function GameUI(props: GameUIProps) {
       store.update((s) => (s.hoverSuppressed ? { ...s, hoverSuppressed: false } : s));
     };
     const onPointerDown = (e: PointerEvent) => {
-      if (e.button === 1 || (e.button === 0 && e.altKey)) clearHover();
+      if (e.pointerType === 'touch') {
+        store.update((s) => (s.hoverSuppressed ? { ...s, hoverSuppressed: false } : s));
+      } else if (e.button === 1 || (e.button === 0 && e.altKey)) clearHover();
     };
     const onWheel = () => clearHover();
-    const onLeave = () => clearHover();
+    const onLeave = (e: Event) => {
+      if ('pointerType' in e && e.pointerType === 'touch') return;
+      clearHover();
+    };
     window.addEventListener('pointermove', onPointerMove, { passive: true, capture: true });
     window.addEventListener('pointerdown', onPointerDown, { passive: true, capture: true });
     window.addEventListener('wheel', onWheel, { passive: true, capture: true });
@@ -533,6 +544,8 @@ export function GameUI(props: GameUIProps) {
 
   const rootCls = [
     'lp-ui',
+    mobile ? 'lp-mobile' : '',
+    cinematic ? 'is-cinematic' : '',
     `lp-ui--${layout}`,
     `mode-${mode}`,
     targeting ? 'is-targeting' : '',
@@ -563,8 +576,8 @@ export function GameUI(props: GameUIProps) {
               >
                 <div className="lp-hud">
                   <div className="lp-area lp-area--top">{slot('TopBar')}</div>
-                  <div className="lp-area lp-area--party">{slot('PartyPanel')}</div>
-                  <div className="lp-area lp-area--init">{slot('InitiativeBar')}</div>
+                  {!mobile && <div className="lp-area lp-area--party">{slot('PartyPanel')}</div>}
+                  {!mobile && <div className="lp-area lp-area--init">{slot('InitiativeBar')}</div>}
                   {!cinematic && <div className="lp-area lp-area--log">{slot('CombatLog')}</div>}
                   <div ref={dockRef} className="lp-area lp-area--dock">
                     {slot('ResourceBar')}

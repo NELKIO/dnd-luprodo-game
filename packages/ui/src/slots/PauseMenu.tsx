@@ -64,7 +64,7 @@ function Slider(props: {
 
 /** Панель настроек; `rules` — правила текущей игры (в игре — только чтение) или черновик новой игры. */
 export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseRules) => void }) {
-  const { setSettings } = useUi();
+  const { setSettings, mobile } = useUi();
   const settings = useSettings();
   const t = useT();
   const vol = (k: keyof typeof settings.volume) => (v: number) =>
@@ -92,17 +92,19 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
           </Row>
         ))}
         <SectionTitle>{t('ui.settings.interface')}</SectionTitle>
-        <Row label={t('ui.settings.uiScale')}>
-          <Slider
-            value={settings.uiScale}
-            min={0.75}
-            max={1.5}
-            step={0.05}
-            label={t('ui.settings.uiScale')}
-            format={(v) => `${Math.round(v * 100)}%`}
-            onChange={(v) => setSettings((s) => ({ ...s, uiScale: v }))}
-          />
-        </Row>
+        {!mobile ? (
+          <Row label={t('ui.settings.uiScale')}>
+            <Slider
+              value={settings.uiScale}
+              min={0.75}
+              max={1.5}
+              step={0.05}
+              label={t('ui.settings.uiScale')}
+              format={(v) => `${Math.round(v * 100)}%`}
+              onChange={(v) => setSettings((s) => ({ ...s, uiScale: v }))}
+            />
+          </Row>
+        ) : null}
         <Row label={t('ui.settings.reducedMotion')}>
           <Toggle
             on={settings.reducedMotion}

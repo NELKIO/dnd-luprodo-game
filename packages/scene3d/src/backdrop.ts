@@ -243,9 +243,9 @@ function palace(set: SetPiece) {
 
 /** The road occupies actual strips in the rolling heightfield (no coplanar decal). */
 function valley({ stone: s, light: l, w, d, random }: SetPiece) {
-  // Сплошная тёмно-земляная подложка под ареной (верх на y = -0.17 — строго ниже низа всех плиток пола -0.15):
-  // исключает Z-fighting с плитками дороги/луга и полностью перекрывает просветы неба под картой и грядами.
-  s.box('#4e3f32', w / 2, -0.37, d / 2, w + 1.6, 0.4, d + 1.6);
+  // Сплошная тёмно-земляная подложка строго внутри границ арены (верх на y = -0.17 — ниже низа всех плиток пола -0.15):
+  // исключает Z-fighting с плитками дороги/луга и просветы неба под картой, но не выступает за периметр над terrain (-0.22).
+  s.box('#4e3f32', w / 2, -0.37, d / 2, w - 0.04, 0.4, d - 0.04);
   const outside = (x: number) => Math.max(0, -x, x - w);
   const line = (x: number) => d / 2 + Math.min(outside(x) * 0.22, 9) * Math.sin(outside(x) * 0.103);
   const half = (x: number) => Math.max(1.35, 4 - 0.052 * outside(x));

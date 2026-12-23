@@ -5,7 +5,7 @@
  * — клик по любому портрету в полосе (союзник ИЛИ враг) фокусирует камеру и подсвечивает существо на карте.
  */
 import type { InitiativeEntryVM } from '@luprodo/game';
-import { type CSSProperties, memo, useContext } from 'react';
+import { type CSSProperties, memo, useContext, useEffect, useRef } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
@@ -62,13 +62,20 @@ export function InitiativeBar(_: SlotProps) {
       targeting: s.input.mode.kind === 'targeting',
     };
   });
+  const list = useRef<HTMLOListElement>(null);
+  const { mobile } = useUi();
+  const current = data.init.entries[data.init.currentIndex]?.entityId;
+  useEffect(() => {
+    if (!mobile || !current) return;
+    list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+  }, [mobile, current]);
   if (!data.init.inCombat) return null;
   return (
     <div className="lp-initiative">
       <div className="lp-initiative__round">
         <span className="lp-initiative__roundlabel">{t('ui.hud.round', { n: data.init.round })}</span>
       </div>
-      <ol className="lp-initiative__list">
+      <ol ref={list} className="lp-initiative__list">
         {data.init.entries.map((e, i) => (
           <InitEntry
             key={e.entityId}
@@ -92,7 +99,7 @@ const InitEntry = memo(
     targeting: boolean;
     summon?: SummonMeta | undefined;
   }) {
-    const { session, setWindows } = useUi();
+    const { session, setWindows, mobile } = useUi();
     const tips = useContext(TipStoreContext);
     const t = useT();
     const e = props.e;
@@ -148,18 +155,20 @@ const InitEntry = memo(
           {...tip}
           onPointerEnter={(ev) => {
             tip.onPointerEnter?.(ev);
-            if (props.targeting) session.input.pointerMove(pickOf());
+            if (props.targeting && !mobile) session.input.pointerMove(pickOf());
           }}
           onPointerLeave={() => {
             tip.onPointerLeave?.();
-            if (props.targeting) session.input.clearHover?.();
+            if (props.targeting && !mobile) session.input.clearHover?.();
           }}
           onClick={(ev) => {
             if (props.targeting) {
               ev.currentTarget.blur();
+              if (mobile && session.input.tap) return session.input.tap(pickOf());
               session.input.pointerDown(pickOf(), 'left');
               return;
             }
+            if (mobile && !party && props.inspected) return setWindows((w) => ({ ...w, sheet: e.entityId }));
             session.input.focus?.(e.entityId);
             if (party) {
               const selectEntity = (session.input as TurnGroupInput).selectEntity;

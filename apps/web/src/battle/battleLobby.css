@@ -605,43 +605,402 @@
   outline: 1px solid var(--gold);
   outline-offset: 2px;
 }
-@media (max-width: 1050px) {
-  .bl-arenas,
-  .bl-rules {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .bl-teams {
-    grid-template-columns: 1fr;
-    gap: 14px;
-  }
-  .bl-vs {
-    margin: auto;
-  }
+.bl-page {
+  display: contents;
 }
-@media (max-width: 560px) {
-  .bl-arenas,
-  .bl-rules {
-    grid-template-columns: 1fr;
+.bl-jumps,
+.bl-mobile-hint,
+.bl .bl-share {
+  display: none;
+}
+
+/* The action bar occupies its own row, never covering the last recruit or picker. */
+@media (max-width: 1279px) {
+  .bl {
+    --edge: clamp(12px, 2vw, 22px);
+    box-sizing: border-box;
+    min-height: 0;
+    height: 100dvh;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background-attachment: scroll;
   }
-  .bl-slot {
-    flex-wrap: wrap;
+  .bl-page {
+    display: block;
+    flex: auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-padding-block: 12px;
+  }
+  .bl fieldset,
+  .bl button,
+  .bl select,
+  .bl input {
+    min-width: 0;
+  }
+  .bl button,
+  .bl select,
+  .bl input:where(:not([type="checkbox"])),
+  .bl-rule {
+    min-height: 44px;
+  }
+  .bl select,
+  .bl input {
+    font-size: 16px;
+  }
+  .bl button {
+    gap: 6px;
+    padding-inline: 8px;
+    touch-action: manipulation;
+  }
+  .bl-head,
+  .bl-launch {
+    padding: 8px var(--edge);
     gap: 6px;
   }
-  .bl-slot__info {
-    min-width: 115px;
+  .bl-head {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
   }
-  .bl button.bl-start {
-    width: 100%;
+  .bl-head__nav,
+  .bl-head__controls {
+    display: contents;
   }
-  .bl .bl-room-actions {
-    flex-wrap: wrap;
-    width: 100%;
+  .bl-head__title {
+    grid-area: 1 / 2;
   }
-  .bl .bl-room-actions > button.bl-start {
-    width: auto;
-    flex: 1 1 auto;
+  .bl-eyebrow {
+    display: none;
+  }
+  .bl-head [data-lobby-back] {
+    grid-area: 1 / 1;
+  }
+  .bl-head__controls .bl-seg--mini {
+    grid-area: 1 / 3;
+  }
+  .bl-head__nav .bl-seg {
+    grid-column: 1 / -1;
+  }
+  .bl-head__controls .bl-seg:not(.bl-seg--mini) {
+    grid-column: 1 / -1;
   }
   .bl .bl-seg button {
     padding: 6px;
+    font-size: 13px;
+    min-width: 44px;
+    flex: auto;
+  }
+  .bl-scroll,
+  .bl-directory {
+    width: calc(100% - 2 * var(--edge));
+  }
+  .bl-directory {
+    max-width: 480px;
+    margin-block: clamp(0px, 10dvh - 45px, 80px);
+    gap: 12px;
+  }
+  .bl-directory .bl-panel {
+    padding: 16px;
+  }
+  .bl-mobile-hint {
+    display: block;
+    text-align: center;
+    margin: 0 0 12px;
+    color: var(--dim);
+    font-size: 13px;
+  }
+  .bl-top__head,
+  .bl-top__tools,
+  .bl-editor-inline {
+    gap: 8px;
+  }
+  .bl-seed input {
+    width: 140px;
+    padding-inline: 8px;
+  }
+  .bl button.bl-icon-btn,
+  .bl button.bl-slot__del {
+    width: 44px;
+    flex-shrink: 0;
+  }
+  .bl-arenas {
+    gap: 8px;
+  }
+  .bl button.bl-arena {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    padding-bottom: 8px;
+    gap: 4px;
+  }
+  .bl-art {
+    height: clamp(42px, 6vw, 68px);
+  }
+  .bl-arena__name {
+    font-size: 19px;
+    line-height: 1.05;
+    text-wrap: balance;
+  }
+  .bl-arena__top,
+  .bl-arena__meta {
+    padding-inline: 8px;
+    gap: 3px 6px;
+  }
+  .bl-arena__meta {
+    margin-top: auto;
+  }
+  .bl-top > .bl-editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .bl-rules {
+    order: -1;
+    margin-top: 0;
+    padding: 10px;
+    gap: 6px 12px;
+    grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  }
+  .bl-rule input {
+    margin: 0;
+    width: 20px;
+    height: 20px;
+    flex: none;
+  }
+  .bl-teams {
+    gap: 18px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin: 18px 0 8px;
+  }
+  .bl-vs {
+    display: none;
+  }
+  .bl-team__head {
+    flex-wrap: wrap;
+    gap: 6px 10px;
+  }
+  .bl-team__head-actions,
+  .bl-picker__tabs,
+  .bl-slot {
+    gap: 6px;
+  }
+  .bl-team__head-actions {
+    flex: 1 1 auto;
+  }
+  .bl-team__head-actions button:first-child {
+    flex: auto;
+  }
+  .bl-slot__info,
+  .bl-pick__text,
+  .bl-member__name {
+    overflow-wrap: anywhere;
+  }
+  .bl-slot__info strong {
+    font-size: 18px;
+    line-height: 1.1;
+  }
+  .bl-slot__ctrl {
+    max-width: 32%;
+    padding-inline: 4px;
+  }
+  .bl .bl-picker__tabs button {
+    padding: 6px 4px;
+    font-size: 13px;
+  }
+  .bl-picker__tabs + div > .bl-picker__tabs {
+    margin-top: 8px;
+  }
+  .bl-room {
+    gap: 10px;
+  }
+  .bl-room .bl-top__tools {
+    flex: auto;
+  }
+  .bl .bl-share {
+    display: flex;
+  }
+  .bl-room .bl-invite {
+    flex: auto;
+  }
+  .bl-member {
+    min-width: 0;
+    gap: 6px;
+    padding: 6px 8px;
+  }
+  .bl-member__name {
+    white-space: normal;
+  }
+  .bl-launch {
+    position: static;
+    flex: none;
+    max-height: 45dvh;
+    overflow-y: auto;
+    background: #100b08;
+  }
+  .bl-launch__vs,
+  .bl-launch__meta,
+  .bl-launch__summary:where(:not(:has(.bl-launch__errors))) {
+    display: none;
+  }
+  .bl-launch__summary {
+    flex-basis: 100%;
+    order: -1;
+  }
+  .bl-launch__errors {
+    font-size: 13px;
+    overflow-wrap: anywhere;
+    gap: 2px;
+  }
+  .bl-jumps {
+    display: flex;
+    flex: 1 1 auto;
+    gap: 4px;
+  }
+  .bl .bl-jumps button {
+    flex: auto;
+    color: var(--dim);
+    font-size: 13px;
+    padding: 4px;
+  }
+  .bl-jumps b {
+    color: var(--gold);
+  }
+  .bl-jumps button:last-child b {
+    color: #ffaaa0;
+  }
+  .bl .bl-room-actions {
+    gap: 6px;
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+  .bl .bl-room-actions > button {
+    flex: 1 1 auto;
+    white-space: normal;
+  }
+  .bl button.bl-start,
+  .bl .bl-room-actions > button.bl-start {
+    min-width: 0;
+    padding: 6px 14px;
+    font-size: 20px;
+  }
+  .bl .bl-identity input {
+    font-size: 16px;
+  }
+  .bl button:enabled:active {
+    box-shadow: inset 0 0 16px #ecc57840;
+  }
+}
+@media (min-width: 700px) and (max-width: 1279px) {
+  .bl-head {
+    grid-template-columns: auto auto 1fr auto;
+  }
+  .bl-head__title {
+    grid-area: 1 / 3;
+  }
+  .bl-head__nav .bl-seg {
+    grid-area: 1 / 2;
+  }
+  .bl-head__controls .bl-seg--mini {
+    grid-area: 1 / 4;
+  }
+}
+@media (max-width: 940px) {
+  .bl-top .bl-top__tools,
+  .bl-editor-inline,
+  .bl-editor-inline .bl-seg,
+  .bl-seed,
+  .bl-seed input,
+  .bl [data-house-rules-toggle] {
+    flex: 1 1 auto;
+  }
+}
+@media (max-width: 719px) {
+  .bl-teams {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .bl-arenas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .bl-arena__top {
+    flex: 1;
+    flex-direction: column;
+  }
+  .bl-arena__name {
+    font-size: 17px;
+  }
+  .bl-arena .bl-badge,
+  .bl-arena__meta {
+    font-size: 11px;
+  }
+  .bl-room .bl-top__tools {
+    justify-content: space-between;
+  }
+  .bl-room .bl-top__head > button {
+    width: 100%;
+  }
+  .bl-members .bl-seg,
+  .bl-member {
+    width: 100%;
+  }
+  .bl-member__ready {
+    margin-left: auto;
+  }
+}
+@media (max-width: 559px) {
+  .bl h1 {
+    font-size: 22px;
+  }
+  .bl [data-lobby-back] {
+    padding-inline: 0;
+  }
+  .bl-top .bl-top__head {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .bl-top .bl-top__tools {
+    display: contents;
+  }
+  .bl-editor-inline {
+    grid-column: 1 / -1;
+  }
+  .bl [data-house-rules-toggle] {
+    grid-area: 1 / 2;
+    font-size: 13px;
+    padding: 6px;
+  }
+  .bl-room .bl-top__tools {
+    justify-content: center;
+  }
+  .bl-room .bl-invite {
+    flex-basis: 50%;
+  }
+  .bl .bl-room-actions,
+  .bl-jumps,
+  .bl-launch > .bl-start {
+    width: 100%;
+  }
+  .bl .bl-jumps button {
+    font-size: 12px;
+    gap: 4px;
+  }
+}
+@media (max-height: 540px) and (max-width: 1279px) {
+  .bl-launch,
+  .bl-head {
+    padding-block: 5px;
+  }
+  .bl-directory {
+    padding-block: 10px;
+  }
+  .bl-directory > h2 {
+    display: none;
+  }
+  .bl .bl-identity {
+    gap: 8px;
+    padding: 10px;
+  }
+  .bl-join {
+    padding-top: 8px;
   }
 }

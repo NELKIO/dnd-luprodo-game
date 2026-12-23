@@ -13,6 +13,7 @@ import {
 import { type Command, type CommandResult, type GameState, sharedTurnGroup } from '@luprodo/rules';
 import {
   createHostAuthority,
+  DEFAULT_NOSTR_RELAYS,
   type HostAuthority,
   type Hosted,
   HostlessError,
@@ -29,6 +30,8 @@ import { activeOwner, type OnlineRoomAction, type OnlineRoomDoc, playerFor, room
 export { assignControllers, canStart } from './hostlessEngine';
 
 const APP = { id: 'luprodo-dnd', protocol: 1 };
+// Drop relays verified dead (HTTP 503 on every attempt) so clients don't spam failed sockets.
+const NOSTR_RELAYS = DEFAULT_NOSTR_RELAYS.filter((url) => !url.includes('relay.mleku.dev'));
 type Authority = Hosted<HostAuthority<OnlineRoomDoc, OnlineRoomAction>>;
 type Network = Pick<SessionOptions, 'clock' | 'paths' | 'storage' | 'locks' | 'leaveOnPageHide' | 'kdfIterations'>;
 export interface OnlineMatch {
@@ -137,6 +140,7 @@ export class OnlineRoom {
       const open = (role: 'host' | 'guest') =>
         createHostAuthority({
           ...this.network,
+          ...(this.network.paths ? {} : { nostr: { relays: NOSTR_RELAYS } }),
           app: APP,
           code,
           role,
@@ -262,7 +266,7 @@ export class OnlineRoom {
       if (snapshot) {
         this.pending = [];
         // GameSession appends to its history array; never give it the journal's array.
-        this.commit?.([...match.lastBatch], match.state, true);
+        this.commit?.([...(match.history ?? match.lastBatch)], match.state, true);
         resets++;
       }
     }

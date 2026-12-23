@@ -11,6 +11,7 @@ import { useActor, useSessionValue, useUi, useWindows } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
+import { MobileBar } from './MobileBar';
 
 function TopBtn(props: { glyph: GlyphName; label: string; hotkey?: string; onClick(): void; active?: boolean }) {
   return (
@@ -101,7 +102,12 @@ function InspectedTargetCard(props: { p: PortraitVM }) {
   );
 }
 
-export function TopBar(_: SlotProps) {
+export function TopBar(props: SlotProps) {
+  const { mobile } = useUi();
+  return mobile ? <MobileBar {...props} /> : <DesktopBar />;
+}
+
+function DesktopBar() {
   const { setWindows } = useUi();
   const windows = useWindows();
   const t = useT();

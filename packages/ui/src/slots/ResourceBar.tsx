@@ -8,7 +8,7 @@ import type { CostVM, ResourcePoolVM, ResourcesVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
 import { ArtIcon } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, usePreview, useSessionValue, useUiState } from '../context';
+import { useActor, usePreview, useSessionValue, useUi, useUiState } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { useTip } from '../tooltip/useTip';
@@ -336,14 +336,34 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
   );
 }
 
+function MobileHealth({ actor }: { actor: string }) {
+  const { session } = useUi();
+  const t = useT();
+  const p = useSessionValue((vm) => vm.portrait(actor));
+  if (!p) return null;
+  return (
+    <button
+      type="button"
+      className="lp-hand-health"
+      aria-label={t('ui.hud.focusTarget', { who: p.name })}
+      onClick={() => session.input.focus?.(actor)}
+    >
+      <Glyph name="heart" />
+      {p.hp.shown}/{p.hp.max}
+      {p.hp.temp > 0 && <small>+{p.hp.temp}</small>}
+    </button>
+  );
+}
+
 export function ResourceBar(props: SlotProps) {
+  const { mobile } = useUi();
   const actor = useActor();
   const costs = usePlannedCosts(actor);
   const r = useSessionValue((vm) => (actor ? vm.resources(actor) : null));
   if (!actor || !r) return null;
   const cfg = LAYOUTS[props.layout];
   const hasStrip = r.spellSlots.length > 0 || r.pools.length > 0;
-  if (cfg.tacticalOrb) {
+  if (cfg.tacticalOrb && !mobile) {
     return (
       <div
         className={`lp-resources lp-resources--dock ${r.inCombat ? 'is-combat' : 'is-idle'} ${r.isTurn ? 'is-turn' : ''}`}
@@ -367,6 +387,7 @@ export function ResourceBar(props: SlotProps) {
   }
   return (
     <div className={`lp-resources ${r.inCombat ? 'is-combat' : 'is-idle'} ${r.isTurn ? 'is-turn' : ''}`}>
+      {mobile && <MobileHealth actor={actor} />}
       <Economy r={r} costs={costs} />
       <SpellSlots r={r} costs={costs} />
       {r.pools.length > 0 ? (

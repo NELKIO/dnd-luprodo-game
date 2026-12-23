@@ -4,6 +4,19 @@
   "ui.common.none": "—",
   "ui.common.ofMax": "{current}/{max}",
   "ui.common.meters": "{m} m",
+  "ui.touch.vision": "Enemy vision",
+  "ui.touch.objects": "Objects",
+  "ui.touch.group": "Link party",
+  "ui.touch.center": "Center",
+  "ui.touch.stop": "Stop moving",
+  "ui.touch.move": "Move",
+  "ui.touch.pick": "Select",
+  "ui.touch.cancel": "Cancel",
+  "ui.touch.actions": "Actions",
+  "ui.touch.hint": "Hold an icon for details. Pinch or twist with two fingers to zoom or rotate.",
+  "ui.touch.edit": "Select an action, then a position",
+  "ui.touch.done": "Done",
+  "ui.touch.target": "Choose a target",
   "ui.hud.endTurn": "End Turn",
   "ui.hud.enemyTurn": "Enemy turn",
   "ui.hud.waitTurn": "Waiting",
@@ -420,5 +433,6 @@
   "ui.sheet.examineTarget": "Examine: {who}",
   "rules.reason.desync": "Out of sync with server",
   "rules.reason.disconnected": "Disconnected from server",
-  "rules.reason.invalidCommand": "Invalid command"
+  "rules.reason.invalidCommand": "Invalid command",
+  "ui.inv.tapHint": "Tap an item for actions. Hold for details."
 }

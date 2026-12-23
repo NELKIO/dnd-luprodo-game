@@ -18,11 +18,13 @@ import type { AuthorityEngine } from 'hostless';
 import { appContent } from '../content';
 import { applyBattleMode, arenaCaps, createInitialBattleConfig, resolveArenas } from './lobbyModel';
 
+const MAX_MATCH_HISTORY = 240;
+
 export interface OnlineRoomDoc {
   lobby: RoomLobbyState;
   offline: string[];
   matchId: number;
-  match?: { state: GameState; step: number; lastBatch: GameEvent[] };
+  match?: { state: GameState; step: number; lastBatch: GameEvent[]; history?: GameEvent[] };
 }
 
 export type OnlineRoomAction =
@@ -195,11 +197,17 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
           return null;
         const next = action.t === 'rematch' ? { ...config, seed: action.seed } : config;
         const { state, events } = scenarioFor(next);
+        const initialEvents = structuredClone(events);
         return {
           ...doc,
           lobby: { ...lobby, config: next, status: 'playing' },
           matchId: doc.matchId + 1,
-          match: { state: structuredClone(state), step: 0, lastBatch: structuredClone(events) },
+          match: {
+            state: structuredClone(state),
+            step: 0,
+            lastBatch: initialEvents,
+            history: initialEvents.slice(-MAX_MATCH_HISTORY),
+          },
         };
       }
       if (action.t === 'command' || action.t === 'aiStep' || action.t === 'skip') {
@@ -224,10 +232,16 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
           return null;
         const result = applySessionCommand(state, cmd, content, map);
         if (!result.ok) return null;
+        const prevHistory = match.history ?? match.lastBatch;
         return {
           ...doc,
           lobby: { ...lobby, status: result.state.mode === 'combat' ? 'playing' : 'ended' },
-          match: { state: result.state, step: match.step + 1, lastBatch: result.events },
+          match: {
+            state: result.state,
+            step: match.step + 1,
+            lastBatch: result.events,
+            history: [...prevHistory, ...result.events].slice(-MAX_MATCH_HISTORY),
+          },
         };
       }
       if (lobby.status !== 'lobby') return null;

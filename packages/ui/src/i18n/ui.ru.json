@@ -4,6 +4,19 @@
   "ui.common.none": "—",
   "ui.common.ofMax": "{current}/{max}",
   "ui.common.meters": "{m} м",
+  "ui.touch.vision": "Обзор врагов",
+  "ui.touch.objects": "Объекты",
+  "ui.touch.group": "Сцепка",
+  "ui.touch.center": "К герою",
+  "ui.touch.stop": "Остановиться",
+  "ui.touch.move": "Идти",
+  "ui.touch.pick": "Выбрать",
+  "ui.touch.cancel": "Отмена",
+  "ui.touch.actions": "Действия",
+  "ui.touch.hint": "Удерживайте значок для описания. Двумя пальцами — зум и поворот.",
+  "ui.touch.edit": "Выберите действие, затем место",
+  "ui.touch.done": "Готово",
+  "ui.touch.target": "Выберите цель",
   "ui.hud.endTurn": "Конец хода",
   "ui.hud.enemyTurn": "Ход противника",
   "ui.hud.waitTurn": "Ждём хода",
@@ -420,5 +433,6 @@
   "ui.sheet.examineTarget": "Открыть профиль: {who}",
   "rules.reason.desync": "Рассинхронизация с сервером",
   "rules.reason.disconnected": "Нет связи с сервером",
-  "rules.reason.invalidCommand": "Недопустимая команда"
+  "rules.reason.invalidCommand": "Недопустимая команда",
+  "ui.inv.tapHint": "Коснитесь предмета для действий, удерживайте для описания."
 }

@@ -61,6 +61,7 @@ export function createInputController(deps: InputDeps): InputImpl {
   let selection: EntityId[] = [];
   let hover: PickResult | undefined;
   let inspected: EntityId | undefined;
+  let touch: { pick: PickResult; mode: InputMode; actor?: EntityId; scene: GameState['mode'] } | undefined;
   let showInteractables = false;
   let visionOverlay = false;
   let analysis: Analysis = { hover: null, cursor: 'default', highlights: [], markers: [], rangeRings: [], click: [] };
@@ -166,11 +167,25 @@ export function createInputController(deps: InputDeps): InputImpl {
       ...(hover ? { hover: { ...hover } } : {}),
       ...(inspected ? { inspected } : {}),
       showInteractables,
+      ...(visionOverlay ? { visionOverlay } : {}),
+      ...(touch ? { touchPreview: true } : {}),
     };
   };
 
   const recompute = () => {
     const s = S();
+    // A held tap belongs to one choice and one actor, never the next spell or turn.
+    if (
+      touch &&
+      (hover !== touch.pick ||
+        mode !== touch.mode ||
+        currentActor() !== touch.actor ||
+        s.mode !== touch.scene ||
+        s.pendingReaction)
+    ) {
+      if (hover === touch.pick) hover = undefined;
+      touch = undefined;
+    }
     if (inspected && !s.entities[inspected]) inspected = undefined;
     analysis = analyze({
       s,
@@ -288,6 +303,30 @@ export function createInputController(deps: InputDeps): InputImpl {
     hoverInfo: () => analysis.hover,
     emit,
 
+    tap(pick) {
+      if (mode.kind === 'dialogue' || S().pendingReaction) return;
+      if (!pick.point && !pick.entity && !pick.prop) return ctl.clearHover?.();
+      const prev = touch?.pick;
+      const same = pick.entity
+        ? prev?.entity === pick.entity
+        : pick.prop
+          ? prev?.prop === pick.prop
+          : !prev?.entity &&
+            !prev?.prop &&
+            pick.point &&
+            prev?.point &&
+            Math.hypot(pick.point.x - prev.point.x, pick.point.y - prev.point.y, pick.point.z - prev.point.z) < 0.4;
+      if (same) return ctl.confirmTap?.();
+      hover = { ...pick };
+      touch = { pick: hover, actor: currentActor(), mode, scene: S().mode };
+      recompute();
+    },
+    confirmTap() {
+      if (!touch || !analysis.hover?.valid) return;
+      // Execute the reviewed point, not the slightly different second fingertip position.
+      ctl.pointerDown(touch.pick, 'left');
+      ctl.clearHover?.();
+    },
     pointerMove(pick) {
       const next = pick.entity || pick.prop || pick.point ? { ...pick } : undefined;
       if (!next && !hover) return;
@@ -462,6 +501,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     },
 
     beginAction(request, actorId) {
+      if (touch) ctl.clearHover?.();
       const s = S();
       const actor = actorId ?? currentActor();
       const def = deps.ctx.content.actions[request.action];
@@ -550,6 +590,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     },
 
     endTurn() {
+      if (touch) ctl.clearHover?.();
       const s = S();
       const actor = currentActor();
       if (!actor) return;

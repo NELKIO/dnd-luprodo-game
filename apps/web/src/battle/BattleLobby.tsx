@@ -176,8 +176,14 @@ export function BattleLobby(props: BattleLobbyProps) {
   const [alphaTab, setAlphaTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaHeroTab, setBetaHeroTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaTab, setBetaTab] = useState<BetaSourceTab>('encounters');
+  const pageRef = useRef<HTMLDivElement>(null);
   const [drawer, setDrawer] = useState<TeamSide | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
+  useEffect(() => {
+    const page = pageRef.current;
+    if (!drawer || !page?.clientHeight) return;
+    page.querySelector('.bl-recruit[aria-expanded="true"]')?.scrollIntoView();
+  }, [drawer]);
   const autoMatchCycle = useRef(initialConfig ? 0 : 1);
   const betaManualRef = useRef(Boolean(initialConfig));
 
@@ -254,73 +260,76 @@ export function BattleLobby(props: BattleLobbyProps) {
 
   const activeHouseRulesCount = HOUSE_RULE_KEYS.filter((k) => houseRules[k]).length;
 
+  const modeHint = t(
+    online ? (guest ? 'ui.online.guestHint' : 'ui.online.hostHint') : `ui.lobby.modeHint.${config.mode}`,
+  );
   return (
     <div className={`bl bl--${config.preset}`} data-battle-lobby>
-      <header className="bl-head">
-        <div className="bl-head__nav">
-          <fieldset className="bl-seg bl-seg--mini" aria-label={t('ui.online.play')}>
-            {[false, true].map((value) => (
-              <button
-                key={String(value)}
-                type="button"
-                aria-pressed={online === value}
-                onClick={() => {
-                  if (value === online) return;
-                  void room.leave(true);
-                  setDrawer(null);
-                  setOnline(value);
-                }}
-              >
-                {t(value ? 'ui.online.title' : 'ui.online.local')}
-              </button>
-            ))}
-          </fieldset>
-          <button type="button" className="bl-btn bl-btn--ghost" onClick={onBack} data-lobby-back>
-            <span aria-hidden>←</span> {t('ui.lobby.toMenu')}
-          </button>
-        </div>
-
-        <div className="bl-head__title">
-          <span className="bl-eyebrow">{t('ui.lobby.eyebrow')}</span>
-          <h1>{t('ui.lobby.title')}</h1>
-        </div>
-
-        <div className="bl-head__controls">
-          {(!online || lobby) && (
-            <fieldset className="bl-seg" aria-label={t('ui.lobby.mode')} disabled={guest || busy}>
-              {BATTLE_MODES.filter((m) => !online || m === 'pvp' || m === 'coop').map((m) => (
+      <div className="bl-page" ref={pageRef}>
+        <header className="bl-head">
+          <div className="bl-head__nav">
+            <fieldset className="bl-seg bl-seg--mini" aria-label={t('ui.online.play')}>
+              {[false, true].map((value) => (
                 <button
+                  key={String(value)}
                   type="button"
-                  key={m}
-                  aria-pressed={config.mode === m}
-                  onClick={() => setConfig((c) => applyBattleMode(c, m))}
-                  data-battle-mode={m}
+                  aria-pressed={online === value}
+                  onClick={() => {
+                    if (value === online) return;
+                    void room.leave(true);
+                    setDrawer(null);
+                    setOnline(value);
+                  }}
                 >
-                  {t(online ? `ui.online.${m}` : `ui.lobby.mode.${m}`)}
+                  {t(value ? 'ui.online.title' : 'ui.online.local')}
                 </button>
               ))}
             </fieldset>
-          )}
+            <button type="button" className="bl-btn bl-btn--ghost" onClick={onBack} data-lobby-back>
+              <span aria-hidden>←</span> {t('ui.lobby.toMenu')}
+            </button>
+          </div>
 
-          {onLang ? (
-            <fieldset className="bl-seg bl-seg--mini" aria-label={t('ui.hub.lang')}>
-              {(['ru', 'en'] as const).map((l) => (
-                <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
-                  {l.toUpperCase()}
-                </button>
-              ))}
-            </fieldset>
-          ) : null}
-        </div>
-      </header>
+          <div className="bl-head__title">
+            <span className="bl-eyebrow">{t('ui.lobby.eyebrow')}</span>
+            <h1>{t('ui.lobby.title')}</h1>
+          </div>
 
-      {online && !lobby ? (
-        <RoomBrowser room={room} t={t} />
-      ) : (
-        <>
+          <div className="bl-head__controls">
+            {(!online || lobby) && (
+              <fieldset className="bl-seg" aria-label={t('ui.lobby.mode')} disabled={guest || busy}>
+                {BATTLE_MODES.filter((m) => !online || m === 'pvp' || m === 'coop').map((m) => (
+                  <button
+                    type="button"
+                    key={m}
+                    aria-pressed={config.mode === m}
+                    onClick={() => setConfig((c) => applyBattleMode(c, m))}
+                    data-battle-mode={m}
+                  >
+                    {t(online ? `ui.online.${m}` : `ui.lobby.mode.${m}`)}
+                  </button>
+                ))}
+              </fieldset>
+            )}
+
+            {onLang ? (
+              <fieldset className="bl-seg bl-seg--mini" aria-label={t('ui.hub.lang')}>
+                {(['ru', 'en'] as const).map((l) => (
+                  <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
+                    {l.toUpperCase()}
+                  </button>
+                ))}
+              </fieldset>
+            ) : null}
+          </div>
+        </header>
+        {online && !lobby ? (
+          <RoomBrowser room={room} t={t} />
+        ) : (
           <div className={`bl-scroll${guest ? ' bl-review' : ''}`}>
+            <p className="bl-mobile-hint">{modeHint}</p>
             {lobby && <RoomBanner room={room} lobby={lobby} t={t} lang={lang} />}
-            {/* Верхняя полоса: 4 арены + атмосфера, сид и домашние правила (кнопка правил доступна и гостям) */}
+            {/* Арены, атмосфера, сид и домашние правила (кнопка правил доступна и гостям) */}
             <section className="bl-top" aria-label={t('ui.lobby.arenaSection')}>
               <div className="bl-top__head">
                 <h2>
@@ -724,84 +733,95 @@ export function BattleLobby(props: BattleLobbyProps) {
               </div>
             </fieldset>
           </div>
-
-          {/* Нижняя панель запуска */}
-          <footer className="bl-launch">
-            <div className="bl-launch__summary">
-              <div className="bl-launch__vs">
-                <span className="bl-launch__side bl-launch__side--alpha">
-                  {t('ui.lobby.teamAlpha')}: <b>{alphaSummary.count}</b> ({alphaSummary.totalHp}
-                  {'\u00A0'}
-                  {t('ui.lobby.hp')})
-                </span>
-                <span className="bl-launch__sep" aria-hidden>
-                  VS
-                </span>
-                <span className="bl-launch__side bl-launch__side--beta">
-                  {t('ui.lobby.teamBeta')}: <b>{betaSummary.count}</b> ({betaSummary.totalHp}
-                  {'\u00A0'}
-                  {t('ui.lobby.hp')})
-                </span>
-              </div>
-              <div className="bl-launch__meta">
-                <span>{activeArena ? t(activeArena.nameKey) : config.arenaId}</span>
-                <span>·</span>
-                <span>{t(online ? `ui.online.${config.mode}` : `ui.lobby.mode.${config.mode}`)}</span>
-                <span>·</span>
-                <span>
-                  {t(
-                    online
-                      ? guest
-                        ? 'ui.online.guestHint'
-                        : 'ui.online.hostHint'
-                      : `ui.lobby.modeHint.${config.mode}`,
-                  )}
-                </span>
-              </div>
-              {!validation.ok ? (
-                <div className="bl-launch__errors" role="alert" data-lobby-errors>
-                  {validation.errors.slice(0, 3).map((e) => (
-                    <span key={`${e.field}:${e.code}`}>
-                      <Glyph name="warning" /> {lobbyErrorText(t, e)}
-                    </span>
-                  ))}
-                </div>
-              ) : null}
-            </div>
-
-            {lobby ? (
-              <div className="bl-top__tools bl-room-actions">
-                {hasUnsyncedDraft ? (
-                  <button
-                    type="button"
-                    className="bl-btn bl-btn--ghost"
-                    onClick={() => {
-                      setDraft(undefined);
-                      setSeedInput(lobby.config.seed);
-                      lastConfigSeed.current = lobby.config.seed;
-                    }}
-                    data-discard-draft
-                  >
-                    {t('ui.online.discardDraft')}
-                  </button>
-                ) : null}
-                <RoomActions room={room} lobby={lobby} t={t} disabled={busy || hasUnsyncedDraft} />
-              </div>
-            ) : (
-              <button
-                type="button"
-                className="bl-start"
-                disabled={!validation.ok}
-                onClick={() => {
-                  if (validation.ok) onStart(config);
-                }}
-                data-battle-start
-              >
-                <Glyph name="sword" /> {t('ui.lobby.startBattle')}
+        )}
+      </div>
+      {(!online || lobby) && (
+        <footer className="bl-launch">
+          <nav className="bl-jumps" aria-label={t('ui.lobby.title')}>
+            {lobby && (
+              <button type="button" onClick={() => pageRef.current?.scrollTo(0, 0)} aria-label={t('ui.online.title')}>
+                <Glyph name="crown" /> {lobby.members.filter((member) => member.ready).length}/{lobby.members.length}
               </button>
             )}
-          </footer>
-        </>
+            <button type="button" onClick={() => pageRef.current?.querySelector('.bl-top')?.scrollIntoView()}>
+              <Glyph name="target" /> {t('ui.lobby.arenas')}
+            </button>
+            {(['alpha', 'beta'] as const).map((side) => (
+              <button
+                key={side}
+                type="button"
+                onClick={() => pageRef.current?.querySelector(`[data-team="${side}"]`)?.scrollIntoView()}
+              >
+                {t(`ui.online.${side}`)} <b>{config[side].length}</b>
+              </button>
+            ))}
+          </nav>
+          <div className="bl-launch__summary">
+            <div className="bl-launch__vs">
+              <span className="bl-launch__side bl-launch__side--alpha">
+                {t('ui.lobby.teamAlpha')}: <b>{alphaSummary.count}</b> ({alphaSummary.totalHp}
+                {'\u00A0'}
+                {t('ui.lobby.hp')})
+              </span>
+              <span className="bl-launch__sep" aria-hidden>
+                VS
+              </span>
+              <span className="bl-launch__side bl-launch__side--beta">
+                {t('ui.lobby.teamBeta')}: <b>{betaSummary.count}</b> ({betaSummary.totalHp}
+                {'\u00A0'}
+                {t('ui.lobby.hp')})
+              </span>
+            </div>
+            <div className="bl-launch__meta">
+              <span>{activeArena ? t(activeArena.nameKey) : config.arenaId}</span>
+              <span>·</span>
+              <span>{t(online ? `ui.online.${config.mode}` : `ui.lobby.mode.${config.mode}`)}</span>
+              <span>·</span>
+              <span>{modeHint}</span>
+            </div>
+            {!validation.ok ? (
+              <div className="bl-launch__errors" role="alert" data-lobby-errors>
+                {validation.errors.slice(0, 3).map((e) => (
+                  <span key={`${e.field}:${e.code}`}>
+                    <Glyph name="warning" /> {lobbyErrorText(t, e)}
+                  </span>
+                ))}
+              </div>
+            ) : null}
+          </div>
+
+          {lobby ? (
+            <div className="bl-top__tools bl-room-actions">
+              {hasUnsyncedDraft ? (
+                <button
+                  type="button"
+                  className="bl-btn bl-btn--ghost"
+                  onClick={() => {
+                    setDraft(undefined);
+                    setSeedInput(lobby.config.seed);
+                    lastConfigSeed.current = lobby.config.seed;
+                  }}
+                  data-discard-draft
+                >
+                  {t('ui.online.discardDraft')}
+                </button>
+              ) : null}
+              <RoomActions room={room} lobby={lobby} t={t} disabled={busy || hasUnsyncedDraft} />
+            </div>
+          ) : (
+            <button
+              type="button"
+              className="bl-start"
+              disabled={!validation.ok}
+              onClick={() => {
+                if (validation.ok) onStart(config);
+              }}
+              data-battle-start
+            >
+              <Glyph name="sword" /> {t('ui.lobby.startBattle')}
+            </button>
+          )}
+        </footer>
       )}
     </div>
   );

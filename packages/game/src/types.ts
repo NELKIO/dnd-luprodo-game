@@ -272,6 +272,9 @@ export interface InputSnapshot {
   inspected?: EntityId;
   /** Tab: подсветка интерактива включена. */
   showInteractables: boolean;
+  visionOverlay?: boolean;
+  /** Held world/portrait preview. Never inferred from a mouse hover. */
+  touchPreview?: boolean;
 }
 
 /** Намерения для UI и хаба (окна, камера, тосты), которые контроллер не исполняет сам. */
@@ -294,6 +297,8 @@ export type UiIntent =
  */
 export interface InputController {
   pointerMove(pick: PickResult): void;
+  tap?(pick: PickResult): void;
+  confirmTap?(): void;
   /** Сбросить текущее наведение по миру (уход с холста, клик по портрету, зум/вращение камеры). */
   clearHover?(): void;
   pointerDown(pick: PickResult, button: PointerButton, mods?: KeyMods): void;

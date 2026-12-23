@@ -2,7 +2,8 @@
  * Общая основа камер: цель на земле + рыскание + зум (дистанция или полувысота орто-кадра) + полярный угол от
  * вертикали. Все переходы — экспоненциальное сглаживание `1 − e^(−k·dt)` (не зависит от частоты кадров).
  *
- * Ввод (`attach`), рассчитан и на мышь, и на тачпад MacBook (без средней кнопки):
+ * Ввод (`attach`):
+ * - один палец — сдвиг по земле после порога тапа, два — зум и вращение вокруг цели; тап обрабатывает хост;
  * - средняя кнопка — вращение (и наклон у стола), как раньше;
  * - правая кнопка — после сдвига на `DRAG_THRESHOLD_PX` вращение (X — рыскание, Y — лёгкий наклон в пределах
  *   полярных углов рига); с Shift — сдвиг по земле. Короткий правый клик не трогается (его обрабатывает хост);
@@ -42,6 +43,10 @@ export const BOOM_CLEARANCE = 0.3;
 const BOOM_DAMPING_RATIO = 0.5;
 /** Порог перетаскивания правой кнопкой, px: короче — клик (его обрабатывает хост). */
 export const DRAG_THRESHOLD_PX = 6;
+/** Радиус тапа в CSS-пикселях. Начиная с этого сдвига хост отменяет тап, риг двигает камеру. */
+export const TOUCH_PAN_THRESHOLD_PX = 9;
+/** Почти совпавшие пальцы не задают устойчивого угла и масштаба. */
+const MIN_PINCH_SPAN = 16;
 /** Вращение при перетаскивании, рад на пиксель; наклон правой кнопкой, рад на пиксель. */
 const ROTATE_PER_PX = 0.008;
 const PITCH_PER_PX = 0.004;
@@ -549,7 +554,65 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
           }
         }
       };
+      const touches = new Map<number, { x: number; y: number }>();
+      let panStart: { x: number; y: number } | null = null;
+      let twist = 0;
+      const resetGesture = () => {
+        twist = 0;
+        // При переходе с двух пальцев на один новый отсчёт — от оставшегося пальца.
+        const first = touches.values().next().value;
+        panStart = first && touches.size === 1 ? { ...first } : null;
+      };
+      const moveTouch = (e: PointerEvent) => {
+        const p = touches.get(e.pointerId);
+        if (!p) return;
+        const px = p.x;
+        const py = p.y;
+        p.x = e.clientX;
+        p.y = e.clientY;
+        if (touches.size === 1) {
+          const dx = p.x - (panStart?.x ?? px);
+          const dy = p.y - (panStart?.y ?? py);
+          if (panStart && Math.hypot(dx, dy) < TOUCH_PAN_THRESHOLD_PX) return;
+          panStart = null;
+          dragPan(dx, dy);
+          return;
+        }
+        if (touches.size !== 2) return;
+        for (const other of touches.values()) {
+          if (other === p) continue;
+          const ax = px - other.x;
+          const ay = py - other.y;
+          const bx = p.x - other.x;
+          const by = p.y - other.y;
+          const from = Math.hypot(ax, ay);
+          const to = Math.hypot(bx, by);
+          if (Math.min(from, to) < MIN_PINCH_SPAN) return;
+          if (from !== to) zoom = goalZoom = clamp((goalZoom * from) / to, cfg.zoom.min, cfg.zoom.max);
+          // Угол между векторами, без скачка при пересечении ±π.
+          const angle = Math.atan2(ax * by - ay * bx, ax * bx + ay * by);
+          if (cfg.rotateStepDeg === undefined) {
+            yaw += angle;
+            goalYaw += angle;
+          } else {
+            twist += angle;
+            const step = cfg.rotateStepDeg * DEG;
+            // С небольшим гистерезисом, чтобы дрожание у границы не переключало вид туда-обратно.
+            if (step > 0 && Math.abs(twist) >= step * 0.55) {
+              const delta = Math.round(twist / step) * step;
+              goalYaw += delta;
+              twist -= delta;
+            }
+          }
+        }
+      };
       const onDown = (e: PointerEvent) => {
+        if (e.pointerType === 'touch') {
+          touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+          resetGesture();
+          capture(e.pointerId);
+          return;
+        }
         if (e.button === 1) {
           e.preventDefault();
           begin(e, 'middle', true);
@@ -566,6 +629,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         }
       };
       const onMove = (e: PointerEvent) => {
+        if (e.pointerType === 'touch') return moveTouch(e);
         if (e.pointerId !== dragId) return;
         if (!dragLive) {
           if (Math.hypot(e.clientX - startX, e.clientY - startY) < DRAG_THRESHOLD_PX) return;
@@ -586,13 +650,17 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         else if (cfg.freePolar) goalFreePolar = clamp(goalFreePolar - dy * 0.005, cfg.freePolar.min, cfg.freePolar.max);
       };
       const onUp = (e: PointerEvent) => {
+        if (touches.delete(e.pointerId)) {
+          resetGesture();
+          return; // Браузер снимает захват после pointerup/pointercancel.
+        }
         if (e.pointerId !== dragId) return;
         endDrag();
         if (dom.hasPointerCapture?.(e.pointerId)) dom.releasePointerCapture(e.pointerId);
       };
       const onMenu = (e: Event) => {
         // macOS шлёт contextmenu при нажатии, Windows — после отпускания: гасим в обоих случаях.
-        if (rightHeld || blockMenu) e.preventDefault();
+        if (rightHeld || blockMenu || touches.size || (e as PointerEvent).pointerType === 'touch') e.preventDefault();
         if (!rightHeld) blockMenu = false;
       };
       const onWheel = (e: WheelEvent) => {
@@ -637,6 +705,10 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         panR = 0;
         panF = 0;
         endDrag();
+        for (const id of touches.keys()) {
+          if (dom.hasPointerCapture?.(id)) dom.releasePointerCapture(id);
+        }
+        touches.clear();
         blockMenu = false;
       };
       const win = dom.ownerDocument?.defaultView;
@@ -644,6 +716,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       dom.addEventListener('pointermove', onMove);
       dom.addEventListener('pointerup', onUp);
       dom.addEventListener('pointercancel', onUp);
+      dom.addEventListener('lostpointercapture', onUp);
       dom.addEventListener('wheel', onWheel, { passive: false });
       dom.addEventListener('auxclick', onAux);
       dom.addEventListener('contextmenu', onMenu);
@@ -655,6 +728,7 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
         dom.removeEventListener('pointermove', onMove);
         dom.removeEventListener('pointerup', onUp);
         dom.removeEventListener('pointercancel', onUp);
+        dom.removeEventListener('lostpointercapture', onUp);
         dom.removeEventListener('wheel', onWheel);
         dom.removeEventListener('auxclick', onAux);
         dom.removeEventListener('contextmenu', onMenu);

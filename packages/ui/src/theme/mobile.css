@@ -1,0 +1,627 @@
+/* 1:1 CSS pixels: keep the world and damage numbers full bleed. Only controls respect the insets. */
+.lp-ui.lp-mobile {
+  /* Off-screen world labels must not give focus/scrollIntoView a scrollable HUD. */
+  overflow: clip;
+  --ui-slot-size: 50px;
+  --ui-pip-size: 16px;
+  --hand-metal: linear-gradient(160deg, #432e1d, #211710 52%, #100c09);
+  --hand-gilt: 1px solid var(--ui-btn-frame);
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+}
+.lp-mobile .lp-layer--world {
+  overflow: clip;
+}
+.lp-mobile .lp-hud {
+  overflow: clip;
+  display: block;
+  padding: 0;
+}
+.lp-mobile
+  :is(
+    kbd,
+    .lp-hover__pinbadge,
+    .lp-hover__hint,
+    .lp-tip__hint,
+    .lp-init__examine,
+    .lp-init__name,
+    .lp-init__ac,
+    .lp-init__score,
+    .lp-init__turn
+  ) {
+  display: none;
+}
+.lp-mobile .lp-area--log {
+  display: none;
+}
+.lp-mobile .lp-area--top {
+  position: absolute;
+  inset: var(--overlay-top) var(--overlay-right) auto var(--overlay-left);
+  justify-content: center;
+  z-index: 6;
+}
+.lp-hand-rail,
+.lp-hand-explore,
+.lp-hand-options,
+.lp-hand-action-head,
+.lp-hand-confirm,
+.lp-hand-stats,
+.lp-hand-sheet header {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.lp-hand-rail {
+  width: min(100%, 780px);
+  justify-content: space-between;
+  pointer-events: none;
+}
+.lp-hand-rail > * {
+  pointer-events: auto;
+}
+.lp-mobile .lp-hand-party {
+  width: 46px;
+  height: 50px;
+  flex: none;
+  border-radius: 8px;
+  overflow: visible;
+}
+.lp-hand-party .lp-portrait-img {
+  border-radius: 6px;
+}
+.lp-hand-party .lp-glyph {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  bottom: -3px;
+  right: -3px;
+  transform: rotate(90deg);
+  background: #20140d;
+  color: var(--ui-accent);
+  border: var(--hand-gilt);
+  border-radius: 50%;
+}
+.lp-mobile :is(.lp-hand-icon, .lp-hand-tool, .lp-hand-health) {
+  border: var(--hand-gilt);
+  color: var(--ui-accent);
+  background: var(--hand-metal);
+  box-shadow:
+    inset 0 0 0 2px #150f09,
+    0 2px 6px #0007;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 7px;
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  flex: none;
+}
+.lp-mobile :is(.lp-hand-icon, .lp-hand-tool):is(:active, [aria-pressed="true"]) {
+  color: var(--ui-accent-text);
+  background: var(--ui-accent);
+}
+.lp-hand-icon .lp-glyph {
+  width: 22px;
+  height: 22px;
+}
+.lp-hand-tool .lp-glyph {
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+.lp-mobile .lp-hand-tool {
+  padding: 4px 9px;
+}
+.lp-mobile .lp-initiative {
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+.lp-mobile .lp-initiative__round {
+  font-size: 14px;
+  padding: 6px;
+}
+.lp-mobile .lp-initiative__list {
+  min-width: 0;
+  overflow: auto hidden;
+  padding: 5px;
+  scrollbar-width: none;
+  gap: 6px;
+  overscroll-behavior: contain;
+}
+.lp-mobile .lp-init {
+  flex: none;
+  width: 44px;
+  margin: 0;
+}
+.lp-mobile .lp-init .lp-init__frame {
+  width: 44px;
+  height: 46px;
+}
+.lp-mobile .lp-init__hp {
+  width: 100%;
+  margin-top: 1px;
+}
+.lp-mobile .lp-init.is-current .lp-init__frame {
+  border-color: var(--ui-accent);
+  box-shadow:
+    0 0 0 2px var(--ui-accent),
+    0 0 12px #fb4;
+}
+.lp-mobile .lp-init.is-current::after {
+  content: "";
+  position: absolute;
+  top: -5px;
+  width: 9px;
+  height: 9px;
+  transform: rotate(45deg);
+  background: #ffe5a7;
+  border: 1px solid #6f391c;
+  pointer-events: none;
+}
+
+/* Roster, log and pinned descriptions are transient sheets, never permanent columns. */
+.lp-mobile .lp-hand-overlay,
+.lp-mobile .lp-area--log:has(.is-expanded) {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: var(--overlay-insets);
+  pointer-events: auto;
+  z-index: 7;
+}
+.lp-mobile .lp-hand-scrim {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: #0d080579;
+  pointer-events: auto;
+}
+.lp-hand-sheet,
+.lp-mobile .lp-log.is-expanded {
+  position: relative;
+  width: min(100%, 520px);
+  display: flex;
+  flex-direction: column;
+  max-height: 100%;
+  background: var(--hand-metal);
+  border: var(--hand-gilt);
+  border-radius: 12px 12px 6px 6px;
+  box-shadow:
+    0 -4px 30px #0009,
+    inset 0 0 0 2px #150e07;
+}
+.lp-hand-sheet header {
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--ui-line);
+  gap: 10px;
+}
+.lp-hand-sheet header .lp-title {
+  font-size: 24px;
+  margin-right: auto;
+}
+.lp-hand-sheet .lp-dock-tool {
+  height: 44px;
+  font-size: 13px;
+}
+.lp-hand-scroll {
+  padding: 10px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.lp-hand-scroll p {
+  margin: 10px 0 0;
+  font-size: 13px;
+  color: var(--ui-text-dim);
+}
+.lp-hand-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-bottom: 10px;
+}
+.lp-mobile .lp-hand-options .lp-hand-tool {
+  flex-direction: column;
+  font-size: 12px;
+  padding: 6px 1px;
+}
+.lp-mobile .lp-hand-sheet :is(.lp-party, .lp-member) {
+  width: 100%;
+  max-width: none;
+}
+.lp-mobile .lp-hand-sheet .lp-member__select {
+  min-height: 44px;
+}
+.lp-mobile .lp-hand-sheet .lp-member__frame {
+  width: 54px;
+  height: 62px;
+}
+.lp-mobile .lp-area--log:has(.is-expanded) {
+  background: #0d080579;
+}
+.lp-mobile .lp-log.is-expanded {
+  max-width: 560px;
+  height: min(75dvh, 640px);
+}
+.lp-mobile .lp-log__list {
+  font-size: 14px;
+}
+.lp-mobile .lp-log button {
+  min-height: 44px;
+  min-width: 44px;
+}
+.lp-mobile .lp-log__text {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.lp-mobile .lp-tips .lp-tip.is-pinned {
+  left: var(--overlay-left);
+  right: var(--overlay-right);
+  top: auto;
+  bottom: var(--overlay-bottom);
+  margin: auto;
+  width: min(440px, 100% - var(--overlay-left) - var(--overlay-right));
+  max-width: none;
+  max-height: calc(100% - var(--overlay-top) - var(--overlay-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  font-size: 15px;
+}
+.lp-mobile .lp-tip__head {
+  position: sticky;
+  top: 0;
+  background: var(--ui-tip-bg);
+  z-index: 1;
+}
+.lp-mobile .lp-tip .lp-btn {
+  min-width: 44px;
+  min-height: 44px;
+}
+.lp-mobile .lp-tip__facts {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+}
+.lp-mobile .lp-tip__title,
+.lp-mobile .lp-tip__fact {
+  overflow-wrap: break-word;
+}
+
+/* Two thumb rows: health and economy / swipeable actions. Expand for categories and tap-to-swap. */
+.lp-mobile .lp-area--dock {
+  position: absolute;
+  inset: auto 0 0;
+  margin: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "economy endturn" "actions endturn";
+  grid-template-rows: auto auto;
+  gap: 0 6px;
+  align-items: center;
+  padding: 1px var(--overlay-right) var(--overlay-bottom) var(--overlay-left);
+  background: var(--bg3-dock-bg, var(--hand-metal));
+  border-top: var(--hand-gilt);
+  pointer-events: auto;
+}
+.lp-mobile .lp-hotbar-wrap {
+  display: contents;
+}
+.lp-mobile .lp-resources {
+  grid-area: economy;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  gap: 10px;
+  white-space: nowrap;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  height: 44px;
+}
+.lp-mobile .lp-hand-health {
+  color: #ffdcd3;
+  font-size: 14px;
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0 3px;
+}
+.lp-hand-health .lp-glyph {
+  color: #f35c56;
+  width: 18px;
+  height: 18px;
+}
+.lp-mobile .lp-economy {
+  gap: 7px;
+}
+.lp-mobile .lp-move {
+  width: auto;
+  min-width: 65px;
+}
+.lp-mobile .lp-move.is-explore {
+  display: none;
+}
+.lp-mobile .lp-move__label {
+  font-size: 12px;
+}
+.lp-mobile :is(.lp-pools, .lp-slots) {
+  padding-left: 6px;
+  gap: 6px;
+}
+.lp-mobile .lp-slots__level {
+  gap: 0;
+}
+.lp-mobile .lp-dock-right {
+  grid-area: endturn;
+}
+.lp-mobile .lp-dock-right:empty {
+  display: none;
+}
+.lp-mobile .lp-dock-right .lp-endturn {
+  width: 78px;
+  height: 78px;
+  padding: 3px;
+  border-width: 2px;
+}
+.lp-mobile .lp-endturn__label {
+  font: 600 12px / 1.1 var(--ui-font-body);
+  text-transform: none;
+}
+.lp-mobile .lp-hand-actions {
+  grid-area: actions;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.lp-hand-expand .lp-glyph {
+  transform: rotate(-90deg);
+}
+.lp-hand-ribbon {
+  display: flex;
+  gap: 5px;
+  padding: 3px;
+  overflow: auto hidden;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+}
+.lp-hand-ribbon .lp-slot-wrap {
+  scroll-snap-align: start;
+}
+.lp-hand-ribbon [data-has-drawer]::after {
+  content: "";
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  width: 7px;
+  height: 7px;
+  background: var(--ui-accent);
+  border: 1px solid #341c0c;
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+.lp-mobile .lp-hand-actions.is-open {
+  grid-column: 1 / -1;
+  display: block;
+}
+.lp-mobile.is-targeting .lp-dock-right,
+.lp-mobile .lp-area--dock:has(.lp-hand-actions.is-open) .lp-dock-right {
+  display: none;
+}
+.lp-mobile .lp-hand-action-head {
+  margin: 0 0 5px;
+}
+.lp-hand-action-head > span {
+  flex: 1;
+  font-size: 14px;
+}
+.lp-mobile .lp-hand-action-head .lp-hotbar__tabs {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  gap: 2px;
+  overflow: auto hidden;
+  flex-wrap: nowrap;
+  scrollbar-width: none;
+}
+.lp-mobile .lp-hand-action-head .lp-tab {
+  flex: none;
+  padding: 4px 8px;
+  font-size: 13px;
+  min-width: 40px;
+  min-height: 44px;
+}
+.lp-mobile .lp-hand-actions.is-open :is(.lp-hand-ribbon, .lp-editor) {
+  max-height: 40dvh;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.lp-mobile .lp-hand-actions.is-open :is(.lp-hand-ribbon, .lp-hotbar__grid, .lp-hotbar__utility) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(50px, 1fr));
+  justify-items: center;
+  gap: 6px;
+}
+.lp-mobile .lp-hand-actions .lp-editor .lp-slot {
+  width: 50px;
+  height: 50px;
+  touch-action: pan-y;
+}
+
+/* Targeting replaces the ribbon, not the battlefield. Review stays in reach when the camera moves. */
+.lp-mobile.is-targeting .lp-hand-actions {
+  display: none;
+}
+.lp-mobile .lp-layer--hover {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  bottom: var(--ui-targeting-bottom);
+  left: var(--overlay-left);
+  right: var(--overlay-right);
+}
+.lp-mobile .lp-layer--hover :is(.lp-targeting, .lp-hand-preview, .lp-hover) {
+  position: relative;
+  inset: auto;
+  transform: none;
+  width: fit-content;
+  max-width: min(100%, 760px);
+  max-height: 38dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+  padding: 6px;
+  gap: 6px;
+  background: var(--hand-metal);
+  border: var(--hand-gilt);
+  border-radius: 9px;
+  box-shadow: var(--ui-shadow);
+}
+.lp-mobile.is-cinematic :is(.lp-area, .lp-layer--hover),
+.lp-mobile.has-modal .lp-layer--hover {
+  display: none;
+}
+.lp-mobile .lp-targeting button,
+.lp-mobile .lp-hand-confirm .lp-btn {
+  min-height: 44px;
+  min-width: 44px;
+  white-space: normal;
+  font-size: 14px;
+}
+.lp-mobile .lp-targeting__name {
+  font-size: 17px;
+  white-space: normal;
+}
+.lp-mobile .lp-targeting__circle {
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+}
+.lp-mobile .lp-targeting__circle small {
+  font-size: 12px;
+}
+.lp-mobile .lp-targeting__circle.is-active,
+.lp-mobile .lp-targeting__variant.is-active {
+  opacity: 1;
+}
+.lp-mobile .lp-targeting .lp-btn {
+  min-height: 44px;
+}
+.lp-hand-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+}
+.lp-hand-stats {
+  font-size: 14px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 9px;
+  padding: 0 5px;
+}
+.lp-hand-stats:empty {
+  display: none;
+}
+.lp-hand-stats :is(strong, b) {
+  color: var(--ui-accent);
+  font-size: 16px;
+}
+.lp-hand-stats em {
+  color: #ffad7b;
+  font-style: normal;
+}
+.lp-hand-stats .lp-glyph {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+.lp-hand-confirm {
+  position: sticky;
+  bottom: 0;
+}
+@media (max-width: 560px) {
+  .lp-mobile .lp-initiative__round {
+    font-size: 12px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.1;
+    padding: 4px;
+    width: 44px;
+    flex: none;
+  }
+  .lp-mobile .lp-hand-explore .lp-hand-tool {
+    flex-direction: column;
+    min-width: 76px;
+    font-size: 12px;
+  }
+  .lp-mobile .lp-area--dock {
+    padding-inline: var(--overlay-left) var(--overlay-right);
+  }
+  .lp-mobile .lp-resources {
+    grid-column: 1 / -1;
+  }
+  .lp-mobile .lp-dock-right {
+    grid-row: 2;
+  }
+  .lp-mobile .lp-dock-right .lp-endturn {
+    width: 74px;
+    height: 52px;
+    border-radius: 12px;
+  }
+  .lp-mobile .lp-endturn__icon {
+    display: none;
+  }
+  .lp-mobile .lp-endturn__label {
+    font-size: 13px;
+  }
+}
+@media (max-height: 510px) and (orientation: landscape) {
+  .lp-ui.lp-mobile {
+    --ui-slot-size: 46px;
+  }
+  .lp-mobile .lp-area--dock {
+    grid-template-areas: "economy actions endturn";
+    grid-template-rows: auto;
+    grid-template-columns: minmax(205px, 31%) minmax(0, 1fr) auto;
+    padding-top: 2px;
+  }
+  .lp-mobile .lp-area--dock:has(.is-open) {
+    grid-template-columns: 1fr;
+    grid-template-areas: "economy" "actions";
+  }
+  .lp-mobile .lp-dock-right .lp-endturn {
+    width: 82px;
+    height: 48px;
+    border-radius: 12px;
+  }
+  .lp-mobile .lp-endturn__icon {
+    display: none;
+  }
+  .lp-mobile.is-targeting .lp-area--dock {
+    grid-template-columns: 1fr;
+    grid-template-areas: "economy";
+  }
+  .lp-mobile .lp-hand-sheet {
+    max-width: 700px;
+  }
+  .lp-mobile .lp-hand-options {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .lp-mobile .lp-hand-sheet .lp-party {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

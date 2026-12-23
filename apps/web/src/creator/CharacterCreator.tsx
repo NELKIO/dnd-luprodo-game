@@ -212,12 +212,26 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   );
   const [portraitLocked, setPortraitLocked] = useState(() => Boolean(roster[0]));
   const [tab, setTab] = useState<CreatorTab>('origin');
+  const [compact, setCompact] = useState(false);
+  const [showSheet, setShowSheet] = useState(false);
   const [toast, setToast] = useState<Toast | null>(null);
   const [armDelete, setArmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDetailsElement>(null);
   const presetsRef = useRef<HTMLDetailsElement>(null);
   const toastId = useRef(0);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1120px)');
+    const syncLayout = () => {
+      setCompact(mq.matches);
+      setShowSheet(false);
+      if (toolsRef.current) toolsRef.current.open = false;
+    };
+    syncLayout();
+    mq.addEventListener('change', syncLayout);
+    return () => mq.removeEventListener('change', syncLayout);
+  }, []);
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
@@ -228,6 +242,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (!toolsRef.current?.open && !presetsRef.current?.open) setShowSheet(false);
       if (toolsRef.current) toolsRef.current.open = false;
       if (presetsRef.current) presetsRef.current.open = false;
     };
@@ -475,12 +490,66 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     .filter(Boolean)
     .join(' · ');
 
+  const rosterPicker = (
+    <label className="cc-roster">
+      <span>{t('ui.creator.roster')}</span>
+      <select
+        value={savedCopy ? draft.id : ''}
+        onChange={(e) => {
+          const d = roster.find((r) => r.id === e.target.value);
+          if (d) {
+            if (toolsRef.current) toolsRef.current.open = false;
+            setPortraitLocked(true);
+            setDraft(openDraft(d));
+          }
+        }}
+        data-creator-roster
+      >
+        {savedCopy ? null : <option value="">{t('ui.creator.unsaved', { name: checked.name || '—' })}</option>}
+        {roster.map((d) => (
+          <option key={d.id} value={d.id}>
+            {d.name} · {t(content.classes[d.classId]?.name ?? d.classId)} {d.level}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  const newButton = (
+    <button
+      type="button"
+      className="cc-btn"
+      onClick={() => {
+        if (toolsRef.current) toolsRef.current.open = false;
+        setPortraitLocked(false);
+        setDraft(newDraft(content, t('ui.creator.defaultName'), draft.classId));
+      }}
+      data-creator-new
+    >
+      + {t('ui.creator.new')}
+    </button>
+  );
+  const languages = onLang ? (
+    <fieldset className="cc-seg cc-seg--mini" aria-label={t('ui.hub.lang')}>
+      {(['ru', 'en'] as const).map((l) => (
+        <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </fieldset>
+  ) : null;
+
   return (
-    <div className="cc" data-creator>
+    <div className="cc" data-creator data-sheet-open={showSheet || undefined}>
       <header className="cc-head">
         <div className="cc-head__nav">
-          <button type="button" className="cc-btn cc-btn--ghost" onClick={onBack} data-creator-back>
-            <span aria-hidden>←</span> {t('ui.creator.toMenu')}
+          <button
+            type="button"
+            className="cc-btn cc-btn--ghost"
+            onClick={onBack}
+            aria-label={t('ui.creator.toMenu')}
+            data-creator-back
+          >
+            <span aria-hidden>←</span> <span>{t('ui.creator.toMenu')}</span>
           </button>
         </div>
         <div className="cc-head__title">
@@ -490,6 +559,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
         <label className="cc-name">
           <span>{t('ui.creator.name')}</span>
           <input
+            aria-label={t('ui.creator.name')}
             value={draft.name}
             maxLength={40}
             placeholder={t('ui.creator.namePlaceholder')}
@@ -499,39 +569,9 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             data-creator-name
           />
         </label>
-        <label className="cc-roster">
-          <span>{t('ui.creator.roster')}</span>
-          <select
-            value={savedCopy ? draft.id : ''}
-            onChange={(e) => {
-              const d = roster.find((r) => r.id === e.target.value);
-              if (d) {
-                setPortraitLocked(true);
-                setDraft(openDraft(d));
-              }
-            }}
-            data-creator-roster
-          >
-            {savedCopy ? null : <option value="">{t('ui.creator.unsaved', { name: checked.name || '—' })}</option>}
-            {roster.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.name} · {t(content.classes[d.classId]?.name ?? d.classId)} {d.level}
-              </option>
-            ))}
-          </select>
-        </label>
+        {!compact && rosterPicker}
         <div className="cc-head__actions">
-          <button
-            type="button"
-            className="cc-btn"
-            onClick={() => {
-              setPortraitLocked(false);
-              setDraft(newDraft(content, t('ui.creator.defaultName'), draft.classId));
-            }}
-            data-creator-new
-          >
-            + {t('ui.creator.new')}
-          </button>
+          {!compact && newButton}
           <button
             type="button"
             className="cc-btn cc-btn--gold"
@@ -546,6 +586,8 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
           <details className="cc-tools" ref={toolsRef}>
             <summary aria-label={t('ui.creator.moreActions')}>•••</summary>
             <div>
+              {compact && rosterPicker}
+              {compact && newButton}
               <button
                 type="button"
                 className={`cc-btn ${armDelete ? 'cc-btn--danger' : ''}`}
@@ -569,6 +611,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               >
                 {t('ui.creator.import')}
               </button>
+              {compact && languages}
               <input
                 ref={fileRef}
                 type="file"
@@ -581,15 +624,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               />
             </div>
           </details>
-          {onLang ? (
-            <fieldset className="cc-seg cc-seg--mini" aria-label={t('ui.hub.lang')}>
-              {(['ru', 'en'] as const).map((l) => (
-                <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
-                  {l.toUpperCase()}
-                </button>
-              ))}
-            </fieldset>
-          ) : null}
+          {!compact && languages}
         </div>
         {toast ? (
           <div
@@ -610,10 +645,14 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             role="tab"
             key={id}
             id={`cc-tab-${id}`}
-            aria-selected={tab === id}
+            aria-selected={tab === id && !showSheet}
+            aria-label={`${index + 1}. ${t(`ui.creator.tab.${id}`)}`}
             aria-controls="cc-tabpanel"
             className="cc-tab"
-            onClick={() => setTab(id)}
+            onClick={() => {
+              setShowSheet(false);
+              setTab(id);
+            }}
             data-creator-tab={id}
             data-has-error={errorTabs.has(id) ? '1' : '0'}
           >
@@ -645,15 +684,20 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               ← {t('ui.creator.prev')}
             </button>
             <span>
+              {compact && <strong>{t(`ui.creator.tab.${tab}`)}</strong>}
               {step + 1} / {CREATOR_TABS.length}
             </span>
             <button
               className="cc-btn cc-btn--gold"
               type="button"
-              disabled={step + 1 >= CREATOR_TABS.length}
-              onClick={() => setTab(CREATOR_TABS[step + 1] ?? tab)}
+              disabled={!compact && step + 1 >= CREATOR_TABS.length}
+              onClick={() => {
+                const next = CREATOR_TABS[step + 1];
+                if (next) setTab(next);
+                else setShowSheet(true);
+              }}
             >
-              {t('ui.creator.next')} →
+              {compact && step + 1 >= CREATOR_TABS.length ? t('ui.creator.sheet') : t('ui.creator.next')} →
             </button>
           </footer>
         </section>
@@ -667,12 +711,35 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             t={t}
           />
           <div className="cc-quick">
+            {compact && preview && (
+              <div className="cc-vitals">
+                <span>
+                  <Glyph name="heart" /> {t('ui.creator.stat.hp')} <b>{preview.maxHp}</b>
+                </span>
+                <span>
+                  <Glyph name="shield" /> {t('ui.creator.stat.ac')} <b>{preview.ac}</b>
+                </span>
+              </div>
+            )}
+            {compact && (
+              <button
+                className={`cc-btn cc-sheet-toggle ${validation.ok ? '' : 'cc-btn--danger'}`}
+                type="button"
+                aria-expanded={showSheet}
+                aria-controls="cc-sheet"
+                onClick={() => setShowSheet(!showSheet)}
+              >
+                {!showSheet && <Glyph name="scroll" />}
+                {showSheet
+                  ? `← ${t(`ui.creator.tab.${tab}`)}`
+                  : validation.ok
+                    ? t('ui.creator.sheet')
+                    : t('ui.creator.errors', { n: validation.errors.length })}
+              </button>
+            )}
             <details ref={presetsRef}>
               <summary>{t('ui.creator.archetypes')}</summary>
-              <div
-                className="cc-quick__pills"
-                style={{ maxHeight: '55vh', overflowY: 'auto', display: 'grid', gap: 12 }}
-              >
+              <div className="cc-quick__pills">
                 {(
                   [
                     {
@@ -2211,7 +2278,7 @@ function StatSheet({
     return def ? t(def.name) : id;
   };
   return (
-    <aside className="cc-panel cc-sheet" aria-label={t('ui.creator.sheet')} data-creator-sheet>
+    <aside id="cc-sheet" className="cc-panel cc-sheet" aria-label={t('ui.creator.sheet')} data-creator-sheet>
       <h2 className="cc-sheet__title">
         <img alt="" src={portraitUrl(draft.appearance.portraitId)} />
         {t('ui.creator.sheet')}

@@ -40,7 +40,7 @@ function linkedToPrev(party: PartyVM, i: number): boolean {
   return (party.groups[m.group]?.length ?? 0) > 1;
 }
 
-export function PartyPanel(_: SlotProps) {
+export function PartyPanel({ onPick }: SlotProps & { onPick?: () => void }) {
   const t = useT();
   const data = useSessionValue((vm, s) => ({
     party: vm.party(),
@@ -49,14 +49,27 @@ export function PartyPanel(_: SlotProps) {
   return (
     <nav className="lp-party" aria-label={t('ui.hud.party')}>
       {data.party.members.map((m, i) => (
-        <PartyMember key={m.id} m={m} linked={linkedToPrev(data.party, i)} index={i} targeting={data.targeting} />
+        <PartyMember
+          key={m.id}
+          onPick={onPick}
+          m={m}
+          linked={linkedToPrev(data.party, i)}
+          index={i}
+          targeting={data.targeting}
+        />
       ))}
     </nav>
   );
 }
 
 const PartyMember = memo(
-  function PartyMember(props: { m: PortraitVM; linked: boolean; index: number; targeting: boolean }) {
+  function PartyMember(props: {
+    onPick?: () => void;
+    m: PortraitVM;
+    linked: boolean;
+    index: number;
+    targeting: boolean;
+  }) {
     const { session, send, setWindows } = useUi();
     const tips = useContext(TipStoreContext);
     const t = useT();
@@ -118,15 +131,17 @@ const PartyMember = memo(
           {...tip}
           onPointerEnter={(e) => {
             tip.onPointerEnter?.(e);
-            if (props.targeting) session.input.pointerMove(pickOf());
+            if (props.targeting && !props.onPick) session.input.pointerMove(pickOf());
           }}
           onPointerLeave={() => {
             tip.onPointerLeave?.();
-            if (props.targeting) session.input.clearHover?.();
+            if (props.targeting && !props.onPick) session.input.clearHover?.();
           }}
           onClick={(e) => {
+            props.onPick?.();
             if (props.targeting) {
               e.currentTarget.blur();
+              if (props.onPick && session.input.tap) return session.input.tap(pickOf());
               session.input.pointerDown(pickOf(), 'left');
               return;
             }
@@ -182,8 +197,10 @@ const PartyMember = memo(
             aria-label={`${name} — ${canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : t('ui.party.select')}`}
             title={canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : t('ui.party.select')}
             onClick={(e) => {
+              props.onPick?.();
               if (props.targeting) {
                 e.currentTarget.blur();
+                if (props.onPick && session.input.tap) return session.input.tap(pickOf());
                 session.input.pointerDown(pickOf(), 'left');
                 return;
               }
@@ -242,5 +259,9 @@ const PartyMember = memo(
     );
   },
   (a, b) =>
-    a.linked === b.linked && a.index === b.index && a.targeting === b.targeting && (a.m === b.m || deepEqual(a.m, b.m)),
+    a.onPick === b.onPick &&
+    a.linked === b.linked &&
+    a.index === b.index &&
+    a.targeting === b.targeting &&
+    (a.m === b.m || deepEqual(a.m, b.m)),
 );

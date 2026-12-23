@@ -200,7 +200,11 @@ export function SaveSlotsModal({
 
   const bySlot = new Map<string, SaveSlotMeta>(saves.map((m) => [m.slot, m]));
   const occupiedSlots = new Set<string>(bySlot.keys());
-  const slotTitle = (slot: SaveSlotId) => t(`ui.saves.slot.${slot}`);
+  const coarsePointer = typeof window !== 'undefined' && Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+  const slotTitle = (slot: SaveSlotId) => {
+    const raw = t(`ui.saves.slot.${slot}`);
+    return coarsePointer && slot === QUICKSAVE_SLOT ? raw.replace(/\s*·\s*F\d+$/i, '') : raw;
+  };
 
   const performSave = (slot: SaveSlotId) => {
     setConfirm(null);

@@ -4,7 +4,7 @@
  * режимами (UX-5). Сверху — переключатель персонажа отряда.
  */
 import type { CharacterSheetVM } from '@luprodo/game';
-import type { CSSProperties } from 'react';
+import { type CSSProperties, useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
@@ -60,6 +60,7 @@ export function PartySwitch(props: { current: string; onPick(id: string): void }
           className={`lp-partyswitch__btn lp-portrait-frame ${m.id === props.current ? 'is-active' : ''}`}
           onClick={() => props.onPick(m.id)}
           title={t(m.name)}
+          aria-pressed={m.id === props.current}
         >
           <PortraitImg portrait={m.portrait} name={t(m.name)} />
         </button>
@@ -83,7 +84,10 @@ function Stat(props: {
   );
 }
 
-function Sheet(props: { s: CharacterSheetVM }) {
+const SHEET_PAGES = ['title', 'skills', 'features'] as const;
+type SheetPage = (typeof SHEET_PAGES)[number];
+
+function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
   const { session } = useUi();
   const t = useT();
   const s = props.s;
@@ -107,7 +111,7 @@ function Sheet(props: { s: CharacterSheetVM }) {
   const typeKey = s.creatureType ? `ui.creatureType.${s.creatureType}` : undefined;
   const typeLabel = typeKey && t.has(typeKey) ? t(typeKey) : undefined;
   return (
-    <div className={`lp-sheet ${isParty ? '' : 'is-readonly'}`}>
+    <div className={`lp-sheet ${isParty ? '' : 'is-readonly'}`} data-page={props.page}>
       <aside className="lp-sheet__hero">
         <div className={`lp-sheet__portrait lp-portrait-frame ${s.faction ? `is-${s.faction}` : ''}`}>
           <PortraitImg portrait={s.portrait} name={t(s.name)} />
@@ -161,7 +165,7 @@ function Sheet(props: { s: CharacterSheetVM }) {
           </div>
         ) : null}
       </aside>
-      <div className="lp-sheet__col">
+      <div className="lp-sheet__col lp-sheet__col--stats">
         <SectionTitle>{t('ui.sheet.abilities')}</SectionTitle>
         <div className="lp-abilities">
           {s.abilities.map((a) => (
@@ -333,7 +337,7 @@ function AbilityBox(props: { a: CharacterSheetVM['abilities'][number] }) {
 }
 
 export function CharacterSheet(_: SlotProps) {
-  const { setWindows } = useUi();
+  const { setWindows, mobile } = useUi();
   const t = useT();
   const id = useUiState((x) => x.windows.sheet);
   const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
@@ -357,8 +361,31 @@ export function CharacterSheet(_: SlotProps) {
         onClose={() => setWindows((w) => ({ ...w, sheet: undefined }))}
         actions={headerActions}
       >
-        <Sheet s={s} />
+        {mobile ? <MobileSheet s={s} /> : <Sheet s={s} />}
       </Window>
     </div>
+  );
+}
+
+function MobileSheet({ s }: { s: CharacterSheetVM }) {
+  const t = useT();
+  const [page, setPage] = useState<SheetPage>('title');
+  return (
+    <>
+      <div className="lp-seg lp-sheet-pages">
+        {SHEET_PAGES.map((key) => (
+          <button
+            type="button"
+            key={key}
+            className={`lp-seg__opt ${page === key ? 'is-active' : ''}`}
+            aria-pressed={page === key}
+            onClick={() => setPage(key)}
+          >
+            {t(`ui.sheet.${key}`)}
+          </button>
+        ))}
+      </div>
+      <Sheet key={`${s.id}-${page}`} s={s} page={page} />
+    </>
   );
 }

@@ -196,7 +196,7 @@ function TipBox(props: {
   pinned: boolean;
   layerRef: RefObject<HTMLDivElement | null>;
 }) {
-  const { session, setWindows } = useUi();
+  const { session, setWindows, mobile } = useUi();
   const scale = useScale();
   const store = useContext(TipStoreContext);
   const ref = useRef<HTMLDivElement>(null);
@@ -207,7 +207,7 @@ function TipBox(props: {
   useLayoutEffect(() => {
     const el = ref.current;
     const layer = props.layerRef.current;
-    if (!el || !layer) return;
+    if (!el || !layer || (mobile && props.pinned)) return;
     const lr = layer.getBoundingClientRect();
     const a: Anchor = {
       x: (anchor.x - lr.left) / scale,
@@ -227,14 +227,20 @@ function TipBox(props: {
     };
     const view = { w: lr.width / scale, h: lr.height / scale };
     setPos(placeTooltip(a, { w: el.offsetWidth, h: el.offsetHeight }, view, props.level > 0));
-  }, [anchor, scale, props.entry.id, !!vm]);
+  }, [anchor, scale, props.entry.id, !!vm, mobile, props.pinned]);
   if (!vm) return null;
   return (
     <TipLevelContext.Provider value={props.pinned ? 0 : props.level + 1}>
       <div
         ref={ref}
         className={`lp-tip lp-frame-tip ${props.pinned ? 'is-pinned' : ''} ${props.level > 0 ? 'is-nested' : ''}`}
-        style={pos ? { left: pos.x, top: pos.y } : { left: 0, top: 0, visibility: 'hidden' }}
+        style={
+          mobile && props.pinned
+            ? undefined
+            : pos
+              ? { left: pos.x, top: pos.y }
+              : { left: 0, top: 0, visibility: 'hidden' }
+        }
         onPointerEnter={() => !props.pinned && store.enterTip(props.level)}
         onPointerLeave={() => !props.pinned && store.leaveTip(props.level)}
         role="tooltip"
@@ -261,11 +267,21 @@ function TipBox(props: {
 }
 
 export function TooltipLayer(_: SlotProps) {
+  const { mobile } = useUi();
+  const t = useT();
   const store = useContext(TipStoreContext);
   const snap = useSyncExternalStore(store.subscribe, store.get, store.get);
   const layerRef = useRef<HTMLDivElement>(null);
   return (
     <div className="lp-tips" ref={layerRef}>
+      {mobile && snap.pinned.length > 0 && (
+        <button
+          type="button"
+          className="lp-hand-scrim"
+          aria-label={t('ui.common.close')}
+          onClick={() => store.closeAll()}
+        />
+      )}
       {snap.pinned.map((e) => (
         <TipBox key={e.id} entry={e} level={0} pinned layerRef={layerRef} />
       ))}

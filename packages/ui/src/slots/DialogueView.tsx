@@ -33,6 +33,7 @@ export function DialogueOptionButton(props: {
   n: number;
   prefix: DialogueClass;
   send: UiApi['send'];
+  mobile?: boolean;
   t: Translate;
 }) {
   const { o, n, prefix, send, t } = props;
@@ -47,10 +48,14 @@ export function DialogueOptionButton(props: {
       <span className={`lp-vn__num ${prefix}__num lp-num`}>{n}</span>
       <span className={`lp-vn__optbody ${prefix}__opttext`}>
         <span className="lp-vn__optline">
-          {badge ? <span className={`lp-vn__check ${prefix}__check`}>{`[${badge}]`}</span> : null}
+          {badge && o.check ? (
+            <span className={`lp-vn__check ${prefix}__check`}>
+              {props.mobile ? `${badge} · d20 ${t.signed(o.check.bonus)}` : `[${badge}]`}
+            </span>
+          ) : null}
           <span className="lp-vn__optlabel">{formatOptionText(t, o)}</span>
         </span>
-        {o.check ? (
+        {o.check && !props.mobile ? (
           <span className={`lp-vn__draft ${prefix}__draft`}>
             <Glyph name="d20" />
             {t('ui.dialogue.draft', { bonus: t.signed(o.check.bonus), dc: o.check.dc, pct: t.pct(o.check.chance) })}
@@ -67,7 +72,7 @@ export function DialogueOptionButton(props: {
 }
 
 export function DialogueActions({ d, prefix }: { d: DialogueVM; prefix: DialogueClass }) {
-  const { send } = useUi();
+  const { send, mobile } = useUi();
   const t = useT();
   if (d.options.length > 0) {
     return (
@@ -77,7 +82,7 @@ export function DialogueActions({ d, prefix }: { d: DialogueVM; prefix: Dialogue
             key={o.id}
             className={`lp-vn__opt ${prefix}__opt ${o.enabled ? '' : 'is-disabled'} ${o.check ? 'has-check' : ''}`}
           >
-            <DialogueOptionButton o={o} n={i + 1} prefix={prefix} t={t} send={send} />
+            <DialogueOptionButton o={o} n={i + 1} prefix={prefix} t={t} send={send} mobile={mobile} />
           </li>
         ))}
       </ol>
@@ -109,6 +114,7 @@ interface FlankCharacterRaw {
 export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass; chapter?: string | undefined }) {
   const t = useT();
   const { d, prefix, chapter } = props;
+  const { mobile } = useUi();
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyId = useId();
   const memRef = useRef<{ dialogueId: string; left: FlankCharacterRaw | null; right: FlankCharacterRaw | null }>({
@@ -120,10 +126,11 @@ export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass
   if (memRef.current.dialogueId !== d.dialogueId) {
     memRef.current = { dialogueId: d.dialogueId, left: null, right: null };
   }
+  const historyScope = mobile ? `${d.dialogueId}:${d.nodeId}` : d.dialogueId;
   useEffect(() => {
-    void d.dialogueId;
+    void historyScope;
     setHistoryOpen(false);
-  }, [d.dialogueId]);
+  }, [historyScope]);
 
   const partyData = useSessionValue((vm, s) => {
     const actor = vm.portrait(d.actor);
@@ -196,7 +203,7 @@ export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass
           <div className="lp-vn__flank lp-vn__flank--spacer" aria-hidden />
         )}
 
-        <div className="lp-vn__center">
+        <div className="lp-vn__center" key={mobile ? historyScope : undefined}>
           <div
             className={`lp-vn__bubble lp-vn__bubble--${speakerSide}`}
             data-dialogue-bubble=""
@@ -211,6 +218,7 @@ export function SplitDialogueStage(props: { d: DialogueVM; prefix: DialogueClass
                 <button
                   type="button"
                   className={`lp-vn__histbtn ${historyOpen ? 'is-open' : ''}`}
+                  aria-label={t('ui.dialogue.history')}
                   aria-expanded={historyOpen}
                   aria-controls={historyId}
                   onClick={() => setHistoryOpen((open) => !open)}

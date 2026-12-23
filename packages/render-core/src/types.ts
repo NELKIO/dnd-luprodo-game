@@ -169,7 +169,7 @@ export interface CameraRig {
   setBounds(b: CameraBounds | null): void;
   /** Сделать камеру рига активной в `ViewHost` и подогнать проекцию под размер. */
   activate(): void;
-  /** Мышь и колесо — на `dom`, клавиатура — на окно. Возвращает отписку. */
+  /** Мышь, колесо и касания — на `dom`, клавиатура — на окно. Возвращает отписку. */
   attach(dom: HTMLElement): () => void;
   dispose(): void;
 }

@@ -483,3 +483,121 @@ describe('ввод мыши и отписка', () => {
     expect(pSettled).toBeLessThan(pEarly);
   });
 });
+
+describe('сенсорное управление камерой', () => {
+  const touch = (pointerId: number, clientX: number, clientY: number) =>
+    ev({ pointerType: 'touch', pointerId, clientX, clientY });
+
+  it('порог 9 CSS px от начала тапа; после порога учитываются и малые сдвиги', () => {
+    const { el, dom } = stubDom();
+    const capture = vi.spyOn(dom, 'setPointerCapture');
+    const host = stubHost();
+    host.size.pixelRatio = 3;
+    const rig = createTacticalRig(host);
+    const pan = vi.fn();
+    rig.onUserPan?.(pan);
+    rig.attach(dom);
+    el.dispatch('pointerdown', touch(4, 100, 100));
+    expect(capture).toHaveBeenCalledWith(4);
+    el.dispatch('pointermove', touch(4, 105, 107));
+    el.dispatch('pointermove', touch(4, 108, 100));
+    expect(pan).not.toHaveBeenCalled();
+    expect(rig.target.length()).toBe(0);
+    el.dispatch('pointermove', touch(4, 109, 100));
+    expect(pan).toHaveBeenCalledOnce();
+    const x = rig.target.x;
+    expect(x).toBeGreaterThan(0);
+    el.dispatch('pointermove', touch(4, 110, 100));
+    expect(rig.target.x).toBeCloseTo((x * 10) / 9);
+    el.dispatch('pointerup', touch(4, 110, 100));
+    el.dispatch('pointermove', touch(4, 310, 100));
+    expect(pan).toHaveBeenCalledTimes(2);
+  });
+
+  for (const create of [
+    () => createOrbitRig(stubHost(), { minDist: 4, maxDist: 28, minPolar: 0.6, maxPolar: 1.2 }),
+    () => createTacticalRig(stubHost()),
+    () => createTabletopRig(stubHost()),
+    () => createIsoFixedRig(stubHost(), { angleDeg: 30, zoomRange: [4, 20] }),
+  ]) {
+    const rig = create();
+    it(`${rig.kind}: разведение пальцев и поворот одновременно, без сдвига цели`, () => {
+      const { el, dom } = stubDom();
+      const pan = vi.fn();
+      rig.onUserPan?.(pan);
+      rig.attach(dom);
+      const { zoom, yaw } = rig.goal;
+      el.dispatch('pointerdown', touch(1, 200, 200));
+      el.dispatch('pointerdown', touch(2, 300, 200));
+      el.dispatch('pointermove', touch(2, 200, 400));
+      expect(rig.goal.zoom).toBeCloseTo(zoom / 2);
+      expect(rig.goal.yaw).toBeCloseTo(yaw + Math.PI / 2);
+      el.dispatch('pointerup', touch(1, 200, 200));
+      el.dispatch('pointermove', touch(2, 200, 407));
+      expect(pan).not.toHaveBeenCalled();
+      el.dispatch('pointermove', touch(2, 200, 411));
+      expect(pan).toHaveBeenCalledOnce();
+    });
+  }
+
+  it('изометрия: шаговый поворот не дрожит у границы между двумя видами', () => {
+    const { el, dom } = stubDom();
+    const rig = createIsoFixedRig(stubHost(), { angleDeg: 30, zoomRange: [4, 20] });
+    rig.attach(dom);
+    const start = rig.goal.yaw;
+    el.dispatch('pointerdown', touch(1, 200, 200));
+    el.dispatch('pointerdown', touch(2, 300, 200));
+    const twist = (deg: number) =>
+      el.dispatch('pointermove', touch(2, 200 + 100 * Math.cos(deg * DEG), 200 + 100 * Math.sin(deg * DEG)));
+    twist(40);
+    expect(rig.goal.yaw).toBe(start);
+    twist(55);
+    twist(44);
+    expect(rig.goal.yaw).toBeCloseTo(start + Math.PI / 2);
+    twist(30);
+    expect(rig.goal.yaw).toBeCloseTo(start);
+  });
+
+  it('пересечение ±π, пределы зума и почти совпавшие пальцы не вызывают скачка', () => {
+    const { el, dom } = stubDom();
+    const rig = createTacticalRig(stubHost());
+    rig.attach(dom);
+    el.dispatch('pointerdown', touch(1, 200, 200));
+    el.dispatch('pointerdown', touch(2, 100, 201));
+    el.dispatch('pointermove', touch(2, 100, 199));
+    expect(rig.goal.yaw).toBeCloseTo(0.02, 4);
+    el.dispatch('pointermove', touch(2, 200, 200));
+    el.dispatch('pointermove', touch(2, 220, 200));
+    expect(rig.goal.yaw).toBeCloseTo(0.02, 4);
+    expect(rig.goal.zoom).toBeCloseTo(34);
+    el.dispatch('pointermove', touch(2, 700, 200));
+    expect(rig.goal.zoom).toBe(14);
+    el.dispatch('pointermove', touch(2, 220, 200));
+    expect(rig.goal.zoom).toBe(52);
+  });
+
+  it('отмена, потеря захвата, blur и смена рига не оставляют активных пальцев', () => {
+    const { el, dom, win } = stubDom();
+    const host = stubHost();
+    const free = createTabletopRig(host);
+    const tactical = createTacticalRig(host);
+    const ctl = createCameraController(host, { free, tactical });
+    ctl.attach(dom);
+    for (const type of ['pointercancel', 'lostpointercapture', 'blur']) {
+      el.dispatch('pointerdown', touch(1, 200, 200));
+      if (type === 'blur') win.dispatch(type, ev({}));
+      else el.dispatch(type, touch(1, 200, 200));
+      el.dispatch('pointermove', touch(1, 300, 200));
+      expect(free.target.length()).toBe(0);
+    }
+    el.dispatch('pointerdown', touch(1, 200, 200));
+    ctl.setMode('tactical');
+    el.dispatch('pointermove', touch(1, 300, 200));
+    expect(tactical.target.length()).toBe(0);
+    el.dispatch('pointerdown', touch(2, 200, 200));
+    el.dispatch('pointermove', touch(2, 300, 200));
+    expect(tactical.target.length()).toBeGreaterThan(0);
+    ctl.dispose();
+    expect(el.count() + win.count()).toBe(0);
+  });
+});

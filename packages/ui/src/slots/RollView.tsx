@@ -472,7 +472,7 @@ function useRollSettled(key: string, instant: boolean): [boolean, () => void] {
 }
 
 export function RollView(_: SlotProps) {
-  const { send } = useUi();
+  const { send, mobile } = useUi();
   const reducedMotion = useUiState((s) => s.settings.reducedMotion);
   const t = useT();
   const r = useSessionValue((vm) => vm.pendingRoll());
@@ -596,7 +596,7 @@ export function RollView(_: SlotProps) {
           </span>
         </div>
         <footer className="lp-rollview__actions">
-          <span {...inspTip}>
+          <span {...(mobile && done && r.canUseInspiration ? {} : inspTip)}>
             <Btn
               variant="ghost"
               disabled={!done || !r.canUseInspiration}

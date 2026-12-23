@@ -213,7 +213,7 @@ export interface Scene3DOptions {
   multisampling?: number;
   /** Фиксированный DPR рендера (отключает адаптивное разрешение). Для пиксельного стиля лучше `internalHeight`. */
   pixelRatio?: number;
-  /** Верхний предел DPR без адаптивного разрешения (по умолчанию 1,5 для `high`, 1 для `low`). */
+  /** Верхний предел DPR без адаптивного разрешения (по умолчанию для `high` 1,5, на сенсорном экране 1,25; для `low` 1). */
   maxPixelRatio?: number;
   /**
    * Пиксельный стиль: кадр рендерится высотой ≈ столько пикселей (270–360) и растягивается на холст в целое число
@@ -223,9 +223,9 @@ export interface Scene3DOptions {
   internalHeight?: number;
   /**
    * Адаптивный DPR (render-core `createAdaptiveResolution` по `loop.stats.frameMs`): по умолчанию на `high` —
-   * min 1, max 1,5 (не выше DPR экрана), start 1,25, цель 16,7 мс, гистерезис 2 мс. `false` — выключить
-   * (DPR по `maxPixelRatio`); закрепить на ходу — `scene.resolution?.pin(r)`. На `low`, с `pixelRatio` и
-   * `internalHeight` — выключен.
+   * min 1, max 1,5 (не выше DPR экрана), start 1,25 (сенсорный экран: max 1,25, start 1), цель 16,7 мс,
+   * гистерезис 2 мс. `false` — выключить (DPR по `maxPixelRatio`); закрепить на ходу — `scene.resolution?.pin(r)`.
+   * На `low`, с `pixelRatio` и `internalHeight` — выключен.
    */
   adaptiveResolution?: false | Partial<Omit<AdaptiveResolutionOptions, 'now' | 'devicePixelRatio'>>;
   /** CSS `image-rendering: pixelated` для холста (с `internalHeight` — по умолчанию да). */
@@ -343,6 +343,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const map: CompiledMap = session.map;
   const hooks: Partial<Scene3DHooks> = { ...(opts.hooks ?? {}) };
   const high = rctx.quality === 'high';
+  const mobile = globalThis.matchMedia?.('(pointer: coarse)').matches ?? false;
+  const maxDpr = high ? (mobile ? 1.25 : 1.5) : 1;
   const usePost = opts.postprocess ?? true;
   const internalHeight = opts.internalHeight && opts.internalHeight > 0 ? opts.internalHeight : 0;
   const pixelated = opts.pixelated ?? internalHeight > 0;
@@ -351,7 +353,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     ctx = createThreeContext(rctx.container, {
       antialias: !usePost && !pixelated,
       ...(opts.pixelRatio !== undefined && !internalHeight ? { pixelRatio: opts.pixelRatio } : {}),
-      maxPixelRatio: opts.maxPixelRatio ?? (high ? 1.5 : 1),
+      maxPixelRatio: opts.maxPixelRatio ?? maxDpr,
       powerPreference: 'default',
     });
   } catch (err) {
@@ -359,14 +361,19 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     throw new Error(`WebGL unavailable: unable to initialize 3D renderer (${detail})`, { cause: err });
   }
   if (pixelated) ctx.canvas.style.imageRendering = 'pixelated';
-  // Целочисленный апскейл: k строк экрана на строку кадра.
-  if (internalHeight) ctx.setPixelRatio((_w, h, dpr) => dpr / Math.max(1, Math.round((h * dpr) / internalHeight)));
+  // На коротком экране в альбомной ориентации ограничиваем DPR, сохраняя целочисленный апскейл.
+  if (internalHeight) {
+    ctx.setPixelRatio((_w, h, dpr) => {
+      const minScale = mobile ? Math.ceil(dpr / maxDpr) : 1;
+      return dpr / Math.max(minScale, Math.round((h * dpr) / internalHeight));
+    });
+  }
   const resolution: AdaptiveResolution | null =
     opts.adaptiveResolution !== false && high && !internalHeight && opts.pixelRatio === undefined
       ? createAdaptiveResolution(ctx, {
           min: 1,
-          max: 1.5,
-          start: 1.25,
+          max: maxDpr,
+          start: mobile ? 1 : 1.25,
           targetMs: 1000 / 60,
           hysteresisMs: 2,
           ...(opts.adaptiveResolution || {}),

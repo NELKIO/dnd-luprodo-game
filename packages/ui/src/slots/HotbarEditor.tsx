@@ -19,7 +19,7 @@ interface Drag {
 /** Pointer capture keeps releases over the world out of game input. Move only the ghost, not React state. */
 export function HotbarEditor(props: { main: Socket[]; utility: Socket[]; move(from: Socket, to: Socket): void }) {
   const t = useT();
-  const { store } = useUi();
+  const { store, mobile } = useUi();
   const [picked, pick] = useState<Socket | null>(null);
   const drag = useRef<Drag | null>(null);
   const ignoreClick = useRef(false);
@@ -110,6 +110,7 @@ export function HotbarEditor(props: { main: Socket[]; utility: Socket[]; move(fr
     const compact = cell.strip === 'utility';
     const key = compact ? undefined : HOTKEYS[i];
     const selected = !!s && picked?.slot?.id === s.id;
+    const hint = t(mobile ? 'ui.touch.edit' : picked ? 'ui.bar.pick' : 'ui.bar.move');
     const name = s ? t(s.name) : t('ui.bar.socket', { n: cell.index + 1 });
     return (
       <button
@@ -119,12 +120,12 @@ export function HotbarEditor(props: { main: Socket[]; utility: Socket[]; move(fr
         className={`lp-slot ${s ? '' : 'lp-slot--empty'} ${compact ? 'is-compact' : ''}`}
         aria-label={name}
         aria-pressed={selected}
-        aria-description={t(picked ? 'ui.bar.pick' : 'ui.bar.move')}
-        title={`${name} · ${t(picked ? 'ui.bar.pick' : 'ui.bar.move')}`}
+        aria-description={hint}
+        title={`${name} · ${hint}`}
         onPointerDown={(e) => {
           if (e.button !== 0 || !e.isPrimary || drag.current) return;
           ignoreClick.current = false;
-          if (!s) return;
+          if (!s || e.pointerType === 'touch') return;
           const source = e.currentTarget;
           source.setPointerCapture(e.pointerId);
           drag.current = { source, from: cell, pointer: e.pointerId, x: e.clientX, y: e.clientY };

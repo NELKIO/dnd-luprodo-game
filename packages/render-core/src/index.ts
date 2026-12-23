@@ -20,6 +20,7 @@ export {
   mapHeightSamplers,
   type RigConfig,
   type RigInternals,
+  TOUCH_PAN_THRESHOLD_PX,
   yawForward,
   yawRight,
 } from './cameras/rig';

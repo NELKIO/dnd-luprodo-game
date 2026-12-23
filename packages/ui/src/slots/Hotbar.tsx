@@ -5,14 +5,14 @@
  * «Конец хода», слева (bg3) — компактный портрет активного персонажа.
  */
 import type { GameSession, HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
-import { type CSSProperties, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useActor, useSessionValue, useUi } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
-import { useTip } from '../tooltip/useTip';
+import { anchorOf, TipStoreContext, useTip } from '../tooltip/useTip';
 import type { NpcSpeedMultiplier, SlotProps } from '../types';
 import { HotbarEditor } from './HotbarEditor';
 import {
@@ -113,8 +113,10 @@ const SlotButton = memo(function SlotButton(props: {
   actor: string;
   compact?: boolean;
   hotkey?: string;
+  onChoose?: () => void;
 }) {
-  const { session, setPreview } = useUi();
+  const { session, setPreview, mobile } = useUi();
+  const tips = useContext(TipStoreContext);
   const hoverRef = useRef(false);
   useEffect(
     () => () => {
@@ -148,7 +150,8 @@ const SlotButton = memo(function SlotButton(props: {
     <div
       className={`lp-slot-wrap ${props.compact ? 'is-compact' : ''}`}
       data-has-drawer={hasDrawer ? 'true' : undefined}
-      onPointerEnter={() => {
+      onPointerEnter={(event) => {
+        if (event.pointerType === 'touch') return;
         hoverRef.current = true;
         setPreview(s.costs);
       }}
@@ -164,6 +167,12 @@ const SlotButton = memo(function SlotButton(props: {
         aria-disabled={!s.enabled}
         onClick={(e) => {
           if (e.detail > 0) e.currentTarget.blur();
+          if (mobile && !s.enabled) {
+            tips.openNow(0, s.tooltip, anchorOf(e.currentTarget));
+            tips.pin();
+            return;
+          }
+          props.onChoose?.();
           session.input.beginAction(s.choice, props.actor);
         }}
         {...tip}
@@ -190,7 +199,7 @@ const SlotButton = memo(function SlotButton(props: {
           </span>
         ) : null}
       </button>
-      {hasDrawer ? (
+      {hasDrawer && !mobile ? (
         <div className="lp-slot__drawer">
           <div className="lp-slot__drawer-inner">
             {upcast ? (
@@ -332,8 +341,8 @@ type LiveWithNpcSpeed = GameSession['live'] & {
   setNpcSpeed?(mult: NpcSpeedMultiplier): void;
 };
 
-function DockTools() {
-  const { session, preset, onTogglePreset, npcSpeed, onCycleNpcSpeed } = useUi();
+export function DockTools() {
+  const { session, preset, onTogglePreset, npcSpeed, onCycleNpcSpeed, mobile } = useUi();
   const t = useT();
   const live = session.live as LiveWithNpcSpeed | undefined;
   const [localSpeed, setLocalSpeed] = useState<NpcSpeedMultiplier>(() => live?.npcSpeed ?? 1);
@@ -341,7 +350,9 @@ function DockTools() {
   const speedText = `${speed}x`;
   const boosted = speed > 1;
   const presetLabel = t(preset === 'twilight' ? 'ui.hud.atmosphere.twilight' : 'ui.hud.atmosphere.sakura');
-  const atmoTip = t('ui.hud.atmosphere.tooltip', { mode: presetLabel });
+  const atmoTip = mobile
+    ? `${t('ui.hud.style')}: ${presetLabel}`
+    : t('ui.hud.atmosphere.tooltip', { mode: presetLabel });
   const speedTip = t('ui.hud.npcSpeed.tooltip');
   const speedAria = t('ui.hud.npcSpeed.label', { speed: speedText });
   return (
@@ -395,12 +406,13 @@ function ActionGrid({
   bar: HotbarVM;
   columns: number;
 }) {
-  const { store } = useUi();
+  const { store, mobile } = useUi();
+  const [expanded, expand] = useState(false);
   const t = useT();
   const [layout, setLayout] = useState(() => loadBar(identity));
   const [tab, setTab] = useState<TabSel>('all');
   const [requested, setPage] = useState(0);
-  const editing = !layout.locked;
+  const editing = !layout.locked && (!mobile || expanded);
   const tabs = useMemo(() => bar.tabs.map((x) => ({ ...x, slots: stackHotbarSlots(x.slots) })), [bar]);
   const current = tabs.find((x) => x.id === tab);
   const { page, pages, main, utility, order, displayRows } = useMemo(() => {
@@ -411,8 +423,9 @@ function ActionGrid({
     );
     const visible = current ? { main: current.slots.map((s) => s.id), utility: [] } : order;
     const displayRows = resolveBarRows(layout, all, visible, columns);
-    return { ...barPage(all, visible, columns * displayRows, requested), order, displayRows };
-  }, [columns, current, layout, requested, tabs]);
+    const size = mobile ? Math.max(visible.main.length, 1) : columns * displayRows;
+    return { ...barPage(all, visible, size, requested), order, displayRows };
+  }, [columns, current, layout, requested, tabs, mobile]);
 
   // Remember new actions once slotted, without writing on hover, charge or targeting updates.
   useEffect(() => {
@@ -440,6 +453,78 @@ function ActionGrid({
     } else if (change.type === 'rows' && next.rows !== null) {
       setPage(Math.floor((page * displayRows) / next.rows));
     }
+  }
+  if (mobile) {
+    const close = () => {
+      expand(false);
+      setTab('all');
+    };
+    return (
+      <div className={`lp-hand-actions ${expanded ? 'is-open' : ''}`}>
+        {expanded ? (
+          <div className="lp-hand-action-head">
+            {editing ? (
+              <>
+                <span>{t('ui.touch.edit')}</span>
+                <button
+                  type="button"
+                  className="lp-hand-icon"
+                  aria-label={t('ui.bar.reset')}
+                  onClick={() => edit({ type: 'reset' })}
+                >
+                  <Glyph name="restore" />
+                </button>
+              </>
+            ) : (
+              <div className="lp-hotbar__tabs" role="tablist">
+                {(['all', ...tabs.map((x) => x.id)] as TabSel[]).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    className={`lp-tab ${tab === id ? 'is-active' : ''}`}
+                    aria-selected={tab === id}
+                    onClick={() => setTab(id)}
+                  >
+                    {id === 'all' ? t('ui.hud.tab.all') : t(tabs.find((x) => x.id === id)?.label)}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="button"
+              className="lp-hand-icon"
+              aria-pressed={editing}
+              aria-label={editing ? t('ui.touch.done') : t('ui.touch.edit')}
+              onClick={() => edit({ type: 'toggle' })}
+            >
+              <Glyph name={editing ? 'unlock' : 'lock'} />
+            </button>
+            <button type="button" className="lp-hand-icon" aria-label={t('ui.common.close')} onClick={close}>
+              <Glyph name="close" />
+            </button>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="lp-hand-icon lp-hand-expand"
+            aria-label={t('ui.touch.actions')}
+            onClick={() => expand(true)}
+          >
+            <Glyph name="chevron" />
+          </button>
+        )}
+        {editing ? (
+          <HotbarEditor main={main} utility={utility} move={(from, to) => edit({ type: 'move', order, from, to })} />
+        ) : (
+          <div key={tab} className="lp-hand-ribbon">
+            {[...main, ...utility].map(
+              ({ slot }) => slot && <SlotButton key={slot.id} s={slot} actor={actor} onChoose={close} />,
+            )}
+          </div>
+        )}
+      </div>
+    );
   }
   const lockTip = t(editing ? 'ui.bar.lock' : 'ui.bar.unlock');
   return (
@@ -574,6 +659,7 @@ function ActionGrid({
 }
 
 export function Hotbar(props: SlotProps) {
+  const { mobile } = useUi();
   const actor = useActor();
   const bar = useSessionValue((vm) => (actor ? vm.hotbar(actor) : null));
   const identity = useSessionValue((_, s) => {
@@ -593,11 +679,11 @@ export function Hotbar(props: SlotProps) {
   const cfg = LAYOUTS[props.layout];
   return (
     <div className="lp-hotbar-wrap">
-      {cfg.actorCard ? <ActorCard actor={actor} compact={cfg.tacticalOrb} /> : null}
+      {!mobile && cfg.actorCard ? <ActorCard actor={actor} compact={cfg.tacticalOrb} /> : null}
       <ActionGrid key={identity} identity={identity} actor={actor} bar={bar} columns={cfg.hotbarCells} />
       <div className="lp-dock-right">
         <EndTurn endTurn={bar.endTurn} />
-        <DockTools />
+        {!mobile && <DockTools />}
       </div>
     </div>
   );

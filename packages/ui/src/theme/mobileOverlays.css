@@ -1,0 +1,787 @@
+/* The mobile HUD renders at 1:1. Keep the frame, header and close button outside the scrollport. */
+.lp-mobile {
+  --overlay-top: max(6px, env(safe-area-inset-top));
+  --overlay-right: max(8px, env(safe-area-inset-right));
+  --overlay-bottom: max(8px, env(safe-area-inset-bottom));
+  --overlay-left: max(8px, env(safe-area-inset-left));
+  --overlay-insets: var(--overlay-top) var(--overlay-right) var(--overlay-bottom) var(--overlay-left);
+}
+.lp-mobile :is(.lp-window-wrap, .lp-end, .lp-modal, .lp-rollview-wrap, .lp-reaction-wrap, .lp-mainmenu, .lp-vn-wrap) {
+  padding: var(--overlay-insets);
+  max-height: 100dvh;
+  overflow-wrap: anywhere;
+}
+.lp-mobile :is(.lp-layer--windows, .lp-layer--levelup) {
+  padding: 0;
+}
+.lp-mobile .lp-window-wrap,
+.lp-mobile .lp-reaction-wrap {
+  position: absolute;
+  inset: 0;
+  transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-backdrop);
+  pointer-events: auto;
+}
+.lp-mobile .lp-window-wrap--sheet:has(+ .lp-window-wrap--inv) {
+  display: none;
+}
+.lp-mobile :is(.lp-window, .lp-end__sheet, .lp-pause, .lp-reaction, .lp-rollview) {
+  max-width: 100%;
+  max-height: 100%;
+  min-width: 0;
+  overscroll-behavior: contain;
+}
+.lp-mobile :is(.lp-window, .lp-layer--menu, .lp-layer--scene, .lp-end, .lp-toast) .lp-btn,
+.lp-mobile :is(.lp-window, .lp-reaction) .lp-seg__opt {
+  min-width: 44px;
+  min-height: 44px;
+  padding-inline: 8px;
+  touch-action: manipulation;
+}
+.lp-mobile .lp-inv__hint {
+  font-size: 13px;
+}
+.lp-mobile .lp-window__head {
+  flex: none;
+  padding: 4px 6px 4px 10px;
+  gap: 6px;
+}
+.lp-mobile .lp-window__title {
+  font-size: 20px;
+}
+.lp-mobile .lp-window__body {
+  overscroll-behavior: contain;
+  padding: 10px;
+}
+.lp-mobile .lp-partyswitch {
+  max-width: 60%;
+  gap: 4px;
+  overflow-x: auto;
+  padding: 3px;
+  scrollbar-width: thin;
+}
+.lp-mobile .lp-partyswitch__btn {
+  flex: none;
+  width: 44px;
+  height: 46px;
+}
+.lp-mobile .lp-partyswitch__btn.is-active {
+  outline: 2px solid var(--ui-accent);
+}
+.lp-mobile :is(.lp-sheet-window, .lp-inv-window) {
+  height: min(840px, 100%);
+}
+.lp-mobile :is(.lp-sheet-window, .lp-inv-window) .lp-window__body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 0;
+  overflow: hidden;
+}
+.lp-mobile :is(.lp-sheet, .lp-inv) {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  align-content: start;
+  padding: 10px;
+  gap: 12px;
+}
+
+/* The three sheet pages keep both the party switch and the section selector in reach. */
+.lp-mobile .lp-sheet-window {
+  width: 760px;
+}
+.lp-mobile .lp-sheet-pages {
+  flex: none;
+  margin: 6px 8px 0;
+}
+.lp-mobile .lp-sheet-pages .lp-seg__opt {
+  flex: 1;
+}
+.lp-mobile .lp-sheet {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lp-mobile .lp-sheet:not([data-page="title"]) :is(.lp-sheet__hero, .lp-abilities, .lp-sheet__col--stats > :first-child),
+.lp-mobile .lp-sheet:not([data-page="skills"]) :is(.lp-skills, .lp-abilities + .lp-section-title),
+.lp-mobile .lp-sheet:not([data-page="features"]) .lp-sheet__col--wide,
+.lp-mobile .lp-sheet[data-page="features"] .lp-sheet__col--stats {
+  display: none;
+}
+.lp-mobile .lp-sheet__hero {
+  display: grid;
+  grid-template-columns: clamp(86px, 23vw, 150px) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+}
+.lp-mobile .lp-sheet__portrait {
+  grid-row: span 2;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 5 / 6;
+}
+.lp-mobile .lp-sheet__classes {
+  align-self: end;
+  font-size: 15px;
+}
+.lp-mobile .lp-sheet__hero .lp-xp {
+  align-self: start;
+}
+.lp-mobile .lp-sheet__hero > :is(.lp-sheet__desc, .lp-sheet__vitals, .lp-sheet__casting) {
+  grid-column: 1 / -1;
+}
+.lp-mobile .lp-sheet__vitals {
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 47%), 1fr));
+}
+.lp-mobile .lp-stat {
+  min-height: 46px;
+}
+.lp-mobile :is(.lp-stat span, .lp-ability__save, .lp-ability__abbr, .lp-xp__label) {
+  font-size: 12px;
+}
+.lp-mobile .lp-skills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  column-gap: 12px;
+}
+.lp-mobile .lp-sheet :is(.lp-skill, .lp-kw, .lp-defs) {
+  font-size: 14px;
+}
+.lp-mobile .lp-sheet :is(.lp-skill, .lp-chips, .lp-reactions) .lp-kw {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+}
+.lp-mobile .lp-reactions li,
+.lp-mobile .lp-reaction__policy,
+.lp-mobile .lp-reaction__options {
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.lp-mobile :is(.lp-reactions, .lp-reaction) .lp-seg {
+  flex: 1 1 320px;
+}
+.lp-mobile :is(.lp-reactions, .lp-reaction, .lp-levelup) .lp-seg__opt {
+  flex: 1 1 auto;
+  padding-inline: 4px;
+}
+
+/* Loot first, then bag, then equipment. The item actions use a separate, bounded scrollport. */
+.lp-mobile .lp-inv {
+  --ui-item-size: clamp(44px, 7vw, 54px);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "doll bag";
+}
+.lp-mobile .lp-window-wrap--inv.has-container .lp-inv {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-areas: "doll loot" "doll bag";
+  grid-template-rows: auto 1fr;
+}
+.lp-mobile .lp-inv__doll {
+  grid-area: doll;
+}
+.lp-mobile .lp-inv__bag {
+  grid-area: bag;
+}
+.lp-mobile .lp-container {
+  grid-area: loot;
+  border: 0;
+  padding: 0;
+  gap: 6px;
+}
+.lp-mobile .lp-doll {
+  grid-template-columns: 22% minmax(0, 1fr) 22%;
+  gap: 8px;
+}
+.lp-mobile .lp-doll__figure .lp-portrait-img {
+  position: absolute;
+  inset: 0;
+  min-height: 0;
+  max-height: none;
+}
+.lp-mobile .lp-doll__row {
+  justify-content: space-evenly;
+  gap: 4px;
+}
+.lp-mobile .lp-equip__label {
+  font-size: 11px;
+  white-space: normal;
+}
+.lp-mobile :is(.lp-bag, .lp-container__grid) {
+  grid-template-columns: repeat(auto-fill, var(--ui-item-size));
+  justify-content: space-between;
+  padding: 5px;
+  gap: 6px 4px;
+}
+.lp-mobile .lp-item {
+  touch-action: pan-y;
+  cursor: pointer;
+}
+.lp-mobile .lp-item[aria-pressed="true"] {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: 1px;
+  box-shadow: 0 0 14px var(--ui-glow);
+}
+.lp-mobile .lp-inv__foot {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lp-mobile .lp-inv__wbar {
+  width: 54px;
+}
+.lp-mobile .lp-item-actions {
+  flex: none;
+  max-height: 48%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--ui-accent);
+  background: var(--ui-bg-2);
+  padding: 6px 8px;
+  box-shadow: 0 -6px 18px var(--ui-shadow-color);
+}
+.lp-mobile .lp-item-actions__head,
+.lp-mobile .lp-item-actions__buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  justify-content: space-between;
+}
+.lp-mobile .lp-item-actions__head {
+  color: var(--ui-accent);
+  margin-bottom: 4px;
+}
+.lp-mobile .lp-item-actions__buttons {
+  flex-wrap: wrap;
+}
+.lp-mobile .lp-item-actions__buttons .lp-btn {
+  flex: 1 1 auto;
+  font-size: 14px;
+}
+.lp-mobile .lp-item-actions__buttons .lp-portrait-frame {
+  width: 30px;
+  height: 32px;
+  flex: none;
+}
+
+/* Pause, settings and main menu. */
+.lp-mobile :is(.lp-pause, .lp-mainmenu__panel, .lp-end__sheet, .lp-rollview, .lp-reaction) {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.lp-mobile .lp-pause {
+  padding: 14px;
+}
+.lp-mobile .lp-mainmenu {
+  justify-content: center;
+}
+.lp-mobile .lp-mainmenu__panel {
+  max-height: 100%;
+  padding: 12px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-frame-color);
+  border-radius: var(--ui-radius);
+  box-shadow: var(--ui-shadow);
+}
+.lp-mobile .lp-mainmenu__title {
+  font-size: clamp(34px, 11vw, 58px);
+}
+.lp-mobile .lp-mainmenu__nav {
+  width: auto;
+}
+.lp-mobile .lp-mainmenu .lp-modal {
+  z-index: 2;
+}
+.lp-mobile .lp-settings {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+  gap: 16px;
+}
+.lp-mobile .lp-setting {
+  min-height: 48px;
+  gap: 6px;
+}
+.lp-mobile .lp-setting__label {
+  font-size: 14px;
+}
+.lp-mobile .lp-settings .lp-seg {
+  display: flex;
+}
+.lp-mobile .lp-settings .lp-seg__opt {
+  flex: 1;
+}
+.lp-mobile .lp-slider input {
+  height: 44px;
+  width: clamp(100px, 36vw, 134px);
+  margin: 0;
+}
+.lp-mobile .lp-toggle {
+  width: 46px;
+  height: 44px;
+  border: 0;
+  background: transparent;
+}
+.lp-mobile .lp-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 9px 0;
+  border: 1px solid var(--ui-btn-frame);
+  border-radius: 999px;
+  background: var(--ui-bg-3);
+}
+.lp-mobile .lp-toggle.is-on::before {
+  background: var(--ui-glow);
+}
+.lp-mobile .lp-toggle__knob {
+  top: 12px;
+  width: 20px;
+  height: 20px;
+}
+
+/* End of chapter and level-up preview. */
+.lp-mobile .lp-end__sheet {
+  padding: 12px;
+  gap: 10px;
+}
+.lp-mobile .lp-end__title {
+  font-size: clamp(26px, 5vw, 36px);
+}
+.lp-mobile .lp-end__cols,
+.lp-mobile .lp-levelup__body {
+  gap: 14px;
+}
+.lp-mobile :is(.lp-end__foot, .lp-end__xplabel, .lp-end__levelups, .lp-levelup__foot, .lp-levelup__change) {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lp-mobile .lp-end__lu {
+  flex: 1 1 130px;
+  text-align: center;
+  padding: 6px;
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-3);
+}
+.lp-mobile .lp-end__lu .lp-btn {
+  margin-top: auto;
+}
+.lp-mobile .lp-end__foot .lp-btn {
+  flex: 1 1 180px;
+}
+.lp-mobile .lp-levelup__body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.lp-mobile .lp-levelup__hero {
+  flex-direction: row;
+  justify-content: center;
+  gap: 14px;
+}
+.lp-mobile .lp-levelup__portrait {
+  flex: none;
+  width: 58px;
+  height: 68px;
+}
+.lp-mobile .lp-levelup__levels {
+  gap: 6px;
+  font-size: 24px;
+}
+.lp-mobile .lp-levelup__levels b {
+  font-size: 32px;
+}
+.lp-mobile .lp-levelup__mode {
+  align-self: stretch;
+}
+.lp-mobile .lp-levelup__grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+.lp-mobile .lp-levelup__ab {
+  padding: 6px 2px 3px;
+  grid-template-columns: 1fr 1fr;
+  justify-items: center;
+  gap: 3px;
+}
+.lp-mobile .lp-levelup__score {
+  grid-row: auto;
+  font-size: 20px;
+}
+.lp-mobile .lp-levelup__btns {
+  grid-column: 1 / -1;
+  grid-row: auto;
+  flex-direction: row;
+}
+.lp-mobile .lp-levelup__btns .lp-btn--icon {
+  font-size: 20px;
+}
+.lp-mobile .lp-levelup__note {
+  font-size: 13px;
+}
+
+/* The two VN modes share a stage. Give long lines and long choice lists their own scrollports. */
+.lp-mobile .lp-vn-wrap {
+  --stage-height: calc(100dvh - var(--overlay-top) - var(--overlay-bottom) - 54px);
+  padding-top: 16px;
+}
+.lp-mobile .lp-vn .lp-vn__stage {
+  grid-template-columns: 15% minmax(0, 1fr) 15%;
+  gap: 12px;
+}
+.lp-mobile .lp-vn__portrait {
+  width: min(100%, 150px);
+  height: auto;
+  aspect-ratio: 4 / 5;
+}
+.lp-mobile .lp-vn__flankname {
+  min-width: 0;
+  max-width: 100%;
+  padding-inline: 5px;
+  white-space: normal;
+  font-size: 13px;
+}
+.lp-mobile .lp-vn__center {
+  max-height: var(--stage-height);
+  gap: 8px;
+}
+.lp-mobile .lp-vn__bubble,
+.lp-mobile .lp-vn__dock {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.lp-mobile .lp-vn__bubble {
+  flex-shrink: 0;
+  max-height: calc(var(--stage-height) - 60px);
+  padding: 8px 12px 12px;
+}
+.lp-mobile .lp-vn__center:has(.lp-vn__opts) .lp-vn__bubble {
+  max-height: calc(var(--stage-height) * 0.55);
+}
+.lp-mobile .lp-vn__bubble-head,
+.lp-mobile .lp-vn__tags {
+  gap: 4px;
+}
+.lp-mobile .lp-vn__text {
+  margin-top: 6px;
+  font-size: 16px;
+  line-height: 1.4;
+}
+.lp-mobile .lp-vn__bubble:has(.lp-vn__histbtn.is-open) .lp-vn__bubble-head {
+  position: sticky;
+  top: -8px;
+  background: var(--ui-vn-bubble-c1);
+}
+.lp-mobile .lp-vn__history {
+  max-height: none;
+  overflow: visible;
+}
+.lp-mobile .lp-vn__histbtn {
+  min-height: 44px;
+  flex: none;
+}
+.lp-mobile .lp-vn__optbtn {
+  min-height: 46px;
+  padding: 7px 9px;
+  gap: 7px;
+  font-size: 15px;
+  transform: none;
+}
+.lp-mobile .lp-vn__check {
+  margin-right: 4px;
+  white-space: normal;
+}
+.lp-mobile .lp-vn__bubble::before,
+.lp-mobile .lp-vn__bubble::after {
+  display: none;
+}
+.lp-mobile .lp-vn__continue {
+  align-self: stretch;
+}
+
+/* Rolls and reactions. */
+.lp-mobile :is(.lp-rollview, .lp-reaction) {
+  gap: 8px;
+  padding: 12px;
+}
+.lp-mobile .lp-rollview__stage {
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  gap: 4px;
+}
+.lp-mobile .lp-rollview__dice {
+  gap: 0;
+}
+.lp-mobile .lp-d20 {
+  width: min(var(--d20-size), 40vw);
+  height: auto;
+  aspect-ratio: 1;
+}
+.lp-mobile .is-dual .lp-d20 {
+  width: min(var(--d20-size), 21vw);
+}
+.lp-mobile .lp-rollview__dcnum {
+  font-size: 34px;
+}
+.lp-mobile .lp-rollview__chancenum {
+  font-size: 24px;
+}
+.lp-mobile :is(.lp-rollview__dclabel, .lp-rollview__chancelabel) {
+  letter-spacing: normal;
+}
+.lp-mobile .lp-rollview__actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  gap: 6px;
+}
+.lp-mobile .lp-rollview__insp {
+  width: 100%;
+  font-size: 13px;
+}
+.lp-mobile .lp-reaction__changes {
+  font-size: 14px;
+}
+.lp-mobile .lp-reaction__actions .lp-btn {
+  font-size: 14px;
+  letter-spacing: normal;
+}
+.lp-mobile .lp-reaction__options .lp-seg {
+  flex-wrap: wrap;
+  flex-basis: 180px;
+}
+
+/* Non-blocking combat feedback. Only actionable toasts capture a tap. */
+.lp-mobile .lp-toasts {
+  top: calc(var(--overlay-top) + 52px);
+  left: var(--overlay-left);
+  right: var(--overlay-right);
+  transform: none;
+  pointer-events: none;
+}
+.lp-mobile .lp-toast {
+  width: min(100%, 480px);
+  min-width: 0;
+  gap: 6px;
+  padding: 6px 8px;
+  pointer-events: none;
+  overflow-wrap: anywhere;
+}
+.lp-mobile .lp-toast__action {
+  pointer-events: auto;
+  max-width: 40%;
+}
+.lp-mobile .lp-toast:nth-last-child(n + 3) {
+  display: none;
+}
+.lp-mobile .lp-cutins {
+  padding-top: calc(var(--overlay-top) + 18dvh);
+}
+.lp-mobile .lp-cutin__band {
+  gap: 12px;
+  padding: 30px calc(11% + env(safe-area-inset-right)) 32px calc(10% + env(safe-area-inset-left));
+}
+.lp-mobile .lp-cutin__portrait {
+  width: clamp(70px, 22vw, 164px);
+  height: clamp(70px, 16vw, 94px);
+}
+.lp-mobile .lp-cutin__text {
+  --ui-cutin-title-size: clamp(19px, 4vw, 28px);
+  --ui-cutin-line-size: 16px;
+  overflow-wrap: anywhere;
+}
+.lp-mobile .lp-cutin__badge {
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+
+@media (max-width: 639px) {
+  .lp-mobile .lp-window__head {
+    flex-wrap: wrap;
+    row-gap: 2px;
+  }
+  .lp-mobile .lp-partyswitch {
+    order: 1;
+    flex: 1 0 100%;
+    max-width: 100%;
+    justify-content: safe center;
+  }
+  .lp-mobile .lp-inv,
+  .lp-mobile .lp-window-wrap--inv.has-container .lp-inv {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "bag" "doll";
+    grid-template-rows: auto;
+  }
+  .lp-mobile .lp-window-wrap--inv.has-container .lp-inv {
+    grid-template-areas: "loot" "bag" "doll";
+  }
+  .lp-mobile .lp-bag .lp-item--empty:nth-child(n + 7) {
+    display: none;
+  }
+  .lp-mobile .lp-doll {
+    width: min(100%, 380px);
+    margin-inline: auto;
+  }
+  .lp-mobile .lp-end__cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-mobile .lp-rollview__label {
+    font-size: 24px;
+  }
+}
+
+@media (max-width: 559px), (max-width: 639px) and (min-height: 521px) {
+  .lp-mobile .lp-vn .lp-vn__stage {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .lp-mobile .lp-vn__flank {
+    flex-direction: row;
+    transform: none;
+    gap: 4px;
+  }
+  .lp-mobile .lp-vn__flank--right {
+    flex-direction: row-reverse;
+  }
+  .lp-mobile .lp-vn__portrait {
+    flex: none;
+    width: clamp(48px, 9dvh, 78px);
+  }
+  .lp-mobile .lp-vn__flankname {
+    font-size: 12px;
+    max-height: 4.5em;
+    overflow: hidden;
+  }
+  .lp-mobile .lp-vn__center {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    --stage-height: calc(100dvh - var(--overlay-top) - var(--overlay-bottom) - 74px - 12dvh);
+  }
+  .lp-mobile .lp-vn__histbtn span:first-of-type {
+    display: none;
+  }
+}
+
+@media (max-width: 350px) {
+  .lp-mobile .lp-levelup__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lp-mobile .lp-rollview__actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Short landscape: use the second half of the screen instead of pushing primary actions below the fold. */
+@media (max-height: 520px) and (min-width: 560px) {
+  .lp-mobile .lp-sheet[data-page="title"] {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .lp-mobile .lp-sheet__hero {
+    grid-template-columns: 78px 1fr;
+  }
+  .lp-mobile .lp-pause {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 550px;
+    padding: 8px;
+    gap: 6px;
+  }
+  .lp-mobile .lp-pause__title {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .lp-mobile .lp-mainmenu__panel {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 640px;
+  }
+  .lp-mobile .lp-mainmenu__title {
+    font-size: 38px;
+  }
+  .lp-mobile .lp-mainmenu__nav {
+    grid-column: 2;
+    grid-row: 1 / 4;
+  }
+  .lp-mobile .lp-rollview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    width: 740px;
+    padding: 6px 10px;
+    gap: 4px 12px;
+  }
+  .lp-mobile .lp-rollview__head,
+  .lp-mobile .lp-rollview__stage {
+    grid-column: 1;
+  }
+  .lp-mobile .lp-rollview__stage {
+    grid-row: 2 / 5;
+  }
+  .lp-mobile .lp-rollview__label {
+    font-size: 22px;
+  }
+  .lp-mobile .lp-rollview__result {
+    grid-column: 2;
+    grid-row: 1;
+    line-height: 1.15;
+  }
+  .lp-mobile .lp-rollview__actions {
+    grid-column: 2;
+    padding-top: 4px;
+    font-size: 14px;
+  }
+  .lp-mobile .lp-d20 {
+    width: min(20vw, 40dvh);
+  }
+  .lp-mobile .is-dual .lp-d20 {
+    width: min(11vw, 28dvh);
+  }
+  .lp-mobile .lp-reaction {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 710px;
+    padding: 8px;
+    gap: 6px 14px;
+    align-items: center;
+    font-size: 14px;
+  }
+  .lp-mobile .lp-reaction > * {
+    grid-column: 1;
+  }
+  .lp-mobile .lp-reaction__options {
+    grid-area: 1 / 2;
+  }
+  .lp-mobile .lp-reaction__actions {
+    grid-area: 2 / 2;
+  }
+  .lp-mobile .lp-reaction__policy {
+    grid-area: 3 / 2 / 6;
+  }
+  .lp-mobile .lp-reaction__portrait {
+    width: 44px;
+    height: 54px;
+  }
+  .lp-mobile .lp-vn .lp-vn__stage {
+    grid-template-columns: 10% minmax(0, 1fr) 10%;
+    gap: 6px;
+  }
+  .lp-mobile .lp-vn__center:has(.lp-vn__opts) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: end;
+  }
+  .lp-mobile .lp-vn__center:has(.lp-vn__opts) :is(.lp-vn__bubble, .lp-vn__dock) {
+    max-height: var(--stage-height);
+  }
+  .lp-mobile .lp-vn__histbtn span:first-of-type {
+    display: none;
+  }
+  .lp-mobile .lp-vn__text,
+  .lp-mobile .lp-vn__optbtn {
+    font-size: 14px;
+  }
+  .lp-mobile .lp-vn__check {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
+  .lp-mobile .lp-toast:not(:last-child) {
+    display: none;
+  }
+}

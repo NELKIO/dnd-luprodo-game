@@ -1,10 +1,10 @@
 import { createMockSession } from '@luprodo/game';
-import { createCameraController, type ThreeCtx } from '@luprodo/render-core';
+import { createCameraController, createThreeContext, type ThreeCtx } from '@luprodo/render-core';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AssetLoader, createAssetLoader } from '../src/assets';
 import * as buildMap from '../src/buildMap';
-import { createScene3D } from '../src/scene3d';
+import { createScene3D, type Scene3DOptions } from '../src/scene3d';
 import { sharedCacheUsers } from '../src/sharedCaches';
 
 // Только границы с браузером и сетью. Персонажи, presenter и очередь сессии настоящие.
@@ -13,14 +13,15 @@ vi.mock('@luprodo/render-core', async (importOriginal) => {
   const core = await importOriginal<typeof import('@luprodo/render-core')>();
   return {
     ...core,
-    createThreeContext: () => ({
+    createThreeContext: vi.fn(() => ({
       scene: new THREE.Scene(),
-      canvas: { addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      canvas: { style: {}, addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      setPixelRatio: vi.fn(),
       renderer: { shadowMap: {}, info: {} },
       size: { width: 800, height: 600, pixelRatio: 1 },
       onResize: vi.fn(() => vi.fn()),
       dispose: vi.fn(),
-    }),
+    })),
     createCameraController: vi.fn(core.createCameraController),
     createOverlayLayer: () => ({ dispose: vi.fn() }),
     pickMap: (_ctx: ThreeCtx, _map: unknown, _x: number, _y: number, colliders: Map<string, THREE.Object3D>) =>
@@ -28,7 +29,7 @@ vi.mock('@luprodo/render-core', async (importOriginal) => {
   };
 });
 
-function setup() {
+function setup(quality: 'low' | 'high' = 'low', options: Partial<Scene3DOptions> = {}) {
   const session = createMockSession('roll');
   const stateSub = vi.spyOn(session, 'subscribe');
   const presentationSub = vi.spyOn(session.presentation, 'subscribe');
@@ -45,24 +46,48 @@ function setup() {
     dispose: vi.fn(),
   };
   const scene = createScene3D(
-    { session, container: {} as HTMLElement, quality: 'low', assetsBase: '/assets' },
+    { session, container: {} as HTMLElement, quality, assetsBase: '/assets' },
     {
       materialMode: 'flat',
       decorDensity: 0,
       postprocess: false,
       autoStart: false,
+      ...options,
     },
   );
   return { session, scene, loader, stateSub, presentationSub };
 }
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
 
 describe('Scene3D без WebGL', () => {
+  it.each([true, false])('DPR на старте и при целочисленном апскейле, coarse=%s', (coarse) => {
+    vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)' && coarse }));
+    vi.stubGlobal('devicePixelRatio', 3);
+    const { scene } = setup('high');
+    try {
+      expect(vi.mocked(createThreeContext).mock.calls[0]?.[1].maxPixelRatio).toBe(coarse ? 1.25 : 1.5);
+      expect(scene.resolution?.ratio).toBe(coarse ? 1 : 1.25);
+    } finally {
+      scene.dispose();
+    }
+    const { scene: pixel } = setup('high', { internalHeight: 450 });
+    try {
+      const ratio = vi.mocked(pixel.three.setPixelRatio)?.mock.calls[0]?.[0];
+      expect.assert(typeof ratio === 'function');
+      expect(ratio(844, 360, 3)).toBe(coarse ? 1 : 1.5);
+      expect(ratio(360, 844, 3)).toBe(0.5);
+      expect(pixel.resolution).toBeNull();
+    } finally {
+      pixel.dispose();
+    }
+  });
+
   it('skipAll во время подачи: скрытый до spawn персонаж видим и доступен для pick без sync и кадра', async () => {
     vi.useFakeTimers();
     const { session, scene, loader } = setup();

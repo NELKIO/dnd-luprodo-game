@@ -12,7 +12,7 @@
  * render-core и scene3d; рендер, который подаёт ввод сам, выставляет `ownsInput: true`.
  */
 import type { GameSession } from '@luprodo/game';
-import type { Renderer, SkinId } from '@luprodo/render-core';
+import { type Renderer, type SkinId, TOUCH_PAN_THRESHOLD_PX } from '@luprodo/render-core';
 import type { NpcSpeedMultiplier } from '@luprodo/ui';
 import type { AnySkin, FallbackReason, LoadedSkin, SkinEntry } from './skins';
 import { type AtmospherePreset, DEFAULT_PRESET } from './url';
@@ -271,7 +271,21 @@ export class SkinHost {
       const r = live();
       if (e && r) session.input.pointerMove(local(r, e));
     };
+    // Camera capture happens on the canvas. A drag, pinch or cancelled contact consumes
+    // the whole gesture, including the last finger to lift after a pinch.
+    const fingers = new Set<number>();
+    let tap: PointerEvent | undefined;
+    let hold: ReturnType<typeof setTimeout> | undefined;
+    const abandon = () => {
+      clearTimeout(hold);
+      tap = undefined;
+      if (session.input.snapshot().touchPreview) session.input.clearHover?.();
+    };
     const onMove = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        if (tap && Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) >= TOUCH_PAN_THRESHOLD_PX) abandon();
+        return;
+      }
       if (rightDown && e.pointerId === rightDown.id && !rightDown.moved) {
         if (Math.hypot(e.clientX - rightDown.x, e.clientY - rightDown.y) >= RIGHT_DRAG_PX) {
           rightDown.moved = true;
@@ -283,6 +297,21 @@ export class SkinHost {
     const onDown = (e: PointerEvent) => {
       const r = live();
       if (!r) return;
+      if (e.pointerType === 'touch') {
+        pending = null;
+        fingers.add(e.pointerId);
+        if (fingers.size !== 1 || !e.isPrimary) return abandon();
+        tap = e;
+        hold = setTimeout(() => {
+          if (live() !== r || !tap) return;
+          const pick = local(r, tap);
+          if (!pick.entity) return;
+          abandon();
+          session.input.inspect?.(pick.entity);
+          session.input.key('KeyV');
+        }, 480);
+        return;
+      }
       if (e.button === 0) {
         // Alt+Left-drag зарезервирован под панорамирование камеры.
         if (e.altKey) return;
@@ -295,6 +324,18 @@ export class SkinHost {
       }
     };
     const onUp = (e: PointerEvent) => {
+      if (fingers.delete(e.pointerId)) {
+        clearTimeout(hold);
+        const start = tap;
+        tap = undefined;
+        const r = live();
+        if (!r || !start || Math.hypot(e.clientX - start.clientX, e.clientY - start.clientY) >= TOUCH_PAN_THRESHOLD_PX)
+          return;
+        const pick = local(r, e);
+        if (session.input.tap) session.input.tap(pick);
+        else session.input.pointerDown(pick, 'left');
+        return;
+      }
       if (!rightDown || e.pointerId !== rightDown.id || e.button !== 2) return;
       const d = rightDown;
       rightDown = null;
@@ -303,7 +344,12 @@ export class SkinHost {
       const r = live();
       if (r) session.input.pointerDown(local(r, e), 'right', d.mods);
     };
+    const onBlur = () => {
+      if (fingers.size) abandon();
+      fingers.clear();
+    };
     const onCancel = (e: PointerEvent) => {
+      if (fingers.delete(e.pointerId)) abandon();
       if (rightDown && e.pointerId === rightDown.id) rightDown = null;
     };
     const onMenu = (e: Event) => e.preventDefault();
@@ -311,6 +357,8 @@ export class SkinHost {
     el.addEventListener('pointerdown', onDown);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('pointercancel', onCancel);
+    window.addEventListener('blur', onBlur);
+    el.addEventListener('lostpointercapture', onCancel);
     el.addEventListener('contextmenu', onMenu);
     return () => {
       if (raf) cancelAnimationFrame(raf);
@@ -319,6 +367,9 @@ export class SkinHost {
       el.removeEventListener('pointerdown', onDown);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onCancel);
+      window.removeEventListener('blur', onBlur);
+      clearTimeout(hold);
+      el.removeEventListener('lostpointercapture', onCancel);
       el.removeEventListener('contextmenu', onMenu);
     };
   }

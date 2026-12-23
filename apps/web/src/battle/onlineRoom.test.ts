@@ -308,6 +308,9 @@ describe('hostless battle room', () => {
     const { host, guest, start, end, flush, invite, hostBrowser, guestBrowser } = await pair();
     await start(duel(host, guest));
     await end();
+    await end();
+    const expectedHistory = structuredClone(session(host).debug.events());
+    expect(expectedHistory.length).toBeGreaterThan(2);
     const hash = stateHash(state(host));
     const ids = [host.playerId, guest.playerId];
     await close(host);
@@ -327,6 +330,8 @@ describe('hostless battle room', () => {
     expect([h.playerId, g.playerId]).toEqual(ids);
     expect(h.get().offline).toEqual([]);
     expect([stateHash(state(h)), stateHash(state(g))]).toEqual([hash, hash]);
+    expect(session(h).debug.events()).toEqual(expectedHistory);
+    expect(session(g).debug.events()).toEqual(expectedHistory);
     expect(session(h.get().turn === 'mine' ? h : g).send({ t: 'endTurn', actor: actor(h) }).ok).toBe(true);
     await flush();
     expect(stateHash(state(h))).toBe(stateHash(state(g)));

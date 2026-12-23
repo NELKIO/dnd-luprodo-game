@@ -73,7 +73,8 @@ function weaponGlyph(kind?: 'melee' | 'ranged' | 'spell'): GlyphName {
 }
 
 export function HoverPreview(props: SlotProps) {
-  const { session, worldToScreen } = useUi();
+  const { session, worldToScreen, mobile } = useUi();
+  const held = useSessionValue((_, s) => !!s.input.snapshot().touchPreview);
   const pinnedHover = usePinnedHover();
   const scale = useScale();
   const t = useT();
@@ -126,6 +127,8 @@ export function HoverPreview(props: SlotProps) {
     );
   }, [atX, atY, scale, props.layout, mode, info, pinnedHover]);
 
+  if (held) return <TapPreview info={live} />;
+  if (mobile && targeting && !live?.reasons.length) return <TargetingChip info={live ?? undefined} />;
   if (!info) {
     return targeting ? <TargetingChip info={live ?? undefined} /> : null;
   }
@@ -158,7 +161,7 @@ export function HoverPreview(props: SlotProps) {
           : info.warnings[0]
             ? t(info.warnings[0].text)
             : t('ui.hover.invalid');
-    if (targeting && (!placed || isSelfConfirm)) {
+    if (targeting && (mobile || !placed || isSelfConfirm)) {
       return <TargetingChip info={info} invalidReason={reasonText} />;
     }
     return (
@@ -368,8 +371,110 @@ export function HoverPreview(props: SlotProps) {
   );
 }
 
+function TapPreview({ info }: { info: HoverInfoVM | null }) {
+  const { session, setWindows } = useUi();
+  const { input } = session;
+  const t = useT();
+  const target = input.hover?.entity;
+  const reason = info?.reasons[0];
+  const name = info?.title ?? info?.action?.name ?? (target ? session.vm.portrait(target)?.name : undefined);
+  const cancel = () => input.clearHover?.();
+  const scene = input.mode;
+  const addTarget = scene.kind === 'targeting' && scene.needed > scene.picked.length + 1;
+  const preview = info?.preview.filter(
+    (p) =>
+      'key' in p &&
+      ['ui.preview.talk', 'ui.preview.open', 'ui.preview.pickLock', 'ui.preview.climb', 'ui.preview.loot'].includes(
+        p.key,
+      ),
+  );
+  const affected = input.overlay.aoe?.affected ?? [];
+  const allies = affected.filter((id) => session.getState().party.members.includes(id));
+  const action =
+    info?.cursor === 'move'
+      ? t('ui.touch.move')
+      : addTarget || info?.cursor === 'default'
+        ? t('ui.touch.pick')
+        : t('ui.hud.confirm');
+  return (
+    <section className="lp-hand-preview" aria-live="polite">
+      <div className="lp-hand-stats">
+        {name && <b>{t(name)}</b>}
+        {info?.targetHp && (
+          <span>
+            {info.targetHp.current}/{info.targetHp.max} ♥
+          </span>
+        )}
+        {info?.targetAc !== undefined && <span>{t('ui.hud.acValue', { n: info.targetAc })}</span>}
+        {info?.action && info.title && <span>{t(info.action.name)}</span>}
+        {preview?.map((p) => (
+          <span key={t(p)}>{t(p)}</span>
+        ))}
+        {info?.path && (
+          <strong>
+            <Glyph name="boot" /> {t('ui.common.meters', { m: Math.round(info.path.cost * 10) / 10 })}
+          </strong>
+        )}
+        {info?.hitChance !== undefined && <strong>{t.pct(info.hitChance)}</strong>}
+        {info?.save && (
+          <strong>{t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}</strong>
+        )}
+        {info?.expectedDamage && <span className="lp-dice">{info.expectedDamage.dice}</span>}
+        {info?.heal && <span className="lp-hover__heal">+{info.heal.dice}</span>}
+        {affected.length > 0 && (
+          <span>
+            <Glyph name="target" /> {affected.length}
+          </span>
+        )}
+        {info?.selfSummary && <span>{t(info.selfSummary)}</span>}
+        {info?.modifiers.map((m) => (
+          <small key={t(m.label)}>
+            {t(m.label)} {m.value !== undefined ? t.signed(m.value) : m.dice}
+          </small>
+        ))}
+        {info?.warnings.map((w) => (
+          <em key={w.kind}>
+            <Glyph name="warning" />
+            {w.kind === 'opportunityAttack'
+              ? t('ui.hover.oaShort')
+              : w.kind === 'friendlyFire' && allies.length
+                ? t('ui.hover.friendlyFireList', {
+                    names: allies.map((id) => t(session.vm.portrait(id)?.name)).join(', '),
+                  })
+                : t(w.text)}
+          </em>
+        ))}
+        {reason && <em>{t(`rules.reason.${reason.code}`, reason.params)}</em>}
+      </div>
+      <div className="lp-hand-confirm">
+        <button type="button" className="lp-hand-icon" aria-label={t('ui.touch.cancel')} onClick={cancel}>
+          <Glyph name="close" />
+        </button>
+        {target && (
+          <button
+            type="button"
+            className="lp-hand-icon"
+            aria-label={t('ui.tip.examine')}
+            onClick={() => {
+              input.inspect?.(target);
+              setWindows((w) => ({ ...w, sheet: target }));
+            }}
+          >
+            <Glyph name="eye" />
+          </button>
+        )}
+        {info?.valid && (
+          <button type="button" className="lp-btn lp-btn--primary" onClick={() => input.confirmTap?.()}>
+            {action}
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
 function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
-  const { session } = useUi();
+  const { session, mobile } = useUi();
   const t = useT();
   const chip = useSessionValue((vm, s) => {
     const snap = s.input.snapshot();
@@ -419,6 +524,9 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
   return (
     <div className="lp-targeting lp-frame">
       {chip.name ? <span className="lp-targeting__name lp-title">{t(chip.name)}</span> : null}
+      {mobile && !chip.canConfirm && chip.needed === 1 && (
+        <span className="lp-targeting__count">{t('ui.touch.target')}</span>
+      )}
       {chip.upcast && chip.upcast.length > 1 ? (
         <fieldset className="lp-targeting__upcast" aria-label={t('ui.hud.circle')}>
           <span className="lp-targeting__sub">{t('ui.hud.circle')}:</span>
@@ -431,6 +539,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
                 type="button"
                 className={`lp-targeting__circle ${active ? 'is-active' : ''}`}
                 aria-pressed={active}
+                disabled={mobile && active}
                 title={hint ? t(hint) : undefined}
                 onClick={(e) => {
                   e.currentTarget.blur();
@@ -454,7 +563,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
                 type="button"
                 className={`lp-targeting__variant ${active ? 'is-active' : ''}`}
                 aria-pressed={active}
-                disabled={!v.enabled}
+                disabled={!v.enabled || (mobile && active)}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   session.input.beginAction(v.choice, chip.actor);
@@ -547,7 +656,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
           session.input.cancel();
         }}
       >
-        {t('ui.hud.cancelTargeting')}
+        {t(mobile ? 'ui.touch.cancel' : 'ui.hud.cancelTargeting')}
       </button>
     </div>
   );
