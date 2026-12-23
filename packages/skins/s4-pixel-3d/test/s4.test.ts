@@ -382,6 +382,33 @@ describe('S4 settings, anti-flicker & scene3d option mapping', () => {
     expect(typeof opts.cameraRigs).toBe('function');
   });
 
+  it.each([
+    [390, 844],
+    [375, 667],
+  ])('keeps neighbouring creatures and feet above the dock on %ix%i', (width, height) => {
+    const host = mockViewHost(width, height);
+    const { free, tactical } = createS4CameraRigs(resolveS4Settings('high'))(host as never, {
+      bounds: { minX: 0, maxX: 20, minZ: 0, maxZ: 20 },
+      heightAt: () => 0,
+      terrainAt: () => 0,
+      map: {} as never,
+    });
+    expect.assert(tactical);
+    for (const rig of [free, tactical]) {
+      rig.activate();
+      rig.focus({ x: 10, y: 0, z: 10 }, { instant: true });
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(rig.camera.quaternion);
+      for (const x of [-2.8, 0, 2.8])
+        for (const y of [0, 1.9]) {
+          const p = new THREE.Vector3(10, y, 10).addScaledVector(right, x).project(rig.camera);
+          expect(Math.abs(p.x)).toBeLessThan(0.6);
+          expect(p.y).toBeGreaterThan(-0.34);
+          expect(p.y).toBeLessThan(0.6);
+        }
+      rig.dispose();
+    }
+  });
+
   it('creates dynamic-perspective dolly-zoom camera rigs with smooth free rotation', () => {
     const settings = resolveS4Settings('high');
     const factory = createS4CameraRigs(settings);

@@ -499,6 +499,27 @@
   align-self: stretch;
 }
 
+/* Leave the trigger visible in the upper half while keeping every reaction control unclipped. */
+.lp-mobile .lp-reaction-wrap {
+  inset: 0;
+  right: 0;
+  top: 0;
+  max-width: none;
+  max-height: 100dvh;
+  align-items: flex-end;
+  background: none;
+  pointer-events: none;
+}
+.lp-mobile .lp-reaction {
+  max-height: min(64dvh, 480px);
+  padding: 10px 12px;
+  gap: 6px;
+  pointer-events: auto;
+}
+.lp-mobile .lp-reaction > * {
+  flex-shrink: 0;
+}
+
 /* Rolls and reactions. */
 .lp-mobile :is(.lp-rollview, .lp-reaction) {
   gap: 8px;
@@ -733,26 +754,16 @@
   .lp-mobile .is-dual .lp-d20 {
     width: min(11vw, 28dvh);
   }
+  .lp-mobile .lp-reaction-wrap {
+    justify-content: flex-end;
+  }
   .lp-mobile .lp-reaction {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    width: 710px;
+    max-height: 100%;
+    width: 43vw;
     padding: 8px;
     gap: 6px 14px;
     align-items: center;
     font-size: 14px;
-  }
-  .lp-mobile .lp-reaction > * {
-    grid-column: 1;
-  }
-  .lp-mobile .lp-reaction__options {
-    grid-area: 1 / 2;
-  }
-  .lp-mobile .lp-reaction__actions {
-    grid-area: 2 / 2;
-  }
-  .lp-mobile .lp-reaction__policy {
-    grid-area: 3 / 2 / 6;
   }
   .lp-mobile .lp-reaction__portrait {
     width: 44px;

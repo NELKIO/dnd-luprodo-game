@@ -68,6 +68,8 @@ export type UiText = { key: string; params?: Record<string, UiParam>; rich?: boo
 
 /** Приёмник событий для анимации. `Renderer` из render-core расширяет этот интерфейс (решение: без цикла game ↔ render-core). */
 export interface PresentationSink {
+  /** Starts individual combat moves via notifyImpact, rather than all at packet start. */
+  readonly stagesMovement?: boolean;
   /** Проиграть пакет событий; Promise — «анимация закончена». */
   present(events: GameEvent[]): Promise<void>;
 }

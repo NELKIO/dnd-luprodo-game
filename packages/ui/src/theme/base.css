@@ -3305,12 +3305,15 @@
 }
 .lp-hover__top {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
+  gap: 4px 12px;
 }
 .lp-hover__target {
   display: inline-flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: 6px;
   min-width: 0;
@@ -3366,11 +3369,14 @@
 .lp-hover__hp {
   font-size: 12px;
   color: var(--ui-text-dim);
+  white-space: nowrap;
 }
 .lp-hover__metrics {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: baseline;
   gap: 8px;
+  white-space: nowrap;
 }
 .lp-hover__pct {
   font-size: 22px;
@@ -4237,12 +4243,16 @@
 /* ─── Реакция (UX-5) ────────────────────────────────────────────────────── */
 .lp-reaction-wrap {
   position: absolute;
-  left: 50%;
-  top: 22%;
-  transform: translateX(-50%);
+  right: 16px;
+  top: 76px;
+  max-width: min(440px, 41%);
+  max-height: calc(100% - 340px);
+  display: flex;
   pointer-events: auto;
 }
 .lp-reaction {
+  max-width: 100%;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 10px;

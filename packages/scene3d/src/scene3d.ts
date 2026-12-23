@@ -1114,13 +1114,16 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         r.camera.far = 400;
         r.camera.updateProjectionMatrix();
       }
+      // Rendered roots include procedural movement (notably the jump arc).
+      const position = (id: EntityId) => characters.get(id)?.root.position ?? session.live.get(id)?.pos;
       controller = createCameraController(ctx, {
         free: rigs.free,
         ...(rigs.tactical ? { tactical: rigs.tactical } : {}),
-        resolveEntity: (id) => session.live.get(id)?.pos,
+        resolveEntity: position,
       });
-      const actor = session.input.actor;
-      const focus = (actor ? session.live.get(actor)?.pos : undefined) ?? {
+      const actor =
+        session.input.actor ?? (opts.followTurns !== false ? session.getState().combat?.turn.actorId : undefined);
+      const focus = (actor ? position(actor) : undefined) ?? {
         x: map.def.size.w / 2,
         y: 0,
         z: map.def.size.d / 2,
@@ -1140,8 +1143,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Подача.
       presentApi = {
-        // Sample after characters.update: live positions alone miss the procedural jump arc.
-        ...createCombatCamera(ctx, controller, (id) => characters.get(id)?.root.position ?? session.live.get(id)?.pos),
+        ...createCombatCamera(ctx, controller, position),
         session,
         character: (id) => characters.get(id),
         prop: (id) => props.get(id),
@@ -1169,10 +1171,6 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           lightPool.flash(at, color, intensity, seconds);
         },
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
-        focus(id) {
-          const p = session.live.get(id)?.pos;
-          if (p) controller?.rig.focus(p, { grounded: true, easeIn: true });
-        },
       };
       presenter = createPresenter(
         presentApi,
@@ -1224,6 +1222,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       for (const h of state.hazards) surfaces.create(h);
     },
 
+    stagesMovement: true,
     async present(events: GameEvent[]) {
       if (!presenter || disposed) return;
       await presenter.present(events);

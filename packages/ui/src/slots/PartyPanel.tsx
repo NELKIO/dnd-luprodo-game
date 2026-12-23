@@ -15,6 +15,7 @@ import { useT } from '../i18n/useT';
 import { deepEqual } from '../store';
 import { TipStoreContext, useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
+import { targetPortrait } from './portraitTarget';
 
 type SharedTurnFields = {
   inTurnGroup?: boolean;
@@ -141,9 +142,7 @@ const PartyMember = memo(
             props.onPick?.();
             if (props.targeting) {
               e.currentTarget.blur();
-              if (props.onPick && session.input.tap) return session.input.tap(pickOf());
-              session.input.pointerDown(pickOf(), 'left');
-              return;
+              return targetPortrait(session.input, pickOf(), !!props.onPick);
             }
             const additive = e.shiftKey || e.ctrlKey || e.metaKey;
             if (additive) {
@@ -200,9 +199,7 @@ const PartyMember = memo(
               props.onPick?.();
               if (props.targeting) {
                 e.currentTarget.blur();
-                if (props.onPick && session.input.tap) return session.input.tap(pickOf());
-                session.input.pointerDown(pickOf(), 'left');
-                return;
+                return targetPortrait(session.input, pickOf(), !!props.onPick);
               }
               const additive = e.shiftKey || e.ctrlKey || e.metaKey;
               const selectEntity = (session.input as TurnGroupInput).selectEntity;
@@ -211,7 +208,7 @@ const PartyMember = memo(
               } else {
                 session.input.select([m.id], { additive });
               }
-              if (!additive && m.selected) session.input.focus?.(m.id);
+              if (!additive && !canSwitchTurn) session.input.focus?.(m.id);
             }}
             onDoubleClick={() => {
               if (!props.targeting) session.input.focus?.(m.id);

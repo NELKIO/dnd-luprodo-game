@@ -25,6 +25,28 @@ describe('touch targeting', () => {
     }
   });
 
+  it('focus on the previewed portrait preserves the held tap until confirmation or retarget', () => {
+    const s = createSession({ checkpoint: 'combat', seed: '42', autoAi: false });
+    try {
+      const actor = s.input.actor;
+      expect.assert(actor);
+      const seq = s.getState().seq;
+      const pick = { entity: actor, point: s.getState().entities[actor]?.pos };
+      s.input.beginAction({ action: 'dash' });
+      s.input.tap?.(pick);
+      s.input.focus?.(actor);
+      expect(s.input.snapshot().touchPreview).toBe(true);
+      expect(s.input.hover).toEqual(pick);
+      expect(s.getState().seq).toBe(seq);
+      const ally = s.getState().party.members.find((id) => id !== actor);
+      expect.assert(ally);
+      s.input.focus?.(ally);
+      expect(s.input.snapshot().touchPreview).toBeFalsy();
+    } finally {
+      s.dispose();
+    }
+  });
+
   it('never applies a cancelled or stale tap to another action, or confirms a mouse hover', () => {
     const s = createSession({ checkpoint: 'combat', seed: '42', autoAi: false });
     try {

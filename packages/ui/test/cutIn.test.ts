@@ -537,6 +537,38 @@ describe('CutInOverlay и GameUI', () => {
     expect(pres.count()).toBe(0);
   });
 
+  it('придерживает finisher/crit до phase=impact, если пакет начинается с actionDeclared, и сбрасывает при reset()', () => {
+    vi.useFakeTimers();
+    const { state, content, actorId, enemyId } = combatFixture();
+    const pres = fakePresentation();
+    const dir = new CutInDirector();
+    const off = dir.bind(pres, (events) => extractCutIns(events, state, content));
+
+    const finish = finisherEvents(200, actorId, enemyId);
+    const decl: GameEvent = {
+      seq: 199,
+      t: 'actionDeclared',
+      actor: actorId,
+      action: 'fireBolt',
+      targets: { entities: [enemyId] },
+    };
+    pres.emit('start', [decl, ...finish]);
+    // До прилёта снаряда баннер «Добивание!» не должен спойлерить смерть.
+    expect(dir.get()).toBeNull();
+    pres.emit('impact', [finish[0] as GameEvent]);
+    expect(dir.get()?.id).toBe('finisher:201');
+
+    dir.reset();
+    pres.emit('start', [decl, ...finish]);
+    expect(dir.get()).toBeNull();
+    dir.reset();
+    pres.emit('impact', finish);
+    expect(dir.get()).toBeNull();
+
+    off();
+    dir.dispose();
+  });
+
   it('CutInBanner выставляет длительность, акцент и обёртку цитаты', () => {
     const { state, content, actorId, enemyId } = combatFixture();
     const [item] = extractCutIns([critRollEvent(77, actorId, enemyId)], state, content);

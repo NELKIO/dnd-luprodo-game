@@ -474,6 +474,39 @@ describe('createSession (live)', () => {
     expect(endState.mode).toBe('ended');
   });
 
+  it('stages push/pull, blink and split OA walks until each individual move beat', async () => {
+    const s = createSession({ checkpoint: 'combat', seed: '42', autoAi: false });
+    try {
+      let now = 0;
+      const state = structuredClone(s.getState());
+      const actor = state.party.leader;
+      const live = createLivePositions({ getState: () => state, map: s.map, clock: () => now, onZone: () => {} });
+      const path = [0, 3, 6, 3, 0, 9].map((x) => ({ x, y: 0, z: 0 }));
+      const moves: GameEvent[] = (['walk', 'walk', 'forced', 'forced', 'teleport'] as const).map((kind, i) => ({
+        t: 'moved',
+        actor,
+        seq: i + 1,
+        path: path.slice(i, i + 2),
+        cost: 0,
+        kind,
+      }));
+      must(state.entities[actor]).pos = must(path.at(-1));
+      live.add(moves, true);
+      for (const [i, e] of moves.entries()) {
+        expect(live.get(actor)).toMatchObject({ moving: false, pos: path[i] });
+        live.begin([e]);
+        expect(live.get(actor)?.moving).toBe(i !== 4);
+        now += 1200;
+        live.tick();
+        await live.arrival(actor);
+        expect(live.get(actor)?.pos).toEqual(path[i + 1]);
+      }
+      expect(live.isMoving()).toBe(false);
+    } finally {
+      s.dispose();
+    }
+  });
+
   it('W2-08/W2-09/W2-13/W2-15: timer cleanup, live reset semantics, destroyed prop skip, canonical checkpoint key', async () => {
     // W2-08: presentation queue clears activeTimer on flush() and reset().
     vi.useFakeTimers();

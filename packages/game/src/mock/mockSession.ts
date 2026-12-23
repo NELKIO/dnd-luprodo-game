@@ -91,7 +91,8 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
     },
   });
   presentation.subscribe((p) => {
-    if (p.phase === 'start') live.begin(p.events);
+    if (p.phase === 'start' && (!presentation.stagesMovement || state.mode !== 'combat')) live.begin(p.events);
+    else if (p.phase === 'impact' && presentation.stagesMovement) live.begin(p.events);
     else if (p.phase === 'skipped' || p.phase === 'timeout') live.finish(p.events, p.presentedSeq);
   });
 
@@ -134,7 +135,7 @@ export function createMockSessionFrom(fx: RecordedFixture, opts: MockSessionOpti
       cursor = recorded ? cursor + 1 : Number.POSITIVE_INFINITY;
       state = r.state;
       history.push(...r.events);
-      live.add(r.events);
+      live.add(r.events, presentation.stagesMovement && state.mode === 'combat');
       if (cmd.t === 'stop') live.sync();
       input.sync(r.events);
       presentation.enqueue(r.events);

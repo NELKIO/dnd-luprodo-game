@@ -155,6 +155,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
       }
     },
     sync: (state: GameState) => scene.sync(state),
+    stagesMovement: scene.stagesMovement,
     present: (events: GameEvent[]) => scene.present(events),
     setOverlay: (o: OverlayState) => scene.setOverlay(o),
     pick: (x: number, y: number): PickResult => scene.pick(x, y),

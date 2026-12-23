@@ -88,7 +88,13 @@ export function PolicySwitch(props: {
 export function ReactionPrompt(_: SlotProps) {
   const { send, store } = useUi();
   const t = useT();
-  const vm = useSessionValue((vms, s) => reactionPromptVM(s, { vm: vms }));
+  const vm = useSessionValue((vms, s) => {
+    const prompt = s.getState().pendingReaction;
+    // The rules may be several beats ahead of the visible walk/attack.
+    if (!prompt || s.presentation.queued().some((e) => e.t === 'reactionPrompt' && e.prompt.id === prompt.id))
+      return null;
+    return reactionPromptVM(s, { vm: vms });
+  });
   const [selection, setSelection] = useState<{ promptId: string; option: string } | null>(null);
   const [focus, setFocus] = useState<{ promptId: string; target: ReactionFocus } | null>(null);
   const rootRef = useRef<HTMLElement>(null);

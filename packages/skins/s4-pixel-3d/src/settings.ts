@@ -249,6 +249,10 @@ export function resolveS4Settings(quality: 'low' | 'high', overrides: Partial<S4
 export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOptions['cameraRigs']> {
   return (ctx, env) => {
     const [min, max] = settings.zoomRange;
+    // Half-height is the zoom unit. Recover some horizontal room on tall phones
+    // without shrinking characters to landscape scale or overriding later user zoom.
+    const aspect = ctx.size.width / Math.max(1, ctx.size.height);
+    const portrait = aspect > 0 ? Math.min(1.45, Math.max(1, 1 / Math.sqrt(aspect))) : 1;
     const orbit = (tactical: boolean) =>
       createRig(ctx, {
         kind: tactical ? 'tactical' : 'orbit',
@@ -256,7 +260,7 @@ export function createS4CameraRigs(settings: S4Settings): NonNullable<Scene3DOpt
         zoom: {
           min: tactical ? Math.min(4.2, settings.initialZoom) : min,
           max: tactical ? Math.max(26, max, settings.tacticalZoom + 4) : max,
-          initial: tactical ? settings.tacticalZoom : settings.initialZoom,
+          initial: (tactical ? settings.tacticalZoom : settings.initialZoom) * portrait,
           step: 1.16,
         },
         fovFor: (t) => 39 - 21 * t * (2 - t),

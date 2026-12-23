@@ -443,7 +443,9 @@ export function createRig(host: ViewHost, cfg: RigConfig): RigInternals {
       }
       target.set(
         stepTo(target.x, goalTarget.x, tracking, epsPos),
-        stepTo(target.y, goalTarget.y, k, epsPos),
+        // Match the horizontal acceleration ramp on a cut between elevations, but
+        // never amplify terrain steps with a fast projectile's tracking damping.
+        stepTo(target.y, goalTarget.y, Math.min(k, tracking), epsPos),
         stepTo(target.z, goalTarget.z, tracking, epsPos),
       );
       apply(k);

@@ -3,6 +3,8 @@ import type { EntityId, GameEvent, Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { PresentApi } from './present';
 
+const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
+
 /** Scene bindings. Both the projection and the rig follow mode switches and resize. */
 export function createCombatCamera(
   host: ViewHost,
@@ -12,20 +14,32 @@ export function createCombatCamera(
   const screen = { x: 0, y: 0, visible: false };
   const isInSafeFrame = (p: Vec3, margin = 0.2) => {
     const { width, height } = host.size;
+    if (!width || !height) return false;
     const { x, y, visible } = worldToScreen(host.camera, host.size, p, screen);
+    // CSS fractions, not render pixels. Reserve initiative, portraits and the taller
+    // bottom dock even for a loose movement shot. A tighter shot still contains centre.
+    const portrait = width < height;
     return (
       visible &&
-      Math.abs(x - width / 2) <= width * (0.5 - margin) &&
-      Math.abs(y - height / 2) <= height * (0.5 - margin)
+      x >= width * Math.max(margin, portrait ? 0.17 : 0.22) &&
+      x <= width * (1 - Math.max(margin, 0.17)) &&
+      y >= height * margin &&
+      y <= height * (1 - Math.max(margin, portrait || height < 600 ? 0.33 : 0.3))
     );
   };
+  function focusPoint(p: Vec3) {
+    controller.stopFollow();
+    const rig = controller.rig;
+    rig.focus(p, { grounded: true, easeIn: distance(p, rig.target) > 3, damping: 19 });
+  }
   return {
     isInSafeFrame,
     onCameraPan: (fn: () => void) => controller.onUserPan(fn),
-    focusPoint(p: Vec3) {
-      const target = controller.rig.target;
-      const easeIn = Math.hypot(p.x - target.x, p.z - target.z) > 3;
-      controller.rig.focus(p, { grounded: true, easeIn });
+    focusPoint,
+    // Automatic focus must stop tracking without signalling a manual takeover.
+    focus(id: EntityId) {
+      const p = position(id);
+      if (p) focusPoint(p);
     },
     followPoint: (source: () => Vec3 | null | undefined, damping: number) => controller.follow(source, { damping }),
     followEntity(id: EntityId, { onlyIfOffCenter = false } = {}) {
@@ -43,27 +57,13 @@ export function createCombatCamera(
   };
 }
 
-/** One owner per presentation packet. A pan relinquishes remaining beats in the active turn. */
-export function createDirector(
-  api: PresentApi,
-  opts?: { initiallySuppressed?: boolean; onPan?: () => void; onTurn?: () => void },
-) {
+/** One owner per presentation packet. Never let a delayed impact undo manual input. */
+export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: boolean; onTurn?: () => void }) {
   let enabled = !opts?.initiallySuppressed;
   let release: (() => void) | undefined;
-  let unsub: (() => void) | undefined;
-  const subscribePan = () => {
-    if (unsub || !enabled) return;
-    unsub = api.onCameraPan?.(() => {
-      opts?.onPan?.();
-      dispose();
-    });
-  };
-  subscribePan();
   function dispose() {
     enabled = false;
     release?.();
-    unsub?.();
-    unsub = undefined;
   }
   function own(stop?: () => void) {
     release?.();
@@ -80,80 +80,92 @@ export function createDirector(
     const state = api.session.getState?.();
     return state?.entities?.[id]?.controller === 'ai' || (state?.mode === 'combat' && api.session.input?.actor !== id);
   };
-  // AI beats prefer the centre but even they leave small, already centred steps alone.
-  function frame(p: Vec3 | null | undefined, centre = false) {
-    if (!enabled || !p || !api.focusPoint || api.isInSafeFrame?.(p, centre ? 0.41 : 0.2)) return false;
+  const visible = (p: Vec3, centre = false) => api.isInSafeFrame?.(p, centre ? 0.4 : 0.2);
+  function frame(p: Vec3 | null | undefined, centre = true) {
+    if (!enabled || !p || !api.focusPoint || visible(p, centre)) return false;
     api.focusPoint(p);
     return true;
   }
-  function action(actor: EntityId, from: THREE.Vector3 | null, to: THREE.Vector3 | null, melee: boolean) {
+  // Wait only for travel from outside the usable field. Wall time, not NPC animation
+  // time: the rig smooths in real seconds. Bound the wait for clamped/unrendered points.
+  async function acquire(p: Vec3 | null | undefined, centre = true) {
+    if (!p || !frame(p, centre)) return false;
+    for (let i = 0; i < 5 && enabled && visible(p) === false; i++) await api.wait(50);
+    return enabled;
+  }
+  function pair(from: THREE.Vector3 | null, to: THREE.Vector3 | null) {
+    if (!to || !from) return to ?? from;
+    return distance(from, to) <= 3.5 ? from.clone().lerp(to, 0.5) : to;
+  }
+  function launch(actor: EntityId, from: THREE.Vector3 | null, to: THREE.Vector3 | null) {
     if (!enabled || !from) return;
-    const close = melee && to && from.distanceTo(to) <= 5.5;
-    if (close) frame(from.clone().lerp(to, 0.5), remote(actor) || !api.isInSafeFrame?.(to));
-    else frame(from, remote(actor));
+    // A player often casts from outside the viewport. Keep the chosen composition,
+    // rather than backing up to the hand only to retrace the same path a moment later.
+    if (to && visible(to) && !visible(from)) return acquire(to);
+    if (to && distance(from, to) <= 3.5) return acquire(pair(from, to));
+    return acquire(from, remote(actor));
+  }
+  function targets(ids: readonly EntityId[], events: GameEvent[]) {
+    const unique = new Set(ids);
+    if (!unique.size) {
+      for (const e of events) {
+        if (e.t === 'healed' || e.t === 'tempHp' || e.t === 'damage' || e.t === 'statusApplied') unique.add(e.target);
+        if (e.t === 'roll' && e.roll.kind === 'save') unique.add(e.roll.who);
+      }
+    }
+    const box = new THREE.Box3();
+    for (const id of unique) {
+      const p = api.point(id, 'chest');
+      if (p) box.expandByPoint(p);
+    }
+    return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
   }
   function beam(start: THREE.Vector3, dir: THREE.Vector3, length: number, events: GameEvent[]) {
-    if (!enabled) return;
-    // Project affected targets onto the beam. A 30 m lightning bolt may only hit someone 3 m away.
-    const targets = new Set<EntityId>();
-    for (const e of events) {
-      if (e.t === 'damage') targets.add(e.target);
-      if (e.t === 'roll' && e.roll.kind === 'save') targets.add(e.roll.who);
-    }
-    let distance = 0;
-    let count = 0;
-    for (const id of targets) {
-      const p = api.point(id, 'chest');
-      if (!p) continue;
-      distance += (p.x - start.x) * dir.x + (p.z - start.z) * dir.z;
-      count++;
-    }
-    const d = count ? THREE.MathUtils.clamp(distance / count, 0, length) : length / 2;
-    return frame(start.clone().addScaledVector(dir, d - Math.min(1.5, d * 0.35)), true);
+    // Project affected targets onto the beam. A 30 m lightning bolt may hit only at 3 m.
+    const centre = targets([], events);
+    const d = centre ? THREE.MathUtils.clamp(centre.sub(start).dot(dir), 0, length) : length / 2;
+    return start.clone().addScaledVector(dir, d - Math.min(1.5, d * 0.35));
   }
   function flight(from: THREE.Vector3, to: THREE.Vector3, speed: number, previous?: THREE.Vector3 | null) {
     if (!enabled || (!api.followPoint && !api.focusPoint)) return;
-    const far = !api.isInSafeFrame?.(to);
-    const originDist = Math.hypot(to.x - from.x, to.z - from.z);
-    const prevDist = previous ? Math.hypot(to.x - previous.x, to.z - previous.z) : Number.POSITIVE_INFINITY;
-    if (!far && (originDist <= 3.5 || prevDist <= 3.5)) return;
-    // Only copy into private storage: projectiles share one scratch vector, and can outlive a timeout.
-    // A rapid second beam has no new wind-up. Blend from its predecessor's impact rather
-    // than whipping all the way back to the hand on the first frame.
-    const point = (previous ?? from).clone();
-    const end = own(api.followPoint?.(() => point, 22 * speed));
+    const start = previous ?? from;
+    // Already watching the destination, or a very short shot: let it enter frame.
+    // Keep an impact beat even if there's no reason to follow the projectile.
+    const hold = visible(to, true) || distance(start, to) <= 3.5 || (!previous && !visible(from) && visible(to));
+    if (hold) frame(to);
+    const point = start.clone();
+    const end = hold ? undefined : own(api.followPoint?.(() => point, 24 * speed));
     return {
       onUpdate(p: THREE.Vector3, progress: number) {
-        if (previous) point.lerpVectors(previous, p, progress);
-        else point.copy(p);
+        // Never lerp back toward the hand for successive rays. Lead the last part
+        // slightly to compensate for rig damping before the flash.
+        if (previous) point.lerpVectors(previous, to, THREE.MathUtils.smoothstep(progress, 0, 0.92));
+        else point.copy(p).lerp(to, THREE.MathUtils.smoothstep(progress, 0.65, 1));
       },
       end,
       impact() {
         if (!enabled) return false;
-        api.focusPoint?.(to);
-        return far;
+        if (!hold) api.focusPoint?.(to);
+        return true;
       },
     };
   }
   return {
     dispose,
     frame,
-    action,
+    acquire,
+    pair,
+    launch,
+    targets,
     beam,
     flight,
     turn(id: EntityId) {
       opts?.onTurn?.();
       enabled = true;
-      subscribePan();
       api.focus(id);
     },
-    move(id: EntityId) {
-      if (enabled) return own(api.followEntity?.(id, { onlyIfOffCenter: !remote(id) }));
-    },
-    event(p: Vec3 | null, actor?: EntityId) {
-      if (!enabled) return false;
-      const turn = actor ?? api.session.getState?.()?.combat?.turn.actorId;
-      return frame(p, !!turn && remote(turn));
+    move(id: EntityId, forced: boolean) {
+      if (enabled) return own(api.followEntity?.(id, { onlyIfOffCenter: !forced && !remote(id) }));
     },
   };
 }

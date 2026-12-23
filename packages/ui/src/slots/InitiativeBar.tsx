@@ -14,6 +14,7 @@ import { useT } from '../i18n/useT';
 import { deepEqual } from '../store';
 import { TipStoreContext, useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
+import { targetPortrait } from './portraitTarget';
 
 type SharedTurnFields = {
   inTurnGroup?: boolean;
@@ -164,12 +165,11 @@ const InitEntry = memo(
           onClick={(ev) => {
             if (props.targeting) {
               ev.currentTarget.blur();
-              if (mobile && session.input.tap) return session.input.tap(pickOf());
-              session.input.pointerDown(pickOf(), 'left');
-              return;
+              return targetPortrait(session.input, pickOf(), mobile);
             }
             if (mobile && !party && props.inspected) return setWindows((w) => ({ ...w, sheet: e.entityId }));
-            session.input.focus?.(e.entityId);
+            // Switching already emits turnStarted, including restored shared turns.
+            if (!party || !canSwitchTurn) session.input.focus?.(e.entityId);
             if (party) {
               const selectEntity = (session.input as TurnGroupInput).selectEntity;
               if (canSwitchTurn && selectEntity) selectEntity(e.entityId);

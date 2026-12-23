@@ -8,6 +8,7 @@ import type { PresentationProgress, PresentationQueue, PresentationSink } from '
 export const PRESENTATION_TIMEOUT_PER_EVENT_MS = 4000;
 
 export interface PresentationQueueImpl extends PresentationQueue {
+  readonly stagesMovement: boolean;
   /** Сбросить очередь (загрузка состояния): всё до `seq` считается показанным. */
   reset(seq: number): void;
 }
@@ -107,6 +108,9 @@ export function createPresentationQueue(
 
   return {
     timeoutPerEventMs,
+    get stagesMovement() {
+      return sink?.stagesMovement === true;
+    },
     get presentedSeq() {
       return presentedSeq;
     },

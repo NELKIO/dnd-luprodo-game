@@ -274,6 +274,7 @@ export class CutInDirector {
   private queue: CutInItem[] = [];
   private timer: Timer | undefined;
   private lastStart = Number.NEGATIVE_INFINITY;
+  private resetSeq = 0;
   private readonly listeners = new Set<() => void>();
   private readonly now: () => number;
   private readonly cooldownMs: number;
@@ -323,22 +324,60 @@ export class CutInDirector {
   }
 
   /**
-   * Подписка на подачу событий сессии: на старте каждого пакета (`phase === 'start'`, синхронно с анимацией)
-   * предлагает его главную врезку. Возвращает отписку.
+   * Подписка на подачу событий сессии: заклинания и реакции показываются на старте пакета, а крит/добивание
+   * в пакетах с `actionDeclared` придерживаются до момента попадания (`phase === 'impact'`, с фолбэком на `done`),
+   * чтобы баннер не спойлерил исход до прилёта снаряда. Возвращает отписку.
    */
   bind(
     presentation: Pick<GameSession['presentation'], 'subscribe'>,
     extract: (events: readonly GameEvent[]) => readonly CutInItem[],
   ): () => void {
+    let deferred: { item: CutInItem; seq: number; resetSeq: number } | null = null;
+    const flushDeferred = () => {
+      if (!deferred) return;
+      const cur = deferred;
+      deferred = null;
+      if (cur.resetSeq !== this.resetSeq) return;
+      this.offer(cur.item);
+    };
     return presentation.subscribe((p) => {
-      if (p.phase !== 'start') return;
-      const [top] = extract(p.events);
-      if (top) this.offer(top);
+      if (p.phase === 'start') {
+        deferred = null;
+        const [top] = extract(p.events);
+        if (!top) return;
+        const waitImpact =
+          (top.kind === 'crit' || top.kind === 'finisher') && p.events.some((e) => e.t === 'actionDeclared');
+        if (waitImpact) {
+          const seq = Number(top.id.split(':').at(-1));
+          deferred = { item: top, seq: Number.isFinite(seq) ? seq : -1, resetSeq: this.resetSeq };
+        } else {
+          this.offer(top);
+        }
+        return;
+      }
+      if (p.phase === 'impact' && deferred) {
+        if (deferred.resetSeq !== this.resetSeq) {
+          deferred = null;
+          return;
+        }
+        const hitMatch =
+          deferred.item.kind === 'crit'
+            ? p.events.some((e) => e.seq === deferred?.seq || (e.t === 'damage' && e.crit))
+            : p.events.some((e) => e.seq === deferred?.seq || e.t === 'life' || e.t === 'damage');
+        if (hitMatch) flushDeferred();
+        return;
+      }
+      if (p.phase === 'done') {
+        flushDeferred();
+      } else if (p.phase === 'timeout' || p.phase === 'skipped') {
+        deferred = null;
+      }
     });
   }
 
   /** Сбросить активную врезку, очередь, таймер и кулдаун (загрузка сохранения, прыжок, смена режима). */
   reset(): void {
+    this.resetSeq++;
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     const hadState = this.current !== null || this.queue.length > 0;

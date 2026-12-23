@@ -229,13 +229,21 @@ describe('ИИ, конусы обзора, переключение блока �
       expect(ini.find((e) => e.entityId === second)?.canSwitchTurn).toBe(true);
 
       // Клик по портрету (selectEntity / select) переключает ход на second
+      const shots: string[] = [];
+      s.onEvents((events) => {
+        for (const e of events) if (e.t === 'turnStarted') shots.push(e.actor);
+      });
       s.input.selectEntity?.(second);
       expect(s.getState().combat?.turn.actorId).toBe(second);
+      expect(shots).toEqual([second]);
 
       // Клик по фигурке союзника в 3D-мире (pointerDown вне targeting) возвращает ход на first
       const pos1 = s.getState().entities[first]!.pos;
       s.input.pointerDown({ entity: first, point: pos1 }, 'left');
       expect(s.getState().combat?.turn.actorId).toBe(first);
+
+      // Restoring a saved turn also emits exactly one presenter focus beat.
+      expect(shots).toEqual([second, first]);
 
       // Завершаем ход first → turnDone = true для first, ход у second
       s.input.endTurn();

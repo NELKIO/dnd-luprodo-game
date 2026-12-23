@@ -28,7 +28,7 @@ interface Track {
 
 export interface LiveImpl extends LivePositions {
   /** Поставить движения из пакета (ждут подачи). */
-  add(events: GameEvent[]): void;
+  add(events: GameEvent[], staged?: boolean): void;
   /** Подача начала пакет: запустить его движения. */
   begin(events: GameEvent[], now?: number): void;
   /** Подача пропустила или прервала пакет по таймауту: завершить треки и разблокировать ожидания. */
@@ -198,18 +198,18 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
         }
       }
     },
-    add(events) {
+    add(events, staged = false) {
       const now = deps.clock();
       for (const e of events) {
         if (e.t !== 'moved') continue;
-        if (e.kind === 'teleport' || e.path.length < 2) {
+        if ((!staged && e.kind === 'teleport') || e.path.length < 2) {
           queued.delete(e.actor);
           if (active.has(e.actor)) arrive(e.actor);
           else resolveWaiters(e.actor);
           continue;
         }
         let path = e.path;
-        const curActive = active.get(e.actor);
+        const curActive = staged ? undefined : active.get(e.actor);
         if (curActive && !finished(curActive, now)) {
           const cur = pose(e.actor, now)?.pos;
           active.delete(e.actor);
@@ -240,6 +240,11 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
         const rest = list.slice(idx + 1);
         if (rest.length > 0) queued.set(e.actor, rest);
         else queued.delete(e.actor);
+        // A staged blink holds the departure pose until its presentation beat, then snaps.
+        if (track.kind === 'teleport') {
+          arrive(e.actor);
+          continue;
+        }
         const curActive = active.get(e.actor);
         if (curActive && !finished(curActive, now)) {
           const cur = pose(e.actor, now)?.pos;

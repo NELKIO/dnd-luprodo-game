@@ -57,6 +57,7 @@ export interface CameraController extends RendererCamera {
   /** Sample before smoothing each frame. The release function only stops this particular track. */
   follow(source: () => Vec3 | null | undefined, opts?: { damping?: number }): () => void;
   stopFollow(): void;
+  /** Manual takeover: physical pan or an explicit focus (e.g. portrait click). */
   onUserPan(listener: () => void): () => void;
   update(dt: number): void;
   /** Ввод активного рига + клавиша режима. Возвращает отписку. */
@@ -106,8 +107,8 @@ export function createCameraController(_host: ViewHost, opts: CameraControllerOp
     focus(t, o) {
       const p = t.point ?? (t.entity !== undefined ? opts.resolveEntity?.(t.entity) : undefined);
       if (p) {
-        ctl.stopFollow();
-        rig.focus(p, o);
+        userPan();
+        rig.focus(p, { ...o, easeIn: true, grounded: t.point === undefined });
       }
     },
     onUserPan(listener) {

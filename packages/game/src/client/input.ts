@@ -495,7 +495,8 @@ export function createInputController(deps: InputDeps): InputImpl {
     focus(id) {
       if (!S().entities[id]) return;
       inspected = id;
-      hover = undefined;
+      // A portrait preview is still the exact tap to confirm, not stale world hover.
+      if (mode.kind !== 'targeting' || hover?.entity !== id) hover = undefined;
       emit({ t: 'focus', entity: id });
       recompute();
     },

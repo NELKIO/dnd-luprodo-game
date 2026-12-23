@@ -136,6 +136,7 @@ interface AnchorNode {
   el: HTMLElement;
   entity: EntityId;
   yOff: number;
+  clampTop?: number;
   lastX?: number;
   lastY?: number;
   lastVis?: 'visible' | 'hidden';
@@ -155,7 +156,8 @@ export function syncAnchorNode(
     return true;
   }
   const x = roundHalf(screen.x / scale);
-  const y = roundHalf(screen.y / scale);
+  const rawY = roundHalf(screen.y / scale);
+  const y = entry.clampTop !== undefined ? Math.max(entry.clampTop, rawY) : rawY;
   const vis: 'visible' | 'hidden' = screen.visible ? 'visible' : 'hidden';
   let changed = false;
   if (entry.lastX !== x || entry.lastY !== y) {
@@ -324,18 +326,20 @@ export function FloatingText(_: SlotProps) {
 
   if (!worldToScreen) return null;
 
-  const initialPos = (entity: EntityId, yOff: number): CSSProperties | undefined => {
+  const initialPos = (entity: EntityId, yOff: number, clampTop?: number): CSSProperties | undefined => {
     const p = session.live.get(entity)?.pos ?? session.getState().entities[entity]?.pos;
     if (!p) return undefined;
     const s = worldToScreen({ x: p.x, y: p.y + yOff, z: p.z });
+    const rawY = roundHalf(s.y / scale);
+    const y = clampTop !== undefined ? Math.max(clampTop, rawY) : rawY;
     return {
-      transform: `translate(${roundHalf(s.x / scale)}px, ${roundHalf(s.y / scale)}px)`,
+      transform: `translate(${roundHalf(s.x / scale)}px, ${y}px)`,
       visibility: s.visible ? 'visible' : 'hidden',
     };
   };
 
-  const bind = (key: string, entity: EntityId, yOff: number) => (el: HTMLElement | null) => {
-    if (el) nodes.current.set(key, { el, entity, yOff });
+  const bind = (key: string, entity: EntityId, yOff: number, clampTop?: number) => (el: HTMLElement | null) => {
+    if (el) nodes.current.set(key, { el, entity, yOff, ...(clampTop !== undefined ? { clampTop } : {}) });
     else nodes.current.delete(key);
   };
 
@@ -404,8 +408,8 @@ export function FloatingText(_: SlotProps) {
         <span
           key={it.id}
           className="lp-floats__anchor"
-          style={initialPos(it.entity, FLOAT_HEIGHT)}
-          ref={bind(`float${it.id}|${it.entity}`, it.entity, FLOAT_HEIGHT)}
+          style={initialPos(it.entity, FLOAT_HEIGHT, 64)}
+          ref={bind(`float${it.id}|${it.entity}`, it.entity, FLOAT_HEIGHT, 64)}
         >
           <button
             type="button"

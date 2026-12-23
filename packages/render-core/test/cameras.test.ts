@@ -158,6 +158,30 @@ describe('grounded camera tracking', () => {
     return { ctl, free, tactical, point, source, onUserPan, el, win };
   }
 
+  it('manual portrait focus cancels a live track and notifies the director, not for missing ids', () => {
+    const host = stubHost();
+    const free = createTacticalRig(host, { heightAt: (x) => (x > 4 ? 3 : 0) });
+    const ctl = createCameraController(host, {
+      free,
+      resolveEntity: (id) => (id === 'ally' ? { x: 8, y: 25, z: 2 } : undefined),
+    });
+    const stop = vi.fn();
+    ctl.onUserPan(stop);
+    ctl.follow(() => ({ x: 1, y: 15, z: 0 }));
+    ctl.focus({ entity: 'missing' });
+    ctl.update(1 / 60);
+    expect(stop).not.toHaveBeenCalled();
+    expect(free.goal.target.x).toBe(1);
+    ctl.focus({ entity: 'ally' });
+    ctl.update(1 / 60);
+    expect(stop).toHaveBeenCalledOnce();
+    expect(free.target.x).toBeLessThan(2);
+    expect(free.target.y).toBeLessThan(1);
+    settle(ctl);
+    expect(free.target.toArray()).toEqual([8, 3, 2]);
+    ctl.dispose();
+  });
+
   it('samples once per frame, smooths XZ and transfers tracking across modes', () => {
     const { ctl, free, point, source, tactical } = setup();
     ctl.update(1 / 60);

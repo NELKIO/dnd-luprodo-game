@@ -168,7 +168,9 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     },
   });
   presentation.subscribe((p) => {
-    if (p.phase === 'start') live.begin(p.events);
+    // A cast can precede a push, and an OA can split a single walk into two segments.
+    if (p.phase === 'start' && (!presentation.stagesMovement || state.mode !== 'combat')) live.begin(p.events);
+    else if (p.phase === 'impact' && presentation.stagesMovement) live.begin(p.events);
     else if (p.phase === 'skipped' || p.phase === 'timeout') live.finish(p.events, p.presentedSeq);
   });
 
@@ -346,7 +348,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     haltedOnError = false;
     state = next;
     history.push(...events);
-    live.add(events);
+    live.add(events, presentation.stagesMovement && state.mode === 'combat');
     if (stop) live.sync();
     input.sync(events);
     presentation.enqueue(events);

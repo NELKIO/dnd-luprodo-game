@@ -328,6 +328,12 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
     const c = api.session?.getState?.()?.combat;
     return c ? `${c.round}:${c.index}:${c.turn.actorId}` : null;
   };
+  // Keep listening in the gaps between packets (AI thinking, reaction prompts).
+  let offPan: (() => void) | undefined;
+  const yieldCamera = () => {
+    pannedTurnKey = currentTurnKey();
+    for (const run of runs) run.camera?.dispose();
+  };
   const cancelAll = () => {
     for (const r of runs) {
       r.cancelled = true;
@@ -340,14 +346,28 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
       return runs.size > 0;
     },
     cancel() {
+      offPan?.();
+      offPan = undefined;
       pending = undefined;
       pannedTurnKey = null;
       cancelAll();
     },
     async present(events) {
       cancelAll();
+      if (opts.followTurns) offPan ??= api.onCameraPan?.(yieldCamera);
+      // A new local command reclaims the shot, not a continuation after a reaction.
+      const local = opts.followTurns ? api.session?.input?.actor : undefined;
+      if (local && events.some((e) => e.t === 'actionDeclared' && e.actor === local)) pannedTurnKey = null;
       if (pending && events[0]?.seq === pending.nextSeq) events = [pending.decl, ...events];
       pending = undefined;
+      // Summons currently emit the typed event AND a legacy flag. Play one reveal.
+      events = events.filter((e, i) => {
+        if (e.t !== 'flag') return true;
+        const prev = events[i - 1];
+        if (prev?.t !== 'spawned' && prev?.t !== 'despawned') return true;
+        const sc = spawnChangeOf(e);
+        return sc?.id !== prev.who || sc.op !== (prev.t === 'spawned' ? 'spawn' : 'despawn');
+      });
       const last = events.at(-1);
       if (last?.t === 'reactionPrompt' && last.prompt.reaction === 'counterspell') {
         const decl = events.findLast((e): e is Declared => e.t === 'actionDeclared');
@@ -363,9 +383,6 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
         camera: opts.followTurns
           ? createDirector(api, {
               initiallySuppressed: turnKey !== null && turnKey === pannedTurnKey,
-              onPan: () => {
-                pannedTurnKey = currentTurnKey();
-              },
               onTurn: () => {
                 pannedTurnKey = null;
               },
@@ -514,8 +531,12 @@ function createRun(
     necrotic: '#80e88a',
   };
 
-  async function performMove(actor: EntityId, path: Vec3[], jump: boolean) {
-    const stop = camera?.move(actor);
+  async function performMove(e: Extract<GameEvent, { t: 'moved' }>, jump = e.kind === 'jump') {
+    const { actor, path } = e;
+    const forced = e.kind === 'forced';
+    if (forced) await camera?.acquire(path[0], false);
+    impact([e]);
+    const stop = camera?.move(actor, forced);
     try {
       if (jump) return await performJump(actor, path);
       const aiK = npcMult(actor);
@@ -530,6 +551,7 @@ function createRun(
     } finally {
       stop?.();
     }
+    if (forced) await camera?.acquire(path.at(-1));
   }
 
   async function performJump(actor: EntityId, path: Vec3[]): Promise<void> {
@@ -649,40 +671,43 @@ function createRun(
         if (e.kind === 'teleport') {
           const from = e.path[0];
           const to = e.path[e.path.length - 1];
-          if (from) {
-            if (camera?.frame(from)) await api.wait(sp(150, e.actor));
-            dustRing(api.particles, new THREE.Vector3().copy(from), 0.4, 20);
-          }
+          if (from) dustRing(api.particles, new THREE.Vector3().copy(from), 0.4, 20);
+          await camera?.acquire(to);
+          impact([e]);
           if (to) {
-            const shifted = camera?.frame(to, true);
             dustRing(api.particles, new THREE.Vector3().copy(to), 0.4, 20);
-            if (shifted) await api.wait(sp(220, e.actor));
+            if (camera) await api.wait(sp(220, e.actor));
           }
           return;
         }
-        return performMove(e.actor, e.path, e.kind === 'jump');
+        return performMove(e);
       }
       case 'damage': {
+        if (!contextActor && camera) await camera.acquire(api.point(e.target, 'chest'), false);
         impact([e]);
         const from = e.source ? api.point(e.source, 'chest') : null;
-        if (!contextActor) camera?.frame(api.point(e.target, 'chest'));
         await hit(e.target, e.type, from, e.crit, false, undefined, contextActor ?? e.source);
         return;
       }
+      case 'reactionPrompt': {
+        if (!camera) return;
+        const { who, trigger } = e.prompt;
+        const cause = trigger.actor ?? trigger.roll?.who ?? trigger.target;
+        await camera.acquire(camera.pair(api.point(who, 'chest'), cause ? api.point(cause, 'chest') : null));
+        return;
+      }
       case 'reactionUsed': {
-        impact([e]);
         const chest = api.point(e.who, 'chest');
+        const shifted = await camera?.acquire(chest);
+        impact([e]);
         if (!chest) return;
-        const shifted =
-          ['counterspell', 'hellishRebuke', 'riposte', 'opportunityAttack'].includes(e.reaction) &&
-          camera?.event(chest, contextActor);
         if (e.reaction === 'counterspell') {
           api.particles.combat?.counterspell(chest);
           api.flash(chest, '#7f4bff', 10, 0.35);
           api.shake(0.13);
         } else if (e.reaction === 'riposte' || e.reaction === 'hellishRebuke') {
           api.particles.combat?.wave(chest, '#ff531a', 1.4);
-        } else if (e.reaction === 'shield' || e.reaction === 'parry') {
+        } else if (e.reaction === 'shield' || e.reaction === 'parry' || e.reaction === 'maneuverParry') {
           api.particles.combat?.shield(chest, api.character(e.who)?.height);
         }
         if (shifted) await api.wait(sp(210, contextActor ?? e.who));
@@ -690,8 +715,9 @@ function createRun(
       }
       case 'healed':
       case 'tempHp': {
-        impact([e]);
         const feet = api.point(e.target, 'feet');
+        if (!contextActor) await camera?.acquire(feet, false);
+        impact([e]);
         const c = api.character(e.target);
         if (feet) healBurst(api.particles, feet, c?.height ?? 1.7, e.t === 'tempHp');
         await api.wait(sp(250, contextActor ?? e.target));
@@ -740,18 +766,19 @@ function createRun(
         return;
       }
       case 'hazard': {
+        if (!contextActor && e.op !== 'removed') await camera?.acquire(e.hazard.center, false);
         if (e.op === 'created') api.surfaces.create(e.hazard);
         else if (e.op === 'changed') api.surfaces.change(e.hazard);
         else await api.surfaces.remove(e.hazard);
         return;
       }
       case 'prop': {
-        impact([e]);
         const p = api.prop(e.prop);
+        const ground = e.fx === 'explode' ? p?.root.getWorldPosition(new THREE.Vector3()) : undefined;
+        if (ground) await camera?.acquire(ground);
+        impact([e]);
         if (!p) return;
-        if (e.fx === 'explode') {
-          const ground = p.root.getWorldPosition(new THREE.Vector3());
-          camera?.event(ground, contextActor);
+        if (ground) {
           api.particles.combat?.wave(ground);
           const at = ground.clone().add(new THREE.Vector3(0, 0.5, 0));
           fireball(api.particles, at, 1.2);
@@ -773,6 +800,8 @@ function createRun(
         return;
       }
       case 'life': {
+        if (camera && (e.state === 'dead' || e.state === 'downed'))
+          await camera.acquire(api.point(e.who, 'chest'), false);
         impact([e]);
         const c = api.character(e.who);
         if (!c) return;
@@ -811,17 +840,19 @@ function createRun(
         impact([e]);
         return;
       }
+      case 'spawned':
+      case 'despawned':
       case 'flag': {
         const sc = spawnChangeOf(e);
         if (!sc) return;
         const speedActor = contextActor ?? sc.id;
         if (sc.op === 'spawn') {
           api.syncEntities?.();
-          api.setVisible(sc.id, true);
           const c = api.character(sc.id);
           const feet = api.point(sc.id, 'feet');
           const chest = api.point(sc.id, 'chest');
-          camera?.event(feet, contextActor);
+          await camera?.acquire(feet ?? api.session.live.get(sc.id)?.pos);
+          api.setVisible(sc.id, true);
           if (feet) dustRing(api.particles, feet, 0.7, 36);
           if (chest) {
             const isSpectral = c?.key === 'spiritual-weapon';
@@ -854,19 +885,8 @@ function createRun(
       case 'combatStarted':
         await api.wait(sp(150, contextActor));
         return;
-      default: {
-        // Не рисуются в 3D (их показывает UI): roll, resource, dialogue, xp, actionGranted/Revoked, reaction*, …
-        const t = (e as { t: string }).t;
-        if (t === 'spawned' || t === 'despawned') {
-          const sc = spawnChangeOf(e);
-          if (sc) {
-            api.syncEntities?.();
-            api.setVisible(sc.id, sc.op === 'spawn');
-            if (sc.op === 'spawn') camera?.event(api.point(sc.id, 'feet'), contextActor);
-          }
-        }
+      default:
         return;
-      }
     }
   }
 
@@ -881,11 +901,18 @@ function createRun(
     const actor = api.character(actId);
     const targetIds = decl.targets.entities ?? [];
     const firstTarget = targetIds[0];
+    // Prop rolls have no `against`. Rules resolve creatures first, then props in declaration order.
+    const propPoints = (decl.targets.props ?? []).map((id) =>
+      api
+        .prop(id)
+        ?.root.getWorldPosition(new THREE.Vector3())
+        .add(new THREE.Vector3(0, 0.6, 0)),
+    );
     const targetPoint: THREE.Vector3 | null = firstTarget
       ? api.point(firstTarget, 'chest')
       : decl.targets.point
         ? new THREE.Vector3(decl.targets.point.x, decl.targets.point.y, decl.targets.point.z)
-        : null;
+        : (propPoints[0] ?? null);
     const origin = api.point(actId, 'chest');
     const direction = decl.targets.direction;
     const directional = def?.targeting.type === 'area' && def.targeting.origin === 'self';
@@ -920,11 +947,76 @@ function createRun(
         }
       }
     }
-    // A teleport has no live track: the session may already report the destination during cast.
-    if (blinkFrom) camera?.frame(blinkFrom);
-    else camera?.action(actId, origin, targetPoint, style === 'melee');
-    await api.wait(sp(160, actId)); // поворот
     const action: string = decl.action;
+    // Shield and other afterRoll reactions can revise a roll in place. Keep the
+    // original chunk boundary, but play one shot, using the final outcome.
+    type AttackRoll = Extract<GameEvent, { t: 'roll' }>;
+    const attackRolls: AttackRoll[] = [];
+    const finalRolls = new Map<string, AttackRoll>();
+    for (const e of group) {
+      if (e.t !== 'roll' || e.roll.kind !== 'attack' || e.roll.who !== actId) continue;
+      if (!e.roll.id || !finalRolls.has(e.roll.id)) attackRolls.push(e);
+      if (e.roll.id) finalRolls.set(e.roll.id, e);
+    }
+    const ranged = style === 'ranged' || style === 'spellAttack';
+    const targetedFlight =
+      style === 'spellTarget' &&
+      !!firstTarget &&
+      ![
+        'viciousMockery',
+        'hex',
+        'hailOfThorns',
+        'divineSmite',
+        'searingSmite',
+        'holdPerson',
+        'command',
+        'bane',
+      ].includes(action);
+    const projectile =
+      action === 'fireball' || action === 'throwPotion' || (attackRolls.length ? ranged : targetedFlight);
+    const area = def?.targeting.type === 'area' ? toMeters(def.targeting.size) : 1.6;
+    const hazard = group.find(
+      (g): g is Extract<GameEvent, { t: 'hazard' }> => g.t === 'hazard' && g.op !== 'removed',
+    )?.hazard;
+    const shape = def?.targeting.type === 'area' ? def.targeting.shape : undefined;
+    const beam = shape === 'line' || shape === 'cone';
+    const beamDir =
+      beam && aim && origin
+        ? (direction ? new THREE.Vector3().copy(direction) : aim.clone().sub(origin)).setY(0).normalize()
+        : null;
+    const moonStart = action === 'moveMoonbeam' && hazard ? api.surfaces.center?.(hazard.id) : undefined;
+    const interrupted = group.some((event, i) => {
+      if (event.t !== 'reactionUsed' || event.reaction !== 'counterspell') return false;
+      const save = group[i + 1];
+      return (
+        save?.t === 'roll' &&
+        save.roll.kind === 'save' &&
+        save.roll.who === actId &&
+        save.roll.ability === 'con' &&
+        (save.roll.outcome === 'failure' || save.roll.outcome === 'critFailure')
+      );
+    });
+    // Acquire during the turn/wind-up, never after the contact marker. The caster is
+    // not an intermediate stop for instant effects or an already framed destination.
+    function compose() {
+      if (!camera) return;
+      if (interrupted) return camera.acquire(origin);
+      if (moonStart || blinkFrom || projectile)
+        return camera.launch(
+          actId,
+          moonStart ?? (blinkFrom ? new THREE.Vector3().copy(blinkFrom) : origin),
+          targetPoint,
+        );
+      if (beamDir && origin) return camera.acquire(camera.beam(origin, beamDir, area, group));
+      if (style === 'melee' && targetPoint) return camera.acquire(camera.pair(origin, targetPoint));
+      const at =
+        decl.targets.point ??
+        hazard?.center ??
+        (directional || style === 'self' ? origin : camera.targets(targetIds, group));
+      return camera.acquire(at ?? aim ?? origin);
+    }
+    const ready = compose();
+    await api.wait(sp(160, actId)); // поворот
     if (decl.slotLevel !== undefined || def?.tags.includes('spell') || DIVINE.has(action)) {
       const feet = api.point(actId, 'feet');
       const school = PRIMAL.has(action)
@@ -938,28 +1030,18 @@ function createRun(
     }
 
     // Counterspell resolves before costs and impacts. A failed CON save leaves only the wind-up.
-    const interrupted = group.some((event, i) => {
-      if (event.t !== 'reactionUsed' || event.reaction !== 'counterspell') return false;
-      const save = group[i + 1];
-      return (
-        save?.t === 'roll' &&
-        save.roll.kind === 'save' &&
-        save.roll.who === actId &&
-        save.roll.ability === 'con' &&
-        (save.roll.outcome === 'failure' || save.roll.outcome === 'critFailure')
-      );
-    });
     if (interrupted) {
+      await ready;
       for (const e of group) await presentEvent(e, false, actId);
       if (origin) {
-        camera?.frame(origin);
+        await camera?.acquire(origin);
         api.particles.combat?.counterspell(origin);
       }
       await api.wait(sp(300, actId));
       return;
     }
 
-    // One track per flight, including ricochets. Staggered volleys nominate one primary bolt.
+    // One camera track per flight or group of closely spaced darts.
     async function fire(
       kind: ProjectileKind,
       from: THREE.Vector3,
@@ -991,7 +1073,7 @@ function createRun(
           : targetPoint;
       const throwAnim: AnimState = actor?.animator.has('attack_ranged') ? 'attack_ranged' : 'cast';
       const h = play(actor, throwAnim, 0, actId);
-      await withTimeout(h.impact, sp(900, actId));
+      await Promise.all([withTimeout(h.impact, sp(900, actId)), ready]);
       const hand = api.point(actId, 'hand') ?? origin;
       const splashRadius =
         def?.targeting.type === 'area' && 'size' in def.targeting ? Math.max(1.2, toMeters(def.targeting.size)) : 1.6;
@@ -1008,14 +1090,12 @@ function createRun(
       return;
     }
 
-    const attackRolls = group.filter(
-      (e): e is Extract<GameEvent, { t: 'roll' }> => e.t === 'roll' && e.roll.kind === 'attack' && e.roll.who === actId,
-    );
     const handled = new Set<GameEvent>();
     const isSpiritualStrike = action === 'spiritualWeaponStrike';
     const anim = actionAnimation(action, style, actor?.equipment?.twoHanded);
     const orb = action === 'chromaticOrb';
     const blast = action === 'eldritchBlast';
+    const singleCast = style === 'spellAttack' || orb || blast;
     let lastContact: THREE.Vector3 | null = null;
     const biteImpact = (chest: THREE.Vector3) => {
       const dire = decl.action !== 'beastBite';
@@ -1027,21 +1107,22 @@ function createRun(
     };
 
     if (attackRolls.length) {
+      let propIndex = 0;
       for (const [ri, rollEv] of attackRolls.entries()) {
-        const r: RollBreakdown = rollEv.roll;
-        const target = r.against ?? firstTarget;
+        const resolved = finalRolls.get(rollEv.roll.id) ?? rollEv;
+        const r: RollBreakdown = resolved.roll;
+        const prop = !r.against && propIndex < propPoints.length;
+        const target = prop ? undefined : (r.against ?? firstTarget);
+        const propPoint = prop ? propPoints[propIndex++] : undefined;
         const start = group.indexOf(rollEv);
         const nextRoll = attackRolls[ri + 1];
         const end = nextRoll ? group.indexOf(nextRoll) : group.length;
         const chunk = group.slice(start + 1, end);
         handled.add(rollEv);
         for (const c of chunk) handled.add(c);
-        const ranged = style === 'ranged' || style === 'spellAttack';
-        if (target) {
-          const tp = api.point(target, 'chest');
-          if (tp) api.faceToward(actId, tp);
-          if (ri && !orb && !blast && !ranged) camera?.action(actId, origin, tp, style === 'melee');
-        }
+        const tp = target ? api.point(target, 'chest') : (propPoint ?? null);
+        if (tp) api.faceToward(actId, tp);
+        if (ri && !ranged && camera) await camera.acquire(camera.pair(origin, tp));
         if (style === 'ranged') actor?.equipment?.wield('ranged');
         const weapon = actor?.equipment?.rangedKind;
         const bow = weapon === 'shortbow' || weapon === 'longbow';
@@ -1058,9 +1139,9 @@ function createRun(
                   : 1
                 : ri;
         // A ricochet belongs to the first cast, not a second hand animation.
-        const continuation = ri > 0 && (orb || blast);
+        const continuation = ri > 0 && singleCast;
         const h = continuation ? null : play(actor, anim, variantIdx, actId);
-        if (h) await withTimeout(h.impact, sp(1400, actId));
+        if (h) await Promise.all([withTimeout(h.impact, sp(1400, actId)), ready]);
         const hitRoll = r.outcome === 'success' || r.outcome === 'critSuccess';
         const crit = r.outcome === 'critSuccess';
         const dmg = chunk.filter((e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage');
@@ -1070,8 +1151,9 @@ function createRun(
           (orb ? lastContact : null) ?? released ?? api.point(actId, ranged || anim === 'cast' ? 'hand' : 'chest');
         let missPoint: THREE.Vector3 | null = null;
         let settle: Promise<void> | undefined;
-        if (ranged && target && from) {
-          const to: THREE.Vector3 = api.point(target, 'chest') ?? from;
+        const destination = target ? api.point(target, 'chest') : propPoint;
+        if (ranged && destination && from) {
+          const to = destination;
           // Промах — уводим траекторию по перпендикуляру cross(dir, UP) и чуть дальше цели.
           let shotAim: THREE.Vector3 = to;
           if (!hitRoll) {
@@ -1124,7 +1206,6 @@ function createRun(
         } else if (target && from && (action === 'thornWhip' || action === 'chillTouch')) {
           const to = api.point(target, 'chest');
           if (to) {
-            camera?.frame(to, true);
             if (action === 'thornWhip') {
               api.particles.combat?.link(action, from, to, 0.19 / aiK);
               await api.wait(sp(190, actId));
@@ -1134,14 +1215,10 @@ function createRun(
         }
         // Точный момент контакта (для ближнего — на impact анимации, для дальнего — после полёта снаряда).
         impact([
-          rollEv,
+          resolved,
           ...dmg,
           ...chunk.filter(
-            (e) =>
-              e.t === 'reactionUsed' ||
-              e.t === 'statusApplied' ||
-              e.t === 'statusRemoved' ||
-              (e.t === 'roll' && e.roll.kind === 'save'),
+            (e) => e.t === 'statusApplied' || e.t === 'statusRemoved' || (e.t === 'roll' && e.roll.kind === 'save'),
           ),
         ]);
         // Урон куска — всем, кого он задел: цели броска (с критом броска), себе, шипам, брызгам.
@@ -1152,7 +1229,7 @@ function createRun(
         }
         for (const d of dmg) {
           const onTarget = d.target === target;
-          if (!onTarget && d.target === actId && d.source !== actId) camera?.frame(origin);
+          if (!onTarget && camera) await camera.acquire(api.point(d.target, 'chest'), false);
           const src = onTarget ? from : d.source ? api.point(d.source, 'chest') : null;
           let customSlash = false;
           if (onTarget && decl.action === 'eldritchBlast') {
@@ -1192,7 +1269,7 @@ function createRun(
           );
         }
         for (const e of chunk) if (e.t !== 'damage') await presentEvent(e, false, actId);
-        if (h && !(nextRoll && (blast || orb))) await withTimeout(h.done, sp(ranged ? 350 : 500, actId));
+        if (h && !(nextRoll && singleCast)) await withTimeout(h.done, sp(ranged ? 350 : 500, actId));
         if (settle) await settle;
         if (style === 'ranged') actor?.equipment?.wield('melee');
       }
@@ -1206,28 +1283,8 @@ function createRun(
               ? 2
               : 0;
       const h = play(actor, anim, variantIdx, actId);
-      const contact = withTimeout(h.impact, sp(1400, actId));
-      const area = def?.targeting.type === 'area' ? toMeters(def.targeting.size) : 1.6;
-      const hazard = group.find(
-        (g): g is Extract<GameEvent, { t: 'hazard' }> => g.t === 'hazard' && g.op !== 'removed',
-      )?.hazard;
-      const shape = def?.targeting.type === 'area' ? def.targeting.shape : undefined;
-      const beam = shape === 'line' || shape === 'cone';
-      const beamDir =
-        beam && aim && origin
-          ? (direction ? new THREE.Vector3().copy(direction) : aim.clone().sub(origin).setY(0)).normalize()
-          : null;
-      const targetedFlight =
-        style === 'spellTarget' &&
-        firstTarget &&
-        !['viciousMockery', 'hex', 'hailOfThorns', 'divineSmite', 'searingSmite'].includes(action);
-      if (camera && action !== 'fireball' && !blinkFrom && !targetedFlight && (style !== 'melee' || dist > 5.5)) {
-        // Use the tail of the wind-up to acquire distant, instantaneous effects. Never extend the animation.
-        await withTimeout(contact, sp(180, actId));
-        if (beamDir && origin) camera.beam(origin, beamDir, area, group);
-        else camera.frame(aim ?? hazard?.center, true);
-      }
-      await contact;
+      await Promise.all([withTimeout(h.impact, sp(1400, actId)), ready]);
+      let settle: Promise<void> | undefined;
       const hand = api.point(actId, 'hand');
       const fx = api.particles.combat;
       const ground = api.point(actId, 'feet');
@@ -1323,12 +1380,14 @@ function createRun(
           }
         }
       } else if ((decl.action === 'moonbeam' || decl.action === 'moveMoonbeam') && aim) {
-        const start = action === 'moveMoonbeam' && hazard ? api.surfaces.center?.(hazard.id) : undefined;
-        fx?.moonbeam(aim, hazard?.radius ?? area, aiK, start);
-        if (start) await api.wait(sp(340, actId));
+        fx?.moonbeam(aim, hazard?.radius ?? area, aiK, moonStart);
+        if (moonStart) {
+          camera?.frame(aim);
+          await api.wait(sp(340, actId));
+        }
         impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.9, 0)), 'radiant', undefined, false, aiK);
         api.flash(aim.clone().add(new THREE.Vector3(0, 1.5, 0)), '#c4ecff', 13, 0.7 / aiK);
-        if (!start) await api.wait(sp(300, actId));
+        if (!moonStart) await api.wait(sp(300, actId));
       } else if ((decl.action === 'callLightning' || decl.action === 'callLightningBolt') && aim) {
         const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 1.8;
         fx?.callLightning(aim, len);
@@ -1391,25 +1450,63 @@ function createRun(
           } else if (dtype === 'fire') {
             if (decl.action === 'fireball') {
               const flyTo = at.clone().add(new THREE.Vector3(0, 0.35, 0));
-              await fire('fireBolt', hand, flyTo, { speed: 18 * aiK });
+              if (await fire('fireBolt', hand, flyTo, { speed: 18 * aiK })) settle = api.wait(sp(320, actId));
               api.shake(0.52);
             }
             fireball(api.particles, at, len / 4, decl.action === 'fireball' ? len : undefined);
             api.flash(at, '#ff8a2a', 14, 0.7);
           } else impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true);
         }
-        await api.wait(sp(320, actId));
-      } else if (style === 'spellTarget' && hand) {
-        await Promise.all(
-          targetIds.map((t, i) => {
-            const to = api.point(t, 'chest');
-            if (!to) return Promise.resolve();
-            const kind = projectileFor(dtype, decl.action);
-            return api
-              .wait(sp(i * 120, actId))
-              .then(() => fire(kind, hand, to, aiK > 1 ? { speed: defaultProjectileSpeed(kind) * aiK } : {}, i === 0));
-          }),
-        );
+        if (!settle) await api.wait(sp(320, actId));
+      } else if (targetedFlight && hand) {
+        const kind = projectileFor(dtype, action);
+        // Stagger nearby missiles together. Spatially separated clusters take turns
+        // owning the shot, so a short first dart can't hide a distant second impact.
+        const volleys: { anchor: THREE.Vector3; darts: { id: EntityId; to: THREE.Vector3 }[] }[] = [];
+        for (const id of targetIds) {
+          const to = api.point(id, 'chest');
+          if (!to) continue;
+          let volley = volleys.find((v) => !camera || v.anchor.distanceTo(to) <= 2.5);
+          if (!volley) {
+            volley = { anchor: to, darts: [] };
+            volleys.push(volley);
+          }
+          volley.darts.push({ id, to });
+        }
+        for (const { anchor, darts } of volleys) {
+          const tracked = await Promise.all(
+            darts.map(async ({ id, to }, i) => {
+              if (i) await api.wait(sp(i * 120, actId));
+              const shifted = await fire(
+                kind,
+                hand,
+                to,
+                aiK > 1 ? { speed: defaultProjectileSpeed(kind) * aiK } : {},
+                i === 0,
+                lastContact,
+              );
+              if (action === 'magicMissile') {
+                const damage = group.find(
+                  (e) => !handled.has(e) && e.t === 'damage' && e.target === id && e.source === actId,
+                );
+                if (damage?.t === 'damage') {
+                  handled.add(damage);
+                  impact([damage]);
+                  const lethal = group.some(
+                    (e) => e.t === 'life' && e.who === id && (e.state === 'dead' || e.state === 'downed'),
+                  );
+                  hit(id, damage.type, hand, damage.crit, lethal, false, actId).catch(swallow);
+                }
+              }
+              return shifted;
+            }),
+          );
+          lastContact = anchor;
+          if (tracked.some(Boolean)) {
+            settle = api.wait(sp(200, actId));
+            if (anchor !== volleys.at(-1)?.anchor) await settle;
+          }
+        }
         if (decl.action === 'tollTheDead') {
           for (const t of targetIds) {
             const chest = api.point(t, 'chest');
@@ -1451,10 +1548,9 @@ function createRun(
         group.filter(
           (e) =>
             e.t === 'roll' ||
-            e.t === 'damage' ||
+            (e.t === 'damage' && !handled.has(e)) ||
             e.t === 'statusApplied' ||
             e.t === 'statusRemoved' ||
-            e.t === 'reactionUsed' ||
             e.t === 'concentration' ||
             (style === 'heal' && (e.t === 'healed' || e.t === 'tempHp')),
         ),
@@ -1476,7 +1572,7 @@ function createRun(
       // Урон по всем целям области почти одновременно; для AoE направление искр — из центра взрыва `aim`.
       const hitFrom = style === 'area' && aim ? aim : hand;
       for (const e of group) {
-        if (e.t === 'damage') {
+        if (e.t === 'damage' && !handled.has(e)) {
           handled.add(e);
           const lethal = group.some(
             (x) => x.t === 'life' && x.who === e.target && (x.state === 'dead' || x.state === 'downed'),
@@ -1494,7 +1590,7 @@ function createRun(
           ).catch(swallow);
         }
       }
-      await api.wait(sp(180, actId));
+      await (settle ?? api.wait(sp(180, actId)));
       for (const e of group) if (!handled.has(e)) await presentEvent(e, false, actId);
       await withTimeout(h.done, sp(400, actId));
       return;
@@ -1505,6 +1601,7 @@ function createRun(
   return async (events) => {
     let i = 0;
     while (i < events.length) {
+      check();
       const e = events[i] as GameEvent;
       if (e.t === 'actionDeclared') {
         const end = splitActionGroup(events, i);
@@ -1519,13 +1616,13 @@ function createRun(
           const stock = async () => {
             stocked = true;
             for (const g of group) await presentEvent(g);
-            if (pairedMove) await performMove(e.actor, pairedMove.path, true);
+            if (pairedMove) await performMove(pairedMove, true);
           };
           const count = 1 + group.length + (pairedMove ? 1 : 0);
           if (!hooks.presentOverride || !(await overridden(e, stock, count))) await stock();
           else if (!stocked) {
             for (const g of group) await presentEvent(g);
-            if (pairedMove) await performMove(e.actor, pairedMove.path, true);
+            if (pairedMove) await performMove(pairedMove, true);
           }
           i = end + (pairedMove ? 1 : 0);
           continue;
@@ -1558,8 +1655,7 @@ function createRun(
             const target = e.roll.against ?? (damage?.t === 'damage' ? damage.target : undefined);
             const from = api.point(e.roll.who, 'chest');
             const to = target ? api.point(target, 'chest') : null;
-            const shifted = camera.event(from && to ? from.clone().lerp(to, 0.5) : (to ?? from));
-            if (shifted) await api.wait(sp(160, e.roll.who));
+            await camera.acquire(camera.pair(from, to));
           }
           if (bundled.length > 1) impact(bundled);
         } else if (e.t === 'concentration' && e.op === 'end') {

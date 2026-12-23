@@ -316,6 +316,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
     return Math.max(0, Math.min(c.hp.max, hp));
   };
 
+  const shownLife = (c: Creature, shown: number): Creature['life']['state'] => {
+    if (c.life.state === 'alive' || shown <= 0) return c.life.state;
+    const pending = deps.presentation
+      .queued()
+      .some((e) => e.t === 'life' && e.who === c.id && (e.state === 'dead' || e.state === 'downed'));
+    return pending ? 'alive' : c.life.state;
+  };
+
   const statusVisible = (statusId: string, where: 'portrait' | 'log' | 'overhead'): boolean =>
     content.statuses[statusId]?.visibility?.[where] !== false;
 
@@ -381,7 +389,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       hp: { current: c.hp.current, max: c.hp.max, temp: c.hp.temp, shown },
       bloodied: shown * 2 <= c.hp.max,
       ac: queries.ac(s, id, content),
-      life: c.life.state,
+      life: shownLife(c, shown),
       deathSaves: { ...c.life.deathSaves },
       statuses: c.statuses.filter((st) => statusVisible(st.statusId, 'portrait')).map((st) => chip(s, c, st)),
       ...(c.concentration
@@ -716,6 +724,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       const inCurrentBlock = tg.groupSet.has(o.entityId) || turnDone;
       const acted = inCurrentBlock ? turnDone : i < tg.blockMinIndex;
       const resolvedPortrait = c?.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c?.portrait;
+      const shown = c ? shownHp(c) : 0;
       return {
         entityId: o.entityId,
         name: nameOf(s, o.entityId),
@@ -724,11 +733,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
         initiative: o.initiative,
         current: i === cs.index,
         acted,
-        life: c?.life.state ?? 'dead',
+        life: c ? shownLife(c, shown) : 'dead',
         linkedWithPrev: linked,
         ...(c
           ? {
-              hp: { current: c.hp.current, max: c.hp.max, temp: c.hp.temp, shown: shownHp(c) },
+              hp: { current: c.hp.current, max: c.hp.max, temp: c.hp.temp, shown },
               ac: queries.ac(s, o.entityId, content),
             }
           : {}),
