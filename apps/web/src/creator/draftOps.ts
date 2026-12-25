@@ -210,8 +210,13 @@ export function newDraft(content: ContentBundle, name: string, classId?: string)
   return { ...d, appearance: { ...d.appearance, portraitId: suggestedPortrait(d.classId, d.speciesId) } };
 }
 
-export function archetypeDraft(id: BattleArchetypeId, content: ContentBundle, name?: string): CharacterDraft {
-  const d = reconcileTraining(content, createArchetypeDraft(id, content));
+export function archetypeDraft(
+  id: BattleArchetypeId,
+  content: ContentBundle,
+  name?: string,
+  level?: number,
+): CharacterDraft {
+  const d = reconcileTraining(content, createArchetypeDraft(id, content, level !== undefined ? { level } : undefined));
   const portraitId = d.appearance.portraitId || suggestedPortrait(d.classId, d.speciesId);
   return { ...d, ...(name ? { name } : {}), appearance: { ...d.appearance, portraitId } };
 }

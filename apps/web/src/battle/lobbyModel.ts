@@ -30,6 +30,7 @@ export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
 export type SlotController = (typeof CONTROLLERS)[number];
 export const MAX_ALPHA_SLOTS = 4;
 export const MAX_BETA_SLOTS = 6;
+export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
 
 export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
   'highGroundAdvantage',
@@ -97,8 +98,8 @@ const HERO_META_MAP = new Map(BATTLE_HERO_PRESETS.map((h, i) => [h.templateId, {
 const arenaCache = new WeakMap<ContentBundle, ArenaInfo[]>();
 const enemyCache = new WeakMap<ContentBundle, EnemyInfo[]>();
 const heroCache = new WeakMap<ContentBundle, HeroInfo[]>();
-const academyHeroCache = new WeakMap<ContentBundle, PresetHeroInfo<AcademyHeroId>[]>();
-const classArchetypeCache = new WeakMap<ContentBundle, PresetHeroInfo<ClassArchetypeId>[]>();
+const academyHeroCache = new WeakMap<ContentBundle, Map<number, PresetHeroInfo<AcademyHeroId>[]>>();
+const classArchetypeCache = new WeakMap<ContentBundle, Map<number, PresetHeroInfo<ClassArchetypeId>[]>>();
 const templateStatsCache = new WeakMap<ContentBundle, Map<string, ReturnType<typeof computeTemplateStats>>>();
 const previewCache = new WeakMap<ContentBundle, PreviewCacheBucket>();
 
@@ -171,12 +172,16 @@ function resolvePresetList<
     readonly level: number;
     readonly portraitId: string;
   },
->(presets: readonly T[], content: ContentBundle): PresetHeroInfo<T['id']>[] {
+>(presets: readonly T[], content: ContentBundle, levelOverride?: number): PresetHeroInfo<T['id']>[] {
   return presets.map((preset) => {
+    const resolvedLevel =
+      levelOverride !== undefined && Number.isFinite(levelOverride)
+        ? Math.max(1, Math.min(8, Math.trunc(levelOverride)))
+        : preset.level;
     let hp = 0;
     let ac = 10;
     try {
-      const draft = createArchetypeDraft(preset.id, content);
+      const draft = createArchetypeDraft(preset.id, content, { level: resolvedLevel });
       const preview = cachedCharacterPreview(draft, content);
       if (preview) {
         hp = preview.maxHp;
@@ -189,7 +194,7 @@ function resolvePresetList<
     return {
       id: preset.id,
       classId: preset.classId,
-      level: preset.level,
+      level: resolvedLevel,
       portraitId: preset.portraitId,
       hp,
       ac,
@@ -197,21 +202,33 @@ function resolvePresetList<
   });
 }
 
-/** Все 8 именных героев Академии Лупродо с кэшированными ОЗ и КД. */
-export function resolveAcademyHeroes(content: ContentBundle): PresetHeroInfo<AcademyHeroId>[] {
-  const cached = academyHeroCache.get(content);
+/** Все 8 именных героев Академии Лупродо с кэшированными ОЗ и КД (с опциональным уровнем 1–8). */
+export function resolveAcademyHeroes(content: ContentBundle, level?: number): PresetHeroInfo<AcademyHeroId>[] {
+  const key = level !== undefined && Number.isFinite(level) ? Math.max(1, Math.min(8, Math.trunc(level))) : 0;
+  let byLevel = academyHeroCache.get(content);
+  if (!byLevel) {
+    byLevel = new Map();
+    academyHeroCache.set(content, byLevel);
+  }
+  const cached = byLevel.get(key);
   if (cached) return cached;
-  const result = resolvePresetList(PRESET_ACADEMY_HEROES, content);
-  academyHeroCache.set(content, result);
+  const result = resolvePresetList(PRESET_ACADEMY_HEROES, content, key || undefined);
+  byLevel.set(key, result);
   return result;
 }
 
-/** Все 12 классовых архетипов D&D 2024 с кэшированными ОЗ и КД. */
-export function resolveClassArchetypes(content: ContentBundle): PresetHeroInfo<ClassArchetypeId>[] {
-  const cached = classArchetypeCache.get(content);
+/** Все 12 классовых архетипов D&D 2024 с кэшированными ОЗ и КД (на любом уровне 1–8). */
+export function resolveClassArchetypes(content: ContentBundle, level?: number): PresetHeroInfo<ClassArchetypeId>[] {
+  const key = level !== undefined && Number.isFinite(level) ? Math.max(1, Math.min(8, Math.trunc(level))) : 0;
+  let byLevel = classArchetypeCache.get(content);
+  if (!byLevel) {
+    byLevel = new Map();
+    classArchetypeCache.set(content, byLevel);
+  }
+  const cached = byLevel.get(key);
   if (cached) return cached;
-  const result = resolvePresetList(PRESET_CLASS_ARCHETYPES, content);
-  classArchetypeCache.set(content, result);
+  const result = resolvePresetList(PRESET_CLASS_ARCHETYPES, content, key || undefined);
+  byLevel.set(key, result);
   return result;
 }
 
@@ -373,8 +390,9 @@ export function makeArchetypeSlot(
   archetypeId: BattleArchetypeId,
   content: ContentBundle,
   localizedName?: string,
+  level?: number,
 ): CombatantSlot {
-  const draft = createArchetypeDraft(archetypeId, content);
+  const draft = createArchetypeDraft(archetypeId, content, level !== undefined ? { level } : undefined);
   return makeCustomSlot(config, team, draft, localizedName ?? draft.name);
 }
 

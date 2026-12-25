@@ -1009,10 +1009,94 @@ export type AcademyHeroId = (typeof PRESET_ACADEMY_HEROES)[number]['id'];
 export type ClassArchetypeId = (typeof PRESET_CLASS_ARCHETYPES)[number]['id'];
 export type BattleArchetypeId = (typeof ALL_BATTLE_PRESETS)[number]['id'];
 
-export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBundle): CharacterDraft {
+const ARCHETYPE_HIGH_SPELLS: readonly ActionId[] = [
+  'wallOfFire',
+  'iceStorm',
+  'banishment',
+  'polymorph',
+  'dimensionDoor',
+  'blight',
+  'fireShield',
+  'greaterInvisibility',
+  'psychicLance',
+  'vitriolicSphere',
+  'stormSphere',
+  'deathWard',
+  'auraOfLife',
+  'auraOfPurity',
+  'guardianOfFaith',
+  'fountOfMoonlight',
+  'conjureWoodlandBeings',
+  'conjureMinorElementals',
+  'summonElemental',
+  'summonAberration',
+  'summonConstruct',
+  'blackTentacles',
+  'sickeningRadiance',
+  'resilientSphere',
+  'staggeringSmite',
+  'graspingVine',
+  'shadowOfMoil',
+  'fireball',
+  'lightningBolt',
+  'spiritGuardians',
+  'counterspell',
+  'haste',
+  'hypnoticPattern',
+  'summonFey',
+  'mistyStep',
+  'scorchingRay',
+  'holdPerson',
+  'invisibility',
+];
+
+function fillArchetypeSpells(
+  content: ContentBundle,
+  preferred: readonly ActionId[],
+  fallback: readonly ActionId[],
+  pool: readonly ActionId[],
+  alwaysPrepared: readonly ActionId[],
+  limit: number,
+): ActionId[] {
+  if (limit <= 0) return [];
+  const allowed = new Set(pool.filter((id) => !alwaysPrepared.includes(id)));
+  const picked: ActionId[] = [];
+  const seen = new Set<ActionId>();
+  const add = (id: ActionId) => {
+    if (picked.length >= limit || seen.has(id) || !allowed.has(id)) return;
+    seen.add(id);
+    picked.push(id);
+  };
+  for (const id of preferred) add(id);
+  // Prioritize newly unlocked higher-circle signature spells when scaling archetypes up (e.g. L6–8).
+  const ranked = [...allowed]
+    .filter((id) => !seen.has(id))
+    .sort((a, b) => {
+      const la = content.actions[a]?.spell?.level ?? 0;
+      const lb = content.actions[b]?.spell?.level ?? 0;
+      if (lb !== la) return lb - la;
+      const ia = ARCHETYPE_HIGH_SPELLS.indexOf(a);
+      const ib = ARCHETYPE_HIGH_SPELLS.indexOf(b);
+      if (ia !== ib) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+      return 0;
+    });
+  for (const id of ranked) add(id);
+  for (const id of fallback) add(id);
+  return picked;
+}
+
+export function createArchetypeDraft(
+  id: BattleArchetypeId,
+  content: ContentBundle,
+  optsArg?: { level?: number },
+): CharacterDraft {
   const preset = ALL_BATTLE_PRESETS.find((p) => p.id === id);
   if (!preset) throw new Error('creator.unknownArchetype');
-  const d = createDefaultDraft(preset.classId, content, preset);
+  const targetLevel =
+    optsArg?.level !== undefined && Number.isFinite(optsArg.level)
+      ? Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.trunc(optsArg.level)))
+      : preset.level;
+  const d = createDefaultDraft(preset.classId, content, { ...preset, level: targetLevel });
   const cls = content.classes[d.classId];
   if (!cls) throw new Error('creator.unknownClass');
   let opts = levelOptions(content, cls, d.level, d);
@@ -1028,16 +1112,61 @@ export function createArchetypeDraft(id: BattleArchetypeId, content: ContentBund
       .filter((cantrip) => opts.cantrips.includes(cantrip))
       .slice(0, opts.cantripLimit);
   }
-  if ('featId' in preset && opts.feats.includes(preset.featId)) d.featId = preset.featId;
+  if ('featId' in preset && opts.featLevels.includes(4) && opts.feats.includes(preset.featId)) {
+    d.featId = preset.featId;
+    delete d.asiBonuses;
+    opts = levelOptions(content, cls, d.level, d);
+    if (d.extraFeats && Object.keys(d.extraFeats).length > 0) {
+      const totals = abilityRecord((a) => d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0));
+      const l4Slot = opts.featSlots.find((s) => s.level === 4);
+      if (l4Slot?.featAbility) totals[l4Slot.featAbility] += 1;
+      const order = unique<Ability>([...cls.primary, 'con', 'dex', ...ABILITIES]);
+      const rebuilt: Record<number, FeatSlotSelection> = {};
+      for (const featLevel of opts.featLevels) {
+        if (featLevel === 4) continue;
+        if (opts.feats.includes('asi')) {
+          const slotAsi = defaultAsiFor(totals, order);
+          const sum = Object.values(slotAsi).reduce((acc, n) => acc + (n ?? 0), 0);
+          if (sum === 2) {
+            rebuilt[featLevel] = { featId: 'asi', asiBonuses: slotAsi };
+            for (const a of ABILITIES) totals[a] += slotAsi[a] ?? 0;
+            continue;
+          }
+        }
+        const used = new Set([
+          featTradition(d.featId),
+          ...Object.values(rebuilt)
+            .map((s) => s.featId)
+            .filter((fid): fid is string => fid !== undefined)
+            .map((fid) => featTradition(fid)),
+        ]);
+        const bgOrigin = content.backgrounds[d.backgroundId]?.originFeat;
+        const bgOriginTrad = bgOrigin ? featTradition(bgOrigin) : undefined;
+        const fallbackFeat = opts.feats.find(
+          (f) => f !== 'asi' && !used.has(featTradition(f)) && featTradition(f) !== bgOriginTrad,
+        );
+        if (fallbackFeat) rebuilt[featLevel] = { featId: fallbackFeat };
+      }
+      if (Object.keys(rebuilt).length) d.extraFeats = rebuilt;
+      else delete d.extraFeats;
+      opts = levelOptions(content, cls, d.level, d);
+    }
+  }
   if ('cantrips' in preset) {
     d.cantrips = unique([...preset.cantrips, ...d.cantrips])
       .filter((cantrip) => opts.cantrips.includes(cantrip))
       .slice(0, opts.cantripLimit);
   }
-  if ('spells' in preset) {
-    d.spells = unique([...preset.spells, ...d.spells])
-      .filter((spell) => opts.spells.includes(spell))
-      .slice(0, opts.spellLimit);
+  if (opts.spellLimit > 0) {
+    const preferred = 'spells' in preset ? preset.spells : [];
+    d.spells = fillArchetypeSpells(
+      content,
+      preferred,
+      d.spells,
+      opts.spells,
+      opts.alwaysPreparedSpells,
+      opts.spellLimit,
+    );
   }
   if (equipmentAllowed('mainHand', preset.mainHand, content, opts)) {
     d.equipment.mainHand = preset.mainHand;

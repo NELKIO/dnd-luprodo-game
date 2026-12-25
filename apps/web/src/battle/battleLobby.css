@@ -322,6 +322,59 @@
 .bl .bl-picker__tabs button {
   flex: auto;
 }
+.bl-preset-wrap {
+  display: flex;
+  flex-direction: column;
+}
+.bl fieldset.bl-levelbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 10px;
+  padding: 7px 10px;
+  border: 1px solid #85603b80;
+  background: #100906b8;
+}
+.bl-levelbar__label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--dim);
+}
+.bl-levelbar__pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.bl .bl-levelbar button.bl-levelbar__pill {
+  min-width: 30px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  border-radius: 999px;
+  background: #1b120c;
+  border-color: #7c5835;
+  color: var(--dim);
+}
+.bl .bl-levelbar button.bl-levelbar__pill:hover {
+  border-color: var(--gold);
+  color: var(--ivory);
+}
+.bl .bl-levelbar button.bl-levelbar__pill[aria-pressed="true"] {
+  color: #160e08;
+  background: linear-gradient(160deg, #f6d58e, #c89444);
+  border-color: #ffe5a6;
+  box-shadow: 0 0 10px #ecc57855;
+}
+.bl .bl-levelbar button.bl-levelbar__pill--default {
+  padding: 0 10px;
+}
 .bl-presets__row,
 .bl-cards,
 .bl-bestiary {
@@ -807,6 +860,16 @@
   .bl .bl-picker__tabs button {
     padding: 6px 4px;
     font-size: 13px;
+  }
+  .bl .bl-levelbar button.bl-levelbar__pill {
+    min-width: 34px;
+    min-height: 34px;
+    height: 34px;
+    padding: 0 8px;
+    font-size: 13px;
+  }
+  .bl .bl-levelbar button.bl-levelbar__pill--default {
+    padding: 0 10px;
   }
   .bl-picker__tabs + div > .bl-picker__tabs {
     margin-top: 8px;

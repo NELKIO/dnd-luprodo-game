@@ -454,6 +454,8 @@
   "ui.lobby.ctrl.ai": "ИИ",
   "ui.lobby.remove": "Убрать бойца",
   "ui.lobby.lvl": "ур.",
+  "ui.lobby.pickLevel": "Уровень бойца",
+  "ui.lobby.levelDefault": "Баз.",
   "ui.lobby.source.roster": "Мои герои",
   "ui.lobby.source.archetypes": "Архетипы",
   "ui.lobby.source.heroes": "Герои",

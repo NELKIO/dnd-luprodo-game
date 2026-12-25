@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { BATTLE_ENEMIES } from '@luprodo/content';
 import {
   ALL_BATTLE_PRESETS,
+  type CombatantSlot,
   createArchetypeDraft,
   listEncounterPresets,
   PRESET_ACADEMY_HEROES,
@@ -561,5 +562,39 @@ describe('battle lobby model', () => {
       );
     }
     expect(summarizeTeam(lv8.beta, content).totalHp).toBeGreaterThanOrEqual(summarizeTeam(lv5.beta, content).totalHp);
+  });
+
+  it('resolves class archetypes and Academy heroes at any level 1–8 and creates valid scaled slots', () => {
+    const lv1Classes = resolveClassArchetypes(content, 1);
+    const lv8Classes = resolveClassArchetypes(content, 8);
+    expect(lv1Classes).toHaveLength(12);
+    expect(lv8Classes).toHaveLength(12);
+    for (let i = 0; i < 12; i++) {
+      const low = lv1Classes[i];
+      const high = lv8Classes[i];
+      expect(low?.level).toBe(1);
+      expect(high?.level).toBe(8);
+      expect(high?.hp ?? 0).toBeGreaterThan(low?.hp ?? 0);
+    }
+
+    const defaultHeroes = resolveAcademyHeroes(content);
+    const lv8Heroes = resolveAcademyHeroes(content, 8);
+    expect(defaultHeroes).toHaveLength(8);
+    expect(lv8Heroes.every((h) => h.level === 8)).toBe(true);
+
+    const emptyAlpha = { ...createInitialBattleConfig(content), alpha: [] as CombatantSlot[] };
+    const slotLv1 = makeArchetypeSlot(emptyAlpha, 'alpha', 'classWizard', content, 'Волшебник', 1);
+    const withLv1 = { ...emptyAlpha, alpha: [slotLv1] };
+    const slotLv8 = makeArchetypeSlot(withLv1, 'alpha', 'classWizard', content, 'Волшебник (Воплотитель)', 8);
+    expect(slotLv1.source.kind === 'custom' && slotLv1.source.draft.level).toBe(1);
+    expect(slotLv1.source.kind === 'custom' && slotLv1.source.draft.subclassId).toBeUndefined();
+    expect(slotLv8.source.kind === 'custom' && slotLv8.source.draft.level).toBe(8);
+    expect(slotLv8.source.kind === 'custom' && slotLv8.source.draft.subclassId).toBe('evoker');
+    expect(
+      slotLv8.source.kind === 'custom' &&
+        slotLv8.source.draft.spells.some((id) => content.actions[id]?.spell?.level === 4),
+    ).toBe(true);
+    const cfg = { ...withLv1, alpha: [slotLv1, slotLv8] };
+    expect(validateBattleConfig(cfg, content)).toEqual({ ok: true, errors: [] });
   });
 });

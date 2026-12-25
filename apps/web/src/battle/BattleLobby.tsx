@@ -25,6 +25,7 @@ import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite } from '../url';
 import { ArenaArt } from './ArenaArt';
 import {
+  ARCHETYPE_LEVELS,
   applyArena,
   applyBattleMode,
   applyEncounterPreset,
@@ -236,8 +237,8 @@ export function BattleLobby(props: BattleLobbyProps) {
   };
   const addHeroTemplate = (team: TeamSide, id: string) => recruit(team, makeTemplateSlot(config, team, id));
   const addCustomDraft = (team: TeamSide, d: CharacterDraft) => recruit(team, makeCustomSlot(config, team, d));
-  const addArchetype = (team: TeamSide, id: BattleArchetypeId) =>
-    recruit(team, makeArchetypeSlot(config, team, id, content, t(`ui.archetype.${id}`)));
+  const addArchetype = (team: TeamSide, id: BattleArchetypeId, level?: number, displayName?: string) =>
+    recruit(team, makeArchetypeSlot(config, team, id, content, displayName ?? t(`ui.archetype.${id}`), level));
   const openCreator = () => (lobby ? setCreating(true) : onOpenCreator(config));
   useEffect(() => {
     if (match || !lobby) setCreating(false);
@@ -535,7 +536,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                         disabled={config.alpha.length >= alphaCap}
                         t={t}
                         onAddCustom={(d) => addCustomDraft('alpha', d)}
-                        onAddArchetype={(id) => addArchetype('alpha', id)}
+                        onAddArchetype={(id, level, displayName) => addArchetype('alpha', id, level, displayName)}
                         onOpenCreator={openCreator}
                       />
                     </div>
@@ -722,7 +723,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                             disabled={config.beta.length >= betaCap}
                             t={t}
                             onAddCustom={(d) => addCustomDraft('beta', d)}
-                            onAddArchetype={(id) => addArchetype('beta', id)}
+                            onAddArchetype={(id, level, displayName) => addArchetype('beta', id, level, displayName)}
                             onOpenCreator={openCreator}
                           />
                         </div>
@@ -927,12 +928,14 @@ function HeroPickerBody(props: {
   disabled: boolean;
   t: Translate;
   onAddCustom(draft: CharacterDraft): void;
-  onAddArchetype(id: BattleArchetypeId): void;
+  onAddArchetype(id: BattleArchetypeId, level?: number, displayName?: string): void;
   onOpenCreator?(): void;
 }) {
   const content = appContent();
-  const academyHeroes = useMemo(() => resolveAcademyHeroes(content), [content]);
-  const classArchetypes = useMemo(() => resolveClassArchetypes(content), [content]);
+  const [archetypeLevel, setArchetypeLevel] = useState<number>(5);
+  const [heroLevel, setHeroLevel] = useState<number | undefined>(undefined);
+  const academyHeroes = useMemo(() => resolveAcademyHeroes(content, heroLevel), [content, heroLevel]);
+  const classArchetypes = useMemo(() => resolveClassArchetypes(content, archetypeLevel), [content, archetypeLevel]);
   if (props.tab === 'roster') {
     if (props.roster.length === 0) {
       return (
@@ -983,38 +986,72 @@ function HeroPickerBody(props: {
 
   const isHeroes = props.tab === 'heroes';
   const items = isHeroes ? academyHeroes : classArchetypes;
+  const activeLevel = isHeroes ? heroLevel : archetypeLevel;
   return (
-    <div className="bl-cards">
-      {items.map((item) => {
-        const cls = content.classes[item.classId];
-        return (
-          <button
-            type="button"
-            key={item.id}
-            className="bl-pick"
-            disabled={props.disabled}
-            onClick={() => props.onAddArchetype(item.id)}
-            data-pick-hero={isHeroes ? item.id : undefined}
-            data-pick-archetype={isHeroes ? undefined : item.id}
-          >
-            <Avatar portrait={item.portraitId} className="bl-pick__img" />
-            <span className="bl-pick__text">
-              <strong>{props.t(`ui.archetype.${item.id}`)}</strong>
-              <small>
-                {cls ? props.t(cls.name) : item.classId} · {props.t('ui.creator.levelShort', { level: item.level })} ·{' '}
-                {props.t('ui.lobby.hp')}
-                {'\u00A0'}
-                {item.hp} · {props.t('ui.creator.acShort')}
-                {'\u00A0'}
-                {item.ac}
-              </small>
-            </span>
-            <span className="bl-pick__plus" aria-hidden>
-              +
-            </span>
-          </button>
-        );
-      })}
+    <div className="bl-preset-wrap">
+      <fieldset className="bl-levelbar" aria-label={props.t('ui.lobby.pickLevel')}>
+        <span className="bl-levelbar__label">{props.t('ui.creator.level')}</span>
+        <div className="bl-levelbar__pills">
+          {isHeroes && (
+            <button
+              type="button"
+              className="bl-levelbar__pill bl-levelbar__pill--default"
+              aria-pressed={heroLevel === undefined}
+              onClick={() => setHeroLevel(undefined)}
+              data-hero-level="default"
+            >
+              {props.t('ui.lobby.levelDefault')}
+            </button>
+          )}
+          {ARCHETYPE_LEVELS.map((lv) => (
+            <button
+              type="button"
+              key={lv}
+              className="bl-levelbar__pill"
+              aria-pressed={activeLevel === lv}
+              onClick={() => (isHeroes ? setHeroLevel(lv) : setArchetypeLevel(lv))}
+              data-archetype-level={isHeroes ? undefined : lv}
+              data-hero-level={isHeroes ? lv : undefined}
+            >
+              {lv}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <div className="bl-cards">
+        {items.map((item) => {
+          const cls = content.classes[item.classId];
+          const withoutSubclass = !isHeroes && cls !== undefined && item.level < cls.subclassLevel;
+          const label = withoutSubclass && cls ? props.t(cls.name) : props.t(`ui.archetype.${item.id}`);
+          return (
+            <button
+              type="button"
+              key={item.id}
+              className="bl-pick"
+              disabled={props.disabled}
+              onClick={() => props.onAddArchetype(item.id, item.level, label)}
+              data-pick-hero={isHeroes ? item.id : undefined}
+              data-pick-archetype={isHeroes ? undefined : item.id}
+            >
+              <Avatar portrait={item.portraitId} className="bl-pick__img" />
+              <span className="bl-pick__text">
+                <strong>{label}</strong>
+                <small>
+                  {cls ? props.t(cls.name) : item.classId} · {props.t('ui.creator.levelShort', { level: item.level })} ·{' '}
+                  {props.t('ui.lobby.hp')}
+                  {'\u00A0'}
+                  {item.hp} · {props.t('ui.creator.acShort')}
+                  {'\u00A0'}
+                  {item.ac}
+                </small>
+              </span>
+              <span className="bl-pick__plus" aria-hidden>
+                +
+              </span>
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

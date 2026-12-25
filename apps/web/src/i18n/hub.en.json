@@ -454,6 +454,8 @@
   "ui.lobby.ctrl.ai": "AI",
   "ui.lobby.remove": "Remove combatant",
   "ui.lobby.lvl": "Lv.",
+  "ui.lobby.pickLevel": "Fighter level",
+  "ui.lobby.levelDefault": "Default",
   "ui.lobby.source.roster": "My Roster",
   "ui.lobby.source.archetypes": "Archetypes",
   "ui.lobby.source.heroes": "Heroes",

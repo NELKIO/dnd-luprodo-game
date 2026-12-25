@@ -2,10 +2,12 @@ import { loadBundle, PUBLIC_PACKS, STAGE0_PACKS } from '@luprodo/content';
 import { applyCommand, compileMap, createInitialState, queries, startCombat } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import {
+  ALL_BATTLE_PRESETS,
   buildCreatureTemplate,
   type CharacterDraft,
   chooseAiCommand,
   computeCharacterPreview,
+  createArchetypeDraft,
   createBattleSession,
   createDefaultDraft,
   evaluateAiReaction,
@@ -614,5 +616,27 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
     const cur = state.combat?.turn.actorId ?? 'hero';
     expect(applyCommand(state, { t: 'endTurn', actor: cur }, bundle, map).ok).toBe(true);
     expect(queries.pb(state, 'hero', bundle)).toBeGreaterThanOrEqual(2);
+  });
+
+  it('builds valid archetype drafts for all 20 presets at every level 1–8 (160 combinations)', () => {
+    for (const preset of ALL_BATTLE_PRESETS) {
+      const cls = bundle.classes[preset.classId];
+      expect(cls).toBeDefined();
+      for (const level of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
+        const draft = createArchetypeDraft(preset.id, bundle, { level });
+        expect(draft.level, `${preset.id}@${level}`).toBe(level);
+        expect(validateCharacterDraft(draft, bundle).errors, `${preset.id}@${level}`).toEqual([]);
+        if (cls && level < cls.subclassLevel) expect(draft.subclassId, `${preset.id}@${level}`).toBeUndefined();
+        else expect(draft.subclassId, `${preset.id}@${level}`).toBe(preset.subclassId);
+        const tpl = buildCreatureTemplate(draft, bundle);
+        expect(tpl.hp.max, `${preset.id}@${level} hp`).toBeGreaterThan(0);
+        if (level >= 7 && ['bard', 'cleric', 'druid', 'sorcerer', 'warlock', 'wizard'].includes(preset.classId)) {
+          expect(
+            draft.spells.some((id) => bundle.actions[id]?.spell?.level === 4),
+            `${preset.id}@${level} should include Level 4 spell`,
+          ).toBe(true);
+        }
+      }
+    }
   });
 });
