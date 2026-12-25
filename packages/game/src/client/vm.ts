@@ -823,6 +823,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const presented = deps.presentation.presentedSeq;
     const out: CombatLogLineVM[] = [];
     const declaredProps = new Map<EntityId, string[]>();
+    const seenRolls = new Map<string, RollBreakdown>();
     let round: number | undefined;
     const line = (e: GameEvent, kind: CombatLogKind, text: UiText, extra: Partial<CombatLogLineVM> = {}) =>
       out.push({
@@ -866,9 +867,32 @@ export function createViewModels(deps: VmDeps): ViewModels {
           );
           break;
         case 'roll': {
-          const propFallback =
-            e.roll.kind === 'attack' && !e.roll.against ? declaredProps.get(e.roll.who)?.shift() : undefined;
-          line(e, 'roll', rollKey(e.roll, propFallback), {
+          const prevRoll = seenRolls.get(e.roll.id);
+          seenRolls.set(e.roll.id, e.roll);
+          let text: UiText;
+          if (prevRoll) {
+            if (e.roll.target && prevRoll.target && prevRoll.target.value !== e.roll.target.value) {
+              text = {
+                key: 'ui.log.roll.adjustedTarget',
+                params: { total: e.roll.total, from: prevRoll.target.value, to: e.roll.target.value },
+              };
+            } else if (e.roll.target) {
+              text = {
+                key: 'ui.log.roll.adjusted',
+                params: { from: prevRoll.total, to: e.roll.total, vs: e.roll.target.value },
+              };
+            } else {
+              text = {
+                key: 'ui.log.roll.adjustedNoTarget',
+                params: { from: prevRoll.total, to: e.roll.total },
+              };
+            }
+          } else {
+            const propFallback =
+              e.roll.kind === 'attack' && !e.roll.against ? declaredProps.get(e.roll.who)?.shift() : undefined;
+            text = rollKey(e.roll, propFallback);
+          }
+          line(e, 'roll', text, {
             actor: e.roll.who,
             ...(e.roll.against ? { target: e.roll.against } : {}),
             roll: e.roll,

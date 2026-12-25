@@ -22,6 +22,7 @@ import {
   validateCharacterDraft,
 } from '../src';
 import { analyze } from '../src/client/intent';
+import { createViewModels } from '../src/client/vm';
 import { applySessionCommand } from '../src/transport/local';
 
 const bundle = loadBundle(STAGE0_PACKS);
@@ -538,6 +539,106 @@ describe('gameplay & rules polish regressions', () => {
       expect(hover?.valid).toBe(true);
       expect(base.input.overlay.path?.points.length ?? 0).toBeGreaterThanOrEqual(2);
       expect(hover?.path?.reachable).toBe(true);
+    } finally {
+      base.dispose();
+    }
+  });
+
+  it('formats repeated roll.id events after reactions as adjusted rolls instead of duplicated attacks', () => {
+    const base = createSession({ checkpoint: 'combat', seed: '42', autoAi: false });
+    try {
+      const state = base.getState();
+      const history: GameEvent[] = [
+        {
+          seq: 1,
+          t: 'roll',
+          roll: {
+            id: 'atk-1',
+            kind: 'attack',
+            who: 'kairen',
+            against: 'corvin',
+            ability: 'dex',
+            mode: 'normal',
+            d20: [8],
+            kept: 8,
+            mods: [{ label: 'rules.ability.dex', value: 4 }],
+            total: 12,
+            target: { kind: 'AC', value: 16 },
+            outcome: 'failure',
+          },
+        },
+        { seq: 2, t: 'reactionUsed', who: 'kairen', reaction: 'precisionAttack' },
+        {
+          seq: 3,
+          t: 'roll',
+          roll: {
+            id: 'atk-1',
+            kind: 'attack',
+            who: 'kairen',
+            against: 'corvin',
+            ability: 'dex',
+            mode: 'normal',
+            d20: [8],
+            kept: 8,
+            mods: [
+              { label: 'rules.ability.dex', value: 4 },
+              { label: 'content.core-srd521.reaction.precisionAttack.name', value: 4 },
+            ],
+            total: 16,
+            target: { kind: 'AC', value: 16 },
+            outcome: 'success',
+          },
+        },
+        { seq: 4, t: 'reactionUsed', who: 'corvin', reaction: 'shield' },
+        {
+          seq: 5,
+          t: 'roll',
+          roll: {
+            id: 'atk-1',
+            kind: 'attack',
+            who: 'kairen',
+            against: 'corvin',
+            ability: 'dex',
+            mode: 'normal',
+            d20: [8],
+            kept: 8,
+            mods: [
+              { label: 'rules.ability.dex', value: 4 },
+              { label: 'content.core-srd521.reaction.precisionAttack.name', value: 4 },
+            ],
+            total: 16,
+            target: { kind: 'AC', value: 21 },
+            outcome: 'failure',
+          },
+        },
+      ];
+      const vm = createViewModels({
+        adapter: rulesAdapter,
+        state: () => state,
+        content: base.content,
+        map: base.map,
+        history: () => history,
+        presentation: base.presentation,
+        input: () => undefined,
+        hover: () => null,
+      });
+      const rollLines = vm.combatLog().filter((l) => l.kind === 'roll');
+      expect(rollLines).toHaveLength(3);
+      const [firstRoll, secondRoll, thirdRoll] = rollLines;
+      expect(firstRoll && 'key' in firstRoll.text ? firstRoll.text.key : '').toBe('ui.log.roll.attack');
+      expect(secondRoll?.text).toEqual({
+        key: 'ui.log.roll.adjusted',
+        params: { from: 12, to: 16, vs: 16 },
+      });
+      expect(thirdRoll?.text).toEqual({
+        key: 'ui.log.roll.adjustedTarget',
+        params: { total: 16, from: 16, to: 21 },
+      });
+      // Both RU and EN base localization tables contain the new adjusted keys.
+      for (const k of ['ui.log.roll.adjusted', 'ui.log.roll.adjustedTarget', 'ui.log.roll.adjustedNoTarget']) {
+        expect(base.content.loc.ru[k]).toBeTruthy();
+        expect(base.content.loc.en[k]).toBeTruthy();
+      }
     } finally {
       base.dispose();
     }

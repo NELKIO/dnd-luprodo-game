@@ -426,6 +426,9 @@
 .lp-layer--tips {
   z-index: 5;
 }
+.lp-layer--banner {
+  z-index: 7;
+}
 .lp-layer--cutin {
   z-index: 8;
 }
@@ -461,6 +464,7 @@
 }
 .lp-layer--world > *,
 .lp-layer--hover > *,
+.lp-layer--banner > *,
 .lp-layer--cutin > *,
 .lp-layer--scene > *,
 .lp-layer--windows > *,
@@ -5502,6 +5506,130 @@
   min-height: 44px;
   padding-left: 20px;
   font-size: var(--ui-font-size-lg);
+}
+
+/* ─── Центральный боевой баннер событий ────────────────────────────────── */
+.lp-cbanners {
+  position: absolute;
+  left: 50%;
+  top: 124px;
+  transform: translateX(-50%);
+  display: flex;
+  justify-content: center;
+  width: min(92vw, 560px);
+  pointer-events: none;
+}
+.lp-cbanner {
+  --cb-accent: #ecc578;
+  --cb-glow: #ecc57840;
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  max-width: 100%;
+  padding: 8px 16px 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--cb-accent) 62%, var(--ui-bg-2));
+  border-radius: var(--ui-radius);
+  background:
+    radial-gradient(ellipse at 50% 0%, var(--cb-glow), transparent 72%),
+    linear-gradient(180deg, var(--ui-bg-2), var(--ui-bg));
+  box-shadow:
+    0 10px 28px var(--ui-shadow-color),
+    inset 0 1px 0 color-mix(in srgb, var(--cb-accent) 45%, transparent),
+    0 0 18px var(--cb-glow);
+  pointer-events: none;
+  animation: lp-cbanner-life var(--cbanner-dur, 2000ms) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.lp-cbanner.is-turn {
+  --cb-accent: #d9b677;
+  --cb-glow: #d9b6772b;
+}
+.lp-cbanner.is-gold {
+  --cb-accent: #f3c96e;
+  --cb-glow: #f3c96e4d;
+}
+.lp-cbanner.is-arcane {
+  --cb-accent: #a882ff;
+  --cb-glow: #9164f847;
+}
+.lp-cbanner.is-good {
+  --cb-accent: #74d996;
+  --cb-glow: #4bc97744;
+}
+.lp-cbanner.is-warn {
+  --cb-accent: #f0a454;
+  --cb-glow: #e88e3344;
+}
+.lp-cbanner.is-danger {
+  --cb-accent: #eb6a63;
+  --cb-glow: #d946404d;
+}
+.lp-cbanner__media,
+.lp-cbanner__badge {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid color-mix(in srgb, var(--cb-accent) 65%, var(--ui-bg-2));
+  overflow: hidden;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--ui-bg);
+}
+.lp-cbanner__badge {
+  width: 28px;
+  height: 28px;
+}
+.lp-cbanner__portrait,
+.lp-cbanner__icon {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.lp-cbanner__text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.lp-cbanner__title {
+  font-family: var(--ui-font-title);
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--ui-text-strong);
+  letter-spacing: 0.015em;
+  text-shadow: var(--ui-text-shadow);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-cbanner__sub {
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--cb-accent);
+  text-shadow: var(--ui-text-shadow);
+}
+@keyframes lp-cbanner-life {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+  }
+  10% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.is-reduced-motion .lp-cbanner {
+  animation: none;
 }
 
 /* ─── Тосты ─────────────────────────────────────────────────────────────── */

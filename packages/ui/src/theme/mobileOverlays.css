@@ -593,6 +593,28 @@
 .lp-mobile .lp-toast:nth-last-child(n + 3) {
   display: none;
 }
+.lp-mobile .lp-cbanners {
+  top: calc(var(--overlay-top) + 60px);
+  width: min(calc(100vw - 24px), 420px);
+}
+.lp-mobile .lp-cbanner {
+  padding: 6px 11px 6px 8px;
+  gap: 8px;
+}
+.lp-mobile .lp-cbanner__media {
+  width: 28px;
+  height: 28px;
+}
+.lp-mobile .lp-cbanner__badge {
+  display: none;
+}
+.lp-mobile .lp-cbanner__title {
+  font-size: 14px;
+  white-space: normal;
+}
+.lp-mobile .lp-cbanner__sub {
+  font-size: 11.5px;
+}
 .lp-mobile .lp-cutins {
   padding-top: calc(var(--overlay-top) + 18dvh);
 }

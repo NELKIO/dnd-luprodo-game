@@ -32,8 +32,19 @@ export { createT, LANGS, type Lang, roman, TContext, type Translate, UI_STRINGS,
 export { handleGameKey, isTypingTarget, isWorldTarget, nextTrapIndex } from './keyboard';
 export { LAYOUTS, type LayoutConfig } from './layout/layouts';
 export { CharacterSheet } from './slots/CharacterSheet';
+export { CombatBanner, CombatBannerCard, type CombatBannerProps } from './slots/CombatBannerOverlay';
 export { CombatLog, RollDetail } from './slots/CombatLog';
 export { CutInBanner, CutInOverlay, type CutInOverlayProps } from './slots/CutInOverlay';
+export {
+  attacksPerActionEstimate,
+  type BannerTracker,
+  CombatBannerDirector,
+  type CombatBannerItem,
+  type CombatBannerTone,
+  createBannerTracker,
+  extractCombatBanners,
+  resetBannerTracker,
+} from './slots/combatBanner';
 export {
   CUTIN_ACCENT,
   CUTIN_COOLDOWN_MS,

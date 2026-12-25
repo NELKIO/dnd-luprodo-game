@@ -28,6 +28,7 @@ import { createT, type Lang, TContext, useT } from './i18n/useT';
 import { handleGameKey, handleGameKeyUp, hasModal, isWorldTarget, setVisionOverlay } from './keyboard';
 import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
 import { CharacterSheet } from './slots/CharacterSheet';
+import { CombatBanner } from './slots/CombatBannerOverlay';
 import { CombatLog } from './slots/CombatLog';
 import { CutInOverlay } from './slots/CutInOverlay';
 import { CutInDirector, type CutInVoiceRegistry } from './slots/cutIn';
@@ -585,6 +586,11 @@ export function GameUI(props: GameUIProps) {
                   </div>
                   <div className="lp-layer lp-layer--world">{slot('FloatingText')}</div>
                   <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
+                  {!cinematic ? (
+                    <div className="lp-layer lp-layer--banner">
+                      <CombatBanner session={session} cutInDirector={cutInDirector} />
+                    </div>
+                  ) : null}
                   {props.cutIns !== false ? (
                     <div className="lp-layer lp-layer--cutin">
                       <CutInOverlay session={session} voices={props.cutInVoices} director={cutInDirector} />
