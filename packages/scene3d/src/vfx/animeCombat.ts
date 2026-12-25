@@ -840,4 +840,541 @@ export class AnimeCombat {
   missRing(at: THREE.Vector3, color = '#ffe2a8') {
     this.wave(at, color, 0.88, 0.26, true);
   }
+
+  // ─── Levels 6–8 & Level 4 Spell Signature VFX ─────────────────────────────
+
+  /** Wall of Fire cast burst: erupting crimson-gold curtain along a line segment or ring circumference. */
+  wallOfFireBurst(
+    from: THREE.Vector3,
+    toOrRadius: THREE.Vector3 | number,
+    shape: 'line' | 'ring' = 'line',
+    width = 1.5,
+    speed = 1,
+  ) {
+    const g = new SpellGeometry();
+    const anchor = new THREE.Vector3();
+    if (shape === 'line' && toOrRadius instanceof THREE.Vector3) {
+      const delta = toOrRadius.clone().sub(from);
+      const len = Math.max(1.5, Math.hypot(delta.x, delta.z));
+      const yaw = Math.atan2(delta.x, delta.z);
+      anchor.lerpVectors(from, toOrRadius, 0.5);
+      const count = Math.min(26, Math.max(8, Math.round(len * 2)));
+      for (let i = 0; i < count; i++) {
+        const z = ((i + 0.5) / count - 0.5) * len;
+        const h = 2.6 + 1.1 * Math.sin(i * 1.9);
+        g.piece(
+          new THREE.ConeGeometry(Math.min(0.55, width * 0.4), h, 5).translate(0, h * 0.48, z),
+          i % 3 === 0 ? '#ffe878' : i % 2 ? '#ff6a18' : '#e02408',
+        );
+      }
+      this.add(anchor, g.build(), 0.72 / speed, (m, t, e) => {
+        m.rotation.set(0, yaw, 0);
+        m.position.y = anchor.y + 0.04;
+        m.scale.set(1, 0.15 + 1.15 * e - 0.35 * t * t, 1);
+      });
+      this.wave(anchor, '#ff5a14', Math.min(4.2, len * 0.35), 0.55 / speed);
+    } else {
+      const r = typeof toOrRadius === 'number' ? Math.max(1.2, toOrRadius) : Math.max(1.2, from.distanceTo(toOrRadius));
+      anchor.copy(from);
+      const count = 24;
+      for (let i = 0; i < count; i++) {
+        const a = (i * TAU) / count;
+        const h = 2.6 + 0.9 * Math.sin(i * 2.1);
+        g.piece(
+          new THREE.ConeGeometry(0.42, h, 5).translate(Math.cos(a) * r, h * 0.48, Math.sin(a) * r),
+          i % 3 === 0 ? '#ffe878' : i % 2 ? '#ff6a18' : '#e02408',
+        );
+      }
+      this.add(anchor, g.build(), 0.74 / speed, (m, t, e) => {
+        m.rotation.set(0, t * 0.4, 0);
+        m.position.y = anchor.y + 0.04;
+        m.scale.set(1, 0.15 + 1.15 * e - 0.35 * t * t, 1);
+      });
+      this.wave(anchor, '#ff5a14', r * 1.12, 0.62 / speed);
+    }
+  }
+
+  /** Ice Storm: falling jagged hail icicles streaking down from sky + frosty shatter shockwaves. */
+  iceStorm(at: THREE.Vector3, radius = 6, speed = 1) {
+    const icicles = new SpellGeometry();
+    const count = 28;
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.39996;
+      const r = radius * 0.88 * Math.sqrt((i + 0.5) / count);
+      const yOffset = (i * 1.73) % 4.5;
+      const len = 0.85 + 0.55 * ((i * 0.37) % 1);
+      icicles.piece(
+        new THREE.ConeGeometry(0.11, len, 4)
+          .rotateX(Math.PI + 0.12)
+          .translate(Math.cos(a) * r, yOffset, Math.sin(a) * r),
+        i % 3 === 0 ? '#ffffff' : i % 2 ? '#b4f0ff' : '#5ac4ff',
+      );
+    }
+    this.add(at, icicles.build(), 0.68 / speed, (m, t) => {
+      m.rotation.set(0, 0, 0);
+      m.position.set(at.x, at.y + 10.5 * (1 - t * t), at.z);
+      m.material.opacity = Math.min(1, t * 4) * (1 - Math.max(0, (t - 0.72) / 0.28));
+    });
+    this.wave(at, '#9ce8ff', radius * 1.02, 0.56 / speed);
+    this.wave(at.clone().setY(at.y + 0.08), '#ffffff', radius * 0.72, 0.68 / speed);
+    this.shards(at, Math.min(radius * 0.85, 4.5), '#8ce4ff', speed);
+  }
+
+  /** Vitriolic Sphere splash: bubbling caustic emerald-lime acid nova dome + sizzle rings. */
+  vitriolicSplash(at: THREE.Vector3, radius = 6, speed = 1) {
+    this.wave(at, '#b8ff38', radius * 1.05, 0.58 / speed);
+    this.wave(at.clone().setY(at.y + 0.05), '#3ae062', radius * 0.78, 0.7 / speed);
+    const sphere = this.sphereGeometry();
+    const domeMat = this.add(
+      at,
+      sphere,
+      0.56 / speed,
+      (m, t, e) => {
+        m.rotation.set(0, t * 1.4, 0);
+        m.position.y = at.y + 0.2;
+        m.scale.set(radius * (0.14 + 0.82 * e), radius * 0.38 * (0.2 + 0.8 * e), radius * (0.14 + 0.82 * e));
+        m.material.color.set('#a8ff34');
+        m.material.opacity = 0.42 * (1 - t * t);
+      },
+      false,
+      true,
+    );
+    domeMat.side = THREE.FrontSide;
+    const mat = this.add(at, shower(Math.min(radius, 5.5), 'acid'), 0.74 / speed, (m, t, e) => {
+      m.rotation.set(0, t * 0.8, 0);
+      m.position.y = at.y + 0.1 + 1.2 * Math.sin(t * Math.PI);
+      m.scale.set(e, 0.3 + 1.1 * Math.sin(t * Math.PI), e);
+    });
+    mat.blending = THREE.NormalBlending;
+  }
+
+  /** Blight: dark necrotic tendrils writhing upward from target + emerald-black wither burst. */
+  blightWither(at: THREE.Vector3, speed = 1) {
+    this.wave(at, '#52e078', 1.65, 0.52 / speed);
+    const tendrils = new SpellGeometry();
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8;
+      let prev = new THREE.Vector3(Math.cos(a) * 0.55, 0, Math.sin(a) * 0.55);
+      for (let s = 1; s <= 6; s++) {
+        const u = s / 6;
+        const r = 0.55 * (1 - 0.45 * u);
+        const ang = a + u * 1.45;
+        const p = new THREE.Vector3(Math.cos(ang) * r, u * 1.85, Math.sin(ang) * r);
+        tendrils.stroke(prev, p, 0.055 * (1 - 0.5 * u), s % 2 ? '#1e4228' : '#74ff98');
+        prev = p;
+      }
+    }
+    this.add(at, tendrils.build(), 0.64 / speed, (m, t, e) => {
+      m.rotation.set(0, t * 1.8, 0);
+      m.position.y = at.y;
+      m.scale.set(1.25 - 0.35 * e, 0.15 + 0.95 * e, 1.25 - 0.35 * e);
+    });
+    this.shards(at, 1.35, '#4ee07a', speed);
+  }
+
+  /** Psychic Lance: razor-sharp luminous violet crystalline lance beam + mental shatter rings. */
+  psychicLance(from: THREE.Vector3, to: THREE.Vector3, speed = 1) {
+    const delta = to.clone().sub(from);
+    const dist = delta.length();
+    if (dist > 0.05) {
+      const g = new SpellGeometry();
+      const origin = new THREE.Vector3();
+      g.stroke(origin, delta, 0.055, '#ffffff');
+      g.stroke(origin, delta, 0.145, '#c65cff');
+      const dir = delta.clone().normalize();
+      const perp = new THREE.Vector3(-dir.z, 0, dir.x);
+      if (perp.lengthSq() < 1e-4) perp.set(1, 0, 0);
+      else perp.normalize();
+      const up = perp.clone().cross(dir);
+      const rings = Math.min(10, Math.max(3, Math.floor(dist / 1.4)));
+      for (let i = 1; i <= rings; i++) {
+        const p = delta.clone().multiplyScalar(i / (rings + 1));
+        const r = 0.28 + 0.08 * (i % 2);
+        for (let k = 0; k < 4; k++) {
+          const a0 = (k * TAU) / 4;
+          const a1 = ((k + 1) * TAU) / 4;
+          const v0 = p
+            .clone()
+            .addScaledVector(perp, Math.cos(a0) * r)
+            .addScaledVector(up, Math.sin(a0) * r);
+          const v1 = p
+            .clone()
+            .addScaledVector(perp, Math.cos(a1) * r)
+            .addScaledVector(up, Math.sin(a1) * r);
+          g.stroke(v0, v1, 0.025, '#f2b4ff');
+        }
+      }
+      this.add(from, g.build(), 0.5 / speed, (m, t, e) => {
+        m.rotation.set(0, 0, 0);
+        m.material.opacity = (1 - t * t) * (0.88 + 0.12 * Math.sin(t * 28));
+        m.scale.setScalar(0.95 + 0.08 * e);
+      });
+    }
+    this.wave(to, '#e474ff', 1.65, 0.42 / speed, true);
+    this.wave(to, '#ffffff', 1.1, 0.3 / speed, true);
+    this.shards(to.clone().setY(to.y - 0.3), 1.35, '#df78ff', speed);
+  }
+
+  /** Banishment: shattering golden-violet dimensional fracture rift (implosion or return tear). */
+  banishmentRift(at: THREE.Vector3, returning = false, speed = 1) {
+    this.wave(at, '#ffd86b', 1.8, 0.5 / speed, true);
+    this.wave(at, '#9848ff', 2.2, 0.62 / speed, true);
+    const rift = new Glyph();
+    rift.strip(8, '#ffe688', '#ffffff', (u) => [0.1, Math.round(u * 8) % 2 ? 0.42 : 1.3]);
+    for (let i = 0; i < 6; i++) {
+      rift.strip(4, '#8a3cff', '#ffd878', (u) => [0.55, 0.95 + 0.35 * Math.sin(Math.PI * u)], (i * TAU) / 6, 0.32);
+    }
+    this.add(
+      at,
+      rift.geometry(),
+      0.58 / speed,
+      (m, t, e) => {
+        m.rotateZ((returning ? -1 : 1) * t * 3.8);
+        const s = returning ? 0.25 + 1.15 * e : 1.35 * (1 - 0.85 * e);
+        m.scale.setScalar(Math.max(0.05, s));
+      },
+      true,
+    );
+    this.shards(at.clone().setY(Math.max(0.1, at.y - 0.5)), 1.5, returning ? '#ffe280' : '#a858ff', speed);
+  }
+
+  /** Teleport portal burst for Dimension Door, Shadow Step, Trickster's Transposition, Misty Escape, Fey Step. */
+  portalBlink(
+    at: THREE.Vector3,
+    style: 'arcane' | 'shadow' | 'fey' | 'trickster' = 'arcane',
+    arrival = false,
+    speed = 1,
+  ) {
+    const primary =
+      style === 'shadow' ? '#4a1c78' : style === 'fey' ? '#7ef0ff' : style === 'trickster' ? '#ffd966' : '#a464ff';
+    const secondary =
+      style === 'shadow' ? '#140622' : style === 'fey' ? '#d888ff' : style === 'trickster' ? '#d470ff' : '#ffe278';
+    this.wave(at, primary, 1.55, 0.46 / speed);
+    if (style === 'arcane') {
+      // Shimmering arched doorway portal frame
+      const g = new SpellGeometry();
+      const steps = 16;
+      let prev = new THREE.Vector3(-0.62, 0.04, 0);
+      for (let i = 0; i <= steps; i++) {
+        const u = i / steps;
+        let x: number;
+        let y: number;
+        if (u < 0.25) {
+          x = -0.62;
+          y = 0.04 + (u / 0.25) * 1.45;
+        } else if (u <= 0.75) {
+          const a = Math.PI - ((u - 0.25) / 0.5) * Math.PI;
+          x = Math.cos(a) * 0.62;
+          y = 1.49 + Math.sin(a) * 0.62;
+        } else {
+          x = 0.62;
+          y = 1.49 * (1 - (u - 0.75) / 0.25) + 0.04;
+        }
+        const p = new THREE.Vector3(x, y, 0);
+        if (i > 0) {
+          g.stroke(prev, p, 0.055, i % 2 ? '#ffe488' : '#b46eff');
+        }
+        prev = p;
+      }
+      this.add(at, g.build(), 0.62 / speed, (m, t, e) => {
+        m.rotation.set(0, arrival ? -t * 0.5 : t * 0.5, 0);
+        m.position.y = at.y;
+        const sc = arrival ? 0.35 + 0.75 * e : 1.05 - 0.35 * t;
+        m.scale.set(sc, sc, sc);
+      });
+    } else {
+      const swirl = new Glyph();
+      for (const a of [0, Math.PI]) swirl.strip(24, primary, secondary, (u) => [0.72, 1 - 0.12 * u], a, 2.6);
+      this.add(at, swirl.geometry(), 0.52 / speed, (m, t, e) => {
+        m.rotation.set(-Math.PI / 2, 0, (arrival ? -1 : 1) * t * 7.5);
+        m.position.y = at.y + 0.1 + t * 1.35;
+        m.scale.setScalar(0.45 + 0.85 * e);
+      });
+    }
+    this.shards(at, 1.15, primary, speed);
+  }
+
+  /** Polymorph metamorphosis double-helix emerald-gold transformation spiral. */
+  polymorphSpiral(feet: THREE.Vector3, speed = 1) {
+    this.wave(feet, '#5cf290', 2.0, 0.56 / speed);
+    this.wave(feet.clone().setY(feet.y + 0.08), '#ffe474', 1.45, 0.44 / speed);
+    const helix = new SpellGeometry();
+    for (let strand = 0; strand < 2; strand++) {
+      let prev = new THREE.Vector3(Math.cos(strand * Math.PI) * 0.68, 0.08, Math.sin(strand * Math.PI) * 0.68);
+      for (let s = 1; s <= 18; s++) {
+        const u = s / 18;
+        const a = strand * Math.PI + u * TAU * 1.85;
+        const r = 0.68 * (1 - 0.32 * u) + 0.14 * Math.sin(u * Math.PI);
+        const p = new THREE.Vector3(Math.cos(a) * r, 0.08 + u * 2.1, Math.sin(a) * r);
+        helix.stroke(prev, p, 0.048 * (1 - 0.3 * u), strand === 0 ? '#5cf28c' : '#ffe474');
+        prev = p;
+      }
+    }
+    this.add(feet, helix.build(), 0.68 / speed, (m, t, e) => {
+      m.rotation.set(0, t * 4.5, 0);
+      m.position.y = feet.y;
+      m.scale.set(0.6 + 0.6 * e, 0.25 + 0.9 * e, 0.6 + 0.6 * e);
+    });
+  }
+
+  /** Enchantment & Illusion mind bursts: confusion, compulsion, charmMonster, dominateBeast, phantasmalKiller. */
+  mindEffect(
+    kind: 'confusion' | 'compulsion' | 'charm' | 'dominate' | 'nightmare',
+    at: THREE.Vector3,
+    radius = 2.4,
+    speed = 1,
+  ) {
+    if (kind === 'confusion') {
+      this.wave(at, '#c662ff', radius, 0.64 / speed);
+      for (let i = 0; i < 3; i++) {
+        const g = new Glyph();
+        g.strip(40, i % 2 ? '#ffba42' : '#d26eff', '#fff0b8', (u) => [0.78 + 0.1 * Math.sin(u * TAU * 5), 1]);
+        this.add(at, g.geometry(), (0.68 + i * 0.08) / speed, (m, t, e) => {
+          m.position.y = at.y + 0.55 + i * 0.36;
+          m.rotation.set(-Math.PI / 2 + 0.25 * (i - 1), 0, (i % 2 ? 1 : -1) * t * 4.5);
+          m.scale.setScalar(radius * (0.22 + 0.65 * e));
+        });
+      }
+      return;
+    }
+    if (kind === 'compulsion') {
+      for (let i = 0; i < 3; i++) {
+        this.wave(
+          at.clone().setY(at.y + 0.14 * i),
+          i % 2 ? '#ffe074' : '#ff8ec8',
+          radius * (0.6 + i * 0.22),
+          (0.48 + i * 0.12) / speed,
+        );
+      }
+      return;
+    }
+    if (kind === 'charm') {
+      this.wave(at, '#ff7ec4', Math.min(2.2, radius), 0.5 / speed, true);
+      const petals = new Glyph();
+      for (let i = 0; i < 6; i++) {
+        petals.strip(10, '#ff7ec4', '#ffe89c', (u) => [0.42, 0.72 + 0.35 * Math.sin(Math.PI * u)], (i * TAU) / 6, 0.72);
+      }
+      this.add(
+        at,
+        petals.geometry(),
+        0.58 / speed,
+        (m, t, e) => {
+          m.rotateZ(t * 2.2);
+          m.scale.setScalar(0.4 + 0.9 * e);
+        },
+        true,
+      );
+      return;
+    }
+    if (kind === 'dominate') {
+      this.wave(at, '#d470ff', 1.5, 0.48 / speed, true);
+      const crown = new SpellGeometry();
+      crown.piece(new THREE.TorusGeometry(0.45, 0.036, 5, 20).rotateX(Math.PI / 2), '#ffe074');
+      for (let i = 0; i < 5; i++) {
+        const a = (i * TAU) / 5;
+        crown.piece(
+          new THREE.ConeGeometry(0.07, 0.28, 4).translate(Math.cos(a) * 0.45, 0.14, Math.sin(a) * 0.45),
+          '#d878ff',
+        );
+      }
+      this.add(at, crown.build(), 0.62 / speed, (m, t, e) => {
+        m.rotation.set(0, t * 2.4, 0);
+        m.position.y = at.y + 0.95 - 0.55 * e;
+        m.scale.setScalar(0.55 + 0.55 * e);
+      });
+      return;
+    }
+    // nightmare (phantasmalKiller): shadowy horned phantom flash
+    this.wave(at, '#c82468', 1.6, 0.48 / speed, true);
+    const horns = new SpellGeometry();
+    for (const s of [-1, 1] as const) {
+      let prev = new THREE.Vector3(s * 0.18, 0.1, 0);
+      for (let k = 1; k <= 5; k++) {
+        const u = k / 5;
+        const p = new THREE.Vector3(s * (0.18 + 0.52 * u), 0.1 + 0.65 * u * u, -0.1 * u);
+        horns.stroke(prev, p, 0.065 * (1 - 0.55 * u), k % 2 ? '#ff3c78' : '#7424c8');
+        prev = p;
+      }
+    }
+    this.add(
+      at,
+      horns.build(),
+      0.56 / speed,
+      (m, t, e) => {
+        m.scale.setScalar(0.55 + 0.8 * e);
+        m.position.y = at.y + 0.15 + 0.25 * t;
+      },
+      true,
+    );
+  }
+
+  /** Whipping thorny emerald vine or World Tree root tether (`graspingVine`, `lashGraspingVine`, `branchesOfTheTree`). */
+  vineLash(from: THREE.Vector3, to: THREE.Vector3, style: 'vine' | 'roots' = 'vine', speed = 1) {
+    const delta = to.clone().sub(from);
+    if (delta.lengthSq() < 0.001) return;
+    const g = trace(delta, 'thornWhip', style === 'roots' ? '#e8b64c' : '#3ee878', 0);
+    const count = g.index?.count ?? 0;
+    this.add(from, g, 0.44 / speed, (m, t) => {
+      m.rotation.set(0, 0, 0);
+      const progress = Math.min(1, t * 2.1);
+      g.setDrawRange(0, Math.floor((count * progress) / 3) * 3);
+      m.material.opacity = 1 - t ** 4;
+    });
+    this.wave(to, style === 'roots' ? '#e8b64c' : '#4ee878', 1.3, 0.36 / speed);
+  }
+
+  /** Jagged forked lightning bolt from Storm Sphere center directly to target. */
+  stormBolt(from: THREE.Vector3, to: THREE.Vector3, speed = 1) {
+    const delta = to.clone().sub(from);
+    const len = delta.length();
+    if (len < 0.05) return;
+    const dir = delta.clone().normalize();
+    this.lightning(from, dir, len);
+    this.wave(to, '#5eeeff', 1.45, 0.36 / speed, true);
+    this.shards(to.clone().setY(Math.max(0.1, to.y - 0.3)), 1.2, '#7ef4ff', speed);
+  }
+
+  /** Heavy high-tier smites: Staggering Smite (violet-gold psychic radiant) & Eldritch Smite (crimson-black force). */
+  heavySmite(feet: THREE.Vector3, style: 'staggering' | 'eldritch' | 'shining' = 'staggering', speed = 1) {
+    const primary = style === 'eldritch' ? '#d42868' : style === 'shining' ? '#ffe878' : '#d26cff';
+    const secondary = style === 'eldritch' ? '#5e14b8' : '#ffe478';
+    this.wave(feet, primary, 2.3, 0.48 / speed);
+    this.wave(feet.clone().setY(feet.y + 0.1), secondary, 1.65, 0.38 / speed);
+    this.slash(feet.clone().setY(feet.y + 1.0), style === 'eldritch' ? 'force' : 'radiant', speed);
+    this.shards(feet, 1.7, primary, speed);
+    const col = new THREE.CylinderGeometry(0.72, 0.38, 1, 8, 1, true).translate(0, 0.5, 0);
+    this.add(feet, col, 0.48 / speed, (m, t, e) => {
+      const w = (1.45 - 0.55 * t) * (1 - t * t * 0.5);
+      m.rotation.set(0, e * 2.2, 0);
+      m.position.y = feet.y + 0.05;
+      m.scale.set(w, 7.5 - 4 * t * t, w);
+      m.material.color.set(primary);
+      m.material.opacity = 0.72 * (1 - t);
+    });
+  }
+
+  /** Elemental Burst / Environmental Burst: tri-elemental or chosen elemental nova. */
+  environmentalBurst(at: THREE.Vector3, radius = 6, element = 'fire', speed = 1) {
+    const mainColor = COLORS[element] ?? '#ff8c38';
+    this.wave(at, mainColor, radius * 1.05, 0.55 / speed);
+    this.wave(at.clone().setY(at.y + 0.08), '#7de3ff', radius * 0.78, 0.48 / speed);
+    this.wave(at.clone().setY(at.y + 0.16), '#ffe474', radius * 0.54, 0.4 / speed);
+    const g = new SpellGeometry();
+    const cols = [mainColor, '#7de3ff', '#ffe474'];
+    for (let i = 0; i < 3; i++) {
+      const a0 = (i * TAU) / 3;
+      let prev = new THREE.Vector3(Math.cos(a0) * 0.4, 0.2, Math.sin(a0) * 0.4);
+      for (let s = 1; s <= 10; s++) {
+        const u = s / 10;
+        const a = a0 + u * 2.4;
+        const r = 0.4 + u * radius * 0.82;
+        const p = new THREE.Vector3(Math.cos(a) * r, 0.2 + Math.sin(u * Math.PI) * 1.35, Math.sin(a) * r);
+        g.stroke(prev, p, 0.06 * (1 - 0.4 * u), cols[i] as string);
+        prev = p;
+      }
+    }
+    this.add(at, g.build(), 0.62 / speed, (m, t, e) => {
+      m.rotation.set(0, t * 2.6, 0);
+      m.scale.set(0.2 + 0.9 * e, 0.4 + 0.8 * e, 0.2 + 0.9 * e);
+    });
+    this.shards(at, Math.min(radius * 0.85, 4.2), mainColor, speed);
+  }
+
+  /** Projected Ward / Bastion of Law: hexagonal sapphire-gold abjuration barrier (+ optional tether from caster). */
+  wardDeflect(
+    at: THREE.Vector3,
+    from: THREE.Vector3 | null = null,
+    style: 'projected' | 'bastion' = 'projected',
+    height = 1.7,
+    speed = 1,
+  ) {
+    const color = style === 'bastion' ? '#ffe074' : '#62d4ff';
+    const hex = new Glyph();
+    hex.strip(6, color, '#ffffff', () => [0.82, 1]);
+    hex.strip(6, '#4a8eff', color, () => [0.54, 0.62]);
+    this.add(
+      at,
+      hex.geometry(),
+      0.54 / speed,
+      (m, t, e) => {
+        m.rotateZ(t * 0.8);
+        m.scale.setScalar(height * (0.35 + 0.34 * e));
+      },
+      true,
+    );
+    this.shield(at, height);
+    if (from && from.distanceToSquared(at) > 0.25) {
+      const ray = new SpellGeometry();
+      ray.stroke(new THREE.Vector3(), at.clone().sub(from), 0.045, color);
+      this.add(from, ray.build(), 0.38 / speed, (m, t) => {
+        m.rotation.set(0, 0, 0);
+        m.material.opacity = 1 - t * t;
+      });
+    }
+  }
+
+  /** Countercharm / Resonant Toll: expanding golden sonic chime resonance rings. */
+  sonicChime(at: THREE.Vector3, radius = 2.6, color = '#ffe074', speed = 1) {
+    for (let i = 0; i < 3; i++) {
+      this.wave(
+        at.clone().setY(at.y + 0.16 * i),
+        i === 1 ? '#ffffff' : color,
+        radius * (0.62 + i * 0.22),
+        (0.42 + i * 0.12) / speed,
+      );
+    }
+    const bell = new Glyph();
+    bell.strip(36, color, '#ffffff', (u) => [0.85 + 0.08 * Math.sin(u * TAU * 8), 1]);
+    this.add(at, bell.geometry(), 0.56 / speed, (m, t, e) => {
+      m.position.y = at.y + 0.4 + 0.8 * t;
+      m.rotation.z = t * 1.8;
+      m.scale.setScalar(0.4 + radius * 0.45 * e);
+    });
+  }
+
+  /** Wholeness of Body / Aura of Vitality / Vitality Pulse: warm golden-emerald blooming lotus healing pulse. */
+  lotusHeal(feet: THREE.Vector3, height = 1.7, speed = 1) {
+    this.halo(feet, height);
+    this.wave(feet, '#66f298', 1.85, 0.54 / speed);
+    const lotus = new Glyph();
+    for (let i = 0; i < 8; i++) {
+      lotus.strip(10, '#58e88c', '#fff4a8', (u) => [0.35, 0.65 + 0.42 * Math.sin(Math.PI * u)], (i * TAU) / 8, 0.62);
+    }
+    this.add(feet, lotus.geometry(), 0.64 / speed, (m, t, e) => {
+      m.position.y = feet.y + 0.08 + height * 0.65 * t;
+      m.rotation.z = t * 1.4;
+      m.scale.setScalar(0.45 + 0.95 * e);
+    });
+  }
+
+  /** Arcane / Fiendish / Celestial / Divination Omen halos (`sorceryIncarnate`, `darkOnesOwnLuck`, `cosmicOmen`, `bendLuck`, `divination`, `arcaneEye`, `locateCreature`). */
+  omenHalo(
+    feet: THREE.Vector3,
+    style: 'sorcery' | 'fiend' | 'cosmic' | 'luck' | 'divination' | 'eye',
+    height = 1.7,
+    speed = 1,
+  ) {
+    const [c0, c1] =
+      style === 'fiend'
+        ? ['#ff3c24', '#ffb844']
+        : style === 'cosmic'
+          ? ['#76b4ff', '#ffe888']
+          : style === 'luck'
+            ? ['#ff78e8', '#78f4ff']
+            : style === 'sorcery'
+              ? ['#df68ff', '#ffe278']
+              : ['#ffe478', '#8cf0ff'];
+    this.wave(feet, c0, 1.9, 0.5 / speed);
+    const sigil = new Glyph();
+    sigil.strip(48, c0, c1, () => [0.88, 1]);
+    const spokes = style === 'fiend' ? 5 : style === 'cosmic' ? 8 : style === 'eye' ? 4 : 6;
+    for (let i = 0; i < spokes; i++) {
+      sigil.strip(4, c1, '#ffffff', (u) => [0.38, 0.78 + 0.14 * Math.sin(Math.PI * u)], (i * TAU) / spokes, 0.24);
+    }
+    this.add(feet, sigil.geometry(), 0.66 / speed, (m, t, e) => {
+      m.position.y = feet.y + 0.1 + height * 0.55 * e;
+      m.rotation.z = (style === 'fiend' ? -1 : 1) * t * 2.4;
+      m.scale.setScalar(0.5 + 0.95 * e);
+    });
+  }
 }

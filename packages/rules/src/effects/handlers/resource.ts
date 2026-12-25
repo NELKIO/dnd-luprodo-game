@@ -32,7 +32,23 @@ export function resourceEffect(
   }
   const want = evaluateValue(effect.delta, valueContext(draft, content, ctx), draft.rng);
   let delta = Math.min(r.max - r.current, Math.max(-r.current, want));
-  const i = effect.level !== undefined ? effect.level - 1 : -1;
+  let resolvedLevel: number | undefined;
+  if (effect.level === 'belowSlot') {
+    const capLvl = Math.min(5, (ctx.slotLevel ?? 2) - 1);
+    const maxArr = r.byLevelMax ?? [];
+    for (let lvl = Math.min(capLvl, maxArr.length); lvl >= 1; lvl--) {
+      const cur = r.byLevel?.[lvl - 1] ?? 0;
+      const max = maxArr[lvl - 1] ?? 0;
+      if (want > 0 ? cur < max : cur > 0) {
+        resolvedLevel = lvl;
+        break;
+      }
+    }
+    if (resolvedLevel === undefined) return;
+  } else {
+    resolvedLevel = effect.level;
+  }
+  const i = resolvedLevel !== undefined ? resolvedLevel - 1 : -1;
   if (i >= 0) {
     if (r.byLevelMax && i >= r.byLevelMax.length) return;
     const slots = r.byLevel ?? [];
@@ -49,7 +65,7 @@ export function resourceEffect(
     who,
     res: effect.res,
     delta,
-    ...(effect.level !== undefined ? { level: effect.level } : {}),
+    ...(resolvedLevel !== undefined ? { level: resolvedLevel } : {}),
   });
 }
 

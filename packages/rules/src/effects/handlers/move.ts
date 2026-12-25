@@ -38,7 +38,9 @@ function blockedByMap(map: CompiledMap, prevY: number, x: number, z: number): nu
 function slide(draft: GameState, mover: Creature, dir: { x: number; z: number }, len: number, map?: CompiledMap): Vec3 {
   if (map) map = mapView(map, draft);
   const start = mover.pos;
-  const others = Object.values(draft.entities).filter((e) => e.id !== mover.id && e.life.state !== 'dead');
+  const others = Object.values(draft.entities).filter(
+    (e) => e.id !== mover.id && e.life.state !== 'dead' && !e.statuses.some((s) => s.statusId === 'banished'),
+  );
   let last: Vec3 = { ...start };
   const steps = Math.ceil(len / STEP - EPS);
   for (let k = 1; k <= steps; k++) {

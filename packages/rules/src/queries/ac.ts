@@ -35,25 +35,36 @@ export function acOf(state: GameState, who: EntityId, content: ContentBundle): n
   const mod = (a: Parameters<typeof effectiveScore>[2]) => abilityMod(effectiveScore(c, mods, a));
   const dex = mod('dex');
 
-  const armor = equippedItem(state, c, 'body', content)?.def.armor;
-  const statBlock = templateOf(c, content)?.ac?.value;
-  const bases = [armor ? armor.base + dexTerm(dex, dexCap(armor)) : (statBlock ?? 10 + dex)];
-  for (const { mod: m } of mods) {
+  const polymorphed = mods.some((a) => a.mod.m === 'tag' && a.mod.tags.includes('polymorphed'));
+  const armor = polymorphed ? undefined : equippedItem(state, c, 'body', content)?.def.armor;
+  const tpl = templateOf(c, content);
+  const statBlock = polymorphed ? undefined : tpl?.ac?.value;
+  const statusBases: number[] = [];
+  const otherBases: number[] = [armor ? armor.base + dexTerm(dex, dexCap(armor)) : (statBlock ?? 10 + dex)];
+  for (const a of mods) {
+    const m = a.mod;
     if (m.m !== 'ac' || !m.formula) continue;
     const f = m.formula;
-    bases.push(
-      f.abilities.reduce(
-        (sum, a) => sum + (a === 'dex' ? dexTerm(dex, f.maxDex ?? Number.POSITIVE_INFINITY) : mod(a)),
-        f.base,
-      ),
+    const val = f.abilities.reduce(
+      (sum, ab) => sum + (ab === 'dex' ? dexTerm(dex, f.maxDex ?? Number.POSITIVE_INFINITY) : mod(ab)),
+      f.base,
     );
+    if (polymorphed && a.source.kind === 'status' && a.source.id === 'polymorph') statusBases.push(val);
+    else otherBases.push(val);
   }
-  let ac = Math.max(...bases);
+  let ac = polymorphed && statusBases.length > 0 ? Math.max(...statusBases) : Math.max(...otherBases);
 
-  for (const { def } of equippedItems(state, c, content)) ac += def.shield?.bonus ?? 0;
+  if (!polymorphed) {
+    for (const { def } of equippedItems(state, c, content)) ac += def.shield?.bonus ?? 0;
+  }
+  if (c.summon?.slotLevel !== undefined && tpl?.summonScaling?.acPerSlotAbove) {
+    const extra = Math.max(0, c.summon.slotLevel - tpl.summonScaling.baseSlotLevel);
+    ac += tpl.summonScaling.acPerSlotAbove * extra;
+  }
   for (const a of mods) {
     if (a.mod.m === 'ac' && a.mod.add !== undefined) {
-      ac += evaluateValue(a.mod.add, { state, content, roles: { self: who } }) * levelFactor(a);
+      const roles = a.source.entity !== undefined ? { self: who, source: a.source.entity } : { self: who };
+      ac += evaluateValue(a.mod.add, { state, content, roles }) * levelFactor(a);
     }
   }
   return ac;

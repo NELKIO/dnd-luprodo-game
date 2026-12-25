@@ -9,21 +9,56 @@
 import { touchesHazard, webCubeOverlap } from '../../combat/hazards';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
+import { isBanished } from '../../modifiers/collect';
 import { requireCreature } from '../../queries/creature';
 import { flatDistance } from '../../spatial/footprint';
 import { endConcentration } from '../../statuses/concentration';
 import { resolveDuration } from '../../statuses/duration';
 import type { ContentBundle, Effect } from '../../types/content';
-import type { Vec3 } from '../../types/core';
+import type { EntityId, Vec3 } from '../../types/core';
 import type { GameEvent } from '../../types/events';
 import type { GameState, HazardInstance } from '../../types/state';
 import { type EffectContext, subjectOf } from '../context';
+import { executeEffects } from '../execute';
+import { isProtectedNeutralNpc } from '../life';
 import { damageEffect } from './damage';
 
 const EPS = 1e-6;
 
 function snapshot(h: HazardInstance): HazardInstance {
-  return { ...h, center: { ...h.center } };
+  return { ...h, center: { ...h.center }, ...(h.end ? { end: { ...h.end } } : {}) };
+}
+
+function triggerHazardEnter(
+  draft: GameState,
+  h: HazardInstance,
+  ctx: EffectContext,
+  content: ContentBundle,
+  out: GameEvent[],
+  skipIds?: ReadonlySet<EntityId>,
+): void {
+  const effects = content.hazards[h.hazard]?.onEnter;
+  if (!effects?.length) return;
+  for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (skipIds?.has(c.id)) continue;
+    if (!draft.entities[c.id] || c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) continue;
+    if (isBanished(draft, c, content)) continue;
+    if (!touchesHazard(c, c.pos, h, content)) continue;
+    const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : c.id;
+    executeEffects(
+      draft,
+      effects,
+      {
+        ...ctx,
+        roles: { self: owner, source: owner, caster: owner, target: c.id },
+        point: { ...h.center },
+        ...(h.concentrationOf ? { concentrationOf: h.concentrationOf } : {}),
+        ...(h.slotLevel !== undefined ? { slotLevel: h.slotLevel } : {}),
+      },
+      content,
+      out,
+    );
+  }
 }
 
 export function hazardEffect(
@@ -33,6 +68,40 @@ export function hazardEffect(
   content: ContentBundle,
   out: GameEvent[],
 ): void {
+  if (effect.op === 'move') {
+    const owner = ctx.roles.self ?? ctx.roles.caster ?? ctx.roles.source;
+    if (owner === undefined || !ctx.point) return;
+    const h = draft.hazards.find(
+      (x) => x.hazard === effect.hazard && (x.concentrationOf === owner || x.ownerId === owner),
+    );
+    if (!h) return;
+    const alreadyTouching = new Set<EntityId>();
+    for (const c of Object.values(draft.entities)) {
+      if (touchesHazard(c, c.pos, h, content)) alreadyTouching.add(c.id);
+    }
+    let dest: Vec3 = { ...ctx.point };
+    if (effect.maxDistance !== undefined) {
+      const maxD = toMeters(effect.maxDistance);
+      const d = flatDistance(h.center, dest);
+      if (d > maxD + EPS && d > EPS) {
+        const k = maxD / d;
+        dest = {
+          x: h.center.x + (dest.x - h.center.x) * k,
+          y: h.center.y + (dest.y - h.center.y) * k,
+          z: h.center.z + (dest.z - h.center.z) * k,
+        };
+      }
+    }
+    const dx = dest.x - h.center.x;
+    const dy = dest.y - h.center.y;
+    const dz = dest.z - h.center.z;
+    h.center = dest;
+    if (h.end) h.end = { x: h.end.x + dx, y: h.end.y + dy, z: h.end.z + dz };
+    emit(draft, out, { t: 'hazard', op: 'changed', hazard: snapshot(h) });
+    if (effect.triggerOnEnter !== false) triggerHazardEnter(draft, h, ctx, content, out, alreadyTouching);
+    return;
+  }
+
   const radius = toMeters(effect.radius);
   if (effect.op === 'create') {
     let center: Vec3;
@@ -44,6 +113,20 @@ export function hazardEffect(
     if (effect.duration !== undefined && draft.combat) {
       const d = resolveDuration(effect.duration, ctx.roles, draft);
       if (typeof d === 'object' && 'rounds' in d) expiresAtRound = draft.combat.round + d.rounds;
+      else if (typeof d === 'object' && 'minutes' in d) expiresAtRound = draft.combat.round + d.minutes * 10;
+    }
+    const shape = effect.shape;
+    let end: Vec3 | undefined;
+    let width: number | undefined = effect.width !== undefined ? toMeters(effect.width) : undefined;
+    if (shape === 'line') {
+      const rawDir = ctx.direction ?? { x: 1, y: 0, z: 0 };
+      const len = Math.sqrt(rawDir.x * rawDir.x + rawDir.z * rawDir.z);
+      const ux = len > EPS ? rawDir.x / len : 1;
+      const uz = len > EPS ? rawDir.z / len : 0;
+      end = { x: center.x + ux * radius, y: center.y, z: center.z + uz * radius };
+      width ??= 1.5;
+    } else if (shape === 'ring') {
+      width ??= 1.5;
     }
     const h: HazardInstance = {
       id: `hz${draft.seq + 1}`,
@@ -52,11 +135,15 @@ export function hazardEffect(
       ...(ctx.concentrationOf ? { concentrationOf: ctx.concentrationOf } : {}),
       center,
       radius,
+      ...(shape ? { shape } : {}),
+      ...(end ? { end } : {}),
+      ...(width !== undefined ? { width } : {}),
       ...(ctx.roles.self !== undefined ? { ownerId: ctx.roles.self } : {}),
       ...(expiresAtRound !== undefined ? { expiresAtRound } : {}),
     };
     draft.hazards.push(h);
     emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(h) });
+    if (effect.triggerOnCreate) triggerHazardEnter(draft, h, ctx, content, out);
     return;
   }
 
@@ -65,7 +152,7 @@ export function hazardEffect(
   if (!center) throw new Error('rules.error.hazardNoPoint');
   for (const h of [...draft.hazards]) {
     const overlaps =
-      h.hazard === 'web'
+      h.hazard === 'web' || h.shape === 'cube'
         ? webCubeOverlap(h, center, radius)
         : flatDistance(h.center, center) <= radius + h.radius + EPS;
     if (!draft.hazards.includes(h) || !overlaps) continue;

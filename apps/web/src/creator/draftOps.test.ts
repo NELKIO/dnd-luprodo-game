@@ -31,16 +31,22 @@ import {
   previewAppearance,
   reconcileTraining,
   setAsi,
+  setAsiAt,
   setBackground,
+  setBlessedStrikes,
   setClass,
   setDivineOrder,
+  setElementalFury,
   setEquipment,
   setFeat,
   setFeatAbility,
+  setFeatAbilityAt,
+  setFeatAt,
   setFightingStyle,
   setLevel,
   setOriginFeat,
   setPrimalOrder,
+  setSecondFightingStyle,
   setSpecies,
   setSpeciesLineage,
   setSubclass,
@@ -50,6 +56,7 @@ import {
   toggleExpertise,
   toggleInvocation,
   toggleLimited,
+  toggleMagicalDiscovery,
   toggleManeuver,
   toggleMetamagic,
   toggleSkill,
@@ -164,12 +171,12 @@ describe('character creator draftOps', () => {
     expect(validateCharacterDraft(caster, content).ok).toBe(true);
   });
 
-  it('unlocks 31 distinct localized feats, applies Tough retroactively and cleans up on downgrade', () => {
+  it('unlocks 35 distinct localized feats, applies Tough retroactively and cleans up on downgrade', () => {
     const low = newDraft(content, 'Hero', 'fighter');
     expect(setFeat(content, low, 'tough')).toBe(low);
     const d = setLevel(content, low, 4);
     const feats = levelOptions(content, d)?.feats ?? [];
-    expect(new Set(feats).size).toBe(31);
+    expect(new Set(feats).size).toBe(35);
     expect(feats).toEqual(catalog.feats.map((f) => f.id));
     for (const id of feats) {
       const feature = content.features[id];
@@ -474,7 +481,7 @@ describe('character creator draftOps', () => {
 
   it('swaps exact picks, respects Pact prerequisites and cleans up level-gated choices', () => {
     const fighter = setSubclass(content, newDraft(content, 'Hero', 'fighter'), 'battleMaster');
-    expect(levelOptions(content, fighter)?.maneuvers).toHaveLength(10);
+    expect(levelOptions(content, fighter)?.maneuvers).toHaveLength(14);
     const tactician = valid(toggleManeuver(content, fighter, 'maneuverParry', fighter.maneuverIds?.[1]));
     expect(tactician.maneuverIds).toHaveLength(3);
     expect(tactician.maneuverIds?.[1]).toBe('maneuverParry');
@@ -498,7 +505,7 @@ describe('character creator draftOps', () => {
     expect(lock.equipment.mainHand).not.toBe('greatsword');
     const sorc = valid(setClass(content, lock, 'sorcerer'));
     expect(sorc).not.toHaveProperty('invocationIds');
-    expect(levelOptions(content, sorc)?.metamagic).toHaveLength(8);
+    expect(levelOptions(content, sorc)?.metamagic).toHaveLength(9);
     const quick = valid(toggleMetamagic(content, sorc, 'metamagicQuickened'));
     expect(quick.metamagicIds).toHaveLength(2);
     expect(quick.metamagicIds).toContain('metamagicQuickened');
@@ -690,5 +697,89 @@ describe('character creator draftOps', () => {
       expect(EYE_COLORS).toContain(rand.eyeColor);
       expect(CLOAK_STYLES).toContain(rand.cloakStyle);
     }
+  });
+
+  it('supports Levels 6–8 multi-slot ASI/Feats, Blessed Strikes, Elemental Fury, 2nd Style, Magical Discoveries and Warlock L7 prereqs', () => {
+    const valid = (d: CharacterDraft) => {
+      expect(validateCharacterDraft(d, content).errors).toEqual([]);
+      return d;
+    };
+
+    // Fighter L8: 3 feat slots [4, 6, 8], prevents duplicate non-ASI feat and respects cumulative 20 cap.
+    let f = valid(setLevel(content, newDraft(content, 'Hero', 'fighter'), 8));
+    expect(levelOptions(content, f)?.featLevels).toEqual([4, 6, 8]);
+    expect(f.extraFeats?.[6]?.featId).toBe('asi');
+    expect(f.extraFeats?.[8]?.featId).toBe('asi');
+    f = valid(setFeatAt(content, f, 6, 'resilient'));
+    f = valid(setFeatAbilityAt(content, f, 6, 'wis'));
+    expect(buildCreatureTemplate(f, content).proficiencies.saves).toContain('wis');
+    // Cannot pick resilient again at L8
+    expect(setFeatAt(content, f, 8, 'resilient')).toBe(f);
+    f = valid(setFeatAt(content, f, 8, 'asi'));
+    f = valid(setAsiAt(content, f, 8, 'con', 'dex'));
+    expect(f.extraFeats?.[8]?.asiBonuses).toEqual({ con: 1, dex: 1 });
+    // Downgrading to L5 removes L6 & L8 extraFeats cleanly
+    const f5 = valid(setLevel(content, f, 5));
+    expect(f5.extraFeats).toBeUndefined();
+
+    // Champion Fighter L7: distinct 2nd Fighting Style
+    let champ = valid(setSubclass(content, setLevel(content, newDraft(content, 'Hero', 'fighter'), 7), 'champion'));
+    expect(champ.secondFightingStyleId).toBeDefined();
+    expect(champ.secondFightingStyleId).not.toBe(champ.fightingStyleId);
+    const altStyle = levelOptions(content, champ)?.secondFightingStyles.find((s) => s !== champ.secondFightingStyleId);
+    if (altStyle) {
+      champ = valid(setSecondFightingStyle(content, champ, altStyle));
+      expect(champ.secondFightingStyleId).toBe(altStyle);
+    }
+
+    // Cleric L7 Blessed Strikes & Druid L7 Elemental Fury
+    const cleric7 = valid(setLevel(content, newDraft(content, 'Hero', 'cleric'), 7));
+    expect(cleric7.blessedStrikesId).toBe('divineStrike');
+    const potentCleric = valid(setBlessedStrikes(content, cleric7, 'potentSpellcastingCleric'));
+    expect(potentCleric.blessedStrikesId).toBe('potentSpellcastingCleric');
+
+    const druid7 = valid(setLevel(content, newDraft(content, 'Hero', 'druid'), 7));
+    expect(druid7.elementalFuryId).toBe('primalStrike');
+    const potentDruid = valid(setElementalFury(content, druid7, 'potentSpellcastingDruid'));
+    expect(potentDruid.elementalFuryId).toBe('potentSpellcastingDruid');
+
+    // Lore Bard L6 Magical Discoveries
+    let bard6 = valid(setSubclass(content, setLevel(content, newDraft(content, 'Hero', 'bard'), 6), 'lore'));
+    expect(bard6.magicalDiscoveriesSpells).toHaveLength(2);
+    const firstDisc = bard6.magicalDiscoveriesSpells?.[0];
+    if (firstDisc) {
+      bard6 = valid(toggleMagicalDiscovery(content, bard6, firstDisc));
+      expect(bard6.magicalDiscoveriesSpells).toHaveLength(1);
+      bard6 = valid(toggleMagicalDiscovery(content, bard6, 'counterspell'));
+      expect(bard6.magicalDiscoveriesSpells).toContain('counterspell');
+    }
+
+    // Warlock L7: 6 invocations, Pact of the Chain prereq for investmentOfTheChainMaster, Pact of the Blade prereq for eldritchSmite
+    let lock7 = valid(setLevel(content, newDraft(content, 'Hero', 'warlock'), 7));
+    expect(lock7.invocationIds).toHaveLength(6);
+    expect(levelOptions(content, lock7)?.spellSlots).toEqual([0, 0, 0, 2]);
+    lock7 = valid(toggleInvocation(content, lock7, 'investmentOfTheChainMaster'));
+    expect(lock7.invocationIds).toContain('investmentOfTheChainMaster');
+    // Cannot swap out pactOfTheChain while investmentOfTheChainMaster is held
+    expect(toggleInvocation(content, lock7, 'eldritchSpear', 'pactOfTheChain')).toBe(lock7);
+
+    // Leveling a caster from L3 to L8 auto-populates newly unlocked high-circle spells (L4!) while keeping existing picks
+    const wizL3 = newDraft(content, 'Archmage', 'wizard');
+    const wizL8 = valid(setLevel(content, wizL3, 8));
+    expect(wizL8.spells.length).toBe(levelOptions(content, wizL8)?.spellLimit);
+    expect(wizL8.spells.some((id) => content.actions[id]?.spell?.level === 4)).toBe(true);
+    expect(wizL8.spells).toContain('wallOfFire');
+    expect(wizL8.spells).toContain('iceStorm');
+
+    // Tab & error routing for new L6–8 fields
+    expect(tabOfField('extraFeats.6.asiBonuses')).toBe('class');
+    expect(tabOfField('blessedStrikesId')).toBe('class');
+    expect(tabOfField('elementalFuryId')).toBe('class');
+    expect(tabOfField('secondFightingStyleId')).toBe('class');
+    expect(tabOfField('magicalDiscoveriesSpells')).toBe('skills');
+    expect(errorText(tEn, { field: 'extraFeats.8.featId', code: 'duplicateFeat' })).toContain('already chosen');
+    expect(
+      errorText(tEn, { field: 'invocationIds', code: 'required', params: { feature: 'pactOfTheChain' } }),
+    ).toContain('Pact of the Chain');
   });
 });

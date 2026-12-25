@@ -28,7 +28,7 @@ import {
 } from './common';
 import { ConditionSchema } from './conditions';
 import { EffectSchema } from './effects';
-import { ModifierSchema, TriggerLimitSchema, TriggerSchema } from './statuses';
+import { AuraDefSchema, ModifierSchema, TriggerLimitSchema, TriggerSchema } from './statuses';
 
 export const FEATURE_ORIGINS = [
   'class',
@@ -54,6 +54,8 @@ export const FeatureDefSchema: z.ZodType<FeatureDef> = z.strictObject({
   origin: z.enum(FEATURE_ORIGINS),
   modifiers: z.array(ModifierSchema).optional(),
   triggers: z.array(TriggerSchema).optional(),
+  aura: AuraDefSchema.optional(),
+  auras: z.array(AuraDefSchema).optional(),
   grants: z
     .strictObject({
       ...grantsShape,

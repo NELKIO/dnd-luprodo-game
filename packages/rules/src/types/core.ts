@@ -121,7 +121,9 @@ export type ValueExpr =
   | { half: ValueExpr }
   | { max: ValueExpr[] }
   | { min: ValueExpr[] }
-  | { resourceDie: ResourceId };
+  | { resourceDie: ResourceId }
+  | { slotLevel: true }
+  | { resource: ResourceId; of?: Subject };
 
 export type DcTier = 'veryEasy' | 'easy' | 'medium' | 'hard' | 'veryHard' | 'nearlyImpossible';
 

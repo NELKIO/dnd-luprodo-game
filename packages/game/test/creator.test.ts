@@ -77,7 +77,7 @@ describe('Character creator', () => {
       { equipment: { offHand: 'shield' } },
       { consumables: ['longbow'] },
       { level: 0 },
-      { level: 6 },
+      { level: 9 },
     ])
       expect(validateCharacterDraft({ ...wizard, ...change }, bundle).ok).toBe(false);
     expect(validateCharacterDraft({ ...draft, subclassId: 'evoker' }, bundle).ok).toBe(false);
@@ -343,10 +343,10 @@ describe('PHB 2024 creator', () => {
     expect(catalog.species).toHaveLength(10);
     expect(catalog.backgrounds).toHaveLength(16);
     expect(catalog.originFeats).toHaveLength(10);
-    expect(catalog.feats).toHaveLength(31);
+    expect(catalog.feats).toHaveLength(35);
     expect(catalog.primalOrders).toHaveLength(2);
-    expect(catalog.maneuvers).toHaveLength(10);
-    expect(catalog.metamagic).toHaveLength(8);
+    expect(catalog.maneuvers).toHaveLength(14);
+    expect(catalog.metamagic).toHaveLength(9);
     expect(catalog.invocations.map((f) => f.id)).toEqual(bundle.lists.warlockInvocations?.items);
     for (const { id: speciesId, lineage } of catalog.species) {
       const d = createDefaultDraft('fighter', bundle, { level: 5, speciesId });

@@ -21,6 +21,7 @@ import {
   isMonkWeapon,
   requireCreature,
   spellcastingAbility,
+  templateOf,
 } from '../queries/creature';
 import { rollDie } from '../rng/dice';
 import type { AttackKind, ContentBundle, ItemDef, RollSelector } from '../types/content';
@@ -65,6 +66,8 @@ export interface D20TestParams {
    * Данные события для `when` модификаторов обеих сторон (действие, ячейка…). Данные атаки (`range`, `via`)
    * ядро добавляет само из `attack.kind`; явное `event.attack` их переопределяет.
    */
+  /** Явный автоисход от вызывающего (например, Sculpt Spells / Careful Spell). */
+  auto?: 'fail' | 'success';
   event?: EvalEvent;
   id?: string;
 }
@@ -85,6 +88,8 @@ export interface PreparedD20 {
   advantage: boolean;
   disadvantage: boolean;
   auto?: 'fail' | 'success';
+  /** Нижняя граница значения d20 (Reliable Talent = 10, модификатор `minRoll`). */
+  minRoll?: number;
   critMin: number;
   target?: { kind: 'AC' | 'DC'; value: number };
 }
@@ -179,7 +184,7 @@ function abilityFor(p: D20TestParams): Ability | undefined {
 
 function selectorOf(a: ActiveModifier): RollSelector | undefined {
   const m = a.mod;
-  return m.m === 'rollMode' || m.m === 'rollBonus' || m.m === 'autoResult' ? m.on : undefined;
+  return m.m === 'rollMode' || m.m === 'rollBonus' || m.m === 'minRoll' || m.m === 'autoResult' ? m.on : undefined;
 }
 
 export function prepareD20(state: GameState, p: D20TestParams, content: ContentBundle): PreparedD20 {
@@ -201,11 +206,13 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
   const base: RollMod[] = [];
   let ability: Ability | undefined;
   let info: RollInfo;
+  let proficient = false;
 
   if (p.kind === 'attack') {
     if (!p.attack) throw new Error('rules.error.attackWithoutSpec');
     const parts = attackParts(state, c, p.attack, content, own, score);
     ability = parts.ability;
+    proficient = parts.proficient;
     info = { kind: 'attack', ability, attack: parts.info };
     const snapshot = parts.info.via === 'spell' ? c.summon?.spellMod : undefined;
     base.push({ label: `rules.ability.${ability}`, value: snapshot ?? abilityMod(score(ability)) });
@@ -216,11 +223,13 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
     if (ability) base.push({ label: `rules.ability.${ability}`, value: abilityMod(score(ability)) });
     if ((p.kind === 'save' || p.kind === 'concentration') && ability) {
       if (c.proficiencies.saves.includes(ability) || hasProficiencyMod(own, [`save:${ability}`])) {
+        proficient = true;
         base.push({ label: 'rules.roll.proficiency', value: pb });
       }
     } else if (p.kind === 'check') {
       if (p.skill !== undefined) {
         const rank = skillRank(c, own, p.skill);
+        proficient = rank >= 1;
         if (rank === 1) base.push({ label: 'rules.roll.proficiency', value: pb });
         else if (rank === 2) base.push({ label: 'rules.roll.expertise', value: 2 * pb });
         else if (featuresOf(c, content).includes('jackOfAllTrades')) {
@@ -236,7 +245,8 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
 
   let advantage = p.advantage === true;
   let disadvantage = p.disadvantage === true;
-  let auto: 'fail' | 'success' | undefined;
+  let auto: 'fail' | 'success' | undefined = p.auto;
+  let minRoll: number | undefined;
   let critMin = 20;
   const bonuses: Bonus[] = [];
   const apply = (a: ActiveModifier, side: 'by' | 'against') => {
@@ -264,6 +274,10 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
         owner: a.owner,
         ...(a.source.entity !== undefined ? { source: a.source.entity } : {}),
       });
+    } else if (m.m === 'minRoll' && side === 'by') {
+      if (!m.requiresProficiency || proficient) {
+        minRoll = minRoll === undefined ? m.min : Math.max(minRoll, m.min);
+      }
     } else if (m.m === 'autoResult') {
       if (auto !== 'fail') auto = m.result;
     } else if (m.m === 'critRange' && side === 'by' && p.kind === 'attack') {
@@ -272,6 +286,16 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
   };
   for (const a of own) apply(a, 'by');
   for (const a of theirs) apply(a, 'against');
+
+  // Reliable Talent (Rogue L7): proficient ability checks treat any d20 roll below 10 as 10.
+  if (
+    p.kind === 'check' &&
+    proficient &&
+    (templateOf(c, content)?.tags?.includes('reliableTalent') ||
+      own.some((a) => a.mod.m === 'tag' && a.mod.tags.includes('reliableTalent')))
+  ) {
+    minRoll = minRoll === undefined ? 10 : Math.max(minRoll, 10);
+  }
 
   let target = p.target;
   if (!target && p.kind === 'attack' && p.against !== undefined) {
@@ -286,6 +310,7 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
     advantage,
     disadvantage,
     ...(auto ? { auto } : {}),
+    ...(minRoll !== undefined ? { minRoll } : {}),
     critMin,
     ...(target ? { target } : {}),
   };
@@ -302,7 +327,10 @@ export function flatTotal(state: GameState, prep: PreparedD20, content: ContentB
   let sum = 0;
   for (const m of prep.base) sum += m.value;
   for (const b of prep.bonuses) {
-    if (!hasDice(b.value)) sum += evaluateValue(b.value, { state, content, roles: { self: b.owner } }) * b.factor;
+    if (!hasDice(b.value)) {
+      const roles = b.source !== undefined ? { self: b.owner, source: b.source } : { self: b.owner };
+      sum += evaluateValue(b.value, { state, content, roles }) * b.factor;
+    }
   }
   for (const m of extra) sum += m.value;
   return sum;
@@ -361,13 +389,15 @@ export function d20Test(draft: GameState, p: D20TestParams, content: ContentBund
   const id = p.id ?? `roll-${draft.seq}-${draft.rng.s[3].toString(36)}`;
   const mode = rollModeOf(prep);
   const d20 = mode === 'normal' ? [rollDie(draft.rng, 20)] : [rollDie(draft.rng, 20), rollDie(draft.rng, 20)];
-  const kept = mode === 'advantage' ? Math.max(...d20) : mode === 'disadvantage' ? Math.min(...d20) : (d20[0] ?? 0);
+  const rawKept = mode === 'advantage' ? Math.max(...d20) : mode === 'disadvantage' ? Math.min(...d20) : (d20[0] ?? 0);
+  const kept = prep.minRoll !== undefined ? Math.max(rawKept, prep.minRoll) : rawKept;
 
   const mods: RollMod[] = [...prep.base];
   for (const b of prep.bonuses) {
     const resDie = typeof b.value === 'object' && 'resourceDie' in b.value ? b.value.resourceDie : undefined;
     const roller = resDie !== undefined && b.source !== undefined && draft.entities[b.source] ? b.source : b.owner;
-    const vctx = { state: draft, content, roles: { self: roller } };
+    const roles = b.source !== undefined ? { self: roller, source: b.source } : { self: roller };
+    const vctx = { state: draft, content, roles };
     const value = evaluateValue(b.value, vctx, draft.rng) * b.factor;
     const rawDice =
       typeof b.value === 'object' && 'dice' in b.value

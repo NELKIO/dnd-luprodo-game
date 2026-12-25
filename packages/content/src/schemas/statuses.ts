@@ -1,7 +1,16 @@
 /**
  * Модификаторы, триггеры и статусы (документ 11 §7–§8).
  */
-import type { EventType, Modifier, RollSelector, StatusDef, StatusEndsOn, Trigger, TriggerLimit } from '@luprodo/rules';
+import type {
+  AuraDef,
+  EventType,
+  Modifier,
+  RollSelector,
+  StatusDef,
+  StatusEndsOn,
+  Trigger,
+  TriggerLimit,
+} from '@luprodo/rules';
 import { z } from 'zod';
 import {
   AbilitySchema,
@@ -49,6 +58,13 @@ const modifierUnion = z.union([
     mode: z.enum(['advantage', 'disadvantage']),
   }),
   z.strictObject({ ...mod, m: z.literal('rollBonus'), on: RollSelectorSchema, value: ValueExprSchema }),
+  z.strictObject({
+    ...mod,
+    m: z.literal('minRoll'),
+    on: RollSelectorSchema,
+    min: z.number().int().min(1).max(20),
+    requiresProficiency: z.boolean().optional(),
+  }),
   z.strictObject({ ...mod, m: z.literal('autoResult'), on: RollSelectorSchema, result: z.enum(['fail', 'success']) }),
   z.strictObject({ ...mod, m: z.literal('critOnHit'), against: z.literal('self'), within: DistanceSchema }),
   z.strictObject({ ...mod, m: z.literal('critRange'), min: z.number().int().min(2).max(20) }),
@@ -100,6 +116,7 @@ const modifierUnion = z.union([
     add: z.number().int().optional(),
     setMin: z.number().int().optional(),
     max: z.number().int().optional(),
+    set: z.number().int().optional(),
   }),
   z.strictObject({ ...mod, m: z.literal('hpMax'), add: ValueExprSchema }),
   z.strictObject({
@@ -191,6 +208,20 @@ export const StatusEndsOnSchema: z.ZodType<StatusEndsOn> = statusEndsOnUnion;
 /** Выход схемы без аннотации `z.ZodType<StatusEndsOn>` — для проверки паритета с типом (test/parity.test.ts). */
 export type StatusEndsOnSchemaOutput = z.output<typeof statusEndsOnUnion>;
 
+export const AuraDefSchema: z.ZodType<AuraDef> = z.strictObject({
+  id: IdSchema.optional(),
+  radius: DistanceSchema,
+  affects: z.enum(['allies', 'enemies', 'all']),
+  includeSelf: z.boolean().optional(),
+  requiresConscious: z.boolean().optional(),
+  when: ConditionSchema.optional(),
+  modifiers: z.array(ModifierSchema).optional(),
+  onEnter: z.array(EffectSchema).optional(),
+  onTurnStart: z.array(EffectSchema).optional(),
+  onTurnEnd: z.array(EffectSchema).optional(),
+  oncePerTurn: z.boolean().optional(),
+});
+
 export const StatusDefSchema: z.ZodType<StatusDef> = z.strictObject({
   ...provenanceShape,
   id: IdSchema,
@@ -213,6 +244,7 @@ export const StatusDefSchema: z.ZodType<StatusDef> = z.strictObject({
   aura: z
     .strictObject({ radius: DistanceSchema, affects: ConditionSchema, apply: IdSchema, los: z.boolean().optional() })
     .optional(),
+  auras: z.array(AuraDefSchema).optional(),
   visibility: z
     .strictObject({ portrait: z.boolean().optional(), log: z.boolean().optional(), overhead: z.boolean().optional() })
     .optional(),

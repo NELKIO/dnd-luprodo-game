@@ -1,0 +1,220 @@
+/**
+ * First-class Aura / Emanation runtime (`FeatureDef.aura`, `FeatureDef.auras`, `StatusDef.auras`):
+ * - Dynamic modifier projection is handled inside `modifiers/collect.ts` using `collectActiveAuras` & `auraMatchesRecipient`.
+ * - Turn-start (`onTurnStart`), turn-end (`onTurnEnd`), and movement-entry (`onEnter`) aura pulses run here.
+ */
+import { evaluateCondition } from '../conditions/evaluate';
+import { activeStatusIds, relationOf } from '../conditions/predicates';
+import { toMeters } from '../math/abilities';
+import { isBanished, isEnclosedSphere } from '../modifiers/collect';
+import { addUsage, usageOf } from '../pipeline/economy';
+import { runEffects } from '../pipeline/run';
+import type { Session } from '../pipeline/session';
+import { EPS } from '../pipeline/targets';
+import { featuresOf } from '../queries/creature';
+import { creatureDistance } from '../spatial/footprint';
+import type { AuraDef, ContentBundle } from '../types/content';
+import type { EntityId, LocKey, Vec3 } from '../types/core';
+import type { GameEvent } from '../types/events';
+import type { Creature, GameState, StatusInstance } from '../types/state';
+
+export interface ActiveAuraEntry {
+  /** Deduplication key (defaults to parent feature/status id). */
+  key: string;
+  aura: AuraDef;
+  sourceKind: 'feature' | 'status';
+  sourceId: string;
+  label: LocKey;
+  src: Creature;
+  instance?: StatusInstance;
+}
+
+/** Collects all active `AuraDef` entries projected by `src` (features + statuses). */
+export function collectActiveAuras(state: GameState, src: Creature, content: ContentBundle): ActiveAuraEntry[] {
+  if (src.fled || src.life.state === 'dead') return [];
+  if (isBanished(state, src, content)) return [];
+  const conscious = src.life.state === 'alive' && !activeStatusIds(src, content).has('incapacitated');
+  const out: ActiveAuraEntry[] = [];
+
+  for (const fid of featuresOf(src, content)) {
+    const def = content.features[fid];
+    if (!def) continue;
+    const list: AuraDef[] = [...(def.aura ? [def.aura] : []), ...(def.auras ?? [])];
+    for (const aura of list) {
+      if (aura.requiresConscious !== false && !conscious) continue;
+      out.push({
+        key: aura.id ?? fid,
+        aura,
+        sourceKind: 'feature',
+        sourceId: fid,
+        label: def.name,
+        src,
+      });
+    }
+  }
+
+  const seenStatuses = new Set<string>();
+  for (const inst of src.statuses) {
+    const def = content.statuses[inst.statusId];
+    if (!def?.auras?.length) continue;
+    if (def.stacking?.policy !== 'stackInstances') {
+      if (seenStatuses.has(inst.statusId)) continue;
+      seenStatuses.add(inst.statusId);
+    }
+    for (const aura of def.auras) {
+      if (aura.requiresConscious !== false && !conscious) continue;
+      out.push({
+        key: aura.id ?? inst.statusId,
+        aura,
+        sourceKind: 'status',
+        sourceId: inst.statusId,
+        label: def.name,
+        src,
+        instance: inst,
+      });
+    }
+  }
+  return out;
+}
+
+/** Checks whether `target` (optionally at `targetPos` / with source at `srcPos`) is within and affected by `aura`. */
+export function auraMatchesRecipient(
+  state: GameState,
+  src: Creature,
+  target: Creature,
+  aura: AuraDef,
+  content: ContentBundle,
+  opts?: { srcPos?: Vec3; targetPos?: Vec3; skipWhen?: boolean },
+): boolean {
+  if (target.fled || target.life.state === 'dead') return false;
+  if (isBanished(state, target, content)) return false;
+  if (src.id !== target.id && (isEnclosedSphere(state, src, content) || isEnclosedSphere(state, target, content))) {
+    return false;
+  }
+  const includeSelf = aura.includeSelf ?? aura.affects !== 'enemies';
+  if (src.id === target.id) {
+    if (!includeSelf) return false;
+  } else {
+    const rel = relationOf(src, target);
+    if (aura.affects === 'allies' && rel !== 'ally') return false;
+    if (aura.affects === 'enemies' && rel !== 'enemy') return false;
+  }
+  const srcBody = opts?.srcPos ? { pos: opts.srcPos, size: src.size } : src;
+  const targetBody = opts?.targetPos ? { pos: opts.targetPos, size: target.size } : target;
+  if (creatureDistance(srcBody, targetBody) > toMeters(aura.radius) + EPS) return false;
+  if (aura.when && !opts?.skipWhen) {
+    const roles = { self: target.id, target: target.id, source: src.id, caster: src.id };
+    if (!evaluateCondition(aura.when, { state, content, roles }, 'fast').ok) return false;
+  }
+  return true;
+}
+
+function auraSlotLevel(draft: GameState, entry: ActiveAuraEntry): number | undefined {
+  const fromParam = entry.instance?.params?.slotLevel;
+  if (typeof fromParam === 'number') return fromParam;
+  const holder = entry.instance?.concentrationOf;
+  if (holder) return draft.entities[holder]?.concentration?.slotLevel;
+  return entry.src.concentration?.slotLevel;
+}
+
+function runAuraEffects(
+  draft: GameState,
+  session: Session,
+  entry: ActiveAuraEntry,
+  victim: EntityId,
+  which: 'onEnter' | 'onTurnStart' | 'onTurnEnd',
+  out: GameEvent[],
+): void {
+  const effects = entry.aura[which];
+  if (!effects?.length) return;
+  const target = draft.entities[victim];
+  if (!target || target.life.state === 'dead') return;
+  if (entry.aura.oncePerTurn || which === 'onEnter') {
+    const uKey = `aura:${entry.key}:${victim}`;
+    if (usageOf(entry.src, 'turn', uKey) > 0) return;
+    addUsage(entry.src, 'turn', uKey);
+  }
+  const slotLevel = auraSlotLevel(draft, entry);
+  const concOf = entry.instance?.concentrationOf;
+  runEffects(
+    draft,
+    session,
+    effects,
+    {
+      roles: { self: entry.src.id, source: entry.src.id, caster: entry.src.id, target: victim },
+      point: { ...entry.src.pos },
+      ...(concOf ? { concentrationOf: concOf } : {}),
+      ...(slotLevel !== undefined ? { slotLevel } : {}),
+    },
+    out,
+  );
+}
+
+/** Start or end of `who`'s turn: fire `onTurnStart` / `onTurnEnd` for all active auras covering `who`. */
+export function auraTurn(
+  draft: GameState,
+  session: Session,
+  who: EntityId,
+  phase: 'turnStart' | 'turnEnd',
+  out: GameEvent[],
+): void {
+  const which = phase === 'turnStart' ? 'onTurnStart' : 'onTurnEnd';
+  const sources = Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const firedKeys = new Set<string>();
+  for (const src of sources) {
+    for (const entry of collectActiveAuras(draft, src, session.content)) {
+      if (!entry.aura[which]?.length) continue;
+      if (firedKeys.has(entry.key)) continue;
+      const target = draft.entities[who];
+      if (!target || !auraMatchesRecipient(draft, src, target, entry.aura, session.content)) continue;
+      firedKeys.add(entry.key);
+      runAuraEffects(draft, session, entry, who, which, out);
+    }
+  }
+}
+
+/**
+ * Movement pulse for dynamic auras with `onEnter`:
+ * fires when `who` enters an aura OR when an aura bearer `who` moves onto another creature.
+ */
+export function pulseAuras(draft: GameState, session: Session, who: EntityId, out: GameEvent[], path?: Vec3[]): void {
+  const start = path?.[0];
+  const sources = Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1));
+  for (const src of sources) {
+    for (const entry of collectActiveAuras(draft, src, session.content)) {
+      if (!entry.aura.onEnter?.length) continue;
+      const candidates =
+        src.id === who
+          ? Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))
+          : draft.entities[who]
+            ? [draft.entities[who]]
+            : [];
+      for (const target of candidates) {
+        if (!draft.entities[target.id] || !draft.entities[src.id]) continue;
+        if (!auraMatchesRecipient(draft, src, target, entry.aura, session.content)) continue;
+        if (start) {
+          const wasInside = auraMatchesRecipient(draft, src, target, entry.aura, session.content, {
+            ...(src.id === who ? { srcPos: start } : {}),
+            ...(target.id === who ? { targetPos: start } : {}),
+          });
+          if (wasInside) continue;
+        }
+        runAuraEffects(draft, session, entry, target.id, 'onEnter', out);
+      }
+    }
+  }
+}
+
+/** Marks initial targets of an emanation spell so moving afterward on the same turn won't double-trigger `oncePerTurn`. */
+export function markInitialEmanationHits(
+  draft: GameState,
+  actor: Creature,
+  targets: readonly EntityId[],
+  content: ContentBundle,
+): void {
+  const auras = collectActiveAuras(draft, actor, content).filter((e) => e.aura.oncePerTurn);
+  if (!auras.length) return;
+  for (const entry of auras) {
+    for (const id of targets) addUsage(actor, 'turn', `aura:${entry.key}:${id}`);
+  }
+}

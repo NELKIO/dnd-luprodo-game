@@ -32,6 +32,14 @@ describe('i18n', () => {
     expect(tr.signed(-3)).toBe('−3');
     expect(tr.signed(2)).toBe('+2');
     expect(roman(4)).toBe('IV');
+    expect(t('ui.levelUp.choice', { level: 6 })).toBe('Level 6 choice');
+    expect(tr('ui.levelUp.choice', { level: 8 })).toBe('Выбор 8-го уровня');
+    expect(glyphFor('wall-of-fire')).toBe('inferno');
+    expect(glyphFor('banishment')).toBe('voidSphere');
+    expect(glyphFor('wholenessOfBody')).toBe('heartPlus');
+    expect(glyphFor('darkOnesOwnLuck')).toBe('d20');
+    expect(glyphFor('countercharm')).toBe('lute');
+    expect(glyphFor('projectedWard')).toBe('faithShield');
   });
 });
 

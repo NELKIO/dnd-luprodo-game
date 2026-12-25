@@ -535,4 +535,31 @@ describe('battle lobby model', () => {
     expect(validateBattleConfig(adaptedRoad, content)).toEqual({ ok: true, errors: [] });
     expect(validateBattleConfig(adaptedCourtyard, content)).toEqual({ ok: true, errors: [] });
   });
+
+  it('autoMatchBetaTeam scales cleanly for Level 6, 7 and 8 parties across arenas', () => {
+    const base = createInitialBattleConfig(content);
+    const makeParty = (level: 5 | 6 | 7 | 8, arenaId = 'throneHall') => {
+      let cfg = { ...base, arenaId, alpha: [] as typeof base.alpha };
+      for (const id of ['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'] as const) {
+        const draft = { ...createArchetypeDraft(id, content), level };
+        cfg = { ...cfg, alpha: [...cfg.alpha, makeCustomSlot(cfg, 'alpha', draft)] };
+      }
+      return cfg;
+    };
+
+    const lv5 = autoMatchBetaTeam(makeParty(5, 'throneHall'), content, 0);
+    const lv6 = autoMatchBetaTeam(makeParty(6, 'throneHall'), content, 0);
+    const lv7 = autoMatchBetaTeam(makeParty(7, 'throneHall'), content, 0);
+    const lv8 = autoMatchBetaTeam(makeParty(8, 'throneHall'), content, 0);
+
+    for (const cfg of [lv6, lv7, lv8]) {
+      expect(validateBattleConfig(cfg, content)).toEqual({ ok: true, errors: [] });
+      expect(cfg.beta.length).toBeGreaterThanOrEqual(4);
+      const ids = cfg.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+      expect(ids.some((id) => id === 'usurperKing' || id === 'eclipseArchmage' || id === 'spellbreakerKnight')).toBe(
+        true,
+      );
+    }
+    expect(summarizeTeam(lv8.beta, content).totalHp).toBeGreaterThanOrEqual(summarizeTeam(lv5.beta, content).totalHp);
+  });
 });

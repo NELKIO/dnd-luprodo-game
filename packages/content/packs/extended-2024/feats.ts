@@ -92,6 +92,10 @@ export const FEAT_ABILITY_OPTIONS: Record<string, Ability[]> = {
   mageSlayer: martial,
   charger: martial,
   speedy: ['dex', 'con'],
+  elementalAdept: mental,
+  inspiringLeader: ['wis', 'cha'],
+  telekinetic: mental,
+  observant: ['int', 'wis'],
 };
 const origin = [
   'alert',
@@ -244,6 +248,20 @@ export const featFeatures: FeatureDef[] = [
       when: { p: 'isOwnTurn', who: 'self' },
     },
   ),
+  passive(
+    'elementalAdept',
+    { m: 'damageBonus', on: { attack: 'spell' }, value: 2, when: spell },
+    { m: 'tag', tags: ['elementalAdept'] },
+  ),
+  feature('inspiringLeader', { grants: { actions: ['inspiringSpeech'] } }),
+  feature('telekinetic', { grants: { actions: ['telekineticShove'] } }),
+  feature('observant', {
+    modifiers: [
+      { m: 'proficiency', in: ['perception', 'investigation'] },
+      { m: 'expertise', in: ['perception'] },
+    ],
+    grants: { actions: ['quickSearch'] },
+  }),
 ];
 const charge: Effect = { e: 'applyStatus', to: 'self', status: 'chargerMomentum', duration: turn };
 const damage = (amount: ValueExpr, type: 'bludgeoning' | 'weapon'): Effect => ({
@@ -346,6 +364,51 @@ export const featActions: ActionDef[] = [
         outcomes: { onHit: [damage({ weaponDamage: 'main' }, 'weapon'), push(10)] },
       }),
     ],
+  }),
+  A.action('inspiringSpeech', {
+    icon: 'bardic-inspiration',
+    tags: [],
+    economy: 'action',
+    limits: { per: 'shortRest', count: 1 },
+    targeting: { type: 'creature', range: { ft: 30 }, filter: { any: [victim, ally] }, count: 6, distinct: true },
+    resolution: auto,
+    outcomes: {
+      always: [
+        {
+          e: 'tempHp',
+          to: 'target',
+          amount: { sum: [{ level: 'character' }, { max: [{ abilityMod: 'wis' }, { abilityMod: 'cha' }] }] },
+        },
+      ],
+    },
+  }),
+  A.action('telekineticShove', {
+    icon: 'shove',
+    tags: ['harmful'],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: { ft: 30 } },
+    resolution: { kind: 'save', ability: 'str', dc: { formula: 'focus' } },
+    outcomes: { onSaveFail: [push(5)] },
+    variants: [
+      A.variant('telekineticShove', 'push', { outcomes: { onSaveFail: [push(5)] } }),
+      A.variant('telekineticShove', 'pull', {
+        outcomes: { onSaveFail: [{ e: 'move', who: 'target', kind: 'pull', d: { ft: 5 }, from: 'self' }] },
+      }),
+      A.variant('telekineticShove', 'pullAlly', {
+        tags: [],
+        targeting: { type: 'creature', range: { ft: 30 }, filter: ally },
+        resolution: auto,
+        outcomes: { always: [{ e: 'move', who: 'target', kind: 'pull', d: { ft: 5 }, from: 'self' }] },
+      }),
+    ],
+  }),
+  A.action('quickSearch', {
+    icon: 'search',
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: { ft: 60 }, filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' } },
+    resolution: { kind: 'abilityCheck', ability: 'wis', skill: 'perception', dc: { tier: 'medium' } },
+    outcomes: { onCheckSuccess: [{ e: 'applyStatus', to: 'target', status: 'distracted', duration: next }] },
   }),
 ];
 const hitSelf: Condition = { all: [victim, { p: 'attack' }, { p: 'outcome', is: 'hit' }] };

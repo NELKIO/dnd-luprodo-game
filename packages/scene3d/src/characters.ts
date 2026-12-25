@@ -10,7 +10,13 @@ import type { Creature, EntityId, GameState, Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { CharacterAnimator } from './characters/animator';
 import type { EquipmentRig } from './characters/equipmentVisuals';
-import type { CharacterDef, CharacterView, WildShapeForm } from './characters/loadCharacter';
+import {
+  type CharacterDef,
+  type CharacterView,
+  proceduralSummonIdOf,
+  WILD_SHAPE_DEFS,
+  type WildShapeForm,
+} from './characters/loadCharacter';
 import { safeNpcSpeed, spawnChangeOf } from './present';
 import type { AuraSet } from './vfx/buff';
 import { dustRing, impactBurst } from './vfx/impact';
@@ -168,7 +174,9 @@ export interface CharacterSet {
   dispose(): void;
 }
 
-type StealthVisual = 'none' | 'hidden' | 'invisible';
+type StealthVisual = 'none' | 'hidden' | 'invisible' | 'greaterInvisibility' | 'shadowOfMoil';
+
+const PASSIVE_AURA_FEATURES = ['auraOfProtection', 'auraOfDevotion', 'auraOfWarding', 'auraOfAlacrity'] as const;
 
 interface SavedMeshMat {
   orig: THREE.Material | THREE.Material[];
@@ -197,28 +205,47 @@ interface Entry {
   baseScale: THREE.Vector3;
   basePosY: number;
   stealthSaved: Map<THREE.Mesh, SavedMeshMat> | null;
-  /** Исходный гуманоидный вид, скрытый на время действия `wildShape`. */
+  /** Исходный гуманоидный вид, скрытый на время действия `wildShape` / `polymorph`. */
   originalView: SavedOriginalView | null;
-  /** Активный 3D-вид зверя во время `wildShape`. */
+  /** Активный 3D-вид зверя во время `wildShape` / `polymorph`. */
   wildShapeView: CharacterView | null;
   /** Текущая активная форма зверя (`null` — гуманоид). */
   wildShapeForm: WildShapeForm | null;
   /** Идёт ли асинхронная догрузка модели зверя для этого слота. */
   wildShapeLoading: WildShapeForm | null;
+  /** Прогресс исчезновения при статусе `banished` (0 — на поле, 1 — изгнан). */
+  banishProgress: number;
+  /** Активные пассивные ауры фич (Паладин: auraOfProtection / Devotion / Warding / Alacrity). */
+  activeFeatureAuras: Set<string>;
 }
 
-/** Определить активную 3D-форму `wildShape` для живого дееспособного существа (`null` — гуманоид). */
+function isWildShapeForm(name: unknown): name is WildShapeForm {
+  return typeof name === 'string' && Object.hasOwn(WILD_SHAPE_DEFS, name);
+}
+
+/** Определить активную 3D-форму `polymorph` или `wildShape` для живого существа (`null` — исходный облик). */
 export function wildShapeFormOf(c: Creature): WildShapeForm | null {
   if (c.life.state !== 'alive') return null;
-  let found: WildShapeForm | null = null;
+  let polyForm: WildShapeForm | null = null;
+  let wildForm: WildShapeForm | null = null;
+  let incapacitated = false;
   for (const s of c.statuses) {
-    if (s.statusId === 'incapacitated') return null;
-    if (s.statusId === 'wildShape') {
+    if (s.statusId === 'incapacitated') incapacitated = true;
+    if (s.statusId === 'polymorph') {
       const form = (s as { params?: { form?: string } }).params?.form;
-      found = form === 'direWolf' ? 'direWolf' : 'wolf';
+      polyForm = isWildShapeForm(form) ? form : 'giantApe';
+    } else if (s.statusId === 'wildShape') {
+      const form = (s as { params?: { form?: string } }).params?.form;
+      wildForm = isWildShapeForm(form) ? form : 'wolf';
     }
   }
-  return found;
+  if (polyForm) return polyForm;
+  if (incapacitated) return null;
+  return wildForm;
+}
+
+function isBanishedCreature(c: Creature): boolean {
+  return c.life.state !== 'dead' && c.statuses.some((s) => s.statusId === 'banished');
 }
 
 interface JumpMotion {
@@ -238,27 +265,50 @@ interface JumpMotion {
 function stealthVisualOf(c: Creature): StealthVisual {
   if (c.life.state === 'dead') return 'none';
   let hidden = false;
+  let invisible = false;
+  let shadowMoil = false;
   for (const s of c.statuses) {
-    if (s.statusId === 'invisible') return 'invisible';
-    if (s.statusId === 'hidden') hidden = true;
+    if (s.statusId === 'greaterInvisibility') return 'greaterInvisibility';
+    if (s.statusId === 'invisible' || s.statusId === 'vanished') invisible = true;
+    else if (s.statusId === 'hidden') hidden = true;
+    else if (s.statusId === 'shadowOfMoil') shadowMoil = true;
   }
-  return hidden ? 'hidden' : 'none';
+  if (invisible) return 'invisible';
+  if (hidden) return 'hidden';
+  if (shadowMoil) return 'shadowOfMoil';
+  return 'none';
 }
 
 const STEALTH_HIDDEN_TINT = new THREE.Color('#3a4668');
 const STEALTH_INVISIBLE_TINT = new THREE.Color('#9cb8e8');
+const STEALTH_GREATER_INVIS_TINT = new THREE.Color('#b6f2ff');
+const STEALTH_SHADOW_MOIL_TINT = new THREE.Color('#1c0b2e');
 
-function cloneStealthMaterial(mat: THREE.Material, mode: 'hidden' | 'invisible'): THREE.Material {
+function cloneStealthMaterial(mat: THREE.Material, mode: Exclude<StealthVisual, 'none'>): THREE.Material {
   const c = mat.clone();
-  c.transparent = true;
-  c.opacity = mode === 'invisible' ? 0.32 : 0.54;
-  c.depthWrite = mode !== 'invisible';
-  const tinted = c as THREE.Material & { color?: THREE.Color };
+  const isGhost = mode === 'invisible' || mode === 'greaterInvisibility';
+  const isShadow = mode === 'shadowOfMoil';
+  if (!isShadow) {
+    c.transparent = true;
+    c.opacity = mode === 'greaterInvisibility' ? 0.28 : mode === 'invisible' ? 0.32 : 0.54;
+    c.depthWrite = !isGhost;
+  }
+  const tinted = c as THREE.Material & { color?: THREE.Color; emissive?: THREE.Color; emissiveIntensity?: number };
   if (tinted.color?.isColor) {
-    tinted.color.lerp(
-      mode === 'invisible' ? STEALTH_INVISIBLE_TINT : STEALTH_HIDDEN_TINT,
-      mode === 'invisible' ? 0.32 : 0.38,
-    );
+    const tint =
+      mode === 'greaterInvisibility'
+        ? STEALTH_GREATER_INVIS_TINT
+        : mode === 'invisible'
+          ? STEALTH_INVISIBLE_TINT
+          : isShadow
+            ? STEALTH_SHADOW_MOIL_TINT
+            : STEALTH_HIDDEN_TINT;
+    const strength = mode === 'greaterInvisibility' ? 0.44 : mode === 'invisible' ? 0.32 : isShadow ? 0.62 : 0.38;
+    tinted.color.lerp(tint, strength);
+  }
+  if (isShadow && tinted.emissive?.isColor) {
+    tinted.emissive.set('#2c0c48');
+    tinted.emissiveIntensity = Math.max(tinted.emissiveIntensity ?? 0, 0.55);
   }
   c.needsUpdate = true;
   return c;
@@ -286,7 +336,7 @@ function clearStealthVisual(entry: Entry, restorePose = true) {
   }
 }
 
-function applyStealthVisual(entry: Entry, mode: StealthVisual, jumping: boolean) {
+function applyStealthVisual(entry: Entry, mode: StealthVisual, jumping: boolean, clock = 0) {
   if (mode !== entry.stealth) {
     clearStealthVisual(entry, !jumping);
     if (mode !== 'none') {
@@ -298,10 +348,20 @@ function applyStealthVisual(entry: Entry, mode: StealthVisual, jumping: boolean)
           : cloneStealthMaterial(orig, mode);
         saved.set(mesh, { orig, clone, castShadow: mesh.castShadow });
         mesh.material = clone;
-        if (mode === 'invisible') mesh.castShadow = false;
+        if (mode === 'invisible' || mode === 'greaterInvisibility') mesh.castShadow = false;
       }
       entry.stealthSaved = saved;
       entry.stealth = mode;
+    }
+  }
+  if (mode === 'greaterInvisibility' && entry.stealthSaved) {
+    const shimmer = 0.25 + 0.08 * Math.sin(clock * 4.5);
+    for (const saved of entry.stealthSaved.values()) {
+      if (Array.isArray(saved.clone)) {
+        for (const m of saved.clone) m.opacity = shimmer;
+      } else {
+        saved.clone.opacity = shimmer;
+      }
     }
   }
   if (!jumping && entry.view.model) {
@@ -328,22 +388,42 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   /** Плоский список для кадра (без итераторов Map). */
   const list: Entry[] = [];
   const faceOverride = new Map<EntityId, number>();
-  function restoreAuras(c: Creature, view: CharacterView) {
+  function syncFeatureAuras(c: Creature, view: CharacterView, activeSet: Set<string>) {
+    const alive =
+      c.life.state === 'alive' && !c.statuses.some((s) => s.statusId === 'incapacitated' || s.statusId === 'banished');
+    for (const feat of PASSIVE_AURA_FEATURES) {
+      const want = alive && c.features.includes(feat);
+      const key = `${c.id}:feat:${feat}`;
+      if (want && !activeSet.has(feat)) {
+        activeSet.add(feat);
+        deps.auras.add(key, feat, view.root, view.height);
+      } else if (!want && activeSet.has(feat)) {
+        activeSet.delete(feat);
+        deps.auras.remove(key);
+      }
+    }
+  }
+
+  function restoreAuras(c: Creature, view: CharacterView, activeFeatureAuras?: Set<string>) {
     deps.auras.removeAll(`${c.id}:`);
+    activeFeatureAuras?.clear();
     if (c.life.state === 'dead') return;
     for (const s of c.statuses) deps.auras.add(`${c.id}:${s.id}`, s.statusId, view.root, view.height);
     if (c.concentration) deps.auras.add(`${c.id}:conc`, 'concentration', view.root, view.height);
+    if (activeFeatureAuras) syncFeatureAuras(c, view, activeFeatureAuras);
   }
   const activeJumps = new Map<EntityId, JumpMotion>();
   // Long live tracks can outlast the procedural arc. Don't rewind the model (and camera) after landing.
   const landed = new Set<EntityId>();
   const jumpSample: JumpPoseSample = { x: 0, y: 0, z: 0, scaleY: 1, scaleXZ: 1, pitchX: 0, phase: 'done' };
   const hiddenIds = new Set<EntityId>();
+  const banishedHidden = new Set<EntityId>();
   const spawnHidden = new Set<EntityId>();
   const loadingIds = new Set<EntityId>();
   const skippedIds = new Set<EntityId>();
   const interval = deps.revealInterval ?? 0.25;
   let revealClock = 0;
+  let visualClock = 0;
   let disposed = false;
 
   function finishJump(id: EntityId, entry?: Entry) {
@@ -423,9 +503,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     entry.wildShapeLoading = null;
 
     wolfView.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
-    restoreAuras(c, entry.view);
+    restoreAuras(c, entry.view, entry.activeFeatureAuras);
     wolfView.animator.update(0);
-    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id));
+    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id), visualClock);
     deps.onViewChanged?.(entry.id);
     // Keep reference to state for future hooks if needed.
     void state;
@@ -470,9 +550,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
 
     orig.equipment?.apply(c, state);
     orig.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
-    restoreAuras(c, entry.view);
+    restoreAuras(c, entry.view, entry.activeFeatureAuras);
     orig.animator.update(0);
-    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id));
+    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id), visualClock);
     deps.onViewChanged?.(entry.id);
   }
 
@@ -514,12 +594,63 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       });
   }
 
+  function summonImpactType(c: Pick<Creature, 'modelKey'> & { templateId?: string }, key: string): string {
+    if (key === 'spiritual-weapon') return 'radiant';
+    const sid = proceduralSummonIdOf(c);
+    switch (sid) {
+      case 'guardianOfFaith':
+        return 'radiant';
+      case 'faithfulHound':
+      case 'feySpirit':
+        return 'cold';
+      case 'giantInsect':
+      case 'bestialSpirit':
+        return 'poison';
+      case 'aberrantSpirit':
+        return 'psychic';
+      case 'elementalSpirit':
+        return 'fire';
+      case 'undeadSpirit':
+        return 'necrotic';
+      default:
+        return 'force';
+    }
+  }
+
+  function applyBanishVisual(entry: Entry, banished: boolean, dt: number, instant = false) {
+    const target = banished ? 1 : 0;
+    if (instant) {
+      entry.banishProgress = target;
+    } else if (entry.banishProgress !== target) {
+      const rate = 3.2;
+      if (target > entry.banishProgress) entry.banishProgress = Math.min(1, entry.banishProgress + dt * rate);
+      else entry.banishProgress = Math.max(0, entry.banishProgress - dt * rate);
+    }
+    const p = entry.banishProgress;
+    if (p >= 0.98) {
+      banishedHidden.add(entry.id);
+      entry.view.root.visible = false;
+      if (entry.view.model) entry.view.model.scale.setScalar(0.001);
+      return;
+    }
+    banishedHidden.delete(entry.id);
+    if (!hiddenIds.has(entry.id)) entry.view.root.visible = true;
+    if (p > 1e-4 && entry.view.model) {
+      const s = Math.max(0.001, 1 - p * p);
+      entry.view.model.scale.multiplyScalar(s);
+      entry.view.model.position.y += p * 0.45;
+      entry.view.model.rotation.y = p * Math.PI * 3;
+    } else if (entry.view.model && !banished && entry.view.model.rotation.y !== 0 && !entry.view.animator.busy) {
+      entry.view.model.rotation.y = 0;
+    }
+  }
+
   function emitSpawnBurst(c: Creature, view: CharacterView) {
     if (!deps.particles) return;
     const feet = new THREE.Vector3(c.pos.x, c.pos.y, c.pos.z);
     dustRing(deps.particles, feet, 0.65, 28);
     const chest = new THREE.Vector3(c.pos.x, c.pos.y + view.height * 0.55, c.pos.z);
-    impactBurst(deps.particles, chest, view.key === 'spiritual-weapon' ? 'radiant' : 'force');
+    impactBurst(deps.particles, chest, summonImpactType(c, view.key));
   }
 
   function add(c: Creature, state: GameState, initial: boolean): boolean {
@@ -535,7 +666,8 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     view.root.position.set(c.pos.x, c.pos.y, c.pos.z);
     view.root.rotation.y = c.facing;
     view.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
-    restoreAuras(c, view);
+    const activeFeatureAuras = new Set<string>();
+    restoreAuras(c, view, activeFeatureAuras);
     if (!initial && spawnPending(c.id)) {
       view.root.visible = false;
       hiddenIds.add(c.id);
@@ -543,6 +675,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     }
     view.animator.update(0);
     deps.parent.add(view.root);
+    const banished = isBanishedCreature(c);
     const entry: Entry = {
       id: c.id,
       view,
@@ -554,11 +687,14 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       wildShapeView: null,
       wildShapeForm: null,
       wildShapeLoading: null,
+      banishProgress: banished ? 1 : 0,
+      activeFeatureAuras,
     };
     byId.set(c.id, entry);
     list.push(entry);
     syncWildShape(entry, c, state);
-    applyStealthVisual(entry, stealthVisualOf(c), false);
+    applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
+    if (banished) applyBanishVisual(entry, true, 0, true);
     if (!initial && view.root.visible) {
       emitSpawnBurst(c, entry.view);
       entry.view.animator.play?.('spawn');
@@ -572,17 +708,21 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     landed.delete(id);
     spawnHidden.delete(id);
     hiddenIds.delete(id);
+    banishedHidden.delete(id);
     faceOverride.delete(id);
     loadingIds.delete(id);
     skippedIds.delete(id);
     if (!entry) return;
     clearStealthVisual(entry, false);
     entry.wildShapeLoading = null;
+    entry.activeFeatureAuras.clear();
     if (withFx && deps.particles && entry.view.root.visible) {
       const feet = entry.view.root.position.clone();
       dustRing(deps.particles, feet, 0.5, 20);
-      if (entry.view.key === 'spiritual-weapon') {
-        impactBurst(deps.particles, feet.clone().add(new THREE.Vector3(0, entry.view.height * 0.55, 0)), 'radiant');
+      if (entry.view.key === 'spiritual-weapon' || entry.view.key.startsWith('summon:')) {
+        const type =
+          entry.view.key === 'spiritual-weapon' || entry.view.key === 'summon:guardianOfFaith' ? 'radiant' : 'force';
+        impactBurst(deps.particles, feet.clone().add(new THREE.Vector3(0, entry.view.height * 0.55, 0)), type);
       }
     }
     deps.auras.removeAll(`${id}:`);
@@ -663,12 +803,12 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     },
     setVisible(id, visible) {
       const e = byId.get(id);
-      if (e) e.view.root.visible = visible;
       spawnHidden.delete(id);
       if (visible) hiddenIds.delete(id);
       else hiddenIds.add(id);
+      if (e) e.view.root.visible = visible && !banishedHidden.has(id);
     },
-    hidden: (id) => hiddenIds.has(id),
+    hidden: (id) => hiddenIds.has(id) || banishedHidden.has(id),
     revealSettledSpawns() {
       if (!spawnHidden.size || deps.presenting()) return;
       for (const id of [...spawnHidden]) if (!spawnPending(id)) set.setVisible(id, true);
@@ -737,10 +877,11 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     },
     colliders() {
       const out = new Map<EntityId, THREE.Object3D>();
-      for (const e of list) if (!hiddenIds.has(e.id)) out.set(e.id, e.view.root);
+      for (const e of list) if (!hiddenIds.has(e.id) && !banishedHidden.has(e.id)) out.set(e.id, e.view.root);
       return out;
     },
     update(dt, state) {
+      visualClock += dt;
       // Динамический спавн/деспавн новых призывов, если state.entities обновился до подписки или в тестах.
       let needsSync = false;
       for (const id in state.entities) {
@@ -811,7 +952,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         }
         // Поза восстанавливается и без live-записи (например, после пропуска подачи).
         if (c) {
-          applyStealthVisual(entry, stealthVisualOf(c), false);
+          syncFeatureAuras(c, v, entry.activeFeatureAuras);
+          applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
+          applyBanishVisual(entry, isBanishedCreature(c), dt, false);
           const base = restingPose(c);
           // Wolves have no fallen loop. Keep the breathing idle low to the ground instead of playing death.
           if (base === 'downed' && c.life.state === 'alive' && v.def?.rig === 'wolf') v.model.scale.y *= 0.48;
@@ -846,8 +989,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         if (spawnHidden.has(id) && !spawnPending(id)) set.setVisible(id, true);
         v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
         v.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
-        restoreAuras(c, v);
-        applyStealthVisual(entry, stealthVisualOf(c), false);
+        restoreAuras(c, v, entry.activeFeatureAuras);
+        applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
+        applyBanishVisual(entry, isBanishedCreature(c), 0, true);
       }
     },
     dispose() {

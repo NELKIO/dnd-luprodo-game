@@ -7,10 +7,16 @@ import type { Ability, EntityId } from '../types/core';
 import type { Creature, GameState } from '../types/state';
 import { requireCreature } from './creature';
 
-/** score + Σ add (прибавка не поднимает выше своего `max`), затем не ниже наибольшего `setMin`. */
+/** score (или `set`), затем + Σ add (прибавка не поднимает выше своего `max`), затем не ниже наибольшего `setMin`. */
 export function effectiveScore(c: Creature, mods: readonly ActiveModifier[], ability: Ability): number {
   let score = c.abilities[ability];
+  let override: number | undefined;
   let floor = Number.NEGATIVE_INFINITY;
+  for (const { mod } of mods) {
+    if (mod.m !== 'ability' || mod.ability !== ability) continue;
+    if (mod.set !== undefined) override = mod.set;
+  }
+  if (override !== undefined) score = override;
   for (const { mod } of mods) {
     if (mod.m !== 'ability' || mod.ability !== ability) continue;
     if (mod.add !== undefined) {

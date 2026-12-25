@@ -16,6 +16,7 @@
  * Атака по объекту карты — против `PropDef.breakable.ac`, урон — `damageProp`, без окон.
  */
 
+import { isNaturalAttackAction } from '../combat/forms';
 import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { evaluateCondition } from '../conditions/evaluate';
@@ -24,7 +25,7 @@ import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
-import { collectModifiers, levelFactor } from '../modifiers/collect';
+import { collectModifiers, hasDirectTag, levelFactor } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { acOf } from '../queries/ac';
 import {
@@ -146,11 +147,35 @@ export function rollPacket(
 ): DamageGroup[] {
   const groups: DamageGroup[] = [];
   const vctx = valueContext(draft, content, ctx);
+  const attacker = draft.entities[req.attacker];
+  const empoweredUnarmed =
+    req.kind === 'unarmed' && attacker !== undefined && hasDirectTag(draft, attacker, content, 'empoweredStrikes');
+  const actionDef = content.actions[req.action];
+  const lunarRadiant =
+    Boolean(attacker?.statuses.some((s) => s.statusId === 'wildShape')) &&
+    attacker !== undefined &&
+    (hasDirectTag(draft, attacker, content, 'lunarRadiance') || hasDirectTag(draft, attacker, content, 'lunarForm')) &&
+    (req.kind === 'unarmed' || (actionDef !== undefined && isNaturalAttackAction(actionDef, attacker, content)));
+  const transmuteInst =
+    attacker && actionDef?.spell ? attacker.statuses.find((s) => s.statusId === 'transmutedSpellReady') : undefined;
+  const transmuteTo = typeof transmuteInst?.params?.type === 'string' ? transmuteInst.params.type : undefined;
   const weaponType = ctx.weaponDamageType;
   const typeOf = (t: DamageType | 'weapon'): DamageType => {
-    if (t !== 'weapon') return t;
-    if (!weaponType) throw new Error('rules.error.noWeaponDamageType');
-    return t === 'weapon' ? weaponType : t;
+    let resolved: DamageType;
+    if (t === 'weapon') {
+      if (!weaponType) throw new Error('rules.error.noWeaponDamageType');
+      resolved = weaponType;
+    } else resolved = t;
+    if (empoweredUnarmed && resolved === 'bludgeoning') return 'force';
+    if (lunarRadiant && (resolved === 'bludgeoning' || resolved === 'piercing' || resolved === 'slashing'))
+      return 'radiant';
+    if (
+      transmuteTo &&
+      ['acid', 'cold', 'fire', 'lightning', 'poison', 'thunder'].includes(transmuteTo) &&
+      ['acid', 'cold', 'fire', 'lightning', 'poison', 'thunder'].includes(resolved)
+    )
+      return transmuteTo as DamageType;
+    return resolved;
   };
   for (const e of effects) {
     const type = typeOf(e.type);
@@ -160,7 +185,6 @@ export function rollPacket(
   const firstType = groups[0]?.type ?? weaponType;
   // Check wounds before this packet lands, not in attackHit after HP loss.
   const victim = target && draft.entities[target];
-  const attacker = draft.entities[req.attacker];
   if (
     firstType &&
     victim &&
@@ -192,7 +216,20 @@ export function rollPacket(
     addGroup(
       groups,
       type,
-      rollDamage(value, { ...vctx, roles: { ...vctx.roles, self: req.attacker } }, draft.rng, ctx.crit === true, type),
+      rollDamage(
+        value,
+        {
+          ...vctx,
+          roles: {
+            ...vctx.roles,
+            self: req.attacker,
+            ...(a.source.entity !== undefined ? { source: a.source.entity } : {}),
+          },
+        },
+        draft.rng,
+        ctx.crit === true,
+        type,
+      ),
     );
   }
   return groups;
@@ -314,6 +351,7 @@ function attackOnce(
     action: req.action,
     ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
   };
+  const reqActionDef = content.actions[req.action];
   const roll = d20Test(
     draft,
     {
@@ -322,7 +360,7 @@ function attackOnce(
       ...(t ? { against: t.id } : {}),
       attack: {
         kind: req.kind,
-        ...(req.action === 'beastBite' || req.action === 'direBite' ? { natural: true } : {}),
+        ...(reqActionDef && isNaturalAttackAction(reqActionDef, a, content) ? { natural: true } : {}),
         ...(req.weapon.itemId !== undefined ? { itemId: req.weapon.itemId } : {}),
         ...(req.ability ? { ability: req.ability } : {}),
       },
@@ -404,7 +442,11 @@ function attackOnce(
               : req.weapon.def.weapon.damageType,
         }
       : req.kind === 'unarmed'
-        ? { weaponDamageType: 'bludgeoning' as DamageType }
+        ? {
+            weaponDamageType: (hasDirectTag(draft, a, content, 'empoweredStrikes')
+              ? 'force'
+              : 'bludgeoning') as DamageType,
+          }
         : {}),
     ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
   };
@@ -656,8 +698,12 @@ export function fromAction(
   if (def.resolution.kind !== 'attack') return undefined;
   const weapon = weaponFor(state, c, def, content, itemId);
   const rawOnHit = def.outcomes.onHit ?? [];
-  const natural = def.id === 'beastBite' || def.id === 'direBite';
-  const abilities: Ability[] = def.id === 'direBite' ? ['str', 'dex', 'wis'] : ['str', 'dex'];
+  const natural = isNaturalAttackAction(def, c, content);
+  const abilities: Ability[] =
+    def.id === 'direBite' ||
+    (c.statuses.some((s) => s.statusId === 'wildShape') && featuresOf(c, content).includes('circleForms'))
+      ? ['str', 'dex', 'wis']
+      : ['str', 'dex'];
   const best = () =>
     abilities.reduce((a, b) =>
       abilityScore(state, c.id, content, a) >= abilityScore(state, c.id, content, b) ? a : b,

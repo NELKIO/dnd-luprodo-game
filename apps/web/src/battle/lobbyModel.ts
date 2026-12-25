@@ -606,6 +606,9 @@ const HERO_LEVEL_POWER: Record<number, number> = {
   3: 1.5,
   4: 2.15,
   5: 3.1,
+  6: 3.9,
+  7: 4.85,
+  8: 5.85,
 };
 
 const HERO_EXPECTED_HP: Record<number, number> = {
@@ -614,6 +617,9 @@ const HERO_EXPECTED_HP: Record<number, number> = {
   3: 24,
   4: 32,
   5: 42,
+  6: 50,
+  7: 58,
+  8: 66,
 };
 
 const UNIQUE_NAMED_ENEMIES = new Set([
@@ -677,8 +683,8 @@ function measureAlphaStrength(slots: readonly CombatantSlot[], content: ContentB
     const rawLevel =
       slot.source.kind === 'custom'
         ? slot.source.draft.level
-        : (st.level ?? (st.cr !== undefined ? Math.max(1, Math.min(5, Math.round(st.cr * 1.5))) : 3));
-    const level = Number.isFinite(rawLevel) ? Math.max(1, Math.min(5, Math.round(rawLevel))) : 3;
+        : (st.level ?? (st.cr !== undefined ? Math.max(1, Math.min(8, Math.round(st.cr * 1.5))) : 3));
+    const level = Number.isFinite(rawLevel) ? Math.max(1, Math.min(8, Math.round(rawLevel))) : 3;
     const expectedHp = HERO_EXPECTED_HP[level] ?? 24;
     const safeHp = Number.isFinite(st.hp) && st.hp > 0 ? st.hp : expectedHp;
     const safeAc = Number.isFinite(st.ac) && st.ac > 0 ? st.ac : 14;
@@ -776,13 +782,17 @@ export function autoMatchBetaTeam(
 
   // Потолок одиночного врага, чтобы герои 1–2 уровня не гибли от одного удара босса ПО 2–5.
   const maxSingleCr = alpha.avgLevel <= 1.35 ? 0.5 : alpha.avgLevel <= 2.3 ? 1.1 : 99;
-  const minPreferredCr = alpha.avgLevel >= 4.2 ? 1 : alpha.avgLevel >= 3.2 ? 0.5 : 0;
+  const minPreferredCr = alpha.avgLevel >= 6.5 ? 2 : alpha.avgLevel >= 4.2 ? 1 : alpha.avgLevel >= 3.2 ? 0.5 : 0;
 
   let eligible = pool.filter((e) => e.effectiveCr <= maxSingleCr);
   if (eligible.length === 0) eligible = pool;
   if (minPreferredCr > 0) {
     const highTier = eligible.filter((e) => e.effectiveCr >= minPreferredCr);
     if (highTier.length >= 3) eligible = highTier;
+    else if (minPreferredCr > 1) {
+      const midTier = eligible.filter((e) => e.effectiveCr >= 1);
+      if (midTier.length >= 3) eligible = midTier;
+    }
   }
 
   const eligibleInProfile = profileSet ? eligible.filter((e) => profileSet.has(e.templateId)) : [];
@@ -858,9 +868,13 @@ export function autoMatchBetaTeam(
         normVariant,
       );
       const eliteShowcaseBonus =
-        alpha.avgLevel >= 4.2 && chosen.length === 0 && profileSet?.has(cand.templateId) && cand.effectiveCr >= 3
-          ? 0.55
-          : 0;
+        alpha.avgLevel >= 6 && chosen.length === 0 && cand.effectiveCr >= 4
+          ? profileSet?.has(cand.templateId)
+            ? 0.9
+            : 0.45
+          : alpha.avgLevel >= 4.2 && chosen.length === 0 && profileSet?.has(cand.templateId) && cand.effectiveCr >= 3
+            ? 0.55
+            : 0;
       const jitterStep = normVariant === 0 ? 0.035 : 0.085;
       const jitter = (((idx + normVariant * 5 + i * 7) % 7) - 3) * jitterStep;
 
@@ -879,8 +893,9 @@ export function autoMatchBetaTeam(
 
   // Тонкая калибровка: если отряд вышел заметно слабее целевого бюджета, усиливаем самого слабого бойца.
   let totalEnemyPower = chosen.reduce((sum, c) => sum + c.power, 0);
+  const maxUpgradePasses = alpha.avgLevel >= 6 ? 5 : 3;
   if (totalEnemyPower < alpha.totalPower * 0.85) {
-    for (let pass = 0; pass < 3 && totalEnemyPower < alpha.totalPower * 0.9; pass += 1) {
+    for (let pass = 0; pass < maxUpgradePasses && totalEnemyPower < alpha.totalPower * 0.9; pass += 1) {
       let weakestIdx = -1;
       let weakestPower = Number.POSITIVE_INFINITY;
       for (let i = 0; i < chosen.length; i += 1) {

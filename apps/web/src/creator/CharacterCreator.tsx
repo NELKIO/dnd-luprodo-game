@@ -44,16 +44,19 @@ import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content'
 import type { Lang } from '../url';
 import { CharacterPreviewCanvas } from './CharacterPreviewCanvas';
 import {
+  abilityScoreExcludingSlot,
   archetypeDraft,
   asiTargets,
+  asiTargetsAt,
   bonusMode,
-  canBoost,
+  canBoostAt,
   canStepAbility,
   catalogOf,
   EQUIP_SLOTS,
   type EquipSlot,
   equipmentOptions,
   featKey,
+  getFeatSlot,
   isTwoHanded,
   type LevelOptions,
   levelOptions,
@@ -64,20 +67,23 @@ import {
   previewAppearance,
   reconcileTraining,
   setAbilityMethod,
-  setAsi,
+  setAsiAt,
   setBackground,
+  setBlessedStrikes,
   setBonus,
   setBonusMode,
   setClass,
   setDivineOrder,
+  setElementalFury,
   setEquipment,
-  setFeat,
-  setFeatAbility,
+  setFeatAbilityAt,
+  setFeatAt,
   setFightingStyle,
   setLevel,
   setOriginFeat,
   setPotions,
   setPrimalOrder,
+  setSecondFightingStyle,
   setSpecies,
   setSpeciesLineage,
   setSubclass,
@@ -87,6 +93,7 @@ import {
   toggleExpertise,
   toggleInvocation,
   toggleLimited,
+  toggleMagicalDiscovery,
   toggleManeuver,
   toggleMetamagic,
   toggleSkill,
@@ -118,19 +125,24 @@ export function tabOfField(field: string): CreatorTab | 'header' {
       'level',
       'subclassId',
       'fightingStyleId',
+      'secondFightingStyleId',
       'divineOrderId',
       'primalOrderId',
+      'blessedStrikesId',
+      'elementalFuryId',
       'maneuverIds',
       'invocationIds',
       'metamagicIds',
       'featId',
       'featAbility',
       'asiBonuses',
+      'extraFeats',
     ].includes(root)
   )
     return 'class';
   if (root === 'baseAbilities' || root === 'abilityMethod') return 'abilities';
-  if (['skills', 'expertiseSkills', 'weaponMasteries', 'cantrips', 'spells'].includes(root)) return 'skills';
+  if (['skills', 'expertiseSkills', 'weaponMasteries', 'cantrips', 'spells', 'magicalDiscoveriesSpells'].includes(root))
+    return 'skills';
   if (root === 'equipment' || root === 'consumables') return 'equipment';
   if (root === 'appearance') return 'appearance';
   return 'header';
@@ -138,15 +150,21 @@ export function tabOfField(field: string): CreatorTab | 'header' {
 
 /** Текст ошибки: «Навыки: выберите ровно 4». */
 export function errorText(t: Translate, e: ValidationError, prefix = 'ui.creator'): string {
-  const root = e.field.split('.').at(-1) === e.field ? e.field : (e.field.split('.')[0] ?? e.field);
+  const parts = e.field.split('.');
+  const isExtraFeat = parts[0] === 'extraFeats';
+  const root = isExtraFeat ? (parts[2] ?? 'extraFeats') : (parts[0] ?? e.field);
   const fieldKey = `${prefix}.field.${root}`;
   let code = e.code;
   if (root === 'asiBonuses' && code === 'invalidDistribution') code = 'asiDistribution';
-  if (root === 'invocationIds' && code === 'required') code = 'blade';
+  if (root === 'invocationIds' && code === 'required') {
+    code = e.params?.feature === 'pactOfTheChain' ? 'chain' : 'blade';
+  }
   if (['maneuverIds', 'invocationIds', 'metamagicIds', 'expertiseSkills'].includes(root) && code === 'invalidSelection')
     code = 'exact';
   const codeKey = `${prefix}.err.${code}`;
-  const field = t.has(fieldKey) ? t(fieldKey) : e.field;
+  const baseField = t.has(fieldKey) ? t(fieldKey) : e.field;
+  const field =
+    isExtraFeat && parts[1] ? `${baseField} (${t('ui.creator.levelShort', { level: parts[1] })})` : baseField;
   const msg = t.has(codeKey) ? t(codeKey, e.params ?? {}) : e.code;
   return `${field}: ${msg}`;
 }
@@ -1126,19 +1144,51 @@ function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?
           >
             +
           </button>
-          <span className="cc-level__dots" aria-hidden>
+          <fieldset className="cc-level__dots" aria-label={t('ui.creator.level')}>
             {LEVEL_DOTS.map((lv) => (
-              <i key={lv} data-on={lv <= draft.level ? '1' : '0'} />
+              <button
+                type="button"
+                key={lv}
+                className="cc-level__dot"
+                data-on={lv <= draft.level ? '1' : '0'}
+                aria-pressed={lv === draft.level}
+                aria-label={t('ui.creator.levelShort', { level: lv })}
+                data-creator-level-pick={lv}
+                onClick={() => update((d) => setLevel(content, d, lv))}
+              >
+                {lv}
+              </button>
             ))}
-          </span>
+          </fieldset>
         </div>
       </Section>
       {opts &&
         (
           [
             ['fighting-style', 'fightingStyle', opts.fightingStyles, opts.fightingStyleId, setFightingStyle],
+            [
+              'second-fighting-style',
+              'field.secondFightingStyleId',
+              opts.secondFightingStyles,
+              opts.secondFightingStyleId,
+              setSecondFightingStyle,
+            ],
             ['divine-order', 'divineOrder', opts.divineOrders, opts.divineOrderId, setDivineOrder],
             ['primal-order', 'field.primalOrderId', opts.primalOrders, opts.primalOrderId, setPrimalOrder],
+            [
+              'blessed-strikes',
+              'field.blessedStrikesId',
+              opts.blessedStrikesOptions,
+              opts.blessedStrikesId,
+              setBlessedStrikes,
+            ],
+            [
+              'elemental-fury',
+              'field.elementalFuryId',
+              opts.elementalFuryOptions,
+              opts.elementalFuryId,
+              setElementalFury,
+            ],
           ] as const
         ).map(
           ([kind, label, options, selected, choose]) =>
@@ -1220,7 +1270,9 @@ function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?
               />
             ),
         )}
-      {draft.level >= 4 && opts?.feats.length ? <FeatChoices t={t} draft={draft} update={update} opts={opts} /> : null}
+      {opts && opts.featLevels.length > 0 && opts.feats.length > 0 ? (
+        <FeatChoices t={t} draft={draft} update={update} opts={opts} />
+      ) : null}
     </>
   );
 }
@@ -1231,6 +1283,10 @@ const TRAINING_GLYPHS: Record<string, GlyphName> = {
   twoWeaponFighting: 'daggers',
   divineOrderProtector: 'shield',
   divineOrderThaumaturge: 'sparkles',
+  divineStrike: 'sun',
+  potentSpellcastingCleric: 'sparkles',
+  primalStrike: 'flame',
+  potentSpellcastingDruid: 'sparkles',
   asi: 'd20',
   tough: 'heartPlus',
   alert: 'eye',
@@ -1270,7 +1326,17 @@ function FeatureGrid({
   replace,
 }: {
   t: Translate;
-  kind: TrainingKind | 'feat' | 'origin-feat' | 'lineage' | 'divine-order' | 'primal-order' | 'fighting-style';
+  kind:
+    | TrainingKind
+    | 'feat'
+    | 'origin-feat'
+    | 'lineage'
+    | 'divine-order'
+    | 'primal-order'
+    | 'fighting-style'
+    | 'second-fighting-style'
+    | 'blessed-strikes'
+    | 'elemental-fury';
   options: string[];
   selected: (string | undefined)[];
   choose(id: string): void;
@@ -1296,8 +1362,11 @@ function FeatureGrid({
               data-creator-lineage={kind === 'lineage' ? id : undefined}
               data-creator-origin-feat={kind === 'origin-feat' ? id : undefined}
               data-creator-fighting-style={kind === 'fighting-style' ? id : undefined}
+              data-creator-second-fighting-style={kind === 'second-fighting-style' ? id : undefined}
               data-creator-divine-order={kind === 'divine-order' ? id : undefined}
               data-creator-primal-order={kind === 'primal-order' ? id : undefined}
+              data-creator-blessed-strikes={kind === 'blessed-strikes' ? id : undefined}
+              data-creator-elemental-fury={kind === 'elemental-fury' ? id : undefined}
               data-creator-maneuver={kind === 'maneuver' ? id : undefined}
               data-creator-invocation={kind === 'invocation' ? id : undefined}
               data-creator-metamagic={kind === 'metamagic' ? id : undefined}
@@ -1353,12 +1422,18 @@ function MultiTraining({
   choose(id: string, replace: string): void;
 }) {
   const [target, setTarget] = useState<string>();
-  const pactLocked = selected.includes('thirstingBlade');
-  const replaceable = selected.filter((id) => id !== 'pactOfTheBlade' || !pactLocked);
+  const bladeLocked = selected.includes('thirstingBlade') || selected.includes('eldritchSmite');
+  const chainLocked = selected.includes('investmentOfTheChainMaster');
+  const replaceable = selected.filter(
+    (id) => (id !== 'pactOfTheBlade' || !bladeLocked) && (id !== 'pactOfTheChain' || !chainLocked),
+  );
   const replace = target && replaceable.includes(target) ? target : replaceable[0];
   const locked = (id: string) => {
-    if (id === 'pactOfTheBlade' && pactLocked) return t('ui.creator.keepPact');
-    if (id === 'thirstingBlade' && !selected.includes('pactOfTheBlade')) return t('ui.creator.err.blade');
+    if (id === 'pactOfTheBlade' && bladeLocked) return t('ui.creator.keepPact');
+    if (id === 'pactOfTheChain' && chainLocked) return t('ui.creator.keepChain');
+    if ((id === 'thirstingBlade' || id === 'eldritchSmite') && !selected.includes('pactOfTheBlade'))
+      return t('ui.creator.err.blade');
+    if (id === 'investmentOfTheChainMaster' && !selected.includes('pactOfTheChain')) return t('ui.creator.err.chain');
   };
   return (
     <Section anchor="training" title={title} aside={<PickCount selected={selected.length} limit={limit} />}>
@@ -1376,8 +1451,10 @@ function MultiTraining({
         choose={(id) => {
           if (selected.includes(id)) return setTarget(id);
           if (!replace) return;
-          const slot =
-            id === 'thirstingBlade' && replace === 'pactOfTheBlade' ? replaceable.find((x) => x !== replace) : replace;
+          const avoidPact =
+            ((id === 'thirstingBlade' || id === 'eldritchSmite') && replace === 'pactOfTheBlade') ||
+            (id === 'investmentOfTheChainMaster' && replace === 'pactOfTheChain');
+          const slot = avoidPact ? replaceable.find((x) => x !== replace) : replace;
           if (!slot) return;
           choose(id, slot);
           const next = replaceable[(replaceable.indexOf(slot) + 1) % replaceable.length];
@@ -1390,31 +1467,62 @@ function MultiTraining({
 
 function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions }) {
   const [filter, setFilter] = useState<'all' | 'general' | 'origin'>('all');
+  const [pickedLevel, setPickedLevel] = useState<number>(4);
   const content = appContent();
   const cat = catalogOf(content);
+  const slotLevel = opts.featLevels.includes(pickedLevel) ? pickedLevel : (opts.featLevels[0] ?? 4);
+  const slot = getFeatSlot(draft, slotLevel);
+  const resolvedSlot = opts.featSlots.find((s) => s.level === slotLevel);
   const granted = content.backgrounds[draft.backgroundId]?.originFeat;
   const options = opts.feats.filter(
     (id) => id !== 'asi' && (filter === 'all' || (filter === 'general') === !!cat.featAbilityOptions[id]),
   );
-  const choose = (id: string) => update((d) => setFeat(content, d, id));
-  const abilities = cat.featAbilityOptions[draft.featId ?? ''] ?? [];
+  const choose = (id: string) => update((d) => setFeatAt(content, d, slotLevel, id));
+  const abilities = cat.featAbilityOptions[slot.featId ?? ''] ?? [];
+  const otherSlotHolding = (id: string) =>
+    opts.featLevels.find((lvl) => lvl !== slotLevel && featKey(getFeatSlot(draft, lvl).featId) === featKey(id));
+  const sectionTitle =
+    opts.featLevels.length > 1
+      ? t('ui.creator.featAtLevel', { level: slotLevel })
+      : slotLevel === 4
+        ? t('ui.creator.feat')
+        : t('ui.creator.featAtLevel', { level: slotLevel });
   return (
     <Section
       anchor="field.featId"
-      title={t('ui.creator.feat')}
-      aside={<span className="cc-tag cc-tag--gold">{draft.featId && featureName(t, draft.featId)}</span>}
+      title={sectionTitle}
+      aside={<span className="cc-tag cc-tag--gold">{slot.featId && featureName(t, slot.featId)}</span>}
     >
+      {opts.featLevels.length > 1 && (
+        <fieldset className="cc-seg cc-filter cc-feat-slots" aria-label={t('ui.creator.field.extraFeats')}>
+          {opts.featLevels.map((lvl) => {
+            const s = getFeatSlot(draft, lvl);
+            return (
+              <button
+                type="button"
+                key={lvl}
+                data-creator-feat-slot={lvl}
+                aria-pressed={slotLevel === lvl}
+                onClick={() => setPickedLevel(lvl)}
+              >
+                {t('ui.creator.levelShort', { level: lvl })}
+                {s.featId ? ` · ${featureName(t, s.featId)}` : ''}
+              </button>
+            );
+          })}
+        </fieldset>
+      )}
       {opts.feats.includes('asi') && (
         <FeatureGrid
           t={t}
           kind="feat"
           options={['asi']}
-          selected={[draft.featId]}
+          selected={[slot.featId]}
           choose={choose}
-          controls={<AsiControls t={t} draft={draft} update={update} />}
+          controls={<AsiControls t={t} draft={draft} update={update} slotLevel={slotLevel} />}
         />
       )}
-      <fieldset className="cc-seg cc-filter" aria-label={t('ui.creator.feat')}>
+      <fieldset className="cc-seg cc-filter" aria-label={sectionTitle}>
         {(['all', 'general', 'origin'] as const).map((f) => (
           <button
             type="button"
@@ -1431,20 +1539,20 @@ function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions
         t={t}
         kind="feat"
         options={options}
-        selected={[draft.featId]}
+        selected={[slot.featId]}
         choose={choose}
-        locked={(id) =>
-          featKey(granted) === featKey(id)
-            ? t('ui.creator.alreadyGranted')
-            : featKey(opts.originFeatId) === featKey(id)
-              ? t('ui.creator.fromVersatile')
-              : undefined
-        }
+        locked={(id) => {
+          if (featKey(granted) === featKey(id)) return t('ui.creator.alreadyGranted');
+          if (featKey(opts.originFeatId) === featKey(id)) return t('ui.creator.fromVersatile');
+          const otherLvl = otherSlotHolding(id);
+          if (otherLvl !== undefined) return t('ui.creator.fromOtherSlot', { level: otherLvl });
+          return undefined;
+        }}
         controls={
           abilities.length > 0 && (
             <div className="cc-half">
               <strong>
-                {t(draft.featId === 'resilient' ? 'ui.creator.resilient' : 'ui.creator.field.featAbility')}
+                {t(slot.featId === 'resilient' ? 'ui.creator.resilient' : 'ui.creator.field.featAbility')}
               </strong>
               <div className="cc-pills">
                 {abilities.map((a) => (
@@ -1454,9 +1562,9 @@ function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions
                     key={a}
                     title={t(`rules.ability.${a}`)}
                     data-creator-feat-ability={a}
-                    aria-pressed={opts.featAbility === a}
-                    disabled={!canBoost(draft, a, 1)}
-                    onClick={() => update((d) => setFeatAbility(content, d, a))}
+                    aria-pressed={resolvedSlot?.featAbility === a}
+                    disabled={!canBoostAt(content, draft, slotLevel, a, 1)}
+                    onClick={() => update((d) => setFeatAbilityAt(content, d, slotLevel, a))}
                   >
                     {abbr(t, a)} +1
                   </button>
@@ -1470,22 +1578,24 @@ function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions
   );
 }
 
-function AsiControls({ t, draft, update }: TabProps) {
+function AsiControls({ t, draft, update, slotLevel }: TabProps & { slotLevel: number }) {
   const content = appContent();
-  const targets = asiTargets(content, draft);
+  const targets = asiTargetsAt(content, draft, slotLevel);
   const [first, second] = targets;
   if (!first) return null;
   const extra =
     second ??
     [...(content.classes[draft.classId]?.primary ?? []), 'con' as const, ...ABILITY_KEYS].find(
-      (a) => a !== first && canBoost(draft, a, 1),
+      (a) => a !== first && canBoostAt(content, draft, slotLevel, a, 1),
     );
   const amount = second ? 1 : 2;
-  const singleTarget = canBoost(draft, first, 2)
+  const singleTarget = canBoostAt(content, draft, slotLevel, first, 2)
     ? first
-    : second && canBoost(draft, second, 2)
+    : second && canBoostAt(content, draft, slotLevel, second, 2)
       ? second
-      : [...(content.classes[draft.classId]?.primary ?? []), ...ABILITY_KEYS].find((a) => canBoost(draft, a, 2));
+      : [...(content.classes[draft.classId]?.primary ?? []), ...ABILITY_KEYS].find((a) =>
+          canBoostAt(content, draft, slotLevel, a, 2),
+        );
   return (
     <div className="cc-asi">
       <div className="cc-sec__head">
@@ -1496,7 +1606,7 @@ function AsiControls({ t, draft, update }: TabProps) {
             aria-pressed={!second}
             disabled={!singleTarget}
             data-creator-asi-mode="2"
-            onClick={() => singleTarget && update((d) => setAsi(d, singleTarget))}
+            onClick={() => singleTarget && update((d) => setAsiAt(content, d, slotLevel, singleTarget))}
           >
             +2
           </button>
@@ -1505,14 +1615,14 @@ function AsiControls({ t, draft, update }: TabProps) {
             aria-pressed={!!second}
             disabled={!extra}
             data-creator-asi-mode="1-1"
-            onClick={() => update((d) => setAsi(d, first, extra))}
+            onClick={() => update((d) => setAsiAt(content, d, slotLevel, first, extra))}
           >
             +1 / +1
           </button>
         </fieldset>
       </div>
       {targets.map((target, i) => {
-        const before = draft.baseAbilities[target] + (draft.backgroundBonuses[target] ?? 0);
+        const before = abilityScoreExcludingSlot(content, draft, target, slotLevel);
         return (
           <label key={i === 0 ? 'primary' : 'secondary'} className="cc-asi__row">
             +{amount}
@@ -1522,11 +1632,19 @@ function AsiControls({ t, draft, update }: TabProps) {
               aria-label={t('ui.creator.asiTarget', { n: i + 1 })}
               onChange={(e) => {
                 const ability = e.target.value as Ability;
-                update((d) => (i === 0 ? setAsi(d, ability, second) : setAsi(d, first, ability)));
+                update((d) =>
+                  i === 0
+                    ? setAsiAt(content, d, slotLevel, ability, second)
+                    : setAsiAt(content, d, slotLevel, first, ability),
+                );
               }}
             >
               {ABILITY_KEYS.map((a) => (
-                <option key={a} value={a} disabled={a === targets[1 - i] || !canBoost(draft, a, amount)}>
+                <option
+                  key={a}
+                  value={a}
+                  disabled={a === targets[1 - i] || !canBoostAt(content, draft, slotLevel, a, amount)}
+                >
                   {t(`rules.ability.${a}`)}
                 </option>
               ))}
@@ -1667,6 +1785,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
   const [skillTarget, setSkillTarget] = useState<Skill>();
   const [expertTarget, setExpertTarget] = useState<Skill>();
   const [circleFilter, setCircleFilter] = useState(0);
+  const [discoveryCircleFilter, setDiscoveryCircleFilter] = useState(0);
   if (!opts) return null;
   const { required, picks, bonus } = skillSlots(content, draft, opts);
   const replace = skillTarget && picks.includes(skillTarget) ? skillTarget : picks[0];
@@ -1677,6 +1796,11 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
   const spells = opts.spells.filter((id) => !opts.alwaysPreparedSpells.includes(id));
   const circles = [...new Set(spells.map(spellCircle))].sort((a, b) => a - b);
   const activeCircle = circles.includes(circleFilter) ? circleFilter : 0;
+  const discoveries = opts.magicalDiscoveriesOptions.filter((id) => !opts.alwaysPreparedSpells.includes(id));
+  const discoveryCircles = [...new Set(discoveries.map(spellCircle))].sort((a, b) => a - b);
+  const activeDiscoveryCircle = discoveryCircles.includes(discoveryCircleFilter) ? discoveryCircleFilter : 0;
+  const discoveryPicked = draft.magicalDiscoveriesSpells ?? opts.magicalDiscoveriesSpells;
+  const discoveryCap = Math.min(opts.magicalDiscoveriesLimit, discoveries.length);
   const cantripCap = Math.min(opts.cantripLimit, cantrips.length);
   const spellCap = Math.min(opts.spellLimit, spells.length);
   const skillName = (s: Skill) => t(`rules.glossary.skill.${s}.name`);
@@ -1713,7 +1837,16 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
   return (
     <>
       {opts.spellcastingAbility && (
-        <SectionLinks t={t} links={['skills', 'magic', cantripCap > 0 && 'cantrips', spellCap > 0 && 'field.spells']} />
+        <SectionLinks
+          t={t}
+          links={[
+            'skills',
+            'magic',
+            cantripCap > 0 && 'cantrips',
+            spellCap > 0 && 'field.spells',
+            discoveryCap > 0 && 'field.magicalDiscoveriesSpells',
+          ]}
+        />
       )}
       <Section
         anchor="skills"
@@ -1938,6 +2071,83 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
                             </>
                           }
                           data={{ 'data-creator-spell': id, title: spellDescription(id) }}
+                        />
+                      );
+                    })}
+                </div>
+              </div>
+            ))}
+        </Section>
+      ) : null}
+      {discoveryCap > 0 ? (
+        <Section
+          anchor="field.magicalDiscoveriesSpells"
+          title={t('ui.creator.field.magicalDiscoveriesSpells')}
+          aside={
+            <Counter left={discoveryCap - discoveryPicked.length} total={discoveryCap} label={t('ui.creator.left')} />
+          }
+        >
+          {discoveryPicked.length > 0 && (
+            <div className="cc-pills cc-learned">
+              {discoveryPicked.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  className="cc-pill"
+                  aria-label={t('ui.creator.unprepare', { name: spellName(t, id) })}
+                  title={spellDescription(id)}
+                  onClick={() => update((d) => toggleMagicalDiscovery(content, d, id))}
+                >
+                  {spellName(t, id)} ×
+                </button>
+              ))}
+            </div>
+          )}
+          {discoveryCircles.length > 1 && (
+            <fieldset className="cc-seg cc-filter" aria-label={t('ui.creator.field.magicalDiscoveriesSpells')}>
+              {[0, ...discoveryCircles].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  data-creator-discovery-circle-filter={n}
+                  aria-pressed={activeDiscoveryCircle === n}
+                  onClick={() => setDiscoveryCircleFilter(n)}
+                >
+                  {n === 0 ? t('ui.creator.all') : t('ui.creator.circle', { n })}
+                </button>
+              ))}
+            </fieldset>
+          )}
+          {discoveryCircles
+            .filter((n) => !activeDiscoveryCircle || n === activeDiscoveryCircle)
+            .map((circle) => (
+              <div key={circle} className="cc-circle" data-creator-discovery-circle={circle}>
+                <h3 className="cc-divider">{t('ui.creator.circle', { n: circle })}</h3>
+                <div className="cc-grid cc-grid--2 cc-spell-grid">
+                  {discoveries
+                    .filter((id) => spellCircle(id) === circle)
+                    .map((id) => {
+                      const on = discoveryPicked.includes(id);
+                      return (
+                        <Card
+                          key={id}
+                          selected={on}
+                          disabled={!on && discoveryPicked.length >= opts.magicalDiscoveriesLimit}
+                          onClick={() => update((d) => toggleMagicalDiscovery(content, d, id))}
+                          title={spellName(t, id)}
+                          meta={
+                            <>
+                              <ArtIcon
+                                icon={content.actions[id]?.icon ?? content.reactions[id]?.icon}
+                                kind={id}
+                                label={spellName(t, id)}
+                              />
+                              {content.reactions[id] ? (
+                                <span className="cc-tag">{t('ui.creator.reaction')}</span>
+                              ) : null}
+                            </>
+                          }
+                          data={{ 'data-creator-discovery': id, title: spellDescription(id) }}
                         />
                       );
                     })}
@@ -2273,6 +2483,11 @@ function StatSheet({
   const cls = content.classes[draft.classId];
   const sub = content.subclasses[draft.subclassId ?? ''];
   const species = content.species[draft.speciesId];
+  const opts = levelOptions(content, draft);
+  const featAbilityById = new Map<string, Ability>(
+    (opts?.featSlots ?? []).flatMap((s) => (s.featId && s.featAbility ? [[s.featId, s.featAbility] as const] : [])),
+  );
+  const resilientAbility = opts?.featSlots.find((s) => s.featId === 'resilient')?.featAbility;
   const nameOf = (id: string, kind: 'actions' | 'reactions') => {
     const def = content[kind][id];
     return def ? t(def.name) : id;
@@ -2319,10 +2534,7 @@ function StatSheet({
           <h3 className="cc-sheet__sub">{t('ui.creator.saves')}</h3>
           <div className="cc-saves">
             {ABILITY_KEYS.map((a) => (
-              <span
-                key={a}
-                className={`cc-save ${cls?.saves.includes(a) || (draft.featId === 'resilient' && draft.featAbility === a) ? 'is-prof' : ''}`}
-              >
+              <span key={a} className={`cc-save ${cls?.saves.includes(a) || resilientAbility === a ? 'is-prof' : ''}`}>
                 {abbr(t, a)} <b>{signed(preview.saves[a])}</b>
               </span>
             ))}
@@ -2343,6 +2555,7 @@ function StatSheet({
               <div className="cc-slots">
                 {preview.spellSlots
                   .map((count, idx) => ({ circle: idx + 1, count }))
+                  .filter(({ count }) => count > 0)
                   .map(({ circle, count }) => (
                     <span className="cc-slot" key={`slot-${circle}`}>
                       <small>{t('ui.creator.circle', { n: circle })}</small>
@@ -2375,13 +2588,22 @@ function StatSheet({
           <h3 className="cc-sheet__sub">{t('ui.creator.features')}</h3>
           <div className="cc-tags">
             {preview.features
-              .filter((id) => id !== draft.speciesLineageId && !(id === 'fightingStyle' && draft.fightingStyleId))
-              .map((id) => (
-                <span className="cc-tag cc-tag--gold" key={id} title={featureDescription(t, id)}>
-                  {featureName(t, id)}
-                  {id === draft.featId && draft.featAbility && ` · +1 ${abbr(t, draft.featAbility)}`}
-                </span>
-              ))}
+              .filter(
+                (id) =>
+                  id !== draft.speciesLineageId &&
+                  !(id === 'fightingStyle' && draft.fightingStyleId) &&
+                  !(id === 'blessedStrikes' && draft.blessedStrikesId) &&
+                  !(id === 'elementalFury' && draft.elementalFuryId),
+              )
+              .map((id) => {
+                const featAb = featAbilityById.get(id);
+                return (
+                  <span className="cc-tag cc-tag--gold" key={id} title={featureDescription(t, id)}>
+                    {featureName(t, id)}
+                    {featAb && ` · +1 ${abbr(t, featAb)}`}
+                  </span>
+                );
+              })}
           </div>
         </>
       ) : (

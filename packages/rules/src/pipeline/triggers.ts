@@ -84,7 +84,7 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
     if (!(t.cost ?? []).every((x) => canPay(draft, c, x.res, x.amount))) continue;
     const roles = {
       ...f.roles,
-      ...(source !== undefined && f.roles.source === undefined ? { source } : {}),
+      ...(source !== undefined ? { source, caster: source } : {}),
       self: f.who,
     };
     if (
@@ -108,7 +108,7 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
     }
     session.active.add(guard);
     try {
-      runEffects(draft, session, t.do, { ...f.ctx, roles, ...(f.event ? { event: f.event } : {}) }, out);
+      runEffects(draft, session, t.do, { ...f.ctx, dealer: f.who, roles, ...(f.event ? { event: f.event } : {}) }, out);
     } finally {
       session.active.delete(guard);
     }

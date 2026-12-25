@@ -773,6 +773,198 @@
   {
    "key": "utilize",
    "file": "icons/icon-utilize.webp"
+  },
+  {
+   "key": "wall-of-fire",
+   "file": "icons/icon-wall-of-fire.webp"
+  },
+  {
+   "key": "ice-storm",
+   "file": "icons/icon-ice-storm.webp"
+  },
+  {
+   "key": "blight",
+   "file": "icons/icon-blight.webp"
+  },
+  {
+   "key": "vitriolic-sphere",
+   "file": "icons/icon-vitriolic-sphere.webp"
+  },
+  {
+   "key": "banishment",
+   "file": "icons/icon-banishment.webp"
+  },
+  {
+   "key": "polymorph",
+   "file": "icons/icon-polymorph.webp"
+  },
+  {
+   "key": "confusion",
+   "file": "icons/icon-confusion.webp"
+  },
+  {
+   "key": "phantasmal-killer",
+   "file": "icons/icon-phantasmal-killer.webp"
+  },
+  {
+   "key": "black-tentacles",
+   "file": "icons/icon-black-tentacles.webp"
+  },
+  {
+   "key": "sickening-radiance",
+   "file": "icons/icon-sickening-radiance.webp"
+  },
+  {
+   "key": "storm-sphere",
+   "file": "icons/icon-storm-sphere.webp"
+  },
+  {
+   "key": "watery-sphere",
+   "file": "icons/icon-watery-sphere.webp"
+  },
+  {
+   "key": "psychic-lance",
+   "file": "icons/icon-psychic-lance.webp"
+  },
+  {
+   "key": "compulsion",
+   "file": "icons/icon-compulsion.webp"
+  },
+  {
+   "key": "dominate-beast",
+   "file": "icons/icon-dominate-beast.webp"
+  },
+  {
+   "key": "charm-monster",
+   "file": "icons/icon-charm-monster.webp"
+  },
+  {
+   "key": "dimension-door",
+   "file": "icons/icon-dimension-door.webp"
+  },
+  {
+   "key": "resilient-sphere",
+   "file": "icons/icon-resilient-sphere.webp"
+  },
+  {
+   "key": "fire-shield",
+   "file": "icons/icon-fire-shield.webp"
+  },
+  {
+   "key": "death-ward",
+   "file": "icons/icon-death-ward.webp"
+  },
+  {
+   "key": "greater-invisibility",
+   "file": "icons/icon-greater-invisibility.webp"
+  },
+  {
+   "key": "freedom-of-movement",
+   "file": "icons/icon-freedom-of-movement.webp"
+  },
+  {
+   "key": "stoneskin",
+   "file": "icons/icon-stoneskin.webp"
+  },
+  {
+   "key": "shadow-of-moil",
+   "file": "icons/icon-shadow-of-moil.webp"
+  },
+  {
+   "key": "aura-of-life",
+   "file": "icons/icon-aura-of-life.webp"
+  },
+  {
+   "key": "aura-of-purity",
+   "file": "icons/icon-aura-of-purity.webp"
+  },
+  {
+   "key": "fount-of-moonlight",
+   "file": "icons/icon-fount-of-moonlight.webp"
+  },
+  {
+   "key": "conjure-woodland-beings",
+   "file": "icons/icon-conjure-woodland-beings.webp"
+  },
+  {
+   "key": "conjure-minor-elementals",
+   "file": "icons/icon-conjure-minor-elementals.webp"
+  },
+  {
+   "key": "guardian-of-faith",
+   "file": "icons/icon-guardian-of-faith.webp"
+  },
+  {
+   "key": "summon-aberration",
+   "file": "icons/icon-summon-aberration.webp"
+  },
+  {
+   "key": "summon-elemental",
+   "file": "icons/icon-summon-elemental.webp"
+  },
+  {
+   "key": "summon-construct",
+   "file": "icons/icon-summon-construct.webp"
+  },
+  {
+   "key": "faithful-hound",
+   "file": "icons/icon-faithful-hound.webp"
+  },
+  {
+   "key": "giant-insect",
+   "file": "icons/icon-giant-insect.webp"
+  },
+  {
+   "key": "grasping-vine",
+   "file": "icons/icon-grasping-vine.webp"
+  },
+  {
+   "key": "control-water",
+   "file": "icons/icon-control-water.webp"
+  },
+  {
+   "key": "staggering-smite",
+   "file": "icons/icon-staggering-smite.webp"
+  },
+  {
+   "key": "arcane-eye",
+   "file": "icons/icon-arcane-eye.webp"
+  },
+  {
+   "key": "divination",
+   "file": "icons/icon-divination.webp"
+  },
+  {
+   "key": "aura-of-protection",
+   "file": "icons/icon-aura-of-protection.webp"
+  },
+  {
+   "key": "evasion",
+   "file": "icons/icon-evasion.webp"
+  },
+  {
+   "key": "countercharm",
+   "file": "icons/icon-countercharm.webp"
+  },
+  {
+   "key": "projected-ward",
+   "file": "icons/icon-projected-ward.webp"
+  },
+  {
+   "key": "wholeness-of-body",
+   "file": "icons/icon-wholeness-of-body.webp"
+  },
+  {
+   "key": "shadow-step",
+   "file": "icons/icon-shadow-step.webp"
+  },
+  {
+   "key": "environmental-burst",
+   "file": "icons/icon-environmental-burst.webp"
+  },
+  {
+   "key": "dark-ones-own-luck",
+   "file": "icons/icon-dark-ones-own-luck.webp"
   }
  ]
 }

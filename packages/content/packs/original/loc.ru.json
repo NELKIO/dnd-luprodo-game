@@ -1,6 +1,12 @@
 {
   "content.original.action.poisonStrike.desc": "Выпад отравленным клинком: урон оружия и дополнительно 2d6 урона [[rule:damage.poison|ядом]].",
   "content.original.action.poisonStrike.name": "Ядовитый удар",
+  "content.original.action.resonantToll.name": "Резонансный удар колокола",
+  "content.original.action.resonantToll.desc": "Бонусным действием ударьте призрачным звоном по врагу в пределах 18 м: спасбросок Телосложения, иначе 2d8 урона звуком и отбрасывание на 3 м (половина урона при успехе).",
+  "content.original.feature.resonantChime.name": "Резонансный перезвон",
+  "content.original.feature.resonantChime.desc": "Вы получаете бонусное действие «Резонансный удар колокола» (зарядов по бонусу мастерства на долгий отдых). Когда вы творите заклинание Ограждения или Воплощения 1-го круга и выше либо «Духовных стражей», вы получаете временные хиты, равные модификатору Интеллекта + 3.",
+  "content.original.resource.resonantToll.name": "Резонансный удар",
+  "content.original.resource.resonantToll.desc": "Заряды «Резонансного удара колокола» на долгий отдых (равны бонусу мастерства).",
   "content.original.subclass.bellWarden.name": "Хранитель колокола",
   "content.original.subclass.bellWarden.desc": "Волшебники этой школы слышат отголоски клятв прежних выпускников. С 5-го уровня они могут призывать духов-стражей Академии.",
   "content.original.feature.warCaster.name": "Боевой заклинатель",

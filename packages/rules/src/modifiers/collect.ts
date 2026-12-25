@@ -11,8 +11,11 @@
  * Роли `when`: `self` — владелец, плюс `opts.roles`; у модификаторов статуса роль `source` — тот, кто наложил
  * экземпляр (A4: Vex и Help «только для наложившего», Frightened «видит источник»), она перекрывает `opts.roles.source`.
  */
+import { auraMatchesRecipient, collectActiveAuras } from '../combat/auras';
+import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
-import { ABILITIES } from '../math/abilities';
+import { ABILITIES, abilityMod, toMeters } from '../math/abilities';
+import { evaluateValue, hasDice } from '../math/values';
 import { equippedItems, featuresOf, templateOf } from '../queries/creature';
 import type { ClassLevel, ContentBundle, Modifier, StatusDef } from '../types/content';
 import type { EntityId, LocKey, Subject } from '../types/core';
@@ -26,8 +29,10 @@ export interface ModifierSource {
   instanceId?: string;
   /** Экземпляр предмета (`GameState.items`). */
   itemId?: string;
-  /** Кто наложил статус. */
+  /** Кто наложил статус или проецирует ауру. */
   entity?: EntityId;
+  /** Идентификатор ауры (если модификатор спроецирован аурой). */
+  auraId?: string;
 }
 
 export interface ActiveModifier {
@@ -50,6 +55,36 @@ export interface CollectOptions {
    * иначе `when`, который сам спрашивает тот же предикат о том же существе, зациклится.
    */
   unconditionalOnly?: boolean;
+  /** Пропустить проекцию аур (защита от рекурсии при проверке источника ауры). */
+  skipAuras?: boolean;
+}
+
+/** Синхронный счётчик глубины сбора аур — предотвращает бесконечную рекурсию. */
+let auraDepth = 0;
+
+/** Проверка тега напрямую на существе (шаблон + безусловные модификаторы без аур). */
+export function hasDirectTag(state: GameState, c: Creature, content: ContentBundle, tag: string): boolean {
+  if (templateOf(c, content)?.tags?.includes(tag)) return true;
+  return collectModifiers(state, c.id, content, { unconditionalOnly: true, skipAuras: true }).some(
+    (a) => a.mod.m === 'tag' && a.mod.tags.includes(tag),
+  );
+}
+
+/** Существо изгнано на другой план (Banishment). */
+export function isBanished(state: GameState, c: Creature, content: ContentBundle): boolean {
+  return c.statuses.some((s) => s.statusId === 'banished') || hasDirectTag(state, c, content, 'banished');
+}
+
+/** Существо заключено в неуязвимую сферу (Otiluke's Resilient Sphere). */
+export function isEnclosedSphere(state: GameState, c: Creature, content: ContentBundle): boolean {
+  return c.statuses.some((s) => s.statusId === 'resilientSphere') || hasDirectTag(state, c, content, 'enclosedSphere');
+}
+
+/** На существо действует Freedom of Movement. */
+export function hasFreedomOfMovement(state: GameState, c: Creature, content: ContentBundle): boolean {
+  return (
+    c.statuses.some((s) => s.statusId === 'freedomOfMovement') || hasDirectTag(state, c, content, 'freedomOfMovement')
+  );
 }
 
 function pickInstance(instances: StatusInstance[]): StatusInstance | undefined {
@@ -76,9 +111,36 @@ function fromStatuses(c: Creature, content: ContentBundle, out: ActiveModifier[]
       if (ability) modifiers.push({ m: 'rollMode', on: { roll: 'check', ability }, mode: 'disadvantage' });
     }
     if (id === 'wildShape') {
-      const dire = inst.params?.form === 'direWolf';
-      modifiers.push({ m: 'grant', actions: [dire ? 'direBite' : 'beastBite', 'revertWildShape'] });
-      if (dire) modifiers.push({ m: 'speed', add: { ft: 10 } }, { m: 'ac', formula: { base: 14, abilities: [] } });
+      const formName = typeof inst.params?.form === 'string' ? inst.params.form : undefined;
+      if (formName === 'polarBear' || formName === 'giantConstrictor') {
+        const form = resolveBeastForm(inst.params);
+        const actions = beastFormActions(inst.params, content);
+        const granted = [...actions, ...(content.actions.revertWildShape ? ['revertWildShape'] : [])];
+        modifiers.push({ m: 'grant', actions: granted });
+        const moonAc = featuresOf(c, content).includes('circleForms')
+          ? Math.max(form.ac, 13 + abilityMod(c.abilities.wis))
+          : form.ac;
+        modifiers.push({ m: 'ac', formula: { base: moonAc, abilities: [] } });
+        if (form.speedFt > 30) modifiers.push({ m: 'speed', add: { ft: form.speedFt - 30 } });
+      } else {
+        const dire = formName === 'direWolf';
+        modifiers.push({ m: 'grant', actions: [dire ? 'direBite' : 'beastBite', 'revertWildShape'] });
+        if (dire) modifiers.push({ m: 'speed', add: { ft: 10 } }, { m: 'ac', formula: { base: 14, abilities: [] } });
+      }
+    }
+    if (id === 'polymorph') {
+      const form = resolveBeastForm(inst.params);
+      const actions = beastFormActions(inst.params, content);
+      const granted = [...actions, ...(content.actions.revertPolymorph ? ['revertPolymorph'] : [])];
+      modifiers.push(
+        { m: 'tag', tags: ['polymorphed'] },
+        { m: 'block', what: 'spellcasting' },
+        { m: 'ability', ability: 'str', set: form.str },
+        { m: 'ability', ability: 'dex', set: form.dex },
+        { m: 'ability', ability: 'con', set: form.con },
+        { m: 'ac', formula: { base: form.ac, abilities: [] } },
+      );
+      if (granted.length > 0) modifiers.push({ m: 'grant', actions: granted });
     }
     for (const mod of modifiers) {
       out.push({
@@ -157,6 +219,98 @@ function fromEquipment(state: GameState, c: Creature, content: ContentBundle, ou
   }
 }
 
+function auraPotency(
+  state: GameState,
+  recipient: EntityId,
+  sourceId: EntityId,
+  modifiers: readonly Modifier[],
+  content: ContentBundle,
+): number {
+  let score = 0;
+  const roles = { self: recipient, target: recipient, source: sourceId, caster: sourceId };
+  const safeVal = (v: Parameters<typeof evaluateValue>[0]): number => {
+    try {
+      return hasDice(v) ? evaluateValue(v, { state, content, roles }) : evaluateValue(v, { state, content, roles });
+    } catch {
+      return 0;
+    }
+  };
+  for (const m of modifiers) {
+    if (m.m === 'rollBonus' || m.m === 'damageBonus') score += safeVal(m.value);
+    else if (m.m === 'ac' && m.add !== undefined) score += safeVal(m.add);
+    else if (m.m === 'hpMax') score += safeVal(m.add);
+    else if (m.m === 'speed' && m.add) score += toMeters(m.add);
+  }
+  return score;
+}
+
+function fromAuras(
+  state: GameState,
+  c: Creature,
+  content: ContentBundle,
+  out: ActiveModifier[],
+  opts: CollectOptions,
+): void {
+  if (c.fled || c.life.state === 'dead') return;
+  auraDepth += 1;
+  try {
+    const byKey = new Map<
+      string,
+      {
+        entry: ReturnType<typeof collectActiveAuras>[number];
+        modifiers: Modifier[];
+      }[]
+    >();
+    const sources = Object.values(state.entities).sort((a, b) => (a.id < b.id ? -1 : 1));
+    for (const src of sources) {
+      for (const entry of collectActiveAuras(state, src, content)) {
+        const mods = entry.aura.modifiers;
+        if (!mods?.length) continue;
+        if (opts.unconditionalOnly && entry.aura.when !== undefined) continue;
+        if (!auraMatchesRecipient(state, src, c, entry.aura, content, { skipWhen: opts.unconditionalOnly === true }))
+          continue;
+        const list = byKey.get(entry.key);
+        if (list) list.push({ entry, modifiers: mods });
+        else byKey.set(entry.key, [{ entry, modifiers: mods }]);
+      }
+    }
+    for (const [key, candidates] of byKey) {
+      let best = candidates[0];
+      if (!best) continue;
+      if (candidates.length > 1) {
+        let bestScore = auraPotency(state, c.id, best.entry.src.id, best.modifiers, content);
+        for (let i = 1; i < candidates.length; i++) {
+          const cur = candidates[i];
+          if (!cur) continue;
+          const sc = auraPotency(state, c.id, cur.entry.src.id, cur.modifiers, content);
+          if (sc > bestScore) {
+            best = cur;
+            bestScore = sc;
+          }
+        }
+      }
+      const { entry, modifiers } = best;
+      for (const mod of modifiers) {
+        out.push({
+          mod,
+          owner: c.id,
+          source: {
+            kind: entry.sourceKind,
+            id: entry.sourceId,
+            ...(entry.instance ? { instanceId: entry.instance.id } : {}),
+            entity: entry.src.id,
+            auraId: key,
+          },
+          label: entry.label,
+          ...(entry.instance?.level !== undefined ? { level: entry.instance.level } : {}),
+        });
+      }
+    }
+  } finally {
+    auraDepth -= 1;
+  }
+}
+
 export function collectModifiers(
   state: GameState,
   who: EntityId,
@@ -166,18 +320,19 @@ export function collectModifiers(
   const c = state.entities[who];
   if (!c) return [];
   const all: ActiveModifier[] = [];
+  const isPolymorphed = c.statuses.some((s) => s.statusId === 'polymorph');
   fromStatuses(c, content, all);
   fromFeatures(c, content, all);
   fromClasses(c, content, all);
-  fromEquipment(state, c, content, all);
+  if (!isPolymorphed) fromEquipment(state, c, content, all);
+  if (!opts.skipAuras && auraDepth === 0) fromAuras(state, c, content, all, opts);
   if (opts.unconditionalOnly) return all.filter((a) => a.mod.when === undefined);
   const roles = { ...opts.roles, self: who };
   const event = opts.event ? { event: opts.event } : {};
   return all.filter((a) => {
     if (a.mod.when === undefined) return true;
-    // У модификатора статуса `source` — наложивший статус (как в триггерах и `endsOn`): «только против наложившего».
-    const own =
-      a.source.kind === 'status' && a.source.entity !== undefined ? { ...roles, source: a.source.entity } : roles;
+    // У модификатора статуса или ауры `source` — наложивший статус / носитель ауры.
+    const own = a.source.entity !== undefined ? { ...roles, source: a.source.entity } : roles;
     return evaluateCondition(a.mod.when, { state, content, roles: own, ...event }, 'fast').ok;
   });
 }

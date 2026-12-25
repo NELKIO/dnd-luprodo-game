@@ -17,14 +17,27 @@ import {
 } from '@luprodo/rules';
 import { initiativeBonus } from '../client/common';
 import { type CharacterAppearance, inferOutfitStyle, isCharacterAppearance, sanitizeAppearance } from './appearance';
-import { abilityRecord, inspectTemplate, type LevelSelections, levelOptions, skills, unique } from './catalog';
+import {
+  abilityRecord,
+  type FeatSlotSelection,
+  inspectTemplate,
+  type LevelSelections,
+  levelOptions,
+  MAX_CHARACTER_LEVEL,
+  skills,
+  unique,
+} from './catalog';
 
 export {
+  CREATOR_LEVELS,
   type CreatorCatalog,
+  type FeatSlotSelection,
   getCreatorCatalog,
   type LevelOptions,
   type LevelSelections,
   levelOptions,
+  MAX_CHARACTER_LEVEL,
+  type ResolvedFeatSlot,
 } from './catalog';
 
 export type AbilityMethod = 'pointBuy' | 'standardArray';
@@ -86,7 +99,7 @@ export interface ValidationResult {
   ok: boolean;
   errors: ValidationError[];
 }
-const record = (o: unknown) => o !== null && typeof o === 'object' && !Array.isArray(o);
+const record = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
 const known = (o: object, id: unknown) => typeof id === 'string' && Object.hasOwn(o, id);
 const slotNames: Slot[] = ['body', 'mainHand', 'offHand', 'ranged', 'ring1'];
 function equipmentAllowed(slot: Slot, id: string, content: ContentBundle, opts: ReturnType<typeof levelOptions>) {
@@ -97,6 +110,26 @@ function equipmentAllowed(slot: Slot, id: string, content: ContentBundle, opts: 
   if (slot === 'offHand' && item.shield) return opts.armor.includes('shield');
   const w = item.weapon;
   return !!w && [w.category, w.kind, id].some((p) => opts.weapons.includes(p));
+}
+
+const featTradition = (id: string) => (id === 'magicInitiate' ? 'magicInitiateWizard' : id);
+
+function plainObject(value: unknown): value is Record<string, unknown> {
+  return record(value) && [null, Object.prototype].includes(Object.getPrototypeOf(value));
+}
+
+function defaultAsiFor(totals: Record<Ability, number>, primary: readonly Ability[]): Partial<Record<Ability, number>> {
+  const order = unique<Ability>([...primary, 'con', 'dex', ...ABILITIES]);
+  const major = order.find((a) => totals[a] + 2 <= 20);
+  if (major) return { [major]: 2 };
+  const [a, b] = order.filter((k) => totals[k] + 1 <= 20);
+  return a && b ? { [a]: 1, [b]: 1 } : a ? { [a]: 1 } : {};
+}
+
+function validAsiDistribution(values: unknown): values is Partial<Record<Ability, number>> {
+  if (!record(values) || !abilityMap(values)) return false;
+  const nums = Object.values(values as Record<string, unknown>);
+  return nums.every((n) => n === 1 || n === 2) && nums.reduce<number>((a, b) => a + (b as number), 0) === 2;
 }
 
 function abilityMap(value: object) {
@@ -126,7 +159,7 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   if (!known(content.classes, d.classId)) error('classId', 'unknown');
   if (!known(content.species, d.speciesId)) error('speciesId', 'unknown');
   if (!known(content.backgrounds, d.backgroundId)) error('backgroundId', 'unknown');
-  if (!Number.isInteger(d.level) || d.level < 1 || d.level > 5) error('level', 'outOfRange');
+  if (!Number.isInteger(d.level) || d.level < 1 || d.level > MAX_CHARACTER_LEVEL) error('level', 'outOfRange');
   const base = d.baseAbilities;
   if (!abilityMap(base) || !ABILITIES.every((a) => Object.hasOwn(base, a) && Number.isInteger(base[a])))
     error('baseAbilities', 'invalid');
@@ -164,31 +197,90 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
     ['featId', opts.feats],
     ['featAbility', opts.featAbilities],
     ['fightingStyleId', opts.fightingStyles],
+    ['secondFightingStyleId', opts.secondFightingStyles],
     ['divineOrderId', opts.divineOrders],
     ['primalOrderId', opts.primalOrders],
+    ['blessedStrikesId', opts.blessedStrikesOptions],
+    ['elementalFuryId', opts.elementalFuryOptions],
     ['speciesLineageId', opts.speciesLineages],
     ['originFeatId', opts.originFeats],
   ] as const) {
     const value = d[field];
     if (value !== undefined && !allowed.some((id) => id === value)) error(field, 'unavailable');
   }
-  const ability = opts.featAbility;
-  if (
-    ability &&
-    Number.isInteger(base?.[ability]) &&
-    Number.isInteger(bonuses?.[ability] ?? 0) &&
-    base[ability] + (bonuses?.[ability] ?? 0) + 1 > 20
-  )
-    error('featAbility', 'outOfRange');
   if (d.asiBonuses !== undefined) {
-    const values = d.asiBonuses;
-    if (
-      d.featId !== 'asi' ||
-      !abilityMap(values) ||
-      Object.values(values).some((n) => n !== 1 && n !== 2) ||
-      Object.values(values).reduce((a, b) => a + b, 0) !== 2
-    )
-      error('asiBonuses', 'invalidDistribution');
+    if (d.featId !== 'asi' || !validAsiDistribution(d.asiBonuses)) error('asiBonuses', 'invalidDistribution');
+  }
+  const extraFeatLevels = opts.featLevels.filter((lvl) => lvl !== 4);
+  if (d.extraFeats !== undefined) {
+    if (!plainObject(d.extraFeats)) {
+      error('extraFeats', 'invalid');
+    } else {
+      for (const [key, rawSlot] of Object.entries(d.extraFeats)) {
+        const lvl = Number(key);
+        if (!Number.isInteger(lvl) || String(lvl) !== key || !extraFeatLevels.includes(lvl)) {
+          error('extraFeats', 'unavailable');
+          continue;
+        }
+        if (!plainObject(rawSlot)) {
+          error(`extraFeats.${lvl}`, 'invalid');
+          continue;
+        }
+        const slot = rawSlot as FeatSlotSelection;
+        if (slot.featId !== undefined && !opts.feats.includes(slot.featId)) {
+          error(`extraFeats.${lvl}.featId`, 'unavailable');
+        }
+        const resolvedSlot = opts.featSlots.find((s) => s.level === lvl);
+        if (slot.featAbility !== undefined && !resolvedSlot?.featAbilities.includes(slot.featAbility)) {
+          error(`extraFeats.${lvl}.featAbility`, 'unavailable');
+        }
+        if (slot.asiBonuses !== undefined) {
+          if (slot.featId !== 'asi' || !validAsiDistribution(slot.asiBonuses)) {
+            error(`extraFeats.${lvl}.asiBonuses`, 'invalidDistribution');
+          }
+        }
+      }
+    }
+  }
+  const seenFeats = new Set<string>();
+  const baseValid = abilityMap(base) && ABILITIES.every((a) => Object.hasOwn(base, a) && Number.isInteger(base[a]));
+  const bonusValid = abilityMap(bonuses);
+  const totals =
+    baseValid && bonusValid
+      ? abilityRecord((a) => base[a] + (Number.isInteger(bonuses[a]) ? (bonuses[a] ?? 0) : 0))
+      : undefined;
+  for (const slot of opts.featSlots) {
+    if (slot.featId && slot.featId !== 'asi') {
+      const key = featTradition(slot.featId);
+      if (seenFeats.has(key)) {
+        error(slot.level === 4 ? 'featId' : `extraFeats.${slot.level}.featId`, 'duplicateFeat');
+      } else {
+        seenFeats.add(key);
+      }
+    }
+    if (!totals) continue;
+    if (slot.featId === 'asi') {
+      const rawAsi = slot.level === 4 ? d.asiBonuses : d.extraFeats?.[slot.level]?.asiBonuses;
+      const slotAsi = validAsiDistribution(rawAsi)
+        ? rawAsi
+        : slot.level === 4
+          ? { [cls.primary[0] ?? 'str']: 2 }
+          : defaultAsiFor(totals, cls.primary);
+      let overflow = false;
+      for (const a of ABILITIES) {
+        const add = slotAsi[a] ?? 0;
+        if (add > 0) {
+          totals[a] += add;
+          if (totals[a] > 20) overflow = true;
+        }
+      }
+      if (overflow) error(slot.level === 4 ? 'asiBonuses' : `extraFeats.${slot.level}.asiBonuses`, 'outOfRange');
+    } else if (slot.featId && slot.featAbility) {
+      totals[slot.featAbility] += 1;
+      if (totals[slot.featAbility] > 20) {
+        error(slot.level === 4 ? 'featAbility' : `extraFeats.${slot.level}.featAbility`, 'outOfRange');
+      }
+    }
   }
   const check = (field: keyof CharacterDraft, choices: string[], limit: number, exact = false) => {
     const values = d[field];
@@ -203,8 +295,13 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   };
   check('maneuverIds', opts.maneuvers, opts.maneuverLimit, true);
   check('invocationIds', opts.invocations, opts.invocationLimit, true);
-  if (opts.invocationIds.includes('thirstingBlade') && !opts.invocationIds.includes('pactOfTheBlade'))
+  if (
+    (opts.invocationIds.includes('thirstingBlade') || opts.invocationIds.includes('eldritchSmite')) &&
+    !opts.invocationIds.includes('pactOfTheBlade')
+  )
     error('invocationIds', 'required', { feature: 'pactOfTheBlade' });
+  if (opts.invocationIds.includes('investmentOfTheChainMaster') && !opts.invocationIds.includes('pactOfTheChain'))
+    error('invocationIds', 'required', { feature: 'pactOfTheChain' });
   check('metamagicIds', opts.metamagic, opts.metamagicLimit, true);
   check('expertiseSkills', opts.expertiseOptions, opts.expertiseLimit, true);
   const skillCount = opts.skillCount + bg.skills.length;
@@ -217,6 +314,9 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   check('weaponMasteries', opts.masteries, opts.masteryLimit);
   check('cantrips', opts.cantrips, opts.cantripLimit);
   check('spells', opts.spells, opts.spellLimit);
+  if (d.magicalDiscoveriesSpells !== undefined) {
+    check('magicalDiscoveriesSpells', opts.magicalDiscoveriesOptions, opts.magicalDiscoveriesLimit);
+  }
   if (!record(d.equipment)) error('equipment', 'invalid');
   else {
     for (const [key, id] of Object.entries(d.equipment)) {
@@ -260,23 +360,35 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   const bg = content.backgrounds[d.backgroundId];
   if (!cls || !species || !bg) throw new Error('creator.unknownOrigin');
   const opts = levelOptions(content, cls, d.level, d);
-  const feat = opts.feats.includes(d.featId ?? '') ? d.featId : undefined;
-  const asi: Partial<Record<Ability, number>> =
-    feat === 'asi' ? (d.asiBonuses ?? { [cls.primary[0] ?? 'str']: 2 }) : {};
   const abilities = abilityRecord(
-    (a) =>
-      d.baseAbilities[a] + (Object.hasOwn(d.backgroundBonuses, a) ? (d.backgroundBonuses[a] ?? 0) : 0) + (asi[a] ?? 0),
+    (a) => d.baseAbilities[a] + (Object.hasOwn(d.backgroundBonuses, a) ? (d.backgroundBonuses[a] ?? 0) : 0),
   );
-  // Sharpshooter and Crossbow Expert already raise DEX in effectiveScore.
-  const { featAbility, features } = opts;
-  if (
-    feat &&
-    featAbility &&
-    !content.features[feat]?.modifiers?.some((m) => m.m === 'ability' && m.ability === featAbility && m.add === 1)
-  ) {
-    abilities[featAbility]++;
+  const tracked = { ...abilities };
+  for (const slot of opts.featSlots) {
+    if (slot.featId === 'asi') {
+      const slotAsi =
+        slot.asiBonuses ??
+        (slot.level === 4 && tracked[cls.primary[0] ?? 'str'] + 2 <= 20
+          ? { [cls.primary[0] ?? 'str']: 2 }
+          : defaultAsiFor(tracked, cls.primary));
+      for (const a of ABILITIES) {
+        const add = slotAsi[a] ?? 0;
+        if (add > 0) {
+          abilities[a] = Math.min(20, abilities[a] + add);
+          tracked[a] = Math.min(20, tracked[a] + add);
+        }
+      }
+    } else if (slot.featId && slot.featAbility) {
+      // Sharpshooter and Crossbow Expert already raise DEX in effectiveScore.
+      const featureMod = content.features[slot.featId]?.modifiers?.some(
+        (m) => m.m === 'ability' && m.ability === slot.featAbility && m.add === 1,
+      );
+      if (!featureMod) abilities[slot.featAbility] = Math.min(20, abilities[slot.featAbility] + 1);
+      tracked[slot.featAbility] = Math.min(20, tracked[slot.featAbility] + 1);
+    }
   }
-  const resilientAbility = feat === 'resilient' ? featAbility : undefined;
+  const { features } = opts;
+  const resilientAbility = opts.featSlots.find((s) => s.featId === 'resilient')?.featAbility;
   const con = abilityMod(abilities.con);
   const ranks: Creature['proficiencies']['skills'] = Object.fromEntries(
     opts.proficientSkills.map((s) => [s, 1 as const]),
@@ -284,16 +396,18 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   for (const s of opts.expertiseSkills) ranks[s] = 2;
   const eq = d.equipment;
   const ranged = content.items[eq.ranged ?? '']?.weapon;
+  const discoverySpells = d.magicalDiscoveriesSpells ?? opts.magicalDiscoveriesSpells;
   const actions = unique([
     ...d.cantrips,
     ...d.spells,
+    ...discoverySpells,
     ...(eq.mainHand ? ['meleeAttack'] : []),
     ...(ranged ? [ranged.range === 'ranged' ? 'rangedAttack' : 'throw'] : []),
     ...(content.items[eq.offHand ?? '']?.weapon ? ['offhandAttack'] : []),
     ...opts.grantedActions,
     ...commonActions,
   ]).filter((id) => !!content.actions[id]);
-  const reactions = unique(['opportunityAttack', ...d.spells, ...opts.grantedReactions]).filter(
+  const reactions = unique(['opportunityAttack', ...d.spells, ...discoverySpells, ...opts.grantedReactions]).filter(
     (id) => !!content.reactions[id],
   );
   const resources: Creature['resources'] = {};
@@ -429,7 +543,9 @@ export function createDefaultDraft(
 ): CharacterDraft {
   const cls = content.classes[classId];
   if (!cls || !known(content.classes, classId)) throw new Error('creator.unknownClass');
-  const level = Number.isFinite(opts.level) ? Math.max(1, Math.min(5, Math.trunc(opts.level ?? 3))) : 3;
+  const level = Number.isFinite(opts.level)
+    ? Math.max(1, Math.min(MAX_CHARACTER_LEVEL, Math.trunc(opts.level ?? 3)))
+    : 3;
   const subclasses = Object.values(content.subclasses).filter((s) => s.classId === classId);
   const subclassId =
     level >= cls.subclassLevel ? (subclasses.find((s) => s.id === opts.subclassId) ?? subclasses[0])?.id : undefined;
@@ -478,6 +594,49 @@ export function createDefaultDraft(
   // that also occur in the pinned list.
   const elective = (pool: ActionId[], count: number) =>
     pool.filter((id) => !choices.alwaysPreparedSpells.includes(id)).slice(0, count);
+  const baseAbilities = abilityRecord((a) => STANDARD_ARRAY[score(a)] ?? 8);
+  const backgroundBonuses: Partial<Record<Ability, number>> = {
+    [major ?? bg.abilities[0]]: 2,
+    [minor ?? bg.abilities[1]]: 1,
+  };
+  const totals = abilityRecord((a) => baseAbilities[a] + (backgroundBonuses[a] ?? 0));
+  const hasLevel4Feat = choices.featLevels.includes(4) && choices.feats.includes('asi');
+  let l4AsiBonuses: Partial<Record<Ability, number>> | undefined;
+  if (hasLevel4Feat) {
+    const primary = cls.primary[0] ?? 'str';
+    if (totals[primary] + 2 <= 20) {
+      totals[primary] += 2;
+    } else {
+      l4AsiBonuses = defaultAsiFor(totals, order);
+      for (const a of ABILITIES) totals[a] += l4AsiBonuses[a] ?? 0;
+    }
+  }
+  const extraFeats: Record<number, FeatSlotSelection> = {};
+  for (const featLevel of choices.featLevels) {
+    if (featLevel === 4) continue;
+    if (choices.feats.includes('asi')) {
+      const slotAsi = defaultAsiFor(totals, order);
+      const sum = Object.values(slotAsi).reduce((acc, n) => acc + (n ?? 0), 0);
+      if (sum === 2) {
+        extraFeats[featLevel] = { featId: 'asi', asiBonuses: slotAsi };
+        for (const a of ABILITIES) totals[a] += slotAsi[a] ?? 0;
+        continue;
+      }
+    }
+    const used = new Set(Object.values(extraFeats).map((s) => s.featId));
+    const fallbackFeat = choices.feats.find(
+      (f) => f !== 'asi' && !used.has(f) && featTradition(f) !== featTradition(bg.originFeat),
+    );
+    if (fallbackFeat) extraFeats[featLevel] = { featId: fallbackFeat };
+  }
+  const defaultSpells = elective(choices.spells, choices.spellLimit);
+  const discoveryPool = choices.magicalDiscoveriesOptions.filter(
+    (id) => !choices.alwaysPreparedSpells.includes(id) && !defaultSpells.includes(id),
+  );
+  const defaultDiscoveries =
+    choices.magicalDiscoveriesLimit > 0
+      ? unique([...discoveryPool, ...choices.magicalDiscoveriesOptions]).slice(0, choices.magicalDiscoveriesLimit)
+      : undefined;
   const portraitId = classArt(content, classId)?.portrait;
   const outfitStyle = inferOutfitStyle({ bodyItemId: equipment.body, classId, content });
   return {
@@ -492,19 +651,24 @@ export function createDefaultDraft(
     ...(subclassId ? { subclassId } : {}),
     ...(defaultDivineOrder ? { divineOrderId: defaultDivineOrder } : {}),
     ...(primalOrderId ? { primalOrderId } : {}),
+    ...(choices.blessedStrikesId ? { blessedStrikesId: choices.blessedStrikesId } : {}),
+    ...(choices.elementalFuryId ? { elementalFuryId: choices.elementalFuryId } : {}),
+    ...(choices.secondFightingStyleId ? { secondFightingStyleId: choices.secondFightingStyleId } : {}),
     ...(speciesLineageId ? { speciesLineageId } : {}),
     speciesId: species.id,
     backgroundId: bg.id,
     abilityMethod: 'standardArray',
-    baseAbilities: abilityRecord((a) => STANDARD_ARRAY[score(a)] ?? 8),
-    backgroundBonuses: { [major ?? bg.abilities[0]]: 2, [minor ?? bg.abilities[1]]: 1 },
+    baseAbilities,
+    backgroundBonuses,
     skills: unique([...bg.skills, ...choices.skills]).slice(0, bg.skills.length + choices.skillCount) as Skill[],
     weaponMasteries: unique([...equipped, ...choices.masteries])
       .filter((k) => choices.masteries.includes(k))
       .slice(0, choices.masteryLimit),
     cantrips: elective(choices.cantrips, choices.cantripLimit),
-    spells: elective(choices.spells, choices.spellLimit),
-    ...(level >= 4 && choices.feats.includes('asi') ? { featId: 'asi' } : {}),
+    spells: defaultSpells,
+    ...(defaultDiscoveries ? { magicalDiscoveriesSpells: defaultDiscoveries } : {}),
+    ...(hasLevel4Feat ? { featId: 'asi', ...(l4AsiBonuses ? { asiBonuses: l4AsiBonuses } : {}) } : {}),
+    ...(Object.keys(extraFeats).length ? { extraFeats } : {}),
     equipment,
     consumables: Object.values(content.items)
       .filter((i) => i.kind === 'consumable')

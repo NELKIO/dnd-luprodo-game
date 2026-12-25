@@ -12,11 +12,13 @@
 
 import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
+import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
+import { templateOf } from '../queries/creature';
 import { saveBonus, spellSaveDc } from '../queries/save';
 import { d20Test } from '../rolls/d20';
 import { endStatusesOnEvent } from '../statuses/tick';
@@ -41,6 +43,8 @@ export interface ResolvedTargets {
 }
 
 function hasTag(state: GameState, who: EntityId, content: ContentBundle, tag: string): boolean {
+  const c = state.entities[who];
+  if (c && templateOf(c, content)?.tags?.includes(tag)) return true;
   return collectModifiers(state, who, content, { unconditionalOnly: true }).some(
     (a) => a.mod.m === 'tag' && a.mod.tags.includes(tag),
   );
@@ -85,14 +89,42 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       addGroup(
         groups,
         type,
-        rollDamage(value, { ...vctx, roles: { ...vctx.roles, self: a.actor.id } }, draft.rng, false, type),
+        rollDamage(
+          value,
+          {
+            ...vctx,
+            roles: {
+              ...vctx.roles,
+              self: a.actor.id,
+              ...(m.source.entity !== undefined ? { source: m.source.entity } : {}),
+            },
+          },
+          draft.rng,
+          false,
+          type,
+        ),
       );
+    }
+  }
+  const transmuteInst =
+    a.actor && a.def.spell ? a.actor.statuses.find((s) => s.statusId === 'transmutedSpellReady') : undefined;
+  const transmuteTo = typeof transmuteInst?.params?.type === 'string' ? transmuteInst.params.type : undefined;
+  if (transmuteTo && ['acid', 'cold', 'fire', 'lightning', 'poison', 'thunder'].includes(transmuteTo)) {
+    for (const g of groups) {
+      if (['acid', 'cold', 'fire', 'lightning', 'poison', 'thunder'].includes(g.type)) {
+        g.type = transmuteTo as DamageGroup['type'];
+        for (const p of g.parts) p.type = g.type;
+      }
     }
   }
   const success = a.def.outcomes.onSaveSuccess;
   const potent =
     a.actor !== undefined && a.def.spell?.level === 0 && hasTag(draft, a.actor.id, content, 'potentCantrip');
   const halfOnSuccess = success === 'half' || (potent && groups.length > 0);
+  const sculptActive =
+    a.actor !== undefined &&
+    ((a.def.spell?.school === 'evocation' && hasTag(draft, a.actor.id, content, 'sculptSpells')) ||
+      (a.def.spell !== undefined && hasTag(draft, a.actor.id, content, 'carefulSpell')));
   const source = a.actor?.id ?? a.sourceId;
   for (const id of [...new Set(a.targets.entities)]) {
     const t = draft.entities[id];
@@ -106,9 +138,18 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       const cover = coverBonus(coverAgainst(draft, session.map, a.origin, t, a.actor ? [a.actor.id] : []));
       if (cover > 0) mods.push({ label: 'rules.roll.cover', value: cover });
     }
+    const sculpted = sculptActive && a.actor !== undefined && relationOf(a.actor, t) === 'ally';
     const roll = d20Test(
       draft,
-      { kind: 'save', who: id, ability, target: { kind: 'DC', value: dc }, mods, event: a.event },
+      {
+        kind: 'save',
+        who: id,
+        ability,
+        target: { kind: 'DC', value: dc },
+        mods,
+        event: a.event,
+        ...(sculpted ? { auto: 'success' as const } : {}),
+      },
       content,
     );
     emit(draft, out, { t: 'roll', roll: cloneState(roll) });
@@ -130,6 +171,12 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
     };
     afterRollWindow(draft, session, wctx, out);
     const saved = roll.outcome === 'success' || roll.outcome === 'critSuccess';
+    const evasion =
+      ability === 'dex' &&
+      halfOnSuccess &&
+      t.life.state === 'alive' &&
+      !activeStatusIds(t, content).has('incapacitated') &&
+      hasTag(draft, id, content, 'evasion');
     const event: EvalEvent = { ...a.event, outcome: saved ? 'saveSucceeded' : 'saveFailed' };
     const ctx: EffectContext = { ...a.base, roles: { ...a.base.roles, target: id }, event };
     const deal = (g: DamageGroup[]) => {
@@ -149,11 +196,11 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       );
     };
     if (!saved) {
-      deal(groups);
+      deal(evasion ? halve(groups) : groups);
       const remaining = draft.entities[id];
       if (remaining && remaining.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
     } else {
-      if (halfOnSuccess) deal(halve(groups));
+      if (halfOnSuccess && !evasion && !sculpted) deal(halve(groups));
       if (draft.entities[id] && Array.isArray(success)) runEffects(draft, session, success, ctx, out);
     }
   }

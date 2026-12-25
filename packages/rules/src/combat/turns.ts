@@ -1,6 +1,7 @@
 import { activeStatusIds } from '../conditions/predicates';
 import { type AiReactionDecider, type Draft, reject } from '../context';
 import { emit } from '../events/emit';
+import { isBanished } from '../modifiers/collect';
 import { newTurnState } from '../pipeline/economy';
 import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resolve';
 import { cloneState } from '../pipeline/session';
@@ -25,6 +26,21 @@ const XP_BY_CR: Record<number, number> = {
   3: 700,
   4: 1100,
   5: 1800,
+  6: 2300,
+  7: 2900,
+  8: 3900,
+  9: 5000,
+  10: 5900,
+  11: 7200,
+  12: 8400,
+  13: 10000,
+  14: 11500,
+  15: 13000,
+  16: 15000,
+  17: 18000,
+  18: 20000,
+  19: 22000,
+  20: 25000,
 };
 
 type TurnDraft = Omit<Draft, 'map'> & { map?: CompiledMap };
@@ -208,7 +224,7 @@ export function beginTurn(
   const startedAlive = s.entities[actor]?.life.state === 'alive' && !s.entities[actor]?.fled;
   if (newRound) {
     emit(s, out, { t: 'roundStarted', round: b.round });
-    roundStartRules(s, out);
+    roundStartRules(s, out, content);
   }
   b.turn = newTurnState(s, actor, content, b.turn);
   emit(s, out, { t: 'turnStarted', actor });
@@ -217,7 +233,7 @@ export function beginTurn(
   const startStatus = turnStartRules(s, actor, content, map, out, decideAiReaction);
   if (startStatus === 'paused' || s.pendingReaction) return;
   const cur = s.entities[actor];
-  if (!cur || cur.fled || cur.life.state !== 'alive') {
+  if (!cur || cur.fled || cur.life.state !== 'alive' || isBanished(s, cur, content)) {
     const td: TurnDraft = {
       s,
       content,

@@ -14,6 +14,7 @@
  * круг; 2024: одна ячейка на заклинание за ход), встроенная реакция.
  */
 
+import { auraTurn, markInitialEmanationHits } from '../combat/auras';
 import { firstAid, rollDeathSave } from '../combat/death';
 import { pulseGuardians } from '../combat/guardians';
 import { damageProp, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
@@ -26,13 +27,16 @@ import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
-import { collectModifiers, levelFactor } from '../modifiers/collect';
+import { collectModifiers, hasDirectTag, isBanished, isEnclosedSphere, levelFactor } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { defaultSpellSlotLevel, hasMartialArts, requireCreature } from '../queries/creature';
 import { speedOf, standUpCost } from '../queries/speed';
 import { rollDie } from '../rng/dice';
+import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
+import { groundHeightAt } from '../spatial/height';
 import { hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
+import { canLand } from '../spatial/nav';
 import { detAtan2, facingBetween } from '../spatial/vision';
 import { removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { endConcentration, startConcentration } from '../statuses/concentration';
@@ -50,6 +54,7 @@ import {
   castLevel,
   declaredAction,
   isAttackActionPart,
+  isCantripAttackAction,
   isLightExtraAttack,
   lightExtraEconomy,
   markForMove,
@@ -88,7 +93,7 @@ import {
   type WindowContext,
 } from './session';
 import { checkStealthRevealByObserver } from './stealth';
-import { creaturesInArea, pointInArea, type ResolvedArea, resolveArea } from './targets';
+import { creaturesInArea, EPS, pointInArea, type ResolvedArea, reachOf, resolveArea } from './targets';
 import { fireTriggers } from './triggers';
 import { adjustRoll, openWindowIn } from './windows';
 
@@ -209,7 +214,11 @@ function resolveTargets(
       };
       return {
         area,
-        entities: creaturesInArea(draft, session.map, area, { excludeNeutral: true }),
+        entities: creaturesInArea(draft, session.map, area, {
+          excludeNeutral: true,
+          content: session.content,
+          sourceId: actor.id,
+        }),
         props: propsInArea(draft, session, area),
       };
     }
@@ -225,7 +234,11 @@ function resolveTargets(
     def.resolution.kind === 'attack' ||
     def.resolution.kind === 'save' ||
     def.resolution.kind === 'check';
-  let entities = creaturesInArea(draft, session.map, area, { excludeNeutral });
+  let entities = creaturesInArea(draft, session.map, area, {
+    excludeNeutral,
+    content: session.content,
+    sourceId: actor.id,
+  });
   if (t.filter) {
     const filter = t.filter;
     entities = entities.filter(
@@ -262,9 +275,12 @@ function payAction(
   if (turn && mine) {
     const e = def.economy;
     if (e === 'action') {
+      const cantripPart = isCantripAttackAction(draft, actor, def, content);
       if (quickened(actor, def)) removeStatuses(draft, actor.id, 'quickenedSpellReady', content, out);
-      else if (isAttackActionPart(def) && turn.attacksLeft > 0) turn.attacksLeft -= 1;
-      else if (
+      else if ((isAttackActionPart(def) || cantripPart) && turn.attacksLeft > 0) {
+        turn.attacksLeft -= 1;
+        if (cantripPart) turn.cantripAttackUsed = true;
+      } else if (
         canUseHaste(draft, actor, def) &&
         (turn.actionUsed >= actionsAllowed(draft, actor.id, content) ||
           !isAttackActionPart(def) ||
@@ -273,7 +289,13 @@ function payAction(
         turn.hasteUsed = true;
       else {
         turn.actionUsed += 1;
-        if (isAttackActionPart(def)) turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
+        if (isAttackActionPart(def)) {
+          turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
+          turn.cantripAttackUsed = false;
+        } else if (cantripPart) {
+          turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
+          turn.cantripAttackUsed = true;
+        }
       }
       if (
         isAttackActionPart(def) &&
@@ -398,7 +420,7 @@ export function resolveActionIn(
   };
   const def = declaredAction(base, resolvedOpts, actor, target);
   const weapon = weaponFor(draft, actor, def, content, cmd.itemId);
-  const slotLevel = castLevel(def, resolvedSlot);
+  const slotLevel = castLevel(def, resolvedSlot) ?? actor.summon?.slotLevel;
   const source = mode.free ? undefined : actionSource(draft, actor, cmd.action, content, cmd.itemId);
   const event: EvalEvent = { action: def.id, ...(slotLevel !== undefined ? { slotLevel } : {}) };
   const first = cmdTargets.entities?.[0];
@@ -422,7 +444,14 @@ export function resolveActionIn(
   fireTriggers(
     draft,
     session,
-    { on: 'actionDeclared', who: actor.id, as: 'actor', roles: first !== undefined ? { target: first } : {}, event },
+    {
+      on: 'actionDeclared',
+      who: actor.id,
+      as: 'actor',
+      roles: first !== undefined ? { target: first } : {},
+      event,
+      ...(slotLevel !== undefined ? { ctx: { slotLevel } } : {}),
+    },
     out,
   );
   const before: WindowContext = {
@@ -516,12 +545,26 @@ export function resolveActionIn(
   };
   const from = out.length;
   const point = targets.point ?? targets.area?.origin;
-  runEffects(draft, session, def.outcomes.once, { ...baseCtx, ...(point ? { point } : {}) }, out);
+  let direction = targets.area?.dir ?? cmdTargets.direction;
+  if (!direction && point) {
+    const dx = point.x - actor.pos.x;
+    const dz = point.z - actor.pos.z;
+    const len = Math.sqrt(dx * dx + dz * dz);
+    direction = len > EPS ? { x: -dz / len, y: 0, z: dx / len } : { x: 1, y: 0, z: 0 };
+  }
+  const pointCtx: EffectContext = {
+    ...baseCtx,
+    ...(point ? { point } : {}),
+    ...(direction ? { direction } : {}),
+  };
+  runEffects(draft, session, def.outcomes.once, pointCtx, out);
 
-  if (def.targeting.type === 'point' && point)
-    runEffects(draft, session, def.outcomes.always, { ...baseCtx, point }, out);
+  if (def.targeting.type === 'point' && point) runEffects(draft, session, def.outcomes.always, pointCtx, out);
   if (def.id === 'moveMoonbeam' && point) moveMoonbeam(draft, session, actor.id, point, out);
   if (def.id === 'spiritGuardians') for (const id of targets.entities) addUsage(actor, 'turn', `guardians:${id}`);
+  if (def.targeting.type === 'area' && def.targeting.shape === 'emanation' && def.resolution.kind === 'save') {
+    markInitialEmanationHits(draft, actor, targets.entities, content);
+  }
   const res = def.resolution;
   if (res.kind === 'attack') {
     const light =
@@ -621,7 +664,9 @@ export function resolveActionIn(
         if (!type) continue;
         const f = levelFactor(m);
         const value: ValueExpr = f === 1 ? m.mod.value : { mul: [m.mod.value, f] };
-        addGroup(bonusGroups, type, rollDamage(value, vctx, draft.rng, false, type));
+        const bonusCtx =
+          m.source.entity !== undefined ? { ...vctx, roles: { ...vctx.roles, source: m.source.entity } } : vctx;
+        addGroup(bonusGroups, type, rollDamage(value, bonusCtx, draft.rng, false, type));
       }
       if (bonusGroups.length > 0) {
         dealDamage(
@@ -688,7 +733,14 @@ export function resolveActionIn(
   fireTriggers(
     draft,
     session,
-    { on: 'actionResolved', who: actor.id, as: 'actor', roles: first !== undefined ? { target: first } : {}, event },
+    {
+      on: 'actionResolved',
+      who: actor.id,
+      as: 'actor',
+      roles: first !== undefined ? { target: first } : {},
+      event,
+      ...(slotLevel !== undefined ? { ctx: { slotLevel } } : {}),
+    },
     out,
   );
 }
@@ -714,7 +766,11 @@ function resolveBurst(
     fromHeight: TARGET_CENTER_HEIGHT,
   };
   const targets: ResolvedTargets = {
-    entities: creaturesInArea(draft, session.map, area, { excludeNeutral: true }),
+    entities: creaturesInArea(draft, session.map, area, {
+      excludeNeutral: true,
+      content: session.content,
+      ...(sourceId !== undefined ? { sourceId } : {}),
+    }),
     props: propsInArea(draft, session, area),
     area,
     point: { ...at },
@@ -755,6 +811,7 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
       return;
     case 'turnEnd':
       pulseGuardians(draft, session, op.who, out);
+      auraTurn(draft, session, op.who, 'turnEnd', out);
       hazardTurn(draft, session, op.who, 'turnEnd', out);
       return;
   }
@@ -891,6 +948,50 @@ export function resumeAfterReaction(
 
 // ─── Границы хода и раунда (A5) ─────────────────────────────────────────────
 
+const CONFUSION_DIRS: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [1, 0],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [0, -1],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
+  [-1, 0],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+];
+
+function forcedWalkDestination(
+  draft: GameState,
+  c: Creature,
+  dirX: number,
+  dirZ: number,
+  maxDist: number,
+  map?: CompiledMap,
+): Vec3 {
+  const start = { ...c.pos };
+  if (maxDist <= EPS) return start;
+  const r = footprintRadius(c.size);
+  const others = Object.values(draft.entities).filter(
+    (o) => o.id !== c.id && o.life.state !== 'dead' && !o.statuses.some((s) => s.statusId === 'banished'),
+  );
+  let last = start;
+  const step = 0.5;
+  const n = Math.max(1, Math.ceil(maxDist / step));
+  for (let k = 1; k <= n; k++) {
+    const d = Math.min(maxDist, k * step);
+    const x = start.x + dirX * d;
+    const z = start.z + dirZ * d;
+    const y = map ? groundHeightAt(map, x, z) : start.y;
+    const p: Vec3 = { x, y, z };
+    if (map && !canLand(map, p, r)) break;
+    const blocked = others.some(
+      (o) => Math.abs(o.pos.y - y) < 1.5 && flatDistance(p, o.pos) < r + footprintRadius(o.size) - EPS,
+    );
+    if (blocked) break;
+    last = p;
+  }
+  return last;
+}
+
 function turnStartIn(draft: GameState, session: Session, who: EntityId, out: GameEvent[]): void {
   const inSharedGroup =
     (draft.combat?.groupTurns !== undefined && Object.keys(draft.combat.groupTurns).length > 0) ||
@@ -918,7 +1019,9 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
       c.usage = next;
     }
   }
-  if (c.life.state === 'downed') rollDeathSave(draft, who, session.content, out);
+  // Start-of-turn auras run BEFORE death saves so Aura of Life heals a 0-HP ally to 1 HP before rolling death saves.
+  auraTurn(draft, session, who, 'turnStart', out);
+  if (draft.entities[who]?.life.state === 'downed') rollDeathSave(draft, who, session.content, out);
   // Ongoing spell damage needs a replayable session for reaction windows and afterEvents.
   for (const burn of c.statuses.filter((s) => s.statusId === 'searing')) {
     const level = Number(burn.params?.slotLevel ?? 1);
@@ -931,12 +1034,96 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
     );
   }
   hazardTurn(draft, session, who, 'turnStart', out);
-  // Движение хода считалось при `newTurnState` (без сознания — 0): очнувшийся (натуральная 20) и прочие перемены
-  // скорости в начале хода — как после действия.
+  // Движение хода считалось при `newTurnState` (без сознания — 0): очнувшийся (натуральная 20 / Aura of Life) и прочие
+  // перемены скорости в начале хода — как после действия.
   const turn = draft.combat?.turn;
   if (turn && turn.actorId === who && draft.entities[who]?.life.state === 'alive') {
     const delta = speedOf(draft, who, session.content) - speedBefore;
     if (delta !== 0) turn.movementLeft = Math.max(0, turn.movementLeft + delta);
+  }
+
+  // Confusion (L4): roll 1d10 at the start of turn (1 = wander, 2-6 = do nothing, 7-8 = melee random in reach, 9-10 = normal).
+  const cur = draft.entities[who];
+  let confusedLocked = false;
+  if (
+    cur &&
+    cur.life.state === 'alive' &&
+    !activeStatusIds(cur, session.content).has('incapacitated') &&
+    (cur.statuses.some((s) => s.statusId === 'confused') || hasDirectTag(draft, cur, session.content, 'confused'))
+  ) {
+    const d10 = rollDie(draft.rng, 10);
+    draft.flags[`confusion:${who}`] = d10;
+    emit(draft, out, { t: 'flag', key: `confusion:${who}`, value: d10 });
+    const lockTurn = () => {
+      confusedLocked = true;
+      if (turn && turn.actorId === who) {
+        turn.actionUsed = Math.max(turn.actionUsed, actionsAllowed(draft, who, session.content));
+        turn.bonusUsed = true;
+        turn.movementLeft = 0;
+      }
+    };
+    if (d10 === 1) {
+      const dirIdx = rollDie(draft.rng, 8) - 1;
+      const [dx, dz] = CONFUSION_DIRS[dirIdx] ?? [0, 1];
+      const budget = turn?.actorId === who ? turn.movementLeft : speedOf(draft, who, session.content);
+      const dest = forcedWalkDestination(draft, cur, dx, dz, budget, session.map);
+      if (flatDistance(cur.pos, dest) > EPS) {
+        resolveMoveIn(draft, session, { actor: who, path: [{ ...cur.pos }, dest], kind: 'walk' }, out);
+      }
+      lockTurn();
+    } else if (d10 >= 2 && d10 <= 6) {
+      lockTurn();
+    } else if (d10 === 7 || d10 === 8) {
+      const reach = reachOf(draft, cur, session.content);
+      const curEnclosed = isEnclosedSphere(draft, cur, session.content);
+      const inReach = Object.values(draft.entities)
+        .filter(
+          (x) =>
+            x.id !== who &&
+            x.life.state === 'alive' &&
+            !x.fled &&
+            !isBanished(draft, x, session.content) &&
+            !curEnclosed &&
+            !isEnclosedSphere(draft, x, session.content) &&
+            creatureDistance(cur, x) <= reach + EPS,
+        )
+        .sort((a, b) => (a.id < b.id ? -1 : 1));
+      if (inReach.length > 0) {
+        const pick = inReach.length === 1 ? inReach[0] : inReach[rollDie(draft.rng, inReach.length) - 1];
+        const req = pick ? attackRequestFor(draft, cur, 'main', pick.id, session.content) : undefined;
+        if (req) performAttack(draft, session, req, out);
+      }
+      lockTurn();
+    }
+  }
+
+  // Compulsion (L4): compelled creature uses its movement in the chosen/away direction (action remains free).
+  const compelled = !confusedLocked ? draft.entities[who]?.statuses.find((s) => s.statusId === 'compelled') : undefined;
+  const curAfter = draft.entities[who];
+  if (
+    compelled &&
+    curAfter &&
+    curAfter.life.state === 'alive' &&
+    !activeStatusIds(curAfter, session.content).has('incapacitated')
+  ) {
+    let dx = typeof compelled.params?.dirX === 'number' ? compelled.params.dirX : 0;
+    let dz = typeof compelled.params?.dirZ === 'number' ? compelled.params.dirZ : 0;
+    if (dx * dx + dz * dz <= EPS) {
+      const src = draft.entities[compelled.sourceId];
+      if (src && src.id !== who) {
+        dx = curAfter.pos.x - src.pos.x;
+        dz = curAfter.pos.z - src.pos.z;
+      }
+    }
+    const len = Math.sqrt(dx * dx + dz * dz);
+    const ux = len > EPS ? dx / len : 1;
+    const uz = len > EPS ? dz / len : 0;
+    const budget = turn?.actorId === who ? turn.movementLeft : speedOf(draft, who, session.content);
+    const dest = forcedWalkDestination(draft, curAfter, ux, uz, budget, session.map);
+    if (flatDistance(curAfter.pos, dest) > EPS) {
+      resolveMoveIn(draft, session, { actor: who, path: [{ ...curAfter.pos }, dest], kind: 'walk' }, out);
+    }
+    if (turn && turn.actorId === who) turn.movementLeft = 0;
   }
 }
 
@@ -969,7 +1156,7 @@ export function turnEndRules(
 }
 
 /** Начало раунда: сброс счётчиков «раз в раунд», истечение поверхностей. */
-export function roundStartRules(draft: GameState, out: GameEvent[]): void {
+export function roundStartRules(draft: GameState, out: GameEvent[], content?: ContentBundle): void {
   resetUsage(draft, ['round']);
-  expireHazards(draft, out);
+  expireHazards(draft, out, content);
 }

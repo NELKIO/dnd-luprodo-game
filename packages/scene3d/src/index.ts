@@ -27,6 +27,10 @@ export {
   type CharacterAnimator,
   type ClipMap,
   type PlayHandle,
+  PROCEDURAL_ANIM_STATES,
+  type ProceduralAnimState,
+  type ProceduralOverlaySample,
+  sampleProceduralOverlay,
 } from './characters/animator';
 export {
   applyCharacterAppearance,
@@ -47,6 +51,11 @@ export {
   createWildShapeCharacter,
   HEROIC_PROPORTIONS,
   modelScaleFor,
+  PROCEDURAL_BEAST_DEFS,
+  PROCEDURAL_SUMMON_DEFS,
+  type ProceduralBeastForm,
+  type ProceduralSummonId,
+  proceduralSummonIdOf,
   SPIRITUAL_WEAPON_DEF,
   SpiritualWeaponAnimator,
   WILD_SHAPE_DEFS,

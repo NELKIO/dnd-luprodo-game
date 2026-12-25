@@ -115,7 +115,18 @@ export function defaultVariantFor(
     return dex > str ? 'acrobatics' : 'athletics';
   }
   if (def.id === 'wildShape') {
-    return featuresOf(c, content).includes('circleForms') ? 'direWolf' : 'wolf';
+    const feats = featuresOf(c, content);
+    if (feats.includes('improvedCircleForms')) return 'polarBear';
+    return feats.includes('circleForms') ? 'direWolf' : 'wolf';
+  }
+  if (def.id === 'knowYourEnemy') {
+    return (c.resources.knowYourEnemy?.current ?? 0) > 0 ? 'free' : 'superiorityDie';
+  }
+  if (def.id === 'mantleOfMajesty') {
+    return (c.resources.mantleOfMajesty?.current ?? 0) > 0 ? 'free' : 'slot';
+  }
+  if (def.id === 'psiPoweredLeap') {
+    return (c.resources.psiLeapFree?.current ?? 0) > 0 ? 'free' : 'die';
   }
   return def.variants[0]?.id;
 }

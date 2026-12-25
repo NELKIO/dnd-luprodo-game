@@ -51,11 +51,31 @@ export function inspectTemplate(template: CreatureTemplate, bundle: ContentBundl
   return { state, content, roles: { self: 'hero' } };
 }
 
+export const MAX_CHARACTER_LEVEL = 8;
+export const CREATOR_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+export interface FeatSlotSelection {
+  featId?: string;
+  featAbility?: Ability;
+  asiBonuses?: Partial<Record<Ability, number>>;
+}
+
+export interface ResolvedFeatSlot {
+  level: number;
+  featId?: string;
+  featAbility?: Ability;
+  featAbilities: Ability[];
+  asiBonuses?: Partial<Record<Ability, number>>;
+}
+
 export interface LevelSelections {
   subclassId?: string;
   divineOrderId?: string;
   fightingStyleId?: string;
+  secondFightingStyleId?: string;
   primalOrderId?: string;
+  blessedStrikesId?: string;
+  elementalFuryId?: string;
   maneuverIds?: string[];
   invocationIds?: string[];
   metamagicIds?: string[];
@@ -65,8 +85,11 @@ export interface LevelSelections {
   originFeatId?: string;
   featId?: string;
   featAbility?: Ability;
+  asiBonuses?: Partial<Record<Ability, number>>;
+  extraFeats?: Record<number, FeatSlotSelection>;
   skills?: Skill[];
   expertiseSkills?: Skill[];
+  magicalDiscoveriesSpells?: ActionId[];
 }
 
 const isSkill = (s: string): s is Skill => typeof s === 'string' && Object.hasOwn(SKILL_ABILITY, s);
@@ -92,15 +115,18 @@ function pickMany<T extends string>(options: T[], ids: T[] | undefined, limit: n
   return Array.isArray(ids) ? ids.filter((id) => options.includes(id)).slice(0, limit) : [];
 }
 
+const LEVEL5_INVOCATIONS = new Set(['thirstingBlade', 'eldritchSmite', 'investmentOfTheChainMaster']);
+
 function resolveFeatures(
   content: ContentBundle,
   level: number,
   d: LevelSelections,
+  levels: { level: number; choices?: Choice[] }[],
   grants: Grant[],
   choices: Choice[],
 ) {
   const list = (id: string) => content.lists[id]?.items ?? [];
-  // Repeated choices (invocations at 1/2/5) add picks, not duplicate options.
+  // Repeated choices (invocations at 1/2/5/7, maneuvers at 3/7, fighting styles at 1/7) add picks, not duplicate options.
   const pool = (id: string) => {
     const entries = choices.flatMap((c) => (c.c === 'feature' && c.id === id ? [c] : []));
     return {
@@ -108,30 +134,59 @@ function resolveFeatures(
       limit: entries.reduce((n, c) => n + c.count, 0),
     };
   };
+  const grantedFeatureIds = new Set(grants.flatMap((g) => ('feature' in g ? [g.feature] : [])));
   const feats = pool('feat').options;
-  const fightingStyles = pool('fightingStyle').options;
+  const featLevels = unique(
+    levels.filter((l) => l.choices?.some((c) => c.c === 'feature' && c.id === 'feat')).map((l) => l.level),
+  ).sort((a, b) => a - b);
+  const { options: fightingStyles, limit: fightingStyleLimit } = pool('fightingStyle');
   const divineOrders = pool('divineOrder').options;
   const primalOrders = pool('primalOrder').options;
+  const blessedStrikesOptions = pool('blessedStrikes').options;
+  const elementalFuryOptions = pool('elementalFury').options;
   const { options: maneuvers, limit: maneuverLimit } = pool('maneuvers');
-  const { options: invocationPool, limit: invocationLimit } = pool('invocations');
-  const invocations = invocationPool.filter((id) => id !== 'thirstingBlade' || level >= 5);
+  const extInvocations = pool('invocations');
+  const coreInvocations = pool('invocationsL7');
+  const invocationLimit = extInvocations.limit > 0 ? extInvocations.limit : coreInvocations.limit;
+  const invocations =
+    extInvocations.limit > 0
+      ? extInvocations.options.filter((id) => level >= 5 || !LEVEL5_INVOCATIONS.has(id))
+      : coreInvocations.options.filter((id) => !grantedFeatureIds.has(id));
   const { options: metamagic, limit: metamagicLimit } = pool('metamagic');
   const species = typeof d.speciesId === 'string' ? content.species[d.speciesId] : undefined;
   const bg = typeof d.backgroundId === 'string' ? content.backgrounds[d.backgroundId] : undefined;
   const speciesLineages = species?.lineage ? list(species.lineage.from) : [];
-  const featId = d.featId && feats.includes(d.featId) ? d.featId : undefined;
+  const resolveFeatSlot = (slotLevel: number): ResolvedFeatSlot => {
+    const raw: FeatSlotSelection | undefined =
+      slotLevel === 4
+        ? { featId: d.featId, featAbility: d.featAbility, asiBonuses: d.asiBonuses }
+        : d.extraFeats?.[slotLevel];
+    const slotFeatId = raw?.featId && feats.includes(raw.featId) ? raw.featId : undefined;
+    const slotFeatAbilities = slotFeatId ? [...(FEAT_ABILITY_OPTIONS[slotFeatId] ?? [])] : [];
+    const slotFeatAbility =
+      raw?.featAbility && slotFeatAbilities.includes(raw.featAbility)
+        ? raw.featAbility
+        : slotFeatId === 'resilient'
+          ? 'con'
+          : slotFeatAbilities[0];
+    return {
+      level: slotLevel,
+      ...(slotFeatId ? { featId: slotFeatId } : {}),
+      ...(slotFeatAbility ? { featAbility: slotFeatAbility } : {}),
+      featAbilities: slotFeatAbilities,
+      ...(slotFeatId === 'asi' && raw?.asiBonuses ? { asiBonuses: raw.asiBonuses } : {}),
+    };
+  };
+  const featSlots = featLevels.map(resolveFeatSlot);
+  const level4Slot = featSlots.find((s) => s.level === 4);
+  const featAbilities = level4Slot?.featAbilities ?? [];
+  const featAbility = level4Slot?.featAbility;
+  const pickedFeatTraditions = new Set(featSlots.flatMap((s) => (s.featId ? [tradition(s.featId)] : [])));
   const originFeats = species?.traits?.includes('versatile')
     ? unique([...list('originFeats'), ...list('magicInitiateTraditions')]).filter(
-        (id) => (!bg || tradition(id) !== tradition(bg.originFeat)) && (!featId || tradition(id) !== tradition(featId)),
+        (id) => (!bg || tradition(id) !== tradition(bg.originFeat)) && !pickedFeatTraditions.has(tradition(id)),
       )
     : [];
-  const featAbilities = featId ? [...(FEAT_ABILITY_OPTIONS[featId] ?? [])] : [];
-  const featAbility =
-    d.featAbility && featAbilities.includes(d.featAbility)
-      ? d.featAbility
-      : featId === 'resilient'
-        ? 'con'
-        : featAbilities[0];
   // Preserve the old, fixed Tiefling legacy when opening a v1 draft.
   const lineage = pick(
     speciesLineages,
@@ -146,7 +201,12 @@ function resolveFeatures(
   );
   const originFeatId = pick(originFeats, d.originFeatId);
   const fightingStyleId = pick(fightingStyles, d.fightingStyleId);
+  const secondFightingStyles = fightingStyleLimit >= 2 ? fightingStyles.filter((id) => id !== fightingStyleId) : [];
+  const secondFightingStyleId =
+    fightingStyleLimit >= 2 ? pick(secondFightingStyles, d.secondFightingStyleId) : undefined;
   const divineOrderId = pick(divineOrders, d.divineOrderId);
+  const blessedStrikesId = pick(blessedStrikesOptions, d.blessedStrikesId);
+  const elementalFuryId = pick(elementalFuryOptions, d.elementalFuryId);
   const maneuverIds = pickMany(maneuvers, d.maneuverIds, maneuverLimit);
   const invocationIds = pickMany(invocations, d.invocationIds, invocationLimit);
   const metamagicIds = pickMany(metamagic, d.metamagicIds, metamagicLimit);
@@ -154,8 +214,11 @@ function resolveFeatures(
     [
       ...grants.flatMap((g) => ('feature' in g ? [g.feature] : [])),
       fightingStyleId,
+      secondFightingStyleId,
       divineOrderId,
       primalOrderId,
+      blessedStrikesId,
+      elementalFuryId,
       ...maneuverIds,
       ...invocationIds,
       ...metamagicIds,
@@ -163,18 +226,27 @@ function resolveFeatures(
       lineage,
       bg?.originFeat,
       originFeatId,
-      featId,
+      ...featSlots.map((s) => s.featId),
     ].filter((id): id is string => id !== undefined),
   );
   return {
     features,
     feats,
+    featLevels,
+    featSlots,
     fightingStyles,
+    fightingStyleLimit,
     fightingStyleId,
+    secondFightingStyles,
+    secondFightingStyleId,
     divineOrders,
     divineOrderId,
     primalOrders,
     primalOrderId,
+    blessedStrikesOptions,
+    blessedStrikesId,
+    elementalFuryOptions,
+    elementalFuryId,
     speciesLineages,
     speciesLineageId: lineage,
     originFeats,
@@ -209,7 +281,7 @@ export function levelOptions(
   const grants = levels.flatMap((l) => l.grants ?? []);
   const choices = levels.flatMap((l) => l.choices ?? []);
   const list = (id: string) => content.lists[id]?.items ?? [];
-  const resolved = resolveFeatures(content, level, d, grants, choices);
+  const resolved = resolveFeatures(content, level, d, levels, grants, choices);
   const { features } = resolved;
   const featureGrants = features.flatMap((id) => {
     const grant = content.features[id]?.grants;
@@ -311,18 +383,28 @@ export function levelOptions(
   const cantrips = unique(spellChoices.filter((c) => c.maxLevel === 0).flatMap((c) => list(c.from))).filter(
     (id) => content.actions[id]?.spell?.level === 0,
   );
-  const leveled = spellChoices.filter((c) => c.maxLevel !== 0);
-  const spells = unique(leveled.flatMap((c) => list(c.from))).filter((id) => {
-    const circle = spellLevel(content, id) ?? 0;
-    return (
-      circle > 0 &&
-      spellSlots.some((n, idx) => idx + 1 >= circle && n > 0) &&
-      leveled.some((c) => list(c.from).includes(id) && (c.maxLevel === undefined || c.maxLevel >= circle))
-    );
-  });
-  const count = (zero: boolean) => spellChoices.reduce((n, c) => n + ((c.maxLevel === 0) === zero ? c.count : 0), 0);
+  const discoveryChoices = spellChoices.filter((c) => c.from === 'magicalDiscoveriesSpells');
+  const leveled = spellChoices.filter((c) => c.maxLevel !== 0 && c.from !== 'magicalDiscoveriesSpells');
+  const filterLeveled = (poolChoices: typeof leveled) =>
+    unique(poolChoices.flatMap((c) => list(c.from))).filter((id) => {
+      const circle = spellLevel(content, id) ?? 0;
+      return (
+        circle > 0 &&
+        spellSlots.some((n, idx) => idx + 1 >= circle && n > 0) &&
+        poolChoices.some((c) => list(c.from).includes(id) && (c.maxLevel === undefined || c.maxLevel >= circle))
+      );
+    });
+  const spells = filterLeveled(leveled);
+  const magicalDiscoveriesOptions = filterLeveled(discoveryChoices);
+  const magicalDiscoveriesLimit = discoveryChoices.reduce((n, c) => n + c.count, 0);
+  const magicalDiscoveriesSpells =
+    d.magicalDiscoveriesSpells === undefined
+      ? magicalDiscoveriesOptions.filter((id) => !alwaysPreparedSpells.includes(id)).slice(0, magicalDiscoveriesLimit)
+      : pickMany(magicalDiscoveriesOptions, d.magicalDiscoveriesSpells, magicalDiscoveriesLimit);
   const cantripLimit =
-    count(true) + Number(features.includes('divineOrderThaumaturge') || features.includes('primalOrderMagician'));
+    spellChoices.reduce((n, c) => n + (c.maxLevel === 0 ? c.count : 0), 0) +
+    Number(features.includes('divineOrderThaumaturge') || features.includes('primalOrderMagician'));
+  const spellLimit = leveled.reduce((n, c) => n + c.count, 0);
   const classSkills = list(cls.proficiencies.skills.from).filter(isSkill);
   const extraSkillCount = Number(features.includes('skillful'));
   const selectedSkills = Array.isArray(d.skills) ? d.skills.filter(isSkill) : [];
@@ -362,7 +444,10 @@ export function levelOptions(
     cantrips,
     spells,
     cantripLimit,
-    spellLimit: count(false),
+    spellLimit,
+    magicalDiscoveriesOptions,
+    magicalDiscoveriesLimit,
+    magicalDiscoveriesSpells,
     spellSlots,
   };
 }
@@ -384,14 +469,14 @@ export function getCreatorCatalog(content: ContentBundle) {
   const byClass = <T>(fn: (cls: ClassDef) => T): Record<string, T> =>
     Object.fromEntries(classes.map((c) => [c.id, fn(c)]));
   const levelsByClass = byClass((c) =>
-    Object.fromEntries([1, 2, 3, 4, 5].map((level) => [level, levelOptions(content, c, level)])),
+    Object.fromEntries(CREATOR_LEVELS.map((level) => [level, levelOptions(content, c, level)])),
   );
   const levelsBySubclass = Object.fromEntries(
     subclasses.flatMap((s) => {
       const cls = content.classes[s.classId];
       if (!cls) return [];
       return [
-        [s.id, Object.fromEntries([1, 2, 3, 4, 5].map((level) => [level, levelOptions(content, cls, level, s.id)]))],
+        [s.id, Object.fromEntries(CREATOR_LEVELS.map((level) => [level, levelOptions(content, cls, level, s.id)]))],
       ];
     }),
   );
@@ -404,10 +489,13 @@ export function getCreatorCatalog(content: ContentBundle) {
     speciesLineagesBySpecies,
     divineOrders: featureList('divineOrders'),
     primalOrders: featureList('primalOrders'),
+    blessedStrikesOptions: featureList('blessedStrikesOptions'),
+    elementalFuryOptions: featureList('elementalFuryOptions'),
     maneuvers: featureList('battleMasterManeuvers'),
     invocations: featureList('warlockInvocations'),
     metamagic: featureList('metamagicOptions'),
     fightingStyles: featureList('fightingStyles'),
+    magicalDiscoveriesSpells: content.lists.magicalDiscoveriesSpells?.items ?? [],
     subclasses,
     subclassesByClass: byClass((c) => subclasses.filter((s) => s.classId === c.id)),
     species,

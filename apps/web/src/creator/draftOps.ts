@@ -10,8 +10,10 @@ import {
   levelOptions as computeLevelOptions,
   createArchetypeDraft,
   createDefaultDraft,
+  type FeatSlotSelection,
   getCreatorCatalog,
   inferOutfitStyle,
+  MAX_CHARACTER_LEVEL,
   POINT_BUY_BUDGET,
   POINT_BUY_COSTS,
   pointBuySpent,
@@ -176,7 +178,7 @@ export type LevelOptions = NonNullable<CreatorCatalog['levelsByClass'][string]>[
 export type EquipSlot = 'body' | 'mainHand' | 'offHand' | 'ranged';
 export const EQUIP_SLOTS: readonly EquipSlot[] = ['body', 'mainHand', 'offHand', 'ranged'];
 export const MAX_POTIONS = 5;
-export const MAX_LEVEL = 5;
+export const MAX_LEVEL = MAX_CHARACTER_LEVEL;
 
 const catalogs = new WeakMap<ContentBundle, CreatorCatalog>();
 export function catalogOf(content: ContentBundle): CreatorCatalog {
@@ -360,16 +362,118 @@ export function setBackground(content: ContentBundle, d: CharacterDraft, backgro
 
 // ——— Класс и уровень ———
 
+const BLADE_INVOCATIONS = new Set(['thirstingBlade', 'eldritchSmite']);
+const CHAIN_INVOCATIONS = new Set(['investmentOfTheChainMaster']);
+
+export function getFeatSlot(d: CharacterDraft, slotLevel: number): FeatSlotSelection {
+  if (slotLevel === 4) {
+    return {
+      ...(d.featId !== undefined ? { featId: d.featId } : {}),
+      ...(d.featAbility !== undefined ? { featAbility: d.featAbility } : {}),
+      ...(d.asiBonuses !== undefined ? { asiBonuses: d.asiBonuses } : {}),
+    };
+  }
+  return d.extraFeats?.[slotLevel] ?? {};
+}
+
+function writeFeatSlot(d: CharacterDraft, slotLevel: number, slot: FeatSlotSelection | undefined): CharacterDraft {
+  if (slotLevel === 4) {
+    const next = { ...d };
+    if (slot?.featId) next.featId = slot.featId;
+    else delete next.featId;
+    if (slot?.featAbility) next.featAbility = slot.featAbility;
+    else delete next.featAbility;
+    if (slot?.asiBonuses) next.asiBonuses = slot.asiBonuses;
+    else delete next.asiBonuses;
+    return next;
+  }
+  const extraFeats = { ...(d.extraFeats ?? {}) };
+  if (slot?.featId) {
+    extraFeats[slotLevel] = {
+      featId: slot.featId,
+      ...(slot.featAbility ? { featAbility: slot.featAbility } : {}),
+      ...(slot.asiBonuses ? { asiBonuses: slot.asiBonuses } : {}),
+    };
+  } else {
+    delete extraFeats[slotLevel];
+  }
+  const next = { ...d };
+  if (Object.keys(extraFeats).length > 0) next.extraFeats = extraFeats;
+  else delete next.extraFeats;
+  return next;
+}
+
+function otherSlotBonuses(d: CharacterDraft, a: Ability, excludeLevel: number, primary?: Ability): number {
+  let add = 0;
+  if (excludeLevel !== 4 && d.level >= 4 && d.featId) {
+    if (d.featId === 'asi') {
+      add += d.asiBonuses ? (d.asiBonuses[a] ?? 0) : primary === a ? 2 : 0;
+    } else if (d.featAbility === a) {
+      add += 1;
+    }
+  }
+  for (const [k, slot] of Object.entries(d.extraFeats ?? {})) {
+    const lvl = Number(k);
+    if (lvl === excludeLevel || lvl > d.level || !slot?.featId) continue;
+    if (slot.featId === 'asi') add += slot.asiBonuses?.[a] ?? 0;
+    else if (slot.featAbility === a) add += 1;
+  }
+  return add;
+}
+
+export function abilityScoreExcludingSlot(
+  content: ContentBundle,
+  d: CharacterDraft,
+  a: Ability,
+  excludeLevel: number,
+): number {
+  const primary = content.classes[d.classId]?.primary[0] ?? 'str';
+  return d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0) + otherSlotBonuses(d, a, excludeLevel, primary);
+}
+
+export function canBoostAt(
+  content: ContentBundle,
+  d: CharacterDraft,
+  slotLevel: number,
+  a: Ability,
+  amount: 1 | 2,
+): boolean {
+  return abilityScoreExcludingSlot(content, d, a, slotLevel) + amount <= 20;
+}
+
 export function canBoost(d: CharacterDraft, a: Ability, amount: 1 | 2) {
-  return d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0) + amount <= 20;
+  return d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0) + otherSlotBonuses(d, a, 4) + amount <= 20;
 }
 
 /** Older drafts may rely on the builder's implicit +2 to the primary ability. */
-export function asiTargets(content: ContentBundle, d: CharacterDraft): Ability[] {
-  if (d.featId !== 'asi') return [];
-  const chosen = Object.keys(d.asiBonuses ?? {}) as Ability[];
+export function asiTargetsAt(content: ContentBundle, d: CharacterDraft, slotLevel = 4): Ability[] {
+  const slot = getFeatSlot(d, slotLevel);
+  if (slot.featId !== 'asi') return [];
+  const chosen = Object.keys(slot.asiBonuses ?? {}) as Ability[];
   if (chosen.length) return chosen;
-  return [content.classes[d.classId]?.primary[0] ?? 'str'];
+  return slotLevel === 4 ? [content.classes[d.classId]?.primary[0] ?? 'str'] : [];
+}
+
+export function asiTargets(content: ContentBundle, d: CharacterDraft): Ability[] {
+  return asiTargetsAt(content, d, 4);
+}
+
+export function setAsiAt(
+  content: ContentBundle,
+  d: CharacterDraft,
+  slotLevel: number,
+  first: Ability,
+  second?: Ability,
+): CharacterDraft {
+  const opts = levelOptions(content, d);
+  const slot = getFeatSlot(d, slotLevel);
+  if (!opts?.featLevels.includes(slotLevel) || slot.featId !== 'asi') return d;
+  if (!canBoostAt(content, d, slotLevel, first, second ? 1 : 2)) return d;
+  if (second && (first === second || !canBoostAt(content, d, slotLevel, second, 1))) return d;
+  return writeFeatSlot(d, slotLevel, {
+    featId: 'asi',
+    asiBonuses: second ? { [first]: 1, [second]: 1 } : { [first]: 2 },
+  });
 }
 
 export function setAsi(d: CharacterDraft, first: Ability, second?: Ability): CharacterDraft {
@@ -378,19 +482,24 @@ export function setAsi(d: CharacterDraft, first: Ability, second?: Ability): Cha
   return { ...d, asiBonuses: second ? { [first]: 1, [second]: 1 } : { [first]: 2 } };
 }
 
-function assignAsi(content: ContentBundle, d: CharacterDraft): CharacterDraft {
-  const next = { ...d };
-  const [first, second] = asiTargets(content, d);
+function pickAsiForTotals(
+  content: ContentBundle,
+  d: CharacterDraft,
+  slotLevel: number,
+  totals: Record<Ability, number>,
+): Partial<Record<Ability, number>> | undefined {
+  const [first, second] = asiTargetsAt(content, d, slotLevel);
   if (first) {
-    const chosen = setAsi(next, first, second);
-    if (chosen !== next) return chosen;
+    if (second && first !== second && totals[first] + 1 <= 20 && totals[second] + 1 <= 20) {
+      return { [first]: 1, [second]: 1 };
+    }
+    if (!second && totals[first] + 2 <= 20) return { [first]: 2 };
   }
-  delete next.asiBonuses;
-  const order = unique([...(content.classes[d.classId]?.primary ?? []), ...ABILITY_KEYS]);
-  const major = order.find((a) => canBoost(d, a, 2));
-  if (major) return setAsi(next, major);
-  const [a, b] = order.filter((key) => canBoost(d, key, 1));
-  return a && b ? setAsi(next, a, b) : next;
+  const order = unique([...(content.classes[d.classId]?.primary ?? []), 'con' as const, ...ABILITY_KEYS]);
+  const major = order.find((a) => totals[a] + 2 <= 20);
+  if (major) return { [major]: 2 };
+  const [a, b] = order.filter((k) => totals[k] + 1 <= 20);
+  return a && b ? { [a]: 1, [b]: 1 } : undefined;
 }
 
 export const featKey = (id?: string) => (id === 'magicInitiate' ? 'magicInitiateWizard' : id);
@@ -405,25 +514,100 @@ function complete<T extends string>(selected: T[], pool: T[], limit: number) {
 export function reconcileTraining(content: ContentBundle, d: CharacterDraft): CharacterDraft {
   const initial = levelOptions(content, d);
   if (!initial) return d;
-  let next = { ...d };
+  const next = { ...d };
+  const cat = catalogOf(content);
   const granted = content.backgrounds[d.backgroundId]?.originFeat;
-  if (!d.featId || !initial.feats.includes(d.featId) || featKey(granted) === featKey(d.featId)) {
-    delete next.featId;
-    if (initial.feats.includes('asi')) next.featId = 'asi';
+  const usedFeats = new Set<string>();
+  const bgKey = featKey(granted);
+  if (bgKey) usedFeats.add(bgKey);
+
+  const totals: Record<Ability, number> = {
+    str: d.baseAbilities.str + (d.backgroundBonuses.str ?? 0),
+    dex: d.baseAbilities.dex + (d.backgroundBonuses.dex ?? 0),
+    con: d.baseAbilities.con + (d.backgroundBonuses.con ?? 0),
+    int: d.baseAbilities.int + (d.backgroundBonuses.int ?? 0),
+    wis: d.baseAbilities.wis + (d.backgroundBonuses.wis ?? 0),
+    cha: d.baseAbilities.cha + (d.backgroundBonuses.cha ?? 0),
+  };
+
+  const extraFeats: Record<number, FeatSlotSelection> = {};
+  let level4Result: FeatSlotSelection | undefined;
+  for (const slotLevel of initial.featLevels) {
+    const raw = getFeatSlot(d, slotLevel);
+    let chosenId = raw.featId;
+    if (
+      !chosenId ||
+      !initial.feats.includes(chosenId) ||
+      (chosenId !== 'asi' && usedFeats.has(featKey(chosenId) ?? chosenId))
+    ) {
+      chosenId = initial.feats.includes('asi')
+        ? 'asi'
+        : initial.feats.find((f) => f !== 'asi' && !usedFeats.has(featKey(f) ?? f));
+    }
+    let slotResult: FeatSlotSelection | undefined;
+    if (chosenId === 'asi') {
+      const asiBonuses = pickAsiForTotals(content, d, slotLevel, totals);
+      if (asiBonuses) {
+        for (const a of ABILITY_KEYS) totals[a] += asiBonuses[a] ?? 0;
+        slotResult = { featId: 'asi', asiBonuses };
+      } else {
+        chosenId = initial.feats.find(
+          (f) => f !== 'asi' && !cat.featAbilityOptions[f]?.length && !usedFeats.has(featKey(f) ?? f),
+        );
+      }
+    }
+    if (!slotResult && chosenId && chosenId !== 'asi') {
+      const abilities = cat.featAbilityOptions[chosenId] ?? [];
+      if (abilities.length > 0) {
+        const preferred = unique([
+          ...(raw.featId === chosenId && raw.featAbility && abilities.includes(raw.featAbility)
+            ? [raw.featAbility]
+            : []),
+          ...(chosenId === 'resilient' && abilities.includes('con') ? ['con' as const] : []),
+          ...abilities,
+        ]);
+        const target = preferred.find((a) => totals[a] + 1 <= 20);
+        if (target) {
+          totals[target] += 1;
+          usedFeats.add(featKey(chosenId) ?? chosenId);
+          slotResult = { featId: chosenId, featAbility: target };
+        } else {
+          const fallback = initial.feats.find(
+            (f) => f !== 'asi' && !cat.featAbilityOptions[f]?.length && !usedFeats.has(featKey(f) ?? f),
+          );
+          if (fallback) {
+            usedFeats.add(featKey(fallback) ?? fallback);
+            slotResult = { featId: fallback };
+          }
+        }
+      } else {
+        usedFeats.add(featKey(chosenId) ?? chosenId);
+        slotResult = { featId: chosenId };
+      }
+    }
+    if (slotLevel === 4) {
+      level4Result = slotResult;
+    } else if (slotResult?.featId) {
+      extraFeats[slotLevel] = slotResult;
+    }
   }
-  if (next.featId === 'asi') next = assignAsi(content, next);
-  else delete next.asiBonuses;
-  const target =
-    next.featId === d.featId && initial.featAbility
-      ? [initial.featAbility, ...initial.featAbilities].find((a) => canBoost(d, a, 1))
-      : undefined;
-  if (target) next.featAbility = target;
+  if (level4Result?.featId) next.featId = level4Result.featId;
+  else delete next.featId;
+  if (level4Result?.featAbility) next.featAbility = level4Result.featAbility;
   else delete next.featAbility;
-  const choices = next.featId === d.featId ? initial : (levelOptions(content, next) ?? initial);
+  if (level4Result?.asiBonuses) next.asiBonuses = level4Result.asiBonuses;
+  else delete next.asiBonuses;
+  if (Object.keys(extraFeats).length > 0) next.extraFeats = extraFeats;
+  else delete next.extraFeats;
+
+  const choices = levelOptions(content, next) ?? initial;
   for (const field of [
     'fightingStyleId',
+    'secondFightingStyleId',
     'divineOrderId',
     'primalOrderId',
+    'blessedStrikesId',
+    'elementalFuryId',
     'speciesLineageId',
     'originFeatId',
   ] as const) {
@@ -445,10 +629,15 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
   if (maneuverLimit) next.maneuverIds = complete(maneuverIds, maneuvers, maneuverLimit);
   else delete next.maneuverIds;
   if (invocationLimit) {
-    const eligible = invocationIds.includes('pactOfTheBlade')
-      ? invocations
-      : invocations.filter((id) => id !== 'thirstingBlade');
-    next.invocationIds = complete(invocationIds, eligible, invocationLimit);
+    const hasBlade = invocationIds.includes('pactOfTheBlade');
+    const hasChain = invocationIds.includes('pactOfTheChain');
+    const eligible = invocations.filter(
+      (id) => (hasBlade || !BLADE_INVOCATIONS.has(id)) && (hasChain || !CHAIN_INVOCATIONS.has(id)),
+    );
+    const cleaned = invocationIds.filter(
+      (id) => (hasBlade || !BLADE_INVOCATIONS.has(id)) && (hasChain || !CHAIN_INVOCATIONS.has(id)),
+    );
+    next.invocationIds = complete(cleaned, eligible, invocationLimit);
   } else delete next.invocationIds;
   if (metamagicLimit) next.metamagicIds = complete(metamagicIds, metamagic, metamagicLimit);
   else delete next.metamagicIds;
@@ -462,6 +651,10 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
     selected.filter((id) => pool.includes(id) && !opts.alwaysPreparedSpells.includes(id)).slice(0, cap);
   next.cantrips = electives(d.cantrips, opts.cantrips, opts.cantripLimit);
   next.spells = electives(d.spells, opts.spells, opts.spellLimit);
+  if (opts.magicalDiscoveriesLimit > 0) {
+    const source = d.magicalDiscoveriesSpells ?? opts.magicalDiscoveriesSpells;
+    next.magicalDiscoveriesSpells = electives(source, opts.magicalDiscoveriesOptions, opts.magicalDiscoveriesLimit);
+  } else delete next.magicalDiscoveriesSpells;
   const equipment = { ...next.equipment };
   for (const slot of EQUIP_SLOTS) {
     const itemId = equipment[slot];
@@ -488,6 +681,12 @@ export function setFightingStyle(content: ContentBundle, d: CharacterDraft, id: 
     : d;
 }
 
+export function setSecondFightingStyle(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  return levelOptions(content, d)?.secondFightingStyles.includes(id)
+    ? reconcileTraining(content, { ...d, secondFightingStyleId: id })
+    : d;
+}
+
 function changeOrder(content: ContentBundle, d: CharacterDraft) {
   const next = reconcileTraining(content, d);
   const opts = levelOptions(content, next);
@@ -504,17 +703,54 @@ export function setPrimalOrder(content: ContentBundle, d: CharacterDraft, id: st
   return levelOptions(content, d)?.primalOrders.includes(id) ? changeOrder(content, { ...d, primalOrderId: id }) : d;
 }
 
-export function setFeat(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
-  if (d.level < 4 || !levelOptions(content, d)?.feats.includes(id)) return d;
-  if (featKey(content.backgrounds[d.backgroundId]?.originFeat) === featKey(id)) return d;
-  const next = { ...d, featId: id };
-  if (id !== d.featId) delete next.featAbility;
+export function setBlessedStrikes(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  return levelOptions(content, d)?.blessedStrikesOptions.includes(id)
+    ? reconcileTraining(content, { ...d, blessedStrikesId: id })
+    : d;
+}
+
+export function setElementalFury(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  return levelOptions(content, d)?.elementalFuryOptions.includes(id)
+    ? reconcileTraining(content, { ...d, elementalFuryId: id })
+    : d;
+}
+
+export function setFeatAt(content: ContentBundle, d: CharacterDraft, slotLevel: number, id: string): CharacterDraft {
+  const opts = levelOptions(content, d);
+  if (!opts?.featLevels.includes(slotLevel) || !opts.feats.includes(id)) return d;
+  if (id !== 'asi' && featKey(content.backgrounds[d.backgroundId]?.originFeat) === featKey(id)) return d;
+  if (
+    id !== 'asi' &&
+    opts.featLevels.some((lvl) => lvl !== slotLevel && featKey(getFeatSlot(d, lvl).featId) === featKey(id))
+  ) {
+    return d;
+  }
+  const cur = getFeatSlot(d, slotLevel);
+  const next = writeFeatSlot(d, slotLevel, {
+    featId: id,
+    ...(id === cur.featId && cur.featAbility ? { featAbility: cur.featAbility } : {}),
+    ...(id === 'asi' && cur.featId === 'asi' && cur.asiBonuses ? { asiBonuses: cur.asiBonuses } : {}),
+  });
   return reconcileTraining(content, next);
 }
 
+export function setFeat(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  return setFeatAt(content, d, 4, id);
+}
+
+export function setFeatAbilityAt(
+  content: ContentBundle,
+  d: CharacterDraft,
+  slotLevel: number,
+  ability: Ability,
+): CharacterDraft {
+  const slot = levelOptions(content, d)?.featSlots.find((s) => s.level === slotLevel);
+  if (!slot?.featAbilities.includes(ability) || !canBoostAt(content, d, slotLevel, ability, 1)) return d;
+  return writeFeatSlot(d, slotLevel, { ...getFeatSlot(d, slotLevel), featAbility: ability });
+}
+
 export function setFeatAbility(content: ContentBundle, d: CharacterDraft, ability: Ability): CharacterDraft {
-  if (!canBoost(d, ability, 1) || !levelOptions(content, d)?.featAbilities.includes(ability)) return d;
-  return { ...d, featAbility: ability };
+  return setFeatAbilityAt(content, d, 4, ability);
 }
 
 /** Новый класс: стартовый набор класса (снаряжение, заклинания, приёмы), но имя, id, происхождение и внешность — свои. */
@@ -542,6 +778,7 @@ export function setClass(
     backgroundBonuses: defaultBonuses(content, classId, d.backgroundId, bonusMode(d)),
     ...(d.featId ? { featId: d.featId } : {}),
     ...(d.featAbility ? { featAbility: d.featAbility } : {}),
+    ...(d.extraFeats ? { extraFeats: d.extraFeats } : {}),
     ...(d.speciesLineageId ? { speciesLineageId: d.speciesLineageId } : {}),
     ...(d.originFeatId ? { originFeatId: d.originFeatId } : {}),
     appearance: previewAppearance(
@@ -555,18 +792,124 @@ export function setClass(
   return reconcileTraining(content, next);
 }
 
+const SIGNATURE_SPELL_ORDER: readonly string[] = [
+  'wallOfFire',
+  'iceStorm',
+  'banishment',
+  'polymorph',
+  'dimensionDoor',
+  'blight',
+  'fireShield',
+  'greaterInvisibility',
+  'psychicLance',
+  'vitriolicSphere',
+  'stormSphere',
+  'deathWard',
+  'auraOfLife',
+  'auraOfPurity',
+  'guardianOfFaith',
+  'fountOfMoonlight',
+  'conjureWoodlandBeings',
+  'conjureMinorElementals',
+  'summonElemental',
+  'summonAberration',
+  'summonConstruct',
+  'blackTentacles',
+  'sickeningRadiance',
+  'resilientSphere',
+  'staggeringSmite',
+  'graspingVine',
+  'shadowOfMoil',
+  'fireball',
+  'lightningBolt',
+  'spiritGuardians',
+  'counterspell',
+  'haste',
+  'hypnoticPattern',
+  'summonFey',
+  'mistyStep',
+  'scorchingRay',
+  'holdPerson',
+  'invisibility',
+];
+
+function fillNewlyUnlockedSpells(
+  content: ContentBundle,
+  selected: string[],
+  pool: string[],
+  alwaysPrepared: string[],
+  limit: number,
+  extraSlots: number,
+): string[] {
+  if (extraSlots <= 0 || selected.length >= limit) return selected;
+  const taken = new Set([...selected, ...alwaysPrepared]);
+  const candidates = pool
+    .filter((id) => !taken.has(id))
+    .sort((a, b) => {
+      const la = content.actions[a]?.spell?.level ?? 0;
+      const lb = content.actions[b]?.spell?.level ?? 0;
+      if (lb !== la) return lb - la;
+      const ia = SIGNATURE_SPELL_ORDER.indexOf(a);
+      const ib = SIGNATURE_SPELL_ORDER.indexOf(b);
+      if (ia !== ib) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+      return 0;
+    });
+  return [...selected, ...candidates.slice(0, Math.min(extraSlots, limit - selected.length))];
+}
+
 export function setLevel(content: ContentBundle, d: CharacterDraft, level: number): CharacterDraft {
   if (!Number.isFinite(level)) return d;
   const lv = Math.max(1, Math.min(MAX_LEVEL, Math.trunc(level)));
   const cls = content.classes[d.classId];
   if (!cls || lv === d.level) return d;
+  const prevOpts = levelOptions(content, d);
   const subs = catalogOf(content).subclassesByClass[d.classId] ?? [];
   let subclassId: string | undefined;
   if (lv >= cls.subclassLevel) subclassId = subs.some((s) => s.id === d.subclassId) ? d.subclassId : subs[0]?.id;
-  const next = { ...d, level: lv };
-  if (subclassId) next.subclassId = subclassId;
-  else delete next.subclassId;
-  return reconcileTraining(content, next);
+  const base = { ...d, level: lv };
+  if (subclassId) base.subclassId = subclassId;
+  else delete base.subclassId;
+  const next = reconcileTraining(content, base);
+  if (lv > d.level) {
+    const opts = levelOptions(content, next);
+    if (opts) {
+      const addCantrips = Math.max(0, opts.cantripLimit - (prevOpts?.cantripLimit ?? 0));
+      if (addCantrips > 0 && next.cantrips.length < opts.cantripLimit) {
+        const cantripPool = opts.cantrips.filter((id) => !opts.alwaysPreparedSpells.includes(id));
+        next.cantrips = complete(
+          next.cantrips,
+          cantripPool,
+          Math.min(opts.cantripLimit, next.cantrips.length + addCantrips),
+        );
+      }
+      const addSpells = Math.max(0, opts.spellLimit - (prevOpts?.spellLimit ?? 0));
+      if (addSpells > 0 && next.spells.length < opts.spellLimit) {
+        next.spells = fillNewlyUnlockedSpells(
+          content,
+          next.spells,
+          opts.spells,
+          opts.alwaysPreparedSpells,
+          opts.spellLimit,
+          addSpells,
+        );
+      }
+      const addDiscoveries = Math.max(0, opts.magicalDiscoveriesLimit - (prevOpts?.magicalDiscoveriesLimit ?? 0));
+      if (addDiscoveries > 0 && opts.magicalDiscoveriesLimit > 0) {
+        const cur = next.magicalDiscoveriesSpells ?? [];
+        if (cur.length < opts.magicalDiscoveriesLimit) {
+          next.magicalDiscoveriesSpells = fillNewlyUnlockedSpells(
+            content,
+            cur,
+            opts.magicalDiscoveriesOptions,
+            [...opts.alwaysPreparedSpells, ...next.spells],
+            opts.magicalDiscoveriesLimit,
+            addDiscoveries,
+          );
+        }
+      }
+    }
+  }
+  return next;
 }
 
 export function setSubclass(content: ContentBundle, d: CharacterDraft, subclassId: string): CharacterDraft {
@@ -648,14 +991,22 @@ export function toggleManeuver(content: ContentBundle, d: CharacterDraft, id: st
 export function toggleInvocation(content: ContentBundle, d: CharacterDraft, id: string, replace?: string) {
   const o = levelOptions(content, d);
   if (!o?.invocationLimit || !o.invocations.includes(id)) return d;
+  const needsBlade = BLADE_INVOCATIONS.has(id) || o.invocationIds.some((v) => BLADE_INVOCATIONS.has(v));
+  const needsChain = CHAIN_INVOCATIONS.has(id) || o.invocationIds.some((v) => CHAIN_INVOCATIONS.has(v));
   const target =
     replace ??
-    o.invocationIds.find(
-      (v) => v !== 'pactOfTheBlade' || (id !== 'thirstingBlade' && !o.invocationIds.includes('thirstingBlade')),
-    );
+    o.invocationIds.find((v) => (v !== 'pactOfTheBlade' || !needsBlade) && (v !== 'pactOfTheChain' || !needsChain));
   const invocationIds = swap(o.invocationIds, o.invocations, id, target);
-  if (invocationIds.includes('thirstingBlade') && !invocationIds.includes('pactOfTheBlade')) return d;
+  if (invocationIds.some((v) => BLADE_INVOCATIONS.has(v)) && !invocationIds.includes('pactOfTheBlade')) return d;
+  if (invocationIds.some((v) => CHAIN_INVOCATIONS.has(v)) && !invocationIds.includes('pactOfTheChain')) return d;
   return reconcileTraining(content, { ...d, invocationIds });
+}
+
+export function toggleMagicalDiscovery(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  const o = levelOptions(content, d);
+  if (!o?.magicalDiscoveriesLimit || !o.magicalDiscoveriesOptions.includes(id)) return d;
+  const current = d.magicalDiscoveriesSpells ?? o.magicalDiscoveriesSpells;
+  return { ...d, magicalDiscoveriesSpells: toggleLimited(current, id, o.magicalDiscoveriesLimit) };
 }
 
 export function toggleMetamagic(content: ContentBundle, d: CharacterDraft, id: string, replace?: string) {

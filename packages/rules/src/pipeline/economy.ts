@@ -34,7 +34,8 @@ export function economyBonus(state: GameState, who: EntityId, content: ContentBu
   let sum = 0;
   for (const a of collectModifiers(state, who, content)) {
     if (a.mod.m === 'resourceMax' && a.mod.res === res && a.mod.level === undefined) {
-      sum += evaluateValue(a.mod.add, { state, content, roles: { self: who } });
+      const roles = a.source.entity !== undefined ? { self: who, source: a.source.entity } : { self: who };
+      sum += evaluateValue(a.mod.add, { state, content, roles });
     }
   }
   return sum;
@@ -45,9 +46,14 @@ export function actionsAllowed(state: GameState, who: EntityId, content: Content
   return 1 + economyBonus(state, who, content, ECONOMY.action);
 }
 
-/** Сколько атак даёт действие «Атака»: 1 + Extra Attack. */
+/** Сколько атак даёт действие «Атака»: 1 + Extra Attack (или `floor(slotLevel / 2)` для призывов 2024). */
 export function attacksPerAction(state: GameState, who: EntityId, content: ContentBundle): number {
-  return 1 + economyBonus(state, who, content, ECONOMY.attack);
+  const base = 1 + economyBonus(state, who, content, ECONOMY.attack);
+  const c = state.entities[who];
+  if (c?.summon?.slotLevel !== undefined && templateOf(c, content)?.summonScaling?.multiattackHalfSlotLevel) {
+    return Math.max(base, Math.floor(c.summon.slotLevel / 2));
+  }
+  return base;
 }
 
 /**

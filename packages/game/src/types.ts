@@ -413,6 +413,8 @@ export interface PortraitVM {
   turnDone?: boolean;
   /** Призванное существо/токен (например, Духовное оружие). */
   isSummon?: boolean;
+  /** Существо изгнано заклинанием Изгнание (временно вне плана боя). */
+  banished?: boolean;
   levelUp?: { level: number };
 }
 
@@ -558,6 +560,8 @@ export interface InitiativeEntryVM {
   turnDone?: boolean;
   /** Призванное существо/токен (например, Духовное оружие). */
   isSummon?: boolean;
+  /** Существо изгнано заклинанием Изгнание (временно вне плана боя). */
+  banished?: boolean;
 }
 
 export interface InitiativeVM {

@@ -1,6 +1,12 @@
 {
   "content.original.action.poisonStrike.desc": "A venomous blade thrust dealing weapon damage plus 2d6 [[rule:damage.poison|poison]] damage.",
   "content.original.action.poisonStrike.name": "Venomous Strike",
+  "content.original.action.resonantToll.name": "Resonant Toll",
+  "content.original.action.resonantToll.desc": "Ring a phantom bell at an enemy within 18 m as a bonus action: Constitution save or take 2d8 thunder damage and be pushed 3 m away (half damage on a success).",
+  "content.original.feature.resonantChime.name": "Resonant Chime",
+  "content.original.feature.resonantChime.desc": "Gain the Resonant Toll bonus action (uses equal to your proficiency bonus per long rest). Whenever you cast a leveled Abjuration or Evocation spell, or Spirit Guardians, you gain temporary hit points equal to your Intelligence modifier + 3.",
+  "content.original.resource.resonantToll.name": "Resonant Toll",
+  "content.original.resource.resonantToll.desc": "Uses of Resonant Toll per long rest (equal to your proficiency bonus).",
   "content.original.subclass.bellWarden.name": "Bell Warden",
   "content.original.subclass.bellWarden.desc": "These wizards hear the echoes of oaths sworn by generations of graduates. At level 5 they can call the Academy’s spirit guardians.",
   "content.original.feature.warCaster.name": "War Caster",

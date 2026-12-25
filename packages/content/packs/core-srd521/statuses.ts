@@ -300,6 +300,29 @@ export const statuses: StatusDef[] = [
   // ─── 6 новых классов D&D 2024 ───
   A.status('rage', {
     icon: 'rage',
+    triggers: [
+      {
+        on: 'statusApplied',
+        if: { p: 'hasFeature', who: 'self', feature: 'instinctivePounce' },
+        do: [
+          {
+            e: 'applyStatus',
+            to: 'self',
+            status: 'instinctivePounce',
+            duration: { until: 'endOfTurn', whose: 'self', which: 'current' },
+          },
+        ],
+      },
+      {
+        on: 'statusApplied',
+        if: { p: 'hasFeature', who: 'self', feature: 'mindlessRage' },
+        do: [
+          { e: 'removeStatus', from: 'self', status: 'charmed' },
+          { e: 'removeStatus', from: 'self', status: { group: 'charm' } },
+          { e: 'removeStatus', from: 'self', status: 'frightened' },
+        ],
+      },
+    ],
     modifiers: [
       {
         m: 'damageBonus',
@@ -438,5 +461,286 @@ export const statuses: StatusDef[] = [
     icon: 'shield',
     groups: ['magical'],
     modifiers: [{ m: 'rollBonus', on: { roll: 'save', ability: 'all' }, value: { dice: '1d4' } }],
+  }),
+  // ─── Статусы 6–8 уровней и заклинаний 4-го круга (SRD 5.2.1) ───
+  A.status('instinctivePounce', {
+    icon: 'dash',
+    modifiers: [{ m: 'speed', multiply: 1.5 }],
+  }),
+  A.status('multiattackDefense', {
+    icon: 'shield',
+    modifiers: [{ m: 'ac', add: 4 }],
+  }),
+  A.status('banished', {
+    icon: 'banishment',
+    groups: ['magical'],
+    implies: ['incapacitated'],
+    modifiers: [{ m: 'tag', tags: ['banished'] }],
+  }),
+  A.status('compelled', {
+    icon: 'compulsion',
+    groups: ['magical', 'charm'],
+    endsOn: [{ saveAt: 'endOfTurn', ability: 'wis', dc: { spellSave: 'source' } }],
+  }),
+  A.status('confused', {
+    icon: 'confusion',
+    groups: ['magical'],
+    modifiers: [{ m: 'block', what: 'reactions' }],
+    endsOn: [{ saveAt: 'endOfTurn', ability: 'wis', dc: { spellSave: 'source' } }],
+  }),
+  A.status('conjureMinorElementals', {
+    icon: 'fire-bolt',
+    groups: ['magical'],
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: {},
+        type: 'fire',
+        value: { table: 'conjureMinorElementalsDice', by: 'slotLevel' },
+        when: { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 15 } },
+      },
+    ],
+    auras: [
+      {
+        id: 'conjureMinorElementals',
+        radius: { ft: 15 },
+        affects: 'enemies',
+        modifiers: [{ m: 'movementCost', multiply: 2 }],
+      },
+    ],
+  }),
+  A.status('conjureWoodlandBeings', {
+    icon: 'spirit-guardians',
+    groups: ['magical'],
+    modifiers: [{ m: 'grant', actions: ['cunningDisengage'] }],
+    auras: [
+      {
+        id: 'conjureWoodlandBeings',
+        radius: { ft: 10 },
+        affects: 'enemies',
+        oncePerTurn: true,
+        onEnter: [
+          {
+            e: 'save',
+            who: 'target',
+            ability: 'wis',
+            dc: { spellSave: 'self' },
+            onFail: [
+              {
+                e: 'damage',
+                to: 'target',
+                type: 'force',
+                amount: { table: 'conjureWoodlandBeingsDice', by: 'slotLevel' },
+              },
+            ],
+            onSuccess: [
+              {
+                e: 'damage',
+                to: 'target',
+                type: 'force',
+                amount: { half: { table: 'conjureWoodlandBeingsDice', by: 'slotLevel' } },
+              },
+            ],
+          },
+        ],
+        onTurnEnd: [
+          {
+            e: 'save',
+            who: 'target',
+            ability: 'wis',
+            dc: { spellSave: 'self' },
+            onFail: [
+              {
+                e: 'damage',
+                to: 'target',
+                type: 'force',
+                amount: { table: 'conjureWoodlandBeingsDice', by: 'slotLevel' },
+              },
+            ],
+            onSuccess: [
+              {
+                e: 'damage',
+                to: 'target',
+                type: 'force',
+                amount: { half: { table: 'conjureWoodlandBeingsDice', by: 'slotLevel' } },
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  }),
+  A.status('deathWard', {
+    icon: 'shield',
+    groups: ['magical'],
+    modifiers: [{ m: 'tag', tags: ['deathWard'] }],
+  }),
+  A.status('divinationOmen', {
+    icon: 'bless',
+    groups: ['magical'],
+    modifiers: [{ m: 'rollMode', on: { roll: 'd20Test' }, mode: 'advantage' }],
+    auras: [
+      {
+        id: 'divinationOmen',
+        radius: { ft: 60 },
+        affects: 'enemies',
+        modifiers: [{ m: 'tag', tags: ['illuminated'] }],
+      },
+    ],
+    endsOn: [
+      { event: 'attackRolled', as: 'actor' },
+      { event: 'saveRolled', as: 'actor' },
+      { event: 'checkRolled', as: 'actor' },
+    ],
+  }),
+  A.status('dominated', {
+    icon: 'charmed',
+    groups: ['magical', 'charm'],
+    implies: ['charmed'],
+    modifiers: [{ m: 'tag', tags: ['dominated'] }],
+    triggers: [
+      {
+        on: 'damageTaken',
+        as: 'target',
+        do: [
+          {
+            e: 'save',
+            who: 'self',
+            ability: 'wis',
+            dc: { spellSave: 'source' },
+            onFail: [],
+            onSuccess: [{ e: 'removeStatus', from: 'self', status: 'dominated' }],
+          },
+        ],
+      },
+    ],
+  }),
+  A.status('fireShieldWarm', {
+    icon: 'fireball',
+    groups: ['magical'],
+    stacking: { key: 'fireShield', policy: 'replace' },
+    modifiers: [{ m: 'resistance', types: ['cold'], level: 'resist' }],
+    triggers: [
+      {
+        on: 'damageTaken',
+        as: 'target',
+        if: {
+          all: [
+            { p: 'attack', kind: 'melee' },
+            { p: 'distance', a: 'self', b: 'attacker', cmp: '<=', d: { ft: 5 } },
+          ],
+        },
+        do: [{ e: 'damage', to: 'attacker', amount: { dice: '2d8' }, type: 'fire' }],
+      },
+    ],
+  }),
+  A.status('fireShieldChill', {
+    icon: 'frost-armor',
+    groups: ['magical'],
+    stacking: { key: 'fireShield', policy: 'replace' },
+    modifiers: [{ m: 'resistance', types: ['fire'], level: 'resist' }],
+    triggers: [
+      {
+        on: 'damageTaken',
+        as: 'target',
+        if: {
+          all: [
+            { p: 'attack', kind: 'melee' },
+            { p: 'distance', a: 'self', b: 'attacker', cmp: '<=', d: { ft: 5 } },
+          ],
+        },
+        do: [{ e: 'damage', to: 'attacker', amount: { dice: '2d8' }, type: 'cold' }],
+      },
+    ],
+  }),
+  A.status('freedomOfMovement', {
+    icon: 'dash',
+    groups: ['magical'],
+    modifiers: [
+      { m: 'tag', tags: ['freedomOfMovement'] },
+      { m: 'grant', actions: ['freeEscape'] },
+    ],
+  }),
+  A.status('greaterInvisibility', {
+    icon: 'invisible',
+    groups: ['magical'],
+    implies: ['invisible'],
+  }),
+  A.status('locateCreature', {
+    icon: 'search',
+    groups: ['magical'],
+    modifiers: [
+      { m: 'rollMode', on: { roll: 'check', ability: 'wis', skill: 'perception' }, mode: 'advantage' },
+      { m: 'rollMode', on: { roll: 'check', ability: 'wis', skill: 'survival' }, mode: 'advantage' },
+    ],
+    auras: [
+      {
+        id: 'locateCreature',
+        radius: { ft: 60 },
+        affects: 'enemies',
+        modifiers: [{ m: 'tag', tags: ['illuminated'] }],
+      },
+    ],
+  }),
+  A.status('phantasmalKiller', {
+    icon: 'frightened',
+    groups: ['magical'],
+    implies: ['frightened'],
+    triggers: [
+      {
+        on: 'turnEnd',
+        do: [
+          {
+            e: 'save',
+            who: 'self',
+            ability: 'wis',
+            dc: { spellSave: 'source' },
+            onFail: [
+              {
+                e: 'damage',
+                to: 'self',
+                type: 'psychic',
+                amount: { table: 'phantasmalKillerDice', by: 'slotLevel' },
+              },
+            ],
+            onSuccess: [{ e: 'removeStatus', from: 'self', status: 'phantasmalKiller' }],
+          },
+        ],
+      },
+    ],
+  }),
+  A.status('polymorph', {
+    icon: 'wild-shape',
+    groups: ['magical'],
+  }),
+  A.status('resilientSphere', {
+    icon: 'shield',
+    groups: ['magical'],
+    modifiers: [
+      { m: 'tag', tags: ['enclosedSphere'] },
+      { m: 'speed', multiply: 0.5 },
+    ],
+  }),
+  A.status('stoneskin', {
+    icon: 'shield',
+    groups: ['magical'],
+    modifiers: [{ m: 'resistance', types: ['bludgeoning', 'piercing', 'slashing'], level: 'resist' }],
+  }),
+  A.status('arcaneEye', {
+    icon: 'search',
+    groups: ['magical'],
+    modifiers: [
+      { m: 'rollMode', on: { roll: 'check', ability: 'wis', skill: 'perception' }, mode: 'advantage' },
+      { m: 'rollMode', on: { roll: 'check', ability: 'int', skill: 'investigation' }, mode: 'advantage' },
+      { m: 'sense', sense: 'darkvision', range: { ft: 30 } },
+    ],
+    auras: [
+      {
+        id: 'arcaneEye',
+        radius: { ft: 30 },
+        affects: 'enemies',
+        modifiers: [{ m: 'tag', tags: ['illuminated'] }],
+      },
+    ],
   }),
 ];

@@ -186,6 +186,7 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
       expect(moonWsSlot?.variants?.map((v) => [v.id, v.enabled])).toEqual([
         ['wolf', true],
         ['direWolf', true],
+        ['polarBear', false],
       ]);
 
       // Default variant for Circle of the Moon druid is direWolf
@@ -208,6 +209,7 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
       expect(baseWsSlot?.variants?.map((v) => [v.id, v.enabled])).toEqual([
         ['wolf', true],
         ['direWolf', false],
+        ['polarBear', false],
       ]);
 
       battle.input.beginAction({ action: 'wildShape' }, 'base');

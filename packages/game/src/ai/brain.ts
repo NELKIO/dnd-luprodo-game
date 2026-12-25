@@ -159,6 +159,79 @@ export function evaluateAiReaction(
     return acceptResult();
   }
 
+  if (
+    prompt.reaction === 'projectedWard' ||
+    prompt.reaction === 'chainMasterResistance' ||
+    prompt.reaction === 'protectiveField' ||
+    prompt.reaction === 'personalField' ||
+    prompt.reaction.startsWith('bastionShield')
+  ) {
+    const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
+    const target = prompt.trigger.target ? state.entities[prompt.trigger.target] : reactor;
+    if (attacker && relationOf(reactor, attacker) !== 'enemy') return declineResult();
+    const targetRel = target ? relationOf(reactor, target) : 'self';
+    if (targetRel !== 'self' && targetRel !== 'ally') return declineResult();
+    const targetHpRatio = target ? target.hp.current / Math.max(1, target.hp.max) : hpRatio;
+    if (prompt.trigger.damage !== undefined && prompt.trigger.damage <= 3 && targetHpRatio > 0.5) {
+      return declineResult();
+    }
+    return acceptResult();
+  }
+
+  if (prompt.reaction === 'mistyEscape') {
+    const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
+    if (attacker && relationOf(reactor, attacker) !== 'enemy') return declineResult();
+    const damage = prompt.trigger.damage ?? 0;
+    return damage >= 5 || hpRatio <= 0.65 ? acceptResult() : declineResult();
+  }
+
+  if (prompt.reaction === 'moonlightBlaze' || prompt.reaction === 'branchesOfTheTree') {
+    const opponentId =
+      prompt.trigger.actor && prompt.trigger.actor !== reactor.id ? prompt.trigger.actor : prompt.trigger.target;
+    const opponent = opponentId ? state.entities[opponentId] : undefined;
+    if (opponent?.life.state !== 'alive' || relationOf(reactor, opponent) !== 'enemy') {
+      return declineResult();
+    }
+    return acceptResult();
+  }
+
+  if (
+    prompt.reaction === 'countercharm' ||
+    prompt.reaction === 'darkOnesOwnLuck' ||
+    prompt.reaction === 'fanaticalFocus'
+  ) {
+    if (!roll) return acceptResult();
+    const roller = state.entities[roll.who];
+    const rel = roller ? relationOf(reactor, roller) : 'self';
+    return (rel === 'self' || rel === 'ally') && roll.outcome === 'failure' ? acceptResult() : declineResult();
+  }
+
+  if (prompt.reaction === 'cosmicWeal' || prompt.reaction === 'cosmicWealSelf' || prompt.reaction === 'bendLuckBoon') {
+    if (roll?.outcome !== 'failure' || roll.auto) return declineResult();
+    const roller = state.entities[roll.who];
+    const rel = roller ? relationOf(reactor, roller) : 'self';
+    return rel === 'self' || rel === 'ally' ? acceptResult() : declineResult();
+  }
+
+  if (
+    prompt.reaction === 'cosmicWoe' ||
+    prompt.reaction === 'cosmicWoeCast' ||
+    prompt.reaction === 'bendLuckBane' ||
+    prompt.reaction === 'bendLuckCast'
+  ) {
+    if (roll?.outcome !== 'success' || roll.auto) return declineResult();
+    const roller = state.entities[roll.who];
+    return roller && relationOf(reactor, roller) === 'enemy' ? acceptResult() : declineResult();
+  }
+
+  if (
+    prompt.reaction === 'beguilingTwist' ||
+    prompt.reaction === 'beguilingTwistSelf' ||
+    prompt.reaction === 'inspiringMovement'
+  ) {
+    return acceptResult();
+  }
+
   if (prompt.reaction === 'hellishRebuke') {
     const opponentId =
       prompt.trigger.actor && prompt.trigger.actor !== reactor.id

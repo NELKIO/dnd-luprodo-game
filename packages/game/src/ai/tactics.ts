@@ -55,21 +55,52 @@ export function dealsFireDamage(def: ActionDef): boolean {
   return allOutcomes(def).some((e) => e.e === 'damage' && e.type === 'fire');
 }
 
+const CONTROL_STATUSES = new Set([
+  'paralyzed',
+  'holdPerson',
+  'stunned',
+  'prone',
+  'turned',
+  'restrained',
+  'hypnotized',
+  'faerieFire',
+  'viciousMockery',
+  'banished',
+  'confused',
+  'compelled',
+  'dominated',
+  'polymorph',
+  'resilientSphere',
+  'waterySphereEngulfed',
+  'phantasmalKiller',
+  'irrationalFear',
+  'blinded',
+  'incapacitated',
+  'charmed',
+  'frightened',
+  'slow',
+  'drowsy',
+  'laughing',
+  'worldTreeRooted',
+  'clairvoyantLink',
+  'enemyAnalyzed',
+  'grappled',
+  'poisoned',
+]);
+
 export function hasControlEffect(def: ActionDef): boolean {
-  return allOutcomes(def).some(
-    (e) =>
-      e.e === 'applyStatus' &&
-      (e.status === 'paralyzed' ||
-        e.status === 'holdPerson' ||
-        e.status === 'stunned' ||
-        e.status === 'prone' ||
-        e.status === 'turned' ||
-        e.status === 'restrained' ||
-        e.status === 'hypnotized' ||
-        e.status === 'faerieFire' ||
-        e.status === 'viciousMockery'),
-  );
+  return allOutcomes(def).some((e) => e.e === 'applyStatus' && CONTROL_STATUSES.has(e.status));
 }
+
+const NON_COMBAT_UTILITY_SPELLS = new Set([
+  'fogCloud',
+  'hallucinatoryTerrain',
+  'privateSanctum',
+  'locateCreature',
+  'arcaneEye',
+]);
+
+const POINT_HAZARD_OFFENSE = new Set(['wallOfFire', 'moveMoonbeam', 'moveWaterySphere', 'moveConjureAnimals']);
 
 /** Классификация действия по его полям (`targeting`, `resolution`, `outcomes`, `tags`, `spell`). */
 export function classifyAction(
@@ -80,12 +111,14 @@ export function classifyAction(
   itemId?: string,
 ): ActionRole {
   const always = def.outcomes.always ?? [];
+  const outcomes = allOutcomes(def);
   if (healEffectOf(def) || always.some((e) => e.e === 'heal')) return 'heal';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'dashing')) return 'dash';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'disengaged')) return 'disengage';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'dodging')) return 'dodge';
 
-  if (def.id === 'fogCloud') return 'other';
+  if (NON_COMBAT_UTILITY_SPELLS.has(def.id)) return 'other';
+  if (POINT_HAZARD_OFFENSE.has(def.id)) return 'aoeHarmful';
   if (def.targeting.type === 'area' && def.tags.includes('harmful')) return 'aoeHarmful';
 
   const req = attackOf(s, c, def, content, '', itemId);
@@ -98,11 +131,13 @@ export function classifyAction(
   if (def.tags.includes('harmful')) return 'singleHarmful';
 
   if (
-    always.some(
+    outcomes.some(
       (e) =>
         e.e === 'applyStatus' ||
         e.e === 'tempHp' ||
         e.e === 'summon' ||
+        e.e === 'removeStatus' ||
+        (e.e === 'move' && e.kind === 'teleport') ||
         (e.e === 'resource' && e.res === 'action' && Number(e.delta) > 0),
     ) &&
     !def.tags.includes('harmful')

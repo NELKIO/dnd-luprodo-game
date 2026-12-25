@@ -458,6 +458,293 @@ export const features: FeatureDef[] = [
       },
     ],
   }),
+  // ─── Классы и подклассы 6–8 уровней (SRD 5.2.1) ───
+  A.feature('feralInstinct', {
+    origin: 'class',
+    modifiers: [{ m: 'rollMode', on: { roll: 'initiative' }, mode: 'advantage' }],
+  }),
+  A.feature('instinctivePounce', { origin: 'class' }),
+  A.feature('countercharm', {
+    origin: 'class',
+    grants: { reactions: ['countercharm'] },
+  }),
+  A.feature('blessedStrikes', { origin: 'class' }),
+  A.feature('divineStrike', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: { p: 'attack', via: 'weapon' },
+        do: [{ e: 'damage', to: 'target', amount: { dice: '1d8' }, type: 'radiant' }],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('potentSpellcastingCleric', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: { attack: 'spell' },
+        value: { max: [1, { abilityMod: 'wis' }] },
+        when: { p: 'action', tag: 'cantrip' },
+      },
+    ],
+  }),
+  A.feature('elementalFury', { origin: 'class' }),
+  A.feature('primalStrike', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: {
+          any: [
+            { p: 'attack', via: 'weapon' },
+            {
+              all: [
+                { p: 'attack', via: 'unarmed' },
+                { p: 'hasStatus', who: 'self', status: 'wildShape' },
+              ],
+            },
+          ],
+        },
+        do: [{ e: 'damage', to: 'target', amount: { dice: '1d8' }, type: 'lightning' }],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('potentSpellcastingDruid', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: { attack: 'spell' },
+        value: { max: [1, { abilityMod: 'wis' }] },
+        when: { p: 'action', tag: 'cantrip' },
+      },
+    ],
+  }),
+  A.feature('empoweredStrikes', {
+    origin: 'class',
+    modifiers: [{ m: 'tag', tags: ['empoweredStrikes'] }],
+  }),
+  A.feature('evasion', {
+    origin: 'class',
+    modifiers: [{ m: 'tag', tags: ['evasion'] }],
+  }),
+  A.feature('selfRestoration', {
+    origin: 'class',
+    aura: {
+      id: 'selfRestoration',
+      radius: { ft: 0 },
+      affects: 'allies',
+      includeSelf: true,
+      requiresConscious: false,
+      when: { p: 'relation', a: 'self', b: 'source', is: 'self' },
+      onTurnEnd: [
+        { e: 'removeStatus', from: 'target', status: 'charmed' },
+        { e: 'removeStatus', from: 'target', status: { group: 'charm' } },
+        { e: 'removeStatus', from: 'target', status: 'frightened' },
+        { e: 'removeStatus', from: 'target', status: 'poisoned' },
+      ],
+    },
+    triggers: [
+      {
+        on: 'turnEnd',
+        as: 'actor',
+        do: [
+          { e: 'removeStatus', from: 'self', status: 'charmed' },
+          { e: 'removeStatus', from: 'self', status: { group: 'charm' } },
+          { e: 'removeStatus', from: 'self', status: 'frightened' },
+          { e: 'removeStatus', from: 'self', status: 'poisoned' },
+        ],
+      },
+    ],
+    grants: { actions: ['selfRestorationCleanse'] },
+  }),
+  A.feature('auraOfProtection', {
+    origin: 'class',
+    aura: {
+      id: 'auraOfProtection',
+      radius: { ft: 10 },
+      affects: 'allies',
+      includeSelf: true,
+      requiresConscious: true,
+      modifiers: [
+        {
+          m: 'rollBonus',
+          on: { roll: 'save', ability: 'all' },
+          value: { max: [1, { abilityMod: 'cha', of: 'source' }] },
+        },
+      ],
+    },
+  }),
+  A.feature('roving', {
+    origin: 'class',
+    modifiers: [{ m: 'speed', add: { ft: 10 }, when: { p: 'armor', who: 'self', is: 'notHeavy' } }],
+  }),
+  A.feature('reliableTalent', {
+    origin: 'class',
+    modifiers: [
+      { m: 'tag', tags: ['reliableTalent'] },
+      { m: 'minRoll', on: { roll: 'check', ability: 'all' }, min: 10, requiresProficiency: true },
+    ],
+  }),
+  A.feature('sorceryIncarnate', {
+    origin: 'class',
+    modifiers: [{ m: 'tag', tags: ['sorceryIncarnate'] }],
+    grants: { actions: ['sorceryIncarnate'] },
+  }),
+  A.feature('beguilingInfluence', {
+    origin: 'class',
+    modifiers: [{ m: 'proficiency', in: ['deception', 'persuasion'] }],
+  }),
+  A.feature('eldritchSight', {
+    origin: 'class',
+    modifiers: [
+      { m: 'sense', sense: 'darkvision', range: { ft: 60 } },
+      { m: 'proficiency', in: ['perception'] },
+    ],
+  }),
+  // ─── Подклассы 6–7 уровней (SRD 5.2.1) ───
+  A.feature('auraOfDevotion', {
+    origin: 'subclass',
+    aura: {
+      id: 'auraOfDevotion',
+      radius: { ft: 10 },
+      affects: 'allies',
+      includeSelf: true,
+      requiresConscious: true,
+      modifiers: [{ m: 'conditionImmunity', conditions: ['charmed', { group: 'charm' }] }],
+    },
+  }),
+  A.feature('defensiveTactics', {
+    origin: 'subclass',
+    triggers: [
+      {
+        on: 'damageTaken',
+        as: 'target',
+        if: { all: [{ p: 'attack' }, { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' }] },
+        do: [
+          {
+            e: 'applyStatus',
+            to: 'self',
+            status: 'multiattackDefense',
+            duration: { until: 'endOfTurn', whose: 'attacker', which: 'current' },
+          },
+        ],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('blessedHealer', {
+    origin: 'subclass',
+    triggers: [
+      {
+        on: 'healed',
+        as: 'actor',
+        if: {
+          all: [
+            { p: 'action', isSpell: true, spellLevelMin: 1 },
+            { not: { p: 'relation', a: 'self', b: 'target', is: 'self' } },
+          ],
+        },
+        do: [{ e: 'heal', to: 'self', amount: { sum: [2, { slotLevel: true }] } }],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('sculptSpells', {
+    origin: 'subclass',
+    modifiers: [{ m: 'tag', tags: ['sculptSpells'] }],
+  }),
+  A.feature('mindlessRage', {
+    origin: 'subclass',
+    modifiers: [
+      {
+        m: 'conditionImmunity',
+        conditions: ['charmed', 'frightened'],
+        when: { p: 'hasStatus', who: 'self', status: 'rage' },
+      },
+    ],
+  }),
+  A.feature('magicalDiscoveries', { origin: 'subclass' }),
+  A.feature('improvedCircleForms', {
+    origin: 'subclass',
+    modifiers: [
+      { m: 'tag', tags: ['lunarRadiance'] },
+      {
+        m: 'rollBonus',
+        on: { roll: 'save', ability: 'con' },
+        value: { max: [1, { abilityMod: 'wis' }] },
+        when: { p: 'hasStatus', who: 'self', status: 'wildShape' },
+      },
+    ],
+  }),
+  A.feature('wholenessOfBody', {
+    origin: 'subclass',
+    grants: {
+      actions: ['wholenessOfBody'],
+      resources: [{ res: 'wholenessOfBody', max: { max: [1, { abilityMod: 'wis' }] } }],
+    },
+  }),
+  A.feature('elementalAffinity', {
+    origin: 'subclass',
+    modifiers: [{ m: 'resistance', types: ['fire'], level: 'resist' }],
+    triggers: [
+      {
+        on: 'damageDealt',
+        as: 'actor',
+        if: {
+          all: [
+            { p: 'action', isSpell: true },
+            { p: 'damageType', in: ['fire', 'cold', 'lightning', 'acid', 'poison'] },
+          ],
+        },
+        do: [{ e: 'damage', to: 'target', amount: { max: [1, { abilityMod: 'cha' }] }, type: 'fire' }],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('darkOnesOwnLuck', {
+    origin: 'subclass',
+    grants: {
+      reactions: ['darkOnesOwnLuck'],
+      resources: [{ res: 'darkOnesOwnLuck', max: { max: [1, { abilityMod: 'cha' }] } }],
+    },
+  }),
+  // ─── Призывы 4-го круга ───
+  A.feature('guardianOfFaithAura', {
+    origin: 'monster',
+    aura: {
+      id: 'guardianOfFaith',
+      radius: { ft: 10 },
+      affects: 'enemies',
+      oncePerTurn: true,
+      onEnter: [
+        {
+          e: 'save',
+          who: 'target',
+          ability: 'dex',
+          dc: { spellSave: 'self' },
+          onFail: [{ e: 'damage', to: 'target', type: 'radiant', amount: 20 }],
+          onSuccess: [{ e: 'damage', to: 'target', type: 'radiant', amount: 10 }],
+        },
+      ],
+      onTurnStart: [
+        {
+          e: 'save',
+          who: 'target',
+          ability: 'dex',
+          dc: { spellSave: 'self' },
+          onFail: [{ e: 'damage', to: 'target', type: 'radiant', amount: 20 }],
+          onSuccess: [{ e: 'damage', to: 'target', type: 'radiant', amount: 10 }],
+        },
+      ],
+    },
+  }),
 ];
 
 export const reactions: ReactionDef[] = [
@@ -623,6 +910,61 @@ export const reactions: ReactionDef[] = [
       },
     ],
   }),
+  A.reaction('countercharm', {
+    icon: 'bardic-inspiration',
+    window: 'afterRoll',
+    scope: { observerWithin: { ft: 30 } },
+    if: {
+      all: [
+        {
+          any: [
+            { p: 'relation', a: 'self', b: 'target', is: 'self' },
+            { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+          ],
+        },
+        { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 30 } },
+        { p: 'outcome', is: 'saveFailed' },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [
+      { e: 'adjustRoll', reroll: 'one', keep: 'best' },
+      { e: 'adjustRoll', reroll: 'one', keep: 'best' },
+    ],
+  }),
+  A.reaction('darkOnesOwnLuck', {
+    icon: 'hex',
+    window: 'afterRoll',
+    scope: 'self',
+    if: {
+      all: [
+        { not: { p: 'attack' } },
+        {
+          any: [
+            {
+              all: [
+                { p: 'outcome', is: 'saveFailed' },
+                { p: 'relation', a: 'self', b: 'target', is: 'self' },
+              ],
+            },
+            {
+              all: [
+                { not: { p: 'outcome', is: 'saveSucceeded' } },
+                { not: { p: 'outcome', is: 'saveFailed' } },
+                { p: 'relation', a: 'self', b: 'attacker', is: 'self' },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    cost: [{ res: 'darkOnesOwnLuck', amount: 1 }],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [{ e: 'adjustRoll', add: { dice: '1d10' } }],
+  }),
 ];
 
 export const resources: ResourceDef[] = [
@@ -679,6 +1021,16 @@ export const resources: ResourceDef[] = [
   A.resource('innateSorcery', { max: 2, recharge: 'longRest', ui: { panel: true } }),
   A.resource('sorceryPoints', {
     max: { level: { class: 'sorcerer' } },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
+  A.resource('wholenessOfBody', {
+    max: { max: [1, { abilityMod: 'wis' }] },
+    recharge: 'longRest',
+    ui: { panel: true },
+  }),
+  A.resource('darkOnesOwnLuck', {
+    max: { max: [1, { abilityMod: 'cha' }] },
     recharge: 'longRest',
     ui: { panel: true },
   }),
@@ -750,10 +1102,16 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
     { at: 1, value: 2 },
     { at: 3, value: 3 },
     { at: 5, value: 4 },
+    { at: 6, value: 4 },
+    { at: 7, value: 4 },
+    { at: 8, value: 4 },
   ]),
   A.table('halfCasterSlots2', [
     { at: 1, value: 0 },
     { at: 5, value: 2 },
+    { at: 6, value: 2 },
+    { at: 7, value: 3 },
+    { at: 8, value: 3 },
   ]),
   A.table('sneakAttackDice', [
     { at: 1, value: '1d6' },
@@ -844,6 +1202,24 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
     { at: 3, value: '4d10' },
     { at: 4, value: '5d10' },
     { at: 5, value: '6d10' },
+    { at: 6, value: '7d10' },
+    { at: 7, value: '8d10' },
+    { at: 8, value: '9d10' },
+    { at: 9, value: '10d10' },
+  ]),
+  A.table('unarmoredMovement', [
+    { at: 1, value: 0 },
+    { at: 2, value: 10 },
+    { at: 6, value: 15 },
+    { at: 10, value: 20 },
+    { at: 14, value: 25 },
+    { at: 18, value: 30 },
+  ]),
+  A.table('martialArtsDie', [
+    { at: 1, value: '1d6' },
+    { at: 5, value: '1d8' },
+    { at: 11, value: '1d10' },
+    { at: 17, value: '1d12' },
   ]),
   A.table('pactSlots1', [
     { at: 1, value: 1 },
@@ -858,7 +1234,28 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
   A.table('pactSlots3', [
     { at: 1, value: 0 },
     { at: 5, value: 2 },
+    { at: 7, value: 0 },
   ]),
+  A.table('pactSlots4', [
+    { at: 1, value: 0 },
+    { at: 7, value: 2 },
+  ]),
+  A.table(
+    'conjureMinorElementalsDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(2, at - 2)}d8` })),
+  ),
+  A.table(
+    'conjureWoodlandBeingsDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(5, at + 1)}d8` })),
+  ),
+  A.table(
+    'wallOfFireDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(5, at + 1)}d8` })),
+  ),
+  A.table(
+    'phantasmalKillerDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(4, at)}d10` })),
+  ),
   // Тождественная таблица: `{ table: 'slotLevel', by: 'slotLevel' }` — круг ячейки как число.
   A.table(
     'slotLevel',

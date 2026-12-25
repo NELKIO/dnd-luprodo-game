@@ -156,6 +156,8 @@ export const ValueExprSchema: z.ZodType<ValueExpr> = z.lazy(() =>
     z.strictObject({ max: z.array(ValueExprSchema).min(1) }),
     z.strictObject({ min: z.array(ValueExprSchema).min(1) }),
     z.strictObject({ resourceDie: IdSchema }),
+    z.strictObject({ slotLevel: z.literal(true) }),
+    z.strictObject({ resource: IdSchema, of: SubjectSchema.optional() }),
   ]),
 );
 

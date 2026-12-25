@@ -297,10 +297,11 @@ function RightOrb(props: { r: ResourcesVM }) {
 
 function SpellSlots(props: { r: ResourcesVM; costs: CostVM[] }) {
   const tip = useTip({ kind: 'rule', id: 'spellSlot' });
-  if (props.r.spellSlots.length === 0) return null;
+  const visible = props.r.spellSlots.filter((s) => s.max > 0);
+  if (visible.length === 0) return null;
   return (
     <div className="lp-slots" {...tip}>
-      {props.r.spellSlots.map((s) => (
+      {visible.map((s) => (
         <span key={s.level} className="lp-slots__level">
           <span className="lp-slots__roman">{roman(s.level)}</span>
           <Pips
@@ -362,7 +363,7 @@ export function ResourceBar(props: SlotProps) {
   const r = useSessionValue((vm) => (actor ? vm.resources(actor) : null));
   if (!actor || !r) return null;
   const cfg = LAYOUTS[props.layout];
-  const hasStrip = r.spellSlots.length > 0 || r.pools.length > 0;
+  const hasStrip = r.spellSlots.some((s) => s.max > 0) || r.pools.length > 0;
   if (cfg.tacticalOrb && !mobile) {
     return (
       <div

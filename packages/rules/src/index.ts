@@ -3,7 +3,23 @@
  * Без DOM, three и React; вся случайность — через `GameState.rng` (sfc32).
  */
 
+export {
+  type ActiveAuraEntry,
+  auraMatchesRecipient,
+  auraTurn,
+  collectActiveAuras,
+  pulseAuras,
+} from './combat/auras';
 export { FIRST_AID_DC, firstAid, rollDeathSave, stabilize } from './combat/death';
+export {
+  BASIC_POLYMORPH_ACTIONS,
+  BEAST_FORMS,
+  type BeastFormSpec,
+  beastFormActions,
+  isNaturalAttackAction,
+  NATURAL_ATTACK_IDS,
+  resolveBeastForm,
+} from './combat/forms';
 export {
   BREAK_HAZARD_RADIUS,
   damageProp,
@@ -11,6 +27,8 @@ export {
   hazardEntries,
   hazardTurn,
   igniteAt,
+  moveHazard,
+  pointToSegmentDist2D,
   touchesHazard,
 } from './combat/hazards';
 export { startCombat } from './combat/initiative';
@@ -50,6 +68,10 @@ export {
   type ActiveModifier,
   type CollectOptions,
   collectModifiers,
+  hasDirectTag,
+  hasFreedomOfMovement,
+  isBanished,
+  isEnclosedSphere,
   levelFactor,
   type ModifierSource,
 } from './modifiers/collect';
@@ -59,6 +81,7 @@ export {
   actionRange,
   effectiveAction,
   isAttackActionPart,
+  isCantripAttackAction,
   isLightExtraAttack,
   targetCount,
   type ValidateOptions,
@@ -155,6 +178,7 @@ export {
   DEFAULT_VISION_RANGE,
   EXTENDED_VISION_RANGE,
   facingBetween,
+  isMagicallyUnseenBy,
   isPointInVisionCone,
   observedByEnemies,
   VISION_CONE_ANGLE,

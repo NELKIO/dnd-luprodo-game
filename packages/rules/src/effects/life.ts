@@ -14,7 +14,7 @@ import { despawnSummon } from '../combat/summons';
 import type { EvalEvent } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import { emit } from '../events/emit';
-import { collectModifiers } from '../modifiers/collect';
+import { collectModifiers, isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { requireCreature, templateOf } from '../queries/creature';
 import { applyStatus, removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { concentrationCheck, endConcentration } from '../statuses/concentration';
@@ -63,9 +63,20 @@ export function setDeathSaves(draft: GameState, who: EntityId, s: number, f: num
   emit(draft, out, { t: 'deathSaves', who, s: next.s, f: next.f });
 }
 
+function triggerDeathWard(draft: GameState, c: Creature, content: ContentBundle, out: GameEvent[]): boolean {
+  const inst = c.statuses.find(
+    (s) =>
+      s.statusId === 'deathWard' ||
+      content.statuses[s.statusId]?.modifiers?.some((m) => m.m === 'tag' && m.tags.includes('deathWard')),
+  );
+  if (!inst) return false;
+  return removeStatusInstance(draft, c.id, inst.id, content, out);
+}
+
 function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEvent[]): void {
   setLife(draft, c, 'dead', out);
   removeStatuses(draft, c.id, 'wildShape', content, out);
+  removeStatuses(draft, c.id, 'polymorph', content, out);
   endConcentration(draft, c.id, content, out);
   for (const x of Object.values(draft.entities))
     if (x.summon?.ownerId === c.id) despawnSummon(draft, x.id, content, out);
@@ -76,11 +87,19 @@ function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEve
 export function killCreature(draft: GameState, who: EntityId, content: ContentBundle, out: GameEvent[]): void {
   const c = requireCreature(draft, who);
   if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return;
+  if (triggerDeathWard(draft, c, content, out)) {
+    if (c.hp.current <= 0) {
+      c.hp.current = 1;
+      setLife(draft, c, 'alive', out);
+    }
+    return;
+  }
   die(draft, c, content, out);
 }
 
 function dropToZero(draft: GameState, c: Creature, overflow: number, content: ContentBundle, out: GameEvent[]): void {
   removeStatuses(draft, c.id, 'wildShape', content, out);
+  removeStatuses(draft, c.id, 'polymorph', content, out);
   if (!isCharacter(c, content) || overflow >= c.hp.max) {
     die(draft, c, content, out);
     return;
@@ -152,6 +171,8 @@ export function applyDamage(
 ): number {
   const c = requireCreature(draft, target);
   if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return 0;
+  if (isBanished(draft, c, content)) return 0;
+  if (isEnclosedSphere(draft, c, content) && dmg.source !== target) return 0;
   const r = resistanceOf(draft, target, dmg.type, content, dmg.source, event);
   let amount = Math.max(0, dmg.amount);
   if (r.immune) amount = 0;
@@ -181,8 +202,13 @@ export function applyDamage(
   const hadTemp = c.hp.temp > 0;
   const absorbed = Math.min(c.hp.temp, amount);
   c.hp.temp -= absorbed;
-  if (hadTemp && c.hp.temp === 0 && c.statuses.some((s) => s.statusId === 'armorOfAgathys')) {
-    removeStatuses(draft, target, 'armorOfAgathys', content, out);
+  if (hadTemp && c.hp.temp === 0) {
+    if (c.statuses.some((s) => s.statusId === 'armorOfAgathys')) {
+      removeStatuses(draft, target, 'armorOfAgathys', content, out);
+    }
+    if (c.statuses.some((s) => s.statusId === 'polymorph')) {
+      removeStatuses(draft, target, 'polymorph', content, out);
+    }
   }
   const rest = amount - absorbed;
   if (rest > 0) {
@@ -190,8 +216,13 @@ export function applyDamage(
       if (!dmg.secondary || rest >= c.hp.max) damageAtZero(draft, c, rest, dmg.crit, content, out);
     } else {
       const overflow = rest - c.hp.current;
-      c.hp.current = Math.max(0, c.hp.current - rest);
-      if (c.hp.current === 0) dropToZero(draft, c, overflow, content, out);
+      if (c.hp.current - rest <= 0 && triggerDeathWard(draft, c, content, out)) {
+        c.hp.current = 1;
+        c.life.state = 'alive';
+      } else {
+        c.hp.current = Math.max(0, c.hp.current - rest);
+        if (c.hp.current === 0) dropToZero(draft, c, overflow, content, out);
+      }
     }
   }
   endStatusesOnEvent(
@@ -219,6 +250,7 @@ export function applyHealing(
 ): number {
   const c = requireCreature(draft, target);
   if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return 0;
+  if (isBanished(draft, c, content)) return 0;
   if (
     activeStatusIds(c, content).has('chillTouch') ||
     collectModifiers(draft, target, content, { unconditionalOnly: true }).some(

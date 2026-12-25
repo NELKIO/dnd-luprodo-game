@@ -18,7 +18,10 @@ export function pulseGuardians(draft: GameState, session: Session, who: string, 
     if (conc?.actionId !== spell.id) continue;
     const area = resolveArea(actor, spell.targeting, undefined, undefined);
     if (!area) continue;
-    const entities = creaturesInArea(draft, session.map, area).filter((id) => {
+    const entities = creaturesInArea(draft, session.map, area, {
+      content: session.content,
+      sourceId: actor.id,
+    }).filter((id) => {
       const t = draft.entities[id];
       if (
         !t ||

@@ -180,6 +180,14 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
   immunities: z.array(DamageTypeSchema).optional(),
   conditionImmunities: z.array(IdSchema).optional(),
   senses: z.array(z.strictObject({ sense: z.enum(SENSES), range: DistanceSchema })).optional(),
+  summonScaling: z
+    .strictObject({
+      baseSlotLevel: z.number().int().min(1).max(9),
+      hpPerSlotAbove: z.number().int().min(0).optional(),
+      acPerSlotAbove: z.number().int().min(0).optional(),
+      multiattackHalfSlotLevel: z.boolean().optional(),
+    })
+    .optional(),
   tags: z.array(IdSchema).optional(),
   modelKey: z.string().min(1),
   portrait: z.string().optional(),

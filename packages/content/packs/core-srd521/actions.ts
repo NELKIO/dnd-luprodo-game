@@ -39,7 +39,8 @@ const UNARMED_PATCHES: Record<'damage' | 'grapple' | 'shovePush' | 'shoveProne',
 const unarmedVariants = (actionId: string, ids: (keyof typeof UNARMED_PATCHES)[]) =>
   ids.map((id) => A.variant(actionId, id, UNARMED_PATCHES[id]));
 
-function wildShape(form: 'wolf' | 'direWolf'): ActionDef['outcomes'] {
+function wildShape(form: 'wolf' | 'direWolf' | 'polarBear'): ActionDef['outcomes'] {
+  const formAction = form === 'polarBear' ? 'polarBearClaw' : form === 'direWolf' ? 'direBite' : 'beastBite';
   return {
     always: [
       {
@@ -50,7 +51,7 @@ function wildShape(form: 'wolf' | 'direWolf'): ActionDef['outcomes'] {
         else: [{ e: 'tempHp', to: 'self', amount: { level: { class: 'druid' } } }],
       },
       { e: 'applyStatus', to: 'self', status: 'wildShape', params: { form }, duration: { hours: 1 } },
-      { e: 'grantAction', action: form === 'wolf' ? 'beastBite' : 'direBite', until: { hours: 1 } },
+      { e: 'grantAction', action: formAction, until: { hours: 1 } },
       { e: 'grantAction', action: 'revertWildShape', until: { hours: 1 } },
     ],
   };
@@ -552,6 +553,10 @@ export const classActions: ActionDef[] = [
         requires: { p: 'hasFeature', who: 'self', feature: 'circleForms' },
         outcomes: wildShape('direWolf'),
       }),
+      A.variant('wildShape', 'polarBear', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'improvedCircleForms' },
+        outcomes: wildShape('polarBear'),
+      }),
     ],
   }),
   A.action('revertWildShape', {
@@ -699,6 +704,103 @@ export const classActions: ActionDef[] = [
     resolution: { kind: 'auto' },
     outcomes: { always: [selfStatus('empoweredSpell', END_OF_MY_TURN)] },
   }),
+  // ─── Действия 6–8 уровней и вспомогательные действия заклинаний 4-го круга ───
+  A.action('selfRestorationCleanse', {
+    icon: 'cure-wounds',
+    tags: [],
+    economy: 'free',
+    limits: { per: 'turn', count: 1 },
+    requires: {
+      any: [
+        { p: 'hasCondition', who: 'self', condition: 'charmed' },
+        { p: 'hasCondition', who: 'self', condition: 'frightened' },
+        { p: 'hasCondition', who: 'self', condition: 'poisoned' },
+      ],
+    },
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        { e: 'removeStatus', from: 'self', status: 'charmed' },
+        { e: 'removeStatus', from: 'self', status: { group: 'charm' } },
+        { e: 'removeStatus', from: 'self', status: 'frightened' },
+        { e: 'removeStatus', from: 'self', status: 'poisoned' },
+      ],
+    },
+  }),
+  A.action('wholenessOfBody', {
+    icon: 'wholeness-of-body',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'wholenessOfBody', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        {
+          e: 'heal',
+          to: 'self',
+          amount: {
+            max: [1, { sum: [{ table: 'martialArtsDie', by: { classLevel: 'monk' } }, { abilityMod: 'wis' }] }],
+          },
+        },
+      ],
+    },
+  }),
+  A.action('sorceryIncarnate', {
+    icon: 'innate-sorcery',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'sorceryPoints', amount: 2 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('innateSorcery', { minutes: 1 })] },
+  }),
+  A.action('redirectCompulsion', {
+    icon: 'compulsion',
+    tags: ['harmful'],
+    economy: 'bonus',
+    targeting: {
+      type: 'creature',
+      range: { ft: 60 },
+      filter: { p: 'hasStatus', who: 'target', status: 'compelled', from: 'self' },
+    },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'move', who: 'target', kind: 'push', d: { ft: 15 }, from: 'self', provokes: true }] },
+    variants: [
+      A.variant('redirectCompulsion', 'away', {}),
+      A.variant('redirectCompulsion', 'toward', {
+        outcomes: { always: [{ e: 'move', who: 'target', kind: 'pull', d: { ft: 15 }, from: 'self', provokes: true }] },
+      }),
+    ],
+  }),
+  A.action('freeEscape', {
+    icon: 'disengage',
+    tags: ['movement'],
+    economy: { movement: { ft: 5 } },
+    requires: {
+      any: [
+        { p: 'hasStatus', who: 'self', status: 'grappled' },
+        { p: 'hasStatus', who: 'self', status: 'restrained' },
+      ],
+    },
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        { e: 'removeStatus', from: 'self', status: 'grappled' },
+        { e: 'removeStatus', from: 'self', status: 'restrained' },
+      ],
+    },
+  }),
+  A.action('revertPolymorph', {
+    icon: 'wild-shape',
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'removeStatus', from: 'self', status: 'polymorph' }] },
+  }),
 ];
 
 export const monsterActions: ActionDef[] = [
@@ -769,6 +871,122 @@ export const monsterActions: ActionDef[] = [
           // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
           then: [KNOCK_PRONE],
         },
+      ],
+    },
+  }),
+  // ─── Атаки звериных обликов (Polymorph / Improved Circle Forms) и призывов 4-го круга ───
+  A.action('giantApeFist', {
+    icon: 'unarmed-strike',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 10 } },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [{ e: 'damage', amount: { sum: [{ dice: '3d10' }, { abilityMod: 'str' }] }, type: 'bludgeoning' }],
+    },
+  }),
+  A.action('giantApeRock', {
+    icon: 'throw',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 50 } },
+    resolution: { kind: 'attack', attack: 'rangedWeapon' },
+    outcomes: {
+      onHit: [{ e: 'damage', amount: { sum: [{ dice: '7d6' }, { abilityMod: 'str' }] }, type: 'bludgeoning' }],
+    },
+  }),
+  A.action('giantCrocodileBite', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 10 } },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', amount: { sum: [{ dice: '3d10' }, { abilityMod: 'str' }] }, type: 'piercing' },
+        {
+          e: 'if',
+          cond: { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов
+          then: [{ e: 'applyStatus', to: 'target', status: 'restrained', duration: 'permanent' }],
+        },
+      ],
+    },
+  }),
+  A.action('polarBearClaw', {
+    icon: 'melee-attack',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [{ e: 'damage', amount: { sum: [{ dice: '2d6' }, { abilityMod: 'attack' }] }, type: 'slashing' }],
+    },
+  }),
+  A.action('constrictorBite', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 10 } },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', amount: { sum: [{ dice: '2d6' }, { abilityMod: 'attack' }] }, type: 'bludgeoning' },
+        {
+          e: 'if',
+          cond: { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов
+          then: [
+            {
+              e: 'save',
+              who: 'target',
+              ability: 'str',
+              dc: { formula: 'weaponMastery' },
+              onFail: [{ e: 'applyStatus', to: 'target', status: 'restrained', duration: 'permanent' }],
+            },
+          ],
+        },
+      ],
+    },
+  }),
+  A.action('trexBite', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 10 } },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', amount: { sum: [{ dice: '4d12' }, { abilityMod: 'str' }] }, type: 'piercing' },
+        {
+          e: 'if',
+          cond: { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов
+          then: [GRAPPLE],
+        },
+      ],
+    },
+  }),
+  A.action('faithfulHoundBite', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    outcomes: {
+      onHit: [{ e: 'damage', amount: { dice: '4d8' }, type: 'piercing' }],
+    },
+  }),
+  A.action('giantInsectPoisonJab', {
+    icon: 'bite',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', amount: { sum: [{ dice: '1d6' }, 3, { slotLevel: true }] }, type: 'piercing' },
+        { e: 'damage', amount: { dice: '1d4' }, type: 'poison' },
       ],
     },
   }),

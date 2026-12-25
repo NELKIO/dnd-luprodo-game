@@ -197,12 +197,23 @@ const SHEET_EQUIP_ORDER: EquipSlot[] = [
   'ring1',
   'ring2',
 ];
-const SMITE_ACTIONS = new Set(['divineSmite', 'searingSmite']);
+const SMITE_ACTIONS = new Set([
+  'divineSmite',
+  'searingSmite',
+  'wrathfulSmite',
+  'thunderousSmite',
+  'shiningSmite',
+  'staggeringSmite',
+  'eldritchSmite',
+]);
 const WEAPON_DISPLAY_ACTIONS = new Set(['meleeAttack', 'rangedAttack', 'throw', 'offhandAttack']);
 function hasSmiteOpening(s: GameState, actorId: EntityId): boolean {
   return Object.values(s.entities).some(
     (e) =>
-      e.life.state !== 'dead' && e.statuses.some((st) => st.statusId === 'smiteOpening' && st.sourceId === actorId),
+      e.life.state !== 'dead' &&
+      e.statuses.some(
+        (st) => (st.statusId === 'smiteOpening' || st.statusId === 'eldritchSmiteOpening') && st.sourceId === actorId,
+      ),
   );
 }
 function hotbarTier(def: ActionDef, smiteReady = false): NonNullable<HotbarSlotVM['tier']> {
@@ -234,8 +245,48 @@ export function durationText(d: InstanceDuration | DurationSpec, s?: GameState):
   return { key: `ui.duration.${d.until}.${d.which}.self` };
 }
 
+const EXPLICIT_BUFF_STATUSES = new Set([
+  'deathWard',
+  'freedomOfMovement',
+  'fireShieldWarm',
+  'fireShieldChill',
+  'greaterInvisibility',
+  'stoneskin',
+  'shadowOfMoil',
+  'auraOfLife',
+  'auraOfPurity',
+  'auraOfVitality',
+  'fountOfMoonlight',
+  'conjureMinorElementals',
+  'conjureWoodlandBeings',
+  'mantleOfMajesty',
+  'divinationOmen',
+  'shadowStep',
+  'bastionWard1',
+  'bastionWard2',
+  'bastionWard3',
+  'bastionWard4',
+  'bastionWard5',
+]);
+
+const EXPLICIT_DEBUFF_STATUSES = new Set([
+  'banished',
+  'confused',
+  'compelled',
+  'dominated',
+  'phantasmalKiller',
+  'waterySphereEngulfed',
+  'vitriolicBurn',
+  'enemyAnalyzed',
+  'clairvoyantLink',
+  'irrationalFear',
+  'worldTreeRooted',
+]);
+
 /** Знак статуса для портрета: усиление, ослабление или нейтральный. */
 function polarityOf(content: ContentBundle, statusId: string): StatusChipVM['polarity'] {
+  if (EXPLICIT_BUFF_STATUSES.has(statusId)) return 'buff';
+  if (EXPLICIT_DEBUFF_STATUSES.has(statusId)) return 'debuff';
   const def = content.statuses[statusId];
   if (!def) return 'neutral';
   if (def.groups?.includes('condition') || def.groups?.includes('mastery') || def.implies?.length) return 'debuff';
@@ -410,6 +461,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
       ...(turnDone ? { turnDone: true } : {}),
       ...(c.summon ? { isSummon: true } : {}),
+      ...(activeStatusIds(c, content).has('banished') ? { banished: true } : {}),
       ...(up ? { levelUp: { level: up } } : {}),
     };
   };
@@ -746,6 +798,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
         ...(turnDone ? { turnDone: true } : {}),
         ...(c?.summon ? { isSummon: true } : {}),
+        ...(c && activeStatusIds(c, content).has('banished') ? { banished: true } : {}),
       };
     });
     return { inCombat: s.mode === 'combat', round: cs.round, currentIndex: cs.index, entries };
@@ -1813,7 +1866,10 @@ export function createViewModels(deps: VmDeps): ViewModels {
           name: toUi(m.name),
           ...(m.portrait ? { portrait: m.portrait } : {}),
           level: to,
-          choices: to % 4 === 0 ? (['asi', 'feat'] as const).slice() : [],
+          choices:
+            to % 4 === 0 || (to === 6 && m.classes.some((cl) => cl.classId === 'fighter'))
+              ? (['asi', 'feat'] as const).slice()
+              : [],
         })),
       stats: [
         {

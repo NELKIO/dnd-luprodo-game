@@ -3,12 +3,13 @@
  * (вариант, апкаст, рост заговора), выбор оружия, проверка доступности, экономии, стоимости и целей —
  * с объяснением всех причин отказа (`CondResult`, коды → `rules.reason.<code>`).
  */
+import { BASIC_POLYMORPH_ACTIONS, beastFormActions, isNaturalAttackAction } from '../combat/forms';
 import { summonLanding } from '../combat/summons';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
-import { collectModifiers } from '../modifiers/collect';
+import { collectModifiers, hasDirectTag, isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { characterLevel, defaultSpellSlotLevel, equippedItem, featuresOf } from '../queries/creature';
 import { standUpCost } from '../queries/speed';
 import { parseDice } from '../rng/dice';
@@ -22,7 +23,7 @@ import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } fr
 import type { ActionId, EntityId, ValueExpr } from '../types/core';
 import type { CompiledMap } from '../types/map';
 import type { Creature, EquipSlot, GameState } from '../types/state';
-import { actionSource, actionsAllowed, ECONOMY, usageOf } from './economy';
+import { actionSource, actionsAllowed, attacksPerAction, ECONOMY, usageOf } from './economy';
 import { BASE_REACH, EPS, lineOfSightFn, mapProp, reachOf } from './targets';
 
 // ─── Итоговое описание действия ──────────────────────────────────────────────
@@ -214,7 +215,7 @@ export function weaponFor(
   content: ContentBundle,
   itemId?: string,
 ): WeaponUse {
-  if (def.resolution.kind !== 'attack' || ['beastBite', 'direBite'].includes(def.id)) return { hand: 'main' };
+  if (def.resolution.kind !== 'attack' || isNaturalAttackAction(def, c, content)) return { hand: 'main' };
   const kind = def.resolution.attack;
   if (kind === 'unarmed' || kind === 'meleeSpell' || kind === 'rangedSpell') return { hand: 'main' };
   const off = effectsUseWeaponDamage(def.outcomes.onHit, 'off');
@@ -248,6 +249,51 @@ export function weaponFor(
     return { itemId: it.itemId, def: it.def, slot, hand: off ? 'off' : 'main' };
   }
   return { hand: 'main' };
+}
+
+/** War Magic (Eldritch Knight L7) & Valor Bard L6 Extra Attack: заговор за действие вместо одной атаки. */
+export function isCantripAttackAction(state: GameState, c: Creature, def: ActionDef, content: ContentBundle): boolean {
+  if (def.economy !== 'action' || def.spell?.level !== 0) return false;
+  if (state.combat?.turn.actorId === c.id && state.combat.turn.attacksLeft > 0 && state.combat.turn.cantripAttackUsed)
+    return false;
+  if (attacksPerAction(state, c.id, content) < 2) return false;
+  return hasDirectTag(state, c, content, 'cantripExtraAttack');
+}
+
+const NON_STACKING_METAMAGIC_ACTIONS = new Set([
+  'quickenedSpell',
+  'twinnedSpell',
+  'heightenedSpell',
+  'carefulSpell',
+  'subtleSpell',
+  'distantSpell',
+  'extendedSpell',
+  'transmutedSpell',
+]);
+
+const NON_STACKING_METAMAGIC_SELF_STATUSES = new Set([
+  'quickenedSpellReady',
+  'twinnedSpellReady',
+  'subtleSpellReady',
+  'distantSpellReady',
+  'extendedSpellReady',
+  'transmutedSpellReady',
+]);
+
+function activeMetamagicCount(state: GameState, c: Creature): number {
+  let count = 0;
+  for (const s of c.statuses) {
+    if (NON_STACKING_METAMAGIC_SELF_STATUSES.has(s.statusId)) count += 1;
+  }
+  const hasHeightened = Object.values(state.entities).some((e) =>
+    e.statuses.some((s) => s.statusId === 'heightenedSpellReady' && s.sourceId === c.id),
+  );
+  if (hasHeightened) count += 1;
+  const hasCareful = Object.values(state.entities).some((e) =>
+    e.statuses.some((s) => s.statusId === 'carefulSpellWard' && s.sourceId === c.id),
+  );
+  if (hasCareful) count += 1;
+  return count;
 }
 
 /** Часть действия «Атака»: атака оружием или безоружным ударом за действие (не заклинание). */
@@ -343,16 +389,18 @@ export function actionRange(
     const far = w.rangeLong ?? w.rangeNormal;
     if (far) return toMeters(far);
   }
+  const distant = !!def.spell && c.statuses.some((s) => s.statusId === 'distantSpellReady');
   if (range === 'reach') {
-    if (['beastBite', 'direBite'].includes(def.id)) return BASE_REACH;
+    if (isNaturalAttackAction(def, c, content)) return BASE_REACH;
     if (unarmedLineage(def, content)) return BASE_REACH;
     // Естественное оружие и с Reach — досягаемость существа; оружие без
     // Reach (в том числе во второй руке при Reach в основной) — 1,5 м.
     if (w?.properties.includes('reach') || weapon.slot === undefined) return reachOf(state, c, content);
     return BASE_REACH;
   }
-  if (range === 'touch') return BASE_REACH;
-  return toMeters(range);
+  if (range === 'touch') return distant ? toMeters({ ft: 30 }) : BASE_REACH;
+  const baseMeters = toMeters(range);
+  return distant ? baseMeters * 2 : baseMeters;
 }
 
 // ─── Проверка ───────────────────────────────────────────────────────────────
@@ -453,7 +501,8 @@ function economyReasons(
   const e = def.economy;
   if (e === 'reaction') out.push({ code: 'reactionOnly' });
   else if (e === 'action') {
-    const attackLeft = isAttackActionPart(def) && turn.attacksLeft > 0;
+    const attackLeft =
+      (isAttackActionPart(def) || isCantripAttackAction(state, c, def, content)) && turn.attacksLeft > 0;
     if (
       !attackLeft &&
       !quickened(c, def) &&
@@ -532,7 +581,8 @@ export function validateAction(
     reasons.push({ code: 'bonusActionsBlocked' });
   if (def.spell || def.tags.includes('spell')) {
     const moon =
-      featuresOf(c, content).includes('circleForms') && ['cureWounds', 'moonbeam', 'starryWisp'].includes(def.id);
+      featuresOf(c, content).includes('circleForms') &&
+      ['cureWounds', 'moonbeam', 'starryWisp', 'conjureAnimals', 'fountOfMoonlight'].includes(def.id);
     if (
       collectModifiers(state, c.id, content).some(
         ({ mod, source }) =>
@@ -542,6 +592,18 @@ export function validateAction(
       )
     )
       reasons.push({ code: 'spellcastingBlocked' });
+  }
+  if (hasDirectTag(state, c, content, 'polymorphed')) {
+    const poly = c.statuses.find((s) => s.statusId === 'polymorph');
+    const allowedBeast = new Set([...beastFormActions(poly?.params, content), ...BASIC_POLYMORPH_ACTIONS]);
+    if (!allowedBeast.has(def.id)) reasons.push({ code: 'actionUnavailable', params: { action: def.id } });
+  }
+  if (NON_STACKING_METAMAGIC_ACTIONS.has(def.id)) {
+    const sorceryIncarnate =
+      hasDirectTag(state, c, content, 'sorceryIncarnate') &&
+      (hasDirectTag(state, c, content, 'innateSorcery') || c.statuses.some((s) => s.statusId === 'innateSorcery'));
+    const maxMeta = sorceryIncarnate ? 2 : 1;
+    if (activeMetamagicCount(state, c) >= maxMeta) reasons.push({ code: 'limitReached', params: { per: 'turn' } });
   }
   const mark = markForMove(def.id);
   if (mark) {
@@ -637,6 +699,10 @@ function targetReasons(
         continue;
       }
       if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
+      if (id !== c.id && isBanished(state, tc, content)) out.push({ code: 'invalidTarget', params: { target: id } });
+      if (id !== c.id && (isEnclosedSphere(state, tc, content) || isEnclosedSphere(state, c, content))) {
+        out.push({ code: 'invalidTarget', params: { target: id } });
+      }
       if (id !== c.id && creatureDistance(c, tc) > range + EPS)
         out.push({ code: 'tooFar', params: { m: range, target: id } });
       const hostileAction =
@@ -713,22 +779,38 @@ function targetReasons(
     }
   } else if (t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
     const p = safeTargets.point;
+    const moveHazardFx = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find(
+      (e): e is Extract<Effect, { e: 'hazard'; op: 'move' }> => e.e === 'hazard' && e.op === 'move',
+    );
     const center =
       def.id === 'moveMoonbeam'
         ? state.hazards.find((h) => h.hazard === 'moonbeam' && h.concentrationOf === c.id)?.center
-        : def.id === 'callLightningBolt'
-          ? c.concentration?.point
-          : undefined;
-    if (def.id === 'moveMoonbeam' && !center) out.push({ code: 'invalidPoint' });
-    const range = center
-      ? toMeters({ ft: 60 })
+        : moveHazardFx
+          ? state.hazards.find(
+              (h) => h.hazard === moveHazardFx.hazard && (h.concentrationOf === c.id || h.ownerId === c.id),
+            )?.center
+          : def.id === 'callLightningBolt'
+            ? c.concentration?.point
+            : undefined;
+    if ((def.id === 'moveMoonbeam' || moveHazardFx !== undefined) && !center) out.push({ code: 'invalidPoint' });
+    const distant = !!def.spell && c.statuses.some((s) => s.statusId === 'distantSpellReady');
+    const baseRange = center
+      ? moveHazardFx?.maxDistance
+        ? toMeters(moveHazardFx.maxDistance)
+        : def.id === 'moveMoonbeam' || def.id === 'callLightningBolt'
+          ? toMeters({ ft: 60 })
+          : t.type === 'point'
+            ? toMeters(t.range)
+            : Number.POSITIVE_INFINITY
       : t.type === 'point'
         ? toMeters(t.range)
         : t.range
           ? toMeters(t.range)
           : Number.POSITIVE_INFINITY;
+    const range = distant && Number.isFinite(baseRange) ? baseRange * 2 : baseRange;
     if (!p) out.push({ code: 'noPoint' });
     else {
+      if (isEnclosedSphere(state, c, content) && distanceToPoint(c, p) > EPS) out.push({ code: 'invalidPoint' });
       const distance = center
         ? Math.sqrt((center.x - p.x) ** 2 + (center.y - p.y) ** 2 + (center.z - p.z) ** 2)
         : distanceToPoint(c, p);

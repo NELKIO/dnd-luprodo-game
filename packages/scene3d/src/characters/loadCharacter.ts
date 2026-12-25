@@ -27,10 +27,22 @@ import {
 import { applyCharacterAppearance, type CharacterAppearance3D, disposeAppearance, proportions } from './appearance3d';
 import { createEquipmentRig, type EquipmentRig, findNode } from './equipmentVisuals';
 import { dressPortrait } from './portraitCostume';
+import {
+  createProceduralBeastCharacter,
+  createProceduralSummonCharacter,
+  PROCEDURAL_BEAST_DEFS,
+  PROCEDURAL_SUMMON_DEFS,
+  type ProceduralBeastForm,
+  type ProceduralSummonId,
+  proceduralSummonIdOf,
+} from './proceduralCreatures';
+
+export type { ProceduralBeastForm, ProceduralSummonId };
+export { PROCEDURAL_BEAST_DEFS, PROCEDURAL_SUMMON_DEFS, proceduralSummonIdOf };
 
 export type RigKind = 'kaykit' | 'skeleton' | 'wolf' | 'procedural';
 
-export type WildShapeForm = 'wolf' | 'direWolf';
+export type WildShapeForm = 'wolf' | 'direWolf' | ProceduralBeastForm;
 
 export interface CharacterDef {
   base: string;
@@ -506,7 +518,7 @@ export const SPIRITUAL_WEAPON_DEF: CharacterDef = {
   radius: 0.36,
 };
 
-/** Профили 3D-форм Дикого облика (`wildShape`) на базе модели волка. */
+/** Профили 3D-форм Дикого облика (`wildShape`) и Превращения (`polymorph`). */
 export const WILD_SHAPE_DEFS: Record<WildShapeForm, CharacterDef> = {
   wolf: {
     base: 'oga-animated-wolf/wolf',
@@ -523,6 +535,7 @@ export const WILD_SHAPE_DEFS: Record<WildShapeForm, CharacterDef> = {
     radius: 0.62,
     tint: [2.35, 2.55, 3.15],
   },
+  ...PROCEDURAL_BEAST_DEFS,
 };
 
 /** Запасной вид для неизвестного `modelKey`. */
@@ -598,10 +611,21 @@ const martial: ClipMap = {
   rally: { clip: 'Cheer', impactAt: 0.22, timeScale: 1.45, endAt: 0.75 },
   guard: { clip: 'Block', impactAt: 0.32, timeScale: 1.25 },
   invoke: { clip: 'Spellcast_Raise', impactAt: 0.35, timeScale: 1.65, endAt: 0.88 },
+  phase_blink: { clip: ['Dodge_Forward', 'Dodge_Backward'], impactAt: 0.46, timeScale: 1.5, endAt: 0.82 },
+  elemental_burst: { clip: ['2H_Melee_Attack_Spin', 'Spellcast_Raise'], impactAt: 0.44, timeScale: 1.2, endAt: 0.88 },
 };
 const CLIPS: Record<RigKind, ClipMap> = {
   kaykit: {
     ...martial,
+    channel: { clip: ['Spellcast_Long', 'Spellcast_Raise'], impactAt: 0.42, timeScale: 1.08, endAt: 0.88 },
+    smite_cleave: {
+      clip: ['2H_Melee_Attack_Chop', '2H_Melee_Attack_Slice'],
+      impactAt: 0.46,
+      timeScale: 1.15,
+      endAt: 0.88,
+    },
+    ward_guard: { clip: ['Blocking', 'Block'], impactAt: 0.3, timeScale: 1.2, endAt: 0.85 },
+    beast_roar: { clip: ['Cheer', 'Spellcast_Raise'], impactAt: 0.34, timeScale: 1.25, endAt: 0.82 },
     proneLoop: { clip: 'Sit_Floor_Idle' },
     idle: { clip: 'Idle' },
     walk: { clip: 'Walking_A' },
@@ -624,6 +648,15 @@ const CLIPS: Record<RigKind, ClipMap> = {
   },
   skeleton: {
     ...martial,
+    channel: { clip: ['Spellcast_Summon', 'Spellcast_Long'], impactAt: 0.42, timeScale: 1.08, endAt: 0.88 },
+    smite_cleave: {
+      clip: ['1H_Melee_Attack_Jump_Chop', '2H_Melee_Attack_Chop'],
+      impactAt: 0.46,
+      timeScale: 1.15,
+      endAt: 0.88,
+    },
+    ward_guard: { clip: ['Block', 'Block_Hit'], impactAt: 0.3, timeScale: 1.2, endAt: 0.85 },
+    beast_roar: { clip: ['Taunt', 'Cheer'], impactAt: 0.34, timeScale: 1.25, endAt: 0.82 },
     idle: { clip: 'Idle_Combat' },
     walk: { clip: 'Walking_A' },
     run: { clip: 'Running_A' },
@@ -644,6 +677,12 @@ const CLIPS: Record<RigKind, ClipMap> = {
     rally: { clip: 'ATK2' },
     guard: { clip: 'rotation', endAt: 0.5 },
     invoke: { clip: 'ATK2' },
+    channel: { clip: 'ATK2', impactAt: 0.4, timeScale: 0.9 },
+    smite_cleave: { clip: 'ATK1', impactAt: 0.45, timeScale: 1.1 },
+    ward_guard: { clip: 'rotation', impactAt: 0.3, endAt: 0.55 },
+    phase_blink: { clip: 'run', impactAt: 0.45, timeScale: 1.6, endAt: 0.65 },
+    elemental_burst: { clip: 'rotation', impactAt: 0.45, timeScale: 1.35, endAt: 0.85 },
+    beast_roar: { clip: 'ATK2', impactAt: 0.35, timeScale: 1.05 },
     // У волка нет шага: бег с уменьшенной скоростью.
     walk: { clip: 'run', timeScale: 0.55 },
     run: { clip: 'run', timeScale: 1.1 },
@@ -770,16 +809,15 @@ export class SpiritualWeaponAnimator implements CharacterAnimator {
     const done = new Promise<void>((r) => {
       resolveDone = r;
     });
-    const duration =
-      s === 'attack_melee' || s === 'attack_ranged' || s === 'cast'
-        ? 0.44
-        : s === 'death'
-          ? 0.42
-          : s === 'spawn'
-            ? 0.38
-            : 0.28;
-    const impactAt =
-      s === 'attack_melee' || s === 'attack_ranged' || s === 'cast' ? 0.18 : s === 'death' ? 0.16 : duration * 0.45;
+    const isStrike =
+      s === 'attack_melee' ||
+      s === 'attack_heavy' ||
+      s === 'attack_ranged' ||
+      s === 'cast' ||
+      s === 'smite_cleave' ||
+      s === 'elemental_burst';
+    const duration = isStrike ? 0.44 : s === 'death' ? 0.42 : s === 'spawn' ? 0.38 : 0.32;
+    const impactAt = isStrike ? 0.18 : s === 'death' ? 0.16 : duration * 0.45;
     this.oneShot = {
       state: s,
       elapsed: 0,
@@ -825,7 +863,14 @@ export class SpiritualWeaponAnimator implements CharacterAnimator {
     const o = this.oneShot;
     if (o) {
       const u = THREE.MathUtils.clamp(o.elapsed / o.duration, 0, 1);
-      if (o.state === 'attack_melee' || o.state === 'attack_ranged' || o.state === 'cast') {
+      if (
+        o.state === 'attack_melee' ||
+        o.state === 'attack_heavy' ||
+        o.state === 'attack_ranged' ||
+        o.state === 'cast' ||
+        o.state === 'smite_cleave' ||
+        o.state === 'elemental_burst'
+      ) {
         const side = o.variant % 2 === 0 ? 1 : -1;
         if (u < 0.34) {
           // Резкий светящийся замах назад и вверх.
@@ -1240,15 +1285,19 @@ function createSpiritualWeaponCharacter(
   };
 }
 
-/** Создать 3D-вид зверя для статуса `wildShape` (`'wolf'` — лесной волк 1.0, `'direWolf'` — лунный альфа-волк 1.32). */
+/** Создать 3D-вид зверя для статуса `wildShape` (`wolf`, `direWolf`, `polarBear`, …) или `polymorph`. */
 export function createWildShapeCharacter(
-  assets: AssetLoader,
+  assets: AssetLoader | null,
   mats: MaterialFactory,
   c: Pick<Creature, 'id'>,
   form: WildShapeForm,
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
 ): CharacterView {
   const def = WILD_SHAPE_DEFS[form];
+  if (def.rig === 'procedural' || def.base.startsWith('proc:')) {
+    return createProceduralBeastCharacter(mats, c, form as ProceduralBeastForm, onMesh);
+  }
+  if (!assets) throw new Error(`scene3d.assetsUnavailable: ${def.base}`);
   const key = form === 'direWolf' ? 'wildShape:direWolf' : 'wildShape:wolf';
   const shape = modelScaleFor(def);
   const src = assets.get(def.base);
@@ -1345,6 +1394,10 @@ export function createCharacter(
 ): CharacterView {
   if (c.modelKey === 'spiritual-weapon') {
     return createSpiritualWeaponCharacter(mats, c, onMesh);
+  }
+  const summonId = proceduralSummonIdOf(c);
+  if (summonId) {
+    return createProceduralSummonCharacter(mats, c, summonId, onMesh);
   }
   if (!assets) throw new Error(`scene3d.assetsUnavailable: ${c.modelKey}`);
   const { key, def } = characterDefFor(c);

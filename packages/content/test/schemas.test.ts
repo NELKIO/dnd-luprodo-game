@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   ActionDefSchema,
   ActionExtensionSchema,
+  AuraDefSchema,
   ConditionSchema,
   CreatureTemplateSchema,
   DistanceSchema,
   EffectSchema,
+  FeatureDefSchema,
   HouseRuleDefSchema,
   MapDefRecordSchema,
   ModifierSchema,
@@ -223,5 +225,99 @@ describe('мир', () => {
     const h = { source: 'original', license: 'project', id: 'karmicDice', name: 'n', description: 'd', default: false };
     expect(HouseRuleDefSchema.safeParse(h).success).toBe(true);
     expect(HouseRuleDefSchema.safeParse({ ...h, id: 'flying' }).success).toBe(false);
+  });
+
+  it('Levels 6-8 schema extensions: AuraDef, minRoll, ability.set, line/move hazards, fromResource, belowSlot, spellSchool, summonScaling, ValueExpr slotLevel/resource', () => {
+    const aura = {
+      id: 'auraOfProtection',
+      radius: { ft: 10 },
+      affects: 'allies',
+      includeSelf: true,
+      requiresConscious: true,
+      modifiers: [
+        {
+          m: 'rollBonus',
+          on: { roll: 'save', ability: 'all' },
+          value: { max: [1, { abilityMod: 'cha', of: 'source' }] },
+        },
+      ],
+      onTurnStart: [{ e: 'heal', to: 'target', amount: 1 }],
+      oncePerTurn: true,
+    };
+    expect(AuraDefSchema.safeParse(aura).success).toBe(true);
+    expect(
+      FeatureDefSchema.safeParse({
+        ...PROV,
+        id: 'auraOfProtection',
+        name: 'n',
+        description: 'd',
+        origin: 'class',
+        aura,
+      }).success,
+    ).toBe(true);
+    expect(
+      StatusDefSchema.safeParse({
+        ...PROV,
+        id: 'auraOfLife',
+        name: 'n',
+        description: 'd',
+        auras: [aura],
+      }).success,
+    ).toBe(true);
+    expect(
+      ModifierSchema.safeParse({
+        m: 'minRoll',
+        on: { roll: 'check', ability: 'all' },
+        min: 10,
+        requiresProficiency: true,
+      }).success,
+    ).toBe(true);
+    expect(ModifierSchema.safeParse({ m: 'ability', ability: 'str', set: 23 }).success).toBe(true);
+    expect(
+      EffectSchema.safeParse({
+        e: 'hazard',
+        op: 'create',
+        hazard: 'wallOfFire',
+        at: 'point',
+        radius: { ft: 60 },
+        shape: 'line',
+        width: { ft: 10 },
+        triggerOnCreate: true,
+      }).success,
+    ).toBe(true);
+    expect(
+      EffectSchema.safeParse({
+        e: 'hazard',
+        op: 'move',
+        hazard: 'waterySphere',
+        maxDistance: { ft: 30 },
+        triggerOnEnter: true,
+      }).success,
+    ).toBe(true);
+    expect(EffectSchema.safeParse({ e: 'modifyWindow', op: 'reduceDamage', fromResource: 'arcaneWard' }).success).toBe(
+      true,
+    );
+    expect(EffectSchema.safeParse({ e: 'resource', res: 'spellSlot', delta: 1, level: 'belowSlot' }).success).toBe(
+      true,
+    );
+    expect(ConditionSchema.safeParse({ p: 'action', isSpell: true, spellSchool: 'divination' }).success).toBe(true);
+    expect(ValueExprSchema.safeParse({ slotLevel: true }).success).toBe(true);
+    expect(ValueExprSchema.safeParse({ resource: 'arcaneWard', of: 'self' }).success).toBe(true);
+    expect(
+      CreatureTemplateSchema.safeParse({
+        ...PROV,
+        id: 'aberrantSpirit',
+        name: 'n',
+        kind: 'monster',
+        size: 'medium',
+        creatureType: 'aberration',
+        abilities: { str: 16, dex: 10, con: 15, int: 16, wis: 10, cha: 6 },
+        speed: { ft: 30 },
+        hp: { max: 40 },
+        proficiencies: { saves: [], skills: {}, weapons: [], armor: [] },
+        summonScaling: { baseSlotLevel: 4, hpPerSlotAbove: 10, acPerSlotAbove: 1, multiattackHalfSlotLevel: true },
+        modelKey: 'spirit',
+      }).success,
+    ).toBe(true);
   });
 });

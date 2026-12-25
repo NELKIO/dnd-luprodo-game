@@ -61,7 +61,8 @@ export function hitChance(
       dist = convolve(dist, scale(diceDistribution(b.value.dice), b.factor));
     } else {
       // кость внутри составного выражения — по матожиданию
-      dist = shift(dist, evaluateValue(b.value, { state, content, roles: { self: b.owner } }) * b.factor);
+      const roles = b.source !== undefined ? { self: b.owner, source: b.source } : { self: b.owner };
+      dist = shift(dist, evaluateValue(b.value, { state, content, roles }) * b.factor);
     }
   }
 

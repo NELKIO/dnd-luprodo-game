@@ -45,6 +45,7 @@ import {
   speciesResources,
   speciesTables,
 } from './species';
+import { spellCreatures } from './spellCreatures';
 import { spellActionPatches, spellListsPatch, spellReactions, spells, spellTables } from './spells';
 import { hazards, statuses } from './statuses';
 import {
@@ -78,6 +79,11 @@ export const extended2024: ContentPack = {
             grants: [{ feature: 'combatSuperiority' }, { feature: 'studentOfWar' }],
             choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 3, id: 'maneuvers', replaceOn: 'levelUp' }],
           },
+          {
+            level: 7,
+            grants: [{ feature: 'knowYourEnemy' }],
+            choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 2, id: 'maneuvers', replaceOn: 'levelUp' }],
+          },
         ],
       }),
       A.subclass('assassin', {
@@ -97,6 +103,13 @@ export const extended2024: ContentPack = {
         },
       }),
       A.feature('studentOfWar', { origin: 'subclass' }),
+      A.feature('knowYourEnemy', {
+        origin: 'subclass',
+        grants: {
+          actions: ['knowYourEnemy'],
+          resources: [{ res: 'knowYourEnemy', max: 1 }],
+        },
+      }),
       A.feature('maneuverTripAttack', { origin: 'subclass', grants: { actions: ['tripAttack'] } }),
       A.feature('maneuverPrecisionAttack', { origin: 'subclass', grants: { reactions: ['precisionAttack'] } }),
       A.feature('maneuverRiposte', { origin: 'subclass', grants: { reactions: ['riposte'] } }),
@@ -165,6 +178,23 @@ export const extended2024: ContentPack = {
           ],
         },
       }),
+      A.action('knowYourEnemy', {
+        icon: 'study',
+        tags: [],
+        economy: 'bonus',
+        costs: [{ res: 'knowYourEnemy', amount: 1 }],
+        targeting: {
+          type: 'creature',
+          range: { ft: 30 },
+          filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' },
+        },
+        resolution: { kind: 'auto' },
+        outcomes: { always: [{ e: 'applyStatus', to: 'target', status: 'enemyAnalyzed', duration: { minutes: 1 } }] },
+        variants: [
+          A.variant('knowYourEnemy', 'free', { costs: [{ res: 'knowYourEnemy', amount: 1 }] }),
+          A.variant('knowYourEnemy', 'superiorityDie', { costs: [{ res: 'superiorityDice', amount: 1 }] }),
+        ],
+      }),
       A.action('tollTheDead', {
         icon: 'toll-the-dead',
         tags: ['spell', 'cantrip', 'harmful'],
@@ -229,9 +259,27 @@ export const extended2024: ContentPack = {
       ...classOptionReactions,
       ...subclassReactions,
     ],
-    statuses: [...statuses, ...classOptionStatuses, ...subclassStatuses],
+    statuses: [
+      A.status('enemyAnalyzed', {
+        icon: 'study',
+        modifiers: [
+          {
+            m: 'rollMode',
+            on: { roll: 'attack', side: 'against' },
+            mode: 'advantage',
+            when: { p: 'relation', a: 'attacker', b: 'source', is: 'self' },
+          },
+        ],
+        endsOn: [
+          { event: 'attackRolled', as: 'target', if: { p: 'relation', a: 'attacker', b: 'source', is: 'self' } },
+        ],
+      }),
+      ...statuses,
+      ...classOptionStatuses,
+      ...subclassStatuses,
+    ],
     hazards: [...hazards],
-    creatures: [...classOptionCreatures, ...subclassCreatures],
+    creatures: [...spellCreatures, ...classOptionCreatures, ...subclassCreatures],
     resources: [
       A.resource('superiorityDice', {
         max: { table: 'superiorityDiceCount', by: { classLevel: 'fighter' } },
@@ -239,6 +287,7 @@ export const extended2024: ContentPack = {
         die: { table: 'superiorityDie' },
         ui: { panel: true },
       }),
+      A.resource('knowYourEnemy', { max: 1, recharge: 'longRest', ui: { panel: true } }),
       ...speciesResources,
       ...featResources,
       ...classOptionResources,

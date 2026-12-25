@@ -72,6 +72,28 @@ function weaponMatches(w: WeaponInfo, f: WeaponFilter): boolean {
   );
 }
 
+function segmentsIntersect2D(
+  ax: number,
+  az: number,
+  bx: number,
+  bz: number,
+  cx: number,
+  cz: number,
+  dx: number,
+  dz: number,
+): boolean {
+  const cross = (ux: number, uz: number, vx: number, vz: number) => ux * vz - uz * vx;
+  const rX = bx - ax,
+    rZ = bz - az;
+  const sX = dx - cx,
+    sZ = dz - cz;
+  const denom = cross(rX, rZ, sX, sZ);
+  if (Math.abs(denom) <= EPS) return false;
+  const t = cross(cx - ax, cz - az, sX, sZ) / denom;
+  const u = cross(cx - ax, cz - az, rX, rZ) / denom;
+  return t >= -EPS && t <= 1 + EPS && u >= -EPS && u <= 1 + EPS;
+}
+
 /** Дальность чувств: шаблон + безусловные модификаторы `sense` (берётся наибольшая), м. */
 export function obscured(state: GameState, content: ContentBundle, c: Creature, to: Vec3, d: number): boolean {
   if (!state.hazards.length) return false;
@@ -82,6 +104,9 @@ export function obscured(state: GameState, content: ContentBundle, c: Creature, 
   const length2 = dx * dx + dy * dy + dz * dz;
   const blocked = state.hazards.some((h) => {
     if (!content.hazards[h.hazard]?.blocksSight) return false;
+    if (h.shape === 'line' && h.end) {
+      return segmentsIntersect2D(from.x, from.z, to.x, to.z, h.center.x, h.center.z, h.end.x, h.end.z);
+    }
     const x = h.center.x - from.x,
       y = h.center.y - from.y,
       z = h.center.z - from.z;
@@ -192,13 +217,15 @@ export function testPredicate(p: Predicate, ctx: EvalContext): PredicateValue {
       const id = ctx.event.action;
       if (id === undefined) return yes(false);
       if (p.id !== undefined && p.id !== id) return yes(false);
-      const needsDef = p.tag !== undefined || p.isSpell !== undefined || p.spellLevelMin !== undefined;
+      const needsDef =
+        p.tag !== undefined || p.isSpell !== undefined || p.spellLevelMin !== undefined || p.spellSchool !== undefined;
       if (!needsDef) return yes(true);
       const def = content.actions[id];
       if (!def) return yes(false);
       if (p.tag !== undefined && !(def.tags as string[]).includes(p.tag)) return yes(false);
       const isSpell = def.spell !== undefined || def.tags.includes('spell');
       if (p.isSpell !== undefined && p.isSpell !== isSpell) return yes(false);
+      if (p.spellSchool !== undefined && def.spell?.school !== p.spellSchool) return yes(false);
       if (p.spellLevelMin !== undefined) {
         const level = ctx.event.slotLevel ?? def.spell?.level;
         if (level === undefined || level < p.spellLevelMin) return yes(false);
@@ -283,9 +310,16 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
     case 'canReact': {
       if (c.life.state !== 'alive') return yes(false);
       if (activeStatusIds(c, content).has('incapacitated')) return yes(false);
+      if (c.statuses.some((s) => s.statusId === 'confused')) return yes(false);
       if (state.combat?.turn.reactionUsed[c.id]) return yes(false);
       const mods = collectModifiers(state, c.id, content, { unconditionalOnly: true });
-      return yes(!mods.some((a) => a.mod.m === 'block' && a.mod.what === 'reactions'));
+      return yes(
+        !mods.some(
+          (a) =>
+            (a.mod.m === 'block' && a.mod.what === 'reactions') ||
+            (a.mod.m === 'tag' && a.mod.tags.includes('preventReactions')),
+        ),
+      );
     }
     case 'canSee': {
       const blind = activeStatusIds(c, content).has('blinded');

@@ -12,6 +12,7 @@
  */
 import { relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
+import { isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { equippedItem } from '../queries/creature';
 import { inArea } from '../spatial/aoe';
 import { type CoverDegree, coverBetween } from '../spatial/cover';
@@ -61,7 +62,8 @@ export function creatureCover(state: GameState, from: Vec3, to: Vec3, exclude: E
   const y0 = from.y + EYE_HEIGHT;
   const y1 = to.y + TARGET_CENTER_HEIGHT;
   for (const c of Object.values(state.entities)) {
-    if (exclude.includes(c.id) || c.life.state === 'dead') continue;
+    if (exclude.includes(c.id) || c.life.state === 'dead' || c.statuses.some((s) => s.statusId === 'banished'))
+      continue;
     const t = ((c.pos.x - from.x) * dx + (c.pos.z - from.z) * dz) / len2;
     if (t <= 0 || t >= 1) continue;
     const px = from.x + dx * t;
@@ -129,10 +131,21 @@ export function resolveArea(
   const width = t.width ? toMeters(t.width) : undefined;
   if (t.origin === 'point') {
     if (!point) return undefined;
+    let dir = direction;
+    if (!dir && (t.shape === 'line' || t.shape === 'cone')) {
+      const dx = point.x - actor.pos.x;
+      const dz = point.z - actor.pos.z;
+      const len = Math.sqrt(dx * dx + dz * dz);
+      if (t.shape === 'line') {
+        dir = len > EPS ? { x: -dz / len, y: 0, z: dx / len } : { x: 1, y: 0, z: 0 };
+      } else {
+        dir = len > EPS ? { x: dx / len, y: 0, z: dz / len } : { x: 0, y: 0, z: 1 };
+      }
+    }
     return {
       shape: t.shape,
       origin: { ...point },
-      ...(direction ? { dir: direction } : {}),
+      ...(dir ? { dir } : {}),
       size,
       ...(width !== undefined ? { width } : {}),
       fromHeight: TARGET_CENTER_HEIGHT,
@@ -235,18 +248,33 @@ export function creaturesInArea(
   state: GameState,
   map: CompiledMap | undefined,
   a: ResolvedArea,
-  opts?: { excludeNeutral?: boolean },
+  opts?: { excludeNeutral?: boolean; content?: ContentBundle; sourceId?: EntityId },
 ): EntityId[] {
   const view = map ? mapView(map, state) : undefined;
+  const content = opts?.content;
+  const caster = opts?.sourceId ?? a.exclude;
+  const casterEntity = caster !== undefined ? state.entities[caster] : undefined;
+  const casterEnclosed =
+    casterEntity !== undefined &&
+    (content
+      ? isEnclosedSphere(state, casterEntity, content)
+      : casterEntity.statuses.some((s) => s.statusId === 'resilientSphere'));
   return Object.values(state.entities)
-    .filter(
-      (c) =>
-        !c.fled &&
-        c.life.state !== 'dead' &&
-        c.id !== a.exclude &&
-        !(opts?.excludeNeutral && c.faction === 'neutral') &&
-        creatureInArea(c, a),
-    )
+    .filter((c) => {
+      if (c.fled || c.life.state === 'dead' || c.id === a.exclude) return false;
+      if (opts?.excludeNeutral && c.faction === 'neutral') return false;
+      const banished = content ? isBanished(state, c, content) : c.statuses.some((s) => s.statusId === 'banished');
+      if (banished) return false;
+      const enclosed = content
+        ? isEnclosedSphere(state, c, content)
+        : c.statuses.some((s) => s.statusId === 'resilientSphere');
+      if (casterEnclosed && c.id !== caster) return false;
+      if (enclosed && c.id !== caster) {
+        const originOutside = caster !== undefined || flatDistance(a.origin, c.pos) > footprintRadius(c.size) + EPS;
+        if (originOutside) return false;
+      }
+      return creatureInArea(c, a);
+    })
     .filter((c) => !view || hasLineOfSight(view, a.origin, c.pos, { fromHeight: a.fromHeight }))
     .map((c) => c.id)
     .sort();
@@ -263,6 +291,7 @@ export function hostileAdjacent(
     (x) =>
       x.id !== c.id &&
       x.life.state === 'alive' &&
+      !x.statuses.some((s) => s.statusId === 'banished') &&
       relationOf(c, x) === 'enemy' &&
       creatureDistance(c, x) <= BASE_REACH + EPS &&
       !incapacitated(x) &&

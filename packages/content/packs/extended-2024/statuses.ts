@@ -293,6 +293,169 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('duelistParry', { icon: 'shield', modifiers: [{ m: 'ac', add: { pb: 'self' } }] }),
+  spell('auraOfVitality', 'healing-word', [{ m: 'grant', actions: ['vitalityPulse'] }]),
+  spell('auraOfLife', 'aura-of-life', [], {
+    auras: [
+      {
+        radius: { ft: 30 },
+        affects: 'allies',
+        includeSelf: true,
+        modifiers: [{ m: 'resistance', types: ['necrotic'], level: 'resist' }],
+        onTurnStart: [
+          {
+            e: 'if',
+            cond: { p: 'hp', who: 'target', cmp: '<=', value: 0 },
+            // biome-ignore lint/suspicious/noThenProperty: Effect branch
+            then: [{ e: 'heal', to: 'target', amount: 1 }],
+          },
+        ],
+      },
+    ],
+  }),
+  spell('auraOfPurity', 'aura-of-purity', [], {
+    auras: [
+      {
+        radius: { ft: 30 },
+        affects: 'allies',
+        includeSelf: true,
+        modifiers: [
+          { m: 'resistance', types: ['poison'], level: 'resist' },
+          advantage({ roll: 'save', ability: 'con' }),
+          advantage({ roll: 'save', ability: 'wis' }),
+          advantage({ roll: 'save', ability: 'cha' }),
+          {
+            ...allSaves,
+            when: {
+              any: [
+                { p: 'hasCondition', who: 'self', condition: 'blinded' },
+                { p: 'hasCondition', who: 'self', condition: 'charmed' },
+                { p: 'hasCondition', who: 'self', condition: 'deafened' },
+                { p: 'hasCondition', who: 'self', condition: 'frightened' },
+                { p: 'hasCondition', who: 'self', condition: 'paralyzed' },
+                { p: 'hasCondition', who: 'self', condition: 'poisoned' },
+                { p: 'hasCondition', who: 'self', condition: 'stunned' },
+              ],
+            },
+          },
+          { m: 'tag', tags: ['auraOfPurity'] },
+        ],
+      },
+    ],
+  }),
+  spell('fountOfMoonlight', 'fount-of-moonlight', [
+    { m: 'resistance', types: ['radiant'], level: 'resist' },
+    { m: 'damageBonus', on: { attack: 'melee' }, type: 'radiant', value: { dice: '2d6' } },
+    { m: 'grant', reactions: ['moonlightBlaze'] },
+    illuminated,
+  ]),
+  spell('graspingVineActive', 'grasping-vine', [{ m: 'tag', tags: ['graspingVine'] }]),
+  spell('vitriolicBurn', 'vitriolic-sphere', [], {
+    triggers: [
+      {
+        on: 'turnEnd',
+        do: [
+          { e: 'damage', type: 'acid', amount: { dice: '5d4' }, to: 'self' },
+          { e: 'removeStatus', from: 'self', status: 'vitriolicBurn' },
+        ],
+      },
+    ],
+  }),
+  spell('stormSphereLink', 'storm-sphere', [
+    {
+      m: 'rollMode',
+      on: { ...by, attack: 'spell' },
+      mode: 'advantage',
+      when: {
+        all: [
+          { p: 'action', id: 'stormSphereBolt' },
+          { p: 'inHazard', who: 'target', hazard: 'stormSphere' },
+        ],
+      },
+    },
+  ]),
+  spell('waterySphereEngulfed', 'watery-sphere', [], {
+    implies: ['restrained'],
+    endsOn: [endSave('str')],
+  }),
+  spell('radiantGlow', 'sickening-radiance', [illuminated, noStealth]),
+  spell(
+    'shadowOfMoil',
+    'shadow-of-moil',
+    [
+      { m: 'resistance', types: ['radiant'], level: 'resist' },
+      ward,
+      advantage(by),
+      { m: 'tag', tags: ['heavilyObscured'] },
+    ],
+    {
+      triggers: [
+        {
+          on: 'damageTaken',
+          as: 'target',
+          if: {
+            all: [
+              { p: 'attack', kind: 'melee' },
+              { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+              { p: 'distance', a: 'self', b: 'attacker', cmp: '<=', d: { ft: 10 } },
+            ],
+          },
+          do: [{ e: 'damage', to: 'attacker', type: 'necrotic', amount: { dice: '2d8' } }],
+        },
+      ],
+    },
+  ),
+  spell('privateSanctumWard', 'shield', [
+    {
+      ...advantage({ roll: 'save', ability: 'wis' }),
+      when: {
+        all: [
+          inZone('privateSanctum'),
+          {
+            any: [
+              { p: 'action', spellSchool: 'divination' },
+              { p: 'action', spellSchool: 'enchantment' },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      ...advantage({ roll: 'save', ability: 'int' }),
+      when: {
+        all: [
+          inZone('privateSanctum'),
+          {
+            any: [
+              { p: 'action', spellSchool: 'divination' },
+              { p: 'action', spellSchool: 'enchantment' },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      ...advantage({ roll: 'save', ability: 'cha' }),
+      when: {
+        all: [
+          inZone('privateSanctum'),
+          {
+            any: [
+              { p: 'action', spellSchool: 'divination' },
+              { p: 'action', spellSchool: 'enchantment' },
+            ],
+          },
+        ],
+      },
+    },
+    { m: 'tag', tags: ['sanctumWarded'], when: inZone('privateSanctum') },
+  ]),
+  spell('privateSanctumBlocked', 'counterspell', [
+    { m: 'tag', tags: ['teleportBlocked'], when: inZone('privateSanctum') },
+  ]),
+  spell('stoneBarrierCover', 'shield', [
+    { m: 'ac', add: 2, when: inZone('stoneBarrier') },
+    { m: 'rollBonus', on: { roll: 'save', ability: 'dex' }, value: 2, when: inZone('stoneBarrier') },
+  ]),
 ];
 
 const zone = (status: string): Effect => ({ e: 'applyStatus', status, duration: { rounds: 1 } });
@@ -310,6 +473,72 @@ const sleet: Effect[] = [
   },
 ];
 const fire: ValueExpr = { table: 'sphereFireDice', by: 'slotLevel' };
+const stormWind: Effect[] = [
+  {
+    e: 'save',
+    who: 'target',
+    ability: 'str',
+    dc: { spellSave: 'self' },
+    onFail: [{ e: 'damage', type: 'bludgeoning', amount: { table: 'stormSphereWindDice', by: 'slotLevel' } }],
+  },
+];
+const wateryEngulf: Effect[] = [
+  {
+    e: 'if',
+    cond: { not: { p: 'hasStatus', who: 'target', status: 'waterySphereEngulfed', from: 'self' } },
+    // biome-ignore lint/suspicious/noThenProperty: Effect branch
+    then: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'str',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'applyStatus', status: 'waterySphereEngulfed', duration: 'concentration' }],
+      },
+    ],
+  },
+];
+const sicken: Effect[] = [
+  {
+    e: 'save',
+    who: 'target',
+    ability: 'con',
+    dc: { spellSave: 'self' },
+    onFail: [
+      { e: 'damage', type: 'radiant', amount: { dice: '4d10' } },
+      { e: 'applyStatus', status: 'exhaustion', level: 1, duration: 'concentration' },
+      { e: 'applyStatus', status: 'radiantGlow', duration: 'concentration' },
+      { e: 'removeStatus', status: 'invisible' },
+      { e: 'removeStatus', status: 'vanished' },
+      { e: 'removeStatus', status: 'hidden' },
+    ],
+  },
+];
+const sanctumTick: Effect[] = [
+  {
+    e: 'if',
+    cond: friend,
+    // biome-ignore lint/suspicious/noThenProperty: Effect branch
+    then: [zone('privateSanctumWard')],
+    else: [zone('privateSanctumBlocked')],
+  },
+];
+const animalPackHit: Effect[] = [
+  {
+    e: 'if',
+    cond: { p: 'relation', a: 'self', b: 'target', is: 'enemy' },
+    // biome-ignore lint/suspicious/noThenProperty: Effect branch
+    then: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'damage', type: 'slashing', amount: { table: 'conjureAnimalsDice', by: 'slotLevel' } }],
+      },
+    ],
+  },
+];
 const splash = (id: string, type: DamageType, table: string): HazardDef => {
   const amount: ValueExpr = { table, by: 'slotLevel' };
   const hit: Effect = {
@@ -385,5 +614,48 @@ export const hazards: HazardDef[] = [
     ],
     duration: { minutes: 1 },
     transforms: { douse: null, clear: null },
+  }),
+  A.hazard('stormSphere', {
+    layer: 'cloud',
+    difficultTerrain: true,
+    onEnter: stormWind,
+    onTurnEnd: stormWind,
+    duration: { minutes: 1 },
+    transforms: { clear: null },
+  }),
+  A.hazard('waterySphere', {
+    layer: 'ground',
+    onEnter: wateryEngulf,
+    duration: { minutes: 1 },
+    transforms: { clear: null },
+  }),
+  A.hazard('sickeningRadiance', {
+    layer: 'cloud',
+    onEnter: sicken,
+    onTurnStart: sicken,
+    duration: { minutes: 10 },
+    transforms: { clear: null },
+  }),
+  A.hazard('privateSanctum', {
+    layer: 'cloud',
+    onEnter: sanctumTick,
+    onTurnStart: sanctumTick,
+    duration: { hours: 24 },
+    transforms: { clear: null },
+  }),
+  A.hazard('stoneBarrier', {
+    layer: 'ground',
+    difficultTerrain: true,
+    onEnter: [zone('stoneBarrierCover')],
+    onTurnStart: [zone('stoneBarrierCover')],
+    duration: { minutes: 10 },
+    transforms: { clear: null },
+  }),
+  A.hazard('conjureAnimalsPack', {
+    layer: 'ground',
+    onEnter: animalPackHit,
+    onTurnEnd: animalPackHit,
+    duration: { minutes: 10 },
+    transforms: { clear: null },
   }),
 ];

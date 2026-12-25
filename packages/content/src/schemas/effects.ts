@@ -37,6 +37,7 @@ const effectUnion = () =>
       e: z.literal('modifyWindow'),
       op: z.enum(['interrupt', 'halveDamage', 'reduceDamage']),
       amount: ValueExprSchema.optional(),
+      fromResource: IdSchema.optional(),
     }),
     z.strictObject({
       e: z.literal('damage'),
@@ -111,7 +112,7 @@ const effectUnion = () =>
       who: SubjectSchema.optional(),
       res: IdSchema,
       delta: ValueExprSchema,
-      level: z.number().int().min(1).max(9).optional(),
+      level: z.union([z.number().int().min(1).max(9), z.literal('belowSlot')]).optional(),
     }),
     z.strictObject({
       e: z.literal('hazard'),
@@ -120,6 +121,16 @@ const effectUnion = () =>
       at: z.union([SubjectSchema, z.literal('point')]),
       radius: DistanceSchema,
       duration: DurationSpecSchema.optional(),
+      shape: z.enum(['circle', 'cube', 'line', 'ring']).optional(),
+      width: DistanceSchema.optional(),
+      triggerOnCreate: z.boolean().optional(),
+    }),
+    z.strictObject({
+      e: z.literal('hazard'),
+      op: z.literal('move'),
+      hazard: IdSchema,
+      maxDistance: DistanceSchema.optional(),
+      triggerOnEnter: z.boolean().optional(),
     }),
     z.strictObject({
       e: z.literal('hazard'),

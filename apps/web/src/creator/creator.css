@@ -898,27 +898,53 @@
 .cc-level__dots {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  margin-left: 6px;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 0 0 0 4px;
+  padding: 0;
+  border: 0;
 }
 
-.cc-level__dots i {
-  display: block;
-  width: 10px;
-  height: 10px;
+.cc-level__dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
   border-radius: 50%;
   border: 1px solid var(--cc-line-hi);
   background: var(--cc-bg);
+  color: var(--cc-dim);
+  font: 600 11px / 1 var(--cc-font);
+  cursor: pointer;
   transition:
     background-color 160ms ease,
     border-color 160ms ease,
+    color 160ms ease,
     box-shadow 160ms ease;
 }
 
-.cc-level__dots i[data-on="1"] {
+.cc-level__dot:hover {
+  border-color: var(--cc-gold);
+  color: var(--cc-text);
+}
+
+.cc-level__dot[data-on="1"] {
+  background: rgb(226 188 107 / 24%);
+  border-color: var(--cc-gold);
+  color: var(--cc-gold-hi);
+}
+
+.cc-level__dot[aria-pressed="true"] {
   background: var(--cc-gold);
   border-color: var(--cc-gold-hi);
+  color: var(--cc-bg);
   box-shadow: 0 0 8px rgb(226 188 107 / 55%);
+}
+
+.cc-seg.cc-feat-slots button {
+  font-size: 12px;
 }
 
 .cc-note {
@@ -2333,6 +2359,11 @@
   .cc-ab__stepper .cc-step {
     width: 40px;
     height: 40px;
+  }
+  .cc-level__dot {
+    width: 30px;
+    height: 30px;
+    font-size: 12px;
   }
   .cc-abilities__head,
   .cc-ab {

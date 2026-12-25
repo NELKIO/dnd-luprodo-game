@@ -12,6 +12,7 @@
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
+import { templateOf } from '../queries/creature';
 import { d20Test } from '../rolls/d20';
 import type { ContentBundle, EventType } from '../types/content';
 import type { EntityId, Subject } from '../types/core';
@@ -32,12 +33,18 @@ function clockOf(draft: GameState, owner: EntityId, sourceId: EntityId): EntityI
   return inOrder && alive ? sourceId : owner;
 }
 
+const EXTRAPLANAR_TYPES = new Set(['aberration', 'celestial', 'elemental', 'fey', 'fiend']);
+
 function expireDurations(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
   for (const c of Object.values(draft.entities)) {
     for (const inst of [...c.statuses]) {
       if (!c.statuses.includes(inst)) continue;
       if (durationExpires(inst.duration, at.phase, at.actor, clockOf(draft, c.id, inst.sourceId))) {
+        const permanentBanish =
+          inst.statusId === 'banished' &&
+          (inst.params?.permanent === true || EXTRAPLANAR_TYPES.has(templateOf(c, content)?.creatureType ?? ''));
         removeStatusInstance(draft, c.id, inst.id, content, out);
+        if (permanentBanish) c.fled = true;
       }
     }
     for (const g of [...(c.grantedActions ?? [])]) {

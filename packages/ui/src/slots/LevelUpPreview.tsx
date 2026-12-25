@@ -70,7 +70,7 @@ export function LevelUpPreview(_: SlotProps) {
             </div>
           </aside>
           <div className="lp-levelup__main">
-            <SectionTitle>{t('ui.levelUp.choice')}</SectionTitle>
+            <SectionTitle>{t('ui.levelUp.choice', { level: to })}</SectionTitle>
             <div className="lp-seg lp-levelup__mode">
               <button
                 type="button"

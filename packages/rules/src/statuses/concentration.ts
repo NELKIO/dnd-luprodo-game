@@ -65,7 +65,23 @@ export function endConcentration(draft: GameState, who: EntityId, content: Conte
       draft.hazards.splice(draft.hazards.indexOf(h), 1);
       emit(draft, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
     }
+  const concLevelKey = `concLevels:${who}`;
   const entities = Object.values(draft.entities);
+  for (const e of entities) {
+    for (const s of [...e.statuses]) {
+      if (!e.statuses.includes(s)) continue;
+      const lvlDelta = Number(s.params?.[concLevelKey] ?? 0);
+      if (lvlDelta <= 0 || s.level === undefined) continue;
+      const next = s.level - lvlDelta;
+      if (s.params) delete s.params[concLevelKey];
+      if (next <= 0) {
+        removeStatusInstance(draft, e.id, s.id, content, out);
+      } else {
+        s.level = next;
+        if (s.concentrationOf === who) delete s.concentrationOf;
+      }
+    }
+  }
   for (const id of conc.statusIds) {
     const owner = entities.find((e) => e.statuses.some((s) => s.id === id));
     if (owner) removeStatusInstance(draft, owner.id, id, content, out);

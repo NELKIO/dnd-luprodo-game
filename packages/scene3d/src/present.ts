@@ -430,7 +430,124 @@ const INVOKE = new Set([
   'divineSpark',
   'turnUndead',
 ]);
-const PRIMAL = new Set(['entangle', 'hailOfThorns', 'thornWhip', 'barkskin', 'shillelagh', 'goodberry']);
+const CHANNEL = new Set([
+  'arcaneEye',
+  'banishment',
+  'blackTentacles',
+  'blight',
+  'charmMonster',
+  'compulsion',
+  'confusion',
+  'conjureAnimals',
+  'conjureMinorElementals',
+  'conjureWoodlandBeings',
+  'divination',
+  'dominateBeast',
+  'faithfulHound',
+  'fountOfMoonlight',
+  'giantInsect',
+  'graspingVine',
+  'guardianOfFaith',
+  'hallucinatoryTerrain',
+  'locateCreature',
+  'moveConjureAnimals',
+  'moveWaterySphere',
+  'phantasmalKiller',
+  'polymorph',
+  'psychicLance',
+  'redirectCompulsion',
+  'resonantToll',
+  'revertPolymorph',
+  'shadowOfMoil',
+  'sorceryIncarnate',
+  'summonAberration',
+  'summonBeast',
+  'summonConstruct',
+  'summonElemental',
+  'summonFey',
+  'summonUndead',
+]);
+const SMITE_CLEAVE = new Set([
+  'staggeringSmite',
+  'eldritchSmite',
+  'branchesOfTheTree',
+  'divineSmite',
+  'searingSmite',
+  'shiningSmite',
+  'thunderousSmite',
+  'wrathfulSmite',
+]);
+const WARD_GUARD = new Set([
+  'projectedWard',
+  'countercharm',
+  'deathWard',
+  'auraOfProtection',
+  'auraOfLife',
+  'auraOfPurity',
+  'auraOfVitality',
+  'vitalityPulse',
+  'stoneskin',
+  'bastionOfLaw',
+  'wholenessOfBody',
+  'selfRestorationCleanse',
+  'fireShield',
+  'freedomOfMovement',
+  'resilientSphere',
+  'privateSanctum',
+]);
+const PHASE_BLINK = new Set([
+  'dimensionDoor',
+  'shadowStep',
+  'trickstersTransposition',
+  'mistyEscape',
+  'feyStepSpirit',
+  'feyStep',
+  'greaterInvisibility',
+  'blink',
+]);
+const ELEMENTAL_BURST = new Set([
+  'environmentalBurst',
+  'wallOfFire',
+  'iceStorm',
+  'vitriolicSphere',
+  'stormSphere',
+  'sickeningRadiance',
+  'controlWater',
+  'waterySphere',
+  'stoneShape',
+]);
+const BEAST_ROAR = new Set([
+  'giantApeFist',
+  'giantCrocodileBite',
+  'polarBearClaw',
+  'constrictorBite',
+  'trexBite',
+  'faithfulHoundBite',
+  'giantInsectPoisonJab',
+  'bestialRend',
+  'beastMaul',
+  'beastMaulForce',
+]);
+const PRIMAL = new Set([
+  'entangle',
+  'hailOfThorns',
+  'thornWhip',
+  'barkskin',
+  'shillelagh',
+  'goodberry',
+  'conjureWoodlandBeings',
+  'fountOfMoonlight',
+  'graspingVine',
+  'lashGraspingVine',
+  'giantInsect',
+  'polymorph',
+  'waterySphere',
+  'controlWater',
+  'conjureAnimals',
+  'summonBeast',
+  'summonFey',
+  'branchesOfTheTree',
+]);
 const DIVINE = new Set([
   'wordOfRadiance',
   'turnUndead',
@@ -440,19 +557,88 @@ const DIVINE = new Set([
   'bless',
   'shieldOfFaith',
   'spiritualWeaponStrike',
+  'guardianOfFaith',
+  'deathWard',
+  'auraOfLife',
+  'auraOfPurity',
+  'auraOfVitality',
+  'vitalityPulse',
+  'divination',
+  'staggeringSmite',
+  'shiningSmite',
+  'freedomOfMovement',
 ]);
 
-const BEAST_BITES = new Set(['beastBite', 'direBite', 'direWolfBite']);
+const BEAST_BITES = new Set([
+  'beastBite',
+  'direBite',
+  'direWolfBite',
+  'giantApeFist',
+  'giantCrocodileBite',
+  'polarBearClaw',
+  'constrictorBite',
+  'trexBite',
+  'faithfulHoundBite',
+  'giantInsectPoisonJab',
+  'bestialRend',
+  'beastMaul',
+  'beastMaulForce',
+]);
+
+const NON_PROJECTILE_TARGET_SPELLS = new Set([
+  'viciousMockery',
+  'hex',
+  'hailOfThorns',
+  'divineSmite',
+  'searingSmite',
+  'shiningSmite',
+  'thunderousSmite',
+  'wrathfulSmite',
+  'staggeringSmite',
+  'eldritchSmite',
+  'holdPerson',
+  'command',
+  'bane',
+  'blight',
+  'banishment',
+  'psychicLance',
+  'charmMonster',
+  'dominateBeast',
+  'phantasmalKiller',
+  'polymorph',
+  'resilientSphere',
+  'graspingVine',
+  'lashGraspingVine',
+  'redirectCompulsion',
+  'resonantToll',
+  'branchesOfTheTree',
+]);
+
+const TELEPORT_PORTAL_STYLE: Readonly<Record<string, 'arcane' | 'shadow' | 'fey' | 'trickster'>> = {
+  dimensionDoor: 'arcane',
+  shadowStep: 'shadow',
+  mistyEscape: 'shadow',
+  trickstersTransposition: 'trickster',
+  feyStepSpirit: 'fey',
+  feyStep: 'fey',
+  mistyStep: 'fey',
+};
 
 export function safeNpcSpeed(mult = 1): number {
   return Number.isFinite(mult) ? Math.max(1, mult) : 1;
 }
 
 export function actionAnimation(id: string, style: ActionStyle, twoHanded = false): AnimState {
+  if (CHANNEL.has(id)) return 'channel';
+  if (SMITE_CLEAVE.has(id)) return 'smite_cleave';
+  if (WARD_GUARD.has(id)) return 'ward_guard';
+  if (PHASE_BLINK.has(id)) return 'phase_blink';
+  if (ELEMENTAL_BURST.has(id)) return 'elemental_burst';
+  if (BEAST_ROAR.has(id)) return 'beast_roar';
   if (BATTLE_CRY.has(id)) return 'rally';
   if (BRACE.has(id)) return 'guard';
   if (INVOKE.has(id)) return 'invoke';
-  if (id === 'thornWhip' || id === 'chillTouch') return 'cast';
+  if (id === 'thornWhip' || id === 'chillTouch' || id === 'lashGraspingVine') return 'cast';
   if (style === 'ranged') return 'attack_ranged';
   if (style === 'self') return 'interact';
   if (style !== 'melee') return 'cast';
@@ -661,6 +847,8 @@ function createRun(
 
   // ─── Отдельные события ─────────────────────────────────────────────────────
 
+  let pendingPortalStyle: 'arcane' | 'shadow' | 'fey' | 'trickster' | null = null;
+
   async function presentEvent(e: GameEvent, skipOverride = false, contextActor?: EntityId): Promise<void> {
     if (!skipOverride && hooks.presentOverride && (await overridden(e, () => presentEvent(e, true, contextActor), 1)))
       return;
@@ -669,11 +857,31 @@ function createRun(
         if (e.kind === 'teleport') {
           const from = e.path[0];
           const to = e.path[e.path.length - 1];
-          if (from) dustRing(api.particles, new THREE.Vector3().copy(from), 0.4, 20);
+          const portalStyle = pendingPortalStyle;
+          pendingPortalStyle = null;
+          const aiK = npcMult(e.actor);
+          if (from) {
+            const fp = new THREE.Vector3().copy(from);
+            dustRing(api.particles, fp, 0.4, 20);
+            if (portalStyle) api.particles.combat?.portalBlink(fp, portalStyle, false, aiK);
+          }
           await camera?.acquire(to);
           impact([e]);
           if (to) {
-            dustRing(api.particles, new THREE.Vector3().copy(to), 0.4, 20);
+            const tp = new THREE.Vector3().copy(to);
+            dustRing(api.particles, tp, 0.4, 20);
+            if (portalStyle) {
+              api.particles.combat?.portalBlink(tp, portalStyle, true, aiK);
+              const flashCol =
+                portalStyle === 'shadow'
+                  ? '#6d2cd8'
+                  : portalStyle === 'fey'
+                    ? '#88f4ff'
+                    : portalStyle === 'trickster'
+                      ? '#ffd966'
+                      : '#b87cff';
+              api.flash(tp.clone().add(new THREE.Vector3(0, 1.0, 0)), flashCol, 10, 0.4 / aiK);
+            }
             if (camera) await api.wait(sp(220, e.actor));
           }
           return;
@@ -696,17 +904,64 @@ function createRun(
       }
       case 'reactionUsed': {
         const chest = api.point(e.who, 'chest');
+        const feet = api.point(e.who, 'feet');
         const shifted = await camera?.acquire(chest);
         impact([e]);
         if (!chest) return;
-        if (e.reaction === 'counterspell') {
+        const c = api.character(e.who);
+        const aiK = npcMult(contextActor ?? e.who);
+        const h = c?.height ?? 1.7;
+        const r = e.reaction;
+        if (r === 'counterspell') {
           api.particles.combat?.counterspell(chest);
           api.flash(chest, '#7f4bff', 10, 0.35);
           api.shake(0.13);
-        } else if (e.reaction === 'riposte' || e.reaction === 'hellishRebuke') {
+        } else if (r === 'riposte' || r === 'hellishRebuke') {
           api.particles.combat?.wave(chest, '#ff531a', 1.4);
-        } else if (e.reaction === 'shield' || e.reaction === 'parry' || e.reaction === 'maneuverParry') {
-          api.particles.combat?.shield(chest, api.character(e.who)?.height);
+        } else if (r === 'shield' || r === 'parry' || r === 'maneuverParry') {
+          api.particles.combat?.shield(chest, h);
+        } else if (
+          r === 'projectedWard' ||
+          r.startsWith('bastionShield') ||
+          r === 'protectiveField' ||
+          r === 'personalField' ||
+          r === 'valorDefense' ||
+          r === 'interception' ||
+          r === 'protection'
+        ) {
+          if (c) play(c, 'ward_guard', undefined, e.who);
+          api.particles.combat?.wardDeflect(
+            chest,
+            null,
+            r.startsWith('bastionShield') ? 'bastion' : 'projected',
+            h,
+            aiK,
+          );
+          api.flash(chest, r.startsWith('bastionShield') ? '#ffe074' : '#64d4ff', 10, 0.38 / aiK);
+        } else if (r === 'countercharm') {
+          if (c) play(c, 'ward_guard', undefined, e.who);
+          api.particles.combat?.sonicChime(feet ?? chest, 3.0, '#ffe074', aiK);
+          api.flash(chest, '#ffe074', 10, 0.4 / aiK);
+        } else if (r === 'mistyEscape') {
+          if (c) play(c, 'phase_blink', undefined, e.who);
+          api.particles.combat?.portalBlink(feet ?? chest, 'shadow', false, aiK);
+          api.flash(chest, '#7a34d8', 10, 0.38 / aiK);
+        } else if (r === 'branchesOfTheTree') {
+          if (c) play(c, 'smite_cleave', undefined, e.who);
+          api.particles.combat?.wave(feet ?? chest, '#5ce67e', 2.4, 0.44 / aiK);
+          api.flash(chest, '#6ef28a', 10, 0.4 / aiK);
+        } else if (r === 'darkOnesOwnLuck') {
+          api.particles.combat?.omenHalo(feet ?? chest, 'fiend', h, aiK);
+          api.flash(chest, '#ff5228', 10, 0.42 / aiK);
+        } else if (r === 'cosmicWeal' || r === 'cosmicWealSelf' || r === 'cosmicWoe' || r === 'cosmicWoeCast') {
+          api.particles.combat?.omenHalo(feet ?? chest, 'cosmic', h, aiK);
+          api.flash(chest, '#88c4ff', 10, 0.42 / aiK);
+        } else if (r === 'bendLuckBoon' || r === 'bendLuckBane' || r === 'bendLuckCast' || r === 'restoreBalance') {
+          api.particles.combat?.omenHalo(feet ?? chest, 'luck', h, aiK);
+          api.flash(chest, '#ff88e8', 10, 0.4 / aiK);
+        } else if (r === 'moonlightBlaze') {
+          api.particles.combat?.wave(chest, '#b8ecff', 2.0, 0.38 / aiK, true);
+          api.flash(chest, '#c8f0ff', 11, 0.4 / aiK);
         }
         if (shifted) await api.wait(sp(210, contextActor ?? e.who));
         return;
@@ -723,7 +978,7 @@ function createRun(
       }
       case 'statusApplied': {
         impact([e]);
-        if (e.statusId === 'wildShape') api.syncEntities?.();
+        if (e.statusId === 'wildShape' || e.statusId === 'polymorph') api.syncEntities?.();
         const c = api.character(e.target);
         if (!c) return;
         // В отличие от потери сознания, prone обратим даже в пределах одной пачки событий.
@@ -735,6 +990,33 @@ function createRun(
             api.particles?.combat?.wildShapeBurst(feet);
             api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#6ef28a', 11, 0.5);
           }
+        } else if (e.statusId === 'polymorph') {
+          const feet = api.point?.(e.target, 'feet');
+          if (feet) {
+            api.particles?.combat?.polymorphSpiral(feet);
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#7cf29a', 12, 0.55);
+          }
+        } else if (e.statusId === 'banished') {
+          const chest = api.point?.(e.target, 'chest');
+          if (chest) {
+            if (!contextActor) await camera?.acquire(chest, false);
+            api.particles?.combat?.banishmentRift(chest, false);
+            api.flash?.(chest, '#c48eff', 13, 0.52);
+            api.shake?.(0.18);
+          }
+        } else if (e.statusId === 'resilientSphere') {
+          const chest = api.point?.(e.target, 'chest');
+          if (chest) {
+            api.particles?.combat?.shield(chest, c.height);
+            api.flash?.(chest, '#9ae6ff', 10, 0.45);
+          }
+        } else if (e.statusId === 'fireShieldWarm' || e.statusId === 'fireShieldChill') {
+          const feet = api.point?.(e.target, 'feet');
+          if (feet) {
+            const warm = e.statusId === 'fireShieldWarm';
+            api.particles?.combat?.wave(feet, warm ? '#ff6418' : '#6ee4ff', 1.65, 0.45);
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), warm ? '#ff7424' : '#7ae8ff', 10, 0.45);
+          }
         }
         api.auras.add(`${e.target}:${e.instanceId}`, e.statusId, c.root, c.height);
         return;
@@ -742,13 +1024,26 @@ function createRun(
       case 'statusRemoved': {
         impact([e]);
         api.auras.remove(`${e.target}:${e.instanceId}`);
-        if (e.statusId === 'wildShape') api.syncEntities?.();
+        if (e.statusId === 'wildShape' || e.statusId === 'polymorph') api.syncEntities?.();
         const c = api.character(e.target);
         if (e.statusId === 'wildShape') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
             api.particles?.combat?.wildShapeBurst(feet);
             api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#8ef5b4', 10, 0.45);
+          }
+        } else if (e.statusId === 'polymorph') {
+          const feet = api.point?.(e.target, 'feet');
+          if (feet) {
+            api.particles?.combat?.polymorphSpiral(feet);
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#ffe888', 11, 0.5);
+          }
+        } else if (e.statusId === 'banished') {
+          const chest = api.point?.(e.target, 'chest');
+          if (chest) {
+            if (!contextActor) await camera?.acquire(chest, false);
+            api.particles?.combat?.banishmentRift(chest, true);
+            api.flash?.(chest, '#ffe478', 12, 0.5);
           }
         }
         if (e.statusId === 'prone' && c && api.session.getState().entities[e.target]?.life.state === 'alive')
@@ -853,9 +1148,41 @@ function createRun(
           api.setVisible(sc.id, true);
           if (feet) dustRing(api.particles, feet, 0.7, 36);
           if (chest) {
-            const isSpectral = c?.key === 'spiritual-weapon';
-            impactBurst(api.particles, chest, isSpectral ? 'radiant' : 'force');
-            if (isSpectral) api.flash(chest, '#ffd966', 11, 0.45);
+            const key = c?.key ?? '';
+            const isRadiant = key === 'spiritual-weapon' || key === 'summon:guardianOfFaith';
+            const isFrost = key === 'summon:faithfulHound' || key === 'summon:feySpirit';
+            const isNature = key === 'summon:giantInsect' || key === 'summon:bestialSpirit';
+            const isPsychic = key === 'summon:aberrantSpirit';
+            const isFire = key === 'summon:elementalSpirit';
+            const isNecro = key === 'summon:undeadSpirit';
+            const burstType = isRadiant
+              ? 'radiant'
+              : isFrost
+                ? 'cold'
+                : isNature
+                  ? 'poison'
+                  : isPsychic
+                    ? 'psychic'
+                    : isFire
+                      ? 'fire'
+                      : isNecro
+                        ? 'necrotic'
+                        : 'force';
+            impactBurst(api.particles, chest, burstType);
+            const flashCol = isRadiant
+              ? '#ffd966'
+              : isFrost
+                ? '#96e8ff'
+                : isNature
+                  ? '#68f28e'
+                  : isPsychic
+                    ? '#d270ff'
+                    : isFire
+                      ? '#ff8a34'
+                      : isNecro
+                        ? '#64e888'
+                        : '#c498ff';
+            if (isRadiant || key.startsWith('summon:')) api.flash(chest, flashCol, 11, 0.48);
           }
           if (c) {
             const h = play(c, 'spawn', undefined, speedActor);
@@ -957,21 +1284,13 @@ function createRun(
       if (e.roll.id) finalRolls.set(e.roll.id, e);
     }
     const ranged = style === 'ranged' || style === 'spellAttack';
-    const targetedFlight =
-      style === 'spellTarget' &&
-      !!firstTarget &&
-      ![
-        'viciousMockery',
-        'hex',
-        'hailOfThorns',
-        'divineSmite',
-        'searingSmite',
-        'holdPerson',
-        'command',
-        'bane',
-      ].includes(action);
+    const targetedFlight = style === 'spellTarget' && !!firstTarget && !NON_PROJECTILE_TARGET_SPELLS.has(action);
     const projectile =
-      action === 'fireball' || action === 'throwPotion' || (attackRolls.length ? ranged : targetedFlight);
+      action === 'fireball' ||
+      action === 'vitriolicSphere' ||
+      action === 'throwPotion' ||
+      (attackRolls.length ? ranged : targetedFlight);
+    if (TELEPORT_PORTAL_STYLE[action]) pendingPortalStyle = TELEPORT_PORTAL_STYLE[action] ?? null;
     const area = def?.targeting.type === 'area' ? toMeters(def.targeting.size) : 1.6;
     const hazard = group.find(
       (g): g is Extract<GameEvent, { t: 'hazard' }> => g.t === 'hazard' && g.op !== 'removed',
@@ -982,7 +1301,30 @@ function createRun(
       beam && aim && origin
         ? (direction ? new THREE.Vector3().copy(direction) : aim.clone().sub(origin)).setY(0).normalize()
         : null;
-    const moonStart = action === 'moveMoonbeam' && hazard ? api.surfaces.center?.(hazard.id) : undefined;
+    const moonStart =
+      (action === 'moveMoonbeam' || action === 'moveWaterySphere' || action === 'moveConjureAnimals') && hazard
+        ? api.surfaces.center?.(hazard.id)
+        : undefined;
+    const stormOrigin = (() => {
+      if (action !== 'stormSphereBolt') return undefined;
+      const st = api.session?.getState?.();
+      const sphereHz =
+        st?.hazards?.find((h) => h.hazard === 'stormSphere' && (h.ownerId === actId || h.concentrationOf === actId)) ??
+        st?.hazards?.find((h) => h.hazard === 'stormSphere');
+      if (!sphereHz) return undefined;
+      const c =
+        api.surfaces.center?.(sphereHz.id) ??
+        new THREE.Vector3(sphereHz.center.x, sphereHz.center.y, sphereHz.center.z);
+      return c.clone().add(new THREE.Vector3(0, 1.65, 0));
+    })();
+    const hazardAnchor =
+      hazard?.shape === 'line' && hazard.end
+        ? {
+            x: (hazard.center.x + hazard.end.x) * 0.5,
+            y: hazard.center.y,
+            z: (hazard.center.z + hazard.end.z) * 0.5,
+          }
+        : hazard?.center;
     const interrupted = group.some((event, i) => {
       if (event.t !== 'reactionUsed' || event.reaction !== 'counterspell') return false;
       const save = group[i + 1];
@@ -1002,14 +1344,14 @@ function createRun(
       if (moonStart || blinkFrom || projectile)
         return camera.launch(
           actId,
-          moonStart ?? (blinkFrom ? new THREE.Vector3().copy(blinkFrom) : origin),
+          moonStart ?? stormOrigin ?? (blinkFrom ? new THREE.Vector3().copy(blinkFrom) : origin),
           targetPoint,
         );
       if (beamDir && origin) return camera.acquire(camera.beam(origin, beamDir, area, group));
       if (style === 'melee' && targetPoint) return camera.acquire(camera.pair(origin, targetPoint));
       const at =
+        hazardAnchor ??
         decl.targets.point ??
-        hazard?.center ??
         (directional || style === 'self' ? origin : camera.targets(targetIds, group));
       return camera.acquire(at ?? aim ?? origin);
     }
@@ -1167,48 +1509,72 @@ function createRun(
               .add(new THREE.Vector3(0, -0.25, 0));
             missPoint = shotAim;
           }
-          const kind: ProjectileKind =
-            style === 'spellAttack'
-              ? projectileFor(rollDtype, decl.action)
-              : weapon === 'crossbow'
-                ? 'bolt'
-                : weapon === 'spear' || weapon === 'javelin'
-                  ? 'javelin'
-                  : weapon === 'dagger'
-                    ? 'dagger'
-                    : 'arrow';
-          const speed = defaultProjectileSpeed(kind) * aiK;
-          if (blast || (orb && lastContact))
-            api.particles.combat?.link(
-              blast ? 'eldritchBlast' : 'chromaticOrb',
+          if (action === 'stormSphereBolt') {
+            const boltFrom = stormOrigin ?? from;
+            await camera?.acquire(shotAim);
+            api.particles.combat?.stormBolt(boltFrom, shotAim, aiK);
+            api.flash(shotAim, '#66f0ff', 13, 0.36 / aiK);
+            api.shake(0.22);
+            await api.wait(sp(210, actId));
+            lastContact = shotAim.clone();
+          } else {
+            const kind: ProjectileKind =
+              style === 'spellAttack'
+                ? projectileFor(rollDtype, decl.action)
+                : action === 'giantApeRock'
+                  ? 'generic'
+                  : weapon === 'crossbow'
+                    ? 'bolt'
+                    : weapon === 'spear' || weapon === 'javelin'
+                      ? 'javelin'
+                      : weapon === 'dagger'
+                        ? 'dagger'
+                        : 'arrow';
+            const speed = defaultProjectileSpeed(kind) * aiK;
+            if (blast || (orb && lastContact))
+              api.particles.combat?.link(
+                blast ? 'eldritchBlast' : 'chromaticOrb',
+                from,
+                shotAim,
+                flightDuration(kind, from.distanceTo(shotAim), speed),
+                ri,
+                rollDtype,
+              );
+            const shifted = await fire(
+              kind,
               from,
               shotAim,
-              flightDuration(kind, from.distanceTo(shotAim), speed),
-              ri,
-              rollDtype,
+              {
+                ...(aiK > 1 ? { speed } : {}),
+                ...(orb ? { orb: true } : {}),
+              },
+              true,
+              ri > 0 ? lastContact : null,
             );
-          const shifted = await fire(
-            kind,
-            from,
-            shotAim,
-            {
-              ...(aiK > 1 ? { speed } : {}),
-              ...(orb ? { orb: true } : {}),
-            },
-            true,
-            ri > 0 ? lastContact : null,
-          );
-          // Count hit reactions toward the settle beat, rather than adding a delay to every shot.
-          if (shifted) settle = api.wait(sp(220, actId));
-          lastContact = shotAim.clone();
-        } else if (target && from && (action === 'thornWhip' || action === 'chillTouch')) {
+            // Count hit reactions toward the settle beat, rather than adding a delay to every shot.
+            if (shifted) settle = api.wait(sp(220, actId));
+            lastContact = shotAim.clone();
+          }
+        } else if (
+          target &&
+          from &&
+          (action === 'thornWhip' ||
+            action === 'chillTouch' ||
+            action === 'graspingVine' ||
+            action === 'lashGraspingVine')
+        ) {
           const to = api.point(target, 'chest');
           if (to) {
-            if (action === 'thornWhip') {
+            if (action === 'graspingVine' || action === 'lashGraspingVine') {
+              api.particles.combat?.vineLash(from, to, 'vine', aiK);
+              api.flash(to, '#52e87a', 9, 0.35 / aiK);
+              await api.wait(sp(200, actId));
+            } else if (action === 'thornWhip') {
               api.particles.combat?.link(action, from, to, 0.19 / aiK);
               await api.wait(sp(190, actId));
             }
-            if (hitRoll) api.particles.combat?.burst(action, to, 0.95, aiK);
+            if (hitRoll && (action === 'thornWhip' || action === 'chillTouch'))
+              api.particles.combat?.burst(action, to, 0.95, aiK);
           }
         }
         // Точный момент контакта (для ближнего — на impact анимации, для дальнего — после полёта снаряда).
@@ -1329,6 +1695,353 @@ function createRun(
           fx?.smite(at, fire);
           api.flash(at.clone().setY(at.y + 1), fire ? '#ff5112' : '#ffe785', 16, 0.48);
           api.shake(0.34);
+        }
+      } else if (
+        decl.action === 'staggeringSmite' ||
+        decl.action === 'eldritchSmite' ||
+        decl.action === 'shiningSmite'
+      ) {
+        const at = (firstTarget && api.point(firstTarget, 'feet')) ?? ground;
+        if (at) {
+          const smStyle =
+            decl.action === 'eldritchSmite' ? 'eldritch' : decl.action === 'shiningSmite' ? 'shining' : 'staggering';
+          fx?.heavySmite(at, smStyle, aiK);
+          const col = smStyle === 'eldritch' ? '#d42868' : smStyle === 'shining' ? '#ffe878' : '#d26cff';
+          api.flash(at.clone().setY(at.y + 1), col, 16, 0.5 / aiK);
+          api.shake(0.36);
+          await api.wait(sp(240, actId));
+        }
+      } else if (decl.action === 'wallOfFire') {
+        const basePt = hazard ? new THREE.Vector3(hazard.center.x, hazard.center.y, hazard.center.z) : (aim ?? ground);
+        if (basePt) {
+          const wallShape = hazard?.shape === 'ring' || variant === 'ring' ? 'ring' : 'line';
+          if (wallShape === 'line') {
+            const endPt = hazard?.end
+              ? new THREE.Vector3(hazard.end.x, hazard.end.y, hazard.end.z)
+              : basePt.clone().add(new THREE.Vector3(Math.min(12, area || 10), 0, 0));
+            fx?.wallOfFireBurst(basePt, endPt, 'line', hazard?.width ?? 1.5, aiK);
+            api.flash(
+              basePt
+                .clone()
+                .lerp(endPt, 0.5)
+                .add(new THREE.Vector3(0, 1.4, 0)),
+              '#ff6a18',
+              15,
+              0.65 / aiK,
+            );
+          } else {
+            const rad = hazard?.radius ?? 6;
+            fx?.wallOfFireBurst(basePt, rad, 'ring', hazard?.width ?? 1.5, aiK);
+            api.flash(basePt.clone().add(new THREE.Vector3(0, 1.4, 0)), '#ff6a18', 15, 0.65 / aiK);
+          }
+          api.shake(0.34);
+          await api.wait(sp(280, actId));
+        }
+      } else if (decl.action === 'iceStorm' && aim) {
+        const rad = hazard?.radius ?? area;
+        fx?.iceStorm(aim, rad, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.4, 0)), '#9ce8ff', 15, 0.58 / aiK);
+        api.shake(0.36);
+        await api.wait(sp(320, actId));
+      } else if (decl.action === 'vitriolicSphere' && (hand ?? origin) && aim) {
+        const launchFrom = (hand ?? origin) as THREE.Vector3;
+        const flyTo = aim.clone().add(new THREE.Vector3(0, 0.35, 0));
+        if (await fire('acid', launchFrom, flyTo, { orb: true, speed: 20 * aiK })) settle = api.wait(sp(300, actId));
+        fx?.vitriolicSplash(aim, area, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 0.8, 0)), '#b8ff38', 14, 0.62 / aiK);
+        api.shake(0.34);
+        if (!settle) await api.wait(sp(280, actId));
+      } else if (decl.action === 'blight') {
+        for (const t of targetIds) {
+          const feet = api.point(t, 'feet') ?? api.point(t, 'chest');
+          if (feet) {
+            fx?.blightWither(feet, aiK);
+            api.flash(feet.clone().add(new THREE.Vector3(0, 1.0, 0)), '#52e078', 12, 0.48 / aiK);
+          }
+        }
+        await api.wait(sp(260, actId));
+      } else if (decl.action === 'psychicLance') {
+        const fromPt = hand ?? origin;
+        for (const t of targetIds) {
+          const chest = api.point(t, 'chest');
+          if (fromPt && chest) {
+            fx?.psychicLance(fromPt, chest, aiK);
+            api.flash(chest, '#e474ff', 14, 0.46 / aiK);
+          }
+        }
+        api.shake(0.24);
+        await api.wait(sp(260, actId));
+      } else if (decl.action === 'banishment') {
+        for (const t of targetIds) {
+          const chest = api.point(t, 'chest');
+          if (chest) {
+            fx?.banishmentRift(chest, false, aiK);
+            api.flash(chest, '#c48eff', 13, 0.52 / aiK);
+          }
+        }
+        await api.wait(sp(280, actId));
+      } else if (
+        decl.action === 'dimensionDoor' ||
+        decl.action === 'shadowStep' ||
+        decl.action === 'trickstersTransposition' ||
+        decl.action === 'feyStepSpirit' ||
+        decl.action === 'feyStep'
+      ) {
+        if (!blinkFrom) {
+          const pStyle = TELEPORT_PORTAL_STYLE[decl.action] ?? 'arcane';
+          if (ground) fx?.portalBlink(ground, pStyle, false, aiK);
+          if (aim && (!ground || aim.distanceToSquared(ground) > 0.25)) {
+            fx?.portalBlink(aim, pStyle, true, aiK);
+          }
+          api.flash(
+            origin ?? ground ?? aim ?? new THREE.Vector3(),
+            pStyle === 'shadow' ? '#6d2cd8' : '#b87cff',
+            11,
+            0.45 / aiK,
+          );
+          await api.wait(sp(220, actId));
+        }
+      } else if (decl.action === 'polymorph' || decl.action === 'revertPolymorph') {
+        const targets = targetIds.length ? targetIds : [actId];
+        for (const t of targets) {
+          const feet = api.point(t, 'feet');
+          if (
+            feet &&
+            !group.some(
+              (g) =>
+                (g.t === 'statusApplied' || g.t === 'statusRemoved') && g.statusId === 'polymorph' && g.target === t,
+            )
+          ) {
+            fx?.polymorphSpiral(feet, aiK);
+            api.flash(feet.clone().add(new THREE.Vector3(0, 1.0, 0)), '#7cf29a', 12, 0.52 / aiK);
+          }
+        }
+        await api.wait(sp(240, actId));
+      } else if (
+        decl.action === 'confusion' ||
+        decl.action === 'compulsion' ||
+        decl.action === 'redirectCompulsion' ||
+        decl.action === 'charmMonster' ||
+        decl.action === 'dominateBeast' ||
+        decl.action === 'phantasmalKiller'
+      ) {
+        const kind =
+          decl.action === 'confusion'
+            ? 'confusion'
+            : decl.action === 'compulsion' || decl.action === 'redirectCompulsion'
+              ? 'compulsion'
+              : decl.action === 'charmMonster'
+                ? 'charm'
+                : decl.action === 'dominateBeast'
+                  ? 'dominate'
+                  : 'nightmare';
+        const col =
+          kind === 'confusion'
+            ? '#d26eff'
+            : kind === 'compulsion'
+              ? '#ffe074'
+              : kind === 'charm'
+                ? '#ff7ec4'
+                : kind === 'dominate'
+                  ? '#d878ff'
+                  : '#c82468';
+        if (kind === 'confusion' || decl.action === 'compulsion') {
+          const center = aim ?? ground;
+          if (center) {
+            fx?.mindEffect(kind, center, Math.min(area, 4.5), aiK);
+            api.flash(center.clone().add(new THREE.Vector3(0, 1.0, 0)), col, 12, 0.55 / aiK);
+          }
+        } else {
+          for (const t of targetIds) {
+            const pt = api.point(t, 'head') ?? api.point(t, 'chest');
+            if (pt) {
+              fx?.mindEffect(kind, pt, 1.8, aiK);
+              api.flash(pt, col, 11, 0.48 / aiK);
+            }
+          }
+        }
+        await api.wait(sp(260, actId));
+      } else if (decl.action === 'blackTentacles' && aim) {
+        fx?.wave(aim, '#6c24b8', hazard?.radius ?? area, 0.58 / aiK);
+        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.4, 0)), 'necrotic', undefined, true, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 0.9, 0)), '#8838e8', 12, 0.58 / aiK);
+        await api.wait(sp(280, actId));
+      } else if (
+        (decl.action === 'controlWater' || decl.action === 'waterySphere' || decl.action === 'moveWaterySphere') &&
+        aim
+      ) {
+        if (moonStart) camera?.frame(aim);
+        fx?.wave(aim, '#38b2ff', hazard?.radius ?? area, 0.56 / aiK);
+        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.5, 0)), 'cold', undefined, false, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.0, 0)), '#58ccff', 12, 0.55 / aiK);
+        await api.wait(sp(280, actId));
+      } else if (decl.action === 'stormSphere' && aim) {
+        fx?.thunder(aim, Math.min(hazard?.radius ?? area, 4.8), aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.6, 0)), '#64ecff', 15, 0.52 / aiK);
+        api.shake(0.3);
+        await api.wait(sp(280, actId));
+      } else if (decl.action === 'sickeningRadiance' && aim) {
+        fx?.wave(aim, '#b8ff38', Math.min(hazard?.radius ?? area, 6.5), 0.62 / aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#c8ff44', 13, 0.62 / aiK);
+        await api.wait(sp(280, actId));
+      } else if (decl.action === 'hallucinatoryTerrain' && aim) {
+        fx?.hypnoticPattern(aim, Math.min(hazard?.radius ?? area, 4.2));
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#d498ff', 11, 0.6 / aiK);
+        await api.wait(sp(260, actId));
+      } else if (decl.action === 'privateSanctum' && aim) {
+        fx?.wave(aim, '#b87cff', Math.min(hazard?.radius ?? area, 5.2), 0.6 / aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#c894ff', 11, 0.56 / aiK);
+        await api.wait(sp(260, actId));
+      } else if (decl.action === 'stoneShape' && aim) {
+        dustRing(api.particles, aim, Math.min(hazard?.radius ?? area, 3.0), 34);
+        fx?.wave(aim, '#bfa88a', hazard?.radius ?? area, 0.5 / aiK);
+        api.shake(0.28);
+        await api.wait(sp(260, actId));
+      } else if (decl.action === 'environmentalBurst' && aim) {
+        const el = variant && CHROMATIC_ELEMENTS.has(variant) ? variant : (dtype ?? 'fire');
+        fx?.environmentalBurst(aim, area, el, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.0, 0)), FLASH_OF[el] ?? '#ff8c38', 15, 0.56 / aiK);
+        api.shake(0.34);
+        await api.wait(sp(300, actId));
+      } else if (decl.action === 'bastionOfLaw') {
+        for (const t of targetIds.length ? targetIds : [actId]) {
+          const chest = api.point(t, 'chest');
+          if (chest) {
+            fx?.wardDeflect(chest, origin, 'bastion', api.character(t)?.height ?? 1.7, aiK);
+            api.flash(chest, '#ffe074', 11, 0.45 / aiK);
+          }
+        }
+        await api.wait(sp(220, actId));
+      } else if (decl.action === 'branchesOfTheTree') {
+        for (const t of targetIds) {
+          const chest = api.point(t, 'chest');
+          if (origin && chest) fx?.vineLash(origin, chest, 'roots', aiK);
+          if (chest) api.flash(chest, '#6ef28a', 10, 0.4 / aiK);
+        }
+        await api.wait(sp(220, actId));
+      } else if (decl.action === 'resonantToll') {
+        for (const t of targetIds) {
+          const chest = api.point(t, 'chest');
+          const feet = api.point(t, 'feet');
+          if (feet) fx?.sonicChime(feet, 2.2, '#ffd974', aiK);
+          if (chest) {
+            fx?.tollBell(chest);
+            api.flash(chest, '#ffd974', 11, 0.44 / aiK);
+          }
+        }
+        await api.wait(sp(240, actId));
+      } else if (
+        decl.action === 'wholenessOfBody' ||
+        decl.action === 'selfRestorationCleanse' ||
+        decl.action === 'auraOfVitality' ||
+        decl.action === 'vitalityPulse'
+      ) {
+        for (const t of targetIds.length ? targetIds : [actId]) {
+          const feet = api.point(t, 'feet');
+          if (feet) {
+            fx?.lotusHeal(feet, api.character(t)?.height ?? 1.7, aiK);
+            api.flash(feet.clone().add(new THREE.Vector3(0, 1.0, 0)), '#6ef29c', 11, 0.48 / aiK);
+          }
+        }
+        await api.wait(sp(220, actId));
+      } else if (
+        decl.action === 'sorceryIncarnate' ||
+        decl.action === 'divination' ||
+        decl.action === 'arcaneEye' ||
+        decl.action === 'locateCreature'
+      ) {
+        const styleOmen =
+          decl.action === 'sorceryIncarnate' ? 'sorcery' : decl.action === 'divination' ? 'divination' : 'eye';
+        if (ground) {
+          fx?.omenHalo(ground, styleOmen, actor?.height ?? 1.7, aiK);
+          api.flash(origin ?? ground, styleOmen === 'sorcery' ? '#df68ff' : '#ffe478', 11, 0.48 / aiK);
+        }
+        await api.wait(sp(220, actId));
+      } else if (
+        decl.action === 'auraOfLife' ||
+        decl.action === 'auraOfPurity' ||
+        decl.action === 'fountOfMoonlight' ||
+        decl.action === 'conjureWoodlandBeings' ||
+        decl.action === 'conjureMinorElementals'
+      ) {
+        if (ground) {
+          const auraColor =
+            decl.action === 'auraOfLife'
+              ? '#ff96c4'
+              : decl.action === 'auraOfPurity'
+                ? '#bfe8ff'
+                : decl.action === 'fountOfMoonlight'
+                  ? '#b8e8ff'
+                  : decl.action === 'conjureWoodlandBeings'
+                    ? '#64f296'
+                    : '#ff8a34';
+          if (decl.action === 'conjureMinorElementals') fx?.environmentalBurst(ground, 3.8, 'fire', aiK);
+          else fx?.wave(ground, auraColor, 3.6, 0.62 / aiK);
+          api.flash(origin ?? ground, auraColor, 12, 0.55 / aiK);
+        }
+        await api.wait(sp(240, actId));
+      } else if (
+        decl.action === 'deathWard' ||
+        decl.action === 'freedomOfMovement' ||
+        decl.action === 'stoneskin' ||
+        decl.action === 'greaterInvisibility' ||
+        decl.action === 'shadowOfMoil' ||
+        decl.action === 'fireShield' ||
+        decl.action === 'resilientSphere'
+      ) {
+        for (const t of targetIds.length ? targetIds : [actId]) {
+          const chest = api.point(t, 'chest');
+          const feet = api.point(t, 'feet');
+          const hgt = api.character(t)?.height ?? 1.7;
+          if (decl.action === 'resilientSphere' && chest) {
+            fx?.shield(chest, hgt);
+            api.flash(chest, '#9ae6ff', 11, 0.48 / aiK);
+          } else if (decl.action === 'shadowOfMoil' && feet) {
+            fx?.wave(feet, '#7a28c8', 2.0, 0.52 / aiK);
+            api.flash(chest ?? feet, '#7a28c8', 11, 0.48 / aiK);
+          } else if (decl.action === 'fireShield' && feet) {
+            const chill = variant === 'chill';
+            fx?.wave(feet, chill ? '#6ee4ff' : '#ff6a18', 1.9, 0.5 / aiK);
+            api.flash(chest ?? feet, chill ? '#7ae8ff' : '#ff7424', 11, 0.48 / aiK);
+          } else if (feet) {
+            const col =
+              decl.action === 'stoneskin' ? '#d89b3c' : decl.action === 'greaterInvisibility' ? '#9ceeff' : '#ffe478';
+            fx?.halo(feet, hgt);
+            api.flash(chest ?? feet, col, 10, 0.45 / aiK);
+          }
+        }
+        await api.wait(sp(200, actId));
+      } else if (
+        decl.action === 'summonAberration' ||
+        decl.action === 'summonConstruct' ||
+        decl.action === 'summonElemental' ||
+        decl.action === 'summonBeast' ||
+        decl.action === 'summonFey' ||
+        decl.action === 'summonUndead' ||
+        decl.action === 'guardianOfFaith' ||
+        decl.action === 'faithfulHound' ||
+        decl.action === 'giantInsect' ||
+        decl.action === 'conjureAnimals' ||
+        decl.action === 'moveConjureAnimals'
+      ) {
+        if (aim) {
+          const col =
+            decl.action === 'guardianOfFaith'
+              ? '#ffe278'
+              : decl.action === 'faithfulHound' || decl.action === 'summonFey'
+                ? '#8ef0ff'
+                : decl.action === 'summonAberration'
+                  ? '#b85eff'
+                  : decl.action === 'summonConstruct'
+                    ? '#e8aa46'
+                    : decl.action === 'summonElemental'
+                      ? '#ff7a24'
+                      : decl.action === 'summonUndead'
+                        ? '#54e882'
+                        : '#6ef28e';
+          fx?.wave(aim, col, 2.2, 0.54 / aiK);
+          api.flash(aim.clone().add(new THREE.Vector3(0, 1.0, 0)), col, 12, 0.5 / aiK);
+          await api.wait(sp(240, actId));
         }
       } else if (decl.action === 'spiritGuardians') {
         const feet = api.point(actId, 'feet');

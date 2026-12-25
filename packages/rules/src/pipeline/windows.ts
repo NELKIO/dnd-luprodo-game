@@ -35,6 +35,7 @@ import { valueContext } from '../effects/context';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
+import { collectModifiers } from '../modifiers/collect';
 import { acOf } from '../queries/ac';
 import { rollDie } from '../rng/dice';
 import { recomputeOutcome } from '../rolls/d20';
@@ -103,13 +104,22 @@ function inScope(state: GameState, session: Session, def: ReactionDef, c: Creatu
     return o !== undefined && creatureDistance(c, o) <= d + EPS;
   });
   if (!near) return false;
-  if (def.scope.canSee && ctx.actor !== undefined) {
-    const los = lineOfSightFn(state, session.map);
-    return evaluateCondition(
-      { p: 'canSee', who: 'self', target: 'source' },
-      { state, content: session.content, roles: rolesFor(c.id, ctx), ...(los ? { lineOfSight: los } : {}) },
-      'fast',
-    ).ok;
+  if (def.scope.canSee) {
+    const seeSubject =
+      (def.window === 'beforeDamage' || def.window === 'afterDamage' || def.window === 'reducedToZero') &&
+      ctx.target !== undefined
+        ? 'target'
+        : ctx.actor !== undefined
+          ? 'source'
+          : undefined;
+    if (seeSubject) {
+      const los = lineOfSightFn(state, session.map);
+      return evaluateCondition(
+        { p: 'canSee', who: 'self', target: seeSubject },
+        { state, content: session.content, roles: rolesFor(c.id, ctx), ...(los ? { lineOfSight: los } : {}) },
+        'fast',
+      ).ok;
+    }
   }
   return true;
 }
@@ -150,7 +160,8 @@ function eligible(
   }
   if (
     (def.minSlotLevel || def.cost.some((x) => x.res === 'spellSlot')) &&
-    c.statuses.some((s) => s.statusId === 'wildShape')
+    (c.statuses.some((s) => s.statusId === 'wildShape') ||
+      collectModifiers(state, c.id, content).some((a) => a.mod.m === 'block' && a.mod.what === 'spellcasting'))
   )
     return false;
   const usesReaction = def.cost.some((x) => x.res === ECONOMY.reaction);

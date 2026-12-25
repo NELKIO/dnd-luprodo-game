@@ -21,6 +21,12 @@ export type AnimState =
   | 'rally'
   | 'guard'
   | 'invoke'
+  | 'channel'
+  | 'smite_cleave'
+  | 'ward_guard'
+  | 'phase_blink'
+  | 'elemental_burst'
+  | 'beast_roar'
   | 'attack_ranged'
   | 'cast'
   | 'hit'
@@ -40,6 +46,12 @@ export const ANIM_STATES: readonly AnimState[] = [
   'rally',
   'guard',
   'invoke',
+  'channel',
+  'smite_cleave',
+  'ward_guard',
+  'phase_blink',
+  'elemental_burst',
+  'beast_roar',
   'attack_ranged',
   'cast',
   'hit',
@@ -48,6 +60,185 @@ export const ANIM_STATES: readonly AnimState[] = [
   'death',
   'jump',
 ] as const;
+
+export type ProceduralAnimState =
+  'channel' | 'smite_cleave' | 'ward_guard' | 'phase_blink' | 'elemental_burst' | 'beast_roar';
+
+export const PROCEDURAL_ANIM_STATES: ReadonlySet<AnimState> = new Set<AnimState>([
+  'channel',
+  'smite_cleave',
+  'ward_guard',
+  'phase_blink',
+  'elemental_burst',
+  'beast_roar',
+]);
+
+export interface ProceduralOverlaySample {
+  dy: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+}
+
+const FALLBACK_STATES: Partial<Record<AnimState, readonly AnimState[]>> = {
+  channel: ['invoke', 'cast'],
+  smite_cleave: ['attack_heavy', 'attack_melee'],
+  ward_guard: ['guard', 'dodge'],
+  phase_blink: ['dodge', 'jump'],
+  elemental_burst: ['cast', 'attack_heavy', 'invoke'],
+  beast_roar: ['rally', 'attack_heavy', 'attack_melee'],
+};
+
+const PROCEDURAL_TIMINGS: Record<ProceduralAnimState, { duration: number; impactAt: number }> = {
+  channel: { duration: 0.72, impactAt: 0.44 },
+  smite_cleave: { duration: 0.68, impactAt: 0.46 },
+  ward_guard: { duration: 0.56, impactAt: 0.32 },
+  phase_blink: { duration: 0.48, impactAt: 0.48 },
+  elemental_burst: { duration: 0.72, impactAt: 0.45 },
+  beast_roar: { duration: 0.62, impactAt: 0.36 },
+};
+
+/**
+ * Sample non-accumulating procedural root choreography overlay for high-tier spell/martial states.
+ * Composes cleanly on top of any skeletal animation clip OR runs standalone when a rig lacks clips.
+ */
+export function sampleProceduralOverlay(
+  state: AnimState,
+  u: number,
+  out: ProceduralOverlaySample,
+): ProceduralOverlaySample {
+  const t = THREE.MathUtils.clamp(u, 0, 1);
+  out.dy = 0;
+  out.rx = 0;
+  out.ry = 0;
+  out.rz = 0;
+  out.sx = 1;
+  out.sy = 1;
+  out.sz = 1;
+  if (t <= 0 || t >= 1) return out;
+  const bell = Math.sin(Math.PI * t);
+  switch (state) {
+    case 'channel': {
+      // Subtle levitation rise + gentle arcane bob + lifted chest posture.
+      out.dy = 0.28 * bell + 0.045 * Math.sin(t * Math.PI * 5) * bell;
+      out.rx = -0.11 * bell;
+      out.sy = 1 + 0.055 * bell;
+      out.sx = 1 - 0.025 * bell;
+      out.sz = out.sx;
+      return out;
+    }
+    case 'smite_cleave': {
+      // Windup crouch → dramatic airborne leap → heavy overhead slam squash → settle.
+      if (t < 0.24) {
+        const k = Math.sin((t / 0.24) * Math.PI * 0.5);
+        out.dy = -0.06 * k;
+        out.rx = -0.2 * k;
+        out.sy = 1 - 0.1 * k;
+        out.sx = 1 + 0.06 * k;
+        out.sz = out.sx;
+      } else if (t < 0.56) {
+        const k = (t - 0.24) / 0.32;
+        const arc = Math.sin(k * Math.PI);
+        out.dy = 0.58 * arc;
+        out.rx = THREE.MathUtils.lerp(-0.2, 0.3, k);
+        out.sy = 1 + 0.12 * arc;
+        out.sx = 1 - 0.05 * arc;
+        out.sz = out.sx;
+      } else if (t < 0.8) {
+        const k = (t - 0.56) / 0.24;
+        const slam = Math.sin(k * Math.PI);
+        out.dy = -0.05 * slam;
+        out.rx = 0.24 * (1 - k);
+        out.sy = 1 - 0.16 * slam;
+        out.sx = 1 + 0.11 * slam;
+        out.sz = out.sx;
+      } else {
+        const k = (t - 0.8) / 0.2;
+        out.rx = 0.04 * (1 - k);
+      }
+      return out;
+    }
+    case 'ward_guard': {
+      // Braced low defensive stance + crisp barrier shock absorption pulse.
+      const brace = Math.sin(Math.PI * t);
+      const shock = t > 0.26 && t < 0.52 ? Math.sin(((t - 0.26) / 0.26) * Math.PI) : 0;
+      out.dy = -0.065 * brace;
+      out.rx = 0.13 * brace - 0.06 * shock;
+      out.rz = 0.045 * Math.sin(t * Math.PI * 10) * shock;
+      out.sy = 1 - 0.075 * brace;
+      out.sx = 1 + 0.085 * brace;
+      out.sz = out.sx;
+      return out;
+    }
+    case 'phase_blink': {
+      // Rapid vertical phase-stretch dissolve into pinpoint + snappy reappear overshoot.
+      if (t < 0.45) {
+        const k = (t / 0.45) ** 2;
+        out.dy = 0.18 * k;
+        out.sx = THREE.MathUtils.lerp(1, 0.14, k);
+        out.sz = out.sx;
+        out.sy = THREE.MathUtils.lerp(1, 1.62, k);
+        out.ry = k * Math.PI * 0.75;
+      } else if (t < 0.58) {
+        out.dy = 0.2;
+        out.sx = 0.12;
+        out.sz = 0.12;
+        out.sy = 1.68;
+        out.ry = Math.PI;
+      } else {
+        const k = (t - 0.58) / 0.42;
+        const snap = 1 - (1 - k) ** 3;
+        const rebound = Math.sin(k * Math.PI) * 0.12;
+        out.dy = 0.2 * (1 - snap);
+        out.sx = THREE.MathUtils.lerp(0.12, 1, snap) + rebound;
+        out.sz = out.sx;
+        out.sy = THREE.MathUtils.lerp(1.68, 1, snap) - rebound * 0.8;
+        out.ry = Math.PI * (1 - snap);
+      }
+      return out;
+    }
+    case 'elemental_burst': {
+      // Dramatic 360° unleash spin + buoyant elemental surge.
+      const spin = THREE.MathUtils.smoothstep(t, 0.1, 0.76);
+      out.ry = Math.PI * 2 * spin;
+      out.dy = 0.22 * bell;
+      out.rx = -0.09 * Math.sin(t * Math.PI * 2) * bell;
+      out.sx = 1 + 0.09 * bell;
+      out.sz = out.sx;
+      out.sy = 1 + 0.06 * bell;
+      return out;
+    }
+    case 'beast_roar': {
+      // Feral rear-up + ferocious forward lunge roar + primal vibration.
+      if (t < 0.3) {
+        const k = Math.sin((t / 0.3) * Math.PI * 0.5);
+        out.dy = 0.12 * k;
+        out.rx = -0.24 * k;
+        out.sy = 1 + 0.13 * k;
+        out.sx = 1 + 0.05 * k;
+        out.sz = out.sx;
+      } else if (t < 0.72) {
+        const k = (t - 0.3) / 0.42;
+        const roar = Math.sin(k * Math.PI);
+        out.dy = 0.12 * (1 - k);
+        out.rx = THREE.MathUtils.lerp(-0.24, 0.2, Math.min(1, k * 2)) * (1 - 0.35 * k);
+        out.rz = 0.075 * Math.sin(k * Math.PI * 9) * roar;
+        out.sx = 1 + 0.13 * roar;
+        out.sz = 1 + 0.11 * roar;
+        out.sy = 1 + 0.05 * roar;
+      } else {
+        const k = (t - 0.72) / 0.28;
+        out.rx = 0.13 * (1 - k);
+      }
+      return out;
+    }
+    default:
+      return out;
+  }
+}
 
 export interface ClipSpec {
   /** Имя клипа или варианты (выбирается по `variant`/случайно). */
@@ -103,6 +294,7 @@ export interface AnimatorOptions {
 
 export class Animator implements CharacterAnimator {
   readonly mixer: THREE.AnimationMixer;
+  private readonly root: THREE.Object3D;
   private readonly clips = new Map<string, THREE.AnimationClip>();
   private base: BaseState = 'idle';
   private prone = false;
@@ -110,6 +302,34 @@ export class Animator implements CharacterAnimator {
   private oneShot: THREE.AnimationAction | null = null;
   private pending: { impactAt: number; resolveImpact: () => void; resolveDone: () => void; fired: boolean } | null =
     null;
+  /** Pure procedural one-shot when a rig lacks matching animation clips for a procedural state. */
+  private procOneShot: {
+    state: ProceduralAnimState;
+    elapsed: number;
+    duration: number;
+    impactAt: number;
+    timeScale: number;
+    fired: boolean;
+    resolveImpact: () => void;
+    resolveDone: () => void;
+  } | null = null;
+  /** Active procedural overlay delta applied on `root` (restored cleanly without drift). */
+  private procApplied = false;
+  private procDy = 0;
+  private procRx = 0;
+  private procRy = 0;
+  private procRz = 0;
+  private procSx = 1;
+  private procSy = 1;
+  private procSz = 1;
+  private lastPosY = 0;
+  private lastRx = 0;
+  private lastRy = 0;
+  private lastRz = 0;
+  private lastSx = 1;
+  private lastSy = 1;
+  private lastSz = 1;
+  private readonly procSample: ProceduralOverlaySample = { dy: 0, rx: 0, ry: 0, rz: 0, sx: 1, sy: 1, sz: 1 };
   private current: AnimState = 'idle';
   /** Множитель скорости локомоции (подгонка шага под скорость движения). */
   locomotionScale = 1;
@@ -129,6 +349,7 @@ export class Animator implements CharacterAnimator {
     readonly map: ClipMap,
     opts: AnimatorOptions = {},
   ) {
+    this.root = root;
     this.mixer = new THREE.AnimationMixer(root);
     for (const c of clips) this.clips.set(c.name, c);
     this.mixer.addEventListener('finished', (e) => this.onFinished(e.action as THREE.AnimationAction));
@@ -144,12 +365,91 @@ export class Animator implements CharacterAnimator {
   get baseState(): BaseState {
     return this.base;
   }
-  /** Есть ли клип для состояния. */
+  /** Есть ли клип (или процедурный фолбэк) для состояния. */
   has(s: AnimState | 'downedLoop' | 'deadPose'): boolean {
-    return !!this.resolve(s);
+    if (this.resolve(s)) return true;
+    if (s !== 'downedLoop' && s !== 'deadPose') {
+      if (PROCEDURAL_ANIM_STATES.has(s)) return true;
+      const fallbacks = FALLBACK_STATES[s];
+      if (fallbacks) {
+        for (const fb of fallbacks) if (this.resolve(fb)) return true;
+      }
+    }
+    return false;
   }
   get busy(): boolean {
-    return this.oneShot !== null;
+    return this.oneShot !== null || this.procOneShot !== null;
+  }
+
+  private resolveWithFallback(s: AnimState, variant?: number): { clip: THREE.AnimationClip; spec: ClipSpec } | null {
+    const directSpec = this.map[s];
+    const directClip = this.resolve(s, variant);
+    if (directClip && directSpec) return { clip: directClip, spec: directSpec };
+    const fallbacks = FALLBACK_STATES[s];
+    if (fallbacks) {
+      for (const fb of fallbacks) {
+        const fbSpec = this.map[fb];
+        const fbClip = this.resolve(fb, variant);
+        if (fbClip && fbSpec) return { clip: fbClip, spec: fbSpec };
+      }
+    }
+    return null;
+  }
+
+  private clearProcOverlay(): void {
+    if (!this.procApplied) return;
+    const r = this.root;
+    if (Math.abs(r.position.y - this.lastPosY) < 1e-4) r.position.y -= this.procDy;
+    if (Math.abs(r.rotation.x - this.lastRx) < 1e-4) r.rotation.x -= this.procRx;
+    if (Math.abs(r.rotation.y - this.lastRy) < 1e-4) r.rotation.y -= this.procRy;
+    if (Math.abs(r.rotation.z - this.lastRz) < 1e-4) r.rotation.z -= this.procRz;
+    if (Math.abs(r.scale.x - this.lastSx) < 1e-4 && this.procSx > 1e-4) r.scale.x /= this.procSx;
+    if (Math.abs(r.scale.y - this.lastSy) < 1e-4 && this.procSy > 1e-4) r.scale.y /= this.procSy;
+    if (Math.abs(r.scale.z - this.lastSz) < 1e-4 && this.procSz > 1e-4) r.scale.z /= this.procSz;
+    this.procApplied = false;
+    this.procDy = 0;
+    this.procRx = 0;
+    this.procRy = 0;
+    this.procRz = 0;
+    this.procSx = 1;
+    this.procSy = 1;
+    this.procSz = 1;
+  }
+
+  private applyProcOverlay(state: AnimState, u: number): void {
+    const sample = sampleProceduralOverlay(state, u, this.procSample);
+    const r = this.root;
+    if (this.procApplied) {
+      if (Math.abs(r.position.y - this.lastPosY) < 1e-4) r.position.y -= this.procDy;
+      if (Math.abs(r.rotation.x - this.lastRx) < 1e-4) r.rotation.x -= this.procRx;
+      if (Math.abs(r.rotation.y - this.lastRy) < 1e-4) r.rotation.y -= this.procRy;
+      if (Math.abs(r.rotation.z - this.lastRz) < 1e-4) r.rotation.z -= this.procRz;
+      if (Math.abs(r.scale.x - this.lastSx) < 1e-4 && this.procSx > 1e-4) r.scale.x /= this.procSx;
+      if (Math.abs(r.scale.y - this.lastSy) < 1e-4 && this.procSy > 1e-4) r.scale.y /= this.procSy;
+      if (Math.abs(r.scale.z - this.lastSz) < 1e-4 && this.procSz > 1e-4) r.scale.z /= this.procSz;
+    }
+    r.position.y += sample.dy;
+    r.rotation.x += sample.rx;
+    r.rotation.y += sample.ry;
+    r.rotation.z += sample.rz;
+    r.scale.x *= sample.sx;
+    r.scale.y *= sample.sy;
+    r.scale.z *= sample.sz;
+    this.procApplied = true;
+    this.procDy = sample.dy;
+    this.procRx = sample.rx;
+    this.procRy = sample.ry;
+    this.procRz = sample.rz;
+    this.procSx = sample.sx;
+    this.procSy = sample.sy;
+    this.procSz = sample.sz;
+    this.lastPosY = r.position.y;
+    this.lastRx = r.rotation.x;
+    this.lastRy = r.rotation.y;
+    this.lastRz = r.rotation.z;
+    this.lastSx = r.scale.x;
+    this.lastSy = r.scale.y;
+    this.lastSz = r.scale.z;
   }
 
   private resolve(s: keyof ClipMap, variant?: number): THREE.AnimationClip | null {
@@ -260,14 +560,45 @@ export class Animator implements CharacterAnimator {
       this.setBase(s);
       return { impact: Promise.resolve(), done: Promise.resolve() };
     }
-    const spec = this.map[s];
-    const clip = this.resolve(s, opts.variant);
-    if (!clip || !spec) {
+    const resolved = this.resolveWithFallback(s, opts.variant);
+    if (!resolved) {
+      if (PROCEDURAL_ANIM_STATES.has(s)) {
+        this.finishPending();
+        this.clearProcOverlay();
+        if (this.oneShot) {
+          this.oneShot.fadeOut(FADE);
+          this.oneShot = null;
+        }
+        let resolveImpact!: () => void;
+        let resolveDone!: () => void;
+        const impact = new Promise<void>((r) => {
+          resolveImpact = r;
+        });
+        const done = new Promise<void>((r) => {
+          resolveDone = r;
+        });
+        const pState = s as ProceduralAnimState;
+        const timing = PROCEDURAL_TIMINGS[pState];
+        this.procOneShot = {
+          state: pState,
+          elapsed: 0,
+          duration: timing.duration,
+          impactAt: timing.duration * timing.impactAt,
+          timeScale: Math.max(0.1, opts.timeScale ?? 1),
+          fired: false,
+          resolveImpact,
+          resolveDone,
+        };
+        this.current = s;
+        return { impact, done };
+      }
       if (s === 'death') this.setBase('dead', { instant: true });
       if (s === 'downed') this.setBase('downed', { instant: true });
       return { impact: Promise.resolve(), done: Promise.resolve() };
     }
+    const { clip, spec } = resolved;
     this.finishPending();
+    this.clearProcOverlay();
     let resolveImpact!: () => void;
     let resolveDone!: () => void;
     const impact = new Promise<void>((r) => {
@@ -299,10 +630,18 @@ export class Animator implements CharacterAnimator {
 
   private finishPending(): void {
     const p = this.pending;
-    if (!p) return;
-    this.pending = null;
-    p.resolveImpact();
-    p.resolveDone();
+    if (p) {
+      this.pending = null;
+      p.resolveImpact();
+      p.resolveDone();
+    }
+    const po = this.procOneShot;
+    if (po) {
+      this.procOneShot = null;
+      this.clearProcOverlay();
+      po.resolveImpact();
+      po.resolveDone();
+    }
   }
 
   private onFinished(a: THREE.AnimationAction): void {
@@ -317,6 +656,7 @@ export class Animator implements CharacterAnimator {
   private finishOneShot(a: THREE.AnimationAction): void {
     const s = (a as THREE.AnimationAction & { _state?: AnimState })._state;
     this.oneShot = null;
+    this.clearProcOverlay();
     const p = this.pending;
     this.pending = null;
     if (s === 'death') {
@@ -370,14 +710,36 @@ export class Animator implements CharacterAnimator {
         p.fired = true;
         p.resolveImpact();
       }
+      const state = (a as THREE.AnimationAction & { _state?: AnimState })._state;
       const endAt = (a as THREE.AnimationAction & { _endAt?: number })._endAt;
+      const effDur = endAt !== undefined && endAt > 1e-4 ? endAt : Math.max(1e-4, a.getClip().duration);
+      if (state && PROCEDURAL_ANIM_STATES.has(state)) {
+        this.applyProcOverlay(state, a.time / effDur);
+      }
       if (endAt !== undefined && a.time >= endAt - 1e-4 && endAt < a.getClip().duration - 1e-3) this.endOneShot(a);
+    } else if (this.procOneShot) {
+      const po = this.procOneShot;
+      po.elapsed += dt * po.timeScale;
+      if (!po.fired && po.elapsed >= po.impactAt) {
+        po.fired = true;
+        po.resolveImpact();
+      }
+      if (po.elapsed >= po.duration) {
+        this.procOneShot = null;
+        this.clearProcOverlay();
+        this.current = this.base === 'dead' ? 'death' : (this.base as AnimState);
+        po.resolveImpact();
+        po.resolveDone();
+      } else {
+        this.applyProcOverlay(po.state, po.elapsed / po.duration);
+      }
     }
     if (head) head.scale.multiplyScalar(this.headScale);
   }
 
   dispose(): void {
     this.finishPending();
+    this.clearProcOverlay();
     this.mixer.stopAllAction();
     this.mixer.uncacheRoot(this.mixer.getRoot());
   }

@@ -64,6 +64,7 @@ import {
   characterDefFor,
   createCharacter,
   createWildShapeCharacter,
+  proceduralSummonIdOf,
   WILD_SHAPE_DEFS,
 } from './characters/loadCharacter';
 import { createCombatCamera } from './combatCamera';
@@ -418,7 +419,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     auras,
     particles: ps,
     create: (c, st) => {
-      if (c.modelKey === 'spiritual-weapon') {
+      if (c.modelKey === 'spiritual-weapon' || proceduralSummonIdOf(c)) {
         return createCharacter(assets, mats, c, st, onMesh, undefined, hooks.material);
       }
       if (!assets) return undefined;
@@ -429,22 +430,23 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       return createCharacter(assets, mats, c, st, onMesh, appearance, hooks.material);
     },
     loadModel: async (c) => {
-      if (!assets || c.modelKey === 'spiritual-weapon') return;
+      if (!assets || c.modelKey === 'spiritual-weapon' || proceduralSummonIdOf(c)) return;
       const { def } = characterDefFor(c);
       if (def.base.startsWith('proc:') || assets.has(def.base)) return;
       await assets.model(def.base);
     },
     createWildShape: (c, form) => {
-      if (!assets) return undefined;
-      const base = WILD_SHAPE_DEFS[form].base;
-      if (!assets.has(base)) return undefined;
+      const def = WILD_SHAPE_DEFS[form];
+      if (def.rig === 'procedural' || def.base.startsWith('proc:')) {
+        return createWildShapeCharacter(assets, mats, c, form, onMesh);
+      }
+      if (!assets?.has(def.base)) return undefined;
       return createWildShapeCharacter(assets, mats, c, form, onMesh);
     },
     loadWildShapeModel: async (form) => {
-      if (!assets) return;
-      const base = WILD_SHAPE_DEFS[form].base;
-      if (assets.has(base)) return;
-      await assets.model(base);
+      const def = WILD_SHAPE_DEFS[form];
+      if (!assets || def.rig === 'procedural' || def.base.startsWith('proc:') || assets.has(def.base)) return;
+      await assets.model(def.base);
     },
     presenting: () => presenter?.active ?? false,
     getNpcSpeed: () => npcSpeed,

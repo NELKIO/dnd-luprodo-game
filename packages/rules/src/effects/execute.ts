@@ -3,6 +3,7 @@
  * Эффекты исполняются по порядку на черновике состояния; события пишутся в `out` с `seq`.
  * `attack`, `useAction`, `summon`, `adjustRoll` требуют конвейера действий (A4) — через `ctx.hooks`.
  */
+import { emit } from '../events/emit';
 import { evaluateValue } from '../math/values';
 import type { ContentBundle, Effect } from '../types/content';
 import type { GameEvent } from '../types/events';
@@ -101,11 +102,32 @@ export function executeEffect(
       if (!ctx.window) throw needsPipeline(effect.e);
       if (effect.op === 'interrupt') ctx.window.interrupted = true;
       else if (effect.op === 'reduceDamage') {
-        const reduced =
-          effect.amount !== undefined
-            ? Math.max(0, evaluateValue(effect.amount, valueContext(draft, content, ctx), draft.rng))
-            : 0;
-        ctx.window.reduceDamage = (ctx.window.reduceDamage ?? 0) + reduced;
+        if (effect.fromResource !== undefined) {
+          const who = subjectOf(ctx, 'self', 'self');
+          const r = draft.entities[who]?.resources[effect.fromResource];
+          if (r && r.current > 0) {
+            const baseIncoming = ctx.window.halveDamage
+              ? Math.floor((ctx.window.damage ?? 0) / 2)
+              : (ctx.window.damage ?? 0);
+            const remaining = Math.max(0, baseIncoming - (ctx.window.reduceDamage ?? 0));
+            const cap =
+              effect.amount !== undefined
+                ? Math.max(0, evaluateValue(effect.amount, valueContext(draft, content, ctx), draft.rng))
+                : r.current;
+            const absorbed = Math.min(remaining, r.current, cap);
+            if (absorbed > 0) {
+              r.current -= absorbed;
+              emit(draft, out, { t: 'resource', who, res: effect.fromResource, delta: -absorbed });
+              ctx.window.reduceDamage = (ctx.window.reduceDamage ?? 0) + absorbed;
+            }
+          }
+        } else {
+          const reduced =
+            effect.amount !== undefined
+              ? Math.max(0, evaluateValue(effect.amount, valueContext(draft, content, ctx), draft.rng))
+              : 0;
+          ctx.window.reduceDamage = (ctx.window.reduceDamage ?? 0) + reduced;
+        }
       } else ctx.window.halveDamage = true;
       return;
     case 'adjustRoll': {

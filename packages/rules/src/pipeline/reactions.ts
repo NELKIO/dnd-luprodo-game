@@ -14,12 +14,14 @@
  *   `turn.movementLeft`, если это ход движущегося.
  */
 
+import { pulseAuras } from '../combat/auras';
 import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
 import { pulseGuardians } from '../combat/guardians';
 import { hazardEntries, runHazard, syncVoidBlindness, touchesHazard } from '../combat/hazards';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
+import { hasDirectTag, hasFreedomOfMovement } from '../modifiers/collect';
 import { speedOf, standUpCost } from '../queries/speed';
 import { isDifficultTerrain } from '../spatial/compileMap';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
@@ -186,9 +188,15 @@ function terrainCost(
 ): number {
   const c = state.entities[who];
   if (!c || path.length < 2) return 0;
+  const ignoreDifficult =
+    hasFreedomOfMovement(state, c, content) || hasDirectTag(state, c, content, 'ignoreDifficultTerrain');
   const difficultHazard = (p: Vec3) =>
+    !ignoreDifficult &&
     state.hazards.some((h) => content.hazards[h.hazard]?.difficultTerrain && touchesHazard(c, p, h, content));
-  if (map) return pathCost(map, path, { difficult: (p) => isDifficultTerrain(map, p) || difficultHazard(p) });
+  if (map)
+    return pathCost(map, path, {
+      difficult: ignoreDifficult ? () => false : (p) => isDifficultTerrain(map, p) || difficultHazard(p),
+    });
   let total = 0;
   for (let i = 0; i + 1 < path.length; i++) {
     const a = path[i] as Vec3;
@@ -294,6 +302,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     checkStealthReveal(draft, c.id, content, session.map, out, seg);
     checkStealthRevealByObserver(draft, c.id, content, session.map, out);
     pulseGuardians(draft, session, c.id, out, seg);
+    pulseAuras(draft, session, c.id, out, seg);
     for (const id of move.drag ?? []) {
       const target = draft.entities[id];
       if (!target || !heldBy(target, c.id)) continue;
@@ -304,6 +313,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       syncVoidBlindness(draft, target, content, out);
       emit(draft, out, { t: 'moved', actor: id, path: forced, kind: 'forced', cost: 0 });
       pulseGuardians(draft, session, id, out, forced);
+      pulseAuras(draft, session, id, out, forced);
       for (const entry of hazardEntries(draft, content, target, forced)) {
         const hazard = draft.hazards.find((h) => h.id === entry.hazard);
         if (hazard) runHazard(draft, session, hazard, id, 'onEnter', out);

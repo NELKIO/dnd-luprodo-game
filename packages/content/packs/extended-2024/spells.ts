@@ -92,6 +92,35 @@ const transform = (reaction: 'ignite' | 'douse' | 'clear', ft: number): Effect =
 });
 const prone = add('prone', 'permanent');
 const slot: ValueExpr = { table: 'slotLevel', by: 'slotLevel' };
+const summonSlot: ValueExpr = { slotLevel: true };
+const point = (ft: number): Targeting => ({ type: 'point', range: { ft } });
+const summonSpell = (creatureId: string): ActionOutcomes => ({
+  once: [{ e: 'summon', creature: creatureId, duration: hour, controlledBy: 'self' }],
+});
+const summonAttack = (
+  id: string,
+  icon: string,
+  range: number | 'reach',
+  attack: 'meleeWeapon' | 'rangedWeapon',
+  outcomes: ActionOutcomes,
+  variants?: ActionDef['variants'],
+): ActionDef =>
+  A.action(id, {
+    icon,
+    economy: 'action',
+    tags: ['attack', 'harmful'],
+    targeting: creature(range),
+    resolution: { kind: 'attack', attack },
+    outcomes,
+    ...(variants ? { variants } : {}),
+  });
+const elementalHit = (type: DamageType): ActionOutcomes => ({
+  onHit: [hurt(type, { sum: [{ dice: '1d10' }, 4, summonSlot] })],
+});
+const vineLash: Effect[] = [
+  hurt('bludgeoning', '4d8'),
+  { e: 'move', who: 'target', kind: 'pull', d: { ft: 30 }, from: 'self' },
+];
 const always = (...effects: Effect[]): ActionOutcomes => ({ always: effects });
 const fail = (...effects: Effect[]): ActionOutcomes => ({ onSaveFail: effects });
 const half = (...effects: Effect[]): ActionOutcomes => ({ onSaveFail: effects, onSaveSuccess: 'half' });
@@ -120,6 +149,14 @@ export const spellTables = [
   A.table(
     'knifeColdDice',
     Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(at + 1, 2)}d6` })),
+  ),
+  A.table(
+    'stormSphereWindDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(at - 2, 2)}d6` })),
+  ),
+  A.table(
+    'conjureAnimalsDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(at, 3)}d10` })),
   ),
 ];
 
@@ -639,6 +676,10 @@ export const spells: ActionDef[] = [
     ...bonus,
     duration: hour,
   }),
+  cast('summonBeast', 2, 'conjuration', 'VSM', 'wild-shape', point(90), auto, summonSpell('bestialSpirit'), focusHour),
+  summonAttack('bestialRend', 'bite', 'reach', 'meleeWeapon', {
+    onHit: [hurt('piercing', { sum: [{ dice: '1d8' }, 4, summonSlot] })],
+  }),
   // 3
   cast('revivify', 3, 'necromancy', 'VSM', 'lay-on-hands', creature('touch', down), auto, always(heal(1))),
   cast(
@@ -772,6 +813,347 @@ export const spells: ActionDef[] = [
     variants: energyTypes.map((type) => A.variant('protectionFromEnergy', type, { outcomes: energy(type) })),
   }),
   cast('blink', 3, 'transmutation', 'VS', 'misty-step', self, auto, always(add('blink', minute)), { duration: minute }),
+  cast(
+    'summonFey',
+    3,
+    'conjuration',
+    'VSM',
+    'conjure-woodland-beings',
+    point(90),
+    auto,
+    summonSpell('feySpirit'),
+    focusHour,
+  ),
+  summonAttack('feyBlade', 'melee-attack', 'reach', 'meleeWeapon', {
+    onHit: [hurt('force', { sum: [{ dice: '2d6' }, 3, summonSlot] })],
+  }),
+  A.action('feyStepSpirit', {
+    icon: 'misty-step',
+    economy: 'bonus',
+    tags: ['movement'],
+    targeting: point(30),
+    resolution: auto,
+    outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { ft: 30 }, provokes: false }] },
+  }),
+  cast(
+    'summonUndead',
+    3,
+    'necromancy',
+    'VSM',
+    'toll-the-dead',
+    point(90),
+    auto,
+    summonSpell('undeadSpirit'),
+    focusHour,
+  ),
+  summonAttack('undeadTouch', 'toll-the-dead', 'reach', 'meleeWeapon', {
+    onHit: [
+      hurt('necrotic', { sum: [{ dice: '1d8' }, 3, summonSlot] }),
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'wis',
+        dc: { formula: 'weaponMastery' },
+        onFail: [add('frightened', targetEnd)],
+      },
+    ],
+  }),
+  cast(
+    'conjureAnimals',
+    3,
+    'conjuration',
+    'VS',
+    'wild-shape',
+    area('sphere', 60, 10, enemy),
+    save('dex'),
+    {
+      once: [ground('conjureAnimalsPack', 10), grant('moveConjureAnimals')],
+      onSaveFail: [hurt('slashing', '3d10')],
+    },
+    { ...focus, duration: { minutes: 10 }, upcast: '1d10' },
+  ),
+  repeat(
+    'moveConjureAnimals',
+    'wild-shape',
+    point(60),
+    auto,
+    { once: [{ e: 'hazard', op: 'move', hazard: 'conjureAnimalsPack', maxDistance: { ft: 30 } }] },
+    'bonus',
+  ),
+  cast(
+    'auraOfVitality',
+    3,
+    'abjuration',
+    'V',
+    'healing-word',
+    self,
+    auto,
+    always(add('auraOfVitality', 'concentration', 'self')),
+    focus,
+  ),
+  A.action('vitalityPulse', {
+    icon: 'healing-word',
+    economy: 'bonus',
+    tags: [],
+    targeting: creature(30, friend),
+    resolution: auto,
+    outcomes: always(heal({ dice: '2d6' })),
+    requires: { p: 'hasStatus', who: 'self', status: 'auraOfVitality' },
+  }),
+  // 4
+  cast(
+    'auraOfLife',
+    4,
+    'abjuration',
+    'V',
+    'aura-of-life',
+    self,
+    auto,
+    always(add('auraOfLife', 'concentration', 'self')),
+    { ...focus, duration: { minutes: 10 } },
+  ),
+  cast(
+    'auraOfPurity',
+    4,
+    'abjuration',
+    'V',
+    'aura-of-purity',
+    self,
+    auto,
+    always(add('auraOfPurity', 'concentration', 'self')),
+    { ...focus, duration: { minutes: 10 } },
+  ),
+  cast(
+    'charmMonster',
+    4,
+    'enchantment',
+    'VS',
+    'charm-monster',
+    creature(30, enemy, 1),
+    save('wis'),
+    fail(add('charmed', hour)),
+    {
+      ...extra,
+      duration: hour,
+    },
+  ),
+  cast(
+    'fountOfMoonlight',
+    4,
+    'evocation',
+    'VS',
+    'fount-of-moonlight',
+    self,
+    auto,
+    always(add('fountOfMoonlight', 'concentration', 'self')),
+    { ...focus, duration: { minutes: 10 } },
+  ),
+  cast(
+    'graspingVine',
+    4,
+    'conjuration',
+    'VS',
+    'grasping-vine',
+    creature(30),
+    melee,
+    {
+      once: [add('graspingVineActive', 'concentration', 'self'), grant('lashGraspingVine')],
+      onHit: [...vineLash, add('grappled', 'concentration')],
+    },
+    { ...bonus, ...focus, upcast: '1d8' },
+  ),
+  repeat(
+    'lashGraspingVine',
+    'grasping-vine',
+    creature(30),
+    melee,
+    { onHit: [...vineLash, add('grappled', 'permanent')] },
+    'bonus',
+  ),
+  cast(
+    'staggeringSmite',
+    4,
+    'enchantment',
+    'V',
+    'staggering-smite',
+    smite,
+    save('wis'),
+    {
+      always: [hurt('psychic', '4d6')],
+      onSaveFail: [add('stunned', { until: 'endOfTurn', whose: 'self', which: 'next' })],
+    },
+    strike,
+  ),
+  cast(
+    'vitriolicSphere',
+    4,
+    'evocation',
+    'VSM',
+    'vitriolic-sphere',
+    area('sphere', 150, 20),
+    save('dex'),
+    half(hurt('acid', '10d4'), add('vitriolicBurn', targetEnd)),
+    { upcast: '2d4' },
+  ),
+  cast(
+    'stormSphere',
+    4,
+    'evocation',
+    'VS',
+    'storm-sphere',
+    area('sphere', 150, 20),
+    save('str'),
+    {
+      once: [ground('stormSphere', 20), grant('stormSphereBolt'), add('stormSphereLink', 'concentration', 'self')],
+      onSaveFail: [hurt('bludgeoning', '2d6')],
+    },
+    { ...focus, upcast: '1d6' },
+  ),
+  repeat('stormSphereBolt', 'storm-sphere', creature(150), ranged, { onHit: [hurt('lightning', '4d6')] }, 'bonus'),
+  cast(
+    'waterySphere',
+    4,
+    'conjuration',
+    'VSM',
+    'watery-sphere',
+    area('sphere', 90, 5),
+    save('str'),
+    {
+      once: [ground('waterySphere', 5), grant('moveWaterySphere')],
+      onSaveFail: [add('waterySphereEngulfed')],
+    },
+    focus,
+  ),
+  repeat(
+    'moveWaterySphere',
+    'watery-sphere',
+    point(90),
+    auto,
+    { once: [{ e: 'hazard', op: 'move', hazard: 'waterySphere', maxDistance: { ft: 30 } }] },
+    'action',
+  ),
+  cast(
+    'sickeningRadiance',
+    4,
+    'evocation',
+    'VS',
+    'sickening-radiance',
+    area('sphere', 120, 30),
+    auto,
+    { once: [ground('sickeningRadiance', 30)] },
+    { ...focus, duration: { minutes: 10 }, harmful: true },
+  ),
+  cast(
+    'shadowOfMoil',
+    4,
+    'necromancy',
+    'VSM',
+    'shadow-of-moil',
+    self,
+    auto,
+    always(add('shadowOfMoil', 'concentration', 'self')),
+    focus,
+  ),
+  cast(
+    'psychicLance',
+    4,
+    'enchantment',
+    'V',
+    'psychic-lance',
+    creature(120),
+    save('int'),
+    half(hurt('psychic', '7d6'), add('incapacitated', next)),
+    { upcast: '1d6' },
+  ),
+  cast(
+    'summonAberration',
+    4,
+    'conjuration',
+    'VSM',
+    'summon-aberration',
+    point(90),
+    auto,
+    summonSpell('aberrantSpirit'),
+    focusHour,
+  ),
+  summonAttack('aberrantSlam', 'summon-aberration', 'reach', 'meleeWeapon', {
+    onHit: [hurt('psychic', { sum: [{ dice: '1d8' }, 3, summonSlot] })],
+  }),
+  summonAttack('aberrantEyeRay', 'summon-aberration', 150, 'rangedWeapon', {
+    onHit: [hurt('psychic', { sum: [{ dice: '1d8' }, 3, summonSlot] })],
+  }),
+  cast(
+    'summonConstruct',
+    4,
+    'conjuration',
+    'VSM',
+    'summon-construct',
+    point(90),
+    auto,
+    summonSpell('constructSpirit'),
+    focusHour,
+  ),
+  summonAttack('constructSlam', 'summon-construct', 'reach', 'meleeWeapon', {
+    onHit: [hurt('bludgeoning', { sum: [{ dice: '1d8' }, 4, summonSlot] })],
+  }),
+  cast(
+    'summonElemental',
+    4,
+    'conjuration',
+    'VSM',
+    'summon-elemental',
+    point(90),
+    auto,
+    summonSpell('elementalSpirit'),
+    focusHour,
+  ),
+  summonAttack(
+    'elementalSlam',
+    'summon-elemental',
+    'reach',
+    'meleeWeapon',
+    elementalHit('fire'),
+    (['fire', 'cold', 'lightning'] as const).map((type) =>
+      A.variant('elementalSlam', type, { outcomes: elementalHit(type) }),
+    ),
+  ),
+  cast(
+    'privateSanctum',
+    4,
+    'abjuration',
+    'VS',
+    'shield',
+    area('sphere', 120, 30),
+    auto,
+    {
+      once: [
+        {
+          e: 'hazard',
+          op: 'create',
+          hazard: 'privateSanctum',
+          at: 'point',
+          radius: { ft: 30 },
+          duration: { hours: 24 },
+        },
+      ],
+      always: [
+        {
+          e: 'if',
+          cond: friend,
+          // biome-ignore lint/suspicious/noThenProperty: Effect branch
+          then: [add('privateSanctumWard', { rounds: 1 })],
+          else: [add('privateSanctumBlocked', { rounds: 1 })],
+        },
+      ],
+    },
+    { duration: { hours: 24 } },
+  ),
+  cast('stoneShape', 4, 'transmutation', 'VSM', 'shatter', area('sphere', 30, 10, enemy), save('str'), {
+    once: [
+      { e: 'hazard', op: 'create', hazard: 'stoneBarrier', at: 'point', radius: { ft: 10 }, duration: { minutes: 10 } },
+    ],
+    ...half(hurt('bludgeoning', '3d8')),
+  }),
 ];
 
 // An innate use spends the feature pool, not a spell slot. Keep a normal slot choice
@@ -803,8 +1185,39 @@ for (const id of innateIds) {
   else spellActionPatches[id] = { variants: innateVariants(id) };
 }
 
-// All new casts are actions; the three reaction spells in the lists are supplied by the base pack.
-export const spellReactions: ReactionDef[] = [];
+// Reactions granted by extended spell effects (base reaction spells live in core-srd521).
+export const spellReactions: ReactionDef[] = [
+  A.reaction('moonlightBlaze', {
+    icon: 'fount-of-moonlight',
+    window: 'afterDamage',
+    scope: 'self',
+    if: {
+      all: [
+        { p: 'relation', a: 'self', b: 'target', is: 'self' },
+        { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
+        { p: 'distance', a: 'self', b: 'attacker', cmp: '<=', d: { ft: 60 } },
+      ],
+    },
+    cost: [{ res: 'reaction', amount: 1 }],
+    prompt: 'ask',
+    do: [
+      {
+        e: 'save',
+        who: 'attacker',
+        ability: 'con',
+        dc: { spellSave: 'self' },
+        onFail: [
+          {
+            e: 'applyStatus',
+            to: 'attacker',
+            status: 'blinded',
+            duration: { until: 'endOfTurn', whose: 'attacker', which: 'next' },
+          },
+        ],
+      },
+    ],
+  }),
+];
 const combined = (list: string, more: string) => [
   ...new Set([...(lists.find((l) => l.id === list)?.items ?? []), ...more.split(' ')]),
 ];
@@ -813,40 +1226,40 @@ export const spellListsPatch: Record<string, string[]> = {
   wizardCantrips: combined('wizardCantrips', 'shockingGrasp minorIllusion elementalism tollTheDead'),
   wizardSpells: combined(
     'wizardSpells',
-    'charmPerson chromaticOrb colorSpray disguiseSelf falseLife fogCloud hideousLaughter iceKnife longstrider mageArmor protectionFromEvilAndGood rayOfSickness sleep thunderwave witchBolt acidArrow blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind invisibility magicWeapon mirrorImage rayOfEnfeeblement seeInvisibility bestowCurse blink dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud vampiricTouch',
+    'charmPerson chromaticOrb colorSpray disguiseSelf falseLife fogCloud hideousLaughter iceKnife longstrider mageArmor protectionFromEvilAndGood rayOfSickness sleep thunderwave witchBolt acidArrow blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind invisibility magicWeapon mirrorImage rayOfEnfeeblement seeInvisibility bestowCurse blink dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud summonFey summonUndead vampiricTouch charmMonster privateSanctum psychicLance sickeningRadiance stoneShape stormSphere summonAberration summonConstruct summonElemental vitriolicSphere waterySphere',
   ),
   clericCantrips,
   clericCoreCantrips: [...clericCantrips],
   clericSpells: combined(
     'clericSpells',
-    'bane command inflictWounds protectionFromEvilAndGood sanctuary aid blindnessDeafness calmEmotions enhanceAbility lesserRestoration prayerOfHealing beaconOfHope bestowCurse daylight dispelMagic massHealingWord protectionFromEnergy revivify',
+    'bane command inflictWounds protectionFromEvilAndGood sanctuary aid blindnessDeafness calmEmotions enhanceAbility lesserRestoration prayerOfHealing auraOfVitality beaconOfHope bestowCurse daylight dispelMagic massHealingWord protectionFromEnergy revivify auraOfLife auraOfPurity stoneShape',
   ),
   bardCantrips: combined('bardCantrips', 'minorIllusion'),
   bardSpells: combined(
     'bardSpells',
-    'bane charmPerson colorSpray command disguiseSelf dissonantWhispers heroism hideousLaughter longstrider sleep aid blindnessDeafness calmEmotions enhanceAbility heatMetal invisibility lesserRestoration mirrorImage seeInvisibility bestowCurse dispelMagic fear massHealingWord slow stinkingCloud',
+    'bane charmPerson colorSpray command disguiseSelf dissonantWhispers heroism hideousLaughter longstrider sleep aid blindnessDeafness calmEmotions enhanceAbility heatMetal invisibility lesserRestoration mirrorImage seeInvisibility bestowCurse dispelMagic fear massHealingWord slow stinkingCloud charmMonster fountOfMoonlight psychicLance',
   ),
   druidCantrips: combined('druidCantrips', 'elementalism spareTheDying'),
   druidSpells: combined(
     'druidSpells',
-    'charmPerson iceKnife longstrider protectionFromEvilAndGood thunderwave aid barkskin enhanceAbility flamingSphere gustOfWind heatMetal lesserRestoration passWithoutTrace spikeGrowth daylight dispelMagic protectionFromEnergy revivify sleetStorm',
+    'charmPerson iceKnife longstrider protectionFromEvilAndGood thunderwave aid barkskin enhanceAbility flamingSphere gustOfWind heatMetal lesserRestoration passWithoutTrace spikeGrowth summonBeast conjureAnimals daylight dispelMagic protectionFromEnergy revivify sleetStorm summonFey charmMonster fountOfMoonlight graspingVine stoneShape summonElemental waterySphere',
   ),
   sorcererCantrips: combined('sorcererCantrips', 'shockingGrasp sorcerousBurst minorIllusion elementalism'),
   sorcererSpells: combined(
     'sorcererSpells',
-    'charmPerson colorSpray disguiseSelf falseLife fogCloud grease iceKnife mageArmor rayOfSickness sleep thunderwave witchBolt blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind holdPerson invisibility magicWeapon mirrorImage seeInvisibility web blink daylight dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud vampiricTouch',
+    'charmPerson colorSpray disguiseSelf falseLife fogCloud grease iceKnife mageArmor rayOfSickness sleep thunderwave witchBolt blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind holdPerson invisibility magicWeapon mirrorImage seeInvisibility web blink daylight dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud vampiricTouch charmMonster psychicLance sickeningRadiance stormSphere vitriolicSphere waterySphere',
   ),
   warlockCantrips: combined('warlockCantrips', 'minorIllusion tollTheDead'),
   warlockSpells: combined(
     'warlockSpells',
-    'bane charmPerson hideousLaughter protectionFromEvilAndGood witchBolt darkness invisibility mirrorImage rayOfEnfeeblement dispelMagic fear fly hypnoticPattern vampiricTouch',
+    'bane charmPerson hideousLaughter protectionFromEvilAndGood witchBolt darkness invisibility mirrorImage rayOfEnfeeblement dispelMagic fear fly hypnoticPattern summonFey summonUndead vampiricTouch charmMonster psychicLance shadowOfMoil sickeningRadiance summonAberration',
   ),
   paladinSpells: combined(
     'paladinSpells',
-    'divineSmite command heroism protectionFromEvilAndGood thunderousSmite wrathfulSmite aid lesserRestoration magicWeapon prayerOfHealing shiningSmite crusadersMantle daylight dispelMagic revivify',
+    'divineSmite command heroism protectionFromEvilAndGood thunderousSmite wrathfulSmite aid lesserRestoration magicWeapon prayerOfHealing shiningSmite auraOfVitality crusadersMantle daylight dispelMagic revivify auraOfLife auraOfPurity staggeringSmite',
   ),
   rangerSpells: combined(
     'rangerSpells',
-    'huntersMark ensnaringStrike longstrider aid barkskin enhanceAbility gustOfWind lesserRestoration magicWeapon passWithoutTrace spikeGrowth conjureBarrage daylight dispelMagic lightningArrow protectionFromEnergy revivify',
+    'huntersMark ensnaringStrike longstrider aid barkskin enhanceAbility gustOfWind lesserRestoration magicWeapon passWithoutTrace spikeGrowth summonBeast conjureAnimals conjureBarrage daylight dispelMagic lightningArrow protectionFromEnergy revivify summonFey graspingVine summonElemental',
   ),
 };

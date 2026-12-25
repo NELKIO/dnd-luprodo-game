@@ -68,7 +68,7 @@ export type Predicate =
   | { p: 'outcome'; is: 'hit' | 'miss' | 'crit' | 'saveFailed' | 'saveSucceeded' }
   | { p: 'rollHad'; mode: 'advantage' | 'disadvantage' }
   | { p: 'damageType'; in: DamageType[] }
-  | { p: 'action'; tag?: string; id?: ActionId; isSpell?: boolean; spellLevelMin?: number }
+  | { p: 'action'; tag?: string; id?: ActionId; isSpell?: boolean; spellLevelMin?: number; spellSchool?: string }
   | { p: 'resource'; who: Subject; res: ResourceId; atLeast: number; level?: number }
   | { p: 'canReact' | 'canSee' | 'isConcentrating' | 'inCombat' | 'isOwnTurn'; who: Subject; target?: Subject }
   | { p: 'inHazard'; who: Subject; hazard?: HazardId | { layer: 'ground' | 'cloud' } }
@@ -124,7 +124,12 @@ export type Effect =
     }
   | { e: 'removeStatus'; from?: Subject; source?: Subject; status: StatusId | { group: string }; count?: number }
   | { e: 'save'; who: Subject; ability: Ability; dc: DcExpr; onFail: Effect[]; onSuccess?: Effect[] }
-  | { e: 'modifyWindow'; op: 'interrupt' | 'halveDamage' | 'reduceDamage'; amount?: ValueExpr }
+  | {
+      e: 'modifyWindow';
+      op: 'interrupt' | 'halveDamage' | 'reduceDamage';
+      amount?: ValueExpr;
+      fromResource?: ResourceId;
+    }
   | { e: 'adjustRoll'; add?: ValueExpr; setD20?: number; reroll?: 'one' | 'all'; keep?: 'new' | 'best' }
   | {
       e: 'move';
@@ -151,8 +156,25 @@ export type Effect =
    * A6: `{ res: 'action', delta: 1 }` — ещё одно действие в этом ходу (Action Surge); `'reaction'`: −1 тратит реакцию
    * хода, +1 возвращает (A4, только в бою; у существа нет записи ресурса с таким id).
    */
-  | { e: 'resource'; who?: Subject; res: ResourceId; delta: ValueExpr; level?: number }
-  | { e: 'hazard'; op: 'create'; hazard: HazardId; at: Subject | 'point'; radius: Distance; duration?: DurationSpec }
+  | { e: 'resource'; who?: Subject; res: ResourceId; delta: ValueExpr; level?: number | 'belowSlot' }
+  | {
+      e: 'hazard';
+      op: 'create';
+      hazard: HazardId;
+      at: Subject | 'point';
+      radius: Distance;
+      duration?: DurationSpec;
+      shape?: 'circle' | 'cube' | 'line' | 'ring';
+      width?: Distance;
+      triggerOnCreate?: boolean;
+    }
+  | {
+      e: 'hazard';
+      op: 'move';
+      hazard: HazardId;
+      maxDistance?: Distance;
+      triggerOnEnter?: boolean;
+    }
   | {
       e: 'hazard';
       op: 'transform';
@@ -274,6 +296,30 @@ export type StatusEndsOn =
   | { event: EventType; as?: 'actor' | 'target'; if?: Condition }
   | { saveAt: 'endOfTurn' | 'startOfTurn'; ability: Ability; dc: DcExpr };
 
+/** First-class Aura / Emanation definition shared by `FeatureDef` and `StatusDef`. */
+export interface AuraDef {
+  /** Deduplication key for non-stacking auras (defaults to parent feature/status id). */
+  id?: string;
+  radius: Distance;
+  affects: 'allies' | 'enemies' | 'all';
+  /** Defaults to `true` for `'allies'` / `'all'`, `false` for `'enemies'`. */
+  includeSelf?: boolean;
+  /** Defaults to `true`: inactive while source is dead, downed, or incapacitated. */
+  requiresConscious?: boolean;
+  /** Optional extra recipient filter (`self` = `target` = recipient, `source` = aura bearer). */
+  when?: Condition;
+  /** Dynamic modifiers projected onto every matching creature inside `radius`. */
+  modifiers?: Modifier[];
+  /** Effects triggered when a matching creature enters the aura (or the aura moves onto it). */
+  onEnter?: Effect[];
+  /** Effects triggered when a matching creature starts its turn inside the aura. */
+  onTurnStart?: Effect[];
+  /** Effects triggered when a matching creature ends its turn inside the aura. */
+  onTurnEnd?: Effect[];
+  /** When `true`, `onEnter` and `onTurnEnd` trigger at most once per turn per source/victim pair. */
+  oncePerTurn?: boolean;
+}
+
 export interface StatusDef extends Provenance {
   id: StatusId;
   name: LocKey;
@@ -294,7 +340,10 @@ export interface StatusDef extends Provenance {
   };
   /** Exhaustion. */
   levels?: { max: number; onMax?: Effect[] };
+  /** Legacy descriptive aura format kept for backwards compatibility with existing packs. */
   aura?: { radius: Distance; affects: Condition; apply: StatusId; los?: boolean };
+  /** First-class dynamic auras / emanations projected while this status is active. */
+  auras?: AuraDef[];
   visibility?: { portrait?: boolean; log?: boolean; overhead?: boolean };
 }
 
@@ -311,6 +360,7 @@ export type RollSelector =
 export type ModifierBody =
   | { m: 'rollMode'; on: RollSelector; mode: 'advantage' | 'disadvantage' }
   | { m: 'rollBonus'; on: RollSelector; value: ValueExpr }
+  | { m: 'minRoll'; on: RollSelector; min: number; requiresProficiency?: boolean }
   | { m: 'autoResult'; on: RollSelector; result: 'fail' | 'success' }
   | { m: 'critOnHit'; against: 'self'; within: Distance }
   | { m: 'critRange'; min: number }
@@ -323,7 +373,7 @@ export type ModifierBody =
   | { m: 'block'; what: 'actions' | 'reactions' | 'bonusActions' | 'movement' | 'speech' | 'spellcasting' }
   | { m: 'proficiency'; in: string[] }
   | { m: 'expertise'; in: string[] }
-  | { m: 'ability'; ability: Ability; add?: number; setMin?: number; max?: number }
+  | { m: 'ability'; ability: Ability; add?: number; setMin?: number; max?: number; set?: number }
   | { m: 'hpMax'; add: ValueExpr }
   | { m: 'damageBonus'; on: { attack?: 'melee' | 'ranged' | 'weapon' | 'spell' }; value: ValueExpr; type?: DamageType }
   | { m: 'grant'; actions?: ActionId[]; reactions?: ReactionId[]; features?: FeatureId[] }
@@ -395,6 +445,10 @@ export interface FeatureDef extends Provenance {
   origin: FeatureOrigin;
   modifiers?: Modifier[];
   triggers?: Trigger[];
+  /** First-class dynamic aura projected by this feature (e.g. Paladin Aura of Protection). */
+  aura?: AuraDef;
+  /** Multiple dynamic auras projected by this feature. */
+  auras?: AuraDef[];
   grants?: { actions?: ActionId[]; reactions?: ReactionId[]; resources?: { res: ResourceId; max: ValueExpr }[] };
   /** Great Weapon Master: модификаторы с `when: {toggle}`. */
   toggle?: { defaultOn: boolean; group?: string };
@@ -643,6 +697,13 @@ export interface CreatureTemplate extends Provenance {
   /** Заклинательство монстра без класса. */
   spellcasting?: { ability: Ability };
   senses?: { sense: 'darkvision' | 'blindsight' | 'tremorsense' | 'truesight'; range: Distance }[];
+  /** Spellcasting summon scaling (D&D 2024 Summon Aberration/Construct/Elemental/Fey/Undead/Beast). */
+  summonScaling?: {
+    baseSlotLevel: number;
+    hpPerSlotAbove?: number;
+    acPerSlotAbove?: number;
+    multiattackHalfSlotLevel?: boolean;
+  };
   tags?: TagId[];
   modelKey: string;
   portrait?: string;

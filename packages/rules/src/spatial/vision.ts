@@ -149,7 +149,11 @@ export function isMagicallyUnseenBy(
   atPos: Vec3,
   content: ContentBundle,
 ): boolean {
-  const hasExplicitInvisible = target.statuses.some((s) => s.statusId === 'invisible');
+  const hasExplicitInvisible = target.statuses.some(
+    (s) =>
+      s.statusId !== 'hidden' &&
+      (s.statusId === 'invisible' || content.statuses[s.statusId]?.implies?.includes('invisible')),
+  );
   if (!hasExplicitInvisible) return false;
   return !canSeeThroughHidden(state, content, observer, target, atPos);
 }

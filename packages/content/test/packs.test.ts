@@ -222,7 +222,7 @@ describe('core-srd521', () => {
       ['cleric', 'lifeDomain'],
       ['wizard', 'evoker'],
     ] as const) {
-      expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([1, 2, 3, 4, 5]);
+      expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
       expect(bundle.subclasses[sub]?.classId).toBe(cls);
     }
   });
@@ -366,7 +366,7 @@ describe('extended-2024', () => {
     expect(res?.die).toEqual({ table: 'superiorityDie' });
     expect(bundle.scaleTables.superiorityDie?.points[0]).toEqual({ at: 1, value: 'd8' });
     expect(bundle.scaleTables.superiorityDiceCount?.points.find((p) => p.at === 3)?.value).toBe(4);
-    expect(bundle.lists.battleMasterManeuvers?.items).toHaveLength(10);
+    expect(bundle.lists.battleMasterManeuvers?.items).toHaveLength(14);
     const trip = action('tripAttack').outcomes.onHit?.find((e) => e.e === 'if');
     expect(trip?.cond).toMatchObject({ p: 'size', cmp: '<=', size: 'large' });
     expect(trip?.then).toContainEqual(

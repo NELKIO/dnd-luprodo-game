@@ -31,6 +31,7 @@ const main: Condition = { p: 'wielding', who: 'self', hand: 'main', weapon: { ra
 const off: Condition = { p: 'wielding', who: 'self', hand: 'off' };
 const emptyHands: Condition = { not: { any: [shield, { p: 'wielding', who: 'self', hand: 'any' }] } };
 const ally: Condition = { p: 'relation', a: 'self', b: 'target', is: 'ally' };
+const enemy: Condition = { p: 'relation', a: 'self', b: 'target', is: 'enemy' };
 const hostile: Condition = { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' };
 const adjacent: Condition = { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 5 } };
 const ownMiss: Condition[] = [
@@ -113,6 +114,10 @@ const maneuvers = [
   'disarmingAttack',
   'parry',
   'rally',
+  'evasiveFootwork',
+  'sweepingAttack',
+  'goadingAttack',
+  'commandersStrike',
 ].map((id) =>
   A.feature(`maneuver${id.charAt(0).toUpperCase()}${id.slice(1)}`, {
     origin: 'subclass',
@@ -176,19 +181,60 @@ const invocations = [
     { m: 'damageBonus', on: { attack: 'spell' }, type: 'force', value: { dice: '1d4' }, when: blast },
   ),
   passive('lessonsOfTheFirstOnes', { m: 'hpMax', add: { mul: [{ level: 'character' }, 2] } }),
+  A.feature('eldritchSmite', {
+    origin: 'class',
+    grants: { actions: ['eldritchSmite'] },
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: { all: [melee, { p: 'hasFeature', who: 'self', feature: 'pactOfTheBlade' }] },
+        do: [{ e: 'applyStatus', to: 'target', status: 'eldritchSmiteOpening', duration: turn }],
+      },
+    ],
+  }),
+  active('oneWithShadows', 'oneWithShadowsCast'),
+  A.feature('whispersOfTheGrave', {
+    origin: 'class',
+    grants: { actions: ['whispersOfTheGraveCast'] },
+    modifiers: ['history', 'investigation', 'religion'].map(
+      (skill): Modifier => ({ m: 'rollMode', on: { roll: 'check', ability: 'int', skill }, mode: 'advantage' }),
+    ),
+  }),
+  active('gazeOfTwoMinds', 'gazeOfTwoMindsCast'),
+  active('masterOfMyriadForms', 'alterSelfCast'),
+  A.feature('investmentOfTheChainMaster', {
+    origin: 'class',
+    grants: { actions: ['summonInvestedFamiliar'], reactions: ['chainMasterResistance'] },
+  }),
 ];
-const metamagic = ['Quickened', 'Empowered', 'Twinned', 'Heightened', 'Careful', 'Subtle', 'Seeking', 'Distant'].map(
-  (name) => {
-    const id = `metamagic${name}`;
-    if (name === 'Seeking') return A.feature(id, { origin: 'class', grants: { reactions: ['seekingSpell'] } });
-    return active(id, `${name.toLowerCase()}Spell`);
-  },
-);
+const metamagic = [
+  'Quickened',
+  'Empowered',
+  'Twinned',
+  'Heightened',
+  'Careful',
+  'Subtle',
+  'Seeking',
+  'Distant',
+  'Transmuted',
+].map((name) => {
+  const id = `metamagic${name}`;
+  if (name === 'Seeking') return A.feature(id, { origin: 'class', grants: { reactions: ['seekingSpell'] } });
+  return active(id, `${name.toLowerCase()}Spell`);
+});
 export const classOptionFeatures: FeatureDef[] = [...styles, ...orders, ...maneuvers, ...invocations, ...metamagic];
 export const classOptionTables = [
   A.table('thirstingBladeAttacks', [
     { at: 1, value: 0 },
     { at: 5, value: 1 },
+  ]),
+  A.table('eldritchSmiteDice', [
+    { at: 0, value: '2d8' },
+    { at: 2, value: '3d8' },
+    { at: 3, value: '4d8' },
+    { at: 4, value: '5d8' },
+    { at: 5, value: '6d8' },
   ]),
 ];
 export const classOptionResources = [A.resource('chainCall', { max: 1, recharge: 'longRest', ui: { panel: true } })];
@@ -205,6 +251,22 @@ export const classOptionCreatures = [
     hp: { max: 10 },
     proficiencies: { saves: [], skills: { stealth: 1, perception: 1 }, armor: [], weapons: [] },
     actions: ['familiarSting', 'help', 'disengage', 'escapeGrapple'],
+    senses: [{ sense: 'darkvision', range: { ft: 120 } }],
+    modelKey: 'wolf',
+    portrait: 'wolf',
+  }),
+  A.creature('pactFamiliarInvested', {
+    kind: 'monster',
+    creatureType: 'fiend',
+    size: 'tiny',
+    tags: ['summon', 'flying'],
+    abilities: abilities(6, 16, 14, 10, 12, 12),
+    speed: { ft: 40 },
+    cr: 0,
+    ac: { value: 14 },
+    hp: { max: 18 },
+    proficiencies: { saves: [], skills: { stealth: 1, perception: 1 }, armor: [], weapons: [] },
+    actions: ['familiarStingRadiant', 'familiarStingNecrotic', 'help', 'disengage', 'escapeGrapple'],
     senses: [{ sense: 'darkvision', range: { ft: 120 } }],
     modelKey: 'wolf',
     portrait: 'wolf',
@@ -259,11 +321,80 @@ const prepare = (id: string, status: string, amount = 1, targeting: ActionDef['t
     resolution: auto,
     outcomes: { always: [{ e: 'applyStatus', status, duration: turn }] },
   });
+const transmuteTypes = ['acid', 'cold', 'fire', 'lightning', 'poison', 'thunder'] as const;
+const familiarInvestedSting = (id: string, type: 'radiant' | 'necrotic') =>
+  A.action(id, {
+    tags: ['attack', 'harmful'],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', type, amount: { sum: [{ dice: '1d4' }, 3] }, magical: true },
+        { e: 'damage', type: 'poison', amount: { dice: '1d4' }, magical: true },
+        {
+          e: 'save',
+          who: 'target',
+          ability: 'con',
+          dc: 14,
+          onFail: [
+            {
+              e: 'applyStatus',
+              to: 'target',
+              status: 'poisoned',
+              duration: { until: 'endOfTurn', whose: 'self', which: 'next' },
+            },
+          ],
+        },
+      ],
+    },
+  });
+
 export const classOptionActions: ActionDef[] = [
   maneuver('menacingAttack', { e: 'applyStatus', status: 'frightened', duration: next }, 'wis'),
   maneuver('pushingAttack', { e: 'move', who: 'target', kind: 'push', d: { ft: 15 }, from: 'self' }),
   maneuver('lungingAttack'),
   maneuver('disarmingAttack', { e: 'applyStatus', status: 'sapped', duration: next }),
+  maneuver(
+    'goadingAttack',
+    { e: 'applyStatus', status: 'goaded', duration: { until: 'endOfTurn', whose: 'self', which: 'next' } },
+    'wis',
+  ),
+  A.action('evasiveFootwork', {
+    icon: 'disengage',
+    tags: ['movement'],
+    economy: 'bonus',
+    costs: [cost('superiorityDice')],
+    targeting: self,
+    resolution: auto,
+    outcomes: {
+      always: [
+        { e: 'applyStatus', to: 'self', status: 'disengaged', duration: turn },
+        { e: 'applyStatus', to: 'self', status: 'evasiveFootwork', duration: next },
+      ],
+    },
+  }),
+  A.action('sweepingAttack', {
+    icon: 'trip-attack',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'action',
+    costs: [cost('superiorityDice')],
+    targeting: { type: 'creature', range: 'reach', count: 2, distinct: true, filter: enemy },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [
+        { e: 'damage', type: 'weapon', amount: { sum: [{ weaponDamage: 'main' }, { abilityMod: 'attack' }, die] } },
+      ],
+    },
+  }),
+  A.action('commandersStrike', {
+    tags: [],
+    economy: 'bonus',
+    costs: [cost('superiorityDice')],
+    targeting: { type: 'creature', range: { ft: 30 }, filter: ally },
+    resolution: auto,
+    outcomes: { always: [{ e: 'applyStatus', to: 'target', status: 'commandedStrike', duration: next }] },
+  }),
   A.action('feintingAttack', {
     tags: [],
     economy: 'bonus',
@@ -297,6 +428,105 @@ export const classOptionActions: ActionDef[] = [
       ],
     },
   }),
+  A.action('eldritchSmite', {
+    icon: 'divine-smite',
+    tags: ['harmful'],
+    economy: 'free',
+    limits: once,
+    costs: [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }],
+    requires: { p: 'hasFeature', who: 'self', feature: 'pactOfTheBlade' },
+    targeting: {
+      type: 'creature',
+      range: 'reach',
+      filter: { p: 'hasStatus', who: 'target', status: 'eldritchSmiteOpening', from: 'self' },
+    },
+    resolution: auto,
+    outcomes: {
+      always: [
+        { e: 'damage', type: 'force', amount: { table: 'eldritchSmiteDice', by: 'slotLevel' }, magical: true },
+        {
+          e: 'if',
+          cond: { p: 'size', who: 'target', cmp: '<=', size: 'huge' },
+          // biome-ignore lint/suspicious/noThenProperty: Effect branch
+          then: [{ e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' }],
+        },
+        { e: 'removeStatus', from: 'target', status: 'eldritchSmiteOpening' },
+      ],
+    },
+  }),
+  A.action('oneWithShadowsCast', {
+    icon: 'invisible',
+    tags: [],
+    economy: 'action',
+    targeting: self,
+    resolution: auto,
+    outcomes: { always: [{ e: 'applyStatus', to: 'self', status: 'vanished', duration: { hours: 1 } }] },
+  }),
+  A.action('whispersOfTheGraveCast', {
+    icon: 'toll-the-dead',
+    tags: ['harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { ft: 30 }, filter: enemy },
+    resolution: { kind: 'save', ability: 'wis', dc: { spellSave: 'self' } },
+    outcomes: {
+      onSaveFail: [
+        { e: 'applyStatus', to: 'target', status: 'sapped', duration: next },
+        { e: 'applyStatus', to: 'target', status: 'distracted', duration: next },
+      ],
+    },
+  }),
+  A.action('gazeOfTwoMindsCast', {
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: { ft: 60 }, filter: ally },
+    resolution: auto,
+    outcomes: {
+      once: [
+        {
+          e: 'applyStatus',
+          to: 'self',
+          status: 'sharedSenses',
+          duration: { until: 'endOfTurn', whose: 'self', which: 'next' },
+        },
+      ],
+      always: [{ e: 'applyStatus', to: 'target', status: 'assisted', duration: next }],
+    },
+  }),
+  A.action('alterSelfCast', {
+    tags: [],
+    economy: 'action',
+    targeting: self,
+    resolution: auto,
+    outcomes: { always: [{ e: 'applyStatus', to: 'self', status: 'alterSelfClaws', duration: { hours: 1 } }] },
+    variants: [
+      A.variant('alterSelfCast', 'naturalWeapons', {
+        outcomes: { always: [{ e: 'applyStatus', to: 'self', status: 'alterSelfClaws', duration: { hours: 1 } }] },
+      }),
+      A.variant('alterSelfCast', 'disguise', {
+        outcomes: { always: [{ e: 'applyStatus', to: 'self', status: 'disguiseSelf', duration: { hours: 1 } }] },
+      }),
+      A.variant('alterSelfCast', 'aquatic', {
+        outcomes: { always: [{ e: 'applyStatus', to: 'self', status: 'alterSelfAquatic', duration: { hours: 1 } }] },
+      }),
+    ],
+  }),
+  A.action('alterSelfStrike', {
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    requires: { p: 'hasStatus', who: 'self', status: 'alterSelfClaws' },
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    outcomes: {
+      onHit: [
+        {
+          e: 'damage',
+          type: 'slashing',
+          magical: true,
+          amount: { sum: [{ dice: '1d6' }, { abilityMod: 'cha' }] },
+        },
+      ],
+    },
+  }),
   A.action('summonFamiliar', {
     tags: [],
     economy: 'action',
@@ -304,6 +534,17 @@ export const classOptionActions: ActionDef[] = [
     targeting: { type: 'point', range: { ft: 10 } },
     resolution: auto,
     outcomes: { once: [{ e: 'summon', controlledBy: 'self', creature: 'pactFamiliar', duration: { hours: 8 } }] },
+  }),
+  A.action('summonInvestedFamiliar', {
+    tags: [],
+    economy: 'action',
+    costs: [cost('chainCall')],
+    requires: { p: 'hasFeature', who: 'self', feature: 'pactOfTheChain' },
+    targeting: { type: 'point', range: { ft: 10 } },
+    resolution: auto,
+    outcomes: {
+      once: [{ e: 'summon', controlledBy: 'self', creature: 'pactFamiliarInvested', duration: { hours: 8 } }],
+    },
   }),
   A.action('familiarSting', {
     tags: ['attack', 'harmful'],
@@ -317,6 +558,8 @@ export const classOptionActions: ActionDef[] = [
       ],
     },
   }),
+  familiarInvestedSting('familiarStingRadiant', 'radiant'),
+  familiarInvestedSting('familiarStingNecrotic', 'necrotic'),
   A.action('armorOfShadowsCast', {
     tags: [],
     economy: 'action',
@@ -343,9 +586,7 @@ export const classOptionActions: ActionDef[] = [
         filter: {
           all: [
             { not: { p: 'hasStatus', who: 'target', status: 'twinFirstTarget', from: 'self' } },
-            id === 'charmPerson'
-              ? { p: 'creatureType', who: 'target', in: ['humanoid'] }
-              : { p: 'relation', a: 'self', b: 'target', is: 'enemy' },
+            id === 'charmPerson' ? { p: 'creatureType', who: 'target', in: ['humanoid'] } : enemy,
           ],
         },
       },
@@ -356,7 +597,7 @@ export const classOptionActions: ActionDef[] = [
   prepare('heightenedSpell', 'heightenedSpellReady', 2, {
     type: 'creature',
     range: { ft: 120 },
-    filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' },
+    filter: enemy,
   }),
   prepare('carefulSpell', 'carefulSpellWard', 1, {
     type: 'creature',
@@ -367,6 +608,24 @@ export const classOptionActions: ActionDef[] = [
   }),
   prepare('subtleSpell', 'subtleSpellReady'),
   prepare('distantSpell', 'distantSpellReady'),
+  A.action('transmutedSpell', {
+    tags: [],
+    economy: 'free',
+    costs: [cost('sorceryPoints', 1)],
+    limits: once,
+    targeting: self,
+    resolution: auto,
+    outcomes: {
+      always: [{ e: 'applyStatus', status: 'transmutedSpellReady', params: { type: 'fire' }, duration: turn }],
+    },
+    variants: transmuteTypes.map((type) =>
+      A.variant('transmutedSpell', type, {
+        outcomes: {
+          always: [{ e: 'applyStatus', status: 'transmutedSpellReady', params: { type }, duration: turn }],
+        },
+      }),
+    ),
+  }),
 ];
 export const classOptionStatuses = [
   A.status('feintReady', {
@@ -375,6 +634,45 @@ export const classOptionStatuses = [
       { m: 'damageBonus', on: {}, value: die },
     ],
     endsOn: [{ event: 'actionResolved', as: 'actor', if: { p: 'action', tag: 'attack' } }],
+  }),
+  A.status('evasiveFootwork', {
+    modifiers: [{ m: 'rollBonus', on: { roll: 'attack', side: 'against' }, value: { mul: [die, -1] } }],
+  }),
+  A.status('goaded', {
+    modifiers: [
+      {
+        m: 'rollMode',
+        on: by,
+        mode: 'disadvantage',
+        when: { not: { p: 'relation', a: 'target', b: 'source', is: 'self' } },
+      },
+    ],
+  }),
+  A.status('commandedStrike', {
+    modifiers: [
+      { m: 'rollMode', on: { ...by, attack: 'weapon' }, mode: 'advantage' },
+      { m: 'damageBonus', on: { attack: 'weapon' }, value: die },
+    ],
+    endsOn: [{ event: 'attackRolled', as: 'actor', if: { p: 'attack', via: 'weapon' } }],
+  }),
+  A.status('eldritchSmiteOpening', { icon: 'divine-smite' }),
+  A.status('sharedSenses', {
+    modifiers: [
+      { m: 'sense', sense: 'darkvision', range: { ft: 60 } },
+      { m: 'rollMode', on: { roll: 'check', skill: 'perception' }, mode: 'advantage' },
+      { m: 'rollBonus', on: spellAttack, value: 1 },
+    ],
+  }),
+  A.status('alterSelfClaws', {
+    groups: ['magical'],
+    modifiers: [{ m: 'grant', actions: ['alterSelfStrike'] }],
+  }),
+  A.status('alterSelfAquatic', {
+    groups: ['magical'],
+    modifiers: [
+      { m: 'speed', add: { ft: 10 } },
+      { m: 'tag', tags: ['ignoreDifficultTerrain'] },
+    ],
   }),
   A.status('twinnedSpellReady', { triggers: echoes }),
   A.status('twinFirstTarget', { stacking: { policy: 'stackInstances' } }),
@@ -393,6 +691,9 @@ export const classOptionStatuses = [
     endsOn: [{ event: 'actionResolved', as: 'actor', if: spell }],
   }),
   A.status('distantSpellReady', {
+    endsOn: [{ event: 'actionResolved', as: 'actor', if: spell }],
+  }),
+  A.status('transmutedSpellReady', {
     endsOn: [{ event: 'actionResolved', as: 'actor', if: spell }],
   }),
 ];
@@ -426,6 +727,14 @@ export const classOptionReactions = [
     cost: [cost('reaction'), cost('superiorityDice')],
     prompt: 'ask',
     do: [{ e: 'modifyWindow', op: 'reduceDamage', amount: { sum: [die, { abilityMod: 'dex' }] } }],
+  }),
+  A.reaction('chainMasterResistance', {
+    window: 'beforeDamage',
+    scope: { observerWithin: { ft: 60 } },
+    if: { all: [ally, { p: 'hasTag', who: 'target', tag: 'summon' }] },
+    cost: [cost('reaction')],
+    prompt: 'ask',
+    do: [{ e: 'modifyWindow', op: 'halveDamage' }],
   }),
   A.reaction('seekingSpell', {
     window: 'afterRoll',
@@ -526,7 +835,9 @@ export const classOptionPatches = {
   },
   classes: {
     druid: { levels: progression('druid', { 1: choose('primalOrders', 'primalOrder', 1) }) },
-    warlock: { levels: progression('warlock', { 1: invocation(1), 2: invocation(2), 5: invocation(2) }) },
+    warlock: {
+      levels: progression('warlock', { 1: invocation(1), 2: invocation(2), 5: invocation(2), 7: invocation(1) }),
+    },
     sorcerer: { levels: progression('sorcerer', { 2: choose('metamagicOptions', 'metamagic', 2) }) },
   },
   // Colossus Slayer is already implemented in rollPacket, before HP loss. An attackHit trigger

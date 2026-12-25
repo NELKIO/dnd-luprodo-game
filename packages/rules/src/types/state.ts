@@ -187,8 +187,14 @@ export interface HazardInstance {
   hazard: HazardId;
   concentrationOf?: EntityId;
   center: Vec3;
-  /** Метры. */
+  /** Метры (для 'line' — длина стены; для 'circle'/'cube'/'ring' — радиус/полуребро). */
   radius: number;
+  /** Форма поверхности (по умолчанию 'circle'; 'web' — 'cube'). */
+  shape?: 'circle' | 'cube' | 'line' | 'ring';
+  /** Конечная точка линии-стены (для `shape === 'line'`). */
+  end?: Vec3;
+  /** Полуширина/толщина линии или кольца в метрах (по умолчанию 1.5 м). */
+  width?: number;
   ownerId?: EntityId;
   expiresAtRound?: number;
 }
@@ -224,6 +230,8 @@ export interface TurnState {
   lightExtraUsed?: boolean;
   /** В этом ходу использовано «Твёрдое прицеливание» (скорость остаётся 0 до конца хода). */
   steadyAimUsed?: boolean;
+  /** В текущем действии «Атака» уже заменена одна атака на заговор (War Magic / Valor Bard Extra Attack). */
+  cantripAttackUsed?: boolean;
 }
 
 export interface CombatState {

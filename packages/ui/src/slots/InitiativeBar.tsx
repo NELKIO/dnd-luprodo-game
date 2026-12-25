@@ -121,9 +121,10 @@ const InitEntry = memo(
       canSwitchTurn ? 'is-turn-switchable' : '',
       turnDone ? 'is-turn-done' : '',
       e.life !== 'alive' ? `is-${e.life}` : '',
+      e.banished ? 'is-banished' : '',
       e.linkedWithPrev ? 'is-linked' : '',
       props.inspected ? 'is-inspected' : '',
-      props.targeting && e.life !== 'dead' ? 'is-targetable' : '',
+      props.targeting && e.life !== 'dead' && !e.banished ? 'is-targetable' : '',
       e.hovered ? 'is-hovered' : '',
     ]
       .filter(Boolean)

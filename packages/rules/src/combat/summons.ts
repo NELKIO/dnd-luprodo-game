@@ -38,6 +38,7 @@ export function summonLanding(
       !Object.values(state.entities).some(
         (c) =>
           c.life.state !== 'dead' &&
+          !c.statuses.some((s) => s.statusId === 'banished') &&
           Math.abs(c.pos.y - p.y) < 1.5 &&
           flatDistance(c.pos, p) < r + footprintRadius(c.size) - 1e-6,
       )
@@ -101,6 +102,14 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
         proficiency: creaturePb(actor, content),
       },
     });
+    if (ctx.slotLevel !== undefined && t.summonScaling?.hpPerSlotAbove) {
+      const extraSlots = Math.max(0, ctx.slotLevel - t.summonScaling.baseSlotLevel);
+      const bonusHp = t.summonScaling.hpPerSlotAbove * extraSlots;
+      if (bonusHp > 0) {
+        c.hp.max += bonusHp;
+        c.hp.current += bonusHp;
+      }
+    }
     if (draft.combat) insertSummon(draft.combat, c);
     emit(draft, out, { t: 'spawned', who: id });
     emit(draft, out, { t: 'flag', key: `spawn:spawn:${id}`, value: true });

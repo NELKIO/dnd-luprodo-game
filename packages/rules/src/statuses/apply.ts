@@ -15,14 +15,15 @@
  * (в т.ч. через `implies`) прерывает концентрацию носителя. Триггеры статуса `statusApplied` / `statusRemoved`
  * исполняются с ролями `self = target = носитель`, `source = наложивший`.
  */
+import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import { executeEffects } from '../effects/execute';
 import { emit } from '../events/emit';
-import { collectModifiers } from '../modifiers/collect';
+import { collectModifiers, hasFreedomOfMovement, isEnclosedSphere } from '../modifiers/collect';
 import { requireCreature } from '../queries/creature';
 import type { ContentBundle, DurationSpec, EventType, StatusDef } from '../types/content';
-import type { EntityId, StatusId, Subject } from '../types/core';
+import type { EntityId, Size, StatusId, Subject } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState, StatusInstance } from '../types/state';
 import { endConcentration } from './concentration';
@@ -54,7 +55,9 @@ function isImmune(draft: GameState, target: EntityId, def: StatusDef, content: C
     for (const next of status?.implies ?? []) ids.add(next);
     for (const group of status?.groups ?? []) groups.add(group);
   }
-  const template = content.creatures[requireCreature(draft, target).templateId];
+  const creature = requireCreature(draft, target);
+  if (hasFreedomOfMovement(draft, creature, content) && (ids.has('paralyzed') || ids.has('restrained'))) return true;
+  const template = content.creatures[creature.templateId];
   if (template?.conditionImmunities?.some((id) => ids.has(id))) return true;
   return collectModifiers(draft, target, content).some(
     (a) =>
@@ -137,10 +140,14 @@ export function applyStatus(
   const def = content.statuses[statusId];
   if (!def) throw new Error(`rules.error.noStatus: ${statusId}`);
   const c = requireCreature(draft, target);
+  const sourceId = opts.sourceId ?? target;
+  if (sourceId !== target && statusId !== 'resilientSphere') {
+    const src = draft.entities[sourceId];
+    if (isEnclosedSphere(draft, c, content) || (src && isEnclosedSphere(draft, src, content))) return undefined;
+  }
   if (isImmune(draft, target, def, content)) return undefined;
   if (opts.concentrationOf !== undefined && !draft.entities[opts.concentrationOf]?.concentration) return undefined;
 
-  const sourceId = opts.sourceId ?? target;
   const roles = { self: sourceId, source: sourceId, target, ...opts.roles };
   const spec = opts.duration ?? (opts.concentrationOf !== undefined ? 'concentration' : 'permanent');
   const duration = resolveDuration(spec, roles, draft);
@@ -150,8 +157,33 @@ export function applyStatus(
     return (d ? stackKey(d) : s.statusId) === key;
   });
 
+  const isDominate =
+    statusId === 'dominated' || (def.modifiers?.some((m) => m.m === 'tag' && m.tags.includes('dominated')) ?? false);
+
   const announce = (inst: StatusInstance) => {
     if (inst.statusId === 'lethargic' && draft.combat?.turn.actorId === target) draft.combat.turn.movementLeft = 0;
+    if (inst.statusId === 'polymorph') {
+      const form = resolveBeastForm(inst.params);
+      if (inst.params && typeof inst.params.origSize !== 'string') inst.params.origSize = c.size;
+      c.size = form.size;
+      if (form.tempHp > c.hp.temp) {
+        c.hp.temp = form.tempHp;
+        emit(draft, out, { t: 'tempHp', target, amount: c.hp.temp });
+      }
+    }
+    if (isDominate && sourceId !== target) {
+      const controller = draft.entities[sourceId];
+      if (controller) {
+        inst.params = { ...(inst.params ?? {}) };
+        if (typeof inst.params.origFaction !== 'string') {
+          const prior = c.statuses.find((s) => s.id !== inst.id && typeof s.params?.origFaction === 'string');
+          inst.params.origFaction = (prior?.params?.origFaction as string | undefined) ?? c.faction;
+          inst.params.origController = (prior?.params?.origController as string | undefined) ?? c.controller;
+        }
+        c.faction = controller.faction;
+        c.controller = controller.controller;
+      }
+    }
     emit(draft, out, { t: 'statusApplied', target, statusId: inst.statusId, instanceId: inst.id });
     runStatusTriggers(draft, target, inst, def, 'statusApplied', content, out);
     breakConcentrationIfIncapacitated(draft, c, content, out);
@@ -163,17 +195,32 @@ export function applyStatus(
     }
   };
 
-  const params =
+  const baseParams: StatusInstance['params'] | undefined =
     statusId === 'hidden' && typeof opts.params?.stealthRoll !== 'number'
       ? { ...(opts.params ?? {}), stealthRoll: 10 }
-      : opts.params;
+      : statusId === 'polymorph'
+        ? { ...(opts.params ?? {}), origSize: c.size, grantedTemp: resolveBeastForm(opts.params).tempHp }
+        : opts.params
+          ? { ...opts.params }
+          : undefined;
+  const params = baseParams;
 
   const refresh = (inst: StatusInstance): string => {
     if (duration !== 'instant') inst.duration = duration;
     inst.sourceId = sourceId;
     if (params)
       inst.params =
-        statusId === 'smiteOpening' ? { ...params, crit: Boolean(inst.params?.crit || params.crit) } : { ...params };
+        statusId === 'smiteOpening'
+          ? { ...params, crit: Boolean(inst.params?.crit || params.crit) }
+          : statusId === 'polymorph'
+            ? { ...params, origSize: (inst.params?.origSize as string | undefined) ?? c.size }
+            : isDominate && typeof inst.params?.origFaction === 'string'
+              ? {
+                  ...params,
+                  origFaction: inst.params.origFaction,
+                  origController: inst.params.origController ?? c.controller,
+                }
+              : { ...params };
     const holder = inst.concentrationOf;
     if (holder !== opts.concentrationOf) {
       if (opts.concentrationOf === undefined) delete inst.concentrationOf;
@@ -190,7 +237,13 @@ export function applyStatus(
     const add = opts.level ?? 1;
     if (existing) {
       const before = existing.level ?? 1;
-      existing.level = Math.min(def.levels.max, before + add);
+      const next = Math.min(def.levels.max, before + add);
+      const gained = next - before;
+      existing.level = next;
+      if (opts.concentrationOf !== undefined && gained > 0) {
+        const key = `concLevels:${opts.concentrationOf}`;
+        existing.params = { ...(existing.params ?? {}), [key]: (Number(existing.params?.[key]) || 0) + gained };
+      }
       announce(existing);
       reachMax(before, existing.level);
       return existing.id;
@@ -227,6 +280,13 @@ export function applyStatus(
     }
   }
 
+  const initialLevel = def.levels ? Math.min(def.levels.max, opts.level ?? 1) : undefined;
+  const initParams: StatusInstance['params'] | undefined =
+    def.levels && opts.concentrationOf !== undefined && initialLevel !== undefined
+      ? { ...(params ?? {}), [`concLevels:${opts.concentrationOf}`]: initialLevel }
+      : params
+        ? { ...params }
+        : undefined;
   const seq = draft.seq + 1;
   const inst: StatusInstance = {
     id: `st${seq}`,
@@ -234,9 +294,9 @@ export function applyStatus(
     sourceId,
     appliedSeq: seq,
     duration: duration === 'instant' ? 'permanent' : duration,
-    ...(def.levels ? { level: Math.min(def.levels.max, opts.level ?? 1) } : {}),
+    ...(initialLevel !== undefined ? { level: initialLevel } : {}),
     ...(opts.concentrationOf !== undefined ? { concentrationOf: opts.concentrationOf } : {}),
-    ...(params ? { params: { ...params } } : {}),
+    ...(initParams ? { params: initParams } : {}),
   };
   c.statuses.push(inst);
   track(draft, inst);
@@ -264,11 +324,34 @@ export function removeStatusInstance(
   if (!inst) return false;
   emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
   if (inst.statusId === 'wildShape' && c.grantedActions) {
+    const wsActions = new Set([...beastFormActions(inst.params, content), 'beastBite', 'direBite', 'revertWildShape']);
     c.grantedActions = c.grantedActions.filter((g) => {
-      if (g.sourceId !== owner || !['beastBite', 'direBite', 'revertWildShape'].includes(g.action)) return true;
+      if (g.sourceId !== owner || !wsActions.has(g.action)) return true;
       emit(draft, out, { t: 'actionRevoked', who: owner, action: g.action, grantId: g.id });
       return false;
     });
+  }
+  if (inst.statusId === 'polymorph') {
+    if (typeof inst.params?.origSize === 'string') c.size = inst.params.origSize as Size;
+    if (typeof inst.params?.grantedTemp === 'number' && c.hp.temp > 0) {
+      c.hp.temp = 0;
+      emit(draft, out, { t: 'tempHp', target: owner, amount: 0 });
+    }
+    if (c.grantedActions) {
+      const polyActions = new Set([...beastFormActions(inst.params, content), 'revertPolymorph']);
+      c.grantedActions = c.grantedActions.filter((g) => {
+        if (!polyActions.has(g.action)) return true;
+        emit(draft, out, { t: 'actionRevoked', who: owner, action: g.action, grantId: g.id });
+        return false;
+      });
+    }
+  }
+  if (typeof inst.params?.origFaction === 'string' || typeof inst.params?.origController === 'string') {
+    const stillDominated = c.statuses.some((s) => typeof s.params?.origFaction === 'string');
+    if (!stillDominated) {
+      if (typeof inst.params.origFaction === 'string') c.faction = inst.params.origFaction as Creature['faction'];
+      if (typeof inst.params.origController === 'string') c.controller = inst.params.origController;
+    }
   }
   const def = content.statuses[inst.statusId];
   if (def) runStatusTriggers(draft, owner, inst, def, 'statusRemoved', content, out);

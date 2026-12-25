@@ -91,6 +91,11 @@ export function evaluateValue(expr: ValueExpr, ctx: ValueContext, rng?: RngState
   if ('half' in expr) return Math.floor(evaluateValue(expr.half, ctx, rng) / 2);
   if ('max' in expr) return Math.max(...expr.max.map((e) => evaluateValue(e, ctx, rng)));
   if ('min' in expr) return Math.min(...expr.min.map((e) => evaluateValue(e, ctx, rng)));
+  if ('slotLevel' in expr) return ctx.slotLevel ?? ctx.state.entities[ctx.roles.self ?? '']?.summon?.slotLevel ?? 0;
+  if ('resource' in expr) {
+    const c = requireCreature(ctx.state, subject(ctx, expr.of));
+    return c.resources[expr.resource]?.current ?? 0;
+  }
   return asNumber(resourceDieEntry(expr.resourceDie, ctx), rng);
 }
 

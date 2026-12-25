@@ -159,19 +159,9 @@ export function dealDamage(
   if (!draft.entities[d.target]) return dealt;
   if (dealt > 0) {
     const roles = { ...(d.source !== undefined ? { attacker: d.source, source: d.source } : {}), target: d.target };
-    fireTriggers(
-      draft,
-      session,
-      { on: 'damageTaken', who: d.target, as: 'target', roles, ...(d.event ? { event: d.event } : {}) },
-      out,
-    );
+    fireTriggers(draft, session, { on: 'damageTaken', who: d.target, as: 'target', roles, event: mergedEvent }, out);
     if (d.source !== undefined && d.source !== d.target) {
-      fireTriggers(
-        draft,
-        session,
-        { on: 'damageDealt', who: d.source, as: 'actor', roles, ...(d.event ? { event: d.event } : {}) },
-        out,
-      );
+      fireTriggers(draft, session, { on: 'damageDealt', who: d.source, as: 'actor', roles, event: mergedEvent }, out);
     }
   }
   openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
