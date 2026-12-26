@@ -157,6 +157,7 @@ export const statuses: StatusDef[] = [
   ...conditions,
   A.status('lethargic', {
     icon: 'haste',
+    implies: ['incapacitated'],
     modifiers: [
       speedZero,
       { m: 'block', what: 'actions' },
@@ -193,6 +194,18 @@ export const statuses: StatusDef[] = [
   A.status('thornsOpening', { icon: 'hail-of-thorns' }),
   A.status('halfSpeed', { icon: 'hourglass', modifiers: [{ m: 'speed', multiply: 0.5 }] }),
   A.status('quickenedSpellReady', { icon: 'quickened-spell', endsOn: [{ event: 'combatEnd' }] }),
+  A.status('huntersMarkCaster', {
+    icon: 'hunters-mark',
+    modifiers: [
+      {
+        m: 'damageBonus',
+        on: {},
+        type: 'force',
+        value: { dice: '1d6' },
+        when: { p: 'hasStatus', who: 'target', status: 'huntersMark', from: 'self' },
+      },
+    ],
+  }),
   A.status('hexCaster', {
     icon: 'hex',
     modifiers: [
@@ -225,7 +238,7 @@ export const statuses: StatusDef[] = [
   A.status('dodging', {
     icon: 'dodge',
     modifiers: [
-      attacksAgainst('disadvantage'),
+      when(attacksAgainst('disadvantage'), { p: 'canSee', who: 'self', target: 'attacker' }),
       { m: 'rollMode', on: { roll: 'save', ability: 'dex' }, mode: 'advantage' },
     ],
     endsOn: [{ event: 'statusApplied', if: { p: 'hasCondition', who: 'self', condition: 'incapacitated' } }],
@@ -407,12 +420,9 @@ export const statuses: StatusDef[] = [
   }),
   A.status('bardicInspiration', {
     icon: 'bardic-inspiration',
-    modifiers: [{ m: 'rollBonus', on: { roll: 'd20Test' }, value: { resourceDie: 'bardicInspiration' } }],
-    endsOn: [
-      { event: 'attackRolled', as: 'actor' },
-      { event: 'saveRolled', as: 'actor' },
-      { event: 'checkRolled', as: 'actor' },
-    ],
+    groups: ['inspirationDie'],
+    stacking: { policy: 'replace' },
+    modifiers: [{ m: 'grant', reactions: ['bardicInspiration'] }],
   }),
   A.status('viciousMockery', {
     icon: 'vicious-mockery',
@@ -427,7 +437,7 @@ export const statuses: StatusDef[] = [
   }),
   A.status('hypnotized', {
     icon: 'hypnotic-pattern',
-    groups: ['magical', 'charm'],
+    groups: ['magical', 'charm', 'shakeAwake'],
     implies: ['charmed', 'incapacitated'],
     modifiers: [speedZero],
     endsOn: [{ event: 'damageTaken' }],
@@ -536,7 +546,6 @@ export const statuses: StatusDef[] = [
     implies: ['incapacitated'],
     modifiers: [{ m: 'tag', tags: ['banished'] }],
     permanentBanish: true,
-    endsOn: [{ saveAt: 'endOfTurn', ability: 'cha', dc: { spellSave: 'source' } }],
   }),
   A.status('compelled', {
     icon: 'compulsion',

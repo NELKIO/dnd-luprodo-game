@@ -165,9 +165,11 @@ function extractResourceDie(
   const o = expr as Record<string, unknown>;
   if (typeof o.resourceDie === 'string') {
     const poolId = o.resourceDie;
-    // Для valorDefense кость берётся от барда-источника статуса valorDie, а не из чужого пула цели.
-    if (ctx.reactionId === 'valorDefense') {
-      const valorSt = ctx.state.entities[ctx.whoId]?.statuses.find((s) => s.statusId === 'valorDie');
+    // A granted die uses the level of the bard who gave it.
+    if (['valorDefense', 'valorDamage', 'bardicInspiration'].includes(ctx.reactionId)) {
+      const valorSt = ctx.state.entities[ctx.whoId]?.statuses.find(
+        (s) => s.statusId === 'valorDie' || s.statusId === 'bardicInspiration',
+      );
       if (valorSt?.sourceId) {
         const srcDie = resolveResourcePoolDie(ctx.content, ctx.state, valorSt.sourceId, poolId, ctx.vms);
         if (srcDie) return srcDie;

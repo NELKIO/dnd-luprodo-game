@@ -1,4 +1,5 @@
 import {
+  ABILITIES,
   type Ability,
   type ActionId,
   type Choice,
@@ -63,6 +64,36 @@ export const CREATOR_LEVELS: readonly number[] = Array.from({ length: MAX_CHARAC
 export const MAX_PLAYABLE_LEVEL = MAX_CHARACTER_LEVEL;
 
 export { checkFeatPrerequisite, FEAT_PREREQUISITES, type FeatPrerequisite, INVOCATION_MIN_LEVEL } from '@luprodo/rules';
+
+export function defaultAsiFor(
+  totals: Record<Ability, number>,
+  primary: readonly Ability[],
+): Partial<Record<Ability, number>> {
+  const order = unique<Ability>([...primary, 'con', 'dex', ...ABILITIES]);
+  const firstPrimary = primary[0];
+  if (firstPrimary && totals[firstPrimary] === 19) {
+    const second =
+      order.find((k) => k !== firstPrimary && totals[k] % 2 === 1 && totals[k] + 1 <= 20) ??
+      order.find((k) => k !== firstPrimary && totals[k] + 1 <= 20);
+    return second ? { [firstPrimary]: 1, [second]: 1 } : { [firstPrimary]: 1 };
+  }
+  const major = order.find((a) => totals[a] + 2 <= 20);
+  if (major) return { [major]: 2 };
+  const [a, b] = order.filter((k) => totals[k] + 1 <= 20);
+  return a && b ? { [a]: 1, [b]: 1 } : a ? { [a]: 1 } : {};
+}
+
+export type Slot = 'body' | 'mainHand' | 'offHand' | 'ranged' | 'ring1';
+export const slotNames: Slot[] = ['body', 'mainHand', 'offHand', 'ranged', 'ring1'];
+export function equipmentAllowed(slot: Slot, id: string, content: ContentBundle, opts: LevelOptions) {
+  const item = content.items[id];
+  if (!item?.slots?.includes(slot)) return false;
+  if (slot === 'body') return !!item.armor && opts.armor.includes(item.armor.category);
+  if (slot === 'ring1') return true;
+  if (slot === 'offHand' && item.shield) return opts.armor.includes('shield');
+  const w = item.weapon;
+  return !!w && [w.category, w.kind, id].some((p) => opts.weapons.includes(p));
+}
 
 export interface FeatSlotSelection {
   featId?: string;

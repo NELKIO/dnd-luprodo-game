@@ -791,7 +791,7 @@ export const subclassFeatures: FeatureDef[] = [
     grants: { actions: ['command', 'mantleOfMajesty'], resources: [resource('mantleOfMajesty')] },
   }),
   passive('martialTraining', { m: 'proficiency', in: ['medium', 'shield', 'martial'] }),
-  feature('combatInspiration', { triggers: [after('bardicInspiration', apply('valorDie', ten, 'target'))] }),
+  feature('combatInspiration', { triggers: [after('bardicInspiration', apply('valorDie', { hours: 1 }, 'target'))] }),
   passive('valorExtraAttack', { m: 'resourceMax', res: 'attack', add: 1 }, { m: 'tag', tags: ['cantripExtraAttack'] }),
   feature('wardingFlare', { grants: { reactions: ['wardingFlare'], resources: [resource('wardingFlare')] } }),
   feature('improvedWardingFlare', {}),
@@ -1199,21 +1199,8 @@ export const subclassStatuses: StatusDef[] = [
   A.status('packOpening', { modifiers: [advantage(by)], endsOn: [{ event: 'attackRolled', as: 'actor' }] }),
   A.status('valorDie', {
     stacking: { key: 'bardicInspiration', policy: 'replace' },
-    modifiers: [
-      { m: 'rollBonus', on: { roll: 'check' }, value: inspiration },
-      { m: 'rollBonus', on: { roll: 'save' }, value: inspiration },
-      { m: 'damageBonus', on: {}, value: inspiration, when: { p: 'attack' } },
-      { m: 'grant', reactions: ['valorDefense'] },
-    ],
-    // Attack rolls precede damage; retire the die only once the attack resolves.
-    triggers: [
-      { on: 'attackHit', as: 'actor', do: [remove('valorDie')] },
-      { on: 'attackMissed', as: 'actor', do: [remove('valorDie')] },
-    ],
-    endsOn: [
-      { event: 'saveRolled', as: 'actor' },
-      { event: 'checkRolled', as: 'actor' },
-    ],
+    groups: ['inspirationDie'],
+    modifiers: [{ m: 'grant', reactions: ['bardicInspiration', 'valorDefense', 'valorDamage'] }],
   }),
   A.status('tricksterBlessing', { modifiers: [advantage(check('stealth'))] }),
   A.status('duplicity', { modifiers: [advantage(by)] }),
@@ -2411,6 +2398,14 @@ export const subclassReactions: ReactionDef[] = [
       apply('disengaged', { until: 'endOfTurn', whose: 'self', which: 'next' }),
       grant('inspiringStep', { until: 'endOfTurn', whose: 'self', which: 'next' }),
     ],
+  }),
+  A.reaction('valorDamage', {
+    window: 'onHit',
+    scope: 'self',
+    if: { all: [relation('attacker', 'self'), stat('valorDie'), { p: 'attack', via: 'weapon' }] },
+    cost: [],
+    prompt: 'ask',
+    do: [{ e: 'damage', to: 'target', type: 'weapon', amount: inspiration }, remove('valorDie')],
   }),
   A.reaction('valorDefense', {
     window: 'afterRoll',

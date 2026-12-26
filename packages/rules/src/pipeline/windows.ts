@@ -36,7 +36,7 @@ import { relationOf } from '../conditions/predicates';
 import { valueContext } from '../effects/context';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
-import { evaluateValue } from '../math/values';
+import { evaluateValue, resourceDieEntry } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
 import { acOf } from '../queries/ac';
 import { rollDie } from '../rng/dice';
@@ -170,7 +170,13 @@ function eligible(
   ctx: WindowContext,
 ): boolean {
   const content = session.content;
-  if (c.life.state !== 'alive') return false;
+  const inspiration = def.id === 'bardicInspiration';
+  if (c.life.state !== 'alive' && !(inspiration && c.life.state === 'downed' && ctx.roll?.kind === 'deathSave'))
+    return false;
+  if (inspiration && (!ctx.roll || ctx.roll.who !== c.id || ctx.roll.auto || isSuccess(ctx.roll))) return false;
+  if (def.id === 'valorDamage' && !ctx.weaponDamageType) return false;
+  if (def.id === 'countercharm' && !ctx.event?.saveConditions?.some((id) => id === 'charmed' || id === 'frightened'))
+    return false;
   if (def.id === 'heroicResolve' && (!ctx.roll || ctx.roll.who !== c.id || ctx.roll.auto || isSuccess(ctx.roll)))
     return false;
   if (def.id === 'peerlessSkill') {
@@ -302,11 +308,32 @@ function payAndRun(
   )
     addUsage(c, 'turn', 'relentless');
   emit(draft, out, { t: 'reactionUsed', who: c.id, reaction: def.id });
+  // The granted die scales with the inspiring bard, not the recipient or the incoming attacker.
+  const inspiration = ['bardicInspiration', 'valorDefense', 'valorDamage'].includes(def.id)
+    ? c.statuses.find((st) => session.content.statuses[st.statusId]?.groups?.includes('inspirationDie'))
+    : undefined;
+  const die =
+    inspiration &&
+    resourceDieEntry('bardicInspiration', {
+      state: draft,
+      content: session.content,
+      roles: { self: c.id, source: inspiration.sourceId },
+    });
+  const effects =
+    typeof die === 'string'
+      ? def.do.map((fx): Effect => {
+          if (fx.e === 'adjustRoll')
+            return { ...fx, add: def.id === 'valorDefense' ? { mul: [{ dice: die }, -1] } : { dice: die } };
+          if (fx.e === 'damage') return { ...fx, amount: { dice: die } };
+          return fx;
+        })
+      : def.do;
   runEffects(
     draft,
     session,
-    def.do,
+    effects,
     {
+      ...(ctx.weaponDamageType ? { weaponDamageType: ctx.weaponDamageType } : {}),
       roles: def.id === 'superiorHuntersDefense' ? { ...roles, attacker: turn?.actorId ?? c.id } : roles,
       window: ctx,
       dealer: c.id,

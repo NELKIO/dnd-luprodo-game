@@ -206,6 +206,7 @@ export const statuses: StatusDef[] = [
     { m: 'rollBonus', on: { roll: 'check', skill: 'deception', ability: 'cha' }, value: 2 },
   ]),
   spell('drowsy', 'hourglass', [], {
+    groups: ['magical', 'shakeAwake'],
     implies: ['incapacitated'],
     endsOn: [conscious],
     triggers: [
@@ -228,7 +229,11 @@ export const statuses: StatusDef[] = [
       { on: 'statusRemoved', do: [{ e: 'removeStatus', from: 'self', status: 'deepSleep' }] },
     ],
   }),
-  spell('deepSleep', 'hourglass', [], { implies: ['unconscious'], endsOn: [conscious] }),
+  spell('deepSleep', 'hourglass', [], {
+    groups: ['magical', 'shakeAwake'],
+    implies: ['unconscious'],
+    endsOn: [conscious],
+  }),
   spell('laughing', 'vicious-mockery', [], {
     implies: ['incapacitated', 'prone'],
     endsOn: [endSave('wis'), conscious],

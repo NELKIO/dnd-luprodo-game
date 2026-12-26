@@ -472,6 +472,8 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
 
   it('damageOf reflects damageBonus modifiers (agonizingBlast, hex, rage), tollTheDead d8/d12, and shillelagh spellcasting ability', () => {
     const warlockDraft = createArchetypeDraft('classWarlock', stage0);
+    // Shillelagh needs wood, not the preset's pact rapier.
+    warlockDraft.equipment.mainHand = 'quarterstaff';
     const barbDraft = createArchetypeDraft('classBarbarian', stage0);
     const clericDraft = createArchetypeDraft('classCleric', stage0);
     const battle = createBattleSession(
@@ -576,7 +578,8 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
     expect(clericPreset && 'spells' in clericPreset ? clericPreset.spells : []).not.toContain('bless');
     expect(clericPreset && 'spells' in clericPreset ? clericPreset.spells : []).not.toContain('cureWounds');
     const druidDraft = createArchetypeDraft('classDruid', stage0);
-    expect(druidDraft.cantrips).toContain('starryWisp');
+    expect(druidDraft.cantrips).not.toContain('starryWisp'); // Granted by the Moon circle; don't spend a pick twice.
+    expect(buildCreatureTemplate(druidDraft, stage0).actions).toContain('starryWisp');
   });
 
   it('College of Lore Bard routes bonus skills into proficiencies.skills and leaks zero skills/tools into weapons', () => {

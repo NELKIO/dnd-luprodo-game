@@ -347,7 +347,8 @@ function payAction(
     if (freeSpellSlot && cost.res === 'spellSlot') continue;
     const level = cost.level === 'chosenSlot' ? defaultSpellSlotLevel(actor, def, content, cmd.slotLevel) : cost.level;
     spend(draft, actor.id, cost.res, cost.amount, level, out);
-    if (level !== undefined && turn && mine && def.spell) turn.spellSlotSpentThisTurn = true;
+    if (cost.res === 'spellSlot' && level !== undefined && turn && mine && def.spell)
+      turn.spellSlotSpentThisTurn = true;
   }
   const l = def.limits;
   // Stunning Strike uses its once-per-turn limit on a hit, not the attempt.
@@ -457,6 +458,11 @@ export function resolveActionIn(
     ...(slotLevel !== undefined ? { slotLevel } : {}),
     ...(opts.variant !== undefined ? { variant: opts.variant } : {}),
   });
+  // Concentration breaks when casting starts, before an interrupt can cancel the new spell.
+  if (def.spell?.concentration) {
+    endConcentration(draft, actor.id, content, out, { session });
+    if (!ableToAct(draft, actor.id, content)) return;
+  }
   // `endsOn actionDeclared` (Hidden кончается, когда носитель творит заклинание).
   endStatusesOnEvent(
     draft,
@@ -499,10 +505,14 @@ export function resolveActionIn(
   const lostTarget =
     !mode.free && moved && !validateAction(draft, cmd.actor, cmd.action, cmdTargets, opts, content, map).ok;
   if (before.interrupted || lostTarget) {
-    // Прерванное действие тратит экономию хода, но НЕ ячейку, НЕ лимиты, НЕ расходники и НЕ прежнюю концентрацию.
     if (!mode.free) {
-      const { limits: _l, ...noLimits } = def;
-      payAction(draft, actor, { ...noLimits, costs: [] }, weapon, cmd, undefined, content, out);
+      if (before.interrupted && def.spell) {
+        const costs = def.costs?.filter((cost) => cost.res !== 'spellSlot') ?? [];
+        payAction(draft, actor, { ...def, costs }, weapon, cmd, source, content, out);
+      } else {
+        const { limits: _l, ...noLimits } = def;
+        payAction(draft, actor, { ...noLimits, costs: [] }, weapon, cmd, undefined, content, out);
+      }
     }
     return;
   }
@@ -535,6 +545,10 @@ export function resolveActionIn(
     const conc = actor.concentration;
     if (!conc) return; // A prior delayed blast can incapacitate the caster during replacement.
     if (slotLevel !== undefined) conc.slotLevel = slotLevel;
+    if (draft.combat && slotLevel && (def.id === 'hex' || def.id === 'huntersMark')) {
+      const hours = slotLevel >= 5 ? 24 : slotLevel >= 3 ? 8 : def.id === 'hex' && slotLevel === 2 ? 4 : 1;
+      conc.expiresAtRound = draft.combat.round + hours * 600;
+    }
     if (cmd.variant) conc.variant = cmd.variant;
     rememberHazardMagic(actor);
     if (def.id === 'callLightning' && cmdTargets.point) conc.point = { ...cmdTargets.point };
@@ -709,8 +723,8 @@ export function resolveActionIn(
         out,
       );
     const light =
-      isLightExtraAttack(def) &&
-      weapon.def?.weapon?.properties.includes('light') === true &&
+      (def.id === 'enhancedDualWielding' ||
+        (isLightExtraAttack(def) && weapon.def?.weapon?.properties.includes('light') === true)) &&
       !featuresOf(actor, content).includes('twoWeaponFighting');
     const propId = targets.props[0];
     const aim = first !== undefined ? draft.entities[first]?.pos : map?.def.props.find((p) => p.id === propId)?.pos;
@@ -1136,6 +1150,8 @@ export function validateReactionDecision(state: GameState, decision: ReactionDec
   const p = state.pendingReaction;
   if (!p) return { ok: false, reasons: [{ code: 'noPendingReaction' }] };
   if (p.id !== decision.promptId) return { ok: false, reasons: [{ code: 'wrongPrompt', params: { expected: p.id } }] };
+  if (decision.nextPolicy !== undefined && !['ask', 'auto', 'off'].includes(decision.nextPolicy))
+    return { ok: false, reasons: [{ code: 'badReactionOption', params: { option: decision.nextPolicy } }] };
   if (decision.accept && decision.option !== undefined && !(p.options ?? []).includes(decision.option)) {
     return { ok: false, reasons: [{ code: 'badReactionOption', params: { option: decision.option } }] };
   }
@@ -1159,6 +1175,7 @@ export function resumeAfterReaction(
     promptId: decision.promptId,
     accept: decision.accept,
     ...(decision.option !== undefined ? { option: decision.option } : {}),
+    ...(decision.nextPolicy !== undefined ? { nextPolicy: decision.nextPolicy } : {}),
   };
   return runOp(
     draft,

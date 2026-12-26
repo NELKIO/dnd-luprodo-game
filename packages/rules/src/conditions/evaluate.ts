@@ -14,6 +14,7 @@ import { predicateReason, testPredicate } from './predicates';
 
 /** Полезная нагрузка события или броска для предикатов `attack`, `outcome`, `rollHad`, `damageType`, `action`. */
 export interface EvalEvent {
+  saveConditions?: string[];
   attack?: { range: 'melee' | 'ranged'; via: 'weapon' | 'spell' | 'unarmed' };
   outcome?: 'hit' | 'miss' | 'crit' | 'saveFailed' | 'saveSucceeded';
   rollMode?: RollMode;

@@ -262,13 +262,7 @@ describe('battle lobby model', () => {
     ) => {
       let cfg = { ...base, alpha: [] as typeof base.alpha };
       for (const id of ids) {
-        const raw = createArchetypeDraft(id, content);
-        const draft = { ...raw, level };
-        if (level < 3) delete draft.subclassId;
-        if (level < 4) {
-          delete draft.featId;
-          delete draft.asiBonuses;
-        }
+        const draft = createArchetypeDraft(id, content, { level });
         cfg = { ...cfg, alpha: [...cfg.alpha, makeCustomSlot(cfg, 'alpha', draft)] };
       }
       return cfg;
@@ -335,7 +329,7 @@ describe('battle lobby model', () => {
     for (const id of ['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'] as const) {
       lv5 = {
         ...lv5,
-        alpha: [...lv5.alpha, makeCustomSlot(lv5, 'alpha', { ...createArchetypeDraft(id, customContent), level: 5 })],
+        alpha: [...lv5.alpha, makeCustomSlot(lv5, 'alpha', createArchetypeDraft(id, customContent, { level: 5 }))],
       };
     }
 
@@ -422,17 +416,8 @@ describe('battle lobby model', () => {
     expect(defaultBetaIds.every((id) => academyProfile.has(id))).toBe(true);
     expect(validateBattleConfig(defaultInit, content)).toEqual({ ok: true, errors: [] });
 
-    const lv5Draft = {
-      ...createArchetypeDraft('vanguard', content),
-      level: 5 as const,
-    };
-    const lv1Draft = {
-      ...createArchetypeDraft('vanguard', content),
-      level: 1 as const,
-    };
-    delete lv1Draft.subclassId;
-    delete lv1Draft.featId;
-    delete lv1Draft.asiBonuses;
+    const lv5Draft = createArchetypeDraft('vanguard', content, { level: 5 });
+    const lv1Draft = createArchetypeDraft('vanguard', content, { level: 1 });
     const initLv1 = createInitialBattleConfig(content, [lv1Draft, lv1Draft]);
     const initLv5 = createInitialBattleConfig(content, [lv5Draft, lv5Draft]);
     expect(summarizeTeam(initLv5.beta, content).totalHp).toBeGreaterThan(summarizeTeam(initLv1.beta, content).totalHp);
@@ -446,13 +431,7 @@ describe('battle lobby model', () => {
       const base = createInitialBattleConfig(content);
       let cfg = { ...base, alpha: [] as typeof base.alpha };
       for (const id of ids) {
-        const raw = createArchetypeDraft(id, content);
-        const draft = { ...raw, level };
-        if (level < 3) delete draft.subclassId;
-        if (level < 4) {
-          delete draft.featId;
-          delete draft.asiBonuses;
-        }
+        const draft = createArchetypeDraft(id, content, { level });
         cfg = { ...cfg, alpha: [...cfg.alpha, makeCustomSlot(cfg, 'alpha', draft)] };
       }
       return cfg;

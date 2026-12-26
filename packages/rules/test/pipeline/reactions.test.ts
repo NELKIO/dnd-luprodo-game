@@ -49,12 +49,13 @@ describe('окно afterRoll и Shield', () => {
     const out: GameEvent[] = [];
     const r = resumeAfterReaction(
       state,
-      { t: 'reaction', promptId: id, accept: true, option: '1' },
+      { t: 'reaction', promptId: id, accept: true, option: '1', nextPolicy: 'off' },
       content,
       undefined,
       out,
     );
     expect(r).toBe('continue');
+    expect(state.entities.w?.reactionPolicy.shield).toBe('off');
     expect(state.pendingReaction).toBeUndefined();
     expect(out[0]?.seq).toBeGreaterThan(events[events.length - 1]?.seq ?? 0);
     expect(eventsOf(out, 'reactionUsed')).toEqual([expect.objectContaining({ who: 'w', reaction: 'shield' })]);
@@ -123,6 +124,13 @@ describe('окно afterRoll и Shield', () => {
     const state = shieldSetup(13);
     act(state, content, { actor: 'b', action: 'meleeAttack', targets: { entities: ['w'] } });
     expect(validateReactionDecision(state, { promptId: 'nope', accept: true }).ok).toBe(false);
+    expect(
+      validateReactionDecision(state, {
+        promptId: state.pendingReaction?.id ?? '',
+        accept: false,
+        nextPolicy: 'invalid' as never,
+      }).ok,
+    ).toBe(false);
     expect(
       validateReactionDecision(state, { promptId: state.pendingReaction?.id ?? '', accept: true, option: '9' }).ok,
     ).toBe(false);

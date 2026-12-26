@@ -213,7 +213,10 @@ export const spells: ActionDef[] = [
     targeting: { type: 'creature', range: { ft: 90 }, filter: { p: 'relation', a: 'self', b: 'target', is: 'enemy' } },
     resolution: { kind: 'auto' },
     outcomes: {
-      once: [{ e: 'grantAction', action: 'moveHuntersMark', until: 'concentration' }],
+      once: [
+        { e: 'grantAction', action: 'moveHuntersMark', until: 'concentration' },
+        { e: 'applyStatus', to: 'self', status: 'huntersMarkCaster', duration: 'concentration' },
+      ],
       always: [{ e: 'applyStatus', status: 'huntersMark', duration: 'concentration' }],
     },
     spell: { level: 1, school: 'divination', components: ['V'], duration: { hours: 1 }, concentration: true },
@@ -357,10 +360,9 @@ export const spells: ActionDef[] = [
     economy: 'action',
     costs: SLOT,
     targeting: { type: 'area', shape: 'cube', origin: 'point', range: { ft: 60 }, size: { ft: 20 } },
-    resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
+    resolution: { kind: 'auto' },
     outcomes: {
       once: [{ e: 'hazard', op: 'create', hazard: 'web', at: 'point', radius: { ft: 10 } }],
-      onSaveFail: [{ e: 'applyStatus', status: 'restrained', duration: 'concentration' }],
     },
     spell: {
       level: 2,
@@ -657,13 +659,25 @@ export const spells: ActionDef[] = [
   }),
   A.action('trueStrike', {
     icon: 'guiding-bolt',
-    tags: ['spell', 'cantrip', 'attack', 'harmful'],
+    tags: ['spell', 'cantrip', 'attack', 'weapon', 'harmful'],
     economy: 'action',
     targeting: { type: 'creature', range: 'reach' },
-    resolution: { kind: 'attack', attack: 'meleeSpell' },
-    outcomes: {
-      onHit: [{ e: 'damage', amount: { sum: [{ dice: '1d8' }, SPELL_MOD] }, type: 'radiant' }],
-    },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: { onHit: [{ e: 'damage', amount: { sum: [{ weaponDamage: 'main' }, SPELL_MOD] }, type: 'weapon' }] },
+    variants: (['melee', 'meleeRadiant', 'ranged', 'rangedRadiant'] as const).map((id) =>
+      A.variant('trueStrike', id, {
+        resolution: { kind: 'attack', attack: id.startsWith('ranged') ? 'rangedWeapon' : 'meleeWeapon' },
+        outcomes: {
+          onHit: [
+            {
+              e: 'damage',
+              amount: { sum: [{ weaponDamage: 'main' }, SPELL_MOD] },
+              type: id.endsWith('Radiant') ? 'radiant' : 'weapon',
+            },
+          ],
+        },
+      }),
+    ),
     spell: {
       level: 0,
       school: 'divination',

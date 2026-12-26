@@ -39,6 +39,7 @@ import {
   isMonkWeapon,
   martialArtsDie,
   shillelaghDie,
+  spellcastingAbility,
 } from '../queries/creature';
 import { averageDice } from '../rng/dice';
 import { attackInfoOf, d20Test } from '../rolls/d20';
@@ -562,7 +563,7 @@ function attackOnce(
     const parentPacket = session.packet;
     session.packet = { applied: false, target: t.id, source: a.id, buffer: riders };
     try {
-      openWindowIn(draft, session, 'onHit', { ...wctx, event: evAfter }, out);
+      openWindowIn(draft, session, 'onHit', { ...wctx, event: evAfter, weaponDamageType: ctx.weaponDamageType }, out);
     } finally {
       session.packet = parentPacket;
     }
@@ -834,6 +835,7 @@ export function fromAction(
     target,
     action: def.id,
     ...(natural ? { ability: best() } : {}),
+    ...(def.id === 'trueStrike' ? { ability: spellcastingAbility(c, content) } : {}),
     ...(c.summon?.slotLevel !== undefined ? { slotLevel: c.summon.slotLevel } : {}),
     kind: def.resolution.attack,
     weapon,
@@ -841,7 +843,7 @@ export function fromAction(
     onHit,
     ...(def.outcomes.onCrit ? { onCrit: def.outcomes.onCrit } : {}),
     ...(def.outcomes.onMiss ? { onMiss: def.outcomes.onMiss } : {}),
-    mastery: weapon.def?.weapon !== undefined && !def.spell,
+    mastery: weapon.def?.weapon !== undefined && (!def.spell || def.id === 'trueStrike'),
   };
 }
 

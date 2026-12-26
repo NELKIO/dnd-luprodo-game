@@ -67,6 +67,7 @@ import {
   toggleSkill,
   toggleSpell,
 } from './draftOps';
+import { autoLevelUpDraft, fallbackLevelUpDraft } from './levelUpClient';
 
 const ABILITY_KEYS_TEST = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
 const FEAT_ABILITY_MIN: Readonly<Record<string, readonly (typeof ABILITY_KEYS_TEST)[number][]>> = {
@@ -114,6 +115,107 @@ describe('character creator draftOps', () => {
     ).toEqual([]);
     return d;
   }
+
+  describe.each([
+    ['client', autoLevelUpDraft],
+    ['standalone', fallbackLevelUpDraft],
+  ] as const)('instant leveling · %s', (_, levelUp) => {
+    it('advances 1 → 5 with an accurate preview, preserving player choices and equipment', () => {
+      const first = setLevel(content, newDraft(content, 'Nyx', 'wizard'), 1);
+      const snapshot = structuredClone(first);
+      const { draft, summary } = levelUp(content, first, 5);
+      valid(draft);
+      expect(first).toEqual(snapshot);
+      expect(draft).toMatchObject({
+        level: 5,
+        id: first.id,
+        name: first.name,
+        equipment: first.equipment,
+        appearance: first.appearance,
+        skills: first.skills,
+        baseAbilities: first.baseAbilities,
+        consumables: first.consumables,
+      });
+      expect(draft.spells).toEqual(expect.arrayContaining(first.spells));
+      expect(draft.cantrips).toEqual(expect.arrayContaining(first.cantrips));
+      expect(summary.addedSubclassId).toBe(draft.subclassId);
+      expect(summary.addedFeats.map((f) => f.level)).toEqual([4]);
+      const prev = computeCharacterPreview(first, content);
+      const next = computeCharacterPreview(draft, content);
+      expect(summary).toMatchObject({
+        fromLevel: 1,
+        toLevel: 5,
+        prevMaxHp: prev.maxHp,
+        nextMaxHp: next.maxHp,
+        hpDelta: next.maxHp - prev.maxHp,
+        prevPb: 2,
+        nextPb: 3,
+        prevAc: prev.ac,
+        nextAc: next.ac,
+        upgradedEquipment: [],
+      });
+      expect(summary.newSpellSlots).toContainEqual({ circle: 3, prev: 0, next: 2 });
+      expect(summary.addedSpells.length).toBeGreaterThan(0);
+      expect(summary.addedPreparedSpells.length).toBeGreaterThan(0);
+    });
+    it('keeps Battle Master maneuvers and a customized earlier feat on a 3 → 12 jump', () => {
+      const third = setSubclass(content, newDraft(content, 'Hero', 'fighter'), 'battleMaster');
+      const { draft, summary } = levelUp(content, third, 12);
+      valid(draft);
+      expect(draft.subclassId).toBe('battleMaster');
+      expect(draft.maneuverIds).toEqual(expect.arrayContaining(third.maneuverIds ?? []));
+      expect(summary.addedManeuvers.length).toBeGreaterThan(0);
+      expect(summary.addedFeats.map((f) => f.level)).toEqual([4, 6, 8, 12]);
+      const fourth = setFeat(content, setLevel(content, third, 4), 'greatWeaponMaster');
+      const raised = levelUp(content, fourth, 12);
+      expect(raised.draft.featId).toBe('greatWeaponMaster');
+      expect(raised.draft.featAbility).toBe(fourth.featAbility);
+      valid(raised.draft);
+    });
+    it('fills invocations and all three Mystic Arcana over 1 → 16', () => {
+      const first = setLevel(content, newDraft(content, 'Mira', 'warlock'), 1);
+      const { draft, summary } = levelUp(content, first, 16);
+      valid(draft);
+      expect(summary.addedArcanum.map((a) => a.circle)).toEqual([6, 7, 8]);
+      expect(draft.invocationIds).toEqual(expect.arrayContaining(first.invocationIds ?? []));
+      expect(draft.invocationIds).toHaveLength(levelOptions(content, draft)?.invocationLimit ?? 0);
+      expect(summary.addedInvocations.length).toBeGreaterThan(0);
+    });
+    it('leaves elective slots for manual decisions and reports a checklist', () => {
+      const third = newDraft(content, 'Scribe', 'wizard');
+      const { draft, summary } = levelUp(content, third, 12, { autoFillChoices: false });
+      expect(draft.spells).toEqual(third.spells);
+      expect(summary.pendingChoices.some((c) => c.level === 4)).toBe(true);
+      expect(summary.pendingChoices.some((c) => /spell/i.test(c.kind))).toBe(true);
+      expect(summary.pendingChoices.every((c) => c.count > 0)).toBe(true);
+    });
+    it('only upgrades armor and potions by explicit request', () => {
+      const first = { ...setLevel(content, newDraft(content, 'Blade', 'fighter'), 1), consumables: [] };
+      const keep = levelUp(content, first, 16);
+      expect(keep.draft.consumables).toEqual([]);
+      expect(keep.draft.equipment).toEqual(first.equipment);
+      const { draft, summary } = levelUp(content, first, 16, { upgradeEquipment: true });
+      valid(draft);
+      expect(draft.equipment.mainHand).toBe(first.equipment.mainHand);
+      expect(draft.consumables.length).toBeGreaterThan(0);
+      expect(summary.upgradedEquipment.length).toBeGreaterThan(0);
+      expect(summary.nextAc).toBeGreaterThanOrEqual(summary.prevAc);
+    });
+  });
+  it('fills the standalone engine across all twelve classes without exceeding limits', () => {
+    for (const cls of catalog.classes) {
+      const first = setLevel(content, newDraft(content, 'Hero', cls.id), 1);
+      const { draft } = fallbackLevelUpDraft(content, first, 16);
+      valid(draft);
+      const o = levelOptions(content, draft);
+      if (!o) throw Error('missing class');
+      expect(draft.spells.length, cls.id).toBe(o.spellLimit);
+      expect(draft.preparedSpells?.length ?? 0).toBe(o.preparedSpellLimit);
+      expect(draft.metamagicIds?.length ?? 0).toBe(o.metamagicLimit);
+      expect(draft.expertiseSkills?.length ?? 0).toBe(o.expertiseLimit);
+      expect(draft.weaponMasteries.length).toBe(Math.min(o.masteries.length, o.masteryLimit));
+    }
+  });
 
   it('exposes all 10 playable D&D 2024 species with RU and EN names and trait descriptions', () => {
     const speciesIds = catalogOf(content).species.map((s) => s.id);

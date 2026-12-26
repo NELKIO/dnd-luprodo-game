@@ -4,6 +4,7 @@
  * перерисовывает только те слоты, чья выборка изменилась, а не весь HUD.
  */
 import type { CostVM, GameSession, HotbarSlotVM, HoverInfoVM, UiText } from '@luprodo/game';
+import type { Confirmation } from './combatSafety';
 import type { UiSettings, UiWindows } from './types';
 
 export interface Toast {
@@ -27,6 +28,7 @@ export interface UiLocal {
   focusRoll: string | null;
   /** Курсор вне холста мира (над HUD, во время зума/вращения камеры) — живой HoverPreview скрывается. */
   hoverSuppressed?: boolean;
+  confirmation?: Confirmation;
   toasts: Toast[];
   /** Итоговый масштаб HUD (подгонка под окно × настройка). */
   scale: number;

@@ -48,6 +48,7 @@ export interface WindowContext {
   disadvantage?: boolean;
   interrupted?: boolean;
   halveDamage?: boolean;
+  weaponDamageType?: DamageType;
   reduceDamage?: number;
   actor?: EntityId;
   target?: EntityId;
@@ -148,6 +149,10 @@ export function ask(
   if (decision === undefined) throw new PipelinePause(full);
   if (decision.promptId !== full.id) throw new Error(`rules.error.replayDiverged: ${decision.promptId} ≠ ${full.id}`);
   session.cursor += 1;
+  // Already committed to this prompt, including a decline. Apply only to subsequent windows,
+  // at the same replay cursor even if a later prompt pauses this operation again.
+  const reactor = draft.entities[full.who];
+  if (reactor && decision.nextPolicy) reactor.reactionPolicy[full.reaction] = decision.nextPolicy;
   return decision;
 }
 

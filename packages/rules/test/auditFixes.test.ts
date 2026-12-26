@@ -13,6 +13,7 @@ import {
   queries,
   resolveAction,
   resumeAfterReaction,
+  turnStartRules,
   validateAction,
 } from '../src';
 import { attackRequestFor, performAttack } from '../src/pipeline/attack';
@@ -359,11 +360,13 @@ describe('combat audit regression tests', () => {
       const state = duelState([wizard, foe], content, failSeed);
 
       act(state, content, { actor: 'wizard', action: spell, slotLevel: level, targets: { point: foe.pos } });
+      const entryEvents: GameEvent[] = [];
+      giveTurn(state, 'foe', content);
+      turnStartRules(state, 'foe', content, undefined, entryEvents);
       expect(foe.statuses).toEqual([expect.objectContaining({ statusId: 'restrained', sourceId: 'wizard' })]);
       expect(queries.speed(state, 'foe', content)).toBe(0);
 
       // escapeRestraint is granted by restrained, not manually listed in foe.actions
-      giveTurn(state, 'foe', content);
       expect(foe.actions).not.toContain('escapeRestraint');
       expect(reasons(state, content, { actor: 'foe', action: 'escapeRestraint' })).toEqual([]);
 

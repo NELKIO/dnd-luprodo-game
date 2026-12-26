@@ -1001,7 +1001,7 @@ function spellCircleOf(content: ContentBundle, id: string): number {
   );
 }
 
-function fillNewlyUnlockedSpells(
+export function fillNewlyUnlockedSpells(
   content: ContentBundle,
   selected: string[],
   pool: string[],
@@ -1058,7 +1058,7 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
           content,
           next.spells,
           opts.spells,
-          [...opts.alwaysPreparedSpells, ...opts.savantSpells],
+          [...opts.alwaysPreparedSpells, ...opts.savantSpells, ...(next.magicalDiscoveriesSpells ?? [])],
           opts.spellLimit,
           addSpells,
         );
@@ -1176,7 +1176,13 @@ function swap<T extends string>(current: T[], pool: T[], id: T, replace?: T) {
 export function toggleManeuver(content: ContentBundle, d: CharacterDraft, id: string, replace?: string) {
   const o = levelOptions(content, d);
   if (!o?.maneuverLimit || !o.maneuvers.includes(id)) return d;
-  return reconcileTraining(content, { ...d, maneuverIds: swap(o.maneuverIds, o.maneuvers, id, replace) });
+  return {
+    ...d,
+    maneuverIds:
+      o.maneuverIds.length < o.maneuverLimit
+        ? unique([...o.maneuverIds, id])
+        : swap(o.maneuverIds, o.maneuvers, id, replace),
+  };
 }
 
 export function setMysticArcanum(
@@ -1194,6 +1200,10 @@ export function setMysticArcanum(
 export function toggleInvocation(content: ContentBundle, d: CharacterDraft, id: string, replace?: string) {
   const o = levelOptions(content, d);
   if (!o?.invocationLimit || !o.invocations.includes(id)) return d;
+  if (o.invocationIds.length < o.invocationLimit) {
+    if (!hasInvocationPrereq(id, o.invocationIds)) return d;
+    return { ...d, invocationIds: unique([...o.invocationIds, id]) };
+  }
   const target =
     replace ??
     o.invocationIds.find((v) => !isInvocationRequired(v, o.invocationIds) && INVOCATION_PREREQUISITE[id] !== v);
@@ -1213,13 +1223,25 @@ export function toggleMagicalDiscovery(content: ContentBundle, d: CharacterDraft
 export function toggleMetamagic(content: ContentBundle, d: CharacterDraft, id: string, replace?: string) {
   const o = levelOptions(content, d);
   if (!o?.metamagicLimit || !o.metamagic.includes(id)) return d;
-  return reconcileTraining(content, { ...d, metamagicIds: swap(o.metamagicIds, o.metamagic, id, replace) });
+  return {
+    ...d,
+    metamagicIds:
+      o.metamagicIds.length < o.metamagicLimit
+        ? unique([...o.metamagicIds, id])
+        : swap(o.metamagicIds, o.metamagic, id, replace),
+  };
 }
 
 export function toggleExpertise(content: ContentBundle, d: CharacterDraft, id: Skill, replace?: Skill) {
   const o = levelOptions(content, d);
   if (!o?.expertiseLimit || !o.expertiseOptions.includes(id)) return d;
-  return { ...d, expertiseSkills: swap(o.expertiseSkills, o.expertiseOptions, id, replace) };
+  return {
+    ...d,
+    expertiseSkills:
+      o.expertiseSkills.length < o.expertiseLimit
+        ? unique([...o.expertiseSkills, id])
+        : swap(o.expertiseSkills, o.expertiseOptions, id, replace),
+  };
 }
 
 export function skillSlots(content: ContentBundle, d: CharacterDraft, opts = levelOptions(content, d)) {

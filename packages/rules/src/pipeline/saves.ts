@@ -11,18 +11,22 @@
  */
 
 import { spellCircle, suppressed } from '../combat/antimagic';
+import { freeGrappleHand } from '../combat/grapple';
 import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
-import { activeStatusIds, relationOf } from '../conditions/predicates';
+import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
+import { abilityMod } from '../math/abilities';
 import { evaluateDc } from '../math/dc';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
-import { templateOf } from '../queries/creature';
+import { abilityScore } from '../queries/abilities';
+import { featuresOf, templateOf } from '../queries/creature';
 import { protectedAllyCount, saveBonus, spellSaveDc } from '../queries/save';
 import { d20Test, recomputeOutcome } from '../rolls/d20';
-import { rollSave } from '../rolls/save';
+import { rollSave, saveConditions } from '../rolls/save';
+import { flatDistance } from '../spatial/footprint';
 import { isImmune } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, ContentBundle } from '../types/content';
@@ -34,7 +38,7 @@ import { breakPsychicVeilOnForcedSave } from './rogue14';
 import { runEffects } from './run';
 import { cloneState, type Session } from './session';
 import { revealBySearch } from './stealth';
-import { coverAgainst, coverBonus, type ResolvedArea } from './targets';
+import { BASE_REACH, coverAgainst, coverBonus, type ResolvedArea } from './targets';
 import { fireTriggers } from './triggers';
 import { afterRollWindow } from './windows';
 
@@ -81,7 +85,12 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
     ...(a.base.attackAbility ? { attackAbility: a.base.attackAbility } : {}),
   });
   const failFx = a.def.outcomes.onSaveFail ?? [];
+  const conditions = saveConditions(content, failFx);
   const dmgFx = failFx.filter(isTargetDamage);
+  if (a.def.id === 'turnUndead' && a.actor && dmgFx[0]) {
+    const dice = Math.max(1, abilityMod(abilityScore(draft, a.actor.id, content, 'wis')));
+    dmgFx[0] = { ...dmgFx[0], amount: { dice: `${dice}d8` } };
+  }
   const otherFail = failFx.filter((e) => !isTargetDamage(e));
   const groups = rollGroups(draft, content, dmgFx, scale);
   if (a.actor && a.def.spell && groups.length > 0) {
@@ -135,6 +144,18 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
   for (const id of [...new Set(a.targets.entities)]) {
     const t = draft.entities[id];
     if (!t || t.life.state === 'dead') continue;
+    if (
+      a.def.id === 'hypnoticPattern' &&
+      (activeStatusIds(t, content, draft).has('blinded') ||
+        obscured(draft, content, t, a.origin, flatDistance(t.pos, a.origin)))
+    )
+      continue;
+    const sleepless =
+      a.def.id === 'sleep' &&
+      (featuresOf(t, content).some((f) => f === 'trance' || f === 'undeadNature') ||
+        hasTag(draft, id, content, 'noSleep') ||
+        (content.statuses.exhaustion && isImmune(draft, id, content.statuses.exhaustion, content)) ||
+        (content.statuses.drowsy && isImmune(draft, id, content.statuses.drowsy, content)));
     let ability: Ability = res.ability;
     if (res.orAbility && saveBonus(draft, id, content, res.orAbility) > saveBonus(draft, id, content, ability)) {
       ability = res.orAbility;
@@ -160,7 +181,12 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
         ability,
         target: { kind: 'DC', value: dc },
         mods,
-        event: { ...a.event, action: a.def.id, slotLevel: a.base.slotLevel ?? a.event.slotLevel },
+        event: {
+          ...a.event,
+          action: a.def.id,
+          saveConditions: conditions,
+          slotLevel: a.base.slotLevel ?? a.event.slotLevel,
+        },
         ...(sunDisadv ? { disadvantage: true } : {}),
         ...(draft.combat &&
         a.actor &&
@@ -168,7 +194,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
         ['dominateMonster', 'dominatePerson'].includes(a.def.id)
           ? { advantage: true }
           : {}),
-        ...(sculpted || fearless ? { auto: 'success' } : {}),
+        ...(sculpted || fearless || sleepless ? { auto: 'success' } : {}),
       },
       content,
       out,
@@ -205,7 +231,13 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       deal(evasion);
       const remaining = draft.entities[id];
       if (remaining && remaining.life.state !== 'dead') {
-        runEffects(draft, session, otherFail, ctx, out);
+        const hand = a.actor && a.base.attackAbility ? freeGrappleHand(draft, a.actor) : undefined;
+        const effects = otherFail.map((fx) =>
+          fx.e === 'applyStatus' && fx.status === 'grappled'
+            ? { ...fx, params: { ...fx.params, dc, ...(hand ? { hand, reach: BASE_REACH } : {}) } }
+            : fx,
+        );
+        runEffects(draft, session, effects, ctx, out);
         if (
           a.def.id === 'divineWord' &&
           remaining.statuses.some((st) => st.statusId === 'banished' && st.params?.permanent === true)
@@ -243,21 +275,27 @@ export function resolveAbilityCheck(
   const restraintSource = actor.statuses.find(
     (s) => s.statusId === restraint && !suppressed(draft, actor, s, content),
   )?.sourceId;
+  const grappleDc =
+    def.id === 'escapeGrapple'
+      ? actor.statuses.find((st) => st.statusId === 'grappled' && st.sourceId === first)?.params?.dc
+      : undefined;
   const dc =
-    def.id === 'escapeRestraint' || def.id === 'escapeWhirlwind'
-      ? restraintSource && draft.entities[restraintSource]
-        ? (spellSaveDc(draft, restraintSource, content) ?? 10)
-        : 10
-      : evaluateDc(res.dc, {
-          state: draft,
-          content,
-          roles: {
-            ...base.roles,
-            ...(first !== undefined ? { target: first } : {}),
-          },
-          // Сл захвата 2024 — 8 + мод Силы + БМ схватившего (захват — безоружный удар Силой).
-          ...(mastery ? { attackAbility: 'str' as Ability } : {}),
-        });
+    typeof grappleDc === 'number'
+      ? grappleDc
+      : def.id === 'escapeRestraint' || def.id === 'escapeWhirlwind'
+        ? restraintSource && draft.entities[restraintSource]
+          ? (spellSaveDc(draft, restraintSource, content) ?? 10)
+          : 10
+        : evaluateDc(res.dc, {
+            state: draft,
+            content,
+            roles: {
+              ...base.roles,
+              ...(first !== undefined ? { target: first } : {}),
+            },
+            // Сл захвата 2024 — 8 + мод Силы + БМ схватившего (захват — безоружный удар Силой).
+            ...(mastery ? { attackAbility: 'str' as Ability } : {}),
+          });
   const roll = d20Test(
     draft,
     {

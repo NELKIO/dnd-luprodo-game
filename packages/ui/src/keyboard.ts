@@ -8,6 +8,7 @@
  * - Цифры в диалоге выбирают реплику; остальные горячие клавиши уходят в `session.input.key`.
  */
 import type { GameSession, HoverInfoVM } from '@luprodo/game';
+import { allowEndTurn, clearConfirmation } from './combatSafety';
 import type { Command } from './gameTypes';
 import { HOTKEYS } from './slots/hotbarLayout';
 import type { UiStore } from './store';
@@ -127,6 +128,11 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   }
   if (code === 'Escape') {
     e.preventDefault();
+    if (st.confirmation) {
+      clearConfirmation(ui);
+      if (st.confirmation.kind === 'cast') session.input.cancel();
+      return;
+    }
     if (d.tips.closeAll()) return;
     if (st.windows.mainMenu) {
       if (st.windows.settings) d.closeTop();
@@ -203,6 +209,17 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
     (isTargeting && (code === 'Enter' || code === 'NumpadEnter'))
   ) {
     e.preventDefault();
+  }
+  if (!e.repeat && code === 'Space' && !isTargeting && !allowEndTurn(session, ui)) return;
+  if (
+    !e.repeat &&
+    isTargeting &&
+    (code === 'Enter' || code === 'NumpadEnter') &&
+    st.confirmation?.kind === 'cast' &&
+    st.confirmation.pick
+  ) {
+    session.input.pointerDown(st.confirmation.pick, 'left');
+    return;
   }
   if (code === 'KeyV' && !e.repeat) {
     const liveTip = d.tips.get?.().live;

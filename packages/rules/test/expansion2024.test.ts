@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  activeStatusIds,
+  applyStatus,
   type ContentBundle,
   collectModifiers,
   concentrationCheck,
@@ -8,6 +10,7 @@ import {
   evaluateValue,
   featuresOf,
   type GameEvent,
+  movementCost,
   queries,
   turnEndRules,
   turnStartRules,
@@ -17,7 +20,7 @@ import { act, reasons } from './pipeline/helpers';
 
 // Content depends on rules, not vice versa. Load the real packs at test runtime only.
 const packsPath = '../../content/src/index.ts';
-const { loadBundle, PUBLIC_PACKS } = await import(packsPath);
+const { loadBundle, PUBLIC_PACKS, STAGE0_PACKS } = await import(packsPath);
 const content: ContentBundle = loadBundle(PUBLIC_PACKS);
 Object.assign(content.creatures, duelContent().creatures);
 const melee = { actor: 'hero', action: 'meleeAttack', targets: { entities: ['foe'] } };
@@ -39,6 +42,161 @@ function setup(classId = 'wizard', distance = 1.5, level = 5) {
   arm(state, 'hero', 'ranged', 'longbow');
   return { state, hero, foe };
 }
+
+describe('2024 combat regressions', () => {
+  it('Counterspell stops Haste after Bless ends but preserves the caster’s slot', () => {
+    const { state, hero, foe } = setup();
+    hero.actions.push('bless');
+    const targets = { entities: ['hero'] };
+    act(state, content, { actor: 'hero', action: 'bless', targets });
+    expect(hero.statuses.some((st) => st.statusId === 'bless')).toBe(true);
+    giveTurn(state, hero.id, content);
+    foe.reactions.push('counterspell');
+    foe.reactionPolicy.counterspell = 'auto';
+    foe.classes = [{ classId: 'wizard', level: 5 }];
+    slots(foe, [0, 0, 1]);
+    reseed(state, failSeed);
+    const events = act(state, content, { actor: 'hero', action: 'haste', slotLevel: 3, targets });
+    expect(eventsOf(events, 'reactionUsed')).toMatchObject([{ who: 'foe', reaction: 'counterspell' }]);
+    expect(foe.resources.spellSlot?.byLevel?.[2]).toBe(0);
+    expect(hero.resources.spellSlot?.byLevel?.[2]).toBe(2);
+    expect(hero.concentration).toBeUndefined();
+    expect(hero.statuses.filter((st) => ['bless', 'haste'].includes(st.statusId))).toEqual([]);
+    expect(state.combat?.turn).toMatchObject({ actionUsed: 1, spellSlotSpentThisTurn: false });
+  });
+
+  it('Banishment has no end-of-turn retry and ends on loss of concentration', () => {
+    const { state, hero, foe } = setup();
+    hero.actions.push('banishment');
+    reseed(state, failSeed);
+    act(state, content, { ...melee, action: 'banishment', slotLevel: 4 });
+    giveTurn(state, 'foe', content);
+    reseed(state, hitSeed);
+    const out: GameEvent[] = [];
+    turnEndRules(state, 'foe', content, undefined, out);
+    expect(eventsOf(out, 'roll')).toEqual([]);
+    expect(activeStatusIds(foe, content, state).has('banished')).toBe(true);
+    endConcentration(state, 'hero', content, []);
+    expect(activeStatusIds(foe, content, state).has('banished')).toBe(false);
+  });
+
+  it('Countercharm detects implied Charmed from the save effects, not a spell name', () => {
+    const { state, hero, foe } = setup('wizard', 9);
+    const pattern = content.actions.hypnoticPattern;
+    if (!pattern) throw new Error('missing pattern');
+    const pack = { ...content, actions: { ...content.actions, customPattern: { ...pattern, id: 'customPattern' } } };
+    hero.actions.push('customPattern');
+    foe.reactions.push('countercharm');
+    foe.reactionPolicy.countercharm = 'auto';
+    reseed(
+      state,
+      seedWhere([20, 20, 20], ([a, b, c]) => a === 2 && b === 3 && c === 19),
+    );
+    const events = act(state, pack, { actor: 'hero', action: 'customPattern', targets: { point: foe.pos } });
+    expect(eventsOf(events, 'reactionUsed')).toMatchObject([{ who: 'foe', reaction: 'countercharm' }]);
+    expect(foe.statuses.some((st) => st.statusId === 'hypnotized')).toBe(false);
+  });
+
+  it('Hunter’s Mark works on spell attack hits without Favored Enemy and ends with concentration', () => {
+    const { state, hero } = setup('wizard', 6);
+    hero.actions.push('huntersMark');
+    act(state, content, { ...melee, action: 'huntersMark', slotLevel: 3 });
+    expect(hero.concentration?.expiresAtRound).toBe(4801);
+    const attack = { ...melee, action: 'fireBolt' };
+    const damage = eventsOf(act(state, content, attack), 'damage');
+    expect(damage.filter((d) => d.type === 'force')).toMatchObject([{ target: 'foe', parts: [{ dice: '1d6' }] }]);
+    endConcentration(state, 'hero', content, []);
+    giveTurn(state, 'hero', content);
+    reseed(state, hitSeed);
+    expect(eventsOf(act(state, content, attack), 'damage').map((d) => d.type)).toEqual(['fire']);
+  });
+
+  it('Font restores just one use, not an action or a spell cast, and rejects a full pool', () => {
+    const { state, hero } = setup('bard');
+    hero.resources.bardicInspiration = { current: 1, max: 2 };
+    const recharge = { actor: 'hero', action: 'fontOfInspiration', slotLevel: 2 };
+    act(state, content, recharge);
+    expect(hero.resources.bardicInspiration.current).toBe(2);
+    expect(hero.resources.spellSlot?.byLevel).toEqual([4, 2, 2, 1]);
+    expect(state.combat?.turn).toMatchObject({ actionUsed: 0, bonusUsed: false, spellSlotSpentThisTurn: false });
+    expect(reasons(state, content, recharge)).toContain('actionUnavailable');
+  });
+
+  it('both grapple commands check size and hand; the hold stores its DC and occupies the free hand', () => {
+    const { state, hero, foe } = setup('fighter');
+    hero.actions.push('unarmedStrike', 'grapple');
+    const grapple = { ...melee, action: 'grapple' };
+    const variant = { ...melee, action: 'unarmedStrike', variant: 'grapple' };
+    arm(state, 'hero', 'offHand', 'shield');
+    for (const cmd of [grapple, variant]) expect(reasons(state, content, cmd)).toContain('wielding');
+    delete hero.equipment.offHand;
+    foe.size = 'huge';
+    for (const cmd of [grapple, variant]) expect(reasons(state, content, cmd)).not.toEqual([]);
+    foe.size = 'medium';
+    reseed(state, failSeed);
+    const save = eventsOf(act(state, content, variant), 'roll')[0]?.roll;
+    expect(foe.statuses.find((st) => st.statusId === 'grappled')?.params).toMatchObject({
+      dc: save?.target?.value,
+      hand: 'offHand',
+      reach: 1.5,
+    });
+    expect(reasons(state, content, grapple)).toContain('wielding');
+    hero.abilities.str = 8;
+    giveTurn(state, 'foe', content);
+    foe.actions.push('escapeGrapple');
+    const attempt = act(state, content, { actor: 'foe', action: 'escapeGrapple', targets: { entities: ['hero'] } });
+    expect(eventsOf(attempt, 'roll')[0]?.roll.target).toEqual(save?.target);
+  });
+
+  it('Frightened checks the whole path and Dodge ends at speed zero, not zero movement left', () => {
+    const { state, hero, foe } = setup('fighter', 3);
+    applyStatus(state, 'hero', 'frightened', { sourceId: foe.id }, content, []);
+    const cost = (z: number) => movementCost(state, content, undefined, hero.id, [hero.pos, v(0, 0, z)]);
+    expect(cost(-2)).toBe(2);
+    expect(cost(7)).toBe(Infinity);
+    if (state.combat) state.combat.turn.movementLeft = 0;
+    applyStatus(state, 'hero', 'dodging', { sourceId: hero.id }, content, []);
+    expect(activeStatusIds(hero, content, state).has('dodging')).toBe(true);
+    applyStatus(state, 'hero', 'restrained', { sourceId: foe.id }, content, []);
+    expect(activeStatusIds(hero, content, state).has('dodging')).toBe(false);
+  });
+});
+
+describe('2024 extended combat actions', () => {
+  const extended: ContentBundle = loadBundle(STAGE0_PACKS);
+  Object.assign(extended.creatures, duelContent().creatures);
+  it.each(['drowsy', 'deepSleep', 'hypnotized'])(
+    'shakeAwake clears %s without removing unrelated conditions',
+    (status) => {
+      const { state, foe } = setup();
+      foe.faction = 'party';
+      state.entities.enemy = fighter('enemy', 'duel.brute', v(3, 0, 0));
+      applyStatus(state, 'foe', 'prone', { sourceId: 'enemy' }, extended, []);
+      applyStatus(state, 'foe', status, { sourceId: 'enemy' }, extended, []);
+      act(state, extended, { ...melee, action: 'shakeAwake' });
+      expect(foe.statuses.map((st) => st.statusId)).toEqual(['prone']);
+      expect(state.combat?.turn.actionUsed).toBe(1);
+    },
+  );
+
+  it('Dual Wielder permits a different non-Light melee weapon, with no free AC or Light extra reset', () => {
+    const { state, hero } = setup('fighter');
+    arm(state, 'hero', 'mainHand', 'dagger');
+    arm(state, 'hero', 'offHand', 'longsword');
+    const ac = queries.ac(state, 'hero', extended);
+    hero.features.push('dualWielder');
+    expect(queries.ac(state, 'hero', extended)).toBe(ac);
+    const bonus = { ...melee, action: 'enhancedDualWielding' };
+    expect(reasons(state, extended, bonus)).toContain('noLightAttack');
+    act(state, extended, melee);
+    if (state.combat) state.combat.turn.lightExtraUsed = true;
+    reseed(state, hitSeed);
+    const damage = eventsOf(act(state, extended, bonus), 'damage')[0];
+    expect(damage?.parts[0]?.dice).toBe('1d8');
+    expect(damage?.amount).toBe(damage?.parts[0]?.rolls[0]);
+    expect(state.combat?.turn).toMatchObject({ bonusUsed: true, lightExtraUsed: true });
+  });
+});
 
 describe('2024 area spells', () => {
   it.each([
@@ -97,7 +255,11 @@ describe('2024 area spells', () => {
     const { state, foe } = setup('wizard', 9);
     reseed(state, failSeed);
     const events = act(state, content, { actor: 'hero', action: 'web', slotLevel: 2, targets: { point: foe.pos } });
-    expect(eventsOf(events, 'roll')[0]?.roll).toMatchObject({ ability: 'dex', outcome: 'failure' });
+    expect(eventsOf(events, 'roll')).toEqual([]);
+    expect(foe.statuses).toEqual([]);
+    giveTurn(state, 'foe', content);
+    turnStartRules(state, 'foe', content, undefined, events);
+    expect(eventsOf(events, 'roll').map((e) => e.roll)).toMatchObject([{ ability: 'dex', outcome: 'failure' }]);
     expect(state.hazards).toMatchObject([{ hazard: 'web', center: foe.pos, radius: 3, concentrationOf: 'hero' }]);
     expect(foe.statuses).toMatchObject([{ statusId: 'restrained', concentrationOf: 'hero' }]);
     expect(queries.speed(state, 'foe', content)).toBe(0);
@@ -148,9 +310,10 @@ describe('reactions and concentration', () => {
   });
 
   it('ending haste prevents movement and actions through the next turn', () => {
-    const { state } = setup();
+    const { state, hero } = setup();
     act(state, content, haste);
     endConcentration(state, 'hero', content, []);
+    expect(activeStatusIds(hero, content, state).has('incapacitated')).toBe(true);
     giveTurn(state, 'hero', content);
     expect(state.combat?.turn.movementLeft).toBe(0);
     expect(reasons(state, content, melee)).not.toEqual([]);

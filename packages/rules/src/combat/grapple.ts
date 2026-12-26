@@ -5,7 +5,7 @@
  * Схвативший — источник статуса `grappled` (соглашение паков).
  */
 import { activeStatusIds, SIZE_ORDER } from '../conditions/predicates';
-import { EPS, reachOf } from '../pipeline/targets';
+import { BASE_REACH, EPS } from '../pipeline/targets';
 import { creatureDistance } from '../spatial/footprint';
 import { removeStatusInstance } from '../statuses/apply';
 import type { ContentBundle } from '../types/content';
@@ -22,6 +22,22 @@ export function heldBy(c: Creature, actor: string): boolean {
     c.life.state !== 'dead' &&
     c.statuses.some((st) => st.statusId === GRAPPLED && st.sourceId === actor)
   );
+}
+
+export function grappleHands(state: GameState, actor: string): Set<string> {
+  const hands = new Set<string>();
+  for (const c of Object.values(state.entities)) {
+    if (!heldBy(c, actor)) continue;
+    for (const st of c.statuses)
+      if (st.statusId === GRAPPLED && st.sourceId === actor && typeof st.params?.hand === 'string')
+        hands.add(st.params.hand);
+  }
+  return hands;
+}
+
+export function freeGrappleHand(state: GameState, c: Creature) {
+  const occupied = grappleHands(state, c.id);
+  return (['offHand', 'mainHand'] as const).find((hand) => !c.equipment[hand] && !occupied.has(hand));
 }
 
 /** Tiny или на два размера меньше можно нести без доплаты за движение. */
@@ -55,11 +71,7 @@ export function releaseGrapples(draft: GameState, content: ContentBundle, out: G
       const g = draft.entities[inst.sourceId];
       if (g?.id === c.id) continue;
       const maxReach =
-        typeof inst.params?.reach === 'number' && Number.isFinite(inst.params.reach)
-          ? inst.params.reach
-          : g
-            ? reachOf(draft, g, content)
-            : 1.5;
+        typeof inst.params?.reach === 'number' && Number.isFinite(inst.params.reach) ? inst.params.reach : BASE_REACH;
       const holds =
         !!g &&
         g.life.state === 'alive' &&

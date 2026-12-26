@@ -176,7 +176,8 @@ describe('Character creator', () => {
       if (preset.portraitId === 'siren-infinite')
         expect(built.actions).toEqual(expect.arrayContaining(['fireball', 'lightningBolt', 'haste']));
       if (preset.portraitId === 'sienna-archmage') {
-        expect(built.actions).toEqual(expect.arrayContaining(['fireball', 'spiritGuardians']));
+        expect(built.actions).toEqual(expect.arrayContaining(['fireball', 'web']));
+        expect(built.spellbook).not.toContain('spiritGuardians');
         expect(built.reactions).toContain('counterspell');
       }
       if (preset.portraitId === 'eugene-reincarnated') {

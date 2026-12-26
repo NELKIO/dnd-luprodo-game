@@ -59,6 +59,7 @@ export function PolicySwitch(props: {
   canAuto: boolean;
   focusedPolicy?: ReactionPolicy;
   onFocusPolicy?(p: ReactionPolicy): void;
+  onChange?(p: ReactionPolicy): void;
 }) {
   const { send } = useUi();
   const t = useT();
@@ -75,7 +76,11 @@ export function PolicySwitch(props: {
             className={`lp-seg__opt ${props.policy === p ? 'is-active' : ''} ${focused ? 'is-kbd-focus' : ''}`}
             disabled={p === 'auto' && !props.canAuto}
             onFocus={() => props.onFocusPolicy?.(p)}
-            onClick={() => send({ t: 'setReactionPolicy', actor: props.who, reaction: props.reaction, policy: p })}
+            onClick={() =>
+              props.onChange
+                ? props.onChange(p)
+                : send({ t: 'setReactionPolicy', actor: props.who, reaction: props.reaction, policy: p })
+            }
           >
             {t(`ui.reaction.policy.${p}`)}
           </button>
@@ -107,15 +112,23 @@ export function ReactionPrompt(_: SlotProps) {
   const option = vm && selection?.promptId === vm.promptId ? selection.option : undefined;
   const chosen = vm ? (vm.options.find((o) => o.id === option) ?? vm.options[0]) : undefined;
 
+  const [preference, setPreference] = useState<{ promptId: string; policy: ReactionPolicy } | null>(null);
+  const nextPolicy = vm && preference?.promptId === vm.promptId ? preference.policy : undefined;
   const accept = useCallback(() => {
     if (!vm) return;
-    send({ t: 'reaction', promptId: vm.promptId, accept: true, ...(chosen ? { option: chosen.id } : {}) });
-  }, [chosen, send, vm]);
+    send({
+      t: 'reaction',
+      promptId: vm.promptId,
+      accept: true,
+      ...(chosen ? { option: chosen.id } : {}),
+      ...(nextPolicy && { nextPolicy }),
+    });
+  }, [chosen, send, vm, nextPolicy]);
 
   const decline = useCallback(() => {
     if (!vm) return;
-    send({ t: 'reaction', promptId: vm.promptId, accept: false });
-  }, [send, vm]);
+    send({ t: 'reaction', promptId: vm.promptId, accept: false, ...(nextPolicy && { nextPolicy }) });
+  }, [send, vm, nextPolicy]);
 
   // Переносим реальный DOM-фокус на выбранный элемент реакции при появлении нового окна или переходе стрелками.
   useEffect(() => {
@@ -178,13 +191,13 @@ export function ReactionPrompt(_: SlotProps) {
           accept();
         } else if (activeFocus.row === 'policy') {
           const pol = enabledPolicies[activeFocus.index];
-          if (pol) send({ t: 'setReactionPolicy', actor: vm.who, reaction: vm.reaction, policy: pol });
+          if (pol) setPreference({ promptId: vm.promptId, policy: pol });
         }
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [accept, activeFocus, decline, enabledPolicies, send, store, vm]);
+  }, [accept, activeFocus, decline, enabledPolicies, store, vm]);
 
   if (!vm) return null;
   const effect = chosen?.effect ?? vm.effect;
@@ -295,7 +308,8 @@ export function ReactionPrompt(_: SlotProps) {
           <PolicySwitch
             who={vm.who}
             reaction={vm.reaction}
-            policy={vm.policy}
+            policy={nextPolicy ?? vm.policy}
+            onChange={(policy) => setPreference({ promptId: vm.promptId, policy })}
             canAuto={vm.canAuto}
             focusedPolicy={focusedPolicy}
             onFocusPolicy={(p) => {

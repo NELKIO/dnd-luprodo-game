@@ -29,11 +29,19 @@ const selfStatus = (status: string, duration: Extract<Effect, { e: 'applyStatus'
   ...(duration ? { duration } : {}),
 });
 
+function unarmedSave(effect: Effect) {
+  return {
+    targeting: { type: 'creature', range: 'reach', filter: AT_MOST_ONE_SIZE_LARGER } as const,
+    resolution: GRAPPLE_SAVE,
+    outcomes: { onSaveFail: [effect] },
+  };
+}
+
 const UNARMED_PATCHES: Record<'damage' | 'grapple' | 'shovePush' | 'shoveProne', Partial<ActionDef>> = {
   damage: {},
-  grapple: { resolution: GRAPPLE_SAVE, outcomes: { onSaveFail: [GRAPPLE] } },
-  shovePush: { resolution: GRAPPLE_SAVE, outcomes: { onSaveFail: [PUSH_5FT] } },
-  shoveProne: { resolution: GRAPPLE_SAVE, outcomes: { onSaveFail: [KNOCK_PRONE] } },
+  grapple: unarmedSave(GRAPPLE),
+  shovePush: unarmedSave(PUSH_5FT),
+  shoveProne: unarmedSave(KNOCK_PRONE),
 };
 
 const unarmedVariants = (actionId: string, ids: (keyof typeof UNARMED_PATCHES)[]) =>
@@ -119,17 +127,13 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
   A.extend('grapple', 'unarmedStrike', {
     icon: 'grapple',
     tags: ['harmful'],
-    targeting: { type: 'creature', range: 'reach', filter: AT_MOST_ONE_SIZE_LARGER },
-    resolution: GRAPPLE_SAVE,
-    outcomes: { onSaveFail: [GRAPPLE] },
+    ...unarmedSave(GRAPPLE),
     variants: [],
   }),
   A.extend('shove', 'unarmedStrike', {
     icon: 'shove',
     tags: ['harmful'],
-    targeting: { type: 'creature', range: 'reach', filter: AT_MOST_ONE_SIZE_LARGER },
-    resolution: GRAPPLE_SAVE,
-    outcomes: { onSaveFail: [PUSH_5FT] },
+    ...unarmedSave(PUSH_5FT),
     variants: unarmedVariants('shove', ['shovePush', 'shoveProne']),
   }),
   // Побег из захвата 2024: действием — Сил (Атлетика) или Лов (Акробатика) против Сл захвата. Целью выбирают
@@ -152,6 +156,23 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
         resolution: { ...ESCAPE_CHECK, ability: 'dex', skill: 'acrobatics' },
       }),
     ],
+  }),
+  A.action('shakeAwake', {
+    icon: 'help',
+    tags: [],
+    economy: 'action',
+    targeting: {
+      type: 'creature',
+      range: { m: 1.5 },
+      filter: {
+        all: [
+          { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+          { p: 'hasStatus', who: 'target', status: { group: 'shakeAwake' } },
+        ],
+      },
+    },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'removeStatus', from: 'target', status: { group: 'shakeAwake' } }] },
   }),
   A.action('escapeRestraint', {
     icon: 'restrained',
@@ -678,8 +699,17 @@ export const classActions: ActionDef[] = [
     },
     resolution: { kind: 'auto' },
     outcomes: {
-      always: [{ e: 'applyStatus', to: 'target', status: 'bardicInspiration', duration: { minutes: 10 } }],
+      always: [{ e: 'applyStatus', to: 'target', status: 'bardicInspiration', duration: { hours: 1 } }],
     },
+  }),
+  A.action('fontOfInspiration', {
+    icon: 'bardic-inspiration',
+    tags: [],
+    economy: 'free',
+    costs: [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'resource', who: 'self', res: 'bardicInspiration', delta: 1 }] },
   }),
   // ─── Друид ───
   A.action('wildShape', {

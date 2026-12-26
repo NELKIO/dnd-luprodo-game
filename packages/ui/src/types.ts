@@ -70,6 +70,8 @@ export interface UiSettings {
   /** Множитель масштаба HUD поверх автоподгонки под окно. */
   uiScale: number;
   reducedMotion: boolean;
+  confirmRisk?: boolean;
+  confirmEndTurn?: boolean;
 }
 
 export const DEFAULT_SETTINGS: UiSettings = {
@@ -77,6 +79,8 @@ export const DEFAULT_SETTINGS: UiSettings = {
   volume: { master: 0.8, music: 0.6, sfx: 0.8 },
   uiScale: 1,
   reducedMotion: false,
+  confirmRisk: true,
+  confirmEndTurn: true,
 };
 
 /** Действия, которые UI не исполняет сам, а отдаёт хабу (`apps/web`). */

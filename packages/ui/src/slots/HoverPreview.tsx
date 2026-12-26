@@ -6,6 +6,7 @@
  */
 import type { GameSession, HoverInfoVM, UiText } from '@luprodo/game';
 import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
+import { warningText } from '../combatSafety';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { usePinnedHover, useScale, useSessionValue, useUi, useUiState } from '../context';
 import { roman, useT } from '../i18n/useT';
@@ -267,21 +268,7 @@ export function HoverPreview(props: SlotProps) {
   const label = targeting && !info.title ? undefined : (info.title ?? info.action?.name);
   const showWeaponLine = Boolean((info.weapon || info.action) && (info.title || (info.path && info.path.cost > 0)));
   const weaponLabel = info.weapon ? info.weapon.name : info.action?.name;
-  const stEntities = session.getState().entities;
-  const warningText = (w: HoverInfoVM['warnings'][number]) => {
-    if (w.kind === 'opportunityAttack') return t('ui.hover.oaShort');
-    if (w.kind === 'friendlyFire' && w.entities?.length) {
-      const names = w.entities
-        .map((id) => {
-          const ent = stEntities[id];
-          if (!ent) return id;
-          return t(typeof ent.name === 'string' ? { key: ent.name } : { text: ent.name.text });
-        })
-        .join(', ');
-      return t('ui.hover.friendlyFireList', { names });
-    }
-    return t(w.text);
-  };
+
   return (
     <>
       {targeting ? <TargetingChip info={info} /> : null}
@@ -382,7 +369,7 @@ export function HoverPreview(props: SlotProps) {
               <li key={w.kind} className={`is-${w.kind}`}>
                 <Glyph name="warning" />
                 {w.kind === 'longRange' ? '▼ ' : ''}
-                {warningText(w)}
+                {warningText(session, t, w)}
               </li>
             ))}
           </ul>
@@ -421,7 +408,6 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
       ),
   );
   const affected = input.overlay.aoe?.affected ?? [];
-  const allies = affected.filter((id) => session.getState().party.members.includes(id));
   const action =
     info?.cursor === 'move'
       ? t('ui.touch.move')
@@ -482,13 +468,7 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
         {info?.warnings.map((w) => (
           <em key={w.kind}>
             <Glyph name="warning" />
-            {w.kind === 'opportunityAttack'
-              ? t('ui.hover.oaShort')
-              : w.kind === 'friendlyFire' && allies.length
-                ? t('ui.hover.friendlyFireList', {
-                    names: allies.map((id) => t(session.vm.portrait(id)?.name)).join(', '),
-                  })
-                : t(w.text)}
+            {warningText(session, t, w)}
           </em>
         ))}
         {info?.reasons.slice(0, 3).map((reason) => (
@@ -507,6 +487,7 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
                 type="button"
                 className="lp-targeting__circle"
                 aria-pressed={lv === snap.slotLevel}
+                disabled={lv === snap.slotLevel}
                 onClick={() => input.beginAction({ ...scene.choice, slotLevel: lv }, scene.actor)}
               >
                 {roman(lv)}
@@ -521,6 +502,7 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
               type="button"
               className="lp-targeting__variant"
               aria-pressed={v.id === snap.variant}
+              disabled={!v.enabled || v.id === snap.variant}
               onClick={() => input.beginAction(v.choice, scene.actor)}
             >
               {t(v.name)}
@@ -557,6 +539,7 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
 function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
   const { session, mobile } = useUi();
   const t = useT();
+  const pending = useUiState((s) => s.confirmation);
   const chip = useSessionValue((vm, s) => {
     const snap = s.input.snapshot();
     const mode = snap.mode;
@@ -601,8 +584,9 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
   });
   if (!chip) return null;
   const info = props.info;
-  const concWarn = info?.warnings.find((w) => w.kind === 'breaksConcentration');
-  const ffWarn = info?.warnings.find((w) => w.kind === 'friendlyFire');
+  const warnings = pending?.kind === 'cast' ? pending.warnings : info?.warnings;
+  const concWarn = warnings?.find((w) => w.kind === 'breaksConcentration');
+  const ffWarn = warnings?.find((w) => w.kind === 'friendlyFire');
   return (
     <div className="lp-targeting lp-frame">
       {chip.name ? <span className="lp-targeting__name lp-title">{t(chip.name)}</span> : null}
@@ -621,7 +605,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
                 type="button"
                 className={`lp-targeting__circle ${active ? 'is-active' : ''}`}
                 aria-pressed={active}
-                disabled={mobile && active}
+                disabled={active}
                 title={hint ? t(hint) : undefined}
                 onClick={(e) => {
                   e.currentTarget.blur();
@@ -645,7 +629,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
                 type="button"
                 className={`lp-targeting__variant ${active ? 'is-active' : ''}`}
                 aria-pressed={active}
-                disabled={!v.enabled || (mobile && active)}
+                disabled={!v.enabled || active}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   session.input.beginAction(v.choice, chip.actor);
@@ -707,9 +691,14 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
       {ffWarn ? (
         <span className="lp-targeting__warn">
           <Glyph name="warning" />
-          {t(ffWarn.text)}
+          {warningText(session, t, ffWarn)}
         </span>
       ) : null}
+      {pending?.kind === 'cast' && (
+        <strong role="alert" className="lp-targeting__warn">
+          {t('ui.hover.confirmRisk')}
+        </strong>
+      )}
       {props.invalidReason ? (
         <span className="lp-targeting__invalid">
           <Glyph name="warning" />

@@ -56,7 +56,7 @@ import { spirits, tierActions, tierCreatures, tierFeatures, tierHazards, tierRes
 
 export function interventionVariants(ids: readonly string[], additional: ActionDef[] = []) {
   return [...spells, ...tierActions, ...additional]
-    .filter((a) => ids.includes(a.id) && a.economy === 'action' && a.spell && a.spell.level <= 5)
+    .filter((a) => ids.includes(a.id) && a.economy !== 'reaction' && a.spell && a.spell.level <= 5)
     .map(({ id, name, targeting, resolution, outcomes, icon, tags, spell, requires }) => ({
       id,
       name,

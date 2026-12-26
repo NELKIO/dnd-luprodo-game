@@ -150,6 +150,14 @@ function swaps(state: GameState, content: ContentBundle): Map<string, string> {
 /** Постоянные действия существа (без выданных на время): свои, фич, уровней классов/подклассов, модификаторов `grant`. */
 export function ownActions(state: GameState, c: Creature, content: ContentBundle): ActionId[] {
   const out = new Set<ActionId>(c.actions);
+  if (
+    content.actions.shakeAwake &&
+    Object.values(state.entities).some(
+      (other) =>
+        other.id !== c.id && other.statuses.some((st) => content.statuses[st.statusId]?.groups?.includes('shakeAwake')),
+    )
+  )
+    out.add('shakeAwake');
   for (const id of templateOf(c, content)?.actions ?? []) {
     if (!c.spellbook?.includes(id) || c.preparedSpells?.includes(id)) out.add(id);
   }

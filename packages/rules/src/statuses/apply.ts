@@ -26,6 +26,7 @@ import {
   revertHeroesFeastHp,
 } from '../combat/curses6';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
+import { releaseGrapples } from '../combat/grapple';
 import { lift, release } from '../combat/seventh';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
@@ -35,6 +36,7 @@ import { emit } from '../events/emit';
 import { collectModifiers, hasFreedomOfMovement, isEnclosedSphere } from '../modifiers/collect';
 import type { Session } from '../pipeline/session';
 import { featuresOf, requireCreature } from '../queries/creature';
+import { speedOf } from '../queries/speed';
 import { compileMap } from '../spatial/compileMap';
 import { nearestLanding } from '../spatial/landing';
 import type { ContentBundle, DurationSpec, EventType, StatusDef } from '../types/content';
@@ -167,7 +169,11 @@ function breakConcentrationIfIncapacitated(
   content: ContentBundle,
   out: GameEvent[],
 ): void {
-  if (!activeStatusIds(c, content, draft).has('incapacitated')) return;
+  const incapacitated = activeStatusIds(c, content, draft).has('incapacitated');
+  if (c.statuses.some((st) => st.statusId === 'dodging') && (incapacitated || speedOf(draft, c.id, content) === 0))
+    removeStatuses(draft, c.id, 'dodging', content, out);
+  if (!incapacitated) return;
+  releaseGrapples(draft, content, out);
   removeStatuses(draft, c.id, 'wildShape', content, out);
   if (c.concentration) endConcentration(draft, c.id, content, out);
 }

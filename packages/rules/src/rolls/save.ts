@@ -74,6 +74,17 @@ function flattenFailEffects(list: readonly Effect[] | undefined, out: Effect[] =
   return out;
 }
 
+export function saveConditions(
+  content: ContentBundle,
+  effects: readonly Effect[] | undefined,
+  initial: string[] = [],
+): string[] {
+  const ids = new Set(initial);
+  for (const effect of flattenFailEffects(effects)) if (effect.e === 'applyStatus') ids.add(effect.status);
+  for (const id of ids) for (const implied of content.statuses[id]?.implies ?? []) ids.add(implied);
+  return [...ids];
+}
+
 function isHardControlStatus(statusId: string, content: ContentBundle): boolean {
   if (HIGH_VALUE_STATUS_IDS.has(statusId)) return true;
   const implies = content.statuses[statusId]?.implies ?? [];

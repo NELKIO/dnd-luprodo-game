@@ -13,7 +13,7 @@ import { breakPsychicVeilOnForcedSave } from '../../pipeline/rogue14';
 import { coverAgainst, coverBonus } from '../../pipeline/targets';
 import { abilityScore } from '../../queries/abilities';
 import { featuresOf, templateOf } from '../../queries/creature';
-import { rollSave } from '../../rolls/save';
+import { rollSave, saveConditions } from '../../rolls/save';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { EntityId } from '../../types/core';
 import type { GameEvent, RollMod } from '../../types/events';
@@ -79,7 +79,11 @@ export function saveEffect(
       ability: effect.ability,
       target: { kind: 'DC', value: dc },
       mods,
-      event: { action, slotLevel: ctx.slotLevel ?? ctx.event?.slotLevel },
+      event: {
+        action,
+        slotLevel: ctx.slotLevel ?? ctx.event?.slotLevel,
+        saveConditions: saveConditions(content, effect.onFail),
+      },
       ...(sculpted ? { auto: 'success' } : {}),
     },
     content,

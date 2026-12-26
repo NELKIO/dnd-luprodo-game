@@ -484,6 +484,7 @@ export const hazards: HazardDef[] = [
   A.hazard('web', {
     layer: 'ground',
     difficultTerrain: true,
+    oncePerTurn: true,
     onEnter: webSave,
     onTurnStart: webSave,
     transforms: { ignite: null },

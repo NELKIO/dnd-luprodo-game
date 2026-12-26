@@ -37,12 +37,6 @@ const crossbow: Condition = {
   who: 'self',
   weapon: { kinds: ['handCrossbow', 'lightCrossbow', 'heavyCrossbow'] },
 };
-const dual: Condition = {
-  all: [
-    { p: 'wielding', who: 'self', hand: 'main', weapon: { range: 'melee' } },
-    { p: 'wielding', who: 'self', hand: 'off', weapon: { range: 'melee' } },
-  ],
-};
 const attack: Condition = { p: 'attack', via: 'weapon' };
 const unarmed: Condition = { p: 'attack', via: 'unarmed' };
 const melee: Condition = { p: 'attack', kind: 'melee' };
@@ -195,7 +189,7 @@ export const featFeatures: FeatureDef[] = [
   feature('shieldMaster', {
     grants: { actions: ['shieldBash'], reactions: ['shieldDeflect'] },
   }),
-  passive('dualWielder', { m: 'ac', add: 1, when: dual }),
+  feature('dualWielder', { grants: { actions: ['enhancedDualWielding'] } }),
   feature('polearmMaster', { grants: { actions: ['poleStrike'], reactions: ['polearmOpportunity'] } }),
   feature('crossbowExpert', {
     grants: { actions: ['crossbowBonusShot'] },
@@ -255,6 +249,16 @@ const damage = (amount: ValueExpr, type: 'bludgeoning' | 'weapon'): Effect => ({
   amount: { sum: [amount, { abilityMod: 'attack' }] },
 });
 export const featActions: ActionDef[] = [
+  A.action('enhancedDualWielding', {
+    icon: 'offhand-attack',
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'bonus',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [{ e: 'damage', amount: { sum: [{ weaponDamage: 'off' }, { abilityMod: 'attack' }] }, type: 'weapon' }],
+    },
+  }),
   A.action('battleMedic', {
     icon: 'cure-wounds',
     tags: [],

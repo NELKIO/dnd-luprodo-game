@@ -12,6 +12,7 @@ import {
   isNaturalAttackAction,
   resolveBeastForm,
 } from '../combat/forms';
+import { freeGrappleHand, grappleHands } from '../combat/grapple';
 import { elementalSpaceFree, holyWeaponBearer } from '../combat/qa5';
 import { summonLanding } from '../combat/summons';
 import { evaluateCondition } from '../conditions/evaluate';
@@ -175,6 +176,16 @@ export function effectiveAction(
     const level = opts.slotLevel ?? Math.max(1, first + 1);
     def = { ...def, costs: [{ res: 'spellSlot', amount: 1, level }] };
   }
+  if (def.id === 'turnUndead' && actor.classes.some((cl) => cl.classId === 'cleric' && cl.level >= 5)) {
+    // resolveSave rolls the shared damage before applying the turned condition.
+    def = {
+      ...def,
+      outcomes: {
+        ...def.outcomes,
+        onSaveFail: [{ e: 'damage', type: 'radiant', amount: { dice: '1d8' } }, ...(def.outcomes.onSaveFail ?? [])],
+      },
+    };
+  }
   if (def.id === 'beguilingMagic' && !actor.resources.beguilingMagic?.current)
     def = { ...def, costs: [{ res: 'bardicInspiration', amount: 1 }] };
   if (def.id === 'resonantToll' && actor.features.includes('echoingSanctuary'))
@@ -247,7 +258,15 @@ export function effectiveAction(
     const lvl = characterLevel(actor);
     const tiers = spell.cantripScaling.at.filter((at) => lvl >= at).length;
     const { damageDice, targets } = spell.cantripScaling;
-    if (tiers > 0 && damageDice) def = scaleOutcomes(def, scaleDice(damageDice, tiers));
+    if (tiers > 0 && damageDice) {
+      const dice = scaleDice(damageDice, tiers);
+      if (def.id === 'trueStrike')
+        def = {
+          ...def,
+          outcomes: { onHit: [...(def.outcomes.onHit ?? []), { e: 'damage', type: 'radiant', amount: { dice } }] },
+        };
+      else def = scaleOutcomes(def, dice);
+    }
     if (targets && def.targeting.type === 'creature')
       def = { ...def, targeting: { ...def.targeting, count: 1 + tiers * targets, distinct: false } };
   }
@@ -426,6 +445,7 @@ export function isAttackActionPart(def: ActionDef): boolean {
 /** Дополнительная атака свойства Light: бонусная атака оружием. */
 export function isLightExtraAttack(def: ActionDef): boolean {
   return (
+    def.id !== 'enhancedDualWielding' &&
     def.id !== 'battleMagic' &&
     def.economy === 'bonus' &&
     def.tags.includes('weapon') &&
@@ -764,6 +784,10 @@ export function validateAction(
     )
       reasons.push({ code: 'actionUnavailable', params: { action } });
   }
+  if (def.id === 'fontOfInspiration') {
+    const pool = c.resources.bardicInspiration;
+    if (!pool || pool.current >= pool.max) reasons.push({ code: 'actionUnavailable', params: { action } });
+  }
   if (def.id === 'wildResurgenceSlot') {
     const slots = c.resources.spellSlot;
     if (!slots || slots.current >= slots.max || (slots.byLevel?.[0] ?? 0) >= (slots.byLevelMax?.[0] ?? 0))
@@ -849,6 +873,22 @@ export function validateAction(
   if (def.spell && opts.slotLevel !== undefined && def.spell.level === 0) reasons.push({ code: 'cantripNoSlot' });
 
   const weapon = weaponFor(state, c, def, content, opts.itemId);
+  if (
+    def.resolution.kind === 'save' &&
+    def.outcomes.onSaveFail?.some((e) => e.e === 'applyStatus' && e.status === 'grappled') &&
+    unarmedLineage(def, content) &&
+    !freeGrappleHand(state, c)
+  )
+    reasons.push({ code: 'wielding' });
+  if (weapon.def?.weapon?.properties.includes('twoHanded') && grappleHands(state, c.id).size)
+    reasons.push({ code: 'wielding' });
+  if (def.id === 'enhancedDualWielding') {
+    const first = state.combat?.turn.lightAttackItem;
+    if (!first) reasons.push({ code: 'noLightAttack' });
+    else if (first === weapon.itemId) reasons.push({ code: 'sameLightWeapon' });
+    if (weapon.def?.weapon?.range !== 'melee' || weapon.def.weapon.properties.includes('twoHanded'))
+      reasons.push({ code: 'notWielding' });
+  }
   const lightExtra = isLightExtraAttack(def);
   if (
     def.resolution.kind === 'attack' &&

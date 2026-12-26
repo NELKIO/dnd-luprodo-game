@@ -682,6 +682,7 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
       'astralDreadKnight',
       'corvinGast',
       'lissaMagpie',
+      'royalGuard',
       'bandit',
       'wolf',
       'skeleton',

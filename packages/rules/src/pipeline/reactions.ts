@@ -275,6 +275,40 @@ function movementPlan(
   return { cost: walking * 2 };
 }
 
+// Check the approaching part of each segment, not only its endpoint (which can be farther
+// away on the other side of the source). Re-evaluate sight along it, including around corners.
+function approachesFear(state: GameState, c: Creature, path: Vec3[], content: ContentBundle, map?: CompiledMap) {
+  for (const st of c.statuses) {
+    const source = state.entities[st.sourceId];
+    if (!source || source === c || !activeStatusIds({ ...c, statuses: [st] }, content, state).has('frightened'))
+      continue;
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1],
+        b = path[i];
+      if (!a || !b) continue;
+      const len = len2d(a, b);
+      if (len <= EPS) continue;
+      const until = Math.min(
+        1,
+        ((source.pos.x - a.x) * (b.x - a.x) + (source.pos.z - a.z) * (b.z - a.z)) / (len * len),
+      );
+      for (let t = 0; t < until - EPS; t += STEP / len) {
+        const pos = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
+        const at = { ...state, entities: { ...state.entities, [c.id]: { ...c, pos } } };
+        if (
+          evaluateCondition(
+            { p: 'canSee', who: 'self', target: 'source' },
+            { state: at, content, roles: { self: c.id, source: source.id }, lineOfSight: lineOfSightFn(at, map) },
+            'fast',
+          ).ok
+        )
+          return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** Полная цена пути для проверки команды, ИИ и предпросмотра. */
 export function movementCost(
   state: GameState,
@@ -290,6 +324,7 @@ export function movementCost(
     if (prev && wallBlocks(state, content, prev, p, 'blocksMovement', undefined, c ? footprintRadius(c.size) : 0))
       return Number.POSITIVE_INFINITY;
   }
+  if (c && approachesFear(state, c, path, content, map)) return Number.POSITIVE_INFINITY;
   return c ? movementPlan(state, content, map, c, path, drag).cost : 0;
 }
 
@@ -321,6 +356,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
   const c = draft.entities[move.actor];
   if (c?.life.state !== 'alive') return;
   const path = normalizePath(c, move.path);
+  if (approachesFear(draft, c, path, content, session.map)) return;
   const total = pathLength(path);
   const turn = draft.combat?.turn;
   let crawling = activeStatusIds(c, content).has('prone');

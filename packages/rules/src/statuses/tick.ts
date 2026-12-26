@@ -17,7 +17,7 @@ import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
 import { templateOf } from '../queries/creature';
-import { rollSave } from '../rolls/save';
+import { rollSave, saveConditions } from '../rolls/save';
 import type { ContentBundle, EventType } from '../types/content';
 import type { EntityId, Subject } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -129,7 +129,7 @@ function ownTurnBoundary(
           source: inst.sourceId,
           ability: end.ability,
           target: { kind: 'DC', value: dc },
-          event: { action, slotLevel },
+          event: { action, slotLevel, saveConditions: saveConditions(content, undefined, [inst.statusId]) },
         },
         content,
         out,

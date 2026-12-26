@@ -243,7 +243,7 @@ export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBun
     } else if (inst.statusId === 'restrained' && inst.concentrationOf) {
       const bt = s.hazards.find(
         (h) =>
-          (h.hazard === 'blackTentacles' || h.hazard === 'waterySphere') &&
+          (h.hazard === 'web' || h.hazard === 'blackTentacles' || h.hazard === 'waterySphere') &&
           (h.concentrationOf === inst.concentrationOf || h.ownerId === inst.sourceId),
       );
       if (bt && !touchesHazard(c, c.pos, bt, content, s)) {

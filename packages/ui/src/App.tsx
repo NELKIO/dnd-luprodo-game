@@ -20,6 +20,7 @@ import {
   useSyncExternalStore,
 } from 'react';
 import { ArtProvider, type PortraitStyle } from './art';
+import { installCombatSafety } from './combatSafety';
 import { ArtIcon } from './components/Art';
 import { type UiApi, UiContext, useScale, useTickerValue } from './context';
 import { DndContext, DndStore, useDragState } from './dnd/dnd';
@@ -515,6 +516,8 @@ export function GameUI(props: GameUIProps) {
       document.documentElement.removeEventListener('pointerleave', onLeave);
     };
   }, [session, store]);
+
+  useEffect(() => installCombatSafety(session, store), [session, store]);
 
   // Клавиатура.
   const capture = props.captureKeyboard !== false;

@@ -24,7 +24,7 @@ import {
   validateAction,
 } from '../src';
 import { required } from './fixtures/campaign';
-import { seedWhere } from './fixtures/duel';
+import { reseed, seedWhere } from './fixtures/duel';
 import { brush, makeMapDef, v } from './fixtures/miniMap';
 
 // Content depends on rules, not vice versa. Load real packs at test runtime only.
@@ -400,7 +400,7 @@ describe('Варвар (Barbarian + Berserker)', () => {
 // ─── 2. Бард (Bard + Lore) ───────────────────────────────────────────────────
 
 describe('Бард (Bard + Lore)', () => {
-  it('Вдохновение барда даёт союзнику +1d6 (1–4 ур.) / +1d8 (5 ур.) и расходуется на атаке И на спасброске', () => {
+  it('Вдохновение: успех и отказ сохраняют кость, принятие на провале расходует d8 барда без реакции', () => {
     // Lv 5 Bard inspires Lv 1 Ally → must roll Bard's 1d8 (not ally's level 1d6)!
     const { state, content, map } = makeCombat([
       {
@@ -437,10 +437,15 @@ describe('Бард (Bard + Lore)', () => {
       content,
       map,
     );
-    expect(r1.state.entities.ally?.statuses.some((s) => s.statusId === 'bardicInspiration')).toBe(true);
+    expect(r1.state.entities.ally?.statuses.find((s) => s.statusId === 'bardicInspiration')?.duration).toEqual({
+      hours: 1,
+    });
 
-    // Branch A: Ally attacks → gets 1d8 inspiration bonus and consumes status!
     const allyTurn = run(r1.state, { t: 'endTurn', actor: 'bard' }, content, map);
+    reseed(
+      allyTurn.state,
+      seedWhere([20], ([r]) => r === 18),
+    );
     const allyAtk = run(
       allyTurn.state,
       { t: 'useAction', actor: 'ally', action: 'meleeAttack', targets: { entities: ['foe'] } },
@@ -448,15 +453,37 @@ describe('Бард (Bard + Lore)', () => {
       map,
     );
     const rollA = eventsOf(allyAtk.events, 'roll')[0]?.roll;
-    const inspModA = rollA?.mods.find((m) => typeof m.label === 'string' && m.label.includes('bardicInspiration'));
-    expect(inspModA).toBeDefined();
-    expect(inspModA?.dice).toBe('1d8');
-    expect(inspModA?.value).toBeGreaterThanOrEqual(1);
-    expect(inspModA?.value).toBeLessThanOrEqual(8);
-    expect(allyAtk.state.entities.ally?.statuses.some((s) => s.statusId === 'bardicInspiration')).toBe(false);
-
-    // Branch B: Ally makes a saving throw → gets 1d8 inspiration bonus and consumes status via saveRolled!
-    const afterAlly = run(allyTurn.state, { t: 'endTurn', actor: 'ally' }, content, map);
+    expect(rollA?.outcome).toBe('success');
+    expect(allyAtk.state.pendingReaction).toBeUndefined();
+    expect(allyAtk.state.entities.ally?.statuses).toContainEqual(
+      expect.objectContaining({ statusId: 'bardicInspiration' }),
+    );
+    reseed(
+      allyTurn.state,
+      seedWhere([20], ([r]) => r === 4),
+    );
+    const miss = run(
+      allyTurn.state,
+      { t: 'useAction', actor: 'ally', action: 'meleeAttack', targets: { entities: ['foe'] } },
+      content,
+      map,
+    );
+    expect(miss.state.pendingReaction?.reaction).toBe('bardicInspiration');
+    const declined = run(
+      miss.state,
+      { t: 'reaction', promptId: required(miss.state.pendingReaction).id, accept: false, nextPolicy: 'auto' },
+      content,
+      map,
+    );
+    expect(declined.state.entities.ally?.reactionPolicy.bardicInspiration).toBe('auto');
+    expect(declined.state.entities.ally?.statuses).toContainEqual(
+      expect.objectContaining({ statusId: 'bardicInspiration' }),
+    );
+    const afterAlly = run(declined.state, { t: 'endTurn', actor: 'ally' }, content, map);
+    reseed(
+      afterAlly.state,
+      seedWhere([8, 20, 8], ([, r, d]) => r === 8 && d === 8),
+    );
     const foeCast = run(
       afterAlly.state,
       { t: 'useAction', actor: 'foe', action: 'sacredFlame', targets: { entities: ['ally'] } },
@@ -465,10 +492,49 @@ describe('Бард (Bard + Lore)', () => {
     );
     const saveRoll = eventsOf(foeCast.events, 'roll')[0]?.roll;
     expect(saveRoll?.kind).toBe('save');
-    const inspModB = saveRoll?.mods.find((m) => typeof m.label === 'string' && m.label.includes('bardicInspiration'));
-    expect(inspModB).toBeDefined();
-    expect(inspModB?.dice).toBe('1d8');
+    expect(saveRoll?.outcome).toBe('failure');
+    expect(eventsOf(foeCast.events, 'reactionUsed')).toMatchObject([{ who: 'ally', reaction: 'bardicInspiration' }]);
+    const final = eventsOf(foeCast.events, 'roll').at(-1)?.roll;
+    expect(final?.outcome).toBe('success');
+    expect(final?.mods).toContainEqual(expect.objectContaining({ dice: '1d8', value: 8 }));
+    expect(foeCast.state.combat?.turn.reactionUsed.ally).toBeUndefined();
     expect(foeCast.state.entities.ally?.statuses.some((s) => s.statusId === 'bardicInspiration')).toBe(false);
+  });
+
+  it('Боевое вдохновение: урон оружия добавляется только после подтверждения и только один раз', () => {
+    const { state, content, map } = makeCombat([
+      { id: 'bard', faction: 'party', pos: v(8, 0, 10), classId: 'bard', subclassId: 'valor', level: 5 },
+      { id: 'ally', faction: 'party', pos: v(10, 0, 10), equipment: { mainHand: 'dagger' } },
+      { id: 'foe', faction: 'hostile', pos: v(11.5, 0, 10), ac: 10 },
+    ]);
+    const granted = run(
+      state,
+      { t: 'useAction', actor: 'bard', action: 'bardicInspiration', targets: { entities: ['ally'] } },
+      content,
+      map,
+    );
+    expect(granted.state.entities.ally?.statuses).toMatchObject([{ statusId: 'valorDie', duration: { hours: 1 } }]);
+    const turn = run(granted.state, { t: 'endTurn', actor: 'bard' }, content, map);
+    reseed(
+      turn.state,
+      seedWhere([20], ([r]) => r === 18),
+    );
+    const hit = run(
+      turn.state,
+      { t: 'useAction', actor: 'ally', action: 'meleeAttack', targets: { entities: ['foe'] } },
+      content,
+      map,
+    );
+    expect(hit.state.pendingReaction?.reaction).toBe('valorDamage');
+    const promptId = required(hit.state.pendingReaction).id;
+    const pass = run(hit.state, { t: 'reaction', promptId, accept: false }, content, map);
+    expect(pass.state.entities.ally?.statuses).toMatchObject([{ statusId: 'valorDie' }]);
+    const used = run(hit.state, { t: 'reaction', promptId, accept: true, nextPolicy: 'off' }, content, map);
+    expect(used.state.entities.ally?.statuses).toEqual([]);
+    expect(used.state.entities.ally?.reactionPolicy.valorDamage).toBe('off');
+    expect(used.state.combat?.turn.reactionUsed.ally).toBeUndefined();
+    const parts = eventsOf(used.events, 'damage').flatMap((d) => d.parts);
+    expect(parts.filter((p) => p.dice === '1d8')).toMatchObject([{ type: 'piercing' }]);
   });
 
   it('Злая насмешка наносит психический урон (2d6 на 5 ур.) и вешает помеху на следующую атаку цели; Огонь фей и Гипнотический узор работают по области', () => {
@@ -1405,6 +1471,7 @@ describe('Новые боевые заговоры D&D 2024 (реальные э
           classId: 'cleric',
           level: 3,
           abilities: { str: 10, dex: 12, con: 14, int: 10, wis: 18, cha: 10 },
+          equipment: { mainHand: 'dagger' },
           actions: [
             'bladeWard',
             'acidSplash',
@@ -1441,11 +1508,20 @@ describe('Новые боевые заговоры D&D 2024 (реальные э
     // True Strike, Starry Wisp, Poison Spray, Word of Radiance, Acid Splash, Thunderclap, Guidance, Resistance all execute cleanly!
     const ts = run(
       state,
-      { t: 'useAction', actor: 'caster', action: 'trueStrike', targets: { entities: ['foe'] } },
+      {
+        t: 'useAction',
+        actor: 'caster',
+        action: 'trueStrike',
+        variant: 'meleeRadiant',
+        targets: { entities: ['foe'] },
+      },
       content,
       map,
     );
-    expect(eventsOf(ts.events, 'damage')[0]?.type).toBe('radiant');
+    expect(eventsOf(ts.events, 'damage')[0]).toMatchObject({
+      type: 'radiant',
+      parts: [expect.objectContaining({ dice: '1d4' })],
+    });
 
     const sw = run(
       state,

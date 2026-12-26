@@ -262,15 +262,6 @@ export const features: FeatureDef[] = [
       actions: ['huntersMark'],
       resources: [{ res: 'huntersMarkFree', max: { table: 'favoredEnemyUses', by: { classLevel: 'ranger' } } }],
     },
-    modifiers: [
-      {
-        m: 'damageBonus',
-        on: { attack: 'weapon' },
-        type: 'force',
-        value: { dice: '1d6' },
-        when: { p: 'hasStatus', who: 'target', status: 'huntersMark', from: 'self' },
-      },
-    ],
   }),
   A.feature('colossusSlayer', { origin: 'subclass' }),
   A.feature('asi', { origin: 'feat' }),
@@ -515,7 +506,7 @@ export const features: FeatureDef[] = [
     },
   }),
   A.feature('jackOfAllTrades', { origin: 'class' }),
-  A.feature('fontOfInspiration', { origin: 'class' }),
+  A.feature('fontOfInspiration', { origin: 'class', grants: { actions: ['fontOfInspiration'] } }),
   A.feature('cuttingWords', { origin: 'subclass', grants: { reactions: ['cuttingWords'] } }),
   A.feature('bonusProficienciesLore', {
     origin: 'subclass',
@@ -1164,6 +1155,19 @@ export const reactions: ReactionDef[] = [
     usefulness: 'changesOutcome',
     do: [{ e: 'adjustRoll', add: { dice: '1d10' } }],
   }),
+  A.reaction('bardicInspiration', {
+    icon: 'bardic-inspiration',
+    window: 'afterRoll',
+    scope: 'self',
+    if: { p: 'hasStatus', who: 'self', status: { group: 'inspirationDie' } },
+    cost: [],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [
+      { e: 'adjustRoll', add: { resourceDie: 'bardicInspiration' } },
+      { e: 'removeStatus', from: 'self', status: { group: 'inspirationDie' } },
+    ],
+  }),
   A.reaction('countercharm', {
     icon: 'countercharm',
     window: 'afterRoll',
@@ -1178,7 +1182,6 @@ export const reactions: ReactionDef[] = [
         },
         { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 30 } },
         { p: 'outcome', is: 'saveFailed' },
-        { ref: 'charmFearSource' },
       ],
     },
     cost: [{ res: 'reaction', amount: 1 }],

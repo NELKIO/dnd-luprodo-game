@@ -327,11 +327,8 @@ describe('L6–8 pack integration', () => {
   it('replaces ordinary inspiration and consumes Valor after resolving the attack', () => {
     const die = content.statuses.valorDie;
     expect(die?.stacking).toEqual({ key: 'bardicInspiration', policy: 'replace' });
-    expect(die?.triggers?.map((t) => t.on)).toEqual(['attackHit', 'attackMissed']);
-    expect(die?.endsOn).toEqual([
-      { event: 'saveRolled', as: 'actor' },
-      { event: 'checkRolled', as: 'actor' },
-    ]);
+    expect(die?.groups).toContain('inspirationDie');
+    expect(die?.modifiers).toEqual([{ m: 'grant', reactions: ['bardicInspiration', 'valorDefense', 'valorDamage'] }]);
   });
 
   it('grants War clerics both forms of Guided Strike and keeps Self-Restoration out of L8 Monk', () => {

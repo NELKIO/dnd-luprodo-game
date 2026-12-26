@@ -1,3 +1,4 @@
+import { grappleHands } from '../combat/grapple';
 import { type Draft, reject } from '../context';
 import { emit } from '../events/emit';
 import { BASE_REACH, EPS } from '../pipeline/targets';
@@ -58,6 +59,7 @@ export function equip(d: Draft, cmd: Extract<Command, { t: 'equip' | 'unequip' }
   const def = content.items[item.defId];
   if (!def?.slots) reject('notEquippable');
   if (!def.slots.includes(slot)) reject('wrongSlot');
+  if (grappleHands(s, c.id).has(slot)) reject('wielding');
   if (c.equipment[slot] === itemId) return;
   for (const other of EQUIP_SLOTS) if (c.equipment[other] === itemId) unequip(d, c, other);
   const i = c.inventory.indexOf(itemId);

@@ -105,6 +105,15 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
             />
           </Row>
         ) : null}
+        {(['confirmRisk', 'confirmEndTurn'] as const).map((key) => (
+          <Row key={key} label={t(`ui.settings.${key}`)}>
+            <Toggle
+              on={settings[key] !== false}
+              label={t(`ui.settings.${key}`)}
+              onChange={(v) => setSettings((s) => ({ ...s, [key]: v }))}
+            />
+          </Row>
+        ))}
         <Row label={t('ui.settings.reducedMotion')}>
           <Toggle
             on={settings.reducedMotion}

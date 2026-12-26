@@ -11,6 +11,8 @@ export {
 } from './client/presentation';
 export * from './creator/appearance';
 export * from './creator/builder';
+export * from './creator/evaluateDraftBuild';
+export * from './creator/levelUp';
 export * from './creator/storage';
 export { createMockContent } from './mock/content';
 export { FIXTURE_FILES, loadFixture } from './mock/fixtures';

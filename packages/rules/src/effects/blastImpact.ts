@@ -112,8 +112,8 @@ export function resolveZeroHpDamage(
       out,
       hooks,
     );
+    addUsage(c, 'shortRest', 'relentlessRage');
     if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
-      addUsage(c, 'shortRest', 'relentlessRage');
       const restored = Math.max(1, Math.min(c.hp.max, barbLevel * 2));
       c.hp.current = restored;
       emit(draft, out, { t: 'healed', target: c.id, amount: restored });

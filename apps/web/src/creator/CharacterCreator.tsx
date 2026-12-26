@@ -44,6 +44,7 @@ import { assetUrl } from '../baseUrl';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
 import type { Lang } from '../url';
 import { CharacterPreviewCanvas } from './CharacterPreviewCanvas';
+import { featureName, itemName, spellName } from './creatorLabels';
 import {
   abilityScoreExcludingSlot,
   archetypeDraft,
@@ -103,6 +104,9 @@ import {
   toggleSkill,
   toggleSpell,
 } from './draftOps';
+import { type ChoiceStep, LevelUpModal } from './LevelUpModal';
+import { forgetSession, readSession, sessionFor, sheetLimits, writeSession } from './sheetSession';
+import { TabletopSheet } from './TabletopSheet';
 import './creator.css';
 
 export const CREATOR_TABS = ['origin', 'class', 'abilities', 'skills', 'equipment', 'appearance'] as const;
@@ -256,6 +260,19 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const [tab, setTab] = useState<CreatorTab>('origin');
   const [compact, setCompact] = useState(false);
   const [showSheet, setShowSheet] = useState(false);
+  const [levelOpen, setLevelOpen] = useState(false);
+  const [guide, setGuide] = useState<ChoiceStep[]>([]);
+  const [guideIndex, setGuideIndex] = useState(0);
+  const [importId, setImportId] = useState(0);
+  const openLevel = () => {
+    if (toolsRef.current) toolsRef.current.open = false;
+    setLevelOpen(true);
+  };
+  const [guidedHero, setGuidedHero] = useState('');
+  const guideKey = `${draft.id}:${draft.classId}:${draft.level}`;
+  useEffect(() => {
+    if (guidedHero !== guideKey) setGuide([]);
+  }, [guidedHero, guideKey]);
   const [toast, setToast] = useState<Toast | null>(null);
   const [armDelete, setArmDelete] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -267,7 +284,6 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     const mq = window.matchMedia('(max-width: 1120px)');
     const syncLayout = () => {
       setCompact(mq.matches);
-      setShowSheet(false);
       if (toolsRef.current) toolsRef.current.open = false;
     };
     syncLayout();
@@ -283,7 +299,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       if (presetsRef.current?.open && !presetsRef.current.contains(target)) presetsRef.current.open = false;
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
+      if (e.key !== 'Escape' || document.querySelector('[data-level-modal][open]')) return;
       if (!toolsRef.current?.open && !presetsRef.current?.open) setShowSheet(false);
       if (toolsRef.current) toolsRef.current.open = false;
       if (presetsRef.current) presetsRef.current.open = false;
@@ -351,8 +367,8 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     return list;
   };
 
-  const save = (): boolean => {
-    if (!validation.ok) {
+  const save = (hero = checked): boolean => {
+    if (!validateCharacterDraft(hero, content).ok) {
       say(t('ui.creator.toast.invalid'), 'warn');
       return false;
     }
@@ -362,14 +378,15 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       return false;
     }
     try {
-      saveCustomCharacter(checked, store, content);
+      saveCustomCharacter(hero, store, content);
       const list = refreshRoster(store);
-      if (!list.some((d) => d.id === checked.id)) {
+      if (!list.some((d) => d.id === hero.id)) {
         say(t('ui.creator.toast.rosterCorrupt'), 'warn');
         return false;
       }
-      setDraft(checked);
-      say(t('ui.creator.toast.saved', { name: checked.name }));
+      setDraft(hero);
+      setGuide([]);
+      say(t('ui.creator.toast.saved', { name: hero.name }));
       return true;
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
@@ -379,6 +396,33 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       else say(t('ui.creator.toast.saveFailed'), 'warn');
       return false;
     }
+  };
+
+  const goToChoice = (steps: ChoiceStep[], index: number) => {
+    const choice = steps[index];
+    if (!choice) return;
+    setGuideIndex(index);
+    setShowSheet(false);
+    const target = tabOfField(choice.field);
+    setTab(target === 'header' ? 'class' : target);
+    requestAnimationFrame(() => {
+      if (choice.field === 'featId' && choice.level)
+        document.querySelector<HTMLButtonElement>(`[data-creator-feat-slot="${choice.level}"]`)?.click();
+      const section =
+        document.getElementById(`cc-sec-${choice.anchor}`) ??
+        document.getElementById('cc-sec-training') ??
+        document.getElementById('cc-sec-subclass');
+      section?.scrollIntoView({ block: 'start' });
+      section?.focus({ preventScroll: true });
+    });
+  };
+  const applyLevel = (hero: CharacterDraft, manual: boolean, steps: ChoiceStep[]) => {
+    setLevelOpen(false);
+    setDraft(hero);
+    setGuidedHero(`${hero.id}:${hero.classId}:${hero.level}`);
+    setGuide(steps);
+    if (manual) goToChoice(steps, 0);
+    else if (savedCopy) save(hero);
   };
 
   const remove = () => {
@@ -400,6 +444,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       say(t('ui.creator.toast.deleteFailed'), 'warn');
       return;
     }
+    forgetSession(draft.id);
     const list = refreshRoster(store);
     setPortraitLocked(Boolean(list[0]));
     setDraft(list[0] ? openDraft(list[0]) : newDraft(content, t('ui.creator.defaultName')));
@@ -407,7 +452,8 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   };
 
   const exportJson = () => {
-    const json = exportCharacterJson(checked);
+    const session = readSession(checked.id);
+    const json = JSON.stringify({ ...JSON.parse(exportCharacterJson(checked)), ...(session ? { session } : {}) });
     try {
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
       const a = document.createElement('a');
@@ -426,9 +472,17 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     try {
-      const d = importCharacterJson(await file.text(), content);
+      const json = await file.text();
+      const d = openDraft(importCharacterJson(json, content));
+      const { session } = JSON.parse(json);
+      if (session && typeof session === 'object') {
+        const limits = sheetLimits(content, d, computeCharacterPreview(d, content));
+        writeSession(d.id, sessionFor(limits, session));
+      }
+      setImportId((n) => n + 1);
+      setGuide([]);
       setPortraitLocked(true);
-      setDraft(openDraft(d));
+      setDraft(d);
       say(t('ui.creator.toast.imported', { name: d.name }));
     } catch {
       say(t('ui.creator.toast.importFailed'), 'warn');
@@ -532,29 +586,44 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     .filter(Boolean)
     .join(' · ');
 
+  const levelButton = (short = false) => (
+    <button
+      type="button"
+      className="cc-btn cc-btn--gold"
+      disabled={draft.level >= MAX_LEVEL}
+      data-creator-upgrade={short ? 'roster' : 'editor'}
+      onClick={openLevel}
+      title={t('ui.level.title')}
+    >
+      {t(short ? 'ui.level.one' : 'ui.level.title')}
+    </button>
+  );
   const rosterPicker = (
-    <label className="cc-roster">
-      <span>{t('ui.creator.roster')}</span>
-      <select
-        value={savedCopy ? draft.id : ''}
-        onChange={(e) => {
-          const d = roster.find((r) => r.id === e.target.value);
-          if (d) {
-            if (toolsRef.current) toolsRef.current.open = false;
-            setPortraitLocked(true);
-            setDraft(openDraft(d));
-          }
-        }}
-        data-creator-roster
-      >
-        {savedCopy ? null : <option value="">{t('ui.creator.unsaved', { name: checked.name || '—' })}</option>}
-        {roster.map((d) => (
-          <option key={d.id} value={d.id}>
-            {d.name} · {t(content.classes[d.classId]?.name ?? d.classId)} {d.level}
-          </option>
-        ))}
-      </select>
-    </label>
+    <div className="cc-roster-row">
+      <label className="cc-roster">
+        <span>{t('ui.creator.roster')}</span>
+        <select
+          value={savedCopy ? draft.id : ''}
+          onChange={(e) => {
+            const d = roster.find((r) => r.id === e.target.value);
+            if (d) {
+              if (toolsRef.current) toolsRef.current.open = false;
+              setPortraitLocked(true);
+              setDraft(openDraft(d));
+            }
+          }}
+          data-creator-roster
+        >
+          {savedCopy ? null : <option value="">{t('ui.creator.unsaved', { name: checked.name || '—' })}</option>}
+          {roster.map((d) => (
+            <option key={d.id} value={d.id}>
+              {d.name} · {t(content.classes[d.classId]?.name ?? d.classId)} {d.level}
+            </option>
+          ))}
+        </select>
+      </label>
+      {levelButton(true)}
+    </div>
   );
   const newButton = (
     <button
@@ -580,9 +649,25 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     </fieldset>
   ) : null;
 
+  const tabletop = showSheet && validation.ok && preview;
+  const stats = <StatSheet t={t} draft={draft} preview={preview} errors={validation.errors} />;
   return (
     <ArtProvider base={assetUrl('assets')} style="painted" pixelate={false}>
-      <div className="cc" data-creator data-sheet-open={showSheet || undefined}>
+      <div
+        className="cc"
+        data-creator
+        data-sheet-open={showSheet || undefined}
+        data-playing={tabletop ? 'true' : undefined}
+      >
+        {levelOpen && (
+          <LevelUpModal
+            t={t}
+            draft={checked}
+            saved={!!savedCopy}
+            onClose={() => setLevelOpen(false)}
+            onApply={applyLevel}
+          />
+        )}
         <header className="cc-head">
           <div className="cc-head__nav">
             <button
@@ -619,7 +704,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               type="button"
               className="cc-btn cc-btn--gold"
               disabled={!validation.ok}
-              onClick={save}
+              onClick={() => save()}
               title={validation.ok ? undefined : t('ui.creator.fixErrors')}
               data-creator-save
               data-dirty={dirty ? '1' : '0'}
@@ -707,11 +792,44 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
         </div>
         <div className="cc-body">
           <section className="cc-panel cc-editor" aria-label={t('ui.creator.editor')}>
+            {guide.length > 0 && (
+              <div className="cc-guide cc-line">
+                <select
+                  aria-label={t('ui.level.choices')}
+                  value={guideIndex}
+                  onChange={(e) => goToChoice(guide, Number(e.target.value))}
+                >
+                  {guide.map((item, i) => (
+                    <option key={`${item.field}-${item.label}`} value={i}>
+                      {i + 1}/{guide.length} · {item.label}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="cc-btn"
+                  onClick={() => goToChoice(guide, (guideIndex + 1) % guide.length)}
+                >
+                  {t('ui.creator.next')} →
+                </button>
+                <button type="button" className="cc-btn" aria-label={t('ui.saves.close')} onClick={() => setGuide([])}>
+                  ×
+                </button>
+              </div>
+            )}
             <div key={tab} className="cc-tabpanel" id="cc-tabpanel" role="tabpanel" aria-labelledby={`cc-tab-${tab}`}>
               {tab === 'origin' ? (
                 <OriginTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} />
               ) : null}
-              {tab === 'class' ? <ClassTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} /> : null}
+              {tab === 'class' ? (
+                <ClassTab
+                  t={t}
+                  draft={draft}
+                  update={update}
+                  keepPortrait={portraitLocked}
+                  levelButton={levelButton()}
+                />
+              ) : null}
               {tab === 'abilities' ? <AbilitiesTab t={t} draft={draft} update={update} preview={preview} /> : null}
               {tab === 'skills' ? <SkillsTab t={t} draft={draft} update={update} preview={preview} /> : null}
               {tab === 'equipment' ? <EquipmentTab t={t} draft={draft} update={update} /> : null}
@@ -766,7 +884,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
                   </span>
                 </div>
               )}
-              {compact && (
+              {!tabletop && (
                 <button
                   className={`cc-btn cc-sheet-toggle ${validation.ok ? '' : 'cc-btn--danger'}`}
                   type="button"
@@ -778,7 +896,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
                   {showSheet
                     ? `← ${t(`ui.creator.tab.${tab}`)}`
                     : validation.ok
-                      ? t('ui.creator.sheet')
+                      ? t(compact ? 'ui.creator.sheet' : 'ui.sheet.open')
                       : t('ui.creator.errors', { n: validation.errors.length })}
                 </button>
               )}
@@ -834,7 +952,22 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             </div>
           </section>
 
-          <StatSheet t={t} draft={draft} preview={preview} errors={validation.errors} />
+          {tabletop ? (
+            <TabletopSheet
+              key={`${draft.id}-${importId}`}
+              t={t}
+              draft={checked}
+              preview={tabletop}
+              onLevel={openLevel}
+              onClose={() => setShowSheet(false)}
+              onExport={exportJson}
+              onImport={() => fileRef.current?.click()}
+            >
+              {stats}
+            </TabletopSheet>
+          ) : (
+            stats
+          )}
         </div>
       </div>
     </ArtProvider>
@@ -1107,7 +1240,13 @@ function OriginTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait
   );
 }
 
-function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?: boolean }) {
+function ClassTab({
+  t,
+  draft,
+  update,
+  keepPortrait,
+  levelButton,
+}: TabProps & { keepPortrait?: boolean; levelButton: ReactNode }) {
   const content = appContent();
   const cat = catalogOf(content);
   const cls = content.classes[draft.classId];
@@ -1147,7 +1286,7 @@ function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?
           ))}
         </div>
       </Section>
-      <Section anchor="level" title={t('ui.creator.level')}>
+      <Section anchor="level" title={t('ui.creator.level')} aside={levelButton}>
         <div className="cc-level">
           <button
             type="button"
@@ -1228,7 +1367,11 @@ function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?
         ).map(
           ([kind, label, options, selected, choose]) =>
             options.length > 0 && (
-              <Section key={kind} title={t(`ui.creator.${label}`)}>
+              <Section
+                key={kind}
+                anchor={label.startsWith('field.') ? label : `field.${label}Id`}
+                title={t(`ui.creator.${label}`)}
+              >
                 <FeatureGrid
                   t={t}
                   kind={kind}
@@ -1329,11 +1472,6 @@ const TRAINING_GLYPHS: Record<string, GlyphName> = {
   greatWeaponMaster: 'sword',
   sharpshooter: 'crosshair',
 };
-
-function featureName(t: Translate, id: string) {
-  const styleKey = `ui.creator.style.${id}`;
-  return t(t.has(styleKey) ? styleKey : (appContent().features[id]?.name ?? id));
-}
 
 function featureDescription(t: Translate, id: string) {
   if (id === 'resilient' || id === 'skilled') return t(`ui.creator.${id}`);
@@ -1456,7 +1594,7 @@ function MultiTraining({
   limit: number;
   options: string[];
   selected: string[];
-  choose(id: string, replace: string): void;
+  choose(id: string, replace?: string): void;
 }) {
   const [target, setTarget] = useState<string>();
   const missingPrereq = (id: string): string | undefined => {
@@ -1512,7 +1650,7 @@ function MultiTraining({
     <Section anchor="training" title={title} aside={<PickCount selected={selected.length} limit={limit} />}>
       <p className="cc-note">
         <Glyph name="star" />
-        {t('ui.creator.swapHint')}
+        {t(selected.length < limit ? 'ui.level.fill' : 'ui.creator.swapHint')}
       </p>
       <FeatureGrid
         t={t}
@@ -1522,6 +1660,7 @@ function MultiTraining({
         locked={locked}
         replace={replace}
         choose={(id) => {
+          if (selected.length < limit) return choose(id);
           if (selected.includes(id)) return setTarget(id);
           if (!replace) return;
           const avoidPact = isPrereqOf(replace, id);
@@ -1832,16 +1971,6 @@ export function spellCircle(id: string): number {
   const slot = rx?.cost.find((r) => r.res === 'spellSlot');
   return slot ? (typeof slot.level === 'number' ? slot.level : 1) : 0;
 }
-const spellName = (t: Translate, id: string) => {
-  const content = appContent();
-  const key = content.actions[id]?.name ?? content.reactions[id]?.name;
-  return key ? t(key) : id;
-};
-const itemName = (t: Translate, id: string | undefined) => {
-  if (!id) return '';
-  const it = appContent().items[id];
-  return it ? t(it.name) : id;
-};
 
 function Counter({ left, total, label }: { left: number; total: number; label: string }) {
   return (
@@ -2008,6 +2137,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
       </Section>
       {opts.expertiseLimit > 0 && (
         <Section
+          anchor="field.expertiseSkills"
           title={t('ui.creator.field.expertiseSkills')}
           aside={<PickCount selected={opts.expertiseSkills.length} limit={opts.expertiseLimit} />}
         >
@@ -2039,6 +2169,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
       )}
       {opts.masteryLimit > 0 ? (
         <Section
+          anchor="field.weaponMasteries"
           title={t('ui.creator.masteries')}
           aside={
             <Counter left={masteryCap - draft.weaponMasteries.length} total={masteryCap} label={t('ui.creator.left')} />
@@ -2287,7 +2418,13 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
         <Section anchor="field.mysticArcanum" title={t('ui.creator.field.mysticArcanum')}>
           <p className="cc-note">{t('ui.creator.mysticArcanumHint')}</p>
           {opts.arcanumChoices.map(({ circle, options }) => (
-            <div key={circle} className="cc-circle" data-creator-arcanum-circle={circle}>
+            <div
+              key={circle}
+              id={`cc-sec-arcanum${circle}`}
+              tabIndex={-1}
+              className="cc-circle"
+              data-creator-arcanum-circle={circle}
+            >
               <h3 className="cc-divider">{t('ui.creator.mysticArcanumCircle', { n: roman(circle) })}</h3>
               <div className="cc-grid cc-grid--2 cc-spell-grid">
                 {options.map((id) => (

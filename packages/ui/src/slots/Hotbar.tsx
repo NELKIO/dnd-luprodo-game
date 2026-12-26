@@ -7,10 +7,11 @@
 import type { GameSession, HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
 import { type CSSProperties, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { summonIconFor } from '../art';
+import { allowEndTurn } from '../combatSafety';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, useSessionValue, useUi } from '../context';
+import { useActor, useSessionValue, useUi, useUiState } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { anchorOf, TipStoreContext, useTip } from '../tooltip/useTip';
@@ -226,6 +227,7 @@ const SlotButton = memo(function SlotButton(props: {
                       key={lv}
                       type="button"
                       className={`lp-slot__upcast ${isCur ? 'is-active' : ''}`}
+                      disabled={s.active && isCur}
                       onClick={(e) => {
                         if (e.detail > 0) e.currentTarget.blur();
                         session.input.beginAction({ ...s.choice, slotLevel: lv }, props.actor);
@@ -247,7 +249,7 @@ const SlotButton = memo(function SlotButton(props: {
                       key={v.id}
                       type="button"
                       className={`lp-slot__variant ${isCur ? 'is-active' : ''}`}
-                      disabled={!v.enabled}
+                      disabled={!v.enabled || isCur}
                       onClick={(e) => {
                         e.currentTarget.blur();
                         session.input.beginAction(v.choice, props.actor);
@@ -312,7 +314,8 @@ function ActorCard(props: { actor: string; compact: boolean }) {
 }
 
 function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
-  const { session } = useUi();
+  const { session, store } = useUi();
+  const confirming = useUiState((s) => s.confirmation?.kind === 'endTurn');
   const t = useT();
   const turn = useSessionValue((vm) => {
     const init = vm.initiative();
@@ -323,19 +326,12 @@ function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
   const waitingReaction = Boolean(props.endTurn.waitingReaction);
   const spent = mine && Boolean(props.endTurn.allSpent);
   const label = mine
-    ? t('ui.hud.endTurn')
+    ? t(confirming ? 'ui.hud.confirmEndTurn' : 'ui.hud.endTurn')
     : waitingReaction
       ? t('ui.hud.waitingReaction')
       : turn.cur
         ? t('ui.hud.turnOf', { who: turn.cur })
         : t('ui.hud.enemyTurn');
-  const title = mine
-    ? t('ui.hud.endTurn')
-    : waitingReaction
-      ? t('ui.hud.waitingReaction')
-      : turn.cur
-        ? t('ui.hud.turnOf', { who: turn.cur })
-        : undefined;
   return (
     <button
       type="button"
@@ -343,14 +339,16 @@ function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
       disabled={!mine}
       onClick={(e) => {
         e.currentTarget.blur();
-        session.input.endTurn();
+        if (allowEndTurn(session, store)) session.input.endTurn();
       }}
-      title={title}
+      title={label}
     >
       <span className="lp-endturn__icon">
-        <Glyph name={mine ? 'arrow' : 'hourglass'} />
+        <Glyph name={confirming ? 'warning' : mine ? 'arrow' : 'hourglass'} />
       </span>
-      <span className="lp-endturn__label">{label}</span>
+      <span className="lp-endturn__label" aria-live="polite">
+        {label}
+      </span>
       {mine ? <kbd className="lp-kbd">Space</kbd> : null}
     </button>
   );
