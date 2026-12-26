@@ -14,7 +14,7 @@
  * круг; 2024: одна ячейка на заклинание за ход), встроенная реакция.
  */
 
-import { absentFromMap, suppressed } from '../combat/antimagic';
+import { absentFromMap, spellCircle, suppressed } from '../combat/antimagic';
 import { auraTurn, markInitialEmanationHits } from '../combat/auras';
 import { firstAid, rollDeathSave } from '../combat/death';
 import { attemptMazeExit } from '../combat/eighth';
@@ -455,6 +455,7 @@ export function resolveActionIn(
     action: def.id,
     targets: cloneState(cmdTargets),
     ...(slotLevel !== undefined ? { slotLevel } : {}),
+    ...(opts.variant !== undefined ? { variant: opts.variant } : {}),
   });
   // `endsOn actionDeclared` (Hidden кончается, когда носитель творит заклинание).
   endStatusesOnEvent(
@@ -550,8 +551,15 @@ export function resolveActionIn(
   if (def.id === 'wildShape') removeStatuses(draft, actor.id, 'wildShape', content, out);
 
   const targets = resolveTargets(draft, session, actor, def, { ...cmd, targets: cmdTargets });
-  const printedLevel = def.spell?.level ?? (def.id === 'holyBurst' || def.id === 'telekineticPull' ? 5 : undefined);
+  const printedLevel = spellCircle(def);
   if (printedLevel !== undefined) filterGlobeTargets(draft, actor.pos, printedLevel, targets, session.map);
+  if (def.id === 'disintegrate')
+    targets.entities = targets.entities.filter((id) => {
+      const victim = draft.entities[id];
+      if (!victim || !isEnclosedSphere(draft, victim, content)) return true;
+      removeStatuses(draft, id, 'resilientSphere', content, out);
+      return false;
+    });
   if (def.id === 'heal' || def.id === 'greaterRestoration')
     for (const id of targets.entities) removeStatuses(draft, id, 'befuddlement', content, out);
   if (def.id === 'disintegrate')
@@ -832,7 +840,9 @@ export function resolveActionIn(
         const value: ValueExpr = f === 1 ? m.mod.value : { mul: [m.mod.value, f] };
         const bonusCtx =
           m.source.entity !== undefined ? { ...vctx, roles: { ...vctx.roles, source: m.source.entity } } : vctx;
-        addGroup(bonusGroups, type, rollDamage(value, bonusCtx, draft.rng, false, type, def.id));
+        const bonus = rollDamage(value, bonusCtx, draft.rng, false, type, def.id);
+        for (const part of bonus.parts) part.label = m.label;
+        addGroup(bonusGroups, type, bonus);
       }
       if (bonusGroups.length > 0) {
         dealDamage(
@@ -845,7 +855,14 @@ export function resolveActionIn(
     }
   }
   if (
-    ['banishingSmite', 'fleshToStone', 'mentalPrison', 'ottoIrresistibleDance'].includes(def.id) &&
+    [
+      'banishingSmite',
+      'fleshToStone',
+      'mentalPrison',
+      'ottoIrresistibleDance',
+      'dominateMonster',
+      'dominatePerson',
+    ].includes(def.id) &&
     actor.concentration?.actionId === def.id &&
     !actor.concentration.statusIds.length
   )
@@ -860,7 +877,7 @@ export function resolveActionIn(
   if (targets.area && dealsFire(def)) igniteArea(draft, session, targets.area, out);
 
   // Триггеры лечения — только от эффектов самого действия (не от эффектов триггеров).
-  shareSpell(draft, session, actor, def, slotLevel, out);
+  shareSpell(draft, session, actor, def, slotLevel, out, targets.entities);
   finishHighAction(draft, session, actor, def, out);
   finishCapCast(draft, session, actor, def, slotLevel, channel, out);
   const to = out.length;

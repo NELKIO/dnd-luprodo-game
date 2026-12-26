@@ -9,7 +9,7 @@
  *   «кипит» на ровных плитах пола, а доля исходного цвета гасит перескоки между соседними цветами палитры;
  * - `tiltShade` добавляет лёгкую сумеречную виньетку сверху/снизу (HD-2D фокус без размытия пикселей).
  */
-import { BlendFunction, Effect } from 'postprocessing';
+import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
 import * as THREE from 'three';
 import { hexToRgb, packPaletteUniform, S4_OUTLINE_COLOR, S4_PALETTE, S4_PALETTE_SIZE } from './palette';
 import { S4_SANITIZE_COLOR_GLSL } from './pixelOutlineEffect';
@@ -74,7 +74,11 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
   vec3 shifted = clamp( base + vec3( dither ), 0.0, 1.0 );
   vec3 quantized = s4NearestColor( shifted );
 
-  outputColor = vec4( clamp( mix( base, quantized, uDitherParams.y ), 0.0, 1.0 ), safeA );
+  // Preserve luminous elemental accents while keeping shadow ramps pixelated.
+  float peak = max( base.r, max( base.g, base.b ) );
+  float chroma = peak - min( base.r, min( base.g, base.b ) );
+  float accent = smoothstep( 0.45, 0.84, chroma ) * smoothstep( 0.7, 0.96, peak );
+  outputColor = vec4( clamp( mix( base, quantized, uDitherParams.y * ( 1.0 - 0.65 * accent ) ), 0.0, 1.0 ), safeA );
 }
 `;
 
@@ -82,7 +86,7 @@ export const DEFAULT_PALETTE_DITHER: S4PaletteDitherSettings = {
   enabled: true,
   ditherSpread: 0.032,
   strength: 0.72,
-  tiltShade: 0.14,
+  tiltShade: 0.06,
 };
 
 export class PaletteDitherEffect extends Effect {
@@ -92,6 +96,8 @@ export class PaletteDitherEffect extends Effect {
     const o: S4PaletteDitherSettings = { ...DEFAULT_PALETTE_DITHER, ...options };
     const [tr, tg, tb] = hexToRgb(S4_OUTLINE_COLOR);
     super('S4PaletteDitherEffect', PALETTE_DITHER_FRAG, {
+      // EffectPass sorts by attributes. Keep equal priority with TeamInk so ink stays post-dither.
+      attributes: EffectAttribute.DEPTH,
       blendFunction: BlendFunction.SRC,
       uniforms: new Map<string, THREE.Uniform>([
         ['uPalette', new THREE.Uniform(packPaletteUniform(S4_PALETTE))],

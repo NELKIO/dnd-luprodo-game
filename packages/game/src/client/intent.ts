@@ -1,16 +1,20 @@
 /** One analysis drives hover text, cursor, 3D overlays and click commands. */
 import {
   type ActionDef,
+  type ActiveModifier,
   abilityMod,
   activeStatusIds,
   BASE_REACH,
   type Command,
   type CompiledMap,
   type Creature,
+  collectModifiers,
   computeVisionConePolygon,
+  coverAgainst,
   creatureDistance,
   distanceToPoint,
   effectiveAction,
+  evaluateValue,
   flatDistance,
   footprintRadius,
   type GameState,
@@ -18,17 +22,22 @@ import {
   isBanished,
   isPointInVisionCone,
   leavingReachProvokes,
+  levelFactor,
   mapView,
+  parseDice,
   queries,
   type Reason,
   relationOf,
+  resistanceOf,
   sharedTurnGroup,
+  spellCircle,
   type TargetSpec,
   toMeters,
   type Vec3,
   VISION_CONE_HALF_ANGLE,
   visionRangeOf,
 } from '@luprodo/rules';
+import { coverBonus } from '@luprodo/rules/src/pipeline/targets';
 import {
   type Adapter,
   approachPoint,
@@ -51,13 +60,13 @@ import type {
 } from '../types';
 import {
   actionName,
+  damageComponentsOf,
   damageOf,
   healOf,
   isSelfConfirmAction,
   nameOf,
   propName,
   rollModeFor,
-  saveFailChance,
   successChance,
   weaponDisplayForAction,
 } from './common';
@@ -203,7 +212,7 @@ function pickDefaultAttack(
         d.tags.includes('harmful') &&
         (d.resolution.kind === 'attack' || d.resolution.kind === 'save');
       if (!isFreeAttack && !isDamageCantrip) return false;
-      return adapter.actionReasons(s, actor.id, d.id, content).length === 0;
+      return adapter.actionReasons(s, actor.id, d.id, content, {}, ctx.map).length === 0;
     });
   if (all.length === 0) return undefined;
 
@@ -329,7 +338,7 @@ function computeVisionCones(
     if (e.life.state !== 'alive' || e.fled) continue;
     const isEnemy = actor ? relationOf(actor, e) === 'enemy' : e.faction === 'hostile';
     if (!isEnemy) continue;
-    const range = visionRangeOf(e, ctx.content);
+    const range = visionRangeOf(e, ctx.content, s);
     if (range <= 0) continue;
     const points = computeVisionConePolygon(view, e.pos, e.facing, range);
     if (points.length < 3) continue;
@@ -529,7 +538,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
       else return done('invalid', [{ code: 'noTarget' }]);
     } else if (point) spec = { point: ground(point) };
     const plan = adapter.planTargets(s, a.id, def, spec, ctx, choice);
-    const base = adapter.actionReasons(s, a.id, def.id, content, choice);
+    const base = adapter.actionReasons(s, a.id, def.id, content, choice, ctx.map);
     let reasons = [...base, ...plan.reasons.filter((r) => !base.some((b) => b.code === r.code))];
     let from = a.pos;
     const target = t.type === 'creature' ? entity : undefined;
@@ -588,6 +597,18 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
     }
     const res = def.resolution;
     let factor = needed;
+    let focus = target?.id ?? plan.targets[0];
+    const applied: ActiveModifier[] = [];
+    const alliesInArea =
+      t.type === 'area'
+        ? plan.targets.filter((id) => {
+            const x = s.entities[id];
+            return x && x.life.state !== 'dead' && relationOf(a, x) === 'ally';
+          })
+        : [];
+    const protectedCount = alliesInArea.length
+      ? queries.protectedAllyCount(s, a.id, content, def, choice.slotLevel)
+      : 0;
     if (attack && target) {
       const { cover, coverAc, elevation, long, pinned, heavy, chance, count } = attack;
       hover.hitChance = chance;
@@ -618,35 +639,85 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
       if (heavy) {
         hover.modifiers.push({ label: { key: 'ui.mod.heavy' }, mode: 'disadvantage' });
       }
-      for (const who of [a, target])
-        for (const st of who.statuses) {
-          const status = content.statuses[st.statusId];
-          if (!status) continue;
-          for (const m of status.modifiers ?? []) {
-            if (
-              (m.m !== 'rollBonus' && m.m !== 'rollMode') ||
-              m.on.roll !== 'attack' ||
-              m.on.side !== (who === a ? 'by' : 'against')
-            )
-              continue;
-            const ref = { kind: 'status' as const, id: st.statusId, instanceId: st.id, on: who.id },
-              label = { key: status.name };
-            if (m.m === 'rollMode') hover.modifiers.push({ label, ref, mode: m.mode });
-            else if (typeof m.value === 'object' && 'dice' in m.value)
-              hover.modifiers.push({ label, ref, dice: m.value.dice });
-          }
-        }
+      applied.push(...attack.applied);
     } else if (res.kind === 'save') {
-      const dc = adapter.dcOf(s, a.id, res.dc, content),
-        focus = entity && plan.targets.includes(entity.id) ? entity.id : plan.targets[0];
-      const failChance = focus
-        ? saveFailChance(s, focus, content, res.ability, dc)
-        : 1 - successChance(0, dc, 'normal');
-      hover.save = { ability: res.ability, dc, failChance };
-      factor = failChance + (def.outcomes.onSaveSuccess === 'half' ? (1 - failChance) / 2 : 0);
+      const dc = adapter.dcOf(s, a.id, res.dc, content);
+      focus = entity && plan.targets.includes(entity.id) ? entity.id : plan.targets[0];
+      const victim = focus ? s.entities[focus] : undefined;
+      const ability =
+        res.orAbility &&
+        focus &&
+        queries.saveBonus(s, focus, content, res.orAbility) > queries.saveBonus(s, focus, content, res.ability)
+          ? res.orAbility
+          : res.ability;
+      const cover =
+        ability === 'dex' && victim && def.id !== 'sacredFlame'
+          ? coverBonus(coverAgainst(s, ctx.map, plan.origin, victim, [a.id]))
+          : 0;
+      if (cover)
+        hover.modifiers.push({
+          label: { key: cover === 5 ? 'rules.glossary.cover.threeQuarters.name' : 'rules.glossary.cover.half.name' },
+          value: cover,
+        });
+      const protectedAlly = focus && alliesInArea.slice(0, protectedCount).includes(focus);
+      const failChance = protectedAlly
+        ? 0
+        : focus
+          ? queries.saveFailureChance(s, focus, content, ability, dc, cover, def.id, a.id, applied)
+          : 1 - successChance(0, dc, 'normal');
+      hover.save = { ability, dc, failChance };
+      const tagsOf = (c: Creature) => [
+        ...(content.creatures[c.templateId]?.tags ?? []),
+        ...collectModifiers(s, c.id, content, { unconditionalOnly: true }).flatMap(({ mod }) =>
+          mod.m === 'tag' ? mod.tags : [],
+        ),
+      ];
+      const victimTags = victim ? tagsOf(victim) : [];
+      const half =
+        def.outcomes.onSaveSuccess === 'half' || (def.spell?.level === 0 && tagsOf(a).includes('potentCantrip'));
+      const evasion =
+        half &&
+        ability === 'dex' &&
+        victim?.life.state === 'alive' &&
+        !activeStatusIds(victim, content, s).has('incapacitated') &&
+        victimTags.includes('evasion');
+      const warded = spellCircle(def) !== undefined && victimTags.includes('circleWard');
+      factor = protectedAlly ? 0 : evasion ? failChance / 2 : failChance + (half && !warded ? (1 - failChance) / 2 : 0);
     }
-    const dmg = damageOf(s, content, a.id, def, target?.id, choice.slotLevel, choice.itemId);
-    if (dmg) hover.expectedDamage = { ...dmg, expected: dmg.avg * factor };
+    for (const entry of applied) {
+      const { mod, source, owner } = entry;
+      const label = { key: entry.label };
+      const ref =
+        source.kind === 'status'
+          ? { kind: 'status' as const, id: source.id, instanceId: source.instanceId, on: owner }
+          : undefined;
+      if (mod.m === 'rollMode') hover.modifiers.push({ label, ref, mode: mod.mode });
+      if (mod.m === 'rollBonus') {
+        if (typeof mod.value === 'object' && 'dice' in mod.value)
+          hover.modifiers.push({ label, ref, dice: mod.value.dice });
+        else
+          hover.modifiers.push({
+            label,
+            ref,
+            value:
+              levelFactor(entry) *
+              evaluateValue(mod.value, { state: s, content, roles: { self: owner, source: source.entity } }),
+          });
+      }
+    }
+    const dmg = damageOf(s, content, a.id, def, focus, choice.slotLevel, choice.itemId);
+    if (dmg) {
+      const parts = damageComponentsOf(s, content, a.id, def, focus, choice.slotLevel, choice.itemId) ?? [dmg];
+      let expected = 0;
+      for (const part of parts) {
+        const r = focus ? resistanceOf(s, focus, part.type, content, a.id, { action: def.id }) : undefined;
+        const mult = r?.immune ? 0 : (r?.resist ? 0.5 : 1) * (r?.vulnerable ? 2 : 1);
+        const diceAvg = parseDice(part.dice).reduce((sum, d) => sum + (d.count * (d.sides + 1)) / 2, 0);
+        const critBonus = attack ? attack.crit * attack.count * needed * diceAvg : 0;
+        expected += Math.max(0, part.avg * factor + critBonus) * mult;
+      }
+      hover.expectedDamage = { ...dmg, expected };
+    }
     hover.heal = healOf(s, content, a.id, def, choice.slotLevel);
     const kind = reasons.length ? 'invalid' : 'target';
     if (selfConfirm) {
@@ -664,7 +735,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
         affected: plan.targets,
       };
       for (const eid of plan.targets) out.highlights.push({ entity: eid, kind: 'target' });
-      const allies = plan.targets.filter((x) => s.entities[x]?.faction === a.faction && x !== a.id);
+      const allies = alliesInArea.slice(protectedCount);
       if (allies.length && def.tags.includes('harmful'))
         hover.warnings.push({ kind: 'friendlyFire', text: { key: 'ui.warning.friendlyFire' }, entities: allies });
     } else if (t.type === 'point') out.markers.push({ at: plan.origin, kind: reasons.length ? 'invalid' : 'jumpArc' });

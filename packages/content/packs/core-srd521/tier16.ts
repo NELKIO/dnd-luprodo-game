@@ -67,7 +67,12 @@ export const highActions = [
       range: { ft: 30 },
       distinct: true,
       count: { max: [1, { abilityMod: 'int' }] },
-      filter: { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+      filter: {
+        any: [
+          { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+          { p: 'relation', a: 'self', b: 'target', is: 'self' },
+        ],
+      },
     },
     resolution: { kind: 'auto' },
     outcomes: { always: [{ e: 'applyStatus', to: 'target', status: 'bulwarkOfForce', duration: { minutes: 1 } }] },
@@ -85,7 +90,7 @@ export const highReactions = [
         { p: 'attack' },
         { p: 'outcome', is: 'hit' },
         { p: 'relation', a: 'self', b: 'attacker', is: 'enemy' },
-        { p: 'distance', a: 'self', b: 'attacker', cmp: '<=', d: { ft: 10 } },
+        { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 10 } },
         {
           any: [
             { p: 'relation', a: 'self', b: 'target', is: 'self' },

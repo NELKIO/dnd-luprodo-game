@@ -154,10 +154,7 @@ export function obscured(
       if (truesight > 0 && d <= truesight + EPS) return false;
       if (devils && d <= devilsRange + EPS) return false;
     }
-    if (
-      (h.spellLevel !== undefined && state.hazards.some((x) => x.hazard === 'globeOfInvulnerability')) ||
-      content.hazards[h.hazard]?.blocksMovement
-    ) {
+    if (h.spellLevel !== undefined || h.concentrationOf || content.hazards[h.hazard]?.blocksMovement) {
       return hazardObscures(state, content, h, from, to);
     }
     if (h.shape === 'line' && h.end) {
@@ -404,7 +401,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
     case 'canReact': {
       if (c.life.state !== 'alive') return yes(false);
       if (activeStatusIds(c, content, state).has('incapacitated')) return yes(false);
-      if (c.statuses.some((s) => s.statusId === 'confused')) return yes(false);
+      if (activeStatusIds(c, content, state).has('confused')) return yes(false);
       if (state.combat?.turn.reactionUsed[c.id]) return yes(false);
       const mods = collectModifiers(state, c.id, content, { unconditionalOnly: true });
       return yes(

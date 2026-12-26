@@ -17,7 +17,7 @@ import {
   tickStatuses,
   usageOf,
 } from '../src';
-import { applyHarmReduction, capHarmDamage, resolveZeroHpDamage } from '../src/effects/blastImpact';
+import { applyHarmReduction, resolveZeroHpDamage } from '../src/effects/blastImpact';
 import { applyDamageBatch } from '../src/effects/life';
 import { makeSession } from '../src/pipeline/resolve';
 import { rollSave } from '../src/rolls/save';
@@ -231,8 +231,38 @@ describe('disintegrate', () => {
       out,
     );
     expect(hero.hp.current).toBe(1);
+    expect(eventsOf(out, 'damage')[0]?.hpLost).toBe(19);
     expect(hero.life.state).toBe('alive');
     expect(hero.statuses.some((s) => s.statusId === 'disintegrated')).toBe(false);
+  });
+
+  it('disintegrates the sphere instead of its occupant and respects Relentless Endurance on a later hit', () => {
+    const caster = makeWizard();
+    const hero = makeTarget('hero', v(6, 0, 0), {
+      features: ['relentlessEndurance'],
+      hp: { current: 10, max: 120, temp: 0 },
+    });
+    hero.resources.relentlessEndurance = { current: 1, max: 1 };
+    slots(caster, [4, 3, 3, 3, 2, 2]);
+    const state = duelState([caster, hero], content, failRoll);
+    const out: GameEvent[] = [];
+    applyStatus(state, hero.id, 'resilientSphere', { sourceId: hero.id }, content, out);
+    const cast = () =>
+      resolveAction(
+        state,
+        { t: 'useAction', actor: caster.id, action: 'disintegrate', slotLevel: 6, targets: { entities: [hero.id] } },
+        content,
+        undefined,
+        out,
+      );
+    cast();
+    expect(hero.statuses.some((x) => x.statusId === 'resilientSphere')).toBe(false);
+    expect(eventsOf(out, 'damage')).toHaveLength(0);
+    giveTurn(state, caster.id, content);
+    cast();
+    expect(hero.life.state).toBe('alive');
+    expect(hero.hp.current).toBe(1);
+    expect(hero.resources.relentlessEndurance.current).toBe(0);
   });
 
   it('disintegrates a creature already downed at 0 HP', () => {
@@ -288,21 +318,34 @@ describe('heal & harm', () => {
     expect(ally.hp.current).toBe(90);
   });
 
-  it('capHarmDamage accounts for temp HP and multi-item batches without dropping below 1 HP', () => {
+  it('Harm can drop a target to zero and reports actual damage past temporary HP per part', () => {
     const c = makeTarget('e1', v(6, 0, 0), { hp: { current: 10, max: 50, temp: 5 } });
-    expect(capHarmDamage(c, 40, 0)).toBe(14);
-    expect(capHarmDamage(c, 20, 12)).toBe(2);
-    c.hp.current = 1;
-    c.hp.temp = 0;
-    expect(capHarmDamage(c, 30, 0)).toBe(0);
+    const state = duelState([makeWizard(), c], content);
+    const out: GameEvent[] = [];
+    applyDamageBatch(
+      state,
+      c.id,
+      {
+        crit: false,
+        items: [
+          { type: 'necrotic', amount: 3, parts: [] },
+          { type: 'necrotic', amount: 20, parts: [] },
+        ],
+      },
+      content,
+      out,
+      { action: 'harm' },
+    );
+    expect(c.hp.current).toBe(0);
+    expect(eventsOf(out, 'damage').map((d) => d.hpLost)).toEqual([0, 10]);
   });
 
-  it('harm caps HP at 1 and reduces max HP only on failed save (stackInstances safe)', () => {
+  it('harm reduces max HP until long rest only on failed save (stackInstances safe)', () => {
     const wiz = makeWizard();
     slots(wiz, [4, 3, 3, 3, 2, 2, 1]);
     const foe = makeTarget('e1', v(6, 0, 0), {
       abilities: { str: 10, dex: 10, con: 46, int: 10, wis: 10, cha: 10 },
-      hp: { current: 14, max: 100, temp: 0 },
+      hp: { current: 100, max: 100, temp: 0 },
     });
     const state = duelState([wiz, foe], content, passRoll);
     const outPass: GameEvent[] = [];
@@ -318,7 +361,7 @@ describe('heal & harm', () => {
     expect(foe.statuses.some((s) => s.statusId === 'harmReduction')).toBe(false);
 
     foe.abilities.con = 1;
-    foe.hp.current = 14;
+    foe.hp.current = 100;
     giveTurn(state, wiz.id, content);
     reseed(state, failRoll);
     const outFail: GameEvent[] = [];
@@ -329,14 +372,16 @@ describe('heal & harm', () => {
       undefined,
       outFail,
     );
-    expect(foe.hp.current).toBe(1);
-    expect(foe.hp.max).toBe(87);
+    const lost = eventsOf(outFail, 'damage')[0]?.amount ?? 0;
+    expect(lost).toBeGreaterThan(13);
+    expect(foe.hp.current).toBe(100 - lost);
+    expect(foe.hp.max).toBe(100 - lost);
     const red = foe.statuses.find((s) => s.statusId === 'harmReduction');
-    expect(red?.duration).toEqual({ hours: 1 });
-    expect(red?.params?.reduction).toBe(13);
+    expect(red?.duration).toEqual({ untilRest: 'long' });
+    expect(red?.params?.reduction).toBe(lost);
 
     applyHarmReduction(state, foe, 5, wiz.id, content, outFail);
-    expect(foe.hp.max).toBe(82);
+    expect(foe.hp.max).toBe(95 - lost);
     expect(foe.statuses.filter((s) => s.statusId === 'harmReduction')).toHaveLength(2);
   });
 });

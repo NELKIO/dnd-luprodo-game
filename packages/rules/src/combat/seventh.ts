@@ -9,7 +9,7 @@ import { templateOf } from '../queries/creature';
 import { spellSaveDc } from '../queries/save';
 import { rollDie } from '../rng/dice';
 import { rollSave } from '../rolls/save';
-import { solidWallBlocks } from '../spatial/walls';
+import { filterGlobeTargets, globeBlocksHazard, solidWallBlocks } from '../spatial/walls';
 import { applyStatus, removeStatusInstance } from '../statuses/apply';
 import type { ContentBundle, Effect } from '../types/content';
 import type { Vec3 } from '../types/core';
@@ -18,7 +18,7 @@ import type { Creature, GameState, HazardInstance, StatusInstance } from '../typ
 import { igniteArea } from './hazards';
 import { summonEffect } from './summons';
 
-// A ray pair shares one DEX save. Re-roll an 8 on secondary rays, never recurse.
+// Each ray prompts a separate save.
 export function spray(draft: GameState, session: Session, args: SaveArgs, out: GameEvent[]) {
   const colors = ['fire', 'acid', 'lightning', 'poison', 'cold'] as const;
   for (const id of args.targets.entities) {
@@ -29,16 +29,17 @@ export function spray(draft: GameState, session: Session, args: SaveArgs, out: G
       if (type) return { e: 'damage', type, amount: { dice: '12d6' } };
       return { e: 'applyStatus', status: ray === 6 ? 'indigoRay' : 'violetRay', duration: 'permanent' };
     });
-    resolveSave(
-      draft,
-      session,
-      {
-        ...args,
-        targets: { entities: [id], props: [] },
-        def: { ...args.def, outcomes: { onSaveFail, onSaveSuccess: 'half' } },
-      },
-      out,
-    );
+    for (const effect of onSaveFail)
+      resolveSave(
+        draft,
+        session,
+        {
+          ...args,
+          targets: { entities: [id], props: [] },
+          def: { ...args.def, outcomes: { onSaveFail: [effect], onSaveSuccess: 'half' } },
+        },
+        out,
+      );
   }
 }
 
@@ -50,9 +51,15 @@ export function finishRay(
   content: ContentBundle,
   out: GameEvent[],
 ) {
+  const stone = inst.statusId === 'indigoRay';
+  if (stone) {
+    const key = saved ? 'successes' : 'failures';
+    const n = Number(inst.params?.[key] ?? 0) + 1;
+    inst.params = { ...inst.params, [key]: n };
+    if (n < 3) return;
+  }
   removeStatusInstance(draft, c.id, inst.id, content, out);
   if (saved) return;
-  const stone = inst.statusId === 'indigoRay';
   applyStatus(
     draft,
     c.id,
@@ -89,13 +96,20 @@ export function spendStar(draft: GameState, c: Creature, content: ContentBundle,
 export function lift(draft: GameState, c: Creature, inst: StatusInstance, out: GameEvent[]) {
   if (c.life.state === 'dead' || typeof inst.params?.groundY === 'number') return;
   const start = { ...c.pos };
-  const end = { ...start, y: start.y + toMeters({ ft: inst.statusId === 'gravitySuspended' ? 50 : 10 }) };
+  const end = { ...start, y: start.y + toMeters({ ft: inst.statusId === 'gravitySuspended' ? 100 : 10 }) };
   if (solidWallBlocks(draft, start, end)) return;
   inst.params = { ...inst.params, groundY: start.y };
   c.pos = end;
   emit(draft, out, { t: 'moved', actor: c.id, path: [start, { ...end }], kind: 'forced', cost: 0 });
 }
-export function release(draft: GameState, c: Creature, inst: StatusInstance, content: ContentBundle, out: GameEvent[]) {
+export function release(
+  draft: GameState,
+  c: Creature,
+  inst: StatusInstance,
+  content: ContentBundle,
+  out: GameEvent[],
+  session?: Session,
+) {
   const y = inst.params?.groundY;
   if (typeof y !== 'number' || c.pos.y <= y) return;
   const start = { ...c.pos };
@@ -106,10 +120,14 @@ export function release(draft: GameState, c: Creature, inst: StatusInstance, con
   executeEffects(
     draft,
     [
-      { e: 'damage', type: 'bludgeoning', amount: { dice: gravity ? '5d6' : '1d6' } },
+      { e: 'damage', type: 'bludgeoning', amount: { dice: gravity ? '10d6' : '1d6' } },
       { e: 'applyStatus', status: 'prone' },
     ],
-    { roles: { self: inst.sourceId, target: c.id }, event: { action: gravity ? 'reverseGravity' : 'whirlwind' } },
+    {
+      hooks: session?.hooks(),
+      roles: { self: inst.sourceId, target: c.id },
+      event: { action: gravity ? 'reverseGravity' : 'whirlwind' },
+    },
     content,
     out,
   );
@@ -126,12 +144,17 @@ export function detonate(
   session?: Session,
 ) {
   const def = content.actions.delayedBlastFireball;
-  if (!def) return;
+  if (!def || globeBlocksHazard(draft, h, h.center)) return;
   const slotLevel = h.slotLevel ?? 7;
   const rounds = Number(c.statuses.find((s) => s.statusId === 'delayedBlastFireball')?.params?.rounds ?? 0);
   const dice = `${12 + rounds + Math.max(0, slotLevel - 7)}d6`;
   const area: ResolvedArea = { shape: 'sphere', origin: h.center, size: h.radius, fromHeight: 0.9 };
-  const entities = creaturesInArea(draft, session?.map, area, { content, excludeNeutral: true, sourceId: c.id });
+  const targets = {
+    entities: creaturesInArea(draft, session?.map, area, { content, excludeNeutral: true, sourceId: c.id }),
+    props: [],
+  };
+  filterGlobeTargets(draft, h.castFrom ?? h.center, 7, targets, session?.map);
+  const { entities } = targets;
   const event = { action: def.id, slotLevel };
   const base = { roles: { self: c.id, caster: c.id, source: c.id }, event, slotLevel, point: h.center };
   const onFail: Effect[] = [{ e: 'damage', type: 'fire', amount: { dice } }];
@@ -184,7 +207,7 @@ export function insideCage(h: HazardInstance, p: Vec3, r = 0) {
   return (
     Math.abs(p.x - h.center.x) + r < h.radius &&
     Math.abs(p.z - h.center.z) + r < h.radius &&
-    p.y >= h.center.y - 1e-6 &&
+    p.y > h.center.y - 1.8 + 1e-6 &&
     p.y < h.center.y + 2 * h.radius
   );
 }
@@ -197,7 +220,7 @@ export function crossesCage(h: HazardInstance, a: Vec3, b: Vec3, r: number) {
   for (const axis of ['x', 'y', 'z'] as const) {
     const start = a[axis] - h.center[axis];
     const delta = b[axis] - a[axis];
-    const lo = axis === 'y' ? 0 : -h.radius - r;
+    const lo = axis === 'y' ? -1.8 : -h.radius - r;
     const hi = axis === 'y' ? 2 * h.radius : h.radius + r;
     if (Math.abs(delta) < 1e-9) {
       if (start < lo || start > hi) return false;

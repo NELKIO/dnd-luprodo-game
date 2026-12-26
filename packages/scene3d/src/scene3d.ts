@@ -35,7 +35,7 @@ import {
   type ThreeCtx,
   worldToScreen,
 } from '@luprodo/render-core';
-import type { CompiledMap, EntityId, GameEvent, HazardInstance, PropId, Vec3 } from '@luprodo/rules';
+import type { CompiledMap, Creature, EntityId, GameEvent, HazardInstance, PropId, Vec3 } from '@luprodo/rules';
 import {
   BlendFunction,
   CopyPass,
@@ -86,7 +86,7 @@ import {
   PALETTE,
 } from './materials/palette';
 import { createOcclusionCutaway, type OcclusionCutaway } from './occlusion';
-import { createPresenter, type PresentApi, type Presenter, type PresentOverride } from './present';
+import { createPresenter, isStealthStatus, type PresentApi, type Presenter, type PresentOverride } from './present';
 import { createProp, PROP_MODELS, type PropView } from './props';
 import { retainSharedCaches } from './sharedCaches';
 import { disposeSkeletons } from './skinned';
@@ -410,7 +410,16 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const projectiles: ProjectileSystem = createProjectiles(ps, lightPool, { mats, onMesh });
   const auras: AuraSet = createAuras(ps);
   const occlusion: OcclusionCutaway = createOcclusionCutaway(root);
-  const occTargets: { x: number; y: number; z: number }[] = [];
+  const occTargets: { x: number; y: number; z: number; height: number }[] = [];
+  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  // One predicate for both loader and factory: proc: models never require an asset cache hit.
+  const procedural = (c: Creature) =>
+    c.modelKey === 'spiritual-weapon' ||
+    wave2dBossIdOf(c) ||
+    wave2cBossIdOf(c) ||
+    proceduralBossIdOf(c) ||
+    proceduralFiendIdOf(c) ||
+    proceduralSummonIdOf(c);
   root.add(ps.group, projectiles.group);
 
   let assets: AssetLoader | null = null;
@@ -423,14 +432,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     auras,
     particles: ps,
     create: (c, st) => {
-      if (
-        c.modelKey === 'spiritual-weapon' ||
-        wave2cBossIdOf(c) ||
-        wave2dBossIdOf(c) ||
-        proceduralBossIdOf(c) ||
-        proceduralFiendIdOf(c) ||
-        proceduralSummonIdOf(c)
-      ) {
+      if (procedural(c)) {
         return createCharacter(assets, mats, c, st, onMesh, undefined, hooks.material);
       }
       if (!assets) return undefined;
@@ -441,16 +443,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       return createCharacter(assets, mats, c, st, onMesh, appearance, hooks.material);
     },
     loadModel: async (c) => {
-      if (
-        !assets ||
-        c.modelKey === 'spiritual-weapon' ||
-        wave2cBossIdOf(c) ||
-        wave2dBossIdOf(c) ||
-        proceduralBossIdOf(c) ||
-        proceduralFiendIdOf(c) ||
-        proceduralSummonIdOf(c)
-      )
-        return;
+      if (!assets || procedural(c)) return;
       const { def } = characterDefFor(c);
       if (def.base.startsWith('proc:') || assets.has(def.base)) return;
       await assets.model(def.base);
@@ -476,7 +469,14 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   });
   const surfaces: SurfaceSet = spellSurfaces(
     root,
-    createSurfaces({ parent: root, particles: ps, lights: lightPool, mats, onMesh }),
+    createSurfaces({
+      parent: root,
+      particles: ps,
+      lights: lightPool,
+      mats,
+      onMesh,
+      getSpeed: () => npcSpeed * (opts.presentSpeed ?? 1),
+    }),
   );
   const props = new Map<PropId, PropView>();
   const propList: PropView[] = [];
@@ -721,6 +721,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   const frameListeners = new Set<() => void>();
   function frame(dt: number) {
+    if (!Number.isFinite(dt) || dt < 0) return;
     if (disposed || contextLost) return;
     const state = session.getState();
     // Финальный удар, взрыв, падение последнего врага, частицы и пауза 1.5 с перед EndScreen идут на полных 60 FPS
@@ -792,16 +793,22 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       const entry = charEntries[i] as (typeof charEntries)[number];
       if (!entry.view.root.visible) continue;
       const c = state.entities[entry.id];
-      if (!c || c.life.state === 'dead') continue;
+      if (
+        !c ||
+        c.life.state === 'dead' ||
+        c.statuses.some((s) => isStealthStatus(s.statusId) || s.statusId === 'banished' || s.statusId === 'maze')
+      )
+        continue;
       const p = entry.view.root.position;
       let slot = occTargets[occCount];
       if (!slot) {
-        slot = { x: 0, y: 0, z: 0 };
+        slot = { x: 0, y: 0, z: 0, height: 1.7 };
         occTargets[occCount] = slot;
       }
       slot.x = p.x;
       slot.y = p.y;
       slot.z = p.z;
+      slot.height = entry.view.height;
       occCount++;
     }
     occlusion.update(dt, ctx.camera, occTargets, occCount);
@@ -1186,10 +1193,18 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           if (c) characters.get(id)?.equipment?.apply(c, s);
         },
         hitStop(seconds) {
-          hitStop = Math.max(hitStop, seconds);
+          if (Number.isFinite(seconds)) hitStop = Math.max(hitStop, seconds);
         },
         shake(k) {
-          shake = Math.max(shake, k);
+          if (reducedMotion?.matches || !Number.isFinite(k)) return;
+          const cam = ctx.camera;
+          const extent =
+            cam instanceof THREE.OrthographicCamera
+              ? (cam.top - cam.bottom) / cam.zoom
+              : controller
+                ? cam.position.distanceTo(controller.rig.target)
+                : 15;
+          shake = Math.max(shake, k * THREE.MathUtils.clamp(extent / 15, 0.35, 1.3));
         },
         flash(at, color, intensity = 6, seconds = 0.35) {
           lightPool.flash(at, color, intensity, seconds);

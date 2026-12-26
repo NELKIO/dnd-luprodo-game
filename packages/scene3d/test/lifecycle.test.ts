@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AssetLoader, createAssetLoader } from '../src/assets';
 import * as buildMap from '../src/buildMap';
+import { WAVE2D_BOSS_DEFS } from '../src/characters/wave2dModels';
 import { createScene3D, type Scene3DOptions } from '../src/scene3d';
 import { sharedCacheUsers } from '../src/sharedCaches';
 
@@ -66,6 +67,47 @@ afterEach(() => {
 });
 
 describe('Scene3D без WebGL', () => {
+  it('mounts all Wave 2D bosses with visible geometry and pickable colliders without cached GLBs', async () => {
+    const { session, scene, loader } = setup();
+    const state = structuredClone(session.getState());
+    const base = Object.values(state.entities)[0];
+    expect.assert(base);
+    for (const [i, templateId] of Object.keys(WAVE2D_BOSS_DEFS).entries()) {
+      state.entities[templateId] = {
+        ...base,
+        id: templateId,
+        templateId,
+        modelKey: `proc:${templateId}`,
+        pos: { x: i * 4, y: 0, z: 2 },
+        statuses: [],
+      };
+    }
+    vi.spyOn(session, 'getState').mockReturnValue(state);
+    loader.has = (key) => !key.startsWith('proc:');
+    vi.mocked(createAssetLoader).mockResolvedValueOnce(loader);
+    try {
+      await scene.init();
+      for (const id of Object.keys(WAVE2D_BOSS_DEFS)) {
+        const v = scene.entity(id);
+        expect.assert(v);
+        expect(scene.three.scene.getObjectById(v.root.id)).toBe(v.root);
+        v.root.updateMatrixWorld(true);
+        const chest = scene.presentApi?.point(id, 'chest');
+        expect.assert(chest);
+        const ray = new THREE.Raycaster(chest.clone().add(new THREE.Vector3(0, 0, 10)), new THREE.Vector3(0, 0, -1));
+        expect(ray.intersectObject(v.collider).length, id).toBeGreaterThan(0);
+        const visible: THREE.Mesh[] = [];
+        v.root.traverseVisible((m) => {
+          if (m instanceof THREE.Mesh && m.material.visible && m.material.opacity > 0.1) visible.push(m);
+        });
+        expect(ray.intersectObjects(visible, false).length, id).toBeGreaterThan(0);
+      }
+      expect(loader.model).not.toHaveBeenCalledWith(expect.stringMatching(/^proc:/));
+    } finally {
+      scene.dispose();
+    }
+  });
+
   it.each([true, false])('DPR на старте и при целочисленном апскейле, coarse=%s', (coarse) => {
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: q === '(pointer: coarse)' && coarse }));
     vi.stubGlobal('devicePixelRatio', 3);

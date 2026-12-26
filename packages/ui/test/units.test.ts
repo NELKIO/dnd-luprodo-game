@@ -144,6 +144,32 @@ describe('кости с историей', () => {
     expect(shortRollId('roll-52-bwtrc0')).toMatch(/52/);
   });
 
+  it('показывает только последний исход спасброска и отличает потерю концентрации от замены', () => {
+    const t = createT('ru');
+    const roll = {
+      id: 'save-1',
+      kind: 'save',
+      who: 'pim',
+      mode: 'normal',
+      d20: [4],
+      kept: 4,
+      mods: [],
+      total: 4,
+      outcome: 'failure',
+    } as const;
+    const floats = floatsFromEvents(
+      [
+        { seq: 1, t: 'roll', roll: { ...roll, d20: [4], mods: [] } },
+        { seq: 2, t: 'roll', roll: { ...roll, d20: [17], kept: 17, total: 17, mods: [], outcome: 'success' } },
+        { seq: 3, t: 'concentration', who: 'pim', op: 'end', actionId: 'bless' },
+        { seq: 4, t: 'concentration', who: 'pim', op: 'start', actionId: 'haste' },
+        { seq: 5, t: 'concentration', who: 'pim', op: 'end', actionId: 'haste' },
+      ],
+      t,
+    );
+    expect(floats.map((f) => f.text)).toEqual(['Спасся', 'Концентрация сорвана']);
+  });
+
   it('числа урона из пакета событий несут тип, крит и id броска', () => {
     const t = createT('ru');
     const roll = {

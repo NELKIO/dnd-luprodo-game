@@ -240,6 +240,14 @@ export function inferProfile(s: GameState, c: Creature, content: ContentBundle):
   const ids = actionIds(s, c, content);
   const defs = ids.map((id) => content.actions[id]).filter((d): d is ActionDef => !!d);
 
+  const primary = c.classes.reduce((best, next) => (!best || best.level < next.level ? next : best), c.classes[0]);
+  if (primary?.classId === 'paladin') return 'melee';
+  if (primary?.classId === 'ranger')
+    return c.equipment.ranged &&
+      (!c.equipment.mainHand ||
+        queries.abilityScore(s, c.id, content, 'dex') >= queries.abilityScore(s, c.id, content, 'str'))
+      ? 'ranged'
+      : 'melee';
   const hasSpellSlots = (c.resources.spellSlot?.max ?? 0) > 0;
   const hasSpellcasting =
     hasSpellSlots || !!tpl?.spellcasting || c.classes.some((cl) => !!content.classes[cl.classId]?.spellcasting);

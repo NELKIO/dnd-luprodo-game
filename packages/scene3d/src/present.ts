@@ -268,6 +268,7 @@ export function actionDamageType(def: ActionDef | undefined, variant?: string): 
 }
 
 export function projectileFor(dt: DamageType | undefined, actionId?: string): ProjectileKind {
+  if (actionId === 'giantApeRock' || actionId === 'giantBoulder') return 'boulder';
   if (actionId === 'eldritchBlast') return 'eldritch';
   if (actionId === 'tollTheDead') return 'necrotic';
   switch (dt) {
@@ -300,8 +301,17 @@ export function projectileFor(dt: DamageType | undefined, actionId?: string): Pr
 export function splitActionGroup(events: readonly GameEvent[], start: number): number {
   let j = start + 1;
   for (; j < events.length; j++) {
-    const t = (events[j] as GameEvent).t;
-    if (t === 'actionDeclared' || t === 'turnEnded' || t === 'turnStarted' || t === 'moved' || t === 'combatEnded')
+    const e = events[j] as GameEvent;
+    const t = e.t;
+    if (
+      t === 'actionDeclared' ||
+      t === 'turnEnded' ||
+      t === 'turnStarted' ||
+      t === 'roundStarted' ||
+      t === 'combatEnded' ||
+      t === 'legendaryAction' ||
+      (t === 'moved' && e.kind !== 'forced' && e.kind !== 'teleport')
+    )
       break;
   }
   return j;
@@ -737,6 +747,9 @@ const BEAST_BITES = new Set([
 ]);
 
 const NON_PROJECTILE_TARGET_SPELLS = new Set([
+  'forcefulHand',
+  'graspingHand',
+  'versatileTrickster',
   'viciousMockery',
   'hex',
   'hailOfThorns',
@@ -813,6 +826,10 @@ const NON_PROJECTILE_TARGET_SPELLS = new Set([
 ]);
 
 const TELEPORT_PORTAL_STYLE: Readonly<Record<string, 'arcane' | 'shadow' | 'fey' | 'trickster'>> = {
+  epicTeleport: 'shadow',
+  fiendTeleport: 'shadow',
+  moonlightStep: 'fey',
+  arcaneCharge: 'arcane',
   dimensionDoor: 'arcane',
   shadowStep: 'shadow',
   mistyEscape: 'shadow',
@@ -830,7 +847,9 @@ export function actionAnimation(id: string, style: ActionStyle, twoHanded = fals
   if (CHANNEL.has(id)) return 'channel';
   if (SMITE_CLEAVE.has(id)) return 'smite_cleave';
   if (WARD_GUARD.has(id)) return 'ward_guard';
-  if (PHASE_BLINK.has(id)) return 'phase_blink';
+  if (id === 'lichTouch') return 'cast';
+  if (id === 'searingBurst' || id === 'eclipseWave' || id === 'disruptLife') return 'elemental_burst';
+  if (PHASE_BLINK.has(id) || TELEPORT_PORTAL_STYLE[id]) return 'phase_blink';
   if (ELEMENTAL_BURST.has(id)) return 'elemental_burst';
   if (BEAST_ROAR.has(id)) return 'beast_roar';
   if (BATTLE_CRY.has(id)) return 'rally';
@@ -848,6 +867,48 @@ export function actionAnimation(id: string, style: ActionStyle, twoHanded = fals
 }
 
 const UP_VEC = new THREE.Vector3(0, 1, 0);
+const EPIC_STRIKES = new Set([
+  'seraphGreatsword',
+  'seraphFlurry',
+  'seraphLongbow',
+  'lichTouch',
+  'lichBolt',
+  'balorLongsword',
+  'balorWhip',
+  'balorCombo',
+  'eclipseGreatsword',
+  'eclipseFlurry',
+]);
+const EPIC_NOVAS = new Set(['searingBurst', 'disruptLife', 'eclipseWave']);
+const STEALTH = new Set([
+  'hidden',
+  'invisible',
+  'greaterInvisibility',
+  'vanished',
+  'misled',
+  'mistyEscapeVeil',
+  'psychicVeil',
+]);
+export function isStealthStatus(id: string): boolean {
+  return STEALTH.has(id);
+}
+const EXTRA_STRIKES = new Map<string, string>([
+  ['steelWindStrike', 'force'],
+  ['fiendClaw', 'necrotic'],
+  ['fiendFire', 'fire'],
+  ['fiendSlash', 'slashing'],
+  ['astralBlade', 'necrotic'],
+  ['astralBladeCombo', 'necrotic'],
+  ['glacialAxe', 'cold'],
+  ['glacialAxeCombo', 'cold'],
+  ['obsidianRend', 'fire'],
+  ['obsidianRendCombo', 'fire'],
+  ['tailPush', 'bludgeoning'],
+]);
+function horizontal(v: THREE.Vector3) {
+  const len = v.setY(0).length();
+  return Number.isFinite(len) && len > 1e-5 ? v.divideScalar(len) : v.set(0, 0, 1);
+}
 const CHROMATIC_ELEMENTS = new Set<string>(['fire', 'cold', 'lightning', 'acid', 'thunder', 'poison']);
 
 /** Подача одного пакета: все функции замкнуты на `api` с жетоном этого пакета. */
@@ -858,13 +919,20 @@ function createRun(
   check: () => void,
   camera: ReturnType<typeof createDirector> | undefined,
 ): (events: GameEvent[]) => Promise<void> {
-  const npcMult = (_actorId?: EntityId): number => safeNpcSpeed(opts.getNpcSpeed?.());
-  const actorSpeed = (actorId?: EntityId): number => Math.max(0.1, opts.speed) * npcMult(actorId);
-  const sp = (ms: number, actorId?: EntityId) => ms / actorSpeed(actorId);
+  const baseSpeed = Number.isFinite(opts.speed) && opts.speed > 0 ? opts.speed : 1;
+  const npcMult = (_actorId?: EntityId): number =>
+    THREE.MathUtils.clamp(baseSpeed * safeNpcSpeed(opts.getNpcSpeed?.()), 0.1, 8);
+  const sp = (ms: number, actorId?: EntityId) => ms / npcMult(actorId);
+  const delivered = new Set<GameEvent>();
+  const lethalHits = new Set<GameEvent>();
   const impact = (events: readonly (GameEvent | undefined)[]) => {
     check();
     if (!opts.onImpact) return;
-    const list = events.filter((x): x is GameEvent => x !== undefined);
+    const list = events.filter((x): x is GameEvent => {
+      if (!x || delivered.has(x)) return false;
+      delivered.add(x);
+      return true;
+    });
     if (list.length > 0) opts.onImpact(list);
   };
 
@@ -893,7 +961,7 @@ function createRun(
     const mult = npcMult(actorId);
     const playOpts: { variant?: number; timeScale?: number } = {};
     if (variant !== undefined) playOpts.variant = variant;
-    if (mult > 1) playOpts.timeScale = mult;
+    if (mult !== 1) playOpts.timeScale = mult;
     return c.animator.play(s, playOpts);
   };
 
@@ -946,13 +1014,13 @@ function createRun(
     const fromPt = new THREE.Vector3(from.x, from.y, from.z);
     const landPt = new THREE.Vector3(to.x, to.y, to.z);
     if (api.jump) {
-      dustRing(api.particles, fromPt, 0.36, 12);
+      dustRing(api.particles, fromPt, 0.36, 12, aiK);
       await withTimeout(
         api.jump(actor, from, to, {
-          speed: actorSpeed(actor),
+          speed: aiK,
           onLand: () => {
-            dustRing(api.particles, landPt, 0.6, 26);
-            api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28);
+            dustRing(api.particles, landPt, 0.6, 26, aiK);
+            api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28 / aiK);
           },
         }),
         sp(2200, actor) + (len * 180) / aiK,
@@ -970,8 +1038,8 @@ function createRun(
         (len / Math.max(0.5, api.session.live.speed * aiK)) * 1000 + 1500 / aiK,
       );
     }
-    dustRing(api.particles, landPt, 0.6, 26);
-    api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28);
+    dustRing(api.particles, landPt, 0.6, 26, aiK);
+    api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28 / aiK);
   }
 
   function celestialSlash(at: THREE.Vector3, speed: number) {
@@ -989,25 +1057,73 @@ function createRun(
     melee?: boolean,
     actorId?: EntityId,
     customFlash = false,
+    resisted?: 'resist' | 'immune' | 'vulnerable',
+    heavy = false,
   ) {
     const tc = api.character(target);
     const chest = api.point(target, 'chest');
     const tempo = npcMult(actorId);
     if (chest) {
-      impactBurst(api.particles, chest, type, from ?? undefined, crit, tempo);
-      if (melee ?? ['melee', 'slashing', 'piercing', 'bludgeoning'].includes(type))
-        api.particles.combat?.slash(chest, type, tempo);
-      if (crit) api.particles.combat?.crit(chest, tempo);
-      const glow = FLASH_OF[type];
-      if (glow && !customFlash) api.flash(chest, glow, crit ? 10 : 6, 0.35 / tempo);
+      if (resisted === 'immune') {
+        // Immunity is a clean rejection: shield/ricochet only, never meat-hit,
+        // recoil, hit-stop or critical camera shake.
+        api.particles.combat?.shield(chest, tc?.height ?? 1.7, tempo);
+        saveDeflect(api.particles, chest, tempo);
+        api.particles.combat?.wave(chest, '#ffde87', 0.85, 0.22 / tempo, true);
+        api.flash(chest, '#d9f4ff', 8, 0.22 / tempo);
+      } else {
+        const strength = resisted === 'resist' ? 0.5 : resisted === 'vulnerable' ? 1.5 : 1;
+        impactBurst(api.particles, chest, type, from ?? undefined, crit, tempo, strength);
+        if (melee ?? ['melee', 'slashing', 'piercing', 'bludgeoning'].includes(type))
+          api.particles.combat?.slash(chest, type, tempo);
+        if (crit) api.particles.combat?.crit(chest, tempo);
+        const glow = FLASH_OF[type];
+        if (!customFlash && (glow || resisted || crit || lethal))
+          api.flash(chest, glow ?? '#ffda85', (crit || lethal ? 10 : 6) * strength, 0.35 / tempo);
+        if (resisted === 'resist')
+          api.particles.combat?.wardDeflect(chest, null, 'projected', tc?.height ?? 1.7, tempo);
+        if (resisted === 'vulnerable') api.particles.combat?.wave(chest, '#ff244d', 1.35, 0.26 / tempo, true);
+      }
     }
-    if (crit) {
-      api.hitStop?.(0.055 / tempo);
-      api.shake(0.25);
+    if (resisted !== 'immune' && (crit || lethal || heavy || resisted === 'vulnerable')) {
+      const feet = api.point(target, 'feet');
+      if (feet) dustRing(api.particles, feet, lethal ? 0.85 : 0.5, lethal ? 24 : 10, tempo);
+      if (crit || lethal) {
+        api.hitStop?.(Math.max(0.045, (lethal ? 0.075 : 0.055) / tempo));
+        api.shake(lethal ? 0.29 : 0.25);
+        if (feet && lethal) api.particles.combat?.wave(feet, '#ffc056', 1.8, 0.56 / tempo);
+      } else if (resisted !== 'resist') {
+        api.hitStop?.(0.028 / tempo);
+        api.shake(0.09);
+      }
     }
-    if (tc && !lethal && tc.animator.baseState !== 'dead' && tc.animator.baseState !== 'downed')
+    if (
+      tc &&
+      resisted !== 'immune' &&
+      !lethal &&
+      tc.animator.baseState !== 'dead' &&
+      tc.animator.baseState !== 'downed'
+    )
       play(tc, 'hit', undefined, actorId);
     await api.wait(sp(120, actorId));
+  }
+
+  // Extra damage types color the same contact without restarting the reaction clip.
+  function secondaryHit(d: Extract<GameEvent, { t: 'damage' }>, src: THREE.Vector3 | null, tempo: number) {
+    const chest = api.point(d.target, 'chest');
+    if (!chest) return;
+    impactBurst(
+      api.particles,
+      chest,
+      d.type,
+      src ?? undefined,
+      false,
+      tempo,
+      d.resisted === 'resist' ? 0.5 : d.resisted === 'vulnerable' ? 1.5 : 1,
+    );
+    if (d.resisted === 'resist')
+      api.particles.combat?.wardDeflect(chest, null, 'projected', api.character(d.target)?.height ?? 1.7, tempo);
+    if (d.resisted === 'vulnerable') api.particles.combat?.wave(chest, '#ff244d', 1.35, 0.26 / tempo, true);
   }
 
   async function miss(
@@ -1021,7 +1137,7 @@ function createRun(
     if (tc && tc.animator.baseState !== 'dead' && tc.animator.baseState !== 'downed')
       play(tc, 'dodge', undefined, actorId);
     if (missPoint) {
-      missFizzle(api.particles, missPoint, element);
+      missFizzle(api.particles, missPoint, element, npcMult(actorId));
     } else {
       const chest = api.point(target, 'chest') ?? api.point(target, 'feet');
       if (chest) {
@@ -1029,7 +1145,7 @@ function createRun(
         if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
         else dir.normalize();
         const perp = new THREE.Vector3().crossVectors(dir, UP_VEC).normalize();
-        missFizzle(api.particles, chest.clone().addScaledVector(perp, 0.55), element);
+        missFizzle(api.particles, chest.clone().addScaledVector(perp, 0.55), element, npcMult(actorId));
       }
     }
     await api.wait(sp(120, actorId));
@@ -1040,7 +1156,7 @@ function createRun(
     if (tc && tc.animator.baseState !== 'dead' && tc.animator.baseState !== 'downed')
       play(tc, 'dodge', undefined, actorId);
     const chest = api.point(target, 'chest');
-    if (chest) saveDeflect(api.particles, chest);
+    if (chest) saveDeflect(api.particles, chest, npcMult(actorId));
   }
 
   // ─── Отдельные события ─────────────────────────────────────────────────────
@@ -1060,14 +1176,14 @@ function createRun(
           const aiK = npcMult(e.actor);
           if (from) {
             const fp = new THREE.Vector3().copy(from);
-            dustRing(api.particles, fp, 0.4, 20);
+            dustRing(api.particles, fp, 0.4, 20, aiK);
             if (portalStyle) api.particles.combat?.portalBlink(fp, portalStyle, false, aiK);
           }
           await camera?.acquire(to);
           impact([e]);
           if (to) {
             const tp = new THREE.Vector3().copy(to);
-            dustRing(api.particles, tp, 0.4, 20);
+            dustRing(api.particles, tp, 0.4, 20, aiK);
             if (portalStyle) {
               api.particles.combat?.portalBlink(tp, portalStyle, true, aiK);
               const flashCol =
@@ -1090,7 +1206,18 @@ function createRun(
         if (!contextActor && camera) await camera.acquire(api.point(e.target, 'chest'), false);
         impact([e]);
         const from = e.source ? api.point(e.source, 'chest') : null;
-        await hit(e.target, e.type, from, e.crit, false, undefined, contextActor ?? e.source);
+        await hit(
+          e.target,
+          e.type,
+          from,
+          e.crit,
+          lethalHits.has(e),
+          undefined,
+          contextActor ?? e.source,
+          false,
+          e.resisted,
+          e.amount >= 12,
+        );
         return;
       }
       case 'reactionPrompt': {
@@ -1114,7 +1241,15 @@ function createRun(
           api.particles.combat?.counterspell(chest, aiK);
           api.flash(chest, '#7f4bff', 10, 0.35 / aiK);
           api.shake(0.13);
-        } else if (r === 'riposte' || r === 'hellishRebuke' || r === 'sentinelStrike' || r === 'polearmOpportunity') {
+          const caster = contextActor && api.point(contextActor, 'chest');
+          if (caster && caster.distanceToSquared(chest) > 0.01) api.particles.combat?.psychicLance(chest, caster, aiK);
+        } else if (
+          r === 'opportunityAttack' ||
+          r === 'riposte' ||
+          r === 'hellishRebuke' ||
+          r === 'sentinelStrike' ||
+          r === 'polearmOpportunity'
+        ) {
           api.particles.combat?.wave(chest, '#ff531a', 1.4, 0.35 / aiK);
           api.flash(chest, '#ff6834', 9, 0.32 / aiK);
         } else if (
@@ -1257,6 +1392,10 @@ function createRun(
         if (e.statusId === 'prone' && c.animator.baseState !== 'dead')
           c.animator.setBase('downed', { prone: api.session.getState().entities[e.target]?.life.state === 'alive' });
         const statusSpeed = npcMult(contextActor ?? e.target);
+        if (STEALTH.has(e.statusId)) {
+          const feet = api.point(e.target, 'feet');
+          if (feet) api.particles.combat?.veil(feet, false, statusSpeed);
+        }
         if (e.statusId === 'wildShape') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
@@ -1321,6 +1460,10 @@ function createRun(
         if (e.statusId === 'wildShape' || e.statusId === 'polymorph') api.syncEntities?.();
         const c = api.character(e.target);
         const remSpeed = npcMult(contextActor ?? e.target);
+        if (STEALTH.has(e.statusId)) {
+          const feet = api.point(e.target, 'feet');
+          if (feet) api.particles.combat?.veil(feet, true, remSpeed);
+        }
         if (e.statusId === 'wildShape') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
@@ -1414,7 +1557,12 @@ function createRun(
             const h = play(c, 'death', undefined, speedActor);
             await withTimeout(h.impact, sp(500, speedActor));
             const feet = api.point(e.who, 'feet');
-            if (feet) dustRing(api.particles, feet, 0.5, 16);
+            if (feet) {
+              const k = npcMult(speedActor);
+              dustRing(api.particles, feet, 0.5, 16, k);
+              api.particles.combat?.fallMark(feet, k);
+            }
+            await withTimeout(h.done, sp(900, speedActor));
           }
           api.auras.removeAll(`${e.who}:`);
         } else if (e.state === 'downed') {
@@ -1441,6 +1589,19 @@ function createRun(
       }
       case 'roll': {
         impact([e]);
+        const { kind, who, outcome } = e.roll;
+        if (kind === 'save' || kind === 'concentration') {
+          const ok = outcome === 'success' || outcome === 'critSuccess';
+          const feet = api.point(who, 'feet');
+          const k = npcMult(contextActor ?? who);
+          if (feet) {
+            if (kind === 'concentration' && !ok) api.particles.combat?.shatter(feet, 1.1, k);
+            else {
+              api.particles.combat?.wave(feet, ok ? '#ffdb69' : '#ff2546', 1.1, 0.35 / k);
+              if (ok) api.particles.combat?.wave(feet, kind === 'save' ? '#5dffff' : '#fff3ae', 0.78, 0.24 / k);
+            }
+          }
+        }
         return;
       }
       case 'spawned':
@@ -1461,7 +1622,10 @@ function createRun(
             const spawnSpeed = npcMult(speedActor);
             const key = c?.key ?? '';
             const isRadiant =
-              key === 'spiritual-weapon' || key === 'summon:guardianOfFaith' || key === 'summon:arcaneArchon';
+              key === 'spiritual-weapon' ||
+              key === 'summon:guardianOfFaith' ||
+              key === 'summon:celestialSpirit' ||
+              key === 'summon:arcaneArchon';
             const isFrost =
               key === 'summon:faithfulHound' || key === 'summon:feySpirit' || key === 'summon:phantasmalFey';
             const isNature =
@@ -1471,7 +1635,10 @@ function createRun(
               key === 'summon:primalBeastLandTrained' ||
               key === 'summon:fiendishSpirit:yugoloth';
             const isPsychic =
-              key === 'summon:aberrantSpirit' || key === 'summon:phantasmalBeast' || key === 'summon:archmageOfEclipse';
+              key === 'summon:aberrantSpirit' ||
+              key === 'summon:illusoryDouble' ||
+              key === 'summon:phantasmalBeast' ||
+              key === 'summon:archmageOfEclipse';
             const isFire =
               key === 'summon:elementalSpirit' ||
               key === 'summon:pactFamiliar' ||
@@ -1479,7 +1646,7 @@ function createRun(
               key.startsWith('summon:fiendishSpirit') ||
               key === 'summon:hornedAbyssalFiend' ||
               key === 'summon:titanIronGolem';
-            const isNecro = key === 'summon:undeadSpirit';
+            const isNecro = key === 'summon:undeadSpirit' || key === 'summon:zombie';
             const burstType = isRadiant
               ? 'radiant'
               : isFrost
@@ -1545,7 +1712,7 @@ function createRun(
   async function presentAction(decl: Declared, group: GameEvent[], blinkFrom?: Vec3): Promise<void> {
     const actId = decl.actor;
     const aiK = npcMult(actId);
-    const variant = (decl as Declared & { variant?: string }).variant;
+    const variant = (decl as { variant?: string }).variant;
     const rawDef = api.session.content.actions[decl.action];
     const def = resolveVariantDef(rawDef, variant);
     const actor = api.character(actId);
@@ -1570,6 +1737,8 @@ function createRun(
     if (aim) api.faceToward(actId, aim);
     const dist = origin && targetPoint ? origin.distanceTo(targetPoint) : 0;
     let style = actionStyle(def, !!actor?.equipment?.hasRanged, dist);
+    if (decl.action === 'giantApeRock' || decl.action === 'giantBoulder' || decl.action === 'seraphLongbow')
+      style = 'ranged';
     const isBeastBite = BEAST_BITES.has(decl.action);
     if (isBeastBite || decl.action === 'spiritualWeaponStrike') style = 'melee';
     let dtype = actionDamageType(def);
@@ -1601,13 +1770,9 @@ function createRun(
     // Shield and other afterRoll reactions can revise a roll in place. Keep the
     // original chunk boundary, but play one shot, using the final outcome.
     type AttackRoll = Extract<GameEvent, { t: 'roll' }>;
-    const attackRolls: AttackRoll[] = [];
-    const finalRolls = new Map<string, AttackRoll>();
-    for (const e of group) {
-      if (e.t !== 'roll' || e.roll.kind !== 'attack' || e.roll.who !== actId) continue;
-      if (!e.roll.id || !finalRolls.has(e.roll.id)) attackRolls.push(e);
-      if (e.roll.id) finalRolls.set(e.roll.id, e);
-    }
+    const attackRolls = group.filter(
+      (e): e is AttackRoll => e.t === 'roll' && e.roll.kind === 'attack' && e.roll.who === actId,
+    );
     const ranged = style === 'ranged' || style === 'spellAttack';
     const targetedFlight = style === 'spellTarget' && !!firstTarget && !NON_PROJECTILE_TARGET_SPELLS.has(action);
     const projectile =
@@ -1616,7 +1781,8 @@ function createRun(
       action === 'throwPotion' ||
       (attackRolls.length ? ranged : targetedFlight);
     if (TELEPORT_PORTAL_STYLE[action]) pendingPortalStyle = TELEPORT_PORTAL_STYLE[action] ?? null;
-    const area = def?.targeting.type === 'area' ? toMeters(def.targeting.size) : 1.6;
+    const rawArea = def?.targeting.type === 'area' ? toMeters(def.targeting.size) : 1.6;
+    const area = Number.isFinite(rawArea) ? THREE.MathUtils.clamp(rawArea, 0.1, 120) : 1.6;
     const hazard = group.find(
       (g): g is Extract<GameEvent, { t: 'hazard' }> => g.t === 'hazard' && g.op !== 'removed',
     )?.hazard;
@@ -1624,7 +1790,7 @@ function createRun(
     const beam = shape === 'line' || shape === 'cone';
     const beamDir =
       beam && aim && origin
-        ? (direction ? new THREE.Vector3().copy(direction) : aim.clone().sub(origin)).setY(0).normalize()
+        ? horizontal(direction ? new THREE.Vector3().copy(direction) : aim.clone().sub(origin))
         : null;
     const moonStart =
       (action === 'moveMoonbeam' ||
@@ -1658,7 +1824,7 @@ function createRun(
         : hazard?.center;
     const interrupted = group.some((event, i) => {
       if (event.t !== 'reactionUsed' || event.reaction !== 'counterspell') return false;
-      const save = group[i + 1];
+      const save = group.slice(i + 1).find((e) => e.t === 'roll' && e.roll.who === actId && e.roll.kind === 'save');
       return (
         save?.t === 'roll' &&
         save.roll.kind === 'save' &&
@@ -1766,7 +1932,7 @@ function createRun(
     const anim = actionAnimation(action, style, actor?.equipment?.twoHanded);
     const orb = action === 'chromaticOrb';
     const blast = action === 'eldritchBlast';
-    const singleCast = style === 'spellAttack' || orb || blast;
+    const singleCast = style === 'spellAttack' || orb || blast || action === 'steelWindStrike';
     let lastContact: THREE.Vector3 | null = null;
     const biteImpact = (chest: THREE.Vector3) => {
       const dire = decl.action !== 'beastBite';
@@ -1780,7 +1946,7 @@ function createRun(
     if (attackRolls.length) {
       let propIndex = 0;
       for (const [ri, rollEv] of attackRolls.entries()) {
-        const resolved = finalRolls.get(rollEv.roll.id) ?? rollEv;
+        const resolved = rollEv;
         const r: RollBreakdown = resolved.roll;
         const prop = !r.against && propIndex < propPoints.length;
         const target = prop ? undefined : (r.against ?? firstTarget);
@@ -1788,9 +1954,11 @@ function createRun(
         const start = group.indexOf(rollEv);
         const nextRoll = attackRolls[ri + 1];
         const end = nextRoll ? group.indexOf(nextRoll) : group.length;
-        const chunk = group.slice(start + 1, end);
+        const segment = group.slice(start + 1, end);
+        const moveAt = segment.findIndex((e) => e.t === 'moved');
+        const chunk = moveAt < 0 ? segment : segment.slice(0, moveAt);
         handled.add(rollEv);
-        for (const c of chunk) handled.add(c);
+        for (const c of segment) handled.add(c);
         const tp = target ? api.point(target, 'chest') : (propPoint ?? null);
         if (tp) api.faceToward(actId, tp);
         if (ri && !ranged && camera) await camera.acquire(camera.pair(origin, tp));
@@ -1876,7 +2044,7 @@ function createRun(
               from,
               shotAim,
               {
-                ...(aiK > 1 ? { speed } : {}),
+                ...(aiK !== 1 ? { speed } : {}),
                 ...(orb ? { orb: true } : {}),
               },
               true,
@@ -1908,6 +2076,46 @@ function createRun(
               api.particles.combat?.burst(action, to, 0.95, aiK);
           }
         }
+        // A two-element weapon is one swing, not two flashes of the same signature.
+        const extra = EXTRA_STRIKES.get(action);
+        const signature = EPIC_STRIKES.has(action) || !!extra;
+        if (action === 'steelWindStrike' && destination && from) {
+          api.particles.combat?.link('eldritchBlast', lastContact ?? from, destination, 0.09 / aiK, ri);
+          lastContact = destination.clone();
+          await api.wait(sp(90, actId));
+        }
+        if (signature && destination && hitRoll && dmg.some((d) => d.target === target && d.resisted !== 'immune')) {
+          const fx = api.particles.combat;
+          const hand = api.point(actId, 'hand') ?? from;
+          if (extra) {
+            if (action === 'tailPush') fx?.thunder(destination, 1.3, aiK);
+            else if (action === 'fiendFire') fx?.fireball(destination, 0.95, aiK);
+            else {
+              fx?.slash(destination, extra, aiK);
+              if (action === 'fiendSlash') fx?.wave(destination, '#b1e54b', 1.14, 0.3 / aiK, true);
+              else if (extra === 'cold') fx?.shatter(destination, 1.15, aiK);
+              else if (action.startsWith('astral')) fx?.wave(destination, '#cf88ff', 1.18, 0.33 / aiK, true);
+              else if (action.startsWith('obsidian')) fx?.wave(destination, '#ff5425', 1.35, 0.26 / aiK, true);
+            }
+          } else if (action.startsWith('seraph')) {
+            if (action === 'seraphLongbow') fx?.sonicChime(destination, 1.15, '#ffec94', aiK);
+            else celestialSlash(destination, aiK);
+            fx?.wave(destination, '#ffcf41', 1.45, 0.32 / aiK, true);
+          } else if (action.startsWith('lich')) {
+            fx?.tollBell(destination, aiK);
+            if (action === 'lichTouch') fx?.shatter(destination, 0.85, aiK);
+            else fx?.wave(destination, '#48ffd1', 1.26, 0.28 / aiK, true);
+          } else if (action.startsWith('balor')) {
+            const whip = action === 'balorWhip' || (action === 'balorCombo' && ri % 2 === 1);
+            if (hand && whip) fx?.fireWhip(hand, destination, aiK);
+            else if (hand) fx?.stormBolt(hand, destination, aiK);
+            fx?.slash(destination, whip ? 'fire' : 'lightning', aiK);
+          } else {
+            fx?.slash(destination, 'necrotic', aiK);
+            fx?.wave(destination, '#f296ff', 1.38, 0.38 / aiK, true);
+            fx?.wave(destination, '#ffc056', 0.93, 0.21 / aiK, true);
+          }
+        }
         // Точный момент контакта (для ближнего — на impact анимации, для дальнего — после полёта снаряда).
         impact([
           resolved,
@@ -1917,8 +2125,7 @@ function createRun(
           ),
         ]);
         // Урон куска — всем, кого он задел: цели броска (с критом броска), себе, шипам, брызгам.
-        const lethal = (id: EntityId) =>
-          chunk.some((e) => e.t === 'life' && e.who === id && (e.state === 'dead' || e.state === 'downed'));
+        const struck = new Set<EntityId>();
         if (target && !hitRoll && !dmg.some((d) => d.target === target)) {
           await miss(target, from, missPoint, style === 'spellAttack' ? rollDtype : undefined, actId);
         }
@@ -1926,7 +2133,16 @@ function createRun(
           const onTarget = d.target === target;
           if (!onTarget && camera) await camera.acquire(api.point(d.target, 'chest'), false);
           const src = onTarget ? from : d.source ? api.point(d.source, 'chest') : null;
-          let customSlash = false;
+          if (d.resisted === 'immune') {
+            await hit(d.target, d.type, src, false, false, false, actId, false, 'immune');
+            continue;
+          }
+          if (struck.has(d.target)) {
+            secondaryHit(d, src, aiK);
+            continue;
+          }
+          struck.add(d.target);
+          let customSlash = signature;
           if (onTarget && decl.action === 'eldritchBlast') {
             const chest = api.point(d.target, 'chest');
             if (chest) api.particles.combat?.eldritchImpact(chest, aiK);
@@ -2031,13 +2247,17 @@ function createRun(
             d.type,
             src,
             d.crit || (onTarget && crit),
-            lethal(d.target),
+            dmg.some((part) => part.target === d.target && lethalHits.has(part)),
             onTarget ? !customSlash && !ranged && anim !== 'cast' : undefined,
             actId,
             onTarget && isSpiritualStrike,
+            d.resisted,
+            d.amount >= 12 || anim === 'attack_heavy' || anim === 'smite_cleave' || /smite/i.test(action),
           );
         }
         for (const e of chunk) if (e.t !== 'damage') await presentEvent(e, false, actId);
+        // A pull can separate two attacks. Resolve landing effects before the next swing.
+        if (moveAt >= 0) for (const event of segment.slice(moveAt)) await presentEvent(event, false, actId);
         if (h && !(nextRoll && singleCast)) await withTimeout(h.done, sp(ranged ? 350 : 500, actId));
         if (settle) await settle;
         if (style === 'ranged') actor?.equipment?.wield('melee');
@@ -2058,7 +2278,48 @@ function createRun(
       const fx = api.particles.combat;
       const ground = api.point(actId, 'feet');
       if (action === 'divineSpark' && style === 'heal' && ground) fx?.dawn(ground, 1.7, aiK);
-      if (HIGH_SPELLS.has(action)) {
+      if ((action === 'forcefulHand' || action === 'graspingHand' || action === 'interposingHand') && aim) {
+        if (action === 'interposingHand')
+          fx?.shield(aim, firstTarget ? api.character(firstTarget)?.height : undefined, aiK);
+        else if (action === 'forcefulHand') {
+          if (hand) fx?.link('eldritchBlast', hand, aim, 0.12 / aiK);
+          fx?.wave(aim, '#9cebff', 1.45, 0.24 / aiK, true);
+        } else {
+          for (const y of [-0.3, 0, 0.3]) fx?.wave(aim.clone().addScaledVector(UP_VEC, y), '#bc8aff', 0.82, 0.4 / aiK);
+        }
+      } else if (action === 'holyBurst' && ground) {
+        fx?.dawn(ground, area, aiK);
+        fx?.sonicChime(ground, area, '#ffe073', aiK);
+      } else if ((action === 'naturesVeil' || action === 'psychicVeil') && ground) {
+        fx?.wave(ground, action === 'naturesVeil' ? '#6df098' : '#bf76ff', 1.38, 0.4 / aiK);
+      } else if (action === 'tireless' && ground) fx?.empower('secondWind', ground, aiK);
+      else if (action === 'contactPatron' && origin) fx?.tollBell(origin, aiK);
+      else if (action === 'versatileTrickster' && aim) fx?.viciousMockery(aim, aiK);
+      else if (action === 'bulwarkOfForce') {
+        for (const id of targetIds) {
+          const chest = api.point(id, 'chest');
+          if (chest) fx?.wardDeflect(chest, origin, 'projected', api.character(id)?.height ?? 1.7, aiK);
+        }
+      } else if (EPIC_NOVAS.has(action) && ground) {
+        const radius = Math.max(2, area);
+        if (action === 'searingBurst') {
+          fx?.dawn(ground, radius, aiK);
+          fx?.wave(ground, '#ff641c', radius, 0.48 / aiK);
+        } else if (action === 'disruptLife') {
+          fx?.blightWither(ground, aiK);
+          fx?.wave(ground, '#49e9b6', radius, 0.65 / aiK);
+        } else {
+          fx?.sonicChime(ground, radius, '#ffc651', aiK);
+          fx?.wave(ground, '#af54ff', radius, 0.54 / aiK);
+        }
+        api.flash(
+          origin ?? ground,
+          action === 'disruptLife' ? '#52ffdc' : action === 'eclipseWave' ? '#df8aff' : '#ffd047',
+          13,
+          0.42 / aiK,
+        );
+        api.shake(0.19);
+      } else if (HIGH_SPELLS.has(action)) {
         const castFrom = hand ?? origin ?? ground ?? aim ?? new THREE.Vector3();
         const extraPoints = (decl.targets as { points?: Vec3[] }).points ?? [];
         const wallProps = decl.targets.props ?? [];
@@ -2224,6 +2485,10 @@ function createRun(
           );
           api.shake(action === 'prismaticSpray' ? 0.34 : 0.28);
           await api.wait(sp(280, actId));
+        } else if ((action === 'wallOfStone' || action === 'wallOfForce') && hazard?.end) {
+          const at = new THREE.Vector3().copy(hazard.center);
+          fx?.highSpell({ action, from: castFrom, at, targets: [new THREE.Vector3().copy(hazard.end)], speed: aiK });
+          await api.wait(sp(210, actId));
         } else if (action === 'fingerOfDeath') {
           const atPt = (firstTarget ? api.point(firstTarget, 'chest') : null) ?? aim ?? castFrom;
           const lethal = group.some((ev) => ev.t === 'life' && ev.state === 'dead');
@@ -2620,6 +2885,10 @@ function createRun(
         }
         await api.wait(sp(280, actId));
       } else if (
+        decl.action === 'epicTeleport' ||
+        decl.action === 'arcaneCharge' ||
+        decl.action === 'moonlightStep' ||
+        decl.action === 'fiendTeleport' ||
         decl.action === 'dimensionDoor' ||
         decl.action === 'shadowStep' ||
         decl.action === 'trickstersTransposition' ||
@@ -2694,7 +2963,7 @@ function createRun(
           const fallbackPt =
             aim ??
             (ground && direction
-              ? ground.clone().add(new THREE.Vector3(direction.x, 0, direction.z).normalize().multiplyScalar(3))
+              ? ground.clone().add(horizontal(new THREE.Vector3(direction.x, 0, direction.z)).multiplyScalar(3))
               : ground);
           if (fallbackPt) {
             fx?.mindEffect('compulsion', fallbackPt, Math.min(area, 3.6), aiK);
@@ -3026,7 +3295,7 @@ function createRun(
       } else if (style === 'area' && hand && aim) {
         const len = area;
         if (beam) {
-          const dir = beamDir ?? aim.clone().sub(hand).setY(0).normalize();
+          const dir = beamDir ?? horizontal(aim.clone().sub(hand));
           if (decl.action === 'lightningBolt') {
             const start = origin ?? hand;
             fx?.lightning(start, dir, len, aiK);
@@ -3035,7 +3304,11 @@ function createRun(
             api.flash(hand, '#51efff', 14, 0.32 / aiK);
             api.shake(0.24);
           } else if (dtype === 'fire') {
-            flameCone(api.particles, hand, dir, len);
+            flameCone(api.particles, hand, dir, len, aiK);
+            if (action === 'obsidianBreath' || action === 'spiritBreath') {
+              fx?.wave(hand, action === 'spiritBreath' ? '#9ffaff' : '#ff421c', 1.3, 0.32 / aiK, true);
+              if (action === 'obsidianBreath') api.shake(0.2);
+            }
             api.flash(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', 12, 0.9 / aiK);
           } else
             impactBurst(
@@ -3087,7 +3360,7 @@ function createRun(
                 kind,
                 hand,
                 to,
-                aiK > 1 ? { speed: defaultProjectileSpeed(kind) * aiK } : {},
+                aiK !== 1 ? { speed: defaultProjectileSpeed(kind) * aiK } : {},
                 i === 0,
                 lastContact,
               );
@@ -3098,10 +3371,19 @@ function createRun(
                 if (damage?.t === 'damage') {
                   handled.add(damage);
                   impact([damage]);
-                  const lethal = group.some(
-                    (e) => e.t === 'life' && e.who === id && (e.state === 'dead' || e.state === 'downed'),
-                  );
-                  hit(id, damage.type, hand, damage.crit, lethal, false, actId).catch(swallow);
+                  const lethal = lethalHits.has(damage);
+                  hit(
+                    id,
+                    damage.type,
+                    hand,
+                    damage.crit,
+                    lethal,
+                    false,
+                    actId,
+                    false,
+                    damage.resisted,
+                    damage.amount >= 12,
+                  ).catch(swallow);
                 }
               }
               return shifted;
@@ -3170,7 +3452,7 @@ function createRun(
           e.roll.kind === 'save' &&
           (e.roll.outcome === 'success' || e.roll.outcome === 'critSuccess') &&
           !deflected.has(e.roll.who) &&
-          !group.some((d) => d.t === 'damage' && d.target === e.roll.who && d.amount > 0)
+          !group.some((d) => d.t === 'damage' && d.target === e.roll.who && (d.amount > 0 || d.resisted === 'immune'))
         ) {
           deflected.add(e.roll.who);
           deflect(e.roll.who, actId);
@@ -3178,12 +3460,21 @@ function createRun(
       }
       // Урон по всем целям области почти одновременно; для AoE направление искр — из центра взрыва `aim`.
       const hitFrom = style === 'area' && aim ? aim : hand;
+      const areaStruck = new Set<EntityId>();
+      const areaLethal = new Set<EntityId>();
+      for (const d of group) if (d.t === 'damage' && lethalHits.has(d)) areaLethal.add(d.target);
       for (const e of group) {
         if (e.t === 'damage' && !handled.has(e)) {
           handled.add(e);
-          const lethal = group.some(
-            (x) => x.t === 'life' && x.who === e.target && (x.state === 'dead' || x.state === 'downed'),
-          );
+          if (e.amount === 0 && deflected.has(e.target)) continue;
+          if (style === 'area' && e.resisted !== 'immune') {
+            if (areaStruck.has(e.target)) {
+              secondaryHit(e, hitFrom, aiK);
+              continue;
+            }
+            areaStruck.add(e.target);
+          }
+          const lethal = style === 'area' ? areaLethal.has(e.target) : lethalHits.has(e);
           const spectral = isSpiritualStrike && e.target === firstTarget;
           hit(
             e.target,
@@ -3194,6 +3485,8 @@ function createRun(
             style === 'melee' && !spectral && !isBeastBite,
             actId,
             spectral,
+            e.resisted,
+            e.amount >= 12 || /smite/i.test(action),
           ).catch(swallow);
         }
       }
@@ -3206,6 +3499,25 @@ function createRun(
   }
 
   return async (events) => {
+    // afterRoll can rewrite the same roll. Keep its original place, show only the final outcome.
+    const final = new Map<string, GameEvent>();
+    const lastDamage = new Map<EntityId, GameEvent>();
+    for (const e of events) {
+      if (e.t === 'roll' && e.roll.id) final.set(e.roll.id, e);
+      if (e.t === 'damage' && e.resisted !== 'immune' && e.amount > 0) lastDamage.set(e.target, e);
+      if (e.t === 'healed') lastDamage.delete(e.target);
+      if (e.t === 'life') {
+        const d = lastDamage.get(e.who);
+        if (d && (e.state === 'dead' || e.state === 'downed')) lethalHits.add(d);
+        lastDamage.delete(e.who);
+      }
+    }
+    events = events.flatMap((e) => {
+      if (e.t !== 'roll' || !e.roll.id) return [e];
+      const result = final.get(e.roll.id);
+      final.delete(e.roll.id);
+      return result ? [result] : [];
+    });
     let i = 0;
     while (i < events.length) {
       check();
@@ -3235,10 +3547,19 @@ function createRun(
           continue;
         }
         let stocked = false;
-        const stock = () => {
+        const stock = async () => {
           stocked = true;
-          const blink = nextEv?.t === 'moved' && nextEv.kind === 'teleport' && nextEv.actor === e.actor;
-          return presentAction(e, group, blink ? nextEv.path[0] : undefined);
+          // Arrival damage belongs to this action but must not ride the initial projectile.
+          const firstMove = group.findIndex((g) => g.t === 'moved');
+          const hasAttackBeforeMove = group.some(
+            (g, i) => i < firstMove && g.t === 'roll' && g.roll.kind === 'attack' && g.roll.who === e.actor,
+          );
+          const moveIndex = hasAttackBeforeMove ? -1 : firstMove;
+          const move = group[moveIndex];
+          const blink = move?.t === 'moved' && move.actor === e.actor && move.kind === 'teleport';
+          await presentAction(e, moveIndex < 0 ? group : group.slice(0, moveIndex), blink ? move.path[0] : undefined);
+          if (moveIndex >= 0) for (const event of group.slice(moveIndex)) await presentEvent(event, false, e.actor);
+          pendingPortalStyle = null;
         };
         if (!hooks.presentOverride || !(await overridden(e, stock, 1 + group.length))) await stock();
         else if (!stocked) for (const g of group) await presentEvent(g);

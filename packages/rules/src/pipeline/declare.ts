@@ -4,7 +4,7 @@
  * с объяснением всех причин отказа (`CondResult`, коды → `rules.reason.<code>`).
  */
 
-import { inNullField } from '../combat/antimagic';
+import { inNullField, magicalAction, spellCircle, suppressed } from '../combat/antimagic';
 import {
   BASIC_POLYMORPH_ACTIONS,
   beastFormActions,
@@ -263,6 +263,7 @@ export function canUseHaste(state: GameState, c: Creature, def: ActionDef): bool
   return (
     def.economy === 'action' &&
     !state.combat?.turn.hasteUsed &&
+    !inNullField(state, c.pos, c.size) &&
     c.statuses.some((s) => s.statusId === 'haste') &&
     (isAttackActionPart(def) || ['dash', 'disengage', 'hide', 'utilize'].includes(def.id))
   );
@@ -270,12 +271,7 @@ export function canUseHaste(state: GameState, c: Creature, def: ActionDef): bool
 
 // D&D 2024 Action Surge: one additional action, except the Magic action (spells).
 export function canUseSurge(state: GameState, def: ActionDef): boolean {
-  return (
-    def.economy === 'action' &&
-    (state.combat?.turn.surgeActionsLeft ?? 0) > 0 &&
-    !def.spell &&
-    !def.tags.includes('spell')
-  );
+  return def.economy === 'action' && (state.combat?.turn.surgeActionsLeft ?? 0) > 0 && !magicalAction(def);
 }
 
 // ─── Оружие ─────────────────────────────────────────────────────────────────
@@ -533,7 +529,9 @@ export function actionRange(
     c.features.includes('improvedElementalFury') &&
     c.features.includes('potentSpellcastingDruid') &&
     content.lists.druidCantrips?.items.includes(def.id);
-  return distant || improved ? baseMeters * 2 : baseMeters;
+  const level = characterLevel(c);
+  const scale = def.id === 'spareTheDying' ? 2 ** [5, 11, 17].filter((n) => level >= n).length : 1;
+  return (baseMeters * scale + (improved ? toMeters({ ft: 300 }) : 0)) * (distant ? 2 : 1);
 }
 
 // ─── Проверка ───────────────────────────────────────────────────────────────
@@ -610,7 +608,7 @@ function costReasons(
       if (have < cost.amount) out.push({ code: 'noSpellSlot', params: { res: cost.res, level } });
       const turn = state.combat?.turn;
       if (turn?.actorId === c.id && turn.spellSlotSpentThisTurn && cost.res === 'spellSlot' && def.spell) {
-        out.push({ code: 'oneSpellSlotPerTurn' });
+        out.push({ code: def.economy === 'bonus' ? 'spellBlockedBonusRule' : 'oneSpellSlotPerTurn' });
       }
     } else if ((r?.current ?? 0) < cost.amount) {
       out.push({ code: 'noResource', params: { res: cost.res } });
@@ -778,8 +776,20 @@ export function validateAction(
   if (def.id === 'steadyAim' && !c.features.includes('infiltrationExpertise') && state.combat?.turn.moved)
     reasons.push({ code: 'alreadyMoved' });
 
-  if (isBanished(state, c, content) || activeStatusIds(c, content, state).has('incapacitated'))
-    reasons.push({ code: 'incapacitated' });
+  const statuses = activeStatusIds(c, content, state);
+  if (isBanished(state, c, content)) reasons.push({ code: 'targetBanished' });
+  else if (statuses.has('incapacitated'))
+    reasons.push({
+      code: statuses.has('unconscious')
+        ? 'incapacitatedUnconscious'
+        : statuses.has('petrified')
+          ? 'incapacitatedPetrified'
+          : statuses.has('paralyzed')
+            ? 'incapacitatedParalyzed'
+            : statuses.has('stunned')
+              ? 'incapacitatedStunned'
+              : 'incapacitated',
+    });
   if (def.economy === 'action' && blocked(state, c, content, 'actions')) reasons.push({ code: 'actionsBlocked' });
   if (
     def.economy === 'bonus' &&
@@ -792,11 +802,14 @@ export function validateAction(
     c.grantedActions?.some((g) => g.action === def.id && g.concentrationOf === c.id) &&
     c.concentration &&
     content.actions[c.concentration.actionId]?.spell;
-  if (def.spell || def.tags.includes('spell') || repeatsSpell) {
+  if (magicalAction(def) || repeatsSpell) {
     const moon =
       featuresOf(c, content).includes('circleForms') &&
       ['cureWounds', 'moonbeam', 'starryWisp', 'conjureAnimals', 'fountOfMoonlight'].includes(def.id);
-    if (
+    if (inNullField(state, c.pos, c.size)) reasons.push({ code: 'spellBlockedAntimagic' });
+    else if (statuses.has('befuddlement')) reasons.push({ code: 'spellBlockedBefuddled' });
+    else if (statuses.has('rage') && def.spell) reasons.push({ code: 'spellBlockedRage' });
+    else if (
       collectModifiers(state, c.id, content).some(
         ({ mod, source }) =>
           mod.m === 'block' &&
@@ -870,7 +883,8 @@ export function validateAction(
   const firstTarget = safeTargets.entities?.[0];
   if (
     def.id === 'escapeRestraint' &&
-    (!activeStatusIds(c, content, state).has('restrained') || activeStatusIds(c, content, state).has('whirlwindCaught'))
+    (!c.statuses.some((s) => s.statusId === 'restrained' && !suppressed(state, c, s, content)) ||
+      activeStatusIds(c, content, state).has('whirlwindCaught'))
   )
     reasons.push({ code: 'invalidTarget' });
   if (def.requires) {
@@ -951,12 +965,13 @@ function targetReasons(
         out.push({ code: 'unknownTarget', params: { target: id } });
         continue;
       }
-      if (
-        def.spell &&
-        (inNullField(state, tc.pos, tc.size) ||
-          (def.spell.school === 'divination' && activeStatusIds(tc, content, state).has('mindBlank')))
-      )
-        out.push({ code: 'invalidTarget', params: { target: id } });
+      const circle = spellCircle(def);
+      if (magicalAction(def) && inNullField(state, tc.pos, tc.size))
+        out.push({ code: 'targetInAntimagic', params: { target: id } });
+      else if (circle !== undefined && globeBlocksSpell(state, c.pos, tc.pos, circle))
+        out.push({ code: 'blockedByGlobe', params: { target: id } });
+      if (def.spell?.school === 'divination' && activeStatusIds(tc, content, state).has('mindBlank'))
+        out.push({ code: 'mindBlankImmune', params: { target: id } });
       if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
       if (def.id === 'polymorph') {
         if (tc.hp.current <= 0) out.push({ code: 'invalidTarget', params: { target: id } });
@@ -968,13 +983,17 @@ function targetReasons(
           if (!form.harmless) {
             const lvl = characterLevel(tc);
             const targetMaxCr = lvl > 0 ? lvl : (templateOf(tc, content)?.cr ?? 0);
-            if (form.cr > targetMaxCr) out.push({ code: 'invalidTarget', params: { target: id } });
+            if (form.cr > targetMaxCr)
+              out.push({ code: 'polymorphCrTooHigh', params: { target: id, cr: form.cr, max: targetMaxCr } });
           }
         }
       }
-      if (id !== c.id && isBanished(state, tc, content)) out.push({ code: 'invalidTarget', params: { target: id } });
-      if (id !== c.id && (isEnclosedSphere(state, tc, content) || isEnclosedSphere(state, c, content))) {
-        out.push({ code: 'invalidTarget', params: { target: id } });
+      if (id !== c.id && isBanished(state, tc, content)) out.push({ code: 'targetBanished', params: { target: id } });
+      if (
+        id !== c.id &&
+        ((def.id !== 'disintegrate' && isEnclosedSphere(state, tc, content)) || isEnclosedSphere(state, c, content))
+      ) {
+        out.push({ code: 'enclosedInSphere', params: { target: id } });
       }
       if (tc.fled) out.push({ code: 'invalidTarget', params: { target: id } });
       if (sword && wallBlocks(state, content, sword.center, tc.pos, 'blocksMovement'))
@@ -1013,8 +1032,7 @@ function targetReasons(
         def.id !== 'hailOfThorns';
       if (
         id !== origin.id &&
-        ((def.spell && globeBlocksSpell(state, c.pos, tc.pos, def.spell.level)) ||
-          wallBlocks(state, content, origin.pos, tc.pos, 'blocksProjectiles') ||
+        (wallBlocks(state, content, origin.pos, tc.pos, 'blocksProjectiles') ||
           (los && !los(origin.id, id)) ||
           (needsSight &&
             !evaluateCondition(
@@ -1047,8 +1065,10 @@ function targetReasons(
       else {
         const d = distanceToPoint(c, p.pos);
         if (d > range + EPS) out.push({ code: 'tooFar', params: { m: range, prop: pid } });
+        const level = spellCircle(def);
+        if (level !== undefined && globeBlocksSpell(state, c.pos, p.pos, level))
+          out.push({ code: inNullField(state, p.pos) ? 'targetInAntimagic' : 'blockedByGlobe', params: { prop: pid } });
         if (
-          (def.spell && globeBlocksSpell(state, c.pos, p.pos, def.spell.level)) ||
           wallBlocks(state, content, c.pos, p.pos, 'blocksProjectiles', pid) ||
           (!wall && def.resolution.kind !== 'attack' && obscured(state, content, c, p.pos, d)) ||
           (map &&
@@ -1062,7 +1082,11 @@ function targetReasons(
     }
   } else if (t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
     const p = safeTargets.point;
-    if (p && def.spell && t.type === 'point' && inNullField(state, p)) out.push({ code: 'invalidTarget' });
+    const circle = spellCircle(def);
+    if (p && t.type === 'point' && magicalAction(def)) {
+      if (inNullField(state, p)) out.push({ code: 'targetInAntimagic' });
+      else if (circle !== undefined && globeBlocksSpell(state, c.pos, p, circle)) out.push({ code: 'blockedByGlobe' });
+    }
     if (p && def.spell && !def.tags.includes('movement') && wallBlocks(state, content, c.pos, p, 'blocksProjectiles'))
       out.push({ code: 'noLineOfSight' });
     const moveHazardFx = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find(
@@ -1125,7 +1149,8 @@ function targetReasons(
       if (t.type === 'point' && distance <= range + EPS) {
         const summon = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find((e) => e.e === 'summon');
         const template = summon && content.creatures[summon.creature];
-        if (template && !summonLanding(state, map, p, template.size, c, range)) out.push({ code: 'invalidPoint' });
+        if (template && !summonLanding(state, map, p, template.size, c, range, circle))
+          out.push({ code: 'invalidPoint' });
       }
       const moveFx = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find((e) => e.e === 'move');
       if (t.type === 'point' && moveFx) {

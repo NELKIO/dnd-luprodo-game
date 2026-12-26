@@ -241,6 +241,7 @@
 }
 .bl-teams {
   display: grid;
+  align-items: start;
   grid-template-columns: minmax(0, 1fr) 56px minmax(0, 1fr);
   margin-top: clamp(12px, 1.8vh, 24px);
 }
@@ -392,7 +393,9 @@
 }
 .bl button.bl-enemy {
   display: grid;
-  grid-template-columns: auto 1fr;
+  align-self: stretch;
+  min-height: 84px;
+  grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 10px;
 }
 .bl-enemy > :first-child {
@@ -612,7 +615,7 @@
   bottom: 0;
   z-index: 15;
   margin-top: auto;
-  background: #100b08f5;
+  background: #100b08;
   border-top: 1px solid var(--line);
   border-bottom: none;
   box-shadow: 0 -10px 24px #0008;

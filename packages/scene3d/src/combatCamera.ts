@@ -3,6 +3,7 @@ import type { EntityId, GameEvent, Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { PresentApi } from './present';
 
+const finite = (p: Vec3) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Scene bindings. Both the projection and the rig follow mode switches and resize. */
@@ -14,7 +15,8 @@ export function createCombatCamera(
   const screen = { x: 0, y: 0, visible: false };
   const isInSafeFrame = (p: Vec3, margin = 0.2) => {
     const { width, height } = host.size;
-    if (!width || !height) return false;
+    if (!(width > 0 && height > 0) || !finite(p)) return false;
+    margin = Number.isFinite(margin) ? THREE.MathUtils.clamp(margin, 0, 0.42) : 0.2;
     const { x, y, visible } = worldToScreen(host.camera, host.size, p, screen);
     // CSS fractions, not render pixels. Reserve initiative, portraits and the taller
     // bottom dock even for a loose movement shot. A tighter shot still contains centre.
@@ -28,6 +30,7 @@ export function createCombatCamera(
     );
   };
   function focusPoint(p: Vec3) {
+    if (!finite(p)) return;
     controller.stopFollow();
     const rig = controller.rig;
     rig.focus(p, { grounded: true, easeIn: distance(p, rig.target) > 3, damping: 19 });
@@ -48,7 +51,8 @@ export function createCombatCamera(
       return controller.follow(
         () => {
           const p = position(id);
-          if (p && !tracking && !isInSafeFrame(p)) tracking = true;
+          if (!p || !finite(p)) return null;
+          if (!tracking && !isInSafeFrame(p)) tracking = true;
           return tracking ? p : null;
         },
         { damping: onlyIfOffCenter ? 7 : 14 },
@@ -80,9 +84,9 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
     const state = api.session.getState?.();
     return state?.entities?.[id]?.controller === 'ai' || (state?.mode === 'combat' && api.session.input?.actor !== id);
   };
-  const visible = (p: Vec3, centre = false) => api.isInSafeFrame?.(p, centre ? 0.4 : 0.2);
+  const visible = (p: Vec3, centre = false) => api.isInSafeFrame?.(p, centre ? 0.29 : 0.2);
   function frame(p: Vec3 | null | undefined, centre = true) {
-    if (!enabled || !p || !api.focusPoint || visible(p, centre)) return false;
+    if (!enabled || !p || !finite(p) || !api.focusPoint || visible(p, centre)) return false;
     api.focusPoint(p);
     return true;
   }
@@ -90,7 +94,7 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
   // time: the rig smooths in real seconds. Bound the wait for clamped/unrendered points.
   async function acquire(p: Vec3 | null | undefined, centre = true) {
     if (!p || !frame(p, centre)) return false;
-    for (let i = 0; i < 5 && enabled && visible(p) === false; i++) await api.wait(50);
+    for (let i = 0; i < 3 && enabled && visible(p) === false; i++) await api.wait(50);
     return enabled;
   }
   function pair(from: THREE.Vector3 | null, to: THREE.Vector3 | null) {
@@ -116,7 +120,7 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
     const box = new THREE.Box3();
     for (const id of unique) {
       const p = api.point(id, 'chest');
-      if (p) box.expandByPoint(p);
+      if (p && finite(p)) box.expandByPoint(p);
     }
     return box.isEmpty() ? null : box.getCenter(new THREE.Vector3());
   }
@@ -127,7 +131,7 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
     return start.clone().addScaledVector(dir, d - Math.min(1.5, d * 0.35));
   }
   function flight(from: THREE.Vector3, to: THREE.Vector3, speed: number, previous?: THREE.Vector3 | null) {
-    if (!enabled || (!api.followPoint && !api.focusPoint)) return;
+    if (!enabled || !finite(from) || !finite(to) || (!api.followPoint && !api.focusPoint)) return;
     const start = previous ?? from;
     // Already watching the destination, or a very short shot: let it enter frame.
     // Keep an impact beat even if there's no reason to follow the projectile.
@@ -139,6 +143,7 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
       onUpdate(p: THREE.Vector3, progress: number) {
         // Never lerp back toward the hand for successive rays. Lead the last part
         // slightly to compensate for rig damping before the flash.
+        if (!finite(p) || !Number.isFinite(progress)) return;
         if (previous) point.lerpVectors(previous, to, THREE.MathUtils.smoothstep(progress, 0, 0.92));
         else point.copy(p).lerp(to, THREE.MathUtils.smoothstep(progress, 0.65, 1));
       },

@@ -555,6 +555,19 @@ const AURAS: Record<string, EmitterSpec> = {
     alpha: 0.82,
   },
   eyeRayRestrained: enchant('#ffd24a', '#a878ff'),
+  lichParalysis: enchant('#aafff4', '#3e659e'),
+  handCover: enchant('#e8faff', '#829dff'),
+  holyBurstBlindness: enchant('#fff9ec', '#ffd345'),
+  bulwarkOfForce: enchant('#efffff', '#459aff'),
+  smiteOfProtection: enchant('#fffade', '#ffaf3c'),
+  superiorHuntersDefense: enchant('#e8ff95', '#41985e'),
+  sunbeamBlindness: enchant('#ffffff', '#ffbf22'),
+  fiendAirborne: enchant('#ffac31', '#af240a'),
+  conjureFeyFrightened: enchant('#f287ff', '#673599'),
+  versatileDistracted: enchant('#ed9af8', '#668aff'),
+  banishingSmiteOpening: enchant('#fffbe3', '#a064ff'),
+  holyWeapon: enchant('#ffffff', '#ffd343'),
+  misled: enchant('#7cc0fe', '#9856c1'),
   generic: {
     layer: 'add',
     rate: 4,
@@ -994,6 +1007,7 @@ interface GroundAuraSpec {
 }
 
 const GROUND_AURAS: Readonly<Record<string, GroundAuraSpec>> = {
+  circleOfPower: { radius: 9, color: '#ffd150', accent: '#fff7db', opacity: 0.36, spin: -0.18 },
   auraOfProtection: { radius: 3.0, color: '#ffd966', accent: '#fff4c2', opacity: 0.46, spin: 0.25 },
   auraOfDevotion: { radius: 3.18, color: '#e8f4ff', accent: '#ffffff', opacity: 0.44, spin: -0.28 },
   auraOfWarding: { radius: 3.18, color: '#4ee694', accent: '#ffe074', opacity: 0.46, spin: 0.32 },
@@ -1481,9 +1495,9 @@ function antimagicFieldAura(follow: THREE.Object3D) {
   // Dark cool-void null hemisphere (`NormalBlending` so it unmistakably snuffs magic out)
   const domeGeo = new THREE.SphereGeometry(r, 36, 16, 0, TAU, 0, Math.PI / 2);
   const domeMat = new THREE.MeshBasicMaterial({
-    color: '#14102c',
+    color: '#14191b',
     transparent: true,
-    opacity: 0.2,
+    opacity: 0.12,
     side: THREE.DoubleSide,
     forceSinglePass: true,
     depthWrite: false,
@@ -1496,25 +1510,25 @@ function antimagicFieldAura(follow: THREE.Object3D) {
   const linesG = new SpellGeometry();
   for (let i = 0; i < 8; i++) {
     const a = (i * TAU) / 8;
-    linesG.piece(new THREE.TorusGeometry(r, 0.022, 4, 28, Math.PI / 2).rotateY(a), i % 2 ? '#8a7ce0' : '#c8c4e8');
+    linesG.piece(new THREE.TorusGeometry(r, 0.022, 4, 28, Math.PI / 2).rotateY(a), i % 2 ? '#384443' : '#bfcbca');
     // Cancelled-rune diamond markers along lower hemisphere
     const mx = Math.cos(a) * r * 0.94;
     const mz = Math.sin(a) * r * 0.94;
-    linesG.piece(new THREE.OctahedronGeometry(0.11).scale(0.65, 1.5, 0.65).translate(mx, r * 0.34, mz), '#dcd8ff');
+    linesG.piece(new THREE.OctahedronGeometry(0.11).scale(0.65, 1.5, 0.65).translate(mx, r * 0.34, mz), '#e3ede8');
   }
   for (const frac of [0.28, 0.6, 0.84]) {
     const rr = r * Math.sqrt(1 - frac * frac);
     linesG.piece(
       new THREE.TorusGeometry(rr, 0.02, 5, 48).rotateX(Math.PI / 2).translate(0, r * frac, 0),
-      frac === 0.6 ? '#b8b0f0' : '#7668cc',
+      frac === 0.6 ? '#c1caca' : '#455150',
     );
   }
   const latticeGeo = linesG.build();
   const latticeMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.66,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.42,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
     forceSinglePass: true,
     depthWrite: false,
@@ -1525,14 +1539,14 @@ function antimagicFieldAura(follow: THREE.Object3D) {
 
   // Crisp 10ft ground boundary ring so allies & enemies clearly see the suppression edge
   const rimG = new SpellGeometry();
-  rimG.piece(new THREE.RingGeometry(r - 0.14, r, 64).rotateX(-Math.PI / 2).translate(0, 0.06, 0), '#9084e8');
-  rimG.piece(new THREE.RingGeometry(r - 0.28, r - 0.22, 56).rotateX(-Math.PI / 2).translate(0, 0.055, 0), '#d4d0ff');
+  rimG.piece(new THREE.RingGeometry(r - 0.14, r, 64).rotateX(-Math.PI / 2).translate(0, 0.06, 0), '#162323');
+  rimG.piece(new THREE.RingGeometry(r - 0.28, r - 0.22, 56).rotateX(-Math.PI / 2).translate(0, 0.055, 0), '#e5eee7');
   const rimGeo = rimG.build();
   const rimMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
-    opacity: 0.72,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.85,
+    blending: THREE.NormalBlending,
     side: THREE.DoubleSide,
     forceSinglePass: true,
     depthWrite: false,
@@ -1545,10 +1559,10 @@ function antimagicFieldAura(follow: THREE.Object3D) {
   // Tilted counter-rotating null-ring bands orbiting inside the shell
   const orbitGeo = new THREE.TorusGeometry(r * 0.92, 0.024, 5, 48);
   const orbitMat = new THREE.MeshBasicMaterial({
-    color: '#b4a8ff',
+    color: '#abbcb8',
     transparent: true,
-    opacity: 0.44,
-    blending: THREE.AdditiveBlending,
+    opacity: 0.34,
+    blending: THREE.NormalBlending,
     depthWrite: false,
     toneMapped: false,
   });
@@ -1565,9 +1579,9 @@ function antimagicFieldAura(follow: THREE.Object3D) {
       lattice.rotation.y = -time * 0.22;
       rim.rotation.y = time * 0.14;
       orbitBand.rotation.z = time * 0.45;
-      domeMat.opacity = 0.18 + 0.05 * Math.sin(time * 2.1);
-      latticeMat.opacity = 0.54 + 0.16 * Math.cos(time * 1.9);
-      rimMat.opacity = 0.6 + 0.18 * Math.sin(time * 2.5);
+      domeMat.opacity = 0.11 + 0.025 * Math.sin(time * 2.1);
+      latticeMat.opacity = 0.4 + 0.09 * Math.cos(time * 1.9);
+      rimMat.opacity = 0.82 + 0.1 * Math.sin(time * 2.5);
     },
     stop() {
       group.removeFromParent();

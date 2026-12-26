@@ -31,7 +31,7 @@ export function receiveItem(d: Draft, c: Creature, itemId: string, op: 'gained' 
     s.party.gold = (s.party.gold ?? 0) + coins;
     delete s.items[itemId];
   } else c.inventory.push(itemId);
-  emit(s, out, { t: 'item', op, who: c.id, itemId });
+  emit(s, out, { t: 'item', op, who: c.id, itemId, defId: item.defId });
 }
 
 function unequip(d: Draft, c: Creature, slot: EquipSlot): void {
@@ -39,7 +39,7 @@ function unequip(d: Draft, c: Creature, slot: EquipSlot): void {
   if (!itemId) return;
   delete c.equipment[slot];
   c.inventory.push(itemId);
-  emit(d.s, d.out, { t: 'item', op: 'unequipped', who: c.id, slot, itemId });
+  emit(d.s, d.out, { t: 'item', op: 'unequipped', who: c.id, slot, itemId, defId: d.s.items[itemId]?.defId });
 }
 
 export function equip(d: Draft, cmd: Extract<Command, { t: 'equip' | 'unequip' }>): void {
@@ -69,7 +69,7 @@ export function equip(d: Draft, cmd: Extract<Command, { t: 'equip' | 'unequip' }
   unequip(d, c, slot);
   c.equipment[slot] = itemId;
   if (def.armor?.category === 'heavy') removeStatuses(s, actor, 'rage', content, out);
-  emit(s, out, { t: 'item', op: 'equipped', who: actor, slot, itemId });
+  emit(s, out, { t: 'item', op: 'equipped', who: actor, slot, itemId, defId: item.defId });
 }
 
 export function dropThrown(s: GameState, c: Creature, slot: EquipSlot, at: Vec3, out: GameEvent[]): void {
@@ -80,7 +80,7 @@ export function dropThrown(s: GameState, c: Creature, slot: EquipSlot, at: Vec3,
   s.pickups ??= {};
   s.pickups[prop] = { ...at };
   s.props[prop] = { open: true, lootIds: [itemId] };
-  emit(s, out, { t: 'item', op: 'dropped', who: c.id, slot, itemId, prop });
+  emit(s, out, { t: 'item', op: 'dropped', who: c.id, slot, itemId, prop, defId: s.items[itemId]?.defId });
   emit(s, out, { t: 'prop', prop, change: { open: true, lootIds: [itemId] } });
 }
 

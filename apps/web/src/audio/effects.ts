@@ -153,7 +153,8 @@ const impacts: Record<DamageType, (v: Voices, t: number) => void> = {
 };
 function impact(v: Voices, t: number, damage?: ImpactFlavor, crit = false) {
   // Keep the edge even on a graze. More damage adds body and lowers the pitch, not unbounded gain.
-  const weight = damage ? Math.min(1, Math.sqrt(damage.amount / 24)) : 0.6;
+  const weight =
+    damage && Number.isFinite(damage.amount) ? Math.min(1, Math.sqrt(Math.max(0, damage.amount) / 24)) : 0.6;
   const power = crit ? 1 : weight;
   v.snap(t, 4610, 0.32 + power * 0.11);
   v.noise(t + 0.004, 1390, 0.2 + power * 0.1, 0.17, { sweep: 425, saturate: true });
@@ -250,6 +251,73 @@ const recipes = {
     v.noise(t, 2470, 0.29, 0.37, { sweep: 610, saturate: true });
     v.snap(t + 0.132, 4010, 0.37);
     wood(v, t + 0.139, 417, 0.238);
+  },
+  immune(v, t) {
+    v.snap(t, 5700, 0.21);
+    clang(v, t, 1320, 0.12);
+    v.tone(t + 0.02, 2210, 0.075, 0.32, { to: 3610, pan: 0.35 });
+  },
+  resist(v, t) {
+    v.noise(t, 860, 0.2, 0.16, { filter: 'lowpass', sweep: 190 });
+    wood(v, t + 0.008, 165, 0.11);
+    v.drop(t, 78, 0.095, 0.19);
+  },
+  vulnerable(v, t, damage) {
+    impact(v, t, damage);
+    glass(v, t + 0.012, 0.079);
+    v.drop(t + 0.025, 46, 0.17, 0.38);
+  },
+  focusHeld(v, t) {
+    v.bell(t, 988, 0.088, 0.67);
+    v.bell(t + 0.04, 1482, 0.046, 0.42);
+  },
+  focusBroken(v, t) {
+    glass(v, t, 0.115);
+    v.tone(t, 780, 0.095, 0.46, { to: 89, glide: 0.19 });
+  },
+  conceal(v, t) {
+    v.noise(t, 3740, 0.15, 0.39, { attack: 0.05, sweep: 180, pan: -0.35 });
+    v.noise(t + 0.07, 1820, 0.12, 0.32, { sweep: 160, pan: 0.32 });
+  },
+  reveal(v, t) {
+    rush(v, t, 840, 0.18, 0.15);
+    v.snap(t + 0.09, 5720, 0.18);
+    v.bell(t + 0.1, 1580, 0.064, 0.31);
+  },
+  spellVoid(v, t) {
+    v.snap(t, 3850, 0.17);
+    v.tone(t, 320, 0.14, 0.49, { to: 53, pan: -0.35 });
+    v.noise(t, 1750, 0.24, 0.44, { sweep: 124, q: 2.1 });
+    rush(v, t + 0.14, 710, 0.17, 0.21, 0.42);
+  },
+  spellMind(v, t) {
+    v.snap(t, 4630, 0.17);
+    impacts.psychic(v, t);
+  },
+  spellQuake(v, t) {
+    v.snap(t, 3400, 0.2);
+    v.drop(t, 46, 0.24, 0.79);
+    scatter(v, t, 640, 0.21, 0.54);
+    wood(v, t + 0.085, 135, 0.17);
+  },
+  spellAcid(v, t) {
+    v.snap(t, 4290, 0.16);
+    fizz(v, t, 458, 0.47);
+  },
+  solarBlade(v, t) {
+    rush(v, t, 1120, 0.31, 0.16);
+    steel(v, t + 0.018, 896, 0.096);
+    v.bell(t + 0.048, 1570, 0.085, 0.87);
+  },
+  fireWhip(v, t) {
+    rush(v, t, 730, 0.29, 0.13, -0.65);
+    v.snap(t + 0.093, 6380, 0.4, 0.62);
+    crackle(v, t + 0.091, 3760, 0.23, 0.34);
+  },
+  eclipseBlade(v, t) {
+    clang(v, t, 330, 0.13);
+    rush(v, t, 350, 0.32, 0.19, 0.41);
+    v.tone(t + 0.04, 179, 0.13, 0.62, { wave: 'choir', to: 61 });
   },
   hit: impact,
   crit(v, t, damage) {
@@ -494,7 +562,9 @@ export const SFX_KINDS = Object.keys(recipes) as SfxKind[];
 export const isSfxKind = (x: unknown): x is SfxKind => typeof x === 'string' && Object.hasOwn(recipes, x);
 export function effectsChannel(kind: SfxKind) {
   if (/^ui|dialogue|turnStart/.test(kind)) return 'ui';
-  return /^(spell|spiritual|wild|heal|buff|crit|parry|shield|levelUp|combatStart|victory|defeat)/.test(kind)
+  return /^(spell|spiritual|wild|heal|buff|crit|parry|shield|immune|focus|solar|eclipse|levelUp|combatStart|victory|defeat)/.test(
+    kind,
+  )
     ? 'magic'
     : 'sfx';
 }

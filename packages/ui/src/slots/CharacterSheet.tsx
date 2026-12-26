@@ -91,6 +91,7 @@ function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
   const { session, setWindows } = useUi();
   const t = useT();
   const s = props.s;
+  const { conditionImmunities = [] } = s as typeof s & { conditionImmunities?: readonly string[] };
   const isParty = s.isPartyMember !== false;
   const profTip = useTip({ kind: 'rule', id: 'proficiency' });
   const dcTip = useTip({ kind: 'rule', id: 'spellSaveDc' });
@@ -287,13 +288,19 @@ function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
           <dt>{t('ui.sheet.saves')}</dt>
           <dd>{s.proficiencies.saves.map((a) => t(`rules.ability.${a}`)).join(', ') || t('ui.sheet.nothing')}</dd>
         </dl>
-        {s.defenses.length > 0 ? (
+        {s.defenses.length > 0 || conditionImmunities.length > 0 ? (
           <>
             <SectionTitle>{t('ui.sheet.defenses')}</SectionTitle>
             <div className="lp-chips">
               {s.defenses.map((d) => (
-                <Keyword key={d.type} tref={{ kind: 'rule', id: `damage.${d.type}` }}>
+                <Keyword key={`${d.type}-${d.level}`} tref={{ kind: 'rule', id: `damage.${d.type}` }}>
                   {t(`rules.glossary.damage.${d.type}.name`)} · {t(`ui.sheet.defense.${d.level}`)}
+                </Keyword>
+              ))}
+              {conditionImmunities.map((condition) => (
+                <Keyword key={`condition-${condition}`} tref={{ kind: 'status', id: condition }}>
+                  {t(session.content.statuses[condition]?.name ?? `content.core-srd521.status.${condition}.name`)} ·{' '}
+                  {t('ui.sheet.defense.immune')}
                 </Keyword>
               ))}
             </div>

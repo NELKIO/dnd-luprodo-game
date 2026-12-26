@@ -289,6 +289,8 @@ export function defaultProjectileSpeed(kind: ProjectileKind): number {
 }
 
 export function flightDuration(kind: ProjectileKind, dist: number, speed = defaultProjectileSpeed(kind)) {
+  if (!Number.isFinite(speed) || speed <= 0) speed = defaultProjectileSpeed(kind);
+  if (!Number.isFinite(dist)) dist = 0;
   const speedRatio = Math.max(1, speed / defaultProjectileSpeed(kind));
   return Math.max((isPhysicalProjectile(kind) ? 0.16 : kind === 'potion' ? 0.34 : 0.24) / speedRatio, dist / speed);
 }
@@ -434,6 +436,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
   return {
     group,
     fire(kind, from, to, opts = {}) {
+      if (!Number.isFinite(from.distanceToSquared(to))) return Promise.resolve();
       const obj = makeObj(kind);
       if (opts.orb) {
         obj.name = 'vfx:chromaticOrb';
@@ -447,8 +450,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       group.add(obj);
       const dist = from.distanceTo(to);
       // Заклинания летят медленнее стрел: глаз успевает прочитать снаряд и его след.
-      const baseSpeed = defaultProjectileSpeed(kind);
-      const speed = opts.speed ?? baseSpeed;
+      const speed = opts.speed;
       const trailSpec = TRAILS[kind];
       const trail = trailSpec ? ps.emit(trailSpec, obj) : null;
       const lightColor = LIGHT_OF[kind];
@@ -487,6 +489,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       });
     },
     update(dt) {
+      if (!Number.isFinite(dt) || dt < 0) return;
       for (let i = flights.length - 1; i >= 0; i--) {
         const f = flights[i] as Flight;
         f.t += dt;

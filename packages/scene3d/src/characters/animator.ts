@@ -552,6 +552,8 @@ export class Animator implements CharacterAnimator {
    * Без клипа — промисы разрешаются сразу (персонаж без анимации не блокирует подачу).
    */
   play(s: AnimState, opts: { variant?: number; timeScale?: number } = {}): PlayHandle {
+    if (opts.timeScale !== undefined && (!Number.isFinite(opts.timeScale) || opts.timeScale <= 0))
+      opts = { ...opts, timeScale: 1 };
     return this.withBaseHead(() => this.startAction(s, opts));
   }
 
@@ -698,6 +700,7 @@ export class Animator implements CharacterAnimator {
   }
 
   update(dt: number): void {
+    if (!Number.isFinite(dt) || dt < 0) return;
     // Голова: сброс к позе привязки → миксер (если в клипе есть scale-трек — перезапишет, нет — останется
     // база) → × `headScale`. Так голова всегда ровно `headScale` от позы и не накапливается от кадра к кадру.
     const head = this.headBone;

@@ -11,6 +11,7 @@
  *   областей с происхождением `self` (конус, линия, эманация «от себя»).
  */
 
+import { absentFromMap } from '../combat/antimagic';
 import { relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { isBanished, isEnclosedSphere } from '../modifiers/collect';
@@ -68,8 +69,7 @@ export function creatureCover(state: GameState, from: Vec3, to: Vec3, exclude: E
   const y0 = from.y + EYE_HEIGHT;
   const y1 = to.y + TARGET_CENTER_HEIGHT;
   for (const c of Object.values(state.entities)) {
-    if (exclude.includes(c.id) || c.life.state === 'dead' || c.statuses.some((s) => s.statusId === 'banished'))
-      continue;
+    if (exclude.includes(c.id) || c.life.state === 'dead' || c.fled || absentFromMap(state, c)) continue;
     const t = ((c.pos.x - from.x) * dx + (c.pos.z - from.z) * dz) / len2;
     if (t <= 0 || t >= 1) continue;
     const px = from.x + dx * t;
@@ -274,7 +274,7 @@ export function creaturesInArea(
       if (c.fled || c.life.state === 'dead' || c.id === a.exclude) return false;
       if (opts?.excludeNeutral && c.faction === 'neutral') return false;
       if (content && wallBlocks(state, content, a.origin, c.pos, 'blocksProjectiles')) return false;
-      const banished = content ? isBanished(state, c, content) : c.statuses.some((s) => s.statusId === 'banished');
+      const banished = content ? isBanished(state, c, content) : absentFromMap(state, c);
       if (banished) return false;
       const enclosed = content
         ? isEnclosedSphere(state, c, content)
@@ -302,7 +302,8 @@ export function hostileAdjacent(
     (x) =>
       x.id !== c.id &&
       x.life.state === 'alive' &&
-      !x.statuses.some((s) => s.statusId === 'banished') &&
+      !x.fled &&
+      !absentFromMap(state, x) &&
       relationOf(c, x) === 'enemy' &&
       creatureDistance(c, x) <= BASE_REACH + EPS &&
       !incapacitated(x) &&

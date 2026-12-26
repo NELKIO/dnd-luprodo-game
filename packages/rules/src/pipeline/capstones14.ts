@@ -46,7 +46,21 @@ export function capAction(def: ActionDef, c: Creature, variant?: string, slot?: 
         onSaveFail: def.outcomes.onSaveFail?.map((e) => (e.e === 'damage' ? { ...e, amount: { dice: '4d8' } } : e)),
       },
     };
-  if (id === 'travelAlongTheTree' && has(c, 'treeOpening')) return { ...def, economy: 'free' };
+  if (id === 'travelAlongTheTree') {
+    const group = variant === 'group';
+    return {
+      ...def,
+      economy: has(c, 'treeOpening') ? 'free' : def.economy,
+      ...(group
+        ? {
+            targeting: { type: 'point' as const, range: { ft: 150 } },
+            outcomes: {
+              once: [{ e: 'move' as const, who: 'self' as const, kind: 'teleport' as const, d: { ft: 150 } }],
+            },
+          }
+        : {}),
+    };
+  }
   if (id === 'oceanicGift') {
     const aura: Effect = { e: 'applyStatus', status: 'seaAuraWide', duration: { minutes: 10 }, to: 'target' };
     return { ...def, outcomes: { always: variant === 'both' ? [aura, { ...aura, to: 'self' }] : [aura] } };
@@ -181,7 +195,7 @@ export function travelParty(
             who: 'target',
             kind: 'teleport',
             from: 'self',
-            d: { ft: id === 'mistyStep' ? 40 : id === 'moonlightStep' ? 50 : 80 },
+            d: { ft: id === 'mistyStep' ? 40 : id === 'moonlightStep' ? 50 : 170 },
           },
         ],
         { roles: { self: c.id, target: x.id }, event: { action: id } },
@@ -249,7 +263,7 @@ export function finishCapCast(
       runEffects(
         state,
         session,
-        [{ e: 'damage', to: 'self', type: 'necrotic', amount: { dice: `${2 * level * repeats}d12` } }],
+        [{ e: 'damage', to: 'self', type: 'necrotic', amount: { dice: `${(repeats + 1) * level}d12` } }],
         { roles: { self: c.id }, event: { action: 'overchannel' } },
         out,
       );

@@ -44,6 +44,7 @@ export function CombatBannerCard(props: { item: CombatBannerItem }) {
       <div className="lp-cbanner__text">
         <strong className="lp-cbanner__title">{title}</strong>
         {item.subtitle ? <span className="lp-cbanner__sub">{t(item.subtitle)}</span> : null}
+        {item.description && <span className="lp-cbanner__description">{t(item.description)}</span>}
       </div>
       {item.portrait && item.icon ? (
         <span className="lp-cbanner__badge">
@@ -76,15 +77,20 @@ export const CombatBanner = memo(function CombatBanner(props: CombatBannerProps)
   const reactionOpen = useSessionValue((_vm, s) => Boolean(s.getState().pendingReaction));
 
   useEffect(() => {
-    director.setPaused(Boolean(cutInActive));
-  }, [director, cutInActive]);
+    director.setPaused(Boolean(cutInActive) || reactionOpen);
+  }, [director, cutInActive, reactionOpen]);
 
   if (!item) return null;
   const cls = ['lp-cbanners', cutInActive ? 'is-cutin-hidden' : '', reactionOpen ? 'is-reaction-open' : '']
     .filter(Boolean)
     .join(' ');
   return (
-    <div className={cls} aria-live="polite" aria-atomic="true" aria-hidden={cutInActive ? true : undefined}>
+    <div
+      className={cls}
+      aria-live="polite"
+      aria-atomic="true"
+      aria-hidden={cutInActive || reactionOpen ? true : undefined}
+    >
       <CombatBannerCard key={item.id} item={item} />
     </div>
   );

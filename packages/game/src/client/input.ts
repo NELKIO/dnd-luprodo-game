@@ -75,7 +75,7 @@ export function createInputController(deps: InputDeps): InputImpl {
   const shownHp = (c: Creature): number => {
     let hp = c.hp.current;
     for (const e of deps.presentation?.queued() ?? []) {
-      if (e.t === 'damage' && e.target === c.id) hp += e.amount;
+      if (e.t === 'damage' && e.target === c.id) hp += e.hpLost ?? e.amount;
       else if (e.t === 'healed' && e.target === c.id) hp -= e.amount;
     }
     return Math.max(0, Math.min(c.hp.max, hp));
@@ -132,7 +132,8 @@ export function createInputController(deps: InputDeps): InputImpl {
     const raw = deps.ctx.content.actions[mode.choice.action];
     if (!c || !raw) return false;
     const def = effectiveAction(raw, mode.choice, c);
-    if (deps.ctx.adapter.actionReasons(s, c.id, def.id, deps.ctx.content, mode.choice).length > 0) return false;
+    if (deps.ctx.adapter.actionReasons(s, c.id, def.id, deps.ctx.content, mode.choice, deps.ctx.map).length > 0)
+      return false;
     if (isSelfConfirmAction(def)) {
       return deps.ctx.adapter.planTargets(s, c.id, def, {}, deps.ctx, mode.choice).reasons.length === 0;
     }
@@ -151,7 +152,7 @@ export function createInputController(deps: InputDeps): InputImpl {
     const upcast = c && def ? upcastLevels(c, def) : undefined;
     const variants =
       mode.kind === 'targeting' && c && def
-        ? variantsForAction(s, c, def, deps.ctx.content, deps.ctx.adapter, mode.choice)
+        ? variantsForAction(s, c, def, deps.ctx.content, deps.ctx.adapter, mode.choice, deps.ctx.map)
         : undefined;
     const confirmable = canConfirmTargeting();
     return {
@@ -523,7 +524,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         ctl.confirmTargeting?.();
         return;
       }
-      const reasons = deps.ctx.adapter.actionReasons(s, actor, def.id, deps.ctx.content, choice);
+      const reasons = deps.ctx.adapter.actionReasons(s, actor, def.id, deps.ctx.content, choice, deps.ctx.map);
       if (reasons.length > 0) return reject('useAction', reasons);
       const effective = effectiveAction(def, choice, c);
       const t = effective.targeting;

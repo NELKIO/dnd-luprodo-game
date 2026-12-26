@@ -1,7 +1,7 @@
 import { trialCourtyard } from '@luprodo/content/packs/campaign-stage0/maps/trialCourtyard';
 import type { Command } from '@luprodo/rules';
 import { compileMap, groundHeightAt, inArea, isGameState, queries } from '@luprodo/rules';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createPresentationQueue } from '../src/client/presentation';
 import { createMockContent } from '../src/mock/content';
 import { FIXTURE_FILES, loadFixture } from '../src/mock/fixtures';
@@ -216,6 +216,7 @@ describe('MockSession', () => {
     const clock = fakeClock();
     const s = createMockSession('start', { clock: clock.now });
     const from = s.getState().entities.kairen?.pos;
+    s.live.setNpcSpeed(2);
     const r = s.send({ t: 'moveTo', actor: 'kairen', dest: { x: 16.25, y: 0, z: 10.25 } });
     expect(r.ok).toBe(true);
     if (!r.ok || !from) return;
@@ -277,6 +278,8 @@ describe('MockSession', () => {
     expect(h?.hitChance).toBeGreaterThan(0.05);
     expect(h?.hitChance).toBeLessThan(0.95);
     expect(h?.expectedDamage).toMatchObject({ dice: '1d10', type: 'fire', min: 1, max: 10, avg: 5.5 });
+    if (h?.hitChance === undefined) throw new Error('Missing Fire Bolt preview');
+    expect(h.expectedDamage?.expected).toBeCloseTo(5.5 * (h.hitChance + 0.05));
     expect(h?.valid).toBe(true);
     expect(h?.preview.length).toBeGreaterThan(0);
     expect(s.input.overlay.highlights.some((x) => x.entity === 'bandit2' && x.kind === 'target')).toBe(true);
@@ -367,6 +370,24 @@ describe('MockSession', () => {
     expect(s.presentation.presentedSeq).toBe(s.getState().seq);
   });
 
+  it('presentation: незавершённый длинный пакет отпускает очередь через 24 секунды', async () => {
+    vi.useFakeTimers();
+    try {
+      const q = createPresentationQueue(0);
+      const batch = loadFixture('combat').log.slice(-10);
+      expect(batch.length).toBeGreaterThan(6);
+      q.attach({ present: () => new Promise<void>(() => {}) });
+      q.enqueue(batch);
+      await vi.advanceTimersByTimeAsync(23999);
+      expect(q.isIdle()).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(q.isIdle()).toBe(true);
+      expect(q.presentedSeq).toBe(batch.at(-1)?.seq);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('presentation: синхронное исключение приёмника не вешает очередь', async () => {
     const log = loadFixture('combat').log;
     const [a, b] = log.slice(-2);
@@ -379,9 +400,15 @@ describe('MockSession', () => {
         throw new Error('sink');
       },
     });
-    q.enqueue([a]);
-    q.enqueue([b]);
-    await q.idle();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      q.enqueue([a]);
+      q.enqueue([b]);
+      await q.idle();
+      expect(warn).toHaveBeenCalledWith('presentation rejected', expect.any(Error));
+    } finally {
+      warn.mockRestore();
+    }
     expect(q.isIdle()).toBe(true);
     expect(q.presentedSeq).toBe(b.seq);
     expect(phases).toEqual(['start', 'impact', 'done', 'start', 'impact', 'done']);

@@ -570,7 +570,7 @@ describe('S4 shaders, postprocess, and materials', () => {
     highPost.applyPreset(resolveS4Settings('high'));
     expect(highPost.bloom?.intensity).toBeCloseTo(0.28);
     expect(highPost.bloom?.luminanceMaterial.threshold).toBeCloseTo(1.2);
-    expect(vignette.darkness).toBe(0.28);
+    expect(vignette.darkness).toBe(0.16);
     expect(added).toHaveLength(3);
     highPost.dispose();
 
@@ -618,7 +618,7 @@ describe('S4 shaders, postprocess, and materials', () => {
     const deadRoot = new THREE.Group();
     const entities = {
       ally1: { faction: 'party' as const },
-      enemy1: { faction: 'hostile' as const },
+      enemy1: { faction: 'hostile' as const, statuses: [] as { statusId: string }[] },
       dead1: { faction: 'hostile' as const },
     };
     const views: Record<string, { root: THREE.Group; animator: { baseState: string }; meshes: THREE.Mesh[] }> = {
@@ -697,6 +697,33 @@ describe('S4 shaders, postprocess, and materials', () => {
     expect(seenMaterials.get(enemyBody)?.r).toBeCloseTo(1, 5);
     expect(seenMaterials.get(enemyBody)?.g).toBeCloseTo(1, 5);
 
+    allyWeapon.visible = false;
+    for (const statusId of [
+      'invisible',
+      'greaterInvisibility',
+      'hidden',
+      'vanished',
+      'banished',
+      'maze',
+      'misled',
+      'psychicVeil',
+      'mistyEscapeVeil',
+    ]) {
+      entities.enemy1.statuses = [{ statusId }];
+      seenMaterials.clear();
+      post.teamInk?.update(fakeRenderer, prevTarget, 0.016);
+      expect([...seenMaterials.keys()], statusId).toEqual([allyBody]);
+    }
+    const hiddenParent = new THREE.Group();
+    hiddenParent.visible = false;
+    hiddenParent.add(allyWeapon);
+    allyWeapon.visible = true;
+    seenMaterials.clear();
+    post.teamInk?.update(fakeRenderer, prevTarget, 0.016);
+    expect([...seenMaterials.keys()]).toEqual([allyBody]);
+    expect(post.teamInk?.mask.depthTexture).toBeInstanceOf(THREE.DepthTexture);
+    expect(shader).toContain('readDepth(p)');
+    expect(post.teamInk?.getAttributes()).toBe(post.paletteDither?.getAttributes());
     // Исходные материалы и рендер-таргет восстановлены без утечки.
     expect(allyBody.material).toBe(origAllyMat);
     expect(allyWeapon.material).toBe(origWeaponMat);

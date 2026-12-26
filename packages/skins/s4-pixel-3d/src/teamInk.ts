@@ -1,6 +1,6 @@
 import type { GameSession } from '@luprodo/game';
-import type { Scene3D } from '@luprodo/scene3d';
-import { BlendFunction, Effect } from 'postprocessing';
+import { isStealthStatus, type Scene3D } from '@luprodo/scene3d';
+import { BlendFunction, Effect, EffectAttribute } from 'postprocessing';
 import * as THREE from 'three';
 
 // Packed linear RG8 values: R = faction priority (0 for hovered/interactable props), G = inspected/hovered/targeted.
@@ -8,17 +8,24 @@ import * as THREE from 'three';
 // as PaletteDitherEffect so EffectPass runs the two in declaration order.
 const ink = `
 uniform highp sampler2D uTeams;
+uniform highp sampler2D uTeamDepth;
+vec2 visibleTeam(vec2 p) {
+  vec2 team = texture2D(uTeams, p).rg;
+  if (max(team.r,team.g) == 0.) return team;
+  // Test the neighbour that owns the ink, not the background pixel receiving it.
+  return texture2D(uTeamDepth,p).r <= readDepth(p) + 0.000002 ? team : vec2(0.);
+}
 uniform float uPulse;
 uniform float uActive;
 vec2 teamCross(vec2 uv, vec2 d) {
-  vec2 h = max(texture2D(uTeams, uv + vec2(d.x,0.)).rg, texture2D(uTeams, uv - vec2(d.x,0.)).rg);
-  vec2 v = max(texture2D(uTeams, uv + vec2(0.,d.y)).rg, texture2D(uTeams, uv - vec2(0.,d.y)).rg);
+  vec2 h = max(visibleTeam(uv + vec2(d.x,0.)), visibleTeam(uv - vec2(d.x,0.)));
+  vec2 v = max(visibleTeam(uv + vec2(0.,d.y)), visibleTeam(uv - vec2(0.,d.y)));
   return max(h,v);
 }
 void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor) {
   outputColor = inputColor;
   if (uActive < .5) return;
-  vec2 self = texture2D(uTeams, uv).rg;
+  vec2 self = visibleTeam(uv);
   vec2 nearTeam = teamCross(uv, texelSize);
   if (nearTeam.r > self.r) {
     vec3 dye = nearTeam.r > .8 ? vec3(1.,.105,.18) : nearTeam.r > .5 ? vec3(.075,.43,1.) : vec3(.97,.68,.23);
@@ -28,6 +35,12 @@ void mainImage(const in vec4 inputColor, const in vec2 uv, out vec4 outputColor)
   }
 }`;
 
+function drawable(m: THREE.Mesh) {
+  for (let n: THREE.Object3D | null = m; n; n = n.parent) if (!n.visible) return false;
+  return Array.isArray(m.material)
+    ? m.material.some((mat) => mat.visible && mat.opacity > 0.01)
+    : m.material.visible && m.material.opacity > 0.01;
+}
 const ids = { hostile: 1, party: 2 / 3, neutral: 1 / 3 };
 export interface TeamSource {
   session: GameSession;
@@ -36,7 +49,7 @@ export interface TeamSource {
 }
 
 /** Render the already posed meshes, never the map, shadow casters, auras or picking cylinders.
- * The independent depth attachment keeps silhouettes readable even behind a pillar. */
+ * Compare the mask and scene depth so opaque scenery still hides their silhouettes. */
 export class TeamInk extends Effect {
   readonly mask = new THREE.WebGLRenderTarget(1, 1, {
     minFilter: THREE.NearestFilter,
@@ -44,6 +57,7 @@ export class TeamInk extends Effect {
     generateMipmaps: false,
     type: THREE.UnsignedByteType,
     depthBuffer: true,
+    depthTexture: new THREE.DepthTexture(1, 1),
     samples: 0,
   });
   private readonly batch = new THREE.Scene();
@@ -64,7 +78,8 @@ export class TeamInk extends Effect {
     private cam: THREE.Camera,
     private readonly source: TeamSource,
   ) {
-    super('S4TeamInk', ink, { blendFunction: BlendFunction.SRC });
+    super('S4TeamInk', ink, { blendFunction: BlendFunction.SRC, attributes: EffectAttribute.DEPTH });
+    this.uniforms.set('uTeamDepth', new THREE.Uniform(this.mask.depthTexture));
     this.inputColorSpace = THREE.SRGBColorSpace;
     this.uniforms.set('uTeams', new THREE.Uniform(this.mask.texture));
     this.uniforms.set('uPulse', this.pulse);
@@ -81,6 +96,7 @@ export class TeamInk extends Effect {
     this.cam = camera;
   }
   override setSize(w: number, h: number) {
+    if (!Number.isFinite(w) || !Number.isFinite(h)) return;
     const rw = Math.max(1, Math.floor(w));
     const rh = Math.max(1, Math.floor(h));
     if (this.mask.width !== rw || this.mask.height !== rh) {
@@ -97,7 +113,7 @@ export class TeamInk extends Effect {
     return mat;
   }
   override update(renderer: THREE.WebGLRenderer, inputBuffer: THREE.WebGLRenderTarget, dt = 0) {
-    this.elapsed += dt;
+    if (Number.isFinite(dt) && dt > 0) this.elapsed += dt;
     this.pulse.value = 0.5 + 0.5 * Math.sin(this.elapsed * 5);
     // Keep mask strictly at internal render resolution (e.g. 450p), never Retina full-res.
     if (inputBuffer && inputBuffer.width > 0 && inputBuffer.height > 0) {
@@ -131,7 +147,14 @@ export class TeamInk extends Effect {
       for (const id in entities) {
         const c = entities[id];
         const view = entity(id);
-        if (!c || !view?.root.visible || view.animator.baseState === 'dead') continue;
+        if (
+          !c ||
+          !view?.root.visible ||
+          c.life?.state === 'dead' ||
+          view.animator.baseState === 'dead' ||
+          c.statuses?.some((s) => isStealthStatus(s.statusId) || s.statusId === 'banished' || s.statusId === 'maze')
+        )
+          continue;
         const focus =
           id === input.inspected ||
           id === input.hover?.entity ||
@@ -139,6 +162,7 @@ export class TeamInk extends Effect {
           (this.elapsed < this.until && id === this.ping);
         const mat = this.dye(ids[c.faction], focus);
         for (const m of view.meshes) {
+          if (!drawable(m)) continue;
           // Borrow world matrices from RenderPass without reparenting the skeleton.
           this.saved.push(m.material);
           m.material = mat;
@@ -151,7 +175,7 @@ export class TeamInk extends Effect {
           const pv = prop(propId);
           if (!pv?.root.visible) continue;
           for (const m of pv.meshes) {
-            if (!m.visible) continue;
+            if (!drawable(m)) continue;
             this.saved.push(m.material);
             m.material = propMat;
             list.push(m);

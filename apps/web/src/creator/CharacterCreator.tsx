@@ -38,8 +38,9 @@ import {
   validateCharacterDraft,
 } from '@luprodo/game';
 import { type Ability, INVOCATION_PREREQUISITE, type Skill } from '@luprodo/rules';
-import { ArtIcon, Glyph, type GlyphName, type Translate } from '@luprodo/ui';
+import { ArtIcon, ArtProvider, Glyph, type GlyphName, roman, type Translate } from '@luprodo/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { assetUrl } from '../baseUrl';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
 import type { Lang } from '../url';
 import { CharacterPreviewCanvas } from './CharacterPreviewCanvas';
@@ -55,6 +56,7 @@ import {
   EQUIP_SLOTS,
   type EquipSlot,
   equipmentOptions,
+  featAllowed,
   featKey,
   getFeatSlot,
   isTwoHanded,
@@ -579,259 +581,263 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   ) : null;
 
   return (
-    <div className="cc" data-creator data-sheet-open={showSheet || undefined}>
-      <header className="cc-head">
-        <div className="cc-head__nav">
-          <button
-            type="button"
-            className="cc-btn cc-btn--ghost"
-            onClick={onBack}
-            aria-label={t('ui.creator.toMenu')}
-            data-creator-back
-          >
-            <span aria-hidden>←</span> <span>{t('ui.creator.toMenu')}</span>
-          </button>
-        </div>
-        <div className="cc-head__title">
-          <span className="cc-eyebrow">{t('ui.creator.eyebrow')}</span>
-          <h1>{t('ui.creator.title')}</h1>
-        </div>
-        <label className="cc-name">
-          <span>{t('ui.creator.name')}</span>
-          <input
-            aria-label={t('ui.creator.name')}
-            value={draft.name}
-            maxLength={40}
-            placeholder={t('ui.creator.namePlaceholder')}
-            onChange={(e) => update((d) => ({ ...d, name: e.target.value }))}
-            onBlur={() => update((d) => ({ ...d, name: sanitizeCharacterName(d.name) }))}
-            aria-invalid={validation.errors.some((e) => e.field === 'name')}
-            data-creator-name
-          />
-        </label>
-        {!compact && rosterPicker}
-        <div className="cc-head__actions">
-          {!compact && newButton}
-          <button
-            type="button"
-            className="cc-btn cc-btn--gold"
-            disabled={!validation.ok}
-            onClick={save}
-            title={validation.ok ? undefined : t('ui.creator.fixErrors')}
-            data-creator-save
-            data-dirty={dirty ? '1' : '0'}
-          >
-            {t('ui.creator.save')}
-          </button>
-          <details className="cc-tools" ref={toolsRef}>
-            <summary aria-label={t('ui.creator.moreActions')}>•••</summary>
-            <div>
-              {compact && rosterPicker}
-              {compact && newButton}
-              <button
-                type="button"
-                className={`cc-btn ${armDelete ? 'cc-btn--danger' : ''}`}
-                disabled={!savedCopy}
-                onClick={remove}
-                data-creator-delete
-              >
-                {armDelete ? t('ui.creator.deleteConfirm') : t('ui.creator.delete')}
-              </button>
-              <button type="button" className="cc-btn" onClick={exportJson} data-creator-export>
-                {t('ui.creator.export')}
-              </button>
-              <button
-                type="button"
-                className="cc-btn"
-                onClick={() => {
-                  if (toolsRef.current) toolsRef.current.open = false;
-                  fileRef.current?.click();
-                }}
-                data-creator-import
-              >
-                {t('ui.creator.import')}
-              </button>
-              {compact && languages}
-              <input
-                ref={fileRef}
-                type="file"
-                accept="application/json,.json"
-                hidden
-                onChange={(e) => {
-                  void importFile(e.target.files?.[0]);
-                  e.target.value = '';
-                }}
-              />
-            </div>
-          </details>
-          {!compact && languages}
-        </div>
-        {toast ? (
-          <div
-            key={toast.id}
-            className={`cc-toast cc-toast--${toast.tone}`}
-            role="status"
-            data-creator-toast={toast.tone}
-          >
-            {toast.text}
-          </div>
-        ) : null}
-      </header>
-
-      <div className="cc-tabs" role="tablist" aria-label={t('ui.creator.editor')}>
-        {CREATOR_TABS.map((id, index) => (
-          <button
-            type="button"
-            role="tab"
-            key={id}
-            id={`cc-tab-${id}`}
-            aria-selected={tab === id && !showSheet}
-            aria-label={`${index + 1}. ${t(`ui.creator.tab.${id}`)}`}
-            aria-controls="cc-tabpanel"
-            className="cc-tab"
-            onClick={() => {
-              setShowSheet(false);
-              setTab(id);
-            }}
-            data-creator-tab={id}
-            data-has-error={errorTabs.has(id) ? '1' : '0'}
-          >
-            <b>{index + 1}</b>
-            <Glyph name={TAB_GLYPH[id]} />
-            <span>{t(`ui.creator.tab.${id}`)}</span>
-          </button>
-        ))}
-      </div>
-      <div className="cc-body">
-        <section className="cc-panel cc-editor" aria-label={t('ui.creator.editor')}>
-          <div key={tab} className="cc-tabpanel" id="cc-tabpanel" role="tabpanel" aria-labelledby={`cc-tab-${tab}`}>
-            {tab === 'origin' ? <OriginTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} /> : null}
-            {tab === 'class' ? <ClassTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} /> : null}
-            {tab === 'abilities' ? <AbilitiesTab t={t} draft={draft} update={update} preview={preview} /> : null}
-            {tab === 'skills' ? <SkillsTab t={t} draft={draft} update={update} preview={preview} /> : null}
-            {tab === 'equipment' ? <EquipmentTab t={t} draft={draft} update={update} /> : null}
-            {tab === 'appearance' ? (
-              <AppearanceTab t={t} a={draft.appearance} set={setAppearance} onRandomize={randomizeLook} />
-            ) : null}
-          </div>
-          <footer className="cc-walk">
+    <ArtProvider base={assetUrl('assets')} style="painted" pixelate={false}>
+      <div className="cc" data-creator data-sheet-open={showSheet || undefined}>
+        <header className="cc-head">
+          <div className="cc-head__nav">
             <button
-              className="cc-btn"
               type="button"
-              disabled={step === 0}
-              onClick={() => setTab(CREATOR_TABS[step - 1] ?? tab)}
+              className="cc-btn cc-btn--ghost"
+              onClick={onBack}
+              aria-label={t('ui.creator.toMenu')}
+              data-creator-back
             >
-              ← {t('ui.creator.prev')}
+              <span aria-hidden>←</span> <span>{t('ui.creator.toMenu')}</span>
             </button>
-            <span>
-              {compact && <strong>{t(`ui.creator.tab.${tab}`)}</strong>}
-              {step + 1} / {CREATOR_TABS.length}
-            </span>
+          </div>
+          <div className="cc-head__title">
+            <span className="cc-eyebrow">{t('ui.creator.eyebrow')}</span>
+            <h1>{t('ui.creator.title')}</h1>
+          </div>
+          <label className="cc-name">
+            <span>{t('ui.creator.name')}</span>
+            <input
+              aria-label={t('ui.creator.name')}
+              value={draft.name}
+              maxLength={40}
+              placeholder={t('ui.creator.namePlaceholder')}
+              onChange={(e) => update((d) => ({ ...d, name: e.target.value }))}
+              onBlur={() => update((d) => ({ ...d, name: sanitizeCharacterName(d.name) }))}
+              aria-invalid={validation.errors.some((e) => e.field === 'name')}
+              data-creator-name
+            />
+          </label>
+          {!compact && rosterPicker}
+          <div className="cc-head__actions">
+            {!compact && newButton}
             <button
+              type="button"
               className="cc-btn cc-btn--gold"
-              type="button"
-              disabled={!compact && step + 1 >= CREATOR_TABS.length}
-              onClick={() => {
-                const next = CREATOR_TABS[step + 1];
-                if (next) setTab(next);
-                else setShowSheet(true);
-              }}
+              disabled={!validation.ok}
+              onClick={save}
+              title={validation.ok ? undefined : t('ui.creator.fixErrors')}
+              data-creator-save
+              data-dirty={dirty ? '1' : '0'}
             >
-              {compact && step + 1 >= CREATOR_TABS.length ? t('ui.creator.sheet') : t('ui.creator.next')} →
+              {t('ui.creator.save')}
             </button>
-          </footer>
-        </section>
-
-        <section className="cc-center" aria-label={t('ui.creator.preview.title')}>
-          <CharacterPreviewCanvas
-            appearance={appearance}
-            equipment={draft.equipment}
-            name={checked.name}
-            subtitle={subtitle}
-            t={t}
-          />
-          <div className="cc-quick">
-            {compact && preview && (
-              <div className="cc-vitals">
-                <span>
-                  <Glyph name="heart" /> {t('ui.creator.stat.hp')} <b>{preview.maxHp}</b>
-                </span>
-                <span>
-                  <Glyph name="shield" /> {t('ui.creator.stat.ac')} <b>{preview.ac}</b>
-                </span>
-              </div>
-            )}
-            {compact && (
-              <button
-                className={`cc-btn cc-sheet-toggle ${validation.ok ? '' : 'cc-btn--danger'}`}
-                type="button"
-                aria-expanded={showSheet}
-                aria-controls="cc-sheet"
-                onClick={() => setShowSheet(!showSheet)}
-              >
-                {!showSheet && <Glyph name="scroll" />}
-                {showSheet
-                  ? `← ${t(`ui.creator.tab.${tab}`)}`
-                  : validation.ok
-                    ? t('ui.creator.sheet')
-                    : t('ui.creator.errors', { n: validation.errors.length })}
-              </button>
-            )}
-            <details ref={presetsRef}>
-              <summary>{t('ui.creator.archetypes')}</summary>
-              <div className="cc-quick__pills">
-                {(
-                  [
-                    {
-                      key: 'heroes',
-                      label: t('ui.creator.groupHeroes', { n: PRESET_ACADEMY_HEROES.length }),
-                      items: PRESET_ACADEMY_HEROES,
-                    },
-                    {
-                      key: 'archetypes',
-                      label: t('ui.creator.groupArchetypes', { n: PRESET_CLASS_ARCHETYPES.length }),
-                      items: PRESET_CLASS_ARCHETYPES,
-                    },
-                  ] as const
-                ).map((group) => (
-                  <div key={group.key} data-creator-preset-group={group.key} style={{ display: 'grid', gap: 6 }}>
-                    <strong className="cc-eyebrow">{group.label}</strong>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      {group.items.map((p) => (
-                        <button
-                          type="button"
-                          key={p.id}
-                          className="cc-pill"
-                          onClick={() => applyArchetype(p.id)}
-                          data-creator-archetype={p.id}
-                        >
-                          {t(`ui.archetype.${p.id}`)}
-                          <small>
-                            {t(content.classes[p.classId]?.name ?? p.classId)} {p.level}
-                          </small>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                ))}
+            <details className="cc-tools" ref={toolsRef}>
+              <summary aria-label={t('ui.creator.moreActions')}>•••</summary>
+              <div>
+                {compact && rosterPicker}
+                {compact && newButton}
+                <button
+                  type="button"
+                  className={`cc-btn ${armDelete ? 'cc-btn--danger' : ''}`}
+                  disabled={!savedCopy}
+                  onClick={remove}
+                  data-creator-delete
+                >
+                  {armDelete ? t('ui.creator.deleteConfirm') : t('ui.creator.delete')}
+                </button>
+                <button type="button" className="cc-btn" onClick={exportJson} data-creator-export>
+                  {t('ui.creator.export')}
+                </button>
+                <button
+                  type="button"
+                  className="cc-btn"
+                  onClick={() => {
+                    if (toolsRef.current) toolsRef.current.open = false;
+                    fileRef.current?.click();
+                  }}
+                  data-creator-import
+                >
+                  {t('ui.creator.import')}
+                </button>
+                {compact && languages}
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="application/json,.json"
+                  hidden
+                  onChange={(e) => {
+                    void importFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
               </div>
             </details>
+            {!compact && languages}
+          </div>
+          {toast ? (
+            <div
+              key={toast.id}
+              className={`cc-toast cc-toast--${toast.tone}`}
+              role="status"
+              data-creator-toast={toast.tone}
+            >
+              {toast.text}
+            </div>
+          ) : null}
+        </header>
+
+        <div className="cc-tabs" role="tablist" aria-label={t('ui.creator.editor')}>
+          {CREATOR_TABS.map((id, index) => (
             <button
               type="button"
-              className="cc-cta"
-              disabled={!validation.ok}
-              onClick={toBattle}
-              data-creator-battle
-              data-creator-to-lobby
+              role="tab"
+              key={id}
+              id={`cc-tab-${id}`}
+              aria-selected={tab === id && !showSheet}
+              aria-label={`${index + 1}. ${t(`ui.creator.tab.${id}`)}`}
+              aria-controls="cc-tabpanel"
+              className="cc-tab"
+              onClick={() => {
+                setShowSheet(false);
+                setTab(id);
+              }}
+              data-creator-tab={id}
+              data-has-error={errorTabs.has(id) ? '1' : '0'}
             >
-              <Glyph name="sword" /> {dirty ? t('ui.creator.saveBattle') : t('ui.creator.toBattle')}
+              <b>{index + 1}</b>
+              <Glyph name={TAB_GLYPH[id]} />
+              <span>{t(`ui.creator.tab.${id}`)}</span>
             </button>
-          </div>
-        </section>
+          ))}
+        </div>
+        <div className="cc-body">
+          <section className="cc-panel cc-editor" aria-label={t('ui.creator.editor')}>
+            <div key={tab} className="cc-tabpanel" id="cc-tabpanel" role="tabpanel" aria-labelledby={`cc-tab-${tab}`}>
+              {tab === 'origin' ? (
+                <OriginTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} />
+              ) : null}
+              {tab === 'class' ? <ClassTab t={t} draft={draft} update={update} keepPortrait={portraitLocked} /> : null}
+              {tab === 'abilities' ? <AbilitiesTab t={t} draft={draft} update={update} preview={preview} /> : null}
+              {tab === 'skills' ? <SkillsTab t={t} draft={draft} update={update} preview={preview} /> : null}
+              {tab === 'equipment' ? <EquipmentTab t={t} draft={draft} update={update} /> : null}
+              {tab === 'appearance' ? (
+                <AppearanceTab t={t} a={draft.appearance} set={setAppearance} onRandomize={randomizeLook} />
+              ) : null}
+            </div>
+            <footer className="cc-walk">
+              <button
+                className="cc-btn"
+                type="button"
+                disabled={step === 0}
+                onClick={() => setTab(CREATOR_TABS[step - 1] ?? tab)}
+              >
+                ← {t('ui.creator.prev')}
+              </button>
+              <span>
+                {compact && <strong>{t(`ui.creator.tab.${tab}`)}</strong>}
+                {step + 1} / {CREATOR_TABS.length}
+              </span>
+              <button
+                className="cc-btn cc-btn--gold"
+                type="button"
+                disabled={!compact && step + 1 >= CREATOR_TABS.length}
+                onClick={() => {
+                  const next = CREATOR_TABS[step + 1];
+                  if (next) setTab(next);
+                  else setShowSheet(true);
+                }}
+              >
+                {compact && step + 1 >= CREATOR_TABS.length ? t('ui.creator.sheet') : t('ui.creator.next')} →
+              </button>
+            </footer>
+          </section>
 
-        <StatSheet t={t} draft={draft} preview={preview} errors={validation.errors} />
+          <section className="cc-center" aria-label={t('ui.creator.preview.title')}>
+            <CharacterPreviewCanvas
+              appearance={appearance}
+              equipment={draft.equipment}
+              name={checked.name}
+              subtitle={subtitle}
+              t={t}
+            />
+            <div className="cc-quick">
+              {compact && preview && (
+                <div className="cc-vitals">
+                  <span>
+                    <Glyph name="heart" /> {t('ui.creator.stat.hp')} <b>{preview.maxHp}</b>
+                  </span>
+                  <span>
+                    <Glyph name="shield" /> {t('ui.creator.stat.ac')} <b>{preview.ac}</b>
+                  </span>
+                </div>
+              )}
+              {compact && (
+                <button
+                  className={`cc-btn cc-sheet-toggle ${validation.ok ? '' : 'cc-btn--danger'}`}
+                  type="button"
+                  aria-expanded={showSheet}
+                  aria-controls="cc-sheet"
+                  onClick={() => setShowSheet(!showSheet)}
+                >
+                  {!showSheet && <Glyph name="scroll" />}
+                  {showSheet
+                    ? `← ${t(`ui.creator.tab.${tab}`)}`
+                    : validation.ok
+                      ? t('ui.creator.sheet')
+                      : t('ui.creator.errors', { n: validation.errors.length })}
+                </button>
+              )}
+              <details ref={presetsRef}>
+                <summary>{t('ui.creator.archetypes')}</summary>
+                <div className="cc-quick__pills">
+                  {(
+                    [
+                      {
+                        key: 'heroes',
+                        label: t('ui.creator.groupHeroes', { n: PRESET_ACADEMY_HEROES.length }),
+                        items: PRESET_ACADEMY_HEROES,
+                      },
+                      {
+                        key: 'archetypes',
+                        label: t('ui.creator.groupArchetypes', { n: PRESET_CLASS_ARCHETYPES.length }),
+                        items: PRESET_CLASS_ARCHETYPES,
+                      },
+                    ] as const
+                  ).map((group) => (
+                    <div key={group.key} data-creator-preset-group={group.key} style={{ display: 'grid', gap: 6 }}>
+                      <strong className="cc-eyebrow">{group.label}</strong>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {group.items.map((p) => (
+                          <button
+                            type="button"
+                            key={p.id}
+                            className="cc-pill"
+                            onClick={() => applyArchetype(p.id)}
+                            data-creator-archetype={p.id}
+                          >
+                            {t(`ui.archetype.${p.id}`)}
+                            <small>
+                              {t(content.classes[p.classId]?.name ?? p.classId)} {p.level}
+                            </small>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </details>
+              <button
+                type="button"
+                className="cc-cta"
+                disabled={!validation.ok}
+                onClick={toBattle}
+                data-creator-battle
+                data-creator-to-lobby
+              >
+                <Glyph name="sword" /> {dirty ? t('ui.creator.saveBattle') : t('ui.creator.toBattle')}
+              </button>
+            </div>
+          </section>
+
+          <StatSheet t={t} draft={draft} preview={preview} errors={validation.errors} />
+        </div>
       </div>
-    </div>
+    </ArtProvider>
   );
 }
 
@@ -948,7 +954,7 @@ function OriginTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait
                 selected={draft.speciesId === s.id}
                 onClick={() => update((d) => setSpecies(d, s.id, { keepPortrait, content }))}
                 title={t(s.name)}
-                meta={`${speedM(s.speed)} ${t('ui.creator.m')}`}
+                meta={t('ui.common.meters', { m: speedM(s.speed) })}
                 data={{ 'data-creator-species': s.id, title: traitSummary }}
               />
             );
@@ -1543,7 +1549,7 @@ function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions
     (id) => id !== 'asi' && (filter === 'all' || (filter === 'general') === !!cat.featAbilityOptions[id]),
   );
   const choose = (id: string) => update((d) => setFeatAt(content, d, slotLevel, id));
-  const abilities = cat.featAbilityOptions[slot.featId ?? ''] ?? [];
+  const abilities = resolvedSlot?.featAbilities ?? [];
   const otherSlotHolding = (id: string) =>
     opts.featLevels.find((lvl) => lvl !== slotLevel && featKey(getFeatSlot(draft, lvl).featId) === featKey(id));
   const sectionTitle =
@@ -1611,6 +1617,7 @@ function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions
           if (featKey(opts.originFeatId) === featKey(id)) return t('ui.creator.fromVersatile');
           const otherLvl = otherSlotHolding(id);
           if (otherLvl !== undefined) return t('ui.creator.fromOtherSlot', { level: otherLvl });
+          if (!featAllowed(content, draft, opts, slotLevel, id)) return t('ui.creator.prerequisite');
           return undefined;
         }}
         controls={
@@ -1842,6 +1849,29 @@ function Counter({ left, total, label }: { left: number; total: number; label: s
       {label}: {left} / {total}
     </span>
   );
+}
+
+function arcanumSummary(t: Translate, id: string) {
+  const def = appContent().actions[id];
+  if (!def) return '';
+  const target = def.targeting;
+  const range = 'range' in target ? target.range : undefined;
+  const parts = [
+    typeof range === 'object'
+      ? t('ui.common.meters', { m: speedM(range) })
+      : t(range ? 'ui.creator.touch' : 'ui.creator.self'),
+  ];
+  if (def.resolution.kind === 'save') parts.push(`${t('ui.roll.title.save')} ${abbr(t, def.resolution.ability)}`);
+  if (def.resolution.kind === 'attack') parts.push(t('ui.roll.title.attack'));
+  const damage = [def.outcomes.onHit, def.outcomes.onSaveFail, def.outcomes.always]
+    .flat()
+    .find((e) => e?.e === 'damage');
+  if (damage?.e === 'damage' && damage.type !== 'weapon') {
+    const dice = typeof damage.amount === 'object' && 'dice' in damage.amount ? damage.amount.dice : '';
+    parts.push(`${dice} ${t(`rules.glossary.damage.${damage.type}.name`)}`.trim());
+  }
+  if (def.spell?.concentration) parts.push(t('ui.roll.title.concentration'));
+  return parts.join(' · ');
 }
 
 function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview }) {
@@ -2140,30 +2170,40 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
           }
         >
           <p className="cc-note">{t('ui.creator.preparationHint')}</p>
-          <div className="cc-pills">
-            {opts.preparationOptions.map((id) => {
-              const on = prepared.includes(id);
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className="cc-pill"
-                  title={spellDescription(id)}
-                  data-creator-prepare={id}
-                  aria-pressed={on}
-                  disabled={!on && prepared.length >= opts.preparedSpellLimit}
-                  onClick={() =>
-                    update((d) => ({
-                      ...d,
-                      preparedSpells: toggleLimited(d.preparedSpells ?? prepared, id, opts.preparedSpellLimit),
-                    }))
-                  }
-                >
-                  {spellName(t, id)} <small>{t('ui.creator.circle', { n: spellCircle(id) })}</small>
-                </button>
-              );
-            })}
-          </div>
+          {[...new Set(opts.preparationOptions.map(spellCircle))]
+            .sort((a, b) => b - a)
+            .map((circle) => (
+              <div className="cc-circle" key={circle} data-preparation-circle={circle}>
+                <h3 className="cc-divider">{t('ui.creator.circle', { n: roman(circle) })}</h3>
+                <div className="cc-pills">
+                  {opts.preparationOptions
+                    .filter((id) => spellCircle(id) === circle)
+                    .sort((a, b) => spellName(t, a).localeCompare(spellName(t, b), t.lang))
+                    .map((id) => {
+                      const on = prepared.includes(id);
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          className="cc-pill"
+                          title={spellDescription(id)}
+                          data-creator-prepare={id}
+                          aria-pressed={on}
+                          disabled={!on && prepared.length >= opts.preparedSpellLimit}
+                          onClick={() =>
+                            update((d) => ({
+                              ...d,
+                              preparedSpells: toggleLimited(d.preparedSpells ?? prepared, id, opts.preparedSpellLimit),
+                            }))
+                          }
+                        >
+                          {spellName(t, id)}
+                        </button>
+                      );
+                    })}
+                </div>
+              </div>
+            ))}
         </Section>
       )}
       {spellCap > 0 ? (
@@ -2248,7 +2288,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
           <p className="cc-note">{t('ui.creator.mysticArcanumHint')}</p>
           {opts.arcanumChoices.map(({ circle, options }) => (
             <div key={circle} className="cc-circle" data-creator-arcanum-circle={circle}>
-              <h3 className="cc-divider">{t('ui.creator.mysticArcanumCircle', { n: circle })}</h3>
+              <h3 className="cc-divider">{t('ui.creator.mysticArcanumCircle', { n: roman(circle) })}</h3>
               <div className="cc-grid cc-grid--2 cc-spell-grid">
                 {options.map((id) => (
                   <Card
@@ -2257,11 +2297,14 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
                     onClick={() => update((d) => setMysticArcanum(content, d, circle, id))}
                     title={spellName(t, id)}
                     meta={
-                      <ArtIcon
-                        icon={content.actions[id]?.icon ?? content.reactions[id]?.icon}
-                        kind={id}
-                        label={spellName(t, id)}
-                      />
+                      <>
+                        <ArtIcon
+                          icon={content.actions[id]?.icon ?? content.reactions[id]?.icon}
+                          kind={id}
+                          label={spellName(t, id)}
+                        />
+                        <small>{arcanumSummary(t, id)}</small>
+                      </>
                     }
                     data={{ 'data-creator-arcanum': id, title: spellDescription(id) }}
                   />
@@ -2438,12 +2481,13 @@ function Swatches(props: {
 }) {
   return (
     <fieldset className="cc-swatches" aria-label={props.label}>
-      {props.colors.map((c) => (
+      {props.colors.map((c, i) => (
         <button
           type="button"
           key={c}
           aria-pressed={props.value === c}
-          aria-label={c}
+          aria-label={`${props.label} ${i + 1} · ${c}`}
+          title={`${props.label} ${i + 1} · ${c}`}
           className="cc-swatch"
           style={{ background: c }}
           onClick={() => props.onPick(c)}
@@ -2708,7 +2752,7 @@ function StatSheet({
             <Stat label={t('ui.creator.stat.init')} value={signed(preview.initiative)} tone="amber" data="init" />
             <Stat
               label={t('ui.creator.stat.speed')}
-              value={`${preview.speed} ${t('ui.creator.m')}`}
+              value={t('ui.common.meters', { m: preview.speed })}
               tone="emerald"
               data="speed"
             />
@@ -2766,7 +2810,8 @@ function StatSheet({
                     .map(([circle, spellId]) => (
                       <div className="cc-magic" key={`arcanum-${circle}`} data-creator-sheet-arcanum={circle}>
                         <span className="cc-pill-stat">
-                          {t('ui.creator.field.mysticArcanum')} ({t('ui.creator.mysticArcanumCircle', { n: circle })}){' '}
+                          <span>{t('ui.creator.field.mysticArcanum')}</span>
+                          <small>{t('ui.creator.mysticArcanumCircle', { n: roman(Number(circle)) })}</small>
                           <b>{nameOf(spellId, 'actions')}</b>
                         </span>
                       </div>

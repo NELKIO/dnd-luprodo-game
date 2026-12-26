@@ -44,7 +44,16 @@ export function createWave2dBossCharacter(
   const seraph = id === 'solarSeraph',
     lich = id === 'dreadLichSovereign',
     balor = id === 'abyssalBalorOverlord';
-  const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [], hoverAmp: lich || seraph ? 0.08 : 0.015 };
+  const parts: CreatureRigParts = {
+    body,
+    // Hover is an offset around this baseline; keep the lowest breathing sample
+    // above the floor for floating seraph/lich silhouettes.
+    baseY: lich || seraph ? 0.16 : 0.025,
+    fadeMats: [],
+    hoverAmp: lich || seraph ? 0.08 : 0.015,
+    wingSpeed: seraph ? 1.75 : 2.15,
+    spectral: lich,
+  };
   model.scale.setScalar(def.height / 2.6);
   const plate = b.mat({ color: def.plate, metalness: 0.45, roughness: 0.43 });
   const trim = b.mat({ color: def.trim, metalness: 0.64, roughness: 0.35 });
@@ -174,5 +183,9 @@ export function createWave2dBossCharacter(
     } else if (lich) b.mesh(arm, 'soul-flame', gem(0.12, 0.22, 0.12), glow, [0, -0.31, 0.42]);
   }
   parts.halo = addRuneRing(b, model, width * 1.85, def.light, def.trim);
-  return b.finalize(c.id, key, def, def.height, parts);
+  const view = b.finalize(c.id, key, def, def.height, parts);
+  // Fine details remain in the colour/ink pass, but don't cast flickering subpixel shadows.
+  for (const m of view.meshes)
+    if (m.material === glow || /:(ray-|rib-|eye-|crown-|soul-)/.test(m.name)) m.castShadow = false;
+  return view;
 }

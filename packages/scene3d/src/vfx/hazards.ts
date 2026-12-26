@@ -10,7 +10,7 @@
  */
 import type { HazardInstance } from '@luprodo/rules';
 import * as THREE from 'three';
-import type { SurfaceSet } from '../surfaces';
+import { type SurfaceSet, safeHazard } from '../surfaces';
 import { HIGH_HAZARDS, highHazard, surfaceShape } from './highHazards';
 import { SpellGeometry, TAU } from './spellGeometry';
 
@@ -2132,6 +2132,7 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
 export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): SurfaceSet {
   const live = new Map<string, BuiltHazard>();
   const sync = (h: HazardInstance) => {
+    h = safeHazard(h);
     const old = live.get(h.id);
     const wantShape = surfaceShape(h);
     if (old && old.kind === h.hazard && old.shape === wantShape) {
@@ -2165,6 +2166,7 @@ export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): Surface
       s.dispose();
     },
     update(time, dt) {
+      if (!Number.isFinite(time) || !Number.isFinite(dt) || dt < 0) return;
       base.update(time, dt);
       for (const s of live.values()) s.update(time);
     },

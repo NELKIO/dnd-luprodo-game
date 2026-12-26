@@ -40,7 +40,10 @@ export function applyStatusEffect(
   const status = content.statuses[effect.status];
   const repeatsSave =
     status?.endsOn?.some((end) => 'saveAt' in end) || status?.triggers?.some((t) => t.do.some((e) => e.e === 'save'));
+  const instantaneous =
+    actDef?.spell?.duration === 'instant' || effect.status === 'prone' || effect.status === 'pillarPinned';
   const mergedParams = {
+    ...(instantaneous ? { instantaneous: true } : {}),
     ...(effect.params ? { ...effect.params } : {}),
     ...(effect.status === 'superiorHuntersDefense' && ctx.event?.damageTypes?.[0]
       ? { type: ctx.event.damageTypes[0] }
@@ -49,7 +52,9 @@ export function applyStatusEffect(
     ...(effect.status === 'hex' ? { ability: draft.entities[sourceId]?.concentration?.variant ?? 'str' } : {}),
     ...(effect.status === 'smiteOpening' ? { crit: ctx.crit === true } : {}),
     ...(slotLevel !== undefined && typeof effect.params?.slotLevel !== 'number' ? { slotLevel } : {}),
-    ...(spellLevel !== undefined && typeof effect.params?.spellLevel !== 'number' ? { spellLevel } : {}),
+    ...(!instantaneous && spellLevel !== undefined && typeof effect.params?.spellLevel !== 'number'
+      ? { spellLevel }
+      : {}),
     ...(grappleReach !== undefined ? { reach: grappleReach } : {}),
     ...(effect.status === 'hidden' ? { stealthRoll: Math.max(10, ctx.checkTotal ?? 10) } : {}),
   };
@@ -62,7 +67,7 @@ export function applyStatusEffect(
       hooks: ctx.hooks,
       ...(Object.keys(mergedParams).length > 0 ? { params: mergedParams } : {}),
       ...(effect.duration !== undefined ? { duration: effect.duration } : {}),
-      ...(ctx.concentrationOf !== undefined ? { concentrationOf: ctx.concentrationOf } : {}),
+      ...(!instantaneous && ctx.concentrationOf !== undefined ? { concentrationOf: ctx.concentrationOf } : {}),
       ...(effect.level !== undefined ? { level: effect.level } : {}),
       roles: { target, ...ctx.roles },
     },

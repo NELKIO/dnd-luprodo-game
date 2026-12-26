@@ -173,8 +173,8 @@ export const S4_PRESETS = {
     outlineColor: S4_OUTLINE_COLOR,
     tiltColor: S4_OUTLINE_COLOR,
     ditherStrength: 0.72,
-    tiltShade: 0.14,
-    vignette: 0.28,
+    tiltShade: 0.06,
+    vignette: 0.16,
     bloom: { threshold: 1.2, intensity: 0.28 },
   },
   sakura: {

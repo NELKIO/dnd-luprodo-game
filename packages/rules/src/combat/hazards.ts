@@ -61,7 +61,14 @@ const STEP = 0.05;
 export const BREAK_HAZARD_RADIUS = 1.5;
 
 const WALL_HEIGHT_HAZARDS = new Set(['wallOfStone', 'wallOfIce', 'wallOfForce', 'frigidAir', 'bladeBarrier']);
-const PROP_HAZARDS = new Set(['wallOfStone', 'wallOfIce', 'bonesOfTheEarth', 'wallOfForce', 'forcecage']);
+const PROP_HAZARDS = new Set([
+  'wallOfStone',
+  'wallOfIce',
+  'bonesOfTheEarth',
+  'wallOfForce',
+  'forcecage',
+  'forcecageBox',
+]);
 
 const GATE_DIRS: readonly (readonly [number, number])[] = [
   [1, 0],
@@ -124,11 +131,7 @@ export function touchesHazard(
   content: ContentBundle,
   state?: GameState,
 ): boolean {
-  if (
-    c.statuses?.some((s) => s.statusId === 'banished' || s.statusId === 'maze') &&
-    (!state || !inNullField(state, pos, c.size))
-  )
-    return false;
+  if (c.statuses?.some((s) => s.statusId === 'banished' || s.statusId === 'maze')) return false;
   if (
     state &&
     (globeBlocksHazard(state, h, pos) ||
@@ -179,7 +182,7 @@ export function touchesHazard(
   if (h.hazard === 'reverseGravity' || h.hazard === 'whirlwind' || h.hazard === 'conjureCelestial')
     return (
       pos.y >= h.center.y - 1 &&
-      pos.y <= h.center.y + toMeters({ ft: 60 }) + EPS &&
+      pos.y <= h.center.y + toMeters({ ft: h.hazard === 'reverseGravity' ? 100 : 60 }) + EPS &&
       flatDistance(pos, h.center) <= h.radius + r + EPS &&
       (!state || !wallBlocks(state, content, h.center, pos, 'blocksProjectiles'))
     );
@@ -335,7 +338,12 @@ function teleportThroughGate(
   if (!partner) return;
   if (isTeleportBlocked(draft, victim, destAnchor, session.content)) return;
   const dest = findGateExitSpot(draft, session, victim, destAnchor);
-  if (!dest || !escapeCages(draft, victim, dest, session.content, out, session.hooks())) return;
+  if (
+    !dest ||
+    isTeleportBlocked(draft, victim, dest, session.content) ||
+    !escapeCages(draft, victim, dest, session.content, out, session.hooks())
+  )
+    return;
   const prev = { ...victim.pos };
   victim.pos = dest;
   emit(draft, out, { t: 'moved', actor: victim.id, path: [prev, { ...dest }], kind: 'teleport', cost: 0 });
@@ -411,6 +419,7 @@ export function hazardEntries(
   const first = path[0];
   if (!first) return out;
   for (const h of state.hazards) {
+    if (h.hazard === 'earthquake') continue; // Only on creation and the caster's turn end.
     let inside = touchesHazard(c, first, h, content, state);
     let s = 0;
     let found: { s: number; at: Vec3 } | undefined;
@@ -472,6 +481,19 @@ export function expireHazards(draft: GameState, out: GameEvent[], content?: Cont
   }
 }
 
+export function damageQuakeProps(draft: GameState, session: Session, h: HazardInstance, out: GameEvent[]) {
+  if (!session.map) return;
+  for (const p of mapView(session.map, draft).def.props) {
+    if (!draft.hazards.includes(h)) break;
+    if (
+      session.content.props?.[p.kind]?.breakable &&
+      flatDistance(p.pos, h.center) <= h.radius + EPS &&
+      !globeBlocksHazard(draft, h, p.pos)
+    )
+      damageProp(draft, session, p.id, 50, 'bludgeoning', h.ownerId, out);
+  }
+}
+
 /** Начало или конец хода `who`: эффекты всех поверхностей, которые задевает его след. */
 export function hazardTurn(
   draft: GameState,
@@ -483,7 +505,8 @@ export function hazardTurn(
   const c = draft.entities[who];
   if (!c) return;
   for (const h of [...draft.hazards]) {
-    if (phase === 'turnStart' && h.hazard === 'earthquake' && h.ownerId === who) {
+    if (phase === 'turnEnd' && h.hazard === 'earthquake' && h.ownerId === who) {
+      damageQuakeProps(draft, session, h, out);
       for (const victim of Object.values(draft.entities))
         if (touchesHazard(victim, victim.pos, h, session.content, draft))
           runHazard(draft, session, h, victim.id, 'onEnter', out);
@@ -581,6 +604,7 @@ export function afterEvents(
             h.hazard !== 'moonbeam' &&
             h.hazard !== 'waterySphere' &&
             h.hazard !== 'stormSphere' &&
+            h.hazard !== 'conjureAnimalsPack' &&
             h.hazard !== 'flamingSphere',
         );
       if (h?.hazard === 'voidHunger')

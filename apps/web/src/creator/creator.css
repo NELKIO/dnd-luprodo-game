@@ -1794,6 +1794,14 @@
   gap: 6px;
 }
 
+[data-creator-sheet-arcanum] .cc-pill-stat {
+  flex-wrap: wrap;
+  max-width: 100%;
+  border-radius: 12px;
+}
+[data-creator-sheet-arcanum] .cc-pill-stat small {
+  white-space: nowrap;
+}
 .cc-magic .cc-pill-stat b {
   margin-left: 5px;
   font: 600 14px / 1.35 var(--cc-font);

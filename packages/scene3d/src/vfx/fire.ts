@@ -99,12 +99,13 @@ export function fireSurface(
   r: number,
   light?: THREE.PointLight | null,
 ): FlameHandle {
+  r = Number.isFinite(r) ? THREE.MathUtils.clamp(r, 0.1, 120) : 0.1;
   const flames: EmitterSpec = {
     ...TORCH_FLAME,
     color0: '#ffa848',
     color1: '#b82a08',
     alpha: 0.7,
-    rate: 60 * r * r + 20,
+    rate: Math.min(240, 60 * r * r + 20),
     radius: r * 0.9,
     shape: 'disk',
     size: [0.45, 0.1],
@@ -113,13 +114,13 @@ export function fireSurface(
   };
   const smoke: EmitterSpec = {
     ...TORCH_SMOKE,
-    rate: 6 * r + 4,
+    rate: Math.min(32, 6 * r + 4),
     radius: r * 0.8,
     shape: 'disk',
     size: [0.5, 1.6],
     alpha: 0.32,
   };
-  const embers: EmitterSpec = { ...EMBERS, rate: 8 * r, radius: r, shape: 'disk' };
+  const embers: EmitterSpec = { ...EMBERS, rate: Math.min(48, 8 * r), radius: r, shape: 'disk' };
   const at = center.clone().add(new THREE.Vector3(0, 0.05, 0));
   const emitters = [
     ps.emit(flames, at),
@@ -157,12 +158,17 @@ export function fireSurface(
 
 /** Огненный шар (взрыв бочки или заклинание): вспышка, выразительные языки огня, кольцо дыма, крупные угли. */
 export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spellRadius?: number, speed = 1): number {
+  scale = Number.isFinite(scale) ? THREE.MathUtils.clamp(scale, 0.4, 4) : 1;
+  speed = tempo(speed);
+  const emit = timedEmitter(ps, speed);
+  if (spellRadius !== undefined)
+    spellRadius = Number.isFinite(spellRadius) ? THREE.MathUtils.clamp(spellRadius, 0.1, 120) : undefined;
   const s = Math.min(Math.max(scale, 0.5), 1.35);
-  const countScale = Math.sqrt(Math.max(0.4, scale));
+  const countScale = Math.sqrt(scale);
   if (spellRadius !== undefined) {
     ps.combat?.fireball(at, spellRadius, speed);
     // Яркие крупные угли, поднимающиеся по всей площади взрыва (без лишнего овердро).
-    ps.emit(
+    emit(
       {
         ...EMBERS,
         burst: 30,
@@ -183,7 +189,7 @@ export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spell
     );
   }
   // Выразительные языки пламени — сочные, читаемые, без 135+ перекрывающихся спрайтов.
-  ps.emit(
+  emit(
     {
       layer: 'add',
       rate: 0,
@@ -203,7 +209,7 @@ export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spell
     at,
   );
   // Контрастное кольцо дыма вокруг ядра взрыва (компактный размер → низкий pixel overdraw).
-  ps.emit(
+  emit(
     {
       layer: 'alpha',
       rate: 0,
@@ -225,7 +231,7 @@ export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spell
     at.clone().add(new THREE.Vector3(0, 0.5, 0)),
   );
   // Яркие быстрые искры из центра взрыва.
-  ps.emit(
+  emit(
     {
       ...EMBERS,
       rate: 0,
@@ -239,14 +245,39 @@ export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spell
     },
     at,
   );
-  return 0.35;
+  return 0.35 / speed;
+}
+
+const tempo = (k: number) => (Number.isFinite(k) && k > 0 ? THREE.MathUtils.clamp(k, 0.1, 8) : 1);
+/** Preserve the path and particle count while compressing the effect's clock. */
+function timedEmitter(ps: ParticleSystem, k: number) {
+  return (spec: EmitterSpec, at: THREE.Vector3) => {
+    spec.rate *= k;
+    spec.duration /= k;
+    spec.life = [spec.life[0] / k, spec.life[1] / k];
+    spec.speed = [spec.speed[0] * k, spec.speed[1] * k];
+    if (spec.drag) spec.drag *= k;
+    if (spec.gravity) spec.gravity *= k * k;
+    if (spec.swirl) spec.swirl *= k * k;
+    return ps.emit(spec, at);
+  };
 }
 
 /** Конус пламени (Burning Hands) из точки `from` в направлении `dir`, длина `len`, полуугол ≈ 27°. */
-export function flameCone(ps: ParticleSystem, from: THREE.Vector3, dir: THREE.Vector3, len: number): Emitter {
-  const d = dir.clone().normalize();
+export function flameCone(
+  ps: ParticleSystem,
+  from: THREE.Vector3,
+  dir: THREE.Vector3,
+  len: number,
+  speed = 1,
+): Emitter {
+  const emit = timedEmitter(ps, tempo(speed));
+  len = Number.isFinite(len) ? THREE.MathUtils.clamp(len, 0.1, 120) : 1;
+  const d = dir.clone();
+  if (!Number.isFinite(d.lengthSq()) || d.lengthSq() < 1e-8) d.set(0, 0, 1);
+  else d.normalize();
   // Языки огня: плотный насыщенный поток, расширяющийся к концу конуса (полуугол ≈ 27°).
-  const core = ps.emit(
+  const core = emit(
     {
       layer: 'add',
       rate: 560,
@@ -266,7 +297,7 @@ export function flameCone(ps: ParticleSystem, from: THREE.Vector3, dir: THREE.Ve
     from,
   );
   // Искры, летящие дальше пламени.
-  ps.emit(
+  emit(
     {
       layer: 'add',
       rate: 120,
@@ -289,7 +320,7 @@ export function flameCone(ps: ParticleSystem, from: THREE.Vector3, dir: THREE.Ve
     from,
   );
   // Дым в конце конуса.
-  ps.emit(
+  emit(
     {
       layer: 'alpha',
       rate: 60,

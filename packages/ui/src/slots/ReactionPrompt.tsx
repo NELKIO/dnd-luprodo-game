@@ -188,9 +188,22 @@ export function ReactionPrompt(_: SlotProps) {
 
   if (!vm) return null;
   const effect = chosen?.effect ?? vm.effect;
-  const changes = chosen
-    ? [...vm.changes.filter((c) => 'key' in c && c.key === 'ui.reaction.change.ac'), ...chosen.changes]
-    : vm.changes;
+  const changes = chosen?.changes ?? vm.changes;
+  const damageGlyph = {
+    fire: 'flame',
+    cold: 'frost',
+    lightning: 'lightning',
+    radiant: 'sun',
+    necrotic: 'skull',
+    thunder: 'shatter',
+    acid: 'droplet',
+    poison: 'flask',
+    psychic: 'ghost',
+    force: 'magicBolt',
+    piercing: 'daggers',
+    slashing: 'sword',
+    bludgeoning: 'fist',
+  } as const;
   const whoName = t(vm.whoName);
   const focusedPolicy = activeFocus.row === 'policy' ? enabledPolicies[activeFocus.index] : undefined;
   return (
@@ -219,7 +232,7 @@ export function ReactionPrompt(_: SlotProps) {
               effect.damageType ? ({ '--kw-color': `var(--dmg-${effect.damageType})` } as CSSProperties) : undefined
             }
           >
-            <Glyph name={effect.damageType === 'fire' ? 'flame' : 'sword'} />
+            <Glyph name={effect.damageType ? damageGlyph[effect.damageType] : 'reaction'} />
             <span>{t(effect.text)}</span>
           </div>
         ) : null}

@@ -52,15 +52,22 @@ export type ProceduralSummonId =
   | 'phantasmalBeast'
   | 'youngObsidianDragon'
   | 'draconicSpirit'
+  | 'arcaneHand'
+  | 'animatedObjectSwarm'
+  | 'celestialSpirit'
+  | 'illusoryDouble'
+  | 'zombie'
   | 'phantasmalFey';
 
 const SUMMON_ALIASES: Readonly<Record<string, ProceduralSummonId>> = {
   youngObsidianDragon: 'youngObsidianDragon',
   'proc:dragonObsidian': 'youngObsidianDragon',
   draconicSpirit: 'draconicSpirit',
-  celestialSpirit: 'guardianOfFaith',
-  animatedObjectSwarm: 'constructSpirit',
-  arcaneHand: 'aberrantSpirit',
+  celestialSpirit: 'celestialSpirit',
+  animatedObjectSwarm: 'animatedObjectSwarm',
+  arcaneHand: 'arcaneHand',
+  illusoryDouble: 'illusoryDouble',
+  zombie: 'zombie',
   guardianOfFaith: 'guardianOfFaith',
   'guardian-of-faith': 'guardianOfFaith',
   faithfulHound: 'faithfulHound',
@@ -96,11 +103,12 @@ const SUMMON_ALIASES: Readonly<Record<string, ProceduralSummonId>> = {
 export function proceduralSummonIdOf(
   c: Pick<Creature, 'modelKey'> & { templateId?: string },
 ): ProceduralSummonId | null {
-  if (c.templateId && c.templateId in SUMMON_ALIASES) {
+  if (c.templateId && Object.hasOwn(SUMMON_ALIASES, c.templateId)) {
     return SUMMON_ALIASES[c.templateId] as ProceduralSummonId;
   }
-  if (c.modelKey && c.modelKey in SUMMON_ALIASES) {
-    return SUMMON_ALIASES[c.modelKey] as ProceduralSummonId;
+  const key = c.modelKey?.replace(/^proc:summon:/, '');
+  if (key && Object.hasOwn(SUMMON_ALIASES, key)) {
+    return SUMMON_ALIASES[key] as ProceduralSummonId;
   }
   return null;
 }
@@ -121,6 +129,17 @@ export const PROCEDURAL_BEAST_DEFS: Record<ProceduralBeastForm, CharacterDef & {
 export const PROCEDURAL_SUMMON_DEFS: Record<ProceduralSummonId, CharacterDef & { height: number }> = {
   youngObsidianDragon: { base: 'proc:dragonObsidian', rig: 'procedural', scale: 1, radius: 0.97, height: 2.7 },
   draconicSpirit: { base: 'proc:summon:draconicSpirit', rig: 'procedural', scale: 1, radius: 0.9, height: 2.7 },
+  arcaneHand: { base: 'proc:summon:arcaneHand', rig: 'procedural', scale: 1, radius: 0.78, height: 2.24 },
+  animatedObjectSwarm: {
+    base: 'proc:summon:animatedObjectSwarm',
+    rig: 'procedural',
+    scale: 1,
+    radius: 0.68,
+    height: 1.75,
+  },
+  illusoryDouble: { base: 'proc:summon:illusoryDouble', rig: 'procedural', scale: 1, radius: 0.4, height: 1.85 },
+  celestialSpirit: { base: 'proc:summon:celestialSpirit', rig: 'procedural', scale: 1, radius: 0.58, height: 2.42 },
+  zombie: { base: 'proc:summon:zombie', rig: 'procedural', scale: 1, radius: 0.44, height: 1.65 },
   guardianOfFaith: { base: 'proc:summon:guardianOfFaith', rig: 'procedural', scale: 1, radius: 0.64, height: 2.38 },
   faithfulHound: { base: 'proc:summon:faithfulHound', rig: 'procedural', scale: 1, radius: 0.48, height: 1.05 },
   giantInsect: { base: 'proc:summon:giantInsect', rig: 'procedural', scale: 1, radius: 0.68, height: 1.38 },
@@ -265,7 +284,7 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
       elapsed: 0,
       duration,
       impactAt,
-      timeScale: Math.max(0.1, opts.timeScale ?? 1),
+      timeScale: Number.isFinite(opts.timeScale) ? Math.max(0.1, opts.timeScale ?? 1) : 1,
       variant: opts.variant ?? 0,
       fired: false,
       resolveImpact,
@@ -292,6 +311,11 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
     const mats = this.parts.fadeMats;
     for (let i = 0; i < mats.length; i++) {
       const entry = mats[i] as FadeMatEntry;
+      if (this.parts.spectral && opacityScale < 1 && !entry.mat.transparent) {
+        entry.mat.transparent = true;
+        entry.mat.depthWrite = false;
+        entry.mat.needsUpdate = true;
+      }
       if (entry.mat.transparent) entry.mat.opacity = entry.baseOpacity * opacityScale;
       const em = entry.mat as THREE.Material & { emissiveIntensity?: number };
       if (typeof em.emissiveIntensity === 'number') {
@@ -431,8 +455,9 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
       if (p.spectral) {
         p.body.position.set(0, p.baseY + 1.2, 0);
         p.body.scale.setScalar(0.001);
-        this.setFade(0, 1);
+        this.setFade(0, 0);
       } else {
+        this.setFade(1, 0);
         p.body.position.set(0, p.baseY * 0.35, 0);
         p.body.rotation.set(0, 0, 1.45);
         p.body.scale.set(1, 0.85, 1);
@@ -1089,6 +1114,96 @@ export function createProceduralSummonCharacter(
       b.mesh(body, 'tail', new THREE.ConeGeometry(0.4, 2.15, 7).rotateX(-1.85), scales, [0, 0.78, -1.41]);
       break;
     }
+    case 'arcaneHand': {
+      parts.baseY = 0.25;
+      parts.hoverAmp = 0.12;
+      parts.spectral = true;
+      const skin = b.mat({
+        color: '#6775e2',
+        emissive: '#6235da',
+        emissiveIntensity: 0.7,
+        transparent: true,
+        opacity: 0.74,
+      });
+      const gold = b.mat({ color: '#ffe28b', emissive: '#ffbb42' });
+      b.mesh(body, 'palm', new THREE.DodecahedronGeometry(0.62).scale(1, 1, 0.54), skin, [0, 0.78, 0]);
+      b.mesh(body, 'cuff', new THREE.CylinderGeometry(0.38, 0.46, 0.21, 8), gold, [0, 0.25, 0]);
+      b.mesh(body, 'seal', new THREE.TorusGeometry(0.21, 0.032, 5, 14), gold, [0, 0.78, 0.32]);
+      for (let i = 0; i < 4; i++)
+        b.mesh(
+          body,
+          `finger-${i}`,
+          new THREE.CapsuleGeometry(0.112, 0.64 - 0.1 * Math.abs(i - 1), 3, 6),
+          skin,
+          [(i - 1.5) * 0.27, 1.53 - 0.055 * Math.abs(i - 1), 0.07],
+          [0.2, 0, (1.5 - i) * 0.13],
+        );
+      b.mesh(body, 'thumb', new THREE.CapsuleGeometry(0.15, 0.43, 3, 6), skin, [-0.58, 0.91, 0.1], [0.13, 0, 0.86]);
+      parts.halo = addRuneRing(b, model, 0.74, '#b084ff', '#80eaff');
+      break;
+    }
+    case 'animatedObjectSwarm': {
+      parts.baseY = 0.18;
+      parts.hoverAmp = 0.13;
+      const brass = b.mat({ color: '#ecac50', metalness: 0.64 });
+      const core = b.mat({ color: '#9eeaff', emissive: '#35aaff' });
+      const orbit = new THREE.Group();
+      orbit.position.y = 0.78;
+      body.add(orbit);
+      parts.gears = [orbit];
+      b.mesh(body, 'lodestone', new THREE.OctahedronGeometry(0.29), core, [0, 0.78, 0]);
+      for (let i = 0; i < 8; i++) {
+        const a = (i * Math.PI) / 4;
+        b.mesh(
+          orbit,
+          `relic-${i}`,
+          i % 2 ? new THREE.BoxGeometry(0.16, 0.36, 0.18) : new THREE.TorusGeometry(0.13, 0.045, 4, 8),
+          brass,
+          [Math.cos(a) * 0.63, Math.sin(a) * 0.63, Math.sin(a * 2) * 0.4],
+          [a, 0.3, a],
+        );
+      }
+      break;
+    }
+    case 'zombie':
+    case 'illusoryDouble': {
+      const shade = summonId === 'illusoryDouble';
+      parts.spectral = shade;
+      parts.baseY = shade ? 0.18 : 0.03;
+      parts.hoverAmp = shade ? 0.07 : 0.018;
+      const cloth = b.mat({ color: shade ? '#6152bf' : '#583846', transparent: shade, opacity: shade ? 0.56 : 1 });
+      const skin = b.mat({ color: shade ? '#9cbaff' : '#839767', transparent: shade, opacity: shade ? 0.68 : 1 });
+      const glint = b.mat({ color: shade ? '#ccfcff' : '#bcff40', emissive: shade ? '#7ccfff' : '#9ab520' });
+      b.mesh(
+        body,
+        shade ? 'mirror-robe' : 'torn-coat',
+        new THREE.CylinderGeometry(0.29, shade ? 0.44 : 0.23, shade ? 1.14 : 0.67, 7),
+        cloth,
+        [0, shade ? 0.72 : 0.96, 0],
+        [shade ? 0 : 0.26, 0, 0],
+      );
+      b.mesh(body, 'head', new THREE.DodecahedronGeometry(0.235), skin, [0, 1.46, shade ? 0 : 0.19]);
+      for (const s of [-1, 1]) {
+        b.mesh(body, 'eye', new THREE.OctahedronGeometry(0.044), glint, [s * 0.08, 1.48, shade ? 0.2 : 0.39]);
+        if (!shade) b.mesh(body, 'shin', new THREE.BoxGeometry(0.16, 0.68, 0.17), skin, [s * 0.14, 0.34, 0]);
+        const arm = new THREE.Group();
+        arm.position.set(s * 0.31, 1.18, 0);
+        body.add(arm);
+        if (s < 0) parts.leftArm = arm;
+        else parts.rightArm = arm;
+        b.mesh(
+          arm,
+          'sleeve',
+          new THREE.CapsuleGeometry(0.095, 0.5, 3, 6),
+          skin,
+          [0, shade ? -0.26 : -0.08, shade ? 0.12 : 0.31],
+          [shade ? -0.4 : -1.3, 0, 0],
+        );
+      }
+      if (shade) parts.halo = addRuneRing(b, model, 0.5, '#77caff', '#b05cff');
+      break;
+    }
+    case 'celestialSpirit':
     case 'guardianOfFaith': {
       parts.baseY = 0.22;
       parts.hoverAmp = 0.08;
@@ -1164,8 +1279,19 @@ export function createProceduralSummonCharacter(
       swordArm.position.set(0.46, 1.44, 0.26);
       body.add(swordArm);
       parts.rightArm = swordArm;
-      b.mesh(swordArm, 'blade', new THREE.BoxGeometry(0.1, 1.48, 0.04), bladeMat, [0, 0.32, 0.16]);
-      b.mesh(swordArm, 'guard', new THREE.BoxGeometry(0.38, 0.08, 0.1), armor, [0, -0.4, 0.16]);
+      if (summonId === 'celestialSpirit') {
+        b.mesh(
+          swordArm,
+          'sunbow',
+          new THREE.TorusGeometry(0.68, 0.048, 5, 20, Math.PI).rotateZ(-Math.PI / 2).scale(0.52, 1, 1),
+          bladeMat,
+          [0, -0.23, 0.16],
+        );
+        b.mesh(swordArm, 'bowstring', new THREE.CylinderGeometry(0.012, 0.012, 1.36, 4), wingMat, [0, -0.23, 0.16]);
+      } else {
+        b.mesh(swordArm, 'blade', new THREE.BoxGeometry(0.1, 1.48, 0.04), bladeMat, [0, 0.32, 0.16]);
+        b.mesh(swordArm, 'guard', new THREE.BoxGeometry(0.38, 0.08, 0.1), armor, [0, -0.4, 0.16]);
+      }
       parts.halo = addRuneRing(b, model, 0.72, '#ffe078', '#ffaa22');
       break;
     }

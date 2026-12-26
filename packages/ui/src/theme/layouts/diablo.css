@@ -283,6 +283,9 @@
 .lp-ui--diablo .lp-log {
   height: 300px;
 }
+.lp-ui--diablo .lp-log.is-expanded {
+  height: min(560px, 100%);
+}
 .lp-ui--diablo .lp-topbtn {
   border-radius: 0;
 }

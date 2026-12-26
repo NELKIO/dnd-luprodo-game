@@ -129,6 +129,7 @@ export function validCommand(c: Command, content: ContentBundle): boolean {
         ids(t.entities) &&
         ids(t.props) &&
         (t.point === undefined || point(t.point)) &&
+        (t.points === undefined || (Array.isArray(t.points) && t.points.length <= 64 && t.points.every(point))) &&
         (t.direction === undefined || point(t.direction)) &&
         (c.slotLevel === undefined || (Number.isInteger(c.slotLevel) && c.slotLevel >= 1 && c.slotLevel <= 9)) &&
         (c.variant === undefined || id(c.variant)) &&
@@ -149,7 +150,7 @@ export function validCommand(c: Command, content: ContentBundle): boolean {
       return id(c.reaction) && ['ask', 'auto', 'off'].includes(c.policy);
     case 'interact':
       return (
-        ['open', 'loot', 'pickLock', 'climb', 'use'].includes(c.verb) &&
+        ['open', 'loot', 'pickLock', 'climb', 'use', 'talk'].includes(c.verb) &&
         !!c.target &&
         typeof c.target === 'object' &&
         ('entity' in c.target ? id(c.target.entity) : id(c.target.prop))
@@ -272,7 +273,7 @@ export function createMemoryRoomRelay(options: MemoryRoomOptions = {}) {
       dispatch(() => {
         scheduled = false;
         if (!peers.size || match?.state !== state) return;
-        const key = `${state.combat?.round}:${actor}`;
+        const key = `${state.combat?.round}:${state.combat?.index}:${actor}`;
         if (key !== turnKey) {
           turnKey = key;
           aiCommands = 0;

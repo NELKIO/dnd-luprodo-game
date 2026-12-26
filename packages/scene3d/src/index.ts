@@ -67,10 +67,13 @@ export {
   SPIRITUAL_WEAPON_DEF,
   SpiritualWeaponAnimator,
   WAVE2C_BOSS_DEFS,
+  WAVE2D_BOSS_DEFS,
   type Wave2cBossId,
+  type Wave2dBossId,
   WILD_SHAPE_DEFS,
   type WildShapeForm,
   wave2cBossIdOf,
+  wave2dBossIdOf,
 } from './characters/loadCharacter';
 export {
   attachEquipmentVisuals,
@@ -112,6 +115,7 @@ export {
   actionDamageType,
   actionStyle,
   createPresenter,
+  isStealthStatus,
   type PresentApi,
   type PresentOverride,
   projectileFor,

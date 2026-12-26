@@ -1,0 +1,39 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { loadBundle, PACKS } from '../src';
+
+// Numeric distances, including compound adjectives. Narrative “under your feet” is not a unit.
+const imperialDistance = /(?:\d|\})[\s‑-]*(?:ft|feet|foot|фт|фут(?:ов|а|ах|ами|ы)?)(?!\p{L})/iu;
+
+function allStrings(value: unknown, path = '$'): { path: string; value: string }[] {
+  if (typeof value === 'string') return [{ path, value }];
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([key, child]) => allStrings(child, `${path}.${key}`));
+}
+
+function json(path: string): unknown {
+  return JSON.parse(readFileSync(resolve(import.meta.dirname, path), 'utf8')) as unknown;
+}
+
+describe('metric localisation guard', () => {
+  it('compiled RU and EN content contains no imperial distance units', () => {
+    for (const locale of ['ru', 'en'] as const) {
+      const bundle = loadBundle(Object.keys(PACKS), { locale });
+      const violations = allStrings(bundle.loc[locale]).filter(({ value }) => imperialDistance.test(value));
+      expect(violations, `${locale} content has imperial distance units`).toEqual([]);
+    }
+  });
+
+  it('UI and hub localisation contains no imperial distance units', () => {
+    for (const locale of ['ru', 'en'] as const) {
+      const files = [`../../ui/src/i18n/ui.${locale}.json`, `../../../apps/web/src/i18n/hub.${locale}.json`];
+      const violations = files.flatMap((file) =>
+        allStrings(json(file))
+          .filter(({ value }) => imperialDistance.test(value))
+          .map((item) => ({ file, ...item })),
+      );
+      expect(violations, `${locale} UI/hub contains imperial distance units`).toEqual([]);
+    }
+  });
+});

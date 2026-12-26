@@ -102,6 +102,21 @@ describe('Wave 2B HIGH_SPELLS 3D VFX, speed scaling & NaN safety', () => {
     fx.dispose();
   });
 
+  it('draws walls along their actual segment, not a generic burst at the origin', () => {
+    const fx = new AnimeCombat();
+    const end = p0.clone().add(new THREE.Vector3(0, 0, -12));
+    for (const action of ['wallOfStone', 'wallOfForce']) {
+      fx.highSpell({ action, from, at: p0, targets: [end], radius: 30 });
+      fx.tick(0.3, camera);
+      const box = new THREE.Box3().setFromObject(fx.vfxGroup);
+      expect(box.min.z).toBeLessThanOrEqual(end.z);
+      expect(box.max.z).toBeGreaterThanOrEqual(p0.z);
+      expect(box.max.x - box.min.x).toBeLessThan(0.5);
+      fx.tick(1, camera);
+    }
+    fx.dispose();
+  });
+
   it('renders, animates, and disposes every spell in HIGH_SPELLS including variants', () => {
     const fx = new AnimeCombat();
     for (const action of HIGH_SPELLS) {
@@ -284,6 +299,7 @@ describe('Wave 2B procedural 3D models: fiendishSpirit (3 forms) & 4 CR 11–12 
       }),
     ).toBe('demon');
     expect(proceduralFiendVariantOf({ modelKey: 'fiendishSpirit' })).toBe('devil');
+    expect(proceduralFiendVariantOf({ templateId: 'fiendishSpirit', modelKey: 'iron-king', name: 'X' })).toBe('demon');
   });
 
   it('builds, animates (incl. NaN dt), validates normals, and cleanly disposes all fiend & boss models', () => {
@@ -583,7 +599,7 @@ describe('Wave 2B auras, turnedToStone tint, and Presenter integration', () => {
       focus: vi.fn(),
     };
 
-    const presenter = createPresenter(api, {}, { followTurns: false, speed: 10, getNpcSpeed: () => 1.5 });
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 1, getNpcSpeed: () => 1.5 });
     let seq = 1;
 
     await presenter.present([

@@ -1169,7 +1169,7 @@
   "content.core-srd521.feature.contactPatron.name": "Связь с покровителем",
   "content.core-srd521.feature.deflectEnergy.desc": "Отражайте атаки с любым типом урона.",
   "content.core-srd521.feature.deflectEnergy.name": "Отражение энергии",
-  "content.core-srd521.feature.disciplinedSurvivor.desc": "Владение всеми спасбросками, включая спасброски от смерти. За 1 очко концентрации можно перебросить проваленный спасбросок. Скорость без доспехов и щита увеличивается ещё на 5 фт.",
+  "content.core-srd521.feature.disciplinedSurvivor.desc": "Владение всеми спасбросками, включая спасброски от смерти. За 1 очко концентрации можно перебросить проваленный спасбросок. Скорость без доспехов и щита увеличивается ещё на 1,5 м.",
   "content.core-srd521.feature.disciplinedSurvivor.name": "Закалённый выживший",
   "content.core-srd521.feature.divineIntervention.desc": "Раз за долгий отдых сотворите одно из божественных заклинаний без ячейки.",
   "content.core-srd521.feature.divineIntervention.name": "Божественное вмешательство",

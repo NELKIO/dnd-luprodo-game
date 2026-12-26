@@ -176,8 +176,7 @@ export const eighthStatuses = [
     ],
   }),
   A.status('befuddlement', {
-    ...magic('befuddlement'),
-    endsOn: [{ event: 'combatEnd' }],
+    icon: icon('befuddlement'),
     modifiers: [{ m: 'block', what: 'spellcasting' }],
   }),
   A.status('mindBlank', {
@@ -227,12 +226,12 @@ const pulse = (ability: Ability, type: DamageType, dice: string): Effect[] => [
 const fire = pulse('dex', 'fire', '10d8');
 const tremor: Effect[] = [
   {
-    e: 'if',
-    cond: { all: [enemy, { p: 'isConcentrating', who: 'target' }] },
-    // biome-ignore lint/suspicious/noThenProperty: effect branch
-    then: [{ e: 'save', who: 'target', ability: 'con', dc, onFail: [{ e: 'endConcentration', who: 'target' }] }],
+    e: 'save',
+    who: 'target',
+    ability: 'dex',
+    dc,
+    onFail: [apply('prone', 'permanent'), { e: 'endConcentration', who: 'target' }],
   },
-  { e: 'save', who: 'target', ability: 'dex', dc, onFail: [apply('prone', 'permanent'), damage('bludgeoning', '4d6')] },
 ];
 export const eighthHazards = [
   A.hazard('incendiaryCloud', {
@@ -255,7 +254,6 @@ export const eighthHazards = [
   A.hazard('earthquake', {
     layer: 'ground',
     difficultTerrain: true,
-    oncePerTurn: true,
     onEnter: tremor,
     duration: minute,
   }),

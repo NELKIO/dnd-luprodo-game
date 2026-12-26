@@ -97,7 +97,8 @@ export function proceduralFiendVariantOf(
   c: Partial<Pick<Creature, 'modelKey' | 'name' | 'statuses'>> & { templateId?: string },
   fiendId?: ProceduralFiendId,
 ): ProceduralFiendVariant {
-  if (fiendId === 'fiendishSpiritDemon') return 'demon';
+  // The unqualified SRD creature template is the demon, regardless of translated name.
+  if (fiendId === 'fiendishSpiritDemon' || c.templateId === 'fiendishSpirit') return 'demon';
   if (fiendId === 'fiendishSpiritYugoloth') return 'yugoloth';
   if (fiendId === 'fiendishSpiritDevil') return 'devil';
   const hints = [c.templateId ?? '', c.modelKey ?? '', c.name ?? ''].join(' ').toLowerCase();

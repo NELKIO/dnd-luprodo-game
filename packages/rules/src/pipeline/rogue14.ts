@@ -344,6 +344,6 @@ export function consumeMagicItemCharge(
       if (id === itemId) delete actor.equipment[slot as keyof typeof actor.equipment];
     }
     delete draft.items[itemId];
-    emit(draft, out, { t: 'item', op: 'consumed', who: actor.id, itemId });
+    emit(draft, out, { t: 'item', op: 'consumed', who: actor.id, itemId, defId: inst?.defId });
   }
 }

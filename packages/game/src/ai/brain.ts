@@ -132,7 +132,7 @@ export function evaluateAiReaction(
   if (prompt.reaction === 'counterspell') {
     // НИКОГДА не тратим ячейку 3-го круга на заговоры (уровень 0) и не-боевые мелочи.
     const actionDef = prompt.trigger.action ? content.actions[prompt.trigger.action] : undefined;
-    const spellLevel = actionDef?.spell?.level ?? 0;
+    const spellLevel = prompt.trigger.slotLevel ?? actionDef?.spell?.level ?? 0;
     const caster = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
     if (!actionDef || spellLevel < 1) return declineResult();
     if (
@@ -141,12 +141,14 @@ export function evaluateAiReaction(
     )
       return declineResult();
     const worthCountering =
-      spellLevel >= 2 ||
-      actionDef.targeting.type === 'area' ||
+      spellLevel >= 3 ||
       hasControlEffect(actionDef) ||
       Boolean(healEffectOf(actionDef)) ||
-      Boolean(actionDef.spell?.concentration) ||
-      actionDef.tags.includes('harmful');
+      (spellLevel >= 2 &&
+        (actionDef.targeting.type === 'area' ||
+          actionDef.spell?.concentration ||
+          actionDef.tags.includes('harmful'))) ||
+      (hpRatio <= 0.25 && prompt.trigger.target === reactor.id && actionDef.tags.includes('harmful'));
     return worthCountering ? acceptResult() : declineResult();
   }
 

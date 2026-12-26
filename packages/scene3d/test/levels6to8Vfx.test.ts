@@ -343,13 +343,22 @@ describe('Polymorph beasts, 9 new summons, banished, greaterInvisibility, shadow
     mats.dispose();
   });
 
-  it('builds, animates, and cleanly disposes all 9 new L2–L4 summons via templateId', () => {
+  it('builds, animates, and cleanly disposes procedural summons via templateId', () => {
     const session = createSession({ autoAi: false });
     const state = session.getState();
     const mats = createMaterialFactory('toon');
     const summonIds = Object.keys(PROCEDURAL_SUMMON_DEFS) as ProceduralSummonId[];
-    expect(summonIds).toHaveLength(17);
-    expect(summonIds).toEqual(expect.arrayContaining(['draconicSpirit', 'youngObsidianDragon']));
+    expect(summonIds).toEqual(
+      expect.arrayContaining([
+        'draconicSpirit',
+        'youngObsidianDragon',
+        'arcaneHand',
+        'animatedObjectSwarm',
+        'celestialSpirit',
+        'illusoryDouble',
+        'zombie',
+      ]),
+    );
 
     for (const templateId of summonIds) {
       const tpl = session.content.creatures[templateId];

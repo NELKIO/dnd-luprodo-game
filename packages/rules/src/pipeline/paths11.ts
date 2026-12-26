@@ -317,12 +317,15 @@ export function applyRangedSuddenStrike(
   if (isBanished(draft, a, content) || isEnclosedSphere(draft, a, content)) return;
   const main = equippedItem(draft, a, 'mainHand', content);
   const off = equippedItem(draft, a, 'offHand', content);
+  const bow = equippedItem(draft, a, 'ranged', content);
   const ranged =
-    main?.def.weapon?.range === 'ranged'
-      ? { ...main, slot: 'mainHand' as const, hand: 'main' as const }
-      : off?.def.weapon?.range === 'ranged'
-        ? { ...off, slot: 'offHand' as const, hand: 'off' as const }
-        : undefined;
+    bow?.def.weapon?.range === 'ranged'
+      ? { ...bow, slot: 'ranged' as const, hand: 'main' as const }
+      : main?.def.weapon?.range === 'ranged'
+        ? { ...main, slot: 'mainHand' as const, hand: 'main' as const }
+        : off?.def.weapon?.range === 'ranged'
+          ? { ...off, slot: 'offHand' as const, hand: 'off' as const }
+          : undefined;
   if (!ranged?.def.weapon) return;
   const maxRange = ranged.def.weapon.rangeLong
     ? toMeters(ranged.def.weapon.rangeLong)

@@ -780,7 +780,11 @@ describe('character creator draftOps', () => {
     expect(levelOptions(content, f)?.featLevels).toEqual([4, 6, 8]);
     expect(f.extraFeats?.[6]?.featId).toBe('asi');
     expect(f.extraFeats?.[8]?.featId).toBe('asi');
+    expect(setFeatAt(content, f, 6, 'warCaster')).toBe(f);
+    const wizard = setLevel(content, newDraft(content, 'Hero', 'wizard'), 4);
+    expect(setFeatAt(content, wizard, 4, 'heavyArmorMaster')).toBe(wizard);
     f = valid(setFeatAt(content, f, 6, 'resilient'));
+    expect(setFeatAbilityAt(content, f, 6, 'con')).toBe(f);
     f = valid(setFeatAbilityAt(content, f, 6, 'wis'));
     expect(buildCreatureTemplate(f, content).proficiencies.saves).toContain('wis');
     // Cannot pick resilient again at L8
@@ -1010,7 +1014,7 @@ describe('character creator draftOps', () => {
       'Mystic Arcanum',
     );
     expect(errorText(tRu, { field: 'mysticArcanum', code: 'invalidSelection', params: { limit: 1 } })).toContain(
-      'Таинственный арканум',
+      'Мистический арканум',
     );
     expect(
       errorText(tEn, { field: 'invocationIds', code: 'required', params: { feature: 'thirstingBlade' } }),

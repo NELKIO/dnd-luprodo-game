@@ -14,6 +14,7 @@ import { EPS } from '../pipeline/targets';
 import { featuresOf } from '../queries/creature';
 import { creatureDistance } from '../spatial/footprint';
 import { detSinCos } from '../spatial/vision';
+import { globeBlocksSpell } from '../spatial/walls';
 import type { AuraDef, ContentBundle } from '../types/content';
 import type { EntityId, LocKey, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -109,6 +110,13 @@ export function auraMatchesRecipient(
   const targetBody = opts?.targetPos ? { pos: opts.targetPos, size: target.size } : target;
   if (creatureDistance(srcBody, targetBody) > toMeters(aura.radius) + EPS) return false;
   if (aura.id !== 'antimagicField' && inNullField(state, targetBody.pos, target.size)) return false;
+  const spellLevel = content.actions[aura.id ?? '']?.spell?.level;
+  if (
+    aura.id !== 'antimagicField' &&
+    spellLevel !== undefined &&
+    globeBlocksSpell(state, srcBody.pos, targetBody.pos, spellLevel)
+  )
+    return false;
   if (aura.id === 'antimagicCone') {
     const [fx, fz] = detSinCos(src.facing);
     const dx = targetBody.pos.x - srcBody.pos.x,

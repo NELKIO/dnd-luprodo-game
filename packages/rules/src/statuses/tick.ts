@@ -50,14 +50,20 @@ export function isPermanentBanish(
   return inst.params?.permanent === true || EXTRAPLANAR_TYPES.has(templateOf(c as never, content)?.creatureType ?? '');
 }
 
-function expireDurations(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
+function expireDurations(
+  draft: GameState,
+  at: TickAt,
+  content: ContentBundle,
+  out: GameEvent[],
+  hooks?: EffectHooks,
+): void {
   for (const c of Object.values(draft.entities)) {
     for (const inst of [...c.statuses]) {
       if (!c.statuses.includes(inst)) continue;
       if (durationExpires(inst.duration, at.phase, at.actor, clockOf(draft, c.id, inst.sourceId))) {
         const permanentBanish = isPermanentBanish(inst, c, content);
-        removeStatusInstance(draft, c.id, inst.id, content, out);
         if (permanentBanish) c.fled = true;
+        removeStatusInstance(draft, c.id, inst.id, content, out, hooks?.session, 'expired');
       }
     }
     for (const g of [...(c.grantedActions ?? [])]) {
@@ -138,7 +144,7 @@ function ownTurnBoundary(
         break;
       }
       if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
-        removeStatusInstance(draft, at.actor, inst.id, content, out);
+        removeStatusInstance(draft, at.actor, inst.id, content, out, hooks?.session, 'saveSucceeded');
         if (inst.statusId === 'crimsonFrightened') {
           applyStatus(
             draft,
@@ -164,11 +170,11 @@ export function tickStatuses(
   hooks?: EffectHooks,
 ): void {
   if (at.phase === 'turnStart') {
-    expireDurations(draft, at, content, out);
+    expireDurations(draft, at, content, out, hooks);
     ownTurnBoundary(draft, at, content, out, hooks);
   } else {
     ownTurnBoundary(draft, at, content, out, hooks);
-    expireDurations(draft, at, content, out);
+    expireDurations(draft, at, content, out, hooks);
   }
 }
 

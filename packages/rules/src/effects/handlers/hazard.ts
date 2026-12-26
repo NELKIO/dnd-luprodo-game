@@ -6,7 +6,15 @@
  *   каждая задетая поверхность превращается по `HazardDef.transforms` (`null` — исчезает, нет записи — не меняется).
  * События `hazard` несут копию экземпляра.
  */
-import { isOncePerTurnHazard, syncVoidBlindness, touchesHazard, webCubeOverlap } from '../../combat/hazards';
+
+import { inNullField } from '../../combat/antimagic';
+import {
+  damageQuakeProps,
+  isOncePerTurnHazard,
+  syncVoidBlindness,
+  touchesHazard,
+  webCubeOverlap,
+} from '../../combat/hazards';
 import { insideCage, isCage } from '../../combat/seventh';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
@@ -14,6 +22,7 @@ import { isBanished, isEnclosedSphere } from '../../modifiers/collect';
 import { addUsage, usageOf } from '../../pipeline/economy';
 import { requireCreature } from '../../queries/creature';
 import { flatDistance, footprintRadius } from '../../spatial/footprint';
+import { nearestLanding } from '../../spatial/landing';
 import { defaultGateNearPoint, globeBlocksHazard, wallPanels } from '../../spatial/walls';
 import { endConcentration } from '../../statuses/concentration';
 import { resolveDuration } from '../../statuses/duration';
@@ -87,20 +96,28 @@ function triggerHazardEnter(
 }
 
 /** Выталкивает существ, оказавшихся внутри только что созданной твёрдой стены (`wallOfStone`/`wallOfForce`/`wallOfIce`). */
-function displaceFromNewWall(draft: GameState, h: HazardInstance, content: ContentBundle, out: GameEvent[]): void {
+function displaceFromNewWall(
+  draft: GameState,
+  h: HazardInstance,
+  content: ContentBundle,
+  out: GameEvent[],
+  ctx: EffectContext,
+): void {
   if (isCage(h)) {
     for (const c of Object.values(draft.entities)) {
       const r = footprintRadius(c.size);
       if (
         c.life.state === 'dead' ||
         isBanished(draft, c, content) ||
+        inNullField(draft, c.pos, c.size) ||
         insideCage(h, c.pos, r) ||
         !insideCage(h, c.pos, -r)
       )
         continue;
       const prev = { ...c.pos };
-      const axis = Math.abs(prev.x - h.center.x) >= Math.abs(prev.z - h.center.z) ? 'x' : 'z';
-      c.pos[axis] = h.center[axis] + (prev[axis] < h.center[axis] ? -1 : 1) * (h.radius + r + 0.01);
+      const next = nearestLanding(draft, c, ctx.map, (p) => !insideCage(h, p, -r));
+      if (!next) continue;
+      c.pos = next;
       emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
     }
     return;
@@ -350,6 +367,16 @@ export function hazardEffect(
       const owner = ctx.roles.self ?? ctx.roles.caster ?? ctx.roles.source;
       for (let i = 0; i < pts.length; i++) {
         const base = pts[i] as Vec3;
+        if (
+          inNullField(draft, base) ||
+          globeBlocksHazard(
+            draft,
+            { ...common, id: baseId, center: base, radius: PILLAR_RADIUS, hazard: effect.hazard },
+            base,
+          )
+        )
+          continue;
+        // Bones creates physical stone. Once formed it does not depend on magic.
         const pillar: HazardInstance = {
           ...common,
           id: `${baseId}:pillar${i}`,
@@ -358,13 +385,14 @@ export function hazardEffect(
           end: { x: base.x, y: base.y + PILLAR_HEIGHT, z: base.z },
           radius: PILLAR_RADIUS,
         };
+        delete pillar.spellLevel;
         draft.hazards.push(pillar);
         emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(pillar) });
         for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
           if (lifted.has(c.id) || !draft.entities[c.id]) continue;
           if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) continue;
           if (isBanished(draft, c, content) || isEnclosedSphere(draft, c, content)) continue;
-          if (globeBlocksHazard(draft, pillar, c.pos)) continue;
+          if (inNullField(draft, c.pos, c.size) || globeBlocksHazard(draft, { ...pillar, spellLevel }, c.pos)) continue;
           const overlaps =
             flatDistance(c.pos, base) <= PILLAR_RADIUS + footprintRadius(c.size) + EPS &&
             Math.abs(c.pos.y - base.y) <= 1.0;
@@ -373,6 +401,16 @@ export function hazardEffect(
           const prev = { ...c.pos };
           c.pos = { x: c.pos.x, y: base.y + PILLAR_HEIGHT, z: c.pos.z };
           emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
+          const ceiling = ctx.map?.def.brushes.some(
+            (b) =>
+              b.min.y > base.y &&
+              b.min.y < c.pos.y + 1.8 &&
+              b.min.x <= c.pos.x &&
+              b.max.x >= c.pos.x &&
+              b.min.z <= c.pos.z &&
+              b.max.z >= c.pos.z,
+          );
+          if (!ceiling) continue;
           const saveOwner = owner !== undefined && draft.entities[owner] ? owner : c.id;
           const beforePinned = new Set(c.statuses.filter((s) => s.statusId === 'pillarPinned').map((s) => s.id));
           executeEffects(
@@ -440,8 +478,9 @@ export function hazardEffect(
       draft.hazards.push(panel);
       emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(panel) });
     }
+    if (h.hazard === 'earthquake' && ctx.hooks?.session) damageQuakeProps(draft, ctx.hooks.session, h, out);
     if (effect.triggerOnCreate) triggerHazardEnter(draft, h, ctx, content, out);
-    displaceFromNewWall(draft, h, content, out);
+    displaceFromNewWall(draft, h, content, out, ctx);
     return;
   }
 
@@ -477,7 +516,8 @@ export function hazardEffect(
         hdef?.magicalDarkness === true ||
         MAGICAL_DARKNESS.has(h.hazard) ||
         (hdef?.blocksSight === true && !NON_DARKNESS_OBSCURE.has(h.hazard));
-      if (!isDarkness) continue;
+      const cap = ctx.event?.action === 'sunburst' ? Infinity : ctx.event?.action === 'daylight' ? 3 : 2;
+      if (!isDarkness || (h.spellLevel ?? content.actions[h.hazard]?.spell?.level ?? 0) > cap) continue;
     }
     const next = content.hazards[h.hazard]?.transforms?.[effect.reaction];
     if (next === undefined) continue;

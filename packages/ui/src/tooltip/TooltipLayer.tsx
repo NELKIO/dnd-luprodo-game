@@ -49,6 +49,10 @@ function formatDurationNodes(nodes: readonly FactNode[], t: ReturnType<typeof us
     if (n.t !== 'text' || typeof n.text === 'string' || !('key' in n.text)) return n;
     const rawN = Number(n.text.params?.n);
     if (!Number.isFinite(rawN)) return n;
+    if (n.text.key === 'ui.duration.minutes')
+      return { t: 'text', text: { text: `${rawN} ${ruPlural(rawN, 'минута', 'минуты', 'минут')}` } };
+    if (n.text.key === 'ui.duration.hours')
+      return { t: 'text', text: { text: `${rawN} ${ruPlural(rawN, 'час', 'часа', 'часов')}` } };
     if (n.text.key === 'ui.duration.rounds') {
       return { t: 'text', text: { text: `${rawN} ${ruPlural(rawN, 'раунд', 'раунда', 'раундов')}` } };
     }

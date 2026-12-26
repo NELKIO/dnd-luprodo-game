@@ -5,14 +5,14 @@ const texts: Record<string, [string, string, string, string]> = {
   antimagicField: [
     'Поле антимагии',
     'Antimagic Field',
-    'В радиусе 10 фт нельзя творить заклинания. Магические эффекты, ауры, зоны и призванные существа временно подавлены.',
-    'No spellcasting within 10 ft. Magical effects, auras, zones and summons are suppressed there.',
+    'В радиусе 3 м нельзя творить заклинания. Магические эффекты, ауры, зоны и призванные существа временно подавлены.',
+    'No spellcasting within 3 m. Magical effects, auras, zones and summons are suppressed there.',
   ],
   holyAura: [
     'Святая аура',
     'Holy Aura',
-    'В радиусе 30 фт союзники совершают спасброски с преимуществом, а атаки по ним идут с помехой. Исчадия и нежить при попадании вблизи рискуют ослепнуть (Телосложение).',
-    'Allies within 30 ft have advantage on saves; attacks against them have disadvantage. A fiend or undead that hits in melee must save (CON) or be blinded.',
+    'В радиусе 9 м союзники совершают спасброски с преимуществом, а атаки по ним идут с помехой. Исчадия и нежить при попадании вблизи рискуют ослепнуть (Телосложение).',
+    'Allies within 9 m have advantage on saves; attacks against them have disadvantage. A fiend or undead that hits in melee must save (CON) or be blinded.',
   ],
   mindBlank: [
     'Сокрытие разума',
@@ -41,14 +41,14 @@ const texts: Record<string, [string, string, string, string]> = {
   sunburst: [
     'Солнечный взрыв',
     'Sunburst',
-    'Сфера 60 фт рассеивает тьму. 12d6 урона излучением и ослепление на минуту. Телосложение: половина урона без ослепления, повтор в конце хода.',
-    'Dispel darkness in a 60 ft sphere. 12d6 radiant and blindness for 1 minute. CON: half, no blindness. Repeat at turn end.',
+    'Сфера 18 м рассеивает тьму. 12d6 урона излучением и ослепление на минуту. Телосложение: половина урона без ослепления, повтор в конце хода.',
+    'Dispel darkness in an 18 m sphere. 12d6 radiant and blindness for 1 minute. CON: half, no blindness. Repeat at turn end.',
   ],
   befuddlement: [
     'Помрачение разума',
     'Befuddlement',
-    '10d12 психического урона и запрет на заклинания до исцеления или высшего восстановления. Интеллект: половина урона без запрета.',
-    '10d12 psychic damage and no spellcasting until Heal or Greater Restoration. INT: half damage only.',
+    '10d12 психического урона и запрет на заклинания до конца боя, исцеления или высшего восстановления. Интеллект: половина урона без запрета.',
+    '10d12 psychic damage and no spellcasting until combat ends, Heal, or Greater Restoration. INT: half damage only.',
   ],
   maze: [
     'Лабиринт',
@@ -59,26 +59,26 @@ const texts: Record<string, [string, string, string, string]> = {
   incendiaryCloud: [
     'Зажигательное облако',
     'Incendiary Cloud',
-    'Непрозрачное облако радиусом 20 фт дрейфует на 10 фт за ход. При появлении, входе или в конце хода: 10d8 огня, Ловкость — половина.',
-    'Opaque 20 ft sphere drifts 10 ft per turn. On creation, entry or turn end: 10d8 fire, DEX for half.',
+    'Непрозрачное облако радиусом 6 м дрейфует на 3 м за ход. При появлении, входе или в конце хода: 10d8 огня, Ловкость — половина.',
+    'Opaque 6 m sphere drifts 3 m per turn. On creation, entry or turn end: 10d8 fire, DEX for half.',
   ],
   earthquake: [
     'Землетрясение',
     'Earthquake',
-    'Труднопроходимая местность в радиусе 40 фт. Толчки сбивают с ног и наносят 4d6 дробящего урона (Ловкость), враги рискуют потерять концентрацию (Телосложение).',
-    '40 ft of difficult terrain. Tremors knock creatures prone and deal 4d6 bludgeoning (DEX); enemies risk losing concentration (CON).',
+    'Труднопроходимая местность в радиусе 12 м. При создании области и в начале каждого хода заклинателя толчки сбивают с ног (спасбросок Ловкости) и могут сорвать концентрацию (спасбросок Телосложения).',
+    'Difficult terrain in a 12 m radius. On creation and at the start of each of the caster’s turns, tremors can knock creatures prone (DEX save) and break concentration (CON save).',
   ],
   maddeningDarkness: [
     'Сводящая с ума тьма',
     'Maddening Darkness',
-    'Непроницаемая тьма радиусом 60 фт. В начале хода: 8d8 психического урона, Мудрость — половина.',
-    'Impenetrable darkness in a 60 ft sphere. Start of turn: 8d8 psychic damage, WIS for half.',
+    'Непроницаемая тьма радиусом 18 м. В начале хода: 8d8 психического урона, Мудрость — половина.',
+    'Impenetrable darkness in an 18 m sphere. Start of turn: 8d8 psychic damage, WIS for half.',
   ],
   horridWilting: [
     'Ужасное иссушение',
     'Horrid Wilting',
-    'В кубе со стороной 30 фт живые существа получают 12d8 некротического урона, Телосложение — половина. Не действует на нежить и конструктов.',
-    'Creatures in a 30 ft cube take 12d8 necrotic damage, CON for half. Undead and constructs are unaffected.',
+    'В кубе со стороной 9 м живые существа получают 12d8 некротического урона, Телосложение — половина. Не действует на нежить и конструктов.',
+    'Creatures in a 9 m cube take 12d8 necrotic damage, CON for half. Undead and constructs are unaffected.',
   ],
 };
 export function eighthLoc(lang: 'ru' | 'en') {

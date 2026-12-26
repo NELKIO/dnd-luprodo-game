@@ -265,6 +265,12 @@ const SUMMON_PORTRAITS: Readonly<Record<string, string>> = {
   elementalSpirit: 'summon-elemental',
   bestialSpirit: 'summon-beast',
   feySpirit: 'summon-fey',
+  fiendishSpirit: 'summon-fiend',
+  fiendishSpiritDevil: 'summon-fiend',
+  fiendishSpiritYugoloth: 'summon-fiend',
+  draconicSpirit: 'summon-dragon',
+  celestialSpirit: 'summon-celestial',
+  zombie: 'finger-of-death',
   undeadSpirit: 'summon-undead',
 };
 
@@ -315,10 +321,36 @@ const EXPLICIT_BUFF_STATUSES = new Set([
   'distantSpellReady',
   'transmutedSpellReady',
   'starChalice',
+  'starArcher',
+  'starDragon',
+  'wildBear',
+  'wildEagle',
+  'wildWolf',
+  'aspectOwl',
+  'aspectPanther',
+  'aspectSalmon',
+  'seaAura',
+  'seaAuraWide',
+  'elementalStance',
+  'strideOfTheElements',
+  'thirdEye',
+  'zealousPresence',
+  'mistyEscapeVeil',
+  'mindBlank',
+  'heroesFeast',
+  'holyAura',
+  'bulwarkOfForce',
+  'smiteOfProtection',
+  'crownOfStars',
 ]);
 
 const EXPLICIT_DEBUFF_STATUSES = new Set([
   'banished',
+  'maze',
+  'befuddlement',
+  'gravitySuspended',
+  'indigoRay',
+  'violetRay',
   'confused',
   'compelled',
   'dominated',
@@ -419,7 +451,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
   const shownHp = (c: Creature): number => {
     let hp = c.hp.current;
     for (const e of deps.presentation.queued()) {
-      if (e.t === 'damage' && e.target === c.id) hp += e.amount;
+      if (e.t === 'damage' && e.target === c.id) hp += e.hpLost ?? e.amount;
       else if (e.t === 'healed' && e.target === c.id) hp -= e.amount;
     }
     return Math.max(0, Math.min(c.hp.max, hp));
@@ -578,8 +610,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
     return out;
   };
 
+  const itemDefs = new Map<string, string>();
   const itemNameOf = (s: GameState, itemId: string): UiText => {
-    const def = content.items[s.items[itemId]?.defId ?? ''];
+    const def = content.items[s.items[itemId]?.defId ?? itemDefs.get(itemId) ?? ''];
     return def ? { key: def.name } : { text: itemId };
   };
 
@@ -615,7 +648,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       ...(slotLevel ? { slotLevel } : {}),
       ...(activeVariant ? { variant: activeVariant } : {}),
     };
-    const reasons: Reason[] = actionReasons(s, c.id, def.id, content, choice);
+    const reasons: Reason[] = actionReasons(s, c.id, def.id, content, choice, deps.map);
     if (s.mode === 'combat' && !controllable(c, deps.localPlayerId, s) && !reasons.length)
       reasons.push({ code: 'notYourTurn' });
     const enabled = reasons.length === 0;
@@ -635,7 +668,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       }
       if (Object.keys(hints).length > 0) upcastHints = hints;
     }
-    const variants = variantsForAction(s, c, def, content, adapter, choice);
+    const variants = variantsForAction(s, c, def, content, adapter, choice, deps.map);
     const weapon =
       !itemDef && WEAPON_DISPLAY_ACTIONS.has(def.id) ? weaponDisplayForAction(s, content, c, def, itemId) : undefined;
     const breaksConcentration: UiText | undefined =
@@ -896,7 +929,10 @@ export function createViewModels(deps: VmDeps): ViewModels {
         ...extra,
       });
     const n = (id: EntityId) => nameOf(s, id);
-    for (const e of deps.history()) {
+    let legendary: Extract<GameEvent, { t: 'legendaryAction' }> | undefined;
+    const history = deps.history();
+    for (const e of history) if (e.t === 'item' && e.defId) itemDefs.set(e.itemId, e.defId);
+    for (const e of history) {
       switch (e.t) {
         case 'combatStarted':
           round = 1;
@@ -915,6 +951,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
           line(e, 'turn', { key: 'ui.log.turn', params: { who: n(e.actor) } }, { actor: e.actor });
           break;
         case 'legendaryAction':
+          legendary = e;
           line(
             e,
             'info',
@@ -931,6 +968,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
           break;
         case 'actionDeclared':
           declaredProps.set(e.actor, [...(e.targets.props ?? [])]);
+          if (legendary?.who === e.actor && legendary.actionId === e.action) {
+            legendary = undefined;
+            break;
+          }
+          legendary = undefined;
           line(
             e,
             'info',
@@ -1331,7 +1373,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         facts,
         body: body(descKey),
         costs: c ? costsOf(s, c, def, ref.slotLevel, ref.itemId) : [],
-        reasons: c ? actionReasons(s, c.id, def.id, content, ref) : [],
+        reasons: c ? actionReasons(s, c.id, def.id, content, ref, deps.map) : [],
         source: { source: (itemDef ?? def).source, license: (itemDef ?? def).license },
       },
       descKey,
@@ -1648,7 +1690,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       casterClass?.ability ?? content.creatures[c.templateId]?.spellcasting?.ability;
     const level = levelOf(c);
     const masteries: CharacterSheetVM['masteries'] = [];
-    if (c.features.includes('weaponMastery')) {
+    if (featuresOf(c, content).includes('weaponMastery')) {
       for (const slot of ['mainHand', 'offHand', 'ranged'] as const) {
         const def = content.items[s.items[c.equipment[slot] ?? '']?.defId ?? ''];
         if (def?.weapon && !masteries.some((m) => m.mastery === def.weapon?.mastery)) {
@@ -1661,10 +1703,34 @@ export function createViewModels(deps: VmDeps): ViewModels {
       }
     }
     const defenses: CharacterSheetVM['defenses'] = [];
+    const types: DamageType[] = [
+      'acid',
+      'bludgeoning',
+      'cold',
+      'fire',
+      'force',
+      'lightning',
+      'necrotic',
+      'piercing',
+      'poison',
+      'psychic',
+      'radiant',
+      'slashing',
+      'thunder',
+    ];
+    const conditionImmunities = new Set(content.creatures[c.templateId]?.conditionImmunities ?? []);
+    for (const type of content.creatures[c.templateId]?.immunities ?? []) defenses.push({ type, level: 'immune' });
     for (const { mod } of collectModifiers(s, id, content)) {
-      if (mod.m !== 'resistance' || mod.types === 'all') continue;
-      for (const type of mod.types)
-        if (!defenses.some((d) => d.type === type)) defenses.push({ type, level: mod.level });
+      if (mod.m === 'conditionImmunity')
+        for (const cond of mod.conditions) {
+          if (typeof cond === 'string') conditionImmunities.add(cond);
+          else
+            for (const status of Object.values(content.statuses))
+              if (status.groups?.includes(cond.group)) conditionImmunities.add(status.id);
+        }
+      if (mod.m !== 'resistance') continue;
+      for (const type of mod.types === 'all' ? types : mod.types)
+        if (!defenses.some((d) => d.type === type && d.level === mod.level)) defenses.push({ type, level: mod.level });
     }
     const resolvedPortrait = resolveEntityPortrait(c);
     const tpl = content.creatures[c.templateId];
@@ -1761,6 +1827,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       },
       masteries,
       defenses,
+      conditionImmunities: [...conditionImmunities],
       statuses: c.statuses.filter((st) => statusVisible(st.statusId, 'portrait')).map((st) => chip(s, c, st)),
       reactions: reactionsOf(s, c, content).map((r) => ({
         id: r,

@@ -902,6 +902,45 @@ function arenaAffinityBonus(
   return 0;
 }
 
+// SRD XP for integral CR. Round class-based rivals up, never down, when budgeting.
+const ENCOUNTER_XP = [
+  10, 200, 450, 700, 1100, 1800, 2300, 2900, 3900, 5000, 5900, 7200, 8400, 10000, 11500, 13000, 15000,
+];
+function highLevelEncounter(
+  pool: AutoEnemyCandidate[],
+  level: number,
+  count: number,
+  cap: number,
+  profile: Set<string> | null,
+  variation: number,
+) {
+  // 2024 moderate encounter budgets per hero (14/15/16). No headcount multiplier.
+  let budget = count * (level === 14 ? 4900 : level === 15 ? 5400 : 6100);
+  const xp = (e: AutoEnemyCandidate) => ENCOUNTER_XP[Math.ceil(e.effectiveCr)] ?? Infinity;
+  const preferred = (e: AutoEnemyCandidate) => Number(profile?.has(e.templateId) ?? false);
+  const candidates = pool.filter((e) => e.cr > 0 && e.cr <= level && xp(e) <= budget);
+  const leaders = candidates.filter((e) => e.cr >= 10).sort((a, b) => b.cr - a.cr || preferred(b) - preferred(a));
+  const best = leaders[0];
+  if (!best) return [];
+  const peers = leaders.filter((e) => e.cr === best.cr && preferred(e) === preferred(best));
+  const boss = peers[variation % peers.length] ?? best;
+  const chosen = [boss];
+  budget -= xp(boss);
+  const size = Math.min(cap, count, 5);
+  while (chosen.length < size && budget > 0) {
+    const target = budget / (size - chosen.length);
+    const score = (e: AutoEnemyCandidate) => Math.abs(xp(e) - target) - preferred(e) * target * 0.35;
+    const escorts = candidates
+      .filter((e) => e.cr >= 1 && e.cr <= 9 && xp(e) <= budget && !chosen.includes(e))
+      .sort((a, b) => score(a) - score(b));
+    const next = escorts[variation % Math.min(3, escorts.length)] ?? escorts[0];
+    if (!next) break;
+    chosen.push(next);
+    budget -= xp(next);
+  }
+  return chosen;
+}
+
 /**
  * Автоподбор сбалансированного, тематичного под арену и тактически разнообразного отряда противников (Команда Б).
  * Учитывает профиль арены, уровень и ОЗ/КД героев, эффективный ПО (включая классовых соперников Академии),
@@ -933,6 +972,10 @@ export function autoMatchBetaTeam(
     };
 
   const isSoloHigh = alpha.count === 1 && alpha.avgLevel >= 5;
+  if (alpha.count >= 2 && alpha.avgLevel >= 13.5) {
+    const high = highLevelEncounter(pool, Math.round(alpha.avgLevel), alpha.count, betaCap, profileSet, normVariant);
+    if (high.length) return withAutoEnemies(config, high, normVariant);
+  }
   const targetPower = isSoloHigh ? alpha.totalPower * 0.85 : alpha.totalPower;
 
   // Потолок одиночного врага: не даём L1–2 погибнуть с одного удара, не перекручиваем соло-дуэль и не выпускаем боссов CR 11–12 против L5–10.
@@ -1234,6 +1277,10 @@ export function autoMatchBetaTeam(
     totalEnemyPower -= removed.power;
   }
 
+  return withAutoEnemies(config, chosen, normVariant);
+}
+
+function withAutoEnemies(config: BattleConfig, chosen: AutoEnemyCandidate[], normVariant: number): BattleConfig {
   const usedIds = new Set(config.alpha.map((s) => s.slotId));
   const beta: CombatantSlot[] = chosen.map((enemy, idx) => {
     let slotId = `beta_auto_${normVariant}_${idx + 1}`;

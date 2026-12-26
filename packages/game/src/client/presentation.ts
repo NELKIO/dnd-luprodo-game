@@ -62,10 +62,13 @@ export function createPresentationQueue(
     notify('start', batch);
     clearActiveTimer();
     const timeout = new Promise<'timeout'>((resolve) => {
-      activeTimer = setTimeout(() => {
-        activeTimer = undefined;
-        resolve('timeout');
-      }, timeoutPerEventMs * Math.max(1, batch.length));
+      activeTimer = setTimeout(
+        () => {
+          activeTimer = undefined;
+          resolve('timeout');
+        },
+        Math.min(24000, timeoutPerEventMs * Math.max(1, batch.length)),
+      );
     });
     // Приёмник может бросить синхронно или вернуть не-промис: очередь от этого не встаёт.
     const target = sink;
@@ -73,7 +76,10 @@ export function createPresentationQueue(
       .then(() => target.present(batch))
       .then(
         () => 'done' as const,
-        () => 'done' as const,
+        (error: unknown) => {
+          console.warn('presentation rejected', error);
+          return 'done' as const;
+        },
       );
     void Promise.race([shown, timeout]).then((phase) => {
       if (gen !== generation) return;

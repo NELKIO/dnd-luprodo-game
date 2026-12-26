@@ -421,6 +421,48 @@ describe('3D wallBlocks, bladeBarrierCover, hazardObscures (P1-3 / P1-4)', () =>
 });
 
 describe('mapView solid wall integration (P1-4)', () => {
+  it('clips wall cells and sight only inside a moving field or a directional globe', () => {
+    const map = compileMap(
+      makeMapDef({
+        brushes: [{ id: 'floor', kind: 'floor', min: v(0, -0.2, 0), max: v(12, 0, 12), material: 'stone' }],
+      }),
+    );
+    const mage = makeCreature('mage', 3, 0, 6);
+    mage.statuses.push({
+      id: 'field',
+      statusId: 'antimagicField',
+      sourceId: 'mage',
+      duration: 'permanent',
+      appliedSeq: 1,
+    });
+    const state = makeState(
+      [mage],
+      [
+        {
+          id: 'wall',
+          hazard: 'wallOfStone',
+          shape: 'line',
+          center: v(1, 0, 6),
+          end: v(11, 0, 6),
+          radius: 10,
+          width: 0.3,
+          spellLevel: 5,
+          castFrom: v(1, 0, 1),
+        },
+      ],
+    );
+    const open = (x: number) => {
+      const view = mapView(map, state);
+      return [canLand(view, v(x, 0, 6), 0.4), hasLineOfSight(view, v(x, 0, 4), v(x, 0, 8))];
+    };
+    expect(open(3)).toEqual([true, true]);
+    expect(open(9)).toEqual([false, false]);
+    mage.pos = v(9, 0, 6);
+    expect(open(3)).toEqual([false, false]);
+    expect(open(9)).toEqual([true, true]);
+    state.hazards.push({ id: 'globe', hazard: 'globeOfInvulnerability', center: v(3, 0, 6), radius: 2, spellLevel: 5 });
+    expect(open(3)).toEqual([true, true]);
+  });
   it('routes findPath around opaque walls, rejects canLand inside walls, keeps wallOfForce transparent', () => {
     const flatMap = compileMap(
       makeMapDef({
@@ -637,7 +679,7 @@ describe('wallOfIce, disintegrateWall, arcaneGate, bonesOfTheEarth', () => {
     expect(mage.pos).toEqual(v(20, 0, 0));
   });
 
-  it('bonesOfTheEarth lifts creatures, pins on fail, and collapses into earthRubble with fall', () => {
+  it('bonesOfTheEarth lifts without pinning under open sky, then collapses into earthRubble with fall', () => {
     const content = makeContent();
     const mage = makeCreature('mage', 0, 0, 0);
     const enemy = makeCreature('enemy', 6, 0, 0, 'hostile');
@@ -654,6 +696,8 @@ describe('wallOfIce, disintegrateWall, arcaneGate, bonesOfTheEarth', () => {
     );
     expect(state.hazards).toHaveLength(6);
     expect(enemy.pos.y).toBe(9);
+    expect(out.some((e) => e.t === 'damage')).toBe(false);
+    expect(enemy.statuses.some((s) => s.statusId === 'pillarPinned')).toBe(false);
     const pillar = state.hazards[0] as HazardInstance;
     expect(damageProp(state, session, pillar.id, 30, 'bludgeoning', 'mage', out)).toBe(true);
     expect(enemy.pos.y).toBe(0);

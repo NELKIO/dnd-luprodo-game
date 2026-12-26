@@ -296,11 +296,13 @@ function RightOrb(props: { r: ResourcesVM }) {
 }
 
 function SpellSlots(props: { r: ResourcesVM; costs: CostVM[] }) {
+  const t = useT();
   const tip = useTip({ kind: 'rule', id: 'spellSlot' });
   const visible = props.r.spellSlots.filter((s) => s.max > 0);
   if (visible.length === 0) return null;
   return (
     <div className="lp-slots" {...tip}>
+      <small>{t('ui.hud.slotLabel')}</small>
       {visible.map((s) => (
         <span key={s.level} className="lp-slots__level">
           <span className="lp-slots__roman">{roman(s.level)}</span>
@@ -323,7 +325,15 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
   const tip = useTip(p.tooltip);
   const plan = planned(props.costs, 'resource', (c) => c.resource === p.id);
   return (
-    <span className="lp-pool" {...tip}>
+    <span
+      className="lp-pool"
+      title={
+        p.id.startsWith('mysticArcanum')
+          ? t('ui.hud.arcanumUses', { name: p.name, current: p.current, max: p.max })
+          : t(p.name)
+      }
+      {...tip}
+    >
       <ArtIcon icon={p.icon ?? p.id} kind={p.id} label={t(p.name)} />
       {p.die ? <span className="lp-pool__die">{p.die}</span> : null}
       {p.max <= 6 ? (

@@ -28,6 +28,8 @@
  * Исполнение: цена (реакция хода, ресурсы, ячейка выбранного круга), `limit`, событие `reactionUsed`, эффекты `do`.
  * После каждой реакции в `afterRoll` бросок пересчитывается: КД цели заново (+ укрытие), `recomputeOutcome`.
  */
+
+import { inNullField } from '../combat/antimagic';
 import type { EvalEvent } from '../conditions/evaluate';
 import { evaluateCondition } from '../conditions/evaluate';
 import { relationOf } from '../conditions/predicates';
@@ -40,6 +42,7 @@ import { acOf } from '../queries/ac';
 import { rollDie } from '../rng/dice';
 import { recomputeOutcome } from '../rolls/d20';
 import { creatureDistance } from '../spatial/footprint';
+import { globeBlocksSpell } from '../spatial/walls';
 import type { ContentBundle, Effect, PipelineWindow, ReactionDef } from '../types/content';
 import type { EntityId, ReactionId, Subject } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
@@ -191,9 +194,23 @@ function eligible(
     )
       return false;
   }
-  if (
+  const spellReaction =
     def.id !== 'hurlThroughHell' &&
-    (def.minSlotLevel || def.cost.some((x) => x.res === 'spellSlot')) &&
+    (def.minSlotLevel !== undefined ||
+      def.cost.some((x) => x.res === 'spellSlot') ||
+      content.actions[def.id]?.spell ||
+      ['initiateShield', 'hellishRebuke', 'featherFall', 'absorbElements'].includes(def.id));
+  const recipient = state.entities[def.id === 'counterspell' || def.id === 'hellishRebuke' ? (ctx.actor ?? '') : c.id];
+  if (
+    spellReaction &&
+    (inNullField(state, c.pos, c.size) ||
+      (recipient &&
+        (inNullField(state, recipient.pos, recipient.size) ||
+          globeBlocksSpell(state, c.pos, recipient.pos, minSlotLevel(def, content)))))
+  )
+    return false;
+  if (
+    spellReaction &&
     (c.statuses.some((s) => s.statusId === 'wildShape') ||
       collectModifiers(state, c.id, content).some((a) => a.mod.m === 'block' && a.mod.what === 'spellcasting'))
   )
@@ -307,7 +324,14 @@ function payAndRun(
     if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
   }
   if (ctx.roll) refreshRoll(draft, session.content, ctx);
-  if (def.id === 'gloriousDefense' && ctx.roll && !isSuccess(ctx.roll))
+  const attacker = draft.entities[roles.attacker ?? ''];
+  if (
+    def.id === 'gloriousDefense' &&
+    ctx.roll &&
+    !isSuccess(ctx.roll) &&
+    attacker &&
+    creatureDistance(c, attacker) <= reachOf(draft, c, session.content) + EPS
+  )
     runEffects(draft, session, [{ e: 'attack', with: 'main', target: 'attacker' }], { roles }, out);
   if (payOnSuccess && ctx.roll && isSuccess(ctx.roll)) {
     for (const cost of def.cost) spend(draft, c.id, cost.res, cost.amount, undefined, out);
@@ -459,6 +483,7 @@ function windowPass(
             ...(ctx.actor !== undefined ? { actor: ctx.actor } : {}),
             ...(ctx.target !== undefined ? { target: ctx.target } : {}),
             ...(ctx.action !== undefined ? { action: ctx.action } : {}),
+            ...(ctx.slotLevel !== undefined ? { slotLevel: ctx.slotLevel } : {}),
             ...(ctx.roll ? { roll: cloneState(ctx.roll) } : {}),
             ...(ctx.damage !== undefined ? { damage: ctx.damage } : {}),
           },

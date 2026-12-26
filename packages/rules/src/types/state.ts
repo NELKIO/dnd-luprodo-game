@@ -283,7 +283,14 @@ export interface ReactionPrompt {
   reaction: ReactionId;
   window: PipelineWindow;
   /** Что вызвало окно: для UI («Shield? Атака 17 против КД 14»). */
-  trigger: { actor?: EntityId; target?: EntityId; action?: ActionId; roll?: RollBreakdown; damage?: number };
+  trigger: {
+    actor?: EntityId;
+    target?: EntityId;
+    action?: ActionId;
+    slotLevel?: number;
+    roll?: RollBreakdown;
+    damage?: number;
+  };
   /** Варианты (уровни ячеек, приёмы). */
   options?: string[];
   /** Непрозрачное, но сериализуемое продолжение конвейера (A4). */

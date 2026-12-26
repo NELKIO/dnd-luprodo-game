@@ -16,6 +16,7 @@ import type { ContentBundle } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
 import type { Creature, GameState, HazardInstance } from '../types/state';
+import { inNullField } from './antimagic';
 import { touchesHazard } from './hazards';
 
 export const FIEND_DEMON_ID = 'fiendishSpirit';
@@ -80,7 +81,7 @@ export function triggerFiendDeathThroes(
   out: GameEvent[],
   opts?: DespawnSummonOptions,
 ): void {
-  if (opts?.silent) return;
+  if (opts?.silent || inNullField(draft, demon.pos, demon.size)) return;
   if (demon.templateId !== FIEND_DEMON_ID && !demon.features.includes('fiendDeathThroes')) return;
   const slotLevel = demon.summon?.slotLevel ?? 6;
   const ownerId = demon.summon?.ownerId;
@@ -96,6 +97,7 @@ export function triggerFiendDeathThroes(
         target.life.state !== 'dead' &&
         !target.fled &&
         !isProtectedNeutralNpc(target, content) &&
+        !inNullField(draft, target.pos, target.size) &&
         !isBanished(draft, target, content) &&
         isEnclosedSphere(draft, target, content) === demon.enclosed &&
         creatureDistance(demon, target) <= radius + 1e-6 &&
@@ -212,7 +214,7 @@ export function feyGuardianTargets(
         !isEnclosedSphere(state, target, content) &&
         relationOf(actor, target) === 'enemy' &&
         !charmedBy(actor, target.id, content) &&
-        touchesHazard(target, target.pos, hazard, content) &&
+        touchesHazard(target, target.pos, hazard, content, state) &&
         !wallBlocks(state, content, hazard.center, target.pos, 'blocksProjectiles'),
     )
     .sort(

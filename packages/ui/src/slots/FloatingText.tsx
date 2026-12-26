@@ -4,9 +4,11 @@
  * — Пульсирующий золотой маяк фокуса у ног существа при клике по портрету в верхней полосе / отряде (`pointer-events: none`).
  * — Всплывающие числа урона цветом типа, «Крит!», «Промах», лечение; клик по числу урона раскрывает бросок в журнале.
  */
+import type { StatusChipVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { damageRollInBatch } from '../adapters/rolls';
+import { ArtIcon } from '../components/Art';
 import { useScale, useSessionValue, useUi } from '../context';
 import type { ContentBundle, EntityId, GameEvent, Vec3 } from '../gameTypes';
 import { useT } from '../i18n/useT';
@@ -28,6 +30,7 @@ interface FloatItem {
   type?: string;
   crit?: boolean;
   note?: string;
+  tone?: 'success' | 'failure' | 'reaction';
   rollId?: string;
   durationMs?: number;
   stack: number;
@@ -41,6 +44,8 @@ interface WorldBarVM {
   temp: number;
   bloodied: boolean;
   downed: boolean;
+  concentrating: boolean;
+  statuses: StatusChipVM[];
   inspected: boolean;
   hovered: boolean;
   height: number;
@@ -53,11 +58,14 @@ export function floatsFromEvents(
   content?: ContentBundle,
 ): Omit<FloatItem, 'id' | 'stack'>[] {
   const out: Omit<FloatItem, 'id' | 'stack'>[] = [];
-  const restartedConc = new Set<EntityId>();
+  const restartedConc = new Map<EntityId, number>();
+  const finalRoll = new Map<string, GameEvent>();
   for (const ev of events) {
-    if (ev.t === 'concentration' && ev.op === 'start') restartedConc.add(ev.who);
+    if (ev.t === 'concentration' && ev.op === 'start') restartedConc.set(ev.who, ev.seq);
+    if (ev.t === 'roll') finalRoll.set(ev.roll.id, ev);
   }
   events.forEach((e, i) => {
+    if (e.t === 'roll' && finalRoll.get(e.roll.id) !== e) return;
     if (e.t === 'damage') {
       const roll = damageRollInBatch(events, i);
       if (e.resisted === 'immune') {
@@ -70,7 +78,13 @@ export function floatsFromEvents(
         });
         return;
       }
-      const note = e.crit ? t('ui.float.crit') : e.resisted === 'resist' ? t('ui.float.resisted') : undefined;
+      const note = [
+        e.crit && t('ui.float.crit'),
+        e.resisted === 'resist' && t('ui.float.resisted'),
+        e.resisted === 'vulnerable' && t('ui.float.vulnerable'),
+      ]
+        .filter(Boolean)
+        .join(' · ');
       out.push({
         entity: e.target,
         text: t('ui.float.damage', { n: e.amount }),
@@ -102,6 +116,7 @@ export function floatsFromEvents(
       out.push({
         entity: e.roll.who,
         text: t(`ui.float.save.${ok ? 'success' : 'failure'}`),
+        tone: ok ? 'success' : 'failure',
         kind: 'info',
         rollId: e.roll.id,
       });
@@ -111,12 +126,26 @@ export function floatsFromEvents(
       out.push({
         entity: e.who,
         text: t('ui.float.reaction', { name }),
+        tone: 'reaction',
         kind: 'info',
       });
-    } else if (e.t === 'concentration' && e.op === 'end' && !restartedConc.has(e.who)) {
+    } else if (
+      e.t === 'roll' &&
+      e.roll.kind === 'concentration' &&
+      (e.roll.outcome === 'success' || e.roll.outcome === 'critSuccess')
+    ) {
+      out.push({
+        entity: e.roll.who,
+        text: t('ui.float.concentrationHeld'),
+        kind: 'info',
+        tone: 'success',
+        rollId: e.roll.id,
+      });
+    } else if (e.t === 'concentration' && e.op === 'end' && (restartedConc.get(e.who) ?? -1) < e.seq) {
       out.push({
         entity: e.who,
         text: t('ui.float.concentrationLost'),
+        tone: 'failure',
         kind: 'info',
       });
     }
@@ -210,6 +239,8 @@ export function FloatingText(_: SlotProps) {
         temp: p.hp.temp,
         bloodied: p.bloodied,
         downed: p.life === 'downed',
+        concentrating: Boolean(p.concentration),
+        statuses: p.statuses.filter((st) => st.polarity === 'debuff').slice(0, 3),
         inspected: isInspected,
         hovered: isHovered,
         height: entityBarHeight(c as { size?: string }),
@@ -223,13 +254,17 @@ export function FloatingText(_: SlotProps) {
     const timers = new Set<ReturnType<typeof setTimeout>>();
     const off = session.presentation.subscribe((p) => {
       if (p.phase !== 'impact') return;
-      const fresh = floatsFromEvents(p.events, tRef.current, session.content).map((f) => ({
-        ...f,
-        id: ++seq.current,
-      }));
-      if (fresh.length === 0) return;
+      const batch = floatsFromEvents(p.events, tRef.current, session.content);
+      const multi = new Set(batch.map((f) => f.entity)).size > 1;
+      const fresh = batch.map((f) => {
+        const name = multi ? session.vm.portrait(f.entity)?.name : undefined;
+        return { ...f, text: name ? `${tRef.current(name).split(/[, ]/)[0]}: ${f.text}` : f.text, id: ++seq.current };
+      });
+      // An afterRoll reaction can replace a result in a later presentation packet.
+      const revised = new Set(p.events.flatMap((e) => (e.t === 'roll' ? [e.roll.id] : [])));
+      if (!fresh.length && !revised.size) return;
       setItems((cur) => {
-        const next = [...cur];
+        const next = cur.filter((f) => !f.rollId || !revised.has(f.rollId) || f.kind === 'damage');
         for (const f of fresh) next.push({ ...f, stack: next.filter((x) => x.entity === f.entity).length });
         return next;
       });
@@ -350,10 +385,11 @@ export function FloatingText(_: SlotProps) {
 
   const beaconEntity = pulseFocus?.entity ?? worldState.inspected;
   const beaconPulsing = !!pulseFocus && pulseFocus.entity === beaconEntity;
+  const beaconLife = beaconEntity ? session.vm.portrait(beaconEntity)?.life : undefined;
 
   return (
     <div className="lp-floats" aria-hidden>
-      {beaconEntity ? (
+      {beaconEntity && beaconLife !== 'dead' ? (
         <span
           key={`beacon-${beaconEntity}-${beaconPulsing ? pulseFocus.seq : 'steady'}`}
           className="lp-floats__anchor lp-floats__anchor--pass"
@@ -395,7 +431,16 @@ export function FloatingText(_: SlotProps) {
               data-world-hp={b.id}
               style={{ '--wb-pct': `${pct}%`, '--wb-temp': `${tempPct}%` } as CSSProperties}
             >
+              {(b.concentrating || b.statuses.length > 0) && (
+                <span className="lp-worldbar__marks">
+                  {b.concentrating && '◆'}
+                  {b.statuses.map((st) => (
+                    <ArtIcon key={st.instanceId} icon={st.icon} kind={st.statusId} label={t(st.name)} />
+                  ))}
+                </span>
+              )}
               <span className="lp-worldbar__track">
+                <span className="lp-worldbar__trail" />
                 <span className="lp-worldbar__fill" />
                 {b.temp > 0 ? <span className="lp-worldbar__temp" /> : null}
               </span>
@@ -419,7 +464,7 @@ export function FloatingText(_: SlotProps) {
           <button
             type="button"
             tabIndex={-1}
-            className={`lp-float is-${it.kind} ${it.crit ? 'is-crit' : ''}`}
+            className={`lp-float is-${it.kind} ${it.tone ? `is-${it.tone}` : ''} ${it.crit ? 'is-crit' : ''}`}
             style={
               {
                 '--float-stack': it.stack,

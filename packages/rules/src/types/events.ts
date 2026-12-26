@@ -8,6 +8,7 @@ import type {
   ActionId,
   DamageType,
   EntityId,
+  ItemDefId,
   LocKeyOrText,
   PropId,
   ReactionId,
@@ -52,7 +53,7 @@ export interface RollBreakdown {
   auto?: 'fail' | 'success';
 }
 
-export type DamagePart = { dice: string; rolls: number[]; bonus: number; type: DamageType };
+export type DamagePart = { dice: string; rolls: number[]; bonus: number; type: DamageType; label?: LocKeyOrText };
 
 export type GameEventBody =
   | { t: 'spawned'; who: EntityId }
@@ -71,7 +72,14 @@ export type GameEventBody =
   | { t: 'roundStarted'; round: number }
   | { t: 'turnStarted'; actor: EntityId }
   | { t: 'turnEnded'; actor: EntityId }
-  | { t: 'actionDeclared'; actor: EntityId; action: ActionId; targets: TargetSpec; slotLevel?: number }
+  | {
+      t: 'actionDeclared';
+      actor: EntityId;
+      action: ActionId;
+      targets: TargetSpec;
+      slotLevel?: number;
+      variant?: string;
+    }
   | { t: 'roll'; roll: RollBreakdown }
   | {
       t: 'damage';
@@ -82,11 +90,13 @@ export type GameEventBody =
       crit: boolean;
       parts: DamagePart[];
       resisted?: 'resist' | 'immune' | 'vulnerable';
+      /** Actual HP loss after temporary HP absorption. */
+      hpLost?: number;
     }
   | { t: 'healed'; target: EntityId; amount: number }
   | { t: 'tempHp'; target: EntityId; amount: number }
   | { t: 'statusApplied'; target: EntityId; statusId: StatusId; instanceId: string }
-  | { t: 'statusRemoved'; target: EntityId; statusId: StatusId; instanceId: string }
+  | { t: 'statusRemoved'; target: EntityId; statusId: StatusId; instanceId: string; reason?: string }
   | { t: 'legendaryAction'; who: EntityId; actionId: ActionId; cost: number }
   | { t: 'resource'; who: EntityId; res: ResourceId; delta: number; level?: number }
   | { t: 'hazard'; op: 'created' | 'changed' | 'removed'; hazard: HazardInstance }
@@ -114,6 +124,8 @@ export type GameEventBody =
       prop?: PropId;
       who: EntityId;
       itemId: string;
+      /** Stable content id retained after the item instance is consumed. */
+      defId?: ItemDefId;
       slot?: EquipSlot;
     }
   | { t: 'flag'; key: string; value: boolean | number | string }

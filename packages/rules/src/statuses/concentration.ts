@@ -75,7 +75,9 @@ export function endConcentration(
   for (const h of [...draft.hazards])
     if (h.concentrationOf === who) {
       draft.hazards.splice(draft.hazards.indexOf(h), 1);
-      if (['wallOfStone', 'wallOfIce', 'bonesOfTheEarth', 'wallOfForce', 'forcecage'].includes(h.hazard))
+      if (
+        ['wallOfStone', 'wallOfIce', 'bonesOfTheEarth', 'wallOfForce', 'forcecage', 'forcecageBox'].includes(h.hazard)
+      )
         delete draft.props[h.id];
       emit(draft, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
       if (h.hazard === 'delayedBlastFireball') detonate(draft, c, h, content, out, opts?.session);
@@ -101,9 +103,17 @@ export function endConcentration(
     const inst = owner.statuses.find((s) => s.id === id);
     const permBanish = opts?.expiredNaturally === true && inst ? isPermanentBanish(inst, owner, content) : false;
     const stone = opts?.expiredNaturally === true && inst?.statusId === 'turnedToStone';
-    removeStatusInstance(draft, owner.id, id, content, out);
-    if (stone) applyStatus(draft, owner.id, 'petrified', { sourceId: who, duration: 'permanent' }, content, out);
     if (permBanish) owner.fled = true;
+    removeStatusInstance(
+      draft,
+      owner.id,
+      id,
+      content,
+      out,
+      opts?.session,
+      opts?.expiredNaturally ? 'expired' : 'concentrationEnded',
+    );
+    if (stone) applyStatus(draft, owner.id, 'petrified', { sourceId: who, duration: 'permanent' }, content, out);
   };
   for (const id of conc.statusIds) {
     const owner = entities.find((e) => e.statuses.some((s) => s.id === id));

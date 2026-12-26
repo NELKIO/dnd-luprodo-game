@@ -162,8 +162,7 @@ export function highHazard(h: HazardInstance, disposeGroup: (root: THREE.Group) 
     };
   } else if (kind === 'bladeBarrier') {
     const ring = !isLine;
-    const span = ring ? radius * TAU : Math.max(0.5, root.scale.x);
-    const count = Math.max(4, Math.min(72, Math.ceil(span * 1.6)));
+    const capacity = 72;
     if (ring) {
       rim('#ffcf7e', 0.05);
       mesh('curtain', new THREE.CylinderGeometry(1, 1, 2.7, 40, 1, true).translate(0, 1.35, 0), '#ffe4a4', 0.12, true);
@@ -179,7 +178,7 @@ export function highHazard(h: HazardInstance, disposeGroup: (root: THREE.Group) 
     const blades = new THREE.InstancedMesh(
       g.build(),
       new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, toneMapped: false }),
-      count,
+      capacity,
     );
     blades.frustumCulled = false;
     blades.name = 'bladeBarrier:blades';
@@ -190,6 +189,8 @@ export function highHazard(h: HazardInstance, disposeGroup: (root: THREE.Group) 
       const sx = Math.max(0.05, root.scale.x);
       const sz = Math.max(0.05, root.scale.z);
       inverse.makeScale(1 / sx, 1, 1 / sz);
+      const count = THREE.MathUtils.clamp(Math.ceil((ring ? radius * TAU : sx) * 1.6), 4, capacity);
+      blades.count = count;
       for (let i = 0; i < count; i++) {
         const u = (i + 0.5) / count;
         const a = u * TAU + t * 0.48;

@@ -144,6 +144,7 @@ export function variantsForAction(
   content: ContentBundle,
   adapter: Adapter,
   baseChoice: ActionChoice,
+  map?: CompiledMap,
 ): HotbarVariantVM[] | undefined {
   if (!def.variants?.length) return undefined;
   if (def.id === 'layOnHands') {
@@ -166,7 +167,7 @@ export function variantsForAction(
         ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
         ...(x.variant ? { variant: x.variant } : {}),
       };
-      const reasons = adapter.actionReasons(s, c.id, def.id, content, choice);
+      const reasons = adapter.actionReasons(s, c.id, def.id, content, choice, map);
       return { id: x.id, name: x.name, choice, enabled: reasons.length === 0, reasons };
     });
   }
@@ -186,7 +187,7 @@ export function variantsForAction(
         ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
         variant: v.id,
       };
-      const reasons = adapter.actionReasons(s, c.id, def.id, content, choice);
+      const reasons = adapter.actionReasons(s, c.id, def.id, content, choice, map);
       return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
     });
 }
@@ -387,7 +388,7 @@ export function damageComponentsOf(
   const rawWeaponDice =
     w && attack?.weapon.hand === 'main' && !a.equipment.offHand && w.versatile ? w.versatile : w?.damage;
   const maDie = ma ? martialArtsDie(a) : undefined;
-  const sDie = hasShillelaghWeapon(a, w) ? shillelaghDie(a) : undefined;
+  const sDie = hasShillelaghWeapon(a, w, s) ? shillelaghDie(a) : undefined;
   let weaponDice = rawWeaponDice;
   if (weaponDice && sDie && averageDice(sDie) > averageDice(weaponDice)) weaponDice = sDie;
   if (weaponDice && maDie && isMonkWeapon(w) && averageDice(maDie) > averageDice(weaponDice)) weaponDice = maDie;
@@ -580,9 +581,10 @@ export function saveFailChance(
   content: ContentBundle,
   ability: Ability,
   dc: number,
+  cover = 0,
+  action?: string,
 ): number {
-  const bonus = queries.saveBonus(s, target, content, ability) + diceBonusAvg(s, target, content, 'save');
-  return 1 - successChance(bonus, dc, rollModeFor(s, target, content, 'save', ability));
+  return queries.saveFailureChance(s, target, content, ability, dc, cover, action);
 }
 
 /** Инициатива: мод Лов + бонусы к инициативе (Alert — БМ). */

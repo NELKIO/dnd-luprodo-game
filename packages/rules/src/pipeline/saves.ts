@@ -10,18 +10,17 @@
  * кончается на помогаемой проверке) и триггеры.
  */
 
+import { spellCircle, suppressed } from '../combat/antimagic';
 import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
-import { abilityMod } from '../math/abilities';
 import { evaluateDc } from '../math/dc';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
-import { abilityScore } from '../queries/abilities';
 import { templateOf } from '../queries/creature';
-import { saveBonus, spellSaveDc } from '../queries/save';
+import { protectedAllyCount, saveBonus, spellSaveDc } from '../queries/save';
 import { d20Test, recomputeOutcome } from '../rolls/d20';
 import { rollSave } from '../rolls/save';
 import { isImmune } from '../statuses/apply';
@@ -71,16 +70,20 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
   const content = session.content;
   const res = a.def.resolution;
   if (res.kind !== 'save') return;
+  // Oceanic Gift uses the druid's spell DC and Wisdom dice, but the ally remains the push origin.
+  const druid =
+    a.def.id === 'seaPulseWide' ? a.actor?.statuses.find((st) => st.statusId === 'seaAuraWide')?.sourceId : undefined;
+  const scale = druid && draft.entities[druid] ? { ...a.base, roles: { ...a.base.roles, self: druid } } : a.base;
   const dc = evaluateDc(res.dc, {
     state: draft,
     content,
-    roles: a.base.roles,
+    roles: scale.roles,
     ...(a.base.attackAbility ? { attackAbility: a.base.attackAbility } : {}),
   });
   const failFx = a.def.outcomes.onSaveFail ?? [];
   const dmgFx = failFx.filter(isTargetDamage);
   const otherFail = failFx.filter((e) => !isTargetDamage(e));
-  const groups = rollGroups(draft, content, dmgFx, a.base);
+  const groups = rollGroups(draft, content, dmgFx, scale);
   if (a.actor && a.def.spell && groups.length > 0) {
     const firstType = groups[0]?.type;
     const vctx = valueContext(draft, content, a.base);
@@ -93,25 +96,23 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       if (!type) continue;
       const f = levelFactor(m);
       const value: ValueExpr = f === 1 ? m.mod.value : { mul: [m.mod.value, f] };
-      addGroup(
-        groups,
-        type,
-        rollDamage(
-          value,
-          {
-            ...vctx,
-            roles: {
-              ...vctx.roles,
-              self: a.actor.id,
-              ...(m.source.entity !== undefined ? { source: m.source.entity } : {}),
-            },
+      const bonus = rollDamage(
+        value,
+        {
+          ...vctx,
+          roles: {
+            ...vctx.roles,
+            self: a.actor.id,
+            ...(m.source.entity !== undefined ? { source: m.source.entity } : {}),
           },
-          draft.rng,
-          false,
-          type,
-          a.def.id,
-        ),
+        },
+        draft.rng,
+        false,
+        type,
+        a.def.id,
       );
+      for (const part of bonus.parts) part.label = m.label;
+      addGroup(groups, type, bonus);
     }
   }
   const transmuteInst =
@@ -129,13 +130,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
   const potent =
     a.actor !== undefined && a.def.spell?.level === 0 && hasTag(draft, a.actor.id, content, 'potentCantrip');
   const halfOnSuccess = success === 'half' || (potent && groups.length > 0);
-  let sculptRemaining =
-    a.actor && a.def.spell?.school === 'evocation' && hasTag(draft, a.actor.id, content, 'sculptSpells')
-      ? 1 + (a.base.slotLevel ?? a.def.spell.level)
-      : 0;
-  const careful = a.actor && a.def.spell && hasTag(draft, a.actor.id, content, 'carefulSpell');
-  if (careful && a.actor)
-    sculptRemaining = Math.max(sculptRemaining, 1, abilityMod(abilityScore(draft, a.actor.id, content, 'cha')));
+  let sculptRemaining = a.actor ? protectedAllyCount(draft, a.actor.id, content, a.def, a.base.slotLevel) : 0;
   const source = a.actor?.id ?? a.sourceId;
   for (const id of [...new Set(a.targets.entities)]) {
     const t = draft.entities[id];
@@ -167,6 +162,12 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
         mods,
         event: { ...a.event, action: a.def.id, slotLevel: a.base.slotLevel ?? a.event.slotLevel },
         ...(sunDisadv ? { disadvantage: true } : {}),
+        ...(draft.combat &&
+        a.actor &&
+        relationOf(a.actor, t) === 'enemy' &&
+        ['dominateMonster', 'dominatePerson'].includes(a.def.id)
+          ? { advantage: true }
+          : {}),
         ...(sculpted || fearless ? { auto: 'success' } : {}),
       },
       content,
@@ -203,13 +204,16 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
     if (!saved) {
       deal(evasion);
       const remaining = draft.entities[id];
-      if (remaining && remaining.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
+      if (remaining && remaining.life.state !== 'dead') {
+        runEffects(draft, session, otherFail, ctx, out);
+        if (
+          a.def.id === 'divineWord' &&
+          remaining.statuses.some((st) => st.statusId === 'banished' && st.params?.permanent === true)
+        )
+          remaining.fled = true;
+      }
     } else {
-      const warded =
-        Boolean(a.def.spell) ||
-        a.def.id === 'holyBurst' ||
-        a.def.id === 'telekineticPull' ||
-        a.def.id === 'sunbeamRepeat';
+      const warded = spellCircle(a.def) !== undefined;
       if (halfOnSuccess && !evasion && !sculpted && !(warded && hasTag(draft, id, content, 'circleWard'))) deal(true);
       if (draft.entities[id] && Array.isArray(success)) runEffects(draft, session, success, ctx, out);
     }
@@ -237,9 +241,7 @@ export function resolveAbilityCheck(
   const mastery = typeof res.dc === 'object' && 'formula' in res.dc && res.dc.formula === 'weaponMastery';
   const restraint = def.id === 'escapeWhirlwind' ? 'whirlwindCaught' : 'restrained';
   const restraintSource = actor.statuses.find(
-    (s) =>
-      s.statusId === restraint ||
-      (restraint === 'restrained' && ['gravitySuspended', 'whirlwindCaught', 'indigoRay'].includes(s.statusId)),
+    (s) => s.statusId === restraint && !suppressed(draft, actor, s, content),
   )?.sourceId;
   const dc =
     def.id === 'escapeRestraint' || def.id === 'escapeWhirlwind'

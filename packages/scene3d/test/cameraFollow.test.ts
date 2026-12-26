@@ -550,6 +550,7 @@ describe('active combat camera', () => {
     Object.assign(host.size, { width, height });
     controller.update(1 / 60);
     const screen = (x: number, y: number) => new THREE.Vector3(2 * x - 1, 1 - 2 * y, 0).unproject(host.camera);
+    expect(api.isInSafeFrame?.(new THREE.Vector3(NaN, 0, 0))).toBe(false);
     expect(api.isInSafeFrame?.(screen(0.5, 0.5))).toBe(true);
     expect(api.isInSafeFrame?.(screen(0.5, 0.74))).toBe(false);
     expect(api.isInSafeFrame?.(screen(0.1, 0.45))).toBe(false);

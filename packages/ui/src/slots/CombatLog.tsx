@@ -5,7 +5,7 @@
  */
 import type { CombatLogKind, CombatLogLineVM } from '@luprodo/game';
 import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { damageRollLinks, shortRollId } from '../adapters/rolls';
+import { damageRollLinks } from '../adapters/rolls';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useFocusRoll, useSessionStateValue, useUi, useUiState } from '../context';
 import type { RollBreakdown } from '../gameTypes';
@@ -35,11 +35,22 @@ export function outcomeKey(roll: RollBreakdown): string {
   return roll.kind === 'attack' ? `ui.combatLog.attack.${roll.outcome}` : `ui.combatLog.outcome.${roll.outcome}`;
 }
 
+function showOutcomeForLog(roll: RollBreakdown): boolean {
+  return (
+    roll.kind !== 'initiative' &&
+    (Boolean(roll.target) ||
+      roll.kind === 'deathSave' ||
+      roll.outcome === 'critSuccess' ||
+      roll.outcome === 'critFailure')
+  );
+}
+
 /** Полный разбор броска. */
 export function RollDetail(props: { roll: RollBreakdown }) {
   const t = useT();
   const r = props.roll;
   const good = r.outcome === 'success' || r.outcome === 'critSuccess';
+  const showOutcome = showOutcomeForLog(r);
   return (
     <div className={`lp-rolldetail ${good ? 'is-good' : 'is-bad'}`}>
       <div className="lp-rolldetail__dice">
@@ -78,10 +89,7 @@ export function RollDetail(props: { roll: RollBreakdown }) {
       </ul>
       <div className="lp-rolldetail__foot">
         {r.target ? <span>{t(`ui.combatLog.vs.${r.target.kind}`, { n: r.target.value })}</span> : null}
-        <span className="lp-rolldetail__outcome">{t(outcomeKey(r))}</span>
-        <span className="lp-rollid" title={r.id}>
-          #{shortRollId(r.id)}
-        </span>
+        {showOutcome ? <span className="lp-rolldetail__outcome">{t(outcomeKey(r))}</span> : null}
       </div>
     </div>
   );
@@ -134,14 +142,20 @@ const LogLine = memo(
               aria-expanded={props.open}
             >
               {t(l.text)}
-              {l.outcome ? <span className="lp-log__outcome">{t(outcomeKey(l.roll))}</span> : null}
+              {showOutcomeForLog(l.roll) ? <span className="lp-log__outcome">{t(outcomeKey(l.roll))}</span> : null}
             </button>
           ) : (
             <span className="lp-log__text">
-              {t(l.text)}
+              {l.damage?.resisted === 'immune' && 'key' in l.text
+                ? t('ui.combatLog.noDamage', l.text.params)
+                : t(l.text)}
               {l.damage?.crit ? <span className="lp-log__crit"> {t('ui.combatLog.crit')}</span> : null}
               {l.damage?.resisted ? (
-                <span className="lp-log__resist"> · {t(`ui.combatLog.resisted.${l.damage.resisted}`)}</span>
+                <span className="lp-log__resist">
+                  {' '}
+                  · {{ resist: '½', immune: '', vulnerable: '×2' }[l.damage.resisted]}{' '}
+                  {t(`ui.combatLog.resisted.${l.damage.resisted}`)}
+                </span>
               ) : null}
             </span>
           )}
@@ -149,7 +163,7 @@ const LogLine = memo(
             <button
               type="button"
               className="lp-log__rollref"
-              title={t('ui.combatLog.rollRef', { id: props.rollRef })}
+              title={t('ui.combatLog.rollRef')}
               onClick={() => props.rollRef && props.onShowRoll(props.rollRef)}
             >
               <Glyph name="d20" />
@@ -161,6 +175,7 @@ const LogLine = memo(
             {l.damage.parts.map((p, i) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: части урона статичны
               <span key={i} className="lp-dice" style={{ '--kw-color': `var(--dmg-${p.type})` } as CSSProperties}>
+                {p.label && `${t(p.label)}: `}
                 {p.dice}
                 {p.rolls.length > 0 ? ` [${p.rolls.join(', ')}]` : ''}
                 {p.bonus ? `${p.dice || p.rolls.length > 0 ? ' ' : ''}${t.signed(p.bonus)}` : ''}

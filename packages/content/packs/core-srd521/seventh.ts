@@ -161,7 +161,7 @@ export const seventhSpells: ActionDef[] = [
     'transmutation',
     vsm,
     point(100),
-    { once: [zone('reverseGravity', 30, true)] },
+    { once: [zone('reverseGravity', 50, true)] },
     { concentration: true },
   ),
   spell(
@@ -224,7 +224,14 @@ export const seventhSpells: ActionDef[] = [
       origin: 'self',
       filter: { all: [enemy, { not: { p: 'hasCondition', who: 'target', condition: 'deafened' } }] },
     },
-    { onSaveFail: [divineWord] },
+    {
+      onSaveFail: [
+        divineWord,
+        branch({ p: 'creatureType', who: 'target', in: ['celestial', 'elemental', 'fey', 'fiend'] }, [
+          { e: 'applyStatus', status: 'banished', duration: { hours: 24 }, params: { permanent: true } },
+        ]),
+      ],
+    },
     { bonus: true, resolution: { kind: 'save', ability: 'cha', dc } },
   ),
   spell(
@@ -255,7 +262,7 @@ export const seventhStatuses = [
       modifiers: [{ m: 'grant', actions: [action] }],
     }),
   ),
-  A.status('gravitySuspended', { icon: 'gravity-suspended', groups: ['magical'], implies: ['restrained'] }),
+  A.status('gravitySuspended', { icon: 'gravity-suspended', groups: ['magical'], modifiers: [{ m: 'speed', set: 0 }] }),
   A.status('regenerate', {
     icon: 'regenerate',
     groups: ['magical'],
@@ -398,7 +405,7 @@ export const seventhHazards = [
     layer: 'cloud',
     oncePerTurn: true,
     onEnter: [
-      branch({ all: [enemy, { not: { p: 'hasTag', who: 'target', tag: 'flying' } }] }, [
+      branch({ not: { p: 'hasTag', who: 'target', tag: 'flying' } }, [
         { e: 'save', who: 'target', ability: 'dex', dc, onFail: [condition('gravitySuspended', 'concentration')] },
       ]),
     ],

@@ -32,6 +32,7 @@ function blobGeometry(r: number): THREE.BufferGeometry {
 }
 
 export function greaseSurface(center: THREE.Vector3, r: number, mat: THREE.Material): SurfaceHandle {
+  const safeRadius = (r: number): number => (Number.isFinite(r) && r > 0 ? r : 0.1);
   const geo = blobGeometry(1);
   const peak = mat.opacity < 1 ? mat.opacity : 0.85;
   mat.transparent = true;
@@ -44,7 +45,7 @@ export function greaseSurface(center: THREE.Vector3, r: number, mat: THREE.Mater
   const baseRough = std.isMeshStandardMaterial ? std.roughness : 0;
   const mesh = new THREE.Mesh(geo, mat);
   mesh.position.copy(center).add(new THREE.Vector3(0, 0.03, 0));
-  mesh.scale.setScalar(r);
+  mesh.scale.setScalar(safeRadius(r));
   mesh.receiveShadow = true;
   mesh.renderOrder = 2;
   mesh.name = 'vfx:grease';
@@ -71,7 +72,7 @@ export function greaseSurface(center: THREE.Vector3, r: number, mat: THREE.Mater
     },
     setShape(c, radius) {
       mesh.position.copy(c).add(new THREE.Vector3(0, 0.03, 0));
-      mesh.scale.setScalar(radius);
+      mesh.scale.setScalar(safeRadius(radius));
     },
     remove() {
       if (disposed) return Promise.resolve();

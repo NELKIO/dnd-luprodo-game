@@ -3,12 +3,14 @@ import {
   activeStatusIds,
   type ContentBundle,
   type Creature,
+  collectModifiers,
   type DamageType,
   type GameState,
   globeBlocksSpell,
   inNullField,
   relationOf,
   resistanceOf,
+  spellCircle,
   toMeters,
   touchesHazard,
   type Vec3,
@@ -17,7 +19,8 @@ import { actionIds } from '../rulesAdapter';
 
 /** A granted repeat (e.g. Sunbeam) has no slot cost or spell declaration of its own. */
 export function spellLevelOf(actor: Creature, def: ActionDef, content: ContentBundle): number | undefined {
-  if (def.spell) return def.spell.level;
+  const level = spellCircle(def);
+  if (level !== undefined) return level;
   if (def.tags.includes('spell')) return 0;
   if (actor.concentration && actor.grantedActions?.some((g) => g.action === def.id && g.concentrationOf === actor.id)) {
     return content.actions[actor.concentration.actionId]?.spell?.level;
@@ -34,7 +37,21 @@ export function arcanumCost(actor: Creature, def: ActionDef): string | undefined
 }
 
 export function inAntimagic(s: GameState, c: Creature, content: ContentBundle, pos = c.pos): boolean {
-  if (c.statuses.some((st) => st.statusId === 'antimagicSuppressed' || st.statusId === 'antimagicField')) return true;
+  if (
+    c.statuses.some(
+      (st) => (pos === c.pos && st.statusId === 'antimagicSuppressed') || st.statusId === 'antimagicField',
+    )
+  )
+    return true;
+  const sim = pos === c.pos ? s : { ...s, entities: { ...s.entities, [c.id]: { ...c, pos } } };
+  if (
+    Object.values(s.entities).some(
+      (x) =>
+        x.features.includes('antimagicCone') || content.creatures[x.templateId]?.features?.includes('antimagicCone'),
+    ) &&
+    collectModifiers(sim, c.id, content).some((m) => m.source.auraId === 'antimagicCone')
+  )
+    return true;
   return (
     inNullField(s, pos, c.size) ||
     s.hazards.some((h) => h.hazard === 'antimagicField' && touchesHazard(c, pos, h, content))
@@ -175,14 +192,17 @@ export function antimagicConeScore(s: GameState, actor: Creature, inCone: Creatu
     const caster = isCasterThreat(s, target, content);
     const buff = hasActiveMagicBuff(target, content);
     if (isEnemy) {
+      if (target.summon) enemyValue += 40;
       if (conc) enemyValue += 40;
       if (caster) enemyValue += 28;
       if (buff && !conc) enemyValue += 15;
     } else {
+      if (target.summon) allyPenalty += 55;
       if (conc || caster) allyPenalty += 45;
       else if (buff) allyPenalty += 18;
     }
   }
+  if (hasActiveMagicBuff(actor, content)) allyPenalty += 18;
   return enemyValue > 0 ? enemyValue - allyPenalty : 0;
 }
 

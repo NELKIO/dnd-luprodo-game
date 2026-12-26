@@ -51,7 +51,7 @@ export const barrierHazards = [
     oncePerTurn: true,
     onEnter: save('con', 'cold', { table: 'frigidAirDice', by: 'slotLevel' }),
   }),
-  A.hazard('arcaneGate', { layer: 'cloud', duration: ten, blocksSight: true }),
+  A.hazard('arcaneGate', { layer: 'cloud', duration: ten }),
   A.hazard('bonesOfTheEarth', {
     layer: 'ground',
     blocksSight: true,

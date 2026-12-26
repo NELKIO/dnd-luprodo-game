@@ -33,7 +33,14 @@ export function applySessionCommand(
     // Rules events use Alpha's perspective; keep the shared match outcome independent of the viewer.
     const betaWon =
       end.result === 'defeat' &&
-      Object.values(next.entities).some((c) => c.faction === 'hostile' && c.controller !== 'ai');
+      Object.values(next.entities).some((c) => {
+        const original = c.statuses.find((s) => typeof s.params?.origFaction === 'string')?.params;
+        return (
+          !c.summon &&
+          (original?.origFaction ?? c.faction) === 'hostile' &&
+          (original?.origController ?? c.controller) !== 'ai'
+        );
+      });
     next.flags['scene.outcome'] = betaWon ? 'betaVictory' : end.result;
   }
   return result;

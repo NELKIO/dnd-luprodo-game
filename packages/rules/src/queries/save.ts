@@ -4,11 +4,31 @@
 import { abilityMod } from '../math/abilities';
 import { collectModifiers } from '../modifiers/collect';
 import { flatTotal, prepareD20 } from '../rolls/d20';
-import type { ContentBundle } from '../types/content';
+import type { ActionDef, ContentBundle } from '../types/content';
 import type { Ability, EntityId } from '../types/core';
 import type { GameState } from '../types/state';
 import { abilityScore } from './abilities';
-import { creaturePb, requireCreature, spellcastingAbility } from './creature';
+import { creaturePb, requireCreature, spellcastingAbility, templateOf } from './creature';
+
+/** Protected allies are selected in target order, never including the caster. */
+export function protectedAllyCount(
+  state: GameState,
+  who: EntityId,
+  content: ContentBundle,
+  def: ActionDef,
+  slotLevel?: number,
+): number {
+  const spell = def.spell;
+  if (!spell || def.resolution.kind !== 'save') return 0;
+  const caster = requireCreature(state, who);
+  const tags = new Set(templateOf(caster, content)?.tags);
+  for (const { mod } of collectModifiers(state, who, content, { unconditionalOnly: true }))
+    if (mod.m === 'tag') for (const tag of mod.tags) tags.add(tag);
+  return Math.max(
+    spell.school === 'evocation' && tags.has('sculptSpells') ? 1 + (slotLevel ?? spell.level) : 0,
+    tags.has('carefulSpell') ? Math.max(1, abilityMod(abilityScore(state, who, content, 'cha'))) : 0,
+  );
+}
 
 /** Мод характеристики + БМ (при владении) + числовые `rollBonus` на спасброски. */
 export function saveBonus(state: GameState, who: EntityId, content: ContentBundle, ability: Ability): number {

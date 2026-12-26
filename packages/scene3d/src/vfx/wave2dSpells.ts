@@ -627,8 +627,8 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
     // Dark vacuum null hemisphere (`NormalBlending`)
     const dome = new THREE.SphereGeometry(ar, 32, 14, 0, TAU, 0, Math.PI / 2);
     const domeMat = layer(at, dome, 1.05, (m, t, e) => {
-      m.material.color.set('#14102a');
-      m.material.opacity = 0.42 * (1 - t * t);
+      m.material.color.set('#172222');
+      m.material.opacity = 0.24 * (1 - t * t);
       m.scale.setScalar(0.18 + 0.86 * e);
     });
     domeMat.blending = THREE.NormalBlending;
@@ -637,19 +637,19 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
     const cage = new SpellGeometry();
     for (let i = 0; i < 8; i++) {
       const a = (i * TAU) / 8;
-      cage.piece(new THREE.TorusGeometry(ar, 0.032, 4, 24, Math.PI / 2).rotateY(a), i % 2 ? '#8070d4' : '#c8c4e8');
+      cage.piece(new THREE.TorusGeometry(ar, 0.032, 4, 24, Math.PI / 2).rotateY(a), i % 2 ? '#253736' : '#c8d6d3');
     }
     for (const y of [0.25, 0.62]) {
       const rr = ar * Math.sqrt(1 - y * y);
-      cage.piece(new THREE.TorusGeometry(rr, 0.035, 5, 36).rotateX(Math.PI / 2).translate(0, ar * y, 0), '#9c90e6');
+      cage.piece(new THREE.TorusGeometry(rr, 0.035, 5, 36).rotateX(Math.PI / 2).translate(0, ar * y, 0), '#667877');
     }
     layer(at, cage.build(), 0.96, (m, t, e) => {
       m.rotation.y = -t * 1.4;
       m.scale.setScalar(1.22 - 0.22 * e);
       m.material.opacity = 0.85 * (1 - t * t);
-    });
-    pulse(at, '#8878e0', ar * 1.02, 0.72);
-    pulse(at, '#d4d0ff', ar * 0.68, 0.56);
+    }).blending = THREE.NormalBlending;
+    pulse(at, '#7f9891', ar * 1.02, 0.72);
+    pulse(at, '#d7e6e2', ar * 0.68, 0.56);
     return;
   }
 

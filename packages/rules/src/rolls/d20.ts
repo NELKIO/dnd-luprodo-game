@@ -142,7 +142,7 @@ function attackParts(
   if (w?.properties.includes('finesse') || (ma && isMonkWeapon(w))) {
     ability = score('dex') > score('str') ? 'dex' : 'str';
   }
-  if (hasShillelaghWeapon(c, w)) {
+  if (hasShillelaghWeapon(c, w, state)) {
     const cast = spellcastingAbility(c, content, spec.classId) ?? 'wis';
     ability = cast;
   }
@@ -187,7 +187,12 @@ function selectorOf(a: ActiveModifier): RollSelector | undefined {
   return m.m === 'rollMode' || m.m === 'rollBonus' || m.m === 'minRoll' || m.m === 'autoResult' ? m.on : undefined;
 }
 
-export function prepareD20(state: GameState, p: D20TestParams, content: ContentBundle): PreparedD20 {
+export function prepareD20(
+  state: GameState,
+  p: D20TestParams,
+  content: ContentBundle,
+  applied?: ActiveModifier[],
+): PreparedD20 {
   const c = requireCreature(state, p.who);
   const event: EvalEvent = {
     ...(p.kind === 'attack' && p.attack ? { attack: attackInfoOf(p.attack.kind) } : {}),
@@ -267,9 +272,11 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
       ) {
         return;
       }
+      applied?.push(a);
       if (m.mode === 'advantage') advantage = true;
       else disadvantage = true;
     } else if (m.m === 'rollBonus') {
+      applied?.push(a);
       bonuses.push({
         label: a.label,
         value: m.value,

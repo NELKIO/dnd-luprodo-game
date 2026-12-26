@@ -157,7 +157,7 @@ function cadet(
  * Цвета `from` — средние цвета ячеек атласа KayKit (см. отчёт), `to` — палитра сеттинга.
  */
 export const CHARACTER_DEFS: Record<string, CharacterDef> = {
-  'proc:dragonObsidian': PROCEDURAL_SUMMON_DEFS.youngObsidianDragon,
+  ...Object.fromEntries(Object.values(PROCEDURAL_SUMMON_DEFS).map((def) => [def.base, def])),
   'proc:fiendishSpirit': PROCEDURAL_FIEND_DEFS.fiendishSpirit,
   'proc:fiendishSpirit:demon': PROCEDURAL_FIEND_DEFS.fiendishSpiritDemon,
   'proc:fiendishSpirit:devil': PROCEDURAL_FIEND_DEFS.fiendishSpiritDevil,
@@ -1570,7 +1570,9 @@ export function createCharacter(
   const animator = new Animator(model, src.animations, clipMapFor(def.rig), { headScale: shape.headScale });
   animator.setBase('idle', { instant: true });
   // Небольшой сдвиг фазы, чтобы толпа не дышала в унисон (через аниматор — с масштабом головы с первого кадра).
-  animator.update(Math.random() * 2);
+  let phase = 0;
+  for (const char of c.id) phase = (phase * 31 + char.charCodeAt(0)) % 2000;
+  animator.update(phase / 1000);
 
   const baseMeshCount = meshes.length;
   let equipment: EquipmentRig | null = null;

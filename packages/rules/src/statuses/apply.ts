@@ -33,7 +33,10 @@ import type { EffectHooks } from '../effects/context';
 import { executeEffects } from '../effects/execute';
 import { emit } from '../events/emit';
 import { collectModifiers, hasFreedomOfMovement, isEnclosedSphere } from '../modifiers/collect';
+import type { Session } from '../pipeline/session';
 import { featuresOf, requireCreature } from '../queries/creature';
+import { compileMap } from '../spatial/compileMap';
+import { nearestLanding } from '../spatial/landing';
 import type { ContentBundle, DurationSpec, EventType, StatusDef } from '../types/content';
 import type { EntityId, Size, StatusId, Subject } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -409,6 +412,8 @@ export function removeStatusInstance(
   instanceId: string,
   content: ContentBundle,
   out: GameEvent[],
+  session?: Session,
+  reason?: string,
 ): boolean {
   const c = draft.entities[owner];
   const i = c ? c.statuses.findIndex((s) => s.id === instanceId) : -1;
@@ -418,10 +423,25 @@ export function removeStatusInstance(
   if (inst.statusId === 'harmReduction' && typeof inst.params?.reduction === 'number')
     c.hp.max += inst.params.reduction;
   if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught')
-    release(draft, c, inst, content, out);
+    release(draft, c, inst, content, out, session);
   if (inst.statusId === 'heroesFeast') revertHeroesFeastHp(c, inst);
+  emit(draft, out, {
+    t: 'statusRemoved',
+    target: owner,
+    statusId: inst.statusId,
+    instanceId: inst.id,
+    ...(reason ? { reason } : {}),
+  });
+  if (!c.fled && (inst.statusId === 'maze' || inst.statusId === 'banished')) {
+    const def = content.maps?.[draft.mapId];
+    const landing = nearestLanding(draft, c, session?.map ?? (def && compileMap(def)));
+    if (landing && landing !== c.pos) {
+      const start = c.pos;
+      c.pos = landing;
+      emit(draft, out, { t: 'moved', actor: c.id, kind: 'teleport', path: [start, { ...landing }], cost: 0 });
+    }
+  }
   if (inst.statusId === 'antimagicField') syncControl(draft);
-  emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
   if (inst.statusId === 'wildShape') {
     if (typeof inst.params?.origSize === 'string') c.size = inst.params.origSize as Size;
     if (c.grantedActions) {

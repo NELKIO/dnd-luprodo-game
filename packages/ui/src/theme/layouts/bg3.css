@@ -292,6 +292,9 @@
 .lp-ui--bg3 .lp-log {
   height: 210px;
 }
+.lp-ui--bg3 .lp-log.is-expanded {
+  height: min(560px, 100%);
+}
 
 /* Престижные акценты на модальной реакции */
 .lp-ui--bg3 .lp-reaction {

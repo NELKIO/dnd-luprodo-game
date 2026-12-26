@@ -5,7 +5,7 @@
 import { despawnSummon } from '../combat/summons';
 import type { EvalEvent } from '../conditions/evaluate';
 import { emit } from '../events/emit';
-import { addUsage, usageOf } from '../pipeline/economy';
+import { addUsage, spend, usageOf } from '../pipeline/economy';
 import { featuresOf } from '../queries/creature';
 import { rollSave } from '../rolls/save';
 import { applyStatus, removeStatuses } from '../statuses/apply';
@@ -16,14 +16,7 @@ import type { GameEvent } from '../types/events';
 import type { Creature, GameState } from '../types/state';
 import type { EffectHooks } from './context';
 
-/** Caps `harm` damage so it can never reduce a creature's HP below 1 (temp HP absorbs first). */
-export function capHarmDamage(c: Creature, amount: number, priorAmount: number): number {
-  if (amount <= 0) return 0;
-  const maxLoss = Math.max(0, c.hp.current - 1) + Math.max(0, c.hp.temp);
-  return Math.min(amount, Math.max(0, maxLoss - priorAmount));
-}
-
-/** Applies `harmReduction` (max HP reduced by necrotic damage taken for 1 hour, floor 1 HP max). */
+/** Harm reduces maximum HP (minimum 1) until a long rest, not current damage. */
 export function applyHarmReduction(
   draft: GameState,
   c: Creature,
@@ -41,8 +34,8 @@ export function applyHarmReduction(
     'harmReduction',
     {
       sourceId: sourceId ?? c.id,
-      duration: { hours: 1 },
-      params: { reduction },
+      duration: { untilRest: 'long' },
+      params: { reduction, instantaneous: true },
     },
     content,
     out,
@@ -63,7 +56,8 @@ function disintegrateCreature(draft: GameState, c: Creature, content: ContentBun
   c.life.state = 'dead';
   emit(draft, out, { t: 'life', who: c.id, state: 'dead' });
   for (const x of Object.values(draft.entities)) {
-    if (x.summon?.ownerId === c.id) despawnSummon(draft, x.id, content, out);
+    if (x.summon?.ownerId === c.id && x.summon.sourceAction !== 'fingerOfDeath')
+      despawnSummon(draft, x.id, content, out);
   }
   if (c.summon) despawnSummon(draft, c.id, content, out);
 }
@@ -127,6 +121,17 @@ export function resolveZeroHpDamage(
     }
   }
   if (event?.action === 'disintegrate') {
+    if (
+      c.life.state === 'alive' &&
+      overflow < c.hp.max &&
+      (c.resources.relentlessEndurance?.current ?? 0) > 0 &&
+      featuresOf(c, content).includes('relentlessEndurance')
+    ) {
+      spend(draft, c.id, 'relentlessEndurance', 1, undefined, out);
+      c.hp.current = 1;
+      emit(draft, out, { t: 'healed', target: c.id, amount: 1 });
+      return true;
+    }
     disintegrateCreature(draft, c, content, out);
     return true;
   }

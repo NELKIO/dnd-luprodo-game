@@ -137,7 +137,11 @@ const InitEntry = memo(
     const canSwitchTurn = tg.canSwitchTurn === true;
     const turnDone = tg.turnDone === true;
     const isSummon = Boolean(props.summon);
-    const tip = useTip({ kind: 'entity', id: e.entityId });
+    const tip = useTip(props.targeting ? undefined : { kind: 'entity', id: e.entityId });
+    const marks = useSessionValue((vm) => {
+      const portrait = vm.portrait(e.entityId);
+      return { concentration: portrait?.concentration?.name, statuses: portrait?.statuses.slice(0, 3) };
+    });
     const party = e.faction === 'party';
     const cls = [
       'lp-init',
@@ -181,7 +185,7 @@ const InitEntry = memo(
           aria-label={name}
           aria-current={e.current ? 'true' : undefined}
           aria-pressed={props.inspected || undefined}
-          title={frameTitle}
+          title={props.targeting ? undefined : frameTitle}
           {...tip}
           onPointerEnter={(ev) => {
             tip.onPointerEnter?.(ev);
@@ -232,11 +236,25 @@ const InitEntry = memo(
               <Glyph name="skull" />
             </span>
           ) : null}
+          {e.life !== 'dead' && (
+            <span className="lp-init__marks">
+              {marks.concentration && (
+                <span title={props.targeting ? undefined : t('ui.hud.concentration', { action: marks.concentration })}>
+                  <Glyph name="concentration" />
+                </span>
+              )}
+              {!mobile &&
+                marks.statuses?.map((st) => (
+                  <ArtIcon key={st.instanceId} icon={st.icon} kind={st.statusId} label={t(st.name)} />
+                ))}
+            </span>
+          )}
           <span className="lp-init__score" title={t('ui.hud.initiative', { n: e.initiative })}>
             {e.initiative}
           </span>
           {e.ac !== undefined && e.life !== 'dead' ? (
             <span className="lp-init__ac lp-num" title={t('ui.hud.acValue', { n: e.ac })}>
+              <Glyph name="shield" />
               {e.ac}
             </span>
           ) : null}
@@ -269,16 +287,23 @@ const InitEntry = memo(
             {props.legendary.map(({ id, name, current, max }) => {
               const label = `${t(name)}: ${t('ui.hud.uses', { current, max })}`;
               return (
-                <span key={id} data-legendary-resource={id} role="img" title={label} aria-label={label}>
-                  {Array.from({ length: max }, (_, i) => i + 1).map((charge) => (
-                    <span key={charge} className={charge <= current ? 'is-full' : 'is-spent'} />
-                  ))}
+                <span
+                  key={id}
+                  data-legendary-resource={id}
+                  role="img"
+                  title={props.targeting ? undefined : label}
+                  aria-label={label}
+                >
+                  <Glyph name={id === 'legendaryActions' ? 'sword' : 'shield'} />
+                  {current}/{max}
                 </span>
               );
             })}
           </span>
         )}
-        <span className="lp-init__name">{name}</span>
+        <span className="lp-init__name" title={props.targeting ? undefined : name}>
+          {name}
+        </span>
       </li>
     );
   },

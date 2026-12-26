@@ -2,6 +2,8 @@
  * `save`: вложенный спасбросок (Topple): событие `roll`, затем `onFail` / `onSuccess`.
  * В ветках `ctx.event.outcome` = `'saveFailed' | 'saveSucceeded'`.
  */
+
+import { spellCircle } from '../../combat/antimagic';
 import { conjureElementalDamageType, ELEMENTAL_DAMAGE_TYPES } from '../../combat/qa5';
 import { activeStatusIds, relationOf } from '../../conditions/predicates';
 import { abilityMod } from '../../math/abilities';
@@ -58,7 +60,13 @@ export function saveEffect(
     ((spell.school === 'evocation' && hasDirectTag(draft, actor, content, 'sculptSpells')) ||
       hasDirectTag(draft, actor, content, 'carefulSpell'));
   const mods: RollMod[] = [];
-  if (effect.ability === 'dex' && action !== 'sacredFlame' && ctx.point) {
+  if (
+    effect.ability === 'dex' &&
+    action !== 'sacredFlame' &&
+    action !== 'bladeBarrier' &&
+    action !== 'wallOfIce' &&
+    ctx.point
+  ) {
     const cover = coverBonus(coverAgainst(draft, ctx.hooks?.session?.map, ctx.point, target, actor ? [actor.id] : []));
     if (cover > 0) mods.push({ label: 'rules.roll.cover', value: cover });
   }
@@ -94,12 +102,7 @@ export function saveEffect(
     target.life.state === 'alive' &&
     !activeStatusIds(target, content, draft).has('incapacitated') &&
     hasTag(draft, who, content, 'evasion');
-  const warded =
-    Boolean(spell) ||
-    Boolean(actionDef?.tags.includes('spell')) ||
-    action === 'holyBurst' ||
-    action === 'telekineticPull' ||
-    action === 'sunbeamRepeat';
+  const warded = actionDef && (spellCircle(actionDef) !== undefined || actionDef.tags.includes('spell'));
   const circleWarded = hasHalfDamageSave && warded && hasTag(draft, who, content, 'circleWard');
 
   const elemType = action === 'conjureElemental' ? conjureElementalDamageType(draft, source) : undefined;

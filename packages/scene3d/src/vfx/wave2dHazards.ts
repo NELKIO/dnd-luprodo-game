@@ -135,7 +135,7 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
     const smokeMat = new THREE.MeshBasicMaterial({
       color: '#ffffff',
       transparent: true,
-      opacity: 0.44,
+      opacity: 0.3,
       depthWrite: false,
       toneMapped: false,
     });
@@ -198,7 +198,7 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
         const y = (0.78 + 0.38 * Math.sin(t * 1.4 + i)) * dome + 0.35;
         pose.position.set(Math.cos(a) * d, y, Math.sin(a) * d);
         pose.rotation.set(t * 0.25 + i, a, 0);
-        pose.scale.set(pulse, (0.92 + 0.22 * Math.cos(t * 1.5 + i)) * dome, pulse);
+        pose.scale.set(inv * pulse, (0.92 + 0.22 * Math.cos(t * 1.5 + i)) * dome, inv * pulse);
         pose.updateMatrix();
         smoke.setMatrixAt(i, pose.matrix);
       }
@@ -211,7 +211,7 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
         const y = 0.58 + 0.42 * Math.sin(t * 3.1 + i * 1.1) + (i % 3) * 0.38;
         pose.position.set(Math.cos(a) * d, y, Math.sin(a) * d);
         pose.rotation.set(t * 0.9 + i, -a, t * 0.7);
-        pose.scale.set(surge * 0.92, surge * 1.25, surge * 0.92);
+        pose.scale.set(inv * surge * 0.92, surge * 1.25, inv * surge * 0.92);
         pose.updateMatrix();
         flames.setMatrixAt(i, pose.matrix);
       }
@@ -316,7 +316,7 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
     const cloudMat = new THREE.MeshBasicMaterial({
       color: '#ffffff',
       transparent: true,
-      opacity: 0.42,
+      opacity: 0.24,
       depthWrite: false,
       toneMapped: false,
     });
@@ -383,7 +383,7 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
         const p = 0.9 + 0.14 * Math.sin(t * 1.2 + i);
         pose.position.set(Math.cos(a) * d, (0.9 + 0.48 * Math.sin(t * 0.9 + i * 1.4)) * dome + 0.4, Math.sin(a) * d);
         pose.rotation.set(t * 0.15 + i, -a, 0);
-        pose.scale.set(p, (1.1 + 0.25 * Math.cos(t * 1.1 + i)) * dome, p);
+        pose.scale.set(inv * p, (1.1 + 0.25 * Math.cos(t * 1.1 + i)) * dome, inv * p);
         pose.updateMatrix();
         clouds.setMatrixAt(i, pose.matrix);
       }

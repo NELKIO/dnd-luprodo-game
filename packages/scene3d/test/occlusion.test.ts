@@ -4,6 +4,30 @@ import { describe, expect, it, vi } from 'vitest';
 import { createOcclusionCutaway, generateDecor, mapKit, segmentIntersectsBox3 } from '../src/index';
 
 describe('occlusion cutaway', () => {
+  it('uses parallel rays and actual head height, and refreshes moving walls', () => {
+    const root = new THREE.Group();
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.4, 0.3), new THREE.MeshBasicMaterial());
+    const original = wall.material;
+    wall.position.set(6, 3.1, 5);
+    wall.userData.occluder = true;
+    root.add(wall);
+    const cam = new THREE.OrthographicCamera(-10, 10, 10, -10, 0.1, 30);
+    cam.position.set(0, 2, 10);
+    const cut = createOcclusionCutaway(root);
+    const target = { x: 6, y: 0, z: 0, height: 1.7 };
+    cut.update(0, cam, [target], 1);
+    expect(wall.material).toBe(original);
+    target.height = 3.4;
+    cut.update(0, cam, [target], 1);
+    expect(wall.material.opacity).toBeCloseTo(0.28);
+    wall.position.x = 0;
+    cut.refresh();
+    cut.update(0, cam, [target], 1);
+    expect(wall.material).toBe(original);
+    cut.dispose();
+    wall.geometry.dispose();
+    original.dispose();
+  });
   it('segmentIntersectsBox3 точно определяет пересечения и не трогает стены позади цели', () => {
     const box = new THREE.Box3(new THREE.Vector3(-1, 0, -1), new THREE.Vector3(1, 4, 1));
     // Отрезок проходит сквозь бокс.

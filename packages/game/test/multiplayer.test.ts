@@ -77,7 +77,9 @@ describe('Authoritative multiplayer room', () => {
     expect(relay.getState()).toEqual(state);
     const legal: MultiplayerMessage = { t: 'submitCommand', playerId: 'p2', cmd: { t: 'endTurn', actor: 'beta' }, seq };
     transmit(p2, legal);
+    p2.onMessage((data) => rejections.push(JSON.parse(data)));
     transmit(p2, legal);
+    expect(rejections.at(-1)).toMatchObject({ t: 'commandRejected', reasons: [{ code: 'wrongSequence' }] });
     expect(relay.seq).toBe(seq);
     p1.close();
     p2.close();

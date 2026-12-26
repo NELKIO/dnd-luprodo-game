@@ -6,6 +6,7 @@ import { addUsage, usageOf } from '../pipeline/economy';
 import { resolveSave } from '../pipeline/saves';
 import type { Session } from '../pipeline/session';
 import { creatureInArea, creaturesInArea, resolveArea } from '../pipeline/targets';
+import { globeBlocksSpell } from '../spatial/walls';
 import type { Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
@@ -46,6 +47,7 @@ export function pulseGuardians(draft: GameState, session: Session, who: string, 
           t.life.state === 'dead' ||
           t.fled ||
           inNullField(draft, t.pos, t.size) ||
+          globeBlocksSpell(draft, actor.pos, t.pos, 3) ||
           isBanished(draft, t, content) ||
           isEnclosedSphere(draft, t, content) ||
           relationOf(actor, t) !== 'enemy' ||
@@ -84,7 +86,14 @@ export function pulseGuardians(draft: GameState, session: Session, who: string, 
         sourceId: actor.id,
       }).filter((id) => {
         const t = draft.entities[id];
-        if (!t || id !== who || relationOf(actor, t) !== 'enemy' || usageOf(actor, 'turn', `guardians:${id}`))
+        if (
+          !t ||
+          inNullField(draft, t.pos, t.size) ||
+          globeBlocksSpell(draft, actor.pos, t.pos, 3) ||
+          id !== who ||
+          relationOf(actor, t) !== 'enemy' ||
+          usageOf(actor, 'turn', `guardians:${id}`)
+        )
           return false;
         addUsage(actor, 'turn', `guardians:${id}`);
         return true;

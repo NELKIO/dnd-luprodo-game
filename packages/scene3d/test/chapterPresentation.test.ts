@@ -132,7 +132,6 @@ describe('combat choreography', () => {
       'steadyAim',
       'goodberry',
       'magic',
-      'mistyStep',
       'bardicInspiration',
       'channelDivinity',
       'recklessAttack',
@@ -148,6 +147,7 @@ describe('combat choreography', () => {
       'turnUndead',
     ])
       expect(['guard', 'rally', 'invoke']).toContain(actionAnimation(id, 'self'));
+    expect(actionAnimation('mistyStep', 'self')).toBe('phase_blink');
     expect(actionAnimation('utilize', 'self')).toBe('interact');
   });
   it('changes the actual loop without changing the public downed base', () => {
@@ -322,7 +322,7 @@ describe('spell layers', () => {
     expect(fire).toHaveBeenLastCalledWith('frost', aim, new THREE.Vector3(8, 1, 0), { speed: 36, orb: true });
     expect(link).toHaveBeenCalledOnce();
     expect(link.mock.calls[0]?.[3]).toBeCloseTo(0.12);
-    expect(hitStop).toHaveBeenCalledWith(0.0275);
+    expect(hitStop).toHaveBeenCalledWith(0.045);
     ps.dispose();
   });
   it('releases the chromatic orbit geometry even when a flight is interrupted', async () => {

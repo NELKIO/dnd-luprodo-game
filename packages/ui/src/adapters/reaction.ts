@@ -205,6 +205,11 @@ function extractEffectPreview(
   slotLevel = def.minSlotLevel ?? 1,
 ): ReactionEffectPreview | undefined {
   const sheet = vms.characterSheet(whoId);
+  if (def.id === 'indomitable') {
+    const level = state.entities[whoId]?.classes.find((c) => c.classId === 'fighter')?.level;
+    if (level) return { text: { key: 'ui.reaction.effect.indomitable', params: { level } } };
+  }
+  if (def.id === 'legendaryResistance') return { text: { key: 'ui.banner.legendaryResistance' } };
   const resCtx = { content: session.content, state, whoId, reactionId: def.id, vms };
   for (const e of def.do) {
     if (e.e === 'save') {
@@ -328,12 +333,17 @@ export function reactionPromptVM(
             ac: roll.target?.value ?? who.ac,
           },
         }
-      : attacker && p.trigger.action
+      : roll?.target?.kind === 'DC' && (roll.kind === 'save' || roll.kind === 'concentration')
         ? {
-            key: 'ui.reaction.trigger.generic',
-            params: { who: nameOf(attacker.name), action: nameOf(session.content.actions[p.trigger.action]?.name) },
+            key: 'ui.reaction.trigger.save',
+            params: { who: vms.portrait(roll.who)?.name ?? who.name, total: roll.total, dc: roll.target.value },
           }
-        : null;
+        : attacker && p.trigger.action
+          ? {
+              key: 'ui.reaction.trigger.generic',
+              params: { who: nameOf(attacker.name), action: nameOf(session.content.actions[p.trigger.action]?.name) },
+            }
+          : null;
 
   const base: UiText[] = [];
   const currentAc = acAdd !== 0 && roll?.target?.kind === 'AC' ? roll.target.value : who.ac;
@@ -376,7 +386,7 @@ export function reactionPromptVM(
     return {
       id: o,
       label: lv !== undefined ? { text: roman(lv) } : { text: o },
-      changes: costChanges(lv),
+      changes: [...base, ...costChanges(lv)],
       ...(optEffect ? { effect: optEffect } : {}),
     };
   });

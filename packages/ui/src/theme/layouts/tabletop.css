@@ -427,6 +427,9 @@
 .lp-ui--tabletop .lp-log {
   position: relative;
 }
+.lp-ui--tabletop .lp-log.is-expanded {
+  height: min(560px, 100%);
+}
 .lp-ui--tabletop .lp-log__head {
   border-bottom: 2px solid var(--t-margin);
 }

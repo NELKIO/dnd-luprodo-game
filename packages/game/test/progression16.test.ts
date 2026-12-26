@@ -234,7 +234,7 @@ describe('Wave 2D class features in combat', () => {
       expect(pool.current).toBe(Math.floor(level / 2));
     }
   });
-  it('improves Primal Strike damage and doubles long-range druid cantrips only for Potent Spellcasting', () => {
+  it('improves Primal Strike damage and adds 300 ft to long-range druid cantrips only for Potent Spellcasting', () => {
     const { state, hero, turn, act, bundle, out } = setup('druid');
     turn();
     state.rng.bias = 'max';
@@ -245,7 +245,7 @@ describe('Wave 2D class features in combat', () => {
     const range = () => actionRange(state, hero, spell, { hand: 'main' }, bundle);
     const old = range();
     hero.features.push('potentSpellcastingDruid');
-    expect(range()).toBe(old * 2);
+    expect(range()).toBe(old + 90);
   });
   it('scores critical hits on 18', () => {
     const { turn, act, state, out } = setup('fighter', 'champion');

@@ -21,6 +21,7 @@ export interface CombatBannerItem {
   title: UiText;
   /** Пояснение (например: «Бросок 12 → 16 против КД 16 · Попадание!»). */
   subtitle?: UiText;
+  description?: UiText;
   /** Портрет бойца (если есть). */
   portrait?: string;
   /** Иконка действия/заклинания (для бейджа). */
@@ -288,7 +289,13 @@ function hasNickWeapon(state: Readonly<GameState>, who: EntityId, content: Conte
   if (!c?.equipment) return false;
   for (const itemId of [c.equipment.offHand, c.equipment.mainHand]) {
     if (!itemId) continue;
-    if (content.items[itemId]?.weapon?.mastery === 'nick') return true;
+    const weapon = content.items[state.items[itemId]?.defId ?? itemId]?.weapon;
+    if (
+      weapon?.mastery === 'nick' &&
+      weapon.kind &&
+      (c.weaponMasteries ?? content.creatures[c.templateId]?.weaponMasteries ?? []).includes(weapon.kind)
+    )
+      return true;
   }
   return false;
 }
@@ -318,7 +325,22 @@ function reactionRollKind(
   return null;
 }
 
-function reactionEffectSubtitle(r: Extract<GameEvent, { t: 'reactionUsed' }>, events: readonly GameEvent[]): UiText {
+function reactionEffectSubtitle(
+  r: Extract<GameEvent, { t: 'reactionUsed' }>,
+  events: readonly GameEvent[],
+  content: ContentBundle,
+): UiText {
+  const reduction = content.reactions[r.reaction]?.do.find((e) => e.e === 'modifyWindow' && e.op === 'reduceDamage');
+  // A configured reduction is a cap (Shield Deflect uses 1000), not the amount actually absorbed.
+  if (reduction?.e === 'modifyWindow' && reduction.fromResource) {
+    for (const ev of events) {
+      if (ev.seq <= r.seq) continue;
+      if (ev.t === 'reactionUsed' || ev.t === 'damage') break;
+      if (ev.t === 'resource' && ev.who === r.who && ev.res === reduction.fromResource && ev.delta < 0)
+        return { key: 'ui.banner.reactDamageReduced', params: { n: -ev.delta } };
+    }
+  }
+  if (r.reaction === 'shieldDeflect') return { key: 'ui.banner.reactShieldAbsorb' };
   if (r.reaction === 'uncannyDodge') return { key: 'ui.banner.reactDamageHalved' };
   if (r.reaction === 'projectedWard') return { key: 'ui.banner.reactWardAbsorb' };
   if (r.reaction === 'personalField' || r.reaction === 'protectiveField') {
@@ -486,13 +508,21 @@ export function extractCombatBanners(
         const info = entityInfo(state, e.who),
           act = content.actions[e.actionId],
           pool = content.resources.legendaryActions;
+        const left = state.entities[e.who]?.resources.legendaryActions;
         if (info && act && pool)
           out.push({
             id: `banner:legendary:${e.seq}`,
             tone: 'gold',
-            icon: 'legendary-actions',
+            icon: act.icon ?? 'legendary-actions',
+            description: { key: act.description },
             title: { key: 'ui.banner.actorAction', params: { who: info.name, action: { key: act.name } } },
-            subtitle: { key: pool.name },
+            subtitle: left
+              ? {
+                  key: 'ui.banner.legendaryCost',
+                  params: { name: { key: pool.name }, cost: e.cost, current: left.current, max: left.max },
+                }
+              : { key: pool.name },
+            ...(info.portrait ? { portrait: info.portrait } : {}),
             actorName: info.name,
             durationMs: 2400,
             priority: 98,
@@ -501,12 +531,26 @@ export function extractCombatBanners(
       if (e.t === 'resource' && e.delta < 0 && (e.res === 'legendaryResistance' || e.res === 'indomitable')) {
         const info = entityInfo(state, e.who);
         const resource = content.resources[e.res];
+        const left = state.entities[e.who]?.resources[e.res];
         if (info && resource)
           out.push({
             id: `banner:save:${e.seq}`,
             tone: 'gold',
             icon: kebab(e.res),
-            title: { key: 'ui.banner.actorAction', params: { who: info.name, action: { key: resource.name } } },
+            title: {
+              key: 'ui.banner.actorAction',
+              params: {
+                who: info.name,
+                action: left
+                  ? {
+                      key: 'ui.banner.pool',
+                      params: { name: { key: resource.name }, current: left.current, max: left.max },
+                    }
+                  : { key: resource.name },
+              },
+            },
+            subtitle: { key: `ui.banner.${e.res}` },
+            ...(info.portrait ? { portrait: info.portrait } : {}),
             actorName: info.name,
             durationMs: 2600,
             priority: 99,
@@ -555,15 +599,22 @@ export function extractCombatBanners(
       const saveRoll = freshRolls.find(
         (x) => x.roll.kind === 'save' && x.seq > r.seq && (!casterId || x.roll.who === casterId),
       );
-      const interrupted =
-        saveRoll !== undefined && (saveRoll.roll.outcome === 'failure' || saveRoll.roll.outcome === 'critFailure');
-      const spellName = casterId ? tracker.lastActionName.get(casterId) : undefined;
-      const subtitle: UiText = spellName
-        ? {
-            key: interrupted ? 'ui.banner.counterInterruptedSpell' : 'ui.banner.counterResistedSpell',
-            params: { action: spellName },
-          }
-        : { key: interrupted ? 'ui.banner.counterInterrupted' : 'ui.banner.counterResisted' };
+      const finalSave = saveRoll && (tracker.seenRolls.get(saveRoll.roll.id) ?? saveRoll.roll);
+      const interrupted = finalSave?.outcome === 'failure' || finalSave?.outcome === 'critFailure';
+      const declaredName = priorSpell && content.actions[priorSpell.action]?.name;
+      const spellName = declaredName
+        ? { key: declaredName }
+        : casterId
+          ? tracker.lastActionName.get(casterId)
+          : undefined;
+      const subtitle: UiText = !saveRoll
+        ? { key: 'ui.banner.reactionTriggered' }
+        : spellName
+          ? {
+              key: interrupted ? 'ui.banner.counterInterruptedSpell' : 'ui.banner.counterResistedSpell',
+              params: { action: spellName },
+            }
+          : { key: interrupted ? 'ui.banner.counterInterrupted' : 'ui.banner.counterResisted' };
       reactionBanners.push({
         id: `banner:react:${r.seq}`,
         tone: interrupted ? 'arcane' : 'warn',
@@ -623,7 +674,7 @@ export function extractCombatBanners(
           params: {
             from: prev.total,
             to: cur.total,
-            vs: cur.target.value,
+            vs: { key: `ui.combatLog.vs.${cur.target.kind}`, params: { n: cur.target.value } },
             outcome: outcomeText,
           },
         };
@@ -652,7 +703,7 @@ export function extractCombatBanners(
       id: `banner:react:${r.seq}`,
       tone: 'gold',
       title: { key: 'ui.banner.actorAction', params: { who: info.name, action: rName } },
-      subtitle: reactionEffectSubtitle(r, events),
+      subtitle: reactionEffectSubtitle(r, events, content),
       ...media,
       icon: reactIcon,
       actorName: info.name,
@@ -743,14 +794,23 @@ export function extractCombatBanners(
 
     if (def.spell && def.spell.level >= 1) {
       const slotLv = e.slotLevel ?? def.spell.level;
+      const arcanum =
+        (slotLv === 6 || slotLv === 7 || slotLv === 8) && state.entities[e.actor]?.mysticArcanum?.[slotLv] === e.action
+          ? content.resources[`mysticArcanum${slotLv}`]
+          : undefined;
       out.push({
         id: `banner:spell:${e.seq}`,
         tone: 'arcane',
         title: { key: 'ui.banner.actorAction', params: { who: info.name, action: actionName } },
-        subtitle: {
-          key: def.spell.concentration ? 'ui.banner.spellConc' : 'ui.banner.spell',
-          params: { level: roman(slotLv) },
-        },
+        subtitle: arcanum
+          ? {
+              key: def.spell.concentration ? 'ui.banner.arcanumConc' : 'ui.banner.arcanum',
+              params: { name: { key: arcanum.name } },
+            }
+          : {
+              key: def.spell.concentration ? 'ui.banner.spellConc' : 'ui.banner.spell',
+              params: { level: roman(slotLv) },
+            },
         ...media,
         ...(def.icon ? { icon: def.icon } : {}),
         actorName: info.name,
@@ -953,21 +1013,19 @@ export class CombatBannerDirector {
   }
 
   show(item: CombatBannerItem) {
-    if (!this.recordSeen(item.id)) return;
-    this.queue = [...this.queue, item];
-    if (this.current) return;
-    this.current = this.queue.shift() ?? item;
-    this.emit();
-    this.scheduleHide(this.current.durationMs);
+    this.enqueue([item]);
   }
 
   enqueue(items: readonly CombatBannerItem[]) {
     const fresh = items.filter((it) => this.recordSeen(it.id));
     if (fresh.length === 0) return;
-    const [first, ...rest] = fresh;
+    // Keep an active cast through impact; never let fast AI turns build an unbounded backlog.
+    const first = this.current ? undefined : fresh.shift();
+    this.queue = [...this.queue, ...fresh.map((it) => ({ ...it, durationMs: Math.min(it.durationMs, 1900) }))].slice(
+      -3,
+    );
     if (!first) return;
     this.current = first;
-    this.queue = rest.slice(0, 2).map((it) => ({ ...it, durationMs: Math.min(it.durationMs, 1900) }));
     this.emit();
     this.scheduleHide(first.durationMs);
   }

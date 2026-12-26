@@ -1177,6 +1177,19 @@ describe('5. Polymorph & Enhanced Wild Shape (Moon Druid L6)', () => {
 });
 
 describe('6. Banishment', () => {
+  it('keeps combat active when the last hero is banished and relocates on return', () => {
+    const content = makeL6to8Content();
+    const hero = fighter('h', 'duel.fighter', v(4, 0, 4));
+    const foe = fighter('e', 'duel.brute', v(6, 0, 4), { faction: 'hostile', controller: 'ai' });
+    const s = duelState([hero, foe], content);
+    startConcentration(s, 'e', 'wallOfFire', content, []);
+    applyStatus(s, 'h', 'banished', { sourceId: 'e', concentrationOf: 'e', duration: 'concentration' }, content, []);
+    foe.pos = { ...hero.pos };
+    expect(checkCombatEnd({ s, content, out: [] })).toBe(false);
+    endConcentration(s, 'e', content, []);
+    expect(hero.pos).not.toEqual(foe.pos);
+    expect(hero.statuses.some((i) => i.statusId === 'banished')).toBe(false);
+  });
   it('makes target untargetable, immune to damage/AoE/hazards, skips turn cleanly, returns on concentration end, and permanently banishes extraplanar foes on expiry', () => {
     const content = makeL6to8Content();
     const hero = fighter('h', 'duel.fighter', v(4, 0, 4), {
@@ -1195,7 +1208,7 @@ describe('6. Banishment', () => {
     // Untargetable, immune to damage, excluded from AoE
     giveTurn(s, 'h', content);
     expect(reasons(s, content, { actor: 'h', action: 'fireBolt', targets: { entities: ['fiend'] } })).toContain(
-      'invalidTarget',
+      'targetBanished',
     );
     expect(
       applyDamage(s, 'fiend', { amount: 50, type: 'fire', crit: false, parts: [], source: 'h' }, content, []),

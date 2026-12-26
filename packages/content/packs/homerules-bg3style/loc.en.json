@@ -1,5 +1,5 @@
 {
-  "content.homerules-bg3style.action.helpRevive.desc": "Distract an enemy next to you, assist an ally with a check, or get a fallen ally back on their feet with 1 hit point.",
+  "content.homerules-bg3style.action.helpRevive.desc": "Distract an enemy next to you, assist an ally with a check, or get a fallen ally back up with 1 hit point.",
   "content.homerules-bg3style.action.helpRevive.name": "Help",
   "content.homerules-bg3style.action.helpRevive.variant.assist.name": "Assist an ally",
   "content.homerules-bg3style.action.helpRevive.variant.distract.name": "Distract an enemy",
@@ -12,7 +12,7 @@
   "content.homerules-bg3style.hazard.fire.name": "Fire",
   "content.homerules-bg3style.houseRule.bonusActionPotions.desc": "Drinking a potion or giving it to someone nearby takes a [[rule:bonusAction|bonus action]]. The 2024 rules already work this way; the flag is kept for older rule sets.",
   "content.homerules-bg3style.houseRule.bonusActionPotions.name": "Potions as a bonus action",
-  "content.homerules-bg3style.houseRule.helpRevivesDowned.desc": "The Help action brings an ally at 0 hit points back on their feet with 1 hit point — no Medicine check needed.",
+  "content.homerules-bg3style.houseRule.helpRevivesDowned.desc": "The Help action brings an ally at 0 hit points back up with 1 hit point — no Medicine check needed.",
   "content.homerules-bg3style.houseRule.helpRevivesDowned.name": "Help gets allies up",
   "content.homerules-bg3style.houseRule.highGroundAdvantage.desc": "An attacker standing at least 2.5 m higher than the target has [[rule:advantage|advantage]]; from below — [[rule:disadvantage|disadvantage]].",
   "content.homerules-bg3style.houseRule.highGroundAdvantage.name": "High ground",

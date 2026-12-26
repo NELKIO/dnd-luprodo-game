@@ -796,6 +796,7 @@ export interface CharacterSheetVM {
   proficiencies: { armor: UiText[]; weapons: UiText[]; saves: Ability[] };
   /** Маcтерство оружия, доступное персонажу. */
   masteries: { weapon: UiText; mastery: WeaponMastery; tooltip: TooltipRef }[];
+  conditionImmunities?: StatusId[];
   defenses: { type: DamageType; level: 'resist' | 'immune' | 'vulnerable' }[];
   statuses: StatusChipVM[];
   reactions: { id: ReactionId; name: UiText; policy: ReactionPolicy; tooltip: TooltipRef }[];

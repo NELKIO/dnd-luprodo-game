@@ -25,7 +25,7 @@ import type { ContentBundle } from '../types/content';
 import type { DamageType, EntityId } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
 import type { Creature, GameState } from '../types/state';
-import { applyHarmReduction, capHarmDamage, resolveZeroHpDamage } from './blastImpact';
+import { applyHarmReduction, resolveZeroHpDamage } from './blastImpact';
 import type { EffectHooks } from './context';
 
 export interface DamageInstance {
@@ -128,7 +128,8 @@ function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEve
   removeStatuses(draft, c.id, 'polymorph', content, out);
   endConcentration(draft, c.id, content, out);
   for (const x of Object.values(draft.entities))
-    if (x.summon?.ownerId === c.id) despawnSummon(draft, x.id, content, out);
+    if (x.summon?.ownerId === c.id && x.summon.sourceAction !== 'fingerOfDeath')
+      despawnSummon(draft, x.id, content, out);
   if (c.summon) despawnSummon(draft, c.id, content, out);
 }
 
@@ -240,17 +241,22 @@ export function applyDamageBatch(
   }
   let totalAmount = 0;
   const appliedTypes: DamageType[] = [];
+  let tempPreview = c.hp.temp;
+  let hpPreview = c.hp.current;
+  let lastHpLoss: Extract<GameEvent, { t: 'damage' }> | undefined;
   for (const item of batch.items) {
-    const r = resistanceOf(draft, target, item.type, content, batch.source, event);
+    const r =
+      event?.action === 'overchannel' && item.type === 'necrotic'
+        ? { immune: false, resist: false, vulnerable: false }
+        : resistanceOf(draft, target, item.type, content, batch.source, event);
     let amount = Math.max(0, item.amount);
     if (item.type === 'fire' && amount > 0 && c.features.includes('fireAbsorption'))
-      applyHealing(draft, target, amount, content, out, target);
+      hpPreview += applyHealing(draft, target, amount, content, out, target);
     if (r.immune) amount = 0;
     else {
       if (r.resist) amount = Math.floor(amount / 2);
       if (r.vulnerable) amount *= 2;
     }
-    if (event?.action === 'harm') amount = capHarmDamage(c, amount, totalAmount);
     const resisted = r.immune
       ? 'immune'
       : r.resist && !r.vulnerable
@@ -258,16 +264,21 @@ export function applyDamageBatch(
         : r.vulnerable && !r.resist
           ? 'vulnerable'
           : undefined;
-    emit(draft, out, {
+    const hpLost = Math.min(hpPreview, Math.max(0, amount - tempPreview));
+    hpPreview -= hpLost;
+    tempPreview = Math.max(0, tempPreview - amount);
+    const damage = emit(draft, out, {
       t: 'damage',
       target,
       ...(batch.source !== undefined ? { source: batch.source } : {}),
-      amount,
       type: item.type,
+      amount,
       crit: batch.crit,
       parts: item.parts,
       ...(resisted ? { resisted } : {}),
+      hpLost,
     });
+    if (damage.t === 'damage' && hpLost > 0) lastHpLoss = damage;
     if (amount > 0) {
       totalAmount += amount;
       if (!appliedTypes.includes(item.type)) appliedTypes.push(item.type);
@@ -305,6 +316,8 @@ export function applyDamageBatch(
     } else {
       const overflow = rest - c.hp.current;
       if (c.hp.current - rest <= 0 && triggerDeathWard(draft, c, content, out)) {
+        // Unlike Relentless Rage, Death Ward prevents the final point without a healing event.
+        if (lastHpLoss?.hpLost) lastHpLoss.hpLost--;
         c.hp.current = 1;
         c.life.state = 'alive';
       } else {

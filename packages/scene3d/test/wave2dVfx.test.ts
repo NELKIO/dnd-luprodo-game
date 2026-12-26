@@ -530,7 +530,7 @@ describe('Wave 2D Presenter integration & speed scaling', () => {
       focus: vi.fn(),
     };
 
-    const presenter = createPresenter(api, {}, { followTurns: false, speed: 10, getNpcSpeed: () => npcSpeed });
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 1.25, getNpcSpeed: () => npcSpeed });
     let seq = 1;
 
     for (const [idx, action] of ALL_EIGHTH_IDS.entries()) {
@@ -558,7 +558,7 @@ describe('Wave 2D Presenter integration & speed scaling', () => {
       await presenter.present(group);
       const calls = highSpy.mock.calls.filter((c) => c[0].action === action);
       expect(calls, action).toHaveLength(1);
-      expect(calls[0]?.[0].speed, `${action}:speed`).toBe(npcSpeed);
+      expect(calls[0]?.[0].speed, `${action}:speed`).toBe(1.25 * npcSpeed);
       if (action === 'antimagicField') expect(calls[0]?.[0].radius).toBeCloseTo(toMeters({ ft: 10 }), 2);
       if (action === 'holyAura') expect(calls[0]?.[0].radius).toBeCloseTo(toMeters({ ft: 30 }), 2);
       if (action === 'sunburst' || action === 'maddeningDarkness')
@@ -577,7 +577,7 @@ describe('Wave 2D Presenter integration & speed scaling', () => {
     expect(highSpy).toHaveBeenCalledTimes(1);
     expect(highSpy.mock.calls[0]?.[0].action).toBe('maze');
     expect(highSpy.mock.calls[0]?.[0].variant).toBeUndefined();
-    expect(highSpy.mock.calls[0]?.[0].speed).toBe(1.5);
+    expect(highSpy.mock.calls[0]?.[0].speed).toBe(1.25 * 1.5);
 
     highSpy.mockClear();
     await presenter.present([
@@ -586,8 +586,116 @@ describe('Wave 2D Presenter integration & speed scaling', () => {
     expect(highSpy).toHaveBeenCalledTimes(1);
     expect(highSpy.mock.calls[0]?.[0].action).toBe('maze');
     expect(highSpy.mock.calls[0]?.[0].variant).toBe('return');
-    expect(highSpy.mock.calls[0]?.[0].speed).toBe(1.5);
+    expect(highSpy.mock.calls[0]?.[0].speed).toBe(1.25 * 1.5);
 
+    const lash = vi.spyOn(combat, 'fireWhip');
+    const portal = vi.spyOn(combat, 'portalBlink');
+    const stroke = vi.spyOn(combat, 'slash');
+    const bell = vi.spyOn(combat, 'tollBell');
+    const ring = vi.spyOn(combat, 'wave');
+    const chime = vi.spyOn(combat, 'sonicChime');
+    for (const action of [
+      'seraphGreatsword',
+      'seraphFlurry',
+      'seraphLongbow',
+      'lichTouch',
+      'lichBolt',
+      'balorLongsword',
+      'balorWhip',
+      'balorCombo',
+      'eclipseGreatsword',
+      'eclipseFlurry',
+      'searingBurst',
+      'disruptLife',
+      'eclipseWave',
+      'epicTeleport',
+    ]) {
+      expect(session.content.actions[action], action).toBeDefined();
+      const batch: unknown[] = [
+        { seq: seq++, t: 'actionDeclared', actor: 'caster', action, targets: { entities: ['t1'] } },
+      ];
+      const swings = /Flurry|Combo/.test(action) ? 2 : 1;
+      if (action === 'epicTeleport')
+        batch.push({
+          seq: seq++,
+          t: 'moved',
+          actor: 'caster',
+          kind: 'teleport',
+          path: [
+            { x: 0, y: 0, z: 0 },
+            { x: 8, y: 0, z: 0 },
+          ],
+        });
+      else if (!['searingBurst', 'disruptLife', 'eclipseWave'].includes(action))
+        for (let i = 0; i < swings; i++) {
+          batch.push({
+            seq: seq++,
+            t: 'roll',
+            roll: { kind: 'attack', who: 'caster', against: 't1', outcome: 'success', id: String(seq) },
+          });
+          for (const type of ['slashing', 'fire'])
+            batch.push({ seq: seq++, t: 'damage', target: 't1', source: 'caster', type, amount: 6, crit: false });
+        }
+      for (const spy of [stroke, lash, portal, bell, ring, chime]) spy.mockClear();
+      await presenter.present(batch as GameEvent[]);
+      if (action === 'epicTeleport') expect(portal).toHaveBeenCalledTimes(2);
+      else if (action.startsWith('lich')) expect(bell).toHaveBeenCalledOnce();
+      else if (action === 'seraphLongbow') expect(chime).toHaveBeenCalledOnce();
+      else if (batch.length === 1) expect(ring, action).toHaveBeenCalled();
+      else expect(stroke, action).toHaveBeenCalledTimes(swings);
+      if (action === 'balorWhip' || action === 'balorCombo') expect(lash).toHaveBeenCalledOnce();
+    }
+
+    // A forced move must not swallow a later attack, nor attach landing damage to the first swing.
+    stroke.mockClear();
+    const order: string[] = [];
+    vi.spyOn(session.live, 'arrival').mockImplementation(async () => {
+      order.push('land');
+    });
+    const combo = createPresenter(
+      api,
+      {},
+      { speed: 1, followTurns: false, onImpact: (events) => order.push(events.map((e) => e.t).join('+')) },
+    );
+    const swing = () => ({
+      seq: seq++,
+      t: 'roll',
+      roll: { kind: 'attack', who: 'caster', against: 't1', outcome: 'success', id: String(seq) },
+    });
+    const damage = () => ({
+      seq: seq++,
+      t: 'damage',
+      source: 'caster',
+      target: 't1',
+      amount: 6,
+      crit: false,
+      type: 'fire',
+    });
+    await combo.present([
+      { seq: seq++, t: 'actionDeclared', actor: 'caster', action: 'balorCombo', targets: { entities: ['t1'] } },
+      swing(),
+      damage(),
+      {
+        seq: seq++,
+        t: 'moved',
+        actor: 't1',
+        kind: 'forced',
+        path: [
+          { x: 7, y: 0, z: 0 },
+          { x: 2, y: 0, z: 0 },
+        ],
+      },
+      damage(),
+      swing(),
+      damage(),
+    ] as GameEvent[]);
+    expect(order).toEqual(['roll+damage', 'moved', 'land', 'damage', 'roll+damage']);
+    expect(stroke).toHaveBeenCalledTimes(2);
+    const shield = vi.spyOn(combat, 'shield');
+    await presenter.present([
+      { seq: seq++, t: 'actionDeclared', actor: 'caster', action: 'interposingHand', targets: { entities: ['t1'] } },
+    ] as GameEvent[]);
+    expect(shield).toHaveBeenCalledOnce();
     expect(actionAnimation('powerWordStun', 'spellTarget')).toBe('channel');
     expect(actionAnimation('maze', 'spellTarget')).toBe('channel');
     expect(actionAnimation('antimagicField', 'self')).toBe('ward_guard');

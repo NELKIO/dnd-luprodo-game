@@ -4,15 +4,17 @@ import * as THREE from 'three';
 import { describe, expect, it, vi } from 'vitest';
 import { createCharacterSet } from '../src/characters';
 import type { CharacterView } from '../src/characters/loadCharacter';
+import { createLightPool } from '../src/lightPool';
 import { createMaterialFactory } from '../src/materials/palette';
 import { actionDamageType, createPresenter, type PresentApi, projectileFor, resolveVariantDef } from '../src/present';
 import { createSurfaces, DEFAULT_HAZARD_VISUAL, hazardVisual } from '../src/surfaces';
 import { AnimeCombat } from '../src/vfx/animeCombat';
 import { createAuras } from '../src/vfx/buff';
-import { fireball } from '../src/vfx/fire';
+import { fireball, flameCone } from '../src/vfx/fire';
 import { spellSurfaces } from '../src/vfx/hazards';
 import { healBurst } from '../src/vfx/heal';
 import { createParticleSystem } from '../src/vfx/particles';
+import { createProjectiles } from '../src/vfx/projectile';
 
 const at = new THREE.Vector3(2, 1, 3);
 const camera = new THREE.PerspectiveCamera();
@@ -103,6 +105,24 @@ describe('AnimeCombat', () => {
     expect(ps.live).toBeGreaterThanOrEqual(80);
     expect(ps.live).toBeLessThanOrEqual(125);
     expect(ps.combat?.vfxGroup.children).toHaveLength(3);
+    ps.dispose();
+  });
+
+  it('bounds invalid particle input and preserves cone reach when the clock accelerates', () => {
+    const ps = createParticleSystem();
+    const dir = new THREE.Vector3(1, 0, 0);
+    const normal = flameCone(ps, at, dir, 9).spec;
+    const fast = flameCone(ps, at, dir, 9, 2).spec;
+    expect(fast.duration).toBeCloseTo(normal.duration / 2);
+    expect(fast.life[0] * fast.speed[0]).toBeCloseTo(normal.life[0] * normal.speed[0]);
+    expect(ps.emit({ ...normal, burst: Infinity }, at).alive).toBe(false);
+    expect(ps.emit({ ...normal, life: [NaN, 1] }, at).alive).toBe(false);
+    ps.update(Infinity, camera, 720);
+    ps.update(NaN, camera, 720);
+    ps.update(0.05, camera, 720);
+    expect(ps.live).toBeGreaterThan(0);
+    ps.update(3, camera, 720);
+    expect(ps.live).toBe(0);
     ps.dispose();
   });
 
@@ -207,6 +227,46 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     expect(actionDamageType(sparkRad)).toBe('radiant');
     const sparkNec = resolveVariantDef(MOCK_ACTIONS.divineSpark, 'necrotic');
     expect(actionDamageType(sparkNec)).toBe('necrotic');
+  });
+
+  it('retires invalid-speed projectiles, flashes and detached surface fades', async () => {
+    const parent = new THREE.Group();
+    const lights = createLightPool(parent, 1);
+    const ps = createParticleSystem();
+    const shots = createProjectiles(ps, lights);
+    expect(projectileFor('bludgeoning', 'giantApeRock')).toBe('boulder');
+    for (const speed of [0, -1, Number.NaN, Infinity]) {
+      const done = shots.fire('fireBolt', new THREE.Vector3(), at, { speed });
+      shots.update(Number.NaN);
+      shots.update(2);
+      await done;
+      expect(lights.busy).toBe(0);
+      lights.flash(at, '#ff4400', 6, 0.2);
+      lights.update(speed);
+      lights.update(1);
+      expect(lights.busy).toBe(0);
+    }
+    const mats = createMaterialFactory('toon');
+    for (const early of [false, true]) {
+      const set = createSurfaces({ parent, mats, lights, particles: ps, onMesh: () => {} });
+      const h = { id: 'bad', hazard: 'grease', radius: NaN, center: { x: Infinity, y: 0, z: 0 } } as HazardInstance;
+      set.create(h);
+      const mesh = parent.children.at(-1) as THREE.Mesh;
+      expect(mesh.scale.x).toBeGreaterThan(0);
+      expect(mesh.position.x).toBe(0);
+      const dispose = vi.spyOn(mesh.geometry, 'dispose');
+      set.update(1, 1);
+      const end = set.remove(h);
+      if (early) set.dispose();
+      else set.update(2, 1);
+      expect(mesh.parent).toBeNull();
+      await end;
+      set.dispose();
+      expect(dispose).toHaveBeenCalledOnce();
+    }
+    shots.dispose();
+    mats.dispose();
+    ps.dispose();
   });
 
   it('renders voidHunger as a dedicated abyss zone and fogCloud as a volumetric ~1.8-2.2m cloud', () => {
@@ -557,6 +617,63 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     expect(fired[0]?.kind).toBe('radiant');
     expect(haloSpy).not.toHaveBeenCalled();
 
+    const fx = ps.combat as AnimeCombat;
+    const shield = vi.spyOn(fx, 'shield');
+    const ward = vi.spyOn(fx, 'wardDeflect');
+    const crit = vi.spyOn(fx, 'crit');
+    api.hitStop = vi.fn();
+    playedAnims.length = 0;
+    impacts.length = 0;
+    const save = { id: 'save-final', kind: 'save', who: 'target' };
+    const blast = [
+      { seq: 43, t: 'actionDeclared', actor: 'caster', action: 'searingBurst', targets: {} },
+      { seq: 44, t: 'roll', roll: { ...save, outcome: 'success' } },
+      { seq: 45, t: 'roll', roll: { ...save, outcome: 'failure' } },
+      {
+        seq: 46,
+        t: 'damage',
+        target: 'target',
+        source: 'caster',
+        type: 'fire',
+        amount: 0,
+        crit: true,
+        resisted: 'immune',
+      },
+    ] as unknown as GameEvent[];
+    await presenter.present(blast);
+    expect(shield).toHaveBeenCalledOnce();
+    expect(crit).not.toHaveBeenCalled();
+    expect(api.hitStop).not.toHaveBeenCalled();
+    expect(playedAnims.some((a) => a.who === 'target')).toBe(false);
+    expect(impacts.flat()).toEqual(blast.slice(2));
+    await presenter.present([blast[0], { ...blast[3], resisted: 'resist', amount: 8, crit: false }] as GameEvent[]);
+    expect(ward).toHaveBeenCalledOnce();
+    await presenter.present([{ ...blast[3], resisted: 'vulnerable', amount: 9, crit: false }] as GameEvent[]);
+    expect(api.hitStop).toHaveBeenCalledOnce();
+    playedAnims.length = 0;
+    await presenter.present([blast[0], blast[1], blast[3]] as GameEvent[]);
+    expect(playedAnims.some((a) => a.who === 'target')).toBe(false);
+    const target = chars.get('target');
+    expect.assert(target);
+    let finishDeath!: () => void;
+    const done = new Promise<void>((resolve) => {
+      finishDeath = resolve;
+    });
+    vi.spyOn(target.animator, 'play').mockReturnValue({ impact: Promise.resolve(), done });
+    const landed = new Promise<void>((resolve) => {
+      vi.spyOn(fx, 'fallMark').mockImplementationOnce(() => resolve());
+    });
+    callLog.length = 0;
+    const ending = presenter.present([
+      { seq: 51, t: 'life', state: 'dead', who: 'target' },
+      { seq: 52, t: 'combatEnded', result: 'victory' },
+    ] as GameEvent[]);
+    await landed;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(callLog).not.toContain('impact:combatEnded');
+    finishDeath();
+    await ending;
+    expect(callLog.at(-1)).toBe('impact:combatEnded');
     auras.clear();
     ps.dispose();
   });
@@ -738,6 +855,11 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
     set.update(0.05, state);
     expect(playerUpdate).toHaveBeenCalledWith(0.1);
     expect(aiUpdate).toHaveBeenCalledWith(0.1);
+    const ai = set.get('enemy_ai');
+    expect.assert(ai);
+    Object.assign(ai.animator, { busy: true });
+    set.update(0.05, state);
+    expect(aiUpdate).toHaveBeenLastCalledWith(0.05);
 
     set.dispose();
     auras.clear();
@@ -800,7 +922,7 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
       focus: vi.fn(),
     };
 
-    const presenter = createPresenter(api, {}, { followTurns: false, speed: 10 });
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 1 });
     const fx = ps.combat as AnimeCombat;
     const wildSpy = vi.spyOn(fx, 'wildShapeBurst');
     const moonSpy = vi.spyOn(fx, 'moonbeam');

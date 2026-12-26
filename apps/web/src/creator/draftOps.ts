@@ -21,7 +21,14 @@ import {
   SKIN_TONES,
   STANDARD_ARRAY,
 } from '@luprodo/game';
-import { type Ability, type ContentBundle, INVOCATION_PREREQUISITE, type ItemDef, type Skill } from '@luprodo/rules';
+import {
+  type Ability,
+  type ContentBundle,
+  checkFeatPrerequisite,
+  INVOCATION_PREREQUISITE,
+  type ItemDef,
+  type Skill,
+} from '@luprodo/rules';
 import { ABILITY_KEYS, appContent } from '../content';
 
 const CLASS_PORTRAIT_DEFAULT: Record<string, string> = {
@@ -536,6 +543,39 @@ function pickAsiForTotals(
   return a && b ? { [a]: 1, [b]: 1 } : undefined;
 }
 
+// Prerequisites use the scores before this slot, not its own +1 or a later ASI.
+export function featAllowed(
+  content: ContentBundle,
+  d: CharacterDraft,
+  opts: LevelOptions,
+  level: number,
+  id: string,
+  scores?: Record<Ability, number>,
+) {
+  const cls = content.classes[d.classId];
+  const sub = d.subclassId ? content.subclasses[d.subclassId] : undefined;
+  const abilities =
+    scores ??
+    Object.fromEntries(
+      ABILITY_KEYS.map((a) => {
+        let score = d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0);
+        for (const slot of opts.featSlots) {
+          if (slot.level >= level) continue;
+          if (slot.featAbility === a) score++;
+          if (slot.featId === 'asi') score += getFeatSlot(d, slot.level).asiBonuses?.[a] ?? 0;
+        }
+        return [a, score];
+      }),
+    );
+  return checkFeatPrerequisite(id, {
+    abilities,
+    armor: opts.armor,
+    spellcasting: Boolean(
+      cls?.spellcasting || (cls && level >= cls.subclassLevel && sub?.classId === d.classId && sub.spellcasting),
+    ),
+  });
+}
+
 export const featKey = (id?: string) => (id === 'magicInitiate' ? 'magicInitiateWizard' : id);
 
 function complete<T extends string>(selected: T[], pool: T[], limit: number) {
@@ -572,6 +612,7 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
     if (
       !chosenId ||
       !initial.feats.includes(chosenId) ||
+      !featAllowed(content, d, initial, slotLevel, chosenId, totals) ||
       (chosenId !== 'asi' && usedFeats.has(featKey(chosenId) ?? chosenId))
     ) {
       chosenId = initial.feats.includes('asi')
@@ -779,7 +820,12 @@ export function setElementalFury(content: ContentBundle, d: CharacterDraft, id: 
 
 export function setFeatAt(content: ContentBundle, d: CharacterDraft, slotLevel: number, id: string): CharacterDraft {
   const opts = levelOptions(content, d);
-  if (!opts?.featLevels.includes(slotLevel) || !opts.feats.includes(id)) return d;
+  if (
+    !opts?.featLevels.includes(slotLevel) ||
+    !opts.feats.includes(id) ||
+    !featAllowed(content, d, opts, slotLevel, id)
+  )
+    return d;
   if (id !== 'asi' && featKey(content.backgrounds[d.backgroundId]?.originFeat) === featKey(id)) return d;
   if (
     id !== 'asi' &&

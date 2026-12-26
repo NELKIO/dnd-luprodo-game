@@ -6,7 +6,7 @@
  * `session.presentation.queued()` и подача не идёт.
  */
 import type { GameSession } from '@luprodo/game';
-import { absentFromMap, type Creature, type EntityId, type GameState, type Vec3 } from '@luprodo/rules';
+import { absentFromMap, type Creature, type EntityId, featuresOf, type GameState, type Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { CharacterAnimator } from './characters/animator';
 import type { EquipmentRig } from './characters/equipmentVisuals';
@@ -21,7 +21,7 @@ import {
   wave2cBossIdOf,
   wave2dBossIdOf,
 } from './characters/loadCharacter';
-import { safeNpcSpeed, spawnChangeOf } from './present';
+import { isStealthStatus, safeNpcSpeed, spawnChangeOf } from './present';
 import type { AuraSet } from './vfx/buff';
 import { dustRing, impactBurst } from './vfx/impact';
 import type { ParticleSystem } from './vfx/particles';
@@ -48,12 +48,13 @@ export interface JumpTimings {
 
 /** Высота параболической дуги прыжка по горизонтальной дистанции, м. */
 export function jumpArcHeight(dist: number): number {
-  return THREE.MathUtils.clamp(dist * 0.34, 0.95, 2.1);
+  return THREE.MathUtils.clamp(Number.isFinite(dist) ? dist * 0.34 : 0, 0.95, 2.1);
 }
 
 /** Длительности фаз прыжка (присед → полёт → мягкое приземление), с. */
 export function jumpTimings(dist: number, speed = 1): JumpTimings {
-  const k = Math.max(0.1, speed);
+  const k = Number.isFinite(speed) ? Math.max(0.1, speed) : 1;
+  if (!Number.isFinite(dist)) dist = 0;
   const anticipation = 0.09 / k;
   const flight = THREE.MathUtils.clamp(0.38 + dist * 0.045, 0.42, 0.6) / k;
   const landing = 0.13 / k;
@@ -259,6 +260,7 @@ interface JumpMotion {
   facing: number;
   arcH: number;
   timings: JumpTimings;
+  speed: number;
   elapsed: number;
   baseScale: THREE.Vector3;
   airborneFired: boolean;
@@ -275,8 +277,8 @@ function stealthVisualOf(c: Creature): StealthVisual {
   let shadowMoil = false;
   for (const s of c.statuses) {
     if (s.statusId === 'greaterInvisibility') return 'greaterInvisibility';
-    if (s.statusId === 'invisible' || s.statusId === 'vanished') invisible = true;
-    else if (s.statusId === 'hidden') hidden = true;
+    if (s.statusId === 'hidden') hidden = true;
+    else if (isStealthStatus(s.statusId)) invisible = true;
     else if (s.statusId === 'shadowOfMoil') shadowMoil = true;
   }
   if (invisible) return 'invisible';
@@ -416,17 +418,25 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   /** Плоский список для кадра (без итераторов Map). */
   const list: Entry[] = [];
   const faceOverride = new Map<EntityId, number>();
+  const grantedFeatures = new WeakMap<Creature['classes'], string[]>();
   function syncFeatureAuras(c: Creature, view: CharacterView, activeSet: Set<string>) {
     const alive =
       c.life.state === 'alive' &&
       !c.statuses.some((s) => s.statusId === 'incapacitated' || s.statusId === 'banished' || s.statusId === 'maze');
+    // Only the class grants are derived; direct features can change independently.
+    let grants = grantedFeatures.get(c.classes);
+    if (alive && !grants) {
+      grants = featuresOf({ ...c, features: [] }, session.content);
+      grantedFeatures.set(c.classes, grants);
+    }
     for (const feat of PASSIVE_AURA_FEATURES) {
-      const want = alive && c.features.includes(feat);
+      const want = alive && (c.features.includes(feat) || !!grants?.includes(feat));
+      if (want === activeSet.has(feat)) continue;
       const key = `${c.id}:feat:${feat}`;
-      if (want && !activeSet.has(feat)) {
+      if (want) {
         activeSet.add(feat);
         deps.auras.add(key, feat, view.root, view.height);
-      } else if (!want && activeSet.has(feat)) {
+      } else {
         activeSet.delete(feat);
         deps.auras.remove(key);
       }
@@ -654,8 +664,13 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     if (proceduralFiendIdOf(c)) return 'fire';
     const sid = proceduralSummonIdOf(c);
     switch (sid) {
+      case 'celestialSpirit':
       case 'guardianOfFaith':
         return 'radiant';
+      case 'zombie':
+        return 'necrotic';
+      case 'illusoryDouble':
+        return 'psychic';
       case 'faithfulHound':
       case 'feySpirit':
       case 'phantasmalFey':
@@ -902,7 +917,9 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       p.y += v.height * 0.55;
       if (where === 'chest') return p;
       const yaw = v.root.rotation.y;
-      return p.set(p.x + Math.sin(yaw) * 0.4, p.y + 0.15, p.z + Math.cos(yaw) * 0.4);
+      const def = e.view.def;
+      const handReach = Math.max(0.42, Math.min(1.4, (def?.radius ?? 0.38) * 1.08));
+      return p.set(p.x + Math.sin(yaw) * handReach, p.y + 0.15, p.z + Math.cos(yaw) * handReach);
     },
     faceToward(id, p) {
       const e = byId.get(id);
@@ -913,14 +930,15 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     },
     playJump(id, from, to, opts = {}) {
       const e = byId.get(id);
-      if (!e) return Promise.resolve();
+      if (!e || !Number.isFinite(from.x + from.y + from.z + to.x + to.y + to.z)) return Promise.resolve();
       finishJump(id, e);
       landed.delete(id);
       const dx = to.x - from.x;
       const dz = to.z - from.z;
       const dist = Math.hypot(dx, dz);
       const facing = dist > 1e-4 ? Math.atan2(dx, dz) : e.view.root.rotation.y;
-      const timings = jumpTimings(dist, opts.speed ?? 1);
+      const speed = opts.speed && Number.isFinite(opts.speed) && opts.speed > 0 ? opts.speed : 1;
+      const timings = jumpTimings(dist, speed);
       const arcH = jumpArcHeight(dist);
       const baseScale = e.baseScale.clone();
       e.view.root.position.set(from.x, from.y, from.z);
@@ -932,6 +950,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
           facing,
           arcH,
           timings,
+          speed,
           elapsed: 0,
           baseScale,
           airborneFired: false,
@@ -956,6 +975,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       return out;
     },
     update(dt, state) {
+      if (!Number.isFinite(dt) || dt < 0) return;
       visualClock += dt;
       // Динамический спавн/деспавн новых призывов, если state.entities обновился до подписки или в тестах.
       let needsSync = false;
@@ -998,7 +1018,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
           }
           if (!jm.airborneFired && s.phase === 'flight') {
             jm.airborneFired = true;
-            v.animator.play('jump');
+            v.animator.play('jump', { timeScale: jm.speed });
           }
           if (!jm.landedFired && (s.phase === 'landing' || s.phase === 'done')) {
             jm.landedFired = true;
@@ -1009,7 +1029,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
             finishJump(id, entry);
           }
           if (c) applyBanishVisual(entry, isBanishedCreature(state, c), dt, false, aiMult);
-          v.animator.update(dt * aiMult);
+          v.animator.update(dt);
           continue;
         }
         let pose = live.get(id);
@@ -1042,7 +1062,8 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
             v.animator.setBase(base, { prone: c.life.state === 'alive' });
           }
         }
-        v.animator.update(pose?.moving ? dt * aiMult : dt);
+        // Presenter scales one-shots via timeScale, even during forced movement.
+        v.animator.update(pose?.moving && !v.animator.busy ? dt * aiMult : dt);
       }
       if (spawnHidden.size) {
         revealClock += dt;

@@ -1,6 +1,8 @@
+import { absentFromMap, inNullField } from '../combat/antimagic';
 import { relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { creatureDistance } from '../spatial/footprint';
+import { globeBlocksSpell, wallBlocks } from '../spatial/walls';
 import { applyStatus } from '../statuses/apply';
 import type { ActionDef, Effect, ReactionDef } from '../types/content';
 import type { ValueExpr } from '../types/core';
@@ -94,7 +96,9 @@ export function finishHighAction(state: GameState, session: Session, c: Creature
     for (const x of Object.values(state.entities))
       if (
         x.life.state === 'alive' &&
-        relationOf(c, x) === 'ally' &&
+        !x.fled &&
+        !absentFromMap(state, x) &&
+        (x.id === c.id || relationOf(c, x) === 'ally') &&
         creatureDistance(c, x) <= toMeters({ ft: 10 }) + EPS
       )
         applyStatus(
@@ -115,13 +119,27 @@ export function shareSpell(
   def: ActionDef,
   slotLevel: number | undefined,
   out: GameEvent[],
+  targets: string[] = [],
 ) {
-  if (!def.spell || def.targeting.type !== 'self' || !c.features.includes('shareSpells')) return;
+  const spell = def.spell;
+  if (
+    !spell ||
+    !(
+      def.targeting.type === 'self' ||
+      (def.targeting.type === 'creature' && targets.length === 1 && targets[0] === c.id)
+    ) ||
+    !c.features.includes('shareSpells')
+  )
+    return;
   const beast = Object.values(state.entities).find(
     (x) =>
       x.life.state === 'alive' &&
       !x.fled &&
       bestialFuryOwner(state, x) === c &&
+      !absentFromMap(state, x) &&
+      !inNullField(state, x.pos, x.size) &&
+      !globeBlocksSpell(state, c.pos, x.pos, spell.level) &&
+      !wallBlocks(state, session.content, c.pos, x.pos, 'blocksProjectiles') &&
       creatureDistance(c, x) <= toMeters({ ft: 30 }) + EPS,
   );
   if (!beast) return;
@@ -138,7 +156,7 @@ export function shareSpell(
       roles: { self: c.id, caster: c.id, target: beast.id },
       event: { action: def.id, slotLevel },
       slotLevel,
-      ...(def.spell.concentration ? { concentrationOf: c.id } : {}),
+      ...(spell.concentration ? { concentrationOf: c.id } : {}),
     },
     out,
   );

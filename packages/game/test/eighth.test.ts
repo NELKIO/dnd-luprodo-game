@@ -22,6 +22,7 @@ import {
 } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import { scoreCandidates } from '../src/ai/score';
+import { inferProfile } from '../src/ai/tactics';
 
 const content = loadBundle(STAGE0_PACKS);
 const spells = Object.values(content.actions).filter((a) => a.spell?.level === 8 && a.spell.lists);
@@ -140,6 +141,55 @@ describe('VIII spell and tactical resolution', () => {
     expect(a.concentration).toBeUndefined();
     expect(b.resources.legendaryResistance.current).toBe(3);
   });
+  it('keeps Maze off-plane under a moving field and returns using Investigation to a free cell', () => {
+    const { s, a, b, c, cast, turn, out } = encounter();
+    b.pos = pos(12);
+    c.pos = pos(21);
+    cast('maze');
+    cast('antimagicField', c);
+    c.pos = { ...b.pos };
+    expect(absentFromMap(s, b)).toBe(true);
+    expect(isBanished(s, b, content)).toBe(true);
+    b.abilities.int = 20;
+    s.rng.bias = 'max';
+    turn(b);
+    turnStartRules(s, b.id, content, map, out);
+    expect(out.some((e) => e.t === 'roll' && e.roll.skill === 'investigation')).toBe(true);
+    expect(out).toContainEqual(
+      expect.objectContaining({ t: 'statusRemoved', target: b.id, statusId: 'maze', reason: 'escaped' }),
+    );
+    expect(absentFromMap(s, b)).toBe(false);
+    expect(b.pos).not.toEqual(c.pos);
+    expect(a.concentration).toBeUndefined();
+  });
+  it('keeps half-casters with Cure Wounds in a weapon role', () => {
+    const { s, a } = encounter();
+    a.actions.push('cureWounds');
+    a.classes = [{ classId: 'paladin', level: 15 }];
+    expect(inferProfile(s, a, content)).toBe('melee');
+    a.classes = [{ classId: 'ranger', level: 15 }];
+    a.abilities.dex = 20;
+    expect(inferProfile(s, a, content)).toBe(a.equipment.ranged ? 'ranged' : 'melee');
+  });
+  it('steps clear of an enemy field to regain spellcasting, but never tries to outrun its own field', () => {
+    const { s, a, b, cast, turn } = encounter();
+    b.pos = pos(7);
+    cast('antimagicField');
+    for (const actor of [a, b]) {
+      turn(actor);
+      const step = scoreCandidates(s, actor.id, content, map).find((x) => x.tag === 'exitAntimagic');
+      if (actor === a) expect(step).toBeUndefined();
+      else expect(step?.cmd.t).toBe('moveTo');
+    }
+  });
+  it('rejects generic escape for a restraint implied by Flesh to Stone', () => {
+    const { s, a, b, out, turn } = encounter();
+    applyStatus(s, b.id, 'fleshToStone', { sourceId: a.id, duration: 'permanent' }, content, out);
+    turn(b);
+    expect(validateAction(s, b.id, 'escapeRestraint', {}, {}, content, map).reasons).toContainEqual({
+      code: 'invalidTarget',
+    });
+  });
   it('suppresses and restores spells, conditions, summons, aura projection, magical walls and only covered portions of zones', () => {
     const { s, a, b, c, out, turn, cast } = encounter();
     b.pos = pos(7);
@@ -155,7 +205,7 @@ describe('VIII spell and tactical resolution', () => {
     for (const actor of [a, b]) {
       turn(actor);
       expect(validateAction(s, actor.id, 'fireBolt', { entities: ['c'] }, {}, content).reasons).toContainEqual({
-        code: 'spellcastingBlocked',
+        code: 'spellBlockedAntimagic',
       });
       expect(
         scoreCandidates(s, actor.id, content, map).filter(
@@ -193,7 +243,9 @@ describe('VIII spell and tactical resolution', () => {
     c.pos = pos(16);
     cast('antimagicField');
     turn(c);
-    expect(validateAction(s, c.id, 'powerWordStun', { entities: [a.id] }, { slotLevel: 8 }, content).ok).toBe(false);
+    expect(
+      validateAction(s, c.id, 'powerWordStun', { entities: [a.id] }, { slotLevel: 8 }, content).reasons,
+    ).toContainEqual({ code: 'targetInAntimagic', params: { target: a.id } });
     cast('sunburst', c, b);
     expect([a.hp.current, b.hp.current, c.hp.current]).toEqual([300, 300, 288]);
     expect(activeStatusIds(b, content)).not.toContain('blinded');
@@ -237,10 +289,10 @@ describe('VIII spell and tactical resolution', () => {
     a.resources.psionicDice = { current: 2, max: 2 };
     const protect = () =>
       scoreCandidates(s, a.id, content, map).find((x) => x.cmd.t === 'useAction' && x.cmd.action === 'bulwarkOfForce');
-    expect(protect()?.cmd).toMatchObject({ targets: { entities: ['b', 'c'] } });
+    expect(protect()?.cmd).toMatchObject({ targets: { entities: ['a', 'b', 'c'] } });
     cast('bulwarkOfForce');
     turn();
-    expect(protect()?.cmd).toMatchObject({ targets: { entities: ['c'] } });
+    expect(protect()?.cmd).toMatchObject({ targets: { entities: ['a', 'c'] } });
   });
   it('projects both Holy Aura modifiers and blinds an undead melee attacker on a failed CON save', () => {
     const { s, a, b, c, cast, out } = encounter();
@@ -276,6 +328,16 @@ describe('VIII spell and tactical resolution', () => {
     cast('fireBolt', c, b);
     expect(b.faction).toBe('hostile');
   });
+  it('gives hostile targets advantage and drops empty domination on a successful save', () => {
+    const { s, a, b, out, cast } = encounter();
+    b.pos = pos(10);
+    b.abilities.wis = 30;
+    s.rng.bias = 'max';
+    cast('dominateMonster');
+    expect(out.find((e) => e.t === 'roll' && e.roll.kind === 'save')).toMatchObject({ roll: { mode: 'advantage' } });
+    expect(a.concentration).toBeUndefined();
+    expect(b.faction).toBe('hostile');
+  });
   it('Mind Blank prevents charm and psychic damage', () => {
     const { s, a, b, cast, out } = encounter();
     b.pos = pos(10);
@@ -294,8 +356,10 @@ describe('VIII spell and tactical resolution', () => {
     expect(b.hp.current).toBe(290);
     turn(b);
     expect(validateAction(s, b.id, 'fireBolt', { entities: ['a'] }, {}, content).reasons).toContainEqual({
-      code: 'spellcastingBlocked',
+      code: 'spellBlockedBefuddled',
     });
+    turn(c);
+    expect(scoreCandidates(s, c.id, content, map).some((x) => x.tag === `heal:heal:${b.id}`)).toBe(true);
     cast('heal', c, b);
     expect(activeStatusIds(b, content)).not.toContain('befuddlement');
   });
@@ -326,7 +390,11 @@ describe('VIII spell and tactical resolution', () => {
     expect(b.concentration).toBeUndefined();
     expect(activeStatusIds(b, content)).toContain('prone');
     turnStartRules(s, a.id, content, undefined, out);
-    expect(b.hp.current).toBe(292);
+    const saves = () => out.filter((e) => e.t === 'roll' && e.roll.who === 'b' && e.roll.kind === 'save');
+    expect(saves()).toHaveLength(1);
+    turnEndRules(s, a.id, content, undefined, out);
+    expect(b.hp.current).toBe(300);
+    expect(saves()).toHaveLength(2);
     endConcentration(s, a.id, content, out);
     expect(s.hazards).toHaveLength(0);
   });

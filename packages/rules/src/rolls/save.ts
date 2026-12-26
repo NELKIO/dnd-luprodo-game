@@ -1,9 +1,11 @@
 import type { EffectHooks } from '../effects/context';
+import { resistanceOf } from '../effects/life';
 import { emit } from '../events/emit';
 import { evaluateValue } from '../math/values';
 import { ask, cloneState } from '../pipeline/session';
-import { featuresOf, templateOf } from '../queries/creature';
+import { featuresOf } from '../queries/creature';
 import { parseDice } from '../rng/dice';
+import { isImmune } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle, Effect } from '../types/content';
 import type { EntityId } from '../types/core';
@@ -133,13 +135,26 @@ function aiWorthSpendingSave(
       }
     }
   }
-  const immunities = new Set(templateOf(actor, content)?.immunities ?? []);
+  if (!effects.length)
+    for (const e of def?.outcomes.onHit ?? []) if (e.e === 'save') flattenFailEffects(e.onFail, effects);
+  let harmful = false;
   const slotLevel = params.event?.slotLevel ?? def?.spell?.level;
   let estDmg = 0;
   let hardControl = false;
   for (const e of effects) {
-    if (e.e === 'applyStatus' && e.to !== 'self' && isHardControlStatus(e.status, content)) hardControl = true;
-    if (e.e === 'damage' && e.to !== 'self' && e.type !== 'weapon' && !immunities.has(e.type)) {
+    if (e.e === 'applyStatus' && e.to !== 'self') {
+      const status = content.statuses[e.status];
+      if (status && isImmune(draft, actor.id, status, content)) continue;
+      harmful = true;
+      if (isHardControlStatus(e.status, content)) hardControl = true;
+    }
+    if (
+      e.e === 'damage' &&
+      e.to !== 'self' &&
+      e.type !== 'weapon' &&
+      !resistanceOf(draft, actor.id, e.type, content, params.source, params.event).immune
+    ) {
+      harmful = true;
       try {
         estDmg += evaluateValue(e.amount, {
           state: draft,
@@ -155,6 +170,7 @@ function aiWorthSpendingSave(
       }
     }
   }
+  if (!harmful && effects.length && effects.every((e) => e.e === 'damage' || e.e === 'applyStatus')) return false;
   if (def?.spell?.level === 0) {
     return estDmg > 0 && actor.hp.current <= Math.max(15, hpMax * 0.25);
   }

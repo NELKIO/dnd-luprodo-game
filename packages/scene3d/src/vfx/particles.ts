@@ -180,6 +180,7 @@ export function createParticleSystem(): ParticleSystem {
   let live = 0;
 
   const spawn = (e: EmitterImpl) => {
+    if (!Number.isFinite(e.position.x + e.position.y + e.position.z)) return;
     const L = layers[e.spec.layer];
     let i = -1;
     // Свободные слоты; индексы за хвостом (после укорачивания пула) и занятые — устаревшие, выбрасываются.
@@ -271,26 +272,56 @@ export function createParticleSystem(): ParticleSystem {
       };
       if (follow) e.position.copy(follow.getWorldPosition(_p)).add(e.offset);
       else e.position.copy(at as THREE.Vector3).add(e.offset);
+      // Infinite duration is intentional for auras, never for a burst or its particle lifetime.
+      if (
+        !(spec.duration >= 0) ||
+        !Number.isFinite(spec.rate) ||
+        ![
+          spec.dir.x,
+          spec.dir.y,
+          spec.dir.z,
+          spec.spread,
+          spec.radius,
+          ...spec.speed,
+          ...spec.life,
+          ...spec.size,
+          spec.gravity ?? 0,
+          spec.drag ?? 0,
+          spec.swirl ?? 0,
+          spec.alpha,
+          spec.burst ?? 0,
+        ].every(Number.isFinite) ||
+        Math.min(...spec.life) <= 0
+      ) {
+        e.stop();
+        return e;
+      }
       emitters.push(e);
-      for (let k = 0; k < (spec.burst ?? 0); k++) spawn(e);
+      const burst = Math.min(MAX, spec.burst ?? 0);
+      for (let k = 0; k < burst; k++) spawn(e);
       return e;
     },
     update(dt, camera, viewportHeight) {
+      if (!Number.isFinite(dt) || dt < 0) return;
       combat.tick(dt, camera);
-      uniforms.uViewport.value = viewportHeight;
+      if (Number.isFinite(viewportHeight) && viewportHeight > 0) uniforms.uViewport.value = viewportHeight;
       uniforms.uPersp.value = (camera as THREE.PerspectiveCamera).isPerspectiveCamera ? 1 : 0;
       for (let n = emitters.length - 1; n >= 0; n--) {
         const e = emitters[n] as EmitterImpl;
-        if (e.follow) e.position.copy(e.follow.getWorldPosition(_p)).add(e.offset);
+        if (e.follow) {
+          e.follow.getWorldPosition(_p).add(e.offset);
+          if (Number.isFinite(_p.x + _p.y + _p.z)) e.position.copy(_p);
+        }
+        const activeDt = Math.min(dt, e.spec.duration - e.t);
         e.t += dt;
-        if (e.t >= e.spec.duration) e.stopped = true;
-        if (!e.stopped && e.spec.rate > 0 && e.intensity > 0) {
-          e.acc += dt * e.spec.rate * e.intensity;
+        if (!e.stopped && activeDt > 0 && e.spec.rate > 0 && e.intensity > 0 && Number.isFinite(e.intensity)) {
+          e.acc = Math.min(MAX, e.acc + activeDt * e.spec.rate * e.intensity);
           while (e.acc >= 1) {
             e.acc -= 1;
             spawn(e);
           }
         }
+        if (e.t >= e.spec.duration) e.stopped = true;
         if (e.stopped && e.live <= 0) {
           emitters[n] = emitters[emitters.length - 1] as EmitterImpl;
           emitters.pop();

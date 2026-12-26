@@ -7,6 +7,7 @@ import * as THREE from 'three';
 import type { EmitterSpec, ParticleSystem } from './particles';
 
 const UP = new THREE.Vector3(0, 1, 0);
+const safeTempo = (k: number) => (Number.isFinite(k) && k > 0 ? THREE.MathUtils.clamp(k, 0.1, 8) : 1);
 
 interface ImpactLook {
   c0: string;
@@ -82,7 +83,10 @@ export function impactBurst(
   from?: THREE.Vector3,
   crit = false,
   tempo = 1,
+  strength = 1,
 ): void {
+  tempo = safeTempo(tempo);
+  strength = Number.isFinite(strength) ? THREE.MathUtils.clamp(strength, 0, 2) : 1;
   const look = LOOKS[type] ?? (LOOKS.slashing as ImpactLook);
   const dir = from
     ? at
@@ -95,19 +99,19 @@ export function impactBurst(
   const spec: EmitterSpec = {
     layer: look.layer,
     rate: 0,
-    burst: Math.round(look.count * (crit ? 1.8 : 1)),
+    burst: Math.round(look.count * (crit ? 1.8 : 1) * strength),
     life: [0.25 / tempo, 0.6 / tempo],
     dir,
     spread: 1.0,
-    speed: [look.speed[0] * tempo, look.speed[1] * tempo],
+    speed: [look.speed[0] * tempo * strength, look.speed[1] * tempo * strength],
     radius: 0.12,
     drag: 2 * tempo,
     gravity: look.gravity * tempo * tempo,
     color0: look.c0,
     color1: look.c1,
     size: [look.size[0] * (crit ? 1.4 : 1), look.size[1]],
-    alpha: 1,
-    duration: 0.05,
+    alpha: Math.min(1, strength),
+    duration: 0.05 / tempo,
   };
   ps.emit(spec, at);
   // Короткая вспышка-ореол.
@@ -119,7 +123,7 @@ export function impactBurst(
       speed: [0, 0],
       size: [crit ? 1.4 : 0.8, 0.2],
       life: [0.12 / tempo, 0.18 / tempo],
-      alpha: 0.6,
+      alpha: 0.6 * strength,
       color0: look.c0,
       color1: look.c0,
     },
@@ -152,23 +156,24 @@ export function missPuff(ps: ParticleSystem, at: THREE.Vector3): void {
 }
 
 /** Чёткий эффект промаха / рикошета: заметные искры, тонкое кольцо «мимо» и рассеивание. */
-export function missFizzle(ps: ParticleSystem, at: THREE.Vector3, element?: DamageType | string): void {
+export function missFizzle(ps: ParticleSystem, at: THREE.Vector3, element?: DamageType | string, k = 1): void {
+  k = safeTempo(k);
   const look = element ? LOOKS[element] : undefined;
   const c0 = look?.c0 ?? '#fff0c4';
   const c1 = look?.c1 ?? '#d49a4a';
-  ps.combat?.missRing(at, c0);
+  ps.combat?.missRing(at, c0, k);
   ps.emit(
     {
       layer: 'add',
       rate: 0,
       burst: 18,
-      life: [0.22, 0.46],
+      life: [0.22 / k, 0.46 / k],
       dir: UP,
       spread: 1.45,
-      speed: [1.5, 3.6],
+      speed: [1.5 * k, 3.6 * k],
       radius: 0.1,
-      drag: 2.6,
-      gravity: 4.2,
+      drag: 2.6 * k,
+      gravity: 4.2 * k * k,
       color0: c0,
       color1: c1,
       size: [0.14, 0.035],
@@ -182,13 +187,13 @@ export function missFizzle(ps: ParticleSystem, at: THREE.Vector3, element?: Dama
       layer: 'alpha',
       rate: 0,
       burst: 10,
-      life: [0.35, 0.65],
+      life: [0.35 / k, 0.65 / k],
       dir: UP,
       spread: 1.35,
-      speed: [0.45, 1.3],
+      speed: [0.45 * k, 1.3 * k],
       radius: 0.14,
       shape: 'disk',
-      drag: 2.4,
+      drag: 2.4 * k,
       color0: '#dcd0bc',
       color1: '#8f8474',
       size: [0.18, 0.42],
@@ -200,20 +205,21 @@ export function missFizzle(ps: ParticleSystem, at: THREE.Vector3, element?: Dama
 }
 
 /** Отражение / успешный спасбросок на 0 урона: короткая вспышка-отскок вокруг цели. */
-export function saveDeflect(ps: ParticleSystem, at: THREE.Vector3): void {
-  ps.combat?.missRing(at, '#c8f0ff');
+export function saveDeflect(ps: ParticleSystem, at: THREE.Vector3, k = 1): void {
+  k = safeTempo(k);
+  ps.combat?.missRing(at, '#c8f0ff', k);
   ps.emit(
     {
       layer: 'add',
       rate: 0,
       burst: 14,
-      life: [0.2, 0.4],
+      life: [0.2 / k, 0.4 / k],
       dir: UP,
       spread: 1.5,
-      speed: [1.2, 2.8],
+      speed: [1.2 * k, 2.8 * k],
       radius: 0.22,
       shape: 'ring',
-      drag: 3,
+      drag: 3 * k,
       gravity: 0,
       color0: '#eefbff',
       color1: '#6cc4ff',
@@ -226,20 +232,21 @@ export function saveDeflect(ps: ParticleSystem, at: THREE.Vector3): void {
 }
 
 /** Пыль от земли (подъём скелета, падение тела). */
-export function dustRing(ps: ParticleSystem, at: THREE.Vector3, r = 0.6, count = 30): void {
+export function dustRing(ps: ParticleSystem, at: THREE.Vector3, r = 0.6, count = 30, k = 1): void {
+  k = safeTempo(k);
   ps.emit(
     {
       layer: 'alpha',
       rate: 0,
       burst: count,
-      life: [0.8, 1.6],
+      life: [0.8 / k, 1.6 / k],
       dir: UP,
       spread: 1.4,
-      speed: [0.3, 1.1],
+      speed: [0.3 * k, 1.1 * k],
       radius: r,
       shape: 'ring',
-      drag: 2,
-      gravity: -0.2,
+      drag: 2 * k,
+      gravity: -0.2 * k * k,
       color0: '#bba57f',
       color1: '#7d6d58',
       size: [0.3, 0.8],

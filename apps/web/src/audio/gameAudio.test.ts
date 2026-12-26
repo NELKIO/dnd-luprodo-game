@@ -408,7 +408,48 @@ describe('soundsForEvents', () => {
     expect(soundsForEvents(aoe, { maxTotal: 2 })).toEqual(['crit', 'victory']);
   });
 
-  it('splits events between start and impact phases and plays shield deflection on immune damage', () => {
+  it('distinguishes damage mitigation, focus, stealth and final roll outcomes', () => {
+    const hit = damage(4);
+    for (const resisted of ['resist', 'immune', 'vulnerable'])
+      expect(soundsForEvents([{ ...hit, resisted } as GameEvent])).toEqual([resisted]);
+    expect(soundsForEvents([damage(0, true)])).toEqual(['crit']);
+    expect(soundsForEvents([roll('concentration', 'success'), roll('concentration', 'failure')])).toEqual([
+      'focusHeld',
+      'focusBroken',
+    ]);
+    expect(
+      soundsForEvents([ev({ t: 'statusApplied', statusId: 'hidden' }), ev({ t: 'statusRemoved', statusId: 'hidden' })]),
+    ).toEqual(['conceal', 'reveal']);
+    const before = roll('attack', 'failure');
+    expect.assert(before.t === 'roll');
+    const after = ev({ t: 'roll', roll: { ...before.roll, outcome: 'critSuccess' } });
+    expect(soundsForEvents([before, after, damage(9, true)])).toEqual(['crit']);
+    expect(
+      soundsForEvents([hit, roll('save', 'failure'), ev({ t: 'life', who: 'target', state: 'dead' })], { maxTotal: 1 }),
+    ).toEqual(['death']);
+  });
+
+  it('voices epic attacks and eighth-level spells without falling back to silence or plain arcane', () => {
+    for (const id of 'seraphGreatsword seraphFlurry seraphLongbow searingBurst epicTeleport lichTouch lichBolt disruptLife balorLongsword balorWhip balorCombo eclipseGreatsword eclipseFlurry eclipseWave powerWordStun antimagicField holyAura mindBlank dominateMonster sunburst befuddlement maze incendiaryCloud earthquake maddeningDarkness horridWilting'.split(
+      ' ',
+    )) {
+      expect([null, 'spellArcane'], id).not.toContain(soundForAction(id));
+    }
+    expect(soundForAction('glacialAxeCombo')).toBe('spellIce');
+    expect(soundForAction('spiritBreath')).toBe('spellFire');
+    expect(soundForAction('interposingHand')).toBe('shield');
+    expect(
+      soundsForEvents([
+        ev({ t: 'statusApplied', statusId: 'psychicVeil' }),
+        ev({ t: 'statusRemoved', statusId: 'misled' }),
+      ]),
+    ).toEqual(['conceal', 'reveal']);
+    expect(soundForAction('inflictWounds')).toBe('spellNecrotic');
+    expect(soundForAction('cureWounds')).toBeNull();
+    expect(soundsForEvents([ev({ t: 'actionDeclared', action: 'divineSpark', variant: 'heal' })])).toEqual([]);
+  });
+
+  it('splits events between start and impact phases and plays distinct deflection on immune damage', () => {
     const batch: GameEvent[] = [
       declared('fireBolt'),
       moved(),
@@ -418,7 +459,7 @@ describe('soundsForEvents', () => {
       ev({ t: 'combatEnded', result: 'victory' }),
     ];
     expect(soundsForEvents(batch, { phase: 'start' })).toEqual(['spellFire', 'step']);
-    expect(soundsForEvents(batch, { phase: 'impact' })).toEqual(['miss', 'shield', 'heal', 'victory']);
+    expect(soundsForEvents(batch, { phase: 'impact' })).toEqual(['miss', 'immune', 'heal', 'victory']);
   });
 });
 

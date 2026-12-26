@@ -79,8 +79,8 @@ const PartyMember = memo(
     const inTurnGroup = tg.inTurnGroup === true;
     const canSwitchTurn = tg.canSwitchTurn === true;
     const turnDone = tg.turnDone === true;
-    const tip = useTip({ kind: 'entity', id: m.id });
-    const concTip = useTip(m.concentration?.tooltip);
+    const tip = useTip(props.targeting ? undefined : { kind: 'entity', id: m.id });
+    const concTip = useTip(props.targeting ? undefined : m.concentration?.tooltip);
     const name = t(m.name);
     const target = useMemo(
       () => ({
@@ -195,7 +195,13 @@ const PartyMember = memo(
             data-party-select={m.id}
             aria-pressed={m.selected}
             aria-label={`${name} — ${canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : t('ui.party.select')}`}
-            title={canSwitchTurn && !m.isTurn ? t('ui.initiative.switchTurn') : t('ui.party.select')}
+            title={
+              props.targeting
+                ? undefined
+                : canSwitchTurn && !m.isTurn
+                  ? t('ui.initiative.switchTurn')
+                  : t('ui.party.select')
+            }
             onClick={(e) => {
               props.onPick?.();
               if (props.targeting) {
@@ -216,7 +222,9 @@ const PartyMember = memo(
             }}
           >
             <span className="lp-member__name">
-              <span className="lp-member__nametext">{name}</span>
+              <span className="lp-member__nametext" title={props.targeting ? undefined : name}>
+                {name}
+              </span>
               <span className="lp-member__level">
                 {m.level === 0 && m.cr !== undefined
                   ? t('ui.hud.cr', { n: formatCr(m.cr) })
@@ -230,7 +238,7 @@ const PartyMember = memo(
               <span
                 className="lp-conc"
                 {...concTip}
-                title={t('ui.hud.concentration', { action: m.concentration.name })}
+                title={props.targeting ? undefined : t('ui.hud.concentration', { action: m.concentration.name })}
               >
                 <Glyph name="concentration" />
               </span>

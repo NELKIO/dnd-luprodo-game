@@ -112,10 +112,29 @@ export interface SurfaceDeps {
   visuals?: Readonly<Record<string, HazardVisual>>;
   /** Предел ожидания затухания лужи при удалении, мс. */
   fadeTimeoutMs?: number;
+  getSpeed?: () => number;
+}
+
+export function safeHazard(h: HazardInstance): HazardInstance {
+  const point = (p: HazardInstance['center']) => ({
+    x: Number.isFinite(p.x) ? p.x : 0,
+    y: Number.isFinite(p.y) ? p.y : 0,
+    z: Number.isFinite(p.z) ? p.z : 0,
+  });
+  return {
+    ...h,
+    ...(h.width !== undefined
+      ? { width: Number.isFinite(h.width) ? THREE.MathUtils.clamp(h.width, 0.05, 120) : 1 }
+      : {}),
+    center: point(h.center),
+    ...(h.end ? { end: point(h.end) } : {}),
+    radius: Number.isFinite(h.radius) ? THREE.MathUtils.clamp(h.radius, 0.1, 120) : 0.1,
+  };
 }
 
 export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
   const live = new Map<string, Live>();
+  const pendingFades = new Map<SurfaceHandle, ReturnType<typeof setTimeout>>();
   const fadeMs = deps.fadeTimeoutMs ?? 1500;
   // Кадр без итераторов: `forEach` с заранее созданной функцией.
   let frameTime = 0;
@@ -158,16 +177,13 @@ export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
     const pool = s.pool;
     s.pool = null;
     if (!pool) return Promise.resolve();
-    let id: ReturnType<typeof setTimeout> | undefined;
-    return Promise.race([
-      pool.remove(),
-      new Promise<void>((r) => {
-        id = setTimeout(() => {
-          pool.dispose();
-          r();
-        }, fadeMs);
-      }),
-    ]).finally(() => clearTimeout(id));
+    // Removed pools are no longer in `live`; keep ticking them until faded.
+    const timer = setTimeout(() => pool.dispose(), fadeMs);
+    pendingFades.set(pool, timer);
+    return pool.remove().finally(() => {
+      clearTimeout(timer);
+      pendingFades.delete(pool);
+    });
   };
 
   const set: SurfaceSet = {
@@ -179,14 +195,16 @@ export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
     ids: () => [...live.keys()],
     create(h) {
       if (live.has(h.id)) return set.change(h);
-      const center = new THREE.Vector3(h.center.x, h.center.y, h.center.z);
+      h = safeHazard(h);
+      const center = new THREE.Vector3().copy(h.center);
       live.set(h.id, build(h, hazardVisual(h.hazard, deps.visuals), center));
     },
     change(h) {
       const s = live.get(h.id);
       if (!s) return set.create(h);
+      h = safeHazard(h);
       const visual = hazardVisual(h.hazard, deps.visuals);
-      const center = new THREE.Vector3(h.center.x, h.center.y, h.center.z);
+      const center = new THREE.Vector3().copy(h.center);
       if (visual !== s.visual) {
         // Смена вида (жир → огонь): старое гаснет, новое — на его месте.
         void teardown(s);
@@ -195,16 +213,17 @@ export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
       }
       const moved = center.distanceToSquared(s.center) > 1e-4;
       if (Math.abs(h.radius - s.radius) < 0.02 && !moved) return;
+      const safeRadius = h.radius;
       if (s.flame) {
         // Огонь: эмиттеры по новому кругу, источник — тот же.
         const light = s.flame.light;
         for (const e of s.flame.emitters) e.stop();
-        s.flame = fireSurface(deps.particles, center, h.radius, light);
+        s.flame = fireSurface(deps.particles, center, safeRadius, light);
       } else if (s.pool) {
-        s.pool.setShape(center, h.radius);
+        s.pool.setShape(center, safeRadius);
       }
       s.center = center;
-      s.radius = h.radius;
+      s.radius = safeRadius;
     },
     async remove(h) {
       const s = live.get(h.id);
@@ -213,11 +232,19 @@ export function createSurfaces(deps: SurfaceDeps): SurfaceSet {
       await teardown(s);
     },
     update(time, dt) {
+      if (!Number.isFinite(time) || !Number.isFinite(dt) || dt < 0) return;
+      const speed = deps.getSpeed?.() ?? 1;
+      frameDt = dt * (Number.isFinite(speed) ? THREE.MathUtils.clamp(speed, 0.1, 8) : 1);
+      for (const pool of pendingFades.keys()) pool.update(time, frameDt);
       frameTime = time;
-      frameDt = dt;
       live.forEach(step);
     },
     dispose() {
+      for (const [pool, id] of pendingFades) {
+        clearTimeout(id);
+        pool.dispose();
+      }
+      pendingFades.clear();
       for (const s of live.values()) {
         if (s.flame) {
           const light = s.flame.light;

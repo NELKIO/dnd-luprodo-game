@@ -518,6 +518,19 @@ describe('CombatBanner & adjusted roll log', () => {
       expect(tRu(cs[0]?.subtitle ?? '')).toContain('Огненный шар');
       expect(tRu(cs[0]?.subtitle ?? '')).toContain('прервано');
 
+      const save = makeRoll({ id: 'cs-revised', kind: 'save', who: foeId, outcome: 'failure' });
+      const corrected = extractCombatBanners(
+        [
+          { seq: 234, t: 'reactionUsed', who: fighterId, reaction: 'counterspell' },
+          { seq: 235, t: 'roll', roll: save },
+          { seq: 236, t: 'roll', roll: { ...save, total: 22, outcome: 'success' } },
+        ],
+        base,
+        bundle,
+        tracker,
+      );
+      expect(tRu(corrected[0]?.subtitle)).toContain('«Огненный шар» сработало');
+
       // 5. Death Ward banner fires even if queued damage already dropped entity to 0 HP
       const zeroState = structuredClone(base);
       const ent = zeroState.entities[fighterId];
@@ -546,6 +559,27 @@ describe('CombatBanner & adjusted roll log', () => {
       const brokenImpact = extractCombatBanners(brokenBatch, base, bundle, tracker, 'impact');
       expect(brokenImpact).toHaveLength(1);
       expect(brokenImpact[0]?.id).toBe('banner:conc:251');
+
+      for (const [seq, statusId] of [
+        [260, 'powerWordStun'],
+        [261, 'wordHalt'],
+      ] as const) {
+        const events: GameEvent[] = [{ seq, t: 'statusApplied', target: foeId, statusId, instanceId: `st-${seq}` }];
+        expect(extractCombatBanners(events, base, bundle, tracker, 'start')).toHaveLength(0);
+        const result = extractCombatBanners(events, base, bundle, tracker, 'impact');
+        expect(result[0]?.subtitle).toEqual({ key: `ui.banner.status.${statusId}` });
+        expect(extractCombatBanners(events, base, bundle, tracker, 'impact')).toHaveLength(0);
+      }
+      const ward = extractCombatBanners(
+        [
+          { seq: 270, t: 'reactionUsed', who: fighterId, reaction: 'projectedWard' },
+          { seq: 271, t: 'resource', who: fighterId, res: 'arcaneWard', delta: -7 },
+        ],
+        base,
+        bundle,
+        tracker,
+      );
+      expect(tEn(ward[0]?.subtitle)).toContain('Damage reduced by 7');
     } finally {
       session.dispose?.();
     }

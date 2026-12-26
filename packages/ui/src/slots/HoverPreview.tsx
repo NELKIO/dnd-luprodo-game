@@ -87,10 +87,16 @@ export function HoverPreview(props: SlotProps) {
   const rawInfo = pinnedHover ?? (hoverSuppressed ? null : live);
   const info = isHoverRenderable(rawInfo) ? rawInfo : null;
   const hoveredEntityId = info?.target.entity;
-  const liveTargetHp = useSessionValue((_vm, s) => {
-    const ent = hoveredEntityId ? s.getState().entities[hoveredEntityId] : undefined;
-    return ent ? `${ent.hp.current}/${ent.hp.max}` : null;
+  const liveTargetHp = useSessionValue((vm) => {
+    const hp = hoveredEntityId ? vm.portrait(hoveredEntityId)?.hp : undefined;
+    return hp ? `${hp.shown}/${hp.max}` : null;
   });
+  const damageType = info?.expectedDamage?.type;
+  const defense = useSessionValue((vm) =>
+    hoveredEntityId && damageType
+      ? vm.characterSheet(hoveredEntityId)?.defenses.find((d) => d.type === damageType)?.level
+      : undefined,
+  );
   const hasCombat = info
     ? !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal
     : false;
@@ -154,13 +160,18 @@ export function HoverPreview(props: SlotProps) {
             | undefined)
         : undefined;
     const reasonText =
-      maxRange !== undefined
-        ? t('ui.hover.outOfRangeMax', { m: maxRange })
-        : firstReason
-          ? t(`rules.reason.${firstReason.code}`, firstReason.params as Record<string, number> | undefined)
-          : info.warnings[0]
-            ? t(info.warnings[0].text)
-            : t('ui.hover.invalid');
+      info.reasons.length > 0
+        ? `${info.reasons
+            .slice(0, 3)
+            .map((reason, i) =>
+              i === 0 && maxRange !== undefined
+                ? t('ui.hover.outOfRangeMax', { m: maxRange })
+                : t(`rules.reason.${reason.code}`, reason.params as Record<string, number> | undefined),
+            )
+            .join(' · ')}${info.reasons.length > 3 ? ` +${info.reasons.length - 3}` : ''}`
+        : info.warnings[0]
+          ? t(info.warnings[0].text)
+          : t('ui.hover.invalid');
     if (targeting && (mobile || !placed || isSelfConfirm)) {
       return <TargetingChip info={info} invalidReason={reasonText} />;
     }
@@ -218,11 +229,7 @@ export function HoverPreview(props: SlotProps) {
           style={style}
         >
           <span className="lp-hover__label">{label}</span>
-          {liveTargetHp || info.targetHp ? (
-            <span className="lp-hover__hp lp-num">
-              {liveTargetHp ?? `${info.targetHp?.current}/${info.targetHp?.max}`}
-            </span>
-          ) : null}
+          {liveTargetHp ? <span className="lp-hover__hp lp-num">{liveTargetHp}</span> : null}
           {info.target.entity ? <span className="lp-hover__pinbadge">{t('ui.hover.examineHint')}</span> : null}
         </aside>
       </>
@@ -237,8 +244,7 @@ export function HoverPreview(props: SlotProps) {
       w.kind === 'breaksConcentration' ||
       w.kind === 'longRange',
   );
-  const hasLongRangeWarn = criticalWarnings.some((w) => w.kind === 'longRange');
-  const visibleModifiers = hasLongRangeWarn
+  const visibleModifiers = criticalWarnings.some((w) => w.kind === 'longRange')
     ? info.modifiers.filter((m) => !('key' in m.label && m.label.key === 'ui.mod.longRange'))
     : info.modifiers;
   const hasMods = visibleModifiers.length > 0 || info.cover !== 'none' || info.highGround;
@@ -283,11 +289,7 @@ export function HoverPreview(props: SlotProps) {
             {info.title && info.targetAc !== undefined ? (
               <span className="lp-hover__ac lp-num">{t('ui.hud.acValue', { n: info.targetAc })}</span>
             ) : null}
-            {info.title && info.targetHp ? (
-              <span className="lp-hover__hp lp-num">
-                {info.targetHp.current}/{info.targetHp.max}
-              </span>
-            ) : null}
+            {info.title && liveTargetHp ? <span className="lp-hover__hp lp-num">{liveTargetHp}</span> : null}
           </div>
           <div className="lp-hover__metrics">
             {info.hitChance !== undefined ? <b className="lp-hover__pct lp-num">{t.pct(info.hitChance)}</b> : null}
@@ -303,6 +305,14 @@ export function HoverPreview(props: SlotProps) {
               >
                 {info.targetCount && info.targetCount > 1 ? `${info.targetCount}× ` : ''}
                 {info.expectedDamage.dice}
+                {defense && (
+                  <>
+                    {' '}
+                    · {{ resist: '½', immune: '0', vulnerable: '×2' }[defense]}{' '}
+                    {t(`rules.glossary.damage.${damageType}.name`)} ({t(`ui.sheet.defense.${defense}`)}) · ≈
+                    {t.num(info.expectedDamage.expected)}
+                  </>
+                )}
               </span>
             ) : null}
             {info.heal ? <span className="lp-hover__heal lp-dice">+{info.heal.dice}</span> : null}
@@ -336,7 +346,14 @@ export function HoverPreview(props: SlotProps) {
               </Keyword>
             ) : null}
             {visibleModifiers.map((m, i) => {
-              const modLabel = `${t(m.label)}${m.value !== undefined ? ` ${t.signed(m.value)}` : ''}${m.dice ? ` ${m.dice}` : ''}`;
+              const modLabel = (
+                <span key={t(m.label)} className={m.mode ? `is-${m.mode}` : ''}>
+                  {m.mode === 'advantage' ? '▲ ' : m.mode === 'disadvantage' ? '▼ ' : ''}
+                  {t(m.label)}
+                  {m.value !== undefined ? ` ${t.signed(m.value)}` : ''}
+                  {m.dice ? ` ${m.dice}` : ''}
+                </span>
+              );
               return m.ref ? (
                 // biome-ignore lint/suspicious/noArrayIndexKey: модификаторы упорядочены
                 <Keyword key={i} tref={m.ref}>
@@ -356,6 +373,7 @@ export function HoverPreview(props: SlotProps) {
             {criticalWarnings.map((w) => (
               <li key={w.kind} className={`is-${w.kind}`}>
                 <Glyph name="warning" />
+                {w.kind === 'longRange' ? '▼ ' : ''}
                 {warningText(w)}
               </li>
             ))}
@@ -376,7 +394,13 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
   const { input } = session;
   const t = useT();
   const target = input.hover?.entity;
-  const reason = info?.reasons[0];
+  const hp = target ? session.vm.portrait(target)?.hp : undefined;
+  const damage = info?.expectedDamage;
+  const defense =
+    target && damage
+      ? session.vm.characterSheet(target)?.defenses.find((d) => d.type === damage.type)?.level
+      : undefined;
+  const snap = input.snapshot();
   const name = info?.title ?? info?.action?.name ?? (target ? session.vm.portrait(target)?.name : undefined);
   const cancel = () => input.clearHover?.();
   const scene = input.mode;
@@ -400,9 +424,9 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
     <section className="lp-hand-preview" aria-live="polite">
       <div className="lp-hand-stats">
         {name && <b>{t(name)}</b>}
-        {info?.targetHp && (
+        {hp && (
           <span>
-            {info.targetHp.current}/{info.targetHp.max} ♥
+            {hp.shown}/{hp.max} ♥
           </span>
         )}
         {info?.targetAc !== undefined && <span>{t('ui.hud.acValue', { n: info.targetAc })}</span>}
@@ -419,7 +443,12 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
         {info?.save && (
           <strong>{t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}</strong>
         )}
-        {info?.expectedDamage && <span className="lp-dice">{info.expectedDamage.dice}</span>}
+        {damage && (
+          <span className="lp-dice">
+            {damage.dice}
+            {defense && ` · ${t(`ui.sheet.defense.${defense}`)} · ≈${t.num(damage.expected)}`}
+          </span>
+        )}
         {info?.heal && <span className="lp-hover__heal">+{info.heal.dice}</span>}
         {affected.length > 0 && (
           <span>
@@ -427,11 +456,21 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
           </span>
         )}
         {info?.selfSummary && <span>{t(info.selfSummary)}</span>}
-        {info?.modifiers.map((m) => (
-          <small key={t(m.label)}>
-            {t(m.label)} {m.value !== undefined ? t.signed(m.value) : m.dice}
-          </small>
-        ))}
+        {info?.modifiers
+          .filter(
+            (m) =>
+              !(
+                'key' in m.label &&
+                m.label.key === 'ui.mod.longRange' &&
+                info.warnings.some((w) => w.kind === 'longRange')
+              ),
+          )
+          .map((m) => (
+            <small key={t(m.label)}>
+              {m.mode === 'advantage' ? '▲ ' : m.mode === 'disadvantage' ? '▼ ' : ''}
+              {t(m.label)} {m.value !== undefined ? t.signed(m.value) : m.dice}
+            </small>
+          ))}
         {info?.warnings.map((w) => (
           <em key={w.kind}>
             <Glyph name="warning" />
@@ -444,7 +483,36 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
                 : t(w.text)}
           </em>
         ))}
-        {reason && <em>{t(`rules.reason.${reason.code}`, reason.params)}</em>}
+        {info?.reasons.slice(0, 3).map((reason) => (
+          <em key={reason.code}>{t(`rules.reason.${reason.code}`, reason.params)}</em>
+        ))}
+        {scene.kind === 'targeting' && snap.upcast && snap.upcast.length > 1 && (
+          <fieldset className="lp-targeting__upcast" aria-label={t('ui.hud.circle')}>
+            {snap.upcast.map((lv) => (
+              <button
+                key={lv}
+                type="button"
+                className="lp-targeting__circle"
+                aria-pressed={lv === snap.slotLevel}
+                onClick={() => input.beginAction({ ...scene.choice, slotLevel: lv }, scene.actor)}
+              >
+                {roman(lv)}
+              </button>
+            ))}
+          </fieldset>
+        )}
+        {scene.kind === 'targeting' &&
+          snap.variants?.map((v) => (
+            <button
+              key={v.id}
+              type="button"
+              className="lp-targeting__variant"
+              aria-pressed={v.id === snap.variant}
+              onClick={() => input.beginAction(v.choice, scene.actor)}
+            >
+              {t(v.name)}
+            </button>
+          ))}
       </div>
       <div className="lp-hand-confirm">
         <button type="button" className="lp-hand-icon" aria-label={t('ui.touch.cancel')} onClick={cancel}>
@@ -653,6 +721,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
         className="lp-btn lp-btn--ghost"
         onClick={(e) => {
           e.currentTarget.blur();
+          session.input.clearHover?.();
           session.input.cancel();
         }}
       >

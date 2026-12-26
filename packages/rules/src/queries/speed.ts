@@ -3,12 +3,13 @@
  * × `speed.multiply`. Любой `speed.set` (Grappled, Paralyzed: 0) побеждает всё остальное (берётся наименьший).
  */
 
-import { suppressed } from '../combat/antimagic';
+import { absentFromMap, inNullField, suppressed } from '../combat/antimagic';
 import { resolveBeastForm } from '../combat/forms';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { collectModifiers, hasFreedomOfMovement, isEnclosedSphere, levelFactor } from '../modifiers/collect';
 import { creatureInArea, resolveArea } from '../pipeline/targets';
+import { globeBlocksSpell } from '../spatial/walls';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
 import type { GameState } from '../types/state';
@@ -83,7 +84,14 @@ function walkingSpeed(
     aura?.type === 'area' &&
     Object.values(state.entities).some((owner) => {
       if (owner.concentration?.actionId !== 'spiritGuardians' || relationOf(owner, c) !== 'enemy') return false;
-      if (isEnclosedSphere(state, owner, content)) return false;
+      if (
+        absentFromMap(state, owner) ||
+        inNullField(state, owner.pos, owner.size) ||
+        inNullField(state, c.pos, c.size) ||
+        globeBlocksSpell(state, owner.pos, c.pos, 3) ||
+        isEnclosedSphere(state, owner, content)
+      )
+        return false;
       const area = resolveArea(owner, aura, undefined, undefined);
       return !!area && creatureInArea(c, area);
     });

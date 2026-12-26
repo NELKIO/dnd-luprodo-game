@@ -189,7 +189,7 @@ export function BattleLobby(props: BattleLobbyProps) {
   const guest = !!lobby && lobby.hostId !== room.playerId;
   const myTeam = lobby?.members.find((m) => m.playerId === room.playerId)?.team;
   const busy = !!lobby && (view.connection !== 'online' || lobby.status !== 'lobby');
-  const hasUnsyncedDraft = !!lobby && !!draft && !configsEqual(draft, lobby.config);
+  const hasUnsyncedDraft = !!lobby && (!seedInput.trim() || (!!draft && !configsEqual(draft, lobby.config)));
   const setConfig = (edit: (c: BattleConfig) => BattleConfig) => {
     if (!lobby) return setLocalConfig(edit);
     if (guest || busy) return;
@@ -230,6 +230,8 @@ export function BattleLobby(props: BattleLobbyProps) {
   const [betaHeroTab, setBetaHeroTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaTab, setBetaTab] = useState<BetaSourceTab>('encounters');
   const [archetypeLevel, setArchetypeLevel] = useState<number>(5);
+  const [betaArchetypeLevel, setBetaArchetypeLevel] = useState<number>(5);
+  const [betaHeroLevel, setBetaHeroLevel] = useState<number>();
   const [heroLevel, setHeroLevel] = useState<number | undefined>(undefined);
   const pageRef = useRef<HTMLDivElement>(null);
   const [drawer, setDrawer] = useState<TeamSide | null>(null);
@@ -275,7 +277,19 @@ export function BattleLobby(props: BattleLobbyProps) {
   const houseRules: HouseRules = useMemo(() => ({ ...DEFAULT_HOUSE_RULES, ...config.houseRules }), [config.houseRules]);
 
   const shouldAutoMatchBeta = (c: BattleConfig) =>
-    !betaManualRef.current && (c.mode === 'pve' || c.mode === 'spectate');
+    !betaManualRef.current && (c.mode === 'pve' || c.mode === 'spectate' || c.mode === 'coop');
+
+  // Guest submitSlot changes alpha on the host without passing through recruit().
+  const coopAlpha = lobby?.config.mode === 'coop' ? JSON.stringify(lobby.config.alpha.map((s) => s.source)) : undefined;
+  const lastCoopAlpha = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!lobby || guest || busy || draft) return;
+    if (coopAlpha === lastCoopAlpha.current) return;
+    lastCoopAlpha.current = coopAlpha;
+    if (!coopAlpha || !lobby.config.alpha.length || betaManualRef.current) return;
+    const next = assignControllers(autoMatchBetaTeam(lobby.config, content), lobby.members);
+    if (!configsEqual(next, lobby.config)) room.updateConfig(next);
+  }, [busy, content, coopAlpha, draft, guest, lobby, room]);
 
   const maybeRebalanceBeta = (next: BattleConfig) =>
     shouldAutoMatchBeta(next) && next.alpha.length > 0 ? autoMatchBetaTeam(next, content, { variation: 0 }) : next;
@@ -410,13 +424,14 @@ export function BattleLobby(props: BattleLobbyProps) {
                       <span>{t('ui.lobby.seed')}</span>
                       <input
                         value={seedInput}
+                        aria-invalid={!seedInput.trim()}
+                        required
                         maxLength={64}
                         onChange={(e) => {
                           const v = e.target.value;
                           setSeedInput(v);
-                          lastConfigSeed.current = v;
-                          // В онлайне не замораживаем весь BattleConfig в draft при временно пустом сиде.
                           if (lobby && !v.trim()) return;
+                          lastConfigSeed.current = v;
                           setConfig((c) => ({ ...c, seed: v }));
                         }}
                         data-battle-seed
@@ -619,7 +634,9 @@ export function BattleLobby(props: BattleLobbyProps) {
                         {config.beta.length} / {betaCap} · {t('ui.lobby.hp')}
                         {'\u00A0'}
                         {betaSummary.totalHp}
-                        {betaSummary.totalCr !== undefined ? ` · ${t('ui.lobby.cr')}\u00A0${betaSummary.totalCr}` : ''}
+                        {betaSummary.totalCr !== undefined
+                          ? ` · ${t('ui.lobby.cr')}\u00A0${t.num(betaSummary.totalCr, 2)}`
+                          : ''}
                       </span>
                     </div>
                     <div className="bl-team__head-actions">
@@ -718,12 +735,14 @@ export function BattleLobby(props: BattleLobbyProps) {
                                 title={t.has(`${ep.nameKey}.desc`) ? t(`${ep.nameKey}.desc`) : undefined}
                               >
                                 {t.has(`ui.lobby.enc.${ep.id}`) ? t(`ui.lobby.enc.${ep.id}`) : t(ep.nameKey)}
-                                {ep.tier === 'epic' && (
-                                  <span className="bl-badge bl-badge--gold">
-                                    {t('ui.creator.levelShort', { level: ep.recommendedLevel })}
-                                  </span>
-                                )}
-                                <small>×{ep.templateIds.length}</small>
+                                <span className="bl-badge bl-badge--gold">
+                                  {t('ui.creator.levelShort', { level: ep.recommendedLevel })}
+                                </span>
+                                <small>
+                                  {ep.templateIds.length > betaCap
+                                    ? t('ui.lobby.truncated', { n: betaCap, total: ep.templateIds.length })
+                                    : `×${ep.templateIds.length}`}
+                                </small>
                               </button>
                             ))}
                           </div>
@@ -787,10 +806,10 @@ export function BattleLobby(props: BattleLobbyProps) {
                           <HeroPickerBody
                             tab={betaHeroTab}
                             roster={roster}
-                            archetypeLevel={archetypeLevel}
-                            setArchetypeLevel={setArchetypeLevel}
-                            heroLevel={heroLevel}
-                            setHeroLevel={setHeroLevel}
+                            archetypeLevel={betaArchetypeLevel}
+                            setArchetypeLevel={setBetaArchetypeLevel}
+                            heroLevel={betaHeroLevel}
+                            setHeroLevel={setBetaHeroLevel}
                             disabled={config.beta.length >= betaCap}
                             t={t}
                             onAddCustom={(d) => addCustomDraft('beta', d)}

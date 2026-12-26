@@ -49,7 +49,10 @@ export function MobileBar(props: SlotProps) {
           className="lp-hand-party lp-portrait-frame"
           aria-label={t('ui.hud.party')}
           aria-expanded={open}
-          onClick={() => setOpen(true)}
+          onClick={() => {
+            input.clearHover?.();
+            setOpen(true);
+          }}
         >
           {member && <PortraitImg portrait={member.portrait} name={t(member.name)} />}
           <Glyph name={level ? 'star' : 'chevron'} />
@@ -106,6 +109,7 @@ export function MobileBar(props: SlotProps) {
                   label={t('ui.hud.log')}
                   onClick={() => {
                     close();
+                    input.clearHover?.();
                     setWindows((w) => ({ ...w, logExpanded: true }));
                   }}
                 />

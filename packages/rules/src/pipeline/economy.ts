@@ -11,6 +11,7 @@
  * в `Creature.usage` под ключом `<per>|<id>`; `resetUsage` обнуляет их на границах (ход, раунд, бой, отдых).
  * «Раз в ход» — в каждый ход, в том числе чужой (Sneak Attack по атаке по возможности).
  */
+import { suppressed } from '../combat/antimagic';
 import { resolveBeastForm } from '../combat/forms';
 import { emit } from '../events/emit';
 import { evaluateValue } from '../math/values';
@@ -58,7 +59,7 @@ export function attacksPerAction(state: GameState, who: EntityId, content: Conte
   if (c?.summon?.slotLevel !== undefined && templateOf(c, content)?.summonScaling?.multiattackHalfSlotLevel) {
     count = Math.max(count, Math.floor(c.summon.slotLevel / 2));
   }
-  const poly = c?.statuses.find((s) => s.statusId === 'polymorph');
+  const poly = c?.statuses.find((s) => s.statusId === 'polymorph' && !suppressed(state, c, s, content));
   if (poly) {
     const form = resolveBeastForm(poly.params);
     if (form.multiattack) count = Math.max(count, form.multiattack);

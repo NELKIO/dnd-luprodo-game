@@ -551,7 +551,7 @@ describe('Wave 2C status auras, petrified stone tint & Presenter integration', (
       focus: vi.fn(),
     };
 
-    const presenter = createPresenter(api, {}, { followTurns: false, speed: 10, getNpcSpeed: () => 2 });
+    const presenter = createPresenter(api, {}, { followTurns: false, speed: 1, getNpcSpeed: () => 2 });
     let seq = 1;
 
     await presenter.present([

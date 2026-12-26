@@ -220,6 +220,58 @@ export class AnimeCombat {
     );
   }
 
+  /** Vanish contracts into a dark seam; reveal opens a bright, broken ring. */
+  veil(feet: THREE.Vector3, reveal: boolean, speed = 1) {
+    const glyph = new Glyph();
+    for (let i = 0; i < 6; i++)
+      glyph.strip(8, '#39345f', reveal ? '#ffdc86' : '#8780cb', () => [0.83, 1], (i * TAU) / 6, 0.82);
+    this.add(feet, glyph.geometry(), 0.42 / speed, (m, t, e) => {
+      m.rotation.z = (reveal ? 1 : -1) * e;
+      m.scale.setScalar(reveal ? 0.1 + e : 1.2 - e);
+      m.position.y = feet.y + 0.12 + 0.8 * (reveal ? 1 - e : e);
+      m.material.opacity = 0.85 * (1 - t * t);
+    }).blending = THREE.NormalBlending;
+  }
+
+  fallMark(feet: THREE.Vector3, speed = 1) {
+    const cracks = new SpellGeometry();
+    for (let i = 0; i < 9; i++) {
+      const a = (i * TAU) / 9;
+      const tip = new THREE.Vector3(Math.cos(a), Math.sin(a), 0);
+      cracks.stroke(tip.clone().multiplyScalar(0.13), tip.multiplyScalar(0.55 + (i % 3) * 0.18), 0.035, '#472430');
+    }
+    this.add(feet, cracks.build(), 1.7 / speed, (m, t, e) => {
+      m.position.y = feet.y + 0.04;
+      m.scale.setScalar(0.3 + 0.7 * Math.min(1, e * 4));
+      m.material.opacity = 0.82 * (1 - t * t);
+    }).blending = THREE.NormalBlending;
+  }
+
+  /** A curved, tapered lash. The hot section travels back along the tether on a pull. */
+  fireWhip(from: THREE.Vector3, to: THREE.Vector3, speed = 1) {
+    const delta = to.clone().sub(from);
+    const len = delta.length();
+    if (!Number.isFinite(len) || len < 1e-4) return;
+    const side = new THREE.Vector3(-delta.z, 0, delta.x).normalize();
+    const lash = new SpellGeometry();
+    let prev = new THREE.Vector3();
+    for (let i = 1; i <= 20; i++) {
+      const u = i / 20;
+      const p = delta
+        .clone()
+        .multiplyScalar(u)
+        .addScaledVector(side, Math.sin(u * TAU) * Math.min(0.55, len * 0.15));
+      p.y += 0.36 * Math.sin(u * Math.PI);
+      lash.stroke(prev, p, 0.09 - 0.05 * u, i % 3 ? '#ff4b0d' : '#fff496');
+      prev = p;
+    }
+    this.add(from, lash.build(), 0.44 / speed, (m, t) => {
+      m.rotation.set(0, 0, 0);
+      m.scale.setScalar(1 - 0.85 * t * t);
+      m.material.opacity = 1 - t * t;
+    });
+  }
+
   crit(at: THREE.Vector3, speed = 1) {
     const glyph = new Glyph();
     glyph.strip(8, '#ffffff', '#ffbc30', (u) => [0, Math.round(u * 8) % 2 ? 0.17 : 1.25]);
@@ -239,6 +291,7 @@ export class AnimeCombat {
   }
 
   wave(at: THREE.Vector3, color = '#ff6824', radius = 2.6, duration = 0.35, billboard = false) {
+    if (!Number.isFinite(radius) || radius <= 0) return;
     const endColor = new THREE.Color(color);
     this.add(
       at,
@@ -344,10 +397,11 @@ export class AnimeCombat {
 
   lightning(from: THREE.Vector3, dir: THREE.Vector3, length: number, speed = 1) {
     const s = Math.max(0.1, speed);
+    if (!Number.isFinite(length) || length <= 0 || !Number.isFinite(dir.lengthSq()) || dir.lengthSq() < 1e-8) return;
     const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
     if (side.lengthSq() === 0) side.set(1, 0, 0);
     const up = side.clone().cross(dir);
-    const segments = Math.ceil(length / 0.85);
+    const segments = THREE.MathUtils.clamp(Math.ceil(length / 0.85), 1, 128);
     // Two distinct traces strobe in opposition; no per-frame geometry rebuilds.
     for (const phase of [0, 1]) {
       const bolt = new SpellGeometry();

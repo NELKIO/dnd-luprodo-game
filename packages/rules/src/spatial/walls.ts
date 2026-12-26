@@ -2,7 +2,7 @@
  * Геометрия и правила стен, колонн, сферы неуязвимости, врат и разрушения стен Дезинтеграцией.
  * Детерминированная математика: только `+ − × ÷` и `Math.sqrt` (без sin/cos/hypot).
  */
-import { absentFromMap, inNullField } from '../combat/antimagic';
+import { absentFromMap, bearsField, inNullField } from '../combat/antimagic';
 import { crossesCage, isCage } from '../combat/seventh';
 import { toMeters } from '../math/abilities';
 import type { ContentBundle } from '../types/content';
@@ -269,13 +269,15 @@ function activeSegment(
 ): boolean {
   if (!hit(a, b)) return false;
   if (
+    h.hazard === 'bonesOfTheEarth' ||
     (h.spellLevel === undefined && !h.concentrationOf) ||
-    !Object.values(state.entities).some((c) => c.statuses.some((s) => s.statusId === 'antimagicField'))
+    (!Object.values(state.entities).some(bearsField) &&
+      !state.hazards.some((x) => x.hazard === 'globeOfInvulnerability'))
   )
     return true;
   function visit(from: Vec3, to: Vec3, depth: number): boolean {
     const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 };
-    if (depth === 0) return !inNullField(state, mid);
+    if (depth === 0) return !inNullField(state, mid) && !globeBlocksHazard(state, h, mid);
     if (inNullField(state, from) && inNullField(state, to) && inNullField(state, mid)) return false;
     return (hit(from, mid) && visit(from, mid, depth - 1)) || (hit(mid, to) && visit(mid, to, depth - 1));
   }
@@ -331,7 +333,12 @@ export function inGlobe(p: Vec3, h: HazardInstance): boolean {
  * Сфера неуязвимости направленная: заклинание базового круга `baseLevel` (НЕ `slotLevel`!),
  * сотворённое снаружи купола (`from`), не действует на цели внутри (`to`).
  */
-export function globeBlocksSpell(state: GameState, from: Vec3, to: Vec3, baseLevel: number): boolean {
+export function globeBlocksSpell(
+  state: Pick<GameState, 'entities' | 'hazards'>,
+  from: Vec3,
+  to: Vec3,
+  baseLevel: number,
+): boolean {
   if (inNullField(state, to)) return true;
   return state.hazards.some((h) => {
     if (h.hazard !== 'globeOfInvulnerability' || h.radius <= 0) return false;
@@ -345,7 +352,11 @@ export function globeBlocksSpell(state: GameState, from: Vec3, to: Vec3, baseLev
  * Блокирует ли активная сфера неуязвимости действие магической зоны `h` в точке `pos`.
  * Используется базовый круг `h.spellLevel` и снимок позиции кастера `h.castFrom ?? h.center`.
  */
-export function globeBlocksHazard(state: GameState, h: HazardInstance, pos: Vec3): boolean {
+export function globeBlocksHazard(
+  state: Pick<GameState, 'entities' | 'hazards'>,
+  h: HazardInstance,
+  pos: Vec3,
+): boolean {
   if (h.hazard === 'globeOfInvulnerability' || h.spellLevel === undefined) return false;
   return globeBlocksSpell(state, h.castFrom ?? h.center, pos, h.spellLevel);
 }
@@ -377,7 +388,10 @@ export function filterGlobeTargets<T extends { entities: string[]; props: string
 
 /** Укрытие на три четверти (+5 к КД и спасброскам Ловкости) от линии или кольца `bladeBarrier`. */
 export function bladeBarrierCover(state: GameState, from: Vec3, to: Vec3): boolean {
-  return state.hazards.some((h) => h.hazard === 'bladeBarrier' && segmentHitsWall(h, from, to, 0, 'ray'));
+  return state.hazards.some(
+    (h) =>
+      h.hazard === 'bladeBarrier' && activeSegment(state, h, from, to, (a, b) => segmentHitsWall(h, a, b, 0, 'ray')),
+  );
 }
 
 /**
@@ -394,14 +408,12 @@ export function hazardObscures(
   except?: string,
 ): boolean {
   if (h.id === except || content.hazards[h.hazard]?.blocksSight !== true) return false;
-  if ((h.spellLevel !== undefined || h.concentrationOf) && inNullField(state, from) && inNullField(state, to))
-    return false;
   if (h.hazard === 'bonesOfTheEarth') {
     const topY = h.center.y + wallHeight(h);
     if (flatDistance(to, h.center) <= h.radius + EPS && to.y >= h.center.y - EPS && to.y <= topY + EPS) {
       return false;
     }
-    return segmentHitsPillar(h, from, to, 0, 'ray');
+    return activeSegment(state, h, from, to, (a, b) => segmentHitsPillar(h, a, b, 0, 'ray'));
   }
   if (h.end) {
     const half = (h.width ?? 0.3048) / 2;
@@ -413,10 +425,10 @@ export function hazardObscures(
     ) {
       return false;
     }
-    return segmentHitsLineWall(h, from, to, 0, 'ray');
+    return activeSegment(state, h, from, to, (a, b) => segmentHitsLineWall(h, a, b, 0, 'ray'));
   }
   if (h.shape === 'ring') {
-    return segmentHitsRing(h, from, to, 0, 'ray');
+    return activeSegment(state, h, from, to, (a, b) => segmentHitsRing(h, a, b, 0, 'ray'));
   }
   if (h.spellLevel !== undefined) {
     const origin = h.castFrom ?? h.center;
@@ -431,7 +443,7 @@ export function hazardObscures(
     );
     if (bothInsideSameBlockingGlobe) return false;
   }
-  return segmentHitsCloud(h, from, to);
+  return activeSegment(state, h, from, to, (a, b) => segmentHitsCloud(h, a, b));
 }
 
 /** Единая проверка для ИИ и UI: заблокировано ли заклинание стеной снарядов или сферой неуязвимости. */

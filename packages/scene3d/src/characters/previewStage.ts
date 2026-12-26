@@ -315,6 +315,7 @@ function buildWeaponMesh(kind: string, materialHook?: MaterialHook): THREE.Mesh 
   mesh.name = `preview:weapon:${kind}`;
   mesh.castShadow = true;
   mesh.rotation.x = isArcane || kind === 'spear' || kind === 'javelin' ? 0.32 : 0.68;
+  if (/sword|rapier|scimitar|dagger/i.test(kind)) mesh.rotation.set(0.46, 0, 0.34);
   return mesh;
 }
 
@@ -625,7 +626,8 @@ export function createCharacterPreviewStage(
   let disposed = false;
   let dragging = false;
   let lastX = 0;
-  let targetYaw = 0.24;
+  // Open the sword side toward screen left instead of crossing the torso.
+  let targetYaw = -0.32;
   let currentYaw = targetYaw;
   turntable.rotation.y = currentYaw;
 

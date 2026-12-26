@@ -148,6 +148,7 @@ describe('Enemy read-only profile & portrait inspect UI', () => {
         mode: 'targeting',
         target: { entity: 'corvin' },
         title: { text: 'Корвин' },
+        targetHp: { current: 9876, max: 9999 },
         action: { choice: { action: 'rangedAttack' }, name: { text: 'Выстрел' } },
         hitChance: 0.4,
         cover: 'none',
@@ -162,6 +163,9 @@ describe('Enemy read-only profile & portrait inspect UI', () => {
       layout: 'bg3',
       settings: { lang: 'ru' },
     });
+    expect(longHtml).not.toContain('9876/9999');
+    const shown = base.vm.portrait('corvin')?.hp;
+    expect(longHtml).toContain(`${shown?.shown}/${shown?.max}`);
     expect(longHtml).toContain('Дальняя дистанция: помеха');
     expect(longHtml.match(/Дальняя дистанция/g)?.length).toBe(1);
     expect(longHtml).toContain('V · ПКМ — профиль');

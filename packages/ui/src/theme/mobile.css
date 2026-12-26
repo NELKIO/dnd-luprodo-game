@@ -128,7 +128,7 @@
 .lp-mobile .lp-initiative__list {
   min-width: 0;
   overflow: auto hidden;
-  padding: 5px;
+  padding: 8px 5px 5px;
   scrollbar-width: none;
   gap: 6px;
   overscroll-behavior: contain;
@@ -151,6 +151,17 @@
   box-shadow:
     0 0 0 2px var(--ui-accent),
     0 0 12px #fb4;
+}
+.lp-mobile .lp-init:is(.is-current, .is-inspected, .is-hovered) .lp-init__ac {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10px;
+}
+.lp-mobile .lp-init:has(.lp-init__legendary) {
+  width: 50px;
+}
+.lp-mobile .lp-init__legendary {
+  font-size: 9px;
 }
 .lp-mobile .lp-init.is-current::after {
   content: "";
@@ -313,6 +324,10 @@
 .lp-mobile .lp-hotbar-wrap {
   display: contents;
 }
+.lp-mobile .lp-resources,
+.lp-mobile .lp-hand-action-head .lp-hotbar__tabs {
+  mask-image: linear-gradient(to right, black calc(100% - 14px), transparent);
+}
 .lp-mobile .lp-resources {
   grid-area: economy;
   overflow: auto hidden;
@@ -320,7 +335,7 @@
   gap: 10px;
   white-space: nowrap;
   min-width: 0;
-  padding: 0;
+  padding: 0 14px 0 0;
   border: 0;
   background: none;
   box-shadow: none;
@@ -387,10 +402,22 @@
 .lp-hand-expand .lp-glyph {
   transform: rotate(-90deg);
 }
+.lp-hand-stats button[aria-pressed="true"] {
+  color: var(--ui-accent);
+  border-color: currentColor;
+}
+.lp-hand-stats .lp-targeting__upcast {
+  flex-wrap: wrap;
+}
+.lp-hand-stats .lp-targeting__circle {
+  min-width: 34px;
+  min-height: 36px;
+}
 .lp-hand-ribbon {
+  mask-image: linear-gradient(to right, black calc(100% - 14px), transparent);
   display: flex;
   gap: 5px;
-  padding: 3px;
+  padding: 3px 14px 3px 3px;
   overflow: auto hidden;
   scroll-snap-type: x proximity;
   scrollbar-width: none;
@@ -427,6 +454,7 @@
   font-size: 14px;
 }
 .lp-mobile .lp-hand-action-head .lp-hotbar__tabs {
+  padding-right: 14px;
   flex: 1 1 0;
   min-width: 0;
   margin: 0;

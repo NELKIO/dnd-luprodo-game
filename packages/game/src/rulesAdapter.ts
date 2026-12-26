@@ -1,24 +1,29 @@
 /** Queries shared by the input preview, ViewModels and tactical planner. No rolls or draft mutation. */
 import {
   type ActionDef,
+  absentFromMap,
   actionSource,
   activeStatusIds,
   attackInfoOf,
   type CompiledMap,
   type ContentBundle,
   type Creature,
+  collectModifiers,
   coverAgainst,
   creatureDistance,
   type DcExpr,
   evaluateCondition,
   evaluateDc,
+  featuresOf,
   findPath,
   flatDistance,
   footprintRadius,
   type GameState,
+  globeBlocksSpell,
   HIGH_GROUND_MIN_DELTA,
   hasLineOfSight,
   heightDelta,
+  inNullField,
   isNaturalAttackAction,
   mapView,
   movementBlockers,
@@ -27,6 +32,7 @@ import {
   queries,
   type Reason,
   actionRange as rangeFor,
+  spellCircle,
   type TargetSpec,
   toMeters,
   type ValidateOptions,
@@ -38,6 +44,7 @@ import { heldBy } from '@luprodo/rules/src/combat/grapple';
 // A5 doesn't re-export these pure helpers at the package root. Keep the pipeline boundary here:
 // the preview must use exactly the same footprint samples, ray heights and exclusions as resolveAction.
 import { holyWeaponBearer } from '@luprodo/rules/src/combat/qa5';
+import { obscured } from '@luprodo/rules/src/conditions/predicates';
 import { attackRequestFor, fromAction } from '@luprodo/rules/src/pipeline/attack';
 import {
   coverBonus,
@@ -112,8 +119,9 @@ export function actionReasons(
   action: string,
   content: ContentBundle,
   opts: ValidateOptions = {},
+  map?: CompiledMap,
 ): Reason[] {
-  const reasons = validateAction(s, id, action, {}, opts, content).reasons.filter(
+  const reasons = validateAction(s, id, action, {}, opts, content, map).reasons.filter(
     (r) => !['noTarget', 'noPoint', 'noDirection'].includes(r.code),
   );
   if (s.mode === 'dialogue' || s.mode === 'ended') reasons.push({ code: 'busy' });
@@ -151,16 +159,22 @@ export function attackPreview(
   const { kind, weapon } = req;
   const w = weapon.def?.weapon;
   const cover = coverAgainst(s, map, c.pos, target, [c.id]);
-  const coverAc = coverBonus(cover);
+  const sharp = kind === 'rangedWeapon' && featuresOf(c, content).includes('sharpshooter');
+  const coverAc = sharp ? 0 : coverBonus(cover);
+  const dist = creatureDistance(c, target);
   const dh = heightDelta(c.pos, target.pos);
   const elevation =
     s.houseRules.highGroundAdvantage && kind === 'rangedWeapon' && Math.abs(dh) >= HIGH_GROUND_MIN_DELTA - EPS
       ? Math.sign(dh) * 2
       : 0;
   const ranged = attackInfoOf(kind).range === 'ranged';
-  const long = !!(ranged && w?.rangeNormal && creatureDistance(c, target) > toMeters(w.rangeNormal) + EPS);
+  const long = !!(!sharp && ranged && w?.rangeNormal && dist > toMeters(w.rangeNormal) + EPS);
   const pinned =
     ranged &&
+    !collectModifiers(s, c.id, content, {
+      roles: { target: target.id },
+      event: { action: def.id, attack: attackInfoOf(kind) },
+    }).some(({ mod }) => mod.m === 'tag' && mod.tags.includes('ignoreCloseRangeDisadvantage')) &&
     hostileAdjacent(
       s,
       c,
@@ -175,12 +189,17 @@ export function attackPreview(
           },
           'fast',
         ).ok,
-      (x) => activeStatusIds(x, content).has('incapacitated'),
+      (x) => activeStatusIds(x, content, s).has('incapacitated'),
     );
   const heavy =
     w?.properties.includes('heavy') &&
     queries.abilityScore(s, c.id, content, w.range === 'ranged' ? 'dex' : 'str') < 13;
-  const chance = queries.hitChance(
+  const event = { action: req.action ?? def.id, attack: attackInfoOf(kind) };
+  const precise =
+    c.features.includes('preciseHunter') &&
+    target.statuses.some((st) => st.statusId === 'huntersMark' && st.sourceId === c.id) &&
+    !inNullField(s, target.pos, target.size);
+  const { chance, crit, applied } = queries.attackOdds(
     s,
     c.id,
     target.id,
@@ -194,9 +213,13 @@ export function attackPreview(
       ...(req.ability ? { ability: req.ability } : {}),
     },
     {
-      ac: queries.ac(s, target.id, content) + coverAc,
-      disadvantage: long || pinned || heavy,
-      mods: [{ label: 'rules.roll.highGround', value: elevation }],
+      ac: queries.ac(s, target.id, content, c.id) + coverAc,
+      action: event.action,
+      disadvantage: long || pinned || heavy || obscured(s, content, c, target.pos, dist),
+      advantage: precise || obscured(s, content, target, c.pos, dist),
+      mods: elevation
+        ? [{ label: elevation > 0 ? 'rules.roll.highGround' : 'rules.roll.lowGround', value: elevation }]
+        : [],
     },
   );
   return {
@@ -209,7 +232,13 @@ export function attackPreview(
     kind,
     weapon,
     count: req.count,
-    chance: Math.max(0.05, Math.min(0.95, chance)),
+    chance,
+    applied,
+    crit: collectModifiers(s, target.id, content, { roles: { attacker: c.id }, event }).some(
+      ({ mod }) => mod.m === 'critOnHit' && dist <= toMeters(mod.within) + EPS,
+    )
+      ? chance
+      : crit,
   };
 }
 export function areaTargets(
@@ -219,14 +248,23 @@ export function areaTargets(
   spec: TargetSpec,
   { map, content }: Context,
   burst = false,
+  level?: number,
 ) {
   const area = resolveArea(c, t, spec.point, spec.direction);
   if (!area) return;
   if (burst) area.fromHeight = 0.5;
-  const targets = creaturesInArea(s, map, area).filter(
-    (target) =>
-      !t.filter || evaluateCondition(t.filter, { state: s, content, roles: { self: c.id, target } }, 'fast').ok,
-  );
+  const targets = creaturesInArea(s, map, area, { content, sourceId: c.id })
+    .filter((target) => {
+      const body = s.entities[target];
+      return (
+        level === undefined ||
+        (body && !inNullField(s, body.pos, body.size) && !globeBlocksSpell(s, c.pos, body.pos, level))
+      );
+    })
+    .filter(
+      (target) =>
+        !t.filter || evaluateCondition(t.filter, { state: s, content, roles: { self: c.id, target } }, 'fast').ok,
+    );
   const view = mapView(map, s);
   const props = map.def.props.filter(
     (p) =>
@@ -251,7 +289,10 @@ function planTargets(
   const actor = s.entities[id];
   if (!actor) throw Error('game.noActor');
   const center = def.id === 'holyBurst' ? holyWeaponBearer(s, id) : actor;
-  const area = center && def.targeting.type === 'area' && areaTargets(s, center, def.targeting, spec, ctx);
+  const area =
+    center &&
+    def.targeting.type === 'area' &&
+    areaTargets(s, center, def.targeting, spec, ctx, false, spellCircle(def));
   const reasons = validateAction(s, id, def.id, spec, opts, ctx.content, ctx.map).reasons;
   return area ? { ...area, reasons } : { origin: spec.point ?? actor.pos, targets: spec.entities ?? [], reasons };
 }
@@ -261,7 +302,9 @@ export function planPath(s: GameState, id: string, dest: Vec3, ctx: Context): Pa
   if (!actor || queries.speed(s, id, ctx.content) <= 0) return null;
   const map = mapView(ctx.map, s);
   const entities = Object.values(s.entities);
-  const others = entities.filter((x) => x.id !== id && !x.fled && x.life.state !== 'dead' && !heldBy(x, id));
+  const others = entities.filter(
+    (x) => x.id !== id && !x.fled && x.life.state !== 'dead' && !absentFromMap(s, x) && !heldBy(x, id),
+  );
   const radius = footprintRadius(actor.size);
   const { blockedBy, passableOccupants } = movementBlockers(s, actor);
   const path = findPath(map, actor.pos, dest, { radius, blockedBy, passableOccupants });

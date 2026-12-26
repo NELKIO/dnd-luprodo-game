@@ -611,7 +611,7 @@ describe('battle lobby model', () => {
     expect(summarizeTeam(leveledBeta.beta, content).totalCr).toBeGreaterThan(0.5);
   });
 
-  it('reserves one themed epic boss for a full L15–16 party, with CR 11–14 escorts', () => {
+  it('budgets one boss and a lower-CR escort for L14–16 across all arenas', () => {
     const seen = new Set<string>();
     for (const [arenaId, profile] of Object.entries(ARENA_ENEMY_PROFILES)) {
       for (const level of [14, 15, 16] as const) {
@@ -623,16 +623,19 @@ describe('battle lobby model', () => {
           expect(validateBattleConfig(matched, content).errors).toEqual([]);
           const ids = matched.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
           const crs = ids.map((id) => content.creatures[id]?.cr ?? 0);
-          if (level === 14) {
-            expect(Math.max(...crs)).toBeLessThanOrEqual(14);
-            continue;
-          }
-          expect(profile.templateIds).toContain(ids[0]);
+          const xp = [
+            10, 200, 450, 700, 1100, 1800, 2300, 2900, 3900, 5000, 5900, 7200, 8400, 10000, 11500, 13000, 15000,
+          ];
+          expect(crs.reduce((sum, cr) => sum + (xp[cr] ?? Infinity), 0)).toBeLessThanOrEqual(
+            4 * { 14: 4900, 15: 5400, 16: 6100 }[level],
+          );
+          if (level >= 15) expect(profile.templateIds).toContain(ids[0]);
           expect(crs[0]).toBe(level);
-          expect(crs.slice(1).every((cr) => cr >= 11 && cr <= 14)).toBe(true);
-          expect(ids.length).toBeGreaterThanOrEqual(4);
+          expect(crs.slice(1).every((cr) => cr > 0 && cr <= 9)).toBe(true);
+          expect(ids.length).toBeGreaterThan(1);
+          expect(ids.length).toBeLessThanOrEqual(4);
           expect(new Set(ids).size).toBe(ids.length);
-          if (ids[0]) seen.add(ids[0]);
+          if (level >= 15 && ids[0]) seen.add(ids[0]);
         }
       }
     }

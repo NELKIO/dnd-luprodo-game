@@ -11,7 +11,7 @@
  * Роли `when`: `self` — владелец, плюс `opts.roles`; у модификаторов статуса роль `source` — тот, кто наложил
  * экземпляр (A4: Vex и Help «только для наложившего», Frightened «видит источник»), она перекрывает `opts.roles.source`.
  */
-import { inNullField, suppressed } from '../combat/antimagic';
+import { absentFromMap, suppressed } from '../combat/antimagic';
 import { auraMatchesRecipient, collectActiveAuras } from '../combat/auras';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { touchesHazard } from '../combat/hazards';
@@ -80,7 +80,7 @@ export function hasDazedActionCap(state: GameState, c: Creature, content: Conten
 
 /** Существо изгнано на другой план (Banishment). */
 export function isBanished(state: GameState, c: Creature, content: ContentBundle): boolean {
-  return (!!c.summon && inNullField(state, c.pos, c.size)) || hasDirectTag(state, c, content, 'banished');
+  return absentFromMap(state, c) || hasDirectTag(state, c, content, 'banished');
 }
 
 /** Существо заключено в неуязвимую сферу (Otiluke's Resilient Sphere). */
@@ -261,7 +261,11 @@ function fromEquipment(state: GameState, c: Creature, content: ContentBundle, ou
 
 function fromHazards(state: GameState, c: Creature, content: ContentBundle, out: ActiveModifier[]): void {
   if (c.fled || c.life.state === 'dead' || !state.hazards.length) return;
-  if (c.statuses.some((s) => s.statusId === 'banished' || s.statusId === 'resilientSphere')) return;
+  if (
+    absentFromMap(state, c) ||
+    c.statuses.some((s) => s.statusId === 'resilientSphere' && !suppressed(state, c, s, content))
+  )
+    return;
   for (const h of state.hazards) {
     const def = content.hazards[h.hazard];
     if (!def?.modifiers?.length) continue;

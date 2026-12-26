@@ -1,6 +1,7 @@
 /**
  * Общие помощники запросов: поиск существа, шаблона, надетых предметов, уровня, бонуса мастерства.
  */
+import { inNullField } from '../combat/antimagic';
 import { proficiencyBonus } from '../math/abilities';
 import type { ActionDef, ContentBundle, CreatureTemplate, ItemDef, WeaponInfo } from '../types/content';
 import type { Ability, EntityId, FeatureId } from '../types/core';
@@ -129,7 +130,8 @@ export function martialArtsDie(c: Creature): string {
 }
 
 /** Действует ли Дубинка (`shillelagh`) на это рукопашное оружие (посох/дубинка). */
-export function hasShillelaghWeapon(c: Creature, w: WeaponInfo | undefined): boolean {
+export function hasShillelaghWeapon(c: Creature, w: WeaponInfo | undefined, state?: GameState): boolean {
+  if (state && inNullField(state, c.pos, c.size)) return false;
   if (w?.range !== 'melee') return false;
   if (w.kind !== 'quarterstaff' && w.kind !== 'club') return false;
   return c.statuses.some((s) => s.statusId === 'shillelagh');

@@ -1,8 +1,10 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import {
+  absentFromMap,
   applyStatus,
   type ContentBundle,
   type Creature,
+  checkCombatEnd,
   concentrationCheck,
   createRng,
   DEFAULT_HOUSE_RULES,
@@ -10,6 +12,7 @@ import {
   executeEffects,
   type GameEvent,
   type GameState,
+  killCreature,
   newTurnState,
   resolveAction,
   rollDie,
@@ -156,6 +159,21 @@ describe('VII combat spells', () => {
       expect(s.combat?.order[1]?.entityId).toBe(zombie?.id);
     }
   });
+  it('keeps Finger of Death undead in antimagic, after victory and after caster death', () => {
+    const { s, b, a, cast, out } = setup();
+    b.hp.current = 1;
+    cast('fingerOfDeath', to(b.id));
+    const undead = Object.values(s.entities).find((x) => x.templateId === 'zombie');
+    if (!undead) throw new Error('Missing zombie');
+    expect(undead.summon?.ephemeral).toBe(false);
+    a.pos = { ...undead.pos };
+    applyStatus(s, a.id, 'antimagicField', { sourceId: a.id }, content, out);
+    expect(absentFromMap(s, undead)).toBe(false);
+    expect(checkCombatEnd({ s, content, out })).toBe(true);
+    expect(s.entities[undead.id]).toBe(undead);
+    killCreature(s, a.id, content, out);
+    expect(s.entities[undead.id]).toBe(undead);
+  });
   it('divides Fortify equally and does not replace stronger temp hp', () => {
     const { s, a, cast } = setup();
     for (let i = 0; i < 3; i++) s.entities[`p${i}`] = { ...foe(`p${i}`, 4 + i), faction: 'party' };
@@ -186,6 +204,7 @@ describe('VII combat spells', () => {
       c.hp.current = n;
       c.hp.temp = 40;
     }
+    s.entities.outsider = { ...foe('outsider', 6), templateId: 'fiendishSpirit' };
     applyStatus(s, '10', 'deafened', {}, content, []);
     cast('divineWord');
     const states = (n: number) => s.entities[String(n)]?.statuses.map((x) => x.statusId);
@@ -194,6 +213,7 @@ describe('VII combat spells', () => {
     expect(states(40)).toEqual(['deafened', 'blinded']);
     expect(states(50)).toEqual(['deafened']);
     expect(states(51)).toEqual([]);
+    expect(s.entities.outsider.fled).toBe(true);
     expect(s.entities['10']?.life.state).toBe('alive');
   });
   it.each(['bars', 'box'])(
@@ -201,6 +221,7 @@ describe('VII combat spells', () => {
     (variant) => {
       const { s, b, out, cast } = setup();
       cast('forcecage', { point: b.pos }, 7, variant);
+      expect(eventsOf(out, 'actionDeclared')[0]).toMatchObject({ action: 'forcecage', variant });
       expect(wallBlocks(s, content, b.pos, pos(20), 'blocksMovement')).toBe(true);
       expect(wallBlocks(s, content, b.pos, pos(15.5), 'blocksMovement')).toBe(false);
       expect(wallBlocks(s, content, pos(10), pos(20), 'blocksProjectiles')).toBe(variant === 'box');
@@ -227,13 +248,17 @@ describe('VII combat spells', () => {
   it('reverse gravity lifts enemies, then drops them exactly once', () => {
     const { s, b, out, cast } = setup();
     cast('reverseGravity', { point: b.pos });
-    expect(b.pos.y).toBeCloseTo(toMeters({ ft: 50 }));
+    expect(b.pos.y).toBeCloseTo(toMeters({ ft: 100 }));
     expect(b.statuses.some((i) => i.statusId === 'gravitySuspended')).toBe(true);
     endConcentration(s, 'a', content, out);
     endConcentration(s, 'a', content, out);
     expect(b.pos.y).toBe(0);
-    expect(eventsOf(out, 'damage')).toHaveLength(1);
-    expect(eventsOf(out, 'damage')[0]?.parts[0]?.rolls).toHaveLength(5);
+    expect(
+      eventsOf(out, 'damage')
+        .map((d) => d.target)
+        .sort(),
+    ).toEqual(['a', 'b']);
+    expect(eventsOf(out, 'damage').find((d) => d.target === b.id)?.parts[0]?.rolls).toHaveLength(10);
     expect(b.statuses.map((i) => i.statusId)).toContain('prone');
   });
   it('delayed fireball grows each turn, detonates on release or loss, and does not fire twice', () => {
@@ -364,10 +389,17 @@ describe('VII combat spells', () => {
     );
     cast('prismaticSpray', { direction: { x: 1, y: 0, z: 0 } });
     if (ray === 8) {
+      expect(eventsOf(out, 'roll').filter((e) => e.roll.kind === 'save')).toHaveLength(2);
       expect(eventsOf(out, 'damage').map((d) => d.type)).toEqual(['fire', 'acid']);
       return;
     }
     expect(b.statuses.map((i) => i.statusId)).toContain(ray === 6 ? 'indigoRay' : 'violetRay');
+    if (ray === 6)
+      for (let i = 1; i <= 2; i++) {
+        reseed(s, low);
+        turnEndRules(s, 'b', content, undefined, out);
+        expect(b.statuses.find((st) => st.statusId === 'indigoRay')?.params?.failures).toBe(i);
+      }
     reseed(s, low);
     turnEndRules(s, 'b', content, undefined, out);
     expect(b.statuses.map((i) => i.statusId)).toContain(ray === 6 ? 'petrified' : 'banished');

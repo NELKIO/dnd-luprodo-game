@@ -172,6 +172,16 @@ describe('ИИ, конусы обзора, переключение блока �
 
       // 2. Выбор действия hide (или cunningHide) включает конусы обзора!
       const hideAction = s.content.actions.hide ? 'hide' : 'cunningHide';
+      // На виду скрыться нельзя. Разворачиваем наблюдателей, не отключая их зрение.
+      s.input.beginAction({ action: hideAction }, actor);
+      expect(s.input.mode.kind).toBe('select');
+      const unseen = structuredClone(s.getState());
+      const hero = actor && unseen.entities[actor];
+      if (!hero) throw new Error('Missing active hero');
+      for (const observer of Object.values(unseen.entities))
+        if (observer.faction === 'hostile')
+          observer.facing = Math.atan2(observer.pos.x - hero.pos.x, observer.pos.z - hero.pos.z);
+      s.debug.load(unseen);
       s.input.beginAction({ action: hideAction }, actor);
       expect(s.input.mode.kind).toBe('targeting');
       expect(s.input.overlay.visionCones?.length).toBeGreaterThan(0);
@@ -180,7 +190,7 @@ describe('ИИ, конусы обзора, переключение блока �
 
       // 3. Активный персонаж в статусе hidden → конусы всегда включены!
       const st = structuredClone(s.getState());
-      applyStatus(st, actor!, 'hidden', { sourceId: actor!, params: { stealthRoll: 18 } }, s.content, []);
+      applyStatus(st, hero.id, 'hidden', { sourceId: hero.id, params: { stealthRoll: 18 } }, s.content, []);
       s.debug.load(st);
       expect(s.input.overlay.visionCones?.length).toBeGreaterThan(0);
     } finally {

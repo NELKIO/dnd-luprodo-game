@@ -161,18 +161,9 @@ const FIEND_PALETTES: Readonly<Record<string, [string, string, string]>> = {
 };
 
 const ZONE_PALETTES: Readonly<Record<string, [string, string]>> = {
-  globeOfInvulnerability: ['#4eb8ff', '#ffe484'],
-  bladeBarrier: ['#e8f6ff', '#ffc85c'],
-  wallOfIce: ['#7cd8ff', '#ebffff'],
   frigidAir: ['#a4ecff', '#e8fbff'],
-  arcaneGate: ['#52e6ff', '#b46eff'],
-  bonesOfTheEarth: ['#d89a56', '#ffb444'],
   earthRubble: ['#a48a70', '#6d5e50'],
   escapePillar: ['#e8b66c', '#fff0c4'],
-  wallOfStone: ['#d5b091', '#887262'],
-  wallOfForce: ['#92faff', '#4cb8ff'],
-  cloudkill: ['#9adb21', '#48741e'],
-  insectPlague: ['#ffbc3a', '#4a2810'],
   conjureElemental: ['#fe7732', '#ffdc70'],
   summonDragon: ['#56ecff', '#c8fbff'],
   summonCelestial: ['#ffea77', '#ffffff'],
@@ -666,6 +657,76 @@ export function paintHighSpell(cast: HighCast, paint: Paint): void {
     return;
   }
 
+  // Reveal the actual span, not a radial burst at both ends of a wall.
+  if (action === 'wallOfStone' || action === 'wallOfForce') {
+    const stone = action === 'wallOfStone';
+    const end = points.at(-1);
+    const delta = end?.clone().sub(at).setY(0) ?? new V();
+    const span = delta.length();
+    if (span < 0.1 || !Number.isFinite(span)) delta.set(Math.min(6, r), 0, 0);
+    else delta.setLength(Math.min(60, span));
+    const panels = Math.ceil(delta.length() / 1.5);
+    const g = new SpellGeometry();
+    for (let i = 0; i < panels; i++) {
+      const a = delta.clone().multiplyScalar(i / panels),
+        b = delta.clone().multiplyScalar((i + 1) / panels);
+      const top = stone ? 1.9 + (i % 3) * 0.27 : 2.6;
+      g.stroke(a, a.clone().addScaledVector(UP, top), stone ? 0.12 : 0.045, stone ? '#b18d61' : '#9aeaff');
+      if (!stone) g.stroke(a, b.clone().addScaledVector(UP, top), 0.03, '#548cff');
+      for (let j = 1; j <= (stone ? 4 : 1); j++) {
+        const y = (top * j) / (stone ? 4 : 1);
+        g.stroke(
+          a.clone().addScaledVector(UP, y),
+          b.clone().addScaledVector(UP, y),
+          stone ? 0.085 : 0.05,
+          stone ? '#d8b27f' : '#a2ffff',
+        );
+      }
+    }
+    g.stroke(
+      delta,
+      delta.clone().addScaledVector(UP, stone ? 1.9 + ((panels - 1) % 3) * 0.27 : 2.6),
+      stone ? 0.12 : 0.045,
+      stone ? '#b18d61' : '#9aeaff',
+    );
+    layer(at, g.build(), 0.68, (m, _, e) => {
+      m.scale.y = 0.04 + 0.96 * e;
+    });
+    return;
+  }
+  if (action === 'globeOfInvulnerability') {
+    const g = new SpellGeometry();
+    for (let i = 0; i < 6; i++)
+      g.piece(
+        new THREE.TorusGeometry(r, 0.038, 4, 32, Math.PI).rotateY((i * Math.PI) / 6),
+        i % 3 ? '#7edaff' : '#ffe99f',
+      );
+    layer(at, g.build(), 0.78, (m, t, e) => {
+      m.rotation.y = t * 0.68;
+      m.scale.setScalar(0.1 + 0.9 * e);
+    });
+    pulse(at, '#80e5ff', r);
+    return;
+  }
+  if (action === 'cloudkill' || action === 'insectPlague') {
+    const swarm = action === 'insectPlague';
+    const g = new SpellGeometry();
+    for (let i = 0; i < (swarm ? 38 : 14); i++) {
+      const p = polar(i * 2.4, r * (0.2 + (0.7 * ((i * 7) % 13)) / 13), 0.25 + (i % 5) * 0.26);
+      const geo = swarm
+        ? new THREE.OctahedronGeometry(0.1).scale(1.7, 0.6, 1)
+        : new THREE.TorusGeometry(0.24 + (i % 4) * 0.14, 0.055, 4, 12);
+      g.piece(geo.rotateY(i).translate(p.x, p.y, p.z), swarm ? (i % 2 ? '#592916' : '#ffb833') : '#adf342');
+    }
+    pulse(at, swarm ? '#ffa136' : '#93cd47', r);
+    layer(at, g.build(), 0.86, (m, t, e) => {
+      m.rotation.y = t * (swarm ? 3.5 : 0.66);
+      m.position.y = at.y + t * 0.7;
+      m.scale.setScalar(0.2 + 0.8 * e);
+    });
+    return;
+  }
+
   // ── Zone / Summon / Barrier / Scatter bursts ──
   const zonePal = ZONE_PALETTES[action];
   if (zonePal) {
@@ -673,12 +734,49 @@ export function paintHighSpell(cast: HighCast, paint: Paint): void {
     for (const p of targets) {
       pulse(p, color, Math.min(4.2, Math.max(1.2, r)), 0.64);
       const g = new SpellGeometry();
-      for (let i = 0; i < 16; i++) {
-        const q = polar((i * TAU) / 16, 1, 0.1);
-        g.stroke(q, polar(((i + 2) * TAU) / 16, 0.48, 1 + (i % 3) * 0.55), 0.044, i % 4 ? color : accent);
+      let spin = 3;
+      if (action === 'bigbysHand') {
+        spin = 0.45;
+        g.piece(new THREE.TorusGeometry(0.46, 0.09, 5, 12).translate(0, 0.77, 0), accent);
+        for (let i = -2; i <= 2; i++)
+          g.stroke(new V(i * 0.21, 1, 0), new V(i * 0.31, 2.1 - 0.15 * Math.abs(i), 0.18), 0.08, color);
+      } else if (action === 'animateObjects') {
+        for (let i = 0; i < 9; i++) {
+          const q = polar((i * TAU) / 9, 1, 0.4 + i * 0.18);
+          g.piece(new THREE.BoxGeometry(0.21, 0.28, 0.21).rotateZ(i).translate(q.x, q.y, q.z), i % 2 ? color : accent);
+        }
+      } else if (action === 'scatter' || action === 'mislead') {
+        spin = 0;
+        const split = action === 'mislead';
+        for (const s of [-1, 1])
+          g.piece(
+            new THREE.TorusGeometry(0.68, 0.045, 5, 24)
+              .scale(1, 1.45, 1)
+              .rotateY(s * 0.48)
+              .translate(s * (split ? 0.55 : 0.15), split ? 1 : 0, 0),
+            s > 0 ? color : accent,
+          );
+      } else if (action === 'summonCelestial' || action === 'summonDragon' || action === 'conjureFey') {
+        spin = 0.8;
+        const feathered = action === 'summonCelestial',
+          fey = action === 'conjureFey';
+        if (feathered)
+          g.piece(new THREE.TorusGeometry(0.54, 0.06, 5, 24).rotateX(Math.PI / 2).translate(0, 2.2, 0), accent);
+        for (const s of [-1, 1])
+          for (let i = 0; i < 6; i++) {
+            const tip = new V(s * (fey ? 1 : 1.75) * (1 - i * 0.09), 1.96 - i * 0.29, 0.22 * Math.sin(i));
+            g.stroke(new V(s * 0.14, 0.84, 0), tip, feathered ? 0.095 : 0.045, i % 2 ? color : accent);
+            if (fey) g.piece(new THREE.OctahedronGeometry(0.12).translate(tip.x, tip.y, tip.z), accent);
+            else if (!feathered) g.stroke(tip, tip.clone().add(new V(s * 0.24, 0.24, -0.12)), 0.052, color);
+          }
+      } else {
+        for (let i = 0; i < 16; i++) {
+          const q = polar((i * TAU) / 16, 1, 0.1);
+          g.stroke(q, polar(((i + 2) * TAU) / 16, 0.48, 1 + (i % 3) * 0.55), 0.044, i % 4 ? color : accent);
+        }
       }
       layer(p, g.build(), 0.64, (m, t, e) => {
-        m.rotation.y = t * 3;
+        m.rotation.y = t * spin;
         m.scale.setScalar(0.1 + e * 0.95);
       });
     }
@@ -692,7 +790,31 @@ export function paintHighSpell(cast: HighCast, paint: Paint): void {
     let rise = 0.6;
     let billboard = false;
 
-    if (action === 'trueSeeing' || action.toLowerCase().includes('eyebite')) {
+    if (action === 'telekinesis' || action === 'telekineticPull' || action === 'dominatePerson') {
+      const mind = action === 'dominatePerson';
+      const tint = mind ? '#fa70ba' : '#7deaff';
+      const delta = p.clone().sub(from);
+      if (valid(delta) && delta.lengthSq() > 0.01) {
+        const thread = new SpellGeometry();
+        thread.stroke(new V(), delta, 0.04, tint);
+        layer(from, thread.build(), 0.52, (m, t) => {
+          m.material.opacity = (1 - t) * 0.85;
+        });
+      }
+      rise = mind ? 0.72 : 0.36;
+      for (let i = 0; i < 6; i++) {
+        const a = (i * TAU) / 6;
+        const q = polar(a, 0.66, 0);
+        g.stroke(q, polar(a, 0.78, mind ? 0.52 : 0.28), 0.07, tint);
+        g.stroke(q, polar(a + TAU / 6, 0.66, 0), 0.04, '#fff5ce');
+        if (mind) g.piece(new THREE.OctahedronGeometry(0.11).translate(q.x, 0.47, q.z), tint);
+      }
+    } else if (action === 'holyWeapon') {
+      g.stroke(new V(0, -0.92, 0), new V(0, 1.2, 0), 0.11, '#ffec8c');
+      g.stroke(new V(-0.43, -0.42, 0), new V(0.43, -0.42, 0), 0.065, '#ffffff');
+      g.piece(new THREE.TorusGeometry(0.55, 0.04, 5, 20), '#ffbf52');
+      billboard = true;
+    } else if (action === 'trueSeeing' || action.toLowerCase().includes('eyebite')) {
       const isTrue = action === 'trueSeeing';
       const tint = isTrue
         ? '#ffdf60'

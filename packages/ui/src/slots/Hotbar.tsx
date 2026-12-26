@@ -131,6 +131,9 @@ const SlotButton = memo(function SlotButton(props: {
   const tip = useTip(s.tooltip);
   const name = t(s.name);
   const label = s.weaponName ? `${name} (${t(s.weaponName)})` : name;
+  const arcanumCost = s.costs.find((c) => c.resource?.startsWith('mysticArcanum'));
+  const arcanum = arcanumCost?.resource && session.content.resources[arcanumCost.resource];
+  const usesLabel = arcanum && s.uses ? t('ui.hud.arcanumUses', { name: { key: arcanum.name }, ...s.uses }) : undefined;
   const cls = [
     'lp-slot',
     `is-${s.economy}`,
@@ -166,13 +169,21 @@ const SlotButton = memo(function SlotButton(props: {
       <button
         type="button"
         className={cls}
-        aria-label={label}
+        aria-label={usesLabel ? `${label} · ${usesLabel}` : label}
+        title={usesLabel}
         aria-disabled={!s.enabled}
         onClick={(e) => {
           if (e.detail > 0) e.currentTarget.blur();
-          if (mobile && !s.enabled) {
-            tips.openNow(0, s.tooltip, anchorOf(e.currentTarget));
-            tips.pin();
+          if (!s.enabled) {
+            if (mobile) {
+              tips.openNow(0, s.tooltip, anchorOf(e.currentTarget));
+              tips.pin();
+            } else {
+              e.currentTarget.classList.remove('is-rejected');
+              void e.currentTarget.offsetWidth;
+              e.currentTarget.classList.add('is-rejected');
+              tips.openNow(0, s.tooltip, anchorOf(e.currentTarget));
+            }
             return;
           }
           props.onChoose?.();
@@ -311,7 +322,13 @@ function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
   const mine = props.endTurn.visible && props.endTurn.enabled;
   const waitingReaction = Boolean(props.endTurn.waitingReaction);
   const spent = mine && Boolean(props.endTurn.allSpent);
-  const label = mine ? t('ui.hud.endTurn') : waitingReaction ? t('ui.hud.waitingReaction') : t('ui.hud.enemyTurn');
+  const label = mine
+    ? t('ui.hud.endTurn')
+    : waitingReaction
+      ? t('ui.hud.waitingReaction')
+      : turn.cur
+        ? t('ui.hud.turnOf', { who: turn.cur })
+        : t('ui.hud.enemyTurn');
   const title = mine
     ? t('ui.hud.endTurn')
     : waitingReaction
@@ -416,7 +433,20 @@ function ActionGrid({
   const [tab, setTab] = useState<TabSel>('all');
   const [requested, setPage] = useState(0);
   const editing = !layout.locked && (!mobile || expanded);
-  const tabs = useMemo(() => bar.tabs.map((x) => ({ ...x, slots: stackHotbarSlots(x.slots) })), [bar]);
+  const tabs = useMemo(
+    () =>
+      bar.tabs.map((x) => {
+        const slots = stackHotbarSlots(x.slots);
+        // Keep cantrips together, then highest circles first. Explicit player layouts still win in arrangeBar.
+        if (x.id === 'spells') {
+          const rank = (slot: HotbarSlotVM) =>
+            slot.spellLevel === 0 ? Number.MAX_SAFE_INTEGER : (slot.spellLevel ?? -1);
+          slots.sort((a, b) => rank(b) - rank(a));
+        }
+        return { ...x, slots };
+      }),
+    [bar],
+  );
   const current = tabs.find((x) => x.id === tab);
   const { page, pages, main, utility, order, displayRows } = useMemo(() => {
     const all = tabs.flatMap((x) => x.slots);
@@ -530,10 +560,17 @@ function ActionGrid({
     );
   }
   const lockTip = t(editing ? 'ui.bar.lock' : 'ui.bar.unlock');
+  // Preserve interior gaps: their indices are also keyboard bindings.
+  const visibleMain = main.slice(
+    0,
+    main.reduce((last, cell, i) => (cell.slot ? i + 1 : last), 0),
+  );
   return (
     <div
       className={`lp-hotbar lp-frame ${utility.length ? 'has-utility' : ''} ${editing ? 'is-editing' : ''}`}
-      style={{ '--hotbar-cols': columns } as CSSProperties}
+      style={
+        { '--hotbar-cols': editing ? columns : Math.min(columns, Math.max(1, visibleMain.length)) } as CSSProperties
+      }
     >
       <div className="lp-hotbar__head">
         {editing ? (
@@ -636,7 +673,7 @@ function ActionGrid({
       ) : (
         <>
           <div className="lp-hotbar__grid lp-hotbar__primary">
-            {main.map(({ slot, index }, i) =>
+            {visibleMain.map(({ slot, index }, i) =>
               slot ? (
                 <SlotButton key={slot.id} s={slot} actor={actor} hotkey={HOTKEYS[i]} row={Math.floor(i / columns)} />
               ) : (

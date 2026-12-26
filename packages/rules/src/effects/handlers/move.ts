@@ -9,7 +9,7 @@
  * Событие `moved` (`forced` или `teleport`, `cost: 0`). Атаки по возможности — забота конвейера (A4).
  */
 
-import { absentFromMap } from '../../combat/antimagic';
+import { absentFromMap, inNullField } from '../../combat/antimagic';
 import { breakMentalPrison, scatterDestination } from '../../combat/curses6';
 import { touchesHazard } from '../../combat/hazards';
 import { escapeCages } from '../../combat/seventh';
@@ -88,6 +88,7 @@ export function isTeleportBlocked(
   dest: Vec3 | undefined,
   content: ContentBundle,
 ): boolean {
+  if (inNullField(state, c.pos, c.size) || (dest && inNullField(state, dest, c.size))) return true;
   if (
     hasDirectTag(state, c, content, 'teleportBlocked') ||
     collectModifiers(state, c.id, content, { unconditionalOnly: true }).some(

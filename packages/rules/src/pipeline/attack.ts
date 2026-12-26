@@ -16,6 +16,7 @@
  * Атака по объекту карты — против `PropDef.breakable.ac`, урон — `damageProp`, без окон.
  */
 
+import { inNullField, suppressed } from '../combat/antimagic';
 import { breakMentalPrison } from '../combat/curses6';
 import { holyRebuke } from '../combat/eighth';
 import { isNaturalAttackAction } from '../combat/forms';
@@ -130,7 +131,7 @@ export function weaponDice(
     const w = def?.weapon;
     if (!w) return undefined;
     let raw = w.versatile && slot === 'mainHand' && !off ? w.versatile : w.damage;
-    if (hasShillelaghWeapon(c, w) && averageDice(sDie) > averageDice(raw)) raw = sDie;
+    if (hasShillelaghWeapon(c, w, state) && averageDice(sDie) > averageDice(raw)) raw = sDie;
     if (maDie && isMonkWeapon(w) && averageDice(maDie) > averageDice(raw)) return maDie;
     return raw;
   };
@@ -263,26 +264,24 @@ export function rollPacket(
             : undefined;
       if (stSlot !== undefined) bonusSlotLevel = stSlot;
     }
-    addGroup(
-      groups,
-      type,
-      rollDamage(
-        value,
-        {
-          ...vctx,
-          ...(bonusSlotLevel !== undefined ? { slotLevel: bonusSlotLevel } : {}),
-          roles: {
-            ...vctx.roles,
-            self: req.attacker,
-            ...(a.source.entity !== undefined ? { source: a.source.entity } : {}),
-          },
+    const rolledBonus = rollDamage(
+      value,
+      {
+        ...vctx,
+        ...(bonusSlotLevel !== undefined ? { slotLevel: bonusSlotLevel } : {}),
+        roles: {
+          ...vctx.roles,
+          self: req.attacker,
+          ...(a.source.entity !== undefined ? { source: a.source.entity } : {}),
         },
-        draft.rng,
-        ctx.crit === true,
-        type,
-        req.action,
-      ),
+      },
+      draft.rng,
+      ctx.crit === true,
+      type,
+      req.action,
     );
+    for (const part of rolledBonus.parts) part.label = a.label;
+    addGroup(groups, type, rolledBonus);
   }
   return groups;
 }
@@ -422,7 +421,7 @@ function attackOnce(
   if (t?.features.includes('shadowyDodge')) openWindowIn(draft, session, 'beforeAttack', before, out);
   const precise =
     a.features.includes('preciseHunter') &&
-    t?.statuses.some((s) => s.statusId === 'huntersMark' && s.sourceId === a.id);
+    t?.statuses.some((s) => s.statusId === 'huntersMark' && s.sourceId === a.id && !suppressed(draft, t, s, content));
   const reqActionDef = content.actions[req.action];
   const roll = d20Test(
     draft,
@@ -518,7 +517,7 @@ function attackOnce(
     ...(req.weapon.def?.weapon
       ? {
           weaponDamageType:
-            hasShillelaghWeapon(a, req.weapon.def.weapon) &&
+            hasShillelaghWeapon(a, req.weapon.def.weapon, draft) &&
             a.statuses.some((s) => s.statusId === 'shillelagh' && s.params?.type === 'force')
               ? 'force'
               : req.weapon.def.weapon.damageType,
@@ -569,7 +568,9 @@ function attackOnce(
     }
     // Доспех Агатиса: фиксируем возвратный урон холодом до списания временных ХП (срабатывает и на ломающий удар).
     const agathysInst =
-      info.range === 'melee' && t.hp.temp > 0 ? t.statuses.find((st) => st.statusId === 'armorOfAgathys') : undefined;
+      info.range === 'melee' && t.hp.temp > 0 && !inNullField(draft, a.pos, a.size)
+        ? t.statuses.find((st) => st.statusId === 'armorOfAgathys' && !suppressed(draft, t, st, content))
+        : undefined;
     const agathysDamage = agathysInst
       ? 5 * Math.max(1, Number(agathysInst.params?.slotLevel ?? agathysInst.level ?? 1))
       : 0;

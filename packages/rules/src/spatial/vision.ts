@@ -6,7 +6,7 @@
  *
  * Ориентация `facing` (радианы вокруг Y): `0 → +Z`, `π/2 → +X`, `π → −Z`, `−π/2 → −X`.
  */
-import { suppressed } from '../combat/antimagic';
+import { absentFromMap, suppressed } from '../combat/antimagic';
 import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
 import { abilityMod, toMeters } from '../math/abilities';
 import { collectModifiers } from '../modifiers/collect';
@@ -169,7 +169,7 @@ const KEEN_EYE_RE = /archer|scout|ranger|sniper|marksman/i;
  * - `12 м` по умолчанию.
  */
 export function visionRangeOf(c: Creature, content: ContentBundle, state?: GameState): number {
-  if (c.life.state !== 'alive' || c.fled) return 0;
+  if (c.life.state !== 'alive' || c.fled || (state && absentFromMap(state, c))) return 0;
   const statuses = activeStatusIds(c, content, state);
   if (statuses.has('blinded') || statuses.has('unconscious') || statuses.has('incapacitated')) return 0;
 

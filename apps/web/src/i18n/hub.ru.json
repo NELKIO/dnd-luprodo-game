@@ -259,7 +259,7 @@
   "ui.creator.armorInfo": "КД {ac} · {cat}",
   "ui.creator.acShort": "КД",
   "ui.creator.slot.body": "Доспех",
-  "ui.creator.slot.feet": "Ступни",
+  "ui.creator.slot.feet": "Обувь",
   "ui.creator.slot.head": "Голова",
   "ui.creator.slot.cloak": "Плащ",
   "ui.creator.slot.hands": "Руки",
@@ -486,9 +486,9 @@
   "ui.lobby.enc.wolfPack": "Волчья стая",
   "ui.lobby.enc.undeadCrypt": "Склеп скелетов",
   "ui.lobby.enc.arcaneDuel": "Магическая дуэль",
-  "ui.lobby.enc.mixedSquad": "Смешанный отряд",
+  "ui.lobby.enc.mixedSquad": "Сборный отряд",
   "ui.lobby.enc.assassinCell": "Ячейка убийц",
-  "ui.lobby.enc.bossFight": "Бой с капитаном",
+  "ui.lobby.enc.bossFight": "Схватка с капитаном",
   "ui.lobby.enc.eliteVanguard": "Элитный авангард",
   "ui.lobby.enc.darkCoven": "Ковен боевых магов",
   "ui.lobby.enc.inquisitionStrike": "Удар Инквизиции",
@@ -573,5 +573,10 @@
   "ui.online.mine": "Ваш ход",
   "ui.online.other": "Ход другого игрока…",
   "ui.online.ai": "Ход ИИ…",
-  "ui.online.ended": "Бой окончен"
+  "ui.online.ended": "Бой окончен",
+  "ui.online.share": "Поделиться",
+  "ui.creator.prerequisite": "Не выполнены требования черты",
+  "ui.creator.self": "На себя",
+  "ui.creator.touch": "Касание",
+  "ui.lobby.truncated": "Вместится {n} из {total}"
 }

@@ -7,9 +7,9 @@ import type { EntityId } from '../types/core';
 import type { GameState } from '../types/state';
 import { abilityScore } from './abilities';
 import { acOf } from './ac';
-import { attackBonus, hitChance } from './attack';
+import { attackBonus, attackOdds, hitChance, saveFailureChance } from './attack';
 import { creaturePb, requireCreature } from './creature';
-import { checkBonus, saveBonus, spellSaveDc } from './save';
+import { checkBonus, protectedAllyCount, saveBonus, spellSaveDc } from './save';
 import { speedOf } from './speed';
 
 export type { HitChanceOptions } from './attack';
@@ -27,6 +27,9 @@ export const queries = {
   speed: speedOf,
   /** Шанс попадания 0..1. */
   hitChance,
+  attackOdds,
+  saveFailureChance,
+  protectedAllyCount,
   /** Бонус мастерства (по уровню персонажа или CR). */
   pb: (state: GameState, who: EntityId, content: ContentBundle): number =>
     creaturePb(requireCreature(state, who), content),

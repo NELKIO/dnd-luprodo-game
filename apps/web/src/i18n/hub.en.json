@@ -259,7 +259,7 @@
   "ui.creator.armorInfo": "AC {ac} · {cat}",
   "ui.creator.acShort": "AC",
   "ui.creator.slot.body": "Armor",
-  "ui.creator.slot.feet": "Feet",
+  "ui.creator.slot.feet": "Footwear",
   "ui.creator.slot.head": "Head",
   "ui.creator.slot.cloak": "Cloak",
   "ui.creator.slot.hands": "Hands",
@@ -488,7 +488,7 @@
   "ui.lobby.enc.arcaneDuel": "Arcane Duel",
   "ui.lobby.enc.mixedSquad": "Mixed Squad",
   "ui.lobby.enc.assassinCell": "Assassin Cell",
-  "ui.lobby.enc.bossFight": "Captain Boss Fight",
+  "ui.lobby.enc.bossFight": "Captain’s Stand",
   "ui.lobby.enc.eliteVanguard": "Elite Vanguard",
   "ui.lobby.enc.darkCoven": "War-Mage Coven",
   "ui.lobby.enc.inquisitionStrike": "Inquisition Strike",
@@ -573,5 +573,10 @@
   "ui.online.mine": "Your turn",
   "ui.online.other": "Another player’s turn…",
   "ui.online.ai": "AI turn…",
-  "ui.online.ended": "Battle over"
+  "ui.online.ended": "Battle over",
+  "ui.online.share": "Share",
+  "ui.creator.prerequisite": "Feat prerequisites not met",
+  "ui.creator.self": "Self",
+  "ui.creator.touch": "Touch",
+  "ui.lobby.truncated": "Only {n} of {total} fit"
 }

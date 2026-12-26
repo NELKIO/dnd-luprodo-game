@@ -36,7 +36,7 @@
   "content.core-srd521.prop.earthPillar.name": "Каменная колонна",
   "content.core-srd521.prop.earthPillar.desc": "КД 5, 30 ОЗ. Разрушение колонны оставляет щебень и сбрасывает стоящих на ней существ.",
   "content.core-srd521.prop.forcePanel.name": "Секция силовой стены",
-  "content.core-srd521.prop.forcePanel.desc": "Невидимая неразрушимая секция магической силы длиной 3 м. Уничтожается только Дезинтеграцией.",
+  "content.core-srd521.prop.forcePanel.desc": "Невидимая неразрушимая секция магической силы длиной 3 м. Уничтожается только заклинанием «Распад».",
   "content.core-srd521.status.pillarPinned.name": "Зажат колонной",
   "content.core-srd521.status.pillarPinned.desc": "[[status:restrained|Опутан]] поднявшейся каменной колонной. Освободиться можно действием (Атлетика или Акробатика Сл 17) или разрушив колонну."
 }

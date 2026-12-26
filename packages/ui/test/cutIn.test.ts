@@ -33,7 +33,7 @@ function combatFixture() {
   const hostileIds = Object.keys(state.entities).filter((id) => state.entities[id]?.faction === 'hostile');
   const actorId = partyIds[0] ?? 'pim';
   const enemyId = hostileIds[0] ?? 'bandit1';
-  const spellId = Object.keys(content.actions)[0] ?? '';
+  const spellId = Object.keys(content.actions).find((id) => content.actions[id]?.spell) ?? '';
   const reactionId = Object.keys(content.reactions)[0] ?? '';
   expect(spellId).not.toBe('');
   expect(reactionId).not.toBe('');
@@ -157,6 +157,17 @@ describe('extractCutIns', () => {
     expect(extractCutIns(all.slice(0, 4), state, content)[0]?.kind).toBe('reaction');
     expect(extractCutIns(all.slice(0, 3), state, content)[0]?.kind).toBe('spell');
     expect(extractCutIns(all.slice(0, 2), state, content)[0]?.kind).toBe('finisher');
+  });
+
+  it('не считает удар духовного оружия повторным сотворением', () => {
+    const { state, content, actorId } = combatFixture();
+    const strike = Object.values(content.actions).find((a) => !a.spell);
+    if (!strike) throw Error('Missing mock non-spell action');
+    const fixture = {
+      ...content,
+      actions: { ...content.actions, spiritualWeaponStrike: { ...strike, id: 'spiritualWeaponStrike' } },
+    };
+    expect(extractCutIns([spellEvent(30, actorId, 'spiritualWeaponStrike', 2)], state, fixture)).toEqual([]);
   });
 
   it('для spell, reaction и finisher задаёт правильные акценты, заголовки и бейджи', () => {

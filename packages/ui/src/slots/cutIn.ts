@@ -175,7 +175,7 @@ function candidates(
       out.push({ kind: 'crit', actor: e.source, seq: e.seq, badge: { key: 'ui.cutin.badge.crit' } });
     } else if (e.t === 'actionDeclared' && (e.slotLevel ?? 0) >= 1 && inCombat) {
       const def = content.actions[e.action];
-      if (!def) continue;
+      if (!def?.spell) continue;
       out.push({
         kind: 'spell',
         actor: e.actor,

@@ -282,7 +282,7 @@ describe('level 14 paths: action windows and resource boundaries', () => {
     use('summonAberration', { point: v(5.5, 0, 3.5) });
     const pet = Object.values(s.entities).find((x) => x.summon);
     expect(a.concentration).toBeUndefined();
-    expect(pet?.hp.temp).toBe(14);
+    expect(pet?.hp.temp).toBe(19);
     expect(pet?.summon?.expiresAtRound).toBe((s.combat?.round ?? 1) + 10);
     giveTurn(s, 'a', content);
     s.rng.bias = 'max';
@@ -300,7 +300,7 @@ describe('level 14 paths: action windows and resource boundaries', () => {
       use('magicMissile', { entities: ['b', 'b', 'b'] });
     }
     expect(b.hp.current).toBe(455);
-    expect(a.hp.current).toBe(494);
+    expect(a.hp.current).toBe(495);
   });
   it('Spell Resistance is spell-only, Greater Portent scales at 14', () => {
     const { s, a } = setup('wizard', 'spellResistance', 'greaterPortent');

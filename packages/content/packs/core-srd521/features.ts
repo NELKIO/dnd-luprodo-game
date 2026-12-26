@@ -156,7 +156,7 @@ export const features: FeatureDef[] = [
     ],
   }),
   A.feature('improvedCunningStrike', { origin: 'class', modifiers: [{ m: 'tag', tags: ['improvedCunningStrike'] }] }),
-  A.feature('slipperyMind', { origin: 'class', modifiers: [{ m: 'proficiency', in: ['wis', 'cha'] }] }),
+  A.feature('slipperyMind', { origin: 'class', modifiers: [{ m: 'proficiency', in: ['save:wis', 'save:cha'] }] }),
   A.feature('auraOfCourage', {
     origin: 'class',
     aura: {

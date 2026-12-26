@@ -3,6 +3,7 @@ import { charmedBy, relationOf } from '../conditions/predicates';
 import { isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
 import { groundHeightAt } from '../spatial/height';
+import { wallBlocks } from '../spatial/walls';
 import type { Creature, GameState } from '../types/state';
 import { validateAction } from './declare';
 import type { Session, UseActionCommand } from './session';
@@ -33,11 +34,15 @@ export function pickLegendaryAction(state: GameState, session: Session, boss: Cr
       : undefined;
   const attack = (id: string) => {
     for (const t of enemies) {
-      const cmd = legal(id, { entities: [t.id] });
+      const cmd = legal(id, { entities: id === 'scorchingRay' ? [t.id, t.id, t.id] : [t.id] });
       if (cmd) return cmd;
     }
   };
-  const grouped = () => enemies.filter((t) => creatureDistance(boss, t) <= 6 + 1e-6).length > 1;
+  const grouped = (range = 6) =>
+    enemies.filter(
+      (t) =>
+        creatureDistance(boss, t) <= range + 1e-6 && !wallBlocks(state, content, boss.pos, t.pos, 'blocksProjectiles'),
+    ).length > 1;
   const closeGap = (id: string, range: number) => {
     for (const t of enemies) {
       const dist = flatDistance(boss.pos, t.pos);
@@ -63,9 +68,7 @@ export function pickLegendaryAction(state: GameState, session: Session, boss: Cr
         (grouped() ? legal('eclipseWave', {}) : undefined) ?? attack('eclipseGreatsword') ?? closeGap('shadowDash', 8.9)
       );
     case 'stormTempestGiant':
-      return enemies.filter((t) => creatureDistance(boss, t) <= 4.5).length > 1
-        ? legal('thunderclapWave', {})
-        : attack('tempestGreatsword');
+      return (grouped(4.5) ? legal('thunderclapWave', {}) : undefined) ?? attack('tempestGreatsword');
     case 'vampireDreadLord': {
       const hit = attack(boss.hp.current < boss.hp.max ? 'vampireBite' : 'dreadClaw');
       return hit ?? closeGap('shadowDash', 8.9);
@@ -78,15 +81,15 @@ export function pickLegendaryAction(state: GameState, session: Session, boss: Cr
       );
     }
     case 'adultCrimsonDragon': {
-      if (enemies.filter((t) => creatureDistance(boss, t) <= 4.5).length > 1) return legal('crimsonWingAttack', {});
-      return attack('crimsonRend') ?? attack('scorchingRay');
+      return (
+        (grouped(4.5) ? legal('crimsonWingAttack', {}) : undefined) ?? attack('crimsonRend') ?? attack('scorchingRay')
+      );
     }
     case 'youngObsidianDragon': {
       const near = enemies.filter(
         (t) => creatureDistance(boss, t) <= 4.5 + 1e-6 && legal('tailPush', { entities: [t.id] }),
       );
-      if (near.length > 1) return legal('wingGust', {});
-      return attack('tailPush');
+      return (near.length > 1 ? legal('wingGust', {}) : undefined) ?? attack('tailPush');
     }
     case 'archmageOfEclipse': {
       if (enemies.some((t) => creatureDistance(boss, t) <= 1.5)) {

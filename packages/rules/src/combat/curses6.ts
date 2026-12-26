@@ -33,7 +33,7 @@ import type { ContentBundle } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent, RollOutcome } from '../types/events';
 import type { Creature, GameState, StatusInstance } from '../types/state';
-import { absentFromMap } from './antimagic';
+import { absentFromMap, suppressed } from './antimagic';
 import { touchesHazard } from './hazards';
 
 const EPS = 1e-6;
@@ -70,7 +70,7 @@ export function breakMentalPrison(
 ): boolean {
   const c = draft.entities[who];
   if (!c || c.life.state === 'dead') return false;
-  const inst = c.statuses.find((s) => s.statusId === 'mentalPrison');
+  const inst = c.statuses.find((s) => s.statusId === 'mentalPrison' && !suppressed(draft, c, s, content));
   if (!inst) return false;
 
   const sourceId = inst.sourceId;

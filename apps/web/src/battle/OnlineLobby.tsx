@@ -140,7 +140,7 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
           </button>
           {typeof navigator.share === 'function' && (
             <button type="button" className="bl-share" disabled={!url} onClick={shareInvite}>
-              {lang === 'en' ? 'Share' : 'Поделиться'}
+              {t('ui.online.share')}
             </button>
           )}
         </div>

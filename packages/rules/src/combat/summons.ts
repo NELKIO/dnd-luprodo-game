@@ -8,6 +8,7 @@ import { creaturePb, spellcastingAbility } from '../queries/creature';
 import { distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { hasLineOfSight } from '../spatial/los';
 import { canLand } from '../spatial/nav';
+import { globeBlocksSpell, solidWallBlocks } from '../spatial/walls';
 import { removeStatusInstance } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
 import { resolveDuration } from '../statuses/duration';
@@ -17,7 +18,7 @@ import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { CombatState, Creature, GameState } from '../types/state';
-import { absentFromMap } from './antimagic';
+import { absentFromMap, inNullField } from './antimagic';
 import { applyFiendSpawnDefaults, type DespawnSummonOptions, triggerFiendDeathThroes } from './fiends6';
 
 // Deterministic nearest-first grid around the click. No RNG consumed by placement.
@@ -31,15 +32,23 @@ export function summonLanding(
   size: Creature['size'],
   caster: Creature,
   range: number,
+  level?: number,
 ) {
   const r = footprintRadius(size);
   for (const off of offsets) {
     const p = { x: center.x + off.x * 1.5, y: center.y, z: center.z + off.z * 1.5 };
     if (distanceToPoint(caster, p) > range + 1e-6) continue;
+    if (
+      inNullField(state, p, size) ||
+      (level !== undefined && globeBlocksSpell(state, caster.pos, p, level)) ||
+      solidWallBlocks(state, p, p, r)
+    )
+      continue;
     if (map && (!canLand(map, p, r) || !hasLineOfSight(map, caster.pos, p, { toHeight: 0.9 }))) continue;
     if (
       !Object.values(state.entities).some(
         (c) =>
+          !c.fled &&
           c.life.state !== 'dead' &&
           !absentFromMap(state, c) &&
           Math.abs(c.pos.y - p.y) < 1.5 &&
@@ -89,7 +98,15 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
   const targeting = content.actions[sourceAction]?.targeting;
   const range = targeting?.type === 'point' ? toMeters(targeting.range) : Number.POSITIVE_INFINITY;
   for (let i = 0; i < count; i++) {
-    const pos = summonLanding(draft, ctx.map, ctx.point ?? actor.pos, t.size, actor, range);
+    const pos = summonLanding(
+      draft,
+      ctx.map,
+      ctx.point ?? actor.pos,
+      t.size,
+      actor,
+      range,
+      content.actions[sourceAction]?.spell?.level,
+    );
     if (!pos) break;
     const id = `summon:${actor.id}:${t.id}:${draft.seq}`;
     const c = instantiateCreature(draft, content, t, {
@@ -101,7 +118,7 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
       summon: {
         ownerId: actor.id,
         sourceAction,
-        ephemeral: true,
+        ephemeral: sourceAction !== 'fingerOfDeath',
         ...(ctx.concentrationOf ? { concentrationOf: ctx.concentrationOf } : {}),
         ...(rounds !== undefined ? { expiresAtRound: (draft.combat?.round ?? 1) + rounds } : {}),
         ...(ctx.slotLevel !== undefined ? { slotLevel: ctx.slotLevel } : {}),
@@ -116,7 +133,11 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
       !ctx.concentrationOf &&
       actor.statuses.some((s) => s.statusId === 'createThrall')
     )
-      c.hp.temp = Math.max(c.hp.temp, actor.classes.find((cl) => cl.classId === 'warlock')?.level ?? 0);
+      c.hp.temp = Math.max(
+        c.hp.temp,
+        (actor.classes.find((cl) => cl.classId === 'warlock')?.level ?? 0) +
+          abilityMod(abilityScore(draft, actor.id, content, 'cha')),
+      );
     if (ctx.slotLevel !== undefined && t.summonScaling?.hpPerSlotAbove) {
       const extraSlots = Math.max(0, ctx.slotLevel - t.summonScaling.baseSlotLevel);
       const bonusHp = t.summonScaling.hpPerSlotAbove * extraSlots;
@@ -155,7 +176,8 @@ export function despawnSummon(
   delete c.summon;
   endConcentration(draft, id, content, out);
   for (const other of Object.values(draft.entities)) {
-    if (other.summon?.ownerId === id) despawnSummon(draft, other.id, content, out, opts);
+    if (other.summon?.ownerId === id && other.summon.sourceAction !== 'fingerOfDeath')
+      despawnSummon(draft, other.id, content, out, opts);
     for (const inst of [...other.statuses])
       if (other === c || inst.sourceId === id) removeStatusInstance(draft, other.id, inst.id, content, out);
   }

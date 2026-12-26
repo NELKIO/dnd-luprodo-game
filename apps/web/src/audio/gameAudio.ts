@@ -65,7 +65,12 @@ const PER_KIND_CAP: Partial<Record<SfxKind, number>> = {
 const PRIORITY: Partial<Record<SfxKind, number>> = {
   barrelExplode: 8,
   levelUp: 8,
-  death: 6,
+  death: 9,
+  immune: 8,
+  vulnerable: 8,
+  resist: 7,
+  focusBroken: 8,
+  spellCounter: 8,
   victory: 10,
   defeat: 10,
   combatStart: 9,
@@ -88,6 +93,45 @@ const PRIORITY: Partial<Record<SfxKind, number>> = {
 
 // Specific exceptions precede schools (sacredFlame isn't fire, chillTouch isn't frost).
 const ACTIONS: [RegExp, SfxKind][] = [
+  [/^seraphLongbow$/, 'bowShot'],
+  [/opportunityAttack|riposte|retaliation/i, 'swordSlash'],
+  [/inspiration|lucky|indomitable|legendaryResistance|tireless/i, 'buff'],
+  [/mistyEscape|moonlightStep|arcaneCharge|trickstersTransposition/i, 'spellVoid'],
+  [/^fiendClaw$|^obsidianRend$/i, 'beastBite'],
+  [/^glacialAxe(Combo)?$/i, 'spellIce'],
+  [/tailPush|wingGust/i, 'spellQuake'],
+  [/versatileTrickster|contactPatron/i, 'spellMind'],
+  [/interposingHand|bulwarkOfForce/i, 'shield'],
+  [/seraphGreatsword|seraphFlurry|holyWeapon|holyBurst/i, 'solarBlade'],
+  [
+    /lichTouch|lichBolt|disruptLife|inflictWounds|horridWilting|^harm$|fingerOfDeath|circleOfDeath|blight|negativeEnergy/i,
+    'spellNecrotic',
+  ],
+  [/balorWhip|balorCombo|fiendSlash/i, 'fireWhip'],
+  [/balorLongsword|tempestGreatsword|tempestFlurry|chainLightning/i, 'spellLightning'],
+  [/eclipseGreatsword|eclipseFlurry|astralBlade/i, 'eclipseBlade'],
+  [
+    /eclipseWave|epicTeleport|fiendTeleport|shadowStep|dimensionDoor|arcaneGate|banish|maddeningDarkness|maze|reverseGravity/i,
+    'spellVoid',
+  ],
+  [
+    /sunburst|sunbeam|holyAura|searingBurst|dawn|radiantLance|twinLances|crownOfStars|launchStar|celestial|circleOfPower/i,
+    'spellRadiant',
+  ],
+  [/antimagicField|globeOfInvulnerability|dispelMagic/i, 'spellCounter'],
+  [
+    /powerWordStun|dominate|befuddlement|mindBlank|psychic|mentalPrison|suggestion|eyebite|irresistibleDance|hypnoticPattern|fear|confusion/i,
+    'spellMind',
+  ],
+  [/incendiaryCloud|fiendFire|obsidianBreath|spiritBreath|crimsonBreath|meteor/i, 'spellFire'],
+  [/earthquake|giantApeRock|giantBoulder|titanSlam|titanBarrage|bonesOfTheEarth|wallOfStone/i, 'spellQuake'],
+  [/acid|vitriolic|cloudkill|poison|stinkingCloud/i, 'spellAcid'],
+  [/insectPlague|whirlwind|conjureFey|naturesVeil|spikeGrowth|entangle|sleetStorm/i, 'spellNature'],
+  [
+    /disintegrate|forcecage|telekinesis|bigbysHand|forcefulHand|graspingHand|scatter|steelWindStrike|animateObjects|wallOfForce/i,
+    'spellArcane',
+  ],
+  [/claw|rend|talon|maulBite/i, 'beastBite'],
   [/throwPotion|potionThrow/i, 'potionThrow'],
   [/drinkPotion|potionDrink/i, 'potionDrink'],
   [/spiritualWeapon/i, 'spiritualWeapon'],
@@ -129,7 +173,7 @@ function weaponSound(action: string, weapon = ''): SfxKind | null {
 }
 export function soundForAction(action: string, slotLevel?: number, weapon?: string): SfxKind | null {
   for (const [pattern, kind] of ACTIONS) if (pattern.test(action)) return kind;
-  if (/heal|cure|wound|layOnHands|preserveLife|regen|restor/i.test(action)) return null;
+  if (/heal|cure|layOnHands|preserveLife|regen|restor/i.test(action)) return null;
   return slotLevel !== undefined ? 'spellArcane' : weaponSound(action, weapon);
 }
 export function soundForReaction(reaction: string, weapon?: string): SfxKind {
@@ -173,6 +217,14 @@ export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}):
       if (e.kind === 'jump') return ['jump'];
       return e.path.length > 0 || e.cost > 0 ? ['step'] : [];
     case 'actionDeclared': {
+      const variant = (e as { variant?: string }).variant;
+      if (variant && (e.action === 'chromaticOrb' || e.action === 'divineSpark')) {
+        if (variant === 'heal') return [];
+        const element = soundForAction(variant);
+        if (element) return [element];
+        if (variant === 'radiant' || variant === 'necrotic')
+          return [variant === 'radiant' ? 'spellRadiant' : 'spellNecrotic'];
+      }
       const s = soundForAction(e.action, e.slotLevel, equipped(opts.state, e.actor, e.action));
       return s ? [s] : [];
     }
@@ -188,14 +240,21 @@ export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}):
         case 'initiative':
           return ['diceRoll'];
         case 'concentration':
-          return outcome === 'failure' || outcome === 'critFailure' ? ['checkFail'] : [];
+          return outcome === 'failure' || outcome === 'critFailure' ? ['focusBroken'] : ['focusHeld'];
       }
       return [];
     }
+    case 'statusApplied':
+    case 'statusRemoved':
+      return /^(hidden|vanished|invisible|greaterInvisibility|misled|psychicVeil|mistyEscapeVeil)$/.test(e.statusId)
+        ? [e.t === 'statusApplied' ? 'conceal' : 'reveal']
+        : [];
     case 'damage':
-      if (e.resisted === 'immune') return ['shield'];
+      if (e.resisted === 'immune') return ['immune'];
+      if (e.crit) return ['crit'];
+      if (e.resisted === 'resist') return ['resist'];
       if (e.amount <= 0) return [];
-      return [e.crit ? 'crit' : 'hit'];
+      return [e.resisted === 'vulnerable' ? 'vulnerable' : 'hit'];
     case 'healed':
       return e.amount > 0 ? ['heal'] : [];
     case 'prop':
@@ -247,7 +306,11 @@ function hasFollowingDamage(events: readonly GameEvent[], fromIndex: number): bo
     if (!next) continue;
     if (next.t === 'damage') return true;
     if (next.t === 'actionDeclared') return false;
-    if (next.t === 'roll' && next.roll.kind === 'attack') return false;
+    if (next.t === 'roll' && next.roll.kind === 'attack') {
+      const original = events[fromIndex];
+      if (original?.t === 'roll' && original.roll.id && original.roll.id === next.roll.id) continue;
+      return false;
+    }
   }
   return false;
 }
@@ -268,18 +331,41 @@ function cuesForEvents(events: readonly GameEvent[], opts: SoundsForEventsOption
   const phase = opts.phase ?? 'all';
   const counts = new Map<SfxKind, number>();
   const out: SoundCue[] = [];
+  // Reactions revise an existing roll. Keep the timing of the original, not both outcomes.
+  const rolls = new Map<string, GameEvent>();
+  for (const e of events) if (e.t === 'roll' && e.roll.id) rolls.set(e.roll.id, e);
   for (let i = 0; i < events.length; i++) {
-    const e = events[i] as GameEvent;
+    let e = events[i] as GameEvent;
+    if (e.t === 'roll' && e.roll.id) {
+      const latest = rolls.get(e.roll.id);
+      if (!latest) continue;
+      rolls.delete(e.roll.id);
+      e = latest;
+    }
     if (phase !== 'all' && audioPhaseOfEvent(e) !== phase) continue;
     const kinds: readonly SfxKind[] =
       e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess' && !hasFollowingDamage(events, i)
         ? ['crit']
         : soundsForEvent(e, opts);
     for (const kind of kinds) {
+      const prev = events[i - 1];
+      if (
+        kind === 'crit' &&
+        e.t === 'damage' &&
+        prev?.t === 'damage' &&
+        prev.crit &&
+        prev.resisted !== 'immune' &&
+        prev.target === e.target &&
+        prev.source === e.source
+      )
+        continue;
       const n = counts.get(kind) ?? 0;
       if (n >= Math.min(maxPerKind, PER_KIND_CAP[kind] ?? maxPerKind)) continue;
       counts.set(kind, n + 1);
-      out.push({ kind, damage: e.t === 'damage' && (kind === 'hit' || kind === 'crit') ? e : undefined });
+      out.push({
+        kind,
+        damage: e.t === 'damage' && (kind === 'hit' || kind === 'crit' || kind === 'vulnerable') ? e : undefined,
+      });
     }
   }
   while (out.length > maxTotal) {
@@ -530,7 +616,7 @@ export class GameAudio {
     if (last !== undefined && Math.abs(at - last) < gap) return false;
     try {
       playSynthSfx(this.effects[effectsChannel(kind)], kind, at, damage);
-      if (kind === 'hit' || kind === 'crit' || kind === 'barrelExplode') {
+      if (kind === 'hit' || kind === 'crit' || kind === 'vulnerable' || kind === 'death' || kind === 'barrelExplode') {
         this.bus?.duckMusic(at, kind !== 'hit' || (damage?.amount ?? 0) >= 12);
       }
     } catch {
@@ -548,7 +634,15 @@ export class GameAudio {
     // Saves often precede damage in a spell packet. Reserve the downbeat for contact
     // without changing event order or delaying the detonation behind dice and chimes.
     const contact = ({ kind }: SoundCue) =>
-      kind === 'hit' || kind === 'crit' || kind === 'barrelExplode' || kind === 'miss' || kind === 'shield';
+      kind === 'hit' ||
+      kind === 'crit' ||
+      kind === 'barrelExplode' ||
+      kind === 'miss' ||
+      kind === 'shield' ||
+      kind === 'immune' ||
+      kind === 'resist' ||
+      kind === 'vulnerable' ||
+      kind === 'death';
     let contactSlot = 0;
     let slot = opts?.phase === 'impact' ? cues.filter(contact).length : 0;
     for (const cue of cues) {

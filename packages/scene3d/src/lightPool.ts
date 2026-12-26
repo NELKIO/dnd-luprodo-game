@@ -96,6 +96,8 @@ export function createLightPool(parent: THREE.Object3D, size = 3, maxSurfaces = 
       if (s) park(s);
     },
     flash(at, color, intensity, seconds, distance = 9) {
+      if (![at.x, at.y, at.z, intensity, seconds, distance].every(Number.isFinite) || intensity <= 0 || distance <= 0)
+        return;
       let pick: Slot | null = null;
       for (const s of slots) if (s.state === 0) pick ??= s;
       if (!pick) for (const s of slots) if (s.state === 2 && (!pick || s.seq < pick.seq)) pick = s;
@@ -113,6 +115,7 @@ export function createLightPool(parent: THREE.Object3D, size = 3, maxSurfaces = 
       pick.light.intensity = intensity;
     },
     update(dt) {
+      if (!Number.isFinite(dt) || dt < 0) return;
       for (const s of slots) {
         if (s.state !== 2) continue;
         s.t += dt;

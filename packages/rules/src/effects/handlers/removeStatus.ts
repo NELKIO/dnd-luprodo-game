@@ -3,6 +3,8 @@
  * Для `dispelMagic` учитывает `spellLevel` / `slotLevel` на статусе: заклинания круга `<= slotLevel` снимаются
  * автоматически, более высокие требуют проверки заклинательной характеристики со Сл `10 + spellLevel`.
  */
+
+import { suppressed } from '../../combat/antimagic';
 import { emit } from '../../events/emit';
 import { creaturePb, spellcastingAbility } from '../../queries/creature';
 import { d20Test } from '../../rolls/d20';
@@ -21,6 +23,12 @@ export function removeStatusEffect(
 ): void {
   const owner = subjectOf(ctx, effect.from, 'target');
   const source = effect.source ? subjectOf(ctx, effect.source, 'self') : undefined;
+  if (ctx.event?.action === 'escapeRestraint') {
+    const c = draft.entities[owner];
+    const inst = c?.statuses.find((s) => s.statusId === 'restrained' && !suppressed(draft, c, s, content));
+    if (inst) removeStatusInstance(draft, owner, inst.id, content, out, ctx.hooks?.session, 'escaped');
+    return;
+  }
   if (ctx.event?.action === 'dispelMagic') {
     const c = draft.entities[owner];
     if (!c) return;
@@ -30,7 +38,7 @@ export function removeStatusEffect(
     const spellAbility = caster ? (spellcastingAbility(caster, content) ?? 'int') : 'int';
     const match = effect.status;
     const hits = c.statuses.filter((s) => {
-      if (source !== undefined && s.sourceId !== source) return false;
+      if (s.params?.instantaneous || (source !== undefined && s.sourceId !== source)) return false;
       if (typeof match === 'string') return s.statusId === match;
       const groups = content.statuses[s.statusId]?.groups ?? [];
       return (
@@ -47,7 +55,7 @@ export function removeStatusEffect(
             ? s.params.slotLevel
             : 0;
       if (targetLevel <= dispelLevel || !caster) {
-        removeStatusInstance(draft, owner, s.id, content, out);
+        removeStatusInstance(draft, owner, s.id, content, out, ctx.hooks?.session, 'dispelled');
       } else {
         const roll = d20Test(
           draft,
@@ -71,7 +79,7 @@ export function removeStatusEffect(
         );
         emit(draft, out, { t: 'roll', roll });
         if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
-          removeStatusInstance(draft, owner, s.id, content, out);
+          removeStatusInstance(draft, owner, s.id, content, out, ctx.hooks?.session, 'dispelled');
         }
       }
     }

@@ -470,6 +470,7 @@ const sorcererLevels: ClassLevel[] = [
   },
   {
     level: 5,
+    grants: [{ feature: 'sorcerousRestoration' }],
     choices: [{ c: 'spells', from: 'sorcererSpells', count: 2, maxLevel: 3, prepared: true }],
   },
   { level: 6, choices: [{ c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 3, prepared: true }] },
@@ -497,7 +498,6 @@ const sorcererLevels: ClassLevel[] = [
   { level: 14 },
   {
     level: 15,
-    grants: [{ feature: 'sorcerousRestoration' }],
     choices: [{ c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 8, prepared: true }],
   },
   sixteenth,
