@@ -2,6 +2,8 @@ export { type AiReactionOptions, chooseAiCommand, chooseAiReaction, evaluateAiRe
 export { type ActionRole, classifyAction, inferProfile, type TacticalProfile } from './ai/tactics';
 export * from './battle/config';
 export * from './battle/scenarioBuilder';
+export { compareShots } from './client/compareShots';
+export { decisiveBonus } from './client/decisiveBonus';
 export { levelChoices } from './client/levelChoices';
 export { createLivePositions, type LiveDeps, type LiveImpl, WALK_SPEED } from './client/live';
 export {

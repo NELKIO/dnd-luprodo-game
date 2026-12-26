@@ -120,7 +120,14 @@ export interface Transport {
   dispose?(): void;
 }
 
+export interface AiHaltedVM {
+  actorId: EntityId;
+  reason: string;
+}
+
 export interface GameSession {
+  readonly aiHalted?: AiHaltedVM;
+  retryAiStep?(): void;
   getState(): Readonly<GameState>;
   subscribe(fn: (s: GameState) => void): () => void;
   onEvents(fn: (ev: GameEvent[]) => void): () => void;
@@ -143,7 +150,7 @@ export interface GameSession {
 
 export type MoveKind = Extract<GameEvent, { t: 'moved' }>['kind'];
 
-/** Множитель скорости ходов ИИ (движение и анимации врагов). */
+/** Множитель скорости боя для обеих сторон. */
 export type NpcSpeedMultiplier = 1 | 1.5 | 2;
 
 /** Поза существа «сейчас»: на пути — интерполяция, иначе `state.entities[id].pos`. */
@@ -164,9 +171,11 @@ export interface LivePose {
  */
 export interface LivePositions {
   readonly speed: number;
-  /** Текущий множитель скорости ходов ИИ (`1 | 1.5 | 2`). */
+  /** Текущий множитель скорости боя (`1 | 1.5 | 2`). */
   readonly npcSpeed: NpcSpeedMultiplier;
-  /** Изменить множитель скорости перемещения ИИ (`1 | 1.5 | 2`) на лету без рывков. */
+  /** Оставшееся время активного трека в мс с учётом текущего темпа. */
+  remainingMs?(id: EntityId): number;
+  /** Изменить множитель скорости боя на лету без рывков. */
   setNpcSpeed(mult: NpcSpeedMultiplier): void;
   get(id: EntityId, now?: number): LivePose | undefined;
   all(now?: number): Record<EntityId, LivePose>;
@@ -240,6 +249,7 @@ export type AoeOverlay = {
 
 /** Оверлей для рендера (контракты §5.2) — строго по контракту. */
 export interface OverlayState {
+  shotAnglePaths?: { id: 'A' | 'B'; path: Vec3[]; threats: number }[];
   selection: EntityId[];
   hovered?: { entity?: EntityId; prop?: PropId };
   /** `reachableUpTo` — индекс точки, до которой хватает движения; `total` — длина пути, м; `warnOA` — где спровоцирует атаку. */
@@ -300,6 +310,8 @@ export type UiIntent =
  * `KeyI` — инвентарь, `KeyV` — осмотреть профиль, `KeyG` — сцепка/расцепка, `F9` — смена стиля.
  */
 export interface InputController {
+  toggleShotAngles?(): void;
+  selectShotAngle?(id: 'A' | 'B'): void;
   pointerMove(pick: PickResult): void;
   tap?(pick: PickResult): void;
   confirmTap?(): void;
@@ -567,6 +579,7 @@ export interface InitiativeEntryVM {
 }
 
 export interface InitiativeVM {
+  aiHalted?: AiHaltedVM;
   inCombat: boolean;
   round: number;
   currentIndex: number;
@@ -590,8 +603,23 @@ export type CombatLogKind =
   | 'xp'
   | 'info';
 
+export interface DecisiveBonusVM {
+  /** Итог без всех решающих слагаемых. */
+  withoutTotal: number;
+  withTotal: number;
+  target: number;
+  /** Удаление любого из этих слагаемых по отдельности меняло исход. */
+  mods: { label: UiText; value: number; dice?: string }[];
+  allNeeded?: boolean;
+}
+
+export interface RollDetailVM extends RollBreakdown {
+  decisiveBonus?: DecisiveBonusVM;
+}
+
 /** Строка журнала боя; `roll` раскрывается в полный разбор броска. */
 export interface CombatLogLineVM {
+  decisiveBonus?: DecisiveBonusVM;
   id: string;
   seq: number;
   round?: number;
@@ -599,7 +627,7 @@ export interface CombatLogLineVM {
   text: UiText;
   actor?: EntityId;
   target?: EntityId;
-  roll?: RollBreakdown;
+  roll?: RollDetailVM;
   damage?: {
     amount: number;
     type: DamageType;
@@ -712,11 +740,35 @@ export interface HoverModifierVM {
   mode?: 'advantage' | 'disadvantage';
 }
 
+export interface ShotAngleOptionVM {
+  id: 'A' | 'B';
+  end: Vec3;
+  path: Vec3[];
+  cost: number;
+  chance: number;
+  currentChance: number;
+  cover: 'none' | 'half' | 'threeQuarters';
+  knownThreats: number;
+  highGround?: boolean;
+}
+
+export interface ShotAnglesVM {
+  targetId: EntityId;
+  currentChance: number;
+  options: ShotAngleOptionVM[];
+}
+
 /**
  * Превью при наведении (по состоянию контроллера ввода). `preview` — строка из частей, UI соединяет их стрелкой:
  * «Пройти 4,5 м → выстрелить → останется 1,5 м».
  */
 export interface HoverInfoVM {
+  shotAngles?: ShotAnglesVM;
+  canCompareShots?: boolean;
+  pathLength?: number;
+  movementAfter?: number;
+  oaCount?: number;
+  oaThreatNames?: UiText[];
   actor?: EntityId;
   mode: InputModeKind;
   target: PickResult;
@@ -893,6 +945,8 @@ export interface RollVM {
 }
 
 export interface EndScreenVM {
+  partialStatsAfterLoad?: boolean;
+  decisiveHighlights?: { rollId: string; actorName: UiText; summary: DecisiveBonusVM }[];
   outcome: string;
   title: UiText;
   xp: { gained: number; total: number; nextLevelAt: number };
@@ -904,6 +958,7 @@ export interface EndScreenVM {
 
 /** Чистые функции от состояния сессии (и состояния ввода/подачи); UI их только рисует. */
 export interface ViewModels {
+  readonly aiHalted?: AiHaltedVM;
   party(): PartyVM;
   portrait(id: EntityId): PortraitVM | null;
   hotbar(actorId: EntityId): HotbarVM;

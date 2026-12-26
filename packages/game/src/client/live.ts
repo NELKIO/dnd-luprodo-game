@@ -22,7 +22,7 @@ interface Track {
   total: number;
   /** Время старта, мс; `undefined` — ждёт подачи (стоит в начале пути). */
   start?: number;
-  /** Эффективная скорость этого трека, м/с (для ИИ масштабируется `npcSpeed`). */
+  /** Эффективная скорость этого трека, м/с. */
   speed?: number;
 }
 
@@ -67,7 +67,10 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
   const waiters = new Map<EntityId, (() => void)[]>();
   let npcSpeed: NpcSpeedMultiplier = 1;
 
-  const speedFor = (id: EntityId) => WALK_SPEED * (deps.getState().entities[id]?.controller === 'ai' ? npcSpeed : 1);
+  const speedFor = (id: EntityId) => {
+    const s = deps.getState();
+    return WALK_SPEED * (s.mode === 'combat' && s.entities[id] ? npcSpeed : 1);
+  };
   const trackSpeed = (t: Track) => t.speed ?? WALK_SPEED;
   const duration = (t: Track) => (t.total / trackSpeed(t)) * 1000;
   const finished = (t: Track, now: number) => t.start !== undefined && now - t.start >= duration(t);
@@ -146,15 +149,19 @@ export function createLivePositions(deps: LiveDeps): LiveImpl {
       if (!Number.isFinite(mult) || mult <= 0 || mult === npcSpeed) return;
       const now = deps.clock();
       npcSpeed = mult;
-      const entities = deps.getState().entities;
       for (const [id, t] of active) {
-        if (entities[id]?.controller !== 'ai' || t.start === undefined) continue;
+        if (t.start === undefined) continue;
         const oldSpeed = trackSpeed(t);
-        const newSpeed = WALK_SPEED * mult;
+        const newSpeed = speedFor(id);
+        if (oldSpeed === newSpeed) continue;
         const elapsed = Math.max(0, now - t.start);
         t.start = now - elapsed * (oldSpeed / newSpeed);
         t.speed = newSpeed;
       }
+    },
+    remainingMs(id) {
+      const t = active.get(id);
+      return t?.start === undefined ? 0 : Math.max(0, duration(t) - (deps.clock() - t.start));
     },
     get: (id, now = deps.clock()) => pose(id, now),
     all(now = deps.clock()) {

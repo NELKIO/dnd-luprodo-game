@@ -4,9 +4,11 @@ import { Glyph } from '@luprodo/ui';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { assetUrl } from './baseUrl';
 import { Credits } from './Credits';
+import { CHRONICLE_KEY, readReceipt, trialScenario } from './chronicle';
 import { hubT } from './i18n/hubT';
+import { wt } from './i18n/waveFeaturesLoc';
 import { formatSaveMeta, SaveSlotsModal, saveChapterLabel } from './SaveSlotsModal';
-import { defaultSaveStorage, latestSave, type SaveRecord } from './saves';
+import { defaultSaveStorage, getSaveStorageStatus, latestSave, SAVE_INDEX_KEY, type SaveRecord } from './saves';
 import { type AtmospherePreset, DEFAULT_SKIN, type Lang, PRESETS, systemHubPreset } from './url';
 import './hub.css';
 
@@ -51,20 +53,31 @@ export function Hub({
   };
   const [save, setSave] = useState<SaveRecord | null>(() => latestSave(defaultSaveStorage()));
   const [savesOpen, setSavesOpen] = useState(false);
+  const [receipt, setReceipt] = useState(() => readReceipt());
+  const [remember, setRemember] = useState(false);
+  const [temporary, setTemporary] = useState(() => getSaveStorageStatus().storage === 'memory');
   const creditsBtn = useRef<HTMLButtonElement>(null);
   const wasCredits = useRef(credits);
 
   const refreshSave = useCallback(() => {
-    setSave(latestSave(defaultSaveStorage()));
+    const storage = defaultSaveStorage();
+    setSave(latestSave(storage));
+    setTemporary(getSaveStorageStatus(storage).storage === 'memory');
+    const next = readReceipt(storage);
+    setReceipt(next);
+    if (!next) setRemember(false);
   }, []);
 
   useEffect(() => {
+    const onStorage = (event: StorageEvent) => {
+      if (!event.key || event.key === SAVE_INDEX_KEY || event.key === CHRONICLE_KEY) refreshSave();
+    };
     refreshSave();
     window.addEventListener('focus', refreshSave);
-    window.addEventListener('storage', refreshSave);
+    window.addEventListener('storage', onStorage);
     return () => {
       window.removeEventListener('focus', refreshSave);
-      window.removeEventListener('storage', refreshSave);
+      window.removeEventListener('storage', onStorage);
     };
   }, [refreshSave]);
 
@@ -115,6 +128,9 @@ export function Hub({
               <button type="button" className="hub-btn" onClick={onCreator} data-menu-creator>
                 <Glyph name="star" /> {t('ui.hub.creator')}
               </button>
+              <a className="hub-btn" href={`?page=dm&lang=${lang}`} target="_blank" rel="noopener" data-menu-dm>
+                <Glyph name="book" /> {t('ui.dm.title')}
+              </a>
               {save && (
                 <div className="hub-save-group">
                   <div className="hub-save-row">
@@ -138,6 +154,7 @@ export function Hub({
                   </div>
                   <small id="hub-saves" data-has-save="1">
                     {formatSaveMeta(save, lang, t)}
+                    {temporary && ` · ${wt(lang, 'temporary')}`}
                   </small>
                 </div>
               )}
@@ -165,12 +182,24 @@ export function Hub({
                 <button
                   type="button"
                   className="hub-btn hub-btn--chapter"
-                  onClick={() => onPlay('sakura', 'start', 'stage0-trial')}
+                  onClick={() => onPlay('sakura', 'start', trialScenario(remember ? receipt : null))}
                   data-menu-trial
                   data-menu-new
                 >
                   <Glyph name="book" /> {t('ui.hub.new')}
                 </button>
+                {receipt && (
+                  <label style={{ cursor: 'pointer', color: 'var(--hub-dim)', fontSize: 13, paddingBlock: 5 }}>
+                    <input
+                      type="checkbox"
+                      checked={remember}
+                      onChange={(e) => setRemember(e.target.checked)}
+                      data-remember-caravan
+                    />{' '}
+                    {wt(lang, 'remember')}
+                    {temporary && ` · ${wt(lang, 'temporary')}`}
+                  </label>
+                )}
               </section>
 
               <div className="hub-util-row">

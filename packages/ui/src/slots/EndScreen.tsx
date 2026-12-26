@@ -3,7 +3,7 @@
  * экзаменатора, карточки повышения уровня → превью повышения.
  */
 import type { ItemVM } from '@luprodo/game';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { useArt } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Btn, SectionTitle } from '../components/Bits';
@@ -12,6 +12,7 @@ import { useSessionValue, useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
+import { DecisiveBonus } from './DecisiveBonus';
 
 /** Пауза после завершения подачи, живых движений и аниме-врезки перед показом экрана итогов. */
 export const END_SCREEN_BREATHER_MS = 800;
@@ -100,7 +101,14 @@ export function useEndScreenReady(ended: boolean): boolean {
   return ended && ready;
 }
 
-export function EndScreen(_: SlotProps) {
+interface EndScreenProps extends SlotProps {
+  resume?: { label: string; onClick(): void };
+  rematchLabel?: string;
+  replay?: ReactNode;
+  children?: ReactNode;
+}
+
+export function EndScreen({ resume, rematchLabel, replay, children }: EndScreenProps) {
   const { session, setWindows, hub } = useUi();
   const ended = useSessionValue((_, s) => s.getState().mode === 'ended');
   const ready = useEndScreenReady(ended);
@@ -109,6 +117,12 @@ export function EndScreen(_: SlotProps) {
   const art = useArt();
   const e = useSessionValue((vm) => vm.endScreen());
   if (!e || !ready || dismissed) return null;
+  const { decisiveHighlights, partialStatsAfterLoad } = e;
+  const load =
+    resume ??
+    (hub.onQuickLoad && hub.canQuickLoad !== false
+      ? { onClick: hub.onQuickLoad, label: t('ui.endScreen.loadSave') }
+      : undefined);
   const before = e.xp.total - e.xp.gained;
   const max = Math.max(e.xp.nextLevelAt, e.xp.total);
   const bg = art.panel('panel-prologue-04');
@@ -155,6 +169,7 @@ export function EndScreen(_: SlotProps) {
                 </div>
               ))}
             </dl>
+            {partialStatsAfterLoad && <small className="lp-end__partial">{t('ui.endScreen.partial')}</small>}
           </div>
           {!hub.battle && (
             <div>
@@ -178,6 +193,17 @@ export function EndScreen(_: SlotProps) {
             </div>
           )}
         </div>
+        {decisiveHighlights?.length ? (
+          <section className="lp-end__decisive">
+            <SectionTitle>{t('ui.endScreen.decisive')}</SectionTitle>
+            {decisiveHighlights.slice(0, 3).map(({ rollId, actorName, summary }) => (
+              <div key={rollId}>
+                <strong>{t(actorName)}</strong>
+                <DecisiveBonus summary={summary} />
+              </div>
+            ))}
+          </section>
+        ) : null}
         {!hub.battle && e.levelUps.length > 0 ? (
           <>
             <SectionTitle>{t('ui.endScreen.levelUps')}</SectionTitle>
@@ -200,12 +226,14 @@ export function EndScreen(_: SlotProps) {
             </div>
           </>
         ) : null}
+        {children}
         <footer className="lp-end__foot">
           {hub.battle && (
             <>
+              {replay}
               {hub.battle.rematch ? (
                 <Btn variant="primary" onClick={hub.battle.rematch}>
-                  {t('ui.endScreen.rematch')}
+                  {rematchLabel ?? t('ui.endScreen.rematch')}
                 </Btn>
               ) : null}
               <Btn {...(!hub.battle.rematch ? { variant: 'primary' as const } : {})} onClick={hub.battle.lobby}>
@@ -213,14 +241,14 @@ export function EndScreen(_: SlotProps) {
               </Btn>
             </>
           )}
-          {!hub.battle && ended && hub.onQuickLoad && hub.canQuickLoad !== false ? (
-            <Btn variant="primary" onClick={hub.onQuickLoad}>
-              {t('ui.endScreen.loadSave')}
+          {!hub.battle && ended && load ? (
+            <Btn variant="primary" onClick={load.onClick}>
+              {load.label}
             </Btn>
           ) : null}
           {!hub.battle && ended && hub.onNewGame ? (
             <Btn
-              {...(!hub.onQuickLoad || hub.canQuickLoad === false ? { variant: 'primary' as const } : {})}
+              {...(!load ? { variant: 'primary' as const } : {})}
               onClick={() => hub.onNewGame?.(session.getState().houseRules)}
             >
               {t('ui.endScreen.restartChapter')}

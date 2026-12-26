@@ -1,4 +1,6 @@
+import type { S4Renderer } from '@luprodo/skin-s4';
 import { expect, test } from '@playwright/test';
+import type { HubDebug } from '../src/GameHost';
 
 test('Главное меню: светлая системная тема открывает атмосферу сакуры', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' });
@@ -15,6 +17,7 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await expect(page).toHaveTitle('Академия Лупродо');
   await expect(page.locator('[data-menu-simulator]')).toHaveText('Симулятор битв');
   await expect(page.locator('[data-menu-creator]')).toHaveText('Редактор персонажей');
+  await expect(page.locator('[data-menu-dm]')).toHaveText('Ширма мастера');
   await expect(page.locator('[data-menu-tournament]')).toHaveText('Пробная глава 1: Финал турнира');
   await expect(page.locator('[data-menu-caravan]')).toHaveText('Пробная глава 2: Засада на караван');
   await expect(page.locator('[data-menu-trial]')).toHaveText('Пробная глава 3: Двор испытаний');
@@ -52,6 +55,23 @@ test('Академия Лупродо: язык, выбор атмосферы �
   await expect(page).toHaveTitle('LUPRODO Academy');
   await expect(page.locator('[data-menu-simulator]')).toHaveText('Battle Simulator');
   await expect(page.locator('[data-menu-creator]')).toHaveText('Character Creator');
+  await test.step('Ширма и проектор открываются отдельно и синхронизируют занавес', async () => {
+    const deskOpened = page.context().waitForEvent('page');
+    await page.getByRole('link', { name: 'DM Screen' }).click();
+    const desk = await deskOpened;
+    await expect(desk.locator('.dm-desk h1')).toHaveText('DM Screen');
+    const projectorOpened = page.context().waitForEvent('page');
+    await desk.getByRole('button', { name: 'Open player display (Projector)' }).click();
+    const projector = await projectorOpened;
+    await expect(projector.locator('.dm-veil')).toBeVisible();
+    await desk.locator('.dm-curtain').click();
+    await expect(projector.locator('.dm-tv h1')).toContainText('Round 1');
+    await expect(projector.locator('.dm-desk, [data-hub]')).toHaveCount(0);
+    await desk.locator('.dm-curtain').click();
+    await expect(projector.locator('.dm-veil')).toBeVisible();
+    await projector.close();
+    await desk.close();
+  });
   await expect(page.locator('[data-menu-tournament]')).toHaveText('Story trial 1: Tournament Final');
   await expect(page.locator('[data-menu-caravan]')).toHaveText('Story trial 2: Caravan Ambush');
   await expect(page.locator('[data-menu-trial]')).toHaveText('Story trial 3: Trial Courtyard');
@@ -101,6 +121,24 @@ test('Сохранения: F5 сохраняет, «Продолжить» в �
     Boolean((window as unknown as { __luprodo?: { ready(): Promise<void> } }).__luprodo),
   );
   await page.evaluate(() => (window as unknown as { __luprodo: { ready(): Promise<void> } }).__luprodo.ready());
+  await test.step('Настройка движения сразу доходит до камеры активной сцены', async () => {
+    const cameraReduced = () =>
+      page.evaluate(() => {
+        const api: HubDebug | undefined = window.__luprodo;
+        return (api?.renderer() as S4Renderer | undefined)?.scene3d?.presentApi?.reducedMotion?.();
+      });
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await expect.poll(cameraReduced).toBe(false);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Настройки', exact: true }).click();
+    const toggle = page.getByRole('switch', { name: 'Меньше анимации' });
+    await toggle.click();
+    await expect.poll(cameraReduced).toBe(true);
+    await toggle.click();
+    await expect.poll(cameraReduced).toBe(false);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+  });
   const savedSeq = await page.evaluate(
     () => (window as unknown as { __luprodo: { state(): { seq: number } } }).__luprodo.state().seq,
   );

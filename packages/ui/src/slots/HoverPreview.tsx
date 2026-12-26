@@ -14,6 +14,8 @@ import { isHoverRenderable } from '../keyboard';
 import { LAYOUTS } from '../layout/layouts';
 import { Keyword } from '../tooltip/RichText';
 import type { SlotProps } from '../types';
+import { RouteCost, ShotAngles } from './TacticalPreview';
+import { TargetingOptions } from './TargetingOptions';
 
 export const HOVER_PAD = 12;
 export const HOVER_OFFSET_X = 18;
@@ -86,7 +88,11 @@ export function HoverPreview(props: SlotProps) {
   );
   const targeting = targetingKind !== null;
   const rawInfo = pinnedHover ?? (hoverSuppressed ? null : live);
-  const info = isHoverRenderable(rawInfo) ? rawInfo : null;
+  const compare =
+    !!live &&
+    (!pinnedHover || pinnedHover.target.entity === live.target.entity) &&
+    !!(live.canCompareShots || live.shotAngles);
+  const info = compare ? live : isHoverRenderable(rawInfo) ? rawInfo : null;
   const hoveredEntityId = info?.target.entity;
   const liveTargetHp = useSessionValue((vm) => {
     const hp = hoveredEntityId ? vm.portrait(hoveredEntityId)?.hp : undefined;
@@ -99,7 +105,7 @@ export function HoverPreview(props: SlotProps) {
       : undefined,
   );
   const hasCombat = info
-    ? !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal
+    ? compare || !!info.action || info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal
     : false;
   const mode: 'none' | 'invalid' | 'move' | 'simple' | 'combat' = !info
     ? 'none'
@@ -152,8 +158,8 @@ export function HoverPreview(props: SlotProps) {
   const placed = at ? placeHover(at, size, view) : null;
   if (placed && box && box.partyRight + size.w <= view.w - HOVER_PAD) placed.x = Math.max(placed.x, box.partyRight);
   const style = placed ? ({ '--hover-x': `${placed.x}px`, '--hover-y': `${placed.y}px` } as CSSProperties) : undefined;
-  const anchorCls = `${placed ? 'is-anchored' : ''} ${pinnedHover ? 'is-pinned' : ''}`;
-  const firstOa = info.warnings.find((w) => w.kind === 'opportunityAttack');
+  const anchorCls = `${placed ? 'is-anchored' : ''} ${pinnedHover ? 'is-pinned' : ''} ${compare ? 'has-angles' : ''} ${placed?.flipLeft ? 'is-flipped' : ''}`;
+  const angles = compare && <ShotAngles info={info} />;
   const isSelfConfirm = targeting && (targetingKind === 'self' || Boolean(info.selfSummary));
 
   // 1. Недоступная цель / заблокированное действие — компактная багровая пилюля с одной краткой причиной.
@@ -182,7 +188,7 @@ export function HoverPreview(props: SlotProps) {
           ? t(info.warnings[0].text)
           : t('ui.hover.invalid');
     if (targeting && (mobile || !placed || isSelfConfirm)) {
-      return <TargetingChip info={info} invalidReason={reasonText} />;
+      return <TargetingChip info={info} invalidReason={reasonText} showAngles={compare} />;
     }
     return (
       <>
@@ -195,6 +201,8 @@ export function HoverPreview(props: SlotProps) {
         >
           <Glyph name="warning" className="lp-hover__warnicon" />
           <span className="lp-hover__reason">{reasonText}</span>
+          {info.path && <RouteCost info={info} />}
+          {angles}
         </aside>
       </>
     );
@@ -211,13 +219,7 @@ export function HoverPreview(props: SlotProps) {
           data-hover-mode="move"
           style={style}
         >
-          <span className="lp-hover__dist lp-num">{t('ui.common.meters', { m: info.path.cost })}</span>
-          {firstOa ? (
-            <span className="lp-hover__oa">
-              <Glyph name="warning" />
-              {t('ui.hover.oaShort')}
-            </span>
-          ) : null}
+          <RouteCost info={info} />
           {pinnedHover ? <span className="lp-hover__pinbadge">{t('ui.hover.pinned')}</span> : null}
         </aside>
       </>
@@ -248,7 +250,7 @@ export function HoverPreview(props: SlotProps) {
   // 4. Боевое действие / цель — компактный тактический бейдж (никогда не дублируем баннер AoE / self поверх TargetingChip).
   const criticalWarnings = info.warnings.filter(
     (w) =>
-      w.kind === 'opportunityAttack' ||
+      (w.kind === 'opportunityAttack' && !info.path) ||
       w.kind === 'friendlyFire' ||
       w.kind === 'breaksConcentration' ||
       w.kind === 'longRange',
@@ -259,10 +261,10 @@ export function HoverPreview(props: SlotProps) {
   const hasMods = visibleModifiers.length > 0 || info.cover !== 'none' || info.highGround;
   const hasMetrics = info.hitChance !== undefined || !!info.save || !!info.expectedDamage || !!info.heal;
   if (targeting && (!placed || isSelfConfirm)) {
-    return <TargetingChip info={info} />;
+    return <TargetingChip info={info} showAngles={compare} />;
   }
   // При наведении на точку AoE без имени цели и без цифр/модификаторов не дублируем название заклинания вторым баннером.
-  if (targeting && !info.title && !hasMetrics && !hasMods && criticalWarnings.length === 0) {
+  if (targeting && !compare && !info.title && !hasMetrics && !hasMods && criticalWarnings.length === 0) {
     return <TargetingChip info={info} />;
   }
   const label = targeting && !info.title ? undefined : (info.title ?? info.action?.name);
@@ -313,15 +315,9 @@ export function HoverPreview(props: SlotProps) {
             {info.heal ? <span className="lp-hover__heal lp-dice">+{info.heal.dice}</span> : null}
           </div>
         </div>
+        {info.path && info.path.cost > 0 && <RouteCost info={info} />}
         {showWeaponLine && weaponLabel ? (
           <div className="lp-hover__weapon">
-            {info.path && info.path.cost > 0 ? (
-              <span className="lp-hover__walk">
-                <Glyph name="boot" />
-                {t('ui.hover.walkShort', { m: Math.round(info.path.cost * 10) / 10 })}
-                <span className="lp-hover__arrow">→</span>
-              </span>
-            ) : null}
             <span className="lp-hover__weapon-name">
               <Glyph name={weaponGlyph(info.weapon?.kind)} />
               <span>{t(weaponLabel)}</span>
@@ -374,6 +370,7 @@ export function HoverPreview(props: SlotProps) {
             ))}
           </ul>
         ) : null}
+        {angles}
         {pinnedHover ? (
           <div className="lp-hover__hint">{t('ui.hover.pinned')}</div>
         ) : info.target.entity ? (
@@ -428,11 +425,7 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
         {preview?.map((p) => (
           <span key={t(p)}>{t(p)}</span>
         ))}
-        {info?.path && (
-          <strong>
-            <Glyph name="boot" /> {t('ui.common.meters', { m: Math.round(info.path.cost * 10) / 10 })}
-          </strong>
-        )}
+        {info?.path && <RouteCost info={info} />}
         {info?.hitChance !== undefined && <strong>{t.pct(info.hitChance)}</strong>}
         {info?.save && (
           <strong>{t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}</strong>
@@ -465,12 +458,14 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
               {t(m.label)} {m.value !== undefined ? t.signed(m.value) : m.dice}
             </small>
           ))}
-        {info?.warnings.map((w) => (
-          <em key={w.kind}>
-            <Glyph name="warning" />
-            {warningText(session, t, w)}
-          </em>
-        ))}
+        {info?.warnings
+          .filter((w) => w.kind !== 'opportunityAttack' || !info.path)
+          .map((w) => (
+            <em key={w.kind}>
+              <Glyph name="warning" />
+              {warningText(session, t, w)}
+            </em>
+          ))}
         {info?.reasons.slice(0, 3).map((reason) => (
           <em key={reason.code}>{t(`rules.reason.${reason.code}`, reason.params)}</em>
         ))}
@@ -479,36 +474,9 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
             {t('ui.hud.circle')} {roman(snap.slotLevel)}
           </span>
         ) : null}
-        {scene.kind === 'targeting' && snap.upcast && snap.upcast.length > 1 && (
-          <fieldset className="lp-targeting__upcast" aria-label={t('ui.hud.circle')}>
-            {snap.upcast.map((lv) => (
-              <button
-                key={lv}
-                type="button"
-                className="lp-targeting__circle"
-                aria-pressed={lv === snap.slotLevel}
-                disabled={lv === snap.slotLevel}
-                onClick={() => input.beginAction({ ...scene.choice, slotLevel: lv }, scene.actor)}
-              >
-                {roman(lv)}
-              </button>
-            ))}
-          </fieldset>
-        )}
-        {scene.kind === 'targeting' &&
-          snap.variants?.map((v) => (
-            <button
-              key={v.id}
-              type="button"
-              className="lp-targeting__variant"
-              aria-pressed={v.id === snap.variant}
-              disabled={!v.enabled || v.id === snap.variant}
-              onClick={() => input.beginAction(v.choice, scene.actor)}
-            >
-              {t(v.name)}
-            </button>
-          ))}
+        {scene.kind === 'targeting' && <TargetingOptions compact />}
       </div>
+      {info && <ShotAngles info={info} />}
       <div className="lp-hand-confirm">
         <button type="button" className="lp-hand-icon" aria-label={t('ui.touch.cancel')} onClick={cancel}>
           <Glyph name="close" />
@@ -536,7 +504,7 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
   );
 }
 
-function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
+function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string; showAngles?: boolean }) {
   const { session, mobile } = useUi();
   const t = useT();
   const pending = useUiState((s) => s.confirmation);
@@ -568,17 +536,12 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
     });
     return {
       actor,
-      choice: mode.choice,
       name: slot?.name ?? { key: s.content.actions[mode.choice.action]?.name ?? mode.choice.action },
       picked: mode.picked.length,
       needed: mode.needed,
       fillLast: mode.fillLast,
       grouped,
-      upcast: snap.upcast,
-      slotLevel: snap.slotLevel,
       upcastHints: slot?.upcastHints,
-      variant: snap.variant,
-      variants: snap.variants,
       canConfirm: Boolean(snap.canConfirm),
     };
   });
@@ -593,54 +556,8 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
       {mobile && !chip.canConfirm && chip.needed === 1 && (
         <span className="lp-targeting__count">{t('ui.touch.target')}</span>
       )}
-      {chip.upcast && chip.upcast.length > 1 ? (
-        <fieldset className="lp-targeting__upcast" aria-label={t('ui.hud.circle')}>
-          <span className="lp-targeting__sub">{t('ui.hud.circle')}:</span>
-          {chip.upcast.map((lv) => {
-            const hint = chip.upcastHints?.[lv];
-            const active = (chip.slotLevel ?? chip.upcast?.[0]) === lv;
-            return (
-              <button
-                key={lv}
-                type="button"
-                className={`lp-targeting__circle ${active ? 'is-active' : ''}`}
-                aria-pressed={active}
-                disabled={active}
-                title={hint ? t(hint) : undefined}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  session.input.beginAction({ ...chip.choice, slotLevel: lv }, chip.actor);
-                }}
-              >
-                <span>{roman(lv)}</span>
-                {hint ? <small>{t(hint)}</small> : null}
-              </button>
-            );
-          })}
-        </fieldset>
-      ) : null}
-      {chip.variants && chip.variants.length > 0 ? (
-        <div className="lp-targeting__variants">
-          {chip.variants.map((v) => {
-            const active = (chip.variant ?? chip.variants?.[0]?.id) === v.id;
-            return (
-              <button
-                key={v.id}
-                type="button"
-                className={`lp-targeting__variant ${active ? 'is-active' : ''}`}
-                aria-pressed={active}
-                disabled={!v.enabled || active}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  session.input.beginAction(v.choice, chip.actor);
-                }}
-              >
-                {t(v.name)}
-              </button>
-            );
-          })}
-        </div>
-      ) : null}
+      <TargetingOptions hints={chip.upcastHints} />
+      {props.showAngles && info && <ShotAngles info={info} />}
       {chip.needed > 1 ? (
         <span className="lp-targeting__count">{t('ui.hud.targets', { picked: chip.picked, needed: chip.needed })}</span>
       ) : null}

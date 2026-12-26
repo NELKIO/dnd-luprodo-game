@@ -21,7 +21,6 @@ import {
   groundHeightAt,
   isBanished,
   isPointInVisionCone,
-  leavingReachProvokes,
   levelFactor,
   mapView,
   parseDice,
@@ -70,6 +69,7 @@ import {
   successChance,
   weaponDisplayForAction,
 } from './common';
+import { canCompareShots, knownProvocations } from './compareShots';
 
 export interface Analysis {
   hover: HoverInfoVM | null;
@@ -93,6 +93,7 @@ interface AnalyzeInput {
   actor?: string;
   pick?: PickResult;
   shownHp?: (c: Creature) => number;
+  comparingShots?: boolean;
   visionOverlay?: boolean;
 }
 const round = (n: number) => Math.round(n * 10) / 10;
@@ -359,7 +360,7 @@ export function analyze(input: AnalyzeInput): Analysis {
   return out;
 }
 
-function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): Analysis {
+function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }: AnalyzeInput): Analysis {
   const { content, adapter } = ctx;
   const map = mapView(ctx.map, s);
   const actor = s.entities[mode.kind === 'targeting' || mode.kind === 'move' ? mode.actor : (id ?? '')];
@@ -454,7 +455,13 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
   const ground = (p: Vec3) => ({ ...p, y: groundHeightAt(map, p.x, p.z) });
   const showPath = (plan: PathPlan) => {
     const { length, cost, points } = plan;
-    const risk = turn ? leavingReachProvokes(s, actor.id, points, content, map) : [];
+    const risk = turn ? knownProvocations(s, actor, points, content, map) : [];
+    hover.pathLength = length;
+    if (turn) {
+      if (Number.isFinite(cost)) hover.movementAfter = budget - cost;
+      hover.oaCount = risk.length;
+      hover.oaThreatNames = risk.map(({ by }) => nameOf(s, by));
+    }
     const warnOA = risk.map((r) => r.at);
     const reachable = cost <= budget + EPS;
     let upTo = points.length - 1;
@@ -542,8 +549,21 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
     let reasons = [...base, ...plan.reasons.filter((r) => !base.some((b) => b.code === r.code))];
     let from = a.pos;
     const target = t.type === 'creature' ? entity : undefined;
+    if (
+      target &&
+      !picked.length &&
+      needed === 1 &&
+      base.length === 0 &&
+      canCompareShots(s, a, choice, target, content)
+    ) {
+      hover.canCompareShots = true;
+    }
     const isPointSpec = t.type === 'point' || (t.type === 'area' && t.origin === 'point');
-    if (reasons.length && reasons.every((r) => ['tooFar', 'outOfRange', 'noLineOfSight'].includes(r.code))) {
+    if (
+      !comparingShots &&
+      reasons.length &&
+      reasons.every((r) => ['tooFar', 'outOfRange', 'noLineOfSight'].includes(r.code))
+    ) {
       if (target) {
         const walk = adapter.approach(s, a.id, def, target.id, ctx, choice);
         if (walk) {

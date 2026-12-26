@@ -12,6 +12,7 @@ import { createHighlightsOverlay } from './highlights';
 import { createMarkersOverlay, type MarkerInput } from './markers';
 import { createPathOverlay } from './path';
 import { createRingsOverlay } from './rings';
+import { createShotPaths } from './shotPaths';
 import { buildSurfaceArrays, surfaceGeometryFromArrays } from './surface';
 import { createVisionConesOverlay, type OverlayStateWithVision } from './visionCones';
 
@@ -32,6 +33,7 @@ export function createOverlayLayer(
   const rings = createRingsOverlay(surface, style);
   const aoe = createAoeOverlay(surface, style);
   const path = createPathOverlay(map, style);
+  const shots = createShotPaths(group, map, style);
   const highlights = createHighlightsOverlay(map, style, {
     surface: arrays,
     ...(opts.resolveEntity ? { resolveEntity: opts.resolveEntity } : {}),
@@ -82,6 +84,7 @@ export function createOverlayLayer(
       rings.set(o.rangeRings);
       aoe.set(o.aoe);
       path.set(o.path, hints.reachLength);
+      shots.set(o.shotAnglePaths);
       highlights.set(o);
       refreshMarkers();
     },
@@ -95,6 +98,7 @@ export function createOverlayLayer(
       rings.setStyle(s);
       aoe.setStyle(s);
       path.setStyle(s);
+      shots.setStyle(s);
       highlights.setStyle(s);
       markers.setStyle(s);
     },
@@ -113,6 +117,7 @@ export function createOverlayLayer(
       rings.dispose();
       aoe.dispose();
       path.dispose();
+      shots.dispose();
       highlights.dispose();
       markers.dispose();
       surface.dispose();

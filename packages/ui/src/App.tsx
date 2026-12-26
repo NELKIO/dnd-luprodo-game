@@ -247,6 +247,25 @@ export function GameUI(props: GameUIProps) {
     () => store.get().settings,
     () => store.get().settings,
   );
+  const [motionQuery] = useState(() => globalThis.matchMedia?.('(prefers-reduced-motion: reduce)'));
+  const systemReduce = useSyncExternalStore(
+    useCallback(
+      (update) => {
+        motionQuery?.addEventListener?.('change', update);
+        return () => motionQuery?.removeEventListener?.('change', update);
+      },
+      [motionQuery],
+    ),
+    () => !!motionQuery?.matches,
+    () => false,
+  );
+  const reducedMotion = settings.reducedMotion || systemReduce;
+  // The host outlives its renderer mounts. A replacement skin reads the current flag on its first frame.
+  useLayoutEffect(() => {
+    const host = rootRef.current?.closest('[data-game]') ?? rootRef.current?.parentElement;
+    host?.toggleAttribute('data-lp-reduced-motion', reducedMotion);
+    return () => host?.removeAttribute('data-lp-reduced-motion');
+  }, [reducedMotion]);
   const modal = useSyncExternalStore(
     store.subscribe,
     () => hasModal(store.get().windows),
@@ -261,7 +280,7 @@ export function GameUI(props: GameUIProps) {
     const turnEntity = init.inCombat ? (init.entries[init.currentIndex]?.entityId ?? '') : '';
     const round = init.inCombat ? init.round : 0;
     const actor = s.input.actor ?? '';
-    return `${st.mode}|${s.input.mode.kind}|${actor}|${round}|${turnEntity}`;
+    return `${st.mode}|${s.input.mode.kind}|${actor}|${round}|${turnEntity}|${st.seq}|${!!st.pendingReaction}`;
   });
 
   const pinKey = `${pinScope}|${modal ? 1 : 0}`;
@@ -483,7 +502,10 @@ export function GameUI(props: GameUIProps) {
         session.input.mode.kind === 'targeting' &&
         e.target instanceof Element &&
         Boolean(e.target.closest('[data-lp-portrait-target]'));
-      if (portraitTarget) {
+      const onPreview =
+        e.target instanceof Element &&
+        e.target.closest('.lp-hover.has-angles, .lp-angles, .lp-hand-preview, .lp-hand-vision');
+      if (portraitTarget || (onPreview && !isCameraDrag(e.buttons, e.altKey))) {
         store.update((s) => (s.hoverSuppressed ? { ...s, hoverSuppressed: false } : s));
         return;
       }
@@ -557,7 +579,7 @@ export function GameUI(props: GameUIProps) {
     `mode-${mode}`,
     targeting ? 'is-targeting' : '',
     modal ? 'has-modal' : '',
-    settings.reducedMotion ? 'is-reduced-motion' : '',
+    reducedMotion ? 'is-reduced-motion' : '',
     props.className ?? '',
   ]
     .filter(Boolean)

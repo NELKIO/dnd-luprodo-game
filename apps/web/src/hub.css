@@ -74,6 +74,7 @@ body,
   --hub-util-hover: #1b2240;
 }
 .hub-bar,
+.hub a.hub-btn,
 .hub button {
   display: flex;
   align-items: center;
@@ -96,6 +97,7 @@ body,
   padding: 0;
   border: 0;
 }
+.hub .hub-btn,
 .hub button,
 .hub select {
   font: inherit;
@@ -112,6 +114,7 @@ body,
   color: var(--hub-text);
   padding: 6px 10px;
 }
+.hub a.hub-btn:hover,
 .hub button:enabled:hover,
 .hub select:hover {
   border-color: var(--hub-accent);
@@ -187,6 +190,7 @@ body,
   gap: 8px;
 }
 .hub .hub-btn {
+  text-decoration: none;
   font: 700 20px var(--hub-font-title);
   padding: 9px 18px;
   background: var(--hub-btn-bg);
@@ -319,6 +323,7 @@ body,
   .hub {
     background-attachment: scroll;
   }
+  .hub a.hub-btn,
   .hub button {
     min-height: 44px;
     min-width: 44px;
@@ -423,7 +428,7 @@ body,
     column-gap: 14px;
   }
   .hub-trials {
-    grid-row: 1 / span 5;
+    grid-row: 1 / span 6;
     grid-column: 2;
     align-content: center;
     margin: 0;

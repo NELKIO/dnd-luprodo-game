@@ -23,6 +23,8 @@ import {
   systemHubPreset,
 } from './url';
 
+const DmDesk = lazy(() => import('./dm/DmDesk').then((m) => ({ default: m.DmDesk })));
+const DmProjector = lazy(() => import('./dm/DmProjector').then((m) => ({ default: m.DmProjector })));
 const GameHost = lazy(() => import('./GameHost').then((m) => ({ default: m.GameHost })));
 const CharacterCreator = lazy(() =>
   import('./creator/CharacterCreator').then((m) => ({ default: m.CharacterCreator })),
@@ -355,6 +357,11 @@ function App() {
         route={route}
         {...(initialSave ? { initialSave } : {})}
         {...(battleConfig ? { battleConfig } : {})}
+        onBattleRestart={(config) => {
+          setBattleConfig(config);
+          setLastBattleConfig(config);
+          writeStoredSimBattle(config);
+        }}
         onRoute={patchGame}
         onExit={onExitGame}
         onHub={toHub}
@@ -368,9 +375,19 @@ const container = document.getElementById('root') as (HTMLElement & { __lpRoot?:
 if (container) {
   container.__lpRoot ??= createRoot(container);
   initAssetCssVars();
+  // Standalone windows: never mount the hub, audio or private editor on the player display.
+  const query = new URLSearchParams(window.location.search);
+  const page = query.get('page');
+  const lang = query.get('lang') === 'en' ? 'en' : 'ru';
   container.__lpRoot.render(
     <ErrorBoundary onReset={() => window.location.assign(window.location.pathname)}>
-      <App />
+      {page === 'dm' || page === 'dm-projector' ? (
+        <Suspense fallback={null}>
+          {page === 'dm' ? <DmDesk lang={lang} /> : <DmProjector id={query.get('desk') ?? ''} lang={lang} />}
+        </Suspense>
+      ) : (
+        <App />
+      )}
     </ErrorBoundary>,
   );
 }

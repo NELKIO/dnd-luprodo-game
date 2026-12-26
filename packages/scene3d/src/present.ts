@@ -103,6 +103,8 @@ export interface PresentApi {
   /** Освежить снаряжение по состоянию. */
   refreshEquipment(id: EntityId): void;
   hitStop?(seconds: number): void;
+  /** Read live: the player can change the setting during a packet. */
+  reducedMotion?(): boolean;
   shake(strength: number): void;
   /** Короткая вспышка света в точке (попадание, взрыв): из пула источников сцены. */
   flash(at: THREE.Vector3, color: string, intensity?: number, seconds?: number): void;
@@ -112,6 +114,7 @@ export interface PresentApi {
   /** Optional director bindings. Follow and pan subscriptions return scoped releases. */
   focusPoint?(point: Vec3): void;
   isInSafeFrame?(point: Vec3, margin?: number): boolean;
+  isOnScreen?(point: Vec3): boolean;
   followEntity?(id: EntityId, opts?: { onlyIfOffCenter?: boolean }): () => void;
   followPoint?(source: () => Vec3 | null | undefined, damping: number): () => void;
   onCameraPan?(listener: () => void): () => void;
@@ -197,6 +200,7 @@ export function guardPresentApi(api: PresentApi, check: () => void): PresentApi 
       if (typeof v !== 'function') return v;
       return (...args: unknown[]) => {
         check();
+        if (p === 'shake' && t.reducedMotion?.()) return;
         return (v as (...a: unknown[]) => unknown).apply(t, args);
       };
     },
@@ -984,7 +988,8 @@ function createRun(
   async function performMove(e: Extract<GameEvent, { t: 'moved' }>, jump = e.kind === 'jump') {
     const { actor, path } = e;
     const forced = e.kind === 'forced';
-    if (forced) await camera?.acquire(path[0], false);
+    if (api.reducedMotion?.()) camera?.frame(path.at(-1), false);
+    else if (forced) await camera?.acquire(path[0], false);
     impact([e]);
     const stop = camera?.move(actor, forced);
     try {

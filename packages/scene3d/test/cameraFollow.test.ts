@@ -170,6 +170,31 @@ function setup(followTurns = true) {
 }
 
 describe('active combat camera', () => {
+  it('reduced motion suppresses critical shake and frames only the distant target, never the projectile', async () => {
+    const { api, presenter, followPoint, focusPoint, flights } = setup();
+    const critical = cast('ranged');
+    for (const e of critical) if (e.t === 'damage') e.crit = true;
+    api.reducedMotion = () => true;
+    await presenter.present(critical);
+    expect(api.shake).not.toHaveBeenCalled();
+    expect(followPoint).not.toHaveBeenCalled();
+    expect(focusPoint).toHaveBeenCalledTimes(1);
+    expect(focusPoint).toHaveBeenCalledWith(expect.objectContaining({ x: 15 }));
+    expect(flights).toHaveLength(1);
+    api.reducedMotion = () => false;
+    await presenter.present(critical);
+    expect(api.shake).toHaveBeenCalled();
+  });
+
+  it('reduced motion keeps the composition for a visible target even outside the central safe zone', async () => {
+    const { api, presenter, focusPoint, followPoint } = setup();
+    api.reducedMotion = () => true;
+    api.isOnScreen = () => true;
+    api.isInSafeFrame = () => false;
+    await presenter.present(cast('magicMissile', ['hero', 'other']));
+    expect(focusPoint).not.toHaveBeenCalled();
+    expect(followPoint).not.toHaveBeenCalled();
+  });
   it.each(['walk', 'dash', 'jump'] as const)(
     'follows rendered enemy %s throughout the move, ignoring airborne Y',
     async (kind) => {

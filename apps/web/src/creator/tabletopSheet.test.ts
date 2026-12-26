@@ -4,6 +4,7 @@ import { appContent, appT } from '../content';
 import { catalogOf, newDraft, setLevel, setSubclass } from './draftOps';
 import { sheetAttacks } from './sheetAttacks';
 import {
+  adjustHp,
   CONDITIONS,
   damage,
   exhaustionPenalty,
@@ -11,6 +12,7 @@ import {
   heal,
   longRest,
   readSession,
+  resolveConcentration,
   rollCustom,
   rollD20,
   rollDamage,
@@ -31,6 +33,35 @@ function fixture(classId: string, level = 5, sub?: string) {
   return { draft, preview, limits, s: sessionFor(limits) };
 }
 describe('tabletop session', () => {
+  it.each([
+    [7, 10],
+    [25, 12],
+    [80, 30],
+  ])('uses the entire %i damage before temporary HP for DC %i', (amount, dc) => {
+    const { s, limits } = fixture('wizard');
+    const focused = { ...s, tempHp: 100, concentrating: true, concentration: 'Web' };
+    const hit = sessionFor(limits, damage(focused, amount));
+    expect(hit).toMatchObject({ currentHp: s.maxHp, tempHp: 100 - amount, concentrationChecks: [dc] });
+    expect(resolveConcentration(hit, dc)).toMatchObject({ concentrating: true, concentrationChecks: [] });
+    expect(resolveConcentration(hit, dc - 1)).toMatchObject({
+      concentrating: false,
+      concentration: '',
+      concentrationChecks: [],
+    });
+  });
+  it('queues separate sources, ignores corrections and clears all pending checks on knockout', () => {
+    const { s } = fixture('fighter');
+    const focused = { ...s, tempHp: 30, concentrating: true, concentration: 'Bless' };
+    expect(adjustHp(focused, -1)).toMatchObject({ tempHp: 30, currentHp: s.maxHp - 1, concentrationChecks: [] });
+    expect(damage(focused, 0).concentrationChecks).toEqual([]);
+    expect(damage(s, 1).concentrationChecks).toEqual([]);
+    const hit = damage(damage(focused, 7), 25);
+    expect(hit.concentrationChecks).toEqual([10, 12]);
+    expect(resolveConcentration(hit).concentrationChecks).toEqual([12]);
+    for (const down of [damage(hit, hit.currentHp), adjustHp(hit, -hit.currentHp)]) {
+      expect(down).toMatchObject({ currentHp: 0, concentrating: false, concentration: '', concentrationChecks: [] });
+    }
+  });
   it('absorbs damage before HP, stops concentration on knockout and clears death saves only on revival', () => {
     const { s } = fixture('fighter');
     const shielded = { ...s, currentHp: 6, tempHp: 8, concentrating: true, concentration: 'Bless' };

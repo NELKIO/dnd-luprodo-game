@@ -42,7 +42,14 @@ test('Тач: выбор цели не выполняет действие, уд
   await page.locator('.lp-hand-party').tap();
   await page.locator('.lp-hand-options > button').nth(1).tap();
   await page.locator('.lp-window__close').tap();
-  await page.locator('.lp-hand-rail > .lp-hand-icon').tap();
+  const rail = page.locator('.lp-hand-rail');
+  const vision = rail.getByRole('button', { name: 'Обзор врагов', exact: true });
+  await vision.tap();
+  await expect(vision).toHaveAttribute('aria-pressed', 'true');
+  await vision.tap();
+  await expect(vision).toHaveAttribute('aria-pressed', 'false');
+  expect(await seq()).toBe(before);
+  await rail.getByRole('button', { name: 'Меню', exact: true }).tap();
   await expect(page.locator('.lp-pause')).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(844);
   expect(errors).toEqual([]);

@@ -61,7 +61,15 @@ export interface SaveStorage {
   key?(index: number): string | null;
 }
 
-export type SaveErrorCode = 'invalidSlot' | 'invalidState' | 'storageFailed';
+export interface SaveWriteResult {
+  ok: boolean;
+  storage: 'persistent' | 'memory';
+  reason?: 'storageUnavailable' | 'quotaExceeded';
+  savedAt?: number;
+}
+
+export type SaveStorageStatus = Pick<SaveWriteResult, 'storage' | 'reason'>;
+export type SaveErrorCode = 'invalidSlot' | 'invalidState';
 
 export class SaveError extends Error {
   constructor(
@@ -108,9 +116,10 @@ export function createMemoryStorage(initial?: Record<string, string>): SaveStora
   };
 }
 
-let memoryFallback: SaveStorage | null = null;
+const memoryFallback = createMemoryStorage();
+const quotaBlocked = new WeakSet<SaveStorage>();
 
-function isQuotaExceededError(err: unknown): boolean {
+export function isQuotaExceededError(err: unknown): boolean {
   if (typeof err !== 'object' || err === null) return false;
   const name = (err as { name?: unknown }).name;
   return name === 'QuotaExceededError' || name === 'NS_ERROR_DOM_QUOTA_REACHED';
@@ -130,16 +139,37 @@ export function defaultSaveStorage(): SaveStorage {
       try {
         ls.setItem(SAVE_PROBE_KEY, '1');
         ls.removeItem(SAVE_PROBE_KEY);
+        quotaBlocked.delete(ls);
       } catch (err) {
         if (!isQuotaExceededError(err)) throw err;
+        quotaBlocked.add(ls);
       }
       return ls;
     }
   } catch {
     // недоступен — ниже fallback
   }
-  memoryFallback ??= createMemoryStorage();
   return memoryFallback;
+}
+
+export function getSaveStorageStatus(storage = defaultSaveStorage()): SaveStorageStatus {
+  if (storage === memoryFallback) return { storage: 'memory', reason: 'storageUnavailable' };
+  if (quotaBlocked.has(storage)) return { storage: 'persistent', reason: 'quotaExceeded' };
+  return { storage: 'persistent' };
+}
+
+/** Одна атомарная замена. Не удаляем старый ключ и не подменяем ошибку квоты записью в память. */
+export function writeLocalValue(storage: SaveStorage, key: string, value: string): SaveWriteResult {
+  const kind = getSaveStorageStatus(storage).storage;
+  try {
+    storage.setItem(key, value);
+    quotaBlocked.delete(storage);
+    return { ok: true, ...getSaveStorageStatus(storage) };
+  } catch (error) {
+    const quota = isQuotaExceededError(error);
+    if (quota) quotaBlocked.add(storage);
+    return { ok: false, storage: kind, reason: quota ? 'quotaExceeded' : 'storageUnavailable' };
+  }
 }
 
 // ───────────────────────────── состояние ─────────────────────────────
@@ -239,7 +269,7 @@ export function parseSaveRecord(x: unknown): SaveRecord | null {
   if (typeof r.preset !== 'string' || !(SAVE_PRESETS as readonly string[]).includes(r.preset)) return null;
   const state = cleanState(r.state);
   if (!state) return null;
-  const scenarioId = typeof r.scenarioId === 'string' && r.scenarioId ? r.scenarioId : state.scenarioId;
+  const scenarioId = state.scenarioId ?? (typeof r.scenarioId === 'string' ? r.scenarioId : undefined);
   const record: SaveRecord = {
     schemaVersion: SAVE_SCHEMA_VERSION,
     slot: r.slot,
@@ -319,7 +349,12 @@ function writeIndex(storage: SaveStorage, metas: SaveSlotMeta[]): void {
   try {
     storage.setItem(SAVE_INDEX_KEY, JSON.stringify([...metas].sort(bySavedAtDesc)));
   } catch {
-    // индекс — кэш: при ошибке он восстановится по записям
+    // Не оставляем старую дату/главу при перезаписи существующего слота под квотой.
+    try {
+      if (storage.key) storage.removeItem(SAVE_INDEX_KEY);
+    } catch {
+      // Кэш недоступен. Сами записи не пострадали.
+    }
   }
 }
 
@@ -356,15 +391,25 @@ export function rebuildSaveIndex(storage: SaveStorage): SaveSlotMeta[] {
 }
 
 /**
- * Сохранить состояние в слот: копия, без `rng.bias`, JSON + индекс. Возвращает записанную запись.
- * Бросает `SaveError` (`invalidSlot` / `invalidState` / `storageFailed`, например переполнение квоты).
+ * Результат и сам снимок для немедленного экспорта, даже при отказе записи. savedAt — время снимка.
+ * В JSON и индекс попадают только поля SaveRecord, не статус хранилища.
  */
-export function saveGame(storage: SaveStorage, slot: SaveSlotId, state: GameState, meta: SaveMeta): SaveRecord {
-  return storeSaveRecord(storage, createSaveRecord(slot, state, meta));
+export function saveGame(
+  storage: SaveStorage,
+  slot: SaveSlotId,
+  state: GameState,
+  meta: SaveMeta,
+): SaveRecord & SaveWriteResult {
+  const record = createSaveRecord(slot, state, meta);
+  return { ...record, ...storeSaveRecord(storage, record) };
 }
 
 /** Записать готовую запись (например, из `importSaveJson`), при необходимости — в другой слот. */
-export function storeSaveRecord(storage: SaveStorage, record: SaveRecord, slot: SaveSlotId = record.slot): SaveRecord {
+export function storeSaveRecord(
+  storage: SaveStorage,
+  record: SaveRecord,
+  slot: SaveSlotId = record.slot,
+): SaveWriteResult {
   if (!isSaveSlotId(slot)) throw new SaveError('invalidSlot', `saves.invalidSlot: ${String(slot)}`);
   const normalized = parseSaveRecord({ ...record, slot });
   if (!normalized) throw new SaveError('invalidState', 'saves.invalidRecord');
@@ -374,15 +419,12 @@ export function storeSaveRecord(storage: SaveStorage, record: SaveRecord, slot: 
   } catch (cause) {
     throw new SaveError('invalidState', 'saves.invalidRecord', { cause });
   }
-  try {
-    storage.setItem(saveKey(slot), serialized);
-  } catch (cause) {
-    throw new SaveError('storageFailed', 'saves.storageFailed', { cause });
-  }
+  const result = writeLocalValue(storage, saveKey(slot), serialized);
+  if (!result.ok) return result;
   const index = (readIndex(storage) ?? rebuildSaveIndex(storage)).filter((m) => m.slot !== slot);
   index.push(metaOf(normalized));
   writeIndex(storage, index);
-  return normalized;
+  return { ...result, savedAt: normalized.savedAt };
 }
 
 /** Загрузить слот; `null` — пусто, битый JSON, чужая версия схемы или невалидное состояние. */
@@ -439,6 +481,22 @@ export function latestSave(storage: SaveStorage): SaveRecord | null {
     if (r) return r;
   }
   return null;
+}
+
+/** Варианты вступления делят главу, но не id сценария и не кэш старта. */
+export function chapterId(scenario?: string): string {
+  if (!scenario || scenario === 'stage0-trial-standard' || scenario === 'stage0-trial-flourRuse') return 'stage0-trial';
+  return scenario;
+}
+
+export function latestChapterSave(storage: SaveStorage, scenario?: string): SaveRecord | null {
+  let best: SaveRecord | null = null;
+  for (const { slot } of listSaves(storage)) {
+    const r = loadGame(storage, slot);
+    if (!r || r.mode === 'ended' || chapterId(r.scenarioId) !== chapterId(scenario)) continue;
+    if (!best || r.savedAt > best.savedAt) best = r;
+  }
+  return best;
 }
 
 /** Есть ли хотя бы одно валидное сохранение. */

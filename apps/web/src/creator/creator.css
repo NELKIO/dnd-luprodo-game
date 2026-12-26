@@ -62,6 +62,48 @@
   outline-offset: 2px;
 }
 
+.cc .cc-dm {
+  text-decoration: none;
+  color: var(--cc-gold);
+}
+.cc .cc-dm:hover {
+  border-color: var(--cc-gold);
+}
+.cc-advice,
+.tt-focus {
+  display: grid;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--cc-line);
+  border-radius: var(--cc-radius-sm);
+  background: linear-gradient(110deg, #67412638, #15102160);
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.cc-advice :where(.cc-sheet__sub) {
+  margin: 0;
+  color: var(--cc-gold);
+}
+.cc-advice strong {
+  color: #a9dec1;
+}
+.cc-advice :where([data-group="synergies"]) strong {
+  color: #b7cafa;
+}
+.cc-advice :where([data-group="warnings"]) strong {
+  color: #ffb097;
+}
+.cc-advice p {
+  margin: 2px 0;
+}
+.tt-focus {
+  border-color: var(--cc-gold);
+}
+.tt-result :where(.cc-btn) {
+  margin: 4px;
+}
+
 /* ——— Шапка ——— */
 
 .cc-head {
@@ -2942,6 +2984,10 @@
   border-color: var(--cc-gold);
   text-shadow: 0 0 8px #fba83788;
 }
+.tt-health .tt-focus strong {
+  font-size: 15px;
+  line-height: 1.4;
+}
 .tt .tt-result small {
   color: inherit;
 }
@@ -3061,6 +3107,8 @@
   }
   .cc[data-playing] .cc-head,
   .tt-head button,
+  .cc .cc-dm,
+  .tt-focus,
   .tt-health > .cc-row,
   .tt-health > button,
   .tt-tray,

@@ -5,7 +5,7 @@
  * — клик по любому портрету в полосе (союзник ИЛИ враг) фокусирует камеру и подсвечивает существо на карте.
  */
 import type { InitiativeEntryVM } from '@luprodo/game';
-import { type CSSProperties, memo, useContext, useEffect, useRef } from 'react';
+import { type CSSProperties, memo, useContext, useEffect, useRef, useState } from 'react';
 import { summonIconFor } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { TurnBadge } from '../components/Bits';
@@ -16,6 +16,7 @@ import { deepEqual } from '../store';
 import { TipStoreContext, useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 import { targetPortrait } from './portraitTarget';
+import { bondLabel, summonBond } from './summonBond';
 
 type SharedTurnFields = {
   inTurnGroup?: boolean;
@@ -28,6 +29,7 @@ type TurnGroupInput = {
 };
 
 type SummonMeta = {
+  bond: ReturnType<typeof summonBond>;
   icon?: string;
   kind?: string;
 };
@@ -76,6 +78,7 @@ export function InitiativeBar(_: SlotProps) {
           ent?.modelKey ?? (e.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined),
         );
         summons[e.entityId] = {
+          bond: summonBond(s, e.entityId),
           ...(icon ? { icon } : {}),
           ...(ent?.templateId ? { kind: ent.templateId } : {}),
         };
@@ -91,6 +94,19 @@ export function InitiativeBar(_: SlotProps) {
   });
   const list = useRef<HTMLOListElement>(null);
   const { mobile } = useUi();
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+  const active = hoverId ?? focusId ?? data.init.entries.find((e) => e.hovered)?.entityId;
+  const paired = new Set<string>();
+  if (active) {
+    for (const [summonId, meta] of Object.entries(data.summons)) {
+      const ownerId = meta.bond?.ownerId;
+      if (ownerId && (summonId === active || ownerId === active)) {
+        paired.add(ownerId);
+        paired.add(summonId);
+      }
+    }
+  }
   const current = data.init.entries[data.init.currentIndex]?.entityId;
   useEffect(() => {
     if (!mobile || !current) return;
@@ -111,6 +127,9 @@ export function InitiativeBar(_: SlotProps) {
             inspected={!!e.inspected || data.inspected === e.entityId}
             targeting={data.targeting}
             summon={data.summons[e.entityId]}
+            paired={paired.has(e.entityId)}
+            onHover={setHoverId}
+            onFocus={setFocusId}
             legendary={data.legendary[e.entityId]}
           />
         ))}
@@ -125,6 +144,9 @@ const InitEntry = memo(
     index: number;
     inspected: boolean;
     targeting: boolean;
+    paired: boolean;
+    onHover(id: string | null): void;
+    onFocus(id: string | null): void;
     summon?: SummonMeta | undefined;
     legendary?: LegendaryPool[] | undefined;
   }) {
@@ -147,6 +169,7 @@ const InitEntry = memo(
       'lp-init',
       `is-${e.faction}`,
       isSummon ? 'is-summon' : '',
+      props.paired ? 'is-bonded' : '',
       e.current ? 'is-current' : '',
       e.acted ? 'is-acted' : '',
       inTurnGroup ? 'is-turn-group' : '',
@@ -162,6 +185,7 @@ const InitEntry = memo(
       .filter(Boolean)
       .join(' ');
     const name = t(e.name);
+    const bond = bondLabel(t, props.summon?.bond);
     const frameTitle =
       canSwitchTurn && !e.current ? t('ui.initiative.switchTurn') : t('ui.hud.focusTarget', { who: name });
     const hpPct = e.hp && e.hp.max > 0 ? Math.max(0, Math.min(100, (e.hp.shown / e.hp.max) * 100)) : 0;
@@ -187,16 +211,26 @@ const InitEntry = memo(
           type="button"
           className="lp-init__frame lp-portrait-frame"
           data-lp-portrait-target="1"
-          aria-label={name}
+          aria-label={bond ? `${name} · ${bond}` : name}
           aria-current={e.current ? 'true' : undefined}
           aria-pressed={props.inspected || undefined}
-          title={props.targeting ? undefined : frameTitle}
+          title={props.targeting ? undefined : bond || frameTitle}
           {...tip}
+          onFocus={(ev) => {
+            tip.onFocus?.(ev);
+            props.onFocus(e.entityId);
+          }}
+          onBlur={() => {
+            tip.onBlur?.();
+            props.onFocus(null);
+          }}
           onPointerEnter={(ev) => {
+            props.onHover(e.entityId);
             tip.onPointerEnter?.(ev);
             if (props.targeting && !mobile) session.input.pointerMove(pickOf());
           }}
           onPointerLeave={() => {
+            props.onHover(null);
             tip.onPointerLeave?.();
             if (props.targeting && !mobile) session.input.clearHover?.();
           }}
@@ -231,7 +265,7 @@ const InitEntry = memo(
             <PortraitImg portrait={e.portrait} name={name} />
           )}
           {isSummon ? (
-            <span className="lp-init__summon" title={t('ui.initiative.summon')}>
+            <span className="lp-init__summon" title={bond || t('ui.initiative.summon')}>
               <Glyph name="sparkles" />
             </span>
           ) : null}

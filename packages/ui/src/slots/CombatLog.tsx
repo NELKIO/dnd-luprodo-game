@@ -4,7 +4,7 @@
  * урон — с костями и типом. «Кость с историей»: у урона — ссылка на бросок, который его вызвал.
  */
 import type { CombatLogKind, CombatLogLineVM } from '@luprodo/game';
-import { type CSSProperties, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { damageRollLinks } from '../adapters/rolls';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useFocusRoll, useSessionStateValue, useUi, useUiState } from '../context';
@@ -12,6 +12,7 @@ import type { RollBreakdown } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import { deepEqual } from '../store';
 import type { SlotProps } from '../types';
+import { DecisiveBonus } from './DecisiveBonus';
 
 const KIND_GLYPH: Record<CombatLogKind, GlyphName> = {
   roll: 'd20',
@@ -46,11 +47,12 @@ function showOutcomeForLog(roll: RollBreakdown): boolean {
 }
 
 /** Полный разбор броска. */
-export function RollDetail(props: { roll: RollBreakdown }) {
+export function RollDetail(props: { roll: RollBreakdown } & Pick<CombatLogLineVM, 'decisiveBonus'>) {
   const t = useT();
   const r = props.roll;
   const good = r.outcome === 'success' || r.outcome === 'critSuccess';
   const showOutcome = showOutcomeForLog(r);
+  const bonus = props.decisiveBonus ?? props.roll.decisiveBonus;
   return (
     <div className={`lp-rolldetail ${good ? 'is-good' : 'is-bad'}`}>
       <div className="lp-rolldetail__dice">
@@ -91,6 +93,7 @@ export function RollDetail(props: { roll: RollBreakdown }) {
         {r.target ? <span>{t(`ui.combatLog.vs.${r.target.kind}`, { n: r.target.value })}</span> : null}
         {showOutcome ? <span className="lp-rolldetail__outcome">{t(outcomeKey(r))}</span> : null}
       </div>
+      {good && bonus ? <DecisiveBonus summary={bonus} roll={r} /> : null}
     </div>
   );
 }
@@ -106,10 +109,7 @@ const LogLine = memo(
   }) {
     const t = useT();
     const l = props.line;
-    const ref = useRef<HTMLLIElement>(null);
-    useEffect(() => {
-      if (props.focused) ref.current?.scrollIntoView({ block: 'nearest' });
-    }, [props.focused]);
+
     if (l.kind === 'round')
       return (
         <li className="lp-log__round">
@@ -129,7 +129,7 @@ const LogLine = memo(
       .filter(Boolean)
       .join(' ');
     return (
-      <li ref={ref} className={cls} style={dmgStyle}>
+      <li className={cls} style={dmgStyle}>
         <div className="lp-log__row">
           <span className="lp-log__icon">
             <Glyph name={KIND_GLYPH[l.kind]} />
@@ -183,7 +183,9 @@ const LogLine = memo(
             ))}
           </div>
         ) : null}
-        {l.roll && props.open ? <RollDetail roll={l.roll} /> : null}
+        {l.roll && props.open ? (
+          <RollDetail roll={l.roll} {...(l.decisiveBonus ? { decisiveBonus: l.decisiveBonus } : {})} />
+        ) : null}
       </li>
     );
   },
@@ -196,6 +198,25 @@ const LogLine = memo(
     (a.line === b.line || deepEqual(a.line, b.line)),
 );
 
+export function atLogEnd(el: Pick<HTMLElement, 'scrollTop' | 'clientHeight' | 'scrollHeight'>) {
+  return el.scrollHeight - el.scrollTop - el.clientHeight < 28;
+}
+
+export function unreadLines(lines: readonly { id: string }[], lastRead: string | null) {
+  if (!lastRead) return 0;
+  const index = lines.findLastIndex((line) => line.id === lastRead);
+  return index < 0 ? 0 : lines.length - index - 1;
+}
+
+export function LogCatchUp({ count, onClick }: { count: number; onClick(): void }) {
+  const t = useT();
+  return count > 0 ? (
+    <button type="button" className="lp-log__more" onClick={onClick}>
+      {t('ui.combatLog.more', { n: count })}
+    </button>
+  ) : null;
+}
+
 export function CombatLog(_: SlotProps) {
   const { setWindows, setFocusRoll } = useUi();
   const focusRoll = useFocusRoll();
@@ -207,7 +228,26 @@ export function CombatLog(_: SlotProps) {
   const links = useMemo(() => damageRollLinks(lines), [lines]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const listRef = useRef<HTMLOListElement>(null);
-  const last = lines[lines.length - 1]?.id;
+  // Keep the compact window's first row mounted while reading, even as the last 40 shift.
+  const [reading, setReading] = useState<{ first: string; last: string } | null>(null);
+  const last = lines.at(-1)?.id;
+  const focusIndex = focusRoll ? lines.findLastIndex((l) => l.roll?.id === focusRoll) : -1;
+  const pastWindow = focusIndex >= 0 && focusIndex < lines.length - 40;
+  const first = reading ? lines.findIndex((l) => l.id === reading.first) : -1;
+  const shown = expanded || pastWindow ? lines : lines.slice(first >= 0 ? first : -40);
+  const trackScroll = () => {
+    const el = listRef.current;
+    if (!el?.clientHeight) return;
+    const start = shown[0]?.id;
+    if (atLogEnd(el)) setReading(null);
+    else if (start && last) setReading((prev) => prev ?? { first: start, last });
+  };
+  const follow = () => {
+    setReading(null);
+    setFocusRoll(null);
+    const el = listRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  };
   const onToggle = useCallback((id: string) => {
     setOpen((o) => ({ ...o, [id]: !o[id] }));
   }, []);
@@ -217,13 +257,25 @@ export function CombatLog(_: SlotProps) {
     },
     [setFocusRoll],
   );
-  // biome-ignore lint/correctness/useExhaustiveDependencies: прокрутка к новой строке
-  useEffect(() => {
-    if (focusRoll) return;
+  useLayoutEffect(() => {
+    if (pastWindow && !expanded) setWindows((w) => ({ ...w, logExpanded: true }));
+  }, [pastWindow, expanded, setWindows]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: restore only on append/window changes, not on user scroll
+  useLayoutEffect(() => {
     const el = listRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    if (!reading || first < 0) {
+      el.scrollTop = el.scrollHeight;
+      if (reading) setReading(null);
+    }
   }, [last, expanded]);
-  const shown = expanded ? lines : lines.slice(-40);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: opening details can move the bottom without a scroll event
+  useLayoutEffect(() => {
+    if (focusRoll) listRef.current?.querySelector('.is-focused')?.scrollIntoView({ block: 'nearest' });
+    trackScroll();
+  }, [focusRoll, expanded]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: remeasure after the user expands or closes a breakdown
+  useLayoutEffect(() => trackScroll(), [open]);
   return (
     <section className={`lp-log lp-frame ${expanded ? 'is-expanded' : ''}`} aria-label={t('ui.combatLog.title')}>
       <header className="lp-log__head">
@@ -231,19 +283,23 @@ export function CombatLog(_: SlotProps) {
           <Glyph name="scroll" />
           {t('ui.combatLog.title')}
         </span>
+        <LogCatchUp count={unreadLines(lines, reading?.last ?? null)} onClick={follow} />
         <button
           type="button"
           className="lp-btn lp-btn--icon lp-log__expand"
           title={t(expanded ? 'ui.combatLog.collapse' : 'ui.combatLog.expand')}
-          onClick={() => setWindows((w) => ({ ...w, logExpanded: !w.logExpanded }))}
+          onClick={() => {
+            if (expanded) follow();
+            setWindows((w) => ({ ...w, logExpanded: !w.logExpanded }));
+          }}
         >
           <Glyph name={expanded ? 'close' : 'book'} />
         </button>
       </header>
-      <ol className="lp-log__list" ref={listRef}>
+      <ol className="lp-log__list" ref={listRef} onScroll={trackScroll}>
         {shown.length === 0 ? <li className="lp-log__empty">{t('ui.combatLog.empty')}</li> : null}
         {shown.map((l) => {
-          const isFocus = !!focusRoll && l.roll?.id === focusRoll;
+          const isFocus = lines[focusIndex] === l;
           return (
             <LogLine
               key={l.id}

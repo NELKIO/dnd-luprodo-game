@@ -67,7 +67,7 @@ import {
   toggleSkill,
   toggleSpell,
 } from './draftOps';
-import { autoLevelUpDraft, fallbackLevelUpDraft } from './levelUpClient';
+import { autoLevelUpDraft } from './levelUpClient';
 
 const ABILITY_KEYS_TEST = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
 const FEAT_ABILITY_MIN: Readonly<Record<string, readonly (typeof ABILITY_KEYS_TEST)[number][]>> = {
@@ -116,10 +116,8 @@ describe('character creator draftOps', () => {
     return d;
   }
 
-  describe.each([
-    ['client', autoLevelUpDraft],
-    ['standalone', fallbackLevelUpDraft],
-  ] as const)('instant leveling · %s', (_, levelUp) => {
+  describe('instant leveling · game engine', () => {
+    const levelUp = autoLevelUpDraft;
     it('advances 1 → 5 with an accurate preview, preserving player choices and equipment', () => {
       const first = setLevel(content, newDraft(content, 'Nyx', 'wizard'), 1);
       const snapshot = structuredClone(first);
@@ -202,10 +200,10 @@ describe('character creator draftOps', () => {
       expect(summary.nextAc).toBeGreaterThanOrEqual(summary.prevAc);
     });
   });
-  it('fills the standalone engine across all twelve classes without exceeding limits', () => {
+  it('fills the game engine across all twelve classes without exceeding limits', () => {
     for (const cls of catalog.classes) {
       const first = setLevel(content, newDraft(content, 'Hero', cls.id), 1);
-      const { draft } = fallbackLevelUpDraft(content, first, 16);
+      const { draft } = autoLevelUpDraft(content, first, 16);
       valid(draft);
       const o = levelOptions(content, draft);
       if (!o) throw Error('missing class');

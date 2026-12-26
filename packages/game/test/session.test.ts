@@ -352,6 +352,11 @@ describe('createSession (live)', () => {
       await flushMicrotasks(20);
       expect(idleSpy).toHaveBeenCalledTimes(1);
 
+      expect(s.vm.aiHalted).toMatchObject({ actorId: aiActor.id, reason: expect.any(String) });
+      expect(s.vm.initiative().aiHalted).toEqual(s.aiHalted);
+      expect(stateCalls).toBe(1); // The UI sees the halt without a fabricated game event.
+      expect(eventCalls).toBe(0);
+
       // Calling setAutoAi(true) again on the stuck state does not spin-loop.
       s.setAutoAi?.(true);
       await flushMicrotasks(20);
@@ -366,17 +371,38 @@ describe('createSession (live)', () => {
       await flushMicrotasks(20);
       expect(idleSpy).toHaveBeenCalledTimes(2);
 
+      expect(s.aiHalted).toEqual({ actorId: aiActor.id, reason: 'aiLoopFailed' });
+      expect(stateCalls).toBe(3); // Previous halt, reset and the new halt.
+      const gate = deferred();
+      s.presentation.attach({ present: () => gate.promise });
+      s.presentation.enqueue([{ t: 'turnStarted', actor: aiActor.id, seq: broken.seq }]);
+      s.retryAiStep?.();
+      expect(idleSpy).toHaveBeenCalledTimes(2);
+      gate.resolve();
+      await flushMicrotasks(20);
+      s.retryAiStep?.();
+      s.retryAiStep?.();
+      expect(s.aiHalted).toBeUndefined();
+      await flushMicrotasks(20);
+      expect(idleSpy).toHaveBeenCalledTimes(3);
+      expect(s.aiHalted?.actorId).toBe(aiActor.id);
+      expect(s.getState().seq).toBe(broken.seq);
+      expect(eventCalls).toBe(0);
+
       // debug.load with wrong mapId throws game.unknownMap.
       const wrongMap = structuredClone(st);
       wrongMap.mapId = 'nonexistent_map';
       expect(() => s.debug.load(wrongMap)).toThrow('game.unknownMap');
 
-      // setAutoAi(false) pauses AI before loading a valid state.
+      // A retry invalidated by a new epoch must never act on the replacement state.
+      s.retryAiStep?.();
       s.setAutoAi?.(false);
+      const beforeLoad = stateCalls;
       s.debug.load(st);
-      expect(stateCalls).toBe(2);
+      expect(stateCalls).toBe(beforeLoad + 1);
       await flushMicrotasks(8);
-      expect(idleSpy).toHaveBeenCalledTimes(2);
+      expect(s.aiHalted).toBeUndefined();
+      expect(idleSpy).toHaveBeenCalledTimes(4);
 
       // dispose() clears subscribers and detaches presenter.
       const attachSpy = vi.spyOn(s.presentation, 'attach');

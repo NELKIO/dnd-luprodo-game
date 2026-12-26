@@ -65,6 +65,17 @@ export function MobileBar(props: SlotProps) {
             {lights}
           </div>
         )}
+        {combat && (
+          <button
+            type="button"
+            className="lp-hand-icon lp-hand-vision"
+            aria-label={t('ui.touch.vision')}
+            aria-pressed={vision}
+            onClick={() => input.setVisionOverlay?.(!vision)}
+          >
+            <Glyph name="eye" />
+          </button>
+        )}
         <button
           type="button"
           className="lp-hand-icon"
@@ -113,9 +124,7 @@ export function MobileBar(props: SlotProps) {
                     setWindows((w) => ({ ...w, logExpanded: true }));
                   }}
                 />
-                {combat ? (
-                  sight
-                ) : (
+                {!combat && (
                   <Tool icon="chain" label={t('ui.touch.group')} active={linked} onClick={() => input.toggleGroup()} />
                 )}
                 {combat ? (

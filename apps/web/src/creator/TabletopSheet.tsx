@@ -2,10 +2,13 @@ import type { CharacterDraft } from '@luprodo/game';
 import { Glyph, roman, type Translate } from '@luprodo/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ABILITY_KEYS, appContent, portraitUrl, signed } from '../content';
+import { sendSheetRoll, watchDesks } from '../dm/dmChannel';
+import { CAPTIONS, type Caption, type PublicRoll } from '../dm/dmTypes';
 import { spellName } from './creatorLabels';
 import { catalogOf, MAX_LEVEL } from './draftOps';
 import { type SheetAttack, sheetAttacks } from './sheetAttacks';
 import {
+  adjustHp,
   CONDITIONS,
   damage,
   exhaustionPenalty,
@@ -14,6 +17,7 @@ import {
   type Pool,
   type RollMode,
   readSession,
+  resolveConcentration,
   rollCustom,
   rollD20,
   rollDamage,
@@ -45,7 +49,7 @@ interface Tracker {
   limits: SheetLimits;
 }
 const formulaMod = (mod: number) => (mod === 0 ? '' : ` ${mod < 0 ? '−' : '+'} ${Math.abs(mod)}`);
-function Health({ t, s, set, limits }: Tracker) {
+function Health({ t, s, set, limits, preview, record }: Tracker & { preview: SheetPreview; record: RecordRoll }) {
   const [amount, setAmount] = useState('');
   const [armed, setArmed] = useState(false);
   useEffect(() => {
@@ -53,9 +57,10 @@ function Health({ t, s, set, limits }: Tracker) {
     const timer = setTimeout(() => setArmed(false), 3500);
     return () => clearTimeout(timer);
   }, [armed]);
-  const change = (n: number) => {
-    set(n < 0 ? damage(s, -n) : heal(s, n));
-  };
+  const dc = s.concentrationChecks[0];
+  const [outcome, setOutcome] = useState('');
+  const advantage = preview.features.some((id) => id === 'warCaster' || id === 'eldritchMind');
+  const save = preview.saves.con + exhaustionPenalty(s.exhaustion);
   const hp = t('ui.creator.stat.hp');
   return (
     <section className="tt-card tt-health">
@@ -70,7 +75,7 @@ function Health({ t, s, set, limits }: Tracker) {
       <meter min={0} max={s.maxHp} value={s.currentHp} aria-label={hp} />
       <div className="cc-row">
         {[-5, -1, 1, 5].map((n) => (
-          <button type="button" className="cc-btn" key={n} onClick={() => change(n)}>
+          <button type="button" className="cc-btn" key={n} onClick={() => set(adjustHp(s, n))}>
             {signed(n)}
           </button>
         ))}
@@ -94,7 +99,8 @@ function Health({ t, s, set, limits }: Tracker) {
             data-sheet-change={kind}
             disabled={!(Number(amount) > 0)}
             onClick={() => {
-              change(Number(amount) * (kind === 'damage' ? -1 : 1));
+              setOutcome('');
+              set(kind === 'damage' ? damage(s, Number(amount)) : heal(s, Number(amount)));
               setAmount('');
             }}
           >
@@ -137,7 +143,11 @@ function Health({ t, s, set, limits }: Tracker) {
         <input
           type="checkbox"
           checked={s.concentrating}
-          onChange={(e) => set({ ...s, concentrating: e.target.checked, concentration: '' })}
+          disabled={!s.currentHp}
+          onChange={(e) => {
+            setOutcome('');
+            set({ ...s, concentrating: e.target.checked, concentration: '', concentrationChecks: [] });
+          }}
         />
         {t('ui.sheet.focus')}
       </label>
@@ -150,6 +160,44 @@ function Health({ t, s, set, limits }: Tracker) {
           onChange={(e) => set({ ...s, concentration: e.target.value })}
         />
       )}
+      {dc !== undefined && (
+        <div className="tt-focus">
+          <strong>
+            {t(s.concentration.trim() ? 'ui.sheet.hold' : 'ui.sheet.holdFocus', { spell: s.concentration.trim(), dc })}
+          </strong>
+          {s.concentrationChecks.length > 1 && (
+            <small>{t('ui.sheet.pending', { n: s.concentrationChecks.length })}</small>
+          )}
+          <div className="cc-row">
+            <button
+              type="button"
+              className="cc-btn cc-btn--gold"
+              onClick={() => {
+                const r = rollD20(save, advantage ? 'advantage' : 'normal');
+                const label = t(r.total < dc ? 'ui.sheet.lost' : 'ui.sheet.held');
+                const formula = `${advantage ? '2d20↑' : 'd20'} [${r.dice.join(', ')}]${formulaMod(save)} = ${r.total}`;
+                record({ label, formula, roll: { caption: 'save', kept: r.natural, total: r.total } });
+                setOutcome(`${label} · ${formula}`);
+                set(resolveConcentration(s, r.total));
+              }}
+            >
+              {t('ui.sheet.rollCon')} {signed(save)}
+              {advantage && ' ↑'}
+            </button>
+            <button
+              type="button"
+              className="cc-btn"
+              onClick={() => {
+                setOutcome('');
+                set(resolveConcentration(s));
+              }}
+            >
+              {t('ui.sheet.checked')}
+            </button>
+          </div>
+        </div>
+      )}
+      {outcome && <small role="status">{outcome}</small>}
       <button
         className="cc-btn"
         type="button"
@@ -168,7 +216,10 @@ function Health({ t, s, set, limits }: Tracker) {
           className="cc-btn"
           aria-pressed={armed}
           onClick={() => {
-            if (armed) set(longRest(s, limits));
+            if (armed) {
+              setOutcome('');
+              set(longRest(s, limits));
+            }
             setArmed(!armed);
           }}
         >
@@ -315,50 +366,86 @@ function Conditions({ s, t, set }: Tracker) {
 
 interface HistoryEntry {
   id: number;
+  roll?: PublicRoll;
   label: string;
   formula: string;
   tone?: 'crit' | 'miss' | undefined;
   damage?: string | undefined;
 }
-function Dice({ t, draft, preview, exhaustion }: Pick<Props, 't' | 'draft' | 'preview'> & { exhaustion: number }) {
+type RecordRoll = (entry: Omit<HistoryEntry, 'id'>) => void;
+function Dice({
+  t,
+  draft,
+  preview,
+  exhaustion,
+  history,
+  record,
+}: Pick<Props, 't' | 'draft' | 'preview'> & { exhaustion: number; history: HistoryEntry[]; record: RecordRoll }) {
+  const [desks, setDesks] = useState<string[]>([]);
+  const [target, setTarget] = useState('');
+  const desk = desks.length === 1 ? desks[0] : desks.find((id) => id === target);
+  useEffect(() => watchDesks(setDesks), []);
   const [expr, setExpr] = useState('8d6+5');
   const [badDice, setBadDice] = useState(false);
   const penalty = exhaustionPenalty(exhaustion);
   const content = appContent();
   const attacks = useMemo(() => sheetAttacks(content, draft, preview), [content, draft, preview]);
   const [mode, setMode] = useState<RollMode>('normal');
-  const [history, setHistory] = useState<HistoryEntry[]>([]);
-  const seq = useRef(0);
   const custom = (expression: string) => {
     const r = rollCustom(expression);
     setBadDice(!r);
     if (!r) return;
-    const entry = { id: ++seq.current, label: r.expr, formula: `[${r.dice.join(', ')}] = ${r.total}` };
-    setHistory((h) => [entry, ...h].slice(0, 8));
+    const kept = r.dice[0];
+    record({
+      label: r.expr,
+      formula: `[${r.dice.join(', ')}] = ${r.total}`,
+      ...(kept && /^1?d20(?:\s*[+-]\s*\d+)*$/.test(r.expr)
+        ? { roll: { caption: 'check' as const, kept, total: r.total } }
+        : {}),
+    });
   };
-  const roll = (label: string, base: number, attack?: SheetAttack) => {
+  const roll = (label: string, base: number, id: string, attack?: SheetAttack) => {
     const mod = base + penalty;
     const r = rollD20(mod, mode);
     const d = attack?.dice && !r.fumble ? rollDamage(attack.dice, attack.mod, r.critical) : null;
-    const entry: HistoryEntry = {
-      id: ++seq.current,
+    const ability = CAPTIONS.find((key) => id === `abilities-${key}`);
+    const caption: Caption =
+      attack || id === 'spellAttack'
+        ? 'attack'
+        : id.startsWith('saves-')
+          ? 'save'
+          : id === 'initiative'
+            ? 'initiative'
+            : (ability ?? 'check');
+    record({
+      roll: { caption, kept: r.natural, total: r.total },
       label,
       tone: r.critical ? 'crit' : r.fumble ? 'miss' : undefined,
       formula: `${mode === 'normal' ? 'd20' : mode === 'advantage' ? '2d20↑' : '2d20↓'} [${r.dice.join(', ')}]${formulaMod(mod)} = ${r.total}`,
       damage: d
         ? `${t('ui.sheet.damage')} · ${d.formula ? `${d.formula} [${d.dice.join(', ')}]${formulaMod(d.mod)} = ` : ''}${d.total}`
         : undefined,
-    };
-    setHistory((h) => [entry, ...h].slice(0, 8));
+    });
   };
   const result = (entry: HistoryEntry) => (
     <div key={entry.id} className="tt-result" data-tone={entry.tone}>
       <b>{entry.label}</b> {entry.formula}
       {entry.damage && <small>{entry.damage}</small>}
+      {entry.roll && desk && (
+        <button
+          className="cc-btn"
+          type="button"
+          onClick={() => {
+            if (entry.roll) sendSheetRoll(desk, entry.roll);
+          }}
+        >
+          {t('ui.dm.project')}
+        </button>
+      )}
     </div>
   );
   const button = (label: string, mod: number, id: string, attack?: SheetAttack, title = label) => (
-    <button type="button" key={id} className="cc-btn" data-sheet-roll={id} onClick={() => roll(title, mod, attack)}>
+    <button type="button" key={id} className="cc-btn" data-sheet-roll={id} onClick={() => roll(title, mod, id, attack)}>
       <span>
         {label}
         {attack?.dice && (
@@ -382,6 +469,16 @@ function Dice({ t, draft, preview, exhaustion }: Pick<Props, 't' | 'draft' | 'pr
             </button>
           ))}
         </div>
+        {desks.length > 1 && (
+          <select aria-label={t('ui.dm.title')} value={desk ?? ''} onChange={(e) => setTarget(e.target.value)}>
+            <option value="">{t('ui.dm.choose')}</option>
+            {desks.map((id) => (
+              <option key={id} value={id}>
+                {id.slice(0, 5)}
+              </option>
+            ))}
+          </select>
+        )}
         <div role="status">
           {history[0] ? result(history[0]) : <div className="tt-result">{t('ui.sheet.roll')}</div>}
         </div>
@@ -456,6 +553,12 @@ export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, o
   const limits = useMemo(() => sheetLimits(content, draft, preview), [content, draft, preview]);
   const [raw, setRaw] = useState(() => sessionFor(limits, readSession(draft.id)));
   const [stored, setStored] = useState(true);
+  const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const seq = useRef(0);
+  const record: RecordRoll = (entry) => {
+    const item = { ...entry, id: ++seq.current };
+    setHistory((h) => [item, ...h].slice(0, 8));
+  };
   const s = useMemo(() => sessionFor(limits, raw), [limits, raw]);
   useEffect(() => {
     setStored(writeSession(draft.id, s));
@@ -473,6 +576,9 @@ export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, o
             {t('ui.creator.stat.pb')} {signed(preview.proficiencyBonus)}
           </small>
         </div>
+        <a className="cc-btn cc-dm" target="_blank" rel="noopener" href={`?page=dm&lang=${t.lang}`}>
+          {t('ui.dm.title')}
+        </a>
         <button type="button" className="cc-btn" onClick={() => window.print()}>
           {t('ui.sheet.print')}
         </button>
@@ -505,11 +611,11 @@ export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, o
       </nav>
       <div className="tt-layout">
         <div id="tt-ui.creator.stat.hp">
-          <Health {...tracker} />
+          <Health {...tracker} record={record} preview={preview} />
           <Conditions {...tracker} />
           <Resources {...tracker} preview={preview} />
         </div>
-        <Dice t={t} draft={draft} preview={preview} exhaustion={s.exhaustion} />
+        <Dice t={t} draft={draft} preview={preview} exhaustion={s.exhaustion} history={history} record={record} />
         <div>
           <section className="tt-card" id="tt-ui.sheet.notes">
             <h3>{t('ui.sheet.inventory')}</h3>

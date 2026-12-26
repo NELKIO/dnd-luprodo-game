@@ -3,7 +3,7 @@
  * добыча, объекты карты, диалоги, карта `trialCourtyard` (B0, как есть) и сценарий `stage0-trial`.
  * Зависит от всех паков этапа 0 (подкласс Мастера боевых искусств и Убийцы — из `extended-2024`).
  */
-import type { CreatureTemplate, DialogueDef } from '@luprodo/rules';
+import type { CreatureTemplate, DialogueDef, ScenarioDef } from '@luprodo/rules';
 import { abilities, authoring, type ContentPack, ORIGINAL, SRD } from '../../src/pack';
 import {
   CARAVAN_CREATURES,
@@ -326,6 +326,49 @@ const npcs: CreatureTemplate[] = [
 
 const story = (dialogue: string, node: string) => `story.${dialogue}.${node}`;
 
+const receiptDetails = ['standard', 'flourRuse'] as const;
+
+// Dialogue edges are local to a definition. Reuse the ordinary introduction verbatim
+// after the choice, and keep it first for subsequent conversations with Horven.
+function proctorIntroductions(intro: DialogueDef): DialogueDef[] {
+  return [
+    intro,
+    ...receiptDetails.map(
+      (detail): DialogueDef => ({
+        ...intro,
+        id: `proctor_yas_${detail}`,
+        start: 'receipt',
+        nodes: {
+          ...intro.nodes,
+          receipt: { kind: 'line', speaker: 'horven', text: story('yas', detail), next: 'question' },
+          question: { kind: 'line', speaker: 'horven', text: story('yas', 'question'), next: 'answer' },
+          answer: {
+            kind: 'choice',
+            options: [
+              { id: 'show', text: story('yas', 'show'), next: 'shown' },
+              { id: 'silent', text: story('yas', 'silent'), next: 'kept' },
+            ],
+          },
+          shown: { kind: 'effect', effects: [{ e: 'setFlag', flag: 'yasReceiptShown', value: true }], next: 'ink' },
+          ink: { kind: 'line', speaker: 'horven', text: story('yas', 'ink'), next: 'cover' },
+          cover: { kind: 'line', speaker: 'horven', text: story('yas', 'cover'), next: intro.start },
+          kept: { kind: 'effect', effects: [{ e: 'setFlag', flag: 'yasReceiptKept', value: true }], next: intro.start },
+        },
+      }),
+    ),
+  ];
+}
+
+function trialScenarios(trial: ScenarioDef) {
+  return [
+    trial,
+    ...receiptDetails.map((detail) => {
+      const startDialogue = `proctor_yas_${detail}`;
+      return { ...trial, id: `${trial.id}-${detail}`, startDialogue, dialogues: [...trial.dialogues, startDialogue] };
+    }),
+  ].map((scenario) => ({ ...scenario, ...ORIGINAL }));
+}
+
 const dialogues: DialogueDef[] = [
   {
     id: 'proctor_complete',
@@ -345,7 +388,7 @@ const dialogues: DialogueDef[] = [
       },
     },
   },
-  {
+  ...proctorIntroductions({
     id: 'proctor_intro',
     ...ORIGINAL,
     start: 'greet',
@@ -364,7 +407,7 @@ const dialogues: DialogueDef[] = [
       hintLine: { kind: 'line', speaker: 'horven', text: story('proctor_intro', 'hint'), next: 'end' },
       end: { kind: 'end' },
     },
-  },
+  }),
   {
     id: 'deserter_leader',
     ...ORIGINAL,
@@ -492,9 +535,8 @@ export const campaignStage0: ContentPack = {
       { ...caravanAmbush, ...ORIGINAL },
     ],
     scenarios: [
-      {
+      ...trialScenarios({
         id: 'stage0-trial',
-        ...ORIGINAL,
         mapId: 'trialCourtyard',
         party: [
           { templateId: 'kairen', spawnId: 'kairen', controller: 'p1' },
@@ -522,7 +564,7 @@ export const campaignStage0: ContentPack = {
         dialogues: ['proctor_complete', 'proctor_intro', 'deserter_leader'],
         startDialogue: 'proctor_intro',
         zoneTriggers: [{ zone: 'leaderConfrontation', dialogue: 'deserter_leader', once: true }],
-      },
+      }),
       { ...CARAVAN_SCENARIO, ...ORIGINAL },
       { ...TOURNAMENT_SCENARIO, ...ORIGINAL },
     ],

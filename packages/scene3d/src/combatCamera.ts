@@ -11,6 +11,7 @@ export function createCombatCamera(
   host: ViewHost,
   controller: CameraController,
   position: (id: EntityId) => Vec3 | undefined,
+  reducedMotion: () => boolean = () => false,
 ) {
   const screen = { x: 0, y: 0, visible: false };
   const isInSafeFrame = (p: Vec3, margin = 0.2) => {
@@ -33,10 +34,15 @@ export function createCombatCamera(
     if (!finite(p)) return;
     controller.stopFollow();
     const rig = controller.rig;
-    rig.focus(p, { grounded: true, easeIn: distance(p, rig.target) > 3, damping: 19 });
+    rig.focus(p, {
+      grounded: true,
+      easeIn: reducedMotion() || distance(p, rig.target) > 3,
+      damping: reducedMotion() ? 6 : 19,
+    });
   }
   return {
     isInSafeFrame,
+    isOnScreen: (point: Vec3) => worldToScreen(host.camera, host.size, point, screen).visible,
     onCameraPan: (fn: () => void) => controller.onUserPan(fn),
     focusPoint,
     // Automatic focus must stop tracking without signalling a manual takeover.
@@ -65,6 +71,7 @@ export function createCombatCamera(
 export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: boolean; onTurn?: () => void }) {
   let enabled = !opts?.initiallySuppressed;
   let release: (() => void) | undefined;
+  let gentlyFramed = false;
   function dispose() {
     enabled = false;
     release?.();
@@ -86,7 +93,11 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
   };
   const visible = (p: Vec3, centre = false) => api.isInSafeFrame?.(p, centre ? 0.29 : 0.2);
   function frame(p: Vec3 | null | undefined, centre = true) {
-    if (!enabled || !p || !finite(p) || !api.focusPoint || visible(p, centre)) return false;
+    if (!enabled || !p || !finite(p) || !api.focusPoint) return false;
+    if (api.reducedMotion?.()) {
+      if (gentlyFramed || (api.isOnScreen?.(p) ?? visible(p))) return false;
+      gentlyFramed = true;
+    } else if (visible(p, centre)) return false;
     api.focusPoint(p);
     return true;
   }
@@ -102,6 +113,7 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
     return distance(from, to) <= 3.5 ? from.clone().lerp(to, 0.5) : to;
   }
   function launch(actor: EntityId, from: THREE.Vector3 | null, to: THREE.Vector3 | null) {
+    if (api.reducedMotion?.()) return acquire(to ?? from, false);
     if (!enabled || !from) return;
     // A player often casts from outside the viewport. Keep the chosen composition,
     // rather than backing up to the hand only to retrace the same path a moment later.
@@ -132,6 +144,10 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
   }
   function flight(from: THREE.Vector3, to: THREE.Vector3, speed: number, previous?: THREE.Vector3 | null) {
     if (!enabled || !finite(from) || !finite(to) || (!api.followPoint && !api.focusPoint)) return;
+    if (api.reducedMotion?.()) {
+      frame(to, false);
+      return;
+    }
     const start = previous ?? from;
     // Already watching the destination, or a very short shot: let it enter frame.
     // Keep an impact beat even if there's no reason to follow the projectile.
@@ -143,13 +159,18 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
       onUpdate(p: THREE.Vector3, progress: number) {
         // Never lerp back toward the hand for successive rays. Lead the last part
         // slightly to compensate for rig damping before the flash.
+        if (api.reducedMotion?.()) {
+          end?.();
+          frame(to, false);
+          return;
+        }
         if (!finite(p) || !Number.isFinite(progress)) return;
         if (previous) point.lerpVectors(previous, to, THREE.MathUtils.smoothstep(progress, 0, 0.92));
         else point.copy(p).lerp(to, THREE.MathUtils.smoothstep(progress, 0.65, 1));
       },
       end,
       impact() {
-        if (!enabled) return false;
+        if (!enabled || api.reducedMotion?.()) return false;
         if (!hold) api.focusPoint?.(to);
         return true;
       },
@@ -167,10 +188,12 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
     turn(id: EntityId) {
       opts?.onTurn?.();
       enabled = true;
-      api.focus(id);
+      if (api.reducedMotion?.()) frame(api.point(id, 'chest'), false);
+      else api.focus(id);
     },
     move(id: EntityId, forced: boolean) {
-      if (enabled) return own(api.followEntity?.(id, { onlyIfOffCenter: !forced && !remote(id) }));
+      if (enabled && !api.reducedMotion?.())
+        return own(api.followEntity?.(id, { onlyIfOffCenter: !forced && !remote(id) }));
     },
   };
 }

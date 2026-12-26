@@ -248,6 +248,7 @@ void main() {
 const FRAG = /* glsl */ `
 ${GLSL_COMMON}
 uniform float uSplit;
+uniform float uAngle;
 uniform vec3 uReach;
 uniform vec3 uUnreach;
 uniform vec3 uTick;
@@ -283,6 +284,14 @@ void main() {
   }
   float glow = glowA(across - coreHalf) * 0.6;
   float alpha = max(core, glow) * uOpacity;
+  // Mask the halo as well as the core: neither alternative should read as a solid move.
+  if (uAngle > 0.0) {
+    float phase = mod(vDist, uAngle == 1.0 ? 0.48 : 0.78);
+    if (uAngle == 1.0) {
+      if (phase > 0.31) discard;
+      if (phase > 0.23) col = uTick;
+    } else if (phase > 0.36 && (phase < 0.51 || phase > 0.62)) discard;
+  }
   if (alpha < 0.004) discard;
   gl_FragColor = vec4(col, alpha);
 ${FRAG_TAIL}
@@ -300,7 +309,7 @@ export interface PathOverlay {
   dispose(): void;
 }
 
-export function createPathOverlay(map: CompiledMap, style: OverlayStyle): PathOverlay {
+export function createPathOverlay(map: CompiledMap, style: OverlayStyle, angle?: 'A' | 'B'): PathOverlay {
   const samples = createPathSamples();
   const cap = samples.capacity;
   const geometry = new THREE.BufferGeometry();
@@ -322,6 +331,7 @@ export function createPathOverlay(map: CompiledMap, style: OverlayStyle): PathOv
   const material = overlayMaterial(VERT, FRAG, {
     uOffset: { value: 0.006 },
     uTickHalf: { value: 0.045 },
+    uAngle: { value: angle === 'A' ? 1 : angle === 'B' ? 2 : 0 },
     uSplit: { value: 1e9 },
     uReach: { value: new THREE.Color() },
     uUnreach: { value: new THREE.Color() },
@@ -333,7 +343,7 @@ export function createPathOverlay(map: CompiledMap, style: OverlayStyle): PathOv
     uHalf: { value: 0.1 },
   });
   const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = 'overlay.path';
+  mesh.name = angle ? `overlay.shot.${angle}` : 'overlay.path';
   mesh.renderOrder = RENDER_ORDER.path;
   mesh.frustumCulled = false;
   mesh.visible = false;
@@ -383,18 +393,18 @@ export function createPathOverlay(map: CompiledMap, style: OverlayStyle): PathOv
     },
     setStyle(s) {
       applyCommonStyle(material, s);
-      setColor(material, 'uReach', s.path.reachable);
+      setColor(material, 'uReach', angle === 'A' ? '#54e6d3' : angle === 'B' ? '#ffa935' : s.path.reachable);
       setColor(material, 'uUnreach', s.path.unreachable);
-      setColor(material, 'uTick', s.path.tickColor);
-      const core = s.path.width / 2;
+      setColor(material, 'uTick', angle ? '#ffe19a' : s.path.tickColor);
+      const core = angle ? Math.max(0.06, s.path.width / 2) : s.path.width / 2;
       const glow = s.glow.strength > 0 ? s.glow.width : 0;
       half = core + glow + s.softness;
       uniform<number>(material, 'uHalf').value = half;
       uniform<number>(material, 'uCore').value = core / half;
       uniform<THREE.Vector2>(material, 'uDash').value.set(s.path.dash?.[0] ?? 0, s.path.dash?.[1] ?? 0);
-      uniform<number>(material, 'uTickSpacing').value = s.path.tickSpacing;
-      uniform<number>(material, 'uFlow').value = s.path.flow;
-      uniform<number>(material, 'uOffset').value = s.path.offset;
+      uniform<number>(material, 'uTickSpacing').value = angle ? 0 : s.path.tickSpacing;
+      uniform<number>(material, 'uFlow').value = angle ? 0 : s.path.flow;
+      uniform<number>(material, 'uOffset').value = s.path.offset + (angle ? 0.012 : 0);
       uniform<number>(material, 'uTickHalf').value = s.path.tickHalfWidth;
       if (samples.count > 1) rebuild();
     },

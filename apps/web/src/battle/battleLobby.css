@@ -261,6 +261,39 @@
     0 12px 30px #0006,
     inset 0 1px #ecc57880;
 }
+.bl-library {
+  margin: 0 0 8px;
+  padding: 5px 10px;
+  background: #100b0866;
+  border-inline-start: 2px solid var(--line);
+}
+.bl-library summary {
+  color: var(--gold);
+  font-size: 13px;
+  cursor: pointer;
+  padding: 5px 0;
+}
+.bl-library summary .lp-glyph {
+  vertical-align: middle;
+  margin-inline: 5px;
+}
+.bl-library :is(form, div) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-block: 6px;
+}
+.bl-library :is(input, select) {
+  flex: 1 1 135px;
+  min-width: 0;
+  padding: 6px 8px;
+}
+.bl-library input {
+  cursor: text;
+}
+.bl-library small {
+  overflow-wrap: anywhere;
+}
 .bl-team--beta {
   background: linear-gradient(145deg, #a329211f, transparent 60%), var(--panel);
 }

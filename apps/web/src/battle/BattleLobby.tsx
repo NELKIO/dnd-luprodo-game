@@ -22,6 +22,7 @@ import { DEFAULT_HOUSE_RULES, type HouseRules } from '@luprodo/rules';
 import { Glyph, type Translate } from '@luprodo/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
+import { wt } from '../i18n/waveFeaturesLoc';
 import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite } from '../url';
 import { ArenaArt } from './ArenaArt';
 import {
@@ -56,6 +57,7 @@ import {
 } from './lobbyModel';
 import { playerName, RoomActions, RoomBanner, RoomBrowser } from './OnlineLobby';
 import { assignControllers, type OnlineMatch, OnlineRoom } from './onlineRoom';
+import { readSquads, restoreSquad, SQUADS_KEY, type Squad, snapshotSquad, updateSquad } from './squadLibrary';
 import './battleLobby.css';
 
 export interface BattleLobbyProps {
@@ -327,6 +329,20 @@ export function BattleLobby(props: BattleLobbyProps) {
 
   const setPreset = (preset: AtmospherePreset) => setConfig((c) => ({ ...c, preset }));
 
+  const library = (team: TeamSide) =>
+    !online &&
+    !lobby && (
+      <SquadLibrary
+        team={team}
+        config={config}
+        lang={lang}
+        onLoad={(next) => {
+          if (team === 'beta') betaManualRef.current = true;
+          setLocalConfig(next);
+        }}
+      />
+    );
+
   const activeHouseRulesCount = HOUSE_RULE_KEYS.filter((k) => houseRules[k]).length;
 
   const modeHint = t(
@@ -558,6 +574,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                     </div>
                   </header>
 
+                  {library('alpha')}
                   <SlotList
                     team="alpha"
                     slots={config.alpha}
@@ -674,6 +691,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                     </div>
                   </header>
 
+                  {library('beta')}
                   <SlotList
                     team="beta"
                     slots={config.beta}
@@ -929,6 +947,128 @@ function Avatar({ portrait, className }: { portrait: string | undefined; classNa
     </span>
   );
 }
+function SquadLibrary({
+  team,
+  config,
+  lang,
+  onLoad,
+}: {
+  team: TeamSide;
+  config: BattleConfig;
+  lang: Lang;
+  onLoad(next: BattleConfig): void;
+}) {
+  const [library, setLibrary] = useState(() => readSquads());
+  const [name, setName] = useState('');
+  const [selected, setSelected] = useState('');
+  const [status, setStatus] = useState('');
+  const choice = library?.find((s) => s.name === selected) ?? library?.[0];
+  useEffect(() => {
+    const refresh = (event: StorageEvent) => {
+      if (!event.key || event.key === SQUADS_KEY) setLibrary(readSquads());
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, []);
+  const change = (entry: Squad | string) => {
+    const deleting = typeof entry === 'string';
+    const label = deleting ? entry : entry.name;
+    if (
+      (deleting || readSquads()?.some((s) => s.name === label)) &&
+      !window.confirm(wt(lang, deleting ? 'remove' : 'replace', { name: label }))
+    )
+      return;
+    const result = updateSquad(entry);
+    if (!result?.ok) return setStatus(wt(lang, result?.reason === 'quotaExceeded' ? 'quotaStorage' : 'libraryError'));
+    setLibrary(readSquads());
+    setSelected(deleting ? '' : label);
+    setName('');
+    setStatus(deleting ? '' : wt(lang, 'savedSquad', { name: label }));
+    window.dispatchEvent(new Event('squadsChanged'));
+  };
+  useEffect(() => {
+    const refresh = () => setLibrary(readSquads());
+    window.addEventListener('squadsChanged', refresh);
+    return () => window.removeEventListener('squadsChanged', refresh);
+  }, []);
+  const load = () => {
+    if (!choice) return;
+    const content = appContent();
+    const result = restoreSquad(choice, config, team, listCustomCharacters(undefined, content), content);
+    if (!result) return setStatus(wt(lang, 'invalidSquad'));
+    onLoad(result.config);
+    setStatus(
+      [
+        wt(lang, 'loadedSquad', { name: choice.name }),
+        result.missing.length ? wt(lang, 'missing', { ids: result.missing.join(', ') }) : '',
+        result.changed.length ? wt(lang, 'changed', { ids: result.changed.join(', ') }) : '',
+        result.truncated
+          ? appT(lang)('ui.lobby.truncated', { n: result.config[team].length, total: choice.slots.length })
+          : '',
+      ]
+        .filter(Boolean)
+        .join(' · '),
+    );
+  };
+  return (
+    <details
+      className="bl-library"
+      data-squad-library={team}
+      onToggle={(e) => {
+        if (e.currentTarget.open) setLibrary(readSquads());
+      }}
+    >
+      <summary>
+        <Glyph name="book" /> {wt(lang, 'library')} · {library?.length ?? '—'}
+      </summary>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim() && config[team].length) change(snapshotSquad(name, config[team]));
+        }}
+      >
+        <input
+          maxLength={40}
+          aria-label={wt(lang, 'name')}
+          placeholder={wt(lang, 'name')}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+        <button type="submit" className="bl-btn bl-btn--sm" disabled={!name.trim() || !config[team].length || !library}>
+          {wt(lang, 'saveSquad')}
+        </button>
+      </form>
+      <div>
+        <select
+          aria-label={wt(lang, 'library')}
+          disabled={!choice}
+          value={choice?.name ?? ''}
+          onChange={(e) => setSelected(e.target.value)}
+        >
+          {library?.map((s) => (
+            <option key={s.name} value={s.name}>
+              {s.name} · {s.slots.length}
+            </option>
+          ))}
+        </select>
+        <button type="button" className="bl-btn bl-btn--sm" onClick={load} disabled={!choice}>
+          {wt(lang, 'loadSquad')}
+        </button>
+        <button
+          type="button"
+          className="bl-btn bl-btn--sm"
+          aria-label={wt(lang, 'deleteSquad')}
+          disabled={!choice}
+          onClick={() => choice && change(choice.name)}
+        >
+          ×
+        </button>
+      </div>
+      <small role="status">{library ? status : wt(lang, 'libraryError')}</small>
+    </details>
+  );
+}
+
 function SlotList(props: {
   team: TeamSide;
   slots: readonly CombatantSlot[];

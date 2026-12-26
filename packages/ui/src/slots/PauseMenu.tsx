@@ -121,6 +121,7 @@ export function SettingsPanel(props: { rules: HouseRules; editRules?: (r: HouseR
             onChange={(v) => setSettings((s) => ({ ...s, reducedMotion: v }))}
           />
         </Row>
+        <small className="lp-settings__motion-hint">{t('ui.settings.motionHint')}</small>
       </div>
       <div className="lp-settings__col">
         <SectionTitle>{t('ui.settings.houseRules')}</SectionTitle>

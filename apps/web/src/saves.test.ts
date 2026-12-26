@@ -5,12 +5,15 @@ import {
   AUTOSAVE_SLOT,
   cleanState,
   createMemoryStorage,
+  createSaveRecord,
   defaultSaveStorage,
   deleteSave,
   exportSaveJson,
+  getSaveStorageStatus,
   hasSaves,
   importSaveJson,
   isSaveSlotId,
+  latestChapterSave,
   latestSave,
   listSaves,
   loadGame,
@@ -53,7 +56,7 @@ describe('saves', () => {
     expect(loaded).not.toBeNull();
     expect(loaded?.state).toEqual(combatState());
     expect(loaded?.state).not.toBe(saved.state);
-    expect(loaded).toEqual(saved);
+    expect(saved).toMatchObject({ ...loaded, ok: true });
     expect(loadGame(storage, 'slot-2')).toBeNull();
   });
 
@@ -162,12 +165,10 @@ describe('saves', () => {
     expect(listSaves(broken)).toEqual([]);
     expect(latestSave(broken)).toBeNull();
     expect(deleteSave(broken, 'slot-1')).toBe(false);
-    expect(() => saveGame(broken, 'slot-1', combatState(), { preset: 'sakura' })).toThrow(SaveError);
-    try {
-      saveGame(broken, 'slot-1', combatState(), { preset: 'sakura' });
-    } catch (e) {
-      expect((e as SaveError).code).toBe('storageFailed');
-    }
+    expect(saveGame(broken, 'slot-1', combatState(), { preset: 'sakura' })).toMatchObject({
+      ok: false,
+      reason: 'storageUnavailable',
+    });
   });
 
   it('rejects invalid slots and states', () => {
@@ -198,7 +199,8 @@ describe('saves', () => {
     const json = exportSaveJson(dirty);
     expect(json).not.toContain('"bias"');
     const imported = importSaveJson(json);
-    expect(imported).toEqual(record);
+    expect(imported).toEqual(loadGame(storage, QUICKSAVE_SLOT));
+    expect(imported).not.toHaveProperty('storage');
 
     expect(importSaveJson('')).toBeNull();
     expect(importSaveJson('{"schemaVersion":1}')).toBeNull();
@@ -221,6 +223,76 @@ describe('saves', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it('reports a blocked browser, exports the transient copy and imports it after recovery', () => {
+    vi.stubGlobal('window', {
+      get localStorage() {
+        throw new DOMException('blocked', 'SecurityError');
+      },
+    });
+    const storage = defaultSaveStorage();
+    expect(getSaveStorageStatus()).toEqual({ storage: 'memory', reason: 'storageUnavailable' });
+    const result = saveGame(storage, 'slot-3', combatState(), { preset: 'sakura', savedAt: 5 });
+    expect(result).toMatchObject({ ok: true, storage: 'memory', reason: 'storageUnavailable', savedAt: 5 });
+    const exported = exportSaveJson(result);
+    deleteSave(storage, 'slot-3');
+    const localStorage = createMemoryStorage();
+    vi.stubGlobal('window', { localStorage });
+    expect(getSaveStorageStatus()).toEqual({ storage: 'persistent' });
+    expect(loadGame(defaultSaveStorage(), 'slot-3')).toBeNull();
+    const imported = importSaveJson(exported);
+    if (!imported) throw Error('export lost');
+    expect(storeSaveRecord(defaultSaveStorage(), imported)).toEqual({ ok: true, storage: 'persistent', savedAt: 5 });
+    expect(loadGame(localStorage, 'slot-3')).toEqual(imported);
+  });
+
+  it('keeps the previous autosave and index when a full-sized write fails, not just the probe', () => {
+    const storage = createMemoryStorage();
+    vi.stubGlobal('window', { localStorage: storage });
+    saveGame(storage, AUTOSAVE_SLOT, exploreState(), { preset: 'sakura', savedAt: 100 });
+    const before = storage.getItem(SAVE_INDEX_KEY);
+    const set = storage.setItem;
+    storage.setItem = (key, value) => {
+      if (key.startsWith(SAVE_KEY_PREFIX)) throw new DOMException('full', 'QuotaExceededError');
+      set(key, value);
+    };
+    const result = saveGame(defaultSaveStorage(), AUTOSAVE_SLOT, combatState(), { preset: 'twilight', savedAt: 200 });
+    expect(result).toMatchObject({ ok: false, storage: 'persistent', reason: 'quotaExceeded' });
+    expect(getSaveStorageStatus(storage).reason).toBe('quotaExceeded');
+    expect(loadGame(storage, AUTOSAVE_SLOT)?.savedAt).toBe(100);
+    expect(storage.getItem(SAVE_INDEX_KEY)).toBe(before);
+    const backup = importSaveJson(exportSaveJson(result));
+    if (!backup) throw Error('missing backup');
+    expect(backup.state).toEqual(combatState());
+    expect(storeSaveRecord(storage, backup)).toEqual({ ok: false, storage: 'persistent', reason: 'quotaExceeded' });
+    storage.setItem = set;
+    expect(storeSaveRecord(storage, backup)).toEqual({ ok: true, storage: 'persistent', savedAt: 200 });
+    expect(getSaveStorageStatus(storage)).toEqual({ storage: 'persistent' });
+    expect(latestSave(storage)).toEqual(backup);
+  });
+
+  it('prefers the freshest playable save in this chapter, not F8 or a corrupt record', () => {
+    const storage = createMemoryStorage();
+    const save = (slot: string, scenarioId: string, savedAt: number) =>
+      saveGame(storage, slot, { ...combatState(), scenarioId }, { preset: 'twilight', savedAt });
+    save(QUICKSAVE_SLOT, 'stage0-tournament', 10);
+    save(AUTOSAVE_SLOT, 'stage0-caravan', 12);
+    save('slot-1', 'stage0-caravan', 11);
+    save('slot-2', 'stage0-caravan', 13);
+    storage.setItem(saveKey('slot-2'), '{');
+    save('slot-3', 'stage0-tournament', 14);
+    expect(latestChapterSave(storage, 'stage0-caravan')?.slot).toBe(AUTOSAVE_SLOT);
+    expect(latestChapterSave(storage, 'stage0-trial')).toBeNull();
+    save('slot-3', 'stage0-trial-flourRuse', 15);
+    expect(latestChapterSave(storage, 'stage0-trial-standard')?.slot).toBe('slot-3');
+    const ended = createSaveRecord(
+      'slot-1',
+      { ...exploreState(), scenarioId: 'stage0-caravan', mode: 'ended' },
+      { preset: 'twilight', savedAt: 16 },
+    );
+    storeSaveRecord(storage, ended);
+    expect(latestChapterSave(storage, 'stage0-caravan')?.slot).toBe(AUTOSAVE_SLOT);
   });
 
   it('defaultSaveStorage uses a probe key outside SAVE_KEY_PREFIX and survives QuotaExceededError', () => {

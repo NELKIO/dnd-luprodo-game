@@ -13,6 +13,7 @@ import type { HouseRules } from '@luprodo/rules';
 import {
   Btn,
   createT,
+  EndScreen,
   GameUI,
   type HubCallbacks,
   isTypingTarget,
@@ -24,6 +25,7 @@ import {
   TopBar,
   type Translate,
   type UiSettings,
+  useSessionValue,
   useT,
   useUi,
   useWindows,
@@ -44,19 +46,28 @@ import {
 } from 'react';
 import { bindSessionAudio, type GameAudio, saveAudioSettings } from './audio';
 import { ASSETS_BASE } from './baseUrl';
+import { nextBattleSeed } from './battle/lobbyModel';
 import type { OnlineMatch, OnlineRoom } from './battle/onlineRoom';
+import { caravanGoal, receiptOffer, takeReceipt } from './chronicle';
 import { DevOverlay } from './devOverlay';
 import { hubT } from './i18n/hubT';
-import { SaveSlotsModal } from './SaveSlotsModal';
+import { wt } from './i18n/waveFeaturesLoc';
+import { downloadSave, formatSaveMeta, SaveSlotsModal, storageWarning } from './SaveSlotsModal';
 import {
   AUTOSAVE_SLOT,
+  chapterId,
+  createSaveRecord,
   defaultSaveStorage,
+  getSaveStorageStatus,
+  latestChapterSave,
   latestSave,
   loadGame,
   QUICKSAVE_SLOT,
   SAVE_INDEX_KEY,
   type SaveRecord,
   type SaveSlotId,
+  type SaveStorageStatus,
+  type SaveWriteResult,
   saveGame,
 } from './saves';
 import { createGameSession, type HubGame } from './session';
@@ -100,6 +111,7 @@ export interface GameHostProps {
   route: GameRoute;
   initialSave?: SaveRecord;
   battleConfig?: BattleConfig;
+  onBattleRestart?(config: BattleConfig): void;
   match?: OnlineMatch;
   onRoute(patch: RoutePatch): void;
   onExit(): void;
@@ -242,12 +254,13 @@ export function GameHost(props: GameHostProps) {
       }),
   }));
   const newGame = useCallback(
-    (houseRules: HouseRules) => {
+    (houseRules: HouseRules, seed = game.hub.session.debug.seed) => {
       if (props.match) return props.onExit();
-      const hub = props.battleConfig
+      const battleConfig = props.battleConfig && { ...props.battleConfig, houseRules, seed };
+      const hub = battleConfig
         ? createGameSession({
             cp: props.route.cp,
-            battleConfig: { ...props.battleConfig, houseRules },
+            battleConfig,
             autoAi: false,
           })
         : createGameSession({
@@ -258,9 +271,13 @@ export function GameHost(props: GameHostProps) {
             ...(props.route.seed ? { seed: props.route.seed } : {}),
           });
       setGame((g) => ({ n: g.n + 1, hub }));
-      if (!props.battleConfig) props.onRoute({ cp: 'start' });
+      if (!battleConfig) return props.onRoute({ cp: 'start' });
+      props.onRoute({ seed });
+      props.onBattleRestart?.(battleConfig);
     },
     [
+      game.hub,
+      props.onBattleRestart,
       props.battleConfig,
       props.route.cp,
       props.route.scenario,
@@ -296,7 +313,7 @@ export function GameHost(props: GameHostProps) {
 function GameView(
   props: GameHostProps & {
     game: HubGame;
-    onNewGame(houseRules: HouseRules): void;
+    onNewGame(houseRules: HouseRules, seed?: string): void;
     onLoadSave(record: SaveRecord): void;
   },
 ) {
@@ -460,6 +477,26 @@ function GameView(
     () => !isBattleSim && latestSave(defaultSaveStorage()) !== null,
   );
   const [savesOpen, setSavesOpen] = useState(false);
+  const [storageIssue, setStorageIssue] = useState<SaveStorageStatus & { auto?: boolean; previous?: number }>(() =>
+    isBattleSim ? { storage: 'persistent' } : getSaveStorageStatus(),
+  );
+  const [ended, setEnded] = useState(() => session.getState().mode === 'ended');
+  const [goal, setGoal] = useState(() => caravanGoal(session.getState()));
+  useEffect(
+    () =>
+      session.subscribe((state) => {
+        setEnded(state.mode === 'ended');
+        setGoal(caravanGoal(state));
+      }),
+    [session],
+  );
+  const backup = useRef<SaveRecord | null>(null);
+  const notice = storageIssue.reason
+    ? storageWarning(route.lang, storageIssue, storageIssue.auto) +
+      (storageIssue.previous !== undefined
+        ? ` · ${wt(route.lang, 'last', { time: new Date(storageIssue.previous).toLocaleString(route.lang) })}`
+        : '')
+    : undefined;
   const savesOpenRef = useRef(savesOpen);
   savesOpenRef.current = savesOpen;
   const [saveToast, setSaveToast] = useState<{ id: number; text: string; tone: 'ok' | 'warn' } | null>(null);
@@ -515,6 +552,60 @@ function GameView(
     });
   }, [match, host]);
 
+  const exportBackup = () => {
+    try {
+      const state = session.getState();
+      const record =
+        state.mode === 'ended'
+          ? (backup.current ?? latestChapterSave(defaultSaveStorage(), state.scenarioId))
+          : createSaveRecord(QUICKSAVE_SLOT, state, {
+              preset: host.get().preset,
+              partyNames: partyNamesFor(session, route.lang),
+            });
+      if (record) downloadSave(record);
+      else setSavesOpen(true);
+    } catch {
+      showSaveToast(wt(route.lang, 'downloadFailed'), 'warn');
+    }
+  };
+
+  const saveToSlot = useCallback(
+    (slot: SaveSlotId): (SaveRecord & SaveWriteResult) | null => {
+      if (latest.current.match || latest.current.battleConfig) return null;
+      const lang = latest.current.route.lang;
+      const tr = hubT(lang);
+      const st = session.getState();
+      const auto = slot === AUTOSAVE_SLOT;
+      if (st.mode === 'ended') {
+        if (!auto) showSaveToast(tr('ui.game.saveUnavailable'), 'warn');
+        return null;
+      }
+      try {
+        const storage = defaultSaveStorage();
+        const rec = saveGame(storage, slot, st, {
+          preset: host.get().preset,
+          partyNames: partyNamesFor(session, lang),
+        });
+        if (rec.ok) setCanQuickLoad(true);
+        if (rec.ok && rec.storage === 'persistent' && !rec.reason) {
+          setStorageIssue((prev) => (!auto && prev.auto ? prev : { storage: 'persistent' }));
+          if (!auto && !savesOpenRef.current) showSaveToast(tr('ui.game.saved'));
+        } else {
+          backup.current = rec;
+          setSaveToast(null);
+          const previous = !rec.ok ? loadGame(storage, slot)?.savedAt : undefined;
+          setStorageIssue({ storage: rec.storage, reason: rec.reason, auto, previous });
+        }
+        return rec;
+      } catch {
+        if (auto) setStorageIssue({ storage: 'persistent', reason: 'storageUnavailable', auto });
+        else showSaveToast(tr('ui.game.saveFailed'), 'warn');
+        return null;
+      }
+    },
+    [session, host, showSaveToast],
+  );
+
   // Автосейв при начале боя, новом раунде и победе (в симуляторе не перезаписываем слот кампании).
   useEffect(() => {
     if (isBattleSim) return;
@@ -523,21 +614,9 @@ function GameView(
       const shouldSave = isVictory || events.some((e) => e.t === 'combatStarted' || e.t === 'roundStarted');
       if (!shouldSave) return;
       if (events.some((e) => e.t === 'combatEnded' && e.result === 'defeat')) return;
-      const st = session.getState();
-      if (!isVictory && st.mode === 'ended') return;
-      try {
-        saveGame(defaultSaveStorage(), AUTOSAVE_SLOT, st, {
-          preset: host.get().preset,
-          title: st.mapId,
-          ...(st.scenarioId ? { scenarioId: st.scenarioId } : {}),
-          partyNames: partyNamesFor(session, latest.current.route.lang),
-        });
-        setCanQuickLoad(true);
-      } catch {
-        // Хранилище недоступно или переполнено — не мешаем игре.
-      }
+      saveToSlot(AUTOSAVE_SLOT);
     });
-  }, [session, host, isBattleSim]);
+  }, [session, saveToSlot, isBattleSim]);
   useEffect(() => {
     // Probing save storage writes a key. Don't echo those writes (or seat journals) between tabs.
     if (isBattleSim) return;
@@ -548,35 +627,10 @@ function GameView(
     return () => window.removeEventListener('storage', onStorage);
   }, [isBattleSim]);
 
-  const saveToSlot = useCallback(
-    (slot: SaveSlotId): SaveRecord | null => {
-      if (latest.current.match || latest.current.battleConfig) return null;
-      const lang = latest.current.route.lang;
-      const tr = hubT(lang);
-      const st = session.getState();
-      if (st.mode === 'ended') {
-        showSaveToast(tr('ui.game.saveUnavailable'), 'warn');
-        return null;
-      }
-      try {
-        const rec = saveGame(defaultSaveStorage(), slot, st, {
-          preset: host.get().preset,
-          title: st.mapId,
-          ...(st.scenarioId ? { scenarioId: st.scenarioId } : {}),
-          partyNames: partyNamesFor(session, lang),
-        });
-        setCanQuickLoad(true);
-        showSaveToast(tr('ui.game.saved'), 'ok');
-        return rec;
-      } catch {
-        showSaveToast(tr('ui.game.saveFailed'), 'warn');
-        return null;
-      }
-    },
-    [session, host, showSaveToast],
-  );
-
-  const quickSave = useCallback((): SaveRecord | null => saveToSlot(QUICKSAVE_SLOT), [saveToSlot]);
+  const quickSave = useCallback((): SaveRecord | null => {
+    const rec = saveToSlot(QUICKSAVE_SLOT);
+    return rec?.ok ? rec : null;
+  }, [saveToSlot]);
 
   const loadFromRecord = useCallback(
     (rec: SaveRecord): SaveRecord | null => {
@@ -619,8 +673,13 @@ function GameView(
       showSaveToast(tr('ui.game.noSave'), 'warn');
       return null;
     }
+    if (
+      chapterId(session.getState().scenarioId) !== chapterId(rec.scenarioId) &&
+      !window.confirm(wt(tr.lang, 'crossChapter', { save: formatSaveMeta(rec, tr.lang, tr) }))
+    )
+      return null;
     return loadFromRecord(rec);
-  }, [loadFromRecord, showSaveToast]);
+  }, [loadFromRecord, showSaveToast, session]);
 
   // Клавиши хаба: `` ` `` — dev-оверлей; F5/F8 — сохранение/загрузка (только в кампании); F9 без HUD.
   useEffect(() => {
@@ -731,7 +790,9 @@ function GameView(
               ...(!match || match.room.isHost
                 ? {
                     rematch: () =>
-                      match ? match.room.rematch() : latest.current.onNewGame(session.getState().houseRules),
+                      match
+                        ? match.room.rematch()
+                        : latest.current.onNewGame(session.getState().houseRules, nextBattleSeed(session.debug.seed)),
                   }
                 : {}),
               lobby: () => (match?.room.isHost ? match.room.returnToLobby() : latest.current.onExit()),
@@ -765,7 +826,8 @@ function GameView(
   // Keep the badge in the scaled HUD grid, below the active skin's controls and inspected target.
   const skinUi = hs.active?.module.ui;
   const overrides = useMemo(
-    () => (match ? { ...skinUi, TopBar: OnlineTopBar, PauseMenu: OnlinePause } : skinUi),
+    () =>
+      match ? { ...skinUi, TopBar: OnlineTopBar, PauseMenu: OnlinePause } : { ...skinUi, EndScreen: LocalEndScreen },
     [match, skinUi],
   );
   const onlineHudValue = useMemo(
@@ -784,24 +846,28 @@ function GameView(
       )}
       {route.ui ? (
         <OnlineHud.Provider value={onlineHudValue}>
-          <GameUI
-            key={`ui-${uiEpoch}`}
-            session={session}
-            layout={layout}
-            preset={hs.preset}
-            onTogglePreset={nextSkin}
-            npcSpeed={npcSpeed}
-            onCycleNpcSpeed={cycleNpcSpeed}
-            dialogueMode={hs.active?.module.theme.dialogueMode}
-            {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
-            {...(overrides ? { overrides } : {})}
-            worldToScreen={worldToScreen}
-            onRenderedFrame={hs.ready ? hs.renderer?.onRenderedFrame : undefined}
-            assetsBase={ASSETS_BASE}
-            settings={settings}
-            captureKeyboard={!(savesOpen && !match && !isBattleSim)}
-            hub={hub}
-          />
+          <LocalLoad.Provider value={loadFromRecord}>
+            <GameUI
+              key={`ui-${uiEpoch}`}
+              session={session}
+              layout={layout}
+              preset={hs.preset}
+              onTogglePreset={nextSkin}
+              npcSpeed={npcSpeed}
+              onCycleNpcSpeed={cycleNpcSpeed}
+              dialogueMode={hs.active?.module.theme.dialogueMode}
+              {...(hs.active?.module.theme.portraitStyle
+                ? { portraitStyle: hs.active.module.theme.portraitStyle }
+                : {})}
+              {...(overrides ? { overrides } : {})}
+              worldToScreen={worldToScreen}
+              onRenderedFrame={hs.ready ? hs.renderer?.onRenderedFrame : undefined}
+              assetsBase={ASSETS_BASE}
+              settings={settings}
+              captureKeyboard={!(savesOpen && !match && !isBattleSim)}
+              hub={hub}
+            />
+          </LocalLoad.Provider>
         </OnlineHud.Provider>
       ) : null}
       {hs.ready && hs.active?.fallback ? (
@@ -832,10 +898,30 @@ function GameView(
           {saveToast.text}
         </div>
       ) : null}
+      {!savesOpen && !isBattleSim && (notice || goal) && (
+        <div className="gh-toast gh-toast--warn" style={{ zIndex: 5, maxWidth: '80%', textAlign: 'center' }}>
+          {notice && (
+            <div role="status" data-save-warning>
+              {notice}{' '}
+              <button
+                type="button"
+                className="gh-error__primary"
+                style={{ pointerEvents: 'auto', cursor: 'pointer' }}
+                onClick={exportBackup}
+              >
+                {wt(route.lang, 'download')}
+              </button>
+            </div>
+          )}
+          {goal && <CaravanObjective goal={goal} lang={route.lang} />}
+        </div>
+      )}
       {savesOpen && !match && !isBattleSim ? (
         <SaveSlotsModal
           lang={route.lang}
-          mode="manage"
+          mode={ended ? 'load' : 'manage'}
+          warning={notice}
+          onBackup={exportBackup}
           onClose={() => setSavesOpen(false)}
           onSaveToSlot={saveToSlot}
           onLoad={(rec) => {
@@ -859,6 +945,92 @@ function GameView(
           onExit={() => latest.current.onExit()}
         />
       ) : null}
+    </div>
+  );
+}
+
+function CaravanObjective({ goal, lang }: { goal: NonNullable<ReturnType<typeof caravanGoal>>; lang: Lang }) {
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <button
+      type="button"
+      aria-expanded={!collapsed}
+      style={{
+        pointerEvents: 'auto',
+        cursor: 'pointer',
+        color: 'inherit',
+        background: 'transparent',
+        border: 0,
+        font: 'inherit',
+        padding: 5,
+      }}
+      onClick={() => setCollapsed(!collapsed)}
+    >
+      {collapsed ? `▸ ${wt(lang, 'goal')}` : `▾ ${wt(lang, goal)}`}
+    </button>
+  );
+}
+
+const LocalLoad = createContext<((record: SaveRecord) => void) | null>(null);
+
+/** Chapter resume is local to the result sheet. F8 and pause keep Quick Load. */
+function LocalEndScreen(slot: SlotProps) {
+  const { session, hub } = useUi();
+  const t = useT();
+  const load = useContext(LocalLoad);
+  const battle = hub.battle;
+  const ended = useSessionValue((_, s) => s.getState().mode === 'ended');
+  const [target, setTarget] = useState<SaveRecord | null>(null);
+  useLayoutEffect(() => {
+    if (!ended || battle) return;
+    const refresh = () => setTarget(latestChapterSave(defaultSaveStorage(), session.getState().scenarioId));
+    const changed = (event: StorageEvent) => {
+      if (!event.key || event.key === SAVE_INDEX_KEY) refresh();
+    };
+    refresh();
+    window.addEventListener('storage', changed);
+    return () => window.removeEventListener('storage', changed);
+  }, [ended, session, battle]);
+  if (battle) {
+    return (
+      <EndScreen
+        {...slot}
+        rematchLabel={wt(t.lang, 'rematch')}
+        replay={
+          <Btn title={session.debug.seed} onClick={() => hub.onNewGame?.(session.getState().houseRules)}>
+            {wt(t.lang, 'replay')}
+          </Btn>
+        }
+      />
+    );
+  }
+  const detail = ended ? receiptOffer(session.getState(), session.debug.events()) : null;
+  const resume = () => {
+    const current = latestChapterSave(defaultSaveStorage(), session.getState().scenarioId);
+    if (!target || !current || current.slot !== target.slot || current.savedAt !== target.savedAt) hub.onOpenSaves?.();
+    else load?.(current);
+  };
+  const label = target
+    ? wt(t.lang, 'resume', { save: formatSaveMeta(target, t.lang, hubT(t.lang)) })
+    : wt(t.lang, 'choose');
+  return (
+    <EndScreen {...slot} resume={{ label, onClick: resume }}>
+      {detail && <ReceiptButton detail={detail} lang={t.lang} />}
+    </EndScreen>
+  );
+}
+
+function ReceiptButton({ detail, lang }: { detail: 'standard' | 'flourRuse'; lang: Lang }) {
+  const [result, setResult] = useState<SaveWriteResult>();
+  return (
+    <div style={{ textAlign: 'center' }}>
+      {!result?.ok && <Btn onClick={() => setResult(takeReceipt(detail))}>{wt(lang, 'take')}</Btn>}
+      <div role="status">
+        {result &&
+          (result.ok
+            ? `${wt(lang, 'taken')}${result.storage === 'memory' ? ` · ${wt(lang, 'temporary')}` : ''}`
+            : wt(lang, result.reason === 'quotaExceeded' ? 'quotaStorage' : 'unavailable'))}
+      </div>
     </div>
   );
 }

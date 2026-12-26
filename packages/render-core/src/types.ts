@@ -313,6 +313,8 @@ export interface VisionConeOverlaySpec {
   readonly alert?: boolean;
 }
 
+export type ShotPaths = NonNullable<OverlayState['shotAnglePaths']>;
+
 export interface OverlayLayer {
   readonly group: THREE.Group;
   /**

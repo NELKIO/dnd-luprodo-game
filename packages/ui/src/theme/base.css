@@ -23,6 +23,7 @@
   --ui-glow: rgba(242, 196, 108, 0.52);
   --ui-backdrop: rgba(8, 5, 3, 0.62);
   --ui-focus: #ffdf94;
+  --ui-angle-a: #6de8d4;
   --ui-text-shadow-color: rgba(0, 0, 0, 0.9);
   --ui-text-shadow: 0 1px 2px var(--ui-text-shadow-color);
   --ui-light: #ffffff;
@@ -1427,6 +1428,30 @@
 }
 
 /* ─── Инициатива ────────────────────────────────────────────────────────── */
+.lp-ai-paused {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: max-content;
+  max-width: min(460px, 90vw);
+  border-color: var(--ui-warn);
+  color: var(--ui-warn);
+  font-size: var(--ui-font-size-sm);
+  padding: 6px 10px;
+  box-shadow: var(--ui-shadow);
+}
+.lp-mobile .lp-ai-paused {
+  right: 50%;
+  transform: translateX(50%);
+}
+.lp-mobile .lp-ai-paused button {
+  min-height: 44px;
+}
 .lp-initiative {
   display: flex;
   align-items: flex-start;
@@ -1643,6 +1668,11 @@
   box-shadow:
     0 0 0 1.5px var(--ui-focus),
     0 0 14px var(--ui-glow);
+}
+.lp-init.is-bonded .lp-init__frame {
+  outline: 2px solid var(--res-slot);
+  outline-offset: 2px;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--res-slot) 64%, transparent);
 }
 .lp-init__turn {
   position: absolute;
@@ -2925,6 +2955,44 @@
   scrollbar-color: var(--ui-line) transparent;
   user-select: text;
 }
+.lp-log__more {
+  border: 1px solid var(--ui-frame-color);
+  color: var(--ui-accent);
+  background: var(--ui-btn-bg);
+  font-size: var(--ui-font-size-sm);
+  padding: 3px 9px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.lp-log__more:hover {
+  background: var(--ui-btn-bg-hover);
+}
+.lp-decisive {
+  display: block;
+  padding: 4px 8px;
+  margin-top: 5px;
+  border-inline-start: 2px solid var(--ui-accent);
+  border-radius: var(--ui-radius-sm) 0 0 var(--ui-radius-sm);
+  background: linear-gradient(90deg, var(--ui-amber-wash), transparent);
+  color: var(--ui-text);
+  font-size: var(--ui-font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+.lp-decisive b,
+.lp-end__decisive strong {
+  color: var(--ui-accent);
+}
+.lp-end__decisive > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.lp-settings__motion-hint,
+.lp-end__partial {
+  display: block;
+  color: var(--ui-text-dim);
+  margin-top: 6px;
+}
 .lp-log__empty {
   color: var(--ui-text-dim);
   font-style: italic;
@@ -3448,6 +3516,106 @@
   font-size: 12.5px;
   font-weight: 700;
   box-shadow: var(--ui-shadow);
+}
+.lp-route {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 7px;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lp-route__clear {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ui-text-dim);
+  font-size: var(--ui-font-size-sm);
+}
+.lp-hover--move:has(.lp-route__clear, .lp-hover__oa),
+.lp-hover--invalid:has(.lp-route, .lp-angles) {
+  flex-wrap: wrap;
+  max-width: 390px;
+  border-radius: var(--ui-radius);
+}
+.lp-hover.has-angles {
+  pointer-events: auto;
+  max-width: 335px;
+}
+/* Cross the offset from the world target without dismissing the interactive badge. */
+.lp-hover.has-angles.is-anchored::before {
+  content: "";
+  position: absolute;
+  inset: 0 100% 0 auto;
+  width: 18px;
+}
+.lp-hover.has-angles.is-flipped::before {
+  inset: 0 auto 0 100%;
+}
+.lp-angles {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 9px;
+  max-width: 100%;
+  pointer-events: auto;
+  color: var(--ui-text);
+  font-size: var(--ui-font-size-sm);
+}
+.lp-angles .lp-btn {
+  min-height: 28px;
+  padding: 2px 9px;
+  color: var(--ui-accent);
+  font-size: inherit;
+}
+.lp-angles__route {
+  --route-color: var(--ui-angle-a);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  text-align: start;
+  padding: 5px 9px;
+  border: 1px dashed var(--route-color);
+  border-radius: var(--ui-radius);
+  color: var(--ui-btn-text);
+  background: var(--ui-btn-bg);
+  cursor: pointer;
+}
+.lp-angles__route.is-B {
+  --route-color: var(--ui-warn);
+  border-style: dotted;
+}
+.lp-angles__route:hover {
+  background: var(--ui-btn-bg-hover);
+}
+.lp-angles__id {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 25px;
+  height: 25px;
+  border: 1px solid currentColor;
+  color: var(--route-color);
+  background: var(--ui-accent-text);
+}
+.lp-angles__route.is-A .lp-angles__id {
+  border-radius: 50%;
+}
+.lp-angles__route small {
+  display: block;
+  color: var(--ui-accent);
+  font-size: inherit;
+}
+.lp-mobile .lp-angles button {
+  min-height: 44px;
+}
+.lp-mobile .lp-hand-preview:has(.lp-angles__route) {
+  max-height: min(52dvh, 100%);
+}
+.lp-mobile .lp-hand-preview:has(.lp-angles__route) .lp-hand-confirm {
+  position: static;
 }
 .lp-hover__warnicon {
   color: var(--ui-hover-invalid-border);
@@ -5512,6 +5680,7 @@
 }
 .lp-end__foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
   padding-top: 10px;

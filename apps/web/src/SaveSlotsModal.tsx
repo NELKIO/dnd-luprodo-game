@@ -6,11 +6,13 @@
 import { Glyph, nextTrapIndex, type Translate } from '@luprodo/ui';
 import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { hubT } from './i18n/hubT';
+import { wt } from './i18n/waveFeaturesLoc';
 import {
   AUTOSAVE_SLOT,
   defaultSaveStorage,
   deleteSave,
   exportSaveJson,
+  getSaveStorageStatus,
   importSaveJson,
   listSaves,
   loadGame,
@@ -20,6 +22,7 @@ import {
   type SaveSlotId,
   type SaveSlotMeta,
   type SaveStorage,
+  type SaveWriteResult,
   storeSaveRecord,
 } from './saves';
 import type { Lang } from './url';
@@ -34,7 +37,7 @@ export const STANDARD_SAVE_SLOTS: readonly SaveSlotId[] = [
 export type SaveSummary = SaveSlotMeta & { state?: SaveRecord['state'] };
 
 export function saveChapterLabel(save: SaveSummary, t: Translate): string {
-  const sid = save.scenarioId ?? save.state?.scenarioId;
+  const sid = save.state?.scenarioId ?? save.scenarioId;
   if (sid === 'stage0-tournament') return t('ui.hub.chapter.tournament');
   if (sid === 'stage0-caravan') return t('ui.hub.chapter.caravan');
   return t('ui.hub.chapter.trial');
@@ -61,11 +64,21 @@ export interface SaveSlotsModalProps {
   storage?: SaveStorage;
   onClose(): void;
   onLoad(record: SaveRecord): void;
-  onSaveToSlot?(slot: SaveSlotId): SaveRecord | null;
+  onSaveToSlot?(slot: SaveSlotId): SaveWriteResult | null;
+  warning?: string;
+  onBackup?(): void;
   onChanged?(): void;
 }
 
-function triggerJsonDownload(filename: string, json: string): void {
+export function storageWarning(lang: Lang, result: Pick<SaveWriteResult, 'storage' | 'reason'>, auto = false): string {
+  if (result.storage === 'memory') return wt(lang, 'memory');
+  if (result.reason === 'quotaExceeded') return wt(lang, auto ? 'quotaAuto' : 'quota');
+  return wt(lang, 'unavailable');
+}
+
+export function downloadSave(record: SaveRecord): void {
+  const filename = `luprodo-${record.slot}.json`;
+  const json = exportSaveJson(record);
   const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
@@ -124,10 +137,15 @@ export function SaveSlotsModal({
   onClose,
   onLoad,
   onSaveToSlot,
+  onBackup,
+  warning,
   onChanged,
 }: SaveSlotsModalProps) {
   const t = hubT(lang);
   const storage = customStorage ?? defaultSaveStorage();
+  const health = getSaveStorageStatus(storage);
+  const notice =
+    warning ?? (health.storage === 'memory' ? wt(lang, 'memory') : health.reason ? wt(lang, 'quotaStorage') : '');
   const [saves, setSaves] = useState<SaveSlotMeta[]>(() => listSaves(storage));
   const [confirm, setConfirm] = useState<SaveConfirmState>(null);
   const [status, setStatus] = useState<{ text: string; tone: 'ok' | 'err' } | null>(null);
@@ -211,8 +229,10 @@ export function SaveSlotsModal({
     const rec = onSaveToSlot?.(slot) ?? null;
     refresh();
     onChanged?.();
-    if (rec) {
+    if (rec?.ok && rec.storage === 'persistent' && !rec.reason) {
       setStatus({ text: t('ui.saves.status.saved', { slot: slotTitle(slot) }), tone: 'ok' });
+    } else if (rec) {
+      setStatus({ text: storageWarning(lang, rec), tone: 'err' });
     } else {
       setStatus({ text: t('ui.saves.status.saveFailed'), tone: 'err' });
     }
@@ -245,8 +265,7 @@ export function SaveSlotsModal({
       return;
     }
     try {
-      const json = exportSaveJson(rec);
-      triggerJsonDownload(`luprodo-${slot}.json`, json);
+      downloadSave(rec);
       setStatus({ text: t('ui.saves.status.exported', { slot: slotTitle(slot) }), tone: 'ok' });
     } catch {
       setStatus({ text: t('ui.saves.status.loadFailed'), tone: 'err' });
@@ -254,20 +273,28 @@ export function SaveSlotsModal({
   };
 
   const handleDelete = (slot: SaveSlotId) => {
-    deleteSave(storage, slot);
+    const removed = deleteSave(storage, slot);
     setConfirm(null);
     refresh();
     onChanged?.();
-    setStatus({ text: t('ui.saves.status.deleted', { slot: slotTitle(slot) }), tone: 'ok' });
+    setStatus(
+      removed
+        ? { text: t('ui.saves.status.deleted', { slot: slotTitle(slot) }), tone: 'ok' }
+        : { text: wt(lang, 'unavailable'), tone: 'err' },
+    );
   };
 
   const commitImport = (rec: SaveRecord, targetSlot: SaveSlotId) => {
     try {
-      storeSaveRecord(storage, rec, targetSlot);
+      const result = storeSaveRecord(storage, rec, targetSlot);
       setConfirm(null);
       refresh();
       onChanged?.();
-      setStatus({ text: t('ui.saves.status.imported', { slot: slotTitle(targetSlot) }), tone: 'ok' });
+      setStatus(
+        result.ok && result.storage === 'persistent' && !result.reason
+          ? { text: t('ui.saves.status.imported', { slot: slotTitle(targetSlot) }), tone: 'ok' }
+          : { text: storageWarning(lang, result), tone: 'err' },
+      );
     } catch {
       setConfirm(null);
       setStatus({ text: t('ui.saves.status.importStorageFailed'), tone: 'err' });
@@ -444,9 +471,19 @@ export function SaveSlotsModal({
           })}
         </ul>
 
+        {notice && (
+          <div className="ss-foot" data-save-warning>
+            <span className="ss-status ss-status--err">{notice}</span>
+            {onBackup && (
+              <button type="button" className="ss-btn" onClick={onBackup}>
+                {wt(lang, 'download')}
+              </button>
+            )}
+          </div>
+        )}
         <footer className="ss-foot">
           <div className={`ss-status ${status ? `ss-status--${status.tone}` : ''}`} role="status" data-saves-status>
-            {status?.text ?? ''}
+            {status?.text !== notice ? status?.text : ''}
           </div>
           <input
             ref={fileInputRef}

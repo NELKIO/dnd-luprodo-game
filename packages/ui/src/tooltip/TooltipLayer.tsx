@@ -19,6 +19,7 @@ import { ArtIcon, PortraitImg } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useScale, useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
+import { bondLabel, summonBond } from '../slots/summonBond';
 import type { SlotProps } from '../types';
 import { Keyword, Nodes, Txt } from './RichText';
 import type { Anchor, TipEntry } from './store';
@@ -97,6 +98,7 @@ export function TooltipCard(props: {
   onClose?: () => void;
   onExamine?: () => void;
   nested?: boolean;
+  bond?: ReturnType<typeof summonBond>;
 }) {
   const t = useT();
   const vm = props.vm;
@@ -112,6 +114,7 @@ export function TooltipCard(props: {
         ) : null}
         <div className="lp-tip__titles">
           <div className="lp-tip__title lp-title">{t(vm.title)}</div>
+          {props.bond && <div className="lp-tip__subtitle">{bondLabel(t, props.bond)}</div>}
           {vm.subtitle ? <div className="lp-tip__subtitle">{t(vm.subtitle)}</div> : null}
           {vm.rarity ? <div className="lp-tip__rarity">{t(`ui.inv.rarity.${vm.rarity}`)}</div> : null}
         </div>
@@ -252,6 +255,9 @@ function TipBox(props: {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
   const vm = useSessionValue((x) => x.tooltip(props.entry.ref));
+  const bond = useSessionValue((_, s) =>
+    props.entry.ref.kind === 'entity' ? summonBond(s, props.entry.ref.id) : undefined,
+  );
   const anchor = props.entry.anchor;
   // biome-ignore lint/correctness/useExhaustiveDependencies: пересчёт по смене якоря и содержимого
   useLayoutEffect(() => {
@@ -311,6 +317,7 @@ function TipBox(props: {
       >
         <TooltipCard
           vm={vm}
+          bond={bond}
           pinned={props.pinned}
           nested={props.level > 0}
           onClose={() => store.unpin(props.entry.id)}

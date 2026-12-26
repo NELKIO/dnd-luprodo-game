@@ -50,6 +50,7 @@ import { controllable, matchSide } from '../control';
 import { parseRichText, refName } from '../richText';
 import { type Adapter, attackOf, usableItems } from '../rulesAdapter';
 import type {
+  AiHaltedVM,
   CharacterSheetVM,
   ClassLineVM,
   CombatLogKind,
@@ -98,6 +99,26 @@ import {
   variantsForAction,
   weaponDisplayForAction,
 } from './common';
+import { decisiveBonus } from './decisiveBonus';
+
+/** Round one starts with combatStarted, not necessarily a roundStarted event. */
+function totalRounds(events: readonly GameEvent[], current: number, loadedRound?: number) {
+  let total = 0;
+  let round = loadedRound ? 1 : 0;
+  let offset = loadedRound ? loadedRound - 1 : 0;
+  for (const e of events) {
+    if (e.t === 'combatStarted') {
+      total += round;
+      round = 1;
+      offset = 0;
+    } else if (e.t === 'roundStarted') round = Math.max(round, e.round - offset);
+    else if (e.t === 'combatEnded') {
+      total += Math.max(1, round);
+      round = offset = 0;
+    }
+  }
+  return total + Math.max(round, current - offset);
+}
 
 const spellSlotsOf = (c: Creature) => c.resources.spellSlot?.byLevel ?? [];
 
@@ -108,6 +129,9 @@ export interface VmDeps {
   content: ContentBundle;
   map: CompiledMap;
   history(): readonly GameEvent[];
+  partialStats?(): { loadedRound?: number } | undefined;
+  deathFaction?(seq: number): Creature['faction'] | undefined;
+  aiHalted?(): AiHaltedVM | undefined;
   presentation: PresentationQueue;
   input(): InputSnapshot | undefined;
   hover(): HoverInfoVM | null;
@@ -896,7 +920,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
         ...(c && isBanished(s, c, content) ? { banished: true } : {}),
       };
     });
-    return { inCombat: s.mode === 'combat', round: cs.round, currentIndex: cs.index, entries };
+    const aiHalted = deps.aiHalted?.();
+    return {
+      inCombat: s.mode === 'combat',
+      round: cs.round,
+      currentIndex: cs.index,
+      entries,
+      ...(aiHalted ? { aiHalted } : {}),
+    };
   };
 
   // ─── Журнал боя ────────────────────────────────────────────────────────────
@@ -919,6 +950,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const out: CombatLogLineVM[] = [];
     const declaredProps = new Map<EntityId, string[]>();
     const seenRolls = new Map<string, RollBreakdown>();
+    const finalLines = new Map<string, CombatLogLineVM>();
+    let fight = 0;
     let round: number | undefined;
     const line = (e: GameEvent, kind: CombatLogKind, text: UiText, extra: Partial<CombatLogLineVM> = {}) =>
       out.push({
@@ -937,6 +970,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
     for (const e of history) {
       switch (e.t) {
         case 'combatStarted':
+          fight++;
+          seenRolls.clear();
           round = 1;
           line(e, 'combat', { key: 'ui.log.combatStarted' });
           break;
@@ -986,6 +1021,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
           );
           break;
         case 'roll': {
+          const key = `${fight}:${e.roll.id}`;
           const prevRoll = seenRolls.get(e.roll.id);
           seenRolls.set(e.roll.id, e.roll);
           let text: UiText;
@@ -995,7 +1031,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
               e.roll.target && prevRoll.target && prevRoll.target.value !== e.roll.target.value,
             );
             const outcomeChanged = prevRoll.outcome !== e.roll.outcome;
-            if (!totalChanged && !targetChanged && !outcomeChanged) break;
+            if (!totalChanged && !targetChanged && !outcomeChanged) {
+              // Even an equal total can have different modifiers after a reroll.
+              const previous = finalLines.get(key);
+              if (previous && e.seq <= presented) previous.roll = e.roll;
+              else finalLines.delete(key);
+              break;
+            }
             const kind: UiText | undefined = e.roll.target
               ? { key: e.roll.target.kind === 'AC' ? 'ui.fact.ac' : 'ui.fact.dcLabel' }
               : undefined;
@@ -1041,6 +1083,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
             roll: e.roll,
             outcome: e.roll.outcome,
           });
+          const latest = out.at(-1);
+          if (latest) finalLines.set(key, latest);
           break;
         }
         case 'damage':
@@ -1169,6 +1213,17 @@ export function createViewModels(deps: VmDeps): ViewModels {
           break;
         default:
           break;
+      }
+    }
+    // A later revision (e.g. Shield) supersedes even an already presented success.
+    if (!s.pendingReaction) {
+      for (const entry of finalLines.values()) {
+        if (!entry.presented || !entry.roll) continue;
+        const summary = decisiveBonus(s, entry.roll);
+        if (summary) {
+          entry.decisiveBonus = summary;
+          entry.roll = { ...entry.roll, decisiveBonus: summary };
+        }
       }
     }
     return out;
@@ -2074,6 +2129,17 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const level = Math.max(...members.map(levelOf), 1);
     const sum = (pred: (e: GameEvent) => number) => events.reduce((a, e) => a + pred(e), 0);
     const party = new Set(ids);
+    const partial = deps.partialStats?.();
+    const decisiveHighlights = combatLog()
+      .flatMap(({ roll, decisiveBonus: summary }) =>
+        roll && summary ? [{ rollId: roll.id, actorName: nameOf(s, roll.who), summary }] : [],
+      )
+      .sort(
+        (a, b) =>
+          b.summary.mods.length - a.summary.mods.length ||
+          b.summary.target - b.summary.withoutTotal - (a.summary.target - a.summary.withoutTotal),
+      )
+      .slice(0, 3);
     const loot = events
       .filter(
         (e): e is Extract<GameEvent, { t: 'item' }> => e.t === 'item' && e.op === 'transferred' && party.has(e.who),
@@ -2085,6 +2151,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
       if (value && content.loc.en[`ui.end.note.${flag}`]) notes.push({ key: `ui.end.note.${flag}` });
     return {
       outcome,
+      ...(partial ? { partialStatsAfterLoad: true } : {}),
+      ...(decisiveHighlights.length ? { decisiveHighlights } : {}),
       title: {
         key: s.scenarioId?.startsWith('battle-sim:') ? `ui.log.combatEnded.${outcome}` : `ui.end.${outcome}.title`,
       },
@@ -2105,13 +2173,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       stats: [
         {
           label: { key: 'ui.end.stat.rounds' },
-          value:
-            s.combat?.round ??
-            (() => {
-              const maxRound = Math.max(0, ...events.map((e) => (e.t === 'roundStarted' ? e.round : 0)));
-              if (maxRound > 0) return maxRound;
-              return events.some((e) => e.t === 'combatStarted' || e.t === 'combatEnded') ? 1 : 0;
-            })(),
+          value: totalRounds(events, s.combat?.round ?? 0, partial?.loadedRound),
         },
         {
           label: { key: 'ui.end.stat.damageDealt' },
@@ -2123,7 +2185,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
         },
         {
           label: { key: 'ui.end.stat.enemiesDefeated' },
-          value: sum((e) => (e.t === 'life' && e.state === 'dead' && !party.has(e.who) ? 1 : 0)),
+          value: sum((e) => {
+            if (e.t !== 'life' || e.state !== 'dead' || party.has(e.who)) return 0;
+            const faction = deps.deathFaction?.(e.seq) ?? s.entities[e.who]?.faction;
+            return faction === (beta ? 'party' : 'hostile') ? 1 : 0;
+          }),
         },
         {
           label: { key: 'ui.end.stat.healed' },
@@ -2149,6 +2215,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
   };
 
   return {
+    get aiHalted() {
+      return deps.aiHalted?.();
+    },
     party,
     portrait,
     hotbar,

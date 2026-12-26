@@ -75,6 +75,7 @@ export interface SheetSession {
   failures: number;
   concentrating: boolean;
   concentration: string;
+  concentrationChecks: number[];
   spent: Record<string, number[]>;
   hitDiceSpent: number;
   restoredSorcery: boolean;
@@ -89,6 +90,7 @@ export function sessionFor(limits: SheetLimits, raw?: unknown): SheetSession {
   const s = (raw && typeof raw === 'object' ? raw : {}) as Partial<SheetSession>;
   const oldMax = bounded(s.maxHp, 99999, limits.maxHp);
   const hp = bounded(s.currentHp, oldMax, oldMax);
+  const concentrating = hp > 0 && s.concentrating === true;
   // Preserve spent charges on level-up, even when the Warlock's entire pool changes circle.
   const spent: SheetSession['spent'] = {};
   for (const { id, max, circle } of limits.pools) {
@@ -106,8 +108,12 @@ export function sessionFor(limits: SheetLimits, raw?: unknown): SheetSession {
     tempHp: bounded(s.tempHp),
     successes: bounded(s.successes, 3),
     failures: bounded(s.failures, 3),
-    concentrating: s.concentrating === true,
-    concentration: text(s.concentration, 120),
+    concentrating,
+    concentration: concentrating ? text(s.concentration, 120) : '',
+    concentrationChecks:
+      concentrating && Array.isArray(s.concentrationChecks)
+        ? s.concentrationChecks.filter((dc) => Number.isInteger(dc) && dc >= 10 && dc <= 30)
+        : [],
     spent,
     hitDiceSpent: bounded(s.hitDiceSpent, limits.level),
     restoredSorcery: s.restoredSorcery === true,
@@ -115,6 +121,18 @@ export function sessionFor(limits: SheetLimits, raw?: unknown): SheetSession {
     notes: text(s.notes),
     inventory: text(s.inventory),
   };
+}
+const lostFocus = { concentrating: false, concentration: '', concentrationChecks: [] };
+export function resolveConcentration(s: SheetSession, total?: number): SheetSession {
+  const dc = s.concentrationChecks[0];
+  if (dc === undefined) return s;
+  if (total !== undefined && total < dc) return { ...s, ...lostFocus };
+  return { ...s, concentrationChecks: s.concentrationChecks.slice(1) };
+}
+export function adjustHp(s: SheetSession, delta: number): SheetSession {
+  if (delta >= 0) return heal(s, delta);
+  const currentHp = Math.max(0, s.currentHp - bounded(-delta));
+  return { ...s, currentHp, ...(currentHp === 0 ? lostFocus : {}) };
 }
 export function damage(s: SheetSession, n: number): SheetSession {
   const loss = bounded(n);
@@ -124,7 +142,12 @@ export function damage(s: SheetSession, n: number): SheetSession {
     ...s,
     tempHp: s.tempHp - absorbed,
     currentHp,
-    ...(currentHp === 0 ? { concentrating: false, concentration: '' } : {}),
+    // A hit absorbed by temporary HP still counts. Never combine separate sources of damage.
+    concentrationChecks:
+      s.concentrating && loss > 0
+        ? [...s.concentrationChecks, Math.min(30, Math.max(10, Math.floor(loss / 2)))]
+        : s.concentrationChecks,
+    ...(currentHp === 0 ? lostFocus : {}),
   };
 }
 export function heal(s: SheetSession, n: number): SheetSession {

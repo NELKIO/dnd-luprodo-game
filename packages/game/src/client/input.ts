@@ -21,9 +21,11 @@ import type {
   PointerButton,
   PresentationQueue,
   RecordedFixture,
+  ShotAnglesVM,
   UiIntent,
 } from '../types';
 import { defaultVariantFor, isSelfConfirmAction, upcastLevels, variantsForAction } from './common';
+import { compareShots } from './compareShots';
 import { type Analysis, analyze } from './intent';
 
 export interface InputDeps {
@@ -70,6 +72,9 @@ export function createInputController(deps: InputDeps): InputImpl {
   let selection: EntityId[] = [];
   let hover: PickResult | undefined;
   let inspected: EntityId | undefined;
+  let comparison:
+    | { seq: number; mode: InputMode; actor: EntityId; choice: ActionChoice; angles: ShotAnglesVM }
+    | undefined;
   let touch: { pick: PickResult; mode: InputMode; actor?: EntityId; scene: GameState['mode'] } | undefined;
   let showInteractables = false;
   let visionOverlay = false;
@@ -208,11 +213,28 @@ export function createInputController(deps: InputDeps): InputImpl {
       s,
       ctx: deps.ctx,
       mode,
+      comparingShots:
+        !!comparison &&
+        comparison.seq === s.seq &&
+        comparison.mode === mode &&
+        comparison.angles.targetId === hover?.entity,
       ...(currentActor() ? { actor: currentActor() as EntityId } : {}),
       ...(hover ? { pick: hover } : {}),
       shownHp,
       visionOverlay,
     });
+    if (comparison) {
+      if (
+        comparison.seq !== s.seq ||
+        s.pendingReaction ||
+        comparison.mode !== mode ||
+        comparison.actor !== currentActor() ||
+        comparison.angles.targetId !== hover?.entity ||
+        !analysis.hover?.canCompareShots
+      ) {
+        comparison = undefined;
+      } else analysis.hover.shotAngles = comparison.angles;
+    }
     const highlights = [...analysis.highlights];
     if (inspected) {
       const target = s.entities[inspected];
@@ -233,7 +255,17 @@ export function createInputController(deps: InputDeps): InputImpl {
             hovered: { ...(hover.entity ? { entity: hover.entity } : {}), ...(hover.prop ? { prop: hover.prop } : {}) },
           }
         : {}),
-      ...(analysis.path ? { path: analysis.path } : {}),
+      ...(comparison
+        ? {
+            shotAnglePaths: comparison.angles.options.map(({ id, path, knownThreats }) => ({
+              id,
+              path,
+              threats: knownThreats,
+            })),
+          }
+        : analysis.path
+          ? { path: analysis.path }
+          : {}),
       ...(analysis.aoe ? { aoe: analysis.aoe } : {}),
       ...(analysis.visionCones ? { visionCones: analysis.visionCones } : {}),
       rangeRings: analysis.rangeRings,
@@ -320,6 +352,67 @@ export function createInputController(deps: InputDeps): InputImpl {
     hoverInfo: () => analysis.hover,
     emit,
 
+    toggleShotAngles() {
+      if (comparison) {
+        comparison = undefined;
+        return recompute();
+      }
+      const s = S();
+      const actor = currentActor();
+      const info = analysis.hover;
+      const choice = info?.action?.choice;
+      const target = hover?.entity;
+      if (!actor || !choice || !target || !info?.canCompareShots || s.pendingReaction) return;
+      const angles = compareShots(s, actor, choice, target, deps.ctx.content, deps.ctx.map);
+      comparison = { seq: s.seq, mode, actor, choice, angles };
+      recompute();
+    },
+    selectShotAngle(id) {
+      const s = S();
+      const option = comparison?.angles.options.find((o) => o.id === id);
+      if (
+        !comparison ||
+        !option ||
+        comparison.seq !== s.seq ||
+        s.pendingReaction ||
+        comparison.actor !== currentActor()
+      )
+        return;
+      const { actor, choice, angles } = comparison;
+      comparison = undefined;
+      touch = undefined;
+      hover = { point: option.end };
+      ctl.beginMove(actor);
+      // Never replay the original click: it may contain an auto-approach AND useAction.
+      const moving = mode;
+      if (S() !== s || moving.kind !== 'move') return;
+      hover = undefined;
+      if (!run([{ t: 'moveTo', actor, dest: option.end }])) {
+        if (S() === s && mode === moving) ctl.beginAction(choice, actor);
+        return;
+      }
+      const arrived = S();
+      const restore = () => {
+        if (
+          mode !== moving ||
+          S() !== arrived ||
+          arrived.pendingReaction ||
+          currentActor() !== actor ||
+          arrived.mode !== 'combat'
+        )
+          return;
+        const shooter = arrived.entities[actor];
+        const target = arrived.entities[angles.targetId];
+        if (shooter?.life.state !== 'alive' || target?.life.state !== 'alive') return ctl.cancel();
+        hover = { entity: angles.targetId };
+        ctl.beginAction(choice, actor);
+      };
+      // A presenter may stage several walking segments around an opportunity attack.
+      // Without a presenter the committed position is already authoritative.
+      if (deps.presentation && !deps.presentation.isIdle()) void deps.presentation.idle().then(restore);
+      else restore();
+    },
+
     tap(pick) {
       if (mode.kind === 'dialogue' || S().pendingReaction) return;
       if (!pick.point && !pick.entity && !pick.prop) return ctl.clearHover?.();
@@ -362,6 +455,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       recompute();
       if (mode.kind === 'dialogue') return;
       if (button === 'right') {
+        if (comparison) return ctl.cancel();
         if (mode.kind === 'targeting' && mode.picked.length > 0) mode = { ...mode, picked: mode.picked.slice(0, -1) };
         else if (mode.kind !== 'select') mode = SELECT;
         else if (pick.entity && S().entities[pick.entity]) {
@@ -454,6 +548,7 @@ export function createInputController(deps: InputDeps): InputImpl {
           return;
         }
         case 'Escape':
+          if (comparison) return ctl.cancel();
           if (mode.kind === 'targeting' || mode.kind === 'move') return ctl.cancel();
           if (stopExplorationWalk()) return recompute();
           return emit({ t: 'closeTop' });
@@ -607,6 +702,10 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     cancel() {
       if (mode.kind === 'dialogue') return;
+      if (comparison) {
+        comparison = undefined;
+        return recompute();
+      }
       if (mode.kind !== 'select') {
         mode = SELECT;
         recompute();
@@ -674,6 +773,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       const s = S();
       held = [];
       heldGen += 1;
+      comparison = undefined;
       const active = s.mode === 'combat' ? currentActor() : s.party.leader;
       const restored = s.mode === 'combat' && deps.localPlayerId !== undefined ? undefined : init;
       selection = [...(restored?.selection ?? (active ? [active] : []))];

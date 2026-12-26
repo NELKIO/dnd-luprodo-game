@@ -411,7 +411,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const auras: AuraSet = createAuras(ps);
   const occlusion: OcclusionCutaway = createOcclusionCutaway(root);
   const occTargets: { x: number; y: number; z: number; height: number }[] = [];
-  const reducedMotion = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const motionQuery = globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+  const motionHost = rctx.container.closest?.('[data-game]') ?? rctx.container.parentElement;
+  const reducedMotion = () => !!(motionQuery?.matches || motionHost?.hasAttribute('data-lp-reduced-motion'));
   // One predicate for both loader and factory: proc: models never require an asset cache hit.
   const procedural = (c: Creature) =>
     c.modelKey === 'spiritual-weapon' ||
@@ -780,6 +782,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       fog.density = (ctx.camera as THREE.OrthographicCamera).isOrthographicCamera ? 0 : fogDensity;
       composer?.setMainCamera(ctx.camera);
     }
+    if (shake > 0 && reducedMotion()) shake = 0;
     if (shake > 0.001) {
       shakeOffset.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
       ctx.camera.position.add(shakeOffset);
@@ -1174,7 +1177,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Подача.
       presentApi = {
-        ...createCombatCamera(ctx, controller, position),
+        ...createCombatCamera(ctx, controller, position, reducedMotion),
+        reducedMotion,
         session,
         character: (id) => characters.get(id),
         prop: (id) => props.get(id),
@@ -1196,7 +1200,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           if (Number.isFinite(seconds)) hitStop = Math.max(hitStop, seconds);
         },
         shake(k) {
-          if (reducedMotion?.matches || !Number.isFinite(k)) return;
+          if (reducedMotion() || !Number.isFinite(k)) return;
           const cam = ctx.camera;
           const extent =
             cam instanceof THREE.OrthographicCamera
@@ -1268,6 +1272,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     },
 
     setOverlay(o: OverlayState) {
+      // Forward the complete overlay (including optional A/B paths); reach hints belong only to the regular path.
       overlay?.set(o, hintsFromVm());
     },
 

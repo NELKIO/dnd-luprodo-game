@@ -220,6 +220,41 @@ describe('слой оверлеев на данных MockSession (без WebGL)
 });
 
 describe('set() и подсказки', () => {
+  it('keeps A/B ribbons and endpoint glyphs independent of normal reach hints and cleans them up', () => {
+    const layer = createOverlayLayer(
+      { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
+      MINI,
+      DEFAULT_OVERLAY_STYLE,
+    );
+    const base: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
+    const options = [
+      { id: 'B' as const, threats: 1, path: [v(1, 0, 1), v(1, 0, 4)] },
+      { id: 'A' as const, threats: 0, path: [v(1, 0, 1), v(3, 0, 1)] },
+    ];
+    const overlay = { ...base, shotAnglePaths: options };
+    layer.set(overlay);
+    layer.setHints({ reachLength: 0.1 });
+    layer.setStyle(OVERLAY_STYLES.pixel);
+    const find = (name: string) =>
+      layer.group.getObjectByName(`overlay.${name}`) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    expect(find('path').visible).toBe(false);
+    for (const id of ['A', 'B']) {
+      const ribbon = find(`shot.${id}`);
+      expect(ribbon.visible).toBe(true);
+      expect(ribbon.material.uniforms.uAngle?.value).toBe(id === 'A' ? 1 : 2);
+      expect(ribbon.material.uniforms.uSplit?.value).toBeGreaterThan(10);
+      expect(find(`shot.end.${id}`).visible).toBe(true);
+    }
+    expect(find('shot.end.A').position.x).toBe(3);
+    expect(find('shot.end.B').position.z).toBe(4);
+    layer.set({ ...overlay, shotAnglePaths: options.slice(1) });
+    expect(find('shot.B').visible).toBe(false);
+    expect(find('shot.end.B').visible).toBe(false);
+    layer.set(base);
+    expect(find('shot.A').visible).toBe(false);
+    expect(find('shot.end.A').visible).toBe(false);
+    layer.dispose();
+  });
   it('новый оверлей сбрасывает устаревшие значки подсказок; подсказки можно передать вместе с ним', () => {
     const scene = new THREE.Scene();
     const layer = createOverlayLayer({ scene, camera: new THREE.PerspectiveCamera() }, MINI, DEFAULT_OVERLAY_STYLE);

@@ -12,6 +12,7 @@ import {
   computeCharacterPreview,
   deleteCustomCharacter,
   EYE_COLORS,
+  evaluateDraftBuild,
   exportCharacterJson,
   FACE_MARKS,
   FACIAL_HAIR_STYLES,
@@ -650,6 +651,11 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   ) : null;
 
   const tabletop = showSheet && validation.ok && preview;
+  const dmLink = !tabletop && (
+    <a className="cc-btn cc-dm" target="_blank" rel="noopener" href={`?page=dm&lang=${lang}`}>
+      {t('ui.dm.title')}
+    </a>
+  );
   const stats = <StatSheet t={t} draft={draft} preview={preview} errors={validation.errors} />;
   return (
     <ArtProvider base={assetUrl('assets')} style="painted" pixelate={false}>
@@ -699,6 +705,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
           </label>
           {!compact && rosterPicker}
           <div className="cc-head__actions">
+            {!compact && dmLink}
             {!compact && newButton}
             <button
               type="button"
@@ -714,6 +721,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             <details className="cc-tools" ref={toolsRef}>
               <summary aria-label={t('ui.creator.moreActions')}>•••</summary>
               <div>
+                {compact && dmLink}
                 {compact && rosterPicker}
                 {compact && newButton}
                 <button
@@ -2841,6 +2849,43 @@ function AppearanceTab({
 
 // ——— Лист характеристик ———
 
+function BuildAdvice({ t, draft, preview }: { t: Translate; draft: CharacterDraft; preview: NonNullable<Preview> }) {
+  const content = appContent();
+  const analysis = useMemo(() => evaluateDraftBuild(content, draft), [content, draft]);
+  const primary = analysis.primary;
+  const params = {
+    ability: t(`rules.ability.${primary}`),
+    value: preview.abilities[primary],
+    mod: signed(preview.mods[primary]),
+    increase: preview.abilities[primary] % 2 ? 1 : 2,
+    ac: preview.ac,
+    con: preview.abilities.con,
+    save: signed(preview.saves.con),
+    pb: signed(preview.proficiencyBonus),
+    cha: signed(preview.mods.cha),
+    stealth: signed(preview.skills.stealth),
+    perception: signed(preview.skills.perception),
+    str: content.items[draft.equipment.body ?? '']?.armor?.strReq ?? 0,
+  };
+  return (
+    <section className="cc-advice">
+      <h3 className="cc-sheet__sub">✦ {t('ui.build.title')}</h3>
+      {(['strengths', 'synergies', 'warnings'] as const).map((group) => {
+        const hints = analysis[group];
+        if (!hints.length) return null;
+        return (
+          <div key={group} data-group={group}>
+            <strong>{t(`ui.build.${group}`)}</strong>
+            {hints.map(({ code }) => (
+              <p key={code}>{t(`ui.build.${code}`, params)}</p>
+            ))}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
 function StatSheet({
   t,
   draft,
@@ -2904,6 +2949,7 @@ function StatSheet({
               </div>
             ))}
           </div>
+          <BuildAdvice t={t} draft={draft} preview={preview} />
           <h3 className="cc-sheet__sub">{t('ui.creator.saves')}</h3>
           <div className="cc-saves">
             {ABILITY_KEYS.map((a) => (

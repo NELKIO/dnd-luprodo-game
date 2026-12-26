@@ -341,6 +341,11 @@ export function randomSeed(rnd = Math.random): string {
   return `${word}-${num}`;
 }
 
+export function nextBattleSeed(current: string, rnd = Math.random): string {
+  const seed = randomSeed(rnd);
+  return seed === current ? `${seed}-2` : seed;
+}
+
 /** Контроллер по умолчанию для слота команды в выбранном режиме. */
 export function defaultControllerFor(mode: BattleMode, team: TeamSide, index: number): SlotController {
   if (mode === 'spectate') return 'ai';

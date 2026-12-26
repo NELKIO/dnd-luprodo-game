@@ -102,9 +102,38 @@ function InspectedTargetCard(props: { p: PortraitVM }) {
   );
 }
 
+function AiPaused() {
+  const { session } = useUi();
+  const t = useT();
+  const halted = useSessionValue((vm, s) => {
+    const error = s.aiHalted ?? vm.aiHalted;
+    return error ? { ...error, name: vm.portrait(error.actorId)?.name } : null;
+  });
+  if (!halted) return null;
+  return (
+    <div className="lp-ai-paused lp-frame" role="alert">
+      <Glyph name="warning" />
+      <span>
+        {t('ui.hud.aiPaused')}
+        {halted.name && ` · ${t(halted.name)}`}
+      </span>
+      {session.retryAiStep && (
+        <button type="button" className="lp-btn" onClick={() => session.retryAiStep?.()}>
+          {t('ui.hud.retryAi')}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function TopBar(props: SlotProps) {
   const { mobile } = useUi();
-  return mobile ? <MobileBar {...props} /> : <DesktopBar />;
+  return (
+    <>
+      {mobile ? <MobileBar {...props} /> : <DesktopBar />}
+      <AiPaused />
+    </>
+  );
 }
 
 function DesktopBar() {

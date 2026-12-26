@@ -16,7 +16,7 @@ import { ownsCommand } from './control';
 import { rulesAdapter } from './rulesAdapter';
 import { type BuiltCheckpoint, buildCheckpoint } from './scenario/checkpoints';
 import { createLocalTransport } from './transport/local';
-import type { CheckpointId, CheckpointUi, GameSession, PresentationSink, Transport } from './types';
+import type { AiHaltedVM, CheckpointId, CheckpointUi, GameSession, PresentationSink, Transport } from './types';
 
 export interface CreateSessionOptions {
   seed?: string;
@@ -139,9 +139,15 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     initialInput = built.input ? structuredClone(built.input) : undefined;
   }
 
+  function historyGap() {
+    if (history.length === state.seq && history.every((e, i) => e.seq === i + 1)) return;
+    return history.length === 0 && state.combat ? { loadedRound: state.combat.round } : {};
+  }
+  let partialStats = opts.saveState ? historyGap() : undefined;
+  const deathFactions = new Map<number, GameState['entities'][string]['faction']>();
   let epoch = 0;
   let aiRunning = false;
-  let haltedOnError = false;
+  let haltedOnError: AiHaltedVM | undefined;
   let disposed = false;
 
   const stateFns = new Set<(s: GameState) => void>();
@@ -201,6 +207,9 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     },
     adapter: rulesAdapter,
     history: () => history,
+    partialStats: () => partialStats,
+    deathFaction: (seq) => deathFactions.get(seq),
+    aiHalted: () => haltedOnError,
     presentation,
     input: () => input.snapshot(),
     hover: () => input.hoverInfo(),
@@ -251,7 +260,8 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
         if (!res?.ok) {
           const declined = submit({ t: 'reaction', promptId: state.pendingReaction.id, accept: false });
           if (!declined.ok) {
-            if (myEpoch === epoch) haltedOnError = true;
+            if (myEpoch === epoch)
+              haltedOnError = { actorId: who, reason: declined.reasons[0]?.code ?? 'reactionRejected' };
             break;
           }
         }
@@ -295,7 +305,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
       if (!res.ok) {
         const fallback = submit({ t: 'endTurn', actor: actorId });
         if (!fallback.ok) {
-          if (myEpoch === epoch) haltedOnError = true;
+          if (myEpoch === epoch) haltedOnError = { actorId, reason: fallback.reasons[0]?.code ?? 'endTurnRejected' };
           break;
         }
       }
@@ -308,12 +318,16 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     const myEpoch = epoch;
     void runAiLoop(myEpoch)
       .catch((err) => {
-        if (myEpoch === epoch) haltedOnError = true;
+        const actorId = state.pendingReaction?.who ?? state.combat?.turn.actorId;
+        if (myEpoch === epoch && actorId && needsAiStep()) haltedOnError = { actorId, reason: 'aiLoopFailed' };
         console.error('game.aiLoopFailed', err);
       })
       .finally(() => {
-        if (myEpoch === epoch) aiRunning = false;
-        if (!disposed && myEpoch === epoch && !haltedOnError && needsAiStep()) scheduleAi();
+        if (disposed || myEpoch !== epoch) return;
+        aiRunning = false;
+        if (haltedOnError) {
+          for (const fn of [...stateFns]) fn(state);
+        } else scheduleAi();
       });
   }
 
@@ -326,10 +340,12 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
   ): void {
     epoch++;
     aiRunning = false;
-    haltedOnError = false;
+    haltedOnError = undefined;
     checkpoint = nextCp;
     state = nextState;
     history = nextLog;
+    partialStats = nextCp ? undefined : historyGap();
+    deathFactions.clear();
     currentUi = nextUi;
     presentation.reset(state.seq);
     live.reset();
@@ -345,7 +361,13 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
       applyReset(next, events, undefined, undefined, undefined);
       return;
     }
-    haltedOnError = false;
+    haltedOnError = undefined;
+    // Capture allegiance before death cleanup/despawn or a later faction change.
+    for (const e of events) {
+      if (e.t !== 'life' || e.state !== 'dead') continue;
+      const faction = (state.entities[e.who] ?? next.entities[e.who])?.faction;
+      if (faction) deathFactions.set(e.seq, faction);
+    }
     state = next;
     history.push(...events);
     live.add(events, presentation.stagesMovement && state.mode === 'combat');
@@ -389,6 +411,19 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     input,
     presentation,
     live,
+    get aiHalted() {
+      return haltedOnError;
+    },
+    retryAiStep() {
+      if (disposed || !autoAi || aiRunning || !haltedOnError || !needsAiStep() || !presentation.isIdle()) return;
+      if (haltedOnError.actorId !== (state.pendingReaction?.who ?? state.combat?.turn.actorId)) return;
+      // Invalidate any outstanding callbacks. scheduleAi acquires the single runner
+      // synchronously and rechecks the epoch and actor after awaiting presentation.
+      epoch++;
+      haltedOnError = undefined;
+      scheduleAi();
+      for (const fn of [...stateFns]) fn(state);
+    },
     setAutoAi(enabled) {
       autoAi = enabled;
       if (!enabled) {
