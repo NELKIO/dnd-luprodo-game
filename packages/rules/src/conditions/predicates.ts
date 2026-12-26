@@ -18,6 +18,7 @@ import { evaluateValue } from '../math/values';
 import { collectModifiers, hasDirectTag } from '../modifiers/collect';
 import { equippedItem, equippedItems, featuresOf, templateOf } from '../queries/creature';
 import { creatureDistance } from '../spatial/footprint';
+import { hazardObscures, wallBlocks } from '../spatial/walls';
 import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
 import type { Distance, EntityId, Size, Subject, Vec3, WeaponFilter } from '../types/core';
 import type { Creature, EquipSlot, GameState } from '../types/state';
@@ -116,9 +117,17 @@ function hasDevilsSight(state: GameState, c: Creature, content: ContentBundle): 
 }
 
 /** Проверяет, перекрыт ли обзор `c` до точки `to` непрозрачной поверхностью (с учётом Blindsight, Truesight, Devil's Sight и владельца `shadowDarkness`). */
-export function obscured(state: GameState, content: ContentBundle, c: Creature, to: Vec3, d: number): boolean {
+export function obscured(
+  state: GameState,
+  content: ContentBundle,
+  c: Creature,
+  to: Vec3,
+  d: number,
+  except?: string,
+): boolean {
   if (!state.hazards.length) return false;
   const from = c.pos;
+  if (wallBlocks(state, content, from, to, 'blocksSight', except)) return true;
   const dx = to.x - from.x,
     dy = to.y - from.y,
     dz = to.z - from.z;
@@ -130,10 +139,17 @@ export function obscured(state: GameState, content: ContentBundle, c: Creature, 
   const devilsRange = toMeters({ ft: 120 });
   return state.hazards.some((h) => {
     if (!content.hazards[h.hazard]?.blocksSight) return false;
+    if (h.id === except) return false;
     if (h.hazard === 'shadowDarkness' && h.ownerId === c.id) return false;
     if (isMagicalDarknessHazard(h.hazard, content)) {
       if (truesight > 0 && d <= truesight + EPS) return false;
       if (devils && d <= devilsRange + EPS) return false;
+    }
+    if (
+      (h.spellLevel !== undefined && state.hazards.some((x) => x.hazard === 'globeOfInvulnerability')) ||
+      content.hazards[h.hazard]?.blocksMovement
+    ) {
+      return hazardObscures(state, content, h, from, to);
     }
     if (h.shape === 'line' && h.end) {
       return segmentsIntersect2D(from.x, from.z, to.x, to.z, h.center.x, h.center.z, h.end.x, h.end.z);
@@ -164,7 +180,7 @@ export function obscured(state: GameState, content: ContentBundle, c: Creature, 
   });
 }
 
-function senseRange(state: GameState, c: Creature, content: ContentBundle, sense: string): number {
+export function senseRange(state: GameState, c: Creature, content: ContentBundle, sense: string): number {
   let best = 0;
   for (const s of templateOf(c, content)?.senses ?? []) if (s.sense === sense) best = Math.max(best, toMeters(s.range));
   for (const { mod } of collectModifiers(state, c.id, content, { unconditionalOnly: true })) {
@@ -434,7 +450,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
           const layer = content.hazards[h.hazard]?.layer;
           if (typeof p.hazard === 'string' && h.hazard !== p.hazard) return false;
           if (typeof p.hazard === 'object' && layer !== p.hazard.layer) return false;
-          return touchesHazard(c, c.pos, h, content);
+          return touchesHazard(c, c.pos, h, content, state);
         }),
       );
     case 'allyAdjacentTo': {

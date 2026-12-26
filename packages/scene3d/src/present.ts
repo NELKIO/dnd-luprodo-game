@@ -35,6 +35,7 @@ import type { PropView } from './props';
 import type { AuraSet } from './vfx/buff';
 import { fireball, flameCone } from './vfx/fire';
 import { healBurst, potionSplash } from './vfx/heal';
+import { HIGH_SPELLS } from './vfx/highSpells';
 import { dustRing, impactBurst, missFizzle, saveDeflect } from './vfx/impact';
 import type { ParticleSystem } from './vfx/particles';
 import {
@@ -466,6 +467,38 @@ const CHANNEL = new Set([
   'summonElemental',
   'summonFey',
   'summonUndead',
+  // Wave 2A / 2B L9–12 channel spells
+  'chainLightning',
+  'disintegrate',
+  'sunbeam',
+  'sunbeamRay',
+  'sunbeamRepeat',
+  'repeatSunbeam',
+  'harm',
+  'circleOfDeath',
+  'massSuggestion',
+  'ottoIrresistibleDance',
+  'eyebite',
+  'eyebiteRepeat',
+  'repeatEyebite',
+  'mentalPrison',
+  'fleshToStone',
+  'tashaBubblingCauldron',
+  'drawCauldron',
+  'summonFiend',
+  'conjureFey',
+  'feyGuardianStrike',
+  'arcaneGate',
+  'bonesOfTheEarth',
+  'dawn',
+  'moveDawn',
+  'bigbysHand',
+  'dominatePerson',
+  'holdMonster',
+  'telekinesis',
+  'telekineticPull',
+  'summonDragon',
+  'summonCelestial',
 ]);
 const SMITE_CLEAVE = new Set([
   'staggeringSmite',
@@ -476,6 +509,14 @@ const SMITE_CLEAVE = new Set([
   'shiningSmite',
   'thunderousSmite',
   'wrathfulSmite',
+  'banishingSmite',
+  'abyssalFork',
+  'barbedTail',
+  'infernalFlurry',
+  'radiantLance',
+  'twinLances',
+  'titanSlam',
+  'titanBarrage',
 ]);
 const WARD_GUARD = new Set([
   'projectedWard',
@@ -493,6 +534,16 @@ const WARD_GUARD = new Set([
   'freedomOfMovement',
   'resilientSphere',
   'privateSanctum',
+  'globeOfInvulnerability',
+  'trueSeeing',
+  'heroesFeast',
+  'heal',
+  'resistDance',
+  'breachPrison',
+  'escapePillar',
+  'circleOfPower',
+  'greaterRestoration',
+  'massCureWounds',
 ]);
 const PHASE_BLINK = new Set([
   'dimensionDoor',
@@ -503,6 +554,8 @@ const PHASE_BLINK = new Set([
   'feyStep',
   'greaterInvisibility',
   'blink',
+  'scatter',
+  'mislead',
 ]);
 const ELEMENTAL_BURST = new Set([
   'environmentalBurst',
@@ -514,6 +567,19 @@ const ELEMENTAL_BURST = new Set([
   'controlWater',
   'waterySphere',
   'stoneShape',
+  'bladeBarrier',
+  'wallOfIce',
+  'wallOfStone',
+  'wallOfForce',
+  'coneOfCold',
+  'poisonBreath',
+  'flameStrike',
+  'cloudkill',
+  'insectPlague',
+  'conjureElemental',
+  'destructiveWave',
+  'synapticStatic',
+  'wingGust',
 ]);
 const BEAST_ROAR = new Set([
   'giantApeFist',
@@ -546,6 +612,9 @@ const PRIMAL = new Set([
   'summonBeast',
   'summonFey',
   'branchesOfTheTree',
+  'conjureFey',
+  'feyGuardianStrike',
+  'bonesOfTheEarth',
 ]);
 const DIVINE = new Set([
   'wordOfRadiance',
@@ -566,6 +635,17 @@ const DIVINE = new Set([
   'staggeringSmite',
   'shiningSmite',
   'freedomOfMovement',
+  'heal',
+  'harm',
+  'sunbeam',
+  'sunbeamRepeat',
+  'repeatSunbeam',
+  'bladeBarrier',
+  'heroesFeast',
+  'dawn',
+  'moveDawn',
+  'radiantLance',
+  'twinLances',
 ]);
 
 const BEAST_BITES = new Set([
@@ -611,6 +691,26 @@ const NON_PROJECTILE_TARGET_SPELLS = new Set([
   'redirectCompulsion',
   'resonantToll',
   'branchesOfTheTree',
+  // Wave 2B non-projectile save/auto spells (routed to HighSpells VFX)
+  'chainLightning',
+  'disintegrate',
+  'heal',
+  'harm',
+  'heroesFeast',
+  'trueSeeing',
+  'massSuggestion',
+  'ottoIrresistibleDance',
+  'eyebite',
+  'eyebiteRepeat',
+  'repeatEyebite',
+  'mentalPrison',
+  'fleshToStone',
+  'scatter',
+  'feyGuardianStrike',
+  'dominatePerson',
+  'holdMonster',
+  'telekinesis',
+  'greaterRestoration',
 ]);
 
 const TELEPORT_PORTAL_STYLE: Readonly<Record<string, 'arcane' | 'shadow' | 'fey' | 'trickster'>> = {
@@ -1021,6 +1121,15 @@ function createRun(
         } else if (r === 'moonlightBlaze') {
           api.particles.combat?.wave(chest, '#b8ecff', 2.0, 0.38 / aiK, true);
           api.flash(chest, '#c8f0ff', 11, 0.4 / aiK);
+        } else if (r === 'legendaryResistance' || r === 'indomitable' || r === 'relentlessRage') {
+          api.particles.combat?.highSpell({
+            action: r,
+            from: chest,
+            at: feet ?? chest,
+            speed: aiK,
+          });
+          api.flash(chest, r === 'relentlessRage' ? '#ff3828' : '#ffd868', 13, 0.46 / aiK);
+          api.shake(0.2);
         }
         if (shifted) await api.wait(sp(210, contextActor ?? e.who));
         return;
@@ -1217,19 +1326,25 @@ function createRun(
           if (chest) {
             const spawnSpeed = npcMult(speedActor);
             const key = c?.key ?? '';
-            const isRadiant = key === 'spiritual-weapon' || key === 'summon:guardianOfFaith';
+            const isRadiant =
+              key === 'spiritual-weapon' || key === 'summon:guardianOfFaith' || key === 'summon:arcaneArchon';
             const isFrost =
               key === 'summon:faithfulHound' || key === 'summon:feySpirit' || key === 'summon:phantasmalFey';
             const isNature =
               key === 'summon:giantInsect' ||
               key === 'summon:bestialSpirit' ||
               key === 'summon:primalBeastLand' ||
-              key === 'summon:primalBeastLandTrained';
-            const isPsychic = key === 'summon:aberrantSpirit' || key === 'summon:phantasmalBeast';
+              key === 'summon:primalBeastLandTrained' ||
+              key === 'summon:fiendishSpirit:yugoloth';
+            const isPsychic =
+              key === 'summon:aberrantSpirit' || key === 'summon:phantasmalBeast' || key === 'summon:archmageOfEclipse';
             const isFire =
               key === 'summon:elementalSpirit' ||
               key === 'summon:pactFamiliar' ||
-              key === 'summon:pactFamiliarInvested';
+              key === 'summon:pactFamiliarInvested' ||
+              key.startsWith('summon:fiendishSpirit') ||
+              key === 'summon:hornedAbyssalFiend' ||
+              key === 'summon:titanIronGolem';
             const isNecro = key === 'summon:undeadSpirit';
             const burstType = isRadiant
               ? 'radiant'
@@ -1378,7 +1493,11 @@ function createRun(
         ? (direction ? new THREE.Vector3().copy(direction) : aim.clone().sub(origin)).setY(0).normalize()
         : null;
     const moonStart =
-      (action === 'moveMoonbeam' || action === 'moveWaterySphere' || action === 'moveConjureAnimals') && hazard
+      (action === 'moveMoonbeam' ||
+        action === 'moveWaterySphere' ||
+        action === 'moveConjureAnimals' ||
+        action === 'moveDawn') &&
+      hazard
         ? api.surfaces.center?.(hazard.id)
         : undefined;
     const stormOrigin = (() => {
@@ -1597,8 +1716,8 @@ function createRun(
             const kind: ProjectileKind =
               style === 'spellAttack'
                 ? projectileFor(rollDtype, decl.action)
-                : action === 'giantApeRock'
-                  ? 'generic'
+                : action === 'giantApeRock' || action === 'giantBoulder'
+                  ? 'boulder'
                   : weapon === 'crossbow'
                     ? 'bolt'
                     : weapon === 'spear' || weapon === 'javelin'
@@ -1696,6 +1815,39 @@ function createRun(
               biteImpact(chest);
               customSlash = true;
             }
+          } else if (
+            onTarget &&
+            (decl.action === 'abyssalFork' ||
+              decl.action === 'barbedTail' ||
+              decl.action === 'infernalFlurry' ||
+              decl.action === 'radiantLance' ||
+              decl.action === 'twinLances' ||
+              decl.action === 'titanSlam' ||
+              decl.action === 'titanBarrage' ||
+              decl.action === 'feyGuardianStrike')
+          ) {
+            const chest = api.point(d.target, 'chest');
+            const feet = api.point(d.target, 'feet');
+            if (chest) {
+              const bossAt = decl.action === 'titanSlam' || decl.action === 'titanBarrage' ? (feet ?? chest) : chest;
+              api.particles.combat?.highSpell({
+                action: decl.action,
+                from: from ?? chest,
+                at: bossAt,
+                radius: 2.2,
+                speed: aiK,
+              });
+              const col =
+                decl.action === 'radiantLance' || decl.action === 'twinLances'
+                  ? '#ffe074'
+                  : decl.action === 'feyGuardianStrike'
+                    ? '#8cffda'
+                    : decl.action === 'titanSlam' || decl.action === 'titanBarrage'
+                      ? '#d2a266'
+                      : '#ff3c24';
+              api.flash(chest, col, 12, 0.4 / aiK);
+              if (decl.action === 'titanSlam' || decl.action === 'titanBarrage') api.shake(0.32);
+            }
           }
           await hit(
             d.target,
@@ -1729,7 +1881,211 @@ function createRun(
       const fx = api.particles.combat;
       const ground = api.point(actId, 'feet');
       if (action === 'divineSpark' && style === 'heal' && ground) fx?.dawn(ground, 1.7, aiK);
-      if ((action === 'thunderwave' || action === 'thunderclap') && ground) {
+      if (HIGH_SPELLS.has(action)) {
+        const castFrom = hand ?? origin ?? ground ?? aim ?? new THREE.Vector3();
+        const extraPoints = (decl.targets as { points?: Vec3[] }).points ?? [];
+        const wallProps = decl.targets.props ?? [];
+        const resolvePropCenter = (pid: string): THREE.Vector3 | null => {
+          const p = api.prop(pid);
+          if (p) return p.root.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.6, 0));
+          const hzCenter = api.surfaces.center?.(pid);
+          return hzCenter ? hzCenter.clone().add(new THREE.Vector3(0, 0.8, 0)) : null;
+        };
+        if (action === 'chainLightning') {
+          const pts = targetIds.map((id) => api.point(id, 'chest')).filter((p): p is THREE.Vector3 => p !== null);
+          const primary = pts[0] ?? aim ?? castFrom;
+          fx?.highSpell({
+            action,
+            from: castFrom,
+            at: primary,
+            targets: pts.length ? pts : [primary],
+            speed: aiK,
+          });
+          for (const p of pts.length ? pts : [primary]) api.flash(p, '#70ecff', 14, 0.42 / aiK);
+          api.shake(0.3);
+          await api.wait(sp(280, actId));
+        } else if (action === 'disintegrate') {
+          const hitProp = wallProps.map(resolvePropCenter).find((p): p is THREE.Vector3 => p !== null);
+          const atPt = (firstTarget ? api.point(firstTarget, 'chest') : null) ?? hitProp ?? aim ?? castFrom;
+          const lethal =
+            !!hitProp ||
+            group.some(
+              (ev) =>
+                (ev.t === 'life' && ev.state === 'dead') ||
+                (ev.t === 'statusApplied' && ev.statusId === 'disintegrated'),
+            );
+          fx?.highSpell({ action, from: castFrom, at: atPt, lethal, speed: aiK });
+          api.flash(atPt, lethal ? '#78ff92' : '#2eff62', 16, 0.5 / aiK);
+          api.shake(0.36);
+          await api.wait(sp(280, actId));
+        } else if (
+          action === 'sunbeam' ||
+          action === 'sunbeamRepeat' ||
+          action === 'repeatSunbeam' ||
+          action === 'sunbeamRay'
+        ) {
+          const dir = beamDir ?? (aim ? aim.clone().sub(castFrom).setY(0) : new THREE.Vector3(1, 0, 0));
+          if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+          else dir.normalize();
+          const len = Math.max(6, area || 18);
+          const endPt = castFrom.clone().addScaledVector(dir, len);
+          fx?.highSpell({ action, from: castFrom, at: endPt, speed: aiK });
+          api.flash(castFrom.clone().addScaledVector(dir, len * 0.4), '#ffd452', 16, 0.58 / aiK);
+          api.shake(0.26);
+          await api.wait(sp(280, actId));
+        } else if (action === 'arcaneGate') {
+          const nearRaw = extraPoints[0];
+          const fwd = direction ? new THREE.Vector3(direction.x, 0, direction.z) : new THREE.Vector3(1, 0, 0);
+          if (fwd.lengthSq() < 1e-6) fwd.set(1, 0, 0);
+          else fwd.normalize();
+          const nearPt = nearRaw
+            ? new THREE.Vector3(nearRaw.x, nearRaw.y, nearRaw.z)
+            : (ground ?? castFrom).clone().addScaledVector(fwd, 2.2);
+          const farPt = decl.targets.point
+            ? new THREE.Vector3(decl.targets.point.x, decl.targets.point.y, decl.targets.point.z)
+            : (aim ?? nearPt.clone().addScaledVector(fwd, 8));
+          fx?.highSpell({
+            action,
+            from: nearPt,
+            at: farPt,
+            targets: [nearPt, farPt],
+            radius: hazard?.radius ?? 2.2,
+            speed: aiK,
+          });
+          api.flash(nearPt.clone().add(new THREE.Vector3(0, 1.1, 0)), '#56ecff', 13, 0.55 / aiK);
+          api.flash(farPt.clone().add(new THREE.Vector3(0, 1.1, 0)), '#b87cff', 13, 0.55 / aiK);
+          await api.wait(sp(280, actId));
+        } else if (action === 'bonesOfTheEarth') {
+          const pts = [
+            ...(decl.targets.point
+              ? [new THREE.Vector3(decl.targets.point.x, decl.targets.point.y, decl.targets.point.z)]
+              : []),
+            ...extraPoints.map((p) => new THREE.Vector3(p.x, p.y, p.z)),
+          ];
+          const atPt = pts[0] ?? aim ?? ground ?? castFrom;
+          fx?.highSpell({
+            action,
+            from: castFrom,
+            at: atPt,
+            targets: pts.length ? pts : [atPt],
+            radius: 1.35,
+            speed: aiK,
+          });
+          api.flash(atPt.clone().add(new THREE.Vector3(0, 1.2, 0)), '#ffb444', 14, 0.52 / aiK);
+          api.shake(0.38);
+          await api.wait(sp(280, actId));
+        } else if (action === 'bladeBarrier' || action === 'wallOfIce') {
+          const isRing = hazard?.shape === 'ring' || variant === 'ring';
+          const basePt = hazard
+            ? new THREE.Vector3(hazard.center.x, hazard.center.y, hazard.center.z)
+            : (aim ?? ground ?? castFrom);
+          if (isRing) {
+            const rad = hazard?.radius ?? (action === 'bladeBarrier' ? 9 : 3);
+            fx?.highSpell({ action, from: castFrom, at: basePt, variant: 'ring', radius: rad, speed: aiK });
+          } else {
+            const dir = direction ? new THREE.Vector3(direction.x, 0, direction.z) : new THREE.Vector3(1, 0, 0);
+            if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+            else dir.normalize();
+            const endPt = hazard?.end
+              ? new THREE.Vector3(hazard.end.x, hazard.end.y, hazard.end.z)
+              : basePt.clone().addScaledVector(dir, Math.min(18, area || 12));
+            fx?.highSpell({
+              action,
+              from: castFrom,
+              at: basePt,
+              targets: [basePt, endPt],
+              variant: 'line',
+              speed: aiK,
+            });
+          }
+          api.flash(
+            basePt.clone().add(new THREE.Vector3(0, 1.4, 0)),
+            action === 'bladeBarrier' ? '#ffd978' : '#8ce4ff',
+            15,
+            0.58 / aiK,
+          );
+          api.shake(0.34);
+          await api.wait(sp(280, actId));
+        } else if (action === 'coneOfCold' || action === 'poisonBreath') {
+          const dir = beamDir ?? (aim ? aim.clone().sub(castFrom).setY(0) : new THREE.Vector3(1, 0, 0));
+          if (dir.lengthSq() < 1e-6) dir.set(1, 0, 0);
+          else dir.normalize();
+          const len = Math.max(3, area || (action === 'poisonBreath' ? 4.5 : 18));
+          const atPt = castFrom.clone().addScaledVector(dir, len);
+          fx?.highSpell({ action, from: castFrom, at: atPt, radius: len, speed: aiK });
+          api.flash(
+            castFrom.clone().addScaledVector(dir, len * 0.45),
+            action === 'coneOfCold' ? '#8ce8ff' : '#94dd31',
+            14,
+            0.54 / aiK,
+          );
+          api.shake(0.28);
+          await api.wait(sp(280, actId));
+        } else {
+          const isEye = action === 'trueSeeing' || action.toLowerCase().includes('eyebite');
+          const pts = targetIds
+            .map((id) =>
+              api.point(
+                id,
+                isEye
+                  ? 'head'
+                  : action === 'heal' || action === 'heroesFeast' || action === 'summonFiend' || action === 'conjureFey'
+                    ? 'feet'
+                    : 'chest',
+              ),
+            )
+            .filter((p): p is THREE.Vector3 => p !== null);
+          const atPt =
+            pts[0] ??
+            (hazard ? new THREE.Vector3(hazard.center.x, hazard.center.y, hazard.center.z) : null) ??
+            aim ??
+            ground ??
+            castFrom;
+          const rad =
+            action === 'circleOfDeath'
+              ? Math.max(6, area || 18)
+              : action === 'globeOfInvulnerability'
+                ? (hazard?.radius ?? 3)
+                : (hazard?.radius ?? Math.max(1.8, area || 3));
+          fx?.highSpell({
+            action,
+            from: castFrom,
+            at: atPt,
+            targets: pts.length ? pts : [atPt],
+            radius: rad,
+            speed: aiK,
+            ...(variant ? { variant } : {}),
+          });
+          const flashCol =
+            action === 'heal' || action === 'massCureWounds' || action === 'greaterRestoration'
+              ? '#58ffaa'
+              : action === 'heroesFeast' || action === 'trueSeeing' || action === 'dawn' || action === 'moveDawn'
+                ? '#ffd966'
+                : action === 'harm' || action === 'circleOfDeath'
+                  ? '#b838a8'
+                  : action === 'globeOfInvulnerability'
+                    ? '#52c4ff'
+                    : action === 'summonFiend'
+                      ? variant === 'yugoloth'
+                        ? '#88ee38'
+                        : '#ff4818'
+                      : action === 'conjureFey' || action === 'feyGuardianStrike'
+                        ? '#d88cff'
+                        : action === 'ottoIrresistibleDance' || action === 'massSuggestion' || action === 'mentalPrison'
+                          ? '#ff78d8'
+                          : '#c48eff';
+          api.flash(atPt.clone().add(new THREE.Vector3(0, 1.0, 0)), flashCol, 13, 0.5 / aiK);
+          if (
+            action === 'circleOfDeath' ||
+            action === 'destructiveWave' ||
+            action === 'titanSlam' ||
+            action === 'titanBarrage'
+          ) {
+            api.shake(0.36);
+          }
+          await api.wait(sp(250, actId));
+        }
+      } else if ((action === 'thunderwave' || action === 'thunderclap') && ground) {
         fx?.thunder(ground, area, aiK);
         api.flash(origin ?? ground, '#73eaff', 11, 0.32 / aiK);
         api.shake(0.27);

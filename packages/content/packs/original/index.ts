@@ -16,10 +16,12 @@ const WEAPON_DAMAGE: Effect = {
   type: 'weapon',
 };
 
+import { bossActions, bosses, bossFeatures, bossStatuses } from './bosses';
 import { eliteActions, elites } from './elites';
 
 const actions: ActionDef[] = [
   ...eliteActions,
+  ...bossActions,
   A.action('poisonStrike', {
     icon: 'melee-attack',
     tags: ['attack', 'weapon', 'harmful'],
@@ -84,6 +86,7 @@ const actions: ActionDef[] = [
 
 const creatures: CreatureTemplate[] = [
   ...elites,
+  ...bosses,
   // Гоблин-лучник (ПО 1/4): КД 14 (кожаный доспех + Лов +3), 10 хитов (3d6), проворный отход.
   A.creature('goblinArcher', {
     kind: 'monster',
@@ -458,7 +461,6 @@ export const original: ContentPack = {
     ],
     resources: [
       A.resource('legendaryActions', { max: 2, recharge: 'turn', ui: { panel: true } }),
-      A.resource('legendaryResistance', { max: 2, recharge: 'longRest', ui: { panel: true } }),
       A.resource('resonantToll', {
         max: { pb: 'self' },
         recharge: 'longRest',
@@ -466,6 +468,7 @@ export const original: ContentPack = {
       }),
     ],
     features: [
+      ...bossFeatures,
       A.feature('echoingSanctuary', {
         origin: 'subclass',
         aura: {
@@ -542,6 +545,7 @@ export const original: ContentPack = {
     ],
     actions,
     statuses: [
+      ...bossStatuses,
       A.status('echoingToll', {
         implies: ['deafened'],
         modifiers: [{ m: 'rollMode', on: { roll: 'concentration' }, mode: 'disadvantage' }],

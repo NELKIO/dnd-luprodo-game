@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
 import { createGameSession } from '../session';
 import {
+  ARCHETYPE_LEVELS,
   ARENA_ENEMY_PROFILES,
   applyArena,
   applyBattleMode,
@@ -609,33 +610,59 @@ describe('battle lobby model', () => {
     expect(summarizeTeam(leveledBeta.beta, content).totalCr).toBeGreaterThan(0.5);
   });
 
-  it('resolves class archetypes and Academy heroes at any level 1–10 and creates valid scaled slots', () => {
-    for (const level of [9, 10, 11, 16]) {
-      const expected = Math.min(level, 10);
+  it('resolves class archetypes and Academy heroes at any level 1–12 and creates valid scaled slots', () => {
+    expect(ARCHETYPE_LEVELS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    for (const level of [9, 10, 11, 12, 13, 16]) {
+      const expected = Math.min(level, 12);
       expect(resolveClassArchetypes(content, level).map((a) => a.level)).toEqual(Array(12).fill(expected));
       expect(resolveAcademyHeroes(content, level).map((a) => a.level)).toEqual(Array(8).fill(expected));
     }
     const lv1Classes = resolveClassArchetypes(content, 1);
     const lv8Classes = resolveClassArchetypes(content, 8);
+    const lv10Classes = resolveClassArchetypes(content, 10);
+    const lv11Classes = resolveClassArchetypes(content, 11);
+    const lv12Classes = resolveClassArchetypes(content, 12);
     expect(lv1Classes).toHaveLength(12);
     expect(lv8Classes).toHaveLength(12);
+    expect(lv11Classes).toHaveLength(12);
+    expect(lv12Classes).toHaveLength(12);
     for (let i = 0; i < 12; i++) {
       const low = lv1Classes[i];
       const high = lv8Classes[i];
+      const ten = lv10Classes[i];
+      const eleven = lv11Classes[i];
+      const twelve = lv12Classes[i];
       expect(low?.level).toBe(1);
       expect(high?.level).toBe(8);
+      expect(eleven?.level).toBe(11);
+      expect(twelve?.level).toBe(12);
       expect(high?.hp ?? 0).toBeGreaterThan(low?.hp ?? 0);
+      expect(eleven?.hp ?? 0).toBeGreaterThan(ten?.hp ?? 0);
+      expect(twelve?.hp ?? 0).toBeGreaterThan(eleven?.hp ?? 0);
+      expect(twelve?.ac ?? 0).toBeGreaterThanOrEqual(10);
     }
 
     const defaultHeroes = resolveAcademyHeroes(content);
     const lv8Heroes = resolveAcademyHeroes(content, 8);
+    const lv10Heroes = resolveAcademyHeroes(content, 10);
+    const lv11Heroes = resolveAcademyHeroes(content, 11);
+    const lv12Heroes = resolveAcademyHeroes(content, 12);
     expect(defaultHeroes).toHaveLength(8);
     expect(lv8Heroes.every((h) => h.level === 8)).toBe(true);
+    expect(lv11Heroes.every((h) => h.level === 11)).toBe(true);
+    expect(lv12Heroes.every((h) => h.level === 12)).toBe(true);
+    for (let i = 0; i < 8; i++) {
+      expect(lv11Heroes[i]?.hp ?? 0).toBeGreaterThan(lv10Heroes[i]?.hp ?? 0);
+      expect(lv12Heroes[i]?.hp ?? 0).toBeGreaterThan(lv11Heroes[i]?.hp ?? 0);
+      expect(lv12Heroes[i]?.ac ?? 0).toBeGreaterThanOrEqual(10);
+    }
 
     const emptyAlpha = { ...createInitialBattleConfig(content), alpha: [] as CombatantSlot[] };
     const slotLv1 = makeArchetypeSlot(emptyAlpha, 'alpha', 'classWizard', content, 'Волшебник', 1);
     const withLv1 = { ...emptyAlpha, alpha: [slotLv1] };
     const slotLv8 = makeArchetypeSlot(withLv1, 'alpha', 'classWizard', content, 'Волшебник (Воплотитель)', 8);
+    const withLv8 = { ...withLv1, alpha: [slotLv1, slotLv8] };
+    const slotLv12 = makeArchetypeSlot(withLv8, 'alpha', 'classWizard', content, 'Волшебник XII', 12);
     expect(slotLv1.source.kind === 'custom' && slotLv1.source.draft.level).toBe(1);
     expect(slotLv1.source.kind === 'custom' && slotLv1.source.draft.subclassId).toBeUndefined();
     expect(slotLv8.source.kind === 'custom' && slotLv8.source.draft.level).toBe(8);
@@ -644,7 +671,134 @@ describe('battle lobby model', () => {
       slotLv8.source.kind === 'custom' &&
         slotLv8.source.draft.spells.some((id) => content.actions[id]?.spell?.level === 4),
     ).toBe(true);
-    const cfg = { ...withLv1, alpha: [slotLv1, slotLv8] };
-    expect(validateBattleConfig(cfg, content)).toEqual({ ok: true, errors: [] });
+    expect(slotLv12.source.kind === 'custom' && slotLv12.source.draft.level).toBe(12);
+    expect(validateBattleConfig({ ...withLv8, alpha: [slotLv1, slotLv8, slotLv12] }, content)).toEqual({
+      ok: true,
+      errors: [],
+    });
+
+    // All 12 archetypes and 8 Academy heroes validate cleanly at L11 and L12.
+    for (const level of [11, 12] as const) {
+      for (const preset of [...PRESET_CLASS_ARCHETYPES, ...PRESET_ACADEMY_HEROES]) {
+        const slot = makeArchetypeSlot(emptyAlpha, 'alpha', preset.id, content, undefined, level);
+        expect(
+          validateBattleConfig({ ...emptyAlpha, alpha: [slot] }, content).errors,
+          `${preset.id} L${level}`,
+        ).toEqual([]);
+      }
+    }
+  });
+
+  it('autoMatchBetaTeam delivers CR 8–12 boss diversity, unique named enemies, and variation variety without leaking CR 11–12 into L9–10', () => {
+    const base = createInitialBattleConfig(content);
+    const arenaIds = resolveArenas(content).map((a) => a.id);
+    const uniqueBossIds = new Set([
+      'shadowBladeMaster',
+      'youngObsidianDragon',
+      'eclipseGrandWarlock',
+      'astralDreadKnight',
+      'frostGiantJarlkyn',
+      'hornedAbyssalFiend',
+      'arcaneArchon',
+      'archmageOfEclipse',
+      'titanIronGolem',
+    ]);
+    const cr11To12Ids = new Set(['hornedAbyssalFiend', 'arcaneArchon', 'archmageOfEclipse', 'titanIronGolem']);
+
+    const makeParty = (level: 9 | 10 | 11 | 12, arenaId: string) => {
+      let cfg = { ...base, arenaId, alpha: [] as CombatantSlot[] };
+      for (const id of ['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'] as const) {
+        cfg = {
+          ...cfg,
+          alpha: [...cfg.alpha, makeCustomSlot(cfg, 'alpha', createArchetypeDraft(id, content, { level }))],
+        };
+      }
+      return cfg;
+    };
+
+    const seen9To10 = new Set<string>();
+    const seen11To12 = new Set<string>();
+    const courtyardV10 = new Set<string>();
+    const courtyardV12 = new Set<string>();
+
+    for (const arenaId of arenaIds) {
+      for (const level of [9, 10, 11, 12] as const) {
+        for (let v = 0; v < 6; v++) {
+          const matched = autoMatchBetaTeam(makeParty(level, arenaId), content, v);
+          expect(validateBattleConfig(matched, content).errors, `${arenaId} L${level} v${v}`).toEqual([]);
+
+          const ids = matched.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+          const counts = new Map<string, number>();
+          for (const id of ids) {
+            counts.set(id, (counts.get(id) ?? 0) + 1);
+            if (uniqueBossIds.has(id)) {
+              expect(counts.get(id), `duplicate unique boss ${id} in ${arenaId} L${level} v${v}`).toBe(1);
+            }
+            if (level <= 10) {
+              expect(cr11To12Ids.has(id), `CR 11–12 ${id} leaked into L${level} ${arenaId} v${v}`).toBe(false);
+              seen9To10.add(id);
+            } else {
+              seen11To12.add(id);
+            }
+          }
+
+          if (arenaId === 'trialCourtyard' && level === 10 && v < 4) courtyardV10.add([...ids].sort().join(','));
+          if (arenaId === 'trialCourtyard' && level === 12 && v < 4) courtyardV12.add([...ids].sort().join(','));
+        }
+      }
+    }
+
+    for (const id of ['youngObsidianDragon', 'eclipseGrandWarlock', 'astralDreadKnight', 'frostGiantJarlkyn']) {
+      expect(seen9To10.has(id), `missing ${id} across L9–10 auto-match`).toBe(true);
+    }
+    for (const id of [
+      'hornedAbyssalFiend',
+      'arcaneArchon',
+      'archmageOfEclipse',
+      'titanIronGolem',
+      'youngObsidianDragon',
+    ]) {
+      expect(seen11To12.has(id), `missing ${id} across L11–12 auto-match`).toBe(true);
+    }
+    expect(courtyardV10.size).toBeGreaterThanOrEqual(2);
+    expect(courtyardV12.size).toBeGreaterThanOrEqual(2);
+  });
+
+  it('autoMatchBetaTeam keeps solo L10 and L12 duels fair without overtuned HP or double bosses', () => {
+    const base = createInitialBattleConfig(content);
+    const arenaIds = resolveArenas(content).map((a) => a.id);
+
+    for (const arenaId of arenaIds) {
+      for (const level of [10, 12] as const) {
+        for (const heroId of ['classWizard', 'vanguard'] as const) {
+          const soloSlot = makeArchetypeSlot({ ...base, alpha: [] }, 'alpha', heroId, content, undefined, level);
+          const heroHp = slotStats(soloSlot, content).hp;
+          const matched = autoMatchBetaTeam({ ...base, arenaId, alpha: [soloSlot] }, content, 0);
+          expect(validateBattleConfig(matched, content).errors, `${arenaId} ${heroId} L${level}`).toEqual([]);
+          expect(matched.beta, `${arenaId} ${heroId} L${level} should be 1v1`).toHaveLength(1);
+
+          const summary = summarizeTeam(matched.beta, content);
+          const maxAllowedCr = level === 10 ? 7 : 9;
+          expect(summary.totalCr ?? 0, `${arenaId} ${heroId} L${level} CR`).toBeLessThanOrEqual(maxAllowedCr);
+          expect(
+            summary.totalHp,
+            `${arenaId} ${heroId} L${level} HP ${summary.totalHp} vs ${heroHp}`,
+          ).toBeLessThanOrEqual(heroHp * 2.15);
+        }
+      }
+    }
+  });
+
+  it('includes L11–12 encounter presets in live catalog and validates them', () => {
+    const presets = listEncounterPresets(content);
+    const byId = new Map(presets.map((p) => [p.id, p]));
+    let cfg = createInitialBattleConfig(content);
+    for (const id of ['fallenChoir', 'infernalFoundry', 'eclipseSanctum']) {
+      const preset = byId.get(id);
+      expect(preset, `missing preset ${id}`).toBeDefined();
+      if (!preset) continue;
+      cfg = applyEncounterPreset(cfg, preset.templateIds);
+      expect(validateBattleConfig(cfg, content).errors, id).toEqual([]);
+    }
   });
 });

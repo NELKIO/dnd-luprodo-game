@@ -13,6 +13,8 @@ import type { EquipmentRig } from './characters/equipmentVisuals';
 import {
   type CharacterDef,
   type CharacterView,
+  proceduralBossIdOf,
+  proceduralFiendIdOf,
   proceduralSummonIdOf,
   WILD_SHAPE_DEFS,
   type WildShapeForm,
@@ -174,7 +176,7 @@ export interface CharacterSet {
   dispose(): void;
 }
 
-type StealthVisual = 'none' | 'hidden' | 'invisible' | 'greaterInvisibility' | 'shadowOfMoil';
+type StealthVisual = 'none' | 'hidden' | 'invisible' | 'greaterInvisibility' | 'shadowOfMoil' | 'turnedToStone';
 
 const PASSIVE_AURA_FEATURES = ['auraOfProtection', 'auraOfDevotion', 'auraOfWarding', 'auraOfAlacrity'] as const;
 
@@ -265,6 +267,7 @@ interface JumpMotion {
 
 function stealthVisualOf(c: Creature): StealthVisual {
   if (c.life.state === 'dead') return 'none';
+  if (c.statuses.some((s) => s.statusId === 'turnedToStone')) return 'turnedToStone';
   let hidden = false;
   let invisible = false;
   let shadowMoil = false;
@@ -284,32 +287,54 @@ const STEALTH_HIDDEN_TINT = new THREE.Color('#3a4668');
 const STEALTH_INVISIBLE_TINT = new THREE.Color('#9cb8e8');
 const STEALTH_GREATER_INVIS_TINT = new THREE.Color('#b6f2ff');
 const STEALTH_SHADOW_MOIL_TINT = new THREE.Color('#1c0b2e');
+const STEALTH_STONE_TINT = new THREE.Color('#7b7772');
 
 function cloneStealthMaterial(mat: THREE.Material, mode: Exclude<StealthVisual, 'none'>): THREE.Material {
   const c = mat.clone();
   const isGhost = mode === 'invisible' || mode === 'greaterInvisibility';
   const isShadow = mode === 'shadowOfMoil';
-  if (!isShadow) {
+  const isStone = mode === 'turnedToStone';
+  if (!isShadow && !isStone) {
     c.transparent = true;
     c.opacity = mode === 'greaterInvisibility' ? 0.28 : mode === 'invisible' ? 0.32 : 0.54;
     c.depthWrite = !isGhost;
   }
-  const tinted = c as THREE.Material & { color?: THREE.Color; emissive?: THREE.Color; emissiveIntensity?: number };
+  const tinted = c as THREE.Material & {
+    color?: THREE.Color;
+    emissive?: THREE.Color;
+    emissiveIntensity?: number;
+    roughness?: number;
+    metalness?: number;
+  };
   if (tinted.color?.isColor) {
-    const tint =
-      mode === 'greaterInvisibility'
+    const tint = isStone
+      ? STEALTH_STONE_TINT
+      : mode === 'greaterInvisibility'
         ? STEALTH_GREATER_INVIS_TINT
         : mode === 'invisible'
           ? STEALTH_INVISIBLE_TINT
           : isShadow
             ? STEALTH_SHADOW_MOIL_TINT
             : STEALTH_HIDDEN_TINT;
-    const strength = mode === 'greaterInvisibility' ? 0.44 : mode === 'invisible' ? 0.32 : isShadow ? 0.62 : 0.38;
+    const strength = isStone
+      ? 0.85
+      : mode === 'greaterInvisibility'
+        ? 0.44
+        : mode === 'invisible'
+          ? 0.32
+          : isShadow
+            ? 0.62
+            : 0.38;
     tinted.color.lerp(tint, strength);
   }
   if (isShadow && tinted.emissive?.isColor) {
     tinted.emissive.set('#2c0c48');
     tinted.emissiveIntensity = Math.max(tinted.emissiveIntensity ?? 0, 0.55);
+  }
+  if (isStone) {
+    if (typeof tinted.roughness === 'number') tinted.roughness = 0.94;
+    if (typeof tinted.metalness === 'number') tinted.metalness = 0.02;
+    if (tinted.emissive?.isColor) tinted.emissiveIntensity = 0;
   }
   c.needsUpdate = true;
   return c;
@@ -596,7 +621,21 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   }
 
   function summonImpactType(c: Pick<Creature, 'modelKey'> & { templateId?: string }, key: string): string {
-    if (key === 'spiritual-weapon') return 'radiant';
+    if (key === 'spiritual-weapon' || key === 'summon:arcaneArchon') return 'radiant';
+    if (key.startsWith('summon:fiendishSpirit:yugoloth')) return 'poison';
+    if (
+      key.startsWith('summon:fiendishSpirit') ||
+      key === 'summon:hornedAbyssalFiend' ||
+      key === 'summon:titanIronGolem'
+    )
+      return 'fire';
+    if (key === 'summon:archmageOfEclipse') return 'psychic';
+    const bid = proceduralBossIdOf(c);
+    if (bid === 'arcaneArchon') return 'radiant';
+    if (bid === 'hornedAbyssalFiend' || bid === 'titanIronGolem') return 'fire';
+    if (bid === 'archmageOfEclipse') return 'psychic';
+    if (proceduralFiendIdOf(c) === 'fiendishSpiritYugoloth') return 'poison';
+    if (proceduralFiendIdOf(c)) return 'fire';
     const sid = proceduralSummonIdOf(c);
     switch (sid) {
       case 'guardianOfFaith':

@@ -45,6 +45,7 @@ import type { EntityId, ReactionId, Subject } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
 import type { Creature, GameState, ReactionPrompt } from '../types/state';
 import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './economy';
+import { isFlurryHarmFree } from './paths11';
 import { runEffects } from './run';
 import { ask, cloneState, PipelinePause, type Session, type WindowContext } from './session';
 import { EPS, lineOfSightFn, reachOf } from './targets';
@@ -200,6 +201,7 @@ function eligible(
     !(turn?.actorId === c.id && turn.spellSlotSpentThisTurn);
   for (const cost of def.cost) {
     if (hellishUseSlot && cost.res === 'hellishRebuke') continue;
+    if (cost.res === 'focus' && isFlurryHarmFree(state, c, def, ctx)) continue;
     if (cost.level !== undefined && turn?.actorId === c.id && turn.spellSlotSpentThisTurn) return false;
     if (cost.level === 'chosenSlot') continue;
     if (!canPay(state, c, cost.res, cost.amount, cost.level)) return false;
@@ -217,7 +219,7 @@ export function refreshRoll(state: GameState, content: ContentBundle, ctx: Windo
     roll.against !== undefined &&
     state.entities[roll.against]
   ) {
-    roll.target = { kind: 'AC', value: acOf(state, roll.against, content) + (ctx.acBonus ?? 0) };
+    roll.target = { kind: 'AC', value: acOf(state, roll.against, content, roll.who) + (ctx.acBonus ?? 0) };
   }
   recomputeOutcome(state, roll);
 }
@@ -239,6 +241,7 @@ function payAndRun(
   const spellBreaker = def.id === 'counterspell' && c.features.includes('spellBreaker');
   for (const cost of def.cost) {
     if (payOnSuccess || (spellBreaker && cost.res === 'spellSlot')) continue;
+    if (cost.res === 'focus' && isFlurryHarmFree(draft, c, def, ctx)) continue;
     if (hellishUseSlot && cost.res === 'hellishRebuke') {
       spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
       if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;

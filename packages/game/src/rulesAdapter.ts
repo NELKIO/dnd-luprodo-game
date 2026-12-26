@@ -34,9 +34,10 @@ import {
   validateAction,
   weaponFor,
 } from '@luprodo/rules';
+import { heldBy } from '@luprodo/rules/src/combat/grapple';
 // A5 doesn't re-export these pure helpers at the package root. Keep the pipeline boundary here:
 // the preview must use exactly the same footprint samples, ray heights and exclusions as resolveAction.
-import { heldBy } from '@luprodo/rules/src/combat/grapple';
+import { holyWeaponBearer } from '@luprodo/rules/src/combat/qa5';
 import { attackRequestFor, fromAction } from '@luprodo/rules/src/pipeline/attack';
 import {
   coverBonus,
@@ -249,7 +250,8 @@ function planTargets(
 ): TargetPlan {
   const actor = s.entities[id];
   if (!actor) throw Error('game.noActor');
-  const area = def.targeting.type === 'area' && areaTargets(s, actor, def.targeting, spec, ctx);
+  const center = def.id === 'holyBurst' ? holyWeaponBearer(s, id) : actor;
+  const area = center && def.targeting.type === 'area' && areaTargets(s, center, def.targeting, spec, ctx);
   const reasons = validateAction(s, id, def.id, spec, opts, ctx.content, ctx.map).reasons;
   return area ? { ...area, reasons } : { origin: spec.point ?? actor.pos, targets: spec.entities ?? [], reasons };
 }

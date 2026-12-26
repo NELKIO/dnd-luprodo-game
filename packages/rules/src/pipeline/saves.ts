@@ -152,6 +152,9 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
     if (sculpted) sculptRemaining--;
     const fearless =
       a.def.id === 'abjureFoes' && content.statuses.abjured && isImmune(draft, id, content.statuses.abjured, content);
+    const sunDisadv =
+      (a.def.id === 'sunbeam' || a.def.id === 'sunbeamRepeat') &&
+      ['undead', 'ooze'].includes(templateOf(t, content)?.creatureType ?? '');
     const roll = rollSave(
       draft,
       {
@@ -162,6 +165,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
         target: { kind: 'DC', value: dc },
         mods,
         event: { ...a.event, action: a.def.id, slotLevel: a.base.slotLevel ?? a.event.slotLevel },
+        ...(sunDisadv ? { disadvantage: true } : {}),
         ...(sculpted || fearless ? { auto: 'success' } : {}),
       },
       content,
@@ -175,7 +179,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       t.life.state === 'alive' &&
       !activeStatusIds(t, content).has('incapacitated') &&
       hasTag(draft, id, content, 'evasion');
-    const event: EvalEvent = { ...a.event, outcome: saved ? 'saveSucceeded' : 'saveFailed' };
+    const event: EvalEvent = { ...a.event, action: a.def.id, outcome: saved ? 'saveSucceeded' : 'saveFailed' };
     const ctx: EffectContext = { ...a.base, roles: { ...a.base.roles, target: id }, event };
     const deal = (halfOnSave: boolean) => {
       if (groups.length === 0) return;
@@ -199,8 +203,12 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       const remaining = draft.entities[id];
       if (remaining && remaining.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
     } else {
-      if (halfOnSuccess && !evasion && !sculpted && !(a.def.spell && hasTag(draft, id, content, 'circleWard')))
-        deal(true);
+      const warded =
+        Boolean(a.def.spell) ||
+        a.def.id === 'holyBurst' ||
+        a.def.id === 'telekineticPull' ||
+        a.def.id === 'sunbeamRepeat';
+      if (halfOnSuccess && !evasion && !sculpted && !(warded && hasTag(draft, id, content, 'circleWard'))) deal(true);
       if (draft.entities[id] && Array.isArray(success)) runEffects(draft, session, success, ctx, out);
     }
   }

@@ -21,6 +21,8 @@ import {
   checkFeatPrerequisite,
   FEAT_ABILITY_OPTIONS,
   INVOCATION_MIN_LEVEL,
+  INVOCATION_PREREQUISITE,
+  mysticArcanumOptions,
   savantOptions,
   WIZARD_PREPARED,
 } from './choices';
@@ -166,22 +168,19 @@ function applyFeatures(content: ContentBundle, c: Creature, level: number, choic
       if (!content.features[id] || c.features.includes(id)) return false;
       if (key !== 'invocations') return true;
       if (level < (INVOCATION_MIN_LEVEL[id] ?? 1)) return false;
-      if (requested === undefined) {
-        if (id === 'thirstingBlade' || id === 'eldritchSmite' || id === 'lifedrinker')
-          return c.features.includes('pactOfTheBlade');
-        if (id === 'investmentOfTheChainMaster') return c.features.includes('pactOfTheChain');
-      }
-      return true;
+      const required = INVOCATION_PREREQUISITE[id];
+      return requested !== undefined || !required || c.features.includes(required);
     });
+    if (key === 'invocations' && options.includes('devouringBlade'))
+      options.sort((a, b) => Number(b === 'devouringBlade') - Number(a === 'devouringBlade'));
     const ids = select(requested, options, ch.count);
     c.features.push(...ids);
+    // Two picks gained at the same level may satisfy each other's prerequisites.
     if (key === 'invocations') {
-      if (
-        ids.some((id) => id === 'thirstingBlade' || id === 'eldritchSmite' || id === 'lifedrinker') &&
-        !c.features.includes('pactOfTheBlade')
-      )
-        reject('notKnown');
-      if (ids.includes('investmentOfTheChainMaster') && !c.features.includes('pactOfTheChain')) reject('notKnown');
+      for (const id of ids) {
+        const required = INVOCATION_PREREQUISITE[id];
+        if (required && !c.features.includes(required)) reject('notKnown');
+      }
     }
   }
   for (const ids of selections.values()) if (ids !== undefined) reject('notKnown');
@@ -198,6 +197,26 @@ function spellLevel(content: ContentBundle, id: string) {
 }
 
 function learnSpells(content: ContentBundle, c: Creature, choices: Choice[], pick: LevelUpChoice) {
+  const arcana = choices.filter((ch) => ch.c === 'mysticArcanum');
+  const requested = pick.mysticArcanum;
+  if (
+    requested !== undefined &&
+    (!requested ||
+      typeof requested !== 'object' ||
+      Array.isArray(requested) ||
+      !arcana.length ||
+      ![null, Object.prototype].includes(Object.getPrototypeOf(requested)) ||
+      Reflect.ownKeys(requested).length !== arcana.length)
+  )
+    reject('notKnown');
+  for (const { circle } of arcana) {
+    const options = mysticArcanumOptions(content, circle);
+    // As with other selections, legacy commands without a choice get a deterministic default.
+    const id = requested === undefined ? options[0] : requested[circle];
+    if (!id || !options.includes(id) || c.mysticArcanum?.[circle]) reject('notKnown');
+    c.mysticArcanum = { ...c.mysticArcanum, [circle]: id };
+    if (!c.actions.includes(id)) c.actions.push(id);
+  }
   const template = templateOf(c, content);
   const known = new Set([...c.actions, ...c.reactions, ...(template?.actions ?? []), ...(template?.reactions ?? [])]);
   for (const id of c.features) {
@@ -510,6 +529,7 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
   for (const who of s.party.members) {
     const c = s.entities[who];
     if (!c || c.life.state === 'dead') continue;
+    removeStatuses(s, who, 'harmReduction', content, out);
     if (long) {
       endConcentration(s, who, content, out);
       applyHealing(s, who, c.hp.max, content, out);
@@ -625,7 +645,7 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
         : long
           ? durationExpiresOnLongRest(actionDur)
           : isShortDuration(actionDur);
-    if (expired) despawnSummon(s, c.id, content, out);
+    if (expired) despawnSummon(s, c.id, content, out, { silent: true });
   }
   for (const h of [...s.hazards]) {
     const defDur = content.hazards[h.hazard]?.duration;

@@ -23,6 +23,7 @@ import type { ContentBundle } from '../types/content';
 import type { DamageType, EntityId } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
 import type { Creature, GameState } from '../types/state';
+import { applyHarmReduction, capHarmDamage, resolveZeroHpDamage } from './blastImpact';
 import type { EffectHooks } from './context';
 
 export interface DamageInstance {
@@ -231,11 +232,14 @@ export function applyDamageBatch(
   for (const item of batch.items) {
     const r = resistanceOf(draft, target, item.type, content, batch.source, event);
     let amount = Math.max(0, item.amount);
+    if (item.type === 'fire' && amount > 0 && c.features.includes('fireAbsorption'))
+      applyHealing(draft, target, amount, content, out, target);
     if (r.immune) amount = 0;
     else {
       if (r.resist) amount = Math.floor(amount / 2);
       if (r.vulnerable) amount *= 2;
     }
+    if (event?.action === 'harm') amount = capHarmDamage(c, amount, totalAmount);
     const resisted = r.immune
       ? 'immune'
       : r.resist && !r.vulnerable
@@ -274,7 +278,8 @@ export function applyDamageBatch(
   const rest = totalAmount - absorbed;
   if (rest > 0) {
     if (c.hp.current <= 0) {
-      if (!batch.secondary || rest >= c.hp.max) damageAtZero(draft, c, rest, batch.crit, content, out);
+      if (event?.action === 'disintegrate') resolveZeroHpDamage(draft, c, rest, content, out, event, hooks);
+      else if (!batch.secondary || rest >= c.hp.max) damageAtZero(draft, c, rest, batch.crit, content, out);
     } else {
       const overflow = rest - c.hp.current;
       if (c.hp.current - rest <= 0 && triggerDeathWard(draft, c, content, out)) {
@@ -282,10 +287,13 @@ export function applyDamageBatch(
         c.life.state = 'alive';
       } else {
         c.hp.current = Math.max(0, c.hp.current - rest);
-        if (c.hp.current === 0) dropToZero(draft, c, overflow, content, out);
+        if (c.hp.current === 0 && !resolveZeroHpDamage(draft, c, overflow, content, out, event, hooks))
+          dropToZero(draft, c, overflow, content, out);
       }
     }
   }
+  if (event?.action === 'harm' && event.outcome === 'saveFailed')
+    applyHarmReduction(draft, c, totalAmount, batch.source, content, out);
   endStatusesOnEvent(
     draft,
     target,

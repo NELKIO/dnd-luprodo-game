@@ -64,6 +64,8 @@ import {
   characterDefFor,
   createCharacter,
   createWildShapeCharacter,
+  proceduralBossIdOf,
+  proceduralFiendIdOf,
   proceduralSummonIdOf,
   WILD_SHAPE_DEFS,
 } from './characters/loadCharacter';
@@ -419,7 +421,12 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     auras,
     particles: ps,
     create: (c, st) => {
-      if (c.modelKey === 'spiritual-weapon' || proceduralSummonIdOf(c)) {
+      if (
+        c.modelKey === 'spiritual-weapon' ||
+        proceduralBossIdOf(c) ||
+        proceduralFiendIdOf(c) ||
+        proceduralSummonIdOf(c)
+      ) {
         return createCharacter(assets, mats, c, st, onMesh, undefined, hooks.material);
       }
       if (!assets) return undefined;
@@ -430,7 +437,14 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       return createCharacter(assets, mats, c, st, onMesh, appearance, hooks.material);
     },
     loadModel: async (c) => {
-      if (!assets || c.modelKey === 'spiritual-weapon' || proceduralSummonIdOf(c)) return;
+      if (
+        !assets ||
+        c.modelKey === 'spiritual-weapon' ||
+        proceduralBossIdOf(c) ||
+        proceduralFiendIdOf(c) ||
+        proceduralSummonIdOf(c)
+      )
+        return;
       const { def } = characterDefFor(c);
       if (def.base.startsWith('proc:') || assets.has(def.base)) return;
       await assets.model(def.base);

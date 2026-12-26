@@ -11,6 +11,7 @@
 import type { HazardInstance } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { SurfaceSet } from '../surfaces';
+import { HIGH_HAZARDS, highHazard, surfaceShape } from './highHazards';
 import { SpellGeometry, TAU } from './spellGeometry';
 
 // Reusable scratch transforms (zero per-frame allocations).
@@ -1155,12 +1156,20 @@ function buildSolidWall(h: HazardInstance): BuiltHazard {
     block.add(rim);
   }
   const move = (next: HazardInstance) => {
-    const a = next.center,
-      b = next.end ?? a;
-    center.set((a.x + b.x) / 2, a.y, (a.z + b.z) / 2);
+    const a = next.center;
+    const b = next.end ?? a;
+    const ax = Number.isFinite(a?.x) ? a.x : 0;
+    const ay = Number.isFinite(a?.y) ? a.y : 0;
+    const az = Number.isFinite(a?.z) ? a.z : 0;
+    const bx = Number.isFinite(b?.x) ? b.x : ax;
+    const bz = Number.isFinite(b?.z) ? b.z : az;
+    const dx = bx - ax;
+    const dz = bz - az;
+    const len = Math.hypot(dx, dz);
+    center.set(ax + dx * 0.5, ay, az + dz * 0.5);
     root.position.copy(center);
-    root.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
-    root.scale.set(Math.hypot(b.x - a.x, b.z - a.z), 1, next.width ?? 0.3);
+    root.rotation.y = len > 1e-4 ? -Math.atan2(dz, dx) : 0;
+    root.scale.set(Math.max(0.05, len), 1, Math.max(0.05, Number.isFinite(next.width) ? (next.width as number) : 0.3));
   };
   move(h);
   return {
@@ -1972,6 +1981,7 @@ function buildSpikeGrowthHazard(h: HazardInstance): BuiltHazard {
 // ─── Dispatcher ───────────────────────────────────────────────────────────────
 
 const SPELL_HAZARDS = new Set([
+  ...HIGH_HAZARDS,
   'wallOfForce',
   'wallOfStone',
   'cloudkill',
@@ -2006,6 +2016,9 @@ const SPELL_HAZARDS = new Set([
 
 function buildSpellHazard(h: HazardInstance): BuiltHazard {
   const kind = h.hazard;
+  if (HIGH_HAZARDS.has(kind)) {
+    return highHazard(h, disposeGroupResources);
+  }
   switch (kind) {
     case 'wallOfStone':
     case 'wallOfForce':
@@ -2120,7 +2133,7 @@ export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): Surface
   const live = new Map<string, BuiltHazard>();
   const sync = (h: HazardInstance) => {
     const old = live.get(h.id);
-    const wantShape = h.shape ?? (h.hazard === 'wallOfFire' ? 'line' : 'circle');
+    const wantShape = surfaceShape(h);
     if (old && old.kind === h.hazard && old.shape === wantShape) {
       old.move(h);
       return;

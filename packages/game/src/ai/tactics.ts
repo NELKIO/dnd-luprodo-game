@@ -86,6 +86,18 @@ const CONTROL_STATUSES = new Set([
   'enemyAnalyzed',
   'grappled',
   'poisoned',
+  'ottoIrresistibleDance',
+  'eyebiteAsleep',
+  'eyebitePanicked',
+  'eyebiteSickened',
+  'mentalPrison',
+  'suggestRetreat',
+  'fleshToStone',
+  'sunbeamBlindness',
+  'holyBurstBlindness',
+  'elementalRestraint',
+  'pillarPinned',
+  'conjureFeyFrightened',
 ]);
 
 export function hasControlEffect(def: ActionDef): boolean {
@@ -101,6 +113,8 @@ const NON_COMBAT_UTILITY_SPELLS = new Set([
 ]);
 
 const POINT_HAZARD_OFFENSE = new Set([
+  'conjureFey',
+  'feyGuardianStrike',
   'cloudkill',
   'insectPlague',
   'conjureElemental',
@@ -108,6 +122,10 @@ const POINT_HAZARD_OFFENSE = new Set([
   'wallOfForce',
   'wallOfStone',
   'wallOfFire',
+  'wallOfIce',
+  'bladeBarrier',
+  'bonesOfTheEarth',
+  'moveDawn',
   'moveMoonbeam',
   'moveWaterySphere',
   'moveConjureAnimals',
@@ -123,6 +141,7 @@ export function classifyAction(
 ): ActionRole {
   const always = def.outcomes.always ?? [];
   const outcomes = allOutcomes(def);
+  if (['globeOfInvulnerability', 'heroesFeast', 'greaterRestoration', 'trueSeeing'].includes(def.id)) return 'buff';
   if (healEffectOf(def) || always.some((e) => e.e === 'heal')) return 'heal';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'dashing')) return 'dash';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'disengaged')) return 'disengage';

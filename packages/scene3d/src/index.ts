@@ -52,9 +52,17 @@ export {
   HEROIC_PROPORTIONS,
   modelScaleFor,
   PROCEDURAL_BEAST_DEFS,
+  PROCEDURAL_BOSS_DEFS,
+  PROCEDURAL_FIEND_DEFS,
   PROCEDURAL_SUMMON_DEFS,
   type ProceduralBeastForm,
+  type ProceduralBossId,
+  type ProceduralFiendId,
+  type ProceduralFiendVariant,
   type ProceduralSummonId,
+  proceduralBossIdOf,
+  proceduralFiendIdOf,
+  proceduralFiendVariantOf,
   proceduralSummonIdOf,
   SPIRITUAL_WEAPON_DEF,
   SpiritualWeaponAnimator,
@@ -122,4 +130,12 @@ export {
   type Scene3DOptions,
   type Scene3DStats,
 } from './scene3d';
+export {
+  type BuiltHighHazard,
+  HIGH_HAZARDS,
+  highHazard,
+  placePanel,
+  surfaceShape,
+} from './vfx/highHazards';
+export { HIGH_SPELLS, type HighCast, paintHighSpell } from './vfx/highSpells';
 export { defaultProjectileSpeed } from './vfx/projectile';

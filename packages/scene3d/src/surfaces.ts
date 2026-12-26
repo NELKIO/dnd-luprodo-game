@@ -46,6 +46,22 @@ export const HAZARD_VISUALS: Readonly<Record<string, HazardVisual>> = {
   sleetStorm: { kind: 'pool', color: '#9cd6f0', roughness: 0.08, metalness: 0 },
   stinkingCloud: { kind: 'pool', color: '#587826', roughness: 0.25, metalness: 0 },
   spikeGrowth: { kind: 'pool', color: '#3b6428', roughness: 0.45, metalness: 0 },
+  // Wave 2A & 2B hazards
+  globeOfInvulnerability: { kind: 'pool', color: '#379eff', roughness: 0.08, metalness: 0.25 },
+  bladeBarrier: { kind: 'pool', color: '#ffd978', roughness: 0.14, metalness: 0.65 },
+  wallOfIce: { kind: 'pool', color: '#78d2ff', roughness: 0.06, metalness: 0.1 },
+  frigidAir: { kind: 'pool', color: '#a8ecff', roughness: 0.12, metalness: 0 },
+  iceCloud: { kind: 'pool', color: '#a8ecff', roughness: 0.12, metalness: 0 },
+  arcaneGate: { kind: 'pool', color: '#6b3cff', roughness: 0.1, metalness: 0.2 },
+  bonesOfTheEarth: { kind: 'pool', color: '#8f6c4a', roughness: 0.88, metalness: 0.05 },
+  earthRubble: { kind: 'pool', color: '#6b5642', roughness: 0.9, metalness: 0 },
+  conjureFey: { kind: 'pool', color: '#d894ff', roughness: 0.14, metalness: 0.1 },
+  cloudkill: { kind: 'pool', color: '#8ea824', roughness: 0.24, metalness: 0 },
+  insectPlague: { kind: 'pool', color: '#8a5c1c', roughness: 0.4, metalness: 0 },
+  dawn: { kind: 'pool', color: '#ffca44', roughness: 0.1, metalness: 0.1 },
+  conjureElemental: { kind: 'fire' },
+  wallOfStone: { kind: 'pool', color: '#686268', roughness: 0.88, metalness: 0.05 },
+  wallOfForce: { kind: 'pool', color: '#7df4ff', roughness: 0.08, metalness: 0.3 },
 };
 
 export const DEFAULT_HAZARD_VISUAL: HazardVisual = { kind: 'pool', color: '#3a2f4a', roughness: 0.2, metalness: 0 };

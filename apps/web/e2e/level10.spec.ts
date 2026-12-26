@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 
-test('Creator and Battle Lobby stop at 10; a level 10 party fights the obsidian dragon', async ({ page }) => {
+test('Creator and Battle Lobby offer levels beyond 10; a level 10 party fights the obsidian dragon', async ({
+  page,
+}) => {
   test.setTimeout(180000);
   page.setDefaultTimeout(9000);
   const errors: string[] = [];
@@ -9,9 +11,9 @@ test('Creator and Battle Lobby stop at 10; a level 10 party fights the obsidian 
   await page.locator('[data-menu-creator]').click();
   await page.locator('[data-creator-tab="class"]').click();
   await page.locator('[data-creator-class="wizard"]').click();
-  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(10);
+  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(12);
   await page.locator('[data-creator-level-pick="10"]').click();
-  await expect(page.locator('[data-creator-level-up]')).toBeDisabled();
+  await expect(page.locator('[data-creator-level-up]')).toBeEnabled();
   await page.locator('[data-lang-btn="en"]').first().click();
   await expect(page.locator('[data-creator-level]')).toContainText('10');
   await page.goto('/');
@@ -21,7 +23,7 @@ test('Creator and Battle Lobby stop at 10; a level 10 party fights the obsidian 
   while (await slots.count()) await slots.first().click();
   await page.locator('[data-team="alpha"] .bl-recruit[aria-expanded="false"]').click();
   await page.locator('[data-alpha-tab="archetypes"]').click();
-  await expect(page.locator('[data-archetype-level]')).toHaveCount(10);
+  await expect(page.locator('[data-archetype-level]')).toHaveCount(12);
   await page.locator('[data-archetype-level="10"]').click();
   for (const id of ['classWizard', 'classFighter', 'classCleric', 'classBarbarian'])
     await page.locator(`[data-pick-archetype="${id}"]`).click();

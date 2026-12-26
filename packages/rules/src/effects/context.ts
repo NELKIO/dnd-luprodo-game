@@ -42,6 +42,7 @@ export type DamageHook = (
 
 /** Эффекты, которые ядро эффектов не исполняет само: без обработчика — ошибка `rules.error.effectNeedsPipeline`. */
 export interface EffectHooks {
+  session?: import('../pipeline/session').Session;
   afterRoll?: (draft: GameState, ctx: WindowContext, out: GameEvent[]) => void;
   attack?: PipelineHandler<'attack'>;
   useAction?: PipelineHandler<'useAction'>;
@@ -83,6 +84,7 @@ export interface EffectContext {
   concentrationOf?: EntityId;
   /** Выбранная точка (телепорт, поверхность `at: 'point'`, центр `transform`). */
   point?: Vec3;
+  points?: Vec3[];
   /** Направление (стена/линия поверхности Wall of Fire и т.п.). */
   direction?: Vec3;
   /** Карта для принудительного перемещения (стены, уступы). */

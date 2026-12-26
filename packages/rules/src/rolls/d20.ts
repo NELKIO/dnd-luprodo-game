@@ -299,7 +299,7 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
 
   let target = p.target;
   if (!target && p.kind === 'attack' && p.against !== undefined) {
-    target = { kind: 'AC', value: acOf(state, p.against, content) };
+    target = { kind: 'AC', value: acOf(state, p.against, content, p.who) };
   }
   if (!target && p.kind === 'deathSave') target = { kind: 'DC', value: 10 };
 

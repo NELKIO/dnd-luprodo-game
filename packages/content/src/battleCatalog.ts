@@ -124,6 +124,10 @@ export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'frostGiantJarlkyn', cr: 8, role: 'melee' },
   { templateId: 'eclipseGrandWarlock', cr: 9, role: 'caster' },
   { templateId: 'youngObsidianDragon', cr: 10, role: 'boss' },
+  { templateId: 'hornedAbyssalFiend', cr: 11, role: 'melee' },
+  { templateId: 'arcaneArchon', cr: 11, role: 'caster' },
+  { templateId: 'archmageOfEclipse', cr: 12, role: 'boss' },
+  { templateId: 'titanIronGolem', cr: 12, role: 'tank' },
 ] as const;
 
 export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
@@ -259,5 +263,26 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     recommendedLevel: 10,
     tier: 'elite',
     templateIds: ['frostGiantJarlkyn', 'frostGiantJarlkyn', 'eclipseGrandWarlock', 'astralDreadKnight'],
+  },
+  {
+    id: 'fallenChoir',
+    nameKey: 'ui.lobby.enc.fallenChoir',
+    recommendedLevel: 11,
+    tier: 'elite',
+    templateIds: ['arcaneArchon', 'astralDreadKnight', 'eclipseGrandWarlock', 'highInquisitor'],
+  },
+  {
+    id: 'infernalFoundry',
+    nameKey: 'ui.lobby.enc.infernalFoundry',
+    recommendedLevel: 11,
+    tier: 'elite',
+    templateIds: ['titanIronGolem', 'hornedAbyssalFiend', 'abyssalArchmage', 'shadowBladeMaster'],
+  },
+  {
+    id: 'eclipseSanctum',
+    nameKey: 'ui.lobby.enc.eclipseSanctum',
+    recommendedLevel: 12,
+    tier: 'elite',
+    templateIds: ['archmageOfEclipse', 'titanIronGolem', 'hornedAbyssalFiend', 'arcaneArchon'],
   },
 ] as const;

@@ -186,6 +186,7 @@ export {
   VISION_CONE_HALF_ANGLE,
   visionRangeOf,
 } from './spatial/vision';
+export { bladeBarrierCover, globeBlocksSpell, wallBlocks } from './spatial/walls';
 export {
   type ApplyStatusOptions,
   applyStatus,
@@ -217,6 +218,8 @@ export {
   FEAT_PREREQUISITES,
   type FeatPrerequisite,
   INVOCATION_MIN_LEVEL,
+  INVOCATION_PREREQUISITE,
+  mysticArcanumOptions,
   savantOptions,
   WIZARD_PREPARED,
 } from './world/choices';

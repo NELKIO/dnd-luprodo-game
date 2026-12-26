@@ -60,7 +60,29 @@ export const tierFeatures = [
     ],
   }),
 ];
+// Project these dynamically: leaving the circle or losing concentration immediately ends both benefits.
+const ward: Modifier[] = [
+  {
+    ...bonus,
+    when: {
+      any: [
+        { p: 'action', isSpell: true },
+        { p: 'action', id: 'holyBurst' },
+        { p: 'action', id: 'telekineticPull' },
+      ],
+    },
+  },
+  { m: 'tag', tags: ['circleWard'] },
+];
 export const tierStatuses: StatusDef[] = [
+  A.status('banishingSmiteOpening', { icon: 'banishing-smite' }),
+  A.status('elementalRestraint', { icon: 'conjure-elemental', groups: ['magical'], implies: ['restrained'] }),
+  A.status('holyBurstBlindness', {
+    icon: 'holy-weapon',
+    groups: ['magical'],
+    implies: ['blinded'],
+    endsOn: [{ saveAt: 'endOfTurn', ability: 'con', dc: { spellSave: 'source' } }],
+  }),
   A.status('windStride', { icon: 'dash', modifiers: [{ m: 'speed', add: { ft: 10 } }] }),
   A.status('handCover', {
     icon: 'arcane-hand',
@@ -97,17 +119,14 @@ export const tierStatuses: StatusDef[] = [
   A.status('patronWhisper', { icon: 'magic', modifiers: [attack, bonus] }),
   A.status('moonlit', { icon: 'misty-step', modifiers: [attack], endsOn: [{ event: 'attackRolled', as: 'actor' }] }),
   A.status('circleOfPower', {
-    icon: 'shield',
+    icon: 'circle-of-power',
     groups: ['magical'],
-    aura: { radius: { ft: 30 }, affects: { not: enemy }, apply: 'circleWard' },
+    auras: [{ id: 'circleWard', radius: { ft: 30 }, affects: 'allies', includeSelf: true, modifiers: ward }],
   }),
   A.status('circleWard', {
-    icon: 'shield',
+    icon: 'circle-of-power',
     groups: ['magical'],
-    modifiers: [
-      { ...bonus, when: { p: 'action', isSpell: true } },
-      { m: 'tag', tags: ['circleWard'] },
-    ],
+    modifiers: ward,
   }),
   A.status('misled', {
     icon: 'invisible',
@@ -127,36 +146,55 @@ const hazardSave = (type: DamageType, amount: ValueExpr): Effect[] => [
   {
     e: 'save',
     who: 'target',
-    ability: type === 'fire' ? 'dex' : 'con',
+    ability: 'con',
     dc: { spellSave: 'self' },
-    onFail: [
-      { e: 'damage', type, amount },
-      ...(type === 'fire' ? [{ e: 'applyStatus' as const, status: 'restrained', duration: END_OF_MY_NEXT_TURN }] : []),
-    ],
+    onFail: [{ e: 'damage', type, amount }],
     onSuccess: [{ e: 'damage', type, amount: { half: amount } }],
   },
 ];
 const cloud = hazardSave('poison', { table: 'cloudkillDice', by: 'slotLevel' });
 const insects = hazardSave('piercing', { table: 'insectPlagueDice', by: 'slotLevel' });
-const flame: Effect[] = [
+// The spirit's damage type is chosen once per cast (concentration.variant), including later saves.
+const seize: Effect[] = [
   {
     e: 'if',
     cond: enemy,
     // biome-ignore lint/suspicious/noThenProperty: effect branch
     then: [
       {
-        e: 'if',
-        cond: { p: 'hasStatus', who: 'target', status: 'restrained', from: 'self' },
-        // biome-ignore lint/suspicious/noThenProperty: effect branch
-        then: [{ e: 'damage', type: 'fire', amount: { dice: '4d8' } }],
-        else: hazardSave('fire', { table: 'conjureElementalDice', by: 'slotLevel' }),
+        e: 'save',
+        who: 'target',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [
+          { e: 'damage', type: 'fire', amount: { table: 'conjureElementalDice', by: 'slotLevel' } },
+          { e: 'applyStatus', status: 'elementalRestraint', duration: 'concentration' },
+        ],
       },
     ],
   },
 ];
+const elementalTurn: Effect[] = [
+  {
+    e: 'if',
+    cond: { p: 'hasStatus', who: 'target', status: 'elementalRestraint', from: 'self' },
+    // biome-ignore lint/suspicious/noThenProperty: effect branch
+    then: [
+      {
+        e: 'save',
+        who: 'target',
+        ability: 'dex',
+        dc: { spellSave: 'self' },
+        onFail: [{ e: 'damage', type: 'fire', amount: { table: 'elementalRestraintDice', by: 'slotLevel' } }],
+        onSuccess: [{ e: 'removeStatus', status: 'elementalRestraint', source: 'self' }],
+      },
+    ],
+    else: seize,
+  },
+];
 const dawn = hazardSave('radiant', { dice: '4d10' });
 export const tierHazards = [
-  A.hazard('dawn', { layer: 'ground', oncePerTurn: true, onEnter: dawn, onTurnEnd: dawn, duration: minute }),
+  A.hazard('dawn', { layer: 'cloud', oncePerTurn: true, onEnter: dawn, onTurnEnd: dawn, duration: minute }),
   ...['wallOfStone', 'wallOfForce'].map((id) =>
     A.hazard(id, {
       layer: 'ground',
@@ -172,21 +210,23 @@ export const tierHazards = [
     oncePerTurn: true,
     onEnter: cloud,
     onTurnEnd: cloud,
+    transforms: { clear: null },
     duration: mist,
   }),
   A.hazard('insectPlague', {
     layer: 'cloud',
     difficultTerrain: true,
+    modifiers: [{ m: 'tag', tags: ['lightlyObscured'] }],
     oncePerTurn: true,
     onEnter: insects,
     onTurnEnd: insects,
     duration: mist,
   }),
   A.hazard('conjureElemental', {
-    layer: 'ground',
+    layer: 'cloud',
     oncePerTurn: true,
-    onEnter: flame,
-    onTurnStart: flame,
+    onEnter: seize,
+    onTurnStart: elementalTurn,
     duration: mist,
   }),
 ];
@@ -312,10 +352,11 @@ export const tierActions: ActionDef[] = [
         { e: 'grantAction', action: 'holyBurst', to: 'self', until: 'concentration' },
       ],
     },
-    spell: spell('evocation', { hours: 1 }),
+    spell: { ...spell('evocation', { hours: 1 }), components: ['V', 'S'] },
   }),
   A.action('holyBurst', {
     icon: 'holy-weapon',
+    requires: { p: 'isConcentrating', who: 'self', actions: ['holyWeapon'] },
     tags: ['harmful'],
     economy: 'bonus',
     targeting: { type: 'area', shape: 'emanation', origin: 'self', size: { ft: 30 }, filter: enemy },
@@ -323,7 +364,7 @@ export const tierActions: ActionDef[] = [
     outcomes: {
       onSaveFail: [
         { e: 'damage', type: 'radiant', amount: { dice: '4d8' } },
-        { e: 'applyStatus', status: 'blinded', duration: minute },
+        { e: 'applyStatus', status: 'holyBurstBlindness', duration: minute, params: { spellLevel: 5 } },
       ],
       onSaveSuccess: 'half',
       once: [{ e: 'endConcentration', who: 'self' }],
@@ -342,7 +383,7 @@ export const tierActions: ActionDef[] = [
     tags: ['spell', 'harmful'],
     economy: 'action',
     costs: SLOT,
-    targeting: point(120),
+    targeting: point(60),
     resolution: auto,
     outcomes: {
       once: [
@@ -487,13 +528,21 @@ export const tierActions: ActionDef[] = [
             hazard: id,
             at: 'point',
             duration: mist,
-            radius: { ft: id === 'wallOfForce' ? 60 : id === 'conjureElemental' ? 10 : 20 },
-            ...(id === 'wallOfForce' ? { shape: 'line' as const, width: { ft: 1 } } : { triggerOnCreate: true }),
+            radius: { ft: id === 'wallOfForce' ? 100 : id === 'conjureElemental' ? 10 : 20 },
+            ...(id === 'wallOfForce'
+              ? { shape: 'line' as const, width: { ft: 1 } }
+              : { triggerOnCreate: id !== 'conjureElemental' }),
           },
         ],
       },
+      ...(id === 'conjureElemental'
+        ? {
+            variants: ['fire', 'air', 'earth', 'water'].map((element) => A.variant(id, element, {})),
+          }
+        : {}),
       spell: {
         ...spell(id === 'wallOfForce' ? 'evocation' : 'conjuration'),
+        ...(id === 'cloudkill' || id === 'conjureElemental' ? { components: ['V' as const, 'S' as const] } : {}),
         ...(id === 'wallOfForce'
           ? {}
           : { upcast: { perSlotAbove: { damageDice: id === 'insectPlague' ? '1d10' : '1d8' } } }),
@@ -547,7 +596,7 @@ export const tierActions: ActionDef[] = [
     targeting: { type: 'self' },
     resolution: auto,
     outcomes: { always: [{ e: 'applyStatus', status: 'circleOfPower', duration: 'concentration' }] },
-    spell: spell('abjuration'),
+    spell: { ...spell('abjuration'), components: ['V'] },
   }),
   A.action('destructiveWave', {
     icon: 'destructive-wave',
@@ -585,8 +634,13 @@ export const tierActions: ActionDef[] = [
     costs: SLOT,
     targeting: {
       type: 'creature',
-      range: 'reach',
-      filter: { p: 'hasStatus', who: 'target', status: 'smiteOpening', from: 'self' },
+      range: { ft: 600 },
+      filter: {
+        any: [
+          { p: 'hasStatus', who: 'target', status: 'banishingSmiteOpening', from: 'self' },
+          { p: 'hasStatus', who: 'target', status: 'smiteOpening', from: 'self' },
+        ],
+      },
     },
     resolution: auto,
     outcomes: {
@@ -594,13 +648,22 @@ export const tierActions: ActionDef[] = [
         { e: 'damage', type: 'force', amount: { dice: '5d10' } },
         {
           e: 'if',
-          cond: { p: 'hp', who: 'target', cmp: '<=', value: 50 },
+          cond: {
+            all: [
+              { p: 'hp', who: 'target', cmp: '>', value: 0 },
+              { p: 'hp', who: 'target', cmp: '<=', value: 50 },
+            ],
+          },
           // biome-ignore lint/suspicious/noThenProperty: effect branch
-          then: [{ e: 'applyStatus', status: 'banished', duration: 'concentration' }],
+          then: [
+            { e: 'applyStatus', status: 'banished', duration: 'concentration', params: { temporaryBanish: true } },
+          ],
         },
+        { e: 'removeStatus', status: 'banishingSmiteOpening', source: 'self' },
+        { e: 'removeStatus', status: 'smiteOpening', source: 'self' },
       ],
     },
-    spell: spell('conjuration', minute),
+    spell: { ...spell('conjuration', minute), components: ['V'] },
   }),
   A.action('tireless', {
     icon: 'tireless',

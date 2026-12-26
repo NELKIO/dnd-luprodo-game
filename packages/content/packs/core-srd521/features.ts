@@ -30,6 +30,7 @@ function strikeDamage(id: string, base: DamageType, options: DamageType[]): Effe
 }
 
 export const features: FeatureDef[] = [
+  A.feature('mysticArcanum6', { origin: 'class', grants: { resources: [{ res: 'mysticArcanum6', max: 1 }] } }),
   A.feature('extraAttack', { origin: 'class', modifiers: [{ m: 'resourceMax', res: 'attack', add: 1 }] }),
   A.feature('brutalStrike', {
     origin: 'class',
@@ -230,13 +231,36 @@ export const features: FeatureDef[] = [
             },
             // biome-ignore lint/suspicious/noThenProperty: effect branch
             then: [
-              { e: 'removeStatus', from: 'self', status: { group: 'cunningStrike' } },
               {
-                e: 'damage',
-                to: 'target',
-                amount: { table: 'cunningStrikeDice', by: { classLevel: 'rogue' } },
-                type: 'weapon',
+                e: 'if',
+                cond: {
+                  any: [
+                    ['cunningStrikeTrip', 'cunningStrikePoison'],
+                    ['cunningStrikeTrip', 'cunningStrikeWithdraw'],
+                    ['cunningStrikePoison', 'cunningStrikeWithdraw'],
+                  ].map((pair) => ({
+                    all: pair.map((status) => ({ p: 'hasStatus' as const, who: 'self' as const, status })),
+                  })),
+                },
+                // biome-ignore lint/suspicious/noThenProperty: effect branch
+                then: [
+                  {
+                    e: 'damage',
+                    to: 'target',
+                    amount: { table: 'doubleCunningStrikeDice', by: { classLevel: 'rogue' } },
+                    type: 'weapon',
+                  },
+                ],
+                else: [
+                  {
+                    e: 'damage',
+                    to: 'target',
+                    amount: { table: 'cunningStrikeDice', by: { classLevel: 'rogue' } },
+                    type: 'weapon',
+                  },
+                ],
               },
+              { e: 'removeStatus', from: 'self', status: { group: 'cunningStrike' } },
             ],
             else: [
               {
@@ -1163,6 +1187,7 @@ export const resources: ResourceDef[] = [
     ui: { panel: true },
   }),
   A.resource('actionSurge', { max: 1, recharge: 'shortRest', ui: { panel: true } }),
+  A.resource('mysticArcanum6', { max: 1, recharge: 'longRest', ui: { panel: true } }),
   A.resource('channelDivinity', {
     shortRestRestore: 1,
     max: { table: 'channelDivinityUses', by: { classLevel: 'cleric' } },
@@ -1307,6 +1332,10 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
   A.table(
     'cunningStrikeDice',
     Array.from({ length: 8 }, (_, i) => ({ at: 5 + 2 * i, value: `${i + 2}d6` })),
+  ),
+  A.table(
+    'doubleCunningStrikeDice',
+    Array.from({ length: 5 }, (_, i) => ({ at: 11 + i * 2, value: `${i + 4}d6` })),
   ),
   A.table('sneakAttackDice', [
     { at: 1, value: '1d6' },

@@ -126,6 +126,7 @@ const GrantSchema = z.union([
 ]);
 
 const ChoiceSchema = z.union([
+  z.strictObject({ c: z.literal('mysticArcanum'), circle: z.literal([6, 7, 8]), from: z.literal('warlockSpells') }),
   z.strictObject({
     c: z.literal('feature'),
     from: IdSchema,

@@ -375,7 +375,9 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
         ) {
           out.rangeRings.push({ center: actor.pos, radius: range.normal, kind: 'action' });
         }
-        out.rangeRings.push({ center: actor.pos, radius: range.long, kind: 'action' });
+        const primary = armedDef.id === 'chainLightning' && mode.picked[0] ? s.entities[mode.picked[0]] : undefined;
+        if (Number.isFinite(range.long))
+          out.rangeRings.push({ center: primary?.pos ?? actor.pos, radius: primary ? 9 : range.long, kind: 'action' });
       }
       for (const eid of new Set(mode.picked)) out.highlights.push({ entity: eid, kind: 'target' });
       if (!armedSelf) return out;
@@ -393,7 +395,12 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
   ) {
     const point = activePick.point;
     const panel = map.def.props
-      .filter((p) => p.kind === 'stonePanel' && flatDistance(point, p.pos) <= 1.55)
+      .filter(
+        (p) =>
+          (['stonePanel', 'icePanel', 'earthPillar'].includes(p.kind) ||
+            (p.kind === 'forcePanel' && armedDef.id === 'disintegrate')) &&
+          flatDistance(point, p.pos) <= 1.55,
+      )
       .sort((a, b) => flatDistance(point, a.pos) - flatDistance(point, b.pos))[0];
     if (panel) activePick.prop = panel.id;
   }
@@ -485,8 +492,13 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
       ) {
         out.rangeRings.push({ center: a.pos, radius: range.normal, kind: 'action' });
       }
-      if (!out.rangeRings.some((r) => r.kind === 'action' && Math.abs(r.radius - range.long) < EPS))
-        out.rangeRings.push({ center: a.pos, radius: range.long, kind: 'action' });
+      const primary = def.id === 'chainLightning' && picked[0] ? s.entities[picked[0]] : undefined;
+      const radius = primary ? 9 : range.long;
+      if (
+        Number.isFinite(radius) &&
+        !out.rangeRings.some((r) => r.kind === 'action' && Math.abs(r.radius - radius) < EPS)
+      )
+        out.rangeRings.push({ center: primary?.pos ?? a.pos, radius, kind: 'action' });
     }
     if (def.id === 'dash' || def.id === 'cunningDash') {
       const speed = queries.speed(s, a.id, content);

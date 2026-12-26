@@ -4,6 +4,7 @@
  * `ac.formula`) + щит + прибавки `ac.add`.
  * Укрытие сюда не входит: его добавляет вызывающий (зависит от атакующего).
  */
+import { isIllusionBypassed } from '../combat/curses6';
 import { abilityMod } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
@@ -29,8 +30,9 @@ function dexTerm(dex: number, cap: number): number {
   return cap <= 0 ? 0 : Math.min(dex, cap);
 }
 
-export function acOf(state: GameState, who: EntityId, content: ContentBundle): number {
+export function acOf(state: GameState, who: EntityId, content: ContentBundle, attacker?: EntityId): number {
   const c = requireCreature(state, who);
+  const bypassIllusion = isIllusionBypassed(state, c, attacker, content);
   const mods = collectModifiers(state, who, content);
   const mod = (a: Parameters<typeof effectiveScore>[2]) => abilityMod(effectiveScore(c, mods, a));
   const dex = mod('dex');
@@ -65,6 +67,7 @@ export function acOf(state: GameState, who: EntityId, content: ContentBundle): n
   }
   for (const a of mods) {
     if (a.mod.m === 'ac' && a.mod.add !== undefined) {
+      if (bypassIllusion && a.source.kind === 'status' && a.source.id === 'mirrorImage') continue;
       const roles = a.source.entity !== undefined ? { self: who, source: a.source.entity } : { self: who };
       ac += evaluateValue(a.mod.add, { state, content, roles }) * levelFactor(a);
     }

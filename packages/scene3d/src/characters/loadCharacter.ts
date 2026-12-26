@@ -26,6 +26,18 @@ import {
 } from './animator';
 import { applyCharacterAppearance, type CharacterAppearance3D, disposeAppearance, proportions } from './appearance3d';
 import { createEquipmentRig, type EquipmentRig, findNode } from './equipmentVisuals';
+import {
+  createProceduralBossCharacter,
+  createProceduralFiendCharacter,
+  PROCEDURAL_BOSS_DEFS,
+  PROCEDURAL_FIEND_DEFS,
+  type ProceduralBossId,
+  type ProceduralFiendId,
+  type ProceduralFiendVariant,
+  proceduralBossIdOf,
+  proceduralFiendIdOf,
+  proceduralFiendVariantOf,
+} from './highModels';
 import { dressPortrait } from './portraitCostume';
 import {
   createProceduralBeastCharacter,
@@ -37,8 +49,17 @@ import {
   proceduralSummonIdOf,
 } from './proceduralCreatures';
 
-export type { ProceduralBeastForm, ProceduralSummonId };
-export { PROCEDURAL_BEAST_DEFS, PROCEDURAL_SUMMON_DEFS, proceduralSummonIdOf };
+export type { ProceduralBeastForm, ProceduralBossId, ProceduralFiendId, ProceduralFiendVariant, ProceduralSummonId };
+export {
+  PROCEDURAL_BEAST_DEFS,
+  PROCEDURAL_BOSS_DEFS,
+  PROCEDURAL_FIEND_DEFS,
+  PROCEDURAL_SUMMON_DEFS,
+  proceduralBossIdOf,
+  proceduralFiendIdOf,
+  proceduralFiendVariantOf,
+  proceduralSummonIdOf,
+};
 
 export type RigKind = 'kaykit' | 'skeleton' | 'wolf' | 'procedural';
 
@@ -122,6 +143,14 @@ function cadet(
  */
 export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'proc:dragonObsidian': PROCEDURAL_SUMMON_DEFS.youngObsidianDragon,
+  'proc:fiendishSpirit': PROCEDURAL_FIEND_DEFS.fiendishSpirit,
+  'proc:fiendishSpirit:demon': PROCEDURAL_FIEND_DEFS.fiendishSpiritDemon,
+  'proc:fiendishSpirit:devil': PROCEDURAL_FIEND_DEFS.fiendishSpiritDevil,
+  'proc:fiendishSpirit:yugoloth': PROCEDURAL_FIEND_DEFS.fiendishSpiritYugoloth,
+  'proc:hornedAbyssalFiend': PROCEDURAL_BOSS_DEFS.hornedAbyssalFiend,
+  'proc:arcaneArchon': PROCEDURAL_BOSS_DEFS.arcaneArchon,
+  'proc:archmageOfEclipse': PROCEDURAL_BOSS_DEFS.archmageOfEclipse,
+  'proc:titanIronGolem': PROCEDURAL_BOSS_DEFS.titanIronGolem,
   'kairen-irsan': cadet('Knight', 0.8, 0.38, {
     bodyType: 'athletic',
     hairStyle: 'short',
@@ -1398,6 +1427,14 @@ export function createCharacter(
 ): CharacterView {
   if (c.modelKey === 'spiritual-weapon') {
     return createSpiritualWeaponCharacter(mats, c, onMesh);
+  }
+  const bossId = proceduralBossIdOf(c);
+  if (bossId) {
+    return createProceduralBossCharacter(mats, c, bossId, onMesh);
+  }
+  const fiendId = proceduralFiendIdOf(c);
+  if (fiendId) {
+    return createProceduralFiendCharacter(mats, c, fiendId, onMesh);
   }
   const summonId = proceduralSummonIdOf(c);
   if (summonId) {

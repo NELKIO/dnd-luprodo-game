@@ -16,8 +16,10 @@
 
 import { auraTurn, markInitialEmanationHits } from '../combat/auras';
 import { firstAid, rollDeathSave } from '../combat/death';
+import { resolveFeyGuardianStrike } from '../combat/fiends6';
 import { pulseGuardians } from '../combat/guardians';
-import { damageProp, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
+import { damageProp, disintegrateWall, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
+import { disperseCloudkill, holyWeaponBearer, rememberHazardMagic } from '../combat/qa5';
 import { summonEffect } from '../combat/summons';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
@@ -38,7 +40,7 @@ import { hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
 import { canLand } from '../spatial/nav';
 import { detAtan2, facingBetween } from '../spatial/vision';
-import { wallBlocks } from '../spatial/walls';
+import { filterGlobeTargets, solidWallBlocks, stonePanel, wallBlocks } from '../spatial/walls';
 import { removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { endConcentration, startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
@@ -78,6 +80,7 @@ import {
   resetUsage,
   spend,
 } from './economy';
+import { pickLegendaryAction } from './legendary';
 import { resolveMoveIn } from './reactions';
 import { runEffects } from './run';
 import { type ResolvedTargets, resolveAbilityCheck, resolveContest, resolveSave } from './saves';
@@ -123,6 +126,7 @@ export function makeSession(
     handled: new Set(),
     ...(decideAiReaction ? { decideAiReaction } : {}),
     hooks: (extra) => ({
+      session,
       afterRoll: (d, ctx, out) => afterRollWindow(d, session, ctx, out),
       damage: damageHook(session),
       summon: summonEffect,
@@ -179,7 +183,7 @@ export function makeSession(
 
 function propsInArea(state: GameState, session: Session, area: ResolvedArea): string[] {
   const view = session.map ? mapView(session.map, state) : undefined;
-  return (view?.def.props ?? [])
+  return (view?.def.props ?? state.hazards.flatMap((h) => stonePanel(h) ?? []))
     .filter(
       (p) =>
         session.content.props?.[p.kind]?.breakable &&
@@ -227,12 +231,14 @@ function resolveTargets(
         props: propsInArea(draft, session, area),
       };
     }
-    if (def.id === 'eldritchBlast' && first && entities.length === 1 && !props.length)
+    if ((def.id === 'eldritchBlast' || def.id === 'flurryOfBlows') && first && entities.length === 1 && !props.length)
       while (entities.length < targetCount(draft, def, actor.id, session.content)) entities.push(first.id);
     return { entities, props };
   }
   if (t.type === 'point') return { entities: [], props: [], ...(spec.point ? { point: { ...spec.point } } : {}) };
-  const area = resolveArea(actor, t, spec.point, spec.direction);
+  const center = def.id === 'holyBurst' ? holyWeaponBearer(draft, actor.id) : actor;
+  if (!center) return { entities: [], props: [] };
+  const area = resolveArea(center, t, spec.point, spec.direction);
   if (!area) return { entities: [], props: [] };
   const excludeNeutral =
     def.tags.includes('harmful') ||
@@ -257,7 +263,7 @@ function resolveTargets(
   }
   return {
     entities,
-    props: propsInArea(draft, session, area),
+    props: def.id === 'holyBurst' ? [] : propsInArea(draft, session, area),
     area,
     ...(spec.point ? { point: { ...spec.point } } : {}),
   };
@@ -282,30 +288,29 @@ function payAction(
     const e = def.economy;
     if (e === 'action') {
       const cantripPart = isCantripAttackAction(draft, actor, def, content);
+      const attacks = attacksPerAction(draft, actor.id, content, def.id);
       if (quickened(actor, def)) removeStatuses(draft, actor.id, 'quickenedSpellReady', content, out);
-      else if ((isAttackActionPart(def) || cantripPart) && turn.attacksLeft > 0) {
+      else if ((isAttackActionPart(def) || cantripPart) && attacks > 1 && turn.attacksLeft > 0) {
         turn.attacksLeft -= 1;
         if (cantripPart) turn.cantripAttackUsed = true;
       } else if (canUseSurge(draft, def)) {
         turn.surgeActionsLeft = Math.max(0, (turn.surgeActionsLeft ?? 0) - 1);
         if (isAttackActionPart(def)) {
-          turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
+          turn.attacksLeft = attacks - 1;
           turn.cantripAttackUsed = false;
         }
       } else if (
         canUseHaste(draft, actor, def) &&
-        (turn.actionUsed >= actionsAllowed(draft, actor.id, content) ||
-          !isAttackActionPart(def) ||
-          attacksPerAction(draft, actor.id, content) === 1)
+        (turn.actionUsed >= actionsAllowed(draft, actor.id, content) || !isAttackActionPart(def) || attacks === 1)
       )
         turn.hasteUsed = true;
       else {
         turn.actionUsed += 1;
         if (isAttackActionPart(def)) {
-          turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
+          turn.attacksLeft = attacks - 1;
           turn.cantripAttackUsed = false;
         } else if (cantripPart) {
-          turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
+          turn.attacksLeft = attacks - 1;
           turn.cantripAttackUsed = true;
         }
       }
@@ -501,6 +506,7 @@ export function resolveActionIn(
 
   const speedBefore = speedOf(draft, actor.id, content);
   const alreadyDashing = activeStatusIds(actor, content).has('dashing');
+  const wasBonusUsed = draft.combat?.turn.bonusUsed;
   const hadSteadyAim = activeStatusIds(actor, content).has('steadyAim');
   const unpaidMovement = mode.free ? 0 : payAction(draft, actor, def, weapon, cmd, source, content, out);
   if (
@@ -525,6 +531,7 @@ export function resolveActionIn(
     if (conc) {
       if (slotLevel !== undefined) conc.slotLevel = slotLevel;
       if (cmd.variant) conc.variant = cmd.variant;
+      rememberHazardMagic(actor);
       if (def.id === 'callLightning' && cmdTargets.point) conc.point = { ...cmdTargets.point };
       if ((def.id === 'hex' || def.id === 'huntersMark') && first) conc.markedId = first;
     }
@@ -540,6 +547,10 @@ export function resolveActionIn(
   if (def.id === 'wildShape') removeStatuses(draft, actor.id, 'wildShape', content, out);
 
   const targets = resolveTargets(draft, session, actor, def, { ...cmd, targets: cmdTargets });
+  const printedLevel = def.spell?.level ?? (def.id === 'holyBurst' || def.id === 'telekineticPull' ? 5 : undefined);
+  if (printedLevel !== undefined) filterGlobeTargets(draft, actor.pos, printedLevel, targets, session.map);
+  if (def.id === 'disintegrate')
+    targets.props = targets.props.filter((id) => !disintegrateWall(draft, session, id, actor.id, out));
   // Поворачиваем действующего лицом к выбранной цели / точке / направлению (если не self).
   if (def.targeting.type !== 'self') {
     const aimPoint =
@@ -572,13 +583,17 @@ export function resolveActionIn(
       ? {
           crit:
             target?.statuses.some(
-              (s) => s.statusId === 'smiteOpening' && s.sourceId === actor.id && s.params?.crit === true,
+              (s) =>
+                (s.statusId === 'smiteOpening' ||
+                  (def.id === 'banishingSmite' && s.statusId === 'banishingSmiteOpening')) &&
+                s.sourceId === actor.id &&
+                s.params?.crit === true,
             ) === true,
         }
       : {}),
     ...(slotLevel !== undefined ? { slotLevel } : {}),
     ...(unarmedLineage(def, content) ? { attackAbility: unarmedAbility } : {}),
-    ...(concentration || mark ? { concentrationOf: actor.id } : {}),
+    ...(concentration || mark || def.id === 'eyebiteRepeat' ? { concentrationOf: actor.id } : {}),
     ...(weapon.def?.weapon ? { weaponDamageType: weapon.def.weapon.damageType } : {}),
   };
   const from = out.length;
@@ -592,11 +607,36 @@ export function resolveActionIn(
   }
   const pointCtx: EffectContext = {
     ...baseCtx,
+    ...(cmdTargets.points ? { points: cmdTargets.points } : {}),
     ...(point ? { point } : {}),
     ...(direction ? { direction } : {}),
   };
   runEffects(draft, session, def.outcomes.once, pointCtx, out);
-  if (def.id === 'stepOfTheWind' && actor.features.includes('heightenedFocus')) {
+  if (targets.area && (def.id === 'gustOfWind' || def.id === 'redirectWind'))
+    disperseCloudkill(draft, session, targets.area, out);
+  if (
+    !wasBonusUsed &&
+    draft.combat?.turn.actorId === actor.id &&
+    draft.combat.turn.bonusUsed &&
+    def.id !== 'stepOfTheWind' &&
+    def.id !== 'fleetStep' &&
+    actor.features.includes('fleetStep')
+  )
+    runEffects(
+      draft,
+      session,
+      [
+        {
+          e: 'grantAction',
+          action: 'fleetStep',
+          uses: 1,
+          until: { until: 'endOfTurn', whose: 'self', which: 'current' },
+        },
+      ],
+      baseCtx,
+      out,
+    );
+  if ((def.id === 'stepOfTheWind' || def.id === 'fleetStep') && actor.features.includes('heightenedFocus')) {
     const ally = Object.values(draft.entities)
       .filter(
         (c) =>
@@ -617,6 +657,11 @@ export function resolveActionIn(
   }
 
   if (def.targeting.type === 'point' && point) runEffects(draft, session, def.outcomes.always, pointCtx, out);
+  if ((def.id === 'conjureFey' || def.id === 'feyGuardianStrike') && point)
+    resolveFeyGuardianStrike(draft, session, actor, out, {
+      slotLevel: def.id === 'conjureFey' ? slotLevel : undefined,
+      targetId: first,
+    });
   if (def.id === 'moveMoonbeam' && point) moveMoonbeam(draft, session, actor.id, point, out);
   if (def.id === 'spiritGuardians') for (const id of targets.entities) addUsage(actor, 'turn', `guardians:${id}`);
   if (def.targeting.type === 'area' && def.targeting.shape === 'emanation' && def.resolution.kind === 'save') {
@@ -696,7 +741,9 @@ export function resolveActionIn(
         event,
         origin:
           targets.area?.origin &&
-          (def.id === 'hailOfThorns' || (def.targeting.type === 'area' && def.targeting.origin === 'point'))
+          (def.id === 'hailOfThorns' ||
+            def.id === 'holyBurst' ||
+            (def.targeting.type === 'area' && def.targeting.origin === 'point'))
             ? targets.area.origin
             : actor.pos,
       },
@@ -771,6 +818,12 @@ export function resolveActionIn(
       }
     }
   }
+  if (
+    ['banishingSmite', 'fleshToStone', 'mentalPrison', 'ottoIrresistibleDance'].includes(def.id) &&
+    actor.concentration?.actionId === def.id &&
+    !actor.concentration.statusIds.length
+  )
+    endConcentration(draft, actor.id, content, out);
   if (res.kind === 'auto' && targets.props.length > 0) {
     const dmg = (def.outcomes.always ?? []).filter(isTargetDamage);
     for (const pid of targets.props) {
@@ -919,19 +972,26 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
         draft.combat.turn.movementLeft = speedOf(draft, op.who, session.content);
       turnStartIn(draft, session, op.who, out);
       return;
-    case 'turnEnd':
+    case 'turnEnd': {
+      const ended = draft.entities[op.who];
+      const activeTurn =
+        ended && !ended.fled && ended.life.state === 'alive' && !isBanished(draft, ended, session.content);
       pulseGuardians(draft, session, op.who, out);
       auraTurn(draft, session, op.who, 'turnEnd', out);
       hazardTurn(draft, session, op.who, 'turnEnd', out);
       tickStatuses(draft, { phase: 'turnEnd', actor: op.who }, session.content, out, session.hooks());
       fireTriggers(draft, session, { on: 'turnEnd', who: op.who, as: 'actor', roles: { target: op.who } }, out);
       // Inside the replay boundary: a reaction to a legendary attack must not double-spend.
+      if (!activeTurn) return;
       for (const boss of Object.values(draft.entities)) {
         const pool = boss.resources.legendaryActions;
         if (
           !pool ||
           pool.current < 1 ||
           boss.id === op.who ||
+          boss.fled ||
+          isBanished(draft, boss, session.content) ||
+          isEnclosedSphere(draft, boss, session.content) ||
           boss.controller !== 'ai' ||
           boss.life.state !== 'alive' ||
           activeStatusIds(boss, session.content).has('incapacitated')
@@ -945,6 +1005,7 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
         resolveActionIn(draft, session, choice, out, { free: true });
       }
       return;
+    }
   }
 }
 
@@ -1113,7 +1174,7 @@ function forcedWalkDestination(
     const z = start.z + dirZ * d;
     const y = map ? groundHeightAt(map, x, z) : start.y;
     const p: Vec3 = { x, y, z };
-    if (map && !canLand(map, p, r)) break;
+    if (solidWallBlocks(draft, last, p, r) || (map && !canLand(map, p, r))) break;
     const blocked = others.some(
       (o) => Math.abs(o.pos.y - y) < 1.5 && flatDistance(p, o.pos) < r + footprintRadius(o.size) - EPS,
     );
@@ -1123,28 +1184,6 @@ function forcedWalkDestination(
   return last;
 }
 
-function pickLegendaryAction(state: GameState, session: Session, boss: Creature): UseActionCommand | undefined {
-  if (!session.content.actions.tailPush || !session.content.actions.wingGust) return;
-  const nearby = Object.values(state.entities)
-    .filter(
-      (t) =>
-        t.life.state === 'alive' &&
-        relationOf(boss, t) === 'enemy' &&
-        !activeStatusIds(t, session.content).has('banished') &&
-        creatureDistance(boss, t) <= 4.5 + EPS &&
-        !wallBlocks(state, session.content, boss.pos, t.pos, 'blocksProjectiles') &&
-        (!session.map || hasLineOfSight(mapView(session.map, state), boss.pos, t.pos)),
-    )
-    .sort((a, b) => a.hp.current - b.hp.current);
-  const first = nearby[0];
-  if (!first) return;
-  return {
-    t: 'useAction',
-    actor: boss.id,
-    action: nearby.length > 1 ? 'wingGust' : 'tailPush',
-    targets: nearby.length > 1 ? {} : { entities: [first.id] },
-  };
-}
 function turnStartIn(draft: GameState, session: Session, who: EntityId, out: GameEvent[]): void {
   const inSharedGroup =
     (draft.combat?.groupTurns !== undefined && Object.keys(draft.combat.groupTurns).length > 0) ||
@@ -1162,7 +1201,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
         const isAuraOrGuard = k.startsWith('turn|aura:') || k.startsWith('turn|guardians:');
         const clearForVictim = isAuraOrGuard && k.endsWith(victimSuffix);
         const clearForDoneCaster = doneCaster && isAuraOrGuard;
-        if (clearForVictim || clearForDoneCaster) {
+        if (clearForVictim || clearForDoneCaster || k.startsWith('turn|hazard:')) {
           changed = true;
           continue;
         }
@@ -1284,7 +1323,9 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   }
 
   // Compulsion (L4): compelled creature uses its movement in the chosen/away direction (action remains free).
-  const compelled = !confusedLocked ? draft.entities[who]?.statuses.find((s) => s.statusId === 'compelled') : undefined;
+  const compelled = !confusedLocked
+    ? draft.entities[who]?.statuses.find((s) => ['compelled', 'eyebitePanicked', 'suggestRetreat'].includes(s.statusId))
+    : undefined;
   const curAfter = draft.entities[who];
   if (
     compelled &&
@@ -1304,6 +1345,8 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
     const len = Math.sqrt(dx * dx + dz * dz);
     const ux = len > EPS ? dx / len : 1;
     const uz = len > EPS ? dz / len : 0;
+    if (compelled.statusId === 'eyebitePanicked' && turn?.actorId === who)
+      turn.movementLeft += speedOf(draft, who, session.content);
     const budget = turn?.actorId === who ? turn.movementLeft : speedOf(draft, who, session.content);
     const dest = forcedWalkDestination(draft, curAfter, ux, uz, budget, session.map);
     if (flatDistance(curAfter.pos, dest) > EPS) {

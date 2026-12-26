@@ -8,6 +8,7 @@
  * - Высота точки: с картой — поверхность карты, без карты — прежняя (телепорт — линейно к высоте точки).
  * Событие `moved` (`forced` или `teleport`, `cost: 0`). Атаки по возможности — забота конвейера (A4).
  */
+import { breakMentalPrison, scatterDestination } from '../../combat/curses6';
 import { touchesHazard } from '../../combat/hazards';
 import { relationOf } from '../../conditions/predicates';
 import { emit } from '../../events/emit';
@@ -59,7 +60,8 @@ function slide(
     const x = start.x + dir.x * t;
     const z = start.z + dir.z * t;
     let y = start.y;
-    if (wallBlocks(draft, content, last, { x, z, y: last.y }, 'blocksMovement')) break;
+    if (wallBlocks(draft, content, last, { x, z, y: last.y }, 'blocksMovement', undefined, footprintRadius(mover.size)))
+      break;
     if (map) {
       const ground = blockedByMap(map, last.y, x, z);
       if (ground === undefined) break;
@@ -95,8 +97,8 @@ export function isTeleportBlocked(
     if (h.hazard !== 'privateSanctum') return false;
     const owner = h.ownerId !== undefined ? state.entities[h.ownerId] : undefined;
     if (owner && (owner.id === c.id || relationOf(owner, c) === 'ally')) return false;
-    if (touchesHazard(c, c.pos, h, content)) return true;
-    if (dest && touchesHazard(c, dest, h, content)) return true;
+    if (touchesHazard(c, c.pos, h, content, state)) return true;
+    if (dest && touchesHazard(c, dest, h, content, state)) return true;
     return false;
   });
 }
@@ -168,6 +170,12 @@ export function moveEffect(
       d,
       ctx.map,
     );
+  } else if (effect.kind === 'teleport' && ctx.event?.action === 'scatter') {
+    const caster = ctx.roles.self !== undefined ? draft.entities[ctx.roles.self] : undefined;
+    const mode = caster && c.id !== caster.id && relationOf(caster, c) === 'ally' ? 'regroup' : 'disperse';
+    const landing = scatterDestination(draft, c, caster, d, mode, ctx, content);
+    if (!landing) return;
+    end = landing;
   } else {
     const point = ctx.point;
     if (!point) throw new Error(`rules.error.moveNoPoint: ${effect.kind}`);
@@ -202,5 +210,6 @@ export function moveEffect(
     kind: effect.kind === 'teleport' ? 'teleport' : effect.kind === 'jump' ? 'jump' : 'forced',
     cost: 0,
   });
+  breakMentalPrison(draft, who, content, out, ctx.hooks);
   return true;
 }

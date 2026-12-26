@@ -90,8 +90,8 @@ describe('Level 10 combat', () => {
       expect(
         movementCost(state, bundle, undefined, 'mage', [
           mage.pos,
-          { x: 11, y: 0, z: 0 },
-          { x: 11, y: 0, z: 5 },
+          { x: 17, y: 0, z: 0 },
+          { x: 17, y: 0, z: 5 },
           dragon.pos,
         ]),
       ).toBeLessThan(Infinity);
@@ -115,9 +115,9 @@ describe('Level 10 combat', () => {
       undefined,
       out,
     );
-    const panel = state.hazards[3];
+    const panel = state.hazards[5];
     if (!panel || !state.combat) throw Error('Missing panel');
-    expect(state.hazards).toHaveLength(6);
+    expect(state.hazards).toHaveLength(10);
     expect(bundle.props?.stonePanel?.breakable).toMatchObject({ ac: 15, hp: 180 });
     const burst = bundle.actions.holdMonster;
     if (!burst) throw Error('Missing spell');
@@ -144,7 +144,7 @@ describe('Level 10 combat', () => {
       out,
     );
     expect(state.props[panel.id]?.hp).toBe(90);
-    expect(state.hazards).toHaveLength(6);
+    expect(state.hazards).toHaveLength(10);
     state.combat.turn.actionUsed = 0;
     resolveAction(
       state,
@@ -154,7 +154,7 @@ describe('Level 10 combat', () => {
       out,
     );
     expect(state.props[panel.id]).toBeUndefined();
-    expect(state.hazards).toHaveLength(5);
+    expect(state.hazards).toHaveLength(9);
     const cross = (x: number) =>
       movementCost(state, bundle, undefined, mage.id, [
         { x, y: 0, z: 0 },

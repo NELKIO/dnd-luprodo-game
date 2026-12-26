@@ -33,6 +33,23 @@ export const INVOCATION_MIN_LEVEL: Readonly<Record<string, number>> = {
   devouringBlade: 12,
   witchSight: 15,
 };
+export const INVOCATION_PREREQUISITE: Readonly<Record<string, string>> = {
+  thirstingBlade: 'pactOfTheBlade',
+  eldritchSmite: 'pactOfTheBlade',
+  lifedrinker: 'pactOfTheBlade',
+  investmentOfTheChainMaster: 'pactOfTheChain',
+  devouringBlade: 'thirstingBlade',
+};
+
+/** A separate, slotless action, never a Pact Magic preparation or a reaction. */
+export function mysticArcanumOptions(content: ContentBundle, circle: 6 | 7 | 8): string[] {
+  const spells = (content.lists.warlockSpells?.items ?? []).filter(
+    (id) => content.actions[id]?.spell?.level === circle,
+  );
+  // Use an immediate area attack for automatic picks, even when concentration is already occupied.
+  return [...new Set(spells)].sort((a, b) => Number(b === 'circleOfDeath') - Number(a === 'circleOfDeath'));
+}
+
 export interface FeatPrerequisite {
   spellcasting?: true;
   armorProf?: 'light' | 'medium' | 'heavy' | 'shield';

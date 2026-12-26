@@ -156,7 +156,7 @@ interface FadeMatEntry {
   baseEmissiveIntensity: number;
 }
 
-interface CreatureRigParts {
+export interface CreatureRigParts {
   body: THREE.Object3D;
   baseY: number;
   head?: THREE.Object3D;
@@ -225,7 +225,7 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
   }
 
   setLocomotionScale(k: number): void {
-    this.locomotionScale = Math.max(0.2, k);
+    this.locomotionScale = Number.isFinite(k) ? Math.max(0.2, k) : 1;
   }
 
   play(s: AnimState, opts: { variant?: number; timeScale?: number } = {}): PlayHandle {
@@ -470,6 +470,7 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
   }
 
   update(dt: number): void {
+    if (!Number.isFinite(dt) || dt < 0) return;
     this.lean = THREE.MathUtils.damp(this.lean, this.travelLean(), 10, dt);
     this.clock += dt;
     const o = this.oneShot;
@@ -506,7 +507,7 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
 
 // ─── Builder helpers ──────────────────────────────────────────────────────────
 
-interface Builder {
+export interface Builder {
   trackGeo<T extends THREE.BufferGeometry>(g: T): T;
   trackMat<T extends THREE.Material>(m: T, baseOpacity?: number, baseEmissiveIntensity?: number): T;
   mat(opts: {
@@ -533,7 +534,7 @@ interface Builder {
   finalize(id: string, key: string, def: CharacterDef, height: number, parts: CreatureRigParts): CharacterView;
 }
 
-function makeBuilder(
+export function makeBuilder(
   mats: MaterialFactory,
   keyPrefix: string,
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
@@ -651,7 +652,7 @@ function makeBuilder(
   return { model, body, b };
 }
 
-function addRuneRing(
+export function addRuneRing(
   b: Builder,
   parent: THREE.Object3D,
   radius: number,

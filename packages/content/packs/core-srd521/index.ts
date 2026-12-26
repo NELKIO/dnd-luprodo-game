@@ -5,12 +5,29 @@
 import type { ActionDef } from '@luprodo/rules';
 import type { ContentPack } from '../../src/pack';
 import { baseActions, classActions, monsterActions } from './actions';
+import { barrierActions, barrierHazards, barrierProps, barrierStatuses, barrierTables } from './barriers6';
+import barriersEn from './barriers6.en.json';
+import barriersRu from './barriers6.ru.json';
+import { blastActions, blastFeatures, blastReactions, blastResources, blastStatuses } from './blasts6';
+import blastsEn from './blasts6.en.json';
+import blastsRu from './blasts6.ru.json';
 import { backgrounds, classes, lists, species, subclasses } from './classes';
 import { creatures, hazards } from './creatures';
+import { curseActions, curseFeatures, curseHazards, curseResources, curseStatuses } from './curses6';
+import cursesEn from './curses6.en.json';
+import cursesRu from './curses6.ru.json';
 import { conditionDefs, features, reactions, resources, scaleTables } from './features';
+import { fiendActions, fiendCreatures, fiendFeatures, fiendHazards, fiendStatuses } from './fiends6';
+import fiendsEn from './fiends6.en.json';
+import fiendsRu from './fiends6.ru.json';
 import { items } from './items';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
+import { pathActions, pathFeatures, pathResources, pathStatuses } from './paths11';
+import pathsEn from './paths11.en.json';
+import pathsRu from './paths11.ru.json';
+import fifthEn from './qa5.en.json';
+import fifthRu from './qa5.ru.json';
 import { A } from './shared';
 import { spells } from './spells';
 import { statuses } from './statuses';
@@ -35,6 +52,11 @@ export const coreSrd521: ContentPack = {
       ...spells,
       ...monsterActions,
       ...tierActions,
+      ...pathActions,
+      ...blastActions,
+      ...curseActions,
+      ...barrierActions,
+      ...fiendActions,
       A.action('divineIntervention', {
         tags: [],
         economy: 'action',
@@ -48,10 +70,19 @@ export const coreSrd521: ContentPack = {
         variants: miracles,
       }),
     ],
-    statuses: [...statuses, ...tierStatuses],
-    features: [...features, ...tierFeatures],
+    statuses: [
+      ...statuses,
+      ...tierStatuses,
+      ...pathStatuses,
+      ...blastStatuses,
+      ...curseStatuses,
+      ...barrierStatuses,
+      ...fiendStatuses,
+    ],
+    features: [...features, ...tierFeatures, ...pathFeatures, ...blastFeatures, ...curseFeatures, ...fiendFeatures],
     reactions: [
       ...reactions,
+      ...blastReactions,
       A.reaction('retaliation', {
         icon: 'retaliation',
         prompt: 'ask',
@@ -67,22 +98,24 @@ export const coreSrd521: ContentPack = {
         do: [{ e: 'attack', with: 'main', target: 'attacker' }],
       }),
     ],
-    resources: [...resources, ...tierResources],
+    resources: [...resources, ...tierResources, ...pathResources, ...blastResources, ...curseResources],
     classes,
     subclasses,
     species,
     backgrounds,
-    props: [A.prop('stonePanel', { breakable: { ac: 15, hp: 180 } })],
+    props: [...barrierProps, A.prop('stonePanel', { breakable: { ac: 15, hp: 180 } })],
     items,
-    creatures: [...creatures, ...tierCreatures, ...spirits],
-    hazards: [...hazards, ...tierHazards],
+    creatures: [...creatures, ...tierCreatures, ...spirits, ...fiendCreatures],
+    hazards: [...hazards, ...tierHazards, ...barrierHazards, ...curseHazards, ...fiendHazards],
     scaleTables: [
       ...scaleTables,
+      ...barrierTables,
       ...(
         [
           ['cloudkillDice', 5, 8],
           ['insectPlagueDice', 4, 10],
           ['conjureElementalDice', 8, 8],
+          ['elementalRestraintDice', 4, 8],
         ] as const
       ).map(([id, count, sides]) =>
         A.table(
@@ -98,5 +131,8 @@ export const coreSrd521: ContentPack = {
     lists,
     conditionDefs,
   },
-  loc: { ru, en },
+  loc: {
+    ru: { ...ru, ...fifthRu, ...pathsRu, ...blastsRu, ...barriersRu, ...cursesRu, ...fiendsRu },
+    en: { ...en, ...fifthEn, ...pathsEn, ...blastsEn, ...barriersEn, ...cursesEn, ...fiendsEn },
+  },
 };

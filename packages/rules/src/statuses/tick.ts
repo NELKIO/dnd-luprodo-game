@@ -9,6 +9,7 @@
  *   `endsOn { saveAt }` — спасбросок (событие `roll`), успех снимает статус.
  * Порядок: в начале хода сначала истекают длительности, потом триггеры и спасброски; в конце хода — наоборот.
  */
+import { checkEyebitePanickedEnd, resolveFleshToStoneSave } from '../combat/curses6';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
@@ -41,6 +42,7 @@ export function isPermanentBanish(
   c: { templateId: string },
   content: ContentBundle,
 ): boolean {
+  if (inst.params?.temporaryBanish === true) return false;
   const def = content.statuses[inst.statusId];
   if (inst.statusId !== 'banished' && def?.permanentBanish !== true) return false;
   return inst.params?.permanent === true || EXTRAPLANAR_TYPES.has(templateOf(c as never, content)?.creatureType ?? '');
@@ -83,11 +85,20 @@ function ownTurnBoundary(
   if (dead()) return;
   endStatusesOnEvent(draft, at.actor, at.phase, {}, content, out);
   if (dead()) return;
+  if (at.phase === 'turnEnd') {
+    for (const inst of [...owner.statuses]) {
+      if (dead()) return;
+      if (!owner.statuses.includes(inst)) continue;
+      if (inst.statusId === 'eyebitePanicked') checkEyebitePanickedEnd(draft, at.actor, inst, content, out);
+    }
+    if (dead()) return;
+  }
 
   const when = at.phase === 'turnStart' ? 'startOfTurn' : 'endOfTurn';
   for (const inst of [...owner.statuses]) {
     if (dead()) return;
     if (!owner.statuses.includes(inst)) continue;
+    if (inst.params?.temporaryBanish === true) continue;
     const def = content.statuses[inst.statusId];
     for (const end of def?.endsOn ?? []) {
       if (!('saveAt' in end) || end.saveAt !== when) continue;
@@ -114,6 +125,10 @@ function ownTurnBoundary(
         out,
         hooks,
       );
+      if (inst.statusId === 'fleshToStone') {
+        resolveFleshToStoneSave(draft, at.actor, inst, roll.outcome, content, out);
+        break;
+      }
       if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
         removeStatusInstance(draft, at.actor, inst.id, content, out);
         break;

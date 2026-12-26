@@ -1662,6 +1662,39 @@
   opacity: 1;
   pointer-events: auto;
 }
+/* One in-flow row between HP and name; six pips fit even the 44px touch card. */
+.lp-init__legendary {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  height: 10px;
+  margin-top: 2px;
+  padding-inline: 2px;
+  border-radius: 4px;
+  background: var(--ui-bg);
+}
+.lp-init__legendary [data-legendary-resource] {
+  display: flex;
+  gap: 1px;
+  min-width: 0;
+}
+.lp-init__legendary [data-legendary-resource="legendaryResistance"] {
+  color: var(--res-slot);
+}
+.lp-init__legendary [data-legendary-resource="legendaryActions"] {
+  color: var(--ui-accent);
+}
+.lp-init__legendary [data-legendary-resource] > span {
+  width: 5px;
+  height: 5px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.lp-init__legendary .is-full {
+  background: currentColor;
+}
 .lp-init__name {
   max-width: 100%;
   margin-top: 2px;
@@ -1826,6 +1859,13 @@
   gap: 10px;
   padding-left: 12px;
   border-left: 1px solid var(--ui-line);
+}
+.lp-slots--compact {
+  gap: 6px;
+  --ui-pip-size: 14px;
+}
+.lp-slots--compact .lp-slots__level {
+  gap: 1px;
 }
 .lp-slots__level {
   display: inline-flex;
@@ -2145,7 +2185,13 @@
 .lp-crystal.is-planned {
   box-shadow: 0 0 14px color-mix(in srgb, var(--crystal-color, var(--ui-accent)) 65%, transparent);
 }
+.lp-ui:not(.lp-mobile) :is(.lp-resources, .lp-slots, .lp-pools) {
+  max-width: 100%;
+  flex-wrap: wrap;
+  justify-content: center;
+}
 .lp-resource-strip {
+  max-width: 100%;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -4691,6 +4737,10 @@
   font-size: 11.5px;
   color: var(--ui-text);
 }
+.lp-sheet__arcanum {
+  margin-top: 6px;
+  color: var(--res-pool);
+}
 .lp-sheet__slot b {
   color: var(--res-slot);
   font-family: var(--ui-font-title);
@@ -5582,7 +5632,8 @@
 .lp-cbanners {
   position: absolute;
   left: 50%;
-  top: 124px;
+  /* Active frame, HP, legendary charges, name and the 10px entrance animation. */
+  top: calc(var(--hud-pad) + 134px);
   transform: translateX(-50%);
   display: flex;
   justify-content: center;

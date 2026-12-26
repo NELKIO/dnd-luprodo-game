@@ -37,7 +37,7 @@ import {
   type ValidationError,
   validateCharacterDraft,
 } from '@luprodo/game';
-import type { Ability, Skill } from '@luprodo/rules';
+import { type Ability, INVOCATION_PREREQUISITE, type Skill } from '@luprodo/rules';
 import { ArtIcon, Glyph, type GlyphName, type Translate } from '@luprodo/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
@@ -81,6 +81,7 @@ import {
   setFeatAt,
   setFightingStyle,
   setLevel,
+  setMysticArcanum,
   setOriginFeat,
   setPotions,
   setPrimalOrder,
@@ -155,6 +156,7 @@ export function tabOfField(field: string): CreatorTab | 'header' {
       'studentSkill',
       'savantSpells',
       'magicalDiscoveriesSpells',
+      'mysticArcanum',
     ].includes(root)
   )
     return 'skills';
@@ -172,7 +174,12 @@ export function errorText(t: Translate, e: ValidationError, prefix = 'ui.creator
   let code = e.code;
   if (root === 'asiBonuses' && code === 'invalidDistribution') code = 'asiDistribution';
   if (root === 'invocationIds' && code === 'required') {
-    code = e.params?.feature === 'pactOfTheChain' ? 'chain' : 'blade';
+    code =
+      e.params?.feature === 'pactOfTheChain'
+        ? 'chain'
+        : e.params?.feature === 'thirstingBlade'
+          ? 'thirstingBlade'
+          : 'blade';
   }
   if (['maneuverIds', 'invocationIds', 'metamagicIds', 'expertiseSkills'].includes(root) && code === 'invalidSelection')
     code = 'exact';
@@ -1446,18 +1453,54 @@ function MultiTraining({
   choose(id: string, replace: string): void;
 }) {
   const [target, setTarget] = useState<string>();
-  const bladeLocked = selected.includes('thirstingBlade') || selected.includes('eldritchSmite');
-  const chainLocked = selected.includes('investmentOfTheChainMaster');
-  const replaceable = selected.filter(
-    (id) => (id !== 'pactOfTheBlade' || !bladeLocked) && (id !== 'pactOfTheChain' || !chainLocked),
-  );
+  const missingPrereq = (id: string): string | undefined => {
+    const seen = new Set<string>();
+    let req = kind === 'invocation' ? INVOCATION_PREREQUISITE[id] : undefined;
+    while (req && !seen.has(req)) {
+      seen.add(req);
+      if (!selected.includes(req)) return req;
+      req = INVOCATION_PREREQUISITE[req];
+    }
+    return undefined;
+  };
+  const requiredByOther = (id: string): string | undefined => {
+    if (kind !== 'invocation') return undefined;
+    return selected.find((other) => {
+      if (other === id) return false;
+      const seen = new Set<string>();
+      let req = INVOCATION_PREREQUISITE[other];
+      while (req && !seen.has(req)) {
+        seen.add(req);
+        if (req === id) return true;
+        req = INVOCATION_PREREQUISITE[req];
+      }
+      return false;
+    });
+  };
+  const isPrereqOf = (candidate: string, incoming: string): boolean => {
+    const seen = new Set<string>();
+    let req = kind === 'invocation' ? INVOCATION_PREREQUISITE[incoming] : undefined;
+    while (req && !seen.has(req)) {
+      seen.add(req);
+      if (req === candidate) return true;
+      req = INVOCATION_PREREQUISITE[req];
+    }
+    return false;
+  };
+  const replaceable = selected.filter((id) => !requiredByOther(id));
   const replace = target && replaceable.includes(target) ? target : replaceable[0];
   const locked = (id: string) => {
-    if (id === 'pactOfTheBlade' && bladeLocked) return t('ui.creator.keepPact');
-    if (id === 'pactOfTheChain' && chainLocked) return t('ui.creator.keepChain');
-    if ((id === 'thirstingBlade' || id === 'eldritchSmite') && !selected.includes('pactOfTheBlade'))
-      return t('ui.creator.err.blade');
-    if (id === 'investmentOfTheChainMaster' && !selected.includes('pactOfTheChain')) return t('ui.creator.err.chain');
+    if (kind !== 'invocation') return undefined;
+    if (selected.includes(id) && requiredByOther(id)) {
+      if (id === 'pactOfTheBlade') return t('ui.creator.keepPact');
+      if (id === 'pactOfTheChain') return t('ui.creator.keepChain');
+      if (id === 'thirstingBlade') return t('ui.creator.keepThirsting');
+    }
+    const missing = missingPrereq(id);
+    if (missing === 'pactOfTheBlade') return t('ui.creator.err.blade');
+    if (missing === 'pactOfTheChain') return t('ui.creator.err.chain');
+    if (missing === 'thirstingBlade') return t('ui.creator.err.thirstingBlade');
+    return undefined;
   };
   return (
     <Section anchor="training" title={title} aside={<PickCount selected={selected.length} limit={limit} />}>
@@ -1475,10 +1518,8 @@ function MultiTraining({
         choose={(id) => {
           if (selected.includes(id)) return setTarget(id);
           if (!replace) return;
-          const avoidPact =
-            ((id === 'thirstingBlade' || id === 'eldritchSmite') && replace === 'pactOfTheBlade') ||
-            (id === 'investmentOfTheChainMaster' && replace === 'pactOfTheChain');
-          const slot = avoidPact ? replaceable.find((x) => x !== replace) : replace;
+          const avoidPact = isPrereqOf(replace, id);
+          const slot = avoidPact ? replaceable.find((x) => x !== replace && !isPrereqOf(x, id)) : replace;
           if (!slot) return;
           choose(id, slot);
           const next = replaceable[(replaceable.indexOf(slot) + 1) % replaceable.length];
@@ -1874,6 +1915,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
             cantripCap > 0 && 'cantrips',
             opts.preparedSpellLimit > 0 && 'field.preparedSpells',
             spellCap > 0 && 'field.spells',
+            opts.arcanumChoices.length > 0 && 'field.mysticArcanum',
             discoveryCap > 0 && 'field.magicalDiscoveriesSpells',
           ]}
         />
@@ -2199,6 +2241,34 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
                 </div>
               </div>
             ))}
+        </Section>
+      ) : null}
+      {opts.arcanumChoices.length > 0 ? (
+        <Section anchor="field.mysticArcanum" title={t('ui.creator.field.mysticArcanum')}>
+          <p className="cc-note">{t('ui.creator.mysticArcanumHint')}</p>
+          {opts.arcanumChoices.map(({ circle, options }) => (
+            <div key={circle} className="cc-circle" data-creator-arcanum-circle={circle}>
+              <h3 className="cc-divider">{t('ui.creator.mysticArcanumCircle', { n: circle })}</h3>
+              <div className="cc-grid cc-grid--2 cc-spell-grid">
+                {options.map((id) => (
+                  <Card
+                    key={id}
+                    selected={opts.mysticArcanum[circle] === id}
+                    onClick={() => update((d) => setMysticArcanum(content, d, circle, id))}
+                    title={spellName(t, id)}
+                    meta={
+                      <ArtIcon
+                        icon={content.actions[id]?.icon ?? content.reactions[id]?.icon}
+                        kind={id}
+                        label={spellName(t, id)}
+                      />
+                    }
+                    data={{ 'data-creator-arcanum': id, title: spellDescription(id) }}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
         </Section>
       ) : null}
       {discoveryCap > 0 ? (
@@ -2689,6 +2759,18 @@ function StatSheet({
                     </span>
                   ))}
               </div>
+              {preview.mysticArcanum
+                ? Object.entries(preview.mysticArcanum)
+                    .filter((entry): entry is [string, string] => Boolean(entry[1]))
+                    .map(([circle, spellId]) => (
+                      <div className="cc-magic" key={`arcanum-${circle}`} data-creator-sheet-arcanum={circle}>
+                        <span className="cc-pill-stat">
+                          {t('ui.creator.field.mysticArcanum')} ({t('ui.creator.mysticArcanumCircle', { n: circle })}){' '}
+                          <b>{nameOf(spellId, 'actions')}</b>
+                        </span>
+                      </div>
+                    ))
+                : null}
             </>
           ) : null}
           <h3 className="cc-sheet__sub">{t('ui.creator.actions')}</h3>

@@ -3,6 +3,7 @@ import {
   buildCreatureTemplate,
   type CharacterDraft,
   CLOAK_STYLES,
+  CREATOR_LEVELS,
   computeCharacterPreview,
   createDefaultDraft,
   EYE_COLORS,
@@ -14,11 +15,14 @@ import {
   importCharacterJson,
   inferOutfitStyle,
   isCharacterAppearance,
+  MAX_CHARACTER_LEVEL,
+  MAX_PLAYABLE_LEVEL,
   PORTRAIT_IDS,
   randomizeAppearance,
   SKIN_TONES,
   validateCharacterDraft,
 } from '@luprodo/game';
+import { INVOCATION_PREREQUISITE, mysticArcanumOptions, WIZARD_PREPARED } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
 import { HUB_STRINGS } from '../i18n/hubT';
@@ -44,6 +48,7 @@ import {
   setFeatAt,
   setFightingStyle,
   setLevel,
+  setMysticArcanum,
   setOriginFeat,
   setPrimalOrder,
   setSecondFightingStyle,
@@ -545,7 +550,9 @@ describe('character creator draftOps', () => {
     lock = valid(setLevel(content, lock, 7));
     expect(levelOptions(content, lock)?.invocations).not.toContain('lifedrinker');
     lock = valid(setLevel(content, lock, 9));
-    expect(levelOptions(content, lock)?.invocations).toEqual(catalog.invocations.map((f) => f.id));
+    expect(levelOptions(content, lock)?.invocations).toEqual(
+      catalog.invocations.map((f) => f.id).filter((id) => id !== 'devouringBlade'),
+    );
     expect(lock.invocationIds).toHaveLength(7);
     lock = valid(setLevel(content, lock, 5));
     lock = valid(toggleInvocation(content, lock, 'thirstingBlade'));
@@ -661,14 +668,14 @@ describe('character creator draftOps', () => {
     expect(JSON.stringify(reconcileTraining(content, hero))).toBe(JSON.stringify(hero));
   });
 
-  it('round-trips all 49 subclasses through levels 1–5 with changing species and backgrounds', () => {
+  it('round-trips all 49 subclasses through levels 1–5, 11 and 12 with changing species and backgrounds', () => {
     expect(catalog.subclasses).toHaveLength(49);
     let d = newDraft(content, 'Hero', 'fighter');
     for (const [i, sub] of catalog.subclasses.entries()) {
       d = valid(setClass(content, d, sub.classId));
       d = valid(setSpecies(d, catalog.species[i % catalog.species.length]?.id ?? 'human'));
       d = valid(setBackground(content, d, catalog.backgrounds[i % catalog.backgrounds.length]?.id ?? 'sage'));
-      for (const level of [1, 2, 3, 4, 5]) {
+      for (const level of [1, 2, 3, 4, 5, 11, 12]) {
         d = valid(setLevel(content, d, level));
         if (level === 3) d = valid(setSubclass(content, d, sub.id));
         if (level >= 3) expect(d.subclassId).toBe(sub.id);
@@ -860,5 +867,158 @@ describe('character creator draftOps', () => {
     expect(
       errorText(tEn, { field: 'invocationIds', code: 'required', params: { feature: 'pactOfTheChain' } }),
     ).toContain('Pact of the Chain');
+  });
+
+  it('opens L11–12 with valid presets, spell slots, Wizard spellbook cap and smart VI picks', () => {
+    expect(MAX_PLAYABLE_LEVEL).toBe(12);
+    expect(MAX_CHARACTER_LEVEL).toBe(16);
+    expect(CREATOR_LEVELS).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+
+    const fullCasters = new Set(['wizard', 'cleric', 'druid', 'bard', 'sorcerer']);
+    const halfCasters = new Set(['paladin', 'ranger']);
+
+    for (const level of [11, 12] as const) {
+      for (const preset of ALL_BATTLE_PRESETS) {
+        const d = archetypeDraft(preset.id, content, undefined, level);
+        expect(validateCharacterDraft(d, content).errors, `${preset.id}@${level}`).toEqual([]);
+        const t = buildCreatureTemplate(d, content);
+        expect(t.classes?.[0]?.level).toBe(level);
+        if (fullCasters.has(preset.classId)) {
+          expect(t.resources?.spellSlot?.byLevelMax, `${preset.id}@${level}`).toEqual([4, 3, 3, 3, 2, 1]);
+        } else if (halfCasters.has(preset.classId)) {
+          expect(t.resources?.spellSlot?.byLevelMax, `${preset.id}@${level}`).toEqual([4, 3, 3]);
+        } else if (preset.classId === 'warlock') {
+          expect(t.resources?.spellSlot?.byLevelMax, `${preset.id}@${level}`).toEqual([0, 0, 0, 0, 3]);
+          expect(t.mysticArcanum?.[6]).toBeDefined();
+          if (t.mysticArcanum?.[6]) {
+            expect(t.actions).toContain(t.mysticArcanum[6]);
+            expect(d.spells).not.toContain(t.mysticArcanum[6]);
+          }
+          expect(t.features).toContain('mysticArcanum6');
+        }
+      }
+    }
+
+    const wiz12 = archetypeDraft('classWizard', content, undefined, 12);
+    expect(validateCharacterDraft(wiz12, content).errors).toEqual([]);
+    const wizOpts = levelOptions(content, wiz12);
+    expect(wiz12.spells).toHaveLength(28);
+    expect(wiz12.preparedSpells).toHaveLength(WIZARD_PREPARED[11]);
+    const wizT = buildCreatureTemplate(wiz12, content);
+    expect(wizT.spellbook).toHaveLength(28 + (wizOpts?.savantSpells.length ?? 0));
+    expect(wizT.preparedSpells).toHaveLength(16);
+    if (content.actions.chainLightning?.spell?.level === 6) {
+      expect(wiz12.preparedSpells).toContain('chainLightning');
+    }
+
+    const bard12 = archetypeDraft('classBard', content, undefined, 12);
+    expect(validateCharacterDraft(bard12, content).errors).toEqual([]);
+    if (content.actions.massSuggestion?.spell?.level === 6) {
+      expect(bard12.spells).toContain('massSuggestion');
+    }
+
+    const sorc12 = archetypeDraft('classSorcerer', content, undefined, 12);
+    expect(validateCharacterDraft(sorc12, content).errors).toEqual([]);
+    expect(sorc12.extraFeats?.[12]).toEqual({ featId: 'resilient', featAbility: 'wis' });
+    expect(wiz12.extraFeats?.[12]).toEqual({ featId: 'resilient', featAbility: 'con' });
+
+    const fighter12 = archetypeDraft('classFighter', content, undefined, 12);
+    expect(validateCharacterDraft(fighter12, content).errors).toEqual([]);
+    expect(fighter12.extraFeats?.[12]).toEqual({ featId: 'speedy', featAbility: 'con' });
+  });
+
+  it('validates Mystic Arcanum VI and Devouring Blade prerequisite chains in creator and storage', () => {
+    const valid = (d: CharacterDraft) => {
+      expect(validateCharacterDraft(d, content).errors).toEqual([]);
+      return d;
+    };
+
+    const lock10 = valid(setLevel(content, newDraft(content, 'Warden', 'warlock'), 10));
+    expect(lock10.mysticArcanum).toBeUndefined();
+    expect(validateCharacterDraft({ ...lock10, mysticArcanum: { 6: 'circleOfDeath' } }, content).ok).toBe(false);
+
+    let lock11 = valid(setLevel(content, lock10, 11));
+    const arcanumOpts = levelOptions(content, lock11)?.arcanumChoices[0]?.options ?? [];
+    expect(arcanumOpts.length).toBeGreaterThan(0);
+    expect(arcanumOpts).toEqual(mysticArcanumOptions(content, 6));
+    expect(lock11.mysticArcanum?.[6]).toBe(arcanumOpts[0]);
+
+    const missingArcanum = { ...lock11 };
+    delete missingArcanum.mysticArcanum;
+    expect(validateCharacterDraft(missingArcanum, content).errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'mysticArcanum', code: 'invalidSelection' })]),
+    );
+    expect(validateCharacterDraft({ ...lock11, mysticArcanum: { 6: 'fireball' } }, content).errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'mysticArcanum', code: 'invalidSelection' })]),
+    );
+
+    const altArcanum = arcanumOpts.find((id) => id !== lock11.mysticArcanum?.[6]);
+    if (altArcanum) {
+      lock11 = valid(setMysticArcanum(content, lock11, 6, altArcanum));
+      expect(lock11.mysticArcanum?.[6]).toBe(altArcanum);
+      const t = buildCreatureTemplate(lock11, content);
+      expect(t.mysticArcanum?.[6]).toBe(altArcanum);
+      expect(t.actions).toContain(altArcanum);
+      expect(computeCharacterPreview(lock11, content).mysticArcanum?.[6]).toBe(altArcanum);
+    }
+
+    expect(valid(setLevel(content, lock11, 10)).mysticArcanum).toBeUndefined();
+    expect(valid(setClass(content, lock11, 'fighter')).mysticArcanum).toBeUndefined();
+
+    // Default L12 Warlock lacks thirstingBlade, so devouringBlade must be rejected.
+    const lock12Default = valid(setLevel(content, lock11, 12));
+    expect(lock12Default.invocationIds).toHaveLength(8);
+    expect(INVOCATION_PREREQUISITE.devouringBlade).toBe('thirstingBlade');
+    expect(toggleInvocation(content, lock12Default, 'devouringBlade')).toBe(lock12Default);
+    const badIds = [...(lock12Default.invocationIds ?? []).slice(0, 7), 'devouringBlade'];
+    expect(validateCharacterDraft({ ...lock12Default, invocationIds: badIds }, content).errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ field: 'invocationIds', code: 'required', params: { feature: 'thirstingBlade' } }),
+      ]),
+    );
+
+    // Archetype L12 Warlock picks Pact of the Blade -> Thirsting Blade -> Devouring Blade and round-trips JSON.
+    const archLock12 = valid(archetypeDraft('classWarlock', content, undefined, 12));
+    expect(archLock12.invocationIds).toContain('pactOfTheBlade');
+    expect(archLock12.invocationIds).toContain('thirstingBlade');
+    expect(archLock12.invocationIds).toContain('devouringBlade');
+    expect(toggleInvocation(content, archLock12, 'eldritchSpear', 'thirstingBlade')).toBe(archLock12);
+    expect(toggleInvocation(content, archLock12, 'eldritchSpear', 'pactOfTheBlade')).toBe(archLock12);
+    const downgraded = valid(setLevel(content, archLock12, 11));
+    expect(downgraded.invocationIds).not.toContain('devouringBlade');
+
+    const imported = importCharacterJson(exportCharacterJson(archLock12), content);
+    expect(imported.level).toBe(12);
+    expect(imported.mysticArcanum).toEqual(archLock12.mysticArcanum);
+    expect(imported.invocationIds).toEqual(archLock12.invocationIds);
+  });
+
+  it('routes and localizes L11–12 UI keys in EN and RU', () => {
+    expect(tabOfField('mysticArcanum')).toBe('skills');
+    expect(errorText(tEn, { field: 'mysticArcanum', code: 'invalidSelection', params: { limit: 1 } })).toContain(
+      'Mystic Arcanum',
+    );
+    expect(errorText(tRu, { field: 'mysticArcanum', code: 'invalidSelection', params: { limit: 1 } })).toContain(
+      'Таинственный арканум',
+    );
+    expect(
+      errorText(tEn, { field: 'invocationIds', code: 'required', params: { feature: 'thirstingBlade' } }),
+    ).toContain('Thirsting Blade');
+    expect(
+      errorText(tRu, { field: 'invocationIds', code: 'required', params: { feature: 'thirstingBlade' } }),
+    ).toContain('Жаждущий клинок');
+
+    for (const key of [
+      'ui.creator.err.thirstingBlade',
+      'ui.creator.field.mysticArcanum',
+      'ui.creator.keepThirsting',
+      'ui.creator.mysticArcanumCircle',
+      'ui.creator.mysticArcanumHint',
+      'ui.levelUp.invocation',
+      'ui.levelUp.mysticArcanum',
+    ]) {
+      expect(tEn(key), `en:${key}`).not.toBe(key);
+      expect(tRu(key), `ru:${key}`).not.toBe(key);
+    }
   });
 });

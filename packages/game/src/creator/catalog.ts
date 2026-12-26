@@ -15,6 +15,7 @@ import {
   INVOCATION_MIN_LEVEL,
   type ItemDef,
   MAX_CHARACTER_LEVEL,
+  mysticArcanumOptions,
   SKILL_ABILITY,
   type Skill,
   savantOptions,
@@ -57,9 +58,9 @@ export function inspectTemplate(template: CreatureTemplate, bundle: ContentBundl
 }
 
 export { MAX_CHARACTER_LEVEL } from '@luprodo/rules';
-/** All levels supported by the builder. The web selector intentionally exposes 1–10. */
+/** All levels supported by the builder. The web selector intentionally exposes 1–12. */
 export const CREATOR_LEVELS: readonly number[] = Array.from({ length: MAX_CHARACTER_LEVEL }, (_, i) => i + 1);
-export const MAX_PLAYABLE_LEVEL = 10;
+export const MAX_PLAYABLE_LEVEL = 12;
 
 export { checkFeatPrerequisite, FEAT_PREREQUISITES, type FeatPrerequisite, INVOCATION_MIN_LEVEL } from '@luprodo/rules';
 
@@ -100,6 +101,7 @@ export interface LevelSelections {
   skills?: Skill[];
   expertiseSkills?: Skill[];
   spells?: ActionId[];
+  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
   /** Wizard only. Omitted on legacy drafts; an explicit empty list prepares nothing. */
   preparedSpells?: ActionId[];
   savantSpells?: ActionId[];
@@ -406,6 +408,15 @@ export function levelOptions(
         ),
       )
     : [];
+  const mysticArcanum: NonNullable<LevelSelections['mysticArcanum']> = {};
+  const arcanumChoices = choices
+    .filter((ch) => ch.c === 'mysticArcanum')
+    .map(({ circle }) => {
+      const options = mysticArcanumOptions(content, circle);
+      const id = pick(options, d.mysticArcanum?.[circle]);
+      if (id) mysticArcanum[circle] = id;
+      return { circle, options };
+    });
   const spellChoices = choices.filter((c) => c.c === 'spells');
   const cantrips = unique(spellChoices.filter((c) => c.maxLevel === 0).flatMap((c) => list(c.from))).filter(
     (id) => content.actions[id]?.spell?.level === 0,
@@ -484,6 +495,8 @@ export function levelOptions(
   const expertiseSkills = pickMany(expertiseOptions, d.expertiseSkills, expertiseLimit);
   return {
     ...resolved,
+    arcanumChoices,
+    mysticArcanum,
     fixedSkills,
     studentOptions,
     studentSkill,

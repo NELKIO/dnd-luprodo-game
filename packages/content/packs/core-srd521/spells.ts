@@ -1769,7 +1769,7 @@ export const spells: ActionDef[] = [
           op: 'create',
           hazard: 'wallOfStone',
           at: 'point',
-          radius: { ft: 60 },
+          radius: { ft: 100 },
           shape: 'line',
           width: { ft: 1 },
           duration: { minutes: 10 },

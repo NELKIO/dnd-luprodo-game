@@ -17,8 +17,11 @@
  *   розыгрыш `burst` в точке объекта без действующего существа (источник — разрушивший), затем поверхность
  *   `MapProp.hazardOnBreak` радиусом 1,5 м. Объекты не получают урон ядом и психической энергией.
  */
+import { damageEffect } from '../effects/handlers/damage';
+import { isTeleportBlocked } from '../effects/handlers/move';
 import { isProtectedNeutralNpc } from '../effects/life';
 import { emit } from '../events/emit';
+import { toMeters } from '../math/abilities';
 import { isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { addUsage, usageOf } from '../pipeline/economy';
 import { provokeAlong } from '../pipeline/reactions';
@@ -27,7 +30,9 @@ import type { Session } from '../pipeline/session';
 import { checkStealthReveal, checkStealthRevealByObserver } from '../pipeline/stealth';
 import { circleInArea, EPS, mapProp, type ResolvedArea } from '../pipeline/targets';
 import { flatDistance, footprintRadius } from '../spatial/footprint';
-import { stonePanel } from '../spatial/walls';
+import { mapView } from '../spatial/mapView';
+import { canLand } from '../spatial/nav';
+import { canDisintegrateWall, globeBlocksHazard, solidWallBlocks, stonePanel, wallHeight } from '../spatial/walls';
 import { applyStatus, removeStatusInstance } from '../statuses/apply';
 import { resolveDuration } from '../statuses/duration';
 import { endStatusesOnEvent } from '../statuses/tick';
@@ -38,11 +43,38 @@ import type { Creature, GameState, HazardInstance } from '../types/state';
 import { pulseAuras } from './auras';
 import { releaseGrapples } from './grapple';
 import { pulseGuardians } from './guardians';
+import { cloudkillDestination, qa5VolumeContact, sweptCloudContact, syncElementalRestraint } from './qa5';
 
 /** Шаг выборки пути (м). */
 const STEP = 0.05;
 /** Радиус поверхности от разрушенного объекта (м). */
 export const BREAK_HAZARD_RADIUS = 1.5;
+
+const WALL_HEIGHT_HAZARDS = new Set(['wallOfStone', 'wallOfIce', 'wallOfForce', 'frigidAir', 'bladeBarrier']);
+const PROP_HAZARDS = new Set(['wallOfStone', 'wallOfIce', 'bonesOfTheEarth', 'wallOfForce', 'forcecage']);
+
+const GATE_DIRS: readonly (readonly [number, number])[] = [
+  [1, 0],
+  [-1, 0],
+  [0, 1],
+  [0, -1],
+  [Math.SQRT1_2, Math.SQRT1_2],
+  [-Math.SQRT1_2, Math.SQRT1_2],
+  [Math.SQRT1_2, -Math.SQRT1_2],
+  [-Math.SQRT1_2, -Math.SQRT1_2],
+];
+
+/** Запоминает парный портал прибытия для конкретного события телепортации `arcaneGate` (защита от пинг-понга). */
+const gateArrivalSkip = new WeakMap<Session, Map<number, string>>();
+
+function snapshot(h: HazardInstance): HazardInstance {
+  return {
+    ...h,
+    center: { ...h.center },
+    ...(h.end ? { end: { ...h.end } } : {}),
+    ...(h.castFrom ? { castFrom: { ...h.castFrom } } : {}),
+  };
+}
 
 /** Расстояние в плоскости XZ от точки (px, pz) до отрезка (ax, az)–(bx, bz). */
 export function pointToSegmentDist2D(px: number, pz: number, ax: number, az: number, bx: number, bz: number): number {
@@ -70,16 +102,19 @@ const FLOOR_HAZARDS = new Set([
   'whirlpool',
   'blackTentacles',
   'iceShards',
+  'earthRubble',
 ]);
 
-/** Задевает ли след существа (в точке `pos`) поверхность. */
+/** Задевает ли след существа (в точке `pos`) поверхность. При переданном `state` учитывает купол `globeOfInvulnerability`. */
 export function touchesHazard(
   c: Pick<Creature, 'size'> & Partial<Pick<Creature, 'statuses'>>,
   pos: Vec3,
   h: HazardInstance,
   content: ContentBundle,
+  state?: GameState,
 ): boolean {
   if (c.statuses?.some((s) => s.statusId === 'banished')) return false;
+  if (state && globeBlocksHazard(state, h, pos)) return false;
   const layer = content.hazards[h.hazard]?.layer;
   // Flight avoids floor contact, not vertical beams, walls or volumes.
   if (
@@ -92,17 +127,34 @@ export function touchesHazard(
     return false;
   const dy = Math.abs(pos.y - h.center.y);
   const r = footprintRadius(c.size);
+  if (h.hazard === 'globeOfInvulnerability') {
+    const dx = pos.x - h.center.x;
+    const dz = pos.z - h.center.z;
+    return Math.sqrt(dx * dx + dy * dy + dz * dz) <= h.radius + r + EPS;
+  }
+  if (h.hazard === 'bonesOfTheEarth') {
+    const topY = h.center.y + wallHeight(h);
+    return pos.y >= h.center.y - 1 && pos.y <= topY + EPS && flatDistance(pos, h.center) <= h.radius + r + EPS;
+  }
   if (h.shape === 'line' && h.end) {
     const halfWidth = (h.width ?? 1.5) / 2;
+    const maxDy = WALL_HEIGHT_HAZARDS.has(h.hazard)
+      ? h.hazard === 'frigidAir'
+        ? toMeters({ ft: 10 })
+        : wallHeight(h)
+      : 6;
     return (
-      dy <= 6 + EPS &&
+      dy <= maxDy + EPS &&
       pointToSegmentDist2D(pos.x, pos.z, h.center.x, h.center.z, h.end.x, h.end.z) <= halfWidth + r + EPS
     );
   }
   if (h.shape === 'ring') {
     const halfWidth = (h.width ?? 1.5) / 2;
-    return dy <= 6 + EPS && Math.abs(flatDistance(pos, h.center) - h.radius) <= halfWidth + r + EPS;
+    const maxDy = WALL_HEIGHT_HAZARDS.has(h.hazard) ? wallHeight(h) : 6;
+    return dy <= maxDy + EPS && Math.abs(flatDistance(pos, h.center) - h.radius) <= halfWidth + r + EPS;
   }
+  const spellTouch = qa5VolumeContact(c, pos, h);
+  if (spellTouch !== undefined) return spellTouch;
   if (h.hazard === 'moonbeam')
     return (
       pos.y >= h.center.y - 1 && pos.y <= h.center.y + 12 + EPS && flatDistance(pos, h.center) <= h.radius + r + EPS
@@ -111,17 +163,24 @@ export function touchesHazard(
   return flatDistance(pos, h.center) <= h.radius + r + EPS && dy <= (layer === 'cloud' ? h.radius : 1);
 }
 
-const ONCE_PER_TURN_HAZARDS = new Set(['wallOfFire', 'blackTentacles', 'sickeningRadiance']);
+const ONCE_PER_TURN_HAZARDS = new Set([
+  'wallOfFire',
+  'blackTentacles',
+  'sickeningRadiance',
+  'bladeBarrier',
+  'wallOfIce',
+  'frigidAir',
+]);
 
 export function isOncePerTurnHazard(hazardId: string, content: ContentBundle): boolean {
   return content.hazards[hazardId]?.oncePerTurn === true || ONCE_PER_TURN_HAZARDS.has(hazardId);
 }
 
-// Keep zone-bound statuses (voidHunger blindness, blackTentacles restrained, waterySphereEngulfed) in sync with position.
+// Keep zone-bound statuses (voidHunger blindness, blackTentacles restrained, waterySphereEngulfed, pillarPinned, elementalRestraint) in sync with position.
 export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBundle, out: GameEvent[]) {
   for (const h of s.hazards) {
     if (h.hazard !== 'voidHunger' || !h.concentrationOf || !content.statuses.blinded) continue;
-    const inside = touchesHazard(c, c.pos, h, content);
+    const inside = touchesHazard(c, c.pos, h, content, s);
     const status = c.statuses.find((x) => x.params?.cloud === h.id);
     if (status && !inside) removeStatusInstance(s, c.id, status.id, content, out);
     if (!status && inside && c.life.state === 'alive')
@@ -141,7 +200,7 @@ export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBun
         (h) =>
           h.hazard === 'waterySphere' &&
           (h.ownerId === inst.sourceId || h.concentrationOf === inst.sourceId) &&
-          touchesHazard(c, c.pos, h, content),
+          touchesHazard(c, c.pos, h, content, s),
       );
       if (!stillIn) removeStatusInstance(s, c.id, inst.id, content, out);
     } else if (inst.statusId === 'restrained' && inst.concentrationOf) {
@@ -150,11 +209,22 @@ export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBun
           (h.hazard === 'blackTentacles' || h.hazard === 'waterySphere') &&
           (h.concentrationOf === inst.concentrationOf || h.ownerId === inst.sourceId),
       );
-      if (bt && !touchesHazard(c, c.pos, bt, content)) {
+      if (bt && !touchesHazard(c, c.pos, bt, content, s)) {
         removeStatusInstance(s, c.id, inst.id, content, out);
       }
+    } else if (inst.statusId === 'pillarPinned') {
+      const pillarId = typeof inst.params?.pillar === 'string' ? inst.params.pillar : undefined;
+      const stillOn = s.hazards.some(
+        (h) =>
+          h.hazard === 'bonesOfTheEarth' &&
+          (!pillarId || h.id === pillarId) &&
+          flatDistance(c.pos, h.center) <= h.radius + footprintRadius(c.size) + EPS &&
+          Math.abs(c.pos.y - (h.center.y + wallHeight(h))) <= 1.2,
+      );
+      if (!stillOn) removeStatusInstance(s, c.id, inst.id, content, out);
     }
   }
+  syncElementalRestraint(s, c, content, out);
 }
 
 export function moveHazard(
@@ -169,26 +239,81 @@ export function moveHazard(
   const h = s.hazards.find((x) => x.hazard === hazardId && (x.concentrationOf === owner || x.ownerId === owner));
   if (!h) return;
   const alreadyTouching = new Set<EntityId>();
-  for (const c of Object.values(s.entities)) if (touchesHazard(c, c.pos, h, session.content)) alreadyTouching.add(c.id);
+  for (const c of Object.values(s.entities))
+    if (touchesHazard(c, c.pos, h, session.content, s)) alreadyTouching.add(c.id);
+  const oldCenter = { ...h.center };
   const dx = point.x - h.center.x;
   const dy = point.y - h.center.y;
   const dz = point.z - h.center.z;
   h.center = { ...point };
   if (h.end) h.end = { x: h.end.x + dx, y: h.end.y + dy, z: h.end.z + dz };
-  emit(s, out, {
-    t: 'hazard',
-    op: 'changed',
-    hazard: { ...h, center: { ...h.center }, ...(h.end ? { end: { ...h.end } } : {}) },
-  });
+  emit(s, out, { t: 'hazard', op: 'changed', hazard: snapshot(h) });
   if (triggerOnEnter) {
     for (const c of Object.values(s.entities))
-      if (!alreadyTouching.has(c.id) && touchesHazard(c, c.pos, h, session.content))
+      if (
+        !alreadyTouching.has(c.id) &&
+        (touchesHazard(c, c.pos, h, session.content, s) ||
+          (h.hazard === 'cloudkill' && sweptCloudContact(c, oldCenter, h)))
+      )
         runHazard(s, session, h, c.id, 'onEnter', out);
   }
 }
 
 export function moveMoonbeam(s: GameState, session: Session, owner: EntityId, point: Vec3, out: GameEvent[]) {
   moveHazard(s, session, owner, 'moonbeam', point, out, true);
+}
+
+function findGateExitSpot(draft: GameState, session: Session, c: Creature, target: Vec3): Vec3 | undefined {
+  const r = footprintRadius(c.size);
+  const view = session.map ? mapView(session.map, draft) : undefined;
+  const others = Object.values(draft.entities).filter(
+    (o) => o.id !== c.id && !o.fled && o.life.state !== 'dead' && !o.statuses.some((s) => s.statusId === 'banished'),
+  );
+  const isClear = (p: Vec3): boolean => {
+    if (view && !canLand(view, p, r)) return false;
+    if (solidWallBlocks(draft, p, p, r)) return false;
+    return !others.some(
+      (o) => Math.abs(o.pos.y - p.y) < 1.5 && flatDistance(p, o.pos) < r + footprintRadius(o.size) - EPS,
+    );
+  };
+  if (isClear(target)) return { ...target };
+  for (const dist of [1.0, 1.5, 2.0]) {
+    for (const [ux, uz] of GATE_DIRS) {
+      const cand: Vec3 = { x: target.x + ux * dist, y: target.y, z: target.z + uz * dist };
+      if (isClear(cand)) return cand;
+    }
+  }
+  return undefined;
+}
+
+function teleportThroughGate(
+  draft: GameState,
+  session: Session,
+  portal: HazardInstance,
+  victim: Creature,
+  out: GameEvent[],
+): void {
+  const destAnchor = portal.end;
+  if (!destAnchor) return;
+  const partner = draft.hazards.find(
+    (x) => x.id !== portal.id && x.hazard === 'arcaneGate' && flatDistance(x.center, destAnchor) <= 0.25,
+  );
+  if (!partner) return;
+  if (isTeleportBlocked(draft, victim, destAnchor, session.content)) return;
+  const dest = findGateExitSpot(draft, session, victim, destAnchor);
+  if (!dest) return;
+  const prev = { ...victim.pos };
+  victim.pos = dest;
+  emit(draft, out, { t: 'moved', actor: victim.id, path: [prev, { ...dest }], kind: 'teleport', cost: 0 });
+  const ev = out[out.length - 1];
+  if (ev) {
+    let map = gateArrivalSkip.get(session);
+    if (!map) {
+      map = new Map<number, string>();
+      gateArrivalSkip.set(session, map);
+    }
+    map.set(ev.seq, partner.id);
+  }
 }
 
 /** Исполняет эффекты поверхности для существа в ней. */
@@ -200,12 +325,17 @@ export function runHazard(
   which: 'onEnter' | 'onTurnStart' | 'onTurnEnd',
   out: GameEvent[],
 ): void {
-  const effects = session.content.hazards[h.hazard]?.[which];
   const c = draft.entities[victim];
-  if (!effects || effects.length === 0 || !c || c.life.state === 'dead' || isProtectedNeutralNpc(c, session.content))
-    return;
+  if (!c || c.life.state === 'dead' || isProtectedNeutralNpc(c, session.content)) return;
   if (isBanished(draft, c, session.content) || isEnclosedSphere(draft, c, session.content)) return;
   if (!draft.hazards.some((x) => x.id === h.id)) return;
+  if (globeBlocksHazard(draft, h, c.pos)) return;
+  if (which === 'onEnter' && h.hazard === 'arcaneGate' && h.end) {
+    teleportThroughGate(draft, session, h, c, out);
+    return;
+  }
+  const effects = session.content.hazards[h.hazard]?.[which];
+  if (!effects || effects.length === 0) return;
   const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : victim;
   if (isOncePerTurnHazard(h.hazard, session.content)) {
     const key = `hazard:${h.id}`;
@@ -235,14 +365,14 @@ export function runHazard(
 export function hazardEntries(
   state: GameState,
   content: ContentBundle,
-  c: Pick<Creature, 'size'>,
+  c: Pick<Creature, 'size'> & Partial<Pick<Creature, 'statuses'>>,
   path: Vec3[],
 ): { s: number; at: Vec3; hazard: string }[] {
   const out: { s: number; at: Vec3; hazard: string }[] = [];
   const first = path[0];
   if (!first) return out;
   for (const h of state.hazards) {
-    let inside = touchesHazard(c, first, h, content);
+    let inside = touchesHazard(c, first, h, content, state);
     let s = 0;
     let found: { s: number; at: Vec3 } | undefined;
     for (let i = 0; i + 1 < path.length && !found; i++) {
@@ -253,7 +383,7 @@ export function hazardEntries(
       for (let k = 1; k <= n; k++) {
         const t = k / n;
         const p = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t, z: a.z + (b.z - a.z) * t };
-        const now = touchesHazard(c, p, h, content);
+        const now = touchesHazard(c, p, h, content, state);
         if (now && !inside) {
           found = { s: s + len * t, at: p };
           break;
@@ -285,12 +415,8 @@ export function expireHazards(draft: GameState, out: GameEvent[], content?: Cont
   for (const h of [...draft.hazards]) {
     if (h.expiresAtRound === undefined || h.expiresAtRound > round) continue;
     draft.hazards.splice(draft.hazards.indexOf(h), 1);
-    if (h.hazard === 'wallOfStone') delete draft.props[h.id];
-    emit(draft, out, {
-      t: 'hazard',
-      op: 'removed',
-      hazard: { ...h, center: { ...h.center }, ...(h.end ? { end: { ...h.end } } : {}) },
-    });
+    if (PROP_HAZARDS.has(h.hazard)) delete draft.props[h.id];
+    emit(draft, out, { t: 'hazard', op: 'removed', hazard: snapshot(h) });
     if (content && h.hazard === 'sickeningRadiance' && h.ownerId) {
       const key = `concLevels:${h.ownerId}`;
       for (const e of Object.values(draft.entities)) {
@@ -319,22 +445,10 @@ export function hazardTurn(
   if (!c) return;
   for (const h of [...draft.hazards]) {
     if (phase === 'turnStart' && h.hazard === 'cloudkill' && h.ownerId === who) {
-      const d = flatDistance(c.pos, h.center);
-      if (d > EPS)
-        moveHazard(
-          draft,
-          session,
-          who,
-          h.hazard,
-          {
-            ...h.center,
-            x: h.center.x + (3 * (h.center.x - c.pos.x)) / d,
-            z: h.center.z + (3 * (h.center.z - c.pos.z)) / d,
-          },
-          out,
-        );
+      const next = cloudkillDestination(draft, session, c, h);
+      if (next) moveHazard(draft, session, who, h.hazard, next, out);
     }
-    if (!touchesHazard(c, c.pos, h, session.content)) continue;
+    if (!touchesHazard(c, c.pos, h, session.content, draft)) continue;
     runHazard(draft, session, h, who, phase === 'turnStart' ? 'onTurnStart' : 'onTurnEnd', out);
   }
 }
@@ -398,10 +512,13 @@ export function afterEvents(
       pulseGuardians(draft, session, ev.actor, out, ev.path);
       pulseAuras(draft, session, ev.actor, out, ev.path);
       if (opts.provoking) provokeAlong(draft, session, ev.actor, ev.path, out);
+      const skipPortalId = gateArrivalSkip.get(session)?.get(ev.seq);
       for (const e of hazardEntries(draft, content, c, ev.path)) {
+        if (e.hazard === skipPortalId) continue;
         const h = draft.hazards.find((x) => x.id === e.hazard);
         if (h) runHazard(draft, session, h, ev.actor, 'onEnter', out);
       }
+      syncElementalRestraint(draft, c, content, out);
     } else if (ev.t === 'damage' && ev.type === 'fire') {
       const c = draft.entities[ev.target];
       if (c) igniteAt(draft, session, c.pos, footprintRadius(c.size), out);
@@ -435,7 +552,83 @@ export function afterEvents(
 /** Объекты не получают урон этих типов. */
 const OBJECT_IMMUNE: readonly DamageType[] = ['poison', 'psychic'];
 
-/** Урон объекту карты. Возвращает, разрушен ли объект. */
+function onWallBroken(
+  draft: GameState,
+  session: Session,
+  wall: HazardInstance,
+  source: EntityId | undefined,
+  out: GameEvent[],
+): void {
+  if (wall.hazard === 'wallOfIce' && wall.end && session.content.hazards.frigidAir) {
+    const frigid: HazardInstance = {
+      id: `hz${draft.seq + 1}`,
+      hazard: 'frigidAir',
+      shape: 'line',
+      center: { ...wall.center },
+      end: { ...wall.end },
+      radius: wall.radius,
+      width: wall.width ?? toMeters({ ft: 1 }),
+      ...(wall.slotLevel !== undefined ? { slotLevel: wall.slotLevel } : {}),
+      ...(wall.spellLevel !== undefined ? { spellLevel: wall.spellLevel } : {}),
+      ...(wall.castFrom ? { castFrom: { ...wall.castFrom } } : {}),
+      ...(wall.ownerId !== undefined ? { ownerId: wall.ownerId } : {}),
+      ...(wall.concentrationOf ? { concentrationOf: wall.concentrationOf } : {}),
+      ...(wall.expiresAtRound !== undefined ? { expiresAtRound: wall.expiresAtRound } : {}),
+    };
+    draft.hazards.push(frigid);
+    emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(frigid) });
+    return;
+  }
+
+  if (wall.hazard === 'bonesOfTheEarth') {
+    const topY = wall.center.y + wallHeight(wall);
+    if (session.content.hazards.earthRubble) {
+      const rubble: HazardInstance = {
+        id: `hz${draft.seq + 1}`,
+        hazard: 'earthRubble',
+        shape: 'circle',
+        center: { ...wall.center },
+        radius: BREAK_HAZARD_RADIUS,
+        ...(wall.ownerId !== undefined ? { ownerId: wall.ownerId } : {}),
+      };
+      draft.hazards.push(rubble);
+      emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(rubble) });
+    }
+    const fallDice = Math.min(20, Math.max(0, Math.round((topY - wall.center.y) / 3)));
+    for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+      if (c.life.state === 'dead' || isBanished(draft, c, session.content)) continue;
+      const atop =
+        flatDistance(c.pos, wall.center) <= wall.radius + footprintRadius(c.size) + EPS &&
+        Math.abs(c.pos.y - topY) <= 1.2;
+      if (!atop) continue;
+      for (const s of [...c.statuses]) {
+        if (s.statusId === 'pillarPinned') removeStatusInstance(draft, c.id, s.id, session.content, out);
+      }
+      const prev = { ...c.pos };
+      c.pos = { x: c.pos.x, y: wall.center.y, z: c.pos.z };
+      emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
+      if (fallDice > 0) {
+        const hpBefore = c.hp.current;
+        damageEffect(
+          draft,
+          { e: 'damage', type: 'bludgeoning', amount: { dice: `${fallDice}d6` } },
+          {
+            roles: { ...(source !== undefined ? { self: source, source } : { self: c.id }), target: c.id },
+            hooks: session.hooks(),
+          },
+          session.content,
+          out,
+        );
+        const after = draft.entities[c.id];
+        if (after && after.life.state === 'alive' && after.hp.current < hpBefore && session.content.statuses.prone) {
+          applyStatus(draft, c.id, 'prone', { sourceId: source ?? wall.ownerId }, session.content, out);
+        }
+      }
+    }
+  }
+}
+
+/** Урон объекту карты или панели стены/колонны. Возвращает, разрушен ли объект. */
 export function damageProp(
   draft: GameState,
   session: Session,
@@ -450,11 +643,13 @@ export function damageProp(
   const def = p ? session.content.props?.[p.kind]?.breakable : undefined;
   const st = draft.props[propId];
   if (!p || !def || st?.destroyed || OBJECT_IMMUNE.includes(type) || amount <= 0) return false;
-  const hp = Math.max(0, (st?.hp ?? def.hp) - amount);
+  // SRD 5.2.1 Wall of Ice: панели льда уязвимы к урону огнём.
+  const effectiveAmount = p.kind === 'icePanel' && type === 'fire' ? amount * 2 : amount;
+  const hp = Math.max(0, (st?.hp ?? def.hp) - effectiveAmount);
   const breaks =
     hp <= 0 ||
     (def.breakOn?.damageTypes?.includes(type) ?? false) ||
-    (def.breakOn?.minDamage !== undefined && amount >= def.breakOn.minDamage);
+    (def.breakOn?.minDamage !== undefined && effectiveAmount >= def.breakOn.minDamage);
   if (!breaks) {
     draft.props[propId] = { ...st, hp };
     emit(draft, out, { t: 'prop', prop: propId, change: { hp } });
@@ -468,9 +663,12 @@ export function damageProp(
     fx: def.burst ? 'explode' : 'break',
   });
   if (wall) {
-    draft.hazards.splice(draft.hazards.indexOf(wall), 1);
+    const snap = snapshot(wall);
+    const idx = draft.hazards.indexOf(wall);
+    if (idx >= 0) draft.hazards.splice(idx, 1);
     delete draft.props[propId];
-    emit(draft, out, { t: 'hazard', op: 'removed', hazard: wall });
+    emit(draft, out, { t: 'hazard', op: 'removed', hazard: snap });
+    onWallBroken(draft, session, wall, source, out);
   }
   if (def.burst) session.burst(draft, def.burst, { ...p.pos }, source, out);
   if (p.hazardOnBreak && session.content.hazards[p.hazardOnBreak]) {
@@ -483,4 +681,32 @@ export function damageProp(
     );
   }
   return true;
+}
+
+/**
+ * Разрушает одну секцию стены/колонны заклинанием `disintegrate` (включая неразрушимые `wallOfForce`/`forcecage`).
+ * Существ не трогает — для них используется обычный конвейер спасов.
+ */
+export function disintegrateWall(
+  draft: GameState,
+  session: Session,
+  id: string,
+  source: EntityId | undefined,
+  out: GameEvent[],
+): boolean {
+  const h = draft.hazards.find((x) => x.id === id);
+  if (!h || !canDisintegrateWall(h)) return false;
+  if (h.hazard === 'wallOfForce' || h.hazard === 'forcecage') {
+    const p = stonePanel(h, true);
+    if (!p) return false;
+    const snap = snapshot(h);
+    draft.props[id] = { ...draft.props[id], hp: 0, destroyed: true };
+    emit(draft, out, { t: 'prop', prop: id, change: { hp: 0, destroyed: true }, fx: 'break' });
+    const idx = draft.hazards.indexOf(h);
+    if (idx >= 0) draft.hazards.splice(idx, 1);
+    delete draft.props[id];
+    emit(draft, out, { t: 'hazard', op: 'removed', hazard: snap });
+    return true;
+  }
+  return damageProp(draft, session, id, Number.POSITIVE_INFINITY, 'force', source, out);
 }

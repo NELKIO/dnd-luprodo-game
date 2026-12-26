@@ -153,6 +153,7 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
   resilientAbility: AbilitySchema.optional(),
   telekineticAbility: AbilitySchema.optional(),
   spellbook: z.array(IdSchema).optional(),
+  mysticArcanum: z.strictObject({ 6: IdSchema.optional(), 7: IdSchema.optional(), 8: IdSchema.optional() }).optional(),
   preparedSpells: z.array(IdSchema).optional(),
   cr: z.number().min(0).optional(),
   xp: z.number().int().min(0).optional(),

@@ -20,7 +20,7 @@ import { type CoverDegree, coverBetween } from '../spatial/cover';
 import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { EYE_HEIGHT, hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
-import { wallBlocks } from '../spatial/walls';
+import { bladeBarrierCover, wallBlocks } from '../spatial/walls';
 import type { ContentBundle, Targeting } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { CompiledMap, MapProp } from '../types/map';
@@ -86,7 +86,7 @@ export function creatureCover(state: GameState, from: Vec3, to: Vec3, exclude: E
 
 const COVER_RANK: Record<CoverDegree, number> = { none: 0, half: 1, threeQuarters: 2, full: 3 };
 
-/** Лучшее укрытие цели от точки `from`: карта (если есть) и существа на линии (half). */
+/** Лучшее укрытие цели от точки `from`: карта (если есть), существа на линии (half) и стена клинков (threeQuarters). */
 export function coverAgainst(
   state: GameState,
   map: CompiledMap | undefined,
@@ -96,7 +96,11 @@ export function coverAgainst(
 ): CoverDegree {
   const mapCover: CoverDegree = map ? coverBetween(mapView(map, state), from, target.pos) : 'none';
   const byCreature: CoverDegree = creatureCover(state, from, target.pos, [...exclude, target.id]) ? 'half' : 'none';
-  return COVER_RANK[byCreature] > COVER_RANK[mapCover] ? byCreature : mapCover;
+  const byBlades: CoverDegree = bladeBarrierCover(state, from, target.pos) ? 'threeQuarters' : 'none';
+  let best: CoverDegree = mapCover;
+  if (COVER_RANK[byCreature] > COVER_RANK[best]) best = byCreature;
+  if (COVER_RANK[byBlades] > COVER_RANK[best]) best = byBlades;
+  return best;
 }
 
 /** Прибавка укрытия к КД и спасброскам Ловкости. */

@@ -174,6 +174,17 @@ const invocations = [
     add: { table: 'thirstingBladeAttacks', by: { classLevel: 'warlock' } },
     when: { p: 'hasFeature', who: 'self', feature: 'pactOfTheBlade' },
   }),
+  passive('devouringBlade', {
+    m: 'resourceMax',
+    res: 'attack',
+    add: { table: 'devouringBladeAttacks', by: { classLevel: 'warlock' } },
+    when: {
+      all: [
+        { p: 'hasFeature', who: 'self', feature: 'pactOfTheBlade' },
+        { p: 'hasFeature', who: 'self', feature: 'thirstingBlade' },
+      ],
+    },
+  }),
   passive(
     'eldritchSpear',
     { m: 'rollBonus', on: spellAttack, value: 1, when: blast },
@@ -277,6 +288,10 @@ export const classOptionTables = [
   A.table('thirstingBladeAttacks', [
     { at: 1, value: 0 },
     { at: 5, value: 1 },
+  ]),
+  A.table('devouringBladeAttacks', [
+    { at: 1, value: 0 },
+    { at: 12, value: 1 },
   ]),
   A.table('eldritchSmiteDice', [
     { at: 0, value: '2d8' },

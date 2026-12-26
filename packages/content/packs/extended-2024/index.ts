@@ -50,6 +50,7 @@ import { spellCreatures } from './spellCreatures';
 import { spellActionPatches, spellListsPatch, spellReactions, spells, spellTables } from './spells';
 import { hazards, statuses } from './statuses';
 import {
+  subclassActionPatches,
   subclassActions,
   subclassCreatures,
   subclasses,
@@ -226,11 +227,11 @@ export const extended2024: ContentPack = {
           cantripScaling: { at: [5, 11, 17], damageDice: '1d8' },
         },
       }),
-      ...spells,
+      ...spells.map((action) => ({ ...action, ...subclassActionPatches[action.id] })),
       ...speciesActions,
       ...featActions,
       ...classOptionActions,
-      ...subclassActions,
+      ...subclassActions.map((action) => ({ ...action, ...subclassActionPatches[action.id] })),
     ],
     reactions: [
       // Ответный удар: враг промахнулся рукопашной атакой — атака по нему + кость превосходства к урону.

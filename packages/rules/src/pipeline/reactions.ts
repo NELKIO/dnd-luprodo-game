@@ -15,6 +15,7 @@
  */
 
 import { auraMatchesRecipient, collectActiveAuras, pulseAuras } from '../combat/auras';
+import { breakMentalPrison } from '../combat/curses6';
 import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
 import { pulseGuardians } from '../combat/guardians';
 import { hazardEntries, runHazard, syncVoidBlindness, touchesHazard } from '../combat/hazards';
@@ -31,7 +32,7 @@ import {
 } from '../modifiers/collect';
 import { speedOf, standUpCost } from '../queries/speed';
 import { isDifficultTerrain } from '../spatial/compileMap';
-import { creatureDistance, flatDistance } from '../spatial/footprint';
+import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
 import { pathCost } from '../spatial/nav';
 import { facingBetween } from '../spatial/vision';
 import { wallBlocks } from '../spatial/walls';
@@ -207,7 +208,7 @@ function terrainCost(
       ));
   const difficultHazard = (p: Vec3) =>
     !ignoreDifficult &&
-    state.hazards.some((h) => content.hazards[h.hazard]?.difficultTerrain && touchesHazard(c, p, h, content));
+    state.hazards.some((h) => content.hazards[h.hazard]?.difficultTerrain && touchesHazard(c, p, h, content, state));
   // Own non-aura movementCost modifiers (e.g. direct status on mover).
   let baseCostFactor = 1;
   if (!ignoreDifficult) {
@@ -232,7 +233,7 @@ function terrainCost(
     }
     for (const h of state.hazards) {
       const hmods = content.hazards[h.hazard]?.modifiers;
-      if (!hmods?.length || !touchesHazard(c, p, h, content)) continue;
+      if (!hmods?.length || !touchesHazard(c, p, h, content, state)) continue;
       for (const m of hmods) {
         if (m.m === 'movementCost' && m.multiply > k) k = m.multiply;
       }
@@ -284,7 +285,8 @@ export function movementCost(
   const c = state.entities[who];
   for (const [i, p] of path.entries()) {
     const prev = path[i - 1];
-    if (prev && wallBlocks(state, content, prev, p, 'blocksMovement')) return Number.POSITIVE_INFINITY;
+    if (prev && wallBlocks(state, content, prev, p, 'blocksMovement', undefined, c ? footprintRadius(c.size) : 0))
+      return Number.POSITIVE_INFINITY;
   }
   return c ? movementPlan(state, content, map, c, path, drag).cost : 0;
 }
@@ -354,6 +356,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     c.pos = { ...end };
     syncVoidBlindness(draft, c, content, out);
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
+    breakMentalPrison(draft, c.id, content, out, session.hooks());
     checkStealthReveal(draft, c.id, content, session.map, out, seg);
     checkStealthRevealByObserver(draft, c.id, content, session.map, out);
     pulseGuardians(draft, session, c.id, out, seg);
@@ -367,6 +370,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       target.pos = { ...dest };
       syncVoidBlindness(draft, target, content, out);
       emit(draft, out, { t: 'moved', actor: id, path: forced, kind: 'forced', cost: 0 });
+      breakMentalPrison(draft, id, content, out, session.hooks());
       pulseGuardians(draft, session, id, out, forced);
       pulseAuras(draft, session, id, out, forced);
       for (const entry of hazardEntries(draft, content, target, forced)) {

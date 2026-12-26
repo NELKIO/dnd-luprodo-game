@@ -271,6 +271,27 @@ describe('hostless battle room', () => {
     expect(session(host).content.loc.en[`battle.${slot.slotId}.name`]).toBe('Violet');
   });
 
+  it('syncs L12 Mystic Arcanum and rejects a guest build above the playable cap', async () => {
+    const { host, guest, flush, start } = await pair();
+    const config = duel(host, guest);
+    host.updateConfig(config);
+    await flush();
+    const draft = createDefaultDraft('warlock', appContent(), { level: 12 });
+    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...draft, level: 13 }));
+    await flush();
+    expect(lobby(host).config).toEqual(config);
+    const slot = makeCustomSlot(config, 'beta', draft);
+    await start({ ...config, beta: [{ ...slot, controller: guest.playerId }] });
+    for (const room of [host, guest]) {
+      const lock = must(state(room).entities[slot.slotId]);
+      expect(lock.classes[0]?.level).toBe(12);
+      expect(lock.mysticArcanum?.[6]).toBeTruthy();
+      expect(lock.mysticArcanum).toEqual(draft.mysticArcanum);
+      expect(lock.resources.mysticArcanum6?.current).toBe(1);
+      expect(lock.resources.spellSlot?.byLevel).toEqual([0, 0, 0, 0, 3]);
+    }
+  });
+
   it('mirrors spiritual weapon, shared turn switch, strike rolls and wild shape', async () => {
     const { host, guest, start, act, end } = await pair();
     const config = duel(host, guest);

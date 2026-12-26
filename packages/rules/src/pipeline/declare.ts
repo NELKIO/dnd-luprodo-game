@@ -10,6 +10,7 @@ import {
   isNaturalAttackAction,
   resolveBeastForm,
 } from '../combat/forms';
+import { elementalSpaceFree, holyWeaponBearer } from '../combat/qa5';
 import { summonLanding } from '../combat/summons';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, charmedBy, obscured, relationOf } from '../conditions/predicates';
@@ -32,13 +33,21 @@ import { hasLineOfSight } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
 import { canLand } from '../spatial/nav';
 import { canSeeThroughHidden, observedByEnemies } from '../spatial/vision';
-import { stonePanel, wallBlocks } from '../spatial/walls';
+import {
+  canDisintegrateWall,
+  globeBlocksSpell,
+  solidWallBlocks,
+  stonePanel,
+  validBarrierPlacement,
+  wallBlocks,
+} from '../spatial/walls';
 import type { TargetSpec } from '../types/commands';
 import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } from '../types/content';
 import type { ActionId, EntityId, ValueExpr } from '../types/core';
 import type { CompiledMap } from '../types/map';
 import type { Creature, EquipSlot, GameState } from '../types/state';
 import { actionSource, actionsAllowed, attacksPerAction, ECONOMY, usageOf } from './economy';
+import { pathAction, shadowStepAllowed } from './paths11';
 import { BASE_REACH, EPS, lineOfSightFn, mapProp, reachOf } from './targets';
 
 // ─── Итоговое описание действия ──────────────────────────────────────────────
@@ -147,6 +156,8 @@ export function effectiveAction(
     const v = base.variants?.find((x) => x.id === opts.variant);
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
+  if (def.spell?.level === 6 && actor.mysticArcanum?.[6] === def.id)
+    def = { ...def, costs: [{ res: 'mysticArcanum6', amount: 1 }] };
   if (def.id === 'arcaneEye' && actor.features.includes('visionsOfDistantRealms')) def = { ...def, costs: [] };
   if (def.id === 'wildResurgence' && (!opts.variant || opts.variant === 'lowest')) {
     const first = actor.resources.spellSlot?.byLevel?.findIndex((n) => n > 0) ?? -1;
@@ -229,7 +240,7 @@ export function effectiveAction(
     if (targets && def.targeting.type === 'creature')
       def = { ...def, targeting: { ...def.targeting, count: 1 + tiers * targets, distinct: false } };
   }
-  return def;
+  return pathAction(def, actor, opts.slotLevel);
 }
 
 // Extra action is restricted, never a second spell or a full Extra Attack sequence.
@@ -467,7 +478,7 @@ export function actionRange(
   content: ContentBundle,
 ): number {
   const t = def.targeting;
-  if (t.type !== 'creature' && t.type !== 'point') return Number.POSITIVE_INFINITY;
+  if (def.id === 'banishingSmite' || (t.type !== 'creature' && t.type !== 'point')) return Number.POSITIVE_INFINITY;
   if (def.id === 'tacticalShift' || def.id === 'withdrawStep') {
     // Dash increases movement budget, not the Speed used by a half-speed shift.
     return halfSpeed(state, c.id, content);
@@ -618,7 +629,9 @@ function economyReasons(
   if (e === 'reaction') out.push({ code: 'reactionOnly' });
   else if (e === 'action') {
     const attackLeft =
-      (isAttackActionPart(def) || isCantripAttackAction(state, c, def, content)) && turn.attacksLeft > 0;
+      (isAttackActionPart(def) || isCantripAttackAction(state, c, def, content)) &&
+      turn.attacksLeft > 0 &&
+      attacksPerAction(state, c.id, content, def.id) > 1;
     if (
       !attackLeft &&
       !quickened(c, def) &&
@@ -683,6 +696,7 @@ export function validateAction(
   opts: ValidateOptions,
   content: ContentBundle,
   map?: CompiledMap,
+  mode: 'normal' | 'legendary' = 'normal',
 ): CondResult {
   const reasons: Reason[] = [];
   if (state.pendingReaction) reasons.push({ code: 'reactionPending' });
@@ -695,12 +709,24 @@ export function validateAction(
   if (opts.variant !== undefined && !base.variants?.some((v) => v.id === opts.variant)) {
     reasons.push({ code: 'unknownVariant', params: { variant: opts.variant } });
   }
-  if (!actionSource(state, c, action, content, opts.itemId))
+  const dragonAction =
+    mode === 'legendary' && c.templateId === 'youngObsidianDragon' && (action === 'wingGust' || action === 'tailPush');
+  if (!dragonAction && !actionSource(state, c, action, content, opts.itemId))
     reasons.push({ code: 'actionUnavailable', params: { action } });
   const safeTargets = targets ?? {};
   const targetId = safeTargets.entities?.[0];
   const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
-  if (def.id === 'divineIntervention' && opts.slotLevel !== undefined)
+  if (def.id === 'holyBurst' && !holyWeaponBearer(state, c.id)) reasons.push({ code: 'invalidTarget' });
+  if (
+    def.id.startsWith('cunningStrike') &&
+    c.features.includes('improvedCunningStrike') &&
+    c.statuses.filter((s) => content.statuses[s.statusId]?.groups?.includes('cunningStrike')).length >= 2
+  )
+    reasons.push({ code: 'limitReached', params: { per: 'turn' } });
+  if (
+    opts.slotLevel !== undefined &&
+    (def.id === 'divineIntervention' || (c.mysticArcanum?.[6] === def.id && opts.slotLevel !== 6))
+  )
     reasons.push({ code: 'actionUnavailable', params: { action } });
   if (def.id === 'convertSlot') {
     const points = c.resources.sorceryPoints;
@@ -805,9 +831,11 @@ export function validateAction(
     !weapon.def
   )
     reasons.push({ code: 'notWielding' });
-  reasons.push(...economyReasons(state, c, def, weapon, content));
+  if (mode === 'normal') {
+    reasons.push(...economyReasons(state, c, def, weapon, content));
+    reasons.push(...costReasons(state, c, def, opts.slotLevel, content));
+  }
   reasons.push(...limitReasons(c, def));
-  reasons.push(...costReasons(state, c, def, opts.slotLevel, content));
 
   const firstTarget = safeTargets.entities?.[0];
   if (def.requires) {
@@ -830,6 +858,17 @@ export function validateAction(
     observedByEnemies(state, c.id, content, view).length > 0
   ) {
     reasons.push({ code: 'inEnemySight' });
+  }
+  if (safeTargets.point) {
+    if (def.id === 'shadowStep' && !shadowStepAllowed(state, c, safeTargets.point, content, view, opts.variant))
+      reasons.push({ code: 'invalidPoint' });
+    if (def.id === 'conjureElemental' && !elementalSpaceFree(state, safeTargets.point))
+      reasons.push({ code: 'invalidPoint' });
+    if (
+      ['bonesOfTheEarth', 'arcaneGate', 'bladeBarrier', 'wallOfIce'].includes(def.id) &&
+      !validBarrierPlacement(state, content, view, c, def.id, safeTargets, opts.slotLevel)
+    )
+      reasons.push({ code: 'invalidPoint' });
   }
   reasons.push(...targetReasons(state, c, def, weapon, safeTargets, content, view));
   const deduped = dedupeReasons(reasons);
@@ -858,7 +897,12 @@ function targetReasons(
     if (n > max) out.push({ code: 'tooManyTargets', params: { max } });
     if (t.distinct !== false && new Set(ids).size !== ids.length) out.push({ code: 'duplicateTarget' });
     const range = actionRange(state, c, def, weapon, content);
+    if (props.length && (def.id === 'chainLightning' || SMITE_ACTION_IDS.has(def.id)))
+      out.push({ code: 'invalidTarget' });
     for (const id of new Set(ids)) {
+      const jump = def.id === 'chainLightning' && ids[0] && id !== ids[0] ? state.entities[ids[0]] : undefined;
+      const origin = jump ?? c;
+      const reach = jump ? toMeters({ ft: 30 }) : range;
       const tc = state.entities[id];
       if (!tc) {
         out.push({ code: 'unknownTarget', params: { target: id } });
@@ -883,8 +927,9 @@ function targetReasons(
       if (id !== c.id && (isEnclosedSphere(state, tc, content) || isEnclosedSphere(state, c, content))) {
         out.push({ code: 'invalidTarget', params: { target: id } });
       }
-      if (id !== c.id && creatureDistance(c, tc) > range + EPS)
-        out.push({ code: 'tooFar', params: { m: range, target: id } });
+      if (tc.fled) out.push({ code: 'invalidTarget', params: { target: id } });
+      if (id !== origin.id && creatureDistance(origin, tc) > reach + EPS)
+        out.push({ code: 'tooFar', params: { m: reach, target: id } });
       const hostileAction =
         def.tags.includes('harmful') ||
         def.resolution.kind === 'attack' ||
@@ -916,9 +961,10 @@ function targetReasons(
         !SMITE_ACTION_IDS.has(def.id) &&
         def.id !== 'hailOfThorns';
       if (
-        id !== c.id &&
-        (wallBlocks(state, content, c.pos, tc.pos, 'blocksProjectiles') ||
-          (los && !los(c.id, id)) ||
+        id !== origin.id &&
+        ((def.spell && globeBlocksSpell(state, c.pos, tc.pos, def.spell.level)) ||
+          wallBlocks(state, content, origin.pos, tc.pos, 'blocksProjectiles') ||
+          (los && !los(origin.id, id)) ||
           (needsSight &&
             !evaluateCondition(
               { p: 'canSee', who: 'self', target: 'target' },
@@ -938,15 +984,20 @@ function targetReasons(
     }
     for (const pid of props) {
       const wall = state.hazards.find((h) => h.id === pid);
-      const p = wall ? stonePanel(wall) : mapProp(map, pid);
+      const p = wall ? stonePanel(wall, def.id === 'disintegrate') : mapProp(map, pid);
       const breakable = p ? content.props?.[p.kind]?.breakable : undefined;
-      if (!p || !breakable || !def.tags.includes('harmful'))
+      if (
+        !p ||
+        (!breakable && !(wall && def.id === 'disintegrate' && canDisintegrateWall(wall))) ||
+        !def.tags.includes('harmful')
+      )
         out.push({ code: 'propNotTargetable', params: { prop: pid } });
       else if (state.props[pid]?.destroyed) out.push({ code: 'propDestroyed', params: { prop: pid } });
       else {
         const d = distanceToPoint(c, p.pos);
         if (d > range + EPS) out.push({ code: 'tooFar', params: { m: range, prop: pid } });
         if (
+          (def.spell && globeBlocksSpell(state, c.pos, p.pos, def.spell.level)) ||
           wallBlocks(state, content, c.pos, p.pos, 'blocksProjectiles', pid) ||
           (!wall && def.resolution.kind !== 'attack' && obscured(state, content, c, p.pos, d)) ||
           (map &&
@@ -1025,6 +1076,7 @@ function targetReasons(
         const dz = p.z - c.pos.z;
         if (
           (moveFx.kind === 'teleport' && isTeleportBlocked(state, c, p, content)) ||
+          solidWallBlocks(state, p, p, radius) ||
           (map && !canLand(map, p, radius)) ||
           Math.sqrt(dx * dx + dy * dy + dz * dz) > range + EPS ||
           Object.values(state.entities).some(

@@ -253,7 +253,7 @@ function fromHazards(state: GameState, c: Creature, content: ContentBundle, out:
   for (const h of state.hazards) {
     const def = content.hazards[h.hazard];
     if (!def?.modifiers?.length) continue;
-    if (!touchesHazard(c, c.pos, h, content)) continue;
+    if (!touchesHazard(c, c.pos, h, content, state)) continue;
     for (const mod of def.modifiers) {
       out.push({
         mod,

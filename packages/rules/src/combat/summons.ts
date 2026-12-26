@@ -2,6 +2,7 @@ import { type PipelineHandler, valueContext } from '../effects/context';
 import { emit } from '../events/emit';
 import { abilityMod, toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
+import { isEnclosedSphere } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { creaturePb, spellcastingAbility } from '../queries/creature';
 import { distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
@@ -16,6 +17,7 @@ import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { CombatState, Creature, GameState } from '../types/state';
+import { applyFiendSpawnDefaults, type DespawnSummonOptions, triggerFiendDeathThroes } from './fiends6';
 
 // Deterministic nearest-first grid around the click. No RNG consumed by placement.
 const offsets = Array.from({ length: 17 * 17 }, (_, i) => ({ x: (i % 17) - 8, z: Math.floor(i / 17) - 8 })).sort(
@@ -70,7 +72,7 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
         c.summon?.ownerId === actor.id &&
         (c.summon.sourceAction === 'spiritualWeapon' || c.summon.sourceAction === 'warBlessingWeapon')
       )
-        despawnSummon(draft, c.id, content, out);
+        despawnSummon(draft, c.id, content, out, { silent: true });
     }
   const count = Math.floor(evaluateValue(e.count ?? 1, valueContext(draft, content, ctx), draft.rng));
   const duration = resolveDuration(e.duration ?? 'permanent', ctx.roles, draft);
@@ -116,20 +118,37 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
         c.hp.current += bonusHp;
       }
     }
+    applyFiendSpawnDefaults(draft, c, content, out);
     if (draft.combat) insertSummon(draft.combat, c);
     emit(draft, out, { t: 'spawned', who: id });
     emit(draft, out, { t: 'flag', key: `spawn:spawn:${id}`, value: true });
   }
 };
 
-export function despawnSummon(draft: GameState, id: EntityId, content: ContentBundle, out: GameEvent[]) {
+export function despawnSummon(
+  draft: GameState,
+  id: EntityId,
+  content: ContentBundle,
+  out: GameEvent[],
+  opts?: DespawnSummonOptions,
+) {
   const c = draft.entities[id];
   if (!c?.summon) return;
-  const holder = c.summon.concentrationOf;
+  const summon = { ...c.summon };
+  const holder = summon.concentrationOf;
+  const deathThroesTarget = {
+    id: c.id,
+    templateId: c.templateId,
+    features: [...c.features],
+    pos: { ...c.pos },
+    size: c.size,
+    summon,
+    enclosed: isEnclosedSphere(draft, c, content),
+  };
   delete c.summon;
   endConcentration(draft, id, content, out);
   for (const other of Object.values(draft.entities)) {
-    if (other.summon?.ownerId === id) despawnSummon(draft, other.id, content, out);
+    if (other.summon?.ownerId === id) despawnSummon(draft, other.id, content, out, opts);
     for (const inst of [...other.statuses])
       if (other === c || inst.sourceId === id) removeStatusInstance(draft, other.id, inst.id, content, out);
   }
@@ -151,6 +170,7 @@ export function despawnSummon(draft: GameState, id: EntityId, content: ContentBu
   }
   emit(draft, out, { t: 'despawned', who: id });
   emit(draft, out, { t: 'flag', key: `spawn:despawn:${id}`, value: true });
+  triggerFiendDeathThroes(draft, deathThroesTarget, content, out, opts);
   if (holder && !Object.values(draft.entities).some((x) => x.summon?.concentrationOf === holder))
     endConcentration(draft, holder, content, out);
 }

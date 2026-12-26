@@ -22,6 +22,8 @@ import type { ActionId, EntityId, ReactionId, ResourceId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CombatState, Creature, GameState, GrantedAction } from '../types/state';
 
+import { bestialFuryOwner } from './paths11';
+
 /** Псевдоресурсы экономии хода. */
 export const ECONOMY = {
   action: 'action',
@@ -48,9 +50,11 @@ export function actionsAllowed(state: GameState, who: EntityId, content: Content
 }
 
 /** Сколько атак даёт действие «Атака»: 1 + Extra Attack (или `floor(slotLevel / 2)` для призывов 2024, или Multiattack зверя). */
-export function attacksPerAction(state: GameState, who: EntityId, content: ContentBundle): number {
+export function attacksPerAction(state: GameState, who: EntityId, content: ContentBundle, action?: ActionId): number {
   let count = 1 + economyBonus(state, who, content, ECONOMY.attack);
   const c = state.entities[who];
+  if (c && action && action !== 'pactBladeStrike' && c.features.includes('thirstingBlade')) count = 1;
+  if (c && bestialFuryOwner(state, c, content)) count = Math.max(count, 2);
   if (c?.summon?.slotLevel !== undefined && templateOf(c, content)?.summonScaling?.multiattackHalfSlotLevel) {
     count = Math.max(count, Math.floor(c.summon.slotLevel / 2));
   }

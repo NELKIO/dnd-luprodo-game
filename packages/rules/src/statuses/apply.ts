@@ -15,6 +15,14 @@
  * (в т.ч. через `implies`) прерывает концентрацию носителя. Триггеры статуса `statusApplied` / `statusRemoved`
  * исполняются с ролями `self = target = носитель`, `source = наложивший`.
  */
+import {
+  applyHeroesFeastHp,
+  attemptResistDance,
+  breakMentalPrison,
+  consumeCauldronDose,
+  initCauldronDoses,
+  revertHeroesFeastHp,
+} from '../combat/curses6';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
@@ -134,7 +142,9 @@ function untrack(
     conc.statusIds.length === 0 &&
     !conc.markedId &&
     !draft.hazards.some((h) => h.concentrationOf === holder) &&
-    !Object.values(draft.entities).some((c) => c.summon?.concentrationOf === holder)
+    !Object.values(draft.entities).some(
+      (c) => c.summon?.concentrationOf === holder || c.grantedActions?.some((g) => g.concentrationOf === holder),
+    )
   )
     endConcentration(draft, holder, content, out);
 }
@@ -171,6 +181,18 @@ export function applyStatus(
     if (isEnclosedSphere(draft, c, content) || (src && isEnclosedSphere(draft, src, content))) return undefined;
   }
   if (isImmune(draft, target, def, content)) return undefined;
+  if (
+    statusId === 'fleshToStone' &&
+    content.statuses.turnedToStone &&
+    isImmune(draft, target, content.statuses.turnedToStone, content)
+  )
+    return undefined;
+  if (
+    statusId === 'mentalPrison' &&
+    content.statuses.charmed &&
+    isImmune(draft, target, content.statuses.charmed, content)
+  )
+    return undefined;
   if (opts.concentrationOf !== undefined && !draft.entities[opts.concentrationOf]?.concentration) return undefined;
 
   const roles = { self: sourceId, source: sourceId, target, ...opts.roles };
@@ -178,6 +200,7 @@ export function applyStatus(
   const duration = resolveDuration(spec, roles, draft);
   const key = stackKey(def);
   const same = c.statuses.filter((s) => {
+    if (key === 'cunningStrike' && c.features.includes('improvedCunningStrike')) return s.statusId === statusId;
     const d = content.statuses[s.statusId];
     return (d ? stackKey(d) : s.statusId) === key;
   });
@@ -223,7 +246,12 @@ export function applyStatus(
         c.controller = controller.controller;
       }
     }
+    if (inst.statusId === 'heroesFeast') applyHeroesFeastHp(draft, c, inst, out);
+    if (inst.statusId === 'tashaBubblingCauldron') initCauldronDoses(draft, c, inst, content);
     emit(draft, out, { t: 'statusApplied', target, statusId: inst.statusId, instanceId: inst.id });
+    if (inst.statusId === 'cauldronDose') consumeCauldronDose(draft, target, content, out);
+    if (inst.statusId === 'danceAttempt') attemptResistDance(draft, target, content, out, opts.hooks);
+    if (inst.statusId === 'prisonBreach') breakMentalPrison(draft, target, content, out, opts.hooks);
     runStatusTriggers(draft, target, inst, def, 'statusApplied', content, out, opts.hooks);
     breakConcentrationIfIncapacitated(draft, c, content, out);
   };
@@ -378,6 +406,9 @@ export function removeStatusInstance(
   if (!c || i < 0) return false;
   const [inst] = c.statuses.splice(i, 1);
   if (!inst) return false;
+  if (inst.statusId === 'harmReduction' && typeof inst.params?.reduction === 'number')
+    c.hp.max += inst.params.reduction;
+  if (inst.statusId === 'heroesFeast') revertHeroesFeastHp(c, inst);
   emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
   if (inst.statusId === 'wildShape') {
     if (typeof inst.params?.origSize === 'string') c.size = inst.params.origSize as Size;

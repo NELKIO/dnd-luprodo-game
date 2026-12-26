@@ -170,6 +170,8 @@ export function defaultSpellSlotLevel(c: Creature, def: ActionDef, content: Cont
   const slots = c.resources.spellSlot?.byLevel;
   if (
     (def.id === 'huntersMark' && c.resources.huntersMarkFree?.current) ||
+    (def.id === 'summonFey' && c.resources.feyReinforcements?.current) ||
+    (def.spell?.level === 6 && c.mysticArcanum?.[6] === def.id) ||
     (def.id === 'divineSmite' && c.resources.paladinsSmiteFree?.current)
   )
     return base;

@@ -349,6 +349,7 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 5px;
+  min-width: 0;
 }
 .bl .bl-levelbar button.bl-levelbar__pill {
   min-width: 30px;
@@ -861,15 +862,23 @@
     padding: 6px 4px;
     font-size: 13px;
   }
+  .bl fieldset.bl-levelbar {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .bl-levelbar__pills {
+    width: 100%;
+    gap: 5px;
+  }
   .bl .bl-levelbar button.bl-levelbar__pill {
-    min-width: 34px;
-    min-height: 34px;
-    height: 34px;
-    padding: 0 8px;
+    min-width: 44px;
+    min-height: 44px;
+    height: auto;
+    padding: 6px 8px;
     font-size: 13px;
   }
   .bl .bl-levelbar button.bl-levelbar__pill--default {
-    padding: 0 10px;
+    padding: 6px 12px;
   }
   .bl-picker__tabs + div > .bl-picker__tabs {
     margin-top: 8px;

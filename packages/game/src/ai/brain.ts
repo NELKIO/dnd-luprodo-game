@@ -21,6 +21,7 @@ import {
   validateReactionDecision,
 } from '@luprodo/rules';
 import { healEffectOf } from '../client/common';
+import { inAntimagic, spellBlocked } from './magic';
 import { scoreCandidates } from './score';
 import { hasControlEffect } from './tactics';
 
@@ -122,6 +123,8 @@ export function evaluateAiReaction(
   });
   const declineResult = (): { accept: boolean; option?: string } => ({ accept: false });
 
+  if ((def.minSlotLevel || def.cost.some((c) => c.res === 'spellSlot')) && inAntimagic(state, reactor, content))
+    return declineResult();
   const acBonus = reactionAcBonus(prompt.reaction, content);
   const roll = prompt.trigger.roll;
   const hpRatio = reactor.hp.current / Math.max(1, reactor.hp.max);
@@ -132,7 +135,11 @@ export function evaluateAiReaction(
     const spellLevel = actionDef?.spell?.level ?? 0;
     const caster = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
     if (!actionDef || spellLevel < 1) return declineResult();
-    if (caster && relationOf(reactor, caster) !== 'enemy') return declineResult();
+    if (
+      caster &&
+      (relationOf(reactor, caster) !== 'enemy' || spellBlocked(state, reactor.pos, caster, def.minSlotLevel, content))
+    )
+      return declineResult();
     const worthCountering =
       spellLevel >= 2 ||
       actionDef.targeting.type === 'area' ||
@@ -252,7 +259,8 @@ export function evaluateAiReaction(
       opponent.life.state === 'alive' &&
       relationOf(reactor, opponent) === 'enemy' &&
       (!activeStatusIds(opponent, content).has('hidden') || canSeeThroughHidden(state, content, reactor, opponent));
-    if (!validEnemy || !opponent) return declineResult();
+    if (!validEnemy || !opponent || spellBlocked(state, reactor.pos, opponent, def.minSlotLevel, content))
+      return declineResult();
     const damage = prompt.trigger.damage;
     const hasFreeCharge = (reactor.resources.hellishRebuke?.current ?? 0) >= 1;
     if (hasFreeCharge) {

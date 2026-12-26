@@ -387,6 +387,106 @@ const AURAS: Record<string, EmitterSpec> = {
   arcaneEye: enchant('#ffe88a', '#64d8ff'),
   locateCreature: enchant('#ffe074', '#86e8b4'),
   divinationOmen: enchant('#fff4b8', '#c898ff'),
+  // Wave 2B L11–12 status auras
+  trueSeeing: enchant('#fff2a6', '#ffd242'),
+  heroesFeast: enchant('#ffe478', '#5ef29e'),
+  abyssalWound: {
+    layer: 'add',
+    rate: 8,
+    life: [0.65, 1.1],
+    dir: DOWN,
+    spread: 0.22,
+    speed: [0.3, 0.72],
+    radius: 0.38,
+    color0: '#ff3428',
+    color1: '#6e0a16',
+    size: [0.1, 0.03],
+    alpha: 0.92,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  eyebite: enchant('#d88cff', '#ff58a8'),
+  eyebiteAsleep: {
+    layer: 'add',
+    rate: 6,
+    life: [1.0, 1.6],
+    dir: UP,
+    spread: 0.2,
+    speed: [0.12, 0.3],
+    radius: 0.42,
+    shape: 'ring',
+    color0: '#9ea8ff',
+    color1: '#4238a8',
+    size: [0.09, 0.03],
+    alpha: 0.8,
+    duration: Number.POSITIVE_INFINITY,
+    swirl: 0.9,
+  },
+  eyebitePanicked: {
+    layer: 'alpha',
+    rate: 9,
+    life: [0.7, 1.2],
+    dir: UP,
+    spread: 0.3,
+    speed: [0.55, 1.05],
+    radius: 0.44,
+    shape: 'ring',
+    color0: '#ff3878',
+    color1: '#2e0a24',
+    size: [0.22, 0.06],
+    alpha: 0.82,
+    duration: Number.POSITIVE_INFINITY,
+    swirl: 1.5,
+  },
+  eyebiteSickened: {
+    layer: 'alpha',
+    rate: 7,
+    life: [0.9, 1.4],
+    dir: UP,
+    spread: 0.38,
+    speed: [0.18, 0.42],
+    radius: 0.38,
+    color0: '#a8f038',
+    color1: '#3a5414',
+    size: [0.22, 0.38],
+    alpha: 0.45,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  disintegrated: {
+    layer: 'alpha',
+    rate: 12,
+    life: [0.9, 1.5],
+    dir: UP,
+    spread: 0.45,
+    speed: [0.28, 0.72],
+    radius: 0.48,
+    shape: 'disk',
+    color0: '#645c66',
+    color1: '#32ff68',
+    size: [0.14, 0.03],
+    alpha: 0.7,
+    duration: Number.POSITIVE_INFINITY,
+    swirl: 0.9,
+  },
+  harmReduction: {
+    layer: 'add',
+    rate: 7,
+    life: [0.75, 1.2],
+    dir: DOWN,
+    spread: 0.2,
+    speed: [0.2, 0.5],
+    radius: 0.38,
+    color0: '#d82874',
+    color1: '#3a0a28',
+    size: [0.09, 0.03],
+    alpha: 0.84,
+    duration: Number.POSITIVE_INFINITY,
+  },
+  tashaBubblingCauldron: enchant('#68ff88', '#8a48c8'),
+  cauldronStrength: enchant('#ff8c38', '#ffe074'),
+  cauldronFire: enchant('#ff7824', '#ffd868'),
+  cauldronCold: enchant('#8ce8ff', '#3898ff'),
+  cauldronLightning: enchant('#64f4ff', '#9c88ff'),
+  globeOfInvulnerability: enchant('#72dcff', '#ffe484'),
   generic: {
     layer: 'add',
     rate: 4,
@@ -404,7 +504,18 @@ const AURAS: Record<string, EmitterSpec> = {
 };
 
 /** Статусы без ауры (видны позой или исчезновением). */
-const NO_AURA = new Set(['prone', 'dodging', 'dashing', 'disengaged', 'surprised', 'banished']);
+const NO_AURA = new Set([
+  'prone',
+  'dodging',
+  'dashing',
+  'disengaged',
+  'surprised',
+  'banished',
+  'eyebiteResisted',
+  'danceAttempt',
+  'prisonBreach',
+  'wingedFlight',
+]);
 
 function guardians(follow: THREE.Object3D, height: number) {
   const halo = new SpellGeometry();
@@ -935,6 +1046,16 @@ const ORBITS = new Set([
   'confused',
   'compelled',
   'dominated',
+  'ottoIrresistibleDance',
+  'ottoBriefDance',
+  'suggestRetreat',
+  'suggestDrop',
+  'suggestFreeze',
+  'mentalPrison',
+  'fleshToStone',
+  'turnedToStone',
+  'pillarPinned',
+  'trueSeeing',
 ]);
 function orbit(status: string, follow: THREE.Object3D, height: number) {
   const g = new SpellGeometry();
@@ -943,8 +1064,13 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
     status === 'hypnotized' ||
     status === 'confused' ||
     status === 'compelled' ||
-    status === 'dominated';
-  const baseY = high ? height + 0.21 : height * 0.52;
+    status === 'dominated' ||
+    status === 'suggestRetreat' ||
+    status === 'suggestDrop' ||
+    status === 'suggestFreeze' ||
+    status === 'trueSeeing';
+  const low = status === 'pillarPinned';
+  const baseY = high ? height + 0.22 : low ? 0.32 : height * 0.52;
   if (status === 'stunned') {
     for (let i = 0; i < 3; i++) {
       const shape = new THREE.Shape();
@@ -986,6 +1112,70 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
         new THREE.ConeGeometry(0.055, 0.2, 4).translate(Math.cos(a) * 0.34, 0.12, Math.sin(a) * 0.34),
         i % 2 ? '#ffe478' : '#e688ff',
       );
+    }
+  } else if (status === 'ottoIrresistibleDance' || status === 'ottoBriefDance') {
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      g.piece(
+        new THREE.SphereGeometry(0.09, 7, 5)
+          .scale(1.2, 0.7, 1)
+          .translate(Math.cos(a) * 0.56, (i % 3) * 0.16 - 0.12, Math.sin(a) * 0.56),
+        i % 2 ? '#ff84f8' : '#ffe066',
+      );
+      g.stroke(
+        new THREE.Vector3(Math.cos(a) * 0.62, (i % 3) * 0.16 - 0.12, Math.sin(a) * 0.62),
+        new THREE.Vector3(Math.cos(a) * 0.62, (i % 3) * 0.16 + 0.24, Math.sin(a) * 0.62),
+        0.022,
+        '#fff4a8',
+      );
+    }
+    g.piece(new THREE.TorusGeometry(0.56, 0.026, 5, 28).rotateX(Math.PI / 2), '#ff70e4');
+  } else if (status === 'suggestRetreat' || status === 'suggestDrop' || status === 'suggestFreeze') {
+    const col = status === 'suggestFreeze' ? '#8ce8ff' : status === 'suggestDrop' ? '#ff9848' : '#ff82d8';
+    g.piece(new THREE.TorusGeometry(0.36, 0.028, 5, 24).rotateX(Math.PI / 2), col);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4;
+      g.piece(new THREE.OctahedronGeometry(0.075).translate(Math.cos(a) * 0.36, 0.08, Math.sin(a) * 0.36), '#fff4b8');
+    }
+  } else if (status === 'mentalPrison') {
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8;
+      g.piece(
+        new THREE.OctahedronGeometry(1).scale(0.06, 0.72, 0.06).translate(Math.cos(a) * 0.58, 0, Math.sin(a) * 0.58),
+        i % 2 ? '#e83399' : '#ff88dc',
+      );
+    }
+    for (const y of [-0.45, 0.45]) {
+      g.piece(new THREE.TorusGeometry(0.58, 0.028, 5, 24).rotateX(Math.PI / 2).translate(0, y, 0), '#ff4ca8');
+    }
+  } else if (status === 'fleshToStone' || status === 'turnedToStone') {
+    const col = status === 'turnedToStone' ? '#7a7570' : '#b89f82';
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      g.piece(
+        new THREE.OctahedronGeometry(0.14)
+          .scale(1.1, 1.8, 0.5)
+          .rotateY(-a)
+          .translate(Math.cos(a) * 0.56, 0, Math.sin(a) * 0.56),
+        i % 2 ? col : '#9e958a',
+      );
+    }
+    g.piece(new THREE.TorusGeometry(0.56, 0.04, 5, 18).rotateX(Math.PI / 2), col);
+  } else if (status === 'pillarPinned') {
+    g.piece(new THREE.TorusGeometry(0.56, 0.055, 6, 12).rotateX(Math.PI / 2), '#b88c5a');
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      g.piece(
+        new THREE.CylinderGeometry(0.08, 0.12, 0.48, 5).translate(Math.cos(a) * 0.52, 0.04, Math.sin(a) * 0.52),
+        i % 2 ? '#8f6c4a' : '#fba332',
+      );
+    }
+  } else if (status === 'trueSeeing') {
+    g.piece(new THREE.TorusGeometry(0.28, 0.026, 5, 22), '#ffe066');
+    g.piece(new THREE.OctahedronGeometry(0.1).scale(0.55, 1.4, 0.55), '#ffffff');
+    for (const s of [-1, 1]) {
+      g.stroke(new THREE.Vector3(-0.46, 0, 0), new THREE.Vector3(0, s * 0.24, 0), 0.022, '#ffdf60');
+      g.stroke(new THREE.Vector3(0, s * 0.24, 0), new THREE.Vector3(0.46, 0, 0), 0.022, '#ffdf60');
     }
   } else if (status === 'hypnotized') {
     for (let i = 0; i < 3; i++)

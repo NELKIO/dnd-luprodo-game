@@ -64,7 +64,7 @@ export interface Collected {
 /** Встроенные ресурсы хода — без записи `ResourceDef` (`CombatState.turn`): реакция и действие (Action Surge). */
 export const BUILTIN_RESOURCES: ReadonlySet<string> = new Set(['reaction', 'action', 'attack', 'bonusAction']);
 
-const BUILTIN_WEAPONS = new Set(['main', 'off', 'unarmed']);
+const BUILTIN_WEAPONS = new Set(['main', 'off', 'unarmed', 'rangedSudden']);
 
 class Collector implements Collected {
   refs: Ref[] = [];
@@ -137,7 +137,8 @@ class Collector implements Collected {
           });
           break;
         case 'action':
-          if (c.id !== undefined) this.ref('actions', c.id, `${f}.id`);
+          // The source of a save can be an action or a reaction (e.g. Moonlight Blaze).
+          if (c.id !== undefined) this.ref('spell', c.id, `${f}.id`);
           break;
         case 'resource':
           this.ref('resources', c.res, `${f}.res`);
@@ -354,10 +355,12 @@ export function collect(section: Section, rec: unknown): Collected {
         if ('event' in e) c.cond(e.if, `endsOn.${i}.if`);
       });
       c.effects(s.levels?.onMax, 'levels.onMax');
-      if (s.aura) {
-        c.cond(s.aura.affects, 'aura.affects');
-        c.ref('statuses', s.aura.apply, 'aura.apply');
-      }
+      s.auras?.forEach((a, i) => {
+        c.cond(a.when, `auras.${i}.when`);
+        c.modifiers(a.modifiers, `auras.${i}.modifiers`);
+        for (const phase of ['onEnter', 'onTurnStart', 'onTurnEnd'] as const)
+          c.effects(a[phase], `auras.${i}.${phase}`);
+      });
       break;
     }
     case 'features': {

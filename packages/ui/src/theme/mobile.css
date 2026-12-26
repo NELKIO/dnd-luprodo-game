@@ -354,6 +354,7 @@
   font-size: 12px;
 }
 .lp-mobile :is(.lp-pools, .lp-slots) {
+  flex: none;
   padding-left: 6px;
   gap: 6px;
 }

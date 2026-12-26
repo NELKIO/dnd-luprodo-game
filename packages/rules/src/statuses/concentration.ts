@@ -11,7 +11,7 @@ import type { ContentBundle } from '../types/content';
 import type { ActionId, EntityId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
-import { removeStatusInstance } from './apply';
+import { applyStatus, removeStatusInstance } from './apply';
 import { isPermanentBanish } from './tick';
 
 export const CONCENTRATION_DC_MIN = 10;
@@ -70,7 +70,8 @@ export function endConcentration(
   for (const h of [...draft.hazards])
     if (h.concentrationOf === who) {
       draft.hazards.splice(draft.hazards.indexOf(h), 1);
-      if (h.hazard === 'wallOfStone') delete draft.props[h.id];
+      if (['wallOfStone', 'wallOfIce', 'bonesOfTheEarth', 'wallOfForce', 'forcecage'].includes(h.hazard))
+        delete draft.props[h.id];
       emit(draft, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
     }
   const concLevelKey = `concLevels:${who}`;
@@ -93,7 +94,9 @@ export function endConcentration(
   const removeTracked = (owner: (typeof entities)[number], id: string) => {
     const inst = owner.statuses.find((s) => s.id === id);
     const permBanish = opts?.expiredNaturally === true && inst ? isPermanentBanish(inst, owner, content) : false;
+    const stone = opts?.expiredNaturally === true && inst?.statusId === 'turnedToStone';
     removeStatusInstance(draft, owner.id, id, content, out);
+    if (stone) applyStatus(draft, owner.id, 'petrified', { sourceId: who, duration: 'permanent' }, content, out);
     if (permBanish) owner.fled = true;
   };
   for (const id of conc.statusIds) {

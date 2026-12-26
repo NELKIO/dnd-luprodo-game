@@ -20,6 +20,8 @@ export function LevelUpPreview(_: SlotProps) {
   const { setWindows, send } = useUi();
   const [featId, setFeatId] = useState('');
   const [ability, setAbility] = useState<Ability>();
+  const [arcanumId, setArcanumId] = useState('');
+  const [invocationId, setInvocationId] = useState('');
   const t = useT();
   const [mode, setMode] = useState<'asi' | 'feat'>('asi');
   const [add, setAdd] = useState<Partial<Record<Ability, number>>>({});
@@ -29,6 +31,8 @@ export function LevelUpPreview(_: SlotProps) {
     setMode('asi');
     setFeatId('');
     setAbility(undefined);
+    setArcanumId('');
+    setInvocationId('');
     setAdd({});
   }, [id]);
   const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
@@ -39,6 +43,9 @@ export function LevelUpPreview(_: SlotProps) {
   if (!id || !s || !p) return null;
   const feat = options?.feats.find((f) => f.id === featId) ?? options?.feats[0];
   const featAbility = ability ?? feat?.abilities[0];
+  const arcanum = options?.mysticArcanum;
+  const selectedArcanum = arcanum?.spells.find((sp) => sp.id === arcanumId) ?? arcanum?.spells[0];
+  const selectedInvocation = options?.invocations.find((inv) => inv.id === invocationId) ?? options?.invocations[0];
   const chooseAsi = options?.asi && mode === 'asi';
   const chooseFeat = !chooseAsi && !!options?.feats.length;
   const to = p.levelUp?.level ?? s.level + 1;
@@ -193,6 +200,44 @@ export function LevelUpPreview(_: SlotProps) {
                 ) : null}
               </>
             ) : null}
+            {arcanum && selectedArcanum ? (
+              <>
+                <SectionTitle>{t('ui.levelUp.mysticArcanum', { n: arcanum.circle })}</SectionTitle>
+                <select
+                  className="lp-btn"
+                  aria-label={t('ui.levelUp.mysticArcanum', { n: arcanum.circle })}
+                  data-levelup-arcanum={arcanum.circle}
+                  value={selectedArcanum.id}
+                  onChange={(e) => setArcanumId(e.target.value)}
+                >
+                  {arcanum.spells.map((sp) => (
+                    <option key={sp.id} value={sp.id}>
+                      {t(sp.name)}
+                    </option>
+                  ))}
+                </select>
+                <p className="lp-levelup__hint">{t(selectedArcanum.description)}</p>
+              </>
+            ) : null}
+            {options?.invocations.length && selectedInvocation ? (
+              <>
+                <SectionTitle>{t('ui.levelUp.invocation')}</SectionTitle>
+                <select
+                  className="lp-btn"
+                  aria-label={t('ui.levelUp.invocation')}
+                  data-levelup-invocation
+                  value={selectedInvocation.id}
+                  onChange={(e) => setInvocationId(e.target.value)}
+                >
+                  {options.invocations.map((inv) => (
+                    <option key={inv.id} value={inv.id}>
+                      {t(inv.name)}
+                    </option>
+                  ))}
+                </select>
+                <p className="lp-levelup__hint">{t(selectedInvocation.description)}</p>
+              </>
+            ) : null}
             {options?.auto ? <p className="lp-levelup__note">{t('ui.levelUp.auto')}</p> : null}
             <footer className="lp-levelup__foot">
               {chooseAsi ? (
@@ -204,11 +249,19 @@ export function LevelUpPreview(_: SlotProps) {
                 variant="primary"
                 disabled={!options?.canConfirm || (!!chooseAsi && left !== 0)}
                 onClick={() => {
-                  const choice = chooseAsi
-                    ? { asiBonuses: add }
-                    : chooseFeat && feat
-                      ? { featId: feat.id, ...(featAbility ? { featAbility } : {}) }
-                      : {};
+                  const mysticArcanumChoice: Partial<Record<6 | 7 | 8, string>> | undefined =
+                    arcanum && selectedArcanum ? { [arcanum.circle]: selectedArcanum.id } : undefined;
+                  const choice = {
+                    ...(chooseAsi
+                      ? { asiBonuses: add }
+                      : chooseFeat && feat
+                        ? { featId: feat.id, ...(featAbility ? { featAbility } : {}) }
+                        : {}),
+                    ...(mysticArcanumChoice ? { mysticArcanum: mysticArcanumChoice } : {}),
+                    ...(options?.invocations.length && selectedInvocation
+                      ? { invocationIds: [selectedInvocation.id] }
+                      : {}),
+                  };
                   if (send({ t: 'levelUp', actor: id, choice })) setWindows((w) => ({ ...w, levelUp: undefined }));
                 }}
               >

@@ -32,6 +32,14 @@ type SummonMeta = {
   kind?: string;
 };
 
+const LEGENDARY_POOLS = ['legendaryResistance', 'legendaryActions'] as const;
+type LegendaryPool = {
+  id: (typeof LEGENDARY_POOLS)[number];
+  name: string;
+  current: number;
+  max: number;
+};
+
 export function InitiativeBar(_: SlotProps) {
   const t = useT();
   const data = useSessionValue((vm, s) => {
@@ -39,15 +47,23 @@ export function InitiativeBar(_: SlotProps) {
     const st = s.getState();
     const partyMembers = new Set(st.party.members);
     const summons: Record<string, SummonMeta> = {};
-    const legendary: Record<string, { name: string; current: number; max: number }[]> = {};
+    const legendary: Record<string, LegendaryPool[]> = {};
     for (const e of init.entries) {
       const ent = st.entities[e.entityId];
-      if (ent?.resources.legendaryActions) {
-        legendary[e.entityId] = ['legendaryResistance', 'legendaryActions'].flatMap((id) => {
-          const pool = ent.resources[id],
-            def = s.content.resources[id];
-          return pool && def ? [{ name: def.name, current: pool.current, max: pool.max }] : [];
-        });
+      if (ent && e.life !== 'dead') {
+        for (const id of LEGENDARY_POOLS) {
+          const pool = ent.resources[id];
+          const def = s.content.resources[id];
+          if (!pool || !def || pool.max <= 0) continue;
+          const pools = legendary[e.entityId] ?? [];
+          legendary[e.entityId] = pools;
+          pools.push({
+            id,
+            name: def.name,
+            current: Math.max(0, Math.min(pool.current, pool.max)),
+            max: pool.max,
+          });
+        }
       }
       const explicitSummon = Boolean(
         (e as { isSummon?: boolean }).isSummon ||
@@ -110,7 +126,7 @@ const InitEntry = memo(
     inspected: boolean;
     targeting: boolean;
     summon?: SummonMeta | undefined;
-    legendary?: { name: string; current: number; max: number }[] | undefined;
+    legendary?: LegendaryPool[] | undefined;
   }) {
     const { session, setWindows, mobile } = useUi();
     const tips = useContext(TipStoreContext);
@@ -249,35 +265,23 @@ const InitEntry = memo(
           </button>
         ) : null}
         {props.legendary && (
-          <span
-            data-legendary-pips
-            style={{
-              position: 'absolute',
-              bottom: 3,
-              display: 'flex',
-              gap: 4,
-              fontSize: 10,
-              background: '#191729',
-              borderRadius: 4,
-              padding: '0 3px',
-            }}
-          >
-            {props.legendary.map(({ name, current, max }, i) => (
-              <span key={name} title={`${t(name)}: ${current}/${max}`} style={{ color: i ? '#ffbf63' : '#b0eaff' }}>
-                {'●'.repeat(current)}
-                {'○'.repeat(Math.max(0, max - current))}
-              </span>
-            ))}
+          <span className="lp-init__legendary" data-legendary-pips>
+            {props.legendary.map(({ id, name, current, max }) => {
+              const label = `${t(name)}: ${t('ui.hud.uses', { current, max })}`;
+              return (
+                <span key={id} data-legendary-resource={id} role="img" title={label} aria-label={label}>
+                  {Array.from({ length: max }, (_, i) => i + 1).map((charge) => (
+                    <span key={charge} className={charge <= current ? 'is-full' : 'is-spent'} />
+                  ))}
+                </span>
+              );
+            })}
           </span>
         )}
         <span className="lp-init__name">{name}</span>
       </li>
     );
   },
-  (a, b) =>
-    a.index === b.index &&
-    a.inspected === b.inspected &&
-    a.targeting === b.targeting &&
-    deepEqual(a.summon, b.summon) &&
-    (a.e === b.e || deepEqual(a.e, b.e)),
+  // Pools and summon metadata change independently of the initiative VM.
+  deepEqual,
 );

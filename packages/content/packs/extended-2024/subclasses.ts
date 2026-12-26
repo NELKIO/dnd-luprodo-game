@@ -230,6 +230,7 @@ export const subclassResources = [
   pool('psiLeapFree', 1, undefined, 'shortRest'),
   pool('primalBond', 1),
   pool('dreadfulStrikes', uses('wis')),
+  pool('feyReinforcements', 1),
   pool('restoreBalance', pb),
   pool('tidesOfChaos', 1),
   pool('feySteps', uses('cha')),
@@ -461,9 +462,21 @@ export const subclasses: SubclassDef[] = [
     [],
     [lvlFeatures(7, 'telekineticAdept')],
   ),
-  path('monk', 'mercy', ['handOfHealing', 'handOfHarm'], [], [lvlFeatures(6, 'physiciansTouch')]),
-  path('monk', 'shadow', ['shadowArts'], [], [lvlFeatures(6, 'shadowStep')]),
-  path('monk', 'elements', ['elementalAttunement'], [], [lvlFeatures(6, 'environmentalBurst')]),
+  path(
+    'monk',
+    'mercy',
+    ['handOfHealing', 'handOfHarm'],
+    [],
+    [lvlFeatures(6, 'physiciansTouch'), lvlFeatures(11, 'flurryOfHealingAndHarm')],
+  ),
+  path('monk', 'shadow', ['shadowArts'], [], [lvlFeatures(6, 'shadowStep'), lvlFeatures(11, 'improvedShadowStep')]),
+  path(
+    'monk',
+    'elements',
+    ['elementalAttunement'],
+    [],
+    [lvlFeatures(6, 'environmentalBurst'), lvlFeatures(11, 'strideOfTheElements')],
+  ),
   path(
     'paladin',
     'oathOfGlory',
@@ -485,20 +498,26 @@ export const subclasses: SubclassDef[] = [
     ['holdPerson', 'mistyStep'],
     [lvlFeatures(7, 'relentlessAvenger')],
   ),
-  path('ranger', 'beastMaster', ['primalCompanion'], [], [lvlFeatures(7, 'exceptionalTraining')]),
+  path(
+    'ranger',
+    'beastMaster',
+    ['primalCompanion'],
+    [],
+    [lvlFeatures(7, 'exceptionalTraining'), lvlFeatures(11, 'bestialFury')],
+  ),
   path(
     'ranger',
     'feyWanderer',
     ['dreadfulStrikes', 'otherworldlyGlamour', 'feyWandererSpells'],
     ['mistyStep'],
-    [lvlFeatures(7, 'beguilingTwist')],
+    [lvlFeatures(7, 'beguilingTwist'), lvlFeatures(11, 'feyReinforcements')],
   ),
   path(
     'ranger',
     'gloomStalker',
     ['dreadAmbusher', 'umbralSight', 'gloomStalkerSpells'],
     ['mistyStep'],
-    [lvlFeatures(7, 'ironMind')],
+    [lvlFeatures(7, 'ironMind'), lvlFeatures(11, 'stalkersFlurry')],
   ),
   thirdCaster('arcaneTrickster', 'at'),
   path('rogue', 'soulknife', ['psionicPowerRogue', 'psychicBlades']),
@@ -602,6 +621,12 @@ export const subclassFeatures: FeatureDef[] = [
           all: [
             { p: 'attack', kind: 'melee', via: 'weapon' },
             { p: 'isOwnTurn', who: 'self' },
+            {
+              any: [
+                { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['heavy'] } },
+                { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['versatile'] } },
+              ],
+            },
           ],
         },
         do: [push(10)],
@@ -811,6 +836,9 @@ export const subclassFeatures: FeatureDef[] = [
   active('shadowStep'),
   active('elementalAttunement', 'elementalAttunement', 'elementalStrike'),
   active('environmentalBurst'),
+  passive('flurryOfHealingAndHarm', { m: 'tag', tags: ['flurryOfHealingAndHarm'] }),
+  passive('improvedShadowStep', { m: 'tag', tags: ['improvedShadowStep'] }),
+  passive('strideOfTheElements', { m: 'tag', tags: ['flying', 'swimming'], when: stat('elementalStance') }),
   ...['inspiringSmite', 'naturesWrath', 'vowOfEnmity'].map((id) =>
     feature(id, { grants: { actions: [id], resources: [channel] } }),
   ),
@@ -863,6 +891,11 @@ export const subclassFeatures: FeatureDef[] = [
   passive('umbralSight', darkvision(60), { ...darkvision(90), when: hasDarkvision }, advantage(check('stealth'))),
   active('gloomStalkerSpells', 'disguiseSelf'),
   passive('ironMind', { m: 'proficiency', in: ['save:wis'] }),
+  passive('bestialFury', { m: 'tag', tags: ['bestialFury'] }),
+  feature('feyReinforcements', {
+    grants: { actions: ['summonFey'], resources: [resource('feyReinforcements')] },
+  }),
+  passive('stalkersFlurry', { m: 'tag', tags: ['stalkersFlurry'] }),
   feature('psionicPowerRogue', { grants: { resources: [resource('psionicDice')], reactions: ['psiBolsteredKnack'] } }),
   feature('psychicBlades', {
     grants: { actions: ['psychicBlades', 'psychicBladeOffhand'] },
@@ -934,25 +967,7 @@ export const subclassFeatures: FeatureDef[] = [
         on: 'actionResolved',
         as: 'actor',
         if: abjurations,
-        do: [
-          branch(
-            { p: 'action', spellLevelMin: 4 },
-            [{ e: 'resource', res: 'arcaneWard', delta: 8 }],
-            [
-              branch(
-                { p: 'action', spellLevelMin: 3 },
-                [{ e: 'resource', res: 'arcaneWard', delta: 6 }],
-                [
-                  branch(
-                    { p: 'action', spellLevelMin: 2 },
-                    [{ e: 'resource', res: 'arcaneWard', delta: 4 }],
-                    [{ e: 'resource', res: 'arcaneWard', delta: 2 }],
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ],
+        do: [{ e: 'resource', res: 'arcaneWard', delta: { mul: [{ slotLevel: true }, 2] } }],
       },
     ],
   }),
@@ -1078,6 +1093,7 @@ export const subclassCreatures = [
 ];
 
 export const subclassStatuses: StatusDef[] = [
+  A.status('zealousPresence', { modifiers: [advantage(by), advantage({ roll: 'save' })] }),
   A.status('thirdEye', { modifiers: [darkvision(120), { m: 'sense', sense: 'truesight', range: { ft: 30 } }] }),
   A.status('eldritchWeakness', {
     modifiers: [{ m: 'rollMode', on: { roll: 'save' }, mode: 'disadvantage', when: { p: 'action', isSpell: true } }],
@@ -1209,6 +1225,15 @@ export const subclassStatuses: StatusDef[] = [
     endsOn: [{ event: 'attackRolled', as: 'actor', if: { p: 'attack', kind: 'melee' } }],
   }),
   A.status('elementalStance', { modifiers: [{ m: 'grant', actions: ['elementalStrike'] }] }),
+  A.status('strideOfTheElements', {
+    icon: 'stride-of-the-elements',
+    modifiers: [{ m: 'tag', tags: ['flying', 'swimming'] }],
+  }),
+  A.status('stalkersFear', {
+    icon: 'stalkers-flurry',
+    groups: ['magical', 'fear'],
+    implies: ['frightened'],
+  }),
   A.status('peerlessAthlete', {
     modifiers: [speed(10), advantage(check('athletics')), advantage(check('acrobatics'))],
   }),
@@ -1405,9 +1430,9 @@ export const subclassActions: ActionDef[] = [
     tags: [],
     economy: 'bonus',
     limits: { per: 'longRest', count: 1 },
-    targeting: area(60, ally),
+    targeting: area(60, friendly),
     resolution: auto,
-    outcomes: { always: [apply('patronWhisper', next, 'target')] },
+    outcomes: { always: [apply('zealousPresence', next, 'target')] },
   }),
   A.action('thirdEye', {
     icon: 'third-eye',
@@ -1720,7 +1745,25 @@ export const subclassActions: ActionDef[] = [
       once: [{ e: 'move', who: 'self', kind: 'teleport', d: { ft: 60 } }, apply('shadowStep', turn)],
     },
   }),
-  bonus('elementalAttunement', self, [apply('elementalStance', ten)], 'focus'),
+  bonus(
+    'elementalAttunement',
+    self,
+    [
+      apply('elementalStance', ten),
+      branch({ p: 'hasFeature', who: 'self', feature: 'strideOfTheElements' }, [apply('strideOfTheElements', ten)]),
+    ],
+    'focus',
+  ),
+  A.action('improvedShadowStrike', {
+    icon: 'improved-shadow-step',
+    tags: ['attack', 'harmful'],
+    economy: 'free',
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'unarmed' },
+    outcomes: {
+      onHit: [{ e: 'damage', type: 'bludgeoning', amount: sum(1, { abilityMod: 'attack' }) }],
+    },
+  }),
   ...modes(
     A.action('elementalStrike', {
       tags: ['attack', 'harmful'],
@@ -1882,6 +1925,72 @@ export const subclassActions: ActionDef[] = [
           onHit: [
             damage('weapon', sum({ weaponDamage: 'main' }, { abilityMod: 'attack' })),
             damage('psychic', die('2d6')),
+          ],
+        },
+      }),
+      A.variant('dreadfulStrike', 'meleeSudden', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'stalkersFlurry' },
+        outcomes: {
+          onHit: [
+            damage('weapon', sum({ weaponDamage: 'main' }, { abilityMod: 'attack' })),
+            damage('psychic', die('2d8')),
+            { e: 'attack', with: 'main', target: 'chooseWithin', within: { ft: 5 } },
+          ],
+        },
+      }),
+      A.variant('dreadfulStrike', 'meleeFear', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'stalkersFlurry' },
+        outcomes: {
+          onHit: [
+            damage('weapon', sum({ weaponDamage: 'main' }, { abilityMod: 'attack' })),
+            damage('psychic', die('2d8')),
+            {
+              e: 'save',
+              who: 'target',
+              ability: 'wis',
+              dc: { spellSave: 'self' },
+              onFail: [apply('stalkersFear', next, 'target')],
+            },
+          ],
+        },
+      }),
+      A.variant('dreadfulStrike', 'rangedSudden', {
+        requires: {
+          all: [
+            { p: 'hasFeature', who: 'self', feature: 'stalkersFlurry' },
+            { p: 'wielding', who: 'self', weapon: { range: 'ranged' } },
+          ],
+        },
+        targeting: { type: 'creature', range: { ft: 120 } },
+        resolution: { kind: 'attack', attack: 'rangedWeapon' },
+        outcomes: {
+          onHit: [
+            damage('weapon', sum({ weaponDamage: 'main' }, { abilityMod: 'attack' })),
+            damage('psychic', die('2d8')),
+            { e: 'attack', with: 'rangedSudden', target: 'chooseWithin', within: { ft: 5 } },
+          ],
+        },
+      }),
+      A.variant('dreadfulStrike', 'rangedFear', {
+        requires: {
+          all: [
+            { p: 'hasFeature', who: 'self', feature: 'stalkersFlurry' },
+            { p: 'wielding', who: 'self', weapon: { range: 'ranged' } },
+          ],
+        },
+        targeting: { type: 'creature', range: { ft: 120 } },
+        resolution: { kind: 'attack', attack: 'rangedWeapon' },
+        outcomes: {
+          onHit: [
+            damage('weapon', sum({ weaponDamage: 'main' }, { abilityMod: 'attack' })),
+            damage('psychic', die('2d8')),
+            {
+              e: 'save',
+              who: 'target',
+              ability: 'wis',
+              dc: { spellSave: 'self' },
+              onFail: [apply('stalkersFear', next, 'target')],
+            },
           ],
         },
       }),
@@ -2141,6 +2250,57 @@ function portent(id: string, boon: boolean, personal: boolean) {
     do: [{ e: 'adjustRoll', setD20: boon ? 18 : 3 }],
   });
 }
+export const subclassActionPatches: Record<string, Partial<ActionDef>> = {
+  summonFey: {
+    variants: [
+      A.variant('summonFey', 'standard', {}),
+      A.variant('summonFey', 'free', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'feyReinforcements' },
+        costs: [cost('feyReinforcements')],
+      }),
+      A.variant('summonFey', 'unfocused', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'feyReinforcements' },
+        outcomes: { once: [{ e: 'summon', controlledBy: 'self', creature: 'feySpirit', duration: minute }] },
+        spell: {
+          level: 3,
+          school: 'conjuration',
+          components: ['V', 'S', 'M'],
+          duration: minute,
+          concentration: false,
+        },
+      }),
+      A.variant('summonFey', 'freeUnfocused', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'feyReinforcements' },
+        costs: [cost('feyReinforcements')],
+        outcomes: { once: [{ e: 'summon', controlledBy: 'self', creature: 'feySpirit', duration: minute }] },
+        spell: {
+          level: 3,
+          school: 'conjuration',
+          components: ['V', 'S', 'M'],
+          duration: minute,
+          concentration: false,
+        },
+      }),
+    ],
+  },
+  shadowStep: {
+    variants: [
+      A.variant('shadowStep', 'standard', {}),
+      A.variant('shadowStep', 'improved', {
+        requires: { p: 'hasFeature', who: 'self', feature: 'improvedShadowStep' },
+        costs: [cost('focus')],
+        outcomes: {
+          once: [
+            { e: 'move', who: 'self', kind: 'teleport', d: { ft: 60 } },
+            apply('shadowStep', turn),
+            grant('improvedShadowStrike', turn),
+          ],
+        },
+      }),
+    ],
+  },
+};
+
 export const subclassReactions: ReactionDef[] = [
   A.reaction('heroicResolve', {
     if: { p: 'resource', who: 'self', res: 'heroicInspiration', atLeast: 1 },

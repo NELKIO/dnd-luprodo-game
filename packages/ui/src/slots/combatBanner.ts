@@ -316,6 +316,7 @@ export function attacksPerActionEstimate(
       if (m.m === 'resourceMax' && m.res === 'attack') {
         if (typeof m.add === 'number') extra += m.add;
         else if (fid === 'thirstingBlade' && featSet.has('pactOfTheBlade')) extra += 1;
+        else if (fid === 'devouringBlade' && featSet.has('thirstingBlade') && featSet.has('pactOfTheBlade')) extra += 1;
       }
     }
   }

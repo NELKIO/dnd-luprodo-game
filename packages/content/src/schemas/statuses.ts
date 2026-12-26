@@ -242,9 +242,6 @@ export const StatusDefSchema: z.ZodType<StatusDef> = z.strictObject({
     })
     .optional(),
   levels: z.strictObject({ max: z.number().int().min(1), onMax: z.array(EffectSchema).optional() }).optional(),
-  aura: z
-    .strictObject({ radius: DistanceSchema, affects: ConditionSchema, apply: IdSchema, los: z.boolean().optional() })
-    .optional(),
   auras: z.array(AuraDefSchema).optional(),
   permanentBanish: z.boolean().optional(),
   visibility: z

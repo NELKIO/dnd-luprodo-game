@@ -51,7 +51,7 @@ export function hitChance(
   );
   if (prep.auto === 'fail') return 0;
   if (prep.auto === 'success') return 1;
-  const ac = prep.target?.value ?? acOf(state, target, content);
+  const ac = prep.target?.value ?? acOf(state, target, content, attacker);
   const flat = flatTotal(state, prep, content, opts.mods);
 
   let dist = new Map<number, number>([[0, 1]]);

@@ -6,6 +6,7 @@ import type { HouseRules, PipelineWindow, ReactionPolicy } from './content';
 import type {
   Ability,
   ActionId,
+  DamageType,
   EntityId,
   FeatureId,
   HazardId,
@@ -77,6 +78,7 @@ export interface Creature {
   resilientAbility?: Ability;
   telekineticAbility?: Ability;
   spellbook?: (ActionId | ReactionId)[];
+  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
   preparedSpells?: (ActionId | ReactionId)[];
   fled?: boolean;
   name: LocKeyOrText;
@@ -123,6 +125,8 @@ export interface Creature {
     expiresAtRound?: number;
     point?: Vec3;
     variant?: string;
+    transmutedType?: DamageType;
+    empoweredUsed?: boolean;
     markedId?: EntityId;
   };
   /** Временные действия от эффекта `grantAction` (A2): истекают по `duration` в `tickStatuses`. */
@@ -191,6 +195,8 @@ export interface PropState {
 }
 
 export interface HazardInstance {
+  spellLevel?: number;
+  castFrom?: Vec3;
   slotLevel?: number;
   id: string;
   hazard: HazardId;

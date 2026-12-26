@@ -351,8 +351,6 @@ export interface StatusDef extends Provenance {
   };
   /** Exhaustion. */
   levels?: { max: number; onMax?: Effect[] };
-  /** Legacy descriptive aura format kept for backwards compatibility with existing packs. */
-  aura?: { radius: Distance; affects: Condition; apply: StatusId; los?: boolean };
   /** First-class dynamic auras / emanations projected while this status is active. */
   auras?: AuraDef[];
   /** When `true`, natural expiry permanently banishes extraplanar creatures (`c.fled = true`). */
@@ -531,6 +529,7 @@ export type Grant =
   { feature: FeatureId } | { resource: ResourceId; max: ValueExpr } | { action: ActionId } | { modifier: Modifier };
 
 export type Choice =
+  | { c: 'mysticArcanum'; circle: 6 | 7 | 8; from: 'warlockSpells' }
   | { c: 'feature'; from: ListId; count: number; id: string; replaceOn?: 'levelUp' | 'longRest' }
   | { c: 'spells'; from: ListId; count: number; maxLevel?: number; prepared?: boolean }
   | { c: 'skills' | 'expertise'; from: ListId; count: number }
@@ -710,6 +709,7 @@ export interface CreatureTemplate extends Provenance {
   resilientAbility?: Ability;
   telekineticAbility?: Ability;
   spellbook?: (ActionId | ReactionId)[];
+  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
   preparedSpells?: (ActionId | ReactionId)[];
   features?: FeatureId[];
   actions?: ActionId[];

@@ -20,7 +20,7 @@ import {
   SKIN_TONES,
   STANDARD_ARRAY,
 } from '@luprodo/game';
-import type { Ability, ContentBundle, ItemDef, Skill } from '@luprodo/rules';
+import { type Ability, type ContentBundle, INVOCATION_PREREQUISITE, type ItemDef, type Skill } from '@luprodo/rules';
 import { ABILITY_KEYS, appContent } from '../content';
 
 const CLASS_PORTRAIT_DEFAULT: Record<string, string> = {
@@ -371,8 +371,30 @@ export function setBackground(content: ContentBundle, d: CharacterDraft, backgro
 
 // ——— Класс и уровень ———
 
-const BLADE_INVOCATIONS = new Set(['thirstingBlade', 'eldritchSmite', 'lifedrinker']);
-const CHAIN_INVOCATIONS = new Set(['investmentOfTheChainMaster']);
+function hasInvocationPrereq(id: string, selected: readonly string[]): boolean {
+  const seen = new Set<string>();
+  let req = INVOCATION_PREREQUISITE[id];
+  while (req && !seen.has(req)) {
+    seen.add(req);
+    if (!selected.includes(req)) return false;
+    req = INVOCATION_PREREQUISITE[req];
+  }
+  return true;
+}
+
+function isInvocationRequired(id: string, selected: readonly string[]): boolean {
+  return selected.some((other) => {
+    if (other === id) return false;
+    const seen = new Set<string>();
+    let req = INVOCATION_PREREQUISITE[other];
+    while (req && !seen.has(req)) {
+      seen.add(req);
+      if (req === id) return true;
+      req = INVOCATION_PREREQUISITE[req];
+    }
+    return false;
+  });
+}
 
 export function getFeatSlot(d: CharacterDraft, slotLevel: number): FeatSlotSelection {
   if (slotLevel === 4) {
@@ -634,15 +656,22 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
   if (maneuverLimit) next.maneuverIds = complete(maneuverIds, maneuvers, maneuverLimit);
   else delete next.maneuverIds;
   if (invocationLimit) {
-    const hasBlade = invocationIds.includes('pactOfTheBlade');
-    const hasChain = invocationIds.includes('pactOfTheChain');
-    const eligible = invocations.filter(
-      (id) => (hasBlade || !BLADE_INVOCATIONS.has(id)) && (hasChain || !CHAIN_INVOCATIONS.has(id)),
-    );
-    const cleaned = invocationIds.filter(
-      (id) => (hasBlade || !BLADE_INVOCATIONS.has(id)) && (hasChain || !CHAIN_INVOCATIONS.has(id)),
-    );
-    next.invocationIds = complete(cleaned, eligible, invocationLimit);
+    let cleaned = unique(invocationIds).filter((id) => invocations.includes(id));
+    let changed = true;
+    while (changed) {
+      changed = false;
+      const nextCleaned = cleaned.filter((id) => hasInvocationPrereq(id, cleaned));
+      if (nextCleaned.length !== cleaned.length) {
+        cleaned = nextCleaned;
+        changed = true;
+      }
+    }
+    const filled = [...cleaned];
+    for (const id of invocations) {
+      if (filled.length >= invocationLimit) break;
+      if (!filled.includes(id) && hasInvocationPrereq(id, filled)) filled.push(id);
+    }
+    next.invocationIds = filled.slice(0, invocationLimit);
   } else delete next.invocationIds;
   if (metamagicLimit) next.metamagicIds = complete(metamagicIds, metamagic, metamagicLimit);
   else delete next.metamagicIds;
@@ -677,6 +706,8 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
       opts.magicalDiscoveriesLimit,
     ).filter((id) => !next.spells.includes(id));
   } else delete next.magicalDiscoveriesSpells;
+  if (opts.arcanumChoices.length > 0) next.mysticArcanum = { ...opts.mysticArcanum };
+  else delete next.mysticArcanum;
   const equipment = { ...next.equipment };
   for (const slot of EQUIP_SLOTS) {
     const itemId = equipment[slot];
@@ -820,6 +851,45 @@ export function setClass(
 }
 
 const SIGNATURE_SPELL_ORDER: readonly string[] = [
+  'chainLightning',
+  'disintegrate',
+  'heal',
+  'harm',
+  'sunbeam',
+  'globeOfInvulnerability',
+  'bladeBarrier',
+  'massSuggestion',
+  'ottoIrresistibleDance',
+  'conjureFey',
+  'heroesFeast',
+  'circleOfDeath',
+  'summonFiend',
+  'wallOfIce',
+  'eyebite',
+  'trueSeeing',
+  'coneOfCold',
+  'massCureWounds',
+  'synapticStatic',
+  'holdMonster',
+  'flameStrike',
+  'destructiveWave',
+  'steelWindStrike',
+  'wallOfForce',
+  'wallOfStone',
+  'banishingSmite',
+  'holyWeapon',
+  'circleOfPower',
+  'summonCelestial',
+  'summonDragon',
+  'conjureElemental',
+  'cloudkill',
+  'insectPlague',
+  'dominatePerson',
+  'telekinesis',
+  'animateObjects',
+  'mislead',
+  'dawn',
+  'greaterRestoration',
   'wallOfFire',
   'iceStorm',
   'banishment',
@@ -1046,17 +1116,27 @@ export function toggleManeuver(content: ContentBundle, d: CharacterDraft, id: st
   return reconcileTraining(content, { ...d, maneuverIds: swap(o.maneuverIds, o.maneuvers, id, replace) });
 }
 
+export function setMysticArcanum(
+  content: ContentBundle,
+  d: CharacterDraft,
+  circle: 6 | 7 | 8,
+  id: string,
+): CharacterDraft {
+  const o = levelOptions(content, d);
+  const slot = o?.arcanumChoices.find((ch) => ch.circle === circle);
+  if (!slot?.options.includes(id)) return d;
+  return reconcileTraining(content, { ...d, mysticArcanum: { ...d.mysticArcanum, [circle]: id } });
+}
+
 export function toggleInvocation(content: ContentBundle, d: CharacterDraft, id: string, replace?: string) {
   const o = levelOptions(content, d);
   if (!o?.invocationLimit || !o.invocations.includes(id)) return d;
-  const needsBlade = BLADE_INVOCATIONS.has(id) || o.invocationIds.some((v) => BLADE_INVOCATIONS.has(v));
-  const needsChain = CHAIN_INVOCATIONS.has(id) || o.invocationIds.some((v) => CHAIN_INVOCATIONS.has(v));
   const target =
     replace ??
-    o.invocationIds.find((v) => (v !== 'pactOfTheBlade' || !needsBlade) && (v !== 'pactOfTheChain' || !needsChain));
+    o.invocationIds.find((v) => !isInvocationRequired(v, o.invocationIds) && INVOCATION_PREREQUISITE[id] !== v);
+  if (!target || isInvocationRequired(target, o.invocationIds)) return d;
   const invocationIds = swap(o.invocationIds, o.invocations, id, target);
-  if (invocationIds.some((v) => BLADE_INVOCATIONS.has(v)) && !invocationIds.includes('pactOfTheBlade')) return d;
-  if (invocationIds.some((v) => CHAIN_INVOCATIONS.has(v)) && !invocationIds.includes('pactOfTheChain')) return d;
+  if (invocationIds.some((v) => !hasInvocationPrereq(v, invocationIds))) return d;
   return reconcileTraining(content, { ...d, invocationIds });
 }
 

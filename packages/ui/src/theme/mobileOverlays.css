@@ -572,7 +572,7 @@
 
 /* Non-blocking combat feedback. Only actionable toasts capture a tap. */
 .lp-mobile .lp-toasts {
-  top: calc(var(--overlay-top) + 118px);
+  top: calc(var(--overlay-top) + 156px);
   left: var(--overlay-left);
   right: var(--overlay-right);
   transform: none;
@@ -594,7 +594,8 @@
   display: none;
 }
 .lp-mobile .lp-cbanners {
-  top: calc(var(--overlay-top) + 60px);
+  /* 61px rail + 12px legendary row + 10px entrance slide + clearance. */
+  top: calc(var(--overlay-top) + 90px);
   width: min(calc(100vw - 24px), 420px);
 }
 .lp-mobile .lp-cbanner {

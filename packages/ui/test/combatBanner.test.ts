@@ -35,6 +35,41 @@ function makeRoll(overrides: Partial<RollBreakdown> = {}): RollBreakdown {
 }
 
 describe('CombatBanner & adjusted roll log', () => {
+  it('counts all three Fighter strikes on L11 without reporting Action Surge', () => {
+    const draft = createArchetypeDraft('classFighter', bundle, { level: 11 });
+    const session = createBattleSession(
+      {
+        arenaId: 'academyHall',
+        preset: 'sakura',
+        mode: 'pve',
+        seed: 'third',
+        alpha: [{ slotId: 'hero', team: 'alpha', controller: 'p1', source: { kind: 'custom', draft } }],
+        beta: [
+          { slotId: 'foe', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'titanIronGolem' } },
+        ],
+      },
+      { autoAi: false },
+    );
+    try {
+      const state = session.getState();
+      expect(attacksPerActionEstimate(state, 'hero', session.content).count).toBe(3);
+      const tracker = createBannerTracker();
+      const hit = (seq: number) =>
+        extractCombatBanners(
+          [{ seq, t: 'actionDeclared', actor: 'hero', action: 'meleeAttack', targets: { entities: ['foe'] } }],
+          state,
+          session.content,
+          tracker,
+        );
+      hit(1);
+      hit(2);
+      const step = hit(3)[0]?.subtitle ?? '';
+      expect(tRu(step)).toContain('удар 3 из 3');
+      expect(tEn(step)).toContain('strike 3 of 3');
+    } finally {
+      session.dispose?.();
+    }
+  });
   it('explains Extra Attack, Precision Attack roll shift, Action Surge and Elemental Spirit Multiattack clearly', () => {
     const fighterDraft = createArchetypeDraft('vanguard', bundle, { level: 5 });
     const session = createBattleSession(

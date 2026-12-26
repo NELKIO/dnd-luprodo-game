@@ -16,8 +16,10 @@
  * Атака по объекту карты — против `PropDef.breakable.ac`, урон — `damageProp`, без окон.
  */
 
+import { breakMentalPrison } from '../combat/curses6';
 import { isNaturalAttackAction } from '../combat/forms';
 import { damageProp } from '../combat/hazards';
+import { openBanishingSmite } from '../combat/qa5';
 import type { EvalEvent } from '../conditions/evaluate';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, charmedBy, obscured, relationOf } from '../conditions/predicates';
@@ -52,6 +54,12 @@ import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGrou
 import { effectsUseWeaponDamage, type WeaponUse, weaponFor } from './declare';
 import { addUsage, featuresOf, ownActions, usageOf } from './economy';
 import { applyMastery } from './mastery';
+import {
+  applyBestialFuryMarkBonus,
+  applyRangedSuddenStrike,
+  applyStalkersMassFear,
+  applySuperiorHuntersPrey,
+} from './paths11';
 import { runEffects } from './run';
 import { cloneState, type Session, type WindowContext } from './session';
 import { checkStealthRevealByObserver } from './stealth';
@@ -204,6 +212,14 @@ export function rollPacket(
     addUsage(attacker, 'turn', 'colossusSlayer');
     addGroup(groups, firstType, rollDamage({ dice: '1d8' }, vctx, draft.rng, ctx.crit === true, firstType, req.action));
   }
+  if (
+    attacker &&
+    firstType &&
+    (req.kind === 'meleeWeapon' || req.kind === 'unarmed') &&
+    featuresOf(attacker, content).includes('radiantStrikes')
+  )
+    addGroup(groups, 'radiant', rollDamage({ dice: '1d8' }, vctx, draft.rng, ctx.crit === true, 'radiant', req.action));
+  applyBestialFuryMarkBonus(draft, content, attacker, victim || undefined, vctx, req, groups, ctx.crit === true);
   if (req.extraDamage !== undefined && firstType) {
     addGroup(groups, firstType, rollDamage(req.extraDamage, vctx, draft.rng, ctx.crit === true, firstType, req.action));
   }
@@ -367,6 +383,10 @@ function attackOnce(
 
   if (t && charmedBy(a, t.id, content)) return undefined;
   const info = attackInfoOf(req.kind);
+  if (info.range === 'melee') {
+    breakMentalPrison(draft, a.id, content, out, session.hooks());
+    if (a.life.state !== 'alive') return undefined;
+  }
   const targetPos = t ? t.pos : (prop as NonNullable<typeof prop>).pos;
   if (wallBlocks(draft, content, a.pos, targetPos, 'blocksProjectiles', prop?.id)) return undefined;
   const lookAt = facingBetween(a.pos, targetPos);
@@ -399,12 +419,12 @@ function attackOnce(
         kind: req.kind,
         ...(reqActionDef && isNaturalAttackAction(reqActionDef, a, content) ? { natural: true } : {}),
         ...(req.weapon.itemId !== undefined ? { itemId: req.weapon.itemId } : {}),
-        ...(req.ability ? { ability: req.ability } : {}),
+        ...(req.ability ? { ability: req.ability } : req.action === 'giantBoulder' ? { ability: 'str' as const } : {}),
       },
-      target: { kind: 'AC', value: t ? acOf(draft, t.id, content) + acBonus : (breakable?.ac ?? 10) },
+      target: { kind: 'AC', value: t ? acOf(draft, t.id, content, a.id) + acBonus : (breakable?.ac ?? 10) },
       mods,
       disadvantage:
-        obscured(draft, content, a, targetPos, dist) || situationalDisadvantage(draft, session, a, req, dist),
+        obscured(draft, content, a, targetPos, dist, prop?.id) || situationalDisadvantage(draft, session, a, req, dist),
       advantage: !!t && obscured(draft, content, t, a.pos, dist),
       event,
     },
@@ -549,14 +569,15 @@ function attackOnce(
         out,
       );
     // Only the once-per-turn Sneak Attack trigger can spend a prepared Cunning Strike.
-    let strike: string | undefined;
+    openBanishingSmite(draft, a, t, req.kind, crit, content, out);
+    const strikes: string[] = [];
     dealt = dealDamage(
       draft,
       session,
       { source: a.id, target: t.id, groups, crit, event: evAfter, action: req.action },
       out,
       () => {
-        const prepared = a.statuses.find((s) => content.statuses[s.statusId]?.groups?.includes('cunningStrike'));
+        const prepared = a.statuses.filter((s) => content.statuses[s.statusId]?.groups?.includes('cunningStrike'));
         fireTriggers(
           draft,
           session,
@@ -571,7 +592,7 @@ function attackOnce(
           },
           out,
         );
-        if (prepared && !a.statuses.includes(prepared)) strike = prepared.statusId;
+        for (const s of prepared) if (!a.statuses.includes(s)) strikes.push(s.statusId);
         fireTriggers(
           draft,
           session,
@@ -587,46 +608,47 @@ function attackOnce(
         );
       },
     );
-    if (strike === 'cunningStrikeWithdraw') {
-      runEffects(
-        draft,
-        session,
-        [
-          {
-            e: 'grantAction',
-            action: 'withdrawStep',
-            uses: 1,
-            until: { until: 'endOfTurn', whose: 'self', which: 'current' },
-          },
-        ],
-        ctx,
-        out,
-      );
-    } else if (strike && draft.entities[t.id]?.life.state === 'alive') {
-      const trip = strike === 'cunningStrikeTrip';
-      runEffects(
-        draft,
-        session,
-        [
-          {
-            e: 'save',
-            who: 'target',
-            ability: trip ? 'dex' : 'con',
-            dc: { formula: 'dexterity' },
-            onFail: [
-              {
-                e: 'applyStatus',
-                to: 'target',
-                status: trip ? 'prone' : 'cunningPoison',
-                duration: trip ? 'permanent' : { minutes: 1 },
-              },
-            ],
-          },
-        ],
-        { ...ctx, attackAbility: 'dex' },
-        out,
-      );
-    }
+    for (const strike of strikes)
+      if (strike === 'cunningStrikeWithdraw') {
+        runEffects(
+          draft,
+          session,
+          [
+            {
+              e: 'grantAction',
+              action: 'withdrawStep',
+              uses: 1,
+              until: { until: 'endOfTurn', whose: 'self', which: 'current' },
+            },
+          ],
+          ctx,
+          out,
+        );
+      } else if (strike && draft.entities[t.id]?.life.state === 'alive') {
+        const trip = strike === 'cunningStrikeTrip';
+        runEffects(
+          draft,
+          session,
+          [
+            {
+              e: 'save',
+              who: 'target',
+              ability: trip ? 'dex' : 'con',
+              dc: { formula: 'dexterity' },
+              onFail: [
+                {
+                  e: 'applyStatus',
+                  to: 'target',
+                  status: trip ? 'prone' : 'cunningPoison',
+                  duration: trip ? 'permanent' : { minutes: 1 },
+                },
+              ],
+            },
+          ],
+          { ...ctx, attackAbility: 'dex' },
+          out,
+        );
+      }
     if (agathysDamage > 0 && draft.entities[a.id]?.life.state === 'alive') {
       dealDamage(
         draft,
@@ -649,6 +671,9 @@ function attackOnce(
     }
     if (draft.entities[a.id] && draft.entities[t.id] && t.life.state !== 'dead')
       runEffects(draft, session, otherFx, ctx, out);
+    applySuperiorHuntersPrey(draft, session, a.id, t.id, req, dealt, ctx, out);
+    applyStalkersMassFear(draft, session, a.id, t.id, req, ctx, out);
+    applyRangedSuddenStrike(draft, session, a.id, t.id, req, performAttack, out);
   } else {
     if (
       content.actions[req.action]?.spell?.level === 0 &&

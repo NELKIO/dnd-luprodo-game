@@ -123,7 +123,11 @@ export function dealDamage(
   if (d.halfOnSave) d = { ...d, groups: halve(d.groups) };
   const total = d.groups.reduce((s, g) => s + g.amount, 0);
   const damageTypes = d.groups.filter((g) => g.amount > 0).map((g) => g.type);
-  const mergedEvent: EvalEvent = { ...d.event, ...(damageTypes.length ? { damageTypes } : {}) };
+  const mergedEvent: EvalEvent = {
+    ...d.event,
+    ...(d.action !== undefined && d.event?.action === undefined ? { action: d.action } : {}),
+    ...(damageTypes.length ? { damageTypes } : {}),
+  };
   const base: WindowContext = {
     ...(d.source !== undefined ? { actor: d.source } : {}),
     target: d.target,

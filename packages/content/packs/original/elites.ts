@@ -37,7 +37,12 @@ export const eliteActions: ActionDef[] = [
     economy: 'action',
     targeting: { type: 'creature', range: { ft: 60 }, filter: enemy },
     resolution: { kind: 'attack', attack: 'rangedWeapon' },
-    outcomes: { onHit: [hurt('bludgeoning', '4d10+6'), { e: 'applyStatus', status: 'prone', duration: 'permanent' }] },
+    outcomes: {
+      onHit: [
+        { e: 'damage', type: 'bludgeoning', amount: { sum: [{ dice: '4d10' }, { abilityMod: 'str' }] } },
+        { e: 'applyStatus', status: 'prone', duration: 'permanent' },
+      ],
+    },
   }),
   A.action('obsidianBreath', {
     icon: 'obsidian-breath',

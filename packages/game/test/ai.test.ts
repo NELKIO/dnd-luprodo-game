@@ -9,7 +9,14 @@
  */
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { Creature, EntityId, GameState } from '@luprodo/rules';
-import { applyCommand, compileMap, createInitialState, relationOf } from '@luprodo/rules';
+import {
+  applyCommand,
+  compileMap,
+  createInitialState,
+  flatDistance,
+  footprintRadius,
+  relationOf,
+} from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import { chooseAiCommand, chooseAiReaction, evaluateAiReaction } from '../src/ai/brain';
 import { scoreCandidates } from '../src/ai/score';
@@ -1084,5 +1091,410 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
         expect(area.targets).not.toContain('ff_ally');
       }
     }
+  });
+});
+
+describe('Wave 2B L11-12 AI (6th-circle magic, globe safety, conjureElemental free spot, audit P1/P2)', () => {
+  function sixthSlots(count = 1) {
+    return {
+      current: 6 + count,
+      max: 6 + count,
+      byLevel: [2, 2, 1, 1, 2, count],
+      byLevelMax: [2, 2, 1, 1, 2, count],
+    };
+  }
+
+  function makeMage(id: EntityId, pos: Creature['pos'], faction: Creature['faction'], actions: string[]) {
+    const m = cloneAs('pim', id, { faction, controller: 'ai', pos });
+    m.creature.hp = { current: 90, max: 90, temp: 0 };
+    m.creature.abilities = { str: 10, dex: 16, con: 16, int: 20, wis: 16, cha: 16 };
+    m.creature.classes = [{ classId: 'wizard', level: 11 }];
+    m.creature.actions = [...new Set([...actions, 'fireBolt', 'dash', 'disengage', 'dodge'])];
+    m.creature.resources.spellSlot = sixthSlots(2);
+    return m;
+  }
+
+  function makeDummy(id: EntityId, pos: Creature['pos'], faction: Creature['faction'], hp = 80) {
+    const d = cloneAs('bandit1', id, { faction, controller: faction === 'party' ? 'p1' : 'ai', pos });
+    d.creature.hp = { current: hp, max: hp, temp: 0 };
+    d.creature.actions = ['meleeAttack', 'dash', 'disengage', 'dodge'];
+    return d;
+  }
+
+  it('chainLightning: выбирает основную цель и перепрыгивает в радиусе 30 фт (пропускает дальних и под куполом)', () => {
+    const caster = makeMage('cl_caster', { x: 16.25, y: 0, z: 6.25 }, 'party', ['chainLightning']);
+    const e1 = makeDummy('cl_e1', { x: 16.25, y: 0, z: 18.25 }, 'hostile', 70);
+    const e2 = makeDummy('cl_e2', { x: 18.25, y: 0, z: 18.25 }, 'hostile', 70);
+    const far = makeDummy('cl_far', { x: 28.25, y: 0, z: 24.25 }, 'hostile', 70);
+    const st = makeCombatState('ai-cl', [caster.creature, e1.creature, e2.creature, far.creature], 'cl_caster');
+    Object.assign(st.items, caster.items, e1.items, e2.items, far.items);
+
+    const cmd = chooseAiCommand(st, 'cl_caster', content, map);
+    expect(cmd.t).toBe('useAction');
+    if (cmd.t === 'useAction') {
+      expect(cmd.action).toBe('chainLightning');
+      expect(cmd.targets.entities).toContain('cl_e1');
+      expect(cmd.targets.entities).toContain('cl_e2');
+      expect(cmd.targets.entities).not.toContain('cl_far');
+    }
+  });
+
+  it('disintegrate: поражает врага и пробивает вражескую wallOfForce на линии к врагам (не трогая свою/союзную)', () => {
+    const caster = makeMage('dis_caster', { x: 16.25, y: 0, z: 8.25 }, 'party', ['disintegrate']);
+    const enemy = makeDummy('dis_enemy', { x: 16.25, y: 0, z: 18.25 }, 'hostile', 65);
+    const st = makeCombatState('ai-dis', [caster.creature, enemy.creature], 'dis_caster');
+    Object.assign(st.items, caster.items, enemy.items);
+
+    const cmdHit = chooseAiCommand(st, 'dis_caster', content, map);
+    expect(cmdHit.t).toBe('useAction');
+    if (cmdHit.t === 'useAction') {
+      expect(cmdHit.action).toBe('disintegrate');
+      expect(cmdHit.targets.entities).toEqual(['dis_enemy']);
+    }
+
+    // Вражеская стена силы между кастером и врагом -> breach!
+    st.hazards.push({
+      id: 'enemy_wof',
+      hazard: 'wallOfForce',
+      ownerId: 'dis_enemy',
+      center: { x: 12.25, y: 0, z: 13.25 },
+      end: { x: 20.25, y: 0, z: 13.25 },
+      radius: 8,
+      width: 0.3,
+      shape: 'line',
+    });
+    const rankedEnemyWall = scoreCandidates(st, 'dis_caster', content, map);
+    const breach = rankedEnemyWall.find((c) => c.tag === 'breach:enemy_wof');
+    expect(breach).toBeDefined();
+    if (breach && breach.cmd.t === 'useAction') {
+      expect(breach.cmd.action).toBe('disintegrate');
+      expect(breach.cmd.targets.props).toEqual(['enemy_wof']);
+      expect(applyCommand(st, breach.cmd, content, map).ok).toBe(true);
+    }
+
+    // Собственная стена не ломается ИИ.
+    const stOwnWall = structuredClone(st);
+    must(stOwnWall.hazards[0]).ownerId = 'dis_caster';
+    expect(scoreCandidates(stOwnWall, 'dis_caster', content, map).some((c) => c.tag === 'breach:enemy_wof')).toBe(
+      false,
+    );
+
+    // Снижает ценность disintegrate против врага с Legendary Resistance.
+    const stNoWall = makeCombatState('ai-dis-lr', [caster.creature, enemy.creature], 'dis_caster');
+    Object.assign(stNoWall.items, caster.items, enemy.items);
+    const scoreNoLr =
+      scoreCandidates(stNoWall, 'dis_caster', content, map).find((c) => c.tag === 'off:disintegrate:dis_enemy')
+        ?.score ?? -Infinity;
+    must(stNoWall.entities.dis_enemy).resources.legendaryResistance = { current: 2, max: 2 };
+    const scoreLr =
+      scoreCandidates(stNoWall, 'dis_caster', content, map).find((c) => c.tag === 'off:disintegrate:dis_enemy')
+        ?.score ?? -Infinity;
+    expect(scoreLr).toBeLessThan(scoreNoLr);
+  });
+
+  it('heal: лечит тяжело раненого союзника (предпочитает 70 ОЗ перед мелким healingWord) и работает сквозь купол', () => {
+    const cleric = makeMage('heal_cleric', { x: 16.25, y: 0, z: 10.25 }, 'party', ['heal', 'healingWord']);
+    const tank = makeDummy('heal_tank', { x: 16.25, y: 0, z: 16.25 }, 'party', 120);
+    tank.creature.hp.current = 35;
+    const foe = makeDummy('heal_foe', { x: 20.25, y: 0, z: 16.25 }, 'hostile', 80);
+    const st = makeCombatState('ai-heal6', [cleric.creature, tank.creature, foe.creature], 'heal_cleric');
+    Object.assign(st.items, cleric.items, tank.items, foe.items);
+
+    const cmd = chooseAiCommand(st, 'heal_cleric', content, map);
+    expect(cmd.t).toBe('useAction');
+    if (cmd.t === 'useAction') {
+      expect(cmd.action).toBe('heal');
+      expect(cmd.targets.entities).toEqual(['heal_tank']);
+    }
+
+    // Купол неуязвимости вокруг союзника: healingWord (1 круг) заблокирован снаружи, а heal (6 круг) — нет!
+    st.hazards.push({
+      id: 'ally_globe',
+      hazard: 'globeOfInvulnerability',
+      ownerId: 'heal_tank',
+      center: tank.creature.pos,
+      radius: 3.048,
+      spellLevel: 5,
+    });
+    const rankedGlobe = scoreCandidates(st, 'heal_cleric', content, map);
+    expect(rankedGlobe.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'healingWord')).toBe(false);
+    expect(
+      rankedGlobe.some(
+        (c) => c.cmd.t === 'useAction' && c.cmd.action === 'heal' && c.cmd.targets.entities?.[0] === 'heal_tank',
+      ),
+    ).toBe(true);
+  });
+
+  it('globeOfInvulnerability и circleOfPower: кастует против заклинателей, игнорирует чисто оружейных врагов и не ломается о купол', () => {
+    const caster = makeMage('ward_caster', { x: 16.25, y: 0, z: 10.25 }, 'party', [
+      'globeOfInvulnerability',
+      'circleOfPower',
+    ]);
+    const ally = makeDummy('ward_ally', { x: 17.25, y: 0, z: 10.25 }, 'party', 80);
+    const enemyMage = makeMage('ward_foe_mage', { x: 16.25, y: 0, z: 22.25 }, 'hostile', ['fireball']);
+    const meleeFoe = makeDummy('ward_foe_melee', { x: 16.25, y: 0, z: 22.25 }, 'hostile', 80);
+
+    // Против врага без заклинаний: ни купол, ни круг не предлагаются.
+    const stNoThreat = makeCombatState(
+      'ai-ward-none',
+      [caster.creature, ally.creature, meleeFoe.creature],
+      'ward_caster',
+    );
+    Object.assign(stNoThreat.items, caster.items, ally.items, meleeFoe.items);
+    const rankedNone = scoreCandidates(stNoThreat, 'ward_caster', content, map);
+    expect(rankedNone.some((c) => c.tag === 'buff:globeOfInvulnerability')).toBe(false);
+    expect(rankedNone.some((c) => c.tag === 'buff:circleOfPower')).toBe(false);
+
+    // Против заклинателя с fireball: оба защитных заклинания получают положительную оценку.
+    const stThreat = makeCombatState(
+      'ai-ward-yes',
+      [caster.creature, ally.creature, enemyMage.creature],
+      'ward_caster',
+    );
+    Object.assign(stThreat.items, caster.items, ally.items, enemyMage.items);
+    const rankedYes = scoreCandidates(stThreat, 'ward_caster', content, map);
+    expect(rankedYes.find((c) => c.tag === 'buff:globeOfInvulnerability')?.score ?? 0).toBeGreaterThan(0);
+    expect(rankedYes.find((c) => c.tag === 'buff:circleOfPower')?.score ?? 0).toBeGreaterThan(0);
+
+    // Враг с заговором и без ячеек не провоцирует купол 6 круга.
+    const stCantripOnly = structuredClone(stThreat);
+    must(stCantripOnly.entities.ward_foe_mage).actions = ['fireBolt'];
+    must(stCantripOnly.entities.ward_foe_mage).resources.spellSlot = {
+      current: 0,
+      max: 0,
+      byLevel: [],
+      byLevelMax: [],
+    };
+    expect(
+      scoreCandidates(stCantripOnly, 'ward_caster', content, map).some((c) => c.tag === 'buff:globeOfInvulnerability'),
+    ).toBe(false);
+
+    // Если цель внутри чужого купола: fireBolt (0 круг) и fireball (3 круг) не летят, а chainLightning (6 круг) летит;
+    // реакции counterspell/hellishRebuke через купол отклоняются.
+    const attacker = makeMage('globe_atk', { x: 16.25, y: 0, z: 8.25 }, 'party', ['fireball', 'chainLightning']);
+    attacker.creature.reactions = ['counterspell', 'hellishRebuke'];
+    const shieldedFoe = makeMage('globe_foe', { x: 16.25, y: 0, z: 20.25 }, 'hostile', ['fireball']);
+    const stDome = makeCombatState('ai-dome-safe', [attacker.creature, shieldedFoe.creature], 'globe_atk');
+    Object.assign(stDome.items, attacker.items, shieldedFoe.items);
+    stDome.hazards.push({
+      id: 'foe_globe',
+      hazard: 'globeOfInvulnerability',
+      ownerId: 'globe_foe',
+      center: shieldedFoe.creature.pos,
+      radius: 3.048,
+      spellLevel: 5,
+    });
+    const rankedDome = scoreCandidates(stDome, 'globe_atk', content, map);
+    expect(rankedDome.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'fireBolt')).toBe(false);
+    expect(rankedDome.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'fireball')).toBe(false);
+    const domeCmd = chooseAiCommand(stDome, 'globe_atk', content, map);
+    expect(domeCmd.t).toBe('useAction');
+    if (domeCmd.t === 'useAction') expect(domeCmd.action).toBe('chainLightning');
+
+    expect(
+      evaluateAiReaction(
+        stDome,
+        {
+          id: 'p_cs_globe',
+          who: 'globe_atk',
+          reaction: 'counterspell',
+          window: 'beforeAction',
+          options: ['3'],
+          trigger: { actor: 'globe_foe', action: 'fireball' },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+    expect(
+      evaluateAiReaction(
+        stDome,
+        {
+          id: 'p_hr_globe',
+          who: 'globe_atk',
+          reaction: 'hellishRebuke',
+          window: 'afterDamage',
+          options: ['1'],
+          trigger: { actor: 'globe_foe', target: 'globe_atk', damage: 25 },
+        },
+        content,
+        map,
+      ),
+    ).toEqual({ accept: false });
+  });
+
+  it('sunbeam и sunbeamRepeat: кастует луч и бесплатно повторяет его при концентрации', () => {
+    const caster = makeMage('sun_caster', { x: 16.25, y: 0, z: 10.25 }, 'party', ['sunbeam']);
+    const e1 = makeDummy('sun_e1', { x: 16.25, y: 0, z: 16.25 }, 'hostile', 70);
+    const e2 = makeDummy('sun_e2', { x: 16.25, y: 0, z: 20.25 }, 'hostile', 70);
+    const st = makeCombatState('ai-sun', [caster.creature, e1.creature, e2.creature], 'sun_caster');
+    Object.assign(st.items, caster.items, e1.items, e2.items);
+
+    const cmd1 = chooseAiCommand(st, 'sun_caster', content, map);
+    expect(cmd1.t).toBe('useAction');
+    if (cmd1.t === 'useAction') expect(cmd1.action).toBe('sunbeam');
+
+    // Состояние с активной концентрацией на sunbeam и выданным sunbeamRepeat.
+    must(st.entities.sun_caster).concentration = { actionId: 'sunbeam', statusIds: [] };
+    must(st.entities.sun_caster).grantedActions = [
+      {
+        id: 'g_sunbeam',
+        action: 'sunbeamRepeat',
+        sourceId: 'sun_caster',
+        concentrationOf: 'sun_caster',
+        duration: 'concentration',
+      },
+    ];
+    // Даже если цель в куполе 5 круга, sunbeamRepeat (уровень источника 6) проходит.
+    st.hazards.push({
+      id: 'sun_globe',
+      hazard: 'globeOfInvulnerability',
+      ownerId: 'sun_e1',
+      center: e1.creature.pos,
+      radius: 3.048,
+      spellLevel: 5,
+    });
+    const cmd2 = chooseAiCommand(st, 'sun_caster', content, map);
+    expect(cmd2.t).toBe('useAction');
+    if (cmd2.t === 'useAction') expect(cmd2.action).toBe('sunbeamRepeat');
+  });
+
+  it('wallOfIce: ставит ледяную стену по врагам, избегая союзников', () => {
+    const caster = makeMage('ice_caster', { x: 16.25, y: 0, z: 8.25 }, 'party', ['wallOfIce']);
+    const e1 = makeDummy('ice_e1', { x: 14.25, y: 0, z: 18.25 }, 'hostile', 70);
+    const e2 = makeDummy('ice_e2', { x: 18.25, y: 0, z: 18.25 }, 'hostile', 70);
+    const ally = makeDummy('ice_ally', { x: 16.25, y: 0, z: 10.25 }, 'party', 70);
+    const st = makeCombatState('ai-ice', [caster.creature, ally.creature, e1.creature, e2.creature], 'ice_caster');
+    Object.assign(st.items, caster.items, ally.items, e1.items, e2.items);
+
+    const cmd = chooseAiCommand(st, 'ice_caster', content, map);
+    expect(cmd.t).toBe('useAction');
+    if (cmd.t === 'useAction') {
+      expect(cmd.action).toBe('wallOfIce');
+      expect(applyCommand(st, cmd, content, map).ok).toBe(true);
+    }
+  });
+
+  it('summonFiend и arcanum6: колдун L11 вызывает исчадие через mysticArcanum6 без slotLevel и не повторяет при пустом заряде', () => {
+    const warlock = cloneAs('pim', 'arc6_warlock', {
+      faction: 'party',
+      controller: 'ai',
+      pos: { x: 16.25, y: 0, z: 10.25 },
+    });
+    warlock.creature.classes = [{ classId: 'warlock', level: 11 }];
+    warlock.creature.abilities = { str: 10, dex: 14, con: 14, int: 12, wis: 12, cha: 20 };
+    warlock.creature.features = [...warlock.creature.features, 'mysticArcanum6'];
+    warlock.creature.mysticArcanum = { 6: 'summonFiend' };
+    warlock.creature.actions = ['summonFiend', 'fireBolt', 'dash', 'disengage', 'dodge'];
+    warlock.creature.resources.spellSlot = { current: 0, max: 0, byLevel: [], byLevelMax: [] };
+    warlock.creature.resources.mysticArcanum6 = { current: 1, max: 1 };
+    const foe = makeDummy('arc6_foe', { x: 16.25, y: 0, z: 20.25 }, 'hostile', 120);
+    const st = makeCombatState('ai-arc6', [warlock.creature, foe.creature], 'arc6_warlock');
+    Object.assign(st.items, warlock.items, foe.items);
+
+    const cmd = chooseAiCommand(st, 'arc6_warlock', content, map);
+    expect(cmd.t).toBe('useAction');
+    if (cmd.t === 'useAction') {
+      expect(cmd.action).toBe('summonFiend');
+      expect(cmd.slotLevel).toBeUndefined();
+      expect(applyCommand(st, cmd, content, map).ok).toBe(true);
+    }
+
+    must(st.entities.arc6_warlock).resources.mysticArcanum6 = { current: 0, max: 1 };
+    expect(
+      scoreCandidates(st, 'arc6_warlock', content, map).some(
+        (c) => c.cmd.t === 'useAction' && c.cmd.action === 'summonFiend',
+      ),
+    ).toBe(false);
+  });
+
+  it('conjureElemental: выбирает СВОБОДНУЮ точку рядом с целью (радиус существа 1.5 м, не enemy.pos)', () => {
+    const caster = makeMage('elem_caster', { x: 16.25, y: 0, z: 10.25 }, 'party', ['conjureElemental']);
+    caster.creature.resources.spellSlot = {
+      current: 2,
+      max: 2,
+      byLevel: [0, 0, 0, 0, 2],
+      byLevelMax: [0, 0, 0, 0, 2],
+    };
+    const enemy = makeDummy('elem_foe', { x: 16.25, y: 0, z: 18.25 }, 'hostile', 90);
+    const ally = makeDummy('elem_ally', { x: 15.0, y: 0, z: 18.25 }, 'party', 90);
+    const st = makeCombatState('ai-elem', [caster.creature, ally.creature, enemy.creature], 'elem_caster');
+    Object.assign(st.items, caster.items, ally.items, enemy.items);
+
+    const ranked = scoreCandidates(st, 'elem_caster', content, map);
+    const pick = must(ranked.find((c) => c.tag === 'aoe:conjureElemental'));
+    expect(pick.cmd.t).toBe('useAction');
+    if (pick.cmd.t === 'useAction') {
+      const pt = must(pick.cmd.targets.point);
+      expect(flatDistance(pt, enemy.creature.pos)).toBeGreaterThanOrEqual(1.5 + footprintRadius(enemy.creature.size));
+      expect(flatDistance(pt, ally.creature.pos)).toBeGreaterThanOrEqual(1.5 + footprintRadius(ally.creature.size));
+      expect(flatDistance(pt, enemy.creature.pos)).toBeLessThanOrEqual(3.048 + footprintRadius(enemy.creature.size));
+      expect(applyCommand(st, pick.cmd, content, map).ok).toBe(true);
+    }
+  });
+
+  it('аудит P1/P2: massCureWounds лечит нескольких союзников, greaterRestoration/mislead/holyWeapon/interposingHand работают', () => {
+    const support = makeMage('sup_actor', { x: 16.25, y: 0, z: 10.25 }, 'party', [
+      'massCureWounds',
+      'greaterRestoration',
+      'mislead',
+      'holyWeapon',
+      'interposingHand',
+    ]);
+    const fighter = makeDummy('sup_fighter', { x: 16.25, y: 0, z: 11.5 }, 'party', 50);
+    const healthyCaster = makeMage('sup_healthy_mage', { x: 15.25, y: 0, z: 10.25 }, 'party', ['fireball']);
+    healthyCaster.creature.hp = { current: 140, max: 140, temp: 0 };
+    const foe = makeDummy('sup_foe', { x: 17.75, y: 0, z: 10.25 }, 'hostile', 120);
+
+    // 1. massCureWounds собирает несколько раненых союзников (не 1 цель!).
+    fighter.creature.hp.current = 20;
+    healthyCaster.creature.hp.current = 55;
+    const stMcw = makeCombatState(
+      'ai-mcw',
+      [support.creature, fighter.creature, healthyCaster.creature, foe.creature],
+      'sup_actor',
+    );
+    Object.assign(stMcw.items, support.items, fighter.items, healthyCaster.items, foe.items);
+    const mcw = must(
+      scoreCandidates(stMcw, 'sup_actor', content, map).find((c) => c.tag === 'multiHeal:massCureWounds'),
+    );
+    expect(mcw.cmd.t).toBe('useAction');
+    if (mcw.cmd.t === 'useAction') {
+      expect(mcw.cmd.targets.entities?.length).toBeGreaterThanOrEqual(2);
+    }
+
+    // 2. greaterRestoration предлагается только когда на союзнике висит снимаемый статус (charmed).
+    const stGrClean = makeCombatState('ai-gr-clean', [support.creature, fighter.creature, foe.creature], 'sup_actor');
+    Object.assign(stGrClean.items, support.items, fighter.items, foe.items);
+    expect(scoreCandidates(stGrClean, 'sup_actor', content, map).some((c) => c.tag === 'buff:greaterRestoration')).toBe(
+      false,
+    );
+    must(stGrClean.entities.sup_fighter).statuses.push({
+      id: 'st_charmed',
+      statusId: 'charmed',
+      sourceId: 'sup_foe',
+      appliedSeq: 1,
+      duration: { minutes: 1 },
+    });
+    expect(scoreCandidates(stGrClean, 'sup_actor', content, map).some((c) => c.tag === 'buff:greaterRestoration')).toBe(
+      true,
+    );
+
+    // 3. mislead предлагается прижатому в ближнем бою магу; holyWeapon предпочитает бойца перед магом с большим max HP;
+    //    interposingHand доступен для бонусной защиты союзника.
+    const stBuffs = makeCombatState(
+      'ai-p2-buffs',
+      [support.creature, fighter.creature, healthyCaster.creature, foe.creature],
+      'sup_actor',
+    );
+    Object.assign(stBuffs.items, support.items, fighter.items, healthyCaster.items, foe.items);
+    must(stBuffs.entities.sup_fighter).hp.current = 50;
+    must(stBuffs.entities.sup_healthy_mage).hp.current = 140;
+    const rankedBuffs = scoreCandidates(stBuffs, 'sup_actor', content, map);
+    expect(rankedBuffs.some((c) => c.tag === 'buff:mislead')).toBe(true);
+    expect(rankedBuffs.some((c) => c.tag === 'buff:interposingHand')).toBe(true);
+    const hw = must(rankedBuffs.find((c) => c.tag === 'buff:holyWeapon'));
+    expect(hw.cmd.t).toBe('useAction');
+    if (hw.cmd.t === 'useAction') expect(hw.cmd.targets.entities).toEqual(['sup_fighter']);
   });
 });

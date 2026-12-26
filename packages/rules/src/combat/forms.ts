@@ -249,6 +249,7 @@ export const NATURAL_ATTACK_IDS: ReadonlySet<string> = new Set([
   'direBite',
   'giantApeFist',
   'giantApeRock',
+  'giantBoulder',
   'giantCrocodileBite',
   'polarBearClaw',
   'constrictorBite',

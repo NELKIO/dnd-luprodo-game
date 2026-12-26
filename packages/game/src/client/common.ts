@@ -47,6 +47,7 @@ import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
 /** Включает базовый круг, если ячейки ещё есть, даже у заклинаний без усиления. */
 export function upcastLevels(c: Creature, def: ActionDef): number[] | undefined {
   if (def.id === 'arcaneEye' && c.features.includes('visionsOfDistantRealms')) return;
+  if (c.mysticArcanum && Object.values(c.mysticArcanum).includes(def.id)) return;
   const min = def.spell?.level;
   if (!min || !def.costs?.some((cost) => cost.res === 'spellSlot')) return;
   return (c.resources.spellSlot?.byLevel ?? []).flatMap((count, i) => (count > 0 && i + 1 >= min ? [i + 1] : []));

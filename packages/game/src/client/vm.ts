@@ -203,6 +203,8 @@ const SHEET_EQUIP_ORDER: EquipSlot[] = [
 const SMITE_ACTIONS = new Set([
   'divineSmite',
   'searingSmite',
+  'banishingSmite',
+  'blindingSmite',
   'wrathfulSmite',
   'thunderousSmite',
   'shiningSmite',
@@ -215,7 +217,11 @@ function hasSmiteOpening(s: GameState, actorId: EntityId): boolean {
     (e) =>
       e.life.state !== 'dead' &&
       e.statuses.some(
-        (st) => (st.statusId === 'smiteOpening' || st.statusId === 'eldritchSmiteOpening') && st.sourceId === actorId,
+        (st) =>
+          (st.statusId === 'smiteOpening' ||
+            st.statusId === 'banishingSmiteOpening' ||
+            st.statusId === 'eldritchSmiteOpening') &&
+          st.sourceId === actorId,
       ),
   );
 }
@@ -906,6 +912,21 @@ export function createViewModels(deps: VmDeps): ViewModels {
         case 'turnStarted':
           declaredProps.clear();
           line(e, 'turn', { key: 'ui.log.turn', params: { who: n(e.actor) } }, { actor: e.actor });
+          break;
+        case 'legendaryAction':
+          line(
+            e,
+            'info',
+            {
+              key: 'ui.log.legendaryAction',
+              params: { who: n(e.who), action: { key: content.actions[e.actionId]?.name ?? e.actionId } },
+            },
+            { actor: e.who },
+          );
+          break;
+        case 'resource':
+          if (e.delta < 0 && (e.res === 'legendaryResistance' || e.res === 'indomitable'))
+            line(e, 'info', { key: `ui.log.${e.res}`, params: { who: n(e.who) } }, { actor: e.who });
           break;
         case 'actionDeclared':
           declaredProps.set(e.actor, [...(e.targets.props ?? [])]);

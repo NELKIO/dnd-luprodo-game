@@ -11,6 +11,7 @@ export type ProjectileKind =
   | 'arrow'
   | 'bolt'
   | 'javelin'
+  | 'boulder'
   | 'dagger'
   | 'force'
   | 'frost'
@@ -309,6 +310,8 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
   const headGeo = new THREE.ConeGeometry(0.03, 0.1, 4);
   headGeo.rotateX(Math.PI / 2);
   headGeo.translate(0, 0, 0.42);
+  const boulderGeo = new THREE.DodecahedronGeometry(0.39);
+  boulderGeo.scale(1.12, 0.84, 1);
   const coreGeo = new THREE.SphereGeometry(0.15, 12, 8);
   const orbitGeo = new THREE.TorusGeometry(0.314, 0.023, 5, 20);
   // Геометрия склянки зелья лечения (бросок по дуге).
@@ -399,6 +402,18 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       if (kind === 'dagger') g.scale.set(2.4, 1, 0.58);
       return g;
     }
+    if (kind === 'boulder') {
+      const rock = mesh(
+        boulderGeo,
+        material(
+          'boulder',
+          () => new THREE.MeshStandardMaterial({ color: '#827b76', roughness: 1, flatShading: true }),
+          { kind: 'vfx', color: '#827b76', roughness: 1 },
+        ),
+      );
+      rock.name = 'vfx:boulder';
+      return rock;
+    }
     if (kind === 'potion') {
       const g = new THREE.Group();
       g.name = 'vfx:potionFlask';
@@ -448,7 +463,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       }
       obj.position.copy(from);
       const arc =
-        kind === 'potion'
+        kind === 'potion' || kind === 'boulder'
           ? THREE.MathUtils.clamp(dist * 0.24, 0.85, 2.2)
           : physical(kind)
             ? Math.min(1.2, dist * 0.06)
@@ -465,7 +480,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
           trail,
           resolve,
           spin: !physical(kind),
-          tumble: kind === 'potion',
+          tumble: kind === 'potion' || kind === 'boulder',
           glow,
           light,
         });
@@ -525,6 +540,7 @@ export function createProjectiles(ps: ParticleSystem, lights?: LightPool, look: 
       flights.length = 0;
       shaftGeo.dispose();
       headGeo.dispose();
+      boulderGeo.dispose();
       coreGeo.dispose();
       orbitGeo.dispose();
       flaskBulbGeo.dispose();

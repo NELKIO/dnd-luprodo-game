@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { type HighCast, paintHighSpell } from './highSpells';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { corona, grasp, radialBurst, shower, trace } from './spellShapes';
 
@@ -135,24 +136,34 @@ export class AnimeCombat {
       toneMapped: false,
       fog: false,
     });
+    const safeDuration = Number.isFinite(duration) && duration > 0 ? duration : 0.35;
     const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.copy(at);
+    mesh.position.set(
+      Number.isFinite(at.x) ? at.x : 0,
+      Number.isFinite(at.y) ? at.y : 0,
+      Number.isFinite(at.z) ? at.z : 0,
+    );
     if (billboard) material.depthTest = false;
     if (!billboard) mesh.rotation.x = -Math.PI / 2;
     animate(mesh, 0, 0);
     this.vfxGroup.add(mesh);
-    this.active.add({ mesh, duration, age: 0, animate, billboard, sharedGeometry });
+    this.active.add({ mesh, duration: safeDuration, age: 0, animate, billboard, sharedGeometry });
     return material;
   }
 
+  highSpell(cast: HighCast) {
+    paintHighSpell(cast, this.add.bind(this));
+  }
+
   tick(dt: number, camera?: THREE.Camera) {
+    if (Number.isNaN(dt) || dt < 0) return;
     for (const layer of this.active) {
       layer.age += dt;
-      if (layer.age >= layer.duration) {
+      if (!Number.isFinite(layer.age) || layer.age >= layer.duration) {
         this.remove(layer);
         continue;
       }
-      const t = layer.age / layer.duration;
+      const t = THREE.MathUtils.clamp(layer.age / Math.max(1e-5, layer.duration), 0, 1);
       const mesh = layer.mesh;
       if (layer.billboard) {
         if (camera) camera.getWorldQuaternion(mesh.quaternion);

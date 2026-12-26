@@ -8,6 +8,7 @@ import {
   type CreatureTemplate,
   collectModifiers,
   evaluateValue,
+  INVOCATION_PREREQUISITE,
   type ItemDefId,
   ownActions,
   queries,
@@ -324,13 +325,10 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   };
   check('maneuverIds', opts.maneuvers, opts.maneuverLimit, true);
   check('invocationIds', opts.invocations, opts.invocationLimit, true);
-  if (
-    opts.invocationIds.some((id) => ['thirstingBlade', 'eldritchSmite', 'lifedrinker'].includes(id)) &&
-    !opts.invocationIds.includes('pactOfTheBlade')
-  )
-    error('invocationIds', 'required', { feature: 'pactOfTheBlade' });
-  if (opts.invocationIds.includes('investmentOfTheChainMaster') && !opts.invocationIds.includes('pactOfTheChain'))
-    error('invocationIds', 'required', { feature: 'pactOfTheChain' });
+  for (const id of opts.invocationIds) {
+    const feature = INVOCATION_PREREQUISITE[id];
+    if (feature && !opts.invocationIds.includes(feature)) error('invocationIds', 'required', { feature });
+  }
   check('metamagicIds', opts.metamagic, opts.metamagicLimit, true);
   check('expertiseSkills', opts.expertiseOptions, opts.expertiseLimit, true);
   const skillCount = opts.skillCount + bg.skills.length;
@@ -343,6 +341,19 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   check('weaponMasteries', opts.masteries, opts.masteryLimit);
   check('cantrips', opts.cantrips, opts.cantripLimit);
   check('spells', opts.spells, opts.spellLimit);
+  const arcana = d.mysticArcanum;
+  if (opts.arcanumChoices.length || arcana !== undefined) {
+    if (
+      !opts.arcanumChoices.length ||
+      !plainObject(arcana) ||
+      Reflect.ownKeys(arcana).length !== opts.arcanumChoices.length ||
+      opts.arcanumChoices.some(({ circle, options }) => {
+        const id = arcana[circle];
+        return !Object.prototype.propertyIsEnumerable.call(arcana, circle) || !id || !options.includes(id);
+      })
+    )
+      error('mysticArcanum', 'invalidSelection', { limit: opts.arcanumChoices.length });
+  }
   if (d.studentSkill !== undefined && !opts.studentOptions.includes(d.studentSkill))
     error('studentSkill', 'invalidSelection', { limit: 1 });
   if (d.savantSpells !== undefined) {
@@ -453,6 +464,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   const actions = unique([
     ...d.cantrips,
     ...activeSpells,
+    ...Object.values(opts.mysticArcanum),
     ...discoverySpells,
     ...(eq.mainHand ? ['meleeAttack'] : []),
     ...(ranged ? [ranged.range === 'ranged' ? 'rangedAttack' : 'throw'] : []),
@@ -495,6 +507,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     modelKey: classArt(content, cls.id)?.modelKey ?? `custom-${cls.id}`,
     ...(resilientAbility ? { resilientAbility } : {}),
     ...(telekineticAbility ? { telekineticAbility } : {}),
+    ...(opts.arcanumChoices.length ? { mysticArcanum: opts.mysticArcanum } : {}),
     ...(opts.preparedSpellLimit
       ? { spellbook: [...d.spells, ...opts.savantSpells], preparedSpells: [...activeSpells] }
       : {}),
@@ -550,6 +563,7 @@ export function computeCharacterPreview(draft: CharacterDraft, bundle: ContentBu
     spellcastingAbility: t.spellcasting?.ability,
     spellAttack: spellDc === undefined ? undefined : queries.attackBonus(state, id, content, { kind: 'rangedSpell' }),
     actions: ownActions(state, actor, content),
+    mysticArcanum: t.mysticArcanum,
     reactions: reactionsOf(state, actor, content),
     features: t.features ?? [],
   };
@@ -691,10 +705,18 @@ export function createDefaultDraft(
     );
     if (fallbackFeat) extraFeats[featLevel] = { featId: fallbackFeat };
   }
-  const defaultSpells = elective(
-    choices.spells.filter((id) => !choices.savantSpells.includes(id)),
-    choices.spellLimit,
-  );
+  const electivePool = choices.spells.filter((id) => !choices.savantSpells.includes(id));
+  const defaultSpells = choices.spellSlots[5]
+    ? fillArchetypeSpells(
+        content,
+        sixthCirclePicks(classId),
+        [],
+        electivePool,
+        choices.alwaysPreparedSpells,
+        choices.spellLimit,
+        choices.spellSlots,
+      )
+    : elective(electivePool, choices.spellLimit);
   const discoveryPool = choices.magicalDiscoveriesOptions.filter(
     (id) => !choices.alwaysPreparedSpells.includes(id) && !defaultSpells.includes(id),
   );
@@ -730,7 +752,22 @@ export function createDefaultDraft(
       .slice(0, choices.masteryLimit),
     cantrips: elective(choices.cantrips, choices.cantripLimit),
     spells: defaultSpells,
-    ...(choices.preparedSpellLimit ? { preparedSpells: defaultSpells.slice(0, choices.preparedSpellLimit) } : {}),
+    ...(choices.arcanumChoices.length ? { mysticArcanum: choices.mysticArcanum } : {}),
+    ...(choices.preparedSpellLimit
+      ? {
+          preparedSpells: choices.spellSlots[5]
+            ? fillArchetypeSpells(
+                content,
+                sixthCirclePicks(classId),
+                defaultSpells,
+                defaultSpells,
+                choices.alwaysPreparedSpells,
+                choices.preparedSpellLimit,
+                choices.spellSlots,
+              )
+            : defaultSpells.slice(0, choices.preparedSpellLimit),
+        }
+      : {}),
     ...(defaultDiscoveries ? { magicalDiscoveriesSpells: defaultDiscoveries } : {}),
     ...(hasLevel4Feat ? { featId: 'asi', ...(l4AsiBonuses ? { asiBonuses: l4AsiBonuses } : {}) } : {}),
     ...(Object.keys(extraFeats).length ? { extraFeats } : {}),
@@ -1085,7 +1122,59 @@ export type AcademyHeroId = (typeof PRESET_ACADEMY_HEROES)[number]['id'];
 export type ClassArchetypeId = (typeof PRESET_CLASS_ARCHETYPES)[number]['id'];
 export type BattleArchetypeId = (typeof ALL_BATTLE_PRESETS)[number]['id'];
 
+function sixthCirclePicks(classId: string): ActionId[] {
+  switch (classId) {
+    case 'cleric':
+      return ['heal', 'harm'];
+    case 'druid':
+      return ['heal', 'conjureFey'];
+    case 'bard':
+      return ['massSuggestion', 'ottoIrresistibleDance'];
+    default:
+      return ['chainLightning', 'disintegrate'];
+  }
+}
+
 const ARCHETYPE_HIGH_SPELLS: readonly ActionId[] = [
+  'chainLightning',
+  'disintegrate',
+  'heal',
+  'harm',
+  'sunbeam',
+  'globeOfInvulnerability',
+  'bladeBarrier',
+  'massSuggestion',
+  'ottoIrresistibleDance',
+  'conjureFey',
+  'heroesFeast',
+  'circleOfDeath',
+  'summonFiend',
+  'wallOfIce',
+  'eyebite',
+  'trueSeeing',
+  'coneOfCold',
+  'massCureWounds',
+  'synapticStatic',
+  'holdMonster',
+  'flameStrike',
+  'destructiveWave',
+  'steelWindStrike',
+  'wallOfForce',
+  'wallOfStone',
+  'banishingSmite',
+  'holyWeapon',
+  'circleOfPower',
+  'summonCelestial',
+  'summonDragon',
+  'conjureElemental',
+  'cloudkill',
+  'insectPlague',
+  'dominatePerson',
+  'telekinesis',
+  'animateObjects',
+  'mislead',
+  'dawn',
+  'greaterRestoration',
   'wallOfFire',
   'iceStorm',
   'banishment',
@@ -1347,6 +1436,53 @@ export function createArchetypeDraft(
       opts = levelOptions(content, cls, d.level, d);
     }
   }
+  if (d.level >= 11 && opts.invocations.includes('thirstingBlade')) {
+    const build = [
+      'pactOfTheBlade',
+      'agonizingBlast',
+      'repellingBlast',
+      'thirstingBlade',
+      'eldritchSmite',
+      'eldritchMind',
+      'lifedrinker',
+      'devouringBlade',
+    ];
+    d.invocationIds = unique([...build, ...opts.invocations])
+      .filter((id) => opts.invocations.includes(id))
+      .slice(0, opts.invocationLimit);
+    opts = levelOptions(content, cls, d.level, d);
+  }
+  if (d.level === 12 && d.extraFeats?.[12]?.featId === 'asi') {
+    // Prioritise the primary score. At the cap, protect concentration or improve martial survivability.
+    const before = levelOptions(content, cls, d.level, { ...d, extraFeats: { ...d.extraFeats, 12: {} } });
+    const scores = abilityRecord((a) => d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0));
+    for (const slot of before.featSlots) {
+      if (slot.featAbility) scores[slot.featAbility]++;
+      if (slot.featId !== 'asi') continue;
+      const bonus = slot.asiBonuses ?? { [cls.primary[0] ?? 'str']: 2 };
+      for (const a of ABILITIES) scores[a] += bonus[a] ?? 0;
+    }
+    const main = cls.primary[0];
+    const caster = cls.spellcasting?.progression === 'full' || cls.spellcasting?.progression === 'pact';
+    const featId = caster ? 'resilient' : 'speedy';
+    const featAbility = caster && cls.saves.includes('con') ? 'wis' : 'con';
+    if (
+      main &&
+      scores[main] >= 20 &&
+      scores[featAbility] < 20 &&
+      opts.feats.includes(featId) &&
+      !before.features.includes(featId) &&
+      (!caster || !cls.saves.includes(featAbility)) &&
+      checkFeatPrerequisite(featId, {
+        spellcasting: Boolean(cls.spellcasting || content.subclasses[d.subclassId ?? '']?.spellcasting),
+        armor: before.armor,
+        abilities: scores,
+      })
+    ) {
+      d.extraFeats[12] = { featId, featAbility };
+      opts = levelOptions(content, cls, d.level, d);
+    }
+  }
   if ('cantrips' in preset) {
     d.cantrips = unique([...preset.cantrips, ...d.cantrips])
       .filter((cantrip) => opts.cantrips.includes(cantrip))
@@ -1354,6 +1490,7 @@ export function createArchetypeDraft(
   }
   if (opts.spellLimit > 0) {
     const preferred = [
+      ...(opts.spellSlots[5] ? sixthCirclePicks(d.classId) : []),
       ...(opts.spellSlots.length >= 5
         ? ['coneOfCold', 'massCureWounds', 'synapticStatic', 'holdMonster', 'flameStrike']
         : []),

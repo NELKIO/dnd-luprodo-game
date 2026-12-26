@@ -12,23 +12,35 @@ import { toMeters } from '../../math/abilities';
 import { isBanished, isEnclosedSphere } from '../../modifiers/collect';
 import { addUsage, usageOf } from '../../pipeline/economy';
 import { requireCreature } from '../../queries/creature';
-import { flatDistance } from '../../spatial/footprint';
-import { wallPanels } from '../../spatial/walls';
+import { flatDistance, footprintRadius } from '../../spatial/footprint';
+import { defaultGateNearPoint, globeBlocksHazard, wallPanels } from '../../spatial/walls';
 import { endConcentration } from '../../statuses/concentration';
 import { resolveDuration } from '../../statuses/duration';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { EntityId, Vec3 } from '../../types/core';
 import type { GameEvent } from '../../types/events';
-import type { GameState, HazardInstance } from '../../types/state';
+import type { Creature, GameState, HazardInstance } from '../../types/state';
 import { type EffectContext, subjectOf } from '../context';
 import { executeEffects } from '../execute';
 import { isProtectedNeutralNpc } from '../life';
 import { damageEffect } from './damage';
 
 const EPS = 1e-6;
+const PILLAR_RADIUS = 0.75;
+const PILLAR_HEIGHT = 9;
+const PILLAR_SPACING = 1.6;
 
 function snapshot(h: HazardInstance): HazardInstance {
-  return { ...h, center: { ...h.center }, ...(h.end ? { end: { ...h.end } } : {}) };
+  return {
+    ...h,
+    center: { ...h.center },
+    ...(h.end ? { end: { ...h.end } } : {}),
+    ...(h.castFrom ? { castFrom: { ...h.castFrom } } : {}),
+  };
+}
+
+function hazardStillActive(draft: GameState, id: string): boolean {
+  return draft.hazards.some((x) => x.id === id || x.id.startsWith(`${id}:panel`));
 }
 
 function triggerHazardEnter(
@@ -42,10 +54,12 @@ function triggerHazardEnter(
   const effects = content.hazards[h.hazard]?.onEnter;
   if (!effects?.length) return;
   for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (h.concentrationOf && !hazardStillActive(draft, h.id)) break;
     if (skipIds?.has(c.id)) continue;
     if (!draft.entities[c.id] || c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) continue;
     if (isBanished(draft, c, content) || isEnclosedSphere(draft, c, content)) continue;
-    if (!touchesHazard(c, c.pos, h, content)) continue;
+    if (globeBlocksHazard(draft, h, c.pos)) continue;
+    if (!touchesHazard(c, c.pos, h, content, draft)) continue;
     if (isOncePerTurnHazard(h.hazard, content)) {
       const key = `hazard:${h.id}`;
       if (usageOf(c, 'turn', key) > 0) continue;
@@ -68,6 +82,101 @@ function triggerHazardEnter(
   }
 }
 
+/** Выталкивает существ, оказавшихся внутри только что созданной твёрдой стены (`wallOfStone`/`wallOfForce`/`wallOfIce`). */
+function displaceFromNewWall(draft: GameState, h: HazardInstance, content: ContentBundle, out: GameEvent[]): void {
+  if (!['wallOfStone', 'wallOfIce', 'wallOfForce'].includes(h.hazard)) return;
+  const halfWidth = (h.width ?? toMeters({ ft: 1 })) / 2;
+  const castFrom = h.castFrom ?? h.center;
+  for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (c.life.state === 'dead' || isBanished(draft, c, content) || isEnclosedSphere(draft, c, content)) continue;
+    if (!touchesHazard(c, c.pos, h, content, draft)) continue;
+    const r = footprintRadius(c.size);
+    const pushClear = halfWidth + r + 0.1;
+    let next: Vec3 | undefined;
+    if (h.shape === 'ring') {
+      const dx = c.pos.x - h.center.x;
+      const dz = c.pos.z - h.center.z;
+      const d = Math.sqrt(dx * dx + dz * dz);
+      const ux = d > EPS ? dx / d : 1;
+      const uz = d > EPS ? dz / d : 0;
+      const innerBase = h.hazard === 'wallOfIce' ? h.radius * (Math.sqrt(3) / 2) : h.radius;
+      const targetR = d < h.radius ? Math.max(0, innerBase - pushClear) : h.radius + pushClear;
+      next = { x: h.center.x + ux * targetR, y: c.pos.y, z: h.center.z + uz * targetR };
+    } else if (h.end) {
+      const dx = h.end.x - h.center.x;
+      const dz = h.end.z - h.center.z;
+      const len = Math.sqrt(dx * dx + dz * dz);
+      if (len < EPS) continue;
+      const ux = dx / len;
+      const uz = dz / len;
+      const nx = -uz;
+      const nz = ux;
+      const signed = (c.pos.x - h.center.x) * nx + (c.pos.z - h.center.z) * nz;
+      const castSide = (castFrom.x - h.center.x) * nx + (castFrom.z - h.center.z) * nz;
+      const sign = Math.abs(signed) > EPS ? (signed >= 0 ? 1 : -1) : castSide >= 0 ? -1 : 1;
+      const shift = pushClear - Math.abs(signed);
+      if (shift <= EPS) continue;
+      next = { x: c.pos.x + nx * sign * shift, y: c.pos.y, z: c.pos.z + nz * sign * shift };
+    }
+    if (!next) continue;
+    const prev = { ...c.pos };
+    c.pos = next;
+    emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...next }], kind: 'forced', cost: 0 });
+  }
+}
+
+function autoPillarPoints(
+  center: Vec3,
+  direction: Vec3 | undefined,
+  castFrom: Vec3,
+  count: number,
+  map: EffectContext['map'],
+): Vec3[] {
+  let ux = 1;
+  let uz = 0;
+  if (direction) {
+    const len = Math.sqrt(direction.x * direction.x + direction.z * direction.z);
+    if (len > EPS) {
+      ux = direction.x / len;
+      uz = direction.z / len;
+    }
+  } else {
+    const dx = center.x - castFrom.x;
+    const dz = center.z - castFrom.z;
+    const len = Math.sqrt(dx * dx + dz * dz);
+    if (len > EPS) {
+      ux = -dz / len;
+      uz = dx / len;
+    }
+  }
+  const pts: Vec3[] = [];
+  for (let i = 0; i < count; i++) {
+    const p: Vec3 = {
+      x: center.x + ux * PILLAR_SPACING * i,
+      y: center.y,
+      z: center.z + uz * PILLAR_SPACING * i,
+    };
+    if (map && (p.x < -EPS || p.z < -EPS || p.x > map.def.size.w + EPS || p.z > map.def.size.d + EPS)) break;
+    pts.push(p);
+  }
+  return pts.length > 0 ? pts : [{ ...center }];
+}
+
+function castSpellLevel(
+  draft: GameState,
+  hazard: string,
+  ctx: EffectContext,
+  content: ContentBundle,
+): number | undefined {
+  if (hazard === 'globeOfInvulnerability') {
+    return Math.max(0, (ctx.slotLevel ?? 6) - 1);
+  }
+  const actionId =
+    ctx.event?.action ??
+    (ctx.concentrationOf ? draft.entities[ctx.concentrationOf]?.concentration?.actionId : undefined);
+  return (actionId ? content.actions[actionId]?.spell?.level : undefined) ?? content.actions[hazard]?.spell?.level;
+}
+
 export function hazardEffect(
   draft: GameState,
   effect: Extract<Effect, { e: 'hazard' }>,
@@ -84,7 +193,7 @@ export function hazardEffect(
     if (!h) return;
     const alreadyTouching = new Set<EntityId>();
     for (const c of Object.values(draft.entities)) {
-      if (touchesHazard(c, c.pos, h, content)) alreadyTouching.add(c.id);
+      if (touchesHazard(c, c.pos, h, content, draft)) alreadyTouching.add(c.id);
     }
     let dest: Vec3 = { ...ctx.point };
     if (effect.maxDistance !== undefined) {
@@ -139,6 +248,108 @@ export function hazardEffect(
       if (typeof d === 'object' && 'rounds' in d) expiresAtRound = draft.combat.round + d.rounds;
       else if (typeof d === 'object' && 'minutes' in d) expiresAtRound = draft.combat.round + d.minutes * 10;
     }
+    const caster: Creature | undefined = ctx.roles.self !== undefined ? draft.entities[ctx.roles.self] : undefined;
+    const castFrom: Vec3 = caster ? { ...caster.pos } : { ...center };
+    const spellLevel = castSpellLevel(draft, effect.hazard, ctx, content);
+    const baseId = `hz${draft.seq + 1}`;
+    const common = {
+      hazard: effect.hazard,
+      ...(ctx.slotLevel !== undefined ? { slotLevel: ctx.slotLevel } : {}),
+      ...(spellLevel !== undefined ? { spellLevel } : {}),
+      castFrom,
+      ...(ctx.concentrationOf ? { concentrationOf: ctx.concentrationOf } : {}),
+      ...(ctx.roles.self !== undefined ? { ownerId: ctx.roles.self } : {}),
+      ...(expiresAtRound !== undefined ? { expiresAtRound } : {}),
+    };
+
+    if (effect.hazard === 'arcaneGate') {
+      const far: Vec3 = { ...center };
+      const near: Vec3 = ctx.points?.[0]
+        ? { ...ctx.points[0] }
+        : defaultGateNearPoint(draft, caster ?? castFrom, ctx.map, far);
+      const portals: HazardInstance[] = [
+        { ...common, id: `${baseId}:portal0`, shape: 'circle', center: near, end: { ...far }, radius },
+        { ...common, id: `${baseId}:portal1`, shape: 'circle', center: far, end: { ...near }, radius },
+      ];
+      for (const portal of portals) {
+        draft.hazards.push(portal);
+        emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(portal) });
+      }
+      return;
+    }
+
+    if (effect.hazard === 'bonesOfTheEarth') {
+      const count = 6 + 2 * Math.max(0, (ctx.slotLevel ?? 6) - 6);
+      const pts =
+        ctx.points && ctx.points.length > 0
+          ? [center, ...ctx.points].slice(0, count).map((p) => ({ ...p }))
+          : autoPillarPoints(center, ctx.direction, castFrom, count, ctx.map);
+      const lifted = new Set<EntityId>();
+      const owner = ctx.roles.self ?? ctx.roles.caster ?? ctx.roles.source;
+      for (let i = 0; i < pts.length; i++) {
+        const base = pts[i] as Vec3;
+        const pillar: HazardInstance = {
+          ...common,
+          id: `${baseId}:pillar${i}`,
+          shape: 'circle',
+          center: { ...base },
+          end: { x: base.x, y: base.y + PILLAR_HEIGHT, z: base.z },
+          radius: PILLAR_RADIUS,
+        };
+        draft.hazards.push(pillar);
+        emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(pillar) });
+        for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+          if (lifted.has(c.id) || !draft.entities[c.id]) continue;
+          if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) continue;
+          if (isBanished(draft, c, content) || isEnclosedSphere(draft, c, content)) continue;
+          if (globeBlocksHazard(draft, pillar, c.pos)) continue;
+          const overlaps =
+            flatDistance(c.pos, base) <= PILLAR_RADIUS + footprintRadius(c.size) + EPS &&
+            Math.abs(c.pos.y - base.y) <= 1.0;
+          if (!overlaps) continue;
+          lifted.add(c.id);
+          const prev = { ...c.pos };
+          c.pos = { x: c.pos.x, y: base.y + PILLAR_HEIGHT, z: c.pos.z };
+          emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
+          const saveOwner = owner !== undefined && draft.entities[owner] ? owner : c.id;
+          const beforePinned = new Set(c.statuses.filter((s) => s.statusId === 'pillarPinned').map((s) => s.id));
+          executeEffects(
+            draft,
+            [
+              {
+                e: 'save',
+                who: 'target',
+                ability: 'dex',
+                dc: { spellSave: 'self' },
+                onFail: [
+                  { e: 'damage', type: 'bludgeoning', amount: { dice: '6d6' } },
+                  ...(content.statuses.pillarPinned
+                    ? [{ e: 'applyStatus' as const, status: 'pillarPinned', duration: 'permanent' as const }]
+                    : []),
+                ],
+              },
+            ],
+            {
+              ...ctx,
+              roles: { self: saveOwner, source: saveOwner, caster: saveOwner, target: c.id },
+              point: { ...base },
+            },
+            content,
+            out,
+          );
+          const after = draft.entities[c.id];
+          if (after) {
+            for (const st of after.statuses) {
+              if (st.statusId === 'pillarPinned' && !beforePinned.has(st.id)) {
+                st.params = { ...st.params, pillar: pillar.id };
+              }
+            }
+          }
+        }
+      }
+      return;
+    }
+
     const shape = effect.shape;
     let end: Vec3 | undefined;
     let width: number | undefined = effect.width !== undefined ? toMeters(effect.width) : undefined;
@@ -155,23 +366,20 @@ export function hazardEffect(
       width ??= 1.5;
     }
     const h: HazardInstance = {
-      id: `hz${draft.seq + 1}`,
-      hazard: effect.hazard,
-      ...(ctx.slotLevel !== undefined ? { slotLevel: ctx.slotLevel } : {}),
-      ...(ctx.concentrationOf ? { concentrationOf: ctx.concentrationOf } : {}),
+      ...common,
+      id: baseId,
       center,
       radius,
       ...(shape ? { shape } : {}),
       ...(end ? { end } : {}),
       ...(width !== undefined ? { width } : {}),
-      ...(ctx.roles.self !== undefined ? { ownerId: ctx.roles.self } : {}),
-      ...(expiresAtRound !== undefined ? { expiresAtRound } : {}),
     };
     for (const panel of wallPanels(h)) {
       draft.hazards.push(panel);
       emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(panel) });
     }
     if (effect.triggerOnCreate) triggerHazardEnter(draft, h, ctx, content, out);
+    displaceFromNewWall(draft, h, content, out);
     return;
   }
 
@@ -213,7 +421,7 @@ export function hazardEffect(
       // Detach before applying fire: nested damage hooks can themselves ignite surfaces.
       draft.hazards.splice(draft.hazards.indexOf(h), 1);
       for (const c of Object.values(draft.entities)) {
-        if (!draft.entities[c.id] || !touchesHazard(c, c.pos, h, content)) continue;
+        if (!draft.entities[c.id] || !touchesHazard(c, c.pos, h, content, draft)) continue;
         damageEffect(
           draft,
           { e: 'damage', type: 'fire', amount: { dice: '2d4' } },

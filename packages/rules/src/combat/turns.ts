@@ -65,7 +65,7 @@ export function checkCombatEnd(d: TurnDraft): boolean {
       ? 'fled'
       : 'defeat'
     : 'victory';
-  for (const c of Object.values(s.entities)) if (c.summon) despawnSummon(s, c.id, content, out);
+  for (const c of Object.values(s.entities)) if (c.summon) despawnSummon(s, c.id, content, out, { silent: true });
   for (const c of combatants) {
     if (!s.entities[c.id]) continue;
     removeStatuses(s, c.id, 'notYetActed', content, out);

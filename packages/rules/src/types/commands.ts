@@ -9,6 +9,7 @@ import type { EquipSlot, GameState } from './state';
 export interface TargetSpec {
   entities?: EntityId[];
   point?: Vec3;
+  points?: Vec3[];
   direction?: Vec3;
   props?: PropId[];
 }
@@ -30,6 +31,7 @@ export interface LevelUpChoice {
   elementalFuryId?: string;
   elementalAffinityId?: string;
   invocationIds?: string[];
+  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
   maneuverIds?: string[];
   metamagicIds?: string[];
   cantrips?: string[];

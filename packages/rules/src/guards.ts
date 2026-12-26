@@ -69,6 +69,9 @@ function isCreature(x: unknown, key: string): boolean {
     (x.resilientAbility === undefined || oneOf(x.resilientAbility, ABILITIES)) &&
     (x.telekineticAbility === undefined || oneOf(x.telekineticAbility, ['int', 'wis', 'cha'])) &&
     (x.spellbook === undefined || isStrArr(x.spellbook)) &&
+    (x.mysticArcanum === undefined ||
+      (isObj(x.mysticArcanum) &&
+        Object.entries(x.mysticArcanum).every(([circle, id]) => oneOf(circle, ['6', '7', '8']) && isStr(id)))) &&
     (x.preparedSpells === undefined || isStrArr(x.preparedSpells)) &&
     isObj(prof) &&
     isArr(prof.saves) &&

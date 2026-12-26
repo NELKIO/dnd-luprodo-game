@@ -449,7 +449,7 @@ export const statuses: StatusDef[] = [
   }),
   A.status('hex', {
     icon: 'hex',
-    groups: ['magical'],
+    groups: ['magical', 'curse'],
     stacking: { policy: 'stackInstances' },
   }),
   A.status('armorOfAgathys', {

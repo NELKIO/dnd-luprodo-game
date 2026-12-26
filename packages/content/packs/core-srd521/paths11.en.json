@@ -1,0 +1,10 @@
+{
+  "content.core-srd521.action.fleetStep.desc": "Immediately after taking a Bonus Action other than Step of the Wind, gain Dash and Disengage until the end of your turn at no Focus cost.",
+  "content.core-srd521.action.fleetStep.name": "Fleet Step",
+  "content.core-srd521.feature.fleetStep.desc": "Whenever you take a Bonus Action other than Step of the Wind, you can also use Step of the Wind immediately after it without spending a Focus Point.",
+  "content.core-srd521.feature.fleetStep.name": "Fleet Step",
+  "content.core-srd521.feature.radiantStrikes.desc": "Your melee weapon attacks and unarmed strikes deal an extra 1d8 radiant damage on a hit.",
+  "content.core-srd521.feature.radiantStrikes.name": "Radiant Strikes",
+  "content.core-srd521.feature.superiorHuntersPrey.desc": "Once per turn when you deal damage to a creature marked by your Hunter's Mark, you can also deal 1d6 force damage to another enemy you can see within 9 m (30 ft) of that target.",
+  "content.core-srd521.feature.superiorHuntersPrey.name": "Superior Hunter's Prey"
+}
