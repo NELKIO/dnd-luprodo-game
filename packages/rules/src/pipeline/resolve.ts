@@ -30,7 +30,7 @@ import { evaluateValue } from '../math/values';
 import { collectModifiers, hasDirectTag, isBanished, isEnclosedSphere, levelFactor } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { defaultSpellSlotLevel, hasMartialArts, requireCreature } from '../queries/creature';
-import { speedOf, standUpCost } from '../queries/speed';
+import { halfSpeed, speedOf, standUpCost } from '../queries/speed';
 import { rollDie } from '../rng/dice';
 import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
 import { groundHeightAt } from '../spatial/height';
@@ -40,7 +40,7 @@ import { canLand } from '../spatial/nav';
 import { detAtan2, facingBetween } from '../spatial/vision';
 import { removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { endConcentration, startConcentration } from '../statuses/concentration';
-import { endStatusesOnEvent } from '../statuses/tick';
+import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
 import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
 import type { Ability, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -51,6 +51,7 @@ import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, perform
 import { addGroup, type DamageGroup, damageHook, dealDamage, isTargetDamage, rollGroups } from './damage';
 import {
   canUseHaste,
+  canUseSurge,
   castLevel,
   declaredAction,
   isAttackActionPart,
@@ -59,6 +60,7 @@ import {
   lightExtraEconomy,
   markForMove,
   quickened,
+  SMITE_ACTION_IDS,
   targetCount,
   unarmedLineage,
   validateAction,
@@ -95,7 +97,7 @@ import {
 import { checkStealthRevealByObserver } from './stealth';
 import { creaturesInArea, EPS, pointInArea, type ResolvedArea, reachOf, resolveArea } from './targets';
 import { fireTriggers } from './triggers';
-import { adjustRoll, openWindowIn } from './windows';
+import { adjustRoll, afterRollWindow, openWindowIn } from './windows';
 
 // ─── Сессия ─────────────────────────────────────────────────────────────────
 
@@ -120,6 +122,7 @@ export function makeSession(
     handled: new Set(),
     ...(decideAiReaction ? { decideAiReaction } : {}),
     hooks: (extra) => ({
+      afterRoll: (d, ctx, out) => afterRollWindow(d, session, ctx, out),
       damage: damageHook(session),
       summon: summonEffect,
       attack: (d, effect, ctx, c, out) => {
@@ -269,9 +272,10 @@ function payAction(
   source: ActionSource | undefined,
   content: ContentBundle,
   out: GameEvent[],
-): void {
+): number {
   const turn = draft.combat?.turn;
   const mine = turn !== undefined && turn.actorId === actor.id;
+  let unpaidMovement = 0;
   if (turn && mine) {
     const e = def.economy;
     if (e === 'action') {
@@ -280,6 +284,12 @@ function payAction(
       else if ((isAttackActionPart(def) || cantripPart) && turn.attacksLeft > 0) {
         turn.attacksLeft -= 1;
         if (cantripPart) turn.cantripAttackUsed = true;
+      } else if (canUseSurge(draft, def)) {
+        turn.surgeActionsLeft = Math.max(0, (turn.surgeActionsLeft ?? 0) - 1);
+        if (isAttackActionPart(def)) {
+          turn.attacksLeft = Math.max(0, attacksPerAction(draft, actor.id, content) - 1);
+          turn.cantripAttackUsed = false;
+        }
       } else if (
         canUseHaste(draft, actor, def) &&
         (turn.actionUsed >= actionsAllowed(draft, actor.id, content) ||
@@ -312,6 +322,7 @@ function payAction(
       } else turn.bonusUsed = true;
     } else if (typeof e === 'object' || def.id === 'standUp') {
       const cost = typeof e === 'object' ? toMeters(e.movement) : (standUpCost(draft, actor.id, content) ?? 0);
+      unpaidMovement = Math.max(0, cost - turn.movementLeft);
       turn.movementLeft = Math.max(0, turn.movementLeft - cost);
     }
   }
@@ -348,6 +359,7 @@ function payAction(
       emit(draft, out, { t: 'item', op: 'consumed', who: actor.id, itemId: source.itemId });
     }
   }
+  return unpaidMovement;
 }
 
 // ─── Розыгрыш ───────────────────────────────────────────────────────────────
@@ -409,11 +421,10 @@ export function resolveActionIn(
   const actor = requireCreature(draft, cmd.actor);
   const targetId = cmdTargets.entities?.[0];
   const target = targetId !== undefined ? draft.entities[targetId] : undefined;
+  const usesChosenSlot = base.costs?.some((x) => x.level === 'chosenSlot') ?? false;
   const resolvedSlot =
     cmd.slotLevel ??
-    (base.spell && base.spell.level > 0 && base.costs?.some((x) => x.level === 'chosenSlot')
-      ? defaultSpellSlotLevel(actor, base, content)
-      : undefined);
+    (usesChosenSlot && (!base.spell || base.spell.level > 0) ? defaultSpellSlotLevel(actor, base, content) : undefined);
   const resolvedOpts = {
     ...opts,
     ...(resolvedSlot !== undefined ? { slotLevel: resolvedSlot } : {}),
@@ -461,9 +472,19 @@ export function resolveActionIn(
     event,
     ...(slotLevel !== undefined ? { slotLevel } : {}),
   };
+  const declaredAt = { ...actor.pos };
+  const aim = target && { ...target.pos };
   openWindowIn(draft, session, 'beforeAction', before, out);
   if (!ableToAct(draft, actor.id, content)) return;
-  if (before.interrupted) {
+  // Forced displacement during a reaction can invalidate an otherwise legal declaration.
+  const moved =
+    declaredAt.x !== actor.pos.x ||
+    declaredAt.z !== actor.pos.z ||
+    aim?.x !== target?.pos.x ||
+    aim?.z !== target?.pos.z;
+  const lostTarget =
+    !mode.free && moved && !validateAction(draft, cmd.actor, cmd.action, cmdTargets, opts, content, map).ok;
+  if (before.interrupted || lostTarget) {
     // Прерванное действие тратит экономию хода, но НЕ ячейку, НЕ лимиты, НЕ расходники и НЕ прежнюю концентрацию.
     if (!mode.free) {
       const { limits: _l, ...noLimits } = def;
@@ -475,11 +496,12 @@ export function resolveActionIn(
   const speedBefore = speedOf(draft, actor.id, content);
   const alreadyDashing = activeStatusIds(actor, content).has('dashing');
   const hadSteadyAim = activeStatusIds(actor, content).has('steadyAim');
-  if (!mode.free) payAction(draft, actor, def, weapon, cmd, source, content, out);
+  const unpaidMovement = mode.free ? 0 : payAction(draft, actor, def, weapon, cmd, source, content, out);
   if (def.id === 'steadyAim' && draft.combat?.turn.actorId === actor.id) {
     draft.combat.turn.steadyAimUsed = true;
     draft.combat.turn.movementLeft = 0;
   }
+  if (!mode.free && def.spell && def.costs?.some((cost) => cost.res === 'spellSlot')) event.spentSlot = true;
   const concentration = def.spell?.concentration === true;
   if (concentration) {
     startConcentration(draft, actor.id, def.id, content, out);
@@ -530,7 +552,7 @@ export function resolveActionIn(
   const baseCtx: EffectContext = {
     roles,
     event,
-    ...(def.id === 'divineSmite' || def.id === 'searingSmite'
+    ...(SMITE_ACTION_IDS.has(def.id)
       ? {
           crit:
             target?.statuses.some(
@@ -573,11 +595,13 @@ export function resolveActionIn(
       !featuresOf(actor, content).includes('twoWeaponFighting');
     const propId = targets.props[0];
     const aim = first !== undefined ? draft.entities[first]?.pos : map?.def.props.find((p) => p.id === propId)?.pos;
+    const castBonuses = def.spell ? new Set<string>() : undefined;
     for (const id of targets.entities) {
       const req = fromAction(draft, actor, def, id, content, cmd.itemId);
       if (!req) continue;
       const full: AttackRequest = {
         ...req,
+        ...(castBonuses ? { castBonuses } : {}),
         ...(slotLevel !== undefined ? { slotLevel } : {}),
         ...(light ? { noAbilityModToDamage: true } : {}),
         ...(unarmedLineage(def, content) && res.attack === 'unarmed' ? { ability: unarmedAbility } : {}),
@@ -588,7 +612,17 @@ export function resolveActionIn(
       const req = fromAction(draft, actor, def, actor.id, content, cmd.itemId);
       if (!req) continue;
       const { target: _t, ...rest } = req;
-      performAttack(draft, session, { ...rest, prop: pid, ...(slotLevel !== undefined ? { slotLevel } : {}) }, out);
+      performAttack(
+        draft,
+        session,
+        {
+          ...rest,
+          prop: pid,
+          ...(castBonuses ? { castBonuses } : {}),
+          ...(slotLevel !== undefined ? { slotLevel } : {}),
+        },
+        out,
+      );
     }
     if (aim && res.attack === 'rangedWeapon' && weapon.slot && weapon.def?.weapon?.properties.includes('thrown'))
       dropThrown(draft, actor, weapon.slot, aim, out);
@@ -655,7 +689,8 @@ export function resolveActionIn(
       autoSpellBonusApplied = true;
       const firstDmg = (def.outcomes.always ?? []).find(isTargetDamage);
       const firstType = firstDmg && firstDmg.type !== 'weapon' ? firstDmg.type : undefined;
-      const spellMods = collectModifiers(draft, actor.id, content, { roles: { target: id }, event });
+      const autoBonusEvent: EvalEvent = { ...event, ...(firstType ? { damageTypes: [firstType] } : {}) };
+      const spellMods = collectModifiers(draft, actor.id, content, { roles: { target: id }, event: autoBonusEvent });
       const bonusGroups: DamageGroup[] = [];
       const vctx = valueContext(draft, content, { ...baseCtx, roles: { ...roles, self: actor.id, target: id } });
       for (const m of spellMods) {
@@ -666,7 +701,7 @@ export function resolveActionIn(
         const value: ValueExpr = f === 1 ? m.mod.value : { mul: [m.mod.value, f] };
         const bonusCtx =
           m.source.entity !== undefined ? { ...vctx, roles: { ...vctx.roles, source: m.source.entity } } : vctx;
-        addGroup(bonusGroups, type, rollDamage(value, bonusCtx, draft.rng, false, type));
+        addGroup(bonusGroups, type, rollDamage(value, bonusCtx, draft.rng, false, type, def.id));
       }
       if (bonusGroups.length > 0) {
         dealDamage(
@@ -718,7 +753,15 @@ export function resolveActionIn(
       const repeatDash =
         alreadyDashing &&
         out.slice(from, to).some((e) => e.t === 'statusApplied' && e.target === actor.id && e.statusId === 'dashing');
-      const delta = speed - speedBefore + (repeatDash ? speed / 2 : 0);
+      const pounce = out
+        .slice(from, to)
+        .some((e) => e.t === 'statusApplied' && e.target === actor.id && e.statusId === 'instinctivePounce');
+      const delta =
+        speed -
+        speedBefore +
+        (repeatDash ? speed / 2 : 0) +
+        (pounce ? halfSpeed(draft, actor.id, content) : 0) -
+        unpaidMovement;
       if (delta !== 0) turn.movementLeft = Math.max(0, turn.movementLeft + delta);
     }
   }
@@ -807,12 +850,17 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
       openWindowIn(draft, session, op.window, cloneState(op.ctx), out);
       return;
     case 'turnStart':
+      // Ticks can prompt too; keep both boundaries inside the replayable operation.
+      tickStatuses(draft, { phase: 'turnStart', actor: op.who }, session.content, out, session.hooks());
+      if (draft.combat?.turn.actorId === op.who && draft.entities[op.who])
+        draft.combat.turn.movementLeft = speedOf(draft, op.who, session.content);
       turnStartIn(draft, session, op.who, out);
       return;
     case 'turnEnd':
       pulseGuardians(draft, session, op.who, out);
       auraTurn(draft, session, op.who, 'turnEnd', out);
       hazardTurn(draft, session, op.who, 'turnEnd', out);
+      tickStatuses(draft, { phase: 'turnEnd', actor: op.who }, session.content, out, session.hooks());
       return;
   }
 }
@@ -998,13 +1046,35 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
     (draft.combat?.groupDone !== undefined && draft.combat.groupDone.length > 0);
   if (inSharedGroup) {
     resetUsage(draft, ['turn'], [who]);
+    const doneSet = new Set(draft.combat?.groupDone ?? []);
+    const victimSuffix = `:${who}`;
+    for (const e of Object.values(draft.entities)) {
+      if (e.id === who || !e.usage) continue;
+      const doneCaster = doneSet.has(e.id);
+      const next: Record<string, number> = {};
+      let changed = false;
+      for (const [k, v] of Object.entries(e.usage)) {
+        const isAuraOrGuard = k.startsWith('turn|aura:') || k.startsWith('turn|guardians:');
+        const clearForVictim = isAuraOrGuard && k.endsWith(victimSuffix);
+        const clearForDoneCaster = doneCaster && isAuraOrGuard;
+        if (clearForVictim || clearForDoneCaster) {
+          changed = true;
+          continue;
+        }
+        next[k] = v;
+      }
+      if (changed) {
+        if (Object.keys(next).length > 0) e.usage = next;
+        else delete e.usage;
+      }
+    }
   } else {
     resetUsage(draft, ['turn']);
   }
   const c = draft.entities[who];
   if (!c) return;
   if (c.concentration?.expiresAtRound !== undefined && (draft.combat?.round ?? 0) >= c.concentration.expiresAtRound)
-    endConcentration(draft, who, session.content, out);
+    endConcentration(draft, who, session.content, out, { expiredNaturally: true });
   const speedBefore = speedOf(draft, who, session.content);
   // Перезарядка способностей монстра (`limits.recharge`): к6 в начале его хода.
   for (const key of Object.keys(c.usage ?? {})) {
@@ -1021,7 +1091,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   }
   // Start-of-turn auras run BEFORE death saves so Aura of Life heals a 0-HP ally to 1 HP before rolling death saves.
   auraTurn(draft, session, who, 'turnStart', out);
-  if (draft.entities[who]?.life.state === 'downed') rollDeathSave(draft, who, session.content, out);
+  if (draft.entities[who]?.life.state === 'downed') rollDeathSave(draft, who, session.content, out, session);
   // Ongoing spell damage needs a replayable session for reaction windows and afterEvents.
   for (const burn of c.statuses.filter((s) => s.statusId === 'searing')) {
     const level = Number(burn.params?.slotLevel ?? 1);
@@ -1034,6 +1104,8 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
     );
   }
   hazardTurn(draft, session, who, 'turnStart', out);
+  if (c.life.state === 'alive' && !activeStatusIds(c, session.content).has('banished'))
+    openWindowIn(draft, session, 'turnStart', { actor: who }, out);
   // Движение хода считалось при `newTurnState` (без сознания — 0): очнувшийся (натуральная 20 / Aura of Life) и прочие
   // перемены скорости в начале хода — как после действия.
   const turn = draft.combat?.turn;
@@ -1059,6 +1131,9 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
       if (turn && turn.actorId === who) {
         turn.actionUsed = Math.max(turn.actionUsed, actionsAllowed(draft, who, session.content));
         turn.bonusUsed = true;
+        turn.hasteUsed = true;
+        turn.surgeActionsLeft = 0;
+        turn.confusedLocked = true;
         turn.movementLeft = 0;
       }
     };

@@ -214,7 +214,7 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
     ability = parts.ability;
     proficient = parts.proficient;
     info = { kind: 'attack', ability, attack: parts.info };
-    const snapshot = parts.info.via === 'spell' ? c.summon?.spellMod : undefined;
+    const snapshot = c.summon?.spellMod;
     base.push({ label: `rules.ability.${ability}`, value: snapshot ?? abilityMod(score(ability)) });
     if (parts.proficient) base.push({ label: 'rules.roll.proficiency', value: pb });
   } else {

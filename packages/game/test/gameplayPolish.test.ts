@@ -628,11 +628,11 @@ describe('gameplay & rules polish regressions', () => {
       expect(firstRoll && 'key' in firstRoll.text ? firstRoll.text.key : '').toBe('ui.log.roll.attack');
       expect(secondRoll?.text).toEqual({
         key: 'ui.log.roll.adjusted',
-        params: { from: 12, to: 16, vs: 16 },
+        params: { from: 12, to: 16, kind: { key: 'ui.fact.ac' }, vs: 16 },
       });
       expect(thirdRoll?.text).toEqual({
         key: 'ui.log.roll.adjustedTarget',
-        params: { total: 16, from: 16, to: 21 },
+        params: { total: 16, kind: { key: 'ui.fact.ac' }, from: 16, to: 21 },
       });
       // Both RU and EN base localization tables contain the new adjusted keys.
       for (const k of ['ui.log.roll.adjusted', 'ui.log.roll.adjustedTarget', 'ui.log.roll.adjustedNoTarget']) {

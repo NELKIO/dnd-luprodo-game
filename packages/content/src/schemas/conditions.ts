@@ -75,6 +75,7 @@ const predicateUnion = z.union([
     id: IdSchema.optional(),
     isSpell: z.boolean().optional(),
     spellLevelMin: z.number().int().min(0).max(9).optional(),
+    spentSlot: z.boolean().optional(),
     spellSchool: z.string().min(1).optional(),
   }),
   z.strictObject({

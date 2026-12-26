@@ -420,7 +420,7 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
     const ranked = scoreCandidates(st, 'immobile_hero', content, map);
     expect(ranked.some((c) => c.tag.startsWith('dash:'))).toBe(false);
     expect(ranked.some((c) => c.tag.startsWith('dashFallback:'))).toBe(false);
-    expect(ranked[0]?.tag).toBe('dodge');
+    expect(ranked[0]?.tag).toBe('escapeRestraint:escapeRestraint');
   });
 
   it('W2-19: chooseAiReaction проверяет цель/автоисход/врага для Shield и сторону выгоды для changesOutcome', () => {

@@ -57,7 +57,8 @@ export function executeEffect(
       saveEffect(draft, effect, ctx, content, out);
       return;
     case 'move':
-      moveEffect(draft, effect, ctx, content, out);
+      if (moveEffect(draft, effect, ctx, content, out) && effect.onMove)
+        executeEffects(draft, effect.onMove, ctx, content, out);
       return;
     case 'attack':
       attackEffect(draft, effect, ctx, content, out);

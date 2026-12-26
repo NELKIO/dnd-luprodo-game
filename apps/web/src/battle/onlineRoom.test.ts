@@ -389,7 +389,15 @@ describe('hostless battle room', () => {
     expect(lobby(host).config.beta).toEqual([]);
     guest.submitSlot('beta', { ...makeTemplateSlot(config, 'beta', 'kairen'), slotId: 'ok_kairen' });
     await flush();
-    expect(lobby(host).config.beta.map((s) => s.slotId)).toEqual(['ok_kairen']);
+    expect(lobby(host).config.beta.map((s) => s.slotId)).toEqual(['beta_1']);
+    expect(lobby(host).config.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''))).toEqual([
+      'kairen',
+    ]);
+    // Colliding client slotIds must both be accepted with unique authoritative slotIds.
+    guest.submitSlot('beta', { ...makeTemplateSlot(config, 'beta', 'pim'), slotId: 'dup_slot' });
+    guest.submitSlot('beta', { ...makeTemplateSlot(config, 'beta', 'ilvera'), slotId: 'dup_slot' });
+    await flush();
+    expect(lobby(host).config.beta.map((s) => s.slotId)).toEqual(['beta_1', 'beta_2', 'beta_3']);
 
     const engine = roomEngine('HYGIENE123');
     const circular: Record<string, unknown> = { t: 'setReady' };

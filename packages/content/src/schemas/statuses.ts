@@ -122,6 +122,7 @@ const modifierUnion = z.union([
   z.strictObject({
     ...mod,
     m: z.literal('damageBonus'),
+    oncePerCast: z.boolean().optional(),
     on: z.strictObject({ attack: z.enum(['melee', 'ranged', 'weapon', 'spell']).optional() }),
     value: ValueExprSchema,
     type: DamageTypeSchema.optional(),
@@ -245,6 +246,7 @@ export const StatusDefSchema: z.ZodType<StatusDef> = z.strictObject({
     .strictObject({ radius: DistanceSchema, affects: ConditionSchema, apply: IdSchema, los: z.boolean().optional() })
     .optional(),
   auras: z.array(AuraDefSchema).optional(),
+  permanentBanish: z.boolean().optional(),
   visibility: z
     .strictObject({ portrait: z.boolean().optional(), log: z.boolean().optional(), overhead: z.boolean().optional() })
     .optional(),

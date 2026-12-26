@@ -378,7 +378,79 @@ export const classActions: ActionDef[] = [
     outcomes: { always: [{ e: 'resource', who: 'self', res: 'action', delta: 1 }] },
     limits: { per: 'turn', count: 1 },
   }),
-  // Плут.
+  ...(['convertSlot', 'createSlot'] as const).map((id) => {
+    const convert = id === 'convertSlot';
+    const options = [2, 3, 5, 6].map((amount, i) => {
+      const level = i + 1;
+      const patch: Pick<ActionDef, 'costs' | 'outcomes'> = convert
+        ? {
+            costs: [{ res: 'spellSlot', amount: 1, level }],
+            outcomes: { always: [{ e: 'resource', res: 'sorceryPoints', delta: level }] },
+          }
+        : {
+            costs: [{ res: 'sorceryPoints', amount }],
+            outcomes: { always: [{ e: 'resource', res: 'spellSlot', delta: 1, level }] },
+          };
+      return A.variant(id, `slot${level}`, patch);
+    });
+    return A.action(id, {
+      icon: 'magic',
+      tags: [],
+      economy: convert ? 'free' : 'bonus',
+      targeting: { type: 'self' },
+      resolution: { kind: 'auto' },
+      outcomes: {},
+      ...options[0]?.patch,
+      variants: options,
+    });
+  }),
+  ...(
+    [
+      ['divineStrike', ['radiant', 'necrotic']],
+      ['primalStrike', ['lightning', 'cold', 'fire', 'thunder']],
+    ] as const
+  ).map(([id, types]) => {
+    const select = (type: string): Effect[] => [
+      { e: 'removeStatus', from: 'self', status: { group: id } },
+      ...(type === types[0] ? [] : [selfStatus(`${id}_${type}`, END_OF_MY_TURN)]),
+    ];
+    return A.action(id, {
+      icon: 'magic',
+      tags: [],
+      economy: 'free',
+      targeting: { type: 'self' },
+      requires: { p: 'isOwnTurn', who: 'self' },
+      resolution: { kind: 'auto' },
+      outcomes: { always: select(types[0]) },
+      variants: types.map((type) => A.variant(id, type, { outcomes: { always: select(type) } })),
+    });
+  }),
+  // Плут. Выбор бесплатный; кость тратится только при срабатывании Скрытой атаки.
+  ...(
+    [
+      ['cunningStrikeTrip', 'prone'],
+      ['cunningStrikePoison', 'poisoned'],
+      ['cunningStrikeWithdraw', 'disengage'],
+    ] as const
+  ).map(([id, icon]) =>
+    A.action(id, {
+      icon,
+      tags: [],
+      economy: 'free',
+      requires: { all: [{ p: 'isOwnTurn', who: 'self' }, { not: { p: 'hasStatus', who: 'self', status: id } }] },
+      targeting: { type: 'self' },
+      resolution: { kind: 'auto' },
+      outcomes: { always: [selfStatus(id, END_OF_MY_TURN)] },
+    }),
+  ),
+  A.action('withdrawStep', {
+    icon: 'disengage',
+    tags: ['movement'],
+    economy: 'free',
+    targeting: { type: 'point', range: { ft: 120 } },
+    resolution: { kind: 'auto' },
+    outcomes: { once: [{ e: 'move', kind: 'shift', who: 'self', d: { ft: 120 }, provokes: false }] },
+  }),
   A.action('cunningDash', {
     icon: 'cunning-dash',
     tags: ['movement'],
@@ -968,20 +1040,20 @@ export const monsterActions: ActionDef[] = [
     },
   }),
   A.action('faithfulHoundBite', {
-    icon: 'bite',
-    tags: ['attack', 'harmful'],
+    icon: 'faithful-hound',
+    tags: ['harmful'],
     economy: 'action',
     targeting: { type: 'creature', range: 'reach' },
-    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
     outcomes: {
-      onHit: [{ e: 'damage', amount: { dice: '4d8' }, type: 'piercing' }],
+      onSaveFail: [{ e: 'damage', amount: { dice: '4d8' }, type: 'force' }],
     },
   }),
   A.action('giantInsectPoisonJab', {
     icon: 'bite',
     tags: ['attack', 'harmful'],
     economy: 'action',
-    targeting: { type: 'creature', range: 'reach' },
+    targeting: { type: 'creature', range: { ft: 10 } },
     resolution: { kind: 'attack', attack: 'meleeSpell' },
     outcomes: {
       onHit: [

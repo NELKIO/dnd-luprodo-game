@@ -249,11 +249,14 @@ const rank = (primary: readonly Ability[], a: Ability) => {
 
 export function setBonusMode(content: ContentBundle, d: CharacterDraft, mode: BackgroundBonusMode): CharacterDraft {
   if (bonusMode(d) === mode) return d;
-  return { ...d, backgroundBonuses: defaultBonuses(content, d.classId, d.backgroundId, mode) };
+  return reconcileTraining(content, {
+    ...d,
+    backgroundBonuses: defaultBonuses(content, d.classId, d.backgroundId, mode),
+  });
 }
 
 /** +2 или +1 на характеристику в режиме +2/+1: при совпадении с другим бонусом бонусы меняются местами. */
-export function setBonus(d: CharacterDraft, ability: Ability, amount: 1 | 2): CharacterDraft {
+export function setBonus(d: CharacterDraft, ability: Ability, amount: 1 | 2, content?: ContentBundle): CharacterDraft {
   const cur = d.backgroundBonuses;
   const holder = (n: number) => (Object.keys(cur) as Ability[]).find((a) => cur[a] === n);
   let major = holder(2);
@@ -268,7 +271,8 @@ export function setBonus(d: CharacterDraft, ability: Ability, amount: 1 | 2): Ch
   const next: CharacterDraft['backgroundBonuses'] = {};
   if (major) next[major] = 2;
   if (minor && minor !== major) next[minor] = 1;
-  return { ...d, backgroundBonuses: next };
+  const updated = { ...d, backgroundBonuses: next };
+  return content ? reconcileTraining(content, updated) : updated;
 }
 
 /** Canonical slot order: locked background, class picks, then Skillful (even for an in-class skill). */
@@ -285,7 +289,7 @@ export function normalizeSkills(
   const current = unique(d.skills).filter((s) => all.includes(s) && !required.includes(s));
   // Resolve fixed proficiencies independently: a newly gained feat (e.g. Skilled)
   // can grant a skill already in a class or Skillful slot.
-  const fixed = fill ? (levelOptions(content, { ...d, skills: [] })?.proficientSkills ?? []) : [];
+  const fixed = fill ? opts.fixedSkills : [];
   const available = (s: Skill) => !required.includes(s) && !fixed.includes(s);
   const candidates = current.filter((s) => opts.skills.includes(s));
   const picks = (
@@ -562,28 +566,23 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
       }
     }
     if (!slotResult && chosenId && chosenId !== 'asi') {
-      const abilities = cat.featAbilityOptions[chosenId] ?? [];
+      const clsSaves: readonly Ability[] = content.classes[d.classId]?.saves ?? [];
+      const rawAbilities = cat.featAbilityOptions[chosenId] ?? [];
+      const abilities = chosenId === 'resilient' ? rawAbilities.filter((a) => !clsSaves.includes(a)) : rawAbilities;
       if (abilities.length > 0) {
         const preferred = unique([
           ...(raw.featId === chosenId && raw.featAbility && abilities.includes(raw.featAbility)
             ? [raw.featAbility]
             : []),
           ...(chosenId === 'resilient' && abilities.includes('con') ? ['con' as const] : []),
+          ...(chosenId === 'resilient' && abilities.includes('wis') ? ['wis' as const] : []),
           ...abilities,
         ]);
-        const target = preferred.find((a) => totals[a] + 1 <= 20);
+        const target = preferred.find((a) => totals[a] + 1 <= 20) ?? preferred[0];
         if (target) {
-          totals[target] += 1;
+          totals[target] = Math.min(20, totals[target] + 1);
           usedFeats.add(featKey(chosenId) ?? chosenId);
           slotResult = { featId: chosenId, featAbility: target };
-        } else {
-          const fallback = initial.feats.find(
-            (f) => f !== 'asi' && !cat.featAbilityOptions[f]?.length && !usedFeats.has(featKey(f) ?? f),
-          );
-          if (fallback) {
-            usedFeats.add(featKey(fallback) ?? fallback);
-            slotResult = { featId: fallback };
-          }
         }
       } else {
         usedFeats.add(featKey(chosenId) ?? chosenId);
@@ -613,6 +612,7 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
     'primalOrderId',
     'blessedStrikesId',
     'elementalFuryId',
+    'elementalAffinityId',
     'speciesLineageId',
     'originFeatId',
   ] as const) {
@@ -648,6 +648,8 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
   else delete next.metamagicIds;
   next.skills = normalizeSkills(content, next, true, choices);
   const opts = levelOptions(content, next) ?? choices;
+  if (opts.studentSkill) next.studentSkill = opts.studentSkill;
+  else delete next.studentSkill;
   if (opts.expertiseLimit)
     next.expertiseSkills = complete(opts.expertiseSkills, opts.expertiseOptions, opts.expertiseLimit);
   else delete next.expertiseSkills;
@@ -656,9 +658,24 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
     selected.filter((id) => pool.includes(id) && !opts.alwaysPreparedSpells.includes(id)).slice(0, cap);
   next.cantrips = electives(d.cantrips, opts.cantrips, opts.cantripLimit);
   next.spells = electives(d.spells, opts.spells, opts.spellLimit);
+  const bookOpts = levelOptions(content, next) ?? opts;
+  if (bookOpts.savantPool.length) next.savantSpells = complete(bookOpts.savantSpells, bookOpts.savantPool, 2);
+  else delete next.savantSpells;
+  if (opts.preparedSpellLimit) {
+    next.preparedSpells = electives(
+      d.preparedSpells ?? next.spells,
+      [...next.spells, ...(next.savantSpells ?? [])],
+      opts.preparedSpellLimit,
+    );
+  } else delete next.preparedSpells;
   if (opts.magicalDiscoveriesLimit > 0) {
-    const source = d.magicalDiscoveriesSpells ?? opts.magicalDiscoveriesSpells;
-    next.magicalDiscoveriesSpells = electives(source, opts.magicalDiscoveriesOptions, opts.magicalDiscoveriesLimit);
+    // Исключаем уже выбранные в draft.spells заклинания, а автозаполнение новых слотов делает fillNewlyUnlockedSpells в setLevel.
+    const source = d.magicalDiscoveriesSpells ?? [];
+    next.magicalDiscoveriesSpells = electives(
+      source,
+      opts.magicalDiscoveriesOptions,
+      opts.magicalDiscoveriesLimit,
+    ).filter((id) => !next.spells.includes(id));
   } else delete next.magicalDiscoveriesSpells;
   const equipment = { ...next.equipment };
   for (const slot of EQUIP_SLOTS) {
@@ -711,6 +728,12 @@ export function setPrimalOrder(content: ContentBundle, d: CharacterDraft, id: st
 export function setBlessedStrikes(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
   return levelOptions(content, d)?.blessedStrikesOptions.includes(id)
     ? reconcileTraining(content, { ...d, blessedStrikesId: id })
+    : d;
+}
+
+export function setElementalAffinity(content: ContentBundle, d: CharacterDraft, id: string): CharacterDraft {
+  return levelOptions(content, d)?.elementalAffinityOptions.includes(id)
+    ? reconcileTraining(content, { ...d, elementalAffinityId: id })
     : d;
 }
 
@@ -783,7 +806,6 @@ export function setClass(
     backgroundBonuses: defaultBonuses(content, classId, d.backgroundId, bonusMode(d)),
     ...(d.featId ? { featId: d.featId } : {}),
     ...(d.featAbility ? { featAbility: d.featAbility } : {}),
-    ...(d.extraFeats ? { extraFeats: d.extraFeats } : {}),
     ...(d.speciesLineageId ? { speciesLineageId: d.speciesLineageId } : {}),
     ...(d.originFeatId ? { originFeatId: d.originFeatId } : {}),
     appearance: previewAppearance(
@@ -838,6 +860,16 @@ const SIGNATURE_SPELL_ORDER: readonly string[] = [
   'invisibility',
 ];
 
+function spellCircleOf(content: ContentBundle, id: string): number {
+  const reaction = content.reactions[id];
+  const slot = reaction?.cost.find((r) => r.res === 'spellSlot');
+  return (
+    content.actions[id]?.spell?.level ??
+    reaction?.minSlotLevel ??
+    (slot ? (typeof slot.level === 'number' ? slot.level : 1) : 0)
+  );
+}
+
 function fillNewlyUnlockedSpells(
   content: ContentBundle,
   selected: string[],
@@ -851,8 +883,8 @@ function fillNewlyUnlockedSpells(
   const candidates = pool
     .filter((id) => !taken.has(id))
     .sort((a, b) => {
-      const la = content.actions[a]?.spell?.level ?? 0;
-      const lb = content.actions[b]?.spell?.level ?? 0;
+      const la = spellCircleOf(content, a);
+      const lb = spellCircleOf(content, b);
       if (lb !== la) return lb - la;
       const ia = SIGNATURE_SPELL_ORDER.indexOf(a);
       const ib = SIGNATURE_SPELL_ORDER.indexOf(b);
@@ -893,9 +925,19 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
           content,
           next.spells,
           opts.spells,
-          opts.alwaysPreparedSpells,
+          [...opts.alwaysPreparedSpells, ...opts.savantSpells],
           opts.spellLimit,
           addSpells,
+        );
+      }
+      if (opts.preparedSpellLimit) {
+        next.preparedSpells = fillNewlyUnlockedSpells(
+          content,
+          next.preparedSpells ?? [],
+          [...next.spells, ...opts.savantSpells],
+          opts.alwaysPreparedSpells,
+          opts.preparedSpellLimit,
+          opts.preparedSpellLimit - (prevOpts?.preparedSpellLimit ?? 0),
         );
       }
       const addDiscoveries = Math.max(0, opts.magicalDiscoveriesLimit - (prevOpts?.magicalDiscoveriesLimit ?? 0));
@@ -926,12 +968,13 @@ export function setSubclass(content: ContentBundle, d: CharacterDraft, subclassI
 
 // ——— Характеристики ———
 
-export function setAbilityMethod(d: CharacterDraft, method: AbilityMethod): CharacterDraft {
+export function setAbilityMethod(d: CharacterDraft, method: AbilityMethod, content?: ContentBundle): CharacterDraft {
   if (d.abilityMethod === method) return d;
   if (method === 'pointBuy') {
     // Стандартный набор стоит ровно 27 очков — значения переносятся как есть.
     const base = pointBuySpent(d.baseAbilities).valid ? { ...d.baseAbilities } : allEights();
-    return { ...d, abilityMethod: method, baseAbilities: base };
+    const updated = { ...d, abilityMethod: method, baseAbilities: base };
+    return content ? reconcileTraining(content, updated) : updated;
   }
   // Стандартный набор: значения раздаются в порядке текущих оценок.
   const order = [...ABILITY_KEYS].sort((a, b) => d.baseAbilities[b] - d.baseAbilities[a]);
@@ -939,7 +982,8 @@ export function setAbilityMethod(d: CharacterDraft, method: AbilityMethod): Char
   order.forEach((a, i) => {
     base[a] = STANDARD_ARRAY[i] ?? 8;
   });
-  return { ...d, abilityMethod: method, baseAbilities: base };
+  const updated = { ...d, abilityMethod: method, baseAbilities: base };
+  return content ? reconcileTraining(content, updated) : updated;
 }
 
 const allEights = (): Record<Ability, number> => ({ str: 8, dex: 8, con: 8, int: 8, wis: 8, cha: 8 });
@@ -957,7 +1001,7 @@ export function canStepAbility(d: CharacterDraft, a: Ability, delta: 1 | -1): bo
   return spent <= POINT_BUY_BUDGET;
 }
 
-export function stepAbility(d: CharacterDraft, a: Ability, delta: 1 | -1): CharacterDraft {
+export function stepAbility(d: CharacterDraft, a: Ability, delta: 1 | -1, content?: ContentBundle): CharacterDraft {
   if (!canStepAbility(d, a, delta)) return d;
   const base = { ...d.baseAbilities };
   const v = base[a];
@@ -969,7 +1013,8 @@ export function stepAbility(d: CharacterDraft, a: Ability, delta: 1 | -1): Chara
     if (holder) base[holder] = v;
     base[a] = target;
   } else base[a] = v + delta;
-  return { ...d, baseAbilities: base };
+  const updated = { ...d, baseAbilities: base };
+  return content ? reconcileTraining(content, updated) : updated;
 }
 
 // ——— Навыки и магия ———
@@ -978,6 +1023,14 @@ export function stepAbility(d: CharacterDraft, a: Ability, delta: 1 | -1): Chara
 export function toggleLimited<T>(list: readonly T[], value: T, limit: number): T[] {
   if (list.includes(value)) return list.filter((v) => v !== value);
   return list.length >= limit ? [...list] : [...list, value];
+}
+
+export function toggleSpell(d: CharacterDraft, id: string, opts: LevelOptions): CharacterDraft {
+  if (opts.savantSpells.includes(id)) return d;
+  const spells = toggleLimited(d.spells, id, opts.spellLimit);
+  if (!opts.preparedSpellLimit) return { ...d, spells };
+  const prepared = d.preparedSpells ?? opts.preparedSpells;
+  return { ...d, spells, preparedSpells: prepared.filter((s) => spells.includes(s) || opts.savantSpells.includes(s)) };
 }
 
 /** Exact-count choices are atomic swaps. Never serialize a half-finished selection. */
@@ -1037,6 +1090,7 @@ export function toggleSkill(content: ContentBundle, d: CharacterDraft, s: Skill,
   if (!opts) return d;
   const { required, picks, bonus } = skillSlots(content, d, opts);
   if (required.includes(s) || picks.includes(s) || !catalogOf(content).skills.includes(s)) return d;
+  if (opts.fixedSkills.includes(s) || opts.studentSkill === s) return d;
   const target = opts.skills.includes(s) ? (replace ?? picks[0]) : bonus;
   if (!target || !picks.includes(target)) return d;
   const skills = [...required, ...picks.map((v) => (v === target ? s : v))];

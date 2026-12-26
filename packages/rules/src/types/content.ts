@@ -68,7 +68,15 @@ export type Predicate =
   | { p: 'outcome'; is: 'hit' | 'miss' | 'crit' | 'saveFailed' | 'saveSucceeded' }
   | { p: 'rollHad'; mode: 'advantage' | 'disadvantage' }
   | { p: 'damageType'; in: DamageType[] }
-  | { p: 'action'; tag?: string; id?: ActionId; isSpell?: boolean; spellLevelMin?: number; spellSchool?: string }
+  | {
+      p: 'action';
+      tag?: string;
+      id?: ActionId;
+      isSpell?: boolean;
+      spentSlot?: boolean;
+      spellLevelMin?: number;
+      spellSchool?: string;
+    }
   | { p: 'resource'; who: Subject; res: ResourceId; atLeast: number; level?: number }
   | { p: 'canReact' | 'canSee' | 'isConcentrating' | 'inCombat' | 'isOwnTurn'; who: Subject; target?: Subject }
   | { p: 'inHazard'; who: Subject; hazard?: HazardId | { layer: 'ground' | 'cloud' } }
@@ -138,6 +146,7 @@ export type Effect =
       d: Distance;
       from?: Subject;
       provokes?: boolean;
+      onMove?: Effect[];
     }
   | {
       e: 'attack';
@@ -230,7 +239,7 @@ export interface SpellInfo {
   concentration?: boolean;
   duration: DurationSpec;
   /** `damageDice` — кости основного эффекта заклинания: урон или лечение (Cure Wounds, Healing Word — +2d8 / +2d4). */
-  upcast?: { perSlotAbove: Partial<Record<'damageDice' | 'targets' | 'duration', string | number>> };
+  upcast?: { perSlotAbove: Partial<Record<'damageDice' | 'targets' | 'duration' | 'radius', string | number>> };
   cantripScaling?: { at: [5, 11, 17]; damageDice?: string; targets?: number };
 }
 
@@ -344,6 +353,8 @@ export interface StatusDef extends Provenance {
   aura?: { radius: Distance; affects: Condition; apply: StatusId; los?: boolean };
   /** First-class dynamic auras / emanations projected while this status is active. */
   auras?: AuraDef[];
+  /** When `true`, natural expiry permanently banishes extraplanar creatures (`c.fled = true`). */
+  permanentBanish?: boolean;
   visibility?: { portrait?: boolean; log?: boolean; overhead?: boolean };
 }
 
@@ -375,7 +386,13 @@ export type ModifierBody =
   | { m: 'expertise'; in: string[] }
   | { m: 'ability'; ability: Ability; add?: number; setMin?: number; max?: number; set?: number }
   | { m: 'hpMax'; add: ValueExpr }
-  | { m: 'damageBonus'; on: { attack?: 'melee' | 'ranged' | 'weapon' | 'spell' }; value: ValueExpr; type?: DamageType }
+  | {
+      m: 'damageBonus';
+      on: { attack?: 'melee' | 'ranged' | 'weapon' | 'spell' };
+      value: ValueExpr;
+      type?: DamageType;
+      oncePerCast?: boolean;
+    }
   | { m: 'grant'; actions?: ActionId[]; reactions?: ReactionId[]; features?: FeatureId[] }
   | { m: 'sense'; sense: 'darkvision' | 'blindsight' | 'tremorsense' | 'truesight'; range: Distance }
   | { m: 'tag'; tags: TagId[] };
@@ -456,6 +473,7 @@ export interface FeatureDef extends Provenance {
 }
 
 export type PipelineWindow =
+  | 'turnStart'
   | 'beforeAction'
   | 'afterRoll'
   | 'onHit'
@@ -688,6 +706,9 @@ export interface CreatureTemplate extends Provenance {
   proficiencies: Creature['proficiencies'];
   /** Resilient save already materialized in proficiencies.saves (otherwise the feature defaults to CON). */
   resilientAbility?: Ability;
+  telekineticAbility?: Ability;
+  spellbook?: (ActionId | ReactionId)[];
+  preparedSpells?: (ActionId | ReactionId)[];
   features?: FeatureId[];
   actions?: ActionId[];
   reactions?: ReactionId[];
@@ -715,6 +736,10 @@ export type HazardReaction = 'ignite' | 'douse' | 'freeze' | 'melt' | 'electrify
 
 export interface HazardDef extends Provenance {
   blocksSight?: boolean;
+  /** Magical darkness (can be dispelled by Daylight / Radiance of the Dawn and pierced by Devil's Sight). */
+  magicalDarkness?: boolean;
+  /** When `true`, onEnter/onTurnStart/onTurnEnd fire at most once per turn per creature. */
+  oncePerTurn?: boolean;
   id: HazardId;
   name: LocKey;
   description: LocKey;

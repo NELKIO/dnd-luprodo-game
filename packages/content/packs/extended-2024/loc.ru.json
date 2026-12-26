@@ -29,6 +29,10 @@
   "content.extended-2024.feature.tavernBrawler.name": "Кабацкий драчун",
   "content.extended-2024.reaction.precisionAttack.desc": "Если ваша атака оружием промахнулась, потратьте [[resource:superiorityDice|кость превосходства]] и прибавьте её к броску атаки — промах может стать попаданием. Реакция не тратится.",
   "content.extended-2024.reaction.precisionAttack.name": "Точный удар",
+  "content.extended-2024.reaction.handOfHarm.name": "Длань вреда",
+  "content.extended-2024.reaction.handOfHarm.desc": "Раз за ход при попадании безоружным ударом можно потратить 1 очко фокуса и нанести дополнительный некротический урон: кость боевых искусств + Мдр. С 6-го уровня цель также отравлена до конца вашего следующего хода. Реакция не тратится.",
+  "content.extended-2024.reaction.psionicStrike.name": "Псионический удар",
+  "content.extended-2024.reaction.psionicStrike.desc": "Раз в свой ход при попадании оружием по цели в пределах 9 м можно потратить псионическую кость и нанести дополнительный урон силовым полем: результат кости + Инт. С 7-го уровня при провале спасброска Силы цель также падает ничком. Реакция не тратится.",
   "content.extended-2024.reaction.riposte.desc": "Когда враг промахивается по вам рукопашной атакой, [[rule:reaction|реакцией]] и [[resource:superiorityDice|костью превосходства]] нанесите ответный удар.",
   "content.extended-2024.reaction.riposte.name": "Ответный выпад",
   "content.extended-2024.resource.knowYourEnemy.desc": "Одно бесплатное применение «Знай своего врага» за долгий отдых.",
@@ -39,6 +43,6 @@
   "content.extended-2024.status.enemyAnalyzed.name": "Изученная цель",
   "content.extended-2024.subclass.assassin.desc": "Плут, бьющий первым и наверняка.",
   "content.extended-2024.subclass.assassin.name": "Убийца",
-  "content.extended-2024.subclass.battleMaster.desc": "Боец-тактик: приёмы на костях превосходства.",
+  "content.extended-2024.subclass.battleMaster.desc": "Воин-тактик: приёмы на костях превосходства.",
   "content.extended-2024.subclass.battleMaster.name": "Мастер боевых искусств"
 }

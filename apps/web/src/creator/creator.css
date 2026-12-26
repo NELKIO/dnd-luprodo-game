@@ -294,12 +294,13 @@
   display: flex;
   position: sticky;
   top: 0;
-  z-index: 2;
+  z-index: 3;
   background: var(--cc-surface);
   box-shadow:
     0 -18px var(--cc-surface),
-    0 6px 12px #10090699;
-  border-block: 1px solid var(--cc-line);
+    0 8px 16px #0a0604cc;
+  border-top: 1px solid var(--cc-line);
+  border-bottom: 2px solid var(--cc-line-hi);
   overflow-x: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--cc-line-hi) transparent;
@@ -1199,6 +1200,15 @@
   min-width: 0;
 }
 
+.cc-savant-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.cc-pills .cc-savant-choice > select,
 .cc-asi .cc-asi__row > select,
 .cc-equip .cc-equip__row > select {
   min-width: 0;
@@ -2379,6 +2389,7 @@
   .cc-spell-grid .cc-card {
     min-height: 44px;
   }
+  .cc-pills .cc-savant-choice > select,
   .cc-asi .cc-asi__row > select,
   .cc-equip .cc-equip__row > select {
     height: 44px;

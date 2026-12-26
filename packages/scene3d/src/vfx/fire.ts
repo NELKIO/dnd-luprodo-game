@@ -156,11 +156,11 @@ export function fireSurface(
 }
 
 /** Огненный шар (взрыв бочки или заклинание): вспышка, выразительные языки огня, кольцо дыма, крупные угли. */
-export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spellRadius?: number): number {
+export function fireball(ps: ParticleSystem, at: THREE.Vector3, scale = 1, spellRadius?: number, speed = 1): number {
   const s = Math.min(Math.max(scale, 0.5), 1.35);
   const countScale = Math.sqrt(Math.max(0.4, scale));
   if (spellRadius !== undefined) {
-    ps.combat?.fireball(at, spellRadius);
+    ps.combat?.fireball(at, spellRadius, speed);
     // Яркие крупные угли, поднимающиеся по всей площади взрыва (без лишнего овердро).
     ps.emit(
       {

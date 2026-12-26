@@ -13,6 +13,7 @@
  */
 import { auraMatchesRecipient, collectActiveAuras } from '../combat/auras';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
+import { touchesHazard } from '../combat/hazards';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { ABILITIES, abilityMod, toMeters } from '../math/abilities';
 import { evaluateValue, hasDice } from '../math/values';
@@ -22,7 +23,7 @@ import type { EntityId, LocKey, Subject } from '../types/core';
 import type { Creature, GameState, StatusInstance } from '../types/state';
 
 export interface ModifierSource {
-  kind: 'status' | 'feature' | 'class' | 'item';
+  kind: 'status' | 'feature' | 'class' | 'item' | 'hazard';
   /** statusId / featureId / classId или subclassId / defId предмета. */
   id: string;
   /** Экземпляр статуса (для подразумеваемых состояний — экземпляр, который их подразумевает). */
@@ -111,33 +112,44 @@ function fromStatuses(c: Creature, content: ContentBundle, out: ActiveModifier[]
       if (ability) modifiers.push({ m: 'rollMode', on: { roll: 'check', ability }, mode: 'disadvantage' });
     }
     if (id === 'wildShape') {
-      const formName = typeof inst.params?.form === 'string' ? inst.params.form : undefined;
-      if (formName === 'polarBear' || formName === 'giantConstrictor') {
-        const form = resolveBeastForm(inst.params);
-        const actions = beastFormActions(inst.params, content);
-        const granted = [...actions, ...(content.actions.revertWildShape ? ['revertWildShape'] : [])];
-        modifiers.push({ m: 'grant', actions: granted });
-        const moonAc = featuresOf(c, content).includes('circleForms')
-          ? Math.max(form.ac, 13 + abilityMod(c.abilities.wis))
-          : form.ac;
-        modifiers.push({ m: 'ac', formula: { base: moonAc, abilities: [] } });
-        if (form.speedFt > 30) modifiers.push({ m: 'speed', add: { ft: form.speedFt - 30 } });
-      } else {
-        const dire = formName === 'direWolf';
-        modifiers.push({ m: 'grant', actions: [dire ? 'direBite' : 'beastBite', 'revertWildShape'] });
-        if (dire) modifiers.push({ m: 'speed', add: { ft: 10 } }, { m: 'ac', formula: { base: 14, abilities: [] } });
+      const formName = typeof inst.params?.form === 'string' ? inst.params.form : 'wolf';
+      const form = resolveBeastForm({ ...inst.params, form: formName });
+      for (let i = modifiers.length - 1; i >= 0; i--) {
+        const m = modifiers[i]?.m;
+        if (m === 'speed' || m === 'ac') modifiers.splice(i, 1);
       }
+      const actions =
+        formName === 'polarBear' || formName === 'giantConstrictor'
+          ? beastFormActions(inst.params, content)
+          : [formName === 'direWolf' ? 'direBite' : 'beastBite'];
+      const granted = [...actions, ...(content.actions.revertWildShape ? ['revertWildShape'] : [])];
+      modifiers.push(
+        { m: 'grant', actions: granted },
+        { m: 'ability', ability: 'str', set: form.str },
+        { m: 'ability', ability: 'dex', set: form.dex },
+        { m: 'ability', ability: 'con', set: form.con },
+      );
+      const moonAc = featuresOf(c, content).includes('circleForms')
+        ? Math.max(form.ac, 13 + abilityMod(c.abilities.wis))
+        : form.ac;
+      modifiers.push({ m: 'ac', formula: { base: moonAc, abilities: [] } });
     }
     if (id === 'polymorph') {
       const form = resolveBeastForm(inst.params);
       const actions = beastFormActions(inst.params, content);
-      const granted = [...actions, ...(content.actions.revertPolymorph ? ['revertPolymorph'] : [])];
+      const granted = [
+        ...actions,
+        ...(inst.sourceId === c.id && content.actions.revertPolymorph ? ['revertPolymorph'] : []),
+      ];
       modifiers.push(
         { m: 'tag', tags: ['polymorphed'] },
         { m: 'block', what: 'spellcasting' },
         { m: 'ability', ability: 'str', set: form.str },
         { m: 'ability', ability: 'dex', set: form.dex },
         { m: 'ability', ability: 'con', set: form.con },
+        { m: 'ability', ability: 'int', set: form.int },
+        { m: 'ability', ability: 'wis', set: form.wis },
+        { m: 'ability', ability: 'cha', set: form.cha },
         { m: 'ac', formula: { base: form.ac, abilities: [] } },
       );
       if (granted.length > 0) modifiers.push({ m: 'grant', actions: granted });
@@ -180,7 +192,12 @@ function fromFeatures(c: Creature, content: ContentBundle, out: ActiveModifier[]
     if (!def) continue;
     for (const mod of def.modifiers ?? []) {
       // A chosen Resilient save replaces the pack's default, not a second proficiency.
-      if (featureId === 'resilient' && mod.m === 'proficiency' && templateOf(c, content)?.resilientAbility) continue;
+      if (
+        featureId === 'resilient' &&
+        mod.m === 'proficiency' &&
+        (c.resilientAbility ?? templateOf(c, content)?.resilientAbility)
+      )
+        continue;
       out.push({ mod, owner: c.id, source: { kind: 'feature', id: featureId }, label: def.name });
     }
   }
@@ -215,6 +232,29 @@ function fromEquipment(state: GameState, c: Creature, content: ContentBundle, ou
   for (const { itemId, def } of equippedItems(state, c, content)) {
     for (const mod of def.modifiers ?? []) {
       out.push({ mod, owner: c.id, source: { kind: 'item', id: def.id, itemId }, label: def.name });
+    }
+  }
+}
+
+function fromHazards(state: GameState, c: Creature, content: ContentBundle, out: ActiveModifier[]): void {
+  if (c.fled || c.life.state === 'dead' || !state.hazards.length) return;
+  if (c.statuses.some((s) => s.statusId === 'banished' || s.statusId === 'resilientSphere')) return;
+  for (const h of state.hazards) {
+    const def = content.hazards[h.hazard];
+    if (!def?.modifiers?.length) continue;
+    if (!touchesHazard(c, c.pos, h, content)) continue;
+    for (const mod of def.modifiers) {
+      out.push({
+        mod,
+        owner: c.id,
+        source: {
+          kind: 'hazard',
+          id: h.hazard,
+          instanceId: h.id,
+          ...(h.ownerId !== undefined ? { entity: h.ownerId } : {}),
+        },
+        label: def.name,
+      });
     }
   }
 }
@@ -322,9 +362,12 @@ export function collectModifiers(
   const all: ActiveModifier[] = [];
   const isPolymorphed = c.statuses.some((s) => s.statusId === 'polymorph');
   fromStatuses(c, content, all);
-  fromFeatures(c, content, all);
-  fromClasses(c, content, all);
-  if (!isPolymorphed) fromEquipment(state, c, content, all);
+  if (!isPolymorphed) {
+    fromFeatures(c, content, all);
+    fromClasses(c, content, all);
+    fromEquipment(state, c, content, all);
+  }
+  fromHazards(state, c, content, all);
   if (!opts.skipAuras && auraDepth === 0) fromAuras(state, c, content, all, opts);
   if (opts.unconditionalOnly) return all.filter((a) => a.mod.when === undefined);
   const roles = { ...opts.roles, self: who };

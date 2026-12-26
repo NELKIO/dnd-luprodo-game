@@ -106,6 +106,8 @@ export function tableEntry(expr: Extract<ValueExpr, { table: unknown }>, ctx: Va
   else {
     const c = requireCreature(ctx.state, subject(ctx, 'self'));
     if (expr.by === 'characterLevel') at = characterLevel(c);
+    else if ('abilityMod' in expr.by)
+      at = Math.max(1, abilityMod(abilityScore(ctx.state, c.id, ctx.content, expr.by.abilityMod)));
     else {
       const classId = expr.by.classLevel;
       at = c.classes.find((cl) => cl.classId === classId)?.level ?? 0;
@@ -119,7 +121,16 @@ export function resourceDieEntry(res: ResourceId, ctx: ValueContext): number | s
   const die = ctx.content.resources[res]?.die;
   if (die === undefined) throw new Error(`rules.value.noResourceDie: ${res}`);
   if (typeof die === 'string') return die;
-  const c = requireCreature(ctx.state, subject(ctx, 'self'));
+  const selfId = subject(ctx, 'self');
+  const selfEnt = requireCreature(ctx.state, selfId);
+  const srcId = ctx.roles.source;
+  const srcEnt = srcId !== undefined && srcId !== selfId ? ctx.state.entities[srcId] : undefined;
+  const useSource =
+    srcEnt !== undefined &&
+    ctx.roles.observer === undefined &&
+    (srcEnt.resources[res] !== undefined ||
+      (res === 'bardicInspiration' && srcEnt.classes.some((cl) => cl.classId === 'bard')));
+  const c = useSource ? srcEnt : selfEnt;
   const lvl =
     res === 'bardicInspiration'
       ? (c.classes.find((cl) => cl.classId === 'bard')?.level ?? characterLevel(c))

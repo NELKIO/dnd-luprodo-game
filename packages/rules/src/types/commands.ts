@@ -2,7 +2,7 @@
  * Команды и результат их применения (контракты §4). Ядро чистое: возвращает новое состояние.
  */
 import type { HouseRules, ReactionPolicy, Reason } from './content';
-import type { ActionId, EntityId, PropId, ReactionId, Vec3 } from './core';
+import type { Ability, ActionId, EntityId, PropId, ReactionId, Vec3 } from './core';
 import type { GameEvent } from './events';
 import type { EquipSlot, GameState } from './state';
 
@@ -15,6 +15,29 @@ export interface TargetSpec {
 
 export type InteractVerb = 'talk' | 'open' | 'loot' | 'pickLock' | 'climb' | 'use';
 
+/** Picks for the new level only. Omitted choices use deterministic defaults for legacy commands. */
+export interface LevelUpChoice {
+  subclassId?: string;
+  weaponMasteries?: string[];
+  featId?: string;
+  asiBonuses?: Partial<Record<Ability, number>>;
+  featAbility?: Ability;
+  skills?: string[];
+  expertiseSkills?: string[];
+  fightingStyleId?: string;
+  secondFightingStyleId?: string;
+  blessedStrikesId?: string;
+  elementalFuryId?: string;
+  elementalAffinityId?: string;
+  invocationIds?: string[];
+  maneuverIds?: string[];
+  metamagicIds?: string[];
+  cantrips?: string[];
+  spells?: string[];
+  magicalDiscoveriesSpells?: string[];
+  savantSpells?: string[];
+}
+
 export type Command =
   | { t: 'setHouseRules'; houseRules: Partial<HouseRules> }
   | { t: 'rest'; kind: 'short' | 'long' }
@@ -23,7 +46,7 @@ export type Command =
       actor: EntityId;
       classId?: string;
       hpMode?: 'fixed' | 'roll';
-      choice?: { subclassId?: string; weaponMasteries?: string[] };
+      choice?: LevelUpChoice;
     }
   /** `group`: ведомые идут строем. */
   | { t: 'moveTo'; actor: EntityId; dest: Vec3; group?: boolean }

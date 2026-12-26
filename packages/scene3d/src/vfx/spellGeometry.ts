@@ -24,7 +24,9 @@ export class SpellGeometry {
   /** Straight segments preserve sharp corners even seen end-on. */
   stroke(a: THREE.Vector3, b: THREE.Vector3, width: number, color: string) {
     // A diamond cross-section, directly in the shared buffers (hundreds of web segments).
-    const axis = b.clone().sub(a).normalize();
+    const axis = b.clone().sub(a);
+    if (axis.lengthSq() < 1e-10) return;
+    axis.normalize();
     const u = new THREE.Vector3(0, 1, 0);
     if (Math.abs(axis.y) > 0.99) u.set(1, 0, 0);
     u.cross(axis).normalize().multiplyScalar(width);
@@ -45,6 +47,26 @@ export class SpellGeometry {
     g.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
     g.setAttribute('color', new THREE.Float32BufferAttribute(this.colors, 3));
     g.setIndex(this.indices);
+    g.computeVertexNormals();
+    sanitizeGeometryNormals(g);
     return g;
   }
+}
+
+/** Ensure every normal is finite and non-zero so lit shaders never compute normalize(0) = NaN. */
+export function sanitizeGeometryNormals(geo: THREE.BufferGeometry): void {
+  const n = geo.getAttribute('normal');
+  if (!n) return;
+  let dirty = false;
+  for (let i = 0; i < n.count; i++) {
+    const x = n.getX(i);
+    const y = n.getY(i);
+    const z = n.getZ(i);
+    const lenSq = x * x + y * y + z * z;
+    if (!Number.isFinite(lenSq) || lenSq < 1e-10) {
+      n.setXYZ(i, 0, 1, 0);
+      dirty = true;
+    }
+  }
+  if (dirty) n.needsUpdate = true;
 }

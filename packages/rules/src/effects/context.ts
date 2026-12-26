@@ -3,6 +3,7 @@
  */
 import type { EvalEvent } from '../conditions/evaluate';
 import type { ValueContext } from '../math/values';
+import type { WindowContext } from '../pipeline/session';
 import type { ContentBundle, Effect } from '../types/content';
 import type { Ability, DamageType, EntityId, Subject, Vec3 } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
@@ -41,6 +42,7 @@ export type DamageHook = (
 
 /** Эффекты, которые ядро эффектов не исполняет само: без обработчика — ошибка `rules.error.effectNeedsPipeline`. */
 export interface EffectHooks {
+  afterRoll?: (draft: GameState, ctx: WindowContext, out: GameEvent[]) => void;
   attack?: PipelineHandler<'attack'>;
   useAction?: PipelineHandler<'useAction'>;
   summon?: PipelineHandler<'summon'>;
@@ -60,6 +62,8 @@ export interface EffectContext {
    * события (цель Hellish Rebuke), а урон наносит реагирующий.
    */
   dealer?: EntityId;
+  /** The reaction/status forcing a nested save can differ from the event that triggered it. */
+  saveAction?: string;
   /** Mutable only within the reaction's own pipeline window. */
   window?: { interrupted?: boolean; halveDamage?: boolean; reduceDamage?: number; damage?: number };
   /** Данные события для `if` и `when` (атака, исход, действие). */

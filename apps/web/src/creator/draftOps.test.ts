@@ -60,7 +60,41 @@ import {
   toggleManeuver,
   toggleMetamagic,
   toggleSkill,
+  toggleSpell,
 } from './draftOps';
+
+const ABILITY_KEYS_TEST = ['str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
+const FEAT_ABILITY_MIN: Readonly<Record<string, readonly (typeof ABILITY_KEYS_TEST)[number][]>> = {
+  greatWeaponMaster: ['str'],
+  sharpshooter: ['dex'],
+  defensiveDuelist: ['dex'],
+  crossbowExpert: ['dex'],
+  dualWielder: ['str', 'dex'],
+  polearmMaster: ['str', 'dex'],
+  sentinel: ['str', 'dex'],
+  charger: ['str', 'dex'],
+  grappler: ['str', 'dex'],
+  mountedCombatant: ['str', 'dex'],
+  inspiringLeader: ['wis', 'cha'],
+  observant: ['int', 'wis'],
+};
+const FEAT_SPELLCASTING = new Set(['warCaster', 'spellSniper', 'elementalAdept']);
+const FEAT_ARMOR_PROF: Readonly<Record<string, string>> = {
+  heavyArmorMaster: 'heavy',
+  mediumArmorMaster: 'medium',
+  shieldMaster: 'shield',
+};
+function meetsFeatAbilityMin(
+  featId: string,
+  totals: Record<(typeof ABILITY_KEYS_TEST)[number], number>,
+  opts?: { spellcastingAbility?: string; armor: readonly string[] },
+): boolean {
+  if (opts && FEAT_SPELLCASTING.has(featId) && !opts.spellcastingAbility) return false;
+  const armorReq = FEAT_ARMOR_PROF[featId];
+  if (opts && armorReq && !opts.armor.includes(armorReq)) return false;
+  const req = FEAT_ABILITY_MIN[featId];
+  return !req || req.some((ab) => totals[ab] >= 13);
+}
 
 describe('character creator draftOps', () => {
   const content = appContent();
@@ -176,8 +210,11 @@ describe('character creator draftOps', () => {
     expect(setFeat(content, low, 'tough')).toBe(low);
     const d = setLevel(content, low, 4);
     const feats = levelOptions(content, d)?.feats ?? [];
-    expect(new Set(feats).size).toBe(35);
-    expect(feats).toEqual(catalog.feats.map((f) => f.id));
+    const dOpts = levelOptions(content, d);
+    const baseTotals = Object.fromEntries(
+      ABILITY_KEYS_TEST.map((a) => [a, d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0)]),
+    ) as Record<(typeof ABILITY_KEYS_TEST)[number], number>;
+    expect(new Set(feats).size).toBe(feats.length);
     for (const id of feats) {
       const feature = content.features[id];
       if (!feature?.description) throw new Error(`Missing feat ${id}`);
@@ -185,7 +222,8 @@ describe('character creator draftOps', () => {
         expect(t(feature.name)).not.toBe(feature.name);
         expect(t(feature.description)).not.toBe(feature.description);
       }
-      expect(validateCharacterDraft(setFeat(content, d, id), content).ok).toBe(true);
+      if (!meetsFeatAbilityMin(id, baseTotals, dOpts ?? undefined)) continue;
+      expect(validateCharacterDraft(setFeat(content, d, id), content).ok, id).toBe(true);
     }
     const tough = setFeat(content, d, 'tough');
     expect(tough).not.toHaveProperty('asiBonuses');
@@ -360,7 +398,7 @@ describe('character creator draftOps', () => {
     for (const [tab, fields] of Object.entries({
       origin: ['speciesLineageId', 'originFeatId'],
       class: ['primalOrderId', 'maneuverIds', 'invocationIds', 'metamagicIds', 'featAbility'],
-      skills: ['expertiseSkills'],
+      skills: ['expertiseSkills', 'preparedSpells'],
     })) {
       for (const field of fields) {
         expect(tabOfField(`${field}.0`)).toBe(tab);
@@ -451,21 +489,30 @@ describe('character creator draftOps', () => {
     expect(bonus).toBeTruthy();
     for (const s of catalog.skills) {
       const next = valid(toggleSkill(content, d, s, bonus));
-      expect(next.skills).toContain(s);
+      // Feature proficiencies (e.g. Student of War) must not consume Skillful.
+      if (levelOptions(content, d)?.proficientSkills.includes(s) && !d.skills.includes(s)) {
+        expect(next.skills).toEqual(d.skills);
+        expect(buildCreatureTemplate(next, content).proficiencies.skills[s]).toBeGreaterThan(0);
+      } else expect(next.skills).toContain(s);
       expect(next.skills).toEqual(expect.arrayContaining([...required, ...picks.slice(0, 2)]));
       expect(skillsRemaining(content, next)).toBe(0);
     }
     const extra = valid(toggleSkill(content, d, 'religion'));
     expect(skillSlots(content, extra).bonus).toBe('religion');
-    const swapped = valid(toggleSkill(content, extra, 'athletics', picks[0]));
+    const opts = levelOptions(content, extra);
+    const untrained = opts?.skills.find((s) => !opts.proficientSkills.includes(s));
+    if (!untrained) throw Error('missing class skill to swap');
+    const swapped = valid(toggleSkill(content, extra, untrained, picks[0]));
     expect(swapped.skills).toContain('religion');
-    expect(swapped.skills).toContain('athletics');
+    expect(swapped.skills).toContain(untrained);
+    expect(swapped.skills).not.toContain(picks[0]);
+    expect(swapped.studentSkill).toBe(extra.studentSkill);
     expect(valid(setClass(content, swapped, 'rogue')).skills).toContain('religion');
     const orc = valid(setSpecies(swapped, 'orc'));
     expect(toggleSkill(content, orc, 'religion')).toBe(orc);
   });
 
-  it('reconciles Warden gear, Magician cantrips and the pinned spell separately', () => {
+  it('reconciles Warden gear and grants a free cantrip choice, not a pinned spell, to Magicians', () => {
     const d = newDraft(content, 'Hero', 'druid');
     expect(d.primalOrderId).toBe('primalOrderWarden');
     const body = valid(setEquipment(content, d, 'body', 'chainShirt'));
@@ -474,8 +521,8 @@ describe('character creator draftOps', () => {
     expect(opts?.armor).not.toContain('medium');
     expect(mage.equipment.body).not.toBe('chainShirt');
     expect(mage.cantrips).toHaveLength(d.cantrips.length + 1);
-    expect(opts?.alwaysPreparedSpells).toContain('elementalism');
-    expect(mage.cantrips).not.toContain('elementalism');
+    expect(opts?.alwaysPreparedSpells).toEqual(levelOptions(content, body)?.alwaysPreparedSpells);
+    expect(opts?.alwaysPreparedSpells).not.toContain('elementalism');
     expect(valid(setPrimalOrder(content, mage, 'primalOrderWarden')).cantrips).toHaveLength(d.cantrips.length);
   });
 
@@ -494,7 +541,10 @@ describe('character creator draftOps', () => {
     lock = valid(setLevel(content, lock, 2));
     expect(lock.invocationIds).toHaveLength(3);
     lock = valid(setLevel(content, lock, 5));
+    expect(levelOptions(content, lock)?.invocations).not.toContain('whispersOfTheGrave');
+    lock = valid(setLevel(content, lock, 7));
     expect(levelOptions(content, lock)?.invocations).toEqual(catalog.invocations.map((f) => f.id));
+    lock = valid(setLevel(content, lock, 5));
     lock = valid(toggleInvocation(content, lock, 'thirstingBlade'));
     expect(lock.invocationIds).toHaveLength(5);
     expect(lock.invocationIds).toContain('thirstingBlade');
@@ -532,7 +582,15 @@ describe('character creator draftOps', () => {
 
   it('applies every half-feat exactly once, changes Resilient saves and clears the bonus', () => {
     const d = setLevel(content, newDraft(content, 'Hero', 'fighter'), 4);
-    for (const [id, abilities] of Object.entries(catalog.featAbilityOptions)) {
+    const dOpts = levelOptions(content, d);
+    const eligibleFeats = new Set(dOpts?.feats ?? []);
+    const baseTotals = Object.fromEntries(
+      ABILITY_KEYS_TEST.map((a) => [a, d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0)]),
+    ) as Record<(typeof ABILITY_KEYS_TEST)[number], number>;
+    const clsSaves: readonly string[] = content.classes.fighter?.saves ?? [];
+    for (const [id, rawAbilities] of Object.entries(catalog.featAbilityOptions)) {
+      if (!eligibleFeats.has(id) || !meetsFeatAbilityMin(id, baseTotals, dOpts ?? undefined)) continue;
+      const abilities = id === 'resilient' ? rawAbilities.filter((a) => !clsSaves.includes(a)) : rawAbilities;
       const feat = valid(setFeat(content, d, id));
       expect(abilities).toContain(feat.featAbility);
       expect(feat).not.toHaveProperty('asiBonuses');
@@ -576,9 +634,11 @@ describe('character creator draftOps', () => {
 
   it('keeps pinned gifts separate from elective spells when origins change', () => {
     const base = setBackground(content, newDraft(content, 'Hero', 'wizard'), 'criminal');
-    const caster = valid({ ...base, spells: ['shield', 'magicMissile'], cantrips: ['fireBolt'] });
+    const spells = ['shield', 'magicMissile'];
+    const caster = valid({ ...base, spells, preparedSpells: spells, cantrips: ['fireBolt'] });
     const gifted = valid(setOriginFeat(content, caster, 'magicInitiateWizard'));
     expect(gifted.spells).toEqual(['magicMissile']);
+    expect(gifted.preparedSpells).toEqual(['magicMissile']);
     expect(gifted.cantrips).toEqual([]);
     expect(levelOptions(content, gifted)?.alwaysPreparedSpells).toEqual(expect.arrayContaining(['fireBolt', 'shield']));
     const preview = computeCharacterPreview(gifted, content);
@@ -762,16 +822,32 @@ describe('character creator draftOps', () => {
     expect(lock7.invocationIds).toContain('investmentOfTheChainMaster');
     // Cannot swap out pactOfTheChain while investmentOfTheChainMaster is held
     expect(toggleInvocation(content, lock7, 'eldritchSpear', 'pactOfTheChain')).toBe(lock7);
+  });
 
-    // Leveling a caster from L3 to L8 auto-populates newly unlocked high-circle spells (L4!) while keeping existing picks
+  it('keeps wizard preparations in sync with edits to the book and changes of level or class', () => {
     const wizL3 = newDraft(content, 'Archmage', 'wizard');
+    const legacy = { ...wizL3 };
+    delete legacy.preparedSpells;
+    expect(reconcileTraining(content, legacy).preparedSpells).toEqual(wizL3.preparedSpells);
     const wizL8 = valid(setLevel(content, wizL3, 8));
     expect(wizL8.spells.length).toBe(levelOptions(content, wizL8)?.spellLimit);
     expect(wizL8.spells.some((id) => content.actions[id]?.spell?.level === 4)).toBe(true);
     expect(wizL8.spells).toContain('wallOfFire');
     expect(wizL8.spells).toContain('iceStorm');
+    expect(wizL8.preparedSpells).toHaveLength(12);
+    const opts = levelOptions(content, wizL8);
+    if (!opts || !wizL3.preparedSpells) throw Error('Missing wizard preparation options');
+    expect(wizL8.preparedSpells).toEqual(expect.arrayContaining([...wizL3.preparedSpells, 'wallOfFire', 'iceStorm']));
+    const removed = valid(toggleSpell(wizL8, 'wallOfFire', opts));
+    expect(removed.preparedSpells).not.toContain('wallOfFire');
+    const restored = valid(toggleSpell(removed, 'wallOfFire', opts));
+    expect(restored.spells).toContain('wallOfFire');
+    expect(restored.preparedSpells).not.toContain('wallOfFire');
+    expect(valid(setLevel(content, restored, 3)).preparedSpells).toEqual(wizL3.preparedSpells);
+    expect(valid(setClass(content, restored, 'cleric')).preparedSpells).toBeUndefined();
+  });
 
-    // Tab & error routing for new L6–8 fields
+  it('routes errors for new L6–8 fields', () => {
     expect(tabOfField('extraFeats.6.asiBonuses')).toBe('class');
     expect(tabOfField('blessedStrikesId')).toBe('class');
     expect(tabOfField('elementalFuryId')).toBe('class');

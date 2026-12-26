@@ -1,6 +1,7 @@
-import { createArchetypeDraft, createBattleSession, createSession } from '@luprodo/game';
+import { createArchetypeDraft, createBattleSession, createMockSession, createSession } from '@luprodo/game';
 import { describe, expect, it } from 'vitest';
-import type { GameEvent, GameState, RollBreakdown } from '../src/gameTypes';
+import { reactionPromptVM } from '../src/adapters/reaction';
+import type { GameEvent, GameState, ReactionPrompt, RollBreakdown } from '../src/gameTypes';
 import { createT } from '../src/i18n/useT';
 import {
   attacksPerActionEstimate,
@@ -321,5 +322,285 @@ describe('CombatBanner & adjusted roll log', () => {
     } finally {
       session.dispose?.();
     }
+  });
+
+  it('covers L6-8 fixes: giantInsectPoisonJab 1/2 & 2/2, Haste 3rd attack, Nick, reaction roll-kind isolation, dual reactions, counterspell spell name, deathWard with queued damage, conc end after start', () => {
+    const fighterDraft = createArchetypeDraft('vanguard', bundle, { level: 5 });
+    const session = createBattleSession(
+      {
+        arenaId: 'academyHall',
+        preset: 'sakura',
+        mode: 'pve',
+        seed: 'banner-test-4',
+        alpha: [{ slotId: 'a1', team: 'alpha', controller: 'p1', source: { kind: 'custom', draft: fighterDraft } }],
+        beta: [
+          { slotId: 'b1', team: 'beta', controller: 'ai', source: { kind: 'template', templateId: 'royalGuard' } },
+        ],
+      },
+      { autoAi: false },
+    );
+    try {
+      const base = structuredClone(session.getState());
+      const fighterId = Object.keys(base.entities).find((id) => base.entities[id]?.faction === 'party') ?? '';
+      const foeId = Object.keys(base.entities).find((id) => base.entities[id]?.faction === 'hostile') ?? '';
+      const tracker = createBannerTracker();
+
+      // 1. giantInsectPoisonJab (meleeSpell summon attack) shows Multiattack 1/2 and 2/2
+      const insectId = 'summon:insect';
+      const insectTpl = bundle.creatures.giantInsect;
+      const withInsect: GameState = structuredClone(base);
+      const baseEnt = withInsect.entities[fighterId];
+      if (baseEnt && insectTpl) {
+        withInsect.entities[insectId] = {
+          ...structuredClone(baseEnt),
+          id: insectId,
+          templateId: 'giantInsect',
+          name: insectTpl.name,
+          classes: [],
+          features: [],
+          actions: ['giantInsectPoisonJab'],
+          summon: { ownerId: fighterId, sourceAction: 'giantInsect', slotLevel: 4 },
+        };
+      }
+      const jab1 = extractCombatBanners(
+        [
+          {
+            seq: 201,
+            t: 'actionDeclared',
+            actor: insectId,
+            action: 'giantInsectPoisonJab',
+            targets: { entities: [foeId] },
+          },
+        ],
+        withInsect,
+        bundle,
+        tracker,
+      );
+      expect(tRu(jab1[0]?.subtitle ?? '')).toContain('1 из 2');
+      const jab2 = extractCombatBanners(
+        [
+          {
+            seq: 202,
+            t: 'actionDeclared',
+            actor: insectId,
+            action: 'giantInsectPoisonJab',
+            targets: { entities: [foeId] },
+          },
+        ],
+        withInsect,
+        bundle,
+        tracker,
+      );
+      expect(tRu(jab2[0]?.subtitle ?? '')).toContain('2 из 2');
+
+      // 2. Haste 3rd attack is NOT clamped to "2 из 2"
+      const hastedState = structuredClone(base);
+      hastedState.entities[fighterId]?.statuses.push({
+        id: 'st-haste',
+        statusId: 'haste',
+        sourceId: fighterId,
+        appliedSeq: 1,
+        duration: 'concentration',
+      });
+      extractCombatBanners([{ seq: 210, t: 'turnStarted', actor: fighterId }], hastedState, bundle, tracker);
+      extractCombatBanners(
+        [{ seq: 211, t: 'actionDeclared', actor: fighterId, action: 'rangedAttack', targets: { entities: [foeId] } }],
+        hastedState,
+        bundle,
+        tracker,
+      );
+      extractCombatBanners(
+        [{ seq: 212, t: 'actionDeclared', actor: fighterId, action: 'rangedAttack', targets: { entities: [foeId] } }],
+        hastedState,
+        bundle,
+        tracker,
+      );
+      const haste3 = extractCombatBanners(
+        [{ seq: 213, t: 'actionDeclared', actor: fighterId, action: 'rangedAttack', targets: { entities: [foeId] } }],
+        hastedState,
+        bundle,
+        tracker,
+      );
+      expect(tRu(haste3[0]?.subtitle ?? '')).toContain('Ускорение');
+      expect(tRu(haste3[0]?.subtitle ?? '')).toContain('#3');
+
+      // 3. Reaction that does NOT modify rolls (riposte) must NOT steal precisionAttack's roll shift;
+      //    and Precision Attack + Shield in one batch returns BOTH banners with combined shift!
+      const r0 = makeRoll({
+        id: 'r-dual',
+        who: fighterId,
+        against: foeId,
+        total: 10,
+        target: { kind: 'AC', value: 11 },
+        outcome: 'failure',
+      });
+      const r1 = makeRoll({
+        id: 'r-dual',
+        who: fighterId,
+        against: foeId,
+        total: 15,
+        target: { kind: 'AC', value: 16 },
+        outcome: 'failure',
+      });
+      const dual = extractCombatBanners(
+        [
+          { seq: 220, t: 'roll', roll: r0 },
+          { seq: 221, t: 'reactionUsed', who: fighterId, reaction: 'precisionAttack' },
+          { seq: 222, t: 'reactionUsed', who: foeId, reaction: 'riposte' },
+          { seq: 223, t: 'reactionUsed', who: foeId, reaction: 'shield' },
+          { seq: 224, t: 'roll', roll: r1 },
+        ],
+        base,
+        bundle,
+        tracker,
+      );
+      expect(dual).toHaveLength(2);
+      expect(tRu(dual[0]?.subtitle ?? '')).toContain('10 → 15');
+      expect(tRu(dual[0]?.subtitle ?? '')).toContain('11 → 16');
+      expect(tRu(dual[1]?.subtitle ?? '')).not.toContain('10 → 15');
+
+      // 4. Counterspell filters saveRoll by caster and uses lastActionName
+      extractCombatBanners(
+        [{ seq: 230, t: 'actionDeclared', actor: foeId, action: 'fireball', targets: {} }],
+        base,
+        bundle,
+        tracker,
+      );
+      const cs = extractCombatBanners(
+        [
+          { seq: 231, t: 'reactionUsed', who: fighterId, reaction: 'counterspell' },
+          {
+            seq: 232,
+            t: 'roll',
+            roll: makeRoll({ id: 'r-cs-other', kind: 'save', who: fighterId, outcome: 'success' }),
+          },
+          { seq: 233, t: 'roll', roll: makeRoll({ id: 'r-cs-caster', kind: 'save', who: foeId, outcome: 'failure' }) },
+        ],
+        base,
+        bundle,
+        tracker,
+      );
+      expect(tRu(cs[0]?.subtitle ?? '')).toContain('Огненный шар');
+      expect(tRu(cs[0]?.subtitle ?? '')).toContain('прервано');
+
+      // 5. Death Ward banner fires even if queued damage already dropped entity to 0 HP
+      const zeroState = structuredClone(base);
+      const ent = zeroState.entities[fighterId];
+      if (ent) {
+        ent.hp.current = 0;
+        ent.life.state = 'downed';
+      }
+      const dw = extractCombatBanners(
+        [
+          { seq: 240, t: 'damage', target: fighterId, amount: 12, type: 'slashing', crit: false, parts: [] },
+          { seq: 241, t: 'statusRemoved', target: fighterId, statusId: 'deathWard', instanceId: 'st-dw-q' },
+        ],
+        zeroState,
+        bundle,
+        tracker,
+        'impact',
+      );
+      expect(dw[0]?.tone).toBe('good');
+
+      // 6. concentration:end AFTER concentration:start (e.g. broken by Hellish Rebuke) MUST NOT be suppressed
+      const brokenBatch: GameEvent[] = [
+        { seq: 250, t: 'concentration', op: 'start', who: fighterId, actionId: 'bless' },
+        { seq: 251, t: 'concentration', op: 'end', who: fighterId, actionId: 'bless' },
+      ];
+      extractCombatBanners(brokenBatch, base, bundle, tracker, 'start');
+      const brokenImpact = extractCombatBanners(brokenBatch, base, bundle, tracker, 'impact');
+      expect(brokenImpact).toHaveLength(1);
+      expect(brokenImpact[0]?.id).toBe('banner:conc:251');
+    } finally {
+      session.dispose?.();
+    }
+  });
+
+  it('reactionPromptVM fixes P0/P1: setD20, reroll, cosmicWoe −1d6, bendLuck −1d4, fanaticalFocus, valorDefense, racial hellishRebuke 3d10, Shield cover AC', () => {
+    const base = createMockSession('combat');
+    const make = (
+      reaction: string,
+      triggerOverrides: Partial<ReactionPrompt['trigger']> = {},
+      options?: string[],
+      statePatch?: (st: GameState) => void,
+    ) => {
+      const st = structuredClone(base.getState());
+      statePatch?.(st);
+      const p: ReactionPrompt = {
+        id: `p-${reaction}`,
+        who: 'pim',
+        reaction,
+        window: 'afterRoll',
+        ...(options ? { options } : {}),
+        trigger: { actor: 'corvin', target: 'pim', ...triggerOverrides },
+      } as ReactionPrompt;
+      return reactionPromptVM({
+        ...base,
+        content: bundle,
+        getState: () => ({ ...st, pendingReaction: p }),
+      });
+    };
+
+    // setD20 (no fake +1d8!)
+    const portent = make('portentBoon');
+    expect(tRu(portent?.effect?.text ?? '')).toBe('Заменить d20 на 18');
+    expect(tEn(portent?.effect?.text ?? '')).toBe('Set d20 to 18');
+
+    // Countercharm replaces the previous roll with the higher of two new dice.
+    const cc = make('countercharm');
+    expect(tRu(cc?.effect?.text ?? '')).toBe('Перебросить d20 с преимуществом');
+
+    // cosmicWoe -1d6 (mul supported!)
+    const woe = make('cosmicWoe');
+    expect(tRu(woe?.effect?.text ?? '')).toContain('−1d6');
+    expect(tRu(woe?.effect?.text ?? '')).not.toContain('1d8');
+
+    // bendLuckBane -1d4 (mul supported!)
+    const bend = make('bendLuckBane');
+    expect(tRu(bend?.effect?.text ?? '')).toContain('−1d4');
+
+    // fanaticalFocus reroll + barb rageDamage (+2 at L1)
+    const fan = make('fanaticalFocus', {}, undefined, (st) => {
+      const pim = st.entities.pim;
+      if (pim) pim.classes = [{ classId: 'barbarian', level: 6 }];
+    });
+    expect(tRu(fan?.effect?.text ?? '')).toContain('Перебросить d20');
+    expect(tRu(fan?.effect?.text ?? '')).toContain('+2');
+    expect(tRu(fan?.effect?.text ?? '')).not.toContain('1d8');
+
+    // valorDefense takes bard sourceId pool die (NOT ally's own pool!)
+    const vd = make('valorDefense', {}, undefined, (st) => {
+      const kairen = st.entities.kairen;
+      const pim = st.entities.pim;
+      if (kairen) kairen.classes = [{ classId: 'bard', level: 3 }];
+      if (pim) {
+        pim.classes = [{ classId: 'fighter', level: 5 }];
+        pim.statuses.push({
+          id: 'st-vd',
+          statusId: 'valorDie',
+          sourceId: 'kairen',
+          appliedSeq: 1,
+          duration: 'permanent',
+        });
+      }
+    });
+    expect(tRu(vd?.effect?.text ?? '')).toContain('−1d6');
+
+    // Free racial Hellish Rebuke (no optionLevels) -> defaultSlotLevel 2 -> 3d10
+    const hr = make('hellishRebuke');
+    expect(tRu(hr?.effect?.text ?? '')).toContain('3d10');
+
+    // Shield AC preview with cover (attack 14 vs AC 13 -> КД 13 → 18)
+    const sh = make('shield', {
+      roll: makeRoll({
+        id: 'r-cov',
+        who: 'corvin',
+        against: 'pim',
+        total: 14,
+        target: { kind: 'AC', value: 13 },
+        outcome: 'success',
+      }),
+    });
+    expect(sh?.changes.map((c) => tRu(c)).join(' ')).toContain('КД 13 → 18');
   });
 });

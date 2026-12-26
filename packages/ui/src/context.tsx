@@ -22,6 +22,7 @@ export interface UiApi {
   session: GameSession;
   layout: UiLayoutId;
   worldToScreen: WorldToScreen | undefined;
+  onRenderedFrame?: (listener: () => void) => () => void;
   hub: HubCallbacks;
   /** Текущая атмосфера сцены (`sakura` / `twilight`). */
   preset: 'sakura' | 'twilight';

@@ -20,8 +20,8 @@ import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
 import type { Command } from '../types/commands';
 import type { ContentBundle, PipelineWindow } from '../types/content';
-import type { EntityId, JsonValue, Vec3 } from '../types/core';
-import type { GameEvent, RollBreakdown } from '../types/events';
+import type { DamageType, EntityId, JsonValue, Vec3 } from '../types/core';
+import type { DamagePart, GameEvent, RollBreakdown } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { GameState, ReactionPrompt } from '../types/state';
 
@@ -93,7 +93,14 @@ export interface Session {
   /** Глубина вложенных атак (Cleave → …) — предохранитель от бесконечных цепочек в контенте. */
   depth: number;
   /** Пакет урона, к которому сейчас добавляют триггеры попадания (Sneak Attack) — без своих окон. */
-  packet?: { applied: boolean; target: EntityId; source?: EntityId; halveDamage?: boolean; reduceDamage?: number };
+  packet?: {
+    applied: boolean;
+    target: EntityId;
+    source?: EntityId;
+    halveDamage?: boolean;
+    reduceDamage?: number;
+    buffer?: { type: DamageType; amount: number; parts: DamagePart[] }[];
+  };
   /** `seq` событий, уже разобранных `afterEvents` (вложенные `runEffects` не разбирают их повторно). */
   handled: Set<number>;
   /** Синхронный выбор реакции для ИИ (`controller === 'ai'`). */

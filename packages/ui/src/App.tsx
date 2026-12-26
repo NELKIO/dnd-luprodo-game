@@ -109,6 +109,7 @@ export interface GameUIProps {
   dialogueMode?: 'classic' | 'illustrated';
   /** `Renderer.worldToScreen`: числа урона, знак хода под ногами, превью у цели. Без него — без привязки к миру. */
   worldToScreen?: WorldToScreen;
+  onRenderedFrame?: (listener: () => void) => () => void;
   /** База ассетов (`/assets`): арт — `<base>/art/index.json`. */
   assetsBase?: string;
   /** Начальные настройки (язык и т. п.); дальше UI хранит их сам и сообщает `hub.onSettingsChange`. */
@@ -336,6 +337,7 @@ export function GameUI(props: GameUIProps) {
       session,
       layout,
       worldToScreen: props.worldToScreen,
+      onRenderedFrame: props.onRenderedFrame,
       hub: props.hub ?? EMPTY_HUB,
       preset: effectivePreset,
       ...(effectiveTogglePreset ? { onTogglePreset: effectiveTogglePreset } : {}),
@@ -359,6 +361,7 @@ export function GameUI(props: GameUIProps) {
       session,
       layout,
       props.worldToScreen,
+      props.onRenderedFrame,
       props.hub,
       effectivePreset,
       effectiveTogglePreset,

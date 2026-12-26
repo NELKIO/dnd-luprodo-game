@@ -29,15 +29,18 @@ import {
   hasShillelaghWeapon,
   isMonkWeapon,
   levelFactor,
+  MAX_CHARACTER_LEVEL,
   martialArtsDie,
   parseDice,
   queries,
+  resourceDieEntry,
   shillelaghDie,
+  spellcastingAbility,
+  tableEntry,
   usageOf,
   weaponFor,
+  XP_FOR_LEVEL,
 } from '@luprodo/rules';
-import { resourceDieEntry, tableEntry } from '@luprodo/rules/src/math/values';
-import { spellcastingAbility } from '@luprodo/rules/src/queries/creature';
 import { type Adapter, attackOf } from '../rulesAdapter';
 import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
 
@@ -223,12 +226,6 @@ function splitDice(
   return result;
 }
 
-/** Опыт для уровней 1–20 (2024). */
-export const XP_FOR_LEVEL = [
-  0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000,
-  265000, 305000, 355000,
-];
-
 export const toUi = (t: LocKeyOrText): UiText => (typeof t === 'string' ? { key: t } : { text: t.text });
 
 /** Имя существа; ушедшее со сцены — его id (журнал боя ссылается и на них). */
@@ -241,13 +238,13 @@ export const levelOf = (c: Creature): number => c.classes.reduce((a, x) => a + x
 
 /** Опыт отряда хранится в `state.xp` и считается у каждого персонажа (этап 0: все на одном уровне). */
 export function nextLevelAt(level: number): number {
-  return XP_FOR_LEVEL[Math.min(level, XP_FOR_LEVEL.length - 1)] ?? 0;
+  return XP_FOR_LEVEL[Math.min(level + 1, XP_FOR_LEVEL.length - 1)] ?? 0;
 }
 
 /** Уровень, доступный по опыту (повышение ждёт игрока). */
 export function levelUpTo(s: GameState, c: Creature): number | undefined {
   const level = levelOf(c);
-  if (level === 0 || level >= 20) return undefined;
+  if (level === 0 || level >= MAX_CHARACTER_LEVEL) return undefined;
   return s.xp >= nextLevelAt(level) ? level + 1 : undefined;
 }
 
@@ -353,8 +350,8 @@ export function healEffectOf(def: ActionDef): Extract<Effect, { e: 'heal' }> | u
   return (def.outcomes.always ?? []).find((e): e is Extract<Effect, { e: 'heal' }> => e.e === 'heal');
 }
 
-/** Урон действия этого существа: кости, тип (оружие — по надетому оружию), плюс активные бонусы урона. */
-export function damageOf(
+/** Компоненты урона действия, сгруппированные по типу (для многокомпонентных заклинаний вроде Града). */
+export function damageComponentsOf(
   s: GameState,
   content: ContentBundle,
   actorId: EntityId,
@@ -362,7 +359,7 @@ export function damageOf(
   targetId?: EntityId,
   slotLevel?: number,
   itemId?: string,
-): (DiceSummary & { type: DamageType }) | undefined {
+): (DiceSummary & { type: DamageType })[] | undefined {
   const a = s.entities[actorId];
   if (!a) return;
   const attack = attackOf(s, a, def, content, targetId, itemId);
@@ -392,8 +389,9 @@ export function damageOf(
   if (weaponDice && maDie && isMonkWeapon(w) && averageDice(maDie) > averageDice(weaponDice)) weaponDice = maDie;
   const shillelaghForce =
     sDie !== undefined && a.statuses.some((st) => st.statusId === 'shillelagh' && st.params?.type === 'force');
-  const type: DamageType =
-    first.type === 'weapon' ? (shillelaghForce ? 'force' : (w?.damageType ?? 'bludgeoning')) : first.type;
+  const resolveType = (rawType: DamageType | 'weapon'): DamageType =>
+    rawType === 'weapon' ? (shillelaghForce ? 'force' : (w?.damageType ?? 'bludgeoning')) : rawType;
+  const primaryType = resolveType(first.type);
   const dexBeatsStr = a.abilities.dex > a.abilities.str;
   const usesDex =
     w?.range === 'ranged' ||
@@ -409,15 +407,16 @@ export function damageOf(
     ...(attack?.noAbilityModToDamage ? { noPositiveAbilityMod: true } : {}),
   };
 
-  const dice: string[] = [];
-  let flat = 0;
-  const addExpr = (expr: ValueExpr) => {
+  const buckets = new Map<DamageType, { dice: string[]; flat: number }>();
+  const addExpr = (expr: ValueExpr, type: DamageType = primaryType) => {
     const part = splitDice(s, content, expr, splitOpts);
-    dice.push(...part.dice);
-    flat += part.flat;
+    const bucket = buckets.get(type) ?? { dice: [], flat: 0 };
+    bucket.dice.push(...part.dice);
+    bucket.flat += part.flat;
+    buckets.set(type, bucket);
   };
 
-  for (const eff of effects) addExpr(eff.amount);
+  for (const eff of effects) addExpr(eff.amount, resolveType(eff.type));
 
   if (attack) {
     const info = attackInfoOf(attack.kind);
@@ -433,11 +432,12 @@ export function damageOf(
     for (const m of mods) {
       if (m.mod.m !== 'damageBonus' || !damageBonusMatches(m.mod.on, info)) continue;
       if (m.source.kind === 'status' && m.source.id === 'rage' && attackAbility !== 'str') continue;
+      const modType = m.mod.type ? resolveType(m.mod.type) : primaryType;
       const f = levelFactor(m);
       if (Number.isInteger(f) && f >= 1) {
-        for (let i = 0; i < f; i++) addExpr(m.mod.value);
+        for (let i = 0; i < f; i++) addExpr(m.mod.value, modType);
       } else if (f !== 0) {
-        addExpr({ mul: [m.mod.value, f] });
+        addExpr({ mul: [m.mod.value, f] }, modType);
       }
     }
     if (targetId && target) {
@@ -448,7 +448,7 @@ export function damageOf(
         feats.includes('colossusSlayer') &&
         !usageOf(a, 'turn', 'colossusSlayer')
       ) {
-        addExpr({ dice: '1d8' });
+        addExpr({ dice: '1d8' }, primaryType);
       }
       if (info.via === 'weapon' && feats.includes('sneakAttack') && usageOf(a, 'turn', 'feature:sneakAttack#0') < 1) {
         const rollMode = previewAttackRollMode(s, actorId, targetId, content, event);
@@ -458,7 +458,7 @@ export function damageOf(
           'fast',
         ).ok;
         if (eligible) {
-          addExpr({ table: 'sneakAttackDice', by: { classLevel: 'rogue' } });
+          addExpr({ table: 'sneakAttackDice', by: { classLevel: 'rogue' } }, primaryType);
         }
       }
     }
@@ -473,16 +473,35 @@ export function damageOf(
     });
     for (const m of mods) {
       if (m.mod.m !== 'damageBonus' || m.mod.on.attack !== 'spell') continue;
+      const modType = m.mod.type ? resolveType(m.mod.type) : primaryType;
       const f = levelFactor(m);
       if (Number.isInteger(f) && f >= 1) {
-        for (let i = 0; i < f; i++) addExpr(m.mod.value);
+        for (let i = 0; i < f; i++) addExpr(m.mod.value, modType);
       } else if (f !== 0) {
-        addExpr({ mul: [m.mod.value, f] });
+        addExpr({ mul: [m.mod.value, f] }, modType);
       }
     }
   }
 
-  return { ...summarizeDice(dice, flat), type };
+  return [...buckets.entries()].map(([type, bucket]) => ({ ...summarizeDice(bucket.dice, bucket.flat), type }));
+}
+
+/** Урон действия этого существа: кости, тип (оружие — по надетому оружию), плюс активные бонусы урона. */
+export function damageOf(
+  s: GameState,
+  content: ContentBundle,
+  actorId: EntityId,
+  def: ActionDef,
+  targetId?: EntityId,
+  slotLevel?: number,
+  itemId?: string,
+): (DiceSummary & { type: DamageType }) | undefined {
+  const parts = damageComponentsOf(s, content, actorId, def, targetId, slotLevel, itemId);
+  const first = parts?.[0];
+  if (!parts || !first) return;
+  if (parts.length === 1) return first;
+  const dice = parts.map((p) => p.dice);
+  return { ...summarizeDice(dice, 0), type: first.type };
 }
 
 /** Лечение действия (Disciple of Life: +2 + круг ячейки к заклинаниям лечения). */

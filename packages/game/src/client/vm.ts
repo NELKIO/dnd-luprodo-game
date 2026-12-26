@@ -34,8 +34,11 @@ import {
   featuresOf,
   hasLineOfSight,
   isAttackActionPart,
+  isNaturalAttackAction,
   queries,
   reactionsOf,
+  resolveBeastForm,
+  resourceDieEntry,
   SKILL_ABILITY,
   sharedTurnGroup,
   standUpCost,
@@ -77,7 +80,7 @@ import type {
   ViewModels,
 } from '../types';
 import {
-  damageOf,
+  damageComponentsOf,
   diceBonusAvg,
   healOf,
   initiativeBonus,
@@ -245,6 +248,35 @@ export function durationText(d: InstanceDuration | DurationSpec, s?: GameState):
   return { key: `ui.duration.${d.until}.${d.which}.self` };
 }
 
+const SUMMON_PORTRAITS: Readonly<Record<string, string>> = {
+  spiritualWeaponToken: 'spiritual-weapon',
+  guardianOfFaith: 'guardian-of-faith',
+  faithfulHound: 'faithful-hound',
+  giantInsect: 'giant-insect',
+  aberrantSpirit: 'summon-aberration',
+  constructSpirit: 'summon-construct',
+  elementalSpirit: 'summon-elemental',
+  bestialSpirit: 'summon-beast',
+  feySpirit: 'summon-fey',
+  undeadSpirit: 'summon-undead',
+};
+
+const resolveEntityPortrait = (c: Creature | undefined): string | undefined =>
+  c ? (SUMMON_PORTRAITS[c.templateId] ?? c.portrait) : undefined;
+
+function normalizeDie(die: string): string {
+  return die.startsWith('d') ? `1${die}` : die;
+}
+
+function resolveResourceDie(s: GameState, content: ContentBundle, id: string, actorId?: EntityId): string | undefined {
+  const def = content.resources[id];
+  if (!def?.die) return undefined;
+  if (typeof def.die === 'string') return normalizeDie(def.die);
+  if (!actorId || !s.entities[actorId] || !content.scaleTables[def.die.table]) return undefined;
+  const entry = resourceDieEntry(id, { state: s, content, roles: { self: actorId } });
+  return typeof entry === 'string' ? normalizeDie(entry) : undefined;
+}
+
 const EXPLICIT_BUFF_STATUSES = new Set([
   'deathWard',
   'freedomOfMovement',
@@ -267,6 +299,15 @@ const EXPLICIT_BUFF_STATUSES = new Set([
   'bastionWard3',
   'bastionWard4',
   'bastionWard5',
+  'spiritGuardians',
+  'quickenedSpellReady',
+  'disengaged',
+  'armorOfAgathys',
+  'chargerMomentum',
+  'twinnedSpellReady',
+  'distantSpellReady',
+  'transmutedSpellReady',
+  'starChalice',
 ]);
 
 const EXPLICIT_DEBUFF_STATUSES = new Set([
@@ -281,10 +322,20 @@ const EXPLICIT_DEBUFF_STATUSES = new Set([
   'clairvoyantLink',
   'irrationalFear',
   'worldTreeRooted',
+  'huntersMark',
+  'searing',
+  'hex',
+  'acidResidue',
+  'twinFirstTarget',
 ]);
 
 /** Знак статуса для портрета: усиление, ослабление или нейтральный. */
-function polarityOf(content: ContentBundle, statusId: string): StatusChipVM['polarity'] {
+function polarityOf(
+  content: ContentBundle,
+  statusId: string,
+  params?: StatusInstance['params'],
+): StatusChipVM['polarity'] {
+  if (statusId === 'polymorph') return resolveBeastForm(params).harmless ? 'debuff' : 'buff';
   if (EXPLICIT_BUFF_STATUSES.has(statusId)) return 'buff';
   if (EXPLICIT_DEBUFF_STATUSES.has(statusId)) return 'debuff';
   const def = content.statuses[statusId];
@@ -335,7 +386,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       statusId: st.statusId,
       name: { key: def?.name ?? `content.unknown.status.${st.statusId}.name` },
       ...(def?.icon ? { icon: def.icon } : {}),
-      polarity: polarityOf(content, st.statusId),
+      polarity: polarityOf(content, st.statusId, st.params),
       ...(typeof st.duration === 'object' && 'rounds' in st.duration ? { rounds: st.duration.rounds } : {}),
       duration: durationText(st.duration, s),
       sourceId: st.sourceId,
@@ -426,7 +477,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       s.combat?.turn.actorId !== id &&
       tg.canLocalSwitch &&
       (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
-    const resolvedPortrait = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
+    const resolvedPortrait = resolveEntityPortrait(c);
     return {
       id,
       name: toUi(c.name),
@@ -496,7 +547,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     }
     for (const cost of def.costs ?? []) {
       if (cost.res === 'spellSlot') {
-        const level = slotLevel ?? def.spell?.level ?? 1;
+        const level = typeof cost.level === 'number' ? cost.level : (slotLevel ?? def.spell?.level ?? 1);
         out.push({
           kind: 'spellSlot',
           amount: cost.amount,
@@ -563,7 +614,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const enabled = reasons.length === 0;
     const tier = hotbarTier(def, smiteReady);
     const t = def.targeting;
-    const resUses = (def.costs ?? []).find((x) => x.res !== 'spellSlot');
+    const priced = effectiveAction(def, choice, c);
+    const resUses = (priced.costs ?? []).find((x) => x.res !== 'spellSlot');
     const pool = resUses ? c.resources[resUses.res] : undefined;
     const itemDef = itemId ? content.items[s.items[itemId]?.defId ?? ''] : undefined;
     const range = rangeOf(s, c, def);
@@ -595,7 +647,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       ...(weapon ? { weaponName: weapon.name } : {}),
       ...((itemDef?.icon ?? def.icon) ? { icon: itemDef?.icon ?? def.icon } : {}),
       economy: economyOf(def),
-      costs: costsOf(s, c, def, slotLevel, itemId),
+      costs: costsOf(s, c, priced, slotLevel, itemId),
       enabled,
       reasons,
       ...(def.spell ? { spellLevel: def.spell.level } : {}),
@@ -740,12 +792,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
         .filter(([id]) => id !== 'spellSlot' && content.resources[id]?.ui?.panel !== false)
         .map(([id, r]) => {
           const def = content.resources[id];
+          const die = resolveResourceDie(s, content, id, actorId);
           return {
             id,
             name: { key: def?.name ?? id },
             current: r.current,
             max: r.max,
-            ...(typeof def?.die === 'string' ? { die: def.die } : {}),
+            ...(die ? { die } : {}),
             ...(def ? { recharge: def.recharge } : {}),
             tooltip: { kind: 'resource' as const, id, actor: actorId },
           };
@@ -775,7 +828,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
       const inCurrentBlock = tg.groupSet.has(o.entityId) || turnDone;
       const acted = inCurrentBlock ? turnDone : i < tg.blockMinIndex;
-      const resolvedPortrait = c?.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c?.portrait;
+      const resolvedPortrait = resolveEntityPortrait(c);
       const shown = c ? shownHp(c) : 0;
       return {
         entityId: o.entityId,
@@ -871,21 +924,45 @@ export function createViewModels(deps: VmDeps): ViewModels {
           seenRolls.set(e.roll.id, e.roll);
           let text: UiText;
           if (prevRoll) {
-            if (e.roll.target && prevRoll.target && prevRoll.target.value !== e.roll.target.value) {
+            const totalChanged = prevRoll.total !== e.roll.total;
+            const targetChanged = Boolean(
+              e.roll.target && prevRoll.target && prevRoll.target.value !== e.roll.target.value,
+            );
+            const outcomeChanged = prevRoll.outcome !== e.roll.outcome;
+            if (!totalChanged && !targetChanged && !outcomeChanged) break;
+            const kind: UiText | undefined = e.roll.target
+              ? { key: e.roll.target.kind === 'AC' ? 'ui.fact.ac' : 'ui.fact.dcLabel' }
+              : undefined;
+            if (totalChanged && targetChanged && e.roll.target && prevRoll.target && kind) {
+              text = {
+                key: 'ui.log.roll.adjustedBoth',
+                params: {
+                  from: prevRoll.total,
+                  to: e.roll.total,
+                  kind,
+                  targetFrom: prevRoll.target.value,
+                  targetTo: e.roll.target.value,
+                },
+              };
+            } else if (targetChanged && e.roll.target && prevRoll.target && kind) {
               text = {
                 key: 'ui.log.roll.adjustedTarget',
-                params: { total: e.roll.total, from: prevRoll.target.value, to: e.roll.target.value },
+                params: { total: e.roll.total, kind, from: prevRoll.target.value, to: e.roll.target.value },
               };
-            } else if (e.roll.target) {
+            } else if (totalChanged && e.roll.target && kind) {
               text = {
                 key: 'ui.log.roll.adjusted',
-                params: { from: prevRoll.total, to: e.roll.total, vs: e.roll.target.value },
+                params: { from: prevRoll.total, to: e.roll.total, kind, vs: e.roll.target.value },
               };
-            } else {
+            } else if (totalChanged) {
               text = {
                 key: 'ui.log.roll.adjustedNoTarget',
                 params: { from: prevRoll.total, to: e.roll.total },
               };
+            } else {
+              const propFallback =
+                e.roll.kind === 'attack' && !e.roll.against ? declaredProps.get(e.roll.who)?.shift() : undefined;
+              text = rollKey(e.roll, propFallback);
             }
           } else {
             const propFallback =
@@ -1009,6 +1086,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
             line(e, 'dialogue', { key: ok ? 'ui.log.check.success' : 'ui.log.check.failure' });
           }
           break;
+        case 'spawned':
+          if (s.mode === 'combat' || s.entities[e.who]?.summon) {
+            line(e, 'info', { key: 'ui.log.spawned', params: { who: n(e.who) } }, { target: e.who });
+          }
+          break;
+        case 'despawned':
+          line(e, 'info', { key: 'ui.log.despawned', params: { who: n(e.who) } }, { target: e.who });
+          break;
         case 'sceneEnded':
           line(e, 'info', { key: 'ui.log.sceneEnded', params: { outcome: { key: `ui.end.${e.outcome}.title` } } });
           break;
@@ -1117,7 +1202,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       const bonus = c
         ? queries.attackBonus(s, c.id, content, {
             kind,
-            ...(def.id === 'beastBite' || def.id === 'direBite' ? { natural: true } : {}),
+            ...(isNaturalAttackAction(def, c, content) ? { natural: true } : {}),
             ...(attack?.weapon.itemId !== undefined ? { itemId: attack.weapon.itemId } : {}),
             ...(attack?.ability ? { ability: attack.ability } : {}),
           })
@@ -1146,41 +1231,58 @@ export function createViewModels(deps: VmDeps): ViewModels {
         ]),
       );
     }
-    const dmg = c ? damageOf(s, content, c.id, def, undefined, ref.slotLevel, ref.itemId) : undefined;
-    if (dmg) {
-      facts.push(
-        fact('damage', [{ t: 'dice', dice: dmg.dice, avg: dmg.avg, type: dmg.type }, ruleLink(`damage.${dmg.type}`)]),
-      );
+    const dmgParts = c ? damageComponentsOf(s, content, c.id, def, undefined, ref.slotLevel, ref.itemId) : undefined;
+    if (dmgParts && dmgParts.length > 0) {
+      const nodes: TooltipNode[] = [];
+      dmgParts.forEach((part, idx) => {
+        if (idx > 0) nodes.push({ t: 'text', text: { text: ' + ' } });
+        nodes.push({ t: 'dice', dice: part.dice, avg: part.avg, type: part.type }, ruleLink(`damage.${part.type}`));
+      });
+      facts.push(fact('damage', nodes));
       if (def.outcomes.onSaveSuccess === 'half')
         facts.push(fact('onSave', [{ t: 'text', text: { key: 'ui.fact.halfDamage' } }]));
     } else {
-      const eff = (def.outcomes.onHit ?? def.outcomes.onSaveFail ?? def.outcomes.always ?? []).find(
-        (e) => e.e === 'damage',
+      const effs = (def.outcomes.onHit ?? def.outcomes.onSaveFail ?? def.outcomes.always ?? []).filter(
+        (e): e is Extract<typeof e, { e: 'damage' }> => e.e === 'damage' && e.type !== 'weapon',
       );
-      if (eff?.e === 'damage' && eff.type !== 'weapon') facts.push(fact('damage', [ruleLink(`damage.${eff.type}`)]));
+      const types = [...new Set(effs.map((e) => e.type as DamageType))];
+      if (types.length > 0)
+        facts.push(
+          fact(
+            'damage',
+            types.map((tp) => ruleLink(`damage.${tp}`)),
+          ),
+        );
     }
     const heal = c ? healOf(s, content, c.id, def, ref.slotLevel) : undefined;
     if (heal) facts.push(fact('heal', [{ t: 'dice', dice: heal.dice, avg: heal.avg }]));
     if (def.spell) {
       const d = def.spell.duration;
-      if (d !== 'instant') facts.push(fact('duration', [{ t: 'text', text: durationText(d) }]));
-      if (def.spell.concentration) {
+      if (d !== 'instant' && def.spell.concentration) {
+        facts.push(
+          fact('duration', [
+            { t: 'text', text: durationText(d) },
+            { t: 'text', text: { text: ' · ' } },
+            ruleLink('concentration'),
+          ]),
+        );
+      } else if (d !== 'instant') {
+        facts.push(fact('duration', [{ t: 'text', text: durationText(d) }]));
+      } else if (def.spell.concentration) {
+        facts.push(fact('duration', [ruleLink('concentration')]));
+      }
+      if (def.spell.concentration && c?.concentration) {
         facts.push(
           fact('concentration', [
-            ruleLink('concentration'),
-            ...(c?.concentration
-              ? [
-                  {
-                    t: 'text' as const,
-                    text: {
-                      key: 'ui.warning.breaksConcentration',
-                      params: {
-                        action: { key: content.actions[c.concentration.actionId]?.name ?? c.concentration.actionId },
-                      },
-                    },
-                  },
-                ]
-              : []),
+            {
+              t: 'text',
+              text: {
+                key: 'ui.warning.breaksConcentration',
+                params: {
+                  action: { key: content.actions[c.concentration.actionId]?.name ?? c.concentration.actionId },
+                },
+              },
+            },
           ]),
         );
       }
@@ -1192,15 +1294,11 @@ export function createViewModels(deps: VmDeps): ViewModels {
             key: 'ui.tooltip.spell',
             params: { level: def.spell.level, school: { key: `rules.school.${def.spell.school}` } },
           }
-      : glossary(
-          typeof def.economy === 'object' || def.id === 'standUp'
-            ? 'movement'
-            : def.economy === 'bonus'
-              ? 'bonusAction'
-              : def.economy === 'free'
-                ? 'action'
-                : def.economy,
-        );
+      : typeof def.economy === 'object' || def.id === 'standUp'
+        ? glossary('movement')
+        : def.economy === 'free'
+          ? { key: 'ui.cost.freeAction' }
+          : glossary(def.economy === 'bonus' ? 'bonusAction' : def.economy);
     const descKey = itemDef?.description ?? def.description;
     return finish(
       {
@@ -1282,11 +1380,25 @@ export function createViewModels(deps: VmDeps): ViewModels {
           ref.on && ref.instanceId ? s.entities[ref.on]?.statuses.find((x) => x.id === ref.instanceId) : undefined;
         const facts: TooltipFactVM[] = [];
         if (inst) {
-          facts.push(fact('duration', [{ t: 'text', text: durationText(inst.duration, s) }]));
+          if (inst.concentrationOf) {
+            facts.push(
+              fact(
+                'duration',
+                inst.duration === 'concentration'
+                  ? [ruleLink('concentration')]
+                  : [
+                      { t: 'text', text: durationText(inst.duration, s) },
+                      { t: 'text', text: { text: ' · ' } },
+                      ruleLink('concentration'),
+                    ],
+              ),
+            );
+          } else {
+            facts.push(fact('duration', [{ t: 'text', text: durationText(inst.duration, s) }]));
+          }
           facts.push(
             fact('source', [{ t: 'link', ref: { kind: 'entity', id: inst.sourceId }, text: nameOf(s, inst.sourceId) }]),
           );
-          if (inst.concentrationOf) facts.push(fact('concentration', [ruleLink('concentration')]));
         }
         return finish(
           {
@@ -1352,8 +1464,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
           facts.push(
             fact('uses', [{ t: 'text', text: { key: 'ui.fact.ofMax', params: { current: r.current, max: r.max } } }]),
           );
-        if (typeof def.die === 'string')
-          facts.push(fact('die', [{ t: 'dice', dice: `1${def.die}`, avg: avgDice(`1${def.die}`) }]));
+        const die = resolveResourceDie(s, content, ref.id, ref.actor);
+        if (die) facts.push(fact('die', [{ t: 'dice', dice: die, avg: avgDice(die) }]));
         facts.push(
           fact('recharge', [
             {
@@ -1450,7 +1562,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
               ),
             ),
           );
-        const resolvedIcon = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
+        const resolvedIcon = resolveEntityPortrait(c);
         return finish(
           {
             ref,
@@ -1532,7 +1644,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       for (const type of mod.types)
         if (!defenses.some((d) => d.type === type)) defenses.push({ type, level: mod.level });
     }
-    const resolvedPortrait = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
+    const resolvedPortrait = resolveEntityPortrait(c);
     const tpl = content.creatures[c.templateId];
     const isPartyMember = s.party.members.includes(id);
     const cr = tpl?.cr;

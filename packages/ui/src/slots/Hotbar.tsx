@@ -6,6 +6,7 @@
  */
 import type { GameSession, HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
 import { type CSSProperties, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { summonIconFor } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
@@ -113,6 +114,7 @@ const SlotButton = memo(function SlotButton(props: {
   actor: string;
   compact?: boolean;
   hotkey?: string;
+  row?: number;
   onChoose?: () => void;
 }) {
   const { session, setPreview, mobile } = useUi();
@@ -150,6 +152,7 @@ const SlotButton = memo(function SlotButton(props: {
     <div
       className={`lp-slot-wrap ${props.compact ? 'is-compact' : ''}`}
       data-has-drawer={hasDrawer ? 'true' : undefined}
+      data-slot-row={props.row}
       onPointerEnter={(event) => {
         if (event.pointerType === 'touch') return;
         hoverRef.current = true;
@@ -227,7 +230,7 @@ const SlotButton = memo(function SlotButton(props: {
             {variants ? (
               <div className="lp-slot__variants">
                 {variants.map((v) => {
-                  const isCur = s.active && (s.choice.variant ?? 'hp5') === v.id;
+                  const isCur = s.active && (s.choice.variant ?? s.variants?.[0]?.id) === v.id;
                   return (
                     <button
                       key={v.id}
@@ -262,10 +265,10 @@ function ActorCard(props: { actor: string; compact: boolean }) {
         (ent as { summonedBy?: string } | undefined)?.summonedBy ||
         ent?.templateId === 'spiritualWeaponToken',
     );
-    const fallbackIcon =
-      ent?.templateId === 'spiritualWeaponToken'
-        ? 'spiritual-weapon'
-        : (ent?.modelKey ?? (p?.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined));
+    const fallbackIcon = summonIconFor(
+      ent?.templateId,
+      ent?.modelKey ?? (p?.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined),
+    );
     return { p, isSummon, fallbackIcon };
   });
   const tip = useTip({ kind: 'entity', id: props.actor });
@@ -635,7 +638,7 @@ function ActionGrid({
           <div className="lp-hotbar__grid lp-hotbar__primary">
             {main.map(({ slot, index }, i) =>
               slot ? (
-                <SlotButton key={slot.id} s={slot} actor={actor} hotkey={HOTKEYS[i]} />
+                <SlotButton key={slot.id} s={slot} actor={actor} hotkey={HOTKEYS[i]} row={Math.floor(i / columns)} />
               ) : (
                 <span key={`empty-${index}`} className="lp-slot lp-slot--empty" />
               ),

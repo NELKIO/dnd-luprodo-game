@@ -17,11 +17,15 @@ import { afterEvents } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { type DamageHook, type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
-import { applyDamage } from '../effects/life';
+import { applyDamage, applyDamageBatch } from '../effects/life';
+import { abilityMod } from '../math/abilities';
+import { hasDirectTag } from '../modifiers/collect';
+import { abilityScore } from '../queries/abilities';
 import type { ContentBundle, Effect } from '../types/content';
 import type { DamageType, EntityId } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
+import { addUsage, usageOf } from './economy';
 import type { Session, WindowContext } from './session';
 import { fireTriggers } from './triggers';
 import { openWindowIn } from './windows';
@@ -39,6 +43,7 @@ export interface DamageDeal {
   crit: boolean;
   event?: EvalEvent;
   action?: string;
+  halfOnSave?: boolean;
 }
 
 /** Урон по цели действия (`to` не задан, `target` или `defender`) — его бросает и применяет конвейер. */
@@ -67,7 +72,7 @@ export function rollGroups(
   for (const e of effects) {
     const type: DamageType | undefined = e.type === 'weapon' ? ctx.weaponDamageType : e.type;
     if (!type) throw new Error('rules.error.noWeaponDamageType');
-    addGroup(groups, type, rollDamage(e.amount, vctx, draft.rng, false, type));
+    addGroup(groups, type, rollDamage(e.amount, vctx, draft.rng, false, type, ctx.event?.action));
   }
   return groups;
 }
@@ -91,6 +96,31 @@ export function dealDamage(
   const content = session.content;
   const t = draft.entities[d.target];
   if (!t || t.life.state === 'dead') return 0;
+  // A single target per turn, including spell reactions and ongoing spell zones.
+  // Add before halving, without modifying an area spell's shared roll for the other targets.
+  const caster = d.source && draft.entities[d.source];
+  const action = d.action ?? d.event?.action;
+  const element = d.groups.find((g) => g.amount > 0 && (g.type === 'fire' || g.type === 'radiant'));
+  if (
+    caster &&
+    element &&
+    action &&
+    (content.actions[action]?.spell || action === 'hellishRebuke') &&
+    !usageOf(caster, 'turn', 'radiantSoul') &&
+    hasDirectTag(draft, caster, content, 'radiantSoul')
+  ) {
+    const bonus = Math.max(1, abilityMod(abilityScore(draft, caster.id, content, 'cha')));
+    d = {
+      ...d,
+      groups: d.groups.map((g) =>
+        g === element
+          ? { ...g, amount: g.amount + bonus, parts: [...g.parts, { type: g.type, dice: '', rolls: [], bonus }] }
+          : g,
+      ),
+    };
+    addUsage(caster, 'turn', 'radiantSoul');
+  }
+  if (d.halfOnSave) d = { ...d, groups: halve(d.groups) };
   const total = d.groups.reduce((s, g) => s + g.amount, 0);
   const damageTypes = d.groups.filter((g) => g.amount > 0).map((g) => g.type);
   const mergedEvent: EvalEvent = { ...d.event, ...(damageTypes.length ? { damageTypes } : {}) };
@@ -105,7 +135,6 @@ export function dealDamage(
   if (draft.entities[d.target]?.life.state === 'dead') return 0;
   const wasUp = t.hp.current > 0;
   const from = out.length;
-  let applied = false;
   let groups = incoming.halveDamage ? halve(d.groups) : d.groups;
   let remReduce = Math.max(0, incoming.reduceDamage ?? 0);
   if (remReduce > 0) {
@@ -115,34 +144,16 @@ export function dealDamage(
       return { ...g, amount: g.amount - sub };
     });
   }
-  for (const g of groups) {
-    if (!draft.entities[d.target]) break;
-    const amount = applyDamage(
-      draft,
-      d.target,
-      {
-        secondary: applied,
-        amount: g.amount,
-        type: g.type,
-        crit: d.crit,
-        parts: g.parts,
-        ...(d.source !== undefined ? { source: d.source } : {}),
-      },
-      content,
-      out,
-      d.event,
-    );
-    applied ||= amount > 0;
-  }
-  const mid = out.length;
+  const buffered: DamageGroup[] = [];
   if (between && draft.entities[d.target]) {
     const prev = session.packet;
     session.packet = {
-      applied,
+      applied: false,
       target: d.target,
       halveDamage: incoming.halveDamage,
       ...(remReduce > 0 ? { reduceDamage: remReduce } : {}),
       ...(d.source !== undefined ? { source: d.source } : {}),
+      buffer: buffered,
     };
     try {
       between();
@@ -150,6 +161,25 @@ export function dealDamage(
       session.packet = prev;
     }
   }
+  const allGroups = buffered.length > 0 ? [...groups, ...buffered] : groups;
+  if (draft.entities[d.target] && allGroups.length > 0) {
+    const allTypes = allGroups.filter((g) => g.amount > 0).map((g) => g.type);
+    const batchEvent: EvalEvent = { ...mergedEvent, ...(allTypes.length ? { damageTypes: allTypes } : {}) };
+    applyDamageBatch(
+      draft,
+      d.target,
+      {
+        items: allGroups,
+        crit: d.crit,
+        ...(d.source !== undefined ? { source: d.source } : {}),
+      },
+      content,
+      out,
+      batchEvent,
+      session.hooks(),
+    );
+  }
+  const mid = out.length;
   afterEvents(draft, session, from, mid, out);
   let dealt = 0;
   for (let i = from; i < out.length; i++) {
@@ -194,6 +224,10 @@ export function damageHook(session: Session): DamageHook {
         amt -= sub;
         cur.reduceDamage -= sub;
       }
+      if (cur.buffer) {
+        cur.buffer.push({ type: p.type, amount: amt, parts: p.parts });
+        return;
+      }
       const amount = applyDamage(
         draft,
         p.target,
@@ -208,6 +242,7 @@ export function damageHook(session: Session): DamageHook {
         content,
         out,
         ctx.event,
+        session.hooks(),
       );
       cur.applied ||= amount > 0;
       return;

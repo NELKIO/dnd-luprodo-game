@@ -35,10 +35,11 @@ import type {
   Vec3,
 } from '@luprodo/rules';
 import {
-  abilityMod,
+  applyCommand,
   collectModifiers,
   coverBetween,
   d20Test,
+  evaluateDc,
   evaluateValue,
   findPath,
   groundHeightAt,
@@ -159,10 +160,7 @@ export function speedOf(s: GameState, id: EntityId, content: ContentBundle): num
 export function dcOf(s: GameState, who: EntityId, dc: DcExpr, content: ContentBundle): number {
   if (typeof dc === 'number') return dc;
   if ('spellSave' in dc) return queries.spellSaveDc(s, who, content) ?? 10;
-  if ('formula' in dc) {
-    const c = creatureOf(s, who);
-    return 8 + queries.pb(s, who, content) + Math.max(abilityMod(c.abilities.str), abilityMod(c.abilities.dex));
-  }
+  if ('formula' in dc) return evaluateDc(dc, { state: s, content, roles: { self: who } });
   return { veryEasy: 5, easy: 10, medium: 15, hard: 20, veryHard: 25, nearlyImpossible: 30 }[dc.tier];
 }
 
@@ -1241,6 +1239,7 @@ function unequip(d: Draft, cmd: Extract<Command, { t: 'unequip' }>): void {
 // ─── Вход ────────────────────────────────────────────────────────────────────
 
 export function applyMockCommand(state: GameState, cmd: Command, ctx: MockCtx): CommandResult {
+  if (cmd.t === 'levelUp') return applyCommand(state, cmd, ctx.content, ctx.map);
   const d = new Draft(structuredClone(state), ctx);
   try {
     switch (cmd.t) {

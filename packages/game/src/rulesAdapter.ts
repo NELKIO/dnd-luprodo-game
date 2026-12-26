@@ -19,6 +19,7 @@ import {
   HIGH_GROUND_MIN_DELTA,
   hasLineOfSight,
   heightDelta,
+  isNaturalAttackAction,
   mapView,
   movementBlockers,
   movementCost,
@@ -185,7 +186,9 @@ export function attackPreview(
     content,
     {
       kind,
-      ...(req.action === 'beastBite' || req.action === 'direBite' ? { natural: true } : {}),
+      ...(isNaturalAttackAction(req.action ? (content.actions[req.action] ?? def) : def, c, content)
+        ? { natural: true }
+        : {}),
       ...(weapon.itemId !== undefined ? { itemId: weapon.itemId } : {}),
       ...(req.ability ? { ability: req.ability } : {}),
     },

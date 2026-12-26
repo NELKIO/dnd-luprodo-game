@@ -8,14 +8,20 @@ import type { Creature, StatusInstance } from '../types/state';
 
 export interface BeastFormSpec {
   id: string;
+  cr: number;
   tempHp: number;
   ac: number;
   speedFt: number;
   str: number;
   dex: number;
   con: number;
+  int: number;
+  wis: number;
+  cha: number;
   size: Size;
   actions: ActionId[];
+  /** Number of attacks per Attack action for beasts with Multiattack (D&D 2024). */
+  multiattack?: number;
   /** True for harmless CR 0 critters (sheep, frog) that have no combat attack actions. */
   harmless?: boolean;
 }
@@ -23,128 +29,197 @@ export interface BeastFormSpec {
 export const BEAST_FORMS: Readonly<Record<string, BeastFormSpec>> = {
   giantApe: {
     id: 'giantApe',
-    tempHp: 157,
+    cr: 7,
+    tempHp: 168,
     ac: 12,
     speedFt: 40,
     str: 23,
     dex: 14,
     con: 18,
+    int: 5,
+    wis: 12,
+    cha: 7,
     size: 'huge',
+    multiattack: 2,
     actions: ['giantApeFist', 'giantApeRock'],
   },
   tyrannosaurusRex: {
     id: 'tyrannosaurusRex',
+    cr: 8,
     tempHp: 136,
     ac: 13,
     speedFt: 50,
     str: 25,
     dex: 10,
     con: 19,
+    int: 2,
+    wis: 12,
+    cha: 9,
     size: 'huge',
+    multiattack: 2,
     actions: ['trexBite'],
   },
   trex: {
     id: 'trex',
+    cr: 8,
     tempHp: 136,
     ac: 13,
     speedFt: 50,
     str: 25,
     dex: 10,
     con: 19,
+    int: 2,
+    wis: 12,
+    cha: 9,
     size: 'huge',
+    multiattack: 2,
     actions: ['trexBite'],
   },
   giantCrocodile: {
     id: 'giantCrocodile',
+    cr: 5,
     tempHp: 85,
     ac: 14,
     speedFt: 30,
     str: 21,
     dex: 9,
     con: 17,
+    int: 2,
+    wis: 10,
+    cha: 7,
     size: 'huge',
+    multiattack: 2,
     actions: ['giantCrocodileBite'],
   },
   giantConstrictor: {
     id: 'giantConstrictor',
+    cr: 2,
     tempHp: 60,
     ac: 12,
     speedFt: 30,
     str: 19,
     dex: 14,
     con: 12,
+    int: 1,
+    wis: 10,
+    cha: 3,
     size: 'huge',
     actions: ['constrictorBite'],
   },
   polarBear: {
     id: 'polarBear',
+    cr: 2,
     tempHp: 42,
     ac: 12,
     speedFt: 40,
     str: 20,
     dex: 10,
     con: 16,
+    int: 2,
+    wis: 13,
+    cha: 7,
     size: 'large',
+    multiattack: 2,
     actions: ['polarBearClaw'],
   },
   direWolf: {
     id: 'direWolf',
+    cr: 1,
     tempHp: 37,
     ac: 14,
     speedFt: 50,
     str: 17,
     dex: 15,
     con: 15,
+    int: 3,
+    wis: 12,
+    cha: 7,
     size: 'large',
     actions: ['direBite'],
   },
+  wolf: {
+    id: 'wolf',
+    cr: 0.25,
+    tempHp: 11,
+    ac: 13,
+    speedFt: 40,
+    str: 14,
+    dex: 15,
+    con: 12,
+    int: 3,
+    wis: 12,
+    cha: 6,
+    size: 'medium',
+    actions: ['beastBite'],
+  },
   brownBear: {
     id: 'brownBear',
+    cr: 1,
     tempHp: 34,
     ac: 11,
     speedFt: 40,
     str: 19,
     dex: 10,
     con: 16,
+    int: 2,
+    wis: 13,
+    cha: 7,
     size: 'large',
+    multiattack: 2,
     actions: ['beastBite'],
   },
   giantEagle: {
     id: 'giantEagle',
+    cr: 1,
     tempHp: 26,
     ac: 13,
     speedFt: 80,
     str: 16,
     dex: 17,
     con: 13,
+    int: 8,
+    wis: 14,
+    cha: 10,
     size: 'large',
+    multiattack: 2,
     actions: ['beastBite'],
   },
   sheep: {
     id: 'sheep',
+    cr: 0,
     tempHp: 3,
     ac: 10,
     speedFt: 30,
     str: 3,
     dex: 10,
     con: 11,
+    int: 2,
+    wis: 10,
+    cha: 5,
     size: 'small',
     actions: [],
     harmless: true,
   },
   frog: {
     id: 'frog',
+    cr: 0,
     tempHp: 1,
     ac: 11,
     speedFt: 20,
     str: 1,
     dex: 13,
     con: 8,
+    int: 1,
+    wis: 8,
+    cha: 3,
     size: 'tiny',
     actions: [],
     harmless: true,
   },
 };
+
+/** Actions forbidden to harmless Polymorph forms (sheep, frog). */
+export const HARMLESS_FORBIDDEN_ACTIONS: ReadonlySet<string> = new Set(['shove', 'shoveBonus', 'grapple']);
 
 const VALID_SIZES = new Set<Size>(['tiny', 'small', 'medium', 'large', 'huge', 'gargantuan']);
 
@@ -189,13 +264,18 @@ function numParam(params: StatusInstance['params'], key: string, fallback: numbe
 
 const DEFAULT_BEAST_FORM: BeastFormSpec = {
   id: 'giantApe',
-  tempHp: 157,
+  cr: 7,
+  tempHp: 168,
   ac: 12,
   speedFt: 40,
   str: 23,
   dex: 14,
   con: 18,
+  int: 5,
+  wis: 12,
+  cha: 7,
   size: 'huge',
+  multiattack: 2,
   actions: ['giantApeFist', 'giantApeRock'],
 };
 
@@ -207,16 +287,22 @@ export function resolveBeastForm(params?: StatusInstance['params']): BeastFormSp
   const size: Size =
     typeof sizeParam === 'string' && VALID_SIZES.has(sizeParam as Size) ? (sizeParam as Size) : base.size;
   const extraAction = typeof params?.action === 'string' ? [params.action] : undefined;
+  const multi = numParam(params, 'multiattack', base.multiattack ?? 1);
   return {
     id: name,
+    cr: numParam(params, 'cr', base.cr),
     tempHp: numParam(params, 'tempHp', base.tempHp),
     ac: numParam(params, 'ac', base.ac),
     speedFt: numParam(params, 'speedFt', base.speedFt),
     str: numParam(params, 'str', base.str),
     dex: numParam(params, 'dex', base.dex),
     con: numParam(params, 'con', base.con),
+    int: numParam(params, 'int', base.int),
+    wis: numParam(params, 'wis', base.wis),
+    cha: numParam(params, 'cha', base.cha),
     size,
     actions: extraAction ?? base.actions,
+    ...(multi > 1 ? { multiattack: multi } : {}),
     ...(base.harmless ? { harmless: true } : {}),
   };
 }

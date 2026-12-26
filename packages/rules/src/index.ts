@@ -63,7 +63,7 @@ export { isGameState } from './guards';
 export { DEFAULT_HOUSE_RULES } from './houseRules';
 export { ABILITIES, abilityMod, proficiencyBonus, SKILL_ABILITY, toMeters } from './math/abilities';
 export { DC_TIERS, type DcContext, evaluateDc } from './math/dc';
-export { evaluateValue, hasDice, type ValueContext } from './math/values';
+export { evaluateValue, hasDice, resourceDieEntry, tableEntry, type ValueContext } from './math/values';
 export {
   type ActiveModifier,
   type CollectOptions,
@@ -142,6 +142,7 @@ export {
   pactSlotLevel,
   pactSlotSpec,
   shillelaghDie,
+  spellcastingAbility,
 } from './queries/creature';
 export { standUpCost } from './queries/speed';
 export { averageDice, type DiceTerm, diceDistribution, parseDice, rollDice, rollDie } from './rng/dice';
@@ -210,7 +211,16 @@ export type * from './types/core';
 export type * from './types/events';
 export type * from './types/map';
 export type * from './types/state';
+export {
+  checkFeatPrerequisite,
+  FEAT_ABILITY_OPTIONS,
+  FEAT_PREREQUISITES,
+  type FeatPrerequisite,
+  INVOCATION_MIN_LEVEL,
+  savantOptions,
+  WIZARD_PREPARED,
+} from './world/choices';
 export { moveTo, stop } from './world/exploration';
 export { interact } from './world/interact';
 export { createItem, equip, transferItem } from './world/items';
-export { awardXp, levelUp, rest, XP_FOR_LEVEL } from './world/progression';
+export { awardXp, levelUp, MAX_CHARACTER_LEVEL, rest, XP_FOR_LEVEL } from './world/progression';

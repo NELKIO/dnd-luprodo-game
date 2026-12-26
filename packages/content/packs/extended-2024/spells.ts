@@ -155,6 +155,14 @@ export const spellTables = [
     Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(at - 2, 2)}d6` })),
   ),
   A.table(
+    'stormSphereBoltDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(at, 4)}d6` })),
+  ),
+  A.table(
+    'graspingVineDice',
+    Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(at, 4)}d8` })),
+  ),
+  A.table(
     'conjureAnimalsDice',
     Array.from({ length: 10 }, (_, at) => ({ at, value: `${Math.max(at, 3)}d10` })),
   ),
@@ -468,6 +476,14 @@ export const spells: ActionDef[] = [
     { duration: { hours: 8 } },
   ),
   cast('blur', 2, 'illusion', 'V', 'misty-step', self, auto, always(add('blur')), focus),
+  cast('alterSelf', 2, 'transmutation', 'VS', 'polymorph', self, auto, always(add('alterSelfClaws', hour, 'self')), {
+    ...focusHour,
+    variants: [
+      A.variant('alterSelf', 'naturalWeapons', { outcomes: always(add('alterSelfClaws', hour, 'self')) }),
+      A.variant('alterSelf', 'disguise', { outcomes: always(add('disguiseSelf', hour, 'self')) }),
+      A.variant('alterSelf', 'aquatic', { outcomes: always(add('alterSelfAquatic', hour, 'self')) }),
+    ],
+  }),
   cast('mirrorImage', 2, 'illusion', 'VS', 'misty-step', self, auto, always(add('mirrorImage', minute)), {
     duration: minute,
   }),
@@ -853,7 +869,7 @@ export const spells: ActionDef[] = [
         e: 'save',
         who: 'target',
         ability: 'wis',
-        dc: { formula: 'weaponMastery' },
+        dc: { spellSave: 'self' },
         onFail: [add('frightened', targetEnd)],
       },
     ],
@@ -931,7 +947,10 @@ export const spells: ActionDef[] = [
     'charm-monster',
     creature(30, enemy, 1),
     save('wis'),
-    fail(add('charmed', hour)),
+    {
+      once: [add('charmCombatWard', { until: 'endOfTurn', whose: 'self', which: 'current' }, 'self')],
+      onSaveFail: [add('charmedSpell', hour)],
+    },
     {
       ...extra,
       duration: hour,
@@ -967,7 +986,13 @@ export const spells: ActionDef[] = [
     'grasping-vine',
     creature(30),
     melee,
-    { onHit: [...vineLash, add('grappled', 'permanent')] },
+    {
+      onHit: [
+        hurt('bludgeoning', slotDice('graspingVineDice')),
+        { e: 'move', who: 'target', kind: 'pull', d: { ft: 30 }, from: 'self' },
+        add('grappled', 'concentration'),
+      ],
+    },
     'bonus',
   ),
   cast(
@@ -1009,14 +1034,21 @@ export const spells: ActionDef[] = [
     },
     { ...focus, upcast: '1d6' },
   ),
-  repeat('stormSphereBolt', 'storm-sphere', creature(150), ranged, { onHit: [hurt('lightning', '4d6')] }, 'bonus'),
+  repeat(
+    'stormSphereBolt',
+    'storm-sphere',
+    creature(150),
+    ranged,
+    { onHit: [hurt('lightning', slotDice('stormSphereBoltDice'))] },
+    'bonus',
+  ),
   cast(
     'waterySphere',
     4,
     'conjuration',
     'VSM',
     'watery-sphere',
-    area('sphere', 90, 5),
+    area('sphere', 90, 5, { p: 'size', who: 'target', cmp: '<=', size: 'large' }),
     save('str'),
     {
       once: [ground('waterySphere', 5), grant('moveWaterySphere')],
@@ -1222,32 +1254,35 @@ const combined = (list: string, more: string) => [
   ...new Set([...(lists.find((l) => l.id === list)?.items ?? []), ...more.split(' ')]),
 ];
 const clericCantrips = combined('clericCantrips', 'spareTheDying tollTheDead');
+const wizardSpellsPatched = combined(
+  'wizardSpells',
+  'charmPerson chromaticOrb colorSpray disguiseSelf falseLife fogCloud hideousLaughter iceKnife longstrider mageArmor protectionFromEvilAndGood rayOfSickness sleep thunderwave witchBolt acidArrow alterSelf blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind invisibility magicWeapon mirrorImage rayOfEnfeeblement seeInvisibility bestowCurse blink dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud summonFey summonUndead vampiricTouch charmMonster privateSanctum psychicLance sickeningRadiance stoneShape stormSphere summonAberration summonConstruct summonElemental vitriolicSphere waterySphere',
+);
+const clericSpellsPatched = combined(
+  'clericSpells',
+  'bane command inflictWounds protectionFromEvilAndGood sanctuary aid blindnessDeafness calmEmotions enhanceAbility lesserRestoration prayerOfHealing auraOfVitality beaconOfHope bestowCurse daylight dispelMagic massHealingWord protectionFromEnergy revivify auraOfLife auraOfPurity stoneShape',
+);
+const druidSpellsPatched = combined(
+  'druidSpells',
+  'charmPerson iceKnife longstrider protectionFromEvilAndGood thunderwave aid barkskin enhanceAbility flamingSphere gustOfWind heatMetal lesserRestoration passWithoutTrace spikeGrowth summonBeast conjureAnimals daylight dispelMagic protectionFromEnergy revivify sleetStorm summonFey charmMonster fountOfMoonlight graspingVine stoneShape summonElemental waterySphere',
+);
 export const spellListsPatch: Record<string, string[]> = {
   wizardCantrips: combined('wizardCantrips', 'shockingGrasp minorIllusion elementalism tollTheDead'),
-  wizardSpells: combined(
-    'wizardSpells',
-    'charmPerson chromaticOrb colorSpray disguiseSelf falseLife fogCloud hideousLaughter iceKnife longstrider mageArmor protectionFromEvilAndGood rayOfSickness sleep thunderwave witchBolt acidArrow blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind invisibility magicWeapon mirrorImage rayOfEnfeeblement seeInvisibility bestowCurse blink dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud summonFey summonUndead vampiricTouch charmMonster privateSanctum psychicLance sickeningRadiance stoneShape stormSphere summonAberration summonConstruct summonElemental vitriolicSphere waterySphere',
-  ),
+  wizardSpells: wizardSpellsPatched,
   clericCantrips,
   clericCoreCantrips: [...clericCantrips],
-  clericSpells: combined(
-    'clericSpells',
-    'bane command inflictWounds protectionFromEvilAndGood sanctuary aid blindnessDeafness calmEmotions enhanceAbility lesserRestoration prayerOfHealing auraOfVitality beaconOfHope bestowCurse daylight dispelMagic massHealingWord protectionFromEnergy revivify auraOfLife auraOfPurity stoneShape',
-  ),
+  clericSpells: clericSpellsPatched,
   bardCantrips: combined('bardCantrips', 'minorIllusion'),
   bardSpells: combined(
     'bardSpells',
     'bane charmPerson colorSpray command disguiseSelf dissonantWhispers heroism hideousLaughter longstrider sleep aid blindnessDeafness calmEmotions enhanceAbility heatMetal invisibility lesserRestoration mirrorImage seeInvisibility bestowCurse dispelMagic fear massHealingWord slow stinkingCloud charmMonster fountOfMoonlight psychicLance',
   ),
   druidCantrips: combined('druidCantrips', 'elementalism spareTheDying'),
-  druidSpells: combined(
-    'druidSpells',
-    'charmPerson iceKnife longstrider protectionFromEvilAndGood thunderwave aid barkskin enhanceAbility flamingSphere gustOfWind heatMetal lesserRestoration passWithoutTrace spikeGrowth summonBeast conjureAnimals daylight dispelMagic protectionFromEnergy revivify sleetStorm summonFey charmMonster fountOfMoonlight graspingVine stoneShape summonElemental waterySphere',
-  ),
+  druidSpells: druidSpellsPatched,
   sorcererCantrips: combined('sorcererCantrips', 'shockingGrasp sorcerousBurst minorIllusion elementalism'),
   sorcererSpells: combined(
     'sorcererSpells',
-    'charmPerson colorSpray disguiseSelf falseLife fogCloud grease iceKnife mageArmor rayOfSickness sleep thunderwave witchBolt blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind holdPerson invisibility magicWeapon mirrorImage seeInvisibility web blink daylight dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud vampiricTouch charmMonster psychicLance sickeningRadiance stormSphere vitriolicSphere waterySphere',
+    'charmPerson colorSpray disguiseSelf falseLife fogCloud grease iceKnife mageArmor rayOfSickness sleep thunderwave witchBolt alterSelf blindnessDeafness blur darkness enhanceAbility flamingSphere gustOfWind holdPerson invisibility magicWeapon mirrorImage seeInvisibility web blink daylight dispelMagic fear fly hypnoticPattern protectionFromEnergy sleetStorm slow stinkingCloud vampiricTouch charmMonster psychicLance sickeningRadiance stormSphere vitriolicSphere waterySphere',
   ),
   warlockCantrips: combined('warlockCantrips', 'minorIllusion tollTheDead'),
   warlockSpells: combined(
@@ -1262,4 +1297,5 @@ export const spellListsPatch: Record<string, string[]> = {
     'rangerSpells',
     'huntersMark ensnaringStrike longstrider aid barkskin enhanceAbility gustOfWind lesserRestoration magicWeapon passWithoutTrace spikeGrowth summonBeast conjureAnimals conjureBarrage daylight dispelMagic lightningArrow protectionFromEnergy revivify summonFey graspingVine summonElemental',
   ),
+  magicalDiscoveriesSpells: [...new Set([...clericSpellsPatched, ...druidSpellsPatched, ...wizardSpellsPatched])],
 };

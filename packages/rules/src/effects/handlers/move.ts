@@ -8,14 +8,17 @@
  * - Высота точки: с картой — поверхность карты, без карты — прежняя (телепорт — линейно к высоте точки).
  * Событие `moved` (`forced` или `teleport`, `cost: 0`). Атаки по возможности — забота конвейера (A4).
  */
+import { touchesHazard } from '../../combat/hazards';
+import { relationOf } from '../../conditions/predicates';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
+import { collectModifiers, hasDirectTag } from '../../modifiers/collect';
 import { requireCreature } from '../../queries/creature';
 import { cellAt } from '../../spatial/compileMap';
 import { flatDistance as flat, footprintRadius } from '../../spatial/footprint';
 import { groundHeightAt } from '../../spatial/height';
 import { mapView } from '../../spatial/mapView';
-import { MAX_STEP_HEIGHT } from '../../spatial/nav';
+import { canLand, MAX_STEP_HEIGHT } from '../../spatial/nav';
 import { facingBetween } from '../../spatial/vision';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { Vec3 } from '../../types/core';
@@ -65,13 +68,37 @@ function slide(draft: GameState, mover: Creature, dir: { x: number; z: number },
   return last;
 }
 
+export function isTeleportBlocked(
+  state: GameState,
+  c: Creature,
+  dest: Vec3 | undefined,
+  content: ContentBundle,
+): boolean {
+  if (
+    hasDirectTag(state, c, content, 'teleportBlocked') ||
+    collectModifiers(state, c.id, content, { unconditionalOnly: true }).some(
+      (a) => a.mod.m === 'tag' && a.mod.tags.includes('teleportBlocked'),
+    )
+  ) {
+    return true;
+  }
+  return state.hazards.some((h) => {
+    if (h.hazard !== 'privateSanctum') return false;
+    const owner = h.ownerId !== undefined ? state.entities[h.ownerId] : undefined;
+    if (owner && (owner.id === c.id || relationOf(owner, c) === 'ally')) return false;
+    if (touchesHazard(c, c.pos, h, content)) return true;
+    if (dest && touchesHazard(c, dest, h, content)) return true;
+    return false;
+  });
+}
+
 export function moveEffect(
   draft: GameState,
   effect: Extract<Effect, { e: 'move' }>,
   ctx: EffectContext,
-  _content: ContentBundle,
+  content: ContentBundle,
   out: GameEvent[],
-): void {
+): true | undefined {
   const who = subjectOf(ctx, effect.who, 'target');
   const c = requireCreature(draft, who);
   const d = toMeters(effect.d);
@@ -79,7 +106,47 @@ export function moveEffect(
   const start = { ...c.pos };
 
   let end: Vec3;
-  if (effect.kind === 'push' || effect.kind === 'pull') {
+  if (effect.kind === 'teleport' && effect.from) {
+    // Teleport beside a creature, not along the ray to it. Try the near side first,
+    // then fan out on both sides; a blocked ring never falls back to forced movement.
+    const anchor = requireCreature(draft, subjectOf(ctx, effect.from, 'self'));
+    const radius = footprintRadius(c.size);
+    const gap = radius + footprintRadius(anchor.size);
+    // A normalised square perimeter gives 32 directions without platform-dependent trigonometry.
+    const dx = start.x - anchor.pos.x;
+    const dz = start.z - anchor.pos.z;
+    const directions = [{ x: dx, z: dz }];
+    for (let k = -4; k < 4; k++) directions.push({ x: 4, z: k }, { x: -k, z: 4 }, { x: -4, z: -k }, { x: k, z: -4 });
+    const map = ctx.map && mapView(ctx.map, draft);
+    let landing: Vec3 | undefined;
+    let nearest = d + EPS;
+    for (const dir of directions) {
+      const norm = Math.sqrt(dir.x * dir.x + dir.z * dir.z);
+      if (norm < EPS) continue;
+      const x = anchor.pos.x + (gap * dir.x) / norm;
+      const z = anchor.pos.z + (gap * dir.z) / norm;
+      const point = { x, z, y: map ? groundHeightAt(map, x, z) : anchor.pos.y };
+      const distance = flat(start, point);
+      if (distance >= nearest || (map && !canLand(map, point, radius))) continue;
+      if (
+        Object.values(draft.entities).some(
+          (other) =>
+            other.id !== who &&
+            other.life.state !== 'dead' &&
+            !other.statuses.some((s) => s.statusId === 'banished') &&
+            Math.abs(other.pos.y - point.y) < 1.5 &&
+            flat(other.pos, point) < radius + footprintRadius(other.size) - EPS,
+        )
+      )
+        continue;
+      if (isTeleportBlocked(draft, c, point, content)) continue;
+      landing = point;
+      nearest = distance - EPS;
+      if (dir === directions[0]) break;
+    }
+    if (!landing) return;
+    end = landing;
+  } else if (effect.kind === 'push' || effect.kind === 'pull') {
     const from = requireCreature(draft, subjectOf(ctx, effect.from ?? 'self', 'self'));
     const n = flat(start, from.pos);
     if (n < EPS) return;
@@ -98,6 +165,7 @@ export function moveEffect(
       const z = start.z + dir.z * len;
       const y = ctx.map ? groundHeightAt(ctx.map, x, z) : start.y + ((point.y - start.y) * len) / n;
       end = { x, y, z };
+      if (effect.kind === 'teleport' && isTeleportBlocked(draft, c, end, content)) return;
     }
   }
   if (flat(start, end) < EPS && Math.abs(start.y - end.y) < EPS) return;
@@ -118,4 +186,5 @@ export function moveEffect(
     kind: effect.kind === 'teleport' ? 'teleport' : effect.kind === 'jump' ? 'jump' : 'forced',
     cost: 0,
   });
+  return true;
 }

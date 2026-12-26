@@ -12,14 +12,17 @@
 import { BlendFunction, Effect } from 'postprocessing';
 import * as THREE from 'three';
 import { hexToRgb, packPaletteUniform, S4_OUTLINE_COLOR, S4_PALETTE, S4_PALETTE_SIZE } from './palette';
+import { S4_SANITIZE_COLOR_GLSL } from './pixelOutlineEffect';
 import type { S4PaletteDitherSettings } from './settings';
 
-const FRAG = /* glsl */ `
+export const PALETTE_DITHER_FRAG = /* glsl */ `
 const int S4_PAL_COUNT = ${S4_PALETTE_SIZE};
 
 uniform vec3 uPalette[${S4_PALETTE_SIZE}];
 uniform vec3 uTiltColor;
 uniform vec4 uDitherParams; // x: ditherSpread, y: strength, z: tiltShade, w: enabled
+
+${S4_SANITIZE_COLOR_GLSL}
 
 float s4Bayer4x4( const in vec2 fragPos ) {
   vec2 p = mod( floor( fragPos ), 4.0 );
@@ -54,12 +57,14 @@ vec3 s4NearestColor( const in vec3 c ) {
 }
 
 void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) {
+  float safeA = ( inputColor.a >= 0.0 && inputColor.a <= 1.0 ) ? inputColor.a : 1.0;
+  vec3 safeIn = s4SanitizeColor( inputColor.rgb );
   if ( uDitherParams.w < 0.5 ) {
-    outputColor = inputColor;
+    outputColor = vec4( safeIn, safeA );
     return;
   }
 
-  vec3 base = clamp( inputColor.rgb, 0.0, 1.0 );
+  vec3 base = clamp( safeIn, 0.0, 1.0 );
 
   // Мягкая верхняя/нижняя сумеречная рамка (атмосфера HD-2D без размытия пикселей).
   float band = smoothstep( 0.24, 0.52, abs( uv.y - 0.5 ) );
@@ -69,7 +74,7 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor
   vec3 shifted = clamp( base + vec3( dither ), 0.0, 1.0 );
   vec3 quantized = s4NearestColor( shifted );
 
-  outputColor = vec4( mix( base, quantized, uDitherParams.y ), inputColor.a );
+  outputColor = vec4( clamp( mix( base, quantized, uDitherParams.y ), 0.0, 1.0 ), safeA );
 }
 `;
 
@@ -86,7 +91,7 @@ export class PaletteDitherEffect extends Effect {
   constructor(options: Partial<S4PaletteDitherSettings> = {}) {
     const o: S4PaletteDitherSettings = { ...DEFAULT_PALETTE_DITHER, ...options };
     const [tr, tg, tb] = hexToRgb(S4_OUTLINE_COLOR);
-    super('S4PaletteDitherEffect', FRAG, {
+    super('S4PaletteDitherEffect', PALETTE_DITHER_FRAG, {
       blendFunction: BlendFunction.SRC,
       uniforms: new Map<string, THREE.Uniform>([
         ['uPalette', new THREE.Uniform(packPaletteUniform(S4_PALETTE))],

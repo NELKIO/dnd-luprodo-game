@@ -200,6 +200,7 @@ interface SavedOriginalView {
 
 interface Entry {
   id: EntityId;
+  templateId?: string;
   view: CharacterView;
   stealth: StealthVisual;
   baseScale: THREE.Vector3;
@@ -233,7 +234,7 @@ export function wildShapeFormOf(c: Creature): WildShapeForm | null {
     if (s.statusId === 'incapacitated') incapacitated = true;
     if (s.statusId === 'polymorph') {
       const form = (s as { params?: { form?: string } }).params?.form;
-      polyForm = isWildShapeForm(form) ? form : 'giantApe';
+      polyForm = isWildShapeForm(form) ? form : 'sheep';
     } else if (s.statusId === 'wildShape') {
       const form = (s as { params?: { form?: string } }).params?.form;
       wildForm = isWildShapeForm(form) ? form : 'wolf';
@@ -602,13 +603,19 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         return 'radiant';
       case 'faithfulHound':
       case 'feySpirit':
+      case 'phantasmalFey':
         return 'cold';
       case 'giantInsect':
       case 'bestialSpirit':
+      case 'primalBeastLand':
+      case 'primalBeastLandTrained':
         return 'poison';
       case 'aberrantSpirit':
+      case 'phantasmalBeast':
         return 'psychic';
       case 'elementalSpirit':
+      case 'pactFamiliar':
+      case 'pactFamiliarInvested':
         return 'fire';
       case 'undeadSpirit':
         return 'necrotic';
@@ -617,12 +624,12 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     }
   }
 
-  function applyBanishVisual(entry: Entry, banished: boolean, dt: number, instant = false) {
+  function applyBanishVisual(entry: Entry, banished: boolean, dt: number, instant = false, speed = 1) {
     const target = banished ? 1 : 0;
     if (instant) {
       entry.banishProgress = target;
     } else if (entry.banishProgress !== target) {
-      const rate = 3.2;
+      const rate = 3.2 * Math.max(0.1, speed);
       if (target > entry.banishProgress) entry.banishProgress = Math.min(1, entry.banishProgress + dt * rate);
       else entry.banishProgress = Math.max(0, entry.banishProgress - dt * rate);
     }
@@ -647,10 +654,11 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
 
   function emitSpawnBurst(c: Creature, view: CharacterView) {
     if (!deps.particles) return;
+    const tempo = safeNpcSpeed(deps.getNpcSpeed?.());
     const feet = new THREE.Vector3(c.pos.x, c.pos.y, c.pos.z);
     dustRing(deps.particles, feet, 0.65, 28);
     const chest = new THREE.Vector3(c.pos.x, c.pos.y + view.height * 0.55, c.pos.z);
-    impactBurst(deps.particles, chest, summonImpactType(c, view.key));
+    impactBurst(deps.particles, chest, summonImpactType(c, view.key), undefined, false, tempo);
   }
 
   function add(c: Creature, state: GameState, initial: boolean): boolean {
@@ -676,8 +684,10 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     view.animator.update(0);
     deps.parent.add(view.root);
     const banished = isBanishedCreature(c);
+    const tplId = (c as Creature & { templateId?: string }).templateId;
     const entry: Entry = {
       id: c.id,
+      ...(tplId ? { templateId: tplId } : {}),
       view,
       stealth: 'none',
       baseScale: view.model ? view.model.scale.clone() : new THREE.Vector3(1, 1, 1),
@@ -697,7 +707,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     if (banished) applyBanishVisual(entry, true, 0, true);
     if (!initial && view.root.visible) {
       emitSpawnBurst(c, entry.view);
-      entry.view.animator.play?.('spawn');
+      entry.view.animator.play?.('spawn', { timeScale: safeNpcSpeed(deps.getNpcSpeed?.()) });
     }
     return true;
   }
@@ -720,9 +730,19 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       const feet = entry.view.root.position.clone();
       dustRing(deps.particles, feet, 0.5, 20);
       if (entry.view.key === 'spiritual-weapon' || entry.view.key.startsWith('summon:')) {
-        const type =
-          entry.view.key === 'spiritual-weapon' || entry.view.key === 'summon:guardianOfFaith' ? 'radiant' : 'force';
-        impactBurst(deps.particles, feet.clone().add(new THREE.Vector3(0, entry.view.height * 0.55, 0)), type);
+        const type = summonImpactType(
+          { modelKey: '', ...(entry.templateId ? { templateId: entry.templateId } : {}) },
+          entry.view.key,
+        );
+        const tempo = safeNpcSpeed(deps.getNpcSpeed?.());
+        impactBurst(
+          deps.particles,
+          feet.clone().add(new THREE.Vector3(0, entry.view.height * 0.55, 0)),
+          type,
+          undefined,
+          false,
+          tempo,
+        );
       }
     }
     deps.auras.removeAll(`${id}:`);
@@ -933,6 +953,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
             landed.add(id);
             finishJump(id, entry);
           }
+          if (c) applyBanishVisual(entry, isBanishedCreature(c), dt, false, aiMult);
           v.animator.update(dt * aiMult);
           continue;
         }
@@ -954,7 +975,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         if (c) {
           syncFeatureAuras(c, v, entry.activeFeatureAuras);
           applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
-          applyBanishVisual(entry, isBanishedCreature(c), dt, false);
+          applyBanishVisual(entry, isBanishedCreature(c), dt, false, aiMult);
           const base = restingPose(c);
           // Wolves have no fallen loop. Keep the breathing idle low to the ground instead of playing death.
           if (base === 'downed' && c.life.state === 'alive' && v.def?.rig === 'wolf') v.model.scale.y *= 0.48;

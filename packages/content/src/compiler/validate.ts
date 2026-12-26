@@ -220,8 +220,11 @@ function checkActions(ctx: Ctx): void {
       if ((a.spell.level === 0) !== a.tags.includes('cantrip')) {
         ctx.d.warn('spellTags', path('tags'), 'тег cantrip должен совпадать с кругом 0');
       }
-      const slot = (a.costs ?? []).some((c) => c.res === 'spellSlot');
-      if (a.spell.level > 0 && !slot) ctx.d.warn('spellCost', path('costs'), 'заклинание круга 1+ без ячейки');
+      const slot =
+        a.costs?.some((c) => c.res === 'spellSlot') ||
+        a.variants?.some((v) => v.patch.costs?.some((c) => c.res === 'spellSlot'));
+      if (a.spell.level > 0 && !slot && !(a.limits && 'per' in a.limits && a.limits.per === 'longRest'))
+        ctx.d.warn('spellCost', path('costs'), 'заклинание круга 1+ без ячейки');
       if (a.spell.level === 0 && slot) ctx.d.error('spellCost', path('costs'), 'заговор тратит ячейку');
       if (a.spell.concentration && a.spell.duration === 'instant') {
         ctx.d.warn('spellDuration', path('spell.duration'), 'концентрация при мгновенной длительности');

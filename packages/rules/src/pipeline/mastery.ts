@@ -20,6 +20,7 @@
  */
 import { activeStatusIds, relationOf, SIZE_ORDER } from '../conditions/predicates';
 import { abilityMod } from '../math/abilities';
+import { isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { creatureDistance } from '../spatial/footprint';
 import { applyStatus } from '../statuses/apply';
@@ -65,6 +66,7 @@ export function cleaveTarget(
   const a = state.entities[attacker];
   const f = state.entities[first];
   if (!a || !f) return undefined;
+  if (isBanished(state, a, session.content) || isEnclosedSphere(state, a, session.content)) return undefined;
   const reach = reachOf(state, a, session.content);
   const options = Object.values(state.entities)
     .filter(
@@ -72,6 +74,8 @@ export function cleaveTarget(
         x.id !== attacker &&
         x.id !== first &&
         x.life.state !== 'dead' &&
+        !isBanished(state, x, session.content) &&
+        !isEnclosedSphere(state, x, session.content) &&
         relationOf(a, x) === 'enemy' &&
         creatureDistance(x, f) <= CLEAVE_RADIUS + EPS &&
         creatureDistance(a, x) <= reach + EPS,

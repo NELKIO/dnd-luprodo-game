@@ -244,7 +244,8 @@ export class AnimeCombat {
     );
   }
 
-  shield(at: THREE.Vector3, height = 1.7) {
+  shield(at: THREE.Vector3, height = 1.7, speed = 1) {
+    const s = Math.max(0.1, speed);
     const sphere = this.sphereGeometry();
     const expand: Animate = (m, _, e) => {
       m.rotation.set(0, e * 0.45, 0);
@@ -253,7 +254,7 @@ export class AnimeCombat {
     this.add(
       at,
       sphere,
-      0.45,
+      0.45 / s,
       (m, t, e) => {
         expand(m, t, e);
         m.material.color.set('#288aff');
@@ -265,7 +266,7 @@ export class AnimeCombat {
     this.add(
       at,
       sphere,
-      0.45,
+      0.45 / s,
       (m, t, e) => {
         expand(m, t, e);
         m.material.color.set('#ffe478').lerp(SHIELD_CYAN, e);
@@ -304,8 +305,9 @@ export class AnimeCombat {
     });
   }
 
-  fireball(at: THREE.Vector3, radius: number) {
-    this.wave(at, '#ff4714', radius, 0.58);
+  fireball(at: THREE.Vector3, radius: number, speed = 1) {
+    const s = Math.max(0.1, speed);
+    this.wave(at, '#ff4714', radius, 0.58 / s);
     const sphere = this.sphereGeometry();
     // An opaque-hot seed collapses before the red outer shell dissipates.
     for (const core of [false, true]) {
@@ -313,7 +315,7 @@ export class AnimeCombat {
       const mat = this.add(
         at,
         sphere,
-        core ? 0.34 : 0.64,
+        (core ? 0.34 : 0.64) / s,
         (m, t, e) => {
           m.rotation.set(0, e, 0);
           m.position.y = at.y + 0.25 + 0.65 * t;
@@ -329,7 +331,8 @@ export class AnimeCombat {
     }
   }
 
-  lightning(from: THREE.Vector3, dir: THREE.Vector3, length: number) {
+  lightning(from: THREE.Vector3, dir: THREE.Vector3, length: number, speed = 1) {
+    const s = Math.max(0.1, speed);
     const side = new THREE.Vector3(-dir.z, 0, dir.x).normalize();
     if (side.lengthSq() === 0) side.set(1, 0, 0);
     const up = side.clone().cross(dir);
@@ -361,7 +364,7 @@ export class AnimeCombat {
       }
       for (const g of [bolt, glow]) {
         const alpha = g === bolt ? 1 : 0.28;
-        this.add(from, g.build(), 0.46, (m, t) => {
+        this.add(from, g.build(), 0.46 / s, (m, t) => {
           m.rotation.set(0, 0, 0);
           const active = Math.floor(t * 9) % 2 === phase;
           m.material.opacity = (active ? 1 : 0.09) * (1 - t * t) * alpha;
@@ -370,15 +373,16 @@ export class AnimeCombat {
     }
   }
 
-  shatter(at: THREE.Vector3, radius: number) {
+  shatter(at: THREE.Vector3, radius: number, speed = 1) {
+    const s = Math.max(0.1, speed);
     for (let i = 0; i < 3; i++)
-      this.wave(at.clone().setY(at.y + 0.12 * i), '#70ceff', radius - i * 0.24, 0.4 + i * 0.18);
+      this.wave(at.clone().setY(at.y + 0.12 * i), '#70ceff', radius - i * 0.24, (0.4 + i * 0.18) / s);
     const facets = this.sphereGeometry();
     for (const wire of [false, true]) {
       const mat = this.add(
         at,
         facets,
-        0.55,
+        0.55 / s,
         (m, t, e) => {
           m.rotation.set(0, t * 0.6, 0);
           m.scale.setScalar(radius * (0.1 + 0.9 * e));
@@ -390,7 +394,7 @@ export class AnimeCombat {
       );
       mat.wireframe = wire;
     }
-    this.shards(at, radius, '#98eaff');
+    this.shards(at, radius, '#98eaff', s);
   }
 
   private shards(at: THREE.Vector3, radius: number, color: string, speed = 1) {
@@ -411,7 +415,8 @@ export class AnimeCombat {
     });
   }
 
-  counterspell(at: THREE.Vector3) {
+  counterspell(at: THREE.Vector3, speed = 1) {
+    const s = Math.max(0.1, speed);
     const glyph = new Glyph();
     glyph.strip(6, '#5936ff', '#f4bdff', () => [0.87, 1]);
     for (let i = 0; i < 12; i++)
@@ -419,7 +424,7 @@ export class AnimeCombat {
     this.add(
       at,
       glyph.geometry(),
-      0.56,
+      0.56 / s,
       (m, t, e) => {
         m.rotateZ(0.7 * e);
         m.scale.setScalar(0.45 + e * 0.84 + 0.6 * t * t);
@@ -427,14 +432,15 @@ export class AnimeCombat {
       },
       true,
     );
-    this.shards(at, 1.9, '#a04bff');
+    this.shards(at, 1.9, '#a04bff', s);
   }
 
-  haste(feet: THREE.Vector3) {
+  haste(feet: THREE.Vector3, speed = 1) {
+    const s = Math.max(0.1, speed);
     for (let i = 0; i < 3; i++) {
       const slash = new Glyph();
       for (const a of [0, Math.PI]) slash.strip(28, '#ff850b', '#fff8bf', (u) => [1 - 0.18 * u, 1], a, 2.52);
-      this.add(feet, slash.geometry(), 0.55 + i * 0.12, (m, t, e) => {
+      this.add(feet, slash.geometry(), (0.55 + i * 0.12) / s, (m, t, e) => {
         m.rotation.set(-Math.PI / 2, 0, i * 1.7 + t * 8);
         m.position.y = feet.y + 0.09 + i * 0.35 + t * 1.3;
         m.scale.setScalar(0.55 + 0.58 * e - 0.35 * t * t);
@@ -442,13 +448,14 @@ export class AnimeCombat {
     }
   }
 
-  smite(feet: THREE.Vector3, fire: boolean) {
+  smite(feet: THREE.Vector3, fire: boolean, speed = 1) {
+    const s = Math.max(0.1, speed);
     const color = fire ? '#ff4612' : '#ffb617';
-    this.wave(feet, color, 1.8, 0.46);
-    this.shards(feet, 1.45, color);
+    this.wave(feet, color, 1.8, 0.46 / s);
+    this.shards(feet, 1.45, color, s);
     for (const core of [false, true]) {
       const column = new THREE.CylinderGeometry(0.62, 0.35, 1, 8, 1, true).translate(0, 0.5, 0);
-      this.add(feet, column, core ? 0.31 : 0.54, (m, t, e) => {
+      this.add(feet, column, (core ? 0.31 : 0.54) / s, (m, t, e) => {
         const width = (core ? 0.64 : 1.65) * (1 - t * t);
         m.rotation.set(0, e, 0);
         m.position.y = feet.y + 0.05;
@@ -459,10 +466,11 @@ export class AnimeCombat {
     }
   }
 
-  halo(feet: THREE.Vector3, height: number) {
+  halo(feet: THREE.Vector3, height: number, speed = 1) {
+    const s = Math.max(0.1, speed);
     const glyph = new Glyph();
     glyph.strip(48, '#45ec99', '#ffea80', () => [0.88, 1]);
-    this.add(feet, glyph.geometry(), 0.45, (m, t, e) => {
+    this.add(feet, glyph.geometry(), 0.45 / s, (m, t, e) => {
       m.position.y = feet.y + 0.08 + height * t;
       m.scale.setScalar(0.42 + 0.24 * e);
       m.material.opacity = 0.82 * (1 - t * t);
@@ -470,12 +478,13 @@ export class AnimeCombat {
   }
 
   /** Всплеск разбившегося зелья лечения: рубиново-золотое кольцо брызг и изумрудный ореол исцеления. */
-  potionSplash(at: THREE.Vector3, radius = 1.6) {
-    this.wave(at, '#ff4868', radius * 1.05, 0.5);
-    this.wave(at.clone().setY(at.y + 0.04), '#5ef29d', radius * 0.82, 0.62);
+  potionSplash(at: THREE.Vector3, radius = 1.6, speed = 1) {
+    const s = Math.max(0.1, speed);
+    this.wave(at, '#ff4868', radius * 1.05, 0.5 / s);
+    this.wave(at.clone().setY(at.y + 0.04), '#5ef29d', radius * 0.82, 0.62 / s);
     const glyph = new Glyph();
     glyph.strip(48, '#ff5c7a', '#ffe888', () => [0.68, 1]);
-    this.add(at, glyph.geometry(), 0.56, (m, t, e) => {
+    this.add(at, glyph.geometry(), 0.56 / s, (m, t, e) => {
       m.position.y = at.y + 0.05;
       m.scale.setScalar(0.25 + radius * 0.85 * e);
       m.material.opacity = 0.72 * (1 - t * t);
@@ -546,9 +555,10 @@ export class AnimeCombat {
   }
 
   /** Призыв молнии (Call Lightning): вертикальный зигзаг с неба + ударная волна и электрические осколки. */
-  callLightning(at: THREE.Vector3, radius = 1.8) {
-    this.wave(at, '#4eeaff', radius * 1.15, 0.48);
-    this.shards(at, radius * 0.95, '#6cf4ff');
+  callLightning(at: THREE.Vector3, radius = 1.8, speed = 1) {
+    const s = Math.max(0.1, speed);
+    this.wave(at, '#4eeaff', radius * 1.15, 0.48 / s);
+    this.shards(at, radius * 0.95, '#6cf4ff', s);
     const skyH = 12;
     const segments = 11;
     for (const phase of [0, 1]) {
@@ -574,7 +584,7 @@ export class AnimeCombat {
       }
       for (const g of [bolt, glow]) {
         const alpha = g === bolt ? 1 : 0.32;
-        this.add(at, g.build(), 0.5, (m, t) => {
+        this.add(at, g.build(), 0.5 / s, (m, t) => {
           m.rotation.set(0, 0, 0);
           const on = Math.floor(t * 10) % 2 === phase;
           m.material.opacity = (on ? 1 : 0.12) * (1 - t * t) * alpha;
@@ -584,18 +594,19 @@ export class AnimeCombat {
   }
 
   /** Гипнотический узор (Hypnotic Pattern): вращающиеся радужно-призматические кольца в воздухе. */
-  hypnoticPattern(at: THREE.Vector3, radius = 3.2) {
+  hypnoticPattern(at: THREE.Vector3, radius = 3.2, speed = 1) {
+    const s = Math.max(0.1, speed);
     const palette: [string, string][] = [
       ['#ff6be8', '#ffe478'],
       ['#66f0ff', '#c270ff'],
       ['#ffe066', '#ff64a8'],
     ];
-    this.wave(at, '#e87aff', radius * 0.9, 0.72);
+    this.wave(at, '#e87aff', radius * 0.9, 0.72 / s);
     for (let i = 0; i < 3; i++) {
       const [c0, c1] = palette[i] as [string, string];
       const glyph = new Glyph();
       glyph.strip(48, c0, c1, (u) => [0.76 + 0.12 * Math.sin(u * TAU * 4), 1]);
-      this.add(at, glyph.geometry(), 0.78 + i * 0.1, (m, t, e) => {
+      this.add(at, glyph.geometry(), (0.78 + i * 0.1) / s, (m, t, e) => {
         m.position.y = at.y + 1.05 + 0.25 * Math.sin(t * 6 + i);
         m.rotation.set(0.45 + i * 0.8 + t * 2.2, i * 1.1 + t * 2.8, t * 3.1);
         m.scale.setScalar(radius * (0.28 + 0.56 * e) * (1 - 0.18 * t * t));
@@ -605,13 +616,14 @@ export class AnimeCombat {
   }
 
   /** Голод Хадара (Hunger of Hadar): мрачная сфера пустоты с фиолетово-ледяной решёткой бездны. */
-  hungerOfHadar(at: THREE.Vector3, radius = 3.2) {
-    this.wave(at, '#7c38e8', radius * 0.95, 0.75);
+  hungerOfHadar(at: THREE.Vector3, radius = 3.2, speed = 1) {
+    const s = Math.max(0.1, speed);
+    this.wave(at, '#7c38e8', radius * 0.95, 0.75 / s);
     const sphere = this.sphereGeometry();
     const voidMat = this.add(
       at,
       sphere,
-      0.82,
+      0.82 / s,
       (m, t, e) => {
         m.rotation.set(0, t * 0.5, 0);
         m.position.y = at.y + 0.25;
@@ -627,7 +639,7 @@ export class AnimeCombat {
     const wireMat = this.add(
       at,
       sphere,
-      0.85,
+      0.85 / s,
       (m, t, e) => {
         m.rotation.set(t * 0.4, -t * 0.9, 0);
         m.position.y = at.y + 0.3;
@@ -642,11 +654,12 @@ export class AnimeCombat {
   }
 
   /** Злая насмешка (Vicious Mockery): фиолетово-пурпурные психические импульсы вокруг головы цели. */
-  viciousMockery(at: THREE.Vector3) {
+  viciousMockery(at: THREE.Vector3, speed = 1) {
+    const s = Math.max(0.1, speed);
     for (let i = 0; i < 2; i++) {
-      this.wave(at, i === 0 ? '#ff6ee8' : '#9642ff', 0.95 + i * 0.4, 0.36 + i * 0.12, true);
+      this.wave(at, i === 0 ? '#ff6ee8' : '#9642ff', 0.95 + i * 0.4, (0.36 + i * 0.12) / s, true);
     }
-    this.shards(at.clone().setY(at.y - 0.35), 1.05, '#e878ff');
+    this.shards(at.clone().setY(at.y - 0.35), 1.05, '#e878ff', s);
   }
 
   /** Ярость варвара (Rage): взрыв ало-огненной волны и столб боевого жара. */
@@ -665,12 +678,13 @@ export class AnimeCombat {
   }
 
   /** Дикий облик друида (Wild Shape): изумрудно-золотой вихрь природы. */
-  wildShapeBurst(feet: THREE.Vector3) {
-    this.wave(feet, '#5ce67e', 1.9, 0.56);
+  wildShapeBurst(feet: THREE.Vector3, speed = 1) {
+    const s = Math.max(0.1, speed);
+    this.wave(feet, '#5ce67e', 1.9, 0.56 / s);
     for (let i = 0; i < 3; i++) {
       const swirl = new Glyph();
       for (const a of [0, Math.PI]) swirl.strip(24, '#4ee072', '#fff09c', (u) => [1 - 0.2 * u, 1], a, 2.4);
-      this.add(feet, swirl.geometry(), 0.52 + i * 0.12, (m, t, e) => {
+      this.add(feet, swirl.geometry(), (0.52 + i * 0.12) / s, (m, t, e) => {
         m.rotation.set(-Math.PI / 2, 0, i * 2 + t * 7);
         m.position.y = feet.y + 0.1 + i * 0.36 + t * 1.25;
         m.scale.setScalar(0.5 + 0.65 * e - 0.3 * t * t);
@@ -679,24 +693,26 @@ export class AnimeCombat {
   }
 
   /** Шквал ударов монаха (Flurry of Blows): быстрый золотистый импульс ци. */
-  flurryWave(at: THREE.Vector3) {
-    this.slash(at, 'bludgeoning');
-    this.wave(at, '#ffd978', 1.25, 0.26, true);
+  flurryWave(at: THREE.Vector3, speed = 1) {
+    const s = Math.max(0.1, speed);
+    this.slash(at, 'bludgeoning', s);
+    this.wave(at, '#ffd978', 1.25, 0.26 / s, true);
   }
 
   /** Погребальный звон (Toll the Dead): тёмно-зелёные призрачные кольца колокола и некротические осколки. */
-  tollBell(at: THREE.Vector3) {
-    this.wave(at, '#6cf08a', 1.55, 0.44, true);
-    this.wave(at.clone().setY(at.y + 0.12), '#2b7a48', 1.15, 0.56, false);
+  tollBell(at: THREE.Vector3, speed = 1) {
+    const s = Math.max(0.1, speed);
+    this.wave(at, '#6cf08a', 1.55, 0.44 / s, true);
+    this.wave(at.clone().setY(at.y + 0.12), '#2b7a48', 1.15, 0.56 / s, false);
     const glyph = new Glyph();
     glyph.strip(48, '#286e42', '#9affad', (u) => [0.76 + 0.08 * Math.sin(u * TAU * 6), 1]);
-    this.add(at, glyph.geometry(), 0.52, (m, t, e) => {
+    this.add(at, glyph.geometry(), 0.52 / s, (m, t, e) => {
       m.position.y = at.y + 0.1 + t * 0.55;
       m.rotation.z = -t * 1.6;
       m.scale.setScalar(0.35 + 1.05 * e);
       m.material.opacity = 0.88 * (1 - t * t);
     });
-    this.shards(at.clone().setY(at.y - 0.35), 1.1, '#5ae07c');
+    this.shards(at.clone().setY(at.y - 0.35), 1.1, '#5ae07c', s);
   }
 
   thunder(at: THREE.Vector3, radius: number, speed = 1) {
@@ -837,8 +853,8 @@ export class AnimeCombat {
   }
 
   /** Чёткое тонкое кольцо промаха / отражения заклинания. */
-  missRing(at: THREE.Vector3, color = '#ffe2a8') {
-    this.wave(at, color, 0.88, 0.26, true);
+  missRing(at: THREE.Vector3, color = '#ffe2a8', speed = 1) {
+    this.wave(at, color, 0.88, 0.26 / Math.max(0.1, speed), true);
   }
 
   // ─── Levels 6–8 & Level 4 Spell Signature VFX ─────────────────────────────
@@ -1229,7 +1245,7 @@ export class AnimeCombat {
     const len = delta.length();
     if (len < 0.05) return;
     const dir = delta.clone().normalize();
-    this.lightning(from, dir, len);
+    this.lightning(from, dir, len, speed);
     this.wave(to, '#5eeeff', 1.45, 0.36 / speed, true);
     this.shards(to.clone().setY(Math.max(0.1, to.y - 0.3)), 1.2, '#7ef4ff', speed);
   }
@@ -1302,7 +1318,7 @@ export class AnimeCombat {
       },
       true,
     );
-    this.shield(at, height);
+    this.shield(at, height, speed);
     if (from && from.distanceToSquared(at) > 0.25) {
       const ray = new SpellGeometry();
       ray.stroke(new THREE.Vector3(), at.clone().sub(from), 0.045, color);
@@ -1334,7 +1350,7 @@ export class AnimeCombat {
 
   /** Wholeness of Body / Aura of Vitality / Vitality Pulse: warm golden-emerald blooming lotus healing pulse. */
   lotusHeal(feet: THREE.Vector3, height = 1.7, speed = 1) {
-    this.halo(feet, height);
+    this.halo(feet, height, speed);
     this.wave(feet, '#66f298', 1.85, 0.54 / speed);
     const lotus = new Glyph();
     for (let i = 0; i < 8; i++) {

@@ -74,6 +74,10 @@ export interface Creature {
   species?: string;
   background?: string;
   weaponMasteries?: string[];
+  resilientAbility?: Ability;
+  telekineticAbility?: Ability;
+  spellbook?: (ActionId | ReactionId)[];
+  preparedSpells?: (ActionId | ReactionId)[];
   fled?: boolean;
   name: LocKeyOrText;
   faction: 'party' | 'hostile' | 'neutral';
@@ -86,7 +90,10 @@ export interface Creature {
   classes: { classId: string; subclassId?: string; level: number; hitDiceSpent?: number }[];
   hp: { current: number; max: number; temp: number };
   /** Ячейки заклинаний: `byLevel` (индекс 0 — 1-й круг). */
-  resources: Record<ResourceId, { current: number; max: number; byLevel?: number[]; byLevelMax?: number[] }>;
+  resources: Record<
+    ResourceId,
+    { current: number; max: number; byLevel?: number[]; byLevelMax?: number[]; createdSlots?: number[] }
+  >;
   statuses: StatusInstance[];
   features: FeatureId[];
   actions: ActionId[];
@@ -106,6 +113,8 @@ export interface Creature {
     slotLevel?: number;
     spellMod?: number;
     proficiency?: number;
+    /** Remaining total damage pool before auto-despawn (e.g. Guardian of Faith: 60). */
+    damagePool?: number;
   };
   concentration?: {
     actionId: ActionId;
@@ -216,6 +225,10 @@ export interface TurnState {
    */
   actionUsed: number;
   hasteUsed?: boolean;
+  /** Доп. действия от Action Surge (D&D 2024: нельзя тратить на действие Магия / заклинания). */
+  surgeActionsLeft?: number;
+  /** Confusion (бросок 1–8): запрещены любые действия в этом ходу (включая free / Action Surge / Haste). */
+  confusedLocked?: boolean;
   bonusUsed: boolean;
   reactionUsed: Record<EntityId, boolean>;
   /**

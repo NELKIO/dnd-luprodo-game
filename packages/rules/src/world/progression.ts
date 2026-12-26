@@ -2,19 +2,30 @@ import { despawnSummon } from '../combat/summons';
 import { type Draft, reject } from '../context';
 import { applyHealing } from '../effects/life';
 import { emit } from '../events/emit';
-import { abilityMod } from '../math/abilities';
+import { ABILITIES, abilityMod, SKILL_ABILITY } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
 import { featuresOf, resetUsage } from '../pipeline/economy';
-import { characterLevel, pactSlotSpec } from '../queries/creature';
+import { cloneState } from '../pipeline/session';
+import { effectiveScore } from '../queries/abilities';
+import { characterLevel, pactSlotSpec, templateOf } from '../queries/creature';
 import { rollDie } from '../rng/dice';
 import { removeStatusInstance } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
-import type { Command } from '../types/commands';
-import type { DurationSpec } from '../types/content';
-import type { ValueExpr } from '../types/core';
+import type { Command, LevelUpChoice } from '../types/commands';
+import type { Choice, ClassDef, ContentBundle, DurationSpec } from '../types/content';
+import type { Ability, ValueExpr } from '../types/core';
 import type { Creature, InstanceDuration } from '../types/state';
+import {
+  checkFeatPrerequisite,
+  FEAT_ABILITY_OPTIONS,
+  INVOCATION_MIN_LEVEL,
+  savantOptions,
+  WIZARD_PREPARED,
+} from './choices';
+
+export const MAX_CHARACTER_LEVEL = 8;
 
 // Индекс — уровень персонажа. Опыт общий, при повышении не списывается.
 export const XP_FOR_LEVEL: readonly number[] = [
@@ -30,13 +41,252 @@ export function awardXp({ s, out }: Pick<Draft, 's' | 'out'>, amount: number): v
     if (!c) continue;
     const level = characterLevel(c) + 1;
     const threshold = XP_FOR_LEVEL[level];
-    if (threshold !== undefined && before < threshold && threshold <= s.xp)
+    if (level <= MAX_CHARACTER_LEVEL && threshold !== undefined && before < threshold && threshold <= s.xp)
       emit(s, out, { t: 'levelUpAvailable', who, level });
   }
 }
 
+type LevelCommand = Extract<Command, { t: 'levelUp' }>;
+
+function applyFeat({ s, content }: Draft, c: Creature, def: ClassDef, choices: Choice[], pick: LevelUpChoice) {
+  const slot = choices.find((ch) => ch.c === 'feature' && ch.id === 'feat');
+  const options = slot?.c === 'feature' ? content.lists[slot.from]?.items : undefined;
+  const asi = options?.includes('asi') || choices.some((ch) => ch.c === 'abilityScoreImprovement');
+  const id = pick.featId ?? (asi ? 'asi' : undefined);
+  if (!id) {
+    if (pick.asiBonuses !== undefined || pick.featAbility !== undefined || pick.featId !== undefined)
+      reject('notKnown');
+    return;
+  }
+  const mods = collectModifiers(s, c.id, content, { skipAuras: true }).filter(
+    ({ source }) => source.kind === 'feature' || source.kind === 'class',
+  );
+  const score = (a: Ability) => effectiveScore(c, mods, a);
+  if (id === 'asi') {
+    if (!asi || pick.featAbility !== undefined) reject('notKnown');
+    if (pick.asiBonuses !== undefined) {
+      const bonus = pick.asiBonuses;
+      if (!bonus || typeof bonus !== 'object' || Array.isArray(bonus)) reject('notKnown');
+      let total = 0;
+      for (const [key, n] of Object.entries(bonus)) {
+        const a = key as Ability;
+        if (!ABILITIES.includes(a) || (n !== 1 && n !== 2) || score(a) + n > 20) reject('notKnown');
+        c.abilities[a] += n;
+        total += n;
+      }
+      if (total !== 2) reject('notKnown');
+    } else {
+      const order = [...new Set<Ability>([...def.primary, 'con', 'dex', ...ABILITIES])];
+      for (let i = 0; i < 2; i++) {
+        const a = order.find((k) => score(k) < 20);
+        if (a) c.abilities[a]++;
+      }
+    }
+  } else {
+    if (
+      pick.asiBonuses !== undefined ||
+      !options?.includes(id) ||
+      !content.features[id] ||
+      c.features.includes(id) ||
+      (id === 'magicInitiateWizard' && c.features.includes('magicInitiate'))
+    )
+      reject('notKnown');
+    const spellcasting = c.classes.some(
+      (cl) => content.classes[cl.classId]?.spellcasting || content.subclasses[cl.subclassId ?? '']?.spellcasting,
+    );
+    const scores = Object.fromEntries(ABILITIES.map((a) => [a, score(a)]));
+    if (!checkFeatPrerequisite(id, { spellcasting, armor: c.proficiencies.armor, abilities: scores }))
+      reject('notKnown');
+    const spec = FEAT_ABILITY_OPTIONS[id];
+    const abilities = spec?.filter((a) => id !== 'resilient' || !c.proficiencies.saves.includes(a)) ?? [];
+    const a = pick.featAbility ?? abilities[0];
+    if (a !== undefined) {
+      if (!abilities.includes(a)) reject('notKnown');
+      if (id === 'telekinetic') c.telekineticAbility = a;
+      if (id === 'resilient') {
+        c.resilientAbility = a;
+        c.proficiencies.saves.push(a);
+      }
+      if (
+        score(a) < 20 &&
+        !content.features[id]?.modifiers?.some((m) => m.m === 'ability' && m.ability === a && m.add === 1)
+      )
+        c.abilities[a]++;
+    } else if (spec || pick.featAbility !== undefined) reject('notKnown');
+  }
+  if (content.features[id] && !c.features.includes(id)) c.features.push(id);
+}
+
+function select(ids: string[] | undefined, options: string[], count: number, exact = true): string[] {
+  if (ids === undefined) return options.slice(0, count);
+  if (
+    !Array.isArray(ids) ||
+    ids.length > count ||
+    (exact && ids.length !== count) ||
+    new Set(ids).size !== ids.length ||
+    ids.some((id) => !options.includes(id))
+  )
+    reject('notKnown');
+  return ids;
+}
+
+function applyFeatures(content: ContentBundle, c: Creature, level: number, choices: Choice[], pick: LevelUpChoice) {
+  const single = (id?: string) => (id === undefined ? undefined : [id]);
+  if (pick.fightingStyleId !== undefined && pick.secondFightingStyleId !== undefined) reject('notKnown');
+  const selections = new Map([
+    ['fightingStyle', single(pick.secondFightingStyleId ?? pick.fightingStyleId)],
+    ['blessedStrikes', single(pick.blessedStrikesId)],
+    ['elementalFury', single(pick.elementalFuryId)],
+    ['elementalAffinity', single(pick.elementalAffinityId)],
+    ['maneuvers', pick.maneuverIds],
+    ['invocations', pick.invocationIds],
+    ['metamagic', pick.metamagicIds],
+    ['skills', pick.skills],
+    ['expertise', pick.expertiseSkills],
+  ]);
+  const extended = choices.some((ch) => ch.c === 'feature' && ch.id === 'invocations');
+  for (const ch of choices) {
+    if (ch.c !== 'feature' && ch.c !== 'skills' && ch.c !== 'expertise') continue;
+    if (ch.c === 'feature' && (ch.id === 'feat' || (extended && ch.id === 'invocationsL7'))) continue;
+    const key = ch.c === 'feature' ? (ch.id === 'invocationsL7' ? 'invocations' : ch.id) : ch.c;
+    const requested = selections.get(key);
+    selections.delete(key);
+    const list = content.lists[ch.from]?.items ?? [];
+    if (ch.c !== 'feature') {
+      const ranks = c.proficiencies.skills;
+      const options = list.filter(
+        (id) => Object.hasOwn(SKILL_ABILITY, id) && (ch.c === 'skills' ? !ranks[id] : ranks[id] === 1),
+      );
+      for (const id of select(requested, options, ch.count)) ranks[id] = ch.c === 'skills' ? 1 : 2;
+      continue;
+    }
+    const options = list.filter((id) => {
+      if (!content.features[id] || c.features.includes(id)) return false;
+      if (key !== 'invocations') return true;
+      if (level < (INVOCATION_MIN_LEVEL[id] ?? 1)) return false;
+      if (requested === undefined) {
+        if (id === 'thirstingBlade' || id === 'eldritchSmite') return c.features.includes('pactOfTheBlade');
+        if (id === 'investmentOfTheChainMaster') return c.features.includes('pactOfTheChain');
+      }
+      return true;
+    });
+    const ids = select(requested, options, ch.count);
+    c.features.push(...ids);
+    if (key === 'invocations') {
+      if (ids.some((id) => id === 'thirstingBlade' || id === 'eldritchSmite') && !c.features.includes('pactOfTheBlade'))
+        reject('notKnown');
+      if (ids.includes('investmentOfTheChainMaster') && !c.features.includes('pactOfTheChain')) reject('notKnown');
+    }
+  }
+  for (const ids of selections.values()) if (ids !== undefined) reject('notKnown');
+}
+
+function spellLevel(content: ContentBundle, id: string) {
+  const reaction = content.reactions[id];
+  const cost = reaction?.cost.find((r) => r.res === 'spellSlot');
+  return (
+    content.actions[id]?.spell?.level ??
+    reaction?.minSlotLevel ??
+    (cost ? (typeof cost.level === 'number' ? cost.level : 1) : undefined)
+  );
+}
+
+function learnSpells(content: ContentBundle, c: Creature, choices: Choice[], pick: LevelUpChoice) {
+  const template = templateOf(c, content);
+  const known = new Set([...c.actions, ...c.reactions, ...(template?.actions ?? []), ...(template?.reactions ?? [])]);
+  for (const id of c.features) {
+    const grants = content.features[id]?.grants;
+    for (const spell of [...(grants?.actions ?? []), ...(grants?.reactions ?? [])]) known.add(spell);
+  }
+  const pools = choices.filter((ch) => ch.c === 'spells');
+  const wizard = pools.some((ch) => ch.from === 'wizardSpells') && c.classes.find((cl) => cl.classId === 'wizard');
+  if (wizard && (!c.spellbook || !c.preparedSpells)) {
+    // Legacy saves stored elective spells directly among actions and reactions. Don't
+    // count cantrips, unrelated powers or always-prepared feature grants against the cap.
+    const list = new Set(content.lists.wizardSpells?.items ?? []);
+    const grants = new Set(
+      c.features.flatMap((id) => {
+        const g = content.features[id]?.grants;
+        return [...(g?.actions ?? []), ...(g?.reactions ?? [])];
+      }),
+    );
+    const old = [...known].filter((id) => list.has(id) && !grants.has(id) && (spellLevel(content, id) ?? 0) > 0);
+    c.spellbook ??= old;
+    c.preparedSpells ??= c.spellbook.slice(0, WIZARD_PREPARED[wizard.level - 2] ?? 0);
+    const inactive = new Set(c.spellbook.filter((id) => !c.preparedSpells?.includes(id)));
+    c.actions = c.actions.filter((id) => !inactive.has(id));
+    c.reactions = c.reactions.filter((id) => !inactive.has(id));
+  }
+  for (const id of c.spellbook ?? []) known.add(id);
+  if (wizard && wizard.level === 3 && c.features.includes('evocationSavant')) {
+    const options = savantOptions(content).filter(
+      (id) => !known.has(id) && !(Array.isArray(pick.spells) && pick.spells.includes(id)),
+    );
+    for (const id of select(pick.savantSpells, options, 2)) {
+      c.spellbook?.push(id);
+      known.add(id);
+    }
+  } else if (pick.savantSpells !== undefined) reject('notKnown');
+  let free = wizard && c.preparedSpells ? (WIZARD_PREPARED[wizard.level - 1] ?? 0) - c.preparedSpells.length : Infinity;
+  const max = c.resources.spellSlot?.byLevelMax?.length ?? 0;
+  // Resolve explicit picks before defaults so a Bard spell cannot consume a requested discovery.
+  const groups: ('cantrips' | 'spells' | 'magicalDiscoveriesSpells')[] = [
+    'cantrips',
+    'spells',
+    'magicalDiscoveriesSpells',
+  ];
+  groups.sort((a, b) => Number(pick[a] === undefined) - Number(pick[b] === undefined));
+  for (const key of groups) {
+    const group = pools.filter(
+      (ch) =>
+        (ch.maxLevel === 0
+          ? 'cantrips'
+          : ch.from === 'magicalDiscoveriesSpells'
+            ? 'magicalDiscoveriesSpells'
+            : 'spells') === key,
+    );
+    const options = new Set<string>();
+    for (const ch of group)
+      for (const id of content.lists[ch.from]?.items ?? []) {
+        const circle = spellLevel(content, id);
+        if (circle === undefined || known.has(id)) continue;
+        if (key === 'cantrips' ? circle === 0 : circle > 0 && circle <= Math.min(max, ch.maxLevel ?? max))
+          options.add(id);
+      }
+    const sorted = [...options].sort((a, b) => (spellLevel(content, b) ?? 0) - (spellLevel(content, a) ?? 0));
+    for (const id of select(
+      pick[key],
+      sorted,
+      group.reduce((n, ch) => n + ch.count, 0),
+      false,
+    )) {
+      known.add(id);
+      if (wizard && key === 'spells' && c.spellbook && c.preparedSpells) {
+        c.spellbook.push(id);
+        if (free-- <= 0) continue;
+        c.preparedSpells.push(id);
+      }
+      if (content.actions[id]) c.actions.push(id);
+      if (content.reactions[id]) c.reactions.push(id);
+    }
+  }
+}
+
+function slotMaxima({ s, content }: Draft, c: Creature): number[] {
+  const max: number[] = [];
+  for (const { mod } of collectModifiers(s, c.id, content, { skipAuras: true })) {
+    if (mod.m !== 'resourceMax' || mod.res !== 'spellSlot' || !mod.level) continue;
+    const i = mod.level - 1;
+    while (max.length <= i) max.push(0);
+    max[i] = (max[i] ?? 0) + evaluateValue(mod.add, { state: s, content, roles: { self: c.id } });
+  }
+  while (max.at(-1) === 0) max.pop();
+  return max;
+}
+
 /** Сохраняет потраченные ячейки при росте максимума. Таблицы кругов заданы модификаторами класса. */
-function updateResources({ s, content }: Draft, c: Creature): void {
+function updateResources(d: Draft, c: Creature, previous: number[], pactFrom?: number, pactTo?: number): void {
+  const { s, content } = d;
   const value = (expr: ValueExpr) => evaluateValue(expr, { state: s, content, roles: { self: c.id } });
   const grow = (id: string, max: number) => {
     const prev = c.resources[id];
@@ -52,46 +302,62 @@ function updateResources({ s, content }: Draft, c: Creature): void {
       }
     }
   }
-  c.features = featuresOf(c, content);
   for (const id of c.features) for (const g of content.features[id]?.grants?.resources ?? []) grow(g.res, value(g.max));
-  const max: number[] = [];
-  for (const { mod } of collectModifiers(s, c.id, content)) {
-    if (mod.m !== 'resourceMax' || mod.res !== 'spellSlot' || !mod.level) continue;
-    const i = mod.level - 1;
-    while (max.length <= i) max.push(0);
-    max[i] = (max[i] ?? 0) + value(mod.add);
-  }
-  while (max.at(-1) === 0) max.pop();
+  const max = slotMaxima(d, c);
   if (!max.length) return;
   const old = c.resources.spellSlot;
-  const byLevel = max.map((n, i) =>
-    Math.max(0, n - (old?.byLevelMax?.[i] ?? old?.byLevel?.[i] ?? 0) + (old?.byLevel?.[i] ?? 0)),
-  );
+  const spent = previous.map((n, i) => Math.max(0, n - (old?.byLevel ? (old.byLevel[i] ?? 0) : n)));
+  // Pact slots change circle rather than being replaced by fresh, unspent slots.
+  if (pactFrom && pactTo && pactFrom !== pactTo) {
+    const carried = Math.max(0, (spent[pactFrom - 1] ?? 0) - (max[pactFrom - 1] ?? 0));
+    spent[pactTo - 1] = (spent[pactTo - 1] ?? 0) + carried;
+  }
+  const createdSlots = old?.createdSlots;
+  if (createdSlots) for (const [i, n] of max.entries()) max[i] = n + (createdSlots[i] ?? 0);
+  const byLevel = max.map((n, i) => Math.max(0, n - (spent[i] ?? 0)));
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
-  c.resources.spellSlot = { byLevel, byLevelMax: max, current: sum(byLevel), max: sum(max) };
+  c.resources.spellSlot = {
+    byLevel,
+    byLevelMax: max,
+    current: sum(byLevel),
+    max: sum(max),
+    ...(createdSlots ? { createdSlots } : {}),
+  };
 }
 
-export function levelUp(d: Draft, cmd: Extract<Command, { t: 'levelUp' }>): void {
-  const { s, content, out } = d;
-  const c = s.entities[cmd.actor];
-  if (!c || !s.party.members.includes(c.id)) reject('notInParty');
+export function levelUp(d: Draft, cmd: LevelCommand): void {
+  const { content, out } = d;
+  const actor = d.s.entities[cmd.actor];
+  if (!actor || !d.s.party.members.includes(actor.id)) reject('notInParty');
+  // Validate on a private copy, even for direct callers. Temporary forms cannot change permanent growth.
+  const c = cloneState(actor);
+  c.statuses = [];
+  const s = { ...d.s, entities: { ...d.s.entities, [c.id]: c } };
+  const preview = { ...d, s };
   const level = characterLevel(c) + 1;
   const need = XP_FOR_LEVEL[level];
-  if (need === undefined || s.xp < need) reject('notEnoughXp');
+  if (level > MAX_CHARACTER_LEVEL || need === undefined || s.xp < need) reject('notEnoughXp');
   const cl = cmd.classId ? c.classes.find((x) => x.classId === cmd.classId) : c.classes[0];
   if (!cl) reject('notKnown');
   const def = content.classes[cl.classId];
   if (!def) reject('notKnown');
   const hpBonus = () =>
-    collectModifiers(s, c.id, content).reduce(
+    collectModifiers(s, c.id, content, { skipAuras: true }).reduce(
       (sum, { mod }) =>
         sum + (mod.m === 'hpMax' ? evaluateValue(mod.add, { state: s, content, roles: { self: c.id } }) : 0),
       0,
     );
   const beforeBonus = hpBonus();
+  const conBefore = abilityMod(c.abilities.con);
+  const previous = c.resources.spellSlot?.byLevelMax ?? slotMaxima(preview, c);
+  const pact = def.spellcasting?.progression === 'pact';
+  const pactFrom = pact ? pactSlotSpec(cl.level).level : undefined;
   cl.level++;
-  const choice = cmd.choice;
-  if (choice?.subclassId) {
+  const choice = cmd.choice === undefined ? {} : cmd.choice;
+  if (!choice || typeof choice !== 'object' || Array.isArray(choice)) reject('notKnown');
+  if (choice.featId !== undefined && typeof choice.featId !== 'string') reject('notKnown');
+  if (choice.featAbility !== undefined && !ABILITIES.includes(choice.featAbility)) reject('notKnown');
+  if (choice.subclassId !== undefined) {
     if (
       cl.level < def.subclassLevel ||
       (cl.subclassId && cl.subclassId !== choice.subclassId) ||
@@ -100,12 +366,8 @@ export function levelUp(d: Draft, cmd: Extract<Command, { t: 'levelUp' }>): void
       reject('notKnown');
     cl.subclassId = choice.subclassId;
   }
-  if (choice?.weaponMasteries) {
-    const kinds = new Set(
-      Object.values(content.items)
-        .map((i) => i.weapon?.kind)
-        .filter((k): k is string => k !== undefined),
-    );
+  if (choice.weaponMasteries !== undefined) {
+    if (!Array.isArray(choice.weaponMasteries)) reject('notKnown');
     const masteryChoices = def.levels
       .filter((l) => l.level <= cl.level)
       .flatMap((l) => l.choices ?? [])
@@ -113,16 +375,47 @@ export function levelUp(d: Draft, cmd: Extract<Command, { t: 'levelUp' }>): void
     const count = masteryChoices.length
       ? Math.max(...masteryChoices.map((x) => evaluateValue(x.count, { state: s, content, roles: { self: c.id } })))
       : (c.weaponMasteries?.length ?? 0);
+    const proficient = new Set([...def.proficiencies.weapons, ...c.proficiencies.weapons]);
+    const kinds = new Set<string>();
+    for (const { id, weapon } of Object.values(content.items)) {
+      if (!weapon || ![id, weapon.kind, weapon.category].some((p) => proficient.has(p))) continue;
+      if (
+        !masteryChoices.length ||
+        masteryChoices.some(
+          ({ kinds: filter }) =>
+            (!filter.range || filter.range === weapon.range) &&
+            (!filter.category || filter.category.includes(weapon.category)) &&
+            (!filter.kinds || filter.kinds.includes(weapon.kind)) &&
+            (!filter.properties || filter.properties.every((p) => weapon.properties.includes(p))),
+        )
+      )
+        kinds.add(weapon.kind);
+    }
     const unique = [...new Set(choice.weaponMasteries)];
     if (unique.length > count || unique.some((k) => !kinds.has(k))) reject('notKnown');
     c.weaponMasteries = unique;
   }
+  const sub = cl.subclassId ? content.subclasses[cl.subclassId] : undefined;
+  const choices = [...def.levels, ...(sub?.levels ?? [])]
+    .filter((l) => l.level === cl.level)
+    .flatMap((l) => l.choices ?? []);
+  c.features = featuresOf(c, content);
+  applyFeat(preview, c, def, choices, choice);
+  // Match builder skill ranks for permanent proficiencies (e.g. Skilled before Rogue expertise).
+  for (const { mod, source } of collectModifiers(s, c.id, content, { skipAuras: true, unconditionalOnly: true })) {
+    if (mod.m !== 'proficiency' || (source.kind !== 'feature' && source.kind !== 'class')) continue;
+    for (const id of mod.in) if (Object.hasOwn(SKILL_ABILITY, id)) c.proficiencies.skills[id] ??= 1;
+  }
+  applyFeatures(content, c, cl.level, choices, choice);
+  updateResources(preview, c, previous, pactFrom, pact ? pactSlotSpec(cl.level).level : undefined);
+  learnSpells(content, c, choices, choice);
   const gain = cmd.hpMode === 'roll' ? rollDie(s.rng, def.hitDie) : def.hitDie / 2 + 1;
-  const hp = Math.max(1, gain + abilityMod(c.abilities.con)) + hpBonus() - beforeBonus;
+  const con = abilityMod(c.abilities.con);
+  const hp = Math.max(1, gain + con) + (con - conBefore) * (level - 1) + hpBonus() - beforeBonus;
   c.hp.max += hp;
   if (c.life.state === 'alive') c.hp.current += hp;
-  updateResources(d, c);
-  emit(s, out, { t: 'levelUp', who: c.id, level, hp });
+  Object.assign(actor, c, { statuses: actor.statuses });
+  emit(d.s, out, { t: 'levelUp', who: c.id, level, hp });
 }
 
 function isShortDuration(duration: DurationSpec | InstanceDuration | undefined): boolean {
@@ -160,6 +453,42 @@ function expires(duration: InstanceDuration, long: boolean): boolean {
     return duration.rounds <= 0;
   }
   return true;
+}
+
+/** Spend a recovery charge only if we can actually restore slots. Maximise total
+ * levels recovered, preferring higher circles when several combinations tie. */
+function recoverSlots(
+  c: Creature,
+  content: ContentBundle,
+  emitResource: (res: string, delta: number, level?: number) => void,
+) {
+  const pool = c.resources.spellSlot;
+  if (!pool?.byLevel || !pool.byLevelMax) return;
+  for (const [feature, cls] of [
+    ['arcaneRecovery', 'wizard'],
+    ['naturalRecovery', 'druid'],
+  ] as const) {
+    const uses = c.resources[feature];
+    if (!uses?.current || !featuresOf(c, content).includes(feature)) continue;
+    const budget = Math.ceil((c.classes.find((cl) => cl.classId === cls)?.level ?? 0) / 2);
+    const plans = new Map<number, number[]>([[0, []]]);
+    for (let level = Math.min(5, budget); level >= 1; level--) {
+      const missing = (pool.byLevelMax[level - 1] ?? 0) - (pool.byLevel[level - 1] ?? 0);
+      for (let i = 0; i < missing; i++)
+        for (const [sum, plan] of [...plans]) {
+          if (sum + level <= budget && !plans.has(sum + level)) plans.set(sum + level, [...plan, level]);
+        }
+    }
+    const best = plans.get(Math.max(...plans.keys()));
+    if (!best?.length) continue;
+    uses.current--;
+    emitResource(feature, -1);
+    for (const level of best) {
+      pool.byLevel[level - 1] = (pool.byLevel[level - 1] ?? 0) + 1;
+      pool.current++;
+      emitResource('spellSlot', 1, level);
+    }
+  }
 }
 
 export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
@@ -248,7 +577,8 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
         continue;
       }
       const recharge =
-        res === 'bardicInspiration' && featuresOf(c, content).includes('fontOfInspiration')
+        (res === 'bardicInspiration' && featuresOf(c, content).includes('fontOfInspiration')) ||
+        (res === 'wardingFlare' && featuresOf(c, content).includes('improvedWardingFlare'))
           ? 'shortRest'
           : (content.resources[res]?.recharge ?? (res === 'spellSlot' ? 'longRest' : 'never'));
       if (
@@ -256,11 +586,22 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
         !(long && (recharge === 'longRest' || (typeof recharge === 'object' && 'dawn' in recharge)))
       )
         continue;
+      if (long && pool.createdSlots && pool.byLevelMax) {
+        for (const [i, amount] of pool.createdSlots.entries()) {
+          pool.byLevelMax[i] = (pool.byLevelMax[i] ?? 0) - amount;
+          pool.max -= amount;
+        }
+        delete pool.createdSlots;
+      }
       const delta = pool.max - pool.current;
       pool.current = pool.max;
       if (pool.byLevelMax) pool.byLevel = [...pool.byLevelMax];
       if (delta) emit(s, out, { t: 'resource', who, res, delta });
     }
+    if (!long)
+      recoverSlots(c, content, (res, delta, level) =>
+        emit(s, out, { t: 'resource', who, res, delta, ...(level ? { level } : {}) }),
+      );
   }
   const curRound = s.combat?.round ?? 1;
   for (const c of Object.values(s.entities)) {

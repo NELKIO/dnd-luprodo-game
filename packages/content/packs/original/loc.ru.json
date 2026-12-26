@@ -1,6 +1,10 @@
 {
   "content.original.action.poisonStrike.desc": "Выпад отравленным клинком: урон оружия и дополнительно 2d6 урона [[rule:damage.poison|ядом]].",
   "content.original.action.poisonStrike.name": "Ядовитый удар",
+  "content.original.action.behemothRend.name": "Разрывающий укус",
+  "content.original.action.behemothRend.desc": "Сокрушительный укус в пределах 3 м наносит 2d10 + мод. Силы колющего урона и сбивает цель размера Большого или меньше с ног.",
+  "content.original.action.behemothMultiattack.name": "Мультиатака исполина",
+  "content.original.action.behemothMultiattack.desc": "Исполин совершает два «Разрывающих укуса» подряд.",
   "content.original.action.resonantToll.name": "Резонансный удар колокола",
   "content.original.action.resonantToll.desc": "Бонусным действием ударьте призрачным звоном по врагу в пределах 18 м: спасбросок Телосложения, иначе 2d8 урона звуком и отбрасывание на 3 м (половина урона при успехе).",
   "content.original.feature.resonantChime.name": "Резонансный перезвон",
@@ -25,6 +29,16 @@
   "content.original.creature.goblinArcher.name": "Гоблин-лучник",
   "content.original.creature.skeletonArcher.desc": "Костяной стрелок, без устали держащий проходы под прицелом короткого лука.",
   "content.original.creature.skeletonArcher.name": "Скелет-лучник",
+  "content.original.creature.abyssalArchmage.name": "Архимаг Бездны",
+  "content.original.creature.abyssalArchmage.desc": "Верховный чародей Затмения, обрушивающий Огненную стену, Град и Изгнание и прикрывающийся Щитом и Контрзаклинанием.",
+  "content.original.creature.eclipsePaladin.name": "Паладин Затмения",
+  "content.original.creature.eclipsePaladin.desc": "Закованный в латы рыцарь с Аурой защиты (+3), двумя атаками и сокрушительными Божественными и Ошеломляющими карами.",
+  "content.original.creature.primordialBehemoth.name": "Первобытный исполин",
+  "content.original.creature.primordialBehemoth.desc": "Огромный древний хищник с тактикой стаи и двумя сокрушительными укусами за действие.",
+  "content.original.creature.shadowBladeMaster.name": "Мастер теневых клинков",
+  "content.original.creature.shadowBladeMaster.desc": "Элитный клинок теней с двумя атаками, Увёртливостью, Невероятным уклонением и отравленными лезвиями.",
+  "content.original.creature.highInquisitor.name": "Верховный инквизитор",
+  "content.original.creature.highInquisitor.desc": "Безжалостный каратель ордена, сочетающий две атаки клинком с Контрзаклинанием, Рассеиванием магии, Изгнанием и Стражем веры.",
   "content.original.status.notYetActed.desc": "Существо ещё не сделало первый ход в этом бою.",
   "content.original.status.notYetActed.name": "Ещё не ходил"
 }

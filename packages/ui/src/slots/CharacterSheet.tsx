@@ -6,7 +6,7 @@
 import type { CharacterSheetVM } from '@luprodo/game';
 import { type CSSProperties, useState } from 'react';
 import { PortraitImg } from '../components/Art';
-import { SectionTitle, Window } from '../components/Bits';
+import { Btn, SectionTitle, Window } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { StatusRow } from '../components/Status';
 import { useSessionValue, useUi, useUiState } from '../context';
@@ -88,13 +88,17 @@ const SHEET_PAGES = ['title', 'skills', 'features'] as const;
 type SheetPage = (typeof SHEET_PAGES)[number];
 
 function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
-  const { session } = useUi();
+  const { session, setWindows } = useUi();
   const t = useT();
   const s = props.s;
   const isParty = s.isPartyMember !== false;
   const profTip = useTip({ kind: 'rule', id: 'proficiency' });
   const dcTip = useTip({ kind: 'rule', id: 'spellSaveDc' });
   const xpPct = `${Math.min(100, (s.xp.current / Math.max(1, s.xp.nextLevelAt)) * 100)}%`;
+  const spellSlots = useSessionValue((vm) => vm.resources(s.id).spellSlots);
+  const canAdvance = useSessionValue(
+    (vm, game) => game.getState().mode === 'exploration' && vm.portrait(s.id)?.levelUp,
+  );
   const fightingStyleIds = new Set<string>([
     'defense',
     'archery',
@@ -140,6 +144,11 @@ function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
             <span className="lp-xp__label">{t('ui.sheet.xp', { current: s.xp.current, next: s.xp.nextLevelAt })}</span>
           </div>
         ) : null}
+        {isParty && canAdvance ? (
+          <Btn variant="primary" onClick={() => setWindows((w) => ({ ...w, sheet: undefined, levelUp: s.id }))}>
+            {t('ui.hud.levelUp', { level: canAdvance.level })}
+          </Btn>
+        ) : null}
         {s.description ? (
           <div className="lp-sheet__desc">
             <Txt text={s.description} />
@@ -162,6 +171,16 @@ function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
             <div>
               {t('ui.sheet.spellAttack')}: <b className="lp-num">{t.signed(s.spellcasting.attackBonus)}</b>
             </div>
+            {spellSlots.length > 0 ? (
+              <div className="lp-sheet__slots">
+                <span className="lp-sheet__slots-label">{t('ui.sheet.slots')}:</span>
+                {spellSlots.map((sl) => (
+                  <span key={sl.level} className="lp-sheet__slot lp-num">
+                    <b>{roman(sl.level)}</b> {sl.current}/{sl.max}
+                  </span>
+                ))}
+              </div>
+            ) : null}
           </div>
         ) : null}
       </aside>
@@ -283,7 +302,7 @@ function Sheet(props: { s: CharacterSheetVM; page?: SheetPage | undefined }) {
         {s.statuses.length > 0 ? (
           <>
             <SectionTitle>{t('ui.sheet.statuses')}</SectionTitle>
-            <StatusRow chips={s.statuses} max={10} />
+            <StatusRow chips={s.statuses} max={10} showLabels />
           </>
         ) : null}
         {s.reactions.length > 0 || isParty ? (

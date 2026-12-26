@@ -75,7 +75,7 @@ describe('1D-2: Хотбар CSS, drawer z-index, .lp-hover и .lp-toasts', () =
       /\.lp-area--dock:has\(\.lp-slot-wrap:hover\s+\.lp-slot__drawer,\s*\.lp-slot-wrap:focus-within\s+\.lp-slot__drawer\)\s*\{[\s\S]*?z-index:\s*9;/,
     );
     expect(css).toMatch(/\.lp-hover\s*\{[\s\S]*?bottom:\s*var\(--ui-targeting-bottom,\s*184px\);/);
-    expect(css).toMatch(/\.lp-toasts\s*\{[\s\S]*?top:\s*136px;/);
+    expect(css).toMatch(/\.lp-toasts\s*\{[\s\S]*?top:\s*198px;/);
     expect(css).toMatch(/\.lp-layer--levelup\s*\{[\s\S]*?z-index:\s*35;/);
   });
 

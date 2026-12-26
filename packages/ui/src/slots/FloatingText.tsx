@@ -175,7 +175,7 @@ export function syncAnchorNode(
 }
 
 export function FloatingText(_: SlotProps) {
-  const { session, worldToScreen, setFocusRoll, setWindows } = useUi();
+  const { session, worldToScreen, onRenderedFrame, setFocusRoll, setWindows } = useUi();
   const scale = useScale();
   const t = useT();
   const [items, setItems] = useState<FloatItem[]>([]);
@@ -298,8 +298,13 @@ export function FloatingText(_: SlotProps) {
           syncAnchorNode(entry, s, scale);
         }
       }
-      raf = requestAnimationFrame(frame);
+      if (!onRenderedFrame) raf = requestAnimationFrame(frame);
     };
+    // Совмещаем проекцию с уже отрисованной камерой. Отдельный rAF — только для запасных рендереров.
+    if (onRenderedFrame) {
+      frame();
+      return onRenderedFrame(frame);
+    }
     const startLoop = () => {
       if (!active || raf !== 0) return;
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -322,7 +327,7 @@ export function FloatingText(_: SlotProps) {
       if (raf !== 0) cancelAnimationFrame(raf);
       if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisChange);
     };
-  }, [worldToScreen, scale, session]);
+  }, [worldToScreen, onRenderedFrame, scale, session]);
 
   if (!worldToScreen) return null;
 

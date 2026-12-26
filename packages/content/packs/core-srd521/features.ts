@@ -2,9 +2,32 @@
  * Фичи, реакции, ресурсы, макро-условия и таблицы `core-srd521`.
  * Фичи без модификаторов и триггеров описательны: их механику ведут выборы класса или конвейер (A4).
  */
-import type { ConditionDef, FeatureDef, ReactionDef, ResourceDef, ScaleTable } from '@luprodo/rules';
+import type {
+  ConditionDef,
+  DamageType,
+  Effect,
+  FeatureDef,
+  ReactionDef,
+  ResourceDef,
+  ScaleTable,
+} from '@luprodo/rules';
 import type { WithProvenance } from '../../src/pack';
 import { A } from './shared';
+
+// Keep a single trigger/turn counter even when the player switches elements between attacks.
+function strikeDamage(id: string, base: DamageType, options: DamageType[]): Effect {
+  const hit = (type: DamageType): Effect => ({ e: 'damage', to: 'target', amount: { dice: '1d8' }, type });
+  return options.reduce<Effect>(
+    (fallback, type) => ({
+      e: 'if',
+      cond: { p: 'hasStatus', who: 'self', status: `${id}_${type}` },
+      // biome-ignore lint/suspicious/noThenProperty: Effect branch
+      then: [hit(type)],
+      else: [fallback],
+    }),
+    hit(base),
+  );
+}
 
 export const features: FeatureDef[] = [
   A.feature('extraAttack', { origin: 'class', modifiers: [{ m: 'resourceMax', res: 'attack', add: 1 }] }),
@@ -78,9 +101,13 @@ export const features: FeatureDef[] = [
   // ─── Воин ───
   A.feature('weaponMastery', { origin: 'class' }),
   A.feature('fightingStyle', { origin: 'class' }),
-  A.feature('tacticalMind', { origin: 'class' }),
+  A.feature('tacticalMind', { origin: 'class', grants: { reactions: ['tacticalMind'] } }),
   // ─── Плут ───
   A.feature('expertise', { origin: 'class' }),
+  A.feature('cunningStrike', {
+    origin: 'class',
+    grants: { actions: ['cunningStrikeTrip', 'cunningStrikePoison', 'cunningStrikeWithdraw'] },
+  }),
   A.feature('sneakAttack', {
     origin: 'class',
     triggers: [
@@ -90,10 +117,37 @@ export const features: FeatureDef[] = [
         if: { ref: 'sneakAttackEligible' },
         do: [
           {
-            e: 'damage',
-            to: 'target',
-            amount: { table: 'sneakAttackDice', by: { classLevel: 'rogue' } },
-            type: 'weapon',
+            e: 'if',
+            cond: {
+              all: [
+                { p: 'hasFeature', who: 'self', feature: 'cunningStrike' },
+                { p: 'hasStatus', who: 'self', status: { group: 'cunningStrike' } },
+                {
+                  any: [
+                    { not: { p: 'hasStatus', who: 'self', status: 'cunningStrikeTrip' } },
+                    { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+                  ],
+                },
+              ],
+            },
+            // biome-ignore lint/suspicious/noThenProperty: effect branch
+            then: [
+              { e: 'removeStatus', from: 'self', status: { group: 'cunningStrike' } },
+              {
+                e: 'damage',
+                to: 'target',
+                amount: { table: 'cunningStrikeDice', by: { classLevel: 'rogue' } },
+                type: 'weapon',
+              },
+            ],
+            else: [
+              {
+                e: 'damage',
+                to: 'target',
+                amount: { table: 'sneakAttackDice', by: { classLevel: 'rogue' } },
+                type: 'weapon',
+              },
+            ],
           },
         ],
         limit: { per: 'turn', count: 1 },
@@ -150,8 +204,12 @@ export const features: FeatureDef[] = [
   A.feature('preserveLife', { origin: 'subclass', grants: { actions: ['preserveLife'] } }),
   // ─── Волшебник ───
   A.feature('ritualAdept', { origin: 'class' }),
-  A.feature('arcaneRecovery', { origin: 'class', grants: { resources: [{ res: 'arcaneRecovery', max: 1 }] } }),
+  A.feature('arcaneRecovery', {
+    origin: 'class',
+    grants: { resources: [{ res: 'arcaneRecovery', max: 1 }] },
+  }),
   A.feature('scholar', { origin: 'class' }),
+  // Extra book entries are chosen in the creator / at level-up, not always prepared.
   A.feature('evocationSavant', { origin: 'subclass' }),
   // Заговор с провалом спасброска наносит половину урона при успехе — метка для конвейера.
   A.feature('potentCantrip', { origin: 'subclass', modifiers: [{ m: 'tag', tags: ['potentCantrip'] }] }),
@@ -401,6 +459,7 @@ export const features: FeatureDef[] = [
   A.feature('fontOfMagic', {
     origin: 'class',
     grants: {
+      actions: ['convertSlot', 'createSlot'],
       resources: [{ res: 'sorceryPoints', max: { level: { class: 'sorcerer' } } }],
     },
   }),
@@ -471,12 +530,18 @@ export const features: FeatureDef[] = [
   A.feature('blessedStrikes', { origin: 'class' }),
   A.feature('divineStrike', {
     origin: 'class',
+    grants: { actions: ['divineStrike'] },
     triggers: [
       {
         on: 'attackHit',
         as: 'actor',
-        if: { p: 'attack', via: 'weapon' },
-        do: [{ e: 'damage', to: 'target', amount: { dice: '1d8' }, type: 'radiant' }],
+        if: {
+          all: [
+            { p: 'attack', via: 'weapon' },
+            { p: 'isOwnTurn', who: 'self' },
+          ],
+        },
+        do: [strikeDamage('divineStrike', 'radiant', ['necrotic'])],
         limit: { per: 'turn', count: 1 },
       },
     ],
@@ -488,29 +553,35 @@ export const features: FeatureDef[] = [
         m: 'damageBonus',
         on: { attack: 'spell' },
         value: { max: [1, { abilityMod: 'wis' }] },
-        when: { p: 'action', tag: 'cantrip' },
+        when: { ref: 'clericDamageCantrip' },
       },
     ],
   }),
   A.feature('elementalFury', { origin: 'class' }),
   A.feature('primalStrike', {
     origin: 'class',
+    grants: { actions: ['primalStrike'] },
     triggers: [
       {
         on: 'attackHit',
         as: 'actor',
         if: {
-          any: [
-            { p: 'attack', via: 'weapon' },
+          all: [
+            { p: 'isOwnTurn', who: 'self' },
             {
-              all: [
-                { p: 'attack', via: 'unarmed' },
-                { p: 'hasStatus', who: 'self', status: 'wildShape' },
+              any: [
+                { p: 'attack', via: 'weapon' },
+                {
+                  all: [
+                    { p: 'attack', via: 'unarmed' },
+                    { p: 'hasStatus', who: 'self', status: 'wildShape' },
+                  ],
+                },
               ],
             },
           ],
         },
-        do: [{ e: 'damage', to: 'target', amount: { dice: '1d8' }, type: 'lightning' }],
+        do: [strikeDamage('primalStrike', 'lightning', ['cold', 'fire', 'thunder'])],
         limit: { per: 'turn', count: 1 },
       },
     ],
@@ -522,7 +593,12 @@ export const features: FeatureDef[] = [
         m: 'damageBonus',
         on: { attack: 'spell' },
         value: { max: [1, { abilityMod: 'wis' }] },
-        when: { p: 'action', tag: 'cantrip' },
+        when: {
+          any: ['produceFlame', 'thornWhip', 'starryWisp', 'poisonSpray', 'thunderclap'].map((id) => ({
+            p: 'action',
+            id,
+          })),
+        },
       },
     ],
   }),
@@ -630,7 +706,7 @@ export const features: FeatureDef[] = [
         do: [
           {
             e: 'applyStatus',
-            to: 'self',
+            to: 'attacker',
             status: 'multiattackDefense',
             duration: { until: 'endOfTurn', whose: 'attacker', which: 'current' },
           },
@@ -679,7 +755,6 @@ export const features: FeatureDef[] = [
         m: 'rollBonus',
         on: { roll: 'save', ability: 'con' },
         value: { max: [1, { abilityMod: 'wis' }] },
-        when: { p: 'hasStatus', who: 'self', status: 'wildShape' },
       },
     ],
   }),
@@ -690,24 +765,35 @@ export const features: FeatureDef[] = [
       resources: [{ res: 'wholenessOfBody', max: { max: [1, { abilityMod: 'wis' }] } }],
     },
   }),
-  A.feature('elementalAffinity', {
-    origin: 'subclass',
-    modifiers: [{ m: 'resistance', types: ['fire'], level: 'resist' }],
-    triggers: [
-      {
-        on: 'damageDealt',
-        as: 'actor',
-        if: {
-          all: [
-            { p: 'action', isSpell: true },
-            { p: 'damageType', in: ['fire', 'cold', 'lightning', 'acid', 'poison'] },
-          ],
+  ...(
+    [
+      ['elementalAffinity', 'fire'],
+      ['affinityCold', 'cold'],
+      ['affinityAcid', 'acid'],
+      ['affinityLightning', 'lightning'],
+      ['affinityPoison', 'poison'],
+    ] as const
+  ).map(([id, type]) =>
+    A.feature(id, {
+      origin: 'subclass',
+      modifiers: [
+        { m: 'resistance', types: [type], level: 'resist' },
+        {
+          m: 'damageBonus',
+          on: { attack: 'spell' },
+          oncePerCast: true,
+          type,
+          value: { abilityMod: 'cha' },
+          when: {
+            all: [
+              { p: 'action', isSpell: true },
+              { p: 'damageType', in: [type] },
+            ],
+          },
         },
-        do: [{ e: 'damage', to: 'target', amount: { max: [1, { abilityMod: 'cha' }] }, type: 'fire' }],
-        limit: { per: 'turn', count: 1 },
-      },
-    ],
-  }),
+      ],
+    }),
+  ),
   A.feature('darkOnesOwnLuck', {
     origin: 'subclass',
     grants: {
@@ -910,8 +996,25 @@ export const reactions: ReactionDef[] = [
       },
     ],
   }),
+  A.reaction('tacticalMind', {
+    icon: 'second-wind',
+    window: 'afterRoll',
+    scope: 'self',
+    if: {
+      all: [
+        { not: { p: 'attack' } },
+        { not: { p: 'outcome', is: 'saveFailed' } },
+        { not: { p: 'outcome', is: 'saveSucceeded' } },
+        { p: 'relation', a: 'self', b: 'attacker', is: 'self' },
+      ],
+    },
+    cost: [{ res: 'secondWind', amount: 1 }],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [{ e: 'adjustRoll', add: { dice: '1d10' } }],
+  }),
   A.reaction('countercharm', {
-    icon: 'bardic-inspiration',
+    icon: 'countercharm',
     window: 'afterRoll',
     scope: { observerWithin: { ft: 30 } },
     if: {
@@ -924,18 +1027,19 @@ export const reactions: ReactionDef[] = [
         },
         { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 30 } },
         { p: 'outcome', is: 'saveFailed' },
+        { ref: 'charmFearSource' },
       ],
     },
     cost: [{ res: 'reaction', amount: 1 }],
     prompt: 'ask',
     usefulness: 'changesOutcome',
     do: [
-      { e: 'adjustRoll', reroll: 'one', keep: 'best' },
+      { e: 'adjustRoll', reroll: 'one', keep: 'new' },
       { e: 'adjustRoll', reroll: 'one', keep: 'best' },
     ],
   }),
   A.reaction('darkOnesOwnLuck', {
-    icon: 'hex',
+    icon: 'dark-ones-own-luck',
     window: 'afterRoll',
     scope: 'self',
     if: {
@@ -993,10 +1097,11 @@ export const resources: ResourceDef[] = [
     recharge: 'longRest',
     ui: { panel: true },
   }),
-  A.resource('arcaneRecovery', { max: 1, recharge: 'longRest', ui: { panel: false } }),
+  A.resource('arcaneRecovery', { max: 1, recharge: 'longRest', ui: { panel: true } }),
   A.resource('heroicInspiration', { max: 1, recharge: 'longRest', ui: { panel: true } }),
   A.resource('hellishRebuke', { max: 1, recharge: 'longRest', ui: { panel: false } }),
   A.resource('rage', {
+    shortRestRestore: 1,
     max: { table: 'rageUses', by: { classLevel: 'barbarian' } },
     recharge: 'longRest',
     ui: { panel: true },
@@ -1037,6 +1142,15 @@ export const resources: ResourceDef[] = [
 ];
 
 export const conditionDefs: WithProvenance<ConditionDef>[] = [
+  A.conditionDef('charmFearSource', {
+    any: ['turnUndead', 'dominateBeast', 'hypnoticPattern', 'phantasmalKiller'].map((id) => ({ p: 'action', id })),
+  }),
+  A.conditionDef('clericDamageCantrip', {
+    any: [
+      { p: 'action', id: 'sacredFlame' },
+      { p: 'action', id: 'wordOfRadiance' },
+    ],
+  }),
   // Цель ранена: не больше половины максимума хитов, но жива.
   A.conditionDef('bloodied', {
     all: [
@@ -1113,6 +1227,10 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
     { at: 7, value: 3 },
     { at: 8, value: 3 },
   ]),
+  A.table(
+    'cunningStrikeDice',
+    Array.from({ length: 8 }, (_, i) => ({ at: 5 + 2 * i, value: `${i + 2}d6` })),
+  ),
   A.table('sneakAttackDice', [
     { at: 1, value: '1d6' },
     { at: 3, value: '2d6' },

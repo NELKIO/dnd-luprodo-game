@@ -113,23 +113,13 @@ const check = (skill: string): RollSelector => ({ roll: 'check', skill });
 const speed = (ft: number): Modifier => ({ m: 'speed', add: { ft } });
 const darkvision = (ft: number): Modifier => ({ m: 'sense', sense: 'darkvision', range: { ft } });
 const psychicWard: Modifier = { m: 'resistance', level: 'resist', types: ['psychic'] };
-const charmFearSource: Condition = {
-  any: [
-    { p: 'action', spellSchool: 'enchantment' },
-    { p: 'action', spellSchool: 'illusion' },
-    action('menacingAttack'),
-    action('wrathfulSmite'),
-    action('turnUndead'),
-    action('feyTaunt'),
-  ],
-};
-const onHit = (condition: Condition, effects: Effect[], res?: string): Trigger => ({
+const charmFearSource: Condition = { ref: 'charmFearSource' };
+const onHit = (condition: Condition, effects: Effect[]): Trigger => ({
   on: 'attackHit',
   as: 'actor',
   if: condition,
   limit: once,
   do: effects,
-  ...(res ? { cost: [cost(res)] } : {}),
 });
 const after = (id: string, ...effects: Effect[]): Trigger => ({
   on: 'actionResolved',
@@ -144,6 +134,7 @@ const active = (id: string, ...actions: string[]) =>
   feature(id, { grants: { actions: actions.length ? actions : [id] } });
 const react = (id: string, ...reactions: string[]) =>
   feature(id, { grants: { reactions: reactions.length ? reactions : [id] } });
+const optionalStrike = (id: string) => ({ ...react(id), description: A.key('reaction', id, 'desc') });
 const pool = (
   id: string,
   max: ValueExpr,
@@ -195,20 +186,37 @@ export const subclassTables = [
     { at: 11, value: '3d10' },
     { at: 17, value: '3d12' },
   ]),
+  A.table(
+    'seaPulseDice',
+    Array.from({ length: 10 }, (_, i) => ({ at: i + 1, value: `${i + 1}d6` })),
+  ),
+  A.table('zealotDiceCount', [
+    { at: 1, value: 4 },
+    { at: 6, value: 5 },
+    { at: 12, value: 6 },
+    { at: 17, value: 7 },
+  ]),
 ];
 export const subclassResources = [
-  pool('zealotDice', 4, '1d12'),
+  pool('zealotDice', { table: 'zealotDiceCount', by: { classLevel: 'barbarian' } }, '1d12'),
   pool('fanaticalFocus', 1, undefined, 'shortRest'),
+  pool('beguilingMagic', 1),
   pool('mantleOfMajesty', 1),
   pool('wardingFlare', uses('wis')),
   pool('warPriest', uses('wis'), undefined, 'shortRest'),
   pool('naturalRecovery', 1),
-  pool('starMapBolts', pb),
-  pool('cosmicOmen', pb),
-  pool('psionicDice', { mul: [pb, 2] }, { table: 'psionicDie' }),
+  pool('starMapBolts', uses('wis')),
+  pool('cosmicOmen', uses('wis')),
+  A.resource('psionicDice', {
+    max: { mul: [pb, 2] },
+    recharge: 'longRest',
+    shortRestRestore: 1,
+    die: { table: 'psionicDie' },
+    ui: { panel: true },
+  }),
   pool('psiLeapFree', 1, undefined, 'shortRest'),
   pool('primalBond', 1),
-  pool('dreadfulStrikes', pb),
+  pool('dreadfulStrikes', uses('wis')),
   pool('restoreBalance', pb),
   pool('tidesOfChaos', 1),
   pool('feySteps', uses('cha')),
@@ -219,42 +227,50 @@ export const subclassResources = [
   pool('phantasmalBeastFree', 1),
   pool('phantasmalFeyFree', 1),
 ];
+const wizardL12Spells = [
+  'burningHands',
+  'grease',
+  'magicMissile',
+  'shield',
+  'charmPerson',
+  'chromaticOrb',
+  'colorSpray',
+  'disguiseSelf',
+  'falseLife',
+  'fogCloud',
+  'hideousLaughter',
+  'iceKnife',
+  'longstrider',
+  'mageArmor',
+  'protectionFromEvilAndGood',
+  'rayOfSickness',
+  'sleep',
+  'thunderwave',
+  'witchBolt',
+  'acidArrow',
+  'alterSelf',
+  'blindnessDeafness',
+  'blur',
+  'darkness',
+  'enhanceAbility',
+  'flamingSphere',
+  'gustOfWind',
+  'holdPerson',
+  'invisibility',
+  'magicWeapon',
+  'mirrorImage',
+  'mistyStep',
+  'rayOfEnfeeblement',
+  'scorchingRay',
+  'seeInvisibility',
+  'shatter',
+  'web',
+];
 export const subclassLists = [
   A.list('ekCantrips', ['fireBolt', 'rayOfFrost', 'shockingGrasp', 'trueStrike', 'bladeWard']),
-  A.list('ekSpells', [
-    'shield',
-    'magicMissile',
-    'burningHands',
-    'chromaticOrb',
-    'mageArmor',
-    'thunderwave',
-    'mistyStep',
-    'scorchingRay',
-    'blur',
-    'mirrorImage',
-    'holdPerson',
-    'shatter',
-    'web',
-    'magicWeapon',
-  ]),
+  A.list('ekSpells', [...wizardL12Spells]),
   A.list('atCantrips', ['minorIllusion', 'mindSliver', 'fireBolt', 'rayOfFrost', 'trueStrike']),
-  A.list('atSpells', [
-    'sleep',
-    'disguiseSelf',
-    'hideousLaughter',
-    'charmPerson',
-    'fogCloud',
-    'colorSpray',
-    'shield',
-    'invisibility',
-    'mirrorImage',
-    'mistyStep',
-    'holdPerson',
-    'blur',
-    'darkness',
-    'web',
-    'blindnessDeafness',
-  ]),
+  A.list('atSpells', [...wizardL12Spells]),
 ];
 const thirdCasters = { ek: 'fighter', at: 'rogue' } as const;
 function thirdCaster(id: string, key: keyof typeof thirdCasters): SubclassDef {
@@ -338,7 +354,13 @@ export const subclasses: SubclassDef[] = [
     'land',
     ['landsAid', 'circleOfTheLandSpells'],
     ['fireball', 'lightningBolt'],
-    [lvlFeatures(6, 'naturalRecovery'), lvlSpells(7, 'iceStorm', 'wallOfFire')],
+    [
+      lvlFeatures(6, 'naturalRecovery'),
+      {
+        level: 7,
+        grants: [{ action: 'iceStorm' }, { action: 'wallOfFire' }, { modifier: { m: 'tag', tags: ['druidLevel7'] } }],
+      },
+    ],
   ),
   path(
     'druid',
@@ -416,7 +438,17 @@ export const subclasses: SubclassDef[] = [
     'aberrant',
     ['psionicSpells', 'telepathicSpeech'],
     ['hungerOfHadar'],
-    [lvlFeatures(6, 'psionicSorcery', 'psychicDefenses'), lvlSpells(7, 'summonAberration', 'blackTentacles')],
+    [
+      lvlFeatures(6, 'psionicSorcery', 'psychicDefenses'),
+      {
+        level: 7,
+        grants: [
+          { action: 'summonAberration' },
+          { action: 'blackTentacles' },
+          { modifier: { m: 'tag', tags: ['sorcererLevel7'] } },
+        ],
+      },
+    ],
   ),
   path(
     'sorcerer',
@@ -482,34 +514,10 @@ const abjurations: Condition = { p: 'action', isSpell: true, spellLevelMin: 1, s
 const hasDarkvision: Condition = {
   any: ['darkvision', 'darkvisionSuperior'].map((feature) => ({ p: 'hasFeature', who: 'self', feature })),
 };
-const radiantFireSpells: Condition = {
-  any: [
-    'sacredFlame',
-    'guidingBolt',
-    'daylight',
-    'wallOfFire',
-    'guardianOfFaith',
-    'fireShield',
-    'fireBolt',
-    'burningHands',
-    'scorchingRay',
-    'fireball',
-    'flamingSphere',
-    'heatMetal',
-    'searingSmite',
-    'shiningSmite',
-    'sickeningRadiance',
-    'produceFlame',
-    'fountOfMoonlight',
-  ].map(action),
-};
 
 export const subclassFeatures: FeatureDef[] = [
   active('rageOfTheWilds'),
-  feature('aspectOfTheWilds', {
-    grants: { actions: ['aspectOfTheWilds'] },
-    modifiers: [darkvision(60), speed(5), advantage(check('perception')), advantage(check('survival'))],
-  }),
+  active('aspectOfTheWilds'),
   feature('vitalityOfTheTree', {
     grants: { actions: ['branchesOfTheTree'] },
     triggers: [after('rage', temp(level('barbarian')))],
@@ -545,18 +553,30 @@ export const subclassFeatures: FeatureDef[] = [
   feature('inspiringMovement', {
     grants: { reactions: ['inspiringMovement'], actions: ['inspiringMovementStep'] },
   }),
-  feature('tandemFootwork', {
-    aura: {
-      id: 'tandemFootwork',
-      radius: { ft: 30 },
-      affects: 'allies',
-      includeSelf: true,
-      requiresConscious: true,
-      modifiers: [{ m: 'rollBonus', on: { roll: 'initiative' }, value: inspiration }],
-    },
-  }),
+  feature('tandemFootwork', {}),
   active('mantleOfInspiration'),
-  active('beguilingMagic', 'charmPerson', 'mirrorImage'),
+  feature('beguilingMagic', {
+    grants: { actions: ['charmPerson', 'mirrorImage'], resources: [resource('beguilingMagic')] },
+    triggers: [
+      {
+        on: 'actionResolved',
+        as: 'actor',
+        if: {
+          all: [
+            { p: 'action', spentSlot: true, isSpell: true },
+            { p: 'isOwnTurn', who: 'self' },
+            {
+              any: [
+                { p: 'action', spellSchool: 'enchantment' },
+                { p: 'action', spellSchool: 'illusion' },
+              ],
+            },
+          ],
+        },
+        do: [apply('beguilingReady', turn)],
+      },
+    ],
+  }),
   feature('mantleOfMajesty', {
     grants: { actions: ['command', 'mantleOfMajesty'], resources: [resource('mantleOfMajesty')] },
   }),
@@ -564,20 +584,20 @@ export const subclassFeatures: FeatureDef[] = [
   feature('combatInspiration', { triggers: [after('bardicInspiration', apply('valorDie', ten, 'target'))] }),
   passive('valorExtraAttack', { m: 'resourceMax', res: 'attack', add: 1 }, { m: 'tag', tags: ['cantripExtraAttack'] }),
   feature('wardingFlare', { grants: { reactions: ['wardingFlare'], resources: [resource('wardingFlare')] } }),
-  active('improvedWardingFlare', 'wardingFlareRecharge'),
+  feature('improvedWardingFlare', {}),
   active('radianceOfTheDawn'),
   active('lightDomainSpells', 'burningHands', 'faerieFire', 'scorchingRay', 'seeInvisibility'),
   active('blessingOfTheTrickster'),
   active('invokeDuplicity'),
   active('trickstersTransposition'),
-  active('trickeryDomainSpells', 'charmPerson', 'disguiseSelf', 'mirrorImage', 'passWithoutTrace'),
+  active('trickeryDomainSpells', 'charmPerson', 'disguiseSelf', 'invisibility', 'passWithoutTrace'),
   feature('warPriest', { grants: { actions: ['warPriest'], resources: [resource('warPriest')] } }),
-  react('guidedStrike'),
+  react('guidedStrike', 'guidedStrike', 'guidedStrikeAlly'),
   active('warGodsBlessing', 'warBlessingShield', 'warBlessingWeapon'),
   active('warDomainSpells', 'guidingBolt', 'shieldOfFaith', 'magicWeapon', 'spiritualWeapon'),
   active('landsAid'),
   feature('naturalRecovery', {
-    grants: { actions: ['naturalRecovery', 'naturalRecoveryCircle'], resources: [resource('naturalRecovery')] },
+    grants: { actions: ['naturalRecoveryCircle'], resources: [resource('naturalRecovery')] },
   }),
   active('circleOfTheLandSpells', 'burningHands', 'mistyStep', 'web'),
   active('wrathOfTheSea', 'wrathOfTheSea', 'seaPulse'),
@@ -627,44 +647,12 @@ export const subclassFeatures: FeatureDef[] = [
   passive('warMagic', { m: 'tag', tags: ['cantripExtraAttack'] }),
   feature('psionicPower', { grants: { resources: [resource('psionicDice')] } }),
   react('protectiveField', 'protectiveField', 'personalField'),
-  feature('psionicStrike', {
-    triggers: [
-      onHit(
-        attack,
-        [
-          damage('force', psi),
-          branch({ p: 'hasFeature', who: 'self', feature: 'telekineticAdept' }, [
-            {
-              e: 'save',
-              who: 'target',
-              ability: 'str',
-              dc: { formula: 'maneuver' },
-              onFail: [apply('prone', 'permanent', 'target'), push(10)],
-            },
-          ]),
-        ],
-        'psionicDice',
-      ),
-    ],
-  }),
+  optionalStrike('psionicStrike'),
   feature('telekineticAdept', {
     grants: { actions: ['psiPoweredLeap'], resources: [resource('psiLeapFree')] },
   }),
   active('handOfHealing'),
-  feature('handOfHarm', {
-    triggers: [
-      onHit(
-        { p: 'attack', via: 'unarmed' },
-        [
-          damage('necrotic', sum(martial, mod('wis'))),
-          branch({ p: 'hasFeature', who: 'self', feature: 'physiciansTouch' }, [
-            apply('poisoned', { until: 'endOfTurn', whose: 'self', which: 'next' }, 'target'),
-          ]),
-        ],
-        'focus',
-      ),
-    ],
-  }),
+  optionalStrike('handOfHarm'),
   feature('physiciansTouch', {}),
   feature('shadowArts', {
     grants: { actions: ['minorIllusion', 'shadowDarkness'] },
@@ -771,7 +759,20 @@ export const subclassFeatures: FeatureDef[] = [
   active('bastionOfLaw'),
   feature('tidesOfChaos', { grants: { actions: ['tidesOfChaos'], resources: [resource('tidesOfChaos')] } }),
   feature('wildMagicSurge', {
-    triggers: [{ on: 'actionResolved', as: 'actor', if: leveled, do: [chance(25, surge)] }],
+    triggers: [
+      {
+        on: 'actionResolved',
+        as: 'actor',
+        if: leveled,
+        do: [
+          branch(
+            { p: 'resource', who: 'self', res: 'tidesOfChaos', atLeast: 1 },
+            [chance(25, surge)],
+            [{ e: 'resource', res: 'tidesOfChaos', delta: 1 }, ...surge],
+          ),
+        ],
+      },
+    ],
   }),
   react('bendLuck', 'bendLuckBoon', 'bendLuckBane', 'bendLuckCast'),
   feature('stepsOfTheFey', { grants: { actions: ['feyStep'], resources: [resource('feySteps')] } }),
@@ -779,18 +780,14 @@ export const subclassFeatures: FeatureDef[] = [
   react('mistyEscape'),
   feature('healingLight', { grants: { actions: ['healingLight'], resources: [resource('healingLightDice')] } }),
   active('celestialSpells', 'sacredFlame', 'cureWounds', 'guidingBolt', 'aid', 'lesserRestoration'),
-  passive(
-    'radiantSoul',
-    { m: 'resistance', level: 'resist', types: ['radiant'] },
-    { m: 'damageBonus', on: { attack: 'spell' }, value: { max: [1, mod('cha')] }, when: radiantFireSpells },
-  ),
+  passive('radiantSoul', { m: 'resistance', level: 'resist', types: ['radiant'] }, { m: 'tag', tags: ['radiantSoul'] }),
   passive('awakenedMind', psychicWard, advantage({ roll: 'save', ability: 'int' })),
   active('psychicSpells', 'dissonantWhispers', 'hideousLaughter', 'calmEmotions'),
   feature('clairvoyantCombatant', {
     grants: { actions: ['clairvoyantCombatant'], resources: [resource('clairvoyantCombatant')] },
   }),
   feature('arcaneWard', {
-    grants: { actions: ['activateArcaneWard'], resources: [resource('arcaneWard')] },
+    grants: { reactions: ['arcaneWard'], resources: [resource('arcaneWard')] },
     triggers: [
       {
         on: 'actionResolved',
@@ -903,7 +900,14 @@ export const subclassCreatures = [
     cr: 0,
     hp: { max: 15 },
     proficiencies: { saves: [], skills: { perception: 1 }, weapons: [], armor: [] },
+    features: ['packTactics'],
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
+    summonScaling: {
+      baseSlotLevel: 2,
+      hpPerSlotAbove: 5,
+      acPerSlotAbove: 1,
+      multiattackHalfSlotLevel: true,
+    },
     actions: ['phantasmalBeastStrike', 'dash', 'disengage', 'help', 'escapeGrapple'],
     modelKey: 'wolf',
     portrait: 'wolf',
@@ -920,6 +924,12 @@ export const subclassCreatures = [
     hp: { max: 15 },
     proficiencies: { saves: [], skills: { perception: 1, stealth: 1 }, weapons: [], armor: [] },
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
+    summonScaling: {
+      baseSlotLevel: 3,
+      hpPerSlotAbove: 10,
+      acPerSlotAbove: 1,
+      multiattackHalfSlotLevel: true,
+    },
     actions: ['phantasmalFeyStrike', 'phantasmalFeyStep', 'dash', 'disengage', 'help', 'escapeGrapple'],
     modelKey: 'wolf',
     portrait: 'wolf',
@@ -931,20 +941,7 @@ export const subclassStatuses: StatusDef[] = [
     modifiers: [
       {
         m: 'resistance',
-        types: [
-          'acid',
-          'bludgeoning',
-          'cold',
-          'fire',
-          'force',
-          'lightning',
-          'necrotic',
-          'piercing',
-          'poison',
-          'radiant',
-          'slashing',
-          'thunder',
-        ],
+        types: ['acid', 'bludgeoning', 'cold', 'fire', 'lightning', 'piercing', 'poison', 'slashing', 'thunder'],
         level: 'resist',
         when: rage,
       },
@@ -953,7 +950,11 @@ export const subclassStatuses: StatusDef[] = [
   A.status('wildEagle', { modifiers: [{ m: 'grant', actions: ['eagleFlight'], when: rage }] }),
   A.status('wildWolf', { modifiers: [{ m: 'grant', reactions: ['wolfPack'], when: rage }] }),
   A.status('aspectOwl', {
-    modifiers: [darkvision(120), { m: 'expertise', in: ['perception', 'survival'] }],
+    modifiers: [
+      darkvision(120),
+      { m: 'proficiency', in: ['perception', 'survival'] },
+      { m: 'expertise', in: ['perception', 'survival'] },
+    ],
   }),
   A.status('aspectPanther', {
     modifiers: [speed(10), advantage(check('athletics')), advantage(check('acrobatics'))],
@@ -973,22 +974,51 @@ export const subclassStatuses: StatusDef[] = [
       { m: 'block', what: 'movement' },
     ],
   }),
+  A.status('beguilingReady', {
+    modifiers: [{ m: 'grant', actions: ['beguilingMagic'] }],
+    endsOn: [{ event: 'actionResolved', as: 'actor', if: { p: 'action', id: 'beguilingMagic' } }],
+  }),
+  ...(['charmed', 'frightened'] as const).map((condition) =>
+    A.status(`beguiling_${condition}`, {
+      groups: ['magical', condition === 'charmed' ? 'charm' : 'fear'],
+      implies: [condition],
+      endsOn: [{ saveAt: 'endOfTurn', ability: 'wis', dc: { spellSave: 'source' } }],
+    }),
+  ),
   A.status('mantleOfMajesty', {
     groups: ['magical'],
     modifiers: [{ m: 'grant', actions: ['majestyCommand'] }],
   }),
   A.status('packOpening', { modifiers: [advantage(by)], endsOn: [{ event: 'attackRolled', as: 'actor' }] }),
   A.status('valorDie', {
+    stacking: { key: 'bardicInspiration', policy: 'replace' },
     modifiers: [
-      { m: 'damageBonus', on: {}, value: inspiration },
+      { m: 'rollBonus', on: { roll: 'check' }, value: inspiration },
+      { m: 'rollBonus', on: { roll: 'save' }, value: inspiration },
+      { m: 'damageBonus', on: {}, value: inspiration, when: { p: 'attack' } },
       { m: 'grant', reactions: ['valorDefense'] },
     ],
-    triggers: [{ on: 'attackHit', as: 'actor', do: [remove('valorDie')] }],
+    // Attack rolls precede damage; retire the die only once the attack resolves.
+    triggers: [
+      { on: 'attackHit', as: 'actor', do: [remove('valorDie')] },
+      { on: 'attackMissed', as: 'actor', do: [remove('valorDie')] },
+    ],
+    endsOn: [
+      { event: 'saveRolled', as: 'actor' },
+      { event: 'checkRolled', as: 'actor' },
+    ],
   }),
   A.status('tricksterBlessing', { modifiers: [advantage(check('stealth'))] }),
   A.status('duplicity', { modifiers: [advantage(by)] }),
   A.status('seaAura', {
-    aura: { radius: { ft: 5 }, affects: enemy, apply: 'undertow' },
+    auras: [
+      {
+        id: 'seaAura',
+        radius: { ft: 5 },
+        affects: 'enemies',
+        modifiers: [{ m: 'speed', add: { ft: -5 } }],
+      },
+    ],
     modifiers: [{ m: 'grant', actions: ['seaPulse'] }],
   }),
   A.status('seaAuraWide', {
@@ -1009,9 +1039,9 @@ export const subclassStatuses: StatusDef[] = [
   }),
   A.status('starDragon', {
     modifiers: [
-      advantage({ roll: 'concentration' }),
-      advantage({ roll: 'check', ability: 'int' }),
-      advantage({ roll: 'check', ability: 'wis' }),
+      { m: 'minRoll', on: { roll: 'concentration' }, min: 10 },
+      { m: 'minRoll', on: { roll: 'check', ability: 'int' }, min: 10 },
+      { m: 'minRoll', on: { roll: 'check', ability: 'wis' }, min: 10 },
     ],
   }),
   A.status('psiPoweredLeap', {
@@ -1196,13 +1226,6 @@ function psychicBlade(off: boolean) {
     { thrown: blade(off), melee: blade(off, true) },
   );
 }
-// There is no current-resource ValueExpr. Convert the largest available pool once, then stop.
-function releaseWard(n: number): Effect {
-  const use = [temp(n), { e: 'resource', res: 'arcaneWard', delta: -n } satisfies Effect];
-  return n === 1
-    ? branch({ p: 'resource', who: 'self', res: 'arcaneWard', atLeast: 1 }, use)
-    : branch({ p: 'resource', who: 'self', res: 'arcaneWard', atLeast: n }, use, [releaseWard(n - 1)]);
-}
 const targetEnd: DurationSpec = { until: 'endOfTurn', whose: 'target', which: 'next' };
 const majestyEffect = (effects: Effect[]): Effect[] => [
   branch({ p: 'hasCondition', who: 'target', condition: 'charmed' }, effects, [
@@ -1245,7 +1268,7 @@ export const subclassActions: ActionDef[] = [
       economy: 'free',
       targeting: self,
       resolution: auto,
-      limits: once,
+      limits: { per: 'longRest', count: 1 },
       outcomes: { always: form('aspect', 'Owl') },
     }),
     {
@@ -1289,15 +1312,20 @@ export const subclassActions: ActionDef[] = [
   ),
   shift('mantleShift', 30),
   A.action('mantleOfMajesty', {
-    tags: [],
+    tags: ['spell', 'harmful'],
     economy: 'bonus',
     costs: [cost('mantleOfMajesty')],
-    targeting: self,
+    targeting: creature(60, enemy),
     resolution: auto,
-    outcomes: { always: [apply('mantleOfMajesty', minute)] },
+    spell: { level: 3, school: 'enchantment', components: ['V'], concentration: true, duration: minute },
+    outcomes: {
+      once: [apply('mantleOfMajesty', minute)],
+      always: majestyEffect([apply('incapacitated', targetEnd, 'target')]),
+    },
     variants: [
       A.variant('mantleOfMajesty', 'free', { costs: [cost('mantleOfMajesty')] }),
       A.variant('mantleOfMajesty', 'slot', { costs: [{ res: 'spellSlot', amount: 1, level: 3 }] }),
+      A.variant('mantleOfMajesty', 'slot4', { costs: [{ res: 'spellSlot', amount: 1, level: 4 }] }),
     ],
   }),
   A.action('majestyCommand', {
@@ -1320,14 +1348,6 @@ export const subclassActions: ActionDef[] = [
         outcomes: { always: majestyEffect([push(30), apply('incapacitated', targetEnd, 'target')]) },
       }),
     ],
-  }),
-  A.action('wardingFlareRecharge', {
-    tags: [],
-    economy: 'free',
-    limits: { per: 'shortRest', count: 1 },
-    targeting: self,
-    resolution: auto,
-    outcomes: { always: [{ e: 'resource', res: 'wardingFlare', delta: uses('wis') }] },
   }),
   A.action('radianceOfTheDawn', {
     tags: ['harmful'],
@@ -1382,38 +1402,22 @@ export const subclassActions: ActionDef[] = [
     resolution: auto,
     outcomes: { always: [heal(die('2d6'))] },
   }),
-  A.action('naturalRecovery', {
-    tags: [],
-    economy: 'action',
-    costs: [cost('naturalRecovery')],
-    targeting: self,
-    resolution: auto,
-    outcomes: { always: [{ e: 'resource', res: 'spellSlot', delta: 1, level: 3 }] },
-    variants: [
-      A.variant('naturalRecovery', 'slot3', {
-        outcomes: { always: [{ e: 'resource', res: 'spellSlot', delta: 1, level: 3 }] },
+  A.action('beguilingMagic', {
+    costs: [cost('beguilingMagic')],
+    tags: ['harmful'],
+    economy: 'free',
+    targeting: creature(60, enemy),
+    resolution: save('wis'),
+    outcomes: { onSaveFail: [apply('beguiling_charmed', minute, 'target')] },
+    variants: ['charmed', 'frightened'].map((condition) =>
+      A.variant('beguilingMagic', condition, {
+        outcomes: { onSaveFail: [apply(`beguiling_${condition}`, minute, 'target')] },
       }),
-      A.variant('naturalRecovery', 'slot2And1', {
-        outcomes: {
-          always: [
-            { e: 'resource', res: 'spellSlot', delta: 1, level: 2 },
-            { e: 'resource', res: 'spellSlot', delta: 1, level: 1 },
-          ],
-        },
-      }),
-      A.variant('naturalRecovery', 'twoSlot2', {
-        outcomes: { always: [{ e: 'resource', res: 'spellSlot', delta: 2, level: 2 }] },
-      }),
-      A.variant('naturalRecovery', 'slot4', {
-        outcomes: { always: [{ e: 'resource', res: 'spellSlot', delta: 1, level: 4 }] },
-      }),
-      A.variant('naturalRecovery', 'threeSlot1', {
-        outcomes: { always: [{ e: 'resource', res: 'spellSlot', delta: 3, level: 1 }] },
-      }),
-    ],
+    ),
   }),
   A.action('naturalRecoveryCircle', {
-    tags: ['harmful'],
+    tags: ['spell', 'harmful'],
+    spell: { level: 3, school: 'evocation', components: ['V', 'S', 'M'], duration: 'instant' },
     economy: 'action',
     limits: { per: 'longRest', count: 1 },
     targeting: { type: 'area', shape: 'sphere', origin: 'point', range: { ft: 150 }, size: { ft: 20 } },
@@ -1429,7 +1433,9 @@ export const subclassActions: ActionDef[] = [
         outcomes: { onSaveFail: [damage('lightning', die('8d6'))], onSaveSuccess: 'half' },
       }),
       A.variant('naturalRecoveryCircle', 'ice', {
-        targeting: { type: 'area', shape: 'cylinder', origin: 'point', range: { ft: 150 }, size: { ft: 20 } },
+        requires: { p: 'hasTag', who: 'self', tag: 'druidLevel7' },
+        spell: { level: 4, school: 'evocation', components: ['V', 'S', 'M'], duration: 'instant' },
+        targeting: { type: 'area', shape: 'cylinder', origin: 'point', range: { ft: 300 }, size: { ft: 20 } },
         outcomes: {
           onSaveFail: [damage('bludgeoning', die('2d8')), damage('cold', die('4d6'))],
           onSaveSuccess: 'half',
@@ -1453,17 +1459,17 @@ export const subclassActions: ActionDef[] = [
     tags: ['harmful'],
     economy: 'bonus',
     requires: stat('seaAura'),
-    targeting: area(5),
+    targeting: creature(5, enemy),
     resolution: save('con'),
-    outcomes: { onSaveFail: [damage('cold', die('3d6')), push(15), apply('undertow', next, 'target')] },
+    outcomes: { onSaveFail: seaPulseEffects() },
   }),
   A.action('seaPulseWide', {
     tags: ['harmful'],
     economy: 'bonus',
     requires: stat('seaAuraWide'),
-    targeting: area(10),
+    targeting: creature(10, enemy),
     resolution: save('con'),
-    outcomes: { onSaveFail: [damage('cold', die('3d6')), push(15), apply('undertow', next, 'target')] },
+    outcomes: { onSaveFail: seaPulseEffects() },
   }),
   A.action('starMapBolt', {
     tags: ['attack', 'harmful'],
@@ -1675,11 +1681,35 @@ export const subclassActions: ActionDef[] = [
       }),
     ],
   }),
-  strike('dreadfulStrike', 'dreadfulStrikes', damage('psychic', die('2d6'))),
+  A.action('dreadfulStrike', {
+    tags: ['attack', 'weapon', 'harmful'],
+    economy: 'action',
+    costs: [cost('dreadfulStrikes')],
+    limits: once,
+    targeting: { type: 'creature', range: 'reach' },
+    resolution: { kind: 'attack', attack: 'meleeWeapon' },
+    outcomes: {
+      onHit: [damage('weapon', sum({ weaponDamage: 'main' }, { abilityMod: 'attack' })), damage('psychic', die('2d6'))],
+    },
+    variants: [
+      A.variant('dreadfulStrike', 'melee', {}),
+      A.variant('dreadfulStrike', 'ranged', {
+        requires: { p: 'wielding', who: 'self', weapon: { range: 'ranged' } },
+        targeting: { type: 'creature', range: { ft: 120 } },
+        resolution: { kind: 'attack', attack: 'rangedWeapon' },
+        outcomes: {
+          onHit: [
+            damage('weapon', sum({ weaponDamage: 'main' }, { abilityMod: 'attack' })),
+            damage('psychic', die('2d6')),
+          ],
+        },
+      }),
+    ],
+  }),
   ...psychicBlade(false),
   ...psychicBlade(true),
   A.action('fastHandsPotion', {
-    tags: ['item'],
+    tags: [],
     economy: 'bonus',
     limits: { per: 'longRest', count: 1 },
     targeting: creature(5, friendly),
@@ -1690,7 +1720,7 @@ export const subclassActions: ActionDef[] = [
     branch(ally, [apply('assisted', next, 'target')], [apply('distracted', next, 'target')]),
   ]),
   A.action('fastHandsUtilize', {
-    tags: ['item'],
+    tags: [],
     economy: 'bonus',
     targeting: creature(5, enemy),
     resolution: { kind: 'abilityCheck', ability: 'dex', skill: 'sleightOfHand', dc: 13 },
@@ -1756,6 +1786,7 @@ export const subclassActions: ActionDef[] = [
         },
       }),
       A.variant('psionicSorcery', 'lance', {
+        requires: { p: 'hasTag', who: 'self', tag: 'sorcererLevel7' },
         costs: [cost('sorceryPoints', 4)],
         targeting: creature(120, enemy),
         resolution: save('int'),
@@ -1827,38 +1858,54 @@ export const subclassActions: ActionDef[] = [
     resolution: save('wis'),
     outcomes: { onSaveFail: [apply('clairvoyantLink', minute, 'target')] },
   }),
-  bonus('activateArcaneWard', self, [releaseWard(20)], undefined, {
-    p: 'resource',
-    who: 'self',
-    res: 'arcaneWard',
-    atLeast: 1,
-  }),
   bonus('swiftIllusion', creature(30, enemy), [
     { e: 'useAction', action: 'minorIllusion', free: true, target: 'target' },
   ]),
   bonus('phantomDecoy', creature(60, enemy), [apply('distracted', next, 'target')]),
   A.action('phantasmalBeast', {
-    tags: [],
+    tags: ['spell'],
     economy: 'action',
-    costs: [cost('phantasmalBeastFree')],
+    costs: [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }],
     targeting: point(60),
     resolution: auto,
     outcomes: { once: [{ e: 'summon', controlledBy: 'self', creature: 'phantasmalBeast', duration: { hours: 1 } }] },
+    variants: [
+      A.variant('phantasmalBeast', 'free', { costs: [cost('phantasmalBeastFree')] }),
+      A.variant('phantasmalBeast', 'slot', { costs: [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }] }),
+    ],
+    spell: {
+      level: 2,
+      school: 'illusion',
+      components: ['V', 'S', 'M'],
+      concentration: true,
+      duration: { hours: 1 },
+    },
   }),
   A.action('phantasmalFey', {
-    tags: [],
+    tags: ['spell'],
     economy: 'action',
-    costs: [cost('phantasmalFeyFree')],
+    costs: [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }],
     targeting: point(90),
     resolution: auto,
     outcomes: { once: [{ e: 'summon', controlledBy: 'self', creature: 'phantasmalFey', duration: { hours: 1 } }] },
+    variants: [
+      A.variant('phantasmalFey', 'free', { costs: [cost('phantasmalFeyFree')] }),
+      A.variant('phantasmalFey', 'slot', { costs: [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }] }),
+    ],
+    spell: {
+      level: 3,
+      school: 'illusion',
+      components: ['V', 'S', 'M'],
+      concentration: true,
+      duration: { hours: 1 },
+    },
   }),
   A.action('phantasmalBeastStrike', {
     tags: ['attack', 'harmful'],
     economy: 'action',
     targeting: creature(5, enemy),
     resolution: { kind: 'attack', attack: 'meleeSpell' },
-    outcomes: { onHit: [damage('piercing', sum(die('1d8'), 4, { abilityMod: 'spellcasting' }))] },
+    outcomes: { onHit: [damage('piercing', sum(die('1d8'), 4, { slotLevel: true }))] },
   }),
   A.action('phantasmalFeyStrike', {
     tags: ['attack', 'harmful'],
@@ -1866,7 +1913,7 @@ export const subclassActions: ActionDef[] = [
     targeting: creature(5, enemy),
     resolution: { kind: 'attack', attack: 'meleeSpell' },
     outcomes: {
-      onHit: [damage('piercing', sum(die('1d6'), 3)), damage('force', sum(die('1d6'), { abilityMod: 'spellcasting' }))],
+      onHit: [damage('force', sum(die('2d6'), 3, { slotLevel: true }))],
     },
   }),
   A.action('phantasmalFeyStep', {
@@ -1877,6 +1924,13 @@ export const subclassActions: ActionDef[] = [
     outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { ft: 30 } }] },
   }),
 ];
+
+function seaPulseEffects(): Effect[] {
+  return [
+    damage('cold', { table: 'seaPulseDice', by: { abilityMod: 'wis' } }),
+    branch({ p: 'size', who: 'target', cmp: '<=', size: 'large' }, [push(15)]),
+  ];
+}
 
 const observer = (ft: number) => ({ observerWithin: { ft }, canSee: true });
 const reaction = cost('reaction');
@@ -1908,7 +1962,7 @@ function portent(id: string, boon: boolean, personal: boolean) {
 }
 export const subclassReactions: ReactionDef[] = [
   A.reaction('branchesOfTheTree', {
-    window: 'beforeAction',
+    window: 'turnStart',
     scope: observer(30),
     if: { all: [rage, relation('attacker', 'enemy'), near('attacker', 30)] },
     cost: [reaction],
@@ -1918,10 +1972,16 @@ export const subclassReactions: ReactionDef[] = [
         e: 'save',
         who: 'attacker',
         ability: 'str',
-        dc: { formula: 'maneuver' },
+        dc: { formula: 'strength' },
         onFail: [
-          { e: 'move', who: 'attacker', kind: 'pull', d: { ft: 30 }, from: 'self' },
-          apply('worldTreeRooted', { until: 'endOfTurn', whose: 'attacker', which: 'current' }, 'attacker'),
+          {
+            e: 'move',
+            who: 'attacker',
+            kind: 'teleport',
+            d: { ft: 35 },
+            from: 'self',
+            onMove: [apply('worldTreeRooted', { until: 'endOfTurn', whose: 'attacker', which: 'current' }, 'attacker')],
+          },
         ],
       },
     ],
@@ -1940,10 +2000,13 @@ export const subclassReactions: ReactionDef[] = [
   A.reaction('inspiringMovement', {
     window: 'afterRoll',
     scope: observer(5),
-    if: { all: [relation('attacker', 'enemy'), near('attacker', 5)] },
+    if: { all: [hit, relation('attacker', 'enemy'), near('attacker', 5)] },
     cost: [reaction, cost('bardicInspiration')],
     prompt: 'ask',
-    do: [apply('disengaged', next), grant('inspiringStep', { until: 'endOfTurn', whose: 'self', which: 'next' })],
+    do: [
+      apply('disengaged', { until: 'endOfTurn', whose: 'self', which: 'next' }),
+      grant('inspiringStep', { until: 'endOfTurn', whose: 'self', which: 'next' }),
+    ],
   }),
   A.reaction('valorDefense', {
     window: 'afterRoll',
@@ -1980,6 +2043,15 @@ export const subclassReactions: ReactionDef[] = [
     scope: 'self',
     if: { all: [relation('attacker', 'self'), attackMiss] },
     cost: [cost('channelDivinity')],
+    prompt: 'ask',
+    usefulness: 'changesOutcome',
+    do: [{ e: 'adjustRoll', add: 10 }],
+  }),
+  A.reaction('guidedStrikeAlly', {
+    window: 'afterRoll',
+    scope: observer(30),
+    if: { all: [relation('attacker', 'ally'), near('attacker', 30), attackMiss] },
+    cost: [reaction, cost('channelDivinity')],
     prompt: 'ask',
     usefulness: 'changesOutcome',
     do: [{ e: 'adjustRoll', add: 10 }],
@@ -2034,6 +2106,7 @@ export const subclassReactions: ReactionDef[] = [
         relation('attacker', 'self'),
         relation('target', 'enemy'),
         near('target', 30),
+        { p: 'canSee', who: 'self', target: 'target' },
         { p: 'outcome', is: 'saveSucceeded' },
       ],
     },
@@ -2058,6 +2131,40 @@ export const subclassReactions: ReactionDef[] = [
       do: [{ e: 'modifyWindow', op: 'reduceDamage', amount: psi }],
     }),
   ),
+  A.reaction('psionicStrike', {
+    window: 'onHit',
+    scope: 'self',
+    if: { all: [relation('attacker', 'self'), attack, near('target', 30), { p: 'isOwnTurn', who: 'self' }] },
+    cost: [cost('psionicDice')],
+    limit: once,
+    prompt: 'ask',
+    do: [
+      damage('force', psi),
+      branch({ p: 'hasFeature', who: 'self', feature: 'telekineticAdept' }, [
+        {
+          e: 'save',
+          who: 'target',
+          ability: 'str',
+          dc: { formula: 'psionic' },
+          onFail: [apply('prone', 'permanent', 'target')],
+        },
+      ]),
+    ],
+  }),
+  A.reaction('handOfHarm', {
+    window: 'onHit',
+    scope: 'self',
+    if: { all: [relation('attacker', 'self'), { p: 'attack', via: 'unarmed' }] },
+    cost: [cost('focus')],
+    limit: once,
+    prompt: 'ask',
+    do: [
+      damage('necrotic', sum(martial, mod('wis'))),
+      branch({ p: 'hasFeature', who: 'self', feature: 'physiciansTouch' }, [
+        apply('poisoned', { until: 'endOfTurn', whose: 'self', which: 'next' }, 'target'),
+      ]),
+    ],
+  }),
   A.reaction('beguilingTwist', {
     window: 'afterRoll',
     scope: observer(120),
@@ -2077,13 +2184,7 @@ export const subclassReactions: ReactionDef[] = [
   A.reaction('psiBolsteredKnack', {
     window: 'afterRoll',
     scope: 'self',
-    if: {
-      all: [
-        relation('attacker', 'self'),
-        attackMiss,
-        { any: [action('psychicBlades'), action('psychicBladeOffhand')] },
-      ],
-    },
+    if: relation('attacker', 'self'),
     cost: [cost('psionicDice')],
     prompt: 'ask',
     usefulness: 'changesOutcome',
@@ -2149,7 +2250,13 @@ export const subclassReactions: ReactionDef[] = [
     window: 'afterRoll',
     scope: 'self',
     if: {
-      all: [relation('attacker', 'self'), relation('target', 'enemy'), { p: 'outcome', is: 'saveSucceeded' }],
+      all: [
+        relation('attacker', 'self'),
+        relation('target', 'enemy'),
+        near('target', 120),
+        { p: 'canSee', who: 'self', target: 'target' },
+        { p: 'outcome', is: 'saveSucceeded' },
+      ],
     },
     cost: [reaction, cost('sorceryPoints')],
     prompt: 'ask',
@@ -2168,7 +2275,17 @@ export const subclassReactions: ReactionDef[] = [
       grant('mistyEscapeBlink', { until: 'endOfTurn', whose: 'self', which: 'next' }),
     ],
   }),
+  A.reaction('arcaneWard', {
+    icon: 'projected-ward',
+    window: 'beforeDamage',
+    scope: 'self',
+    if: { all: [relation('target', 'self'), { p: 'resource', who: 'self', res: 'arcaneWard', atLeast: 1 }] },
+    cost: [],
+    prompt: 'auto',
+    do: [{ e: 'modifyWindow', op: 'reduceDamage', fromResource: 'arcaneWard' }],
+  }),
   A.reaction('projectedWard', {
+    icon: 'projected-ward',
     window: 'beforeDamage',
     scope: observer(30),
     if: { all: [ally, near('target', 30), { p: 'resource', who: 'self', res: 'arcaneWard', atLeast: 1 }] },

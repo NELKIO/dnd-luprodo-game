@@ -29,9 +29,15 @@ export {
   S4_PALETTE_TWILIGHT,
   type S4PresetId,
 } from './palette';
-export { DEFAULT_PALETTE_DITHER, PaletteDitherEffect } from './paletteDitherEffect';
-export { DEFAULT_PIXEL_OUTLINE, OUTLINE_SOFT_BAND, PIXEL_OUTLINE_FRAG, PixelOutlineEffect } from './pixelOutlineEffect';
-export { installS4Post, type S4Post } from './post';
+export { DEFAULT_PALETTE_DITHER, PALETTE_DITHER_FRAG, PaletteDitherEffect } from './paletteDitherEffect';
+export {
+  DEFAULT_PIXEL_OUTLINE,
+  OUTLINE_SOFT_BAND,
+  PIXEL_OUTLINE_FRAG,
+  PixelOutlineEffect,
+  S4_SANITIZE_COLOR_GLSL,
+} from './pixelOutlineEffect';
+export { installS4Post, type S4Post, SANITIZE_HDR_FRAG, SanitizeHdrEffect } from './post';
 export { createS4Renderer, S4_SHADOW_MAP_TYPE, type S4Renderer, type S4RendererOptions } from './renderer';
 export { buildSakuraTrees, createSakuraPetals, isOutdoorMap } from './sakuraDecor';
 export {

@@ -4,14 +4,15 @@
  * недееспособность или 0 хитов — конец. Конец снимает все статусы, которые держит концентрация.
  */
 import { despawnSummon } from '../combat/summons';
+import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
-import { d20Test } from '../rolls/d20';
+import { rollSave } from '../rolls/save';
 import type { ContentBundle } from '../types/content';
 import type { ActionId, EntityId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
 import { removeStatusInstance } from './apply';
-import { endStatusesOnEvent } from './tick';
+import { isPermanentBanish } from './tick';
 
 export const CONCENTRATION_DC_MIN = 10;
 export const CONCENTRATION_DC_MAX = 30;
@@ -54,7 +55,13 @@ export function startConcentration(
  * Заканчивает концентрацию: `concentration{op:'end'}`, затем снимает статусы из `statusIds`
  * (и любые экземпляры с `concentrationOf === who`). Без концентрации — ничего.
  */
-export function endConcentration(draft: GameState, who: EntityId, content: ContentBundle, out: GameEvent[]): void {
+export function endConcentration(
+  draft: GameState,
+  who: EntityId,
+  content: ContentBundle,
+  out: GameEvent[],
+  opts?: { expiredNaturally?: boolean },
+): void {
   const c = draft.entities[who];
   const conc = c?.concentration;
   if (!c || !conc) return;
@@ -82,9 +89,15 @@ export function endConcentration(draft: GameState, who: EntityId, content: Conte
       }
     }
   }
+  const removeTracked = (owner: (typeof entities)[number], id: string) => {
+    const inst = owner.statuses.find((s) => s.id === id);
+    const permBanish = opts?.expiredNaturally === true && inst ? isPermanentBanish(inst, owner, content) : false;
+    removeStatusInstance(draft, owner.id, id, content, out);
+    if (permBanish) owner.fled = true;
+  };
   for (const id of conc.statusIds) {
     const owner = entities.find((e) => e.statuses.some((s) => s.id === id));
-    if (owner) removeStatusInstance(draft, owner.id, id, content, out);
+    if (owner) removeTracked(owner, id);
   }
   for (const e of entities) {
     if (e.summon?.concentrationOf === who) {
@@ -98,7 +111,7 @@ export function endConcentration(draft: GameState, who: EntityId, content: Conte
         return false;
       });
     for (const s of e.statuses.filter((x) => x.concentrationOf === who)) {
-      removeStatusInstance(draft, e.id, s.id, content, out);
+      removeTracked(e, s.id);
     }
   }
 }
@@ -110,14 +123,16 @@ export function concentrationCheck(
   damage: number,
   content: ContentBundle,
   out: GameEvent[],
+  hooks?: EffectHooks,
+  source?: EntityId,
 ): void {
   if (!draft.entities[who]?.concentration) return;
-  const roll = d20Test(
+  const roll = rollSave(
     draft,
-    { kind: 'concentration', who, target: { kind: 'DC', value: concentrationDc(damage) } },
+    { kind: 'concentration', who, source, target: { kind: 'DC', value: concentrationDc(damage) } },
     content,
+    out,
+    hooks,
   );
-  emit(draft, out, { t: 'roll', roll });
-  endStatusesOnEvent(draft, who, 'saveRolled', { as: 'actor' }, content, out);
   if (roll.outcome === 'failure' || roll.outcome === 'critFailure') endConcentration(draft, who, content, out);
 }

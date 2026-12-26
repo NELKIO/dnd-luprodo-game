@@ -22,6 +22,8 @@ export const HAZARD_VISUALS: Readonly<Record<string, HazardVisual>> = {
   grease: { kind: 'pool', color: '#1e1a10', roughness: 0.08, metalness: 0.2 },
   ice: { kind: 'pool', color: '#bfe4f0', roughness: 0.05, metalness: 0 },
   icyGround: { kind: 'pool', color: '#a8e4ff', roughness: 0.05, metalness: 0.1 },
+  iceShards: { kind: 'pool', color: '#8fe6ff', roughness: 0.08, metalness: 0.15 },
+  arrowArc: { kind: 'pool', color: '#4eeaff', roughness: 0.12, metalness: 0.2 },
   acid: { kind: 'pool', color: '#5e7a1c', roughness: 0.2, metalness: 0 },
   water: { kind: 'pool', color: '#3b5566', roughness: 0.04, metalness: 0 },
   whirlpool: { kind: 'pool', color: '#1b6eb8', roughness: 0.06, metalness: 0.1 },

@@ -15,7 +15,7 @@
 import { touchesHazard } from '../combat/hazards';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
-import { collectModifiers } from '../modifiers/collect';
+import { collectModifiers, hasDirectTag } from '../modifiers/collect';
 import { equippedItem, equippedItems, featuresOf, templateOf } from '../queries/creature';
 import { creatureDistance } from '../spatial/footprint';
 import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
@@ -51,6 +51,13 @@ export function hasActiveStatus(c: Creature, content: ContentBundle, status: str
   if (typeof status === 'string') return active.has(status);
   for (const id of active) if (content.statuses[id]?.groups?.includes(status.group)) return true;
   return false;
+}
+
+export function charmedBy(c: Creature, source: EntityId, content: ContentBundle): boolean {
+  return c.statuses.some(
+    (s) =>
+      s.sourceId === source && (s.statusId === 'charmed' || content.statuses[s.statusId]?.implies?.includes('charmed')),
+  );
 }
 
 export type Relation = 'self' | 'ally' | 'enemy' | 'neutral';
@@ -94,7 +101,21 @@ function segmentsIntersect2D(
   return t >= -EPS && t <= 1 + EPS && u >= -EPS && u <= 1 + EPS;
 }
 
-/** Дальность чувств: шаблон + безусловные модификаторы `sense` (берётся наибольшая), м. */
+const MAGICAL_DARKNESS_HAZARDS = new Set(['darkness', 'shadowDarkness', 'voidHunger', 'hungerOfHadar']);
+
+function isMagicalDarknessHazard(hazardId: string, content: ContentBundle): boolean {
+  return content.hazards[hazardId]?.magicalDarkness === true || MAGICAL_DARKNESS_HAZARDS.has(hazardId);
+}
+
+function hasDevilsSight(state: GameState, c: Creature, content: ContentBundle): boolean {
+  return (
+    featuresOf(c, content).includes('devilsSight') ||
+    hasDirectTag(state, c, content, 'devilsSight') ||
+    hasDirectTag(state, c, content, 'seeThroughMagicalDarkness')
+  );
+}
+
+/** Проверяет, перекрыт ли обзор `c` до точки `to` непрозрачной поверхностью (с учётом Blindsight, Truesight, Devil's Sight и владельца `shadowDarkness`). */
 export function obscured(state: GameState, content: ContentBundle, c: Creature, to: Vec3, d: number): boolean {
   if (!state.hazards.length) return false;
   const from = c.pos;
@@ -102,10 +123,35 @@ export function obscured(state: GameState, content: ContentBundle, c: Creature, 
     dy = to.y - from.y,
     dz = to.z - from.z;
   const length2 = dx * dx + dy * dy + dz * dz;
-  const blocked = state.hazards.some((h) => {
+  const blindsight = senseRange(state, c, content, 'blindsight');
+  if (blindsight > 0 && d <= blindsight + EPS) return false;
+  const truesight = senseRange(state, c, content, 'truesight');
+  const devils = hasDevilsSight(state, c, content);
+  const devilsRange = toMeters({ ft: 120 });
+  return state.hazards.some((h) => {
     if (!content.hazards[h.hazard]?.blocksSight) return false;
+    if (h.hazard === 'shadowDarkness' && h.ownerId === c.id) return false;
+    if (isMagicalDarknessHazard(h.hazard, content)) {
+      if (truesight > 0 && d <= truesight + EPS) return false;
+      if (devils && d <= devilsRange + EPS) return false;
+    }
     if (h.shape === 'line' && h.end) {
       return segmentsIntersect2D(from.x, from.z, to.x, to.z, h.center.x, h.center.z, h.end.x, h.end.z);
+    }
+    if (h.shape === 'ring') {
+      const halfWidth = (h.width ?? 1.5) / 2;
+      const rInner = Math.max(0, h.radius - halfWidth);
+      const rOuter = h.radius + halfWidth;
+      const dFrom = Math.sqrt((from.x - h.center.x) ** 2 + (from.z - h.center.z) ** 2);
+      const dTo = Math.sqrt((to.x - h.center.x) ** 2 + (to.z - h.center.z) ** 2);
+      // Both strictly inside the hollow center: line segment stays inside hollow interior!
+      if (dFrom < rInner - EPS && dTo < rInner - EPS) return false;
+      const x = h.center.x - from.x;
+      const z = h.center.z - from.z;
+      const len2d = dx * dx + dz * dz;
+      const t = len2d > EPS ? Math.max(0, Math.min(1, (x * dx + z * dz) / len2d)) : 0;
+      const closest = Math.sqrt((x - t * dx) ** 2 + (z - t * dz) ** 2);
+      return closest <= rOuter + EPS;
     }
     const x = h.center.x - from.x,
       y = h.center.y - from.y,
@@ -116,9 +162,6 @@ export function obscured(state: GameState, content: ContentBundle, c: Creature, 
     const oz = z - t * dz;
     return Math.sqrt(ox * ox + oy * oy + oz * oz) <= h.radius + EPS;
   });
-  if (!blocked) return false;
-  const range = senseRange(state, c, content, 'blindsight');
-  return !(range > 0 && d <= range + EPS);
 }
 
 function senseRange(state: GameState, c: Creature, content: ContentBundle, sense: string): number {
@@ -217,11 +260,36 @@ export function testPredicate(p: Predicate, ctx: EvalContext): PredicateValue {
       const id = ctx.event.action;
       if (id === undefined) return yes(false);
       if (p.id !== undefined && p.id !== id) return yes(false);
+      if (p.spentSlot !== undefined && Boolean(ctx.event.spentSlot) !== p.spentSlot) return yes(false);
       const needsDef =
         p.tag !== undefined || p.isSpell !== undefined || p.spellLevelMin !== undefined || p.spellSchool !== undefined;
       if (!needsDef) return yes(true);
       const def = content.actions[id];
-      if (!def) return yes(false);
+      if (!def) {
+        const REACTION_SPELLS: Readonly<Record<string, { level: number; school: string }>> = {
+          shield: { level: 1, school: 'abjuration' },
+          initiateShield: { level: 1, school: 'abjuration' },
+          counterspell: { level: 3, school: 'abjuration' },
+          absorbElements: { level: 1, school: 'abjuration' },
+          hellishRebuke: { level: 1, school: 'evocation' },
+          featherFall: { level: 1, school: 'transmutation' },
+        };
+        const rdef = content.reactions[id];
+        const rxSpell =
+          REACTION_SPELLS[id] ??
+          (rdef && (rdef.minSlotLevel !== undefined || rdef.cost.some((x) => x.res === 'spellSlot'))
+            ? { level: rdef.minSlotLevel ?? 1, school: '' }
+            : undefined);
+        if (!rxSpell) return yes(false);
+        if (p.tag !== undefined && p.tag !== 'spell') return yes(false);
+        if (p.isSpell !== undefined && !p.isSpell) return yes(false);
+        if (p.spellSchool !== undefined && rxSpell.school !== p.spellSchool) return yes(false);
+        if (p.spellLevelMin !== undefined) {
+          const level = ctx.event.slotLevel ?? rxSpell.level;
+          if (level < p.spellLevelMin) return yes(false);
+        }
+        return yes(true);
+      }
       if (p.tag !== undefined && !(def.tags as string[]).includes(p.tag)) return yes(false);
       const isSpell = def.spell !== undefined || def.tags.includes('spell');
       if (p.isSpell !== undefined && p.isSpell !== isSpell) return yes(false);
@@ -332,6 +400,9 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
       const reaches = (range: number) => range > 0 && d <= range + EPS;
       if (obscured(state, content, c, t.pos, d)) return yes(false);
       if (blind && !reaches(blindsight)) return yes(false);
+      if (c.id !== t.id && hasDirectTag(state, t, content, 'heavilyObscured')) {
+        if (!reaches(blindsight) && !reaches(senseRange(state, c, content, 'truesight'))) return yes(false);
+      }
       if (
         activeStatusIds(t, content).has('invisible') ||
         (relationOf(c, t) === 'enemy' && activeStatusIds(t, content).has('hidden'))

@@ -88,6 +88,11 @@ it('spell-slot maxima grow without replenishing spent slots; long rest restores 
     byLevelMax: [4, 3],
     byLevel: [3, 3],
   });
+  // Isolate normal rest from Arcane Recovery, which would otherwise restore the missing slot.
+  const recovered = execute(s, { t: 'rest', kind: 'short' }).state;
+  expect(recovered.entities.pim?.resources.spellSlot?.current).toBe(7);
+  expect(recovered.entities.pim?.resources.arcaneRecovery?.current).toBe(0);
+  requireValue(requireValue(s.entities.pim).resources.arcaneRecovery).current = 0;
   s = execute(s, { t: 'rest', kind: 'short' }).state;
   expect(s.entities.pim?.resources.spellSlot?.current).toBe(6);
   s = execute(s, { t: 'rest', kind: 'long' }).state;

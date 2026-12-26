@@ -20,12 +20,12 @@ import { isNaturalAttackAction } from '../combat/forms';
 import { damageProp } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { evaluateCondition } from '../conditions/evaluate';
-import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
+import { activeStatusIds, charmedBy, obscured, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
-import { collectModifiers, hasDirectTag, levelFactor } from '../modifiers/collect';
+import { collectModifiers, hasDirectTag, isBanished, isEnclosedSphere, levelFactor } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
 import { acOf } from '../queries/ac';
 import {
@@ -62,6 +62,8 @@ import { afterRollWindow, openWindowIn } from './windows';
 const MAX_DEPTH = 8;
 
 export interface AttackRequest {
+  /** Shared by all rays/bounces of this spell, never by nested reactions. */
+  castBonuses?: Set<string>;
   attacker: EntityId;
   target?: EntityId;
   /** Объект карты вместо существа. */
@@ -180,7 +182,11 @@ export function rollPacket(
   for (const e of effects) {
     const type = typeOf(e.type);
     const amount = req.noAbilityModToDamage ? withoutPositiveMod(e.amount) : e.amount;
-    addGroup(groups, type, rollDamage(amount, vctx, draft.rng, ctx.crit === true && e.crit !== 'none', type));
+    addGroup(
+      groups,
+      type,
+      rollDamage(amount, vctx, draft.rng, ctx.crit === true && e.crit !== 'none', type, req.action),
+    );
   }
   const firstType = groups[0]?.type ?? weaponType;
   // Check wounds before this packet lands, not in attackHit after HP loss.
@@ -195,15 +201,18 @@ export function rollPacket(
     !usageOf(attacker, 'turn', 'colossusSlayer')
   ) {
     addUsage(attacker, 'turn', 'colossusSlayer');
-    addGroup(groups, firstType, rollDamage({ dice: '1d8' }, vctx, draft.rng, ctx.crit === true, firstType));
+    addGroup(groups, firstType, rollDamage({ dice: '1d8' }, vctx, draft.rng, ctx.crit === true, firstType, req.action));
   }
   if (req.extraDamage !== undefined && firstType) {
-    addGroup(groups, firstType, rollDamage(req.extraDamage, vctx, draft.rng, ctx.crit === true, firstType));
+    addGroup(groups, firstType, rollDamage(req.extraDamage, vctx, draft.rng, ctx.crit === true, firstType, req.action));
   }
   const info = attackInfoOf(req.kind);
+  const dmgTypes = groups.filter((g) => g.amount > 0).map((g) => g.type);
+  const bonusEvent: EvalEvent | undefined =
+    ctx.event || dmgTypes.length ? { ...ctx.event, ...(dmgTypes.length ? { damageTypes: dmgTypes } : {}) } : undefined;
   const mods = collectModifiers(draft, req.attacker, content, {
     ...(target !== undefined ? { roles: { target } } : {}),
-    ...(ctx.event ? { event: ctx.event } : {}),
+    ...(bonusEvent ? { event: bonusEvent } : {}),
   });
   for (const a of mods) {
     if (a.mod.m !== 'damageBonus' || !bonusMatches(a.mod.on, info)) continue;
@@ -211,8 +220,26 @@ export function rollPacket(
     if (a.source.kind === 'status' && a.source.id === 'rage' && ctx.attackAbility !== 'str') continue;
     const type = a.mod.type ?? firstType;
     if (!type) continue;
+    if (a.mod.oncePerCast && req.castBonuses) {
+      const key = `${a.source.kind}:${a.source.id}`;
+      if (req.castBonuses.has(key)) continue;
+      req.castBonuses.add(key);
+    }
     const f = levelFactor(a);
     const value: ValueExpr = f === 1 ? a.mod.value : { mul: [a.mod.value, f] };
+    // For status-sourced damageBonus (e.g. Conjure Minor Elementals), use the status's own slotLevel.
+    let bonusSlotLevel = vctx.slotLevel;
+    if (a.source.kind === 'status' && a.source.instanceId) {
+      const ownerEnt = draft.entities[a.owner];
+      const st = ownerEnt?.statuses.find((s) => s.id === a.source.instanceId);
+      const stSlot =
+        typeof st?.params?.slotLevel === 'number'
+          ? st.params.slotLevel
+          : st?.concentrationOf
+            ? draft.entities[st.concentrationOf]?.concentration?.slotLevel
+            : undefined;
+      if (stSlot !== undefined) bonusSlotLevel = stSlot;
+    }
     addGroup(
       groups,
       type,
@@ -220,6 +247,7 @@ export function rollPacket(
         value,
         {
           ...vctx,
+          ...(bonusSlotLevel !== undefined ? { slotLevel: bonusSlotLevel } : {}),
           roles: {
             ...vctx.roles,
             self: req.attacker,
@@ -229,6 +257,7 @@ export function rollPacket(
         draft.rng,
         ctx.crit === true,
         type,
+        req.action,
       ),
     );
   }
@@ -261,7 +290,12 @@ function situationalDisadvantage(
         { state, content, roles: { self: x.id, target: a.id }, ...(los ? { lineOfSight: los } : {}) },
         'fast',
       ).ok;
-    if (hostileAdjacent(state, a, sees, (x) => activeStatusIds(x, content).has('incapacitated'))) return true;
+    const ignoreClose = collectModifiers(state, a.id, content, {
+      ...(req.target !== undefined ? { roles: { target: req.target } } : {}),
+      event: { ...(req.action !== undefined ? { action: req.action } : {}), attack: info },
+    }).some((m) => m.mod.m === 'tag' && m.mod.tags.includes('ignoreCloseRangeDisadvantage'));
+    if (!ignoreClose && hostileAdjacent(state, a, sees, (x) => activeStatusIds(x, content).has('incapacitated')))
+      return true;
     const normal = w?.rangeNormal;
     if (normal && targetDist > toMeters(normal) + EPS && !featuresOf(a, content).includes('sharpshooter')) return true;
   }
@@ -329,7 +363,7 @@ function attackOnce(
   const breakable = prop ? content.props?.[prop.kind]?.breakable : undefined;
   if (t ? t.life.state === 'dead' : !prop || !breakable || draft.props[prop.id]?.destroyed) return undefined;
 
-  if (t && a.statuses.some((s) => s.statusId === 'charmed' && s.sourceId === t.id)) return undefined;
+  if (t && charmedBy(a, t.id, content)) return undefined;
   const info = attackInfoOf(req.kind);
   const targetPos = t ? t.pos : (prop as NonNullable<typeof prop>).pos;
   const lookAt = facingBetween(a.pos, targetPos);
@@ -473,7 +507,15 @@ function attackOnce(
   let dealt = 0;
   let bounce = false;
   if (hit) {
-    openWindowIn(draft, session, 'onHit', { ...wctx, event: evAfter }, out);
+    // A hit and its optional riders share one death ward, damage reduction and concentration save.
+    const riders: DamageGroup[] = [];
+    const parentPacket = session.packet;
+    session.packet = { applied: false, target: t.id, source: a.id, buffer: riders };
+    try {
+      openWindowIn(draft, session, 'onHit', { ...wctx, event: evAfter }, out);
+    } finally {
+      session.packet = parentPacket;
+    }
     // Доспех Агатиса: фиксируем возвратный урон холодом до списания временных ХП (срабатывает и на ломающий удар).
     const agathysInst =
       info.range === 'melee' && t.hp.temp > 0 ? t.statuses.find((st) => st.statusId === 'armorOfAgathys') : undefined;
@@ -481,6 +523,8 @@ function attackOnce(
       ? 5 * Math.max(1, Number(agathysInst.params?.slotLevel ?? agathysInst.level ?? 1))
       : 0;
     const groups = rollPacket(draft, content, req, damageFx, ctx, t.id);
+    // Preserve reaction-before-weapon event order within the shared damage packet.
+    groups.unshift(...riders);
     if (req.action === 'chromaticOrb') {
       const rolls = groups[0]?.parts.filter((p) => p.dice.endsWith('d8')).flatMap((p) => p.rolls) ?? [];
       bounce = new Set(rolls).size < rolls.length;
@@ -494,12 +538,15 @@ function attackOnce(
         content,
         out,
       );
+    // Only the once-per-turn Sneak Attack trigger can spend a prepared Cunning Strike.
+    let strike: string | undefined;
     dealt = dealDamage(
       draft,
       session,
       { source: a.id, target: t.id, groups, crit, event: evAfter, action: req.action },
       out,
       () => {
+        const prepared = a.statuses.find((s) => content.statuses[s.statusId]?.groups?.includes('cunningStrike'));
         fireTriggers(
           draft,
           session,
@@ -514,6 +561,7 @@ function attackOnce(
           },
           out,
         );
+        if (prepared && !a.statuses.includes(prepared)) strike = prepared.statusId;
         fireTriggers(
           draft,
           session,
@@ -529,6 +577,46 @@ function attackOnce(
         );
       },
     );
+    if (strike === 'cunningStrikeWithdraw') {
+      runEffects(
+        draft,
+        session,
+        [
+          {
+            e: 'grantAction',
+            action: 'withdrawStep',
+            uses: 1,
+            until: { until: 'endOfTurn', whose: 'self', which: 'current' },
+          },
+        ],
+        ctx,
+        out,
+      );
+    } else if (strike && draft.entities[t.id]?.life.state === 'alive') {
+      const trip = strike === 'cunningStrikeTrip';
+      runEffects(
+        draft,
+        session,
+        [
+          {
+            e: 'save',
+            who: 'target',
+            ability: trip ? 'dex' : 'con',
+            dc: { formula: 'dexterity' },
+            onFail: [
+              {
+                e: 'applyStatus',
+                to: 'target',
+                status: trip ? 'prone' : 'cunningPoison',
+                duration: trip ? 'permanent' : { minutes: 1 },
+              },
+            ],
+          },
+        ],
+        { ...ctx, attackAbility: 'dex' },
+        out,
+      );
+    }
     if (agathysDamage > 0 && draft.entities[a.id]?.life.state === 'alive') {
       dealDamage(
         draft,
@@ -743,6 +831,7 @@ export function chooseWithin(
   within: number,
   content: ContentBundle,
 ): EntityId | undefined {
+  if (isBanished(state, c, content) || isEnclosedSphere(state, c, content)) return undefined;
   const center = around !== undefined ? state.entities[around] : undefined;
   const reach = reachOf(state, c, content);
   return Object.values(state.entities)
@@ -751,6 +840,8 @@ export function chooseWithin(
         x.id !== c.id &&
         x.id !== around &&
         x.life.state !== 'dead' &&
+        !isBanished(state, x, content) &&
+        !isEnclosedSphere(state, x, content) &&
         relationOf(c, x) === 'enemy' &&
         (!center || creatureDistance(x, center) <= within + EPS) &&
         creatureDistance(c, x) <= reach + EPS,

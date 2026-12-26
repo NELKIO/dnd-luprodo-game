@@ -277,7 +277,7 @@ function setupBurningHands(r: Runner, casterId: EntityId): Vec3 | null {
     if (!probe.tryRun({ t: 'moveTo', actor: casterId, dest: cand.dest })) continue;
     probe.resolveReactions();
     const updated = probe.state.entities[casterId];
-    if (!updated || updated.life.state !== 'alive') continue;
+    if (updated?.life.state !== 'alive') continue;
     const verified = findBestConePoint(probe.state, updated, updated.pos, probe.content, probe.map);
     if (!verified) continue;
     r.state = probe.state;

@@ -796,6 +796,7 @@ function GameView(
             {...(hs.active?.module.theme.portraitStyle ? { portraitStyle: hs.active.module.theme.portraitStyle } : {})}
             {...(overrides ? { overrides } : {})}
             worldToScreen={worldToScreen}
+            onRenderedFrame={hs.ready ? hs.renderer?.onRenderedFrame : undefined}
             assetsBase={ASSETS_BASE}
             settings={settings}
             captureKeyboard={!(savesOpen && !match && !isBattleSim)}

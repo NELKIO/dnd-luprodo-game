@@ -573,7 +573,8 @@ export function modelScaleFor(def: CharacterDef): {
     return { x: def.scale * widen, y: def.scale, z: def.scale * widen, headScale: 1, height: 0.85 * def.scale };
   }
   if (def.rig === 'procedural') {
-    return { x: def.scale * widen, y: def.scale, z: def.scale * widen, headScale: 1, height: 1.75 * def.scale };
+    const baseHeight = (def as { height?: number }).height ?? 1.75;
+    return { x: def.scale * widen, y: def.scale, z: def.scale * widen, headScale: 1, height: baseHeight * def.scale };
   }
   const p = HEROIC_PROPORTIONS;
   const y = def.scale * p.height;

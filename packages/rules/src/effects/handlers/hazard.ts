@@ -6,10 +6,11 @@
  *   каждая задетая поверхность превращается по `HazardDef.transforms` (`null` — исчезает, нет записи — не меняется).
  * События `hazard` несут копию экземпляра.
  */
-import { touchesHazard, webCubeOverlap } from '../../combat/hazards';
+import { isOncePerTurnHazard, syncVoidBlindness, touchesHazard, webCubeOverlap } from '../../combat/hazards';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
-import { isBanished } from '../../modifiers/collect';
+import { isBanished, isEnclosedSphere } from '../../modifiers/collect';
+import { addUsage, usageOf } from '../../pipeline/economy';
 import { requireCreature } from '../../queries/creature';
 import { flatDistance } from '../../spatial/footprint';
 import { endConcentration } from '../../statuses/concentration';
@@ -42,8 +43,13 @@ function triggerHazardEnter(
   for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     if (skipIds?.has(c.id)) continue;
     if (!draft.entities[c.id] || c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) continue;
-    if (isBanished(draft, c, content)) continue;
+    if (isBanished(draft, c, content) || isEnclosedSphere(draft, c, content)) continue;
     if (!touchesHazard(c, c.pos, h, content)) continue;
+    if (isOncePerTurnHazard(h.hazard, content)) {
+      const key = `hazard:${h.id}`;
+      if (usageOf(c, 'turn', key) > 0) continue;
+      addUsage(c, 'turn', key);
+    }
     const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : c.id;
     executeEffects(
       draft,
@@ -97,6 +103,23 @@ export function hazardEffect(
     const dz = dest.z - h.center.z;
     h.center = dest;
     if (h.end) h.end = { x: h.end.x + dx, y: h.end.y + dy, z: h.end.z + dz };
+    if (h.hazard === 'waterySphere' && (Math.abs(dx) > EPS || Math.abs(dz) > EPS)) {
+      for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+        if (!alreadyTouching.has(c.id) || c.life.state === 'dead') continue;
+        const engulfed = c.statuses.some(
+          (s) =>
+            (s.statusId === 'waterySphereEngulfed' || s.statusId === 'restrained') &&
+            (s.sourceId === owner || s.concentrationOf === owner),
+        );
+        if (!engulfed) continue;
+        const prev = { ...c.pos };
+        c.pos = { x: c.pos.x + dx, y: c.pos.y + dy, z: c.pos.z + dz };
+        emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
+      }
+    }
+    for (const c of Object.values(draft.entities)) {
+      if (alreadyTouching.has(c.id)) syncVoidBlindness(draft, c, content, out);
+    }
     emit(draft, out, { t: 'hazard', op: 'changed', hazard: snapshot(h) });
     if (effect.triggerOnEnter !== false) triggerHazardEnter(draft, h, ctx, content, out, alreadyTouching);
     return;
@@ -123,7 +146,9 @@ export function hazardEffect(
       const len = Math.sqrt(rawDir.x * rawDir.x + rawDir.z * rawDir.z);
       const ux = len > EPS ? rawDir.x / len : 1;
       const uz = len > EPS ? rawDir.z / len : 0;
-      end = { x: center.x + ux * radius, y: center.y, z: center.z + uz * radius };
+      const halfLen = radius / 2;
+      end = { x: center.x + ux * halfLen, y: center.y, z: center.z + uz * halfLen };
+      center = { x: center.x - ux * halfLen, y: center.y, z: center.z - uz * halfLen };
       width ??= 1.5;
     } else if (shape === 'ring') {
       width ??= 1.5;
@@ -150,12 +175,35 @@ export function hazardEffect(
   const anchor = ctx.roles.target ?? ctx.roles.self;
   const center = ctx.point ?? (anchor !== undefined ? requireCreature(draft, anchor).pos : undefined);
   if (!center) throw new Error('rules.error.hazardNoPoint');
+  const MAGICAL_DARKNESS = new Set(['darkness', 'shadowDarkness', 'voidHunger', 'hungerOfHadar']);
+  const NON_DARKNESS_OBSCURE = new Set([
+    'wallOfFire',
+    'fogCloud',
+    'sleetStorm',
+    'stinkingCloud',
+    'cloudkill',
+    'web',
+    'blackTentacles',
+    'sickeningRadiance',
+    'stormSphere',
+    'waterySphere',
+  ]);
+  const lightClearOnly =
+    effect.reaction === 'clear' && (ctx.event?.action === 'daylight' || ctx.event?.action === 'radianceOfTheDawn');
   for (const h of [...draft.hazards]) {
     const overlaps =
       h.hazard === 'web' || h.shape === 'cube'
         ? webCubeOverlap(h, center, radius)
         : flatDistance(h.center, center) <= radius + h.radius + EPS;
     if (!draft.hazards.includes(h) || !overlaps) continue;
+    if (lightClearOnly) {
+      const hdef = content.hazards[h.hazard];
+      const isDarkness =
+        hdef?.magicalDarkness === true ||
+        MAGICAL_DARKNESS.has(h.hazard) ||
+        (hdef?.blocksSight === true && !NON_DARKNESS_OBSCURE.has(h.hazard));
+      if (!isDarkness) continue;
+    }
     const next = content.hazards[h.hazard]?.transforms?.[effect.reaction];
     if (next === undefined) continue;
     if (h.hazard === 'web' && effect.reaction === 'ignite') {

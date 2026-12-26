@@ -11,6 +11,7 @@
  * в `Creature.usage` под ключом `<per>|<id>`; `resetUsage` обнуляет их на границах (ход, раунд, бой, отдых).
  * «Раз в ход» — в каждый ход, в том числе чужой (Sneak Attack по атаке по возможности).
  */
+import { resolveBeastForm } from '../combat/forms';
 import { emit } from '../events/emit';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
@@ -46,14 +47,25 @@ export function actionsAllowed(state: GameState, who: EntityId, content: Content
   return 1 + economyBonus(state, who, content, ECONOMY.action);
 }
 
-/** Сколько атак даёт действие «Атака»: 1 + Extra Attack (или `floor(slotLevel / 2)` для призывов 2024). */
+/** Сколько атак даёт действие «Атака»: 1 + Extra Attack (или `floor(slotLevel / 2)` для призывов 2024, или Multiattack зверя). */
 export function attacksPerAction(state: GameState, who: EntityId, content: ContentBundle): number {
-  const base = 1 + economyBonus(state, who, content, ECONOMY.attack);
+  let count = 1 + economyBonus(state, who, content, ECONOMY.attack);
   const c = state.entities[who];
   if (c?.summon?.slotLevel !== undefined && templateOf(c, content)?.summonScaling?.multiattackHalfSlotLevel) {
-    return Math.max(base, Math.floor(c.summon.slotLevel / 2));
+    count = Math.max(count, Math.floor(c.summon.slotLevel / 2));
   }
-  return base;
+  const poly = c?.statuses.find((s) => s.statusId === 'polymorph');
+  if (poly) {
+    const form = resolveBeastForm(poly.params);
+    if (form.multiattack) count = Math.max(count, form.multiattack);
+  }
+  const ws = c?.statuses.find((s) => s.statusId === 'wildShape');
+  if (ws) {
+    const formName = typeof ws.params?.form === 'string' ? ws.params.form : 'wolf';
+    const form = resolveBeastForm({ ...ws.params, form: formName });
+    if (form.multiattack) count = Math.max(count, form.multiattack);
+  }
+  return count;
 }
 
 /**
@@ -133,7 +145,9 @@ function swaps(state: GameState, content: ContentBundle): Map<string, string> {
 /** Постоянные действия существа (без выданных на время): свои, фич, уровней классов/подклассов, модификаторов `grant`. */
 export function ownActions(state: GameState, c: Creature, content: ContentBundle): ActionId[] {
   const out = new Set<ActionId>(c.actions);
-  for (const id of templateOf(c, content)?.actions ?? []) out.add(id);
+  for (const id of templateOf(c, content)?.actions ?? []) {
+    if (!c.spellbook?.includes(id) || c.preparedSpells?.includes(id)) out.add(id);
+  }
   for (const f of featureDefs(c, content)) for (const a of f.grants?.actions ?? []) out.add(a);
   for (const cl of c.classes) {
     const lists = [content.classes[cl.classId]?.levels, cl.subclassId ? content.subclasses[cl.subclassId]?.levels : []];
@@ -176,7 +190,9 @@ export function ownActions(state: GameState, c: Creature, content: ContentBundle
 /** Реакции существа: свои, фич, модификаторов `grant`. */
 export function reactionsOf(state: GameState, c: Creature, content: ContentBundle): ReactionId[] {
   const out = new Set<ReactionId>(c.reactions);
-  for (const id of templateOf(c, content)?.reactions ?? []) out.add(id);
+  for (const id of templateOf(c, content)?.reactions ?? []) {
+    if (!c.spellbook?.includes(id) || c.preparedSpells?.includes(id)) out.add(id);
+  }
   for (const f of featureDefs(c, content)) for (const r of f.grants?.reactions ?? []) out.add(r);
   for (const { mod } of collectModifiers(state, c.id, content)) {
     if (mod.m === 'grant') for (const r of mod.reactions ?? []) out.add(r);
@@ -204,8 +220,8 @@ export function actionSource(
       if (allowed.some((a) => (swapMap.get(a) ?? a) === action)) return { via: 'item', itemId };
     }
   }
-  if (content.actions[action]?.tags.includes('item')) return undefined;
   if (ownActions(state, c, content).includes(action)) return { via: 'own' };
+  if (content.actions[action]?.tags.includes('item')) return undefined;
   const grant = (c.grantedActions ?? []).find(
     (g) => (swaps(state, content).get(g.action) ?? g.action) === action && (g.uses === undefined || g.uses > 0),
   );
@@ -251,6 +267,13 @@ export function spend(
     while (slots.length < level) slots.push(0);
     n = Math.min(n, slots[level - 1] ?? 0);
     slots[level - 1] = (slots[level - 1] ?? 0) - n;
+    // Created slots disappear when spent, so they cannot be restored by recovery.
+    if (r.createdSlots && r.byLevelMax) {
+      const used = Math.min(n, r.createdSlots[level - 1] ?? 0);
+      r.createdSlots[level - 1] = (r.createdSlots[level - 1] ?? 0) - used;
+      r.byLevelMax[level - 1] = (r.byLevelMax[level - 1] ?? 0) - used;
+      r.max -= used;
+    }
     r.byLevel = slots;
   }
   if (n <= 0) return;

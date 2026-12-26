@@ -5,7 +5,7 @@
  * Схвативший — источник статуса `grappled` (соглашение паков).
  */
 import { activeStatusIds, SIZE_ORDER } from '../conditions/predicates';
-import { BASE_REACH, EPS } from '../pipeline/targets';
+import { EPS, reachOf } from '../pipeline/targets';
 import { creatureDistance } from '../spatial/footprint';
 import { removeStatusInstance } from '../statuses/apply';
 import type { ContentBundle } from '../types/content';
@@ -54,11 +54,17 @@ export function releaseGrapples(draft: GameState, content: ContentBundle, out: G
       if (inst.statusId !== GRAPPLED || !c.statuses.includes(inst)) continue;
       const g = draft.entities[inst.sourceId];
       if (g?.id === c.id) continue;
+      const maxReach =
+        typeof inst.params?.reach === 'number' && Number.isFinite(inst.params.reach)
+          ? inst.params.reach
+          : g
+            ? reachOf(draft, g, content)
+            : 1.5;
       const holds =
         !!g &&
         g.life.state === 'alive' &&
         !activeStatusIds(g, content).has('incapacitated') &&
-        creatureDistance(g, c) <= BASE_REACH + EPS;
+        creatureDistance(g, c) <= maxReach + EPS;
       if (!holds) removeStatusInstance(draft, c.id, inst.id, content, out);
     }
   }

@@ -81,7 +81,8 @@ function dispatch(d: Draft, cmd: Command) {
   }
   if (cmd.t === 'dialogueChoose' || cmd.t === 'dialogueContinue' || cmd.t === 'useInspiration')
     return dialogueCommand(d, cmd);
-  if (s.mode === 'dialogue' || s.mode === 'ended') reject('busy');
+  // Campaign results can spend earned XP, but do not reopen exploration or combat.
+  if (s.mode === 'dialogue' || (s.mode === 'ended' && cmd.t !== 'levelUp')) reject('busy');
   if ('actor' in cmd) {
     const c = s.entities[cmd.actor];
     if (!c) reject('noActor');

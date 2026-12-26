@@ -85,6 +85,72 @@ describe('Character creator', () => {
       validateCharacterDraft({ ...draft, weaponMasteries: ['mace', 'javelin', 'longbow', 'dagger'] }, bundle).ok,
     ).toBe(false);
   });
+  it('keeps wizard books distinct from prepared actions and reactions at levels 1–8', () => {
+    for (const [i, cap] of [4, 5, 6, 7, 9, 10, 11, 12].entries()) {
+      const d = createDefaultDraft('wizard', bundle, { level: i + 1, backgroundId: 'criminal', speciesId: 'orc' });
+      expect(d.spells).toHaveLength(6 + 2 * i);
+      expect(d.preparedSpells).toHaveLength(cap);
+      const book = d.spells;
+      const ready = book.slice(-cap);
+      const picked = { ...d, preparedSpells: ready };
+      const built = buildCreatureTemplate(picked, bundle);
+      const active = [...(built.actions ?? []), ...(built.reactions ?? [])];
+      expect(book.filter((id) => active.includes(id))).toEqual(ready);
+      for (const preparedSpells of [book, ['magicMissile', 'magicMissile'], ['bless']]) {
+        expect(validateCharacterDraft({ ...d, preparedSpells }, bundle).errors).toContainEqual(
+          expect.objectContaining({ field: 'preparedSpells' }),
+        );
+      }
+      delete d.preparedSpells;
+      const legacy = importCharacterJson(exportCharacterJson(d), bundle);
+      const preview = computeCharacterPreview(legacy, bundle);
+      expect(legacy.spells).toEqual(book);
+      expect(book.filter((id) => [...preview.actions, ...preview.reactions].includes(id))).toEqual(book.slice(0, cap));
+    }
+  });
+  it('does not prepare a book reaction implicitly or suppress gifts when the preparation list is empty', () => {
+    const d = createDefaultDraft('wizard', bundle, { level: 5, backgroundId: 'sage', speciesId: 'orc' });
+    d.spells = ['counterspell', 'fireball'];
+    d.preparedSpells = [];
+    const p = computeCharacterPreview(d, bundle);
+    expect(p.reactions).toContain('shield');
+    expect(p.reactions).not.toContain('counterspell');
+    expect(p.actions).not.toContain('fireball');
+    expect(buildCreatureTemplate({ ...d, preparedSpells: ['counterspell'] }, bundle).reactions).toContain(
+      'counterspell',
+    );
+    expect(validateCharacterDraft({ ...d, preparedSpells: ['mistyStep'] }, bundle).ok).toBe(false);
+    expect(validateCharacterDraft({ ...draft, preparedSpells: ['fireball'] }, bundle).ok).toBe(false);
+  });
+  it('validates Student of War and separates selectable Savant gifts from daily preparation', () => {
+    const f = createDefaultDraft('fighter', bundle, { level: 3, subclassId: 'battleMaster' });
+    const opts = options(f);
+    const skill = opts.studentOptions.find((s) => s !== opts.studentSkill);
+    if (!skill) throw Error('missing skill option');
+    expect(buildCreatureTemplate({ ...f, studentSkill: skill }, bundle).proficiencies.skills[skill]).toBe(1);
+    expect(validateCharacterDraft({ ...f, studentSkill: f.skills[0] }, bundle).ok).toBe(false);
+    const wizard = createDefaultDraft('wizard', bundle, { level: 3, subclassId: 'evoker' });
+    const d = {
+      ...wizard,
+      spells: ['grease', 'web'],
+      savantSpells: ['magicMissile', 'shatter'],
+      preparedSpells: ['shatter'],
+    };
+    const built = buildCreatureTemplate(d, bundle);
+    expect(built.spellbook).toEqual(['grease', 'web', 'magicMissile', 'shatter']);
+    expect(built.actions).toContain('shatter');
+    expect(built.actions).not.toContain('magicMissile');
+    expect(validateCharacterDraft({ ...d, savantSpells: ['web', 'shatter'] }, bundle).ok).toBe(false);
+  });
+  it('keeps the level 8 class wizard signature loadout playable', () => {
+    const d = createArchetypeDraft('classWizard', bundle, { level: 8 });
+    expect(d.preparedSpells).toHaveLength(12);
+    const t = buildCreatureTemplate(d, bundle);
+    expect(t.actions).toEqual(
+      expect.arrayContaining(['wallOfFire', 'iceStorm', 'banishment', 'summonElemental', 'fireball']),
+    );
+    expect(t.reactions).toContain('shield');
+  });
   it('derives catalogs from lists and classes, including reaction spells', () => {
     const catalog = getCreatorCatalog(bundle);
     expect(catalog.subclassesByClass.fighter?.some((s) => s.id === 'battleMaster')).toBe(true);
@@ -369,8 +435,33 @@ describe('PHB 2024 creator', () => {
     }
     for (const { id: fightingStyleId } of catalog.fightingStyles)
       expect(buildCreatureTemplate({ ...draft, fightingStyleId }, bundle).features).toContain(fightingStyleId);
-    for (const { id: featId } of catalog.feats)
-      expect(buildCreatureTemplate({ ...draft, level: 4, featId }, bundle).features).toContain(featId);
+    const eligibleFor = (featId: string) => {
+      if (featId === 'inspiringLeader')
+        return createDefaultDraft('cleric', bundle, { level: 4, backgroundId: 'acolyte' });
+      if (['warCaster', 'spellSniper', 'elementalAdept', 'observant'].includes(featId)) {
+        return createDefaultDraft('wizard', bundle, { level: 4, backgroundId: 'sage' });
+      }
+      if (['defensiveDuelist', 'sharpshooter', 'crossbowExpert'].includes(featId)) {
+        return createDefaultDraft('rogue', bundle, { level: 4, backgroundId: 'wayfarer' });
+      }
+      return { ...draft, level: 4 };
+    };
+    for (const { id: featId } of catalog.feats) {
+      const hero = eligibleFor(featId);
+      const bg = bundle.backgrounds[hero.backgroundId];
+      const safe =
+        bg?.originFeat === featId || (featId === 'magicInitiateWizard' && bg?.originFeat === 'magicInitiateWizard')
+          ? createDefaultDraft(hero.classId, bundle, { level: 4, backgroundId: 'guard' })
+          : hero;
+      const safeOrigin =
+        safe.originFeatId === featId
+          ? { ...safe, originFeatId: safe.originFeatId === 'lucky' ? 'alert' : 'lucky' }
+          : safe;
+      expect(buildCreatureTemplate({ ...safeOrigin, featId }, bundle).features, featId).toContain(featId);
+    }
+    // Spellcasting feat rejected on non-caster fighter; heavyArmorMaster rejected on wizard.
+    invalid({ ...draft, level: 4, featId: 'warCaster' }, 'featId');
+    invalid({ ...createDefaultDraft('wizard', bundle, { level: 4 }), featId: 'heavyArmorMaster' }, 'featId');
     for (const skinTone of SKIN_TONES.slice(9)) expect(sanitizeAppearance({ skinTone }).skinTone).toBe(skinTone);
   });
   it('builds every subclass with all level 5 feature, action and reaction grants', () => {
@@ -597,27 +688,66 @@ describe('PHB 2024 creator', () => {
       invalid({ ...base, skills, expertiseSkills: ['performance'] }, 'expertiseSkills');
     }
   });
-  it('raises every allowed half-feat ability exactly once, including fixed modifiers and Resilient saves', () => {
-    const base = { ...createDefaultDraft('wizard', bundle, { level: 4 }), featId: undefined };
-    const before = computeCharacterPreview(base, bundle);
+  it('raises every allowed half-feat ability exactly once, including fixed modifiers, Resilient saves, prerequisites and cap at 20', () => {
+    const wizBase = { ...createDefaultDraft('wizard', bundle, { level: 4 }), featId: undefined };
+    const clrBase = { ...createDefaultDraft('cleric', bundle, { level: 4 }), featId: undefined };
+    const ftrBase = { ...createDefaultDraft('fighter', bundle, { level: 4 }), featId: undefined };
+    const rogBase = { ...createDefaultDraft('rogue', bundle, { level: 4 }), featId: undefined };
     for (const [featId, abilities] of Object.entries(catalog.featAbilityOptions)) {
+      const base =
+        featId === 'inspiringLeader'
+          ? clrBase
+          : [
+                'greatWeaponMaster',
+                'heavyArmorMaster',
+                'mediumArmorMaster',
+                'shieldMaster',
+                'polearmMaster',
+                'sentinel',
+                'charger',
+                'mageSlayer',
+                'dualWielder',
+              ].includes(featId)
+            ? ftrBase
+            : ['sharpshooter', 'crossbowExpert', 'defensiveDuelist', 'speedy'].includes(featId)
+              ? rogBase
+              : wizBase;
+      const clsSaves: readonly string[] = bundle.classes[base.classId]?.saves ?? [];
+      const before = computeCharacterPreview(base, bundle);
       for (const featAbility of abilities) {
+        if (featId === 'resilient' && clsSaves.includes(featAbility)) {
+          invalid({ ...base, featId, featAbility }, 'featAbility');
+          continue;
+        }
         const d = { ...base, featId, featAbility };
         const t = buildCreatureTemplate(d, bundle);
         const p = computeCharacterPreview(d, bundle);
-        expect(p.abilities, featId).toEqual({ ...before.abilities, [featAbility]: before.abilities[featAbility] + 1 });
+        expect(p.abilities, `${featId}:${featAbility}`).toEqual({
+          ...before.abilities,
+          [featAbility]: Math.min(20, before.abilities[featAbility] + 1),
+        });
         if (featId !== 'resilient') continue;
-        expect(t.proficiencies.saves).toEqual([...new Set(['int', 'wis', featAbility])]);
+        expect(t.proficiencies.saves).toEqual([...new Set([...clsSaves, featAbility])]);
         expect(p.saves[featAbility]).toBe(p.mods[featAbility] + p.proficiencyBonus);
-        if (featAbility !== 'con') expect(p.saves.con).toBe(p.mods.con);
       }
     }
-    invalid({ ...base, featId: 'sharpshooter', featAbility: 'str' }, 'featAbility');
-    invalid({ ...base, featId: 'asi', featAbility: 'dex' }, 'featAbility');
-    invalid(
-      { ...base, baseAbilities: { ...base.baseAbilities, str: 20 }, featId: 'greatWeaponMaster', featAbility: 'str' },
-      'featAbility',
-    );
+    invalid({ ...wizBase, featId: 'sharpshooter', featAbility: 'str' }, 'featAbility');
+    invalid({ ...wizBase, featId: 'asi', featAbility: 'dex' }, 'featAbility');
+    // D&D 2024: half-feat (+1) is allowed at ability 20 and simply caps at 20.
+    const cappedGwm = {
+      ...createDefaultDraft('fighter', bundle, { level: 8, backgroundId: 'farmer' }),
+      abilityMethod: 'pointBuy' as const,
+      baseAbilities: { str: 15, dex: 10, con: 15, int: 8, wis: 10, cha: 8 },
+      backgroundBonuses: { str: 2, con: 1 },
+      featId: 'asi',
+      asiBonuses: { str: 2 }, // 19
+      extraFeats: {
+        6: { featId: 'asi', asiBonuses: { str: 1, con: 1 } },
+        8: { featId: 'greatWeaponMaster', featAbility: 'str' as const },
+      },
+    };
+    expect(validateCharacterDraft(cappedGwm, bundle).errors).toEqual([]);
+    expect(computeCharacterPreview(cappedGwm, bundle).abilities.str).toBe(20);
   });
   it('loads legacy v1 defaults without losing roster entries and round-trips explicit choices', () => {
     const roster = ['fighter', 'rogue', 'druid', 'warlock', 'sorcerer'].map((cls) => {

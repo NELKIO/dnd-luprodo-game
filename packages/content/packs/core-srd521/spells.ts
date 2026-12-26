@@ -1090,7 +1090,7 @@ export const spells: ActionDef[] = [
     economy: 'action',
     costs: SLOT,
     targeting: { type: 'area', shape: 'cube', origin: 'point', range: { ft: 90 }, size: { ft: 20 } },
-    resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
+    resolution: { kind: 'save', ability: 'str', dc: { spellSave: 'self' } },
     outcomes: {
       once: [
         {
@@ -1174,6 +1174,7 @@ export const spells: ActionDef[] = [
       components: ['V', 'S', 'M'],
       concentration: true,
       duration: { minutes: 1 },
+      upcast: { perSlotAbove: { radius: 5 } },
     },
   }),
   A.action('conjureMinorElementals', {
@@ -1186,6 +1187,30 @@ export const spells: ActionDef[] = [
     outcomes: {
       always: [{ e: 'applyStatus', to: 'self', status: 'conjureMinorElementals', duration: 'concentration' }],
     },
+    variants: [
+      A.variant('conjureMinorElementals', 'fire', {
+        outcomes: {
+          always: [{ e: 'applyStatus', to: 'self', status: 'conjureMinorElementals', duration: 'concentration' }],
+        },
+      }),
+      A.variant('conjureMinorElementals', 'cold', {
+        outcomes: {
+          always: [{ e: 'applyStatus', to: 'self', status: 'conjureMinorElementalsCold', duration: 'concentration' }],
+        },
+      }),
+      A.variant('conjureMinorElementals', 'lightning', {
+        outcomes: {
+          always: [
+            { e: 'applyStatus', to: 'self', status: 'conjureMinorElementalsLightning', duration: 'concentration' },
+          ],
+        },
+      }),
+      A.variant('conjureMinorElementals', 'acid', {
+        outcomes: {
+          always: [{ e: 'applyStatus', to: 'self', status: 'conjureMinorElementalsAcid', duration: 'concentration' }],
+        },
+      }),
+    ],
     spell: {
       level: 4,
       school: 'conjuration',
@@ -1445,7 +1470,7 @@ export const spells: ActionDef[] = [
       type: 'area',
       shape: 'cylinder',
       origin: 'point',
-      range: { ft: 150 },
+      range: { ft: 300 },
       size: { ft: 20 },
       width: { ft: 40 },
     },
@@ -1677,7 +1702,7 @@ export const spells: ActionDef[] = [
               op: 'create',
               hazard: 'wallOfFire',
               at: 'point',
-              radius: { ft: 20 },
+              radius: { ft: 10 },
               shape: 'ring',
               width: { ft: 10 },
               duration: { minutes: 1 },

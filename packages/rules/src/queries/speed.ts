@@ -16,9 +16,19 @@ import { equippedItem, requireCreature, templateOf } from './creature';
 
 const HEAVY_ARMOR_PENALTY_M = 3;
 const HARD_IMMOBILIZE_STATUSES = new Set(['unconscious', 'petrified', 'grappled', 'steadyAim', 'lethargic']);
+const NON_MAGICAL_SLOW_STATUSES = new Set([...HARD_IMMOBILIZE_STATUSES, 'exhaustion']);
 
 export function speedOf(state: GameState, who: EntityId, content: ContentBundle): number {
-  return walkingSpeed(state, who, content, true);
+  return walkingSpeed(state, who, content, true, false);
+}
+
+export function halfSpeed(state: GameState, who: EntityId, content: ContentBundle): number {
+  return walkingSpeed(state, who, content, false, false) / 2;
+}
+
+/** Walking speed ignoring `grappled`/`restrained` immobilization (used by Freedom of Movement's `freeEscape`). */
+export function speedWithoutGrapple(state: GameState, who: EntityId, content: ContentBundle): number {
+  return walkingSpeed(state, who, content, true, true);
 }
 
 /** Dash даёт запас перемещения, но не увеличивает цену подъёма. undefined — встать нельзя. */
@@ -28,11 +38,17 @@ export function standUpCost(state: GameState, who: EntityId, content: ContentBun
   const statuses = activeStatusIds(c, content);
   if (!statuses.has('prone') || statuses.has('incapacitated') || statuses.has('grappled') || statuses.has('restrained'))
     return;
-  const speed = walkingSpeed(state, who, content, false);
+  const speed = walkingSpeed(state, who, content, false, false);
   if (speed > 0) return state.combat ? speed / 2 : 0;
 }
 
-function walkingSpeed(state: GameState, who: EntityId, content: ContentBundle, includeDash: boolean): number {
+function walkingSpeed(
+  state: GameState,
+  who: EntityId,
+  content: ContentBundle,
+  includeDash: boolean,
+  ignoreGrapple: boolean,
+): number {
   const c = requireCreature(state, who);
   const template = templateOf(c, content);
   if (!template) throw new Error(`rules.error.noTemplate: ${c.templateId}`);
@@ -41,16 +57,28 @@ function walkingSpeed(state: GameState, who: EntityId, content: ContentBundle, i
   const enclosed = isEnclosedSphere(state, c, content);
 
   const polyInst = c.statuses.find((s) => s.statusId === 'polymorph');
-  const baseSpeed = polyInst ? toMeters({ ft: resolveBeastForm(polyInst.params).speedFt }) : toMeters(template.speed);
+  const wsInst = c.statuses.find((s) => s.statusId === 'wildShape');
+  const baseSpeed = polyInst
+    ? toMeters({ ft: resolveBeastForm(polyInst.params).speedFt })
+    : wsInst
+      ? toMeters({
+          ft: resolveBeastForm({
+            ...wsInst.params,
+            form: typeof wsInst.params?.form === 'string' ? wsInst.params.form : 'wolf',
+          }).speedFt,
+        })
+      : toMeters(template.speed);
 
   let set: number | undefined;
   let speed = baseSpeed;
   const aura = content.actions.spiritGuardians?.targeting;
   const slowed =
     !freeMove &&
+    !enclosed &&
     aura?.type === 'area' &&
     Object.values(state.entities).some((owner) => {
       if (owner.concentration?.actionId !== 'spiritGuardians' || relationOf(owner, c) !== 'enemy') return false;
+      if (isEnclosedSphere(state, owner, content)) return false;
       const area = resolveArea(owner, aura, undefined, undefined);
       return !!area && creatureInArea(c, area);
     });
@@ -60,7 +88,9 @@ function walkingSpeed(state: GameState, who: EntityId, content: ContentBundle, i
     const m = a.mod;
     if (m.m !== 'speed') continue;
     if (!includeDash && a.source.kind === 'status' && a.source.id === 'dashing') continue;
-    const isStatusSlow = a.source.kind === 'status' && !HARD_IMMOBILIZE_STATUSES.has(a.source.id);
+    if (ignoreGrapple && a.source.kind === 'status' && (a.source.id === 'grappled' || a.source.id === 'restrained'))
+      continue;
+    const isStatusSlow = a.source.kind === 'status' && !NON_MAGICAL_SLOW_STATUSES.has(a.source.id);
     if (m.set !== undefined) {
       const v = m.set === 0 ? 0 : toMeters(m.set);
       if (freeMove && isStatusSlow && v < baseSpeed) continue;
@@ -82,8 +112,7 @@ function walkingSpeed(state: GameState, who: EntityId, content: ContentBundle, i
   if (enclosed && !sphereHalved) factor *= 0.5;
   if (set !== undefined) return set;
 
-  const armor = polyInst ? undefined : equippedItem(state, c, 'body', content)?.def.armor;
+  const armor = polyInst || wsInst ? undefined : equippedItem(state, c, 'body', content)?.def.armor;
   if (armor?.strReq !== undefined && effectiveScore(c, mods, 'str') < armor.strReq) speed -= HEAVY_ARMOR_PENALTY_M;
-  const total = Math.max(0, speed * factor);
-  return freeMove ? Math.max(baseSpeed, total) : total;
+  return Math.max(0, speed * factor);
 }

@@ -2,13 +2,11 @@
  * `save`: вложенный спасбросок (Topple): событие `roll`, затем `onFail` / `onSuccess`.
  * В ветках `ctx.event.outcome` = `'saveFailed' | 'saveSucceeded'`.
  */
-import { activeStatusIds } from '../../conditions/predicates';
-import { emit } from '../../events/emit';
+import { activeStatusIds, relationOf } from '../../conditions/predicates';
 import { evaluateDc } from '../../math/dc';
-import { collectModifiers, isBanished } from '../../modifiers/collect';
+import { collectModifiers, hasDirectTag, isBanished } from '../../modifiers/collect';
 import { templateOf } from '../../queries/creature';
-import { d20Test } from '../../rolls/d20';
-import { endStatusesOnEvent } from '../../statuses/tick';
+import { rollSave } from '../../rolls/save';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { GameEvent } from '../../types/events';
 import type { GameState } from '../../types/state';
@@ -31,28 +29,38 @@ export function saveEffect(
     roles: ctx.roles,
     ...(ctx.attackAbility ? { attackAbility: ctx.attackAbility } : {}),
   });
-  const roll = d20Test(
+  const dcSource =
+    typeof effect.dc === 'object' && 'spellSave' in effect.dc ? ctx.roles[effect.dc.spellSave] : undefined;
+  const source = dcSource ?? ctx.dealer ?? ctx.roles.source ?? ctx.roles.self;
+  const actor = source !== undefined ? draft.entities[source] : undefined;
+  const action = ctx.saveAction ?? ctx.event?.action;
+  const spell = action ? content.actions[action]?.spell : undefined;
+  const sculpted =
+    actor &&
+    spell &&
+    relationOf(actor, target) === 'ally' &&
+    ((spell.school === 'evocation' && hasDirectTag(draft, actor, content, 'sculptSpells')) ||
+      hasDirectTag(draft, actor, content, 'carefulSpell'));
+  const roll = rollSave(
     draft,
     {
       kind: 'save',
       who,
+      source,
       ability: effect.ability,
       target: { kind: 'DC', value: dc },
-      ...(ctx.event ? { event: ctx.event } : {}),
+      event: { action, slotLevel: ctx.slotLevel ?? ctx.event?.slotLevel },
+      ...(sculpted ? { auto: 'success' } : {}),
     },
     content,
-  );
-  emit(draft, out, { t: 'roll', roll });
-  endStatusesOnEvent(
-    draft,
-    who,
-    'saveRolled',
-    { as: 'actor', ...(ctx.event ? { event: ctx.event } : {}) },
-    content,
     out,
+    ctx.hooks,
   );
   const success = roll.outcome === 'success' || roll.outcome === 'critSuccess';
-  const next: EffectContext = { ...ctx, event: { ...ctx.event, outcome: success ? 'saveSucceeded' : 'saveFailed' } };
+  const next: EffectContext = {
+    ...ctx,
+    event: { ...ctx.event, action, outcome: success ? 'saveSucceeded' : 'saveFailed' },
+  };
 
   // Evasion (Rogue L7 / Monk L7) on nested DEX save-for-half effects (e.g. Wall of Fire / hazards).
   const hasHalfDamageSave =
@@ -68,7 +76,7 @@ export function saveEffect(
         (a) => a.mod.m === 'tag' && a.mod.tags.includes('evasion'),
       ));
 
-  if (evasion) {
+  if (evasion || (success && sculpted)) {
     const branch = success
       ? (effect.onSuccess ?? []).filter((e) => e.e !== 'damage')
       : effect.onFail.map((e): Effect => (e.e === 'damage' ? { ...e, amount: { half: e.amount } } : e));

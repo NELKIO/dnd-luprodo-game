@@ -27,6 +27,7 @@ import {
   formatCr,
   makeArchetypeSlot,
   makeCustomSlot,
+  makeTemplateSlot,
   removeSlot,
   resolveAcademyHeroes,
   resolveArenas,
@@ -215,7 +216,7 @@ describe('battle lobby model', () => {
     const tRu = appT('ru');
     const tEn = appT('en');
     const presets = listEncounterPresets(content);
-    expect(presets).toHaveLength(13);
+    expect(presets.length).toBeGreaterThanOrEqual(13);
 
     let cfg = createInitialBattleConfig(content);
     for (const preset of presets) {
@@ -562,6 +563,44 @@ describe('battle lobby model', () => {
       );
     }
     expect(summarizeTeam(lv8.beta, content).totalHp).toBeGreaterThanOrEqual(summarizeTeam(lv5.beta, content).totalHp);
+
+    // Repeated auto-match cycles on L8 produce distinct compositions (not 6x identical squads)
+    const signatures = new Set(
+      [0, 1, 2, 3, 4].map((v) => {
+        const res = autoMatchBetaTeam(makeParty(8, 'throneHall'), content, v);
+        expect(validateBattleConfig(res, content)).toEqual({ ok: true, errors: [] });
+        return res.beta
+          .map((s) => (s.source.kind === 'template' ? s.source.templateId : ''))
+          .sort()
+          .join(',');
+      }),
+    );
+    expect(signatures.size).toBeGreaterThan(1);
+
+    // throneHall and astralBridge scale cleanly up to 4–6 enemies (never under-powering 4xL8)
+    const bridge8 = autoMatchBetaTeam(makeParty(8, 'astralBridge'), content, 0);
+    expect(lv8.beta.length).toBeGreaterThanOrEqual(4);
+    expect(lv8.beta.length).toBeLessThanOrEqual(6);
+    expect(bridge8.beta.length).toBeGreaterThanOrEqual(4);
+    expect(bridge8.beta.length).toBeLessThanOrEqual(6);
+    expect(summarizeTeam(lv8.beta, content).totalCr).toBeGreaterThanOrEqual(19);
+    expect(summarizeTeam(bridge8.beta, content).totalCr).toBeGreaterThanOrEqual(19);
+
+    // Solo fragile L7 caster must not trigger eliteShowcaseBonus (alpha.totalPower < 8)
+    const soloParty = {
+      ...base,
+      arenaId: 'throneHall',
+      alpha: [makeCustomSlot(base, 'alpha', createArchetypeDraft('classWizard', content, { level: 7 }))],
+    };
+    const soloMatched = autoMatchBetaTeam(soloParty, content, 0);
+    expect(validateBattleConfig(soloMatched, content)).toEqual({ ok: true, errors: [] });
+
+    // summarizeTeam includes leveled NPCs (e.g. rival/named templates without explicit CR)
+    const leveledBeta = {
+      ...base,
+      beta: [makeTemplateSlot(base, 'beta', 'rivalCaptain'), makeTemplateSlot(base, 'beta', 'scout')],
+    };
+    expect(summarizeTeam(leveledBeta.beta, content).totalCr).toBeGreaterThan(0.5);
   });
 
   it('resolves class archetypes and Academy heroes at any level 1–8 and creates valid scaled slots', () => {

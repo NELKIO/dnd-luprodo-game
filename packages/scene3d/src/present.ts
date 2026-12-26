@@ -913,13 +913,24 @@ function createRun(
         const h = c?.height ?? 1.7;
         const r = e.reaction;
         if (r === 'counterspell') {
-          api.particles.combat?.counterspell(chest);
-          api.flash(chest, '#7f4bff', 10, 0.35);
+          api.particles.combat?.counterspell(chest, aiK);
+          api.flash(chest, '#7f4bff', 10, 0.35 / aiK);
           api.shake(0.13);
-        } else if (r === 'riposte' || r === 'hellishRebuke') {
-          api.particles.combat?.wave(chest, '#ff531a', 1.4);
-        } else if (r === 'shield' || r === 'parry' || r === 'maneuverParry') {
-          api.particles.combat?.shield(chest, h);
+        } else if (r === 'riposte' || r === 'hellishRebuke' || r === 'sentinelStrike' || r === 'polearmOpportunity') {
+          api.particles.combat?.wave(chest, '#ff531a', 1.4, 0.35 / aiK);
+          api.flash(chest, '#ff6834', 9, 0.32 / aiK);
+        } else if (
+          r === 'shield' ||
+          r === 'parry' ||
+          r === 'maneuverParry' ||
+          r === 'defensiveDuelist' ||
+          r === 'initiateShield' ||
+          r === 'shieldDeflect' ||
+          r === 'heavyArmorMaster'
+        ) {
+          if (c && r === 'defensiveDuelist') play(c, 'ward_guard', undefined, e.who);
+          api.particles.combat?.shield(chest, h, aiK);
+          api.flash(chest, r === 'defensiveDuelist' ? '#ffe074' : '#78ccff', 8, 0.32 / aiK);
         } else if (
           r === 'projectedWard' ||
           r.startsWith('bastionShield') ||
@@ -927,7 +938,10 @@ function createRun(
           r === 'personalField' ||
           r === 'valorDefense' ||
           r === 'interception' ||
-          r === 'protection'
+          r === 'protection' ||
+          r === 'chainMasterResistance' ||
+          r === 'uncannyDodge' ||
+          r === 'deflectAttacks'
         ) {
           if (c) play(c, 'ward_guard', undefined, e.who);
           api.particles.combat?.wardDeflect(
@@ -938,9 +952,9 @@ function createRun(
             aiK,
           );
           api.flash(chest, r.startsWith('bastionShield') ? '#ffe074' : '#64d4ff', 10, 0.38 / aiK);
-        } else if (r === 'countercharm') {
+        } else if (r === 'countercharm' || r === 'cuttingWords') {
           if (c) play(c, 'ward_guard', undefined, e.who);
-          api.particles.combat?.sonicChime(feet ?? chest, 3.0, '#ffe074', aiK);
+          api.particles.combat?.sonicChime(feet ?? chest, r === 'countercharm' ? 3.0 : 1.9, '#ffe074', aiK);
           api.flash(chest, '#ffe074', 10, 0.4 / aiK);
         } else if (r === 'mistyEscape') {
           if (c) play(c, 'phase_blink', undefined, e.who);
@@ -956,9 +970,55 @@ function createRun(
         } else if (r === 'cosmicWeal' || r === 'cosmicWealSelf' || r === 'cosmicWoe' || r === 'cosmicWoeCast') {
           api.particles.combat?.omenHalo(feet ?? chest, 'cosmic', h, aiK);
           api.flash(chest, '#88c4ff', 10, 0.42 / aiK);
-        } else if (r === 'bendLuckBoon' || r === 'bendLuckBane' || r === 'bendLuckCast' || r === 'restoreBalance') {
-          api.particles.combat?.omenHalo(feet ?? chest, 'luck', h, aiK);
-          api.flash(chest, '#ff88e8', 10, 0.4 / aiK);
+        } else if (
+          r === 'bendLuckBoon' ||
+          r === 'bendLuckBane' ||
+          r === 'bendLuckCast' ||
+          r === 'restoreBalance' ||
+          r === 'portentBoon' ||
+          r === 'portentDoom' ||
+          r === 'personalPortent' ||
+          r === 'portentResistance' ||
+          r === 'luckyDisrupt' ||
+          r === 'fanaticalFocus' ||
+          r === 'psiBolsteredKnack'
+        ) {
+          const omenStyle = r === 'fanaticalFocus' ? 'divination' : r === 'psiBolsteredKnack' ? 'cosmic' : 'luck';
+          api.particles.combat?.omenHalo(feet ?? chest, omenStyle, h, aiK);
+          api.flash(chest, r === 'fanaticalFocus' ? '#ffe074' : '#ff88e8', 10, 0.4 / aiK);
+        } else if (
+          r === 'wardingFlare' ||
+          r === 'guidedStrike' ||
+          r === 'seekingSpell' ||
+          r === 'precisionAttack' ||
+          r === 'relentlessEndurance'
+        ) {
+          const col = r === 'relentlessEndurance' ? '#6ef29c' : '#ffe478';
+          api.particles.combat?.wave(chest, col, r === 'wardingFlare' ? 2.4 : 1.7, 0.36 / aiK, true);
+          api.flash(chest, col, 12, 0.4 / aiK);
+        } else if (r === 'beguilingTwist' || r === 'beguilingTwistSelf') {
+          api.particles.combat?.portalBlink(feet ?? chest, 'fey', false, aiK);
+          api.flash(chest, '#c888ff', 10, 0.38 / aiK);
+        } else if (r === 'inspiringMovement' || r === 'wolfPack') {
+          api.particles.combat?.wave(feet ?? chest, r === 'wolfPack' ? '#6ef28a' : '#ffe074', 2.0, 0.38 / aiK);
+          api.flash(chest, r === 'wolfPack' ? '#6ef28a' : '#ffe074', 9, 0.34 / aiK);
+        } else if (
+          r === 'firesBurn' ||
+          r === 'frostsChill' ||
+          r === 'hillsTumble' ||
+          r === 'stonesEndurance' ||
+          r === 'stormsThunder'
+        ) {
+          const col =
+            r === 'firesBurn'
+              ? '#ff6a18'
+              : r === 'frostsChill'
+                ? '#78e8ff'
+                : r === 'stormsThunder'
+                  ? '#5ceeff'
+                  : '#d4b484';
+          api.particles.combat?.wave(chest, col, 1.65, 0.36 / aiK, true);
+          api.flash(chest, col, 10, 0.36 / aiK);
         } else if (r === 'moonlightBlaze') {
           api.particles.combat?.wave(chest, '#b8ecff', 2.0, 0.38 / aiK, true);
           api.flash(chest, '#c8f0ff', 11, 0.4 / aiK);
@@ -972,7 +1032,7 @@ function createRun(
         if (!contextActor) await camera?.acquire(feet, false);
         impact([e]);
         const c = api.character(e.target);
-        if (feet) healBurst(api.particles, feet, c?.height ?? 1.7, e.t === 'tempHp');
+        if (feet) healBurst(api.particles, feet, c?.height ?? 1.7, e.t === 'tempHp', npcMult(contextActor ?? e.target));
         await api.wait(sp(250, contextActor ?? e.target));
         return;
       }
@@ -984,38 +1044,44 @@ function createRun(
         // В отличие от потери сознания, prone обратим даже в пределах одной пачки событий.
         if (e.statusId === 'prone' && c.animator.baseState !== 'dead')
           c.animator.setBase('downed', { prone: api.session.getState().entities[e.target]?.life.state === 'alive' });
+        const statusSpeed = npcMult(contextActor ?? e.target);
         if (e.statusId === 'wildShape') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
-            api.particles?.combat?.wildShapeBurst(feet);
-            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#6ef28a', 11, 0.5);
+            api.particles?.combat?.wildShapeBurst(feet, statusSpeed);
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#6ef28a', 11, 0.5 / statusSpeed);
           }
         } else if (e.statusId === 'polymorph') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
-            api.particles?.combat?.polymorphSpiral(feet);
-            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#7cf29a', 12, 0.55);
+            api.particles?.combat?.polymorphSpiral(feet, statusSpeed);
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#7cf29a', 12, 0.55 / statusSpeed);
           }
         } else if (e.statusId === 'banished') {
           const chest = api.point?.(e.target, 'chest');
           if (chest) {
             if (!contextActor) await camera?.acquire(chest, false);
-            api.particles?.combat?.banishmentRift(chest, false);
-            api.flash?.(chest, '#c48eff', 13, 0.52);
+            api.particles?.combat?.banishmentRift(chest, false, statusSpeed);
+            api.flash?.(chest, '#c48eff', 13, 0.52 / statusSpeed);
             api.shake?.(0.18);
           }
         } else if (e.statusId === 'resilientSphere') {
           const chest = api.point?.(e.target, 'chest');
           if (chest) {
-            api.particles?.combat?.shield(chest, c.height);
-            api.flash?.(chest, '#9ae6ff', 10, 0.45);
+            api.particles?.combat?.shield(chest, c.height, statusSpeed);
+            api.flash?.(chest, '#9ae6ff', 10, 0.45 / statusSpeed);
           }
         } else if (e.statusId === 'fireShieldWarm' || e.statusId === 'fireShieldChill') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
             const warm = e.statusId === 'fireShieldWarm';
-            api.particles?.combat?.wave(feet, warm ? '#ff6418' : '#6ee4ff', 1.65, 0.45);
-            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), warm ? '#ff7424' : '#7ae8ff', 10, 0.45);
+            api.particles?.combat?.wave(feet, warm ? '#ff6418' : '#6ee4ff', 1.65, 0.45 / statusSpeed);
+            api.flash?.(
+              feet.clone().add(new THREE.Vector3(0, 1, 0)),
+              warm ? '#ff7424' : '#7ae8ff',
+              10,
+              0.45 / statusSpeed,
+            );
           }
         }
         api.auras.add(`${e.target}:${e.instanceId}`, e.statusId, c.root, c.height);
@@ -1026,24 +1092,25 @@ function createRun(
         api.auras.remove(`${e.target}:${e.instanceId}`);
         if (e.statusId === 'wildShape' || e.statusId === 'polymorph') api.syncEntities?.();
         const c = api.character(e.target);
+        const remSpeed = npcMult(contextActor ?? e.target);
         if (e.statusId === 'wildShape') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
-            api.particles?.combat?.wildShapeBurst(feet);
-            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#8ef5b4', 10, 0.45);
+            api.particles?.combat?.wildShapeBurst(feet, remSpeed);
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#8ef5b4', 10, 0.45 / remSpeed);
           }
         } else if (e.statusId === 'polymorph') {
           const feet = api.point?.(e.target, 'feet');
           if (feet) {
-            api.particles?.combat?.polymorphSpiral(feet);
-            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#ffe888', 11, 0.5);
+            api.particles?.combat?.polymorphSpiral(feet, remSpeed);
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#ffe888', 11, 0.5 / remSpeed);
           }
         } else if (e.statusId === 'banished') {
           const chest = api.point?.(e.target, 'chest');
           if (chest) {
             if (!contextActor) await camera?.acquire(chest, false);
-            api.particles?.combat?.banishmentRift(chest, true);
-            api.flash?.(chest, '#ffe478', 12, 0.5);
+            api.particles?.combat?.banishmentRift(chest, true, remSpeed);
+            api.flash?.(chest, '#ffe478', 12, 0.5 / remSpeed);
           }
         }
         if (e.statusId === 'prone' && c && api.session.getState().entities[e.target]?.life.state === 'alive')
@@ -1072,10 +1139,11 @@ function createRun(
         impact([e]);
         if (!p) return;
         if (ground) {
-          api.particles.combat?.wave(ground);
+          const propSpeed = npcMult(contextActor);
+          api.particles.combat?.wave(ground, '#ff6824', 2.6, 0.35 / propSpeed);
           const at = ground.clone().add(new THREE.Vector3(0, 0.5, 0));
-          fireball(api.particles, at, 1.2);
-          api.flash(at, '#ff8a2a', 16, 0.8);
+          fireball(api.particles, at, 1.2, undefined, propSpeed);
+          api.flash(at, '#ff8a2a', 16, 0.8 / propSpeed);
           api.shake(0.6);
           p.setState({ ...e.change, destroyed: true });
           await api.wait(sp(450, contextActor));
@@ -1114,7 +1182,7 @@ function createRun(
           if (c.animator.baseState === 'downed' || c.animator.baseState === 'dead') c.animator.setBase('idle');
         } else if (e.state === 'stable') {
           const feet = api.point(e.who, 'feet');
-          if (feet) healBurst(api.particles, feet, 0.6, true);
+          if (feet) healBurst(api.particles, feet, 0.6, true, npcMult(speedActor));
         }
         return;
       }
@@ -1148,12 +1216,21 @@ function createRun(
           api.setVisible(sc.id, true);
           if (feet) dustRing(api.particles, feet, 0.7, 36);
           if (chest) {
+            const spawnSpeed = npcMult(speedActor);
             const key = c?.key ?? '';
             const isRadiant = key === 'spiritual-weapon' || key === 'summon:guardianOfFaith';
-            const isFrost = key === 'summon:faithfulHound' || key === 'summon:feySpirit';
-            const isNature = key === 'summon:giantInsect' || key === 'summon:bestialSpirit';
-            const isPsychic = key === 'summon:aberrantSpirit';
-            const isFire = key === 'summon:elementalSpirit';
+            const isFrost =
+              key === 'summon:faithfulHound' || key === 'summon:feySpirit' || key === 'summon:phantasmalFey';
+            const isNature =
+              key === 'summon:giantInsect' ||
+              key === 'summon:bestialSpirit' ||
+              key === 'summon:primalBeastLand' ||
+              key === 'summon:primalBeastLandTrained';
+            const isPsychic = key === 'summon:aberrantSpirit' || key === 'summon:phantasmalBeast';
+            const isFire =
+              key === 'summon:elementalSpirit' ||
+              key === 'summon:pactFamiliar' ||
+              key === 'summon:pactFamiliarInvested';
             const isNecro = key === 'summon:undeadSpirit';
             const burstType = isRadiant
               ? 'radiant'
@@ -1168,7 +1245,7 @@ function createRun(
                       : isNecro
                         ? 'necrotic'
                         : 'force';
-            impactBurst(api.particles, chest, burstType);
+            impactBurst(api.particles, chest, burstType, undefined, false, spawnSpeed);
             const flashCol = isRadiant
               ? '#ffd966'
               : isFrost
@@ -1182,7 +1259,7 @@ function createRun(
                       : isNecro
                         ? '#64e888'
                         : '#c498ff';
-            if (isRadiant || key.startsWith('summon:')) api.flash(chest, flashCol, 11, 0.48);
+            if (isRadiant || key.startsWith('summon:')) api.flash(chest, flashCol, 11, 0.48 / spawnSpeed);
           }
           if (c) {
             const h = play(c, 'spawn', undefined, speedActor);
@@ -1375,7 +1452,7 @@ function createRun(
       for (const e of group) await presentEvent(e, false, actId);
       if (origin) {
         await camera?.acquire(origin);
-        api.particles.combat?.counterspell(origin);
+        api.particles.combat?.counterspell(origin, aiK);
       }
       await api.wait(sp(300, actId));
       return;
@@ -1420,8 +1497,8 @@ function createRun(
       if (hand && land) {
         const hitTarget = land.clone().add(new THREE.Vector3(0, 0.22, 0));
         const shifted = await fire('potion', hand, hitTarget, { speed: defaultProjectileSpeed('potion') * aiK });
-        potionSplash(api.particles, land, splashRadius);
-        api.flash(land.clone().add(new THREE.Vector3(0, 0.5, 0)), '#ff6b7a', 11, 0.45);
+        potionSplash(api.particles, land, splashRadius, aiK);
+        api.flash(land.clone().add(new THREE.Vector3(0, 0.5, 0)), '#ff6b7a', 11, 0.45 / aiK);
         if (shifted && !group.some((e) => e.t === 'healed' || e.t === 'tempHp')) await api.wait(sp(200, actId));
       }
       impact(group.filter((e) => e.t === 'healed' || e.t === 'tempHp' || e.t === 'statusApplied'));
@@ -1439,7 +1516,7 @@ function createRun(
     let lastContact: THREE.Vector3 | null = null;
     const biteImpact = (chest: THREE.Vector3) => {
       const dire = decl.action !== 'beastBite';
-      api.particles.combat?.slash(chest, dire ? 'slashing' : 'piercing');
+      api.particles.combat?.slash(chest, dire ? 'slashing' : 'piercing', aiK);
       if (dire) {
         api.particles.combat?.wave(chest, '#ff6a40', 1.25, 0.28 / aiK, true);
         api.shake(0.16);
@@ -1602,8 +1679,8 @@ function createRun(
           } else if (onTarget && decl.action === 'flurryOfBlows') {
             const chest = api.point(d.target, 'chest');
             if (chest) {
-              api.particles.combat?.flurryWave(chest);
-              api.flash(chest, '#ffd978', 7, 0.25);
+              api.particles.combat?.flurryWave(chest, aiK);
+              api.flash(chest, '#ffd978', 7, 0.25 / aiK);
             }
           } else if (onTarget && isSpiritualStrike) {
             const chest = api.point(d.target, 'chest');
@@ -1692,8 +1769,8 @@ function createRun(
         const at = firstTarget && api.point(firstTarget, 'feet');
         if (at) {
           const fire = decl.action === 'searingSmite';
-          fx?.smite(at, fire);
-          api.flash(at.clone().setY(at.y + 1), fire ? '#ff5112' : '#ffe785', 16, 0.48);
+          fx?.smite(at, fire, aiK);
+          api.flash(at.clone().setY(at.y + 1), fire ? '#ff5112' : '#ffe785', 16, 0.48 / aiK);
           api.shake(0.34);
         }
       } else if (
@@ -1716,9 +1793,15 @@ function createRun(
         if (basePt) {
           const wallShape = hazard?.shape === 'ring' || variant === 'ring' ? 'ring' : 'line';
           if (wallShape === 'line') {
-            const endPt = hazard?.end
-              ? new THREE.Vector3(hazard.end.x, hazard.end.y, hazard.end.z)
-              : basePt.clone().add(new THREE.Vector3(Math.min(12, area || 10), 0, 0));
+            let endPt: THREE.Vector3;
+            if (hazard?.end) {
+              endPt = new THREE.Vector3(hazard.end.x, hazard.end.y, hazard.end.z);
+            } else {
+              const dirVec = direction ? new THREE.Vector3(direction.x, 0, direction.z) : new THREE.Vector3(1, 0, 0);
+              if (dirVec.lengthSq() < 1e-6) dirVec.set(1, 0, 0);
+              else dirVec.normalize();
+              endPt = basePt.clone().addScaledVector(dirVec, Math.min(12, area || 10));
+            }
             fx?.wallOfFireBurst(basePt, endPt, 'line', hazard?.width ?? 1.5, aiK);
             api.flash(
               basePt
@@ -1851,6 +1934,16 @@ function createRun(
             fx?.mindEffect(kind, center, Math.min(area, 4.5), aiK);
             api.flash(center.clone().add(new THREE.Vector3(0, 1.0, 0)), col, 12, 0.55 / aiK);
           }
+        } else if (decl.action === 'redirectCompulsion' && targetIds.length === 0) {
+          const fallbackPt =
+            aim ??
+            (ground && direction
+              ? ground.clone().add(new THREE.Vector3(direction.x, 0, direction.z).normalize().multiplyScalar(3))
+              : ground);
+          if (fallbackPt) {
+            fx?.mindEffect('compulsion', fallbackPt, Math.min(area, 3.6), aiK);
+            api.flash(fallbackPt.clone().add(new THREE.Vector3(0, 1.0, 0)), col, 12, 0.55 / aiK);
+          }
         } else {
           for (const t of targetIds) {
             const pt = api.point(t, 'head') ?? api.point(t, 'chest');
@@ -1885,7 +1978,7 @@ function createRun(
         api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#c8ff44', 13, 0.62 / aiK);
         await api.wait(sp(280, actId));
       } else if (decl.action === 'hallucinatoryTerrain' && aim) {
-        fx?.hypnoticPattern(aim, Math.min(hazard?.radius ?? area, 4.2));
+        fx?.hypnoticPattern(aim, Math.min(hazard?.radius ?? area, 4.2), aiK);
         api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#d498ff', 11, 0.6 / aiK);
         await api.wait(sp(260, actId));
       } else if (decl.action === 'privateSanctum' && aim) {
@@ -1925,7 +2018,7 @@ function createRun(
           const feet = api.point(t, 'feet');
           if (feet) fx?.sonicChime(feet, 2.2, '#ffd974', aiK);
           if (chest) {
-            fx?.tollBell(chest);
+            fx?.tollBell(chest, aiK);
             api.flash(chest, '#ffd974', 11, 0.44 / aiK);
           }
         }
@@ -1994,7 +2087,7 @@ function createRun(
           const feet = api.point(t, 'feet');
           const hgt = api.character(t)?.height ?? 1.7;
           if (decl.action === 'resilientSphere' && chest) {
-            fx?.shield(chest, hgt);
+            fx?.shield(chest, hgt, aiK);
             api.flash(chest, '#9ae6ff', 11, 0.48 / aiK);
           } else if (decl.action === 'shadowOfMoil' && feet) {
             fx?.wave(feet, '#7a28c8', 2.0, 0.52 / aiK);
@@ -2006,7 +2099,7 @@ function createRun(
           } else if (feet) {
             const col =
               decl.action === 'stoneskin' ? '#d89b3c' : decl.action === 'greaterInvisibility' ? '#9ceeff' : '#ffe478';
-            fx?.halo(feet, hgt);
+            fx?.halo(feet, hgt, aiK);
             api.flash(chest ?? feet, col, 10, 0.45 / aiK);
           }
         }
@@ -2022,30 +2115,68 @@ function createRun(
         decl.action === 'faithfulHound' ||
         decl.action === 'giantInsect' ||
         decl.action === 'conjureAnimals' ||
-        decl.action === 'moveConjureAnimals'
+        decl.action === 'moveConjureAnimals' ||
+        decl.action === 'summonFamiliar' ||
+        decl.action === 'summonInvestedFamiliar' ||
+        decl.action === 'summonPrimalBeast' ||
+        decl.action === 'summonTrainedBeast' ||
+        decl.action === 'phantasmalBeast' ||
+        decl.action === 'phantasmalFey'
       ) {
         if (aim) {
-          const col =
-            decl.action === 'guardianOfFaith'
-              ? '#ffe278'
-              : decl.action === 'faithfulHound' || decl.action === 'summonFey'
-                ? '#8ef0ff'
-                : decl.action === 'summonAberration'
-                  ? '#b85eff'
-                  : decl.action === 'summonConstruct'
-                    ? '#e8aa46'
-                    : decl.action === 'summonElemental'
-                      ? '#ff7a24'
-                      : decl.action === 'summonUndead'
-                        ? '#54e882'
-                        : '#6ef28e';
-          fx?.wave(aim, col, 2.2, 0.54 / aiK);
-          api.flash(aim.clone().add(new THREE.Vector3(0, 1.0, 0)), col, 12, 0.5 / aiK);
+          const isRadiant = decl.action === 'guardianOfFaith';
+          const isFey =
+            decl.action === 'faithfulHound' || decl.action === 'summonFey' || decl.action === 'phantasmalFey';
+          const isEldritch = decl.action === 'summonAberration' || decl.action === 'phantasmalBeast';
+          const isConstruct = decl.action === 'summonConstruct';
+          const isElemental =
+            decl.action === 'summonElemental' ||
+            decl.action === 'summonFamiliar' ||
+            decl.action === 'summonInvestedFamiliar';
+          const isUndead = decl.action === 'summonUndead';
+          const col = isRadiant
+            ? '#ffe278'
+            : isFey
+              ? '#8ef0ff'
+              : isEldritch
+                ? '#b85eff'
+                : isConstruct
+                  ? '#e8aa46'
+                  : isElemental
+                    ? '#ff7a24'
+                    : isUndead
+                      ? '#54e882'
+                      : '#6ef28e';
+          const burstType = isRadiant
+            ? 'radiant'
+            : isFey
+              ? 'cold'
+              : isEldritch
+                ? 'psychic'
+                : isConstruct
+                  ? 'force'
+                  : isElemental
+                    ? 'fire'
+                    : isUndead
+                      ? 'necrotic'
+                      : 'poison';
+          const midPt = aim.clone().add(new THREE.Vector3(0, 1.0, 0));
+          fx?.wave(aim, col, 2.35, 0.56 / aiK);
+          fx?.wave(aim.clone().setY(aim.y + 0.1), '#ffffff', 1.45, 0.38 / aiK);
+          if (isRadiant) fx?.omenHalo(aim, 'divination', 2.0, aiK);
+          else if (isFey) fx?.portalBlink(aim, 'fey', true, aiK);
+          else if (isEldritch) fx?.banishmentRift(midPt, true, aiK);
+          else if (isUndead) fx?.portalBlink(aim, 'shadow', true, aiK);
+          else if (isElemental) fx?.environmentalBurst(aim, 2.4, 'fire', aiK);
+          else if (isConstruct) fx?.omenHalo(aim, 'cosmic', 1.8, aiK);
+          else fx?.wildShapeBurst(aim, aiK);
+          impactBurst(api.particles, midPt, burstType, undefined, true, aiK);
+          api.flash(midPt, col, 13, 0.54 / aiK);
           await api.wait(sp(240, actId));
         }
       } else if (decl.action === 'spiritGuardians') {
         const feet = api.point(actId, 'feet');
-        if (feet && def?.targeting.type === 'area') fx?.wave(feet, '#ffe470', toMeters(def.targeting.size), 0.66);
+        if (feet && def?.targeting.type === 'area') fx?.wave(feet, '#ffe470', toMeters(def.targeting.size), 0.66 / aiK);
       } else if (decl.action === 'rage') {
         const feet = api.point(actId, 'feet');
         if (feet) {
@@ -2057,16 +2188,16 @@ function createRun(
         if (!group.some((g) => g.t === 'statusApplied' && g.statusId === 'wildShape')) {
           const feet = api.point(actId, 'feet');
           if (feet) {
-            fx?.wildShapeBurst(feet);
-            api.flash(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#6ef28a', 11, 0.5);
+            fx?.wildShapeBurst(feet, aiK);
+            api.flash(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#6ef28a', 11, 0.5 / aiK);
           }
         }
       } else if (decl.action === 'revertWildShape') {
         if (!group.some((g) => g.t === 'statusRemoved' && g.statusId === 'wildShape')) {
           const feet = api.point(actId, 'feet');
           if (feet) {
-            fx?.wildShapeBurst(feet);
-            api.flash(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#8ef5b4', 10, 0.45);
+            fx?.wildShapeBurst(feet, aiK);
+            api.flash(feet.clone().add(new THREE.Vector3(0, 1, 0)), '#8ef5b4', 10, 0.45 / aiK);
           }
         }
       } else if (isSpiritualStrike && firstTarget) {
@@ -2085,9 +2216,9 @@ function createRun(
         for (const t of targetIds) {
           const headPt = api.point(t, 'head') ?? api.point(t, 'chest');
           if (headPt) {
-            fx?.viciousMockery(headPt);
-            impactBurst(api.particles, headPt, 'psychic');
-            api.flash(headPt, '#d966ff', 9, 0.35);
+            fx?.viciousMockery(headPt, aiK);
+            impactBurst(api.particles, headPt, 'psychic', undefined, false, aiK);
+            api.flash(headPt, '#d966ff', 9, 0.35 / aiK);
           }
         }
       } else if ((decl.action === 'moonbeam' || decl.action === 'moveMoonbeam') && aim) {
@@ -2101,41 +2232,41 @@ function createRun(
         if (!moonStart) await api.wait(sp(300, actId));
       } else if ((decl.action === 'callLightning' || decl.action === 'callLightningBolt') && aim) {
         const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 1.8;
-        fx?.callLightning(aim, len);
-        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.4, 0)), 'lightning', undefined, true);
-        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#66ecff', 16, 0.45);
+        fx?.callLightning(aim, len, aiK);
+        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.4, 0)), 'lightning', undefined, true, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#66ecff', 16, 0.45 / aiK);
         api.shake(0.36);
         await api.wait(sp(280, actId));
       } else if (decl.action === 'hypnoticPattern' && aim) {
         const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 3.2;
-        fx?.hypnoticPattern(aim, len);
-        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#e88cff', 12, 0.7);
+        fx?.hypnoticPattern(aim, len, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 1.2, 0)), '#e88cff', 12, 0.7 / aiK);
         await api.wait(sp(320, actId));
       } else if (decl.action === 'hungerOfHadar' && aim) {
         const len = def?.targeting.type === 'area' && 'size' in def.targeting ? toMeters(def.targeting.size) : 3.2;
-        fx?.hungerOfHadar(aim, len);
-        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.6, 0)), 'necrotic', undefined, true);
-        api.flash(aim.clone().add(new THREE.Vector3(0, 0.8, 0)), '#6b2cd8', 11, 0.75);
+        fx?.hungerOfHadar(aim, len, aiK);
+        impactBurst(api.particles, aim.clone().add(new THREE.Vector3(0, 0.6, 0)), 'necrotic', undefined, true, aiK);
+        api.flash(aim.clone().add(new THREE.Vector3(0, 0.8, 0)), '#6b2cd8', 11, 0.75 / aiK);
         await api.wait(sp(320, actId));
       } else if (decl.action === 'armorOfAgathys') {
         const chest = api.point(actId, 'chest');
         if (chest) {
-          impactBurst(api.particles, chest, 'cold');
-          api.flash(chest, '#8fd8ff', 9, 0.4);
+          impactBurst(api.particles, chest, 'cold', undefined, false, aiK);
+          api.flash(chest, '#8fd8ff', 9, 0.4 / aiK);
         }
       } else if (decl.action === 'bardicInspiration') {
         for (const t of targetIds) {
           const feet = api.point(t, 'feet');
           const chest = api.point(t, 'chest');
-          if (feet) fx?.halo(feet, api.character(t)?.height ?? 1.7);
-          if (chest) api.flash(chest, '#ffe488', 8, 0.4);
+          if (feet) fx?.halo(feet, api.character(t)?.height ?? 1.7, aiK);
+          if (chest) api.flash(chest, '#ffe488', 8, 0.4 / aiK);
         }
       } else if (decl.action === 'hex') {
         for (const t of targetIds) {
           const feet = api.point(t, 'feet');
           const chest = api.point(t, 'chest');
-          if (feet) fx?.wave(feet, '#a844ff', 1.4, 0.45);
-          if (chest) impactBurst(api.particles, chest, 'necrotic');
+          if (feet) fx?.wave(feet, '#a844ff', 1.4, 0.45 / aiK);
+          if (chest) impactBurst(api.particles, chest, 'necrotic', undefined, false, aiK);
         }
       } else if (style === 'area' && hand && aim) {
         const len = area;
@@ -2143,20 +2274,28 @@ function createRun(
           const dir = beamDir ?? aim.clone().sub(hand).setY(0).normalize();
           if (decl.action === 'lightningBolt') {
             const start = origin ?? hand;
-            fx?.lightning(start, dir, len);
+            fx?.lightning(start, dir, len, aiK);
             for (let d = 1; d < len; d += 3)
-              impactBurst(api.particles, start.clone().addScaledVector(dir, d), 'lightning');
-            api.flash(hand, '#51efff', 14, 0.32);
+              impactBurst(api.particles, start.clone().addScaledVector(dir, d), 'lightning', undefined, false, aiK);
+            api.flash(hand, '#51efff', 14, 0.32 / aiK);
             api.shake(0.24);
           } else if (dtype === 'fire') {
             flameCone(api.particles, hand, dir, len);
-            api.flash(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', 12, 0.9);
-          } else impactBurst(api.particles, hand.clone().addScaledVector(dir, len / 2), dtype ?? 'force');
+            api.flash(hand.clone().addScaledVector(dir, len * 0.45), '#ff7a24', 12, 0.9 / aiK);
+          } else
+            impactBurst(
+              api.particles,
+              hand.clone().addScaledVector(dir, len / 2),
+              dtype ?? 'force',
+              undefined,
+              false,
+              aiK,
+            );
         } else {
           const at = aim.clone();
           if (decl.action === 'shatter') {
-            fx?.shatter(at, len);
-            api.flash(at, '#90dfff', 11, 0.4);
+            fx?.shatter(at, len, aiK);
+            api.flash(at, '#90dfff', 11, 0.4 / aiK);
             api.shake(0.32);
           } else if (dtype === 'fire') {
             if (decl.action === 'fireball') {
@@ -2164,9 +2303,10 @@ function createRun(
               if (await fire('fireBolt', hand, flyTo, { speed: 20 * aiK })) settle = api.wait(sp(320, actId));
               api.shake(0.52);
             }
-            fireball(api.particles, at, len / 4, decl.action === 'fireball' ? len : undefined);
-            api.flash(at, '#ff8a2a', 14, 0.7);
-          } else impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true);
+            fireball(api.particles, at, len / 4, decl.action === 'fireball' ? len : undefined, aiK);
+            api.flash(at, '#ff8a2a', 14, 0.7 / aiK);
+          } else
+            impactBurst(api.particles, at.add(new THREE.Vector3(0, 0.5, 0)), dtype ?? 'force', undefined, true, aiK);
         }
         if (!settle) await api.wait(sp(320, actId));
       } else if (targetedFlight && hand) {
@@ -2222,8 +2362,8 @@ function createRun(
           for (const t of targetIds) {
             const chest = api.point(t, 'chest');
             if (chest) {
-              fx?.tollBell(chest);
-              api.flash(chest, '#58e07c', 11, 0.45);
+              fx?.tollBell(chest, aiK);
+              api.flash(chest, '#58e07c', 11, 0.45 / aiK);
             }
           }
         } else if (decl.action === 'divineSpark') {
@@ -2243,15 +2383,16 @@ function createRun(
       } else if (style === 'buff') {
         for (const t of targetIds) {
           const feet = api.point(t, 'feet');
-          if (feet && decl.action === 'haste') fx?.haste(feet);
-          if (feet) impactBurst(api.particles, feet.clone().add(new THREE.Vector3(0, 1, 0)), 'radiant');
+          if (feet && decl.action === 'haste') fx?.haste(feet, aiK);
+          if (feet)
+            impactBurst(api.particles, feet.clone().add(new THREE.Vector3(0, 1, 0)), 'radiant', undefined, false, aiK);
         }
       } else if (style === 'heal') {
         for (const t of targetIds) {
           if (group.some((e) => e.t === 'healed' && e.target === t)) continue;
           const feet = api.point(t, 'feet');
           const c = api.character(t);
-          if (feet) healBurst(api.particles, feet, c?.height ?? 1.7);
+          if (feet) healBurst(api.particles, feet, c?.height ?? 1.7, false, aiK);
         }
       }
       // Точный момент контакта AoE / targeted-заклинания (после полёта снаряда и взрыва).

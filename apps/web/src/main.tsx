@@ -133,6 +133,7 @@ function App() {
     return parsed.page === 'game' && parsed.sim ? readStoredSimBattle() : undefined;
   });
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
+  const [returnFromCreator, setReturnFromCreator] = useState(false);
   const [navigation, setNavigation] = useState(0);
   const current = useRef(route);
   current.current = route;
@@ -190,6 +191,7 @@ function App() {
   const toCreatorFromBattle = useCallback(
     (cfg: BattleConfig) => {
       setLastBattleConfig(cfg);
+      setReturnFromCreator(true);
       toCreator();
     },
     [toCreator],
@@ -231,6 +233,7 @@ function App() {
       setInitialSave(undefined);
       setBattleConfig(cfg);
       setLastBattleConfig(cfg);
+      setReturnFromCreator(false);
       writeStoredSimBattle(cfg);
       go({
         page: 'game',
@@ -298,6 +301,7 @@ function App() {
             />
           )}
           {...(lastBattleConfig ? { initialConfig: lastBattleConfig } : {})}
+          {...(returnFromCreator ? { preserveBetaAuto: true } : {})}
           onBack={toHub}
           onOpenCreator={toCreatorFromBattle}
           onStart={onStartBattle}

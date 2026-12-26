@@ -110,6 +110,7 @@ export const SpellInfoSchema: z.ZodType<SpellInfo> = z.strictObject({
           damageDice: z.union([z.string(), z.number()]).optional(),
           targets: z.union([z.string(), z.number()]).optional(),
           duration: z.union([z.string(), z.number()]).optional(),
+          radius: z.union([z.string(), z.number()]).optional(),
         })
         .refine((o) => Object.keys(o).length > 0, 'upcast.perSlotAbove is empty'),
     })

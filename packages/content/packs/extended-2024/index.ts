@@ -77,7 +77,10 @@ export const extended2024: ContentPack = {
           {
             level: 3,
             grants: [{ feature: 'combatSuperiority' }, { feature: 'studentOfWar' }],
-            choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 3, id: 'maneuvers', replaceOn: 'levelUp' }],
+            choices: [
+              { c: 'feature', from: 'battleMasterManeuvers', count: 3, id: 'maneuvers', replaceOn: 'levelUp' },
+              { c: 'skills', from: 'fighterSkills', count: 1 },
+            ],
           },
           {
             level: 7,
@@ -102,7 +105,10 @@ export const extended2024: ContentPack = {
           ],
         },
       }),
-      A.feature('studentOfWar', { origin: 'subclass' }),
+      A.feature('studentOfWar', {
+        origin: 'subclass',
+        modifiers: [{ m: 'proficiency', in: ['smithsTools'] }],
+      }),
       A.feature('knowYourEnemy', {
         origin: 'subclass',
         grants: {
@@ -180,7 +186,7 @@ export const extended2024: ContentPack = {
       }),
       A.action('knowYourEnemy', {
         icon: 'study',
-        tags: [],
+        tags: ['harmful'],
         economy: 'bonus',
         costs: [{ res: 'knowYourEnemy', amount: 1 }],
         targeting: {
@@ -221,6 +227,7 @@ export const extended2024: ContentPack = {
     reactions: [
       // Ответный удар: враг промахнулся рукопашной атакой — атака по нему + кость превосходства к урону.
       A.reaction('riposte', {
+        icon: 'riposte',
         window: 'afterRoll',
         scope: 'self',
         if: {
@@ -239,6 +246,7 @@ export const extended2024: ContentPack = {
       }),
       // Точная атака: свой промах оружием — кость превосходства к броску атаки (реакция не тратится).
       A.reaction('precisionAttack', {
+        icon: 'precision-attack',
         window: 'afterRoll',
         scope: 'self',
         if: {
@@ -341,9 +349,173 @@ export const extended2024: ContentPack = {
   patches: {
     actions: { ...spellActionPatches, ...classOptionPatches.actions },
     reactions: { ...classOptionPatches.reactions },
+    statuses: { bardicInspiration: { stacking: { policy: 'replace' } } },
     features: { ...featPatches.features, ...classOptionPatches.features },
     classes: { ...classOptionPatches.classes },
+    subclasses: {
+      lifeDomain: {
+        levels: [
+          {
+            level: 3,
+            grants: [
+              { feature: 'discipleOfLife' },
+              { feature: 'lifeDomainSpells' },
+              { feature: 'preserveLife' },
+              { action: 'aid' },
+              { action: 'lesserRestoration' },
+            ],
+          },
+          { level: 5, grants: [{ action: 'massHealingWord' }, { action: 'revivify' }] },
+          { level: 6, grants: [{ feature: 'blessedHealer' }] },
+          { level: 7, grants: [{ action: 'deathWard' }, { action: 'guardianOfFaith' }] },
+        ],
+      },
+      fiend: {
+        levels: [
+          {
+            level: 3,
+            grants: [
+              { feature: 'darkOnesBlessing' },
+              { action: 'burningHands' },
+              { action: 'command' },
+              { action: 'scorchingRay' },
+            ],
+          },
+          { level: 5, grants: [{ action: 'fireball' }, { action: 'stinkingCloud' }] },
+          { level: 6, grants: [{ feature: 'darkOnesOwnLuck' }] },
+          { level: 7, grants: [{ action: 'fireShield' }, { action: 'wallOfFire' }] },
+        ],
+      },
+      moon: {
+        levels: [
+          {
+            level: 3,
+            grants: [
+              { feature: 'circleForms' },
+              { action: 'cureWounds' },
+              { action: 'moonbeam' },
+              { action: 'starryWisp' },
+            ],
+          },
+          { level: 5, grants: [{ action: 'conjureAnimals' }] },
+          { level: 6, grants: [{ feature: 'improvedCircleForms' }] },
+          { level: 7, grants: [{ action: 'fountOfMoonlight' }] },
+        ],
+      },
+      oathOfDevotion: {
+        levels: [
+          {
+            level: 3,
+            grants: [{ feature: 'sacredWeapon' }, { action: 'protectionFromEvilAndGood' }, { action: 'shieldOfFaith' }],
+          },
+          { level: 5, grants: [{ action: 'aid' }] },
+          { level: 7, grants: [{ feature: 'auraOfDevotion' }] },
+        ],
+      },
+      draconic: {
+        levels: [
+          {
+            level: 3,
+            grants: [
+              { feature: 'draconicResilience' },
+              { action: 'chromaticOrb' },
+              { action: 'command' },
+              { action: 'alterSelf' },
+            ],
+          },
+          { level: 5, grants: [{ action: 'fear' }, { action: 'fly' }] },
+          {
+            level: 6,
+            choices: [{ c: 'feature', id: 'elementalAffinity', from: 'elementalAffinityOptions', count: 1 }],
+          },
+          { level: 7, grants: [{ action: 'arcaneEye' }, { action: 'charmMonster' }] },
+        ],
+      },
+    },
+    conditionDefs: {
+      clericDamageCantrip: {
+        cond: { any: (spellListsPatch.clericCantrips ?? []).map((id) => ({ p: 'action', id })) },
+      },
+      charmFearSource: {
+        cond: {
+          any: [
+            'turnUndead',
+            'dominateBeast',
+            'hypnoticPattern',
+            'phantasmalKiller',
+            'charmMonster',
+            'charmPerson',
+            'fear',
+            'menacingAttack',
+            'wrathfulSmite',
+            'undeadTouch',
+            'beguilingTwistStrike',
+            'beguilingMagic',
+            'celestialRevelation',
+            'calmEmotions',
+          ].map((id) => ({ p: 'action', id })),
+        },
+      },
+      sneakAttackEligible: {
+        cond: {
+          all: [
+            { p: 'attack', via: 'weapon' },
+            {
+              any: [
+                { p: 'attack', kind: 'ranged', via: 'weapon' },
+                { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['finesse'] } },
+                { p: 'action', id: 'psychicBlades' },
+                { p: 'action', id: 'psychicBladeOffhand' },
+              ],
+            },
+            { not: { p: 'rollHad', mode: 'disadvantage' } },
+            {
+              any: [
+                { p: 'rollHad', mode: 'advantage' },
+                { p: 'allyAdjacentTo', who: 'target', within: { ft: 5 }, excludeIncapacitated: true },
+              ],
+            },
+          ],
+        },
+      },
+    },
     species: { ...speciesPatches },
+    creatures: {
+      eclipsePaladin: {
+        actions: [
+          'meleeAttack',
+          'divineSmite',
+          'searingSmite',
+          'staggeringSmite',
+          'mistyStep',
+          'shieldOfFaith',
+          'shove',
+          'dash',
+          'disengage',
+          'search',
+          'escapeGrapple',
+          'escapeRestraint',
+        ],
+      },
+      highInquisitor: {
+        actions: [
+          'multiattack',
+          'meleeAttack',
+          'sacredFlame',
+          'healingWord',
+          'holdPerson',
+          'spiritGuardians',
+          'dispelMagic',
+          'banishment',
+          'guardianOfFaith',
+          'dash',
+          'disengage',
+          'search',
+          'escapeGrapple',
+          'escapeRestraint',
+        ],
+      },
+    },
     lists: {
       ...spellListPatches,
       ...featPatches.lists,

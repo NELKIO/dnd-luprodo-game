@@ -1,19 +1,62 @@
+import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { type AiReactionDecider, reject } from '../context';
 import { emit } from '../events/emit';
-import { newTurnState, resetUsage } from '../pipeline/economy';
+import { abilityMod } from '../math/abilities';
+import { resourceDieEntry } from '../math/values';
+import { canPay, featuresOf, newTurnState, resetUsage, spend } from '../pipeline/economy';
 import { makeSession } from '../pipeline/resolve';
 import { checkRolled } from '../pipeline/saves';
 import { abilityScore } from '../queries/abilities';
+import { rollDice } from '../rng/dice';
 import { nextU32 } from '../rng/sfc32';
 import { d20Test } from '../rolls/d20';
+import { creatureDistance } from '../spatial/footprint';
 import { applyStatus } from '../statuses/apply';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
-import type { GameEvent } from '../types/events';
+import type { GameEvent, RollMod } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { GameState } from '../types/state';
 import { insertSummon } from './summons';
 import { beginTurn } from './turns';
+
+/** One roll shared by the dancers, not a free, independently rolled, permanent aura. */
+function tandemFootwork(s: GameState, ids: EntityId[], content: ContentBundle, out: GameEvent[]) {
+  const bonuses = new Map<EntityId, RollMod>();
+  const feature = content.features.tandemFootwork;
+  if (!feature) return bonuses;
+  for (const id of ids) {
+    const bard = s.entities[id];
+    if (
+      bard?.life.state !== 'alive' ||
+      activeStatusIds(bard, content).has('incapacitated') ||
+      bard.reactionPolicy.tandemFootwork === 'off' ||
+      !featuresOf(bard, content).includes(feature.id) ||
+      !canPay(s, bard, 'bardicInspiration', 1)
+    )
+      continue;
+    const limit = Math.max(1, abilityMod(abilityScore(s, id, content, 'cha')));
+    const allies = ids
+      .flatMap((who) => {
+        const c = s.entities[who];
+        if (c?.life.state !== 'alive' || relationOf(bard, c) !== 'ally') return [];
+        const distance = creatureDistance(bard, c);
+        return distance <= 18 ? [{ who, distance }] : [];
+      })
+      .sort((a, b) => a.distance - b.distance)
+      .slice(0, limit);
+    const die = resourceDieEntry('bardicInspiration', { state: s, content, roles: { self: id } });
+    spend(s, id, 'bardicInspiration', 1, undefined, out);
+    const bonus =
+      typeof die === 'number'
+        ? { label: feature.name, value: die }
+        : { label: feature.name, value: rollDice(s.rng, die).total, dice: die };
+    for (const who of [id, ...allies.map((a) => a.who)]) {
+      if ((bonuses.get(who)?.value ?? 0) < bonus.value) bonuses.set(who, bonus);
+    }
+  }
+  return bonuses;
+}
 
 export function startCombat(
   s: GameState,
@@ -35,9 +78,15 @@ export function startCombat(
   s.mode = 'combat';
   resetUsage(s, ['combat', 'round', 'turn']);
   const session = makeSession(content, map, [], decideAiReaction);
+  const tandem = tandemFootwork(s, ids, content, out);
   const scores = ids.map((who) => {
     const dex = abilityScore(s, who, content, 'dex');
-    const roll = d20Test(s, { kind: 'initiative', who, disadvantage: surprise.includes(who) }, content);
+    const bonus = tandem.get(who);
+    const roll = d20Test(
+      s,
+      { kind: 'initiative', who, disadvantage: surprise.includes(who), ...(bonus ? { mods: [bonus] } : {}) },
+      content,
+    );
     emit(s, out, { t: 'roll', roll });
     checkRolled(s, session, who, undefined, out);
     return { entityId: who, initiative: roll.total, dex, tiebreak: 0 };

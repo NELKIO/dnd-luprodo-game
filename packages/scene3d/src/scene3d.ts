@@ -699,6 +699,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     blitPass.render(renderer, endedCachedBuf, null, 0, false);
   }
 
+  const frameListeners = new Set<() => void>();
   function frame(dt: number) {
     if (disposed || contextLost) return;
     const state = session.getState();
@@ -801,6 +802,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     } else {
       ctx.render();
     }
+    for (const listener of frameListeners) listener();
     if (readyToPrimeEnded && !endedPrimed) {
       endedPrimed = true;
       if (shadows) renderer.shadowMap.autoUpdate = false;
@@ -1238,6 +1240,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       return pickMap(ctx, map, x, y, characters.colliders(), { propColliders });
     },
 
+    onRenderedFrame(listener) {
+      frameListeners.add(listener);
+      return () => frameListeners.delete(listener);
+    },
     worldToScreen(p: Vec3): ScreenPoint {
       return worldToScreen(ctx.camera, ctx.size, p);
     },
@@ -1260,6 +1266,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     dispose() {
       if (disposed) return;
       disposed = true;
+      frameListeners.clear();
       contextCanvas?.removeEventListener?.('webglcontextlost', onContextLost);
       contextCanvas?.removeEventListener?.('webglcontextrestored', onContextRestored);
       hideContextLostBanner();

@@ -1,0 +1,99 @@
+import type { ContentBundle } from '../types/content';
+import type { Ability } from '../types/core';
+
+/** The two level-three selections must be first- or second-circle Wizard evocations. */
+export function savantOptions(content: ContentBundle): string[] {
+  const defaults = ['burningHands', 'scorchingRay'];
+  const pool = content.lists.wizardSpells?.items ?? [];
+  return [...defaults.filter((id) => pool.includes(id)), ...pool.filter((id) => !defaults.includes(id))].filter(
+    (id) => {
+      const spell = content.actions[id]?.spell;
+      return spell?.school === 'evocation' && spell.level > 0 && spell.level <= 2;
+    },
+  );
+}
+
+// Shared by the creator and runtime progression; learning two spells does not mean preparing two more.
+export const WIZARD_PREPARED = [4, 5, 6, 7, 9, 10, 11, 12] as const;
+export const INVOCATION_MIN_LEVEL: Readonly<Record<string, number>> = {
+  agonizingBlast: 2,
+  repellingBlast: 2,
+  devilsSight: 2,
+  fiendishVigor: 2,
+  eldritchSpear: 2,
+  thirstingBlade: 5,
+  eldritchSmite: 5,
+  investmentOfTheChainMaster: 5,
+  oneWithShadows: 5,
+  gazeOfTwoMinds: 5,
+  masterOfMyriadForms: 5,
+  whispersOfTheGrave: 7,
+};
+
+export interface FeatPrerequisite {
+  spellcasting?: true;
+  armorProf?: 'light' | 'medium' | 'heavy' | 'shield';
+  abilityMin?: { abilities: readonly Ability[]; min: number };
+}
+const mental: Ability[] = ['int', 'wis', 'cha'];
+const martial: Ability[] = ['str', 'dex'];
+export const FEAT_ABILITY_OPTIONS: Record<string, Ability[]> = {
+  greatWeaponMaster: ['str'],
+  sharpshooter: ['dex'],
+  warCaster: mental,
+  sentinel: martial,
+  resilient: ['str', 'dex', 'con', 'int', 'wis', 'cha'],
+  defensiveDuelist: ['dex'],
+  heavyArmorMaster: ['str', 'con'],
+  mediumArmorMaster: martial,
+  shieldMaster: ['str'],
+  dualWielder: martial,
+  polearmMaster: martial,
+  crossbowExpert: ['dex'],
+  feyTouched: mental,
+  shadowTouched: mental,
+  spellSniper: mental,
+  mageSlayer: martial,
+  charger: martial,
+  speedy: ['dex', 'con'],
+  elementalAdept: mental,
+  inspiringLeader: ['wis', 'cha'],
+  telekinetic: mental,
+  observant: ['int', 'wis'],
+};
+const min13 = (...abilities: Ability[]): FeatPrerequisite => ({ abilityMin: { abilities, min: 13 } });
+export const FEAT_PREREQUISITES: Readonly<Record<string, FeatPrerequisite>> = {
+  warCaster: { spellcasting: true },
+  spellSniper: { spellcasting: true },
+  elementalAdept: { spellcasting: true },
+  heavyArmorMaster: { armorProf: 'heavy' },
+  mediumArmorMaster: { armorProf: 'medium' },
+  shieldMaster: { armorProf: 'shield' },
+  greatWeaponMaster: min13('str'),
+  sharpshooter: min13('dex'),
+  defensiveDuelist: min13('dex'),
+  crossbowExpert: min13('dex'),
+  dualWielder: min13(...martial),
+  polearmMaster: min13(...martial),
+  sentinel: min13(...martial),
+  charger: min13(...martial),
+  mageSlayer: min13(...martial),
+  speedy: min13('dex', 'con'),
+  inspiringLeader: min13('wis', 'cha'),
+  observant: min13('int', 'wis'),
+};
+
+export function checkFeatPrerequisite(
+  featId: string,
+  ctx: { spellcasting: boolean; armor: readonly string[]; abilities?: Partial<Record<Ability, number>> },
+): boolean {
+  const req = FEAT_PREREQUISITES[featId];
+  if (!req) return true;
+  if (req.spellcasting && !ctx.spellcasting) return false;
+  if (req.armorProf && !ctx.armor.includes(req.armorProf)) return false;
+  if (req.abilityMin && ctx.abilities) {
+    const { abilities, min } = req.abilityMin;
+    if (!abilities.some((ab) => (ctx.abilities?.[ab] ?? 0) >= min)) return false;
+  }
+  return true;
+}

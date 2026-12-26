@@ -16,7 +16,7 @@ import {
 import type { Command, GameEvent, GameState } from '@luprodo/rules';
 import type { AuthorityEngine } from 'hostless';
 import { appContent } from '../content';
-import { applyBattleMode, arenaCaps, createInitialBattleConfig, resolveArenas } from './lobbyModel';
+import { applyBattleMode, arenaCaps, createInitialBattleConfig, nextSlotId, resolveArenas } from './lobbyModel';
 
 const MAX_MATCH_HISTORY = 240;
 
@@ -296,7 +296,10 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
                 (!host && content.creatures[slot.source.templateId]?.kind !== 'character')))
           )
             return null;
-          return configure(doc, { ...config, [team]: [...config[team], { ...slot, controller: playerId }] });
+          return configure(doc, {
+            ...config,
+            [team]: [...config[team], { ...slot, slotId: nextSlotId(config, team), controller: playerId }],
+          });
         }
         case 'removeOwnSlot': {
           const slot = config[team].find((s) => s.slotId === action.slotId);

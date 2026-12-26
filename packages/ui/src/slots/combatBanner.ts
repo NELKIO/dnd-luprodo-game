@@ -7,6 +7,7 @@
  * Чистая логика без React: легко тестируется и не блокирует ввод (`pointer-events: none`).
  */
 import type { GameSession, UiText } from '@luprodo/game';
+import { summonIconFor } from '../art';
 import type { ContentBundle, EntityId, GameEvent, GameState, RollBreakdown } from '../gameTypes';
 import { roman } from '../i18n/useT';
 
@@ -41,11 +42,39 @@ export interface BannerTracker {
   seenRolls: Map<string, RollBreakdown>;
   /** Имя последнего действия для контекста Контрзаклинания. */
   lastActionName: Map<EntityId, UiText>;
+  /** Последний кастер заклинания для точной фильтрации спасброска при Контрзаклинании. */
+  lastSpellActor: EntityId | null;
   /** Уже обработанные `seq` событий, чтобы `start` + `impact` одного пакета никогда не дублировали счётчики. */
   processedSeqs: Set<number>;
   /** `seq` событий `concentration:end`, вызванных добровольной заменой заклинания в том же пакете. */
   replacedConcEndSeqs: Set<number>;
 }
+
+const MAX_TRACKED_SEQS = 500;
+const MAX_TRACKED_ROLLS = 500;
+const MAX_REPLACED_CONC = 200;
+
+function addBoundedSet<T>(set: Set<T>, value: T, limit: number): void {
+  if (set.has(value)) return;
+  set.add(value);
+  while (set.size > limit) {
+    const first = set.values().next().value;
+    if (first === undefined) break;
+    set.delete(first);
+  }
+}
+
+function setBoundedMap<K, V>(map: Map<K, V>, key: K, value: V, limit: number): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, value);
+  while (map.size > limit) {
+    const first = map.keys().next().value;
+    if (first === undefined) break;
+    map.delete(first);
+  }
+}
+
+const kebab = (id: string) => id.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
 export function createBannerTracker(): BannerTracker {
   return {
@@ -53,6 +82,7 @@ export function createBannerTracker(): BannerTracker {
     surgedThisTurn: new Set(),
     seenRolls: new Map(),
     lastActionName: new Map(),
+    lastSpellActor: null,
     processedSeqs: new Set(),
     replacedConcEndSeqs: new Set(),
   };
@@ -63,6 +93,7 @@ export function resetBannerTracker(t: BannerTracker): void {
   t.surgedThisTurn.clear();
   t.seenRolls.clear();
   t.lastActionName.clear();
+  t.lastSpellActor = null;
   t.processedSeqs.clear();
   t.replacedConcEndSeqs.clear();
 }
@@ -97,24 +128,148 @@ const KEY_CLASS_ACTIONS = new Set([
   'summonPrimalBeast',
   'summonFamiliar',
   'trickstersTransposition',
-  'naturalRecovery',
+  'beguilingMagic',
+  'convertSlot',
+  'createSlot',
   'selfRestorationCleanse',
   'divineSmite',
   'searingSmite',
   'staggeringSmite',
   'eldritchSmite',
-  'channelDivinity',
+  // L6–8 class & subclass actions
+  'aspectOfTheWilds',
+  'inspiringMovementStep',
+  'naturalRecoveryCircle',
+  'phantasmalBeast',
+  'phantasmalFey',
+  'psiPoweredLeap',
+  'psionicSorcery',
+  'seaPulse',
+  'seaPulseWide',
+  'wildResurgence',
+  'wildResurgenceSlot',
+  'tacticalShift',
+  'withdrawStep',
+  'summonTrainedBeast',
+  'warBlessingShield',
+  'warBlessingWeapon',
 ]);
 
-const DRAMATIC_STATUSES = new Set(['banished', 'polymorph', 'dominated', 'confused', 'resilientSphere']);
+const DRAMATIC_STATUSES = new Set([
+  'banished',
+  'polymorph',
+  'dominated',
+  'confused',
+  'resilientSphere',
+  'phantasmalKiller',
+  'waterySphereEngulfed',
+  'worldTreeRooted',
+  'compelled',
+  'stunned',
+  'paralyzed',
+]);
+
+const DAMAGE_SHIELD_REACTIONS = new Set([
+  'deflectAttacks',
+  'stonesEndurance',
+  'interception',
+  'maneuverParry',
+  'heavyArmorMaster',
+  'shieldDeflect',
+  'chainMasterResistance',
+]);
 
 const textOf = (v: string | { text: string }): UiText => (typeof v === 'string' ? { key: v } : v);
 
 function entityInfo(state: Readonly<GameState>, id: EntityId | undefined) {
   const c = id ? state.entities[id] : undefined;
   if (!c) return undefined;
-  const portrait = c.templateId === 'spiritualWeaponToken' ? 'spiritual-weapon' : c.portrait;
-  return { c, name: textOf(c.name), ...(portrait ? { portrait } : {}) };
+  const summonIcon = summonIconFor(c.templateId);
+  const portrait = summonIcon ? undefined : c.portrait;
+  return { c, name: textOf(c.name), ...(portrait ? { portrait } : {}), ...(summonIcon ? { summonIcon } : {}) };
+}
+
+function collectActorFeatures(state: Readonly<GameState>, who: EntityId, content: ContentBundle): Set<string> {
+  const c = state.entities[who];
+  const featSet = new Set<string>(c?.features ?? []);
+  if (!c) return featSet;
+  for (const cl of c.classes) {
+    const cdef = content.classes[cl.classId];
+    for (const lv of cdef?.levels ?? []) {
+      if (lv.level > cl.level) continue;
+      for (const g of lv.grants ?? []) {
+        if ('feature' in g) featSet.add(g.feature);
+      }
+    }
+    const sdef = cl.subclassId ? content.subclasses[cl.subclassId] : undefined;
+    for (const lv of sdef?.levels ?? []) {
+      if (lv.level > cl.level) continue;
+      for (const g of lv.grants ?? []) {
+        if ('feature' in g) featSet.add(g.feature);
+      }
+    }
+  }
+  return featSet;
+}
+
+function hasHasteStatus(state: Readonly<GameState>, who: EntityId): boolean {
+  const c = state.entities[who];
+  if (!c) return false;
+  return c.statuses.some((s) => s.statusId === 'haste' || s.statusId === 'hasted');
+}
+
+function hasNickWeapon(state: Readonly<GameState>, who: EntityId, content: ContentBundle): boolean {
+  const c = state.entities[who];
+  if (!c?.equipment) return false;
+  for (const itemId of [c.equipment.offHand, c.equipment.mainHand]) {
+    if (!itemId) continue;
+    if (content.items[itemId]?.weapon?.mastery === 'nick') return true;
+  }
+  return false;
+}
+
+function turnAttackKey(isSummonOrMonster: boolean, count: number): string {
+  const many = count === 0 || count >= 5;
+  if (isSummonOrMonster) return many ? 'ui.banner.turnMultiattackMany' : 'ui.banner.turnMultiattack';
+  return many ? 'ui.banner.turnExtraAttackMany' : 'ui.banner.turnExtraAttack';
+}
+
+function reactionRollKind(
+  rdef: ContentBundle['reactions'][string] | undefined,
+  content: ContentBundle,
+): 'ac' | 'roll' | null {
+  if (!rdef) return null;
+  let changesAc = false;
+  let changesRoll = false;
+  for (const e of rdef.do) {
+    if (e.e === 'adjustRoll') changesRoll = true;
+    if (e.e === 'applyStatus') {
+      const st = content.statuses[e.status];
+      if (st?.modifiers?.some((m) => m.m === 'ac')) changesAc = true;
+    }
+  }
+  if (changesAc) return 'ac';
+  if (changesRoll) return 'roll';
+  return null;
+}
+
+function reactionEffectSubtitle(r: Extract<GameEvent, { t: 'reactionUsed' }>, events: readonly GameEvent[]): UiText {
+  if (r.reaction === 'uncannyDodge') return { key: 'ui.banner.reactDamageHalved' };
+  if (r.reaction === 'projectedWard') return { key: 'ui.banner.reactWardAbsorb' };
+  if (r.reaction === 'personalField' || r.reaction === 'protectiveField') {
+    return { key: 'ui.banner.reactFieldAbsorb' };
+  }
+  if (r.reaction.startsWith('bastionShield') || DAMAGE_SHIELD_REACTIONS.has(r.reaction)) {
+    return { key: 'ui.banner.reactShieldAbsorb' };
+  }
+  if (r.reaction === 'hellishRebuke') {
+    let dmg = 0;
+    for (const ev of events) {
+      if (ev.t === 'damage' && ev.seq > r.seq && ev.target !== r.who) dmg += ev.amount;
+    }
+    if (dmg > 0) return { key: 'ui.banner.reactDamageBack', params: { n: dmg } };
+  }
+  return { key: 'ui.banner.reactionTriggered' };
 }
 
 /** Оценка числа атак в одном действии «Атака» без прямого импорта `@luprodo/rules`. */
@@ -161,7 +316,15 @@ export function attacksPerActionEstimate(
     for (const m of fdef?.modifiers ?? []) {
       if (m.m === 'resourceMax' && m.res === 'attack') {
         if (typeof m.add === 'number') extra += m.add;
-        else if (fid === 'thirstingBlade') extra += 1;
+        else if (fid === 'thirstingBlade' && featSet.has('pactOfTheBlade')) extra += 1;
+      }
+    }
+  }
+  for (const st of c.statuses) {
+    const sdef = content.statuses[st.statusId];
+    for (const m of sdef?.modifiers ?? []) {
+      if (m.m === 'resourceMax' && m.res === 'attack' && typeof m.add === 'number') {
+        extra += m.add;
       }
     }
   }
@@ -184,7 +347,7 @@ function isAttackPartAction(actionId: string, content: ContentBundle): boolean {
   if (def.spell || def.tags.includes('spell') || !def.tags.includes('attack')) return false;
   if (def.resolution.kind !== 'attack') return false;
   const k = def.resolution.attack;
-  return k === 'meleeWeapon' || k === 'rangedWeapon' || k === 'unarmed';
+  return k === 'meleeWeapon' || k === 'rangedWeapon' || k === 'unarmed' || k === 'meleeSpell' || k === 'rangedSpell';
 }
 
 function outcomeBadgeKey(roll: RollBreakdown): string {
@@ -222,14 +385,20 @@ export function extractCombatBanners(
   const startedTurns: Extract<GameEvent, { t: 'turnStarted' }>[] = [];
 
   if (doStart) {
-    const concStartActors = new Set<EntityId>();
+    const concStartsByActor = new Map<EntityId, { seq: number; actionId: string }[]>();
     for (const e of events) {
-      if (e.t === 'concentration' && e.op === 'start') concStartActors.add(e.who);
+      if (e.t === 'concentration' && e.op === 'start') {
+        const arr = concStartsByActor.get(e.who) ?? [];
+        arr.push({ seq: e.seq, actionId: e.actionId });
+        concStartsByActor.set(e.who, arr);
+      }
     }
-    if (concStartActors.size > 0) {
+    if (concStartsByActor.size > 0) {
       for (const e of events) {
-        if (e.t === 'concentration' && e.op === 'end' && concStartActors.has(e.who)) {
-          tracker.replacedConcEndSeqs.add(e.seq);
+        if (e.t !== 'concentration' || e.op !== 'end') continue;
+        const starts = concStartsByActor.get(e.who);
+        if (starts?.some((s) => e.seq < s.seq && e.actionId !== s.actionId)) {
+          addBoundedSet(tracker.replacedConcEndSeqs, e.seq, MAX_REPLACED_CONC);
         }
       }
     }
@@ -239,7 +408,7 @@ export function extractCombatBanners(
         continue;
       }
       if (tracker.processedSeqs.has(e.seq)) continue;
-      tracker.processedSeqs.add(e.seq);
+      addBoundedSet(tracker.processedSeqs, e.seq, MAX_TRACKED_SEQS);
       if (e.t === 'turnStarted') {
         tracker.attacksThisTurn.set(e.actor, 0);
         tracker.surgedThisTurn.delete(e.actor);
@@ -261,29 +430,43 @@ export function extractCombatBanners(
         } else {
           freshRolls.push({ roll: e.roll, seq: e.seq });
         }
-        tracker.seenRolls.set(e.roll.id, e.roll);
+        setBoundedMap(tracker.seenRolls, e.roll.id, e.roll, MAX_TRACKED_ROLLS);
       }
     }
   }
 
   // 1. Реакции (и особенно те, что изменили итог броска или прервали заклинание!) — наивысший приоритет.
+  const reactionBanners: CombatBannerItem[] = [];
   for (const r of reactions) {
     const info = entityInfo(state, r.who);
     if (!info) continue;
     const rdef = content.reactions[r.reaction];
     const rName: UiText = { key: rdef?.name ?? r.reaction };
-    const adj = adjustedRolls.find((x) => x.seq > r.seq) ?? adjustedRolls[0];
+    const reactIcon = kebab(r.reaction === 'shield' ? 'shieldSpell' : r.reaction);
+    const media = info.portrait ? { portrait: info.portrait } : info.summonIcon ? { icon: info.summonIcon } : {};
+    const rollKind = reactionRollKind(rdef, content);
 
     if (r.reaction === 'counterspell') {
-      const saveRoll = freshRolls.find((x) => x.roll.kind === 'save' && x.seq > r.seq);
+      const priorSpell = [...declaredActions].reverse().find((a) => a.seq < r.seq && content.actions[a.action]?.spell);
+      const casterId = priorSpell?.actor ?? tracker.lastSpellActor ?? undefined;
+      const saveRoll = freshRolls.find(
+        (x) => x.roll.kind === 'save' && x.seq > r.seq && (!casterId || x.roll.who === casterId),
+      );
       const interrupted =
         saveRoll !== undefined && (saveRoll.roll.outcome === 'failure' || saveRoll.roll.outcome === 'critFailure');
-      out.push({
+      const spellName = casterId ? tracker.lastActionName.get(casterId) : undefined;
+      const subtitle: UiText = spellName
+        ? {
+            key: interrupted ? 'ui.banner.counterInterruptedSpell' : 'ui.banner.counterResistedSpell',
+            params: { action: spellName },
+          }
+        : { key: interrupted ? 'ui.banner.counterInterrupted' : 'ui.banner.counterResisted' };
+      reactionBanners.push({
         id: `banner:react:${r.seq}`,
         tone: interrupted ? 'arcane' : 'warn',
         title: { key: 'ui.banner.actorAction', params: { who: info.name, action: rName } },
-        subtitle: { key: interrupted ? 'ui.banner.counterInterrupted' : 'ui.banner.counterResisted' },
-        ...(info.portrait ? { portrait: info.portrait } : {}),
+        subtitle,
+        ...media,
         icon: 'counterspell',
         actorName: info.name,
         durationMs: 2800,
@@ -292,12 +475,36 @@ export function extractCombatBanners(
       continue;
     }
 
+    const adj =
+      rollKind === null
+        ? undefined
+        : (adjustedRolls.find((x) => {
+            if (x.seq <= r.seq) return false;
+            if (rollKind === 'ac') return x.cur.target?.value !== x.prev.target?.value;
+            return x.cur.total !== x.prev.total;
+          }) ??
+          adjustedRolls.find((x) => x.seq > r.seq) ??
+          adjustedRolls[0]);
+
     if (adj) {
       const { prev, cur } = adj;
       const hitGood = cur.outcome === 'success' || cur.outcome === 'critSuccess';
       const outcomeText: UiText = { key: outcomeBadgeKey(cur) };
+      const totalChanged = prev.total !== cur.total;
+      const targetChanged = Boolean(cur.target && prev.target && prev.target.value !== cur.target.value);
       let subtitle: UiText;
-      if (cur.target && prev.target && prev.target.value !== cur.target.value) {
+      if (totalChanged && targetChanged && cur.target && prev.target) {
+        subtitle = {
+          key: 'ui.banner.rollBothShift',
+          params: {
+            from: prev.total,
+            to: cur.total,
+            acFrom: prev.target.value,
+            acTo: cur.target.value,
+            outcome: outcomeText,
+          },
+        };
+      } else if (targetChanged && cur.target && prev.target) {
         subtitle = {
           key: 'ui.banner.rollAcShift',
           params: {
@@ -324,12 +531,13 @@ export function extractCombatBanners(
         };
       }
       const helpfulForReactor = cur.who === r.who ? hitGood : !hitGood;
-      out.push({
+      reactionBanners.push({
         id: `banner:react:${r.seq}`,
         tone: helpfulForReactor ? 'good' : 'warn',
         title: { key: 'ui.banner.actorAction', params: { who: info.name, action: rName } },
         subtitle,
-        ...(info.portrait ? { portrait: info.portrait } : {}),
+        ...media,
+        icon: reactIcon,
         actorName: info.name,
         durationMs: 2800,
         priority: 95,
@@ -337,17 +545,19 @@ export function extractCombatBanners(
       continue;
     }
 
-    out.push({
+    reactionBanners.push({
       id: `banner:react:${r.seq}`,
       tone: 'gold',
       title: { key: 'ui.banner.actorAction', params: { who: info.name, action: rName } },
-      subtitle: { key: 'ui.banner.reactionTriggered' },
-      ...(info.portrait ? { portrait: info.portrait } : {}),
+      subtitle: reactionEffectSubtitle(r, events),
+      ...media,
+      icon: reactIcon,
       actorName: info.name,
       durationMs: 2300,
       priority: 88,
     });
   }
+  out.push(...reactionBanners);
 
   // 2. Действия (Всплеск действий, доп. атаки 2/2 и мультиатака, заклинания, ключевые классовые умения).
   for (const e of declaredActions) {
@@ -355,7 +565,9 @@ export function extractCombatBanners(
     const def = content.actions[e.action];
     if (!info || !def) continue;
     const actionName: UiText = { key: def.name };
+    const media = info.portrait ? { portrait: info.portrait } : info.summonIcon ? { icon: info.summonIcon } : {};
     tracker.lastActionName.set(e.actor, actionName);
+    if (def.spell) tracker.lastSpellActor = e.actor;
 
     if (e.action === 'actionSurge') {
       tracker.surgedThisTurn.add(e.actor);
@@ -364,7 +576,7 @@ export function extractCombatBanners(
         tone: 'gold',
         title: { key: 'ui.banner.actorAction', params: { who: info.name, action: actionName } },
         subtitle: { key: 'ui.banner.actionSurge' },
-        ...(info.portrait ? { portrait: info.portrait } : {}),
+        ...media,
         ...(def.icon ? { icon: def.icon } : {}),
         actorName: info.name,
         durationMs: 2700,
@@ -373,15 +585,33 @@ export function extractCombatBanners(
       continue;
     }
 
-    if (isAttackPartAction(e.action, content)) {
+    const actorFeats = collectActorFeatures(state, e.actor, content);
+    const isCantripExtraAttack =
+      def.spell?.level === 0 &&
+      def.economy === 'action' &&
+      (def.resolution.kind === 'attack' || def.resolution.kind === 'save') &&
+      (actorFeats.has('cantripExtraAttack') || actorFeats.has('valorExtraAttack') || actorFeats.has('warMagic'));
+    const isNickOffhand = e.action === 'offhandAttack' && hasNickWeapon(state, e.actor, content);
+
+    if (isAttackPartAction(e.action, content) || isCantripExtraAttack || isNickOffhand) {
       const nextCount = (tracker.attacksThisTurn.get(e.actor) ?? 0) + 1;
       tracker.attacksThisTurn.set(e.actor, nextCount);
       const { count: perAction, isSummonOrMonster } = attacksPerActionEstimate(state, e.actor, content);
       const surged = tracker.surgedThisTurn.has(e.actor);
-      if (nextCount >= 2 || perAction >= 2) {
+      const hasted = hasHasteStatus(state, e.actor);
+      if (nextCount >= 2 || perAction >= 2 || isCantripExtraAttack || isNickOffhand) {
         let subtitle: UiText;
-        if (surged && nextCount > perAction) {
+        if (isNickOffhand) {
+          subtitle = { key: 'ui.banner.attackNick', params: { n: nextCount } };
+        } else if (surged && nextCount > perAction) {
           subtitle = { key: 'ui.banner.attackSurge', params: { n: nextCount } };
+        } else if (hasted && nextCount > perAction) {
+          subtitle = { key: 'ui.banner.attackHaste', params: { n: nextCount } };
+        } else if (isCantripExtraAttack && perAction >= 2) {
+          subtitle = {
+            key: 'ui.banner.attackCantrip',
+            params: { n: Math.min(nextCount, perAction), total: perAction },
+          };
         } else if (perAction >= 2) {
           subtitle = {
             key: isSummonOrMonster ? 'ui.banner.multiattackStep' : 'ui.banner.extraAttackStep',
@@ -391,13 +621,13 @@ export function extractCombatBanners(
           subtitle = { key: 'ui.banner.attackStep', params: { n: nextCount } };
         }
         // Показываем баннер со 2-й атаки (или 1-й, если это мультиатака призыва/босса — сразу ясно, что их 2!).
-        if (nextCount >= 2 || isSummonOrMonster) {
+        if (nextCount >= 2 || isSummonOrMonster || isCantripExtraAttack || isNickOffhand) {
           out.push({
             id: `banner:atk:${e.seq}`,
-            tone: surged ? 'gold' : 'turn',
+            tone: surged || hasted ? 'gold' : isCantripExtraAttack ? 'arcane' : 'turn',
             title: { key: 'ui.banner.actorAction', params: { who: info.name, action: actionName } },
             subtitle,
-            ...(info.portrait ? { portrait: info.portrait } : {}),
+            ...media,
             ...(def.icon ? { icon: def.icon } : {}),
             actorName: info.name,
             durationMs: 2250,
@@ -418,7 +648,7 @@ export function extractCombatBanners(
           key: def.spell.concentration ? 'ui.banner.spellConc' : 'ui.banner.spell',
           params: { level: roman(slotLv) },
         },
-        ...(info.portrait ? { portrait: info.portrait } : {}),
+        ...media,
         ...(def.icon ? { icon: def.icon } : {}),
         actorName: info.name,
         durationMs: 2500,
@@ -435,7 +665,7 @@ export function extractCombatBanners(
         tone: 'gold',
         title: { key: 'ui.banner.actorAction', params: { who: info.name, action: actionName } },
         ...(targetInfo ? { subtitle: { key: 'ui.banner.target', params: { target: targetInfo.name } } } : {}),
-        ...(info.portrait ? { portrait: info.portrait } : {}),
+        ...media,
         ...(def.icon ? { icon: def.icon } : {}),
         actorName: info.name,
         durationMs: 2300,
@@ -451,16 +681,18 @@ export function extractCombatBanners(
         continue;
       }
       if (tracker.processedSeqs.has(e.seq)) continue;
-      tracker.processedSeqs.add(e.seq);
+      addBoundedSet(tracker.processedSeqs, e.seq, MAX_TRACKED_SEQS);
       if (e.t === 'statusRemoved' && e.statusId === 'deathWard') {
         const info = entityInfo(state, e.target);
-        if (info && info.c.life.state === 'alive' && info.c.hp.current === 1) {
+        const media = info?.portrait ? { portrait: info.portrait } : info?.summonIcon ? { icon: info.summonIcon } : {};
+        const hadDamageInBatch = events.some((ev) => ev.t === 'damage' && ev.target === e.target);
+        if (info && ((info.c.life.state === 'alive' && info.c.hp.current === 1) || hadDamageInBatch)) {
           out.push({
             id: `banner:dw:${e.seq}`,
             tone: 'good',
             title: { key: 'ui.banner.deathWard', params: { who: info.name } },
             subtitle: { key: 'ui.banner.deathWardSub' },
-            ...(info.portrait ? { portrait: info.portrait } : {}),
+            ...media,
             icon: 'death-ward',
             actorName: info.name,
             durationMs: 2900,
@@ -470,13 +702,14 @@ export function extractCombatBanners(
       } else if (e.t === 'concentration' && e.op === 'end' && !tracker.replacedConcEndSeqs.has(e.seq)) {
         const info = entityInfo(state, e.who);
         if (info) {
+          const media = info.portrait ? { portrait: info.portrait } : info.summonIcon ? { icon: info.summonIcon } : {};
           const spellName: UiText = { key: content.actions[e.actionId]?.name ?? e.actionId };
           out.push({
             id: `banner:conc:${e.seq}`,
             tone: 'warn',
             title: { key: 'ui.banner.concLost', params: { who: info.name } },
             subtitle: { key: 'ui.banner.concLostSub', params: { action: spellName } },
-            ...(info.portrait ? { portrait: info.portrait } : {}),
+            ...media,
             actorName: info.name,
             durationMs: 2500,
             priority: 72,
@@ -486,12 +719,14 @@ export function extractCombatBanners(
         const info = entityInfo(state, e.target);
         const sdef = content.statuses[e.statusId];
         if (info && sdef) {
+          const media = info.portrait ? { portrait: info.portrait } : info.summonIcon ? { icon: info.summonIcon } : {};
           out.push({
             id: `banner:st:${e.seq}`,
             tone: 'arcane',
             title: { key: 'ui.banner.actorAction', params: { who: info.name, action: { key: sdef.name } } },
             subtitle: { key: `ui.banner.status.${e.statusId}` },
-            ...(info.portrait ? { portrait: info.portrait } : {}),
+            ...media,
+            ...(sdef.icon ? { icon: sdef.icon } : {}),
             actorName: info.name,
             durationMs: 2600,
             priority: 82,
@@ -500,11 +735,12 @@ export function extractCombatBanners(
       } else if (e.t === 'life' && (e.state === 'downed' || e.state === 'dead')) {
         const info = entityInfo(state, e.who);
         if (info) {
+          const media = info.portrait ? { portrait: info.portrait } : info.summonIcon ? { icon: info.summonIcon } : {};
           out.push({
             id: `banner:life:${e.seq}`,
             tone: 'danger',
             title: { key: `ui.log.life.${e.state}`, params: { who: info.name } },
-            ...(info.portrait ? { portrait: info.portrait } : {}),
+            ...media,
             actorName: info.name,
             durationMs: 2400,
             priority: 76,
@@ -519,6 +755,7 @@ export function extractCombatBanners(
     for (const e of startedTurns) {
       const info = entityInfo(state, e.actor);
       if (!info) continue;
+      const media = info.portrait ? { portrait: info.portrait } : info.summonIcon ? { icon: info.summonIcon } : {};
       const { count, isSummonOrMonster } = attacksPerActionEstimate(state, e.actor, content);
       out.push({
         id: `banner:turn:${e.seq}`,
@@ -527,12 +764,12 @@ export function extractCombatBanners(
         ...(count >= 2
           ? {
               subtitle: {
-                key: isSummonOrMonster ? 'ui.banner.turnMultiattack' : 'ui.banner.turnExtraAttack',
+                key: turnAttackKey(isSummonOrMonster, count),
                 params: { n: count },
               },
             }
           : {}),
-        ...(info.portrait ? { portrait: info.portrait } : {}),
+        ...media,
         actorName: info.name,
         durationMs: count >= 2 ? 2300 : 1700,
         priority: 40,
@@ -540,6 +777,10 @@ export function extractCombatBanners(
     }
   }
 
+  // Если в одном пакете сработало 2 реакции, возвращаем обе для короткого последовательного показа через очередь.
+  if (reactionBanners.length >= 2) {
+    return reactionBanners.slice(0, 2);
+  }
   if (out.length <= 1) return out;
   out.sort((a, b) => b.priority - a.priority);
   return [out[0] as CombatBannerItem];
@@ -547,7 +788,11 @@ export function extractCombatBanners(
 
 export class CombatBannerDirector {
   private current: CombatBannerItem | null = null;
+  private queue: CombatBannerItem[] = [];
   private timer: ReturnType<typeof setTimeout> | undefined;
+  private paused = false;
+  private shownAt = 0;
+  private remainingMs = 0;
   private readonly listeners = new Set<() => void>();
   private readonly seenIds = new Set<string>();
   readonly tracker = createBannerTracker();
@@ -563,27 +808,72 @@ export class CombatBannerDirector {
     for (const fn of this.listeners) fn();
   }
 
-  show(item: CombatBannerItem) {
-    if (this.seenIds.has(item.id)) return;
-    this.seenIds.add(item.id);
-    if (this.seenIds.size > 400) {
-      const first = this.seenIds.values().next().value;
-      if (first !== undefined) this.seenIds.delete(first);
-    }
+  private scheduleHide(ms: number) {
     if (this.timer !== undefined) clearTimeout(this.timer);
-    this.current = item;
-    this.emit();
+    this.remainingMs = Math.max(0, ms);
+    if (this.paused) return;
+    this.shownAt = Date.now();
     this.timer = setTimeout(() => {
       this.timer = undefined;
-      this.current = null;
-      this.emit();
-    }, item.durationMs);
+      this.remainingMs = 0;
+      const next = this.queue.shift() ?? null;
+      if (next) {
+        this.current = next;
+        this.emit();
+        this.scheduleHide(next.durationMs);
+      } else {
+        this.current = null;
+        this.emit();
+      }
+    }, this.remainingMs);
+  }
+
+  setPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (!this.current) return;
+    if (paused) {
+      if (this.timer !== undefined) {
+        clearTimeout(this.timer);
+        this.timer = undefined;
+        this.remainingMs = Math.max(0, this.remainingMs - (Date.now() - this.shownAt));
+      }
+    } else if (this.remainingMs > 0) {
+      this.scheduleHide(this.remainingMs);
+    }
+  }
+
+  private recordSeen(id: string): boolean {
+    if (this.seenIds.has(id)) return false;
+    addBoundedSet(this.seenIds, id, 400);
+    return true;
+  }
+
+  show(item: CombatBannerItem) {
+    if (!this.recordSeen(item.id)) return;
+    this.queue = [];
+    this.current = item;
+    this.emit();
+    this.scheduleHide(item.durationMs);
+  }
+
+  enqueue(items: readonly CombatBannerItem[]) {
+    const fresh = items.filter((it) => this.recordSeen(it.id));
+    if (fresh.length === 0) return;
+    const [first, ...rest] = fresh;
+    if (!first) return;
+    this.current = first;
+    this.queue = rest.slice(0, 2).map((it) => ({ ...it, durationMs: Math.min(it.durationMs, 1900) }));
+    this.emit();
+    this.scheduleHide(first.durationMs);
   }
 
   reset() {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     this.current = null;
+    this.queue = [];
+    this.remainingMs = 0;
     this.seenIds.clear();
     resetBannerTracker(this.tracker);
     this.emit();
@@ -593,6 +883,8 @@ export class CombatBannerDirector {
     if (this.timer !== undefined) clearTimeout(this.timer);
     this.timer = undefined;
     this.current = null;
+    this.queue = [];
+    this.remainingMs = 0;
     this.listeners.clear();
   }
 
@@ -601,7 +893,10 @@ export class CombatBannerDirector {
       presentation: Pick<GameSession['presentation'], 'subscribe'>;
     },
   ): () => void {
-    let lastSeq = session.getState().seq;
+    const init = session.getState();
+    let lastSeq = init.seq;
+    let lastMapId = init.mapId;
+    let lastScenarioId = init.scenarioId;
     const offPres = session.presentation.subscribe((progress) => {
       if (progress.phase !== 'start' && progress.phase !== 'impact') return;
       const items = extractCombatBanners(
@@ -611,14 +906,17 @@ export class CombatBannerDirector {
         this.tracker,
         progress.phase,
       );
-      const top = items[0];
-      if (top) this.show(top);
+      if (items.length > 1) this.enqueue(items);
+      else if (items[0]) this.show(items[0]);
     });
     const offState = session.subscribe((state) => {
       const seqDropped = state.seq < lastSeq;
+      const mapChanged = state.mapId !== lastMapId || state.scenarioId !== lastScenarioId;
       lastSeq = state.seq;
-      if (seqDropped || state.mode !== 'combat') {
-        if (this.current || seqDropped) this.reset();
+      lastMapId = state.mapId;
+      lastScenarioId = state.scenarioId;
+      if (seqDropped || mapChanged || state.mode !== 'combat') {
+        if (this.current || this.queue.length > 0 || seqDropped || mapChanged) this.reset();
       }
     });
     return () => {

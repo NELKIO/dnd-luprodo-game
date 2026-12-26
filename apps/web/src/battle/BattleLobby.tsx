@@ -49,6 +49,7 @@ import {
   resolveClassArchetypes,
   resolveEnemies,
   setSlotController,
+  slotPresetInfo,
   slotStats,
   summarizeTeam,
   toggleHouseRule,
@@ -60,6 +61,7 @@ import './battleLobby.css';
 export interface BattleLobbyProps {
   lang: Lang;
   initialConfig?: BattleConfig;
+  preserveBetaAuto?: boolean;
   onBack(): void;
   onOpenCreator(currentConfig: BattleConfig): void;
   onStart(config: BattleConfig): void;
@@ -74,9 +76,41 @@ type AlphaSourceTab = 'roster' | 'heroes' | 'archetypes';
 const HERO_PICKER_TABS: readonly AlphaSourceTab[] = ['roster', 'heroes', 'archetypes'];
 type BetaSourceTab = 'bestiary' | 'heroes' | 'encounters';
 
-function slotTitle(slot: CombatantSlot, t: Translate): string {
+function classDisplayName(cls: { id: string; name: string } | undefined, fallbackId: string, t: Translate): string {
+  if (!cls) return fallbackId;
+  const overrideKey = `ui.lobby.class.${cls.id}`;
+  return t.has(overrideKey) ? t(overrideKey) : t(cls.name);
+}
+
+function slotTitle(slot: CombatantSlot, t: Translate, content: ReturnType<typeof appContent>): string {
+  if (slot.source.kind === 'custom') {
+    const preset = slotPresetInfo(slot);
+    if (preset) {
+      const cls = content.classes[slot.source.draft.classId];
+      const shown = slot.displayName ?? slot.source.draft.name;
+      const tRu = appT('ru');
+      const tEn = appT('en');
+      const defaults = new Set<string>([
+        slot.source.draft.name,
+        tRu(`ui.archetype.${preset.id}`),
+        tEn(`ui.archetype.${preset.id}`),
+      ]);
+      if (cls) {
+        defaults.add(tRu(cls.name));
+        defaults.add(tEn(cls.name));
+        defaults.add(classDisplayName(cls, cls.id, tRu));
+        defaults.add(classDisplayName(cls, cls.id, tEn));
+      }
+      if (!slot.displayName || defaults.has(shown)) {
+        if (preset.isClassArchetype && cls && slot.source.draft.level < cls.subclassLevel) {
+          return classDisplayName(cls, cls.id, t);
+        }
+        return t(`ui.archetype.${preset.id}`);
+      }
+    }
+    return slot.displayName ?? slot.source.draft.name;
+  }
   if (slot.displayName) return slot.displayName;
-  if (slot.source.kind === 'custom') return slot.source.draft.name;
   return creatureName(t, slot.source.templateId);
 }
 
@@ -84,7 +118,7 @@ function slotMeta(slot: CombatantSlot, st: ReturnType<typeof slotStats>, t: Tran
   const content = appContent();
   if (slot.source.kind === 'custom') {
     const cls = content.classes[slot.source.draft.classId];
-    return `${cls ? t(cls.name) : slot.source.draft.classId}\u00A0${slot.source.draft.level} · ${t('ui.lobby.hp')}\u00A0${st.hp} · ${t('ui.creator.acShort')}\u00A0${st.ac}`;
+    return `${classDisplayName(cls, slot.source.draft.classId, t)}\u00A0${slot.source.draft.level} · ${t('ui.lobby.hp')}\u00A0${st.hp} · ${t('ui.creator.acShort')}\u00A0${st.ac}`;
   }
   const parts: string[] = [];
   if (st.cr !== undefined) parts.push(`${t('ui.lobby.cr')}\u00A0${formatCr(st.cr)}`);
@@ -105,7 +139,7 @@ function lobbyErrorText(t: Translate, e: ValidationError): string {
 }
 
 export function BattleLobby(props: BattleLobbyProps) {
-  const { lang, initialConfig, onBack, onOpenCreator, onStart, onLang, onInvite } = props;
+  const { lang, initialConfig, preserveBetaAuto, onBack, onOpenCreator, onStart, onLang, onInvite } = props;
   const content = appContent();
   const t = appT(lang);
 
@@ -145,6 +179,7 @@ export function BattleLobby(props: BattleLobbyProps) {
   const config = lobby ? (draft ?? lobby.config) : localConfig;
   const [seedInput, setSeedInput] = useState<string>(() => config.seed);
   const lastConfigSeed = useRef(config.seed);
+  const lastLobbyConfig = useRef(lobby?.config);
   useEffect(() => {
     if (config.seed !== lastConfigSeed.current) {
       lastConfigSeed.current = config.seed;
@@ -172,11 +207,30 @@ export function BattleLobby(props: BattleLobbyProps) {
     }
   };
   useEffect(() => {
-    if (!lobby || (draft && configsEqual(draft, lobby.config))) setDraft(undefined);
+    if (!lobby) {
+      lastLobbyConfig.current = undefined;
+      return;
+    }
+    const prevLobbyConfig = lastLobbyConfig.current;
+    lastLobbyConfig.current = lobby.config;
+    if (!draft) return;
+    if (configsEqual(draft, lobby.config)) {
+      setDraft(undefined);
+      return;
+    }
+    // Не теряем гостевых бойцов, добавленных через submitSlot, пока у хоста открыт локальный draft.
+    if (prevLobbyConfig && !configsEqual(prevLobbyConfig, lobby.config)) {
+      setDraft((cur) => {
+        if (!cur) return undefined;
+        return assignControllers({ ...cur, alpha: lobby.config.alpha, beta: lobby.config.beta }, lobby.members);
+      });
+    }
   }, [lobby, draft]);
   const [alphaTab, setAlphaTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaHeroTab, setBetaHeroTab] = useState<AlphaSourceTab>(() => (roster.length > 0 ? 'roster' : 'heroes'));
   const [betaTab, setBetaTab] = useState<BetaSourceTab>('encounters');
+  const [archetypeLevel, setArchetypeLevel] = useState<number>(5);
+  const [heroLevel, setHeroLevel] = useState<number | undefined>(undefined);
   const pageRef = useRef<HTMLDivElement>(null);
   const [drawer, setDrawer] = useState<TeamSide | null>(null);
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -186,7 +240,7 @@ export function BattleLobby(props: BattleLobbyProps) {
     page.querySelector('.bl-recruit[aria-expanded="true"]')?.scrollIntoView();
   }, [drawer]);
   const autoMatchCycle = useRef(initialConfig ? 0 : 1);
-  const betaManualRef = useRef(Boolean(initialConfig));
+  const betaManualRef = useRef(Boolean(initialConfig) && !preserveBetaAuto);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -361,6 +415,8 @@ export function BattleLobby(props: BattleLobbyProps) {
                           const v = e.target.value;
                           setSeedInput(v);
                           lastConfigSeed.current = v;
+                          // В онлайне не замораживаем весь BattleConfig в draft при временно пустом сиде.
+                          if (lobby && !v.trim()) return;
                           setConfig((c) => ({ ...c, seed: v }));
                         }}
                         data-battle-seed
@@ -533,6 +589,10 @@ export function BattleLobby(props: BattleLobbyProps) {
                       <HeroPickerBody
                         tab={alphaTab}
                         roster={roster}
+                        archetypeLevel={archetypeLevel}
+                        setArchetypeLevel={setArchetypeLevel}
+                        heroLevel={heroLevel}
+                        setHeroLevel={setHeroLevel}
                         disabled={config.alpha.length >= alphaCap}
                         t={t}
                         onAddCustom={(d) => addCustomDraft('alpha', d)}
@@ -720,6 +780,10 @@ export function BattleLobby(props: BattleLobbyProps) {
                           <HeroPickerBody
                             tab={betaHeroTab}
                             roster={roster}
+                            archetypeLevel={archetypeLevel}
+                            setArchetypeLevel={setArchetypeLevel}
+                            heroLevel={heroLevel}
+                            setHeroLevel={setHeroLevel}
                             disabled={config.beta.length >= betaCap}
                             t={t}
                             onAddCustom={(d) => addCustomDraft('beta', d)}
@@ -868,7 +932,7 @@ function SlotList(props: {
               <Avatar portrait={st.portrait} />
             </div>
             <div className="bl-slot__info">
-              <strong>{slotTitle(slot, props.t)}</strong>
+              <strong>{slotTitle(slot, props.t, content)}</strong>
               <small>{slotMeta(slot, st, props.t)}</small>
             </div>
             <select
@@ -925,6 +989,10 @@ function SlotList(props: {
 function HeroPickerBody(props: {
   tab: AlphaSourceTab;
   roster: readonly CharacterDraft[];
+  archetypeLevel: number;
+  setArchetypeLevel(level: number): void;
+  heroLevel: number | undefined;
+  setHeroLevel(level: number | undefined): void;
   disabled: boolean;
   t: Translate;
   onAddCustom(draft: CharacterDraft): void;
@@ -932,10 +1000,15 @@ function HeroPickerBody(props: {
   onOpenCreator?(): void;
 }) {
   const content = appContent();
-  const [archetypeLevel, setArchetypeLevel] = useState<number>(5);
-  const [heroLevel, setHeroLevel] = useState<number | undefined>(undefined);
-  const academyHeroes = useMemo(() => resolveAcademyHeroes(content, heroLevel), [content, heroLevel]);
-  const classArchetypes = useMemo(() => resolveClassArchetypes(content, archetypeLevel), [content, archetypeLevel]);
+  const { archetypeLevel, setArchetypeLevel, heroLevel, setHeroLevel } = props;
+  const academyHeroes = useMemo(
+    () => (props.tab === 'heroes' ? resolveAcademyHeroes(content, heroLevel) : []),
+    [props.tab, content, heroLevel],
+  );
+  const classArchetypes = useMemo(
+    () => (props.tab === 'archetypes' ? resolveClassArchetypes(content, archetypeLevel) : []),
+    [props.tab, content, archetypeLevel],
+  );
   if (props.tab === 'roster') {
     if (props.roster.length === 0) {
       return (
@@ -970,7 +1043,7 @@ function HeroPickerBody(props: {
               <span className="bl-pick__text">
                 <strong>{d.name}</strong>
                 <small>
-                  {cls ? props.t(cls.name) : d.classId} · {props.t('ui.creator.levelShort', { level: d.level })}
+                  {classDisplayName(cls, d.classId, props.t)} · {props.t('ui.creator.levelShort', { level: d.level })}
                   {statText}
                 </small>
               </span>
@@ -997,6 +1070,8 @@ function HeroPickerBody(props: {
               type="button"
               className="bl-levelbar__pill bl-levelbar__pill--default"
               aria-pressed={heroLevel === undefined}
+              title={props.t('ui.lobby.levelDefaultHint')}
+              aria-label={props.t('ui.lobby.levelDefaultHint')}
               onClick={() => setHeroLevel(undefined)}
               data-hero-level="default"
             >
@@ -1022,7 +1097,8 @@ function HeroPickerBody(props: {
         {items.map((item) => {
           const cls = content.classes[item.classId];
           const withoutSubclass = !isHeroes && cls !== undefined && item.level < cls.subclassLevel;
-          const label = withoutSubclass && cls ? props.t(cls.name) : props.t(`ui.archetype.${item.id}`);
+          const clsLabel = classDisplayName(cls, item.classId, props.t);
+          const label = withoutSubclass ? clsLabel : props.t(`ui.archetype.${item.id}`);
           return (
             <button
               type="button"
@@ -1037,8 +1113,8 @@ function HeroPickerBody(props: {
               <span className="bl-pick__text">
                 <strong>{label}</strong>
                 <small>
-                  {cls ? props.t(cls.name) : item.classId} · {props.t('ui.creator.levelShort', { level: item.level })} ·{' '}
-                  {props.t('ui.lobby.hp')}
+                  {withoutSubclass ? null : `${clsLabel} · `}
+                  {props.t('ui.creator.levelShort', { level: item.level })} · {props.t('ui.lobby.hp')}
                   {'\u00A0'}
                   {item.hp} · {props.t('ui.creator.acShort')}
                   {'\u00A0'}

@@ -48,12 +48,14 @@ import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './econom
 import { runEffects } from './run';
 import { ask, cloneState, PipelinePause, type Session, type WindowContext } from './session';
 import { EPS, lineOfSightFn, reachOf } from './targets';
+import { fireTriggers } from './triggers';
 
 /** Исход броска для предиката `outcome`. */
 export function rollOutcomeEvent(roll: RollBreakdown): EvalEvent['outcome'] {
   const ok = roll.outcome === 'success' || roll.outcome === 'critSuccess';
   if (roll.kind === 'attack') return roll.outcome === 'critSuccess' ? 'crit' : ok ? 'hit' : 'miss';
-  if (roll.kind === 'save') return ok ? 'saveSucceeded' : 'saveFailed';
+  if (roll.kind === 'save' || roll.kind === 'concentration' || roll.kind === 'deathSave')
+    return ok ? 'saveSucceeded' : 'saveFailed';
   return undefined;
 }
 
@@ -67,6 +69,8 @@ export function windowEvent(ctx: WindowContext): EvalEvent {
   if (ctx.roll) {
     const o = rollOutcomeEvent(ctx.roll);
     if (o) ev.outcome = o;
+    // An on-hit save is not an attack roll, even when its parent event was a hit.
+    if (ctx.roll.kind !== 'attack') delete ev.attack;
     ev.rollMode = ctx.roll.mode;
   }
   if (ctx.action !== undefined && ev.action === undefined) ev.action = ctx.action;
@@ -99,14 +103,21 @@ function inScope(state: GameState, session: Session, def: ReactionDef, c: Creatu
   if (c.id === ctx.actor || (def.window !== 'beforeAction' && def.window !== 'afterRoll' && c.id === ctx.target))
     return false;
   const d = toMeters(def.scope.observerWithin);
-  const near = (def.window === 'beforeAction' ? [ctx.actor] : [ctx.actor, ctx.target]).some((id) => {
+  const isSaveRoll = ctx.roll?.kind === 'save' || ctx.roll?.kind === 'concentration' || ctx.roll?.kind === 'deathSave';
+  const nearSubjects =
+    def.window === 'beforeAction'
+      ? [ctx.actor]
+      : isSaveRoll && ctx.target !== undefined
+        ? [ctx.target]
+        : [ctx.actor, ctx.target];
+  const near = nearSubjects.some((id) => {
     const o = id !== undefined ? state.entities[id] : undefined;
     return o !== undefined && creatureDistance(c, o) <= d + EPS;
   });
   if (!near) return false;
   if (def.scope.canSee) {
     const seeSubject =
-      (def.window === 'beforeDamage' || def.window === 'afterDamage' || def.window === 'reducedToZero') &&
+      (def.window === 'beforeDamage' || def.window === 'afterDamage' || def.window === 'reducedToZero' || isSaveRoll) &&
       ctx.target !== undefined
         ? 'target'
         : ctx.actor !== undefined
@@ -154,6 +165,11 @@ function eligible(
 ): boolean {
   const content = session.content;
   if (c.life.state !== 'alive') return false;
+  if (def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind') {
+    const roll = ctx.roll;
+    if (!roll || roll.who !== c.id || roll.kind !== 'check' || isSuccess(roll)) return false;
+    if (def.id === 'psiBolsteredKnack' && (!roll.skill || !c.proficiencies.skills[roll.skill])) return false;
+  }
   if (def.id === 'riposte') {
     const attacker = state.entities[roles.attacker ?? ''];
     if (!attacker || creatureDistance(c, attacker) > reachOf(state, c, content) + EPS) return false;
@@ -217,7 +233,9 @@ function payAndRun(
   const level = option !== undefined && Number.isFinite(Number(option)) ? Number(option) : undefined;
   const turn = draft.combat?.turn;
   const hellishUseSlot = def.id === 'hellishRebuke' && !canPay(draft, c, 'hellishRebuke', 1);
+  const payOnSuccess = def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind';
   for (const cost of def.cost) {
+    if (payOnSuccess) continue;
     if (hellishUseSlot && cost.res === 'hellishRebuke') {
       spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
       if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
@@ -243,6 +261,9 @@ function payAndRun(
       roles,
       window: ctx,
       dealer: c.id,
+      saveAction: def.id,
+      // Only the attacker's own on-hit effects inherit this hit's critical damage, never a counterattack.
+      crit: def.window === 'onHit' && c.id === ctx.actor && ctx.event?.outcome === 'crit',
       event: windowEvent(ctx),
       ...(level !== undefined ? { slotLevel: level } : def.id === 'hellishRebuke' ? { slotLevel: 2 } : {}),
     },
@@ -250,6 +271,43 @@ function payAndRun(
     ctx.roll ? { roll: ctx.roll } : undefined,
   );
   if (ctx.roll) refreshRoll(draft, session.content, ctx);
+  if (payOnSuccess && ctx.roll && isSuccess(ctx.roll)) {
+    for (const cost of def.cost) spend(draft, c.id, cost.res, cost.amount, undefined, out);
+  }
+  const actionDef = session.content.actions[def.id];
+  const isSpellReaction =
+    actionDef?.spell !== undefined ||
+    def.minSlotLevel !== undefined ||
+    def.cost.some((x) => x.res === 'spellSlot') ||
+    def.id === 'shield' ||
+    def.id === 'initiateShield' ||
+    def.id === 'counterspell' ||
+    def.id === 'absorbElements' ||
+    def.id === 'hellishRebuke';
+  if (isSpellReaction) {
+    const usedSlot = level ?? (def.id === 'hellishRebuke' ? 2 : (actionDef?.spell?.level ?? def.minSlotLevel ?? 1));
+    fireTriggers(
+      draft,
+      session,
+      {
+        on: 'actionResolved',
+        who: c.id,
+        as: 'actor',
+        roles: {
+          self: c.id,
+          caster: c.id,
+          ...(ctx.actor !== undefined && ctx.actor !== c.id ? { target: ctx.actor } : {}),
+        },
+        event: {
+          action: actionDef?.id ?? String(def.id),
+          slotLevel: usedSlot,
+          spentSlot: hellishUseSlot || def.cost.some((cost) => cost.res === 'spellSlot'),
+        },
+        ctx: { slotLevel: usedSlot },
+      },
+      out,
+    );
+  }
 }
 
 /**
@@ -335,7 +393,7 @@ function windowPass(
     if (!c0) continue;
     for (const rid of reactionsOf(draft, c0, content)) {
       const missile = window === 'afterRoll' && ctx.action === 'magicMissile' && !ctx.roll;
-      if (missile && rid !== 'shield') continue;
+      if (missile && rid !== 'shield' && rid !== 'initiateShield') continue;
       const reaction = content.reactions[rid];
       const def: ReactionDef | undefined =
         missile && reaction ? { ...reaction, if: { p: 'relation', a: 'self', b: 'target', is: 'self' } } : reaction;
@@ -404,7 +462,8 @@ export function adjustRoll(
   slotLevel?: number,
 ): void {
   if (effect.reroll) {
-    const fresh = roll.d20.map(() => rollDie(draft.rng, 20));
+    const count = effect.reroll === 'one' || roll.mode === 'normal' ? 1 : 2;
+    const fresh = Array.from({ length: count }, () => rollDie(draft.rng, 20));
     const best = roll.mode === 'disadvantage' ? Math.min(...fresh) : Math.max(...fresh);
     const next =
       effect.reroll === 'one' ? (fresh[0] ?? roll.kept) : roll.mode === 'normal' ? (fresh[0] ?? roll.kept) : best;

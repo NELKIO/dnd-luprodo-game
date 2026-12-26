@@ -50,9 +50,17 @@ export function evaluateDc(dc: DcExpr, ctx: DcContext): number {
     return value;
   }
   const who = subject(ctx, dc.of);
-  const pb = creaturePb(requireCreature(ctx.state, who), ctx.content);
+  const actor = requireCreature(ctx.state, who);
+  const pb = creaturePb(actor, ctx.content);
   const mod = (a: Ability) => abilityMod(abilityScore(ctx.state, who, ctx.content, a));
   const best = Math.max(mod('str'), mod('dex'));
+  if (dc.formula === 'telekinetic') {
+    const ability = actor.telekineticAbility ?? ctx.content.creatures[actor.templateId]?.telekineticAbility ?? 'wis';
+    return 8 + pb + mod(ability);
+  }
+  if (dc.formula === 'dexterity') return 8 + pb + mod('dex');
+  if (dc.formula === 'strength') return 8 + pb + mod('str');
+  if (dc.formula === 'psionic') return 8 + pb + mod('int');
   if (dc.formula === 'focus') return 8 + mod('wis') + pb;
   if (dc.formula === 'weaponMastery') return 8 + (ctx.attackAbility ? mod(ctx.attackAbility) : best) + pb;
   return 8 + pb + best;

@@ -3,7 +3,7 @@
  * Никаких зашитых имён или идентификаторов существ.
  */
 import type { ActionDef, ContentBundle, Creature, Effect, GameState } from '@luprodo/rules';
-import { attackInfoOf, queries } from '@luprodo/rules';
+import { attackInfoOf, queries, resolveBeastForm } from '@luprodo/rules';
 import { healEffectOf } from '../client/common';
 import { actionIds, actionRange, attackOf } from '../rulesAdapter';
 
@@ -128,7 +128,7 @@ export function classifyAction(
     return 'meleeAttack';
   }
 
-  if (def.tags.includes('harmful')) return 'singleHarmful';
+  if (def.id === 'knowYourEnemy' || def.tags.includes('harmful')) return 'singleHarmful';
 
   if (
     outcomes.some(
@@ -168,6 +168,10 @@ export function isRangedAction(
 
 /** Определение тактической роли существа исключительно по статам, экипировке, заклинаниям и действиям. */
 export function inferProfile(s: GameState, c: Creature, content: ContentBundle): TacticalProfile {
+  const poly = c.statuses.find((st) => st.statusId === 'polymorph');
+  if (poly && !resolveBeastForm(poly.params).harmless) return 'beast';
+  if (c.statuses.some((st) => st.statusId === 'wildShape')) return 'beast';
+
   const tpl = content.creatures[c.templateId];
   const ids = actionIds(s, c, content);
   const defs = ids.map((id) => content.actions[id]).filter((d): d is ActionDef => !!d);

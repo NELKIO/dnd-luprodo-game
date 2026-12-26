@@ -305,6 +305,7 @@ export const items: ItemDef[] = [
     costCp: gp(50),
     use: { action: 'drinkPotion', altActions: ['throwPotion'], consume: true },
   }),
+  A.item('poisonersKit', { kind: 'tool', weightLb: 2, costCp: gp(50) }),
   A.item('thievesTools', { kind: 'tool', weightLb: 1, costCp: gp(25) }),
   A.item('holySymbol', { kind: 'focus', slots: ['neck'], weightLb: 1, costCp: gp(5) }),
   A.item('spellbook', { icon: 'scroll', kind: 'gear', weightLb: 3, costCp: gp(50) }),

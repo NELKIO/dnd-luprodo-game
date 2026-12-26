@@ -66,6 +66,10 @@ function isCreature(x: unknown, key: string): boolean {
     isStrArr(x.features) &&
     isStrArr(x.actions) &&
     isStrArr(x.reactions) &&
+    (x.resilientAbility === undefined || oneOf(x.resilientAbility, ABILITIES)) &&
+    (x.telekineticAbility === undefined || oneOf(x.telekineticAbility, ['int', 'wis', 'cha'])) &&
+    (x.spellbook === undefined || isStrArr(x.spellbook)) &&
+    (x.preparedSpells === undefined || isStrArr(x.preparedSpells)) &&
     isObj(prof) &&
     isArr(prof.saves) &&
     isObj(prof.skills) &&

@@ -1,4 +1,5 @@
 import { ENCOUNTER_PRESETS, loadBundle, PUBLIC_PACKS, STAGE0_PACKS } from '@luprodo/content';
+import { footprintRadius } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import {
   buildCreatureTemplate,
@@ -180,8 +181,9 @@ describe('V5 fixes: 12 классов, заговоры, пресеты, хот�
         const me = curState.entities.druid!;
         const foe = curState.entities.foe!;
         const dist = Math.hypot(foe.pos.x - me.pos.x, foe.pos.z - me.pos.z);
-        if (dist > 2.2) {
-          const step = Math.min(curState.combat!.turn.movementLeft - 0.5, dist - 1.3);
+        const minGap = footprintRadius(me.size) + footprintRadius(foe.size) + 0.15;
+        if (dist > minGap + 0.8) {
+          const step = Math.min(curState.combat!.turn.movementLeft - 0.5, dist - minGap);
           const dx = (foe.pos.x - me.pos.x) / dist;
           const dz = (foe.pos.z - me.pos.z) / dist;
           battle.send({

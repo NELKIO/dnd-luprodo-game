@@ -191,7 +191,7 @@ export const statuses: StatusDef[] = [
   A.status('shieldOfFaith', { icon: 'shield', modifiers: [{ m: 'ac', add: 2 }] }),
   A.status('smiteOpening', { icon: 'divine-smite' }),
   A.status('thornsOpening', { icon: 'hail-of-thorns' }),
-  A.status('halfSpeed', { icon: 'slow', modifiers: [{ m: 'speed', multiply: 0.5 }] }),
+  A.status('halfSpeed', { icon: 'hourglass', modifiers: [{ m: 'speed', multiply: 0.5 }] }),
   A.status('quickenedSpellReady', { icon: 'quickened-spell', endsOn: [{ event: 'combatEnd' }] }),
   A.status('hexCaster', {
     icon: 'hex',
@@ -247,6 +247,19 @@ export const statuses: StatusDef[] = [
     icon: 'help',
     modifiers: [{ m: 'rollMode', on: { roll: 'check', ability: 'all' }, mode: 'advantage' }],
     endsOn: [{ event: 'checkRolled', as: 'actor' }],
+  }),
+  ...(['cunningStrikeTrip', 'cunningStrikePoison', 'cunningStrikeWithdraw'] as const).map((id) =>
+    A.status(id, {
+      groups: ['cunningStrike'],
+      stacking: { key: 'cunningStrike', policy: 'replace' },
+      endsOn: [{ event: 'combatEnd' }],
+    }),
+  ),
+  A.status('cunningPoison', {
+    icon: 'poisoned',
+    groups: ['poison'],
+    implies: ['poisoned'],
+    endsOn: [{ saveAt: 'endOfTurn', ability: 'con', dc: { formula: 'dexterity', of: 'source' } }],
   }),
   A.status('steadyAim', {
     icon: 'steady-aim',
@@ -377,7 +390,6 @@ export const statuses: StatusDef[] = [
   A.status('wildShape', {
     icon: 'wild-shape',
     modifiers: [
-      { m: 'speed', add: { ft: 10 } },
       { m: 'block', what: 'spellcasting' },
       { m: 'ac', formula: { base: 13, abilities: [] } },
       {
@@ -463,19 +475,23 @@ export const statuses: StatusDef[] = [
     modifiers: [{ m: 'rollBonus', on: { roll: 'save', ability: 'all' }, value: { dice: '1d4' } }],
   }),
   // ─── Статусы 6–8 уровней и заклинаний 4-го круга (SRD 5.2.1) ───
-  A.status('instinctivePounce', {
-    icon: 'dash',
-    modifiers: [{ m: 'speed', multiply: 1.5 }],
-  }),
+  A.status('instinctivePounce', { icon: 'dash' }),
+  A.status('divineStrike_necrotic', { icon: 'magic', groups: ['divineStrike'] }),
+  ...['cold', 'fire', 'thunder'].map((type) =>
+    A.status(`primalStrike_${type}`, { icon: 'magic', groups: ['primalStrike'] }),
+  ),
   A.status('multiattackDefense', {
     icon: 'shield',
-    modifiers: [{ m: 'ac', add: 4 }],
+    stacking: { policy: 'stackInstances' },
+    modifiers: [when(ownAttacks('disadvantage'), { p: 'relation', a: 'target', b: 'source', is: 'self' })],
   }),
   A.status('banished', {
     icon: 'banishment',
     groups: ['magical'],
     implies: ['incapacitated'],
     modifiers: [{ m: 'tag', tags: ['banished'] }],
+    permanentBanish: true,
+    endsOn: [{ saveAt: 'endOfTurn', ability: 'cha', dc: { spellSave: 'source' } }],
   }),
   A.status('compelled', {
     icon: 'compulsion',
@@ -485,32 +501,45 @@ export const statuses: StatusDef[] = [
   A.status('confused', {
     icon: 'confusion',
     groups: ['magical'],
-    modifiers: [{ m: 'block', what: 'reactions' }],
+    modifiers: [
+      { m: 'block', what: 'reactions' },
+      { m: 'block', what: 'bonusActions' },
+    ],
     endsOn: [{ saveAt: 'endOfTurn', ability: 'wis', dc: { spellSave: 'source' } }],
   }),
-  A.status('conjureMinorElementals', {
-    icon: 'fire-bolt',
-    groups: ['magical'],
-    modifiers: [
-      {
-        m: 'damageBonus',
-        on: {},
-        type: 'fire',
-        value: { table: 'conjureMinorElementalsDice', by: 'slotLevel' },
-        when: { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 15 } },
-      },
-    ],
-    auras: [
-      {
-        id: 'conjureMinorElementals',
-        radius: { ft: 15 },
-        affects: 'enemies',
-        modifiers: [{ m: 'movementCost', multiply: 2 }],
-      },
-    ],
-  }),
+  ...(
+    [
+      ['conjureMinorElementals', 'fire'],
+      ['conjureMinorElementalsCold', 'cold'],
+      ['conjureMinorElementalsLightning', 'lightning'],
+      ['conjureMinorElementalsAcid', 'acid'],
+    ] as const
+  ).map(([id, type]) =>
+    A.status(id, {
+      icon: 'conjure-minor-elementals',
+      groups: ['magical'],
+      stacking: { key: 'conjureMinorElementals', policy: 'replace' },
+      modifiers: [
+        {
+          m: 'damageBonus',
+          on: {},
+          type,
+          value: { table: 'conjureMinorElementalsDice', by: 'slotLevel' },
+          when: { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 15 } },
+        },
+      ],
+      auras: [
+        {
+          id: 'conjureMinorElementals',
+          radius: { ft: 15 },
+          affects: 'enemies',
+          modifiers: [{ m: 'movementCost', multiply: 2 }],
+        },
+      ],
+    }),
+  ),
   A.status('conjureWoodlandBeings', {
-    icon: 'spirit-guardians',
+    icon: 'conjure-woodland-beings',
     groups: ['magical'],
     modifiers: [{ m: 'grant', actions: ['cunningDisengage'] }],
     auras: [
@@ -571,12 +600,12 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('deathWard', {
-    icon: 'shield',
+    icon: 'death-ward',
     groups: ['magical'],
     modifiers: [{ m: 'tag', tags: ['deathWard'] }],
   }),
   A.status('divinationOmen', {
-    icon: 'bless',
+    icon: 'divination',
     groups: ['magical'],
     modifiers: [{ m: 'rollMode', on: { roll: 'd20Test' }, mode: 'advantage' }],
     auras: [
@@ -594,7 +623,7 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('dominated', {
-    icon: 'charmed',
+    icon: 'dominate-beast',
     groups: ['magical', 'charm'],
     implies: ['charmed'],
     modifiers: [{ m: 'tag', tags: ['dominated'] }],
@@ -616,7 +645,7 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('fireShieldWarm', {
-    icon: 'fireball',
+    icon: 'fire-shield',
     groups: ['magical'],
     stacking: { key: 'fireShield', policy: 'replace' },
     modifiers: [{ m: 'resistance', types: ['cold'], level: 'resist' }],
@@ -635,7 +664,7 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('fireShieldChill', {
-    icon: 'frost-armor',
+    icon: 'fire-shield',
     groups: ['magical'],
     stacking: { key: 'fireShield', policy: 'replace' },
     modifiers: [{ m: 'resistance', types: ['fire'], level: 'resist' }],
@@ -654,7 +683,7 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('freedomOfMovement', {
-    icon: 'dash',
+    icon: 'freedom-of-movement',
     groups: ['magical'],
     modifiers: [
       { m: 'tag', tags: ['freedomOfMovement'] },
@@ -662,7 +691,7 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('greaterInvisibility', {
-    icon: 'invisible',
+    icon: 'greater-invisibility',
     groups: ['magical'],
     implies: ['invisible'],
   }),
@@ -683,7 +712,7 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('phantasmalKiller', {
-    icon: 'frightened',
+    icon: 'phantasmal-killer',
     groups: ['magical'],
     implies: ['frightened'],
     triggers: [
@@ -710,11 +739,11 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('polymorph', {
-    icon: 'wild-shape',
+    icon: 'polymorph',
     groups: ['magical'],
   }),
   A.status('resilientSphere', {
-    icon: 'shield',
+    icon: 'resilient-sphere',
     groups: ['magical'],
     modifiers: [
       { m: 'tag', tags: ['enclosedSphere'] },
@@ -722,12 +751,12 @@ export const statuses: StatusDef[] = [
     ],
   }),
   A.status('stoneskin', {
-    icon: 'shield',
+    icon: 'stoneskin',
     groups: ['magical'],
     modifiers: [{ m: 'resistance', types: ['bludgeoning', 'piercing', 'slashing'], level: 'resist' }],
   }),
   A.status('arcaneEye', {
-    icon: 'search',
+    icon: 'arcane-eye',
     groups: ['magical'],
     modifiers: [
       { m: 'rollMode', on: { roll: 'check', ability: 'wis', skill: 'perception' }, mode: 'advantage' },

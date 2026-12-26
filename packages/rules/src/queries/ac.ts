@@ -36,9 +36,11 @@ export function acOf(state: GameState, who: EntityId, content: ContentBundle): n
   const dex = mod('dex');
 
   const polymorphed = mods.some((a) => a.mod.m === 'tag' && a.mod.tags.includes('polymorphed'));
-  const armor = polymorphed ? undefined : equippedItem(state, c, 'body', content)?.def.armor;
+  const wildShaped = c.statuses.some((s) => s.statusId === 'wildShape');
+  const beastForm = polymorphed || wildShaped;
+  const armor = beastForm ? undefined : equippedItem(state, c, 'body', content)?.def.armor;
   const tpl = templateOf(c, content);
-  const statBlock = polymorphed ? undefined : tpl?.ac?.value;
+  const statBlock = beastForm ? undefined : tpl?.ac?.value;
   const statusBases: number[] = [];
   const otherBases: number[] = [armor ? armor.base + dexTerm(dex, dexCap(armor)) : (statBlock ?? 10 + dex)];
   for (const a of mods) {
@@ -54,7 +56,7 @@ export function acOf(state: GameState, who: EntityId, content: ContentBundle): n
   }
   let ac = polymorphed && statusBases.length > 0 ? Math.max(...statusBases) : Math.max(...otherBases);
 
-  if (!polymorphed) {
+  if (!beastForm) {
     for (const { def } of equippedItems(state, c, content)) ac += def.shield?.bonus ?? 0;
   }
   if (c.summon?.slotLevel !== undefined && tpl?.summonScaling?.acPerSlotAbove) {

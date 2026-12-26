@@ -1117,7 +1117,7 @@ describe('5. Polymorph & Enhanced Wild Shape (Moon Druid L6)', () => {
       content,
       [],
     );
-    expect(s.entities.h?.hp.temp).toBe(157);
+    expect(s.entities.h?.hp.temp).toBe(168);
     expect(s.entities.h?.size).toBe('huge');
     expect(queries.abilityScore(s, 'h', content, 'str')).toBe(23);
     expect(queries.abilityScore(s, 'h', content, 'con')).toBe(18);
@@ -1135,10 +1135,10 @@ describe('5. Polymorph & Enhanced Wild Shape (Moon Druid L6)', () => {
     expect(validateAction(s, 'h', 'dash', {}, {}, content).ok).toBe(true);
 
     // Dropping temp HP to 0 reverts Polymorph and carries overflow damage to normal HP
-    applyDamage(s, 'h', { amount: 162, type: 'bludgeoning', crit: false, parts: [], source: 'f' }, content, []);
+    applyDamage(s, 'h', { amount: 173, type: 'bludgeoning', crit: false, parts: [], source: 'f' }, content, []);
     expect(s.entities.h?.statuses.some((st) => st.statusId === 'polymorph')).toBe(false);
     expect(s.entities.h?.hp.temp).toBe(0);
-    expect(s.entities.h?.hp.current).toBe(40); // 45 - (162 - 157)
+    expect(s.entities.h?.hp.current).toBe(40); // 45 - (173 - 168)
     expect(s.entities.h?.size).toBe('medium');
     expect(queries.abilityScore(s, 'h', content, 'str')).toBe(8);
     expect(queries.ac(s, 'h', content)).toBe(18);
@@ -1406,7 +1406,8 @@ describe('10. Line/Wall Hazards, Ring Hazards, Movable Hazards & Sickening Radia
     });
     expect(s.hazards).toHaveLength(1);
     expect(s.hazards[0]?.shape).toBe('line');
-    expect(s.hazards[0]?.end?.x).toBeCloseTo(20, 4); // 2 + 18m (60 ft)
+    expect(s.hazards[0]?.center.x).toBeCloseTo(-7, 4); // 2 - 9m (centered 60 ft line)
+    expect(s.hazards[0]?.end?.x).toBeCloseTo(11, 4); // 2 + 9m (centered 60 ft line)
     expect(s.entities.on?.hp.current).toBe(80); // failed save -> 20 fire
     expect(s.entities.ev?.hp.current).toBe(90); // failed save WITH Evasion -> half (10) fire!
     expect(s.entities.off?.hp.current).toBe(100); // far from wall -> untouched!

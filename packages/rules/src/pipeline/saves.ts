@@ -16,19 +16,22 @@ import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
+import { abilityMod } from '../math/abilities';
 import { evaluateDc } from '../math/dc';
 import { collectModifiers, levelFactor } from '../modifiers/collect';
+import { abilityScore } from '../queries/abilities';
 import { templateOf } from '../queries/creature';
 import { saveBonus, spellSaveDc } from '../queries/save';
-import { d20Test } from '../rolls/d20';
+import { d20Test, recomputeOutcome } from '../rolls/d20';
+import { rollSave } from '../rolls/save';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, ContentBundle } from '../types/content';
 import type { Ability, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { GameEvent, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
-import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
+import { addGroup, type DamageGroup, dealDamage, isTargetDamage, rollGroups } from './damage';
 import { runEffects } from './run';
-import { cloneState, type Session, type WindowContext } from './session';
+import { cloneState, type Session } from './session';
 import { revealBySearch } from './stealth';
 import { coverAgainst, coverBonus, type ResolvedArea } from './targets';
 import { fireTriggers } from './triggers';
@@ -79,7 +82,9 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
   if (a.actor && a.def.spell && groups.length > 0) {
     const firstType = groups[0]?.type;
     const vctx = valueContext(draft, content, a.base);
-    const spellMods = collectModifiers(draft, a.actor.id, content, { event: a.event });
+    const dmgTypes = groups.filter((g) => g.amount > 0).map((g) => g.type);
+    const bonusEvent: EvalEvent = { ...a.event, ...(dmgTypes.length ? { damageTypes: dmgTypes } : {}) };
+    const spellMods = collectModifiers(draft, a.actor.id, content, { event: bonusEvent });
     for (const m of spellMods) {
       if (m.mod.m !== 'damageBonus' || m.mod.on.attack !== 'spell') continue;
       const type = m.mod.type ?? firstType;
@@ -102,6 +107,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
           draft.rng,
           false,
           type,
+          a.def.id,
         ),
       );
     }
@@ -121,10 +127,13 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
   const potent =
     a.actor !== undefined && a.def.spell?.level === 0 && hasTag(draft, a.actor.id, content, 'potentCantrip');
   const halfOnSuccess = success === 'half' || (potent && groups.length > 0);
-  const sculptActive =
-    a.actor !== undefined &&
-    ((a.def.spell?.school === 'evocation' && hasTag(draft, a.actor.id, content, 'sculptSpells')) ||
-      (a.def.spell !== undefined && hasTag(draft, a.actor.id, content, 'carefulSpell')));
+  let sculptRemaining =
+    a.actor && a.def.spell?.school === 'evocation' && hasTag(draft, a.actor.id, content, 'sculptSpells')
+      ? 1 + (a.base.slotLevel ?? a.def.spell.level)
+      : 0;
+  const careful = a.actor && a.def.spell && hasTag(draft, a.actor.id, content, 'carefulSpell');
+  if (careful && a.actor)
+    sculptRemaining = Math.max(sculptRemaining, 1, abilityMod(abilityScore(draft, a.actor.id, content, 'cha')));
   const source = a.actor?.id ?? a.sourceId;
   for (const id of [...new Set(a.targets.entities)]) {
     const t = draft.entities[id];
@@ -138,38 +147,24 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       const cover = coverBonus(coverAgainst(draft, session.map, a.origin, t, a.actor ? [a.actor.id] : []));
       if (cover > 0) mods.push({ label: 'rules.roll.cover', value: cover });
     }
-    const sculpted = sculptActive && a.actor !== undefined && relationOf(a.actor, t) === 'ally';
-    const roll = d20Test(
+    const sculpted = sculptRemaining > 0 && a.actor !== undefined && relationOf(a.actor, t) === 'ally';
+    if (sculpted) sculptRemaining--;
+    const roll = rollSave(
       draft,
       {
         kind: 'save',
         who: id,
+        source,
         ability,
         target: { kind: 'DC', value: dc },
         mods,
-        event: a.event,
-        ...(sculpted ? { auto: 'success' as const } : {}),
+        event: { ...a.event, action: a.def.id, slotLevel: a.base.slotLevel ?? a.event.slotLevel },
+        ...(sculpted ? { auto: 'success' } : {}),
       },
       content,
-    );
-    emit(draft, out, { t: 'roll', roll: cloneState(roll) });
-    endStatusesOnEvent(
-      draft,
-      id,
-      'saveRolled',
-      { as: 'actor', ...(source !== undefined ? { roles: { source } } : {}), event: a.event },
-      content,
       out,
+      session.hooks(),
     );
-    const wctx: WindowContext = {
-      ...(source !== undefined ? { actor: source } : {}),
-      target: id,
-      action: a.def.id,
-      roll,
-      event: a.event,
-      ...(a.base.slotLevel !== undefined ? { slotLevel: a.base.slotLevel } : {}),
-    };
-    afterRollWindow(draft, session, wctx, out);
     const saved = roll.outcome === 'success' || roll.outcome === 'critSuccess';
     const evasion =
       ability === 'dex' &&
@@ -179,15 +174,16 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       hasTag(draft, id, content, 'evasion');
     const event: EvalEvent = { ...a.event, outcome: saved ? 'saveSucceeded' : 'saveFailed' };
     const ctx: EffectContext = { ...a.base, roles: { ...a.base.roles, target: id }, event };
-    const deal = (g: DamageGroup[]) => {
-      if (g.length === 0) return;
+    const deal = (halfOnSave: boolean) => {
+      if (groups.length === 0) return;
       dealDamage(
         draft,
         session,
         {
           ...(source !== undefined ? { source } : {}),
           target: id,
-          groups: cloneState(g),
+          groups: cloneState(groups),
+          halfOnSave,
           crit: false,
           event,
           action: a.def.id,
@@ -196,11 +192,11 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       );
     };
     if (!saved) {
-      deal(evasion ? halve(groups) : groups);
+      deal(evasion);
       const remaining = draft.entities[id];
       if (remaining && remaining.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
     } else {
-      if (halfOnSuccess && !evasion && !sculpted) deal(halve(groups));
+      if (halfOnSuccess && !evasion && !sculpted) deal(true);
       if (draft.entities[id] && Array.isArray(success)) runEffects(draft, session, success, ctx, out);
     }
   }
@@ -290,11 +286,18 @@ export function resolveContest(
     const other = roles[res.vs.who] ?? id;
     const skill = res.vs.skill !== undefined ? { skill: res.vs.skill } : {};
     const mine = d20Test(draft, { kind: 'check', who: actor.id, ability: res.vs.ability, ...skill, event }, content);
-    emit(draft, out, { t: 'roll', roll: cloneState(mine) });
-    checkRolled(draft, session, actor.id, event, out);
     const theirs = d20Test(draft, { kind: 'check', who: other, ability: res.vs.ability, ...skill, event }, content);
-    emit(draft, out, { t: 'roll', roll: cloneState(theirs) });
-    checkRolled(draft, session, other, event, out);
+    // Ties belong to the defender. Give each window the opposing total, including earlier adjustments.
+    for (const [roll, opponent, margin] of [
+      [mine, theirs, 1],
+      [theirs, mine, 0],
+    ] as const) {
+      roll.target = { kind: 'DC', value: opponent.total + margin };
+      recomputeOutcome(draft, roll);
+      emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+      checkRolled(draft, session, roll.who, event, out);
+      afterRollWindow(draft, session, { actor: roll.who, target: opponent.who, action: def.id, roll, event }, out);
+    }
     const fx = mine.total > theirs.total ? def.outcomes.onCheckSuccess : def.outcomes.onCheckFail;
     runEffects(draft, session, fx, { ...base, roles }, out);
   }

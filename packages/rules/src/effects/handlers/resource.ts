@@ -53,6 +53,14 @@ export function resourceEffect(
     if (r.byLevelMax && i >= r.byLevelMax.length) return;
     const slots = r.byLevel ?? [];
     while (slots.length <= i) slots.push(0);
+    if (ctx.event?.action === 'createSlot' && effect.res === 'spellSlot' && r.byLevelMax && want === 1) {
+      r.createdSlots ??= r.byLevelMax.map(() => 0);
+      const created = r.createdSlots;
+      created[i] = (created[i] ?? 0) + 1;
+      r.byLevelMax[i] = (r.byLevelMax[i] ?? 0) + 1;
+      r.max++;
+      delta = 1;
+    }
     const available = slots[i] ?? 0;
     delta = Math.max(-available, Math.min(delta, (r.byLevelMax?.[i] ?? r.max) - available));
     slots[i] = (slots[i] ?? 0) + delta;
@@ -84,7 +92,11 @@ function turnResource(
   let delta = 0;
   if (effect.res === 'action') {
     if (turn.actorId !== who || want === 0) return;
-    turn.actionUsed -= want;
+    if (ctx.event?.action === 'actionSurge' && want > 0) {
+      turn.surgeActionsLeft = (turn.surgeActionsLeft ?? 0) + want;
+    } else {
+      turn.actionUsed -= want;
+    }
     delta = want;
   } else if (want < 0 && !turn.reactionUsed[who]) {
     turn.reactionUsed = { ...turn.reactionUsed, [who]: true };

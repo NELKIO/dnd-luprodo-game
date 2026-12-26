@@ -1,4 +1,3 @@
-import { FEAT_ABILITY_OPTIONS } from '@luprodo/content';
 import {
   type Ability,
   type ActionId,
@@ -10,11 +9,16 @@ import {
   compileMap,
   createInitialState,
   evaluateValue,
+  FEAT_ABILITY_OPTIONS,
+  FEAT_PREREQUISITES,
   type Grant,
+  INVOCATION_MIN_LEVEL,
   type ItemDef,
   SKILL_ABILITY,
   type Skill,
+  savantOptions,
   type WeaponFilter,
+  WIZARD_PREPARED,
 } from '@luprodo/rules';
 
 export const skills = Object.keys(SKILL_ABILITY) as Skill[];
@@ -51,8 +55,10 @@ export function inspectTemplate(template: CreatureTemplate, bundle: ContentBundl
   return { state, content, roles: { self: 'hero' } };
 }
 
-export const MAX_CHARACTER_LEVEL = 8;
+export { MAX_CHARACTER_LEVEL } from '@luprodo/rules';
 export const CREATOR_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+
+export { checkFeatPrerequisite, FEAT_PREREQUISITES, type FeatPrerequisite, INVOCATION_MIN_LEVEL } from '@luprodo/rules';
 
 export interface FeatSlotSelection {
   featId?: string;
@@ -76,6 +82,7 @@ export interface LevelSelections {
   primalOrderId?: string;
   blessedStrikesId?: string;
   elementalFuryId?: string;
+  elementalAffinityId?: string;
   maneuverIds?: string[];
   invocationIds?: string[];
   metamagicIds?: string[];
@@ -89,6 +96,11 @@ export interface LevelSelections {
   extraFeats?: Record<number, FeatSlotSelection>;
   skills?: Skill[];
   expertiseSkills?: Skill[];
+  spells?: ActionId[];
+  /** Wizard only. Omitted on legacy drafts; an explicit empty list prepares nothing. */
+  preparedSpells?: ActionId[];
+  savantSpells?: ActionId[];
+  studentSkill?: Skill;
   magicalDiscoveriesSpells?: ActionId[];
 }
 
@@ -96,7 +108,7 @@ const isSkill = (s: string): s is Skill => typeof s === 'string' && Object.hasOw
 const armorProfs = new Set(['light', 'medium', 'heavy', 'shield']);
 const tradition = (id: string) => (id === 'magicInitiate' ? 'magicInitiateWizard' : id);
 
-function spellLevel(content: ContentBundle, id: ActionId) {
+export function spellLevel(content: ContentBundle, id: ActionId) {
   const reaction = content.reactions[id];
   const slot = reaction?.cost.find((r) => r.res === 'spellSlot');
   return (
@@ -115,8 +127,6 @@ function pickMany<T extends string>(options: T[], ids: T[] | undefined, limit: n
   return Array.isArray(ids) ? ids.filter((id) => options.includes(id)).slice(0, limit) : [];
 }
 
-const LEVEL5_INVOCATIONS = new Set(['thirstingBlade', 'eldritchSmite', 'investmentOfTheChainMaster']);
-
 function resolveFeatures(
   content: ContentBundle,
   level: number,
@@ -124,6 +134,7 @@ function resolveFeatures(
   levels: { level: number; choices?: Choice[] }[],
   grants: Grant[],
   choices: Choice[],
+  classSaves: readonly Ability[],
 ) {
   const list = (id: string) => content.lists[id]?.items ?? [];
   // Repeated choices (invocations at 1/2/5/7, maneuvers at 3/7, fighting styles at 1/7) add picks, not duplicate options.
@@ -144,13 +155,14 @@ function resolveFeatures(
   const primalOrders = pool('primalOrder').options;
   const blessedStrikesOptions = pool('blessedStrikes').options;
   const elementalFuryOptions = pool('elementalFury').options;
+  const elementalAffinityOptions = pool('elementalAffinity').options;
   const { options: maneuvers, limit: maneuverLimit } = pool('maneuvers');
   const extInvocations = pool('invocations');
   const coreInvocations = pool('invocationsL7');
   const invocationLimit = extInvocations.limit > 0 ? extInvocations.limit : coreInvocations.limit;
   const invocations =
     extInvocations.limit > 0
-      ? extInvocations.options.filter((id) => level >= 5 || !LEVEL5_INVOCATIONS.has(id))
+      ? extInvocations.options.filter((id) => level >= (INVOCATION_MIN_LEVEL[id] ?? 1))
       : coreInvocations.options.filter((id) => !grantedFeatureIds.has(id));
   const { options: metamagic, limit: metamagicLimit } = pool('metamagic');
   const species = typeof d.speciesId === 'string' ? content.species[d.speciesId] : undefined;
@@ -162,12 +174,20 @@ function resolveFeatures(
         ? { featId: d.featId, featAbility: d.featAbility, asiBonuses: d.asiBonuses }
         : d.extraFeats?.[slotLevel];
     const slotFeatId = raw?.featId && feats.includes(raw.featId) ? raw.featId : undefined;
-    const slotFeatAbilities = slotFeatId ? [...(FEAT_ABILITY_OPTIONS[slotFeatId] ?? [])] : [];
+    const slotFeatAbilities = slotFeatId
+      ? [...(FEAT_ABILITY_OPTIONS[slotFeatId] ?? [])].filter(
+          (ab) => slotFeatId !== 'resilient' || !classSaves.includes(ab),
+        )
+      : [];
     const slotFeatAbility =
       raw?.featAbility && slotFeatAbilities.includes(raw.featAbility)
         ? raw.featAbility
         : slotFeatId === 'resilient'
-          ? 'con'
+          ? slotFeatAbilities.includes('con')
+            ? 'con'
+            : slotFeatAbilities.includes('wis')
+              ? 'wis'
+              : slotFeatAbilities[0]
           : slotFeatAbilities[0];
     return {
       level: slotLevel,
@@ -207,6 +227,7 @@ function resolveFeatures(
   const divineOrderId = pick(divineOrders, d.divineOrderId);
   const blessedStrikesId = pick(blessedStrikesOptions, d.blessedStrikesId);
   const elementalFuryId = pick(elementalFuryOptions, d.elementalFuryId);
+  const elementalAffinityId = pick(elementalAffinityOptions, d.elementalAffinityId);
   const maneuverIds = pickMany(maneuvers, d.maneuverIds, maneuverLimit);
   const invocationIds = pickMany(invocations, d.invocationIds, invocationLimit);
   const metamagicIds = pickMany(metamagic, d.metamagicIds, metamagicLimit);
@@ -219,6 +240,7 @@ function resolveFeatures(
       primalOrderId,
       blessedStrikesId,
       elementalFuryId,
+      elementalAffinityId,
       ...maneuverIds,
       ...invocationIds,
       ...metamagicIds,
@@ -247,6 +269,8 @@ function resolveFeatures(
     blessedStrikesId,
     elementalFuryOptions,
     elementalFuryId,
+    elementalAffinityOptions,
+    elementalAffinityId,
     speciesLineages,
     speciesLineageId: lineage,
     originFeats,
@@ -281,7 +305,7 @@ export function levelOptions(
   const grants = levels.flatMap((l) => l.grants ?? []);
   const choices = levels.flatMap((l) => l.choices ?? []);
   const list = (id: string) => content.lists[id]?.items ?? [];
-  const resolved = resolveFeatures(content, level, d, levels, grants, choices);
+  const resolved = resolveFeatures(content, level, d, levels, grants, choices, cls.saves);
   const { features } = resolved;
   const featureGrants = features.flatMap((id) => {
     const grant = content.features[id]?.grants;
@@ -405,10 +429,22 @@ export function levelOptions(
     spellChoices.reduce((n, c) => n + (c.maxLevel === 0 ? c.count : 0), 0) +
     Number(features.includes('divineOrderThaumaturge') || features.includes('primalOrderMagician'));
   const spellLimit = leveled.reduce((n, c) => n + c.count, 0);
+  const preparedSpellLimit = cls.id === 'wizard' ? (WIZARD_PREPARED[level - 1] ?? 0) : 0;
+  const book = pickMany(spells, d.spells ?? [], spellLimit);
+  const savantPool = features.includes('evocationSavant')
+    ? savantOptions(content).filter((id) => !alwaysPreparedSpells.includes(id) && !book.includes(id))
+    : [];
+  const savantSpells = pickMany(savantPool, d.savantSpells, 2);
+  const preparationOptions = preparedSpellLimit
+    ? [...book, ...savantSpells].filter((id) => !alwaysPreparedSpells.includes(id))
+    : [];
+  // Old drafts have only a book. Keep its order and skip free grants when filling the active subset.
+  const preparedSpells = pickMany(preparationOptions, d.preparedSpells, preparedSpellLimit);
   const classSkills = list(cls.proficiencies.skills.from).filter(isSkill);
   const extraSkillCount = Number(features.includes('skillful'));
   const selectedSkills = Array.isArray(d.skills) ? d.skills.filter(isSkill) : [];
-  const proficientSkills = unique([...selectedSkills, ...bonusProfs.filter(isSkill)]);
+  const fixedSkills = bonusProfs.filter(isSkill);
+  const proficientSkills = unique([...selectedSkills, ...fixedSkills]);
   // v1 drafts contain just background + class skills. Fill Skillful without
   // changing their serialized selections or duplicating a fixed proficiency.
   const bg = typeof d.backgroundId === 'string' ? content.backgrounds[d.backgroundId] : undefined;
@@ -416,6 +452,16 @@ export function levelOptions(
     const extra = skills.find((s) => !proficientSkills.includes(s));
     if (extra) proficientSkills.push(extra);
   }
+  const studentOptions = features.includes('studentOfWar')
+    ? classSkills.filter((s) => !proficientSkills.includes(s) && !bg?.skills.includes(s))
+    : [];
+  const studentSkill =
+    d.studentSkill && studentOptions.includes(d.studentSkill)
+      ? d.studentSkill
+      : studentOptions.includes('history')
+        ? 'history'
+        : studentOptions[0];
+  if (studentSkill) proficientSkills.push(studentSkill);
   const expertise = choices.flatMap((c) => (c.c === 'expertise' ? [c] : []));
   const expertiseLimit = expertise.reduce((n, c) => n + c.count, 0);
   const eligible = unique(expertise.flatMap((c) => list(c.from))).filter(isSkill);
@@ -423,6 +469,11 @@ export function levelOptions(
   const expertiseSkills = pickMany(expertiseOptions, d.expertiseSkills, expertiseLimit);
   return {
     ...resolved,
+    fixedSkills,
+    studentOptions,
+    studentSkill,
+    savantPool,
+    savantSpells,
     expertiseSkills,
     expertiseOptions,
     expertiseLimit,
@@ -445,6 +496,9 @@ export function levelOptions(
     spells,
     cantripLimit,
     spellLimit,
+    preparedSpellLimit,
+    preparationOptions,
+    preparedSpells,
     magicalDiscoveriesOptions,
     magicalDiscoveriesLimit,
     magicalDiscoveriesSpells,
@@ -484,6 +538,7 @@ export function getCreatorCatalog(content: ContentBundle) {
     classes,
     feats: featureList('levelFourFeats'),
     featAbilityOptions,
+    featPrerequisites: FEAT_PREREQUISITES,
     originFeats: featureList('originFeats'),
     magicInitiateTraditions: featureList('magicInitiateTraditions'),
     speciesLineagesBySpecies,

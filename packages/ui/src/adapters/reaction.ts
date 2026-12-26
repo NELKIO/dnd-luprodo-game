@@ -3,7 +3,7 @@
  * превью урона/эффекта боевых реакций (Адское возмездие, Ответный удар и т. п.) и исход атаки.
  */
 import type { GameSession, TooltipRef, UiText } from '@luprodo/game';
-import type { DamageType, EntityId, ReactionPolicy } from '../gameTypes';
+import type { DamageType, EntityId, GameState, ReactionPolicy } from '../gameTypes';
 import { roman } from '../i18n/useT';
 
 export interface ReactionEffectPreview {
@@ -59,14 +59,61 @@ function lookupScaleTable(content: GameSession['content'], tableId: string, at: 
   return value === undefined ? undefined : String(value);
 }
 
-function extractDiceExpr(expr: unknown, content: GameSession['content'], slotLevel: number): string | undefined {
+function resolveTableValue(
+  content: GameSession['content'],
+  state: Readonly<GameState>,
+  whoId: EntityId,
+  tableId: string,
+  by: unknown,
+  slotLevel: number,
+): string | undefined {
+  if (by === undefined || by === 'slotLevel') {
+    return lookupScaleTable(content, tableId, slotLevel);
+  }
+  const ent = state.entities[whoId];
+  if (!ent) return undefined;
+  if (by === 'level' || by === 'characterLevel') {
+    const totalLv = ent.classes.reduce((sum, cl) => sum + cl.level, 0);
+    return lookupScaleTable(content, tableId, totalLv);
+  }
+  if (by && typeof by === 'object') {
+    const selector = by as Record<string, unknown>;
+    if (typeof selector.classLevel === 'string') {
+      const clsLv = ent.classes.find((cl) => cl.classId === selector.classLevel)?.level ?? 0;
+      return lookupScaleTable(content, tableId, clsLv);
+    }
+    if (typeof selector.resource === 'string') {
+      const cur = ent.resources[selector.resource]?.current ?? 0;
+      return lookupScaleTable(content, tableId, cur);
+    }
+  }
+  return undefined;
+}
+
+function extractDiceExpr(
+  expr: unknown,
+  content: GameSession['content'],
+  slotLevel: number,
+  state: Readonly<GameState>,
+  whoId: EntityId,
+): string | undefined {
   if (!expr || typeof expr !== 'object') return undefined;
   const o = expr as Record<string, unknown>;
   if (typeof o.dice === 'string') return o.dice;
-  if (typeof o.half === 'object' && o.half !== null) return extractDiceExpr(o.half, content, slotLevel);
+  if (typeof o.half === 'object' && o.half !== null) {
+    return extractDiceExpr(o.half, content, slotLevel, state, whoId);
+  }
+  if ('neg' in o) {
+    return extractDiceExpr(o.neg, content, slotLevel, state, whoId);
+  }
+  if (Array.isArray(o.mul)) {
+    for (const part of o.mul) {
+      const found = extractDiceExpr(part, content, slotLevel, state, whoId);
+      if (found) return found;
+    }
+  }
   if (typeof o.table === 'string') {
-    if (o.by === undefined || o.by === 'slotLevel') return lookupScaleTable(content, o.table, slotLevel);
-    return undefined;
+    return resolveTableValue(content, state, whoId, o.table, o.by, slotLevel);
   }
   return undefined;
 }
@@ -86,23 +133,62 @@ function isNegativeExpr(expr: unknown): boolean {
   return false;
 }
 
-function extractResourceDie(expr: unknown, res: ReturnType<GameSession['vm']['resources']>): string | undefined {
+function resolveResourcePoolDie(
+  content: GameSession['content'],
+  state: Readonly<GameState>,
+  holderId: EntityId,
+  poolId: string,
+  vms?: GameSession['vm'],
+): string | undefined {
+  const vmDie = vms?.resources(holderId).pools.find((p) => p.id === poolId)?.die;
+  if (vmDie) return vmDie;
+  const rawDie = content.resources?.[poolId]?.die;
+  if (typeof rawDie === 'string') return rawDie;
+  if (rawDie && typeof rawDie === 'object') {
+    return extractDiceExpr(rawDie, content, 1, state, holderId);
+  }
+  return undefined;
+}
+
+function extractResourceDie(
+  expr: unknown,
+  res: ReturnType<GameSession['vm']['resources']>,
+  ctx: {
+    content: GameSession['content'];
+    state: Readonly<GameState>;
+    whoId: EntityId;
+    reactionId: string;
+    vms: GameSession['vm'];
+  },
+): string | undefined {
   if (!expr || typeof expr !== 'object') return undefined;
   const o = expr as Record<string, unknown>;
   if (typeof o.resourceDie === 'string') {
-    return res.pools.find((p) => p.id === o.resourceDie)?.die ?? res.pools.find((p) => p.die)?.die;
+    const poolId = o.resourceDie;
+    // Для valorDefense кость берётся от барда-источника статуса valorDie, а не из чужого пула цели.
+    if (ctx.reactionId === 'valorDefense') {
+      const valorSt = ctx.state.entities[ctx.whoId]?.statuses.find((s) => s.statusId === 'valorDie');
+      if (valorSt?.sourceId) {
+        const srcDie = resolveResourcePoolDie(ctx.content, ctx.state, valorSt.sourceId, poolId, ctx.vms);
+        if (srcDie) return srcDie;
+      }
+      return undefined;
+    }
+    const ownVm = res.pools.find((p) => p.id === poolId)?.die;
+    if (ownVm) return ownVm;
+    return resolveResourcePoolDie(ctx.content, ctx.state, ctx.whoId, poolId);
   }
   if (typeof o.die === 'string') return o.die;
-  if ('neg' in o) return extractResourceDie(o.neg, res);
+  if ('neg' in o) return extractResourceDie(o.neg, res, ctx);
   if (Array.isArray(o.mul)) {
     for (const part of o.mul) {
-      const found = extractResourceDie(part, res);
+      const found = extractResourceDie(part, res, ctx);
       if (found) return found;
     }
   }
   if (Array.isArray(o.add)) {
     for (const part of o.add) {
-      const found = extractResourceDie(part, res);
+      const found = extractResourceDie(part, res, ctx);
       if (found) return found;
     }
   }
@@ -111,17 +197,20 @@ function extractResourceDie(expr: unknown, res: ReturnType<GameSession['vm']['re
 
 function extractEffectPreview(
   session: GameSession,
+  vms: GameSession['vm'],
+  state: Readonly<GameState>,
   whoId: EntityId,
   def: GameSession['content']['reactions'][string],
   res: ReturnType<GameSession['vm']['resources']>,
   slotLevel = def.minSlotLevel ?? 1,
 ): ReactionEffectPreview | undefined {
-  const sheet = session.vm.characterSheet(whoId);
+  const sheet = vms.characterSheet(whoId);
+  const resCtx = { content: session.content, state, whoId, reactionId: def.id, vms };
   for (const e of def.do) {
     if (e.e === 'save') {
       const dmgNode = e.onFail?.find((x) => x.e === 'damage');
       if (dmgNode && dmgNode.e === 'damage') {
-        const dice = extractDiceExpr(dmgNode.amount, session.content, slotLevel);
+        const dice = extractDiceExpr(dmgNode.amount, session.content, slotLevel, state, whoId);
         if (dice) {
           const half = !!e.onSuccess?.some((x) => x.e === 'damage');
           const dc = typeof e.dc === 'number' ? e.dc : sheet?.spellcasting?.saveDc;
@@ -150,9 +239,8 @@ function extractEffectPreview(
     if (e.e === 'attack') {
       const extraRaw = 'extraDamage' in e ? e.extraDamage : undefined;
       const extraDie =
-        extraRaw && typeof extraRaw === 'object' && ('die' in extraRaw || 'resourceDie' in extraRaw)
-          ? (extractResourceDie(extraRaw, res) ?? res.pools.find((p) => p.die)?.die ?? '1d8')
-          : extractDiceExpr(extraRaw, session.content, slotLevel);
+        extractResourceDie(extraRaw, res, resCtx) ??
+        extractDiceExpr(extraRaw, session.content, slotLevel, state, whoId);
       return {
         text: extraDie
           ? { key: 'ui.reaction.effect.counterAttackBonus', params: { extra: extraDie } }
@@ -160,19 +248,37 @@ function extractEffectPreview(
       };
     }
     if (e.e === 'adjustRoll') {
+      if (typeof e.setD20 === 'number') {
+        return { text: { key: 'ui.reaction.effect.setD20', params: { value: e.setD20 } } };
+      }
+      let addDelta: string | undefined;
       const add = e.add;
       if (typeof add === 'number') {
-        const delta = add >= 0 ? `+${add}` : `−${Math.abs(add)}`;
-        return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta } } };
+        addDelta = add >= 0 ? `+${add}` : `−${Math.abs(add)}`;
+      } else if (add !== undefined) {
+        const neg = isNegativeExpr(add);
+        const val =
+          extractResourceDie(add, res, resCtx) ?? extractDiceExpr(add, session.content, slotLevel, state, whoId);
+        if (val) addDelta = `${neg ? '−' : '+'}${val}`;
       }
-      const neg = isNegativeExpr(add);
-      const die =
-        extractResourceDie(add, res) ??
-        extractDiceExpr(add, session.content, slotLevel) ??
-        res.pools.find((p) => p.die)?.die ??
-        '1d8';
-      const delta = `${neg ? '−' : '+'}${die}`;
-      return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta } } };
+      if (e.reroll) {
+        if (e.keep === 'new' && def.do.some((next) => next.e === 'adjustRoll' && next.reroll && next.keep === 'best')) {
+          return { text: { key: 'ui.reaction.effect.rerollAdvantage' } };
+        }
+        const best = e.keep === 'best';
+        if (addDelta) {
+          return {
+            text: {
+              key: best ? 'ui.reaction.effect.rerollBestAdd' : 'ui.reaction.effect.rerollNewAdd',
+              params: { delta: addDelta },
+            },
+          };
+        }
+        return { text: { key: best ? 'ui.reaction.effect.rerollBest' : 'ui.reaction.effect.rerollNew' } };
+      }
+      if (addDelta) {
+        return { text: { key: 'ui.reaction.effect.adjustRoll', params: { delta: addDelta } } };
+      }
     }
   }
   return undefined;
@@ -230,7 +336,8 @@ export function reactionPromptVM(
         : null;
 
   const base: UiText[] = [];
-  if (acAdd !== 0) base.push({ key: 'ui.reaction.change.ac', params: { from: who.ac, to: who.ac + acAdd } });
+  const currentAc = acAdd !== 0 && roll?.target?.kind === 'AC' ? roll.target.value : who.ac;
+  if (acAdd !== 0) base.push({ key: 'ui.reaction.change.ac', params: { from: currentAc, to: currentAc + acAdd } });
 
   const costChanges = (slotLevel: number | undefined): UiText[] => {
     const out: UiText[] = [];
@@ -261,10 +368,11 @@ export function reactionPromptVM(
   };
 
   const optionLevels = (p.options ?? []).map(parseSlotLevel).filter((lv): lv is number => lv !== undefined);
-  const defaultSlotLevel = optionLevels.length > 0 ? Math.min(...optionLevels) : (def.minSlotLevel ?? 1);
+  const defaultSlotLevel =
+    optionLevels.length > 0 ? Math.min(...optionLevels) : def.id === 'hellishRebuke' ? 2 : (def.minSlotLevel ?? 1);
   const options = (p.options ?? []).map((o) => {
     const lv = parseSlotLevel(o);
-    const optEffect = lv !== undefined ? extractEffectPreview(session, p.who, def, res, lv) : undefined;
+    const optEffect = lv !== undefined ? extractEffectPreview(session, vms, state, p.who, def, res, lv) : undefined;
     return {
       id: o,
       label: lv !== undefined ? { text: roman(lv) } : { text: o },
@@ -274,7 +382,7 @@ export function reactionPromptVM(
   });
   const firstLevel = options[0] ? parseSlotLevel(options[0].id) : undefined;
   const changes = [...base, ...costChanges(firstLevel ?? defaultSlotLevel)];
-  const effect = extractEffectPreview(session, p.who, def, res, defaultSlotLevel);
+  const effect = extractEffectPreview(session, vms, state, p.who, def, res, defaultSlotLevel);
 
   let outcome: ReactionPromptVM['outcome'];
   if (roll?.kind === 'attack' && roll.target?.kind === 'AC' && (acAdd !== 0 || rollAdd !== 0)) {

@@ -94,7 +94,6 @@ const styles = [
 const orders = [
   A.feature('primalOrderMagician', {
     origin: 'class',
-    grants: { actions: ['elementalism'] },
     modifiers: ['arcana', 'nature'].map(
       (skill): Modifier => ({
         m: 'rollBonus',
@@ -165,7 +164,7 @@ const invocations = [
     origin: 'class',
     grants: { actions: ['summonFamiliar'], resources: [{ res: 'chainCall', max: 1 }] },
   }),
-  passive('devilsSight', { m: 'sense', sense: 'darkvision', range: { ft: 120 } }),
+  passive('devilsSight', { m: 'sense', sense: 'darkvision', range: { ft: 120 } }, { m: 'tag', tags: ['devilsSight'] }),
   active('armorOfShadows', 'armorOfShadowsCast'),
   active('fiendishVigor', 'fiendishVigorCast'),
   passive('eldritchMind', { m: 'rollMode', on: { roll: 'concentration' }, mode: 'advantage' }),
@@ -223,7 +222,36 @@ const metamagic = [
   if (name === 'Seeking') return A.feature(id, { origin: 'class', grants: { reactions: ['seekingSpell'] } });
   return active(id, `${name.toLowerCase()}Spell`);
 });
-export const classOptionFeatures: FeatureDef[] = [...styles, ...orders, ...maneuvers, ...invocations, ...metamagic];
+export const classOptionFeatures: FeatureDef[] = [
+  ...styles,
+  ...orders,
+  ...maneuvers,
+  ...invocations,
+  ...metamagic,
+  A.feature('wildResurgence', {
+    origin: 'class',
+    grants: {
+      actions: ['wildResurgence', 'wildResurgenceSlot'],
+      resources: [{ res: 'wildResurgenceSlot', max: 1 }],
+    },
+  }),
+  A.feature('tacticalShift', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'actionResolved',
+        as: 'actor',
+        if: {
+          all: [
+            { p: 'action', id: 'secondWind' },
+            { p: 'isOwnTurn', who: 'self' },
+          ],
+        },
+        do: [{ e: 'applyStatus', to: 'self', status: 'tacticalShiftReady', duration: turn }],
+      },
+    ],
+  }),
+];
 export const classOptionTables = [
   A.table('thirstingBladeAttacks', [
     { at: 1, value: 0 },
@@ -237,7 +265,10 @@ export const classOptionTables = [
     { at: 5, value: '6d8' },
   ]),
 ];
-export const classOptionResources = [A.resource('chainCall', { max: 1, recharge: 'longRest', ui: { panel: true } })];
+export const classOptionResources = [
+  A.resource('chainCall', { max: 1, recharge: 'longRest', ui: { panel: true } }),
+  A.resource('wildResurgenceSlot', { max: 1, recharge: 'longRest', ui: { panel: true } }),
+];
 export const classOptionCreatures = [
   A.creature('pactFamiliar', {
     kind: 'monster',
@@ -351,6 +382,43 @@ const familiarInvestedSting = (id: string, type: 'radiant' | 'necrotic') =>
   });
 
 export const classOptionActions: ActionDef[] = [
+  A.action('wildResurgence', {
+    icon: 'wild-shape',
+    tags: [],
+    economy: 'free',
+    limits: once,
+    requires: { not: { p: 'resource', who: 'self', res: 'wildShape', atLeast: 1 } },
+    costs: [{ res: 'spellSlot', amount: 1, level: 1 }],
+    targeting: self,
+    resolution: auto,
+    outcomes: { always: [{ e: 'resource', res: 'wildShape', delta: 1 }] },
+    variants: [
+      A.variant('wildResurgence', 'lowest', {}),
+      ...[1, 2, 3, 4].map((level) =>
+        A.variant('wildResurgence', `slot${level}`, {
+          costs: [{ res: 'spellSlot', amount: 1, level }],
+        }),
+      ),
+    ],
+  }),
+  A.action('wildResurgenceSlot', {
+    icon: 'magic',
+    tags: [],
+    economy: 'free',
+    costs: [cost('wildShape'), cost('wildResurgenceSlot')],
+    targeting: self,
+    resolution: auto,
+    outcomes: { always: [{ e: 'resource', res: 'spellSlot', level: 1, delta: 1 }] },
+  }),
+  A.action('tacticalShift', {
+    icon: 'disengage',
+    tags: ['movement'],
+    economy: 'free',
+    // Declaration caps this shift at half the fighter's current Speed, excluding Dash.
+    targeting: { type: 'point', range: { ft: 120 } },
+    resolution: auto,
+    outcomes: { once: [{ e: 'move', who: 'self', kind: 'shift', d: { ft: 120 }, provokes: false }] },
+  }),
   maneuver('menacingAttack', { e: 'applyStatus', status: 'frightened', duration: next }, 'wis'),
   maneuver('pushingAttack', { e: 'move', who: 'target', kind: 'push', d: { ft: 15 }, from: 'self' }),
   maneuver('lungingAttack'),
@@ -628,6 +696,11 @@ export const classOptionActions: ActionDef[] = [
   }),
 ];
 export const classOptionStatuses = [
+  A.status('tacticalShiftReady', {
+    icon: 'disengage',
+    modifiers: [{ m: 'grant', actions: ['tacticalShift'] }],
+    endsOn: [{ event: 'actionResolved', as: 'actor', if: { p: 'action', id: 'tacticalShift' } }],
+  }),
   A.status('feintReady', {
     modifiers: [
       { m: 'rollMode', on: by, mode: 'advantage' },
@@ -726,7 +799,13 @@ export const classOptionReactions = [
     },
     cost: [cost('reaction'), cost('superiorityDice')],
     prompt: 'ask',
-    do: [{ e: 'modifyWindow', op: 'reduceDamage', amount: { sum: [die, { abilityMod: 'dex' }] } }],
+    do: [
+      {
+        e: 'modifyWindow',
+        op: 'reduceDamage',
+        amount: { sum: [die, { max: [{ abilityMod: 'str' }, { abilityMod: 'dex' }] }] },
+      },
+    ],
   }),
   A.reaction('chainMasterResistance', {
     window: 'beforeDamage',
@@ -760,10 +839,12 @@ const choose = (from: string, id: string, count: number): Choice => ({
   replaceOn: 'levelUp',
 });
 // Patches replace whole level arrays. Preserve all slot, spell, and feat entries from the base class.
-function progression(classId: string, changes: Record<number, Choice>): ClassLevel[] {
+function progression(classId: string, changes: Record<number, Choice>, fifthLevelFeature?: string): ClassLevel[] {
   const base = classes.find((c) => c.id === classId);
   if (!base) throw new Error(`Unknown class: ${classId}`);
   return base.levels.map((l) => {
+    if (l.level === 5 && fifthLevelFeature)
+      return { ...l, grants: [...(l.grants ?? []), { feature: fifthLevelFeature }] };
     const choice = changes[l.level];
     if (!choice) return l;
     const result = { ...l, choices: [...(l.choices ?? []), choice] };
@@ -834,7 +915,8 @@ export const classOptionPatches = {
     },
   },
   classes: {
-    druid: { levels: progression('druid', { 1: choose('primalOrders', 'primalOrder', 1) }) },
+    druid: { levels: progression('druid', { 1: choose('primalOrders', 'primalOrder', 1) }, 'wildResurgence') },
+    fighter: { levels: progression('fighter', {}, 'tacticalShift') },
     warlock: {
       levels: progression('warlock', { 1: invocation(1), 2: invocation(2), 5: invocation(2), 7: invocation(1) }),
     },

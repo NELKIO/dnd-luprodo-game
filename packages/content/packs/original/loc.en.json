@@ -1,6 +1,10 @@
 {
   "content.original.action.poisonStrike.desc": "A venomous blade thrust dealing weapon damage plus 2d6 [[rule:damage.poison|poison]] damage.",
   "content.original.action.poisonStrike.name": "Venomous Strike",
+  "content.original.action.behemothRend.name": "Crushing Rend",
+  "content.original.action.behemothRend.desc": "A savage bite within 3 m dealing 2d10 + STR piercing damage and knocking a Large or smaller target prone.",
+  "content.original.action.behemothMultiattack.name": "Behemoth Multiattack",
+  "content.original.action.behemothMultiattack.desc": "The behemoth makes two Crushing Rend attacks.",
   "content.original.action.resonantToll.name": "Resonant Toll",
   "content.original.action.resonantToll.desc": "Ring a phantom bell at an enemy within 18 m as a bonus action: Constitution save or take 2d8 thunder damage and be pushed 3 m away (half damage on a success).",
   "content.original.feature.resonantChime.name": "Resonant Chime",
@@ -25,6 +29,16 @@
   "content.original.creature.goblinArcher.name": "Goblin Archer",
   "content.original.creature.skeletonArcher.desc": "An undead marksman that keeps corridors pinned under steady shortbow fire.",
   "content.original.creature.skeletonArcher.name": "Skeleton Archer",
+  "content.original.creature.abyssalArchmage.name": "Abyssal Archmage",
+  "content.original.creature.abyssalArchmage.desc": "A high-tier Eclipse archmage wielding Wall of Fire, Ice Storm, and Banishment behind Shield and Counterspell.",
+  "content.original.creature.eclipsePaladin.name": "Eclipse Paladin",
+  "content.original.creature.eclipsePaladin.desc": "A plate-clad dark knight with Aura of Protection (+3), Extra Attack, Misty Step, and devastating Smites.",
+  "content.original.creature.primordialBehemoth.name": "Primordial Behemoth",
+  "content.original.creature.primordialBehemoth.desc": "A Huge ancient apex beast with Pack Tactics and a devastating double rend.",
+  "content.original.creature.shadowBladeMaster.name": "Shadow Blade Master",
+  "content.original.creature.shadowBladeMaster.desc": "An elite shadow duelist with Extra Attack, Evasion, Uncanny Dodge, and venomous blades.",
+  "content.original.creature.highInquisitor.name": "High Inquisitor",
+  "content.original.creature.highInquisitor.desc": "A ruthless order commander combining Multiattack with Counterspell, Dispel Magic, Banishment, and Guardian of Faith.",
   "content.original.status.notYetActed.desc": "The creature has not taken its first turn in this combat.",
   "content.original.status.notYetActed.name": "Has not acted yet"
 }

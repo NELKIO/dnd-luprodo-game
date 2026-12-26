@@ -105,8 +105,16 @@ export const statuses: StatusDef[] = [
     { m: 'rollBonus', on: { ...by, attack: 'weapon' }, value: 1 },
     { m: 'damageBonus', on: { attack: 'weapon' }, value: 1 },
   ]),
-  spell('passWithoutTrace', 'hide', [stealth(10)], {
-    aura: { radius: { ft: 30 }, affects: friend, apply: 'veiledSteps' },
+  spell('passWithoutTrace', 'hide', [], {
+    auras: [
+      {
+        id: 'passWithoutTrace',
+        radius: { ft: 30 },
+        affects: 'allies',
+        includeSelf: true,
+        modifiers: [stealth(10)],
+      },
+    ],
   }),
   spell(
     'veiledSteps',
@@ -126,7 +134,7 @@ export const statuses: StatusDef[] = [
   spell('shiningSmite', 'divine-smite', [advantage(against), illuminated, noStealth]),
   spell(
     'slow',
-    'slow',
+    'hourglass',
     [
       { m: 'ac', add: -2 },
       { m: 'rollBonus', on: { roll: 'save', ability: 'dex' }, value: -2 },
@@ -136,12 +144,17 @@ export const statuses: StatusDef[] = [
     ],
     { endsOn: [endSave('wis')] },
   ),
-  spell(
-    'crusadersMantle',
-    'spirit-guardians',
-    [{ m: 'damageBonus', on: { attack: 'weapon' }, type: 'radiant', value: { dice: '1d4' } }],
-    { aura: { radius: { ft: 30 }, affects: friend, apply: 'mantleRadiance' } },
-  ),
+  spell('crusadersMantle', 'spirit-guardians', [], {
+    auras: [
+      {
+        id: 'crusadersMantle',
+        radius: { ft: 30 },
+        affects: 'allies',
+        includeSelf: true,
+        modifiers: [{ m: 'damageBonus', on: { attack: 'weapon' }, type: 'radiant', value: { dice: '1d4' } }],
+      },
+    ],
+  }),
   spell(
     'mantleRadiance',
     'sacred-flame',
@@ -320,24 +333,50 @@ export const statuses: StatusDef[] = [
         includeSelf: true,
         modifiers: [
           { m: 'resistance', types: ['poison'], level: 'resist' },
-          advantage({ roll: 'save', ability: 'con' }),
-          advantage({ roll: 'save', ability: 'wis' }),
-          advantage({ roll: 'save', ability: 'cha' }),
           {
             ...allSaves,
             when: {
               any: [
-                { p: 'hasCondition', who: 'self', condition: 'blinded' },
-                { p: 'hasCondition', who: 'self', condition: 'charmed' },
-                { p: 'hasCondition', who: 'self', condition: 'deafened' },
-                { p: 'hasCondition', who: 'self', condition: 'frightened' },
-                { p: 'hasCondition', who: 'self', condition: 'paralyzed' },
-                { p: 'hasCondition', who: 'self', condition: 'poisoned' },
-                { p: 'hasCondition', who: 'self', condition: 'stunned' },
+                { ref: 'charmFearSource' },
+                { p: 'action', id: 'colorSpray' },
+                { p: 'action', id: 'blindnessDeafness' },
+                { p: 'action', id: 'holdPerson' },
+                { p: 'action', id: 'stinkingCloud' },
+                { p: 'action', id: 'rayOfSickness' },
+                { p: 'action', id: 'staggeringSmite' },
+                { p: 'action', id: 'stunningStrike' },
+                { p: 'action', id: 'moonlightBlaze' },
               ],
             },
           },
           { m: 'tag', tags: ['auraOfPurity'] },
+        ],
+      },
+    ],
+  }),
+  spell('charmedSpell', 'charm-monster', [], {
+    groups: ['magical', 'charm'],
+    implies: ['charmed'],
+    endsOn: [conscious],
+  }),
+  spell('charmCombatWard', 'charm-monster', [], {
+    visibility: { portrait: false, log: false, overhead: false },
+    endsOn: [{ event: 'actionResolved', as: 'actor' }],
+    auras: [
+      {
+        id: 'charmCombatWard',
+        radius: { ft: 60 },
+        affects: 'enemies',
+        modifiers: [
+          {
+            ...advantage({ roll: 'save', ability: 'wis' }),
+            when: {
+              all: [
+                { p: 'inCombat', who: 'self' },
+                { p: 'action', id: 'charmMonster' },
+              ],
+            },
+          },
         ],
       },
     ],
@@ -485,7 +524,12 @@ const stormWind: Effect[] = [
 const wateryEngulf: Effect[] = [
   {
     e: 'if',
-    cond: { not: { p: 'hasStatus', who: 'target', status: 'waterySphereEngulfed', from: 'self' } },
+    cond: {
+      all: [
+        { p: 'size', who: 'target', cmp: '<=', size: 'large' },
+        { not: { p: 'hasStatus', who: 'target', status: 'waterySphereEngulfed', from: 'self' } },
+      ],
+    },
     // biome-ignore lint/suspicious/noThenProperty: Effect branch
     then: [
       {
@@ -523,6 +567,14 @@ const sanctumTick: Effect[] = [
     else: [zone('privateSanctumBlocked')],
   },
 ];
+const stoneBarrierTick: Effect[] = [
+  {
+    e: 'if',
+    cond: friend,
+    // biome-ignore lint/suspicious/noThenProperty: Effect branch
+    then: [zone('stoneBarrierCover')],
+  },
+];
 const animalPackHit: Effect[] = [
   {
     e: 'if',
@@ -557,6 +609,7 @@ export const hazards: HazardDef[] = [
   A.hazard('darkness', {
     layer: 'cloud',
     blocksSight: true,
+    magicalDarkness: true,
     modifiers: [penalty(by)],
     onEnter: [zone('darknessObscured')],
     onTurnStart: [zone('darknessObscured')],
@@ -618,7 +671,6 @@ export const hazards: HazardDef[] = [
   A.hazard('stormSphere', {
     layer: 'cloud',
     difficultTerrain: true,
-    onEnter: stormWind,
     onTurnEnd: stormWind,
     duration: { minutes: 1 },
     transforms: { clear: null },
@@ -631,6 +683,7 @@ export const hazards: HazardDef[] = [
   }),
   A.hazard('sickeningRadiance', {
     layer: 'cloud',
+    oncePerTurn: true,
     onEnter: sicken,
     onTurnStart: sicken,
     duration: { minutes: 10 },
@@ -646,8 +699,8 @@ export const hazards: HazardDef[] = [
   A.hazard('stoneBarrier', {
     layer: 'ground',
     difficultTerrain: true,
-    onEnter: [zone('stoneBarrierCover')],
-    onTurnStart: [zone('stoneBarrierCover')],
+    onEnter: stoneBarrierTick,
+    onTurnStart: stoneBarrierTick,
     duration: { minutes: 10 },
     transforms: { clear: null },
   }),

@@ -359,7 +359,7 @@
   "content.extended-2024.feature.dragonbornLightning.name": "Драконье наследие: Электричество",
   "content.extended-2024.feature.dragonbornPoison.desc": "Ваше дыхание наносит урон ядом. Вы получаете вдвое меньше такого урона.",
   "content.extended-2024.feature.dragonbornPoison.name": "Драконье наследие: Яд",
-  "content.extended-2024.feature.dualWielder.desc": "С рукопашным оружием в обеих руках получите +1 к КД и добавьте положительный модификатор атаки к урону второй руки.",
+  "content.extended-2024.feature.dualWielder.desc": "С рукопашным оружием в обеих руках получите +1 к КД.",
   "content.extended-2024.feature.dualWielder.name": "Боец с двумя оружиями",
   "content.extended-2024.feature.elfDrow.desc": "Вы видите в темноте на 36 м и владеете заговором «Звёздный огонёк». На 3-м уровне открывается «Огонь фей», на 5-м — «Тьма». Каждое заклинание доступно без ячейки раз за долгий отдых.",
   "content.extended-2024.feature.elfDrow.name": "Дроу",
@@ -423,7 +423,7 @@
   "content.extended-2024.feature.sentinel.name": "Страж",
   "content.extended-2024.feature.shadowTouched.desc": "Изучите «Невидимость» и «Нанесение ран». Каждое можно сотворить без ячейки раз за долгий отдых.",
   "content.extended-2024.feature.shadowTouched.name": "Затронутый тенью",
-  "content.extended-2024.feature.shieldMaster.desc": "Толкайте противников щитом бонусным действием. Получите преимущество на спасброски Ловкости и реакцией отражайте урон после успешного спасброска.",
+  "content.extended-2024.feature.shieldMaster.desc": "Со щитом вы можете толкнуть или сбить врага с ног бонусным действием и реакцией полностью избежать урона при успешном спасброске Ловкости.",
   "content.extended-2024.feature.shieldMaster.name": "Мастер щита",
   "content.extended-2024.feature.speedy.desc": "Увеличьте скорость на 3 м. В ваш ход рукопашные атаки против вас, в том числе провоцированные, совершаются с помехой.",
   "content.extended-2024.feature.speedy.name": "Быстрый",
@@ -696,5 +696,14 @@
   "content.extended-2024.status.waterySphereEngulfed.desc": "Вы опутаны внутри водяной сферы. Повторите спасбросок Силы в конце хода, чтобы вырваться.",
   "content.extended-2024.status.waterySphereEngulfed.name": "Захвачен водой",
   "content.extended-2024.status.witchBoltLink.desc": "Заклинатель в пределах 18 м может послать ещё один разряд без нового броска атаки.",
-  "content.extended-2024.status.witchBoltLink.name": "Электрическая связь"
+  "content.extended-2024.status.witchBoltLink.name": "Электрическая связь",
+  "content.extended-2024.action.alterSelf.name": "Смена облика",
+  "content.extended-2024.action.alterSelf.desc": "Преобразите своё тело на время концентрации (до 1 часа): отрастите естественное оружие, смените внешность или приспособьтесь к воде.",
+  "content.extended-2024.action.alterSelf.variant.naturalWeapons.name": "Естественное оружие",
+  "content.extended-2024.action.alterSelf.variant.disguise.name": "Смена внешности",
+  "content.extended-2024.action.alterSelf.variant.aquatic.name": "Водная адаптация",
+  "content.extended-2024.status.charmedSpell.name": "Очарование чудовища",
+  "content.extended-2024.status.charmedSpell.desc": "Существо очаровано заклинанием. Эффект мгновенно спадает, если цель получает урон.",
+  "content.extended-2024.status.charmCombatWard.name": "Настороженность в бою",
+  "content.extended-2024.status.charmCombatWard.desc": "В бою цели получают преимущество на спасбросок против «Очарования чудовища»."
 }

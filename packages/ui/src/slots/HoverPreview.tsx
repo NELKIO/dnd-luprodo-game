@@ -556,7 +556,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
       {chip.variants && chip.variants.length > 0 ? (
         <div className="lp-targeting__variants">
           {chip.variants.map((v) => {
-            const active = (chip.variant ?? 'hp5') === v.id;
+            const active = (chip.variant ?? chip.variants?.[0]?.id) === v.id;
             return (
               <button
                 key={v.id}

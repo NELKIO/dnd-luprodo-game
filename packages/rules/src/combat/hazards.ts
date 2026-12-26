@@ -20,6 +20,7 @@
 import { isProtectedNeutralNpc } from '../effects/life';
 import { emit } from '../events/emit';
 import { isBanished, isEnclosedSphere } from '../modifiers/collect';
+import { addUsage, usageOf } from '../pipeline/economy';
 import { provokeAlong } from '../pipeline/reactions';
 import { runEffects } from '../pipeline/run';
 import type { Session } from '../pipeline/session';
@@ -60,6 +61,16 @@ export function webCubeOverlap(h: HazardInstance, center: Vec3, radius: number):
   return Math.abs(center.y - h.center.y) <= h.radius && Math.sqrt(dx * dx + dz * dz) <= radius + EPS;
 }
 
+const FLOOR_HAZARDS = new Set([
+  'grease',
+  'vines',
+  'spikeGrowth',
+  'icyGround',
+  'whirlpool',
+  'blackTentacles',
+  'iceShards',
+]);
+
 /** Задевает ли след существа (в точке `pos`) поверхность. */
 export function touchesHazard(
   c: Pick<Creature, 'size'> & Partial<Pick<Creature, 'statuses'>>,
@@ -69,17 +80,26 @@ export function touchesHazard(
 ): boolean {
   if (c.statuses?.some((s) => s.statusId === 'banished')) return false;
   const layer = content.hazards[h.hazard]?.layer;
+  // Flight avoids floor contact, not vertical beams, walls or volumes.
+  if (
+    layer === 'ground' &&
+    FLOOR_HAZARDS.has(h.hazard) &&
+    c.statuses?.some((s) =>
+      content.statuses[s.statusId]?.modifiers?.some((m) => m.m === 'tag' && !m.when && m.tags.includes('flying')),
+    )
+  )
+    return false;
   const dy = Math.abs(pos.y - h.center.y);
   const r = footprintRadius(c.size);
   if (h.shape === 'line' && h.end) {
-    const halfWidth = h.width ?? 1.5;
+    const halfWidth = (h.width ?? 1.5) / 2;
     return (
       dy <= 6 + EPS &&
       pointToSegmentDist2D(pos.x, pos.z, h.center.x, h.center.z, h.end.x, h.end.z) <= halfWidth + r + EPS
     );
   }
   if (h.shape === 'ring') {
-    const halfWidth = h.width ?? 1.5;
+    const halfWidth = (h.width ?? 1.5) / 2;
     return dy <= 6 + EPS && Math.abs(flatDistance(pos, h.center) - h.radius) <= halfWidth + r + EPS;
   }
   if (h.hazard === 'moonbeam')
@@ -90,7 +110,13 @@ export function touchesHazard(
   return flatDistance(pos, h.center) <= h.radius + r + EPS && dy <= (layer === 'cloud' ? h.radius : 1);
 }
 
-// Keep only the blindness caused by this particular cloud; other sources survive exit.
+const ONCE_PER_TURN_HAZARDS = new Set(['wallOfFire', 'blackTentacles', 'sickeningRadiance']);
+
+export function isOncePerTurnHazard(hazardId: string, content: ContentBundle): boolean {
+  return content.hazards[hazardId]?.oncePerTurn === true || ONCE_PER_TURN_HAZARDS.has(hazardId);
+}
+
+// Keep zone-bound statuses (voidHunger blindness, blackTentacles restrained, waterySphereEngulfed) in sync with position.
 export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBundle, out: GameEvent[]) {
   for (const h of s.hazards) {
     if (h.hazard !== 'voidHunger' || !h.concentrationOf || !content.statuses.blinded) continue;
@@ -106,6 +132,27 @@ export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBun
         content,
         out,
       );
+  }
+  for (const inst of [...c.statuses]) {
+    if (!c.statuses.includes(inst)) continue;
+    if (inst.statusId === 'waterySphereEngulfed') {
+      const stillIn = s.hazards.some(
+        (h) =>
+          h.hazard === 'waterySphere' &&
+          (h.ownerId === inst.sourceId || h.concentrationOf === inst.sourceId) &&
+          touchesHazard(c, c.pos, h, content),
+      );
+      if (!stillIn) removeStatusInstance(s, c.id, inst.id, content, out);
+    } else if (inst.statusId === 'restrained' && inst.concentrationOf) {
+      const bt = s.hazards.find(
+        (h) =>
+          (h.hazard === 'blackTentacles' || h.hazard === 'waterySphere') &&
+          (h.concentrationOf === inst.concentrationOf || h.ownerId === inst.sourceId),
+      );
+      if (bt && !touchesHazard(c, c.pos, bt, content)) {
+        removeStatusInstance(s, c.id, inst.id, content, out);
+      }
+    }
   }
 }
 
@@ -159,12 +206,22 @@ export function runHazard(
   if (isBanished(draft, c, session.content) || isEnclosedSphere(draft, c, session.content)) return;
   if (!draft.hazards.some((x) => x.id === h.id)) return;
   const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : victim;
+  if (isOncePerTurnHazard(h.hazard, session.content)) {
+    const key = `hazard:${h.id}`;
+    if (usageOf(c, 'turn', key) > 0) return;
+    addUsage(c, 'turn', key);
+  }
   runEffects(
     draft,
     session,
     effects,
     {
       roles: { self: owner, target: victim, source: owner, caster: owner },
+      event: {
+        action:
+          (h.concentrationOf ? draft.entities[h.concentrationOf]?.concentration?.actionId : undefined) ??
+          h.hazard.toString(),
+      },
       point: { ...h.center },
       concentrationOf: h.concentrationOf,
       slotLevel: h.slotLevel,

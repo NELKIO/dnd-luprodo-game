@@ -224,11 +224,16 @@ export function evaluateAiReaction(
     return roller && relationOf(reactor, roller) === 'enemy' ? acceptResult() : declineResult();
   }
 
-  if (
-    prompt.reaction === 'beguilingTwist' ||
-    prompt.reaction === 'beguilingTwistSelf' ||
-    prompt.reaction === 'inspiringMovement'
-  ) {
+  if (prompt.reaction === 'beguilingTwist' || prompt.reaction === 'beguilingTwistSelf') {
+    return acceptResult();
+  }
+
+  if (prompt.reaction === 'inspiringMovement') {
+    const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
+    if (attacker && relationOf(reactor, attacker) !== 'enemy') return declineResult();
+    if (roll && roll.kind === 'attack' && roll.outcome !== 'success' && roll.outcome !== 'critSuccess') {
+      return declineResult();
+    }
     return acceptResult();
   }
 

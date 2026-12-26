@@ -158,7 +158,7 @@ const party: CreatureTemplate[] = [
     reactions: ['opportunityAttack', 'hellishRebuke'],
     resources: { hellishRebuke: { current: 1, max: 1 } },
     equipment: { body: 'leatherArmor', mainHand: 'shortsword', offHand: 'dagger', ranged: 'shortbow' },
-    inventory: ['thievesTools', 'arrows', 'dagger'],
+    inventory: ['thievesTools', 'arrows', 'dagger', 'poisonersKit'],
     modelKey: 'ilvera-tess',
     portrait: 'ilvera-tess',
   }),

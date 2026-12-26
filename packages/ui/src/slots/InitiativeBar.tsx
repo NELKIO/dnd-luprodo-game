@@ -6,6 +6,7 @@
  */
 import type { InitiativeEntryVM } from '@luprodo/game';
 import { type CSSProperties, memo, useContext, useEffect, useRef } from 'react';
+import { summonIconFor } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
@@ -46,10 +47,10 @@ export function InitiativeBar(_: SlotProps) {
           (ent as { summonedBy?: string } | undefined)?.summonedBy,
       );
       if (explicitSummon || (e.faction === 'party' && ent && !partyMembers.has(e.entityId))) {
-        const icon =
-          ent?.templateId === 'spiritualWeaponToken'
-            ? 'spiritual-weapon'
-            : (ent?.modelKey ?? (e.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined));
+        const icon = summonIconFor(
+          ent?.templateId,
+          ent?.modelKey ?? (e.portrait === 'spiritual-weapon' ? 'spiritual-weapon' : undefined),
+        );
         summons[e.entityId] = {
           ...(icon ? { icon } : {}),
           ...(ent?.templateId ? { kind: ent.templateId } : {}),
@@ -184,8 +185,7 @@ const InitEntry = memo(
             setWindows((w) => ({ ...w, sheet: e.entityId }));
           }}
         >
-          {isSummon &&
-          (!e.portrait || e.portrait === 'spiritual-weapon' || props.summon?.kind === 'spiritualWeaponToken') ? (
+          {isSummon && (props.summon?.icon || !e.portrait || e.portrait === 'spiritual-weapon') ? (
             <ArtIcon
               icon={props.summon?.icon ?? props.summon?.kind}
               kind={props.summon?.kind}

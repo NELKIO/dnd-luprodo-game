@@ -94,9 +94,9 @@ function halfCaster(id: 'paladin' | 'ranger'): ClassLevel[] {
       ],
     },
     { level: 3, choices: [{ c: 'subclass' }, spells(1)] },
-    fourth,
+    { level: 4, choices: [featChoice, spells(1)] },
     { ...extraAttack, choices: [spells(1, 2)] },
-    { level: 6, grants: [{ feature: holy ? 'auraOfProtection' : 'roving' }], choices: [spells(1, 2)] },
+    { level: 6, grants: [{ feature: holy ? 'auraOfProtection' : 'roving' }] },
     { level: 7, choices: [spells(1, 2)] },
     eighth,
   ];
@@ -335,7 +335,7 @@ const monkLevels: ClassLevel[] = [
       },
     ],
   },
-  { level: 7, grants: [{ feature: 'evasion' }, { feature: 'selfRestoration' }] },
+  { level: 7, grants: [{ feature: 'evasion' }] },
   eighth,
 ];
 
@@ -359,7 +359,11 @@ const sorcererLevels: ClassLevel[] = [
   },
   {
     level: 4,
-    choices: [featChoice, { c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 2, prepared: true }],
+    choices: [
+      featChoice,
+      { c: 'spells', from: 'sorcererCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 2, prepared: true },
+    ],
   },
   {
     level: 5,
@@ -450,7 +454,7 @@ export const classes: ClassDef[] = [
     levels: [
       ...rogueLevels,
       fourth,
-      { level: 5, grants: [{ feature: 'uncannyDodge' }] },
+      { level: 5, grants: [{ feature: 'uncannyDodge' }, { feature: 'cunningStrike' }] },
       { level: 6, choices: [{ c: 'expertise', from: 'rogueSkills', count: 2 }] },
       { level: 7, grants: [{ feature: 'evasion' }, { feature: 'reliableTalent' }] },
       eighth,
@@ -586,7 +590,7 @@ export const subclasses: SubclassDef[] = [
   A.subclass('oathOfDevotion', {
     classId: 'paladin',
     levels: [
-      { level: 3, grants: [{ feature: 'sacredWeapon' }] },
+      { level: 3, grants: [{ feature: 'sacredWeapon' }, { action: 'shieldOfFaith' }] },
       { level: 7, grants: [{ feature: 'auraOfDevotion' }] },
     ],
   }),
@@ -636,7 +640,15 @@ export const subclasses: SubclassDef[] = [
   A.subclass('moon', {
     classId: 'druid',
     levels: [
-      { level: 3, grants: [{ feature: 'circleForms' }] },
+      {
+        level: 3,
+        grants: [
+          { feature: 'circleForms' },
+          { action: 'cureWounds' },
+          { action: 'moonbeam' },
+          { action: 'starryWisp' },
+        ],
+      },
       { level: 6, grants: [{ feature: 'improvedCircleForms' }] },
     ],
   }),
@@ -650,14 +662,16 @@ export const subclasses: SubclassDef[] = [
   A.subclass('draconic', {
     classId: 'sorcerer',
     levels: [
-      { level: 3, grants: [{ feature: 'draconicResilience' }] },
-      { level: 6, grants: [{ feature: 'elementalAffinity' }] },
+      { level: 3, grants: [{ feature: 'draconicResilience' }, { action: 'chromaticOrb' }] },
+      { level: 6, choices: [{ c: 'feature', id: 'elementalAffinity', from: 'elementalAffinityOptions', count: 1 }] },
+      { level: 7, grants: [{ action: 'arcaneEye' }] },
     ],
   }),
   A.subclass('fiend', {
     classId: 'warlock',
     levels: [
-      { level: 3, grants: [{ feature: 'darkOnesBlessing' }] },
+      { level: 3, grants: [{ feature: 'darkOnesBlessing' }, { action: 'burningHands' }, { action: 'scorchingRay' }] },
+      { level: 5, grants: [{ action: 'fireball' }] },
       { level: 6, grants: [{ feature: 'darkOnesOwnLuck' }] },
       { level: 7, grants: [{ action: 'fireShield' }, { action: 'wallOfFire' }] },
     ],
@@ -775,6 +789,13 @@ export const lists: WithProvenance<ListDef>[] = [
   A.list('divineOrders', ['divineOrderProtector', 'divineOrderThaumaturge']),
   A.list('blessedStrikesOptions', ['divineStrike', 'potentSpellcastingCleric']),
   A.list('elementalFuryOptions', ['primalStrike', 'potentSpellcastingDruid']),
+  A.list('elementalAffinityOptions', [
+    'elementalAffinity',
+    'affinityCold',
+    'affinityAcid',
+    'affinityLightning',
+    'affinityPoison',
+  ]),
   A.list('coreWarlockInvocations', ['agonizingBlast', 'repellingBlast', 'beguilingInfluence', 'eldritchSight']),
   A.list('clericCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),
   A.list('clericCoreCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),

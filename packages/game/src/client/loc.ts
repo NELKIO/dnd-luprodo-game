@@ -5,6 +5,8 @@ export const GAME_CLIENT_LOC: Record<'ru' | 'en', Record<string, string>> = {
   ru: {
     'ui.fact.targets': 'Целей',
     'ui.fact.weapon': 'Оружие',
+    'ui.log.despawned': '{who} исчезает',
+    'ui.log.spawned': '{who} появляется',
     'ui.mod.heavy': 'Тяжёлое оружие',
     'ui.mod.pinned': 'Враг рядом',
     'ui.self.actionSurge': 'Ещё одно действие в этот ход',
@@ -26,6 +28,8 @@ export const GAME_CLIENT_LOC: Record<'ru' | 'en', Record<string, string>> = {
   en: {
     'ui.fact.targets': 'Targets',
     'ui.fact.weapon': 'Weapon',
+    'ui.log.despawned': '{who} disappears',
+    'ui.log.spawned': '{who} appears',
     'ui.mod.heavy': 'Heavy weapon',
     'ui.mod.pinned': 'Enemy nearby',
     'ui.self.actionSurge': 'Gain one extra action this turn',

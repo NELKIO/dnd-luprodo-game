@@ -228,6 +228,14 @@ describe('Line & ring hazards and all new L4 persistent hazard visuals', () => {
 
   const allNewHazards: Array<{ hazard: string; shape?: HazardInstance['shape']; radius: number }> = [
     { hazard: 'icyGround', radius: 6 },
+    { hazard: 'iceShards', radius: 1.5 },
+    { hazard: 'arrowArc', radius: 2 },
+    { hazard: 'moonbeam', radius: 1.5 },
+    { hazard: 'darkness', radius: 4.5 },
+    { hazard: 'flamingSphere', radius: 1.5 },
+    { hazard: 'sleetStorm', radius: 9 },
+    { hazard: 'stinkingCloud', radius: 6 },
+    { hazard: 'spikeGrowth', radius: 6 },
     { hazard: 'blackTentacles', shape: 'cube', radius: 3 },
     { hazard: 'whirlpool', shape: 'cube', radius: 3 },
     { hazard: 'waterySphere', radius: 1.5 },
@@ -340,7 +348,7 @@ describe('Polymorph beasts, 9 new summons, banished, greaterInvisibility, shadow
     const state = session.getState();
     const mats = createMaterialFactory('toon');
     const summonIds = Object.keys(PROCEDURAL_SUMMON_DEFS) as ProceduralSummonId[];
-    expect(summonIds).toHaveLength(9);
+    expect(summonIds).toHaveLength(15);
 
     for (const templateId of summonIds) {
       const tpl = session.content.creatures[templateId];
@@ -865,5 +873,150 @@ describe('All new AnimeCombat one-shot VFX & full L4 + L6–8 Presenter coverage
     auras.clear();
     ps.dispose();
     session.dispose();
+  });
+});
+
+describe('Audit L6–8 regression guards (NaN normals, summon aliases, hazard orientation & scaling, speed)', () => {
+  it('guarantees finite unit normals and transparent depthWrite: false on elementalSpirit and all 15 summons', () => {
+    const mats = createMaterialFactory('toon');
+    const summonIds = Object.keys(PROCEDURAL_SUMMON_DEFS) as ProceduralSummonId[];
+    for (const id of summonIds) {
+      const view = createCharacter(
+        null,
+        mats,
+        { id: `rg-${id}`, modelKey: 'wolf', templateId: id } as never,
+        {} as never,
+      );
+      expect(view.key).toBe(`summon:${id}`);
+      view.root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const n = mesh.geometry.getAttribute('normal');
+        if (n) {
+          for (let i = 0; i < n.count; i++) {
+            const lenSq = n.getX(i) ** 2 + n.getY(i) ** 2 + n.getZ(i) ** 2;
+            expect(Number.isFinite(lenSq)).toBe(true);
+            expect(lenSq).toBeGreaterThan(1e-6);
+          }
+        }
+        const m = mesh.material as THREE.Material;
+        if (m.transparent) expect(m.depthWrite).toBe(false);
+        if (mesh.name === 'summon:halo') {
+          expect(m).toBeInstanceOf(THREE.MeshBasicMaterial);
+          expect((m as THREE.MeshBasicMaterial).vertexColors).toBe(true);
+        }
+      });
+      view.dispose();
+    }
+    mats.dispose();
+  });
+
+  it('fixes procedural creature geometry: giantInsect ground contact, aberrantSpirit clearance, croc teeth, construct gears, fey crown', () => {
+    const mats = createMaterialFactory('toon');
+    const insect = createCharacter(null, mats, { id: 'ins', modelKey: 'giantInsect' } as never, {} as never);
+    const leg = insect.root.getObjectByName('summon:giantInsect:leg-1-0') as THREE.Mesh;
+    expect(leg.position.y).toBeCloseTo(0.155, 3);
+    insect.dispose();
+
+    const aberrant = createCharacter(null, mats, { id: 'ab', modelKey: 'aberrantSpirit' } as never, {} as never);
+    const body = aberrant.root.getObjectByName('summon:aberrantSpirit:body') as THREE.Group;
+    expect(body.position.y).toBeGreaterThanOrEqual(1.22);
+    aberrant.dispose();
+
+    const construct = createCharacter(null, mats, { id: 'cs', modelKey: 'constructSpirit' } as never, {} as never);
+    const gear = construct.root.getObjectByName('summon:constructSpirit:gear-1') as THREE.Mesh;
+    expect(gear.position.z).toBeCloseTo(-0.34, 3);
+    construct.dispose();
+
+    const fey = createCharacter(null, mats, { id: 'fy', modelKey: 'feySpirit' } as never, {} as never);
+    const crescent = fey.root.getObjectByName('summon:feySpirit:crescent') as THREE.Mesh;
+    crescent.geometry.computeBoundingBox();
+    const bb = crescent.geometry.boundingBox as THREE.Box3;
+    expect(bb.max.y - bb.min.y).toBeLessThan(0.1);
+    fey.dispose();
+
+    const croc = createWildShapeCharacter(null, mats, { id: 'cr' }, 'giantCrocodile');
+    const tooth = croc.root.getObjectByName('beast:giantCrocodile:tooth-1-0') as THREE.Mesh;
+    tooth.geometry.computeBoundingBox();
+    // Flipped cone points downward (more vertices near top base, tip at min.y)
+    const pos = tooth.geometry.getAttribute('position');
+    let topCount = 0;
+    let botCount = 0;
+    for (let i = 0; i < pos.count; i++) {
+      if (pos.getY(i) > 0) topCount++;
+      else if (pos.getY(i) < 0) botCount++;
+    }
+    expect(topCount).toBeGreaterThan(botCount);
+    croc.dispose();
+    mats.dispose();
+  });
+
+  it('rotates stormSphere & conjureAnimalsPack rings around Y, scales waterySphere by radius*1.2, and avoids uniform distortion', () => {
+    const parent = new THREE.Group();
+    const ps = createParticleSystem();
+    const mats = createMaterialFactory('toon');
+    const base = createSurfaces({
+      parent,
+      particles: ps,
+      lights: { acquire: () => null, release: () => {}, flash: () => {}, update: () => {} } as never,
+      mats,
+      onMesh: () => {},
+    });
+    const surf = spellSurfaces(parent, base);
+
+    surf.create({ id: 'ss1', hazard: 'stormSphere', center: { x: 0, y: 0, z: 0 }, radius: 6 });
+    surf.create({ id: 'ca1', hazard: 'conjureAnimalsPack', center: { x: 0, y: 0, z: 0 }, radius: 3 });
+    surf.create({ id: 'ws1', hazard: 'waterySphere', center: { x: 0, y: 0, z: 0 }, radius: 1.5 });
+    surf.create({ id: 'ps1', hazard: 'privateSanctum', center: { x: 0, y: 0, z: 0 }, radius: 9 });
+    surf.create({ id: 'ig1', hazard: 'icyGround', center: { x: 0, y: 0, z: 0 }, radius: 6 });
+    surf.create({ id: 'sb1', hazard: 'stoneBarrier', center: { x: 0, y: 0, z: 0 }, radius: 3 });
+
+    surf.update(1.0, 0.016);
+
+    const storm = parent.getObjectByName('vfx:stormSphere') as THREE.Group;
+    const windRing = storm.children[0] as THREE.Mesh;
+    expect(windRing.rotation.z).toBe(0);
+    expect(windRing.rotation.y).toBeCloseTo(1.5, 4);
+
+    const pack = parent.getObjectByName('vfx:conjureAnimalsPack') as THREE.Group;
+    const packRing = pack.children[0] as THREE.Mesh;
+    expect(packRing.rotation.z).toBe(0);
+    expect(packRing.rotation.y).toBeCloseTo(-0.85, 4);
+
+    const ws = parent.getObjectByName('vfx:waterySphere') as THREE.Group;
+    const globe = ws.children[2] as THREE.Mesh;
+    expect(globe.scale.x).toBeCloseTo(1.5 * 1.2, 4);
+
+    for (const name of ['vfx:privateSanctum', 'vfx:icyGround', 'vfx:stoneBarrier']) {
+      const grp = parent.getObjectByName(name) as THREE.Group;
+      expect(grp.scale.x).toBe(1);
+      expect(grp.scale.z).toBe(1);
+    }
+
+    surf.dispose();
+    mats.dispose();
+    ps.dispose();
+  });
+
+  it('falls back to sheep for unknown polymorph form and propagates speed in AnimeCombat', () => {
+    const c = {
+      life: { state: 'alive' },
+      statuses: [{ id: 'p1', statusId: 'polymorph', params: { form: 'unknownBeast' } }],
+    } as unknown as Creature;
+    expect(wildShapeFormOf(c)).toBe('sheep');
+
+    const combat = new AnimeCombat();
+    const shieldSpy = vi.spyOn(combat, 'shield');
+    const lightningSpy = vi.spyOn(combat, 'lightning');
+    const haloSpy = vi.spyOn(combat, 'halo');
+    const p = new THREE.Vector3(0, 1, 0);
+    const q = new THREE.Vector3(4, 1, 0);
+    combat.stormBolt(p, q, 2);
+    combat.wardDeflect(p, null, 'projected', 1.7, 2);
+    combat.lotusHeal(p, 1.7, 2);
+    expect(lightningSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), expect.any(THREE.Vector3), 4, 2);
+    expect(shieldSpy).toHaveBeenCalledWith(p, 1.7, 2);
+    expect(haloSpy).toHaveBeenCalledWith(p, 1.7, 2);
+    combat.dispose();
   });
 });

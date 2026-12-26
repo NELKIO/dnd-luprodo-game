@@ -316,6 +316,7 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
 
   it('preserves 100% backwards compatibility with v1 Level 1–5 serialized JSON drafts', () => {
     const v1Draft = createDefaultDraft('wizard', bundle, { level: 5 });
+    delete v1Draft.preparedSpells;
     expect(v1Draft.extraFeats).toBeUndefined();
     expect(v1Draft.blessedStrikesId).toBeUndefined();
     expect(v1Draft.magicalDiscoveriesSpells).toBeUndefined();
@@ -341,6 +342,7 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
       'fireball',
       'shield',
     ];
+    evoker.preparedSpells = [...evoker.spells];
     const warlock = createDefaultDraft('warlock', bundle, { level: 8, subclassId: 'fiend' });
     const monk = createDefaultDraft('monk', bundle, { level: 8, subclassId: 'openHand' });
 
@@ -413,6 +415,21 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
         });
       }
 
+      // Banished creature in live session reflects `banished: true` on VM portrait & initiative
+      const liveGuard = battle.getState().entities.guard1;
+      if (liveGuard) {
+        liveGuard.statuses.push({
+          id: 'st-ban-vm',
+          statusId: 'banished',
+          sourceId: 'evoker',
+          duration: { rounds: 10 },
+          appliedSeq: 0,
+        });
+        expect(battle.vm.portrait('guard1')?.banished).toBe(true);
+        expect(battle.vm.initiative().entries.find((e) => e.entityId === 'guard1')?.banished).toBe(true);
+        liveGuard.statuses = liveGuard.statuses.filter((st) => st.id !== 'st-ban-vm');
+      }
+
       // Run 25 AI commands in spectate combat — verify zero stalls, zero errors, and AI uses L4 spells/abilities!
       let steps = 0;
       const usedActions = new Set<string>();
@@ -439,20 +456,6 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
       }
       expect(steps).toBeGreaterThan(5);
       expect(usedActions.size).toBeGreaterThan(0);
-
-      // Banished creature in live session reflects `banished: true` on VM portrait & initiative
-      const liveGuard = battle.getState().entities.guard1;
-      if (liveGuard) {
-        liveGuard.statuses.push({
-          id: 'st-ban-vm',
-          statusId: 'banished',
-          sourceId: 'evoker',
-          duration: { rounds: 10 },
-          appliedSeq: 0,
-        });
-        expect(battle.vm.portrait('guard1')?.banished).toBe(true);
-        expect(battle.vm.initiative().entries.find((e) => e.entityId === 'guard1')?.banished).toBe(true);
-      }
     } finally {
       battle.dispose?.();
     }

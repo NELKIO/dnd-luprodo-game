@@ -39,6 +39,8 @@ interface OwnedTrigger {
   key: string;
   trigger: Trigger;
   source?: EntityId;
+  saveAction?: string;
+  slotLevel?: number;
 }
 
 function triggersOf(c: Creature, content: ContentBundle): OwnedTrigger[] {
@@ -50,7 +52,13 @@ function triggersOf(c: Creature, content: ContentBundle): OwnedTrigger[] {
   }
   for (const inst of c.statuses) {
     (content.statuses[inst.statusId]?.triggers ?? []).forEach((trigger, i) => {
-      out.push({ key: `status:${inst.statusId}#${i}`, trigger, source: inst.sourceId });
+      out.push({
+        key: `status:${inst.statusId}#${i}`,
+        trigger,
+        source: inst.sourceId,
+        saveAction: typeof inst.params?.saveAction === 'string' ? inst.params.saveAction : undefined,
+        slotLevel: typeof inst.params?.slotLevel === 'number' ? inst.params.slotLevel : undefined,
+      });
     });
   }
   return out;
@@ -67,7 +75,7 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
   if (!c || c.life.state === 'dead') return 0;
   const los = lineOfSightFn(draft, session.map);
   let fired = 0;
-  for (const { key, trigger: t, source } of triggersOf(c, content)) {
+  for (const { key, trigger: t, source, saveAction, slotLevel } of triggersOf(c, content)) {
     if (t.on !== f.on || (t.as !== undefined && t.as !== f.as)) continue;
     const guard = `${f.who}|${key}`;
     if (session.active.has(guard)) continue;
@@ -108,7 +116,20 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
     }
     session.active.add(guard);
     try {
-      runEffects(draft, session, t.do, { ...f.ctx, dealer: f.who, roles, ...(f.event ? { event: f.event } : {}) }, out);
+      runEffects(
+        draft,
+        session,
+        t.do,
+        {
+          ...f.ctx,
+          dealer: f.who,
+          roles,
+          saveAction,
+          slotLevel: slotLevel ?? f.ctx?.slotLevel,
+          ...(f.event ? { event: f.event } : {}),
+        },
+        out,
+      );
     } finally {
       session.active.delete(guard);
     }

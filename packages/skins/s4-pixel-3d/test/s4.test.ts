@@ -548,12 +548,20 @@ describe('S4 shaders, postprocess, and materials', () => {
     expect(highlightOutline.blurPass.enabled).toBe(false);
     expect(highlightHover.blurPass.enabled).toBe(false);
     expect(highlightOutline.multisampling).toBe(0);
-    expect(added).toHaveLength(2);
+    expect(added).toHaveLength(3);
     expect(added[0]?.index).toBe(1);
     expect(added[0]?.pass).toBeInstanceOf(EffectPass);
-    expect(added[1]?.index).toBeUndefined();
+    expect(added[1]?.index).toBe(2);
     expect(added[1]?.pass).toBeInstanceOf(EffectPass);
+    expect(added[2]?.index).toBeUndefined();
+    expect(added[2]?.pass).toBeInstanceOf(EffectPass);
+    expect(highPost.sanitize).not.toBeNull();
+    expect(highPost.sanitizePass).toBe(added[0]?.pass);
+    expect(highPost.hdrPass).toBe(added[1]?.pass);
     expect(highPost.bloom).not.toBeNull();
+    expect(highPost.sanitize?.fragmentShader).toContain('s4SanitizeColor');
+    expect(highPost.outline?.fragmentShader).toContain('s4SanitizeColor');
+    expect(highPost.paletteDither?.fragmentShader).toContain('s4SanitizeColor');
     highPost.applyPreset(resolveS4Settings('high', { preset: 'sakura' }));
     expect(highPost.bloom?.intensity).toBeCloseTo(0.22);
     expect(highPost.bloom?.luminanceMaterial.threshold).toBeCloseTo(1.35);
@@ -563,7 +571,7 @@ describe('S4 shaders, postprocess, and materials', () => {
     expect(highPost.bloom?.intensity).toBeCloseTo(0.28);
     expect(highPost.bloom?.luminanceMaterial.threshold).toBeCloseTo(1.2);
     expect(vignette.darkness).toBe(0.28);
-    expect(added).toHaveLength(2);
+    expect(added).toHaveLength(3);
     highPost.dispose();
 
     const addedLow: Array<{ pass: unknown; index: number | undefined }> = [];
@@ -574,7 +582,8 @@ describe('S4 shaders, postprocess, and materials', () => {
     } as unknown as EffectComposer;
     const lowPost = installS4Post(composerLow, ctx, resolveS4Settings('low'));
     expect(lowPost.bloom).toBeNull();
-    expect(addedLow).toHaveLength(2);
+    expect(lowPost.sanitize).not.toBeNull();
+    expect(addedLow).toHaveLength(3);
     lowPost.dispose();
   });
 

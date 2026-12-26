@@ -85,7 +85,7 @@ class Collector implements Collected {
     if ('dice' in v) this.dice.push({ expr: v.dice, field: f });
     else if ('table' in v) {
       this.ref('scaleTables', v.table, `${f}.table`);
-      if (typeof v.by === 'object') this.ref('classes', v.by.classLevel, `${f}.by.classLevel`);
+      if (typeof v.by === 'object' && 'classLevel' in v.by) this.ref('classes', v.by.classLevel, `${f}.by.classLevel`);
     } else if ('level' in v) {
       if (typeof v.level === 'object') this.ref('classes', v.level.class, `${f}.level.class`);
     } else if ('resourceDie' in v) this.ref('resources', v.resourceDie, `${f}.resourceDie`);
@@ -172,6 +172,9 @@ class Collector implements Collected {
       case 'save':
         this.effects(e.onFail, `${f}.onFail`);
         this.effects(e.onSuccess, `${f}.onSuccess`);
+        break;
+      case 'move':
+        this.effects(e.onMove, `${f}.onMove`);
         break;
       case 'modifyWindow':
         this.value(e.amount, `${f}.amount`);

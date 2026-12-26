@@ -30,6 +30,19 @@ export const OUTLINE_SOFT_BAND = {
 
 const f = (v: number): string => v.toFixed(4);
 
+/** IEEE-754 GLSL-санитайзер HDR-цвета: заменяет NaN, Inf и отрицательные каналы на безопасный диапазон. */
+export const S4_SANITIZE_COLOR_GLSL = /* glsl */ `
+float s4SanitizeChannel( const in float x ) {
+  if ( x >= 0.0 && x <= 64.0 ) return x;
+  if ( x > 64.0 && x < 65504.0 ) return 64.0;
+  return 0.0;
+}
+
+vec3 s4SanitizeColor( const in vec3 c ) {
+  return vec3( s4SanitizeChannel( c.r ), s4SanitizeChannel( c.g ), s4SanitizeChannel( c.b ) );
+}
+`;
+
 /** GLSL фрагмент эффекта (экспортируется для юнит-тестов анти-фликера). */
 export const PIXEL_OUTLINE_FRAG = /* glsl */ `
 uniform vec3 uOutlineColor;
@@ -37,10 +50,12 @@ uniform vec4 uOutlineParams; // x: depthThreshold (м), y: normalThreshold, z: s
 uniform vec3 uOutlineStyle;  // x: highlightStrength (выпуклая фаска), y: enabled (0..1), z: normalWeight
 uniform mat4 uProjInv;
 
+${S4_SANITIZE_COLOR_GLSL}
+
 vec3 s4ViewPos( const in vec2 uv ) {
   float d = readDepth( uv );
   vec4 p = uProjInv * vec4( uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0 );
-  return p.xyz / p.w;
+  return abs( p.w ) > 1e-6 ? p.xyz / p.w : vec3( 0.0 );
 }
 
 vec3 s4SafeNorm( const in vec3 v ) {
@@ -49,8 +64,10 @@ vec3 s4SafeNorm( const in vec3 v ) {
 }
 
 void mainImage( const in vec4 inputColor, const in vec2 uv, const in float depth, out vec4 outputColor ) {
+  vec3 safeIn = s4SanitizeColor( inputColor.rgb );
+  float safeA = ( inputColor.a >= 0.0 && inputColor.a <= 1.0 ) ? inputColor.a : 1.0;
   if ( uOutlineStyle.y < 0.5 || depth >= 0.9999 ) {
-    outputColor = inputColor;
+    outputColor = vec4( safeIn, safeA );
     return;
   }
 
@@ -95,7 +112,7 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, const in float depth
   float convex = edge * smoothstep( ${f(OUTLINE_SOFT_BAND.curvature[0])}, ${f(OUTLINE_SOFT_BAND.curvature[1])}, curv );
   float concave = edge * smoothstep( ${f(OUTLINE_SOFT_BAND.curvature[0])}, ${f(OUTLINE_SOFT_BAND.curvature[1])}, -curv );
 
-  vec3 col = inputColor.rgb;
+  vec3 col = safeIn;
   // Светлая фаска на выпуклых рёбрах (t3ssel8r highlight).
   vec3 bevel = col * 1.24 + vec3( 0.03 );
   col = mix( col, bevel, convex * uOutlineStyle.x );
@@ -103,7 +120,7 @@ void mainImage( const in vec4 inputColor, const in vec2 uv, const in float depth
   float darkMix = max( sil * uOutlineParams.z, concave * uOutlineParams.w );
   col = mix( col, uOutlineColor, darkMix );
 
-  outputColor = vec4( col, inputColor.a );
+  outputColor = vec4( s4SanitizeColor( col ), safeA );
 }
 `;
 

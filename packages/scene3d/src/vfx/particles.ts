@@ -122,10 +122,11 @@ function makeLayer(blend: BlendLayer, uniforms: Record<string, THREE.IUniform>):
       void main() {
         vec2 d = gl_PointCoord - 0.5;
         float r = dot( d, d ) * 4.0;
-        float a = smoothstep( 1.0, 0.0, r );
+        float a = 1.0 - smoothstep( 0.0, 1.0, r );
         a *= a;
         if ( a * vAlpha < 0.004 ) discard;
-        gl_FragColor = vec4( vColor, a * vAlpha );
+        vec3 safeColor = clamp( vColor, vec3( 0.0 ), vec3( 64.0 ) );
+        gl_FragColor = vec4( safeColor, clamp( a * vAlpha, 0.0, 1.0 ) );
         #include <colorspace_fragment>
       }`,
   });
@@ -218,10 +219,15 @@ export function createParticleSystem(): ParticleSystem {
     L.pos[i * 3 + 1] = origin.y + oy;
     L.pos[i * 3 + 2] = origin.z + oz;
     // Направление в конусе.
-    _d.copy(s.dir).normalize();
+    if (s.dir.lengthSq() < 1e-8) _d.set(0, 1, 0);
+    else _d.copy(s.dir).normalize();
     if (s.spread > 0) {
-      _q.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1).normalize();
-      _d.addScaledVector(_q, Math.tan(Math.min(s.spread, 1.5)) * Math.random()).normalize();
+      _q.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1);
+      if (_q.lengthSq() < 1e-8) _q.set(1, 0, 0);
+      else _q.normalize();
+      _d.addScaledVector(_q, Math.tan(Math.min(s.spread, 1.5)) * Math.random());
+      if (_d.lengthSq() < 1e-8) _d.set(0, 1, 0);
+      else _d.normalize();
     }
     const sp = s.speed[0] + Math.random() * (s.speed[1] - s.speed[0]);
     L.vel[i * 3] = _d.x * sp;

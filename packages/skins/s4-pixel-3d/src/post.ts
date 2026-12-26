@@ -2,22 +2,47 @@
  * Постобработка S4 через `hooks.postprocess` scene3d:
  *
  * 1. `[0]` `RenderPass` (scene3d, низкое внутреннее разрешение 450p/360p, MSAA 0)
- * 2. `[1]` `EffectPass(PixelOutlineEffect, BloomEffect?)` — линейный HDR с буфером глубины:
+ * 2. `[1]` `EffectPass(SanitizeHdrEffect)` — отдельный лёгкий HDR-санитайзер ДО BloomEffect/PixelOutlineEffect:
+ *    в `pmndrs/postprocessing` `BloomEffect.update()` читает сырой `inputBuffer` ДО запуска соседних эффектов того же
+ *    `EffectPass`, поэтому санитайзер обязан идти отдельным проходом раньше — ни один NaN/Inf не доходит до
+ *    `MipmapBlurPass`.
+ * 3. `[2]` `EffectPass(PixelOutlineEffect, BloomEffect?)` — линейный HDR с буфером глубины:
  *    пиксельно-точная 1px-обводка по глубине и нормалям (плавные пороги без мигания) и сдержанный блум: высокий
  *    порог (`threshold` ≈ 1,2) и низкая сила (≈ 0,28) — светятся только факелы и заклинания, пол не «заливается».
- * 3. `[2]` штатный `EffectPass` scene3d (контуры тактической подсветки без размытия, лёгкая виньетка, NEUTRAL тонмаппинг).
- * 4. `[3]` `EffectPass(PaletteDitherEffect)` — дисплейный sRGB: 32-цветная палитра со спокойным Байером 4×4.
+ * 4. `[3]` штатный `EffectPass` scene3d (контуры тактической подсветки без размытия, лёгкая виньетка, NEUTRAL тонмаппинг).
+ * 5. `[4]` `EffectPass(PaletteDitherEffect)` — дисплейный sRGB: 32-цветная палитра со спокойным Байером 4×4.
  */
 import type { PostprocessContext } from '@luprodo/scene3d';
-import { BloomEffect, type Effect, type EffectComposer, EffectPass, ToneMappingMode } from 'postprocessing';
+import { BlendFunction, BloomEffect, Effect, type EffectComposer, EffectPass, ToneMappingMode } from 'postprocessing';
 import { PaletteDitherEffect } from './paletteDitherEffect';
-import { PixelOutlineEffect } from './pixelOutlineEffect';
+import { PixelOutlineEffect, S4_SANITIZE_COLOR_GLSL } from './pixelOutlineEffect';
 import { S4_PRESETS, type S4Settings } from './settings';
 
 import { TeamInk, type TeamSource } from './teamInk';
 
+/** GLSL фрагмент HDR-санитайзера перед BloomEffect (экспортируется для юнит-тестов). */
+export const SANITIZE_HDR_FRAG = /* glsl */ `
+${S4_SANITIZE_COLOR_GLSL}
+
+void mainImage( const in vec4 inputColor, const in vec2 uv, out vec4 outputColor ) {
+  vec3 safeRgb = s4SanitizeColor( inputColor.rgb );
+  float safeA = ( inputColor.a >= 0.0 && inputColor.a <= 1.0 ) ? inputColor.a : 1.0;
+  outputColor = vec4( safeRgb, safeA );
+}
+`;
+
+export class SanitizeHdrEffect extends Effect {
+  constructor() {
+    super('S4SanitizeHdrEffect', SANITIZE_HDR_FRAG, {
+      blendFunction: BlendFunction.SRC,
+    });
+  }
+}
+
 export interface S4Post {
   teamInk: TeamInk | null;
+  sanitize: SanitizeHdrEffect | null;
+  sanitizePass: EffectPass | null;
   outline: PixelOutlineEffect | null;
   bloom: BloomEffect | null;
   paletteDither: PaletteDitherEffect | null;
@@ -51,7 +76,12 @@ export function installS4Post(
     ctx.highlightHover.multisampling = 0;
   }
 
-  // ─── HDR-проход до тонмаппинга (индекс 1): 1px-обводка + опциональный блум ──
+  // ─── HDR-санитайзер (индекс 1): вычищает NaN/Inf/отрицательные значения ДО BloomEffect.update() ──
+  let sanitize: SanitizeHdrEffect | null = new SanitizeHdrEffect();
+  let sanitizePass: EffectPass | null = new EffectPass(camera, sanitize);
+  composer.addPass(sanitizePass, 1);
+
+  // ─── HDR-проход до тонмаппинга (индекс 2): 1px-обводка + опциональный блум ──
   const hdrEffects: Effect[] = [];
   let outline: PixelOutlineEffect | null = null;
   let bloom: BloomEffect | null = null;
@@ -74,7 +104,7 @@ export function installS4Post(
   let hdrPass: EffectPass | null = null;
   if (hdrEffects.length > 0) {
     hdrPass = new EffectPass(camera, ...hdrEffects);
-    composer.addPass(hdrPass, 1);
+    composer.addPass(hdrPass, 2);
   }
 
   // ─── LDR sRGB-проход после тонмаппинга: 32-цветная палитра + Байер 4×4 ─────
@@ -105,6 +135,8 @@ export function installS4Post(
   return {
     applyPreset,
     teamInk,
+    sanitize,
+    sanitizePass,
     outline,
     bloom,
     paletteDither,
@@ -112,6 +144,8 @@ export function installS4Post(
     ditherPass,
     dispose() {
       // Сами проходы и эффекты освобождает `composer.dispose()` в `scene3d.dispose()`.
+      sanitize = null;
+      sanitizePass = null;
       outline = null;
       bloom = null;
       paletteDither = null;

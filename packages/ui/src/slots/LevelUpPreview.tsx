@@ -1,8 +1,8 @@
 /**
  * Превью повышения уровня: выбор «Характеристики / Черта», распределение двух очков (не выше 20) и «примерка» —
- * изменившиеся числа в два столбца («Сила 17 → 18 · мод. +3 → +4»). Команды повышения уровня в контракте этапа 0
- * нет, поэтому подтверждение выключено с пояснением.
+ * изменившиеся числа в два столбца («Сила 17 → 18 · мод. +3 → +4»).
  */
+import { levelChoices } from '@luprodo/game';
 import { useEffect, useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Btn, SectionTitle, Window } from '../components/Bits';
@@ -17,7 +17,9 @@ const CAP = 20;
 const mod = (score: number) => Math.floor((score - 10) / 2);
 
 export function LevelUpPreview(_: SlotProps) {
-  const { setWindows } = useUi();
+  const { setWindows, send } = useUi();
+  const [featId, setFeatId] = useState('');
+  const [ability, setAbility] = useState<Ability>();
   const t = useT();
   const [mode, setMode] = useState<'asi' | 'feat'>('asi');
   const [add, setAdd] = useState<Partial<Record<Ability, number>>>({});
@@ -25,11 +27,20 @@ export function LevelUpPreview(_: SlotProps) {
   useEffect(() => {
     void id;
     setMode('asi');
+    setFeatId('');
+    setAbility(undefined);
     setAdd({});
   }, [id]);
   const s = useSessionValue((vm) => (id ? vm.characterSheet(id) : null));
   const p = useSessionValue((vm) => (id ? vm.portrait(id) : null));
+  const options = useSessionValue((_, session) =>
+    id ? levelChoices(session.getState(), session.content, id) : undefined,
+  );
   if (!id || !s || !p) return null;
+  const feat = options?.feats.find((f) => f.id === featId) ?? options?.feats[0];
+  const featAbility = ability ?? feat?.abilities[0];
+  const chooseAsi = options?.asi && mode === 'asi';
+  const chooseFeat = !chooseAsi && !!options?.feats.length;
   const to = p.levelUp?.level ?? s.level + 1;
   const used = Object.values(add).reduce((n, v) => n + (v ?? 0), 0);
   const left = POINTS - used;
@@ -38,7 +49,10 @@ export function LevelUpPreview(_: SlotProps) {
       const v = (cur[a] ?? 0) + d;
       const score = s.abilities.find((x) => x.ability === a)?.score ?? 0;
       if (v < 0 || score + v > CAP || (d > 0 && left <= 0)) return cur;
-      return { ...cur, [a]: v };
+      const next = { ...cur };
+      if (v) next[a] = v;
+      else delete next[a];
+      return next;
     });
   const changed = ABILITIES.filter((a) => (add[a] ?? 0) > 0);
   const name = t(s.name);
@@ -71,23 +85,28 @@ export function LevelUpPreview(_: SlotProps) {
           </aside>
           <div className="lp-levelup__main">
             <SectionTitle>{t('ui.levelUp.choice', { level: to })}</SectionTitle>
-            <div className="lp-seg lp-levelup__mode">
-              <button
-                type="button"
-                className={`lp-seg__opt ${mode === 'asi' ? 'is-active' : ''}`}
-                onClick={() => setMode('asi')}
-              >
-                {t('ui.levelUp.asi')}
-              </button>
-              <button
-                type="button"
-                className={`lp-seg__opt ${mode === 'feat' ? 'is-active' : ''}`}
-                onClick={() => setMode('feat')}
-              >
-                {t('ui.levelUp.feat')}
-              </button>
-            </div>
-            {mode === 'asi' ? (
+            {options?.grants.length ? (
+              <p className="lp-levelup__hint">{options.grants.map((key) => t(key)).join(' · ')}</p>
+            ) : null}
+            {options?.asi && options.feats.length > 0 ? (
+              <div className="lp-seg lp-levelup__mode">
+                <button
+                  type="button"
+                  className={`lp-seg__opt ${mode === 'asi' ? 'is-active' : ''}`}
+                  onClick={() => setMode('asi')}
+                >
+                  {t('ui.levelUp.asi')}
+                </button>
+                <button
+                  type="button"
+                  className={`lp-seg__opt ${mode === 'feat' ? 'is-active' : ''}`}
+                  onClick={() => setMode('feat')}
+                >
+                  {t('ui.levelUp.feat')}
+                </button>
+              </div>
+            ) : null}
+            {chooseAsi ? (
               <>
                 <p className="lp-levelup__hint">
                   {t('ui.levelUp.asiHint')} · <b>{t('ui.levelUp.points', { n: left })}</b>
@@ -140,18 +159,63 @@ export function LevelUpPreview(_: SlotProps) {
                   })}
                 </div>
               </>
-            ) : (
-              <p className="lp-levelup__hint">{t('ui.levelUp.featHint')}</p>
-            )}
+            ) : chooseFeat && feat ? (
+              <>
+                <select
+                  className="lp-btn"
+                  aria-label={t('ui.levelUp.feat')}
+                  value={feat.id}
+                  onChange={(e) => {
+                    setFeatId(e.target.value);
+                    setAbility(undefined);
+                  }}
+                >
+                  {options?.feats.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {t(f.name)}
+                    </option>
+                  ))}
+                </select>
+                <p className="lp-levelup__hint">{t(feat.description)}</p>
+                {feat.abilities.length ? (
+                  <div className="lp-seg">
+                    {feat.abilities.map((a) => (
+                      <button
+                        key={a}
+                        type="button"
+                        className={`lp-seg__opt ${featAbility === a ? 'is-active' : ''}`}
+                        onClick={() => setAbility(a)}
+                      >
+                        {t(`ui.sheet.abbr.${a}`)}
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </>
+            ) : null}
+            {options?.auto ? <p className="lp-levelup__note">{t('ui.levelUp.auto')}</p> : null}
             <footer className="lp-levelup__foot">
-              <Btn variant="ghost" onClick={() => setAdd({})} disabled={used === 0}>
-                {t('ui.levelUp.reset')}
-              </Btn>
-              <Btn variant="primary" disabled title={t('ui.levelUp.previewOnly')}>
+              {chooseAsi ? (
+                <Btn variant="ghost" onClick={() => setAdd({})} disabled={used === 0}>
+                  {t('ui.levelUp.reset')}
+                </Btn>
+              ) : null}
+              <Btn
+                variant="primary"
+                disabled={!options?.canConfirm || (!!chooseAsi && left !== 0)}
+                onClick={() => {
+                  const choice = chooseAsi
+                    ? { asiBonuses: add }
+                    : chooseFeat && feat
+                      ? { featId: feat.id, ...(featAbility ? { featAbility } : {}) }
+                      : {};
+                  if (send({ t: 'levelUp', actor: id, choice })) setWindows((w) => ({ ...w, levelUp: undefined }));
+                }}
+              >
                 {t('ui.levelUp.confirm')}
               </Btn>
             </footer>
-            <p className="lp-levelup__note">{t('ui.levelUp.previewOnly')}</p>
+            {!options?.canConfirm ? <p className="lp-levelup__note">{t('ui.levelUp.previewOnly')}</p> : null}
           </div>
         </div>
       </Window>

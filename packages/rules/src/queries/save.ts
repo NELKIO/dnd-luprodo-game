@@ -35,6 +35,9 @@ export function spellSaveDc(
   classId?: string,
 ): number | undefined {
   const c = requireCreature(state, who);
+  if (c.summon?.spellMod !== undefined) {
+    return 8 + c.summon.spellMod + creaturePb(c, content);
+  }
   const ability = spellcastingAbility(c, content, classId);
   if (!ability) return undefined;
   const innateBonus = collectModifiers(state, who, content).some(

@@ -70,6 +70,8 @@ export interface PathResult {
 export interface PathCostMods {
   /** Труднопроходимая местность: метр пути стоит 2. */
   difficult?: (p: Vec3) => boolean;
+  /** Произвольный множитель стоимости шага в точке (например, модификатор `movementCost`). */
+  costFactor?: (p: Vec3) => number;
 }
 
 interface Ctx {
@@ -665,7 +667,7 @@ function matchLink(meta: MapMeta, a: Vec3, b: Vec3): LinkEdge | undefined {
 }
 
 /** Стоимость отрезка по поверхности: разбиение по границам клеток, на рампах — точный подъём. */
-function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, difficult?: (p: Vec3) => boolean): number {
+function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, mods: PathCostMods): number {
   const cell = meta.cell;
   const dx = b.x - a.x;
   const dz = b.z - a.z;
@@ -698,10 +700,12 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, difficult?:
       const rise = y1 - y0;
       const ds = Math.sqrt(run * run + rise * rise);
       let k = 1;
-      if (difficult) {
+      if (mods.difficult || mods.costFactor) {
         const mx = (x0 + x1) / 2;
         const mz = (z0 + z1) / 2;
-        if (difficult({ x: mx, y: surfaceY(map, meta, i, mx, mz), z: mz })) k = 2;
+        const mp = { x: mx, y: surfaceY(map, meta, i, mx, mz), z: mz };
+        if (mods.difficult?.(mp)) k = 2;
+        if (mods.costFactor) k = Math.max(k, mods.costFactor(mp));
       }
       total += ds * k - run;
     }
@@ -740,7 +744,7 @@ export function pathCost(map: CompiledMap, points: Vec3[], mods: PathCostMods = 
       const dy = b.y - a.y;
       const dz = b.z - a.z;
       total += link.factor * Math.sqrt(dx * dx + dy * dy + dz * dz);
-    } else total += walkCost(map, meta, a, b, mods.difficult);
+    } else total += walkCost(map, meta, a, b, mods);
   }
   return total;
 }

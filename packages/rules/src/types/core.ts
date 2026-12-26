@@ -114,7 +114,7 @@ export type ValueExpr =
   | { abilityMod: Ability | 'spellcasting' | 'attack'; of?: Subject }
   | { pb: Subject }
   | { level: 'character' | { class: string }; of?: Subject }
-  | { table: ScaleTableId; by: 'characterLevel' | { classLevel: string } | 'slotLevel' }
+  | { table: ScaleTableId; by: 'characterLevel' | { classLevel: string } | { abilityMod: Ability } | 'slotLevel' }
   | { weaponDamage: 'main' | 'off' }
   | { sum: ValueExpr[] }
   | { mul: [ValueExpr, number] }
@@ -130,7 +130,10 @@ export type DcTier = 'veryEasy' | 'easy' | 'medium' | 'hard' | 'veryHard' | 'nea
 export type DcExpr =
   | number
   | { spellSave: Subject }
-  | { formula: 'weaponMastery' | 'maneuver' | 'focus'; of?: Subject }
+  | {
+      formula: 'weaponMastery' | 'maneuver' | 'focus' | 'telekinetic' | 'strength' | 'dexterity' | 'psionic';
+      of?: Subject;
+    }
   | { tier: DcTier };
 
 export type WeaponProperty =

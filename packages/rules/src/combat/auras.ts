@@ -17,6 +17,7 @@ import type { AuraDef, ContentBundle } from '../types/content';
 import type { EntityId, LocKey, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState, StatusInstance } from '../types/state';
+import { despawnSummon } from './summons';
 
 export interface ActiveAuraEntry {
   /** Deduplication key (defaults to parent feature/status id). */
@@ -36,20 +37,23 @@ export function collectActiveAuras(state: GameState, src: Creature, content: Con
   const conscious = src.life.state === 'alive' && !activeStatusIds(src, content).has('incapacitated');
   const out: ActiveAuraEntry[] = [];
 
-  for (const fid of featuresOf(src, content)) {
-    const def = content.features[fid];
-    if (!def) continue;
-    const list: AuraDef[] = [...(def.aura ? [def.aura] : []), ...(def.auras ?? [])];
-    for (const aura of list) {
-      if (aura.requiresConscious !== false && !conscious) continue;
-      out.push({
-        key: aura.id ?? fid,
-        aura,
-        sourceKind: 'feature',
-        sourceId: fid,
-        label: def.name,
-        src,
-      });
+  const isPolymorphed = src.statuses.some((s) => s.statusId === 'polymorph');
+  if (!isPolymorphed) {
+    for (const fid of featuresOf(src, content)) {
+      const def = content.features[fid];
+      if (!def) continue;
+      const list: AuraDef[] = [...(def.aura ? [def.aura] : []), ...(def.auras ?? [])];
+      for (const aura of list) {
+        if (aura.requiresConscious !== false && !conscious) continue;
+        out.push({
+          key: aura.id ?? fid,
+          aura,
+          sourceKind: 'feature',
+          sourceId: fid,
+          label: def.name,
+          src,
+        });
+      }
     }
   }
 
@@ -136,18 +140,48 @@ function runAuraEffects(
   }
   const slotLevel = auraSlotLevel(draft, entry);
   const concOf = entry.instance?.concentrationOf;
+  const before = out.length;
   runEffects(
     draft,
     session,
     effects,
     {
       roles: { self: entry.src.id, source: entry.src.id, caster: entry.src.id, target: victim },
+      event: {
+        action: concOf
+          ? draft.entities[concOf]?.concentration?.actionId
+          : (entry.src.summon?.sourceAction ?? entry.instance?.statusId?.toString()),
+      },
       point: { ...entry.src.pos },
       ...(concOf ? { concentrationOf: concOf } : {}),
       ...(slotLevel !== undefined ? { slotLevel } : {}),
     },
     out,
   );
+  // Guardian of Faith (L4): track total damage dealt up to 60 and despawn when exhausted.
+  const isGuardianOfFaith =
+    entry.key === 'guardianOfFaith' ||
+    entry.src.templateId === 'guardianOfFaith' ||
+    entry.src.summon?.sourceAction === 'guardianOfFaith';
+  if (isGuardianOfFaith && draft.entities[entry.src.id]) {
+    let dealt = 0;
+    for (let i = before; i < out.length; i++) {
+      const ev = out[i];
+      if (ev?.t === 'damage' && ev.target === victim) dealt += ev.amount;
+    }
+    if (dealt > 0) {
+      const g = draft.entities[entry.src.id];
+      if (g?.summon) {
+        const pool = (g.summon.damagePool ?? 60) - dealt;
+        g.summon.damagePool = Math.max(0, pool);
+        g.hp.current = Math.max(0, Math.min(g.hp.max, g.summon.damagePool));
+        if (pool <= 0) despawnSummon(draft, g.id, session.content, out);
+      } else if (g) {
+        g.hp.current = Math.max(0, g.hp.current - dealt);
+        if (g.hp.current <= 0) g.life.state = 'dead';
+      }
+    }
+  }
 }
 
 /** Start or end of `who`'s turn: fire `onTurnStart` / `onTurnEnd` for all active auras covering `who`. */
@@ -173,14 +207,25 @@ export function auraTurn(
   }
 }
 
+/** Closest point on segment a->b to target point p (in XZ plane, interpolated Y). */
+export function closestPointOnSegment(a: Vec3, b: Vec3, p: Vec3): Vec3 {
+  const dx = b.x - a.x;
+  const dz = b.z - a.z;
+  const lenSq = dx * dx + dz * dz;
+  if (lenSq <= 1e-12) return { ...a };
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / lenSq));
+  return { x: a.x + t * dx, y: a.y + t * (b.y - a.y), z: a.z + t * dz };
+}
+
 /**
  * Movement pulse for dynamic auras with `onEnter`:
- * fires when `who` enters an aura OR when an aura bearer `who` moves onto another creature.
+ * fires when `who` enters an aura OR when an aura bearer `who` moves onto/past another creature (including drive-by).
  */
 export function pulseAuras(draft: GameState, session: Session, who: EntityId, out: GameEvent[], path?: Vec3[]): void {
   const start = path?.[0];
   const sources = Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1));
   for (const src of sources) {
+    if (!draft.entities[src.id]) continue;
     for (const entry of collectActiveAuras(draft, src, session.content)) {
       if (!entry.aura.onEnter?.length) continue;
       const candidates =
@@ -191,14 +236,37 @@ export function pulseAuras(draft: GameState, session: Session, who: EntityId, ou
             : [];
       for (const target of candidates) {
         if (!draft.entities[target.id] || !draft.entities[src.id]) continue;
-        if (!auraMatchesRecipient(draft, src, target, entry.aura, session.content)) continue;
-        if (start) {
-          const wasInside = auraMatchesRecipient(draft, src, target, entry.aura, session.content, {
-            ...(src.id === who ? { srcPos: start } : {}),
-            ...(target.id === who ? { targetPos: start } : {}),
+        const movingSrc = src.id === who;
+        const matchAt = (pos: Vec3) =>
+          auraMatchesRecipient(draft, src, target, entry.aura, session.content, {
+            ...(movingSrc ? { srcPos: pos } : { targetPos: pos }),
           });
-          if (wasInside) continue;
+        let entered = false;
+        if (path && path.length >= 2 && start) {
+          let wasOutside = !matchAt(start);
+          const refPos = movingSrc ? target.pos : src.pos;
+          for (let i = 0; i + 1 < path.length; i++) {
+            const a = path[i] as Vec3;
+            const b = path[i + 1] as Vec3;
+            if (!wasOutside) {
+              if (!matchAt(a)) wasOutside = true;
+            }
+            if (wasOutside) {
+              const closest = closestPointOnSegment(a, b, refPos);
+              if (matchAt(closest) || matchAt(b)) {
+                entered = true;
+                break;
+              }
+            } else if (!matchAt(b)) {
+              wasOutside = true;
+            }
+          }
+        } else {
+          const nowInside = auraMatchesRecipient(draft, src, target, entry.aura, session.content);
+          const wasInside = start ? matchAt(start) : false;
+          entered = nowInside && !wasInside;
         }
+        if (!entered) continue;
         runAuraEffects(draft, session, entry, target.id, 'onEnter', out);
       }
     }

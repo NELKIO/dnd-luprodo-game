@@ -2,11 +2,26 @@
  * Монстры 2024 (SRD 5.2.1): Bandit, Bandit Captain, Scout, Skeleton, Wolf, Goblin (Warrior), Dire Wolf — и поверхность Grease.
  * КД существ с доспехом считает ядро (доспех + Ловкость); `ac.value` повторяет стат-блок для проверки и показа.
  */
-import type { CreatureTemplate, HazardDef } from '@luprodo/rules';
+import type { CreatureTemplate, DamageType, HazardDef } from '@luprodo/rules';
 import { abilities } from '../../src/pack';
 import { A } from './shared';
 
 const HUMANOID_GEAR = { weapons: ['simple', 'martial'], armor: ['light'] };
+const ALL_DAMAGE_TYPES: DamageType[] = [
+  'acid',
+  'bludgeoning',
+  'cold',
+  'fire',
+  'force',
+  'lightning',
+  'necrotic',
+  'piercing',
+  'poison',
+  'psychic',
+  'radiant',
+  'slashing',
+  'thunder',
+];
 
 export const creatures: CreatureTemplate[] = [
   A.creature('spiritualWeaponToken', {
@@ -51,7 +66,7 @@ export const creatures: CreatureTemplate[] = [
     ac: { value: 12 },
     hp: { max: 11, dice: '2d8+2' },
     proficiencies: { saves: [], skills: {}, ...HUMANOID_GEAR },
-    actions: ['meleeAttack', 'rangedAttack', 'dash', 'disengage', 'search', 'escapeGrapple'],
+    actions: ['meleeAttack', 'rangedAttack', 'dash', 'disengage', 'search', 'escapeGrapple', 'escapeRestraint'],
     reactions: ['opportunityAttack'],
     equipment: { body: 'leatherArmor', mainHand: 'scimitar', ranged: 'lightCrossbow' },
     inventory: ['bolts'],
@@ -70,7 +85,7 @@ export const creatures: CreatureTemplate[] = [
     ac: { value: 15 },
     hp: { max: 52, dice: '8d8+16' },
     proficiencies: { saves: ['str', 'dex', 'wis'], skills: { athletics: 1, deception: 1 }, ...HUMANOID_GEAR },
-    actions: ['multiattack', 'meleeAttack', 'throw', 'dash', 'disengage', 'search', 'escapeGrapple'],
+    actions: ['multiattack', 'meleeAttack', 'throw', 'dash', 'disengage', 'search', 'escapeGrapple', 'escapeRestraint'],
     reactions: ['opportunityAttack', 'parry'],
     // Кинжал — в слоте дальнего боя: его можно метнуть действием «Бросок».
     equipment: { body: 'studdedLeather', mainHand: 'scimitar', ranged: 'dagger' },
@@ -89,7 +104,16 @@ export const creatures: CreatureTemplate[] = [
     ac: { value: 13 },
     hp: { max: 16, dice: '3d8+3' },
     proficiencies: { saves: [], skills: { nature: 2, perception: 2, stealth: 2, survival: 2 }, ...HUMANOID_GEAR },
-    actions: ['multiattackRanged', 'rangedAttack', 'meleeAttack', 'dash', 'disengage', 'search', 'escapeGrapple'],
+    actions: [
+      'multiattackRanged',
+      'rangedAttack',
+      'meleeAttack',
+      'dash',
+      'disengage',
+      'search',
+      'escapeGrapple',
+      'escapeRestraint',
+    ],
     reactions: ['opportunityAttack'],
     equipment: { body: 'leatherArmor', mainHand: 'shortsword', ranged: 'longbow' },
     inventory: ['arrows'],
@@ -113,7 +137,7 @@ export const creatures: CreatureTemplate[] = [
       armor: ['heavy', 'shield'],
     },
     equipment: { body: 'chainMail', mainHand: 'longsword', offHand: 'shield' },
-    actions: ['multiattack', 'meleeAttack', 'shove', 'dash', 'disengage', 'search', 'escapeGrapple'],
+    actions: ['multiattack', 'meleeAttack', 'shove', 'dash', 'disengage', 'search', 'escapeGrapple', 'escapeRestraint'],
     reactions: ['opportunityAttack', 'parry'],
     modelKey: 'royal-guard',
     portrait: 'royal-guard',
@@ -150,6 +174,7 @@ export const creatures: CreatureTemplate[] = [
       'disengage',
       'search',
       'escapeGrapple',
+      'escapeRestraint',
     ],
     reactions: ['opportunityAttack', 'counterspell'],
     modelKey: 'spellbreaker-knight',
@@ -183,6 +208,7 @@ export const creatures: CreatureTemplate[] = [
       'disengage',
       'search',
       'escapeGrapple',
+      'escapeRestraint',
     ],
     reactions: ['shield', 'counterspell', 'opportunityAttack'],
     modelKey: 'dark-archmage',
@@ -216,6 +242,7 @@ export const creatures: CreatureTemplate[] = [
       'disengage',
       'search',
       'escapeGrapple',
+      'escapeRestraint',
     ],
     resources: { secondWind: { current: 1, max: 1 }, actionSurge: { current: 1, max: 1 } },
     reactions: ['opportunityAttack', 'parry'],
@@ -235,7 +262,7 @@ export const creatures: CreatureTemplate[] = [
     hp: { max: 13, dice: '2d8+4' },
     proficiencies: { saves: [], skills: {}, weapons: ['simple', 'martial'], armor: [] },
     features: ['undeadNature'],
-    actions: ['meleeAttack', 'rangedAttack', 'dash', 'search', 'escapeGrapple'],
+    actions: ['meleeAttack', 'rangedAttack', 'dash', 'search', 'escapeGrapple', 'escapeRestraint'],
     reactions: ['opportunityAttack'],
     equipment: { mainHand: 'shortsword', ranged: 'shortbow' },
     modelKey: 'skeleton',
@@ -254,7 +281,7 @@ export const creatures: CreatureTemplate[] = [
     hp: { max: 11, dice: '2d8+2' },
     proficiencies: { saves: [], skills: { perception: 2, stealth: 1 }, weapons: [], armor: [] },
     features: ['packTactics'],
-    actions: ['bite', 'dash', 'search', 'escapeGrapple'],
+    actions: ['bite', 'dash', 'search', 'escapeGrapple', 'escapeRestraint'],
     reactions: ['opportunityAttack'],
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
     modelKey: 'wolf',
@@ -281,6 +308,7 @@ export const creatures: CreatureTemplate[] = [
       'disengage',
       'search',
       'escapeGrapple',
+      'escapeRestraint',
     ],
     reactions: ['opportunityAttack'],
     equipment: { body: 'leatherArmor', mainHand: 'scimitar', offHand: 'shield', ranged: 'shortbow' },
@@ -302,7 +330,7 @@ export const creatures: CreatureTemplate[] = [
     hp: { max: 22, dice: '3d10+6' },
     proficiencies: { saves: [], skills: { perception: 2, stealth: 1 }, weapons: [], armor: [] },
     features: ['packTactics'],
-    actions: ['direWolfBite', 'dash', 'search', 'escapeGrapple'],
+    actions: ['direWolfBite', 'dash', 'search', 'escapeGrapple', 'escapeRestraint'],
     reactions: ['opportunityAttack'],
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
     modelKey: 'dire-wolf',
@@ -319,7 +347,7 @@ export const creatures: CreatureTemplate[] = [
     ac: { value: 16 },
     hp: { max: 40 },
     proficiencies: { saves: [], skills: { perception: 2 }, weapons: [], armor: [] },
-    immunities: ['poison', 'psychic'],
+    immunities: ALL_DAMAGE_TYPES,
     conditionImmunities: [
       'blinded',
       'charmed',
@@ -358,7 +386,7 @@ export const creatures: CreatureTemplate[] = [
     },
     proficiencies: { saves: [], skills: {}, weapons: [], armor: [] },
     senses: [{ sense: 'darkvision', range: { ft: 60 } }],
-    actions: ['giantInsectPoisonJab', 'dash', 'disengage', 'escapeGrapple'],
+    actions: ['giantInsectPoisonJab', 'dash', 'disengage', 'escapeGrapple', 'escapeRestraint'],
     reactions: ['opportunityAttack'],
     modelKey: 'wolf',
     portrait: 'wolf',
@@ -374,7 +402,7 @@ export const creatures: CreatureTemplate[] = [
     hp: { max: 60 },
     spellcasting: { ability: 'wis' },
     proficiencies: { saves: [], skills: {}, weapons: [], armor: [] },
-    immunities: ['bludgeoning', 'piercing', 'slashing', 'poison', 'psychic'],
+    immunities: ALL_DAMAGE_TYPES,
     conditionImmunities: [
       'blinded',
       'charmed',
@@ -431,7 +459,7 @@ const tentaclesSave: NonNullable<HazardDef['onEnter']> = [
   {
     e: 'save',
     who: 'target',
-    ability: 'dex',
+    ability: 'str',
     dc: { spellSave: 'self' },
     onFail: [
       { e: 'damage', type: 'bludgeoning', amount: { dice: '3d6' } },
@@ -488,6 +516,7 @@ export const hazards: HazardDef[] = [
   }),
   A.hazard('moonbeam', {
     layer: 'ground',
+    oncePerTurn: true,
     onEnter: moonSave,
     onTurnStart: moonSave,
     duration: { minutes: 1 },
@@ -495,6 +524,7 @@ export const hazards: HazardDef[] = [
   A.hazard('voidHunger', {
     layer: 'cloud',
     blocksSight: true,
+    magicalDarkness: true,
     difficultTerrain: true,
     onTurnStart: [{ e: 'damage', type: 'cold', amount: { table: 'hadarDice', by: 'slotLevel' } }],
     onTurnEnd: [
@@ -511,6 +541,7 @@ export const hazards: HazardDef[] = [
   A.hazard('blackTentacles', {
     layer: 'ground',
     difficultTerrain: true,
+    oncePerTurn: true,
     onEnter: tentaclesSave,
     onTurnEnd: tentaclesSave,
     duration: { minutes: 1 },
@@ -544,6 +575,7 @@ export const hazards: HazardDef[] = [
   A.hazard('wallOfFire', {
     layer: 'cloud',
     blocksSight: true,
+    oncePerTurn: true,
     onEnter: [
       {
         e: 'save',

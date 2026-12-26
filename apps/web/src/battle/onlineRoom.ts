@@ -29,7 +29,7 @@ import { activeOwner, type OnlineRoomAction, type OnlineRoomDoc, playerFor, room
 
 export { assignControllers, canStart } from './hostlessEngine';
 
-const APP = { id: 'luprodo-dnd', protocol: 1 };
+const APP = { id: 'luprodo-dnd', protocol: 2 };
 // Drop relays verified dead (HTTP 503 on every attempt) so clients don't spam failed sockets.
 const NOSTR_RELAYS = DEFAULT_NOSTR_RELAYS.filter((url) => !url.includes('relay.mleku.dev'));
 type Authority = Hosted<HostAuthority<OnlineRoomDoc, OnlineRoomAction>>;
@@ -177,7 +177,8 @@ export class OnlineRoom {
       () => this.clock.clearTimeout(timeout),
       a.on('state', (doc, info) => {
         const batch = ['command', 'aiStep', 'skip'].includes(info.action?.t ?? '');
-        this.receive(doc, info.kind === 'snapshot', batch);
+        const isOwnBatch = info.seat !== null && info.seat === a.seatNumber;
+        this.receive(doc, info.kind === 'snapshot', batch, isOwnBatch);
         if (info.kind === 'join') this.presence();
       }),
       a.on('rejected', ({ id }) => {
@@ -225,7 +226,7 @@ export class OnlineRoom {
     this.publish({ route, ...(!a.isHost && !peer && this.view.lobby ? { connection: 'reconnecting' as const } : {}) });
   }
 
-  private receive(doc: OnlineRoomDoc, snapshot: boolean, batch: boolean) {
+  private receive(doc: OnlineRoomDoc, snapshot: boolean, batch: boolean, isOwnBatch = false) {
     const { lobby, match, offline } = doc;
     if (!this.isHost && !lobby.members.some((m) => m.playerId === this.playerId)) {
       this.fail('connectionFailed');
@@ -259,9 +260,9 @@ export class OnlineRoom {
       }
       // A guest may submit multiple commands in one click. Matched optimistic batches already played.
       if (!snapshot && batch) {
-        const predicted = this.pending.shift();
+        const predicted = isOwnBatch ? this.pending.shift() : undefined;
         if (predicted) snapshot = predicted.hash !== stateHash(match.state);
-        else this.commit?.(match.lastBatch, match.state, false);
+        else if (!isOwnBatch || !this.pending.length) this.commit?.(match.lastBatch, match.state, false);
       }
       if (snapshot) {
         this.pending = [];

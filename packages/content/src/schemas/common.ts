@@ -147,7 +147,12 @@ export const ValueExprSchema: z.ZodType<ValueExpr> = z.lazy(() =>
     }),
     z.strictObject({
       table: IdSchema,
-      by: z.union([z.literal('characterLevel'), z.literal('slotLevel'), z.strictObject({ classLevel: IdSchema })]),
+      by: z.union([
+        z.literal('characterLevel'),
+        z.literal('slotLevel'),
+        z.strictObject({ classLevel: IdSchema }),
+        z.strictObject({ abilityMod: AbilitySchema }),
+      ]),
     }),
     z.strictObject({ weaponDamage: z.enum(['main', 'off']) }),
     z.strictObject({ sum: z.array(ValueExprSchema) }),
@@ -173,7 +178,10 @@ export const DC_TIERS = [
 export const DcExprSchema: z.ZodType<DcExpr> = z.union([
   z.number().int().min(1).max(40),
   z.strictObject({ spellSave: SubjectSchema }),
-  z.strictObject({ formula: z.enum(['weaponMastery', 'maneuver', 'focus']), of: SubjectSchema.optional() }),
+  z.strictObject({
+    formula: z.enum(['weaponMastery', 'maneuver', 'focus', 'telekinetic', 'strength', 'dexterity', 'psionic']),
+    of: SubjectSchema.optional(),
+  }),
   z.strictObject({ tier: z.enum(DC_TIERS) }),
 ]);
 

@@ -43,6 +43,8 @@ export interface Renderer extends PresentationSink {
   /** `x, y` — CSS-пиксели относительно контейнера. */
   pick(x: number, y: number): PickResult;
   worldToScreen(p: Vec3): ScreenPoint;
+  /** Synchronize world-space HUD anchors after rendering with this frame's camera and live poses. */
+  onRenderedFrame?(listener: () => void): () => void;
   camera: RendererCamera;
   /** Множитель скорости анимаций ходов ИИ (`1 | 1.5 | 2`). */
   setNpcSpeed?(mult: 1 | 1.5 | 2): void;

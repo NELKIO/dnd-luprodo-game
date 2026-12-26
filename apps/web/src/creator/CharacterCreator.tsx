@@ -74,6 +74,7 @@ import {
   setBonusMode,
   setClass,
   setDivineOrder,
+  setElementalAffinity,
   setElementalFury,
   setEquipment,
   setFeatAbilityAt,
@@ -97,6 +98,7 @@ import {
   toggleManeuver,
   toggleMetamagic,
   toggleSkill,
+  toggleSpell,
 } from './draftOps';
 import './creator.css';
 
@@ -130,6 +132,7 @@ export function tabOfField(field: string): CreatorTab | 'header' {
       'primalOrderId',
       'blessedStrikesId',
       'elementalFuryId',
+      'elementalAffinityId',
       'maneuverIds',
       'invocationIds',
       'metamagicIds',
@@ -141,7 +144,19 @@ export function tabOfField(field: string): CreatorTab | 'header' {
   )
     return 'class';
   if (root === 'baseAbilities' || root === 'abilityMethod') return 'abilities';
-  if (['skills', 'expertiseSkills', 'weaponMasteries', 'cantrips', 'spells', 'magicalDiscoveriesSpells'].includes(root))
+  if (
+    [
+      'skills',
+      'expertiseSkills',
+      'weaponMasteries',
+      'cantrips',
+      'spells',
+      'preparedSpells',
+      'studentSkill',
+      'savantSpells',
+      'magicalDiscoveriesSpells',
+    ].includes(root)
+  )
     return 'skills';
   if (root === 'equipment' || root === 'consumables') return 'equipment';
   if (root === 'appearance') return 'appearance';
@@ -1059,7 +1074,7 @@ function OriginTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait
                           key={n}
                           className="cc-chip"
                           aria-pressed={v === n}
-                          onClick={() => update((d) => setBonus(d, a, n))}
+                          onClick={() => update((d) => setBonus(d, a, n, content))}
                           data-creator-bonus={`${a}:${n}`}
                         >
                           +{n}
@@ -1188,6 +1203,13 @@ function ClassTab({ t, draft, update, keepPortrait }: TabProps & { keepPortrait?
               opts.elementalFuryOptions,
               opts.elementalFuryId,
               setElementalFury,
+            ],
+            [
+              'elemental-affinity',
+              'field.elementalAffinityId',
+              opts.elementalAffinityOptions,
+              opts.elementalAffinityId,
+              setElementalAffinity,
             ],
           ] as const
         ).map(
@@ -1336,7 +1358,8 @@ function FeatureGrid({
     | 'fighting-style'
     | 'second-fighting-style'
     | 'blessed-strikes'
-    | 'elemental-fury';
+    | 'elemental-fury'
+    | 'elemental-affinity';
   options: string[];
   selected: (string | undefined)[];
   choose(id: string): void;
@@ -1367,6 +1390,7 @@ function FeatureGrid({
               data-creator-primal-order={kind === 'primal-order' ? id : undefined}
               data-creator-blessed-strikes={kind === 'blessed-strikes' ? id : undefined}
               data-creator-elemental-fury={kind === 'elemental-fury' ? id : undefined}
+              data-creator-elemental-affinity={kind === 'elemental-affinity' ? id : undefined}
               data-creator-maneuver={kind === 'maneuver' ? id : undefined}
               data-creator-invocation={kind === 'invocation' ? id : undefined}
               data-creator-metamagic={kind === 'metamagic' ? id : undefined}
@@ -1660,7 +1684,8 @@ function AsiControls({ t, draft, update, slotLevel }: TabProps & { slotLevel: nu
 }
 
 function AbilitiesTab({ t, draft, update, preview }: TabProps & { preview: Preview }) {
-  const asi = asiTargets(appContent(), draft);
+  const content = appContent();
+  const asi = asiTargets(content, draft);
   const pb = pointBuySpent(draft.baseAbilities);
   const pointBuy = draft.abilityMethod === 'pointBuy';
   return (
@@ -1673,7 +1698,7 @@ function AbilitiesTab({ t, draft, update, preview }: TabProps & { preview: Previ
               type="button"
               key={m}
               aria-pressed={draft.abilityMethod === m}
-              onClick={() => update((d) => setAbilityMethod(d, m))}
+              onClick={() => update((d) => setAbilityMethod(d, m, content))}
               data-creator-method={m}
             >
               {t(`ui.creator.method.${m}`, { budget: POINT_BUY_BUDGET })}
@@ -1723,7 +1748,7 @@ function AbilitiesTab({ t, draft, update, preview }: TabProps & { preview: Previ
                   type="button"
                   className="cc-step"
                   disabled={!canStepAbility(draft, a, -1)}
-                  onClick={() => update((d) => stepAbility(d, a, -1))}
+                  onClick={() => update((d) => stepAbility(d, a, -1, content))}
                   aria-label={t('ui.creator.decrease', { ab: t(`rules.ability.${a}`) })}
                 >
                   −
@@ -1733,7 +1758,7 @@ function AbilitiesTab({ t, draft, update, preview }: TabProps & { preview: Previ
                   type="button"
                   className="cc-step"
                   disabled={!canStepAbility(draft, a, 1)}
-                  onClick={() => update((d) => stepAbility(d, a, 1))}
+                  onClick={() => update((d) => stepAbility(d, a, 1, content))}
                   aria-label={t('ui.creator.increase', { ab: t(`rules.ability.${a}`) })}
                 >
                   +
@@ -1793,16 +1818,20 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
   const left = skillsRemaining(content, draft, opts);
   const masteryCap = Math.min(opts.masteryLimit, opts.masteries.length);
   const cantrips = opts.cantrips.filter((id) => !opts.alwaysPreparedSpells.includes(id));
-  const spells = opts.spells.filter((id) => !opts.alwaysPreparedSpells.includes(id));
+  const spells = opts.spells.filter((id) => !opts.alwaysPreparedSpells.includes(id) && !opts.savantSpells.includes(id));
   const circles = [...new Set(spells.map(spellCircle))].sort((a, b) => a - b);
   const activeCircle = circles.includes(circleFilter) ? circleFilter : 0;
-  const discoveries = opts.magicalDiscoveriesOptions.filter((id) => !opts.alwaysPreparedSpells.includes(id));
+  const discoveries = opts.magicalDiscoveriesOptions.filter(
+    (id) => !opts.alwaysPreparedSpells.includes(id) && !draft.spells.includes(id),
+  );
   const discoveryCircles = [...new Set(discoveries.map(spellCircle))].sort((a, b) => a - b);
   const activeDiscoveryCircle = discoveryCircles.includes(discoveryCircleFilter) ? discoveryCircleFilter : 0;
   const discoveryPicked = draft.magicalDiscoveriesSpells ?? opts.magicalDiscoveriesSpells;
   const discoveryCap = Math.min(opts.magicalDiscoveriesLimit, discoveries.length);
   const cantripCap = Math.min(opts.cantripLimit, cantrips.length);
   const spellCap = Math.min(opts.spellLimit, spells.length);
+  const spellTitle = t(opts.preparedSpellLimit ? 'ui.creator.spellbook' : 'ui.creator.spells');
+  const prepared = opts.preparedSpells;
   const skillName = (s: Skill) => t(`rules.glossary.skill.${s}.name`);
   const skillPill = (s: Skill) => {
     const locked = required.includes(s) || (!picks.includes(s) && opts.proficientSkills.includes(s));
@@ -1843,6 +1872,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
             'skills',
             'magic',
             cantripCap > 0 && 'cantrips',
+            opts.preparedSpellLimit > 0 && 'field.preparedSpells',
             spellCap > 0 && 'field.spells',
             discoveryCap > 0 && 'field.magicalDiscoveriesSpells',
           ]}
@@ -1875,6 +1905,25 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
             )
             .map(skillPill)}
         </div>
+        {opts.studentSkill && (
+          <>
+            <h3 className="cc-divider">{t('content.extended-2024.feature.studentOfWar.name')}</h3>
+            <div className="cc-pills">
+              {opts.studentOptions.map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  className="cc-pill"
+                  aria-pressed={s === opts.studentSkill}
+                  data-creator-student={s}
+                  onClick={() => update((d) => reconcileTraining(content, { ...d, studentSkill: s }))}
+                >
+                  {skillName(s)}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
         {bonus && (
           <>
             <h3 className="cc-divider">{t('ui.creator.skillful')}</h3>
@@ -2002,10 +2051,83 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
           </div>
         </Section>
       ) : null}
+      {opts.savantSpells.length > 0 && (
+        <Section anchor="field.savantSpells" title={t('content.core-srd521.feature.evocationSavant.name')}>
+          <p className="cc-note">{t('content.core-srd521.feature.evocationSavant.desc')}</p>
+          <div className="cc-pills">
+            {opts.savantSpells.map((current, index) => (
+              <label key={current} className="cc-savant-choice">
+                {index + 1}
+                <select
+                  value={current}
+                  data-creator-savant={index}
+                  onChange={(e) => {
+                    const next = e.currentTarget.value;
+                    update((d) =>
+                      reconcileTraining(content, {
+                        ...d,
+                        savantSpells: opts.savantSpells.map((id) => (id === current ? next : id)),
+                        preparedSpells: prepared.map((id) => (id === current ? next : id)),
+                      }),
+                    );
+                  }}
+                >
+                  {opts.savantPool
+                    .filter((id) => id === current || !opts.savantSpells.includes(id))
+                    .map((id) => (
+                      <option key={id} value={id}>
+                        {spellName(t, id)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            ))}
+          </div>
+        </Section>
+      )}
+      {opts.preparedSpellLimit > 0 && (
+        <Section
+          anchor="field.preparedSpells"
+          title={t('ui.creator.field.preparedSpells')}
+          aside={
+            <Counter
+              left={opts.preparedSpellLimit - prepared.length}
+              total={opts.preparedSpellLimit}
+              label={t('ui.creator.left')}
+            />
+          }
+        >
+          <p className="cc-note">{t('ui.creator.preparationHint')}</p>
+          <div className="cc-pills">
+            {opts.preparationOptions.map((id) => {
+              const on = prepared.includes(id);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="cc-pill"
+                  title={spellDescription(id)}
+                  data-creator-prepare={id}
+                  aria-pressed={on}
+                  disabled={!on && prepared.length >= opts.preparedSpellLimit}
+                  onClick={() =>
+                    update((d) => ({
+                      ...d,
+                      preparedSpells: toggleLimited(d.preparedSpells ?? prepared, id, opts.preparedSpellLimit),
+                    }))
+                  }
+                >
+                  {spellName(t, id)} <small>{t('ui.creator.circle', { n: spellCircle(id) })}</small>
+                </button>
+              );
+            })}
+          </div>
+        </Section>
+      )}
       {spellCap > 0 ? (
         <Section
           anchor="field.spells"
-          title={t('ui.creator.spells')}
+          title={spellTitle}
           aside={<Counter left={spellCap - draft.spells.length} total={spellCap} label={t('ui.creator.left')} />}
         >
           {draft.spells.length > 0 && (
@@ -2015,9 +2137,11 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
                   key={id}
                   type="button"
                   className="cc-pill"
-                  aria-label={t('ui.creator.unprepare', { name: spellName(t, id) })}
+                  aria-label={t(opts.preparedSpellLimit ? 'ui.creator.removeFromBook' : 'ui.creator.unprepare', {
+                    name: spellName(t, id),
+                  })}
                   title={spellDescription(id)}
-                  onClick={() => update((d) => ({ ...d, spells: d.spells.filter((s) => s !== id) }))}
+                  onClick={() => update((d) => toggleSpell(d, id, opts))}
                 >
                   {spellName(t, id)} ×
                 </button>
@@ -2025,7 +2149,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
             </div>
           )}
           {circles.length > 1 && (
-            <fieldset className="cc-seg cc-filter" aria-label={t('ui.creator.spells')}>
+            <fieldset className="cc-seg cc-filter" aria-label={spellTitle}>
               {[0, ...circles].map((n) => (
                 <button
                   key={n}
@@ -2054,9 +2178,7 @@ function SkillsTab({ t, draft, update, preview }: TabProps & { preview: Preview 
                           key={id}
                           selected={on}
                           disabled={!on && draft.spells.length >= opts.spellLimit}
-                          onClick={() =>
-                            update((d) => ({ ...d, spells: toggleLimited(d.spells, id, opts.spellLimit) }))
-                          }
+                          onClick={() => update((d) => toggleSpell(d, id, opts))}
                           title={spellName(t, id)}
                           meta={
                             <>

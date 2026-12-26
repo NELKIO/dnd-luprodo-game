@@ -10,10 +10,11 @@
  * Порядок: в начале хода сначала истекают длительности, потом триггеры и спасброски; в конце хода — наоборот.
  */
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
+import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
 import { templateOf } from '../queries/creature';
-import { d20Test } from '../rolls/d20';
+import { rollSave } from '../rolls/save';
 import type { ContentBundle, EventType } from '../types/content';
 import type { EntityId, Subject } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -33,16 +34,24 @@ function clockOf(draft: GameState, owner: EntityId, sourceId: EntityId): EntityI
   return inOrder && alive ? sourceId : owner;
 }
 
-const EXTRAPLANAR_TYPES = new Set(['aberration', 'celestial', 'elemental', 'fey', 'fiend']);
+export const EXTRAPLANAR_TYPES = new Set(['aberration', 'celestial', 'elemental', 'fey', 'fiend']);
+
+export function isPermanentBanish(
+  inst: { statusId: string; params?: Record<string, unknown> },
+  c: { templateId: string },
+  content: ContentBundle,
+): boolean {
+  const def = content.statuses[inst.statusId];
+  if (inst.statusId !== 'banished' && def?.permanentBanish !== true) return false;
+  return inst.params?.permanent === true || EXTRAPLANAR_TYPES.has(templateOf(c as never, content)?.creatureType ?? '');
+}
 
 function expireDurations(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
   for (const c of Object.values(draft.entities)) {
     for (const inst of [...c.statuses]) {
       if (!c.statuses.includes(inst)) continue;
       if (durationExpires(inst.duration, at.phase, at.actor, clockOf(draft, c.id, inst.sourceId))) {
-        const permanentBanish =
-          inst.statusId === 'banished' &&
-          (inst.params?.permanent === true || EXTRAPLANAR_TYPES.has(templateOf(c, content)?.creatureType ?? ''));
+        const permanentBanish = isPermanentBanish(inst, c, content);
         removeStatusInstance(draft, c.id, inst.id, content, out);
         if (permanentBanish) c.fled = true;
       }
@@ -55,7 +64,13 @@ function expireDurations(draft: GameState, at: TickAt, content: ContentBundle, o
   }
 }
 
-function ownTurnBoundary(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
+function ownTurnBoundary(
+  draft: GameState,
+  at: TickAt,
+  content: ContentBundle,
+  out: GameEvent[],
+  hooks?: EffectHooks,
+): void {
   const owner = draft.entities[at.actor];
   const dead = () => draft.entities[at.actor]?.life.state === 'dead';
   if (!owner || dead()) return;
@@ -63,7 +78,7 @@ function ownTurnBoundary(draft: GameState, at: TickAt, content: ContentBundle, o
     if (dead()) return;
     if (!owner.statuses.includes(inst)) continue;
     const def = content.statuses[inst.statusId];
-    if (def) runStatusTriggers(draft, at.actor, inst, def, at.phase, content, out);
+    if (def) runStatusTriggers(draft, at.actor, inst, def, at.phase, content, out, hooks);
   }
   if (dead()) return;
   endStatusesOnEvent(draft, at.actor, at.phase, {}, content, out);
@@ -78,13 +93,27 @@ function ownTurnBoundary(draft: GameState, at: TickAt, content: ContentBundle, o
       if (!('saveAt' in end) || end.saveAt !== when) continue;
       const roles = { self: at.actor, target: at.actor, source: inst.sourceId };
       const dc = evaluateDc(end.dc, { state: draft, content, roles });
-      const roll = d20Test(
+      const action =
+        typeof inst.params?.saveAction === 'string'
+          ? inst.params.saveAction
+          : inst.concentrationOf
+            ? draft.entities[inst.concentrationOf]?.concentration?.actionId
+            : undefined;
+      const slotLevel = typeof inst.params?.slotLevel === 'number' ? inst.params.slotLevel : undefined;
+      const roll = rollSave(
         draft,
-        { kind: 'save', who: at.actor, ability: end.ability, target: { kind: 'DC', value: dc } },
+        {
+          kind: 'save',
+          who: at.actor,
+          source: inst.sourceId,
+          ability: end.ability,
+          target: { kind: 'DC', value: dc },
+          event: { action, slotLevel },
+        },
         content,
+        out,
+        hooks,
       );
-      emit(draft, out, { t: 'roll', roll });
-      endStatusesOnEvent(draft, at.actor, 'saveRolled', { as: 'actor' }, content, out);
       if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
         removeStatusInstance(draft, at.actor, inst.id, content, out);
         break;
@@ -94,12 +123,18 @@ function ownTurnBoundary(draft: GameState, at: TickAt, content: ContentBundle, o
 }
 
 /** Граница хода: длительности, триггеры, `endsOn`. МУТИРУЕТ `draft` (в т.ч. `rng` для спасбросков). */
-export function tickStatuses(draft: GameState, at: TickAt, content: ContentBundle, out: GameEvent[]): void {
+export function tickStatuses(
+  draft: GameState,
+  at: TickAt,
+  content: ContentBundle,
+  out: GameEvent[],
+  hooks?: EffectHooks,
+): void {
   if (at.phase === 'turnStart') {
     expireDurations(draft, at, content, out);
-    ownTurnBoundary(draft, at, content, out);
+    ownTurnBoundary(draft, at, content, out, hooks);
   } else {
-    ownTurnBoundary(draft, at, content, out);
+    ownTurnBoundary(draft, at, content, out, hooks);
     expireDurations(draft, at, content, out);
   }
 }

@@ -160,6 +160,7 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     setOverlay: (o: OverlayState) => scene.setOverlay(o),
     pick: (x: number, y: number): PickResult => scene.pick(x, y),
     worldToScreen: (p: Vec3) => scene.worldToScreen(p),
+    onRenderedFrame: scene.onRenderedFrame,
     camera: scene.camera,
     setNpcSpeed: (mult: 1 | 1.5 | 2) => scene.setNpcSpeed(mult),
     resize: (w: number, h: number) => scene.resize(w, h),

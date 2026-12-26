@@ -42,6 +42,28 @@ const ICON_ALIASES: Record<string, string> = {
   'move-hunters-mark': 'hunters-mark',
 };
 
+export const SUMMON_ICON_BY_TEMPLATE: Record<string, string> = {
+  guardianOfFaith: 'guardian-of-faith',
+  faithfulHound: 'faithful-hound',
+  giantInsect: 'giant-insect',
+  aberrantSpirit: 'summon-aberration',
+  constructSpirit: 'summon-construct',
+  elementalSpirit: 'summon-elemental',
+  bestialSpirit: 'summon-beast',
+  feySpirit: 'summon-fey',
+  undeadSpirit: 'summon-undead',
+  spiritualWeaponToken: 'spiritual-weapon',
+  phantasmalBeast: 'summon-beast',
+  phantasmalFey: 'summon-fey',
+};
+
+export function summonIconFor(templateId: string | undefined, fallback?: string): string | undefined {
+  if (templateId && SUMMON_ICON_BY_TEMPLATE[templateId]) return SUMMON_ICON_BY_TEMPLATE[templateId];
+  return fallback;
+}
+
+const toKebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
 export interface Art {
   portrait(key: string | undefined): string | undefined;
   standee(key: string | undefined): string | undefined;
@@ -98,7 +120,18 @@ export function createArt(index: ArtIndex, base: string, style: PortraitStyle, p
         get(style === 'manhwa' ? 'portraits/manhwa' : 'portraits/painted', key) ?? get('portraits/painted', key),
       ),
     standee: (key) => get('standees', key),
-    icon: (key) => (key ? (get('icons', ICON_ALIASES[key] ?? key) ?? get('icons', key)) : undefined),
+    icon: (key) => {
+      if (!key) return undefined;
+      const alias = ICON_ALIASES[key];
+      const kebab = toKebab(key);
+      const kebabAlias = ICON_ALIASES[kebab];
+      return (
+        (alias ? get('icons', alias) : undefined) ??
+        get('icons', key) ??
+        get('icons', kebab) ??
+        (kebabAlias ? get('icons', kebabAlias) : undefined)
+      );
+    },
     panel: (key) => withArtVersion(get('panels', key)),
   };
 }

@@ -18,6 +18,7 @@
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
+import type { EffectHooks } from '../effects/context';
 import { executeEffects } from '../effects/execute';
 import { emit } from '../events/emit';
 import { collectModifiers, hasFreedomOfMovement, isEnclosedSphere } from '../modifiers/collect';
@@ -30,6 +31,7 @@ import { endConcentration } from './concentration';
 import { resolveDuration } from './duration';
 
 export interface ApplyStatusOptions {
+  hooks?: EffectHooks;
   /** Кто наложил; по умолчанию — сам носитель. */
   sourceId?: EntityId;
   /** По умолчанию: `'concentration'` при `concentrationOf`, иначе `'permanent'`. */
@@ -74,12 +76,35 @@ export function runStatusTriggers(
   on: EventType,
   content: ContentBundle,
   out: GameEvent[],
+  hooks?: EffectHooks,
 ): void {
+  const slotLevel =
+    typeof inst.params?.slotLevel === 'number'
+      ? inst.params.slotLevel
+      : inst.concentrationOf
+        ? draft.entities[inst.concentrationOf]?.concentration?.slotLevel
+        : undefined;
   for (const t of def.triggers ?? []) {
     if (t.on !== on) continue;
-    const roles = { self: owner, target: owner, source: inst.sourceId };
+    const roles = { self: owner, target: owner, source: inst.sourceId, caster: inst.sourceId };
     if (t.if && !evaluateCondition(t.if, { state: draft, content, roles }, 'fast').ok) continue;
-    executeEffects(draft, t.do, { roles }, content, out);
+    executeEffects(
+      draft,
+      t.do,
+      {
+        roles,
+        saveAction:
+          typeof inst.params?.saveAction === 'string'
+            ? inst.params.saveAction
+            : inst.concentrationOf
+              ? draft.entities[inst.concentrationOf]?.concentration?.actionId
+              : undefined,
+        ...(slotLevel !== undefined ? { slotLevel } : {}),
+        ...(hooks ? { hooks } : {}),
+      },
+      content,
+      out,
+    );
   }
 }
 
@@ -164,12 +189,26 @@ export function applyStatus(
     if (inst.statusId === 'lethargic' && draft.combat?.turn.actorId === target) draft.combat.turn.movementLeft = 0;
     if (inst.statusId === 'polymorph') {
       const form = resolveBeastForm(inst.params);
-      if (inst.params && typeof inst.params.origSize !== 'string') inst.params.origSize = c.size;
+      inst.params = { ...(inst.params ?? {}) };
+      if (typeof inst.params.origSize !== 'string') inst.params.origSize = c.size;
+      if (typeof inst.params.prevTempHp !== 'number') inst.params.prevTempHp = c.hp.temp;
+      inst.params.grantedTemp = form.tempHp;
       c.size = form.size;
       if (form.tempHp > c.hp.temp) {
         c.hp.temp = form.tempHp;
+        inst.params.tempSource = true;
         emit(draft, out, { t: 'tempHp', target, amount: c.hp.temp });
+      } else {
+        inst.params.tempSource = false;
       }
+    }
+    if (inst.statusId === 'wildShape') {
+      const formName = typeof inst.params?.form === 'string' ? inst.params.form : 'wolf';
+      const form = resolveBeastForm({ ...inst.params, form: formName });
+      inst.params = { ...(inst.params ?? {}) };
+      if (typeof inst.params.origSize !== 'string') inst.params.origSize = c.size;
+      if (typeof inst.params.prevTempHp !== 'number') inst.params.prevTempHp = c.hp.temp;
+      c.size = form.size;
     }
     if (isDominate && sourceId !== target) {
       const controller = draft.entities[sourceId];
@@ -185,7 +224,7 @@ export function applyStatus(
       }
     }
     emit(draft, out, { t: 'statusApplied', target, statusId: inst.statusId, instanceId: inst.id });
-    runStatusTriggers(draft, target, inst, def, 'statusApplied', content, out);
+    runStatusTriggers(draft, target, inst, def, 'statusApplied', content, out, opts.hooks);
     breakConcentrationIfIncapacitated(draft, c, content, out);
   };
 
@@ -199,10 +238,17 @@ export function applyStatus(
     statusId === 'hidden' && typeof opts.params?.stealthRoll !== 'number'
       ? { ...(opts.params ?? {}), stealthRoll: 10 }
       : statusId === 'polymorph'
-        ? { ...(opts.params ?? {}), origSize: c.size, grantedTemp: resolveBeastForm(opts.params).tempHp }
-        : opts.params
-          ? { ...opts.params }
-          : undefined;
+        ? {
+            ...(opts.params ?? {}),
+            origSize: c.size,
+            prevTempHp: c.hp.temp,
+            grantedTemp: resolveBeastForm(opts.params).tempHp,
+          }
+        : statusId === 'wildShape'
+          ? { ...(opts.params ?? {}), origSize: c.size, prevTempHp: c.hp.temp }
+          : opts.params
+            ? { ...opts.params }
+            : undefined;
   const params = baseParams;
 
   const refresh = (inst: StatusInstance): string => {
@@ -213,14 +259,24 @@ export function applyStatus(
         statusId === 'smiteOpening'
           ? { ...params, crit: Boolean(inst.params?.crit || params.crit) }
           : statusId === 'polymorph'
-            ? { ...params, origSize: (inst.params?.origSize as string | undefined) ?? c.size }
-            : isDominate && typeof inst.params?.origFaction === 'string'
+            ? {
+                ...params,
+                origSize: (inst.params?.origSize as string | undefined) ?? c.size,
+                prevTempHp: typeof inst.params?.prevTempHp === 'number' ? inst.params.prevTempHp : c.hp.temp,
+              }
+            : statusId === 'wildShape'
               ? {
                   ...params,
-                  origFaction: inst.params.origFaction,
-                  origController: inst.params.origController ?? c.controller,
+                  origSize: (inst.params?.origSize as string | undefined) ?? c.size,
+                  prevTempHp: typeof inst.params?.prevTempHp === 'number' ? inst.params.prevTempHp : c.hp.temp,
                 }
-              : { ...params };
+              : isDominate && typeof inst.params?.origFaction === 'string'
+                ? {
+                    ...params,
+                    origFaction: inst.params.origFaction,
+                    origController: inst.params.origController ?? c.controller,
+                  }
+                : { ...params };
     const holder = inst.concentrationOf;
     if (holder !== opts.concentrationOf) {
       if (opts.concentrationOf === undefined) delete inst.concentrationOf;
@@ -323,17 +379,27 @@ export function removeStatusInstance(
   const [inst] = c.statuses.splice(i, 1);
   if (!inst) return false;
   emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
-  if (inst.statusId === 'wildShape' && c.grantedActions) {
-    const wsActions = new Set([...beastFormActions(inst.params, content), 'beastBite', 'direBite', 'revertWildShape']);
-    c.grantedActions = c.grantedActions.filter((g) => {
-      if (g.sourceId !== owner || !wsActions.has(g.action)) return true;
-      emit(draft, out, { t: 'actionRevoked', who: owner, action: g.action, grantId: g.id });
-      return false;
-    });
+  if (inst.statusId === 'wildShape') {
+    if (typeof inst.params?.origSize === 'string') c.size = inst.params.origSize as Size;
+    if (c.grantedActions) {
+      const wsActions = new Set([
+        ...beastFormActions(inst.params, content),
+        'beastBite',
+        'direBite',
+        'revertWildShape',
+      ]);
+      c.grantedActions = c.grantedActions.filter((g) => {
+        if (g.sourceId !== owner || !wsActions.has(g.action)) return true;
+        emit(draft, out, { t: 'actionRevoked', who: owner, action: g.action, grantId: g.id });
+        return false;
+      });
+    }
   }
   if (inst.statusId === 'polymorph') {
     if (typeof inst.params?.origSize === 'string') c.size = inst.params.origSize as Size;
-    if (typeof inst.params?.grantedTemp === 'number' && c.hp.temp > 0) {
+    const grantedTemp = typeof inst.params?.grantedTemp === 'number' ? inst.params.grantedTemp : 0;
+    const wasTempSource = inst.params?.tempSource !== false && grantedTemp > 0;
+    if (wasTempSource && c.hp.temp > 0 && c.hp.temp <= grantedTemp) {
       c.hp.temp = 0;
       emit(draft, out, { t: 'tempHp', target: owner, amount: 0 });
     }
@@ -347,10 +413,17 @@ export function removeStatusInstance(
     }
   }
   if (typeof inst.params?.origFaction === 'string' || typeof inst.params?.origController === 'string') {
-    const stillDominated = c.statuses.some((s) => typeof s.params?.origFaction === 'string');
-    if (!stillDominated) {
+    const remainingDom = c.statuses.filter((s) => typeof s.params?.origFaction === 'string');
+    if (remainingDom.length === 0) {
       if (typeof inst.params.origFaction === 'string') c.faction = inst.params.origFaction as Creature['faction'];
       if (typeof inst.params.origController === 'string') c.controller = inst.params.origController;
+    } else {
+      const activeDom = remainingDom[remainingDom.length - 1];
+      const ctrl = activeDom ? draft.entities[activeDom.sourceId] : undefined;
+      if (ctrl) {
+        c.faction = ctrl.faction;
+        c.controller = ctrl.controller;
+      }
     }
   }
   const def = content.statuses[inst.statusId];
@@ -359,9 +432,24 @@ export function removeStatusInstance(
   return true;
 }
 
+function statusMatches(statusId: StatusId, match: StatusId | { group: string }, content: ContentBundle): boolean {
+  if (typeof match === 'string') {
+    if (statusId === match) return true;
+    const visited = new Set<string>([statusId]);
+    for (const id of visited) {
+      for (const next of content.statuses[id]?.implies ?? []) {
+        if (next === match) return true;
+        visited.add(next);
+      }
+    }
+    return false;
+  }
+  return (content.statuses[statusId]?.groups ?? []).includes(match.group);
+}
+
 /**
- * Снимает экземпляры статуса `id` или группы `{ group }` (только собственные экземпляры, не подразумеваемые
- * через `implies`). `count` — сколько снять (по порядку наложения), по умолчанию все. Возвращает число снятых.
+ * Снимает экземпляры статуса `id` (включая статусы, подразумевающие `id` через `implies`) или группы `{ group }`.
+ * `count` — сколько снять (по порядку наложения), по умолчанию все. Возвращает число снятых.
  */
 export function removeStatuses(
   draft: GameState,
@@ -377,9 +465,10 @@ export function removeStatuses(
   const hits = c.statuses.filter(
     (s) =>
       (source === undefined || s.sourceId === source) &&
-      (typeof match === 'string'
-        ? s.statusId === match
-        : (content.statuses[s.statusId]?.groups ?? []).includes(match.group)),
+      (statusMatches(s.statusId, match, content) ||
+        (typeof match === 'object' &&
+          match.group === 'magical' &&
+          (typeof s.params?.spellLevel === 'number' || typeof s.params?.slotLevel === 'number'))),
   );
   let removed = 0;
   for (const s of hits.slice(0, count ?? hits.length)) {

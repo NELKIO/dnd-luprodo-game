@@ -3,6 +3,9 @@
  * редкости, факты, текст с ключевыми словами, стоимость, причины недоступности, «см. также», источник.
  */
 import type { CostVM, TooltipVM } from '@luprodo/game';
+
+type FactNode = TooltipVM['facts'][number]['value'][number];
+
 import {
   type CSSProperties,
   type RefObject,
@@ -30,6 +33,59 @@ const COST_GLYPH: Record<CostVM['kind'], GlyphName> = {
   resource: 'die',
   item: 'potion',
 };
+
+function ruPlural(n: number, one: string, few: string, many: string): string {
+  const abs = Math.abs(Math.trunc(n)) % 100;
+  const last = abs % 10;
+  if (abs >= 11 && abs <= 14) return many;
+  if (last === 1) return one;
+  if (last >= 2 && last <= 4) return few;
+  return many;
+}
+
+function formatDurationNodes(nodes: readonly FactNode[], t: ReturnType<typeof useT>): FactNode[] {
+  if (t.lang !== 'ru') return [...nodes];
+  return nodes.map((n) => {
+    if (n.t !== 'text' || typeof n.text === 'string' || !('key' in n.text)) return n;
+    const rawN = Number(n.text.params?.n);
+    if (!Number.isFinite(rawN)) return n;
+    if (n.text.key === 'ui.duration.rounds') {
+      return { t: 'text', text: { text: `${rawN} ${ruPlural(rawN, 'раунд', 'раунда', 'раундов')}` } };
+    }
+    return n;
+  });
+}
+
+function renderFactRow(f: TooltipVM['facts'][number], index: number, t: ReturnType<typeof useT>) {
+  const labelText = t(f.label).trim();
+  const valueNodes = formatDurationNodes(f.value, t);
+  const first = valueNodes[0];
+  const isDupConcentration =
+    valueNodes.length === 1 &&
+    first?.t === 'link' &&
+    ((first.ref.kind === 'rule' && first.ref.id === 'concentration') ||
+      t(first.text).trim().toLowerCase() === labelText.toLowerCase());
+  if (isDupConcentration) {
+    return (
+      <div key={index} className="lp-tip__fact lp-tip__fact--solo">
+        <dt>
+          <Nodes nodes={valueNodes} />
+        </dt>
+      </div>
+    );
+  }
+  const hasRichMulti =
+    valueNodes.length >= 2 ||
+    (labelText.length > 12 && valueNodes.some((n) => n.t === 'dice' || (n.t === 'text' && t(n.text).length > 10)));
+  return (
+    <div key={index} className={`lp-tip__fact ${hasRichMulti ? 'is-wide' : ''}`}>
+      <dt>{labelText}</dt>
+      <dd>
+        <Nodes nodes={valueNodes} />
+      </dd>
+    </div>
+  );
+}
 
 export function TooltipCard(props: {
   vm: TooltipVM;
@@ -64,19 +120,7 @@ export function TooltipCard(props: {
           </button>
         ) : null}
       </header>
-      {vm.facts.length > 0 ? (
-        <dl className="lp-tip__facts">
-          {vm.facts.map((f, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: факты упорядочены
-            <div key={i} className="lp-tip__fact">
-              <dt>{t(f.label)}</dt>
-              <dd>
-                <Nodes nodes={f.value} />
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
+      {vm.facts.length > 0 ? <dl className="lp-tip__facts">{vm.facts.map((f, i) => renderFactRow(f, i, t))}</dl> : null}
       {vm.body.length > 0 ? (
         <div className="lp-tip__body">
           <Nodes nodes={vm.body} />

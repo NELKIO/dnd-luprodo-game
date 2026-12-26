@@ -26,5 +26,6 @@ export function healEffect(
     amount = Math.min(amount, Math.max(0, cap - hp.current));
   }
   if (amount <= 0) return;
-  applyHealing(draft, target, amount, content, out);
+  const source = ctx.roles.source ?? ctx.roles.caster ?? ctx.roles.self;
+  applyHealing(draft, target, amount, content, out, source);
 }

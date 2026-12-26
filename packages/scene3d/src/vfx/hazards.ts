@@ -20,6 +20,10 @@ const _quat = new THREE.Quaternion();
 const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3();
 
+function flatOffset(factor: number) {
+  return { polygonOffset: true, polygonOffsetFactor: factor, polygonOffsetUnits: factor } as const;
+}
+
 function disposeGroupResources(root: THREE.Object3D): void {
   const geos = new Set<THREE.BufferGeometry>();
   const mats = new Set<THREE.Material>();
@@ -173,6 +177,7 @@ function voidAbyss() {
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-2),
   });
   const rim = new THREE.Mesh(rimGeo, rimMat);
   rim.position.y = 0.04;
@@ -240,6 +245,7 @@ function buildWallOfFire(h: HazardInstance): BuiltHazard {
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-2),
   });
   const flameGeo = new THREE.ConeGeometry(0.42, 2.4, 5).translate(0, 1.2, 0);
   const flameMat = new THREE.MeshBasicMaterial({
@@ -394,7 +400,7 @@ function buildWallOfFire(h: HazardInstance): BuiltHazard {
   };
 }
 
-/** Icy Ground (Ice Storm): frosty ground sheen + jagged translucent crystalline ice shards. */
+/** Icy Ground (Ice Storm): frosty ground sheen + jagged translucent crystalline ice shards (unscaled). */
 function buildIcyGround(h: HazardInstance): BuiltHazard {
   const root = new THREE.Group();
   root.name = 'vfx:icyGround';
@@ -407,6 +413,7 @@ function buildIcyGround(h: HazardInstance): BuiltHazard {
     opacity: 0.42,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-1),
   });
   const sheen = new THREE.Mesh(sheenGeo, sheenMat);
   sheen.position.y = 0.035;
@@ -420,41 +427,51 @@ function buildIcyGround(h: HazardInstance): BuiltHazard {
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-2),
   });
   const rim = new THREE.Mesh(rimGeo, rimMat);
   rim.position.y = 0.05;
   rim.renderOrder = 4;
 
-  const shards = new SpellGeometry();
-  for (let i = 0; i < 24; i++) {
-    const a = i * 2.39996;
-    const r = 0.16 + 0.78 * Math.sqrt((i + 0.5) / 24);
-    const height = 0.24 + 0.36 * ((i * 0.41) % 1);
-    const tilt = 0.18 + 0.35 * ((i * 0.29) % 1);
-    shards.piece(
-      new THREE.ConeGeometry(0.055 + 0.03 * (i % 3), height, 4)
-        .rotateX(tilt)
-        .rotateY(a)
-        .translate(r * Math.cos(a), height * 0.38, r * Math.sin(a)),
-      i % 3 === 0 ? '#ffffff' : i % 2 ? '#b8f2ff' : '#64c6f5',
-    );
-  }
+  const shardGeo = new THREE.ConeGeometry(0.085, 0.42, 4);
   const shardMat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
+    color: '#ffffff',
     transparent: true,
     opacity: 0.82,
     depthWrite: false,
     toneMapped: false,
   });
-  const shardMesh = new THREE.Mesh(shards.build(), shardMat);
-  shardMesh.position.y = 0.04;
+  const shardCount = 24;
+  const shardMesh = new THREE.InstancedMesh(shardGeo, shardMat, shardCount);
   shardMesh.renderOrder = 4;
+  shardMesh.frustumCulled = false;
+  const shardCol = new THREE.Color();
+  for (let i = 0; i < shardCount; i++) {
+    shardMesh.setColorAt(i, shardCol.set(i % 3 === 0 ? '#ffffff' : i % 2 ? '#b8f2ff' : '#64c6f5'));
+  }
+  if (shardMesh.instanceColor) shardMesh.instanceColor.needsUpdate = true;
 
   root.add(sheen, rim, shardMesh);
   const move = (next: HazardInstance) => {
+    const rad = Math.max(0.5, next.radius);
     center.set(next.center.x, next.center.y, next.center.z);
     root.position.copy(center);
-    root.scale.set(next.radius, 1, next.radius);
+    sheen.scale.set(rad, 1, rad);
+    rim.scale.set(rad, 1, rad);
+    for (let i = 0; i < shardCount; i++) {
+      const a = i * 2.39996;
+      const r = rad * (0.16 + 0.78 * Math.sqrt((i + 0.5) / shardCount));
+      const hScale = 0.62 + 0.88 * ((i * 0.41) % 1);
+      const wScale = 0.65 + 0.35 * (i % 3);
+      const tilt = 0.18 + 0.35 * ((i * 0.29) % 1);
+      _pos.set(r * Math.cos(a), 0.04 + hScale * 0.16, r * Math.sin(a));
+      _euler.set(tilt, a, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(wScale, hScale, wScale);
+      _mat4.compose(_pos, _quat, _scale);
+      shardMesh.setMatrixAt(i, _mat4);
+    }
+    shardMesh.instanceMatrix.needsUpdate = true;
   };
   const update = (time: number) => {
     sheenMat.opacity = 0.38 + 0.07 * Math.sin(time * 2.4);
@@ -485,6 +502,7 @@ function buildBlackTentacles(h: HazardInstance): BuiltHazard {
     opacity: 0.78,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-1),
   });
   const pool = new THREE.Mesh(poolGeo, poolMat);
   pool.position.y = 0.035;
@@ -505,6 +523,7 @@ function buildBlackTentacles(h: HazardInstance): BuiltHazard {
     opacity: 0.8,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-2),
   });
   const crackMesh = new THREE.Mesh(cracks.build(), crackMat);
   crackMesh.renderOrder = 4;
@@ -530,11 +549,11 @@ function buildBlackTentacles(h: HazardInstance): BuiltHazard {
   tentGeo.computeVertexNormals();
 
   const tentMat = new THREE.MeshStandardMaterial({
-    color: '#221036',
-    emissive: '#4c167a',
-    emissiveIntensity: 0.65,
-    roughness: 0.22,
-    metalness: 0.45,
+    color: '#341654',
+    emissive: '#6c24c4',
+    emissiveIntensity: 1.15,
+    roughness: 0.24,
+    metalness: 0.38,
   });
   const count = 14;
   const tentacles = new THREE.InstancedMesh(tentGeo, tentMat, count);
@@ -612,6 +631,7 @@ function buildWaterVortex(h: HazardInstance, sphere: boolean): BuiltHazard {
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-2),
   });
   const swirlMesh = new THREE.Mesh(spiral.build(), swirlMat);
   swirlMesh.renderOrder = 4;
@@ -624,6 +644,7 @@ function buildWaterVortex(h: HazardInstance, sphere: boolean): BuiltHazard {
       opacity: 0.46,
       depthWrite: false,
       toneMapped: false,
+      ...flatOffset(-1),
     }),
   );
   baseDisk.position.y = 0.035;
@@ -667,8 +688,8 @@ function buildWaterVortex(h: HazardInstance, sphere: boolean): BuiltHazard {
     root.position.copy(center);
     baseDisk.scale.set(radius, 1, radius);
     swirlMesh.scale.set(radius, 1, radius);
-    if (waterGlobe) waterGlobe.scale.setScalar(Math.min(1.6, radius * 0.72));
-    if (foamRing) foamRing.scale.setScalar(Math.min(1.6, radius * 0.72));
+    if (waterGlobe) waterGlobe.scale.setScalar(radius * 1.2);
+    if (foamRing) foamRing.scale.setScalar(radius * 1.2);
   };
   const update = (time: number) => {
     swirlMesh.rotation.y = -time * (sphere ? 2.4 : 1.75);
@@ -708,6 +729,7 @@ function buildStormSphere(h: HazardInstance): BuiltHazard {
       side: THREE.DoubleSide,
       depthWrite: false,
       toneMapped: false,
+      ...flatOffset(-2),
     }),
   );
   windRing.position.y = 0.045;
@@ -781,7 +803,7 @@ function buildStormSphere(h: HazardInstance): BuiltHazard {
   };
   const update = (time: number) => {
     const bob = 1.65 + 0.14 * Math.sin(time * 2.6);
-    windRing.rotation.z = time * 1.5;
+    windRing.rotation.y = time * 1.5;
     orb.position.y = bob;
     orb.rotation.set(time * 0.4, time * 1.1, 0);
     coreGlow.position.y = bob;
@@ -831,6 +853,7 @@ function buildSickeningRadiance(h: HazardInstance): BuiltHazard {
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-3),
   });
   const rim = new THREE.Mesh(new THREE.RingGeometry(0.93, 1.0, 48).rotateX(-Math.PI / 2), rimMat);
   rim.position.y = 0.045;
@@ -912,41 +935,62 @@ function buildHallucinatoryTerrain(h: HazardInstance): BuiltHazard {
   }
   if (puffs.instanceColor) puffs.instanceColor.needsUpdate = true;
 
-  const runes = new SpellGeometry();
-  runes.piece(new THREE.RingGeometry(0.94, 1.0, 40).rotateX(-Math.PI / 2), '#d8a6ff');
-  for (let i = 0; i < 12; i++) {
-    const a = (i * TAU) / 12;
-    runes.piece(
-      new THREE.OctahedronGeometry(0.065)
-        .scale(0.7, 1.8, 0.7)
-        .translate(Math.cos(a) * 0.88, 0.55 + 0.3 * (i % 3), Math.sin(a) * 0.88),
-      palette[i % palette.length] as string,
-    );
-  }
-  const runeMat = new THREE.MeshBasicMaterial({
-    vertexColors: true,
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: '#d8a6ff',
     transparent: true,
     opacity: 0.72,
     blending: THREE.AdditiveBlending,
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-3),
   });
-  const runeMesh = new THREE.Mesh(runes.build(), runeMat);
-  runeMesh.position.y = 0.05;
-  runeMesh.renderOrder = 5;
+  const runeRing = new THREE.Mesh(new THREE.RingGeometry(0.94, 1.0, 40).rotateX(-Math.PI / 2), ringMat);
+  runeRing.position.y = 0.05;
+  runeRing.renderOrder = 4;
 
-  root.add(puffs, runeMesh);
+  const runeGroup = new THREE.Group();
+  const runeGeo = new THREE.OctahedronGeometry(0.14, 0).scale(0.7, 1.8, 0.7);
+  const runeMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.8,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const runeCount = 12;
+  const runeMesh = new THREE.InstancedMesh(runeGeo, runeMat, runeCount);
+  runeMesh.renderOrder = 5;
+  runeMesh.frustumCulled = false;
+  for (let i = 0; i < runeCount; i++) {
+    runeMesh.setColorAt(i, col.set(palette[i % palette.length] as string));
+  }
+  if (runeMesh.instanceColor) runeMesh.instanceColor.needsUpdate = true;
+  runeGroup.add(runeMesh);
+
+  root.add(puffs, runeRing, runeGroup);
 
   let radius = Math.max(1, h.radius);
   const move = (next: HazardInstance) => {
     radius = Math.max(1, next.radius);
     center.set(next.center.x, next.center.y, next.center.z);
     root.position.copy(center);
-    runeMesh.scale.set(radius, 1, radius);
+    runeRing.scale.set(radius, 1, radius);
+    for (let i = 0; i < runeCount; i++) {
+      const a = (i * TAU) / runeCount;
+      _pos.set(Math.cos(a) * radius * 0.88, 0.55 + 0.3 * (i % 3), Math.sin(a) * radius * 0.88);
+      _euler.set(0, a, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      runeMesh.setMatrixAt(i, _mat4);
+    }
+    runeMesh.instanceMatrix.needsUpdate = true;
   };
   const update = (time: number) => {
-    runeMesh.rotation.y = time * 0.35;
+    runeGroup.rotation.y = time * 0.35;
+    runeRing.rotation.y = time * 0.35;
     for (let i = 0; i < puffs.count; i++) {
       const a = i * 2.399 + time * 0.14;
       const r = radius * 0.82 * Math.sqrt((i + 0.5) / puffs.count);
@@ -969,29 +1013,15 @@ function buildHallucinatoryTerrain(h: HazardInstance): BuiltHazard {
   };
 }
 
-/** Private Sanctum: translucent octagonal violet-gold ward boundary runes & boundary pillars. */
+/** Private Sanctum: translucent octagonal violet-gold ward boundary runes & fixed-width boundary pillars. */
 function buildPrivateSanctum(h: HazardInstance): BuiltHazard {
   const root = new THREE.Group();
   root.name = 'vfx:privateSanctum';
   const center = new THREE.Vector3();
 
-  const ward = new SpellGeometry();
-  ward.piece(new THREE.RingGeometry(0.94, 1.0, 8).rotateX(-Math.PI / 2), '#b87cff');
-  ward.piece(new THREE.RingGeometry(0.84, 0.88, 8).rotateX(-Math.PI / 2), '#ffdc74');
-  for (let i = 0; i < 8; i++) {
-    const a = (i * TAU) / 8;
-    const b = ((i + 1) * TAU) / 8;
-    const p0 = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-    const p1 = new THREE.Vector3(Math.cos(b), 0, Math.sin(b));
-    // Translucent ward pillar at each octagon vertex + upper horizontal rune bar
-    ward.stroke(
-      new THREE.Vector3(p0.x, 0.05, p0.z),
-      new THREE.Vector3(p0.x, 2.2, p0.z),
-      0.022,
-      i % 2 ? '#c48eff' : '#ffe078',
-    );
-    ward.stroke(new THREE.Vector3(p0.x, 1.85, p0.z), new THREE.Vector3(p1.x, 1.85, p1.z), 0.015, '#9e6cff');
-  }
+  const ringsGeo = new SpellGeometry();
+  ringsGeo.piece(new THREE.RingGeometry(0.94, 1.0, 8).rotateX(-Math.PI / 2), '#b87cff');
+  ringsGeo.piece(new THREE.RingGeometry(0.84, 0.88, 8).rotateX(-Math.PI / 2), '#ffdc74');
   const wardMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
@@ -1000,10 +1030,42 @@ function buildPrivateSanctum(h: HazardInstance): BuiltHazard {
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-2),
   });
-  const wardMesh = new THREE.Mesh(ward.build(), wardMat);
-  wardMesh.position.y = 0.04;
-  wardMesh.renderOrder = 5;
+  const ringMesh = new THREE.Mesh(ringsGeo.build(), wardMat);
+  ringMesh.position.y = 0.04;
+  ringMesh.renderOrder = 5;
+
+  const pillarMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    transparent: true,
+    opacity: 0.78,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const pillarGeo = new THREE.CylinderGeometry(0.055, 0.075, 2.2, 6);
+  const pillars = new THREE.InstancedMesh(pillarGeo, pillarMat, 8);
+  pillars.renderOrder = 5;
+  pillars.frustumCulled = false;
+  const col = new THREE.Color();
+  for (let i = 0; i < 8; i++) {
+    pillars.setColorAt(i, col.set(i % 2 ? '#c48eff' : '#ffe078'));
+  }
+  if (pillars.instanceColor) pillars.instanceColor.needsUpdate = true;
+
+  const barGeo = new THREE.BoxGeometry(1, 0.04, 0.04);
+  const barMat = new THREE.MeshBasicMaterial({
+    color: '#9e6cff',
+    transparent: true,
+    opacity: 0.74,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const bars = new THREE.InstancedMesh(barGeo, barMat, 8);
+  bars.renderOrder = 5;
+  bars.frustumCulled = false;
 
   const veilMat = new THREE.MeshBasicMaterial({
     color: '#6b3cc8',
@@ -1016,14 +1078,45 @@ function buildPrivateSanctum(h: HazardInstance): BuiltHazard {
   const veil = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 2.2, 8, 1, true).translate(0, 1.1, 0), veilMat);
   veil.renderOrder = 4;
 
-  root.add(veil, wardMesh);
+  root.add(veil, ringMesh, pillars, bars);
   const move = (next: HazardInstance) => {
+    const rad = Math.max(0.8, next.radius);
     center.set(next.center.x, next.center.y, next.center.z);
     root.position.copy(center);
-    root.scale.set(next.radius, 1, next.radius);
+    ringMesh.scale.set(rad, 1, rad);
+    veil.scale.set(rad, 1, rad);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8;
+      const b = ((i + 1) * TAU) / 8;
+      const x0 = Math.cos(a) * rad;
+      const z0 = Math.sin(a) * rad;
+      const x1 = Math.cos(b) * rad;
+      const z1 = Math.sin(b) * rad;
+      _pos.set(x0, 1.12, z0);
+      _euler.set(0, 0, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      pillars.setMatrixAt(i, _mat4);
+
+      const dx = x1 - x0;
+      const dz = z1 - z0;
+      const segLen = Math.hypot(dx, dz);
+      _pos.set((x0 + x1) * 0.5, 1.85, (z0 + z1) * 0.5);
+      _euler.set(0, -Math.atan2(dz, dx), 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(segLen, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      bars.setMatrixAt(i, _mat4);
+    }
+    pillars.instanceMatrix.needsUpdate = true;
+    bars.instanceMatrix.needsUpdate = true;
   };
   const update = (time: number) => {
-    wardMat.opacity = 0.62 + 0.18 * Math.sin(time * 2.2);
+    const op = 0.62 + 0.18 * Math.sin(time * 2.2);
+    wardMat.opacity = op;
+    pillarMat.opacity = op;
+    barMat.opacity = op;
     veilMat.opacity = 0.11 + 0.05 * Math.sin(time * 1.8);
   };
   move(h);
@@ -1038,41 +1131,61 @@ function buildPrivateSanctum(h: HazardInstance): BuiltHazard {
   };
 }
 
-/** Stone Barrier (Stone Shape): jutting dark granite monolith spikes rising from the floor. */
+/** Stone Barrier (Stone Shape): jutting dark granite monolith spikes placed at radius without horizontal stretching. */
 function buildStoneBarrier(h: HazardInstance): BuiltHazard {
   const root = new THREE.Group();
   root.name = 'vfx:stoneBarrier';
   const center = new THREE.Vector3();
 
-  const crags = new SpellGeometry();
-  crags.piece(new THREE.RingGeometry(0.9, 1.0, 24).rotateX(-Math.PI / 2), '#464148');
-  for (let i = 0; i < 16; i++) {
-    const a = (i * TAU) / 16 + (i % 2) * 0.1;
-    const r = i < 10 ? 0.68 + 0.2 * (i % 2) : 0.22 + 0.28 * ((i * 0.37) % 1);
-    const height = 0.85 + 0.95 * ((i * 0.43) % 1);
-    const w = 0.14 + 0.09 * (i % 3);
-    crags.piece(
-      new THREE.ConeGeometry(w, height, 5)
-        .rotateX(i % 2 ? 0.18 : -0.16)
-        .rotateY(a)
-        .translate(Math.cos(a) * r, height * 0.44, Math.sin(a) * r),
-      i % 3 === 0 ? '#6e6a74' : i % 2 ? '#4d4a54' : '#35323b',
-    );
-  }
-  const mat = new THREE.MeshStandardMaterial({
-    vertexColors: true,
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: '#464148',
+    transparent: true,
+    opacity: 0.78,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    ...flatOffset(-1),
+  });
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.9, 1.0, 24).rotateX(-Math.PI / 2), ringMat);
+  ring.position.y = 0.03;
+  ring.renderOrder = 3;
+
+  const spikeGeo = new THREE.ConeGeometry(0.24, 1.25, 5);
+  const spikeMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
     roughness: 0.88,
     metalness: 0.1,
   });
-  const mesh = new THREE.Mesh(crags.build(), mat);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  root.add(mesh);
+  const count = 16;
+  const spikes = new THREE.InstancedMesh(spikeGeo, spikeMat, count);
+  spikes.castShadow = true;
+  spikes.receiveShadow = true;
+  spikes.frustumCulled = false;
+  const col = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    spikes.setColorAt(i, col.set(i % 3 === 0 ? '#6e6a74' : i % 2 ? '#4d4a54' : '#35323b'));
+  }
+  if (spikes.instanceColor) spikes.instanceColor.needsUpdate = true;
+
+  root.add(ring, spikes);
 
   const move = (next: HazardInstance) => {
+    const rad = Math.max(0.5, next.radius);
     center.set(next.center.x, next.center.y, next.center.z);
     root.position.copy(center);
-    root.scale.set(next.radius, 1, next.radius);
+    ring.scale.set(rad, 1, rad);
+    for (let i = 0; i < count; i++) {
+      const a = (i * TAU) / count + (i % 2) * 0.1;
+      const r = rad * (i < 10 ? 0.68 + 0.2 * (i % 2) : 0.22 + 0.28 * ((i * 0.37) % 1));
+      const hScale = 0.68 + 0.76 * ((i * 0.43) % 1);
+      const wScale = 0.65 + 0.35 * (i % 3);
+      _pos.set(Math.cos(a) * r, hScale * 0.54, Math.sin(a) * r);
+      _euler.set(i % 2 ? 0.18 : -0.16, a, 0);
+      _quat.setFromEuler(_euler);
+      _scale.set(wScale, hScale, wScale);
+      _mat4.compose(_pos, _quat, _scale);
+      spikes.setMatrixAt(i, _mat4);
+    }
+    spikes.instanceMatrix.needsUpdate = true;
   };
   move(h);
   return {
@@ -1099,6 +1212,7 @@ function buildConjureAnimalsPack(h: HazardInstance): BuiltHazard {
     side: THREE.DoubleSide,
     depthWrite: false,
     toneMapped: false,
+    ...flatOffset(-2),
   });
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.92, 1.0, 44).rotateX(-Math.PI / 2), ringMat);
   ring.position.y = 0.05;
@@ -1135,7 +1249,7 @@ function buildConjureAnimalsPack(h: HazardInstance): BuiltHazard {
     ring.scale.set(radius, 1, radius);
   };
   const update = (time: number) => {
-    ring.rotation.z = -time * 0.85;
+    ring.rotation.y = -time * 0.85;
     for (let i = 0; i < count; i++) {
       const lane = 0.45 + 0.45 * ((i % 3) / 2);
       const r = radius * lane;
@@ -1164,6 +1278,656 @@ function buildConjureAnimalsPack(h: HazardInstance): BuiltHazard {
   };
 }
 
+// ─── Additional Volumetric Spell Hazards (iceShards, arrowArc, moonbeam, darkness, flamingSphere, sleetStorm, stinkingCloud, spikeGrowth) ──
+
+/** Ice Shards (Ice Knife lingering burst): frosty ground ring + sparkling tilted crystal spikes. */
+function buildIceShards(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:iceShards';
+  const center = new THREE.Vector3();
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(0.84, 1.0, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#a8f0ff',
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-2),
+    }),
+  );
+  rim.position.y = 0.04;
+  rim.renderOrder = 3;
+
+  const shardGeo = new THREE.OctahedronGeometry(0.11, 0).scale(0.65, 2.2, 0.65);
+  const shardMat = new THREE.MeshBasicMaterial({
+    color: '#c8f6ff',
+    transparent: true,
+    opacity: 0.86,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const count = 14;
+  const shards = new THREE.InstancedMesh(shardGeo, shardMat, count);
+  shards.renderOrder = 4;
+  shards.frustumCulled = false;
+
+  root.add(rim, shards);
+  let radius = Math.max(0.5, h.radius);
+  const move = (next: HazardInstance) => {
+    radius = Math.max(0.5, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    rim.scale.set(radius, 1, radius);
+    for (let i = 0; i < count; i++) {
+      const a = (i * TAU) / count + (i % 2) * 0.2;
+      const r = radius * (0.2 + 0.7 * ((i * 0.37) % 1));
+      _pos.set(Math.cos(a) * r, 0.2 + 0.14 * (i % 3), Math.sin(a) * r);
+      _euler.set(0.32 * Math.sin(a), a, 0.28 * Math.cos(a));
+      _quat.setFromEuler(_euler);
+      const s = 0.65 + 0.55 * ((i * 0.43) % 1);
+      _scale.set(s, s, s);
+      _mat4.compose(_pos, _quat, _scale);
+      shards.setMatrixAt(i, _mat4);
+    }
+    shards.instanceMatrix.needsUpdate = true;
+  };
+  const update = (time: number) => {
+    shardMat.opacity = 0.72 + 0.18 * Math.sin(time * 4.5);
+  };
+  move(h);
+  return {
+    kind: 'iceShards',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update,
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+/** Arrow Arc (Lightning Arrow lingering arcs): crackling electric ground ring + alternating lightning arcs. */
+function buildArrowArc(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:arrowArc';
+  const center = new THREE.Vector3();
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(0.86, 1.0, 36).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#4eeaff',
+      transparent: true,
+      opacity: 0.74,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-2),
+    }),
+  );
+  rim.position.y = 0.045;
+  rim.renderOrder = 3;
+
+  const arcMeshes: THREE.Mesh[] = [];
+  for (const phase of [0, 1]) {
+    const g = new SpellGeometry();
+    for (let i = 0; i < 6; i++) {
+      const a0 = (i * TAU) / 6 + phase * 0.45;
+      let prev = new THREE.Vector3(Math.cos(a0) * 0.2, 0.12, Math.sin(a0) * 0.2);
+      for (let s = 1; s <= 4; s++) {
+        const u = s / 4;
+        const a = a0 + 0.35 * Math.sin(s * 2.1 + phase + i);
+        const r = 0.2 + u * 0.72;
+        const p = new THREE.Vector3(Math.cos(a) * r, 0.15 + 0.75 * Math.sin(u * Math.PI), Math.sin(a) * r);
+        g.stroke(prev, p, 0.028, s % 2 ? '#eaffff' : '#40dcff');
+        prev = p;
+      }
+    }
+    const m = new THREE.Mesh(
+      g.build(),
+      new THREE.MeshBasicMaterial({
+        vertexColors: true,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    m.renderOrder = 5;
+    arcMeshes.push(m);
+  }
+  root.add(rim, ...arcMeshes);
+
+  const move = (next: HazardInstance) => {
+    const rad = Math.max(0.5, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    rim.scale.set(rad, 1, rad);
+    for (const m of arcMeshes) m.scale.set(rad, 1, rad);
+  };
+  const update = (time: number) => {
+    const slot = Math.floor(time * 10) % 2;
+    for (let i = 0; i < arcMeshes.length; i++) {
+      const m = arcMeshes[i] as THREE.Mesh;
+      m.rotation.y = time * (i === 0 ? 1.4 : -1.8);
+      (m.material as THREE.MeshBasicMaterial).opacity = i === slot ? 0.94 : 0.16;
+    }
+  };
+  move(h);
+  return {
+    kind: 'arrowArc',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update,
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+/** Moonbeam: persistent towering silvery-blue lunar light column + glowing rune ring + rising moon motes. */
+function buildMoonbeamHazard(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:moonbeam';
+  const center = new THREE.Vector3();
+
+  const outerMat = new THREE.MeshBasicMaterial({
+    color: '#8fd8ff',
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const outer = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.0, 9.0, 20, 1, true).translate(0, 4.5, 0), outerMat);
+  outer.renderOrder = 4;
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: '#f0faff',
+    transparent: true,
+    opacity: 0.34,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const core = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.5, 9.2, 16, 1, true).translate(0, 4.6, 0), coreMat);
+  core.renderOrder = 5;
+
+  const rimMat = new THREE.MeshBasicMaterial({
+    color: '#d4f2ff',
+    transparent: true,
+    opacity: 0.82,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+    ...flatOffset(-3),
+  });
+  const rim = new THREE.Mesh(new THREE.RingGeometry(0.84, 1.0, 36).rotateX(-Math.PI / 2), rimMat);
+  rim.position.y = 0.045;
+  rim.renderOrder = 4;
+
+  const motes = new THREE.InstancedMesh(
+    new THREE.OctahedronGeometry(0.06, 0),
+    new THREE.MeshBasicMaterial({
+      color: '#e8faff',
+      transparent: true,
+      opacity: 0.85,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+    16,
+  );
+  motes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  motes.renderOrder = 6;
+  motes.frustumCulled = false;
+
+  root.add(rim, outer, core, motes);
+  let radius = Math.max(0.6, h.radius);
+  const move = (next: HazardInstance) => {
+    radius = Math.max(0.6, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    outer.scale.set(radius, 1, radius);
+    core.scale.set(radius, 1, radius);
+    rim.scale.set(radius, 1, radius);
+  };
+  const update = (time: number) => {
+    outerMat.opacity = 0.2 + 0.06 * Math.sin(time * 2.2);
+    coreMat.opacity = 0.28 + 0.09 * Math.sin(time * 3.1);
+    rim.rotation.y = time * 0.6;
+    for (let i = 0; i < motes.count; i++) {
+      const a = i * 2.4 + time * 0.7;
+      const r = radius * 0.62 * ((i * 0.37) % 1);
+      const y = 0.2 + ((i * 0.55 + time * 0.8) % 4.2);
+      const s = 0.7 + 0.4 * Math.sin(time * 4 + i);
+      _mat4.makeScale(s, s * 1.4, s);
+      _mat4.setPosition(Math.cos(a) * r, y, Math.sin(a) * r);
+      motes.setMatrixAt(i, _mat4);
+    }
+    motes.instanceMatrix.needsUpdate = true;
+  };
+  move(h);
+  return {
+    kind: 'moonbeam',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update,
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+/** Darkness: dense obsidian-indigo magical darkness dome + swirling shadow shell. */
+function buildDarknessHazard(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:darkness';
+  const center = new THREE.Vector3();
+
+  const dome = new THREE.Mesh(
+    new THREE.SphereGeometry(1, 20, 12, 0, TAU, 0, Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#07050e',
+      transparent: true,
+      opacity: 0.76,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  dome.renderOrder = 5;
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(0.92, 1.0, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#341e64',
+      transparent: true,
+      opacity: 0.84,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-2),
+    }),
+  );
+  rim.position.y = 0.04;
+  rim.renderOrder = 4;
+
+  const wisps = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.92, 1),
+    new THREE.MeshBasicMaterial({
+      color: '#201040',
+      transparent: true,
+      opacity: 0.32,
+      wireframe: true,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  wisps.position.y = 0.8;
+  wisps.renderOrder = 6;
+
+  root.add(rim, dome, wisps);
+  const move = (next: HazardInstance) => {
+    const rad = Math.max(1, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    dome.scale.set(rad, Math.min(3.4, rad * 0.68), rad);
+    rim.scale.set(rad, 1, rad);
+    wisps.scale.set(rad * 0.86, Math.min(2.6, rad * 0.52), rad * 0.86);
+  };
+  const update = (time: number) => {
+    wisps.rotation.y = time * 0.35;
+    wisps.rotation.x = Math.sin(time * 0.5) * 0.14;
+  };
+  move(h);
+  return {
+    kind: 'darkness',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update,
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+/** Flaming Sphere: rolling molten fire orb + orbiting flame tongues + scorched ground ring. */
+function buildFlamingSphereHazard(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:flamingSphere';
+  const center = new THREE.Vector3();
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(0.84, 1.0, 32).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#ff7b24',
+      transparent: true,
+      opacity: 0.72,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-2),
+    }),
+  );
+  rim.position.y = 0.04;
+  rim.renderOrder = 3;
+
+  const core = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.76, 2),
+    new THREE.MeshBasicMaterial({
+      color: '#ff6414',
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  core.position.y = 0.88;
+  core.renderOrder = 5;
+
+  const inner = new THREE.Mesh(
+    new THREE.IcosahedronGeometry(0.5, 1),
+    new THREE.MeshBasicMaterial({
+      color: '#ffe474',
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  inner.position.y = 0.88;
+  inner.renderOrder = 6;
+
+  const tongues = new THREE.InstancedMesh(
+    new THREE.ConeGeometry(0.24, 0.82, 5),
+    new THREE.MeshBasicMaterial({
+      color: '#ff9624',
+      transparent: true,
+      opacity: 0.82,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+    10,
+  );
+  tongues.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  tongues.renderOrder = 6;
+  tongues.frustumCulled = false;
+
+  root.add(rim, core, inner, tongues);
+  let radius = Math.max(0.8, h.radius);
+  const move = (next: HazardInstance) => {
+    radius = Math.max(0.8, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    rim.scale.set(radius, 1, radius);
+    const orbScale = Math.min(1.4, radius * 0.72);
+    core.scale.setScalar(orbScale);
+    inner.scale.setScalar(orbScale);
+  };
+  const update = (time: number) => {
+    const bob = 0.86 + 0.08 * Math.sin(time * 4.2);
+    core.position.y = bob;
+    core.rotation.set(time * 1.4, time * 1.9, 0);
+    inner.position.y = bob;
+    inner.scale.setScalar(Math.min(1.4, radius * 0.72) * (0.9 + 0.14 * Math.sin(time * 7.5)));
+    for (let i = 0; i < tongues.count; i++) {
+      const a = (i * TAU) / tongues.count + time * 2.4;
+      const r = radius * 0.52;
+      _pos.set(Math.cos(a) * r, bob + 0.12 * Math.sin(time * 6 + i), Math.sin(a) * r);
+      _euler.set(0.25 * Math.sin(time * 5 + i), a, -0.3);
+      _quat.setFromEuler(_euler);
+      const s = 0.75 + 0.35 * Math.sin(time * 8 + i * 1.3);
+      _scale.set(s, s, s);
+      _mat4.compose(_pos, _quat, _scale);
+      tongues.setMatrixAt(i, _mat4);
+    }
+    tongues.instanceMatrix.needsUpdate = true;
+  };
+  move(h);
+  return {
+    kind: 'flamingSphere',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update,
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+/** Sleet Storm: swirling icy floor sheen + dense diagonal falling freezing rain streaks. */
+function buildSleetStormHazard(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:sleetStorm';
+  const center = new THREE.Vector3();
+
+  const floor = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 36).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#a8dcff',
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-1),
+    }),
+  );
+  floor.position.y = 0.035;
+  floor.renderOrder = 3;
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(0.94, 1.0, 44).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#e8fbff',
+      transparent: true,
+      opacity: 0.68,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-2),
+    }),
+  );
+  rim.position.y = 0.045;
+  rim.renderOrder = 4;
+
+  const streaks = new THREE.InstancedMesh(
+    new THREE.BoxGeometry(0.035, 0.72, 0.035),
+    new THREE.MeshBasicMaterial({
+      color: '#dcf6ff',
+      transparent: true,
+      opacity: 0.64,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+    36,
+  );
+  streaks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  streaks.renderOrder = 5;
+  streaks.frustumCulled = false;
+
+  root.add(floor, rim, streaks);
+  let radius = Math.max(1, h.radius);
+  const move = (next: HazardInstance) => {
+    radius = Math.max(1, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    floor.scale.set(radius, 1, radius);
+    rim.scale.set(radius, 1, radius);
+  };
+  const update = (time: number) => {
+    for (let i = 0; i < streaks.count; i++) {
+      const a = i * 2.399 + time * 0.25;
+      const r = radius * 0.88 * Math.sqrt((i + 0.5) / streaks.count);
+      const y = 4.2 - ((i * 0.73 + time * 5.2) % 4.2);
+      _pos.set(Math.cos(a) * r, y, Math.sin(a) * r);
+      _euler.set(0.18, 0, 0.14);
+      _quat.setFromEuler(_euler);
+      _scale.set(1, 1, 1);
+      _mat4.compose(_pos, _quat, _scale);
+      streaks.setMatrixAt(i, _mat4);
+    }
+    streaks.instanceMatrix.needsUpdate = true;
+  };
+  move(h);
+  return {
+    kind: 'sleetStorm',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update,
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+/** Stinking Cloud: billowing toxic chartreuse-olive gas cloud + rising vapor motes. */
+function buildStinkingCloudHazard(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:stinkingCloud';
+  const center = new THREE.Vector3();
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(0.92, 1.0, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#8ab82e',
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-2),
+    }),
+  );
+  rim.position.y = 0.04;
+  rim.renderOrder = 3;
+
+  const puffs = new THREE.InstancedMesh(
+    new THREE.SphereGeometry(0.75, 10, 8),
+    new THREE.MeshBasicMaterial({
+      color: '#ffffff',
+      transparent: true,
+      opacity: 0.42,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+    22,
+  );
+  puffs.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  puffs.renderOrder = 5;
+  puffs.frustumCulled = false;
+  const col = new THREE.Color();
+  for (let i = 0; i < puffs.count; i++) {
+    puffs.setColorAt(i, col.set(i % 3 === 0 ? '#a8cc38' : i % 2 ? '#6d8e28' : '#4e6c1e'));
+  }
+  if (puffs.instanceColor) puffs.instanceColor.needsUpdate = true;
+
+  root.add(rim, puffs);
+  let radius = Math.max(1, h.radius);
+  const move = (next: HazardInstance) => {
+    radius = Math.max(1, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    rim.scale.set(radius, 1, radius);
+  };
+  const update = (time: number) => {
+    for (let i = 0; i < puffs.count; i++) {
+      const a = i * 2.399 + time * 0.14;
+      const r = radius * 0.72 * Math.sqrt((i + 0.5) / puffs.count);
+      const pulse = Math.sin(time * 1.6 + i * 1.9);
+      const s = 1.05 + 0.25 * pulse;
+      _mat4.makeScale(s * 1.2, 0.75 + 0.2 * pulse, s);
+      _mat4.setPosition(Math.cos(a) * r, 0.75 + 0.35 * ((i * 0.41) % 1) + 0.12 * pulse, Math.sin(a) * r);
+      puffs.setMatrixAt(i, _mat4);
+    }
+    puffs.instanceMatrix.needsUpdate = true;
+  };
+  move(h);
+  return {
+    kind: 'stinkingCloud',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update,
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+/** Spike Growth: bristling field of sharp thorny bramble spikes across the circle + vine border ring. */
+function buildSpikeGrowthHazard(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:spikeGrowth';
+  const center = new THREE.Vector3();
+
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(0.92, 1.0, 40).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({
+      color: '#4e8a34',
+      transparent: true,
+      opacity: 0.76,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+      ...flatOffset(-2),
+    }),
+  );
+  rim.position.y = 0.04;
+  rim.renderOrder = 3;
+
+  const spikeGeo = new THREE.ConeGeometry(0.09, 0.58, 4);
+  const spikeMat = new THREE.MeshBasicMaterial({
+    color: '#ffffff',
+    toneMapped: false,
+  });
+  const count = 32;
+  const spikes = new THREE.InstancedMesh(spikeGeo, spikeMat, count);
+  spikes.renderOrder = 4;
+  spikes.frustumCulled = false;
+  const col = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    spikes.setColorAt(i, col.set(i % 3 === 0 ? '#a8d448' : i % 2 ? '#54822e' : '#3a5822'));
+  }
+  if (spikes.instanceColor) spikes.instanceColor.needsUpdate = true;
+
+  root.add(rim, spikes);
+  const move = (next: HazardInstance) => {
+    const rad = Math.max(0.8, next.radius);
+    center.set(next.center.x, next.center.y, next.center.z);
+    root.position.copy(center);
+    rim.scale.set(rad, 1, rad);
+    for (let i = 0; i < count; i++) {
+      const a = i * 2.39996;
+      const r = rad * 0.88 * Math.sqrt((i + 0.5) / count);
+      const hScale = 0.65 + 0.65 * ((i * 0.37) % 1);
+      _pos.set(Math.cos(a) * r, hScale * 0.24, Math.sin(a) * r);
+      _euler.set(0.22 * Math.sin(i * 1.7), a, 0.22 * Math.cos(i * 1.3));
+      _quat.setFromEuler(_euler);
+      _scale.set(0.8 + 0.3 * (i % 2), hScale, 0.8 + 0.3 * (i % 2));
+      _mat4.compose(_pos, _quat, _scale);
+      spikes.setMatrixAt(i, _mat4);
+    }
+    spikes.instanceMatrix.needsUpdate = true;
+  };
+  move(h);
+  return {
+    kind: 'spikeGrowth',
+    shape: h.shape ?? 'circle',
+    mesh: root,
+    center,
+    update: () => {},
+    move,
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
 // ─── Dispatcher ───────────────────────────────────────────────────────────────
 
 const SPELL_HAZARDS = new Set([
@@ -1174,6 +1938,14 @@ const SPELL_HAZARDS = new Set([
   'hungerOfHadar',
   'wallOfFire',
   'icyGround',
+  'iceShards',
+  'arrowArc',
+  'moonbeam',
+  'darkness',
+  'flamingSphere',
+  'sleetStorm',
+  'stinkingCloud',
+  'spikeGrowth',
   'blackTentacles',
   'whirlpool',
   'waterySphere',
@@ -1192,6 +1964,22 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
       return buildWallOfFire(h);
     case 'icyGround':
       return buildIcyGround(h);
+    case 'iceShards':
+      return buildIceShards(h);
+    case 'arrowArc':
+      return buildArrowArc(h);
+    case 'moonbeam':
+      return buildMoonbeamHazard(h);
+    case 'darkness':
+      return buildDarknessHazard(h);
+    case 'flamingSphere':
+      return buildFlamingSphereHazard(h);
+    case 'sleetStorm':
+      return buildSleetStormHazard(h);
+    case 'stinkingCloud':
+      return buildStinkingCloudHazard(h);
+    case 'spikeGrowth':
+      return buildSpikeGrowthHazard(h);
     case 'blackTentacles':
       return buildBlackTentacles(h);
     case 'whirlpool':

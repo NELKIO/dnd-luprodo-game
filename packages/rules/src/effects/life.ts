@@ -23,6 +23,7 @@ import type { ContentBundle } from '../types/content';
 import type { DamageType, EntityId } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
 import type { Creature, GameState } from '../types/state';
+import type { EffectHooks } from './context';
 
 export interface DamageInstance {
   /** Сумма до сопротивлений (отрицательная — 0). */
@@ -32,6 +33,50 @@ export interface DamageInstance {
   secondary?: boolean;
   parts: DamagePart[];
   source?: EntityId;
+}
+
+export interface DamageBatchItem {
+  amount: number;
+  type: DamageType;
+  parts: DamagePart[];
+}
+
+export interface DamageBatch {
+  items: readonly DamageBatchItem[];
+  crit: boolean;
+  secondary?: boolean;
+  source?: EntityId;
+}
+
+const ELEMENTAL_ADEPT_TYPES = new Set<DamageType>(['acid', 'cold', 'fire', 'lightning', 'thunder']);
+
+/**
+ * Checks whether `sourceId` has Elemental Adept applicable to damage `type`.
+ * Supports both specific tags (`elementalAdept:fire`) and the generic `elementalAdept` tag.
+ */
+export function hasElementalAdept(
+  state: GameState,
+  sourceId: EntityId | undefined,
+  type: DamageType,
+  content: ContentBundle,
+  actionId?: string,
+): boolean {
+  if (sourceId === undefined || !ELEMENTAL_ADEPT_TYPES.has(type)) return false;
+  if (actionId !== undefined) {
+    const actDef = content.actions[actionId];
+    if (actDef && !actDef.spell && !actDef.tags.includes('spell')) return false;
+  }
+  const src = state.entities[sourceId];
+  if (!src) return false;
+  const tags = new Set<string>(templateOf(src, content)?.tags ?? []);
+  for (const a of collectModifiers(state, sourceId, content, { unconditionalOnly: true, skipAuras: true })) {
+    if (a.mod.m === 'tag') for (const t of a.mod.tags) tags.add(t);
+  }
+  if (tags.has(`elementalAdept:${type}`)) return true;
+  for (const t of tags) {
+    if (t.startsWith('elementalAdept:')) return false;
+  }
+  return tags.has('elementalAdept');
 }
 
 /** Персонаж (не умирает сразу на 0 хитов): член отряда или игрок/PvP-персонаж. Враги под ИИ умирают сразу (BG3). */
@@ -153,54 +198,70 @@ export function resistanceOf(
     else if (mod.level === 'resist') r.resist = true;
     else r.vulnerable = true;
   }
+  if (r.resist && hasElementalAdept(draft, source, type, content, event?.action)) {
+    r.resist = false;
+  }
   return r;
 }
 
 /**
- * Наносит уже брошенный урон (A4: урон заклинания по области бросается один раз). МУТИРУЕТ `draft`.
- * Пишет `damage` (итог после сопротивлений), `life`, проверку концентрации; снимает статусы `endsOn damageTaken`.
- * Возвращает итоговый урон.
+ * Applies a multi-component damage packet atomically: resistances/immunities/vulnerabilities are evaluated
+ * per damage type, then total HP loss, Death Ward / Instant Death, damageTaken status ends, and a SINGLE
+ * concentration check (DC based on combined total damage) are resolved once.
  */
-export function applyDamage(
+export function applyDamageBatch(
   draft: GameState,
   target: EntityId,
-  dmg: DamageInstance,
+  batch: DamageBatch,
   content: ContentBundle,
   out: GameEvent[],
   event?: EvalEvent,
+  hooks?: EffectHooks,
 ): number {
   const c = requireCreature(draft, target);
   if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return 0;
   if (isBanished(draft, c, content)) return 0;
-  if (isEnclosedSphere(draft, c, content) && dmg.source !== target) return 0;
-  const r = resistanceOf(draft, target, dmg.type, content, dmg.source, event);
-  let amount = Math.max(0, dmg.amount);
-  if (r.immune) amount = 0;
-  else {
-    if (r.resist) amount = Math.floor(amount / 2);
-    if (r.vulnerable) amount *= 2;
+  if (batch.source !== target) {
+    const src = batch.source !== undefined ? draft.entities[batch.source] : undefined;
+    const srcEnclosed = src ? isEnclosedSphere(draft, src, content) : false;
+    if (isEnclosedSphere(draft, c, content) !== srcEnclosed) return 0;
   }
-  const resisted = r.immune
-    ? 'immune'
-    : r.resist && !r.vulnerable
-      ? 'resist'
-      : r.vulnerable && !r.resist
-        ? 'vulnerable'
-        : undefined;
-  emit(draft, out, {
-    t: 'damage',
-    target,
-    ...(dmg.source !== undefined ? { source: dmg.source } : {}),
-    amount,
-    type: dmg.type,
-    crit: dmg.crit,
-    parts: dmg.parts,
-    ...(resisted ? { resisted } : {}),
-  });
-  if (amount <= 0) return 0;
+  let totalAmount = 0;
+  const appliedTypes: DamageType[] = [];
+  for (const item of batch.items) {
+    const r = resistanceOf(draft, target, item.type, content, batch.source, event);
+    let amount = Math.max(0, item.amount);
+    if (r.immune) amount = 0;
+    else {
+      if (r.resist) amount = Math.floor(amount / 2);
+      if (r.vulnerable) amount *= 2;
+    }
+    const resisted = r.immune
+      ? 'immune'
+      : r.resist && !r.vulnerable
+        ? 'resist'
+        : r.vulnerable && !r.resist
+          ? 'vulnerable'
+          : undefined;
+    emit(draft, out, {
+      t: 'damage',
+      target,
+      ...(batch.source !== undefined ? { source: batch.source } : {}),
+      amount,
+      type: item.type,
+      crit: batch.crit,
+      parts: item.parts,
+      ...(resisted ? { resisted } : {}),
+    });
+    if (amount > 0) {
+      totalAmount += amount;
+      if (!appliedTypes.includes(item.type)) appliedTypes.push(item.type);
+    }
+  }
+  if (totalAmount <= 0) return 0;
 
   const hadTemp = c.hp.temp > 0;
-  const absorbed = Math.min(c.hp.temp, amount);
+  const absorbed = Math.min(c.hp.temp, totalAmount);
   c.hp.temp -= absorbed;
   if (hadTemp && c.hp.temp === 0) {
     if (c.statuses.some((s) => s.statusId === 'armorOfAgathys')) {
@@ -210,10 +271,10 @@ export function applyDamage(
       removeStatuses(draft, target, 'polymorph', content, out);
     }
   }
-  const rest = amount - absorbed;
+  const rest = totalAmount - absorbed;
   if (rest > 0) {
     if (c.hp.current <= 0) {
-      if (!dmg.secondary || rest >= c.hp.max) damageAtZero(draft, c, rest, dmg.crit, content, out);
+      if (!batch.secondary || rest >= c.hp.max) damageAtZero(draft, c, rest, batch.crit, content, out);
     } else {
       const overflow = rest - c.hp.current;
       if (c.hp.current - rest <= 0 && triggerDeathWard(draft, c, content, out)) {
@@ -230,14 +291,44 @@ export function applyDamage(
     target,
     'damageTaken',
     {
-      ...(dmg.source !== undefined ? { roles: { attacker: dmg.source } } : {}),
-      event: { ...event, damageTypes: [dmg.type] },
+      ...(batch.source !== undefined ? { roles: { attacker: batch.source } } : {}),
+      event: { ...event, damageTypes: appliedTypes },
     },
     content,
     out,
   );
-  if (c.hp.current > 0) concentrationCheck(draft, target, amount, content, out);
-  return amount;
+  if (c.hp.current > 0) concentrationCheck(draft, target, totalAmount, content, out, hooks, batch.source);
+  return totalAmount;
+}
+
+/**
+ * Наносит уже брошенный урон (A4: урон заклинания по области бросается один раз). МУТИРУЕТ `draft`.
+ * Пишет `damage` (итог после сопротивлений), `life`, проверку концентрации; снимает статусы `endsOn damageTaken`.
+ * Возвращает итоговый урон.
+ */
+export function applyDamage(
+  draft: GameState,
+  target: EntityId,
+  dmg: DamageInstance,
+  content: ContentBundle,
+  out: GameEvent[],
+  event?: EvalEvent,
+  hooks?: EffectHooks,
+): number {
+  return applyDamageBatch(
+    draft,
+    target,
+    {
+      items: [{ amount: dmg.amount, type: dmg.type, parts: dmg.parts }],
+      crit: dmg.crit,
+      ...(dmg.secondary ? { secondary: true } : {}),
+      ...(dmg.source !== undefined ? { source: dmg.source } : {}),
+    },
+    content,
+    out,
+    event,
+    hooks,
+  );
 }
 
 /** Лечение (не выше максимума). Мёртвых не лечит. С 0 хитов поднимает: `alive`, Unconscious снят, Prone остаётся. */
@@ -247,10 +338,16 @@ export function applyHealing(
   amount: number,
   content: ContentBundle,
   out: GameEvent[],
+  source?: EntityId,
 ): number {
   const c = requireCreature(draft, target);
   if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return 0;
   if (isBanished(draft, c, content)) return 0;
+  if (source !== undefined && source !== target) {
+    const src = draft.entities[source];
+    const srcEnclosed = src ? isEnclosedSphere(draft, src, content) : false;
+    if (isEnclosedSphere(draft, c, content) !== srcEnclosed) return 0;
+  }
   if (
     activeStatusIds(c, content).has('chillTouch') ||
     collectModifiers(draft, target, content, { unconditionalOnly: true }).some(

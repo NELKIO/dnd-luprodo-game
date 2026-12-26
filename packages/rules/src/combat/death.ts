@@ -11,9 +11,11 @@
 import { applyHealing, killCreature, setDeathSaves } from '../effects/life';
 import { emit } from '../events/emit';
 import { checkRolled } from '../pipeline/saves';
-import type { Session } from '../pipeline/session';
+import { cloneState, type Session } from '../pipeline/session';
+import { afterRollWindow } from '../pipeline/windows';
 import { requireCreature } from '../queries/creature';
 import { d20Test } from '../rolls/d20';
+import { rollSave } from '../rolls/save';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
@@ -38,11 +40,11 @@ export function rollDeathSave(
   who: EntityId,
   content: ContentBundle,
   out: GameEvent[],
+  session?: Session,
 ): RollBreakdown | undefined {
   const c = requireCreature(draft, who);
   if (c.life.state !== 'downed') return undefined;
-  const roll = d20Test(draft, { kind: 'deathSave', who }, content);
-  emit(draft, out, { t: 'roll', roll });
+  const roll = rollSave(draft, { kind: 'deathSave', who }, content, out, session?.hooks());
   const { s, f } = c.life.deathSaves;
   if (roll.outcome === 'critSuccess') {
     applyHealing(draft, who, 1, content, out);
@@ -79,8 +81,10 @@ export function firstAid(
     { kind: 'check', who: helper, ability: 'wis', skill: 'medicine', target: { kind: 'DC', value: FIRST_AID_DC } },
     content,
   );
-  emit(draft, out, { t: 'roll', roll });
-  if (session) checkRolled(draft, session, helper, undefined, out);
-  else endStatusesOnEvent(draft, helper, 'checkRolled', { as: 'actor' }, content, out);
+  emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+  if (session) {
+    checkRolled(draft, session, helper, undefined, out);
+    afterRollWindow(draft, session, { actor: helper, target, action: 'help', roll }, out);
+  } else endStatusesOnEvent(draft, helper, 'checkRolled', { as: 'actor' }, content, out);
   if (roll.outcome === 'success' || roll.outcome === 'critSuccess') stabilize(draft, target, out);
 }

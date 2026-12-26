@@ -572,7 +572,7 @@
 
 /* Non-blocking combat feedback. Only actionable toasts capture a tap. */
 .lp-mobile .lp-toasts {
-  top: calc(var(--overlay-top) + 52px);
+  top: calc(var(--overlay-top) + 118px);
   left: var(--overlay-left);
   right: var(--overlay-right);
   transform: none;
@@ -606,7 +606,8 @@
   height: 28px;
 }
 .lp-mobile .lp-cbanner__badge {
-  display: none;
+  width: 24px;
+  height: 24px;
 }
 .lp-mobile .lp-cbanner__title {
   font-size: 14px;
@@ -778,6 +779,10 @@
   }
   .lp-mobile .lp-reaction-wrap {
     justify-content: flex-end;
+  }
+  .lp-mobile .lp-cbanners.is-reaction-open {
+    opacity: 0;
+    visibility: hidden;
   }
   .lp-mobile .lp-reaction {
     max-height: 100%;

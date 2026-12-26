@@ -1,5 +1,4 @@
 import type {
-  Ability,
   ActionDef,
   Condition,
   Effect,
@@ -11,6 +10,7 @@ import type {
   Trigger,
   ValueExpr,
 } from '@luprodo/rules';
+import { FEAT_ABILITY_OPTIONS } from '@luprodo/rules';
 import { authoring, type ContentPack, type WithProvenance, XPHB } from '../../src/pack';
 
 const A = authoring('extended-2024', XPHB);
@@ -47,9 +47,31 @@ const attack: Condition = { p: 'attack', via: 'weapon' };
 const unarmed: Condition = { p: 'attack', via: 'unarmed' };
 const melee: Condition = { p: 'attack', kind: 'melee' };
 const spell: Condition = { p: 'action', isSpell: true };
-const ranged = { roll: 'attack', side: 'by', attack: 'ranged' } as const;
 const bySpell = { roll: 'attack', side: 'by', attack: 'spell' } as const;
-const closeRange: Condition = { p: 'distance', a: 'self', b: 'target', cmp: '<=', d: { ft: 5 } };
+const dexSaveAction: Condition = {
+  any: [
+    'sacredFlame',
+    'acidSplash',
+    'burningHands',
+    'hailOfThorns',
+    'fireball',
+    'lightningBolt',
+    'callLightning',
+    'callLightningBolt',
+    'iceStorm',
+    'wallOfFire',
+    'faithfulHoundBite',
+    'flamingSphere',
+    'conjureBarrage',
+    'conjureAnimals',
+    'vitriolicSphere',
+    'iceKnife',
+    'lightningArrow',
+    'naturalRecoveryCircle',
+    'environmentalBurst',
+    'breathWeapon',
+  ].map((id) => ({ p: 'action', id })),
+};
 const dex: Modifier = { m: 'ability', ability: 'dex', add: 1, max: 20 };
 const feature = (id: string, body: Pick<FeatureDef, 'triggers' | 'grants' | 'modifiers'>) =>
   A.feature(id, { origin: 'feat', ...body });
@@ -71,32 +93,9 @@ const wizardGrant: FeatureDef['grants'] = {
   reactions: ['shield', 'initiateShield'],
   resources: learned('shield'),
 };
-const mental: Ability[] = ['int', 'wis', 'cha'];
-const martial: Ability[] = ['str', 'dex'];
-export const FEAT_ABILITY_OPTIONS: Record<string, Ability[]> = {
-  greatWeaponMaster: ['str'],
-  sharpshooter: ['dex'],
-  warCaster: mental,
-  sentinel: martial,
-  resilient: ['str', 'dex', 'con', 'int', 'wis', 'cha'],
-  defensiveDuelist: ['dex'],
-  heavyArmorMaster: ['str', 'con'],
-  mediumArmorMaster: martial,
-  shieldMaster: ['str'],
-  dualWielder: martial,
-  polearmMaster: martial,
-  crossbowExpert: ['dex'],
-  feyTouched: mental,
-  shadowTouched: mental,
-  spellSniper: mental,
-  mageSlayer: martial,
-  charger: martial,
-  speedy: ['dex', 'con'],
-  elementalAdept: mental,
-  inspiringLeader: ['wis', 'cha'],
-  telekinetic: mental,
-  observant: ['int', 'wis'],
-};
+
+export { FEAT_ABILITY_OPTIONS };
+
 const origin = [
   'alert',
   'crafter',
@@ -136,11 +135,7 @@ export const tavernBrawler = feature('tavernBrawler', {
   ],
   triggers: [hit({ all: [unarmed, { p: 'isOwnTurn', who: 'self' }] }, push(5))],
 });
-const sharpshooter: Modifier[] = [
-  dex,
-  { m: 'rollBonus', on: ranged, when: attack, value: 2 },
-  { m: 'rollMode', on: ranged, mode: 'advantage', when: { all: [attack, closeRange] } },
-];
+const sharpshooter: Modifier[] = [dex, { m: 'tag', tags: ['ignoreCloseRangeDisadvantage'] }];
 export const featPatches = {
   features: {
     sharpshooter: { modifiers: sharpshooter },
@@ -199,29 +194,19 @@ export const featFeatures: FeatureDef[] = [
   }),
   feature('shieldMaster', {
     grants: { actions: ['shieldBash'], reactions: ['shieldDeflect'] },
-    modifiers: [{ m: 'rollMode', on: { roll: 'save', ability: 'dex' }, mode: 'advantage', when: shield }],
   }),
-  passive(
-    'dualWielder',
-    { m: 'ac', add: 1, when: dual },
-    {
-      m: 'damageBonus',
-      on: { attack: 'weapon' },
-      when: { all: [dual, { p: 'action', id: 'offhandAttack' }] },
-      value: { max: [0, { abilityMod: 'attack' }] },
-    },
-  ),
+  passive('dualWielder', { m: 'ac', add: 1, when: dual }),
   feature('polearmMaster', { grants: { actions: ['poleStrike'], reactions: ['polearmOpportunity'] } }),
   feature('crossbowExpert', {
     grants: { actions: ['crossbowBonusShot'] },
-    modifiers: [dex, { m: 'rollMode', on: ranged, mode: 'advantage', when: { all: [attack, crossbow, closeRange] } }],
+    modifiers: [dex, { m: 'tag', tags: ['ignoreCloseRangeDisadvantage'] }],
   }),
   study('feyTouched', 'mistyStep', 'bless'),
   study('shadowTouched', 'invisibility', 'inflictWounds'),
   passive(
     'spellSniper',
     { m: 'rollBonus', on: bySpell, value: 1 },
-    { m: 'rollMode', on: bySpell, mode: 'advantage', when: { all: [{ p: 'attack', kind: 'ranged' }, closeRange] } },
+    { m: 'tag', tags: ['ignoreCloseRangeDisadvantage'] },
   ),
   feature('mageSlayer', {
     modifiers: [{ m: 'rollMode', on: { roll: 'save' }, mode: 'advantage', when: spell }],
@@ -387,7 +372,7 @@ export const featActions: ActionDef[] = [
     tags: ['harmful'],
     economy: 'bonus',
     targeting: { type: 'creature', range: { ft: 30 } },
-    resolution: { kind: 'save', ability: 'str', dc: { formula: 'focus' } },
+    resolution: { kind: 'save', ability: 'str', dc: { formula: 'telekinetic' } },
     outcomes: { onSaveFail: [push(5)] },
     variants: [
       A.variant('telekineticShove', 'push', { outcomes: { onSaveFail: [push(5)] } }),
@@ -463,6 +448,7 @@ export const featReactions: ReactionDef[] = [
     if: {
       all: [
         victim,
+        { p: 'attack' },
         { p: 'armor', who: 'self', is: 'heavy' },
         { p: 'damageType', in: ['bludgeoning', 'piercing', 'slashing'] },
       ],
@@ -475,7 +461,7 @@ export const featReactions: ReactionDef[] = [
     icon: 'shield',
     window: 'beforeDamage',
     scope: 'self',
-    if: { all: [victim, shield, { p: 'outcome', is: 'saveSucceeded' }] },
+    if: { all: [victim, shield, { p: 'outcome', is: 'saveSucceeded' }, dexSaveAction] },
     cost: react,
     prompt: 'ask',
     do: [{ e: 'modifyWindow', op: 'reduceDamage', amount: 1000 }],

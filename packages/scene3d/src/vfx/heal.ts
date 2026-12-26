@@ -4,8 +4,9 @@ import type { ParticleSystem } from './particles';
 
 const UP = new THREE.Vector3(0, 1, 0);
 
-export function healBurst(ps: ParticleSystem, feet: THREE.Vector3, height = 1.7, temp = false): void {
-  if (!temp) ps.combat?.halo(feet, height);
+export function healBurst(ps: ParticleSystem, feet: THREE.Vector3, height = 1.7, temp = false, speed = 1): void {
+  const s = Math.max(0.1, speed);
+  if (!temp) ps.combat?.halo(feet, height, s);
   const c0 = temp ? '#d8f0ff' : '#f6ffb0';
   const c1 = temp ? '#4a90d8' : '#46c25a';
   ps.emit(
@@ -69,8 +70,8 @@ export function healBurst(ps: ParticleSystem, feet: THREE.Vector3, height = 1.7,
 }
 
 /** Разбивание брошенного зелья лечения: брызги рубиново-золотой жидкости, осколки стекла и искрящееся кольцо исцеления. */
-export function potionSplash(ps: ParticleSystem, at: THREE.Vector3, radius = 1.6): void {
-  ps.combat?.potionSplash(at, radius);
+export function potionSplash(ps: ParticleSystem, at: THREE.Vector3, radius = 1.6, speed = 1): void {
+  ps.combat?.potionSplash(at, radius, speed);
   const impactPt = at.clone().add(new THREE.Vector3(0, 0.16, 0));
   // Сочный фонтан рубиновых и золотых капель зелья.
   ps.emit(

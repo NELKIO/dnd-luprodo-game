@@ -19,25 +19,32 @@ import { initiativeBonus } from '../client/common';
 import { type CharacterAppearance, inferOutfitStyle, isCharacterAppearance, sanitizeAppearance } from './appearance';
 import {
   abilityRecord,
+  checkFeatPrerequisite,
   type FeatSlotSelection,
   inspectTemplate,
   type LevelSelections,
   levelOptions,
   MAX_CHARACTER_LEVEL,
   skills,
+  spellLevel,
   unique,
 } from './catalog';
 
 export {
   CREATOR_LEVELS,
   type CreatorCatalog,
+  checkFeatPrerequisite,
+  FEAT_PREREQUISITES,
+  type FeatPrerequisite,
   type FeatSlotSelection,
   getCreatorCatalog,
+  INVOCATION_MIN_LEVEL,
   type LevelOptions,
   type LevelSelections,
   levelOptions,
   MAX_CHARACTER_LEVEL,
   type ResolvedFeatSlot,
+  spellLevel,
 } from './catalog';
 
 export type AbilityMethod = 'pointBuy' | 'standardArray';
@@ -57,6 +64,7 @@ export interface CharacterDraft extends LevelSelections {
   skills: Skill[];
   weaponMasteries: string[];
   cantrips: ActionId[];
+  /** Wizard spellbook; for other classes these are the active elective spells. */
   spells: ActionId[];
   equipment: Partial<Record<Slot, ItemDefId>>;
   consumables: ItemDefId[];
@@ -120,6 +128,13 @@ function plainObject(value: unknown): value is Record<string, unknown> {
 
 function defaultAsiFor(totals: Record<Ability, number>, primary: readonly Ability[]): Partial<Record<Ability, number>> {
   const order = unique<Ability>([...primary, 'con', 'dex', ...ABILITIES]);
+  const firstPrimary = primary[0];
+  if (firstPrimary && totals[firstPrimary] === 19) {
+    const second =
+      order.find((k) => k !== firstPrimary && totals[k] % 2 === 1 && totals[k] + 1 <= 20) ??
+      order.find((k) => k !== firstPrimary && totals[k] + 1 <= 20);
+    return second ? { [firstPrimary]: 1, [second]: 1 } : { [firstPrimary]: 1 };
+  }
   const major = order.find((a) => totals[a] + 2 <= 20);
   if (major) return { [major]: 2 };
   const [a, b] = order.filter((k) => totals[k] + 1 <= 20);
@@ -202,6 +217,7 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
     ['primalOrderId', opts.primalOrders],
     ['blessedStrikesId', opts.blessedStrikesOptions],
     ['elementalFuryId', opts.elementalFuryOptions],
+    ['elementalAffinityId', opts.elementalAffinityOptions],
     ['speciesLineageId', opts.speciesLineages],
     ['originFeatId', opts.originFeats],
   ] as const) {
@@ -243,6 +259,11 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
     }
   }
   const seenFeats = new Set<string>();
+  if (bg.originFeat) seenFeats.add(featTradition(bg.originFeat));
+  if (opts.originFeatId) seenFeats.add(featTradition(opts.originFeatId));
+  const sub =
+    typeof d.subclassId === 'string' && d.level >= cls.subclassLevel ? content.subclasses[d.subclassId] : undefined;
+  const hasSpellcastingFeature = Boolean(cls.spellcasting || (sub?.classId === cls.id && sub.spellcasting));
   const baseValid = abilityMap(base) && ABILITIES.every((a) => Object.hasOwn(base, a) && Number.isInteger(base[a]));
   const bonusValid = abilityMap(bonuses);
   const totals =
@@ -251,11 +272,21 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
       : undefined;
   for (const slot of opts.featSlots) {
     if (slot.featId && slot.featId !== 'asi') {
+      const featField = slot.level === 4 ? 'featId' : `extraFeats.${slot.level}.featId`;
       const key = featTradition(slot.featId);
       if (seenFeats.has(key)) {
-        error(slot.level === 4 ? 'featId' : `extraFeats.${slot.level}.featId`, 'duplicateFeat');
+        error(featField, 'duplicateFeat');
       } else {
         seenFeats.add(key);
+      }
+      if (
+        !checkFeatPrerequisite(slot.featId, {
+          spellcasting: hasSpellcastingFeature,
+          armor: opts.armor,
+          ...(totals ? { abilities: totals } : {}),
+        })
+      ) {
+        error(featField, 'unavailable');
       }
     }
     if (!totals) continue;
@@ -276,10 +307,7 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
       }
       if (overflow) error(slot.level === 4 ? 'asiBonuses' : `extraFeats.${slot.level}.asiBonuses`, 'outOfRange');
     } else if (slot.featId && slot.featAbility) {
-      totals[slot.featAbility] += 1;
-      if (totals[slot.featAbility] > 20) {
-        error(slot.level === 4 ? 'featAbility' : `extraFeats.${slot.level}.featAbility`, 'outOfRange');
-      }
+      totals[slot.featAbility] = Math.min(20, totals[slot.featAbility] + 1);
     }
   }
   const check = (field: keyof CharacterDraft, choices: string[], limit: number, exact = false) => {
@@ -314,8 +342,30 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   check('weaponMasteries', opts.masteries, opts.masteryLimit);
   check('cantrips', opts.cantrips, opts.cantripLimit);
   check('spells', opts.spells, opts.spellLimit);
+  if (d.studentSkill !== undefined && !opts.studentOptions.includes(d.studentSkill))
+    error('studentSkill', 'invalidSelection', { limit: 1 });
+  if (d.savantSpells !== undefined) {
+    if (!opts.features.includes('evocationSavant')) error('savantSpells', 'unavailable');
+    else check('savantSpells', opts.savantPool, Math.min(2, opts.savantPool.length), true);
+  }
+  if (d.preparedSpells !== undefined) {
+    if (!opts.preparedSpellLimit) error('preparedSpells', 'unavailable');
+    // A changed feat may now grant a book pick for free; the catalog skips that overlap.
+    else
+      check(
+        'preparedSpells',
+        Array.isArray(d.spells) ? [...d.spells, ...opts.savantSpells] : [],
+        opts.preparedSpellLimit,
+      );
+  }
   if (d.magicalDiscoveriesSpells !== undefined) {
     check('magicalDiscoveriesSpells', opts.magicalDiscoveriesOptions, opts.magicalDiscoveriesLimit);
+    if (Array.isArray(d.spells) && Array.isArray(d.magicalDiscoveriesSpells)) {
+      const spellSet = new Set(d.spells);
+      if (d.magicalDiscoveriesSpells.some((id) => spellSet.has(id))) {
+        error('magicalDiscoveriesSpells', 'invalidSelection', { limit: opts.magicalDiscoveriesLimit });
+      }
+    }
   }
   if (!record(d.equipment)) error('equipment', 'invalid');
   else {
@@ -389,6 +439,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   }
   const { features } = opts;
   const resilientAbility = opts.featSlots.find((s) => s.featId === 'resilient')?.featAbility;
+  const telekineticAbility = opts.featSlots.find((s) => s.featId === 'telekinetic')?.featAbility;
   const con = abilityMod(abilities.con);
   const ranks: Creature['proficiencies']['skills'] = Object.fromEntries(
     opts.proficientSkills.map((s) => [s, 1 as const]),
@@ -397,9 +448,10 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   const eq = d.equipment;
   const ranged = content.items[eq.ranged ?? '']?.weapon;
   const discoverySpells = d.magicalDiscoveriesSpells ?? opts.magicalDiscoveriesSpells;
+  const activeSpells = opts.preparedSpellLimit ? opts.preparedSpells : d.spells;
   const actions = unique([
     ...d.cantrips,
-    ...d.spells,
+    ...activeSpells,
     ...discoverySpells,
     ...(eq.mainHand ? ['meleeAttack'] : []),
     ...(ranged ? [ranged.range === 'ranged' ? 'rangedAttack' : 'throw'] : []),
@@ -407,7 +459,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     ...opts.grantedActions,
     ...commonActions,
   ]).filter((id) => !!content.actions[id]);
-  const reactions = unique(['opportunityAttack', ...d.spells, ...discoverySpells, ...opts.grantedReactions]).filter(
+  const reactions = unique(['opportunityAttack', ...activeSpells, ...discoverySpells, ...opts.grantedReactions]).filter(
     (id) => !!content.reactions[id],
   );
   const resources: Creature['resources'] = {};
@@ -437,10 +489,14 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     resources,
     weaponMasteries: [...d.weaponMasteries],
     equipment: { ...eq },
-    inventory: [...d.consumables],
+    inventory: [...d.consumables, ...(cls.id === 'rogue' && content.items.poisonersKit ? ['poisonersKit'] : [])],
     // Reuse a registered rig, never the source character's stats, equipment or identity.
     modelKey: classArt(content, cls.id)?.modelKey ?? `custom-${cls.id}`,
     ...(resilientAbility ? { resilientAbility } : {}),
+    ...(telekineticAbility ? { telekineticAbility } : {}),
+    ...(opts.preparedSpellLimit
+      ? { spellbook: [...d.spells, ...opts.savantSpells], preparedSpells: [...activeSpells] }
+      : {}),
     ...(opts.spellcastingAbility ? { spellcasting: { ability: opts.spellcastingAbility } } : {}),
     portrait: d.appearance.portraitId,
   };
@@ -604,7 +660,7 @@ export function createDefaultDraft(
   let l4AsiBonuses: Partial<Record<Ability, number>> | undefined;
   if (hasLevel4Feat) {
     const primary = cls.primary[0] ?? 'str';
-    if (totals[primary] + 2 <= 20) {
+    if (totals[primary] !== 19 && totals[primary] + 2 <= 20) {
       totals[primary] += 2;
     } else {
       l4AsiBonuses = defaultAsiFor(totals, order);
@@ -624,19 +680,25 @@ export function createDefaultDraft(
       }
     }
     const used = new Set(Object.values(extraFeats).map((s) => s.featId));
+    const hasSpellcasting = Boolean(cls.spellcasting || content.subclasses[subclassId ?? '']?.spellcasting);
     const fallbackFeat = choices.feats.find(
-      (f) => f !== 'asi' && !used.has(f) && featTradition(f) !== featTradition(bg.originFeat),
+      (f) =>
+        f !== 'asi' &&
+        !used.has(f) &&
+        featTradition(f) !== featTradition(bg.originFeat) &&
+        checkFeatPrerequisite(f, { spellcasting: hasSpellcasting, armor: choices.armor, abilities: totals }),
     );
     if (fallbackFeat) extraFeats[featLevel] = { featId: fallbackFeat };
   }
-  const defaultSpells = elective(choices.spells, choices.spellLimit);
+  const defaultSpells = elective(
+    choices.spells.filter((id) => !choices.savantSpells.includes(id)),
+    choices.spellLimit,
+  );
   const discoveryPool = choices.magicalDiscoveriesOptions.filter(
     (id) => !choices.alwaysPreparedSpells.includes(id) && !defaultSpells.includes(id),
   );
   const defaultDiscoveries =
-    choices.magicalDiscoveriesLimit > 0
-      ? unique([...discoveryPool, ...choices.magicalDiscoveriesOptions]).slice(0, choices.magicalDiscoveriesLimit)
-      : undefined;
+    choices.magicalDiscoveriesLimit > 0 ? discoveryPool.slice(0, choices.magicalDiscoveriesLimit) : undefined;
   const portraitId = classArt(content, classId)?.portrait;
   const outfitStyle = inferOutfitStyle({ bodyItemId: equipment.body, classId, content });
   return {
@@ -653,6 +715,7 @@ export function createDefaultDraft(
     ...(primalOrderId ? { primalOrderId } : {}),
     ...(choices.blessedStrikesId ? { blessedStrikesId: choices.blessedStrikesId } : {}),
     ...(choices.elementalFuryId ? { elementalFuryId: choices.elementalFuryId } : {}),
+    ...(choices.elementalAffinityId ? { elementalAffinityId: choices.elementalAffinityId } : {}),
     ...(choices.secondFightingStyleId ? { secondFightingStyleId: choices.secondFightingStyleId } : {}),
     ...(speciesLineageId ? { speciesLineageId } : {}),
     speciesId: species.id,
@@ -666,6 +729,7 @@ export function createDefaultDraft(
       .slice(0, choices.masteryLimit),
     cantrips: elective(choices.cantrips, choices.cantripLimit),
     spells: defaultSpells,
+    ...(choices.preparedSpellLimit ? { preparedSpells: defaultSpells.slice(0, choices.preparedSpellLimit) } : {}),
     ...(defaultDiscoveries ? { magicalDiscoveriesSpells: defaultDiscoveries } : {}),
     ...(hasLevel4Feat ? { featId: 'asi', ...(l4AsiBonuses ? { asiBonuses: l4AsiBonuses } : {}) } : {}),
     ...(Object.keys(extraFeats).length ? { extraFeats } : {}),
@@ -715,6 +779,7 @@ export const PRESET_ACADEMY_HEROES = [
     name: 'Леон Крей',
     speciesId: 'human',
     subclassId: 'lifeDomain',
+    backgroundId: 'acolyte',
     hairColor: '#2257bd',
     outfitPrimary: '#b3becd',
     accentColor: '#304880',
@@ -844,6 +909,7 @@ export const PRESET_CLASS_ARCHETYPES = [
     speciesId: 'dwarf',
     classId: 'cleric',
     subclassId: 'lifeDomain',
+    backgroundId: 'acolyte',
     level: 5,
     mainHand: 'mace',
     spells: ['spiritGuardians', 'spiritualWeapon', 'guidingBolt', 'healingWord', 'holdPerson', 'shieldOfFaith'],
@@ -862,7 +928,16 @@ export const PRESET_CLASS_ARCHETYPES = [
     subclassId: 'evoker',
     level: 5,
     mainHand: 'quarterstaff',
-    spells: ['fireball', 'lightningBolt', 'counterspell', 'shield'],
+    spells: [
+      'fireball',
+      'lightningBolt',
+      'counterspell',
+      'shield',
+      'wallOfFire',
+      'iceStorm',
+      'banishment',
+      'summonElemental',
+    ],
     hairStyle: 'long',
     hairColor: '#f3f5ff',
     outfitPrimary: '#589acf',
@@ -1013,6 +1088,7 @@ const ARCHETYPE_HIGH_SPELLS: readonly ActionId[] = [
   'wallOfFire',
   'iceStorm',
   'banishment',
+  'summonElemental',
   'polymorph',
   'dimensionDoor',
   'blight',
@@ -1028,7 +1104,6 @@ const ARCHETYPE_HIGH_SPELLS: readonly ActionId[] = [
   'fountOfMoonlight',
   'conjureWoodlandBeings',
   'conjureMinorElementals',
-  'summonElemental',
   'summonAberration',
   'summonConstruct',
   'blackTentacles',
@@ -1048,6 +1123,32 @@ const ARCHETYPE_HIGH_SPELLS: readonly ActionId[] = [
   'scorchingRay',
   'holdPerson',
   'invisibility',
+  'spiritualWeapon',
+  'moonbeam',
+  'aid',
+  'lesserRestoration',
+  'shatter',
+  'web',
+  'heatMetal',
+  'passWithoutTrace',
+  'shield',
+  'healingWord',
+  'guidingBolt',
+  'bless',
+  'cureWounds',
+  'magicMissile',
+  'burningHands',
+  'chromaticOrb',
+  'huntersMark',
+  'divineSmite',
+  'searingSmite',
+  'faerieFire',
+  'entangle',
+  'thunderwave',
+  'shieldOfFaith',
+  'hex',
+  'armorOfAgathys',
+  'hellishRebuke',
 ];
 
 function fillArchetypeSpells(
@@ -1057,31 +1158,119 @@ function fillArchetypeSpells(
   pool: readonly ActionId[],
   alwaysPrepared: readonly ActionId[],
   limit: number,
+  spellSlots: readonly number[],
 ): ActionId[] {
   if (limit <= 0) return [];
-  const allowed = new Set(pool.filter((id) => !alwaysPrepared.includes(id)));
+  const allowed = unique(pool.filter((id) => !alwaysPrepared.includes(id)));
+  const allowedSet = new Set(allowed);
   const picked: ActionId[] = [];
   const seen = new Set<ActionId>();
+  const pickedByCircle = new Map<number, number>();
   const add = (id: ActionId) => {
-    if (picked.length >= limit || seen.has(id) || !allowed.has(id)) return;
+    if (picked.length >= limit || seen.has(id) || !allowedSet.has(id)) return;
     seen.add(id);
     picked.push(id);
+    const circle = spellLevel(content, id) ?? 0;
+    if (circle > 0) pickedByCircle.set(circle, (pickedByCircle.get(circle) ?? 0) + 1);
   };
   for (const id of preferred) add(id);
-  // Prioritize newly unlocked higher-circle signature spells when scaling archetypes up (e.g. L6–8).
-  const ranked = [...allowed]
-    .filter((id) => !seen.has(id))
-    .sort((a, b) => {
-      const la = content.actions[a]?.spell?.level ?? 0;
-      const lb = content.actions[b]?.spell?.level ?? 0;
-      if (lb !== la) return lb - la;
-      const ia = ARCHETYPE_HIGH_SPELLS.indexOf(a);
-      const ib = ARCHETYPE_HIGH_SPELLS.indexOf(b);
-      if (ia !== ib) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
-      return 0;
-    });
-  for (const id of ranked) add(id);
-  for (const id of fallback) add(id);
+  if (picked.length >= limit) return picked;
+
+  const rankSpell = (a: ActionId, b: ActionId): number => {
+    const ia = ARCHETYPE_HIGH_SPELLS.indexOf(a);
+    const ib = ARCHETYPE_HIGH_SPELLS.indexOf(b);
+    if (ia !== ib) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+    const fa = fallback.indexOf(a);
+    const fb = fallback.indexOf(b);
+    if (fa !== fb) return (fa < 0 ? 999 : fa) - (fb < 0 ? 999 : fb);
+    return 0;
+  };
+
+  const remainingByCircle = new Map<number, ActionId[]>();
+  const totalByCircle = new Map<number, number>();
+  for (const id of allowed) {
+    const circle = spellLevel(content, id) ?? 0;
+    if (circle <= 0) continue;
+    totalByCircle.set(circle, (totalByCircle.get(circle) ?? 0) + 1);
+    if (!seen.has(id)) {
+      const list = remainingByCircle.get(circle) ?? [];
+      list.push(id);
+      remainingByCircle.set(circle, list);
+    }
+  }
+  for (const list of remainingByCircle.values()) list.sort(rankSpell);
+
+  const isPact = spellSlots.length > 0 && (spellSlots[0] ?? 0) === 0;
+  let activeCircles = [...totalByCircle.keys()]
+    .filter((c) => isPact || (spellSlots[c - 1] ?? 0) > 0)
+    .sort((a, b) => a - b);
+  if (activeCircles.length === 0) activeCircles = [...totalByCircle.keys()].sort((a, b) => a - b);
+
+  // Стратифицированная квота по кругам пропорционально открытым ячейкам (всегда закрывая 1..maxCircle).
+  const weights = activeCircles.map((c) => (isPact ? (c >= 3 ? 2 : 1) : Math.max(2, spellSlots[c - 1] ?? 1)));
+  const totalWeight = weights.reduce((acc, w) => acc + w, 0) || 1;
+  const quotas = new Map<number, number>();
+  const remainders: { circle: number; rem: number }[] = [];
+  let assigned = 0;
+  activeCircles.forEach((c, idx) => {
+    const exact = (limit * (weights[idx] ?? 1)) / totalWeight;
+    const base = Math.floor(exact);
+    quotas.set(c, base);
+    assigned += base;
+    remainders.push({ circle: c, rem: exact - base });
+  });
+  remainders.sort((a, b) => (b.rem !== a.rem ? b.rem - a.rem : b.circle - a.circle));
+  for (let i = 0; assigned < limit && i < remainders.length; i++) {
+    const entry = remainders[i];
+    if (!entry) break;
+    quotas.set(entry.circle, (quotas.get(entry.circle) ?? 0) + 1);
+    assigned++;
+  }
+  if (limit >= activeCircles.length) {
+    for (const c of activeCircles) {
+      if ((quotas.get(c) ?? 0) >= 1) continue;
+      const donor = [...activeCircles]
+        .filter((d) => (quotas.get(d) ?? 0) > 1)
+        .sort((a, b) => (quotas.get(b) ?? 0) - (quotas.get(a) ?? 0) || a - b)[0];
+      if (donor !== undefined) {
+        quotas.set(donor, (quotas.get(donor) ?? 0) - 1);
+        quotas.set(c, 1);
+      }
+    }
+  }
+  // Для полукастеров не отдаём второму кругу более половины слотов, чтобы всегда оставался 1-й круг.
+  if (!isPact && activeCircles.length === 2 && activeCircles[0] === 1 && activeCircles[1] === 2) {
+    const l2Cap = Math.max(1, Math.floor(limit / 2));
+    const l2Quota = quotas.get(2) ?? 0;
+    if (l2Quota > l2Cap) {
+      quotas.set(2, l2Cap);
+      quotas.set(1, (quotas.get(1) ?? 0) + (l2Quota - l2Cap));
+    }
+  }
+
+  for (const c of [...activeCircles].reverse()) {
+    const target = quotas.get(c) ?? 0;
+    const list = remainingByCircle.get(c) ?? [];
+    for (const id of list) {
+      if (picked.length >= limit || (pickedByCircle.get(c) ?? 0) >= target) break;
+      add(id);
+    }
+  }
+
+  // Дозаполнение (round-robin от старших кругов к младшим), если в каком-то круге не хватило заклинаний.
+  const descCircles = [...new Set([...activeCircles, ...remainingByCircle.keys()])].sort((a, b) => b - a);
+  let progressed = true;
+  while (picked.length < limit && progressed) {
+    progressed = false;
+    for (const c of descCircles) {
+      if (picked.length >= limit) break;
+      const next = (remainingByCircle.get(c) ?? []).find((id) => !seen.has(id));
+      if (next) {
+        add(next);
+        progressed = true;
+      }
+    }
+  }
   return picked;
 }
 
@@ -1142,8 +1331,13 @@ export function createArchetypeDraft(
         ]);
         const bgOrigin = content.backgrounds[d.backgroundId]?.originFeat;
         const bgOriginTrad = bgOrigin ? featTradition(bgOrigin) : undefined;
+        const hasSpellcasting = Boolean(cls.spellcasting || content.subclasses[d.subclassId ?? '']?.spellcasting);
         const fallbackFeat = opts.feats.find(
-          (f) => f !== 'asi' && !used.has(featTradition(f)) && featTradition(f) !== bgOriginTrad,
+          (f) =>
+            f !== 'asi' &&
+            !used.has(featTradition(f)) &&
+            featTradition(f) !== bgOriginTrad &&
+            checkFeatPrerequisite(f, { spellcasting: hasSpellcasting, armor: opts.armor, abilities: totals }),
         );
         if (fallbackFeat) rebuilt[featLevel] = { featId: fallbackFeat };
       }
@@ -1164,9 +1358,36 @@ export function createArchetypeDraft(
       preferred,
       d.spells,
       opts.spells,
-      opts.alwaysPreparedSpells,
+      [...opts.alwaysPreparedSpells, ...opts.savantSpells],
       opts.spellLimit,
+      opts.spellSlots,
     );
+    if (opts.preparedSpellLimit) {
+      d.preparedSpells = fillArchetypeSpells(
+        content,
+        preferred,
+        d.spells,
+        d.spells,
+        opts.alwaysPreparedSpells,
+        opts.preparedSpellLimit,
+        opts.spellSlots,
+      );
+    }
+  }
+  if (opts.magicalDiscoveriesLimit > 0) {
+    const usedSpells = new Set([...opts.alwaysPreparedSpells, ...d.spells]);
+    d.magicalDiscoveriesSpells = opts.magicalDiscoveriesOptions
+      .filter((id) => !usedSpells.has(id))
+      .sort((a, b) => {
+        const la = spellLevel(content, a) ?? 0;
+        const lb = spellLevel(content, b) ?? 0;
+        if (lb !== la) return lb - la;
+        const ia = ARCHETYPE_HIGH_SPELLS.indexOf(a);
+        const ib = ARCHETYPE_HIGH_SPELLS.indexOf(b);
+        if (ia !== ib) return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
+        return 0;
+      })
+      .slice(0, opts.magicalDiscoveriesLimit);
   }
   if (equipmentAllowed('mainHand', preset.mainHand, content, opts)) {
     d.equipment.mainHand = preset.mainHand;

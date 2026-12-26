@@ -14,14 +14,20 @@
  *   `turn.movementLeft`, если это ход движущегося.
  */
 
-import { pulseAuras } from '../combat/auras';
+import { auraMatchesRecipient, collectActiveAuras, pulseAuras } from '../combat/auras';
 import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
 import { pulseGuardians } from '../combat/guardians';
 import { hazardEntries, runHazard, syncVoidBlindness, touchesHazard } from '../combat/hazards';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
-import { hasDirectTag, hasFreedomOfMovement } from '../modifiers/collect';
+import {
+  collectModifiers,
+  hasDirectTag,
+  hasFreedomOfMovement,
+  isBanished,
+  isEnclosedSphere,
+} from '../modifiers/collect';
 import { speedOf, standUpCost } from '../queries/speed';
 import { isDifficultTerrain } from '../spatial/compileMap';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
@@ -100,6 +106,8 @@ function canProvoke(
   c: Creature,
 ): boolean {
   if (r.id === c.id || r.life.state !== 'alive' || relationOf(r, c) !== 'enemy') return false;
+  if (isBanished(state, r, content) || isBanished(state, c, content)) return false;
+  if (isEnclosedSphere(state, r, content) || isEnclosedSphere(state, c, content)) return false;
   if (activeStatusIds(r, content).has('incapacitated')) return false;
   const reacts = reactionsOf(state, r, content).some((id) => {
     const def = content.reactions[id];
@@ -178,7 +186,7 @@ export function leavingReachProvokes(
   return provocations(state, content, map, mover, path).map(({ at, by }) => ({ at: { ...at }, by }));
 }
 
-/** Стоимость пути в метрах движения (трудная местность карты и поверхностей — ×2). */
+/** Стоимость пути в метрах движения (трудная местность карты, поверхностей и модификаторов `movementCost`). */
 function terrainCost(
   state: GameState,
   content: ContentBundle,
@@ -193,16 +201,49 @@ function terrainCost(
   const difficultHazard = (p: Vec3) =>
     !ignoreDifficult &&
     state.hazards.some((h) => content.hazards[h.hazard]?.difficultTerrain && touchesHazard(c, p, h, content));
+  // Own non-aura movementCost modifiers (e.g. direct status on mover).
+  let baseCostFactor = 1;
+  if (!ignoreDifficult) {
+    for (const a of collectModifiers(state, who, content, { skipAuras: true })) {
+      if (a.mod.m === 'movementCost' && a.mod.multiply > baseCostFactor) baseCostFactor = a.mod.multiply;
+    }
+  }
+  // Collect dynamic auras that project `movementCost` (e.g. Conjure Minor Elementals).
+  const movementAuras = ignoreDifficult
+    ? []
+    : Object.values(state.entities).flatMap((src) =>
+        collectActiveAuras(state, src, content).filter((e) => e.aura.modifiers?.some((m) => m.m === 'movementCost')),
+      );
+  const costFactor = (p: Vec3): number => {
+    if (ignoreDifficult) return 1;
+    let k = baseCostFactor;
+    for (const entry of movementAuras) {
+      if (!auraMatchesRecipient(state, entry.src, c, entry.aura, content, { targetPos: p })) continue;
+      for (const m of entry.aura.modifiers ?? []) {
+        if (m.m === 'movementCost' && m.multiply > k) k = m.multiply;
+      }
+    }
+    for (const h of state.hazards) {
+      const hmods = content.hazards[h.hazard]?.modifiers;
+      if (!hmods?.length || !touchesHazard(c, p, h, content)) continue;
+      for (const m of hmods) {
+        if (m.m === 'movementCost' && m.multiply > k) k = m.multiply;
+      }
+    }
+    return k;
+  };
   if (map)
     return pathCost(map, path, {
       difficult: ignoreDifficult ? () => false : (p) => isDifficultTerrain(map, p) || difficultHazard(p),
+      ...(ignoreDifficult ? {} : { costFactor }),
     });
   let total = 0;
   for (let i = 0; i + 1 < path.length; i++) {
     const a = path[i] as Vec3;
     const b = path[i + 1] as Vec3;
     const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, z: (a.z + b.z) / 2 };
-    total += len2d(a, b) * (difficultHazard(mid) ? 2 : 1);
+    const k = Math.max(difficultHazard(mid) ? 2 : 1, costFactor(mid));
+    total += len2d(a, b) * k;
   }
   return total;
 }

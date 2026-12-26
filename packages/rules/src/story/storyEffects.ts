@@ -69,6 +69,9 @@ export function instantiateCreature(
     ...(t.species ? { species: t.species } : {}),
     ...(t.background ? { background: t.background } : {}),
     ...(t.weaponMasteries ? { weaponMasteries: t.weaponMasteries } : {}),
+    ...(t.resilientAbility ? { resilientAbility: t.resilientAbility } : {}),
+    ...(t.telekineticAbility ? { telekineticAbility: t.telekineticAbility } : {}),
+    ...(t.spellbook ? { spellbook: t.spellbook, preparedSpells: t.preparedSpells ?? [] } : {}),
     ...(t.portrait ? { portrait: t.portrait } : {}),
   });
   s.entities[c.id] = c;

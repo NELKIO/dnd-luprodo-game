@@ -91,6 +91,7 @@ const effectUnion = () =>
       d: DistanceSchema,
       from: SubjectSchema.optional(),
       provokes: z.boolean().optional(),
+      onMove: z.array(EffectSchema).optional(),
     }),
     z.strictObject({
       e: z.literal('attack'),

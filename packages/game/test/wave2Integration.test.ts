@@ -360,6 +360,12 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
     );
     try {
       advanceToActor(battle, 'druid');
+      // Moon spells are always prepared. Exercise the wild shape fallback after spell slots run out.
+      const state = structuredClone(battle.getState());
+      const slots = must(state.entities.druid?.resources.spellSlot, 'Moon slots');
+      slots.current = 0;
+      slots.byLevel?.fill(0);
+      battle.debug.load(state);
       const first = chooseAiCommand(battle.getState(), 'druid', battle.content, battle.map);
       expect(first).toMatchObject({ t: 'useAction', actor: 'druid', action: 'wildShape', variant: 'direWolf' });
       expect(battle.send(first).ok).toBe(true);
@@ -434,6 +440,10 @@ describe('Wave 2E-A integration: summons, Wild Shape, AI, Creator Divine Order &
       // Kill foe1 so moveHex becomes available
       const st = structuredClone(battle.getState());
       killCreature(st, 'foe1', battle.content, []);
+      // A Fiend also knows Fireball. Moving the existing Hex requires no new pact slot.
+      const slots = must(st.entities.warlock?.resources.spellSlot, 'Pact slots');
+      slots.current = 0;
+      slots.byLevel?.fill(0);
       battle.debug.load(st);
 
       advanceToActor(battle, 'druid');

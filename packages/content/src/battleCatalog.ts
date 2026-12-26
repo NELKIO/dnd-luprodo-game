@@ -115,6 +115,11 @@ export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'spellbreakerKnight', cr: 3, role: 'skirmisher' },
   { templateId: 'eclipseArchmage', cr: 4, role: 'caster' },
   { templateId: 'usurperKing', cr: 5, role: 'boss' },
+  { templateId: 'eclipsePaladin', cr: 6, role: 'tank' },
+  { templateId: 'primordialBehemoth', cr: 6, role: 'beast' },
+  { templateId: 'shadowBladeMaster', cr: 6, role: 'skirmisher' },
+  { templateId: 'abyssalArchmage', cr: 7, role: 'caster' },
+  { templateId: 'highInquisitor', cr: 7, role: 'boss' },
 ] as const;
 
 export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
@@ -215,5 +220,26 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     recommendedLevel: 5,
     tier: 'elite',
     templateIds: ['usurperKing', 'royalGuard', 'royalGuard', 'eclipseArchmage'],
+  },
+  {
+    id: 'primordialHunt',
+    nameKey: 'ui.lobby.enc.primordialHunt',
+    recommendedLevel: 6,
+    tier: 'elite',
+    templateIds: ['primordialBehemoth', 'shadowBladeMaster', 'direWolf', 'direWolf'],
+  },
+  {
+    id: 'eclipseVanguard',
+    nameKey: 'ui.lobby.enc.eclipseVanguard',
+    recommendedLevel: 7,
+    tier: 'elite',
+    templateIds: ['eclipsePaladin', 'abyssalArchmage', 'spellbreakerKnight', 'royalGuard'],
+  },
+  {
+    id: 'abyssalConclave',
+    nameKey: 'ui.lobby.enc.abyssalConclave',
+    recommendedLevel: 8,
+    tier: 'elite',
+    templateIds: ['highInquisitor', 'abyssalArchmage', 'eclipsePaladin', 'shadowBladeMaster'],
   },
 ] as const;

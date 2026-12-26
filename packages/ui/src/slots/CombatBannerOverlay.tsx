@@ -7,6 +7,7 @@
 import type { GameSession } from '@luprodo/game';
 import { type CSSProperties, memo, useEffect, useState, useSyncExternalStore } from 'react';
 import { ArtIcon, PortraitImg } from '../components/Art';
+import { useSessionValue } from '../context';
 import { useT } from '../i18n/useT';
 import { CombatBannerDirector, type CombatBannerItem } from './combatBanner';
 import type { CutInDirector } from './cutIn';
@@ -72,10 +73,18 @@ export const CombatBanner = memo(function CombatBanner(props: CombatBannerProps)
     cutInDirector ? cutInDirector.get : NULL_GET,
     NULL_GET,
   );
+  const reactionOpen = useSessionValue((_vm, s) => Boolean(s.getState().pendingReaction));
 
-  if (!item || cutInActive) return null;
+  useEffect(() => {
+    director.setPaused(Boolean(cutInActive));
+  }, [director, cutInActive]);
+
+  if (!item) return null;
+  const cls = ['lp-cbanners', cutInActive ? 'is-cutin-hidden' : '', reactionOpen ? 'is-reaction-open' : '']
+    .filter(Boolean)
+    .join(' ');
   return (
-    <div className="lp-cbanners" aria-live="polite" aria-atomic="true">
+    <div className={cls} aria-live="polite" aria-atomic="true" aria-hidden={cutInActive ? true : undefined}>
       <CombatBannerCard key={item.id} item={item} />
     </div>
   );

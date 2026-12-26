@@ -63,9 +63,13 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
   const t = content.creatures[e.creature];
   if (!actor || !controller || !t || actor.life.state === 'dead') return;
   const sourceAction = ctx.event?.action ?? 'summon';
-  if (sourceAction === 'spiritualWeapon')
+  const singleSpiritualWeapon = sourceAction === 'spiritualWeapon' || sourceAction === 'warBlessingWeapon';
+  if (singleSpiritualWeapon)
     for (const c of Object.values(draft.entities)) {
-      if (c.summon?.ownerId === actor.id && c.summon.sourceAction === sourceAction)
+      if (
+        c.summon?.ownerId === actor.id &&
+        (c.summon.sourceAction === 'spiritualWeapon' || c.summon.sourceAction === 'warBlessingWeapon')
+      )
         despawnSummon(draft, c.id, content, out);
     }
   const count = Math.floor(evaluateValue(e.count ?? 1, valueContext(draft, content, ctx), draft.rng));
@@ -100,6 +104,7 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
         ...(ctx.slotLevel !== undefined ? { slotLevel: ctx.slotLevel } : {}),
         spellMod: ability ? abilityMod(abilityScore(draft, actor.id, content, ability)) : 0,
         proficiency: creaturePb(actor, content),
+        ...(t.id === 'guardianOfFaith' || sourceAction === 'guardianOfFaith' ? { damagePool: 60 } : {}),
       },
     });
     if (ctx.slotLevel !== undefined && t.summonScaling?.hpPerSlotAbove) {

@@ -545,7 +545,7 @@ const AUTO_THEMES: readonly AutoTheme[] = [
   AUTO_THEME_MAP.rivals,
 ] as const;
 
-/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`). */
+/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`; новые враги CR 6–7 подхватываются автоматически при наличии в каталоге). */
 export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> = {
   academyHall: {
     templateIds: [
@@ -557,11 +557,24 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
       'spellbreakerKnight',
       'royalGuard',
       'scout',
+      'highInquisitor',
+      'shadowBladeMaster',
     ],
     preferredThemes: ['rivals', 'arcane', 'vanguard', 'pack'],
   },
   provincialRoad: {
-    templateIds: ['bandit', 'scout', 'wolf', 'direWolf', 'banditBruiser', 'banditCaptain', 'assassin', 'goblinArcher'],
+    templateIds: [
+      'bandit',
+      'scout',
+      'wolf',
+      'direWolf',
+      'banditBruiser',
+      'banditCaptain',
+      'assassin',
+      'goblinArcher',
+      'primordialBehemoth',
+      'shadowBladeMaster',
+    ],
     preferredThemes: ['pack', 'vanguard', 'arcane', 'rivals'],
   },
   throneHall: {
@@ -573,6 +586,9 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
       'usurperKing',
       'assassin',
       'banditCaptain',
+      'eclipsePaladin',
+      'highInquisitor',
+      'abyssalArchmage',
     ],
     preferredThemes: ['rivals', 'arcane', 'vanguard', 'pack'],
   },
@@ -586,6 +602,9 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
       'eclipseArchmage',
       'spellbreakerKnight',
       'assassin',
+      'abyssalArchmage',
+      'eclipsePaladin',
+      'shadowBladeMaster',
     ],
     preferredThemes: ['arcane', 'rivals', 'vanguard', 'pack'],
   },
@@ -600,6 +619,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
       'scout',
       'goblinArcher',
       'banditCaptain',
+      'shadowBladeMaster',
+      'primordialBehemoth',
     ],
     preferredThemes: ['vanguard', 'rivals', 'arcane', 'pack'],
   },
@@ -613,6 +634,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
       'skeletonArcher',
       'banditBruiser',
       'banditCaptain',
+      'primordialBehemoth',
+      'highInquisitor',
     ],
     preferredThemes: ['vanguard', 'pack', 'rivals', 'arcane'],
   },
@@ -650,7 +673,23 @@ const UNIQUE_NAMED_ENEMIES = new Set([
   'rivalCleric',
   'eclipseArchmage',
   'usurperKing',
+  'abyssalArchmage',
+  'eclipsePaladin',
+  'primordialBehemoth',
+  'highInquisitor',
 ]);
+
+function maxReachablePower(eligible: readonly AutoEnemyCandidate[], count: number, maxCopiesDefault: number): number {
+  const expanded: number[] = [];
+  for (const e of eligible) {
+    const cap = e.uniqueNamed ? 1 : maxCopiesDefault;
+    for (let k = 0; k < cap; k += 1) expanded.push(e.power);
+  }
+  expanded.sort((a, b) => b - a);
+  let total = 0;
+  for (let i = 0; i < Math.min(count, expanded.length); i += 1) total += expanded[i] ?? 0;
+  return total;
+}
 
 function collectAutoEnemyPool(content: ContentBundle): AutoEnemyCandidate[] {
   const pool: AutoEnemyCandidate[] = [];
@@ -804,12 +843,22 @@ export function autoMatchBetaTeam(
 
   let eligible = pool.filter((e) => e.effectiveCr <= maxSingleCr);
   if (eligible.length === 0) eligible = pool;
+  let softMinCr = 0;
   if (minPreferredCr > 0) {
     const highTier = eligible.filter((e) => e.effectiveCr >= minPreferredCr);
-    if (highTier.length >= 3) eligible = highTier;
-    else if (minPreferredCr > 1) {
-      const midTier = eligible.filter((e) => e.effectiveCr >= 1);
-      if (midTier.length >= 3) eligible = midTier;
+    const highInProfile = profileSet ? highTier.filter((e) => profileSet.has(e.templateId)) : highTier;
+    if (highTier.length >= 3 && highInProfile.length >= 3) {
+      eligible = highTier;
+    } else {
+      const midTier = minPreferredCr > 1 ? eligible.filter((e) => e.effectiveCr >= 1) : [];
+      const midInProfile = profileSet ? midTier.filter((e) => profileSet.has(e.templateId)) : midTier;
+      if (midTier.length >= 3 && midInProfile.length >= 3) {
+        eligible = midTier;
+        softMinCr = minPreferredCr;
+      } else {
+        // Не выкидываем тематический профиль арены (и зверей для 'pack'): применяем мягкий штраф в скоринге.
+        softMinCr = minPreferredCr;
+      }
     }
   }
 
@@ -839,21 +888,22 @@ export function autoMatchBetaTeam(
     }
   }
 
-  // Если максимальной силы одиночных врагов хватает только при большем числе — добираем до betaCap.
+  // Если реального потолка силы (с учётом copyCap уникальных боссов) не хватает — добираем до betaCap.
   const maxUnitPower = Math.max(...eligible.map((e) => e.power));
-  while (targetCount < betaCap && targetCount * maxUnitPower * 0.9 < alpha.totalPower) {
+  const maxCopiesDefault = eligible.length >= 4 ? 2 : betaCap;
+  while (targetCount < betaCap && maxReachablePower(eligible, targetCount, maxCopiesDefault) * 0.9 < alpha.totalPower) {
     targetCount += 1;
   }
 
   const chosen: AutoEnemyCandidate[] = [];
   const counts = new Map<string, number>();
   let remainingPower = alpha.totalPower;
-  const maxCopiesDefault = eligible.length >= 4 ? 2 : betaCap;
+  const highVarietyOffset = (normVariant * 3) % Math.max(1, eligible.length);
 
   for (let i = 0; i < targetCount; i += 1) {
     const slotsLeft = targetCount - i;
     const desiredPower = Math.max(0.25, remainingPower / slotsLeft);
-    const desiredRole = theme.roles[i % theme.roles.length] ?? 'frontline';
+    const desiredRole = theme.roles[(i + normVariant) % theme.roles.length] ?? 'frontline';
 
     let best: AutoEnemyCandidate | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
@@ -885,18 +935,31 @@ export function autoMatchBetaTeam(
         isMonoSoFar,
         normVariant,
       );
+      const softCrPenalty = cand.effectiveCr < softMinCr ? -0.95 * (softMinCr - cand.effectiveCr) : 0;
       const eliteShowcaseBonus =
-        alpha.avgLevel >= 6 && chosen.length === 0 && cand.effectiveCr >= 4
+        alpha.totalPower >= 8 && alpha.avgLevel >= 6 && chosen.length === 0 && cand.effectiveCr >= 4
           ? profileSet?.has(cand.templateId)
-            ? 0.9
-            : 0.45
-          : alpha.avgLevel >= 4.2 && chosen.length === 0 && profileSet?.has(cand.templateId) && cand.effectiveCr >= 3
+            ? normVariant === 0
+              ? 0.9
+              : 0.25
+            : normVariant === 0
+              ? 0.45
+              : 0.1
+          : alpha.totalPower >= 8 &&
+              alpha.avgLevel >= 4.2 &&
+              chosen.length === 0 &&
+              profileSet?.has(cand.templateId) &&
+              cand.effectiveCr >= 3
             ? 0.55
             : 0;
-      const jitterStep = normVariant === 0 ? 0.035 : 0.085;
-      const jitter = (((idx + normVariant * 5 + i * 7) % 7) - 3) * jitterStep;
+      // Ротация кандидатов при повторных кликах «Автоподбор», чтобы L8 давал разные валидные составы.
+      const jitter =
+        normVariant === 0
+          ? (((idx + i * 7) % 7) - 3) * 0.035
+          : ((((idx + highVarietyOffset + normVariant * 5 + i * 7) % 11) - 5) / 5) * 1.15;
 
-      const score = powerFit + roleBonus + themeBonus + arenaBonus + eliteShowcaseBonus + overCapPenalty + jitter;
+      const score =
+        powerFit + roleBonus + themeBonus + arenaBonus + softCrPenalty + eliteShowcaseBonus + overCapPenalty + jitter;
       if (score > bestScore) {
         bestScore = score;
         best = cand;
@@ -909,7 +972,7 @@ export function autoMatchBetaTeam(
     remainingPower -= best.power;
   }
 
-  // Тонкая калибровка: если отряд вышел заметно слабее целевого бюджета, усиливаем самого слабого бойца.
+  // Тонкая калибровка: усиливаем слабейший слот (с вариацией при normVariant > 0) или добираем слот до betaCap при дефиците > 10%.
   let totalEnemyPower = chosen.reduce((sum, c) => sum + c.power, 0);
   const maxUpgradePasses = alpha.avgLevel >= 6 ? 5 : 3;
   if (totalEnemyPower < alpha.totalPower * 0.85) {
@@ -934,8 +997,12 @@ export function autoMatchBetaTeam(
           return used < cap;
         })
         .sort((a, b) => {
-          const aScore = Math.abs(a.power - current.power - deficit) - (profileSet?.has(a.templateId) ? 0.9 : 0);
-          const bScore = Math.abs(b.power - current.power - deficit) - (profileSet?.has(b.templateId) ? 0.9 : 0);
+          const aRot =
+            normVariant === 0 ? 0 : ((((a.templateId.charCodeAt(0) + normVariant * 5 + pass * 3) % 7) - 3) / 3) * 0.7;
+          const bRot =
+            normVariant === 0 ? 0 : ((((b.templateId.charCodeAt(0) + normVariant * 5 + pass * 3) % 7) - 3) / 3) * 0.7;
+          const aScore = Math.abs(a.power - current.power - deficit) - (profileSet?.has(a.templateId) ? 0.9 : 0) + aRot;
+          const bScore = Math.abs(b.power - current.power - deficit) - (profileSet?.has(b.templateId) ? 0.9 : 0) + bRot;
           return aScore - bScore || b.power - a.power;
         })[0];
       if (!upgrade) break;
@@ -943,6 +1010,20 @@ export function autoMatchBetaTeam(
       counts.set(upgrade.templateId, (counts.get(upgrade.templateId) ?? 0) + 1);
       chosen[weakestIdx] = upgrade;
       totalEnemyPower = chosen.reduce((sum, c) => sum + c.power, 0);
+    }
+    while (chosen.length < betaCap && totalEnemyPower < alpha.totalPower * 0.9) {
+      const deficit = alpha.totalPower - totalEnemyPower;
+      const extra = eligible
+        .filter((cand) => (counts.get(cand.templateId) ?? 0) < (cand.uniqueNamed ? 1 : maxCopiesDefault))
+        .sort((a, b) => {
+          const aScore = Math.abs(a.power - deficit) - (profileSet?.has(a.templateId) ? 0.8 : 0);
+          const bScore = Math.abs(b.power - deficit) - (profileSet?.has(b.templateId) ? 0.8 : 0);
+          return aScore - bScore || b.power - a.power;
+        })[0];
+      if (!extra) break;
+      chosen.push(extra);
+      counts.set(extra.templateId, (counts.get(extra.templateId) ?? 0) + 1);
+      totalEnemyPower += extra.power;
     }
   }
 
@@ -1042,6 +1123,16 @@ export function slotStats(
   };
 }
 
+const PRESET_BY_DRAFT_ID = new Map<string, { id: BattleArchetypeId; isClassArchetype: boolean }>([
+  ...PRESET_ACADEMY_HEROES.map((p) => [p.id.toLowerCase(), { id: p.id, isClassArchetype: false }] as const),
+  ...PRESET_CLASS_ARCHETYPES.map((p) => [p.id.toLowerCase(), { id: p.id, isClassArchetype: true }] as const),
+]);
+
+export function slotPresetInfo(slot: CombatantSlot): { id: BattleArchetypeId; isClassArchetype: boolean } | undefined {
+  if (slot.source.kind !== 'custom') return undefined;
+  return PRESET_BY_DRAFT_ID.get(slot.source.draft.id.toLowerCase());
+}
+
 export function summarizeTeam(slots: readonly CombatantSlot[], content: ContentBundle) {
   let hp = 0;
   let cr = 0;
@@ -1049,7 +1140,13 @@ export function summarizeTeam(slots: readonly CombatantSlot[], content: ContentB
   for (const s of slots) {
     const st = slotStats(s, content);
     hp += st.hp;
-    if (st.cr !== undefined) {
+    if (st.cr !== undefined && st.cr > 0) {
+      cr += st.cr;
+      hasCr = true;
+    } else if (st.level !== undefined && st.level > 0) {
+      cr += st.level * 0.55;
+      hasCr = true;
+    } else if (st.cr !== undefined) {
       cr += st.cr;
       hasCr = true;
     }

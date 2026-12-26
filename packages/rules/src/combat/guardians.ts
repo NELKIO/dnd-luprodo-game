@@ -1,4 +1,5 @@
 import { relationOf } from '../conditions/predicates';
+import { isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { effectiveAction } from '../pipeline/declare';
 import { addUsage, usageOf } from '../pipeline/economy';
 import { resolveSave } from '../pipeline/saves';
@@ -7,41 +8,86 @@ import { creatureInArea, creaturesInArea, resolveArea } from '../pipeline/target
 import type { Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
+import { closestPointOnSegment } from './auras';
 
-// A moving emanation: entering (either participant moves) or ending a turn inside.
+// A moving emanation: entering (either participant moves, including drive-by) or ending a turn inside.
 // Reuse the spell's actual save packet, never recast or spend another slot.
 export function pulseGuardians(draft: GameState, session: Session, who: string, out: GameEvent[], path?: Vec3[]) {
   const spell = session.content.actions.spiritGuardians;
   if (spell?.targeting.type !== 'area') return;
-  for (const actor of Object.values(draft.entities)) {
+  const content = session.content;
+  for (const actor of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const conc = actor.concentration;
     if (conc?.actionId !== spell.id) continue;
+    if (
+      actor.life.state === 'dead' ||
+      actor.fled ||
+      isBanished(draft, actor, content) ||
+      isEnclosedSphere(draft, actor, content)
+    )
+      continue;
     const area = resolveArea(actor, spell.targeting, undefined, undefined);
     if (!area) continue;
-    const entities = creaturesInArea(draft, session.map, area, {
-      content: session.content,
-      sourceId: actor.id,
-    }).filter((id) => {
-      const t = draft.entities[id];
-      if (
-        !t ||
-        (id !== who && (!path || actor.id !== who)) ||
-        relationOf(actor, t) !== 'enemy' ||
-        usageOf(actor, 'turn', `guardians:${id}`)
-      )
-        return false;
-      const start = path?.[0];
-      if (
-        start &&
-        creatureInArea(
-          id === who ? { ...t, pos: start } : t,
-          actor.id === who ? { ...area, origin: { ...start, y: start.y + area.origin.y - actor.pos.y } } : area,
+    let entities: string[];
+    if (path && path.length >= 2) {
+      const start = path[0] as Vec3;
+      const movingActor = actor.id === who;
+      const candidates = movingActor
+        ? Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))
+        : draft.entities[who]
+          ? [draft.entities[who]]
+          : [];
+      entities = [];
+      for (const t of candidates) {
+        if (
+          !t ||
+          t.id === actor.id ||
+          t.life.state === 'dead' ||
+          t.fled ||
+          isBanished(draft, t, content) ||
+          isEnclosedSphere(draft, t, content) ||
+          relationOf(actor, t) !== 'enemy' ||
+          usageOf(actor, 'turn', `guardians:${t.id}`)
         )
-      )
-        return false;
-      addUsage(actor, 'turn', `guardians:${id}`);
-      return true;
-    });
+          continue;
+        const inAt = (pos: Vec3) =>
+          creatureInArea(
+            movingActor ? t : { ...t, pos },
+            movingActor ? { ...area, origin: { ...pos, y: pos.y + area.origin.y - actor.pos.y } } : area,
+          );
+        let wasOutside = !inAt(start);
+        let entered = false;
+        const refPos = movingActor ? t.pos : actor.pos;
+        for (let i = 0; i + 1 < path.length; i++) {
+          const a = path[i] as Vec3;
+          const b = path[i + 1] as Vec3;
+          if (!wasOutside && !inAt(a)) wasOutside = true;
+          if (wasOutside) {
+            const closest = closestPointOnSegment(a, b, refPos);
+            if (inAt(closest) || inAt(b)) {
+              entered = true;
+              break;
+            }
+          } else if (!inAt(b)) {
+            wasOutside = true;
+          }
+        }
+        if (!entered) continue;
+        addUsage(actor, 'turn', `guardians:${t.id}`);
+        entities.push(t.id);
+      }
+    } else {
+      entities = creaturesInArea(draft, session.map, area, {
+        content,
+        sourceId: actor.id,
+      }).filter((id) => {
+        const t = draft.entities[id];
+        if (!t || id !== who || relationOf(actor, t) !== 'enemy' || usageOf(actor, 'turn', `guardians:${id}`))
+          return false;
+        addUsage(actor, 'turn', `guardians:${id}`);
+        return true;
+      });
+    }
     if (!entities.length) continue;
     const event = { action: spell.id, slotLevel: conc.slotLevel };
     resolveSave(

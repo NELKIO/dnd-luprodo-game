@@ -844,7 +844,7 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
       { seq: 9, t: 'roll', roll: { kind: 'attack', who: 'druid', against: 'foe', outcome: 'success' } },
       { seq: 10, t: 'damage', target: 'foe', source: 'druid', amount: 11, type: 'piercing', crit: false, parts: [] },
     ] as unknown as GameEvent[]);
-    expect(slashSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), 'slashing');
+    expect(slashSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), 'slashing', 1);
     expect(played).toContain('druid:attack_melee');
 
     slashSpy.mockClear();
@@ -853,7 +853,7 @@ describe('Domain 1C VFX, hazards, auras, stealth & onImpact sync', () => {
       { t: 'roll', roll: { kind: 'attack', who: 'druid', against: 'foe', outcome: 'success' } },
       { t: 'damage', target: 'foe', source: 'druid', amount: 8, type: 'piercing', crit: false, parts: [] },
     ] as unknown as GameEvent[]);
-    expect(slashSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), 'slashing');
+    expect(slashSpy).toHaveBeenCalledWith(expect.any(THREE.Vector3), 'slashing', 1);
 
     // spawn:spawn & spawn:despawn flags
     syncEntities.mockClear();

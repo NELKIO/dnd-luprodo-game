@@ -3,15 +3,28 @@
  * (вариант, апкаст, рост заговора), выбор оружия, проверка доступности, экономии, стоимости и целей —
  * с объяснением всех причин отказа (`CondResult`, коды → `rules.reason.<code>`).
  */
-import { BASIC_POLYMORPH_ACTIONS, beastFormActions, isNaturalAttackAction } from '../combat/forms';
+import {
+  BASIC_POLYMORPH_ACTIONS,
+  beastFormActions,
+  HARMLESS_FORBIDDEN_ACTIONS,
+  isNaturalAttackAction,
+  resolveBeastForm,
+} from '../combat/forms';
 import { summonLanding } from '../combat/summons';
 import { evaluateCondition } from '../conditions/evaluate';
-import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
+import { activeStatusIds, charmedBy, obscured, relationOf } from '../conditions/predicates';
+import { isTeleportBlocked } from '../effects/handlers/move';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
-import { collectModifiers, hasDirectTag, isBanished, isEnclosedSphere } from '../modifiers/collect';
-import { characterLevel, defaultSpellSlotLevel, equippedItem, featuresOf } from '../queries/creature';
-import { standUpCost } from '../queries/speed';
+import {
+  collectModifiers,
+  hasDirectTag,
+  hasFreedomOfMovement,
+  isBanished,
+  isEnclosedSphere,
+} from '../modifiers/collect';
+import { characterLevel, defaultSpellSlotLevel, equippedItem, featuresOf, templateOf } from '../queries/creature';
+import { halfSpeed, speedOf, speedWithoutGrapple, standUpCost } from '../queries/speed';
 import { parseDice } from '../rng/dice';
 import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { hasLineOfSight } from '../spatial/los';
@@ -45,27 +58,44 @@ function addDice(amount: ValueExpr, dice: string): ValueExpr {
   return { sum: [amount, { dice }] };
 }
 
-/** Добавляет кости к урону и лечению (верхний уровень и ветви `if`/`chance`/`save`). */
+/** All Smite spells & Eldritch Smite: double dice on crit from `smiteOpening` and don't require sight on hit. */
+export const SMITE_ACTION_IDS: ReadonlySet<string> = new Set([
+  'divineSmite',
+  'searingSmite',
+  'wrathfulSmite',
+  'thunderousSmite',
+  'shiningSmite',
+  'blindingSmite',
+  'staggeringSmite',
+  'eldritchSmite',
+]);
+
+/** Добавляет кости только к первому эффекту урона/лечения в ветви исхода (апкаст Ice Storm, Divine Smite и т.п.). */
 function withExtraDice(effects: readonly Effect[] | undefined, dice: string): Effect[] | undefined {
   if (!effects) return undefined;
-  return effects.map((e): Effect => {
-    switch (e.e) {
-      case 'damage':
-      case 'heal':
-        return { ...e, amount: addDice(e.amount, dice) };
-      case 'if': {
-        const thenFx = withExtraDice(e.then, dice) ?? [];
-        const elseFx = withExtraDice(e.else, dice);
-        // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
-        return { ...e, then: thenFx, ...(elseFx ? { else: elseFx } : {}) };
+  const state = { scaled: false };
+  const walk = (list: readonly Effect[]): Effect[] =>
+    list.map((e): Effect => {
+      if (state.scaled) return e;
+      switch (e.e) {
+        case 'damage':
+        case 'heal':
+          state.scaled = true;
+          return { ...e, amount: addDice(e.amount, dice) };
+        case 'if': {
+          const thenFx = withExtraDice(e.then, dice) ?? [];
+          const elseFx = withExtraDice(e.else, dice);
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+          return { ...e, then: thenFx, ...(elseFx ? { else: elseFx } : {}) };
+        }
+        case 'chance':
+          // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
+          return { ...e, then: withExtraDice(e.then, dice) ?? [] };
+        default:
+          return e;
       }
-      case 'chance':
-        // biome-ignore lint/suspicious/noThenProperty: поле схемы эффектов (документ 11 §5)
-        return { ...e, then: withExtraDice(e.then, dice) ?? [] };
-      default:
-        return e;
-    }
-  });
+    });
+  return walk(effects);
 }
 
 function scaleOutcomes(def: ActionDef, dice: string): ActionDef {
@@ -73,11 +103,7 @@ function scaleOutcomes(def: ActionDef, dice: string): ActionDef {
   const pick = (
     k: 'once' | 'always' | 'onHit' | 'onCrit' | 'onMiss' | 'onSaveFail' | 'onCheckSuccess' | 'onCheckFail',
   ) => {
-    const list = o[k];
-    const v =
-      def.id === 'divineSmite' && k === 'always' && list
-        ? [...(withExtraDice(list.slice(0, 1), dice) ?? []), ...list.slice(1)]
-        : withExtraDice(list, dice);
+    const v = withExtraDice(o[k], dice);
     return v ? { [k]: v } : {};
   };
   const success = o.onSaveSuccess;
@@ -97,10 +123,11 @@ function scaleOutcomes(def: ActionDef, dice: string): ActionDef {
   };
 }
 
-/** Уровень, на котором сотворено заклинание: выбранная ячейка или круг заклинания. */
+/** Уровень, на котором сотворено заклинание или потрачена ячейка (включая Eldritch Smite). */
 export function castLevel(def: ActionDef, slotLevel: number | undefined): number | undefined {
-  if (!def.spell) return undefined;
-  return slotLevel ?? def.spell.level;
+  if (def.spell) return slotLevel ?? def.spell.level;
+  if (def.costs?.some((c) => c.level === 'chosenSlot')) return slotLevel;
+  return undefined;
 }
 
 /**
@@ -117,6 +144,13 @@ export function effectiveAction(
     const v = base.variants?.find((x) => x.id === opts.variant);
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
+  if (def.id === 'wildResurgence' && (!opts.variant || opts.variant === 'lowest')) {
+    const first = actor.resources.spellSlot?.byLevel?.findIndex((n) => n > 0) ?? -1;
+    const level = opts.slotLevel ?? Math.max(1, first + 1);
+    def = { ...def, costs: [{ res: 'spellSlot', amount: 1, level }] };
+  }
+  if (def.id === 'beguilingMagic' && !actor.resources.beguilingMagic?.current)
+    def = { ...def, costs: [{ res: 'bardicInspiration', amount: 1 }] };
   const spell = def.spell;
   if (def.id === 'callLightningBolt' && actor.concentration?.actionId === 'callLightning') {
     const extra = (actor.concentration.slotLevel ?? 3) - 3;
@@ -142,6 +176,15 @@ export function effectiveAction(
       const add = Number(per.targets) * extra;
       def = { ...def, targeting: { ...def.targeting, count: { sum: [def.targeting.count ?? 1, add] } } };
     }
+    const radiusPerSlot = per?.radius ?? (def.id === 'confusion' ? 5 : undefined);
+    if (radiusPerSlot !== undefined && def.targeting.type === 'area') {
+      const addFt =
+        typeof radiusPerSlot === 'number' ? radiusPerSlot * extra : Number.parseFloat(String(radiusPerSlot)) * extra;
+      if (Number.isFinite(addFt) && addFt > 0) {
+        const nextM = toMeters(def.targeting.size) + toMeters({ ft: addFt });
+        def = { ...def, targeting: { ...def.targeting, size: { m: nextM } } };
+      }
+    }
   }
   if (spell && spell.level === 0 && spell.cantripScaling) {
     const lvl = characterLevel(actor);
@@ -161,6 +204,16 @@ export function canUseHaste(state: GameState, c: Creature, def: ActionDef): bool
     !state.combat?.turn.hasteUsed &&
     c.statuses.some((s) => s.statusId === 'haste') &&
     (isAttackActionPart(def) || ['dash', 'disengage', 'hide', 'utilize'].includes(def.id))
+  );
+}
+
+// D&D 2024 Action Surge: one additional action, except the Magic action (spells).
+export function canUseSurge(state: GameState, def: ActionDef): boolean {
+  return (
+    def.economy === 'action' &&
+    (state.combat?.turn.surgeActionsLeft ?? 0) > 0 &&
+    !def.spell &&
+    !def.tags.includes('spell')
   );
 }
 
@@ -296,7 +349,7 @@ function activeMetamagicCount(state: GameState, c: Creature): number {
   return count;
 }
 
-/** Часть действия «Атака»: атака оружием или безоружным ударом за действие (не заклинание). */
+/** Часть действия «Атака»: любая не-заклинательная атака за действие (оружие, безоружный удар, естественная/призывная атака). */
 export function isAttackActionPart(def: ActionDef): boolean {
   if (
     def.economy === 'action' &&
@@ -309,10 +362,7 @@ export function isAttackActionPart(def: ActionDef): boolean {
     def.tags.includes('attack') &&
     !def.spell &&
     !def.tags.includes('spell') &&
-    def.resolution.kind === 'attack' &&
-    (def.resolution.attack === 'meleeWeapon' ||
-      def.resolution.attack === 'rangedWeapon' ||
-      def.resolution.attack === 'unarmed')
+    def.resolution.kind === 'attack'
   );
 }
 
@@ -383,13 +433,28 @@ export function actionRange(
 ): number {
   const t = def.targeting;
   if (t.type !== 'creature' && t.type !== 'point') return Number.POSITIVE_INFINITY;
+  if (def.id === 'tacticalShift' || def.id === 'withdrawStep') {
+    // Dash increases movement budget, not the Speed used by a half-speed shift.
+    return halfSpeed(state, c.id, content);
+  }
   const range = t.range;
   const w = weapon.def?.weapon;
   if (def.resolution.kind === 'attack' && def.resolution.attack === 'rangedWeapon' && w) {
     const far = w.rangeLong ?? w.rangeNormal;
     if (far) return toMeters(far);
   }
-  const distant = !!def.spell && c.statuses.some((s) => s.statusId === 'distantSpellReady');
+  const baseTargeting = content.actions[def.id]?.targeting;
+  const baseActionRange =
+    baseTargeting && (baseTargeting.type === 'creature' || baseTargeting.type === 'point')
+      ? baseTargeting.range
+      : undefined;
+  const alreadyDoubledByVariant =
+    baseActionRange !== undefined &&
+    range !== baseActionRange &&
+    typeof range === 'object' &&
+    (baseActionRange === 'touch' ||
+      (typeof baseActionRange === 'object' && toMeters(range) > toMeters(baseActionRange) + EPS));
+  const distant = !!def.spell && !alreadyDoubledByVariant && c.statuses.some((s) => s.statusId === 'distantSpellReady');
   if (range === 'reach') {
     if (isNaturalAttackAction(def, c, content)) return BASE_REACH;
     if (unarmedLineage(def, content)) return BASE_REACH;
@@ -474,7 +539,7 @@ function costReasons(
       const have = r?.byLevel?.[level - 1] ?? 0;
       if (have < cost.amount) out.push({ code: 'noSpellSlot', params: { res: cost.res, level } });
       const turn = state.combat?.turn;
-      if (turn?.actorId === c.id && turn.spellSlotSpentThisTurn && cost.level === 'chosenSlot') {
+      if (turn?.actorId === c.id && turn.spellSlotSpentThisTurn && cost.res === 'spellSlot' && def.spell) {
         out.push({ code: 'oneSpellSlotPerTurn' });
       }
     } else if ((r?.current ?? 0) < cost.amount) {
@@ -499,6 +564,10 @@ function economyReasons(
   if (turn.actorId !== c.id) return [{ code: 'notYourTurn' }];
   const out: Reason[] = [];
   const e = def.economy;
+  if (turn.confusedLocked && e !== 'reaction') {
+    out.push({ code: 'actionsBlocked' });
+    return out;
+  }
   if (e === 'reaction') out.push({ code: 'reactionOnly' });
   else if (e === 'action') {
     const attackLeft =
@@ -507,6 +576,7 @@ function economyReasons(
       !attackLeft &&
       !quickened(c, def) &&
       turn.actionUsed >= actionsAllowed(state, c.id, content) &&
+      !canUseSurge(state, def) &&
       !canUseHaste(state, c, def)
     )
       out.push({ code: 'noActionLeft' });
@@ -518,7 +588,17 @@ function economyReasons(
     } else if (turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
   } else if (typeof e === 'object' || stand !== undefined) {
     const need = stand ?? movementEconomy(def);
-    if (turn.movementLeft + EPS < need) {
+    const active = activeStatusIds(c, content);
+    const freeEscapeOk =
+      def.id === 'freeEscape' &&
+      hasFreedomOfMovement(state, c, content) &&
+      (active.has('grappled') || active.has('restrained')) &&
+      !active.has('unconscious') &&
+      !active.has('petrified') &&
+      !active.has('steadyAim') &&
+      !active.has('lethargic') &&
+      speedWithoutGrapple(state, c.id, content) + EPS >= need;
+    if (!freeEscapeOk && turn.movementLeft + EPS < need) {
       out.push({ code: 'notEnoughMovement', params: { need, left: Math.round(turn.movementLeft * 10) / 10 } });
     }
   }
@@ -573,11 +653,40 @@ export function validateAction(
   const safeTargets = targets ?? {};
   const targetId = safeTargets.entities?.[0];
   const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
+  if (def.id === 'convertSlot') {
+    const points = c.resources.sorceryPoints;
+    if (!points || points.current >= points.max) reasons.push({ code: 'actionUnavailable', params: { action } });
+  }
+  if (def.id === 'createSlot') {
+    const level = def.outcomes.always?.[0];
+    const sorcerer = c.classes.find((cl) => cl.classId === 'sorcerer')?.level ?? 0;
+    if (
+      level?.e !== 'resource' ||
+      typeof level.level !== 'number' ||
+      sorcerer < Math.max(2, 2 * level.level - 1) ||
+      !c.resources.spellSlot?.byLevelMax?.[level.level - 1]
+    )
+      reasons.push({ code: 'actionUnavailable', params: { action } });
+  }
+  if (def.id === 'wildResurgenceSlot') {
+    const slots = c.resources.spellSlot;
+    if (!slots || slots.current >= slots.max || (slots.byLevel?.[0] ?? 0) >= (slots.byLevelMax?.[0] ?? 0))
+      reasons.push({ code: 'actionUnavailable', params: { action } });
+  }
+  if (def.id === 'wildResurgence' && !c.resources.wildShape?.max)
+    reasons.push({ code: 'actionUnavailable', params: { action } });
+  if ((def.id === 'tacticalShift' || def.id === 'withdrawStep') && speedOf(state, actor, content) <= 0)
+    reasons.push({ code: 'actionUnavailable', params: { action } });
   if (def.id === 'steadyAim' && state.combat?.turn.moved) reasons.push({ code: 'alreadyMoved' });
 
   if (activeStatusIds(c, content).has('incapacitated')) reasons.push({ code: 'incapacitated' });
   if (def.economy === 'action' && blocked(state, c, content, 'actions')) reasons.push({ code: 'actionsBlocked' });
-  if (def.economy === 'bonus' && blocked(state, c, content, 'bonusActions'))
+  if (
+    def.economy === 'bonus' &&
+    (blocked(state, c, content, 'bonusActions') ||
+      c.statuses.some((s) => s.statusId === 'confused') ||
+      hasDirectTag(state, c, content, 'confused'))
+  )
     reasons.push({ code: 'bonusActionsBlocked' });
   if (def.spell || def.tags.includes('spell')) {
     const moon =
@@ -595,7 +704,12 @@ export function validateAction(
   }
   if (hasDirectTag(state, c, content, 'polymorphed')) {
     const poly = c.statuses.find((s) => s.statusId === 'polymorph');
+    const form = resolveBeastForm(poly?.params);
     const allowedBeast = new Set([...beastFormActions(poly?.params, content), ...BASIC_POLYMORPH_ACTIONS]);
+    if (poly?.sourceId !== c.id) allowedBeast.delete('revertPolymorph');
+    if (form.harmless) {
+      for (const a of HARMLESS_FORBIDDEN_ACTIONS) allowedBeast.delete(a);
+    }
     if (!allowedBeast.has(def.id)) reasons.push({ code: 'actionUnavailable', params: { action: def.id } });
   }
   if (NON_STACKING_METAMAGIC_ACTIONS.has(def.id)) {
@@ -605,6 +719,8 @@ export function validateAction(
     const maxMeta = sorceryIncarnate ? 2 : 1;
     if (activeMetamagicCount(state, c) >= maxMeta) reasons.push({ code: 'limitReached', params: { per: 'turn' } });
   }
+  if (def.id === 'cunningStrikePoison' && !c.inventory.some((id) => state.items[id]?.defId === 'poisonersKit'))
+    reasons.push({ code: 'needPoisonersKit' });
   const mark = markForMove(def.id);
   if (mark) {
     const conc = c.concentration;
@@ -699,6 +815,20 @@ function targetReasons(
         continue;
       }
       if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
+      if (def.id === 'polymorph') {
+        if (tc.hp.current <= 0) out.push({ code: 'invalidTarget', params: { target: id } });
+        const polyFx = [...(def.outcomes.always ?? []), ...(def.outcomes.onSaveFail ?? [])].find(
+          (e): e is Extract<Effect, { e: 'applyStatus' }> => e.e === 'applyStatus' && e.status === 'polymorph',
+        );
+        if (polyFx) {
+          const form = resolveBeastForm(polyFx.params);
+          if (!form.harmless) {
+            const lvl = characterLevel(tc);
+            const targetMaxCr = lvl > 0 ? lvl : (templateOf(tc, content)?.cr ?? 0);
+            if (form.cr > targetMaxCr) out.push({ code: 'invalidTarget', params: { target: id } });
+          }
+        }
+      }
       if (id !== c.id && isBanished(state, tc, content)) out.push({ code: 'invalidTarget', params: { target: id } });
       if (id !== c.id && (isEnclosedSphere(state, tc, content) || isEnclosedSphere(state, c, content))) {
         out.push({ code: 'invalidTarget', params: { target: id } });
@@ -713,10 +843,7 @@ function targetReasons(
       if (hostileAction && tc.faction === 'neutral') {
         out.push({ code: 'isNeutral', params: { target: id } });
       }
-      if (
-        (def.tags.includes('harmful') || def.resolution.kind === 'attack') &&
-        c.statuses.some((s) => s.statusId === 'charmed' && s.sourceId === id)
-      )
+      if ((def.tags.includes('harmful') || def.resolution.kind === 'attack') && charmedBy(c, id, content))
         out.push({ code: 'invalidTarget' });
       if (
         (def.id === 'help' || def.extends === 'help' || def.id === 'helpRevive') &&
@@ -736,7 +863,8 @@ function targetReasons(
         (!!def.spell || !!markForMove(def.id)) &&
         def.resolution.kind !== 'attack' &&
         t.range !== 'touch' &&
-        !['divineSmite', 'searingSmite', 'hailOfThorns'].includes(def.id);
+        !SMITE_ACTION_IDS.has(def.id) &&
+        def.id !== 'hailOfThorns';
       if (
         id !== c.id &&
         ((los && !los(c.id, id)) ||
@@ -793,7 +921,12 @@ function targetReasons(
             ? c.concentration?.point
             : undefined;
     if ((def.id === 'moveMoonbeam' || moveHazardFx !== undefined) && !center) out.push({ code: 'invalidPoint' });
-    const distant = !!def.spell && c.statuses.some((s) => s.statusId === 'distantSpellReady');
+    const baseT = content.actions[def.id]?.targeting;
+    const baseTRange = baseT && (baseT.type === 'point' || baseT.type === 'area') ? baseT.range : undefined;
+    const curTRange = t.type === 'point' ? t.range : t.range;
+    const variantDoubled =
+      baseTRange !== undefined && curTRange !== undefined && toMeters(curTRange) > toMeters(baseTRange) + EPS;
+    const distant = !!def.spell && !variantDoubled && c.statuses.some((s) => s.statusId === 'distantSpellReady');
     const baseRange = center
       ? moveHazardFx?.maxDistance
         ? toMeters(moveHazardFx.maxDistance)
@@ -807,7 +940,12 @@ function targetReasons(
         : t.range
           ? toMeters(t.range)
           : Number.POSITIVE_INFINITY;
-    const range = distant && Number.isFinite(baseRange) ? baseRange * 2 : baseRange;
+    const range =
+      def.id === 'tacticalShift' || def.id === 'withdrawStep'
+        ? actionRange(state, c, def, weapon, content)
+        : distant && Number.isFinite(baseRange)
+          ? baseRange * 2
+          : baseRange;
     if (!p) out.push({ code: 'noPoint' });
     else {
       if (isEnclosedSphere(state, c, content) && distanceToPoint(c, p) > EPS) out.push({ code: 'invalidPoint' });
@@ -815,32 +953,41 @@ function targetReasons(
         ? Math.sqrt((center.x - p.x) ** 2 + (center.y - p.y) ** 2 + (center.z - p.z) ** 2)
         : distanceToPoint(c, p);
       if (distance > range + EPS) out.push({ code: 'tooFar', params: { m: range } });
+      if (center && moveHazardFx && t.type === 'point') {
+        const casterMax = toMeters(t.range);
+        if (distanceToPoint(c, p) > casterMax + EPS) out.push({ code: 'tooFar', params: { m: casterMax } });
+      }
       if (t.type === 'point' && distance <= range + EPS) {
         const summon = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find((e) => e.e === 'summon');
         const template = summon && content.creatures[summon.creature];
         if (template && !summonLanding(state, map, p, template.size, c, range)) out.push({ code: 'invalidPoint' });
       }
-      if (t.type === 'point' && def.outcomes.once?.some((e) => e.e === 'move')) {
+      const moveFx = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find((e) => e.e === 'move');
+      if (t.type === 'point' && moveFx) {
         const radius = footprintRadius(c.size);
         const dx = p.x - c.pos.x;
         const dy = p.y - c.pos.y;
         const dz = p.z - c.pos.z;
         if (
+          (moveFx.kind === 'teleport' && isTeleportBlocked(state, c, p, content)) ||
           (map && !canLand(map, p, radius)) ||
           Math.sqrt(dx * dx + dy * dy + dz * dz) > range + EPS ||
           Object.values(state.entities).some(
             (o) =>
               o.id !== c.id &&
               o.life.state !== 'dead' &&
+              !o.statuses.some((s) => s.statusId === 'banished') &&
               Math.abs(o.pos.y - p.y) < 1.5 &&
               flatDistance(o.pos, p) < radius + footprintRadius(o.size) - EPS,
           )
         )
           out.push({ code: 'invalidPoint' });
       }
+      const ignoresSight = def.id === 'dimensionDoor';
       if (
-        (def.id === 'mistyStep' && obscured(state, content, c, p, distanceToPoint(c, p))) ||
-        (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.9 }))
+        !ignoresSight &&
+        ((def.id === 'mistyStep' && obscured(state, content, c, p, distanceToPoint(c, p))) ||
+          (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.9 })))
       )
         out.push({ code: 'noLineOfSight' });
     }

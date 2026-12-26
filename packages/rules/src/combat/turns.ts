@@ -5,9 +5,8 @@ import { isBanished } from '../modifiers/collect';
 import { newTurnState } from '../pipeline/economy';
 import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resolve';
 import { cloneState } from '../pipeline/session';
-import { speedOf } from '../queries/speed';
 import { removeStatuses } from '../statuses/apply';
-import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
+import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -45,13 +44,18 @@ const XP_BY_CR: Record<number, number> = {
 
 type TurnDraft = Omit<Draft, 'map'> & { map?: CompiledMap };
 
+function originalFactionOf(c: Creature): Creature['faction'] {
+  const dom = c.statuses.find((s) => typeof s.params?.origFaction === 'string');
+  return (dom?.params?.origFaction as Creature['faction'] | undefined) ?? c.faction;
+}
+
 export function checkCombatEnd(d: TurnDraft): boolean {
   const { s, content, out } = d;
   const battle = s.combat;
   if (!battle || s.pendingReaction) return false;
   const combatants = battle.order.flatMap(({ entityId }) => s.entities[entityId] ?? []);
-  const enemies = combatants.filter((c) => !c.summon && c.faction === 'hostile');
-  const allies = combatants.filter((c) => !c.summon && c.faction === 'party');
+  const enemies = combatants.filter((c) => !c.summon && originalFactionOf(c) === 'hostile');
+  const allies = combatants.filter((c) => !c.summon && originalFactionOf(c) === 'party');
   const active = (c: Creature) => c.life.state === 'alive' && !c.fled;
   const anyAllies = allies.some(active);
   const anyEnemies = enemies.some(active);
@@ -228,8 +232,6 @@ export function beginTurn(
   }
   b.turn = newTurnState(s, actor, content, b.turn);
   emit(s, out, { t: 'turnStarted', actor });
-  tickStatuses(s, { phase: 'turnStart', actor }, content, out);
-  b.turn.movementLeft = speedOf(s, actor, content);
   const startStatus = turnStartRules(s, actor, content, map, out, decideAiReaction);
   if (startStatus === 'paused' || s.pendingReaction) return;
   const cur = s.entities[actor];
@@ -270,7 +272,6 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
   const b = s.combat;
   if (!b || s.pendingReaction) return;
   const actor = b.turn.actorId;
-  tickStatuses(s, { phase: 'turnEnd', actor }, content, out);
   emit(s, out, { t: 'turnEnded', actor });
   if (checkCombatEnd(d)) return;
 
