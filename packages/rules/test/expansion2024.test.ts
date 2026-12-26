@@ -112,6 +112,7 @@ describe('reactions and concentration', () => {
     const { state, hero, foe } = setup('wizard', 9);
     foe.classes = [{ classId: 'wizard', level: 5 }];
     foe.reactions = ['counterspell'];
+    foe.reactionPolicy.counterspell = 'auto';
     slots(foe, [0, 0, 1]);
     reseed(state, failSeed);
     const events = act(state, content, {

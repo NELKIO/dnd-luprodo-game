@@ -2,7 +2,7 @@
  * Геометрия и правила стен, колонн, сферы неуязвимости, врат и разрушения стен Дезинтеграцией.
  * Детерминированная математика: только `+ − × ÷` и `Math.sqrt` (без sin/cos/hypot).
  */
-import { absentFromMap, bearsField, inNullField } from '../combat/antimagic';
+import { absentFromMap, bearsField, fieldContains, inNullField } from '../combat/antimagic';
 import { crossesCage, isCage } from '../combat/seventh';
 import { toMeters } from '../math/abilities';
 import type { ContentBundle } from '../types/content';
@@ -268,17 +268,14 @@ function activeSegment(
   hit: (from: Vec3, to: Vec3) => boolean,
 ): boolean {
   if (!hit(a, b)) return false;
-  if (
-    h.hazard === 'bonesOfTheEarth' ||
-    (h.spellLevel === undefined && !h.concentrationOf) ||
-    (!Object.values(state.entities).some(bearsField) &&
-      !state.hazards.some((x) => x.hazard === 'globeOfInvulnerability'))
-  )
-    return true;
+  if (h.hazard === 'bonesOfTheEarth' || (h.spellLevel === undefined && !h.concentrationOf)) return true;
+  const fields = Object.values(state.entities).filter(bearsField);
+  if (!fields.length && !state.hazards.some((x) => x.hazard === 'globeOfInvulnerability')) return true;
   function visit(from: Vec3, to: Vec3, depth: number): boolean {
     const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 };
     if (depth === 0) return !inNullField(state, mid) && !globeBlocksHazard(state, h, mid);
-    if (inNullField(state, from) && inNullField(state, to) && inNullField(state, mid)) return false;
+    // A single field is convex; the union of several fields need not be.
+    if (fields.some((src) => fieldContains(src, from) && fieldContains(src, to))) return false;
     return (hit(from, mid) && visit(from, mid, depth - 1)) || (hit(mid, to) && visit(mid, to, depth - 1));
   }
   return visit(a, b, 11);

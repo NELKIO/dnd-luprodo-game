@@ -114,7 +114,8 @@ describe('V5 fixes: 12 классов, заговоры, пресеты, хот�
         st.entities[id]?.inventory.some((iid) => st.items[iid]?.defId === 'potionOfHealing'),
       );
       expect(potionCarrier).toBeDefined();
-      const itemSlots = s.vm.hotbar(potionCarrier!).tabs.find((t) => t.id === 'items')?.slots ?? [];
+      if (!potionCarrier) throw Error('Missing potion carrier');
+      const itemSlots = s.vm.hotbar(potionCarrier).tabs.find((t) => t.id === 'items')?.slots ?? [];
       const itemActions = itemSlots.map((sl) => sl.choice.action);
       expect(itemActions).toContain('drinkPotion');
       expect(itemActions).toContain('throwPotion');
@@ -178,12 +179,12 @@ describe('V5 fixes: 12 классов, заговоры, пресеты, хот�
           battle.send({ t: 'endTurn', actor: cur });
         }
         const curState = battle.getState();
-        const me = curState.entities.druid!;
-        const foe = curState.entities.foe!;
+        const { druid: me, foe } = curState.entities;
+        if (!me || !foe || !curState.combat) throw Error('Missing duel');
         const dist = Math.hypot(foe.pos.x - me.pos.x, foe.pos.z - me.pos.z);
         const minGap = footprintRadius(me.size) + footprintRadius(foe.size) + 0.15;
         if (dist > minGap + 0.8) {
-          const step = Math.min(curState.combat!.turn.movementLeft - 0.5, dist - minGap);
+          const step = Math.min(curState.combat.turn.movementLeft - 0.5, dist - minGap);
           const dx = (foe.pos.x - me.pos.x) / dist;
           const dz = (foe.pos.z - me.pos.z) / dist;
           battle.send({
@@ -229,7 +230,8 @@ describe('V5 fixes: 12 классов, заговоры, пресеты, хот�
         }
         const cast = shilBattle.send({ t: 'useAction', actor: 'druid', action: 'shillelagh', targets: {} });
         expect(cast.ok).toBe(true);
-        const meleeDef = shilBattle.content.actions.meleeAttack!;
+        const meleeDef = shilBattle.content.actions.meleeAttack;
+        if (!meleeDef) throw Error('Missing meleeAttack');
         const previewDmg = damageOf(shilBattle.getState(), shilBattle.content, 'druid', meleeDef, 'foe');
         expect(previewDmg?.dice).toMatch(/^1d10\+\d+$/);
         const shilChip = shilBattle.vm.portrait('druid')?.statuses.find((st) => st.statusId === 'shillelagh');

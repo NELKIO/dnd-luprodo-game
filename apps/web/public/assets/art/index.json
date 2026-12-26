@@ -153,6 +153,38 @@
   {
    "key": "spellbreaker-knight",
    "file": "portraits/painted/spellbreaker-knight.webp"
+  },
+  {
+   "key": "solar-seraph",
+   "file": "portraits/painted/solar-seraph.webp"
+  },
+  {
+   "key": "dread-lich",
+   "file": "portraits/painted/dread-lich.webp"
+  },
+  {
+   "key": "abyssal-balor",
+   "file": "portraits/painted/abyssal-balor.webp"
+  },
+  {
+   "key": "imperial-emperor",
+   "file": "portraits/painted/imperial-emperor.webp"
+  },
+  {
+   "key": "crimson-dragon",
+   "file": "portraits/painted/crimson-dragon.webp"
+  },
+  {
+   "key": "astral-eye-tyrant",
+   "file": "portraits/painted/astral-eye-tyrant.webp"
+  },
+  {
+   "key": "storm-giant",
+   "file": "portraits/painted/storm-giant.webp"
+  },
+  {
+   "key": "vampire-lord",
+   "file": "portraits/painted/vampire-lord.webp"
   }
  ],
  "portraits/manhwa": [
@@ -307,6 +339,38 @@
   {
    "key": "spellbreaker-knight",
    "file": "portraits/manhwa/spellbreaker-knight.webp"
+  },
+  {
+   "key": "solar-seraph",
+   "file": "portraits/manhwa/solar-seraph.webp"
+  },
+  {
+   "key": "dread-lich",
+   "file": "portraits/manhwa/dread-lich.webp"
+  },
+  {
+   "key": "abyssal-balor",
+   "file": "portraits/manhwa/abyssal-balor.webp"
+  },
+  {
+   "key": "imperial-emperor",
+   "file": "portraits/manhwa/imperial-emperor.webp"
+  },
+  {
+   "key": "crimson-dragon",
+   "file": "portraits/manhwa/crimson-dragon.webp"
+  },
+  {
+   "key": "astral-eye-tyrant",
+   "file": "portraits/manhwa/astral-eye-tyrant.webp"
+  },
+  {
+   "key": "storm-giant",
+   "file": "portraits/manhwa/storm-giant.webp"
+  },
+  {
+   "key": "vampire-lord",
+   "file": "portraits/manhwa/vampire-lord.webp"
   }
  ],
  "standees": [

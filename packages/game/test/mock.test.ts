@@ -425,8 +425,10 @@ describe('MockSession', () => {
     });
     q.attach({
       present: async (batch) => {
-        q.notifyImpact([batch[0]!]);
-        q.notifyImpact([batch[0]!]); // повтор должен игнорироваться
+        const first = batch[0];
+        if (!first) throw Error('Empty impact batch');
+        q.notifyImpact([first]);
+        q.notifyImpact([first]); // повтор должен игнорироваться
       },
     });
     q.enqueue([a, b]);

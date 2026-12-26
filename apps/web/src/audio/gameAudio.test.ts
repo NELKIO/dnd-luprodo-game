@@ -325,6 +325,15 @@ describe('soundsForEvents', () => {
     expect(soundForAction('rayOfFrost')).toBe('spellIce');
     expect(soundForAction('magicMissile', 1)).toBe('spellArcane');
     expect(soundForAction('spiritualWeapon', 2)).toBe('spiritualWeapon');
+    expect(soundForAction('shadowDash')).toBe('spellVoid');
+    expect(soundForAction('destructiveWave')).toBe('spellQuake');
+    expect(soundForAction('regenerate')).toBe('spellRadiant');
+    expect(
+      soundsForEvents([
+        ev({ t: 'actionDeclared', action: 'heal', slotLevel: 6 }),
+        ev({ t: 'healed', target: 'pim', amount: 70 }),
+      ]),
+    ).toEqual(['heal']);
     expect(soundForAction('cureWounds', 1)).toBeNull(); // озвучит `healed`
     expect(soundForAction('shield')).toBe('spellCounter');
     expect(soundForAction('multiattack')).toBe('swordSlash');
@@ -1059,15 +1068,32 @@ describe('GameAudio with a mocked AudioContext', () => {
     expect(c.closeCalls).toBe(1);
   });
 
-  it('attachUnlock unlocks on the first gesture and detaches', async () => {
-    const { audio } = makeAudio();
+  it('resumes after system suspension on the next gesture but respects mute and detach', async () => {
+    const { audio, ctx } = makeAudio();
     const target = new EventTarget();
     const detach = attachUnlock(audio, target);
     target.dispatchEvent(new Event('keydown'));
     await vi.waitFor(() => expect(audio.state).toBe('running'));
     target.dispatchEvent(new Event('pointerdown'));
     expect(FakeAudioContext.instances).toHaveLength(1);
+    await audio.unlock();
+    const context = ctx();
+    if (!context) throw Error();
+    await context.suspend();
+    target.dispatchEvent(new Event('click'));
+    await vi.waitFor(() => expect(audio.state).toBe('running'));
+    await audio.unlock();
+    expect(context.resumeCalls).toBe(2);
+    audio.setMuted(true);
+    await context.suspend();
+    target.dispatchEvent(new Event('keydown'));
+    expect(context.resumeCalls).toBe(2);
     detach();
+    audio.setMuted(false);
+    await context.suspend();
+    target.dispatchEvent(new Event('pointerdown'));
+    expect(audio.state).toBe('suspended');
+    audio.dispose();
   });
 
   it('attachUnlock handles click and touchend for Safari/iOS', async () => {

@@ -51,6 +51,15 @@ export interface InputImpl extends InputController {
 }
 
 const DIGITS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
+function confirmedPicks(mode: Extract<InputMode, { kind: 'targeting' }>): EntityId[] {
+  const targets = [...mode.picked];
+  const last = targets.at(-1);
+  if (mode.fillLast && last && targets.length < mode.needed) {
+    targets.push(...Array<EntityId>(mode.needed - targets.length).fill(last));
+  }
+  return targets;
+}
+
 const SELECT: InputMode = { kind: 'select' };
 /** Единственное мгновенное self-действие без шага подтверждения (однозначный подъём с земли). */
 const INSTANT_SELF_ACTIONS = new Set(['standUp']);
@@ -138,7 +147,14 @@ export function createInputController(deps: InputDeps): InputImpl {
       return deps.ctx.adapter.planTargets(s, c.id, def, {}, deps.ctx, mode.choice).reasons.length === 0;
     }
     if (def.targeting.type === 'creature' && mode.picked.length >= 1 && mode.picked.length < mode.needed) {
-      const plan = deps.ctx.adapter.planTargets(s, c.id, def, { entities: mode.picked }, deps.ctx, mode.choice);
+      const plan = deps.ctx.adapter.planTargets(
+        s,
+        c.id,
+        def,
+        { entities: confirmedPicks(mode) },
+        deps.ctx,
+        mode.choice,
+      );
       return plan.reasons.length === 0;
     }
     return false;
@@ -544,7 +560,15 @@ export function createInputController(deps: InputDeps): InputImpl {
         mode.choice.slotLevel !== choice.slotLevel
           ? mode.picked.slice(0, needed - 1)
           : [];
-      mode = { kind: 'targeting', actor, choice, targeting: t.type, picked, needed };
+      mode = {
+        kind: 'targeting',
+        actor,
+        choice,
+        targeting: t.type,
+        picked,
+        needed,
+        ...(t.type === 'creature' && t.distinct === false && needed > 1 ? { fillLast: true } : {}),
+      };
       recompute();
     },
 
@@ -558,7 +582,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       const targets = isSelfConfirmAction(def)
         ? {}
         : mode.picked.length > 0
-          ? { entities: [...mode.picked] }
+          ? { entities: confirmedPicks(mode) }
           : undefined;
       if (!targets) return false;
       const ok = run([{ t: 'useAction', actor: mode.actor, ...mode.choice, targets }]);

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type BattleConfig,
   type CombatantSlot,
+  chooseAiReaction,
   createBattleSession,
   createDefaultDraft,
   listAvailableArenas,
@@ -13,6 +14,7 @@ import {
 } from '../src';
 
 import { ownsCommand } from '../src/control';
+import { applySessionCommand } from '../src/transport/local';
 
 const bundle = loadBundle(STAGE0_PACKS);
 const hero = createDefaultDraft('fighter', bundle, { level: 5, name: 'Knight' });
@@ -103,6 +105,87 @@ describe('Battle simulator', () => {
     const { a: anchor, b: wolf } = s.getState().entities;
     if (!anchor || !wolf) throw new Error();
     expect(findPath(s.map, anchor.pos, wolf.pos, { radius: footprintRadius(wolf.size) })).not.toBeNull();
+    s.dispose();
+  });
+  it('replays the AI counterspell decline before the Hurl Through Hell prompt on Eldritch Blast', () => {
+    const draft = createDefaultDraft('warlock', bundle, { level: 16, subclassId: 'fiend' });
+    const s = createBattleSession(
+      {
+        ...config,
+        arenaId: 'academyHall',
+        alpha: [{ ...a, source: { kind: 'custom', draft } }],
+        beta: [{ ...b, source: { kind: 'template', templateId: 'imperialEclipseEmperor' } }],
+      },
+      { autoAi: false },
+    );
+    const state = structuredClone(s.getState());
+    const { a: caster, b: emperor } = state.entities;
+    if (!caster || !emperor || !state.combat) throw Error();
+    state.combat.turn.actorId = caster.id;
+    state.rng.bias = 'max';
+    caster.pos = { x: 8, y: 0, z: 8 };
+    emperor.pos = { x: 8, y: 0, z: 13 };
+    caster.reactionPolicy.hurlThroughHell = 'ask';
+    emperor.reactionPolicy.counterspell = 'ask';
+    expect(emperor.reactions).toContain('counterspell');
+    const first = applySessionCommand(
+      state,
+      { t: 'useAction', actor: caster.id, action: 'eldritchBlast', targets: { entities: ['b', 'b', 'b'] } },
+      s.content,
+      s.map,
+    );
+    if (!first.ok) throw Error(JSON.stringify(first.reasons));
+    expect(first.state.pendingReaction?.reaction).toBe('hurlThroughHell');
+    const cmd = chooseAiReaction(first.state, s.content, s.map, { anyController: true });
+    if (!cmd) throw Error('Expected Hurl Through Hell decision');
+    const resumed = applySessionCommand(first.state, cmd, s.content, s.map);
+    expect(resumed.ok).toBe(true);
+    s.dispose();
+  });
+  it('keeps the original Beta squad and victory perspective when its only member is dominated', () => {
+    const s = createBattleSession(
+      { ...config, mode: 'pvp', localPlayerId: 'p2', beta: [{ ...b, controller: 'p2' }] },
+      { autoAi: false },
+    );
+    const state = structuredClone(s.getState());
+    const unit = state.entities.b;
+    if (!unit) throw Error();
+    expect(s.vm.party().members.map((m) => m.id)).toEqual(['b']);
+    unit.statuses.push({
+      id: 'dom',
+      statusId: 'dominated',
+      sourceId: 'a',
+      duration: 'permanent',
+      appliedSeq: 1,
+      params: { origController: 'p2', origFaction: 'hostile', spellLevel: 8 },
+    });
+    unit.faction = 'party';
+    unit.controller = 'p1';
+    s.debug.load(state);
+    expect(s.vm.party().members.map((m) => m.id)).toEqual(['b']);
+    expect(s.vm.party().leader).toBe('b');
+    const { combat: _combat, ...ended } = state;
+    s.debug.load({ ...ended, mode: 'ended', flags: { ...state.flags, 'scene.outcome': 'betaVictory' } });
+    expect(s.vm.endScreen()?.outcome).toBe('victory');
+    s.dispose();
+  });
+  it('counts available attacks before starting, during and after a fighter Attack action', () => {
+    const draft = createDefaultDraft('fighter', bundle, { level: 16 });
+    const s = createBattleSession(
+      { ...config, alpha: [{ ...a, source: { kind: 'custom', draft } }] },
+      { autoAi: false },
+    );
+    const state = structuredClone(s.getState());
+    if (!state.combat) throw Error();
+    for (const [actionUsed, attacksLeft, left] of [
+      [0, 0, 3],
+      [1, 2, 2],
+      [1, 0, 0],
+    ] as const) {
+      Object.assign(state.combat.turn, { actorId: 'a', actionUsed, attacksLeft });
+      s.debug.load(structuredClone(state));
+      expect(s.vm.resources('a').attacks).toEqual({ left, max: 3 });
+    }
     s.dispose();
   });
   it('shows the same Beta win from each local perspective', () => {

@@ -91,7 +91,7 @@ export function checkStealthReveal(
   path?: readonly Vec3[],
 ): boolean {
   const actor = draft.entities[actorId];
-  if (!actor || actor.life.state !== 'alive' || actor.fled) return false;
+  if (actor?.life.state !== 'alive' || actor.fled) return false;
   if (!activeStatusIds(actor, content).has('hidden')) return false;
 
   const samples: Vec3[] = [];
@@ -134,7 +134,7 @@ export function checkStealthRevealByObserver(
   out: GameEvent[],
 ): EntityId[] {
   const observer = draft.entities[observerId];
-  if (!observer || observer.life.state !== 'alive' || observer.fled) return [];
+  if (observer?.life.state !== 'alive' || observer.fled) return [];
   if (visionRangeOf(observer, content, draft) <= 0) return [];
 
   const revealed: EntityId[] = [];
@@ -168,7 +168,7 @@ export function revealBySearch(
   out: GameEvent[],
 ): EntityId[] {
   const searcher = draft.entities[searcherId];
-  if (!searcher || searcher.life.state !== 'alive' || searcher.fled) return [];
+  if (searcher?.life.state !== 'alive' || searcher.fled) return [];
   const range = visionRangeOf(searcher, content, draft);
   if (range <= 0) return [];
 

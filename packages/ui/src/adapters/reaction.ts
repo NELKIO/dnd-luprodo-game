@@ -322,6 +322,8 @@ export function reactionPromptVM(
   const roll = p.trigger.roll;
   const attacker = p.trigger.actor ? state.entities[p.trigger.actor] : undefined;
   const target = p.trigger.target ? state.entities[p.trigger.target] : undefined;
+  const incomingLevel =
+    p.trigger.slotLevel ?? (p.trigger.action ? session.content.actions[p.trigger.action]?.spell?.level : undefined);
   const trigger: UiText | null =
     roll?.kind === 'attack' && attacker
       ? {
@@ -340,8 +342,17 @@ export function reactionPromptVM(
           }
         : attacker && p.trigger.action
           ? {
-              key: 'ui.reaction.trigger.generic',
-              params: { who: nameOf(attacker.name), action: nameOf(session.content.actions[p.trigger.action]?.name) },
+              key:
+                incomingLevel === undefined
+                  ? 'ui.reaction.trigger.generic'
+                  : incomingLevel === 0
+                    ? 'ui.reaction.trigger.cantrip'
+                    : 'ui.reaction.trigger.spell',
+              params: {
+                who: nameOf(attacker.name),
+                action: nameOf(session.content.actions[p.trigger.action]?.name),
+                ...(incomingLevel ? { level: roman(incomingLevel) } : {}),
+              },
             }
           : null;
 

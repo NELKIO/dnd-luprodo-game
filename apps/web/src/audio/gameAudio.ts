@@ -96,10 +96,11 @@ const ACTIONS: [RegExp, SfxKind][] = [
   [/^seraphLongbow$/, 'bowShot'],
   [/opportunityAttack|riposte|retaliation/i, 'swordSlash'],
   [/inspiration|lucky|indomitable|legendaryResistance|tireless/i, 'buff'],
-  [/mistyEscape|moonlightStep|arcaneCharge|trickstersTransposition/i, 'spellVoid'],
+  [/mistyEscape|moonlightStep|arcaneCharge|trickstersTransposition|shadowDash/i, 'spellVoid'],
+  [/^regenerate$/i, 'spellRadiant'],
   [/^fiendClaw$|^obsidianRend$/i, 'beastBite'],
   [/^glacialAxe(Combo)?$/i, 'spellIce'],
-  [/tailPush|wingGust/i, 'spellQuake'],
+  [/tailPush|wingGust|destructiveWave/i, 'spellQuake'],
   [/versatileTrickster|contactPatron/i, 'spellMind'],
   [/interposingHand|bulwarkOfForce/i, 'shield'],
   [/seraphGreatsword|seraphFlurry|holyWeapon|holyBurst/i, 'solarBlade'],
@@ -513,6 +514,7 @@ export class GameAudio {
   unlock(): Promise<boolean> {
     if (this.disposed || this.unavailable) return Promise.resolve(false);
     if (this.unlocking) return this.unlocking;
+    if (this.ctx && this.isSilent()) return Promise.resolve(false);
     if (!this.ctx) {
       let ctx: AudioContext | null = null;
       try {
@@ -835,7 +837,7 @@ export class GameAudio {
 
 /**
  * Разблокировать звук на первом жесте пользователя (`pointerdown` / `click` / `keydown` / `touchstart` / `touchend`).
- * Слушатели снимаются после успешного `unlock()`; возвращает функцию отписки.
+ * После системной приостановки контекста следующий жест снова разрешает звук. Возвращает функцию отписки.
  */
 export function attachUnlock(audio: GameAudio, target: EventTarget | undefined = globalThis.window): () => void {
   if (!target || typeof target.addEventListener !== 'function') return () => {};
@@ -844,11 +846,12 @@ export function attachUnlock(audio: GameAudio, target: EventTarget | undefined =
   const detach = () => {
     if (!attached) return;
     attached = false;
-    for (const t of types) target.removeEventListener(t, onGesture, true);
+    for (const t of types) target.removeEventListener(t, onGesture, { capture: true });
   };
   function onGesture(): void {
-    audio.unlock().then((ok) => {
-      if (ok || audio.state === 'unavailable' || audio.state === 'closed') detach();
+    if (audio.state === 'running') return;
+    audio.unlock().then(() => {
+      if (audio.state === 'unavailable' || audio.state === 'closed') detach();
     });
   }
   for (const t of types) target.addEventListener(t, onGesture, true);

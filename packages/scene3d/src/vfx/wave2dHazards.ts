@@ -304,11 +304,12 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
     };
   } else {
     // maddeningDarkness: oppressive pitch-black void cloud laced with psychic madness lightning & blinking eyes
-    rim('#a032ff', 0.024, 'boundary');
-    rim('#ff3ca8', 0.014, 'innerRim');
+    rim('#762eb8', 0.006, 'boundary').material.opacity = 0.45;
+    rim('#aa509e', 0.003, 'innerRim').material.opacity = 0.28;
 
     // Outer translucent pitch-black dome silhouette (`NormalBlending`)
-    const shell = addMesh('voidDome', new THREE.SphereGeometry(0.98, 32, 14, 0, TAU, 0, Math.PI / 2), '#080312', 0.34);
+    const shell = addMesh('voidDome', new THREE.SphereGeometry(0.94, 48, 16, 0, TAU, 0, Math.PI / 2), '#080312', 0.2);
+    shell.material.side = THREE.FrontSide;
 
     // Dense swirling shadow billows (`NormalBlending`)
     const cloudCount = 32;
@@ -337,15 +338,15 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
       const a1 = a0 + 0.72 + (i % 3) * 0.24;
       addMadnessArc(
         arcsG,
-        new V(Math.cos(a0) * 0.88, 0.35 + (i % 4) * 0.7, Math.sin(a0) * 0.88),
-        new V(Math.cos(a1) * 0.42, 1.45 + (i % 5) * 0.55, Math.sin(a1) * 0.42),
+        new V(Math.cos(a0) * 2.6, 0.35 + (i % 4) * 0.32, Math.sin(a0) * 2.6),
+        new V(Math.cos(a1) * 1.65, 0.8 + (i % 5) * 0.25, Math.sin(a1) * 1.65),
         i * 2.9,
         0.0085,
         i % 2 ? '#c034ff' : '#ff2ca8',
         '#ffe0ff',
       );
     }
-    const arcs = addMesh('whispers', arcsG.build(), '#ffffff', 0.78, true);
+    const arcs = addMesh('whispers', arcsG.build(), '#ffffff', 0.32, true);
 
     // Unblinking eldritch psychic eye-diamonds orbiting & pulsing inside (`AdditiveBlending`)
     const eyeCount = 36;
@@ -371,10 +372,13 @@ export function wave2dHazard(h: HazardInstance, disposeGroup: (root: THREE.Group
 
     animate = (t) => {
       const inv = 1 / Math.max(0.05, radius);
-      shell.scale.set(1, 3.8 + 0.35 * Math.sin(t * 0.9), 1);
-      shell.material.opacity = 0.28 + 0.08 * Math.sin(t * 1.4);
+      shell.scale.set(1, Math.min(radius, 2.5 + 0.18 * Math.sin(t * 0.9)), 1);
+      shell.material.opacity = 0.2 + 0.035 * Math.sin(t * 1.4);
+      // Local flashes in metres, not long ribbons stretched across the whole arena.
+      const local = Math.min(inv, 1 / 3);
+      arcs.scale.set(local, 1, local);
       arcs.rotation.y = -t * 0.36;
-      arcs.material.opacity = 0.55 + 0.28 * Math.sin(t * 5.2);
+      arcs.material.opacity = 0.28 + 0.12 * Math.sin(t * 5.2);
 
       for (let i = 0; i < cloudCount; i++) {
         const a = i * 2.39996 + t * (0.09 + 0.03 * (i % 3));

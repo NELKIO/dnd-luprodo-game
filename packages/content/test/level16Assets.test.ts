@@ -26,6 +26,20 @@ function readWebpSize(buf: Buffer): [number, number] {
   throw new Error(`Unsupported WebP chunk: ${chunk}`);
 }
 
+const root = new URL('../../../apps/web/public/assets/art/', import.meta.url);
+const art = JSON.parse(readFileSync(new URL('index.json', root), 'utf8')) as Record<string, unknown>;
+
+it.each(['painted', 'manhwa'])('registers a distinct 512×512 %s portrait for each apex boss', (style) => {
+  const group = `portraits/${style}`;
+  const portraits = apexCreatures.map((boss) => boss.portrait);
+  expect(new Set(portraits).size).toBe(apexCreatures.length);
+  for (const key of portraits) {
+    const file = `${group}/${key}.webp`;
+    expect(art[group]).toContainEqual({ key, file });
+    expect(readWebpSize(readFileSync(new URL(file, root))), file).toEqual([512, 512]);
+  }
+});
+
 const NEW_BOSS_IDS = new Set(['solarSeraph', 'dreadLichSovereign', 'abyssalBalorOverlord', 'imperialEclipseEmperor']);
 const NEW_APEX_ACTION_IDS = new Set([
   'seraphGreatsword',
@@ -47,8 +61,6 @@ const NEW_APEX_FEATURE_IDS = new Set(['seraphFlight', 'balorInferno', 'eclipseMa
 
 it('resolves level 15–16 abilities, VIII spells, bosses, actions, statuses and hazards to bilingual text and registered 256×256 WebP artwork with 0 broken links', () => {
   const content = loadBundle(STAGE0_PACKS);
-  const root = new URL('../../../apps/web/public/assets/art/', import.meta.url);
-  const art = JSON.parse(readFileSync(new URL('index.json', root), 'utf8')) as Record<string, unknown>;
 
   for (const [group, entries] of Object.entries(art)) {
     if (!Array.isArray(entries)) continue;

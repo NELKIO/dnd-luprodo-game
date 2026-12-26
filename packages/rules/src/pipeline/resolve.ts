@@ -44,7 +44,7 @@ import { mapView } from '../spatial/mapView';
 import { canLand } from '../spatial/nav';
 import { detAtan2, facingBetween } from '../spatial/vision';
 import { filterGlobeTargets, solidWallBlocks, stonePanel, wallBlocks } from '../spatial/walls';
-import { removeStatuses, removeStatusInstance } from '../statuses/apply';
+import { endEmptyConcentration, removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { endConcentration, startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
 import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
@@ -854,19 +854,7 @@ export function resolveActionIn(
       }
     }
   }
-  if (
-    [
-      'banishingSmite',
-      'fleshToStone',
-      'mentalPrison',
-      'ottoIrresistibleDance',
-      'dominateMonster',
-      'dominatePerson',
-    ].includes(def.id) &&
-    actor.concentration?.actionId === def.id &&
-    !actor.concentration.statusIds.length
-  )
-    endConcentration(draft, actor.id, content, out);
+  if (concentration && actor.concentration?.actionId === def.id) endEmptyConcentration(draft, actor.id, content, out);
   if (res.kind === 'auto' && targets.props.length > 0) {
     const dmg = (def.outcomes.always ?? []).filter(isTargetDamage);
     for (const pid of targets.props) {

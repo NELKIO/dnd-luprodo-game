@@ -26,6 +26,7 @@ import {
   validateAction,
 } from '../src';
 import { insertSummon } from '../src/combat/summons';
+import { required } from './fixtures/campaign';
 import {
   arm,
   duelContent,
@@ -402,6 +403,18 @@ describe('spells and persistent effects', () => {
     endConcentration(s, 'a', content, out);
     expect(s.entities.c?.statuses).toEqual([]);
   });
+  it('labels Potent Cantrip damage after a missed Fire Bolt in both locales', () => {
+    const { a, s } = setup();
+    a.features.push('potentCantrip');
+    a.actions.push('fireBolt');
+    reseed(s, miss);
+    const events = act(s, content, target('fireBolt'));
+    expect(attacks(events)[0]?.outcome).toBe('critFailure');
+    const label = required(damage(events)[0]?.parts[0]?.label);
+    if (typeof label !== 'string') throw new Error('Expected a localization key for Potent Cantrip');
+    expect(content.loc.ru[label]).toBe('Мощный заговор');
+    expect(content.loc.en[label]).toBe('Potent Cantrip');
+  });
   it('Toll selects 2d12 before the successful save and Potent Cantrip halves it', () => {
     const { a, b, s } = setup();
     a.features.push('potentCantrip');
@@ -596,7 +609,7 @@ describe('Wave 2 QA audit regressions', () => {
 
   it('insertSummon and startCombat never insert dead, fled, or duplicate summons', () => {
     const { s, a, token: t } = summon();
-    const combat = s.combat!;
+    const combat = required(s.combat);
     const lenBefore = combat.order.length;
     insertSummon(combat, t);
     expect(combat.order).toHaveLength(lenBefore);
@@ -669,7 +682,7 @@ describe('Wave 2 QA audit regressions', () => {
     const { s, d, a, b } = setup('monk', 1.5);
     const ally = fighter('ally', 'duel.fighter', v(5.5, 0, 2), { reactions: [] });
     s.entities.ally = ally;
-    s.combat!.order.splice(1, 0, { entityId: 'ally', initiative: 20, tiebreak: 0 });
+    required(s.combat).order.splice(1, 0, { entityId: 'ally', initiative: 20, tiebreak: 0 });
     a.usage = { 'turn|action:stunningStrike': 1 };
     b.usage = { 'turn|guardians:a': 1 };
     ally.usage = { 'turn|action:stale': 1 };

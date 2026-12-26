@@ -391,10 +391,13 @@
   background: #0e090780;
   padding: 10px;
 }
+.bl-bestiary {
+  grid-auto-rows: 1fr;
+}
 .bl button.bl-enemy {
   display: grid;
   align-self: stretch;
-  min-height: 84px;
+  min-height: 104px;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 4px 10px;
 }
@@ -407,6 +410,17 @@
   flex-wrap: wrap;
   justify-content: space-between;
   gap: 4px;
+}
+.bl-enemy__top {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.bl-enemy__top strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
 }
 .bl-enemy__stats > span,
 .bl-badge {

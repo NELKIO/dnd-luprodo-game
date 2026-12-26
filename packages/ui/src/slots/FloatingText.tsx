@@ -60,9 +60,18 @@ export function floatsFromEvents(
   const out: Omit<FloatItem, 'id' | 'stack'>[] = [];
   const restartedConc = new Map<EntityId, number>();
   const finalRoll = new Map<string, GameEvent>();
+  const latestSave = new Map<EntityId, string>();
+  const resisted = new Set<string>();
   for (const ev of events) {
     if (ev.t === 'concentration' && ev.op === 'start') restartedConc.set(ev.who, ev.seq);
-    if (ev.t === 'roll') finalRoll.set(ev.roll.id, ev);
+    if (ev.t === 'roll') {
+      finalRoll.set(ev.roll.id, ev);
+      if (ev.roll.kind === 'save') latestSave.set(ev.roll.who, ev.roll.id);
+    } else if (ev.t === 'resource' && ev.res === 'legendaryResistance' && ev.delta < 0) {
+      const id = latestSave.get(ev.who);
+      if (id) resisted.add(id);
+      latestSave.delete(ev.who);
+    }
   }
   events.forEach((e, i) => {
     if (e.t === 'roll' && finalRoll.get(e.roll.id) !== e) return;
@@ -113,10 +122,11 @@ export function floatsFromEvents(
       });
     } else if (e.t === 'roll' && e.roll.kind === 'save') {
       const ok = e.roll.outcome === 'success' || e.roll.outcome === 'critSuccess';
+      const legendary = !ok && resisted.has(e.roll.id);
       out.push({
         entity: e.roll.who,
-        text: t(`ui.float.save.${ok ? 'success' : 'failure'}`),
-        tone: ok ? 'success' : 'failure',
+        text: t(legendary ? 'ui.float.legendaryResistance' : `ui.float.save.${ok ? 'success' : 'failure'}`),
+        tone: legendary ? 'reaction' : ok ? 'success' : 'failure',
         kind: 'info',
         rollId: e.roll.id,
       });
@@ -150,7 +160,7 @@ export function floatsFromEvents(
       });
     }
   });
-  return out;
+  return out.filter((f) => f.text.trim().length > 0);
 }
 
 function entityBarHeight(entity: { size?: string } | undefined): number {
@@ -225,7 +235,13 @@ export function FloatingText(_: SlotProps) {
     const bars: WorldBarVM[] = [];
     for (const c of Object.values(st.entities)) {
       const p = vm.portrait(c.id);
-      if (!p || p.life === 'dead') continue;
+      if (
+        !p ||
+        p.life === 'dead' ||
+        p.banished ||
+        (p.faction === 'hostile' && c.statuses.some((status) => status.statusId === 'hidden'))
+      )
+        continue;
       const isEnemy = p.faction !== 'party';
       const isInspected = inspected === c.id;
       const isHovered = hovered === c.id;

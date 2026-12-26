@@ -220,6 +220,8 @@ export type InputMode =
       targeting: Targeting['type'];
       picked: EntityId[];
       needed: number;
+      /** Early confirmation directs unused projectiles at the last pick. */
+      fillLast?: boolean;
     }
   | { kind: 'dialogue' };
 

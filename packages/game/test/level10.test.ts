@@ -280,6 +280,25 @@ describe('Level 10 combat', () => {
     turnEndRules(state, 'dragon', bundle, undefined, out);
     expect(dragon.resources.legendaryActions?.current).toBe(2);
   });
+  it.each(['holdMonster', 'holdPerson', 'banishment'])(
+    'ends empty concentration when the target saves against %s',
+    (action) => {
+      const { state, mage, dragon, bundle, out } = encounter();
+      mage.actions.push(action);
+      dragon.templateId = mage.templateId;
+      state.rng.bias = 'max';
+      resolveAction(
+        state,
+        { t: 'useAction', actor: mage.id, action, slotLevel: 5, targets: { entities: [dragon.id] } },
+        bundle,
+        undefined,
+        out,
+      );
+      expect(out.some((e) => e.t === 'roll' && e.roll.kind === 'save' && e.roll.outcome === 'success')).toBe(true);
+      expect(out.flatMap((e) => (e.t === 'concentration' ? [e.op] : []))).toEqual(['start', 'end']);
+      expect(mage.concentration).toBeUndefined();
+    },
+  );
   it('turns failed saves into successes until the two legendary resistances run out', () => {
     const { state, dragon, bundle, out } = encounter();
     const hold = bundle.actions.holdMonster;
@@ -315,6 +334,7 @@ describe('Level 10 combat', () => {
       );
       expect(dragon.resources.legendaryResistance?.current).toBe(Math.max(0, 1 - i));
       expect(dragon.statuses.some((s) => s.statusId === 'holdPerson')).toBe(i === 2);
+      expect(state.entities.mage?.concentration?.actionId).toBe(i === 2 ? 'holdMonster' : undefined);
     }
   });
   it('runs a seeded L10 fight against CR 8–10 without rejected AI commands', () => {

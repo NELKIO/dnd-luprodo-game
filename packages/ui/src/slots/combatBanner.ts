@@ -846,10 +846,14 @@ export function extractCombatBanners(
       if (tracker.processedSeqs.has(e.seq)) continue;
       addBoundedSet(tracker.processedSeqs, e.seq, MAX_TRACKED_SEQS);
       if (e.t === 'statusRemoved' && e.statusId === 'deathWard') {
+        if (e.reason === 'dispelled' || e.reason === 'expired') continue;
         const info = entityInfo(state, e.target);
         const media = info?.portrait ? { portrait: info.portrait } : info?.summonIcon ? { icon: info.summonIcon } : {};
         const hadDamageInBatch = events.some((ev) => ev.t === 'damage' && ev.target === e.target);
-        if (info && ((info.c.life.state === 'alive' && info.c.hp.current === 1) || hadDamageInBatch)) {
+        if (
+          info &&
+          (e.reason === 'triggered' || (info.c.life.state === 'alive' && info.c.hp.current === 1) || hadDamageInBatch)
+        ) {
           out.push({
             id: `banner:dw:${e.seq}`,
             tone: 'good',

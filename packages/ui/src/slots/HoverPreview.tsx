@@ -114,7 +114,7 @@ export function HoverPreview(props: SlotProps) {
   const atX = at?.x ?? null;
   const atY = at?.y ?? null;
   const cardRef = useRef<HTMLElement>(null);
-  const [box, setBox] = useState<{ w: number; h: number; vw: number; vh: number } | null>(null);
+  const [box, setBox] = useState<{ w: number; h: number; vw: number; vh: number; partyRight: number } | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: пересчёт размера при смене содержимого, якоря или масштаба
   useLayoutEffect(() => {
@@ -128,8 +128,15 @@ export function HoverPreview(props: SlotProps) {
     const fallback = LAYOUTS[props.layout].canvas;
     const vw = pr.width > 0 ? pr.width / s : fallback.w;
     const vh = pr.height > 0 ? pr.height / s : fallback.h;
+    const party = !mobile && el.closest('.lp-ui')?.querySelector('.lp-party')?.getBoundingClientRect();
+    const partyRight =
+      party && atY + h / 2 > (party.top - pr.top) / s && atY - h / 2 < (party.bottom - pr.top) / s
+        ? (party.right - pr.left) / s + HOVER_PAD
+        : 0;
     setBox((prev) =>
-      prev && prev.w === w && prev.h === h && prev.vw === vw && prev.vh === vh ? prev : { w, h, vw, vh },
+      prev && prev.w === w && prev.h === h && prev.vw === vw && prev.vh === vh && prev.partyRight === partyRight
+        ? prev
+        : { w, h, vw, vh, partyRight },
     );
   }, [atX, atY, scale, props.layout, mode, info, pinnedHover]);
 
@@ -142,6 +149,7 @@ export function HoverPreview(props: SlotProps) {
   const view = box ? { w: box.vw, h: box.vh } : LAYOUTS[props.layout].canvas;
   const size = box ? { w: box.w, h: box.h } : FALLBACK_HOVER_SIZE[mode === 'none' ? 'simple' : mode];
   const placed = at ? placeHover(at, size, view) : null;
+  if (placed && box && box.partyRight + size.w <= view.w - HOVER_PAD) placed.x = Math.max(placed.x, box.partyRight);
   const style = placed ? ({ '--hover-x': `${placed.x}px`, '--hover-y': `${placed.y}px` } as CSSProperties) : undefined;
   const anchorCls = `${placed ? 'is-anchored' : ''} ${pinnedHover ? 'is-pinned' : ''}`;
   const firstOa = info.warnings.find((w) => w.kind === 'opportunityAttack');
@@ -486,6 +494,11 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
         {info?.reasons.slice(0, 3).map((reason) => (
           <em key={reason.code}>{t(`rules.reason.${reason.code}`, reason.params)}</em>
         ))}
+        {scene.kind === 'targeting' && snap.slotLevel ? (
+          <span>
+            {t('ui.hud.circle')} {roman(snap.slotLevel)}
+          </span>
+        ) : null}
         {scene.kind === 'targeting' && snap.upcast && snap.upcast.length > 1 && (
           <fieldset className="lp-targeting__upcast" aria-label={t('ui.hud.circle')}>
             {snap.upcast.map((lv) => (
@@ -576,6 +589,7 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
       name: slot?.name ?? { key: s.content.actions[mode.choice.action]?.name ?? mode.choice.action },
       picked: mode.picked.length,
       needed: mode.needed,
+      fillLast: mode.fillLast,
       grouped,
       upcast: snap.upcast,
       slotLevel: snap.slotLevel,
@@ -711,9 +725,11 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string }) {
             session.input.confirmTargeting?.();
           }}
         >
-          {chip.needed > 1
-            ? t('ui.hud.confirmCount', { picked: chip.picked, needed: chip.needed })
-            : t('ui.hud.confirm')}
+          {chip.fillLast
+            ? t('ui.hud.confirmVolley', { total: chip.needed, extra: chip.needed - chip.picked })
+            : chip.needed > 1
+              ? t('ui.hud.confirmCount', { picked: chip.picked, needed: chip.needed })
+              : t('ui.hud.confirm')}
         </button>
       ) : null}
       <button

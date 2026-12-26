@@ -165,6 +165,11 @@ const InitEntry = memo(
     const frameTitle =
       canSwitchTurn && !e.current ? t('ui.initiative.switchTurn') : t('ui.hud.focusTarget', { who: name });
     const hpPct = e.hp && e.hp.max > 0 ? Math.max(0, Math.min(100, (e.hp.shown / e.hp.max) * 100)) : 0;
+    const openProfile = () => {
+      tips.closeAll();
+      session.input.inspect?.(e.entityId);
+      setWindows((w) => ({ ...w, sheet: e.entityId }));
+    };
     const pickOf = () => {
       const pos = session.live.get(e.entityId)?.pos ?? session.getState().entities[e.entityId]?.pos;
       return { entity: e.entityId, ...(pos ? { point: pos } : {}) };
@@ -209,11 +214,10 @@ const InitEntry = memo(
               else session.input.select([e.entityId]);
             }
           }}
-          onDoubleClick={() => {
-            if (props.targeting) return;
-            tips.closeAll();
-            session.input.inspect?.(e.entityId);
-            setWindows((w) => ({ ...w, sheet: e.entityId }));
+          onDoubleClick={props.targeting ? undefined : openProfile}
+          onContextMenu={(ev) => {
+            ev.preventDefault();
+            openProfile();
           }}
         >
           {isSummon && (props.summon?.icon || !e.portrait || e.portrait === 'spiritual-weapon') ? (
@@ -274,9 +278,7 @@ const InitEntry = memo(
             title={t('ui.sheet.examineTarget', { who: name })}
             onClick={(ev) => {
               ev.stopPropagation();
-              tips.closeAll();
-              session.input.inspect?.(e.entityId);
-              setWindows((w) => ({ ...w, sheet: e.entityId }));
+              openProfile();
             }}
           >
             <Glyph name="eye" />

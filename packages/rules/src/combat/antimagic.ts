@@ -33,14 +33,16 @@ const offPlane = (c: Creature) => c.statuses.some((s) => s.statusId === 'banishe
 export const bearsField = (c: Creature) =>
   !c.fled && c.life.state === 'alive' && c.statuses.some((s) => s.statusId === 'antimagicField') && !offPlane(c);
 
+export function fieldContains(src: Creature, pos: Vec3, size?: Size): boolean {
+  return (size ? creatureDistance(src, { pos, size }) : distanceToPoint(src, pos)) <= toMeters({ ft: 10 }) + 1e-6;
+}
+
 // A field follows its bearer. Query geometry directly, never collect auras here:
 // aura projection itself needs this predicate, including for hypothetical AI moves.
 export function inNullField(state: Pick<GameState, 'entities'>, pos: Vec3, size?: Size): boolean {
   for (const id in state.entities) {
     const src = state.entities[id];
-    if (!src || !bearsField(src)) continue;
-    if ((size ? creatureDistance(src, { pos, size }) : distanceToPoint(src, pos)) <= toMeters({ ft: 10 }) + 1e-6)
-      return true;
+    if (src && bearsField(src) && fieldContains(src, pos, size)) return true;
   }
   return false;
 }

@@ -105,18 +105,17 @@ describe('Wave 1 Domain 1A unit tests', () => {
       expect(acceptedOpt2.state.entities.enemy?.resources.spellSlot?.byLevel).toEqual([1, 0]);
       expect(acceptedOpt2.state.entities.enemy?.hp.current).toBe(aiEnemy.hp.max - 5);
 
-      // 3. No decideAiReaction -> backwards-compatible auto-accept with lowest slot ('1')
-      const legacy = applyCommand(
+      // 3. Without a decider an AI 'ask' spends neither a slot nor a reaction.
+      const unanswered = applyCommand(
         baseState,
         { t: 'useAction', actor: 'hero', action: 'zap', targets: { entities: ['enemy'] } },
         content,
         map,
       );
-      expect(legacy.ok).toBe(true);
-      if (!legacy.ok) throw Error();
-      expect(eventsOf(legacy.events, 'reactionUsed')).toHaveLength(1);
-      expect(legacy.state.entities.enemy?.resources.spellSlot?.byLevel).toEqual([0, 1]);
-      expect(legacy.state.entities.enemy?.hp.current).toBe(aiEnemy.hp.max - 5);
+      if (!unanswered.ok) throw Error();
+      expect(eventsOf(unanswered.events, 'reactionUsed')).toHaveLength(0);
+      expect(unanswered.state.entities.enemy?.resources.spellSlot?.byLevel).toEqual([1, 1]);
+      expect(unanswered.state.entities.enemy?.hp.current).toBe(aiEnemy.hp.max - 10);
     });
 
     it('forwards decideAiReaction through turnEndRules (hazard damage reaction)', () => {

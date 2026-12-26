@@ -15,7 +15,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import { ArtIcon } from '../components/Art';
+import { ArtIcon, PortraitImg } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { useScale, useSessionValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
@@ -105,7 +105,9 @@ export function TooltipCard(props: {
   return (
     <div className={`lp-tip__card ${vm.rarity ? `rarity-${vm.rarity}` : ''}`} style={rarity}>
       <header className="lp-tip__head">
-        {vm.icon ? (
+        {vm.ref.kind === 'entity' ? (
+          <PortraitImg portrait={vm.icon} name={t(vm.title)} />
+        ) : vm.icon ? (
           <ArtIcon icon={vm.icon} kind={vm.ref.kind === 'status' ? 'status' : undefined} label={t(vm.title)} />
         ) : null}
         <div className="lp-tip__titles">
@@ -274,7 +276,21 @@ function TipBox(props: {
         : {}),
     };
     const view = { w: lr.width / scale, h: lr.height / scale };
-    setPos(placeTooltip(a, { w: el.offsetWidth, h: el.offsetHeight }, view, props.level > 0));
+    const placed = placeTooltip(a, { w: el.offsetWidth, h: el.offsetHeight }, view, props.level > 0);
+    const party =
+      !mobile &&
+      !props.pinned &&
+      props.level === 0 &&
+      layer.closest('.lp-ui')?.querySelector('.lp-party')?.getBoundingClientRect();
+    if (
+      party &&
+      placed.y < (party.bottom - lr.top) / scale &&
+      placed.y + el.offsetHeight > (party.top - lr.top) / scale
+    ) {
+      const right = (party.right - lr.left) / scale + TIP_GAP;
+      if (right + el.offsetWidth <= view.w - TIP_PAD) placed.x = Math.max(right, placed.x);
+    }
+    setPos(placed);
   }, [anchor, scale, props.entry.id, !!vm, mobile, props.pinned]);
   if (!vm) return null;
   return (

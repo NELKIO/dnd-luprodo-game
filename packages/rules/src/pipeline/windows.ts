@@ -493,7 +493,9 @@ function windowPass(
           const d = ask(draft, session, promptBody, out);
           if (!d.accept) continue;
           if (d.option !== undefined && options?.includes(d.option)) option = d.option;
-        } else if (session.decideAiReaction) {
+        } else {
+          // An unanswered AI prompt is not an automatic reaction (which would advance replay seq).
+          if (!session.decideAiReaction) continue;
           const full: ReactionPrompt = { id: `rp${draft.seq + 1}`, ...promptBody };
           const d = session.decideAiReaction(draft, full);
           if (d !== undefined) {

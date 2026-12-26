@@ -46,7 +46,7 @@ import {
   targetCount,
   toMeters,
 } from '@luprodo/rules';
-import { controllable } from '../control';
+import { controllable, matchSide } from '../control';
 import { parseRichText, refName } from '../richText';
 import { type Adapter, attackOf, usableItems } from '../rulesAdapter';
 import type {
@@ -408,8 +408,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
   const S = () => deps.state();
   function localBeta(s: GameState) {
     if (!deps.localPlayerId || !s.scenarioId?.startsWith('battle-sim:')) return;
-    const team = Object.values(s.entities).filter((c) => c.faction === 'hostile');
-    if (team.some((c) => controllable(c, deps.localPlayerId))) return team.map((c) => c.id);
+    const team = Object.values(s.entities).filter((c) => matchSide(c).faction === 'hostile');
+    if (team.some((c) => matchSide(c).controller === deps.localPlayerId)) return team.map((c) => c.id);
   }
   function localOutcome(result: string, beta: boolean) {
     if (result === 'betaVictory' || result === 'defeat') return beta ? 'victory' : 'defeat';
@@ -818,15 +818,17 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const maxByLevel = c ? adapter.slotMax(c, content) : [];
     const cur = c ? spellSlotsOf(c) : [];
     const actionTotal = live ? actionsAllowed(s, actorId, content) - Math.min(0, turn.actionUsed) : 1;
+    const actionLeft = live ? Math.max(0, actionTotal - Math.max(0, turn.actionUsed)) : 1;
+    const maxAttacks = live ? attacksPerAction(s, actorId, content) : 0;
     return {
       actorId,
       inCombat,
       isTurn,
-      action: { left: live ? Math.max(0, actionTotal - Math.max(0, turn.actionUsed)) : 1, total: actionTotal },
+      action: { left: actionLeft, total: actionTotal },
       bonus: { left: live && turn.bonusUsed ? 0 : 1, total: 1 },
       reaction: { left: turn?.reactionUsed[actorId] ? 0 : 1, total: 1 },
       movement: { left: live ? turn.movementLeft : speed, max: speed },
-      ...(live ? { attacks: { left: turn.attacksLeft, max: attacksPerAction(s, actorId, content) } } : {}),
+      ...(live ? { attacks: { left: turn.attacksLeft || (actionLeft ? maxAttacks : 0), max: maxAttacks } } : {}),
       spellSlots: maxByLevel.map((max, i) => ({ level: i + 1, current: cur[i] ?? 0, max })),
       pools: Object.entries(c?.resources ?? {})
         .filter(([id]) => id !== 'spellSlot' && content.resources[id]?.ui?.panel !== false)
@@ -1079,18 +1081,22 @@ export function createViewModels(deps: VmDeps): ViewModels {
           );
           break;
         case 'statusApplied':
-        case 'statusRemoved':
+        case 'statusRemoved': {
           if (!statusVisible(e.statusId, 'log')) break;
+          const reason =
+            e.t === 'statusRemoved' ? (e.reason ?? (e.statusId === 'hidden' ? 'revealed' : undefined)) : undefined;
+          const reasonKey = `ui.log.statusRemoved.${reason}`;
           line(
             e,
             'status',
             {
-              key: `ui.log.${e.t}`,
+              key: reason && content.loc.en[reasonKey] ? reasonKey : `ui.log.${e.t}`,
               params: { target: n(e.target), status: { key: content.statuses[e.statusId]?.name ?? e.statusId } },
             },
             { target: e.target },
           );
           break;
+        }
         case 'concentration':
           line(
             e,

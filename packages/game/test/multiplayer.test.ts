@@ -135,7 +135,8 @@ describe('Authoritative multiplayer room', () => {
     const transport = createMultiplayerTransport(
       {
         send(data) {
-          if (JSON.parse(data).t === 'resyncRequest') requests++;
+          const message = JSON.parse(data);
+          if (message.t === 'resyncRequest') expect(message.resyncId).toBe(++requests);
         },
         onMessage(fn) {
           receive = fn;
@@ -155,11 +156,16 @@ describe('Authoritative multiplayer room', () => {
     transport.onDesync(() => {
       throw new Error('observer');
     });
-    const snapshot = (seq: number, hash = stateHash(state)) =>
-      receive(JSON.stringify({ t: 'resyncState', seq, state, events, stateHash: hash }));
-    snapshot(20);
+    const snapshot = (seq: number, hash = stateHash(state), resyncId?: number) =>
+      receive(JSON.stringify({ t: 'resyncState', seq, resyncId, state, events, stateHash: hash }));
+    snapshot(5);
+    snapshot(4);
     transport.resync();
-    snapshot(0);
+    snapshot(4);
+    snapshot(4, undefined, requests - 1);
+    expect(resets).toBe(1);
+    expect(transport.submit({ t: 'endTurn', actor: c.id }).ok).toBe(false);
+    snapshot(0, undefined, requests);
     expect(resets).toBe(2);
     const cmd = { t: 'endTurn', actor: c.id } as const;
     expect(transport.submit(cmd).ok).toBe(true);

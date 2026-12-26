@@ -153,12 +153,21 @@ function applySolidWalls(
 }
 
 function solidWallKey(walls: HazardInstance[]): string {
-  return walls
-    .map(
-      (h) =>
-        `${h.id}|${h.hazard}|${h.spellLevel}|${h.concentrationOf}|${JSON.stringify(h.castFrom)}|${h.center.x.toFixed(3)},${h.center.y.toFixed(3)},${h.center.z.toFixed(3)}|${h.end ? `${h.end.x.toFixed(3)},${h.end.y.toFixed(3)},${h.end.z.toFixed(3)}` : ''}|${h.radius.toFixed(3)}|${(h.width ?? 0).toFixed(3)}`,
-    )
-    .join(';');
+  // Even a sub-millimetre shift can cross a raster cell boundary.
+  return JSON.stringify(
+    walls.map((h) => [
+      h.id,
+      h.hazard,
+      h.shape,
+      h.spellLevel,
+      h.concentrationOf,
+      h.castFrom,
+      h.center,
+      h.end,
+      h.radius,
+      h.width,
+    ]),
+  );
 }
 
 /** Перерастеризация только при смене набора препятствий или твёрдых стен. */

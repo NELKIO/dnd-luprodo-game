@@ -6,7 +6,16 @@
  * `session.presentation.queued()` и подача не идёт.
  */
 import type { GameSession } from '@luprodo/game';
-import { absentFromMap, type Creature, type EntityId, featuresOf, type GameState, type Vec3 } from '@luprodo/rules';
+import {
+  absentFromMap,
+  activeStatusIds,
+  type ContentBundle,
+  type Creature,
+  type EntityId,
+  featuresOf,
+  type GameState,
+  type Vec3,
+} from '@luprodo/rules';
 import * as THREE from 'three';
 import type { CharacterAnimator } from './characters/animator';
 import type { EquipmentRig } from './characters/equipmentVisuals';
@@ -269,13 +278,15 @@ interface JumpMotion {
   resolve: () => void;
 }
 
-function stealthVisualOf(c: Creature): StealthVisual {
-  if (c.life.state === 'dead') return 'none';
-  if (c.statuses.some((s) => s.statusId === 'turnedToStone' || s.statusId === 'petrified')) return 'turnedToStone';
+export function stealthVisualOf(c: Creature, content: ContentBundle, state: GameState): StealthVisual {
+  if (c.life.state === 'dead' || !c.statuses.length) return 'none';
+  const active = activeStatusIds(c, content, state);
+  if (active.has('turnedToStone') || active.has('petrified')) return 'turnedToStone';
   let hidden = false;
   let invisible = false;
   let shadowMoil = false;
   for (const s of c.statuses) {
+    if (!active.has(s.statusId)) continue;
     if (s.statusId === 'greaterInvisibility') return 'greaterInvisibility';
     if (s.statusId === 'hidden') hidden = true;
     else if (isStealthStatus(s.statusId)) invisible = true;
@@ -544,10 +555,8 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     wolfView.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
     restoreAuras(c, entry.view, entry.activeFeatureAuras);
     wolfView.animator.update(0);
-    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id), visualClock);
+    applyStealthVisual(entry, stealthVisualOf(c, session.content, state), activeJumps.has(entry.id), visualClock);
     deps.onViewChanged?.(entry.id);
-    // Keep reference to state for future hooks if needed.
-    void state;
   }
 
   function revertWildShape(entry: Entry, c: Creature, state: GameState) {
@@ -591,7 +600,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     orig.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
     restoreAuras(c, entry.view, entry.activeFeatureAuras);
     orig.animator.update(0);
-    applyStealthVisual(entry, stealthVisualOf(c), activeJumps.has(entry.id), visualClock);
+    applyStealthVisual(entry, stealthVisualOf(c, session.content, state), activeJumps.has(entry.id), visualClock);
     deps.onViewChanged?.(entry.id);
   }
 
@@ -773,7 +782,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     byId.set(c.id, entry);
     list.push(entry);
     syncWildShape(entry, c, state);
-    applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
+    applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
     if (banished) applyBanishVisual(entry, true, 0, true);
     if (!initial && view.root.visible) {
       emitSpawnBurst(c, entry.view);
@@ -1049,7 +1058,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         // Поза восстанавливается и без live-записи (например, после пропуска подачи).
         if (c) {
           syncFeatureAuras(c, v, entry.activeFeatureAuras);
-          applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
+          applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
           applyBanishVisual(entry, isBanishedCreature(state, c), dt, false, aiMult);
           const base = restingPose(c);
           // Wolves have no fallen loop. Keep the breathing idle low to the ground instead of playing death.
@@ -1087,7 +1096,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
         v.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
         restoreAuras(c, v, entry.activeFeatureAuras);
-        applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
+        applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
         applyBanishVisual(entry, isBanishedCreature(state, c), 0, true);
       }
     },

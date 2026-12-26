@@ -13,6 +13,11 @@ import { chooseAiCommand } from '../src/ai/brain';
 import { ownsCommand } from '../src/control';
 import { createSession } from '../src/session';
 
+function required<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('Missing test fixture');
+  return value;
+}
+
 const v = (x: number, y: number, z: number) => ({ x, y, z });
 
 describe('ИИ, конусы обзора, переключение блока инициативы и прыжок (@luprodo/game)', () => {
@@ -99,7 +104,7 @@ describe('ИИ, конусы обзора, переключение блока �
     };
     if (includeVisibleAlly) {
       state.entities.fighter = {
-        ...structuredClone(state.entities.rogue!),
+        ...structuredClone(required(state.entities.rogue)),
         id: 'fighter',
         templateId: 'kairen',
         name: { text: 'Airen' },
@@ -134,7 +139,7 @@ describe('ИИ, конусы обзора, переключение блока �
     // 2. Все противники скрыты: ИИ не атакует плута и корректно завершает ход (search / патруль / dodge / endTurn)
     const onlyHidden = arenaState(true, false);
     // Ставим плута за колонну, чтобы патруль не столкнулся случайно вплотную
-    onlyHidden.state.entities.rogue!.pos = v(10, 0, 14);
+    required(onlyHidden.state.entities.rogue).pos = v(10, 0, 14);
     let cur = onlyHidden.state;
     let steps = 0;
     while (cur.combat?.turn.actorId === 'bandit' && steps < 10) {
@@ -202,7 +207,7 @@ describe('ИИ, конусы обзора, переключение блока �
     const s = createSession({ checkpoint: 'combat', seed: '42', autoAi: false });
     try {
       const st = structuredClone(s.getState());
-      const combat = st.combat!;
+      const combat = required(st.combat);
       const partyIds = st.party.members.filter((id) => st.entities[id]?.life.state === 'alive');
       const hostileIds = Object.values(st.entities)
         .filter((e) => e.faction === 'hostile' && e.life.state === 'alive')
@@ -223,9 +228,9 @@ describe('ИИ, конусы обзора, переключение блока �
       s.debug.load(st);
 
       // ownsCommand разрешает switchTurnActor владельцу
-      expect(ownsCommand(s.getState(), { t: 'switchTurnActor', actor: second }, st.entities[second]!.controller)).toBe(
-        true,
-      );
+      expect(
+        ownsCommand(s.getState(), { t: 'switchTurnActor', actor: second }, required(st.entities[second]).controller),
+      ).toBe(true);
 
       // ViewModels: оба в блоке, на second можно переключиться
       const p1 = s.vm.portrait(first);
@@ -248,7 +253,7 @@ describe('ИИ, конусы обзора, переключение блока �
       expect(shots).toEqual([second]);
 
       // Клик по фигурке союзника в 3D-мире (pointerDown вне targeting) возвращает ход на first
-      const pos1 = s.getState().entities[first]!.pos;
+      const pos1 = required(s.getState().entities[first]).pos;
       s.input.pointerDown({ entity: first, point: pos1 }, 'left');
       expect(s.getState().combat?.turn.actorId).toBe(first);
 
@@ -271,8 +276,9 @@ describe('ИИ, конусы обзора, переключение блока �
     expect(bundle.actions.jumpBonus?.outcomes.once?.[0]).toMatchObject({ e: 'move', kind: 'jump' });
 
     const { state, map } = arenaState(false, true);
-    state.combat!.index = 2;
-    state.combat!.turn = newTurnState(state, 'fighter', bundle);
+    const combat = required(state.combat);
+    combat.index = 2;
+    combat.turn = newTurnState(state, 'fighter', bundle);
     const dest = v(7.5, 0, 6.5);
     const res = applyCommand(
       state,

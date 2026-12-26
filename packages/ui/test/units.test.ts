@@ -168,6 +168,18 @@ describe('кости с историей', () => {
       t,
     );
     expect(floats.map((f) => f.text)).toEqual(['Спасся', 'Концентрация сорвана']);
+    const saves = floatsFromEvents(
+      [
+        { seq: 6, t: 'roll', roll: { ...roll, d20: [4], mods: [] } },
+        { seq: 7, t: 'resource', who: 'pim', res: 'legendaryResistance', delta: -1 },
+        { seq: 8, t: 'roll', roll: { ...roll, id: 'later', d20: [4], mods: [] } },
+      ],
+      t,
+    );
+    expect(saves.map((f) => [f.text, f.tone])).toEqual([
+      ['Лег. сопротивление!', 'reaction'],
+      ['Не спасся', 'failure'],
+    ]);
   });
 
   it('числа урона из пакета событий несут тип, крит и id броска', () => {
@@ -234,6 +246,15 @@ describe('UX-5: объяснение реакции', () => {
     expect(vm?.options).toHaveLength(2);
     expect(vm?.policy).toBe('ask');
     expect(reactionPromptVM(base)).toBeNull();
+    prompt.reaction = 'counterspell';
+    prompt.trigger = { actor: 'corvin', action: 'magicMissile', slotLevel: 8 };
+    const shield = base.content.reactions.shield;
+    if (!shield) throw Error();
+    const counter = {
+      ...base.content,
+      reactions: { ...base.content.reactions, counterspell: { ...shield, id: 'counterspell' } },
+    };
+    expect(t(reactionPromptVM({ ...session, content: counter })?.trigger ?? '')).toContain('круг VIII');
   });
 
   it('различает «Пропустить сейчас» и «Всегда пропускать» в ru/en и даёт превью урона для Адского возмездия', () => {

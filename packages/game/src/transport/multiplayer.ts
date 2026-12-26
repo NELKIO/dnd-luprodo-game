@@ -48,8 +48,8 @@ export type MultiplayerMessage =
   | ({ t: 'submitCommand' } & Submission)
   | ({ t: 'commandBroadcast'; stateHash: string } & Submission)
   | { t: 'commandRejected'; seq: number; reasons: Reason[] }
-  | { t: 'resyncRequest' }
-  | { t: 'resyncState'; seq: number; state: GameState; stateHash: string; events: GameEvent[] }
+  | { t: 'resyncRequest'; resyncId?: number }
+  | { t: 'resyncState'; resyncId?: number; seq: number; state: GameState; stateHash: string; events: GameEvent[] }
   | { t: 'ping' | 'pong'; nonce: string };
 export interface SocketLike {
   send(data: string): void;
@@ -207,12 +207,13 @@ export function createMemoryRoomRelay(options: MemoryRoomOptions = {}) {
     const state = lobby();
     if (state) broadcast({ t: 'lobby', lobby: state });
   }
-  function snapshot(peer: Peer) {
+  function snapshot(peer: Peer, resyncId?: number) {
     if (!match || status === 'lobby') return;
     const state = structuredClone(match.state);
     stripBias(state);
     peer.deliver({
       t: 'resyncState',
+      ...(resyncId !== undefined ? { resyncId } : {}),
       seq,
       state,
       stateHash: stateHash(state),
@@ -358,7 +359,7 @@ export function createMemoryRoomRelay(options: MemoryRoomOptions = {}) {
         start();
         break;
       case 'resyncRequest':
-        snapshot(peer);
+        snapshot(peer, m.resyncId);
         break;
       case 'ping':
         peer.deliver({ t: 'pong', nonce: m.nonce });
@@ -453,6 +454,7 @@ export function createMultiplayerTransport(
   let confirmedHash: string | undefined;
   let closed = false;
   let syncing = false;
+  let resyncId = 0;
   let snapshotRetries = 0;
   let sending = false;
   let failure: CommandResult | undefined;
@@ -461,7 +463,7 @@ export function createMultiplayerTransport(
     if (closed) return;
     syncing = true;
     pending.length = 0;
-    send({ t: 'resyncRequest' });
+    send({ t: 'resyncRequest', resyncId: ++resyncId });
   }
   function mismatch(at: number, expected: string, actual: string) {
     if (sending) failure = reject('desync');
@@ -472,7 +474,10 @@ export function createMultiplayerTransport(
     const m = parse(data);
     if (closed || !m) return;
     if (m.t === 'resyncState') {
-      if (!Number.isSafeInteger(m.seq) || m.seq < 0 || (!syncing && m.seq < seq)) return;
+      if (!Number.isSafeInteger(m.seq) || m.seq < 0) return;
+      // Only a reply to this exact request can confirm a server restart (lower seq).
+      const currentReply = syncing && m.resyncId === resyncId;
+      if (!currentReply && (m.resyncId !== undefined || m.seq < seq)) return;
       stripBias(m.state);
       const valid = isGameState(m.state) && m.state.mapId === opts.map.def.id && Array.isArray(m.events);
       const actual = valid ? stateHash(m.state) : 'invalid';

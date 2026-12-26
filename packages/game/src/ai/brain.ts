@@ -25,6 +25,13 @@ import { inAntimagic, spellBlocked } from './magic';
 import { scoreCandidates } from './score';
 import { hasControlEffect } from './tactics';
 
+/** Probes, checkpoints and live play must replay the same AI decisions before a player prompt. */
+export function applyWithAiReactions(state: GameState, cmd: Command, content: ContentBundle, map: CompiledMap) {
+  return applyCommand(state, cmd, content, map, {
+    decideAiReaction: (st, pr) => evaluateAiReaction(st, pr, content, map),
+  });
+}
+
 export interface AiReactionOptions {
   /** Разрешить принимать решение за персонажа игрока (для автопилота в сценариях и тестах). */
   anyController?: boolean;
@@ -45,7 +52,7 @@ export function chooseAiCommand(
   const ranked = scoreCandidates(state, actorId, content, map);
   for (const cand of ranked) {
     if (cand.score <= 0) break;
-    const probe = applyCommand(state, cand.cmd, content, map);
+    const probe = applyWithAiReactions(state, cand.cmd, content, map);
     if (probe.ok) return cand.cmd;
   }
 
@@ -377,7 +384,7 @@ export function chooseAiReaction(
 
   if (chosen.t === 'reaction' && validateReactionDecision(state, chosen).ok) {
     if (prompt.resume === undefined) return chosen;
-    const probe = applyCommand(state, chosen, content, map);
+    const probe = applyWithAiReactions(state, chosen, content, map);
     if (probe.ok) return chosen;
   }
   return decline;

@@ -1,5 +1,14 @@
 import type { Command, Creature, GameState, PlayerId } from '@luprodo/rules';
 
+/** Match sides are permanent; input permissions below follow current control instead. */
+export function matchSide(c: Creature) {
+  const original = c.statuses.find((s) => typeof s.params?.origFaction === 'string')?.params;
+  return {
+    faction: original?.origFaction ?? c.faction,
+    controller: original?.origController ?? c.controller,
+  };
+}
+
 export function controllable(c: Creature | undefined, player?: PlayerId, state?: GameState): boolean {
   if (!c || c.controller === 'ai') return false;
   if (player === undefined || c.controller === player) return true;

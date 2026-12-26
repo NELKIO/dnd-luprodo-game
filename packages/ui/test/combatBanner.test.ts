@@ -281,6 +281,18 @@ describe('CombatBanner & adjusted roll log', () => {
       );
       expect(dwBanner[0]?.tone).toBe('good');
       expect(tRu(dwBanner[0]?.subtitle ?? '')).toContain('1 ОЗ');
+      for (const [i, reason] of ['dispelled', 'expired', 'triggered'].entries()) {
+        const banners = extractCombatBanners(
+          [{ seq: 51 + i, t: 'statusRemoved', target: wizId, statusId: 'deathWard', instanceId: 'st-dw', reason }],
+          dwState,
+          bundle,
+          tracker,
+        );
+        expect(
+          banners.map((b) => b.icon),
+          reason,
+        ).toEqual(reason === 'triggered' ? ['death-ward'] : []);
+      }
 
       // Concentration lost
       const concBanner = extractCombatBanners(

@@ -566,8 +566,9 @@
   letter-spacing: normal;
 }
 .lp-mobile .lp-reaction__options .lp-seg {
-  flex-wrap: wrap;
-  flex-basis: 180px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  flex-basis: 220px;
 }
 
 /* Non-blocking combat feedback. Only actionable toasts capture a tap. */

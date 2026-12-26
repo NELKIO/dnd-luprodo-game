@@ -421,6 +421,52 @@ describe('3D wallBlocks, bladeBarrierCover, hazardObscures (P1-3 / P1-4)', () =>
 });
 
 describe('mapView solid wall integration (P1-4)', () => {
+  const verticalWall = (x: number): HazardInstance => ({
+    id: 'wall',
+    hazard: 'wallOfStone',
+    shape: 'line',
+    center: v(x, 0, 1),
+    end: v(x, 0, 11),
+    radius: 10,
+    width: 0.3,
+    spellLevel: 5,
+  });
+  it('keeps a projectile barrier in the gap between disjoint antimagic fields', () => {
+    const mages = [5, 14].map((x) => {
+      const mage = makeCreature(`mage${x}`, x, 0, 6);
+      mage.statuses.push({
+        id: `field${x}`,
+        statusId: 'antimagicField',
+        sourceId: mage.id,
+        duration: 'permanent',
+        appliedSeq: 1,
+      });
+      return mage;
+    });
+    const state = makeState(mages, [verticalWall(9.25)]);
+    for (const [a, b] of [
+      [5, 17],
+      [5, 11],
+      [8, 10],
+    ] as const) {
+      expect(wallBlocks(state, makeContent(), v(a, 0, 6), v(b, 0, 6), 'blocksProjectiles')).toBe(true);
+    }
+    state.hazards = [verticalWall(7)];
+    expect(wallBlocks(state, makeContent(), v(5, 0, 6), v(8, 0, 6), 'blocksProjectiles')).toBe(false);
+  });
+  it('invalidates the wall raster across a sub-millimetre cell boundary', () => {
+    const def = makeMapDef({
+      brushes: [{ id: 'floor', kind: 'floor', min: v(0, -0.2, 0), max: v(12, 0, 12), material: 'stone' }],
+    });
+    const base = compileMap(def);
+    const first = mapView(base, { props: {}, hazards: [verticalWall(9.6498)] });
+    const moved = { props: {}, hazards: [verticalWall(9.6502)] };
+    const second = mapView(base, moved);
+    const cell = 12 * base.cols + 18;
+    expect(first.walkable[cell]).toBe(0);
+    expect(second.walkable[cell]).toBe(1);
+    expect(second.walkable).toEqual(mapView(compileMap(def), moved).walkable);
+  });
   it('clips wall cells and sight only inside a moving field or a directional globe', () => {
     const map = compileMap(
       makeMapDef({

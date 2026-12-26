@@ -16,7 +16,6 @@ import type {
   Vec3,
 } from '@luprodo/rules';
 import {
-  applyCommand,
   applyStoryEffects,
   BASE_REACH,
   checkCombatEnd,
@@ -30,7 +29,7 @@ import {
   toMeters,
   validateAction,
 } from '@luprodo/rules';
-import { chooseAiCommand, chooseAiReaction } from '../ai/brain';
+import { applyWithAiReactions, chooseAiCommand, chooseAiReaction } from '../ai/brain';
 import { actionIds, approachPoint, areaTargets, atPosition, EPS, planPath, ring } from '../rulesAdapter';
 import type { CheckpointId, CheckpointUi, RecordedFixture } from '../types';
 
@@ -70,7 +69,7 @@ function createRunner(state: GameState, log: GameEvent[], content: ContentBundle
     content,
     map,
     run(cmd) {
-      const r = applyCommand(runner.state, cmd, content, map);
+      const r = applyWithAiReactions(runner.state, cmd, content, map);
       if (!r.ok) {
         throw new Error(`checkpoint.cmdFailed(${cmd.t}): ${JSON.stringify(r.reasons)}`);
       }
@@ -79,7 +78,7 @@ function createRunner(state: GameState, log: GameEvent[], content: ContentBundle
       return r.events;
     },
     tryRun(cmd) {
-      const r = applyCommand(runner.state, cmd, content, map);
+      const r = applyWithAiReactions(runner.state, cmd, content, map);
       if (!r.ok) return false;
       runner.state = r.state;
       runner.log.push(...r.events);

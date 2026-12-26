@@ -340,7 +340,7 @@ export const apexCreatures: CreatureTemplate[] = [
       ...common,
     ],
     modelKey: 'proc:solarSeraph',
-    portrait: 'arch-cleric',
+    portrait: 'solar-seraph',
   }),
   A.creature('dreadLichSovereign', {
     ...basic,
@@ -355,7 +355,7 @@ export const apexCreatures: CreatureTemplate[] = [
     proficiencies: saves('con', 'int', 'wis'),
     senses: [...sight],
     immunities: ['poison', 'necrotic', 'cold'],
-    conditionImmunities: ['charmed', 'frightened', 'paralyzed'],
+    conditionImmunities: ['charmed', 'frightened', 'paralyzed', 'poisoned'],
     spellcasting: { ability: 'int' },
     resources: pools(3, 4, 0, 3, 0, 2, 2, 1, 1),
     actions: [
@@ -374,7 +374,7 @@ export const apexCreatures: CreatureTemplate[] = [
     ],
     reactions: ['shield', 'counterspell', 'opportunityAttack'],
     modelKey: 'proc:dreadLichSovereign',
-    portrait: 'dark-archmage',
+    portrait: 'dread-lich',
   }),
   A.creature('abyssalBalorOverlord', {
     ...basic,
@@ -392,8 +392,9 @@ export const apexCreatures: CreatureTemplate[] = [
     features: ['crimsonAirborne', 'balorInferno'],
     resources: pools(3, 0, 0, 0, 0, 0, 0, 0, 1),
     actions: ['balorCombo', 'balorLongsword', 'balorWhip', 'epicTeleport', 'incendiaryCloud', 'earthquake', ...common],
+    conditionImmunities: ['poisoned'],
     modelKey: 'proc:abyssalBalorOverlord',
-    portrait: 'iron-king',
+    portrait: 'abyssal-balor',
   }),
   A.creature('imperialEclipseEmperor', {
     ...basic,
@@ -420,8 +421,9 @@ export const apexCreatures: CreatureTemplate[] = [
       ...common,
     ],
     reactions: ['opportunityAttack', 'counterspell'],
+    conditionImmunities: ['charmed', 'frightened'],
     modelKey: 'proc:imperialEclipseEmperor',
-    portrait: 'iron-king',
+    portrait: 'imperial-emperor',
   }),
   A.creature('stormTempestGiant', {
     ...basic,
@@ -447,8 +449,9 @@ export const apexCreatures: CreatureTemplate[] = [
       'whirlwind',
       ...common,
     ],
+    conditionImmunities: ['frightened'],
     modelKey: 'proc:stormTempestGiant',
-    portrait: 'iron-king',
+    portrait: 'storm-giant',
   }),
   A.creature('vampireDreadLord', {
     ...basic,
@@ -475,7 +478,7 @@ export const apexCreatures: CreatureTemplate[] = [
       ...common,
     ],
     modelKey: 'proc:vampireDreadLord',
-    portrait: 'arch-rogue',
+    portrait: 'vampire-lord',
   }),
   A.creature('starspawnBeholder', {
     ...basic,
@@ -501,7 +504,7 @@ export const apexCreatures: CreatureTemplate[] = [
       ...common,
     ],
     modelKey: 'proc:starspawnBeholder',
-    portrait: 'dark-archmage',
+    portrait: 'astral-eye-tyrant',
   }),
   A.creature('adultCrimsonDragon', {
     ...basic,
@@ -529,7 +532,8 @@ export const apexCreatures: CreatureTemplate[] = [
       'divineWord',
       ...common,
     ],
+    conditionImmunities: ['frightened'],
     modelKey: 'proc:adultCrimsonDragon',
-    portrait: 'iron-king',
+    portrait: 'crimson-dragon',
   }),
 ];

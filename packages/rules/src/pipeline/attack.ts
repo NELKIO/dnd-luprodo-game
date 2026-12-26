@@ -659,11 +659,12 @@ function attackOnce(
     applyRangedSuddenStrike(draft, session, a.id, t.id, req, performAttack, out);
     if (draft.entities[t.id]) finishPassage(draft, session, a, t, out);
   } else {
-    if (
+    const potent =
       content.actions[req.action]?.spell?.level === 0 &&
-      collectModifiers(draft, a.id, content).some((m) => m.mod.m === 'tag' && m.mod.tags.includes('potentCantrip'))
-    ) {
+      collectModifiers(draft, a.id, content).find((m) => m.mod.m === 'tag' && m.mod.tags.includes('potentCantrip'));
+    if (potent) {
       const groups = halve(rollGroups(draft, content, damageFx, ctx));
+      for (const group of groups) for (const part of group.parts) part.label = potent.label;
       if (groups.length)
         dealt = dealDamage(
           draft,

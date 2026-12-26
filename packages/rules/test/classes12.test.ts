@@ -23,6 +23,7 @@ import {
   queries,
   validateAction,
 } from '../src';
+import { required } from './fixtures/campaign';
 import { seedWhere } from './fixtures/duel';
 import { brush, makeMapDef, v } from './fixtures/miniMap';
 
@@ -518,7 +519,7 @@ describe('Бард (Bard + Lore)', () => {
 
     // Move foe adjacent to bard and attack → disadvantage, then status clears!
     const sFoe = run(mock.state, { t: 'endTurn', actor: 'bard' }, content, map);
-    sFoe.state.entities.foe!.pos = v(9.5, 0, 10);
+    required(sFoe.state.entities.foe).pos = v(9.5, 0, 10);
     const foeAtk = run(
       sFoe.state,
       { t: 'useAction', actor: 'foe', action: 'meleeAttack', targets: { entities: ['bard'] } },
@@ -606,7 +607,7 @@ describe('Бард (Bard + Lore)', () => {
     expect(atk.state.pendingReaction?.reaction).toBe('cuttingWords');
     const resolved = run(
       atk.state,
-      { t: 'reaction', promptId: atk.state.pendingReaction!.id, accept: true },
+      { t: 'reaction', promptId: required(atk.state.pendingReaction).id, accept: true },
       content,
       map,
     );
@@ -669,11 +670,12 @@ describe('Друид (Druid + Moon)', () => {
     // Moon Druid gets 3 × level (15) > base Druid level (5)
     expect(mShape.state.entities.druid?.hp.temp).toBe(15);
     expect(b1.state.entities.druid?.hp.temp).toBe(5);
-    expect(mShape.state.entities.druid!.hp.temp).toBeGreaterThan(b1.state.entities.druid!.hp.temp);
+    const shapedDruid = required(mShape.state.entities.druid);
+    expect(shapedDruid.hp.temp).toBeGreaterThan(required(b1.state.entities.druid).hp.temp);
 
     expect(queries.speed(mShape.state, 'druid', c2)).toBe(15);
     expect(queries.ac(mShape.state, 'druid', c2)).toBe(17);
-    expect(ownActions(mShape.state, mShape.state.entities.druid!, c2)).toContain('direBite');
+    expect(ownActions(mShape.state, shapedDruid, c2)).toContain('direBite');
     const bite = run(
       mShape.state,
       { t: 'useAction', actor: 'druid', action: 'direBite', targets: { entities: ['foe'] } },
@@ -982,13 +984,13 @@ describe('Монах (Monk + Open Hand)', () => {
     // Decline vs Accept comparison
     const declined = run(
       enemyHit.state,
-      { t: 'reaction', promptId: enemyHit.state.pendingReaction!.id, accept: false },
+      { t: 'reaction', promptId: required(enemyHit.state.pendingReaction).id, accept: false },
       cDef,
       mDef,
     );
     const accepted = run(
       enemyHit.state,
-      { t: 'reaction', promptId: enemyHit.state.pendingReaction!.id, accept: true },
+      { t: 'reaction', promptId: required(enemyHit.state.pendingReaction).id, accept: true },
       cDef,
       mDef,
     );
@@ -1167,7 +1169,7 @@ describe('Колдун (Warlock + Fiend)', () => {
     );
     expect(hexed.state.entities.foe2?.statuses.some((s) => s.statusId === 'hex')).toBe(true);
 
-    const beforeX = hexed.state.entities.foe2!.pos.x;
+    const beforeX = required(hexed.state.entities.foe2).pos.x;
     const blast = run(
       hexed.state,
       { t: 'useAction', actor: 'wl', action: 'eldritchBlast', targets: { entities: ['foe2'] } },
@@ -1178,13 +1180,14 @@ describe('Колдун (Warlock + Fiend)', () => {
     const forceDmg = dmgs.find((d) => d.type === 'force');
     const necroDmg = dmgs.find((d) => d.type === 'necrotic');
     expect(forceDmg).toBeDefined();
-    expect(forceDmg!.parts.flatMap((p) => p.rolls)).toHaveLength(1);
+    const forceRolls = required(forceDmg).parts.flatMap((p) => p.rolls);
+    expect(forceRolls).toHaveLength(1);
     expect(eventsOf(blast.events, 'roll').filter((x) => x.roll.kind === 'attack')).toHaveLength(2);
-    const forceDiceSum = forceDmg!.parts.flatMap((p) => p.rolls).reduce((a, b) => a + b, 0);
-    expect(forceDmg!.amount).toBe(forceDiceSum + 4); // Agonizing Blast +4 CHA!
+    const forceDiceSum = forceRolls.reduce((a, b) => a + b, 0);
+    expect(required(forceDmg).amount).toBe(forceDiceSum + 4); // Agonizing Blast +4 CHA!
     expect(necroDmg?.parts[0]?.dice).toBe('1d6'); // Hex +1d6 necrotic!
     // Repelling Blast pushes enemy 3m away!
-    expect(blast.state.entities.foe2!.pos.x - beforeX).toBeCloseTo(
+    expect(required(blast.state.entities.foe2).pos.x - beforeX).toBeCloseTo(
       Math.min(5.9, 3 * dmgs.filter((x) => x.type === 'force').length), // edge of the arena
       1,
     );
@@ -1242,7 +1245,7 @@ describe('Колдун (Warlock + Fiend)', () => {
 
     // Ranged hit does NOT trigger cold retaliation (move foe out of melee first)
     const foeTurnRanged = run(armored.state, { t: 'endTurn', actor: 'wl' }, content, map);
-    foeTurnRanged.state.entities.foe!.pos = v(16, 0, 10);
+    required(foeTurnRanged.state.entities.foe).pos = v(16, 0, 10);
     const rangedHit = run(
       foeTurnRanged.state,
       { t: 'useAction', actor: 'foe', action: 'rangedAttack', targets: { entities: ['wl'] } },
@@ -1261,12 +1264,12 @@ describe('Колдун (Warlock + Fiend)', () => {
     );
     const coldRetaliation = eventsOf(meleeHit.events, 'damage').find((d) => d.target === 'foe' && d.type === 'cold');
     expect(coldRetaliation?.amount).toBe(15);
-    expect(meleeHit.state.entities.wl!.hp.temp).toBeGreaterThan(0); // dagger didn't break 15 temp HP
+    expect(required(meleeHit.state.entities.wl).hp.temp).toBeGreaterThan(0); // dagger didn't break 15 temp HP
     expect(meleeHit.state.entities.wl?.statuses.some((s) => s.statusId === 'armorOfAgathys')).toBe(true);
 
     // Drop temp HP to 1, hit again → breaking melee hit STILL deals 15 cold, then status vanishes!
-    meleeHit.state.entities.wl!.hp.temp = 1;
-    meleeHit.state.combat!.turn.actionUsed = 0;
+    required(meleeHit.state.entities.wl).hp.temp = 1;
+    required(meleeHit.state.combat).turn.actionUsed = 0;
     const breakingHit = run(
       meleeHit.state,
       { t: 'useAction', actor: 'foe', action: 'meleeAttack', targets: { entities: ['wl'] } },
@@ -1280,7 +1283,7 @@ describe('Колдун (Warlock + Fiend)', () => {
     expect(breakingHit.state.entities.wl?.statuses.some((s) => s.statusId === 'armorOfAgathys')).toBe(false);
 
     // Next melee hit after temp HP gone → NO retaliation!
-    breakingHit.state.combat!.turn.actionUsed = 0;
+    required(breakingHit.state.combat).turn.actionUsed = 0;
     const postBreak = run(
       breakingHit.state,
       { t: 'useAction', actor: 'foe', action: 'meleeAttack', targets: { entities: ['wl'] } },
@@ -1330,7 +1333,7 @@ describe('Новые боевые заговоры D&D 2024 (реальные э
       map,
     );
     expect(ct.state.entities.foe?.statuses.some((s) => s.statusId === 'chillTouch')).toBe(true);
-    const hpAfterHit = ct.state.entities.foe!.hp.current;
+    const hpAfterHit = required(ct.state.entities.foe).hp.current;
     const foeTurn = run(ct.state, { t: 'endTurn', actor: 'caster' }, content, map);
     const healTry = run(
       foeTurn.state,
@@ -1342,14 +1345,14 @@ describe('Новые боевые заговоры D&D 2024 (реальные э
 
     // Thorn Whip pulls target 3m closer!
     const farState = structuredClone(state);
-    farState.entities.foe!.pos = v(15, 0, 10);
+    required(farState.entities.foe).pos = v(15, 0, 10);
     const whip = run(
       farState,
       { t: 'useAction', actor: 'caster', action: 'thornWhip', targets: { entities: ['foe'] } },
       content,
       map,
     );
-    expect(15 - whip.state.entities.foe!.pos.x).toBeCloseTo(3, 1);
+    expect(15 - required(whip.state.entities.foe).pos.x).toBeCloseTo(3, 1);
 
     // Mind Sliver applies -1d4 to next save and consumes on saveRolled!
     // Mind Sliver rolls 1d6 damage first, then d20 INT save!
@@ -1375,7 +1378,7 @@ describe('Новые боевые заговоры D&D 2024 (реальные э
       map,
     );
     expect(ms.state.entities.foe?.statuses.some((s) => s.statusId === 'mindSliver')).toBe(true);
-    ms.state.combat!.turn.actionUsed = 0;
+    required(ms.state.combat).turn.actionUsed = 0;
     const nextSave = run(
       ms.state,
       { t: 'useAction', actor: 'caster', action: 'sacredFlame', targets: { entities: ['foe'] } },
@@ -1386,8 +1389,8 @@ describe('Новые боевые заговоры D&D 2024 (реальные э
       (m) => typeof m.label === 'string' && m.label.includes('mindSliver'),
     );
     expect(saveMod).toBeDefined();
-    expect(saveMod!.value).toBeLessThanOrEqual(-1);
-    expect(saveMod!.value).toBeGreaterThanOrEqual(-4);
+    expect(required(saveMod).value).toBeLessThanOrEqual(-1);
+    expect(required(saveMod).value).toBeGreaterThanOrEqual(-4);
     expect(nextSave.state.entities.foe?.statuses.some((s) => s.statusId === 'mindSliver')).toBe(false);
   });
 
@@ -1432,8 +1435,8 @@ describe('Новые боевые заговоры D&D 2024 (реальные э
       (m) => typeof m.label === 'string' && m.label.includes('bladeWard'),
     );
     expect(wardMod).toBeDefined();
-    expect(wardMod!.value).toBeLessThanOrEqual(-1);
-    expect(wardMod!.value).toBeGreaterThanOrEqual(-4);
+    expect(required(wardMod).value).toBeLessThanOrEqual(-1);
+    expect(required(wardMod).value).toBeGreaterThanOrEqual(-4);
 
     // True Strike, Starry Wisp, Poison Spray, Word of Radiance, Acid Splash, Thunderclap, Guidance, Resistance all execute cleanly!
     const ts = run(
@@ -1514,12 +1517,13 @@ describe('Системные фиксы: throwPotion, offhandAttack, смерт�
     ]);
 
     // Put ally at 0 HP downed + unconscious, ally2 wounded at 10 HP
-    state.entities.ally!.hp.current = 0;
-    state.entities.ally!.life.state = 'downed';
+    const downed = required(state.entities.ally);
+    downed.hp.current = 0;
+    downed.life.state = 'downed';
     applyStatus(state, 'ally', 'unconscious', { sourceId: 'ally', params: { zeroHp: true } }, content, []);
-    state.entities.ally2!.hp.current = 10;
+    required(state.entities.ally2).hp.current = 10;
 
-    const potionId = state.entities.hero!.inventory[0]!;
+    const potionId = required(state.entities.hero?.inventory[0]);
     const thrown = run(
       state,
       { t: 'useAction', actor: 'hero', action: 'throwPotion', itemId: potionId, targets: { point: v(11.5, 0, 10) } },
@@ -1527,8 +1531,8 @@ describe('Системные фиксы: throwPotion, offhandAttack, смерт�
       map,
     );
     expect(thrown.state.entities.ally?.life.state).toBe('alive');
-    expect(thrown.state.entities.ally!.hp.current).toBeGreaterThanOrEqual(4);
-    expect(thrown.state.entities.ally2!.hp.current).toBeGreaterThan(10);
+    expect(required(thrown.state.entities.ally).hp.current).toBeGreaterThanOrEqual(4);
+    expect(required(thrown.state.entities.ally2).hp.current).toBeGreaterThan(10);
     expect(thrown.state.entities.hero?.inventory).not.toContain(potionId);
   });
 
@@ -1600,8 +1604,9 @@ describe('Системные фиксы: throwPotion, offhandAttack, смерт�
     // Next round skips dead foe; killing foe2 immediately triggers victory!
     const backToWl = run(suicide.state, { t: 'endTurn', actor: 'foe2' }, content, map);
     expect(backToWl.state.combat?.turn.actorId).toBe('wl');
-    backToWl.state.entities.foe2!.hp.current = 1;
-    backToWl.state.entities.foe2!.pos = v(11.5, 0, 10);
+    const lastFoe = required(backToWl.state.entities.foe2);
+    lastFoe.hp.current = 1;
+    lastFoe.pos = v(11.5, 0, 10);
     const win = run(
       backToWl.state,
       { t: 'useAction', actor: 'wl', action: 'unarmedStrike', targets: { entities: ['foe2'] } },
@@ -1625,10 +1630,10 @@ describe('Системные фиксы: throwPotion, offhandAttack, смерт�
 
     // Move group forward along +Z
     const moved = run(state, { t: 'moveTo', actor: 'hero', dest: v(12, 0, 16), group: true }, content, map);
-    const leaderPos = moved.state.entities.hero!.pos;
-    const f1 = moved.state.entities.ally!.pos;
-    const f2 = moved.state.entities.ally2!.pos;
-    const f3 = moved.state.entities.ally3!.pos;
+    const leaderPos = required(moved.state.entities.hero).pos;
+    const f1 = required(moved.state.entities.ally).pos;
+    const f2 = required(moved.state.entities.ally2).pos;
+    const f3 = required(moved.state.entities.ally3).pos;
 
     // Wingmen stand on opposite flanks (lateral spread > 1.5m — wedge, not single-file train!)
     expect(Math.abs(f1.x - f2.x)).toBeGreaterThan(1.5);
@@ -1636,17 +1641,20 @@ describe('Системные фиксы: throwPotion, offhandAttack, смерт�
     const pts = [leaderPos, f1, f2, f3];
     for (let i = 0; i < pts.length; i++) {
       for (let j = i + 1; j < pts.length; j++) {
-        expect(flatDistance(pts[i]!, pts[j]!)).toBeGreaterThanOrEqual(footprintRadius('medium') * 2 - 0.05);
+        expect(flatDistance(required(pts[i]), required(pts[j]))).toBeGreaterThanOrEqual(
+          footprintRadius('medium') * 2 - 0.05,
+        );
       }
     }
 
     // Pass-through ally: place ally directly between hero and destination → path succeeds through ally!
     const passState = structuredClone(moved.state);
-    passState.entities.hero!.pos = v(10, 0, 10);
-    passState.entities.ally!.pos = v(12, 0, 10);
-    passState.entities.ally2!.pos = v(4, 0, 4);
-    passState.entities.ally3!.pos = v(4, 0, 8);
-    const { blockedBy, passableOccupants } = movementBlockers(passState, passState.entities.hero!);
+    const walker = required(passState.entities.hero);
+    walker.pos = v(10, 0, 10);
+    required(passState.entities.ally).pos = v(12, 0, 10);
+    required(passState.entities.ally2).pos = v(4, 0, 4);
+    required(passState.entities.ally3).pos = v(4, 0, 8);
+    const { blockedBy, passableOccupants } = movementBlockers(passState, walker);
     const throughPath = findPath(map, v(10, 0, 10), v(14, 0, 10), {
       radius: footprintRadius('medium'),
       blockedBy,
@@ -1663,8 +1671,8 @@ describe('Системные фиксы: throwPotion, offhandAttack, смерт�
     expect(ontoAlly).toBeNull();
 
     // Overlap escape: hero starts overlapping an enemy/ally → can STILL path out to a free point!
-    passState.entities.hero!.pos = v(12.1, 0, 10);
+    walker.pos = v(12.1, 0, 10);
     const escaped = run(passState, { t: 'moveTo', actor: 'hero', dest: v(15, 0, 10) }, content, map);
-    expect(flatDistance(escaped.state.entities.hero!.pos, v(15, 0, 10))).toBeLessThan(0.1);
+    expect(flatDistance(required(escaped.state.entities.hero).pos, v(15, 0, 10))).toBeLessThan(0.1);
   });
 });

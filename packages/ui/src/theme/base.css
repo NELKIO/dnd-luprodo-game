@@ -1008,7 +1008,7 @@
 .lp-topbar__turn {
   color: var(--ui-text);
   font-weight: 600;
-  max-width: 150px;
+  max-width: 230px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1456,7 +1456,7 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  width: 50px;
+  width: 62px;
   transition: width var(--ui-dur) var(--ui-ease);
 }
 .lp-init.is-linked {
@@ -4408,7 +4408,8 @@
 /* ─── Реакция (UX-5) ────────────────────────────────────────────────────── */
 .lp-reaction-wrap {
   position: absolute;
-  right: 16px;
+  /* Leave the right-hand combat log column available while deciding. */
+  right: 396px;
   top: 76px;
   max-width: min(440px, 41%);
   max-height: calc(100% - 340px);
@@ -5930,6 +5931,11 @@
   pointer-events: auto;
   animation: lp-tip-in 120ms ease-out;
 }
+/* Touch previews are passive; only a pinned card may consume taps. */
+.lp-mobile .lp-tip:not(.is-pinned),
+.lp-mobile .lp-tip:not(.is-pinned) * {
+  pointer-events: none;
+}
 @keyframes lp-tip-in {
   from {
     opacity: 0;
@@ -5954,7 +5960,7 @@
   align-items: flex-start;
   gap: 10px;
 }
-.lp-tip__head > .lp-icon {
+.lp-tip__head > :is(.lp-icon, .lp-portrait-img) {
   flex: none;
   width: 44px;
   height: 44px;

@@ -382,7 +382,10 @@ async function findAndClickHotbarButton(
   expectedRomanLevel?: string,
 ): Promise<void> {
   const fullLabel = meta.weaponName ? `${meta.name} (${meta.weaponName})` : meta.name;
-  const labelRe = new RegExp(`^(?:${escapeRegExp(fullLabel)}|${escapeRegExp(meta.name)}(?:\\s*\\([^)]*\\))?)$`, 'i');
+  const labelRe = new RegExp(
+    `^(?:${escapeRegExp(fullLabel)}|${escapeRegExp(meta.name)}(?:\\s*\\([^)]*\\))?)(?: · (?:Мистический арканум|Mystic Arcanum) .*)?$`,
+    'i',
+  );
   const tryTabs = [preferredTabRe, TAB_ALL_RE];
   for (const tabRe of tryTabs) {
     const tabBtn = page.locator('.lp-hotbar__tabs [role="tab"]', { hasText: tabRe }).first();

@@ -2,8 +2,9 @@
  * Локальный транспорт этапа 0: применяет команды напрямую к детерминированному ядру `@luprodo/rules`.
  */
 import type { Command, CommandResult, CompiledMap, ContentBundle, GameState } from '@luprodo/rules';
-import { applyCommand, emit } from '@luprodo/rules';
-import { evaluateAiReaction } from '../ai/brain';
+import { emit } from '@luprodo/rules';
+import { applyWithAiReactions } from '../ai/brain';
+import { matchSide } from '../control';
 
 /** Unlike the campaign, a match ends when either side cannot continue (including stable, downed PCs). */
 export function applySessionCommand(
@@ -12,15 +13,12 @@ export function applySessionCommand(
   content: ContentBundle,
   map: CompiledMap,
 ): CommandResult {
-  const result = applyCommand(state, cmd, content, map, {
-    decideAiReaction: (st, pr) => evaluateAiReaction(st, pr, content, map),
-  });
+  const result = applyWithAiReactions(state, cmd, content, map);
   if (!result.ok || !state.scenarioId?.startsWith('battle-sim:')) return result;
   const next = result.state;
   const hasAlive = (originalFaction: 'party' | 'hostile') =>
     Object.values(next.entities).some((c) => {
-      const original = c.statuses.find((s) => typeof s.params?.origFaction === 'string')?.params?.origFaction;
-      return (original ?? c.faction) === originalFaction && !c.fled && !c.summon && c.life.state === 'alive';
+      return matchSide(c).faction === originalFaction && !c.fled && !c.summon && c.life.state === 'alive';
     });
   if (next.combat && !next.pendingReaction && (!hasAlive('hostile') || !hasAlive('party'))) {
     delete next.combat;
@@ -34,12 +32,8 @@ export function applySessionCommand(
     const betaWon =
       end.result === 'defeat' &&
       Object.values(next.entities).some((c) => {
-        const original = c.statuses.find((s) => typeof s.params?.origFaction === 'string')?.params;
-        return (
-          !c.summon &&
-          (original?.origFaction ?? c.faction) === 'hostile' &&
-          (original?.origController ?? c.controller) !== 'ai'
-        );
+        const side = matchSide(c);
+        return !c.summon && side.faction === 'hostile' && side.controller !== 'ai';
       });
     next.flags['scene.outcome'] = betaWon ? 'betaVictory' : end.result;
   }

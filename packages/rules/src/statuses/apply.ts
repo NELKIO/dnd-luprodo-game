@@ -144,8 +144,14 @@ function untrack(
   const i = conc.statusIds.indexOf(instanceId);
   if (i < 0) return;
   conc.statusIds.splice(i, 1);
+  endEmptyConcentration(draft, holder, content, out);
+}
+
+/** A spell may sustain a zone, summon or reusable action without a status. */
+export function endEmptyConcentration(draft: GameState, holder: EntityId, content: ContentBundle, out: GameEvent[]) {
+  const conc = draft.entities[holder]?.concentration;
   if (
-    conc.statusIds.length === 0 &&
+    conc?.statusIds.length === 0 &&
     !conc.markedId &&
     !draft.hazards.some((h) => h.concentrationOf === holder) &&
     !Object.values(draft.entities).some(
