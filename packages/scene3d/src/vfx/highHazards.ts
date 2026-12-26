@@ -2,6 +2,7 @@ import type { HazardInstance } from '@luprodo/rules';
 import * as THREE from 'three';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { WAVE2C_HAZARDS, wave2cHazard, wave2cSurfaceShape } from './wave2cHazards';
+import { WAVE2D_HAZARDS, wave2dHazard, wave2dSurfaceShape } from './wave2dHazards';
 
 const V = THREE.Vector3;
 const finite = (n: number | undefined, fallback = 0): number => (n !== undefined && Number.isFinite(n) ? n : fallback);
@@ -9,6 +10,7 @@ const extent = (n: number | undefined, fallback: number): number =>
   THREE.MathUtils.clamp(finite(n, fallback), 0.05, 120);
 
 export const HIGH_HAZARDS = new Set([
+  ...WAVE2D_HAZARDS,
   ...WAVE2C_HAZARDS,
   'globeOfInvulnerability',
   'bladeBarrier',
@@ -26,6 +28,7 @@ export const HIGH_HAZARDS = new Set([
 ]);
 
 export function surfaceShape(h: HazardInstance): string {
+  if (WAVE2D_HAZARDS.has(h.hazard)) return wave2dSurfaceShape(h);
   if (WAVE2C_HAZARDS.has(h.hazard)) return wave2cSurfaceShape(h);
   return (
     h.shape ??
@@ -61,6 +64,7 @@ export interface BuiltHighHazard {
 
 /** Each zone owns its resources. Batches are static except for the animated instanced layer. */
 export function highHazard(h: HazardInstance, disposeGroup: (root: THREE.Group) => void): BuiltHighHazard {
+  if (WAVE2D_HAZARDS.has(h.hazard)) return wave2dHazard(h, disposeGroup);
   if (WAVE2C_HAZARDS.has(h.hazard)) return wave2cHazard(h, disposeGroup);
   const kind = h.hazard;
   const shape = surfaceShape(h);

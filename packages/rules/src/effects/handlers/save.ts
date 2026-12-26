@@ -92,7 +92,7 @@ export function saveEffect(
     effect.ability === 'dex' &&
     hasHalfDamageSave &&
     target.life.state === 'alive' &&
-    !activeStatusIds(target, content).has('incapacitated') &&
+    !activeStatusIds(target, content, draft).has('incapacitated') &&
     hasTag(draft, who, content, 'evasion');
   const warded =
     Boolean(spell) ||

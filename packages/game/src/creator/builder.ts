@@ -143,6 +143,15 @@ function defaultAsiFor(totals: Record<Ability, number>, primary: readonly Abilit
   return a && b ? { [a]: 1, [b]: 1 } : a ? { [a]: 1 } : {};
 }
 
+/** At the final ASI, finish the main stat first, then improve two modifiers if possible. */
+export function finalAsi(totals: Record<Ability, number>, primary: readonly Ability[]) {
+  const order = unique<Ability>([...primary, 'con', 'dex', 'wis', ...ABILITIES]);
+  const main = primary[0];
+  const [a, b] = order.filter((k) => totals[k] < 20 && totals[k] % 2 === 1);
+  if (a && b && (!main || totals[main] === 20 || a === main))
+    return { [a]: 1, [b]: 1 } as Partial<Record<Ability, number>>;
+  return defaultAsiFor(totals, order);
+}
 function validAsiDistribution(values: unknown): values is Partial<Record<Ability, number>> {
   if (!record(values) || !abilityMap(values)) return false;
   const nums = Object.values(values as Record<string, unknown>);
@@ -494,9 +503,11 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
       saves:
         cls.id === 'monk' && d.level >= 14
           ? [...ABILITIES]
-          : resilientAbility
-            ? unique([...cls.saves, resilientAbility])
-            : [...cls.saves],
+          : unique([
+              ...cls.saves,
+              ...(resilientAbility ? [resilientAbility] : []),
+              ...(features.includes('slipperyMind') ? (['wis', 'cha'] as const) : []),
+            ]),
       skills: ranks,
       weapons: opts.weapons,
       armor: opts.armor,
@@ -691,7 +702,7 @@ export function createDefaultDraft(
   for (const featLevel of choices.featLevels) {
     if (featLevel === 4) continue;
     if (choices.feats.includes('asi')) {
-      const slotAsi = defaultAsiFor(totals, order);
+      const slotAsi = featLevel === 16 ? finalAsi(totals, cls.primary) : defaultAsiFor(totals, order);
       const sum = Object.values(slotAsi).reduce((acc, n) => acc + (n ?? 0), 0);
       if (sum === 2) {
         extraFeats[featLevel] = { featId: 'asi', asiBonuses: slotAsi };
@@ -1166,7 +1177,19 @@ function seventhCirclePicks(classId: string): ActionId[] {
 }
 
 function highCirclePicks(classId: string, spellSlots: readonly number[]): ActionId[] {
-  return [...(spellSlots[6] ? seventhCirclePicks(classId) : []), ...(spellSlots[5] ? sixthCirclePicks(classId) : [])];
+  const eighth =
+    classId === 'cleric'
+      ? ['holyAura', 'sunburst']
+      : classId === 'druid'
+        ? ['sunburst', 'befuddlement']
+        : classId === 'wizard'
+          ? ['powerWordStun', 'maze']
+          : ['powerWordStun', 'sunburst'];
+  return [
+    ...(spellSlots[7] ? eighth : []),
+    ...(spellSlots[6] ? seventhCirclePicks(classId) : []),
+    ...(spellSlots[5] ? sixthCirclePicks(classId) : []),
+  ];
 }
 
 const ARCHETYPE_HIGH_SPELLS: readonly ActionId[] = [
@@ -1450,7 +1473,7 @@ export function createArchetypeDraft(
       for (const featLevel of opts.featLevels) {
         if (featLevel === 4) continue;
         if (opts.feats.includes('asi')) {
-          const slotAsi = defaultAsiFor(totals, order);
+          const slotAsi = featLevel === 16 ? finalAsi(totals, cls.primary) : defaultAsiFor(totals, order);
           const sum = Object.values(slotAsi).reduce((acc, n) => acc + (n ?? 0), 0);
           if (sum === 2) {
             rebuilt[featLevel] = { featId: 'asi', asiBonuses: slotAsi };
@@ -1492,6 +1515,7 @@ export function createArchetypeDraft(
       'eldritchMind',
       'lifedrinker',
       'devouringBlade',
+      'witchSight',
     ];
     d.invocationIds = unique([...build, ...opts.invocations])
       .filter((id) => opts.invocations.includes(id))
@@ -1540,7 +1564,7 @@ export function createArchetypeDraft(
       for (const featLevel of opts.featLevels) {
         if (featLevel <= 12) continue;
         if (opts.feats.includes('asi')) {
-          const slotAsi = defaultAsiFor(scores, order);
+          const slotAsi = featLevel === 16 ? finalAsi(scores, cls.primary) : defaultAsiFor(scores, order);
           const sum = Object.values(slotAsi).reduce((acc, n) => acc + (n ?? 0), 0);
           if (sum === 2) {
             d.extraFeats[featLevel] = { featId: 'asi', asiBonuses: slotAsi };

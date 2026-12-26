@@ -18,7 +18,7 @@ export function pickLegendaryAction(state: GameState, session: Session, boss: Cr
         relationOf(boss, t) === 'enemy' &&
         !isBanished(state, t, content) &&
         !isEnclosedSphere(state, t, content) &&
-        !charmedBy(boss, t.id, content) &&
+        !charmedBy(boss, t.id, content, state) &&
         evaluateCondition(
           { p: 'canSee', who: 'self', target: 'target' },
           { state, content, roles: { self: boss.id, target: t.id } },
@@ -37,24 +37,38 @@ export function pickLegendaryAction(state: GameState, session: Session, boss: Cr
       if (cmd) return cmd;
     }
   };
+  const grouped = () => enemies.filter((t) => creatureDistance(boss, t) <= 6 + 1e-6).length > 1;
+  const closeGap = (id: string, range: number) => {
+    for (const t of enemies) {
+      const dist = flatDistance(boss.pos, t.pos);
+      if (dist <= 2) continue;
+      const step = Math.min(range, dist - 2) / dist;
+      const x = boss.pos.x + (t.pos.x - boss.pos.x) * step,
+        z = boss.pos.z + (t.pos.z - boss.pos.z) * step;
+      const dash = legal(id, { point: { x, z, y: map ? groundHeightAt(map, x, z) : boss.pos.y } });
+      if (dash) return dash;
+    }
+  };
   switch (boss.templateId) {
+    case 'solarSeraph':
+      return (
+        (grouped() ? legal('searingBurst', {}) : undefined) ?? attack('seraphLongbow') ?? closeGap('epicTeleport', 17.9)
+      );
+    case 'dreadLichSovereign':
+      return (grouped() ? legal('disruptLife', {}) : undefined) ?? attack('lichTouch') ?? attack('lichBolt');
+    case 'abyssalBalorOverlord':
+      return attack('balorWhip') ?? closeGap('epicTeleport', 17.9);
+    case 'imperialEclipseEmperor':
+      return (
+        (grouped() ? legal('eclipseWave', {}) : undefined) ?? attack('eclipseGreatsword') ?? closeGap('shadowDash', 8.9)
+      );
     case 'stormTempestGiant':
       return enemies.filter((t) => creatureDistance(boss, t) <= 4.5).length > 1
         ? legal('thunderclapWave', {})
         : attack('tempestGreatsword');
     case 'vampireDreadLord': {
       const hit = attack(boss.hp.current < boss.hp.max ? 'vampireBite' : 'dreadClaw');
-      if (hit) return hit;
-      for (const t of enemies) {
-        const dist = flatDistance(boss.pos, t.pos);
-        if (dist <= 2) continue;
-        const step = Math.min(8.9, dist - 2) / dist;
-        const x = boss.pos.x + (t.pos.x - boss.pos.x) * step,
-          z = boss.pos.z + (t.pos.z - boss.pos.z) * step;
-        const dash = legal('shadowDash', { point: { x, z, y: map ? groundHeightAt(map, x, z) : boss.pos.y } });
-        if (dash) return dash;
-      }
-      return;
+      return hit ?? closeGap('shadowDash', 8.9);
     }
     case 'starspawnBeholder': {
       const rays = ['eyeRayDisintegration', 'eyeRayEnervation', 'eyeRayFear', 'eyeRayTelekinetic', 'eyeRayParalyzing'];

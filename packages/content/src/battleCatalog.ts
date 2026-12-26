@@ -30,7 +30,7 @@ export interface EncounterPresetMeta {
   readonly id: string;
   readonly nameKey: LocKey;
   readonly recommendedLevel: number;
-  readonly tier: 'starter' | 'standard' | 'hard' | 'elite';
+  readonly tier: 'starter' | 'standard' | 'hard' | 'elite' | 'epic';
   readonly templateIds: readonly string[];
 }
 
@@ -132,6 +132,10 @@ export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'vampireDreadLord', cr: 13, role: 'skirmisher' },
   { templateId: 'starspawnBeholder', cr: 14, role: 'boss' },
   { templateId: 'adultCrimsonDragon', cr: 14, role: 'boss' },
+  { templateId: 'solarSeraph', cr: 15, role: 'skirmisher' },
+  { templateId: 'dreadLichSovereign', cr: 15, role: 'boss' },
+  { templateId: 'abyssalBalorOverlord', cr: 16, role: 'boss' },
+  { templateId: 'imperialEclipseEmperor', cr: 16, role: 'boss' },
 ] as const;
 
 export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
@@ -309,5 +313,19 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     recommendedLevel: 14,
     tier: 'elite',
     templateIds: ['starspawnBeholder', 'stormTempestGiant', 'archmageOfEclipse', 'arcaneArchon'],
+  },
+  {
+    id: 'lichCitadel',
+    nameKey: 'ui.lobby.enc.lichCitadel',
+    recommendedLevel: 15,
+    tier: 'epic',
+    templateIds: ['dreadLichSovereign', 'solarSeraph', 'astralDreadKnight', 'vampireDreadLord'],
+  },
+  {
+    id: 'eclipseThrone',
+    nameKey: 'ui.lobby.enc.eclipseThrone',
+    recommendedLevel: 16,
+    tier: 'epic',
+    templateIds: ['imperialEclipseEmperor', 'abyssalBalorOverlord', 'archmageOfEclipse'],
   },
 ] as const;

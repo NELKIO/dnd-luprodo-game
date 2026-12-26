@@ -10,6 +10,7 @@
  * - Повторный вход того же триггера того же владельца во время его исполнения не срабатывает (собственное лечение
  *   Disciple of Life не запускает её снова).
  */
+import { suppressed } from '../combat/antimagic';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import type { EffectContext } from '../effects/context';
 import type { ContentBundle, EventType, Trigger } from '../types/content';
@@ -44,7 +45,7 @@ interface OwnedTrigger {
   slotLevel?: number;
 }
 
-function triggersOf(c: Creature, content: ContentBundle): OwnedTrigger[] {
+function triggersOf(state: GameState, c: Creature, content: ContentBundle): OwnedTrigger[] {
   const out: OwnedTrigger[] = [];
   for (const id of featuresOf(c, content)) {
     (content.features[id]?.triggers ?? []).forEach((trigger, i) => {
@@ -53,6 +54,7 @@ function triggersOf(c: Creature, content: ContentBundle): OwnedTrigger[] {
   }
   // Status boundary triggers already run in tickStatuses. Only features need dispatch here.
   for (const inst of c.statuses) {
+    if (suppressed(state, c, inst, content)) continue;
     (content.statuses[inst.statusId]?.triggers ?? []).forEach((trigger, i) => {
       out.push({
         key: `status:${inst.statusId}#${i}`,
@@ -77,7 +79,7 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
   if (!c || c.life.state === 'dead') return 0;
   const los = lineOfSightFn(draft, session.map);
   let fired = 0;
-  for (const { key, trigger: t, source, saveAction, slotLevel } of triggersOf(c, content)) {
+  for (const { key, trigger: t, source, saveAction, slotLevel } of triggersOf(draft, c, content)) {
     if ((f.on === 'turnStart' || f.on === 'turnEnd') && key.startsWith('status:')) continue;
     if (t.on !== f.on || (t.as !== undefined && t.as !== f.as)) continue;
     const guard = `${f.who}|${key}`;

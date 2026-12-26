@@ -551,7 +551,7 @@ describe('character creator draftOps', () => {
     expect(levelOptions(content, lock)?.invocations).not.toContain('lifedrinker');
     lock = valid(setLevel(content, lock, 9));
     expect(levelOptions(content, lock)?.invocations).toEqual(
-      catalog.invocations.map((f) => f.id).filter((id) => id !== 'devouringBlade'),
+      catalog.invocations.map((f) => f.id).filter((id) => id !== 'devouringBlade' && id !== 'witchSight'),
     );
     expect(lock.invocationIds).toHaveLength(7);
     lock = valid(setLevel(content, lock, 5));
@@ -870,7 +870,18 @@ describe('character creator draftOps', () => {
   });
 
   it('opens L11–12 with valid presets, spell slots, Wizard spellbook cap and smart VI picks', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(14);
+    expect(MAX_PLAYABLE_LEVEL).toBe(16);
+    const lock16 = setLevel(content, newDraft(content, 'Nyx', 'warlock'), 16);
+    expect(lock16.mysticArcanum?.[8]).toBe('powerWordStun');
+    expect(lock16.invocationIds).toHaveLength(9);
+    expect(validateCharacterDraft(lock16, content).errors).toEqual([]);
+    const down = setLevel(content, lock16, 14);
+    expect(down.mysticArcanum?.[8]).toBeUndefined();
+    expect(down.invocationIds).not.toContain('witchSight');
+    expect(down.extraFeats?.[16]).toBeUndefined();
+    const fighter16 = setLevel(content, newDraft(content, 'Blade', 'fighter'), 16);
+    expect(fighter16.weaponMasteries).toHaveLength(6);
+    expect(fighter16.extraFeats?.[16]?.featId).toBe('asi');
     expect(MAX_CHARACTER_LEVEL).toBe(16);
     expect(CREATOR_LEVELS).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
 

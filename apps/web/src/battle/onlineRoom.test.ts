@@ -271,14 +271,14 @@ describe('hostless battle room', () => {
     expect(session(host).content.loc.en[`battle.${slot.slotId}.name`]).toBe('Violet');
   });
 
-  it('syncs L14 builds and rejects a guest build above the playable cap', async () => {
+  it('syncs L16 builds and rejects a guest build above the playable cap', async () => {
     const { host, guest, flush, start } = await pair();
     const config = duel(host, guest);
     host.updateConfig(config);
     await flush();
-    const lockDraft = createDefaultDraft('warlock', appContent(), { level: 12 });
-    const wizDraft = createDefaultDraft('wizard', appContent(), { level: 14 });
-    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...wizDraft, level: 15 }));
+    const lockDraft = createDefaultDraft('warlock', appContent(), { level: 16 });
+    const wizDraft = createDefaultDraft('wizard', appContent(), { level: 16 });
+    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...wizDraft, level: 17 }));
     await flush();
     expect(lobby(host).config).toEqual(config);
     const lockSlot = makeCustomSlot(config, 'alpha', lockDraft);
@@ -290,14 +290,16 @@ describe('hostless battle room', () => {
     });
     for (const room of [host, guest]) {
       const lock = must(state(room).entities[lockSlot.slotId]);
-      expect(lock.classes[0]?.level).toBe(12);
+      expect(lock.classes[0]?.level).toBe(16);
+      expect(lock.mysticArcanum?.[8]).toBeTruthy();
+      expect(lock.resources.mysticArcanum8?.current).toBe(1);
       expect(lock.mysticArcanum?.[6]).toBeTruthy();
       expect(lock.mysticArcanum).toEqual(lockDraft.mysticArcanum);
       expect(lock.resources.mysticArcanum6?.current).toBe(1);
       expect(lock.resources.spellSlot?.byLevel).toEqual([0, 0, 0, 0, 3]);
       const wiz = must(state(room).entities[wizSlot.slotId]);
-      expect(wiz.classes[0]?.level).toBe(14);
-      expect(wiz.resources.spellSlot?.byLevel).toEqual([4, 3, 3, 3, 2, 1, 1]);
+      expect(wiz.classes[0]?.level).toBe(16);
+      expect(wiz.resources.spellSlot?.byLevel).toEqual([4, 3, 3, 3, 2, 1, 1, 1]);
     }
   });
 

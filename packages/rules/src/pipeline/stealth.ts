@@ -56,7 +56,7 @@ export function checkStealthPair(
   if (relationOf(observer, target) !== 'enemy') return false;
   if (!activeStatusIds(target, content).has('hidden')) return false;
 
-  const range = visionRangeOf(observer, content);
+  const range = visionRangeOf(observer, content, draft);
   if (range <= 0) return false;
   if (isMagicallyUnseenBy(draft, observer, target, atPos, content)) return false;
   if (!isPointInVisionCone(map, observer, atPos, range, VISION_CONE_HALF_ANGLE, { state: draft, content })) {
@@ -135,7 +135,7 @@ export function checkStealthRevealByObserver(
 ): EntityId[] {
   const observer = draft.entities[observerId];
   if (!observer || observer.life.state !== 'alive' || observer.fled) return [];
-  if (visionRangeOf(observer, content) <= 0) return [];
+  if (visionRangeOf(observer, content, draft) <= 0) return [];
 
   const revealed: EntityId[] = [];
   const targets = Object.values(draft.entities)
@@ -169,7 +169,7 @@ export function revealBySearch(
 ): EntityId[] {
   const searcher = draft.entities[searcherId];
   if (!searcher || searcher.life.state !== 'alive' || searcher.fled) return [];
-  const range = visionRangeOf(searcher, content);
+  const range = visionRangeOf(searcher, content, draft);
   if (range <= 0) return [];
 
   const revealed: EntityId[] = [];

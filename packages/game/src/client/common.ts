@@ -177,16 +177,18 @@ export function variantsForAction(
           return rank(a.id) - rank(b.id);
         })
       : def.variants;
-  return ordered.map((v) => {
-    const choice: ActionChoice = {
-      action: baseChoice.action,
-      ...(baseChoice.slotLevel ? { slotLevel: baseChoice.slotLevel } : {}),
-      ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
-      variant: v.id,
-    };
-    const reasons = adapter.actionReasons(s, c.id, def.id, content, choice);
-    return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
-  });
+  return ordered
+    .filter((v) => v.id !== 'mistyWanderer' || c.features.includes('mistyWanderer'))
+    .map((v) => {
+      const choice: ActionChoice = {
+        action: baseChoice.action,
+        ...(baseChoice.slotLevel ? { slotLevel: baseChoice.slotLevel } : {}),
+        ...(baseChoice.itemId ? { itemId: baseChoice.itemId } : {}),
+        variant: v.id,
+      };
+      const reasons = adapter.actionReasons(s, c.id, def.id, content, choice);
+      return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
+    });
 }
 
 function splitDice(

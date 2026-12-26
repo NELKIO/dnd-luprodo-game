@@ -44,6 +44,7 @@ export const INVOCATION_PREREQUISITE: Readonly<Record<string, string>> = {
 const PREFERRED_ARCANUM: Partial<Record<6 | 7 | 8, string>> = {
   6: 'circleOfDeath',
   7: 'fingerOfDeath',
+  8: 'powerWordStun',
 };
 
 /** A separate, slotless action, never a Pact Magic preparation or a reaction. */

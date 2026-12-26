@@ -1209,6 +1209,7 @@ const innateIds = [
 const innateVariants = (id: string) => [
   A.variant(id, 'slot', { costs: [{ res: 'spellSlot', amount: 1, level: 'chosenSlot' }] }),
   A.variant(id, 'innate', { costs: [{ res: `innate_${id}`, amount: 1 }] }),
+  ...(id === 'mistyStep' ? [A.variant(id, 'mistyWanderer', {})] : []),
 ];
 export const spellActionPatches: Record<string, Pick<ActionDef, 'variants'>> = {};
 for (const id of innateIds) {

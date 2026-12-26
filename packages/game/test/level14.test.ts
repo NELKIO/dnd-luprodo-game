@@ -394,8 +394,8 @@ describe('Wave 2C live combat mechanics', () => {
 });
 
 describe('Wave 2C L13–14 creator, progression and Mystic Arcanum VII', () => {
-  it('exposes MAX_PLAYABLE_LEVEL = 14 and enforces PB +5, slots and Fighter 5 feats', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(14);
+  it('supports level 14 and enforces PB +5, slots and Fighter 5 feats', () => {
+    expect(MAX_PLAYABLE_LEVEL).toBeGreaterThanOrEqual(14);
 
     const f12 = makeHeroVsFoe(createArchetypeDraft('classFighter', content, { level: 12 }));
     const f14Draft = createArchetypeDraft('classFighter', content, { level: 14 });
@@ -559,14 +559,14 @@ describe('Wave 2C L13–14 creator, progression and Mystic Arcanum VII', () => {
     expect(leveled?.resources.mysticArcanum7).toEqual({ current: 1, max: 1 });
   });
 
-  it('accepts L14 and rejects L15 in storage and battle config validation', () => {
+  it('accepts L14 and rejects over-cap builds in storage and battle config validation', () => {
     const wiz14 = createDefaultDraft('wizard', content, { level: 14 });
-    const wiz15 = { ...wiz14, level: 15 };
+    const overCap = { ...wiz14, level: MAX_PLAYABLE_LEVEL + 1 };
     const store = memoryStorage();
     saveCustomCharacter(wiz14, store, content);
     expect(listCustomCharacters(store, content)).toHaveLength(1);
-    expect(() => saveCustomCharacter(wiz15, store, content)).toThrow('creator.invalidDraft: level');
-    expect(() => importCharacterJson(exportCharacterJson(wiz15), content)).toThrow('creator.invalidDraft: level');
+    expect(() => saveCustomCharacter(overCap, store, content)).toThrow('creator.invalidDraft: level');
+    expect(() => importCharacterJson(exportCharacterJson(overCap), content)).toThrow('creator.invalidDraft: level');
 
     const firstAlpha = {
       team: 'alpha' as const,
@@ -594,7 +594,7 @@ describe('Wave 2C L13–14 creator, progression and Mystic Arcanum VII', () => {
       validateBattleConfig(
         {
           ...baseConfig,
-          alpha: [{ ...firstAlpha, source: { kind: 'custom' as const, draft: wiz15 } }],
+          alpha: [{ ...firstAlpha, source: { kind: 'custom' as const, draft: overCap } }],
         },
         content,
       ).ok,

@@ -10,6 +10,7 @@ import {
   PRESET_CLASS_ARCHETYPES,
   validateBattleConfig,
 } from '@luprodo/game';
+import { executeEffect, type GameEvent, turnEndRules, turnStartRules } from '@luprodo/rules';
 import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
 import { createGameSession } from '../session';
@@ -610,10 +611,38 @@ describe('battle lobby model', () => {
     expect(summarizeTeam(leveledBeta.beta, content).totalCr).toBeGreaterThan(0.5);
   });
 
-  it('resolves class archetypes and Academy heroes at any level 1–14 and creates valid scaled slots', () => {
-    expect(ARCHETYPE_LEVELS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
-    for (const level of [...ARCHETYPE_LEVELS, 16]) {
-      const expected = Math.min(level, 14);
+  it('reserves one themed epic boss for a full L15–16 party, with CR 11–14 escorts', () => {
+    const seen = new Set<string>();
+    for (const [arenaId, profile] of Object.entries(ARENA_ENEMY_PROFILES)) {
+      for (const level of [14, 15, 16] as const) {
+        const cfg = { ...createInitialBattleConfig(content), arenaId, alpha: [] as CombatantSlot[] };
+        for (const id of ['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'] as const)
+          cfg.alpha.push(makeArchetypeSlot(cfg, 'alpha', id, content, undefined, level));
+        for (const v of [0, 1, 2]) {
+          const matched = autoMatchBetaTeam(cfg, content, v);
+          expect(validateBattleConfig(matched, content).errors).toEqual([]);
+          const ids = matched.beta.map((s) => (s.source.kind === 'template' ? s.source.templateId : ''));
+          const crs = ids.map((id) => content.creatures[id]?.cr ?? 0);
+          if (level === 14) {
+            expect(Math.max(...crs)).toBeLessThanOrEqual(14);
+            continue;
+          }
+          expect(profile.templateIds).toContain(ids[0]);
+          expect(crs[0]).toBe(level);
+          expect(crs.slice(1).every((cr) => cr >= 11 && cr <= 14)).toBe(true);
+          expect(ids.length).toBeGreaterThanOrEqual(4);
+          expect(new Set(ids).size).toBe(ids.length);
+          if (ids[0]) seen.add(ids[0]);
+        }
+      }
+    }
+    expect(seen.size).toBe(4);
+  });
+
+  it('resolves class archetypes and Academy heroes at any level 1–16 and creates valid scaled slots', () => {
+    expect(ARCHETYPE_LEVELS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
+    for (const level of [...ARCHETYPE_LEVELS, 17]) {
+      const expected = Math.min(level, 16);
       expect(resolveClassArchetypes(content, level).map((a) => a.level)).toEqual(Array(12).fill(expected));
       expect(resolveAcademyHeroes(content, level).map((a) => a.level)).toEqual(Array(8).fill(expected));
     }
@@ -678,7 +707,7 @@ describe('battle lobby model', () => {
     });
 
     // All 12 archetypes and 8 Academy heroes validate cleanly through the playable cap.
-    for (const level of [11, 12, 13, 14] as const) {
+    for (const level of [11, 12, 13, 14, 15, 16] as const) {
       for (const preset of [...PRESET_CLASS_ARCHETYPES, ...PRESET_ACADEMY_HEROES]) {
         const slot = makeArchetypeSlot(emptyAlpha, 'alpha', preset.id, content, undefined, level);
         expect(
@@ -769,7 +798,7 @@ describe('battle lobby model', () => {
     const arenaIds = resolveArenas(content).map((a) => a.id);
 
     for (const arenaId of arenaIds) {
-      for (const level of [10, 12, 13, 14] as const) {
+      for (const level of [10, 12, 13, 14, 15, 16] as const) {
         for (const heroId of ['classWizard', 'vanguard'] as const) {
           const soloSlot = makeArchetypeSlot({ ...base, alpha: [] }, 'alpha', heroId, content, undefined, level);
           const heroHp = slotStats(soloSlot, content).hp;
@@ -785,6 +814,81 @@ describe('battle lobby model', () => {
             `${arenaId} ${heroId} L${level} HP ${summary.totalHp} vs ${heroHp}`,
           ).toBeLessThanOrEqual(heroHp * 2.15);
         }
+      }
+    }
+  });
+
+  it.each(['solarSeraph', 'dreadLichSovereign', 'abyssalBalorOverlord', 'imperialEclipseEmperor'])(
+    'spawns %s with working legendary actions in the lobby',
+    (templateId) => {
+      const cfg = createInitialBattleConfig(content);
+      cfg.alpha = [makeTemplateSlot(cfg, 'alpha', 'royalGuard')];
+      cfg.beta = [makeTemplateSlot(cfg, 'beta', templateId)];
+      const { session } = createGameSession({ cp: 'combat', battleConfig: cfg, autoAi: false });
+      try {
+        const state = structuredClone(session.getState());
+        const boss = Object.values(state.entities).find((e) => e.templateId === templateId);
+        const guard = Object.values(state.entities).find((e) => e.templateId === 'royalGuard');
+        if (!boss || !guard) throw Error('Missing combatant');
+        guard.pos = { ...boss.pos, x: boss.pos.x + 1.5 };
+        const events: GameEvent[] = [];
+        state.rng.bias = 'min';
+        executeEffect(
+          state,
+          { e: 'save', who: 'target', ability: 'dex', dc: 40, onFail: [{ e: 'damage', type: 'force', amount: 75 }] },
+          { roles: { self: guard.id, target: boss.id }, saveAction: 'disintegrate' },
+          content,
+          events,
+        );
+        expect(boss.resources.legendaryResistance?.current).toBe(2);
+        expect(boss.hp.current).toBe(boss.hp.max);
+        turnEndRules(state, guard.id, content, undefined, events);
+        expect(events.filter((e) => e.t === 'legendaryAction' && e.who === boss.id)).toHaveLength(1);
+        expect(boss.resources.legendaryActions?.current).toBe(2);
+        turnStartRules(state, boss.id, content, undefined, events);
+        expect(boss.resources.legendaryActions?.current).toBe(3);
+        expect(boss.resources.legendaryResistance?.current).toBe(2);
+      } finally {
+        session.dispose?.();
+      }
+    },
+  );
+
+  it('resolves both epic presets, legendary pools, bilingual actions and eighth-circle spells', () => {
+    const presets = listEncounterPresets(content).filter((p) => p.tier === 'epic');
+    expect(presets.map((p) => [p.id, p.recommendedLevel])).toEqual([
+      ['lichCitadel', 15],
+      ['eclipseThrone', 16],
+    ]);
+    const bosses = BATTLE_ENEMIES.filter((e) => e.cr >= 15);
+    expect(bosses).toHaveLength(4);
+    for (const preset of presets) {
+      const config = applyEncounterPreset(createInitialBattleConfig(content), preset.templateIds);
+      expect(validateBattleConfig(config, content).errors).toEqual([]);
+    }
+    for (const { templateId, cr } of bosses) {
+      expect(presets.some((p) => p.templateIds.includes(templateId))).toBe(true);
+      const boss = content.creatures[templateId];
+      if (!boss) throw Error(templateId);
+      expect(boss.cr).toBe(cr);
+      expect(boss.modelKey).toBe(`proc:${templateId}`);
+      expect(boss.resources?.legendaryActions).toEqual({ current: 3, max: 3 });
+      expect(boss.resources?.legendaryResistance).toEqual({ current: 3, max: 3 });
+      expect(boss.resources?.spellSlot?.byLevel?.[7]).toBe(1);
+      expect(boss.actions?.some((id) => content.actions[id]?.spell?.level === 8)).toBe(true);
+      if (templateId !== 'imperialEclipseEmperor') expect(boss.actions).not.toContain('antimagicField');
+      for (const entry of [
+        boss,
+        ...(boss.actions ?? []).map((id) => content.actions[id]),
+        ...(boss.features ?? []).map((id) => content.features[id]),
+        ...(boss.reactions ?? []).map((id) => content.reactions[id]),
+      ]) {
+        if (!entry) throw Error(`Missing definition on ${templateId}`);
+        if (entry.name.startsWith('content.original.'))
+          for (const loc of [content.loc.en, content.loc.ru]) {
+            expect(loc[entry.name], entry.id).toBeTruthy();
+            expect(entry.description && loc[entry.description], entry.id).toBeTruthy();
+          }
       }
     }
   });

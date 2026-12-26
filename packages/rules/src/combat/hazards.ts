@@ -48,6 +48,7 @@ import type { ContentBundle } from '../types/content';
 import type { DamageType, EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState, HazardInstance } from '../types/state';
+import { absentFromMap, inNullField, syncControl } from './antimagic';
 import { pulseAuras } from './auras';
 import { releaseGrapples } from './grapple';
 import { pulseGuardians } from './guardians';
@@ -104,6 +105,7 @@ export function webCubeOverlap(h: HazardInstance, center: Vec3, radius: number):
 }
 
 const FLOOR_HAZARDS = new Set([
+  'earthquake',
   'grease',
   'vines',
   'spikeGrowth',
@@ -122,8 +124,18 @@ export function touchesHazard(
   content: ContentBundle,
   state?: GameState,
 ): boolean {
-  if (c.statuses?.some((s) => s.statusId === 'banished')) return false;
-  if (state && globeBlocksHazard(state, h, pos)) return false;
+  if (
+    c.statuses?.some((s) => s.statusId === 'banished' || s.statusId === 'maze') &&
+    (!state || !inNullField(state, pos, c.size))
+  )
+    return false;
+  if (
+    state &&
+    (globeBlocksHazard(state, h, pos) ||
+      ((h.spellLevel !== undefined || h.concentrationOf || content.actions[h.hazard]?.spell) &&
+        inNullField(state, pos, c.size)))
+  )
+    return false;
   const layer = content.hazards[h.hazard]?.layer;
   // Flight avoids floor contact, not vertical beams, walls or volumes.
   if (
@@ -275,7 +287,7 @@ export function moveHazard(
       if (
         !alreadyTouching.has(c.id) &&
         (touchesHazard(c, c.pos, h, session.content, s) ||
-          (h.hazard === 'cloudkill' && sweptCloudContact(c, oldCenter, h)))
+          ((h.hazard === 'cloudkill' || h.hazard === 'incendiaryCloud') && sweptCloudContact(c, oldCenter, h)))
       )
         runHazard(s, session, h, c.id, 'onEnter', out);
   }
@@ -289,7 +301,7 @@ function findGateExitSpot(draft: GameState, session: Session, c: Creature, targe
   const r = footprintRadius(c.size);
   const view = session.map ? mapView(session.map, draft) : undefined;
   const others = Object.values(draft.entities).filter(
-    (o) => o.id !== c.id && !o.fled && o.life.state !== 'dead' && !o.statuses.some((s) => s.statusId === 'banished'),
+    (o) => o.id !== c.id && !o.fled && o.life.state !== 'dead' && !absentFromMap(draft, o),
   );
   const isClear = (p: Vec3): boolean => {
     if (view && !canLand(view, p, r)) return false;
@@ -351,7 +363,12 @@ export function runHazard(
   if (!c || c.life.state === 'dead' || isProtectedNeutralNpc(c, session.content)) return;
   if (isBanished(draft, c, session.content) || isEnclosedSphere(draft, c, session.content)) return;
   if (!draft.hazards.some((x) => x.id === h.id)) return;
-  if (globeBlocksHazard(draft, h, c.pos)) return;
+  if (
+    globeBlocksHazard(draft, h, c.pos) ||
+    ((h.spellLevel !== undefined || h.concentrationOf || session.content.actions[h.hazard]?.spell) &&
+      inNullField(draft, c.pos, c.size))
+  )
+    return;
   if (which === 'onEnter' && h.hazard === 'arcaneGate' && h.end) {
     teleportThroughGate(draft, session, h, c, out);
     return;
@@ -466,7 +483,12 @@ export function hazardTurn(
   const c = draft.entities[who];
   if (!c) return;
   for (const h of [...draft.hazards]) {
-    if (phase === 'turnStart' && h.hazard === 'cloudkill' && h.ownerId === who) {
+    if (phase === 'turnStart' && h.hazard === 'earthquake' && h.ownerId === who) {
+      for (const victim of Object.values(draft.entities))
+        if (touchesHazard(victim, victim.pos, h, session.content, draft))
+          runHazard(draft, session, h, victim.id, 'onEnter', out);
+    }
+    if (phase === 'turnStart' && (h.hazard === 'cloudkill' || h.hazard === 'incendiaryCloud') && h.ownerId === who) {
       const next = cloudkillDestination(draft, session, c, h);
       if (next) moveHazard(draft, session, who, h.hazard, next, out);
     }
@@ -524,6 +546,7 @@ export function afterEvents(
     const ev = out[i];
     if (!ev || session.handled.has(ev.seq)) continue;
     session.handled.add(ev.seq);
+    if (ev.t === 'moved') syncControl(draft);
     if (ev.t === 'moved' || ev.t === 'statusApplied' || ev.t === 'life') grapples = true;
     if (ev.t === 'moved' && (ev.kind === 'forced' || ev.kind === 'teleport' || ev.kind === 'jump')) {
       const c = draft.entities[ev.actor];
@@ -553,6 +576,7 @@ export function afterEvents(
           h,
           ev.op === 'changed' &&
             h.hazard !== 'cloudkill' &&
+            h.hazard !== 'incendiaryCloud' &&
             h.hazard !== 'dawn' &&
             h.hazard !== 'moonbeam' &&
             h.hazard !== 'waterySphere' &&

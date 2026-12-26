@@ -18,6 +18,7 @@ import type { AuraDef, ContentBundle } from '../types/content';
 import type { EntityId, LocKey, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState, StatusInstance } from '../types/state';
+import { inNullField, suppressed } from './antimagic';
 import { despawnSummon } from './summons';
 
 export interface ActiveAuraEntry {
@@ -35,11 +36,11 @@ export interface ActiveAuraEntry {
 export function collectActiveAuras(state: GameState, src: Creature, content: ContentBundle): ActiveAuraEntry[] {
   if (src.fled || src.life.state === 'dead') return [];
   if (isBanished(state, src, content)) return [];
-  const conscious = src.life.state === 'alive' && !activeStatusIds(src, content).has('incapacitated');
+  const conscious = src.life.state === 'alive' && !activeStatusIds(src, content, state).has('incapacitated');
   const out: ActiveAuraEntry[] = [];
 
   const isPolymorphed = src.statuses.some((s) => s.statusId === 'polymorph');
-  if (!isPolymorphed) {
+  if (!isPolymorphed && !inNullField(state, src.pos, src.size)) {
     for (const fid of featuresOf(src, content)) {
       const def = content.features[fid];
       if (!def) continue;
@@ -61,7 +62,7 @@ export function collectActiveAuras(state: GameState, src: Creature, content: Con
   const seenStatuses = new Set<string>();
   for (const inst of src.statuses) {
     const def = content.statuses[inst.statusId];
-    if (!def?.auras?.length) continue;
+    if (!def?.auras?.length || suppressed(state, src, inst, content)) continue;
     if (def.stacking?.policy !== 'stackInstances') {
       if (seenStatuses.has(inst.statusId)) continue;
       seenStatuses.add(inst.statusId);
@@ -107,6 +108,7 @@ export function auraMatchesRecipient(
   const srcBody = opts?.srcPos ? { pos: opts.srcPos, size: src.size } : src;
   const targetBody = opts?.targetPos ? { pos: opts.targetPos, size: target.size } : target;
   if (creatureDistance(srcBody, targetBody) > toMeters(aura.radius) + EPS) return false;
+  if (aura.id !== 'antimagicField' && inNullField(state, targetBody.pos, target.size)) return false;
   if (aura.id === 'antimagicCone') {
     const [fx, fz] = detSinCos(src.facing);
     const dx = targetBody.pos.x - srcBody.pos.x,

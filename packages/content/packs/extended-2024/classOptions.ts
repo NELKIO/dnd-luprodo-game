@@ -154,6 +154,7 @@ const pactAim = (finesse: boolean): Modifier => ({
 });
 const finesseWeapon: Condition = { p: 'wielding', who: 'self', hand: 'main', weapon: { properties: ['finesse'] } };
 const invocations = [
+  passive('witchSight', { m: 'sense', sense: 'truesight', range: { ft: 30 } }),
   A.feature('pactOfTheBlade', {
     origin: 'class',
     grants: { actions: ['pactBladeStrike'] },

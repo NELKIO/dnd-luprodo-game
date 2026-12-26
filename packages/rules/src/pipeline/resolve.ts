@@ -14,8 +14,10 @@
  * круг; 2024: одна ячейка на заклинание за ход), встроенная реакция.
  */
 
+import { absentFromMap, suppressed } from '../combat/antimagic';
 import { auraTurn, markInitialEmanationHits } from '../combat/auras';
 import { firstAid, rollDeathSave } from '../combat/death';
+import { attemptMazeExit } from '../combat/eighth';
 import { resolveFeyGuardianStrike } from '../combat/fiends6';
 import { pulseGuardians } from '../combat/guardians';
 import { damageProp, disintegrateWall, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
@@ -103,6 +105,7 @@ import {
 } from './session';
 import { checkStealthRevealByObserver } from './stealth';
 import { creaturesInArea, EPS, pointInArea, type ResolvedArea, reachOf, resolveArea } from './targets';
+import { finishHighAction, shareSpell } from './tier16';
 import { fireTriggers } from './triggers';
 import { adjustRoll, afterRollWindow, openWindowIn } from './windows';
 
@@ -338,6 +341,7 @@ function payAction(
   }
   const usedItemDef = source?.via === 'item' ? content.items[draft.items[source.itemId]?.defId ?? ''] : undefined;
   const freeSpellSlot = source?.via === 'item' && isMagicItemChargeOrScroll(usedItemDef, def);
+  if (def.relentless === 'use') addUsage(actor, 'turn', 'relentless');
   if (def.id === 'psychicVeil') payPsychicVeil(draft, actor, out);
   for (const cost of def.costs ?? []) {
     if (freeSpellSlot && cost.res === 'spellSlot') continue;
@@ -395,7 +399,7 @@ function isFirstAid(
 /** Можно ли ещё действовать (не выбыл, не недееспособен). */
 function ableToAct(state: GameState, who: EntityId, content: ContentBundle): boolean {
   const c = state.entities[who];
-  return !!c && c.life.state === 'alive' && !activeStatusIds(c, content).has('incapacitated');
+  return !!c && c.life.state === 'alive' && !activeStatusIds(c, content, state).has('incapacitated');
 }
 
 /**
@@ -442,7 +446,7 @@ export function resolveActionIn(
   const ambush =
     !!def.spell &&
     actor.features.includes('magicalAmbush') &&
-    ['hidden', 'invisible'].some((id) => activeStatusIds(actor, content).has(id));
+    ['hidden', 'invisible'].some((id) => activeStatusIds(actor, content, draft).has(id));
   const first = cmdTargets.entities?.[0];
 
   emit(draft, out, {
@@ -548,6 +552,8 @@ export function resolveActionIn(
   const targets = resolveTargets(draft, session, actor, def, { ...cmd, targets: cmdTargets });
   const printedLevel = def.spell?.level ?? (def.id === 'holyBurst' || def.id === 'telekineticPull' ? 5 : undefined);
   if (printedLevel !== undefined) filterGlobeTargets(draft, actor.pos, printedLevel, targets, session.map);
+  if (def.id === 'heal' || def.id === 'greaterRestoration')
+    for (const id of targets.entities) removeStatuses(draft, id, 'befuddlement', content, out);
   if (def.id === 'disintegrate')
     targets.props = targets.props.filter((id) => !disintegrateWall(draft, session, id, actor.id, out));
   // Поворачиваем действующего лицом к выбранной цели / точке / направлению (если не self).
@@ -779,7 +785,7 @@ export function resolveActionIn(
   for (const id of targets.entities) {
     const t = draft.entities[id];
     if (def.id === 'magicMissile' && t && t.life.state !== 'dead') {
-      if (!missileTargets.has(id) && !activeStatusIds(t, content).has('shieldSpell'))
+      if (!missileTargets.has(id) && !activeStatusIds(t, content, draft).has('shieldSpell'))
         openWindowIn(
           draft,
           session,
@@ -788,7 +794,7 @@ export function resolveActionIn(
           out,
         );
       missileTargets.add(id);
-      if (activeStatusIds(t, content).has('shieldSpell')) continue;
+      if (activeStatusIds(t, content, draft).has('shieldSpell')) continue;
     }
     if (isFirstAid(def, cmd, content, t)) {
       firstAid(draft, actor.id, id, content, out, session);
@@ -854,6 +860,8 @@ export function resolveActionIn(
   if (targets.area && dealsFire(def)) igniteArea(draft, session, targets.area, out);
 
   // Триггеры лечения — только от эффектов самого действия (не от эффектов триггеров).
+  shareSpell(draft, session, actor, def, slotLevel, out);
+  finishHighAction(draft, session, actor, def, out);
   finishCapCast(draft, session, actor, def, slotLevel, channel, out);
   const to = out.length;
   for (let i = from; i < to; i++) {
@@ -1015,7 +1023,7 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
           isEnclosedSphere(draft, boss, session.content) ||
           boss.controller !== 'ai' ||
           boss.life.state !== 'alive' ||
-          activeStatusIds(boss, session.content).has('incapacitated')
+          activeStatusIds(boss, session.content, draft).has('incapacitated')
         )
           continue;
         const choice = pickLegendaryAction(draft, session, boss);
@@ -1184,7 +1192,7 @@ function forcedWalkDestination(
   if (maxDist <= EPS) return start;
   const r = footprintRadius(c.size);
   const others = Object.values(draft.entities).filter(
-    (o) => o.id !== c.id && o.life.state !== 'dead' && !o.statuses.some((s) => s.statusId === 'banished'),
+    (o) => o.id !== c.id && o.life.state !== 'dead' && !absentFromMap(draft, o),
   );
   let last = start;
   const step = 0.5;
@@ -1240,6 +1248,8 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   if (!c) return;
   if (c.concentration?.expiresAtRound !== undefined && (draft.combat?.round ?? 0) >= c.concentration.expiresAtRound)
     endConcentration(draft, who, session.content, out, { expiredNaturally: true, session });
+  attemptMazeExit(draft, session, c, out);
+  if (isBanished(draft, c, session.content)) return;
   const speedBefore = speedOf(draft, who, session.content);
   // Перезарядка способностей монстра (`limits.recharge`): к6 в начале его хода.
   for (const key of Object.keys(c.usage ?? {})) {
@@ -1265,7 +1275,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   if (c.life.state === 'downed') searingVengeance(draft, session, c, out);
   if (draft.entities[who]?.life.state === 'downed') rollDeathSave(draft, who, session.content, out, session);
   // Ongoing spell damage needs a replayable session for reaction windows and afterEvents.
-  for (const burn of c.statuses.filter((s) => s.statusId === 'searing')) {
+  for (const burn of c.statuses.filter((s) => s.statusId === 'searing' && !suppressed(draft, c, s, session.content))) {
     const level = Number(burn.params?.slotLevel ?? 1);
     runEffects(
       draft,
@@ -1276,7 +1286,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
     );
   }
   hazardTurn(draft, session, who, 'turnStart', out);
-  if (c.life.state === 'alive' && !activeStatusIds(c, session.content).has('banished'))
+  if (c.life.state === 'alive' && !isBanished(draft, c, session.content))
     openWindowIn(draft, session, 'turnStart', { actor: who }, out);
   // Движение хода считалось при `newTurnState` (без сознания — 0): очнувшийся (натуральная 20 / Aura of Life) и прочие
   // перемены скорости в начале хода — как после действия.
@@ -1292,8 +1302,9 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   if (
     cur &&
     cur.life.state === 'alive' &&
-    !activeStatusIds(cur, session.content).has('incapacitated') &&
-    (cur.statuses.some((s) => s.statusId === 'confused') || hasDirectTag(draft, cur, session.content, 'confused'))
+    !activeStatusIds(cur, session.content, draft).has('incapacitated') &&
+    (activeStatusIds(cur, session.content, draft).has('confused') ||
+      hasDirectTag(draft, cur, session.content, 'confused'))
   ) {
     const d10 = rollDie(draft.rng, 10);
     draft.flags[`confusion:${who}`] = d10;
@@ -1346,14 +1357,18 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
 
   // Compulsion (L4): compelled creature uses its movement in the chosen/away direction (action remains free).
   const compelled = !confusedLocked
-    ? draft.entities[who]?.statuses.find((s) => ['compelled', 'eyebitePanicked', 'suggestRetreat'].includes(s.statusId))
+    ? draft.entities[who]?.statuses.find(
+        (s) =>
+          !suppressed(draft, c, s, session.content) &&
+          ['compelled', 'eyebitePanicked', 'suggestRetreat'].includes(s.statusId),
+      )
     : undefined;
   const curAfter = draft.entities[who];
   if (
     compelled &&
     curAfter &&
     curAfter.life.state === 'alive' &&
-    !activeStatusIds(curAfter, session.content).has('incapacitated')
+    !activeStatusIds(curAfter, session.content, draft).has('incapacitated')
   ) {
     let dx = typeof compelled.params?.dirX === 'number' ? compelled.params.dirX : 0;
     let dz = typeof compelled.params?.dirZ === 'number' ? compelled.params.dirZ : 0;

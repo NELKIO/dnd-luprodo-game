@@ -15,6 +15,8 @@
  * (в т.ч. через `implies`) прерывает концентрацию носителя. Триггеры статуса `statusApplied` / `statusRemoved`
  * исполняются с ролями `self = target = носитель`, `source = наложивший`.
  */
+
+import { syncControl } from '../combat/antimagic';
 import {
   applyHeroesFeastHp,
   attemptResistDance,
@@ -156,7 +158,7 @@ function breakConcentrationIfIncapacitated(
   content: ContentBundle,
   out: GameEvent[],
 ): void {
-  if (!activeStatusIds(c, content).has('incapacitated')) return;
+  if (!activeStatusIds(c, content, draft).has('incapacitated')) return;
   removeStatuses(draft, c.id, 'wildShape', content, out);
   if (c.concentration) endConcentration(draft, c.id, content, out);
 }
@@ -254,6 +256,7 @@ export function applyStatus(
     if (inst.statusId === 'delayedBlastFireball') inst.params = { ...inst.params, rounds: 0 };
     if (inst.statusId === 'heroesFeast') applyHeroesFeastHp(draft, c, inst, out);
     if (inst.statusId === 'tashaBubblingCauldron') initCauldronDoses(draft, c, inst, content);
+    if (inst.statusId === 'antimagicField') syncControl(draft);
     emit(draft, out, { t: 'statusApplied', target, statusId: inst.statusId, instanceId: inst.id });
     if (inst.statusId === 'cauldronDose') consumeCauldronDose(draft, target, content, out);
     if (inst.statusId === 'danceAttempt') attemptResistDance(draft, target, content, out, opts.hooks);
@@ -417,6 +420,7 @@ export function removeStatusInstance(
   if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught')
     release(draft, c, inst, content, out);
   if (inst.statusId === 'heroesFeast') revertHeroesFeastHp(c, inst);
+  if (inst.statusId === 'antimagicField') syncControl(draft);
   emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
   if (inst.statusId === 'wildShape') {
     if (typeof inst.params?.origSize === 'string') c.size = inst.params.origSize as Size;

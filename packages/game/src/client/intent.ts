@@ -15,6 +15,7 @@ import {
   footprintRadius,
   type GameState,
   groundHeightAt,
+  isBanished,
   isPointInVisionCone,
   leavingReachProvokes,
   mapView,
@@ -712,7 +713,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
       hover.preview.push({ key: 'ui.preview.loot' });
       return done('loot');
     }
-    if (rel === 'enemy' && turn && entity.life.state !== 'dead' && !activeStatusIds(entity, content).has('banished')) {
+    if (rel === 'enemy' && turn && entity.life.state !== 'dead' && !isBanished(s, entity, content)) {
       const action = pickDefaultAttack(s, actor, entity, ctx);
       if (action) return targeting(actor, { action: action.id }, [], 1);
     }

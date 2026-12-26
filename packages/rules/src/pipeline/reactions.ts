@@ -14,6 +14,7 @@
  *   `turn.movementLeft`, если это ход движущегося.
  */
 
+import { syncControl } from '../combat/antimagic';
 import { auraMatchesRecipient, collectActiveAuras, pulseAuras } from '../combat/auras';
 import { breakMentalPrison } from '../combat/curses6';
 import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
@@ -111,7 +112,7 @@ function canProvoke(
   if (r.id === c.id || r.life.state !== 'alive' || relationOf(r, c) !== 'enemy') return false;
   if (isBanished(state, r, content) || isBanished(state, c, content)) return false;
   if (isEnclosedSphere(state, r, content) || isEnclosedSphere(state, c, content)) return false;
-  const conditions = activeStatusIds(r, content);
+  const conditions = activeStatusIds(r, content, state);
   if (conditions.has('incapacitated') || conditions.has('staggeringBlow')) return false;
   const reacts = reactionsOf(state, r, content).some((id) => {
     const def = content.reactions[id];
@@ -401,6 +402,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
     }
   }
   if (!stopped) step(total);
+  syncControl(draft);
   if (turn?.actorId === c.id && spent > EPS) turn.moved = true;
   if (turn && turn.actorId === c.id && draft.entities[c.id])
     turn.movementLeft = speedOf(draft, c.id, content) === 0 ? 0 : Math.max(0, turn.movementLeft - spent);

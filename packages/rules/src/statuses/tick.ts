@@ -9,6 +9,7 @@
  *   `endsOn { saveAt }` — спасбросок (событие `roll`), успех снимает статус.
  * Порядок: в начале хода сначала истекают длительности, потом триггеры и спасброски; в конце хода — наоборот.
  */
+import { suppressed } from '../combat/antimagic';
 import { checkEyebitePanickedEnd, resolveFleshToStoneSave } from '../combat/curses6';
 import { finishRay } from '../combat/seventh';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
@@ -79,7 +80,7 @@ function ownTurnBoundary(
   if (!owner || dead()) return;
   for (const inst of [...owner.statuses]) {
     if (dead()) return;
-    if (!owner.statuses.includes(inst)) continue;
+    if (!owner.statuses.includes(inst) || suppressed(draft, owner, inst, content)) continue;
     const def = content.statuses[inst.statusId];
     if (inst.statusId === 'delayedBlastFireball' && at.phase === 'turnEnd' && inst.params)
       inst.params.rounds = Math.min(10, Number(inst.params.rounds ?? 0) + 1);
@@ -101,7 +102,7 @@ function ownTurnBoundary(
   for (const inst of [...owner.statuses]) {
     if (dead()) return;
     if (!owner.statuses.includes(inst)) continue;
-    if (inst.params?.temporaryBanish === true) continue;
+    if (inst.params?.temporaryBanish === true || suppressed(draft, owner, inst, content)) continue;
     const def = content.statuses[inst.statusId];
     for (const end of def?.endsOn ?? []) {
       if (!('saveAt' in end) || end.saveAt !== when) continue;
@@ -197,6 +198,7 @@ export function endStatusesOnEvent(
       content.actions[ctx.event.action]?.resolution.kind === 'attack'
     )
       continue;
+    if (suppressed(draft, c, inst, content)) continue;
     const ends = content.statuses[inst.statusId]?.endsOn?.some(
       (e) =>
         'event' in e &&

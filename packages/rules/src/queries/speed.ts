@@ -3,6 +3,7 @@
  * × `speed.multiply`. Любой `speed.set` (Grappled, Paralyzed: 0) побеждает всё остальное (берётся наименьший).
  */
 
+import { suppressed } from '../combat/antimagic';
 import { resolveBeastForm } from '../combat/forms';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
@@ -35,7 +36,7 @@ export function speedWithoutGrapple(state: GameState, who: EntityId, content: Co
 export function standUpCost(state: GameState, who: EntityId, content: ContentBundle): number | undefined {
   const c = state.entities[who];
   if (c?.life.state !== 'alive') return;
-  const statuses = activeStatusIds(c, content);
+  const statuses = activeStatusIds(c, content, state);
   if (!statuses.has('prone') || statuses.has('incapacitated') || statuses.has('grappled') || statuses.has('restrained'))
     return;
   const speed = walkingSpeed(state, who, content, false, false);
@@ -56,7 +57,7 @@ function walkingSpeed(
   const freeMove = hasFreedomOfMovement(state, c, content);
   const enclosed = isEnclosedSphere(state, c, content);
 
-  const polyInst = c.statuses.find((s) => s.statusId === 'polymorph');
+  const polyInst = c.statuses.find((s) => s.statusId === 'polymorph' && !suppressed(state, c, s, content));
   const wsInst = c.statuses.find((s) => s.statusId === 'wildShape');
   const baseSpeed = polyInst
     ? toMeters({ ft: resolveBeastForm(polyInst.params).speedFt })

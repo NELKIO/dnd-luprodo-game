@@ -6,6 +6,7 @@
  *
  * Ориентация `facing` (радианы вокруг Y): `0 → +Z`, `π/2 → +X`, `π → −Z`, `−π/2 → −X`.
  */
+import { suppressed } from '../combat/antimagic';
 import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
 import { abilityMod, toMeters } from '../math/abilities';
 import { collectModifiers } from '../modifiers/collect';
@@ -116,7 +117,7 @@ function senseRange(state: GameState, c: Creature, content: ContentBundle, sense
 
 /** Подсвечена ли цель (`faerieFire` или тег `illuminated`). */
 export function isRevealedByLight(state: GameState, target: Creature, content: ContentBundle): boolean {
-  if (activeStatusIds(target, content).has('faerieFire')) return true;
+  if (activeStatusIds(target, content, state).has('faerieFire')) return true;
   return collectModifiers(state, target.id, content, { unconditionalOnly: true }).some(
     (a) => a.mod.m === 'tag' && a.mod.tags.includes('illuminated'),
   );
@@ -152,6 +153,7 @@ export function isMagicallyUnseenBy(
   const hasExplicitInvisible = target.statuses.some(
     (s) =>
       s.statusId !== 'hidden' &&
+      !suppressed(state, target, s, content) &&
       (s.statusId === 'invisible' || content.statuses[s.statusId]?.implies?.includes('invisible')),
   );
   if (!hasExplicitInvisible) return false;
@@ -166,9 +168,9 @@ const KEEN_EYE_RE = /archer|scout|ranger|sniper|marksman/i;
  * - `15 м` для лучников, разведчиков и существ с высокой Внимательностью (бонус ≥ +4);
  * - `12 м` по умолчанию.
  */
-export function visionRangeOf(c: Creature, content: ContentBundle): number {
+export function visionRangeOf(c: Creature, content: ContentBundle, state?: GameState): number {
   if (c.life.state !== 'alive' || c.fled) return 0;
-  const statuses = activeStatusIds(c, content);
+  const statuses = activeStatusIds(c, content, state);
   if (statuses.has('blinded') || statuses.has('unconscious') || statuses.has('incapacitated')) return 0;
 
   const tpl = templateOf(c, content);
@@ -373,7 +375,7 @@ export function observedByEnemies(
   for (const enemy of Object.values(state.entities)) {
     if (enemy.id === actor.id || enemy.life.state !== 'alive' || enemy.fled) continue;
     if (relationOf(actor, enemy) !== 'enemy') continue;
-    const range = visionRangeOf(enemy, content);
+    const range = visionRangeOf(enemy, content, state);
     if (range <= 0) continue;
     if (isMagicallyUnseenBy(state, enemy, actor, pos, content)) continue;
     if (isPointInVisionCone(map, enemy, pos, range, VISION_CONE_HALF_ANGLE, { state, content })) {

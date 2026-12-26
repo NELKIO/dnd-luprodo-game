@@ -179,7 +179,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       ability === 'dex' &&
       halfOnSuccess &&
       t.life.state === 'alive' &&
-      !activeStatusIds(t, content).has('incapacitated') &&
+      !activeStatusIds(t, content, draft).has('incapacitated') &&
       hasTag(draft, id, content, 'evasion');
     const event: EvalEvent = { ...a.event, action: a.def.id, outcome: saved ? 'saveSucceeded' : 'saveFailed' };
     const ctx: EffectContext = { ...a.base, roles: { ...a.base.roles, target: id }, event };

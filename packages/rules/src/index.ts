@@ -3,6 +3,7 @@
  * Без DOM, three и React; вся случайность — через `GameState.rng` (sfc32).
  */
 
+export { absentFromMap, inNullField } from './combat/antimagic';
 export {
   type ActiveAuraEntry,
   auraMatchesRecipient,

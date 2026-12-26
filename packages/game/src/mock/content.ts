@@ -1359,6 +1359,24 @@ export function createMockContent(): ContentBundle {
 
 /** Ячейки полного заклинателя по уровню класса (2024), индекс 0 — 1-й круг. */
 export function fullCasterSlots(level: number): number[] {
-  const table: number[][] = [[], [2], [3], [4, 2], [4, 3], [4, 3, 2]];
+  const table: number[][] = [
+    [],
+    [2],
+    [3],
+    [4, 2],
+    [4, 3],
+    [4, 3, 2],
+    [4, 3, 3],
+    [4, 3, 3, 1],
+    [4, 3, 3, 2],
+    [4, 3, 3, 3, 1],
+    [4, 3, 3, 3, 2],
+    [4, 3, 3, 3, 2, 1],
+    [4, 3, 3, 3, 2, 1],
+    [4, 3, 3, 3, 2, 1, 1],
+    [4, 3, 3, 3, 2, 1, 1],
+    [4, 3, 3, 3, 2, 1, 1, 1],
+    [4, 3, 3, 3, 2, 1, 1, 1],
+  ];
   return table[Math.min(level, table.length - 1)] ?? [];
 }

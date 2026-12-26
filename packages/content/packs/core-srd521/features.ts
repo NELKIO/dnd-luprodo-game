@@ -19,7 +19,10 @@ function strikeDamage(id: string, base: DamageType, options: DamageType[]): Effe
   const hit = (type: DamageType): Effect => ({
     e: 'damage',
     to: 'target',
-    amount: id === 'divineStrike' ? { table: 'divineStrikeDice', by: { classLevel: 'cleric' } } : { dice: '1d8' },
+    amount:
+      id === 'divineStrike'
+        ? { table: 'divineStrikeDice', by: { classLevel: 'cleric' } }
+        : { table: 'primalStrikeDice', by: { classLevel: 'druid' } },
     type,
   });
   return options.reduce<Effect>(
@@ -1362,6 +1365,10 @@ function slotTable(circle: number): WithProvenance<ScaleTable> {
 }
 
 export const scaleTables: WithProvenance<ScaleTable>[] = [
+  A.table('primalStrikeDice', [
+    { at: 7, value: '1d8' },
+    { at: 15, value: '2d8' },
+  ]),
   A.table('divineStrikeDice', [
     { at: 1, value: '1d8' },
     { at: 14, value: '2d8' },

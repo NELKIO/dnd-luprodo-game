@@ -521,6 +521,11 @@ const CHANNEL = new Set([
   'fearRay',
   'telekineticRay',
   'enervationRay',
+  // Wave 2D L15–16 VIII-circle channel spells
+  'powerWordStun',
+  'befuddlement',
+  'dominateMonster',
+  'maze',
 ]);
 const SMITE_CLEAVE = new Set([
   'staggeringSmite',
@@ -578,6 +583,10 @@ const WARD_GUARD = new Set([
   'powerWordFortify',
   'regenerate',
   'escapeWhirlwind',
+  // Wave 2D L15–16 VIII-circle ward spells
+  'antimagicField',
+  'holyAura',
+  'mindBlank',
 ]);
 const PHASE_BLINK = new Set([
   'dimensionDoor',
@@ -629,6 +638,12 @@ const ELEMENTAL_BURST = new Set([
   'wingAttack',
   'antimagicCone',
   'antimagicConeSweep',
+  // Wave 2D L15–16 VIII-circle elemental/area bursts
+  'sunburst',
+  'incendiaryCloud',
+  'earthquake',
+  'maddeningDarkness',
+  'horridWilting',
 ]);
 const BEAST_ROAR = new Set([
   'giantApeFist',
@@ -701,6 +716,8 @@ const DIVINE = new Set([
   'divineWord',
   'crownOfStars',
   'launchStar',
+  'holyAura',
+  'sunburst',
 ]);
 
 const BEAST_BITES = new Set([
@@ -787,6 +804,12 @@ const NON_PROJECTILE_TARGET_SPELLS = new Set([
   'vampireCombo',
   'vampireBite',
   'vampireClaw',
+  // Wave 2D non-projectile save/auto spells (routed to HighSpells VFX)
+  'powerWordStun',
+  'mindBlank',
+  'dominateMonster',
+  'befuddlement',
+  'maze',
 ]);
 
 const TELEPORT_PORTAL_STYLE: Readonly<Record<string, 'arcane' | 'shadow' | 'fey' | 'trickster'>> = {
@@ -1254,6 +1277,22 @@ function createRun(
             api.flash?.(chest, '#c48eff', 13, 0.52 / statusSpeed);
             api.shake?.(0.18);
           }
+        } else if (e.statusId === 'maze') {
+          if (!contextActor) {
+            const feet = api.point?.(e.target, 'feet');
+            if (feet) {
+              await camera?.acquire(feet, false);
+              api.particles?.combat?.highSpell({
+                action: 'maze',
+                from: feet,
+                at: feet,
+                radius: 2.4,
+                speed: statusSpeed,
+              });
+              api.flash?.(feet.clone().add(new THREE.Vector3(0, 1.1, 0)), '#78d8ff', 14, 0.56 / statusSpeed);
+              api.shake?.(0.2);
+            }
+          }
         } else if (e.statusId === 'resilientSphere') {
           const chest = api.point?.(e.target, 'chest');
           if (chest) {
@@ -1300,6 +1339,20 @@ function createRun(
             if (!contextActor) await camera?.acquire(chest, false);
             api.particles?.combat?.banishmentRift(chest, true, remSpeed);
             api.flash?.(chest, '#ffe478', 12, 0.5 / remSpeed);
+          }
+        } else if (e.statusId === 'maze') {
+          const feet = api.point?.(e.target, 'feet');
+          if (feet) {
+            if (!contextActor) await camera?.acquire(feet, false);
+            api.particles?.combat?.highSpell({
+              action: 'maze',
+              from: feet,
+              at: feet,
+              radius: 2.4,
+              variant: 'return',
+              speed: remSpeed,
+            });
+            api.flash?.(feet.clone().add(new THREE.Vector3(0, 1.1, 0)), '#ffe478', 13, 0.52 / remSpeed);
           }
         }
         if (e.statusId === 'prone' && c && api.session.getState().entities[e.target]?.life.state === 'alive')
@@ -2262,6 +2315,111 @@ function createRun(
             action === 'reverseGravity'
           ) {
             api.shake(0.38);
+          }
+          await api.wait(sp(270, actId));
+        } else if (
+          action === 'powerWordStun' ||
+          action === 'antimagicField' ||
+          action === 'holyAura' ||
+          action === 'mindBlank' ||
+          action === 'dominateMonster' ||
+          action === 'sunburst' ||
+          action === 'befuddlement' ||
+          action === 'maze' ||
+          action === 'incendiaryCloud' ||
+          action === 'earthquake' ||
+          action === 'maddeningDarkness' ||
+          action === 'horridWilting'
+        ) {
+          const groundTargets = action === 'maze' || action === 'horridWilting';
+          const pts = targetIds
+            .map((id) => api.point(id, groundTargets ? 'feet' : 'chest'))
+            .filter((p): p is THREE.Vector3 => p !== null);
+          const declPt = decl.targets.point
+            ? new THREE.Vector3(decl.targets.point.x, decl.targets.point.y, decl.targets.point.z)
+            : null;
+          const isSelfAura = action === 'antimagicField' || action === 'holyAura';
+          const isZoneCast =
+            action === 'sunburst' ||
+            action === 'incendiaryCloud' ||
+            action === 'earthquake' ||
+            action === 'maddeningDarkness' ||
+            action === 'horridWilting';
+          const atPt = isSelfAura
+            ? (ground ?? castFrom)
+            : isZoneCast
+              ? ((hazard ? new THREE.Vector3(hazard.center.x, hazard.center.y, hazard.center.z) : null) ??
+                declPt ??
+                aim ??
+                ground ??
+                castFrom)
+              : (pts[0] ?? aim ?? ground ?? castFrom);
+          const rad =
+            hazard?.radius ??
+            (action === 'antimagicField'
+              ? toMeters({ ft: 10 })
+              : action === 'holyAura'
+                ? toMeters({ ft: 30 })
+                : action === 'sunburst'
+                  ? def?.targeting.type === 'area'
+                    ? area
+                    : toMeters({ ft: 60 })
+                  : action === 'maddeningDarkness'
+                    ? toMeters({ ft: 60 })
+                    : action === 'earthquake'
+                      ? toMeters({ ft: 40 })
+                      : action === 'horridWilting'
+                        ? def?.targeting.type === 'area'
+                          ? area
+                          : toMeters({ ft: 30 })
+                        : action === 'incendiaryCloud'
+                          ? toMeters({ ft: 20 })
+                          : 2.4);
+          fx?.highSpell({
+            action,
+            from: castFrom,
+            at: atPt,
+            targets: pts.length ? pts : [atPt],
+            radius: rad,
+            speed: aiK,
+            ...(variant ? { variant } : {}),
+          });
+          const fCol =
+            action === 'sunburst'
+              ? '#fff49c'
+              : action === 'holyAura'
+                ? '#ffe474'
+                : action === 'antimagicField'
+                  ? '#9084e8'
+                  : action === 'mindBlank'
+                    ? '#d8f8ff'
+                    : action === 'maze'
+                      ? '#78d8ff'
+                      : action === 'incendiaryCloud'
+                        ? '#ff6414'
+                        : action === 'earthquake'
+                          ? '#ff9a38'
+                          : action === 'maddeningDarkness'
+                            ? '#a832ff'
+                            : action === 'horridWilting'
+                              ? '#c89448'
+                              : action === 'dominateMonster'
+                                ? '#e828b4'
+                                : action === 'befuddlement'
+                                  ? '#ff38b4'
+                                  : '#ffe066';
+          api.flash(atPt.clone().add(new THREE.Vector3(0, 1.1, 0)), fCol, action === 'sunburst' ? 18 : 15, 0.58 / aiK);
+          if (action === 'earthquake') api.shake(0.48);
+          else if (action === 'sunburst') api.shake(0.42);
+          else if (
+            action === 'incendiaryCloud' ||
+            action === 'maddeningDarkness' ||
+            action === 'horridWilting' ||
+            action === 'powerWordStun'
+          ) {
+            api.shake(0.34);
+          } else if (action === 'maze' || action === 'befuddlement') {
+            api.shake(0.26);
           }
           await api.wait(sp(270, actId));
         } else {

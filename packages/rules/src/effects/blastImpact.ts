@@ -82,6 +82,20 @@ export function resolveZeroHpDamage(
   hooks?: EffectHooks,
 ): boolean {
   if (c.life.state === 'dead') return true;
+  if (
+    c.life.state === 'alive' &&
+    overflow < c.hp.max &&
+    c.features.includes('undyingSentinel') &&
+    !usageOf(c, 'longRest', 'undyingSentinel')
+  ) {
+    const level = c.classes.find((cl) => cl.classId === 'paladin')?.level ?? 0;
+    if (level) {
+      addUsage(c, 'longRest', 'undyingSentinel');
+      c.hp.current = Math.min(c.hp.max, 3 * level);
+      emit(draft, out, { t: 'healed', target: c.id, amount: c.hp.current });
+      return true;
+    }
+  }
   const barbLevel = c.classes.find((cl) => cl.classId === 'barbarian')?.level ?? 0;
   const canRelentless =
     c.life.state === 'alive' &&

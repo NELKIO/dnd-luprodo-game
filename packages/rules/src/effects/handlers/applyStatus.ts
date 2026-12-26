@@ -42,6 +42,9 @@ export function applyStatusEffect(
     status?.endsOn?.some((end) => 'saveAt' in end) || status?.triggers?.some((t) => t.do.some((e) => e.e === 'save'));
   const mergedParams = {
     ...(effect.params ? { ...effect.params } : {}),
+    ...(effect.status === 'superiorHuntersDefense' && ctx.event?.damageTypes?.[0]
+      ? { type: ctx.event.damageTypes[0] }
+      : {}),
     ...(ctx.event?.action && repeatsSave ? { saveAction: ctx.event.action } : {}),
     ...(effect.status === 'hex' ? { ability: draft.entities[sourceId]?.concentration?.variant ?? 'str' } : {}),
     ...(effect.status === 'smiteOpening' ? { crit: ctx.crit === true } : {}),

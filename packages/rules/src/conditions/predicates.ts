@@ -12,6 +12,8 @@
  * - Модификаторы внутри предикатов (`hasTag`, `canSee`, `canReact`) берутся без `when`
  *   (`collectModifiers({ unconditionalOnly })`), чтобы условие о себе не зациклилось.
  */
+
+import { suppressed } from '../combat/antimagic';
 import { touchesHazard } from '../combat/hazards';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
@@ -35,29 +37,36 @@ export type PredicateValue = { value: boolean } | { unknown: Reason };
 // ─── Помощники (экспортируются для статусов и эффектов) ─────────────────────
 
 /** Активные статусы существа: свои экземпляры + замыкание по `implies` (Paralyzed → incapacitated). */
-export function activeStatusIds(c: Creature, content: ContentBundle): Set<string> {
+export function activeStatusIds(c: Creature, content: ContentBundle, state?: GameState): Set<string> {
   const out = new Set<string>();
   const visit = (id: string) => {
     if (out.has(id)) return;
     out.add(id);
     for (const implied of content.statuses[id]?.implies ?? []) visit(implied);
   };
-  for (const inst of c.statuses) visit(inst.statusId);
+  for (const inst of c.statuses) if (!state || !suppressed(state, c, inst, content)) visit(inst.statusId);
   return out;
 }
 
 /** Есть ли у существа активный статус `id` или статус из группы `{ group }`. */
-export function hasActiveStatus(c: Creature, content: ContentBundle, status: string | { group: string }): boolean {
-  const active = activeStatusIds(c, content);
+export function hasActiveStatus(
+  c: Creature,
+  content: ContentBundle,
+  status: string | { group: string },
+  state?: GameState,
+): boolean {
+  const active = activeStatusIds(c, content, state);
   if (typeof status === 'string') return active.has(status);
   for (const id of active) if (content.statuses[id]?.groups?.includes(status.group)) return true;
   return false;
 }
 
-export function charmedBy(c: Creature, source: EntityId, content: ContentBundle): boolean {
+export function charmedBy(c: Creature, source: EntityId, content: ContentBundle, state?: GameState): boolean {
   return c.statuses.some(
     (s) =>
-      s.sourceId === source && (s.statusId === 'charmed' || content.statuses[s.statusId]?.implies?.includes('charmed')),
+      s.sourceId === source &&
+      (!state || !suppressed(state, c, s, content)) &&
+      (s.statusId === 'charmed' || content.statuses[s.statusId]?.implies?.includes('charmed')),
   );
 }
 
@@ -333,10 +342,11 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
           p.from ? { ...c, statuses: c.statuses.filter((s) => s.sourceId === ctx.roles[p.from ?? 'self']) } : c,
           content,
           p.status,
+          state,
         ),
       );
     case 'hasCondition':
-      return yes(activeStatusIds(c, content).has(p.condition));
+      return yes(activeStatusIds(c, content, state).has(p.condition));
     case 'hasFeature':
       return yes(featuresOf(c, content).includes(p.feature));
     case 'hasTag': {
@@ -393,7 +403,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
     }
     case 'canReact': {
       if (c.life.state !== 'alive') return yes(false);
-      if (activeStatusIds(c, content).has('incapacitated')) return yes(false);
+      if (activeStatusIds(c, content, state).has('incapacitated')) return yes(false);
       if (c.statuses.some((s) => s.statusId === 'confused')) return yes(false);
       if (state.combat?.turn.reactionUsed[c.id]) return yes(false);
       const mods = collectModifiers(state, c.id, content, { unconditionalOnly: true });
@@ -406,7 +416,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
       );
     }
     case 'canSee': {
-      const blind = activeStatusIds(c, content).has('blinded');
+      const blind = activeStatusIds(c, content, state).has('blinded');
       const blindsight = senseRange(state, c, content, 'blindsight');
       if (p.target === undefined) return yes(blindsight > 0 || (!blind && !obscured(state, content, c, c.pos, 0)));
       const t = creatureOf(ctx, p.target);
@@ -420,11 +430,11 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
         if (!reaches(blindsight) && !reaches(senseRange(state, c, content, 'truesight'))) return yes(false);
       }
       if (
-        activeStatusIds(t, content).has('invisible') ||
+        activeStatusIds(t, content, state).has('invisible') ||
         (relationOf(c, t) === 'enemy' && activeStatusIds(t, content).has('hidden'))
       ) {
         const revealed =
-          activeStatusIds(t, content).has('faerieFire') ||
+          activeStatusIds(t, content, state).has('faerieFire') ||
           collectModifiers(state, t.id, content, { unconditionalOnly: true }).some(
             (a) => a.mod.m === 'tag' && a.mod.tags.includes('illuminated'),
           );
@@ -464,7 +474,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
             x.life.state !== 'dead' &&
             relationOf(self, x) === 'ally' &&
             within(x, c, p.within) &&
-            !(p.excludeIncapacitated && activeStatusIds(x, content).has('incapacitated')),
+            !(p.excludeIncapacitated && activeStatusIds(x, content, state).has('incapacitated')),
         ),
       );
     }

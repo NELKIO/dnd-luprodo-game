@@ -367,8 +367,21 @@ export const statuses: StatusDef[] = [
       { m: 'block', what: 'spellcasting' },
     ],
     endsOn: [
-      { event: 'statusApplied', if: { p: 'hasCondition', who: 'self', condition: 'incapacitated' } },
-      { event: 'combatEnd' },
+      {
+        event: 'statusApplied',
+        if: {
+          any: [
+            { p: 'hasCondition', who: 'self', condition: 'unconscious' },
+            {
+              all: [
+                { not: { p: 'hasFeature', who: 'self', feature: 'persistentRage' } },
+                { p: 'hasCondition', who: 'self', condition: 'incapacitated' },
+              ],
+            },
+          ],
+        },
+      },
+      { event: 'combatEnd', if: { not: { p: 'hasFeature', who: 'self', feature: 'persistentRage' } } },
     ],
   }),
   A.status('hamstrung', { icon: 'brutal-strike', modifiers: [{ m: 'speed', add: { ft: -15 } }] }),

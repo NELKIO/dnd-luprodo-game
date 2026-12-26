@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { paintWave2cSpell, WAVE2C_SPELLS } from './wave2cSpells';
+import { paintWave2dSpell, WAVE2D_SPELLS } from './wave2dSpells';
 
 const V = THREE.Vector3;
 const UP = new V(0, 1, 0);
@@ -10,6 +11,7 @@ const valid = (p: THREE.Vector3 | undefined): p is THREE.Vector3 =>
   !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) && Number.isFinite(p.lengthSq());
 
 export const HIGH_SPELLS = new Set([
+  ...WAVE2D_SPELLS,
   ...WAVE2C_SPELLS,
   // Wave 2B VI-circle spells & repeats
   'chainLightning',
@@ -189,6 +191,10 @@ const ZONE_PALETTES: Readonly<Record<string, [string, string]>> = {
 export function paintHighSpell(cast: HighCast, paint: Paint): void {
   const { action, from, at, variant } = cast;
   if (!valid(from) || !valid(at)) return;
+  if (WAVE2D_SPELLS.has(action)) {
+    paintWave2dSpell(cast, paint);
+    return;
+  }
   if (WAVE2C_SPELLS.has(action)) {
     paintWave2cSpell(cast, paint);
     return;

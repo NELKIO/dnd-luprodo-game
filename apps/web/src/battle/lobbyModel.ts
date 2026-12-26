@@ -31,7 +31,7 @@ export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
 export type SlotController = (typeof CONTROLLERS)[number];
 export const MAX_ALPHA_SLOTS = 4;
 export const MAX_BETA_SLOTS = 6;
-export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as const;
+export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const;
 
 export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
   'highGroundAdvantage',
@@ -548,10 +548,12 @@ const AUTO_THEMES: readonly AutoTheme[] = [
   AUTO_THEME_MAP.rivals,
 ] as const;
 
-/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`, включая боссов CR 8–14). */
+/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`, включая боссов CR 8–16). */
 export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> = {
   academyHall: {
     templateIds: [
+      'imperialEclipseEmperor',
+      'dreadLichSovereign',
       'starspawnBeholder',
       'vampireDreadLord',
       'archmageOfEclipse',
@@ -572,6 +574,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   provincialRoad: {
     templateIds: [
+      'solarSeraph',
+      'abyssalBalorOverlord',
       'adultCrimsonDragon',
       'stormTempestGiant',
       'titanIronGolem',
@@ -593,6 +597,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   throneHall: {
     templateIds: [
+      'imperialEclipseEmperor',
+      'solarSeraph',
       'adultCrimsonDragon',
       'vampireDreadLord',
       'archmageOfEclipse',
@@ -614,6 +620,9 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   astralBridge: {
     templateIds: [
+      'solarSeraph',
+      'dreadLichSovereign',
+      'abyssalBalorOverlord',
       'starspawnBeholder',
       'stormTempestGiant',
       'archmageOfEclipse',
@@ -637,6 +646,9 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   caravanAmbush: {
     templateIds: [
+      'abyssalBalorOverlord',
+      'dreadLichSovereign',
+      'adultCrimsonDragon',
       'stormTempestGiant',
       'vampireDreadLord',
       'titanIronGolem',
@@ -658,6 +670,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   trialCourtyard: {
     templateIds: [
+      'dreadLichSovereign',
+      'imperialEclipseEmperor',
       'starspawnBeholder',
       'adultCrimsonDragon',
       'stormTempestGiant',
@@ -746,6 +760,10 @@ const UNIQUE_NAMED_ENEMIES = new Set([
   'vampireDreadLord',
   'starspawnBeholder',
   'adultCrimsonDragon',
+  'solarSeraph',
+  'dreadLichSovereign',
+  'abyssalBalorOverlord',
+  'imperialEclipseEmperor',
 ]);
 
 function idHash(id: string): number {
@@ -931,7 +949,9 @@ export function autoMatchBetaTeam(
               ? 10
               : alpha.avgLevel < 12.5
                 ? 12
-                : Math.ceil(alpha.avgLevel) + 1;
+                : alpha.avgLevel < 14.5
+                  ? 14
+                  : Math.round(alpha.avgLevel);
   const minPreferredCr = isSoloHigh
     ? Math.max(0, Math.floor(alpha.avgLevel * 0.45))
     : alpha.avgLevel >= 14.5
@@ -1017,8 +1037,13 @@ export function autoMatchBetaTeam(
   const counts = new Map<string, number>();
   let remainingPower = targetPower;
   const highVarietyOffset = (normVariant * 3) % Math.max(1, eligible.length);
+  // Reserve the first slot for one arena-specific epic boss; escorts stay at CR 11–14.
+  const epicCr = !isSoloHigh && alpha.avgLevel >= 14.5 ? Math.round(alpha.avgLevel) : 0;
+  const epicLeaders = epicCr ? eligibleInProfile.filter((e) => e.effectiveCr === epicCr) : [];
+  const escorts = epicLeaders.length ? eligible.filter((e) => e.effectiveCr < 15) : eligible;
   const showcaseMinCr =
-    alpha.avgLevel >= 12.5
+    epicCr ||
+    (alpha.avgLevel >= 12.5
       ? 13
       : alpha.avgLevel >= 11.5
         ? 11
@@ -1026,7 +1051,7 @@ export function autoMatchBetaTeam(
           ? 10
           : alpha.avgLevel >= 8.5
             ? alpha.avgLevel - 1
-            : 4;
+            : 4);
   const jitterAmp = alpha.avgLevel >= 8.5 ? 1.45 : 1.15;
 
   for (let i = 0; i < targetCount; i += 1) {
@@ -1043,10 +1068,12 @@ export function autoMatchBetaTeam(
     let best: AutoEnemyCandidate | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
 
-    for (let idx = 0; idx < eligible.length; idx += 1) {
-      const cand = eligible[idx];
+    const candidates = i === 0 && epicLeaders.length ? epicLeaders : escorts;
+    for (let idx = 0; idx < candidates.length; idx += 1) {
+      const cand = candidates[idx];
       if (!cand) continue;
       const used = counts.get(cand.templateId) ?? 0;
+      if (epicCr && cand.uniqueNamed && used) continue;
       const copyCap = cand.uniqueNamed ? 1 : maxCopiesDefault;
       const overCapPenalty = used >= copyCap ? -4.5 - (used - copyCap) * 2 : used === 1 ? -0.52 : 0;
 
@@ -1152,7 +1179,7 @@ export function autoMatchBetaTeam(
       const current = weakestIdx >= 0 ? chosen[weakestIdx] : undefined;
       if (!current) break;
       const deficit = targetPower - totalEnemyPower;
-      const upgrade = eligible
+      const upgrade = escorts
         .filter((cand) => {
           if (cand.power <= current.power + 0.15) return false;
           if (isSoloHigh && (cand.hp > alpha.totalHp * 2.15 || cand.power > alpha.totalPower * 1.05)) return false;
@@ -1177,7 +1204,7 @@ export function autoMatchBetaTeam(
     }
     while (!isSoloHigh && chosen.length < betaCap && totalEnemyPower < targetPower * 0.9) {
       const deficit = targetPower - totalEnemyPower;
-      const extra = eligible
+      const extra = escorts
         .filter((cand) => (counts.get(cand.templateId) ?? 0) < (cand.uniqueNamed ? 1 : maxCopiesDefault))
         .sort((a, b) => {
           const aScore = Math.abs(a.power - deficit) - (profileSet?.has(a.templateId) ? 0.8 : 0);

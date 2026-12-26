@@ -455,6 +455,7 @@ export function hazardEffect(
     'sleetStorm',
     'stinkingCloud',
     'cloudkill',
+    'incendiaryCloud',
     'web',
     'blackTentacles',
     'sickeningRadiance',
@@ -462,7 +463,8 @@ export function hazardEffect(
     'waterySphere',
   ]);
   const lightClearOnly =
-    effect.reaction === 'clear' && (ctx.event?.action === 'daylight' || ctx.event?.action === 'radianceOfTheDawn');
+    effect.reaction === 'clear' &&
+    (ctx.event?.action === 'sunburst' || ctx.event?.action === 'daylight' || ctx.event?.action === 'radianceOfTheDawn');
   for (const h of [...draft.hazards]) {
     const overlaps =
       h.hazard === 'web' || h.shape === 'cube'

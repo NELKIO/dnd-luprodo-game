@@ -27,6 +27,7 @@ import type { AttackKind, ContentBundle } from '../types/content';
 import type { DamageType, EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState, HazardInstance } from '../types/state';
+import { absentFromMap } from './antimagic';
 
 const EPS = 1e-6;
 /** Assumed standing creature body height for 3D volume contact (matches `targets.ts` / `walls.ts`). */
@@ -135,7 +136,7 @@ export function holyWeaponBearer(state: GameState, casterId: EntityId): Creature
       (c) =>
         c.life.state !== 'dead' &&
         !c.fled &&
-        !c.statuses.some((s) => s.statusId === 'banished') &&
+        !absentFromMap(state, c) &&
         c.statuses.some(
           (s) => s.statusId === 'holyWeapon' && (s.concentrationOf === casterId || s.sourceId === casterId),
         ),
@@ -169,7 +170,7 @@ export function elementalSpaceFree(state: GameState, point: Vec3): boolean {
   const r = footprintRadius('large');
   if (solidWallBlocks(state, point, point, r)) return false;
   for (const c of Object.values(state.entities)) {
-    if (c.life.state === 'dead' || c.fled || c.statuses.some((s) => s.statusId === 'banished')) continue;
+    if (c.life.state === 'dead' || c.fled || absentFromMap(state, c)) continue;
     if (Math.abs(c.pos.y - point.y) >= ELEMENTAL_CLEARANCE_Y) continue;
     if (flatDistance(c.pos, point) < r + footprintRadius(c.size) - EPS) return false;
   }
@@ -184,7 +185,13 @@ export function elementalSpaceFree(state: GameState, point: Vec3): boolean {
  * Returns `undefined` for all other hazards so `touchesHazard` continues with its standard logic.
  */
 export function qa5VolumeContact(c: Pick<Creature, 'size'>, pos: Vec3, h: HazardInstance): boolean | undefined {
-  if (h.hazard === 'cloudkill' || h.hazard === 'insectPlague' || h.hazard === 'conjureElemental') {
+  if (
+    h.hazard === 'cloudkill' ||
+    h.hazard === 'incendiaryCloud' ||
+    h.hazard === 'maddeningDarkness' ||
+    h.hazard === 'insectPlague' ||
+    h.hazard === 'conjureElemental'
+  ) {
     return sphereTouches(c, pos, h);
   }
   if (h.hazard === 'dawn') {
@@ -195,7 +202,7 @@ export function qa5VolumeContact(c: Pick<Creature, 'size'>, pos: Vec3, h: Hazard
 
 /** Removes `elementalRestraint` from `c` if `c` is no longer inside the matching `conjureElemental` hazard. */
 export function syncElementalRestraint(state: GameState, c: Creature, content: ContentBundle, out: GameEvent[]): void {
-  const banished = c.statuses.some((s) => s.statusId === 'banished');
+  const banished = absentFromMap(state, c);
   for (const inst of [...c.statuses]) {
     if (inst.statusId !== 'elementalRestraint' || !c.statuses.includes(inst)) continue;
     const holder = inst.concentrationOf;
@@ -277,7 +284,7 @@ export function sweptCloudContact(
   oldCenter: Vec3,
   h: HazardInstance,
 ): boolean {
-  if (c.statuses?.some((s) => s.statusId === 'banished')) return false;
+  if (c.statuses?.some((s) => s.statusId === 'banished' || s.statusId === 'maze')) return false;
   const dx = h.center.x - oldCenter.x;
   const dy = h.center.y - oldCenter.y;
   const dz = h.center.z - oldCenter.z;
@@ -318,14 +325,14 @@ function areaTouchesSphere(center: Vec3, radius: number, area: ResolvedArea): bo
 /** Disperses any `cloudkill` overlapped by a strong-wind area (`gustOfWind` / `redirectWind`) and ends its concentration. */
 export function disperseCloudkill(draft: GameState, session: Session, area: ResolvedArea, out: GameEvent[]): void {
   for (const h of [...draft.hazards]) {
-    if (h.hazard !== 'cloudkill' || !draft.hazards.includes(h)) continue;
+    if ((h.hazard !== 'cloudkill' && h.hazard !== 'incendiaryCloud') || !draft.hazards.includes(h)) continue;
     if (!areaTouchesSphere(h.center, h.radius, area)) continue;
     const idx = draft.hazards.indexOf(h);
     if (idx >= 0) draft.hazards.splice(idx, 1);
     const holder = h.concentrationOf;
     delete h.concentrationOf;
     emit(draft, out, { t: 'hazard', op: 'removed', hazard: snapshotHazard(h) });
-    if (holder && draft.entities[holder]?.concentration?.actionId === 'cloudkill') {
+    if (holder && draft.entities[holder]?.concentration?.actionId === h.hazard) {
       endConcentration(draft, holder, session.content, out);
     }
   }

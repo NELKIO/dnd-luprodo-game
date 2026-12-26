@@ -64,9 +64,9 @@ function storage(): StorageLike {
   return fallback;
 }
 function check(draft: CharacterDraft, content: ContentBundle) {
+  if (draft?.level > MAX_PLAYABLE_LEVEL) throw new Error('creator.invalidDraft: level');
   const result = validateCharacterDraft(draft, content);
   if (!result.ok) throw new Error(`creator.invalidDraft: ${JSON.stringify(result.errors)}`);
-  if (draft.level > MAX_PLAYABLE_LEVEL) throw new Error('creator.invalidDraft: level');
   return draft;
 }
 export function exportCharacterJson(draft: CharacterDraft): string {

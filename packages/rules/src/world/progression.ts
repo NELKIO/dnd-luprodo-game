@@ -5,7 +5,7 @@ import { emit } from '../events/emit';
 import { ABILITIES, abilityMod, SKILL_ABILITY } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
-import { featuresOf, resetUsage } from '../pipeline/economy';
+import { addUsage, featuresOf, resetUsage, usageOf } from '../pipeline/economy';
 import { cloneState } from '../pipeline/session';
 import { effectiveScore } from '../queries/abilities';
 import { characterLevel, pactSlotSpec, templateOf } from '../queries/creature';
@@ -394,8 +394,9 @@ export function levelUp(d: Draft, cmd: LevelCommand): void {
       reject('notKnown');
     cl.subclassId = choice.subclassId;
   }
-  if (choice.weaponMasteries !== undefined) {
-    if (!Array.isArray(choice.weaponMasteries)) reject('notKnown');
+  const gainMastery = cl.classId === 'fighter' && cl.level === 16;
+  if (choice.weaponMasteries !== undefined || gainMastery) {
+    if (choice.weaponMasteries !== undefined && !Array.isArray(choice.weaponMasteries)) reject('notKnown');
     const masteryChoices = def.levels
       .filter((l) => l.level <= cl.level)
       .flatMap((l) => l.choices ?? [])
@@ -419,7 +420,13 @@ export function levelUp(d: Draft, cmd: LevelCommand): void {
       )
         kinds.add(weapon.kind);
     }
-    const unique = [...new Set(choice.weaponMasteries)];
+    const unique = [...new Set(choice.weaponMasteries ?? c.weaponMasteries)];
+    if (choice.weaponMasteries === undefined) {
+      for (const kind of kinds) {
+        if (unique.length >= count) break;
+        if (!unique.includes(kind)) unique.push(kind);
+      }
+    }
     if (unique.length > count || unique.some((k) => !kinds.has(k))) reject('notKnown');
     c.weaponMasteries = unique;
   }
@@ -435,6 +442,8 @@ export function levelUp(d: Draft, cmd: LevelCommand): void {
     for (const id of mod.in) if (Object.hasOwn(SKILL_ABILITY, id)) c.proficiencies.skills[id] ??= 1;
   }
   applyFeatures(content, c, cl.level, choices, choice);
+  if (cl.classId === 'rogue' && cl.level === 15)
+    c.proficiencies.saves = [...new Set([...c.proficiencies.saves, 'wis' as const, 'cha' as const])];
   if (cl.classId === 'monk' && cl.level === 14) c.proficiencies.saves = [...ABILITIES];
   updateResources(preview, c, previous, pactFrom, pact ? pactSlotSpec(cl.level).level : undefined);
   learnSpells(content, c, choices, choice);
@@ -600,7 +609,16 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
         }
         continue;
       }
-      const partial = content.resources[res]?.shortRestRestore;
+      const restore =
+        !long &&
+        res === 'sorceryPoints' &&
+        pool.current < pool.max &&
+        c.features.includes('sorcerousRestoration') &&
+        !usageOf(c, 'longRest', 'sorcerousRestoration');
+      const partial = restore
+        ? Math.floor((c.classes.find((cl) => cl.classId === 'sorcerer')?.level ?? 0) / 2)
+        : content.resources[res]?.shortRestRestore;
+      if (restore && partial) addUsage(c, 'longRest', 'sorcerousRestoration');
       if (!long && partial) {
         const delta = Math.min(partial, pool.max - pool.current);
         pool.current += delta;

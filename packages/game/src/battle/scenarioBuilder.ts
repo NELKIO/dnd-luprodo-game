@@ -54,7 +54,10 @@ function placeTeams(map: CompiledMap, slots: CombatantSlot[], content: ContentBu
           // Pathfinding checks wall/ledge clearance for the actual creature footprint.
           if (!findPath(map, pos, pos, { radius })) continue;
           const anchor = taken[0];
-          if (anchor && !findPath(map, anchor.pos, pos, { radius })) continue;
+          // The first hero may stand in a passage too narrow for a Huge boss.
+          // Require connectivity for the smaller combatant; the candidate's own
+          // clearance was already checked above.
+          if (anchor && !findPath(map, anchor.pos, pos, { radius: Math.min(radius, anchor.radius) })) continue;
           taken.push({ pos, radius });
           return pos;
         }

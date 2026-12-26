@@ -50,6 +50,7 @@ import { isFlurryHarmFree } from './paths11';
 import { runEffects } from './run';
 import { ask, cloneState, PipelinePause, type Session, type WindowContext } from './session';
 import { EPS, lineOfSightFn, reachOf } from './targets';
+import { maneuverReaction } from './tier16';
 import { fireTriggers } from './triggers';
 
 /** Исход броска для предиката `outcome`. */
@@ -180,9 +181,15 @@ function eligible(
     if (!roll || roll.who !== c.id || roll.kind !== 'check' || isSuccess(roll)) return false;
     if (def.id === 'psiBolsteredKnack' && (!roll.skill || !c.proficiencies.skills[roll.skill])) return false;
   }
-  if (def.id === 'riposte') {
+  if (def.id === 'superiorHuntersDefense' && (!ctx.damage || !ctx.event?.damageTypes?.length)) return false;
+  if (def.id === 'riposte' || def.id === 'soulOfVengeance') {
     const attacker = state.entities[roles.attacker ?? ''];
     if (!attacker || creatureDistance(c, attacker) > reachOf(state, c, content) + EPS) return false;
+    if (
+      def.id === 'soulOfVengeance' &&
+      !attacker.statuses.some((s) => s.statusId === 'enmityMark' && s.sourceId === c.id)
+    )
+      return false;
   }
   if (
     def.id !== 'hurlThroughHell' &&
@@ -272,13 +279,18 @@ function payAndRun(
       session.attackUsage.set(k, (session.attackUsage.get(k) ?? 0) + 1);
     } else addUsage(c, def.limit.per, `reaction:${def.id}`);
   }
+  if (
+    session.content.reactions[def.id]?.cost.some((cost) => cost.res === 'superiorityDice') &&
+    !def.cost.some((cost) => cost.res === 'superiorityDice')
+  )
+    addUsage(c, 'turn', 'relentless');
   emit(draft, out, { t: 'reactionUsed', who: c.id, reaction: def.id });
   runEffects(
     draft,
     session,
     def.do,
     {
-      roles,
+      roles: def.id === 'superiorHuntersDefense' ? { ...roles, attacker: turn?.actorId ?? c.id } : roles,
       window: ctx,
       dealer: c.id,
       saveAction: def.id,
@@ -295,6 +307,8 @@ function payAndRun(
     if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
   }
   if (ctx.roll) refreshRoll(draft, session.content, ctx);
+  if (def.id === 'gloriousDefense' && ctx.roll && !isSuccess(ctx.roll))
+    runEffects(draft, session, [{ e: 'attack', with: 'main', target: 'attacker' }], { roles }, out);
   if (payOnSuccess && ctx.roll && isSuccess(ctx.roll)) {
     for (const cost of def.cost) spend(draft, c.id, cost.res, cost.amount, undefined, out);
   }
@@ -419,7 +433,7 @@ function windowPass(
       const missile = window === 'afterRoll' && ctx.action === 'magicMissile' && !ctx.roll;
       if (missile && rid !== 'shield' && rid !== 'initiateShield') continue;
       const baseReaction = content.reactions[rid];
-      const reaction = baseReaction && capReaction(baseReaction, c0, content);
+      const reaction = baseReaction && maneuverReaction(capReaction(baseReaction, c0, content), c0);
       const def: ReactionDef | undefined =
         missile && reaction ? { ...reaction, if: { p: 'relation', a: 'self', b: 'target', is: 'self' } } : reaction;
       const c = draft.entities[id];

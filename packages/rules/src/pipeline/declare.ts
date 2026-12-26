@@ -3,6 +3,8 @@
  * (вариант, апкаст, рост заговора), выбор оружия, проверка доступности, экономии, стоимости и целей —
  * с объяснением всех причин отказа (`CondResult`, коды → `rules.reason.<code>`).
  */
+
+import { inNullField } from '../combat/antimagic';
 import {
   BASIC_POLYMORPH_ACTIONS,
   beastFormActions,
@@ -56,6 +58,7 @@ import {
   psychicVeilCostReasons,
 } from './rogue14';
 import { BASE_REACH, EPS, lineOfSightFn, mapProp, reachOf } from './targets';
+import { highAction } from './tier16';
 
 // ─── Итоговое описание действия ──────────────────────────────────────────────
 
@@ -248,7 +251,11 @@ export function effectiveAction(
     if (targets && def.targeting.type === 'creature')
       def = { ...def, targeting: { ...def.targeting, count: 1 + tiers * targets, distinct: false } };
   }
-  return capAction(pathAction(def, actor, opts.slotLevel), actor, opts.variant, opts.slotLevel);
+  return highAction(
+    capAction(pathAction(def, actor, opts.slotLevel), actor, opts.variant, opts.slotLevel),
+    actor,
+    opts.slotLevel,
+  );
 }
 
 // Extra action is restricted, never a second spell or a full Extra Attack sequence.
@@ -520,7 +527,13 @@ export function actionRange(
   }
   if (range === 'touch') return distant ? toMeters({ ft: 30 }) : BASE_REACH;
   const baseMeters = toMeters(range);
-  return distant ? baseMeters * 2 : baseMeters;
+  const improved =
+    baseMeters >= toMeters({ ft: 10 }) &&
+    def.spell?.level === 0 &&
+    c.features.includes('improvedElementalFury') &&
+    c.features.includes('potentSpellcastingDruid') &&
+    content.lists.druidCantrips?.items.includes(def.id);
+  return distant || improved ? baseMeters * 2 : baseMeters;
 }
 
 // ─── Проверка ───────────────────────────────────────────────────────────────
@@ -659,7 +672,7 @@ function economyReasons(
     } else if (turn.bonusUsed) out.push({ code: 'noBonusActionLeft' });
   } else if (typeof e === 'object' || stand !== undefined) {
     const need = stand ?? movementEconomy(def);
-    const active = activeStatusIds(c, content);
+    const active = activeStatusIds(c, content, state);
     const freeEscapeOk =
       def.id === 'freeEscape' &&
       hasFreedomOfMovement(state, c, content) &&
@@ -765,16 +778,21 @@ export function validateAction(
   if (def.id === 'steadyAim' && !c.features.includes('infiltrationExpertise') && state.combat?.turn.moved)
     reasons.push({ code: 'alreadyMoved' });
 
-  if (activeStatusIds(c, content).has('incapacitated')) reasons.push({ code: 'incapacitated' });
+  if (isBanished(state, c, content) || activeStatusIds(c, content, state).has('incapacitated'))
+    reasons.push({ code: 'incapacitated' });
   if (def.economy === 'action' && blocked(state, c, content, 'actions')) reasons.push({ code: 'actionsBlocked' });
   if (
     def.economy === 'bonus' &&
     (blocked(state, c, content, 'bonusActions') ||
-      c.statuses.some((s) => s.statusId === 'confused') ||
+      activeStatusIds(c, content, state).has('confused') ||
       hasDirectTag(state, c, content, 'confused'))
   )
     reasons.push({ code: 'bonusActionsBlocked' });
-  if (def.spell || def.tags.includes('spell')) {
+  const repeatsSpell =
+    c.grantedActions?.some((g) => g.action === def.id && g.concentrationOf === c.id) &&
+    c.concentration &&
+    content.actions[c.concentration.actionId]?.spell;
+  if (def.spell || def.tags.includes('spell') || repeatsSpell) {
     const moon =
       featuresOf(c, content).includes('circleForms') &&
       ['cureWounds', 'moonbeam', 'starryWisp', 'conjureAnimals', 'fountOfMoonlight'].includes(def.id);
@@ -934,6 +952,12 @@ function targetReasons(
         out.push({ code: 'unknownTarget', params: { target: id } });
         continue;
       }
+      if (
+        def.spell &&
+        (inNullField(state, tc.pos, tc.size) ||
+          (def.spell.school === 'divination' && activeStatusIds(tc, content, state).has('mindBlank')))
+      )
+        out.push({ code: 'invalidTarget', params: { target: id } });
       if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
       if (def.id === 'polymorph') {
         if (tc.hp.current <= 0) out.push({ code: 'invalidTarget', params: { target: id } });
@@ -966,7 +990,7 @@ function targetReasons(
       if (hostileAction && tc.faction === 'neutral') {
         out.push({ code: 'isNeutral', params: { target: id } });
       }
-      if ((def.tags.includes('harmful') || def.resolution.kind === 'attack') && charmedBy(c, id, content))
+      if ((def.tags.includes('harmful') || def.resolution.kind === 'attack') && charmedBy(c, id, content, state))
         out.push({ code: 'invalidTarget' });
       if (
         (def.id === 'help' || def.extends === 'help' || def.id === 'helpRevive') &&
@@ -977,7 +1001,7 @@ function targetReasons(
       if (
         id !== c.id &&
         relationOf(c, tc) === 'enemy' &&
-        activeStatusIds(tc, content).has('hidden') &&
+        activeStatusIds(tc, content, state).has('hidden') &&
         !canSeeThroughHidden(state, content, c, tc)
       ) {
         out.push({ code: 'targetHidden', params: { target: id } });
@@ -1039,6 +1063,7 @@ function targetReasons(
     }
   } else if (t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
     const p = safeTargets.point;
+    if (p && def.spell && t.type === 'point' && inNullField(state, p)) out.push({ code: 'invalidTarget' });
     if (p && def.spell && !def.tags.includes('movement') && wallBlocks(state, content, c.pos, p, 'blocksProjectiles'))
       out.push({ code: 'noLineOfSight' });
     const moveHazardFx = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find(
@@ -1118,7 +1143,7 @@ function targetReasons(
             (o) =>
               o.id !== c.id &&
               o.life.state !== 'dead' &&
-              !o.statuses.some((s) => s.statusId === 'banished') &&
+              !isBanished(state, o, content) &&
               Math.abs(o.pos.y - p.y) < 1.5 &&
               flatDistance(o.pos, p) < radius + footprintRadius(o.size) - EPS,
           )
@@ -1128,7 +1153,9 @@ function targetReasons(
       const ignoresSight = def.id === 'dimensionDoor';
       if (
         !ignoresSight &&
-        ((def.id === 'mistyStep' && obscured(state, content, c, p, distanceToPoint(c, p))) ||
+        (((def.id === 'mistyStep' || def.id === 'arcaneCharge') &&
+          (activeStatusIds(c, content, state).has('blinded') ||
+            obscured(state, content, c, p, distanceToPoint(c, p)))) ||
           (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.9 })))
       )
         out.push({ code: 'noLineOfSight' });

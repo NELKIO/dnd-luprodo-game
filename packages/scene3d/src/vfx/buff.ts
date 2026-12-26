@@ -3,6 +3,7 @@
  * лиловые капли вниз, концентрация — мягкое кольцо у ног, яд — зелёный пар, общий — бледные искры.
  * Ключ — `instanceId` статуса; повторное наложение не плодит ауры.
  */
+import { toMeters } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { EmitterSpec, ParticleSystem } from './particles';
 import { SpellGeometry, TAU } from './spellGeometry';
@@ -578,6 +579,7 @@ const NO_AURA = new Set([
   'disengaged',
   'surprised',
   'banished',
+  'maze',
   'eyebiteResisted',
   'danceAttempt',
   'prisonBreach',
@@ -1134,6 +1136,12 @@ const ORBITS = new Set([
   'violetRay',
   'deafened',
   'eyeRayParalyzed',
+  // Wave 2D VIII-circle status crowns & rings
+  'powerWordStun',
+  'wordHalt',
+  'sunburst',
+  'befuddlement',
+  'mindBlank',
 ]);
 function orbit(status: string, follow: THREE.Object3D, height: number) {
   const g = new SpellGeometry();
@@ -1149,8 +1157,12 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
     status === 'trueSeeing' ||
     status === 'crownOfStars' ||
     status === 'violetRay' ||
-    status === 'deafened';
-  const low = status === 'pillarPinned' || status === 'gravitySuspended';
+    status === 'deafened' ||
+    status === 'powerWordStun' ||
+    status === 'sunburst' ||
+    status === 'befuddlement' ||
+    status === 'mindBlank';
+  const low = status === 'pillarPinned' || status === 'gravitySuspended' || status === 'wordHalt';
   const baseY = high ? height + 0.24 : low ? 0.36 : height * 0.52;
   if (status === 'stunned') {
     for (let i = 0; i < 3; i++) {
@@ -1298,6 +1310,73 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
   } else if (status === 'deafened') {
     g.piece(new THREE.TorusGeometry(0.42, 0.025, 5, 20, Math.PI * 1.2).rotateX(Math.PI / 2), '#928ca8');
     g.piece(new THREE.TorusGeometry(0.32, 0.02, 5, 18, Math.PI * 0.9).rotateX(Math.PI / 2).rotateY(Math.PI), '#d0c8e4');
+  } else if (status === 'powerWordStun') {
+    // Imperial golden-violet spoken-word stasis crown + downward lock needles
+    g.piece(new THREE.TorusGeometry(0.48, 0.036, 6, 28).rotateX(Math.PI / 2), '#ffe066');
+    g.piece(new THREE.TorusGeometry(0.32, 0.024, 5, 6).rotateX(Math.PI / 2).translate(0, 0.08, 0), '#c464ff');
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4;
+      g.stroke(
+        new THREE.Vector3(Math.cos(a) * 0.48, 0.14, Math.sin(a) * 0.48),
+        new THREE.Vector3(Math.cos(a) * 0.42, -0.22, Math.sin(a) * 0.42),
+        0.028,
+        i % 2 ? '#fff6c8' : '#b85eff',
+      );
+    }
+  } else if (status === 'wordHalt') {
+    // Low ankle-locking amber-violet halt shackle ring
+    g.piece(new THREE.TorusGeometry(0.56, 0.038, 6, 24).rotateX(Math.PI / 2), '#c464ff');
+    g.piece(new THREE.TorusGeometry(0.46, 0.024, 5, 24).rotateX(Math.PI / 2).translate(0, 0.08, 0), '#ffe074');
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4;
+      g.piece(
+        new THREE.BoxGeometry(0.12, 0.24, 0.08).rotateY(-a).translate(Math.cos(a) * 0.56, 0.06, Math.sin(a) * 0.56),
+        i % 2 ? '#ffd258' : '#a858e8',
+      );
+    }
+  } else if (status === 'sunburst') {
+    // Blinding solar corona ring with radiating white-gold flare spikes
+    g.piece(new THREE.TorusGeometry(0.44, 0.03, 6, 28).rotateX(Math.PI / 2), '#fff8c8');
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8;
+      g.piece(
+        new THREE.OctahedronGeometry(0.085)
+          .scale(0.55, 2.1, 0.55)
+          .rotateZ(Math.PI / 2)
+          .rotateY(-a)
+          .translate(Math.cos(a) * 0.54, (i % 2) * 0.06, Math.sin(a) * 0.54),
+        i % 2 ? '#ffffff' : '#ffcf48',
+      );
+    }
+  } else if (status === 'befuddlement') {
+    // Chaotic scrambled-mind broken arcs & jagged magenta/amber/cyan shards
+    const pal = ['#ff38b4', '#b842ff', '#ffe248', '#44e8ff'];
+    for (let i = 0; i < 3; i++) {
+      g.piece(
+        new THREE.TorusGeometry(0.36 + i * 0.09, 0.025, 5, 16, Math.PI * 1.15)
+          .rotateX(0.65 + i * 0.45)
+          .rotateY((i * TAU) / 3),
+        pal[i] as string,
+      );
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      g.piece(
+        new THREE.TetrahedronGeometry(0.075)
+          .rotateZ(i * 1.2)
+          .translate(Math.cos(a) * 0.48, ((i % 3) - 1) * 0.14, Math.sin(a) * 0.48),
+        pal[i % pal.length] as string,
+      );
+    }
+  } else if (status === 'mindBlank') {
+    // Serene opalescent diamond-mirror gyro mind ward
+    g.piece(new THREE.TorusGeometry(0.46, 0.022, 6, 32).rotateX(Math.PI / 2), '#e8fbff');
+    g.piece(new THREE.TorusGeometry(0.38, 0.018, 5, 28).rotateX(0.85), '#d4b8ff');
+    g.piece(new THREE.TorusGeometry(0.38, 0.018, 5, 28).rotateZ(0.85), '#9cf0ff');
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4;
+      g.piece(new THREE.OctahedronGeometry(0.065).translate(Math.cos(a) * 0.46, 0.04, Math.sin(a) * 0.46), '#ffffff');
+    }
   } else if (status === 'pillarPinned') {
     g.piece(new THREE.TorusGeometry(0.56, 0.055, 6, 12).rotateX(Math.PI / 2), '#b88c5a');
     for (let i = 0; i < 6; i++) {
@@ -1393,16 +1472,262 @@ export interface AuraSet {
   clear(): void;
 }
 
+/** Antimagic Field: persistent visible 10ft (3.0m) radius null-void hemisphere dome suppressing magic. */
+function antimagicFieldAura(follow: THREE.Object3D) {
+  const r = toMeters({ ft: 10 }); // 3.0m
+  const group = new THREE.Group();
+  group.name = 'vfx:antimagicField';
+
+  // Dark cool-void null hemisphere (`NormalBlending` so it unmistakably snuffs magic out)
+  const domeGeo = new THREE.SphereGeometry(r, 36, 16, 0, TAU, 0, Math.PI / 2);
+  const domeMat = new THREE.MeshBasicMaterial({
+    color: '#14102c',
+    transparent: true,
+    opacity: 0.2,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const dome = new THREE.Mesh(domeGeo, domeMat);
+  dome.name = 'antimagicField:dome';
+
+  // Geodesic null-lattice meridians & latitude suppression bands + anti-rune ticks
+  const linesG = new SpellGeometry();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * TAU) / 8;
+    linesG.piece(new THREE.TorusGeometry(r, 0.022, 4, 28, Math.PI / 2).rotateY(a), i % 2 ? '#8a7ce0' : '#c8c4e8');
+    // Cancelled-rune diamond markers along lower hemisphere
+    const mx = Math.cos(a) * r * 0.94;
+    const mz = Math.sin(a) * r * 0.94;
+    linesG.piece(new THREE.OctahedronGeometry(0.11).scale(0.65, 1.5, 0.65).translate(mx, r * 0.34, mz), '#dcd8ff');
+  }
+  for (const frac of [0.28, 0.6, 0.84]) {
+    const rr = r * Math.sqrt(1 - frac * frac);
+    linesG.piece(
+      new THREE.TorusGeometry(rr, 0.02, 5, 48).rotateX(Math.PI / 2).translate(0, r * frac, 0),
+      frac === 0.6 ? '#b8b0f0' : '#7668cc',
+    );
+  }
+  const latticeGeo = linesG.build();
+  const latticeMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.66,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const lattice = new THREE.Mesh(latticeGeo, latticeMat);
+  lattice.name = 'antimagicField:lattice';
+
+  // Crisp 10ft ground boundary ring so allies & enemies clearly see the suppression edge
+  const rimG = new SpellGeometry();
+  rimG.piece(new THREE.RingGeometry(r - 0.14, r, 64).rotateX(-Math.PI / 2).translate(0, 0.06, 0), '#9084e8');
+  rimG.piece(new THREE.RingGeometry(r - 0.28, r - 0.22, 56).rotateX(-Math.PI / 2).translate(0, 0.055, 0), '#d4d0ff');
+  const rimGeo = rimG.build();
+  const rimMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.72,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const rim = new THREE.Mesh(rimGeo, rimMat);
+  rim.name = 'antimagicField:boundary';
+  rim.renderOrder = 3;
+
+  // Tilted counter-rotating null-ring bands orbiting inside the shell
+  const orbitGeo = new THREE.TorusGeometry(r * 0.92, 0.024, 5, 48);
+  const orbitMat = new THREE.MeshBasicMaterial({
+    color: '#b4a8ff',
+    transparent: true,
+    opacity: 0.44,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const orbitBand = new THREE.Mesh(orbitGeo, orbitMat);
+  orbitBand.position.y = r * 0.48;
+  orbitBand.rotation.x = 1.25;
+  orbitBand.scale.setScalar(0.76);
+  orbitBand.name = 'antimagicField:band';
+
+  group.add(dome, lattice, rim, orbitBand);
+  follow.add(group);
+  return {
+    update(time: number) {
+      lattice.rotation.y = -time * 0.22;
+      rim.rotation.y = time * 0.14;
+      orbitBand.rotation.z = time * 0.45;
+      domeMat.opacity = 0.18 + 0.05 * Math.sin(time * 2.1);
+      latticeMat.opacity = 0.54 + 0.16 * Math.cos(time * 1.9);
+      rimMat.opacity = 0.6 + 0.18 * Math.sin(time * 2.5);
+    },
+    stop() {
+      group.removeFromParent();
+      domeGeo.dispose();
+      domeMat.dispose();
+      latticeGeo.dispose();
+      latticeMat.dispose();
+      rimGeo.dispose();
+      rimMat.dispose();
+      orbitGeo.dispose();
+      orbitMat.dispose();
+    },
+  };
+}
+
+/** Holy Aura: persistent 30ft (9.0m) radiant golden-ivory halo + overhead celestial nimbus. */
+function holyAuraEffect(follow: THREE.Object3D, height: number) {
+  const r = toMeters({ ft: 30 }); // 9.0m
+  const group = new THREE.Group();
+  group.name = 'vfx:holyAura';
+
+  // Crisp expansive 30ft perimeter halo with 12 compass sunbeam notches + inner 2.7m choir ring
+  const groundG = new SpellGeometry();
+  groundG.piece(new THREE.RingGeometry(r - 0.22, r, 72).rotateX(-Math.PI / 2).translate(0, 0.06, 0), '#ffe474');
+  groundG.piece(new THREE.RingGeometry(r - 0.46, r - 0.36, 72).rotateX(-Math.PI / 2).translate(0, 0.054, 0), '#fffbe4');
+  groundG.piece(new THREE.RingGeometry(2.6, 2.76, 48).rotateX(-Math.PI / 2).translate(0, 0.058, 0), '#ffd858');
+  for (let i = 0; i < 12; i++) {
+    const a = (i * TAU) / 12;
+    groundG.stroke(
+      new THREE.Vector3(Math.cos(a) * (r - 1.25), 0.065, Math.sin(a) * (r - 1.25)),
+      new THREE.Vector3(Math.cos(a) * (r - 0.08), 0.065, Math.sin(a) * (r - 0.08)),
+      0.075,
+      i % 2 ? '#fffce8' : '#ffd248',
+    );
+    groundG.piece(
+      new THREE.OctahedronGeometry(0.14)
+        .scale(0.8, 0.45, 1.8)
+        .rotateY(-a)
+        .translate(Math.cos(a) * (r - 0.12), 0.09, Math.sin(a) * (r - 0.12)),
+      '#ffffff',
+    );
+  }
+  const groundGeo = groundG.build();
+  const groundMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.62,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const ground = new THREE.Mesh(groundGeo, groundMat);
+  ground.name = 'holyAura:ground';
+  ground.renderOrder = 3;
+
+  // Very gentle translucent light wash across the 30ft halo so floor remains legible
+  const washGeo = new THREE.CircleGeometry(r - 0.2, 56).rotateX(-Math.PI / 2).translate(0, 0.04, 0);
+  const washMat = new THREE.MeshBasicMaterial({
+    color: '#ffe888',
+    transparent: true,
+    opacity: 0.055,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const wash = new THREE.Mesh(washGeo, washMat);
+  wash.name = 'holyAura:wash';
+  wash.renderOrder = 2;
+
+  // Floating celestial crown/nimbus above caster + 8 orbiting radiant diamond motes + soft light shaft
+  const crownG = new SpellGeometry();
+  const nimbusY = height + 0.34;
+  crownG.piece(new THREE.TorusGeometry(0.68, 0.032, 6, 36).rotateX(Math.PI / 2).translate(0, nimbusY, 0), '#fff4b4');
+  crownG.piece(
+    new THREE.TorusGeometry(0.92, 0.018, 5, 36).rotateX(Math.PI / 2).translate(0, nimbusY + 0.1, 0),
+    '#ffd652',
+  );
+  for (let i = 0; i < 8; i++) {
+    const a = (i * TAU) / 8;
+    crownG.piece(
+      new THREE.OctahedronGeometry(0.085)
+        .scale(0.65, 1.8, 0.65)
+        .translate(Math.cos(a) * 1.35, height * 0.65 + (i % 2) * 0.32, Math.sin(a) * 1.35),
+      i % 2 ? '#ffffff' : '#ffe066',
+    );
+  }
+  const crownGeo = crownG.build();
+  const crownMat = new THREE.MeshBasicMaterial({
+    vertexColors: true,
+    transparent: true,
+    opacity: 0.84,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const crown = new THREE.Mesh(crownGeo, crownMat);
+  crown.name = 'holyAura:crown';
+
+  const shaftGeo = new THREE.CylinderGeometry(0.45, 0.88, 4.8, 16, 1, true).translate(0, 2.4, 0);
+  const shaftMat = new THREE.MeshBasicMaterial({
+    color: '#fff4c0',
+    transparent: true,
+    opacity: 0.11,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const shaft = new THREE.Mesh(shaftGeo, shaftMat);
+  shaft.name = 'holyAura:shaft';
+
+  group.add(wash, ground, shaft, crown);
+  follow.add(group);
+  return {
+    update(time: number) {
+      ground.rotation.y = time * 0.12;
+      crown.rotation.y = -time * 0.52;
+      crown.position.y = 0.08 * Math.sin(time * 2.2);
+      groundMat.opacity = 0.54 + 0.12 * Math.sin(time * 1.8);
+      washMat.opacity = 0.045 + 0.02 * Math.sin(time * 1.6);
+      shaftMat.opacity = 0.09 + 0.035 * Math.cos(time * 2.4);
+    },
+    stop() {
+      group.removeFromParent();
+      groundGeo.dispose();
+      groundMat.dispose();
+      washGeo.dispose();
+      washMat.dispose();
+      crownGeo.dispose();
+      crownMat.dispose();
+      shaftGeo.dispose();
+      shaftMat.dispose();
+    },
+  };
+}
+
 export function createAuras(ps: ParticleSystem): AuraSet {
   const active = new Map<string, { stop(): void; update?(time: number): void }>();
   return {
     update(time) {
-      for (const aura of active.values()) aura.update?.(time);
+      const safeTime = Number.isFinite(time) ? time : 0;
+      for (const aura of active.values()) aura.update?.(safeTime);
     },
     add(key, statusId, follow, height) {
       if (active.has(key) || NO_AURA.has(statusId)) return;
       if (ORBITS.has(statusId)) {
         active.set(key, orbit(statusId, follow, height));
+        return;
+      }
+      if (statusId === 'antimagicField') {
+        active.set(key, antimagicFieldAura(follow));
+        return;
+      }
+      if (statusId === 'holyAura') {
+        active.set(key, holyAuraEffect(follow, height));
         return;
       }
       if (statusId === 'spiritGuardians') {

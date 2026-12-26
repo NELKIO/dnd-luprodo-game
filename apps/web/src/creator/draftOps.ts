@@ -11,6 +11,7 @@ import {
   createArchetypeDraft,
   createDefaultDraft,
   type FeatSlotSelection,
+  finalAsi,
   getCreatorCatalog,
   inferOutfitStyle,
   MAX_PLAYABLE_LEVEL,
@@ -519,6 +520,8 @@ function pickAsiForTotals(
   slotLevel: number,
   totals: Record<Ability, number>,
 ): Partial<Record<Ability, number>> | undefined {
+  if (slotLevel === 16 && !d.extraFeats?.[slotLevel]?.asiBonuses)
+    return finalAsi(totals, content.classes[d.classId]?.primary ?? []);
   const [first, second] = asiTargetsAt(content, d, slotLevel);
   if (first) {
     if (second && first !== second && totals[first] + 1 <= 20 && totals[second] + 1 <= 20) {
@@ -992,6 +995,8 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
   if (lv > d.level) {
     const opts = levelOptions(content, next);
     if (opts) {
+      if (opts.masteryLimit > (prevOpts?.masteryLimit ?? 0))
+        next.weaponMasteries = complete(next.weaponMasteries, opts.masteries, opts.masteryLimit);
       const addCantrips = Math.max(0, opts.cantripLimit - (prevOpts?.cantripLimit ?? 0));
       if (addCantrips > 0 && next.cantrips.length < opts.cantripLimit) {
         const cantripPool = opts.cantrips.filter((id) => !opts.alwaysPreparedSpells.includes(id));

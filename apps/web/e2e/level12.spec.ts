@@ -479,7 +479,7 @@ test('Creator L12: Warlock picks Mystic Arcanum VI and level 12 ASI (RU+EN)', as
   // Select Warlock and verify level 12 cap in the creator UI.
   await page.locator('[data-creator-tab="class"]').click();
   await page.locator('[data-creator-class="warlock"]').click();
-  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(14);
+  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(16);
   await page.locator('[data-creator-level-pick="12"]').click();
   await expect(page.locator('[data-creator-level]')).toContainText('12');
   await expect(page.locator('[data-creator-level-up]')).toBeEnabled();
@@ -632,7 +632,7 @@ test('Battle Lobby L12: Fighter (3 attacks) and Wizard (circle VI spell) fight a
 
   await page.locator('[data-team="alpha"] .bl-recruit[aria-expanded="false"]').click();
   await page.locator('[data-alpha-tab="archetypes"]').click();
-  await expect(page.locator('[data-archetype-level]')).toHaveCount(14);
+  await expect(page.locator('[data-archetype-level]')).toHaveCount(16);
   await page.locator('[data-archetype-level="12"]').click();
 
   // Smoke-check EN/RU lobby switch at level 12.

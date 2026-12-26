@@ -332,6 +332,7 @@ function thirdCaster(id: string, key: keyof typeof thirdCasters): SubclassDef {
           { c: 'spells', from: `${key}Spells`, count: 1, maxLevel: 2 },
         ],
       },
+      ...(key === 'ek' ? [lvlFeatures(15, 'arcaneCharge')] : []),
       ...[11, 13, 14, 16].map((level) => ({
         level,
         ...(level === 13 && key === 'at' ? { grants: [{ feature: 'versatileTrickster' }] } : {}),
@@ -413,6 +414,17 @@ function path(
     illusionist: lvlFeatures(14, 'illusoryReality'),
   };
   if (advanced[id]) levels.push(advanced[id]);
+  const fifteenth: Record<string, string> = {
+    champion: 'superiorCritical',
+    psiWarrior: 'bulwarkOfForce',
+    oathOfGlory: 'gloriousDefense',
+    oathOfTheAncients: 'undyingSentinel',
+    oathOfVengeance: 'soulOfVengeance',
+    beastMaster: 'shareSpells',
+    feyWanderer: 'mistyWanderer',
+    gloomStalker: 'shadowyDodge',
+  };
+  if (fifteenth[id]) levels.push(lvlFeatures(15, fifteenth[id]));
   return A.subclass(id, { classId, levels: levels.sort((a, b) => a.level - b.level) });
 }
 const lvlFeatures = (lvl: number, ...features: string[]): ClassLevel => ({

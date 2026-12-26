@@ -50,6 +50,8 @@ import {
 } from './proceduralCreatures';
 import { createWave2cBossCharacter, WAVE2C_BOSS_DEFS, type Wave2cBossId, wave2cBossIdOf } from './wave2cModels';
 
+import { createWave2dBossCharacter, WAVE2D_BOSS_DEFS, type Wave2dBossId, wave2dBossIdOf } from './wave2dModels';
+
 export type {
   ProceduralBeastForm,
   ProceduralBossId,
@@ -57,6 +59,7 @@ export type {
   ProceduralFiendVariant,
   ProceduralSummonId,
   Wave2cBossId,
+  Wave2dBossId,
 };
 export {
   PROCEDURAL_BEAST_DEFS,
@@ -68,7 +71,9 @@ export {
   proceduralFiendVariantOf,
   proceduralSummonIdOf,
   WAVE2C_BOSS_DEFS,
+  WAVE2D_BOSS_DEFS,
   wave2cBossIdOf,
+  wave2dBossIdOf,
 };
 
 export type RigKind = 'kaykit' | 'skeleton' | 'wolf' | 'procedural';
@@ -166,6 +171,7 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'proc:starspawnBeholder': WAVE2C_BOSS_DEFS.starspawnBeholder,
   'proc:adultCrimsonDragon': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
   'proc:dragonCrimson': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
+  ...Object.fromEntries(Object.values(WAVE2D_BOSS_DEFS).map((def) => [def.base, def])),
   'kairen-irsan': cadet('Knight', 0.8, 0.38, {
     bodyType: 'athletic',
     hairStyle: 'short',
@@ -1443,6 +1449,8 @@ export function createCharacter(
   if (c.modelKey === 'spiritual-weapon') {
     return createSpiritualWeaponCharacter(mats, c, onMesh);
   }
+  const epicId = wave2dBossIdOf(c);
+  if (epicId) return createWave2dBossCharacter(mats, c, epicId, onMesh);
   const w2cBossId = wave2cBossIdOf(c);
   if (w2cBossId) {
     return createWave2cBossCharacter(mats, c, w2cBossId, onMesh);

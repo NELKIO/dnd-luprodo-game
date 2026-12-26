@@ -144,3 +144,5 @@ export { HIGH_SPELLS, type HighCast, paintHighSpell } from './vfx/highSpells';
 export { defaultProjectileSpeed } from './vfx/projectile';
 export { WAVE2C_HAZARDS, wave2cHazard, wave2cSurfaceShape } from './vfx/wave2cHazards';
 export { paintWave2cSpell, WAVE2C_SPELLS } from './vfx/wave2cSpells';
+export { WAVE2D_HAZARDS, wave2dHazard, wave2dSurfaceShape } from './vfx/wave2dHazards';
+export { paintWave2dSpell, WAVE2D_SPELLS } from './vfx/wave2dSpells';

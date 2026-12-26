@@ -11,6 +11,7 @@
  * Роли `when`: `self` — владелец, плюс `opts.roles`; у модификаторов статуса роль `source` — тот, кто наложил
  * экземпляр (A4: Vex и Help «только для наложившего», Frightened «видит источник»), она перекрывает `opts.roles.source`.
  */
+import { inNullField, suppressed } from '../combat/antimagic';
 import { auraMatchesRecipient, collectActiveAuras } from '../combat/auras';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { touchesHazard } from '../combat/hazards';
@@ -19,7 +20,7 @@ import { ABILITIES, abilityMod, toMeters } from '../math/abilities';
 import { evaluateValue, hasDice } from '../math/values';
 import { equippedItems, featuresOf, templateOf } from '../queries/creature';
 import type { ClassLevel, ContentBundle, Modifier, StatusDef } from '../types/content';
-import type { EntityId, LocKey, Subject } from '../types/core';
+import type { DamageType, EntityId, LocKey, Subject } from '../types/core';
 import type { Creature, GameState, StatusInstance } from '../types/state';
 
 export interface ModifierSource {
@@ -79,18 +80,22 @@ export function hasDazedActionCap(state: GameState, c: Creature, content: Conten
 
 /** Существо изгнано на другой план (Banishment). */
 export function isBanished(state: GameState, c: Creature, content: ContentBundle): boolean {
-  return c.statuses.some((s) => s.statusId === 'banished') || hasDirectTag(state, c, content, 'banished');
+  return (!!c.summon && inNullField(state, c.pos, c.size)) || hasDirectTag(state, c, content, 'banished');
 }
 
 /** Существо заключено в неуязвимую сферу (Otiluke's Resilient Sphere). */
 export function isEnclosedSphere(state: GameState, c: Creature, content: ContentBundle): boolean {
-  return c.statuses.some((s) => s.statusId === 'resilientSphere') || hasDirectTag(state, c, content, 'enclosedSphere');
+  return (
+    c.statuses.some((s) => s.statusId === 'resilientSphere' && !suppressed(state, c, s, content)) ||
+    hasDirectTag(state, c, content, 'enclosedSphere')
+  );
 }
 
 /** На существо действует Freedom of Movement. */
 export function hasFreedomOfMovement(state: GameState, c: Creature, content: ContentBundle): boolean {
   return (
-    c.statuses.some((s) => s.statusId === 'freedomOfMovement') || hasDirectTag(state, c, content, 'freedomOfMovement')
+    c.statuses.some((s) => s.statusId === 'freedomOfMovement' && !suppressed(state, c, s, content)) ||
+    hasDirectTag(state, c, content, 'freedomOfMovement')
   );
 }
 
@@ -105,6 +110,7 @@ function pickInstance(instances: StatusInstance[]): StatusInstance | undefined {
 function fromStatuses(state: GameState, c: Creature, content: ContentBundle, out: ActiveModifier[]): void {
   const byStatus = new Map<string, StatusInstance[]>();
   for (const inst of c.statuses) {
+    if (suppressed(state, c, inst, content)) continue;
     const list = byStatus.get(inst.statusId);
     if (list) list.push(inst);
     else byStatus.set(inst.statusId, [inst]);
@@ -113,6 +119,13 @@ function fromStatuses(state: GameState, c: Creature, content: ContentBundle, out
 
   const push = (def: StatusDef, inst: StatusInstance, id: string) => {
     const modifiers = [...(def.modifiers ?? [])];
+    if (id === 'superiorHuntersDefense' && typeof inst.params?.type === 'string')
+      modifiers.push({ m: 'resistance', level: 'resist', types: [inst.params.type as DamageType] });
+    if (inst.params?.relentless)
+      for (const [i, mod] of modifiers.entries()) {
+        if (mod.m === 'damageBonus') modifiers[i] = { ...mod, value: { dice: '1d8' } };
+        if (mod.m === 'rollBonus') modifiers[i] = { ...mod, value: { mul: [{ dice: '1d8' }, -1] } };
+      }
     if (id === 'hex') {
       const ability = ABILITIES.find((a) => a === inst.params?.ability);
       if (ability) modifiers.push({ m: 'rollMode', on: { roll: 'check', ability }, mode: 'disadvantage' });
@@ -370,7 +383,7 @@ export function collectModifiers(
   const c = state.entities[who];
   if (!c) return [];
   const all: ActiveModifier[] = [];
-  const isPolymorphed = c.statuses.some((s) => s.statusId === 'polymorph');
+  const isPolymorphed = c.statuses.some((s) => s.statusId === 'polymorph' && !suppressed(state, c, s, content));
   fromStatuses(state, c, content, all);
   if (!isPolymorphed) {
     fromFeatures(c, content, all);

@@ -71,6 +71,10 @@ export const HAZARD_VISUALS: Readonly<Record<string, HazardVisual>> = {
   conjureCelestial: { kind: 'pool', color: '#ffe478', roughness: 0.08, metalness: 0.2 },
   whirlwind: { kind: 'pool', color: '#8adcf8', roughness: 0.1, metalness: 0.12 },
   naturesSanctuary: { kind: 'pool', color: '#4fbb6c', roughness: 0.86, metalness: 0.02 },
+  // Wave 2D VIII-circle hazards
+  incendiaryCloud: { kind: 'fire' },
+  earthquake: { kind: 'pool', color: '#5c4432', roughness: 0.92, metalness: 0.04 },
+  maddeningDarkness: { kind: 'pool', color: '#140624', roughness: 0.22, metalness: 0.14 },
 };
 
 export const DEFAULT_HAZARD_VISUAL: HazardVisual = { kind: 'pool', color: '#3a2f4a', roughness: 0.2, metalness: 0 };

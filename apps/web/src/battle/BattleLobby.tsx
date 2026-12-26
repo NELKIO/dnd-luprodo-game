@@ -714,8 +714,15 @@ export function BattleLobby(props: BattleLobbyProps) {
                                   setConfig((c) => applyEncounterPreset(c, ep.templateIds, betaCap));
                                 }}
                                 data-encounter-preset={ep.id}
+                                data-tier={ep.tier}
+                                title={t.has(`${ep.nameKey}.desc`) ? t(`${ep.nameKey}.desc`) : undefined}
                               >
                                 {t.has(`ui.lobby.enc.${ep.id}`) ? t(`ui.lobby.enc.${ep.id}`) : t(ep.nameKey)}
+                                {ep.tier === 'epic' && (
+                                  <span className="bl-badge bl-badge--gold">
+                                    {t('ui.creator.levelShort', { level: ep.recommendedLevel })}
+                                  </span>
+                                )}
                                 <small>×{ep.templateIds.length}</small>
                               </button>
                             ))}

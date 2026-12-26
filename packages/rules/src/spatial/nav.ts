@@ -13,6 +13,8 @@
  * - Стартовая клетка не проверяется (существо может выйти из «тесной» точки); целевая обязана быть открытой.
  * - Высота точек пути берётся с карты (y из `from`/`to` игнорируется: карта 2.5D).
  */
+
+import { absentFromMap } from '../combat/antimagic';
 import { heldBy } from '../combat/grapple';
 import { relationOf, SIZE_ORDER } from '../conditions/predicates';
 import type { Vec3 } from '../types/core';
@@ -48,8 +50,7 @@ export function movementBlockers(
   const blockedBy: Vec3[] = [];
   const passableOccupants: Vec3[] = [];
   for (const o of Object.values(state.entities)) {
-    if (o.id === mover.id || o.fled || o.life.state === 'dead' || o.statuses.some((s) => s.statusId === 'banished'))
-      continue;
+    if (o.id === mover.id || o.fled || o.life.state === 'dead' || absentFromMap(state, o)) continue;
     if (excludeIds?.has(o.id) || heldBy(o, mover.id)) continue;
     const sizeDiff = Math.abs(SIZE_ORDER.indexOf(mover.size) - SIZE_ORDER.indexOf(o.size));
     if (o.life.state === 'alive' && relationOf(mover, o) === 'enemy' && sizeDiff < 2) {

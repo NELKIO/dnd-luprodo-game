@@ -169,6 +169,7 @@ export function defaultSpellSlotLevel(c: Creature, def: ActionDef, content: Cont
   const base = def.spell?.level ?? 1;
   const slots = c.resources.spellSlot?.byLevel;
   if (
+    (def.id === 'mistyStep' && c.resources.mistyWanderer?.current) ||
     (def.id === 'huntersMark' && c.resources.huntersMarkFree?.current) ||
     (def.id === 'summonFey' && c.resources.feyReinforcements?.current) ||
     ((def.spell?.level === 6 || def.spell?.level === 7 || def.spell?.level === 8) &&

@@ -17,6 +17,7 @@ import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { CombatState, Creature, GameState } from '../types/state';
+import { absentFromMap } from './antimagic';
 import { applyFiendSpawnDefaults, type DespawnSummonOptions, triggerFiendDeathThroes } from './fiends6';
 
 // Deterministic nearest-first grid around the click. No RNG consumed by placement.
@@ -40,7 +41,7 @@ export function summonLanding(
       !Object.values(state.entities).some(
         (c) =>
           c.life.state !== 'dead' &&
-          !c.statuses.some((s) => s.statusId === 'banished') &&
+          !absentFromMap(state, c) &&
           Math.abs(c.pos.y - p.y) < 1.5 &&
           flatDistance(c.pos, p) < r + footprintRadius(c.size) - 1e-6,
       )

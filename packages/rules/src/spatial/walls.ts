@@ -2,6 +2,7 @@
  * Геометрия и правила стен, колонн, сферы неуязвимости, врат и разрушения стен Дезинтеграцией.
  * Детерминированная математика: только `+ − × ÷` и `Math.sqrt` (без sin/cos/hypot).
  */
+import { absentFromMap, inNullField } from '../combat/antimagic';
 import { crossesCage, isCage } from '../combat/seventh';
 import { toMeters } from '../math/abilities';
 import type { ContentBundle } from '../types/content';
@@ -258,6 +259,28 @@ function segmentHitsCloud(h: HazardInstance, from: Vec3, to: Vec3): boolean {
   return dist2d <= r + EPS && Math.abs(cy - h.center.y) <= r + EPS;
 }
 
+// Clip the ray locally: nullifying a crossing must not erase the rest of a long wall.
+function activeSegment(
+  state: GameState,
+  h: HazardInstance,
+  a: Vec3,
+  b: Vec3,
+  hit: (from: Vec3, to: Vec3) => boolean,
+): boolean {
+  if (!hit(a, b)) return false;
+  if (
+    (h.spellLevel === undefined && !h.concentrationOf) ||
+    !Object.values(state.entities).some((c) => c.statuses.some((s) => s.statusId === 'antimagicField'))
+  )
+    return true;
+  function visit(from: Vec3, to: Vec3, depth: number): boolean {
+    const mid = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2, z: (from.z + to.z) / 2 };
+    if (depth === 0) return !inNullField(state, mid);
+    if (inNullField(state, from) && inNullField(state, to) && inNullField(state, mid)) return false;
+    return (hit(from, mid) && visit(from, mid, depth - 1)) || (hit(mid, to) && visit(mid, to, depth - 1));
+  }
+  return visit(a, b, 11);
+}
 function segmentHitsWall(h: HazardInstance, from: Vec3, to: Vec3, radius: number, mode: ClipMode): boolean {
   if (isCage(h) && h.shape === 'cube') return crossesCage(h, from, to, radius);
   if (h.hazard === 'bonesOfTheEarth') return segmentHitsPillar(h, from, to, radius, mode);
@@ -278,14 +301,20 @@ export function wallBlocks(
 ): boolean {
   const mode: ClipMode = flag === 'blocksMovement' ? 'movement' : 'ray';
   return state.hazards.some(
-    (h) => h.id !== except && content.hazards[h.hazard]?.[flag] === true && segmentHitsWall(h, from, to, radius, mode),
+    (h) =>
+      h.id !== except &&
+      content.hazards[h.hazard]?.[flag] === true &&
+      activeSegment(state, h, from, to, (a, b) => segmentHitsWall(h, a, b, radius, mode)),
   );
 }
 
 /** Проверка столкновения с любой твёрдой стеной/колонной без `content` (для приземления и выталкивания). */
 export function solidWallBlocks(state: GameState, from: Vec3, to: Vec3, radius = 0, except?: string): boolean {
   return state.hazards.some(
-    (h) => h.id !== except && SOLID_WALL_HAZARDS.has(h.hazard) && segmentHitsWall(h, from, to, radius, 'movement'),
+    (h) =>
+      h.id !== except &&
+      SOLID_WALL_HAZARDS.has(h.hazard) &&
+      activeSegment(state, h, from, to, (a, b) => segmentHitsWall(h, a, b, radius, 'movement')),
   );
 }
 
@@ -303,6 +332,7 @@ export function inGlobe(p: Vec3, h: HazardInstance): boolean {
  * сотворённое снаружи купола (`from`), не действует на цели внутри (`to`).
  */
 export function globeBlocksSpell(state: GameState, from: Vec3, to: Vec3, baseLevel: number): boolean {
+  if (inNullField(state, to)) return true;
   return state.hazards.some((h) => {
     if (h.hazard !== 'globeOfInvulnerability' || h.radius <= 0) return false;
     const blockedThrough = h.spellLevel ?? 5;
@@ -328,10 +358,14 @@ export function filterGlobeTargets<T extends { entities: string[]; props: string
   targets: T,
   map?: CompiledMap,
 ): T {
-  if (!state.hazards.some((h) => h.hazard === 'globeOfInvulnerability')) return targets;
+  if (
+    !state.hazards.some((h) => h.hazard === 'globeOfInvulnerability') &&
+    !Object.values(state.entities).some((c) => c.statuses.some((s) => s.statusId === 'antimagicField'))
+  )
+    return targets;
   targets.entities = targets.entities.filter((id) => {
     const e = state.entities[id];
-    return !e || !globeBlocksSpell(state, from, e.pos, baseLevel);
+    return !e || (!inNullField(state, e.pos, e.size) && !globeBlocksSpell(state, from, e.pos, baseLevel));
   });
   targets.props = targets.props.filter((pid) => {
     const wall = state.hazards.find((h) => h.id === pid);
@@ -360,6 +394,8 @@ export function hazardObscures(
   except?: string,
 ): boolean {
   if (h.id === except || content.hazards[h.hazard]?.blocksSight !== true) return false;
+  if ((h.spellLevel !== undefined || h.concentrationOf) && inNullField(state, from) && inNullField(state, to))
+    return false;
   if (h.hazard === 'bonesOfTheEarth') {
     const topY = h.center.y + wallHeight(h);
     if (flatDistance(to, h.center) <= h.radius + EPS && to.y >= h.center.y - EPS && to.y <= topY + EPS) {
@@ -461,7 +497,7 @@ export function defaultGateNearPoint(
         (e) =>
           !e.fled &&
           e.life.state !== 'dead' &&
-          !e.statuses.some((s) => s.statusId === 'banished') &&
+          !absentFromMap(state, e) &&
           Math.abs(e.pos.y - p.y) < 1.5 &&
           flatDistance(e.pos, p) < footprintRadius(e.size) + 0.5 - EPS,
       );

@@ -6,6 +6,7 @@ import {
   type DamageType,
   type GameState,
   globeBlocksSpell,
+  inNullField,
   relationOf,
   resistanceOf,
   toMeters,
@@ -34,7 +35,10 @@ export function arcanumCost(actor: Creature, def: ActionDef): string | undefined
 
 export function inAntimagic(s: GameState, c: Creature, content: ContentBundle, pos = c.pos): boolean {
   if (c.statuses.some((st) => st.statusId === 'antimagicSuppressed' || st.statusId === 'antimagicField')) return true;
-  return s.hazards.some((h) => h.hazard === 'antimagicField' && touchesHazard(c, pos, h, content));
+  return (
+    inNullField(s, pos, c.size) ||
+    s.hazards.some((h) => h.hazard === 'antimagicField' && touchesHazard(c, pos, h, content))
+  );
 }
 
 /** Use the printed level even for upcasts. A globe is directional; antimagic is not. */

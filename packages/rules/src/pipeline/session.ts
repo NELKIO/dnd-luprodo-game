@@ -45,6 +45,7 @@ export interface MoveSpec {
  * на кого направлено (цель атаки, получивший урон). `roll` — текущий бросок окна `afterRoll` (реакции его меняют).
  */
 export interface WindowContext {
+  disadvantage?: boolean;
   interrupted?: boolean;
   halveDamage?: boolean;
   reduceDamage?: number;

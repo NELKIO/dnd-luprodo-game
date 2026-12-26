@@ -13,6 +13,7 @@
  * часть этого пакета: применяется сразу, без своих окон.
  */
 
+import { deathThroes } from '../combat/eighth';
 import { afterEvents } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { type DamageHook, type EffectContext, valueContext } from '../effects/context';
@@ -203,6 +204,7 @@ export function dealDamage(
   openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
   const now = draft.entities[d.target];
   if (wasUp && now && now.hp.current <= 0) {
+    if (now.life.state === 'dead' && now.templateId === 'abyssalBalorOverlord') deathThroes(draft, session, now, out);
     searingVengeance(draft, session, now, out);
     if (now.hp.current <= 0) openWindowIn(draft, session, 'reducedToZero', { ...base, damage: dealt }, out);
     if (d.source !== undefined && d.source !== d.target) {

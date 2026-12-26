@@ -3,7 +3,7 @@ import { type AiReactionDecider, reject } from '../context';
 import { emit } from '../events/emit';
 import { abilityMod } from '../math/abilities';
 import { resourceDieEntry } from '../math/values';
-import { canPay, featuresOf, newTurnState, resetUsage, spend } from '../pipeline/economy';
+import { addUsage, canPay, featuresOf, newTurnState, resetUsage, spend, usageOf } from '../pipeline/economy';
 import { makeSession } from '../pipeline/resolve';
 import { checkRolled } from '../pipeline/saves';
 import { abilityScore } from '../queries/abilities';
@@ -77,6 +77,33 @@ export function startCombat(
   delete s.paths;
   s.mode = 'combat';
   resetUsage(s, ['combat', 'round', 'turn']);
+  for (const who of ids) {
+    const c = s.entities[who];
+    if (!c) continue;
+    const features = featuresOf(c, content);
+    const rage = c.resources.rage;
+    if (
+      rage &&
+      rage.current < rage.max &&
+      features.includes('persistentRage') &&
+      !usageOf(c, 'longRest', 'persistentRage')
+    ) {
+      addUsage(c, 'longRest', 'persistentRage');
+      emit(s, out, { t: 'resource', who, res: 'rage', delta: rage.max - rage.current });
+      rage.current = rage.max;
+    }
+    const focus = c.resources.focus;
+    if (
+      focus &&
+      focus.current < 4 &&
+      features.includes('perfectFocus') &&
+      c.life.state === 'alive' &&
+      !activeStatusIds(c, content).has('incapacitated')
+    ) {
+      emit(s, out, { t: 'resource', who, res: 'focus', delta: 4 - focus.current });
+      focus.current = 4;
+    }
+  }
   const session = makeSession(content, map, [], decideAiReaction);
   const tandem = tandemFootwork(s, ids, content, out);
   const scores = ids.map((who) => {

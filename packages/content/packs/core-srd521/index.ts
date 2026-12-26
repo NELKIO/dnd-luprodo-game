@@ -19,6 +19,8 @@ import { creatures, hazards } from './creatures';
 import { curseActions, curseFeatures, curseHazards, curseResources, curseStatuses } from './curses6';
 import cursesEn from './curses6.en.json';
 import cursesRu from './curses6.ru.json';
+import { eighthHazards, eighthSpells, eighthStatuses } from './eighth';
+import { eighthLoc } from './eighthLoc';
 import { conditionDefs, features, reactions, resources, scaleTables } from './features';
 import { fiendActions, fiendCreatures, fiendFeatures, fiendHazards, fiendStatuses } from './fiends6';
 import fiendsEn from './fiends6.en.json';
@@ -48,6 +50,8 @@ import { seventhLoc } from './seventhLoc';
 import { A } from './shared';
 import { spells } from './spells';
 import { statuses } from './statuses';
+import { highActions, highFeatures, highReactions, highResources, highStatuses } from './tier16';
+import { highEn, highRu } from './tier16Loc';
 import { spirits, tierActions, tierCreatures, tierFeatures, tierHazards, tierResources, tierStatuses } from './tierTwo';
 
 export function interventionVariants(ids: readonly string[], additional: ActionDef[] = []) {
@@ -90,10 +94,12 @@ export const coreSrd521: ContentPack = {
       ...pathActions,
       ...blastActions,
       ...capActions,
+      ...highActions,
       ...curseActions,
       ...barrierActions,
       ...fiendActions,
       ...seventhRecords.action,
+      ...eighthSpells,
       ...rogueActions,
       A.action('divineIntervention', {
         tags: [],
@@ -114,10 +120,12 @@ export const coreSrd521: ContentPack = {
       ...pathStatuses,
       ...blastStatuses,
       ...capStatuses,
+      ...highStatuses,
       ...curseStatuses,
       ...barrierStatuses,
       ...fiendStatuses,
       ...seventhStatuses,
+      ...eighthStatuses,
       ...rogueStatuses,
     ],
     features: [
@@ -126,6 +134,7 @@ export const coreSrd521: ContentPack = {
       ...pathFeatures,
       ...blastFeatures,
       ...capFeatures,
+      ...highFeatures,
       ...curseFeatures,
       ...fiendFeatures,
       ...rogueFeatures,
@@ -134,6 +143,7 @@ export const coreSrd521: ContentPack = {
       ...reactions,
       ...blastReactions,
       ...capReactions,
+      ...highReactions,
       A.reaction('retaliation', {
         icon: 'retaliation',
         prompt: 'ask',
@@ -155,6 +165,7 @@ export const coreSrd521: ContentPack = {
       ...pathResources,
       ...blastResources,
       ...capResources,
+      ...highResources,
       ...curseResources,
       ...rogueResources,
     ],
@@ -173,6 +184,7 @@ export const coreSrd521: ContentPack = {
       ...curseHazards,
       ...fiendHazards,
       ...seventhHazards,
+      ...eighthHazards,
     ],
     scaleTables: [
       ...scaleTables,
@@ -203,10 +215,12 @@ export const coreSrd521: ContentPack = {
     ru: {
       ...ru,
       ...seventhLoc('ru', seventhRecords),
+      ...eighthLoc('ru'),
       ...fifthRu,
       ...pathsRu,
       ...blastsRu,
       ...capRu,
+      ...highRu,
       ...barriersRu,
       ...cursesRu,
       ...fiendsRu,
@@ -216,10 +230,12 @@ export const coreSrd521: ContentPack = {
     en: {
       ...en,
       ...seventhLoc('en', seventhRecords),
+      ...eighthLoc('en'),
       ...fifthEn,
       ...pathsEn,
       ...blastsEn,
       ...capEn,
+      ...highEn,
       ...barriersEn,
       ...cursesEn,
       ...fiendsEn,

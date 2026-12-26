@@ -42,7 +42,66 @@ function ray(id: string, ability: Ability, ...onSaveFail: Effect[]) {
     outcomes: { onSaveFail },
   });
 }
+function nova(id: string, ability: Ability, ...onSaveFail: Effect[]) {
+  return A.action(id, {
+    ...harmful,
+    icon: icon(id),
+    targeting: burst(20),
+    resolution: save(ability, 20),
+    outcomes: { onSaveFail, onSaveSuccess: 'half' },
+  });
+}
 export const apexActions = [
+  strike('seraphGreatsword', 10, damage('slashing', '4d6+7'), damage('radiant', '6d8')),
+  combo('seraphFlurry', 10, 'seraphGreatsword', 'seraphGreatsword'),
+  A.action('seraphLongbow', {
+    ...attack,
+    icon: 'seraph-longbow',
+    targeting: target(150),
+    resolution: { kind: 'attack', attack: 'rangedWeapon' },
+    outcomes: { onHit: [damage('piercing', '2d8+5'), damage('radiant', '6d8')] },
+  }),
+  nova('searingBurst', 'dex', damage('fire', '4d6'), damage('radiant', '4d6')),
+  A.action('epicTeleport', {
+    economy: 'bonus',
+    tags: [],
+    icon: 'epic-teleport',
+    targeting: { type: 'point', range: { ft: 60 } },
+    resolution: auto,
+    outcomes: { once: [{ e: 'move', kind: 'teleport', d: { ft: 60 }, who: 'self' }] },
+  }),
+  A.action('lichTouch', {
+    ...attack,
+    icon: 'lich-touch',
+    targeting: target(5),
+    resolution: { kind: 'attack', attack: 'meleeSpell' },
+    outcomes: {
+      onHit: [
+        damage('cold', '4d6'),
+        { e: 'save', who: 'target', ability: 'con', dc: 20, onFail: [inflict('lichParalysis')] },
+      ],
+    },
+  }),
+  A.action('lichBolt', {
+    ...attack,
+    icon: 'lich-bolt',
+    targeting: target(120),
+    resolution: { kind: 'attack', attack: 'rangedSpell' },
+    outcomes: { onHit: [damage('force', '4d10')] },
+  }),
+  nova('disruptLife', 'con', damage('necrotic', '6d6')),
+  strike('balorLongsword', 10, damage('slashing', '3d8+8'), damage('lightning', '3d8')),
+  strike('balorWhip', 30, damage('slashing', '2d6+8'), damage('fire', '3d6'), {
+    e: 'move',
+    who: 'target',
+    kind: 'pull',
+    d: { ft: 25 },
+    from: 'self',
+  }),
+  combo('balorCombo', 10, 'balorLongsword', 'balorWhip'),
+  strike('eclipseGreatsword', 5, damage('slashing', '2d6+6'), damage('necrotic', '3d8')),
+  combo('eclipseFlurry', 5, 'eclipseGreatsword', 'eclipseGreatsword', 'eclipseGreatsword'),
+  nova('eclipseWave', 'con', damage('radiant', '3d8'), damage('necrotic', '3d8')),
   strike('tempestGreatsword', 15, damage('slashing', '6d6+9')),
   combo('tempestFlurry', 15, 'tempestGreatsword', 'tempestGreatsword'),
   A.action('lightningStrike', {
@@ -146,6 +205,11 @@ function control(id: string, condition: 'paralyzed' | 'frightened' | 'restrained
   return A.status(id, { icon: icon(id), implies: [condition], endsOn: [{ saveAt: 'endOfTurn', ability, dc }] });
 }
 export const apexStatuses = [
+  A.status('lichParalysis', {
+    icon: 'lich-paralysis',
+    implies: ['paralyzed'],
+    endsOn: [{ saveAt: 'endOfTurn', ability: 'con', dc: 20 }],
+  }),
   ...flyers.map((id) => A.status(id, { icon: icon(id), modifiers: [{ m: 'tag', tags: ['flying'] }] })),
   A.status('vampireRadiantBurn', { icon: 'vampire-radiant-burn', stacking: { policy: 'refresh' } }),
   control('eyeRayParalyzed', 'paralyzed', 'con'),
@@ -155,6 +219,43 @@ export const apexStatuses = [
   A.status('frightfulImmune', { icon: 'frightful-immune' }),
 ];
 export const apexFeatures = [
+  A.feature('seraphFlight', {
+    origin: 'monster',
+    modifiers: [{ m: 'speed', set: { ft: 90 } }],
+    triggers: [
+      {
+        on: 'turnStart',
+        as: 'actor',
+        if: { not: { p: 'hasStatus', who: 'self', status: 'wingedFlight' } },
+        do: [{ e: 'applyStatus', status: 'wingedFlight', to: 'self', duration: 'permanent' }],
+      },
+    ],
+  }),
+  A.feature('balorInferno', {
+    origin: 'monster',
+    modifiers: [
+      { m: 'resistance', level: 'resist', types: ['cold', 'lightning'] },
+      { m: 'critRange', min: 19, when: { p: 'action', id: 'balorLongsword' } },
+    ],
+    aura: { radius: { ft: 5 }, affects: 'enemies', onTurnStart: [damage('fire', '3d6')] },
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'target',
+        if: {
+          all: [
+            { p: 'attack', kind: 'melee' },
+            { p: 'distance', a: 'self', b: 'attacker', cmp: '<=', d: { ft: 5 } },
+          ],
+        },
+        do: [{ e: 'damage', to: 'attacker', type: 'fire', amount: { dice: '3d6' }, crit: 'none' }],
+      },
+    ],
+  }),
+  A.feature('eclipseMantleImperial', {
+    origin: 'monster',
+    modifiers: [{ m: 'resistance', level: 'resist', types: ['radiant', 'necrotic'] }],
+  }),
   ...flyers.map((id, i) =>
     A.feature(id, {
       origin: 'monster',
@@ -211,7 +312,117 @@ function pools(max: number, ...byLevel: number[]) {
   };
 }
 const saves = (...saves: Ability[]) => ({ saves, skills: { perception: 1 as const }, armor: [], weapons: [] });
+const sight = [{ sense: 'truesight', range: { ft: 120 } }] as const;
 export const apexCreatures: CreatureTemplate[] = [
+  A.creature('solarSeraph', {
+    ...basic,
+    size: 'large',
+    creatureType: 'celestial',
+    cr: 15,
+    xp: 13000,
+    abilities: abilities(24, 20, 22, 18, 22, 24),
+    ac: { value: 19 },
+    hp: { max: 235 },
+    speed: { ft: 40 },
+    proficiencies: saves('con', 'wis', 'cha'),
+    immunities: ['necrotic', 'poison'],
+    conditionImmunities: ['charmed', 'frightened'],
+    features: ['seraphFlight', 'magicResistance'],
+    resources: pools(3, 0, 0, 0, 0, 0, 1, 0, 1),
+    actions: [
+      'seraphFlurry',
+      'seraphGreatsword',
+      'seraphLongbow',
+      'searingBurst',
+      'epicTeleport',
+      'heal',
+      'holyAura',
+      ...common,
+    ],
+    modelKey: 'proc:solarSeraph',
+    portrait: 'arch-cleric',
+  }),
+  A.creature('dreadLichSovereign', {
+    ...basic,
+    size: 'medium',
+    creatureType: 'undead',
+    cr: 15,
+    xp: 13000,
+    abilities: abilities(11, 16, 18, 22, 16, 18),
+    ac: { value: 18 },
+    hp: { max: 215 },
+    speed: { ft: 30 },
+    proficiencies: saves('con', 'int', 'wis'),
+    senses: [...sight],
+    immunities: ['poison', 'necrotic', 'cold'],
+    conditionImmunities: ['charmed', 'frightened', 'paralyzed'],
+    spellcasting: { ability: 'int' },
+    resources: pools(3, 4, 0, 3, 0, 2, 2, 1, 1),
+    actions: [
+      'lichTouch',
+      'lichBolt',
+      'disruptLife',
+      'cloudkill',
+      'chainLightning',
+      'disintegrate',
+      'globeOfInvulnerability',
+      'fingerOfDeath',
+      'powerWordStun',
+      'horridWilting',
+      'maze',
+      ...common,
+    ],
+    reactions: ['shield', 'counterspell', 'opportunityAttack'],
+    modelKey: 'proc:dreadLichSovereign',
+    portrait: 'dark-archmage',
+  }),
+  A.creature('abyssalBalorOverlord', {
+    ...basic,
+    size: 'huge',
+    creatureType: 'fiend',
+    cr: 16,
+    xp: 15000,
+    abilities: abilities(26, 15, 22, 20, 16, 22),
+    ac: { value: 19 },
+    hp: { max: 287 },
+    speed: { ft: 40 },
+    proficiencies: saves('str', 'con', 'wis', 'cha'),
+    senses: [...sight],
+    immunities: ['fire', 'poison'],
+    features: ['crimsonAirborne', 'balorInferno'],
+    resources: pools(3, 0, 0, 0, 0, 0, 0, 0, 1),
+    actions: ['balorCombo', 'balorLongsword', 'balorWhip', 'epicTeleport', 'incendiaryCloud', 'earthquake', ...common],
+    modelKey: 'proc:abyssalBalorOverlord',
+    portrait: 'iron-king',
+  }),
+  A.creature('imperialEclipseEmperor', {
+    ...basic,
+    size: 'medium',
+    creatureType: 'humanoid',
+    cr: 16,
+    xp: 15000,
+    abilities: abilities(22, 16, 20, 18, 18, 22),
+    ac: { value: 20 },
+    hp: { max: 268 },
+    speed: { ft: 35 },
+    proficiencies: saves('str', 'dex', 'con', 'int', 'wis', 'cha'),
+    features: ['auraOfProtection', 'eclipseMantleImperial'],
+    resources: pools(3, 0, 0, 3, 0, 2, 0, 0, 1),
+    actions: [
+      'eclipseFlurry',
+      'eclipseGreatsword',
+      'eclipseWave',
+      'shadowDash',
+      'destructiveWave',
+      'antimagicField',
+      'powerWordStun',
+      'sunburst',
+      ...common,
+    ],
+    reactions: ['opportunityAttack', 'counterspell'],
+    modelKey: 'proc:imperialEclipseEmperor',
+    portrait: 'iron-king',
+  }),
   A.creature('stormTempestGiant', {
     ...basic,
     size: 'huge',

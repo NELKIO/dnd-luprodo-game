@@ -8,6 +8,8 @@
  * - Высота точки: с картой — поверхность карты, без карты — прежняя (телепорт — линейно к высоте точки).
  * Событие `moved` (`forced` или `teleport`, `cost: 0`). Атаки по возможности — забота конвейера (A4).
  */
+
+import { absentFromMap } from '../../combat/antimagic';
 import { breakMentalPrison, scatterDestination } from '../../combat/curses6';
 import { touchesHazard } from '../../combat/hazards';
 import { escapeCages } from '../../combat/seventh';
@@ -52,7 +54,7 @@ function slide(
   if (map) map = mapView(map, draft);
   const start = mover.pos;
   const others = Object.values(draft.entities).filter(
-    (e) => e.id !== mover.id && e.life.state !== 'dead' && !e.statuses.some((s) => s.statusId === 'banished'),
+    (e) => e.id !== mover.id && e.life.state !== 'dead' && !absentFromMap(draft, e),
   );
   let last: Vec3 = { ...start };
   const steps = Math.ceil(len / STEP - EPS);
@@ -145,7 +147,7 @@ export function moveEffect(
           (other) =>
             other.id !== who &&
             other.life.state !== 'dead' &&
-            !other.statuses.some((s) => s.statusId === 'banished') &&
+            !absentFromMap(draft, other) &&
             Math.abs(other.pos.y - point.y) < 1.5 &&
             flat(other.pos, point) < radius + footprintRadius(other.size) - EPS,
         )

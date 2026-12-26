@@ -11,7 +11,7 @@ test('Creator and Battle Lobby offer levels beyond 10; a level 10 party fights t
   await page.locator('[data-menu-creator]').click();
   await page.locator('[data-creator-tab="class"]').click();
   await page.locator('[data-creator-class="wizard"]').click();
-  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(14);
+  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(16);
   await page.locator('[data-creator-level-pick="10"]').click();
   await expect(page.locator('[data-creator-level-up]')).toBeEnabled();
   await page.locator('[data-lang-btn="en"]').first().click();
@@ -23,7 +23,7 @@ test('Creator and Battle Lobby offer levels beyond 10; a level 10 party fights t
   while (await slots.count()) await slots.first().click();
   await page.locator('[data-team="alpha"] .bl-recruit[aria-expanded="false"]').click();
   await page.locator('[data-alpha-tab="archetypes"]').click();
-  await expect(page.locator('[data-archetype-level]')).toHaveCount(14);
+  await expect(page.locator('[data-archetype-level]')).toHaveCount(16);
   await page.locator('[data-archetype-level="10"]').click();
   for (const id of ['classWizard', 'classFighter', 'classCleric', 'classBarbarian'])
     await page.locator(`[data-pick-archetype="${id}"]`).click();

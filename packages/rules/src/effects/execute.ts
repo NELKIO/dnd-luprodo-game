@@ -102,6 +102,10 @@ export function executeEffect(
     case 'modifyWindow':
       if (!ctx.window) throw needsPipeline(effect.e);
       if (effect.op === 'interrupt') ctx.window.interrupted = true;
+      else if (effect.op === 'disadvantage') ctx.window.disadvantage = true;
+      else if (effect.op === 'addAC')
+        ctx.window.acBonus =
+          (ctx.window.acBonus ?? 0) + evaluateValue(effect.amount ?? 0, valueContext(draft, content, ctx), draft.rng);
       else if (effect.op === 'reduceDamage') {
         if (effect.fromResource !== undefined) {
           const who = subjectOf(ctx, 'self', 'self');

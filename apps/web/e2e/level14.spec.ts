@@ -501,10 +501,10 @@ test('Creator L14: PB +5, Warlock Mystic Arcanum VI + VII, Fighter 5 feats (RU+E
   // Verify level 14 cap and PB +5 on Warlock.
   await page.locator('[data-creator-tab="class"]').click();
   await page.locator('[data-creator-class="warlock"]').click();
-  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(14);
+  await expect(page.locator('[data-creator-level-pick]')).toHaveCount(16);
   await page.locator('[data-creator-level-pick="14"]').click();
   await expect(page.locator('[data-creator-level]')).toContainText('14');
-  await expect(page.locator('[data-creator-level-up]')).toBeDisabled();
+  await expect(page.locator('[data-creator-level-up]')).toBeEnabled();
   await expect(page.locator('[data-creator-stat="pb"] b')).toHaveText('+5');
 
   const warlockName = 'Azrael L14';
@@ -616,7 +616,7 @@ test('Battle Lobby L14: Fighter, Wizard (circle VII) and Warlock (Arcanum VII) f
 
   await page.locator('[data-team="alpha"] .bl-recruit[aria-expanded="false"]').click();
   await page.locator('[data-alpha-tab="archetypes"]').click();
-  await expect(page.locator('[data-archetype-level]')).toHaveCount(14);
+  await expect(page.locator('[data-archetype-level]')).toHaveCount(16);
   await page.locator('[data-archetype-level="14"]').click();
 
   await page.locator('[data-lang-btn="en"]').first().click();

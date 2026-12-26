@@ -897,9 +897,9 @@
 }
 
 .cc-level__dots {
-  display: inline-flex;
+  display: inline-grid;
+  grid-template-columns: repeat(8, auto);
   align-items: center;
-  flex-wrap: wrap;
   gap: 5px;
   margin: 0 0 0 4px;
   padding: 0;

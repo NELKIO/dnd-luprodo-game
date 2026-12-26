@@ -33,6 +33,7 @@ import type { ContentBundle } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent, RollOutcome } from '../types/events';
 import type { Creature, GameState, StatusInstance } from '../types/state';
+import { absentFromMap } from './antimagic';
 import { touchesHazard } from './hazards';
 
 const EPS = 1e-6;
@@ -320,7 +321,7 @@ export function scatterDestination(
   const radius = footprintRadius(target.size);
   const map = ctx.map ? mapView(ctx.map, draft) : undefined;
   const others = Object.values(draft.entities).filter(
-    (o) => o.id !== target.id && o.life.state !== 'dead' && !o.statuses.some((s) => s.statusId === 'banished'),
+    (o) => o.id !== target.id && o.life.state !== 'dead' && !absentFromMap(draft, o),
   );
   const allies = caster ? others.filter((o) => relationOf(caster, o) === 'ally') : [];
   const party = caster ? [caster, ...allies] : [target];

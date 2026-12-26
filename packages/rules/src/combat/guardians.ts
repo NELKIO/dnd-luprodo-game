@@ -1,3 +1,4 @@
+import { inNullField } from '../combat/antimagic';
 import { relationOf } from '../conditions/predicates';
 import { isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { effectiveAction } from '../pipeline/declare';
@@ -18,7 +19,7 @@ export function pulseGuardians(draft: GameState, session: Session, who: string, 
   const content = session.content;
   for (const actor of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
     const conc = actor.concentration;
-    if (conc?.actionId !== spell.id) continue;
+    if (conc?.actionId !== spell.id || inNullField(draft, actor.pos, actor.size)) continue;
     if (
       actor.life.state === 'dead' ||
       actor.fled ||
@@ -44,6 +45,7 @@ export function pulseGuardians(draft: GameState, session: Session, who: string, 
           t.id === actor.id ||
           t.life.state === 'dead' ||
           t.fled ||
+          inNullField(draft, t.pos, t.size) ||
           isBanished(draft, t, content) ||
           isEnclosedSphere(draft, t, content) ||
           relationOf(actor, t) !== 'enemy' ||

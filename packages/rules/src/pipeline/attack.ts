@@ -17,6 +17,7 @@
  */
 
 import { breakMentalPrison } from '../combat/curses6';
+import { holyRebuke } from '../combat/eighth';
 import { isNaturalAttackAction } from '../combat/forms';
 import { damageProp } from '../combat/hazards';
 import { openBanishingSmite } from '../combat/qa5';
@@ -83,6 +84,7 @@ export interface AttackRequest {
   action: string;
   kind: AttackKind;
   weapon: WeaponUse;
+  relentless?: boolean;
   onHit: readonly Effect[];
   onCrit?: readonly Effect[];
   onMiss?: readonly Effect[];
@@ -315,7 +317,7 @@ function situationalDisadvantage(
       ...(req.target !== undefined ? { roles: { target: req.target } } : {}),
       event: { ...(req.action !== undefined ? { action: req.action } : {}), attack: info },
     }).some((m) => m.mod.m === 'tag' && m.mod.tags.includes('ignoreCloseRangeDisadvantage'));
-    if (!ignoreClose && hostileAdjacent(state, a, sees, (x) => activeStatusIds(x, content).has('incapacitated')))
+    if (!ignoreClose && hostileAdjacent(state, a, sees, (x) => activeStatusIds(x, content, state).has('incapacitated')))
       return true;
     const normal = w?.rangeNormal;
     if (normal && targetDist > toMeters(normal) + EPS && !featuresOf(a, content).includes('sharpshooter')) return true;
@@ -385,7 +387,10 @@ function attackOnce(
   const breakable = prop ? content.props?.[prop.kind]?.breakable : undefined;
   if (t ? t.life.state === 'dead' : !prop || !breakable || draft.props[prop.id]?.destroyed) return undefined;
 
-  if (t && (charmedBy(a, t.id, content) || isBanished(draft, t, content) || majestyStops(draft, session, a, t, out)))
+  if (
+    t &&
+    (charmedBy(a, t.id, content, draft) || isBanished(draft, t, content) || majestyStops(draft, session, a, t, out))
+  )
     return undefined;
   const info = attackInfoOf(req.kind);
   if (info.range === 'melee') {
@@ -413,6 +418,11 @@ function attackOnce(
     action: req.action,
     ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
   };
+  const before: WindowContext = { actor: a.id, target: t?.id, action: req.action, event };
+  if (t?.features.includes('shadowyDodge')) openWindowIn(draft, session, 'beforeAttack', before, out);
+  const precise =
+    a.features.includes('preciseHunter') &&
+    t?.statuses.some((s) => s.statusId === 'huntersMark' && s.sourceId === a.id);
   const reqActionDef = content.actions[req.action];
   const roll = d20Test(
     draft,
@@ -429,8 +439,10 @@ function attackOnce(
       target: { kind: 'AC', value: t ? acOf(draft, t.id, content, a.id) + acBonus : (breakable?.ac ?? 10) },
       mods,
       disadvantage:
-        obscured(draft, content, a, targetPos, dist, prop?.id) || situationalDisadvantage(draft, session, a, req, dist),
-      advantage: !!t && obscured(draft, content, t, a.pos, dist),
+        !!before.disadvantage ||
+        obscured(draft, content, a, targetPos, dist, prop?.id) ||
+        situationalDisadvantage(draft, session, a, req, dist),
+      advantage: !!precise || (!!t && obscured(draft, content, t, a.pos, dist)),
       event,
     },
     content,
@@ -527,6 +539,7 @@ function attackOnce(
   const otherFx = fx.filter((e) => !isTargetDamage(e) && !hitCost(e));
   // Pay hit-only costs before damage, even on a killing blow.
   if (hit) {
+    if (req.relentless) addUsage(a, 'turn', 'relentless');
     if (req.action === 'stunningStrike') addUsage(a, 'turn', 'action:stunningStrike');
     runEffects(draft, session, fx.filter(hitCost), ctx, out);
   }
@@ -544,6 +557,7 @@ function attackOnce(
   let dealt = 0;
   let bounce = false;
   if (hit) {
+    if (info.range === 'melee') holyRebuke(draft, session, a, t, out);
     // A hit and its optional riders share one death ward, damage reduction and concentration save.
     const riders: DamageGroup[] = [];
     const parentPacket = session.packet;
@@ -821,6 +835,7 @@ export function fromAction(
     ...(c.summon?.slotLevel !== undefined ? { slotLevel: c.summon.slotLevel } : {}),
     kind: def.resolution.attack,
     weapon,
+    relentless: def.relentless === 'hit',
     onHit,
     ...(def.outcomes.onCrit ? { onCrit: def.outcomes.onCrit } : {}),
     ...(def.outcomes.onMiss ? { onMiss: def.outcomes.onMiss } : {}),

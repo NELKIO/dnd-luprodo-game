@@ -78,6 +78,7 @@ export function capReaction(def: ReactionDef, c: Creature, content: ContentBundl
 }
 
 function passengers(c: Creature, id: string, variant?: string) {
+  if (id === 'mistyStep' && c.features.includes('mistyWanderer') && variant === 'mistyWanderer') return 1;
   if (id === 'travelAlongTheTree' && variant === 'group') return 6;
   if (id === 'moonlightStep' && c.features.includes('lunarForm') && variant === 'companion') return 1;
   return 0;
@@ -91,6 +92,8 @@ export function capReasons(
   variant?: string,
 ): Reason[] {
   const id = def.id;
+  if (id === 'mistyStep' && variant === 'mistyWanderer' && !c.features.includes('mistyWanderer'))
+    return [{ code: 'invalidTarget' }];
   if (
     (id === 'grandCarillon' || id === 'moonlightStep') &&
     def.costs?.some((x) => typeof x.level === 'number' && x.level < (id === 'grandCarillon' ? 5 : 2))
@@ -117,7 +120,7 @@ export function capReasons(
       new Set(spec.entities).size !== spec.entities.length ||
       spec.entities.some((key) => {
         const x = state.entities[key];
-        return !x || !willing(state, c, x, content);
+        return !x || !willing(state, c, x, content) || (id === 'mistyStep' && !near(c, x, 5));
       }))
   )
     return [{ code: 'invalidTarget' }];
@@ -155,7 +158,12 @@ export function travelParty(
   const max = passengers(c, id, variant);
   if (!max) return;
   const party = Object.values(state.entities)
-    .filter((x) => willing(state, c, x, session.content) && (!spec.entities?.length || spec.entities.includes(x.id)))
+    .filter(
+      (x) =>
+        willing(state, c, x, session.content) &&
+        (id !== 'mistyStep' || near(c, x, 5)) &&
+        (!spec.entities?.length || spec.entities.includes(x.id)),
+    )
     .sort((a, b) => creatureDistance(c, a) - creatureDistance(c, b) || order(a, b))
     .slice(0, max);
   const start = c.pos;
@@ -167,7 +175,15 @@ export function travelParty(
       runEffects(
         state,
         session,
-        [{ e: 'move', who: 'target', kind: 'teleport', from: 'self', d: { ft: id === 'moonlightStep' ? 50 : 80 } }],
+        [
+          {
+            e: 'move',
+            who: 'target',
+            kind: 'teleport',
+            from: 'self',
+            d: { ft: id === 'mistyStep' ? 40 : id === 'moonlightStep' ? 50 : 80 },
+          },
+        ],
         { roles: { self: c.id, target: x.id }, event: { action: id } },
         out,
       );

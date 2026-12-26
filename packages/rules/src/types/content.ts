@@ -136,7 +136,7 @@ export type Effect =
   | { e: 'save'; who: Subject; ability: Ability; dc: DcExpr; onFail: Effect[]; onSuccess?: Effect[] }
   | {
       e: 'modifyWindow';
-      op: 'interrupt' | 'halveDamage' | 'reduceDamage';
+      op: 'interrupt' | 'halveDamage' | 'reduceDamage' | 'addAC' | 'disadvantage';
       amount?: ValueExpr;
       fromResource?: ResourceId;
     }
@@ -251,6 +251,8 @@ export type ActionLimit =
   { per: 'turn' | 'round' | 'shortRest' | 'longRest' | 'combat'; count: number } | { recharge: [number, number] };
 
 export interface ActionDef extends Provenance {
+  /** Runtime maneuver payment, determined when declaring the action. */
+  relentless?: 'hit' | 'use';
   id: ActionId;
   name: LocKey;
   description: LocKey;
@@ -477,6 +479,7 @@ export interface FeatureDef extends Provenance {
 export type PipelineWindow =
   | 'turnStart'
   | 'beforeAction'
+  | 'beforeAttack'
   | 'afterRoll'
   | 'onHit'
   | 'beforeDamage'

@@ -35,7 +35,7 @@ const effectUnion = () =>
   z.union([
     z.strictObject({
       e: z.literal('modifyWindow'),
-      op: z.enum(['interrupt', 'halveDamage', 'reduceDamage']),
+      op: z.enum(['interrupt', 'halveDamage', 'reduceDamage', 'addAC', 'disadvantage']),
       amount: ValueExprSchema.optional(),
       fromResource: IdSchema.optional(),
     }),

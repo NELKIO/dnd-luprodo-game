@@ -158,7 +158,12 @@ export function evaluateAiReaction(
     return targetsSelf && fromEnemy ? acceptResult() : declineResult();
   }
 
-  if (prompt.reaction === 'deflectAttacks' || prompt.reaction === 'uncannyDodge') {
+  if (
+    prompt.reaction === 'deflectAttacks' ||
+    prompt.reaction === 'uncannyDodge' ||
+    prompt.reaction === 'superiorHuntersDefense' ||
+    prompt.reaction === 'shadowyDodge'
+  ) {
     const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
     const targetsSelf = !prompt.trigger.target || prompt.trigger.target === reactor.id;
     if (!targetsSelf || (attacker && relationOf(reactor, attacker) !== 'enemy')) return declineResult();

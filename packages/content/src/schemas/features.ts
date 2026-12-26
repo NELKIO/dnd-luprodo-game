@@ -69,6 +69,7 @@ export const FeatureDefSchema: z.ZodType<FeatureDef> = z.strictObject({
 export const PIPELINE_WINDOWS = [
   'turnStart',
   'beforeAction',
+  'beforeAttack',
   'afterRoll',
   'onHit',
   'beforeDamage',

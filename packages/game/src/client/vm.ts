@@ -34,6 +34,7 @@ import {
   featuresOf,
   hasLineOfSight,
   isAttackActionPart,
+  isBanished,
   isNaturalAttackAction,
   queries,
   reactionsOf,
@@ -518,7 +519,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
       ...(turnDone ? { turnDone: true } : {}),
       ...(c.summon ? { isSummon: true } : {}),
-      ...(activeStatusIds(c, content).has('banished') ? { banished: true } : {}),
+      ...(isBanished(s, c, content) ? { banished: true } : {}),
       ...(up ? { levelUp: { level: up } } : {}),
     };
   };
@@ -690,7 +691,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const tabs: Record<HotbarTabId, HotbarSlotVM[]> = { common: [], class: [], spells: [], items: [] };
     if (!c) return { actorId, tabs: [], quick: [], endTurn: { visible: false, enabled: false, reasons: [] } };
     const ids = adapter.actionIds(s, c, content);
-    const statuses = activeStatusIds(c, content);
+    const statuses = activeStatusIds(c, content, s);
     const smiteReady = hasSmiteOpening(s, actorId);
     for (const id of ids) {
       if (id === 'standUp' && (!statuses.has('prone') || c.life.state !== 'alive' || statuses.has('unconscious')))
@@ -857,7 +858,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
         ...(canSwitchTurn ? { canSwitchTurn: true } : {}),
         ...(turnDone ? { turnDone: true } : {}),
         ...(c?.summon ? { isSummon: true } : {}),
-        ...(c && activeStatusIds(c, content).has('banished') ? { banished: true } : {}),
+        ...(c && isBanished(s, c, content) ? { banished: true } : {}),
       };
     });
     return { inCombat: s.mode === 'combat', round: cs.round, currentIndex: cs.index, entries };

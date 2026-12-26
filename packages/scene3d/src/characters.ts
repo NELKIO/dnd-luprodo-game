@@ -6,7 +6,7 @@
  * `session.presentation.queued()` и подача не идёт.
  */
 import type { GameSession } from '@luprodo/game';
-import type { Creature, EntityId, GameState, Vec3 } from '@luprodo/rules';
+import { absentFromMap, type Creature, type EntityId, type GameState, type Vec3 } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { CharacterAnimator } from './characters/animator';
 import type { EquipmentRig } from './characters/equipmentVisuals';
@@ -19,6 +19,7 @@ import {
   WILD_SHAPE_DEFS,
   type WildShapeForm,
   wave2cBossIdOf,
+  wave2dBossIdOf,
 } from './characters/loadCharacter';
 import { safeNpcSpeed, spawnChangeOf } from './present';
 import type { AuraSet } from './vfx/buff';
@@ -248,8 +249,8 @@ export function wildShapeFormOf(c: Creature): WildShapeForm | null {
   return wildForm;
 }
 
-function isBanishedCreature(c: Creature): boolean {
-  return c.life.state !== 'dead' && c.statuses.some((s) => s.statusId === 'banished');
+function isBanishedCreature(state: GameState, c: Creature): boolean {
+  return c.life.state !== 'dead' && absentFromMap(state, c);
 }
 
 interface JumpMotion {
@@ -417,7 +418,8 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   const faceOverride = new Map<EntityId, number>();
   function syncFeatureAuras(c: Creature, view: CharacterView, activeSet: Set<string>) {
     const alive =
-      c.life.state === 'alive' && !c.statuses.some((s) => s.statusId === 'incapacitated' || s.statusId === 'banished');
+      c.life.state === 'alive' &&
+      !c.statuses.some((s) => s.statusId === 'incapacitated' || s.statusId === 'banished' || s.statusId === 'maze');
     for (const feat of PASSIVE_AURA_FEATURES) {
       const want = alive && c.features.includes(feat);
       const key = `${c.id}:feat:${feat}`;
@@ -635,6 +637,10 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     if (key === 'summon:vampireDreadLord') return 'necrotic';
     if (key === 'summon:starspawnBeholder') return 'psychic';
     if (key === 'summon:adultCrimsonDragon') return 'fire';
+    const epic = wave2dBossIdOf(c);
+    if (epic === 'solarSeraph') return 'radiant';
+    if (epic === 'abyssalBalorOverlord') return 'fire';
+    if (epic === 'dreadLichSovereign' || epic === 'imperialEclipseEmperor') return 'necrotic';
     const w2c = wave2cBossIdOf(c);
     if (w2c === 'stormTempestGiant') return 'lightning';
     if (w2c === 'vampireDreadLord') return 'necrotic';
@@ -732,7 +738,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     }
     view.animator.update(0);
     deps.parent.add(view.root);
-    const banished = isBanishedCreature(c);
+    const banished = isBanishedCreature(state, c);
     const tplId = (c as Creature & { templateId?: string }).templateId;
     const entry: Entry = {
       id: c.id,
@@ -1002,7 +1008,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
             landed.add(id);
             finishJump(id, entry);
           }
-          if (c) applyBanishVisual(entry, isBanishedCreature(c), dt, false, aiMult);
+          if (c) applyBanishVisual(entry, isBanishedCreature(state, c), dt, false, aiMult);
           v.animator.update(dt * aiMult);
           continue;
         }
@@ -1024,7 +1030,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         if (c) {
           syncFeatureAuras(c, v, entry.activeFeatureAuras);
           applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
-          applyBanishVisual(entry, isBanishedCreature(c), dt, false, aiMult);
+          applyBanishVisual(entry, isBanishedCreature(state, c), dt, false, aiMult);
           const base = restingPose(c);
           // Wolves have no fallen loop. Keep the breathing idle low to the ground instead of playing death.
           if (base === 'downed' && c.life.state === 'alive' && v.def?.rig === 'wolf') v.model.scale.y *= 0.48;
@@ -1061,7 +1067,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         v.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
         restoreAuras(c, v, entry.activeFeatureAuras);
         applyStealthVisual(entry, stealthVisualOf(c), false, visualClock);
-        applyBanishVisual(entry, isBanishedCreature(c), 0, true);
+        applyBanishVisual(entry, isBanishedCreature(state, c), 0, true);
       }
     },
     dispose() {

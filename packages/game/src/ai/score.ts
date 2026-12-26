@@ -34,6 +34,7 @@ import {
   HIGH_GROUND_MIN_DELTA,
   heightDelta,
   isAttackActionPart,
+  isBanished,
   leavingReachProvokes,
   mapView,
   movementCost,
@@ -108,6 +109,13 @@ const VALUABLE_CONCENTRATION = new Set([
   'arcaneGate',
   'holdMonster',
   'dominatePerson',
+  'dominateMonster',
+  'maze',
+  'earthquake',
+  'maddeningDarkness',
+  'holyAura',
+  'antimagicField',
+  'incendiaryCloud',
   'wallOfForce',
   'wallOfStone',
   'cloudkill',
@@ -536,6 +544,7 @@ function isSingleTargetControl(def: ActionDef, variant?: string): boolean {
       'eyeRayTelekinetic',
     ].includes(def.id) ||
     def.id === 'banishment' ||
+    ['powerWordStun', 'dominateMonster', 'maze'].includes(def.id) ||
     (def.id === 'polymorph' && variant === 'sheep') ||
     (def.id === 'resilientSphere' && variant === 'trap') ||
     def.id === 'dominateBeast' ||
@@ -689,7 +698,7 @@ function findElementalPoint(
   const actor = s.entities[actorId];
   if (!actor) return null;
   const occupants = Object.values(s.entities).filter(
-    (o) => !o.fled && o.life.state !== 'dead' && !activeStatusIds(o, content).has('banished'),
+    (o) => !o.fled && o.life.state !== 'dead' && !isBanished(s, o, content),
   );
   const clearanceFrom = (o: Creature) => ELEMENTAL_RADIUS + footprintRadius(o.size) + 0.05;
   const radii = [...new Set([clearanceFrom(target), 2.05, 2.55, Math.min(3.0, radius)])].filter(
@@ -753,7 +762,7 @@ function evaluateOffenseFrom(
   const isRangedOrCaster = profile === 'ranged' || profile === 'caster';
   const elevated = hasHighGroundOver(pos, hostiles);
   const concValue = hasActiveConcentrationValue(simS, simActor);
-  const simActorStatuses = activeStatusIds(simActor, content);
+  const simActorStatuses = activeStatusIds(simActor, content, simS);
   const suppressed = inAntimagic(simS, simActor, content);
   const attacks = simS.combat?.turn.attacksLeft || attacksPerAction(simS, actor.id, content);
   const out: ScoredCandidate[] = [];
@@ -887,6 +896,7 @@ function evaluateOffenseFrom(
 
         const dmg = damageOf(simS, content, actor.id, def, freshTargets[0]?.id, u.slotLevel);
         const zoneControlBonus =
+          def.id === 'sunburst' ||
           def.id === 'blackTentacles' ||
           def.id === 'sickeningRadiance' ||
           def.id === 'stormSphere' ||
@@ -1032,6 +1042,42 @@ function evaluateOffenseFrom(
             score: (def.id === 'conjureFey' ? 70 : 32) * factor - slotPenalty + bonusBonus,
             tag: `guardian:${def.id}`,
           });
+      }
+      continue;
+    }
+    if (t.type === 'point' && ['incendiaryCloud', 'earthquake', 'maddeningDarkness'].includes(def.id)) {
+      const quake = def.id === 'earthquake',
+        fire = def.id === 'incendiaryCloud';
+      const radius = toMeters({ ft: quake ? 40 : fire ? 20 : 60 });
+      const type = quake ? 'bludgeoning' : fire ? 'fire' : 'psychic';
+      const inReach = (c: Creature, p: Vec3) =>
+        !blocked(c) &&
+        flatDistance(c.pos, p) <= radius + footprintRadius(c.size) &&
+        (!quake || !isFlyingOrAirborne(c, content));
+      for (const enemy of hostiles) {
+        const d = flatDistance(pos, enemy.pos);
+        if (d <= 1) continue;
+        // Aim beyond a frontliner to catch them at the near edge without covering the party.
+        for (const offset of [0, radius * 0.68]) {
+          const x = enemy.pos.x + ((enemy.pos.x - pos.x) * offset) / d,
+            z = enemy.pos.z + ((enemy.pos.z - pos.z) * offset) / d;
+          const point = { x, z, y: groundHeightAt(map, x, z) };
+          if (
+            [simActor, ...allies].some((a) => inReach(a, point)) ||
+            !validateAction(simS, actor.id, def.id, { point }, u.opts, content, map).ok
+          )
+            continue;
+          const victims = hostiles.filter((e) => inReach(e, point));
+          const value = victims.reduce(
+            (sum, e) =>
+              sum +
+              (quake && e.concentration ? 58 : 0) +
+              (fire ? 90 : quake ? 40 : 68) * damageFactor(simS, simActor, e, type, def.id, content),
+            0,
+          );
+          if (value > slotPenalty)
+            out.push({ cmd: makeActionCmd(actor.id, u, { point }), score: value - slotPenalty, tag: `aoe:${def.id}` });
+        }
       }
       continue;
     }
@@ -1641,8 +1687,18 @@ function evaluateOffenseFrom(
         : [];
     const eligible = hostiles.filter((target) => {
       if (blocked(target)) return false;
-      const ids = activeStatusIds(target, content);
+      const ids = activeStatusIds(target, content, simS);
       if (ids.has('resilientSphere') || ids.has('banished')) return false;
+      if (
+        def.id === 'powerWordStun' &&
+        (target.hp.current > 150 ||
+          ids.has('incapacitated') ||
+          (content.statuses.stunned && isImmune(simS, target.id, content.statuses.stunned, content)))
+      )
+        return false;
+      if (def.id === 'maze' && (hostiles.length === 1 || target.templateId.toLowerCase().includes('minotaur')))
+        return false;
+      if (def.id === 'dominateMonster' && (target.resources.legendaryResistance?.current ?? 0) > 0) return false;
       if (def.id === 'harm' && target.hp.current <= 1) return false;
       if (
         checkDamageFactor &&
@@ -1680,7 +1736,7 @@ function evaluateOffenseFrom(
     if (def.id === 'chainLightning' || def.id === 'massSuggestion')
       eligible.sort((a, b) => jumpValue(b) - jumpValue(a));
     for (const target of eligible) {
-      const targetStatuses = activeStatusIds(target, content);
+      const targetStatuses = activeStatusIds(target, content, simS);
       if (singleControl && (target.hp.current <= 8 || target.hp.current / Math.max(1, target.hp.max) < 0.25)) continue;
       if (controlStatuses.length > 0 && controlStatuses.every((st) => targetStatuses.has(st))) continue;
       let entities: EntityId[];
@@ -1740,7 +1796,9 @@ function evaluateOffenseFrom(
             if (other) extraScore += jumpValue(other);
           }
           if (def.id === 'massSuggestion') extraScore += jumpValue(target);
-        } else if (def.id === 'ottoIrresistibleDance') extraScore += 42 + fail * 30;
+        } else if (def.id === 'dominateMonster') extraScore += 155 * fail;
+        else if (def.id === 'befuddlement' && !hasLr && isCasterThreat(simS, target, content)) extraScore += 65 * fail;
+        else if (def.id === 'ottoIrresistibleDance') extraScore += 42 + fail * 30;
         else if (def.id === 'eyebite' || def.id === 'eyebiteRepeat')
           extraScore += fail * (u.variant === 'asleep' ? 65 : 48) + (def.id === 'eyebite' ? 25 : 0);
         else if (def.id === 'fleshToStone' || def.id === 'mentalPrison') extraScore += fail * 60;
@@ -1811,6 +1869,8 @@ function evaluateOffenseFrom(
         // Avoid burning the sole VI/VII slot on overkill when a cheaper attack would finish the job.
         if ((level ?? 0) >= 6) expectedDmg = Math.min(expectedDmg, target.hp.current);
       }
+      if (def.id === 'powerWordStun') extraScore += 95;
+      if (def.id === 'maze') extraScore += Math.max(30, 105 - 3 * target.abilities.int);
       if (def.id === 'mordenkainenSword') extraScore += 22;
       if ((def.id === 'vampireBite' || def.id === 'vampireCombo') && simActor.hp.current < simActor.hp.max * 0.85) {
         extraScore += Math.min(14, (simActor.hp.max - simActor.hp.current) * 0.25);
@@ -1916,10 +1976,10 @@ export function scoreCandidates(
   const turn = state.combat?.turn;
   if (!actor || !turn || turn.actorId !== actorId || actor.life.state !== 'alive') return [];
 
-  const statuses = activeStatusIds(actor, content);
+  const statuses = activeStatusIds(actor, content, state);
   const confusionRoll = state.flags[`confusion:${actorId}`];
   if (
-    statuses.has('banished') ||
+    isBanished(state, actor, content) ||
     statuses.has('incapacitated') ||
     statuses.has('stunned') ||
     statuses.has('paralyzed') ||
@@ -1935,7 +1995,7 @@ export function scoreCandidates(
   const view = mapView(map, state);
   const ctx: Context = { content, map: view };
   const allCreatures = Object.values(state.entities).filter(
-    (c) => !c.fled && c.life.state !== 'dead' && !activeStatusIds(c, content).has('banished'),
+    (c) => !c.fled && c.life.state !== 'dead' && !isBanished(state, c, content),
   );
   const allHostiles = allCreatures.filter((c) => c.life.state === 'alive' && relationOf(actor, c) === 'enemy');
   const isVisibleHostile = (c: Creature): boolean =>
@@ -2260,6 +2320,27 @@ export function scoreCandidates(
       }
       continue;
     }
+    if (
+      def.id === 'mindBlank' &&
+      hostiles.some((c) =>
+        isCasterThreat(state, c, content, (spell) => ['enchantment', 'divination'].includes(spell.spell?.school ?? '')),
+      )
+    ) {
+      for (const ally of allies) {
+        const targets = { entities: [ally.id] };
+        if (
+          activeStatusIds(ally, content, state).has('mindBlank') ||
+          !validateAction(state, actorId, def.id, targets, u.opts, content, view).ok
+        )
+          continue;
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, targets),
+          score: ally.concentration ? 80 : 47,
+          tag: `buff:${def.id}:${ally.id}`,
+        });
+      }
+      continue;
+    }
     if (def.targeting.type === 'self' && hostiles.length) {
       const setup = always.find((e) => e.e === 'applyStatus');
       const active = setup && statuses.has(setup.status);
@@ -2425,6 +2506,7 @@ export function scoreCandidates(
         def.id === 'deathWard' ||
         def.id === 'freedomOfMovement' ||
         def.id === 'bastionOfLaw' ||
+        def.id === 'bulwarkOfForce' ||
         def.id === 'oceanicGift' ||
         def.id === 'greaterRestoration' ||
         def.id === 'trueSeeing' ||
@@ -2501,6 +2583,7 @@ export function scoreCandidates(
         else if (def.id === 'deathWard') buffScore = 46;
         else if (def.id === 'freedomOfMovement') buffScore = 40;
         else if (def.id === 'bastionOfLaw') buffScore = 44;
+        else if (def.id === 'bulwarkOfForce') buffScore = 24 + 12 * picked.length;
         else if (def.id === 'bless') buffScore = 46;
         else if (def.id === 'shieldOfFaith') buffScore = 40;
         else if (def.id === 'guidance' || def.id === 'resistance' || spellLevel === 0) buffScore = 18;
@@ -2529,7 +2612,7 @@ export function scoreCandidates(
     // Тактические телепорты (Dimension Door, Shadow Step, Misty Step): выход из окружения или рывок к цели.
     if (def.targeting.type === 'point' && outcomes.some((e) => e.e === 'move' && e.kind === 'teleport')) {
       const rangeM = actionRange(state, actor, def, content).long;
-      const isBonus = def.economy === 'bonus';
+      const isBonus = def.economy === 'bonus' || def.economy === 'free';
       const isShadowDash = def.id === 'shadowDash';
       const hpRatio = actor.hp.current / Math.max(1, actor.hp.max);
       const radiantBurn = statuses.has('vampireRadiantBurn');
@@ -2627,7 +2710,18 @@ export function scoreCandidates(
     if (def.targeting.type === 'self' && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
       const applies = (st: string) => outcomes.some((e) => e.e === 'applyStatus' && e.status === st);
       if (def.spell?.concentration && hasActiveConcentrationValue(state, actor) !== 'none') continue;
-      if (applies('crownOfStars') && !statuses.has('crownOfStars') && actor.hp.current > actor.hp.max * 0.25) {
+      if (def.id === 'antimagicField') {
+        const nearby = [...hostiles, ...otherAllies].filter((t) => creatureDistance(actor, t) <= 3 + EPS);
+        const score = antimagicConeScore(state, actor, nearby, content) * 2 - (profile === 'caster' ? 45 : 0);
+        if (score > 10) candidates.push({ cmd: makeActionCmd(actorId, u, {}), score, tag: `buff:${def.id}` });
+      } else if (def.id === 'holyAura') {
+        const protectedCount = allies.filter(
+          (a) => a.life.state === 'alive' && creatureDistance(a, actor) <= 9 + EPS && !inAntimagic(state, a, content),
+        ).length;
+        const score = 22 + 24 * protectedCount + Math.min(3, hostiles.length) * 11;
+        if (!statuses.has('holyAura'))
+          candidates.push({ cmd: makeActionCmd(actorId, u, {}), score, tag: `buff:${def.id}` });
+      } else if (applies('crownOfStars') && !statuses.has('crownOfStars') && actor.hp.current > actor.hp.max * 0.25) {
         candidates.push({
           cmd: makeActionCmd(actorId, u, {}),
           score: 76 - (u.slotLevel ?? 7) * 1.5,

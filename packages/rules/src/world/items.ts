@@ -3,6 +3,7 @@ import { emit } from '../events/emit';
 import { BASE_REACH, EPS } from '../pipeline/targets';
 import { EQUIP_SLOTS, equippedItem } from '../queries/creature';
 import { creatureDistance, distanceToPoint } from '../spatial/footprint';
+import { removeStatuses } from '../statuses/apply';
 import type { Command } from '../types/commands';
 import type { ContentBundle } from '../types/content';
 import type { ItemDefId, Vec3 } from '../types/core';
@@ -67,6 +68,7 @@ export function equip(d: Draft, cmd: Extract<Command, { t: 'equip' | 'unequip' }
     unequip(d, c, 'mainHand');
   unequip(d, c, slot);
   c.equipment[slot] = itemId;
+  if (def.armor?.category === 'heavy') removeStatuses(s, actor, 'rage', content, out);
   emit(s, out, { t: 'item', op: 'equipped', who: actor, slot, itemId });
 }
 

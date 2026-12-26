@@ -93,6 +93,11 @@ export const extended2024: ContentPack = {
             level: 10,
             choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 2, id: 'maneuvers', replaceOn: 'levelUp' }],
           },
+          {
+            level: 15,
+            grants: [{ feature: 'relentless' }],
+            choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 2, id: 'maneuvers', replaceOn: 'levelUp' }],
+          },
         ],
       }),
       A.subclass('assassin', {
@@ -433,6 +438,7 @@ export const extended2024: ContentPack = {
           { level: 7, grants: [{ feature: 'auraOfDevotion' }] },
           { level: 9, grants: [{ action: 'beaconOfHope' }, { action: 'dispelMagic' }] },
           { level: 13, grants: [{ action: 'freedomOfMovement' }, { action: 'guardianOfFaith' }] },
+          { level: 15, grants: [{ feature: 'smiteOfProtection' }] },
         ],
       },
       draconic: {
