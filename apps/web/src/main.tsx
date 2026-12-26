@@ -1,10 +1,11 @@
 /// <reference types="vite/client" />
 /** Между страницами — pushState, настройки меню и игры — replaceState. */
 import type { BattleConfig } from '@luprodo/game';
+import { ArtProvider } from '@luprodo/ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { attachUiSounds, attachUnlock, createAppAudio, type GameAudio } from './audio';
-import { initAssetCssVars } from './baseUrl';
+import { ASSETS_BASE, initAssetCssVars } from './baseUrl';
 import type { OnlineMatch } from './battle/onlineRoom';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { RoutePatch } from './GameHost';
@@ -264,12 +265,14 @@ function App() {
   if (route.page === 'creator')
     return (
       <Suspense fallback={null}>
-        <CharacterCreator
-          lang={route.lang}
-          onBack={toHub}
-          onBattle={toBattle}
-          onLang={(lang) => go({ ...route, lang }, true)}
-        />
+        <ArtProvider base={ASSETS_BASE} style="painted" pixelate={false}>
+          <CharacterCreator
+            lang={route.lang}
+            onBack={toHub}
+            onBattle={toBattle}
+            onLang={(lang) => go({ ...route, lang }, true)}
+          />
+        </ArtProvider>
       </Suspense>
     );
 
@@ -293,12 +296,14 @@ function App() {
             />
           )}
           renderCreator={(close) => (
-            <CharacterCreator
-              lang={route.lang}
-              onBack={close}
-              onBattle={close}
-              onLang={(lang) => go({ ...route, lang }, true)}
-            />
+            <ArtProvider base={ASSETS_BASE} style="painted" pixelate={false}>
+              <CharacterCreator
+                lang={route.lang}
+                onBack={close}
+                onBattle={close}
+                onLang={(lang) => go({ ...route, lang }, true)}
+              />
+            </ArtProvider>
           )}
           {...(lastBattleConfig ? { initialConfig: lastBattleConfig } : {})}
           {...(returnFromCreator ? { preserveBetaAuto: true } : {})}

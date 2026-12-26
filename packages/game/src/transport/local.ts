@@ -17,8 +17,11 @@ export function applySessionCommand(
   });
   if (!result.ok || !state.scenarioId?.startsWith('battle-sim:')) return result;
   const next = result.state;
-  const hasAlive = (faction: 'party' | 'hostile') =>
-    Object.values(next.entities).some((c) => c.faction === faction && !c.fled && !c.summon && c.life.state === 'alive');
+  const hasAlive = (originalFaction: 'party' | 'hostile') =>
+    Object.values(next.entities).some((c) => {
+      const original = c.statuses.find((s) => typeof s.params?.origFaction === 'string')?.params?.origFaction;
+      return (original ?? c.faction) === originalFaction && !c.fled && !c.summon && c.life.state === 'alive';
+    });
   if (next.combat && !next.pendingReaction && (!hasAlive('hostile') || !hasAlive('party'))) {
     delete next.combat;
     emit(next, result.events, { t: 'combatEnded', result: hasAlive('party') ? 'victory' : 'defeat' });

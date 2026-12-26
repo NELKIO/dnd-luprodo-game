@@ -954,10 +954,11 @@ export class CombatBannerDirector {
 
   show(item: CombatBannerItem) {
     if (!this.recordSeen(item.id)) return;
-    this.queue = [];
-    this.current = item;
+    this.queue = [...this.queue, item];
+    if (this.current) return;
+    this.current = this.queue.shift() ?? item;
     this.emit();
-    this.scheduleHide(item.durationMs);
+    this.scheduleHide(this.current.durationMs);
   }
 
   enqueue(items: readonly CombatBannerItem[]) {

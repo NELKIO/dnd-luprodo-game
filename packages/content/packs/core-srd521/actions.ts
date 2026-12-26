@@ -160,7 +160,13 @@ export const baseActions: (ActionDef | ActionExtension)[] = [
     requires: { p: 'hasStatus', who: 'self', status: 'restrained' },
     targeting: { type: 'self' },
     resolution: { kind: 'abilityCheck', ability: 'str', dc: { spellSave: 'source' } },
-    outcomes: { onCheckSuccess: [{ e: 'removeStatus', from: 'self', status: 'restrained' }] },
+    outcomes: {
+      onCheckSuccess: [
+        { e: 'removeStatus', from: 'self', status: 'restrained' },
+        { e: 'removeStatus', from: 'self', status: 'gravitySuspended' },
+        { e: 'removeStatus', from: 'self', status: 'indigoRay' },
+      ],
+    },
   }),
   A.action('throw', {
     icon: 'throw',

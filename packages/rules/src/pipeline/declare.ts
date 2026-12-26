@@ -870,8 +870,7 @@ export function validateAction(
   const firstTarget = safeTargets.entities?.[0];
   if (
     def.id === 'escapeRestraint' &&
-    !c.statuses.some((s) => s.statusId === 'restrained') &&
-    c.statuses.some((s) => ['gravitySuspended', 'whirlwindCaught', 'indigoRay'].includes(s.statusId))
+    (!activeStatusIds(c, content, state).has('restrained') || activeStatusIds(c, content, state).has('whirlwindCaught'))
   )
     reasons.push({ code: 'invalidTarget' });
   if (def.requires) {

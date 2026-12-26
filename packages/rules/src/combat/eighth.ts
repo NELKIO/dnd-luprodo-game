@@ -1,3 +1,4 @@
+import { activeStatusIds } from '../conditions/predicates';
 import { emit } from '../events/emit';
 import { collectModifiers } from '../modifiers/collect';
 import { runEffects } from '../pipeline/run';
@@ -15,7 +16,7 @@ import { suppressed } from './antimagic';
 // available action first, so success still allows movement and a bonus action.
 export function attemptMazeExit(draft: GameState, session: Session, c: Creature, out: GameEvent[]) {
   const maze = c.statuses.find((s) => s.statusId === 'maze' && !suppressed(draft, c, s, session.content));
-  if (!maze || c.life.state !== 'alive') return;
+  if (!maze || c.life.state !== 'alive' || activeStatusIds(c, session.content, draft).has('incapacitated')) return;
   const turn = draft.combat?.turn;
   if (turn?.actorId === c.id) turn.actionUsed++;
   if (!c.templateId.toLowerCase().includes('minotaur')) {

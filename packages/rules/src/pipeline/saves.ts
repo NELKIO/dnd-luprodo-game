@@ -236,7 +236,11 @@ export function resolveAbilityCheck(
   const first = targets.entities[0];
   const mastery = typeof res.dc === 'object' && 'formula' in res.dc && res.dc.formula === 'weaponMastery';
   const restraint = def.id === 'escapeWhirlwind' ? 'whirlwindCaught' : 'restrained';
-  const restraintSource = actor.statuses.find((s) => s.statusId === restraint)?.sourceId;
+  const restraintSource = actor.statuses.find(
+    (s) =>
+      s.statusId === restraint ||
+      (restraint === 'restrained' && ['gravitySuspended', 'whirlwindCaught', 'indigoRay'].includes(s.statusId)),
+  )?.sourceId;
   const dc =
     def.id === 'escapeRestraint' || def.id === 'escapeWhirlwind'
       ? restraintSource && draft.entities[restraintSource]
