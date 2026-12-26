@@ -29,7 +29,6 @@ import {
   hasShillelaghWeapon,
   isMonkWeapon,
   levelFactor,
-  MAX_CHARACTER_LEVEL,
   martialArtsDie,
   parseDice,
   queries,
@@ -41,11 +40,13 @@ import {
   weaponFor,
   XP_FOR_LEVEL,
 } from '@luprodo/rules';
+import { MAX_PLAYABLE_LEVEL } from '../creator/catalog';
 import { type Adapter, attackOf } from '../rulesAdapter';
 import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
 
 /** Включает базовый круг, если ячейки ещё есть, даже у заклинаний без усиления. */
 export function upcastLevels(c: Creature, def: ActionDef): number[] | undefined {
+  if (def.id === 'arcaneEye' && c.features.includes('visionsOfDistantRealms')) return;
   const min = def.spell?.level;
   if (!min || !def.costs?.some((cost) => cost.res === 'spellSlot')) return;
   return (c.resources.spellSlot?.byLevel ?? []).flatMap((count, i) => (count > 0 && i + 1 >= min ? [i + 1] : []));
@@ -244,7 +245,7 @@ export function nextLevelAt(level: number): number {
 /** Уровень, доступный по опыту (повышение ждёт игрока). */
 export function levelUpTo(s: GameState, c: Creature): number | undefined {
   const level = levelOf(c);
-  if (level === 0 || level >= MAX_CHARACTER_LEVEL) return undefined;
+  if (level === 0 || level >= MAX_PLAYABLE_LEVEL) return undefined;
   return s.xp >= nextLevelAt(level) ? level + 1 : undefined;
 }
 

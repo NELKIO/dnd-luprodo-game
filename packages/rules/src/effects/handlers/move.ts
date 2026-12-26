@@ -20,6 +20,7 @@ import { groundHeightAt } from '../../spatial/height';
 import { mapView } from '../../spatial/mapView';
 import { canLand, MAX_STEP_HEIGHT } from '../../spatial/nav';
 import { facingBetween } from '../../spatial/vision';
+import { wallBlocks } from '../../spatial/walls';
 import type { ContentBundle, Effect } from '../../types/content';
 import type { Vec3 } from '../../types/core';
 import type { GameEvent } from '../../types/events';
@@ -38,7 +39,14 @@ function blockedByMap(map: CompiledMap, prevY: number, x: number, z: number): nu
 }
 
 /** Скольжение от `start` по `dir` на `len` м до первого препятствия. */
-function slide(draft: GameState, mover: Creature, dir: { x: number; z: number }, len: number, map?: CompiledMap): Vec3 {
+function slide(
+  draft: GameState,
+  content: ContentBundle,
+  mover: Creature,
+  dir: { x: number; z: number },
+  len: number,
+  map?: CompiledMap,
+): Vec3 {
   if (map) map = mapView(map, draft);
   const start = mover.pos;
   const others = Object.values(draft.entities).filter(
@@ -51,6 +59,7 @@ function slide(draft: GameState, mover: Creature, dir: { x: number; z: number },
     const x = start.x + dir.x * t;
     const z = start.z + dir.z * t;
     let y = start.y;
+    if (wallBlocks(draft, content, last, { x, z, y: last.y }, 'blocksMovement')) break;
     if (map) {
       const ground = blockedByMap(map, last.y, x, z);
       if (ground === undefined) break;
@@ -151,7 +160,14 @@ export function moveEffect(
     const n = flat(start, from.pos);
     if (n < EPS) return;
     const s = effect.kind === 'push' ? 1 : -1;
-    end = slide(draft, c, { x: (s * (start.x - from.pos.x)) / n, z: (s * (start.z - from.pos.z)) / n }, d, ctx.map);
+    end = slide(
+      draft,
+      content,
+      c,
+      { x: (s * (start.x - from.pos.x)) / n, z: (s * (start.z - from.pos.z)) / n },
+      d,
+      ctx.map,
+    );
   } else {
     const point = ctx.point;
     if (!point) throw new Error(`rules.error.moveNoPoint: ${effect.kind}`);
@@ -159,7 +175,7 @@ export function moveEffect(
     if (n < EPS) return;
     const len = Math.min(d, n);
     const dir = { x: (point.x - start.x) / n, z: (point.z - start.z) / n };
-    if (effect.kind === 'shift') end = slide(draft, c, dir, len, ctx.map);
+    if (effect.kind === 'shift') end = slide(draft, content, c, dir, len, ctx.map);
     else {
       const x = start.x + dir.x * len;
       const z = start.z + dir.z * len;

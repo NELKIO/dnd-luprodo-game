@@ -10,6 +10,7 @@
  *   по `distanceToPoint`. Точка, закрытая от происхождения полным укрытием, не задета. Заклинатель исключён из
  *   областей с происхождением `self` (конус, линия, эманация «от себя»).
  */
+
 import { relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
 import { isBanished, isEnclosedSphere } from '../modifiers/collect';
@@ -19,6 +20,7 @@ import { type CoverDegree, coverBetween } from '../spatial/cover';
 import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { EYE_HEIGHT, hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
+import { wallBlocks } from '../spatial/walls';
 import type { ContentBundle, Targeting } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
 import type { CompiledMap, MapProp } from '../types/map';
@@ -33,7 +35,11 @@ const BODY_HEIGHT = 1.8;
 /** Досягаемость рукопашной атаки существа, м: 1,5 + 1,5 за оружие с Reach в основной руке. */
 export function reachOf(state: GameState, c: Creature, content: ContentBundle): number {
   const w = equippedItem(state, c, 'mainHand', content)?.def.weapon;
-  return BASE_REACH + (w?.properties.includes('reach') ? BASE_REACH : 0);
+  const roots =
+    c.features.includes('batteringRoots') &&
+    state.combat?.turn.actorId === c.id &&
+    w?.properties.some((p) => p === 'heavy' || p === 'versatile');
+  return BASE_REACH + (w?.properties.includes('reach') ? BASE_REACH : 0) + (roots ? 2 * BASE_REACH : 0);
 }
 
 /** Линия обзора между существами для `EvalContext.lineOfSight` (без карты — не ограничена). */
@@ -263,6 +269,7 @@ export function creaturesInArea(
     .filter((c) => {
       if (c.fled || c.life.state === 'dead' || c.id === a.exclude) return false;
       if (opts?.excludeNeutral && c.faction === 'neutral') return false;
+      if (content && wallBlocks(state, content, a.origin, c.pos, 'blocksProjectiles')) return false;
       const banished = content ? isBanished(state, c, content) : c.statuses.some((s) => s.statusId === 'banished');
       if (banished) return false;
       const enclosed = content

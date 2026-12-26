@@ -8,6 +8,7 @@
  * + уровень плута к урону Скрытой атаки по ним; набор убийцы. Плюс Toll the Dead, Tavern Brawler, Noble и Sailor.
  */
 import { authoring, type ContentPack, XPHB } from '../../src/pack';
+import { interventionVariants } from '../core-srd521';
 import { backgroundLists, backgrounds } from './backgrounds';
 import {
   classOptionActions,
@@ -87,11 +88,18 @@ export const extended2024: ContentPack = {
             grants: [{ feature: 'knowYourEnemy' }],
             choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 2, id: 'maneuvers', replaceOn: 'levelUp' }],
           },
+          {
+            level: 10,
+            choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 2, id: 'maneuvers', replaceOn: 'levelUp' }],
+          },
         ],
       }),
       A.subclass('assassin', {
         classId: 'rogue',
-        levels: [{ level: 3, grants: [{ feature: 'assassinate' }, { feature: 'assassinsTools' }] }],
+        levels: [
+          { level: 3, grants: [{ feature: 'assassinate' }, { feature: 'assassinsTools' }] },
+          { level: 9, grants: [{ feature: 'infiltrationExpertise' }] },
+        ],
       }),
       ...subclasses,
     ],
@@ -347,7 +355,11 @@ export const extended2024: ContentPack = {
     ],
   },
   patches: {
-    actions: { ...spellActionPatches, ...classOptionPatches.actions },
+    actions: {
+      ...spellActionPatches,
+      ...classOptionPatches.actions,
+      divineIntervention: { variants: interventionVariants(spellListsPatch.clericSpells ?? [], spells) },
+    },
     reactions: { ...classOptionPatches.reactions },
     statuses: { bardicInspiration: { stacking: { policy: 'replace' } } },
     features: { ...featPatches.features, ...classOptionPatches.features },
@@ -368,6 +380,7 @@ export const extended2024: ContentPack = {
           { level: 5, grants: [{ action: 'massHealingWord' }, { action: 'revivify' }] },
           { level: 6, grants: [{ feature: 'blessedHealer' }] },
           { level: 7, grants: [{ action: 'deathWard' }, { action: 'guardianOfFaith' }] },
+          { level: 9, grants: [{ action: 'massCureWounds' }, { action: 'greaterRestoration' }] },
         ],
       },
       fiend: {
@@ -384,6 +397,8 @@ export const extended2024: ContentPack = {
           { level: 5, grants: [{ action: 'fireball' }, { action: 'stinkingCloud' }] },
           { level: 6, grants: [{ feature: 'darkOnesOwnLuck' }] },
           { level: 7, grants: [{ action: 'fireShield' }, { action: 'wallOfFire' }] },
+          { level: 9, grants: [{ action: 'flameStrike' }, { action: 'insectPlague' }] },
+          { level: 10, grants: [{ feature: 'fiendishResilience' }] },
         ],
       },
       moon: {
@@ -400,6 +415,8 @@ export const extended2024: ContentPack = {
           { level: 5, grants: [{ action: 'conjureAnimals' }] },
           { level: 6, grants: [{ feature: 'improvedCircleForms' }] },
           { level: 7, grants: [{ action: 'fountOfMoonlight' }] },
+          { level: 9, grants: [{ action: 'massCureWounds' }] },
+          { level: 10, grants: [{ feature: 'moonlightStep' }] },
         ],
       },
       oathOfDevotion: {
@@ -410,6 +427,7 @@ export const extended2024: ContentPack = {
           },
           { level: 5, grants: [{ action: 'aid' }] },
           { level: 7, grants: [{ feature: 'auraOfDevotion' }] },
+          { level: 9, grants: [{ action: 'beaconOfHope' }, { action: 'dispelMagic' }] },
         ],
       },
       draconic: {
@@ -429,6 +447,7 @@ export const extended2024: ContentPack = {
             choices: [{ c: 'feature', id: 'elementalAffinity', from: 'elementalAffinityOptions', count: 1 }],
           },
           { level: 7, grants: [{ action: 'arcaneEye' }, { action: 'charmMonster' }] },
+          { level: 9, grants: [{ action: 'summonDragon' }] },
         ],
       },
     },

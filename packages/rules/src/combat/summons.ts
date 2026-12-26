@@ -107,6 +107,7 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
         ...(t.id === 'guardianOfFaith' || sourceAction === 'guardianOfFaith' ? { damagePool: 60 } : {}),
       },
     });
+    if (t.id === 'arcaneHand') c.hp.current = c.hp.max = actor.hp.max;
     if (ctx.slotLevel !== undefined && t.summonScaling?.hpPerSlotAbove) {
       const extraSlots = Math.max(0, ctx.slotLevel - t.summonScaling.baseSlotLevel);
       const bonusHp = t.summonScaling.hpPerSlotAbove * extraSlots;

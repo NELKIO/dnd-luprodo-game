@@ -24,6 +24,7 @@ import { templateOf } from '../queries/creature';
 import { saveBonus, spellSaveDc } from '../queries/save';
 import { d20Test, recomputeOutcome } from '../rolls/d20';
 import { rollSave } from '../rolls/save';
+import { isImmune } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, ContentBundle } from '../types/content';
 import type { Ability, EntityId, ValueExpr, Vec3 } from '../types/core';
@@ -149,6 +150,8 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
     }
     const sculpted = sculptRemaining > 0 && a.actor !== undefined && relationOf(a.actor, t) === 'ally';
     if (sculpted) sculptRemaining--;
+    const fearless =
+      a.def.id === 'abjureFoes' && content.statuses.abjured && isImmune(draft, id, content.statuses.abjured, content);
     const roll = rollSave(
       draft,
       {
@@ -159,7 +162,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
         target: { kind: 'DC', value: dc },
         mods,
         event: { ...a.event, action: a.def.id, slotLevel: a.base.slotLevel ?? a.event.slotLevel },
-        ...(sculpted ? { auto: 'success' } : {}),
+        ...(sculpted || fearless ? { auto: 'success' } : {}),
       },
       content,
       out,
@@ -196,7 +199,8 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       const remaining = draft.entities[id];
       if (remaining && remaining.life.state !== 'dead') runEffects(draft, session, otherFail, ctx, out);
     } else {
-      if (halfOnSuccess && !evasion && !sculpted) deal(true);
+      if (halfOnSuccess && !evasion && !sculpted && !(a.def.spell && hasTag(draft, id, content, 'circleWard')))
+        deal(true);
       if (draft.entities[id] && Array.isArray(success)) runEffects(draft, session, success, ctx, out);
     }
   }

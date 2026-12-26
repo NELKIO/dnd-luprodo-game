@@ -41,7 +41,8 @@ import { attackInfoOf, d20Test } from '../rolls/d20';
 import { creatureDistance, distanceToPoint } from '../spatial/footprint';
 import { HIGH_GROUND_MIN_DELTA, heightDelta } from '../spatial/height';
 import { facingBetween } from '../spatial/vision';
-import { applyStatus } from '../statuses/apply';
+import { stonePanel, wallBlocks } from '../spatial/walls';
+import { applyStatus, removeStatuses } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../types/content';
 import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
@@ -359,13 +360,15 @@ function attackOnce(
   const a = draft.entities[req.attacker];
   if (a?.life.state !== 'alive') return undefined;
   const t = req.target !== undefined ? draft.entities[req.target] : undefined;
-  const prop = req.prop !== undefined ? mapProp(session.map, req.prop) : undefined;
+  const panel = req.prop !== undefined ? draft.hazards.find((h) => h.id === req.prop) : undefined;
+  const prop = panel ? stonePanel(panel) : req.prop !== undefined ? mapProp(session.map, req.prop) : undefined;
   const breakable = prop ? content.props?.[prop.kind]?.breakable : undefined;
   if (t ? t.life.state === 'dead' : !prop || !breakable || draft.props[prop.id]?.destroyed) return undefined;
 
   if (t && charmedBy(a, t.id, content)) return undefined;
   const info = attackInfoOf(req.kind);
   const targetPos = t ? t.pos : (prop as NonNullable<typeof prop>).pos;
+  if (wallBlocks(draft, content, a.pos, targetPos, 'blocksProjectiles', prop?.id)) return undefined;
   const lookAt = facingBetween(a.pos, targetPos);
   if (lookAt !== undefined) {
     a.facing = lookAt;
@@ -409,6 +412,12 @@ function attackOnce(
   );
   emit(draft, out, { t: 'roll', roll: cloneState(roll) });
   const ability: Ability = roll.ability ?? req.ability ?? 'str';
+  const brutal = req.kind === 'meleeWeapon' && a.statuses.some((s) => s.statusId === 'brutalReady');
+  const clearBrutal = () => {
+    removeStatuses(draft, a.id, 'brutalReady', content, out);
+    removeStatuses(draft, a.id, 'hamstringReady', content, out);
+  };
+  if (brutal && ability !== 'str') clearBrutal();
   const wctx: WindowContext = {
     actor: a.id,
     ...(t ? { target: t.id } : {}),
@@ -496,6 +505,7 @@ function attackOnce(
   }
 
   if (!t) {
+    if (brutal) clearBrutal();
     if (hit && prop) {
       for (const g of rollPacket(draft, content, req, damageFx, ctx, undefined)) {
         if (damageProp(draft, session, prop.id, g.amount, g.type, a.id, out)) break;
@@ -703,6 +713,7 @@ function attackOnce(
       out,
     );
   }
+  if (brutal) clearBrutal();
   return { roll, hit, crit, dealt, ...(bounce ? { bounce } : {}) };
 }
 

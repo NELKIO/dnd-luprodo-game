@@ -350,7 +350,8 @@ export function analyze(input: AnalyzeInput): Analysis {
 }
 
 function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): Analysis {
-  const { map, content, adapter } = ctx;
+  const { content, adapter } = ctx;
+  const map = mapView(ctx.map, s);
   const actor = s.entities[mode.kind === 'targeting' || mode.kind === 'move' ? mode.actor : (id ?? '')];
   const turn = s.combat?.turn;
   const budget = turn?.movementLeft ?? Infinity;
@@ -383,6 +384,19 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp }: AnalyzeInput): 
     }
   }
   const activePick: PickResult = pick ? { ...pick } : {};
+  if (
+    armedDef?.tags.includes('harmful') &&
+    armedDef.targeting.type === 'creature' &&
+    !activePick.prop &&
+    !activePick.entity &&
+    activePick.point
+  ) {
+    const point = activePick.point;
+    const panel = map.def.props
+      .filter((p) => p.kind === 'stonePanel' && flatDistance(point, p.pos) <= 1.55)
+      .sort((a, b) => flatDistance(point, a.pos) - flatDistance(point, b.pos))[0];
+    if (panel) activePick.prop = panel.id;
+  }
   const entity = hasPick ? s.entities[activePick.entity ?? ''] : undefined;
   const prop = hasPick ? map.def.props.find((p) => p.id === activePick.prop) : undefined;
   const hover: HoverInfoVM = {

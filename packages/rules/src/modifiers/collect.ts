@@ -71,6 +71,15 @@ export function hasDirectTag(state: GameState, c: Creature, content: ContentBund
   );
 }
 
+export function hasDazedActionCap(state: GameState, c: Creature, content: ContentBundle): boolean {
+  return (
+    c.statuses.some((s) => s.statusId === 'abjured') &&
+    collectModifiers(state, c.id, content, { unconditionalOnly: true }).some(
+      ({ mod }) => mod.m === 'tag' && mod.tags.includes('dazedActionCap'),
+    )
+  );
+}
+
 /** Существо изгнано на другой план (Banishment). */
 export function isBanished(state: GameState, c: Creature, content: ContentBundle): boolean {
   return c.statuses.some((s) => s.statusId === 'banished') || hasDirectTag(state, c, content, 'banished');
@@ -96,7 +105,7 @@ function pickInstance(instances: StatusInstance[]): StatusInstance | undefined {
   return best;
 }
 
-function fromStatuses(c: Creature, content: ContentBundle, out: ActiveModifier[]): void {
+function fromStatuses(state: GameState, c: Creature, content: ContentBundle, out: ActiveModifier[]): void {
   const byStatus = new Map<string, StatusInstance[]>();
   for (const inst of c.statuses) {
     const list = byStatus.get(inst.statusId);
@@ -110,6 +119,8 @@ function fromStatuses(c: Creature, content: ContentBundle, out: ActiveModifier[]
     if (id === 'hex') {
       const ability = ABILITIES.find((a) => a === inst.params?.ability);
       if (ability) modifiers.push({ m: 'rollMode', on: { roll: 'check', ability }, mode: 'disadvantage' });
+      if (ability && state.entities[inst.sourceId]?.features.includes('eldritchHex'))
+        modifiers.push({ m: 'rollMode', on: { roll: 'save', ability }, mode: 'disadvantage' });
     }
     if (id === 'wildShape') {
       const formName = typeof inst.params?.form === 'string' ? inst.params.form : 'wolf';
@@ -361,7 +372,7 @@ export function collectModifiers(
   if (!c) return [];
   const all: ActiveModifier[] = [];
   const isPolymorphed = c.statuses.some((s) => s.statusId === 'polymorph');
-  fromStatuses(c, content, all);
+  fromStatuses(state, c, content, all);
   if (!isPolymorphed) {
     fromFeatures(c, content, all);
     fromClasses(c, content, all);
@@ -369,6 +380,13 @@ export function collectModifiers(
   }
   fromHazards(state, c, content, all);
   if (!opts.skipAuras && auraDepth === 0) fromAuras(state, c, content, all, opts);
+  // Aura of Courage suppresses existing fear without removing the underlying duration.
+  if (all.some((a) => a.source.auraId === 'auraOfCourage')) {
+    for (let i = all.length - 1; i >= 0; i--) {
+      const source = all[i]?.source;
+      if (source?.kind === 'status' && (source.id === 'frightened' || source.id === 'abjured')) all.splice(i, 1);
+    }
+  }
   if (opts.unconditionalOnly) return all.filter((a) => a.mod.when === undefined);
   const roles = { ...opts.roles, self: who };
   const event = opts.event ? { event: opts.event } : {};

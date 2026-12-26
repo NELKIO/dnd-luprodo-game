@@ -489,7 +489,6 @@ const WARD_GUARD = new Set([
   'stoneskin',
   'bastionOfLaw',
   'wholenessOfBody',
-  'selfRestorationCleanse',
   'fireShield',
   'freedomOfMovement',
   'resilientSphere',
@@ -2025,7 +2024,6 @@ function createRun(
         await api.wait(sp(240, actId));
       } else if (
         decl.action === 'wholenessOfBody' ||
-        decl.action === 'selfRestorationCleanse' ||
         decl.action === 'auraOfVitality' ||
         decl.action === 'vitalityPulse'
       ) {

@@ -204,6 +204,8 @@ export const HazardDefSchema: z.ZodType<HazardDef> = z.strictObject({
   description: LocKeySchema,
   layer: z.enum(['ground', 'cloud']),
   blocksSight: z.boolean().optional(),
+  blocksMovement: z.boolean().optional(),
+  blocksProjectiles: z.boolean().optional(),
   magicalDarkness: z.boolean().optional(),
   oncePerTurn: z.boolean().optional(),
   difficultTerrain: z.boolean().optional(),

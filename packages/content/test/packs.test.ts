@@ -222,7 +222,9 @@ describe('core-srd521', () => {
       ['cleric', 'lifeDomain'],
       ['wizard', 'evoker'],
     ] as const) {
-      expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16,
+      ]);
       expect(bundle.subclasses[sub]?.classId).toBe(cls);
     }
   });

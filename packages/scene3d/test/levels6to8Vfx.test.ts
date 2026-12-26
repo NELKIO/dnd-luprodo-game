@@ -348,7 +348,8 @@ describe('Polymorph beasts, 9 new summons, banished, greaterInvisibility, shadow
     const state = session.getState();
     const mats = createMaterialFactory('toon');
     const summonIds = Object.keys(PROCEDURAL_SUMMON_DEFS) as ProceduralSummonId[];
-    expect(summonIds).toHaveLength(15);
+    expect(summonIds).toHaveLength(17);
+    expect(summonIds).toEqual(expect.arrayContaining(['draconicSpirit', 'youngObsidianDragon']));
 
     for (const templateId of summonIds) {
       const tpl = session.content.creatures[templateId];

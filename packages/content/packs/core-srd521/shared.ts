@@ -13,6 +13,22 @@ export const WEAPON_DAMAGE: Effect = {
   type: 'weapon',
 };
 
+/** Stop at the first matching condition, including conditions implied by another status. */
+export function restoreOne(options: (string | { group: string })[]): Effect[] {
+  return options.reduceRight<Effect[]>(
+    (fallback, status) => [
+      {
+        e: 'if',
+        cond: { p: 'hasStatus', who: 'target', status },
+        // biome-ignore lint/suspicious/noThenProperty: effect branch
+        then: [{ e: 'removeStatus', from: 'target', status, count: 1 }],
+        else: fallback,
+      },
+    ],
+    [],
+  );
+}
+
 export const SPELL_MOD = { abilityMod: 'spellcasting' } as const;
 
 /** Воинское оружие плута 2024 — со свойством «фехтовальное» или «лёгкое» (все такие виды SRD 5.2.1). */

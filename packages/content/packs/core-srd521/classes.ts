@@ -1,5 +1,5 @@
 /**
- * Классы 1–8 уровней, виды и предыстории SRD 5.2.1.
+ * Классы 1–16 уровней, виды и предыстории SRD 5.2.1.
  */
 import type { BackgroundDef, ClassDef, ClassLevel, Grant, ListDef, SpeciesDef, SubclassDef } from '@luprodo/rules';
 import type { WithProvenance } from '../../src/pack';
@@ -19,6 +19,9 @@ const fullCasterSlots = (classId: string): Grant[] =>
 const featChoice = { c: 'feature', id: 'feat', from: 'levelFourFeats', count: 1 } as const;
 const fourth: ClassLevel = { level: 4, choices: [featChoice] };
 const eighth: ClassLevel = { level: 8, choices: [featChoice] };
+const twelfth: ClassLevel = { level: 12, choices: [featChoice] };
+const fourteenth: ClassLevel = { level: 14, choices: [featChoice] };
+const sixteenth: ClassLevel = { level: 16, choices: [featChoice] };
 const extraAttack: ClassLevel = { level: 5, grants: [{ feature: 'extraAttack' }] };
 function casterLevels(id: 'wizard' | 'cleric'): ClassLevel[] {
   const count = id === 'wizard' ? 2 : 1;
@@ -49,6 +52,21 @@ function casterLevels(id: 'wizard' | 'cleric'): ClassLevel[] {
       level: 8,
       choices: [featChoice, { c: 'spells', from: `${id}Spells`, count, maxLevel: 4, prepared }],
     },
+    { level: 9, choices: [{ c: 'spells', from: `${id}Spells`, count: 2, maxLevel: 5, prepared }] },
+    {
+      level: 10,
+      grants: id === 'cleric' ? [{ feature: 'divineIntervention' }] : [],
+      choices: [
+        { c: 'spells', from: cantripList, count: 1, maxLevel: 0 },
+        { c: 'spells', from: `${id}Spells`, count, maxLevel: 5, prepared },
+      ],
+    },
+    { level: 11, choices: [{ c: 'spells', from: `${id}Spells`, count, maxLevel: 6, prepared }] },
+    twelfth,
+    { level: 13, choices: [{ c: 'spells', from: `${id}Spells`, count, maxLevel: 7, prepared }] },
+    { level: 14 },
+    { level: 15, choices: [{ c: 'spells', from: `${id}Spells`, count, maxLevel: 8, prepared }] },
+    sixteenth,
   ];
 }
 function halfCaster(id: 'paladin' | 'ranger'): ClassLevel[] {
@@ -66,7 +84,7 @@ function halfCaster(id: 'paladin' | 'ranger'): ClassLevel[] {
       grants: [
         { feature: 'weaponMastery' },
         { feature: holy ? 'layOnHands' : 'favoredEnemy' },
-        ...[1, 2].map(
+        ...[1, 2, 3, 4].map(
           (level): Grant => ({
             modifier: {
               m: 'resourceMax',
@@ -98,7 +116,19 @@ function halfCaster(id: 'paladin' | 'ranger'): ClassLevel[] {
     { ...extraAttack, choices: [spells(1, 2)] },
     { level: 6, grants: [{ feature: holy ? 'auraOfProtection' : 'roving' }] },
     { level: 7, choices: [spells(1, 2)] },
-    eighth,
+    { level: 8, choices: [featChoice, spells(1, 2)] },
+    {
+      level: 9,
+      grants: holy ? [{ feature: 'abjureFoes' }] : [{ feature: 'expertiseRanger' }],
+      choices: [spells(1, 3), ...(holy ? [] : [{ c: 'expertise' as const, from: 'rangerSkills', count: 2 }])],
+    },
+    { level: 10, grants: holy ? [{ feature: 'auraOfCourage' }] : [{ feature: 'tireless' }], choices: [spells(1, 3)] },
+    { level: 11, choices: [spells(1, 3)] },
+    twelfth,
+    { level: 13, choices: [spells(1, 4)] },
+    { level: 14 },
+    { level: 15, choices: [spells(1, 4)] },
+    sixteenth,
   ];
 }
 const fighterLevels: ClassLevel[] = [
@@ -189,7 +219,7 @@ const wizardLevels: ClassLevel[] = [
 
 /** Ячейки Магии договора колдуна (1–8 ур.): 1→1×1, 2→2×1, 3–4→2×2, 5–6→2×3, 7–8→2×4. */
 const pactCasterSlots = (classId: string): Grant[] =>
-  [1, 2, 3, 4].map((level) => ({
+  [1, 2, 3, 4, 5].map((level) => ({
     modifier: {
       m: 'resourceMax',
       res: 'spellSlot',
@@ -218,6 +248,14 @@ const barbarianLevels: ClassLevel[] = [
   { level: 6 },
   { level: 7, grants: [{ feature: 'feralInstinct' }, { feature: 'instinctivePounce' }] },
   eighth,
+  { level: 9, grants: [{ feature: 'brutalStrike' }] },
+  { level: 10 },
+  { level: 11 },
+  twelfth,
+  { level: 13, grants: [{ feature: 'improvedBrutalStrike' }] },
+  { level: 14 },
+  { level: 15, grants: [{ feature: 'persistentRage' }] },
+  sixteenth,
 ];
 
 const bardLevels: ClassLevel[] = [
@@ -264,6 +302,27 @@ const bardLevels: ClassLevel[] = [
     level: 8,
     choices: [featChoice, { c: 'spells', from: 'bardSpells', count: 1, maxLevel: 4, prepared: true }],
   },
+  {
+    level: 9,
+    choices: [
+      { c: 'expertise', from: 'bardSkills', count: 2 },
+      { c: 'spells', from: 'bardSpells', count: 2, maxLevel: 5, prepared: true },
+    ],
+  },
+  {
+    level: 10,
+    grants: [{ feature: 'magicalSecrets' }],
+    choices: [
+      { c: 'spells', from: 'bardCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'bardSpells', count: 1, maxLevel: 5, prepared: true },
+    ],
+  },
+  { level: 11, choices: [{ c: 'spells', from: 'bardSpells', count: 1, maxLevel: 6, prepared: true }] },
+  twelfth,
+  { level: 13, choices: [{ c: 'spells', from: 'bardSpells', count: 1, maxLevel: 7, prepared: true }] },
+  { level: 14 },
+  { level: 15, choices: [{ c: 'spells', from: 'bardSpells', count: 1, maxLevel: 8, prepared: true }] },
+  sixteenth,
 ];
 
 const druidLevels: ClassLevel[] = [
@@ -309,6 +368,21 @@ const druidLevels: ClassLevel[] = [
     level: 8,
     choices: [featChoice, { c: 'spells', from: 'druidSpells', count: 1, maxLevel: 4, prepared: true }],
   },
+  { level: 9, choices: [{ c: 'spells', from: 'druidSpells', count: 2, maxLevel: 5, prepared: true }] },
+  {
+    level: 10,
+    grants: [],
+    choices: [
+      { c: 'spells', from: 'druidCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'druidSpells', count: 1, maxLevel: 5, prepared: true },
+    ],
+  },
+  { level: 11, choices: [{ c: 'spells', from: 'druidSpells', count: 1, maxLevel: 6, prepared: true }] },
+  twelfth,
+  { level: 13, choices: [{ c: 'spells', from: 'druidSpells', count: 1, maxLevel: 7, prepared: true }] },
+  { level: 14 },
+  { level: 15, choices: [{ c: 'spells', from: 'druidSpells', count: 1, maxLevel: 8, prepared: true }] },
+  sixteenth,
 ];
 
 const monkLevels: ClassLevel[] = [
@@ -337,6 +411,14 @@ const monkLevels: ClassLevel[] = [
   },
   { level: 7, grants: [{ feature: 'evasion' }] },
   eighth,
+  { level: 9, grants: [{ feature: 'acrobaticMovement' }] },
+  { level: 10, grants: [{ feature: 'heightenedFocus' }, { feature: 'selfRestoration' }] },
+  { level: 11 },
+  twelfth,
+  { level: 13, grants: [{ feature: 'deflectEnergy' }] },
+  { level: 14, grants: [{ feature: 'disciplinedSurvivor' }] },
+  { level: 15, grants: [{ feature: 'perfectFocus' }] },
+  sixteenth,
 ];
 
 const sorcererLevels: ClassLevel[] = [
@@ -379,6 +461,21 @@ const sorcererLevels: ClassLevel[] = [
     level: 8,
     choices: [featChoice, { c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 4, prepared: true }],
   },
+  { level: 9, choices: [{ c: 'spells', from: 'sorcererSpells', count: 2, maxLevel: 5, prepared: true }] },
+  {
+    level: 10,
+    grants: [{ feature: 'metamagicUpgrade' }],
+    choices: [
+      { c: 'spells', from: 'sorcererCantrips', count: 1, maxLevel: 0 },
+      { c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 5, prepared: true },
+    ],
+  },
+  { level: 11, choices: [{ c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 6, prepared: true }] },
+  twelfth,
+  { level: 13, choices: [{ c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 7, prepared: true }] },
+  { level: 14 },
+  { level: 15, choices: [{ c: 'spells', from: 'sorcererSpells', count: 1, maxLevel: 8, prepared: true }] },
+  sixteenth,
 ];
 
 const warlockLevels: ClassLevel[] = [
@@ -423,6 +520,21 @@ const warlockLevels: ClassLevel[] = [
     level: 8,
     choices: [featChoice, { c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 4, prepared: true }],
   },
+  {
+    level: 9,
+    grants: [{ feature: 'contactPatron' }],
+    choices: [
+      { c: 'feature', id: 'invocationsL7', from: 'coreWarlockInvocations', count: 1, replaceOn: 'levelUp' },
+      { c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 5, prepared: true },
+    ],
+  },
+  { level: 10, choices: [{ c: 'spells', from: 'warlockCantrips', count: 1, maxLevel: 0 }] },
+  { level: 11, choices: [{ c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 5, prepared: true }] },
+  twelfth,
+  { level: 13, choices: [{ c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 5, prepared: true }] },
+  { level: 14 },
+  { level: 15, choices: [{ c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 5, prepared: true }] },
+  sixteenth,
 ];
 
 export const classes: ClassDef[] = [
@@ -436,7 +548,22 @@ export const classes: ClassDef[] = [
       skills: { choose: 2, from: 'fighterSkills' },
     },
     subclassLevel: 3,
-    levels: [...fighterLevels, fourth, extraAttack, { level: 6, choices: [featChoice] }, { level: 7 }, eighth],
+    levels: [
+      ...fighterLevels,
+      fourth,
+      extraAttack,
+      { level: 6, choices: [featChoice] },
+      { level: 7 },
+      eighth,
+      { level: 9, grants: [{ feature: 'indomitable' }, { feature: 'tacticalMaster' }] },
+      { level: 10 },
+      { level: 11, grants: [{ feature: 'twoExtraAttacks' }] },
+      twelfth,
+      { level: 13, grants: [{ feature: 'studiedAttacks' }] },
+      fourteenth,
+      { level: 15 },
+      sixteenth,
+    ],
   }),
   A.cls('rogue', {
     hitDie: 8,
@@ -458,6 +585,14 @@ export const classes: ClassDef[] = [
       { level: 6, choices: [{ c: 'expertise', from: 'rogueSkills', count: 2 }] },
       { level: 7, grants: [{ feature: 'evasion' }, { feature: 'reliableTalent' }] },
       eighth,
+      { level: 9 },
+      { level: 10, choices: [featChoice] },
+      { level: 11, grants: [{ feature: 'improvedCunningStrike' }] },
+      twelfth,
+      { level: 13 },
+      { level: 14 },
+      { level: 15, grants: [{ feature: 'slipperyMind' }] },
+      sixteenth,
     ],
   }),
   A.cls('cleric', {
@@ -610,6 +745,7 @@ export const subclasses: SubclassDef[] = [
       },
       { level: 6, grants: [{ feature: 'blessedHealer' }] },
       { level: 7, grants: [{ action: 'deathWard' }, { action: 'guardianOfFaith' }] },
+      { level: 9, grants: [{ action: 'massCureWounds' }, { action: 'greaterRestoration' }] },
     ],
   }),
   A.subclass('evoker', {
@@ -617,6 +753,7 @@ export const subclasses: SubclassDef[] = [
     levels: [
       { level: 3, grants: [{ feature: 'evocationSavant' }, { feature: 'potentCantrip' }] },
       { level: 6, grants: [{ feature: 'sculptSpells' }] },
+      { level: 10, grants: [{ feature: 'empoweredEvocation' }] },
     ],
   }),
   A.subclass('berserker', {
@@ -624,6 +761,7 @@ export const subclasses: SubclassDef[] = [
     levels: [
       { level: 3, grants: [{ feature: 'frenzy' }] },
       { level: 6, grants: [{ feature: 'mindlessRage' }] },
+      { level: 10, grants: [{ feature: 'retaliation' }] },
     ],
   }),
   A.subclass('lore', {
@@ -650,6 +788,8 @@ export const subclasses: SubclassDef[] = [
         ],
       },
       { level: 6, grants: [{ feature: 'improvedCircleForms' }] },
+      { level: 9, grants: [{ action: 'massCureWounds' }] },
+      { level: 10, grants: [{ feature: 'moonlightStep' }] },
     ],
   }),
   A.subclass('openHand', {
@@ -665,6 +805,7 @@ export const subclasses: SubclassDef[] = [
       { level: 3, grants: [{ feature: 'draconicResilience' }, { action: 'chromaticOrb' }] },
       { level: 6, choices: [{ c: 'feature', id: 'elementalAffinity', from: 'elementalAffinityOptions', count: 1 }] },
       { level: 7, grants: [{ action: 'arcaneEye' }] },
+      { level: 9, grants: [{ action: 'summonDragon' }] },
     ],
   }),
   A.subclass('fiend', {
@@ -674,6 +815,8 @@ export const subclasses: SubclassDef[] = [
       { level: 5, grants: [{ action: 'fireball' }] },
       { level: 6, grants: [{ feature: 'darkOnesOwnLuck' }] },
       { level: 7, grants: [{ action: 'fireShield' }, { action: 'wallOfFire' }] },
+      { level: 9, grants: [{ action: 'flameStrike' }, { action: 'insectPlague' }] },
+      { level: 10, grants: [{ feature: 'fiendishResilience' }] },
     ],
   }),
 ];
@@ -766,6 +909,8 @@ export const lists: WithProvenance<ListDef>[] = [
     'stealth',
   ]),
   A.list('rangerSpells', [
+    'greaterRestoration',
+    'steelWindStrike',
     'cureWounds',
     'entangle',
     'fogCloud',
@@ -778,6 +923,12 @@ export const lists: WithProvenance<ListDef>[] = [
     'stoneskin',
   ]),
   A.list('paladinSpells', [
+    'destructiveWave',
+    'greaterRestoration',
+    'banishingSmite',
+    'holyWeapon',
+    'circleOfPower',
+    'summonCelestial',
     'cureWounds',
     'bless',
     'shieldOfFaith',
@@ -800,6 +951,9 @@ export const lists: WithProvenance<ListDef>[] = [
   A.list('clericCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),
   A.list('clericCoreCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),
   A.list('clericSpells', [
+    'holyWeapon',
+    'summonCelestial',
+    'dawn',
     'bless',
     'cureWounds',
     'guidingBolt',
@@ -815,6 +969,11 @@ export const lists: WithProvenance<ListDef>[] = [
     'freedomOfMovement',
     'guardianOfFaith',
     'locateCreature',
+    'massCureWounds',
+    'greaterRestoration',
+    'flameStrike',
+    'insectPlague',
+    'circleOfPower',
   ]),
   A.list('wizardCantrips', [
     'fireBolt',
@@ -828,6 +987,10 @@ export const lists: WithProvenance<ListDef>[] = [
     'thunderclap',
   ]),
   A.list('wizardSpells', [
+    'steelWindStrike',
+    'synapticStatic',
+    'summonDragon',
+    'dawn',
     'burningHands',
     'grease',
     'magicMissile',
@@ -861,6 +1024,18 @@ export const lists: WithProvenance<ListDef>[] = [
     'resilientSphere',
     'stoneskin',
     'wallOfFire',
+    'coneOfCold',
+    'holdMonster',
+    'wallOfStone',
+    'wallOfForce',
+    'cloudkill',
+    'dominatePerson',
+    'telekinesis',
+    'circleOfPower',
+    'conjureElemental',
+    'animateObjects',
+    'mislead',
+    'bigbysHand',
   ]),
   A.list('criminalKit', ['dagger', 'dagger', 'thievesTools']),
   A.list('sageKit', ['quarterstaff', 'spellbook']),
@@ -900,6 +1075,7 @@ export const lists: WithProvenance<ListDef>[] = [
   A.list('warlockSkills', ['arcana', 'deception', 'history', 'intimidation', 'investigation', 'nature', 'religion']),
   A.list('bardCantrips', ['viciousMockery', 'starryWisp', 'trueStrike', 'mindSliver', 'bladeWard', 'thunderclap']),
   A.list('bardSpells', [
+    'synapticStatic',
     'faerieFire',
     'thunderwave',
     'healingWord',
@@ -916,6 +1092,12 @@ export const lists: WithProvenance<ListDef>[] = [
     'locateCreature',
     'phantasmalKiller',
     'polymorph',
+    'holdMonster',
+    'massCureWounds',
+    'greaterRestoration',
+    'dominatePerson',
+    'animateObjects',
+    'mislead',
   ]),
   A.list('druidCantrips', [
     'produceFlame',
@@ -953,6 +1135,12 @@ export const lists: WithProvenance<ListDef>[] = [
     'polymorph',
     'stoneskin',
     'wallOfFire',
+    'coneOfCold',
+    'massCureWounds',
+    'greaterRestoration',
+    'insectPlague',
+    'conjureElemental',
+    'wallOfStone',
   ]),
   A.list('sorcererCantrips', [
     'fireBolt',
@@ -966,6 +1154,7 @@ export const lists: WithProvenance<ListDef>[] = [
     'thunderclap',
   ]),
   A.list('sorcererSpells', [
+    'synapticStatic',
     'chromaticOrb',
     'magicMissile',
     'shield',
@@ -988,6 +1177,15 @@ export const lists: WithProvenance<ListDef>[] = [
     'polymorph',
     'stoneskin',
     'wallOfFire',
+    'coneOfCold',
+    'holdMonster',
+    'wallOfStone',
+    'cloudkill',
+    'dominatePerson',
+    'insectPlague',
+    'telekinesis',
+    'animateObjects',
+    'bigbysHand',
   ]),
   A.list('warlockCantrips', [
     'eldritchBlast',
@@ -999,6 +1197,8 @@ export const lists: WithProvenance<ListDef>[] = [
     'thunderclap',
   ]),
   A.list('warlockSpells', [
+    'synapticStatic',
+    'dawn',
     'hex',
     'armorOfAgathys',
     'hellishRebuke',
@@ -1010,6 +1210,8 @@ export const lists: WithProvenance<ListDef>[] = [
     'blight',
     'dimensionDoor',
     'hallucinatoryTerrain',
+    'holdMonster',
+    'mislead',
   ]),
   A.list('magicalDiscoveriesSpells', [
     'bless',

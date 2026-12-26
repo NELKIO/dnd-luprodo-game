@@ -131,7 +131,6 @@ const KEY_CLASS_ACTIONS = new Set([
   'beguilingMagic',
   'convertSlot',
   'createSlot',
-  'selfRestorationCleanse',
   'divineSmite',
   'searingSmite',
   'staggeringSmite',
@@ -404,11 +403,48 @@ export function extractCombatBanners(
     }
 
     for (const e of events) {
-      if (e.t !== 'turnStarted' && e.t !== 'actionDeclared' && e.t !== 'reactionUsed' && e.t !== 'roll') {
+      if (
+        e.t !== 'legendaryAction' &&
+        e.t !== 'resource' &&
+        e.t !== 'turnStarted' &&
+        e.t !== 'actionDeclared' &&
+        e.t !== 'reactionUsed' &&
+        e.t !== 'roll'
+      ) {
         continue;
       }
       if (tracker.processedSeqs.has(e.seq)) continue;
       addBoundedSet(tracker.processedSeqs, e.seq, MAX_TRACKED_SEQS);
+      if (e.t === 'legendaryAction') {
+        const info = entityInfo(state, e.who),
+          act = content.actions[e.actionId],
+          pool = content.resources.legendaryActions;
+        if (info && act && pool)
+          out.push({
+            id: `banner:legendary:${e.seq}`,
+            tone: 'gold',
+            icon: 'legendary-actions',
+            title: { key: 'ui.banner.actorAction', params: { who: info.name, action: { key: act.name } } },
+            subtitle: { key: pool.name },
+            actorName: info.name,
+            durationMs: 2400,
+            priority: 98,
+          });
+      }
+      if (e.t === 'resource' && e.delta < 0 && (e.res === 'legendaryResistance' || e.res === 'indomitable')) {
+        const info = entityInfo(state, e.who);
+        const resource = content.resources[e.res];
+        if (info && resource)
+          out.push({
+            id: `banner:save:${e.seq}`,
+            tone: 'gold',
+            icon: kebab(e.res),
+            title: { key: 'ui.banner.actorAction', params: { who: info.name, action: { key: resource.name } } },
+            actorName: info.name,
+            durationMs: 2600,
+            priority: 99,
+          });
+      }
       if (e.t === 'turnStarted') {
         tracker.attacksThisTurn.set(e.actor, 0);
         tracker.surgedThisTurn.delete(e.actor);

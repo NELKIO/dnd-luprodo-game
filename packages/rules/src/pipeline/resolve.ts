@@ -20,7 +20,7 @@ import { pulseGuardians } from '../combat/guardians';
 import { damageProp, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
 import { summonEffect } from '../combat/summons';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
-import { activeStatusIds } from '../conditions/predicates';
+import { activeStatusIds, relationOf } from '../conditions/predicates';
 import type { AiReactionDecider } from '../context';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
@@ -38,6 +38,7 @@ import { hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
 import { canLand } from '../spatial/nav';
 import { detAtan2, facingBetween } from '../spatial/vision';
+import { wallBlocks } from '../spatial/walls';
 import { removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { endConcentration, startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
@@ -178,12 +179,13 @@ export function makeSession(
 
 function propsInArea(state: GameState, session: Session, area: ResolvedArea): string[] {
   const view = session.map ? mapView(session.map, state) : undefined;
-  return (session.map?.def.props ?? [])
+  return (view?.def.props ?? [])
     .filter(
       (p) =>
         session.content.props?.[p.kind]?.breakable &&
         !state.props[p.id]?.destroyed &&
         pointInArea(p.pos, area) &&
+        !wallBlocks(state, session.content, area.origin, p.pos, 'blocksProjectiles', p.id) &&
         (!view ||
           hasLineOfSight({ ...view, blockers: view.blockers.filter((b) => b.propId !== p.id) }, area.origin, p.pos, {
             fromHeight: area.fromHeight,
@@ -434,6 +436,10 @@ export function resolveActionIn(
   const slotLevel = castLevel(def, resolvedSlot) ?? actor.summon?.slotLevel;
   const source = mode.free ? undefined : actionSource(draft, actor, cmd.action, content, cmd.itemId);
   const event: EvalEvent = { action: def.id, ...(slotLevel !== undefined ? { slotLevel } : {}) };
+  const ambush =
+    !!def.spell &&
+    actor.features.includes('magicalAmbush') &&
+    ['hidden', 'invisible'].some((id) => activeStatusIds(actor, content).has(id));
   const first = cmdTargets.entities?.[0];
 
   emit(draft, out, {
@@ -497,14 +503,24 @@ export function resolveActionIn(
   const alreadyDashing = activeStatusIds(actor, content).has('dashing');
   const hadSteadyAim = activeStatusIds(actor, content).has('steadyAim');
   const unpaidMovement = mode.free ? 0 : payAction(draft, actor, def, weapon, cmd, source, content, out);
-  if (def.id === 'steadyAim' && draft.combat?.turn.actorId === actor.id) {
+  if (
+    def.id === 'steadyAim' &&
+    !actor.features.includes('infiltrationExpertise') &&
+    draft.combat?.turn.actorId === actor.id
+  ) {
     draft.combat.turn.steadyAimUsed = true;
     draft.combat.turn.movementLeft = 0;
   }
   if (!mode.free && def.spell && def.costs?.some((cost) => cost.res === 'spellSlot')) event.spentSlot = true;
   const concentration = def.spell?.concentration === true;
   if (concentration) {
-    startConcentration(draft, actor.id, def.id, content, out);
+    startConcentration(
+      draft,
+      actor.id,
+      def.id === 'divineIntervention' && cmd.variant ? cmd.variant : def.id,
+      content,
+      out,
+    );
     const conc = actor.concentration;
     if (conc) {
       if (slotLevel !== undefined) conc.slotLevel = slotLevel;
@@ -580,6 +596,25 @@ export function resolveActionIn(
     ...(direction ? { direction } : {}),
   };
   runEffects(draft, session, def.outcomes.once, pointCtx, out);
+  if (def.id === 'stepOfTheWind' && actor.features.includes('heightenedFocus')) {
+    const ally = Object.values(draft.entities)
+      .filter(
+        (c) =>
+          relationOf(actor, c) === 'ally' &&
+          c.hp.current > 0 &&
+          creatureDistance(actor, c) <= 1.5 + EPS &&
+          !wallBlocks(draft, content, actor.pos, c.pos, 'blocksMovement'),
+      )
+      .sort((a, b) => flatDistance(a.pos, actor.pos) - flatDistance(b.pos, actor.pos))[0];
+    if (ally)
+      runEffects(
+        draft,
+        session,
+        [{ e: 'applyStatus', status: 'windStride', duration: { until: 'endOfTurn', whose: 'target', which: 'next' } }],
+        { ...baseCtx, roles: { ...roles, target: ally.id } },
+        out,
+      );
+  }
 
   if (def.targeting.type === 'point' && point) runEffects(draft, session, def.outcomes.always, pointCtx, out);
   if (def.id === 'moveMoonbeam' && point) moveMoonbeam(draft, session, actor.id, point, out);
@@ -588,6 +623,21 @@ export function resolveActionIn(
     markInitialEmanationHits(draft, actor, targets.entities, content);
   }
   const res = def.resolution;
+  if (ambush && res.kind === 'save')
+    for (const target of targets.entities)
+      runEffects(
+        draft,
+        session,
+        [
+          {
+            e: 'applyStatus',
+            status: 'eldritchWeakness',
+            duration: { until: 'endOfTurn', whose: 'self', which: 'current' },
+          },
+        ],
+        { ...baseCtx, roles: { ...roles, target } },
+        out,
+      );
   if (res.kind === 'attack') {
     const light =
       isLightExtraAttack(def) &&
@@ -624,6 +674,14 @@ export function resolveActionIn(
         out,
       );
     }
+    if (def.id === 'steelWindStrike' && first)
+      runEffects(
+        draft,
+        session,
+        [{ e: 'move', who: 'self', from: 'target', kind: 'teleport', d: { ft: 35 } }],
+        { ...baseCtx, roles: { ...roles, target: first } },
+        out,
+      );
     if (aim && res.attack === 'rangedWeapon' && weapon.slot && weapon.def?.weapon?.properties.includes('thrown'))
       dropThrown(draft, actor, weapon.slot, aim, out);
   } else if (res.kind === 'save') {
@@ -745,7 +803,12 @@ export function resolveActionIn(
   const turn = draft.combat?.turn;
   if (turn && turn.actorId === actor.id && draft.entities[actor.id]?.life.state === 'alive') {
     const speed = speedOf(draft, actor.id, content);
-    if (turn.steadyAimUsed || (hadSteadyAim && !activeStatusIds(actor, content).has('steadyAim'))) {
+    if (
+      turn.steadyAimUsed ||
+      (hadSteadyAim &&
+        !actor.features.includes('infiltrationExpertise') &&
+        !activeStatusIds(actor, content).has('steadyAim'))
+    ) {
       // Снятие `steadyAim` после атаки не возвращает движение в этом же ходу (D&D 2024: скорость 0 до конца хода).
       turn.movementLeft = 0;
     } else {
@@ -861,6 +924,26 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
       auraTurn(draft, session, op.who, 'turnEnd', out);
       hazardTurn(draft, session, op.who, 'turnEnd', out);
       tickStatuses(draft, { phase: 'turnEnd', actor: op.who }, session.content, out, session.hooks());
+      fireTriggers(draft, session, { on: 'turnEnd', who: op.who, as: 'actor', roles: { target: op.who } }, out);
+      // Inside the replay boundary: a reaction to a legendary attack must not double-spend.
+      for (const boss of Object.values(draft.entities)) {
+        const pool = boss.resources.legendaryActions;
+        if (
+          !pool ||
+          pool.current < 1 ||
+          boss.id === op.who ||
+          boss.controller !== 'ai' ||
+          boss.life.state !== 'alive' ||
+          activeStatusIds(boss, session.content).has('incapacitated')
+        )
+          continue;
+        const choice = pickLegendaryAction(draft, session, boss);
+        if (!choice) continue;
+        pool.current--;
+        emit(draft, out, { t: 'resource', who: boss.id, res: 'legendaryActions', delta: -1 });
+        emit(draft, out, { t: 'legendaryAction', who: boss.id, actionId: choice.action, cost: 1 });
+        resolveActionIn(draft, session, choice, out, { free: true });
+      }
       return;
   }
 }
@@ -1040,6 +1123,28 @@ function forcedWalkDestination(
   return last;
 }
 
+function pickLegendaryAction(state: GameState, session: Session, boss: Creature): UseActionCommand | undefined {
+  if (!session.content.actions.tailPush || !session.content.actions.wingGust) return;
+  const nearby = Object.values(state.entities)
+    .filter(
+      (t) =>
+        t.life.state === 'alive' &&
+        relationOf(boss, t) === 'enemy' &&
+        !activeStatusIds(t, session.content).has('banished') &&
+        creatureDistance(boss, t) <= 4.5 + EPS &&
+        !wallBlocks(state, session.content, boss.pos, t.pos, 'blocksProjectiles') &&
+        (!session.map || hasLineOfSight(mapView(session.map, state), boss.pos, t.pos)),
+    )
+    .sort((a, b) => a.hp.current - b.hp.current);
+  const first = nearby[0];
+  if (!first) return;
+  return {
+    t: 'useAction',
+    actor: boss.id,
+    action: nearby.length > 1 ? 'wingGust' : 'tailPush',
+    targets: nearby.length > 1 ? {} : { entities: [first.id] },
+  };
+}
 function turnStartIn(draft: GameState, session: Session, who: EntityId, out: GameEvent[]): void {
   const inSharedGroup =
     (draft.combat?.groupTurns !== undefined && Object.keys(draft.combat.groupTurns).length > 0) ||
@@ -1090,6 +1195,12 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
     }
   }
   // Start-of-turn auras run BEFORE death saves so Aura of Life heals a 0-HP ally to 1 HP before rolling death saves.
+  const legendary = c.resources.legendaryActions;
+  if (legendary && legendary.current < legendary.max) {
+    emit(draft, out, { t: 'resource', who, res: 'legendaryActions', delta: legendary.max - legendary.current });
+    legendary.current = legendary.max;
+  }
+  fireTriggers(draft, session, { on: 'turnStart', who, as: 'actor', roles: { target: who } }, out);
   auraTurn(draft, session, who, 'turnStart', out);
   if (draft.entities[who]?.life.state === 'downed') rollDeathSave(draft, who, session.content, out, session);
   // Ongoing spell damage needs a replayable session for reaction windows and afterEvents.

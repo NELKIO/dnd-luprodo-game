@@ -70,6 +70,7 @@ export function endConcentration(
   for (const h of [...draft.hazards])
     if (h.concentrationOf === who) {
       draft.hazards.splice(draft.hazards.indexOf(h), 1);
+      if (h.hazard === 'wallOfStone') delete draft.props[h.id];
       emit(draft, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
     }
   const concLevelKey = `concLevels:${who}`;

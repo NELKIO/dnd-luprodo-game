@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   applyCommand,
   type ContentBundle,
+  effectiveAction,
   evaluateDc,
   isGameState,
   type LevelUpChoice,
@@ -36,10 +37,11 @@ function setup(classId: string, level: number, subclassId?: string) {
 }
 
 describe('runtime level choices', () => {
-  it('levels all shipped subclass paths through 8 with legacy no-choice commands', () => {
+  it('levels all shipped subclass paths through 16 with legacy no-choice commands', () => {
     for (const sub of Object.values(content.subclasses)) {
       let { s } = setup(sub.classId, 3, sub.id);
-      for (let level = 4; level <= 8; level++) {
+      s.xp = 195000;
+      for (let level = 4; level <= 16; level++) {
         const result = applyCommand(s, { t: 'levelUp', actor: 'hero' }, content, map);
         if (!result.ok) throw Error(`${sub.id} ${level}: ${JSON.stringify(result.reasons)}`);
         s = result.state;
@@ -52,12 +54,12 @@ describe('runtime level choices', () => {
     }
   });
   it('applies earned levels at campaign results without reopening the game or advancing past shipped content', () => {
-    const { s, up } = setup('fighter', 7);
+    const { s, up } = setup('fighter', 15);
     s.mode = 'ended';
-    s.xp = 48000;
+    s.xp = 225000;
     const { state, hero } = up({ asiBonuses: { dex: 2 } });
     expect(state.mode).toBe('ended');
-    expect(hero.classes[0]?.level).toBe(8);
+    expect(hero.classes[0]?.level).toBe(16);
     expect(applyCommand(state, { t: 'levelUp', actor: 'hero' }, content, map).ok).toBe(false);
   });
   it('records both new wizard spells but only prepares up to the daily limit', () => {
@@ -233,6 +235,16 @@ describe('runtime level choices', () => {
     expect(lock.run({ invocationIds: ['eldritchSmite', 'agonizingBlast'] }).ok).toBe(false);
     expect(lock.run({ invocationIds: ['whispersOfTheGrave', 'agonizingBlast'] }).ok).toBe(false);
     expect(lock.up({ invocationIds: ['eldritchSmite', 'pactOfTheBlade'] }).hero.features).toContain('eldritchSmite');
+    const l9 = setup('warlock', 8);
+    l9.s.xp = 48000;
+    expect(l9.run({ invocationIds: ['lifedrinker'] }).ok).toBe(false);
+    l9.c.features.push('pactOfTheBlade');
+    expect(l9.up({ invocationIds: ['lifedrinker'] }).hero.features).toContain('lifedrinker');
+    const eye = l9.up({ invocationIds: ['visionsOfDistantRealms'] });
+    expect(ownActions(eye.state, eye.hero, content)).toContain('arcaneEye');
+    const spell = content.actions.arcaneEye;
+    if (!spell) throw Error('Missing arcane eye');
+    expect(effectiveAction(spell, {}, eye.hero).costs).toEqual([]);
     const l7 = setup('warlock', 6);
     expect(l7.run({ invocationIds: ['whispersOfTheGrave', 'agonizingBlast'] }).ok).toBe(false);
     expect(l7.up({ invocationIds: ['whispersOfTheGrave'] }).hero.features).not.toContain('agonizingBlast');

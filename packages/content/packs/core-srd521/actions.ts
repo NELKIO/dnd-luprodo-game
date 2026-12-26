@@ -380,7 +380,7 @@ export const classActions: ActionDef[] = [
   }),
   ...(['convertSlot', 'createSlot'] as const).map((id) => {
     const convert = id === 'convertSlot';
-    const options = [2, 3, 5, 6].map((amount, i) => {
+    const slotCosts = [2, 3, 5, 6, 7].map((amount, i) => {
       const level = i + 1;
       const patch: Pick<ActionDef, 'costs' | 'outcomes'> = convert
         ? {
@@ -400,8 +400,8 @@ export const classActions: ActionDef[] = [
       targeting: { type: 'self' },
       resolution: { kind: 'auto' },
       outcomes: {},
-      ...options[0]?.patch,
-      variants: options,
+      ...slotCosts[0]?.patch,
+      variants: slotCosts,
     });
   }),
   ...(
@@ -585,6 +585,32 @@ export const classActions: ActionDef[] = [
     resolution: { kind: 'auto' },
     outcomes: { always: [selfStatus('rage', { minutes: 1 })] },
   }),
+  A.action('brutalStrike', {
+    icon: 'brutal-strike',
+    tags: [],
+    economy: 'free',
+    limits: { per: 'turn', count: 1 },
+    requires: { p: 'hasStatus', who: 'self', status: 'reckless' },
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [selfStatus('brutalReady', END_OF_MY_TURN)] },
+    variants: [
+      A.variant('brutalStrike', 'forceful', {}),
+      A.variant('brutalStrike', 'hamstring', {
+        outcomes: { always: [selfStatus('brutalReady', END_OF_MY_TURN), selfStatus('hamstringReady', END_OF_MY_TURN)] },
+      }),
+    ],
+  }),
+  ...['tacticalPush', 'tacticalSlow', 'tacticalSap'].map((id) =>
+    A.action(id, {
+      icon: `tactical-${id.slice(8).toLowerCase()}`,
+      economy: 'action',
+      tags: ['attack', 'weapon', 'harmful'],
+      targeting: { type: 'creature', range: 'reach' },
+      resolution: { kind: 'attack', attack: 'meleeWeapon' },
+      outcomes: { onHit: [WEAPON_DAMAGE] },
+    }),
+  ),
   A.action('recklessAttack', {
     icon: 'reckless',
     tags: [],
@@ -777,29 +803,6 @@ export const classActions: ActionDef[] = [
     outcomes: { always: [selfStatus('empoweredSpell', END_OF_MY_TURN)] },
   }),
   // ─── Действия 6–8 уровней и вспомогательные действия заклинаний 4-го круга ───
-  A.action('selfRestorationCleanse', {
-    icon: 'cure-wounds',
-    tags: [],
-    economy: 'free',
-    limits: { per: 'turn', count: 1 },
-    requires: {
-      any: [
-        { p: 'hasCondition', who: 'self', condition: 'charmed' },
-        { p: 'hasCondition', who: 'self', condition: 'frightened' },
-        { p: 'hasCondition', who: 'self', condition: 'poisoned' },
-      ],
-    },
-    targeting: { type: 'self' },
-    resolution: { kind: 'auto' },
-    outcomes: {
-      always: [
-        { e: 'removeStatus', from: 'self', status: 'charmed' },
-        { e: 'removeStatus', from: 'self', status: { group: 'charm' } },
-        { e: 'removeStatus', from: 'self', status: 'frightened' },
-        { e: 'removeStatus', from: 'self', status: 'poisoned' },
-      ],
-    },
-  }),
   A.action('wholenessOfBody', {
     icon: 'wholeness-of-body',
     tags: [],

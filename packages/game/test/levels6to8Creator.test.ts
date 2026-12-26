@@ -23,7 +23,7 @@ const bundle = loadBundle(STAGE0_PACKS);
 const publicBundle = loadBundle(PUBLIC_PACKS);
 
 describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
-  it('exposes levels 1–8 in catalog and builds valid characters for all 12 classes × all subclasses at levels 6, 7 and 8', () => {
+  it('exposes levels 1–16 in catalog and builds valid characters for all 12 classes × all subclasses at levels 6–10', () => {
     const catalog = getCreatorCatalog(bundle);
     expect(catalog.classes).toHaveLength(12);
     expect(catalog.blessedStrikesOptions.map((f) => f.id)).toEqual(['divineStrike', 'potentSpellcastingCleric']);
@@ -31,16 +31,18 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
     expect(catalog.magicalDiscoveriesSpells.length).toBeGreaterThan(10);
 
     for (const cls of catalog.classes) {
-      expect(Object.keys(catalog.levelsByClass[cls.id] ?? {}).map(Number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+      expect(Object.keys(catalog.levelsByClass[cls.id] ?? {}).map(Number)).toEqual(
+        Array.from({ length: 16 }, (_, i) => i + 1),
+      );
       const subs = catalog.subclassesByClass[cls.id] ?? [];
       expect(subs.length).toBeGreaterThan(0);
 
-      for (const level of [6, 7, 8] as const) {
+      for (const level of [6, 7, 8, 9, 10] as const) {
         const d = createDefaultDraft(cls.id, bundle, { level });
         expect(validateCharacterDraft(d, bundle).errors).toEqual([]);
         const t = buildCreatureTemplate(d, bundle);
         const p = computeCharacterPreview(d, bundle);
-        expect(p.proficiencyBonus).toBe(3);
+        expect(p.proficiencyBonus).toBe(level >= 9 ? 4 : 3);
         for (const score of Object.values(p.abilities)) {
           expect(score).toBeLessThanOrEqual(20);
         }
@@ -51,18 +53,24 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
                 [4, 2],
                 [4, 3],
                 [4, 3],
+                [4, 3, 2],
+                [4, 3, 2],
               ][level - 6]
             : cls.spellcasting?.progression === 'pact'
               ? [
                   [0, 0, 2],
                   [0, 0, 0, 2],
                   [0, 0, 0, 2],
+                  [0, 0, 0, 0, 2],
+                  [0, 0, 0, 0, 2],
                 ][level - 6]
               : cls.spellcasting
                 ? [
                     [4, 3, 3],
                     [4, 3, 3, 1],
                     [4, 3, 3, 2],
+                    [4, 3, 3, 3, 1],
+                    [4, 3, 3, 3, 2],
                   ][level - 6]
                 : [];
         expect(p.spellSlots).toEqual(expectedSlots);
@@ -70,14 +78,17 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
           expect(t.resources?.spellSlot?.byLevelMax).toEqual(expectedSlots);
         }
 
-        // Verify every single subclass for this class at L6/L7/L8 builds validly too!
+        // Validate every subclass, including subclass-specific spell slots.
         for (const sub of subs) {
           const sd = createDefaultDraft(cls.id, bundle, { level, subclassId: sub.id });
           expect(validateCharacterDraft(sd, bundle).errors, `${cls.id}/${sub.id} L${level} should be valid`).toEqual(
             [],
           );
           const sp = computeCharacterPreview(sd, bundle);
-          expect(sp.proficiencyBonus).toBe(3);
+          expect(sp.proficiencyBonus).toBe(level >= 9 ? 4 : 3);
+          expect(buildCreatureTemplate(sd, bundle).hp.max).toBeGreaterThan(0);
+          if (level >= 9 && ['eldritchKnight', 'arcaneTrickster'].includes(sub.id))
+            expect(sp.spellSlots).toEqual([4, level === 10 ? 3 : 2]);
           for (const score of Object.values(sp.abilities)) {
             expect(score).toBeLessThanOrEqual(20);
           }
@@ -621,11 +632,11 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
     expect(queries.pb(state, 'hero', bundle)).toBeGreaterThanOrEqual(2);
   });
 
-  it('builds valid archetype drafts for all 20 presets at every level 1–8 (160 combinations)', () => {
+  it('builds valid archetype drafts for all 20 presets at every level 1–10 (200 combinations)', () => {
     for (const preset of ALL_BATTLE_PRESETS) {
       const cls = bundle.classes[preset.classId];
       expect(cls).toBeDefined();
-      for (const level of [1, 2, 3, 4, 5, 6, 7, 8] as const) {
+      for (const level of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const) {
         const draft = createArchetypeDraft(preset.id, bundle, { level });
         expect(draft.level, `${preset.id}@${level}`).toBe(level);
         expect(validateCharacterDraft(draft, bundle).errors, `${preset.id}@${level}`).toEqual([]);

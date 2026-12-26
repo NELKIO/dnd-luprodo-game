@@ -77,7 +77,7 @@ describe('Character creator', () => {
       { equipment: { offHand: 'shield' } },
       { consumables: ['longbow'] },
       { level: 0 },
-      { level: 9 },
+      { level: 17 },
     ])
       expect(validateCharacterDraft({ ...wizard, ...change }, bundle).ok).toBe(false);
     expect(validateCharacterDraft({ ...draft, subclassId: 'evoker' }, bundle).ok).toBe(false);

@@ -301,6 +301,10 @@ describe('characters', () => {
 
   it('у каждой ригги есть клипы на все состояния аниматора, и они есть в моделях', () => {
     for (const [key, def] of Object.entries(CHARACTER_DEFS)) {
+      if (def.rig === 'procedural') {
+        expect(def.base).toMatch(/^proc:/);
+        continue;
+      }
       const clips = clipMapFor(def.rig);
       const available = new Set(catalog.models[def.base]?.animations ?? []);
       expect(available.size, key).toBeGreaterThan(0);

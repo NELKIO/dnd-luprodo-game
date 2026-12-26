@@ -1132,6 +1132,47 @@ function buildPrivateSanctum(h: HazardInstance): BuiltHazard {
 }
 
 /** Stone Barrier (Stone Shape): jutting dark granite monolith spikes placed at radius without horizontal stretching. */
+function buildSolidWall(h: HazardInstance): BuiltHazard {
+  const center = new THREE.Vector3();
+  const root = new THREE.Group();
+  const force = h.hazard === 'wallOfForce';
+  const surface = new THREE.MeshStandardMaterial({
+    color: force ? 0x87faff : 0x736e73,
+    emissive: force ? 0x338fc4 : 0x181416,
+    transparent: force,
+    opacity: force ? 0.31 : 1,
+    depthWrite: !force,
+  });
+  const count = force ? 1 : 2;
+  for (let i = 0; i < count; i++) {
+    const block = new THREE.Mesh(new THREE.BoxGeometry(0.995 / count, 2.6, 1), surface);
+    block.position.set((i + 0.5) / count - 0.5, 1.3, 0);
+    root.add(block);
+    const rim = new THREE.LineSegments(
+      new THREE.EdgesGeometry(block.geometry),
+      new THREE.LineBasicMaterial({ color: force ? 0xb7ffff : 0x363339 }),
+    );
+    block.add(rim);
+  }
+  const move = (next: HazardInstance) => {
+    const a = next.center,
+      b = next.end ?? a;
+    center.set((a.x + b.x) / 2, a.y, (a.z + b.z) / 2);
+    root.position.copy(center);
+    root.rotation.y = -Math.atan2(b.z - a.z, b.x - a.x);
+    root.scale.set(Math.hypot(b.x - a.x, b.z - a.z), 1, next.width ?? 0.3);
+  };
+  move(h);
+  return {
+    kind: h.hazard,
+    shape: 'line',
+    mesh: root,
+    center,
+    move,
+    update: () => {},
+    dispose: () => disposeGroupResources(root),
+  };
+}
 function buildStoneBarrier(h: HazardInstance): BuiltHazard {
   const root = new THREE.Group();
   root.name = 'vfx:stoneBarrier';
@@ -1931,6 +1972,12 @@ function buildSpikeGrowthHazard(h: HazardInstance): BuiltHazard {
 // ─── Dispatcher ───────────────────────────────────────────────────────────────
 
 const SPELL_HAZARDS = new Set([
+  'wallOfForce',
+  'wallOfStone',
+  'cloudkill',
+  'insectPlague',
+  'dawn',
+  'conjureElemental',
   'web',
   'vines',
   'fog',
@@ -1960,6 +2007,17 @@ const SPELL_HAZARDS = new Set([
 function buildSpellHazard(h: HazardInstance): BuiltHazard {
   const kind = h.hazard;
   switch (kind) {
+    case 'wallOfStone':
+    case 'wallOfForce':
+      return buildSolidWall(h);
+    case 'cloudkill':
+      return buildStinkingCloudHazard(h);
+    case 'insectPlague':
+      return buildBlackTentacles(h);
+    case 'dawn':
+      return buildMoonbeamHazard(h);
+    case 'conjureElemental':
+      return buildFlamingSphereHazard(h);
     case 'wallOfFire':
       return buildWallOfFire(h);
     case 'icyGround':
@@ -2073,7 +2131,7 @@ export function spellSurfaces(parent: THREE.Object3D, base: SurfaceSet): Surface
     }
     if (!SPELL_HAZARDS.has(h.hazard)) return base.create(h);
     if (base.has(h.id)) void base.remove(h);
-    const s = buildSpellHazard(h);
+    const s = { ...buildSpellHazard(h), kind: h.hazard };
     s.update(0);
     parent.add(s.mesh);
     live.set(h.id, s);

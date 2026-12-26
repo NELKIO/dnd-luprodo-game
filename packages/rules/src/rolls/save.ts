@@ -32,5 +32,27 @@ export function rollSave(
     { actor: source, target: who, action: event?.action, slotLevel: event?.slotLevel, roll, event },
     out,
   );
-  return roll;
+  const pool = draft.entities[who]?.resources;
+  if (params.kind === 'deathSave' || !pool || (roll.outcome !== 'failure' && roll.outcome !== 'critFailure'))
+    return roll;
+  // Ordinary after-roll reactions get the first chance to rescue a failed save.
+  const res = pool.legendaryResistance?.current ? 'legendaryResistance' : 'indomitable';
+  const charges = pool[res];
+  if (!charges || charges.current <= 0 || (res === 'indomitable' && roll.auto)) return roll;
+  charges.current--;
+  emit(draft, out, { t: 'resource', who, res, delta: -1 });
+  if (res === 'legendaryResistance') {
+    roll.auto = 'success';
+    roll.outcome = 'success';
+    emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+    return roll;
+  }
+  const level = draft.entities[who]?.classes.find((c) => c.classId === 'fighter')?.level ?? 0;
+  const retry = d20Test(
+    draft,
+    { ...params, mods: [...(params.mods ?? []), { label: content.features.indomitable?.name ?? res, value: level }] },
+    content,
+  );
+  emit(draft, out, { t: 'roll', roll: cloneState(retry) });
+  return retry;
 }

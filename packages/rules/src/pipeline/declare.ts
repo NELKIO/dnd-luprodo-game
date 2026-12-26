@@ -18,6 +18,7 @@ import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import {
   collectModifiers,
+  hasDazedActionCap,
   hasDirectTag,
   hasFreedomOfMovement,
   isBanished,
@@ -31,6 +32,7 @@ import { hasLineOfSight } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
 import { canLand } from '../spatial/nav';
 import { canSeeThroughHidden, observedByEnemies } from '../spatial/vision';
+import { stonePanel, wallBlocks } from '../spatial/walls';
 import type { TargetSpec } from '../types/commands';
 import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } from '../types/content';
 import type { ActionId, EntityId, ValueExpr } from '../types/core';
@@ -60,6 +62,7 @@ function addDice(amount: ValueExpr, dice: string): ValueExpr {
 
 /** All Smite spells & Eldritch Smite: double dice on crit from `smiteOpening` and don't require sight on hit. */
 export const SMITE_ACTION_IDS: ReadonlySet<string> = new Set([
+  'banishingSmite',
   'divineSmite',
   'searingSmite',
   'wrathfulSmite',
@@ -144,6 +147,7 @@ export function effectiveAction(
     const v = base.variants?.find((x) => x.id === opts.variant);
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
+  if (def.id === 'arcaneEye' && actor.features.includes('visionsOfDistantRealms')) def = { ...def, costs: [] };
   if (def.id === 'wildResurgence' && (!opts.variant || opts.variant === 'lowest')) {
     const first = actor.resources.spellSlot?.byLevel?.findIndex((n) => n > 0) ?? -1;
     const level = opts.slotLevel ?? Math.max(1, first + 1);
@@ -151,6 +155,37 @@ export function effectiveAction(
   }
   if (def.id === 'beguilingMagic' && !actor.resources.beguilingMagic?.current)
     def = { ...def, costs: [{ res: 'bardicInspiration', amount: 1 }] };
+  if (def.id === 'resonantToll' && actor.features.includes('echoingSanctuary'))
+    def = {
+      ...def,
+      outcomes: {
+        ...def.outcomes,
+        onSaveFail: [
+          { e: 'damage', type: 'thunder', amount: { dice: '3d8' } },
+          ...(def.outcomes.onSaveFail ?? []).filter((e) => e.e !== 'damage'),
+          { e: 'applyStatus', status: 'echoingToll', duration: { until: 'endOfTurn', whose: 'self', which: 'next' } },
+        ],
+      },
+    };
+  if (actor.features.includes('heightenedFocus')) {
+    const extra: Effect | undefined =
+      def.id === 'flurryOfBlows'
+        ? { e: 'attack', with: 'unarmed', target: 'target' }
+        : def.id === 'patientDefense'
+          ? {
+              e: 'tempHp',
+              to: 'self',
+              amount: {
+                sum: [
+                  { table: 'martialArtsDie', by: { classLevel: 'monk' } },
+                  { table: 'martialArtsDie', by: { classLevel: 'monk' } },
+                ],
+              },
+            }
+          : undefined;
+    if (extra) def = { ...def, outcomes: { ...def.outcomes, always: [...(def.outcomes.always ?? []), extra] } };
+  }
+  if (def.id === 'dispelMagic' && actor.features.includes('spellBreaker')) def = { ...def, economy: 'bonus' };
   const spell = def.spell;
   if (def.id === 'callLightningBolt' && actor.concentration?.actionId === 'callLightning') {
     const extra = (actor.concentration.slotLevel ?? 3) - 3;
@@ -564,6 +599,18 @@ function economyReasons(
   if (turn.actorId !== c.id) return [{ code: 'notYourTurn' }];
   const out: Reason[] = [];
   const e = def.economy;
+  if (hasDazedActionCap(state, c, content)) {
+    const bonus = e === 'bonus' || quickened(c, def);
+    if (bonus && (turn.moved || turn.actionUsed > 0)) return [{ code: 'bonusActionsBlocked' }];
+    if (
+      e === 'action' &&
+      !bonus &&
+      (turn.moved || turn.bonusUsed || (turn.actionUsed > 0 && !(isAttackActionPart(def) && turn.attacksLeft > 0)))
+    )
+      return [{ code: 'actionsBlocked' }];
+    if ((typeof e === 'object' || stand !== undefined) && (turn.actionUsed > 0 || turn.bonusUsed))
+      return [{ code: 'notEnoughMovement' }];
+  }
   if (turn.confusedLocked && e !== 'reaction') {
     out.push({ code: 'actionsBlocked' });
     return out;
@@ -653,6 +700,8 @@ export function validateAction(
   const safeTargets = targets ?? {};
   const targetId = safeTargets.entities?.[0];
   const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
+  if (def.id === 'divineIntervention' && opts.slotLevel !== undefined)
+    reasons.push({ code: 'actionUnavailable', params: { action } });
   if (def.id === 'convertSlot') {
     const points = c.resources.sorceryPoints;
     if (!points || points.current >= points.max) reasons.push({ code: 'actionUnavailable', params: { action } });
@@ -677,7 +726,8 @@ export function validateAction(
     reasons.push({ code: 'actionUnavailable', params: { action } });
   if ((def.id === 'tacticalShift' || def.id === 'withdrawStep') && speedOf(state, actor, content) <= 0)
     reasons.push({ code: 'actionUnavailable', params: { action } });
-  if (def.id === 'steadyAim' && state.combat?.turn.moved) reasons.push({ code: 'alreadyMoved' });
+  if (def.id === 'steadyAim' && !c.features.includes('infiltrationExpertise') && state.combat?.turn.moved)
+    reasons.push({ code: 'alreadyMoved' });
 
   if (activeStatusIds(c, content).has('incapacitated')) reasons.push({ code: 'incapacitated' });
   if (def.economy === 'action' && blocked(state, c, content, 'actions')) reasons.push({ code: 'actionsBlocked' });
@@ -867,7 +917,8 @@ function targetReasons(
         def.id !== 'hailOfThorns';
       if (
         id !== c.id &&
-        ((los && !los(c.id, id)) ||
+        (wallBlocks(state, content, c.pos, tc.pos, 'blocksProjectiles') ||
+          (los && !los(c.id, id)) ||
           (needsSight &&
             !evaluateCondition(
               { p: 'canSee', who: 'self', target: 'target' },
@@ -886,7 +937,8 @@ function targetReasons(
       }
     }
     for (const pid of props) {
-      const p = mapProp(map, pid);
+      const wall = state.hazards.find((h) => h.id === pid);
+      const p = wall ? stonePanel(wall) : mapProp(map, pid);
       const breakable = p ? content.props?.[p.kind]?.breakable : undefined;
       if (!p || !breakable || !def.tags.includes('harmful'))
         out.push({ code: 'propNotTargetable', params: { prop: pid } });
@@ -895,7 +947,8 @@ function targetReasons(
         const d = distanceToPoint(c, p.pos);
         if (d > range + EPS) out.push({ code: 'tooFar', params: { m: range, prop: pid } });
         if (
-          (def.resolution.kind !== 'attack' && obscured(state, content, c, p.pos, d)) ||
+          wallBlocks(state, content, c.pos, p.pos, 'blocksProjectiles', pid) ||
+          (!wall && def.resolution.kind !== 'attack' && obscured(state, content, c, p.pos, d)) ||
           (map &&
             !hasLineOfSight({ ...map, blockers: map.blockers.filter((b) => b.propId !== pid) }, c.pos, p.pos, {
               toHeight: 0.5,
@@ -907,6 +960,8 @@ function targetReasons(
     }
   } else if (t.type === 'point' || (t.type === 'area' && t.origin === 'point')) {
     const p = safeTargets.point;
+    if (p && def.spell && !def.tags.includes('movement') && wallBlocks(state, content, c.pos, p, 'blocksProjectiles'))
+      out.push({ code: 'noLineOfSight' });
     const moveHazardFx = [...(def.outcomes.once ?? []), ...(def.outcomes.always ?? [])].find(
       (e): e is Extract<Effect, { e: 'hazard'; op: 'move' }> => e.e === 'hazard' && e.op === 'move',
     );

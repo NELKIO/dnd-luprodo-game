@@ -78,7 +78,8 @@ export type Predicate =
       spellSchool?: string;
     }
   | { p: 'resource'; who: Subject; res: ResourceId; atLeast: number; level?: number }
-  | { p: 'canReact' | 'canSee' | 'isConcentrating' | 'inCombat' | 'isOwnTurn'; who: Subject; target?: Subject }
+  | { p: 'canReact' | 'canSee' | 'inCombat' | 'isOwnTurn'; who: Subject; target?: Subject }
+  | { p: 'isConcentrating'; who: Subject; schools?: string[]; actions?: ActionId[] }
   | { p: 'inHazard'; who: Subject; hazard?: HazardId | { layer: 'ground' | 'cloud' } }
   | { p: 'allyAdjacentTo'; who: Subject; within: Distance; excludeIncapacitated: boolean };
 
@@ -113,6 +114,7 @@ export type Effect =
     }
   | {
       e: 'heal';
+      spendHitDie?: string;
       to?: Subject;
       amount: ValueExpr;
       /**
@@ -736,6 +738,8 @@ export type HazardReaction = 'ignite' | 'douse' | 'freeze' | 'melt' | 'electrify
 
 export interface HazardDef extends Provenance {
   blocksSight?: boolean;
+  blocksMovement?: boolean;
+  blocksProjectiles?: boolean;
   /** Magical darkness (can be dispelled by Daylight / Radiance of the Dawn and pierced by Devil's Sight). */
   magicalDarkness?: boolean;
   /** When `true`, onEnter/onTurnStart/onTurnEnd fire at most once per turn per creature. */

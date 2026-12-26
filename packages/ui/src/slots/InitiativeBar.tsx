@@ -39,8 +39,16 @@ export function InitiativeBar(_: SlotProps) {
     const st = s.getState();
     const partyMembers = new Set(st.party.members);
     const summons: Record<string, SummonMeta> = {};
+    const legendary: Record<string, { name: string; current: number; max: number }[]> = {};
     for (const e of init.entries) {
       const ent = st.entities[e.entityId];
+      if (ent?.resources.legendaryActions) {
+        legendary[e.entityId] = ['legendaryResistance', 'legendaryActions'].flatMap((id) => {
+          const pool = ent.resources[id],
+            def = s.content.resources[id];
+          return pool && def ? [{ name: def.name, current: pool.current, max: pool.max }] : [];
+        });
+      }
       const explicitSummon = Boolean(
         (e as { isSummon?: boolean }).isSummon ||
           ent?.summon ||
@@ -60,6 +68,7 @@ export function InitiativeBar(_: SlotProps) {
     return {
       init,
       summons,
+      legendary,
       inspected: s.input.snapshot().inspected,
       targeting: s.input.mode.kind === 'targeting',
     };
@@ -86,6 +95,7 @@ export function InitiativeBar(_: SlotProps) {
             inspected={!!e.inspected || data.inspected === e.entityId}
             targeting={data.targeting}
             summon={data.summons[e.entityId]}
+            legendary={data.legendary[e.entityId]}
           />
         ))}
       </ol>
@@ -100,6 +110,7 @@ const InitEntry = memo(
     inspected: boolean;
     targeting: boolean;
     summon?: SummonMeta | undefined;
+    legendary?: { name: string; current: number; max: number }[] | undefined;
   }) {
     const { session, setWindows, mobile } = useUi();
     const tips = useContext(TipStoreContext);
@@ -237,6 +248,28 @@ const InitEntry = memo(
             <Glyph name="eye" />
           </button>
         ) : null}
+        {props.legendary && (
+          <span
+            data-legendary-pips
+            style={{
+              position: 'absolute',
+              bottom: 3,
+              display: 'flex',
+              gap: 4,
+              fontSize: 10,
+              background: '#191729',
+              borderRadius: 4,
+              padding: '0 3px',
+            }}
+          >
+            {props.legendary.map(({ name, current, max }, i) => (
+              <span key={name} title={`${t(name)}: ${current}/${max}`} style={{ color: i ? '#ffbf63' : '#b0eaff' }}>
+                {'●'.repeat(current)}
+                {'○'.repeat(Math.max(0, max - current))}
+              </span>
+            ))}
+          </span>
+        )}
         <span className="lp-init__name">{name}</span>
       </li>
     );

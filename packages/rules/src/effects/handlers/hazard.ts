@@ -13,6 +13,7 @@ import { isBanished, isEnclosedSphere } from '../../modifiers/collect';
 import { addUsage, usageOf } from '../../pipeline/economy';
 import { requireCreature } from '../../queries/creature';
 import { flatDistance } from '../../spatial/footprint';
+import { wallPanels } from '../../spatial/walls';
 import { endConcentration } from '../../statuses/concentration';
 import { resolveDuration } from '../../statuses/duration';
 import type { ContentBundle, Effect } from '../../types/content';
@@ -166,8 +167,10 @@ export function hazardEffect(
       ...(ctx.roles.self !== undefined ? { ownerId: ctx.roles.self } : {}),
       ...(expiresAtRound !== undefined ? { expiresAtRound } : {}),
     };
-    draft.hazards.push(h);
-    emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(h) });
+    for (const panel of wallPanels(h)) {
+      draft.hazards.push(panel);
+      emit(draft, out, { t: 'hazard', op: 'created', hazard: snapshot(panel) });
+    }
     if (effect.triggerOnCreate) triggerHazardEnter(draft, h, ctx, content, out);
     return;
   }

@@ -154,6 +154,10 @@ const inspiration: ValueExpr = { resourceDie: 'bardicInspiration' };
 const bastionLevels = [1, 2, 3, 4, 5] as const;
 
 export const subclassTables = [
+  A.table('starDice', [
+    { at: 1, value: '1d8' },
+    { at: 10, value: '2d8' },
+  ]),
   ...['ekSlots1', 'atSlots1'].map((id) =>
     A.table(id, [
       { at: 1, value: 0 },
@@ -166,6 +170,14 @@ export const subclassTables = [
     A.table(id, [
       { at: 1, value: 0 },
       { at: 7, value: 2 },
+      { at: 10, value: 3 },
+    ]),
+  ),
+  ...['ekSlots3', 'atSlots3'].map((id) =>
+    A.table(id, [
+      { at: 1, value: 0 },
+      { at: 13, value: 2 },
+      { at: 16, value: 3 },
     ]),
   ),
   A.table('psionicDie', [
@@ -198,6 +210,7 @@ export const subclassTables = [
   ]),
 ];
 export const subclassResources = [
+  pool('illusorySelf', 1, undefined, 'shortRest'),
   pool('zealotDice', { table: 'zealotDiceCount', by: { classLevel: 'barbarian' } }, '1d12'),
   pool('fanaticalFocus', 1, undefined, 'shortRest'),
   pool('beguilingMagic', 1),
@@ -227,7 +240,15 @@ export const subclassResources = [
   pool('phantasmalBeastFree', 1),
   pool('phantasmalFeyFree', 1),
 ];
-const wizardL12Spells = [
+const thirdCasterSpells = [
+  'fireball',
+  'lightningBolt',
+  'haste',
+  'counterspell',
+  'dispelMagic',
+  'fly',
+  'slow',
+  'fear',
   'burningHands',
   'grease',
   'magicMissile',
@@ -268,9 +289,9 @@ const wizardL12Spells = [
 ];
 export const subclassLists = [
   A.list('ekCantrips', ['fireBolt', 'rayOfFrost', 'shockingGrasp', 'trueStrike', 'bladeWard']),
-  A.list('ekSpells', [...wizardL12Spells]),
+  A.list('ekSpells', [...thirdCasterSpells]),
   A.list('atCantrips', ['minorIllusion', 'mindSliver', 'fireBolt', 'rayOfFrost', 'trueStrike']),
-  A.list('atSpells', [...wizardL12Spells]),
+  A.list('atSpells', [...thirdCasterSpells]),
 ];
 const thirdCasters = { ek: 'fighter', at: 'rogue' } as const;
 function thirdCaster(id: string, key: keyof typeof thirdCasters): SubclassDef {
@@ -297,6 +318,19 @@ function thirdCaster(id: string, key: keyof typeof thirdCasters): SubclassDef {
       { level: 4, choices: [{ c: 'spells', from: `${key}Spells`, count: 1, maxLevel: 1 }] },
       level7,
       { level: 8, choices: [{ c: 'spells', from: `${key}Spells`, count: 1, maxLevel: 2 }] },
+      ...(key === 'at' ? [lvlFeatures(9, 'magicalAmbush')] : []),
+      {
+        level: 10,
+        ...(key === 'ek' ? { grants: [{ feature: 'eldritchStrike' }] } : {}),
+        choices: [
+          { c: 'spells', from: `${key}Cantrips`, count: 1, maxLevel: 0 },
+          { c: 'spells', from: `${key}Spells`, count: 1, maxLevel: 2 },
+        ],
+      },
+      ...[11, 13, 14, 16].map((level) => ({
+        level,
+        choices: [{ c: 'spells' as const, from: `${key}Spells`, count: 1, maxLevel: level < 13 ? 2 : 3 }],
+      })),
     ],
   });
 }
@@ -310,6 +344,42 @@ function path(
   const levels: ClassLevel[] = [{ level: 3, grants: features.map((feature) => ({ feature })) }];
   if (later.length) levels.push({ level: 5, grants: later.map((action) => ({ action })) });
   levels.push(...higher);
+  const spells: Record<string, string[]> = {
+    lightDomain: ['flameStrike', 'dawn'],
+    trickeryDomain: ['dominatePerson', 'mislead'],
+    warDomain: ['holdMonster', 'steelWindStrike'],
+    land: ['coneOfCold', 'wallOfStone'],
+    sea: ['conjureElemental', 'holdMonster'],
+    oathOfGlory: ['haste', 'protectionFromEnergy'],
+    oathOfTheAncients: ['sleetStorm', 'protectionFromEnergy'],
+    oathOfVengeance: ['haste', 'protectionFromEnergy'],
+    feyWanderer: ['summonFey'],
+    gloomStalker: ['fear'],
+    aberrant: ['synapticStatic', 'telekinesis'],
+    clockwork: ['greaterRestoration', 'wallOfForce'],
+    archfey: ['mislead', 'synapticStatic'],
+    celestial: ['greaterRestoration', 'summonCelestial'],
+    greatOldOne: ['telekinesis', 'synapticStatic'],
+  };
+  const powers: Record<string, string> = {
+    wildHeart: 'speakerOfTheWilds',
+    worldTree: 'batteringRoots',
+    zealot: 'zealousPresence',
+    land: 'naturesWard',
+    sea: 'stormborn',
+    stars: 'twinklingConstellations',
+    champion: 'heroicWarrior',
+    psiWarrior: 'guardedMind',
+    soulknife: 'soulBlades',
+    thief: 'supremeSneak',
+    archfey: 'beguilingDefenses',
+    celestial: 'celestialResilience',
+    greatOldOne: 'eldritchHex',
+    diviner: 'thirdEye',
+    illusionist: 'illusorySelf',
+  };
+  if (spells[id]) levels.push(lvlSpells(9, ...spells[id]));
+  if (powers[id]) levels.push(lvlFeatures(classId === 'rogue' ? 9 : 10, powers[id]));
   return A.subclass(id, { classId, levels });
 }
 const lvlFeatures = (lvl: number, ...features: string[]): ClassLevel => ({
@@ -485,6 +555,7 @@ export const subclasses: SubclassDef[] = [
       { level: 3, grants: [{ feature: 'arcaneWard' }, { feature: 'abjurationSavant' }] },
       { level: 5, grants: [{ action: 'dispelMagic' }, { feature: 'abjurerCounterspell' }] },
       lvlFeatures(6, 'projectedWard'),
+      lvlFeatures(10, 'spellBreaker'),
     ],
   }),
   path('wizard', 'diviner', ['portent', 'divinationSavant'], [], [lvlFeatures(6, 'expertDivination')]),
@@ -516,6 +587,75 @@ const hasDarkvision: Condition = {
 };
 
 export const subclassFeatures: FeatureDef[] = [
+  passive('infiltrationExpertise', advantage(check('deception')), { m: 'tag', tags: ['rovingAim'] }),
+  passive('speakerOfTheWilds', advantage(check('perception'), rage), advantage(check('stealth'), rage), {
+    m: 'speed',
+    add: { ft: 10 },
+    when: rage,
+  }),
+  feature('batteringRoots', {
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: {
+          all: [
+            { p: 'attack', kind: 'melee', via: 'weapon' },
+            { p: 'isOwnTurn', who: 'self' },
+          ],
+        },
+        do: [push(10)],
+      },
+    ],
+  }),
+  active('zealousPresence'),
+  passive(
+    'naturesWard',
+    { m: 'conditionImmunity', conditions: ['poisoned'] },
+    { m: 'resistance', level: 'resist', types: ['fire'] },
+  ),
+  passive('stormborn', { m: 'resistance', level: 'resist', types: ['cold', 'lightning', 'thunder'] }),
+  passive('twinklingConstellations', { m: 'speed', add: { ft: 20 }, when: stat('starDragon') }),
+  feature('heroicWarrior', {
+    grants: { resources: [{ res: 'heroicInspiration', max: 1 }], reactions: ['heroicResolve'] },
+    triggers: [
+      {
+        on: 'turnStart',
+        as: 'actor',
+        if: { not: { p: 'resource', who: 'self', res: 'heroicInspiration', atLeast: 1 } },
+        do: [{ e: 'resource', who: 'self', res: 'heroicInspiration', delta: 1 }],
+      },
+    ],
+  }),
+  passive('guardedMind', psychicWard),
+  feature('eldritchStrike', {
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: attack,
+        do: [apply('eldritchWeakness', { until: 'endOfTurn', whose: 'self', which: 'next' }, 'target')],
+      },
+    ],
+  }),
+  active('soulBlades', 'psychicTeleportation'),
+  passive('supremeSneak', advantage(check('stealth'))),
+  passive('magicalAmbush', advantage(check('stealth'))),
+  passive('beguilingDefenses', { m: 'conditionImmunity', conditions: ['charmed'] }),
+  feature('celestialResilience', {
+    triggers: [
+      {
+        on: 'turnStart',
+        as: 'actor',
+        limit: { per: 'combat', count: 1 },
+        do: [temp(sum(level('warlock'), mod('cha')))],
+      },
+    ],
+  }),
+  active('eldritchHex', 'hex'),
+  active('spellBreaker', 'dispelMagic'),
+  active('thirdEye'),
+  feature('illusorySelf', { grants: { reactions: ['illusorySelf'], resources: [resource('illusorySelf')] } }),
   active('rageOfTheWilds'),
   active('aspectOfTheWilds'),
   feature('vitalityOfTheTree', {
@@ -637,6 +777,7 @@ export const subclassFeatures: FeatureDef[] = [
         level: 2,
         add: { table: `${key}Slots2`, by: { classLevel } },
       },
+      { m: 'resourceMax', res: 'spellSlot', level: 3, add: { table: `${key}Slots3`, by: { classLevel } } },
     ),
   ),
   passive(
@@ -937,6 +1078,11 @@ export const subclassCreatures = [
 ];
 
 export const subclassStatuses: StatusDef[] = [
+  A.status('thirdEye', { modifiers: [darkvision(120), { m: 'sense', sense: 'truesight', range: { ft: 30 } }] }),
+  A.status('eldritchWeakness', {
+    modifiers: [{ m: 'rollMode', on: { roll: 'save' }, mode: 'disadvantage', when: { p: 'action', isSpell: true } }],
+    endsOn: [{ event: 'saveRolled', if: { p: 'action', isSpell: true } }],
+  }),
   A.status('wildBear', {
     modifiers: [
       {
@@ -1035,7 +1181,15 @@ export const subclassStatuses: StatusDef[] = [
   A.status('undertow', { modifiers: [{ m: 'speed', add: { ft: -5 } }] }),
   A.status('starArcher', { modifiers: [{ m: 'grant', actions: ['archerBolt'] }] }),
   A.status('starChalice', {
-    triggers: [{ on: 'healed', as: 'actor', if: leveled, do: [heal(sum(die('1d8'), mod('wis')))], limit: once }],
+    triggers: [
+      {
+        on: 'healed',
+        as: 'actor',
+        if: leveled,
+        do: [heal(sum({ table: 'starDice', by: { classLevel: 'druid' } }, mod('wis')))],
+        limit: once,
+      },
+    ],
   }),
   A.status('starDragon', {
     modifiers: [
@@ -1246,6 +1400,33 @@ const mercyCleanse: Effect[] = [
 const burstDie: ValueExpr = { table: 'elementalBurstDie', by: { classLevel: 'monk' } };
 
 export const subclassActions: ActionDef[] = [
+  A.action('zealousPresence', {
+    icon: 'zealous-presence',
+    tags: [],
+    economy: 'bonus',
+    limits: { per: 'longRest', count: 1 },
+    targeting: area(60, ally),
+    resolution: auto,
+    outcomes: { always: [apply('patronWhisper', next, 'target')] },
+  }),
+  A.action('thirdEye', {
+    icon: 'third-eye',
+    tags: [],
+    economy: 'bonus',
+    limits: { per: 'shortRest', count: 1 },
+    targeting: self,
+    resolution: auto,
+    outcomes: { always: [apply('thirdEye', { hours: 1 })] },
+  }),
+  A.action('psychicTeleportation', {
+    icon: 'psychic-teleportation',
+    tags: ['movement'],
+    economy: 'bonus',
+    costs: [cost('psionicDice')],
+    targeting: point(40),
+    resolution: auto,
+    outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { ft: 40 } }] },
+  }),
   ...modes(
     A.action('rageOfTheWilds', {
       tags: [],
@@ -1495,7 +1676,7 @@ export const subclassActions: ActionDef[] = [
     requires: stat('starArcher'),
     targeting: creature(60, enemy),
     resolution: { kind: 'attack', attack: 'rangedSpell' },
-    outcomes: { onHit: [damage('radiant', sum(die('1d8'), mod('wis')))] },
+    outcomes: { onHit: [damage('radiant', sum({ table: 'starDice', by: { classLevel: 'druid' } }, mod('wis')))] },
   }),
   shift('athleteShift', 15),
   A.action('psiPoweredLeap', {
@@ -1961,6 +2142,24 @@ function portent(id: string, boon: boolean, personal: boolean) {
   });
 }
 export const subclassReactions: ReactionDef[] = [
+  A.reaction('heroicResolve', {
+    if: { p: 'resource', who: 'self', res: 'heroicInspiration', atLeast: 1 },
+    icon: 'indomitable',
+    window: 'afterRoll',
+    scope: 'self',
+    prompt: 'ask',
+    cost: [cost('heroicInspiration')],
+    do: [{ e: 'adjustRoll', reroll: 'one', keep: 'new' }],
+  }),
+  A.reaction('illusorySelf', {
+    icon: 'illusory-self',
+    window: 'afterRoll',
+    scope: 'self',
+    if: { all: [relation('target', 'self'), { p: 'attack' }, { p: 'outcome', is: 'hit' }] },
+    prompt: 'ask',
+    cost: [reaction, cost('illusorySelf')],
+    do: [{ e: 'adjustRoll', setD20: 1 }],
+  }),
   A.reaction('branchesOfTheTree', {
     window: 'turnStart',
     scope: observer(30),

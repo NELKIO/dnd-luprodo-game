@@ -12,7 +12,7 @@ import type {
   ScaleTable,
 } from '@luprodo/rules';
 import type { WithProvenance } from '../../src/pack';
-import { A } from './shared';
+import { A, restoreOne } from './shared';
 
 // Keep a single trigger/turn counter even when the player switches elements between attacks.
 function strikeDamage(id: string, base: DamageType, options: DamageType[]): Effect {
@@ -31,6 +31,104 @@ function strikeDamage(id: string, base: DamageType, options: DamageType[]): Effe
 
 export const features: FeatureDef[] = [
   A.feature('extraAttack', { origin: 'class', modifiers: [{ m: 'resourceMax', res: 'attack', add: 1 }] }),
+  A.feature('brutalStrike', {
+    origin: 'class',
+    grants: { actions: ['brutalStrike'] },
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        if: {
+          all: [
+            { p: 'hasStatus', who: 'self', status: 'brutalReady' },
+            { p: 'hasStatus', who: 'self', status: 'reckless' },
+            { p: 'attack', kind: 'melee', via: 'weapon' },
+            { p: 'isOwnTurn', who: 'self' },
+            { not: { p: 'rollHad', mode: 'disadvantage' } },
+          ],
+        },
+        do: [
+          { e: 'damage', to: 'target', amount: { dice: '1d10' }, type: 'weapon' },
+          {
+            e: 'if',
+            cond: { p: 'hasStatus', who: 'self', status: 'hamstringReady' },
+            // biome-ignore lint/suspicious/noThenProperty: effect branch
+            then: [
+              {
+                e: 'applyStatus',
+                status: 'hamstrung',
+                to: 'target',
+                duration: { until: 'startOfTurn', whose: 'self', which: 'next' },
+              },
+            ],
+            else: [{ e: 'move', kind: 'push', who: 'target', from: 'self', d: { ft: 15 } }],
+          },
+        ],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
+  A.feature('improvedBrutalStrike', { origin: 'class', modifiers: [{ m: 'tag', tags: ['improvedBrutalStrike'] }] }),
+  A.feature('persistentRage', { origin: 'class', modifiers: [{ m: 'tag', tags: ['persistentRage'] }] }),
+  A.feature('tacticalMaster', {
+    origin: 'class',
+    grants: { actions: ['tacticalPush', 'tacticalSlow', 'tacticalSap'] },
+  }),
+  A.feature('twoExtraAttacks', { origin: 'class', modifiers: [{ m: 'resourceMax', res: 'attack', add: 1 }] }),
+  A.feature('studiedAttacks', { origin: 'class', modifiers: [{ m: 'tag', tags: ['studiedAttacks'] }] }),
+  A.feature('improvedCunningStrike', { origin: 'class', modifiers: [{ m: 'tag', tags: ['improvedCunningStrike'] }] }),
+  A.feature('slipperyMind', { origin: 'class', modifiers: [{ m: 'proficiency', in: ['wis', 'cha'] }] }),
+  A.feature('auraOfCourage', {
+    origin: 'class',
+    aura: {
+      id: 'auraOfCourage',
+      radius: { ft: 10 },
+      affects: 'allies',
+      includeSelf: true,
+      requiresConscious: true,
+      modifiers: [{ m: 'conditionImmunity', conditions: ['frightened'] }],
+    },
+  }),
+  A.feature('expertiseRanger', { origin: 'class', modifiers: [{ m: 'tag', tags: ['expertiseRanger'] }] }),
+  A.feature('acrobaticMovement', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'tag',
+        tags: ['ignoreDifficultTerrain'],
+        when: {
+          all: [
+            { p: 'armor', who: 'self', is: 'none' },
+            { p: 'wielding', who: 'self', shield: false },
+          ],
+        },
+      },
+    ],
+  }),
+  A.feature('heightenedFocus', {
+    origin: 'class',
+    modifiers: [
+      {
+        m: 'speed',
+        add: { ft: 5 },
+        when: {
+          all: [
+            { p: 'armor', who: 'self', is: 'none' },
+            { p: 'wielding', who: 'self', shield: false },
+          ],
+        },
+      },
+    ],
+  }),
+  A.feature('deflectEnergy', { origin: 'class', modifiers: [{ m: 'tag', tags: ['deflectEnergy'] }] }),
+  A.feature('disciplinedSurvivor', {
+    origin: 'class',
+    modifiers: [{ m: 'proficiency', in: ['str', 'dex', 'con', 'int', 'wis', 'cha'] }],
+  }),
+  A.feature('perfectFocus', { origin: 'class', modifiers: [{ m: 'tag', tags: ['perfectFocus'] }] }),
+  A.feature('magicalSecrets', { origin: 'class', modifiers: [{ m: 'tag', tags: ['magicalSecrets'] }] }),
+  A.feature('metamagicUpgrade', { origin: 'class', modifiers: [{ m: 'tag', tags: ['metamagicUpgrade'] }] }),
+
   A.feature('uncannyDodge', { origin: 'class', grants: { reactions: ['uncannyDodge'] } }),
   A.feature('layOnHands', {
     origin: 'class',
@@ -612,33 +710,7 @@ export const features: FeatureDef[] = [
   }),
   A.feature('selfRestoration', {
     origin: 'class',
-    aura: {
-      id: 'selfRestoration',
-      radius: { ft: 0 },
-      affects: 'allies',
-      includeSelf: true,
-      requiresConscious: false,
-      when: { p: 'relation', a: 'self', b: 'source', is: 'self' },
-      onTurnEnd: [
-        { e: 'removeStatus', from: 'target', status: 'charmed' },
-        { e: 'removeStatus', from: 'target', status: { group: 'charm' } },
-        { e: 'removeStatus', from: 'target', status: 'frightened' },
-        { e: 'removeStatus', from: 'target', status: 'poisoned' },
-      ],
-    },
-    triggers: [
-      {
-        on: 'turnEnd',
-        as: 'actor',
-        do: [
-          { e: 'removeStatus', from: 'self', status: 'charmed' },
-          { e: 'removeStatus', from: 'self', status: { group: 'charm' } },
-          { e: 'removeStatus', from: 'self', status: 'frightened' },
-          { e: 'removeStatus', from: 'self', status: 'poisoned' },
-        ],
-      },
-    ],
-    grants: { actions: ['selfRestorationCleanse'] },
+    triggers: [{ on: 'turnEnd', as: 'actor', do: restoreOne(['charmed', 'frightened', 'poisoned']) }],
   }),
   A.feature('auraOfProtection', {
     origin: 'class',
@@ -1216,16 +1288,21 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
     { at: 1, value: 2 },
     { at: 3, value: 3 },
     { at: 5, value: 4 },
-    { at: 6, value: 4 },
-    { at: 7, value: 4 },
-    { at: 8, value: 4 },
   ]),
   A.table('halfCasterSlots2', [
     { at: 1, value: 0 },
     { at: 5, value: 2 },
-    { at: 6, value: 2 },
     { at: 7, value: 3 },
-    { at: 8, value: 3 },
+  ]),
+  A.table('halfCasterSlots3', [
+    { at: 1, value: 0 },
+    { at: 9, value: 2 },
+    { at: 11, value: 3 },
+  ]),
+  A.table('halfCasterSlots4', [
+    { at: 1, value: 0 },
+    { at: 13, value: 1 },
+    { at: 15, value: 2 },
   ]),
   A.table(
     'cunningStrikeDice',
@@ -1357,6 +1434,12 @@ export const scaleTables: WithProvenance<ScaleTable>[] = [
   A.table('pactSlots4', [
     { at: 1, value: 0 },
     { at: 7, value: 2 },
+    { at: 9, value: 0 },
+  ]),
+  A.table('pactSlots5', [
+    { at: 1, value: 0 },
+    { at: 9, value: 2 },
+    { at: 11, value: 3 },
   ]),
   A.table(
     'conjureMinorElementalsDice',

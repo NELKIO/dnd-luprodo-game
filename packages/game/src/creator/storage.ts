@@ -1,6 +1,6 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { ContentBundle } from '@luprodo/rules';
-import { type CharacterDraft, validateCharacterDraft } from './builder';
+import { type CharacterDraft, MAX_PLAYABLE_LEVEL, validateCharacterDraft } from './builder';
 
 // Missing v1 choices are resolved by levelOptions at validation/build time.
 // Keep the stored shape intact: an omitted choice can follow class/level edits.
@@ -66,6 +66,7 @@ function storage(): StorageLike {
 function check(draft: CharacterDraft, content: ContentBundle) {
   const result = validateCharacterDraft(draft, content);
   if (!result.ok) throw new Error(`creator.invalidDraft: ${JSON.stringify(result.errors)}`);
+  if (draft.level > MAX_PLAYABLE_LEVEL) throw new Error('creator.invalidDraft: level');
   return draft;
 }
 export function exportCharacterJson(draft: CharacterDraft): string {
@@ -118,7 +119,7 @@ export function listCustomCharacters(
 ): CharacterDraft[] {
   const res = read(store);
   if (!res.ok) return [];
-  return res.roster.filter((d) => validateCharacterDraft(d, content).ok);
+  return res.roster.filter((d) => validateCharacterDraft(d, content).ok && d.level <= MAX_PLAYABLE_LEVEL);
 }
 export function saveCustomCharacter(
   draft: CharacterDraft,

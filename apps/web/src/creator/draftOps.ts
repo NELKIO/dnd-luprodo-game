@@ -13,7 +13,7 @@ import {
   type FeatSlotSelection,
   getCreatorCatalog,
   inferOutfitStyle,
-  MAX_CHARACTER_LEVEL,
+  MAX_PLAYABLE_LEVEL,
   POINT_BUY_BUDGET,
   POINT_BUY_COSTS,
   pointBuySpent,
@@ -178,7 +178,7 @@ export type LevelOptions = NonNullable<CreatorCatalog['levelsByClass'][string]>[
 export type EquipSlot = 'body' | 'mainHand' | 'offHand' | 'ranged';
 export const EQUIP_SLOTS: readonly EquipSlot[] = ['body', 'mainHand', 'offHand', 'ranged'];
 export const MAX_POTIONS = 5;
-export const MAX_LEVEL = MAX_CHARACTER_LEVEL;
+export const MAX_LEVEL = MAX_PLAYABLE_LEVEL;
 
 const catalogs = new WeakMap<ContentBundle, CreatorCatalog>();
 export function catalogOf(content: ContentBundle): CreatorCatalog {
@@ -371,7 +371,7 @@ export function setBackground(content: ContentBundle, d: CharacterDraft, backgro
 
 // ——— Класс и уровень ———
 
-const BLADE_INVOCATIONS = new Set(['thirstingBlade', 'eldritchSmite']);
+const BLADE_INVOCATIONS = new Set(['thirstingBlade', 'eldritchSmite', 'lifedrinker']);
 const CHAIN_INVOCATIONS = new Set(['investmentOfTheChainMaster']);
 
 export function getFeatSlot(d: CharacterDraft, slotLevel: number): FeatSlotSelection {

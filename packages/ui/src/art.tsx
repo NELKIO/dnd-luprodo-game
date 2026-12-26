@@ -44,6 +44,11 @@ const ICON_ALIASES: Record<string, string> = {
 
 export const SUMMON_ICON_BY_TEMPLATE: Record<string, string> = {
   guardianOfFaith: 'guardian-of-faith',
+  animatedObjectSwarm: 'animate-objects',
+  arcaneHand: 'arcane-hand',
+  illusoryDouble: 'mislead',
+  draconicSpirit: 'summon-dragon',
+  celestialSpirit: 'summon-celestial',
   faithfulHound: 'faithful-hound',
   giantInsect: 'giant-insect',
   aberrantSpirit: 'summon-aberration',

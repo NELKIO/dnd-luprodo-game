@@ -4,7 +4,7 @@
  * автоматически, более высокие требуют проверки заклинательной характеристики со Сл `10 + spellLevel`.
  */
 import { emit } from '../../events/emit';
-import { spellcastingAbility } from '../../queries/creature';
+import { creaturePb, spellcastingAbility } from '../../queries/creature';
 import { d20Test } from '../../rolls/d20';
 import { removeStatuses, removeStatusInstance } from '../../statuses/apply';
 import type { ContentBundle, Effect } from '../../types/content';
@@ -51,7 +51,22 @@ export function removeStatusEffect(
       } else {
         const roll = d20Test(
           draft,
-          { kind: 'check', who: caster.id, ability: spellAbility, target: { kind: 'DC', value: 10 + targetLevel } },
+          {
+            kind: 'check',
+            who: caster.id,
+            ability: spellAbility,
+            target: { kind: 'DC', value: 10 + targetLevel },
+            ...(caster.features.includes('spellBreaker')
+              ? {
+                  mods: [
+                    {
+                      label: content.features.spellBreaker?.name ?? 'spellBreaker',
+                      value: creaturePb(caster, content),
+                    },
+                  ],
+                }
+              : {}),
+          },
           content,
         );
         emit(draft, out, { t: 'roll', roll });

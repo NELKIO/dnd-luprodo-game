@@ -10,7 +10,7 @@ import { cloneState } from '../pipeline/session';
 import { effectiveScore } from '../queries/abilities';
 import { characterLevel, pactSlotSpec, templateOf } from '../queries/creature';
 import { rollDie } from '../rng/dice';
-import { removeStatusInstance } from '../statuses/apply';
+import { removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { Command, LevelUpChoice } from '../types/commands';
@@ -25,7 +25,9 @@ import {
   WIZARD_PREPARED,
 } from './choices';
 
-export const MAX_CHARACTER_LEVEL = 8;
+// The rules engine is prepared for the complete 1–16 progression. UI surfaces may
+// intentionally expose a smaller, verified tier while higher-level content lands.
+export const MAX_CHARACTER_LEVEL = 16;
 
 // Индекс — уровень персонажа. Опыт общий, при повышении не списывается.
 export const XP_FOR_LEVEL: readonly number[] = [
@@ -165,7 +167,8 @@ function applyFeatures(content: ContentBundle, c: Creature, level: number, choic
       if (key !== 'invocations') return true;
       if (level < (INVOCATION_MIN_LEVEL[id] ?? 1)) return false;
       if (requested === undefined) {
-        if (id === 'thirstingBlade' || id === 'eldritchSmite') return c.features.includes('pactOfTheBlade');
+        if (id === 'thirstingBlade' || id === 'eldritchSmite' || id === 'lifedrinker')
+          return c.features.includes('pactOfTheBlade');
         if (id === 'investmentOfTheChainMaster') return c.features.includes('pactOfTheChain');
       }
       return true;
@@ -173,7 +176,10 @@ function applyFeatures(content: ContentBundle, c: Creature, level: number, choic
     const ids = select(requested, options, ch.count);
     c.features.push(...ids);
     if (key === 'invocations') {
-      if (ids.some((id) => id === 'thirstingBlade' || id === 'eldritchSmite') && !c.features.includes('pactOfTheBlade'))
+      if (
+        ids.some((id) => id === 'thirstingBlade' || id === 'eldritchSmite' || id === 'lifedrinker') &&
+        !c.features.includes('pactOfTheBlade')
+      )
         reject('notKnown');
       if (ids.includes('investmentOfTheChainMaster') && !c.features.includes('pactOfTheChain')) reject('notKnown');
     }
@@ -247,7 +253,10 @@ function learnSpells(content: ContentBundle, c: Creature, choices: Choice[], pic
     );
     const options = new Set<string>();
     for (const ch of group)
-      for (const id of content.lists[ch.from]?.items ?? []) {
+      for (const id of (ch.from === 'bardSpells' && c.features.includes('magicalSecrets')
+        ? ['bardSpells', 'clericSpells', 'druidSpells', 'wizardSpells']
+        : [ch.from]
+      ).flatMap((from) => content.lists[from]?.items ?? [])) {
         const circle = spellLevel(content, id);
         if (circle === undefined || known.has(id)) continue;
         if (key === 'cantrips' ? circle === 0 : circle > 0 && circle <= Math.min(max, ch.maxLevel ?? max))
@@ -537,6 +546,7 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
         return false;
       });
     endStatusesOnEvent(s, who, long ? 'restLong' : 'restShort', {}, content, out);
+    if (long || c.features.includes('tireless')) removeStatuses(s, who, 'exhaustion', content, out, 1);
     for (const [res, pool] of Object.entries(c.resources)) {
       if (res === 'spellSlot' && !long) {
         // Магия договора (колдун): ячейки договора восстанавливаются на короткий отдых.

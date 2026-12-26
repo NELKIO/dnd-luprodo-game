@@ -100,7 +100,16 @@ export function applyMastery(
   const roles = { self: a.id, source: a.id, target: t.id };
   const opts = { sourceId: a.id, roles };
   const alive = t.life.state !== 'dead';
-  switch (w.mastery) {
+  const tactic = m.event.action;
+  switch (
+    tactic === 'tacticalPush'
+      ? 'push'
+      : tactic === 'tacticalSlow'
+        ? 'slow'
+        : tactic === 'tacticalSap'
+          ? 'sap'
+          : w.mastery
+  ) {
     case 'sap':
       if (m.hit && alive && content.statuses.sapped) {
         applyStatus(

@@ -263,7 +263,7 @@ export const statuses: StatusDef[] = [
   }),
   A.status('steadyAim', {
     icon: 'steady-aim',
-    modifiers: [ownAttacks('advantage'), speedZero],
+    modifiers: [ownAttacks('advantage'), when(speedZero, { not: { p: 'hasTag', who: 'self', tag: 'rovingAim' } })],
     endsOn: [{ event: 'attackRolled', as: 'actor' }],
   }),
   // Мастерство оружия.
@@ -353,10 +353,24 @@ export const statuses: StatusDef[] = [
       { event: 'combatEnd' },
     ],
   }),
+  A.status('hamstrung', { icon: 'brutal-strike', modifiers: [{ m: 'speed', add: { ft: -15 } }] }),
+  A.status('hamstringReady', {
+    icon: 'brutal-strike',
+    endsOn: [{ event: 'actionResolved', as: 'actor', if: { p: 'attack', kind: 'melee', via: 'weapon' } }],
+  }),
+  A.status('brutalReady', {
+    icon: 'brutal-strike',
+    endsOn: [{ event: 'actionResolved', as: 'actor', if: { p: 'attack', kind: 'melee', via: 'weapon' } }],
+  }),
   A.status('reckless', {
     icon: 'reckless',
     modifiers: [
-      { m: 'rollMode', on: { roll: 'attack', side: 'by', attack: 'melee' }, mode: 'advantage' },
+      {
+        m: 'rollMode',
+        on: { roll: 'attack', side: 'by', attack: 'melee' },
+        mode: 'advantage',
+        when: { not: { p: 'hasStatus', who: 'self', status: 'brutalReady' } },
+      },
       attacksAgainst('advantage'),
     ],
   }),

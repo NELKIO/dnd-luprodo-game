@@ -16,7 +16,10 @@ const WEAPON_DAMAGE: Effect = {
   type: 'weapon',
 };
 
+import { eliteActions, elites } from './elites';
+
 const actions: ActionDef[] = [
+  ...eliteActions,
   A.action('poisonStrike', {
     icon: 'melee-attack',
     tags: ['attack', 'weapon', 'harmful'],
@@ -80,6 +83,7 @@ const actions: ActionDef[] = [
 ];
 
 const creatures: CreatureTemplate[] = [
+  ...elites,
   // Гоблин-лучник (ПО 1/4): КД 14 (кожаный доспех + Лов +3), 10 хитов (3d6), проворный отход.
   A.creature('goblinArcher', {
     kind: 'monster',
@@ -429,11 +433,32 @@ export const original: ContentPack = {
             choices: [{ c: 'spells', from: 'bellWardenSpells', count: 1, maxLevel: 3 }],
           },
           { level: 6, grants: [{ feature: 'resonantChime' }] },
+          { level: 9, grants: [{ action: 'destructiveWave' }] },
+          { level: 10, grants: [{ feature: 'echoingSanctuary' }] },
         ],
       }),
     ],
     lists: [A.list('bellWardenSpells', ['spiritGuardians'])],
+    reactions: [
+      A.reaction('astralParry', {
+        window: 'afterRoll',
+        scope: 'self',
+        if: {
+          all: [
+            { p: 'relation', a: 'self', b: 'target', is: 'self' },
+            { p: 'attack', kind: 'melee' },
+            { p: 'outcome', is: 'hit' },
+          ],
+        },
+        cost: [{ res: 'reaction', amount: 1 }],
+        prompt: 'auto',
+        usefulness: 'changesOutcome',
+        do: [{ e: 'adjustRoll', add: -4 }],
+      }),
+    ],
     resources: [
+      A.resource('legendaryActions', { max: 2, recharge: 'turn', ui: { panel: true } }),
+      A.resource('legendaryResistance', { max: 2, recharge: 'longRest', ui: { panel: true } }),
       A.resource('resonantToll', {
         max: { pb: 'self' },
         recharge: 'longRest',
@@ -441,6 +466,29 @@ export const original: ContentPack = {
       }),
     ],
     features: [
+      A.feature('echoingSanctuary', {
+        origin: 'subclass',
+        aura: {
+          id: 'echoingSanctuary',
+          radius: { ft: 10 },
+          affects: 'allies',
+          includeSelf: true,
+          when: {
+            p: 'isConcentrating',
+            who: 'source',
+            schools: ['abjuration', 'evocation'],
+            actions: ['spiritGuardians'],
+          },
+          modifiers: [
+            { m: 'resistance', types: ['thunder'], level: 'resist' },
+            { m: 'rollBonus', on: { roll: 'concentration' }, value: { abilityMod: 'int', of: 'source' } },
+          ],
+        },
+      }),
+      A.feature('eclipseWard', {
+        origin: 'monster',
+        modifiers: [{ m: 'resistance', types: ['fire', 'necrotic'], level: 'resist' }],
+      }),
       A.feature('resonantChime', {
         origin: 'subclass',
         grants: {
@@ -458,7 +506,15 @@ export const original: ContentPack = {
                 { p: 'action', id: 'spiritGuardians' },
               ],
             },
-            do: [{ e: 'tempHp', to: 'self', amount: { max: [1, { sum: [{ abilityMod: 'int' }, 3] }] } }],
+            do: [
+              {
+                e: 'tempHp',
+                to: 'self',
+                amount: {
+                  max: [1, { sum: [{ abilityMod: 'int' }, { max: [3, { half: { level: { class: 'wizard' } } }] }] }],
+                },
+              },
+            ],
           },
         ],
       }),
@@ -486,6 +542,11 @@ export const original: ContentPack = {
     ],
     actions,
     statuses: [
+      A.status('echoingToll', {
+        implies: ['deafened'],
+        modifiers: [{ m: 'rollMode', on: { roll: 'concentration' }, mode: 'disadvantage' }],
+        endsOn: [{ event: 'saveRolled' }],
+      }),
       A.status('notYetActed', {
         icon: 'hourglass',
         endsOn: [{ event: 'turnStart' }],

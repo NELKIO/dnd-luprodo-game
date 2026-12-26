@@ -100,7 +100,18 @@ const NON_COMBAT_UTILITY_SPELLS = new Set([
   'arcaneEye',
 ]);
 
-const POINT_HAZARD_OFFENSE = new Set(['wallOfFire', 'moveMoonbeam', 'moveWaterySphere', 'moveConjureAnimals']);
+const POINT_HAZARD_OFFENSE = new Set([
+  'cloudkill',
+  'insectPlague',
+  'conjureElemental',
+  'dawn',
+  'wallOfForce',
+  'wallOfStone',
+  'wallOfFire',
+  'moveMoonbeam',
+  'moveWaterySphere',
+  'moveConjureAnimals',
+]);
 
 /** Классификация действия по его полям (`targeting`, `resolution`, `outcomes`, `tags`, `spell`). */
 export function classifyAction(

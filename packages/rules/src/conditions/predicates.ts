@@ -417,8 +417,13 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
       }
       return yes(ctx.lineOfSight ? ctx.lineOfSight(c.id, t.id) : true);
     }
-    case 'isConcentrating':
-      return yes(c.concentration !== undefined);
+    case 'isConcentrating': {
+      const id = c.concentration?.actionId;
+      if (!id) return yes(false);
+      if (!p.schools && !p.actions) return yes(true);
+      const school = content.actions[id]?.spell?.school;
+      return yes(!!p.actions?.includes(id) || !!(school && p.schools?.includes(school)));
+    }
     case 'inCombat':
       return yes(state.combat?.order.some((o) => o.entityId === c.id) ?? false);
     case 'isOwnTurn':

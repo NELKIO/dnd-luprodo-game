@@ -4,11 +4,12 @@
  * `upcast.perSlotAbove.damageDice` — кости основного эффекта: у лечащих заклинаний (Healing Word, Cure Wounds)
  * это кости лечения, а не урона.
  */
-import type { ActionDef } from '@luprodo/rules';
-import { A, END_OF_MY_NEXT_TURN, SLOT, SPELL_MOD, START_OF_MY_NEXT_TURN } from './shared';
+import type { ActionDef, Effect } from '@luprodo/rules';
+import { A, END_OF_MY_NEXT_TURN, restoreOne, SLOT, SPELL_MOD, START_OF_MY_NEXT_TURN } from './shared';
 
 const CANTRIP = (damageDice: string) => ({ at: [5, 11, 17] as [5, 11, 17], damageDice });
 
+const restorationOptions = ['charmed', 'petrified', { group: 'curse' }, 'exhaustion'];
 export const spells: ActionDef[] = [
   // ─── Заговоры ───
   A.action('fireBolt', {
@@ -1719,6 +1720,131 @@ export const spells: ActionDef[] = [
       concentration: true,
       duration: { minutes: 1 },
       upcast: { perSlotAbove: { damageDice: '1d8' } },
+    },
+  }),
+  A.action('coneOfCold', {
+    icon: 'cone-of-cold',
+    tags: ['spell', 'harmful'],
+    economy: 'action',
+    costs: SLOT,
+    targeting: { type: 'area', shape: 'cone', size: { ft: 60 }, origin: 'self' },
+    resolution: { kind: 'save', ability: 'con', dc: { spellSave: 'self' } },
+    outcomes: { onSaveFail: [{ e: 'damage', amount: { dice: '8d8' }, type: 'cold' }], onSaveSuccess: 'half' },
+    spell: {
+      level: 5,
+      school: 'evocation',
+      components: ['V', 'S', 'M'],
+      duration: 'instant',
+      upcast: { perSlotAbove: { damageDice: '1d8' } },
+    },
+  }),
+  A.action('holdMonster', {
+    icon: 'hold-monster',
+    tags: ['spell', 'harmful'],
+    economy: 'action',
+    costs: SLOT,
+    targeting: { type: 'creature', range: { ft: 90 }, count: 1, distinct: true },
+    resolution: { kind: 'save', ability: 'wis', dc: { spellSave: 'self' } },
+    outcomes: { onSaveFail: [{ e: 'applyStatus', to: 'target', status: 'holdPerson', duration: 'concentration' }] },
+    spell: {
+      level: 5,
+      upcast: { perSlotAbove: { targets: 1 } },
+      school: 'enchantment',
+      components: ['V', 'S', 'M'],
+      concentration: true,
+      duration: { minutes: 1 },
+    },
+  }),
+  A.action('wallOfStone', {
+    icon: 'wall-of-stone',
+    tags: ['spell'],
+    economy: 'action',
+    costs: SLOT,
+    targeting: { type: 'point', range: { ft: 120 } },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      once: [
+        {
+          e: 'hazard',
+          op: 'create',
+          hazard: 'wallOfStone',
+          at: 'point',
+          radius: { ft: 60 },
+          shape: 'line',
+          width: { ft: 1 },
+          duration: { minutes: 10 },
+        },
+      ],
+    },
+    spell: {
+      level: 5,
+      school: 'evocation',
+      components: ['V', 'S', 'M'],
+      concentration: true,
+      duration: { minutes: 10 },
+    },
+  }),
+  A.action('massCureWounds', {
+    icon: 'mass-cure-wounds',
+    tags: ['spell'],
+    economy: 'action',
+    costs: SLOT,
+    targeting: { type: 'creature', range: { ft: 60 }, count: 6, distinct: true },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'heal', amount: { sum: [{ dice: '5d8' }, SPELL_MOD] } }] },
+    spell: {
+      level: 5,
+      school: 'abjuration',
+      components: ['V', 'S'],
+      duration: 'instant',
+      upcast: { perSlotAbove: { damageDice: '1d8' } },
+    },
+  }),
+  A.action('greaterRestoration', {
+    icon: 'greater-restoration',
+    tags: ['spell'],
+    economy: 'action',
+    costs: SLOT,
+    targeting: { type: 'creature', range: 'touch' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: restoreOne(restorationOptions),
+    },
+    variants: restorationOptions.map((status) =>
+      A.variant('greaterRestoration', typeof status === 'string' ? status : status.group, {
+        targeting: { type: 'creature', range: 'touch', filter: { p: 'hasStatus', who: 'target', status } },
+        outcomes: { always: [{ e: 'removeStatus', from: 'target', status, count: 1 } satisfies Effect] },
+      }),
+    ),
+    spell: { level: 5, school: 'abjuration', components: ['V', 'S', 'M'], duration: 'instant' },
+  }),
+  A.action('flameStrike', {
+    icon: 'flame-strike',
+    tags: ['spell', 'harmful'],
+    economy: 'action',
+    costs: SLOT,
+    targeting: {
+      type: 'area',
+      shape: 'cylinder',
+      origin: 'point',
+      range: { ft: 60 },
+      size: { ft: 10 },
+      width: { ft: 40 },
+    },
+    resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
+    outcomes: {
+      onSaveFail: [
+        { e: 'damage', amount: { dice: '5d6' }, type: 'fire' },
+        { e: 'damage', amount: { dice: '5d6' }, type: 'radiant' },
+      ],
+      onSaveSuccess: 'half',
+    },
+    spell: {
+      level: 5,
+      school: 'evocation',
+      components: ['V', 'S', 'M'],
+      duration: 'instant',
+      upcast: { perSlotAbove: { damageDice: '1d6' } },
     },
   }),
   A.action('arcaneEye', {

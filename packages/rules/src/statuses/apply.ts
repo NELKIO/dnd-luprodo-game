@@ -49,7 +49,7 @@ function stackKey(def: StatusDef): string {
   return def.stacking?.key ?? def.id;
 }
 
-function isImmune(draft: GameState, target: EntityId, def: StatusDef, content: ContentBundle): boolean {
+export function isImmune(draft: GameState, target: EntityId, def: StatusDef, content: ContentBundle): boolean {
   const ids = new Set([def.id]);
   const groups = new Set<string>();
   for (const id of ids) {
@@ -472,6 +472,11 @@ export function removeStatuses(
   );
   let removed = 0;
   for (const s of hits.slice(0, count ?? hits.length)) {
+    if (count === 1 && content.statuses[s.statusId]?.levels && (s.level ?? 1) > 1) {
+      s.level = (s.level ?? 1) - 1;
+      emit(draft, out, { t: 'statusApplied', target: owner, statusId: s.statusId, instanceId: s.id });
+      return 1;
+    }
     if (removeStatusInstance(draft, owner, s.id, content, out)) removed += 1;
   }
   return removed;

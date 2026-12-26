@@ -14,7 +14,7 @@ export function savantOptions(content: ContentBundle): string[] {
 }
 
 // Shared by the creator and runtime progression; learning two spells does not mean preparing two more.
-export const WIZARD_PREPARED = [4, 5, 6, 7, 9, 10, 11, 12] as const;
+export const WIZARD_PREPARED = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21] as const;
 export const INVOCATION_MIN_LEVEL: Readonly<Record<string, number>> = {
   agonizingBlast: 2,
   repellingBlast: 2,
@@ -28,8 +28,11 @@ export const INVOCATION_MIN_LEVEL: Readonly<Record<string, number>> = {
   gazeOfTwoMinds: 5,
   masterOfMyriadForms: 5,
   whispersOfTheGrave: 7,
+  lifedrinker: 9,
+  visionsOfDistantRealms: 9,
+  devouringBlade: 12,
+  witchSight: 15,
 };
-
 export interface FeatPrerequisite {
   spellcasting?: true;
   armorProf?: 'light' | 'medium' | 'heavy' | 'shield';

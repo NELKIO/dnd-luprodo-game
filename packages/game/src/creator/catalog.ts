@@ -14,6 +14,7 @@ import {
   type Grant,
   INVOCATION_MIN_LEVEL,
   type ItemDef,
+  MAX_CHARACTER_LEVEL,
   SKILL_ABILITY,
   type Skill,
   savantOptions,
@@ -56,7 +57,9 @@ export function inspectTemplate(template: CreatureTemplate, bundle: ContentBundl
 }
 
 export { MAX_CHARACTER_LEVEL } from '@luprodo/rules';
-export const CREATOR_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+/** All levels supported by the builder. The web selector intentionally exposes 1–10. */
+export const CREATOR_LEVELS: readonly number[] = Array.from({ length: MAX_CHARACTER_LEVEL }, (_, i) => i + 1);
+export const MAX_PLAYABLE_LEVEL = 10;
 
 export { checkFeatPrerequisite, FEAT_PREREQUISITES, type FeatPrerequisite, INVOCATION_MIN_LEVEL } from '@luprodo/rules';
 
@@ -418,7 +421,19 @@ export function levelOptions(
         poolChoices.some((c) => list(c.from).includes(id) && (c.maxLevel === undefined || c.maxLevel >= circle))
       );
     });
-  const spells = filterLeveled(leveled);
+  const spells = filterLeveled(
+    features.includes('magicalSecrets')
+      ? [
+          ...leveled,
+          ...['clericSpells', 'wizardSpells', 'druidSpells'].map((from) => ({
+            c: 'spells' as const,
+            from,
+            count: 0,
+            maxLevel: spellSlots.length,
+          })),
+        ]
+      : leveled,
+  );
   const magicalDiscoveriesOptions = filterLeveled(discoveryChoices);
   const magicalDiscoveriesLimit = discoveryChoices.reduce((n, c) => n + c.count, 0);
   const magicalDiscoveriesSpells =

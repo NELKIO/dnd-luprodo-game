@@ -185,6 +185,8 @@ export function evaluateAiReaction(
     return damage >= 5 || hpRatio <= 0.65 ? acceptResult() : declineResult();
   }
 
+  if (prompt.reaction === 'heroicResolve' || prompt.reaction === 'illusorySelf' || prompt.reaction === 'retaliation')
+    return acceptResult();
   if (prompt.reaction === 'moonlightBlaze' || prompt.reaction === 'branchesOfTheTree') {
     const opponentId =
       prompt.trigger.actor && prompt.trigger.actor !== reactor.id ? prompt.trigger.actor : prompt.trigger.target;

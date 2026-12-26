@@ -27,6 +27,7 @@ import type { Session } from '../pipeline/session';
 import { checkStealthReveal, checkStealthRevealByObserver } from '../pipeline/stealth';
 import { circleInArea, EPS, mapProp, type ResolvedArea } from '../pipeline/targets';
 import { flatDistance, footprintRadius } from '../spatial/footprint';
+import { stonePanel } from '../spatial/walls';
 import { applyStatus, removeStatusInstance } from '../statuses/apply';
 import { resolveDuration } from '../statuses/duration';
 import { endStatusesOnEvent } from '../statuses/tick';
@@ -284,6 +285,7 @@ export function expireHazards(draft: GameState, out: GameEvent[], content?: Cont
   for (const h of [...draft.hazards]) {
     if (h.expiresAtRound === undefined || h.expiresAtRound > round) continue;
     draft.hazards.splice(draft.hazards.indexOf(h), 1);
+    if (h.hazard === 'wallOfStone') delete draft.props[h.id];
     emit(draft, out, {
       t: 'hazard',
       op: 'removed',
@@ -316,6 +318,22 @@ export function hazardTurn(
   const c = draft.entities[who];
   if (!c) return;
   for (const h of [...draft.hazards]) {
+    if (phase === 'turnStart' && h.hazard === 'cloudkill' && h.ownerId === who) {
+      const d = flatDistance(c.pos, h.center);
+      if (d > EPS)
+        moveHazard(
+          draft,
+          session,
+          who,
+          h.hazard,
+          {
+            ...h.center,
+            x: h.center.x + (3 * (h.center.x - c.pos.x)) / d,
+            z: h.center.z + (3 * (h.center.z - c.pos.z)) / d,
+          },
+          out,
+        );
+    }
     if (!touchesHazard(c, c.pos, h, session.content)) continue;
     runHazard(draft, session, h, who, phase === 'turnStart' ? 'onTurnStart' : 'onTurnEnd', out);
   }
@@ -395,6 +413,8 @@ export function afterEvents(
           content,
           h,
           ev.op === 'changed' &&
+            h.hazard !== 'cloudkill' &&
+            h.hazard !== 'dawn' &&
             h.hazard !== 'moonbeam' &&
             h.hazard !== 'waterySphere' &&
             h.hazard !== 'stormSphere' &&
@@ -425,7 +445,8 @@ export function damageProp(
   source: EntityId | undefined,
   out: GameEvent[],
 ): boolean {
-  const p = mapProp(session.map, propId);
+  const wall = draft.hazards.find((h) => h.id === propId);
+  const p = wall ? stonePanel(wall) : mapProp(session.map, propId);
   const def = p ? session.content.props?.[p.kind]?.breakable : undefined;
   const st = draft.props[propId];
   if (!p || !def || st?.destroyed || OBJECT_IMMUNE.includes(type) || amount <= 0) return false;
@@ -446,6 +467,11 @@ export function damageProp(
     change: { hp: 0, destroyed: true },
     fx: def.burst ? 'explode' : 'break',
   });
+  if (wall) {
+    draft.hazards.splice(draft.hazards.indexOf(wall), 1);
+    delete draft.props[propId];
+    emit(draft, out, { t: 'hazard', op: 'removed', hazard: wall });
+  }
   if (def.burst) session.burst(draft, def.burst, { ...p.pos }, source, out);
   if (p.hazardOnBreak && session.content.hazards[p.hazardOnBreak]) {
     runEffects(

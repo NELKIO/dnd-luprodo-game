@@ -49,6 +49,7 @@ const effectUnion = () =>
     }),
     z.strictObject({
       e: z.literal('heal'),
+      spendHitDie: z.string().optional(),
       to: SubjectSchema.optional(),
       amount: ValueExprSchema,
       upToPercentOfMax: z.number().positive().max(100).optional(),

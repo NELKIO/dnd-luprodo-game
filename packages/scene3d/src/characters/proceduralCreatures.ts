@@ -50,9 +50,17 @@ export type ProceduralSummonId =
   | 'primalBeastLand'
   | 'primalBeastLandTrained'
   | 'phantasmalBeast'
+  | 'youngObsidianDragon'
+  | 'draconicSpirit'
   | 'phantasmalFey';
 
 const SUMMON_ALIASES: Readonly<Record<string, ProceduralSummonId>> = {
+  youngObsidianDragon: 'youngObsidianDragon',
+  'proc:dragonObsidian': 'youngObsidianDragon',
+  draconicSpirit: 'draconicSpirit',
+  celestialSpirit: 'guardianOfFaith',
+  animatedObjectSwarm: 'constructSpirit',
+  arcaneHand: 'aberrantSpirit',
   guardianOfFaith: 'guardianOfFaith',
   'guardian-of-faith': 'guardianOfFaith',
   faithfulHound: 'faithfulHound',
@@ -111,6 +119,8 @@ export const PROCEDURAL_BEAST_DEFS: Record<ProceduralBeastForm, CharacterDef & {
 };
 
 export const PROCEDURAL_SUMMON_DEFS: Record<ProceduralSummonId, CharacterDef & { height: number }> = {
+  youngObsidianDragon: { base: 'proc:dragonObsidian', rig: 'procedural', scale: 1, radius: 0.97, height: 2.7 },
+  draconicSpirit: { base: 'proc:summon:draconicSpirit', rig: 'procedural', scale: 1, radius: 0.9, height: 2.7 },
   guardianOfFaith: { base: 'proc:summon:guardianOfFaith', rig: 'procedural', scale: 1, radius: 0.64, height: 2.38 },
   faithfulHound: { base: 'proc:summon:faithfulHound', rig: 'procedural', scale: 1, radius: 0.48, height: 1.05 },
   giantInsect: { base: 'proc:summon:giantInsect', rig: 'procedural', scale: 1, radius: 0.68, height: 1.38 },
@@ -1029,6 +1039,55 @@ export function createProceduralSummonCharacter(
   const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [] };
 
   switch (summonId) {
+    case 'youngObsidianDragon':
+    case 'draconicSpirit': {
+      const ghost = summonId === 'draconicSpirit';
+      parts.wingSpeed = 1.6;
+      parts.hoverAmp = 0.07;
+      const scales = b.mat({ color: ghost ? '#247da3' : '#271d36', metalness: 0.5, roughness: 0.38 });
+      const ember = b.mat({
+        color: ghost ? '#a0fffe' : '#ff7935',
+        emissive: ghost ? '#0c94db' : '#cc3208',
+        emissiveIntensity: 1.4,
+        side: THREE.DoubleSide,
+      });
+      b.mesh(body, 'haunches', new THREE.DodecahedronGeometry(0.81).scale(0.9, 1, 1.37), scales, [0, 1.02, 0]);
+      b.mesh(body, 'neck', new THREE.CylinderGeometry(0.29, 0.5, 1.2, 7).rotateX(0.61), scales, [0, 1.63, 0.69]);
+      const head = new THREE.Group();
+      head.position.set(0, 2.14, 1.07);
+      body.add(head);
+      parts.head = head;
+      b.mesh(head, 'jaws', new THREE.DodecahedronGeometry(0.4).scale(1, 0.8, 1.65), scales, [0, 0, 0.16]);
+      for (const s of [-1, 1]) {
+        b.mesh(head, 'horn', new THREE.ConeGeometry(0.13, 0.7, 5).rotateX(-0.67), ember, [s * 0.23, 0.29, -0.17]);
+        b.mesh(head, 'eye', new THREE.OctahedronGeometry(0.085), ember, [s * 0.31, 0.07, 0.37]);
+        for (const z of [-0.5, 0.48])
+          b.mesh(body, 'claw', new THREE.CylinderGeometry(0.17, 0.23, 0.78, 5), scales, [s * 0.46, 0.41, z]);
+        const wing = new THREE.Group();
+        wing.position.set(0.42 * s, 1.46, 0);
+        body.add(wing);
+        if (s < 0) parts.leftWing = wing;
+        else parts.rightWing = wing;
+        const membrane = new THREE.BufferGeometry();
+        membrane.setAttribute(
+          'position',
+          new THREE.Float32BufferAttribute(
+            [0, 0, 0, s * 1.12, 1.1, 0, s * 2.15, 0.38, -0.65, s * 1.26, 0.13, -0.83, s * 0.52, -0.24, -1.03],
+            3,
+          ),
+        );
+        membrane.setIndex([0, 1, 3, 1, 2, 3, 0, 3, 4]);
+        membrane.computeVertexNormals();
+        b.mesh(wing, 'wing', membrane, ember);
+        b.mesh(wing, 'spar', new THREE.CylinderGeometry(0.07, 0.14, 1.56, 6).rotateZ(-s * 0.8), scales, [
+          s * 0.55,
+          0.54,
+          0,
+        ]);
+      }
+      b.mesh(body, 'tail', new THREE.ConeGeometry(0.4, 2.15, 7).rotateX(-1.85), scales, [0, 0.78, -1.41]);
+      break;
+    }
     case 'guardianOfFaith': {
       parts.baseY = 0.22;
       parts.hoverAmp = 0.08;

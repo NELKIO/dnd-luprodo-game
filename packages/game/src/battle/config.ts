@@ -11,6 +11,7 @@ import { inferProfile } from '../ai/tactics';
 import { type CharacterAppearance, isCharacterAppearance } from '../creator/appearance';
 import {
   type CharacterDraft,
+  MAX_PLAYABLE_LEVEL,
   sanitizeCharacterName,
   type ValidationResult,
   validateCharacterDraft,
@@ -169,6 +170,7 @@ export function validateBattleConfig(config: BattleConfig, content: ContentBundl
         error(`${path}.displayName`, 'invalid');
       const source = slot.source;
       if (source?.kind === 'custom') {
+        if (source.draft?.level > MAX_PLAYABLE_LEVEL) error(`${path}.source.draft.level`, 'outOfRange');
         for (const e of validateCharacterDraft(source.draft, content).errors)
           errors.push({ ...e, field: `${path}.source.draft.${e.field}` });
       } else if (

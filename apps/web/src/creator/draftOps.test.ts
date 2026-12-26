@@ -543,7 +543,10 @@ describe('character creator draftOps', () => {
     lock = valid(setLevel(content, lock, 5));
     expect(levelOptions(content, lock)?.invocations).not.toContain('whispersOfTheGrave');
     lock = valid(setLevel(content, lock, 7));
+    expect(levelOptions(content, lock)?.invocations).not.toContain('lifedrinker');
+    lock = valid(setLevel(content, lock, 9));
     expect(levelOptions(content, lock)?.invocations).toEqual(catalog.invocations.map((f) => f.id));
+    expect(lock.invocationIds).toHaveLength(7);
     lock = valid(setLevel(content, lock, 5));
     lock = valid(toggleInvocation(content, lock, 'thirstingBlade'));
     expect(lock.invocationIds).toHaveLength(5);

@@ -540,10 +540,10 @@ describe('battle lobby model', () => {
 
   it('autoMatchBetaTeam scales cleanly for Level 6, 7 and 8 parties across arenas', () => {
     const base = createInitialBattleConfig(content);
-    const makeParty = (level: 5 | 6 | 7 | 8, arenaId = 'throneHall') => {
+    const makeParty = (level: 5 | 6 | 7 | 8 | 9 | 10, arenaId = 'throneHall') => {
       let cfg = { ...base, arenaId, alpha: [] as typeof base.alpha };
       for (const id of ['vanguard', 'shadowblade', 'sunCleric', 'arcaneEvoker'] as const) {
-        const draft = { ...createArchetypeDraft(id, content), level };
+        const draft = createArchetypeDraft(id, content, { level });
         cfg = { ...cfg, alpha: [...cfg.alpha, makeCustomSlot(cfg, 'alpha', draft)] };
       }
       return cfg;
@@ -586,6 +586,12 @@ describe('battle lobby model', () => {
     expect(summarizeTeam(lv8.beta, content).totalCr).toBeGreaterThanOrEqual(19);
     expect(summarizeTeam(bridge8.beta, content).totalCr).toBeGreaterThanOrEqual(19);
 
+    for (const level of [9, 10] as const) {
+      const matched = autoMatchBetaTeam(makeParty(level), content, 0);
+      expect(validateBattleConfig(matched, content).errors).toEqual([]);
+      expect(summarizeTeam(matched.beta, content).totalCr).toBeGreaterThanOrEqual(24);
+    }
+
     // Solo fragile L7 caster must not trigger eliteShowcaseBonus (alpha.totalPower < 8)
     const soloParty = {
       ...base,
@@ -603,7 +609,12 @@ describe('battle lobby model', () => {
     expect(summarizeTeam(leveledBeta.beta, content).totalCr).toBeGreaterThan(0.5);
   });
 
-  it('resolves class archetypes and Academy heroes at any level 1–8 and creates valid scaled slots', () => {
+  it('resolves class archetypes and Academy heroes at any level 1–10 and creates valid scaled slots', () => {
+    for (const level of [9, 10, 11, 16]) {
+      const expected = Math.min(level, 10);
+      expect(resolveClassArchetypes(content, level).map((a) => a.level)).toEqual(Array(12).fill(expected));
+      expect(resolveAcademyHeroes(content, level).map((a) => a.level)).toEqual(Array(8).fill(expected));
+    }
     const lv1Classes = resolveClassArchetypes(content, 1);
     const lv8Classes = resolveClassArchetypes(content, 8);
     expect(lv1Classes).toHaveLength(12);

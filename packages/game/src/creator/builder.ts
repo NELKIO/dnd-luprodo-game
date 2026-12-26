@@ -43,6 +43,7 @@ export {
   type LevelSelections,
   levelOptions,
   MAX_CHARACTER_LEVEL,
+  MAX_PLAYABLE_LEVEL,
   type ResolvedFeatSlot,
   spellLevel,
 } from './catalog';
@@ -324,7 +325,7 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   check('maneuverIds', opts.maneuvers, opts.maneuverLimit, true);
   check('invocationIds', opts.invocations, opts.invocationLimit, true);
   if (
-    (opts.invocationIds.includes('thirstingBlade') || opts.invocationIds.includes('eldritchSmite')) &&
+    opts.invocationIds.some((id) => ['thirstingBlade', 'eldritchSmite', 'lifedrinker'].includes(id)) &&
     !opts.invocationIds.includes('pactOfTheBlade')
   )
     error('invocationIds', 'required', { feature: 'pactOfTheBlade' });
@@ -1352,7 +1353,12 @@ export function createArchetypeDraft(
       .slice(0, opts.cantripLimit);
   }
   if (opts.spellLimit > 0) {
-    const preferred = 'spells' in preset ? preset.spells : [];
+    const preferred = [
+      ...(opts.spellSlots.length >= 5
+        ? ['coneOfCold', 'massCureWounds', 'synapticStatic', 'holdMonster', 'flameStrike']
+        : []),
+      ...('spells' in preset ? preset.spells : []),
+    ];
     d.spells = fillArchetypeSpells(
       content,
       preferred,

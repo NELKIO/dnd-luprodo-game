@@ -70,6 +70,20 @@ import {
 } from './tactics';
 
 const VALUABLE_CONCENTRATION = new Set([
+  'holdMonster',
+  'dominatePerson',
+  'wallOfForce',
+  'wallOfStone',
+  'cloudkill',
+  'insectPlague',
+  'bigbysHand',
+  'summonDragon',
+  'summonCelestial',
+  'circleOfPower',
+  'animateObjects',
+  'holyWeapon',
+  'conjureElemental',
+  'dawn',
   'haste',
   'spiritGuardians',
   'moonbeam',
@@ -721,6 +735,42 @@ function evaluateOffenseFrom(
       continue;
     }
 
+    if (t.type === 'point' && ['cloudkill', 'insectPlague', 'conjureElemental', 'dawn'].includes(def.id)) {
+      const radius = toMeters({ ft: def.id === 'dawn' ? 30 : def.id === 'conjureElemental' ? 10 : 20 });
+      for (const enemy of hostiles) {
+        const point = enemy.pos;
+        if ([simActor, ...allies].some((a) => flatDistance(a.pos, point) <= radius + 1)) continue;
+        if (!validateAction(simS, actor.id, def.id, { point }, u.opts, content, map).ok) continue;
+        const victims = hostiles.filter((e) => flatDistance(e.pos, point) <= radius);
+        out.push({
+          cmd: makeActionCmd(actor.id, u, { point }),
+          score: 38 * victims.length - slotPenalty,
+          tag: `aoe:${def.id}`,
+        });
+      }
+      continue;
+    }
+    if (t.type === 'point' && (def.id === 'wallOfForce' || def.id === 'wallOfStone')) {
+      // Cut off a distant group, without walling the party off from its current target.
+      const sorted = [...hostiles].sort((a, b) => flatDistance(a.pos, pos) - flatDistance(b.pos, pos));
+      const front = sorted[0],
+        back = sorted.at(-1);
+      if (!front || !back || sorted.length < 3 || flatDistance(back.pos, pos) - flatDistance(front.pos, pos) < 6)
+        continue;
+      const dx = back.pos.x - pos.x,
+        dz = back.pos.z - pos.z,
+        d = flatDistance(pos, back.pos);
+      const spec = {
+        point: { x: back.pos.x - (3 * dx) / d, z: back.pos.z - (3 * dz) / d, y: back.pos.y },
+        direction: { x: -dz / d, y: 0, z: dx / d },
+      };
+      const behind = (c: Creature) => (c.pos.x - spec.point.x) * dx + (c.pos.z - spec.point.z) * dz > 0;
+      if (allies.some(behind) || !validateAction(simS, actor.id, def.id, spec, u.opts, content, map).ok) continue;
+      const cut = hostiles.filter(behind).length;
+      if (cut > 1)
+        out.push({ cmd: makeActionCmd(actor.id, u, spec), score: 20 * cut - slotPenalty, tag: `aoe:${def.id}` });
+      continue;
+    }
     if (def.id === 'wallOfFire' && t.type === 'point') {
       const maxRange = toMeters(t.range) + 1;
       const near = hostiles.filter((e) => flatDistance(pos, e.pos) <= maxRange);
@@ -1387,12 +1437,6 @@ export function scoreCandidates(
     const always = def.outcomes.always ?? [];
     const outcomes = allOutcomes(def);
     if (AI_SKIP_SELF_BUFFS.has(def.id)) continue;
-
-    // Бесплатное самоочищение монаха (Самовосстановление) от очарования/испуга/отравления.
-    if (def.id === 'selfRestorationCleanse' && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
-      candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 105, tag: 'buff:selfRestorationCleanse' });
-      continue;
-    }
 
     // В Упругой сфере не жжём атакующие/ауральные селф-баффы, призывы и ресурсы.
     if (isResilientSphere) continue;

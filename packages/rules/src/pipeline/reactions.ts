@@ -23,6 +23,7 @@ import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
 import {
   collectModifiers,
+  hasDazedActionCap,
   hasDirectTag,
   hasFreedomOfMovement,
   isBanished,
@@ -33,6 +34,7 @@ import { isDifficultTerrain } from '../spatial/compileMap';
 import { creatureDistance, flatDistance } from '../spatial/footprint';
 import { pathCost } from '../spatial/nav';
 import { facingBetween } from '../spatial/vision';
+import { wallBlocks } from '../spatial/walls';
 import { removeStatuses } from '../statuses/apply';
 import type { CondResult, ContentBundle } from '../types/content';
 import type { EntityId, Vec3 } from '../types/core';
@@ -197,7 +199,12 @@ function terrainCost(
   const c = state.entities[who];
   if (!c || path.length < 2) return 0;
   const ignoreDifficult =
-    hasFreedomOfMovement(state, c, content) || hasDirectTag(state, c, content, 'ignoreDifficultTerrain');
+    hasFreedomOfMovement(state, c, content) ||
+    hasDirectTag(state, c, content, 'ignoreDifficultTerrain') ||
+    (c.features.includes('acrobaticMovement') &&
+      collectModifiers(state, who, content, { skipAuras: true }).some(
+        ({ mod }) => mod.m === 'tag' && mod.tags.includes('ignoreDifficultTerrain'),
+      ));
   const difficultHazard = (p: Vec3) =>
     !ignoreDifficult &&
     state.hazards.some((h) => content.hazards[h.hazard]?.difficultTerrain && touchesHazard(c, p, h, content));
@@ -275,6 +282,10 @@ export function movementCost(
   drag?: string[],
 ): number {
   const c = state.entities[who];
+  for (const [i, p] of path.entries()) {
+    const prev = path[i - 1];
+    if (prev && wallBlocks(state, content, prev, p, 'blocksMovement')) return Number.POSITIVE_INFINITY;
+  }
   return c ? movementPlan(state, content, map, c, path, drag).cost : 0;
 }
 
@@ -284,8 +295,11 @@ export function validateMove(s: GameState, move: MoveSpec, content: ContentBundl
   if (!c) return { ok: false, reasons: [{ code: 'noActor' }] };
   const turn = s.combat?.turn;
   if (turn && turn.actorId !== c.id) return { ok: false, reasons: [{ code: 'notYourTurn' }] };
+  const need = movementCost(s, content, map, c.id, normalizePath(c, move.path), move.drag);
+  if (!Number.isFinite(need)) return { ok: false, reasons: [{ code: 'notEnoughMovement' }] };
   if (turn) {
-    const need = movementCost(s, content, map, c.id, normalizePath(c, move.path), move.drag);
+    if ((turn.actionUsed > 0 || turn.bonusUsed) && hasDazedActionCap(s, c, content))
+      return { ok: false, reasons: [{ code: 'notEnoughMovement' }] };
     if (need > turn.movementLeft + EPS)
       return { ok: false, reasons: [{ code: 'notEnoughMovement', params: { need, left: turn.movementLeft } }] };
   }

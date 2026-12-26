@@ -165,6 +165,8 @@ function eligible(
 ): boolean {
   const content = session.content;
   if (c.life.state !== 'alive') return false;
+  if (def.id === 'heroicResolve' && (!ctx.roll || ctx.roll.who !== c.id || ctx.roll.auto || isSuccess(ctx.roll)))
+    return false;
   if (def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind') {
     const roll = ctx.roll;
     if (!roll || roll.who !== c.id || roll.kind !== 'check' || isSuccess(roll)) return false;
@@ -234,8 +236,9 @@ function payAndRun(
   const turn = draft.combat?.turn;
   const hellishUseSlot = def.id === 'hellishRebuke' && !canPay(draft, c, 'hellishRebuke', 1);
   const payOnSuccess = def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind';
+  const spellBreaker = def.id === 'counterspell' && c.features.includes('spellBreaker');
   for (const cost of def.cost) {
-    if (payOnSuccess) continue;
+    if (payOnSuccess || (spellBreaker && cost.res === 'spellSlot')) continue;
     if (hellishUseSlot && cost.res === 'hellishRebuke') {
       spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
       if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
@@ -270,6 +273,10 @@ function payAndRun(
     out,
     ctx.roll ? { roll: ctx.roll } : undefined,
   );
+  if (spellBreaker && ctx.interrupted) {
+    spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
+    if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
+  }
   if (ctx.roll) refreshRoll(draft, session.content, ctx);
   if (payOnSuccess && ctx.roll && isSuccess(ctx.roll)) {
     for (const cost of def.cost) spend(draft, c.id, cost.res, cost.amount, undefined, out);

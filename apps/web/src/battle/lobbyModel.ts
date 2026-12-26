@@ -18,6 +18,7 @@ import {
   listAvailableEnemies,
   listAvailableHeroes,
   listEncounterPresets,
+  MAX_PLAYABLE_LEVEL,
   PRESET_ACADEMY_HEROES,
   PRESET_CLASS_ARCHETYPES,
   sanitizeCharacterName,
@@ -30,7 +31,7 @@ export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
 export type SlotController = (typeof CONTROLLERS)[number];
 export const MAX_ALPHA_SLOTS = 4;
 export const MAX_BETA_SLOTS = 6;
-export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] as const;
 
 export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
   'highGroundAdvantage',
@@ -176,7 +177,7 @@ function resolvePresetList<
   return presets.map((preset) => {
     const resolvedLevel =
       levelOverride !== undefined && Number.isFinite(levelOverride)
-        ? Math.max(1, Math.min(8, Math.trunc(levelOverride)))
+        ? Math.max(1, Math.min(MAX_PLAYABLE_LEVEL, Math.trunc(levelOverride)))
         : preset.level;
     let hp = 0;
     let ac = 10;
@@ -204,7 +205,8 @@ function resolvePresetList<
 
 /** Все 8 именных героев Академии Лупродо с кэшированными ОЗ и КД (с опциональным уровнем 1–8). */
 export function resolveAcademyHeroes(content: ContentBundle, level?: number): PresetHeroInfo<AcademyHeroId>[] {
-  const key = level !== undefined && Number.isFinite(level) ? Math.max(1, Math.min(8, Math.trunc(level))) : 0;
+  const key =
+    level !== undefined && Number.isFinite(level) ? Math.max(1, Math.min(MAX_PLAYABLE_LEVEL, Math.trunc(level))) : 0;
   let byLevel = academyHeroCache.get(content);
   if (!byLevel) {
     byLevel = new Map();
@@ -219,7 +221,8 @@ export function resolveAcademyHeroes(content: ContentBundle, level?: number): Pr
 
 /** Все 12 классовых архетипов D&D 2024 с кэшированными ОЗ и КД (на любом уровне 1–8). */
 export function resolveClassArchetypes(content: ContentBundle, level?: number): PresetHeroInfo<ClassArchetypeId>[] {
-  const key = level !== undefined && Number.isFinite(level) ? Math.max(1, Math.min(8, Math.trunc(level))) : 0;
+  const key =
+    level !== undefined && Number.isFinite(level) ? Math.max(1, Math.min(MAX_PLAYABLE_LEVEL, Math.trunc(level))) : 0;
   let byLevel = classArchetypeCache.get(content);
   if (!byLevel) {
     byLevel = new Map();
@@ -549,6 +552,7 @@ const AUTO_THEMES: readonly AutoTheme[] = [
 export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> = {
   academyHall: {
     templateIds: [
+      'eclipseGrandWarlock',
       'rivalCaptain',
       'rivalMage',
       'rivalArcher',
@@ -564,6 +568,7 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   provincialRoad: {
     templateIds: [
+      'frostGiantJarlkyn',
       'bandit',
       'scout',
       'wolf',
@@ -579,6 +584,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   throneHall: {
     templateIds: [
+      'astralDreadKnight',
+      'eclipseGrandWarlock',
       'royalGuard',
       'spellbreakerKnight',
       'battleMage',
@@ -594,6 +601,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   astralBridge: {
     templateIds: [
+      'youngObsidianDragon',
+      'astralDreadKnight',
       'rivalCaptain',
       'rivalMage',
       'rivalArcher',
@@ -610,6 +619,7 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   caravanAmbush: {
     templateIds: [
+      'frostGiantJarlkyn',
       'caravanCaptain',
       'caravanMage',
       'caravanGuard',
@@ -626,6 +636,7 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   trialCourtyard: {
     templateIds: [
+      'youngObsidianDragon',
       'corvinGast',
       'lissaMagpie',
       'bandit',
@@ -650,6 +661,14 @@ const HERO_LEVEL_POWER: Record<number, number> = {
   6: 3.9,
   7: 4.85,
   8: 5.85,
+  9: 7.1,
+  10: 8.3,
+  11: 10,
+  12: 11.4,
+  13: 13.2,
+  14: 14.8,
+  15: 16.8,
+  16: 18.6,
 };
 
 const HERO_EXPECTED_HP: Record<number, number> = {
@@ -661,6 +680,14 @@ const HERO_EXPECTED_HP: Record<number, number> = {
   6: 50,
   7: 58,
   8: 66,
+  9: 74,
+  10: 82,
+  11: 90,
+  12: 98,
+  13: 106,
+  14: 114,
+  15: 122,
+  16: 130,
 };
 
 const UNIQUE_NAMED_ENEMIES = new Set([
@@ -677,6 +704,10 @@ const UNIQUE_NAMED_ENEMIES = new Set([
   'eclipsePaladin',
   'primordialBehemoth',
   'highInquisitor',
+  'astralDreadKnight',
+  'frostGiantJarlkyn',
+  'eclipseGrandWarlock',
+  'youngObsidianDragon',
 ]);
 
 function maxReachablePower(eligible: readonly AutoEnemyCandidate[], count: number, maxCopiesDefault: number): number {
@@ -740,8 +771,8 @@ function measureAlphaStrength(slots: readonly CombatantSlot[], content: ContentB
     const rawLevel =
       slot.source.kind === 'custom'
         ? slot.source.draft.level
-        : (st.level ?? (st.cr !== undefined ? Math.max(1, Math.min(8, Math.round(st.cr * 1.5))) : 3));
-    const level = Number.isFinite(rawLevel) ? Math.max(1, Math.min(8, Math.round(rawLevel))) : 3;
+        : (st.level ?? (st.cr !== undefined ? Math.max(1, Math.min(MAX_PLAYABLE_LEVEL, Math.round(st.cr * 1.5))) : 3));
+    const level = Number.isFinite(rawLevel) ? Math.max(1, Math.min(MAX_PLAYABLE_LEVEL, Math.round(rawLevel))) : 3;
     const expectedHp = HERO_EXPECTED_HP[level] ?? 24;
     const safeHp = Number.isFinite(st.hp) && st.hp > 0 ? st.hp : expectedHp;
     const safeAc = Number.isFinite(st.ac) && st.ac > 0 ? st.ac : 14;
@@ -839,7 +870,22 @@ export function autoMatchBetaTeam(
 
   // Потолок одиночного врага, чтобы герои 1–2 уровня не гибли от одного удара босса ПО 2–5.
   const maxSingleCr = alpha.avgLevel <= 1.35 ? 0.5 : alpha.avgLevel <= 2.3 ? 1.1 : 99;
-  const minPreferredCr = alpha.avgLevel >= 6.5 ? 2 : alpha.avgLevel >= 4.2 ? 1 : alpha.avgLevel >= 3.2 ? 0.5 : 0;
+  const minPreferredCr =
+    alpha.avgLevel >= 14.5
+      ? 11
+      : alpha.avgLevel >= 12.5
+        ? 9
+        : alpha.avgLevel >= 10.5
+          ? 7
+          : alpha.avgLevel >= 8.5
+            ? 5
+            : alpha.avgLevel >= 6.5
+              ? 2
+              : alpha.avgLevel >= 4.2
+                ? 1
+                : alpha.avgLevel >= 3.2
+                  ? 0.5
+                  : 0;
 
   let eligible = pool.filter((e) => e.effectiveCr <= maxSingleCr);
   if (eligible.length === 0) eligible = pool;
@@ -937,21 +983,23 @@ export function autoMatchBetaTeam(
       );
       const softCrPenalty = cand.effectiveCr < softMinCr ? -0.95 * (softMinCr - cand.effectiveCr) : 0;
       const eliteShowcaseBonus =
-        alpha.totalPower >= 8 && alpha.avgLevel >= 6 && chosen.length === 0 && cand.effectiveCr >= 4
-          ? profileSet?.has(cand.templateId)
-            ? normVariant === 0
-              ? 0.9
-              : 0.25
-            : normVariant === 0
-              ? 0.45
-              : 0.1
-          : alpha.totalPower >= 8 &&
-              alpha.avgLevel >= 4.2 &&
-              chosen.length === 0 &&
-              profileSet?.has(cand.templateId) &&
-              cand.effectiveCr >= 3
-            ? 0.55
-            : 0;
+        alpha.avgLevel >= 9 && chosen.length === 0 && cand.effectiveCr >= alpha.avgLevel - 1
+          ? 2.2
+          : alpha.totalPower >= 8 && alpha.avgLevel >= 6 && chosen.length === 0 && cand.effectiveCr >= 4
+            ? profileSet?.has(cand.templateId)
+              ? normVariant === 0
+                ? 0.9
+                : 0.25
+              : normVariant === 0
+                ? 0.45
+                : 0.1
+            : alpha.totalPower >= 8 &&
+                alpha.avgLevel >= 4.2 &&
+                chosen.length === 0 &&
+                profileSet?.has(cand.templateId) &&
+                cand.effectiveCr >= 3
+              ? 0.55
+              : 0;
       // Ротация кандидатов при повторных кликах «Автоподбор», чтобы L8 давал разные валидные составы.
       const jitter =
         normVariant === 0

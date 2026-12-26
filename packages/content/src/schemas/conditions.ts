@@ -86,7 +86,13 @@ const predicateUnion = z.union([
     level: z.number().int().min(1).max(9).optional(),
   }),
   z.strictObject({
-    p: z.enum(['canReact', 'canSee', 'isConcentrating', 'inCombat', 'isOwnTurn']),
+    p: z.literal('isConcentrating'),
+    who: SubjectSchema,
+    schools: z.array(z.string()).optional(),
+    actions: z.array(z.string()).optional(),
+  }),
+  z.strictObject({
+    p: z.enum(['canReact', 'canSee', 'inCombat', 'isOwnTurn']),
     who: SubjectSchema,
     target: SubjectSchema.optional(),
   }),

@@ -19,6 +19,12 @@ export function healEffect(
 ): void {
   const target = subjectOf(ctx, effect.to, 'target');
   if (draft.entities[target]?.life.state === 'dead') return;
+  if (effect.spendHitDie) {
+    const c = requireCreature(draft, target);
+    const cl = c.classes.find((cl) => cl.classId === effect.spendHitDie);
+    if (!cl || c.hp.current >= c.hp.max || (cl.hitDiceSpent ?? 0) >= cl.level) return;
+    cl.hitDiceSpent = (cl.hitDiceSpent ?? 0) + 1;
+  }
   let amount = evaluateValue(effect.amount, valueContext(draft, content, ctx), draft.rng);
   if (effect.upToPercentOfMax !== undefined) {
     const hp = requireCreature(draft, target).hp;

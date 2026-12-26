@@ -120,6 +120,10 @@ export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'shadowBladeMaster', cr: 6, role: 'skirmisher' },
   { templateId: 'abyssalArchmage', cr: 7, role: 'caster' },
   { templateId: 'highInquisitor', cr: 7, role: 'boss' },
+  { templateId: 'astralDreadKnight', cr: 8, role: 'tank' },
+  { templateId: 'frostGiantJarlkyn', cr: 8, role: 'melee' },
+  { templateId: 'eclipseGrandWarlock', cr: 9, role: 'caster' },
+  { templateId: 'youngObsidianDragon', cr: 10, role: 'boss' },
 ] as const;
 
 export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
@@ -241,5 +245,19 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     recommendedLevel: 8,
     tier: 'elite',
     templateIds: ['highInquisitor', 'abyssalArchmage', 'eclipsePaladin', 'shadowBladeMaster'],
+  },
+  {
+    id: 'obsidianRoost',
+    nameKey: 'ui.lobby.enc.obsidianRoost',
+    recommendedLevel: 9,
+    tier: 'elite',
+    templateIds: ['youngObsidianDragon', 'eclipseGrandWarlock', 'astralDreadKnight'],
+  },
+  {
+    id: 'frostRaiders',
+    nameKey: 'ui.lobby.enc.frostRaiders',
+    recommendedLevel: 10,
+    tier: 'elite',
+    templateIds: ['frostGiantJarlkyn', 'frostGiantJarlkyn', 'eclipseGrandWarlock', 'astralDreadKnight'],
   },
 ] as const;

@@ -87,6 +87,7 @@ export type GameEventBody =
   | { t: 'tempHp'; target: EntityId; amount: number }
   | { t: 'statusApplied'; target: EntityId; statusId: StatusId; instanceId: string }
   | { t: 'statusRemoved'; target: EntityId; statusId: StatusId; instanceId: string }
+  | { t: 'legendaryAction'; who: EntityId; actionId: ActionId; cost: number }
   | { t: 'resource'; who: EntityId; res: ResourceId; delta: number; level?: number }
   | { t: 'hazard'; op: 'created' | 'changed' | 'removed'; hazard: HazardInstance }
   | { t: 'prop'; prop: PropId; change: Partial<PropState>; fx?: 'explode' | 'open' | 'unlock' | 'break' }

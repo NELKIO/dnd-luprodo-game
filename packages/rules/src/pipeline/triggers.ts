@@ -50,6 +50,7 @@ function triggersOf(c: Creature, content: ContentBundle): OwnedTrigger[] {
       out.push({ key: `feature:${id}#${i}`, trigger });
     });
   }
+  // Status boundary triggers already run in tickStatuses. Only features need dispatch here.
   for (const inst of c.statuses) {
     (content.statuses[inst.statusId]?.triggers ?? []).forEach((trigger, i) => {
       out.push({
@@ -76,6 +77,7 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
   const los = lineOfSightFn(draft, session.map);
   let fired = 0;
   for (const { key, trigger: t, source, saveAction, slotLevel } of triggersOf(c, content)) {
+    if ((f.on === 'turnStart' || f.on === 'turnEnd') && key.startsWith('status:')) continue;
     if (t.on !== f.on || (t.as !== undefined && t.as !== f.as)) continue;
     const guard = `${f.who}|${key}`;
     if (session.active.has(guard)) continue;

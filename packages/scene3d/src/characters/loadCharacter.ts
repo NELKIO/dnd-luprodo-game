@@ -121,6 +121,7 @@ function cadet(
  * Цвета `from` — средние цвета ячеек атласа KayKit (см. отчёт), `to` — палитра сеттинга.
  */
 export const CHARACTER_DEFS: Record<string, CharacterDef> = {
+  'proc:dragonObsidian': PROCEDURAL_SUMMON_DEFS.youngObsidianDragon,
   'kairen-irsan': cadet('Knight', 0.8, 0.38, {
     bodyType: 'athletic',
     hairStyle: 'short',
@@ -599,7 +600,9 @@ export function characterDefFor(c: Pick<Creature, 'id' | 'modelKey'>): { key: st
 }
 
 /** Модели, нужные для всех персонажей среза. */
-export const CHARACTER_MODELS = [...new Set([...Object.values(CHARACTER_DEFS), FALLBACK].map((d) => d.base))];
+export const CHARACTER_MODELS = [
+  ...new Set([...Object.values(CHARACTER_DEFS), FALLBACK].filter((d) => d.rig !== 'procedural').map((d) => d.base)),
+];
 
 const martial: ClipMap = {
   attack_heavy: {

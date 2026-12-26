@@ -192,6 +192,27 @@ const invocations = [
       },
     ],
   }),
+  A.feature('lifedrinker', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'attackHit',
+        as: 'actor',
+        limit: once,
+        if: {
+          all: [
+            { p: 'action', id: 'pactBladeStrike' },
+            { p: 'hasFeature', who: 'self', feature: 'pactOfTheBlade' },
+          ],
+        },
+        do: [
+          { e: 'damage', to: 'target', type: 'necrotic', amount: { dice: '1d6' } },
+          { e: 'heal', to: 'self', spendHitDie: 'warlock', amount: { sum: [{ dice: '1d8' }, { abilityMod: 'con' }] } },
+        ],
+      },
+    ],
+  }),
+  active('visionsOfDistantRealms', 'arcaneEye'),
   active('oneWithShadows', 'oneWithShadowsCast'),
   A.feature('whispersOfTheGrave', {
     origin: 'class',
@@ -918,9 +939,22 @@ export const classOptionPatches = {
     druid: { levels: progression('druid', { 1: choose('primalOrders', 'primalOrder', 1) }, 'wildResurgence') },
     fighter: { levels: progression('fighter', {}, 'tacticalShift') },
     warlock: {
-      levels: progression('warlock', { 1: invocation(1), 2: invocation(2), 5: invocation(2), 7: invocation(1) }),
+      levels: progression('warlock', {
+        1: invocation(1),
+        2: invocation(2),
+        5: invocation(2),
+        7: invocation(1),
+        9: invocation(1),
+        12: invocation(1),
+        15: invocation(1),
+      }),
     },
-    sorcerer: { levels: progression('sorcerer', { 2: choose('metamagicOptions', 'metamagic', 2) }) },
+    sorcerer: {
+      levels: progression('sorcerer', {
+        2: choose('metamagicOptions', 'metamagic', 2),
+        10: choose('metamagicOptions', 'metamagic', 2),
+      }),
+    },
   },
   // Colossus Slayer is already implemented in rollPacket, before HP loss. An attackHit trigger
   // would double it and incorrectly qualify the first hit on a full-health enemy.
