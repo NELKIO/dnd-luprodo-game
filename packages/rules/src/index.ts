@@ -116,6 +116,12 @@ export {
   validateReactionDecision,
 } from './pipeline/resolve';
 export {
+  CUNNING_STRIKE_COSTS,
+  canUseMagicItem,
+  maxAttunementSlots,
+  sneakAttackDiceCount,
+} from './pipeline/rogue14';
+export {
   type MoveSpec,
   type PipelineOp,
   PipelinePause,

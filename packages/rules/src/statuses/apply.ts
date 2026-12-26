@@ -24,13 +24,14 @@ import {
   revertHeroesFeastHp,
 } from '../combat/curses6';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
+import { lift, release } from '../combat/seventh';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import type { EffectHooks } from '../effects/context';
 import { executeEffects } from '../effects/execute';
 import { emit } from '../events/emit';
 import { collectModifiers, hasFreedomOfMovement, isEnclosedSphere } from '../modifiers/collect';
-import { requireCreature } from '../queries/creature';
+import { featuresOf, requireCreature } from '../queries/creature';
 import type { ContentBundle, DurationSpec, EventType, StatusDef } from '../types/content';
 import type { EntityId, Size, StatusId, Subject } from '../types/core';
 import type { GameEvent } from '../types/events';
@@ -200,7 +201,8 @@ export function applyStatus(
   const duration = resolveDuration(spec, roles, draft);
   const key = stackKey(def);
   const same = c.statuses.filter((s) => {
-    if (key === 'cunningStrike' && c.features.includes('improvedCunningStrike')) return s.statusId === statusId;
+    if (key === 'cunningStrike' && featuresOf(c, content).includes('improvedCunningStrike'))
+      return s.statusId === statusId;
     const d = content.statuses[s.statusId];
     return (d ? stackKey(d) : s.statusId) === key;
   });
@@ -246,6 +248,10 @@ export function applyStatus(
         c.controller = controller.controller;
       }
     }
+    if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught') lift(draft, c, inst, out);
+    if (inst.statusId === 'crownOfStars' && inst.params)
+      inst.params.stars = 7 + 2 * Math.max(0, Number(inst.params.slotLevel ?? 7) - 7);
+    if (inst.statusId === 'delayedBlastFireball') inst.params = { ...inst.params, rounds: 0 };
     if (inst.statusId === 'heroesFeast') applyHeroesFeastHp(draft, c, inst, out);
     if (inst.statusId === 'tashaBubblingCauldron') initCauldronDoses(draft, c, inst, content);
     emit(draft, out, { t: 'statusApplied', target, statusId: inst.statusId, instanceId: inst.id });
@@ -408,6 +414,8 @@ export function removeStatusInstance(
   if (!inst) return false;
   if (inst.statusId === 'harmReduction' && typeof inst.params?.reduction === 'number')
     c.hp.max += inst.params.reduction;
+  if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught')
+    release(draft, c, inst, content, out);
   if (inst.statusId === 'heroesFeast') revertHeroesFeastHp(c, inst);
   emit(draft, out, { t: 'statusRemoved', target: owner, statusId: inst.statusId, instanceId: inst.id });
   if (inst.statusId === 'wildShape') {

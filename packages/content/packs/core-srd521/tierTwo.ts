@@ -26,12 +26,18 @@ const power = (id: string, max: ValueExpr = 1) =>
     origin: id === 'moonlightStep' ? 'subclass' : 'class',
     grants: { actions: [id], resources: [{ res: id, max }] },
   });
-export const tierResources = ['indomitable', 'tireless', 'divineIntervention', 'contactPatron', 'moonlightStep'].map(
-  (id) => A.resource(id, { max: 1, recharge: 'longRest', ui: { panel: true } }),
-);
+export const tierResources = [
+  'indomitable',
+  'tireless',
+  'divineIntervention',
+  'contactPatron',
+  'moonlightStep',
+  'naturesVeil',
+].map((id) => A.resource(id, { max: 1, recharge: 'longRest', ui: { panel: true } }));
 export const tierFeatures = [
   A.feature('retaliation', { origin: 'subclass', grants: { reactions: ['retaliation'] } }),
   power('tireless', wisdom),
+  power('naturesVeil', wisdom),
   power('moonlightStep', wisdom),
   power('divineIntervention'),
   A.feature('abjureFoes', {
@@ -664,6 +670,24 @@ export const tierActions: ActionDef[] = [
       ],
     },
     spell: { ...spell('conjuration', minute), components: ['V'] },
+  }),
+  A.action('naturesVeil', {
+    icon: 'natures-veil',
+    tags: [],
+    economy: 'bonus',
+    costs: [{ res: 'naturesVeil', amount: 1 }],
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    outcomes: {
+      always: [
+        {
+          e: 'applyStatus',
+          to: 'self',
+          status: 'invisible',
+          duration: { until: 'endOfTurn', whose: 'self', which: 'next' },
+        },
+      ],
+    },
   }),
   A.action('tireless', {
     icon: 'tireless',

@@ -62,6 +62,15 @@ export const HAZARD_VISUALS: Readonly<Record<string, HazardVisual>> = {
   conjureElemental: { kind: 'fire' },
   wallOfStone: { kind: 'pool', color: '#686268', roughness: 0.88, metalness: 0.05 },
   wallOfForce: { kind: 'pool', color: '#7df4ff', roughness: 0.08, metalness: 0.3 },
+  // Wave 2C VII-circle hazards
+  forcecage: { kind: 'pool', color: '#64d8ff', roughness: 0.08, metalness: 0.32 },
+  forcecageBox: { kind: 'pool', color: '#42b8ff', roughness: 0.06, metalness: 0.38 },
+  delayedBlastFireball: { kind: 'fire' },
+  reverseGravity: { kind: 'pool', color: '#4c329e', roughness: 0.12, metalness: 0.2 },
+  mordenkainenSword: { kind: 'pool', color: '#9c72ff', roughness: 0.1, metalness: 0.35 },
+  conjureCelestial: { kind: 'pool', color: '#ffe478', roughness: 0.08, metalness: 0.2 },
+  whirlwind: { kind: 'pool', color: '#8adcf8', roughness: 0.1, metalness: 0.12 },
+  naturesSanctuary: { kind: 'pool', color: '#4fbb6c', roughness: 0.86, metalness: 0.02 },
 };
 
 export const DEFAULT_HAZARD_VISUAL: HazardVisual = { kind: 'pool', color: '#3a2f4a', roughness: 0.2, metalness: 0 };

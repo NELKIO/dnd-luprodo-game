@@ -31,6 +31,7 @@ import type { Ability, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { GameEvent, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
 import { addGroup, type DamageGroup, dealDamage, isTargetDamage, rollGroups } from './damage';
+import { breakPsychicVeilOnForcedSave } from './rogue14';
 import { runEffects } from './run';
 import { cloneState, type Session } from './session';
 import { revealBySearch } from './stealth';
@@ -172,6 +173,7 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
       out,
       session.hooks(),
     );
+    breakPsychicVeilOnForcedSave(draft, source, id, content, out);
     const saved = roll.outcome === 'success' || roll.outcome === 'critSuccess';
     const evasion =
       ability === 'dex' &&
@@ -233,9 +235,10 @@ export function resolveAbilityCheck(
   if (res.kind !== 'abilityCheck') return;
   const first = targets.entities[0];
   const mastery = typeof res.dc === 'object' && 'formula' in res.dc && res.dc.formula === 'weaponMastery';
-  const restraintSource = actor.statuses.find((s) => s.statusId === 'restrained')?.sourceId;
+  const restraint = def.id === 'escapeWhirlwind' ? 'whirlwindCaught' : 'restrained';
+  const restraintSource = actor.statuses.find((s) => s.statusId === restraint)?.sourceId;
   const dc =
-    def.id === 'escapeRestraint'
+    def.id === 'escapeRestraint' || def.id === 'escapeWhirlwind'
       ? restraintSource && draft.entities[restraintSource]
         ? (spellSaveDc(draft, restraintSource, content) ?? 10)
         : 10

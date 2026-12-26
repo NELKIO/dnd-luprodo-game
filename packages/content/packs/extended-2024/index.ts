@@ -100,6 +100,7 @@ export const extended2024: ContentPack = {
         levels: [
           { level: 3, grants: [{ feature: 'assassinate' }, { feature: 'assassinsTools' }] },
           { level: 9, grants: [{ feature: 'infiltrationExpertise' }] },
+          { level: 13, grants: [{ feature: 'envenomWeapons' }] },
         ],
       }),
       ...subclasses,
@@ -400,6 +401,7 @@ export const extended2024: ContentPack = {
           { level: 7, grants: [{ action: 'fireShield' }, { action: 'wallOfFire' }] },
           { level: 9, grants: [{ action: 'flameStrike' }, { action: 'insectPlague' }] },
           { level: 10, grants: [{ feature: 'fiendishResilience' }] },
+          { level: 14, grants: [{ feature: 'hurlThroughHell' }] },
         ],
       },
       moon: {
@@ -418,6 +420,7 @@ export const extended2024: ContentPack = {
           { level: 7, grants: [{ action: 'fountOfMoonlight' }] },
           { level: 9, grants: [{ action: 'massCureWounds' }] },
           { level: 10, grants: [{ feature: 'moonlightStep' }] },
+          { level: 14, grants: [{ feature: 'lunarForm' }] },
         ],
       },
       oathOfDevotion: {
@@ -429,6 +432,7 @@ export const extended2024: ContentPack = {
           { level: 5, grants: [{ action: 'aid' }] },
           { level: 7, grants: [{ feature: 'auraOfDevotion' }] },
           { level: 9, grants: [{ action: 'beaconOfHope' }, { action: 'dispelMagic' }] },
+          { level: 13, grants: [{ action: 'freedomOfMovement' }, { action: 'guardianOfFaith' }] },
         ],
       },
       draconic: {
@@ -449,6 +453,7 @@ export const extended2024: ContentPack = {
           },
           { level: 7, grants: [{ action: 'arcaneEye' }, { action: 'charmMonster' }] },
           { level: 9, grants: [{ action: 'summonDragon' }] },
+          { level: 14, grants: [{ feature: 'dragonWings' }] },
         ],
       },
     },

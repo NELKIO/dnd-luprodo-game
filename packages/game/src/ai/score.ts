@@ -43,6 +43,7 @@ import {
   targetCount,
   toMeters,
   touchesHazard,
+  usageOf,
   validateAction,
   wallBlocks,
 } from '@luprodo/rules';
@@ -64,7 +65,21 @@ import {
   ring,
   usableItems,
 } from '../rulesAdapter';
-import { arcanumCost, damageFactor, inAntimagic, spellBlocked, spellLevelOf, wardScore } from './magic';
+import {
+  antimagicConeScore,
+  arcanumCost,
+  damageFactor,
+  divineWordTargetValue,
+  inAntimagic,
+  isCasterThreat,
+  isFlyingOrAirborne,
+  PRISMATIC_ELEMENTS,
+  powerWordFortifyPlan,
+  prismaticSprayExpectedValue,
+  spellBlocked,
+  spellLevelOf,
+  wardScore,
+} from './magic';
 import {
   type ActionRole,
   allOutcomes,
@@ -161,6 +176,12 @@ const VALUABLE_CONCENTRATION = new Set([
   'beaconOfHope',
   'mantleOfMajesty',
   'clairvoyantCombatant',
+  'forcecage',
+  'delayedBlastFireball',
+  'reverseGravity',
+  'mordenkainenSword',
+  'conjureCelestial',
+  'whirlwind',
 ]);
 
 const NO_RECAST_STATUSES = new Set([
@@ -182,6 +203,16 @@ const NO_RECAST_STATUSES = new Set([
   'slow',
   'enemyAnalyzed',
   'clairvoyantLink',
+  'gravitySuspended',
+  'whirlwindCaught',
+  'indigoRay',
+  'violetRay',
+  'petrified',
+  'deafened',
+  'eyeRayParalyzed',
+  'eyeRayFrightened',
+  'eyeRayRestrained',
+  'crimsonFrightened',
 ]);
 
 const AI_SKIP_SELF_BUFFS = new Set(['divination', 'locateCreature', 'arcaneEye', 'hallucinatoryTerrain']);
@@ -252,6 +283,14 @@ interface UsableAction {
 
 const MAX_APPROACH_TARGETS = 3;
 const ELEMENTAL_RADIUS = 1.5;
+const SIZE_RANK: Record<Creature['size'], number> = {
+  tiny: 0,
+  small: 1,
+  medium: 2,
+  large: 3,
+  huge: 4,
+  gargantuan: 5,
+};
 
 const cmpStr = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -290,7 +329,8 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle)
     if (arcanum) {
       if (!actor.resources[arcanum]?.current) return;
     } else if (def.costs?.some((c) => c.res === 'spellSlot')) {
-      slotLevel = lowestSlotLevel(actor, def.spell?.level ?? 1);
+      const fixed = def.costs.find((c) => c.res === 'spellSlot')?.level;
+      slotLevel = typeof fixed === 'number' ? fixed : lowestSlotLevel(actor, def.spell?.level ?? 1);
       if (slotLevel === undefined) return;
       def = effectiveAction(raw, { variant, slotLevel }, actor);
     }
@@ -319,9 +359,12 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle)
       // Каждый режим снимает свой статус, меняет тип урона, форму зоны или цель контроля.
       if (
         raw.id === 'greaterRestoration' ||
+        raw.id === 'brutalStrike' ||
+        raw.id === 'battleMagic' ||
+        raw.id === 'powerOfTheWilds' ||
         raw.id === 'conjureElemental' ||
         raw.id === 'eyebiteRepeat' ||
-        raw.spell?.level === 6
+        (raw.spell?.level ?? 0) >= 6
       ) {
         for (const v of raw.variants) tryPush(raw, v.id);
         continue;
@@ -482,7 +525,16 @@ function targetFocusBonus(s: GameState, target: Creature, expectedDmg: number, c
 
 function isSingleTargetControl(def: ActionDef, variant?: string): boolean {
   return (
-    ['eyebite', 'eyebiteRepeat', 'ottoIrresistibleDance', 'fleshToStone', 'massSuggestion'].includes(def.id) ||
+    [
+      'eyebite',
+      'eyebiteRepeat',
+      'ottoIrresistibleDance',
+      'fleshToStone',
+      'massSuggestion',
+      'eyeRayParalyzing',
+      'eyeRayFear',
+      'eyeRayTelekinetic',
+    ].includes(def.id) ||
     def.id === 'banishment' ||
     (def.id === 'polymorph' && variant === 'sheep') ||
     (def.id === 'resilientSphere' && variant === 'trap') ||
@@ -727,6 +779,47 @@ function evaluateOffenseFrom(
       !createsHazard &&
       featuresOf(simActor, content).includes('sculptSpells');
 
+    if (def.id === 'detonateFireball') {
+      const bomb = simS.hazards.find((h) => h.hazard === 'delayedBlastFireball' && h.ownerId === actor.id);
+      if (!bomb || !validateAction(simS, actor.id, def.id, {}, u.opts, content, map).ok) continue;
+      const bombStatus = simActor.statuses.find((st) => st.statusId === 'delayedBlastFireball');
+      const bonusRoundsRaw = bombStatus?.params?.rounds ?? bombStatus?.params?.bonusDice;
+      const bonusRounds = typeof bonusRoundsRaw === 'number' && bonusRoundsRaw > 0 ? bonusRoundsRaw : 0;
+      const baseDice = 12 + Math.max(0, (bomb.slotLevel ?? 7) - 7) + bonusRounds;
+      const avgFire = baseDice * 3.5;
+      const dc = queries.spellSaveDc(simS, actor.id, content) ?? 17;
+      let score = 0;
+      let enemiesHit = 0;
+      let alliesHit = 0;
+      let forbidden = false;
+      for (const c of Object.values(simS.entities)) {
+        if (c.fled || c.life.state === 'dead') continue;
+        const cst = activeStatusIds(c, content);
+        if (cst.has('banished') || !touchesHazard(c, c.pos, bomb, content)) continue;
+        const rel = relationOf(simActor, c);
+        if (rel === 'enemy') {
+          if (cst.has('resilientSphere') || blocked(c)) continue;
+          const factor = damageFactor(simS, simActor, c, 'fire', 'delayedBlastFireball', content);
+          if (!factor) continue;
+          enemiesHit++;
+          const fail = saveFailChance(simS, c.id, content, 'dex', dc);
+          const expected = Math.min(c.hp.current, avgFire * factor * (fail + (1 - fail) * 0.5));
+          score += expected * 2.2 + targetFocusBonus(simS, c, expected, content) * 0.65;
+        } else if (rel === 'self' || rel === 'neutral') {
+          forbidden = true;
+        } else if (rel === 'ally') {
+          if (c.life.state === 'downed' || c.life.state === 'stable') forbidden = true;
+          else alliesHit++;
+        }
+      }
+      if (!forbidden && enemiesHit > 0) {
+        score += (enemiesHit - 1) * 20 - alliesHit * Math.max(220, avgFire * 4);
+        if (bonusRounds >= 2 || simActor.hp.current <= simActor.hp.max * 0.45) score += 18;
+        if (score > 0) out.push({ cmd: makeActionCmd(actor.id, u, {}), score, tag: 'detonateFireball' });
+      }
+      continue;
+    }
+
     if (t.type === 'area') {
       const specs: TargetSpec[] =
         t.origin === 'self' && t.shape === 'emanation'
@@ -744,6 +837,17 @@ function evaluateOffenseFrom(
       for (const spec of specs) {
         const area = areaTargets(simS, center, t, spec, ctx);
         if (!area || area.targets.length === 0) continue;
+        if (def.id === 'antimagicConeSweep') {
+          if (!validateAction(simS, actor.id, def.id, spec, u.opts, content, map).ok) continue;
+          const inCone = area.targets
+            .map((tid) => simS.entities[tid])
+            .filter((c): c is Creature => !!c && !c.fled && c.life.state === 'alive');
+          const sc = antimagicConeScore(simS, simActor, inCone, content) + bonusBonus - slotPenalty;
+          if (sc > 0 && (!bestAoe || sc > bestAoe.score)) {
+            bestAoe = { cmd: makeActionCmd(actor.id, u, spec), score: sc, tag: `aoe:${def.id}` };
+          }
+          continue;
+        }
         const hTargets: Creature[] = [];
         let alliesHit = 0;
         let forbiddenHit = false;
@@ -754,7 +858,14 @@ function evaluateOffenseFrom(
           if (targetSt.has('banished')) continue;
           const rel = relationOf(simActor, target);
           if (rel === 'enemy') {
-            if (!targetSt.has('resilientSphere')) hTargets.push(target);
+            if (targetSt.has('resilientSphere')) continue;
+            if (def.id === 'divineWord' && (target.hp.current > 50 || targetSt.has('deafened'))) continue;
+            if (
+              def.id === 'frightfulPresence' &&
+              (targetSt.has('frightfulImmune') || targetSt.has('crimsonFrightened'))
+            )
+              continue;
+            hTargets.push(target);
           } else if (rel === 'self' || rel === 'neutral') forbiddenHit = true;
           else if (rel === 'ally') {
             if (!sculptSafe) {
@@ -765,7 +876,7 @@ function evaluateOffenseFrom(
         }
         if (forbiddenHit || hTargets.length === 0) continue;
         const freshTargets =
-          controlStatuses.length > 0
+          controlStatuses.length > 0 && def.id !== 'divineWord'
             ? hTargets.filter((target) => {
                 const stIds = activeStatusIds(target, content);
                 return !controlStatuses.every((st) => stIds.has(st));
@@ -788,8 +899,49 @@ function evaluateOffenseFrom(
             : 0;
         let score = 0;
         let affected = 0;
+        const checkAoeFactor = (level ?? 0) >= 6 || !def.spell;
         for (const target of freshTargets) {
-          const factor = dmg && level === 6 ? damageFactor(simS, simActor, target, dmg.type, def.id, content) : 1;
+          if (def.id === 'divineWord' && def.resolution.kind === 'save') {
+            const dc = dcOf(simS, actor.id, def.resolution.dc, content);
+            const hasLr = (target.resources.legendaryResistance?.current ?? 0) > 0;
+            const dw = divineWordTargetValue(target.hp.current, hasLr);
+            if (dw.tier === 'none') continue;
+            const fail = saveFailChance(simS, target.id, content, def.resolution.ability, dc) * dw.lrMult;
+            affected++;
+            score +=
+              fail *
+              (dw.base + targetFocusBonus(simS, target, dw.tier === 'kill' ? target.hp.current : 0, content) * 0.65);
+            continue;
+          }
+          if (def.id === 'prismaticSpray' && def.resolution.kind === 'save') {
+            const dc = dcOf(simS, actor.id, def.resolution.dc, content);
+            const dexFail = saveFailChance(simS, target.id, content, 'dex', dc);
+            const conFail = saveFailChance(simS, target.id, content, 'con', dc);
+            const wisFail = saveFailChance(simS, target.id, content, 'wis', dc);
+            const avgFactor =
+              PRISMATIC_ELEMENTS.reduce(
+                (sum, el) => sum + damageFactor(simS, simActor, target, el, def.id, content),
+                0,
+              ) / PRISMATIC_ELEMENTS.length;
+            const stIds = activeStatusIds(target, content);
+            const restrainedSt = content.statuses.restrained;
+            const blindedSt = content.statuses.blinded;
+            const canIndigo =
+              !stIds.has('indigoRay') &&
+              !stIds.has('petrified') &&
+              !(restrainedSt && isImmune(simS, target.id, restrainedSt, content));
+            const canViolet =
+              !stIds.has('violetRay') &&
+              !stIds.has('blinded') &&
+              !(blindedSt && isImmune(simS, target.id, blindedSt, content));
+            const ps = prismaticSprayExpectedValue(avgFactor, dexFail, conFail, wisFail, canIndigo, canViolet);
+            if (ps.expectedDmg <= 0 && ps.controlScore <= 0) continue;
+            const clampedDmg = Math.min(target.hp.current, ps.expectedDmg);
+            affected++;
+            score += clampedDmg * 2.2 + ps.controlScore + targetFocusBonus(simS, target, clampedDmg, content) * 0.65;
+            continue;
+          }
+          const factor = dmg && checkAoeFactor ? damageFactor(simS, simActor, target, dmg.type, def.id, content) : 1;
           if (!factor && !hasControlEffect(def)) continue;
           affected++;
           let expected = 0;
@@ -801,7 +953,11 @@ function evaluateOffenseFrom(
               if (kind === 'undead' || kind === 'ooze') fail = 1 - (1 - fail) ** 2;
             }
             if (dmg) expected = dmg.avg * (fail + (def.outcomes.onSaveSuccess === 'half' ? (1 - fail) * 0.5 : 0));
-            if (hasControlEffect(def)) score += fail * (def.id === 'confusion' || def.id === 'waterySphere' ? 24 : 16);
+            if (hasControlEffect(def)) {
+              const ctrlWeight =
+                def.id === 'confusion' || def.id === 'waterySphere' ? 24 : def.id === 'frightfulPresence' ? 30 : 16;
+              score += fail * ctrlWeight;
+            }
           } else if (dmg) {
             expected = dmg.avg;
           } else if (def.id === 'sickeningRadiance') {
@@ -810,10 +966,19 @@ function evaluateOffenseFrom(
             expected = 22 * fail;
           }
           expected *= factor;
+          if ((level ?? 0) >= 6) expected = Math.min(expected, target.hp.current);
           score += expected * 2.2 + zoneControlBonus + targetFocusBonus(simS, target, expected, content) * 0.65;
         }
         if (!affected) continue;
         if (def.id === 'sunbeam') score += 20;
+        if (def.id === 'crimsonFireBreath') score += affected >= 2 ? 24 : 14;
+        if (def.id === 'lightningStrike') score += 12;
+        if (
+          def.id === 'crimsonWingAttack' &&
+          (isPinnedInMelee(simActor, hostiles) || simActor.hp.current < simActor.hp.max * 0.6)
+        ) {
+          score += 16;
+        }
         score += (affected - 1) * 20;
         const burstAllies = new Set<EntityId>();
         let hasSafeBurst = false;
@@ -911,7 +1076,7 @@ function evaluateOffenseFrom(
       }
       continue;
     }
-    if (t.type === 'point' && (def.id === 'wallOfForce' || def.id === 'wallOfStone')) {
+    if (t.type === 'point' && ['wallOfForce', 'wallOfStone', 'illusoryReality'].includes(def.id)) {
       // Cut off a distant group, without walling the party off from its current target.
       const sorted = [...hostiles].sort((a, b) => flatDistance(a.pos, pos) - flatDistance(b.pos, pos));
       const front = sorted[0],
@@ -1145,6 +1310,267 @@ function evaluateOffenseFrom(
       continue;
     }
 
+    if (
+      t.type === 'point' &&
+      ['forcecage', 'delayedBlastFireball', 'reverseGravity', 'whirlwind', 'moveWhirlwind'].includes(def.id)
+    ) {
+      const isMove = def.id === 'moveWhirlwind';
+      const existing = isMove
+        ? simS.hazards.find((h) => h.hazard === 'whirlwind' && h.concentrationOf === actor.id)
+        : undefined;
+      if (isMove && !existing) continue;
+      const isBox = def.id === 'forcecage' && u.variant === 'box';
+      const radius = isMove
+        ? (existing?.radius ?? toMeters({ ft: 10 }))
+        : toMeters({
+            ft:
+              def.id === 'forcecage'
+                ? isBox
+                  ? 5
+                  : 10
+                : def.id === 'reverseGravity'
+                  ? 30
+                  : def.id === 'delayedBlastFireball'
+                    ? 20
+                    : 10,
+          });
+      const shape: HazardInstance['shape'] = def.id === 'forcecage' ? 'cube' : 'circle';
+      const rangeM = isMove ? toMeters({ ft: 30 }) + radius + 1 : toMeters(t.range) + radius + 1;
+      const originPt = isMove && existing ? existing.center : pos;
+      const near = hostiles.filter((e) => flatDistance(originPt, e.pos) <= rangeM);
+      if (near.length === 0) continue;
+      const pts: Vec3[] = [];
+      const seenPts = new Set<string>();
+      const pushPt = (x: number, z: number, yHint: number) => {
+        const k = `${Math.round(x * 2)},${Math.round(z * 2)}`;
+        if (seenPts.has(k)) return;
+        seenPts.add(k);
+        const y = groundHeightAt(map, x, z);
+        pts.push({ x, y: Number.isFinite(y) ? y : yHint, z });
+      };
+      for (const e of near) pushPt(e.pos.x, e.pos.z, e.pos.y);
+      for (let i = 0; i < near.length; i++) {
+        const a = near[i] as Creature;
+        for (let j = i + 1; j < near.length; j++) {
+          const b = near[j] as Creature;
+          if (flatDistance(a.pos, b.pos) <= radius * 2) {
+            pushPt((a.pos.x + b.pos.x) / 2, (a.pos.z + b.pos.z) / 2, (a.pos.y + b.pos.y) / 2);
+          }
+        }
+      }
+      const dc = queries.spellSaveDc(simS, actor.id, content) ?? 17;
+      let bestHaz: ScoredCandidate | null = null;
+      for (const point of pts) {
+        if (!validateAction(simS, actor.id, def.id, { point }, u.opts, content, map).ok) continue;
+        const preview: HazardInstance = {
+          id: `__preview_${def.id}__`,
+          hazard: isBox ? 'forcecageBox' : def.id === 'moveWhirlwind' ? 'whirlwind' : String(def.id),
+          ownerId: actor.id,
+          center: point,
+          radius,
+          shape,
+          slotLevel: u.slotLevel ?? existing?.slotLevel ?? 7,
+        };
+        let enemiesHit = 0;
+        let alliesHit = 0;
+        let forbidden = false;
+        let score = 0;
+        for (const c of Object.values(simS.entities)) {
+          if (c.fled || c.life.state === 'dead') continue;
+          const cst = activeStatusIds(c, content);
+          if (cst.has('banished') || !touchesHazard(c, c.pos, preview, content)) continue;
+          const rel = relationOf(simActor, c);
+          if (rel === 'enemy') {
+            if (cst.has('resilientSphere') || blocked(c)) continue;
+            if (isMove && existing && touchesHazard(c, c.pos, existing, content)) continue;
+            if (def.id === 'forcecage') {
+              if (
+                simS.hazards.some(
+                  (h) =>
+                    (h.hazard === 'forcecage' || h.hazard === 'forcecageBox') && touchesHazard(c, c.pos, h, content),
+                )
+              ) {
+                continue;
+              }
+              enemiesHit++;
+              const threat = controlThreatBonus(simS, c, content);
+              const casterTarget = isCasterThreat(simS, c, content);
+              if (isBox) {
+                score += (casterTarget ? 48 : 30) + threat;
+              } else {
+                score += (casterTarget ? 34 : 46) + threat;
+              }
+            } else if (def.id === 'delayedBlastFireball') {
+              const factor = damageFactor(simS, simActor, c, 'fire', def.id, content);
+              if (!factor) continue;
+              enemiesHit++;
+              const fail = saveFailChance(simS, c.id, content, 'dex', dc);
+              const avgFire = (12 + Math.max(0, (u.slotLevel ?? 7) - 7)) * 3.5;
+              const expected = Math.min(c.hp.current, avgFire * factor * (fail + (1 - fail) * 0.5));
+              score += expected * 2.2 + 8 + targetFocusBonus(simS, c, expected, content) * 0.65;
+            } else if (def.id === 'reverseGravity') {
+              if (isFlyingOrAirborne(c, content) || cst.has('gravitySuspended')) continue;
+              enemiesHit++;
+              const fail = saveFailChance(simS, c.id, content, 'dex', dc);
+              const p = inferProfile(simS, c, content);
+              const meleePenalty = p === 'melee' || p === 'beast' ? 16 : 0;
+              score += fail * (42 + 17.5 * 1.4 + meleePenalty) + controlThreatBonus(simS, c, content) * 0.4;
+            } else {
+              // whirlwind / moveWhirlwind: 10d6 bludgeoning DEX half + STR save whirlwindCaught (size <= large)
+              const factor = damageFactor(simS, simActor, c, 'bludgeoning', 'whirlwind', content);
+              const dexFail = saveFailChance(simS, c.id, content, 'dex', dc);
+              const canCatch = SIZE_RANK[c.size] <= SIZE_RANK.large && !cst.has('whirlwindCaught');
+              const strFail = canCatch ? saveFailChance(simS, c.id, content, 'str', dc) : 0;
+              if (!factor && !canCatch) continue;
+              enemiesHit++;
+              const expected = Math.min(c.hp.current, 35 * factor * (dexFail + (1 - dexFail) * 0.5));
+              score += expected * 2.2 + strFail * 28 + targetFocusBonus(simS, c, expected, content) * 0.65;
+            }
+          } else if (def.id !== 'reverseGravity') {
+            if (rel === 'self' || rel === 'neutral') forbidden = true;
+            else if (rel === 'ally') {
+              if (def.id === 'forcecage' || c.life.state === 'downed' || c.life.state === 'stable') forbidden = true;
+              else alliesHit++;
+            }
+          }
+        }
+        if (forbidden || enemiesHit === 0) continue;
+        // Avoid sealing the sole remaining enemy inside an impenetrable box that stalls combat.
+        if (isBox && enemiesHit >= hostiles.length) score -= 55;
+        score += (enemiesHit - 1) * 18 - alliesHit * 220 + bonusBonus - slotPenalty;
+        if (score > 0 && (!bestHaz || score > bestHaz.score)) {
+          bestHaz = {
+            cmd: makeActionCmd(actor.id, u, { point }),
+            score,
+            tag: `aoe:${def.id}${u.variant ? `:${u.variant}` : ''}`,
+          };
+        }
+      }
+      if (bestHaz) out.push(bestHaz);
+      continue;
+    }
+
+    if (t.type === 'point' && (def.id === 'conjureCelestial' || def.id === 'moveCelestial')) {
+      const isMove = def.id === 'moveCelestial';
+      const existing = isMove
+        ? simS.hazards.find((h) => h.hazard === 'conjureCelestial' && h.concentrationOf === actor.id)
+        : undefined;
+      if (isMove && !existing) continue;
+      const radius = existing?.radius ?? toMeters({ ft: 10 });
+      const slot = u.slotLevel ?? existing?.slotLevel ?? 7;
+      const extra = Math.max(0, slot - 7);
+      const dc = queries.spellSaveDc(simS, actor.id, content) ?? 17;
+      const pb = queries.pb(simS, actor.id, content);
+      const spellMod = Math.max(0, Math.min(8, dc - 8 - pb));
+      const avgHeal = (4 + extra) * 6.5 + spellMod;
+      const avgDmg = (6 + extra) * 6.5;
+      const rangeM = isMove ? toMeters({ ft: 30 }) + radius + 1 : toMeters(t.range) + radius + 1;
+      const originPt = isMove && existing ? existing.center : pos;
+      const woundedAllies = allies.filter(
+        (a) => a.life.state === 'downed' || (a.life.state === 'alive' && a.hp.current < a.hp.max * 0.8),
+      );
+      const anchorList = [...hostiles, ...woundedAllies, simActor].filter(
+        (c) => flatDistance(originPt, c.pos) <= rangeM,
+      );
+      const pts: Vec3[] = [];
+      const seenPts = new Set<string>();
+      const pushPt = (x: number, z: number, yHint: number) => {
+        const k = `${Math.round(x * 2)},${Math.round(z * 2)}`;
+        if (seenPts.has(k)) return;
+        seenPts.add(k);
+        const y = groundHeightAt(map, x, z);
+        pts.push({ x, y: Number.isFinite(y) ? y : yHint, z });
+      };
+      for (const c of anchorList) pushPt(c.pos.x, c.pos.z, c.pos.y);
+      for (let i = 0; i < anchorList.length; i++) {
+        const a = anchorList[i] as Creature;
+        for (let j = i + 1; j < anchorList.length; j++) {
+          const b = anchorList[j] as Creature;
+          if (flatDistance(a.pos, b.pos) <= radius * 2) {
+            pushPt((a.pos.x + b.pos.x) / 2, (a.pos.z + b.pos.z) / 2, (a.pos.y + b.pos.y) / 2);
+          }
+        }
+      }
+      let bestCel: ScoredCandidate | null = null;
+      for (const point of pts) {
+        if (!validateAction(simS, actor.id, def.id, { point }, u.opts, content, map).ok) continue;
+        const preview: HazardInstance = {
+          id: '__preview_celestial__',
+          hazard: 'conjureCelestial',
+          ownerId: actor.id,
+          center: point,
+          radius,
+          shape: 'circle',
+          slotLevel: slot,
+        };
+        let score = 0;
+        let useful = 0;
+        for (const c of Object.values(simS.entities)) {
+          if (c.fled || c.life.state === 'dead') continue;
+          const cst = activeStatusIds(c, content);
+          if (cst.has('banished') || !touchesHazard(c, c.pos, preview, content)) continue;
+          if (isMove && existing && touchesHazard(c, c.pos, existing, content)) continue;
+          const rel = relationOf(simActor, c);
+          if (rel === 'enemy') {
+            if (cst.has('resilientSphere') || blocked(c)) continue;
+            const factor = damageFactor(simS, simActor, c, 'radiant', 'conjureCelestial', content);
+            if (!factor) continue;
+            useful++;
+            const fail = saveFailChance(simS, c.id, content, 'dex', dc);
+            const expected = Math.min(c.hp.current, avgDmg * factor * (fail + (1 - fail) * 0.5));
+            score += expected * 2.2 + targetFocusBonus(simS, c, expected, content) * 0.65;
+          } else if (rel === 'ally' || rel === 'self') {
+            if (c.life.state === 'downed') {
+              useful++;
+              score += 110;
+            } else if (c.life.state === 'alive' && c.hp.current < c.hp.max * 0.85) {
+              useful++;
+              const missing = c.hp.max - c.hp.current;
+              const ratio = c.hp.current / Math.max(1, c.hp.max);
+              score += Math.min(missing, avgHeal) * 1.4 + (ratio <= 0.45 ? 36 : 12);
+            }
+          }
+        }
+        if (!useful) continue;
+        score += (useful - 1) * 16 + bonusBonus - slotPenalty;
+        if (score > 0 && (!bestCel || score > bestCel.score)) {
+          bestCel = { cmd: makeActionCmd(actor.id, u, { point }), score, tag: `aoe:${def.id}` };
+        }
+      }
+      if (bestCel) out.push(bestCel);
+      continue;
+    }
+
+    if (t.type === 'point' && def.id === 'antimagicConeSweep') {
+      const rangeM = toMeters(t.range) + 1;
+      const coneLen = toMeters({ ft: 60 });
+      const cosHalf = Math.cos(Math.PI / 6);
+      let bestSweep: ScoredCandidate | null = null;
+      for (const enemy of hostiles) {
+        if (flatDistance(pos, enemy.pos) > rangeM) continue;
+        const spec = { point: enemy.pos };
+        if (!validateAction(simS, actor.id, def.id, spec, u.opts, content, map).ok) continue;
+        const dx = enemy.pos.x - pos.x;
+        const dz = enemy.pos.z - pos.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const ux = dx / len;
+        const uz = dz / len;
+        const inCone = Object.values(simS.entities).filter((c) => {
+          if (c.id === actor.id || c.fled || c.life.state !== 'alive') return false;
+          const cx = c.pos.x - pos.x;
+          const cz = c.pos.z - pos.z;
+          const d = Math.hypot(cx, cz);
+          return d <= coneLen + footprintRadius(c.size) && (d < 0.2 || (cx * ux + cz * uz) / d >= cosHalf);
+        });
+        const sc = antimagicConeScore(simS, simActor, inCone, content) + bonusBonus - slotPenalty;
+        if (sc > 0 && (!bestSweep || sc > bestSweep.score)) {
+          bestSweep = { cmd: makeActionCmd(actor.id, u, spec), score: sc, tag: 'aoe:antimagicConeSweep' };
+        }
+      }
+      if (bestSweep) out.push(bestSweep);
+      continue;
+    }
+
     if (t.type === 'point' && def.id === 'bonesOfTheEarth') {
       const points: Vec3[] = [];
       for (const enemy of hostiles) {
@@ -1208,14 +1634,24 @@ function evaluateOffenseFrom(
     }
     // 2. Атаки и заклинания по существам. Ветви цепи проверяются от первой цели, а не от предыдущей.
     const singleControl = isSingleTargetControl(def, u.variant);
+    const checkDamageFactor = (level ?? 0) >= 6 || !def.spell;
     const inflicted =
-      level === 6 ? allOutcomes(def).flatMap((e) => (e.e === 'applyStatus' && e.to !== 'self' ? [e.status] : [])) : [];
+      (level ?? 0) >= 6 || singleControl
+        ? allOutcomes(def).flatMap((e) => (e.e === 'applyStatus' && e.to !== 'self' ? [e.status] : []))
+        : [];
     const eligible = hostiles.filter((target) => {
       if (blocked(target)) return false;
       const ids = activeStatusIds(target, content);
       if (ids.has('resilientSphere') || ids.has('banished')) return false;
       if (def.id === 'harm' && target.hp.current <= 1) return false;
-      if (level === 6 && dmgBase && !damageFactor(simS, simActor, target, dmgBase.type, def.id, content)) return false;
+      if (
+        checkDamageFactor &&
+        dmgBase &&
+        !hasControlEffect(def) &&
+        !damageFactor(simS, simActor, target, dmgBase.type, def.id, content)
+      ) {
+        return false;
+      }
       if (
         singleControl &&
         inflicted.length &&
@@ -1294,7 +1730,9 @@ function evaluateOffenseFrom(
       } else if (def.resolution.kind === 'save') {
         const dc = dcOf(simS, actor.id, def.resolution.dc, content);
         const cover = def.resolution.ability === 'dex' && bladeBarrierCover(simS, pos, target.pos) ? 5 : 0;
-        const fail = saveFailChance(simS, target.id, content, def.resolution.ability, dc - cover);
+        let fail = saveFailChance(simS, target.id, content, def.resolution.ability, dc - cover);
+        const hasLr = (target.resources.legendaryResistance?.current ?? 0) > 0;
+        if (def.id === 'fingerOfDeath' && hasLr) fail *= 0.35;
         if (dmg) expectedDmg = dmg.avg * (fail + (def.outcomes.onSaveSuccess === 'half' ? (1 - fail) * 0.5 : 0));
         if (def.id === 'chainLightning' || def.id === 'massSuggestion') {
           for (const id of entities.slice(1)) {
@@ -1306,6 +1744,9 @@ function evaluateOffenseFrom(
         else if (def.id === 'eyebite' || def.id === 'eyebiteRepeat')
           extraScore += fail * (u.variant === 'asleep' ? 65 : 48) + (def.id === 'eyebite' ? 25 : 0);
         else if (def.id === 'fleshToStone' || def.id === 'mentalPrison') extraScore += fail * 60;
+        else if (def.id === 'eyeRayParalyzing') extraScore += fail * (hasLr ? 34 : 68);
+        else if (def.id === 'eyeRayTelekinetic') extraScore += fail * (hasLr ? 21 : 42);
+        else if (def.id === 'eyeRayFear') extraScore += fail * (hasLr ? 18 : 36);
         else if (def.id === 'banishment') {
           extraScore += fail * (36 + Math.min(20, target.hp.max * 0.25) + (target.concentration ? 14 : 0));
         } else if (def.id === 'polymorph' && u.variant === 'sheep') {
@@ -1327,6 +1768,9 @@ function evaluateOffenseFrom(
         }
       } else if (dmg) {
         expectedDmg = dmg.avg * entities.length;
+      } else if (def.id === 'eyeRayVolley') {
+        expectedDmg = 42 * Math.max(1, count);
+        extraScore += 28;
       } else if (def.id === 'hex' || def.id === 'huntersMark') {
         const moveId = def.id === 'hex' ? 'moveHex' : 'moveHuntersMark';
         if (
@@ -1353,15 +1797,23 @@ function evaluateOffenseFrom(
         extraScore += 26;
       }
 
-      if (level === 6 && dmg) {
+      if (checkDamageFactor && dmg) {
         expectedDmg *= damageFactor(simS, simActor, target, dmg.type, def.id, content);
         if (def.id === 'harm') expectedDmg = Math.min(expectedDmg, target.hp.current - 1);
-        if (def.id === 'disintegrate') {
+        if (def.id === 'disintegrate' || def.id === 'eyeRayDisintegration') {
           if (target.resources.legendaryResistance?.current) expectedDmg *= 0.35;
           if (target.hp.current <= dmg.avg) extraScore += 12;
         }
-        // Avoid burning the sole VI slot on overkill when a cheaper attack would finish the job.
-        expectedDmg = Math.min(expectedDmg, target.hp.current);
+        if (def.id === 'fingerOfDeath') {
+          const isHumanoid = content.creatures[target.templateId]?.creatureType === 'humanoid';
+          if (isHumanoid && expectedDmg >= target.hp.current * 0.75) extraScore += 22;
+        }
+        // Avoid burning the sole VI/VII slot on overkill when a cheaper attack would finish the job.
+        if ((level ?? 0) >= 6) expectedDmg = Math.min(expectedDmg, target.hp.current);
+      }
+      if (def.id === 'mordenkainenSword') extraScore += 22;
+      if ((def.id === 'vampireBite' || def.id === 'vampireCombo') && simActor.hp.current < simActor.hp.max * 0.85) {
+        extraScore += Math.min(14, (simActor.hp.max - simActor.hp.current) * 0.25);
       }
       if (hasControlEffect(def) && preview) extraScore += 4 * preview.chance;
 
@@ -1661,17 +2113,22 @@ export function scoreCandidates(
       }
       const missing = Math.max(0, ally.hp.max - ally.hp.current);
       const healAvg = healOf(state, content, actorId, def, u.slotLevel)?.avg ?? 0;
+      const isRegen = def.id === 'regenerate';
+      if (isRegen && !downed && activeStatusIds(ally, content).has('regenerate') && hpRatio > 0.35) continue;
+      if (!downed && hpRatio > (isRegen ? 0.6 : 0.45)) continue;
       const sizeBonus = !downed && def.id !== 'layOnHands' ? Math.min(missing, healAvg) * 0.6 : 0;
+      const regenBonus = isRegen && !activeStatusIds(ally, content).has('regenerate') ? 10 : 0;
 
       const baseScore = downed
-        ? 112 + (isBonus ? 10 : 0) - slotPenalty + layBonus
+        ? 112 + (isBonus ? 10 : 0) - slotPenalty + layBonus + regenBonus
         : 68 +
           (1 - hpRatio) * 32 +
           (isBonus ? 12 : 0) +
           (ally.id === actorId ? 8 : 0) -
           slotPenalty +
           layBonus +
-          sizeBonus;
+          sizeBonus +
+          regenBonus;
 
       if (validateAction(state, actorId, def.id, { entities: [ally.id] }, u.opts, content, view).ok) {
         candidates.push({
@@ -1785,6 +2242,81 @@ export function scoreCandidates(
     // В Упругой сфере не жжём атакующие/ауральные селф-баффы, призывы и ресурсы.
     if (isResilientSphere) continue;
 
+    if (
+      def.id === 'improvedBlessedStrikes' ||
+      (def.id === 'layOnHands' && always.some((e) => e.e === 'removeStatus'))
+    ) {
+      const shelter = def.id === 'improvedBlessedStrikes';
+      for (const ally of allies) {
+        if (ally.life.state !== 'alive' || (shelter && ally.hp.temp > 0)) continue;
+        const targets = { entities: [ally.id] };
+        if (!validateAction(state, actorId, def.id, targets, u.opts, content, view).ok) continue;
+        const priority = shelter ? 72 : u.variant === 'paralyzed' || u.variant === 'stunned' ? 100 : 65;
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, targets),
+          score: priority + 10 * (1 - ally.hp.current / ally.hp.max),
+          tag: `buff:${def.id}:${ally.id}`,
+        });
+      }
+      continue;
+    }
+    if (def.targeting.type === 'self' && hostiles.length) {
+      const setup = always.find((e) => e.e === 'applyStatus');
+      const active = setup && statuses.has(setup.status);
+      let prep = 0;
+      if (!active) {
+        switch (def.id) {
+          case 'naturesVeil':
+          case 'unbreakableMajesty':
+          case 'tranceOfOrder':
+          case 'rageOfTheGods':
+            prep = 70;
+            break;
+          case 'dragonWings':
+          case 'revelationInFlesh':
+            if (!statuses.has('flying')) prep = 47;
+            break;
+          case 'powerOfTheWilds':
+            if (!['wildLion', 'wildRam', 'wildFalcon'].some((id) => statuses.has(id)))
+              prep = u.variant === 'wildLion' && otherAllies.length ? 82 : 75;
+            break;
+          case 'brutalStrike':
+            if (u.variant === 'staggering' && bestStaticOffense > 0) prep = bestStaticOffense + 5;
+            break;
+          case 'recklessAttack':
+            if (
+              actor.features.includes('improvedBrutalStrike') &&
+              hostiles.some((t) => creatureDistance(actor, t) <= 1.5)
+            )
+              prep = bestStaticOffense + 4;
+            break;
+          case 'cunningStrikeDaze':
+            if (bestStaticOffense > 0 && hostiles.some((t) => t.hp.current > 35)) prep = bestStaticOffense + 2;
+            break;
+          case 'psychicVeil':
+            if (!statuses.has('invisible') && actor.hp.current < actor.hp.max / 3) prep = 55;
+            break;
+          case 'createThrall':
+            if (actions.some((a) => a.def.id === 'summonAberration')) prep = bestStaticOffense + 3;
+            break;
+          case 'overchannel':
+            if (
+              !usageOf(actor, 'longRest', 'overchannel') &&
+              staticOffense.some((c) => {
+                if (c.cmd.t !== 'useAction' || c.score < bestStaticOffense) return false;
+                const sl = c.cmd.slotLevel ?? content.actions[c.cmd.action]?.spell?.level;
+                return sl && sl <= 5;
+              })
+            )
+              prep = bestStaticOffense + 3;
+            break;
+        }
+      }
+      if (prep > 0 && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: prep, tag: `buff:${def.id}` });
+        continue;
+      }
+    }
     if (always.some((e) => e.e === 'resource' && e.res === 'action' && Number(e.delta) > 0)) {
       if (turn.actionUsed > 0 && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
         candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 52, tag: `buff:${def.id}` });
@@ -1840,6 +2372,50 @@ export function scoreCandidates(
       continue;
     }
 
+    if (def.id === 'naturesSanctuary' || def.id === 'moveSanctuary') {
+      // Move the vines only when it increases cover for the group.
+      const zone = state.hazards.find((h) => h.hazard === 'naturesSanctuary' && h.ownerId === actorId);
+      if ((def.id === 'moveSanctuary') !== Boolean(zone)) continue;
+      const living = allies.filter((a) => a.life.state === 'alive');
+      const covered = (p: Vec3) =>
+        living.filter((a) => Math.max(Math.abs(a.pos.x - p.x), Math.abs(a.pos.z - p.z)) <= 2.25 + EPS).length;
+      const current = zone ? covered(zone.center) : 0;
+      for (const a of living) {
+        const count = covered(a.pos);
+        if (count <= current || (!zone && count < 2)) continue;
+        const targets = { point: a.pos };
+        if (validateAction(state, actorId, def.id, targets, u.opts, content, view).ok)
+          candidates.push({
+            cmd: makeActionCmd(actorId, u, targets),
+            score: 24 + count * 15,
+            tag: `buff:${def.id}:${a.id}`,
+          });
+      }
+      continue;
+    }
+    if (def.id === 'powerWordFortify' && def.targeting.type === 'creature') {
+      const eligible = allies.filter(
+        (a) =>
+          a.life.state === 'alive' &&
+          validateAction(state, actorId, def.id, { entities: [a.id] }, u.opts, content, view).ok,
+      );
+      const plan = powerWordFortifyPlan(eligible);
+      const pickedIds = plan.picked.map((a) => a.id);
+      if (
+        pickedIds.length >= 1 &&
+        plan.netTempHp >= 30 &&
+        validateAction(state, actorId, def.id, { entities: pickedIds }, u.opts, content, view).ok
+      ) {
+        const urgent = plan.picked.some((a) => a.hp.current / Math.max(1, a.hp.max) <= 0.7) ? 14 : 0;
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, { entities: pickedIds }),
+          score: 30 + plan.netTempHp * 0.35 + urgent - (u.slotLevel ?? 7) * 1.5,
+          tag: `buff:${def.id}`,
+        });
+      }
+      continue;
+    }
+
     // Точечные баффы на союзника (как с концентрацией: Haste, Bless, Greater Invisibility, Stoneskin, так и без: Death Ward, Freedom of Movement, Bastion of Law).
     if (
       def.targeting.type === 'creature' &&
@@ -1849,6 +2425,7 @@ export function scoreCandidates(
         def.id === 'deathWard' ||
         def.id === 'freedomOfMovement' ||
         def.id === 'bastionOfLaw' ||
+        def.id === 'oceanicGift' ||
         def.id === 'greaterRestoration' ||
         def.id === 'trueSeeing' ||
         def.id === 'interposingHand')
@@ -1870,6 +2447,7 @@ export function scoreCandidates(
         .filter((a) => {
           const stIds = activeStatusIds(a, content);
           if (appliedStatuses.length > 0 && appliedStatuses.every((st) => stIds.has(st))) return false;
+          if (def.id === 'oceanicGift' && !hostiles.some((t) => creatureDistance(a, t) <= 3 + EPS)) return false;
           if (
             def.id === 'bastionOfLaw' &&
             ['bastionWard1', 'bastionWard2', 'bastionWard3', 'bastionWard4', 'bastionWard5'].some((k) => stIds.has(k))
@@ -1917,7 +2495,7 @@ export function scoreCandidates(
         else if (def.id === 'greaterInvisibility') buffScore = 58;
         else if (def.id === 'greaterRestoration') buffScore = 54;
         else if (def.id === 'trueSeeing') buffScore = 52;
-        else if (def.id === 'holyWeapon') buffScore = 52;
+        else if (def.id === 'holyWeapon' || def.id === 'oceanicGift') buffScore = 52;
         else if (def.id === 'interposingHand') buffScore = 36;
         else if (def.id === 'stoneskin') buffScore = 48;
         else if (def.id === 'deathWard') buffScore = 46;
@@ -1952,8 +2530,10 @@ export function scoreCandidates(
     if (def.targeting.type === 'point' && outcomes.some((e) => e.e === 'move' && e.kind === 'teleport')) {
       const rangeM = actionRange(state, actor, def, content).long;
       const isBonus = def.economy === 'bonus';
+      const isShadowDash = def.id === 'shadowDash';
       const hpRatio = actor.hp.current / Math.max(1, actor.hp.max);
-      if (isRangedOrCaster && pinned && (isBonus || hpRatio <= 0.5)) {
+      const radiantBurn = statuses.has('vampireRadiantBurn');
+      if ((isRangedOrCaster || (isShadowDash && radiantBurn)) && pinned && (isBonus || hpRatio <= 0.5 || radiantBurn)) {
         let bestEscape: { pt: Vec3; score: number } | null = null;
         for (const r of [Math.min(rangeM, 9), Math.min(rangeM, 6)]) {
           for (const rawPt of ring(actor.pos, r)) {
@@ -1961,7 +2541,12 @@ export function scoreCandidates(
             if (!validateAction(state, actorId, def.id, { point: pt }, u.opts, content, view).ok) continue;
             const minEnemy = Math.min(...hostiles.map((e) => flatDistance(pt, e.pos)));
             if (minEnemy < 4) continue;
-            const sc = (isBonus ? 56 : 48) + Math.min(minEnemy, 12) + (pt.y - actor.pos.y) * 4 - (u.slotLevel ?? 0) * 3;
+            const sc =
+              (isBonus ? 56 : 48) +
+              (isShadowDash && radiantBurn ? 18 : 0) +
+              Math.min(minEnemy, 12) +
+              (pt.y - actor.pos.y) * 4 -
+              (u.slotLevel ?? 0) * 3;
             if (!bestEscape || sc > bestEscape.score) bestEscape = { pt, score: sc };
           }
           if (bestEscape) break;
@@ -1973,7 +2558,12 @@ export function scoreCandidates(
             tag: `teleportEscape:${def.id}`,
           });
         }
-      } else if ((profile === 'melee' || profile === 'beast') && bestStaticOffense <= 0 && isBonus && hostiles[0]) {
+      } else if (
+        (profile === 'melee' || profile === 'beast' || isShadowDash) &&
+        bestStaticOffense <= 0 &&
+        (isBonus || isShadowDash) &&
+        hostiles[0]
+      ) {
         const target = hostiles[0];
         if (flatDistance(actor.pos, target.pos) > 3.5) {
           for (const rawPt of ring(target.pos, 1.5)) {
@@ -2037,7 +2627,13 @@ export function scoreCandidates(
     if (def.targeting.type === 'self' && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
       const applies = (st: string) => outcomes.some((e) => e.e === 'applyStatus' && e.status === st);
       if (def.spell?.concentration && hasActiveConcentrationValue(state, actor) !== 'none') continue;
-      if (applies('rage') && !statuses.has('rage')) {
+      if (applies('crownOfStars') && !statuses.has('crownOfStars') && actor.hp.current > actor.hp.max * 0.25) {
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, {}),
+          score: 76 - (u.slotLevel ?? 7) * 1.5,
+          tag: `buff:${def.id}`,
+        });
+      } else if (applies('rage') && !statuses.has('rage')) {
         candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 58, tag: `buff:${def.id}` });
       } else if (def.id === 'globeOfInvulnerability') {
         const sc = wardScore(state, actor, allies, hostiles, content, true, u.slotLevel ?? def.spell?.level ?? 6);
@@ -2424,7 +3020,12 @@ export function scoreCandidates(
   }
   if (statuses.has('restrained')) {
     const escRestraint = actions.find((u) =>
-      u.def.outcomes.onCheckSuccess?.some((e) => e.e === 'removeStatus' && e.status === 'restrained'),
+      u.def.outcomes.onCheckSuccess?.some(
+        (e) =>
+          e.e === 'removeStatus' &&
+          (e.status === 'restrained' ||
+            (typeof e.status === 'string' && content.statuses[e.status]?.implies?.includes('restrained') === true)),
+      ),
     );
     if (escRestraint && validateAction(state, actorId, escRestraint.def.id, {}, escRestraint.opts, content, view).ok) {
       candidates.push({

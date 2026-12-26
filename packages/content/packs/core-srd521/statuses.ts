@@ -273,6 +273,24 @@ export const statuses: StatusDef[] = [
     modifiers: [ownAttacks('disadvantage')],
     endsOn: [{ event: 'attackRolled', as: 'actor' }],
   }),
+  A.status('studiedAttacks', {
+    icon: 'studied-attacks',
+    modifiers: [when(attacksAgainst('advantage'), BY_APPLIER)],
+    endsOn: [{ event: 'attackRolled', as: 'target', if: BY_APPLIER }],
+  }),
+  A.status('staggeringReady', { icon: 'staggering-blow' }),
+  A.status('sunderingReady', { icon: 'sundering-blow' }),
+  A.status('staggeringBlow', { icon: 'staggering-blow' }),
+  A.status('staggeredSave', {
+    icon: 'staggering-blow',
+    modifiers: [{ m: 'rollMode', on: { roll: 'save' }, mode: 'disadvantage' }],
+    endsOn: [{ event: 'saveRolled', as: 'actor' }],
+  }),
+  A.status('sunderingBlow', {
+    icon: 'sundering-blow',
+    modifiers: [when({ m: 'rollBonus', on: { roll: 'attack', side: 'against' }, value: 5 }, BY_APPLIER_ALLY)],
+    endsOn: [{ event: 'attackRolled', as: 'target', if: BY_APPLIER_ALLY }],
+  }),
   A.status('vexed', {
     icon: 'vexed',
     groups: ['mastery'],

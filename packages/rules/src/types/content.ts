@@ -234,6 +234,8 @@ export interface ActionOutcomes {
 }
 
 export interface SpellInfo {
+  /** Class IDs whose spell lists include this spell. */
+  lists?: string[];
   level: number;
   school: string;
   components: ('V' | 'S' | 'M')[];

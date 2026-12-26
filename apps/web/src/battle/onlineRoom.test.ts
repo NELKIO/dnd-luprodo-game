@@ -271,24 +271,33 @@ describe('hostless battle room', () => {
     expect(session(host).content.loc.en[`battle.${slot.slotId}.name`]).toBe('Violet');
   });
 
-  it('syncs L12 Mystic Arcanum and rejects a guest build above the playable cap', async () => {
+  it('syncs L14 builds and rejects a guest build above the playable cap', async () => {
     const { host, guest, flush, start } = await pair();
     const config = duel(host, guest);
     host.updateConfig(config);
     await flush();
-    const draft = createDefaultDraft('warlock', appContent(), { level: 12 });
-    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...draft, level: 13 }));
+    const lockDraft = createDefaultDraft('warlock', appContent(), { level: 12 });
+    const wizDraft = createDefaultDraft('wizard', appContent(), { level: 14 });
+    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...wizDraft, level: 15 }));
     await flush();
     expect(lobby(host).config).toEqual(config);
-    const slot = makeCustomSlot(config, 'beta', draft);
-    await start({ ...config, beta: [{ ...slot, controller: guest.playerId }] });
+    const lockSlot = makeCustomSlot(config, 'alpha', lockDraft);
+    const wizSlot = makeCustomSlot(config, 'beta', wizDraft);
+    await start({
+      ...config,
+      alpha: [{ ...lockSlot, controller: host.playerId }],
+      beta: [{ ...wizSlot, controller: guest.playerId }],
+    });
     for (const room of [host, guest]) {
-      const lock = must(state(room).entities[slot.slotId]);
+      const lock = must(state(room).entities[lockSlot.slotId]);
       expect(lock.classes[0]?.level).toBe(12);
       expect(lock.mysticArcanum?.[6]).toBeTruthy();
-      expect(lock.mysticArcanum).toEqual(draft.mysticArcanum);
+      expect(lock.mysticArcanum).toEqual(lockDraft.mysticArcanum);
       expect(lock.resources.mysticArcanum6?.current).toBe(1);
       expect(lock.resources.spellSlot?.byLevel).toEqual([0, 0, 0, 0, 3]);
+      const wiz = must(state(room).entities[wizSlot.slotId]);
+      expect(wiz.classes[0]?.level).toBe(14);
+      expect(wiz.resources.spellSlot?.byLevel).toEqual([4, 3, 3, 3, 2, 1, 1]);
     }
   });
 

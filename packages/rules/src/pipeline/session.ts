@@ -100,6 +100,7 @@ export interface Session {
     halveDamage?: boolean;
     reduceDamage?: number;
     buffer?: { type: DamageType; amount: number; parts: DamagePart[] }[];
+    cunningStrike?: { cost: number; remainingDice: number; eligibleIds: string[]; consumed?: boolean };
   };
   /** `seq` событий, уже разобранных `afterEvents` (вложенные `runEffects` не разбирают их повторно). */
   handled: Set<number>;

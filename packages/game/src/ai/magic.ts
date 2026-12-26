@@ -6,6 +6,7 @@ import {
   type DamageType,
   type GameState,
   globeBlocksSpell,
+  relationOf,
   resistanceOf,
   toMeters,
   touchesHazard,
@@ -59,6 +60,128 @@ export function damageFactor(
   return r.immune ? 0 : (r.resist ? 0.5 : 1) * (r.vulnerable ? 2 : 1);
 }
 
+export const PRISMATIC_ELEMENTS: readonly DamageType[] = ['fire', 'acid', 'lightning', 'poison', 'cold'];
+
+export interface DivineWordValue {
+  tier: 'kill' | 'stun' | 'blind' | 'deaf' | 'none';
+  base: number;
+  lrMult: number;
+}
+
+/** D&D 2024 Divine Word thresholds by target current HP. */
+export function divineWordTargetValue(hp: number, hasLegendaryResistance: boolean): DivineWordValue {
+  if (hp <= 20) return { tier: 'kill', base: 105, lrMult: hasLegendaryResistance ? 0.35 : 1 };
+  if (hp <= 30) return { tier: 'stun', base: 80, lrMult: hasLegendaryResistance ? 0.45 : 1 };
+  if (hp <= 40) return { tier: 'blind', base: 54, lrMult: hasLegendaryResistance ? 0.65 : 1 };
+  if (hp <= 50) return { tier: 'deaf', base: 24, lrMult: 1 };
+  return { tier: 'none', base: 0, lrMult: 0 };
+}
+
+/** Expected damage and control value for D&D 2024 Prismatic Spray (d8: 1-5=12d6, 6=indigo, 7=violet, 8=2 rays). */
+export function prismaticSprayExpectedValue(
+  avgElementFactor: number,
+  dexFail: number,
+  conFail: number,
+  wisFail: number,
+  canIndigo: boolean,
+  canViolet: boolean,
+): { expectedDmg: number; controlScore: number } {
+  // Expected ray count with reroll-two on 8: (7/8)*1 + (1/8)*2 = 9/8 over uniform 1..7.
+  const rayMult = 9 / 8;
+  const elementalEv = 42 * avgElementFactor * (dexFail + (1 - dexFail) * 0.5);
+  const expectedDmg = elementalEv * (5 / 7) * rayMult;
+  const indigoEv = canIndigo ? conFail * 62 : 0;
+  const violetEv = canViolet ? wisFail * 66 : 0;
+  const controlScore = ((indigoEv + violetEv) / 7) * rayMult;
+  return { expectedDmg, controlScore };
+}
+
+/** Greedy prefix (1..6 allies) maximizing net Temp HP from Power Word Fortify's 120 pool. */
+export function powerWordFortifyPlan(allies: Creature[]): { picked: Creature[]; perAlly: number; netTempHp: number } {
+  const pool = allies
+    .filter((a) => a.life.state === 'alive' && a.hp.temp < 20)
+    .sort((a, b) => {
+      const ratioDiff = a.hp.current / Math.max(1, a.hp.max) - b.hp.current / Math.max(1, b.hp.max);
+      if (Math.abs(ratioDiff) > 0.05) return ratioDiff;
+      if (a.hp.temp !== b.hp.temp) return a.hp.temp - b.hp.temp;
+      return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+    })
+    .slice(0, 6);
+  let best: { picked: Creature[]; perAlly: number; netTempHp: number } = { picked: [], perAlly: 0, netTempHp: 0 };
+  for (let k = 1; k <= pool.length; k++) {
+    const slice = pool.slice(0, k);
+    const perAlly = Math.floor(120 / k);
+    const netTempHp = slice.reduce((sum, a) => sum + Math.max(0, perAlly - a.hp.temp), 0);
+    if (netTempHp > best.netTempHp || (netTempHp === best.netTempHp && netTempHp > 0 && k > best.picked.length)) {
+      best = { picked: slice, perAlly, netTempHp };
+    }
+  }
+  return best;
+}
+
+export function isFlyingOrAirborne(c: Creature, content: ContentBundle): boolean {
+  if (content.creatures[c.templateId]?.tags?.includes('flying')) return true;
+  return c.statuses.some(
+    (st) =>
+      st.statusId === 'astralHover' ||
+      st.statusId === 'crimsonAirborne' ||
+      st.statusId === 'gravitySuspended' ||
+      content.statuses[st.statusId]?.modifiers?.some((m) => m.m === 'tag' && m.tags.includes('flying')) === true,
+  );
+}
+
+/** Whether a creature currently has a spellcasting threat (harmful leveled spell + remaining slot/arcanum). */
+export function isCasterThreat(
+  s: GameState,
+  c: Creature,
+  content: ContentBundle,
+  filter?: (def: ActionDef, spellLevel: number) => boolean,
+): boolean {
+  return actionIds(s, c, content).some((id) => {
+    const def = content.actions[id];
+    if (!def?.spell || !def.tags.includes('harmful')) return false;
+    const spellLevel = def.spell?.level;
+    if (spellLevel === undefined) return false;
+    if (filter && !filter(def, spellLevel)) return false;
+    const pool = arcanumCost(c, def);
+    if (pool) return (c.resources[pool]?.current ?? 0) > 0;
+    return (
+      !def.costs?.some((cost) => cost.res === 'spellSlot') ||
+      c.resources.spellSlot?.byLevel?.some((n, i) => n > 0 && i + 1 >= spellLevel) === true
+    );
+  });
+}
+
+export function hasActiveMagicBuff(c: Creature, content: ContentBundle): boolean {
+  if (c.concentration) return true;
+  return c.statuses.some((st) => content.statuses[st.statusId]?.groups?.includes('magical') === true);
+}
+
+/** Scores an antimagic cone/sweep from the caster's perspective: suppress enemy casters, avoid allied casters. */
+export function antimagicConeScore(s: GameState, actor: Creature, inCone: Creature[], content: ContentBundle): number {
+  let enemyValue = 0;
+  let allyPenalty = 0;
+  for (const target of inCone) {
+    if (target.id === actor.id || target.fled || target.life.state !== 'alive') continue;
+    if (inAntimagic(s, target, content)) continue;
+    const rel = relationOf(actor, target);
+    if (rel === 'neutral' || rel === 'self') continue;
+    const isEnemy = rel === 'enemy';
+    const conc = !!target.concentration;
+    const caster = isCasterThreat(s, target, content);
+    const buff = hasActiveMagicBuff(target, content);
+    if (isEnemy) {
+      if (conc) enemyValue += 40;
+      if (caster) enemyValue += 28;
+      if (buff && !conc) enemyValue += 15;
+    } else {
+      if (conc || caster) allyPenalty += 45;
+      else if (buff) allyPenalty += 18;
+    }
+  }
+  return enemyValue > 0 ? enemyValue - allyPenalty : 0;
+}
+
 /** Don't spend the party's best slot to ward against weapons, exhausted casters, or spells cast inside the dome. */
 export function wardScore(
   s: GameState,
@@ -85,25 +208,14 @@ export function wardScore(
   let threats = 0;
   for (const enemy of hostiles) {
     if ((globe && inside(enemy)) || inAntimagic(s, enemy, content)) continue;
-    const dangerous = actionIds(s, enemy, content).some((id) => {
-      const def = content.actions[id];
-      if (!def?.spell || !def.tags.includes('harmful')) return false;
-      const spellLevel = def.spell?.level;
-      if (spellLevel === undefined) return false;
-      if (
-        globe
-          ? spellLevel === 0 || spellLevel >= slot
-          : def.resolution.kind !== 'save' && def.targeting.type !== 'point'
-      ) {
-        return false;
-      }
-      const pool = arcanumCost(enemy, def);
-      if (pool) return (enemy.resources[pool]?.current ?? 0) > 0;
-      return (
-        !def.costs?.some((cost) => cost.res === 'spellSlot') ||
-        enemy.resources.spellSlot?.byLevel?.some((n, i) => n > 0 && i + 1 >= spellLevel) === true
-      );
-    });
+    const dangerous = isCasterThreat(
+      s,
+      enemy,
+      content,
+      (def, spellLevel) =>
+        spellLevel > 0 &&
+        (globe ? spellLevel < slot : def.resolution.kind === 'save' || def.targeting.type === 'point'),
+    );
     if (dangerous) threats++;
   }
   if (!threats || !protectedCount) return 0;

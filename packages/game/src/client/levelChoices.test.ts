@@ -1,6 +1,7 @@
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import {
   applyCommand,
+  type ContentBundle,
   type CreatureTemplate,
   compileMap,
   createInitialState,
@@ -24,8 +25,7 @@ const testMap = compileMap({
   spawns: [{ id: 'hero', entityTemplate: 'hero', faction: 'party', pos: { x: 1, y: 0, z: 1 }, facing: 0 }],
 });
 
-function stateFor(template: CreatureTemplate, xp: number) {
-  const base = loadBundle(STAGE0_PACKS);
+function stateFor(template: CreatureTemplate, xp: number, base: ContentBundle = loadBundle(STAGE0_PACKS)) {
   const content = { ...base, creatures: { ...base.creatures, [template.id]: template } };
   const state = createInitialState({
     seed: 'wave2b',
@@ -133,5 +133,49 @@ describe('levelChoices and progression for Wave 2B L11–12', () => {
       testMap,
     );
     expect(rejected.ok).toBe(false);
+  });
+});
+
+describe('levelChoices and progression for Wave 2C L13–14', () => {
+  it('offers and validates Mystic Arcanum VII when leveling Warlock L12 → L13 while keeping VI', () => {
+    const base = loadBundle(STAGE0_PACKS);
+    const draft = createArchetypeDraft('classWarlock', base, { level: 12 });
+    const arcanum6 = draft.mysticArcanum?.[6];
+    expect(arcanum6).toBeDefined();
+    const { state, content } = stateFor(buildCreatureTemplate(draft, base), XP_FOR_LEVEL[13] ?? 120000, base);
+    const choices = levelChoices(state, content, 'hero');
+    expect(choices?.canConfirm).toBe(true);
+    expect(choices?.mysticArcanum?.circle).toBe(7);
+    const options = mysticArcanumOptions(content, 7);
+    expect(options.length).toBeGreaterThan(0);
+    expect(options[0]).toBe('fingerOfDeath');
+    expect(choices?.mysticArcanum?.spells.map((sp) => sp.id)).toEqual(options);
+
+    const wrongCircle = applyCommand(
+      state,
+      { t: 'levelUp', actor: 'hero', choice: { mysticArcanum: { 7: 'fireball' } } },
+      content,
+      testMap,
+    );
+    expect(wrongCircle.ok).toBe(false);
+
+    const chosen = options[0] ?? 'fingerOfDeath';
+    const ok = applyCommand(
+      state,
+      { t: 'levelUp', actor: 'hero', choice: { mysticArcanum: { 7: chosen } } },
+      content,
+      testMap,
+    );
+    expect(ok.ok).toBe(true);
+    if (!ok.ok) return;
+    const hero = ok.state.entities.hero;
+    expect(hero?.mysticArcanum?.[6]).toBe(arcanum6);
+    expect(hero?.mysticArcanum?.[7]).toBe(chosen);
+    expect(hero?.actions).toContain(chosen);
+    expect(hero?.features).toContain('mysticArcanum7');
+    expect(hero?.resources.mysticArcanum7).toEqual({ current: 1, max: 1 });
+    expect(hero?.resources.spellSlot?.byLevelMax).toEqual([0, 0, 0, 0, 3]);
+    const def = content.actions[chosen];
+    if (hero && def) expect(upcastLevels(hero, def)).toBeUndefined();
   });
 });

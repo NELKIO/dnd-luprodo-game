@@ -16,6 +16,7 @@ import type { ContentBundle, EventType, Trigger } from '../types/content';
 import type { EntityId, Subject } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState } from '../types/state';
+import { controlledSurge } from './capstones14';
 import { addUsage, canPay, featuresOf, spend, usageOf } from './economy';
 import { runEffects } from './run';
 import type { Session } from './session';
@@ -121,7 +122,9 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
       runEffects(
         draft,
         session,
-        t.do,
+        key === 'feature:wildMagicSurge#0' && c.features.includes('controlledChaos')
+          ? controlledSurge(draft, c, content)
+          : t.do,
         {
           ...f.ctx,
           dealer: f.who,

@@ -2,7 +2,7 @@ import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
 import { evaluateValue } from '../math/values';
 import { ask, cloneState } from '../pipeline/session';
-import { templateOf } from '../queries/creature';
+import { featuresOf, templateOf } from '../queries/creature';
 import { parseDice } from '../rng/dice';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle, Effect } from '../types/content';
@@ -104,9 +104,10 @@ function aiWorthSpendingSave(
   actor: Creature,
   params: D20TestParams & { kind: 'save' | 'concentration' | 'deathSave'; source?: EntityId },
   roll: RollBreakdown,
-  res: 'legendaryResistance' | 'indomitable',
+  res: 'legendaryResistance' | 'indomitable' | 'disciplinedSurvivor',
   content: ContentBundle,
 ): boolean {
+  if (params.kind === 'deathSave') return true;
   if (res === 'indomitable' && roll.target?.kind === 'DC') {
     const fighterLevel = actor.classes.find((c) => c.classId === 'fighter')?.level ?? 0;
     if (maxAchievableWithIndomitable(roll, fighterLevel) < roll.target.value) return false;
@@ -191,16 +192,18 @@ export function rollSave(
   );
   const actor = draft.entities[who];
   if (
-    params.kind === 'deathSave' ||
     !actor ||
-    actor.life.state !== 'alive' ||
+    (actor.life.state !== 'alive' && !(params.kind === 'deathSave' && actor.life.state === 'downed')) ||
     (roll.outcome !== 'failure' && roll.outcome !== 'critFailure')
   )
     return roll;
   // Ordinary after-roll reactions get the first chance to rescue a failed save.
-  for (const res of ['legendaryResistance', 'indomitable'] as const) {
-    const charges = actor.resources[res];
-    if (!charges || charges.current <= 0 || (res === 'indomitable' && roll.auto)) continue;
+  for (const res of ['legendaryResistance', 'indomitable', 'disciplinedSurvivor'] as const) {
+    const survivor = res === 'disciplinedSurvivor';
+    if (survivor ? !featuresOf(actor, content).includes(res) : params.kind === 'deathSave') continue;
+    const pool = survivor ? 'focus' : res;
+    const charges = actor.resources[pool];
+    if (!charges || charges.current <= 0 || (res !== 'legendaryResistance' && roll.auto)) continue;
     const policy = actor.reactionPolicy?.[res] ?? 'ask';
     if (policy === 'off') continue;
     if (actor.controller !== 'ai') {
@@ -228,7 +231,8 @@ export function rollSave(
       continue;
     }
     charges.current--;
-    emit(draft, out, { t: 'resource', who, res, delta: -1 });
+    if (survivor) emit(draft, out, { t: 'reactionUsed', who, reaction: 'disciplinedSurvivor' });
+    emit(draft, out, { t: 'resource', who, res: pool, delta: -1 });
     if (res === 'legendaryResistance') {
       roll.auto = 'success';
       roll.outcome = 'success';
@@ -238,7 +242,12 @@ export function rollSave(
     const level = actor.classes.find((c) => c.classId === 'fighter')?.level ?? 0;
     const retry = d20Test(
       draft,
-      { ...params, mods: [...(params.mods ?? []), { label: content.features.indomitable?.name ?? res, value: level }] },
+      survivor
+        ? params
+        : {
+            ...params,
+            mods: [...(params.mods ?? []), { label: content.features.indomitable?.name ?? res, value: level }],
+          },
       content,
     );
     emit(draft, out, { t: 'roll', roll: cloneState(retry) });

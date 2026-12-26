@@ -128,6 +128,10 @@ export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'arcaneArchon', cr: 11, role: 'caster' },
   { templateId: 'archmageOfEclipse', cr: 12, role: 'boss' },
   { templateId: 'titanIronGolem', cr: 12, role: 'tank' },
+  { templateId: 'stormTempestGiant', cr: 13, role: 'melee' },
+  { templateId: 'vampireDreadLord', cr: 13, role: 'skirmisher' },
+  { templateId: 'starspawnBeholder', cr: 14, role: 'boss' },
+  { templateId: 'adultCrimsonDragon', cr: 14, role: 'boss' },
 ] as const;
 
 export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
@@ -284,5 +288,26 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     recommendedLevel: 12,
     tier: 'elite',
     templateIds: ['archmageOfEclipse', 'titanIronGolem', 'hornedAbyssalFiend', 'arcaneArchon'],
+  },
+  {
+    id: 'tempestCourt',
+    nameKey: 'ui.lobby.enc.tempestCourt',
+    recommendedLevel: 13,
+    tier: 'elite',
+    templateIds: ['stormTempestGiant', 'vampireDreadLord', 'eclipseGrandWarlock', 'astralDreadKnight'],
+  },
+  {
+    id: 'crimsonCataclysm',
+    nameKey: 'ui.lobby.enc.crimsonCataclysm',
+    recommendedLevel: 14,
+    tier: 'elite',
+    templateIds: ['adultCrimsonDragon', 'starspawnBeholder', 'vampireDreadLord'],
+  },
+  {
+    id: 'astralEyeCitadel',
+    nameKey: 'ui.lobby.enc.astralEyeCitadel',
+    recommendedLevel: 14,
+    tier: 'elite',
+    templateIds: ['starspawnBeholder', 'stormTempestGiant', 'archmageOfEclipse', 'arcaneArchon'],
   },
 ] as const;

@@ -97,6 +97,7 @@ export const ActionOutcomesSchema: z.ZodType<ActionOutcomes> = z.strictObject({
 });
 
 export const SpellInfoSchema: z.ZodType<SpellInfo> = z.strictObject({
+  lists: z.array(z.string().min(1)).optional(),
   level: z.number().int().min(0).max(9),
   school: z.enum(SPELL_SCHOOLS),
   components: z.array(z.enum(['V', 'S', 'M'])).min(1),

@@ -72,11 +72,8 @@ export function hasDirectTag(state: GameState, c: Creature, content: ContentBund
 }
 
 export function hasDazedActionCap(state: GameState, c: Creature, content: ContentBundle): boolean {
-  return (
-    c.statuses.some((s) => s.statusId === 'abjured') &&
-    collectModifiers(state, c.id, content, { unconditionalOnly: true }).some(
-      ({ mod }) => mod.m === 'tag' && mod.tags.includes('dazedActionCap'),
-    )
+  return collectModifiers(state, c.id, content, { unconditionalOnly: true }).some(
+    ({ mod }) => mod.m === 'tag' && mod.tags.includes('dazedActionCap'),
   );
 }
 
@@ -122,6 +119,8 @@ function fromStatuses(state: GameState, c: Creature, content: ContentBundle, out
       if (ability && state.entities[inst.sourceId]?.features.includes('eldritchHex'))
         modifiers.push({ m: 'rollMode', on: { roll: 'save', ability }, mode: 'disadvantage' });
     }
+    if (['starArcher', 'starChalice', 'starDragon'].includes(id) && c.features.includes('fullOfStars'))
+      modifiers.push({ m: 'resistance', types: ['bludgeoning', 'piercing', 'slashing'], level: 'resist' });
     if (id === 'wildShape') {
       const formName = typeof inst.params?.form === 'string' ? inst.params.form : 'wolf';
       const form = resolveBeastForm({ ...inst.params, form: formName });

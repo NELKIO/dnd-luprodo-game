@@ -14,5 +14,5 @@ export function endConcentrationEffect(
   content: ContentBundle,
   out: GameEvent[],
 ): void {
-  endConcentration(draft, subjectOf(ctx, effect.who, 'self'), content, out);
+  endConcentration(draft, subjectOf(ctx, effect.who, 'self'), content, out, { session: ctx.hooks?.session });
 }

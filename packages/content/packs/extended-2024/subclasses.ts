@@ -154,6 +154,10 @@ const inspiration: ValueExpr = { resourceDie: 'bardicInspiration' };
 const bastionLevels = [1, 2, 3, 4, 5] as const;
 
 export const subclassTables = [
+  A.table('portentCount', [
+    { at: 1, value: 2 },
+    { at: 14, value: 3 },
+  ]),
   A.table('starDice', [
     { at: 1, value: '1d8' },
     { at: 10, value: '2d8' },
@@ -237,7 +241,7 @@ export const subclassResources = [
   pool('healingLightDice', sum(level('warlock'), 1), '1d6'),
   pool('clairvoyantCombatant', 1, undefined, 'shortRest'),
   pool('arcaneWard', wardMax),
-  pool('portentDice', 2),
+  pool('portentDice', { table: 'portentCount', by: { classLevel: 'wizard' } }),
   pool('phantasmalBeastFree', 1),
   pool('phantasmalFeyFree', 1),
 ];
@@ -330,6 +334,7 @@ function thirdCaster(id: string, key: keyof typeof thirdCasters): SubclassDef {
       },
       ...[11, 13, 14, 16].map((level) => ({
         level,
+        ...(level === 13 && key === 'at' ? { grants: [{ feature: 'versatileTrickster' }] } : {}),
         choices: [{ c: 'spells' as const, from: `${key}Spells`, count: 1, maxLevel: level < 13 ? 2 : 3 }],
       })),
     ],
@@ -381,7 +386,34 @@ function path(
   };
   if (spells[id]) levels.push(lvlSpells(9, ...spells[id]));
   if (powers[id]) levels.push(lvlFeatures(classId === 'rogue' ? 9 : 10, powers[id]));
-  return A.subclass(id, { classId, levels });
+  const advanced: Record<string, ClassLevel> = {
+    oathOfGlory: lvlSpells(13, 'compulsion', 'freedomOfMovement'),
+    oathOfTheAncients: lvlSpells(13, 'iceStorm', 'stoneskin'),
+    oathOfVengeance: lvlSpells(13, 'banishment', 'dimensionDoor'),
+    feyWanderer: lvlSpells(13, 'dimensionDoor'),
+    gloomStalker: lvlSpells(13, 'greaterInvisibility'),
+    soulknife: lvlFeatures(13, 'psychicVeil'),
+    thief: lvlFeatures(13, 'useMagicDevice'),
+    wildHeart: lvlFeatures(14, 'powerOfTheWilds'),
+    worldTree: lvlFeatures(14, 'travelAlongTheTree'),
+    zealot: lvlFeatures(14, 'rageOfTheGods'),
+    dance: lvlFeatures(14, 'leadingEvasion'),
+    glamour: lvlFeatures(14, 'unbreakableMajesty'),
+    valor: lvlFeatures(14, 'battleMagic'),
+    land: lvlFeatures(14, 'naturesSanctuary'),
+    sea: lvlFeatures(14, 'oceanicGift'),
+    stars: lvlFeatures(14, 'fullOfStars'),
+    aberrant: lvlFeatures(14, 'revelationInFlesh'),
+    clockwork: lvlFeatures(14, 'tranceOfOrder'),
+    wildMagic: lvlFeatures(14, 'controlledChaos'),
+    archfey: lvlFeatures(14, 'bewitchingMagic'),
+    celestial: lvlFeatures(14, 'searingVengeance'),
+    greatOldOne: lvlFeatures(14, 'createThrall'),
+    diviner: lvlFeatures(14, 'greaterPortent'),
+    illusionist: lvlFeatures(14, 'illusoryReality'),
+  };
+  if (advanced[id]) levels.push(advanced[id]);
+  return A.subclass(id, { classId, levels: levels.sort((a, b) => a.level - b.level) });
 }
 const lvlFeatures = (lvl: number, ...features: string[]): ClassLevel => ({
   level: lvl,
@@ -575,6 +607,7 @@ export const subclasses: SubclassDef[] = [
       { level: 5, grants: [{ action: 'dispelMagic' }, { feature: 'abjurerCounterspell' }] },
       lvlFeatures(6, 'projectedWard'),
       lvlFeatures(10, 'spellBreaker'),
+      lvlFeatures(14, 'spellResistance'),
     ],
   }),
   path('wizard', 'diviner', ['portent', 'divinationSavant'], [], [lvlFeatures(6, 'expertDivination')]),

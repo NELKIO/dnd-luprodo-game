@@ -31,7 +31,7 @@ export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
 export type SlotController = (typeof CONTROLLERS)[number];
 export const MAX_ALPHA_SLOTS = 4;
 export const MAX_BETA_SLOTS = 6;
-export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14] as const;
 
 export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
   'highGroundAdvantage',
@@ -548,10 +548,12 @@ const AUTO_THEMES: readonly AutoTheme[] = [
   AUTO_THEME_MAP.rivals,
 ] as const;
 
-/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`, включая боссов CR 8–12). */
+/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`, включая боссов CR 8–14). */
 export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> = {
   academyHall: {
     templateIds: [
+      'starspawnBeholder',
+      'vampireDreadLord',
       'archmageOfEclipse',
       'arcaneArchon',
       'eclipseGrandWarlock',
@@ -570,6 +572,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   provincialRoad: {
     templateIds: [
+      'adultCrimsonDragon',
+      'stormTempestGiant',
       'titanIronGolem',
       'hornedAbyssalFiend',
       'youngObsidianDragon',
@@ -589,6 +593,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   throneHall: {
     templateIds: [
+      'adultCrimsonDragon',
+      'vampireDreadLord',
       'archmageOfEclipse',
       'titanIronGolem',
       'astralDreadKnight',
@@ -608,6 +614,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   astralBridge: {
     templateIds: [
+      'starspawnBeholder',
+      'stormTempestGiant',
       'archmageOfEclipse',
       'arcaneArchon',
       'youngObsidianDragon',
@@ -629,6 +637,8 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   caravanAmbush: {
     templateIds: [
+      'stormTempestGiant',
+      'vampireDreadLord',
       'titanIronGolem',
       'hornedAbyssalFiend',
       'frostGiantJarlkyn',
@@ -648,6 +658,10 @@ export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> =
   },
   trialCourtyard: {
     templateIds: [
+      'starspawnBeholder',
+      'adultCrimsonDragon',
+      'stormTempestGiant',
+      'vampireDreadLord',
       'hornedAbyssalFiend',
       'arcaneArchon',
       'youngObsidianDragon',
@@ -728,6 +742,10 @@ const UNIQUE_NAMED_ENEMIES = new Set([
   'arcaneArchon',
   'archmageOfEclipse',
   'titanIronGolem',
+  'stormTempestGiant',
+  'vampireDreadLord',
+  'starspawnBeholder',
+  'adultCrimsonDragon',
 ]);
 
 function idHash(id: string): number {
@@ -1000,7 +1018,15 @@ export function autoMatchBetaTeam(
   let remainingPower = targetPower;
   const highVarietyOffset = (normVariant * 3) % Math.max(1, eligible.length);
   const showcaseMinCr =
-    alpha.avgLevel >= 11.5 ? 11 : alpha.avgLevel >= 10.5 ? 10 : alpha.avgLevel >= 8.5 ? alpha.avgLevel - 1 : 4;
+    alpha.avgLevel >= 12.5
+      ? 13
+      : alpha.avgLevel >= 11.5
+        ? 11
+        : alpha.avgLevel >= 10.5
+          ? 10
+          : alpha.avgLevel >= 8.5
+            ? alpha.avgLevel - 1
+            : 4;
   const jitterAmp = alpha.avgLevel >= 8.5 ? 1.45 : 1.15;
 
   for (let i = 0; i < targetCount; i += 1) {

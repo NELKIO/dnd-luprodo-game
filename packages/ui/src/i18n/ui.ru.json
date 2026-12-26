@@ -494,5 +494,12 @@
   "ui.banner.status.worldTreeRooted": "Опутан корнями Мирового древа",
   "ui.banner.status.compelled": "Принуждён двигаться по воле заклинателя",
   "ui.banner.status.stunned": "Оглушён — теряет действия",
+  "ui.banner.status.gravitySuspended": "В воздухе над полем боя",
+  "ui.banner.status.whirlwindCaught": "Вихрь удерживает и уносит цель",
+  "ui.banner.status.indigoRay": "Опутан · Опасность окаменения",
+  "ui.banner.status.violetRay": "Ослеплён · Угроза изгнания",
+  "ui.banner.status.eyeRayParalyzed": "Паралич · Спасбросок в конце хода",
+  "ui.banner.status.cunningKnockOut": "Без сознания до получения урона или успешного спасброска",
+  "ui.banner.status.hellPassage": "Изгнание до конца следующего хода колдуна",
   "ui.banner.status.paralyzed": "Парализован — критические удары вблизи"
 }

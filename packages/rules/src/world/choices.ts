@@ -41,13 +41,19 @@ export const INVOCATION_PREREQUISITE: Readonly<Record<string, string>> = {
   devouringBlade: 'thirstingBlade',
 };
 
+const PREFERRED_ARCANUM: Partial<Record<6 | 7 | 8, string>> = {
+  6: 'circleOfDeath',
+  7: 'fingerOfDeath',
+};
+
 /** A separate, slotless action, never a Pact Magic preparation or a reaction. */
 export function mysticArcanumOptions(content: ContentBundle, circle: 6 | 7 | 8): string[] {
   const spells = (content.lists.warlockSpells?.items ?? []).filter(
     (id) => content.actions[id]?.spell?.level === circle,
   );
-  // Use an immediate area attack for automatic picks, even when concentration is already occupied.
-  return [...new Set(spells)].sort((a, b) => Number(b === 'circleOfDeath') - Number(a === 'circleOfDeath'));
+  const preferred = PREFERRED_ARCANUM[circle];
+  // Use an immediate non-concentration spell for automatic picks, even when concentration is already occupied.
+  return [...new Set(spells)].sort((a, b) => Number(b === preferred) - Number(a === preferred));
 }
 
 export interface FeatPrerequisite {

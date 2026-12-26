@@ -110,6 +110,12 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
       },
     });
     if (t.id === 'arcaneHand') c.hp.current = c.hp.max = actor.hp.max;
+    if (
+      sourceAction === 'summonAberration' &&
+      !ctx.concentrationOf &&
+      actor.statuses.some((s) => s.statusId === 'createThrall')
+    )
+      c.hp.temp = Math.max(c.hp.temp, actor.classes.find((cl) => cl.classId === 'warlock')?.level ?? 0);
     if (ctx.slotLevel !== undefined && t.summonScaling?.hpPerSlotAbove) {
       const extraSlots = Math.max(0, ctx.slotLevel - t.summonScaling.baseSlotLevel);
       const bonusHp = t.summonScaling.hpPerSlotAbove * extraSlots;

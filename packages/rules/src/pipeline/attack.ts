@@ -50,6 +50,7 @@ import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../t
 import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
 import type { GameEvent, RollBreakdown, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
+import { finishPassage, majestyStops, thrallNearby } from './capstones14';
 import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
 import { effectsUseWeaponDamage, type WeaponUse, weaponFor } from './declare';
 import { addUsage, featuresOf, ownActions, usageOf } from './economy';
@@ -60,6 +61,7 @@ import {
   applyStalkersMassFear,
   applySuperiorHuntersPrey,
 } from './paths11';
+import { applyCunningStrikeEffects, consumeCunningStrikePacket, prepareCunningStrikePacket } from './rogue14';
 import { runEffects } from './run';
 import { cloneState, type Session, type WindowContext } from './session';
 import { checkStealthRevealByObserver } from './stealth';
@@ -219,6 +221,8 @@ export function rollPacket(
     featuresOf(attacker, content).includes('radiantStrikes')
   )
     addGroup(groups, 'radiant', rollDamage({ dice: '1d8' }, vctx, draft.rng, ctx.crit === true, 'radiant', req.action));
+  if (attacker && victim && thrallNearby(draft, attacker, victim))
+    addGroup(groups, 'psychic', rollDamage({ dice: '1d6' }, vctx, draft.rng, ctx.crit === true, 'psychic'));
   applyBestialFuryMarkBonus(draft, content, attacker, victim || undefined, vctx, req, groups, ctx.crit === true);
   if (req.extraDamage !== undefined && firstType) {
     addGroup(groups, firstType, rollDamage(req.extraDamage, vctx, draft.rng, ctx.crit === true, firstType, req.action));
@@ -381,7 +385,8 @@ function attackOnce(
   const breakable = prop ? content.props?.[prop.kind]?.breakable : undefined;
   if (t ? t.life.state === 'dead' : !prop || !breakable || draft.props[prop.id]?.destroyed) return undefined;
 
-  if (t && charmedBy(a, t.id, content)) return undefined;
+  if (t && (charmedBy(a, t.id, content) || isBanished(draft, t, content) || majestyStops(draft, session, a, t, out)))
+    return undefined;
   const info = attackInfoOf(req.kind);
   if (info.range === 'melee') {
     breakMentalPrison(draft, a.id, content, out, session.hooks());
@@ -436,6 +441,8 @@ function attackOnce(
   const clearBrutal = () => {
     removeStatuses(draft, a.id, 'brutalReady', content, out);
     removeStatuses(draft, a.id, 'hamstringReady', content, out);
+    removeStatuses(draft, a.id, 'staggeringReady', content, out);
+    removeStatuses(draft, a.id, 'sunderingReady', content, out);
   };
   if (brutal && ability !== 'str') clearBrutal();
   const wctx: WindowContext = {
@@ -570,14 +577,15 @@ function attackOnce(
       );
     // Only the once-per-turn Sneak Attack trigger can spend a prepared Cunning Strike.
     openBanishingSmite(draft, a, t, req.kind, crit, content, out);
-    const strikes: string[] = [];
+    let strikes: string[] = [];
     dealt = dealDamage(
       draft,
       session,
       { source: a.id, target: t.id, groups, crit, event: evAfter, action: req.action },
       out,
       () => {
-        const prepared = a.statuses.filter((s) => content.statuses[s.statusId]?.groups?.includes('cunningStrike'));
+        const csPacket = prepareCunningStrikePacket(a, t, content);
+        if (session.packet && csPacket) session.packet.cunningStrike = csPacket;
         fireTriggers(
           draft,
           session,
@@ -592,7 +600,7 @@ function attackOnce(
           },
           out,
         );
-        for (const s of prepared) if (!a.statuses.includes(s)) strikes.push(s.statusId);
+        strikes = consumeCunningStrikePacket(draft, a, csPacket, content, out);
         fireTriggers(
           draft,
           session,
@@ -608,47 +616,7 @@ function attackOnce(
         );
       },
     );
-    for (const strike of strikes)
-      if (strike === 'cunningStrikeWithdraw') {
-        runEffects(
-          draft,
-          session,
-          [
-            {
-              e: 'grantAction',
-              action: 'withdrawStep',
-              uses: 1,
-              until: { until: 'endOfTurn', whose: 'self', which: 'current' },
-            },
-          ],
-          ctx,
-          out,
-        );
-      } else if (strike && draft.entities[t.id]?.life.state === 'alive') {
-        const trip = strike === 'cunningStrikeTrip';
-        runEffects(
-          draft,
-          session,
-          [
-            {
-              e: 'save',
-              who: 'target',
-              ability: trip ? 'dex' : 'con',
-              dc: { formula: 'dexterity' },
-              onFail: [
-                {
-                  e: 'applyStatus',
-                  to: 'target',
-                  status: trip ? 'prone' : 'cunningPoison',
-                  duration: trip ? 'permanent' : { minutes: 1 },
-                },
-              ],
-            },
-          ],
-          { ...ctx, attackAbility: 'dex' },
-          out,
-        );
-      }
+    if (strikes.length > 0) applyCunningStrikeEffects(draft, session, a, t.id, strikes, ctx, out);
     if (agathysDamage > 0 && draft.entities[a.id]?.life.state === 'alive') {
       dealDamage(
         draft,
@@ -674,6 +642,7 @@ function attackOnce(
     applySuperiorHuntersPrey(draft, session, a.id, t.id, req, dealt, ctx, out);
     applyStalkersMassFear(draft, session, a.id, t.id, req, ctx, out);
     applyRangedSuddenStrike(draft, session, a.id, t.id, req, performAttack, out);
+    if (draft.entities[t.id]) finishPassage(draft, session, a, t, out);
   } else {
     if (
       content.actions[req.action]?.spell?.level === 0 &&

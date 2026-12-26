@@ -2,6 +2,7 @@
  * Геометрия и правила стен, колонн, сферы неуязвимости, врат и разрушения стен Дезинтеграцией.
  * Детерминированная математика: только `+ − × ÷` и `Math.sqrt` (без sin/cos/hypot).
  */
+import { crossesCage, isCage } from '../combat/seventh';
 import { toMeters } from '../math/abilities';
 import type { ContentBundle } from '../types/content';
 import type { Vec3 } from '../types/core';
@@ -31,9 +32,23 @@ const HEX_DIRS: readonly (readonly [number, number])[] = [
   [0.5, -HEX_Y],
 ];
 
-const SOLID_WALL_HAZARDS = new Set(['wallOfStone', 'wallOfIce', 'wallOfForce', 'bonesOfTheEarth', 'forcecage']);
+const SOLID_WALL_HAZARDS = new Set([
+  'wallOfStone',
+  'wallOfIce',
+  'wallOfForce',
+  'bonesOfTheEarth',
+  'forcecage',
+  'forcecageBox',
+]);
 const LINE_PANEL_HAZARDS = new Set(['wallOfStone', 'wallOfIce', 'wallOfForce']);
-const DISINTEGRATABLE_HAZARDS = new Set(['wallOfForce', 'forcecage', 'wallOfStone', 'wallOfIce', 'bonesOfTheEarth']);
+const DISINTEGRATABLE_HAZARDS = new Set([
+  'wallOfForce',
+  'forcecage',
+  'forcecageBox',
+  'wallOfStone',
+  'wallOfIce',
+  'bonesOfTheEarth',
+]);
 const BARRIER_ACTION_IDS = new Set(['wallOfIce', 'bladeBarrier', 'arcaneGate', 'bonesOfTheEarth']);
 
 /** Высота стены/колонны над её основанием `h.center.y`, м. */
@@ -42,6 +57,7 @@ export function wallHeight(h: HazardInstance): number {
     return h.end && h.end.y > h.center.y + EPS ? h.end.y - h.center.y : 9;
   }
   if (h.hazard === 'bladeBarrier') return toMeters({ ft: 20 });
+  if (isCage(h) && h.shape === 'cube') return 2 * h.radius;
   if (h.hazard === 'forcecage') {
     return h.end && h.end.y > h.center.y + EPS ? h.end.y - h.center.y : toMeters({ ft: 20 });
   }
@@ -69,7 +85,7 @@ export function stonePanel(h: HazardInstance, includeNonBreakable = false): MapP
   if (h.hazard === 'bonesOfTheEarth') {
     return { id: h.id, kind: 'earthPillar', rotY: 0, pos: { ...h.center } };
   }
-  if (h.hazard === 'forcecage' && (h.end || includeNonBreakable)) {
+  if (isCage(h) && (h.end || includeNonBreakable || h.shape === 'cube')) {
     const pos = h.end
       ? { x: (h.center.x + h.end.x) / 2, y: h.center.y, z: (h.center.z + h.end.z) / 2 }
       : { ...h.center };
@@ -243,6 +259,7 @@ function segmentHitsCloud(h: HazardInstance, from: Vec3, to: Vec3): boolean {
 }
 
 function segmentHitsWall(h: HazardInstance, from: Vec3, to: Vec3, radius: number, mode: ClipMode): boolean {
+  if (isCage(h) && h.shape === 'cube') return crossesCage(h, from, to, radius);
   if (h.hazard === 'bonesOfTheEarth') return segmentHitsPillar(h, from, to, radius, mode);
   if (h.shape === 'ring') return segmentHitsRing(h, from, to, radius, mode);
   if (h.end) return segmentHitsLineWall(h, from, to, radius, mode);

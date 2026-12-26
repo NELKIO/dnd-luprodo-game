@@ -111,7 +111,8 @@ function canProvoke(
   if (r.id === c.id || r.life.state !== 'alive' || relationOf(r, c) !== 'enemy') return false;
   if (isBanished(state, r, content) || isBanished(state, c, content)) return false;
   if (isEnclosedSphere(state, r, content) || isEnclosedSphere(state, c, content)) return false;
-  if (activeStatusIds(r, content).has('incapacitated')) return false;
+  const conditions = activeStatusIds(r, content);
+  if (conditions.has('incapacitated') || conditions.has('staggeringBlow')) return false;
   const reacts = reactionsOf(state, r, content).some((id) => {
     const def = content.reactions[id];
     return def?.window === 'leftReach' && (r.reactionPolicy[id] ?? def.prompt) !== 'off';

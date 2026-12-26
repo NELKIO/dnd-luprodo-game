@@ -46,8 +46,15 @@ import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } fr
 import type { ActionId, EntityId, ValueExpr } from '../types/core';
 import type { CompiledMap } from '../types/map';
 import type { Creature, EquipSlot, GameState } from '../types/state';
+import { capAction, capReasons } from './capstones14';
 import { actionSource, actionsAllowed, attacksPerAction, ECONOMY, usageOf } from './economy';
 import { pathAction, shadowStepAllowed } from './paths11';
+import {
+  cunningStrikePrepareReasons,
+  isMagicItemChargeOrScroll,
+  itemChargeReasons,
+  psychicVeilCostReasons,
+} from './rogue14';
 import { BASE_REACH, EPS, lineOfSightFn, mapProp, reachOf } from './targets';
 
 // ─── Итоговое описание действия ──────────────────────────────────────────────
@@ -156,8 +163,9 @@ export function effectiveAction(
     const v = base.variants?.find((x) => x.id === opts.variant);
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
-  if (def.spell?.level === 6 && actor.mysticArcanum?.[6] === def.id)
-    def = { ...def, costs: [{ res: 'mysticArcanum6', amount: 1 }] };
+  const spellCircle = def.spell?.level;
+  if ((spellCircle === 6 || spellCircle === 7 || spellCircle === 8) && actor.mysticArcanum?.[spellCircle] === def.id)
+    def = { ...def, costs: [{ res: `mysticArcanum${spellCircle}`, amount: 1 }] };
   if (def.id === 'arcaneEye' && actor.features.includes('visionsOfDistantRealms')) def = { ...def, costs: [] };
   if (def.id === 'wildResurgence' && (!opts.variant || opts.variant === 'lowest')) {
     const first = actor.resources.spellSlot?.byLevel?.findIndex((n) => n > 0) ?? -1;
@@ -240,7 +248,7 @@ export function effectiveAction(
     if (targets && def.targeting.type === 'creature')
       def = { ...def, targeting: { ...def.targeting, count: 1 + tiers * targets, distinct: false } };
   }
-  return pathAction(def, actor, opts.slotLevel);
+  return capAction(pathAction(def, actor, opts.slotLevel), actor, opts.variant, opts.slotLevel);
 }
 
 // Extra action is restricted, never a second spell or a full Extra Attack sequence.
@@ -415,6 +423,7 @@ export function isAttackActionPart(def: ActionDef): boolean {
 /** Дополнительная атака свойства Light: бонусная атака оружием. */
 export function isLightExtraAttack(def: ActionDef): boolean {
   return (
+    def.id !== 'battleMagic' &&
     def.economy === 'bonus' &&
     def.tags.includes('weapon') &&
     def.resolution.kind === 'attack' &&
@@ -575,9 +584,11 @@ function costReasons(
   def: ActionDef,
   slot: number | undefined,
   content: ContentBundle,
+  freeSpellSlot = false,
 ): Reason[] {
   const out: Reason[] = [];
   for (const cost of def.costs ?? []) {
+    if (freeSpellSlot && cost.res === 'spellSlot') continue;
     const r = c.resources[cost.res];
     if (cost.level !== undefined) {
       const level = cost.level === 'chosenSlot' ? defaultSpellSlotLevel(c, def, content, slot) : cost.level;
@@ -711,21 +722,20 @@ export function validateAction(
   }
   const dragonAction =
     mode === 'legendary' && c.templateId === 'youngObsidianDragon' && (action === 'wingGust' || action === 'tailPush');
-  if (!dragonAction && !actionSource(state, c, action, content, opts.itemId))
-    reasons.push({ code: 'actionUnavailable', params: { action } });
+  const source = dragonAction ? undefined : actionSource(state, c, action, content, opts.itemId);
+  if (!dragonAction && !source) reasons.push({ code: 'actionUnavailable', params: { action } });
   const safeTargets = targets ?? {};
   const targetId = safeTargets.entities?.[0];
   const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
+  reasons.push(...capReasons(state, c, def, safeTargets, content, opts.variant));
   if (def.id === 'holyBurst' && !holyWeaponBearer(state, c.id)) reasons.push({ code: 'invalidTarget' });
-  if (
-    def.id.startsWith('cunningStrike') &&
-    c.features.includes('improvedCunningStrike') &&
-    c.statuses.filter((s) => content.statuses[s.statusId]?.groups?.includes('cunningStrike')).length >= 2
-  )
-    reasons.push({ code: 'limitReached', params: { per: 'turn' } });
+  reasons.push(...cunningStrikePrepareReasons(c, def.id, content));
+  if (def.id === 'psychicVeil') reasons.push(...psychicVeilCostReasons(c));
+  if (source?.via === 'item') reasons.push(...itemChargeReasons(state, source.itemId, content));
+  const arcanumCircle = ([6, 7, 8] as const).find((circle) => c.mysticArcanum?.[circle] === def.id);
   if (
     opts.slotLevel !== undefined &&
-    (def.id === 'divineIntervention' || (c.mysticArcanum?.[6] === def.id && opts.slotLevel !== 6))
+    (def.id === 'divineIntervention' || (arcanumCircle !== undefined && opts.slotLevel !== arcanumCircle))
   )
     reasons.push({ code: 'actionUnavailable', params: { action } });
   if (def.id === 'convertSlot') {
@@ -832,12 +842,20 @@ export function validateAction(
   )
     reasons.push({ code: 'notWielding' });
   if (mode === 'normal') {
+    const itemDef = source?.via === 'item' ? content.items[state.items[source.itemId]?.defId ?? ''] : undefined;
+    const freeSpellSlot = source?.via === 'item' && isMagicItemChargeOrScroll(itemDef, def);
     reasons.push(...economyReasons(state, c, def, weapon, content));
-    reasons.push(...costReasons(state, c, def, opts.slotLevel, content));
+    reasons.push(...costReasons(state, c, def, opts.slotLevel, content, freeSpellSlot));
   }
   reasons.push(...limitReasons(c, def));
 
   const firstTarget = safeTargets.entities?.[0];
+  if (
+    def.id === 'escapeRestraint' &&
+    !c.statuses.some((s) => s.statusId === 'restrained') &&
+    c.statuses.some((s) => ['gravitySuspended', 'whirlwindCaught', 'indigoRay'].includes(s.statusId))
+  )
+    reasons.push({ code: 'invalidTarget' });
   if (def.requires) {
     const r = evaluateCondition(
       def.requires,
@@ -897,7 +915,15 @@ function targetReasons(
     if (n > max) out.push({ code: 'tooManyTargets', params: { max } });
     if (t.distinct !== false && new Set(ids).size !== ids.length) out.push({ code: 'duplicateTarget' });
     const range = actionRange(state, c, def, weapon, content);
-    if (props.length && (def.id === 'chainLightning' || SMITE_ACTION_IDS.has(def.id)))
+    const sword =
+      def.id === 'strikeMordenkainenSword'
+        ? state.hazards.find((h) => h.hazard === 'mordenkainenSword' && h.concentrationOf === c.id)
+        : undefined;
+    if (def.id === 'strikeMordenkainenSword' && !sword) out.push({ code: 'invalidTarget' });
+    if (
+      props.length &&
+      (def.id === 'chainLightning' || sword || def.id === 'mordenkainenSword' || SMITE_ACTION_IDS.has(def.id))
+    )
       out.push({ code: 'invalidTarget' });
     for (const id of new Set(ids)) {
       const jump = def.id === 'chainLightning' && ids[0] && id !== ids[0] ? state.entities[ids[0]] : undefined;
@@ -928,7 +954,9 @@ function targetReasons(
         out.push({ code: 'invalidTarget', params: { target: id } });
       }
       if (tc.fled) out.push({ code: 'invalidTarget', params: { target: id } });
-      if (id !== origin.id && creatureDistance(origin, tc) > reach + EPS)
+      if (sword && wallBlocks(state, content, sword.center, tc.pos, 'blocksMovement'))
+        out.push({ code: 'invalidTarget' });
+      if (id !== origin.id && (sword ? distanceToPoint(tc, sword.center) : creatureDistance(origin, tc)) > reach + EPS)
         out.push({ code: 'tooFar', params: { m: reach, target: id } });
       const hostileAction =
         def.tags.includes('harmful') ||
@@ -1059,6 +1087,13 @@ function targetReasons(
         ? Math.sqrt((center.x - p.x) ** 2 + (center.y - p.y) ** 2 + (center.z - p.z) ** 2)
         : distanceToPoint(c, p);
       if (distance > range + EPS) out.push({ code: 'tooFar', params: { m: range } });
+      if (
+        center &&
+        moveHazardFx &&
+        (moveHazardFx.hazard === 'whirlwind' || moveHazardFx.hazard === 'conjureCelestial') &&
+        wallBlocks(state, content, center, p, 'blocksMovement')
+      )
+        out.push({ code: 'invalidPoint' });
       if (center && moveHazardFx && t.type === 'point') {
         const casterMax = toMeters(t.range);
         if (distanceToPoint(c, p) > casterMax + EPS) out.push({ code: 'tooFar', params: { m: casterMax } });

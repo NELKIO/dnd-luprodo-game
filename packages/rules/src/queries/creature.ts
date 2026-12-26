@@ -130,7 +130,7 @@ export function martialArtsDie(c: Creature): string {
 
 /** Действует ли Дубинка (`shillelagh`) на это рукопашное оружие (посох/дубинка). */
 export function hasShillelaghWeapon(c: Creature, w: WeaponInfo | undefined): boolean {
-  if (!w || w.range !== 'melee') return false;
+  if (w?.range !== 'melee') return false;
   if (w.kind !== 'quarterstaff' && w.kind !== 'club') return false;
   return c.statuses.some((s) => s.statusId === 'shillelagh');
 }
@@ -171,7 +171,8 @@ export function defaultSpellSlotLevel(c: Creature, def: ActionDef, content: Cont
   if (
     (def.id === 'huntersMark' && c.resources.huntersMarkFree?.current) ||
     (def.id === 'summonFey' && c.resources.feyReinforcements?.current) ||
-    (def.spell?.level === 6 && c.mysticArcanum?.[6] === def.id) ||
+    ((def.spell?.level === 6 || def.spell?.level === 7 || def.spell?.level === 8) &&
+      c.mysticArcanum?.[def.spell.level] === def.id) ||
     (def.id === 'divineSmite' && c.resources.paladinsSmiteFree?.current)
   )
     return base;

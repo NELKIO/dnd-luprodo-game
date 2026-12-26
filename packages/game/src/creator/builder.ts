@@ -491,7 +491,12 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     classes: [{ classId: cls.id, level: d.level, ...(d.subclassId ? { subclassId: d.subclassId } : {}) }],
     hp: { max: cls.hitDie + con + (d.level - 1) * Math.max(1, cls.hitDie / 2 + 1 + con) },
     proficiencies: {
-      saves: resilientAbility ? unique([...cls.saves, resilientAbility]) : [...cls.saves],
+      saves:
+        cls.id === 'monk' && d.level >= 14
+          ? [...ABILITIES]
+          : resilientAbility
+            ? unique([...cls.saves, resilientAbility])
+            : [...cls.saves],
       skills: ranks,
       weapons: opts.weapons,
       armor: opts.armor,
@@ -706,17 +711,18 @@ export function createDefaultDraft(
     if (fallbackFeat) extraFeats[featLevel] = { featId: fallbackFeat };
   }
   const electivePool = choices.spells.filter((id) => !choices.savantSpells.includes(id));
-  const defaultSpells = choices.spellSlots[5]
-    ? fillArchetypeSpells(
-        content,
-        sixthCirclePicks(classId),
-        [],
-        electivePool,
-        choices.alwaysPreparedSpells,
-        choices.spellLimit,
-        choices.spellSlots,
-      )
-    : elective(electivePool, choices.spellLimit);
+  const defaultSpells =
+    choices.spellSlots[5] || choices.spellSlots[6]
+      ? fillArchetypeSpells(
+          content,
+          highCirclePicks(classId, choices.spellSlots),
+          [],
+          electivePool,
+          choices.alwaysPreparedSpells,
+          choices.spellLimit,
+          choices.spellSlots,
+        )
+      : elective(electivePool, choices.spellLimit);
   const discoveryPool = choices.magicalDiscoveriesOptions.filter(
     (id) => !choices.alwaysPreparedSpells.includes(id) && !defaultSpells.includes(id),
   );
@@ -755,17 +761,18 @@ export function createDefaultDraft(
     ...(choices.arcanumChoices.length ? { mysticArcanum: choices.mysticArcanum } : {}),
     ...(choices.preparedSpellLimit
       ? {
-          preparedSpells: choices.spellSlots[5]
-            ? fillArchetypeSpells(
-                content,
-                sixthCirclePicks(classId),
-                defaultSpells,
-                defaultSpells,
-                choices.alwaysPreparedSpells,
-                choices.preparedSpellLimit,
-                choices.spellSlots,
-              )
-            : defaultSpells.slice(0, choices.preparedSpellLimit),
+          preparedSpells:
+            choices.spellSlots[5] || choices.spellSlots[6]
+              ? fillArchetypeSpells(
+                  content,
+                  highCirclePicks(classId, choices.spellSlots),
+                  defaultSpells,
+                  defaultSpells,
+                  choices.alwaysPreparedSpells,
+                  choices.preparedSpellLimit,
+                  choices.spellSlots,
+                )
+              : defaultSpells.slice(0, choices.preparedSpellLimit),
         }
       : {}),
     ...(defaultDiscoveries ? { magicalDiscoveriesSpells: defaultDiscoveries } : {}),
@@ -1135,7 +1142,46 @@ function sixthCirclePicks(classId: string): ActionId[] {
   }
 }
 
+function seventhCirclePicks(classId: string): ActionId[] {
+  switch (classId) {
+    case 'cleric':
+      return ['conjureCelestial', 'fireStorm', 'powerWordFortify', 'divineWord', 'regenerate'];
+    case 'druid':
+      return ['fireStorm', 'reverseGravity', 'whirlwind', 'regenerate'];
+    case 'bard':
+      return ['powerWordFortify', 'prismaticSpray', 'forcecage', 'mordenkainenSword', 'regenerate'];
+    case 'sorcerer':
+      return ['delayedBlastFireball', 'fingerOfDeath', 'fireStorm', 'prismaticSpray', 'reverseGravity', 'whirlwind'];
+    default:
+      return [
+        'forcecage',
+        'fingerOfDeath',
+        'delayedBlastFireball',
+        'prismaticSpray',
+        'reverseGravity',
+        'mordenkainenSword',
+        'whirlwind',
+      ];
+  }
+}
+
+function highCirclePicks(classId: string, spellSlots: readonly number[]): ActionId[] {
+  return [...(spellSlots[6] ? seventhCirclePicks(classId) : []), ...(spellSlots[5] ? sixthCirclePicks(classId) : [])];
+}
+
 const ARCHETYPE_HIGH_SPELLS: readonly ActionId[] = [
+  'forcecage',
+  'fingerOfDeath',
+  'fireStorm',
+  'delayedBlastFireball',
+  'prismaticSpray',
+  'powerWordFortify',
+  'conjureCelestial',
+  'divineWord',
+  'reverseGravity',
+  'mordenkainenSword',
+  'regenerate',
+  'whirlwind',
   'chainLightning',
   'disintegrate',
   'heal',
@@ -1452,11 +1498,16 @@ export function createArchetypeDraft(
       .slice(0, opts.invocationLimit);
     opts = levelOptions(content, cls, d.level, d);
   }
-  if (d.level === 12 && d.extraFeats?.[12]?.featId === 'asi') {
+  if (d.level >= 12 && d.extraFeats?.[12]?.featId === 'asi') {
     // Prioritise the primary score. At the cap, protect concentration or improve martial survivability.
-    const before = levelOptions(content, cls, d.level, { ...d, extraFeats: { ...d.extraFeats, 12: {} } });
+    const cleared: Record<number, FeatSlotSelection> = { ...d.extraFeats };
+    for (const featLevel of opts.featLevels) {
+      if (featLevel >= 12) cleared[featLevel] = {};
+    }
+    const before = levelOptions(content, cls, d.level, { ...d, extraFeats: cleared });
     const scores = abilityRecord((a) => d.baseAbilities[a] + (d.backgroundBonuses[a] ?? 0));
     for (const slot of before.featSlots) {
+      if (slot.level >= 12) continue;
       if (slot.featAbility) scores[slot.featAbility]++;
       if (slot.featId !== 'asi') continue;
       const bonus = slot.asiBonuses ?? { [cls.primary[0] ?? 'str']: 2 };
@@ -1480,6 +1531,40 @@ export function createArchetypeDraft(
       })
     ) {
       d.extraFeats[12] = { featId, featAbility };
+      scores[featAbility] = Math.min(20, scores[featAbility] + 1);
+      // Recompute any higher ASI/feat slots (e.g., Fighter L14) against the updated ability totals.
+      const order = unique<Ability>([...cls.primary, 'con', 'dex', ...ABILITIES]);
+      const bgOrigin = content.backgrounds[d.backgroundId]?.originFeat;
+      const bgOriginTrad = bgOrigin ? featTradition(bgOrigin) : undefined;
+      const hasSpellcasting = Boolean(cls.spellcasting || content.subclasses[d.subclassId ?? '']?.spellcasting);
+      for (const featLevel of opts.featLevels) {
+        if (featLevel <= 12) continue;
+        if (opts.feats.includes('asi')) {
+          const slotAsi = defaultAsiFor(scores, order);
+          const sum = Object.values(slotAsi).reduce((acc, n) => acc + (n ?? 0), 0);
+          if (sum === 2) {
+            d.extraFeats[featLevel] = { featId: 'asi', asiBonuses: slotAsi };
+            for (const a of ABILITIES) scores[a] += slotAsi[a] ?? 0;
+            continue;
+          }
+        }
+        const used = new Set(
+          opts.featLevels
+            .filter((lvl) => lvl < featLevel)
+            .map((lvl) => (lvl === 4 ? d.featId : d.extraFeats?.[lvl]?.featId))
+            .filter((fid): fid is string => fid !== undefined)
+            .map((fid) => featTradition(fid)),
+        );
+        const fallbackFeat = opts.feats.find(
+          (f) =>
+            f !== 'asi' &&
+            !used.has(featTradition(f)) &&
+            featTradition(f) !== bgOriginTrad &&
+            checkFeatPrerequisite(f, { spellcasting: hasSpellcasting, armor: before.armor, abilities: scores }),
+        );
+        if (fallbackFeat) d.extraFeats[featLevel] = { featId: fallbackFeat };
+        else delete d.extraFeats[featLevel];
+      }
       opts = levelOptions(content, cls, d.level, d);
     }
   }
@@ -1490,7 +1575,7 @@ export function createArchetypeDraft(
   }
   if (opts.spellLimit > 0) {
     const preferred = [
-      ...(opts.spellSlots[5] ? sixthCirclePicks(d.classId) : []),
+      ...highCirclePicks(d.classId, opts.spellSlots),
       ...(opts.spellSlots.length >= 5
         ? ['coneOfCold', 'massCureWounds', 'synapticStatic', 'holdMonster', 'flameStrike']
         : []),

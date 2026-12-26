@@ -15,6 +15,7 @@ import type { EvalEvent } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import { emit } from '../events/emit';
 import { collectModifiers, isBanished, isEnclosedSphere } from '../modifiers/collect';
+import { ignoresPoisonResistance } from '../pipeline/rogue14';
 import { requireCreature, templateOf } from '../queries/creature';
 import { applyStatus, removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { concentrationCheck, endConcentration } from '../statuses/concentration';
@@ -202,6 +203,14 @@ export function resistanceOf(
   if (r.resist && hasElementalAdept(draft, source, type, content, event?.action)) {
     r.resist = false;
   }
+  if (
+    r.resist &&
+    type === 'poison' &&
+    event?.action === 'envenomWeapons' &&
+    ignoresPoisonResistance(draft, source, content)
+  ) {
+    r.resist = false;
+  }
   return r;
 }
 
@@ -263,6 +272,17 @@ export function applyDamageBatch(
     }
   }
   if (totalAmount <= 0) return 0;
+  // Use post-resistance types, including radiant riders and damage from hazards outside the action pipeline.
+  if (appliedTypes.includes('radiant') && c.features.includes('vampireRegeneration')) {
+    applyStatus(
+      draft,
+      target,
+      'vampireRadiantBurn',
+      { sourceId: target, duration: { until: 'endOfTurn', whose: 'self', which: 'next' } },
+      content,
+      out,
+    );
+  }
 
   const hadTemp = c.hp.temp > 0;
   const absorbed = Math.min(c.hp.temp, totalAmount);

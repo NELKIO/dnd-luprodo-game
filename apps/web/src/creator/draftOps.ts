@@ -851,6 +851,18 @@ export function setClass(
 }
 
 const SIGNATURE_SPELL_ORDER: readonly string[] = [
+  'forcecage',
+  'fingerOfDeath',
+  'fireStorm',
+  'delayedBlastFireball',
+  'prismaticSpray',
+  'powerWordFortify',
+  'conjureCelestial',
+  'divineWord',
+  'reverseGravity',
+  'mordenkainenSword',
+  'regenerate',
+  'whirlwind',
   'chainLightning',
   'disintegrate',
   'heal',

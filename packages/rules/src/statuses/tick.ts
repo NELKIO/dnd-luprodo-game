@@ -10,6 +10,7 @@
  * Порядок: в начале хода сначала истекают длительности, потом триггеры и спасброски; в конце хода — наоборот.
  */
 import { checkEyebitePanickedEnd, resolveFleshToStoneSave } from '../combat/curses6';
+import { finishRay } from '../combat/seventh';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
@@ -20,7 +21,7 @@ import type { ContentBundle, EventType } from '../types/content';
 import type { EntityId, Subject } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
-import { removeStatusInstance, runStatusTriggers } from './apply';
+import { applyStatus, removeStatusInstance, runStatusTriggers } from './apply';
 import { durationExpires } from './duration';
 
 export interface TickAt {
@@ -80,6 +81,8 @@ function ownTurnBoundary(
     if (dead()) return;
     if (!owner.statuses.includes(inst)) continue;
     const def = content.statuses[inst.statusId];
+    if (inst.statusId === 'delayedBlastFireball' && at.phase === 'turnEnd' && inst.params)
+      inst.params.rounds = Math.min(10, Number(inst.params.rounds ?? 0) + 1);
     if (def) runStatusTriggers(draft, at.actor, inst, def, at.phase, content, out, hooks);
   }
   if (dead()) return;
@@ -125,12 +128,26 @@ function ownTurnBoundary(
         out,
         hooks,
       );
+      if (inst.statusId === 'indigoRay' || inst.statusId === 'violetRay') {
+        finishRay(draft, owner, inst, roll.outcome === 'success' || roll.outcome === 'critSuccess', content, out);
+        break;
+      }
       if (inst.statusId === 'fleshToStone') {
         resolveFleshToStoneSave(draft, at.actor, inst, roll.outcome, content, out);
         break;
       }
       if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {
         removeStatusInstance(draft, at.actor, inst.id, content, out);
+        if (inst.statusId === 'crimsonFrightened') {
+          applyStatus(
+            draft,
+            at.actor,
+            'frightfulImmune',
+            { sourceId: inst.sourceId, duration: { hours: 24 } },
+            content,
+            out,
+          );
+        }
         break;
       }
     }

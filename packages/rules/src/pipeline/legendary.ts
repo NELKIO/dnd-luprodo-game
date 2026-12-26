@@ -38,6 +38,35 @@ export function pickLegendaryAction(state: GameState, session: Session, boss: Cr
     }
   };
   switch (boss.templateId) {
+    case 'stormTempestGiant':
+      return enemies.filter((t) => creatureDistance(boss, t) <= 4.5).length > 1
+        ? legal('thunderclapWave', {})
+        : attack('tempestGreatsword');
+    case 'vampireDreadLord': {
+      const hit = attack(boss.hp.current < boss.hp.max ? 'vampireBite' : 'dreadClaw');
+      if (hit) return hit;
+      for (const t of enemies) {
+        const dist = flatDistance(boss.pos, t.pos);
+        if (dist <= 2) continue;
+        const step = Math.min(8.9, dist - 2) / dist;
+        const x = boss.pos.x + (t.pos.x - boss.pos.x) * step,
+          z = boss.pos.z + (t.pos.z - boss.pos.z) * step;
+        const dash = legal('shadowDash', { point: { x, z, y: map ? groundHeightAt(map, x, z) : boss.pos.y } });
+        if (dash) return dash;
+      }
+      return;
+    }
+    case 'starspawnBeholder': {
+      const rays = ['eyeRayDisintegration', 'eyeRayEnervation', 'eyeRayFear', 'eyeRayTelekinetic', 'eyeRayParalyzing'];
+      return attack(
+        rays[((state.combat?.round ?? 0) + (boss.resources.legendaryActions?.current ?? 0)) % rays.length] ??
+          'eyeRayFear',
+      );
+    }
+    case 'adultCrimsonDragon': {
+      if (enemies.filter((t) => creatureDistance(boss, t) <= 4.5).length > 1) return legal('crimsonWingAttack', {});
+      return attack('crimsonRend') ?? attack('scorchingRay');
+    }
     case 'youngObsidianDragon': {
       const near = enemies.filter(
         (t) => creatureDistance(boss, t) <= 4.5 + 1e-6 && legal('tailPush', { entities: [t.id] }),

@@ -2762,6 +2762,7 @@ function StatSheet({
               {preview.mysticArcanum
                 ? Object.entries(preview.mysticArcanum)
                     .filter((entry): entry is [string, string] => Boolean(entry[1]))
+                    .sort(([a], [b]) => Number(a) - Number(b))
                     .map(([circle, spellId]) => (
                       <div className="cc-magic" key={`arcanum-${circle}`} data-creator-sheet-arcanum={circle}>
                         <span className="cc-pill-stat">

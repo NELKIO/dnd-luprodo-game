@@ -7,6 +7,7 @@ import { activeStatusIds, relationOf } from '../../conditions/predicates';
 import { abilityMod } from '../../math/abilities';
 import { evaluateDc } from '../../math/dc';
 import { collectModifiers, hasDirectTag, isBanished } from '../../modifiers/collect';
+import { breakPsychicVeilOnForcedSave } from '../../pipeline/rogue14';
 import { coverAgainst, coverBonus } from '../../pipeline/targets';
 import { abilityScore } from '../../queries/abilities';
 import { featuresOf, templateOf } from '../../queries/creature';
@@ -77,6 +78,7 @@ export function saveEffect(
     out,
     ctx.hooks,
   );
+  breakPsychicVeilOnForcedSave(draft, source, who, content, out);
   const success = roll.outcome === 'success' || roll.outcome === 'critSuccess';
   const next: EffectContext = {
     ...ctx,

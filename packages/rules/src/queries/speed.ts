@@ -70,7 +70,11 @@ function walkingSpeed(
       : toMeters(template.speed);
 
   let set: number | undefined;
-  let speed = baseSpeed;
+  let speed = c.statuses.some((s) => s.statusId === 'draconicWings')
+    ? toMeters({ ft: 60 })
+    : c.statuses.some((s) => s.statusId === 'fleshFlight')
+      ? toMeters({ ft: 40 })
+      : baseSpeed;
   const aura = content.actions.spiritGuardians?.targeting;
   const slowed =
     !freeMove &&

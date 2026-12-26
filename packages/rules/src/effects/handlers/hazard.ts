@@ -7,6 +7,7 @@
  * События `hazard` несут копию экземпляра.
  */
 import { isOncePerTurnHazard, syncVoidBlindness, touchesHazard, webCubeOverlap } from '../../combat/hazards';
+import { insideCage, isCage } from '../../combat/seventh';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
 import { isBanished, isEnclosedSphere } from '../../modifiers/collect';
@@ -73,6 +74,9 @@ function triggerHazardEnter(
         ...ctx,
         roles: { self: owner, source: owner, caster: owner, target: c.id },
         point: { ...h.center },
+        ...(h.hazard === 'whirlwind' || h.hazard === 'conjureCelestial'
+          ? { event: { ...ctx.event, action: h.hazard.toString() } }
+          : {}),
         ...(h.concentrationOf ? { concentrationOf: h.concentrationOf } : {}),
         ...(h.slotLevel !== undefined ? { slotLevel: h.slotLevel } : {}),
       },
@@ -84,6 +88,23 @@ function triggerHazardEnter(
 
 /** Выталкивает существ, оказавшихся внутри только что созданной твёрдой стены (`wallOfStone`/`wallOfForce`/`wallOfIce`). */
 function displaceFromNewWall(draft: GameState, h: HazardInstance, content: ContentBundle, out: GameEvent[]): void {
+  if (isCage(h)) {
+    for (const c of Object.values(draft.entities)) {
+      const r = footprintRadius(c.size);
+      if (
+        c.life.state === 'dead' ||
+        isBanished(draft, c, content) ||
+        insideCage(h, c.pos, r) ||
+        !insideCage(h, c.pos, -r)
+      )
+        continue;
+      const prev = { ...c.pos };
+      const axis = Math.abs(prev.x - h.center.x) >= Math.abs(prev.z - h.center.z) ? 'x' : 'z';
+      c.pos[axis] = h.center[axis] + (prev[axis] < h.center[axis] ? -1 : 1) * (h.radius + r + 0.01);
+      emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
+    }
+    return;
+  }
   if (!['wallOfStone', 'wallOfIce', 'wallOfForce'].includes(h.hazard)) return;
   const halfWidth = (h.width ?? toMeters({ ft: 1 })) / 2;
   const castFrom = h.castFrom ?? h.center;
@@ -208,21 +229,62 @@ export function hazardEffect(
         };
       }
     }
+    // A mobile cylinder can cross a creature without ending on it. Resolve those
+    // entries before moving captives, so a newly caught creature travels too.
+    if ((h.hazard === 'whirlwind' || h.hazard === 'conjureCelestial') && effect.triggerOnEnter !== false) {
+      const start = h.center;
+      const steps = Math.ceil(flatDistance(start, dest) / 0.5);
+      const crossed = new Set(alreadyTouching);
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        const center = {
+          x: start.x + (dest.x - start.x) * t,
+          y: start.y + (dest.y - start.y) * t,
+          z: start.z + (dest.z - start.z) * t,
+        };
+        const sample = { ...h, center };
+        const crossing = Object.values(draft.entities).filter(
+          (c) =>
+            !crossed.has(c.id) &&
+            !touchesHazard(c, c.pos, { ...h, center: dest }, content, draft) &&
+            touchesHazard(c, c.pos, sample, content, draft),
+        );
+        if (!crossing.length) continue;
+        const skip = new Set(Object.keys(draft.entities));
+        for (const c of crossing) {
+          skip.delete(c.id);
+          crossed.add(c.id);
+        }
+        triggerHazardEnter(draft, sample, ctx, content, out, skip);
+        if (!hazardStillActive(draft, h.id)) return;
+        for (const c of crossing) {
+          if (c.statuses.some((s) => s.statusId === 'whirlwindCaught' && s.sourceId === owner)) {
+            const prev = { ...c.pos };
+            c.pos = { x: prev.x + dest.x - center.x, y: prev.y, z: prev.z + dest.z - center.z };
+            emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
+          }
+        }
+      }
+    }
     const dx = dest.x - h.center.x;
     const dy = dest.y - h.center.y;
     const dz = dest.z - h.center.z;
     h.center = dest;
     if (h.end) h.end = { x: h.end.x + dx, y: h.end.y + dy, z: h.end.z + dz };
-    if (h.hazard === 'waterySphere' && (Math.abs(dx) > EPS || Math.abs(dz) > EPS)) {
+    if ((h.hazard === 'waterySphere' || h.hazard === 'whirlwind') && (Math.abs(dx) > EPS || Math.abs(dz) > EPS)) {
       for (const c of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
         if (!alreadyTouching.has(c.id) || c.life.state === 'dead') continue;
         const engulfed = c.statuses.some(
           (s) =>
-            (s.statusId === 'waterySphereEngulfed' || s.statusId === 'restrained') &&
+            (h.hazard === 'whirlwind'
+              ? s.statusId === 'whirlwindCaught'
+              : s.statusId === 'waterySphereEngulfed' || s.statusId === 'restrained') &&
             (s.sourceId === owner || s.concentrationOf === owner),
         );
         if (!engulfed) continue;
         const prev = { ...c.pos };
+        const caught = c.statuses.find((s) => s.statusId === 'whirlwindCaught' && s.sourceId === owner);
+        if (caught?.params && typeof caught.params.groundY === 'number') caught.params.groundY += dy;
         c.pos = { x: c.pos.x + dx, y: c.pos.y + dy, z: c.pos.z + dz };
         emit(draft, out, { t: 'moved', actor: c.id, path: [prev, { ...c.pos }], kind: 'forced', cost: 0 });
       }

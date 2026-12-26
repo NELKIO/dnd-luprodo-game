@@ -18,6 +18,7 @@ import {
   proceduralSummonIdOf,
   WILD_SHAPE_DEFS,
   type WildShapeForm,
+  wave2cBossIdOf,
 } from './characters/loadCharacter';
 import { safeNpcSpeed, spawnChangeOf } from './present';
 import type { AuraSet } from './vfx/buff';
@@ -267,7 +268,7 @@ interface JumpMotion {
 
 function stealthVisualOf(c: Creature): StealthVisual {
   if (c.life.state === 'dead') return 'none';
-  if (c.statuses.some((s) => s.statusId === 'turnedToStone')) return 'turnedToStone';
+  if (c.statuses.some((s) => s.statusId === 'turnedToStone' || s.statusId === 'petrified')) return 'turnedToStone';
   let hidden = false;
   let invisible = false;
   let shadowMoil = false;
@@ -630,6 +631,15 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     )
       return 'fire';
     if (key === 'summon:archmageOfEclipse') return 'psychic';
+    if (key === 'summon:stormTempestGiant') return 'lightning';
+    if (key === 'summon:vampireDreadLord') return 'necrotic';
+    if (key === 'summon:starspawnBeholder') return 'psychic';
+    if (key === 'summon:adultCrimsonDragon') return 'fire';
+    const w2c = wave2cBossIdOf(c);
+    if (w2c === 'stormTempestGiant') return 'lightning';
+    if (w2c === 'vampireDreadLord') return 'necrotic';
+    if (w2c === 'starspawnBeholder') return 'psychic';
+    if (w2c === 'adultCrimsonDragon') return 'fire';
     const bid = proceduralBossIdOf(c);
     if (bid === 'arcaneArchon') return 'radiant';
     if (bid === 'hornedAbyssalFiend' || bid === 'titanIronGolem') return 'fire';

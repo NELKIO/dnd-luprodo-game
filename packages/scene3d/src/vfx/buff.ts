@@ -487,6 +487,73 @@ const AURAS: Record<string, EmitterSpec> = {
   cauldronCold: enchant('#8ce8ff', '#3898ff'),
   cauldronLightning: enchant('#64f4ff', '#9c88ff'),
   globeOfInvulnerability: enchant('#72dcff', '#ffe484'),
+  // Wave 2C VII-circle status auras
+  delayedBlastFireball: enchant('#ff9c24', '#ff3810'),
+  mordenkainenSword: enchant('#82d8ff', '#d07cff'),
+  conjureCelestial: enchant('#fff4b8', '#ffc83c'),
+  regenerate: {
+    layer: 'add',
+    rate: 10,
+    life: [0.85, 1.4],
+    dir: UP,
+    spread: 0.16,
+    speed: [0.28, 0.58],
+    radius: 0.44,
+    shape: 'ring',
+    color0: '#4eff9e',
+    color1: '#ffe878',
+    size: [0.1, 0.03],
+    alpha: 0.92,
+    duration: Number.POSITIVE_INFINITY,
+    swirl: 1.8,
+  },
+  whirlwind: enchant('#c4f4ff', '#58b8e8'),
+  // Class and subclass effects use the same timed emitters as the boss statuses.
+  studiedAttacks: enchant('#ffebc5', '#f88934'),
+  staggeringBlow: enchant('#ffce66', '#c25325'),
+  sunderingBlow: enchant('#ff9c62', '#e33934'),
+  cunningObscure: enchant('#4d3579', '#170628'),
+  cunningDaze: enchant('#db9ef7', '#5438ba'),
+  cunningKnockOut: enchant('#4f589a', '#bdd9ff'),
+  psychicVeil: enchant('#d0a6ff', '#544ddd'),
+  draconicWings: enchant('#ffbe48', '#b82c18'),
+  wildFalcon: enchant('#edebdf', '#aab9ec'),
+  wildLion: enchant('#ffef70', '#f6861f'),
+  wildRam: enchant('#b2f6d5', '#439c78'),
+  rageOfTheGods: enchant('#ffecb4', '#fffafa'),
+  unbreakableMajesty: enchant('#f8adef', '#fece4c'),
+  tranceOfOrder: enchant('#b5e0ff', '#ffe38a'),
+  overchannel: enchant('#bf51fe', '#ff4c94'),
+  createThrall: enchant('#98bc49', '#7c3e9b'),
+  fleshFlight: enchant('#bf5c89', '#57dbc4'),
+  fleshSight: enchant('#f6d476', '#ee49ad'),
+  fleshFlow: enchant('#90ffbf', '#27dda9'),
+  hellPassage: enchant('#f93508', '#33001b'),
+  // Boss statuses
+  vampireRadiantBurn: enchant('#fff49e', '#ff8224'),
+  astralHover: enchant('#c892ff', '#ffe278'),
+  crimsonAirborne: enchant('#ff7024', '#ffd858'),
+  eyeRayFrightened: {
+    ...enchant('#391554', '#c852ff'),
+    layer: 'alpha',
+    rate: 9,
+    size: [0.26, 0.06],
+    speed: [0.65, 1.15],
+    life: [0.9, 1.4],
+    swirl: 1.0,
+    alpha: 0.82,
+  },
+  crimsonFrightened: {
+    ...enchant('#3a080c', '#ff2438'),
+    layer: 'alpha',
+    rate: 9,
+    size: [0.26, 0.06],
+    speed: [0.65, 1.15],
+    life: [0.9, 1.4],
+    swirl: 1.0,
+    alpha: 0.82,
+  },
+  eyeRayRestrained: enchant('#ffd24a', '#a878ff'),
   generic: {
     layer: 'add',
     rate: 4,
@@ -515,6 +582,8 @@ const NO_AURA = new Set([
   'danceAttempt',
   'prisonBreach',
   'wingedFlight',
+  'antimagicConeOff',
+  'frightfulImmune',
 ]);
 
 function guardians(follow: THREE.Object3D, height: number) {
@@ -1054,8 +1123,17 @@ const ORBITS = new Set([
   'mentalPrison',
   'fleshToStone',
   'turnedToStone',
+  'petrified',
   'pillarPinned',
   'trueSeeing',
+  // Wave 2C bespoke 3D status rings/crowns
+  'crownOfStars',
+  'gravitySuspended',
+  'whirlwindCaught',
+  'indigoRay',
+  'violetRay',
+  'deafened',
+  'eyeRayParalyzed',
 ]);
 function orbit(status: string, follow: THREE.Object3D, height: number) {
   const g = new SpellGeometry();
@@ -1068,9 +1146,12 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
     status === 'suggestRetreat' ||
     status === 'suggestDrop' ||
     status === 'suggestFreeze' ||
-    status === 'trueSeeing';
-  const low = status === 'pillarPinned';
-  const baseY = high ? height + 0.22 : low ? 0.32 : height * 0.52;
+    status === 'trueSeeing' ||
+    status === 'crownOfStars' ||
+    status === 'violetRay' ||
+    status === 'deafened';
+  const low = status === 'pillarPinned' || status === 'gravitySuspended';
+  const baseY = high ? height + 0.24 : low ? 0.36 : height * 0.52;
   if (status === 'stunned') {
     for (let i = 0; i < 3; i++) {
       const shape = new THREE.Shape();
@@ -1148,8 +1229,8 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
     for (const y of [-0.45, 0.45]) {
       g.piece(new THREE.TorusGeometry(0.58, 0.028, 5, 24).rotateX(Math.PI / 2).translate(0, y, 0), '#ff4ca8');
     }
-  } else if (status === 'fleshToStone' || status === 'turnedToStone') {
-    const col = status === 'turnedToStone' ? '#7a7570' : '#b89f82';
+  } else if (status === 'fleshToStone' || status === 'turnedToStone' || status === 'petrified') {
+    const col = status === 'turnedToStone' || status === 'petrified' ? '#7a7570' : '#b89f82';
     for (let i = 0; i < 6; i++) {
       const a = (i * TAU) / 6;
       g.piece(
@@ -1161,6 +1242,62 @@ function orbit(status: string, follow: THREE.Object3D, height: number) {
       );
     }
     g.piece(new THREE.TorusGeometry(0.56, 0.04, 5, 18).rotateX(Math.PI / 2), col);
+  } else if (status === 'crownOfStars') {
+    // Iconic orbiting crown of 7 radiant four-pointed stars above head/shoulders
+    g.piece(new THREE.TorusGeometry(0.64, 0.018, 5, 36).rotateX(Math.PI / 2), '#ffeb9a');
+    for (let i = 0; i < 7; i++) {
+      const a = (i * TAU) / 7;
+      const sx = Math.cos(a) * 0.64;
+      const sy = 0.08 * Math.sin(i * 1.9);
+      const sz = Math.sin(a) * 0.64;
+      const col = i % 3 === 0 ? '#ffe06e' : i % 3 === 1 ? '#82f0ff' : '#ffd0eb';
+      g.piece(new THREE.OctahedronGeometry(0.11).scale(0.32, 1.8, 0.32).translate(sx, sy, sz), col);
+      g.piece(new THREE.OctahedronGeometry(0.11).scale(1.8, 0.32, 0.32).translate(sx, sy, sz), col);
+      g.piece(new THREE.OctahedronGeometry(0.065).translate(sx, sy, sz), '#ffffff');
+    }
+  } else if (status === 'gravitySuspended') {
+    for (const y of [0, 0.52, 1.04]) {
+      g.piece(
+        new THREE.TorusGeometry(0.56 - y * 0.08, 0.025, 5, 24).rotateX(Math.PI / 2).translate(0, y, 0),
+        y === 0.52 ? '#a86cff' : '#64dcff',
+      );
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i * TAU) / 4;
+      g.piece(new THREE.ConeGeometry(0.08, 0.28, 4).translate(Math.cos(a) * 0.54, 0.28, Math.sin(a) * 0.54), '#c4f4ff');
+    }
+  } else if (status === 'whirlwindCaught') {
+    for (let i = 0; i < 4; i++) {
+      const u = i / 3;
+      g.piece(
+        new THREE.TorusGeometry(0.46 + u * 0.22, 0.032, 5, 20, Math.PI * 1.4)
+          .rotateX(Math.PI / 2)
+          .rotateY(i * 1.4)
+          .translate(0, (u - 0.5) * 1.1, 0),
+        i % 2 ? '#e8fbff' : '#6ec8f2',
+      );
+    }
+  } else if (status === 'indigoRay') {
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      g.piece(
+        new THREE.OctahedronGeometry(0.12)
+          .scale(0.85, 2.2, 0.5)
+          .rotateY(-a)
+          .translate(Math.cos(a) * 0.58, 0, Math.sin(a) * 0.58),
+        i % 2 ? '#4f3eff' : '#8e7aff',
+      );
+    }
+    g.piece(new THREE.TorusGeometry(0.58, 0.032, 5, 18).rotateX(Math.PI / 2), '#6854ff');
+  } else if (status === 'violetRay') {
+    g.piece(new THREE.TorusGeometry(0.48, 0.036, 6, 24).rotateX(Math.PI / 2), '#c844ff');
+    for (let i = 0; i < 6; i++) {
+      const a = (i * TAU) / 6;
+      g.piece(new THREE.OctahedronGeometry(0.08).translate(Math.cos(a) * 0.48, 0.08, Math.sin(a) * 0.48), '#f0c4ff');
+    }
+  } else if (status === 'deafened') {
+    g.piece(new THREE.TorusGeometry(0.42, 0.025, 5, 20, Math.PI * 1.2).rotateX(Math.PI / 2), '#928ca8');
+    g.piece(new THREE.TorusGeometry(0.32, 0.02, 5, 18, Math.PI * 0.9).rotateX(Math.PI / 2).rotateY(Math.PI), '#d0c8e4');
   } else if (status === 'pillarPinned') {
     g.piece(new THREE.TorusGeometry(0.56, 0.055, 6, 12).rotateX(Math.PI / 2), '#b88c5a');
     for (let i = 0; i < 6; i++) {

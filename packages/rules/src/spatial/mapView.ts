@@ -68,6 +68,23 @@ function applySolidWalls(
       continue;
     }
 
+    if (h.shape === 'cube' && (h.hazard === 'forcecage' || h.hazard === 'forcecageBox')) {
+      for (
+        let z = Math.max(0, Math.floor((h.center.z - h.radius) / cell));
+        z < rows && z * cell <= h.center.z + h.radius;
+        z++
+      ) {
+        for (
+          let x = Math.max(0, Math.floor((h.center.x - h.radius) / cell));
+          x < cols && x * cell <= h.center.x + h.radius;
+          x++
+        ) {
+          const edge = Math.max(Math.abs((x + 0.5) * cell - h.center.x), Math.abs((z + 0.5) * cell - h.center.z));
+          if (edge >= h.radius - cell / 2 && (map.height[z * cols + x] as number) < topY) walkable[z * cols + x] = 0;
+        }
+      }
+      continue;
+    }
     if (!h.end) continue;
     const half = (h.width ?? 0.3) / 2;
     const minX = Math.min(h.center.x, h.end.x) - half;

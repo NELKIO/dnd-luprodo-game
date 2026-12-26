@@ -16,7 +16,12 @@ import { A, restoreOne } from './shared';
 
 // Keep a single trigger/turn counter even when the player switches elements between attacks.
 function strikeDamage(id: string, base: DamageType, options: DamageType[]): Effect {
-  const hit = (type: DamageType): Effect => ({ e: 'damage', to: 'target', amount: { dice: '1d8' }, type });
+  const hit = (type: DamageType): Effect => ({
+    e: 'damage',
+    to: 'target',
+    amount: id === 'divineStrike' ? { table: 'divineStrikeDice', by: { classLevel: 'cleric' } } : { dice: '1d8' },
+    type,
+  });
   return options.reduce<Effect>(
     (fallback, type) => ({
       e: 'if',
@@ -31,6 +36,7 @@ function strikeDamage(id: string, base: DamageType, options: DamageType[]): Effe
 
 export const features: FeatureDef[] = [
   A.feature('mysticArcanum6', { origin: 'class', grants: { resources: [{ res: 'mysticArcanum6', max: 1 }] } }),
+  A.feature('mysticArcanum7', { origin: 'class', grants: { resources: [{ res: 'mysticArcanum7', max: 1 }] } }),
   A.feature('extraAttack', { origin: 'class', modifiers: [{ m: 'resourceMax', res: 'attack', add: 1 }] }),
   A.feature('brutalStrike', {
     origin: 'class',
@@ -62,7 +68,37 @@ export const features: FeatureDef[] = [
                 duration: { until: 'startOfTurn', whose: 'self', which: 'next' },
               },
             ],
-            else: [{ e: 'move', kind: 'push', who: 'target', from: 'self', d: { ft: 15 } }],
+            else: [
+              {
+                e: 'if',
+                cond: { p: 'hasStatus', who: 'self', status: 'sunderingReady' },
+                // biome-ignore lint/suspicious/noThenProperty: effect branch
+                then: [
+                  {
+                    e: 'applyStatus',
+                    to: 'target',
+                    status: 'sunderingBlow',
+                    duration: { until: 'startOfTurn', whose: 'self', which: 'next' },
+                  },
+                ],
+                else: [
+                  {
+                    e: 'if',
+                    cond: { p: 'hasStatus', who: 'self', status: 'staggeringReady' },
+                    // biome-ignore lint/suspicious/noThenProperty: effect branch
+                    then: ['staggeringBlow', 'staggeredSave'].map(
+                      (status): Effect => ({
+                        e: 'applyStatus',
+                        to: 'target',
+                        status,
+                        duration: { until: 'startOfTurn', whose: 'self', which: 'next' },
+                      }),
+                    ),
+                    else: [{ e: 'move', kind: 'push', who: 'target', from: 'self', d: { ft: 15 } }],
+                  },
+                ],
+              },
+            ],
           },
         ],
         limit: { per: 'turn', count: 1 },
@@ -76,7 +112,46 @@ export const features: FeatureDef[] = [
     grants: { actions: ['tacticalPush', 'tacticalSlow', 'tacticalSap'] },
   }),
   A.feature('twoExtraAttacks', { origin: 'class', modifiers: [{ m: 'resourceMax', res: 'attack', add: 1 }] }),
-  A.feature('studiedAttacks', { origin: 'class', modifiers: [{ m: 'tag', tags: ['studiedAttacks'] }] }),
+  A.feature('studiedAttacks', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'attackMissed',
+        as: 'actor',
+        do: [
+          {
+            e: 'applyStatus',
+            to: 'target',
+            status: 'studiedAttacks',
+            duration: { until: 'endOfTurn', whose: 'self', which: 'next' },
+          },
+        ],
+      },
+    ],
+  }),
+  A.feature('restoringTouch', { origin: 'class' }),
+  A.feature('relentlessHunter', { origin: 'class' }),
+  A.feature('improvedBlessedStrikes', {
+    origin: 'class',
+    triggers: [
+      {
+        on: 'damageDealt',
+        as: 'actor',
+        if: {
+          all: [{ p: 'hasFeature', who: 'self', feature: 'potentSpellcastingCleric' }, { ref: 'clericDamageCantrip' }],
+        },
+        do: [
+          {
+            e: 'grantAction',
+            action: 'improvedBlessedStrikes',
+            uses: 1,
+            until: { until: 'endOfTurn', whose: 'self', which: 'current' },
+          },
+        ],
+        limit: { per: 'turn', count: 1 },
+      },
+    ],
+  }),
   A.feature('improvedCunningStrike', { origin: 'class', modifiers: [{ m: 'tag', tags: ['improvedCunningStrike'] }] }),
   A.feature('slipperyMind', { origin: 'class', modifiers: [{ m: 'proficiency', in: ['wis', 'cha'] }] }),
   A.feature('auraOfCourage', {
@@ -124,7 +199,19 @@ export const features: FeatureDef[] = [
   A.feature('deflectEnergy', { origin: 'class', modifiers: [{ m: 'tag', tags: ['deflectEnergy'] }] }),
   A.feature('disciplinedSurvivor', {
     origin: 'class',
-    modifiers: [{ m: 'proficiency', in: ['str', 'dex', 'con', 'int', 'wis', 'cha'] }],
+    modifiers: [
+      { m: 'proficiency', in: ['save:str', 'save:dex', 'save:con', 'save:int', 'save:wis', 'save:cha'] },
+      {
+        m: 'speed',
+        add: { ft: 5 },
+        when: {
+          all: [
+            { p: 'armor', who: 'self', is: 'none' },
+            { p: 'wielding', who: 'self', shield: false },
+          ],
+        },
+      },
+    ],
   }),
   A.feature('perfectFocus', { origin: 'class', modifiers: [{ m: 'tag', tags: ['perfectFocus'] }] }),
   A.feature('magicalSecrets', { origin: 'class', modifiers: [{ m: 'tag', tags: ['magicalSecrets'] }] }),
@@ -216,60 +303,10 @@ export const features: FeatureDef[] = [
         if: { ref: 'sneakAttackEligible' },
         do: [
           {
-            e: 'if',
-            cond: {
-              all: [
-                { p: 'hasFeature', who: 'self', feature: 'cunningStrike' },
-                { p: 'hasStatus', who: 'self', status: { group: 'cunningStrike' } },
-                {
-                  any: [
-                    { not: { p: 'hasStatus', who: 'self', status: 'cunningStrikeTrip' } },
-                    { p: 'size', who: 'target', cmp: '<=', size: 'large' },
-                  ],
-                },
-              ],
-            },
-            // biome-ignore lint/suspicious/noThenProperty: effect branch
-            then: [
-              {
-                e: 'if',
-                cond: {
-                  any: [
-                    ['cunningStrikeTrip', 'cunningStrikePoison'],
-                    ['cunningStrikeTrip', 'cunningStrikeWithdraw'],
-                    ['cunningStrikePoison', 'cunningStrikeWithdraw'],
-                  ].map((pair) => ({
-                    all: pair.map((status) => ({ p: 'hasStatus' as const, who: 'self' as const, status })),
-                  })),
-                },
-                // biome-ignore lint/suspicious/noThenProperty: effect branch
-                then: [
-                  {
-                    e: 'damage',
-                    to: 'target',
-                    amount: { table: 'doubleCunningStrikeDice', by: { classLevel: 'rogue' } },
-                    type: 'weapon',
-                  },
-                ],
-                else: [
-                  {
-                    e: 'damage',
-                    to: 'target',
-                    amount: { table: 'cunningStrikeDice', by: { classLevel: 'rogue' } },
-                    type: 'weapon',
-                  },
-                ],
-              },
-              { e: 'removeStatus', from: 'self', status: { group: 'cunningStrike' } },
-            ],
-            else: [
-              {
-                e: 'damage',
-                to: 'target',
-                amount: { table: 'sneakAttackDice', by: { classLevel: 'rogue' } },
-                type: 'weapon',
-              },
-            ],
+            e: 'damage',
+            to: 'target',
+            amount: { table: 'sneakAttackDice', by: { classLevel: 'rogue' } },
+            type: 'weapon',
           },
         ],
         limit: { per: 'turn', count: 1 },
@@ -1071,6 +1108,16 @@ export const reactions: ReactionDef[] = [
     usefulness: 'changesOutcome',
     do: [{ e: 'adjustRoll', add: { mul: [{ resourceDie: 'bardicInspiration' }, -1] } }],
   }),
+  // Resolved after regular reactions, alongside Indomitable, without spending a reaction.
+  A.reaction('disciplinedSurvivor', {
+    icon: 'disciplined-survivor',
+    window: 'afterRoll',
+    scope: 'self',
+    if: { p: 'relation', a: 'self', b: 'target', is: 'self' },
+    cost: [{ res: 'focus', amount: 1 }],
+    prompt: 'ask',
+    do: [{ e: 'adjustRoll', reroll: 'all', keep: 'new' }],
+  }),
   A.reaction('deflectAttacks', {
     icon: 'dodge',
     window: 'beforeDamage',
@@ -1079,7 +1126,12 @@ export const reactions: ReactionDef[] = [
       all: [
         { p: 'relation', a: 'self', b: 'target', is: 'self' },
         { p: 'attack' },
-        { p: 'damageType', in: ['bludgeoning', 'piercing', 'slashing'] },
+        {
+          any: [
+            { p: 'damageType', in: ['bludgeoning', 'piercing', 'slashing'] },
+            { p: 'hasFeature', who: 'self', feature: 'deflectEnergy' },
+          ],
+        },
       ],
     },
     cost: [{ res: 'reaction', amount: 1 }],
@@ -1188,6 +1240,7 @@ export const resources: ResourceDef[] = [
   }),
   A.resource('actionSurge', { max: 1, recharge: 'shortRest', ui: { panel: true } }),
   A.resource('mysticArcanum6', { max: 1, recharge: 'longRest', ui: { panel: true } }),
+  A.resource('mysticArcanum7', { max: 1, recharge: 'longRest', ui: { panel: true } }),
   A.resource('channelDivinity', {
     shortRestRestore: 1,
     max: { table: 'channelDivinityUses', by: { classLevel: 'cleric' } },
@@ -1309,6 +1362,10 @@ function slotTable(circle: number): WithProvenance<ScaleTable> {
 }
 
 export const scaleTables: WithProvenance<ScaleTable>[] = [
+  A.table('divineStrikeDice', [
+    { at: 1, value: '1d8' },
+    { at: 14, value: '2d8' },
+  ]),
   A.table('halfCasterSlots1', [
     { at: 1, value: 2 },
     { at: 3, value: 3 },

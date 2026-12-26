@@ -610,10 +610,10 @@ describe('battle lobby model', () => {
     expect(summarizeTeam(leveledBeta.beta, content).totalCr).toBeGreaterThan(0.5);
   });
 
-  it('resolves class archetypes and Academy heroes at any level 1–12 and creates valid scaled slots', () => {
-    expect(ARCHETYPE_LEVELS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
-    for (const level of [9, 10, 11, 12, 13, 16]) {
-      const expected = Math.min(level, 12);
+  it('resolves class archetypes and Academy heroes at any level 1–14 and creates valid scaled slots', () => {
+    expect(ARCHETYPE_LEVELS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+    for (const level of [...ARCHETYPE_LEVELS, 16]) {
+      const expected = Math.min(level, 14);
       expect(resolveClassArchetypes(content, level).map((a) => a.level)).toEqual(Array(12).fill(expected));
       expect(resolveAcademyHeroes(content, level).map((a) => a.level)).toEqual(Array(8).fill(expected));
     }
@@ -677,8 +677,8 @@ describe('battle lobby model', () => {
       errors: [],
     });
 
-    // All 12 archetypes and 8 Academy heroes validate cleanly at L11 and L12.
-    for (const level of [11, 12] as const) {
+    // All 12 archetypes and 8 Academy heroes validate cleanly through the playable cap.
+    for (const level of [11, 12, 13, 14] as const) {
       for (const preset of [...PRESET_CLASS_ARCHETYPES, ...PRESET_ACADEMY_HEROES]) {
         const slot = makeArchetypeSlot(emptyAlpha, 'alpha', preset.id, content, undefined, level);
         expect(
@@ -769,7 +769,7 @@ describe('battle lobby model', () => {
     const arenaIds = resolveArenas(content).map((a) => a.id);
 
     for (const arenaId of arenaIds) {
-      for (const level of [10, 12] as const) {
+      for (const level of [10, 12, 13, 14] as const) {
         for (const heroId of ['classWizard', 'vanguard'] as const) {
           const soloSlot = makeArchetypeSlot({ ...base, alpha: [] }, 'alpha', heroId, content, undefined, level);
           const heroHp = slotStats(soloSlot, content).hp;
@@ -778,7 +778,7 @@ describe('battle lobby model', () => {
           expect(matched.beta, `${arenaId} ${heroId} L${level} should be 1v1`).toHaveLength(1);
 
           const summary = summarizeTeam(matched.beta, content);
-          const maxAllowedCr = level === 10 ? 7 : 9;
+          const maxAllowedCr = Math.floor(level * 0.78);
           expect(summary.totalCr ?? 0, `${arenaId} ${heroId} L${level} CR`).toBeLessThanOrEqual(maxAllowedCr);
           expect(
             summary.totalHp,

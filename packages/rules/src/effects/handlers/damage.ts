@@ -79,7 +79,11 @@ export function rollDamage(
   const dealer = vctx.roles.caster ?? vctx.roles.source ?? vctx.roles.self;
   const minDie = hasElementalAdept(vctx.state, dealer, type, vctx.content, actionId) ? 2 : 1;
   const acc: Rolled = { dice: [], bonus: 0 };
-  collect(expr, vctx, rng, crit, acc, minDie);
+  const maximized =
+    dealer &&
+    actionId &&
+    vctx.state.entities[dealer]?.statuses.some((s) => s.statusId === 'overchannel' && s.params?.cast === actionId);
+  collect(expr, vctx, maximized ? { ...rng, bias: 'max' } : rng, crit, acc, minDie);
   const parts: DamagePart[] = acc.dice.map((d, i) => ({
     dice: d.dice,
     rolls: d.rolls,
@@ -106,8 +110,20 @@ export function damageEffect(
     type = ctx.weaponDamageType;
   } else type = effect.type;
   const crit = ctx.crit === true && effect.crit !== 'none';
-  const rolled = rollDamage(effect.amount, valueContext(draft, content, ctx), draft.rng, crit, type, ctx.event?.action);
   const source = ctx.dealer ?? ctx.roles.source ?? ctx.roles.self;
+  const cs = ctx.hooks?.session?.packet?.cunningStrike;
+  const isSneak =
+    cs !== undefined &&
+    typeof effect.amount === 'object' &&
+    'table' in effect.amount &&
+    effect.amount.table === 'sneakAttackDice' &&
+    source === ctx.hooks?.session?.packet?.source;
+  if (isSneak) {
+    cs.consumed = true;
+    if (cs.remainingDice <= 0) return;
+  }
+  const amount = isSneak ? { dice: `${cs.remainingDice}d6` } : effect.amount;
+  const rolled = rollDamage(amount, valueContext(draft, content, ctx), draft.rng, crit, type, ctx.event?.action);
   const hook = ctx.hooks?.damage;
   if (hook) {
     hook(

@@ -944,6 +944,11 @@
   box-shadow: 0 0 8px rgb(226 188 107 / 55%);
 }
 
+.cc-seg.cc-feat-slots {
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+
 .cc-seg.cc-feat-slots button {
   font-size: 12px;
 }

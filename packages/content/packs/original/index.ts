@@ -5,6 +5,8 @@
  */
 import type { ActionDef, CreatureTemplate, Effect } from '@luprodo/rules';
 import { abilities, authoring, type ContentPack, ORIGINAL } from '../../src/pack';
+import apexEn from './apex.en.json';
+import apexRu from './apex.ru.json';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
 
@@ -16,12 +18,14 @@ const WEAPON_DAMAGE: Effect = {
   type: 'weapon',
 };
 
+import { apexActions, apexCreatures, apexFeatures, apexStatuses } from './apex';
 import { bossActions, bosses, bossFeatures, bossStatuses } from './bosses';
 import { eliteActions, elites } from './elites';
 
 const actions: ActionDef[] = [
   ...eliteActions,
   ...bossActions,
+  ...apexActions,
   A.action('poisonStrike', {
     icon: 'melee-attack',
     tags: ['attack', 'weapon', 'harmful'],
@@ -87,6 +91,7 @@ const actions: ActionDef[] = [
 const creatures: CreatureTemplate[] = [
   ...elites,
   ...bosses,
+  ...apexCreatures,
   // Гоблин-лучник (ПО 1/4): КД 14 (кожаный доспех + Лов +3), 10 хитов (3d6), проворный отход.
   A.creature('goblinArcher', {
     kind: 'monster',
@@ -438,6 +443,7 @@ export const original: ContentPack = {
           { level: 6, grants: [{ feature: 'resonantChime' }] },
           { level: 9, grants: [{ action: 'destructiveWave' }] },
           { level: 10, grants: [{ feature: 'echoingSanctuary' }] },
+          { level: 14, grants: [{ feature: 'grandCarillon' }] },
         ],
       }),
     ],
@@ -469,6 +475,7 @@ export const original: ContentPack = {
     ],
     features: [
       ...bossFeatures,
+      ...apexFeatures,
       A.feature('echoingSanctuary', {
         origin: 'subclass',
         aura: {
@@ -546,6 +553,7 @@ export const original: ContentPack = {
     actions,
     statuses: [
       ...bossStatuses,
+      ...apexStatuses,
       A.status('echoingToll', {
         implies: ['deafened'],
         modifiers: [{ m: 'rollMode', on: { roll: 'concentration' }, mode: 'disadvantage' }],
@@ -559,5 +567,5 @@ export const original: ContentPack = {
     ],
     creatures,
   },
-  loc: { ru, en },
+  loc: { ru: { ...ru, ...apexRu }, en: { ...en, ...apexEn } },
 };

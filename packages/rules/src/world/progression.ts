@@ -435,6 +435,7 @@ export function levelUp(d: Draft, cmd: LevelCommand): void {
     for (const id of mod.in) if (Object.hasOwn(SKILL_ABILITY, id)) c.proficiencies.skills[id] ??= 1;
   }
   applyFeatures(content, c, cl.level, choices, choice);
+  if (cl.classId === 'monk' && cl.level === 14) c.proficiencies.saves = [...ABILITIES];
   updateResources(preview, c, previous, pactFrom, pact ? pactSlotSpec(cl.level).level : undefined);
   learnSpells(content, c, choices, choice);
   const gain = cmd.hpMode === 'roll' ? rollDie(s.rng, def.hitDie) : def.hitDie / 2 + 1;

@@ -10,6 +10,7 @@
  */
 import { breakMentalPrison, scatterDestination } from '../../combat/curses6';
 import { touchesHazard } from '../../combat/hazards';
+import { escapeCages } from '../../combat/seventh';
 import { relationOf } from '../../conditions/predicates';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
@@ -193,6 +194,12 @@ export function moveEffect(
     }
   }
   if (flat(start, end) < EPS && Math.abs(start.y - end.y) < EPS) return;
+  if (effect.kind === 'teleport' && !escapeCages(draft, c, end, content, out, ctx.hooks)) return;
+  if (
+    effect.kind === 'jump' &&
+    wallBlocks(draft, content, start, end, 'blocksMovement', undefined, footprintRadius(c.size))
+  )
+    return;
   if (
     draft.combat?.turn.actorId === who &&
     (effect.kind === 'teleport' || effect.kind === 'shift' || effect.kind === 'jump')

@@ -48,8 +48,16 @@ import {
   type ProceduralSummonId,
   proceduralSummonIdOf,
 } from './proceduralCreatures';
+import { createWave2cBossCharacter, WAVE2C_BOSS_DEFS, type Wave2cBossId, wave2cBossIdOf } from './wave2cModels';
 
-export type { ProceduralBeastForm, ProceduralBossId, ProceduralFiendId, ProceduralFiendVariant, ProceduralSummonId };
+export type {
+  ProceduralBeastForm,
+  ProceduralBossId,
+  ProceduralFiendId,
+  ProceduralFiendVariant,
+  ProceduralSummonId,
+  Wave2cBossId,
+};
 export {
   PROCEDURAL_BEAST_DEFS,
   PROCEDURAL_BOSS_DEFS,
@@ -59,6 +67,8 @@ export {
   proceduralFiendIdOf,
   proceduralFiendVariantOf,
   proceduralSummonIdOf,
+  WAVE2C_BOSS_DEFS,
+  wave2cBossIdOf,
 };
 
 export type RigKind = 'kaykit' | 'skeleton' | 'wolf' | 'procedural';
@@ -151,6 +161,11 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'proc:arcaneArchon': PROCEDURAL_BOSS_DEFS.arcaneArchon,
   'proc:archmageOfEclipse': PROCEDURAL_BOSS_DEFS.archmageOfEclipse,
   'proc:titanIronGolem': PROCEDURAL_BOSS_DEFS.titanIronGolem,
+  'proc:stormTempestGiant': WAVE2C_BOSS_DEFS.stormTempestGiant,
+  'proc:vampireDreadLord': WAVE2C_BOSS_DEFS.vampireDreadLord,
+  'proc:starspawnBeholder': WAVE2C_BOSS_DEFS.starspawnBeholder,
+  'proc:adultCrimsonDragon': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
+  'proc:dragonCrimson': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
   'kairen-irsan': cadet('Knight', 0.8, 0.38, {
     bodyType: 'athletic',
     hairStyle: 'short',
@@ -1427,6 +1442,10 @@ export function createCharacter(
 ): CharacterView {
   if (c.modelKey === 'spiritual-weapon') {
     return createSpiritualWeaponCharacter(mats, c, onMesh);
+  }
+  const w2cBossId = wave2cBossIdOf(c);
+  if (w2cBossId) {
+    return createWave2cBossCharacter(mats, c, w2cBossId, onMesh);
   }
   const bossId = proceduralBossIdOf(c);
   if (bossId) {

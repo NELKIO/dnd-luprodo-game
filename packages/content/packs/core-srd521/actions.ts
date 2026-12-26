@@ -344,7 +344,38 @@ export const classActions: ActionDef[] = [
     targeting: { type: 'creature', range: 'touch' },
     resolution: { kind: 'auto' },
     ...healingPoints(5),
-    variants: [1, 10, 15, 20, 25].map((n) => A.variant('layOnHands', `hp${n}`, healingPoints(n))),
+    variants: [
+      ...[1, 10, 15, 20, 25].map((n) => A.variant('layOnHands', `hp${n}`, healingPoints(n))),
+      ...(['poisoned', 'blinded', 'charmed', 'deafened', 'frightened', 'paralyzed', 'stunned'] as const).map(
+        (condition) =>
+          A.variant('layOnHands', condition, {
+            icon: 'restoring-touch',
+            ...(condition === 'poisoned'
+              ? {}
+              : { requires: { p: 'hasFeature' as const, who: 'self' as const, feature: 'restoringTouch' } }),
+            targeting: { type: 'creature', range: 'touch', filter: { p: 'hasCondition', who: 'target', condition } },
+            costs: [{ res: 'layOnHands', amount: 5 }],
+            outcomes: { always: [{ e: 'removeStatus', from: 'target', status: condition }] },
+          }),
+      ),
+    ],
+  }),
+  A.action('improvedBlessedStrikes', {
+    icon: 'improved-blessed-strikes',
+    tags: [],
+    economy: 'free',
+    targeting: {
+      type: 'creature',
+      range: { ft: 60 },
+      filter: {
+        any: [
+          { p: 'relation', a: 'self', b: 'target', is: 'ally' },
+          { p: 'relation', a: 'self', b: 'target', is: 'self' },
+        ],
+      },
+    },
+    resolution: { kind: 'auto' },
+    outcomes: { always: [{ e: 'tempHp', amount: { max: [0, { mul: [{ abilityMod: 'wis' }, 2] }] } }] },
   }),
   A.action('sacredWeapon', {
     icon: 'divine-smite',
@@ -596,6 +627,18 @@ export const classActions: ActionDef[] = [
     outcomes: { always: [selfStatus('brutalReady', END_OF_MY_TURN)] },
     variants: [
       A.variant('brutalStrike', 'forceful', {}),
+      ...['staggering', 'sundering'].map((id) =>
+        A.variant('brutalStrike', id, {
+          icon: `${id}-blow`,
+          requires: {
+            all: [
+              { p: 'hasStatus', who: 'self', status: 'reckless' },
+              { p: 'hasFeature', who: 'self', feature: 'improvedBrutalStrike' },
+            ],
+          },
+          outcomes: { always: [selfStatus('brutalReady', END_OF_MY_TURN), selfStatus(`${id}Ready`, END_OF_MY_TURN)] },
+        }),
+      ),
       A.variant('brutalStrike', 'hamstring', {
         outcomes: { always: [selfStatus('brutalReady', END_OF_MY_TURN), selfStatus('hamstringReady', END_OF_MY_TURN)] },
       }),

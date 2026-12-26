@@ -3,9 +3,12 @@
  * прерывает текущее; урон → спасбросок Телосложения Сл max(10, ⌊урон/2⌋), не больше 30 (2024);
  * недееспособность или 0 хитов — конец. Конец снимает все статусы, которые держит концентрация.
  */
+import { detonate } from '../combat/seventh';
 import { despawnSummon } from '../combat/summons';
 import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
+import type { Session } from '../pipeline/session';
+import { featuresOf } from '../queries/creature';
 import { rollSave } from '../rolls/save';
 import type { ContentBundle } from '../types/content';
 import type { ActionId, EntityId } from '../types/core';
@@ -28,10 +31,12 @@ export function startConcentration(
   actionId: ActionId,
   content: ContentBundle,
   out: GameEvent[],
+  session?: Session,
 ): void {
   const c = draft.entities[who];
   if (!c) throw new Error(`rules.error.noEntity: ${who}`);
-  endConcentration(draft, who, content, out);
+  endConcentration(draft, who, content, out, { session });
+  if (c.life.state !== 'alive') return;
   const duration = content.actions[actionId]?.spell?.duration;
   const rounds =
     typeof duration === 'object'
@@ -60,7 +65,7 @@ export function endConcentration(
   who: EntityId,
   content: ContentBundle,
   out: GameEvent[],
-  opts?: { expiredNaturally?: boolean },
+  opts?: { expiredNaturally?: boolean; session?: Session },
 ): void {
   const c = draft.entities[who];
   const conc = c?.concentration;
@@ -73,6 +78,7 @@ export function endConcentration(
       if (['wallOfStone', 'wallOfIce', 'bonesOfTheEarth', 'wallOfForce', 'forcecage'].includes(h.hazard))
         delete draft.props[h.id];
       emit(draft, out, { t: 'hazard', op: 'removed', hazard: { ...h, center: { ...h.center } } });
+      if (h.hazard === 'delayedBlastFireball') detonate(draft, c, h, content, out, opts?.session);
     }
   const concLevelKey = `concLevels:${who}`;
   const entities = Object.values(draft.entities);
@@ -130,7 +136,10 @@ export function concentrationCheck(
   hooks?: EffectHooks,
   source?: EntityId,
 ): void {
-  if (!draft.entities[who]?.concentration) return;
+  const caster = draft.entities[who];
+  if (!caster?.concentration) return;
+  if (caster.concentration.actionId === 'huntersMark' && featuresOf(caster, content).includes('relentlessHunter'))
+    return;
   const roll = rollSave(
     draft,
     { kind: 'concentration', who, source, target: { kind: 'DC', value: concentrationDc(damage) } },
@@ -138,5 +147,6 @@ export function concentrationCheck(
     out,
     hooks,
   );
-  if (roll.outcome === 'failure' || roll.outcome === 'critFailure') endConcentration(draft, who, content, out);
+  if (roll.outcome === 'failure' || roll.outcome === 'critFailure')
+    endConcentration(draft, who, content, out, { session: hooks?.session });
 }

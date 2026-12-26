@@ -58,9 +58,9 @@ export function inspectTemplate(template: CreatureTemplate, bundle: ContentBundl
 }
 
 export { MAX_CHARACTER_LEVEL } from '@luprodo/rules';
-/** All levels supported by the builder. The web selector intentionally exposes 1–12. */
+/** All levels supported by the builder. The web selector intentionally exposes 1–14. */
 export const CREATOR_LEVELS: readonly number[] = Array.from({ length: MAX_CHARACTER_LEVEL }, (_, i) => i + 1);
-export const MAX_PLAYABLE_LEVEL = 12;
+export const MAX_PLAYABLE_LEVEL = 14;
 
 export { checkFeatPrerequisite, FEAT_PREREQUISITES, type FeatPrerequisite, INVOCATION_MIN_LEVEL } from '@luprodo/rules';
 

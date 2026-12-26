@@ -44,6 +44,7 @@ import type { ContentBundle, Effect, PipelineWindow, ReactionDef } from '../type
 import type { EntityId, ReactionId, Subject } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
 import type { Creature, GameState, ReactionPrompt } from '../types/state';
+import { capReaction } from './capstones14';
 import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './economy';
 import { isFlurryHarmFree } from './paths11';
 import { runEffects } from './run';
@@ -168,6 +169,12 @@ function eligible(
   if (c.life.state !== 'alive') return false;
   if (def.id === 'heroicResolve' && (!ctx.roll || ctx.roll.who !== c.id || ctx.roll.auto || isSuccess(ctx.roll)))
     return false;
+  if (def.id === 'peerlessSkill') {
+    const roll = ctx.roll;
+    if (!roll || roll.who !== c.id || (roll.kind !== 'attack' && roll.kind !== 'check') || isSuccess(roll))
+      return false;
+  }
+  if (def.id === 'rageOfTheGods' && state.entities[ctx.target ?? '']?.life.state === 'dead') return false;
   if (def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind') {
     const roll = ctx.roll;
     if (!roll || roll.who !== c.id || roll.kind !== 'check' || isSuccess(roll)) return false;
@@ -178,6 +185,7 @@ function eligible(
     if (!attacker || creatureDistance(c, attacker) > reachOf(state, c, content) + EPS) return false;
   }
   if (
+    def.id !== 'hurlThroughHell' &&
     (def.minSlotLevel || def.cost.some((x) => x.res === 'spellSlot')) &&
     (c.statuses.some((s) => s.statusId === 'wildShape') ||
       collectModifiers(state, c.id, content).some((a) => a.mod.m === 'block' && a.mod.what === 'spellcasting'))
@@ -202,7 +210,13 @@ function eligible(
   for (const cost of def.cost) {
     if (hellishUseSlot && cost.res === 'hellishRebuke') continue;
     if (cost.res === 'focus' && isFlurryHarmFree(state, c, def, ctx)) continue;
-    if (cost.level !== undefined && turn?.actorId === c.id && turn.spellSlotSpentThisTurn) return false;
+    if (
+      def.id !== 'hurlThroughHell' &&
+      cost.level !== undefined &&
+      turn?.actorId === c.id &&
+      turn.spellSlotSpentThisTurn
+    )
+      return false;
     if (cost.level === 'chosenSlot') continue;
     if (!canPay(state, c, cost.res, cost.amount, cost.level)) return false;
   }
@@ -237,7 +251,7 @@ function payAndRun(
   const level = option !== undefined && Number.isFinite(Number(option)) ? Number(option) : undefined;
   const turn = draft.combat?.turn;
   const hellishUseSlot = def.id === 'hellishRebuke' && !canPay(draft, c, 'hellishRebuke', 1);
-  const payOnSuccess = def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind';
+  const payOnSuccess = def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind' || def.id === 'peerlessSkill';
   const spellBreaker = def.id === 'counterspell' && c.features.includes('spellBreaker');
   for (const cost of def.cost) {
     if (payOnSuccess || (spellBreaker && cost.res === 'spellSlot')) continue;
@@ -250,7 +264,7 @@ function payAndRun(
     const lvl = cost.level === 'chosenSlot' ? level : cost.level;
     spend(draft, c.id, cost.res, cost.amount, lvl, out);
     // 2024: в свой ход — одна потраченная ячейка заклинания (реакции тоже).
-    if (lvl !== undefined && turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
+    if (def.id !== 'hurlThroughHell' && lvl !== undefined && turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
   }
   if (def.limit) {
     if (def.limit.per === 'attack') {
@@ -288,7 +302,7 @@ function payAndRun(
   const isSpellReaction =
     actionDef?.spell !== undefined ||
     def.minSlotLevel !== undefined ||
-    def.cost.some((x) => x.res === 'spellSlot') ||
+    (def.id !== 'hurlThroughHell' && def.cost.some((x) => x.res === 'spellSlot')) ||
     def.id === 'shield' ||
     def.id === 'initiateShield' ||
     def.id === 'counterspell' ||
@@ -404,7 +418,8 @@ function windowPass(
     for (const rid of reactionsOf(draft, c0, content)) {
       const missile = window === 'afterRoll' && ctx.action === 'magicMissile' && !ctx.roll;
       if (missile && rid !== 'shield' && rid !== 'initiateShield') continue;
-      const reaction = content.reactions[rid];
+      const baseReaction = content.reactions[rid];
+      const reaction = baseReaction && capReaction(baseReaction, c0, content);
       const def: ReactionDef | undefined =
         missile && reaction ? { ...reaction, if: { p: 'relation', a: 'self', b: 'target', is: 'self' } } : reaction;
       const c = draft.entities[id];
@@ -481,6 +496,8 @@ export function adjustRoll(
     roll.kept = effect.keep === 'best' ? Math.max(roll.kept, next) : next;
   }
   if (effect.setD20 !== undefined) roll.kept = effect.setD20;
+  if (draft.entities[roll.who]?.statuses.some((s) => s.statusId === 'tranceOfOrder'))
+    roll.kept = Math.max(10, roll.kept);
   if (effect.add !== undefined) {
     const value = evaluateValue(
       effect.add,

@@ -17,7 +17,7 @@ import { afterEvents } from '../combat/hazards';
 import type { EvalEvent } from '../conditions/evaluate';
 import { type DamageHook, type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
-import { applyDamage, applyDamageBatch } from '../effects/life';
+import { applyDamage, applyDamageBatch, applyHealing } from '../effects/life';
 import { abilityMod } from '../math/abilities';
 import { hasDirectTag } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
@@ -25,6 +25,7 @@ import type { ContentBundle, Effect } from '../types/content';
 import type { DamageType, EntityId } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
+import { searingVengeance } from './capstones14';
 import { addUsage, usageOf } from './economy';
 import type { Session, WindowContext } from './session';
 import { fireTriggers } from './triggers';
@@ -192,6 +193,7 @@ export function dealDamage(
   }
   if (!draft.entities[d.target]) return dealt;
   if (dealt > 0) {
+    if (d.action === 'vampireBite' && d.source) applyHealing(draft, d.source, dealt, session.content, out, d.source);
     const roles = { ...(d.source !== undefined ? { attacker: d.source, source: d.source } : {}), target: d.target };
     fireTriggers(draft, session, { on: 'damageTaken', who: d.target, as: 'target', roles, event: mergedEvent }, out);
     if (d.source !== undefined && d.source !== d.target) {
@@ -201,7 +203,8 @@ export function dealDamage(
   openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
   const now = draft.entities[d.target];
   if (wasUp && now && now.hp.current <= 0) {
-    openWindowIn(draft, session, 'reducedToZero', { ...base, damage: dealt }, out);
+    searingVengeance(draft, session, now, out);
+    if (now.hp.current <= 0) openWindowIn(draft, session, 'reducedToZero', { ...base, damage: dealt }, out);
     if (d.source !== undefined && d.source !== d.target) {
       fireTriggers(
         draft,

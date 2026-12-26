@@ -32,8 +32,16 @@ import { circleInArea, EPS, mapProp, type ResolvedArea } from '../pipeline/targe
 import { flatDistance, footprintRadius } from '../spatial/footprint';
 import { mapView } from '../spatial/mapView';
 import { canLand } from '../spatial/nav';
-import { canDisintegrateWall, globeBlocksHazard, solidWallBlocks, stonePanel, wallHeight } from '../spatial/walls';
+import {
+  canDisintegrateWall,
+  globeBlocksHazard,
+  solidWallBlocks,
+  stonePanel,
+  wallBlocks,
+  wallHeight,
+} from '../spatial/walls';
 import { applyStatus, removeStatusInstance } from '../statuses/apply';
+import { endConcentration } from '../statuses/concentration';
 import { resolveDuration } from '../statuses/duration';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
@@ -44,6 +52,7 @@ import { pulseAuras } from './auras';
 import { releaseGrapples } from './grapple';
 import { pulseGuardians } from './guardians';
 import { cloudkillDestination, qa5VolumeContact, sweptCloudContact, syncElementalRestraint } from './qa5';
+import { escapeCages, isCage } from './seventh';
 
 /** Шаг выборки пути (м). */
 const STEP = 0.05;
@@ -155,6 +164,13 @@ export function touchesHazard(
   }
   const spellTouch = qa5VolumeContact(c, pos, h);
   if (spellTouch !== undefined) return spellTouch;
+  if (h.hazard === 'reverseGravity' || h.hazard === 'whirlwind' || h.hazard === 'conjureCelestial')
+    return (
+      pos.y >= h.center.y - 1 &&
+      pos.y <= h.center.y + toMeters({ ft: 60 }) + EPS &&
+      flatDistance(pos, h.center) <= h.radius + r + EPS &&
+      (!state || !wallBlocks(state, content, h.center, pos, 'blocksProjectiles'))
+    );
   if (h.hazard === 'moonbeam')
     return (
       pos.y >= h.center.y - 1 && pos.y <= h.center.y + 12 + EPS && flatDistance(pos, h.center) <= h.radius + r + EPS
@@ -195,7 +211,13 @@ export function syncVoidBlindness(s: GameState, c: Creature, content: ContentBun
   }
   for (const inst of [...c.statuses]) {
     if (!c.statuses.includes(inst)) continue;
-    if (inst.statusId === 'waterySphereEngulfed') {
+    if (inst.statusId === 'gravitySuspended' || inst.statusId === 'whirlwindCaught') {
+      const zone = inst.statusId === 'gravitySuspended' ? 'reverseGravity' : 'whirlwind';
+      const inside = s.hazards.some(
+        (h) => h.hazard === zone && h.ownerId === inst.sourceId && touchesHazard(c, c.pos, h, content, s),
+      );
+      if (!inside) removeStatusInstance(s, c.id, inst.id, content, out);
+    } else if (inst.statusId === 'waterySphereEngulfed') {
       const stillIn = s.hazards.some(
         (h) =>
           h.hazard === 'waterySphere' &&
@@ -301,7 +323,7 @@ function teleportThroughGate(
   if (!partner) return;
   if (isTeleportBlocked(draft, victim, destAnchor, session.content)) return;
   const dest = findGateExitSpot(draft, session, victim, destAnchor);
-  if (!dest) return;
+  if (!dest || !escapeCages(draft, victim, dest, session.content, out, session.hooks())) return;
   const prev = { ...victim.pos };
   victim.pos = dest;
   emit(draft, out, { t: 'moved', actor: victim.id, path: [prev, { ...dest }], kind: 'teleport', cost: 0 });
@@ -696,7 +718,7 @@ export function disintegrateWall(
 ): boolean {
   const h = draft.hazards.find((x) => x.id === id);
   if (!h || !canDisintegrateWall(h)) return false;
-  if (h.hazard === 'wallOfForce' || h.hazard === 'forcecage') {
+  if (h.hazard === 'wallOfForce' || isCage(h)) {
     const p = stonePanel(h, true);
     if (!p) return false;
     const snap = snapshot(h);
@@ -706,6 +728,7 @@ export function disintegrateWall(
     if (idx >= 0) draft.hazards.splice(idx, 1);
     delete draft.props[id];
     emit(draft, out, { t: 'hazard', op: 'removed', hazard: snap });
+    if (isCage(h) && h.concentrationOf) endConcentration(draft, h.concentrationOf, session.content, out);
     return true;
   }
   return damageProp(draft, session, id, Number.POSITIVE_INFINITY, 'force', source, out);

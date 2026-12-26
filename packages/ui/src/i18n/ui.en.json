@@ -494,5 +494,12 @@
   "ui.banner.status.worldTreeRooted": "Rooted by the World Tree",
   "ui.banner.status.compelled": "Compelled to move by the caster",
   "ui.banner.status.stunned": "Stunned — loses actions",
+  "ui.banner.status.gravitySuspended": "Suspended above the battlefield",
+  "ui.banner.status.whirlwindCaught": "Restrained and carried by the whirlwind",
+  "ui.banner.status.indigoRay": "Restrained · Risk of petrification",
+  "ui.banner.status.violetRay": "Blinded · Risk of banishment",
+  "ui.banner.status.eyeRayParalyzed": "Paralyzed · Save again at turn end",
+  "ui.banner.status.cunningKnockOut": "Unconscious until damaged or a successful save",
+  "ui.banner.status.hellPassage": "Banished until the warlock’s next turn ends",
   "ui.banner.status.paralyzed": "Paralyzed — auto-crits in melee"
 }

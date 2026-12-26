@@ -68,6 +68,7 @@ import {
   proceduralFiendIdOf,
   proceduralSummonIdOf,
   WILD_SHAPE_DEFS,
+  wave2cBossIdOf,
 } from './characters/loadCharacter';
 import { createCombatCamera } from './combatCamera';
 import { generateDecor } from './decor';
@@ -423,6 +424,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     create: (c, st) => {
       if (
         c.modelKey === 'spiritual-weapon' ||
+        wave2cBossIdOf(c) ||
         proceduralBossIdOf(c) ||
         proceduralFiendIdOf(c) ||
         proceduralSummonIdOf(c)
@@ -440,6 +442,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       if (
         !assets ||
         c.modelKey === 'spiritual-weapon' ||
+        wave2cBossIdOf(c) ||
         proceduralBossIdOf(c) ||
         proceduralFiendIdOf(c) ||
         proceduralSummonIdOf(c)

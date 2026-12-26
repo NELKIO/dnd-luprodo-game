@@ -668,14 +668,14 @@ describe('character creator draftOps', () => {
     expect(JSON.stringify(reconcileTraining(content, hero))).toBe(JSON.stringify(hero));
   });
 
-  it('round-trips all 49 subclasses through levels 1–5, 11 and 12 with changing species and backgrounds', () => {
+  it('round-trips all 49 subclasses through levels 1–5 and 11–14 with changing species and backgrounds', () => {
     expect(catalog.subclasses).toHaveLength(49);
     let d = newDraft(content, 'Hero', 'fighter');
     for (const [i, sub] of catalog.subclasses.entries()) {
       d = valid(setClass(content, d, sub.classId));
       d = valid(setSpecies(d, catalog.species[i % catalog.species.length]?.id ?? 'human'));
       d = valid(setBackground(content, d, catalog.backgrounds[i % catalog.backgrounds.length]?.id ?? 'sage'));
-      for (const level of [1, 2, 3, 4, 5, 11, 12]) {
+      for (const level of [1, 2, 3, 4, 5, 11, 12, 13, 14]) {
         d = valid(setLevel(content, d, level));
         if (level === 3) d = valid(setSubclass(content, d, sub.id));
         if (level >= 3) expect(d.subclassId).toBe(sub.id);
@@ -870,7 +870,7 @@ describe('character creator draftOps', () => {
   });
 
   it('opens L11–12 with valid presets, spell slots, Wizard spellbook cap and smart VI picks', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(12);
+    expect(MAX_PLAYABLE_LEVEL).toBe(14);
     expect(MAX_CHARACTER_LEVEL).toBe(16);
     expect(CREATOR_LEVELS).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
 
@@ -1016,6 +1016,115 @@ describe('character creator draftOps', () => {
       'ui.creator.mysticArcanumHint',
       'ui.levelUp.invocation',
       'ui.levelUp.mysticArcanum',
+    ]) {
+      expect(tEn(key), `en:${key}`).not.toBe(key);
+      expect(tRu(key), `ru:${key}`).not.toBe(key);
+    }
+  });
+
+  it('opens L13–14 with PB +5, Fighter 5 feats, Magical Secrets VII, half/third-caster slots and Mystic Arcanum VII', () => {
+    const c14 = content;
+    const fullCasters = new Set(['wizard', 'cleric', 'druid', 'bard', 'sorcerer']);
+    const halfCasters = new Set(['paladin', 'ranger']);
+
+    for (const level of [13, 14] as const) {
+      for (const preset of ALL_BATTLE_PRESETS) {
+        const d = archetypeDraft(preset.id, c14, undefined, level);
+        expect(validateCharacterDraft(d, c14).errors, `${preset.id}@${level}`).toEqual([]);
+        const t = buildCreatureTemplate(d, c14);
+        const preview = computeCharacterPreview(d, c14);
+        expect(t.classes?.[0]?.level).toBe(level);
+        expect(preview.proficiencyBonus, `pb:${preset.id}@${level}`).toBe(5);
+        if (fullCasters.has(preset.classId)) {
+          expect(t.resources?.spellSlot?.byLevelMax, `${preset.id}@${level}`).toEqual([4, 3, 3, 3, 2, 1, 1]);
+        } else if (halfCasters.has(preset.classId)) {
+          expect(t.resources?.spellSlot?.byLevelMax, `${preset.id}@${level}`).toEqual([4, 3, 3, 1]);
+        } else if (preset.classId === 'warlock') {
+          expect(t.resources?.spellSlot?.byLevelMax, `${preset.id}@${level}`).toEqual([0, 0, 0, 0, 3]);
+          expect(t.mysticArcanum?.[6]).toBeDefined();
+          expect(t.mysticArcanum?.[7]).toBeDefined();
+          if (t.mysticArcanum?.[7]) {
+            expect(t.actions).toContain(t.mysticArcanum[7]);
+            expect(d.spells).not.toContain(t.mysticArcanum[7]);
+          }
+          expect(t.features).toContain('mysticArcanum6');
+          expect(t.features).toContain('mysticArcanum7');
+        }
+      }
+    }
+
+    // Fighter L14 gets 5 feat slots: [4, 6, 8, 12, 14], keeps L12 speedy, and drops L14 when downgraded.
+    const f14 = archetypeDraft('classFighter', c14, undefined, 14);
+    expect(validateCharacterDraft(f14, c14).errors).toEqual([]);
+    expect(levelOptions(c14, f14)?.featLevels).toEqual([4, 6, 8, 12, 14]);
+    expect(f14.extraFeats?.[6]).toBeDefined();
+    expect(f14.extraFeats?.[8]).toBeDefined();
+    expect(f14.extraFeats?.[12]).toEqual({ featId: 'speedy', featAbility: 'con' });
+    expect(f14.extraFeats?.[14]?.featId).toBeDefined();
+    const f13 = setLevel(c14, f14, 13);
+    expect(validateCharacterDraft(f13, c14).errors).toEqual([]);
+    expect(levelOptions(c14, f13)?.featLevels).toEqual([4, 6, 8, 12]);
+    expect(f13.extraFeats?.[14]).toBeUndefined();
+
+    // Eldritch Knight & Arcane Trickster gain circle-III slots at L13–14.
+    const ek13 = setSubclass(c14, setLevel(c14, newDraft(c14, 'Knight', 'fighter'), 13), 'eldritchKnight');
+    expect(validateCharacterDraft(ek13, c14).errors).toEqual([]);
+    expect(computeCharacterPreview(ek13, c14).spellSlots).toEqual([4, 3, 2]);
+    const at14 = setSubclass(c14, setLevel(c14, newDraft(c14, 'Trickster', 'rogue'), 14), 'arcaneTrickster');
+    expect(validateCharacterDraft(at14, c14).errors).toEqual([]);
+    expect(computeCharacterPreview(at14, c14).spellSlots).toEqual([4, 3, 2]);
+
+    // Wizard prepared caps match D&D 2024: 17 at L13, 18 at L14.
+    expect(archetypeDraft('classWizard', c14, undefined, 13).preparedSpells).toHaveLength(WIZARD_PREPARED[12]);
+    expect(archetypeDraft('classWizard', c14, undefined, 14).preparedSpells).toHaveLength(WIZARD_PREPARED[13]);
+
+    // Bard L13+ Magical Secrets exposes cleric/druid/wizard circle-VII spells.
+    const bard13 = archetypeDraft('classBard', c14, undefined, 13);
+    const bardOpts = levelOptions(c14, bard13);
+    expect(bardOpts?.features).toContain('magicalSecrets');
+    expect(bardOpts?.spells).toContain('conjureCelestial');
+    expect(bardOpts?.spells).toContain('delayedBlastFireball');
+
+    // Warlock Mystic Arcanum VII selection, validation, downgrade, class reset and JSON round-trip.
+    let lock13 = setLevel(c14, newDraft(c14, 'Azrael', 'warlock'), 13);
+    expect(validateCharacterDraft(lock13, c14).errors).toEqual([]);
+    const arcanum7Opts = levelOptions(c14, lock13)?.arcanumChoices.find((c) => c.circle === 7)?.options ?? [];
+    expect(arcanum7Opts).toEqual(mysticArcanumOptions(c14, 7));
+    expect(arcanum7Opts[0]).toBe('fingerOfDeath');
+    expect(lock13.mysticArcanum?.[7]).toBe('fingerOfDeath');
+
+    const missing7 = { ...lock13, mysticArcanum: { 6: lock13.mysticArcanum?.[6] } };
+    expect(validateCharacterDraft(missing7, c14).errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ field: 'mysticArcanum', code: 'invalidSelection' })]),
+    );
+    expect(
+      validateCharacterDraft({ ...lock13, mysticArcanum: { ...lock13.mysticArcanum, 7: 'circleOfDeath' } }, c14).errors,
+    ).toEqual(expect.arrayContaining([expect.objectContaining({ field: 'mysticArcanum', code: 'invalidSelection' })]));
+
+    const alt7 = arcanum7Opts.find((id) => id !== lock13.mysticArcanum?.[7]);
+    expect(alt7).toBeDefined();
+    if (alt7) {
+      lock13 = setMysticArcanum(c14, lock13, 7, alt7);
+      expect(validateCharacterDraft(lock13, c14).errors).toEqual([]);
+      expect(lock13.mysticArcanum?.[7]).toBe(alt7);
+      expect(computeCharacterPreview(lock13, c14).mysticArcanum?.[7]).toBe(alt7);
+    }
+
+    const imported = importCharacterJson(exportCharacterJson(lock13), c14);
+    expect(imported.level).toBe(13);
+    expect(imported.mysticArcanum).toEqual(lock13.mysticArcanum);
+
+    const downgraded12 = setLevel(c14, lock13, 12);
+    expect(downgraded12.mysticArcanum?.[6]).toBe(lock13.mysticArcanum?.[6]);
+    expect(downgraded12.mysticArcanum?.[7]).toBeUndefined();
+    expect(setClass(c14, lock13, 'fighter').mysticArcanum).toBeUndefined();
+
+    // RU+EN localization keys for Mystic Arcanum VII feature & resource.
+    for (const key of [
+      'content.core-srd521.feature.mysticArcanum7.name',
+      'content.core-srd521.feature.mysticArcanum7.desc',
+      'content.core-srd521.resource.mysticArcanum7.name',
+      'content.core-srd521.resource.mysticArcanum7.desc',
     ]) {
       expect(tEn(key), `en:${key}`).not.toBe(key);
       expect(tRu(key), `ru:${key}`).not.toBe(key);

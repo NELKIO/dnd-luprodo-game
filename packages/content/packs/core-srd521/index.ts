@@ -11,6 +11,9 @@ import barriersRu from './barriers6.ru.json';
 import { blastActions, blastFeatures, blastReactions, blastResources, blastStatuses } from './blasts6';
 import blastsEn from './blasts6.en.json';
 import blastsRu from './blasts6.ru.json';
+import { capActions, capFeatures, capHazards, capReactions, capResources, capStatuses } from './capstones14';
+import capEn from './capstones14.en.json';
+import capRu from './capstones14.ru.json';
 import { backgrounds, classes, lists, species, subclasses } from './classes';
 import { creatures, hazards } from './creatures';
 import { curseActions, curseFeatures, curseHazards, curseResources, curseStatuses } from './curses6';
@@ -23,11 +26,25 @@ import fiendsRu from './fiends6.ru.json';
 import { items } from './items';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
+import masteryEn from './mastery14.en.json';
+import masteryRu from './mastery14.ru.json';
 import { pathActions, pathFeatures, pathResources, pathStatuses } from './paths11';
 import pathsEn from './paths11.en.json';
 import pathsRu from './paths11.ru.json';
 import fifthEn from './qa5.en.json';
 import fifthRu from './qa5.ru.json';
+import { rogueActions, rogueFeatures, rogueResources, rogueStatuses } from './rogue14';
+import rogueEn from './rogue14.en.json';
+import rogueRu from './rogue14.ru.json';
+import {
+  seventhActions,
+  seventhCreatures,
+  seventhHazards,
+  seventhSpells,
+  seventhStatuses,
+  seventhTables,
+} from './seventh';
+import { seventhLoc } from './seventhLoc';
 import { A } from './shared';
 import { spells } from './spells';
 import { statuses } from './statuses';
@@ -43,6 +60,12 @@ export function interventionVariants(ids: readonly string[], additional: ActionD
     }));
 }
 const miracles = interventionVariants(lists.find((l) => l.id === 'clericSpells')?.items ?? []);
+const seventhRecords = {
+  action: [...seventhSpells, ...seventhActions],
+  status: seventhStatuses,
+  hazard: seventhHazards,
+  creature: seventhCreatures,
+};
 export const coreSrd521: ContentPack = {
   id: 'core-srd521',
   records: {
@@ -51,12 +74,27 @@ export const coreSrd521: ContentPack = {
       ...classActions,
       ...spells,
       ...monsterActions,
-      ...tierActions,
+      ...tierActions.map((action) =>
+        action.id === 'moonlightStep'
+          ? {
+              ...action,
+              variants: [
+                A.variant('moonlightStep', 'solo', {}),
+                A.variant('moonlightStep', 'companion', {
+                  requires: { p: 'hasFeature', who: 'self', feature: 'lunarForm' },
+                }),
+              ],
+            }
+          : action,
+      ),
       ...pathActions,
       ...blastActions,
+      ...capActions,
       ...curseActions,
       ...barrierActions,
       ...fiendActions,
+      ...seventhRecords.action,
+      ...rogueActions,
       A.action('divineIntervention', {
         tags: [],
         economy: 'action',
@@ -75,14 +113,27 @@ export const coreSrd521: ContentPack = {
       ...tierStatuses,
       ...pathStatuses,
       ...blastStatuses,
+      ...capStatuses,
       ...curseStatuses,
       ...barrierStatuses,
       ...fiendStatuses,
+      ...seventhStatuses,
+      ...rogueStatuses,
     ],
-    features: [...features, ...tierFeatures, ...pathFeatures, ...blastFeatures, ...curseFeatures, ...fiendFeatures],
+    features: [
+      ...features,
+      ...tierFeatures,
+      ...pathFeatures,
+      ...blastFeatures,
+      ...capFeatures,
+      ...curseFeatures,
+      ...fiendFeatures,
+      ...rogueFeatures,
+    ],
     reactions: [
       ...reactions,
       ...blastReactions,
+      ...capReactions,
       A.reaction('retaliation', {
         icon: 'retaliation',
         prompt: 'ask',
@@ -98,18 +149,35 @@ export const coreSrd521: ContentPack = {
         do: [{ e: 'attack', with: 'main', target: 'attacker' }],
       }),
     ],
-    resources: [...resources, ...tierResources, ...pathResources, ...blastResources, ...curseResources],
+    resources: [
+      ...resources,
+      ...tierResources,
+      ...pathResources,
+      ...blastResources,
+      ...capResources,
+      ...curseResources,
+      ...rogueResources,
+    ],
     classes,
     subclasses,
     species,
     backgrounds,
     props: [...barrierProps, A.prop('stonePanel', { breakable: { ac: 15, hp: 180 } })],
     items,
-    creatures: [...creatures, ...tierCreatures, ...spirits, ...fiendCreatures],
-    hazards: [...hazards, ...tierHazards, ...barrierHazards, ...curseHazards, ...fiendHazards],
+    creatures: [...creatures, ...tierCreatures, ...spirits, ...fiendCreatures, ...seventhCreatures],
+    hazards: [
+      ...hazards,
+      ...tierHazards,
+      ...barrierHazards,
+      ...capHazards,
+      ...curseHazards,
+      ...fiendHazards,
+      ...seventhHazards,
+    ],
     scaleTables: [
       ...scaleTables,
       ...barrierTables,
+      ...seventhTables,
       ...(
         [
           ['cloudkillDice', 5, 8],
@@ -132,7 +200,31 @@ export const coreSrd521: ContentPack = {
     conditionDefs,
   },
   loc: {
-    ru: { ...ru, ...fifthRu, ...pathsRu, ...blastsRu, ...barriersRu, ...cursesRu, ...fiendsRu },
-    en: { ...en, ...fifthEn, ...pathsEn, ...blastsEn, ...barriersEn, ...cursesEn, ...fiendsEn },
+    ru: {
+      ...ru,
+      ...seventhLoc('ru', seventhRecords),
+      ...fifthRu,
+      ...pathsRu,
+      ...blastsRu,
+      ...capRu,
+      ...barriersRu,
+      ...cursesRu,
+      ...fiendsRu,
+      ...rogueRu,
+      ...masteryRu,
+    },
+    en: {
+      ...en,
+      ...seventhLoc('en', seventhRecords),
+      ...fifthEn,
+      ...pathsEn,
+      ...blastsEn,
+      ...capEn,
+      ...barriersEn,
+      ...cursesEn,
+      ...fiendsEn,
+      ...rogueEn,
+      ...masteryEn,
+    },
   },
 };

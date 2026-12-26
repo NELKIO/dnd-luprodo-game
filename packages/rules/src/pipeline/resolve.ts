@@ -20,6 +20,7 @@ import { resolveFeyGuardianStrike } from '../combat/fiends6';
 import { pulseGuardians } from '../combat/guardians';
 import { damageProp, disintegrateWall, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
 import { disperseCloudkill, holyWeaponBearer, rememberHazardMagic } from '../combat/qa5';
+import { raiseZombie, spendStar, spray } from '../combat/seventh';
 import { summonEffect } from '../combat/summons';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
@@ -51,6 +52,7 @@ import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
 import { dropThrown } from '../world/items';
 import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, performAttack } from './attack';
+import { finishCapCast, searingVengeance, startChannel, travelParty } from './capstones14';
 import { addGroup, type DamageGroup, damageHook, dealDamage, isTargetDamage, rollGroups } from './damage';
 import {
   canUseHaste,
@@ -82,6 +84,7 @@ import {
 } from './economy';
 import { pickLegendaryAction } from './legendary';
 import { resolveMoveIn } from './reactions';
+import { consumeMagicItemCharge, isMagicItemChargeOrScroll, payPsychicVeil } from './rogue14';
 import { runEffects } from './run';
 import { type ResolvedTargets, resolveAbilityCheck, resolveContest, resolveSave } from './saves';
 import {
@@ -333,7 +336,11 @@ function payAction(
       turn.movementLeft = Math.max(0, turn.movementLeft - cost);
     }
   }
+  const usedItemDef = source?.via === 'item' ? content.items[draft.items[source.itemId]?.defId ?? ''] : undefined;
+  const freeSpellSlot = source?.via === 'item' && isMagicItemChargeOrScroll(usedItemDef, def);
+  if (def.id === 'psychicVeil') payPsychicVeil(draft, actor, out);
   for (const cost of def.costs ?? []) {
+    if (freeSpellSlot && cost.res === 'spellSlot') continue;
     const level = cost.level === 'chosenSlot' ? defaultSpellSlotLevel(actor, def, content, cmd.slotLevel) : cost.level;
     spend(draft, actor.id, cost.res, cost.amount, level, out);
     if (level !== undefined && turn && mine && def.spell) turn.spellSlotSpentThisTurn = true;
@@ -355,16 +362,7 @@ function payAction(
     }
   }
   if (source?.via === 'item') {
-    const inst = draft.items[source.itemId];
-    const idef = inst ? content.items[inst.defId] : undefined;
-    if (idef?.use?.consume) {
-      actor.inventory = actor.inventory.filter((x) => x !== source.itemId);
-      for (const [slot, id] of Object.entries(actor.equipment)) {
-        if (id === source.itemId) delete actor.equipment[slot as keyof typeof actor.equipment];
-      }
-      delete draft.items[source.itemId];
-      emit(draft, out, { t: 'item', op: 'consumed', who: actor.id, itemId: source.itemId });
-    }
+    consumeMagicItemCharge(draft, actor, source.itemId, def, content, out);
   }
   return unpaidMovement;
 }
@@ -518,6 +516,7 @@ export function resolveActionIn(
     draft.combat.turn.movementLeft = 0;
   }
   if (!mode.free && def.spell && def.costs?.some((cost) => cost.res === 'spellSlot')) event.spentSlot = true;
+  const channel = startChannel(actor, def, slotLevel);
   const concentration = def.spell?.concentration === true;
   if (concentration) {
     startConcentration(
@@ -526,15 +525,15 @@ export function resolveActionIn(
       def.id === 'divineIntervention' && cmd.variant ? cmd.variant : def.id,
       content,
       out,
+      session,
     );
     const conc = actor.concentration;
-    if (conc) {
-      if (slotLevel !== undefined) conc.slotLevel = slotLevel;
-      if (cmd.variant) conc.variant = cmd.variant;
-      rememberHazardMagic(actor);
-      if (def.id === 'callLightning' && cmdTargets.point) conc.point = { ...cmdTargets.point };
-      if ((def.id === 'hex' || def.id === 'huntersMark') && first) conc.markedId = first;
-    }
+    if (!conc) return; // A prior delayed blast can incapacitate the caster during replacement.
+    if (slotLevel !== undefined) conc.slotLevel = slotLevel;
+    if (cmd.variant) conc.variant = cmd.variant;
+    rememberHazardMagic(actor);
+    if (def.id === 'callLightning' && cmdTargets.point) conc.point = { ...cmdTargets.point };
+    if ((def.id === 'hex' || def.id === 'huntersMark') && first) conc.markedId = first;
   }
   const mark = markForMove(def.id);
   if (mark && first && actor.concentration) {
@@ -597,7 +596,7 @@ export function resolveActionIn(
     ...(weapon.def?.weapon ? { weaponDamageType: weapon.def.weapon.damageType } : {}),
   };
   const from = out.length;
-  const point = targets.point ?? targets.area?.origin;
+  const point = def.id === 'mordenkainenSword' ? target?.pos : (targets.point ?? targets.area?.origin);
   let direction = targets.area?.dir ?? cmdTargets.direction;
   if (!direction && point) {
     const dx = point.x - actor.pos.x;
@@ -611,7 +610,9 @@ export function resolveActionIn(
     ...(point ? { point } : {}),
     ...(direction ? { direction } : {}),
   };
+  const carry = travelParty(draft, session, actor, def.id, cmdTargets, cmd.variant);
   runEffects(draft, session, def.outcomes.once, pointCtx, out);
+  carry?.(out);
   if (targets.area && (def.id === 'gustOfWind' || def.id === 'redirectWind'))
     disperseCloudkill(draft, session, targets.area, out);
   if (
@@ -684,6 +685,15 @@ export function resolveActionIn(
         out,
       );
   if (res.kind === 'attack') {
+    if (def.id === 'launchStar') spendStar(draft, actor, content, out);
+    if (def.id === 'strikeMordenkainenSword' && target)
+      runEffects(
+        draft,
+        session,
+        [{ e: 'hazard', op: 'move', hazard: 'mordenkainenSword', maxDistance: { ft: 30 } }],
+        { ...baseCtx, point: target.pos },
+        out,
+      );
     const light =
       isLightExtraAttack(def) &&
       weapon.def?.weapon?.properties.includes('light') === true &&
@@ -729,6 +739,8 @@ export function resolveActionIn(
       );
     if (aim && res.attack === 'rangedWeapon' && weapon.slot && weapon.def?.weapon?.properties.includes('thrown'))
       dropThrown(draft, actor, weapon.slot, aim, out);
+  } else if (def.id === 'prismaticSpray') {
+    spray(draft, session, { actor, def, targets, base: baseCtx, event, origin: actor.pos }, out);
   } else if (res.kind === 'save') {
     resolveSave(
       draft,
@@ -749,6 +761,8 @@ export function resolveActionIn(
       },
       out,
     );
+    if (def.id === 'fingerOfDeath' && target && targets.entities.includes(target.id))
+      raiseZombie(draft, session, actor, target, out);
   } else if (res.kind === 'abilityCheck') {
     resolveAbilityCheck(draft, session, actor, def, targets, baseCtx, event, out);
   } else if (res.kind === 'check') {
@@ -789,7 +803,13 @@ export function resolveActionIn(
       if (healingLeft <= 0) break;
       continue;
     }
-    runEffects(draft, session, def.outcomes.always, targetCtx, out);
+    const effects =
+      def.id === 'powerWordFortify'
+        ? def.outcomes.always?.map((e) =>
+            e.e === 'tempHp' ? { ...e, amount: Math.floor(120 / targets.entities.length) } : e,
+          )
+        : def.outcomes.always;
+    runEffects(draft, session, effects, targetCtx, out);
     if (autoHasDamage && !autoSpellBonusApplied && draft.entities[id] && draft.entities[id]?.life.state !== 'dead') {
       autoSpellBonusApplied = true;
       const firstDmg = (def.outcomes.always ?? []).find(isTargetDamage);
@@ -834,6 +854,7 @@ export function resolveActionIn(
   if (targets.area && dealsFire(def)) igniteArea(draft, session, targets.area, out);
 
   // Триггеры лечения — только от эффектов самого действия (не от эффектов триггеров).
+  finishCapCast(draft, session, actor, def, slotLevel, channel, out);
   const to = out.length;
   for (let i = from; i < to; i++) {
     const ev = out[i];
@@ -1218,7 +1239,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   const c = draft.entities[who];
   if (!c) return;
   if (c.concentration?.expiresAtRound !== undefined && (draft.combat?.round ?? 0) >= c.concentration.expiresAtRound)
-    endConcentration(draft, who, session.content, out, { expiredNaturally: true });
+    endConcentration(draft, who, session.content, out, { expiredNaturally: true, session });
   const speedBefore = speedOf(draft, who, session.content);
   // Перезарядка способностей монстра (`limits.recharge`): к6 в начале его хода.
   for (const key of Object.keys(c.usage ?? {})) {
@@ -1241,6 +1262,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   }
   fireTriggers(draft, session, { on: 'turnStart', who, as: 'actor', roles: { target: who } }, out);
   auraTurn(draft, session, who, 'turnStart', out);
+  if (c.life.state === 'downed') searingVengeance(draft, session, c, out);
   if (draft.entities[who]?.life.state === 'downed') rollDeathSave(draft, who, session.content, out, session);
   // Ongoing spell damage needs a replayable session for reaction windows and afterEvents.
   for (const burn of c.statuses.filter((s) => s.statusId === 'searing')) {

@@ -221,7 +221,10 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
     ability = abilityFor(p);
     info = { kind: p.kind, ...(ability ? { ability } : {}), ...(p.skill !== undefined ? { skill: p.skill } : {}) };
     if (ability) base.push({ label: `rules.ability.${ability}`, value: abilityMod(score(ability)) });
-    if ((p.kind === 'save' || p.kind === 'concentration') && ability) {
+    if (p.kind === 'deathSave' && featuresOf(c, content).includes('disciplinedSurvivor')) {
+      proficient = true;
+      base.push({ label: 'rules.roll.proficiency', value: pb });
+    } else if ((p.kind === 'save' || p.kind === 'concentration') && ability) {
       if (c.proficiencies.saves.includes(ability) || hasProficiencyMod(own, [`save:${ability}`])) {
         proficient = true;
         base.push({ label: 'rules.roll.proficiency', value: pb });
@@ -286,6 +289,7 @@ export function prepareD20(state: GameState, p: D20TestParams, content: ContentB
   };
   for (const a of own) apply(a, 'by');
   for (const a of theirs) apply(a, 'against');
+  if (theirs.some((a) => a.source.kind === 'status' && a.source.id === 'tranceOfOrder')) advantage = false;
 
   // Reliable Talent (Rogue L7): proficient ability checks treat any d20 roll below 10 as 10.
   if (
