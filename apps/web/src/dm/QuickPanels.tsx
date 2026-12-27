@@ -1,5 +1,5 @@
 import type { Translate } from '@luprodo/ui';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { appContent } from '../content';
 import { CONDITIONS } from '../creator/sheetSession';
 import { type DmKey, dmLoc } from '../i18n/dmLoc';
@@ -25,6 +25,10 @@ export function DicePanel({
   const [bad, setBad] = useState(false);
   const [history, setHistory] = useState<(CaptionedDice & { id: number })[]>([]);
   const latest = history[0];
+  const reveal = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (latest) reveal.current?.scrollIntoView({ block: 'nearest' });
+  }, [latest]);
   function cast(input: string) {
     const result = rollFormula(input);
     setFormula(input);
@@ -79,7 +83,7 @@ export function DicePanel({
           <output>
             <DiceLine t={t} roll={latest} />
           </output>
-          <button className="dm-gold" type="button" onClick={() => publish(latest)}>
+          <button ref={reveal} className="dm-gold" type="button" onClick={() => publish(latest)}>
             {t('ui.dm.revealRoll')}
           </button>
         </>

@@ -377,13 +377,12 @@
 
 .cc-notifications {
   position: fixed;
-  top: max(16px, env(safe-area-inset-top));
-  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  right: max(16px, env(safe-area-inset-right));
   z-index: 50;
   pointer-events: none;
   width: max-content;
-  max-width: min(94vw, 36rem);
-  transform: translateX(-50%);
+  max-width: min(100vw - 32px, 36rem);
 }
 .cc-toast {
   padding: 12px 18px;
@@ -410,7 +409,7 @@
 @keyframes cc-toast-in {
   from {
     opacity: 0;
-    transform: translateY(-6px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;

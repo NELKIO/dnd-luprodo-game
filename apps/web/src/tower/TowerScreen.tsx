@@ -27,7 +27,7 @@ import {
   towerBoonChoices,
   updateTowerArchive,
 } from '@luprodo/game';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArenaArt } from '../battle/ArenaArt';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { towerLoc } from '../i18n/towerLoc';
@@ -458,6 +458,9 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
     };
   }, [archive.active, lang]);
   const root = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    if (run?.floor && !root.current?.closest('[hidden]')) window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [run?.floor]);
   useEffect(() => {
     // The host keeps this page mounted but hidden for the duration of a battle.
     if (root.current?.closest('[hidden]')) return;

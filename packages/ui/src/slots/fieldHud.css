@@ -28,12 +28,8 @@
   user-select: none;
 }
 .lp-ui .lp-field-hud {
-  position: absolute;
   z-index: 4;
   pointer-events: auto;
-  top: calc(var(--hud-pad) + 116px);
-  left: 50%;
-  transform: translateX(-50%);
   width: max-content;
   max-width: min(94%, 35em);
   max-height: 28vh;
@@ -46,12 +42,6 @@
   line-height: 1.4;
   text-align: center;
   overflow-wrap: anywhere;
-}
-.lp-ui.lp-mobile .lp-field-hud {
-  top: calc(var(--overlay-top, 0px) + 70px);
-}
-.lp-ui.lp-mobile:has(.lp-bell-stack) .lp-field-hud {
-  top: calc(var(--overlay-top, 0px) + 122px);
 }
 .lp-ui .lp-field-hud button {
   width: 100%;

@@ -702,18 +702,21 @@ export function GameUI(props: GameUIProps) {
                   </div>
                   <div className="lp-layer lp-layer--world">{slot('FloatingText')}</div>
                   <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
-                  {!decision && mode === 'combat' && Field && <Field session={session} blocked={false} />}
+                  <div className="lp-notices">
+                    {!decision && mode === 'combat' && Field && <Field session={session} blocked={false} />}
+                    {!hudBusy && (
+                      <div className="lp-layer lp-layer--banner">
+                        <CombatBanner session={session} cutInDirector={cutInDirector} />
+                      </div>
+                    )}
+                    <div className="lp-layer lp-layer--toasts">{slot('Toasts')}</div>
+                  </div>
                   {!hudBusy && !strokeActive && !presenting && mode === 'exploration' && Camp && (
                     <Camp session={session} blocked={false} />
                   )}
                   {!hudBusy && !accelerated && !strokeActive && mode === 'combat' && Banter && (
                     <Banter session={session} blocked={false} />
                   )}
-                  {!hudBusy ? (
-                    <div className="lp-layer lp-layer--banner">
-                      <CombatBanner session={session} cutInDirector={cutInDirector} />
-                    </div>
-                  ) : null}
                   {cutInMode !== 'off' ? (
                     <div className="lp-layer lp-layer--cutin" hidden={hudBusy || accelerated}>
                       <CutInOverlay
@@ -744,7 +747,6 @@ export function GameUI(props: GameUIProps) {
                     {slot('PauseMenu')}
                     {slot('MainMenu')}
                   </div>
-                  <div className="lp-layer lp-layer--toasts">{slot('Toasts')}</div>
                   <div className="lp-layer lp-layer--tips">{slot('Tooltip')}</div>
                   <DragGhost root={rootRef} />
                 </div>

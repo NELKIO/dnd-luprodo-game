@@ -22,6 +22,7 @@ for (const [map, weather, owner] of [
   ['eclipseForge', 'sakura', 'imperialEclipseEmperor'],
 ] as const) {
   test(`${map}: launch weather and lair from the simulator`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto('/?page=battle&lang=en');
     await page.locator(`[data-arena-card="${map}"]`).click();
     await page.locator('[data-field-weather]').selectOption(weather);
@@ -38,6 +39,39 @@ for (const [map, weather, owner] of [
         return id && state?.entities[id]?.templateId;
       }),
     ).toBe(owner);
+
+    if (map === 'floodedArchive') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(page.locator('.lp-hand-rail')).toBeVisible();
+      const chalk = page.getByRole('button', { name: 'Chalk', exact: true });
+      await expect(chalk).toBeVisible();
+      const bottom = await chalk.evaluate((button) => button.getBoundingClientRect().bottom);
+      expect(await page.locator('.lp-field-hud').evaluate((hud) => hud.getBoundingClientRect().top)).toBeGreaterThan(
+        bottom,
+      );
+    }
+    if (map === 'eclipseForge') {
+      const chalk = page.getByRole('button', { name: 'Chalk', exact: true });
+      await chalk.click();
+      const bottom = await page.locator('.lp-topbar__btns').evaluate((row) => row.getBoundingClientRect().bottom);
+      expect(await page.locator('.lp-chalk').evaluate((panel) => panel.getBoundingClientRect().top)).toBeGreaterThan(
+        bottom,
+      );
+      await chalk.click();
+      await page.locator('.lp-field-hud button').click();
+      await expect(page.locator('.lp-field-hud button')).toHaveAttribute('aria-expanded', 'true');
+      await page.evaluate(() => {
+        const api = window.__luprodo;
+        if (!api) throw Error('Missing host');
+        const { seq, party } = api.state();
+        api.session.presentation.enqueue([{ t: 'turnStarted', actor: party.leader, seq: seq + 1 }]);
+      });
+      await expect(page.locator('.lp-cbanner')).toBeVisible();
+      const fieldBottom = await page.locator('.lp-field-hud').evaluate((hud) => hud.getBoundingClientRect().bottom);
+      expect(await page.locator('.lp-cbanner').evaluate((card) => card.getBoundingClientRect().top)).toBeGreaterThan(
+        fieldBottom,
+      );
+    }
   });
 }
 

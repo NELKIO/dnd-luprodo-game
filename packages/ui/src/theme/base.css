@@ -962,6 +962,7 @@
   gap: 6px;
 }
 .lp-topbar__row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -1551,13 +1552,10 @@
 .lp-fast-ai {
   pointer-events: auto;
 }
-.lp-battle-tools {
-  position: relative;
-  margin-inline-start: 4px;
-}
+/* Anchor the popover to the entire desktop row, not the shorter Chalk button. */
 .lp-chalk {
   position: absolute;
-  top: 100%;
+  top: calc(100% + 8px);
   right: 0;
   z-index: 3;
   display: grid;
@@ -1565,8 +1563,13 @@
   gap: 5px;
   padding: 8px;
   background: var(--ui-bg);
-  width: 254px;
+  width: min(288px, 94vw);
   font-size: 13px;
+}
+.lp-chalk label {
+  display: flex;
+  align-items: center;
+  white-space: nowrap;
 }
 .lp-mobile .lp-battle-tools {
   position: absolute;
@@ -6003,12 +6006,23 @@
 }
 
 /* ─── Центральный боевой баннер событий ────────────────────────────────── */
-.lp-cbanners {
+/* Keep each layer's z-index, but let weather details and multiline banners push notices down.
+   The 14px gap also clears the 10px entrance animation. */
+.lp-notices {
   position: absolute;
-  left: 50%;
-  /* Active frame, HP, legendary charges, name and the 10px entrance animation. */
-  top: calc(var(--hud-pad) + 134px);
-  transform: translateX(-50%);
+  inset: calc(var(--hud-pad) + 134px) 0 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+.lp-notices > .lp-layer {
+  position: static;
+}
+.lp-notices > .lp-layer:empty {
+  display: none;
+}
+.lp-cbanners {
   display: flex;
   justify-content: center;
   width: min(92vw, 560px);
@@ -6152,9 +6166,6 @@
 
 /* ─── Тосты ─────────────────────────────────────────────────────────────── */
 .lp-toasts {
-  position: absolute;
-  left: 50%;
-  top: 198px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -6162,7 +6173,6 @@
   margin: 0;
   padding: 0;
   list-style: none;
-  transform: translateX(-50%);
   pointer-events: none;
 }
 .lp-toast {

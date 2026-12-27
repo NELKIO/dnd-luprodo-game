@@ -371,6 +371,10 @@
     scrollbar-color: var(--line) transparent;
     padding: 3px 8px 12px 3px;
   }
+  .dm-layout > aside {
+    padding-bottom: 24px;
+    scroll-padding-bottom: 12px;
+  }
   .dm-layout > aside,
   .dm-layout aside .dm-panel {
     gap: 8px;

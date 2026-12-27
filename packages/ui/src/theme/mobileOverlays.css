@@ -572,12 +572,20 @@
 }
 
 /* Non-blocking combat feedback. Only actionable toasts capture a tap. */
-.lp-mobile .lp-toasts {
-  top: calc(var(--overlay-top) + 156px);
-  left: var(--overlay-left);
-  right: var(--overlay-right);
-  transform: none;
-  pointer-events: none;
+.lp-mobile .lp-notices {
+  inset: calc(var(--overlay-top) + 90px) var(--overlay-right) auto var(--overlay-left);
+}
+.lp-mobile:has(.lp-bell-stack) .lp-notices {
+  top: calc(var(--overlay-top) + 128px);
+}
+@media (max-width: 640px) {
+  /* Leave a separate row for Chalk and the optional previous path below the initiative rail. */
+  .lp-mobile:has(.lp-battle-tools) .lp-notices {
+    top: calc(var(--overlay-top) + 128px);
+  }
+}
+.lp-mobile .lp-layer--toasts {
+  width: 100%;
 }
 .lp-mobile .lp-toast {
   width: min(100%, 480px);
@@ -595,8 +603,6 @@
   display: none;
 }
 .lp-mobile .lp-cbanners {
-  /* 61px rail + 12px legendary row + 10px entrance slide + clearance. */
-  top: calc(var(--overlay-top) + 90px);
   width: min(calc(100vw - 24px), 420px);
 }
 .lp-mobile .lp-cbanner {

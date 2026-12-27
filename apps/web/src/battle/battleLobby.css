@@ -786,7 +786,7 @@
     padding-block: 8px;
   }
   .bl-scroll {
-    padding-block: 10px;
+    padding-block: 10px 24px;
   }
   .bl-team {
     padding: 10px;

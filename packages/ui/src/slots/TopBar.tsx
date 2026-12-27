@@ -211,8 +211,14 @@ export function TopBar(props: SlotProps) {
   const { mobile } = useUi();
   return (
     <>
-      {mobile ? <MobileBar {...props} /> : <DesktopBar />}
-      <BattleTools />
+      {mobile ? (
+        <>
+          <MobileBar {...props} />
+          <BattleTools />
+        </>
+      ) : (
+        <DesktopBar />
+      )}
       <AiPaused />
     </>
   );
@@ -281,6 +287,7 @@ function DesktopBar() {
             onClick={() => setWindows((w) => ({ ...w, pause: true }))}
           />
         </div>
+        <BattleTools />
       </div>
       {head.inspectedTarget ? <InspectedTargetCard p={head.inspectedTarget} /> : null}
     </div>

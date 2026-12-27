@@ -8,10 +8,14 @@ async function ready(page: Page) {
 }
 
 test('Башня: итог реального хода открывает дары, святилище и следующий этаж', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?lang=en');
   await page.locator('[data-menu-tower]').click();
   await page.locator('.tw-key input').fill('spire-e2e');
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await page.locator('.tw-settings .tw-primary').click();
+  await expect(page.locator('.tw-banner h2')).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.locator('.tw-battle .tw-primary').click();
   await ready(page);
   const result = await page.evaluate(() => {
@@ -38,8 +42,12 @@ test('Башня: итог реального хода открывает дар
   await page.getByRole('button', { name: 'Return to the tower' }).click();
   await expect(page.locator('.tw-choices button')).toHaveCount(3);
   await page.locator('.tw-choices button').first().click();
-  await page.locator('.tw-choices button:enabled').first().click();
+  const shrine = page.locator('.tw-choices button:enabled').first();
+  await shrine.evaluate((button) => button.scrollIntoView());
+  await shrine.click();
   await expect(page.locator('.tw-banner h2')).toContainText('Floor 2');
+  await expect(page.locator('.tw-banner h2')).toBeInViewport({ ratio: 1 });
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await page.reload();
   await page.locator('.tw-battle .tw-primary').click();
   await ready(page);
