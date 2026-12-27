@@ -39,7 +39,13 @@ const warning: Warning = {
   anchor: 'rod1',
   dueRound: 2,
 };
-function render(weather?: WeatherId, lang: 'ru' | 'en' = 'ru', scores = [23, 20, 20, 17], owner?: string) {
+function render(
+  weather?: WeatherId,
+  lang: 'ru' | 'en' = 'ru',
+  scores = [23, 20, 20, 17],
+  owner?: string,
+  destroyDevices = false,
+) {
   const base = weather === 'sakura' || weather === 'eclipse' ? forge : orrery;
   const state = structuredClone(base.getState());
   if (!state.combat) throw new Error('expected combat');
@@ -53,6 +59,12 @@ function render(weather?: WeatherId, lang: 'ru' | 'en' = 'ru', scores = [23, 20,
     };
     state.combat.field = field;
   } else delete state.combat.field;
+  if (destroyDevices) {
+    for (const device of base.content.maps[state.mapId]?.field?.devices ?? []) {
+      const prop = state.props[device.prop];
+      if (prop) prop.destroyed = true;
+    }
+  }
   const init = base.vm.initiative();
   const entries = scores.map((initiative, i) => {
     const e = init.entries[i % init.entries.length];
@@ -95,6 +107,10 @@ describe('Field HUD without WebGL', () => {
     expect(render('storm', 'en')).toContain('R2 · 20 · DEX DC 14 · Leave the ring');
     expect(order(html)).toEqual(['p0', 'p1', 'p2', 'lp-field20', 'p3']);
     expect(html).toMatch(/<li class="lp-field20" aria-label="[^"]+" title="[^"]+">20<\/li>/);
+  });
+  it('hides clear weather when the last device is gone and the exposed patches are inactive', () => {
+    expect(render('clear')).toContain('data-weather="clear"');
+    expect(render('clear', 'ru', [], undefined, true)).not.toContain('lp-field-hud');
   });
   it('also handles either empty half and a passive field', () => {
     expect(order(render('sakura', 'ru', [18, 9]))).toEqual(['lp-field20', 'p0', 'p1']);

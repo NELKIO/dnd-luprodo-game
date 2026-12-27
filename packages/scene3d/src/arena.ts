@@ -1,8 +1,9 @@
 import type { CompiledMap, MapBrush } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { KitContext } from './buildMap';
-import { rngFrom } from './kitMapping';
+import { rngFrom, type SpireBiome, spireBiome } from './kitMapping';
 import { type Point, Sculpt, TAU } from './sculpt';
+import { spireInlay } from './surfaces';
 
 const gold = '#f5cb70',
   ink = '#463659',
@@ -281,10 +282,61 @@ function inlays(map: CompiledMap, kc: KitContext, root: THREE.Group) {
   root.add(mesh);
 }
 
+/** Gilt slab edges follow the floor, not the rectangular bounds of the map.
+ * Put the deep courses below the 15 cm tiles, even alongside a void. */
+function spireLanding(brushes: MapBrush[], kc: KitContext, root: THREE.Group, biome: SpireBiome) {
+  const base = new Sculpt(),
+    marks = new Sculpt();
+  let hasFloor = false,
+    hasSeals = false;
+  for (const b of brushes) {
+    if (b.material === 'void' || (b.kind !== 'floor' && b.kind !== 'platform')) continue;
+    const w = b.max.x - b.min.x,
+      d = b.max.z - b.min.z;
+    const x = b.min.x + w / 2,
+      z = b.min.z + d / 2,
+      y = b.max.y;
+    if (b.kind === 'floor') {
+      hasFloor = true;
+      base.box('#51445c', x, y - 0.48, z, w, 0.66, d);
+      base.box('#b57442', x, y - 0.9, z, w, 0.18, d);
+      base.box('#372f47', x, y - 1.22, z, w, 0.46, d);
+    } else if (y - b.min.y > 0.21) {
+      hasFloor = true;
+      const h = y - b.min.y - 0.15;
+      base.box('#615367', x, b.min.y + h / 2, z, w - 0.04, h, d - 0.04);
+      base.box('#cd8746', x, y - 0.21, z, w, 0.09, d);
+    }
+    if (Math.min(w, d) < 4 || (b.kind === 'floor' && w * d < 48)) continue;
+    spireInlay(marks, b, biome);
+    hasSeals = true;
+  }
+  if (hasFloor) {
+    const sides = base.mesh(kc, 'stone', `spire:${biome}:courses`);
+    sides.castShadow = false;
+    root.add(sides);
+  }
+  if (hasSeals) {
+    const seals = marks.mesh(kc, 'metal', `spire:${biome}:inlays`, {
+      key: 'spire.inlays',
+      transparent: true,
+      opacity: 0.72,
+    });
+    (seals.material as THREE.Material).depthWrite = false;
+    seals.castShadow = false;
+    root.add(seals);
+  }
+}
+
 export function buildArena(map: CompiledMap, kc: KitContext) {
   const root = new THREE.Group();
   root.name = `arena:${map.def.id}`;
   const brushes = map.def.brushes;
+  const biome = spireBiome(map.def.id);
+  if (biome) {
+    spireLanding(brushes, kc, root, biome);
+    return root;
+  }
   switch (map.def.id) {
     case 'skyOrrery':
     case 'floodedArchive':

@@ -1,27 +1,38 @@
+import { loadBundle } from '@luprodo/content';
 import {
   applyStatus,
   type ContentBundle,
+  compileMap,
   createInitialState,
   type GameEvent,
   type GameState,
   startCombat,
 } from '@luprodo/rules';
-import type { BattleConfig } from '../battle/config';
-import { type BattleSession, type BattleSessionOptions, buildBattleScenario } from '../battle/scenarioBuilder';
-import { matchSide } from '../control';
-import { relicKey, selectedRelics } from '../creator/builder';
+import { type BattleConfig, validateBattleConfig } from '../battle/config';
+import type { BattleSession, BattleSessionOptions } from '../battle/scenarioBuilder';
+import { matchSide, ownsCommand } from '../control';
+import { inferOutfitStyle } from '../creator/appearance';
+import { buildCreatureTemplate, relicKey, selectedRelics } from '../creator/builder';
 import { createSession } from '../session';
 import type { GameSession } from '../types';
+import { AWAKEN, installSpireCurios, SUPERIOR, spireItems } from './spireCurios';
+import { spireScenario } from './spireGenerator';
 import { applyTowerRelics, BOON_MODIFIERS, restoreTowerHero } from './towerBoons';
 import { generateTowerFloor, TOWER_LAWS } from './towerFloors';
-import { POTION, type TowerRunState } from './towerRun';
+import { POTION, type TowerRunState, towerContent } from './towerRun';
 
 export function buildFloorBattleConfig(run: TowerRunState, content: ContentBundle): BattleConfig {
   if (run.phase !== 'ready') throw new Error('tower.notReady');
-  const { arena, seed, foes } = generateTowerFloor(run, content);
+  return configFor(run, generateTowerFloor(run, content));
+}
+function configFor(
+  run: TowerRunState,
+  { arena, seed, foes, spireMap }: ReturnType<typeof generateTowerFloor>,
+): BattleConfig {
   return {
     arenaId: arena.id,
     preset: arena.defaultAtmosphere,
+    field: { weather: spireMap.field?.weather, lair: !!spireMap.field?.lair },
     mode: 'pve',
     localPlayerId: 'p1',
     seed,
@@ -40,17 +51,66 @@ export function buildFloorBattleConfig(run: TowerRunState, content: ContentBundl
   };
 }
 
-/** BattleConfig has no current HP, resources or pre-initiative hook. Keep its validated map,
- * appearances and templates, but start a clean state so only the real initiative consumes resources. */
+/** The simulator only accepts pack maps or the editor namespace. Tower maps and their
+ * slot templates belong to this session alone; initiative must follow restoration. */
 export function createTowerBattleSession(
   run: TowerRunState,
   bundle: ContentBundle,
-  opts: Omit<BattleSessionOptions, 'transport'> = {},
+  opts: Omit<BattleSessionOptions, 'transport'> & { scout?: boolean } = {},
 ): BattleSession {
-  const config = buildFloorBattleConfig(run, bundle);
-  const { content, map, appearances, state: preview } = buildBattleScenario(config, opts.packs);
-  const scenario = content.scenarios[preview.scenarioId ?? ''];
-  if (!scenario) throw new Error('tower.noScenario');
+  if (run.phase !== 'ready') throw new Error('tower.notReady');
+  const base = opts.packs ? loadBundle(opts.packs) : bundle;
+  const floor = generateTowerFloor(run, base);
+  const config = configFor(run, floor);
+  const { spireMap: def, healthFactor, law } = floor;
+  const content: ContentBundle = {
+    ...towerContent(base),
+    ...spireItems(base),
+    maps: { ...base.maps, [def.id]: def },
+    creatures: { ...base.creatures },
+    scenarios: { ...base.scenarios },
+    loc: { ru: { ...base.loc.ru }, en: { ...base.loc.en } },
+  };
+  if (!validateBattleConfig(config, content).ok) throw new Error('tower.invalidConfig');
+  const appearances: BattleSession['appearances'] = {};
+  for (const [index, slot] of [...config.alpha, ...config.beta].entries()) {
+    const spawn = def.spawns[index];
+    if (!spawn || spawn.id !== slot.slotId) throw new Error('tower.noSpawn');
+    const id = `battle:${slot.slotId}`;
+    if (slot.source.kind === 'custom') {
+      const { draft } = slot.source;
+      const name = `battle.${slot.slotId}.name`;
+      content.loc.ru[name] = content.loc.en[name] = draft.name;
+      appearances[slot.slotId] = {
+        ...draft.appearance,
+        speciesId: draft.speciesId,
+        outfitStyle: inferOutfitStyle({ bodyItemId: draft.equipment.body, classId: draft.classId, content }),
+      };
+      content.creatures[id] = {
+        ...buildCreatureTemplate(draft, content),
+        id,
+        name,
+        portrait: draft.appearance.portraitId,
+      };
+    } else {
+      const template = content.creatures[slot.source.templateId];
+      if (!template) throw new Error('tower.noEnemy');
+      const empowered = law !== 'sovereign' || slot === config.beta[0];
+      content.creatures[id] = {
+        ...template,
+        id,
+        tags: [`sourceTemplate:${template.id}`, ...(template.tags ?? [])],
+        hp: { ...template.hp, max: Math.max(1, Math.round(template.hp.max * healthFactor)) },
+        features: [...(template.features ?? []), ...(empowered ? ['towerLaw'] : [])],
+      };
+      if (opts.scout) spawn.hidden = true;
+    }
+    spawn.entityTemplate = id;
+  }
+  installSpireCurios(content, def, floor.biome);
+  const scenario = spireScenario(def);
+  content.scenarios[scenario.id] = scenario;
+  const map = compileMap(def);
   const state = createInitialState({ content, map, scenario, seed: config.seed });
   const events: GameEvent[] = [];
   const modifiers = run.boons.flatMap((id) => BOON_MODIFIERS[id] ?? []);
@@ -84,7 +144,6 @@ export function createTowerBattleSession(
     if (run.boons.includes('blessing'))
       applyStatus(state, actor.id, 'bless', { duration: { rounds: 3 } }, content, events);
   }
-  const { healthFactor, law } = generateTowerFloor(run, bundle);
   content.features = {
     ...content.features,
     towerLaw: {
@@ -100,20 +159,60 @@ export function createTowerBattleSession(
   };
   content.loc.ru.towerLaw = 'Закон этажа';
   content.loc.en.towerLaw = 'Floor law';
-  for (const slot of config.beta) {
-    const enemy = state.entities[slot.slotId];
-    if (!enemy) throw new Error('tower.noEnemy');
-    if (law !== 'sovereign' || slot === config.beta[0]) enemy.features.push('towerLaw');
-    enemy.hp.max = enemy.hp.current = Math.max(1, Math.round(enemy.hp.max * healthFactor));
-  }
-  startCombat(state, { participants: [...config.alpha, ...config.beta].map((s) => s.slotId) }, content, events, map);
+  const field = def.field;
+  const devices = field?.devices ?? [];
+  if (opts.scout && field) field.devices = [];
+  else
+    startCombat(
+      state,
+      { participants: def.spawns.map((s) => s.id), field: scenario.encounters[AWAKEN]?.field },
+      content,
+      events,
+      map,
+    );
   const session = createSession({
     ...opts,
     content,
     saveState: state,
     initialEvents: events,
-    localPlayerId: config.localPlayerId,
+    localPlayerId: opts.scout ? undefined : config.localPlayerId,
   });
+  // compileMap has a static list of built-in cover caps; apply runtime PropDef caps to this map only.
+  const capCover = () => {
+    for (const b of session.map.blockers) {
+      if (!b.propId) continue;
+      const kind = def.props.find((p) => p.id === b.propId)?.kind;
+      const cover = kind && content.props?.[kind]?.cover;
+      if (cover) b.cover = cover;
+    }
+  };
+  capCover();
+  session.subscribe(capCover);
+  if (opts.scout && field) {
+    // In exploration the standard device preview rejects every use before dispatch. Present
+    // plain handles until the seal is crossed, then hand them back to the field engine.
+    const send = session.send;
+    session.send = (cmd) => {
+      const s = session.getState();
+      if (s.mode === 'dialogue' && (cmd.t === 'dialogueChoose' || cmd.t === 'dialogueContinue')) return send(cmd);
+      if (!ownsCommand(s, cmd, 'p1') && !(s.mode === 'exploration' && cmd.t === 'setGroups'))
+        return { ok: false, reasons: [{ code: 'notYourTurn' }] };
+      if (s.mode === 'exploration') {
+        if (cmd.t === 'interact' && cmd.verb === 'use' && 'prop' in cmd.target) {
+          const encounter = cmd.target.prop;
+          if (devices.some((d) => d.prop === encounter))
+            return send({ t: 'continueEncounter', actor: cmd.actor, encounter });
+        }
+        if (cmd.t === 'triggerZone' && cmd.zoneId === AWAKEN) {
+          field.devices = devices;
+          const result = send(cmd);
+          if (!result.ok) field.devices = [];
+          return result;
+        }
+      }
+      return send(cmd);
+    };
+  }
   return Object.assign(session, { config, appearances });
 }
 
@@ -160,6 +259,13 @@ export function applyTowerPostBattle(run: TowerRunState, battle: TowerBattleResu
         if (item?.charges !== undefined) hero.charges[item.defId] = item.charges;
         return [relic.id];
       });
+    }
+    if (
+      inventory.some((item) => item.defId === relicKey(SUPERIOR) && item.charges !== 0) &&
+      !hero.draft.magicItems?.includes(SUPERIOR)
+    ) {
+      hero.draft.magicItems ??= [];
+      hero.draft.magicItems.push(SUPERIOR);
     }
     // Resolve inventory instances back to definitions, never carry arena-local item IDs.
     hero.draft.consumables = actor.inventory

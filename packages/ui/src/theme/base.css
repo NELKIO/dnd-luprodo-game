@@ -3667,7 +3667,7 @@
   color: var(--ui-text-dim);
   font-size: var(--ui-font-size-sm);
 }
-.lp-hover--move:has(.lp-route__clear, .lp-hover__oa),
+.lp-hover--move:has(.lp-hover__label, .lp-route__clear, .lp-hover__oa),
 .lp-hover--invalid:has(.lp-route, .lp-angles) {
   flex-wrap: wrap;
   max-width: 390px;

@@ -1,7 +1,7 @@
 import shots from 'virtual:luprodo-hub-shots';
 import { type CheckpointId, ECHO_EPISODES } from '@luprodo/game';
 import { Glyph } from '@luprodo/ui';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import { getAudioSettings, setAudioSettings, subscribeAudioSettings } from './audio/audioSettings';
 import { assetUrl } from './baseUrl';
 import { Credits } from './Credits';
@@ -46,40 +46,94 @@ function preview(preset: AtmospherePreset) {
   return shots.includes(shot) ? assetUrl(`hub/${shot}.jpg`) : assetUrl('assets/art/panels/panel-prologue-01.webp');
 }
 
-function HubAudio({ lang }: { lang: Lang }) {
+type Panel = 'quick' | 'campaign' | 'tools';
+interface HubView {
+  panel: Panel;
+  audio: boolean;
+}
+
+// Sound is a layer over the current selection, not another destination.
+export function hubNavigation(view: HubView, action: Panel | 'audio' | 'dismissAudio' | 'escape'): HubView {
+  if (action === 'audio') return { ...view, audio: !view.audio };
+  if (action === 'dismissAudio' || (action === 'escape' && view.audio)) return { ...view, audio: false };
+  return { panel: action === 'escape' || action === view.panel ? 'quick' : action, audio: false };
+}
+
+function HubAudio({ lang, open, toggle }: { lang: Lang; open: boolean; toggle(): void }) {
   const t = hubT(lang);
   const audio = useSyncExternalStore(subscribeAudioSettings, getAudioSettings, getAudioSettings);
+  const muted = audio.muted || audio.master === 0;
   return (
-    <section className="hub-audio" aria-labelledby="hub-volume">
-      <div className="hub-audio-head">
-        <h2 id="hub-volume">{t('ui.settings.volume')}</h2>
-        <label>
-          <input
-            type="checkbox"
-            data-hub-mute
-            checked={audio.muted}
-            onChange={(e) => setAudioSettings({ muted: e.currentTarget.checked })}
-          />
-          {t('ui.hub.mute')}
-        </label>
-      </div>
-      {(['master', 'music', 'sfx'] as const).map((channel) => (
-        <label key={channel} className="hub-level">
-          {t(`ui.settings.volume.${channel}`)}
-          <input
-            type="range"
-            data-hub-volume={channel}
-            min={0}
-            max={1}
-            step={0.01}
-            value={audio[channel]}
-            aria-valuetext={t.pct(audio[channel])}
-            onChange={(e) => setAudioSettings({ [channel]: e.currentTarget.valueAsNumber })}
-          />
-          <span aria-hidden>{t.pct(audio[channel])}</span>
-        </label>
-      ))}
-    </section>
+    <div className="hub-sound">
+      <button
+        type="button"
+        data-hub-audio
+        aria-controls="hub-audio"
+        aria-expanded={open}
+        aria-label={t('ui.settings.volume')}
+        title={t('ui.settings.volume')}
+        onClick={toggle}
+      >
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 24 24"
+          width="21"
+          height="21"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.7"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        >
+          <path d="M3 9h4l5-4v14l-5-4H3z" />
+          <path d={muted ? 'M16 10l5 5m0-5-5 5' : 'M16 9q3 3 0 6m3-9q6 6 0 12'} />
+        </svg>
+      </button>
+      <section id="hub-audio" className="hub-audio" aria-labelledby="hub-volume" hidden={!open}>
+        <div className="hub-audio-head">
+          <h2 id="hub-volume">{t('ui.settings.volume')}</h2>
+          <label>
+            <input
+              type="checkbox"
+              data-hub-mute
+              checked={audio.muted}
+              onChange={(e) => setAudioSettings({ muted: e.currentTarget.checked })}
+            />
+            {t('ui.hub.mute')}
+          </label>
+        </div>
+        {(['master', 'music', 'sfx'] as const).map((channel) => (
+          <label key={channel} className="hub-level">
+            {t(`ui.settings.volume.${channel}`)}
+            <input
+              type="range"
+              data-hub-volume={channel}
+              min={0}
+              max={1}
+              step={0.01}
+              value={audio[channel]}
+              aria-valuetext={t.pct(audio[channel])}
+              onChange={(e) => setAudioSettings({ [channel]: e.currentTarget.valueAsNumber })}
+            />
+            <span aria-hidden>{t.pct(audio[channel])}</span>
+          </label>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function Stage({ preset }: { preset: AtmospherePreset }) {
+  return (
+    <div className="hub-stage" aria-hidden>
+      <img className="hub-shot" src={preview(preset)} alt="" />
+      {Array.from({ length: 22 }, (_, i) => {
+        const x = (i * 37) % 101;
+        return (
+          <i key={x} style={{ left: `${x}%`, animationDelay: `${-i * 3.7}s`, animationDuration: `${12 + (i % 9)}s` }} />
+        );
+      })}
+    </div>
   );
 }
 
@@ -114,6 +168,12 @@ export function Hub({
   const [temporary, setTemporary] = useState(() => getSaveStorageStatus().storage === 'memory');
   const creditsBtn = useRef<HTMLButtonElement>(null);
   const wasCredits = useRef(credits);
+  const [{ panel, audio }, navigate] = useReducer(hubNavigation, { panel: 'quick', audio: false });
+  const panelTitle = useRef<HTMLHeadingElement>(null);
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const quick = panel === 'quick';
+  const saveMeta = save && `${formatSaveMeta(save, lang, t)}${temporary ? ` · ${wt(lang, 'temporary')}` : ''}`;
+  const progress = `${completed}/${lessons.length}`;
 
   const refreshSave = useCallback(() => {
     setCompleted(Object.keys(readProgress()).length);
@@ -147,17 +207,76 @@ export function Hub({
   useEffect(() => {
     if (wasCredits.current && !credits) creditsBtn.current?.focus();
     wasCredits.current = credits;
-    if (!credits) return;
+    if (credits) navigate('quick');
+  }, [credits]);
+
+  useEffect(() => {
+    if (panel !== 'quick') panelTitle.current?.focus();
+    else {
+      opener.current?.focus();
+      opener.current = null;
+    }
+  }, [panel]);
+
+  useEffect(() => {
+    if (savesOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCredits(false);
+      if (e.key === 'Escape') {
+        if (credits) onCredits(false);
+        else {
+          if (audio) document.querySelector<HTMLButtonElement>('[data-hub-audio]')?.focus();
+          navigate('escape');
+        }
+      }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      const active = document.activeElement;
+      if (!(active instanceof HTMLButtonElement)) return;
+      const menu = active.closest('.hub-actions');
+      if (!menu) return;
+      e.preventDefault();
+      const entries = Array.from(menu.querySelectorAll<HTMLButtonElement>('.hub-choice'));
+      const current = entries.indexOf(active);
+      entries[(current + (e.key === 'ArrowDown' ? 1 : -1) + entries.length) % entries.length]?.focus();
+    };
+    const outside = (e: Event) => {
+      if (e.target instanceof Element && !e.target.closest('.hub-sound')) navigate('dismissAudio');
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [credits, onCredits]);
+    if (audio) {
+      document.addEventListener('pointerdown', outside);
+      document.addEventListener('focusin', outside);
+    }
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('focusin', outside);
+    };
+  }, [audio, credits, onCredits, savesOpen]);
 
   return (
     <div className={`hub hub--${preset}`} data-hub>
-      <nav className="hub-bar">
+      <Stage preset={preset} />
+      <nav className={`hub-bar${quick ? '' : ' hub-bar--panel'}`}>
+        {!credits && (
+          <>
+            <fieldset className="hub-seg hub-picks" aria-label={t('ui.hub.atmosphere')}>
+              {PRESETS.map((p) => (
+                <button
+                  type="button"
+                  key={p}
+                  data-preset-pick={p}
+                  aria-pressed={preset === p}
+                  aria-label={t(`ui.hub.${p}`)}
+                  onClick={() => setPreset(p)}
+                >
+                  <Glyph name={p === 'sakura' ? 'sun' : 'moon'} />
+                  <span>{t(`ui.hub.${p}`)}</span>
+                </button>
+              ))}
+            </fieldset>
+            <HubAudio lang={lang} open={audio} toggle={() => navigate('audio')} />
+          </>
+        )}
         <fieldset className="hub-seg" aria-label={t('ui.hub.lang')}>
           {(['ru', 'en'] as const).map((l) => (
             <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
@@ -171,93 +290,117 @@ export function Hub({
           <Credits t={t} onBack={() => onCredits(false)} />
         </main>
       ) : (
-        <main className="hub-main">
-          <section className="hub-menu" aria-labelledby="hub-title">
-            <div className="hub-crest" aria-hidden>
-              <Glyph name="d20" />
-            </div>
-            <h1 id="hub-title">{t('ui.hub.title')}</h1>
-            <p className="hub-sub">{t('ui.hub.subtitle')}</p>
-            <div className="hub-actions">
-              <button type="button" className="hub-btn hub-new" onClick={onSimulator} data-menu-simulator>
-                <Glyph name="daggers" /> {t('ui.hub.simulator')}
-              </button>
-              <small>{t('ui.hub.simHint')}</small>
-              <button type="button" className="hub-btn" onClick={onCreator} data-menu-creator>
-                <Glyph name="star" /> {t('ui.hub.creator')}
-              </button>
-              <nav className="hub-destinations" aria-label={exams.tools}>
-                {onTower && (
-                  <button type="button" className="hub-btn" onClick={onTower} data-menu-tower>
-                    <Glyph name="crown" /> {t('ui.hub.tower')}
-                  </button>
-                )}
-                {onExams && (
-                  <button type="button" className="hub-btn" onClick={onExams} data-menu-exams>
-                    <Glyph name="scroll" /> {exams.title}
-                    <span className="hub-progress">{`${completed}/${lessons.length}`}</span>
-                  </button>
-                )}
-                {onMapEditor && (
-                  <button type="button" className="hub-btn" onClick={onMapEditor} data-menu-map-editor>
-                    <Glyph name="palette" /> {t('ui.hub.mapEditor')}
-                  </button>
-                )}
-                <a className="hub-btn" href={`?page=dm&lang=${lang}`} target="_blank" rel="noopener" data-menu-dm>
-                  <Glyph name="book" /> {t('ui.dm.title')}
-                </a>
-              </nav>
-              {save && (
-                <div className="hub-save-group">
+        <>
+          <main className="hub-main" data-hub-panel={panel}>
+            <section className="hub-menu" aria-labelledby="hub-title">
+              <header className="hub-brand">
+                <div className="hub-crest" aria-hidden>
+                  <Glyph name="d20" />
+                </div>
+                <h1 id="hub-title">{t('ui.hub.title')}</h1>
+                <p>{t('ui.hub.subtitle')}</p>
+              </header>
+              <nav className="hub-actions" aria-labelledby="hub-title">
+                {save && saveMeta && (
                   <div className="hub-save-row">
                     <button
                       type="button"
-                      className="hub-btn hub-btn--continue"
+                      className="hub-choice"
                       data-menu-continue
                       aria-describedby="hub-saves"
                       onClick={() => onContinue(save)}
                     >
-                      <Glyph name="book" /> {t('ui.hub.continue')}
+                      <Glyph name="history" /> {t('ui.hub.continue')}
                     </button>
-                    <button
-                      type="button"
-                      className="hub-btn hub-btn--slots"
-                      data-menu-saves
-                      onClick={() => setSavesOpen(true)}
-                    >
+                    <button type="button" className="hub-slots" data-menu-slots onClick={() => setSavesOpen(true)}>
                       <Glyph name="scroll" /> {t('ui.hub.slots')}
                     </button>
+                    <small id="hub-saves" data-has-save="1" title={saveMeta}>
+                      {saveMeta}
+                    </small>
                   </div>
-                  <small id="hub-saves" data-has-save="1">
-                    {formatSaveMeta(save, lang, t)}
-                    {temporary && ` · ${wt(lang, 'temporary')}`}
-                  </small>
-                </div>
-              )}
-
-              <section className="hub-trials" aria-labelledby="hub-trials-label">
-                <div id="hub-trials-label" className="hub-section-label">
-                  {t('ui.hub.trialsSection')}
-                </div>
+                )}
                 <button
                   type="button"
-                  className="hub-btn hub-btn--chapter"
+                  className="hub-choice hub-primary"
+                  title={t('ui.hub.simHint')}
+                  onClick={onSimulator}
+                  data-menu-simulator
+                >
+                  <Glyph name="daggers" /> {t('ui.hub.simulator')}
+                </button>
+                <button
+                  type="button"
+                  className="hub-choice"
+                  data-menu-campaign
+                  aria-controls="hub-panel"
+                  aria-expanded={panel === 'campaign'}
+                  onClick={(e) => {
+                    opener.current = e.currentTarget;
+                    navigate('campaign');
+                  }}
+                >
+                  <Glyph name="book" /> {t('ui.hub.campaign')} <Glyph className="hub-chevron" name="chevron" />
+                </button>
+                {onTower && (
+                  <button type="button" className="hub-choice" onClick={onTower} data-menu-tower>
+                    <Glyph name="crown" /> {t('ui.hub.tower')}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="hub-choice"
+                  title={t('ui.creator.title')}
+                  onClick={onCreator}
+                  data-menu-creator
+                >
+                  <Glyph name="inspiration" /> {t('ui.hub.creator')}
+                </button>
+                <button
+                  type="button"
+                  className="hub-choice"
+                  data-menu-tools
+                  aria-controls="hub-panel"
+                  aria-expanded={panel === 'tools'}
+                  onClick={(e) => {
+                    opener.current = e.currentTarget;
+                    navigate('tools');
+                  }}
+                >
+                  <Glyph name="scroll" /> {t('ui.hub.tools')} <Glyph className="hub-chevron" name="chevron" />
+                </button>
+              </nav>
+            </section>
+            <section id="hub-panel" className="hub-panel" aria-label={t(`ui.hub.${panel}`)}>
+              {!quick && (
+                <header className="hub-panel-head" key={panel}>
+                  <h2 ref={panelTitle} tabIndex={-1}>
+                    {t(`ui.hub.${panel}`)}
+                  </h2>
+                  <button
+                    type="button"
+                    data-hub-close
+                    aria-label={t('ui.credits.back')}
+                    onClick={() => navigate('quick')}
+                  >
+                    <Glyph name="close" />
+                  </button>
+                </header>
+              )}
+              <section className="hub-trials" aria-labelledby="hub-trials-label" hidden={panel !== 'campaign'}>
+                <h3 id="hub-trials-label">{t('ui.hub.trialsSection')}</h3>
+                <button
+                  type="button"
                   onClick={() => onPlay('twilight', 'start', 'stage0-tournament')}
                   data-menu-tournament
                 >
                   <Glyph name="crown" /> {t('ui.hub.tournament')}
                 </button>
-                <button
-                  type="button"
-                  className="hub-btn hub-btn--chapter"
-                  onClick={() => onPlay('twilight', 'start', 'stage0-caravan')}
-                  data-menu-caravan
-                >
+                <button type="button" onClick={() => onPlay('twilight', 'start', 'stage0-caravan')} data-menu-caravan>
                   <Glyph name="daggers" /> {t('ui.hub.caravan')}
                 </button>
                 <button
                   type="button"
-                  className="hub-btn hub-btn--chapter"
                   onClick={() => onPlay('sakura', 'start', trialScenario(remember ? receipt : null))}
                   data-menu-trial
                   data-menu-new
@@ -265,85 +408,113 @@ export function Hub({
                   <Glyph name="book" /> {t('ui.hub.new')}
                 </button>
                 {receipt && (
-                  <label style={{ cursor: 'pointer', color: 'var(--hub-dim)', fontSize: 13, paddingBlock: 5 }}>
+                  <label className="hub-remember" title={wt(lang, 'remember')}>
                     <input
                       type="checkbox"
                       checked={remember}
                       onChange={(e) => setRemember(e.target.checked)}
                       data-remember-caravan
-                    />{' '}
-                    {wt(lang, 'remember')}
+                    />
+                    {t('ui.hub.remember')}
                     {temporary && ` · ${wt(lang, 'temporary')}`}
                   </label>
                 )}
-                <section style={{ display: 'grid', gap: 6 }} aria-labelledby="hub-echo-label">
+              </section>
+              {panel !== 'tools' && (
+                <section className="hub-echo" aria-labelledby="hub-echo-label">
                   <button
                     type="button"
-                    className="hub-btn hub-btn--chapter"
+                    className="hub-banner"
                     data-menu-echo
+                    title={t('ui.hub.echoHint')}
                     onClick={() => onPlay('twilight', 'start', ECHO_EPISODES[0])}
                   >
-                    <Glyph name="scroll" />
-                    <span id="hub-echo-label">{t('ui.hub.echo')}</span>
+                    <img alt="" src={assetUrl('assets/art/portraits/painted/ilvera-tess.webp')} />
+                    <span>
+                      <small>{t('ui.hub.expedition')}</small>
+                      <strong id="hub-echo-label">{t('ui.hub.echo')}</strong>
+                    </span>
+                    <Glyph name="chevron" />
                   </button>
-                  <small>{t('ui.hub.echoHint')}</small>
-                  <details>
-                    <summary style={{ cursor: 'pointer', color: 'var(--hub-dim)', fontSize: 13 }}>
-                      {t('ui.hub.echoPractice')}
-                    </summary>
+                  <div className="hub-episodes" hidden={quick}>
+                    <p>{t('ui.hub.echoHint')}</p>
+                    <h3>{t('ui.hub.echoPractice')}</h3>
                     {ECHO_EPISODES.slice(1).map((id) => (
                       <button
                         key={id}
                         type="button"
-                        className="hub-btn hub-btn--chapter"
+                        data-menu-episode={id}
                         onClick={() => onPlay(defaultPresetForScenario(id), 'start', id)}
                       >
                         {t(`ui.hub.chapter.${id}`)}
                       </button>
                     ))}
-                  </details>
+                  </div>
                 </section>
-              </section>
-              <div className="hub-util-row">
-                {!save && (
-                  <button type="button" className="hub-util-btn" data-menu-saves onClick={() => setSavesOpen(true)}>
-                    <Glyph name="scroll" /> {t('ui.hub.savesBtn')}
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="hub-util-btn"
-                  ref={creditsBtn}
-                  onClick={() => onCredits(true)}
-                  data-credits-btn
-                >
-                  <Glyph name="scroll" /> {t('ui.hub.credits')}
-                </button>
-              </div>
-            </div>
-          </section>
-          <div className="hub-world">
-            <img className="hub-shot" src={preview(preset)} alt={t(`ui.hub.${preset}`)} />
-            <h2 id="hub-atmosphere">{t('ui.hub.atmosphere')}</h2>
-            <fieldset className="hub-picks" aria-labelledby="hub-atmosphere">
-              {PRESETS.map((p) => (
-                <button
-                  type="button"
-                  key={p}
-                  data-preset-pick={p}
-                  aria-pressed={preset === p}
-                  onClick={() => setPreset(p)}
-                >
-                  <span aria-hidden>{p === 'sakura' ? '☀' : '☾'}</span>
-                  {t(`ui.hub.${p}`)}
-                </button>
-              ))}
-            </fieldset>
-            <HubAudio lang={lang} />
-          </div>
-        </main>
+              )}
+              {panel !== 'campaign' && (
+                <div className="hub-tools">
+                  {onExams && (
+                    <button
+                      type="button"
+                      onClick={onExams}
+                      data-menu-exams
+                      title={exams.title}
+                      aria-label={`${exams.title} ${progress}`}
+                    >
+                      <Glyph name="scroll" />
+                      <span>
+                        {quick ? t('ui.hub.examsShort') : exams.title}
+                        {!quick && <small>{t('ui.hub.examHint')}</small>}
+                      </span>
+                      <b>{progress}</b>
+                    </button>
+                  )}
+                  {onMapEditor && (
+                    <button
+                      type="button"
+                      onClick={onMapEditor}
+                      data-menu-map-editor
+                      title={t('ui.hub.mapEditor')}
+                      aria-label={t('ui.hub.mapEditor')}
+                    >
+                      <Glyph name="palette" />
+                      <span>
+                        {quick ? t('ui.hub.editorShort') : t('ui.hub.mapEditor')}
+                        {!quick && <small>{t('ui.hub.editorHint')}</small>}
+                      </span>
+                    </button>
+                  )}
+                  <a
+                    href={`?page=dm&lang=${lang}`}
+                    target="_blank"
+                    rel="noopener"
+                    data-menu-dm
+                    aria-label={t('ui.dm.title')}
+                    title={t('ui.hub.dmHint')}
+                  >
+                    <Glyph name="book" />
+                    <span>
+                      {t('ui.dm.title')}
+                      {!quick && <small>{t('ui.hub.dmHint')}</small>}
+                    </span>
+                  </a>
+                </div>
+              )}
+            </section>
+          </main>
+          <footer className="hub-status">
+            <button type="button" data-menu-saves onClick={() => setSavesOpen(true)}>
+              <Glyph name="scroll" /> {t('ui.hub.savesBtn')}
+            </button>
+            <button type="button" ref={creditsBtn} onClick={() => onCredits(true)} data-credits-btn>
+              <Glyph name="star" /> {t('ui.hub.credits')}
+            </button>
+            <small>{t('ui.hub.signature')}</small>
+          </footer>
+        </>
       )}
-      {savesOpen ? (
+      {savesOpen && (
         <SaveSlotsModal
           lang={lang}
           mode="load"
@@ -354,7 +525,7 @@ export function Hub({
           }}
           onChanged={refreshSave}
         />
-      ) : null}
+      )}
     </div>
   );
 }

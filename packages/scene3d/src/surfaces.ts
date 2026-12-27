@@ -3,14 +3,66 @@
  * огонь — частицы + источник из пула, остальное — пятно-лужа своего цвета. `changed` меняет радиус и центр, а смена
  * вида (жир загорелся: `grease` → `fire` с тем же id экземпляра) — пересоздаёт визуал.
  */
-import type { FieldPatch, HazardInstance } from '@luprodo/rules';
+import type { FieldPatch, HazardInstance, MapBrush } from '@luprodo/rules';
 import * as THREE from 'three';
+import type { SpireBiome } from './kitMapping';
 import type { LightPool } from './lightPool';
 import type { MaterialFactory, MaterialKind } from './materials/palette';
 import type { SurfaceApi } from './present';
+import { type Point, type Sculpt, TAU } from './sculpt';
 import { type FlameHandle, fireSurface } from './vfx/fire';
 import { greaseSurface, type SurfaceHandle } from './vfx/grease';
 import type { ParticleSystem } from './vfx/particles';
+
+/** The same die struck on each landing: the number of rays and second metal
+ * change with altitude. Keep every mark inside a single solid brush; never
+ * bridge a gap. The mesh is depth-tested but doesn't mask movement overlays. */
+export function spireInlay(s: Sculpt, b: MapBrush, biome: SpireBiome) {
+  const w = b.max.x - b.min.x,
+    d = b.max.z - b.min.z;
+  const x = b.min.x + w / 2,
+    z = b.min.z + d / 2,
+    y = b.max.y + 0.024;
+  const r = Math.min(4.5, Math.min(w, d) * 0.39);
+  if (r < 0.7) return;
+  const [n, enamel] = (
+    {
+      spireVault: [8, '#b07949'],
+      spireCatwalks: [4, '#73a2ac'],
+      spireCrucible: [3, '#699682'],
+      spirePrism: [6, '#8e81b2'],
+      spirePinnacle: [12, '#a76d83'],
+    } as const
+  )[biome];
+  const brass = '#cca167';
+  const arc = (radius: number, width: number, a: number, span: number, c: string) => {
+    s.add(
+      c,
+      new THREE.RingGeometry(radius - width, radius, Math.ceil(12 * span), 1, a, span).rotateX(-Math.PI / 2),
+      x,
+      y,
+      z,
+    );
+  };
+  arc(r, 0.066, 0, TAU, brass);
+  if (r < 1.5) return;
+  arc(0.31 * r, 0.068, 0, TAU, enamel);
+  const at = (a: number, t: number): Point => [x + r * t * Math.cos(a), y, z - r * t * Math.sin(a)];
+  for (let i = 0; i < n; i++) {
+    const a = (i * TAU) / n;
+    arc(0.92 * r, 0.1, a + 0.07, TAU / n - 0.14, enamel);
+    for (const k of [-1, 1]) {
+      const p = at(a + k * 0.19, 0.37),
+        tip = at(a, i % 2 ? 0.64 : 0.8),
+        base = at(a, 0.48);
+      const g = new THREE.BufferGeometry();
+      const verts = k > 0 ? [...base, ...tip, ...p] : [...base, ...p, ...tip];
+      g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+      g.computeVertexNormals();
+      s.add(k > 0 ? enamel : brass, g);
+    }
+  }
+}
 
 /** Вид поверхности: огонь (частицы и свет) или пятно-лужа (цвет, глянец). */
 export type HazardVisual =

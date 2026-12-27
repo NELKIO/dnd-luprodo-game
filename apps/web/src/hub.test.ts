@@ -3,9 +3,10 @@ import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AUDIO_SETTINGS_KEY } from './audio/audioSettings';
+import { takeReceipt } from './chronicle';
 import { lessons } from './exams/examCatalog';
 import { recordPass } from './exams/progress';
-import { formatSaveMeta, Hub, type HubProps, saveChapterLabel } from './Hub';
+import { formatSaveMeta, Hub, type HubProps, hubNavigation, saveChapterLabel } from './Hub';
 import { hubT } from './i18n/hubT';
 import {
   resolveImportTargetSlot,
@@ -110,6 +111,69 @@ describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданны
     }
   });
 
+  it('открывает панели и поповер поверх выбранной панели, Escape снимает по одному слою', () => {
+    const quick = { panel: 'quick', audio: false } as const;
+    const campaign = hubNavigation(quick, 'campaign');
+    expect(campaign).toEqual({ panel: 'campaign', audio: false });
+    const audio = hubNavigation(campaign, 'audio');
+    expect(audio).toEqual({ panel: 'campaign', audio: true });
+    expect(hubNavigation(audio, 'audio')).toEqual(campaign);
+    expect(hubNavigation(audio, 'escape')).toEqual(campaign);
+    const tools = hubNavigation(campaign, 'tools');
+    expect(tools).toEqual({ panel: 'tools', audio: false });
+    expect(hubNavigation(tools, 'tools')).toEqual(quick);
+    expect(hubNavigation(tools, 'escape')).toEqual(quick);
+  });
+
+  it('сохраняет уникальные точки входа, мету продолжения и выбор расписки в обеих локалях', () => {
+    const localStorage = createMemoryStorage();
+    vi.stubGlobal('window', { localStorage });
+    const noop = () => {};
+    const actions = { onTower: noop, onExams: noop, onMapEditor: noop };
+    const fresh = renderHub('ru', actions);
+    expect(fresh).not.toMatch(/data-menu-(continue|slots)|data-remember-caravan/);
+    expect(fresh.match(/class="hub-choice\b/g)).toHaveLength(5);
+    takeReceipt('flourRuse', localStorage);
+    saveGame(localStorage, QUICKSAVE_SLOT, loadFixture('start').state, {
+      preset: 'sakura',
+      savedAt: 1_700_000_000_000,
+    });
+    for (const lang of ['ru', 'en'] as const) {
+      const html = renderHub(lang, actions);
+      expect(html).toContain('data-hub-panel="quick"');
+      expect(html.match(/class="hub-choice\b/g)).toHaveLength(6);
+      for (const name of [
+        'continue',
+        'slots',
+        'saves',
+        'simulator',
+        'campaign',
+        'tower',
+        'creator',
+        'tools',
+        'echo',
+        'tournament',
+        'caravan',
+        'trial',
+        'new',
+        'exams',
+        'map-editor',
+        'dm',
+      ]) {
+        expect(html.match(new RegExp(`data-menu-${name}=`, 'g')), name).toHaveLength(1);
+      }
+      expect(html).toContain('data-remember-caravan');
+      expect(html).toContain('data-has-save="1"');
+      expect(html).toContain('aria-describedby="hub-saves"');
+      expect(html).toContain('data-menu-episode="stage0-echo-orrery"');
+      expect(html).toContain('data-menu-episode="stage0-echo-forge"');
+      expect(html).toMatch(/data-menu-campaign[^>]+aria-expanded="false"/);
+      expect(html).toMatch(/data-menu-tools[^>]+aria-expanded="false"/);
+      for (const code of ['ru', 'en']) expect(html).toContain(`data-lang-btn="${code}"`);
+      expect(html).not.toMatch(/\bui\.hub\./);
+    }
+  });
+
   it('показывает сохранённые уровни звука и выключатель без подключённого аудиодвижка', () => {
     const volume = { master: 0.25, music: 0, sfx: 1 };
     vi.stubGlobal('window', {
@@ -118,6 +182,8 @@ describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданны
     for (const lang of ['ru', 'en'] as const) {
       const html = renderHub(lang);
       expect(html).not.toMatch(/data-menu-(tower|map-editor|exams)/);
+      expect(html).toMatch(/data-hub-audio[^>]*aria-controls="hub-audio"[^>]*aria-expanded="false"/);
+      expect(html).toMatch(/<section id="hub-audio"[^>]*hidden=""/);
       expect(html).toContain(lang === 'ru' ? 'Без звука' : 'Mute all');
       expect(html).toMatch(/data-hub-mute[^>]*checked=""/);
       for (const [channel, level] of Object.entries(volume)) {

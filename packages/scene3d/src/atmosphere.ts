@@ -8,6 +8,7 @@ import type { DecorResult } from './decor';
 import { buildGroundDecals } from './groundDecals';
 import type { MaterialFactory, MaterialKind } from './materials/palette';
 import { PALETTE } from './materials/palette';
+import { spireAtmospheres } from './spireSetDressing';
 import { type FlameHandle, torchFlame } from './vfx/fire';
 import type { ParticleSystem } from './vfx/particles';
 
@@ -157,6 +158,9 @@ export function createAtmosphere(
 ): Atmosphere {
   const group = new THREE.Group();
   group.name = 'atmosphere';
+  // The tower has its own moving air, without outdoor leaves, birds or emitters.
+  const spire = spireAtmospheres.get(mats);
+  if (spire) return { group, flames: [], update: spire, dispose: () => group.removeFromParent() };
   const uTime = { value: 0 };
   const disposables: { dispose(): void }[] = [];
 

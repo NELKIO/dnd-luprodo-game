@@ -259,7 +259,7 @@ export function HoverPreview(props: SlotProps) {
     );
   }
 
-  // 2. Движение по земле (без боевого действия) — сверхкомпактная пилюля «4,5 м» (+ OA только при угрозе).
+  // 2. Путь по земле или к объекту — сохраняем название цели рядом с дистанцией.
   if (!hasCombat && info.path && info.path.cost > 0) {
     return (
       <>
@@ -270,6 +270,7 @@ export function HoverPreview(props: SlotProps) {
           data-hover-mode="move"
           style={style}
         >
+          {info.title && <span className="lp-hover__label">{t(info.title)}</span>}
           <RouteCost info={info} />
           {pinnedHover ? <span className="lp-hover__pinbadge">{t('ui.hover.pinned')}</span> : null}
         </aside>

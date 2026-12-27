@@ -53,6 +53,7 @@ export interface S4Renderer extends Renderer {
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
   const query = new URLSearchParams(globalThis.location?.search).get('preset');
   const mapDef = ctx.session.map.def;
+  const spire = mapDef.id?.startsWith('spire_');
   const overVoid = mapDef.brushes?.some((brush) => brush.material === 'void');
   const timeOfDay = mapDef.lighting?.timeOfDay;
   const isDarkTime = timeOfDay === 'dusk' || timeOfDay === 'night';
@@ -93,11 +94,14 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
   });
   // Ground scatter assumes a continuous courtyard; otherwise tufts hang in the rifts.
-  if (overVoid) options.decorDensity = 0;
+  if (spire || overVoid) options.decorDensity = 0;
   if (opts.appearances) options.appearances = opts.appearances;
   const scene = createScene3D(ctx, options);
 
   function applyAtmosphere() {
+    // The Spire stage grades its own sky and existing three lights. Even a forced
+    // spring preset must not replace that rig, scatter petals or grow trees.
+    if (spire) return;
     retuneS4Lighting(scene, settings.preset);
     const spring = settings.preset === 'sakura';
     const outdoor = isOutdoorMap(mapDef) && !overVoid;

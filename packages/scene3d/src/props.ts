@@ -164,6 +164,205 @@ function ladderObject(kc: KitContext, h: number): THREE.Object3D {
   return g;
 }
 
+const obsidian = '#393451',
+  bronze = '#be7640',
+  gilt = '#efb958',
+  azure = '#61d8e6';
+
+/** Each relic has a single opaque casting, plus only the parts that need a
+ * separate transform or glass. Materials belong to the scene factory. */
+function spireProp(kc: KitContext, root: THREE.Group, p: MapProp, initial: PropState): PropView {
+  const body = new Sculpt(),
+    magic = new Sculpt(),
+    glass = new Sculpt();
+  const chest = p.kind === 'spireChest';
+  const vat = p.kind === 'spireVat';
+  const crystal = p.kind === 'spireCrystal';
+  const shrine = p.kind === 'spireShrine';
+  const obelisk = p.kind === 'spireObelisk';
+  const brazier = p.kind === 'spireBrazier';
+  if (shrine) {
+    body.box(obsidian, 0, 0.1, 0, 1.14, 0.2, 1.14);
+    body.drum(bronze, 0, 0.25, 0, 0.56, 0.47, 0.1);
+    body.drum('#625973', 0, 0.45, 0, 0.49, 0.36, 0.3);
+    body.drum(gilt, 0, 0.66, 0, 0.4, 0.51, 0.12);
+    body.add(bronze, new THREE.TorusGeometry(0.61, 0.054, 6, 32), 0, 1.28);
+    for (let i = 0; i < 8; i++)
+      body.gem(gilt, 0.61 * Math.cos((i * TAU) / 8), 1.28 + 0.61 * Math.sin((i * TAU) / 8), 0, 0.084, 0.13, 0.084);
+    magic.gem(azure, 0, 0, 0, 0.27, 0.43, 0.27);
+    for (const k of [-1, 1]) {
+      magic.rod('#ffdc73', [0, -0.21, k * 0.17], [0, 0.19, k * 0.17], 0.033);
+      for (const side of [-1, 1]) magic.rod('#ffdc73', [0, 0.07, k * 0.2], [side * 0.15, 0.23, k * 0.12], 0.036);
+    }
+  } else if (chest) {
+    // Hollow box with an actual rear hinge; the sun seal travels with the lid.
+    body.box('#211b35', 0, 0.09, 0, 1.18, 0.18, 0.8);
+    for (const k of [-1, 1]) {
+      body.box(obsidian, 0, 0.33, k * 0.35, 1.14, 0.3, 0.1);
+      body.box(obsidian, k * 0.52, 0.33, 0, 0.1, 0.3, 0.6);
+      body.box(gilt, k * 0.43, 0.258, 0, 0.105, 0.476, 0.89);
+      body.box(bronze, 0, 0.435, k * 0.403, 1.175, 0.076, 0.042);
+      body.gem(gilt, k * 0.18, 0.23, 0, 0.145, 0.135, 0.16);
+      magic.box(gilt, k * 0.43, 0.125, 0.4, 0.109, 0.29, 0.85);
+    }
+    magic.box(obsidian, 0, 0.11, 0.4, 1.18, 0.22, 0.8);
+    magic.add(gilt, new THREE.TorusGeometry(0.218, 0.036, 5, 16).rotateX(Math.PI / 2), 0, 0.26, 0.4);
+    magic.gem(azure, 0, 0.282, 0.4, 0.12, 0.062, 0.18);
+    magic.gem(gilt, 0, 0, 0.844, 0.142, 0.165, 0.05);
+  } else if (vat) {
+    body.drum(bronze, 0, 0.13, 0, 0.56, 0.51, 0.26, 12);
+    body.drum('#27966c', 0, 0.57, 0, 0.42, 0.42, 0.62, 12);
+    body.drum('#8c543c', 0, 1.18, 0, 0.54, 0.33, 0.22, 12);
+    body.drum(gilt, 0, 1.36, 0, 0.18, 0.18, 0.14);
+    glass.add('#69f8bf', new THREE.CylinderGeometry(0.49, 0.49, 0.81, 12, 1, true), 0, 0.665);
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8,
+        x = Math.cos(a),
+        z = Math.sin(a);
+      body.drum(bronze, x * 0.49, 0.655, z * 0.49, 0.046, 0.046, 0.88, 5);
+      magic.gem(i % 2 ? '#ffbe3d' : '#92ff99', 0.439 * x, 0.46 + ((i * 3) % 8) * 0.071, 0.439 * z, 0.057, 0.074, 0.057);
+    }
+    magic.drum('#64eb84', 0, 0.9, 0, 0.44, 0.44, 0.16, 12);
+  } else if (brazier) {
+    body.drum(obsidian, 0, 0.13, 0, 0.48, 0.31, 0.26);
+    body.drum(bronze, 0, 0.69, 0, 0.23, 0.13, 0.86);
+    body.drum('#6b4040', 0, 1.24, 0, 0.18, 0.55, 0.38);
+    body.drum(gilt, 0, 1.49, 0, 0.57, 0.57, 0.12);
+    for (let i = 0; i < 6; i++) {
+      const a = (TAU * i) / 6,
+        x = Math.cos(a),
+        z = Math.sin(a);
+      body.rod(bronze, [0.14 * x, 0.81, 0.14 * z], [0.52 * x, 1.73, 0.52 * z], 0.078, 0.026);
+      magic.rod(
+        i % 2 ? '#ff7431' : '#ffb137',
+        [x * 0.19, 0, z * 0.19],
+        [x * 0.33 - z * 0.19, i % 2 ? 0.39 : 0.63, z * 0.33 + x * 0.19],
+        0.186,
+        0,
+        5,
+      );
+    }
+    magic.gem('#ffe382', 0, 0.32, 0, 0.297, 0.61, 0.297);
+  } else if (crystal) {
+    body.drum(obsidian, 0, 0.14, 0, 0.69, 0.54, 0.28, 7);
+    for (let i = 0; i < 5; i++) {
+      const a = (i * TAU) / 5;
+      const tip: [number, number, number] = [Math.sin(a) * 0.52, 1.12 + (i % 3) * 0.32, Math.cos(a) * 0.52];
+      body.rod(i % 2 ? '#7651ac' : '#309ab9', [0, 0.1, 0], tip, 0.29, 0.09, 5);
+      glass.rod(
+        i % 2 ? '#bb80f5' : '#73eaff',
+        [Math.sin(a) * 0.19, 0.17, Math.cos(a) * 0.19],
+        [tip[0] * 1.3, tip[1] + 0.32, tip[2] * 1.3],
+        0.34,
+        0,
+        5,
+      );
+    }
+    body.drum('#7658bc', 0, 1.1, 0, 0.41, 0.29, 1.7, 6);
+    body.drum('#91ddff', 0, 2.26, 0, 0.29, 0, 0.62, 6);
+    glass.gem('#b289fa', 0, 1.52, 0, 0.57, 1.27, 0.57);
+  } else {
+    body.box(obsidian, 0, 0.15, 0, 1, 0.3, 1);
+    body.drum(bronze, 0, 0.37, 0, 0.56, 0.52, 0.14);
+    body.drum('#504660', 0, 1.39, 0, 0.48, 0.48, 1.9, 8);
+    body.drum(gilt, 0, 2.41, 0, 0.51, 0.51, 0.14);
+    body.drum(obsidian, 0, 2.82, 0, 0.48, 0, 0.68, 8);
+    for (let i = 0; i < 4; i++) {
+      const face = new Sculpt();
+      for (const k of [-1, 1]) {
+        face.rod(azure, [0, 2.15, 0.491], [k * 0.18, 1.8, 0.491], 0.041);
+        face.rod(gilt, [k * 0.18, 1.8, 0.491], [0, 1.46, 0.491], 0.041);
+        face.rod(azure, [0, 0.94, 0.491], [k * 0.17, 1.16, 0.491], 0.038);
+      }
+      face.rod(gilt, [0, 0.65, 0.491], [0, 1.51, 0.491], 0.04);
+      magic.append(face.geometry().rotateY((i * Math.PI) / 2));
+    }
+  }
+  const casting = body.mesh(kc, 'prop', `carved:${p.kind}`);
+  // A maze can have ~20 separately pickable, destructible prisms. Bake the
+  // tip into the core; the only additional draw is the translucent shell.
+  const accent = crystal
+    ? casting
+    : magic.mesh(kc, 'vfx', `spire:${chest ? 'lid' : 'rune'}:${p.id}`, {
+        emissive: brazier ? '#ff6524' : vat ? '#41cc77' : '#66b3db',
+        emissiveIntensity: chest ? 0.04 : 0.29,
+      });
+  root.add(casting);
+  if (!crystal) root.add(accent);
+  if (crystal || vat) {
+    const shell = glass.mesh(kc, 'vfx', `spire:glass:${p.id}`, { transparent: true, opacity: crystal ? 0.59 : 0.32 });
+    (shell.material as THREE.Material).depthWrite = false;
+    root.add(shell);
+  }
+  if (crystal || obelisk) root.userData.occluder = true;
+  if (chest) accent.position.set(0, 0.51, -0.4);
+  if (brazier) accent.position.y = 1.52;
+  if (shrine) accent.position.y = 1.28;
+  // Match procedural blocker dimensions before any animation (in particular,
+  // an already-open lid must not shrink the chest when loading a save).
+  if (p.blocks) {
+    const { min, max } = p.blocks;
+    const local = new THREE.Box3();
+    for (const child of root.children)
+      if (child instanceof THREE.Mesh) {
+        local.union(child.geometry.boundingBox.clone().translate(child.position));
+      }
+    const size = local.getSize(new THREE.Vector3());
+    // Flame and hovering gem are light, not solid cover. Size their supporting
+    // casting to the blocker rather than squashing the flame into the bowl.
+    const solidHeight = brazier ? 1.55 : shrine ? 1.48 : size.y;
+    root.scale.set((max.x - min.x) / size.x, (max.y - min.y) / solidHeight, (max.z - min.z) / size.z);
+    const offset = local.getCenter(new THREE.Vector3()).multiply(root.scale).negate();
+    offset.add(new THREE.Vector3((max.x + min.x) / 2, 0, (max.z + min.z) / 2));
+    offset.y = min.y - local.min.y * root.scale.y;
+    root.position.add(offset.applyEuler(root.rotation));
+  }
+  const meshes = meshesOf(root);
+  let phase = hash01(p.id) * TAU,
+    target = 0;
+  function setState(next: Partial<PropState>, instant = false) {
+    // A seek supplies a complete snapshot: absent flags reset to their defaults.
+    if (instant || next.destroyed !== undefined) {
+      root.visible = !next.destroyed;
+      // Raycaster ignores Object3D.visible: a broken vat must not swallow a pick.
+      for (const mesh of meshes) mesh.layers.mask = next.destroyed ? 0 : 1;
+    }
+    if (chest && (instant || next.open !== undefined)) {
+      target = next.open ? -1.78 : 0;
+      if (instant) accent.rotation.x = target;
+    }
+    if ((shrine || brazier) && (instant || next.active !== undefined)) accent.visible = !next.active;
+  }
+  setState(initial, true);
+  return {
+    id: p.id,
+    kind: p.kind,
+    root,
+    collider: root,
+    meshes,
+    setState,
+    update(dt) {
+      if (!root.visible) return;
+      phase += dt;
+      if (chest) accent.rotation.x += THREE.MathUtils.clamp(target - accent.rotation.x, -dt * 3.6, dt * 3.6);
+      if (shrine) accent.position.y = 1.28 + Math.sin(phase * 2.1) * 0.07;
+      if (vat) {
+        accent.position.y = Math.sin(phase * 3) * 0.046;
+        accent.rotation.y = phase * 0.72;
+      }
+      if (brazier) {
+        accent.scale.y = 1 + 0.11 * Math.sin(phase * 6.1);
+        accent.rotation.y = phase * 0.81;
+      }
+    },
+    dispose() {
+      root.removeFromParent();
+      for (const m of meshes) m.geometry.dispose();
+      root.clear();
+    },
+  };
+}
+
 export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: PropState | undefined): PropView {
   const root = new THREE.Group();
   root.name = `prop:${p.id}`;
@@ -176,6 +375,13 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
   const st: PropState = { ...(p.state ?? {}), ...(state ?? {}) };
 
   switch (p.kind) {
+    case 'spireShrine':
+    case 'spireChest':
+    case 'spireObelisk':
+    case 'spireVat':
+    case 'spireBrazier':
+    case 'spireCrystal':
+      return spireProp(kc, root, p, st);
     case 'gate': {
       const b = p.blocks ?? { min: v3(-1.5, 0, -0.25), max: v3(1.5, 3.5, 0.25) };
       const w = (b.max.x - b.min.x) / 2;

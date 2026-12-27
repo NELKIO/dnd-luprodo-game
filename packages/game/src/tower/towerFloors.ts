@@ -1,5 +1,7 @@
-import { BATTLE_ARENAS, BATTLE_ENEMIES, type BattleEnemyMeta } from '@luprodo/content';
+import { BATTLE_ENEMIES, type BattleArenaMeta, type BattleEnemyMeta } from '@luprodo/content';
 import { type ContentBundle, createRng, type Modifier, nextU32 } from '@luprodo/rules';
+import { spireBiome, spireTheme } from './spireBiomes';
+import { generateSpireMap } from './spireGenerator';
 import { ASCENT_LEVELS, type TowerRunState } from './towerRun';
 
 type Role = BattleEnemyMeta['role'];
@@ -10,13 +12,13 @@ interface Trial {
   pressure: number;
 }
 export const TOWER_FLOORS: readonly Trial[] = [
-  { arena: 'caravanAmbush', lead: ['beast', 'melee'], escort: ['ranged', 'beast'], pressure: 0.34 },
-  { arena: 'trialCourtyard', lead: ['caster', 'beast'], escort: ['melee', 'caster'], pressure: 0.46 },
-  { arena: 'provincialRoad', lead: ['skirmisher', 'boss'], escort: ['tank', 'skirmisher'], pressure: 0.76 },
-  { arena: 'academyHall', lead: ['tank', 'melee'], escort: ['ranged', 'melee', 'tank'], pressure: 0.68 },
-  { arena: 'astralBridge', lead: ['caster'], escort: ['caster', 'skirmisher'], pressure: 0.83 },
-  { arena: 'throneHall', lead: ['tank', 'skirmisher', 'boss'], escort: ['tank', 'caster'], pressure: 0.94 },
-  { arena: 'astralBridge', lead: ['boss'], escort: ['caster', 'melee'], pressure: 1.12 },
+  { arena: 'spireVault', lead: ['beast', 'melee'], escort: ['ranged', 'beast'], pressure: 0.34 },
+  { arena: 'spireCatwalks', lead: ['caster', 'beast'], escort: ['melee', 'caster'], pressure: 0.46 },
+  { arena: 'spireCrucible', lead: ['skirmisher', 'boss'], escort: ['tank', 'skirmisher'], pressure: 0.76 },
+  { arena: 'spirePrism', lead: ['tank', 'melee'], escort: ['ranged', 'melee', 'tank'], pressure: 0.68 },
+  { arena: 'spirePrism', lead: ['caster'], escort: ['caster', 'skirmisher'], pressure: 0.83 },
+  { arena: 'spireVault', lead: ['tank', 'skirmisher', 'boss'], escort: ['tank', 'caster'], pressure: 0.94 },
+  { arena: 'spirePinnacle', lead: ['boss'], escort: ['caster', 'melee'], pressure: 1.12 },
 ];
 
 export const TOWER_LAWS = {
@@ -31,16 +33,14 @@ export const TOWER_LAWS = {
 } satisfies Record<string, Modifier[]>;
 export type TowerLaw = keyof typeof TOWER_LAWS;
 
-export function generateTowerFloor(run: TowerRunState, content: ContentBundle, floor = run.floor) {
+export function towerFloorPlan(run: TowerRunState, content: ContentBundle, floor = run.floor) {
   if (!Number.isSafeInteger(floor) || floor < 1) throw new Error('tower.invalidFloor');
   const seed = `${run.seed}:spire:${floor}`;
   const rng = createRng(seed);
   const random = () => nextU32(rng) / 4294967296;
   const endless = floor > 7;
-  const theme = endless && floor % 7 !== 0 ? Math.floor(random() * 7) : Math.min(floor, 7) - 1;
+  const theme = spireTheme(floor);
   const trial = TOWER_FLOORS[theme];
-  const arenas = BATTLE_ARENAS.filter((a) => content.maps[a.id]);
-  const arena = endless ? arenas[Math.floor(random() * arenas.length)] : arenas.find((a) => a.id === trial?.arena);
   const laws: TowerLaw[] = [
     'ambush',
     random() < 0.5 ? 'flame' : 'frost',
@@ -51,7 +51,7 @@ export function generateTowerFloor(run: TowerRunState, content: ContentBundle, f
     'sovereign',
   ];
   const law = laws[theme];
-  if (!law || !trial || !arena) throw new Error('tower.noArena');
+  if (!law || !trial) throw new Error('tower.noArena');
   const level = run.startLevel === 'ascending' ? (ASCENT_LEVELS[floor - 1] ?? 16) : run.startLevel;
   const size = run.party.length;
   const boss = theme === 6;
@@ -94,10 +94,28 @@ export function generateTowerFloor(run: TowerRunState, content: ContentBundle, f
     seed,
     theme,
     law,
-    arena,
+    biome: spireBiome(floor),
     foes,
     boss,
     healthFactor,
     threat: Math.round(foes.reduce((sum, e) => sum + e.cr, 0) * healthFactor * 10) / 10,
   };
+}
+
+export function generateTowerFloor(run: TowerRunState, content: ContentBundle, floor = run.floor) {
+  const plan = towerFloorPlan(run, content, floor);
+  const spireMap = generateSpireMap(run.seed, floor, content, {
+    party: ['kairen', 'ilvera', 'tamir', 'pim'].slice(0, run.party.length),
+    guards: plan.foes.map((e) => e.templateId),
+  });
+  const arena: BattleArenaMeta = {
+    id: spireMap.id,
+    nameKey: spireMap.name,
+    size: spireMap.size,
+    indoor: true,
+    defaultAtmosphere: 'twilight',
+    teamASpawnIds: run.party.map((h) => h.slotId),
+    teamBSpawnIds: plan.foes.map((_, i) => `guard_${i}`),
+  };
+  return { ...plan, arena, spireMap };
 }

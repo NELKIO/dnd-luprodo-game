@@ -19,6 +19,39 @@ import type { CompiledMap, MapBrush, Vec3 } from '@luprodo/rules';
 import { groundHeightAt } from '@luprodo/rules';
 import type { MaterialKind } from './materials/palette';
 
+export function spireBiome(id: string) {
+  if (!id.startsWith('spire_')) return undefined;
+  if (id.startsWith('spire_catwalks')) return 'spireCatwalks';
+  if (id.startsWith('spire_crucible')) return 'spireCrucible';
+  if (id.startsWith('spire_prism')) return 'spirePrism';
+  if (id.startsWith('spire_pinnacle')) return 'spirePinnacle';
+  return 'spireVault'; // spire_vault and unrecognised tower floors
+}
+export type SpireBiome = NonNullable<ReturnType<typeof spireBiome>>;
+
+// Instance colours multiply the dungeon atlas. Keep the playing surface lighter
+// and less saturated than the shafts and metalwork around it.
+const spireTiles: Record<SpireBiome, readonly [string, string]> = {
+  spireVault: ['#dac8b8', '#cebcb1'],
+  spireCatwalks: ['#c5bfca', '#b6b2c1'],
+  spireCrucible: ['#d6b3a5', '#c8a898'],
+  spirePrism: ['#bdc9db', '#cbbde1'],
+  spirePinnacle: ['#dbced4', '#d2bfd1'],
+};
+
+function tintSpire(p: KitPlacement, material: string, biome: SpireBiome) {
+  const floor = p.kind === 'ground';
+  if (material === 'brass') p.tint = floor ? '#deb97e' : '#c99158';
+  else if (material === 'crystal') p.tint = floor ? '#bcbde4' : '#937ec4';
+  else if (!floor) {
+    if (material === 'basalt' || material === 'seal_basalt') p.tint = '#716779';
+    else if (material === 'crucible_copper') p.tint = '#b37754';
+    else if (material === 'prism_glass') p.tint = '#9286bb';
+    else p.tint = '#8d8295';
+  } else if (material === 'arcaneTile') p.tint = '#b3b0cb';
+  else p.tint = spireTiles[biome][hash01(`${p.box.min.x}:${p.box.min.z}`) < 0.5 ? 0 : 1];
+}
+
 export interface Box3Like {
   min: Vec3;
   max: Vec3;
@@ -262,15 +295,15 @@ const CARPET_TONES = ['#a8323e', '#982a36', '#b03844'];
 const MEADOW_TONES = ['#7c8d5e', '#718254', '#889668', '#6d7d52'];
 const RUNIC_TONES = ['#c7d4ee', '#b8c8e6', '#d4dff5'];
 
-function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
+function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[], spire: boolean): void {
   const brushes = map.def.brushes;
   const crypt = brushes.find((o) => o !== b && o.kind === 'floor' && o.tags?.includes('ossuary'));
   if (b.tags?.includes('ossuary') || b.tags?.includes('carpet') || b.tags?.includes('road')) return;
   const carpets = brushes.filter((o) => o !== b && o.kind === 'floor' && o.tags?.includes('carpet'));
   const roads = brushes.filter((o) => o !== b && o.kind === 'floor' && o.tags?.includes('road'));
   const isIndoor =
-    b.tags?.includes('indoor') || map.def.lighting.mood?.includes('indoor') || b.material === 'astral_marble';
-  const isMeadow = b.tags?.includes('meadow') ?? false;
+    spire || b.tags?.includes('indoor') || map.def.lighting.mood?.includes('indoor') || b.material === 'astral_marble';
+  const isMeadow = !spire && b.tags?.includes('meadow');
   const yard = courtyardRect(brushes, map.def.size.w, map.def.size.d);
   const w = b.max.x - b.min.x;
   const d = b.max.z - b.min.z;
@@ -542,15 +575,17 @@ function pillarPiece(b: MapBrush, out: KitPlacement[]): void {
 
 // ─── Платформа (галерея) ─────────────────────────────────────────────────────
 
-function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
+function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[], spire: boolean): void {
   const top = b.max.y;
   const brushes = map.def.brushes;
   const isRunic = b.tags?.includes('runic') || b.material === 'astral_tower';
   const isIndoor =
     map.def.lighting.mood?.includes('indoor') || brushes.some((o) => o.kind === 'floor' && o.tags?.includes('indoor'));
-  const cleanTop = isRunic || isIndoor || (b.tags?.includes('dais') ?? false);
+  const cleanTop = spire || isRunic || isIndoor || (b.tags?.includes('dais') ?? false);
   // Низкий подиум (≤ 1,2 м): каменное основание под плитами верха.
-  if (top - b.min.y <= 1.2 && top - b.min.y >= 0.25) {
+  // Tower daises have a continuous bronze-edged base in buildArena. The kit
+  // normally omits a side facing out of the map (or a non-walkable void).
+  if (!spire && top - b.min.y <= 1.2 && top - b.min.y >= 0.25) {
     out.push({
       piece: 'kaykit-dungeon/floor_foundation_allsides',
       box: { min: v(b.min.x, b.min.y, b.min.z), max: v(b.max.x, top - 0.15, b.max.z) },
@@ -596,6 +631,7 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
     }
     z0 += zz.len;
   }
+  if (spire) return;
   // Видимые грани: снаружи (0,25 м) поверхность ниже верха на ≥ 0,5 м и внутри карты.
   const W = map.def.size.w;
   const D = map.def.size.d;
@@ -680,18 +716,20 @@ function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): voi
 /** Все размещения кита для карты. */
 export function mapKit(map: CompiledMap): KitPlacement[] {
   const out: KitPlacement[] = [];
+  const spire = spireBiome(map.def.id);
   const ctx = {
     mapD: map.def.size.d,
-    brushes: map.def.brushes,
-    indoor: map.def.lighting.mood?.startsWith('indoor') ?? false,
+    brushes: spire ? map.def.brushes.filter((b) => b.material !== 'void') : map.def.brushes,
+    indoor: !!spire || !!map.def.lighting.mood?.startsWith('indoor'),
   };
   for (const b of map.def.brushes) {
     if (b.material === 'void') continue;
+    const first = out.length;
     const w = b.max.x - b.min.x;
     const d = b.max.z - b.min.z;
     switch (b.kind) {
       case 'floor':
-        floorTiles(map, b, out);
+        floorTiles(map, b, out, !!spire);
         break;
       case 'wall':
         if (w <= 1.6 && d <= 1.6) pillarPiece(b, out);
@@ -701,7 +739,7 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
         pillarPiece(b, out);
         break;
       case 'platform':
-        platformPieces(map, b, out);
+        platformPieces(map, b, out, !!spire);
         break;
       case 'stairs':
       case 'ramp':
@@ -749,7 +787,9 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
         });
         break;
     }
+    if (spire) for (let i = first; i < out.length; i++) tintSpire(out[i] as KitPlacement, b.material, spire);
   }
+  if (spire) return out;
   if (map.def.id === 'astralBridge' || map.def.id === 'skyOrrery') {
     for (const p of out) {
       if (p.kind === 'stone') p.tint = '#b7c8ee';

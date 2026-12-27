@@ -271,7 +271,12 @@ describe('Academy spire', () => {
       expect(run.floor).toBe(floor);
       expect(run.party[0]?.draft.level).toBe(ASCENT_LEVELS[floor - 1]);
       const config = buildFloorBattleConfig(run, content);
-      expect(validateBattleConfig(config, content).ok).toBe(true);
+      const { spireMap } = generateTowerFloor(run, content);
+      expect(config.arenaId).toBe(spireMap.id);
+      expect(content.maps[config.arenaId]).toBeUndefined();
+      expect(validateBattleConfig(config, { ...content, maps: { ...content.maps, [spireMap.id]: spireMap } }).ok).toBe(
+        true,
+      );
       arenas.add(config.arenaId);
       if (floor === 7) expect(generateTowerFloor(run, content).foes[0]?.role).toBe('boss');
       run = win(run, snapshot(run));
@@ -279,7 +284,7 @@ describe('Academy spire', () => {
       expect(run.phase).toBe('boon');
       run = chooseTowerShrine(pick(run, ['wisdom', 'crown']), 'rest', content);
     }
-    expect(arenas.size).toBe(6);
+    expect(arenas.size).toBe(7);
     expect(run.phase).toBe('summit');
     const archive = updateTowerArchive({ active: null, records: [] }, run);
     expect(saveTowerArchive(archive, store)).toBe(true);

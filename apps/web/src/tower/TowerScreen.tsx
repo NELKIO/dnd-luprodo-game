@@ -25,14 +25,15 @@ import {
   type TowerRunState,
   towerBattleResult,
   towerBoonChoices,
+  towerFloorPlan,
   updateTowerArchive,
 } from '@luprodo/game';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArenaArt } from '../battle/ArenaArt';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { towerLoc } from '../i18n/towerLoc';
 import type { HubGame } from '../session';
 import type { Lang } from '../url';
+import { SpireMinimap } from './SpireMinimap';
 import './tower.css';
 
 /** Mount this exact session in the host, enable AI when presentation is ready and dispose on exit.
@@ -205,7 +206,7 @@ function Setup({ lang, begin }: { lang: Lang; begin: (run: TowerRunState) => voi
 }
 
 function Spire({ lang, run }: PanelProps) {
-  const { t, trial } = towerLoc(lang);
+  const { t, trial, biome } = towerLoc(lang);
   const content = appContent();
   const numbers = Array.from({ length: 7 }, (_, i) => Math.max(7, run.floor) - i);
   return (
@@ -213,7 +214,7 @@ function Spire({ lang, run }: PanelProps) {
       <h2>{run.floor > 7 ? t('endless') : t('ascent')}</h2>
       <ol reversed>
         {numbers.map((n) => {
-          const f = generateTowerFloor(run, content, n);
+          const f = towerFloorPlan(run, content, n);
           const current = n === run.floor;
           const past = n < run.floor || (current && run.phase !== 'ready');
           return (
@@ -224,8 +225,10 @@ function Spire({ lang, run }: PanelProps) {
                   {n} · {trial(f.theme)}
                 </strong>
                 <small>
-                  {appT(lang)(content.maps[f.arena.id]?.name ?? f.arena.nameKey)} · {t('threat')}{' '}
-                  {f.threat.toLocaleString(lang)}
+                  {biome(f.biome)} ·{' '}
+                  <span className="tw-threat">
+                    {t('threat')} {f.threat.toLocaleString(lang)}
+                  </span>
                 </small>
                 {current && <em>{past ? t('passed') : t('current')}</em>}
               </div>
@@ -347,10 +350,10 @@ function FloorPanel({
   change,
   launch,
   resuming,
-}: PanelProps & { change: (r: TowerRunState) => void; launch: () => void; resuming: boolean }) {
-  const { t, boon, trial } = towerLoc(lang);
+}: PanelProps & { change: (r: TowerRunState) => void; launch: (scout: boolean) => void; resuming: boolean }) {
+  const { t, boon, trial, biome, lore, law } = towerLoc(lang);
   const content = appContent();
-  const floor = generateTowerFloor(run, content);
+  const floor = useMemo(() => (run.phase === 'ready' ? generateTowerFloor(run, content) : undefined), [run, content]);
   if (run.phase === 'summit')
     return (
       <section className="tw-panel tw-victory">
@@ -406,15 +409,28 @@ function FloorPanel({
       </section>
     );
   }
+  if (!floor) return null;
   return (
     <section className="tw-panel tw-battle">
       <div className="tw-banner">
-        <ArenaArt id={floor.arena.id} />
+        <small>{biome(floor.biome)}</small>
         <h2>
           {t('floor')} {run.floor} · {trial(floor.theme)}
         </h2>
       </div>
-      <p>{towerLoc(lang).law(floor.law)}</p>
+      <div className="tw-survey">
+        <SpireMinimap def={floor.spireMap} lang={lang} />
+        <div>
+          <p>{lore(floor.biome)}</p>
+          <strong>{law(floor.law)}</strong>
+          <small>{t('scoutHint')}</small>
+          {run.floor === 1 && (
+            <button type="button" title={t('redrawHint')} onClick={() => change({ ...run, seed: newSeed() })}>
+              ⟳ {t('redraw')}
+            </button>
+          )}
+        </div>
+      </div>
       <div className="tw-tags">
         {floor.foes
           .map((e) => e.templateId)
@@ -425,9 +441,14 @@ function FloorPanel({
             </span>
           ))}
       </div>
-      <button type="button" className="tw-primary" onClick={launch}>
-        {t(resuming ? 'resume' : 'enter')} ⚔
-      </button>
+      <div className="tw-entry">
+        <button type="button" className="tw-primary" onClick={() => launch(false)}>
+          {t(resuming ? 'resume' : 'enter')} ⚔
+        </button>
+        <button type="button" onClick={() => launch(true)}>
+          {t('scout')}
+        </button>
+      </div>
     </section>
   );
 }
@@ -478,11 +499,11 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
     setResuming(false);
     if (!updated.active) setHall(true);
   }
-  function launch() {
+  function launch(scout: boolean) {
     if (!run) return;
     let session: BattleSession | undefined;
     try {
-      const battle = createTowerBattleSession(run, content, { autoAi: false });
+      const battle = createTowerBattleSession(run, content, { autoAi: false, scout });
       session = battle;
       const off = battle.onEvents((events) => {
         if (!events.some((e) => e.t === 'combatEnded')) return;

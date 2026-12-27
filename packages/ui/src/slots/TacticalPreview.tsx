@@ -11,6 +11,7 @@ function threats(t: Translate, n: number) {
 
 export function RouteCost({ info }: { info: HoverInfoVM }) {
   const t = useT();
+  const inCombat = useSessionValue((_, s) => s.getState().mode === 'combat');
   const { path, pathLength, movementAfter, oaCount, oaThreatNames } = info;
   if (!path) return null;
   const names = oaThreatNames?.map((name) => t(name)).join(', ');
@@ -21,11 +22,13 @@ export function RouteCost({ info }: { info: HoverInfoVM }) {
         ? t('ui.hover.oaShort')
         : '';
   const details = [
-    pathLength !== undefined && t('ui.hover.pathLength', { m: pathLength }),
-    t(pathLength !== undefined || movementAfter !== undefined ? 'ui.hover.pathCost' : 'ui.common.meters', {
-      m: path.cost,
-    }),
-    movementAfter !== undefined &&
+    (!inCombat || pathLength !== undefined) && t('ui.hover.pathLength', { m: pathLength ?? path.length }),
+    inCombat &&
+      t(pathLength !== undefined || movementAfter !== undefined ? 'ui.hover.pathCost' : 'ui.common.meters', {
+        m: path.cost,
+      }),
+    inCombat &&
+      movementAfter !== undefined &&
       t(movementAfter < 0 ? 'ui.hover.pathShort' : 'ui.hover.pathRemaining', { m: Math.abs(movementAfter) }),
   ]
     .filter(Boolean)

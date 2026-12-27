@@ -275,6 +275,26 @@ describe('touch and desktop tactical preview', () => {
     expect(render(session)).toContain('С места не хуже');
   });
 
+  it.each(['ru', 'en'] as const)('shows a distant prop and only the route length while exploring (%s)', (lang) => {
+    const base = createMockSession('start');
+    const title = lang === 'ru' ? 'Алтарь Шпиля' : 'Spire Shrine';
+    const info: HoverInfoVM = {
+      ...target,
+      mode: 'move',
+      cursor: 'move',
+      target: { prop: 'sealAltar' },
+      title: { text: title },
+      path: { length: 10, cost: 15, remaining: Infinity, reachable: true },
+      pathLength: 10,
+    };
+    const session = { ...base, vm: { ...base.vm, hoverInfo: () => info } };
+    const html = renderToString(createElement(GameUI, { session, layout: 'pixel', settings: { lang } }));
+    const hover = html.match(/data-hover-mode="move"[\s\S]*?<\/aside>/)?.[0] ?? '';
+    expect(hover).toContain(title);
+    expect(hover).toContain(lang === 'ru' ? '10 м пути' : '10 m route');
+    expect(hover).not.toMatch(/−|хода|movement/);
+  });
+
   it('distinguishes difficult terrain cost, zero movement remaining and known attackers', () => {
     const base = createMockSession('combat');
     const info = {

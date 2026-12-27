@@ -1,4 +1,4 @@
-import type { TowerBoonId, TowerLaw } from '@luprodo/game';
+import { SPIRE_BIOMES, type SpireBiome, type TowerBoonId, type TowerLaw } from '@luprodo/game';
 import type { Lang } from '../url';
 
 const labels = {
@@ -51,6 +51,40 @@ const labels = {
   resume: ['Продолжить восхождение', 'Resume ascent'],
   enter: ['Войти в бой', 'Enter battle'],
   floor: ['Этаж', 'Floor'],
+  redraw: ['Пересобрать Башню', 'Reroll tower'],
+  redrawHint: [
+    'Сменить ключ, планировку и стражей до первого боя.',
+    'Change seed, layout and guards before the first battle.',
+  ],
+  scout: ['Сначала разведать', 'Scout first'],
+  scoutHint: [
+    'На разведке исследуйте боковые залы. За пунктиром проснутся стражи. Алтарь и сундук доступны и в бою.',
+    'Explore the side chambers before combat. Cross the dashed line to wake the guards. The shrine and chest also work in battle.',
+  ],
+  plan: ['План этажа', 'Floor plan'],
+  metre: ['м', 'm'],
+  guards: ['Стражи', 'Guards'],
+  raised: ['Возвышение', 'High ground'],
+  chasm: ['Пропасть', 'Chasm'],
+  petals: ['Лепестки', 'Petals'],
+  water: ['Вода', 'Water'],
+  exposed: ['Под открытым небом', 'Exposed'],
+  light: ['Свет', 'Light'],
+  relay: ['Портал', 'Relay'],
+  drain: ['Шлюз', 'Sluice'],
+  quench: ['Гаситель', 'Quench seal'],
+  spireShrine: ['Алтарь', 'Shrine'],
+  spireChest: ['Сундук', 'Chest'],
+  spireBrazier: ['Жаровня', 'Brazier'],
+  spireObelisk: ['Обелиск', 'Obelisk'],
+  spireCrystal: ['Кристалл', 'Crystal'],
+  spireVat: ['Взрывоопасный чан', 'Explosive vat'],
+  clear: ['Ясно', 'Clear'],
+  eclipse: ['Затмение', 'Eclipse'],
+  storm: ['Гроза', 'Storm'],
+  rain: ['Дождь', 'Rain'],
+  fog: ['Туман', 'Fog'],
+  sakura: ['Цветение', 'Blossom'],
   ascent: ['Карта восхождения', 'Ascent map'],
   threat: ['Угроза', 'Threat'],
   passed: ['Пройдено', 'Cleared'],
@@ -223,10 +257,35 @@ const boons = {
   ],
 } satisfies Record<TowerBoonId, [[string, string], [string, string]]>;
 
+const lore = {
+  spireVault: [
+    'Первый обет ученики вырезали на камне. Среди обелисков ещё видны следы резца. Обойдите помост через боковые ниши.',
+    'Apprentices carved their first oath in stone. Chisel marks still scar the obelisks. The alcoves offer a way around the dais.',
+  ],
+  spireCatwalks: [
+    'Когда Шпиль вырос над облаками, винтовую лестницу разорвало. Ищите тайный балкон над пропастью и парные порталы.',
+    'The spiral stair broke when the Spire rose above the clouds. Look for paired relays and a hidden balcony above the void.',
+  ],
+  spireCrucible: [
+    'Алхимики ушли, но вода всё прибывает. Откройте шлюзы, чтобы осушить бассейны. Берегитесь огня рядом с чанами.',
+    'The alchemists are gone, but the water keeps rising. Open the sluices to drain the pools. Keep fire away from the vats.',
+  ],
+  spirePrism: [
+    'Здесь зеркальщики спрятали мастерскую. Кристаллы преграждают обзор. Разбейте их или войдите в боковой зал через портал.',
+    'The mirror makers hid their workshop here. Crystals block sight. Shatter them or take a relay to the side chamber.',
+  ],
+  spirePinnacle: [
+    'Четыре обелиска удерживают трон над бездной. Погасите печати, чтобы остановить удары с небес.',
+    'Four obelisks hold the throne above the abyss. Quench the seals to stop strikes from the sky.',
+  ],
+} satisfies Record<SpireBiome, [string, string]>;
+
 export function towerLoc(lang: Lang) {
   const i = lang === 'ru' ? 0 : 1;
   return {
     t: (key: keyof typeof labels) => labels[key][i],
+    biome: (id: SpireBiome) => SPIRE_BIOMES[id][lang],
+    lore: (id: SpireBiome) => lore[id][i],
     trial: (index: number) => trials[index]?.[i] ?? labels.endless[i],
     law: (id: TowerLaw) => laws[id][i],
     boon: (id: TowerBoonId) => boons[id][i],

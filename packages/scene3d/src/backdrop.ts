@@ -3,9 +3,10 @@
 import type { CompiledMap } from '@luprodo/rules';
 import * as THREE from 'three';
 import { academySeal } from './arena';
-import { rngFrom } from './kitMapping';
+import { rngFrom, spireBiome } from './kitMapping';
 import type { MaterialFactory } from './materials/palette';
 import { type Point, Sculpt, TAU } from './sculpt';
+import { buildSpireBackdrop } from './spireSetDressing';
 
 export interface Backdrop {
   group: THREE.Group;
@@ -625,6 +626,8 @@ function forge(set: SetPiece) {
 }
 
 function themeFor({ id, lighting, brushes }: CompiledMap['def']) {
+  const spire = spireBiome(id);
+  if (spire) return spire;
   switch (id) {
     case 'floodedArchive':
       return archive;
@@ -648,9 +651,11 @@ function themeFor({ id, lighting, brushes }: CompiledMap['def']) {
 
 export function buildBackdrop(map: CompiledMap, mats: MaterialFactory): Backdrop {
   const { id, size } = map.def;
+  const theme = themeFor(map.def);
+  if (typeof theme === 'string') return buildSpireBackdrop(map, mats, theme);
   const set: SetPiece = { ...size, stone: new Sculpt(), light: new Sculpt(), random: rngFrom(`${id}:backdrop`) };
   if (id === 'astralBridge') canyon(set, map);
-  else themeFor(map.def)(set);
+  else theme(set);
   const group = new THREE.Group();
   group.name = 'backdrop';
   const stage = new THREE.Mesh(

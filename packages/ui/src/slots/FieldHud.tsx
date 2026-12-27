@@ -81,6 +81,13 @@ export function FieldHud() {
   const [pinned, pin] = useState(false);
   const [hover, setHover] = useState(false);
   if (!field) return null;
+  if (
+    field.weather === 'clear' &&
+    field.warnings.length === 0 &&
+    !field.patches.some((patch) => patch.active) &&
+    !field.devices.some((device) => device.ok || device.reason === 'outOfRange')
+  )
+    return null;
   const [title, formula] = rules[lang][field.weather];
   return (
     <section
