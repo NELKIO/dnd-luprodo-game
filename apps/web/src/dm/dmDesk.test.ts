@@ -138,7 +138,7 @@ describe('window transport', () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
-  it('uses only ephemeral sanitized storage events, discovers desks and covers immediately on host close', () => {
+  function storageTransport() {
     vi.useFakeTimers();
     const events = new EventTarget();
     const messages: string[] = [];
@@ -159,6 +159,10 @@ describe('window transport', () => {
         },
       }),
     );
+    return { messages, removeItem };
+  }
+  it('uses only ephemeral sanitized storage events, discovers desks and covers immediately on host close', () => {
+    const { messages, removeItem } = storageTransport();
     const receive = vi.fn();
     const render = vi.fn();
     const found = vi.fn();
@@ -182,6 +186,29 @@ describe('window transport', () => {
     expect(removeItem).toHaveBeenCalledTimes(messages.length);
     stop();
     stopDiscovery();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+  it('marks a desk synced only on accepted frames and drops the indicator after the last viewer leaves', () => {
+    storageTransport();
+    const sync = vi.fn();
+    const language = vi.fn();
+    const host = hostDesk('table', newDesk('ru'), vi.fn(), sync);
+    const stopOther = watchProjector('another', vi.fn());
+    expect(sync).not.toHaveBeenCalled();
+    const stop = watchProjector('table', vi.fn(), language);
+    expect(sync).toHaveBeenLastCalledWith(true);
+    expect(language).toHaveBeenLastCalledWith('ru');
+    const stopSecond = watchProjector('table', vi.fn());
+    host.update({ ...newDesk('en'), revision: 1 });
+    expect(language).toHaveBeenLastCalledWith('en');
+    stop();
+    vi.advanceTimersByTime(7500);
+    expect(sync.mock.calls).toEqual([[true]]);
+    stopSecond();
+    vi.advanceTimersByTime(6000);
+    expect(sync.mock.calls).toEqual([[true], [false]]);
+    stopOther();
+    host.close();
     expect(vi.getTimerCount()).toBe(0);
   });
   it('requires a fresh handshake on startup and after heartbeat timeout', () => {

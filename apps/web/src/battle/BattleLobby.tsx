@@ -22,6 +22,7 @@ import {
 import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules, type MapDef } from '@luprodo/rules';
 import { Glyph, type Translate } from '@luprodo/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { assetUrl } from '../baseUrl';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { wt } from '../i18n/waveFeaturesLoc';
 import { CUSTOM_MAPS_KEY } from '../mapEditor/customMapsStorage';
@@ -134,7 +135,11 @@ function slotMeta(slot: CombatantSlot, st: ReturnType<typeof slotStats>, t: Tran
   }
   const parts: string[] = [];
   if (st.cr !== undefined) parts.push(`${t('ui.lobby.cr')}\u00A0${formatCr(st.cr)}`);
-  else if (st.level) parts.push(`${t('ui.lobby.lvl')}\u00A0${st.level}`);
+  else if (st.level) {
+    const classId = content.creatures[slot.source.templateId]?.classes?.[0]?.classId;
+    const role = classId ? classDisplayName(content.classes[classId], classId, t) : t('ui.lobby.lvl');
+    parts.push(`${role}\u00A0${st.level}`);
+  }
   parts.push(`${t('ui.lobby.hp')}\u00A0${st.hp}`, `${t('ui.creator.acShort')}\u00A0${st.ac}`);
   return parts.join(' · ');
 }
@@ -244,14 +249,32 @@ export function BattleLobby(props: BattleLobbyProps) {
   const [betaArchetypeLevel, setBetaArchetypeLevel] = useState<number>(5);
   const [betaHeroLevel, setBetaHeroLevel] = useState<number>();
   const [heroLevel, setHeroLevel] = useState<number | undefined>(undefined);
-  const pageRef = useRef<HTMLDivElement>(null);
-  const [drawer, setDrawer] = useState<TeamSide | null>(null);
-  const [rulesOpen, setRulesOpen] = useState(false);
+  // The centre is a non-modal workspace: recruiting must not block either squad or the launch bar.
+  const [drawer, setDrawer] = useState<TeamSide | 'rules' | 'library-alpha' | 'library-beta' | null>(null);
+  const [enemyQuery, setEnemyQuery] = useState('');
+  const panelRef = useRef<HTMLElement>(null);
+  const opener = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    const page = pageRef.current;
-    if (!drawer || !page?.clientHeight) return;
-    page.querySelector('.bl-recruit[aria-expanded="true"]')?.scrollIntoView();
-  }, [drawer]);
+    if (!drawer || match || creating) return;
+    const panel = panelRef.current;
+    if (!panel) return;
+    if (document.activeElement instanceof HTMLElement && !panel.contains(document.activeElement)) {
+      opener.current = document.activeElement;
+    }
+    panel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'nearest' });
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setDrawer(null);
+        opener.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, [drawer, match, creating]);
+  useEffect(() => {
+    if (guest && (drawer === 'alpha' || drawer === 'beta') && drawer !== myTeam) setDrawer(null);
+  }, [guest, drawer, myTeam]);
   const autoMatchCycle = useRef(initialConfig ? 0 : 1);
   const betaManualRef = useRef(Boolean(initialConfig) && !preserveBetaAuto);
 
@@ -351,17 +374,26 @@ export function BattleLobby(props: BattleLobbyProps) {
   const library = (team: TeamSide) =>
     !online &&
     !lobby && (
-      <SquadLibrary
-        content={content}
-        team={team}
-        config={config}
-        lang={lang}
-        onLoad={(next) => {
-          if (team === 'beta') betaManualRef.current = true;
-          setLocalConfig(next);
-        }}
-      />
+      <button
+        type="button"
+        className="bl-library-toggle"
+        aria-label={labels.saved}
+        title={labels.saved}
+        aria-expanded={drawer === `library-${team}`}
+        onClick={() => setDrawer(drawer === `library-${team}` ? null : `library-${team}`)}
+      >
+        <Glyph name="book" /> <span>{labels.saved}</span>
+      </button>
     );
+  const libraryTeam = drawer === 'library-alpha' ? 'alpha' : drawer === 'library-beta' ? 'beta' : null;
+  const rulesOpen = drawer === 'rules';
+  const pickerTeam = drawer === 'alpha' || drawer === 'beta' ? drawer : null;
+  const heroTab = drawer === 'beta' ? betaHeroTab : alphaTab;
+  const levels = config.alpha.map((s) => slotStats(s, content).level).filter((level): level is number => !!level);
+  const levelRange = new Set(levels).size > 1 ? `${Math.min(...levels)}–${Math.max(...levels)}` : levels[0];
+  const weather = config.field?.weather ?? field?.weather;
+  const showTable = !online || !!lobby;
+  const modeName = t(online ? `ui.online.${config.mode}` : `ui.lobby.mode.${config.mode}`);
 
   const activeHouseRulesCount = HOUSE_RULE_KEYS.filter((k) => houseRules[k]).length;
 
@@ -370,15 +402,45 @@ export function BattleLobby(props: BattleLobbyProps) {
   );
   return (
     <div className={`bl bl--${config.preset}`} data-battle-lobby>
-      <div className="bl-page" ref={pageRef}>
-        <header className="bl-head">
-          <div className="bl-head__nav">
-            <fieldset className="bl-seg bl-seg--mini" aria-label={t('ui.online.play')}>
+      <div className="bl-stage" aria-hidden>
+        <img src={assetUrl(`hub/${config.preset}.jpg`)} alt="" />
+      </div>
+      <header className="bl-head">
+        <div className="bl-nav">
+          <button
+            type="button"
+            className="bl-btn--ghost"
+            onClick={onBack}
+            data-lobby-back
+            aria-label={t('ui.game.toHub')}
+          >
+            <span aria-hidden>←</span> <span>{t('ui.game.toHub')}</span>
+          </button>
+          <h1>{t('ui.lobby.title')}</h1>
+          <div className="bl-modes">
+            {showTable && (
+              <fieldset className="bl-seg" aria-label={t('ui.lobby.mode')} disabled={guest || busy}>
+                {BATTLE_MODES.filter((m) => !online || m === 'pvp' || m === 'coop').map((m) => (
+                  <button
+                    type="button"
+                    key={m}
+                    aria-pressed={config.mode === m}
+                    title={t(online ? `ui.online.${m}` : `ui.lobby.modeHint.${m}`)}
+                    onClick={() => setConfig((c) => applyBattleMode(c, m))}
+                    data-battle-mode={m}
+                  >
+                    {m === 'pvp' ? 'PvP' : m === 'coop' ? 'Co-op' : t(`ui.lobby.mode.${m}`)}
+                  </button>
+                ))}
+              </fieldset>
+            )}
+            <fieldset className="bl-seg bl-network" aria-label={t('ui.online.play')}>
               {[false, true].map((value) => (
                 <button
                   key={String(value)}
                   type="button"
                   aria-pressed={online === value}
+                  aria-label={t(value ? 'ui.online.title' : 'ui.online.local')}
                   onClick={() => {
                     if (value === online) return;
                     void room.leave(true);
@@ -387,254 +449,268 @@ export function BattleLobby(props: BattleLobbyProps) {
                     setOnline(value);
                   }}
                 >
-                  {t(value ? 'ui.online.title' : 'ui.online.local')}
+                  {value ? labels.online : labels.local}
                 </button>
               ))}
             </fieldset>
-            <button type="button" className="bl-btn bl-btn--ghost" onClick={onBack} data-lobby-back>
-              <span aria-hidden>←</span> {t('ui.lobby.toMenu')}
+          </div>
+          {onLang ? (
+            <fieldset className="bl-seg bl-seg--mini" aria-label={t('ui.hub.lang')}>
+              {(['ru', 'en'] as const).map((l) => (
+                <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
+                  {l.toUpperCase()}
+                </button>
+              ))}
+            </fieldset>
+          ) : null}
+        </div>
+        {lobby && <RoomBanner room={room} lobby={lobby} t={t} lang={lang} />}
+        {showTable && (
+          <div className="bl-settings">
+            <fieldset className="bl-editor-inline" disabled={guest || busy}>
+              <fieldset className="bl-seg" aria-label={t('ui.hub.atmosphere')}>
+                {PRESETS.map((p) => (
+                  <button
+                    type="button"
+                    key={p}
+                    aria-pressed={config.preset === p}
+                    onClick={() => setPreset(p)}
+                    data-preset-toggle={p}
+                    title={t(`ui.dev.${p}`)}
+                    aria-label={t(`ui.dev.${p}`)}
+                  >
+                    <Glyph name={p === 'sakura' ? 'sun' : 'moon'} />
+                  </button>
+                ))}
+              </fieldset>
+
+              <label className="bl-difficulty">
+                <span>{t('ui.lobby.aiDifficulty')}</span>
+                <select
+                  data-ai-difficulty
+                  aria-label={t('ui.lobby.aiDifficulty')}
+                  value={config.aiDifficulty ?? 'tactician'}
+                  onChange={(e) => {
+                    const aiDifficulty = AI_DIFFICULTIES.find((level) => level === e.currentTarget.value);
+                    if (aiDifficulty) setConfig((c) => ({ ...c, aiDifficulty }));
+                  }}
+                >
+                  {AI_DIFFICULTIES.map((level) => (
+                    <option key={level} value={level}>
+                      {t(`ui.lobby.aiDifficulty.${level}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="bl-seed">
+                <span>{t('ui.lobby.seed')}</span>
+                <input
+                  aria-label={t('ui.lobby.seed')}
+                  value={seedInput}
+                  aria-invalid={!seedInput.trim()}
+                  required
+                  maxLength={64}
+                  onChange={(e) => {
+                    const v = e.target.value;
+                    setSeedInput(v);
+                    if (lobby && !v.trim()) return;
+                    lastConfigSeed.current = v;
+                    setConfig((c) => ({ ...c, seed: v }));
+                  }}
+                  data-battle-seed
+                />
+                <button
+                  type="button"
+                  className="bl-icon-btn"
+                  title={t('ui.lobby.randomizeSeed')}
+                  aria-label={t('ui.lobby.randomizeSeed')}
+                  onClick={() => {
+                    const s = randomSeed();
+                    setSeedInput(s);
+                    lastConfigSeed.current = s;
+                    setConfig((c) => ({ ...c, seed: s }));
+                  }}
+                  data-battle-randomize
+                >
+                  <Glyph name="d20" />
+                </button>
+              </div>
+              {field && (
+                <div className="bl-field">
+                  <label className="bl-rule">
+                    <span>{labels.weather}</span>
+                    <select
+                      data-field-weather
+                      aria-label={labels.weather}
+                      value={config.field?.weather ?? ''}
+                      onChange={(e) => {
+                        const weather = field.allowed.find((w) => w === e.currentTarget.value);
+                        setConfig((c) => ({ ...c, field: { ...c.field, weather } }));
+                      }}
+                    >
+                      <option value="">
+                        {labels.map} · {labels[field.weather]}
+                      </option>
+                      {field.allowed.map((w) => (
+                        <option key={w} value={w}>
+                          {labels[w]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {field.lair && config.mode !== 'pvp' && (
+                    <label className="bl-rule">
+                      <input
+                        type="checkbox"
+                        data-field-lair
+                        checked={!!config.field?.lair}
+                        onChange={(e) => {
+                          const lair = e.currentTarget.checked;
+                          setConfig((c) => ({ ...c, field: { ...c.field, lair } }));
+                        }}
+                      />
+                      {labels.lair}
+                    </label>
+                  )}
+                </div>
+              )}
+              {!online && canPlayBell(config) && (
+                <label className="bl-rule bl-bell">
+                  <input
+                    type="checkbox"
+                    checked={!!config.objective}
+                    onChange={(e) => {
+                      const enabled = e.currentTarget.checked;
+                      setConfig((c) => setBell(c, enabled));
+                    }}
+                  />
+                  <span title={labels.bellHint}>{labels.bell}</span>
+                </label>
+              )}
+            </fieldset>
+            <button
+              type="button"
+              aria-label={t('ui.lobby.houseRules')}
+              title={t('ui.lobby.houseRules')}
+              aria-expanded={rulesOpen}
+              onClick={() => setDrawer(rulesOpen ? null : 'rules')}
+              data-house-rules-toggle
+            >
+              <Glyph name="gear" /> <span>{t('ui.lobby.houseRules')}</span>{' '}
+              <b>
+                {activeHouseRulesCount}/{HOUSE_RULE_KEYS.length}
+              </b>
             </button>
           </div>
-
-          <div className="bl-head__title">
-            <span className="bl-eyebrow">{t('ui.lobby.eyebrow')}</span>
-            <h1>{t('ui.lobby.title')}</h1>
-          </div>
-
-          <div className="bl-head__controls">
-            {(!online || lobby) && (
-              <fieldset className="bl-seg" aria-label={t('ui.lobby.mode')} disabled={guest || busy}>
-                {BATTLE_MODES.filter((m) => !online || m === 'pvp' || m === 'coop').map((m) => (
-                  <button
-                    type="button"
-                    key={m}
-                    aria-pressed={config.mode === m}
-                    onClick={() => setConfig((c) => applyBattleMode(c, m))}
-                    data-battle-mode={m}
-                  >
-                    {t(online ? `ui.online.${m}` : `ui.lobby.mode.${m}`)}
-                  </button>
-                ))}
-              </fieldset>
-            )}
-
-            {onLang ? (
-              <fieldset className="bl-seg bl-seg--mini" aria-label={t('ui.hub.lang')}>
-                {(['ru', 'en'] as const).map((l) => (
-                  <button type="button" key={l} aria-pressed={l === lang} onClick={() => onLang(l)} data-lang-btn={l}>
-                    {l.toUpperCase()}
-                  </button>
-                ))}
-              </fieldset>
-            ) : null}
-          </div>
-        </header>
-        {online && !lobby ? (
-          <RoomBrowser room={room} t={t} />
-        ) : (
-          <div className={`bl-scroll${guest ? ' bl-review' : ''}`}>
-            <p className="bl-mobile-hint">{modeHint}</p>
-            {lobby && <RoomBanner room={room} lobby={lobby} t={t} lang={lang} />}
-            {/* Арены, атмосфера, сид и домашние правила (кнопка правил доступна и гостям) */}
-            <section className="bl-top" aria-label={t('ui.lobby.arenaSection')}>
-              <div className="bl-top__head">
-                <h2>
-                  <Glyph name="target" /> {t('ui.lobby.arenas')}
-                </h2>
-                <div className="bl-top__tools">
-                  <fieldset className="bl-editor-inline" disabled={guest || busy}>
-                    <fieldset className="bl-seg" aria-label={t('ui.hub.atmosphere')}>
-                      {PRESETS.map((p) => (
-                        <button
-                          type="button"
-                          key={p}
-                          aria-pressed={config.preset === p}
-                          onClick={() => setPreset(p)}
-                          data-preset-toggle={p}
-                        >
-                          <span aria-hidden>{p === 'sakura' ? '☀' : '☾'}</span> {t(`ui.dev.${p}`)}
-                        </button>
-                      ))}
-                    </fieldset>
-
-                    <label className="bl-difficulty">
-                      <span>{t('ui.lobby.aiDifficulty')}</span>
-                      <select
-                        data-ai-difficulty
-                        value={config.aiDifficulty ?? 'tactician'}
-                        onChange={(e) => {
-                          const aiDifficulty = AI_DIFFICULTIES.find((level) => level === e.currentTarget.value);
-                          if (aiDifficulty) setConfig((c) => ({ ...c, aiDifficulty }));
-                        }}
-                      >
-                        {AI_DIFFICULTIES.map((level) => (
-                          <option key={level} value={level}>
-                            {t(`ui.lobby.aiDifficulty.${level}`)}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-
-                    <label className="bl-seed">
-                      <span>{t('ui.lobby.seed')}</span>
-                      <input
-                        value={seedInput}
-                        aria-invalid={!seedInput.trim()}
-                        required
-                        maxLength={64}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setSeedInput(v);
-                          if (lobby && !v.trim()) return;
-                          lastConfigSeed.current = v;
-                          setConfig((c) => ({ ...c, seed: v }));
-                        }}
-                        data-battle-seed
-                      />
-                      <button
-                        type="button"
-                        className="bl-icon-btn"
-                        title={t('ui.lobby.randomizeSeed')}
-                        aria-label={t('ui.lobby.randomizeSeed')}
-                        onClick={() => {
-                          const s = randomSeed();
-                          setSeedInput(s);
-                          lastConfigSeed.current = s;
-                          setConfig((c) => ({ ...c, seed: s }));
-                        }}
-                        data-battle-randomize
-                      >
-                        <Glyph name="d20" />
-                      </button>
-                    </label>
-                  </fieldset>
-
-                  <button
-                    type="button"
-                    className="bl-btn"
-                    aria-expanded={rulesOpen}
-                    onClick={() => setRulesOpen((v) => !v)}
-                    data-house-rules-toggle
-                  >
-                    <Glyph name="gear" /> {t('ui.lobby.houseRules')} ({activeHouseRulesCount}/{HOUSE_RULE_KEYS.length})
-                  </button>
+        )}
+      </header>
+      {!showTable ? (
+        <RoomBrowser room={room} t={t} />
+      ) : (
+        <main className="bl-board">
+          {!drawer ? (
+            <section className="bl-panel bl-showcase" aria-label={t('ui.lobby.arenaSection')}>
+              <div className="bl-scene" data-weather={weather}>
+                {activeArena && <ArenaArt key={activeArena.id} id={activeArena.id} map={activeArena.customMap} />}
+                <div className="bl-scene__title">
+                  <div className="bl-crest">{t('ui.lobby.arenas')}</div>
+                  <h2>{activeArena ? arenaName(activeArena) : t('ui.lobby.err.arenaId.unknown')}</h2>
+                  {activeArena && (
+                    <div className="bl-tags">
+                      <span>
+                        {activeArena.size.w}×{activeArena.size.d} {t('ui.creator.m')}
+                      </span>
+                      <span>
+                        {t(
+                          `ui.lobby.${activeArena.customMap ? 'customArena' : activeArena.indoor ? 'indoor' : 'outdoor'}`,
+                        )}
+                      </span>
+                      <span>{t('ui.lobby.capacity', { a: alphaCap, b: betaCap })}</span>
+                      {weather && <span>{labels[weather]}</span>}
+                    </div>
+                  )}
                 </div>
               </div>
-
-              <fieldset className="bl-editor" disabled={guest || busy}>
-                <div className="bl-arenas">
-                  {arenas.map((arena) => {
-                    const selected = config.arenaId === arena.id;
-                    const caps = arenaCaps(arena);
-                    const badge = arena.customMap ? 'customArena' : arena.indoor ? 'indoor' : 'outdoor';
-                    return (
-                      <button
-                        type="button"
-                        key={arena.id}
-                        className="bl-arena"
-                        aria-pressed={selected}
-                        onClick={() => {
-                          if (config.arenaId === arena.id) return;
-                          setConfig((c) => {
-                            const autoMatchBeta = shouldAutoMatchBeta(c);
-                            if (autoMatchBeta) autoMatchCycle.current = 1;
-                            return applyArena(c, arena.id, content, { autoMatchBeta });
-                          });
-                        }}
-                        data-arena-card={arena.id}
-                      >
-                        <ArenaArt id={arena.id} />
-                        <div className="bl-arena__top">
-                          <strong className="bl-arena__name">{arenaName(arena)}</strong>
-                          <span className="bl-badge">{t(`ui.lobby.${badge}`)}</span>
-                        </div>
-                        <div className="bl-arena__meta">
-                          <span>
-                            {arena.size.w}×{arena.size.d} {t('ui.creator.m')}
-                          </span>
-                          <span>{t('ui.lobby.capacity', { a: caps.alpha, b: caps.beta })}</span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                {field && (
-                  <div className="bl-field">
-                    <label className="bl-rule">
-                      {labels.weather}
-                      <select
-                        data-field-weather
-                        value={config.field?.weather ?? ''}
-                        onChange={(e) => {
-                          const weather = field.allowed.find((w) => w === e.currentTarget.value);
-                          setConfig((c) => ({ ...c, field: { ...c.field, weather } }));
-                        }}
-                      >
-                        <option value="">
-                          {labels.map} · {labels[field.weather]}
-                        </option>
-                        {field.allowed.map((w) => (
-                          <option key={w} value={w}>
-                            {labels[w]}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {field.lair && config.mode !== 'pvp' && (
-                      <>
-                        <label className="bl-rule">
-                          <input
-                            type="checkbox"
-                            data-field-lair
-                            checked={!!config.field?.lair}
-                            onChange={(e) => {
-                              const lair = e.currentTarget.checked;
-                              setConfig((c) => ({ ...c, field: { ...c.field, lair } }));
-                            }}
-                          />
-                          {labels.lair}
-                        </label>
-                        <small>
-                          {owner ? labels.owner : labels.needsOwner}:{' '}
-                          {owner ? slotTitle(owner, t, content) : creatureName(t, field.lair.ownerTemplate)}
-                        </small>
-                        {!guest && !owner && ownerPreset && (
-                          <button
-                            className="bl-btn--sm"
-                            type="button"
-                            onClick={() => {
-                              betaManualRef.current = true;
-                              setConfig((c) => applyEncounterPreset(c, ownerPreset.templateIds, betaCap));
-                            }}
-                          >
-                            {labels.usePreset} · {t('ui.creator.levelShort', { level: ownerPreset.recommendedLevel })} ×{' '}
-                            {ownerPreset.partySize}
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-                {!online && canPlayBell(config) && (
-                  <label className="bl-rule bl-bell">
-                    <input
-                      type="checkbox"
-                      checked={!!config.objective}
-                      onChange={(e) => {
-                        const enabled = e.currentTarget.checked;
-                        setConfig((c) => setBell(c, enabled));
+              {field?.lair && config.field?.lair && (
+                <div className="bl-owner">
+                  <small>
+                    {owner ? labels.owner : labels.needsOwner}:{' '}
+                    {owner ? slotTitle(owner, t, content) : creatureName(t, field.lair.ownerTemplate)}
+                  </small>
+                  {!guest && !owner && ownerPreset && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        betaManualRef.current = true;
+                        setConfig((c) => applyEncounterPreset(c, ownerPreset.templateIds, betaCap));
                       }}
-                    />
-                    <span>
-                      <strong>{labels.bell}</strong>
-                      <small>{labels.bellHint}</small>
-                    </span>
-                  </label>
+                    >
+                      {labels.usePreset} · {t('ui.creator.levelShort', { level: ownerPreset.recommendedLevel })} ×{' '}
+                      {ownerPreset.partySize}
+                    </button>
+                  )}
+                </div>
+              )}
+              {config.objective && <small className="bl-objective">{labels.bellHint}</small>}
+              <fieldset className="bl-arenas" disabled={guest || busy} aria-label={t('ui.lobby.arenas')}>
+                {arenas.map((arena) => (
+                  <button
+                    type="button"
+                    key={arena.id}
+                    className="bl-arena"
+                    aria-pressed={config.arenaId === arena.id}
+                    onClick={() => {
+                      if (config.arenaId === arena.id) return;
+                      setConfig((c) => {
+                        const autoMatchBeta = shouldAutoMatchBeta(c);
+                        if (autoMatchBeta) autoMatchCycle.current = 1;
+                        return applyArena(c, arena.id, content, { autoMatchBeta });
+                      });
+                    }}
+                    data-arena-card={arena.id}
+                  >
+                    <ArenaArt id={arena.id} map={arena.customMap} />
+                    <strong>{arenaName(arena)}</strong>
+                  </button>
+                ))}
+              </fieldset>
+            </section>
+          ) : (
+            <section key={drawer} ref={panelRef} tabIndex={-1} className="bl-panel bl-picker">
+              <header className="bl-picker__head">
+                <h2>
+                  {rulesOpen
+                    ? t('ui.lobby.houseRules')
+                    : `${t(`ui.online.${libraryTeam ?? pickerTeam}`)} · ${libraryTeam ? labels.saved : t('ui.lobby.recruit')}`}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDrawer(null);
+                    opener.current?.focus();
+                  }}
+                  aria-label={t('ui.saves.close')}
+                >
+                  <Glyph name="close" />
+                </button>
+              </header>
+              <fieldset className="bl-picker__scroll" disabled={busy}>
+                {libraryTeam && (
+                  <SquadLibrary
+                    content={content}
+                    team={libraryTeam}
+                    config={config}
+                    lang={lang}
+                    onLoad={(next) => {
+                      if (libraryTeam === 'beta') betaManualRef.current = true;
+                      setLocalConfig(next);
+                    }}
+                  />
                 )}
-
-                {rulesOpen ? (
-                  <div className="bl-rules" data-house-rules-panel>
+                {rulesOpen && (
+                  <fieldset className="bl-rules" disabled={guest} data-house-rules-panel>
                     {HOUSE_RULE_KEYS.map((key) => (
                       <label className="bl-rule" key={key}>
                         <input
@@ -646,146 +722,253 @@ export function BattleLobby(props: BattleLobbyProps) {
                         <span>{t(`ui.lobby.hr.${key}`)}</span>
                       </label>
                     ))}
-                  </div>
-                ) : null}
-              </fieldset>
-            </section>
-
-            <fieldset className="bl-editor" disabled={busy}>
-              {/* Две тактические колонки: Отряд А и Отряд Б */}
-              <div className="bl-teams">
-                {/* КОМАНДА АЛЬФА */}
-                <section
-                  className="bl-panel bl-team bl-team--alpha"
-                  data-team="alpha"
-                  aria-label={t('ui.lobby.teamAlpha')}
-                >
-                  <header className="bl-team__head">
-                    <div>
-                      <h2>
-                        <Glyph name="shield" /> {t('ui.lobby.teamAlpha')}
-                      </h2>
-                      <span className="bl-team__count">
-                        {config.alpha.length} / {alphaCap} · {t('ui.lobby.hp')}
-                        {'\u00A0'}
-                        {alphaSummary.totalHp}
-                      </span>
-                    </div>
-                    <div className="bl-team__head-actions">
-                      {(!guest || myTeam === 'alpha') && (
-                        <button type="button" className="bl-btn bl-btn--sm" onClick={openCreator} data-open-creator>
-                          + {t('ui.lobby.createChar')}
-                        </button>
+                  </fieldset>
+                )}
+                {drawer === 'beta' && (!guest || myTeam === 'beta') && (
+                  <>
+                    <fieldset className="bl-picker__tabs" aria-label={t('ui.lobby.betaSource')}>
+                      {(['encounters', 'bestiary', 'heroes'] as const).map((tab) =>
+                        (tab === 'heroes' && config.mode !== 'pvp') || (guest && tab !== 'heroes') ? null : (
+                          <button
+                            type="button"
+                            key={tab}
+                            data-beta-tab={tab}
+                            aria-pressed={betaTab === tab}
+                            onClick={() => {
+                              setEnemyQuery('');
+                              setBetaTab(tab);
+                            }}
+                          >
+                            {t(tab === 'encounters' ? 'ui.lobby.encounters' : `ui.lobby.source.${tab}`)}
+                          </button>
+                        ),
                       )}
-                      <button
-                        type="button"
-                        className="bl-btn bl-btn--sm bl-btn--ghost"
-                        disabled={guest || busy || config.alpha.length === 0}
-                        onClick={() => setConfig((c) => clearTeam(c, 'alpha'))}
-                      >
-                        {t('ui.lobby.clear')}
-                      </button>
-                    </div>
-                  </header>
-
-                  {library('alpha')}
-                  <SlotList
-                    team="alpha"
-                    slots={config.alpha}
-                    members={lobby?.members}
-                    mode={config.mode}
-                    t={t}
-                    onController={(slotId, ctrl) => setConfig((c) => setSlotController(c, 'alpha', slotId, ctrl))}
-                    guestId={guest ? room.playerId : undefined}
-                    onRemove={(slotId) =>
-                      guest
-                        ? room.removeOwnSlot(slotId)
-                        : setConfig((c) => maybeRebalanceBeta(removeSlot(c, 'alpha', slotId)))
-                    }
-                  />
-
-                  <button
-                    type="button"
-                    className="bl-recruit"
-                    disabled={guest && myTeam !== 'alpha'}
-                    aria-expanded={drawer === 'alpha'}
-                    onClick={() => setDrawer(drawer === 'alpha' ? null : 'alpha')}
-                  >
-                    {drawer === 'alpha' ? '−' : '+'} {t('ui.lobby.recruit')}
-                  </button>
-                  {drawer === 'alpha' && (!guest || myTeam === 'alpha') && (
-                    <div className="bl-picker">
+                    </fieldset>
+                    {betaTab === 'encounters' && !guest ? (
+                      <div className="bl-presets">
+                        <div className="bl-presets__row">
+                          {encounterPresets.map((ep) => (
+                            <button
+                              type="button"
+                              key={ep.id}
+                              className="bl-pill"
+                              onClick={() => {
+                                betaManualRef.current = true;
+                                setConfig((c) => applyEncounterPreset(c, ep.templateIds, betaCap));
+                                setDrawer(null);
+                              }}
+                              data-encounter-preset={ep.id}
+                              data-tier={ep.tier}
+                              title={ep.templateIds.map((id) => creatureName(t, id)).join(' · ')}
+                            >
+                              {t.has(`ui.lobby.enc.${ep.id}`) ? t(`ui.lobby.enc.${ep.id}`) : t(ep.nameKey)}
+                              <span className="bl-badge bl-badge--gold">
+                                {t('ui.creator.levelShort', { level: ep.recommendedLevel })} × {ep.partySize}
+                              </span>
+                              <small>
+                                {ep.templateIds.length > betaCap
+                                  ? t('ui.lobby.truncated', { n: betaCap, total: ep.templateIds.length })
+                                  : `${labels.foes}: ${ep.templateIds.length}`}
+                              </small>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    ) : betaTab === 'bestiary' && !guest ? (
+                      <>
+                        <label className="bl-search">
+                          <Glyph name="search" />
+                          <input
+                            type="search"
+                            aria-label={t('ui.lobby.source.bestiary')}
+                            placeholder={t('ui.lobby.source.bestiary')}
+                            value={enemyQuery}
+                            onChange={(e) => setEnemyQuery(e.target.value)}
+                          />
+                        </label>
+                        <div className="bl-bestiary">
+                          {enemies
+                            .filter((enemy) =>
+                              `${t(enemy.nameKey)} ${formatCr(enemy.cr)}`
+                                .toLowerCase()
+                                .includes(enemyQuery.trim().toLowerCase()),
+                            )
+                            .map((enemy) => (
+                              <button
+                                type="button"
+                                key={enemy.id}
+                                className="bl-enemy"
+                                disabled={config.beta.length >= betaCap}
+                                onClick={() => addHeroTemplate('beta', enemy.templateId)}
+                                data-bestiary-enemy={enemy.id}
+                              >
+                                <Avatar portrait={enemy.portrait} />
+                                <span className="bl-enemy__top">
+                                  <strong>{t(enemy.nameKey)}</strong>
+                                  <span className="bl-badge bl-badge--gold">
+                                    {t('ui.lobby.cr')}
+                                    {'\u00A0'}
+                                    {formatCr(enemy.cr)}
+                                  </span>
+                                </span>
+                                <span className="bl-enemy__stats">
+                                  <span>
+                                    {t('ui.lobby.hp')}
+                                    {'\u00A0'}
+                                    {enemy.hp}
+                                  </span>
+                                  <span>
+                                    {t('ui.creator.acShort')}
+                                    {'\u00A0'}
+                                    {enemy.ac}
+                                  </span>
+                                  <span className={`bl-role bl-role--${enemy.role}`}>
+                                    {t.has(`ui.lobby.role.${enemy.role}`)
+                                      ? t(`ui.lobby.role.${enemy.role}`)
+                                      : enemy.role}
+                                  </span>
+                                </span>
+                              </button>
+                            ))}
+                        </div>
+                      </>
+                    ) : null}
+                  </>
+                )}
+                {pickerTeam &&
+                  (!guest || myTeam === pickerTeam) &&
+                  (pickerTeam === 'alpha' || betaTab === 'heroes') && (
+                    <>
                       <div className="bl-picker__tabs" role="tablist">
                         {HERO_PICKER_TABS.map((tabId) => (
                           <button
                             type="button"
                             role="tab"
                             key={tabId}
-                            aria-selected={alphaTab === tabId}
+                            aria-selected={heroTab === tabId}
                             className="bl-tab"
-                            onClick={() => setAlphaTab(tabId)}
-                            data-alpha-tab={tabId}
+                            onClick={() => (pickerTeam === 'alpha' ? setAlphaTab(tabId) : setBetaHeroTab(tabId))}
+                            data-alpha-tab={pickerTeam === 'alpha' ? tabId : undefined}
+                            data-beta-hero-tab={pickerTeam === 'beta' ? tabId : undefined}
                           >
                             {t(tabId === 'heroes' ? 'ui.lobby.academyHeroes' : `ui.lobby.source.${tabId}`)}
                             {tabId === 'roster' ? ` (${roster.length})` : null}
                           </button>
                         ))}
                       </div>
-
                       <HeroPickerBody
-                        tab={alphaTab}
+                        tab={heroTab}
                         roster={roster}
-                        archetypeLevel={archetypeLevel}
-                        setArchetypeLevel={setArchetypeLevel}
-                        heroLevel={heroLevel}
-                        setHeroLevel={setHeroLevel}
-                        disabled={config.alpha.length >= alphaCap}
+                        archetypeLevel={pickerTeam === 'alpha' ? archetypeLevel : betaArchetypeLevel}
+                        setArchetypeLevel={pickerTeam === 'alpha' ? setArchetypeLevel : setBetaArchetypeLevel}
+                        heroLevel={pickerTeam === 'alpha' ? heroLevel : betaHeroLevel}
+                        setHeroLevel={pickerTeam === 'alpha' ? setHeroLevel : setBetaHeroLevel}
+                        disabled={config[pickerTeam].length >= (pickerTeam === 'alpha' ? alphaCap : betaCap)}
                         t={t}
-                        onAddCustom={(d) => addCustomDraft('alpha', d)}
-                        onAddArchetype={(id, level, displayName) => addArchetype('alpha', id, level, displayName)}
+                        onAddCustom={(d) => addCustomDraft(pickerTeam, d)}
+                        onAddArchetype={(id, level, displayName) => addArchetype(pickerTeam, id, level, displayName)}
                         onOpenCreator={openCreator}
                       />
-                    </div>
+                    </>
                   )}
-                </section>
-                <span className="bl-vs" aria-hidden>
-                  VS
-                </span>
-                <section
-                  className="bl-panel bl-team bl-team--beta"
-                  data-team="beta"
-                  aria-label={t('ui.lobby.teamBeta')}
-                >
-                  <header className="bl-team__head">
-                    <div>
-                      <h2>
-                        <Glyph name="skull" /> {t('ui.lobby.teamBeta')}
-                      </h2>
-                      <span className="bl-team__count">
-                        {config.beta.length} / {betaCap} · {t('ui.lobby.hp')}
-                        {'\u00A0'}
-                        {betaSummary.totalHp}
-                        {betaSummary.totalCr !== undefined
-                          ? ` · ${t('ui.lobby.cr')}\u00A0${t.num(betaSummary.totalCr, 2)}`
-                          : ''}
-                      </span>
-                    </div>
-                    <div className="bl-team__head-actions">
-                      {guest && myTeam === 'beta' && (
-                        <button type="button" className="bl-btn bl-btn--sm" onClick={openCreator} data-open-creator>
-                          + {t('ui.lobby.createChar')}
-                        </button>
+              </fieldset>
+            </section>
+          )}
+          {(['alpha', 'beta'] as const).map((team) => {
+            const alpha = team === 'alpha';
+            const summary = alpha ? alphaSummary : betaSummary;
+            const title = t(alpha ? 'ui.lobby.teamAlpha' : 'ui.lobby.teamBeta');
+            return (
+              <fieldset
+                key={team}
+                className={`bl-panel bl-team bl-team--${team}`}
+                disabled={busy}
+                data-team={team}
+                aria-label={title}
+              >
+                <header className="bl-team__head">
+                  <Glyph name={alpha ? 'shield' : 'skull'} />
+                  <div>
+                    <small>{alpha ? labels.allies : labels.opponents}</small>
+                    <h2>{title}</h2>
+                  </div>
+                  <button
+                    type="button"
+                    className="bl-btn--ghost"
+                    disabled={guest || !summary.count}
+                    onClick={() => {
+                      if (!alpha) betaManualRef.current = true;
+                      setConfig((c) => clearTeam(c, team));
+                    }}
+                  >
+                    {t('ui.lobby.clear')}
+                  </button>
+                </header>
+                <div className="bl-team__count" aria-live="polite">
+                  <b>
+                    {summary.count} / {alpha ? alphaCap : betaCap}
+                  </b>
+                  <span>
+                    {t('ui.lobby.hp')} {summary.totalHp}
+                  </span>
+                  {alpha
+                    ? levelRange && (
+                        <span>
+                          {t('ui.lobby.lvl')} {levelRange}
+                        </span>
+                      )
+                    : summary.totalCr !== undefined && (
+                        <span>
+                          {t('ui.lobby.cr')} {t.num(summary.totalCr, 2)}
+                        </span>
                       )}
+                </div>
+                <SlotList
+                  team={team}
+                  slots={config[team]}
+                  members={lobby?.members}
+                  mode={config.mode}
+                  t={t}
+                  onController={(slotId, ctrl) => setConfig((c) => setSlotController(c, team, slotId, ctrl))}
+                  guestId={guest ? room.playerId : undefined}
+                  onRemove={(slotId) => {
+                    if (guest) return room.removeOwnSlot(slotId);
+                    if (!alpha) betaManualRef.current = true;
+                    setConfig((c) => {
+                      const next = removeSlot(c, team, slotId);
+                      return alpha ? maybeRebalanceBeta(next) : next;
+                    });
+                  }}
+                />
+                <div className="bl-team__tools">
+                  <button
+                    type="button"
+                    className="bl-recruit"
+                    disabled={guest && myTeam !== team}
+                    aria-expanded={drawer === team}
+                    onClick={() => {
+                      if (guest && !alpha) setBetaTab('heroes');
+                      setEnemyQuery('');
+                      setDrawer(drawer === team ? null : team);
+                    }}
+                  >
+                    {drawer === team ? '−' : '+'} {t('ui.lobby.recruit')}
+                  </button>
+                  {(guest ? myTeam === team : alpha) && (
+                    <button type="button" onClick={openCreator} data-open-creator>
+                      <Glyph name="star" /> {t('ui.lobby.createChar')}
+                    </button>
+                  )}
+                  {!alpha && !guest && (
+                    <>
                       <button
                         type="button"
-                        className="bl-btn bl-btn--sm bl-btn--automatch"
-                        disabled={guest || busy || config.alpha.length === 0}
+                        disabled={!config.alpha.length}
                         title={t('ui.lobby.autoMatchTitle')}
                         onClick={() => {
                           betaManualRef.current = false;
-                          const cycle = autoMatchCycle.current;
-                          autoMatchCycle.current += 1;
-                          setConfig((c) => autoMatchBetaTeam(c, content, { variation: cycle }));
+                          const variation = autoMatchCycle.current++;
+                          setConfig((c) => autoMatchBetaTeam(c, content, { variation }));
                         }}
                         data-auto-match-enemies
                       >
@@ -793,197 +976,25 @@ export function BattleLobby(props: BattleLobbyProps) {
                       </button>
                       <button
                         type="button"
-                        className="bl-btn bl-btn--sm bl-btn--ghost"
-                        disabled={guest || config.beta.length === 0}
+                        aria-expanded={drawer === 'beta' && betaTab === 'encounters'}
                         onClick={() => {
-                          betaManualRef.current = true;
-                          setConfig((c) => clearTeam(c, 'beta'));
+                          setDrawer(drawer === 'beta' && betaTab === 'encounters' ? null : 'beta');
+                          setBetaTab('encounters');
                         }}
                       >
-                        {t('ui.lobby.clear')}
+                        <Glyph name="scroll" /> {labels.presets}
                       </button>
-                    </div>
-                  </header>
-
-                  {config.mode !== 'pvp' && budget.high > 0 && budget.xp > budget.high && (
-                    <div className="bl-budget" role="status" data-over-budget>
-                      <Glyph name="warning" /> {labels.high}: {budget.xp} / {budget.high} {labels.xp}
-                    </div>
+                    </>
                   )}
-                  {library('beta')}
-                  <SlotList
-                    team="beta"
-                    slots={config.beta}
-                    members={lobby?.members}
-                    mode={config.mode}
-                    t={t}
-                    onController={(slotId, ctrl) => setConfig((c) => setSlotController(c, 'beta', slotId, ctrl))}
-                    guestId={guest ? room.playerId : undefined}
-                    onRemove={(slotId) => {
-                      if (guest) return room.removeOwnSlot(slotId);
-                      betaManualRef.current = true;
-                      setConfig((c) => removeSlot(c, 'beta', slotId));
-                    }}
-                  />
-
-                  <button
-                    type="button"
-                    className="bl-recruit"
-                    disabled={guest && myTeam !== 'beta'}
-                    aria-expanded={drawer === 'beta'}
-                    onClick={() => {
-                      if (guest) setBetaTab('heroes');
-                      setDrawer(drawer === 'beta' ? null : 'beta');
-                    }}
-                  >
-                    {drawer === 'beta' ? '−' : '+'} {t('ui.lobby.recruit')}
-                  </button>
-                  {drawer === 'beta' && (!guest || myTeam === 'beta') && (
-                    <div className="bl-picker">
-                      <fieldset className="bl-picker__tabs" aria-label={t('ui.lobby.betaSource')}>
-                        {(['encounters', 'bestiary', 'heroes'] as const).map((tab) =>
-                          (tab === 'heroes' && config.mode !== 'pvp') || (guest && tab !== 'heroes') ? null : (
-                            <button
-                              type="button"
-                              key={tab}
-                              data-beta-tab={tab}
-                              aria-pressed={betaTab === tab}
-                              onClick={() => setBetaTab(tab)}
-                            >
-                              {t(tab === 'encounters' ? 'ui.lobby.encounters' : `ui.lobby.source.${tab}`)}
-                            </button>
-                          ),
-                        )}
-                      </fieldset>
-                      {betaTab === 'encounters' && !guest ? (
-                        <div className="bl-presets">
-                          <div className="bl-presets__row">
-                            {encounterPresets.map((ep) => (
-                              <button
-                                type="button"
-                                key={ep.id}
-                                className="bl-pill"
-                                onClick={() => {
-                                  betaManualRef.current = true;
-                                  setConfig((c) => applyEncounterPreset(c, ep.templateIds, betaCap));
-                                }}
-                                data-encounter-preset={ep.id}
-                                data-tier={ep.tier}
-                                title={ep.templateIds.map((id) => creatureName(t, id)).join(' · ')}
-                              >
-                                {t.has(`ui.lobby.enc.${ep.id}`) ? t(`ui.lobby.enc.${ep.id}`) : t(ep.nameKey)}
-                                <span className="bl-badge bl-badge--gold">
-                                  {t('ui.creator.levelShort', { level: ep.recommendedLevel })} × {ep.partySize}
-                                </span>
-                                <small>
-                                  {ep.templateIds.length > betaCap
-                                    ? t('ui.lobby.truncated', { n: betaCap, total: ep.templateIds.length })
-                                    : `${labels.foes}: ${ep.templateIds.length}`}
-                                </small>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      ) : betaTab === 'bestiary' && !guest ? (
-                        <div className="bl-bestiary">
-                          {enemies.map((enemy) => (
-                            <button
-                              type="button"
-                              key={enemy.id}
-                              className="bl-enemy"
-                              disabled={config.beta.length >= betaCap}
-                              onClick={() => addHeroTemplate('beta', enemy.templateId)}
-                              data-bestiary-enemy={enemy.id}
-                            >
-                              <Avatar portrait={enemy.portrait} />
-                              <span className="bl-enemy__top">
-                                <strong>{t(enemy.nameKey)}</strong>
-                                <span className="bl-badge bl-badge--gold">
-                                  {t('ui.lobby.cr')}
-                                  {'\u00A0'}
-                                  {formatCr(enemy.cr)}
-                                </span>
-                              </span>
-                              <span className="bl-enemy__stats">
-                                <span>
-                                  {t('ui.lobby.hp')}
-                                  {'\u00A0'}
-                                  {enemy.hp}
-                                </span>
-                                <span>
-                                  {t('ui.creator.acShort')}
-                                  {'\u00A0'}
-                                  {enemy.ac}
-                                </span>
-                                <span className={`bl-role bl-role--${enemy.role}`}>
-                                  {t.has(`ui.lobby.role.${enemy.role}`) ? t(`ui.lobby.role.${enemy.role}`) : enemy.role}
-                                </span>
-                              </span>
-                            </button>
-                          ))}
-                        </div>
-                      ) : (
-                        <div>
-                          <div className="bl-picker__tabs" role="tablist">
-                            {HERO_PICKER_TABS.map((tabId) => (
-                              <button
-                                type="button"
-                                role="tab"
-                                key={tabId}
-                                aria-selected={betaHeroTab === tabId}
-                                className="bl-tab"
-                                onClick={() => setBetaHeroTab(tabId)}
-                                data-beta-hero-tab={tabId}
-                              >
-                                {t(tabId === 'heroes' ? 'ui.lobby.academyHeroes' : `ui.lobby.source.${tabId}`)}
-                                {tabId === 'roster' ? ` (${roster.length})` : null}
-                              </button>
-                            ))}
-                          </div>
-                          <HeroPickerBody
-                            tab={betaHeroTab}
-                            roster={roster}
-                            archetypeLevel={betaArchetypeLevel}
-                            setArchetypeLevel={setBetaArchetypeLevel}
-                            heroLevel={betaHeroLevel}
-                            setHeroLevel={setBetaHeroLevel}
-                            disabled={config.beta.length >= betaCap}
-                            t={t}
-                            onAddCustom={(d) => addCustomDraft('beta', d)}
-                            onAddArchetype={(id, level, displayName) => addArchetype('beta', id, level, displayName)}
-                            onOpenCreator={openCreator}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </section>
-              </div>
-            </fieldset>
-          </div>
-        )}
-      </div>
-      {(!online || lobby) && (
+                  {library(team)}
+                </div>
+              </fieldset>
+            );
+          })}
+        </main>
+      )}
+      {showTable && (
         <footer className="bl-launch">
-          <nav className="bl-jumps" aria-label={t('ui.lobby.title')}>
-            {lobby && (
-              <button type="button" onClick={() => pageRef.current?.scrollTo(0, 0)} aria-label={t('ui.online.title')}>
-                <Glyph name="crown" /> {lobby.members.filter((member) => member.ready).length}/{lobby.members.length}
-              </button>
-            )}
-            <button type="button" onClick={() => pageRef.current?.querySelector('.bl-top')?.scrollIntoView()}>
-              <Glyph name="target" /> {t('ui.lobby.arenas')}
-            </button>
-            {(['alpha', 'beta'] as const).map((side) => (
-              <button
-                key={side}
-                type="button"
-                onClick={() => pageRef.current?.querySelector(`[data-team="${side}"]`)?.scrollIntoView()}
-              >
-                {t(`ui.online.${side}`)} <b>{config[side].length}</b>
-              </button>
-            ))}
-          </nav>
           <div className="bl-launch__summary">
             <div className="bl-launch__vs">
               <span className="bl-launch__side bl-launch__side--alpha">
@@ -1001,12 +1012,22 @@ export function BattleLobby(props: BattleLobbyProps) {
               </span>
             </div>
             <div className="bl-launch__meta">
-              <span>{activeArena ? arenaName(activeArena) : t('ui.lobby.arenas')}</span>
-              <span>·</span>
-              <span>{t(online ? `ui.online.${config.mode}` : `ui.lobby.mode.${config.mode}`)}</span>
-              <span>·</span>
-              <span>{modeHint}</span>
+              {activeArena && (!activeArena.customMap || drawer) && <span>{arenaName(activeArena)}</span>}
+              <span>{modeName}</span>
+              {levelRange && (
+                <span>
+                  {t('ui.lobby.lvl')} {levelRange}
+                </span>
+              )}
+              <span>
+                {t('ui.lobby.ctrl.ai')}: {t(`ui.lobby.aiDifficulty.${config.aiDifficulty ?? 'tactician'}`)}
+              </span>
             </div>
+            {config.mode !== 'pvp' && budget.high > 0 && budget.xp > budget.high && (
+              <div className="bl-budget" role="status" data-over-budget>
+                <Glyph name="warning" /> {labels.high}: {budget.xp} / {budget.high} {labels.xp}
+              </div>
+            )}
             {!canLaunch ? (
               <div className="bl-launch__errors" role="alert" data-lobby-errors>
                 {overCapacity && <span>{t('ui.lobby.overCapacity', { a: alphaCap, b: betaCap })}</span>}
@@ -1019,8 +1040,9 @@ export function BattleLobby(props: BattleLobbyProps) {
             ) : null}
           </div>
 
+          <small className="bl-mode-hint">{modeHint}</small>
           {lobby ? (
-            <div className="bl-top__tools bl-room-actions">
+            <div className="bl-room-actions">
               {hasUnsyncedDraft ? (
                 <button
                   type="button"
@@ -1047,7 +1069,7 @@ export function BattleLobby(props: BattleLobbyProps) {
               }}
               data-battle-start
             >
-              <Glyph name="sword" /> {t('ui.lobby.startBattle')}
+              {labels.start} <span aria-hidden>⚔︎</span>
             </button>
           )}
         </footer>
@@ -1132,16 +1154,10 @@ function SquadLibrary({
     );
   };
   return (
-    <details
-      className="bl-library"
-      data-squad-library={team}
-      onToggle={(e) => {
-        if (e.currentTarget.open) setLibrary(readSquads());
-      }}
-    >
-      <summary>
+    <div className="bl-library" data-squad-library={team}>
+      <h2>
         <Glyph name="book" /> {wt(lang, 'library')} · {library?.length ?? '—'}
-      </summary>
+      </h2>
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -1186,7 +1202,7 @@ function SquadLibrary({
         </button>
       </div>
       <small role="status">{library ? status : wt(lang, 'libraryError')}</small>
-    </details>
+    </div>
   );
 }
 

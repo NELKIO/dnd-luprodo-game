@@ -34,7 +34,10 @@ export function RoomBrowser({ room, t }: RoomProps) {
     void room.connect(nickname, target);
   }
   return (
-    <div className="bl-directory">
+    <main className="bl-panel bl-directory">
+      <div className="bl-crest" aria-hidden>
+        <Glyph name="crown" />
+      </div>
       <h2>
         <Glyph name="shield" />
         {t('ui.online.title')}
@@ -45,14 +48,14 @@ export function RoomBrowser({ room, t }: RoomProps) {
         </p>
       )}
       {busy ? (
-        <div className="bl-panel bl-top__head">
+        <div className="bl-top__head">
           <span role="status">{t('ui.online.connecting')}</span>
           <button type="button" onClick={() => room.leave()}>
             {t('ui.online.cancel')}
           </button>
         </div>
       ) : (
-        <section className="bl-panel bl-identity">
+        <section className="bl-identity">
           <label>
             {t('ui.online.name')}
             <input
@@ -74,24 +77,27 @@ export function RoomBrowser({ room, t }: RoomProps) {
               if (invite) enter(invite);
             }}
           >
-            <input
-              aria-label={t('ui.online.code')}
-              value={code}
-              autoComplete="off"
-              autoCapitalize="off"
-              autoCorrect="off"
-              spellCheck={false}
-              enterKeyHint="go"
-              placeholder={t('ui.online.paste')}
-              onChange={(e) => setCode(e.target.value)}
-            />
+            <label>
+              {t('ui.online.code')}
+              <input
+                aria-label={t('ui.online.code')}
+                value={code}
+                autoComplete="off"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                enterKeyHint="go"
+                placeholder={t('ui.online.paste')}
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </label>
             <button type="submit" disabled={!invite}>
               {t('ui.online.join')}
             </button>
           </form>
         </section>
       )}
-    </div>
+    </main>
   );
 }
 
@@ -132,14 +138,14 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
     return () => clearTimeout(timer);
   }, [copy]);
   return (
-    <section className="bl-panel bl-room">
+    <section className="bl-room">
       <div className="bl-top__head">
         <div className="bl-top__tools">
           <span className={`bl-light bl-light--${route === 'absent' ? 'offline' : connection}`} role="status">
             {t(`ui.online.${connection === 'online' ? route : connection}`)}
           </span>
           <span>
-            {t('ui.online.code')}{' '}
+            <span className="bl-code-label">{t('ui.online.code')} </span>
             <strong className="bl-code">{formatCode(lobby.roomId, lobby.roomId.length / 2)}</strong>
           </span>
           <button type="button" className="bl-invite" disabled={!url} onClick={copyInvite} aria-live="polite">
@@ -166,7 +172,7 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
         />
       )}
       {weather && (
-        <div role="status" data-room-field>
+        <div className="bl-room__field" role="status" data-room-field>
           {labels.weather}: {labels[weather]}
           {owner &&
             owner.source.kind === 'template' &&
@@ -236,7 +242,7 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
 export function RoomActions({ room, lobby, t, disabled }: RoomProps & { lobby: RoomLobbyState; disabled: boolean }) {
   const me = lobby.members.find((m) => m.playerId === room.playerId);
   return (
-    <div className="bl-top__tools bl-room-actions">
+    <>
       <button
         type="button"
         aria-pressed={!!me?.ready}
@@ -257,6 +263,6 @@ export function RoomActions({ room, lobby, t, disabled }: RoomProps & { lobby: R
           {t('ui.online.start')}
         </button>
       )}
-    </div>
+    </>
   );
 }

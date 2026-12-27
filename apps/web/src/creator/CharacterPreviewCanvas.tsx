@@ -1,42 +1,20 @@
-/**
- * Сцена-вертушка персонажа редактора. Если `@luprodo/scene3d` экспортирует `createCharacterPreviewStage` и есть WebGL —
- * монтируется 3D-превью (внешность и снаряжение обновляются на лету, размер — по `ResizeObserver`); иначе (нет GPU,
- * экспорт ещё не готов, сцена упала) — стилизованная карточка: портрет + силуэт в цветах внешности.
- */
+/** Live turntable with a draggable silhouette when WebGL is unavailable. */
 import type { CharacterAppearance, CharacterDraft } from '@luprodo/game';
 import type { Translate } from '@luprodo/ui';
-import { type CSSProperties, type PointerEvent as ReactPointerEvent, useEffect, useRef, useState } from 'react';
-import { ASSETS_BASE } from '../baseUrl';
+import { useEffect, useRef, useState } from 'react';
 import { portraitUrl } from '../content';
+import type { createAtelier } from './atelierStage';
+import { creatorLabel } from './creatorLabels';
 
 type Equipment = CharacterDraft['equipment'];
 
-interface PreviewStage {
-  setAppearance(a: CharacterAppearance): void;
-  setEquipment(e: Equipment): void;
-  resize(w: number, h: number): void;
-  dispose(): void;
-}
-type CreateStage = (
-  container: HTMLElement,
-  opts: { initial: CharacterAppearance; equipment: Equipment; assetsBase: string },
-) => PreviewStage | Promise<PreviewStage>;
+type PreviewStage = ReturnType<typeof createAtelier>;
 
 export type PreviewMode = 'loading' | 'stage' | 'fallback';
 
 export function hasWebGL(): boolean {
   if (typeof window === 'undefined') return false;
   return typeof window.WebGL2RenderingContext === 'function' || typeof window.WebGLRenderingContext === 'function';
-}
-
-async function loadCreateStage(): Promise<CreateStage | null> {
-  try {
-    const mod: Record<string, unknown> = await import('@luprodo/scene3d');
-    const fn = 'createCharacterPreviewStage' in mod ? mod.createCharacterPreviewStage : undefined;
-    return typeof fn === 'function' ? (fn as CreateStage) : null;
-  } catch {
-    return null;
-  }
 }
 
 export interface CharacterPreviewCanvasProps {
@@ -49,7 +27,13 @@ export interface CharacterPreviewCanvasProps {
 
 export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, t }: CharacterPreviewCanvasProps) {
   const hostRef = useRef<HTMLDivElement>(null);
-  const stageRef = useRef<PreviewStage | null>(null);
+  const stageRef = useRef<PreviewStage>(null);
+  const [yaw, setYaw] = useState(-14);
+  const drag = useRef<number | null>(null);
+  const rotate = (delta: number) => {
+    if (stageRef.current) stageRef.current.rotate(delta);
+    else setYaw((y) => Math.max(-55, Math.min(55, y + delta * 55)));
+  };
   const latest = useRef({ appearance, equipment });
   latest.current = { appearance, equipment };
   const [mode, setMode] = useState<PreviewMode>('loading');
@@ -65,6 +49,7 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
       if (disposed) return;
       ro?.disconnect();
       ro = undefined;
+      boundCanvas?.removeEventListener('webglcontextlost', onContextLost);
       stageRef.current?.dispose();
       stageRef.current = null;
       setMode('fallback');
@@ -74,19 +59,11 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
       return;
     }
     void (async () => {
-      const create = await loadCreateStage();
-      if (disposed) return;
-      if (!create) {
-        setMode('fallback');
-        return;
-      }
       try {
+        const { createAtelier } = await import('./atelierStage');
+        if (disposed) return;
         const { appearance: initial, equipment: eq } = latest.current;
-        const stage = await create(host, { initial, equipment: eq, assetsBase: ASSETS_BASE });
-        if (disposed) {
-          stage?.dispose();
-          return;
-        }
+        const stage = createAtelier(host, initial, eq);
         const canvas = host.querySelector('canvas');
         if (!stage || !canvas) {
           stage?.dispose();
@@ -96,9 +73,6 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
         boundCanvas = canvas;
         canvas.addEventListener('webglcontextlost', onContextLost);
         stageRef.current = stage;
-        stage.setAppearance(latest.current.appearance);
-        stage.setEquipment(latest.current.equipment);
-        stage.resize(host.clientWidth, host.clientHeight);
         ro = new ResizeObserver(() => stage.resize(host.clientWidth, host.clientHeight));
         ro.observe(host);
         setMode('stage');
@@ -124,62 +98,49 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
   }, [equipment]);
 
   return (
-    <div className="cc-stage" data-preview-mode={mode} style={stageVars(appearance)}>
+    <div className="cc-stage" data-preview-mode={mode}>
       <div className="cc-stage__glow" aria-hidden />
-      <div className="cc-stage__host" ref={hostRef} />
-      {mode === 'stage' ? null : <FallbackFigure appearance={appearance} loading={mode === 'loading'} />}
+      <div
+        className="cc-stage__host"
+        ref={hostRef}
+        onPointerDown={(e) => {
+          drag.current = e.clientX;
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (drag.current !== null) {
+            rotate((e.clientX - drag.current) * 0.012);
+            drag.current = e.clientX;
+          }
+        }}
+        onLostPointerCapture={() => {
+          drag.current = null;
+        }}
+      >
+        {mode !== 'stage' && (
+          <div className="cc-fallback" data-preview-fallback>
+            <div className="cc-fallback__figure" style={{ transform: `rotateY(${yaw}deg)` }}>
+              <Silhouette a={appearance} />
+            </div>
+          </div>
+        )}
+      </div>
       <div className="cc-stage__plate">
         <strong>{name || '—'}</strong>
         {subtitle ? <span>{subtitle}</span> : null}
       </div>
-      <span className="cc-stage__hint" data-preview-hint>
-        <span aria-hidden>⟲</span> {mode === 'stage' ? t('ui.creator.preview.drag') : t('ui.creator.preview.fallback')}
-      </span>
-    </div>
-  );
-}
-
-const stageVars = (a: CharacterAppearance) =>
-  ({
-    '--cc-cloak': a.cloakColor,
-    '--cc-accent': a.accentColor,
-    '--cc-primary': a.outfitPrimary,
-  }) as CSSProperties;
-
-/** Запасное превью: портрет-карта и силуэт (кожа, причёска, одежда, плащ, телосложение и рост) с поворотом мышью. */
-function FallbackFigure({ appearance: a, loading }: { appearance: CharacterAppearance; loading: boolean }) {
-  const [yaw, setYaw] = useState(-14);
-  const drag = useRef<{ x: number; yaw: number } | null>(null);
-  const onDown = (e: ReactPointerEvent<HTMLDivElement>) => {
-    drag.current = { x: e.clientX, yaw };
-    e.currentTarget.setPointerCapture(e.pointerId);
-  };
-  const onMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (!drag.current) return;
-    setYaw(Math.max(-55, Math.min(55, drag.current.yaw + (e.clientX - drag.current.x) * 0.4)));
-  };
-  const onUp = () => {
-    drag.current = null;
-  };
-  const src = portraitUrl(a.portraitId);
-  return (
-    <div
-      className={`cc-fallback ${loading ? 'cc-fallback--loading' : ''}`}
-      onPointerDown={onDown}
-      onPointerMove={onMove}
-      onPointerUp={onUp}
-      onPointerCancel={onUp}
-      data-preview-fallback
-    >
-      {src ? (
-        <figure className="cc-fallback__card">
-          <img src={src} alt="" draggable={false} />
-        </figure>
-      ) : null}
-      <div className="cc-fallback__figure" style={{ transform: `rotateY(${yaw}deg)` }}>
-        <Silhouette a={a} />
+      <div className="cc-turn">
+        <button type="button" aria-label={creatorLabel(t, 'left')} onClick={() => rotate(-Math.PI / 4)}>
+          ↶
+        </button>
+        <img alt="" src={portraitUrl(appearance.portraitId)} draggable={false} />
+        <button type="button" aria-label={creatorLabel(t, 'right')} onClick={() => rotate(Math.PI / 4)}>
+          ↷
+        </button>
       </div>
-      <div className="cc-fallback__pedestal" aria-hidden />
+      <span className="cc-stage__hint" data-preview-hint>
+        {mode === 'stage' ? t('ui.creator.preview.drag') : t('ui.creator.preview.fallback')}
+      </span>
     </div>
   );
 }
@@ -197,6 +158,10 @@ const SPECIES_SILHOUETTE: Record<string, { h: number; w: number }> = {
   halfling: { h: 0.72, w: 0.88 },
   tiefling: { h: 1.02, w: 0.96 },
   gnome: { h: 0.7, w: 0.9 },
+  dragonborn: { h: 1.1, w: 1.12 },
+  goliath: { h: 1.17, w: 1.26 },
+  orc: { h: 1.07, w: 1.2 },
+  aasimar: { h: 1.05, w: 0.97 },
 };
 
 function Hair({ a }: { a: CharacterAppearance }) {
@@ -244,7 +209,12 @@ function Hair({ a }: { a: CharacterAppearance }) {
         />
       );
     default:
-      return <path fill={c} d="M70 50 Q100 14 130 50 Q124 38 100 38 Q78 38 70 50 Z" />;
+      return (
+        <path
+          fill={c}
+          d="M70 60 Q61 29 85 23 L78 18 Q106 8 121 24 Q138 33 130 62 L118 39 L112 49 L91 34 L95 43 L80 38 Z"
+        />
+      );
   }
 }
 
@@ -268,7 +238,9 @@ function Silhouette({ a }: { a: CharacterAppearance }) {
       </defs>
       <g transform={`translate(100 0) scale(${sx} 1) translate(-100 0)`}>
         {/* плащ */}
-        <path fill="url(#cc-cloak-g)" d={`M${100 - 40 * sh} 92 L${100 + 40 * sh} 92 L150 296 Q100 310 50 296 Z`} />
+        {a.cloakStyle !== 'none' && (
+          <path fill="url(#cc-cloak-g)" d={`M${100 - 40 * sh} 92 L${100 + 40 * sh} 92 L150 296 Q100 310 50 296 Z`} />
+        )}
         {isTiefling ? (
           <path
             d="M112 204 Q158 214 152 262 Q148 286 164 294"
@@ -325,10 +297,14 @@ function Silhouette({ a }: { a: CharacterAppearance }) {
         </g>
       ) : null}
       <ellipse cx="100" cy="56" rx="28" ry="31" fill={a.skinTone} />
-      <ellipse cx="90" cy="60" rx="3" ry="4" fill="#241a12" />
-      <ellipse cx="110" cy="60" rx="3" ry="4" fill="#241a12" />
+      <g fill={a.eyeColor ?? '#241a12'} stroke="#241a12">
+        <ellipse cx="90" cy="60" rx="3" ry="4" />
+        <ellipse cx="110" cy="60" rx="3" ry="4" />
+      </g>
       <path d="M93 74 Q100 78 107 74" stroke="#7a3b3b" strokeWidth="2" fill="none" strokeLinecap="round" />
-      {isDwarf ? <path fill={a.hairColor} d="M76 66 Q100 84 124 66 L118 122 Q100 138 82 122 Z" /> : null}
+      {isDwarf && a.facialHair !== 'none' ? (
+        <path fill={a.hairColor} d="M76 66 Q100 84 124 66 L118 122 Q100 138 82 122 Z" />
+      ) : null}
       <Hair a={a} />
       {isTiefling ? (
         <g fill="#422624" stroke="#1e1210" strokeWidth="1.5">

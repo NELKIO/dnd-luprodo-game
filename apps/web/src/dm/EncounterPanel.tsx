@@ -1,6 +1,7 @@
 import type { BattleConfig } from '@luprodo/game';
-import type { Translate } from '@luprodo/ui';
-import { useMemo, useState } from 'react';
+import { Glyph, type Translate } from '@luprodo/ui';
+import { useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { appContent, portraitUrl, signed } from '../content';
 import { type DmKey, dmLoc, typeName } from '../i18n/dmLoc';
 import { MAX_PARTICIPANTS, type Participant, participant } from './dmTypes';
@@ -51,13 +52,17 @@ export function EncounterPanel({
   participants,
   load,
   launch,
+  launchSlot,
 }: {
+  launchSlot?: HTMLElement | null;
   t: Translate;
   participants: Participant[];
   load(rows: Participant[]): void;
   launch?(config: BattleConfig): void;
 }) {
   const l = (key: DmKey) => dmLoc(t.lang, key);
+  const catalogRef = useRef<HTMLElement>(null);
+  const waveRef = useRef<HTMLElement>(null);
   const catalog = useMemo(() => encounterCatalog(appContent()), []);
   const [players, setPlayers] = useState(4);
   const [level, setLevel] = useState(1);
@@ -96,187 +101,246 @@ export function EncounterPanel({
     setFailed(false);
     setLaunchFailed(false);
   }
+  function startBattle() {
+    const config = buildEncounterBattleConfig({ players, level, templateIds: wave.map((e) => e.id) }, appContent(), t);
+    if (config) launch?.(config);
+    else setLaunchFailed(true);
+  }
   return (
-    <section className="dm-list">
-      <div className="dm-panel dm-budget" data-tier={tier}>
-        <div className="dm-row">
-          <h2>{l('party')}</h2>
-          <strong aria-live="polite">
-            {xp} / {target === 'deadly' ? `> ${budget.high}` : budget[target]} XP · {xp ? l(tier) : '—'}
-          </strong>
-        </div>
-        <div className="dm-meter" aria-hidden="true">
-          <div style={{ width: `${Math.min(100, (xp * 100) / budget.high)}%` }} />
-          {tiers.map((id) => (
-            <i key={id} style={{ insetInlineStart: `${(100 * budget[id]) / budget.high}%` }} />
-          ))}
-        </div>
-        <div className="dm-row dm-tiers">
-          {([...tiers, 'deadly'] as const).map((id) => (
-            <button
-              key={id}
-              type="button"
-              aria-pressed={target === id}
-              onClick={() => {
-                setTarget(id);
+    <section className="dm-builder">
+      {launch &&
+        launchSlot &&
+        wave.length > 0 &&
+        createPortal(
+          <button
+            type="button"
+            className="dm-gold"
+            disabled={oversized}
+            title={oversized ? l('battleLimits') : l('battleParty')}
+            onClick={startBattle}
+          >
+            <Glyph name="daggers" />
+            {l('launch')}
+          </button>,
+          launchSlot,
+        )}
+      <div className="dm-plan dm-list">
+        <div className="dm-panel dm-budget" data-tier={tier}>
+          <div className="dm-row dm-heading">
+            <h2>
+              <Glyph name="shield" />
+              {l('party')}
+            </h2>
+            <small>D&D 2024</small>
+          </div>
+          <div className="dm-row dm-heading dm-total">
+            <strong aria-live="polite">
+              {xp} / {target === 'deadly' ? `> ${budget.high}` : budget[target]} XP{' '}
+            </strong>
+            <span>{xp ? l(tier) : `${l('target')} · ${l(target)}`}</span>
+          </div>
+          <div className="dm-meter" aria-hidden="true">
+            <div style={{ width: `${Math.min(100, (xp * 100) / budget.high)}%` }} />
+            {tiers.map((id) => (
+              <i key={id} style={{ insetInlineStart: `${(100 * budget[id]) / budget.high}%` }} />
+            ))}
+          </div>
+          <div className="dm-row dm-tiers">
+            {([...tiers, 'deadly'] as const).map((id) => (
+              <button
+                key={id}
+                type="button"
+                aria-pressed={target === id}
+                onClick={() => {
+                  setTarget(id);
+                  setFailed(false);
+                }}
+              >
+                <span>{l(id)}</span>
+                <b>{id === 'deadly' ? `> ${budget.high}` : budget[id]} XP</b>
+              </button>
+            ))}
+          </div>
+          <details className="dm-hint">
+            <summary>
+              {l('target')} · {l(target)}
+            </summary>
+            <small>
+              {l('budgetNote')} {l('autoHint')}
+            </small>
+          </details>
+          <div className="dm-row dm-filters">
+            <Options
+              label={l('players')}
+              value={String(players)}
+              options={levels.slice(0, 8)}
+              change={(s) => {
+                setPlayers(Number(s));
+                setFailed(false);
+                setLaunchFailed(false);
+              }}
+            />
+            <Options
+              label={t('ui.creator.level')}
+              value={String(level)}
+              options={levels}
+              change={(s) => {
+                setLevel(Number(s));
+                setFailed(false);
+                setLaunchFailed(false);
+              }}
+            />
+            <Options
+              label={l('theme')}
+              value={theme}
+              options={types}
+              format={(id) => (id ? typeLabel(id) : l('any'))}
+              change={(s) => {
+                setTheme(s);
                 setFailed(false);
               }}
-            >
-              {target === id && `${l('target')} · `}
-              {l(id)} · {id === 'deadly' ? `> ${budget.high}` : budget[id]} XP
-            </button>
-          ))}
-        </div>
-        <small>{l('budgetNote')}</small>
-        <div className="dm-row dm-filters">
-          <Options
-            label={l('players')}
-            value={String(players)}
-            options={levels.slice(0, 8)}
-            change={(s) => {
-              setPlayers(Number(s));
-              setFailed(false);
-              setLaunchFailed(false);
-            }}
-          />
-          <Options
-            label={t('ui.creator.level')}
-            value={String(level)}
-            options={levels}
-            change={(s) => {
-              setLevel(Number(s));
-              setFailed(false);
-              setLaunchFailed(false);
-            }}
-          />
-          <Options
-            label={l('theme')}
-            value={theme}
-            options={types}
-            format={(id) => (id ? typeLabel(id) : l('any'))}
-            change={(s) => {
-              setTheme(s);
-              setFailed(false);
-            }}
-          />
-          <button
-            type="button"
-            className="dm-gold"
-            disabled={slots <= 0}
-            onClick={() => {
-              const next = autoWave(
-                catalog.filter((e) => !theme || e.type === theme),
-                players,
-                level,
-                target,
-                slots,
-              );
-              if (next.length) replace(next);
-              else setFailed(true);
-            }}
-          >
-            ✦ {l('pick')}
-          </button>
-        </div>
-        <small>{l('autoHint')}</small>
-        {failed && <strong role="alert">{l('noWave')}</strong>}
-        {!failed && xp > 0 && tier !== target && (target === 'deadly' || xp < budget[target]) && (
-          <strong role="status">{l('underTarget')}</strong>
-        )}
-      </div>
-      <section className="dm-panel">
-        <div className="dm-row">
-          <h2>
-            {l('wave')} · {wave.length}
-          </h2>
-          <button type="button" disabled={!wave.length} onClick={() => replace([])}>
-            {l('clear')}
-          </button>
-        </div>
-        {!wave.length && <small>{l('noEnemies')}</small>}
-        {Array.from(new Set(wave)).map((enemy) => {
-          const count = wave.filter((e) => e === enemy).length;
-          return (
-            <div key={enemy.id} className="dm-row dm-wave">
-              <span>
-                {count} × {t(enemy.name)}
-              </span>
-              <small>{count * enemy.xp} XP</small>
-              <button
-                type="button"
-                aria-label={`${l('decrease')} · ${t(enemy.name)}`}
-                onClick={() => replace(wave.filter((_, i) => i !== wave.indexOf(enemy)))}
-              >
-                −
-              </button>
-              <button
-                type="button"
-                aria-label={`${l('increase')} · ${t(enemy.name)}`}
-                disabled={wave.length >= MAX_PARTICIPANTS}
-                onClick={() => replace([...wave, enemy])}
-              >
-                +
-              </button>
-            </div>
-          );
-        })}
-        {wave.some((e) => e.cr > level) && <strong role="alert">{l('warning')}</strong>}
-        <div className="dm-row">
-          <label className="dm-check">
-            <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} />
-            {l('fill')} (+{missing})
-          </label>
-          <label className="dm-check">
-            <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
-            {t('ui.dm.addHidden')}
-          </label>
-        </div>
-        {wave.length > slots && <strong role="alert">{l('crowded')}</strong>}
-        <div className="dm-row">
-          <button
-            className="dm-gold"
-            type="button"
-            disabled={!wave.length || wave.length > slots}
-            onClick={() => {
-              const heroes = Array.from({ length: missing }, (_, i) => {
-                const alias = `${l('player')} ${existing + i + 1}`;
-                return { ...participant(alias), alias };
-              });
-              load([...heroes, ...waveParticipants(wave, t, hidden)]);
-              replace([]);
-            }}
-          >
-            {l('load')} →
-          </button>
-          {launch && (
+            />
             <button
               type="button"
-              disabled={!wave.length || oversized}
+              className="dm-primary"
+              title={l('autoHint')}
+              disabled={slots <= 0}
               onClick={() => {
-                const config = buildEncounterBattleConfig(
-                  { players, level, templateIds: wave.map((e) => e.id) },
-                  appContent(),
-                  t,
+                const next = autoWave(
+                  catalog.filter((e) => !theme || e.type === theme),
+                  players,
+                  level,
+                  target,
+                  slots,
                 );
-                if (config) launch(config);
-                else setLaunchFailed(true);
+                if (next.length) replace(next);
+                else setFailed(true);
               }}
             >
-              {l('launch')}
+              <Glyph name="sparkles" />
+              {l('pick')}
             </button>
+          </div>
+          <button
+            type="button"
+            className="dm-jump"
+            onClick={() => catalogRef.current?.scrollIntoView({ block: 'start' })}
+          >
+            <Glyph name="book" />
+            {t('ui.dm.bestiary')} · {results.length} ↓
+          </button>
+          {failed && <strong role="alert">{l('noWave')}</strong>}
+          {!failed && xp > 0 && tier !== target && (target === 'deadly' || xp < budget[target]) && (
+            <strong role="status">{l('underTarget')}</strong>
           )}
         </div>
-        {launch && (oversized ? <strong role="alert">{l('battleLimits')}</strong> : <small>{l('battleParty')}</small>)}
-        {launch && launchFailed && <strong role="alert">{l('battleInvalid')}</strong>}
-      </section>
-      <section className="dm-panel">
-        <h2>
-          {t('ui.dm.bestiary')} · {results.length}/{catalog.length}
-        </h2>
+        <section className="dm-panel dm-assembly" ref={waveRef}>
+          <div className="dm-row dm-heading">
+            <h2>
+              <Glyph name="daggers" />
+              {l('wave')} · {wave.length}
+            </h2>
+            <button type="button" disabled={!wave.length} onClick={() => replace([])}>
+              {l('clear')}
+            </button>
+          </div>
+          <div className="dm-members">
+            {!wave.length && (
+              <div className="dm-no-wave">
+                <Glyph name="daggers" />
+                <small>{l('noEnemies')}</small>
+              </div>
+            )}
+            {Array.from(new Set(wave)).map((enemy) => {
+              const count = wave.filter((e) => e === enemy).length;
+              return (
+                <div key={enemy.id} className="dm-row dm-wave">
+                  {enemy.portrait && <img alt="" src={portraitUrl(enemy.portrait)} />}
+                  <span>
+                    {count} × {t(enemy.name)}
+                    <small>{count * enemy.xp} XP</small>
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`${l('decrease')} · ${t(enemy.name)}`}
+                    onClick={() => replace(wave.filter((_, i) => i !== wave.indexOf(enemy)))}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`${l('increase')} · ${t(enemy.name)}`}
+                    disabled={wave.length >= MAX_PARTICIPANTS}
+                    onClick={() => replace([...wave, enemy])}
+                  >
+                    +
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+          {wave.some((e) => e.cr > level) && <strong role="alert">{l('warning')}</strong>}
+          <div className="dm-row">
+            <label className="dm-check">
+              <input type="checkbox" checked={fill} onChange={(e) => setFill(e.target.checked)} />
+              {l('fill')} (+{missing})
+            </label>
+            <label className="dm-check">
+              <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
+              {t('ui.dm.addHidden')}
+            </label>
+          </div>
+          {wave.length > slots && <strong role="alert">{l('crowded')}</strong>}
+          <div className="dm-row dm-wave-actions">
+            <button
+              className="dm-primary"
+              type="button"
+              disabled={!wave.length || wave.length > slots}
+              onClick={() => {
+                const heroes = Array.from({ length: missing }, (_, i) => {
+                  const alias = `${l('player')} ${existing + i + 1}`;
+                  return { ...participant(alias), alias };
+                });
+                load([...heroes, ...waveParticipants(wave, t, hidden)]);
+                replace([]);
+              }}
+            >
+              {l('load')} →
+            </button>
+            {launch && (
+              <button type="button" className="dm-gold" onClick={startBattle} disabled={!wave.length || oversized}>
+                {launchSlot && wave.length ? l('fight') : l('launch')}
+              </button>
+            )}
+          </div>
+          {launch &&
+            (oversized ? <strong role="alert">{l('battleLimits')}</strong> : <small>{l('battleParty')}</small>)}
+          {launch && launchFailed && <strong role="alert">{l('battleInvalid')}</strong>}
+        </section>
+      </div>
+      <section className="dm-panel dm-catalog" ref={catalogRef}>
+        <div
+          className="dm-masthead"
+          style={{ '--dm-beast': `url("${portraitUrl('crimson-dragon')}")` } as React.CSSProperties}
+        >
+          <h2>{t('ui.dm.bestiary')}</h2>
+          <span>
+            {results.length} / {catalog.length}
+          </span>
+          <button type="button" className="dm-jump" onClick={() => waveRef.current?.scrollIntoView({ block: 'start' })}>
+            {l('wave')} · {wave.length} ↑
+          </button>
+        </div>
         <div className="dm-row dm-filters">
-          <label>
-            {l('search')}
-            <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <label className="dm-search">
+            <Glyph name="search" />
+            <input
+              type="search"
+              aria-label={l('search')}
+              placeholder={l('enemySearch')}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
           </label>
           <Options label={l('type')} value={type} change={setType} options={types} format={typeLabel} />
           <Options label="CR" value={cr} change={setCr} options={crs} format={(id) => id || l('all')} />
@@ -287,6 +351,7 @@ export function EncounterPanel({
           {results.map((e) => (
             <button
               className="dm-enemy"
+              data-role={e.role}
               type="button"
               key={e.id}
               disabled={wave.length >= MAX_PARTICIPANTS}
@@ -294,15 +359,19 @@ export function EncounterPanel({
             >
               {e.portrait && <img alt="" loading="lazy" src={portraitUrl(e.portrait)} />}
               <span>
-                <b>＋ {t(e.name)}</b>
+                <b>{t(e.name)}</b>
                 <small>
-                  CR {crLabel(e.cr)} · {e.xp} XP · {typeLabel(e.type)} · {roleLabel(e.role)}
+                  CR {crLabel(e.cr)} · {e.xp} XP
+                </small>
+                <small>
+                  {typeLabel(e.type)} · {roleLabel(e.role)}
                 </small>
                 <small>
                   {t('ui.creator.stat.hp')} {e.hp} · {t('ui.creator.stat.ac')} {e.ac} · {t('ui.creator.stat.init')}{' '}
                   {signed(e.dexMod)}
                 </small>
               </span>
+              <i aria-hidden="true">+</i>
             </button>
           ))}
         </div>

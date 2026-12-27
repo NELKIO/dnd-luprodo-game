@@ -1,13 +1,16 @@
 import { type BattleConfig, computeCharacterPreview, computeTemplateStats, listCustomCharacters } from '@luprodo/game';
-import type { Lang, Translate } from '@luprodo/ui';
+import { Glyph, type Lang, type Translate } from '@luprodo/ui';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { assetUrl } from '../baseUrl';
 import { appContent, appT, portraitUrl } from '../content';
 import { CONDITIONS } from '../creator/sheetSession';
 import { type DmKey, dmLoc } from '../i18n/dmLoc';
 import { routeSearch } from '../url';
+import { Projection } from './DmProjector';
 import { hostDesk } from './dmChannel';
 import {
   aliasFor,
+  buildPublicFrame,
   type DeskState,
   freshId,
   MAX_PARTICIPANTS,
@@ -72,7 +75,7 @@ function Recruit({ t, add, count }: { t: Translate; add(p: Participant): void; c
   const creature = content.creatures[choice];
   return (
     <form
-      className="dm-panel"
+      className="dm-panel dm-recruit"
       onSubmit={(e) => {
         e.preventDefault();
         let p: Participant;
@@ -139,18 +142,29 @@ function Recruit({ t, add, count }: { t: Translate; add(p: Participant): void; c
   );
 }
 
-function ProjectorControls({ id, t }: { id: string; t: Translate }) {
+function ProjectorControls({
+  id,
+  t,
+  connected,
+  openSettings,
+}: {
+  id: string;
+  t: Translate;
+  connected: boolean;
+  openSettings(): void;
+}) {
   const [blocked, setBlocked] = useState(false);
   const [copied, setCopied] = useState(false);
   const url = `?page=dm-projector&desk=${id}&lang=${t.lang}`;
   const link = new URL(url, window.location.href).href;
   return (
-    <section className="dm-panel">
-      <h2>
-        {t('ui.dm.screen')} · {id.slice(0, 5)}
-      </h2>
+    <div className="dm-projector-controls">
+      <button type="button" className="dm-sync" data-connected={connected} onClick={openSettings}>
+        {dmLoc(t.lang, connected ? 'connected' : 'disconnected')}
+      </button>
       <button
         type="button"
+        aria-label={t('ui.dm.open')}
         onClick={() => {
           try {
             const popup = window.open(url, `dm-${id}`, 'popup,width=1280,height=720');
@@ -161,10 +175,14 @@ function ProjectorControls({ id, t }: { id: string; t: Translate }) {
           }
         }}
       >
-        {t('ui.dm.open')}
+        <Glyph name="eye" />
+        {dmLoc(t.lang, 'open')}
       </button>
       {blocked && (
-        <>
+        <div className="dm-panel dm-blocked">
+          <button type="button" aria-label={t('ui.saves.close')} onClick={() => setBlocked(false)}>
+            ×
+          </button>
           <small role="alert">{t('ui.dm.blocked')}</small>
           <input aria-label={t('ui.dm.screen')} readOnly value={link} onFocus={(e) => e.target.select()} />
           <button
@@ -180,10 +198,9 @@ function ProjectorControls({ id, t }: { id: string; t: Translate }) {
           >
             {t(copied ? 'ui.dm.copied' : 'ui.dm.copy')}
           </button>
-        </>
+        </div>
       )}
-      <small>{t('ui.dm.tip')}</small>
-    </section>
+    </div>
   );
 }
 
@@ -220,6 +237,27 @@ function Slot({
       data-hidden={p.hidden}
       aria-current={p.publicId === desk.active}
     >
+      <div className="dm-row dm-slot-title">
+        <b>
+          {index + 1} · {p.name}
+        </b>
+        {p.hidden && (
+          <span>
+            <Glyph name="stealth" />
+            {l('hidden')}
+          </span>
+        )}
+        {desk.active === p.publicId && (
+          <span>
+            <Glyph name="daggers" />
+            {l('current')}
+          </span>
+        )}
+        <span className="dm-health">
+          <Glyph name="heart" />
+          {p.hp} / {p.maxHp}
+        </span>
+      </div>
       <div className="dm-row dm-stats">
         {p.portrait && <img alt="" src={portraitUrl(p.portrait)} />}
         <label>
@@ -260,15 +298,20 @@ function Slot({
       </div>
       <div className="dm-row dm-combat">
         {[-5, -10, 5].map((n) => (
-          <button key={n} type="button" onClick={() => edit(changeHp(p, n))}>
+          <button
+            key={n}
+            className={n > 0 ? 'dm-heal' : 'dm-damage'}
+            type="button"
+            onClick={() => edit(changeHp(p, n))}
+          >
             {n > 0 ? `+${n}` : n}
           </button>
         ))}
         <NumberField label={l('amount')} min={1} value={amount} change={setAmount} />
-        <button type="button" onClick={() => edit(changeHp(p, -amount))}>
+        <button className="dm-damage" type="button" onClick={() => edit(changeHp(p, -amount))}>
           − {l('damage')}
         </button>
-        <button type="button" onClick={() => edit(changeHp(p, amount))}>
+        <button className="dm-heal" type="button" onClick={() => edit(changeHp(p, amount))}>
           + {l('heal')}
         </button>
         <label className="dm-check">
@@ -299,6 +342,7 @@ function Slot({
           {t(p.revealed ? 'ui.dm.mask' : 'ui.dm.reveal')}
         </button>
         <button type="button" aria-pressed={p.hidden} onClick={() => edit({ hidden: !p.hidden })}>
+          <Glyph name={p.hidden ? 'eye' : 'stealth'} />
           {t(p.hidden ? 'ui.dm.show' : 'ui.dm.hide')}
         </button>
         <label className="dm-check">
@@ -356,21 +400,22 @@ function Slot({
       <details>
         <summary>
           {t('ui.dm.badges')} ·{' '}
-          {p.visibleBadges
-            .map((id) => {
-              const expiry = p.expires?.[id];
-              return (
-                t(appContent().statuses[id]?.name ?? id) + (expiry === undefined ? '' : ` (${expiry - (p.turns ?? 0)})`)
-              );
-            })
-            .join(', ') || '—'}
+          {p.visibleBadges.map((id) => {
+            const expiry = p.expires?.[id];
+            return (
+              <span className="dm-chip" key={id}>
+                {t(appContent().statuses[id]?.name ?? id)}
+                {expiry !== undefined && ` (${expiry - (p.turns ?? 0)})`}
+              </span>
+            );
+          })}
           {p.note && ' ✎'}
         </summary>
         <div className="dm-row">
           <NumberField label={l('duration')} value={duration} max={999} change={setDuration} />
           <small>{l('expiry')}</small>
         </div>
-        <div className="dm-row">
+        <div className="dm-row dm-conditions">
           {CONDITIONS.map((id) => {
             const active = p.visibleBadges.includes(id);
             return (
@@ -397,15 +442,25 @@ function Slot({
   );
 }
 
-const tabs = ['tracker', 'builder', 'reference'] as const;
+const tabs = [
+  ['builder', 'daggers'],
+  ['tracker', 'hourglass'],
+  ['library', 'book'],
+  ['projector', 'eye'],
+] as const;
+type Tab = (typeof tabs)[number][0];
 export function DmDesk({ lang, onLaunch3D }: { lang: Lang; onLaunch3D?(config: BattleConfig): void }) {
   const t = appT(lang);
-  const [tab, setTab] = useState<(typeof tabs)[number]>('tracker');
+  const l = (key: DmKey) => dmLoc(lang, key);
+  const [tab, setTab] = useState<Tab>('builder');
+  const [connected, setConnected] = useState(false);
+  const [launchSlot, setLaunchSlot] = useState<HTMLDivElement | null>(null);
+  const [tools, setTools] = useState(false);
   const [id] = useState(freshId);
   const root = useRef<HTMLElement>(null);
-  function selectTab(key: (typeof tabs)[number]) {
+  function selectTab(key: Tab) {
     setTab(key);
-    root.current?.scrollTo(0, 0);
+    setTools(false);
   }
   const [initialDesk] = useState(() => newDesk(lang));
   const [desk, setDesk] = useState(initialDesk);
@@ -428,7 +483,7 @@ export function DmDesk({ lang, onLaunch3D }: { lang: Lang; onLaunch3D?(config: B
     [update],
   );
   useLayoutEffect(() => {
-    host.current = hostDesk(id, initialDesk, show);
+    host.current = hostDesk(id, initialDesk, show, setConnected);
     return () => host.current?.close();
   }, [id, initialDesk, show]);
   useLayoutEffect(() => {
@@ -437,107 +492,84 @@ export function DmDesk({ lang, onLaunch3D }: { lang: Lang; onLaunch3D?(config: B
   useLayoutEffect(() => host.current?.update(desk), [desk]);
   const active = desk.participants.find((p) => p.publicId === desk.active);
   return (
-    <main className="dm-desk" ref={root}>
-      <header>
-        <div className="dm-row dm-links">
-          <a href={routeSearch({ page: 'hub', lang, credits: false })} title={t('ui.game.toHub')}>
-            ‹ {t('ui.game.toHub')}
-          </a>
-          <h1>{t('ui.dm.title')}</h1>
-          <fieldset className="dm-lang" aria-label={t('ui.hub.lang')}>
-            {(['ru', 'en'] as const).map((code) => (
-              <button
-                type="button"
-                lang={code}
-                key={code}
-                aria-pressed={lang === code}
-                onClick={() => switchLanguage(code)}
-              >
-                {code.toUpperCase()}
-              </button>
-            ))}
-          </fieldset>
-        </div>
-        <strong>
-          {t('ui.dm.round')} {desk.round} · {active?.name || '—'}
-        </strong>
-        <button
-          type="button"
-          disabled={!active || stepTurn(desk, -1) === desk}
-          onClick={() => update((d) => stepTurn(d, -1))}
+    <main className="dm-desk" ref={root} data-tools={tools} data-tab={tab}>
+      <img className="dm-stage" alt="" src={assetUrl('assets/art/panels/panel-prologue-05.webp')} />
+      <header className="dm-bar">
+        <a
+          href={routeSearch({ page: 'hub', lang, credits: false })}
+          aria-label={t('ui.game.toHub')}
+          title={t('ui.game.toHub')}
         >
-          ← {t('ui.dm.prev')}
-        </button>
-        <button
-          className="dm-gold"
-          type="button"
-          onClick={() => {
-            if (active) update((d) => stepTurn(d, 1));
-            else if (window.confirm(t('ui.dm.skip')))
-              update((d) => ({ ...d, round: d.round + 1, revealedRoll: null, revealedDice: undefined }));
-          }}
-        >
-          {t('ui.dm.next')} →
-        </button>
-        <button
-          type="button"
-          className="dm-curtain"
-          aria-pressed={desk.curtain}
-          onClick={() => update((d) => ({ ...d, curtain: !d.curtain }))}
-        >
-          {t('ui.dm.curtain')} · {t(desk.curtain ? 'ui.dm.covered' : 'ui.dm.live')}
-        </button>
-        <nav className="dm-row">
-          {tabs.map((key) => (
-            <button key={key} type="button" aria-pressed={tab === key} onClick={() => selectTab(key)}>
-              {dmLoc(lang, key)}
-            </button>
-          ))}
-          <button
-            type="button"
-            onClick={() => {
-              const aside = root.current?.querySelector('aside');
-              aside?.scrollTo(0, 0);
-              aside?.scrollIntoView({ block: 'nearest' });
-            }}
-          >
-            {dmLoc(lang, 'console')}
-          </button>
-          {tab === 'tracker' && active && (
+          ← <span>{t('ui.game.toHub')}</span>
+        </a>
+        <h1>
+          <Glyph name="crown" />
+          {l('desk')}
+        </h1>
+        <ProjectorControls t={t} id={id} connected={connected} openSettings={() => selectTab('projector')} />
+        <fieldset className="dm-lang" aria-label={t('ui.hub.lang')}>
+          {(['ru', 'en'] as const).map((code) => (
             <button
               type="button"
-              onClick={() => document.getElementById(`dm-slot-${active.publicId}`)?.scrollIntoView({ block: 'center' })}
+              lang={code}
+              key={code}
+              aria-pressed={lang === code}
+              onClick={() => switchLanguage(code)}
             >
-              ↓ {dmLoc(lang, 'goActive')}
+              {code.toUpperCase()}
             </button>
-          )}
+          ))}
+        </fieldset>
+        <div className="dm-launch" ref={setLaunchSlot} />
+        <button className="dm-mobile-tools" type="button" aria-pressed={tools} onClick={() => setTools(!tools)}>
+          <Glyph name="d20" />
+          {l('dice')}
+        </button>
+        <nav aria-label={l('console')}>
+          {tabs.map(([key, icon]) => (
+            <button key={key} type="button" aria-pressed={tab === key} onClick={() => selectTab(key)}>
+              <Glyph name={icon} />
+              {l(key)}
+            </button>
+          ))}
         </nav>
       </header>
       <div className="dm-layout">
-        <aside>
-          <ProjectorControls t={t} id={id} />
-          <div hidden={tab !== 'tracker'}>
-            <Recruit
-              t={t}
-              count={desk.participants.length}
-              add={(p) => update((d) => withParticipants(d, [...d.participants, p]))}
-            />
-          </div>
+        <aside className="dm-list dm-rail">
+          <section className="dm-panel dm-quick">
+            <div className="dm-row dm-heading">
+              <h2>
+                <Glyph name="eye" />
+                {l('projector')}
+              </h2>
+              <small>16:9 · {id.slice(0, 5)}</small>
+            </div>
+            <button
+              type="button"
+              className="dm-curtain"
+              aria-pressed={desk.curtain}
+              onClick={() => update((d) => ({ ...d, curtain: !d.curtain }))}
+            >
+              <Glyph name={desk.curtain ? 'lock' : 'unlock'} />
+              {t('ui.dm.curtain')} · {t(desk.curtain ? 'ui.dm.covered' : 'ui.dm.live')}
+            </button>
+            {desk.handout && (
+              <button type="button" onClick={() => update((d) => ({ ...d, handout: undefined }))}>
+                {l('return')}
+              </button>
+            )}
+          </section>
           <DicePanel
             t={t}
             desk={desk}
             show={show}
             publish={(revealedDice) => update((d) => ({ ...d, handout: undefined, revealedRoll: null, revealedDice }))}
           />
-          <SpotlightPanel
-            t={t}
-            desk={desk}
-            show={(handout) => update((d) => ({ ...d, handout, revealedDice: undefined, revealedRoll: null }))}
-          />
         </aside>
-        <div hidden={tab !== 'builder'}>
+        <div className="dm-work" hidden={tab !== 'builder'}>
           <EncounterPanel
             t={t}
+            launchSlot={launchSlot}
             participants={desk.participants}
             launch={onLaunch3D}
             load={(wave) => {
@@ -546,11 +578,69 @@ export function DmDesk({ lang, onLaunch3D }: { lang: Lang; onLaunch3D?(config: B
             }}
           />
         </div>
-        <div hidden={tab !== 'reference'}>
+        <div className="dm-library" hidden={tab !== 'library'}>
+          <SpotlightPanel
+            t={t}
+            desk={desk}
+            show={(handout) => update((d) => ({ ...d, handout, revealedDice: undefined, revealedRoll: null }))}
+          />
           <ReferencePanel t={t} />
         </div>
-        <section className="dm-list" hidden={tab !== 'tracker'}>
-          <div className="dm-row">
+        {tab === 'projector' && (
+          <section className="dm-panel dm-monitor">
+            <div className="dm-row dm-heading">
+              <h2>
+                <Glyph name="eye" />
+                {l('preview')}
+              </h2>
+              <span>{l(connected ? 'connected' : 'disconnected')} · 16:9</span>
+            </div>
+            <div className="dm-screen">
+              <Projection frame={buildPublicFrame(desk)} t={t} />
+            </div>
+            <small>{t('ui.dm.tip')}</small>
+          </section>
+        )}
+        <section className="dm-list dm-tracker" hidden={tab !== 'tracker'}>
+          <div className="dm-row dm-panel dm-turn">
+            <h2>
+              {t('ui.dm.round')} {desk.round} · {active?.name || '—'}
+            </h2>
+            {active && (
+              <button
+                type="button"
+                onClick={() =>
+                  document.getElementById(`dm-slot-${active.publicId}`)?.scrollIntoView({ block: 'center' })
+                }
+              >
+                ↓ {l('goActive')}
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={!active || stepTurn(desk, -1) === desk}
+              onClick={() => update((d) => stepTurn(d, -1))}
+            >
+              ← {t('ui.dm.prev')}
+            </button>
+            <button
+              className="dm-gold"
+              type="button"
+              onClick={() => {
+                if (active) update((d) => stepTurn(d, 1));
+                else if (window.confirm(t('ui.dm.skip')))
+                  update((d) => ({ ...d, round: d.round + 1, revealedRoll: null, revealedDice: undefined }));
+              }}
+            >
+              {t('ui.dm.next')} →
+            </button>
+          </div>
+          <Recruit
+            t={t}
+            count={desk.participants.length}
+            add={(p) => update((d) => withParticipants(d, [...d.participants, p]))}
+          />
+          <div className="dm-row dm-order">
             <h2>{t('ui.dm.order')}</h2>
             <button
               type="button"

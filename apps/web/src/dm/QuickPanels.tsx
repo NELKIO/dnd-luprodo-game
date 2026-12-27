@@ -1,5 +1,5 @@
-import type { Translate } from '@luprodo/ui';
-import { useLayoutEffect, useRef, useState } from 'react';
+import { Glyph, type Translate } from '@luprodo/ui';
+import { useState } from 'react';
 import { appContent } from '../content';
 import { CONDITIONS } from '../creator/sheetSession';
 import { type DmKey, dmLoc } from '../i18n/dmLoc';
@@ -7,6 +7,16 @@ import { DiceLine, RollLine } from './DmProjector';
 import { recordRoll, rollFormula, sides } from './dice';
 import { CAPTIONS, type Caption, type CaptionedDice, type DeskState, type PublicRoll } from './dmTypes';
 import { artUrl, type Handout, panels, publicHandout } from './spotlight';
+
+const dieShapes = {
+  4: 'M20 3 38 35H2ZM2 35 20 24 38 35M20 3V24',
+  6: 'M20 2 37 11V30L20 39 3 30V11ZM3 11 20 20 37 11M20 20V39',
+  8: 'M20 2 37 20 20 38 3 20ZM3 20 20 11 37 20 20 29ZM20 2V11M20 29V38',
+  10: 'M20 2 38 17 20 38 2 17ZM2 17 12 23 20 2 28 23 38 17M12 23 20 38 28 23Z',
+  12: 'M20 2 36 11V29L20 38 4 29V11ZM20 9 31 17 27 30H13L9 17ZM20 2V9M4 11 9 17M31 17 36 11M4 29 13 30M27 30 36 29',
+  20: 'M20 2 36 11V29L20 38 4 29V11ZM4 11 20 9 36 11 29 27 20 38 11 27ZM20 9 11 27H29ZM4 29 11 27M29 27 36 29M20 2V9',
+  100: 'M20 2 38 17 20 38 2 17ZM2 17 12 23 20 2 28 23 38 17M12 23 20 38 28 23ZM20 2V38',
+};
 
 export function DicePanel({
   t,
@@ -25,10 +35,6 @@ export function DicePanel({
   const [bad, setBad] = useState(false);
   const [history, setHistory] = useState<(CaptionedDice & { id: number })[]>([]);
   const latest = history[0];
-  const reveal = useRef<HTMLButtonElement>(null);
-  useLayoutEffect(() => {
-    if (latest) reveal.current?.scrollIntoView({ block: 'nearest' });
-  }, [latest]);
   function cast(input: string) {
     const result = rollFormula(input);
     setFormula(input);
@@ -36,8 +42,11 @@ export function DicePanel({
     if (result) setHistory((log) => recordRoll(log, { ...result, caption, id: (log[0]?.id ?? 0) + 1 }));
   }
   return (
-    <section className="dm-panel">
-      <h2>{l('privateDice')}</h2>
+    <section className="dm-panel dm-roller">
+      <h2>
+        <Glyph name="d20" />
+        {l('privateDice')}
+      </h2>
       <select aria-label={t('ui.dm.caption')} value={caption} onChange={(e) => setCaption(e.target.value as Caption)}>
         {CAPTIONS.map((id) => (
           <option key={id} value={id}>
@@ -45,12 +54,17 @@ export function DicePanel({
           </option>
         ))}
       </select>
-      <div className="dm-row dm-dice">
+      <div className="dm-dice">
         {sides.map((n) => (
-          <button key={n} type="button" onClick={() => cast(`d${n}`)}>
+          <button key={n} type="button" data-selected={formula === `d${n}`} onClick={() => cast(`d${n}`)}>
+            <svg viewBox="0 0 40 40" aria-hidden="true">
+              <path d={dieShapes[n]} />
+            </svg>
             d{n}
           </button>
         ))}
+      </div>
+      <div className="dm-modes">
         <button type="button" onClick={() => cast('2d20kh1')}>
           {t('ui.sheet.advantage')}
         </button>
@@ -59,7 +73,7 @@ export function DicePanel({
         </button>
       </div>
       <form
-        className="dm-row"
+        className="dm-formula-input"
         onSubmit={(e) => {
           e.preventDefault();
           cast(formula);
@@ -75,19 +89,34 @@ export function DicePanel({
             setFormula(e.target.value);
           }}
         />
-        <button type="submit">{t('ui.sheet.throw')}</button>
+        <button className="dm-primary" type="submit">
+          {t('ui.sheet.throw')}
+        </button>
       </form>
-      {bad && <small role="alert">{l('badDice')}</small>}
-      {latest && !bad && (
-        <>
-          <output>
-            <DiceLine t={t} roll={latest} />
-          </output>
-          <button ref={reveal} className="dm-gold" type="button" onClick={() => publish(latest)}>
-            {t('ui.dm.revealRoll')}
-          </button>
-        </>
-      )}
+      <output className="dm-result">
+        {bad ? (
+          <small role="alert">{l('badDice')}</small>
+        ) : latest ? (
+          <>
+            <b key={latest.id} data-wide={String(latest.total).length > 3}>
+              {latest.total}
+            </b>
+            <span>
+              {t(`ui.dm.roll.${latest.caption}`)} · {latest.formula}
+              <small>{latest.dice.join(' · ')}</small>
+            </span>
+          </>
+        ) : (
+          <>
+            <Glyph name="d20" />
+            <small>{l('ready')}</small>
+          </>
+        )}
+      </output>
+      <button className="dm-gold" type="button" disabled={!latest || bad} onClick={() => latest && publish(latest)}>
+        <Glyph name="eye" />
+        {t('ui.dm.revealRoll')}
+      </button>
       {(desk.revealedDice || desk.revealedRoll) && (
         <>
           {desk.curtain && <small>{l('staged')}</small>}
@@ -96,29 +125,31 @@ export function DicePanel({
           </button>
         </>
       )}
-      {!!history.length && (
-        <details>
-          <summary>
-            {l('rollLog')} · {history.length}/20
-          </summary>
-          <small>{l('rollHint')}</small>
-          {history.map((item) => (
-            <button type="button" key={item.id} title={t('ui.dm.revealRoll')} onClick={() => publish(item)}>
-              ↗ <DiceLine roll={item} t={t} />
-            </button>
-          ))}
-        </details>
-      )}
-      {!!desk.history.length && (
-        <details>
-          <summary>{t('ui.dm.history')}</summary>
-          {desk.history.map((item) => (
-            <button type="button" key={item.id} onClick={() => show(item)}>
-              ↗ <RollLine t={t} roll={item} />
-            </button>
-          ))}
-        </details>
-      )}
+      <div className="dm-journal">
+        {!!history.length && (
+          <details>
+            <summary>
+              {l('rollLog')} · {history.length}/20
+            </summary>
+            <small>{l('rollHint')}</small>
+            {history.map((item) => (
+              <button type="button" key={item.id} title={t('ui.dm.revealRoll')} onClick={() => publish(item)}>
+                ↗ <DiceLine roll={item} t={t} />
+              </button>
+            ))}
+          </details>
+        )}
+        {!!desk.history.length && (
+          <details>
+            <summary>{t('ui.dm.history')}</summary>
+            {desk.history.map((item) => (
+              <button type="button" key={item.id} onClick={() => show(item)}>
+                ↗ <RollLine t={t} roll={item} />
+              </button>
+            ))}
+          </details>
+        )}
+      </div>
     </section>
   );
 }
@@ -132,8 +163,28 @@ export function SpotlightPanel({ t, desk, show }: { t: Translate; desk: DeskStat
   const card = publicHandout({ title, panel: scene ? art : undefined, portrait });
   const url = card && artUrl(card);
   return (
-    <section className="dm-panel">
-      <h2>{l('spotlight')}</h2>
+    <section className="dm-panel dm-handouts">
+      <h2>
+        <Glyph name="palette" />
+        {l('handouts')}
+      </h2>
+      <div className="dm-art">
+        {url ? <img alt="" src={url} /> : <Glyph name="scroll" />}
+        <b>{card?.title || (!url && l('spotlight'))}</b>
+      </div>
+      <div className="dm-scenes">
+        {panels.map((id) => (
+          <button
+            key={id}
+            type="button"
+            aria-label={`${l('scenes')} · ${id}`}
+            aria-pressed={art === id}
+            onClick={() => setArt(id)}
+          >
+            <img alt="" src={artUrl({ title: '', panel: id })} />
+          </button>
+        ))}
+      </div>
       <input
         maxLength={100}
         aria-label={l('title')}
@@ -159,18 +210,11 @@ export function SpotlightPanel({ t, desk, show }: { t: Translate; desk: DeskStat
             ))}
         </optgroup>
       </select>
-      {url && <img className="dm-art" alt="" src={url} />}
-      <button type="button" disabled={!card} onClick={() => card && show(card)}>
-        ✦ {l('publish')}
+      <button className="dm-gold" type="button" disabled={!card} onClick={() => card && show(card)}>
+        <Glyph name="eye" />
+        {l('publish')}
       </button>
-      {desk.handout && (
-        <>
-          {desk.curtain && <small>{l('staged')}</small>}
-          <button className="dm-gold" type="button" onClick={() => show()}>
-            {l('return')}
-          </button>
-        </>
-      )}
+      {desk.handout && desk.curtain && <small>{l('staged')}</small>}
     </section>
   );
 }
@@ -182,7 +226,7 @@ export function ReferencePanel({ t }: { t: Translate }) {
   const checks = l('scale')
     .split('|')
     .map((name, i) => ({ name, dc: (i + 1) * 5 }))
-    .filter(({ name, dc }) => matches(`${l('checks')} ${dc} ${name}`));
+    .filter(({ name, dc }) => matches(`${l('checks')} ${dc} ${name}`) || matches(`${name} ${dc}`));
   const entries = [
     ...(['cover', 'fall', 'exhaustion'] as const).map((id) => ({ id, title: l(id), text: l(`${id}Text`) })),
     ...CONDITIONS.map((id) => {
@@ -196,16 +240,22 @@ export function ReferencePanel({ t }: { t: Translate }) {
       matches(`${id} ${title} ${text}`) || (CONDITIONS.some((key) => key === id) && matches(l('conditions'))),
   );
   return (
-    <section className="dm-list">
-      <div className="dm-panel">
-        <h2>{l('reference')} · D&D 2024</h2>
-        <input
-          type="search"
-          aria-label={l('search')}
-          placeholder={l('search')}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
+    <section className="dm-panel dm-reference">
+      <div className="dm-row dm-heading">
+        <h2>
+          <Glyph name="book" />
+          {l('reference')}
+        </h2>
+        <small>D&D 2024</small>
+      </div>
+      <input
+        type="search"
+        aria-label={l('search')}
+        placeholder={l('rulesSearch')}
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+      />
+      <div className="dm-list dm-entries">
         {!!checks.length && (
           <>
             <h2>{l('checks')}</h2>
@@ -219,10 +269,8 @@ export function ReferencePanel({ t }: { t: Translate }) {
           </>
         )}
         {!checks.length && !entries.length && <small>{l('none')}</small>}
-      </div>
-      <div className="dm-grid">
         {entries.map(({ id, title, text }) => (
-          <article key={id} className="dm-panel">
+          <article key={id}>
             <h2>{title}</h2>
             <div>{text}</div>
           </article>

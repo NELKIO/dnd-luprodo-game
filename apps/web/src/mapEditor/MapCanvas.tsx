@@ -1,4 +1,5 @@
-import { type CoverDegree, coverBetween } from '@luprodo/rules';
+import { type CoverDegree, canLand, coverBetween, OCCUPANT_RADIUS } from '@luprodo/rules';
+import { Glyph } from '@luprodo/ui';
 import { memo, type PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { EditorText } from '../i18n/mapEditorLoc';
 import {
@@ -15,7 +16,7 @@ import {
 
 const tileKey = (i: number, w: number) => `${i % w}:${Math.floor(i / w)}`;
 const S = 40;
-const ground = { academy: '#94785a', throne: '#817384', forest: '#5a785b', road: '#79744c', ruins: '#68758f' };
+const ground = { academy: '#89674b', throne: '#736177', forest: '#476448', road: '#6c673f', ruins: '#586782' };
 const colors = {
   rise: '#b89a67',
   peak: '#dfb974',
@@ -70,6 +71,7 @@ function SymbolPath({ brush }: { brush: Brush }) {
       >
         <path d="M11 11Q18 -3 27 9Q41 10 34 24Q35 36 21 33Q10 40 7 28Q-2 17 11 11Z" />
         <path d="M13 15 20 21 28 16M20 21V28" />
+        <path d="M9 18Q6 13 14 12Q18 4 24 11M29 24Q31 28 25 29" strokeWidth="1.3" fill="none" />
       </g>
     );
   const tint =
@@ -91,6 +93,12 @@ function SymbolPath({ brush }: { brush: Brush }) {
       fill={tint}
     >
       <path d={paths[brush]} fill={['water', 'rise', 'peak', 'blocked'].includes(brush) ? 'none' : tint} />
+      {brush === 'pillar' && (
+        <g fill="none" strokeWidth="1.2">
+          <circle cx="20" cy="20" r="7" fill="#8b7055" />
+          <path d="M7 7l5 5m16 0 5-5M7 33l5-5m16 0 5 5M17 20l3-3 3 3-3 3Z" />
+        </g>
+      )}
       {(brush === 'torch' || brush === 'brazier') && (
         <path d="M13 18Q10 12 17 9L18 13Q23 10 22 3Q31 13 26 18Z" fill="#ff7e33" stroke="#ffdf62" />
       )}
@@ -104,6 +112,56 @@ export function BrushIcon({ brush }: { brush: Brush }) {
     </svg>
   );
 }
+export const MiniMap = memo(function MiniMap({ map }: { map: EditorMap }) {
+  return (
+    <svg className="me-mini" aria-hidden="true" viewBox={`0 0 ${map.width} ${map.height}`}>
+      <rect width={map.width} height={map.height} fill={ground[map.theme]} />
+      {map.tiles.map((tile, i) => {
+        const fill = tile.spawn
+          ? tile.spawn === 'player'
+            ? '#85daff'
+            : '#ff827a'
+          : tile.object
+            ? '#372829'
+            : tile.terrain !== 'flat'
+              ? colors[tile.terrain]
+              : null;
+        return (
+          fill && (
+            <rect
+              key={tileKey(i, map.width)}
+              x={i % map.width}
+              y={Math.floor(i / map.width)}
+              width="1"
+              height="1"
+              fill={fill}
+            />
+          )
+        );
+      })}
+    </svg>
+  );
+});
+
+const Compass = memo(function Compass({ x, y }: { x: number; y: number }) {
+  return (
+    <g transform={`translate(${x} ${y})`} stroke="#ffdc8d" fill="none" opacity=".4" pointerEvents="none">
+      <circle r="69" />
+      <circle r="64" strokeWidth="3" strokeDasharray="1 4.027" />
+      <circle r="58" />
+      <circle r="28" />
+      <path d="M-34-34 34 34M34-34-34 34" />
+      {[0, 90, 180, 270].map((angle) => (
+        <g key={angle} transform={`rotate(${angle})`}>
+          <path d="M0-78 10-10 0-5-10-10Z" />
+          <path d="M0-78 10-10 0-5Z" fill="#ffdc8d" fillOpacity=".55" />
+          <path d="M-5-52 0-60 5-52" />
+        </g>
+      ))}
+    </g>
+  );
+});
+
 const Cell = memo(function Cell({
   t,
   i,
@@ -123,25 +181,24 @@ const Cell = memo(function Cell({
   const base = strip && theme === 'road' ? '#ad8d62' : strip && theme === 'throne' ? '#913f55' : ground[theme];
   return (
     <g transform={`translate(${x} ${y})`}>
-      <rect
-        width={S}
-        height={S}
-        fill={t.terrain === 'flat' ? base : colors[t.terrain]}
-        stroke="#302836"
-        strokeWidth="1"
-      />
-      <path d="M2 38V2H38" stroke="#fff3d4" strokeOpacity=".19" fill="none" />
+      <rect width={S} height={S} fill={t.terrain === 'flat' ? base : colors[t.terrain]} />
+      <rect className="me-tile" width={S} height={S} fill="url(#me-stone)" stroke="#281b1e" strokeOpacity=".7" />
       {t.terrain !== 'flat' && (
         <g opacity={t.object || t.spawn ? 0.35 : 0.85}>
           <SymbolPath brush={t.terrain} />
         </g>
       )}
       {t.object && t.object !== 'wagon' && (
-        <g transform={t.object === 'cartEnd' ? 'translate(-40 0) scale(2 1)' : undefined}>
+        <g className="me-piece" transform={t.object === 'cartEnd' ? 'translate(-40 0) scale(2 1)' : undefined}>
+          {(t.object === 'torch' || t.object === 'brazier') && <circle cx="20" cy="14" r="23" fill="url(#me-ember)" />}
           <SymbolPath brush={t.object === 'cartEnd' ? 'wagon' : t.object} />
         </g>
       )}
-      {t.spawn && <SymbolPath brush={t.spawn} />}
+      {t.spawn && (
+        <g className="me-piece">
+          <SymbolPath brush={t.spawn} />
+        </g>
+      )}
       {(t.terrain === 'rise' || t.terrain === 'peak') && (
         <g>
           <rect width="17" height="13" fill="#332828" />
@@ -164,6 +221,7 @@ interface Props {
   t: EditorText;
   onChange: (map: EditorMap) => void;
   onReject: () => void;
+  dimensions: string;
 }
 type Drag = {
   pointer: number;
@@ -189,8 +247,10 @@ function line(a: number, b: number, w: number) {
     (_, i) => Math.round(x + (dx * (i + 1)) / n) + w * Math.round(y + (dy * (i + 1)) / n),
   );
 }
-export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onChange, onReject }: Props) {
+export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onChange, onReject, dimensions }: Props) {
   const [view, setView] = useState(initialView);
+  const [grid, setGrid] = useState(true);
+  const [cover, setCover] = useState(false);
   const [cursor, setCursor] = useState<number | null>(null);
   const [origin, setOrigin] = useState<number | null>(null);
   const [preview, setPreview] = useState<EditorMap>();
@@ -206,6 +266,13 @@ export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onCh
       ? origin
       : (analysis.playerSpawns[0] ?? map.tiles.findIndex(openTile));
   const { compiled } = analysis;
+  // Match the tactical report, including geometry that blocks neighbouring cells.
+  const coverTiles = useMemo(() => {
+    if (!cover || !compiled) return [];
+    return map.tiles.flatMap((tile, i) =>
+      tile.terrain !== 'pit' && (!openTile(tile) || !canLand(compiled, tilePoint(map, i), OCCUPANT_RADIUS)) ? [i] : [],
+    );
+  }, [cover, compiled, map]);
   const sight = useMemo(() => {
     if (mode !== 'sight' || !compiled || from < 0) return null;
     const source = tilePoint(map, from);
@@ -214,7 +281,7 @@ export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onCh
     );
   }, [mode, compiled, map, from]);
   function zoom(factor: number) {
-    setView((v) => ({ ...v, zoom: Math.min(5, Math.max(1, v.zoom * factor)) }));
+    setView((v) => (v.zoom * factor <= 1 ? initialView : { ...v, zoom: Math.min(5, v.zoom * factor) }));
   }
   useEffect(() => {
     const el = svg.current;
@@ -308,37 +375,64 @@ export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onCh
     setPreview(undefined);
     if (e.type === 'pointerup' && d.preview !== map) onChange(d.preview);
   }
-  const tip = mode === 'sight' ? t('sightTip') : mode === 'pan' ? t('panTip') : t('hint');
   const current = cursor !== null ? shown.tiles[cursor] : null;
   const source = center(from, w),
     target = center(cursor ?? from, w);
   const aim = cursor !== null ? sight?.[cursor] : undefined;
   return (
     <section className="me-stage" aria-label={t('canvas')}>
-      <div className="me-tools">
-        <button type="button" aria-pressed={mode === 'pan'} onClick={() => setMode(mode === 'pan' ? 'paint' : 'pan')}>
-          ✥ {t('pan')}
+      <div className="me-layers">
+        <button
+          type="button"
+          title={t('pan')}
+          aria-label={t('pan')}
+          aria-pressed={mode === 'pan'}
+          onClick={() => setMode(mode === 'pan' ? 'paint' : 'pan')}
+        >
+          <Glyph name="hand" />
+        </button>
+        <button type="button" aria-pressed={grid} onClick={() => setGrid(!grid)}>
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            width="16"
+            height="16"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.4"
+          >
+            <path d="M2 2H18V18H2Z M2 7.3H18 M2 12.7H18 M7.3 2V18 M12.7 2V18" />
+          </svg>
+          {t('grid')}
+        </button>
+        <button type="button" title={t('coverLayer')} aria-pressed={cover} onClick={() => setCover(!cover)}>
+          <Glyph name="shield" />
+          {t('cover')}
         </button>
         <button
           type="button"
+          title={t('sight')}
+          aria-label={`${t('los')} · ${t('sight')}`}
           aria-pressed={mode === 'sight'}
           onClick={() => setMode(mode === 'sight' ? 'paint' : 'sight')}
         >
-          ◎ {t('sight')}
+          <Glyph name="eye" />
+          {t('los')}
         </button>
-        <div className="me-zoom">
-          <button type="button" aria-label={t('zoomOut')} onClick={() => zoom(0.8)}>
-            −
-          </button>
-          <button type="button" title={t('fit')} onClick={() => setView(initialView)}>
-            {Math.round(view.zoom * 100)}%
-          </button>
-          <button type="button" aria-label={t('zoomIn')} onClick={() => zoom(1.25)}>
-            +
-          </button>
-        </div>
       </div>
-      <div className="me-board" data-mode={mode}>
+      <div className="me-zoom">
+        <button type="button" aria-label={t('zoomOut')} disabled={view.zoom <= 1} onClick={() => zoom(0.8)}>
+          −
+        </button>
+        <output>{Math.round(view.zoom * 100)}%</output>
+        <button type="button" aria-label={t('zoomIn')} disabled={view.zoom >= 5} onClick={() => zoom(1.25)}>
+          +
+        </button>
+        <button type="button" onClick={() => setView(initialView)}>
+          {t('fit')}
+        </button>
+      </div>
+      <div className="me-board" data-mode={mode} data-grid={grid}>
         <svg
           ref={svg}
           role="application"
@@ -378,11 +472,45 @@ export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onCh
             }
           }}
         >
-          <title>{t('shortcuts')}</title>
+          <title>{t('canvas')}</title>
+          <defs>
+            <linearGradient id="me-stone" x2=".35" y2="1">
+              <stop stopColor="#ffebbc" stopOpacity=".32" />
+              <stop offset=".07" stopColor="#ffe9c3" stopOpacity=".15" />
+              <stop offset=".8" stopColor="#351b21" stopOpacity=".09" />
+              <stop offset="1" stopColor="#1a0c12" stopOpacity=".35" />
+            </linearGradient>
+            <radialGradient id="me-ember">
+              <stop stopColor="#fff3a0" />
+              <stop offset=".48" stopColor="#ffa027" stopOpacity=".55" />
+              <stop offset="1" stopColor="#ff581d" stopOpacity="0" />
+            </radialGradient>
+            <radialGradient id="me-light">
+              <stop stopColor="#ffe3a2" stopOpacity=".16" />
+              <stop offset=".65" stopColor="#ffdb92" stopOpacity="0" />
+              <stop offset="1" stopColor="#1f0c16" stopOpacity=".24" />
+            </radialGradient>
+          </defs>
+          <rect width={W} height={H} fill={ground[map.theme]} />
           {shown.tiles.map((tile, i) => (
             <Cell key={tileKey(i, w)} t={tile} i={i} width={w} height={h} theme={map.theme} />
           ))}
           <g pointerEvents="none">
+            {map.theme === 'academy' && !sight && <Compass x={W / 2} y={H / 2} />}
+            <rect width={W} height={H} fill="url(#me-light)" />
+            <rect x="1" y="1" width={W - 2} height={H - 2} fill="none" stroke="#e9bb76" strokeWidth="2" />
+            {coverTiles.map((i) => (
+              <rect
+                key={i}
+                x={(i % w) * S + 2}
+                y={Math.floor(i / w) * S + 2}
+                width="36"
+                height="36"
+                fill="#ffbc4340"
+                stroke="#ffe284"
+                strokeWidth="3"
+              />
+            ))}
             {sight?.map((c, i) => (
               <rect
                 key={tileKey(i, w)}
@@ -449,19 +577,27 @@ export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onCh
       </div>
       <div className="me-readout">
         <span>
-          {cursor !== null && current
-            ? `${(cursor % w) + 1} · ${Math.floor(cursor / w) + 1} / ${t(current.spawn ?? (current.object === 'cartEnd' ? 'wagon' : current.object) ?? current.terrain)}`
-            : t('scale')}
+          {cursor !== null && current ? (
+            `${(cursor % w) + 1} · ${Math.floor(cursor / w) + 1} / ${t(current.spawn ?? (current.object === 'cartEnd' ? 'wagon' : current.object) ?? current.terrain)}`
+          ) : (
+            <>
+              <b>{dimensions}</b> · {t('scale')}
+            </>
+          )}
         </span>
         {aim && <strong style={{ color: sightColors[aim] }}>{t(aim)}</strong>}
-        {sight &&
-          (Object.keys(sightColors) as CoverDegree[]).map((k) => (
+      </div>
+      {sight ? (
+        <div className="me-legend">
+          {(Object.keys(sightColors) as CoverDegree[]).map((k) => (
             <span key={k} style={{ color: sightColors[k] }}>
               ● {t(k)}
             </span>
           ))}
-      </div>
-      <small className={mode === 'paint' ? 'me-desktop-hint' : undefined}>{tip}</small>
+        </div>
+      ) : (
+        mode === 'paint' && <small className="me-desktop-hint">{t('hint')}</small>
+      )}
     </section>
   );
 }

@@ -72,6 +72,19 @@ function Panel({ children, label, onClose }: { children: ReactNode; label: strin
   );
 }
 
+function Goals({ checks, done }: Pick<ReturnType<typeof resultOf>, 'checks' | 'done'>) {
+  return (
+    <ul className="ex-goals" aria-live="polite">
+      {checks.map((check) => (
+        <li key={check.reason} data-ok={check.ok} data-failed={!check.ok && (done || check.irreversible)}>
+          <b>{check.ok ? '✓' : done || check.irreversible ? '×' : '◇'}</b>
+          {done && !check.ok ? check.reason : check.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 function EmptyEndScreen() {
   return null;
 }
@@ -221,7 +234,7 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
   const closeHelp = () => setHelp(null);
   const back = (
     <button type="button" onClick={onBack}>
-      ‹ {t.board}
+      <Glyph name="arrow" className="ex-back" /> {t.board}
     </button>
   );
   const locked = result.done || help !== null;
@@ -233,26 +246,21 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
       <header className="ex-top ex-frame">
         <div className="ex-caption">
           <button type="button" onClick={onBack} aria-label={t.board} title={t.board}>
-            ‹
+            <Glyph name="arrow" className="ex-back" />
           </button>
           <div>
             <h1>{ticket.title}</h1>
             <small>{result.submitted && !result.done ? t.response : t.turn}</small>
           </div>
         </div>
-        <ul className="ex-goals" aria-live="polite">
-          {result.checks.map((check, i) => (
-            <li key={lesson.goals[i]?.kind + String(i)} data-ok={check.ok}>
-              <b>{check.ok ? '✓' : '×'}</b> {check.label}
-            </li>
-          ))}
-        </ul>
+        <Goals checks={result.checks} done={false} />
         <div className="ex-controls">
           {lesson.hints.map((key, i) => (
             <button
               type="button"
               key={key}
               title={t.cost}
+              aria-haspopup="dialog"
               disabled={result.submitted || result.done}
               onClick={() => reveal(key)}
             >
@@ -304,10 +312,10 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
         )}
       </div>
       {help ? (
-        <Panel label={ticket.title} onClose={closeHelp}>
+        <Panel key={help} label={help === 'solutions' ? t.examples : t[help]} onClose={closeHelp}>
           <div className="ex-overline">{ticket.title}</div>
           <h2>{help === 'solutions' ? t.examples : t[help]}</h2>
-          <p>{ticket.objective}</p>
+          <p className="ex-brief">{ticket.objective}</p>
           {help === 'solutions' ? (
             <ol>
               {ticket.solutions.map((line) => (
@@ -334,14 +342,16 @@ function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: Pl
         showVerdict && (
           <Panel label={ticket.title} onClose={onBack}>
             <div className="ex-overline">{ticket.title}</div>
-            <h2>{result.passed ? (usedHelp ? t.success : t.perfect) : t.failure}</h2>
+            <h2 className={result.passed ? undefined : 'ex-alert'}>
+              {result.passed ? (usedHelp ? t.success : t.perfect) : t.failure}
+            </h2>
             {result.passed && !usedHelp && (
               <div className="ex-seal">
                 <Glyph name="crown" />
                 {t.gold}
               </div>
             )}
-            {result.reason && <p className="ex-alert">{result.reason}</p>}
+            <Goals checks={result.checks} done />
             {!saved && <p className="ex-alert">{t.storageError}</p>}
             <div className="ex-buttons">
               <button type="button" className={result.passed ? '' : 'ex-primary'} onClick={reset}>

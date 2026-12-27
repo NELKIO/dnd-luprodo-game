@@ -1,4 +1,5 @@
 import type { MapDef } from '@luprodo/rules';
+import { Glyph } from '@luprodo/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { appContent, appT } from '../content';
 import { type EditorText, editorText, type MapEditorKey } from '../i18n/mapEditorLoc';
@@ -24,7 +25,6 @@ import {
   MIN_SIZE,
   type Mirror,
   newId,
-  OBJECTS,
   redo,
   resizeMap,
   SIDES,
@@ -37,9 +37,11 @@ import {
   validName,
   validSize,
 } from './editorModel';
-import { BrushIcon, MapCanvas } from './MapCanvas';
+import { BrushIcon, MapCanvas, MiniMap } from './MapCanvas';
 import { copyArena, createTemplate, TEMPLATES } from './templates';
 import './mapEditor.css';
+
+type Panel = 'library' | 'share' | 'analysis' | 'settings' | 'size' | 'world' | 'mirror';
 
 export interface MapEditorScreenProps {
   lang: Lang;
@@ -189,8 +191,12 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
   const [brush, setBrush] = useState<Brush>('pillar');
   const [mode, setMode] = useState<'pan' | 'sight' | 'paint'>('paint');
   const [mirror, setMirror] = useState<Mirror>({});
-  const [panel, setPanel] = useState<'library' | 'share'>();
-  const [library, setLibrary] = useState<EditorMap[] | null>([]);
+  const [panel, setPanel] = useState<Panel>();
+  const [expanded, setExpanded] = useState(false);
+  const [library, setLibrary] = useState<EditorMap[] | null>(() =>
+    typeof window === 'undefined' ? [] : readCustomMaps(),
+  );
+  const templates = useMemo(() => TEMPLATES.map((key) => ({ key, layout: createTemplate(key, key) })), []);
   const dialog = useRef<HTMLDialogElement>(null);
   const typing = useRef(false);
   const analysis = useMemo(() => validateCustomMap(map, content), [map, content]);
@@ -222,11 +228,13 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     setMirror({});
     dialog.current?.close();
   }
-  function open(panel: 'library' | 'share') {
+  function open(panel: Panel) {
     if (panel === 'library') setLibrary(readCustomMaps());
     setPanel(panel);
-    dialog.current?.showModal();
   }
+  useEffect(() => {
+    if (panel) dialog.current?.showModal();
+  }, [panel]);
   function duplicate(item: EditorMap) {
     try {
       duplicateCustomMap(item, t('copy'));
@@ -290,10 +298,12 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
             <button
               type="button"
               key={b}
+              data-brush={b}
               aria-pressed={mode === 'paint' && b === brush}
               title={b === 'erase' ? t('eraseTip') : t(b)}
               onClick={() => {
                 setBrush(b);
+                setExpanded(false);
                 setMode('paint');
                 setMessage(undefined);
               }}
@@ -314,48 +324,233 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
       </div>
     );
   }
+  const status = !analysis.ok ? 'invalid' : analysis.warnings.length ? 'warning' : 'ready';
+  const report = (
+    <div className="me-report">
+      <div className={analysis.ok ? 'me-good' : 'me-error'}>
+        <Glyph name={analysis.ok ? 'check' : 'warning'} />
+        <div>
+          <strong>{t(analysis.ok ? 'valid' : 'invalid')}</strong>
+          {analysis.ok && <small>{t('connected')}</small>}
+        </div>
+      </div>
+      {analysis.errors.map((key) => (
+        <p className="me-error" key={key}>
+          {t(key)}
+        </p>
+      ))}
+      {analysis.warnings.map((key) => (
+        <p key={key}>{t(key)}</p>
+      ))}
+      {(['passable', 'cover'] as const).map((key) => (
+        <div className="me-stat" key={key}>
+          <span>{t(key)}</span>
+          <b>{percent(analysis[key])}</b>
+          <meter min="0" max={map.tiles.length} value={analysis[key]} aria-label={t(key)} />
+        </div>
+      ))}
+    </div>
+  );
+  const collection = (
+    <div className="me-collection">
+      <h3>{t('templates')}</h3>
+      <div className="me-list">
+        {templates.map(({ key, layout }) => (
+          <button key={key} type="button" onClick={() => load(createTemplate(key, t(key)))}>
+            <MiniMap map={layout} />
+            <span>
+              {t(key)}
+              <small>
+                {layout.width} × {layout.height}
+              </small>
+            </span>
+            <Glyph name="chevron" />
+          </button>
+        ))}
+        <button type="button" className="me-new" onClick={() => load(emptyMap(t('newMap')))}>
+          ＋ {t('newMap')}
+        </button>
+      </div>
+      <details className="me-copies">
+        <summary>{t('loadCopy')}</summary>
+        <small>{t('snapping')}</small>
+        {Object.values(content.maps).map((m) => {
+          const name = appT(lang)(m.name);
+          return (
+            <button type="button" key={m.id} onClick={() => load(copyArena(m, `${name} (${t('copy')})`))}>
+              {name}
+            </button>
+          );
+        })}
+      </details>
+      <h3>
+        {t('savedMaps')}
+        {library && <b>{library.length}</b>}
+      </h3>
+      {!library ? (
+        <p className="me-error">{t('storageError')}</p>
+      ) : !library.length ? (
+        <small>{t('empty')}</small>
+      ) : (
+        library.map((m) => (
+          <div className="me-row" key={m.id}>
+            <button type="button" onClick={() => load(m, true)}>
+              {m.name} · {m.width}×{m.height}
+            </button>
+            <button type="button" onClick={() => duplicate(m)}>
+              {t('duplicate')}
+            </button>
+            <button type="button" onClick={() => remove(m)}>
+              {t('delete')}
+            </button>
+          </div>
+        ))
+      )}
+    </div>
+  );
+  const mirrorLabel = [mirror.x && 'X', mirror.y && 'Y'].filter(Boolean).join(' · ');
   return (
     <main className="me" lang={lang} data-time={map.time}>
       <header className="me-header">
         <button
           type="button"
+          className="me-back"
+          title={t('menu')}
+          aria-label={`${t('back')} · ${t('menu')}`}
           onClick={() => {
             if (allowDiscard()) onBack();
           }}
         >
-          ‹ {t('back')}
+          <Glyph name="arrow" />
+          <span>{t('menu')}</span>
         </button>
-        <h1>{t('title')}</h1>
-        <input
-          className="me-name"
-          aria-label={t('name')}
-          placeholder={t('name')}
-          value={map.name}
-          maxLength={64}
-          onBlur={() => {
-            typing.current = false;
-          }}
-          onChange={(e) => {
-            const name = e.target.value,
-              group = typing.current;
-            typing.current = true;
-            setHistory((h) => {
-              const present = { ...h.present, name };
-              return group ? { ...h, present } : commit(h, present);
-            });
-            setMessage(undefined);
-          }}
-        />
-        <button type="button" onClick={() => open('library')}>
-          {t('library')}
+        <div className="me-document">
+          <h1>{t('title')}</h1>
+          <input
+            className="me-name"
+            aria-label={t('name')}
+            placeholder={t('name')}
+            value={map.name}
+            maxLength={64}
+            onBlur={() => {
+              typing.current = false;
+            }}
+            onChange={(e) => {
+              const name = e.target.value,
+                group = typing.current;
+              typing.current = true;
+              setHistory((h) => {
+                const present = { ...h.present, name };
+                return group ? { ...h, present } : commit(h, present);
+              });
+              setMessage(undefined);
+            }}
+          />
+        </div>
+        <div className="me-options">
+          <button
+            type="button"
+            title={t('size')}
+            aria-label={`${t('size')} · ${dimensions}`}
+            onClick={() => open('size')}
+          >
+            {map.width} × {map.height} <Glyph name="chevron" />
+          </button>
+          <button
+            type="button"
+            title={t('world')}
+            aria-label={`${t('world')} · ${t(map.theme)} · ${t(map.time)}`}
+            onClick={() => open('world')}
+          >
+            <Glyph name={map.time === 'night' ? 'moon' : map.time === 'dusk' ? 'sparkles' : 'sun'} />
+            <span>{t(map.theme)}</span>
+            <Glyph name="chevron" />
+          </button>
+          <button
+            type="button"
+            title={t('mirror')}
+            aria-label={`${t('mirror')} ${mirrorLabel}`}
+            data-enabled={!!mirrorLabel}
+            onClick={() => open('mirror')}
+          >
+            ↔ <span>{t('mirror')}</span>
+            {mirrorLabel}
+            <Glyph name="chevron" />
+          </button>
+        </div>
+        <button
+          type="button"
+          className="me-gear"
+          data-enabled={!!mirrorLabel}
+          aria-label={t('settings')}
+          title={t('settings')}
+          onClick={() => open('settings')}
+        >
+          <Glyph name="gear" />
         </button>
-        <button type="button" onClick={save} disabled={!validName(map.name)}>
-          {dirty ? '● ' : ''}
-          {t('save')}
+        <div className="me-history">
+          <button
+            type="button"
+            title={t('undo')}
+            aria-keyshortcuts="Control+Z Meta+Z"
+            aria-label={t('undo')}
+            disabled={!history.past.length}
+            onClick={() => {
+              setHistory(undo);
+              setMessage(undefined);
+            }}
+          >
+            <Glyph name="restore" />
+          </button>
+          <button
+            type="button"
+            title={t('redo')}
+            aria-keyshortcuts="Control+Y Meta+Shift+Z"
+            aria-label={t('redo')}
+            disabled={!history.future.length}
+            onClick={() => {
+              setHistory(redo);
+              setMessage(undefined);
+            }}
+          >
+            <Glyph name="restore" />
+          </button>
+        </div>
+        <button
+          type="button"
+          className="me-badge"
+          data-state={status}
+          title={`${t('analysis')} · ${t(status)}`}
+          aria-label={`${t('analysis')} · ${t(status)}`}
+          onClick={() => open('analysis')}
+        >
+          <Glyph name={status === 'ready' ? 'check' : 'warning'} />
+          <span>{t(status)}</span>
         </button>
-        <button type="button" onClick={() => open('share')}>
-          {t('share')}
-        </button>
+        <div className="me-files">
+          <button
+            type="button"
+            onClick={save}
+            className="me-save"
+            aria-label={t('save')}
+            title={dirty ? `${t('save')} · ${t('dirty')}` : t('save')}
+            disabled={!validName(map.name)}
+          >
+            <Glyph name="scroll" /> <span>{t('save')}</span>
+            {dirty && <i />}
+          </button>
+          <button type="button" title={t('library')} aria-label={t('library')} onClick={() => open('library')}>
+            <Glyph name="book" /> <span>{t('library')}</span>
+          </button>
+          <button type="button" title={t('share')} aria-label={t('share')} onClick={() => open('share')}>
+            {t('json')}
+          </button>
+          {onLang && (
+            <button type="button" onClick={() => onLang(lang === 'ru' ? 'en' : 'ru')}>
+              {lang === 'ru' ? 'EN' : 'RU'}
+            </button>
+          )}
+        </div>
         <button
           type="button"
           className="me-primary"
@@ -363,63 +558,37 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
           disabled={!analysis.ok || !onPlaytestMap}
           onClick={() => onPlaytestMap?.(compileCustomMap(map))}
         >
-          ⚔ {t('play')}
+          <Glyph name="daggers" />
+          {t('play')}
         </button>
-        {onLang && (
-          <button type="button" onClick={() => onLang(lang === 'ru' ? 'en' : 'ru')}>
-            {lang === 'ru' ? 'EN' : 'RU'}
-          </button>
-        )}
       </header>
       <div className="me-workspace">
-        <aside className="me-panel me-paints">
-          {palette('starts', SIDES)}
-          {palette('terrain', [...TERRAIN, 'erase'])}
-          {palette('objects', OBJECTS)}
+        <aside className="me-panel me-paints" data-expanded={expanded}>
+          <button
+            className="me-drawer"
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="me-brushes"
+            onClick={() => setExpanded(!expanded)}
+          >
+            <Glyph name="palette" />
+            {t('brushes')}
+            <BrushIcon brush={brush} />
+            {t(brush)}
+            <Glyph name="chevron" />
+          </button>
+          <div id="me-brushes">
+            <h2>
+              <Glyph name="palette" />
+              {t('brushes')}
+            </h2>
+            {palette('terrain', [...TERRAIN, 'erase'])}
+            {palette('obstacles', ['pillar', 'low', 'wall', 'crate', 'tree', 'sakura'])}
+            {palette('objects', ['wagon', 'bridge', 'brazier', 'torch', 'oil', 'rune'])}
+            {palette('starts', SIDES)}
+          </div>
         </aside>
         <div className="me-center">
-          <div className="me-tools">
-            <button
-              type="button"
-              title={t('undo')}
-              aria-keyshortcuts="Control+Z Meta+Z"
-              aria-label={t('undo')}
-              disabled={!history.past.length}
-              onClick={() => {
-                setHistory(undo);
-                setMessage(undefined);
-              }}
-            >
-              ↶
-            </button>
-            <button
-              type="button"
-              title={t('redo')}
-              aria-keyshortcuts="Control+Y Meta+Shift+Z"
-              aria-label={t('redo')}
-              disabled={!history.future.length}
-              onClick={() => {
-                setHistory(redo);
-                setMessage(undefined);
-              }}
-            >
-              ↷
-            </button>
-            <span>{t('mirror')}</span>
-            {(['x', 'y'] as const).map((axis) => (
-              <button
-                type="button"
-                key={axis}
-                aria-label={`${t('mirror')} ${axis.toUpperCase()}`}
-                aria-pressed={!!mirror[axis]}
-                onClick={() => setMirror((m) => ({ ...m, [axis]: !m[axis] }))}
-              >
-                {axis === 'x' ? '↔ X' : '↕ Y'}
-              </button>
-            ))}
-            <span className="me-push" />
-            <strong>{dimensions}</strong>
-          </div>
           <MapCanvas
             key={`${map.id}:${map.width}:${map.height}`}
             t={t}
@@ -431,6 +600,7 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
             mirror={mirror}
             onChange={change}
             onReject={() => setMessage('placement')}
+            dimensions={dimensions}
           />
           <div role="status" className="me-status">
             {message ? (
@@ -442,116 +612,93 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
                 <span className={brushTip === 'shortcuts' ? 'me-desktop-hint' : undefined}>· {t(brushTip)}</span>
               </>
             ) : (
-              <span className="me-desktop-hint">{t('shortcuts')}</span>
+              <span>{t(mode === 'pan' ? 'panTip' : 'sightTip')}</span>
             )}
           </div>
         </div>
         <aside className="me-panel me-settings">
-          <h3>{t('world')}</h3>
-          <label>
-            {t('theme')}
-            <select value={map.theme} onChange={(e) => change({ ...map, theme: e.target.value as EditorMap['theme'] })}>
-              {THEMES.map((theme) => (
-                <option key={theme} value={theme}>
-                  {t(theme)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="me-times" aria-label={t('time')}>
-            {TIMES.map((time) => (
-              <button
-                type="button"
-                key={time}
-                aria-pressed={map.time === time}
-                onClick={() => change({ ...map, time })}
-              >
-                {t(time)}
-              </button>
-            ))}
-          </fieldset>
-          <Dimensions key={`${map.id}:${map.width}:${map.height}`} map={map} t={t} apply={change} />
-          <small>
-            {t('scale')} · {MIN_SIZE}–{MAX_SIZE}
-          </small>
-          <h3>{t('analysis')}</h3>
-          <strong className={analysis.ok ? 'me-good' : 'me-error'}>
-            {analysis.ok ? '✓ ' : '! '}
-            {t(analysis.ok ? 'valid' : 'invalid')}
-          </strong>
-          {analysis.ok && <small>{t('connected')}</small>}
-          {analysis.errors.map((key) => (
-            <p className="me-error" key={key}>
-              {t(key)}
-            </p>
-          ))}
-          {analysis.warnings.map((key) => (
-            <p key={key}>{t(key)}</p>
-          ))}
-          {(['passable', 'cover'] as const).map((key) => (
-            <div className="me-stat" key={key}>
-              <span>{t(key)}</span>
-              <b>{percent(analysis[key])}</b>
-              <meter min="0" max={map.tiles.length} value={analysis[key]} aria-label={t(key)} />
-            </div>
-          ))}
+          <h2>
+            <Glyph name="target" />
+            {t('analysis')}
+          </h2>
+          {report}
+          {collection}
         </aside>
       </div>
       <dialog ref={dialog} aria-label={panel && t(panel)} onClose={() => setPanel(undefined)}>
         <div className="me-tools">
           <h2>{panel && t(panel)}</h2>
-          <span className="me-push" />
           <button type="button" aria-label={t('close')} onClick={() => dialog.current?.close()}>
-            ×
+            <Glyph name="close" />
           </button>
         </div>
         {panel === 'share' && <Share t={t} map={map} load={load} />}
-        {panel === 'library' && (
-          <>
-            <h3>{t('templates')}</h3>
-            <div className="me-list">
-              <button type="button" onClick={() => load(emptyMap(t('newMap')))}>
-                ＋ {t('newMap')}
-              </button>
-              {TEMPLATES.map((key) => (
-                <button key={key} type="button" onClick={() => load(createTemplate(key, t(key)))}>
-                  {t(key)}
+        {panel === 'library' && collection}
+        {panel === 'analysis' && report}
+        {(panel === 'settings' || panel === 'world') && (
+          <div className="me-config">
+            <label>
+              {t('theme')}
+              <select
+                value={map.theme}
+                onChange={(e) => change({ ...map, theme: e.target.value as EditorMap['theme'] })}
+              >
+                {THEMES.map((theme) => (
+                  <option key={theme} value={theme}>
+                    {t(theme)}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset className="me-times" aria-label={t('time')}>
+              {TIMES.map((time) => (
+                <button
+                  type="button"
+                  key={time}
+                  aria-pressed={map.time === time}
+                  onClick={() => change({ ...map, time })}
+                >
+                  {t(time)}
+                </button>
+              ))}
+            </fieldset>
+          </div>
+        )}
+        {(panel === 'settings' || panel === 'mirror') && (
+          <div className="me-config">
+            {panel === 'settings' && <h3>{t('mirror')}</h3>}
+            <small>{t('axes')}</small>
+            <div className="me-times">
+              {(['x', 'y'] as const).map((axis) => (
+                <button
+                  type="button"
+                  key={axis}
+                  aria-label={`${t('mirror')} ${axis.toUpperCase()}`}
+                  aria-pressed={!!mirror[axis]}
+                  onClick={() => setMirror((m) => ({ ...m, [axis]: !m[axis] }))}
+                >
+                  {axis === 'x' ? '↔ X' : '↕ Y'}
                 </button>
               ))}
             </div>
-            <h3>{t('savedMaps')}</h3>
-            {!library ? (
-              <p className="me-error">{t('storageError')}</p>
-            ) : !library.length ? (
-              <small>{t('empty')}</small>
-            ) : (
-              library.map((m) => (
-                <div className="me-row" key={m.id}>
-                  <button type="button" onClick={() => load(m, true)}>
-                    {m.name} · {m.width}×{m.height}
-                  </button>
-                  <button type="button" onClick={() => duplicate(m)}>
-                    {t('duplicate')}
-                  </button>
-                  <button type="button" onClick={() => remove(m)}>
-                    {t('delete')}
-                  </button>
-                </div>
-              ))
-            )}
-            <h3>{t('loadCopy')}</h3>
-            <small>{t('snapping')}</small>
-            <div className="me-list">
-              {Object.values(content.maps).map((m) => {
-                const name = appT(lang)(m.name);
-                return (
-                  <button type="button" key={m.id} onClick={() => load(copyArena(m, `${name} (${t('copy')})`))}>
-                    {name}
-                  </button>
-                );
-              })}
-            </div>
-          </>
+          </div>
+        )}
+        {(panel === 'settings' || panel === 'size') && (
+          <div className="me-config">
+            <h3>{dimensions}</h3>
+            <small>
+              {t('scale')} · {MIN_SIZE}–{MAX_SIZE}
+            </small>
+            <Dimensions
+              key={`${map.id}:${map.width}:${map.height}`}
+              map={map}
+              t={t}
+              apply={(next) => {
+                change(next);
+                dialog.current?.close();
+              }}
+            />
+          </div>
         )}
       </dialog>
     </main>

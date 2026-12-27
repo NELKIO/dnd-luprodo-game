@@ -334,7 +334,7 @@ function Relics({ t, s, set, limits, draft }: Tracker & Pick<Props, 'draft'>) {
   return (
     <section className="tt-card tt-relics" id="tt-relics">
       <h3>
-        {label(t, 'attuned')} ({attunementCount(draft.magicItems)}/{ATTUNEMENT_LIMIT})
+        <Glyph name="amulet" /> {label(t, 'attuned')} ({attunementCount(draft.magicItems)}/{ATTUNEMENT_LIMIT})
       </h3>
       {!items.length && <small>{label(t, 'empty')}</small>}
       {items.map((item) => {
@@ -444,7 +444,9 @@ function Conditions({ s, t, set }: Tracker) {
   return (
     <section className="tt-card tt-conditions" id="tt-ui.sheet.conditions">
       <div className="cc-line">
-        <h3>{t('ui.sheet.conditions')}</h3>
+        <h3>
+          <Glyph name="sparkles" /> {t('ui.sheet.conditions')}
+        </h3>
         <button
           type="button"
           className="cc-btn"
@@ -592,6 +594,9 @@ function Dice({
   return (
     <section className="tt-card tt-dice" id="tt-ui.sheet.custom">
       <div className="tt-tray">
+        <h3>
+          <Glyph name="d20" /> {t('ui.sheet.custom')}
+        </h3>
         <div className="cc-row">
           {(['normal', 'advantage', 'disadvantage'] as const).map((m) => (
             <button className="cc-btn" type="button" key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
@@ -745,18 +750,26 @@ export function TabletopSheet({
         </button>
       </header>
       <nav className="tt-jump" aria-label={t('ui.creator.jump')}>
-        {['ui.creator.stat.hp', 'ui.sheet.conditions', 'ui.sheet.resources', 'ui.sheet.custom', 'ui.sheet.notes'].map(
-          (key) => (
-            <button
-              type="button"
-              className="cc-btn"
-              key={key}
-              onClick={() => document.getElementById(`tt-${key}`)?.scrollIntoView({ block: 'start' })}
-            >
-              {t(key)}
-            </button>
-          ),
-        )}
+        {[
+          ['tt-ui.creator.stat.hp', t('ui.creator.stat.hp')],
+          ['tt-ui.sheet.conditions', t('ui.sheet.conditions')],
+          ...(limits.pools.some((p) => !p.relic || p.circle)
+            ? ([['tt-ui.sheet.resources', t('ui.sheet.resources')]] as const)
+            : []),
+          ['tt-relics', label(t, 'attuned')],
+          ['tt-ui.sheet.custom', t('ui.sheet.custom')],
+          ['tt-ui.sheet.notes', t('ui.sheet.notes')],
+          ['cc-sheet', t('ui.creator.sheet')],
+        ].map(([id, title]) => (
+          <button
+            type="button"
+            className="cc-btn"
+            key={id}
+            onClick={() => id && document.getElementById(id)?.scrollIntoView({ block: 'start' })}
+          >
+            {title}
+          </button>
+        ))}
       </nav>
       <div className="tt-layout">
         <div id="tt-ui.creator.stat.hp">
@@ -777,7 +790,9 @@ export function TabletopSheet({
         <Dice t={t} draft={draft} preview={preview} exhaustion={s.exhaustion} history={history} record={record} />
         <div>
           <section className="tt-card" id="tt-ui.sheet.notes">
-            <h3>{t('ui.sheet.inventory')}</h3>
+            <h3>
+              <Glyph name="bag" /> {t('ui.sheet.inventory')}
+            </h3>
             <div className="cc-row tt-coins">
               {(['gold', 'silver', 'copper'] as const).map((key) => (
                 <label key={key}>

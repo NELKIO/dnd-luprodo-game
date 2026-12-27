@@ -1,7 +1,7 @@
 import type { CharacterDraft } from '@luprodo/game';
-import { roman, type Translate } from '@luprodo/ui';
+import { Glyph, roman, type Translate } from '@luprodo/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { appContent, signed } from '../content';
+import { appContent, portraitUrl, signed } from '../content';
 import { featureName, itemName, spellName } from './creatorLabels';
 import { levelOptions, MAX_LEVEL } from './draftOps';
 import { autoLevelUpDraft, type LevelResult, type LevelUpSummary, trainingFields } from './levelUpClient';
@@ -159,8 +159,11 @@ export function LevelUpModal({ t, draft, saved, onClose, onApply }: Props) {
   return (
     <dialog className="cc-up" ref={dialog} onCancel={onClose} aria-labelledby="cc-up-title" data-level-modal>
       <header className="cc-line">
+        <img alt="" src={portraitUrl(draft.appearance.portraitId)} />
         <div>
-          <small>{draft.name}</small>
+          <small>
+            {draft.name} · {t('ui.creator.levelShort', { level: draft.level })}
+          </small>
           <h2 id="cc-up-title">{t('ui.level.title')}</h2>
         </div>
         <button type="button" className="cc-btn" onClick={onClose} aria-label={t('ui.saves.close')}>
@@ -168,7 +171,7 @@ export function LevelUpModal({ t, draft, saved, onClose, onApply }: Props) {
         </button>
       </header>
       <div className="cc-up__body">
-        <div className="cc-up__rail">
+        <fieldset className="cc-up__rail" aria-label={t('ui.creator.level')}>
           <button type="button" className="cc-btn" onClick={() => select(first)}>
             {t('ui.level.one')}
           </button>
@@ -184,7 +187,7 @@ export function LevelUpModal({ t, draft, saved, onClose, onApply }: Props) {
               {level}
             </button>
           ))}
-        </div>
+        </fieldset>
         <div className="cc-row">
           {[false, true].map((value) => (
             <button
@@ -194,7 +197,7 @@ export function LevelUpModal({ t, draft, saved, onClose, onApply }: Props) {
               aria-pressed={manual === value}
               onClick={() => setManual(value)}
             >
-              {t(value ? 'ui.level.manual' : 'ui.level.auto')}
+              <Glyph name={value ? 'book' : 'sparkles'} /> {t(value ? 'ui.level.manual' : 'ui.level.auto')}
             </button>
           ))}
         </div>

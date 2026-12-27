@@ -1,8 +1,23 @@
 import type { Lang } from '@luprodo/ui';
 
 const messages = {
-  tracker: ['Трекер инициативы', 'Initiative tracker'],
-  builder: ['Конструктор столкновений', 'Encounter builder'],
+  desk: ['Ширма Мастера', 'DM Screen'],
+  tracker: ['Трекер боя', 'Combat tracker'],
+  builder: ['Энкаунтеры', 'Encounter builder'],
+  library: ['Шпаргалка и материалы', 'Reference & handouts'],
+  projector: ['Проектор', 'Projector'],
+  open: ['Открыть проектор 16:9', 'Open projector 16:9'],
+  connected: ['Синхронизирован', 'Synced'],
+  disconnected: ['Нет связи', 'Offline'],
+  preview: ['Экран игроков', 'Player display'],
+  dice: ['Кости', 'Dice'],
+  current: ['Сейчас ходит', 'Current turn'],
+  hidden: ['Скрыт от игроков', 'Hidden from players'],
+  ready: ['Выберите кость или введите формулу', 'Choose a die or enter a formula'],
+  fight: ['В бой 3D', 'Fight in 3D'],
+  handouts: ['Материалы для игроков', 'Handouts'],
+  rulesSearch: ['Правило, СЛ или состояние', 'Rule, DC or condition'],
+  enemySearch: ['Имя противника', 'Enemy name'],
   reference: ['Шпаргалка', 'Quick reference'],
   players: ['Игроки', 'Players'],
   player: ['Игрок', 'Player'],
@@ -40,7 +55,7 @@ const messages = {
     'Pick opponents from the bestiary or balance a wave automatically.',
   ],
   clear: ['Очистить', 'Clear'],
-  load: ['Загрузить в трекер инициативы', 'Load into initiative tracker'],
+  load: ['В трекер боя', 'Load into tracker'],
   fill: ['Добавить недостающих игроков', 'Add missing players'],
   launch: ['Запустить в 3D', 'Launch in 3D'],
   battleParty: [
@@ -141,7 +156,7 @@ const messages = {
     'Бонусы к атакам и защите не действуют против тех, кто вас видит.',
     'Attack and defence benefits do not apply against creatures that can see you.',
   ],
-} as const;
+} as const satisfies Record<string, readonly [string, string]>;
 
 export type DmKey = keyof typeof messages;
 export const dmLoc = (lang: Lang, key: DmKey) => messages[key][lang === 'ru' ? 0 : 1];

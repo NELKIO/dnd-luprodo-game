@@ -8,7 +8,8 @@ const inbox = (id: string) => `luprodo-dm-roll:${id}`;
 type Presence = { type: 'discover' } | { type: 'open' | 'closed'; id: string };
 type ScreenMessage =
   | { type: 'hello'; nonce: string }
-  | { type: 'frame'; frame: PublicFrame; at: number; nonce?: string }
+  | { type: 'frame'; frame: PublicFrame; at: number; nonce?: string; lang?: DeskState['lang'] }
+  | { type: 'ack'; revision: number }
   | { type: 'closed' };
 
 // Storage is an event transport only. Never read a previous frame on startup or persist desk state.
@@ -41,11 +42,23 @@ function channel<T>(key: string, receive: (message: T) => void) {
   }
 }
 
-export function hostDesk(id: string, initial: DeskState, onRoll: (roll: PublicRoll) => void) {
+export function hostDesk(
+  id: string,
+  initial: DeskState,
+  onRoll: (roll: PublicRoll) => void,
+  onSync?: (connected: boolean) => void,
+) {
   let frame = buildPublicFrame(initial);
+  let lang = initial.lang;
   let running = true;
+  let lastAck: number | undefined;
   const projector = channel<ScreenMessage>(screen(id), (msg) => {
-    if (running && msg?.type === 'hello') projector.send({ type: 'frame', frame, at: Date.now(), nonce: msg.nonce });
+    if (!running) return;
+    if (msg?.type === 'hello') projector.send({ type: 'frame', frame, lang, at: Date.now(), nonce: msg.nonce });
+    if (msg?.type === 'ack' && msg.revision === frame.revision) {
+      if (lastAck === undefined) onSync?.(true);
+      lastAck = Date.now();
+    }
   });
   const presence = channel<Presence>(lobby, (msg) => {
     if (running && msg?.type === 'discover') presence.send({ type: 'open', id });
@@ -55,9 +68,13 @@ export function hostDesk(id: string, initial: DeskState, onRoll: (roll: PublicRo
     if (running && roll) onRoll(roll);
   });
   const publish = () => {
-    if (running) projector.send({ type: 'frame', frame, at: Date.now() });
+    if (running) projector.send({ type: 'frame', frame, lang, at: Date.now() });
   };
   const pulse = () => {
+    if (lastAck !== undefined && Date.now() - lastAck >= TIMEOUT) {
+      lastAck = undefined;
+      onSync?.(false);
+    }
     if (running) presence.send({ type: 'open', id });
     publish();
   };
@@ -77,6 +94,7 @@ export function hostDesk(id: string, initial: DeskState, onRoll: (roll: PublicRo
   return {
     update(desk: DeskState) {
       frame = buildPublicFrame(desk);
+      lang = desk.lang;
       publish();
     },
     close() {
@@ -91,7 +109,11 @@ export function hostDesk(id: string, initial: DeskState, onRoll: (roll: PublicRo
   };
 }
 
-export function watchProjector(id: string, render: (frame: PublicFrame | null) => void) {
+export function watchProjector(
+  id: string,
+  render: (frame: PublicFrame | null) => void,
+  onLanguage?: (lang: DeskState['lang']) => void,
+) {
   let nonce = freshId();
   let revision = -1;
   let last = 0;
@@ -108,7 +130,10 @@ export function watchProjector(id: string, render: (frame: PublicFrame | null) =
     if (msg.frame.revision < revision) return;
     last = Date.now();
     revision = msg.frame.revision;
+    if (msg.lang === 'ru' || msg.lang === 'en') onLanguage?.(msg.lang);
     render(msg.frame);
+    // Only acknowledge accepted frames. A popup handle alone does not mean the display is receiving them.
+    bus.send({ type: 'ack', revision });
   });
   const check = () => {
     if (last && Date.now() - last >= TIMEOUT) cover();

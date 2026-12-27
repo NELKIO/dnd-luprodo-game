@@ -1,243 +1,396 @@
 .tw {
-  --gold: #f0c77c;
-  --ivory: #fff1d2;
-  --line: #85613d;
-  --dim: #d3bfa4;
-  --sky: #722e28;
-  --sun: #f0b660;
+  --gold: #f3cb83;
+  --light: #ffe4a3;
+  --ivory: #fff3da;
+  --dim: #d3c4b1;
+  --line: #956f46;
+  --hairline: #d5ab6747;
+  --hub-glass: linear-gradient(120deg, #342422e8, #130f15ef 55%, #1b1519eb);
   --display: "Cormorant Garamond", Georgia, serif;
-  color-scheme: dark;
-  min-height: 100dvh;
+  --glow: #ffb364;
+  --stone: #785036;
+  --gap: clamp(12px, 1.65vw, 32px);
+  --pad: clamp(14px, 1.4vw, 26px);
+  --space: clamp(8px, 1.6dvh, 18px);
+  isolation: isolate;
+  position: relative;
   box-sizing: border-box;
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
-    max(32px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  overflow: hidden;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #100d12;
   color: var(--ivory);
   font:
-    15px / 1.45 "Golos Text",
+    14px / 1.4 "Golos Text",
     system-ui,
     sans-serif;
-  background:
-    radial-gradient(ellipse at 50% 0, #9a502e54, transparent 62%),
-    linear-gradient(#1a100fdd, #0c090cfa),
-    #100c10 var(--lp-bg-panel, none) center / cover fixed;
+  font-variant-numeric: lining-nums tabular-nums;
+  color-scheme: dark;
+  accent-color: var(--gold);
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
   overflow-wrap: anywhere;
+}
+.tw[data-biome="spireCatwalks"] {
+  --glow: #91cbff;
+  --stone: #40637a;
+}
+.tw[data-biome="spireCrucible"] {
+  --glow: #85ffcb;
+  --stone: #3a6b60;
+}
+.tw[data-biome="spirePrism"] {
+  --glow: #da9dff;
+  --stone: #67487b;
+}
+.tw[data-biome="spirePinnacle"] {
+  --glow: #fff2a1;
+  --stone: #696083;
 }
 .tw *,
 .tw *::before,
 .tw *::after {
   box-sizing: border-box;
+  min-width: 0;
+  scrollbar-width: thin;
 }
-.tw-wrap {
-  max-width: 1152px;
-  margin: auto;
+.tw-scene,
+.tw-scene img,
+.tw-scene::after {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
 }
-.tw-row,
-.tw-flex,
-.tw-retire,
-.tw-tags,
-.tw-key,
-.tw-health {
-  display: flex;
-  align-items: center;
-  gap: 12px;
+.tw-scene {
+  z-index: -1;
+  overflow: hidden;
 }
-.tw-row,
-.tw-retire,
-.tw-tags {
-  flex-wrap: wrap;
+.tw-scene img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 26%;
+  filter: saturate(0.78);
 }
-.tw-row {
-  justify-content: space-between;
+.tw-scene::after {
+  content: "";
+  background:
+    linear-gradient(#0b0810b8, transparent 26%, #0c081194 76%, #08070de8),
+    radial-gradient(ellipse at 50% 37%, #110b1440 13%, #130d159c 58%, #080710ed 100%),
+    radial-gradient(ellipse at 50% 26%, color-mix(in srgb, var(--glow) 34%, transparent), transparent 58%);
 }
-.tw header {
-  padding-bottom: 14px;
-  border-bottom: 1px solid #aa825447;
+.tw-scene i {
+  position: absolute;
+  z-index: 1;
+  width: 3px;
+  height: 5px;
+  background: var(--glow);
+  box-shadow: 0 0 7px var(--glow);
+  animation: tw-rise linear infinite;
 }
-.tw :where(header) span,
-.tw h3,
-.tw-choices :where(button) small {
-  text-transform: uppercase;
-  letter-spacing: 0.14em;
-  color: var(--gold);
-  font-size: 12px;
-  font-weight: 700;
+.tw-scene i:where(:nth-child(3n)) {
+  width: 2px;
+  height: 2px;
 }
-.tw .tw-title {
-  text-align: center;
-  margin: clamp(20px, 4vh, 42px) auto;
-  max-width: 816px;
+.tw-scene i:where(:nth-child(5n)) {
+  height: 8px;
+  width: 5px;
+  background: transparent;
+  border: 1px solid var(--glow);
 }
-.tw h1,
-.tw h2,
-.tw h3,
-.tw p,
-.tw ol {
+@keyframes tw-rise {
+  0% {
+    opacity: 0;
+    transform: translate(0, 100dvh) rotate(45deg);
+  }
+  28%,
+  77% {
+    opacity: 0.8;
+  }
+  60% {
+    transform: translate(3vw, 44dvh) rotate(135deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-2vw, 0) rotate(225deg);
+  }
+}
+.tw :is(h1, h2, h3, p, ol, figure) {
   margin: 0;
 }
 .tw h1,
 .tw h2,
 .tw-choices strong {
-  font-family: var(--display);
-  line-height: 1.04;
-  color: var(--gold);
-}
-.tw h1 {
-  font-size: clamp(34px, 5vw, 62px);
-  text-shadow: 0 4px 18px #000b;
+  font: 700 clamp(24px, 2vw, 34px) / 1.05 var(--display);
+  color: var(--light);
   text-wrap: balance;
-  margin-bottom: 12px;
 }
-.tw h2 {
-  font-size: clamp(26px, 3vw, 34px);
+.tw h3,
+.tw-banner :where(h2) span,
+.tw-choices small {
+  color: var(--gold);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font:
+    500 11px / 1.4 "Golos Text",
+    system-ui,
+    sans-serif;
 }
-.tw h3 {
-  margin: 20px 0 10px;
-}
-.tw p {
-  margin: 10px 0;
-}
-.tw small {
+.tw small:where(:not(.tw-resources)) {
   display: block;
-  font-size: 13px;
+  font-size: 12px;
   color: var(--dim);
 }
-.tw button,
-.tw input,
-.tw select {
-  color: var(--ivory);
-  background: #171215;
-  font: inherit;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  min-height: 44px;
-  padding: 9px 14px;
-  max-width: 100%;
+.tw b {
+  color: var(--gold);
+  font-weight: 500;
 }
-.tw button,
-.tw select {
+.tw .lp-glyph {
+  flex: none;
+  width: 1.25em;
+  height: 1.25em;
+  vertical-align: middle;
+}
+.tw :is(input, select, button) {
+  max-width: 100%;
+  min-height: 40px;
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: #110d13da;
+  color: var(--ivory);
+  font: inherit;
+  font-variant-numeric: inherit;
+}
+.tw :is(select, button, summary) {
   cursor: pointer;
+  touch-action: manipulation;
 }
 .tw button {
-  background: linear-gradient(125deg, #33221d, #191316);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(115deg, #44281fe6, #1d1319f5);
   transition:
-    border-color 0.15s,
-    box-shadow 0.15s;
+    color 0.16s,
+    border-color 0.16s,
+    box-shadow 0.16s,
+    transform 0.16s;
 }
-.tw button:disabled {
+.tw button:where(:disabled) {
+  opacity: 0.55;
   cursor: not-allowed;
-  opacity: 0.53;
+}
+.tw :is(button:enabled, select):hover {
+  border-color: var(--light);
+  color: var(--light);
+  box-shadow:
+    inset 0 0 18px #eea34d29,
+    0 0 16px #f7af492a;
 }
 .tw button[aria-pressed="true"] {
-  background: linear-gradient(110deg, #5b3723, #2e1f19);
   border-color: var(--gold);
-  box-shadow: inset 0 0 0 3px #160d0e80;
-}
-.tw button:hover:where(:not(:disabled)) {
-  border-color: #ffe0a2;
-  box-shadow:
-    inset 0 0 28px #ecaf5126,
-    0 0 12px #d282372e;
+  color: var(--light);
+  background: linear-gradient(100deg, #552021e8, #762d2acf 60%, #3b171edb);
+  box-shadow: inset 0 0 0 2px #190e11ad;
 }
 .tw :focus-visible {
-  outline: 3px solid #ffdc8c;
-  outline-offset: 3px;
+  outline: 2px solid var(--light);
+  outline-offset: -3px;
+}
+.tw .tw-primary,
+.tw-entry button {
+  min-height: clamp(48px, 6.7dvh, 66px);
+  font: 700 clamp(18px, 1.5vw, 26px) / 1.07 var(--display);
 }
 .tw button.tw-primary {
-  width: 100%;
-  min-height: 52px;
-  border: 1px solid #ffdc97;
-  background: linear-gradient(#ffdf9c, #cf934f);
-  color: #2b130b;
-  font-weight: 750;
+  color: #381b10;
+  border-color: #ffdf97;
+  background:
+    linear-gradient(110deg, transparent 15%, #fff1b980 47%, transparent 83%), linear-gradient(#ffdf9c, #cf8b45);
   box-shadow:
-    inset 0 0 0 3px #74381452,
-    0 4px 14px #0009;
+    inset 0 0 0 3px #844519,
+    inset 0 0 0 4px #ffe4a3,
+    0 3px 22px #ffa8372e;
 }
-.tw button.tw-primary:hover:not(:disabled) {
-  background: #ffdf9c;
-}
-.tw .tw-panel {
-  position: relative;
-  min-width: 0;
-  padding: clamp(16px, 2.2vw, 28px);
-  background: linear-gradient(130deg, #271b1af7, #140f13f7 65%, #241618f7);
-  border: 1px solid #a87d49;
-  border-radius: 6px;
-  outline: 1px solid #956b384a;
-  outline-offset: -6px;
+.tw button.tw-primary:is(:enabled:hover, :focus-visible) {
+  background: linear-gradient(#fff0b7, #f8bc6d);
+  color: #2a1208;
   box-shadow:
-    0 18px 45px #0007,
-    inset 0 0 36px #06030566;
+    inset 0 0 0 3px #95612c,
+    0 0 24px #f6a34278;
+  outline-offset: 3px;
 }
-.tw-setup,
-.tw-run,
-.tw-stack,
-.tw-picks,
-.tw-choices,
-.tw-settings {
+.tw-bar,
+.tw-row,
+.tw-health,
+.tw-seed,
+.tw-key,
+.tw-legend,
+.tw-resources,
+.tw-faces {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tw-row {
+  justify-content: space-between;
+}
+.tw-bar {
+  padding: clamp(6px, 1.4dvh, 16px) clamp(14px, 2.8vw, 64px);
+  background: linear-gradient(#0c0910f2, #170e15cc);
+  border-bottom: 1px solid #c18b4e80;
+  box-shadow: 0 8px 26px #0e07144f;
+  gap: clamp(5px, 1vw, 18px);
+  font-size: 13px;
+}
+.tw-bar h1 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  font-size: clamp(25px, 2.1vw, 36px);
+  color: var(--gold);
+}
+.tw-bar button {
+  border-radius: 40px;
+  background: #100d13a1;
+}
+.tw-bar button:where(:first-child) {
+  border-color: transparent;
+  background: transparent;
+}
+.tw-bar .lp-glyph {
+  color: var(--gold);
+}
+.tw-seed {
+  margin-right: auto;
+  padding: 0 12px;
+  min-height: 34px;
+  border-radius: 24px;
+  border: 1px solid var(--hairline);
+  font-size: 12px;
+  color: var(--dim);
+  background: #0f0b10bf;
+}
+.tw-seed span,
+.tw-card strong {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tw-seed span {
+  max-width: 11vw;
+}
+.tw-seed button {
+  margin-right: -12px;
+  min-height: 34px;
+  padding: 5px 9px;
+}
+.tw [role="alert"] {
+  background: #461916;
+  padding: 5px;
+  text-align: center;
+}
+.tw-stage {
   display: grid;
-  gap: 18px;
-  min-width: 0;
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--gap);
+  flex: 1;
+  min-height: 0;
+  width: min(94.4%, 1760px);
+  margin: auto;
+  max-height: 980px;
+  padding-block: clamp(14px, 4dvh, 58px);
 }
 .tw-setup {
-  grid-template-columns: minmax(0, 1.5fr) minmax(325px, 1fr);
-  align-items: start;
+  grid-template-columns: 24% minmax(0, 1fr) 26%;
 }
-.tw-settings {
-  gap: 12px;
+.tw-run {
+  grid-template-columns: 22% minmax(0, 1fr) 24%;
 }
-.tw label {
+.tw-panel {
+  padding: var(--pad);
+  background: var(--hub-glass);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 12px 40px #06040785,
+    inset 0 0 0 3px #100c12,
+    inset 0 0 0 4px #dca7654d;
+  backdrop-filter: blur(12px);
+}
+.tw-roster,
+.tw-lobby,
+.tw-preview,
+.tw-spire,
+.tw-battle,
+.tw-squad,
+.tw-result {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+  min-height: 0;
+}
+.tw-tabs {
   display: grid;
-  gap: 6px;
-  color: var(--gold);
-  font-weight: 600;
-  min-width: 0;
+  grid-template-columns: 1.12fr 1fr 0.9fr;
+  gap: 3px;
 }
-.tw-key {
-  align-items: end;
+.tw-tabs button {
+  font-size: 12px;
+  line-height: 1.2;
+  padding: 5px 3px;
+  border-color: var(--hairline);
 }
-.tw-key label {
-  flex: 1;
-}
-.tw label select,
-.tw label input {
-  width: 100%;
-  min-width: 0;
-  font-size: 16px;
-  font-weight: 400;
-}
-.tw .tw-key button {
-  font-size: 22px;
-  line-height: 1;
+.tw-picks,
+.tw-members,
+.tw-scroll,
+.tw-tags {
+  overflow-y: auto;
+  min-height: 0;
 }
 .tw-picks {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 .tw .tw-pick {
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: auto 1fr auto;
-  text-align: start;
   gap: 10px;
-  padding: 10px;
-  align-items: center;
+  text-align: start;
+  background: #100c0f66;
+  padding: 6px 8px;
+  border-color: transparent transparent var(--hairline);
+  max-height: 98px;
 }
-.tw-pick b,
-.tw-record b {
-  color: var(--gold);
+.tw .tw-pick:disabled {
+  opacity: 0.79;
+}
+.tw-pick b {
+  font-size: 18px;
+}
+.tw-pick strong,
+.tw-card strong {
+  display: block;
+  font-weight: 600;
 }
 .tw-portrait {
   position: relative;
-  flex-shrink: 0;
-  width: 50px;
-  aspect-ratio: 1;
   display: grid;
   place-items: center;
-  background: #0f090c;
-  border: 1px solid #b1844c;
+  width: clamp(42px, min(4vw, 6.6dvh), 70px);
+  aspect-ratio: 1;
+  color: var(--gold);
+  background: #171116;
+  border: 1px solid #be8f57;
   border-radius: 50%;
   overflow: hidden;
-  color: var(--gold);
 }
 .tw-portrait img {
   position: absolute;
@@ -246,324 +399,1025 @@
   height: 100%;
   object-fit: cover;
 }
-.tw-run {
-  grid-template-columns: minmax(280px, 0.75fr) minmax(0, 1.7fr);
-  align-items: start;
+.tw-roster > small {
+  text-align: center;
 }
-.tw-spire ol {
-  list-style: none;
-  padding: 0;
-  margin-top: 14px;
-  position: relative;
+.tw-heading {
+  text-align: center;
+  text-shadow:
+    0 2px 6px #000,
+    0 1px 15px #100910;
+  text-wrap: balance;
 }
-.tw-spire ol::before {
-  content: "";
-  position: absolute;
-  left: 29px;
-  top: 36px;
-  bottom: 36px;
-  width: 2px;
-  background: linear-gradient(#6f4436, #b68b53, #fadd99);
+.tw-heading h2 {
+  color: #ffedc5;
+  font-size: clamp(33px, min(4.3vw, 7.3dvh), 70px);
+  margin: 4px auto 8px;
 }
-.tw-spire li {
-  position: relative;
-  display: grid;
-  grid-template-columns: 40px 1fr;
+.tw-heading p {
+  max-width: 56ch;
+  margin-inline: auto;
+}
+.tw-lobby {
+  justify-content: space-evenly;
+  gap: clamp(10px, 2.4dvh, 32px);
+}
+.tw-lobby .tw-heading {
+  padding-top: var(--space);
+}
+.tw-crest {
+  display: flex;
+  justify-content: center;
   align-items: center;
-  gap: 12px;
-  min-height: 76px;
-  padding: 10px;
-  border-radius: 4px;
-}
-.tw-spire li b {
-  background: #231917;
+  gap: 16px;
   color: var(--gold);
+  font-size: clamp(20px, 3.8dvh, 42px);
+  filter: drop-shadow(0 0 10px #f7af4966);
+}
+.tw-crest::before,
+.tw-crest::after {
+  content: "";
+  width: 27%;
+  height: 9px;
+  background: linear-gradient(90deg, transparent, var(--gold));
+  clip-path: polygon(0 44%, 90% 44%, 95% 0, 100% 50%, 95% 100%, 90% 56%, 0 56%);
+}
+.tw-crest::after {
+  transform: scaleX(-1);
+}
+.tw-party {
   display: grid;
-  place-items: center;
-  height: 40px;
-  border: 1px solid #a07a4d;
-  font:
-    22px Georgia,
-    serif;
-  border-radius: 50%;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: clamp(5px, 0.7vw, 14px);
+  flex: 1;
+  min-height: 0;
+  max-height: min(20vw, 330px);
 }
-.tw-spire .tw-past b {
-  color: #baddb5;
-  border-color: #91ad86;
-}
-.tw-spire li[aria-current] {
-  background: linear-gradient(90deg, #6f341eee, #3e2922);
-  box-shadow: inset 0 0 0 1px var(--gold);
-}
-.tw-spire li[aria-current] b {
-  box-shadow: 0 0 16px #f4a54c80;
-  background: #542920;
-  border-color: #ffe599;
-}
-.tw-spire .tw-threat {
-  white-space: nowrap;
-}
-.tw-spire em {
-  color: var(--gold);
-  font-size: 13px;
-}
-.tw-banner {
+.tw-party .tw-slot {
+  padding: 0 4px 10px;
   position: relative;
   isolation: isolate;
   display: flex;
   flex-direction: column;
-  gap: 5px;
-  justify-content: center;
-  min-height: 86px;
-  padding: 18px;
-  border: 1px solid var(--line);
-  overflow: hidden;
-  background: radial-gradient(ellipse at top right, #885331, #2d1919 70%);
+  justify-content: flex-end;
+  align-items: center;
+  gap: 3px;
+  color: var(--light);
+  background: #160f14ad;
+  border: 1px solid #c5955b;
+  box-shadow: 0 12px 24px #0007;
+  border-radius: 60% 60% 2px 2px / 27% 27% 2px 2px;
 }
-.tw-banner small {
-  color: var(--gold);
-  letter-spacing: 0.08em;
+.tw-slot::before {
+  content: "";
+  position: absolute;
+  inset: 3px;
+  pointer-events: none;
+  border: 1px solid #fed18a5c;
+  border-radius: inherit;
 }
-.tw-banner::after {
+.tw-slot .tw-portrait {
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
+  border: none;
+  border-radius: inherit;
   z-index: -1;
 }
-.tw-banner::after {
+.tw-slot :where(.tw-portrait) img {
+  height: 86%;
+  object-position: 50% 30%;
+}
+.tw-slot .tw-portrait::after {
   content: "";
-  background: repeating-radial-gradient(
-    circle at 92% 50%,
-    transparent 0 17px,
-    #ffdb9329 18px 19px,
-    transparent 20px 34px
-  );
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent 46%, #110d13e8 78%, #110d13);
 }
-.tw-banner h2 {
-  color: var(--ivory);
-  text-shadow: 0 2px 6px #000;
+.tw-slot strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font: 700 clamp(17px, 1.4vw, 26px) / 1 var(--display);
+  text-shadow: 0 1px 6px #000;
 }
-.tw-survey {
+.tw-party .tw-vacant {
+  justify-content: center;
+  border-style: dashed;
+  gap: 10px;
+  font: 24px var(--display);
+}
+.tw-dismiss {
+  position: absolute;
+  right: 0;
+  top: 5%;
+  background: #100b10e6;
+  border: 1px solid #e8ba758f;
+  border-radius: 50%;
   display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  margin-top: 16px;
-  gap: 18px;
+  place-items: center;
+  width: 23px;
+  height: 23px;
+  font-size: 11px;
+}
+.tw-slot:enabled:hover {
+  transform: translateY(-4px);
+}
+.tw-options {
+  display: grid;
+  gap: 6px;
+}
+.tw-options h3 {
+  margin-bottom: 4px;
+}
+.tw-options label {
+  display: grid;
   align-items: center;
-}
-.tw-survey p {
-  margin: 0 0 12px;
-}
-.tw-survey strong {
+  gap: 8px;
+  grid-template-columns: minmax(110px, 36%) 1fr;
   color: var(--gold);
 }
-.tw-survey small {
+.tw-options :is(input, select) {
+  width: 100%;
+  border-radius: 22px;
+  color: var(--ivory);
+}
+.tw-options small {
+  margin-bottom: 4px;
+}
+.tw-key label {
+  flex: 1;
+  grid-template-columns: minmax(110px, calc(36% + 19px)) 1fr;
+}
+.tw-key button {
+  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  color: var(--gold);
+  font-size: 18px;
+}
+.tw-preview {
+  text-align: center;
+  justify-content: center;
+}
+.tw-preview h3,
+.tw-squad h3 {
+  padding-top: 6px;
+}
+.tw-preview h2 {
+  font-size: clamp(28px, 2.5vw, 44px);
+}
+.tw-preview .tw-meta {
+  color: var(--dim);
+}
+.tw-preview .tw-primary {
+  margin-top: auto;
+}
+.tw-preview [role="status"] {
+  margin: auto;
+}
+
+/* The route runs from the foot of the screen to the summit. */
+.tw-spire ol {
+  --node: clamp(30px, 2.65vw, 46px);
+  display: grid;
+  grid-template-rows: 0.7fr repeat(7, 1fr);
+  position: relative;
+  flex: 1;
+  list-style: none;
+  padding: 0;
+  min-height: 0;
+  line-height: 1.22;
+}
+.tw-spire ol::before {
+  content: "";
+  position: absolute;
+  left: calc(var(--node) / 2);
+  top: 5%;
+  bottom: 6%;
+  width: 1px;
+  background: linear-gradient(#896c4e, #f3c682);
+  box-shadow: 0 0 7px #dda14688;
+}
+.tw-spire li {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--node) minmax(0, 1fr);
+  gap: clamp(7px, 1vw, 18px);
+  align-items: center;
+}
+.tw-spire li b {
+  height: var(--node);
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: #21161b;
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+}
+.tw-spire .tw-infinite {
+  color: var(--gold);
+}
+.tw-spire .tw-infinite b {
+  font-size: 22px;
+}
+.tw-spire .tw-past b {
+  border-color: #87c4ab;
+  color: #99dbc1;
+}
+.tw-spire :where(.tw-past) strong {
+  color: var(--dim);
+}
+.tw-spire li[aria-current]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 1px calc(7px - var(--pad));
+  background: linear-gradient(105deg, #823822c9, #71332646);
+  border-block: 1px solid #e5ae625c;
+}
+.tw-spire li[aria-current] b {
+  color: var(--light);
+  background: #862c1c;
+  border-color: var(--light);
+  box-shadow:
+    inset 0 0 12px #f6a342ab,
+    0 0 18px #ff9a37a8;
+}
+.tw-spire strong {
+  font-weight: 600;
+}
+.tw-spire :where(strong) .lp-glyph {
+  color: var(--gold);
+}
+.tw-spire small {
+  margin: 2px 0;
+}
+.tw-threat {
+  font-size: 12px;
+  color: var(--gold);
+  white-space: nowrap;
+}
+.tw-battle {
+  gap: clamp(7px, 1.4dvh, 16px);
+}
+.tw-banner h2 {
+  font-size: clamp(30px, min(3.35vw, 5.6dvh), 56px);
+}
+.tw-banner :where(h2) span {
   display: block;
-  margin: 12px 0;
+  color: var(--light);
+  margin-bottom: 5px;
+}
+.tw-banner p {
+  max-width: 75ch;
 }
 .tw-plan {
-  margin: 0;
-  min-width: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-height: 0;
+  text-align: center;
 }
-.tw-plan svg {
+.tw-chart {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  padding: 10px;
+  background:
+    radial-gradient(ellipse, color-mix(in srgb, var(--stone) 65%, transparent), transparent 80%),
+    repeating-radial-gradient(circle at center, transparent 0 58px, #f6d79d10 59px 60px), #170f16bf;
+  border: 1px solid #bc8e5580;
+  outline: 1px solid #dca76540;
+  outline-offset: -5px;
+}
+.tw-preview .tw-chart {
+  max-height: 29vw;
+}
+.tw-chart svg {
   display: block;
-  width: auto;
-  max-width: 100%;
-  height: auto;
-  max-height: 285px;
-  margin-inline: auto;
-  background: #140f13;
-  padding: 6px;
-  border: 1px solid var(--line);
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 2px 6px #080409b3);
 }
 .tw-plan figcaption {
-  margin-top: 7px;
-  font-size: 13px;
+  font-size: 12px;
 }
-.tw-legend,
-.tw-entry {
-  display: flex;
+.tw-plan figcaption strong {
+  color: var(--dim);
+  font-weight: 500;
+}
+.tw-legend {
   flex-wrap: wrap;
-  gap: 5px 12px;
-  margin-top: 5px;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 6px;
+}
+.tw-legend span {
+  padding: 3px 8px;
+  background: #151019cd;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
 }
 .tw-legend i {
   display: inline-block;
   width: 0.75em;
   height: 0.75em;
 }
-.tw .tw-entry button {
-  flex: 1 1 200px;
-}
-@media (max-width: 700px) {
-  .tw-survey {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-.tw-tags {
-  gap: 6px;
-  margin: 12px 0;
-}
-.tw-tags span {
-  border: 1px solid currentColor;
-  padding: 4px 9px;
-  border-radius: 3px;
-  color: var(--dim);
+.tw-brief {
+  padding: 10px 14px;
+  border-left: 2px solid var(--gold);
+  background: #140f15bb;
   font-size: 13px;
 }
-.tw-choices {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.tw-brief p + p {
+  margin-top: 4px;
+}
+.tw-brief :where(b) {
+  margin-right: 5px;
+}
+.tw-entry {
+  display: grid;
   gap: 10px;
-  margin-top: 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.tw .tw-choices button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 20px 12px;
-  border-color: currentColor;
-  box-shadow: inset 0 0 0 5px #ae815321;
-  background: radial-gradient(ellipse at top, #6433268c, transparent 65%), #151013;
+.tw-entry button:where(:first-child) {
+  background: linear-gradient(110deg, #612728, #35161d);
+  border-color: #c4905a;
 }
-.tw-choices button i {
-  font:
-    42px / 1.1 Georgia,
-    serif;
+.tw-squad .tw-row :where(b) {
+  font-size: 12px;
+  text-align: end;
 }
-.tw-choices button strong {
-  font-size: 24px;
-  color: inherit;
-}
-.tw-choices button small {
-  color: inherit;
-}
-.tw-choices button span {
-  font-size: 14px;
-  color: var(--ivory);
-}
-.tw .tw-common {
-  color: #d5dec8;
-}
-.tw .tw-rare {
-  color: #9bd4f5;
-}
-.tw .tw-legendary {
-  color: #ffca66;
-  box-shadow: inset 0 0 18px #ffae372b;
+.tw-members {
+  flex-shrink: 0;
+  max-height: 63%;
 }
 .tw-card {
-  padding: 12px;
-  background: #100c0fa6;
-  border: 1px solid #80613d80;
-  border-radius: 4px;
-}
-.tw h2 + .tw-picks,
-.tw h2 + small {
-  margin-top: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding: clamp(5px, 1.15dvh, 15px) 0;
+  gap: 4px 10px;
+  border-bottom: 1px solid var(--hairline);
 }
 .tw-health {
-  margin: 10px 0 5px;
-  font-size: 13px;
+  color: var(--ivory);
+  font-size: 12px;
+  white-space: nowrap;
 }
 .tw-health meter {
   flex: 1;
   height: 14px;
-  min-width: 0;
-  accent-color: #87bf80;
+  accent-color: #8aca91;
 }
-.tw .tw-health span {
-  white-space: nowrap;
+.tw-health meter::-webkit-meter-optimum-value {
+  background: linear-gradient(90deg, #497c66, #99dc99);
 }
-.tw-retire {
-  justify-content: end;
+.tw-resources {
+  grid-column: 1 / -1;
+  flex-wrap: wrap;
+  gap: 3px 12px;
 }
-.tw-victory {
-  text-align: center;
-}
-.tw-victory > div {
-  font-size: 54px;
+.tw-resources .lp-glyph {
   color: var(--gold);
+  margin-right: 2px;
 }
-.tw .tw-victory button {
-  margin-top: 12px;
+.tw-stats {
+  text-align: center;
+  margin-top: auto;
+  font-size: 12px;
+  color: var(--dim);
+}
+.tw .tw-retire {
+  background: #23161cb3;
+  color: var(--dim);
+}
+.tw-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.tw-squad .tw-tags {
+  display: block;
+}
+.tw-tags details {
+  padding-block: 2px;
+}
+.tw-tags summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--rarity);
+  font-size: 13px;
+}
+.tw-tags img {
+  width: 25px;
+  height: 25px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+}
+.tw-tags small {
+  margin: 4px 0;
+}
+.tw-tags summary:hover {
+  text-decoration: underline;
+}
+
+/* Interludes share the same backdrop and keep the party's resources in view. */
+.tw-common {
+  --rarity: #c9e6d3;
+}
+.tw-rare {
+  --rarity: #9bd4ff;
+}
+.tw-legendary {
+  --rarity: #ffcb62;
+}
+.tw-rewards {
+  grid-column: 1 / 3;
+  align-self: center;
+  max-height: 100%;
+  padding: var(--pad);
+  background: radial-gradient(ellipse, #120e16ba, transparent);
+  overflow-y: auto;
+}
+.tw-sanctuary {
+  padding: clamp(16px, 3vw, 48px);
+  background: radial-gradient(ellipse at 50% 0, #45776644, transparent 70%), var(--hub-glass);
+  border: 1px solid var(--line);
+  box-shadow:
+    0 16px 58px #06040acc,
+    inset 0 0 0 4px #130e14,
+    inset 0 0 0 5px #dca7654d;
+  backdrop-filter: blur(12px);
+}
+.tw-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--gap);
+  margin-top: clamp(20px, 5dvh, 60px);
+}
+.tw-choices button {
+  --aura: color-mix(in srgb, var(--rarity, var(--gold)) 28%, transparent);
+  position: relative;
+  padding: clamp(20px, 5dvh, 68px) 8%;
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: clamp(10px, 2dvh, 30px);
+  min-height: clamp(310px, 49dvh, 550px);
+  border-color: currentColor;
+  color: var(--rarity, var(--gold));
+  background:
+    radial-gradient(ellipse at 50% 24%, var(--aura), transparent 61%),
+    linear-gradient(146deg, #251c20, #100d12 64%, #271920);
+  box-shadow:
+    0 0 24px var(--aura),
+    inset 0 0 0 5px #171117,
+    inset 0 0 0 6px var(--aura);
+}
+.tw-sanctuary .tw-choices {
+  --rarity: #b7e5cd;
+}
+.tw-sanctuary .tw-choices button {
+  min-height: clamp(280px, 41dvh, 430px);
+  padding-block: clamp(14px, 3dvh, 34px);
+}
+.tw-choices button:where(:enabled):hover {
+  transform: translateY(-6px);
+  color: var(--rarity, var(--light));
+  box-shadow:
+    0 0 36px var(--aura),
+    inset 0 0 28px var(--aura);
+}
+.tw-choices button::after {
+  content: "✦";
+  margin-top: auto;
+  font-size: 20px;
+}
+.tw-choices i {
+  position: relative;
+  width: min(65%, 17dvh);
+  aspect-ratio: 1;
+}
+.tw-choices i::before {
+  content: "";
+  position: absolute;
+  inset: 10%;
+  border: 1px solid currentColor;
+  transform: rotate(45deg);
+  box-shadow: 0 0 16px var(--aura);
+}
+.tw-choices img {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  border-radius: 50%;
+  border: 2px solid currentColor;
+}
+.tw-choices button :is(small, strong) {
+  color: inherit;
+}
+.tw-choices button span {
+  color: var(--ivory);
+}
+.tw-result {
+  margin: auto;
+  max-height: 85dvh;
+  overflow: auto;
+  width: min(620px, 94%);
+  padding: clamp(18px, 3vw, 46px);
+}
+.tw-faces,
+.tw-result .tw-tags {
+  justify-content: center;
+}
+.tw-result > * {
+  flex-shrink: 0;
+}
+.tw-modal {
+  width: min(640px, 94%);
+  max-width: none;
+  max-height: 85dvh;
+  color: var(--ivory);
+  overscroll-behavior: contain;
+}
+.tw-modal[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tw-modal::backdrop {
+  background: #070509c2;
+  backdrop-filter: blur(5px);
+}
+.tw-modal .tw-row {
+  flex-wrap: wrap;
+}
+.tw-modal .tw-row button {
+  width: 44px;
+  height: 44px;
+}
+.tw-scroll {
+  overscroll-behavior: contain;
+}
+.tw-scroll > * + *,
+.tw-record {
+  margin-top: 14px;
 }
 .tw-record {
-  border-top: 1px solid #9a795a70;
-  margin-top: 16px;
-  padding-top: 16px;
+  border-top: 1px solid var(--hairline);
+  padding-block: 14px 0;
+  display: grid;
+  gap: 6px;
 }
-.tw [role="alert"] {
-  color: #ffb6a2;
-  text-align: center;
-}
-@media (min-width: 901px) and (max-height: 880px) {
-  .tw .tw-title:has(+ .tw-run) {
-    margin-block: 14px;
+
+@media (min-width: 960px) and (max-width: 1199px) {
+  .tw {
+    --pad: 12px;
+    --gap: 12px;
+    font-size: 13px;
   }
-  .tw .tw-title:has(+ .tw-run) h1 {
-    font-size: 44px;
-    margin-bottom: 6px;
+  .tw-stage {
+    width: 97%;
   }
-  .tw .tw-spire {
-    padding: 16px;
+  .tw-run {
+    grid-template-columns: 23% 1fr 25%;
   }
   .tw-spire ol {
-    margin-top: 8px;
+    --node: 27px;
   }
   .tw-spire li {
-    padding-block: 5px;
-    min-height: 62px;
-    gap: 8px;
+    gap: 6px;
   }
-  .tw-spire small {
-    font-size: 12px;
+  .tw-spire small,
+  .tw-tabs button {
+    font-size: 11px;
   }
-}
-@media (max-width: 900px) {
-  .tw-run,
-  .tw-setup {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tw-spire {
-    grid-row: 2;
-  }
-  .tw-spire li {
-    min-height: 64px;
-  }
-  .tw-setup .tw-panel:first-child {
-    padding-bottom: 20px;
-  }
-}
-@media (max-width: 600px) {
-  .tw {
-    font-size: 14px;
-  }
-  .tw header span {
-    display: none;
-  }
-  .tw-picks,
-  .tw-choices {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .tw .tw-choices button {
-    padding: 16px;
-    gap: 5px;
-  }
-  .tw-choices button i {
-    font-size: 26px;
+  .tw-tabs button {
+    padding-inline: 1px;
   }
   .tw .tw-pick {
-    padding: 7px 10px;
+    padding-inline: 5px;
+    gap: 6px;
   }
-  .tw-portrait {
+  .tw-options :is(select, input) {
+    padding-inline: 8px;
+  }
+  .tw-party .tw-slot {
+    padding-bottom: 7px;
+  }
+  .tw-slot small {
+    font-size: 11px;
+  }
+  .tw-entry button {
+    padding-inline: 6px;
+  }
+}
+@media (min-width: 960px) and (max-height: 780px) {
+  .tw {
+    --space: 8px;
+    --pad: 13px;
+    font-size: 13px;
+  }
+  .tw-stage {
+    padding-block: 2dvh;
+  }
+  .tw-bar {
+    padding-block: 6px;
+  }
+  .tw-lobby {
+    gap: 12px;
+  }
+  .tw-lobby .tw-heading {
+    padding: 0;
+  }
+  .tw-options {
+    gap: 4px;
+  }
+  .tw-spire small {
+    margin: 0;
+  }
+  .tw-card {
+    padding-block: 5px;
+  }
+  .tw-brief {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+  .tw-pick .tw-portrait,
+  .tw-card .tw-portrait {
     width: 42px;
   }
-  .tw-banner {
-    min-height: 118px;
+  .tw-battle {
+    gap: 7px;
   }
-  .tw .tw-row {
-    gap: 8px;
+  .tw-plan {
+    gap: 5px;
+  }
+  .tw-legend span {
+    padding: 2px 6px;
+  }
+}
+@media (min-width: 960px) and (max-height: 665px) {
+  .tw {
+    --space: 6px;
+    --pad: 11px;
+  }
+  .tw-lobby .tw-crest,
+  .tw-options h3 {
+    display: none;
+  }
+  .tw-options :is(input, select, button) {
+    min-height: 34px;
+    height: 34px;
+  }
+  .tw-options button {
+    width: 36px;
+  }
+  .tw-spire ol {
+    --node: 26px;
+    font-size: 12px;
+  }
+  .tw-spire .tw-threat,
+  .tw-spire small {
+    font-size: 11px;
+  }
+  .tw-options small {
+    margin: 0;
+  }
+  .tw-heading h2 {
+    margin: 0 auto 4px;
+  }
+  .tw-choices {
+    margin-top: 15px;
+  }
+  .tw-members {
+    max-height: 65%;
+  }
+  .tw-card {
+    padding-block: 4px;
+    gap: 1px 8px;
+  }
+  .tw-spire h2 {
+    font-size: 21px;
+  }
+  .tw-preview {
+    justify-content: flex-start;
+  }
+  .tw-battle .tw-heading p {
+    font-size: 12px;
+  }
+  .tw-result,
+  .tw-lobby,
+  .tw-preview,
+  .tw-battle,
+  .tw-squad,
+  .tw-spire {
+    overflow-y: auto;
+  }
+  .tw-party {
+    min-height: 135px;
+  }
+  .tw-plan {
+    min-height: 160px;
+  }
+  .tw-spire ol {
+    min-height: min-content;
+  }
+}
+@media (min-width: 960px) and (max-height: 555px) {
+  .tw-stage {
+    padding-block: 6px;
+  }
+  .tw-lobby .tw-heading p,
+  .tw-choices button::after {
+    display: none;
+  }
+  .tw-preview h2,
+  .tw-banner h2 {
+    font-size: 24px;
+  }
+  .tw-legend span {
+    padding: 1px 4px;
+  }
+  .tw-plan figcaption {
+    font-size: 11px;
+  }
+  .tw-chart {
+    padding: 5px;
+  }
+  .tw-spire ol {
+    line-height: 1.09;
+  }
+  .tw-spire h2 {
+    font-size: 19px;
+  }
+  .tw-choices button,
+  .tw-sanctuary .tw-choices button {
+    min-height: 0;
+    padding-block: 16px;
+  }
+  .tw-members {
+    max-height: 54%;
+  }
+  .tw-squad h3 {
+    padding-top: 0;
+  }
+  .tw-battle .tw-heading p {
+    display: none;
+  }
+  .tw-battle .tw-plan {
+    min-height: 158px;
+  }
+  .tw-battle .tw-entry button {
+    min-height: 40px;
+  }
+  .tw-battle .tw-brief {
+    padding-block: 3px;
+  }
+}
+@media (max-width: 959px) {
+  .tw {
+    --pad: 16px;
+    --space: 12px;
+    height: auto;
+    min-height: 100dvh;
+    overflow: clip;
+  }
+  .tw-scene {
+    position: fixed;
+  }
+  .tw-bar {
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 5px;
+    padding: 8px;
+  }
+  .tw-bar h1 {
+    width: 100%;
+    order: -1;
+    justify-content: center;
+    margin: 0;
+  }
+  .tw-bar:has(.tw-seed[data-active="true"])::before {
+    content: "";
+    width: 100%;
+    height: 0;
+    margin-block: -2px;
+  }
+  .tw-bar .tw-seed[data-active="false"] {
+    display: none;
+  }
+  .tw-bar:has(.tw-seed[data-active="true"]) h1 {
+    width: auto;
+    font-size: clamp(20px, 5vw, 26px);
+    gap: 5px;
+  }
+  .tw-bar .tw-seed {
+    order: -1;
+    margin-right: 0;
+  }
+  .tw-seed span {
+    max-width: clamp(44px, 100vw - 282px, 25vw);
+  }
+  .tw :is(button, select, input) {
+    min-height: 44px;
+  }
+  .tw-bar button {
+    padding-inline: 9px;
+  }
+  .tw-stage {
+    width: min(94%, 610px);
+    max-height: none;
+    grid-template: auto / minmax(0, 1fr);
+    gap: 20px;
+    padding-block: 20px;
+  }
+  .tw-roster {
+    height: clamp(360px, 52dvh, 510px);
+  }
+  .tw-tabs button {
+    padding-inline: 4px;
+  }
+  .tw-pick .tw-portrait {
+    width: 48px;
+  }
+  .tw-party {
+    flex: auto;
+    height: clamp(160px, 40vw, 245px);
+    max-height: none;
+  }
+  .tw-party .tw-slot {
+    padding-inline: 3px;
+  }
+  .tw-slot strong {
+    font-size: clamp(15px, 4vw, 21px);
+  }
+  .tw-slot small {
+    font-size: 10px;
+  }
+  .tw-dismiss {
+    width: 21px;
+    height: 21px;
+  }
+  .tw-options label {
+    grid-template-columns: 32% minmax(0, 1fr);
+  }
+  .tw-key label {
+    grid-template-columns: calc(32% + 17px) minmax(0, 1fr);
+  }
+  .tw-key input {
+    font-size: 16px;
+  }
+  .tw-lobby .tw-heading {
+    padding-top: 0;
+  }
+  .tw-plan {
+    flex: auto;
+  }
+  .tw-chart,
+  .tw-preview .tw-chart {
+    height: clamp(220px, 72vw, 410px);
+    flex: auto;
+    max-height: none;
+  }
+  .tw-battle,
+  .tw-rewards {
+    grid-row: 1;
+    grid-column: 1;
+  }
+  .tw-spire {
+    grid-row: 3;
+  }
+  .tw-spire li {
+    min-height: 68px;
+  }
+  .tw-spire .tw-infinite {
+    min-height: 46px;
+  }
+  .tw-members {
+    max-height: none;
+  }
+  .tw-squad .tw-tags {
+    max-height: 250px;
+  }
+  .tw-tags summary {
+    min-height: 42px;
+  }
+  .tw-entry {
+    gap: 6px;
+  }
+  .tw-entry button {
+    padding-inline: 6px;
+    line-height: 1.1;
+    min-height: 56px;
+    gap: 5px;
+  }
+  .tw-rewards {
+    padding: 4px;
+    overflow: visible;
+  }
+  .tw-choices {
+    margin-top: 18px;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .tw-sanctuary {
+    padding: 18px 10px;
+  }
+  .tw-choices button,
+  .tw-sanctuary .tw-choices button {
+    min-height: 142px;
+    display: grid;
+    grid-template-columns: 76px 1fr;
+    align-content: center;
+    padding: 15px;
+    text-align: start;
+    gap: 5px 16px;
+  }
+  .tw-choices i {
+    width: 100%;
+    grid-row: 1 / 4;
+  }
+  .tw-choices button::after {
+    display: none;
+  }
+  .tw-choices button span {
+    font-size: 13px;
+  }
+  .tw-result {
+    margin-block: 24px;
+    max-height: none;
+  }
+}
+@media (max-width: 470px) {
+  .tw {
+    --pad: 13px;
+  }
+  .tw-party {
+    height: clamp(340px, 96vw, 440px);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .tw-bar {
+    padding: 12px 10px 10px;
+    row-gap: 9px;
+    font-size: 12px;
+  }
+  .tw-bar button {
+    padding-inline: 7px;
+    gap: 5px;
+    min-width: 44px;
+  }
+  .tw-banner {
+    font-size: 13px;
+  }
+  .tw-legend span {
+    padding-inline: 6px;
+  }
+  .tw-options label {
+    font-size: 13px;
+  }
+  .tw-choices button {
+    grid-template-columns: 60px 1fr;
+  }
+  .tw-choices strong {
+    font-size: 21px;
+  }
+}
+@media (max-width: 360px) {
+  .tw-entry button .lp-glyph {
+    display: none;
+  }
+  .tw-options select {
+    padding-inline: 5px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .tw-stage,
+  .tw-modal[open],
+  .tw-choices,
+  .tw-result {
+    animation: tw-reveal 220ms ease-out;
+  }
+  @keyframes tw-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tw-scene i {
+    display: none;
+  }
+  .tw button {
+    transition: none;
   }
 }

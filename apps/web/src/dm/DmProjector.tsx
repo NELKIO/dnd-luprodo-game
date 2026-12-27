@@ -1,4 +1,4 @@
-import type { Lang, Translate } from '@luprodo/ui';
+import { Glyph, type Lang, type Translate } from '@luprodo/ui';
 import { useEffect, useState } from 'react';
 import { appContent, appT, portraitUrl } from '../content';
 import { dmLoc } from '../i18n/dmLoc';
@@ -52,42 +52,61 @@ function Badges({ ids, t }: { ids: PublicFrame['rows'][number]['visibleBadges'];
 export function Projection({ frame, t }: { frame: PublicFrame | null; t: Translate }) {
   if (!frame || frame.curtain)
     return (
-      <main className="dm-tv dm-veil">
+      <div className="dm-tv dm-veil">
         <div className="dm-seal" aria-hidden="true">
-          ✦
+          <Glyph name="crown" />
         </div>
         <h1>{t('ui.dm.academy')}</h1>
         <p>{t('ui.dm.preparing')}</p>
-      </main>
+      </div>
     );
   const { rows, revealedRoll, revealedDice, handout } = frame;
   if (handout) {
     const src = artUrl(handout);
     return (
-      <main className="dm-tv dm-spotlight">
+      <div className="dm-tv dm-spotlight">
+        {src && <img className="dm-aura" alt="" src={src} />}
         {src && <img className={handout.panel ? 'dm-scene' : 'dm-portrait'} alt="" src={src} />}
         {handout.title && <h1 data-long={handout.title.length > 48}>{handout.title}</h1>}
-      </main>
+      </div>
     );
   }
   const columns = rows.length > 8 ? 3 : rows.length > 4 ? 2 : 1;
   return (
-    <main className="dm-tv" data-columns={columns}>
+    <div className="dm-tv dm-initiative" data-columns={columns}>
       <h1>
-        ✦ {t('ui.dm.round')} {frame.round} ✦
+        {t('ui.dm.round')} {frame.round}
       </h1>
-      <ol style={{ gridTemplateRows: `repeat(${Math.max(1, Math.ceil(rows.length / columns))}, minmax(0, 1fr))` }}>
-        {rows.map((row) => (
-          <li key={row.publicId} aria-current={row.publicId === frame.activePublicId}>
-            {row.portrait ? <img alt="" src={portraitUrl(row.portrait)} /> : <span aria-hidden="true">♟</span>}
-            <div>
-              <h2>{row.alias}</h2>
-              <strong data-vitality={row.vitality}>{dmLoc(t.lang, row.vitality)}</strong>
-            </div>
-            {row.visibleBadges.length > 0 && <Badges key={row.visibleBadges.join('-')} ids={row.visibleBadges} t={t} />}
-          </li>
-        ))}
-      </ol>
+      {rows.length === 0 && (
+        <div className="dm-standby">
+          <div className="dm-seal">
+            <Glyph name="daggers" />
+          </div>
+          {t('ui.dm.academy')}
+        </div>
+      )}
+      {rows.length > 0 && (
+        <ol style={{ gridTemplateRows: `repeat(${Math.ceil(rows.length / columns)}, minmax(0, 1fr))` }}>
+          {rows.map((row, i) => (
+            <li key={row.publicId} aria-current={row.publicId === frame.activePublicId}>
+              <div className="dm-avatar">
+                {row.portrait ? <img alt="" src={portraitUrl(row.portrait)} /> : <Glyph name="mask" />}
+                <span>{i + 1}</span>
+              </div>
+              <div className="dm-identity">
+                <h2>{row.alias}</h2>
+                <strong data-vitality={row.vitality}>
+                  <Glyph name={row.vitality === 'down' ? 'skull' : 'heart'} />
+                  {dmLoc(t.lang, row.vitality)}
+                </strong>
+              </div>
+              {row.visibleBadges.length > 0 && (
+                <Badges key={row.visibleBadges.join('-')} ids={row.visibleBadges} t={t} />
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
       {revealedDice && (
         <div className="dm-banner dm-formula" role="status">
           <DiceLine compact t={t} roll={revealedDice} />
@@ -98,12 +117,23 @@ export function Projection({ frame, t }: { frame: PublicFrame | null; t: Transla
           <RollLine t={t} roll={revealedRoll} />
         </div>
       )}
-    </main>
+    </div>
   );
 }
 
 export function DmProjector({ id, lang }: { id: string; lang: Lang }) {
   const [frame, setFrame] = useState<PublicFrame | null>(null);
-  useEffect(() => watchProjector(id, setFrame), [id]);
-  return <Projection frame={frame} t={appT(lang)} />;
+  const [language, setLanguage] = useState(lang);
+  useEffect(() => watchProjector(id, setFrame, setLanguage), [id]);
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.title = `${dmLoc(language, 'projector')} · ${appT(language)('ui.dm.academy')}`;
+  }, [language]);
+  return (
+    <main className="dm-cinema">
+      <div className="dm-screen">
+        <Projection frame={frame} t={appT(language)} />
+      </div>
+    </main>
+  );
 }

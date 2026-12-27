@@ -2,7 +2,14 @@ import type { WeatherId } from '@luprodo/rules';
 import type { Lang } from '../url';
 
 const ru = {
-  bell: 'Третий звонок (захват круга · 3 звонка)',
+  start: 'Начать битву',
+  online: 'Онлайн',
+  local: 'Локально',
+  allies: 'Союзники',
+  opponents: 'Противники',
+  presets: 'Пресеты стычек',
+  saved: 'Сохранённые отряды',
+  bell: 'Третий звонок',
   bellHint:
     'Удержите круг в центре моста одни к концу раунда. При споре очков нет. После 5 раундов побеждает лидер, при равенстве — ещё один раунд.',
   weather: 'Погода',
@@ -23,7 +30,14 @@ const ru = {
   foes: 'Противники',
 };
 const en: Record<keyof typeof ru, string> = {
-  bell: 'Third Bell (capture the circle · 3 bells)',
+  start: 'Start battle',
+  online: 'Online',
+  local: 'Local',
+  allies: 'Allies',
+  opponents: 'Opponents',
+  presets: 'Encounter presets',
+  saved: 'Saved squads',
+  bell: 'Third Bell',
   bellHint:
     'Hold the circle alone at round end to score. Contested circles score nothing. Highest score after 5 rounds wins, with one extra round if tied.',
   weather: 'Weather',

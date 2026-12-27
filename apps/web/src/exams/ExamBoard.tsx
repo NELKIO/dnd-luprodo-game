@@ -11,7 +11,19 @@ import { readProgress } from './progress';
 import './exams.css';
 
 const icons = ['fireball', 'wingedBoot', 'concentration'] as const;
-const panels = ['03', '04', '06'];
+const numerals = ['I', 'II', 'III'];
+const sparks = Array.from({ length: 28 }, (_, i) => (i * 37) % 100);
+
+function AcademyHall() {
+  return (
+    <div className="ex-hall" aria-hidden="true">
+      <img src={assetUrl('assets/art/panels/panel-prologue-04.webp')} alt="" />
+      {sparks.map((x, i) => (
+        <i key={x} style={{ left: `${x}%`, animationDelay: `${-i * 4.7}s`, animationDuration: `${12 + (i % 7)}s` }} />
+      ))}
+    </div>
+  );
+}
 
 export function ExamBoard({
   lang,
@@ -60,61 +72,85 @@ export function ExamBoard({
   const results = Object.values(progress);
   return (
     <main className="ex-board ex-frame" data-exams>
-      <nav className="ex-nav">
-        <button type="button" onClick={onBack}>
-          ‹ {t.home}
+      <AcademyHall />
+      <header className="ex-nav">
+        <button type="button" className="ex-home" onClick={onBack}>
+          <Glyph name="arrow" /> {t.home}
         </button>
-        <button type="button" onClick={() => onLang(lang === 'ru' ? 'en' : 'ru')}>
-          {lang === 'ru' ? 'EN' : 'RU'}
-        </button>
-      </nav>
-      <header className="ex-intro">
-        <div className="ex-overline">◆ {t.academy} ◆</div>
-        <h1>{t.board}</h1>
-        <p>{t.intro}</p>
-        <div className="ex-score">
-          {t.passed} {results.length}/{tickets.length}{' '}
-          <span>
-            ✦ {t.gold} {results.filter((r) => r.best === 'gold').length}/{tickets.length}
-          </span>
+        <div className="ex-intro">
+          <h1>{t.title}</h1>
+          <p>{t.intro}</p>
+        </div>
+        <div className="ex-nav-end">
+          <div className="ex-score">
+            <Glyph name="crown" />
+            <strong>
+              {results.length} / {tickets.length}
+            </strong>{' '}
+            {t.passed}
+          </div>
+          <button type="button" onClick={() => onLang(lang === 'ru' ? 'en' : 'ru')}>
+            {lang === 'ru' ? 'EN' : 'RU'}
+          </button>
         </div>
       </header>
       <div className="ex-cards">
         {tickets.map(({ lesson, prepared }, i) => {
           const ticket = t.tickets[lesson.id];
           const best = progress[lesson.id]?.best;
+          const hero = prepared?.saveState.entities[lesson.startActor];
           return (
             <article className="ex-card" key={lesson.id} data-ticket={lesson.id}>
               <div className="ex-art">
-                <img src={assetUrl(`assets/art/panels/panel-prologue-${panels[i]}.webp`)} alt="" />
-                <div className="ex-overline">
-                  {t.ticket} 0{i + 1} · {ticket.level}
+                {hero && <img src={assetUrl(`assets/art/portraits/manhwa/${hero.portrait}.webp`)} alt="" />}
+                <div className="ex-ribbon ex-overline">
+                  {t.ticket} <b>{numerals[i]}</b>
                 </div>
+                {best && (
+                  <div className="ex-mark" data-best={best}>
+                    {best === 'gold' && <Glyph name="crown" />}
+                    {t.passed}
+                    {best === 'gold' && <small>{t.gold}</small>}
+                  </div>
+                )}
+                <div className="ex-identity">
+                  <strong>
+                    {typeof hero?.name === 'string' ? prepared?.content.loc[lang][hero.name] : hero?.name.text}
+                  </strong>
+                  <span>{ticket.level}</span>
+                </div>
+              </div>
+              <div className="ex-caption-card">
+                <h2 id={lesson.id}>{ticket.title}</h2>
                 <span>
-                  <Glyph name={icons[i] ?? 'scroll'} />
+                  <Glyph name={icons[i] ?? 'scroll'} /> {ticket.skill}
                 </span>
               </div>
-              <div className="ex-copy">
-                <h2>{ticket.title}</h2>
-                <strong>{ticket.skill}</strong>
-                <blockquote>{ticket.note}</blockquote>
-                <p>{ticket.objective}</p>
-                <div className="ex-mark" data-best={best}>
-                  {best ? `✓ ${t.passed}` : t.untried} {best === 'gold' && <span>✦ {t.gold}</span>}
+              <div className="ex-task">
+                <div className="ex-overline">
+                  <Glyph name="hourglass" />
+                  {t.task}
                 </div>
-                {prepared ? (
-                  <button type="button" className="ex-primary" onClick={() => setIndex(i)}>
-                    {best ? t.retry : t.enter}
-                  </button>
-                ) : (
-                  <p className="ex-alert">{t.stale}</p>
-                )}
+                <p>{ticket.objective}</p>
               </div>
+              {prepared ? (
+                <button type="button" className="ex-primary" aria-describedby={lesson.id} onClick={() => setIndex(i)}>
+                  {best ? t.retry : t.enter} <Glyph name="daggers" />
+                </button>
+              ) : (
+                <p className="ex-alert">{t.stale}</p>
+              )}
             </article>
           );
         })}
       </div>
-      <footer>{t.isolation}</footer>
+      <footer>
+        <span>
+          <Glyph name="crown" />
+          {t.gold} · {results.filter((r) => r.best === 'gold').length} / {tickets.length}
+        </span>
+        {t.isolation}
+      </footer>
     </main>
   );
 }

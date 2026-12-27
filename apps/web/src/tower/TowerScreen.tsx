@@ -1,4 +1,5 @@
 import {
+  ALL_BATTLE_PRESETS,
   applyTowerPostBattle,
   type BattleConfig,
   type BattleSession,
@@ -13,9 +14,11 @@ import {
   loadTowerArchive,
   POTION,
   PRESET_ACADEMY_HEROES,
+  PRESET_CLASS_ARCHETYPES,
   retireTowerRun,
   saveTowerArchive,
   shrineAvailable,
+  spireBiome,
   TOWER_BOONS,
   TOWER_DIFFICULTIES,
   type TowerArchive,
@@ -28,7 +31,9 @@ import {
   towerFloorPlan,
   updateTowerArchive,
 } from '@luprodo/game';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Glyph } from '@luprodo/ui';
+import { type ReactNode, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { assetUrl } from '../baseUrl';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { towerLoc } from '../i18n/towerLoc';
 import type { HubGame } from '../session';
@@ -51,16 +56,46 @@ export interface TowerScreenProps {
   onLaunchFloor(payload: TowerLaunchPayload): void;
 }
 type PanelProps = { lang: Lang; run: TowerRunState };
+type Change = (next: TowerRunState) => void;
 const newSeed = () => `LUP-${globalThis.crypto.getRandomValues(new Uint32Array(1))[0]?.toString(36).toUpperCase()}`;
-const marks = ['➶', '✦', '⚔', '♜', '✧', '♞', '♛'];
-const tiers = { common: '✧', rare: '❖', legendary: '♛' };
+const groups = ['presets', 'archetypes', 'roster'] as const;
+const relics = {
+  heart: 'aura-of-life',
+  ward: 'shield-spell',
+  dawn: 'carillon-chime',
+  panacea: 'greater-restoration',
+  elixir: 'potion-healing',
+  boots: 'wing-gust',
+  blade: 'astral-blade',
+  aegis: 'mentor-shield',
+  ember: 'fire-shield',
+  winter: 'frost-armor',
+  stars: 'full-of-stars',
+  focus: 'mind-blank',
+  oath: 'aura-of-protection',
+  recovery: 'sorcerous-restoration',
+  valor: 'battle-magic',
+  spring: 'watery-sphere',
+  phoenix: 'draconic-wings',
+  wisdom: 'divination',
+  crown: 'crown-of-stars',
+  blessing: 'bless',
+  bastion: 'bulwark-of-force',
+  rest: 'second-wind',
+  brew: 'bubbling-cauldron',
+  ritual: 'restoring-touch',
+} satisfies Record<TowerBoonId | 'rest' | 'brew' | 'ritual', string>;
 
+function Relic({ id }: { id: keyof typeof relics }) {
+  return <img alt="" src={assetUrl(`assets/art/icons/icon-${relics[id]}.webp`)} />;
+}
 function Portrait({ id }: { id?: string }) {
   return (
     <span className="tw-portrait" aria-hidden="true">
-      ✦
+      <Glyph name="star" />
       {id && (
         <img
+          key={id}
           alt=""
           src={portraitUrl(id)}
           onError={(e) => {
@@ -78,49 +113,74 @@ function className(id: string, lang: Lang) {
 }
 // Old archives contain the translated name used at creation. Never translate a player's chosen name.
 function academyName(name: string, lang: Lang, draftId?: string) {
-  for (const preset of PRESET_ACADEMY_HEROES) {
+  for (const preset of ALL_BATTLE_PRESETS) {
     if (draftId !== undefined && draftId !== preset.id.toLowerCase()) continue;
     const key = `ui.archetype.${preset.id}`;
     if (name === appT('ru')(key) || name === appT('en')(key)) return appT(lang)(key);
   }
   return name;
 }
-function Setup({ lang, begin }: { lang: Lang; begin: (run: TowerRunState) => void }) {
-  const { t } = towerLoc(lang);
+const sparks = Array.from({ length: 28 }, (_, i) => ({
+  left: `${(i * 37) % 100}%`,
+  animationDelay: `-${i * 3.7}s`,
+  animationDuration: `${12 + (i % 9)}s`,
+}));
+function Scene() {
+  return (
+    <div className="tw-scene" aria-hidden="true">
+      <img alt="" src={assetUrl('assets/art/panels/panel-prologue-05.webp')} />
+      {sparks.map((style) => (
+        <i key={style.left} style={style} />
+      ))}
+    </div>
+  );
+}
+function Setup({
+  lang,
+  begin,
+  seed,
+  setSeed,
+}: {
+  lang: Lang;
+  begin: Change;
+  seed: string;
+  setSeed: (value: string) => void;
+}) {
+  const { t, biome, trial } = towerLoc(lang);
   const content = appContent();
-  const [seed, setSeed] = useState(newSeed);
   const [level, setLevel] = useState<TowerRunState['startLevel']>('ascending');
   const [difficulty, setDifficulty] = useState<TowerDifficulty>('normal');
-  const [error, setError] = useState(false);
+  const [group, setGroup] = useState<(typeof groups)[number]>('presets');
   const [selected, setSelected] = useState<string[]>(() => PRESET_ACADEMY_HEROES.slice(0, 4).map((p) => p.id));
   const custom = useMemo(() => listCustomCharacters(undefined, content), [content]);
+  const presetHero = (p: (typeof ALL_BATTLE_PRESETS)[number]) => ({
+    id: p.id,
+    name: appT(lang)(`ui.archetype.${p.id}`),
+    classId: p.classId,
+    portrait: p.portraitId,
+  });
+  const roster = {
+    presets: PRESET_ACADEMY_HEROES.map(presetHero),
+    archetypes: PRESET_CLASS_ARCHETYPES.map(presetHero),
+    roster: custom.map((h) => ({
+      id: `custom:${h.id}`,
+      name: h.name,
+      classId: h.classId,
+      portrait: h.appearance.portraitId,
+    })),
+  };
+  const candidates = roster[group];
+  const heroes = [...roster.presets, ...roster.archetypes, ...roster.roster];
   function toggle(key: string) {
     setSelected((ids) => (ids.includes(key) ? ids.filter((id) => id !== key) : ids.length < 4 ? [...ids, key] : ids));
   }
-  function candidate(key: string, name: string, cls: string, portrait?: string) {
-    const picked = selected.includes(key);
-    return (
-      <button
-        type="button"
-        className="tw-pick"
-        key={key}
-        aria-pressed={picked}
-        disabled={!picked && selected.length >= 4}
-        onClick={() => toggle(key)}
-      >
-        <Portrait id={portrait} />
-        <span>
-          <strong>{name}</strong>
-          <small>{className(cls, lang)}</small>
-        </span>
-        <b aria-hidden="true">{picked ? '✓' : '+'}</b>
-      </button>
-    );
-  }
-  function assemble() {
+  // Use the real roster and seed for both the drawn map and the run, without saving a preview.
+  const previewSeed = useDeferredValue(seed.trim());
+  const preview = useMemo(() => {
+    if (!selected.length || !previewSeed) return;
     try {
       const party = selected.map((id) => {
-        const preset = PRESET_ACADEMY_HEROES.find((p) => p.id === id);
+        const preset = ALL_BATTLE_PRESETS.find((p) => p.id === id);
         if (preset) {
           const draft = createArchetypeDraft(preset.id, content, { level: level === 'ascending' ? 3 : level });
           draft.name = appT(lang)(`ui.archetype.${preset.id}`);
@@ -130,75 +190,147 @@ function Setup({ lang, begin }: { lang: Lang; begin: (run: TowerRunState) => voi
         if (!hero) throw new Error('tower.noHero');
         return hero;
       });
-      begin(createTowerRun({ party, seed, difficulty, startLevel: level }, content));
+      const run = createTowerRun({ party, seed: previewSeed, difficulty, startLevel: level }, content);
+      return { run, floor: generateTowerFloor(run, content) };
     } catch {
-      setError(true);
+      return undefined;
     }
-  }
+  }, [selected, previewSeed, lang, custom, level, difficulty, content]);
   return (
-    <div className="tw-setup">
-      <section className="tw-panel">
+    <div className="tw-stage tw-setup tw-settings">
+      <section className="tw-panel tw-roster">
         <div className="tw-row">
-          <h2>
-            {t('squad')} · {selected.length}/4
-          </h2>
-          <small>{t('pick')}</small>
+          <h2>{t('heroes')}</h2>
+          <b>{selected.length} / 4</b>
         </div>
-        <h3>{t('presets')}</h3>
-        <div className="tw-picks">
-          {PRESET_ACADEMY_HEROES.map((p) =>
-            candidate(p.id, appT(lang)(`ui.archetype.${p.id}`), p.classId, p.portraitId),
-          )}
+        <div className="tw-tabs">
+          {groups.map((id) => (
+            <button key={id} type="button" aria-pressed={group === id} onClick={() => setGroup(id)}>
+              {t(id)}
+            </button>
+          ))}
         </div>
-        {custom.length > 0 && (
-          <>
-            <h3>{t('roster')}</h3>
-            <div className="tw-picks">
-              {custom.map((h) => candidate(`custom:${h.id}`, h.name, h.classId, h.appearance.portraitId))}
-            </div>
-          </>
-        )}
+        <div className="tw-picks" key={group}>
+          {!candidates.length && <p>{t('noHeroes')}</p>}
+          {candidates.map((h) => {
+            const picked = selected.includes(h.id);
+            return (
+              <button
+                type="button"
+                className="tw-pick"
+                key={h.id}
+                aria-pressed={picked}
+                disabled={!picked && selected.length >= 4}
+                onClick={() => toggle(h.id)}
+              >
+                <Portrait id={h.portrait} />
+                <span>
+                  <strong>{h.name}</strong>
+                  <small>{className(h.classId, lang)}</small>
+                </span>
+                <b aria-hidden="true">{picked ? <Glyph name="check" /> : '+'}</b>
+              </button>
+            );
+          })}
+        </div>
+        <small>{t(selected.length === 4 ? 'full' : 'pick')}</small>
       </section>
-      <section className="tw-panel tw-settings">
-        <h2>{t('settings')}</h2>
-        <label>
-          {t('startLevel')}
-          <select
-            value={level}
-            onChange={(e) => setLevel(e.target.value === 'ascending' ? 'ascending' : Number(e.target.value))}
-          >
-            <option value="ascending">{t('ascending')}</option>
-            {Array.from({ length: 10 }, (_, i) => i + 3).map((value) => (
-              <option key={value} value={value}>
-                {t('level')} {value} · {t('fixed')}
-              </option>
-            ))}
-          </select>
-        </label>
-        <small>{level === 'ascending' ? t('levels') : t('fixedHint')}</small>
-        <label>
-          {t('difficulty')}
-          <select value={difficulty} onChange={(e) => setDifficulty(e.target.value as TowerDifficulty)}>
-            {TOWER_DIFFICULTIES.map((d) => (
-              <option key={d} value={d}>
-                {t(d)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <small>{t(`${difficulty}Hint`)}</small>
-        <div className="tw-key">
-          <label>
-            {t('seed')}
-            <input maxLength={128} value={seed} onChange={(e) => setSeed(e.target.value)} />
-          </label>
-          <button type="button" aria-label={t('roll')} title={t('roll')} onClick={() => setSeed(newSeed())}>
-            ⟳
-          </button>
+      <section className="tw-lobby">
+        <div className="tw-heading">
+          <div className="tw-crest">
+            <Glyph name="crown" />
+          </div>
+          <h2>{t('prepare')}</h2>
+          <p>{t('intro')}</p>
         </div>
-        {error && <p role="alert">{t('error')}</p>}
-        <button className="tw-primary" type="button" disabled={!selected.length || !seed.trim()} onClick={assemble}>
-          {t('begin')} →
+        <div className="tw-party">
+          {['I', 'II', 'III', 'IV'].map((number, i) => {
+            const h = heroes.find((hero) => hero.id === selected[i]);
+            if (!h)
+              return (
+                <div className="tw-slot tw-vacant" aria-hidden="true" key={number}>
+                  <Glyph name="inspiration" />
+                  {number}
+                </div>
+              );
+            return (
+              <button
+                type="button"
+                className="tw-slot"
+                key={h.id}
+                title={`${t('remove')} · ${h.name}`}
+                aria-label={`${t('remove')} · ${h.name}`}
+                onClick={() => toggle(h.id)}
+              >
+                <Portrait id={h.portrait} />
+                <span className="tw-dismiss">
+                  <Glyph name="close" />
+                </span>
+                <strong>{h.name}</strong>
+                <small>{className(h.classId, lang)}</small>
+              </button>
+            );
+          })}
+        </div>
+        <div className="tw-panel tw-options">
+          <h3>{t('settings')}</h3>
+          <label>
+            {t('difficulty')}
+            <select value={difficulty} onChange={(e) => setDifficulty(e.target.value as TowerDifficulty)}>
+              {TOWER_DIFFICULTIES.map((d) => (
+                <option key={d} value={d}>
+                  {t(d)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>{t(`${difficulty}Hint`)}</small>
+          <label>
+            {t('startLevel')}
+            <select
+              value={level}
+              onChange={(e) => setLevel(e.target.value === 'ascending' ? 'ascending' : Number(e.target.value))}
+            >
+              <option value="ascending">{t('ascending')}</option>
+              {Array.from({ length: 10 }, (_, i) => i + 3).map((value) => (
+                <option key={value} value={value}>
+                  {t('level')} {value} · {t('fixed')}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small>{level === 'ascending' ? t('levels') : t('fixedHint')}</small>
+          <div className="tw-key">
+            <label>
+              {t('seed')}
+              <input maxLength={128} value={seed} onChange={(e) => setSeed(e.target.value)} />
+            </label>
+            <button type="button" aria-label={t('roll')} title={t('roll')} onClick={() => setSeed(newSeed())}>
+              <Glyph name="dice" />
+            </button>
+          </div>
+        </div>
+      </section>
+      <section className="tw-panel tw-preview">
+        <h3>{t('preview')}</h3>
+        {preview ? (
+          <>
+            <h2>{biome(preview.floor.biome)}</h2>
+            <div className="tw-meta">
+              {trial(preview.floor.theme)} · {t('threat')} {preview.floor.threat.toLocaleString(lang)}
+            </div>
+            <SpireMinimap def={preview.floor.spireMap} lang={lang} />
+          </>
+        ) : (
+          <p role="status">{t(!selected.length ? 'pick' : !previewSeed ? 'missingSeed' : 'error')}</p>
+        )}
+        <button
+          className="tw-primary"
+          type="button"
+          disabled={!preview || previewSeed !== seed.trim()}
+          onClick={() => preview && begin(preview.run)}
+        >
+          {t('begin')} <Glyph name="daggers" />
         </button>
       </section>
     </div>
@@ -207,30 +339,31 @@ function Setup({ lang, begin }: { lang: Lang; begin: (run: TowerRunState) => voi
 
 function Spire({ lang, run }: PanelProps) {
   const { t, trial, biome } = towerLoc(lang);
-  const content = appContent();
   const numbers = Array.from({ length: 7 }, (_, i) => Math.max(7, run.floor) - i);
   return (
     <section className="tw-panel tw-spire">
-      <h2>{run.floor > 7 ? t('endless') : t('ascent')}</h2>
+      <h2>{t('ascent')}</h2>
       <ol reversed>
+        <li className="tw-infinite">
+          <b>∞</b>
+          <strong>{t('endless')}</strong>
+        </li>
         {numbers.map((n) => {
-          const f = towerFloorPlan(run, content, n);
+          const f = towerFloorPlan(run, appContent(), n);
           const current = n === run.floor;
           const past = n < run.floor || (current && run.phase !== 'ready');
           return (
             <li key={n} aria-current={current ? 'step' : undefined} className={past ? 'tw-past' : ''}>
-              <b aria-hidden="true">{past ? '✓' : marks[f.theme]}</b>
+              <b>{past ? <Glyph name="check" title={t('passed')} /> : n}</b>
               <div>
                 <strong>
-                  {n} · {trial(f.theme)}
+                  {past && `${n} · `}
+                  {trial(f.theme)} {f.boss && <Glyph name="crown" title={t('boss')} />}
                 </strong>
-                <small>
-                  {biome(f.biome)} ·{' '}
-                  <span className="tw-threat">
-                    {t('threat')} {f.threat.toLocaleString(lang)}
-                  </span>
-                </small>
-                {current && <em>{past ? t('passed') : t('current')}</em>}
+                <small>{biome(f.biome)}</small>
+                <span className="tw-threat">
+                  {t('threat')} {f.threat.toLocaleString(lang)}
+                </span>
               </div>
             </li>
           );
@@ -247,79 +380,131 @@ function BoonList({ lang, ids }: { lang: Lang; ids: TowerBoonId[] }) {
         const [name, hint] = boon(id);
         const count = ids.filter((b) => b === id).length;
         return (
-          <span key={id} title={hint} className={`tw-${TOWER_BOONS[id]}`}>
-            {name}
-            {count > 1 ? ` ×${count}` : ''}
-          </span>
+          <details key={id} className={`tw-${TOWER_BOONS[id]}`}>
+            <summary>
+              <Relic id={id} />
+              {name}
+              {count > 1 ? ` ×${count}` : ''}
+            </summary>
+            <small>{hint}</small>
+          </details>
         );
       })}
     </div>
   );
 }
-function Squad({ lang, run }: PanelProps) {
+function Squad({ lang, run, retire }: PanelProps & { retire: () => void }) {
   const { t } = towerLoc(lang);
+  const tr = appT(lang);
   return (
-    <section className="tw-panel">
-      <h2>{t('squad')}</h2>
-      <div className="tw-picks">
+    <section className="tw-panel tw-squad">
+      <div className="tw-row">
+        <h2>{t('squad')}</h2>
+        <b>{t(run.difficulty)}</b>
+      </div>
+      <div className="tw-members">
         {run.party.map((h) => {
           const slots = h.resources.spellSlot;
+          const potions =
+            h.draft.consumables.filter((id) => id === POTION).length +
+            (h.draft.magicItems?.filter((id) => id.startsWith('potionOf')).length ?? 0);
           return (
             <div key={h.slotId} className="tw-card">
-              <div className="tw-flex">
-                <Portrait id={h.draft.appearance.portraitId} />
-                <div>
-                  <strong>{h.draft.name}</strong>
-                  <small>
-                    {className(h.draft.classId, lang)} · {t('level')} {h.draft.level}
-                  </small>
+              <Portrait id={h.draft.appearance.portraitId} />
+              <div>
+                <strong title={h.draft.name}>{h.draft.name}</strong>
+                <small>
+                  {className(h.draft.classId, lang)} · {t('level')} {h.draft.level}
+                </small>
+                <div className="tw-health">
+                  <meter min="0" max={h.maxHp} value={h.hp} aria-label={`${h.draft.name} · ${t('hp')}`} />
+                  <span>
+                    {h.hp}/{h.maxHp} {t('hp')}
+                  </span>
                 </div>
               </div>
-              <div className="tw-health">
-                <meter min="0" max={h.maxHp} value={h.hp} aria-label={`${h.draft.name} · ${t('hp')}`} />
+              <small className="tw-resources">
                 <span>
-                  {h.hp}/{h.maxHp} {t('hp')}
+                  <Glyph name="potion" title={t('potions')} /> {potions}
                 </span>
-              </div>
-              <small>
-                {t('potions')}{' '}
-                {h.draft.consumables.filter((id) => id === POTION).length +
-                  (h.draft.magicItems?.filter((id) => id.startsWith('potionOf')).length ?? 0)}{' '}
-                · {t('dice')} {h.draft.level - h.hitDiceSpent}/{h.draft.level}
+                <span>
+                  <Glyph name="die" title={t('dice')} /> {h.draft.level - h.hitDiceSpent}/{h.draft.level}
+                </span>
+                {slots && (
+                  <span title={slots.byLevel?.join(' / ')}>
+                    <Glyph name="sparkles" />
+                    {t('slots')} {slots.current}/{slots.max}
+                  </span>
+                )}
+                {Object.entries(h.resources).map(([id, pool]) => {
+                  const resource = appContent().resources[id];
+                  if (
+                    !resource ||
+                    id === 'spellSlot' ||
+                    !pool.max ||
+                    pool.current === pool.max ||
+                    !tr.has(resource.name)
+                  )
+                    return null;
+                  return (
+                    <span key={id}>
+                      {tr(resource.name)} {pool.current}/{pool.max}
+                    </span>
+                  );
+                })}
               </small>
-              {Object.entries(h.resources).map(([id, pool]) => {
-                const resource = appContent().resources[id];
-                if (!resource || id === 'spellSlot' || !pool.max || pool.current === pool.max) return null;
-                const tr = appT(lang);
-                return tr.has(resource.name) ? (
-                  <small key={id}>
-                    {tr(resource.name)} {pool.current}/{pool.max}
-                  </small>
-                ) : null;
-              })}
-              {slots && (
-                <small>
-                  {t('slots')} {slots.current}/{slots.max} · {slots.byLevel?.join(' / ')}
-                </small>
-              )}
             </div>
           );
         })}
       </div>
-      {run.boons.length > 0 && (
-        <>
-          <h3>{t('spoils')}</h3>
-          <BoonList lang={lang} ids={run.boons} />
-        </>
+      <h3>
+        {t('spoils')} · {run.boons.length}
+      </h3>
+      {run.boons.length ? <BoonList lang={lang} ids={run.boons} /> : <small>{t('noBoons')}</small>}
+      <div className="tw-stats">
+        {t('score')} {run.score.toLocaleString(lang)} · {t('turns')} {run.turns}
+      </div>
+      {run.phase !== 'summit' && (
+        <button className="tw-retire" type="button" onClick={retire}>
+          {t('retire')}
+        </button>
       )}
     </section>
+  );
+}
+function Overlay({
+  lang,
+  title,
+  close,
+  children,
+}: {
+  lang: Lang;
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    node?.showModal();
+    return () => node?.close();
+  }, []);
+  return (
+    <dialog className="tw-panel tw-modal" ref={dialog} aria-label={title} onCancel={close}>
+      <div className="tw-row">
+        <h2>{title}</h2>
+        <button type="button" aria-label={towerLoc(lang).t('close')} onClick={close}>
+          <Glyph name="close" />
+        </button>
+      </div>
+      <div className="tw-scroll">{children}</div>
+    </dialog>
   );
 }
 function Records({ lang, records }: { lang: Lang; records: TowerRecord[] }) {
   const { t } = towerLoc(lang);
   return (
-    <section className="tw-panel">
-      <h2>{t('hall')}</h2>
+    <>
       <small>{t('scoreHint')}</small>
       {!records.length && <p>{t('empty')}</p>}
       {records.map((r, i) => (
@@ -340,113 +525,134 @@ function Records({ lang, records }: { lang: Lang; records: TowerRecord[] }) {
           <BoonList lang={lang} ids={r.boons} />
         </article>
       ))}
-    </section>
+    </>
   );
 }
-
-function FloorPanel({
-  lang,
-  run,
-  change,
-  launch,
-  resuming,
-}: PanelProps & { change: (r: TowerRunState) => void; launch: (scout: boolean) => void; resuming: boolean }) {
-  const { t, boon, trial, biome, lore, law } = towerLoc(lang);
-  const content = appContent();
-  const floor = useMemo(() => (run.phase === 'ready' ? generateTowerFloor(run, content) : undefined), [run, content]);
-  if (run.phase === 'summit')
-    return (
-      <section className="tw-panel tw-victory">
-        <div aria-hidden="true">♛</div>
-        <h2>{t('summit')}</h2>
-        <p>{t('triumph')}</p>
-        <button className="tw-primary" type="button" onClick={() => change(continueAboveSpire(run))}>
-          {t('endless')} ∞
-        </button>
-        <button type="button" onClick={() => change(retireTowerRun(run))}>
-          {t('retire')}
-        </button>
-      </section>
-    );
-  if (run.phase === 'boon' || run.phase === 'shrine') {
-    const rewards = run.phase === 'boon';
-    return (
-      <section className="tw-panel">
-        <h2>{t(rewards ? 'boons' : 'shrine')}</h2>
-        <p>{t(rewards ? 'pickOne' : 'chooseRite')}</p>
-        <div className="tw-choices">
-          {rewards
-            ? towerBoonChoices(run).map((id) => {
-                const rarity = TOWER_BOONS[id];
-                const [title, hint] = boon(id);
-                return (
-                  <button
-                    type="button"
-                    key={id}
-                    className={`tw-${rarity}`}
-                    onClick={() => change(chooseTowerBoon(run, id, content))}
-                  >
-                    <i aria-hidden="true">{tiers[rarity]}</i>
-                    <small>{t(rarity)}</small>
-                    <strong>{title}</strong>
-                    <span>{hint}</span>
-                  </button>
-                );
-              })
-            : (['rest', 'brew', 'ritual'] as const).map((id, i) => (
+function Rewards({ lang, run, change }: PanelProps & { change: Change }) {
+  const { t, boon } = towerLoc(lang);
+  const rewards = run.phase === 'boon';
+  return (
+    <section className={`tw-rewards tw-heading${rewards ? '' : ' tw-sanctuary'}`}>
+      <h3>
+        {t('floor')} {run.floor} · {t('passed')}
+      </h3>
+      <h2>{t(rewards ? 'boons' : 'shrine')}</h2>
+      <p>{t(rewards ? 'pickOne' : 'chooseRite')}</p>
+      <div className="tw-choices" key={run.phase}>
+        {rewards
+          ? towerBoonChoices(run).map((id) => {
+              const rarity = TOWER_BOONS[id];
+              const [title, hint] = boon(id);
+              return (
                 <button
                   type="button"
                   key={id}
-                  disabled={!shrineAvailable(run, id)}
-                  onClick={() => change(chooseTowerShrine(run, id, content))}
+                  className={`tw-${rarity}`}
+                  onClick={() => change(chooseTowerBoon(run, id, appContent()))}
                 >
-                  <i aria-hidden="true">{['☾', '⚗', '✧'][i]}</i>
-                  <strong>{t(id)}</strong>
-                  <span>{t(`${id}Hint`)}</span>
+                  <i>
+                    <Relic id={id} />
+                  </i>
+                  <small>{t(rarity)}</small>
+                  <strong>{title}</strong>
+                  <span>{hint}</span>
                 </button>
-              ))}
-        </div>
-      </section>
-    );
-  }
-  if (!floor) return null;
+              );
+            })
+          : (['rest', 'brew', 'ritual'] as const).map((id) => (
+              <button
+                type="button"
+                key={id}
+                disabled={!shrineAvailable(run, id)}
+                onClick={() => change(chooseTowerShrine(run, id, appContent()))}
+              >
+                <i>
+                  <Relic id={id} />
+                </i>
+                <strong>{t(id)}</strong>
+                <span>{t(`${id}Hint`)}</span>
+              </button>
+            ))}
+      </div>
+    </section>
+  );
+}
+function Result({ lang, run, change, again }: PanelProps & { change: Change; again: () => void }) {
+  const { t } = towerLoc(lang);
+  const summit = run.phase === 'summit';
   return (
-    <section className="tw-panel tw-battle">
-      <div className="tw-banner">
-        <small>{biome(floor.biome)}</small>
+    <section className="tw-panel tw-heading tw-result">
+      <div className="tw-crest">
+        <Glyph name={run.phase === 'fallen' ? 'skull' : 'crown'} />
+      </div>
+      <h2>{t(summit ? 'summit' : run.phase === 'fallen' ? 'fallen' : 'retired')}</h2>
+      <h3>
+        {t('floor')} {run.floor} · {t('score')} {run.score.toLocaleString(lang)} · {t('turns')} {run.turns}
+      </h3>
+      <div className="tw-faces">
+        {run.party.map((h) => (
+          <Portrait key={h.slotId} id={h.draft.appearance.portraitId} />
+        ))}
+      </div>
+      {summit ? (
+        <>
+          <p>{t('triumph')}</p>
+          <button className="tw-primary" type="button" onClick={() => change(continueAboveSpire(run))}>
+            {t('endless')} ∞
+          </button>
+          <button type="button" onClick={() => change(retireTowerRun(run))}>
+            {t('retire')}
+          </button>
+        </>
+      ) : (
+        <>
+          <BoonList lang={lang} ids={run.boons} />
+          <button className="tw-primary" type="button" onClick={again}>
+            {t('again')}
+          </button>
+        </>
+      )}
+    </section>
+  );
+}
+function FloorPanel({
+  lang,
+  run,
+  launch,
+  resuming,
+}: PanelProps & { launch: (scout: boolean) => void; resuming: boolean }) {
+  const { t, trial, biome, lore, law } = towerLoc(lang);
+  const floor = useMemo(() => generateTowerFloor(run, appContent()), [run]);
+  const guards = [...new Set(floor.foes.map((e) => e.templateId))].map(
+    (id) => `${creatureName(appT(lang), id)} ×${floor.foes.filter((e) => e.templateId === id).length}`,
+  );
+  return (
+    <section className="tw-battle">
+      <div className="tw-banner tw-heading">
         <h2>
-          {t('floor')} {run.floor} · {trial(floor.theme)}
+          <span>
+            {t('floor')} {run.floor} · {trial(floor.theme)}
+          </span>
+          {biome(floor.biome)}
         </h2>
+        <p>{lore(floor.biome)}</p>
       </div>
-      <div className="tw-survey">
-        <SpireMinimap def={floor.spireMap} lang={lang} />
-        <div>
-          <p>{lore(floor.biome)}</p>
-          <strong>{law(floor.law)}</strong>
-          <small>{t('scoutHint')}</small>
-          {run.floor === 1 && (
-            <button type="button" title={t('redrawHint')} onClick={() => change({ ...run, seed: newSeed() })}>
-              ⟳ {t('redraw')}
-            </button>
-          )}
-        </div>
-      </div>
-      <div className="tw-tags">
-        {floor.foes
-          .map((e) => e.templateId)
-          .filter((id, i, ids) => ids.indexOf(id) === i)
-          .map((id) => (
-            <span key={id}>
-              {creatureName(appT(lang), id)} ×{floor.foes.filter((e) => e.templateId === id).length}
-            </span>
-          ))}
+      <SpireMinimap def={floor.spireMap} lang={lang} />
+      <div className="tw-brief">
+        <p>
+          <b>{t('law')}</b> {law(floor.law)}
+        </p>
+        <p>
+          <b>{t('guards')}</b> {guards.join(' · ')}
+        </p>
       </div>
       <div className="tw-entry">
-        <button type="button" className="tw-primary" onClick={() => launch(false)}>
-          {t(resuming ? 'resume' : 'enter')} ⚔
-        </button>
-        <button type="button" onClick={() => launch(true)}>
+        <button type="button" title={t('scoutHint')} onClick={() => launch(true)}>
+          <Glyph name="eye" />
           {t('scout')}
+        </button>
+        <button type="button" className="tw-primary" onClick={() => launch(false)}>
+          {t(resuming ? 'resume' : 'enter')} <Glyph name="daggers" />
         </button>
       </div>
     </section>
@@ -455,15 +661,13 @@ function FloorPanel({
 
 // Keep a blocked-storage run alive through host → tower remounts in this tab.
 let unsaved: TowerArchive | undefined;
-let lastDefeat: string | undefined;
 export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: TowerScreenProps) {
   const content = appContent();
   const { t } = towerLoc(lang);
   const [archive, setArchive] = useState<TowerArchive>(() => unsaved ?? loadTowerArchive(content));
-  const [hall, setHall] = useState(
-    !archive.active && archive.records.length > 0 && archive.records.some((r) => r.runId === lastDefeat),
-  );
-  const [confirm, setConfirm] = useState(false);
+  const [finished, setFinished] = useState<TowerRunState>();
+  const [overlay, setOverlay] = useState<'hall' | 'guide' | 'retire'>();
+  const [seed, setSeed] = useState(newSeed);
   const [saveError, setSaveError] = useState(!!unsaved);
   const [error, setError] = useState(false);
   const [resuming, setResuming] = useState(!!archive.active);
@@ -479,9 +683,11 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
     };
   }, [archive.active, lang]);
   const root = useRef<HTMLElement>(null);
+  const stage = finished ?? run;
   useLayoutEffect(() => {
-    if (run?.floor && !root.current?.closest('[hidden]')) window.scrollTo({ top: 0, behavior: 'auto' });
-  }, [run?.floor]);
+    if (stage?.phase && stage.floor && !root.current?.closest('[hidden]'))
+      window.scrollTo({ top: 0, behavior: 'auto' });
+  }, [stage?.phase, stage?.floor]);
   useEffect(() => {
     // The host keeps this page mounted but hidden for the duration of a battle.
     if (root.current?.closest('[hidden]')) return;
@@ -490,14 +696,13 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
   });
   function change(next: TowerRunState) {
     const updated = updateTowerArchive(archive, next);
-    lastDefeat = next.phase === 'fallen' ? next.runId : undefined;
     unsaved = saveTowerArchive(updated) ? undefined : updated;
     setSaveError(!!unsaved);
     setArchive(updated);
-    setConfirm(false);
+    setFinished(updated.active ? undefined : next);
+    setOverlay(undefined);
     setError(false);
     setResuming(false);
-    if (!updated.active) setHall(true);
   }
   function launch(scout: boolean) {
     if (!run) return;
@@ -522,79 +727,103 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
       setError(true);
     }
   }
+  const close = () => setOverlay(undefined);
+  const reroll = !stage || (run?.floor === 1 && run.phase === 'ready');
   return (
-    <main className="tw" lang={lang} ref={root}>
-      <div className="tw-wrap">
-        <header className="tw-row">
-          <button type="button" onClick={onBack}>
-            ← {t('back')}
-          </button>
-          <span>{t('academy')}</span>
-          {onLang && (
-            <button type="button" onClick={() => onLang(lang === 'ru' ? 'en' : 'ru')}>
-              {lang === 'ru' ? 'EN' : 'RU'}
+    <main className="tw" lang={lang} ref={root} data-biome={spireBiome(stage?.floor ?? 1)}>
+      <Scene />
+      <header className="tw-bar">
+        <button type="button" onClick={onBack}>
+          ← {t('back')}
+        </button>
+        <h1>
+          <Glyph name="crown" />
+          {t('tower')}
+        </h1>
+        <div className="tw-seed" data-active={!!stage}>
+          <span title={`${t('seed')} · ${stage?.seed ?? seed}`}>{stage?.seed ?? seed}</span>
+          {reroll && (
+            <button
+              type="button"
+              title={t(run ? 'redrawHint' : 'roll')}
+              aria-label={t(run ? 'redraw' : 'roll')}
+              onClick={() => (run ? change({ ...run, seed: newSeed() }) : setSeed(newSeed()))}
+            >
+              <Glyph name="dice" />
             </button>
           )}
-          <button
-            type="button"
-            aria-pressed={hall}
-            onClick={() => {
-              lastDefeat = undefined;
-              setHall(!hall);
-            }}
-          >
-            {t(hall ? 'return' : 'hall')}
-          </button>
-        </header>
-        <div className="tw-title">
-          <h1>{t('title')}</h1>
-          {!run && !hall && (
-            <>
-              <p>{t('intro')}</p>
-              <small>{t('rules')}</small>
-            </>
-          )}
-          {run && !hall && (
-            <small>
-              {t(run.difficulty)} · {t('score')} {run.score} · {t('turns')} {run.turns} · {t('seed')} {run.seed}
-            </small>
-          )}
         </div>
-        {saveError && <p role="alert">{t('saveError')}</p>}
-        {error && <p role="alert">{t('error')}</p>}
-        {hall ? (
-          <Records lang={lang} records={archive.records} />
-        ) : run ? (
-          <div className="tw-run">
-            <Spire lang={lang} run={run} />
-            <div className="tw-stack">
-              <FloorPanel run={run} lang={lang} change={change} launch={launch} resuming={resuming} />
-              <Squad lang={lang} run={run} />
-              {run.phase !== 'summit' && (
-                <div className="tw-retire">
-                  {confirm ? (
-                    <>
-                      <span>{t('confirm')}</span>
-                      <button type="button" onClick={() => setConfirm(false)}>
-                        {t('cancel')}
-                      </button>
-                      <button type="button" onClick={() => change(retireTowerRun(run))}>
-                        {t('yes')}
-                      </button>
-                    </>
-                  ) : (
-                    <button type="button" onClick={() => setConfirm(true)}>
-                      {t('retire')}
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        ) : (
-          <Setup lang={lang} begin={change} />
+        <button type="button" aria-label={t('guide')} title={t('guide')} onClick={() => setOverlay('guide')}>
+          <Glyph name="book" />
+        </button>
+        <button type="button" onClick={() => setOverlay('hall')}>
+          <Glyph name="scroll" />
+          {t('hall')}
+        </button>
+        {onLang && (
+          <button type="button" onClick={() => onLang(lang === 'ru' ? 'en' : 'ru')}>
+            {lang === 'ru' ? 'EN' : 'RU'}
+          </button>
         )}
-      </div>
+      </header>
+      {(saveError || error) && (
+        <div role="alert">
+          {saveError && t('saveError')} {error && t('error')}
+        </div>
+      )}
+      {stage && (finished || stage.phase === 'summit') ? (
+        <Result
+          lang={lang}
+          run={stage}
+          change={change}
+          again={() => {
+            setFinished(undefined);
+            setSeed(newSeed());
+          }}
+        />
+      ) : run ? (
+        <div className="tw-stage tw-run">
+          {run.phase === 'ready' ? (
+            <>
+              <Spire lang={lang} run={run} />
+              <FloorPanel run={run} lang={lang} launch={launch} resuming={resuming} />
+            </>
+          ) : (
+            <Rewards run={run} lang={lang} change={change} />
+          )}
+          <Squad lang={lang} run={run} retire={() => setOverlay('retire')} />
+        </div>
+      ) : (
+        <Setup lang={lang} begin={change} seed={seed} setSeed={setSeed} />
+      )}
+      {overlay && (
+        <Overlay lang={lang} title={t(overlay)} close={close}>
+          {overlay === 'hall' ? (
+            <Records lang={lang} records={archive.records} />
+          ) : overlay === 'guide' ? (
+            <>
+              <p>{t('rules')}</p>
+              <h3>{t('scout')}</h3>
+              <p>{t('scoutHint')}</p>
+              <small>{t('scoreHint')}</small>
+            </>
+          ) : (
+            run && (
+              <>
+                <p>{t('confirm')}</p>
+                <div className="tw-entry">
+                  <button type="button" onClick={close}>
+                    {t('cancel')}
+                  </button>
+                  <button type="button" onClick={() => change(retireTowerRun(run))}>
+                    {t('yes')}
+                  </button>
+                </div>
+              </>
+            )
+          )}
+        </Overlay>
+      )}
     </main>
   );
 }

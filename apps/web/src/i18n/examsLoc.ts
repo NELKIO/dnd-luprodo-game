@@ -5,7 +5,6 @@ interface Ticket {
   title: string;
   skill: string;
   level: string;
-  note: string;
   objective: string;
   rule: string;
   position: string;
@@ -20,10 +19,10 @@ const ru = {
   intro: 'Один ход. Несколько решений. Мастер оценивает результат, а не порядок действий.',
   isolation: 'Учебные бои не меняют сохранения кампании.',
   ticket: 'Билет',
-  enter: 'Сдать экзамен',
+  enter: 'Начать испытание',
+  task: 'Задача на 1 ход',
   passed: 'Сдано',
   gold: 'Без подсказок',
-  untried: 'Не сдано',
   stale: 'Билет недоступен: позиция несовместима с этой версией правил.',
   hint: 'Подсказка',
   rule: 'Правило',
@@ -64,9 +63,8 @@ const ru = {
       title: 'Не задень своего',
       level: 'Базовый',
       skill: 'Область и выбор целей',
-      note: '«Капитан просил обезвредить двоих. Я просил спасти ученика. Это разные задачи».',
       objective:
-        'Нанесите каждому врагу хотя бы 1 единицу урона. Не заденьте ученика. Урон по временным хитам тоже считается.',
+        'Нанесите громиле и капитану хотя бы по 1 единице урона. Не заденьте ученика между вами и врагами. Урон по временным хитам тоже считается.',
       rule: 'Взрыв задевает всех в области. У заклинаний с несколькими снарядами цели можно выбирать по отдельности.',
       position:
         'Ученик ближе к вам, чем оба противника. За ними пустая кафедра: смотрите на край области, а не только на центр.',
@@ -79,9 +77,8 @@ const ru = {
       title: 'Выход без провокаций',
       level: 'Средний',
       skill: 'Досягаемость и движение',
-      note: '«На рассвете стража клянётся, что ты не проходил через ворота. Вот это я называю хорошим побегом».',
       objective:
-        'Завершите ход в золотом круге радиусом 1,5 м. Не провоцируйте атаки по возможности: даже промах считается.',
+        'Вас зажали два гвардейца. Завершите ход в золотом круге радиусом 1,5 м. Не провоцируйте атаки по возможности: даже промах считается.',
       rule: 'Опасен выход из досягаемости. Скорость не спасает от реакции, но телепортация не считается шагом.',
       position:
         'Круг у ворот в 6,5 м. Вы уже в досягаемости обоих стражей. Сначала подготовьте выход, затем двигайтесь.',
@@ -94,8 +91,8 @@ const ru = {
       title: 'Не урони заклинание',
       level: 'Сложный',
       skill: 'Концентрация и помощь',
-      note: '«Ученик держит строй, пока ты держишь нить. Залечи рану, но не отпускай нить ни на миг».',
-      objective: 'Исцелите ученика и непрерывно держите исходное Благословение до начала своего следующего хода.',
+      objective:
+        'Исцелите раненого ученика. Выдержите ответ боевого мага, не прерывая исходное Благословение до начала своего следующего хода.',
       rule: 'Второе заклинание с концентрацией прекращает первое, даже если цель устоит. Урон может вызвать спасбросок Телосложения.',
       position:
         'Ученик рядом и уже ранен. Маг на кафедре сможет ответить. Лечение бонусным действием оставит основное на защиту.',
@@ -115,10 +112,10 @@ const en: typeof ru = {
   intro: 'One turn. Many solutions. The examiner judges the outcome, not the sequence of actions.',
   isolation: 'Training battles never change your campaign saves.',
   ticket: 'Ticket',
-  enter: 'Take exam',
+  enter: 'Start trial',
+  task: 'One-turn objective',
   passed: 'Passed',
   gold: 'No hints',
-  untried: 'Not passed',
   stale: 'Ticket unavailable: this position is incompatible with the current rules.',
   hint: 'Hint',
   rule: 'Rule',
@@ -159,8 +156,8 @@ const en: typeof ru = {
       title: 'No Friendly Fire',
       level: 'Basic',
       skill: 'Areas and targets',
-      note: '“The captain asked you to take down two foes. I asked you to save the apprentice. Those are different orders.”',
-      objective: 'Deal at least 1 damage to each enemy and none to the apprentice. Temporary HP count too.',
+      objective:
+        'Deal at least 1 damage to both the bruiser and the captain. Spare the apprentice standing in your way. Damage to temporary HP counts too.',
       rule: 'Everyone in the blast can be hit. Spells with several missiles let you pick individual targets.',
       position:
         'Both enemies stand beyond the apprentice, with an empty dais behind them. Watch the edge of the area, not just its centre.',
@@ -173,8 +170,8 @@ const en: typeof ru = {
       title: 'Clean Escape',
       level: 'Intermediate',
       skill: 'Reach and movement',
-      note: '“At dawn the guards will swear you never passed through the gate. That’s what I call a good escape.”',
-      objective: 'End your turn in the gold circle (radius 1.5 m). Trigger no opportunity attacks, even misses.',
+      objective:
+        'Two guards have you surrounded. End your turn in the gold circle (radius 1.5 m). Trigger no opportunity attacks, even misses.',
       rule: 'Leaving reach is dangerous. Speed will not prevent a reaction, but teleportation is not a step.',
       position:
         'The circle is 6.5 m away by the gate. Both guards can already reach you. Prepare your exit before moving.',
@@ -184,9 +181,8 @@ const en: typeof ru = {
       title: 'Hold the Weave',
       level: 'Advanced',
       skill: 'Concentration and support',
-      note: '“The apprentice holds the line as long as you hold the thread. Mend the wound without letting go.”',
       objective:
-        'Heal the apprentice and maintain the original Bless without interruption until your next turn begins.',
+        'Heal the wounded apprentice. Withstand the battle mage’s response and maintain the original Bless without interruption until your next turn begins.',
       rule: 'A new concentration spell ends the old one even if the target resists. Damage can force a Constitution save.',
       position:
         'The wounded apprentice is nearby. The mage by the dais can return fire. A bonus action heal leaves your action for defence.',
