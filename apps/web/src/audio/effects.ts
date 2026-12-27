@@ -65,16 +65,26 @@ function arc(v: Voices, t: number, hz: number, g: number) {
   crackle(v, t, 5250, g * 1.3, 0.16);
 }
 function eruption(v: Voices, t: number) {
-  v.noise(t, 2850, 0.39, 0.47, { attack: 0.002, sweep: 390, saturate: true });
-  v.noise(t + 0.031, 880, 0.36, 1.12, { filter: 'lowpass', sweep: 165, saturate: true });
-  v.drop(t + 0.037, 46, 0.22, 0.87);
-  crackle(v, t + 0.018, 3980, 0.29, 0.77);
+  v.noise(t, 2850, 0.34, 0.31, { attack: 0.002, sweep: 390, saturate: true });
+  v.noise(t + 0.031, 880, 0.29, 0.69, { filter: 'lowpass', sweep: 165, saturate: true });
+  v.drum(t + 0.014, 49, 0.225, 0.95);
+  for (const [i, pan] of [-0.56, 0.59].entries()) {
+    v.tone(t + 0.047 + i * 0.042, 162 - 29 * i, 0.117, 0.73, {
+      wave: 'bow',
+      cutoff: 970,
+      sweep: 186,
+      to: 73,
+      glide: 0.07,
+      pan,
+    });
+  }
+  crackle(v, t + 0.018, 3980, 0.22, 0.77);
 }
 function fizz(v: Voices, t: number, hz: number, span: number) {
   v.noise(t, hz * 5, 0.32, span, { sweep: hz * 12, q: 1.3 });
   for (let i = 0; i < 5; i++) {
     const f = hz * v.vary(0.55);
-    v.tone(t + (span * i * i) / 42, f, 0.1, 0.091, { to: f * 2.8, glide: 0.025, pan: v.random() - 0.5 });
+    v.tone(t + (span * i * i) / 42, f, 0.076, 0.077, { to: f * 1.13, glide: 0.018, pan: v.random() - 0.5 });
   }
 }
 
@@ -87,7 +97,8 @@ const impacts: Record<DamageType, (v: Voices, t: number) => void> = {
   slashing(v, t) {
     v.noise(t, 6370, 0.32, 0.17, { sweep: 940, pan: -0.29 });
     v.noise(t + 0.017, 1560, 0.27, 0.18, { sweep: 490, saturate: true, pan: 0.26 });
-    steel(v, t + 0.009, 942, 0.108);
+    clang(v, t + 0.004, 384, 0.144);
+    steel(v, t + 0.009, 942, 0.088);
   },
   piercing(v, t) {
     wood(v, t, 565, 0.22);
@@ -107,7 +118,8 @@ const impacts: Record<DamageType, (v: Voices, t: number) => void> = {
     crackle(v, t + 0.035, 5930, 0.24, 0.46);
   },
   lightning(v, t) {
-    arc(v, t, 2310, 0.21);
+    arc(v, t, 2310, 0.18);
+    v.drum(t + 0.046, 49, 0.194, 0.79);
     v.snap(t + 0.037, 3810, 0.37, 0.29);
     v.noise(t + 0.051, 1730, 0.41, 0.78, { sweep: 147, saturate: true });
   },
@@ -125,12 +137,13 @@ const impacts: Record<DamageType, (v: Voices, t: number) => void> = {
   radiant(v, t) {
     clang(v, t, 587, 0.16);
     glints(v, t + 0.005, [81, 86, 90, 93], 0.026, 0.096);
-    v.noise(t, 2470, 0.19, 0.51, { sweep: 6840 });
+    swell(v, t + 0.016, [50, 57, 66], 'choir', 0.069);
   },
   necrotic(v, t) {
     v.bell(t, 196, 0.17, 1.85);
     v.tone(t, 831, 0.12, 0.76, { wave: 'choir', to: 138, cutoff: 3250, sweep: 450 });
-    v.noise(t + 0.01, 4580, 0.31, 0.94, { q: 3.6, sweep: 338 });
+    v.noise(t + 0.01, 4580, 0.17, 0.37, { q: 3.6, sweep: 338 });
+    v.sing(t + 0.045, 31, 0.109, 0.93, 'choir', -0.29);
   },
   force(v, t) {
     v.tone(t, 1320, 0.18, 0.32, { to: 110, glide: 0.117, fm: { hz: 660, depth: 1850, decay: 0.106 } });
@@ -197,7 +210,8 @@ function growl(v: Voices, t: number) {
 function zip(v: Voices, t: number) {
   rush(v, t, 1250, 0.234, 0.21, -0.48);
   v.noise(t + 0.045, 6330, 0.182, 0.17, { sweep: 2120, pan: 0.38 });
-  v.tone(t, 2040 * v.vary(), 0.057, 0.29, { attack: 0.037, to: 657, pan: 0.49 });
+  v.tone(t, 1870 * v.vary(), 0.048, 0.19, { attack: 0.032, to: 1340, pan: -0.52 });
+  v.tone(t + 0.058, 1360, 0.053, 0.23, { attack: 0.023, to: 735, pan: 0.55 });
 }
 function step(v: Voices, t: number, pan: number) {
   const f = 114 * v.vary(0.16);
@@ -209,7 +223,54 @@ function step(v: Voices, t: number, pan: number) {
 function swell(v: Voices, t: number, notes: number[], wave: 'horn' | 'bow' | 'choir', g = 0.097) {
   for (const [i, n] of notes.entries()) v.sing(t + i * 0.065, n, g, 0.66, wave, i % 2 ? 0.34 : -0.28);
 }
+// Two mirrored arpeggios: the left image contracts to A, the right opens into D.
+function blink(v: Voices, t: number) {
+  for (const [i, n] of [86, 81, 76, 69].entries()) {
+    v.tone(t + i * 0.034, midi(n), 0.088, 0.19, { wave: 'harp', to: midi(n - 5), pan: -0.74 + i * 0.19 });
+    v.tone(t + 0.155 + (3 - i) * 0.045, midi(n - 7), 0.083, 0.58, {
+      attack: 0.018,
+      wave: 'flute',
+      to: midi(n),
+      glide: 0.044,
+      pan: 0.74 - i * 0.19,
+    });
+  }
+  v.bell(t + 0.31, midi(86), 0.051, 0.78, 0.67);
+}
+function dome(v: Voices, t: number) {
+  for (const [i, n] of [50, 57, 64, 69, 74].entries()) {
+    v.tone(t + i * 0.017, midi(n) * 0.962, 0.108, 0.83, {
+      attack: 0.012,
+      wave: 'harp',
+      to: midi(n),
+      glide: 0.067,
+      pan: (i - 2) * 0.26,
+    });
+  }
+  v.bell(t + 0.058, midi(81), 0.071, 1.11);
+}
 const recipes = {
+  teleport: blink,
+  status(v, t) {
+    v.pluck(t, 65, 0.102, true, -0.16);
+    v.pluck(t + 0.074, 61, 0.108, true, 0.16);
+    v.tone(t + 0.082, midi(49), 0.064, 0.43, { wave: 'bow', cutoff: 970, sweep: 328 });
+  },
+  decisiveBonus(v, t) {
+    v.pluck(t, 74, 0.112, false, -0.16);
+    v.bell(t + 0.041, midi(81), 0.072, 0.64, -0.22);
+    v.bell(t + 0.105, midi(90), 0.059, 0.93, 0.22);
+  },
+  reaction(v, t) {
+    v.tone(t, midi(74), 0.085, 0.185, { wave: 'lute', pan: -0.36 });
+    v.tone(t + 0.04, midi(81), 0.068, 0.22, { wave: 'harp', pan: 0.36 });
+  },
+  shield_block(v, t) {
+    wood(v, t, 259, 0.175);
+    clang(v, t + 0.004, 367, 0.16);
+    v.drum(t + 0.009, 99, 0.137, 0.32);
+    steel(v, t + 0.021, 735, 0.058);
+  },
   swordSlash(v, t) {
     v.snap(t, 5490, 0.33, -0.24);
     rush(v, t, 1020, 0.38, 0.162, -0.42);
@@ -229,10 +290,11 @@ const recipes = {
     v.noise(t + 0.047, 1940, 0.32, 0.231, { sweep: 302, saturate: true });
   },
   bowShot(v, t) {
-    v.snap(t, 4920, 0.332);
-    v.tone(t, 367 * v.vary(), 0.21, 0.49, { wave: 'lute', to: 164, glide: 0.067, vibrato: 36 });
-    v.tone(t, 1101, 0.103, 0.23, { wave: 'harp', to: 492, glide: 0.064 });
-    zip(v, t + 0.034);
+    v.tone(t, 182, 0.098, 0.067, { attack: 0.067, wave: 'lute', to: 347, glide: 0.072, pan: -0.31 });
+    v.snap(t + 0.075, 4920, 0.288);
+    v.tone(t + 0.076, 367 * v.vary(), 0.187, 0.49, { wave: 'lute', to: 245, glide: 0.043, vibrato: 19 });
+    v.tone(t + 0.076, 1101, 0.089, 0.23, { wave: 'harp', to: 735, glide: 0.041 });
+    zip(v, t + 0.107);
   },
   crossbowShot(v, t) {
     v.snap(t, 5810, 0.354);
@@ -272,8 +334,10 @@ const recipes = {
     v.bell(t + 0.04, 1482, 0.046, 0.42);
   },
   focusBroken(v, t) {
-    glass(v, t, 0.115);
-    v.tone(t, 780, 0.095, 0.46, { to: 89, glide: 0.19 });
+    v.bell(t, 988, 0.078, 0.18);
+    glass(v, t + 0.036, 0.104);
+    glints(v, t + 0.062, [91, 85, 78, 73], 0.071, 0.052);
+    v.tone(t + 0.042, 780, 0.073, 0.4, { to: 247, glide: 0.13 });
   },
   conceal(v, t) {
     v.noise(t, 3740, 0.15, 0.39, { attack: 0.05, sweep: 180, pan: -0.35 });
@@ -324,12 +388,13 @@ const recipes = {
     impact(v, t, damage, true);
     clang(v, t + 0.018, 732, 0.166);
     v.drop(t + 0.051, 39, 0.248, 0.89);
-    glints(v, t + 0.052, [74, 81, 86, 90], 0.038, 0.124);
-    crackle(v, t + 0.034, 5360, 0.28, 0.46);
+    glints(v, t + 0.052, [74, 81, 86, 90], 0.038, 0.097);
+    v.bell(t + 0.175, midi(74), 0.086, 1.46, 0.24);
   },
   miss(v, t) {
     v.noise(t, 4890, 0.179, 0.149, { sweep: 1660, pan: -0.36 });
-    rush(v, t, 1190, 0.241, 0.147, 0.54);
+    rush(v, t, 1190, 0.214, 0.147, 0.54);
+    v.tone(t + 0.086, 321, 0.078, 0.122, { wave: 'lute', cutoff: 660, sweep: 265, pan: 0.41 });
   },
   shield(v, t) {
     v.snap(t, 3980, 0.34);
@@ -355,9 +420,18 @@ const recipes = {
   },
   spellFire(v, t) {
     v.snap(t, 3920, 0.336);
-    v.noise(t, 840, 0.39, 0.43, { attack: 0.012, sweep: 3830, saturate: true });
-    v.noise(t + 0.055, 1640, 0.36, 0.63, { sweep: 292, filter: 'lowpass' });
-    crackle(v, t + 0.013, 4530, 0.245, 0.46);
+    for (const [i, n] of [38, 45, 50].entries()) {
+      v.tone(t + 0.03 * i, midi(n), 0.137, 0.39, {
+        attack: 0.073,
+        wave: 'bow',
+        to: midi(n + 12),
+        cutoff: 375,
+        sweep: 2410,
+        pan: i * 0.34 - 0.34,
+      });
+    }
+    v.noise(t, 840, 0.24, 0.37, { attack: 0.012, sweep: 3830, saturate: true });
+    crackle(v, t + 0.013, 4530, 0.19, 0.46);
   },
   spellIce(v, t) {
     v.snap(t, 5890, 0.285);
@@ -369,12 +443,13 @@ const recipes = {
     v.snap(t, 5260, 0.36);
     arc(v, t, 1650, 0.172);
     v.tone(t + 0.029, 167, 0.136, 0.43, { to: 890, fm: { hz: 153, depth: 1370, decay: 0.32 } });
-    v.noise(t + 0.059, 1350, 0.26, 0.27, { sweep: 5460 });
+    v.noise(t + 0.059, 1350, 0.198, 0.21, { sweep: 5460 });
+    v.drum(t + 0.038, 52, 0.185, 0.65);
   },
   spellRadiant(v, t) {
     v.snap(t, 4730, 0.22);
     glints(v, t, [74, 81, 86], 0.042, 0.115);
-    swell(v, t, [50, 57, 62, 69], 'choir', 0.107);
+    swell(v, t, [50, 57, 66, 69], 'choir', 0.101);
     rush(v, t, 1280, 0.167, 0.33);
   },
   spellNecrotic(v, t) {
@@ -441,8 +516,8 @@ const recipes = {
   },
   heal(v, t) {
     v.bell(t, midi(78), 0.103, 0.91);
-    v.noise(t, 2870, 0.113, 0.37, { sweep: 5630 });
-    for (const [i, n] of [50, 57, 62, 66, 73, 76].entries()) v.pluck(t + i * 0.06, n, 0.143);
+    for (const [i, n] of [50, 57, 62, 66, 73, 76].entries()) v.pluck(t + i * 0.06, n, 0.127, false, i * 0.15 - 0.38);
+    v.sing(t + 0.093, 62, 0.062, 0.64, 'bow', 0.24);
     glints(v, t + 0.23, [81, 88, 90], 0.081, 0.071);
   },
   buff(v, t) {
@@ -502,8 +577,13 @@ const recipes = {
     steel(v, t + 0.097, 822, 0.052);
   },
   diceRoll(v, t) {
-    scatter(v, t, 1800, 0.084, 0.232);
-    for (const [i, dt] of [0, 0.101, 0.179, 0.234].entries()) wood(v, t + dt, 521 * v.vary(0.24), 0.125 - i * 0.019);
+    for (const [i, dt] of [0, 0.101, 0.179, 0.234, 0.271].entries()) {
+      wood(v, t + dt, 521 * v.vary(0.19), 0.119 - i * 0.018);
+      v.tone(t + dt + 0.008 * v.vary(0.44), 1380 * v.vary(0.14), 0.059 - i * 0.009, 0.049, {
+        wave: 'harp',
+        pan: i * 0.16 - 0.32,
+      });
+    }
   },
   dialogueAdvance(v, t) {
     v.noise(t, 1430, 0.079, 0.151, { sweep: 3580, attack: 0.028 });
@@ -513,8 +593,8 @@ const recipes = {
     wood(v, t, 875, 0.024);
   },
   uiClick(v, t) {
-    wood(v, t, 427, 0.098);
-    wood(v, t + 0.024, 713, 0.044);
+    wood(v, t, 427, 0.078);
+    v.tone(t + 0.019, midi(81), 0.036, 0.14, { wave: 'harp', cutoff: 2100, sweep: 860 });
   },
   uiTab(v, t) {
     v.noise(t, 1670, 0.085, 0.112, { attack: 0.016, sweep: 3610 });
@@ -562,12 +642,38 @@ export const SFX_KINDS = Object.keys(recipes) as SfxKind[];
 export const isSfxKind = (x: unknown): x is SfxKind => typeof x === 'string' && Object.hasOwn(recipes, x);
 export function effectsChannel(kind: SfxKind) {
   if (/^ui|dialogue|turnStart/.test(kind)) return 'ui';
-  return /^(spell|spiritual|wild|heal|buff|crit|parry|shield|immune|focus|solar|eclipse|levelUp|combatStart|victory|defeat)/.test(
+  return /^(spell|spiritual|wild|heal|buff|crit|parry|shield|immune|focus|solar|eclipse|levelUp|combatStart|victory|defeat|teleport|decisiveBonus)/.test(
     kind,
   )
     ? 'magic'
     : 'sfx';
 }
-export function playSynthSfx(v: Voices, kind: SfxKind, at: number, damage?: ImpactFlavor) {
-  recipes[kind](v, Math.max(at, v.ctx.currentTime), damage);
+/** Performance details do not change the legacy event-to-kind contract. */
+export interface SfxDetail {
+  action?: string;
+  circle?: number;
+  reaction?: boolean;
+  blink?: boolean;
+}
+export function playSynthSfx(v: Voices, kind: SfxKind, at: number, damage?: ImpactFlavor, detail?: SfxDetail) {
+  const t = Math.max(at, v.ctx.currentTime);
+  const action = detail?.action ?? '';
+  if (detail?.blink) blink(v, t);
+  else if (/^(shield|initiateShield|wallOfForce|forcecage|globeOfInvulnerability|resilientSphere)$/i.test(action))
+    dome(v, t);
+  else recipes[kind](v, t, damage);
+  if (detail?.reaction) recipes.reaction(v, t);
+  if (kind === 'spellFire' && /fireball|meteor|fireStorm|incendiaryCloud/i.test(action)) {
+    // Charge only. The pressure wave is keyed to damage at notifyImpact, not to the cast animation.
+    v.sing(t + 0.02, 38, 0.122, 0.32, 'horn', -0.23);
+    v.sing(t + 0.08, 45, 0.108, 0.29, 'horn', 0.23);
+  }
+  const circle = Math.min(8, Math.max(0, detail?.circle ?? 0));
+  if (circle >= 2 && kind.startsWith('spell') && !detail?.blink) {
+    // Scale resonance and duration, never multiply the output gain by spell level.
+    const root = kind === 'spellNecrotic' ? 45 : kind === 'spellArcane' ? 57 : 50;
+    v.tone(t + 0.025, midi(root), 0.081, 0.19 + circle * 0.068, { wave: 'bow', cutoff: 1340, sweep: 405 });
+    if (circle >= 5) v.sing(t + 0.06, root + 7, 0.063, 0.24 + circle * 0.043, 'choir', 0.29);
+    if (circle >= 7) v.bell(t + 0.113, midi(root + 24), 0.049, 1.29, -0.36);
+  }
 }

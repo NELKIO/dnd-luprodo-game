@@ -10,7 +10,7 @@
  *   источников не суммируется (один экземпляр статуса действует).
  * - Topple — попадание: спасбросок Телосложения, Сл 8 + мод характеристики атаки + БМ; провал — Prone.
  * - Push — попадание: цель не больше Large отталкивается на 3 м прямо от атакующего (принудительное перемещение:
- *   без атак по возможности, вход в поверхности срабатывает). Решение: толкаем всегда на полные 3 м.
+ *   без атак по возможности, вход в поверхности срабатывает). Опциональные эффекты учитывают masteryPolicy.
  * - Graze — промах: урон типа оружия, равный моду характеристики атаки (если он > 0), — пакетом `dealDamage` (окна
  *   урона, триггеры).
  * - Cleave — попадание рукопашной: раз в ход ещё одна атака тем же оружием по другому врагу в 1,5 м от первой цели
@@ -97,6 +97,8 @@ export function applyMastery(
   const t = draft.entities[m.target];
   const w = m.weapon.def?.weapon;
   if (!a || !t || !w || !hasMastery(a, m.weapon.def, content)) return;
+  const skip = (id: 'cleave' | 'topple' | 'push' | 'graze') =>
+    a.masteryPolicy === 'skip' || (typeof a.masteryPolicy === 'object' && a.masteryPolicy[id] === 'skip');
   const roles = { self: a.id, source: a.id, target: t.id };
   const opts = { sourceId: a.id, roles };
   const alive = t.life.state !== 'dead';
@@ -147,6 +149,7 @@ export function applyMastery(
       }
       return;
     case 'topple':
+      if (skip('topple')) return;
       if (m.hit && alive && content.statuses.prone && !activeStatusIds(t, content).has('prone')) {
         runEffects(
           draft,
@@ -166,6 +169,7 @@ export function applyMastery(
       }
       return;
     case 'push':
+      if (skip('push')) return;
       if (m.hit && alive && SIZE_ORDER.indexOf(t.size) <= SIZE_ORDER.indexOf('large')) {
         runEffects(
           draft,
@@ -177,7 +181,9 @@ export function applyMastery(
       }
       return;
     case 'graze': {
-      if (m.hit || !alive) return;
+      if (m.hit || !alive || skip('graze')) return;
+      const conditions = activeStatusIds(t, content, draft);
+      if (['asleep', 'sleep', 'unconscious', 'charmed'].some((id) => conditions.has(id))) return;
       const mod = abilityMod(abilityScore(draft, a.id, content, m.ability));
       if (mod <= 0) return;
       dealDamage(
@@ -198,7 +204,7 @@ export function applyMastery(
       return;
     }
     case 'cleave': {
-      if (!m.hit || !m.melee || usageOf(a, 'turn', 'mastery:cleave') > 0) return;
+      if (!m.hit || !m.melee || skip('cleave') || usageOf(a, 'turn', 'mastery:cleave') > 0) return;
       const second = cleaveTarget(draft, session, a.id, t.id);
       if (second === undefined) return;
       addUsage(a, 'turn', 'mastery:cleave');

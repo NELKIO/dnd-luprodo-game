@@ -1,9 +1,7 @@
 import { type Draft, reject, scenarioOf } from '../context';
 import { emit } from '../events/emit';
-import { makeSession } from '../pipeline/resolve';
-import { checkRolled } from '../pipeline/saves';
+import { runOp } from '../pipeline/resolve';
 import { BASE_REACH, EPS } from '../pipeline/targets';
-import { d20Test } from '../rolls/d20';
 import { creatureDistance, distanceToPoint, flatDistance } from '../spatial/footprint';
 import { startDialogue } from '../story/dialogue';
 import type { Command } from '../types/commands';
@@ -76,20 +74,17 @@ export function interact(d: Draft, { actor, verb, target }: Extract<Command, { t
     if (!st.locked) reject('notLocked');
     if (!key) {
       if (def?.lockDc === undefined) reject('cannotInteract');
-      const roll = d20Test(
+      runOp(
         s,
-        {
-          kind: 'check',
-          who: actor,
-          ability: 'dex',
-          skill: 'sleightOfHand',
-          target: { kind: 'DC', value: def.lockDc },
-        },
+        { t: 'storyCheck', who: actor, ability: 'dex', skill: 'sleightOfHand', dc: def.lockDc, thenDo: { prop } },
         content,
+        map,
+        [],
+        out,
+        undefined,
+        d.decideAiReaction,
       );
-      emit(s, out, { t: 'roll', roll });
-      checkRolled(s, makeSession(content, map, []), actor, undefined, out);
-      if (roll.outcome === 'failure' || roll.outcome === 'critFailure') return;
+      return;
     }
     change({ locked: false }, 'unlock');
     return;

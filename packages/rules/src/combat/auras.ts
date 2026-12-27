@@ -36,18 +36,17 @@ export interface ActiveAuraEntry {
 /** Collects all active `AuraDef` entries projected by `src` (features + statuses). */
 export function collectActiveAuras(state: GameState, src: Creature, content: ContentBundle): ActiveAuraEntry[] {
   if (src.fled || src.life.state === 'dead') return [];
-  if (isBanished(state, src, content)) return [];
-  const conscious = src.life.state === 'alive' && !activeStatusIds(src, content, state).has('incapacitated');
+  // Most creatures project nothing. Avoid collecting every modifier for banishment
+  // and consciousness on every query until we actually find a source.
   const out: ActiveAuraEntry[] = [];
 
   const isPolymorphed = src.statuses.some((s) => s.statusId === 'polymorph');
   if (!isPolymorphed && !inNullField(state, src.pos, src.size)) {
     for (const fid of featuresOf(src, content)) {
       const def = content.features[fid];
-      if (!def) continue;
-      const list: AuraDef[] = [...(def.aura ? [def.aura] : []), ...(def.auras ?? [])];
+      if (!def?.aura && !def?.auras?.length) continue;
+      const list = def.aura ? [def.aura, ...(def.auras ?? [])] : (def.auras ?? []);
       for (const aura of list) {
-        if (aura.requiresConscious !== false && !conscious) continue;
         out.push({
           key: aura.id ?? fid,
           aura,
@@ -69,7 +68,6 @@ export function collectActiveAuras(state: GameState, src: Creature, content: Con
       seenStatuses.add(inst.statusId);
     }
     for (const aura of def.auras) {
-      if (aura.requiresConscious !== false && !conscious) continue;
       out.push({
         key: aura.id ?? inst.statusId,
         aura,
@@ -81,7 +79,9 @@ export function collectActiveAuras(state: GameState, src: Creature, content: Con
       });
     }
   }
-  return out;
+  if (!out.length || isBanished(state, src, content)) return [];
+  const conscious = src.life.state === 'alive' && !activeStatusIds(src, content, state).has('incapacitated');
+  return conscious ? out : out.filter(({ aura }) => aura.requiresConscious === false);
 }
 
 /** Checks whether `target` (optionally at `targetPos` / with source at `srcPos`) is within and affected by `aura`. */
@@ -94,10 +94,6 @@ export function auraMatchesRecipient(
   opts?: { srcPos?: Vec3; targetPos?: Vec3; skipWhen?: boolean },
 ): boolean {
   if (target.fled || target.life.state === 'dead') return false;
-  if (isBanished(state, target, content)) return false;
-  if (src.id !== target.id && (isEnclosedSphere(state, src, content) || isEnclosedSphere(state, target, content))) {
-    return false;
-  }
   const includeSelf = aura.includeSelf ?? aura.affects !== 'enemies';
   if (src.id === target.id) {
     if (!includeSelf) return false;
@@ -109,6 +105,10 @@ export function auraMatchesRecipient(
   const srcBody = opts?.srcPos ? { pos: opts.srcPos, size: src.size } : src;
   const targetBody = opts?.targetPos ? { pos: opts.targetPos, size: target.size } : target;
   if (creatureDistance(srcBody, targetBody) > toMeters(aura.radius) + EPS) return false;
+  if (isBanished(state, target, content)) return false;
+  if (src.id !== target.id && (isEnclosedSphere(state, src, content) || isEnclosedSphere(state, target, content))) {
+    return false;
+  }
   if (aura.id !== 'antimagicField' && inNullField(state, targetBody.pos, target.size)) return false;
   const spellLevel = content.actions[aura.id ?? '']?.spell?.level;
   if (

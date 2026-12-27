@@ -346,6 +346,7 @@ function payAndRun(
     out,
     ctx.roll ? { roll: ctx.roll } : undefined,
   );
+  if (def.id === 'deflectAttacks') ctx.deflected = true;
   if (spellBreaker && ctx.interrupted) {
     spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
     if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;

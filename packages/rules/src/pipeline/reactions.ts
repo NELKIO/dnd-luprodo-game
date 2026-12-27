@@ -391,6 +391,15 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
         break;
       }
     }
+    if (turn?.actorId === c.id && c.features.includes('charger')) {
+      for (let i = 1; i < seg.length; i++) {
+        const a = seg[i - 1],
+          b = seg[i];
+        if (!a || !b || len2d(a, b) < EPS) continue;
+        const from = turn.chargeFrom;
+        if (!from || len2d(from, a) + len2d(a, b) > len2d(from, b) + EPS) turn.chargeFrom = { ...a };
+      }
+    }
     c.pos = { ...end };
     syncVoidBlindness(draft, c, content, out);
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });

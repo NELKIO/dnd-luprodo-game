@@ -10,6 +10,8 @@ import { abilityMod, SKILL_ABILITY } from '../math/abilities';
 import { evaluateValue, hasDice, resourceDieEntry } from '../math/values';
 import { type ActiveModifier, collectModifiers, levelFactor } from '../modifiers/collect';
 import { type RollInfo, selectorMatches } from '../modifiers/select';
+import { beforeRoll } from '../pipeline/decisions';
+import type { Session } from '../pipeline/session';
 import { effectiveScore } from '../queries/abilities';
 import { acOf } from '../queries/ac';
 import {
@@ -26,7 +28,7 @@ import {
 import { rollDie } from '../rng/dice';
 import type { AttackKind, ContentBundle, ItemDef, RollSelector } from '../types/content';
 import type { Ability, EntityId, LocKey, Skill, ValueExpr } from '../types/core';
-import type { RollBreakdown, RollKind, RollMod, RollMode, RollOutcome } from '../types/events';
+import type { GameEvent, RollBreakdown, RollKind, RollMod, RollMode, RollOutcome } from '../types/events';
 import type { Creature, GameState } from '../types/state';
 
 /**
@@ -393,13 +395,28 @@ export function recomputeOutcome(state: GameState, roll: RollBreakdown): RollBre
 
 /**
  * Бросок d20-теста. МУТИРУЕТ `draft.rng` (сначала бросаются d20, затем кости бонусов).
- * Событие `roll` не создаёт и `seq` не трогает — это делает вызывающий конвейер.
+ * Событие `roll` создаёт вызывающий конвейер. В сессии Portent может заменить d20 до расхода RNG.
  */
-export function d20Test(draft: GameState, p: D20TestParams, content: ContentBundle): RollBreakdown {
+export function d20Test(
+  draft: GameState,
+  p: D20TestParams,
+  content: ContentBundle,
+  session?: Session,
+  out?: GameEvent[],
+): RollBreakdown {
   const prep = prepareD20(draft, p, content);
+  const foretold =
+    !prep.auto && session && out
+      ? beforeRoll(draft, session, out, p.who, p.kind, p.event?.action, p.against)
+      : undefined;
   const id = p.id ?? `roll-${draft.seq}-${draft.rng.s[3].toString(36)}`;
   const mode = rollModeOf(prep);
-  const d20 = mode === 'normal' ? [rollDie(draft.rng, 20)] : [rollDie(draft.rng, 20), rollDie(draft.rng, 20)];
+  const d20 =
+    foretold !== undefined
+      ? [foretold]
+      : mode === 'normal'
+        ? [rollDie(draft.rng, 20)]
+        : [rollDie(draft.rng, 20), rollDie(draft.rng, 20)];
   const rawKept = mode === 'advantage' ? Math.max(...d20) : mode === 'disadvantage' ? Math.min(...d20) : (d20[0] ?? 0);
   const kept = prep.minRoll !== undefined ? Math.max(rawKept, prep.minRoll) : rawKept;
 

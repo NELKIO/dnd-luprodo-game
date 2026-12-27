@@ -1,10 +1,14 @@
 import shots from 'virtual:luprodo-hub-shots';
 import type { CheckpointId } from '@luprodo/game';
 import { Glyph } from '@luprodo/ui';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { getAudioSettings, setAudioSettings, subscribeAudioSettings } from './audio/audioSettings';
 import { assetUrl } from './baseUrl';
 import { Credits } from './Credits';
 import { CHRONICLE_KEY, readReceipt, trialScenario } from './chronicle';
+import { lessons } from './exams/examCatalog';
+import { EXAM_KEY, readProgress } from './exams/progress';
+import { examsLoc } from './i18n/examsLoc';
 import { hubT } from './i18n/hubT';
 import { wt } from './i18n/waveFeaturesLoc';
 import { formatSaveMeta, SaveSlotsModal, saveChapterLabel } from './SaveSlotsModal';
@@ -24,12 +28,52 @@ export interface HubProps {
   onPlay(preset: AtmospherePreset, cp: CheckpointId, scenario?: string): void;
   onContinue(record: SaveRecord): void;
   onSimulator(): void;
+  onTower?(): void;
+  onExams?(): void;
+  onMapEditor?(): void;
   onCreator(): void;
 }
 
 function preview(preset: AtmospherePreset) {
   const shot = shots.includes(preset) ? preset : DEFAULT_SKIN;
   return shots.includes(shot) ? assetUrl(`hub/${shot}.jpg`) : assetUrl('assets/art/panels/panel-prologue-01.webp');
+}
+
+function HubAudio({ lang }: { lang: Lang }) {
+  const t = hubT(lang);
+  const audio = useSyncExternalStore(subscribeAudioSettings, getAudioSettings, getAudioSettings);
+  return (
+    <section className="hub-audio" aria-labelledby="hub-volume">
+      <div className="hub-audio-head">
+        <h2 id="hub-volume">{t('ui.settings.volume')}</h2>
+        <label>
+          <input
+            type="checkbox"
+            data-hub-mute
+            checked={audio.muted}
+            onChange={(e) => setAudioSettings({ muted: e.currentTarget.checked })}
+          />
+          {t('ui.hub.mute')}
+        </label>
+      </div>
+      {(['master', 'music', 'sfx'] as const).map((channel) => (
+        <label key={channel} className="hub-level">
+          {t(`ui.settings.volume.${channel}`)}
+          <input
+            type="range"
+            data-hub-volume={channel}
+            min={0}
+            max={1}
+            step={0.01}
+            value={audio[channel]}
+            aria-valuetext={t.pct(audio[channel])}
+            onChange={(e) => setAudioSettings({ [channel]: e.currentTarget.valueAsNumber })}
+          />
+          <span aria-hidden>{t.pct(audio[channel])}</span>
+        </label>
+      ))}
+    </section>
+  );
 }
 
 export function Hub({
@@ -42,9 +86,14 @@ export function Hub({
   onPlay,
   onContinue,
   onSimulator,
+  onTower,
+  onExams,
+  onMapEditor,
   onCreator,
 }: HubProps) {
   const t = hubT(lang);
+  const exams = examsLoc(lang);
+  const [completed, setCompleted] = useState(() => Object.keys(readProgress()).length);
   const [localPreset, setLocalPreset] = useState<AtmospherePreset>(() => systemHubPreset());
   const preset = controlledPreset ?? localPreset;
   const setPreset = (next: AtmospherePreset) => {
@@ -60,6 +109,7 @@ export function Hub({
   const wasCredits = useRef(credits);
 
   const refreshSave = useCallback(() => {
+    setCompleted(Object.keys(readProgress()).length);
     const storage = defaultSaveStorage();
     setSave(latestSave(storage));
     setTemporary(getSaveStorageStatus(storage).storage === 'memory');
@@ -70,7 +120,8 @@ export function Hub({
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
-      if (!event.key || event.key === SAVE_INDEX_KEY || event.key === CHRONICLE_KEY) refreshSave();
+      if (!event.key || event.key === SAVE_INDEX_KEY || event.key === CHRONICLE_KEY || event.key === EXAM_KEY)
+        refreshSave();
     };
     refreshSave();
     window.addEventListener('focus', refreshSave);
@@ -128,9 +179,27 @@ export function Hub({
               <button type="button" className="hub-btn" onClick={onCreator} data-menu-creator>
                 <Glyph name="star" /> {t('ui.hub.creator')}
               </button>
-              <a className="hub-btn" href={`?page=dm&lang=${lang}`} target="_blank" rel="noopener" data-menu-dm>
-                <Glyph name="book" /> {t('ui.dm.title')}
-              </a>
+              <nav className="hub-destinations" aria-label={exams.tools}>
+                {onTower && (
+                  <button type="button" className="hub-btn" onClick={onTower} data-menu-tower>
+                    <Glyph name="crown" /> {t('ui.hub.tower')}
+                  </button>
+                )}
+                {onExams && (
+                  <button type="button" className="hub-btn" onClick={onExams} data-menu-exams>
+                    <Glyph name="scroll" /> {exams.title}
+                    <span className="hub-progress">{`${completed}/${lessons.length}`}</span>
+                  </button>
+                )}
+                {onMapEditor && (
+                  <button type="button" className="hub-btn" onClick={onMapEditor} data-menu-map-editor>
+                    <Glyph name="palette" /> {t('ui.hub.mapEditor')}
+                  </button>
+                )}
+                <a className="hub-btn" href={`?page=dm&lang=${lang}`} target="_blank" rel="noopener" data-menu-dm>
+                  <Glyph name="book" /> {t('ui.dm.title')}
+                </a>
+              </nav>
               {save && (
                 <div className="hub-save-group">
                   <div className="hub-save-row">
@@ -220,10 +289,10 @@ export function Hub({
               </div>
             </div>
           </section>
-          <section className="hub-world" aria-labelledby="hub-atmosphere">
+          <div className="hub-world">
             <img className="hub-shot" src={preview(preset)} alt={t(`ui.hub.${preset}`)} />
             <h2 id="hub-atmosphere">{t('ui.hub.atmosphere')}</h2>
-            <div className="hub-picks">
+            <fieldset className="hub-picks" aria-labelledby="hub-atmosphere">
               {PRESETS.map((p) => (
                 <button
                   type="button"
@@ -236,8 +305,9 @@ export function Hub({
                   {t(`ui.hub.${p}`)}
                 </button>
               ))}
-            </div>
-          </section>
+            </fieldset>
+            <HubAudio lang={lang} />
+          </div>
         </main>
       )}
       {savesOpen ? (

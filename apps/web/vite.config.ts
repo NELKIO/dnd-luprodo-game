@@ -70,12 +70,19 @@ export default defineConfig({
   base: './',
   plugins: [react(), credits(), hubShots(), relativeCssAssets()],
   build: {
+    // The prebuilt Three.js renderer alone is ~710 kB. Keep game data below this budget
+    // and cache each pack and its translations separately across content releases.
+    chunkSizeWarningLimit: 750,
     rolldownOptions: {
       output: {
         codeSplitting: {
           groups: [
             { name: 'vendor-three', test: /[\\/]node_modules[\\/]three[\\/]/ },
             { name: 'vendor-react', test: /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+            { name: 'srd-locales', test: /[\\/]core-srd521[\\/].*\.json$/ },
+            { name: 'extended-locales', test: /[\\/]extended-2024[\\/].*\.json$/ },
+            { name: 'srd', test: /[\\/]core-srd521[\\/]/ },
+            { name: 'extended', test: /[\\/]extended-2024[\\/]/ },
             { name: 'game-content', test: /[\\/]packages[\\/]content[\\/]/ },
           ],
         },

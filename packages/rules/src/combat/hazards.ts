@@ -462,6 +462,13 @@ export function expireHazards(draft: GameState, out: GameEvent[], content?: Cont
   if (round === undefined) return;
   for (const h of [...draft.hazards]) {
     if (h.expiresAtRound === undefined || h.expiresAtRound > round) continue;
+    // The caster's turn, not the round boundary, completes the ten minutes.
+    if (
+      h.hazard === 'wallOfStone' &&
+      h.concentrationOf &&
+      draft.entities[h.concentrationOf]?.concentration?.actionId === 'wallOfStone'
+    )
+      continue;
     draft.hazards.splice(draft.hazards.indexOf(h), 1);
     if (PROP_HAZARDS.has(h.hazard)) delete draft.props[h.id];
     emit(draft, out, { t: 'hazard', op: 'removed', hazard: snapshot(h) });

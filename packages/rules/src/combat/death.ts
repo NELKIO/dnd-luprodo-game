@@ -80,6 +80,8 @@ export function firstAid(
     draft,
     { kind: 'check', who: helper, ability: 'wis', skill: 'medicine', target: { kind: 'DC', value: FIRST_AID_DC } },
     content,
+    session,
+    out,
   );
   emit(draft, out, { t: 'roll', roll: cloneState(roll) });
   if (session) {

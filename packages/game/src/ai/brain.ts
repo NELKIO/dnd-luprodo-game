@@ -20,21 +20,30 @@ import {
   relationOf,
   validateReactionDecision,
 } from '@luprodo/rules';
-import { healEffectOf } from '../client/common';
-import { inAntimagic, spellBlocked } from './magic';
+import { damageOf, healEffectOf } from '../client/common';
+import { damageFactor, inAntimagic, spellBlocked } from './magic';
 import { scoreCandidates } from './score';
-import { hasControlEffect } from './tactics';
+import { type AiDifficulty, battleDifficulty, hasControlEffect } from './tactics';
+
+export type { AiDifficulty } from './tactics';
 
 /** Probes, checkpoints and live play must replay the same AI decisions before a player prompt. */
-export function applyWithAiReactions(state: GameState, cmd: Command, content: ContentBundle, map: CompiledMap) {
+export function applyWithAiReactions(
+  state: GameState,
+  cmd: Command,
+  content: ContentBundle,
+  map: CompiledMap,
+  difficulty: AiDifficulty = battleDifficulty(state),
+) {
   return applyCommand(state, cmd, content, map, {
-    decideAiReaction: (st, pr) => evaluateAiReaction(st, pr, content, map),
+    decideAiReaction: (st, pr) => evaluateAiReaction(st, pr, content, map, difficulty),
   });
 }
 
 export interface AiReactionOptions {
   /** Разрешить принимать решение за персонажа игрока (для автопилота в сценариях и тестах). */
   anyController?: boolean;
+  difficulty?: AiDifficulty;
 }
 
 /** Выбирает лучшую гарантированно валидную команду для существа `actorId` в его ход боя. */
@@ -43,16 +52,17 @@ export function chooseAiCommand(
   actorId: EntityId,
   content: ContentBundle,
   map: CompiledMap,
+  difficulty: AiDifficulty = battleDifficulty(state),
 ): Command {
   const fallback: Command = { t: 'endTurn', actor: actorId };
   if (state.mode !== 'combat' || !state.combat || state.combat.turn.actorId !== actorId) return fallback;
   const actor = state.entities[actorId];
   if (actor?.life.state !== 'alive') return fallback;
 
-  const ranked = scoreCandidates(state, actorId, content, map);
+  const ranked = scoreCandidates(state, actorId, content, map, difficulty);
   for (const cand of ranked) {
     if (cand.score <= 0) break;
-    const probe = applyWithAiReactions(state, cand.cmd, content, map);
+    const probe = applyWithAiReactions(state, cand.cmd, content, map, difficulty);
     if (probe.ok) return cand.cmd;
   }
 
@@ -116,6 +126,7 @@ export function evaluateAiReaction(
   prompt: ReactionPrompt,
   content: ContentBundle,
   _map: CompiledMap,
+  difficulty: AiDifficulty = battleDifficulty(state),
 ): { accept: boolean; option?: string } {
   const reactor = state.entities[prompt.who];
   if (!reactor) return { accept: false };
@@ -147,6 +158,20 @@ export function evaluateAiReaction(
       (relationOf(reactor, caster) !== 'enemy' || spellBlocked(state, reactor.pos, caster, def.minSlotLevel, content))
     )
       return declineResult();
+    if (difficulty === 'master') {
+      // В окне beforeAction точка области неизвестна: не читаем resume и не предсказываем бросок.
+      const target = state.entities[prompt.trigger.target ?? ''];
+      const rescue =
+        healEffectOf(actionDef) && (!target || target.hp.current <= target.hp.max * 0.45 || spellLevel >= 5);
+      const dangerous =
+        hasControlEffect(actionDef) ||
+        actionDef.spell?.concentration ||
+        (actionDef.tags.includes('harmful') &&
+          (spellLevel >= 3 ||
+            actionDef.targeting.type === 'area' ||
+            (target && (target.concentration || target.hp.current <= 12))));
+      return rescue || dangerous || spellLevel >= 6 ? acceptResult() : declineResult();
+    }
     const worthCountering =
       spellLevel >= 3 ||
       hasControlEffect(actionDef) ||
@@ -159,7 +184,9 @@ export function evaluateAiReaction(
     return worthCountering ? acceptResult() : declineResult();
   }
 
-  if (prompt.reaction === 'shield' && !roll && prompt.trigger.action === 'magicMissile') {
+  const shield = prompt.reaction === 'shield' || prompt.reaction === 'initiateShield';
+  if (shield && activeStatusIds(reactor, content, state).has('shieldSpell')) return declineResult();
+  if (shield && !roll && prompt.trigger.action === 'magicMissile') {
     // Против Magic Missile броска атаки нет — Shield полностью блокирует все дротики.
     const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
     const targetsSelf = !prompt.trigger.target || prompt.trigger.target === reactor.id;
@@ -168,6 +195,8 @@ export function evaluateAiReaction(
   }
 
   if (
+    prompt.reaction === 'absorbElements' ||
+    prompt.reaction === 'maneuverParry' ||
     prompt.reaction === 'deflectAttacks' ||
     prompt.reaction === 'uncannyDodge' ||
     prompt.reaction === 'superiorHuntersDefense' ||
@@ -176,7 +205,13 @@ export function evaluateAiReaction(
     const attacker = prompt.trigger.actor ? state.entities[prompt.trigger.actor] : undefined;
     const targetsSelf = !prompt.trigger.target || prompt.trigger.target === reactor.id;
     if (!targetsSelf || (attacker && relationOf(reactor, attacker) !== 'enemy')) return declineResult();
-    if (prompt.trigger.damage !== undefined && prompt.trigger.damage <= 2 && hpRatio > 0.5) return declineResult();
+    const damage = prompt.trigger.damage;
+    if (damage !== undefined) {
+      if (damage <= 0) return declineResult();
+      const trivial = difficulty === 'master' || prompt.reaction === 'absorbElements' ? 5 : 2;
+      if (damage <= trivial && damage < reactor.hp.current && hpRatio > 0.5 && !reactor.concentration)
+        return declineResult();
+    }
     return acceptResult();
   }
 
@@ -275,6 +310,7 @@ export function evaluateAiReaction(
       (!activeStatusIds(opponent, content).has('hidden') || canSeeThroughHidden(state, content, reactor, opponent));
     if (!validEnemy || !opponent || spellBlocked(state, reactor.pos, opponent, def.minSlotLevel, content))
       return declineResult();
+    if (!damageFactor(state, reactor, opponent, 'fire', prompt.reaction, content)) return declineResult();
     const damage = prompt.trigger.damage;
     const hasFreeCharge = (reactor.resources.hellishRebuke?.current ?? 0) >= 1;
     if (hasFreeCharge) {
@@ -292,7 +328,10 @@ export function evaluateAiReaction(
 
   let shouldAccept = false;
 
-  if (acBonus > 0 && roll && roll.kind === 'attack') {
+  // У Parry поправка к броску −2, а не статус +2 КД. Равенство с КД всё ещё попадание.
+  const parry = def.do.find((e) => e.e === 'adjustRoll');
+  const defense = prompt.reaction === 'parry' && typeof parry?.add === 'number' ? -parry.add : acBonus;
+  if (defense > 0 && roll && roll.kind === 'attack') {
     // Shield и аналоги: принимаем только если атака врага попала в нас, не крит/автоуспех, и бонус КД реально превращает попадание в промах.
     const attacker = state.entities[roll.who];
     const isHit = roll.outcome === 'success';
@@ -305,8 +344,18 @@ export function evaluateAiReaction(
       isHit &&
       roll.kept !== 20 &&
       roll.total >= targetAc &&
-      roll.total < targetAc + acBonus;
-  } else if (prompt.reaction === 'shield') {
+      roll.total < targetAc + defense;
+    if (shouldAccept && shield && difficulty === 'master' && !reactor.concentration && hpRatio > 0.5) {
+      const action = content.actions[prompt.trigger.action ?? ''];
+      const impact = action && damageOf(state, content, roll.who, action, reactor.id, prompt.trigger.slotLevel);
+      if (impact && action && !hasControlEffect(action)) {
+        const strikes = action.outcomes.always?.filter((e) => e.e === 'attack').length || 1;
+        const damage = prompt.trigger.damage ?? impact.avg * strikes;
+        const threshold = Math.min(reactor.hp.current * 0.2, Number(option) >= 3 ? 10 : 6);
+        if (damage < threshold) return declineResult();
+      }
+    }
+  } else if (shield || prompt.reaction === 'parry') {
     shouldAccept = false;
   } else if (reactionIsOffensive(prompt.reaction, content)) {
     // Opportunity Attack / Riposte: бьём только по живому видимому врагу.
@@ -371,7 +420,7 @@ export function chooseAiReaction(
   if (!reactor) return null;
   if (!opts?.anyController && reactor.controller !== 'ai') return null;
 
-  const decision = evaluateAiReaction(state, prompt, content, map);
+  const decision = evaluateAiReaction(state, prompt, content, map, opts?.difficulty);
   const decline: Command = { t: 'reaction', promptId: prompt.id, accept: false };
   const chosen: Command = decision.accept
     ? {
@@ -384,7 +433,7 @@ export function chooseAiReaction(
 
   if (chosen.t === 'reaction' && validateReactionDecision(state, chosen).ok) {
     if (prompt.resume === undefined) return chosen;
-    const probe = applyWithAiReactions(state, chosen, content, map);
+    const probe = applyWithAiReactions(state, chosen, content, map, opts?.difficulty);
     if (probe.ok) return chosen;
   }
   return decline;

@@ -33,6 +33,9 @@ export function RouteCost({ info }: { info: HoverInfoVM }) {
   return (
     <span className="lp-route">
       <span className="lp-hover__dist lp-num">{details}</span>
+      {info.warnings.some((w) => w.kind === 'visionRisk') && (
+        <span className="lp-hover__oa">{t('ui.warning.visionRisk')}</span>
+      )}
       {risk && (
         <span className={oaCount === 0 ? 'lp-route__clear' : 'lp-hover__oa'}>
           <Glyph name={oaCount === 0 ? 'shield' : 'warning'} />

@@ -31,11 +31,12 @@ export function createSynthBus(ctx: BaseAudioContext) {
   const master = own(ctx.createGain());
   master.gain.value = 0;
   const compressor = own(ctx.createDynamicsCompressor());
-  compressor.threshold.value = -8;
-  compressor.knee.value = 8;
-  compressor.ratio.value = 3;
-  compressor.attack.value = 0.014;
-  compressor.release.value = 0.15;
+  // Keep the first few ms of a sword transient, then catch a crowd of simultaneous impacts.
+  compressor.threshold.value = -10;
+  compressor.knee.value = 9;
+  compressor.ratio.value = 4;
+  compressor.attack.value = 0.006;
+  compressor.release.value = 0.18;
   master.connect(compressor);
   // WaveShaper clamps its input to ±1. Map ±2 into that domain so hot sums reach
   // the flat part of the knee smoothly, with unity gain below the knee.
@@ -60,7 +61,7 @@ export function createSynthBus(ctx: BaseAudioContext) {
   presence.type = 'peaking';
   presence.frequency.value = 3150;
   presence.Q.value = 0.78;
-  presence.gain.value = 1.8;
+  presence.gain.value = 0.7;
   presence.connect(master);
   // Duck post-slider, including the music send, never the effects or ambient bed.
   const duck = own(ctx.createGain());

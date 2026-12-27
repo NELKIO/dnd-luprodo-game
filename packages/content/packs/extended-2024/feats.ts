@@ -7,7 +7,6 @@ import type {
   Modifier,
   ReactionDef,
   ResourceDef,
-  Trigger,
   ValueExpr,
 } from '@luprodo/rules';
 import { FEAT_ABILITY_OPTIONS } from '@luprodo/rules';
@@ -37,11 +36,8 @@ const crossbow: Condition = {
   who: 'self',
   weapon: { kinds: ['handCrossbow', 'lightCrossbow', 'heavyCrossbow'] },
 };
-const attack: Condition = { p: 'attack', via: 'weapon' };
-const unarmed: Condition = { p: 'attack', via: 'unarmed' };
 const melee: Condition = { p: 'attack', kind: 'melee' };
 const spell: Condition = { p: 'action', isSpell: true };
-const bySpell = { roll: 'attack', side: 'by', attack: 'spell' } as const;
 const dexSaveAction: Condition = {
   any: [
     'sacredFlame',
@@ -70,15 +66,7 @@ const dex: Modifier = { m: 'ability', ability: 'dex', add: 1, max: 20 };
 const feature = (id: string, body: Pick<FeatureDef, 'triggers' | 'grants' | 'modifiers'>) =>
   A.feature(id, { origin: 'feat', ...body });
 const passive = (id: string, ...modifiers: Modifier[]) => feature(id, { modifiers });
-const hit = (condition: Condition, ...effects: Effect[]): Trigger => ({
-  on: 'attackHit',
-  as: 'actor',
-  if: condition,
-  limit: once,
-  do: effects,
-});
 const push = (ft: number): Effect => ({ e: 'move', who: 'target', kind: 'push', d: { ft }, from: 'self' });
-const extra = (dice: string): Effect => ({ e: 'damage', type: 'weapon', amount: { dice } });
 const learned = (...ids: string[]) => ids.map((id) => ({ res: `innate_${id}`, max: 1 }));
 const study = (id: string, ...actions: string[]) =>
   feature(id, { grants: { actions, resources: learned(...actions) } });
@@ -117,17 +105,7 @@ export const featLists: WithProvenance<ListDef>[] = [
 // This record belongs to this pack already. Replace it in records.features rather
 // than patching our own record (patchOwnRecord), preserving the existing loc keys.
 export const tavernBrawler = feature('tavernBrawler', {
-  modifiers: [
-    { m: 'proficiency', in: ['improvised'] },
-    {
-      m: 'damageBonus',
-      on: { attack: 'melee' },
-      type: 'bludgeoning',
-      value: { sum: [{ dice: '1d4' }, -1] },
-      when: { all: [unarmed, { not: { p: 'hasFeature', who: 'self', feature: 'martialArts' } }] },
-    },
-  ],
-  triggers: [hit({ all: [unarmed, { p: 'isOwnTurn', who: 'self' }] }, push(5))],
+  modifiers: [{ m: 'proficiency', in: ['improvised'] }],
 });
 const sharpshooter: Modifier[] = [dex, { m: 'tag', tags: ['ignoreCloseRangeDisadvantage'] }];
 export const featPatches = {
@@ -156,7 +134,7 @@ export const featFeatures: FeatureDef[] = [
     grants: { actions: ['inspiringSong'] },
     modifiers: [{ m: 'proficiency', in: ['lute', 'flute', 'drum'] }],
   }),
-  feature('savageAttacker', { triggers: [hit(attack, extra('1d4'))] }),
+  feature('savageAttacker', {}),
   feature('magicInitiateCleric', {
     grants: { actions: ['sacredFlame', 'guidance', 'healingWord'], resources: learned('healingWord') },
   }),
@@ -166,16 +144,6 @@ export const featFeatures: FeatureDef[] = [
   feature('magicInitiateWizard', { grants: wizardGrant }),
   feature('sentinel', {
     grants: { reactions: ['opportunityAttack', 'sentinelStrike'] },
-    triggers: [
-      hit(
-        { all: [melee, { not: { p: 'isOwnTurn', who: 'self' } }] },
-        {
-          e: 'applyStatus',
-          status: 'sentinelStop',
-          duration: { until: 'endOfTurn', whose: 'target', which: 'current' },
-        },
-      ),
-    ],
   }),
   // Constitution is the default until the creator supplies the selected ability.
   passive('resilient', { m: 'proficiency', in: ['save:con'] }),
@@ -197,22 +165,8 @@ export const featFeatures: FeatureDef[] = [
   }),
   study('feyTouched', 'mistyStep', 'bless'),
   study('shadowTouched', 'invisibility', 'inflictWounds'),
-  passive(
-    'spellSniper',
-    { m: 'rollBonus', on: bySpell, value: 1 },
-    { m: 'tag', tags: ['ignoreCloseRangeDisadvantage'] },
-  ),
-  feature('mageSlayer', {
-    modifiers: [{ m: 'rollMode', on: { roll: 'save' }, mode: 'advantage', when: spell }],
-    triggers: [
-      hit({ all: [attack, { p: 'isConcentrating', who: 'target' }] }, extra('1d6'), {
-        e: 'applyStatus',
-        to: 'self',
-        status: 'mageSlayerGuard',
-        duration: next,
-      }),
-    ],
-  }),
+  passive('spellSniper', { m: 'tag', tags: ['ignoreCloseRangeDisadvantage'], when: { p: 'attack', via: 'spell' } }),
+  feature('mageSlayer', {}),
   feature('charger', {
     grants: { actions: ['chargeStrike'] },
     modifiers: [{ m: 'speed', add: { ft: 10 }, when: { p: 'hasStatus', who: 'self', status: 'dashing' } }],
@@ -413,6 +367,25 @@ const parry = (id: string, status: string, condition: Condition, costs = react) 
     do: [{ e: 'applyStatus', status, to: 'self', duration: next }],
   });
 export const featReactions: ReactionDef[] = [
+  // Prompt metadata; the save pipeline converts the outcome without changing the die.
+  A.reaction('mageSlayer', {
+    icon: 'counterspell',
+    window: 'afterRoll',
+    scope: 'self',
+    if: victim,
+    cost: [],
+    prompt: 'ask',
+    do: [{ e: 'adjustRoll' }],
+  }),
+  A.reaction('tavernBrawler', {
+    icon: 'unarmed-strike',
+    window: 'onHit',
+    scope: 'self',
+    if: { p: 'attack', via: 'unarmed' },
+    cost: [],
+    prompt: 'ask',
+    do: [push(5)],
+  }),
   parry('initiateShield', 'shieldSpell', hitSelf, [...react, cost('innate_shield')]),
   parry('defensiveDuelist', 'duelistParry', {
     all: [hitSelf, melee, { p: 'wielding', who: 'self', weapon: { properties: ['finesse'] } }],

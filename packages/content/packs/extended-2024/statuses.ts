@@ -283,26 +283,7 @@ export const statuses: StatusDef[] = [
     modifiers: [tenFeet, checks('str'), { m: 'tag', tags: ['largeForm'] }],
   }),
   A.status('dragonWings', { icon: 'dash', modifiers: [flight, { m: 'speed', add: { ft: 30 } }] }),
-  A.status('chargerMomentum', {
-    icon: 'dash',
-    triggers: [
-      {
-        on: 'attackHit',
-        as: 'actor',
-        if: melee,
-        limit: { per: 'turn', count: 1 },
-        do: [
-          { e: 'damage', type: 'weapon', amount: { dice: '1d8' } },
-          { e: 'removeStatus', from: 'self', status: 'chargerMomentum' },
-        ],
-      },
-    ],
-  }),
-  A.status('mageSlayerGuard', {
-    icon: 'counterspell',
-    modifiers: [allSaves],
-    endsOn: [{ event: 'saveRolled', as: 'actor' }],
-  }),
+  A.status('chargerMomentum', { icon: 'dash' }),
   A.status('sentinelStop', {
     icon: 'restrained',
     modifiers: [

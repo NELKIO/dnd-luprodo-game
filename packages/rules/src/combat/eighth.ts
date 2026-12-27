@@ -32,6 +32,8 @@ export function attemptMazeExit(draft: GameState, session: Session, c: Creature,
       draft,
       { kind: 'check', who: c.id, ability: 'int', skill: 'investigation', target: { kind: 'DC', value: 20 }, event },
       session.content,
+      session,
+      out,
     );
     emit(draft, out, { t: 'roll', roll: cloneState(roll) });
     checkRolled(draft, session, c.id, event, out);

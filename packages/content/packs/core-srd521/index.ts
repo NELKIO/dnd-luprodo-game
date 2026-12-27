@@ -14,6 +14,7 @@ import blastsRu from './blasts6.ru.json';
 import { capActions, capFeatures, capHazards, capReactions, capResources, capStatuses } from './capstones14';
 import capEn from './capstones14.en.json';
 import capRu from './capstones14.ru.json';
+import { choiceLoc } from './choiceLoc';
 import { backgrounds, classes, lists, species, subclasses } from './classes';
 import { creatures, hazards } from './creatures';
 import { curseActions, curseFeatures, curseHazards, curseResources, curseStatuses } from './curses6';
@@ -215,6 +216,7 @@ export const coreSrd521: ContentPack = {
     ru: {
       ...ru,
       ...seventhLoc('ru', seventhRecords),
+      ...choiceLoc('ru'),
       ...eighthLoc('ru'),
       ...fifthRu,
       ...pathsRu,
@@ -230,6 +232,7 @@ export const coreSrd521: ContentPack = {
     en: {
       ...en,
       ...seventhLoc('en', seventhRecords),
+      ...choiceLoc('en'),
       ...eighthLoc('en'),
       ...fifthEn,
       ...pathsEn,

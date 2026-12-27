@@ -581,26 +581,9 @@ export const features: FeatureDef[] = [
     origin: 'class',
     grants: { actions: ['stunningStrike'] },
   }),
-  A.feature('openHandTechnique', {
-    origin: 'subclass',
-    triggers: [
-      {
-        on: 'attackHit',
-        as: 'actor',
-        if: { p: 'attack', via: 'unarmed' },
-        do: [
-          {
-            e: 'save',
-            who: 'target',
-            ability: 'dex',
-            dc: { formula: 'focus' },
-            onFail: [{ e: 'applyStatus', to: 'target', status: 'prone', duration: 'permanent' }],
-          },
-        ],
-        limit: { per: 'turn', count: 1 },
-      },
-    ],
-  }),
+  A.feature('openHandTechnique', { origin: 'subclass' }),
+  A.feature('uncannyMetabolism', { origin: 'class' }),
+  A.feature('magicalCunning', { origin: 'class', grants: { actions: ['magicalCunning'] } }),
   // ─── Чародей ───
   A.feature('innateSorcery', {
     origin: 'class',
@@ -1112,6 +1095,18 @@ export const reactions: ReactionDef[] = [
     prompt: 'ask',
     do: [{ e: 'adjustRoll', reroll: 'all', keep: 'new' }],
   }),
+  // Prompt metadata only: the pipeline supplies the chosen effect, target and dice.
+  ...(['deflectRedirect', 'openHandTechnique', 'cunningStrike', 'uncannyMetabolism'] as const).map((id) =>
+    A.reaction(id, {
+      icon: id === 'cunningStrike' ? 'disengage' : 'dodge',
+      window: id === 'uncannyMetabolism' ? 'turnStart' : id === 'deflectRedirect' ? 'afterDamage' : 'onHit',
+      scope: 'self',
+      if: { p: 'relation', a: 'self', b: 'attacker', is: 'self' },
+      cost: id === 'deflectRedirect' ? [{ res: 'focus', amount: 1 }] : [],
+      prompt: 'ask',
+      do: [{ e: 'adjustRoll' }],
+    }),
+  ),
   A.reaction('deflectAttacks', {
     icon: 'dodge',
     window: 'beforeDamage',

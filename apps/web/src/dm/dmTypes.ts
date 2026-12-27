@@ -1,13 +1,17 @@
 import type { Lang } from '@luprodo/ui';
 import { CONDITIONS } from '../creator/sheetSession';
 import { hubT } from '../i18n/hubT';
+import { type DiceRoll, sanitizeDice } from './dice';
+import { type Handout, publicHandout } from './spotlight';
+import { tickConditions } from './tabletopTracker';
 
 export const MAX_PARTICIPANTS = 12;
 export const CAPTIONS = ['attack', 'save', 'check', 'initiative', 'str', 'dex', 'con', 'int', 'wis', 'cha'] as const;
 export type Caption = (typeof CAPTIONS)[number];
 export type PublicRoll = { caption: Caption; kept: number; total: number };
 export type Vitality = 'healthy' | 'wounded' | 'bloodied' | 'critical' | 'down';
-type Badge = (typeof CONDITIONS)[number];
+export type Badge = (typeof CONDITIONS)[number];
+export type CaptionedDice = DiceRoll & { caption: Caption };
 export type Participant = {
   publicId: string;
   name: string;
@@ -17,6 +21,13 @@ export type Participant = {
   portrait?: string;
   showPortrait: boolean;
   initiative: number;
+  monster?: boolean;
+  dexMod?: number;
+  tempHp?: number;
+  concentrating?: boolean;
+  saves?: number[];
+  turns?: number;
+  expires?: Partial<Record<Badge, number>>;
   hp: number;
   maxHp: number;
   ac: number;
@@ -31,6 +42,8 @@ export interface DeskState {
   participants: Participant[];
   history: (PublicRoll & { id: number })[];
   revealedRoll: PublicRoll | null;
+  revealedDice?: CaptionedDice;
+  handout?: Handout;
   curtain: boolean;
 }
 export interface PublicFrame {
@@ -45,6 +58,8 @@ export interface PublicFrame {
     visibleBadges: Badge[];
   }[];
   revealedRoll?: PublicRoll;
+  revealedDice?: CaptionedDice;
+  handout?: Handout;
   curtain: boolean;
 }
 
@@ -101,6 +116,8 @@ export function publicRoll(value: unknown): PublicRoll | null {
 export function buildPublicFrame(desk: DeskState): PublicFrame {
   const frame: PublicFrame = { revision: desk.revision, round: desk.round, rows: [], curtain: desk.curtain };
   if (desk.curtain) return frame;
+  const handout = desk.handout && publicHandout(desk.handout);
+  if (handout) return { ...frame, handout };
   for (const p of desk.participants) {
     if (p.hidden) continue;
     if (p.publicId === desk.active) frame.activePublicId = p.publicId;
@@ -114,6 +131,11 @@ export function buildPublicFrame(desk: DeskState): PublicFrame {
   }
   const roll = publicRoll(desk.revealedRoll);
   if (roll) frame.revealedRoll = roll;
+  else if (desk.revealedDice && CAPTIONS.includes(desk.revealedDice.caption)) {
+    const { formula, dice, caption } = desk.revealedDice;
+    const safe = sanitizeDice(formula, dice);
+    if (safe) frame.revealedDice = { ...safe, caption };
+  }
   return frame;
 }
 
@@ -146,7 +168,9 @@ export function stepTurn(desk: DeskState, dir: 1 | -1): DeskState {
   const round = desk.round + (next < 0 ? -1 : next >= visible.length ? 1 : 0);
   if (round < 1) return desk;
   const active = visible[(next + visible.length) % visible.length]?.publicId ?? null;
-  return { ...desk, round, active, revealedRoll: null };
+  const ended = dir === 1 ? desk.active : active;
+  const participants = desk.participants.map((p) => (p.publicId === ended ? tickConditions(p, dir) : p));
+  return { ...desk, participants, round, active, revealedRoll: null, revealedDice: undefined };
 }
 export function revealRoll(desk: DeskState, roll: PublicRoll): DeskState {
   const safe = publicRoll(roll);
@@ -154,6 +178,8 @@ export function revealRoll(desk: DeskState, roll: PublicRoll): DeskState {
     ? {
         ...desk,
         revealedRoll: safe,
+        revealedDice: undefined,
+        handout: undefined,
         history: [{ ...safe, id: (desk.history[0]?.id ?? 0) + 1 }, ...desk.history].slice(0, 12),
       }
     : desk;

@@ -185,12 +185,9 @@ describe('full stage0-trial playthrough (fullSlice)', () => {
     });
   }
 
-  it('два прогона с одним сидом дают побайтово идентичный JSON', () => {
-    const a = runFullSlice('42');
-    const b = runFullSlice('42');
+  it.each(['42', '7'])('два прогона с сидом %s дают побайтово идентичный JSON', (seed) => {
+    const a = runFullSlice(seed);
+    const b = runFullSlice(seed);
     expect(JSON.stringify(a)).toBe(JSON.stringify(b));
-    const c = runFullSlice('7');
-    const d = runFullSlice('7');
-    expect(JSON.stringify(c)).toBe(JSON.stringify(d));
   });
 });

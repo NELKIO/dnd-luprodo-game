@@ -893,6 +893,8 @@ export function setClass(
       content,
     ),
     consumables: [...d.consumables],
+    ...(d.magicItems ? { magicItems: [...d.magicItems] } : {}),
+    ...(d.notes !== undefined ? { notes: d.notes } : {}),
   };
   const bonus = skillSlots(content, d).bonus;
   if (bonus && !base.skills.includes(bonus)) next.skills = [...base.skills, bonus];

@@ -33,6 +33,15 @@
 .dm-desk h2 {
   font-size: 23px;
 }
+.dm-layout > * {
+  min-width: 0;
+}
+.dm-wave span,
+.dm-dice button,
+.dm-tiers button {
+  flex: 1 1 auto;
+  min-width: 0;
+}
 .dm-desk :is(button, input, select, textarea) {
   font: inherit;
   color: inherit;
@@ -60,6 +69,13 @@
 .dm-desk .dm-curtain[aria-pressed="false"] {
   border-color: #87edcb;
   color: #87edcb;
+}
+.dm-combat button:nth-child(-n + 2),
+.dm-panel [role="alert"] {
+  color: #ff9e92;
+}
+.dm-combat button:nth-child(3) {
+  color: #80e6c6;
 }
 .dm-desk button:enabled:hover {
   color: #fff6c9;
@@ -98,10 +114,13 @@
 .dm-layout {
   max-width: 1470px;
   display: grid;
-  grid-template-columns: minmax(265px, 23%) 1fr;
+  grid-template-columns: minmax(265px, 23%) minmax(0, 1fr);
   gap: 24px;
   margin: auto;
   padding: 24px 3vw;
+}
+.dm-layout > aside {
+  scroll-margin-block-start: 160px;
 }
 .dm-layout :is(aside, .dm-list),
 .dm-panel {
@@ -152,7 +171,11 @@
   height: 18px;
   accent-color: #b65244;
 }
+.dm-panel form input {
+  flex: 1 1 100px;
+}
 .dm-row select,
+.dm-filters label,
 .dm-stats label {
   flex: 1 1 120px;
   min-width: 0;
@@ -217,9 +240,100 @@
   border: 1px solid;
   transform: rotate(45deg);
 }
+.dm-layout [hidden] {
+  display: none;
+}
+.dm-desk nav {
+  flex-basis: 100%;
+}
+.dm-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  gap: 10px;
+}
+.dm-budget > .dm-row:first-child {
+  justify-content: space-between;
+}
+.dm-budget {
+  --tier: #80e6c6;
+}
+.dm-budget[data-tier="moderate"] {
+  --tier: var(--gold);
+}
+.dm-budget[data-tier="high"] {
+  --tier: #ff9a59;
+}
+.dm-budget[data-tier="deadly"] {
+  --tier: #ff797e;
+}
+.dm-budget strong {
+  color: var(--tier);
+}
+.dm-meter {
+  position: relative;
+  height: 10px;
+  border-radius: 4px;
+  background: #100e15;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.dm-meter div {
+  height: 100%;
+  background: var(--tier);
+  border-radius: inherit;
+  box-shadow: 0 0 10px #f4ba6947;
+}
+.dm-meter i {
+  position: absolute;
+  inset-block: -3px;
+  width: 2px;
+  background: #eee1cb;
+}
+.dm-panel .dm-enemy {
+  text-align: start;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+}
+.dm-enemy img {
+  width: 49px;
+  height: 60px;
+  object-fit: cover;
+  border-radius: 24px 24px 3px 3px;
+}
+.dm-enemy b,
+.dm-enemy small {
+  display: block;
+}
+.dm-enemy b,
+.dm-checks b,
+.dm-save strong {
+  color: var(--gold);
+}
+.dm-checks span {
+  padding: 6px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.dm-combat {
+  border-block: 1px solid #e6bf7b33;
+  padding-block: 7px;
+}
+.dm-panel .dm-roll-line {
+  overflow-wrap: anywhere;
+}
+.dm-art {
+  width: 100%;
+  max-height: 170px;
+  object-fit: contain;
+}
 @media (max-width: 850px) {
   .dm-layout {
     grid-template-columns: 1fr;
+  }
+  .dm-layout > aside {
+    order: 2;
+    scroll-margin-block-start: 0;
   }
   .dm-desk header {
     position: static;
@@ -353,6 +467,62 @@
 }
 .dm-roll-line b {
   color: var(--gold);
+}
+.dm-banner.dm-formula {
+  font-size: min(4vh, 3vw);
+}
+.dm-tv.dm-spotlight {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 4vh;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse, #412736a8, #130d19eb),
+    var(--lp-bg-panel) center / cover,
+    #100e15;
+}
+.dm-spotlight::after {
+  content: "";
+  position: absolute;
+  inset: 3vh 2vw;
+  border: 0.6vh double #f9d189b8;
+  box-shadow: inset 0 0 6vh #100c14cc;
+}
+.dm-spotlight .dm-scene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+}
+.dm-spotlight .dm-portrait {
+  max-height: 80vh;
+  max-width: 66vw;
+  min-height: 0;
+  object-fit: contain;
+  border: 0.5vh double var(--gold);
+  border-radius: 50% 50% 2vh 2vh;
+  box-shadow: 0 0 12vh #ca763777;
+}
+.dm-spotlight h1 {
+  width: 100%;
+  font-size: min(10vh, 6vw);
+  background: linear-gradient(90deg, transparent, #140e19e6 12% 88%, transparent);
+  padding: 3vh 7vw;
+  border-block: 1px solid var(--gold);
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+  text-shadow: 0 2px 6px #000;
+}
+.dm-spotlight h1[data-long="true"] {
+  font-size: min(7vh, 4vw);
+}
+.dm-spotlight .dm-scene + h1 {
+  margin-top: auto;
+  margin-bottom: 7vh;
 }
 .dm-tv.dm-veil {
   display: flex;

@@ -7,9 +7,9 @@
  * первым подписан на `input.onIntent` и получает удержанные намерения контрольной точки (окна инвентаря и листа).
  * При смене атмосферы `<GameUI>` не пересоздаётся (окна и настройки остаются); при `jump` — пересоздаётся (см. `jump`).
  */
-import type { BattleConfig, CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game';
+import type { BattleConfig, ChalkOverlayMark, CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game';
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
-import type { HouseRules } from '@luprodo/rules';
+import type { HouseRules, MapDef, Vec3 } from '@luprodo/rules';
 import {
   Btn,
   createT,
@@ -111,6 +111,9 @@ export interface GameHostProps {
   route: GameRoute;
   initialSave?: SaveRecord;
   battleConfig?: BattleConfig;
+  customMap?: MapDef;
+  towerGame?: HubGame;
+  returnTo?: 'tower' | 'map-editor' | 'dm';
   onBattleRestart?(config: BattleConfig): void;
   match?: OnlineMatch;
   onRoute(patch: RoutePatch): void;
@@ -243,24 +246,26 @@ export function GameHost(props: GameHostProps) {
   const [game, setGame] = useState(() => ({
     n: 0,
     hub:
+      props.towerGame ??
       props.match?.game ??
       createGameSession({
         cp: props.route.cp,
         ...(props.route.scenario ? { scenarioId: props.route.scenario } : {}),
         ...(props.route.seed ? { seed: props.route.seed } : {}),
         ...(props.initialSave ? { saveState: props.initialSave.state } : {}),
-        ...(props.battleConfig ? { battleConfig: props.battleConfig } : {}),
+        ...(props.battleConfig ? { battleConfig: props.battleConfig, customMap: props.customMap } : {}),
         autoAi: false,
       }),
   }));
   const newGame = useCallback(
     (houseRules: HouseRules, seed = game.hub.session.debug.seed) => {
-      if (props.match) return props.onExit();
+      if (props.match || props.towerGame) return props.onExit();
       const battleConfig = props.battleConfig && { ...props.battleConfig, houseRules, seed };
       const hub = battleConfig
         ? createGameSession({
             cp: props.route.cp,
             battleConfig,
+            customMap: props.customMap,
             autoAi: false,
           })
         : createGameSession({
@@ -278,6 +283,8 @@ export function GameHost(props: GameHostProps) {
     [
       game.hub,
       props.onBattleRestart,
+      props.towerGame,
+      props.customMap,
       props.battleConfig,
       props.route.cp,
       props.route.scenario,
@@ -307,13 +314,130 @@ export function GameHost(props: GameHostProps) {
     },
     [props.match, props.battleConfig, props.onRoute],
   );
-  return <GameView key={game.n} game={game.hub} {...props} onNewGame={newGame} onLoadSave={loadSave} />;
+  const fork = useCallback(() => {
+    if (props.match || props.battleConfig?.mode !== 'pve') return;
+    const session = game.hub.session.turnFork?.branch();
+    if (!session) return;
+    setGame({ n: game.n + 1, hub: { session, seeded: true, script: () => null } });
+  }, [game, props.match, props.battleConfig]);
+  return (
+    <GameView
+      key={game.n}
+      game={game.hub}
+      {...props}
+      onNewGame={newGame}
+      onLoadSave={loadSave}
+      onTurnFork={!props.match && !props.towerGame && props.battleConfig?.mode === 'pve' ? fork : undefined}
+    />
+  );
+}
+
+function useChalk(match: OnlineMatch | undefined, host: SkinHost, world: React.RefObject<HTMLDivElement | null>) {
+  const channel = match?.config.mode === 'coop' ? match.room : undefined;
+  const enabled = !!channel;
+  const [kind, select] = useState<ChalkOverlayMark['kind']>();
+  const [draft, preview] = useState<ChalkOverlayMark>();
+  const [hidden, hide] = useState(false);
+  const clear = useCallback(() => {
+    select(undefined);
+    preview(undefined);
+  }, []);
+  useEffect(() => {
+    if (!match || !enabled || !channel) return;
+    const { session } = match.game;
+    let round = session.getState().combat?.round;
+    let resets = channel.get().resets;
+    const refresh = () => {
+      const view = channel.get();
+      const next = session.getState().combat?.round;
+      if (round !== next || resets !== view.resets || view.connection !== 'online') {
+        round = next;
+        resets = view.resets;
+        clear();
+      }
+      const marks = hidden || view.match?.matchId !== match.matchId ? [] : view.chalkMarks;
+      session.input.setChalkMarks?.(draft ? [...marks, draft] : marks);
+    };
+    refresh();
+    return channel.subscribe(refresh);
+  }, [match, enabled, channel, hidden, draft, clear]);
+  useEffect(() => {
+    const el = world.current;
+    if (!el || !enabled || !kind) return;
+    let start: { id: number; point: Vec3 } | undefined;
+    const pick = (e: PointerEvent) => {
+      const box = el.getBoundingClientRect();
+      const { renderer, ready } = host.get();
+      return ready ? renderer?.pick(e.clientX - box.left, e.clientY - box.top).point : undefined;
+    };
+    const pointer = (e: PointerEvent) => {
+      e.stopPropagation();
+      if (!e.isPrimary) return;
+      if (e.type === 'pointerdown') {
+        if (e.button === 2) return clear();
+        if (e.button !== 0) return;
+        const point = pick(e);
+        if (!point) return;
+        el.setPointerCapture(e.pointerId);
+        start = { id: e.pointerId, point };
+      }
+      if (!start || e.pointerId !== start.id) return;
+      if (e.type === 'pointercancel') {
+        start = undefined;
+        return clear();
+      }
+      const to = pick(e);
+      const origin = start.point;
+      if (e.type === 'pointerup') start = undefined;
+      if (!to) return;
+      preview((prev) => {
+        const from = e.pointerType === 'touch' && prev ? (prev.from ?? prev.to) : origin;
+        const arrow = (kind === 'go' || kind === 'push') && Math.hypot(to.x - from.x, to.z - from.z) > 0.05;
+        return { kind, to, ...(arrow ? { from } : {}), draft: true };
+      });
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.code !== 'Escape') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      clear();
+    };
+    const events = ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'] as const;
+    for (const event of events) el.addEventListener(event, pointer, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      for (const event of events) el.removeEventListener(event, pointer, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [enabled, kind, host, world, clear]);
+  return useMemo<HubCallbacks>(
+    () =>
+      enabled
+        ? {
+            onChalkMark: (next) => {
+              preview(undefined);
+              select(next ?? undefined);
+            },
+            chalkHidden: hidden,
+            chalkReady: !!draft,
+            chalkKind: kind,
+            onToggleChalk: () => hide((h) => !h),
+            onShowChalk: () => {
+              if (draft && channel && channel.get().match?.matchId === match?.matchId)
+                channel.sendMark({ kind: draft.kind, from: draft.from, to: draft.to });
+              clear();
+            },
+          }
+        : {},
+    [enabled, kind, draft, hidden, clear, channel, match],
+  );
 }
 
 function GameView(
   props: GameHostProps & {
     game: HubGame;
     onNewGame(houseRules: HouseRules, seed?: string): void;
+    onTurnFork?(): void;
     onLoadSave(record: SaveRecord): void;
   },
 ) {
@@ -775,19 +899,23 @@ function GameView(
     void uiEpoch;
     return { ...uiSettings.current };
   }, [uiEpoch]);
+  const chalk = useChalk(match, host, worldRef);
   const hub = useMemo<HubCallbacks>(
     () => ({
+      ...chalk,
+      onTurnFork: props.onTurnFork,
       onNextSkin: nextSkin,
       preset: hs.preset,
       onTogglePreset: nextSkin,
       npcSpeed,
       onCycleNpcSpeed: cycleNpcSpeed,
-      onNewGame: match ? undefined : (rules) => latest.current.onNewGame(rules),
+      onNewGame: match || props.towerGame ? undefined : (rules) => latest.current.onNewGame(rules),
       onMainMenu: () => latest.current.onHub(),
       ...(isBattleSim
         ? {
             battle: {
-              ...(!match || match.room.isHost
+              returnTo: props.returnTo,
+              ...(!props.towerGame && (!match || match.room.isHost)
                 ? {
                     rematch: () =>
                       match
@@ -810,6 +938,10 @@ function GameView(
       },
     }),
     [
+      chalk,
+      props.onTurnFork,
+      props.returnTo,
+      props.towerGame,
       nextSkin,
       hs.preset,
       npcSpeed,
@@ -992,6 +1124,7 @@ function LocalEndScreen(slot: SlotProps) {
     return () => window.removeEventListener('storage', changed);
   }, [ended, session, battle]);
   if (battle) {
+    if (!hub.onNewGame) return <EndScreen {...slot} />;
     return (
       <EndScreen
         {...slot}

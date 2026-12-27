@@ -50,6 +50,7 @@ import { ResourceBar } from './slots/ResourceBar';
 import { RollView } from './slots/RollView';
 import { Toasts } from './slots/Toasts';
 import { TopBar } from './slots/TopBar';
+import { TurnForkPanel } from './slots/TurnForkPanel';
 import { SessionTicker, type Toast, UiStore } from './store';
 import { TipStore } from './tooltip/store';
 import { TooltipLayer } from './tooltip/TooltipLayer';
@@ -545,7 +546,13 @@ export function GameUI(props: GameUIProps) {
   const capture = props.captureKeyboard !== false;
   useEffect(() => {
     if (!capture) return;
-    const onKey = (e: KeyboardEvent) => handleGameKey(e, { session, tips: tipStore, ui: store, closeTop, send });
+    const onKey = (e: KeyboardEvent) => {
+      if (session.turnFork?.comparison) {
+        if (e.code === 'Escape') session.turnFork.dismiss();
+        return;
+      }
+      handleGameKey(e, { session, tips: tipStore, ui: store, closeTop, send });
+    };
     const onKeyUp = (e: KeyboardEvent) => handleGameKeyUp(e, session);
     const onBlur = () => setVisionOverlay(session, false);
     window.addEventListener('keydown', onKey);
@@ -633,7 +640,10 @@ export function GameUI(props: GameUIProps) {
                     {slot('CharacterSheet')}
                     {slot('Inventory')}
                   </div>
-                  <div className="lp-layer lp-layer--end">{slot('EndScreen')}</div>
+                  <div className="lp-layer lp-layer--end">
+                    {slot('EndScreen')}
+                    <TurnForkPanel />
+                  </div>
                   <div className="lp-layer lp-layer--levelup">{slot('LevelUpPreview')}</div>
                   <div className="lp-layer lp-layer--menu">
                     {slot('PauseMenu')}

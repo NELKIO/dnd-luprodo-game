@@ -18,6 +18,8 @@ import { applyDamage, hasElementalAdept } from '../life';
 interface Rolled {
   dice: { dice: string; rolls: number[]; total: number }[];
   bonus: number;
+  savage?: boolean;
+  rerollOnes?: boolean;
 }
 
 /** Бросает кости выражения (на крите — каждую группу дважды); константы — в `bonus`, без удвоения. */
@@ -33,7 +35,9 @@ function rollDiceExpr(expr: string, rng: RngState, crit: boolean, acc: Rolled, m
     shown.push(`${sign < 0 ? '-' : shown.length > 0 ? '+' : ''}${count}d${t.sides}`);
     const floor = t.sides >= minDie ? minDie : 1;
     for (let i = 0; i < count; i++) {
-      const r = Math.max(floor, rollDie(rng, t.sides));
+      let face = rollDie(rng, t.sides);
+      if (acc.rerollOnes && face === 1) face = rollDie(rng, t.sides);
+      const r = Math.max(floor, face);
       rolls.push(r);
       total += sign * r;
     }
@@ -55,7 +59,16 @@ function collect(expr: ValueExpr, vctx: ValueContext, rng: RngState, crit: boole
   else if ('weaponDamage' in expr) {
     const d = vctx.weaponDice?.[expr.weaponDamage];
     if (d === undefined) throw new Error(`rules.value.noWeapon: ${expr.weaponDamage}`);
-    rollDiceExpr(d, rng, crit, acc, minDie);
+    if (acc.savage) {
+      acc.savage = false;
+      const first: Rolled = { dice: [], bonus: 0 },
+        second: Rolled = { dice: [], bonus: 0 };
+      rollDiceExpr(d, rng, crit, first, minDie);
+      rollDiceExpr(d, rng, crit, second, minDie);
+      const best = (second.dice[0]?.total ?? 0) > (first.dice[0]?.total ?? 0) ? second : first;
+      acc.bonus += best.bonus;
+      acc.dice.push(...best.dice);
+    } else rollDiceExpr(d, rng, crit, acc, minDie);
   } else if ('resourceDie' in expr) entry(resourceDieEntry(expr.resourceDie, vctx));
   else if ('table' in expr) entry(tableEntry(expr, vctx));
   else if ('sum' in expr) for (const e of expr.sum) collect(e, vctx, rng, crit, acc, minDie);
@@ -70,6 +83,7 @@ export function rollDamage(
   crit: boolean,
   type: DamageType,
   actionId?: string,
+  weaponRules?: Pick<Rolled, 'savage' | 'rerollOnes'>,
 ): { total: number; parts: DamagePart[] } {
   // Save-for-half effects keep the actual dice for the combat log, like halve() in the save pipeline.
   if (typeof expr === 'object' && 'half' in expr) {
@@ -78,7 +92,7 @@ export function rollDamage(
   }
   const dealer = vctx.roles.caster ?? vctx.roles.source ?? vctx.roles.self;
   const minDie = hasElementalAdept(vctx.state, dealer, type, vctx.content, actionId) ? 2 : 1;
-  const acc: Rolled = { dice: [], bonus: 0 };
+  const acc: Rolled = { dice: [], bonus: 0, ...weaponRules };
   const maximized =
     dealer &&
     actionId &&

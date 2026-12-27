@@ -504,7 +504,7 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
       who: 'react_ally',
       reaction: 'parry',
       window: 'afterRoll',
-      trigger: { actor: 'react_enemy', target: 'react_ally', roll: { ...baseRoll, against: 'react_ally' } },
+      trigger: { actor: 'react_enemy', target: 'react_ally', roll: { ...baseRoll, total: 12, against: 'react_ally' } },
     };
     expect(chooseAiReaction(st, content, map)).toMatchObject({ accept: true });
 
@@ -999,7 +999,7 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
     expect(hasControlEffect(must(content.actions.tripAttack))).toBe(true);
   });
 
-  it('AoE жёстко запрещает попадание по self, downed союзнику, neutral NPC и штрафует живого союзника >= 220', () => {
+  it('AoE не задевает self, downed союзника, neutral NPC или живого союзника даже при смещении центра', () => {
     const caster = cloneAs('pim', 'ff_caster', {
       faction: 'party',
       controller: 'ai',
@@ -1018,11 +1018,22 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
       pos: { x: 18.25, y: 0, z: 16.25 },
     });
 
-    // 1. Враги рядом с кастером — fireball заденет self → запрещён!
+    // Допустим смещённый Fireball, но не попадание по защищённому существу.
+    function checkSafe(s: GameState, excluded: string) {
+      const actor = must(s.entities.ff_caster);
+      const t = must(content.actions.fireball).targeting;
+      if (t.type !== 'area') throw Error('expected area');
+      for (const { cmd } of scoreCandidates(s, actor.id, content, map)) {
+        if (cmd.t !== 'useAction' || cmd.action !== 'fireball') continue;
+        const area = must(areaTargets(s, actor, t, cmd.targets, { content, map }));
+        expect(area.targets).not.toContain(excluded);
+        expect(area.targets.some((id) => relationOf(actor, must(s.entities[id])) === 'enemy')).toBe(true);
+      }
+    }
+    // 1. Враги рядом с кастером.
     const stSelf = makeCombatState('ai-ff-self', [caster.creature, e1.creature, e2.creature], 'ff_caster');
     Object.assign(stSelf.items, caster.items, e1.items, e2.items);
-    const rankedSelf = scoreCandidates(stSelf, 'ff_caster', content, map);
-    expect(rankedSelf.some((c) => c.cmd.t === 'useAction' && c.cmd.action === 'fireball')).toBe(false);
+    checkSafe(stSelf, 'ff_caster');
 
     // 2. Дальше от кастера, но рядом neutral NPC → запрещён!
     caster.creature.pos = { x: 16.25, y: 0, z: 2.25 };
@@ -1037,8 +1048,7 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
       'ff_caster',
     );
     Object.assign(stNeutral.items, caster.items, neutral.items, e1.items, e2.items);
-    const rankedNeutral = scoreCandidates(stNeutral, 'ff_caster', content, map);
-    expect(rankedNeutral.some((c) => c.tag === 'aoe:fireball')).toBe(false);
+    checkSafe(stNeutral, 'ff_neutral');
 
     // 3. Рядом downed союзник → запрещён!
     const downedAlly = cloneAs('kairen', 'ff_downed', {
@@ -1054,9 +1064,9 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
       'ff_caster',
     );
     Object.assign(stDowned.items, caster.items, downedAlly.items, e1.items, e2.items);
-    expect(scoreCandidates(stDowned, 'ff_caster', content, map).some((c) => c.tag === 'aoe:fireball')).toBe(false);
+    checkSafe(stDowned, 'ff_downed');
 
-    // 4. Живой союзник между 2 врагами (в радиусе 6 м даже со сдвигом) → fireball отклонён (штраф >= 220)!
+    // 4. Живой союзник между двумя врагами.
     const liveAlly = cloneAs('kairen', 'ff_ally', {
       faction: 'party',
       controller: 'p1',
@@ -1079,18 +1089,7 @@ describe('tactical AI (data-driven, zero hardcoded IDs)', () => {
       'ff_caster',
     );
     Object.assign(stAlly.items, caster.items, liveAlly.items, eClose1.items, eClose2.items);
-    const rankedAlly = scoreCandidates(stAlly, 'ff_caster', content, map);
-    const fbAlly = rankedAlly.find((c) => c.tag === 'aoe:fireball');
-    // Если сдвинутый край задевает только 1 врага без союзника — это безопасно; но союзника fireball задевать НЕ смеет!
-    if (fbAlly && fbAlly.cmd.t === 'useAction') {
-      const def = must(content.actions.fireball);
-      if (def.targeting.type === 'area') {
-        const area = must(
-          areaTargets(stAlly, must(stAlly.entities.ff_caster), def.targeting, fbAlly.cmd.targets, { content, map }),
-        );
-        expect(area.targets).not.toContain('ff_ally');
-      }
-    }
+    checkSafe(stAlly, 'ff_ally');
   });
 });
 

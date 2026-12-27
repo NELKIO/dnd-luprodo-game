@@ -20,7 +20,7 @@ import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
 import type { Command } from '../types/commands';
 import type { ContentBundle, PipelineWindow } from '../types/content';
-import type { DamageType, EntityId, JsonValue, Vec3 } from '../types/core';
+import type { Ability, DamageType, EntityId, JsonValue, Vec3 } from '../types/core';
 import type { DamagePart, GameEvent, RollBreakdown } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { GameState, ReactionPrompt } from '../types/state';
@@ -50,6 +50,7 @@ export interface WindowContext {
   halveDamage?: boolean;
   weaponDamageType?: DamageType;
   reduceDamage?: number;
+  deflected?: boolean;
   actor?: EntityId;
   target?: EntityId;
   action?: string;
@@ -66,6 +67,15 @@ export interface WindowContext {
 
 /** Операция, которую можно переиграть с начала. */
 export type PipelineOp =
+  | { t: 'initiative'; participants: EntityId[]; surprised?: EntityId[] }
+  | {
+      t: 'storyCheck';
+      who: EntityId;
+      ability: Ability;
+      skill?: string;
+      dc: number;
+      thenDo: { prop: string } | { rerolled: boolean };
+    }
   | { t: 'useAction'; cmd: UseActionCommand }
   | { t: 'move'; move: MoveSpec }
   | { t: 'window'; window: PipelineWindow; ctx: WindowContext }
@@ -102,7 +112,7 @@ export interface Session {
     halveDamage?: boolean;
     reduceDamage?: number;
     buffer?: { type: DamageType; amount: number; parts: DamagePart[] }[];
-    cunningStrike?: { cost: number; remainingDice: number; eligibleIds: string[]; consumed?: boolean };
+    cunningStrike?: import('./rogue14').CunningStrikePacket;
   };
   /** `seq` событий, уже разобранных `afterEvents` (вложенные `runEffects` не разбирают их повторно). */
   handled: Set<number>;

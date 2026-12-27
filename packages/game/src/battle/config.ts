@@ -7,7 +7,7 @@ import {
   type PlayerId,
   queries,
 } from '@luprodo/rules';
-import { inferProfile } from '../ai/tactics';
+import { AI_DIFFICULTIES, type AiDifficulty, inferProfile } from '../ai/tactics';
 import { type CharacterAppearance, isCharacterAppearance } from '../creator/appearance';
 import {
   type CharacterDraft,
@@ -32,8 +32,16 @@ export interface BattleConfig {
   arenaId: string;
   preset: 'sakura' | 'twilight';
   mode: BattleMode;
+  aiDifficulty?: AiDifficulty;
   seed: string;
   houseRules?: Partial<HouseRules>;
+  objective?: {
+    kind: 'bell';
+    targetScore?: number;
+    maxRounds?: number;
+    center?: { x: number; z: number };
+    radius?: number;
+  };
   alpha: CombatantSlot[];
   beta: CombatantSlot[];
   localPlayerId?: PlayerId;
@@ -129,6 +137,8 @@ export function validateBattleConfig(config: BattleConfig, content: ContentBundl
   if (typeof config.arenaId !== 'string' || !Object.hasOwn(content.maps, config.arenaId)) error('arenaId', 'unknown');
   if (!['sakura', 'twilight'].includes(config.preset)) error('preset', 'invalid');
   if (!['pve', 'coop', 'pvp', 'spectate'].includes(config.mode)) error('mode', 'invalid');
+  if (config.aiDifficulty !== undefined && !AI_DIFFICULTIES.includes(config.aiDifficulty))
+    error('aiDifficulty', 'invalid');
   if (typeof config.seed !== 'string' || !config.seed.trim() || config.seed.length > 256) error('seed', 'invalid');
   if (config.localPlayerId !== undefined && (!validId(config.localPlayerId) || config.localPlayerId === 'ai'))
     error('localPlayerId', 'invalid');
@@ -142,6 +152,30 @@ export function validateBattleConfig(config: BattleConfig, content: ContentBundl
       ))
   )
     error('houseRules', 'invalid');
+  const objective = config.objective;
+  if (objective !== undefined) {
+    const size = content.maps[config.arenaId]?.size;
+    if (
+      objective?.kind !== 'bell' ||
+      config.arenaId !== 'astralBridge' ||
+      (config.mode !== 'pvp' && config.mode !== 'pve') ||
+      !size ||
+      [objective.targetScore, objective.maxRounds].some(
+        (n) => n !== undefined && (!Number.isSafeInteger(n) || n < 1 || n >= Number.MAX_SAFE_INTEGER),
+      ) ||
+      (objective.radius !== undefined &&
+        (!Number.isFinite(objective.radius) || objective.radius <= 0 || objective.radius > Math.max(size.w, size.d))) ||
+      (objective.center !== undefined &&
+        (!objective.center ||
+          !Number.isFinite(objective.center.x) ||
+          !Number.isFinite(objective.center.z) ||
+          objective.center.x < 0 ||
+          objective.center.x >= size.w ||
+          objective.center.z < 0 ||
+          objective.center.z >= size.d))
+    )
+      error('objective', 'invalid');
+  }
   const ids = new Set<string>();
   for (const team of ['alpha', 'beta'] as const) {
     const slots = config[team];

@@ -25,6 +25,16 @@ describe('metric localisation guard', () => {
     }
   });
 
+  it('Academy tools and creator labels use metric distances in both languages', () => {
+    for (const file of ['i18n/towerLoc', 'i18n/dmLoc', 'i18n/examsLoc', 'i18n/mapEditorLoc', 'creator/creatorLabels']) {
+      const source = readFileSync(resolve(import.meta.dirname, `../../../apps/web/src/${file}.ts`), 'utf8');
+      expect(
+        source.split('\n').filter((line) => imperialDistance.test(line)),
+        file,
+      ).toEqual([]);
+    }
+  });
+
   it('UI and hub localisation contains no imperial distance units', () => {
     for (const locale of ['ru', 'en'] as const) {
       const files = [`../../ui/src/i18n/ui.${locale}.json`, `../../../apps/web/src/i18n/hub.${locale}.json`];

@@ -2045,6 +2045,8 @@
 }
 .cc-tools[open] > div {
   right: 0;
+  max-height: 78dvh;
+  overflow: auto;
   display: grid;
   gap: 8px;
 }
@@ -2607,6 +2609,79 @@
   }
 }
 
+.cc-forge,
+.cc-build-notes,
+.cc-relic-grid,
+.tt-relic {
+  display: grid;
+  gap: 8px;
+}
+.cc-relic-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 185px), 1fr));
+}
+.cc .cc-relic {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  justify-content: start;
+  height: auto;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  padding: 11px;
+  line-height: 1.3;
+  border-inline-start: 3px solid var(--rarity, var(--cc-dim));
+}
+.cc-relic[data-rarity="uncommon"] {
+  --rarity: #7ac89d;
+}
+.cc-relic[data-rarity="rare"] {
+  --rarity: #8ebdf5;
+}
+.cc-relic[data-rarity="veryRare"] {
+  --rarity: #d3a6f4;
+}
+.cc-relic[data-rarity="legendary"] {
+  --rarity: #ffba68;
+}
+.cc .cc-relic small {
+  color: var(--rarity, var(--cc-dim));
+}
+.cc-relic[aria-pressed="true"] {
+  background: linear-gradient(120deg, #53381b, #241910);
+  box-shadow: inset 0 0 0 1px var(--cc-gold);
+}
+.cc-build-notes {
+  margin-top: 16px;
+}
+.cc-build-notes textarea {
+  resize: vertical;
+  background: var(--cc-bg);
+  font: inherit;
+  color: var(--cc-text);
+  padding: 8px;
+  border: 1px solid var(--cc-line);
+}
+.tt-relic {
+  border-top: 1px solid var(--cc-line);
+  padding-top: 8px;
+}
+.tt-relic .cc-row > :last-child {
+  flex: 0 0 44px;
+}
+:where(.tt-prepare) .tt-chips {
+  max-height: 38dvh;
+  overflow-y: auto;
+}
+.tt .tt-coins input {
+  width: 100%;
+}
+.tt .tt-print.tt-build-notes {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 /* Level-up and tabletop share the same bronze controls. */
 .cc-roster-row,
 .cc-line,
@@ -3107,6 +3182,9 @@
   }
   .cc[data-playing] .cc-head,
   .tt-head button,
+  .tt-jump,
+  .tt-prepare,
+  .tt-relic .cc-row,
   .cc .cc-dm,
   .tt-focus,
   .tt-health > .cc-row,
@@ -3168,6 +3246,7 @@
     border: 0;
   }
   .tt .cc-line,
+  .tt-relic,
   .tt-grid,
   .tt .cc-tags,
   .tt-card h3,

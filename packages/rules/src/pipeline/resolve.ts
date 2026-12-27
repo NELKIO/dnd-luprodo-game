@@ -21,6 +21,7 @@ import { attemptMazeExit } from '../combat/eighth';
 import { resolveFeyGuardianStrike } from '../combat/fiends6';
 import { pulseGuardians } from '../combat/guardians';
 import { damageProp, disintegrateWall, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
+import { initiativeIn } from '../combat/initiative';
 import { disperseCloudkill, holyWeaponBearer, rememberHazardMagic } from '../combat/qa5';
 import { raiseZombie, spendStar, spray } from '../combat/seventh';
 import { summonEffect } from '../combat/summons';
@@ -68,6 +69,7 @@ import {
   markForMove,
   quickened,
   SMITE_ACTION_IDS,
+  steelLanding,
   targetCount,
   unarmedLineage,
   validateAction,
@@ -88,7 +90,7 @@ import { pickLegendaryAction } from './legendary';
 import { resolveMoveIn } from './reactions';
 import { consumeMagicItemCharge, isMagicItemChargeOrScroll, payPsychicVeil } from './rogue14';
 import { runEffects } from './run';
-import { type ResolvedTargets, resolveAbilityCheck, resolveContest, resolveSave } from './saves';
+import { type ResolvedTargets, resolveAbilityCheck, resolveContest, resolveSave, storyCheck } from './saves';
 import {
   cloneState,
   type MoveSpec,
@@ -104,7 +106,7 @@ import {
   type WindowContext,
 } from './session';
 import { checkStealthRevealByObserver } from './stealth';
-import { creaturesInArea, EPS, pointInArea, type ResolvedArea, reachOf, resolveArea } from './targets';
+import { BASE_REACH, creaturesInArea, EPS, pointInArea, type ResolvedArea, reachOf, resolveArea } from './targets';
 import { finishHighAction, shareSpell } from './tier16';
 import { fireTriggers } from './triggers';
 import { adjustRoll, afterRollWindow, openWindowIn } from './windows';
@@ -145,6 +147,10 @@ export function makeSession(
             ? chooseWithin(d, attacker, ctx.roles.target, effect.within ? toMeters(effect.within) : 1.5, c)
             : ctx.roles[effect.target];
         if (target === undefined || !d.entities[target]) return;
+        // A previous Open Hand push may have moved this target out of reach mid-Flurry.
+        const victim = d.entities[target];
+        if (ctx.event?.action === 'flurryOfBlows' && victim && creatureDistance(attacker, victim) > BASE_REACH + EPS)
+          return;
         const req = attackRequestFor(d, attacker, effect.with, target, c);
         if (!req) return;
         performAttack(
@@ -152,6 +158,7 @@ export function makeSession(
           session,
           {
             ...req,
+            parentAction: ctx.saveAction ?? ctx.event?.action,
             ...(effect.noAbilityModToDamage ? { noAbilityModToDamage: true } : {}),
             ...(effect.extraDamage !== undefined ? { extraDamage: effect.extraDamage } : {}),
           },
@@ -734,6 +741,7 @@ export function resolveActionIn(
       if (!req) continue;
       const full: AttackRequest = {
         ...req,
+        withdrawTo: cmdTargets.withdrawTo,
         ...(castBonuses ? { castBonuses } : {}),
         ...(slotLevel !== undefined ? { slotLevel } : {}),
         ...(light ? { noAbilityModToDamage: true } : {}),
@@ -757,12 +765,18 @@ export function resolveActionIn(
         out,
       );
     }
-    if (def.id === 'steelWindStrike' && first)
+    const landing = cmdTargets.point;
+    if (
+      def.id === 'steelWindStrike' &&
+      landing &&
+      actor.life.state === 'alive' &&
+      steelLanding(draft, actor, landing, targets.entities, content, map)
+    )
       runEffects(
         draft,
         session,
-        [{ e: 'move', who: 'self', from: 'target', kind: 'teleport', d: { ft: 35 } }],
-        { ...baseCtx, roles: { ...roles, target: first } },
+        [{ e: 'move', who: 'self', kind: 'teleport', d: { m: flatDistance(actor.pos, landing) } }],
+        { ...baseCtx, point: landing },
         out,
       );
     if (aim && res.attack === 'rangedWeapon' && weapon.slot && weapon.def?.weapon?.properties.includes('thrown'))
@@ -1004,6 +1018,12 @@ function resolveBurst(
 
 function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameEvent[]): void {
   switch (op.t) {
+    case 'storyCheck':
+      storyCheck(draft, session, op, out);
+      return;
+    case 'initiative':
+      initiativeIn(draft, session, op, out);
+      return;
     case 'useAction':
       resolveActionIn(draft, session, op.cmd, out);
       return;
@@ -1065,7 +1085,7 @@ function restore(draft: GameState, snapshot: GameState): void {
   for (const [k, v] of Object.entries(copy)) d[k] = v;
 }
 
-function runOp(
+export function runOp(
   draft: GameState,
   op: PipelineOp,
   content: ContentBundle,

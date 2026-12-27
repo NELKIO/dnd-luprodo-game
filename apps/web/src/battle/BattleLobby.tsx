@@ -1,11 +1,12 @@
 /**
  * Лобби тактического симулятора битв (PvE / PvP Hotseat / Co-op / AI vs AI):
- * выбор арены (4 карты), атмосферы (`sakura`/`twilight`), режима боя, сида и домашних правил;
+ * выбор арены, атмосферы (`sakura`/`twilight`), режима боя, сложности ИИ, сида и домашних правил;
  * слева — команда Альфа (мои герои, 8 именных героев Академии, 12 классовых архетипов, кнопка редактора);
  * справа — команда Бета (10 пресетов стычек, бестиарий из 12 монстров, в PvP — также герои для P2);
  * внизу — сводка сил, живая валидация `validateBattleConfig` и запуск битвы.
  */
 import {
+  AI_DIFFICULTIES,
   type BattleArchetypeId,
   type BattleConfig,
   type CharacterDraft,
@@ -18,15 +19,18 @@ import {
   type ValidationError,
   validateBattleConfig,
 } from '@luprodo/game';
-import { DEFAULT_HOUSE_RULES, type HouseRules } from '@luprodo/rules';
+import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules, type MapDef } from '@luprodo/rules';
 import { Glyph, type Translate } from '@luprodo/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { wt } from '../i18n/waveFeaturesLoc';
+import { CUSTOM_MAPS_KEY } from '../mapEditor/customMapsStorage';
 import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite } from '../url';
 import { ArenaArt } from './ArenaArt';
+import { localBattleContent } from './customArenas';
 import {
   ARCHETYPE_LEVELS,
+  type ArenaInfo,
   applyArena,
   applyBattleMode,
   applyEncounterPreset,
@@ -35,6 +39,7 @@ import {
   BATTLE_MODES,
   CONTROLLERS,
   cachedCharacterPreview,
+  canPlayBell,
   clearTeam,
   configsEqual,
   createInitialBattleConfig,
@@ -49,6 +54,7 @@ import {
   resolveArenas,
   resolveClassArchetypes,
   resolveEnemies,
+  setBell,
   setSlotController,
   slotPresetInfo,
   slotStats,
@@ -66,7 +72,7 @@ export interface BattleLobbyProps {
   preserveBetaAuto?: boolean;
   onBack(): void;
   onOpenCreator(currentConfig: BattleConfig): void;
-  onStart(config: BattleConfig): void;
+  onStart(config: BattleConfig, arena?: MapDef): void;
   invite?: RoomInvite;
   onInvite(invite?: RoomInvite): void;
   renderMatch(match: OnlineMatch, leave: () => void): ReactNode;
@@ -142,24 +148,23 @@ function lobbyErrorText(t: Translate, e: ValidationError): string {
 
 export function BattleLobby(props: BattleLobbyProps) {
   const { lang, initialConfig, preserveBetaAuto, onBack, onOpenCreator, onStart, onLang, onInvite } = props;
-  const content = appContent();
   const t = appT(lang);
-
-  const arenas = useMemo(() => resolveArenas(content), [content]);
-  const enemies = useMemo(() => resolveEnemies(content), [content]);
-  const encounterPresets = useMemo(() => listEncounterPresets(content), [content]);
-
-  const [roster, setRoster] = useState<CharacterDraft[]>(() => listCustomCharacters(undefined, content));
-  const [localConfig, setLocalConfig] = useState<BattleConfig>(
-    () => initialConfig ?? createInitialBattleConfig(content, roster),
-  );
   // Keep the room mounted across creator, lobby, match and rematch. F5 always enters via this same route.
   const [initial] = useState(() => ({ invite: props.invite, name: playerName(t) }));
   const [online, setOnline] = useState(!!initial.invite);
   const [creating, setCreating] = useState(false);
   const [room] = useState(() => new OnlineRoom({ waitForRenderer: true }));
-  const view = useSyncExternalStore(room.subscribe, room.get);
+  const view = useSyncExternalStore(room.subscribe, room.get, room.get);
   const { lobby, match } = view;
+  const [localContent, setLocalContent] = useState(() => (initial.invite ? appContent() : localBattleContent()));
+  const content = online || lobby ? appContent() : localContent;
+  const arenas = useMemo(() => resolveArenas(content), [content]);
+  const enemies = useMemo(() => resolveEnemies(content), [content]);
+  const encounterPresets = useMemo(() => listEncounterPresets(content), [content]);
+  const [roster, setRoster] = useState<CharacterDraft[]>(() => listCustomCharacters(undefined, content));
+  const [localConfig, setLocalConfig] = useState<BattleConfig>(
+    () => initialConfig ?? createInitialBattleConfig(content, roster),
+  );
   useEffect(() => {
     if (initial.invite) void room.connect(initial.name, initial.invite);
     return () => {
@@ -256,6 +261,7 @@ export function BattleLobby(props: BattleLobbyProps) {
     const refresh = () => setRoster(listCustomCharacters(undefined, content));
     const onStorage = (event: StorageEvent) => {
       if (!event.key || event.key === ROSTER_KEY) refresh();
+      if (!online && (!event.key || event.key === CUSTOM_MAPS_KEY)) setLocalContent(localBattleContent());
     };
     window.addEventListener('focus', refresh);
     window.addEventListener('storage', onStorage);
@@ -263,17 +269,21 @@ export function BattleLobby(props: BattleLobbyProps) {
       window.removeEventListener('focus', refresh);
       window.removeEventListener('storage', onStorage);
     };
-  }, [content]);
+  }, [content, online]);
 
   // При выходе из PvP возвращаем вкладку Беты на бестиарий.
   useEffect(() => {
     if (config.mode !== 'pvp' && betaTab === 'heroes') setBetaTab('bestiary');
   }, [config.mode, betaTab]);
 
-  const activeArena = useMemo(() => arenas.find((a) => a.id === config.arenaId) ?? arenas[0], [arenas, config.arenaId]);
+  const arenaName = (arena: ArenaInfo) => arena.customMap?.name ?? t(arena.nameKey);
+  const activeArena = arenas.find((a) => a.id === config.arenaId);
   const { alpha: alphaCap, beta: betaCap } = arenaCaps(activeArena);
 
   const validation = useMemo(() => validateBattleConfig(config, content), [config, content]);
+  // A saved map may have fewer spawn points after editing in another tab. Don't silently discard fighters.
+  const overCapacity = config.alpha.length > alphaCap || config.beta.length > betaCap;
+  const canLaunch = validation.ok && !overCapacity;
   const alphaSummary = useMemo(() => summarizeTeam(config.alpha, content), [config.alpha, content]);
   const betaSummary = useMemo(() => summarizeTeam(config.beta, content), [config.beta, content]);
   const houseRules: HouseRules = useMemo(() => ({ ...DEFAULT_HOUSE_RULES, ...config.houseRules }), [config.houseRules]);
@@ -333,6 +343,7 @@ export function BattleLobby(props: BattleLobbyProps) {
     !online &&
     !lobby && (
       <SquadLibrary
+        content={content}
         team={team}
         config={config}
         lang={lang}
@@ -363,6 +374,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                     if (value === online) return;
                     void room.leave(true);
                     setDrawer(null);
+                    if (!value) setLocalContent(localBattleContent());
                     setOnline(value);
                   }}
                 >
@@ -436,6 +448,24 @@ export function BattleLobby(props: BattleLobbyProps) {
                       ))}
                     </fieldset>
 
+                    <label className="bl-difficulty">
+                      <span>{t('ui.lobby.aiDifficulty')}</span>
+                      <select
+                        data-ai-difficulty
+                        value={config.aiDifficulty ?? 'tactician'}
+                        onChange={(e) => {
+                          const aiDifficulty = AI_DIFFICULTIES.find((level) => level === e.currentTarget.value);
+                          if (aiDifficulty) setConfig((c) => ({ ...c, aiDifficulty }));
+                        }}
+                      >
+                        {AI_DIFFICULTIES.map((level) => (
+                          <option key={level} value={level}>
+                            {t(`ui.lobby.aiDifficulty.${level}`)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
                     <label className="bl-seed">
                       <span>{t('ui.lobby.seed')}</span>
                       <input
@@ -487,6 +517,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                   {arenas.map((arena) => {
                     const selected = config.arenaId === arena.id;
                     const caps = arenaCaps(arena);
+                    const badge = arena.customMap ? 'customArena' : arena.indoor ? 'indoor' : 'outdoor';
                     return (
                       <button
                         type="button"
@@ -505,8 +536,8 @@ export function BattleLobby(props: BattleLobbyProps) {
                       >
                         <ArenaArt id={arena.id} />
                         <div className="bl-arena__top">
-                          <strong className="bl-arena__name">{t(arena.nameKey)}</strong>
-                          <span className="bl-badge">{t(arena.indoor ? 'ui.lobby.indoor' : 'ui.lobby.outdoor')}</span>
+                          <strong className="bl-arena__name">{arenaName(arena)}</strong>
+                          <span className="bl-badge">{t(`ui.lobby.${badge}`)}</span>
                         </div>
                         <div className="bl-arena__meta">
                           <span>
@@ -518,6 +549,31 @@ export function BattleLobby(props: BattleLobbyProps) {
                     );
                   })}
                 </div>
+
+                {!online && canPlayBell(config) && (
+                  <label className="bl-rule bl-bell">
+                    <input
+                      type="checkbox"
+                      checked={!!config.objective}
+                      onChange={(e) => {
+                        const enabled = e.currentTarget.checked;
+                        setConfig((c) => setBell(c, enabled));
+                      }}
+                    />
+                    <span>
+                      <strong>
+                        {lang === 'ru'
+                          ? 'Третий звонок (захват круга · 3 звонка)'
+                          : 'Third Bell (capture the circle · 3 bells)'}
+                      </strong>
+                      <small>
+                        {lang === 'ru'
+                          ? 'Удержите круг в центре моста одни к концу раунда. При споре очков нет. После 5 раундов побеждает лидер, при равенстве — ещё один раунд.'
+                          : 'Hold the circle alone at round end to score. Contested circles score nothing. Highest score after 5 rounds wins, with one extra round if tied.'}
+                      </small>
+                    </span>
+                  </label>
+                )}
 
                 {rulesOpen ? (
                   <div className="bl-rules" data-house-rules-panel>
@@ -882,14 +938,15 @@ export function BattleLobby(props: BattleLobbyProps) {
               </span>
             </div>
             <div className="bl-launch__meta">
-              <span>{activeArena ? t(activeArena.nameKey) : config.arenaId}</span>
+              <span>{activeArena ? arenaName(activeArena) : t('ui.lobby.arenas')}</span>
               <span>·</span>
               <span>{t(online ? `ui.online.${config.mode}` : `ui.lobby.mode.${config.mode}`)}</span>
               <span>·</span>
               <span>{modeHint}</span>
             </div>
-            {!validation.ok ? (
+            {!canLaunch ? (
               <div className="bl-launch__errors" role="alert" data-lobby-errors>
+                {overCapacity && <span>{t('ui.lobby.overCapacity', { a: alphaCap, b: betaCap })}</span>}
                 {validation.errors.slice(0, 3).map((e) => (
                   <span key={`${e.field}:${e.code}`}>
                     <Glyph name="warning" /> {lobbyErrorText(t, e)}
@@ -921,9 +978,9 @@ export function BattleLobby(props: BattleLobbyProps) {
             <button
               type="button"
               className="bl-start"
-              disabled={!validation.ok}
+              disabled={!canLaunch}
               onClick={() => {
-                if (validation.ok) onStart(config);
+                if (canLaunch) onStart(config, activeArena?.customMap);
               }}
               data-battle-start
             >
@@ -948,11 +1005,13 @@ function Avatar({ portrait, className }: { portrait: string | undefined; classNa
   );
 }
 function SquadLibrary({
+  content,
   team,
   config,
   lang,
   onLoad,
 }: {
+  content: ContentBundle;
   team: TeamSide;
   config: BattleConfig;
   lang: Lang;
@@ -993,7 +1052,6 @@ function SquadLibrary({
   }, []);
   const load = () => {
     if (!choice) return;
-    const content = appContent();
     const result = restoreSquad(choice, config, team, listCustomCharacters(undefined, content), content);
     if (!result) return setStatus(wt(lang, 'invalidSquad'));
     onLoad(result.config);

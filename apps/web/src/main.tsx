@@ -1,16 +1,19 @@
 /// <reference types="vite/client" />
 /** Между страницами — pushState, настройки меню и игры — replaceState. */
 import type { BattleConfig } from '@luprodo/game';
+import type { MapDef } from '@luprodo/rules';
 import { ArtProvider } from '@luprodo/ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { attachUiSounds, attachUnlock, createAppAudio, type GameAudio } from './audio';
 import { ASSETS_BASE, initAssetCssVars } from './baseUrl';
+import { createMapPlaytest, findCustomArena } from './battle/customArenas';
 import type { OnlineMatch } from './battle/onlineRoom';
 import { ErrorBoundary } from './ErrorBoundary';
 import type { RoutePatch } from './GameHost';
 import { Hub } from './Hub';
 import type { SaveRecord } from './saves';
+import type { HubGame } from './session';
 import {
   type AtmospherePreset,
   DEFAULT_SKIN,
@@ -23,6 +26,9 @@ import {
   systemHubPreset,
 } from './url';
 
+const TowerScreen = lazy(() => import('./tower/TowerScreen').then((m) => ({ default: m.TowerScreen })));
+const MapEditorScreen = lazy(() => import('./mapEditor/MapEditorScreen').then((m) => ({ default: m.MapEditorScreen })));
+const ExamBoard = lazy(() => import('./exams/ExamBoard').then((m) => ({ default: m.ExamBoard })));
 const DmDesk = lazy(() => import('./dm/DmDesk').then((m) => ({ default: m.DmDesk })));
 const DmProjector = lazy(() => import('./dm/DmProjector').then((m) => ({ default: m.DmProjector })));
 const GameHost = lazy(() => import('./GameHost').then((m) => ({ default: m.GameHost })));
@@ -73,15 +79,108 @@ function OnlineGame({
   );
 }
 
+/** Preserve the live desk, editor history and tower archive while playing a local encounter. */
+function AcademyScreen({
+  page,
+  lang,
+  audio,
+  onBack,
+  onLang,
+}: {
+  page: 'tower' | 'map-editor' | 'dm';
+  lang: Lang;
+  audio: GameAudio;
+  onBack(): void;
+  onLang(lang: Lang): void;
+}) {
+  const [battle, setBattle] = useState<{
+    route: GameRoute;
+    config: BattleConfig;
+    towerGame?: HubGame;
+    customMap?: MapDef;
+  }>();
+  function launch(config: BattleConfig, options?: { towerGame?: HubGame; customMap?: MapDef }) {
+    setBattle({
+      config,
+      ...options,
+      route: {
+        page: 'game',
+        skin: DEFAULT_SKIN,
+        cp: 'combat',
+        lang,
+        ui: true,
+        dev: false,
+        sim: true,
+        preset: config.preset,
+        seed: config.seed,
+      },
+    });
+  }
+  function leave() {
+    setBattle(undefined);
+    audio.setScene(page === 'dm' ? null : 'prep', null);
+  }
+  return (
+    <>
+      <div hidden={!!battle}>
+        {page === 'tower' ? (
+          <TowerScreen
+            lang={lang}
+            onBack={onBack}
+            onLang={onLang}
+            onLaunchFloor={({ config, game }) => launch(config, { towerGame: game })}
+          />
+        ) : page === 'map-editor' ? (
+          <MapEditorScreen
+            lang={lang}
+            onBack={onBack}
+            onLang={onLang}
+            suspended={!!battle}
+            onPlaytestMap={(map) => launch(createMapPlaytest(map), { customMap: map })}
+          />
+        ) : (
+          <DmDesk lang={lang} onLaunch3D={(config) => launch(config)} />
+        )}
+      </div>
+      {battle && (
+        <Suspense fallback={null}>
+          <GameHost
+            audio={audio}
+            route={battle.route}
+            battleConfig={battle.config}
+            customMap={battle.customMap}
+            towerGame={battle.towerGame}
+            returnTo={page}
+            onExit={leave}
+            onHub={onBack}
+            onRoute={(patch) => {
+              setBattle((prev) => prev && { ...prev, route: { ...prev.route, ...patch } });
+              if (patch.lang && page !== 'dm') onLang(patch.lang);
+            }}
+            onBattleRestart={(config) => setBattle((prev) => prev && { ...prev, config })}
+          />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
 const SIM_BATTLE_KEY = 'luprodo.activeSimBattle.v1';
 
-function readStoredSimBattle(): BattleConfig | undefined {
+interface LocalBattle {
+  config: BattleConfig;
+  customMap?: MapDef;
+}
+
+function readStoredSimBattle(): LocalBattle | undefined {
   try {
     const raw = window.sessionStorage.getItem(SIM_BATTLE_KEY);
     if (!raw) return undefined;
     const parsed = JSON.parse(raw) as BattleConfig | null;
     if (!parsed || typeof parsed !== 'object' || typeof parsed.arenaId !== 'string') return undefined;
-    return parsed;
+    const customMap = findCustomArena(parsed.arenaId);
+    if (parsed.arenaId.startsWith('custom_') && !customMap) return undefined;
+    return { config: parsed, customMap };
   } catch {
     return undefined;
   }
@@ -96,14 +195,17 @@ function writeStoredSimBattle(cfg: BattleConfig | undefined): void {
   }
 }
 
+function currentRoute(): { route: Route; battle?: LocalBattle } {
+  const route = parseRoute(window.location.search);
+  if (route.page !== 'game' || !route.sim) return { route };
+  const battle = readStoredSimBattle();
+  return battle && (!route.seed || route.seed === battle.config.seed)
+    ? { route, battle }
+    : { route: { page: 'battle', lang: route.lang } };
+}
+
 function App() {
-  const [route, setRoute] = useState<Route>(() => {
-    const parsed = parseRoute(window.location.search);
-    if (parsed.page === 'game' && parsed.sim && !readStoredSimBattle()) {
-      return { page: 'battle', lang: parsed.lang };
-    }
-    return parsed;
-  });
+  const [{ route, battle }, setPage] = useState(currentRoute);
   const [hubPreset, setHubPreset] = useState<AtmospherePreset>(() => systemHubPreset());
   const hubPresetManual = useRef(false);
   useEffect(() => {
@@ -128,13 +230,15 @@ function App() {
   }, [audio]);
   useEffect(() => {
     if (route.page === 'hub') audio.setScene(`hub-${hubPreset}`, hubPreset);
-    else if (route.page === 'battle' || route.page === 'creator') audio.setScene('prep', null);
+    else if (
+      route.page === 'battle' ||
+      route.page === 'creator' ||
+      route.page === 'tower' ||
+      route.page === 'map-editor'
+    )
+      audio.setScene('prep', null);
   }, [route.page, hubPreset, audio]);
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
-  const [battleConfig, setBattleConfig] = useState<BattleConfig | undefined>(() => {
-    const parsed = parseRoute(window.location.search);
-    return parsed.page === 'game' && parsed.sim ? readStoredSimBattle() : undefined;
-  });
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
   const [returnFromCreator, setReturnFromCreator] = useState(false);
   const [navigation, setNavigation] = useState(0);
@@ -145,19 +249,21 @@ function App() {
     const onPop = () => {
       setNavigation((n) => n + 1);
       setInitialSave(undefined);
-      setBattleConfig(undefined);
-      setRoute(parseRoute(window.location.search));
+      setPage(currentRoute());
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  const go = useCallback((next: Route, replace = false) => {
+  const go = useCallback((next: Route, replace = false, launch?: LocalBattle) => {
     const search = routeSearch(next);
     if (search !== window.location.search)
       window.history[replace ? 'replaceState' : 'pushState'](null, '', `${window.location.pathname}${search}`);
     current.current = next;
-    setRoute(next);
+    setPage((prev) => ({
+      route: next,
+      battle: next.page === 'game' && next.sim ? (launch ?? prev.battle) : undefined,
+    }));
   }, []);
 
   const patchGame = useCallback(
@@ -180,14 +286,12 @@ function App() {
   const toHub = useCallback(() => {
     const r = current.current;
     setInitialSave(undefined);
-    setBattleConfig(undefined);
     go({ page: 'hub', lang: r.lang, credits: false });
   }, [go]);
 
   const toCreator = useCallback(() => {
     const r = current.current;
     setInitialSave(undefined);
-    setBattleConfig(undefined);
     go({ page: 'creator', lang: r.lang });
   }, [go]);
 
@@ -203,7 +307,6 @@ function App() {
   const toBattle = useCallback(() => {
     const r = current.current;
     setInitialSave(undefined);
-    setBattleConfig(undefined);
     go({ page: 'battle', lang: r.lang });
   }, [go]);
 
@@ -213,7 +316,6 @@ function App() {
       const lang = r.lang;
       const scenario = record.state.scenarioId ?? record.scenarioId;
       setInitialSave(record);
-      setBattleConfig(undefined);
       writeStoredSimBattle(undefined);
       go({
         page: 'game',
@@ -230,25 +332,28 @@ function App() {
   );
 
   const onStartBattle = useCallback(
-    (cfg: BattleConfig) => {
+    (cfg: BattleConfig, customMap?: MapDef) => {
       const r = current.current;
       const lang = r.lang;
       setInitialSave(undefined);
-      setBattleConfig(cfg);
       setLastBattleConfig(cfg);
       setReturnFromCreator(false);
       writeStoredSimBattle(cfg);
-      go({
-        page: 'game',
-        skin: DEFAULT_SKIN,
-        preset: cfg.preset,
-        cp: 'combat',
-        seed: cfg.seed,
-        lang,
-        ui: true,
-        dev: false,
-        sim: true,
-      });
+      go(
+        {
+          page: 'game',
+          skin: DEFAULT_SKIN,
+          preset: cfg.preset,
+          cp: 'combat',
+          seed: cfg.seed,
+          lang,
+          ui: true,
+          dev: false,
+          sim: true,
+        },
+        false,
+        { config: cfg, customMap },
+      );
     },
     [go],
   );
@@ -256,13 +361,19 @@ function App() {
   const onExitGame = useCallback(() => {
     const r = current.current;
     setInitialSave(undefined);
-    setBattleConfig(undefined);
     if (r.page === 'game' && r.sim) {
       go({ page: 'battle', lang: r.lang });
     } else {
       go({ page: 'hub', lang: r.lang, credits: false });
     }
   }, [go]);
+
+  if (route.page === 'exams')
+    return (
+      <Suspense fallback={null}>
+        <ExamBoard audio={audio} lang={route.lang} onBack={toHub} onLang={(lang) => go({ ...route, lang }, true)} />
+      </Suspense>
+    );
 
   if (route.page === 'creator')
     return (
@@ -331,7 +442,6 @@ function App() {
         onCredits={(credits) => go({ ...route, credits })}
         onPlay={(preset, cp, scenario) => {
           setInitialSave(undefined);
-          setBattleConfig(undefined);
           writeStoredSimBattle(undefined);
           go({
             page: 'game',
@@ -346,19 +456,38 @@ function App() {
         }}
         onContinue={onContinue}
         onSimulator={toBattle}
+        onTower={() => go({ page: 'tower', lang: route.lang })}
+        onMapEditor={() => go({ page: 'map-editor', lang: route.lang })}
+        onExams={() => go({ page: 'exams', lang: route.lang })}
         onCreator={toCreator}
       />
+    );
+
+  if (route.page !== 'game')
+    return (
+      <Suspense fallback={null}>
+        <AcademyScreen
+          key={route.page}
+          page={route.page}
+          lang={route.lang}
+          audio={audio}
+          onBack={toHub}
+          onLang={(lang) => go({ ...route, lang }, true)}
+        />
+      </Suspense>
     );
 
   return (
     <Suspense fallback={null}>
       <GameHost
+        key={navigation}
         audio={audio}
         route={route}
+        customMap={battle?.customMap}
         {...(initialSave ? { initialSave } : {})}
-        {...(battleConfig ? { battleConfig } : {})}
+        battleConfig={battle?.config}
         onBattleRestart={(config) => {
-          setBattleConfig(config);
+          setPage((prev) => ({ ...prev, battle: { ...prev.battle, config } }));
           setLastBattleConfig(config);
           writeStoredSimBattle(config);
         }}
@@ -381,9 +510,9 @@ if (container) {
   const lang = query.get('lang') === 'en' ? 'en' : 'ru';
   container.__lpRoot.render(
     <ErrorBoundary onReset={() => window.location.assign(window.location.pathname)}>
-      {page === 'dm' || page === 'dm-projector' ? (
+      {page === 'dm-projector' ? (
         <Suspense fallback={null}>
-          {page === 'dm' ? <DmDesk lang={lang} /> : <DmProjector id={query.get('desk') ?? ''} lang={lang} />}
+          <DmProjector id={query.get('desk') ?? ''} lang={lang} />
         </Suspense>
       ) : (
         <App />

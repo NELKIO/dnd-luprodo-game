@@ -76,6 +76,8 @@ export function removeStatusEffect(
               : {}),
           },
           content,
+          ctx.hooks?.session,
+          out,
         );
         emit(draft, out, { t: 'roll', roll });
         if (roll.outcome === 'success' || roll.outcome === 'critSuccess') {

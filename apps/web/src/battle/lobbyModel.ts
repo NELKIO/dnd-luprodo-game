@@ -24,7 +24,7 @@ import {
   sanitizeCharacterName,
   type TeamSide,
 } from '@luprodo/game';
-import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules } from '@luprodo/rules';
+import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules, type MapDef } from '@luprodo/rules';
 
 export const BATTLE_MODES: readonly BattleMode[] = ['pve', 'pvp', 'coop', 'spectate'] as const;
 export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
@@ -46,6 +46,7 @@ export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
 export interface ArenaInfo {
   id: string;
   nameKey: string;
+  customMap?: MapDef;
   indoor: boolean;
   size: { w: number; d: number };
   defaultAtmosphere: 'sakura' | 'twilight';
@@ -250,12 +251,15 @@ export function resolveArenas(content: ContentBundle): ArenaInfo[] {
     const map = byId.get(id);
     if (!map) continue;
     const meta = ARENA_META_MAP.get(id);
+    const { timeOfDay } = map.lighting;
     result.push({
       id,
       nameKey: meta?.nameKey ?? map.name,
+      ...(id.startsWith('custom_') ? { customMap: content.maps[id] } : {}),
       indoor: meta?.indoor ?? false,
       size: meta?.size ?? map.size,
-      defaultAtmosphere: meta?.defaultAtmosphere ?? 'sakura',
+      defaultAtmosphere:
+        meta?.defaultAtmosphere ?? (timeOfDay === 'dusk' || timeOfDay === 'night' ? 'twilight' : 'sakura'),
       spawnCapacity: map.spawnCapacity,
     });
   }
@@ -404,16 +408,19 @@ export function makeArchetypeSlot(
   return makeCustomSlot(config, team, draft, localizedName ?? draft.name);
 }
 
-/** Стартовая готовая к запуску конфигурация: 2 героя против тематического отряда на первой арене (`academyHall`). */
+/** Стартовая конфигурация: до 2 героев против тематического отряда (по умолчанию — `academyHall`). */
 export function createInitialBattleConfig(
   content: ContentBundle,
   customRoster: readonly CharacterDraft[] = [],
+  arenaId?: string,
 ): BattleConfig {
   const arenas = resolveArenas(content);
-  const firstArena = arenas[0];
+  const arena = arenaId === undefined ? arenas[0] : arenas.find((a) => a.id === arenaId);
+  const caps = arenaCaps(arena);
+  const heroCount = Math.min(2, caps.alpha);
   const base: BattleConfig = {
-    arenaId: firstArena?.id ?? 'academyHall',
-    preset: firstArena?.defaultAtmosphere ?? 'sakura',
+    arenaId: arena?.id ?? arenaId ?? 'academyHall',
+    preset: arena?.defaultAtmosphere ?? 'sakura',
     mode: 'pve',
     seed: 'academy-1024',
     houseRules: { ...DEFAULT_HOUSE_RULES },
@@ -422,7 +429,7 @@ export function createInitialBattleConfig(
   };
 
   // Команда Альфа: до 2 сохранённых персонажей или стартовая пара героев (Селена Вейс + Рия Алая).
-  const initialCustom = customRoster.slice(0, 2);
+  const initialCustom = customRoster.slice(0, heroCount);
   if (initialCustom.length > 0) {
     for (const draft of initialCustom) {
       base.alpha.push(makeCustomSlot(base, 'alpha', draft));
@@ -434,7 +441,7 @@ export function createInitialBattleConfig(
       ...BATTLE_HERO_PRESETS.map((h) => h.templateId).filter(
         (id) => !preferredIds.includes(id) && content.creatures[id],
       ),
-    ].slice(0, 2);
+    ].slice(0, heroCount);
     for (const templateId of picked) {
       base.alpha.push(makeTemplateSlot(base, 'alpha', templateId));
     }
@@ -446,15 +453,26 @@ export function createInitialBattleConfig(
   }
   const preset = listEncounterPresets(content)[0];
   if (preset) {
-    for (const templateId of preset.templateIds) {
+    for (const templateId of preset.templateIds.slice(0, caps.beta)) {
       base.beta.push(makeTemplateSlot(base, 'beta', templateId));
     }
   } else {
     const firstEnemy = listAvailableEnemies(content)[0];
-    if (firstEnemy) base.beta.push(makeTemplateSlot(base, 'beta', firstEnemy.templateId));
+    if (firstEnemy && caps.beta > 0) base.beta.push(makeTemplateSlot(base, 'beta', firstEnemy.templateId));
   }
 
   return base;
+}
+
+export function canPlayBell({ arenaId, mode }: BattleConfig) {
+  return arenaId === 'astralBridge' && (mode === 'pvp' || mode === 'pve');
+}
+
+export function setBell(config: BattleConfig, enabled: boolean): BattleConfig {
+  const next = { ...config };
+  if (enabled && canPlayBell(config)) next.objective = config.objective ?? { kind: 'bell' };
+  else delete next.objective;
+  return next;
 }
 
 /** Смена арены с обрезкой команд по вместимости спавнов и опциональным автоподбором Отряда Б под новую арену. */
@@ -472,6 +490,7 @@ export function applyArena(
     alpha: config.alpha.slice(0, caps.alpha),
     beta: config.beta.slice(0, caps.beta),
   };
+  if (!canPlayBell(next)) delete next.objective;
   if (opts?.autoMatchBeta && next.alpha.length > 0) {
     return autoMatchBetaTeam(next, content, { variation: 0 });
   }
@@ -480,7 +499,7 @@ export function applyArena(
 
 /** Смена режима боя с умным переназначением контроллеров всех слотов. */
 export function applyBattleMode(config: BattleConfig, mode: BattleMode): BattleConfig {
-  return {
+  const next: BattleConfig = {
     ...config,
     mode,
     alpha: config.alpha.map((slot, i) => ({
@@ -492,6 +511,8 @@ export function applyBattleMode(config: BattleConfig, mode: BattleMode): BattleC
       controller: defaultControllerFor(mode, 'beta', i),
     })),
   };
+  if (!canPlayBell(next)) delete next.objective;
+  return next;
 }
 
 /** Применить готовый пресет противников к команде Бета. */

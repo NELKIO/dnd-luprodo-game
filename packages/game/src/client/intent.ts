@@ -82,6 +82,7 @@ export interface Analysis {
   visionCones?: OverlayState['visionCones'];
   click: Command[];
   addTarget?: string;
+  castFrom?: Vec3;
   select?: string;
   inspect?: string;
   loot?: ContainerRef;
@@ -312,7 +313,7 @@ function computeVisionCones(
   pick: PickResult | undefined,
   path: OverlayState['path'] | undefined,
   visionOverlay: boolean | undefined,
-): OverlayState['visionCones'] {
+) {
   if (s.mode === 'dialogue' || s.mode === 'ended') return undefined;
   const isHideTargeting =
     mode.kind === 'targeting' && (mode.choice.action === 'hide' || mode.choice.action === 'cunningHide');
@@ -323,17 +324,26 @@ function computeVisionCones(
   const checkPoints: Vec3[] = [];
   if (actor && actor.life.state === 'alive') checkPoints.push(actor.pos);
   if (path && path.points.length >= 2) {
-    const end = path.points[path.points.length - 1];
-    if (end) checkPoints.push(end);
-    // Проверяем также промежуточные точки пути, чтобы подсветить конус при пересечении его маршрутом.
-    for (let i = 1; i + 1 < path.points.length; i++) {
-      const pt = path.points[i];
-      if (pt) checkPoints.push(pt);
+    for (const [i, p] of path.points.entries()) {
+      const prev = path.points[i - 1];
+      if (prev) {
+        const n = Math.ceil(Math.hypot(p.x - prev.x, p.y - prev.y, p.z - prev.z) / 0.5);
+        for (let j = 1; j < n; j++) {
+          const f = j / n;
+          checkPoints.push({
+            x: prev.x + f * (p.x - prev.x),
+            y: prev.y + f * (p.y - prev.y),
+            z: prev.z + f * (p.z - prev.z),
+          });
+        }
+      }
+      checkPoints.push(p);
     }
   } else if ((mode.kind === 'select' || mode.kind === 'move') && pick?.point && !pick.entity) {
     checkPoints.push(pick.point);
   }
 
+  let first = Infinity;
   const cones: NonNullable<OverlayState['visionCones']> = [];
   for (const e of Object.values(s.entities)) {
     if (e.life.state !== 'alive' || e.fled) continue;
@@ -343,12 +353,13 @@ function computeVisionCones(
     if (range <= 0) continue;
     const points = computeVisionConePolygon(view, e.pos, e.facing, range);
     if (points.length < 3) continue;
-    const alert = checkPoints.some((pt) =>
+    const risk = checkPoints.findIndex((pt) =>
       isPointInVisionCone(view, e, pt, range, VISION_CONE_HALF_ANGLE, { state: s, content: ctx.content }),
     );
-    cones.push({ entityId: e.id, points, ...(alert ? { alert: true } : {}) });
+    if (risk >= 0) first = Math.min(first, risk);
+    cones.push({ entityId: e.id, points, ...(risk >= 0 ? { alert: true } : {}) });
   }
-  return cones;
+  return { cones, risk: path && checkPoints[first] };
 }
 
 export function analyze(input: AnalyzeInput): Analysis {
@@ -356,7 +367,13 @@ export function analyze(input: AnalyzeInput): Analysis {
   const { s, ctx, mode, actor: id, pick, visionOverlay } = input;
   const actor = s.entities[mode.kind === 'targeting' || mode.kind === 'move' ? mode.actor : (id ?? '')];
   const visionCones = computeVisionCones(s, ctx, mode, actor, pick, out.path, visionOverlay);
-  if (visionCones) out.visionCones = visionCones;
+  if (visionCones) {
+    out.visionCones = visionCones.cones;
+    if (visionCones.risk) {
+      out.markers.push({ at: visionCones.risk, kind: 'invalid' });
+      out.hover?.warnings.push({ kind: 'visionRisk', text: { key: 'ui.warning.visionRisk' }, at: [visionCones.risk] });
+    }
+  }
   return out;
 }
 
@@ -369,6 +386,8 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
   const out: Analysis = { hover: null, cursor: 'default', highlights: [], markers: [], rangeRings: [], click: [] };
   if (!actor || s.mode === 'dialogue' || s.mode === 'ended') return out;
   if (turn?.actorId === actor.id) out.rangeRings.push({ center: actor.pos, radius: budget, kind: 'move' });
+  const castFrom = mode.kind === 'targeting' ? mode.castFrom : undefined;
+  const plannedWalk = castFrom && adapter.planPath(s, actor.id, castFrom, ctx);
   const hasPick = !!(pick && (pick.entity || pick.prop || pick.point));
   const rawArmed = mode.kind === 'targeting' ? content.actions[mode.choice.action] : undefined;
   const armedDef = mode.kind === 'targeting' && rawArmed ? effectiveAction(rawArmed, mode.choice, actor) : undefined;
@@ -388,9 +407,20 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         }
         const primary = armedDef.id === 'chainLightning' && mode.picked[0] ? s.entities[mode.picked[0]] : undefined;
         if (Number.isFinite(range.long))
-          out.rangeRings.push({ center: primary?.pos ?? actor.pos, radius: primary ? 9 : range.long, kind: 'action' });
+          out.rangeRings.push({
+            center: primary?.pos ?? castFrom ?? actor.pos,
+            radius: primary ? 9 : range.long,
+            kind: 'action',
+          });
       }
       for (const eid of new Set(mode.picked)) out.highlights.push({ entity: eid, kind: 'target' });
+      if (plannedWalk)
+        out.path = {
+          points: plannedWalk.points,
+          total: plannedWalk.length,
+          reachableUpTo: plannedWalk.points.length - 1,
+          warnOA: knownProvocations(s, actor, plannedWalk.points, content, map).map((r) => r.at),
+        };
       if (!armedSelf) return out;
     } else {
       return out;
@@ -515,7 +545,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         Number.isFinite(radius) &&
         !out.rangeRings.some((r) => r.kind === 'action' && Math.abs(r.radius - radius) < EPS)
       )
-        out.rangeRings.push({ center: primary?.pos ?? a.pos, radius, kind: 'action' });
+        out.rangeRings.push({ center: primary?.pos ?? castFrom ?? a.pos, radius, kind: 'action' });
     }
     if (def.id === 'dash' || def.id === 'cunningDash') {
       const speed = queries.speed(s, a.id, content);
@@ -544,10 +574,16 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
       else if (prop) spec = { props: [prop.id], ...(picked.length ? { entities: picked } : {}) };
       else return done('invalid', [{ code: 'noTarget' }]);
     } else if (point) spec = { point: ground(point) };
-    const plan = adapter.planTargets(s, a.id, def, spec, ctx, choice);
-    const base = adapter.actionReasons(s, a.id, def.id, content, choice, ctx.map);
+    let from = castFrom ?? a.pos;
+    let castState = castFrom ? atPosition(s, a, castFrom) : s;
+    let plan = adapter.planTargets(castState, a.id, def, spec, ctx, choice);
+    const base = adapter.actionReasons(castState, a.id, def.id, content, choice, ctx.map);
     let reasons = [...base, ...plan.reasons.filter((r) => !base.some((b) => b.code === r.code))];
-    let from = a.pos;
+    if (castFrom) {
+      if (!plannedWalk) return done('invalid', [{ code: 'noPath' }]);
+      reasons.push(...showPath(plannedWalk));
+      out.click.push(move(castFrom));
+    }
     const target = t.type === 'creature' ? entity : undefined;
     if (
       target &&
@@ -561,6 +597,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
     const isPointSpec = t.type === 'point' || (t.type === 'area' && t.origin === 'point');
     if (
       !comparingShots &&
+      !castFrom &&
       reasons.length &&
       reasons.every((r) => ['tooFar', 'outOfRange', 'noLineOfSight'].includes(r.code))
     ) {
@@ -587,14 +624,18 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         }
       }
     }
+    if (from !== a.pos && !castFrom) {
+      castState = atPosition(s, a, from);
+      plan = adapter.planTargets(castState, a.id, def, spec, ctx, choice);
+      reasons.push(...plan.reasons);
+    }
     for (const { code } of reasons) {
       if (code === 'tooFar' || code === 'outOfRange')
         hover.warnings.push({ kind: 'outOfRange', text: { key: 'ui.warning.outOfRange', params: { m: range.long } } });
       if (code === 'noLineOfSight')
         hover.warnings.push({ kind: 'noLineOfSight', text: { key: 'ui.warning.noLineOfSight' } });
     }
-    const attack =
-      target && attackPreview(atPosition(s, a, from), { ...a, pos: from }, target, def, ctx, choice.itemId);
+    const attack = target && attackPreview(castState, { ...a, pos: from }, target, def, ctx, choice.itemId);
     if (attack?.weapon?.def) {
       hover.weapon = {
         name: { key: attack.weapon.def.name },
@@ -616,8 +657,8 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
       }
     }
     const res = def.resolution;
-    let factor = needed;
-    let focus = target?.id ?? plan.targets[0];
+    const area = t.type === 'area';
+    const focus = target?.id ?? (entity && plan.targets.includes(entity.id) ? entity.id : plan.targets[0]);
     const applied: ActiveModifier[] = [];
     const alliesInArea =
       t.type === 'area'
@@ -630,13 +671,12 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
       ? queries.protectedAllyCount(s, a.id, content, def, choice.slotLevel)
       : 0;
     if (attack && target) {
-      const { cover, coverAc, elevation, long, pinned, heavy, chance, count } = attack;
+      const { cover, coverAc, elevation, long, pinned, heavy, chance } = attack;
       hover.hitChance = chance;
       hover.cover = cover;
       hover.highGround = elevation > 0;
       if (pinned) hover.pinned = true;
       if (heavy) hover.heavyDisadvantage = true;
-      factor = chance * count * needed;
       if (coverAc && cover !== 'none')
         hover.modifiers.push({
           label: { key: `rules.glossary.cover.${cover}.name` },
@@ -660,32 +700,44 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         hover.modifiers.push({ label: { key: 'ui.mod.heavy' }, mode: 'disadvantage' });
       }
       applied.push(...attack.applied);
-    } else if (res.kind === 'save') {
-      const dc = adapter.dcOf(s, a.id, res.dc, content);
-      focus = entity && plan.targets.includes(entity.id) ? entity.id : plan.targets[0];
-      const victim = focus ? s.entities[focus] : undefined;
+    }
+    const saveFor = (id: string | undefined) => {
+      if (res.kind !== 'save') return;
+      const dc = adapter.dcOf(castState, a.id, res.dc, content);
+      const victim = id ? castState.entities[id] : undefined;
       const ability =
         res.orAbility &&
-        focus &&
-        queries.saveBonus(s, focus, content, res.orAbility) > queries.saveBonus(s, focus, content, res.ability)
+        id &&
+        queries.saveBonus(castState, id, content, res.orAbility) >
+          queries.saveBonus(castState, id, content, res.ability)
           ? res.orAbility
           : res.ability;
       const cover =
         ability === 'dex' && victim && def.id !== 'sacredFlame'
-          ? coverBonus(coverAgainst(s, ctx.map, plan.origin, victim, [a.id]))
+          ? coverBonus(coverAgainst(castState, ctx.map, plan.origin, victim, [a.id]))
           : 0;
-      if (cover)
+      if (cover && id === focus && !area)
         hover.modifiers.push({
           label: { key: cover === 5 ? 'rules.glossary.cover.threeQuarters.name' : 'rules.glossary.cover.half.name' },
           value: cover,
         });
-      const protectedAlly = focus && alliesInArea.slice(0, protectedCount).includes(focus);
+      const protectedAlly = id && alliesInArea.slice(0, protectedCount).includes(id);
       const failChance = protectedAlly
         ? 0
-        : focus
-          ? queries.saveFailureChance(s, focus, content, ability, dc, cover, def.id, a.id, applied)
+        : id
+          ? queries.saveFailureChance(
+              castState,
+              id,
+              content,
+              ability,
+              dc,
+              cover,
+              def.id,
+              a.id,
+              !area && id === focus ? applied : [],
+            )
           : 1 - successChance(0, dc, 'normal');
-      hover.save = { ability, dc, failChance };
+      if (id === focus) hover.save = { ability, dc, failChance };
       const tagsOf = (c: Creature) => [
         ...(content.creatures[c.templateId]?.tags ?? []),
         ...collectModifiers(s, c.id, content, { unconditionalOnly: true }).flatMap(({ mod }) =>
@@ -702,8 +754,14 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         !activeStatusIds(victim, content, s).has('incapacitated') &&
         victimTags.includes('evasion');
       const warded = spellCircle(def) !== undefined && victimTags.includes('circleWard');
-      factor = protectedAlly ? 0 : evasion ? failChance / 2 : failChance + (half && !warded ? (1 - failChance) / 2 : 0);
-    }
+      const factor = protectedAlly
+        ? 0
+        : evasion
+          ? failChance / 2
+          : failChance + (half && !warded ? (1 - failChance) / 2 : 0);
+      return { chance: failChance, factor };
+    };
+    const focusSave = saveFor(focus);
     for (const entry of applied) {
       const { mod, source, owner } = entry;
       const label = { key: entry.label };
@@ -725,19 +783,36 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           });
       }
     }
-    const dmg = damageOf(s, content, a.id, def, focus, choice.slotLevel, choice.itemId);
-    if (dmg) {
-      const parts = damageComponentsOf(s, content, a.id, def, focus, choice.slotLevel, choice.itemId) ?? [dmg];
+    const dmg = damageOf(castState, content, a.id, def, focus, choice.slotLevel, choice.itemId);
+    const forecast = (id: string | undefined, count: number) => {
+      const victim = id ? castState.entities[id] : undefined;
+      const hit =
+        id === focus
+          ? attack
+          : victim && attackPreview(castState, { ...a, pos: from }, victim, def, ctx, choice.itemId);
+      const save = id === focus ? focusSave : saveFor(id);
+      const chance = save?.chance ?? hit?.chance ?? 1;
+      const factor = (save?.factor ?? chance) * (hit?.count ?? 1);
+      const parts = damageComponentsOf(castState, content, a.id, def, id, choice.slotLevel, choice.itemId);
+      if (!parts) return { chance };
       let expected = 0;
       for (const part of parts) {
-        const r = focus ? resistanceOf(s, focus, part.type, content, a.id, { action: def.id }) : undefined;
+        const r = id ? resistanceOf(castState, id, part.type, content, a.id, { action: def.id }) : undefined;
         const mult = r?.immune ? 0 : (r?.resist ? 0.5 : 1) * (r?.vulnerable ? 2 : 1);
         const diceAvg = parseDice(part.dice).reduce((sum, d) => sum + (d.count * (d.sides + 1)) / 2, 0);
-        const critBonus = attack ? attack.crit * attack.count * needed * diceAvg : 0;
-        expected += Math.max(0, part.avg * factor + critBonus) * mult;
+        const critBonus = hit ? hit.crit * hit.count * diceAvg : 0;
+        expected += Math.max(0, part.avg * factor + critBonus) * mult * count;
       }
-      hover.expectedDamage = { ...dmg, expected };
-    }
+      return { chance, expected };
+    };
+    if ((area || needed > 1) && (dmg || res.kind === 'save')) {
+      const counts = new Map<string, number>();
+      for (const id of plan.targets) counts.set(id, (counts.get(id) ?? 0) + 1);
+      const rows = [...counts].map(([id, count]) => ({ id, name: nameOf(s, id), count, ...forecast(id, count) }));
+      const total = rows.reduce((sum, row) => sum + (row.expected ?? 0), 0);
+      hover.forecast = { kind: area ? 'area' : 'volley', rows, ...(dmg ? { total } : {}) };
+      if (dmg) hover.expectedDamage = { ...dmg, expected: total };
+    } else if (dmg) hover.expectedDamage = { ...dmg, expected: forecast(focus, 1).expected ?? 0 };
     hover.heal = healOf(s, content, a.id, def, choice.slotLevel);
     const kind = reasons.length ? 'invalid' : 'target';
     if (selfConfirm) {
@@ -770,8 +845,11 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           : 'use';
     hover.preview.push({ key: `ui.preview.${verb}`, params: { action: actionName(content, def.id) } });
     remaining();
-    if (!reasons.length && target && needed > picked.length + 1) out.addTarget = target.id;
-    else out.click.push({ t: 'useAction', actor: a.id, ...choice, targets: spec });
+    if (!reasons.length && target && needed > picked.length + 1) {
+      out.addTarget = target.id;
+      if (from !== a.pos) out.castFrom = from;
+      out.click = [];
+    } else out.click.push({ t: 'useAction', actor: a.id, ...choice, targets: spec });
     return done(def.spell ? 'cast' : def.tags.includes('harmful') ? 'attack' : 'use', reasons);
   }
   if (mode.kind === 'targeting') return targeting(actor, mode.choice, mode.picked, mode.needed);

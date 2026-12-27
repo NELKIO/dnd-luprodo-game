@@ -4,6 +4,8 @@
 import type { Command, CommandResult, CompiledMap, ContentBundle, GameState } from '@luprodo/rules';
 import { emit } from '@luprodo/rules';
 import { applyWithAiReactions } from '../ai/brain';
+import { bellController } from '../battle/bellObjective';
+import { applyBellCommand } from '../battle/bellTurns';
 import { matchSide } from '../control';
 
 /** Unlike the campaign, a match ends when either side cannot continue (including stable, downed PCs). */
@@ -13,7 +15,8 @@ export function applySessionCommand(
   content: ContentBundle,
   map: CompiledMap,
 ): CommandResult {
-  const result = applyWithAiReactions(state, cmd, content, map);
+  const bell = state.scenarioId === 'battle-sim:astralBridge' && state.flags['bell.active'] === true;
+  const result = bell ? applyBellCommand(state, cmd, content, map) : applyWithAiReactions(state, cmd, content, map);
   if (!result.ok || !state.scenarioId?.startsWith('battle-sim:')) return result;
   const next = result.state;
   const hasAlive = (originalFaction: 'party' | 'hostile') =>
@@ -24,6 +27,7 @@ export function applySessionCommand(
     delete next.combat;
     emit(next, result.events, { t: 'combatEnded', result: hasAlive('party') ? 'victory' : 'defeat' });
   }
+  if (bell && next.combat) next.flags['bell.controller'] = bellController(next, content);
   const end = result.events.find((e) => e.t === 'combatEnded');
   if (end) {
     if (end.result === 'victory' && !hasAlive('party')) end.result = 'defeat';
@@ -35,7 +39,8 @@ export function applySessionCommand(
         const side = matchSide(c);
         return !c.summon && side.faction === 'hostile' && side.controller !== 'ai';
       });
-    next.flags['scene.outcome'] = betaWon ? 'betaVictory' : end.result;
+    next.flags['scene.outcome'] =
+      betaWon || (bell && next.flags['scene.outcome'] === 'betaVictory') ? 'betaVictory' : end.result;
   }
   return result;
 }

@@ -13,9 +13,10 @@ import {
   validateBattleConfig,
   validCommand,
 } from '@luprodo/game';
-import type { Command, GameEvent, GameState } from '@luprodo/rules';
+import type { Command, CompiledMap, GameEvent, GameState } from '@luprodo/rules';
 import type { AuthorityEngine } from 'hostless';
 import { appContent } from '../content';
+import { parseChalkPacket } from './chalkMarks';
 import { applyBattleMode, arenaCaps, createInitialBattleConfig, nextSlotId, resolveArenas } from './lobbyModel';
 
 const MAX_MATCH_HISTORY = 240;
@@ -39,6 +40,28 @@ export type OnlineRoomAction =
   | { t: 'command' | 'aiStep' | 'skip'; matchId: number; step: number; cmd: Command };
 
 export const playerFor = (seat: number) => `seat:${seat}`;
+/** Ephemeral channel only. Never accept this as a journalled OnlineRoomAction. */
+export function chalkPlayer(doc: OnlineRoomDoc, seat: number) {
+  const { config, members, status } = doc.lobby;
+  const playerId = playerFor(seat);
+  if (
+    config.mode !== 'coop' ||
+    status !== 'playing' ||
+    doc.offline.includes(playerId) ||
+    !config.alpha.some((s) => s.controller === playerId)
+  )
+    return;
+  return members.find((m) => m.playerId === playerId && m.team === 'alpha');
+}
+
+export function validateChalk(doc: OnlineRoomDoc, seat: number, raw: unknown, map: CompiledMap) {
+  const player = chalkPlayer(doc, seat);
+  const round = doc.match?.state.combat?.round;
+  if (!player || !round) return;
+  const packet = parseChalkPacket(raw, doc.matchId, round, map);
+  if (packet) return { packet, player };
+}
+
 export function activeOwner(state: GameState) {
   const id = state.pendingReaction?.who ?? state.combat?.turn.actorId;
   return id && state.entities[id]?.controller;
@@ -99,6 +122,7 @@ function configure(doc: OnlineRoomDoc, config: BattleConfig, members = doc.lobby
   if (
     !arena ||
     config.localPlayerId !== undefined ||
+    config.objective !== undefined ||
     !['pvp', 'coop'].includes(config.mode) ||
     config.alpha.length > caps.alpha ||
     config.beta.length > caps.beta
@@ -165,7 +189,7 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
       if (typeof a !== 'object' || a === null || Array.isArray(a) || !('t' in a) || typeof a.t !== 'string')
         return false;
       try {
-        return JSON.stringify(a).length <= 128000;
+        return a.t !== 'chalkMark' && JSON.stringify(a).length <= 128000;
       } catch {
         return false;
       }

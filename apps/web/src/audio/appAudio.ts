@@ -1,40 +1,21 @@
 import type { GameSession } from '@luprodo/game';
 import type { GameState } from '@luprodo/rules';
 import type { UiSettings } from '@luprodo/ui';
+import { setAudioSettings } from './audioSettings';
 import type { SfxKind } from './effects';
-import { DEFAULT_VOLUMES, GameAudio } from './gameAudio';
+import { GameAudio } from './gameAudio';
 import type { MusicTheme } from './music';
 import type { Atmosphere } from './synth';
 
-// UiSettings has three sliders, not a mute checkbox. Keep the extra bit outside UiSettings.
-export const AUDIO_SETTINGS_KEY = 'luprodo.audio.v1';
+export { AUDIO_SETTINGS_KEY } from './audioSettings';
 export function createAppAudio() {
-  try {
-    const saved = JSON.parse(window.localStorage.getItem(AUDIO_SETTINGS_KEY) ?? 'null');
-    const volume = saved?.volume ?? saved;
-    const numeric = (k: keyof UiSettings['volume']) => (Number.isFinite(volume?.[k]) ? volume[k] : DEFAULT_VOLUMES[k]);
-    return new GameAudio({
-      volumes: {
-        master: numeric('master'),
-        music: numeric('music'),
-        sfx: numeric('sfx'),
-        muted: saved?.muted === true,
-      },
-    });
-  } catch {
-    return new GameAudio();
-  }
+  return new GameAudio({ followSettings: true });
 }
 export function saveAudioSettings(audio: GameAudio, settings: Pick<UiSettings, 'volume'>) {
   const prev = audio.getVolumes();
   const changed = (['master', 'music', 'sfx'] as const).some((k) => settings.volume[k] !== prev[k]);
   audio.applySettings(settings, prev.muted && !changed);
-  try {
-    const { muted, ...volume } = audio.getVolumes();
-    window.localStorage.setItem(AUDIO_SETTINGS_KEY, JSON.stringify({ volume, muted }));
-  } catch {
-    /* private browsing: keep in memory */
-  }
+  setAudioSettings(audio.getVolumes());
 }
 
 const CONTROL = 'button,[role="tab"],[role="button"],a[href],select,input[type="checkbox"],input[type="radio"]';
@@ -89,26 +70,60 @@ export function attachUiSounds(doc: Document, audio: GameAudio) {
   };
 }
 
-export function gameTheme(state: Readonly<GameState>, cr: (template: string) => number, outcome?: string): MusicTheme {
-  if (state.mode === 'ended') return (outcome ?? state.flags['scene.outcome']) === 'defeat' ? 'defeat' : 'victory';
-  if (!state.combat) return 'exploration';
+export interface GameScore {
+  theme: MusicTheme;
+  intensity: number;
+}
+
+/** Boss orchestration is independent of danger: a party can be in trouble even against goblins. */
+function classifyScore(
+  state: Readonly<GameState>,
+  cr: (template: string) => number,
+  outcome?: string,
+  legacy = false,
+): GameScore {
+  if (state.mode === 'ended')
+    return { theme: (outcome ?? state.flags['scene.outcome']) === 'defeat' ? 'defeat' : 'victory', intensity: 0 };
+  if (!state.combat) return { theme: 'exploration', intensity: 0 };
   let hp = 0;
   let max = 0;
+  let threats = 0;
+  let weakest = 1;
+  let boss =
+    state.scenarioId === 'stage0-tournament' ||
+    state.flags?.['scene.phase'] === 'final' ||
+    state.flags?.['boss.phase'] === 'final';
   for (const { entityId } of state.combat.order) {
     const c = state.entities[entityId];
     if (!c || c.fled || c.summon) continue;
-    if (
-      c.faction === 'hostile' &&
-      c.life.state === 'alive' &&
-      (/usurperKing|eclipseArchmage|caravanCaptain|rivalCaptain/i.test(c.templateId) || cr(c.templateId) >= 3)
-    )
-      return 'combat-boss';
-    if (c.faction === 'party') {
+    if (c.faction === 'hostile' && c.life.state === 'alive') {
+      const rank = cr(c.templateId);
+      if (/usurperKing|eclipseArchmage|caravanCaptain|rivalCaptain/i.test(c.templateId) || rank >= (legacy ? 3 : 10))
+        boss = true;
+      threats += 1 + Math.min(rank, 10) * 0.15;
+    }
+    if (c.faction === 'party' && c.hp.max > 0) {
       hp += c.hp.current;
       max += c.hp.max;
+      weakest = Math.min(weakest, c.hp.current / c.hp.max);
     }
   }
-  return max > 0 && hp / max <= 0.3 ? 'combat-boss' : 'combat';
+  const health = max > 0 ? hp / max : 1;
+  const danger = Math.max(1 - health, (1 - weakest) * 0.64);
+  const pressure = Math.min(0.38, threats * 0.045 + Math.max(0, (state.combat.round ?? 1) - 1) * 0.04);
+  return {
+    theme: boss || (legacy && health <= 0.3) ? 'combat-boss' : 'combat',
+    intensity: Math.min(1, danger * 1.24 + pressure),
+  };
+}
+
+export function gameScore(state: Readonly<GameState>, cr: (template: string) => number, outcome?: string): GameScore {
+  return classifyScore(state, cr, outcome);
+}
+
+/** Preserve the original coarse CR 3 / last-stand classifier for existing consumers. */
+export function gameTheme(state: Readonly<GameState>, cr: (template: string) => number, outcome?: string): MusicTheme {
+  return classifyScore(state, cr, outcome, true).theme;
 }
 
 /** Subscribe to presented impacts, not just authoritative state (which can run ahead of animations). */
@@ -116,6 +131,9 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
   const cr = (id: string) => session.content.creatures[id]?.cr ?? 0;
   let returnTimer: ReturnType<typeof setTimeout> | undefined;
   let strideTimer: ReturnType<typeof setTimeout> | undefined;
+  // The renderer presents the final roll at contact. Its earlier revisions may still
+  // arrive as a separate fallback packet when the presentation queue drains.
+  const obsoleteRolls = new Set<number>();
   // One pair of boots for the party, even if several paths are being interpolated.
   function stride() {
     strideTimer = undefined;
@@ -126,16 +144,21 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
   function outcome(state: Readonly<GameState>) {
     return state.mode === 'ended' ? session.vm.endScreen()?.outcome : undefined;
   }
+  function score(s: Readonly<GameState>, atmosphere: Atmosphere | null) {
+    const { theme, intensity } = gameScore(s, cr, outcome(s));
+    audio.setIntensity(intensity);
+    audio.setScene(theme, atmosphere, s.mapId);
+  }
   function sync() {
     const s = session.getState();
     if (s.combat || s.mode === 'ended') {
       clearTimeout(returnTimer);
       returnTimer = undefined;
     }
-    if (returnTimer === undefined) audio.setScene(gameTheme(s, cr, outcome(s)), audio.getAtmosphere(), s.mapId);
+    if (returnTimer === undefined) score(s, audio.getAtmosphere());
   }
   const initial = session.getState();
-  audio.setScene(gameTheme(initial, cr, outcome(initial)), preset, initial.mapId);
+  score(initial, preset);
   // Simulator initiative is in initial history, not in the presentation queue.
   if (initial.combat?.round === 1 && initial.scenarioId?.startsWith('battle-sim:')) audio.playSfx('combatStart');
   const offState = session.subscribe(() => {
@@ -143,11 +166,20 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
   });
   const offPresentation = session.presentation.subscribe((p) => {
     if (p.phase !== 'start' && p.phase !== 'impact') {
+      obsoleteRolls.clear();
       if (session.presentation.isIdle()) sync();
       return;
     }
     const state = session.getState();
     if (p.phase === 'start') {
+      obsoleteRolls.clear();
+      const revisions = new Map<string, number>();
+      for (const e of p.events) {
+        if (e.t !== 'roll' || !e.roll.id) continue;
+        const previous = revisions.get(e.roll.id);
+        if (previous !== undefined) obsoleteRolls.add(previous);
+        revisions.set(e.roll.id, e.seq);
+      }
       if (state.combat) sync();
       if (
         strideTimer === undefined &&
@@ -158,7 +190,9 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
     }
     const end = p.phase === 'impact' && p.events.some((e) => e.t === 'combatEnded' || e.t === 'sceneEnded');
     const result = end ? outcome(state) : undefined;
-    audio.onEvents(p.events, {
+    const fresh =
+      p.phase === 'impact' && obsoleteRolls.size ? p.events.filter((e) => !obsoleteRolls.has(e.seq)) : p.events;
+    audio.onEvents(fresh, {
       phase: p.phase,
       state,
       localPlayerId,
@@ -183,12 +217,18 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
     if (next && next !== armed) audio.playSfx('uiSpellSelect');
     armed = next;
   });
-  return () => {
+  const offStop = audio.onStop(detach);
+  let detached = false;
+  function detach() {
+    if (detached) return;
+    detached = true;
+    offStop();
     offState();
     offPresentation();
     offIntent();
     offInput();
     clearTimeout(returnTimer);
     clearTimeout(strideTimer);
-  };
+  }
+  return detach;
 }

@@ -390,12 +390,19 @@ export function reactionPromptVM(
     return out;
   };
 
-  const optionLevels = (p.options ?? []).map(parseSlotLevel).filter((lv): lv is number => lv !== undefined);
+  // Portent options are stored die faces, not spell circles (including 10–20).
+  const slotFor = (id: string) => (p.reaction === 'portent' ? undefined : parseSlotLevel(id));
+  const optionLevels = (p.options ?? []).map(slotFor).filter((lv): lv is number => lv !== undefined);
   const defaultSlotLevel =
     optionLevels.length > 0 ? Math.min(...optionLevels) : def.id === 'hellishRebuke' ? 2 : (def.minSlotLevel ?? 1);
   const options = (p.options ?? []).map((o) => {
-    const lv = parseSlotLevel(o);
-    const optEffect = lv !== undefined ? extractEffectPreview(session, vms, state, p.who, def, res, lv) : undefined;
+    const lv = slotFor(o);
+    const optEffect =
+      p.reaction === 'portent'
+        ? { text: { key: 'ui.reaction.effect.setD20', params: { value: Number(o) } } }
+        : lv !== undefined
+          ? extractEffectPreview(session, vms, state, p.who, def, res, lv)
+          : undefined;
     return {
       id: o,
       label: lv !== undefined ? { text: roman(lv) } : { text: o },
@@ -403,9 +410,12 @@ export function reactionPromptVM(
       ...(optEffect ? { effect: optEffect } : {}),
     };
   });
-  const firstLevel = options[0] ? parseSlotLevel(options[0].id) : undefined;
+  const firstLevel = options[0] ? slotFor(options[0].id) : undefined;
   const changes = [...base, ...costChanges(firstLevel ?? defaultSlotLevel)];
-  const effect = extractEffectPreview(session, vms, state, p.who, def, res, defaultSlotLevel);
+  const effect =
+    p.reaction === 'portent'
+      ? options[0]?.effect
+      : extractEffectPreview(session, vms, state, p.who, def, res, defaultSlotLevel);
 
   let outcome: ReactionPromptVM['outcome'];
   if (roll?.kind === 'attack' && roll.target?.kind === 'AC' && (acAdd !== 0 || rollAdd !== 0)) {

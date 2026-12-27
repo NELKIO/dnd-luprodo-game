@@ -1,8 +1,10 @@
 import type { Lang, Translate } from '@luprodo/ui';
 import { useEffect, useState } from 'react';
 import { appContent, appT, portraitUrl } from '../content';
+import { dmLoc } from '../i18n/dmLoc';
 import { watchProjector } from './dmChannel';
-import type { PublicFrame, PublicRoll } from './dmTypes';
+import type { CaptionedDice, PublicFrame, PublicRoll } from './dmTypes';
+import { artUrl } from './spotlight';
 import './dm.css';
 
 export function RollLine({ t, roll }: { t: Translate; roll: PublicRoll }) {
@@ -10,6 +12,15 @@ export function RollLine({ t, roll }: { t: Translate; roll: PublicRoll }) {
   return (
     <span className="dm-roll-line">
       {t(`ui.dm.roll.${roll.caption}`)}: d20 [{roll.kept}] {mod < 0 ? '−' : '+'} {Math.abs(mod)} = <b>{roll.total}</b>
+    </span>
+  );
+}
+
+export function DiceLine({ t, roll, compact }: { t: Translate; roll: CaptionedDice; compact?: boolean }) {
+  const faces = compact && roll.dice.length > 10 ? `Σ ${roll.kept}` : roll.dice.join(' · ');
+  return (
+    <span className="dm-roll-line">
+      {t(`ui.dm.roll.${roll.caption}`)}: {roll.formula} [{faces}] = <b>{roll.total}</b>
     </span>
   );
 }
@@ -49,7 +60,16 @@ export function Projection({ frame, t }: { frame: PublicFrame | null; t: Transla
         <p>{t('ui.dm.preparing')}</p>
       </main>
     );
-  const { rows, revealedRoll } = frame;
+  const { rows, revealedRoll, revealedDice, handout } = frame;
+  if (handout) {
+    const src = artUrl(handout);
+    return (
+      <main className="dm-tv dm-spotlight">
+        {src && <img className={handout.panel ? 'dm-scene' : 'dm-portrait'} alt="" src={src} />}
+        {handout.title && <h1 data-long={handout.title.length > 48}>{handout.title}</h1>}
+      </main>
+    );
+  }
   const columns = rows.length > 8 ? 3 : rows.length > 4 ? 2 : 1;
   return (
     <main className="dm-tv" data-columns={columns}>
@@ -62,12 +82,17 @@ export function Projection({ frame, t }: { frame: PublicFrame | null; t: Transla
             {row.portrait ? <img alt="" src={portraitUrl(row.portrait)} /> : <span aria-hidden="true">♟</span>}
             <div>
               <h2>{row.alias}</h2>
-              <strong data-vitality={row.vitality}>{t(`ui.dm.${row.vitality}`)}</strong>
+              <strong data-vitality={row.vitality}>{dmLoc(t.lang, row.vitality)}</strong>
             </div>
             {row.visibleBadges.length > 0 && <Badges key={row.visibleBadges.join('-')} ids={row.visibleBadges} t={t} />}
           </li>
         ))}
       </ol>
+      {revealedDice && (
+        <div className="dm-banner dm-formula" role="status">
+          <DiceLine compact t={t} roll={revealedDice} />
+        </div>
+      )}
       {revealedRoll && (
         <div className="dm-banner" role="status">
           <RollLine t={t} roll={revealedRoll} />

@@ -10,8 +10,10 @@ import {
   attachUnlock,
   bindSessionAudio,
   GameAudio,
+  gameScore,
   isSfxKind,
   SFX_KINDS,
+  setAudioSettings,
   soundForAction,
   soundsForEvents,
   volumesFromSettings,
@@ -834,6 +836,258 @@ describe('combat transients and mix', () => {
     }
     bus.disconnect();
     expect(c.nodes.every((node) => node.disconnected)).toBe(true);
+  });
+});
+
+describe('adaptive score and transport', () => {
+  it('separates tempo-locked boss transitions from HP and encounter intensity', () => {
+    const hero = { faction: 'party', hp: { current: 20, max: 20 } };
+    const foe = { faction: 'hostile', life: { state: 'alive' }, templateId: 'champion', fled: false };
+    const state = {
+      mode: 'combat',
+      combat: { round: 1, order: [{ entityId: 'hero' }, { entityId: 'foe' }] },
+      entities: { hero, foe },
+      flags: {},
+    } as unknown as GameState;
+    const score = (cr = 9) => gameScore(state, () => cr);
+    const calm = score();
+    expect(calm.theme).toBe('combat');
+    hero.hp.current = 4;
+    expect(score().theme).toBe('combat');
+    expect(score().intensity).toBeGreaterThan(calm.intensity);
+    expect(score(10).theme).toBe('combat-boss');
+    foe.fled = true;
+    expect(score(16).theme).toBe('combat');
+    foe.fled = false;
+    hero.hp.current = 20;
+    if (state.combat) state.combat.round = 9;
+    expect(score().intensity).toBeGreaterThan(calm.intensity);
+    state.flags['scene.phase'] = 'final';
+    expect(score(1).theme).toBe('combat-boss');
+  });
+
+  it('hub → combat → boss → victory: automates the rhythm stem without resetting the bar, cancels a queued boss', async () => {
+    const { audio, ctx, t } = makeAudio();
+    audio.setMood('hub');
+    expect(ctx()).toBeNull();
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    expect(audio.activeMusic).toBe('hub-sakura');
+    c.currentTime = 0.6;
+    audio.setMood('combat', 0);
+    expect(audio.activeMusic).toBe('combat');
+    const started = c.started;
+    const rhythm = c.gains.find((g) => g.gain.value === 0.56)?.gain;
+    c.currentTime = 0.85;
+    audio.setIntensity(4);
+    expect(audio.getIntensity()).toBe(1);
+    expect(rhythm?.targets.at(-1)).toEqual([1.1, 0.85, 0.16]);
+    c.currentTime = 0.88;
+    audio.setIntensity(0);
+    expect(rhythm?.targets.at(-1)).toEqual([0.56, 0.88, 0.375]);
+    expect(c.started).toBe(started);
+    audio.setMood('boss', 1);
+    expect(audio.activeMusic).toBe('combat-boss');
+    const boss = c.sources.slice(started);
+    expect(boss.length).toBeGreaterThan(30);
+    expect(
+      c.gains.some((g) =>
+        g.gain.targets.some(([level, at]) => level === 0.76 && Math.abs(at - (0.645 + 240 / 144)) < 0.0001),
+      ),
+    ).toBe(true);
+    c.currentTime = 1.1;
+    audio.setMood('victory');
+    expect(audio.activeMusic).toBe('victory');
+    expect(boss.every((s) => s.disconnected)).toBe(true);
+    audio.stop();
+    expect(audio.getMusic()).toBeNull();
+    expect(audio.activeAtmosphere).toBeNull();
+    expect(c.sources.every((s) => s.disconnected && s.stopped)).toBe(true);
+    expect(t.pending.size).toBe(0);
+    audio.setMood('academy_day');
+    expect(audio.activeMusic).toBe('hub-sakura');
+    audio.dispose();
+    expect(c.nodes.every((n) => n.disconnected)).toBe(true);
+  });
+
+  it('uses only pitched sources across the whole songbook and does not queue while suspended', () => {
+    const c = new FakeAudioContext();
+    const noise = vi.spyOn(c, 'createBufferSource');
+    const t = manualTimers();
+    for (const theme of MUSIC_THEMES) {
+      c.state = 'suspended';
+      const before = c.started;
+      const song = startMusic(
+        asCtx(c),
+        c.destination as unknown as AudioNode,
+        theme,
+        'sakura',
+        t.timers,
+        () => 0.5,
+        () => {},
+      );
+      t.flush();
+      expect(c.started).toBe(before);
+      c.state = 'running';
+      t.flush();
+      expect(c.started, theme).toBeGreaterThan(before);
+      for (let i = 0; i < 15; i++) t.flush();
+      song.stop(true);
+      expect(t.pending.size).toBe(0);
+    }
+    expect(noise).not.toHaveBeenCalled();
+    expect(c.nodes.every((n) => n.disconnected)).toBe(true);
+  });
+
+  it('retries a rejected gesture only on demand and drops pending hits on OS interruption', async () => {
+    const c = new FakeAudioContext();
+    const { audio, t } = makeAudio({ createContext: () => asCtx(c) });
+    const resume = vi.spyOn(c, 'resume').mockRejectedValueOnce(Error('NotAllowedError'));
+    audio.setMood('boss');
+    await expect(audio.unlock()).resolves.toBe(false);
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(c.started).toBe(0);
+    await expect(audio.unlock()).resolves.toBe(true);
+    expect(audio.playSfx('crit', 0.3)).toBe(true);
+    await c.suspend();
+    c.onstatechange?.(new Event('statechange'));
+    expect(audio.activeSfxVoices).toBe(0);
+    expect(audio.activeMusic).toBeNull();
+    expect(t.pending.size).toBe(0);
+    await audio.unlock();
+    expect(audio.activeMusic).toBe('combat-boss');
+    audio.dispose();
+  });
+
+  it('applies shared sliders to an unlocked engine and removes the subscription on disposal', async () => {
+    vi.stubGlobal('window', {});
+    const { audio, ctx } = makeAudio({ followSettings: true });
+    setAudioSettings({ music: 0.2, sfx: 0.5 });
+    expect(audio.getVolumes().music).toBe(0.2);
+    audio.setMood('exploration');
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    expect(c.gains.some((g) => g.gain.value === 0.25)).toBe(true);
+    setAudioSettings({ music: 0 });
+    expect(audio.activeMusic).toBeNull();
+    expect(audio.playSfx('uiClick')).toBe(true);
+    setAudioSettings({ sfx: 0, music: 0.75 });
+    expect(audio.activeMusic).toBe('exploration');
+    expect(audio.playSfx('crit')).toBe(false);
+    expect(c.gains.some((g) => g.gain.value === 0.75 ** 2)).toBe(true);
+    audio.dispose();
+    setAudioSettings({ music: 1 });
+    expect(audio.getVolumes().music).toBe(0.75);
+  });
+});
+
+describe('finite effect voices', () => {
+  it('shares a hard source cap across UI, magic, future hits and FM modulators and frees it on ended/stop', async () => {
+    const { audio, ctx } = makeAudio({ maxSfxVoices: 40, minRepeatGap: 0 });
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    audio.playSfx('uiClick');
+    audio.playSfx('spellLightning');
+    audio.playSfx('heal');
+    expect(audio.activeSfxVoices).toBe(30);
+    expect(audio.playSfx('uiClick')).toBe(false);
+    expect(audio.playSfx('crit', 0.08, { type: 'lightning', amount: 40 })).toBe(true);
+    expect(audio.activeSfxVoices).toBe(40);
+    expect(c.started).toBe(40);
+    expect(audio.playSfx('crit')).toBe(false);
+    for (const source of c.sources) source.onended?.();
+    expect(audio.activeSfxVoices).toBe(0);
+    const burst = Array.from({ length: 6 }, () => damage(60, true, 'cold'));
+    audio.onEvents(burst, { maxPerKind: 6 });
+    expect(c.started).toBe(80);
+    expect(audio.activeSfxVoices).toBe(40);
+    audio.stop();
+    expect(audio.activeSfxVoices).toBe(0);
+    expect(audio.playSfx('hit')).toBe(true);
+    expect(c.sources.every((source) => !('loop' in source && source.loop))).toBe(true);
+    audio.dispose();
+    expect(audio.activeSfxVoices).toBe(0);
+  });
+
+  it('does not replay an obsolete miss when the presentation queue flushes after a revised impact', async () => {
+    const { session } = createGameSession({ cp: 'start', autoAi: false });
+    const { audio } = makeAudio();
+    bindSessionAudio(audio, session, 'sakura');
+    try {
+      await audio.unlock();
+      session.presentation.attach({ present: async () => {} });
+      const original = roll('attack', 'failure');
+      expect.assert(original.t === 'roll');
+      const revised = ev({ t: 'roll', roll: { ...original.roll, outcome: 'success' } });
+      const events = [original, revised, damage(7)];
+      const play = vi.spyOn(audio, 'playSfx');
+      session.presentation.enqueue(events);
+      session.presentation.notifyImpact(events.slice(1));
+      await session.presentation.idle();
+      expect(play.mock.calls.map(([kind]) => kind)).toEqual(['hit']);
+      audio.stop();
+      session.debug.jump('combat');
+      expect(audio.getMusic()).toBeNull();
+    } finally {
+      audio.dispose();
+      session.dispose?.();
+    }
+  });
+
+  it('does not strand budget when a source fails to start', async () => {
+    const { audio, ctx } = makeAudio({ maxSfxVoices: 2 });
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    vi.spyOn(c, 'createBufferSource').mockImplementationOnce(() => {
+      throw Error('allocation failed');
+    });
+    expect(audio.playSfx('hit')).toBe(false);
+    expect(audio.activeSfxVoices).toBe(0);
+    expect(audio.playSfx('hit')).toBe(true);
+    expect(audio.activeSfxVoices).toBe(2);
+    audio.dispose();
+  });
+
+  it('resolves decisive bonuses with the game rule, not arbitrary close rolls, and ignores superseded successes', () => {
+    const state = { houseRules: {} } as GameState;
+    const attack = roll('attack', 'success');
+    expect.assert(attack.t === 'roll');
+    const r = attack.roll;
+    r.kept = 13;
+    r.mods = [{ label: 'content.core-srd521.status.bless.name', value: 2 }];
+    r.target = { kind: 'AC', value: 15 };
+    const revised = ev({ t: 'roll', roll: { ...r, outcome: 'failure', target: { kind: 'AC', value: 20 } } });
+    expect(soundsForEvents([attack], { state })).toEqual(['decisiveBonus']);
+    expect(soundsForEvents([attack, revised], { state })).toEqual(['miss']);
+    expect(
+      soundsForEvents([attack], { state: { ...state, pendingReaction: {} as GameState['pendingReaction'] } }),
+    ).toEqual([]);
+    r.target.value = 13;
+    expect(soundsForEvents([attack], { state })).toEqual([]);
+    expect(r.mods).toHaveLength(1);
+  });
+
+  it('distinguishes teleport, the shield dome and cancellation, and scales the cast without doubling the blast', async () => {
+    const { audio, ctx } = makeAudio();
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    function voices(...events: GameEvent[]) {
+      audio.stop();
+      audio.onEvents(events);
+      return audio.activeSfxVoices;
+    }
+    const teleport = voices(moved('teleport'));
+    expect(voices(declared('mistyStep', 2), moved('teleport'))).toBe(teleport);
+    expect(voices(declared('magicMissile', 1))).not.toBe(teleport);
+    const reaction = (reaction: string) => ev({ t: 'reactionUsed', who: 'hero', reaction });
+    expect(voices(reaction('shield'))).not.toBe(voices(reaction('counterspell')));
+    expect(voices(declared('fireball', 8))).toBeGreaterThan(voices(declared('fireball', 3)));
+    expect(c.filters.some((f) => f.frequency.sets.some(([hz]) => hz === 2850))).toBe(false);
+    const status = (statusId: string) => ev({ t: 'statusApplied', statusId });
+    expect(
+      soundsForEvents([status('stunned'), status('prone'), status('quickenedSpellReady'), reaction('shieldBlock')]),
+    ).toEqual(['status', 'shield_block']);
+    audio.dispose();
   });
 });
 

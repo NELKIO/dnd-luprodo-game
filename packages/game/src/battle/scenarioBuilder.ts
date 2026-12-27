@@ -9,6 +9,7 @@ import {
   flatDistance,
   footprintRadius,
   type GameEvent,
+  type MapDef,
   type MapSpawn,
   type ScenarioDef,
   startCombat,
@@ -18,10 +19,15 @@ import { type CharacterAppearance, inferOutfitStyle } from '../creator/appearanc
 import { buildCreatureTemplate } from '../creator/builder';
 import { createSession, type LiveGameSession } from '../session';
 import type { PresentationSink, Transport } from '../types';
+import { bellController, bellFlags } from './bellObjective';
 import { type BattleConfig, type CombatantSlot, spawnHints, validateBattleConfig } from './config';
+
+export { evaluateBellAtRoundEnd } from './bellObjective';
 
 export interface BattleSessionOptions {
   packs?: readonly string[];
+  /** Local editor arenas are never accepted from a remote battle config. */
+  customMap?: MapDef;
   autoAi?: boolean;
   clock?: () => number;
   presenter?: PresentationSink;
@@ -32,7 +38,13 @@ export type BattleSession = LiveGameSession & {
   appearances: Record<EntityId, CharacterAppearance>;
 };
 
-function placeTeams(map: CompiledMap, slots: CombatantSlot[], content: ContentBundle, templates: Map<string, string>) {
+function placeTeams(
+  map: CompiledMap,
+  slots: CombatantSlot[],
+  content: ContentBundle,
+  templates: Map<string, string>,
+  bell: boolean,
+) {
   const taken: { pos: Vec3; radius: number }[] = [];
   const hints = { alpha: spawnHints(map.def, 'alpha'), beta: spawnHints(map.def, 'beta') };
   const index = { alpha: 0, beta: 0 };
@@ -68,7 +80,12 @@ function placeTeams(map: CompiledMap, slots: CombatantSlot[], content: ContentBu
     const points = hints[team];
     const hint = points.length ? points[index[team]++ % points.length] : undefined;
     const alpha = team === 'alpha';
-    const origin = hint?.pos ?? { x: map.def.size.w / 2, z: map.def.size.d * (alpha ? 0.15 : 0.85), y: 0 };
+    // The regular bridge deliberately starts Beta farther back. Mirror the first four
+    // lanes for the tournament; retain the two tower slots for larger PvE encounters.
+    const opposite = bell && !alpha ? hints.alpha[index.beta - 1]?.pos : undefined;
+    const origin = opposite
+      ? { ...opposite, x: map.def.size.w - opposite.x, z: map.def.size.d - opposite.z }
+      : (hint?.pos ?? { x: map.def.size.w / 2, z: map.def.size.d * (alpha ? 0.15 : 0.85), y: 0 });
     const entityTemplate = templates.get(slotId);
     const template = entityTemplate && content.creatures[entityTemplate];
     if (!template || !entityTemplate) throw new Error('battle.noTemplate');
@@ -83,8 +100,17 @@ function placeTeams(map: CompiledMap, slots: CombatantSlot[], content: ContentBu
 }
 
 /** Deterministic setup shared by offline sessions, clients and the authoritative relay. */
-export function buildBattleScenario(config: BattleConfig, packs: readonly string[] = STAGE0_PACKS) {
+export function buildBattleScenario(config: BattleConfig, packs: readonly string[] = STAGE0_PACKS, customMap?: MapDef) {
   const base = loadBundle(packs);
+  if (customMap) {
+    if (
+      customMap.id !== config.arenaId ||
+      !customMap.id.startsWith('custom_') ||
+      Object.hasOwn(base.maps, customMap.id)
+    )
+      throw new Error('battle.invalidCustomMap');
+    base.maps = { ...base.maps, [customMap.id]: structuredClone(customMap) };
+  }
   const validation = validateBattleConfig(config, base);
   if (!validation.ok) throw new Error(`battle.invalidConfig: ${JSON.stringify(validation.errors)}`);
   const arena = base.maps[config.arenaId];
@@ -146,7 +172,7 @@ export function buildBattleScenario(config: BattleConfig, packs: readonly string
   // Spawns do not affect the navigation mesh. Fill the new definition, never the pack's map.
   const def = { ...arena };
   const map = compileMap(def);
-  def.spawns = placeTeams(map, slots, content, templates);
+  def.spawns = placeTeams(map, slots, content, templates, !!config.objective);
   content.maps[arena.id] = def;
   const scenario: ScenarioDef = {
     id: `battle-sim:${arena.id}`,
@@ -172,13 +198,16 @@ export function buildBattleScenario(config: BattleConfig, packs: readonly string
     entity.controller = s.controller;
   }
   const events: GameEvent[] = [];
+  if (config.aiDifficulty) state.flags['battle.aiDifficulty'] = config.aiDifficulty;
+  if (config.objective) Object.assign(state.flags, bellFlags(config.objective, map));
   startCombat(state, { participants: slots.map((s) => s.slotId) }, content, events, map);
+  if (config.objective) state.flags['bell.controller'] = bellController(state, content);
   return { state, content, map, events, appearances };
 }
 
 export function createBattleSession(input: BattleConfig, opts: BattleSessionOptions = {}): BattleSession {
   const config = structuredClone(input);
-  const { state, content, events, appearances } = buildBattleScenario(config, opts.packs);
+  const { state, content, events, appearances } = buildBattleScenario(config, opts.packs, opts.customMap);
   const session = createSession({
     ...opts,
     content,

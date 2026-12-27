@@ -83,7 +83,8 @@ export function inviteUrl(
   if (lang && lang !== 'ru') query.set('lang', lang);
   return `${base.origin}${base.pathname}?${query}`;
 }
-export type Route = HubRoute | GameRoute | CreatorRoute | BattleLobbyRoute;
+export type AcademyRoute = { page: 'exams' | 'tower' | 'map-editor' | 'dm'; lang: Lang };
+export type Route = HubRoute | GameRoute | CreatorRoute | BattleLobbyRoute | AcademyRoute;
 
 export function normalizeSkinId(raw: string | null | undefined): SkinId | undefined {
   const v = raw?.trim().toLowerCase();
@@ -102,7 +103,15 @@ export function parseRoute(search: string): Route {
   const invite = q.get('room') && parseInvite(search);
   if (invite) return { page: 'battle', lang, ...invite };
   const page = q.get('page');
-  if (page === 'creator' || page === 'battle') return { page, lang };
+  if (
+    page === 'creator' ||
+    page === 'battle' ||
+    page === 'tower' ||
+    page === 'map-editor' ||
+    page === 'exams' ||
+    page === 'dm'
+  )
+    return { page, lang };
   const skin = q.get('skin');
   const cp = q.get('cp');
   const preset = q.get('preset');
@@ -129,7 +138,7 @@ export function routeSearch(r: Route): string {
   if (r.page === 'hub') {
     q.set('lang', r.lang);
     if (r.credits) q.set('credits', '1');
-  } else if (r.page === 'creator' || r.page === 'battle') {
+  } else if (r.page !== 'game') {
     q.set('page', r.page);
     if (r.page === 'battle' && r.room) {
       q.set('room', r.room);

@@ -10,7 +10,7 @@ import {
   type GameSession,
   type Transport,
 } from '@luprodo/game';
-import type { Command, GameState, HouseRules } from '@luprodo/rules';
+import type { Command, GameState, HouseRules, MapDef } from '@luprodo/rules';
 
 export interface HubGame {
   session: GameSession;
@@ -28,12 +28,14 @@ export interface GameOptions {
   saveState?: GameState;
   autoAi?: boolean;
   battleConfig?: BattleConfig;
+  customMap?: MapDef;
   transport?: Transport;
 }
 
 export function createGameSession(opts: GameOptions): HubGame {
   if (opts.battleConfig) {
     const session = createBattleSession(opts.battleConfig, {
+      customMap: opts.customMap,
       ...(opts.transport
         ? { transport: opts.transport, autoAi: false }
         : opts.autoAi !== undefined

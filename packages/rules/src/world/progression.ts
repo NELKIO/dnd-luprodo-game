@@ -5,6 +5,7 @@ import { emit } from '../events/emit';
 import { ABILITIES, abilityMod, SKILL_ABILITY } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
+import { preparePortent } from '../pipeline/decisions';
 import { addUsage, featuresOf, resetUsage, usageOf } from '../pipeline/economy';
 import { cloneState } from '../pipeline/session';
 import { effectiveScore } from '../queries/abilities';
@@ -446,6 +447,7 @@ export function levelUp(d: Draft, cmd: LevelCommand): void {
     c.proficiencies.saves = [...new Set([...c.proficiencies.saves, 'wis' as const, 'cha' as const])];
   if (cl.classId === 'monk' && cl.level === 14) c.proficiencies.saves = [...ABILITIES];
   updateResources(preview, c, previous, pactFrom, pact ? pactSlotSpec(cl.level).level : undefined);
+  preparePortent(s, c, content);
   learnSpells(content, c, choices, choice);
   const gain = cmd.hpMode === 'roll' ? rollDie(s.rng, def.hitDie) : def.hitDie / 2 + 1;
   const con = abilityMod(c.abilities.con);
@@ -647,6 +649,7 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
       if (pool.byLevelMax) pool.byLevel = [...pool.byLevelMax];
       if (delta) emit(s, out, { t: 'resource', who, res, delta });
     }
+    if (long) preparePortent(s, c, content, true);
     if (!long)
       recoverSlots(c, content, (res, delta, level) =>
         emit(s, out, { t: 'resource', who, res, delta, ...(level ? { level } : {}) }),
@@ -667,6 +670,8 @@ export function rest({ s, content, out }: Draft, kind: 'short' | 'long'): void {
     if (expired) despawnSummon(s, c.id, content, out, { silent: true });
   }
   for (const h of [...s.hazards]) {
+    // A completed Wall of Stone is terrain, not a fresh application of the timed hazard template.
+    if (h.hazard === 'wallOfStone' && !h.concentrationOf && h.expiresAtRound === undefined) continue;
     const defDur = content.hazards[h.hazard]?.duration;
     const expired =
       h.expiresAtRound !== undefined

@@ -24,6 +24,7 @@ import {
   autoMatchBetaTeam,
   BATTLE_MODES,
   cachedCharacterPreview,
+  canPlayBell,
   configsEqual,
   createInitialBattleConfig,
   formatCr,
@@ -36,6 +37,7 @@ import {
   resolveClassArchetypes,
   resolveEnemies,
   resolveHeroes,
+  setBell,
   setSlotController,
   slotStats,
   summarizeTeam,
@@ -99,6 +101,20 @@ describe('battle lobby model', () => {
     expect(formatCr(0.25)).toBe('1/4');
     expect(formatCr(0.5)).toBe('1/2');
     expect(formatCr(2)).toBe('2');
+  });
+
+  it('opts into the bell only on the bridge in PvE/PvP; changing arena or spectating removes it', () => {
+    const base = createInitialBattleConfig(content);
+    expect(setBell(base, true)).toEqual(base);
+    const bridge = applyArena(base, 'astralBridge', content);
+    expect(canPlayBell(bridge)).toBe(true);
+    const bell = setBell(bridge, true);
+    expect(bell.objective).toEqual({ kind: 'bell' });
+    expect(applyBattleMode(bell, 'pvp').objective).toEqual(bell.objective);
+    expect(applyBattleMode(bell, 'spectate')).not.toHaveProperty('objective');
+    expect(applyBattleMode(bell, 'coop')).not.toHaveProperty('objective');
+    expect(applyArena(bell, 'academyHall', content)).not.toHaveProperty('objective');
+    expect(setBell(bell, false)).toEqual(bridge);
   });
 
   it('builds a valid initial config and switches battle modes cleanly', () => {

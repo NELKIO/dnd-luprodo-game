@@ -11,6 +11,7 @@ import { useSessionValue, useSettings, useUi, useWindows } from '../context';
 import { HOUSE_RULE_KEYS, type HouseRules } from '../gameTypes';
 import { LANGS, useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
+import { ForkButton } from './TurnForkPanel';
 
 function Row(props: { label: string; children: ReactNode }) {
   return (
@@ -182,6 +183,12 @@ export function PauseMenu(_: SlotProps) {
         <Btn variant="primary" onClick={close} hotkey="Esc">
           {t('ui.menu.resume')}
         </Btn>
+        <ForkButton />
+        {hub.battle && (
+          <Btn onClick={hub.battle.lobby}>
+            {t(hub.battle.returnTo ? `ui.endScreen.${hub.battle.returnTo}` : 'ui.endScreen.lobby')}
+          </Btn>
+        )}
         {hub.onQuickSave ? (
           <Btn
             onClick={() => {

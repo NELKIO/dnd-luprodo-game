@@ -65,7 +65,7 @@ export function endConcentration(
   who: EntityId,
   content: ContentBundle,
   out: GameEvent[],
-  opts?: { expiredNaturally?: boolean; session?: Session },
+  opts?: { expiredNaturally?: boolean; reason?: 'expired' | 'dispelled' | 'concentrationBroken'; session?: Session },
 ): void {
   const c = draft.entities[who];
   const conc = c?.concentration;
@@ -74,6 +74,12 @@ export function endConcentration(
   emit(draft, out, { t: 'concentration', who, op: 'end', actionId: conc.actionId });
   for (const h of [...draft.hazards])
     if (h.concentrationOf === who) {
+      if (h.hazard === 'wallOfStone' && (opts?.expiredNaturally || opts?.reason === 'expired')) {
+        delete h.concentrationOf;
+        delete h.expiresAtRound;
+        delete h.spellLevel;
+        continue;
+      }
       draft.hazards.splice(draft.hazards.indexOf(h), 1);
       if (
         ['wallOfStone', 'wallOfIce', 'bonesOfTheEarth', 'wallOfForce', 'forcecage', 'forcecageBox'].includes(h.hazard)
@@ -150,9 +156,11 @@ export function concentrationCheck(
   if (!caster?.concentration) return;
   if (caster.concentration.actionId === 'huntersMark' && featuresOf(caster, content).includes('relentlessHunter'))
     return;
+  const dealer = source && draft.entities[source];
+  const disadvantage = !!dealer && featuresOf(dealer, content).includes('mageSlayer');
   const roll = rollSave(
     draft,
-    { kind: 'concentration', who, source, target: { kind: 'DC', value: concentrationDc(damage) } },
+    { kind: 'concentration', who, source, disadvantage, target: { kind: 'DC', value: concentrationDc(damage) } },
     content,
     out,
     hooks,

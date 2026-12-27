@@ -2,7 +2,10 @@ import { loadFixture } from '@luprodo/game';
 import { createElement } from 'react';
 import { renderToString } from 'react-dom/server';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { formatSaveMeta, Hub, saveChapterLabel } from './Hub';
+import { AUDIO_SETTINGS_KEY } from './audio/audioSettings';
+import { lessons } from './exams/examCatalog';
+import { recordPass } from './exams/progress';
+import { formatSaveMeta, Hub, type HubProps, saveChapterLabel } from './Hub';
 import { hubT } from './i18n/hubT';
 import {
   resolveImportTargetSlot,
@@ -18,13 +21,29 @@ vi.mock('virtual:luprodo-credits', () => ({
   default: { source: 'test', rules: '', ccby: [], packs: [], fonts: [], ai: [] },
 }));
 
+function renderHub(lang: HubProps['lang'], actions: Pick<HubProps, 'onTower' | 'onExams' | 'onMapEditor'> = {}) {
+  const noop = () => {};
+  return renderToString(
+    createElement(Hub, {
+      lang,
+      credits: false,
+      onLang: noop,
+      onCredits: noop,
+      onPlay: noop,
+      onContinue: noop,
+      onSimulator: noop,
+      onCreator: noop,
+      ...actions,
+    }),
+  );
+}
+
 describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданные сохранений', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
   it('выбирает стартовую атмосферу Hub по системной теме prefers-color-scheme', () => {
-    const noop = () => {};
     for (const [scheme, expected] of [
       ['light', 'sakura'],
       ['dark', 'twilight'],
@@ -32,38 +51,15 @@ describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданны
       vi.stubGlobal('window', {
         matchMedia: (query: string) => ({ matches: query === `(prefers-color-scheme: ${scheme})` }),
       });
-      const html = renderToString(
-        createElement(Hub, {
-          lang: 'ru',
-          credits: false,
-          onLang: noop,
-          onCredits: noop,
-          onPlay: noop,
-          onContinue: noop,
-          onSimulator: noop,
-          onCreator: noop,
-        }),
-      );
+      const html = renderHub('ru');
       expect(html).toContain(`hub--${expected}`);
       expect(html).toContain(`hub/${expected}.jpg`);
       expect(html).toMatch(new RegExp(`data-preset-pick="${expected}"[^>]*aria-pressed="true"`));
     }
   });
   it('рендерит 3 пробные главы в порядке 1 → 2 → 3 в RU и EN без сырых ключей', () => {
-    const noop = () => {};
     for (const lang of ['ru', 'en'] as const) {
-      const html = renderToString(
-        createElement(Hub, {
-          lang,
-          credits: false,
-          onLang: noop,
-          onCredits: noop,
-          onPlay: noop,
-          onContinue: noop,
-          onSimulator: noop,
-          onCreator: noop,
-        }),
-      );
+      const html = renderHub(lang);
       expect(html).toContain('hub--twilight');
       expect(html).toContain('hub/twilight.jpg');
       expect(html).toMatch(/data-preset-pick="twilight"[^>]*aria-pressed="true"/);
@@ -91,6 +87,43 @@ describe('Hub: 3 пробные главы (1 → 2 → 3) и метаданны
         expect(html).toContain('Story trial 2: Caravan Ambush');
         expect(html).toContain('Story trial 3: Trial Courtyard');
       }
+    }
+  });
+
+  it('показывает входы Академии, прогресс экзаменов и отдельную ширму на выбранном языке', () => {
+    const noop = () => {};
+    const localStorage = createMemoryStorage();
+    vi.stubGlobal('window', { localStorage });
+    const first = lessons[0];
+    if (!first) throw new Error('Empty exam catalog');
+    recordPass(first, false, localStorage);
+    for (const lang of ['ru', 'en'] as const) {
+      const html = renderHub(lang, { onTower: noop, onExams: noop, onMapEditor: noop });
+      const labels =
+        lang === 'ru'
+          ? ['Башня испытаний', 'Экзамены Академии', 'Конструктор арен', 'Ширма мастера']
+          : ['Tower of Trials', 'Academy Exams', 'Arena Builder', 'DM Screen'];
+      for (const label of labels) expect(html).toContain(label);
+      for (const menu of ['tower', 'exams', 'map-editor', 'dm']) expect(html).toContain(`data-menu-${menu}`);
+      expect(html).toContain(`1/${lessons.length}`);
+      expect(html).toContain(`href="?page=dm&amp;lang=${lang}" target="_blank" rel="noopener"`);
+    }
+  });
+
+  it('показывает сохранённые уровни звука и выключатель без подключённого аудиодвижка', () => {
+    const volume = { master: 0.25, music: 0, sfx: 1 };
+    vi.stubGlobal('window', {
+      localStorage: createMemoryStorage({ [AUDIO_SETTINGS_KEY]: JSON.stringify({ volume, muted: true }) }),
+    });
+    for (const lang of ['ru', 'en'] as const) {
+      const html = renderHub(lang);
+      expect(html).not.toMatch(/data-menu-(tower|map-editor|exams)/);
+      expect(html).toContain(lang === 'ru' ? 'Без звука' : 'Mute all');
+      expect(html).toMatch(/data-hub-mute[^>]*checked=""/);
+      for (const [channel, level] of Object.entries(volume)) {
+        expect(html).toMatch(new RegExp(`data-hub-volume="${channel}"[^>]*value="${level}"`));
+      }
+      expect(html).not.toContain('ui.settings.volume');
     }
   });
 

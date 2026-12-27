@@ -3,11 +3,12 @@
  * смене оверлея (контроллер ввода публикует новый объект; подсказки прошлого оверлея сбрасываются),
  * `update(dt)` — раз в кадр (анимация и живые позиции).
  */
-import type { OverlayState } from '@luprodo/game';
 import type { CompiledMap } from '@luprodo/rules';
 import * as THREE from 'three';
-import type { OverlayHints, OverlayLayer, OverlayLayerOptions, OverlayStyle, ThreeCtx } from '../types';
+import type { OverlayHints, OverlayLayer, OverlayLayerOptions, OverlayState, OverlayStyle, ThreeCtx } from '../types';
 import { createAoeOverlay } from './aoe';
+import { createBellZone } from './bellZone';
+import { createChalkMarks } from './chalkMarks';
 import { createHighlightsOverlay } from './highlights';
 import { createMarkersOverlay, type MarkerInput } from './markers';
 import { createPathOverlay } from './path';
@@ -31,6 +32,8 @@ export function createOverlayLayer(
   const surface = surfaceGeometryFromArrays(arrays);
   const visionCones = createVisionConesOverlay(style);
   const rings = createRingsOverlay(surface, style);
+  const bell = createBellZone(surface, style);
+  const chalk = createChalkMarks(group, map, style);
   const aoe = createAoeOverlay(surface, style);
   const path = createPathOverlay(map, style);
   const shots = createShotPaths(group, map, style);
@@ -44,6 +47,7 @@ export function createOverlayLayer(
     visionCones.fillMesh,
     visionCones.edgeMesh,
     rings.mesh,
+    bell.mesh,
     aoe.mesh,
     path.mesh,
     highlights.mesh,
@@ -82,6 +86,8 @@ export function createOverlayLayer(
       hints = h ?? {};
       visionCones.set((o as OverlayStateWithVision).visionCones);
       rings.set(o.rangeRings);
+      bell.set(o.bellZone);
+      chalk.set(o);
       aoe.set(o.aoe);
       path.set(o.path, hints.reachLength);
       shots.set(o.shotAnglePaths);
@@ -96,6 +102,8 @@ export function createOverlayLayer(
     setStyle(s) {
       visionCones.setStyle(s);
       rings.setStyle(s);
+      bell.setStyle(s);
+      chalk.setStyle(s);
       aoe.setStyle(s);
       path.setStyle(s);
       shots.setStyle(s);
@@ -115,6 +123,8 @@ export function createOverlayLayer(
     dispose() {
       visionCones.dispose();
       rings.dispose();
+      bell.dispose();
+      chalk.dispose();
       aoe.dispose();
       path.dispose();
       shots.dispose();

@@ -1,16 +1,27 @@
-import { computeCharacterPreview, exportCharacterJson, importCharacterJson } from '@luprodo/game';
+import {
+  computeCharacterPreview,
+  encodeCharacterCode,
+  exportCharacterJson,
+  importCharacterJson,
+  MAGIC_ITEM_OPTIONS,
+  relicKey,
+} from '@luprodo/game';
 import { describe, expect, it, vi } from 'vitest';
 import { appContent, appT } from '../content';
+import { importedBuild } from './BuildShare';
+import { relicLabel } from './creatorLabels';
 import { catalogOf, newDraft, setLevel, setSubclass } from './draftOps';
 import { sheetAttacks } from './sheetAttacks';
 import {
   adjustHp,
   CONDITIONS,
+  dailyPreparation,
   damage,
   exhaustionPenalty,
   forgetSession,
   heal,
   longRest,
+  prepareAfterRest,
   readSession,
   resolveConcentration,
   rollCustom,
@@ -18,8 +29,10 @@ import {
   rollDamage,
   sessionFor,
   sheetLimits,
+  sheetTest,
   shortRest,
   spendHitDie,
+  spendRelicCharge,
   toggleCharge,
   writeSession,
 } from './sheetSession';
@@ -190,7 +203,122 @@ describe('tabletop session', () => {
     }
   });
 });
+describe('tabletop relics and daily preparation', () => {
+  it('keeps bounded coins, inventory and Unicode notes on rest and import, separate from public builds', () => {
+    const { draft, limits } = fixture('wizard');
+    const session = sessionFor(limits, {
+      gold: 4,
+      silver: 20.6,
+      copper: 17,
+      notes: 'Не показывать друзьям',
+      inventory: 'Письмо',
+    });
+    expect(sessionFor(limits, JSON.parse(JSON.stringify(longRest(session, limits))))).toMatchObject({
+      gold: 4,
+      silver: 20,
+      copper: 17,
+      notes: session.notes,
+      inventory: 'Письмо',
+    });
+    expect(sessionFor(limits, { silver: -100, copper: Infinity })).toMatchObject({ silver: 0, copper: 0 });
+    const friend = importedBuild(encodeCharacterCode({ ...draft, notes: 'Север', magicItems: ['pearlOfPower'] }));
+    expect(friend.id).not.toBe(draft.id);
+    expect(friend).toMatchObject({ notes: 'Север', magicItems: ['pearlOfPower'] });
+    expect(JSON.stringify(friend)).not.toContain(session.notes);
+  });
+  it('spends charges once, restores a slot and HP and never replenishes consumables on rest', () => {
+    const draft = {
+      ...fixture('wizard').draft,
+      magicItems: ['wandOfMagicMissiles', 'pearlOfPower', 'potionOfGreaterHealing', 'ringOfSpellStoring'],
+    };
+    const limits = sheetLimits(content, draft, computeCharacterPreview(draft, content));
+    const spend = (s: ReturnType<typeof sessionFor>, id: string) => {
+      const pool = limits.pools.find((p) => p.relic?.id === id);
+      if (!pool) throw Error(id);
+      return spendRelicCharge(s, pool, limits, () => 2);
+    };
+    const initial = sessionFor(limits, { currentHp: 1, spent: { slot2: [0], slot3: [0] } });
+    const pearl = spend(initial, 'pearlOfPower');
+    expect(pearl.spent).toMatchObject({ slot2: [0], slot3: [] });
+    expect(spend(pearl, 'pearlOfPower')).toBe(pearl);
+    const healed = spend(pearl, 'potionOfGreaterHealing');
+    expect(healed.currentHp).toBe(13);
+    let used = spend(healed, 'ringOfSpellStoring');
+    for (let i = 0; i < 7; i++) used = spend(used, 'wandOfMagicMissiles');
+    expect(spend(used, 'wandOfMagicMissiles')).toBe(used);
+    expect(shortRest(used, limits).spent[relicKey('wandOfMagicMissiles')]).toHaveLength(7);
+    const rested = longRest(sessionFor(limits, used), limits);
+    expect(rested.spent).toMatchObject({
+      [relicKey('wandOfMagicMissiles')]: [],
+      [relicKey('pearlOfPower')]: [],
+      [relicKey('potionOfGreaterHealing')]: [0],
+      [relicKey('ringOfSpellStoring')]: [0],
+    });
+  });
+  it.each(['wizard', 'cleric', 'druid', 'paladin', 'ranger'])(
+    'swaps only eligible %s spells after a long rest',
+    (cls) => {
+      const { draft, s, limits } = fixture(cls, 8);
+      const prep = dailyPreparation(content, draft);
+      if (!prep) throw Error('missing list');
+      const added = prep.options.find((id) => !prep.selected.includes(id));
+      if (!added) throw Error('no spare spell');
+      const next = [added, ...prep.selected.slice(1)];
+      expect(prepareAfterRest(content, draft, shortRest(s, limits), next)).toBeUndefined();
+      const rested = sessionFor(limits, longRest(s, limits, true));
+      expect(prepareAfterRest(content, draft, rested, [added, added])).toBeUndefined();
+      expect(prepareAfterRest(content, draft, rested, ['unknown'])).toBeUndefined();
+      const updated = prepareAfterRest(content, draft, rested, next);
+      expect(updated?.[prep.field]).toEqual(next);
+      if (!updated) throw Error();
+      if (cls === 'wizard') expect(updated.spells).toEqual(draft.spells);
+      const preview = computeCharacterPreview(updated, content);
+      expect([...preview.actions, ...preview.reactions]).toContain(added);
+    },
+  );
+  it('renders every relic in both languages and keeps damage dice separate from flat bonuses', () => {
+    for (const item of MAGIC_ITEM_OPTIONS) {
+      const ru = relicLabel(appT('ru'), item),
+        en = relicLabel(appT('en'), item);
+      expect(ru.name).not.toBe(en.name);
+      expect(`${ru.effect} ${en.effect}`).not.toMatch(/\b(?:ft|feet|foot)\b|фт|фут/i);
+    }
+    const { draft } = fixture('fighter');
+    const main = (magicItems: string[]) => {
+      const next = { ...draft, magicItems };
+      const attack = sheetAttacks(content, next, computeCharacterPreview(next, content)).find(
+        (a) => a.id === 'mainHand',
+      );
+      if (!attack) throw Error();
+      return attack;
+    };
+    const ordinary = main([]);
+    expect(main(['weaponPlus2'])).toMatchObject({ bonus: ordinary.bonus + 2, mod: ordinary.mod + 2 });
+    expect(main(['flameTongue']).dice).toBe(`${ordinary.dice}+2d6`);
+    expect(main(['frostBrand']).dice).toBe(`${ordinary.dice}+1d6`);
+  });
+});
 describe('tabletop dice', () => {
+  it('breaks down all 18 skills and 6 saves with exhaustion and each d20 mode', () => {
+    const { preview } = fixture('rogue', 12);
+    const bonuses = [...Object.values(preview.skills), ...Object.values(preview.saves)];
+    expect(bonuses).toHaveLength(24);
+    for (const bonus of bonuses) {
+      const pair = () => {
+        const rolls = [3, 17];
+        return () => rolls.shift() ?? 0;
+      };
+      expect(sheetTest(bonus, 1, 'normal', pair())).toMatchObject({ total: bonus + 1, dice: [3] });
+      expect(sheetTest(bonus, 1, 'advantage', pair())).toMatchObject({
+        total: bonus + 15,
+        formula: expect.stringContaining('2d20↑ [3, 17]'),
+      });
+      expect(sheetTest(bonus, 1, 'disadvantage', pair())).toMatchObject({
+        total: bonus + 1,
+        formula: expect.stringContaining('2d20↓ [3, 17]'),
+      });
+    }
+  });
   it('keeps the correct natural die and does not double flat damage', () => {
     const pair = () => {
       const rolls = [1, 20];

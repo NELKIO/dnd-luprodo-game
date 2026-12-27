@@ -1,12 +1,16 @@
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { type AiReactionDecider, reject } from '../context';
+import { applyHealing } from '../effects/life';
 import { emit } from '../events/emit';
 import { abilityMod } from '../math/abilities';
 import { resourceDieEntry } from '../math/values';
+import { chooseFeature } from '../pipeline/decisions';
 import { addUsage, canPay, featuresOf, newTurnState, resetUsage, spend, usageOf } from '../pipeline/economy';
-import { makeSession } from '../pipeline/resolve';
+import { runOp } from '../pipeline/resolve';
 import { checkRolled } from '../pipeline/saves';
+import type { Session } from '../pipeline/session';
 import { abilityScore } from '../queries/abilities';
+import { martialArtsDie } from '../queries/creature';
 import { rollDice } from '../rng/dice';
 import { nextU32 } from '../rng/sfc32';
 import { d20Test } from '../rolls/d20';
@@ -67,6 +71,16 @@ export function startCombat(
   decideAiReaction?: AiReactionDecider,
 ): void {
   if (s.combat || s.pendingReaction) reject('busy');
+  runOp(s, { t: 'initiative', ...opts }, content, map, [], out, undefined, decideAiReaction);
+}
+
+export function initiativeIn(
+  s: GameState,
+  session: Session,
+  opts: { participants: EntityId[]; surprised?: EntityId[] },
+  out: GameEvent[],
+) {
+  const { content, map, decideAiReaction } = session;
   const ids = [...new Set(opts.participants)].filter((id) => {
     const c = s.entities[id];
     return c && !c.summon && c.life.state !== 'dead' && !c.fled;
@@ -104,15 +118,42 @@ export function startCombat(
       focus.current = 4;
     }
   }
-  const session = makeSession(content, map, [], decideAiReaction);
   const tandem = tandemFootwork(s, ids, content, out);
   const scores = ids.map((who) => {
+    const c = s.entities[who];
+    const focus = c?.resources.focus;
+    if (
+      c &&
+      focus &&
+      c.life.state === 'alive' &&
+      (focus.current < focus.max || c.hp.current < c.hp.max) &&
+      featuresOf(c, content).includes('uncannyMetabolism') &&
+      !usageOf(c, 'longRest', 'uncannyMetabolism') &&
+      chooseFeature(
+        s,
+        session,
+        c,
+        out,
+        { reaction: 'uncannyMetabolism', window: 'initiative', trigger: { actor: who, rollKind: 'initiative' } },
+        ['restore'],
+      )
+    ) {
+      addUsage(c, 'longRest', 'uncannyMetabolism');
+      emit(s, out, { t: 'reactionUsed', who, reaction: 'uncannyMetabolism' });
+      if (focus.current < focus.max)
+        emit(s, out, { t: 'resource', who, res: 'focus', delta: focus.max - focus.current });
+      focus.current = focus.max;
+      const level = c.classes.find((cl) => cl.classId === 'monk')?.level ?? 0;
+      applyHealing(s, who, level + rollDice(s.rng, martialArtsDie(c)).total, content, out, who);
+    }
     const dex = abilityScore(s, who, content, 'dex');
     const bonus = tandem.get(who);
     const roll = d20Test(
       s,
       { kind: 'initiative', who, disadvantage: surprise.includes(who), ...(bonus ? { mods: [bonus] } : {}) },
       content,
+      session,
+      out,
     );
     emit(s, out, { t: 'roll', roll });
     checkRolled(s, session, who, undefined, out);

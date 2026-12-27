@@ -11,6 +11,7 @@ import { createInputController } from './client/input';
 import { createLivePositions } from './client/live';
 import { withGameClientLoc } from './client/loc';
 import { createPresentationQueue } from './client/presentation';
+import { createTurnFork, type ForkLine } from './client/turnFork';
 import { createViewModels } from './client/vm';
 import { ownsCommand } from './control';
 import { rulesAdapter } from './rulesAdapter';
@@ -91,6 +92,10 @@ function sanitizeLoadedState(raw: GameState): GameState {
 const MAX_AI_COMMANDS_PER_TURN = 12;
 
 export function createSession(opts: CreateSessionOptions = {}): LiveGameSession {
+  return startSession(opts);
+}
+
+function startSession(opts: CreateSessionOptions, original?: ForkLine): LiveGameSession {
   const packs = opts.packs ?? STAGE0_PACKS;
   const localPlayerId = opts.localPlayerId ?? opts.transport?.playerId;
   if (opts.transport?.playerId !== undefined && opts.transport.playerId !== localPlayerId)
@@ -154,7 +159,31 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
   const eventFns = new Set<(ev: GameEvent[]) => void>();
   const currentMap = (): CompiledMap => mapView(baseMap, state);
 
-  const presentation = createPresentationQueue(state.seq);
+  const fork =
+    !opts.transport &&
+    scenarioId.startsWith('battle-sim:') &&
+    !state.flags['bell.active'] &&
+    Object.values(state.entities).every((c) => c.faction !== 'hostile' || c.controller === 'ai') &&
+    new Set(state.party.members.map((id) => state.entities[id]?.controller).filter((id) => id !== 'ai')).size === 1
+      ? createTurnFork(localPlayerId, original)
+      : undefined;
+  fork?.observe(state, history);
+  const presentation = createPresentationQueue(
+    state.seq,
+    undefined,
+    opts.transport
+      ? undefined
+      : {
+          allowed: () => !disposed && !haltedOnError && needsAiStep(),
+          snap: (sink, events) => {
+            live.finish(events);
+            sink.sync?.(state);
+          },
+          changed: () => {
+            for (const fn of [...stateFns]) fn(state);
+          },
+        },
+  );
   const live = createLivePositions({
     getState: () => state,
     get map() {
@@ -194,6 +223,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     ctx: inputCtx,
     send: (cmd) => session.send(cmd),
     hotbar: (id) => vm.hotbar(id),
+    ghostPath: () => fork?.path,
     live,
     presentation,
   });
@@ -341,6 +371,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     epoch++;
     aiRunning = false;
     haltedOnError = undefined;
+    fork?.clear();
     checkpoint = nextCp;
     state = nextState;
     history = nextLog;
@@ -370,6 +401,8 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     }
     state = next;
     history.push(...events);
+    if (!needsAiStep()) presentation.stopFastForward();
+    fork?.observe(state, history);
     live.add(events, presentation.stagesMovement && state.mode === 'combat');
     if (stop) live.sync();
     input.sync(events);
@@ -388,6 +421,52 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
   }
 
   const session: LiveGameSession = {
+    ...(fork
+      ? {
+          turnFork: {
+            get available() {
+              return !disposed && !!fork.completed && !state.pendingReaction && presentation.isIdle();
+            },
+            get comparison() {
+              return presentation.isIdle() ? fork.comparison : undefined;
+            },
+            get ghostVisible() {
+              return fork.ghostVisible;
+            },
+            toggleGhost() {
+              fork.toggleGhost();
+              input.sync();
+            },
+            dismiss() {
+              fork.clear();
+              input.sync();
+            },
+            branch() {
+              const line = fork.completed;
+              if (!session.turnFork?.available || !line) return;
+              const { state: saved, eventsLength } = line.checkpoint;
+              const child = startSession(
+                {
+                  content,
+                  localPlayerId,
+                  clock,
+                  autoAi: false,
+                  saveState: saved,
+                  initialEvents: history.slice(0, eventsLength),
+                },
+                line,
+              );
+              // Preserve the battle's optional skin metadata without sharing input/transport/presenter.
+              for (const key of ['config', 'appearances'] as const) {
+                if (key in session) Object.assign(child, { [key]: Reflect.get(session, key) });
+              }
+              session.setAutoAi?.(false);
+              fork.clear();
+              return child;
+            },
+          },
+        }
+      : {}),
     getState: () => state,
     subscribe(fn) {
       stateFns.add(fn);
@@ -436,6 +515,7 @@ export function createSession(opts: CreateSessionOptions = {}): LiveGameSession 
     dispose() {
       if (disposed) return;
       disposed = true;
+      fork?.clear();
       unsubscribe?.();
       opts.transport?.dispose?.();
       epoch++;

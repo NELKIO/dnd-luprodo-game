@@ -953,6 +953,7 @@ describe('Монах (Monk + Open Hand)', () => {
       'flurry-test',
     );
 
+    required(state.entities.monk).reactionPolicy.openHandTechnique = 'off';
     const flurry = run(
       state,
       { t: 'useAction', actor: 'monk', action: 'flurryOfBlows', targets: { entities: ['foe'] } },
@@ -974,12 +975,8 @@ describe('Монах (Monk + Open Hand)', () => {
     expect(sotw.state.combat?.turn.movementLeft).toBe(24); // 12m × 2!
   });
 
-  it('Отражение атак снижает физический урон, а Ошеломляющий удар (5 ур.) накладывает stunned и Открытая ладонь сбивает с ног', () => {
-    // Roll order on hit: d20 attack, 1d8 damage, d20 DEX save (Open Hand Technique), d20 CON save (Stunning Strike)!
-    const hitFailSaveSeed = seedWhere(
-      [20, 8, 20, 20],
-      ([atk, , dexSv, conSv]) => atk === 18 && (dexSv ?? 20) <= 3 && (conSv ?? 20) <= 3,
-    );
+  it('Отражение атак снижает физический урон, а Ошеломляющий удар не активирует Открытую ладонь', () => {
+    const hitFailSaveSeed = seedWhere([20, 8, 20], ([atk, , conSv]) => atk === 18 && (conSv ?? 20) <= 3);
     const { state, content, map } = makeCombat(
       [
         {
@@ -1010,7 +1007,7 @@ describe('Монах (Monk + Open Hand)', () => {
       content,
       map,
     );
-    expect(stun.state.entities.foe?.statuses.some((s) => s.statusId === 'prone')).toBe(true);
+    expect(stun.state.entities.foe?.statuses.some((s) => s.statusId === 'prone')).toBe(false);
     expect(stun.state.entities.foe?.statuses.some((s) => s.statusId === 'stunned')).toBe(true);
 
     // Deflect Attacks reaction on enemy's melee hit!

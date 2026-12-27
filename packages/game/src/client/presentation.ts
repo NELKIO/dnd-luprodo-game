@@ -9,6 +9,7 @@ export const PRESENTATION_TIMEOUT_PER_EVENT_MS = 4000;
 
 export interface PresentationQueueImpl extends PresentationQueue {
   readonly stagesMovement: boolean;
+  stopFastForward(): void;
   /** Сбросить очередь (загрузка состояния): всё до `seq` считается показанным. */
   reset(seq: number): void;
 }
@@ -16,6 +17,7 @@ export interface PresentationQueueImpl extends PresentationQueue {
 export function createPresentationQueue(
   initialSeq: number,
   timeoutPerEventMs = PRESENTATION_TIMEOUT_PER_EVENT_MS,
+  fast?: { allowed(): boolean; snap(sink: PresentationSink, events: GameEvent[]): void; changed(): void },
 ): PresentationQueueImpl {
   let sink: PresentationSink | null = null;
   let presentedSeq = initialSeq;
@@ -24,6 +26,7 @@ export function createPresentationQueue(
   let impactedSeqs = new Set<number>();
   /** Поколение: `flush`/`reset` делают устаревшими пакеты, которые ещё проигрываются. */
   let generation = 0;
+  let accelerated = false;
   let activeTimer: ReturnType<typeof setTimeout> | undefined;
   const listeners = new Set<(p: PresentationProgress) => void>();
   let waiters: (() => void)[] = [];
@@ -59,6 +62,8 @@ export function createPresentationQueue(
     current = batch;
     impactedSeqs = new Set<number>();
     const gen = generation;
+    // Only shorten subsequent AI packets, never flush the queue or race a human decision.
+    const quick = accelerated && fast?.allowed() && queue.length === 0;
     notify('start', batch);
     clearActiveTimer();
     const timeout = new Promise<'timeout'>((resolve) => {
@@ -67,7 +72,7 @@ export function createPresentationQueue(
           activeTimer = undefined;
           resolve('timeout');
         },
-        Math.min(24000, timeoutPerEventMs * Math.max(1, batch.length)),
+        Math.min(quick ? 240 : 24000, timeoutPerEventMs * Math.max(1, batch.length)),
       );
     });
     // Приёмник может бросить синхронно или вернуть не-промис: очередь от этого не встаёт.
@@ -85,6 +90,13 @@ export function createPresentationQueue(
       if (gen !== generation) return;
       clearActiveTimer();
       emitImpact(batch);
+      if (quick && phase === 'timeout' && !queue.length) {
+        try {
+          fast?.snap(target, batch);
+        } catch (error) {
+          console.warn('presentation sync rejected', error);
+        }
+      }
       current = null;
       impactedSeqs = new Set<number>();
       presentedSeq = lastSeq(batch);
@@ -114,6 +126,22 @@ export function createPresentationQueue(
 
   return {
     timeoutPerEventMs,
+    get fastForwarding() {
+      return accelerated;
+    },
+    ...(fast
+      ? {
+          fastForwardToDecision() {
+            if (!accelerated && fast.allowed()) {
+              accelerated = true;
+              fast.changed();
+            }
+          },
+        }
+      : {}),
+    stopFastForward() {
+      accelerated = false;
+    },
     get stagesMovement() {
       return sink?.stagesMovement === true;
     },
@@ -148,6 +176,7 @@ export function createPresentationQueue(
       return () => listeners.delete(fn);
     },
     reset(seq) {
+      accelerated = false;
       clearActiveTimer();
       generation += 1;
       current = null;

@@ -50,21 +50,23 @@ import { stonePanel, wallBlocks } from '../spatial/walls';
 import { applyStatus, removeStatuses } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
 import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../types/content';
-import type { Ability, DamageType, EntityId, ValueExpr } from '../types/core';
+import type { Ability, DamageType, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { GameEvent, RollBreakdown, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
 import { finishPassage, majestyStops, thrallNearby } from './capstones14';
 import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
-import { effectsUseWeaponDamage, type WeaponUse, weaponFor } from './declare';
+import { chooseFeature } from './decisions';
+import { charged, effectsUseWeaponDamage, type WeaponUse, weaponFor } from './declare';
 import { addUsage, featuresOf, ownActions, usageOf } from './economy';
 import { applyMastery } from './mastery';
+import { openHand } from './monk';
 import {
   applyBestialFuryMarkBonus,
   applyRangedSuddenStrike,
   applyStalkersMassFear,
   applySuperiorHuntersPrey,
 } from './paths11';
-import { applyCunningStrikeEffects, consumeCunningStrikePacket, prepareCunningStrikePacket } from './rogue14';
+import { applyCunningStrikeEffects, consumeCunningStrikePacket } from './rogue14';
 import { runEffects } from './run';
 import { cloneState, type Session, type WindowContext } from './session';
 import { checkStealthRevealByObserver } from './stealth';
@@ -84,6 +86,8 @@ export interface AttackRequest {
   prop?: string;
   /** Действие (для событий и условий `action`). */
   action: string;
+  parentAction?: string;
+  withdrawTo?: Vec3;
   kind: AttackKind;
   weapon: WeaponUse;
   relentless?: boolean;
@@ -197,10 +201,25 @@ export function rollPacket(
   for (const e of effects) {
     const type = typeOf(e.type);
     const amount = req.noAbilityModToDamage ? withoutPositiveMod(e.amount) : e.amount;
+    const savage =
+      !!attacker &&
+      !!req.weapon.def?.weapon &&
+      !usageOf(attacker, 'turn', 'savageAttacker') &&
+      featuresOf(attacker, content).includes('savageAttacker') &&
+      effectsUseWeaponDamage([e]);
+    if (savage) addUsage(attacker, 'turn', 'savageAttacker');
+    const rerollOnes =
+      req.kind === 'unarmed' &&
+      e === effects[0] &&
+      !!attacker &&
+      featuresOf(attacker, content).includes('tavernBrawler');
     addGroup(
       groups,
       type,
-      rollDamage(amount, vctx, draft.rng, ctx.crit === true && e.crit !== 'none', type, req.action),
+      rollDamage(amount, vctx, draft.rng, ctx.crit === true && e.crit !== 'none', type, req.action, {
+        savage,
+        rerollOnes,
+      }),
     );
   }
   const firstType = groups[0]?.type ?? weaponType;
@@ -411,7 +430,9 @@ function attackOnce(
     if (dh >= HIGH_GROUND_MIN_DELTA - EPS) mods.push({ label: 'rules.roll.highGround', value: 2 });
     else if (dh <= -HIGH_GROUND_MIN_DELTA + EPS) mods.push({ label: 'rules.roll.lowGround', value: -2 });
   }
-  const ignoresCover = req.kind === 'rangedWeapon' && featuresOf(a, content).includes('sharpshooter');
+  const ignoresCover =
+    (req.kind === 'rangedWeapon' && featuresOf(a, content).includes('sharpshooter')) ||
+    (info.via === 'spell' && featuresOf(a, content).includes('spellSniper'));
   const acBonus = t && !ignoresCover ? coverBonus(coverAgainst(draft, session.map, a.pos, t, [a.id])) : 0;
   const event: EvalEvent = {
     attack: info,
@@ -446,6 +467,8 @@ function attackOnce(
       event,
     },
     content,
+    session,
+    out,
   );
   emit(draft, out, { t: 'roll', roll: cloneState(roll) });
   const ability: Ability = roll.ability ?? req.ability ?? 'str';
@@ -533,6 +556,16 @@ function attackOnce(
     ...(req.slotLevel !== undefined ? { slotLevel: req.slotLevel } : {}),
   };
   const fx = [...req.onHit, ...(crit ? (req.onCrit ?? []) : [])];
+  if (
+    a.statuses.some((st) => st.statusId === 'chargerMomentum') &&
+    !req.parentAction &&
+    info.range === 'melee' &&
+    info.via !== 'spell'
+  ) {
+    if (hit && charged(draft, a, t)) fx.push({ e: 'damage', type: 'weapon', amount: { dice: '1d8' } });
+    removeStatuses(draft, a.id, 'chargerMomentum', content, out);
+  }
+  if (draft.combat?.turn.actorId === a.id) delete draft.combat.turn.chargeFrom;
   const damageFx = fx.filter(isTargetDamage);
   const hitCost = (e: Effect) =>
     e.e === 'resource' && typeof e.delta === 'number' && e.delta < 0 && (!e.who || e.who === 'self');
@@ -591,7 +624,7 @@ function attackOnce(
         content,
         out,
       );
-    // Only the once-per-turn Sneak Attack trigger can spend a prepared Cunning Strike.
+    // Only the once-per-turn Sneak Attack trigger can spend Cunning Strike dice.
     openBanishingSmite(draft, a, t, req.kind, crit, content, out);
     let strikes: string[] = [];
     dealt = dealDamage(
@@ -600,8 +633,6 @@ function attackOnce(
       { source: a.id, target: t.id, groups, crit, event: evAfter, action: req.action },
       out,
       () => {
-        const csPacket = prepareCunningStrikePacket(a, t, content);
-        if (session.packet && csPacket) session.packet.cunningStrike = csPacket;
         fireTriggers(
           draft,
           session,
@@ -616,7 +647,7 @@ function attackOnce(
           },
           out,
         );
-        strikes = consumeCunningStrikePacket(draft, a, csPacket, content, out);
+        strikes = consumeCunningStrikePacket(draft, a, session.packet?.cunningStrike, content, out);
         fireTriggers(
           draft,
           session,
@@ -632,7 +663,51 @@ function attackOnce(
         );
       },
     );
-    if (strikes.length > 0) applyCunningStrikeEffects(draft, session, a, t.id, strikes, ctx, out);
+    if (
+      req.parentAction === 'opportunityAttack' &&
+      featuresOf(a, content).includes('sentinel') &&
+      t.life.state === 'alive'
+    ) {
+      applyStatus(
+        draft,
+        t.id,
+        'sentinelStop',
+        {
+          sourceId: a.id,
+          duration: { until: 'endOfTurn', whose: 'target', which: 'current' },
+          roles: { self: a.id, target: t.id },
+        },
+        content,
+        out,
+      );
+      if (draft.combat?.turn.actorId === t.id) draft.combat.turn.movementLeft = 0;
+    }
+    if (
+      req.kind === 'unarmed' &&
+      req.parentAction === 'flurryOfBlows' &&
+      featuresOf(a, content).includes('openHandTechnique')
+    )
+      openHand(draft, session, a, t, out);
+    if (
+      req.action === 'unarmedStrike' &&
+      !req.parentAction &&
+      t.life.state === 'alive' &&
+      featuresOf(a, content).includes('tavernBrawler') &&
+      !usageOf(a, 'turn', 'tavernBrawler') &&
+      chooseFeature(
+        draft,
+        session,
+        a,
+        out,
+        { reaction: 'tavernBrawler', window: 'onHit', trigger: { actor: a.id, target: t.id, action: req.action } },
+        ['push'],
+      )
+    ) {
+      addUsage(a, 'turn', 'tavernBrawler');
+      runEffects(draft, session, [{ e: 'move', who: 'target', kind: 'push', d: { m: 1.5 }, from: 'self' }], ctx, out);
+    }
+    if (strikes.length > 0)
+      applyCunningStrikeEffects(draft, session, a, t.id, strikes, { ...ctx, point: req.withdrawTo }, out);
     if (agathysDamage > 0 && draft.entities[a.id]?.life.state === 'alive') {
       dealDamage(
         draft,
@@ -719,7 +794,12 @@ function attackOnce(
       },
       (d, attacker, second, weapon) => {
         const { extraDamage: _extra, onCrit: _crit, onMiss: _miss, ...rest } = req;
-        performAttack(d, session, { ...rest, attacker, target: second, weapon, noAbilityModToDamage: true }, out);
+        performAttack(
+          d,
+          session,
+          { ...rest, parentAction: 'cleave', attacker, target: second, weapon, noAbilityModToDamage: true },
+          out,
+        );
       },
       out,
     );
@@ -739,10 +819,11 @@ const WEAPON_HIT = (hand: 'main' | 'off'): Effect => ({
 const UNARMED_HIT: Effect = { e: 'damage', amount: { sum: [1, { abilityMod: 'attack' }] }, type: 'bludgeoning' };
 
 function unarmedHitFor(state: GameState, c: Creature, content: ContentBundle): Effect {
-  if (hasMartialArts(state, c, content)) {
+  const monk = hasMartialArts(state, c, content);
+  if (monk || featuresOf(c, content).includes('tavernBrawler')) {
     return {
       e: 'damage',
-      amount: { sum: [{ dice: martialArtsDie(c) }, { abilityMod: 'attack' }] },
+      amount: { sum: [{ dice: monk ? martialArtsDie(c) : '1d4' }, { abilityMod: 'attack' }] },
       type: 'bludgeoning',
     };
   }
@@ -819,7 +900,7 @@ export function fromAction(
       abilityScore(state, c.id, content, a) >= abilityScore(state, c.id, content, b) ? a : b,
     );
   const onHit =
-    def.resolution.attack === 'unarmed' && hasMartialArts(state, c, content)
+    def.resolution.attack === 'unarmed'
       ? rawOnHit.map((e) =>
           e.e === 'damage' &&
           e.type === 'bludgeoning' &&

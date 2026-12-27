@@ -33,7 +33,23 @@ import {
   slotNames,
   unique,
 } from './catalog';
+import { applyRelics, magicItemError } from './magicItems';
 import { chooseSpells, profiles } from './presetProfiles';
+
+export {
+  ATTUNEMENT_LIMIT,
+  attunementCount,
+  healingFormula,
+  MAGIC_ITEM_OPTIONS,
+  MAGIC_ITEMS,
+  type MagicItem,
+  magicItemError,
+  relicActive,
+  relicKey,
+  selectedRelics,
+} from './magicItems';
+export { decodeCharacterCode, encodeCharacterCode } from './shareCode';
+
 import { reconcileProgression } from './progression';
 
 export {
@@ -74,6 +90,9 @@ export interface CharacterDraft extends LevelSelections {
   spells: ActionId[];
   equipment: Partial<Record<Slot, ItemDefId>>;
   consumables: ItemDefId[];
+  magicItems?: string[];
+  /** Public build notes; private tabletop session notes are not shared by default. */
+  notes?: string;
   appearance: CharacterAppearance;
 }
 export const POINT_BUY_BUDGET = 27;
@@ -160,6 +179,9 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   )
     error('id', 'invalidSlug');
   if (typeof d.name !== 'string' || !d.name || sanitizeCharacterName(d.name) !== d.name) error('name', 'invalidName');
+  const relicError = magicItemError(d.magicItems);
+  if (relicError) error('magicItems', relicError);
+  if (d.notes !== undefined && (typeof d.notes !== 'string' || d.notes.length > 20000)) error('notes', 'invalid');
   if (!isCharacterAppearance(d.appearance)) error('appearance', 'invalid');
   if (!known(content.classes, d.classId)) error('classId', 'unknown');
   if (!known(content.species, d.speciesId)) error('speciesId', 'unknown');
@@ -440,6 +462,9 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
   const { features } = opts;
   const resilientAbility = opts.featSlots.find((s) => s.featId === 'resilient')?.featAbility;
   const telekineticAbility = opts.featSlots.find((s) => s.featId === 'telekinetic')?.featAbility;
+  // Equipment never qualifies a character for feats. Apply floors after advancement but before HP and grants.
+  if (d.magicItems?.includes('amuletOfHealth')) abilities.con = Math.max(19, abilities.con);
+  if (d.magicItems?.includes('beltOfHillGiantStrength')) abilities.str = Math.max(21, abilities.str);
   const con = abilityMod(abilities.con);
   const ranks: Creature['proficiencies']['skills'] = Object.fromEntries(
     opts.proficientSkills.map((s) => [s, 1 as const]),
@@ -521,6 +546,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     const max = opts.spellSlots.reduce((a, b) => a + b, 0);
     resources.spellSlot = { current: max, max, byLevel: opts.spellSlots, byLevelMax: [...opts.spellSlots] };
   }
+  if (d.magicItems?.length) applyRelics(d, content, template);
   return template;
 }
 export function buildCreatureTemplate(draft: CharacterDraft, content: ContentBundle): CreatureTemplate {
@@ -529,8 +555,22 @@ export function buildCreatureTemplate(draft: CharacterDraft, content: ContentBun
   return assemble(draft, content);
 }
 
+function isolatedDefinitions(draft: CharacterDraft, bundle: ContentBundle) {
+  return draft.magicItems?.length
+    ? { ...bundle, features: { ...bundle.features }, items: { ...bundle.items }, actions: { ...bundle.actions } }
+    : bundle;
+}
+
+/** A standalone unit plus the definitions it needs, without installing relics in the caller's bundle. */
+export function compileDraftToUnit(draft: CharacterDraft, bundle: ContentBundle) {
+  const content = isolatedDefinitions(draft, bundle);
+  const template = buildCreatureTemplate(draft, content);
+  return { template, content: { ...content, creatures: { ...content.creatures, [template.id]: template } } };
+}
+
 /** Preview also works mid-edit, e.g. before all points have been redistributed. */
 export function computeCharacterPreview(draft: CharacterDraft, bundle: ContentBundle) {
+  bundle = isolatedDefinitions(draft, bundle);
   const t = assemble(draft, bundle);
   const {
     state,
@@ -560,7 +600,7 @@ export function computeCharacterPreview(draft: CharacterDraft, bundle: ContentBu
     actions: ownActions(state, actor, content),
     mysticArcanum: t.mysticArcanum,
     reactions: reactionsOf(state, actor, content),
-    features: t.features ?? [],
+    features: t.features?.filter((feature) => !feature.startsWith('relic:')) ?? [],
   };
 }
 

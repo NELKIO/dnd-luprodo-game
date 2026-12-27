@@ -1,7 +1,22 @@
 /** Процедурный звук LUPRODO (D8): синтезатор без аудиофайлов + контроллер, подписанный на события ядра. */
 
-export { attachUiSounds, bindSessionAudio, createAppAudio, saveAudioSettings } from './appAudio';
-export { isSfxKind, SFX_KINDS, type SfxKind } from './effects';
+export {
+  attachUiSounds,
+  bindSessionAudio,
+  createAppAudio,
+  type GameScore,
+  gameScore,
+  saveAudioSettings,
+} from './appAudio';
+export {
+  AUDIO_PRESETS,
+  AUDIO_SETTINGS_KEY,
+  type AudioSettings,
+  getAudioSettings,
+  setAudioSettings,
+  subscribeAudioSettings,
+} from './audioSettings';
+export { type ImpactFlavor, isSfxKind, SFX_KINDS, type SfxDetail, type SfxKind } from './effects';
 export {
   type AudioPhase,
   type AudioVolumes,
@@ -22,5 +37,5 @@ export {
   soundsForEvents,
   volumesFromSettings,
 } from './gameAudio';
-export { MUSIC_THEMES, type MusicTheme } from './music';
-export { ATMOSPHERES, type Atmosphere, type AudioTimers } from './synth';
+export { MUSIC_THEMES, type MusicMood, type MusicTheme, themeForMood } from './music';
+export { ATMOSPHERES, type Atmosphere, type AudioTimers, DEFAULT_MAX_SFX_VOICES } from './synth';

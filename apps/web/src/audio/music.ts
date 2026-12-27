@@ -1,5 +1,15 @@
 /** Academy songbook. Each row is a bar; numbers are MIDI eighths, '-' ties, '.' breathes. */
-import { type Atmosphere, type AudioTimers, layer, midi, type RandomFn, type Voices } from './synth';
+import { clamp01 } from './audioSettings';
+import {
+  type Atmosphere,
+  type AudioTimers,
+  canSchedule,
+  layer,
+  midi,
+  type RandomFn,
+  rampParam,
+  type Voices,
+} from './synth';
 
 export const MUSIC_THEMES = [
   'hub-sakura',
@@ -12,6 +22,13 @@ export const MUSIC_THEMES = [
   'defeat',
 ] as const;
 export type MusicTheme = (typeof MUSIC_THEMES)[number];
+export type MusicMood = MusicTheme | 'hub' | 'academy_day' | 'boss';
+export function themeForMood(mood: MusicMood, preset: Atmosphere | null = null): MusicTheme {
+  if (mood === 'boss') return 'combat-boss';
+  if (mood === 'academy_day') return 'hub-sakura';
+  if (mood === 'hub') return preset === 'twilight' ? 'hub-twilight' : 'hub-sakura';
+  return mood;
+}
 export const isBattle = (theme: MusicTheme) => theme === 'combat' || theme === 'combat-boss';
 
 // Bass, open fifth and upper voicing. Inversions keep the inner voices close across chord changes.
@@ -179,6 +196,44 @@ const battle: Score = {
   ],
 };
 
+// The Eclipse Standard: two horn battlements, a choir answer, then the Academy's
+// rising fourth in augmentation. Same clock as combat, so a phase change can land on any bar.
+const standard: Score = {
+  bpm: battle.bpm,
+  meter: battle.meter,
+  chords: ['Dm', 'Gm', 'Bb', 'A', 'Dm', 'C', 'Bb', 'A', 'Gm', 'Dm', 'Bb', 'F', 'Gm', 'Bb', 'As', 'A'],
+  line: [
+    '57 - 62 - - 65 69 -',
+    '70 - - 69 67 - 62 -',
+    '65 - 70 - - 72 74 -',
+    '73 - - - . . 64 69',
+    '74 - - 72 69 - 65 -',
+    '67 - 72 - - - 67 64',
+    '65 - - 62 58 - 62 65',
+    '64 - 61 - 57 - . .',
+    '62 - 67 - 70 - - 69',
+    '69 - - 65 62 - . .',
+    '58 62 65 - 70 - 74 -',
+    '72 - - 69 65 - . .',
+    '67 - 70 74 - 70 69 67',
+    '65 - 70 - 74 - - 72',
+    '69 - 74 - 76 - 74 -',
+    '73 - - 69 64 - 57 -',
+  ],
+};
+
+// Across the courtyard a lute answers the flute, doubling the cadence where the phrases meet.
+const petals = [
+  [76, 80],
+  [69, 73],
+  [76, 73],
+  [69, 64],
+  [74, 78],
+  [73, 69],
+  [76, 74],
+  [66, 69],
+] as const;
+
 function melody(
   v: Voices,
   at: number,
@@ -208,16 +263,22 @@ function melody(
 function march(v: Voices, at: number, beat: number, bar: number, bass: number, fifth: number, boss: boolean) {
   const fill = bar % 4 === 3;
   const accents = bar % 2 ? [0, 1, 2.5] : [0, 1.5, 2, 3.5];
-  for (const i of accents) v.drum(at + i * beat, i === 0 ? 59 : 85, boss ? 0.27 : 0.19, 0.58, -0.08);
+  const root = midi(bass);
+  for (const i of accents) v.drum(at + i * beat, i === 0 ? root : midi(fifth), i === 0 ? 0.23 : 0.15, 0.56, -0.12);
   if (boss) {
-    for (const i of [0, 2, 2.75, 3.5]) v.drum(at + i * beat, i === 0 ? 48 : 111, 0.18, 0.7, 0.19);
-    v.sing(at + 1.5 * beat, fifth + 12, 0.099, 0.37 * beat, 'horn', 0.46);
-    v.sing(at + 2 * beat, bass + 12, 0.12, beat, 'horn', 0.46);
+    // Broad downbeat below the cellos, then a short answering roll on the other side.
+    v.drum(at, root * 0.75, 0.235, 1.22, 0.08);
+    for (const [j, i] of (fill ? [2, 2.5, 2.75, 3, 3.25, 3.5] : [2, 2.75, 3.5]).entries())
+      v.drum(at + i * beat, root * 1.5, 0.09 + 0.019 * j, 0.49, 0.25);
+    if (bar % 2) {
+      v.sing(at + 1.5 * beat, fifth + 12, 0.099, 0.37 * beat, 'horn', 0.46);
+      v.sing(at + 2 * beat, bass + 12, 0.12, beat, 'horn', 0.46);
+    }
   }
   for (const i of fill ? [1, 2.5, 3, 3.25, 3.5, 3.75] : [1, 3]) {
     const t = at + i * beat;
-    v.noise(t, 2900, i % 1 ? 0.082 : 0.145, 0.19, { sweep: 1400, pan: 0.34 });
-    v.tone(t, 208, 0.068, 0.14, { to: 169 });
+    v.tone(t, 343, i % 1 ? 0.046 : 0.081, 0.135, { wave: 'lute', to: 301, pan: 0.34 });
+    v.tone(t, 208, 0.068, 0.14, { to: 169, fm: { hz: 546, depth: 970, decay: 0.04 } });
   }
   for (let i = 0; i < 8; i++) {
     const t = at + (beat * i) / 2;
@@ -232,11 +293,11 @@ function march(v: Voices, at: number, beat: number, bar: number, bass: number, f
       sweep: 690,
       pan: 0.29,
     });
-    v.noise(t + 0.01, 6200, i % 2 ? 0.038 : 0.019, 0.085, { pan: -0.45, q: 1.55 });
+    if (i % 2) v.tone(t + 0.01, hz * 4.01, 0.038, 0.091, { pan: -0.45, wave: 'lute' });
   }
 }
 
-function playBar(v: Voices, theme: MusicTheme, score: Score, index: number, at: number) {
+function playBar(v: Voices, theme: MusicTheme, score: Score, index: number, at: number, rhythm?: Voices) {
   const beat = 60 / score.bpm;
   const span = beat * score.meter;
   const bar = index % score.chords.length;
@@ -245,13 +306,15 @@ function playBar(v: Voices, theme: MusicTheme, score: Score, index: number, at: 
   const [bass, fifth, inner, third, top] = chord;
   const row = score.line[bar] ?? '.';
   const alternate = (cycle + Math.floor(bar / 8)) % 2 !== 0;
-  if (isBattle(theme)) {
+  if (rhythm) {
     const boss = theme === 'combat-boss';
-    march(v, at, beat, index, bass, fifth, boss);
+    march(rhythm, at, beat, index, bass, fifth, boss);
     for (const n of [inner, third]) v.sing(at, n, 0.076, span * 0.86, 'bow', 0.37);
     if (boss) for (const n of [inner, top]) v.sing(at, n, 0.092, span * 0.94, 'choir', -0.44);
-    melody(v, at, beat / 2, row, alternate ? 'flute' : 'horn', alternate ? 0.116 : 0.194, alternate ? 12 : 0);
-    if (boss || bar % 8 === 6) melody(v, at, beat / 2, row, 'horn', 0.105, -12);
+    const solo = !boss && alternate;
+    melody(v, at, beat / 2, row, solo ? 'flute' : 'horn', solo ? 0.103 : 0.19, solo ? 12 : 0);
+    if (boss && bar % 4 < 2) melody(v, at, beat / 2, row, 'bow', 0.084, -12);
+    if (boss && bar % 4 === 3) v.sing(at + beat, third + 12, 0.084, 2.65 * beat, 'choir', 0.39);
     return;
   }
   const walk = theme === 'exploration';
@@ -264,8 +327,8 @@ function playBar(v: Voices, theme: MusicTheme, score: Score, index: number, at: 
     for (const n of [inner, third]) v.sing(at + beat * 0.13, n, prep ? 0.045 : 0.065, span * 0.78, 'bow', 0.46);
   }
   if (prep) {
-    v.drum(at, 91, 0.125, 0.52);
-    v.drum(at + beat * 2.5, 117, 0.077, 0.37, 0.18);
+    v.drum(at, midi(bass), 0.125, 0.52);
+    v.drum(at + beat * 2.5, midi(fifth), 0.077, 0.37, 0.18);
   }
   const pattern = walk
     ? [0, 1, 2, 3, 1, 2, 4, 3]
@@ -280,27 +343,45 @@ function playBar(v: Voices, theme: MusicTheme, score: Score, index: number, at: 
     if (walk && i % 2 === 1 && i !== 3) return;
     const t = at + (beat * i) / 2 + v.random() * 0.013;
     const n = chord[part] ?? bass;
-    v.pluck(t, n + (i === 0 ? 0 : 12), (walk ? 0.073 : 0.12) * (i % 2 ? 0.69 : 1) * v.vary(0.1), prep);
+    v.pluck(t, n + (i === 0 ? 0 : 12), (walk ? 0.081 : 0.108) * (i % 2 ? 0.69 : 1) * v.vary(0.08), prep || walk);
     if (!prep && i === 3 && (night || (index + cycle) % 4 === 1)) v.bell(t, midi(n + 24), 0.032, 2.1, 0.54);
   });
   if (walk && bar % 4 === 2) {
     if (cycle % 2 === 1) v.bell(at + beat, midi(top + 12), 0.027, 2.4, 0.44);
     return;
   }
-  const wave = prep ? 'horn' : night && !alternate ? 'bow' : 'flute';
-  melody(v, at, beat / 2, row, wave, walk ? 0.064 : wave === 'flute' ? 0.099 : 0.123, wave === 'bow' ? -12 : 0);
+  if (score === gate && bar % 2) {
+    const answer = petals[Math.floor(bar / 2)];
+    answer?.forEach((note, i) => {
+      v.pluck(at + beat * (3 + 0.49 * i), note, 0.072, true, 0.45);
+    });
+  }
+  const wave = prep ? 'horn' : (night && !alternate) || (score === gate && alternate) ? 'bow' : 'flute';
+  const phrase = [0.87, 0.97, 1.06, 0.85][bar % 4] ?? 1;
+  melody(
+    v,
+    at,
+    beat / 2,
+    row,
+    wave,
+    phrase * (walk ? 0.064 : wave === 'flute' ? 0.099 : 0.123),
+    wave === 'bow' ? -12 : 0,
+  );
   if (!walk && cycle % 3 === 1 && bar % 4 === 3) v.sing(at + beat, top, 0.06, beat * 1.5, 'horn', 0.32);
 }
 
 export function finale(v: Voices, at: number, win: boolean) {
   if (win) {
-    v.drum(at, 61, 0.3, 1);
+    v.drum(at, midi(38), 0.3, 1);
     melody(v, at, 0.19, '57 62 66 69 - 66 69 74 - - - - - -', 'horn', 0.21);
     for (const n of [38, 54, 57, 62]) v.sing(at + 1.33, n, 0.116, 1.64, 'bow', 0.32);
     for (const [i, n] of [50, 57, 62, 66, 69, 74, 78, 81].entries()) v.pluck(at + 0.86 + i * 0.08, n, 0.146);
     v.bell(at + 1.37, midi(86), 0.085, 2.5, 0.39);
   } else {
+    v.drum(at, midi(38), 0.164, 1.15);
     v.sing(at, 38, 0.16, 3.8, 'bow', -0.24);
+    v.sing(at + 0.03, 45, 0.097, 3.2, 'choir', 0.38);
+    v.sing(at + 0.14, 53, 0.072, 2.9, 'choir', -0.35);
     melody(v, at, 0.52, '57 - 53 52 50 - - -', 'bow', 0.18);
     for (const [i, n] of [69, 65, 62, 57, 53, 50].entries()) v.pluck(at + i * 0.48, n, 0.118);
   }
@@ -316,20 +397,33 @@ export function startMusic(
   random: RandomFn,
   onStopped: () => void,
   epoch?: number,
+  intensity = 0.35,
 ) {
   const track = layer(ctx, dest, timers, random, onStopped);
   const now = ctx.currentTime;
   const origin = epoch ?? now + 0.045;
-  const result = { ...track, theme, preset, origin, entry: origin };
+  let section: ReturnType<typeof track.stem> | undefined;
+  let strength = clamp01(intensity);
+  const rhythmLevel = (n: number) => (theme === 'combat-boss' ? 0.8 : 0.56) + n * 0.54;
+  function setIntensity(value: number) {
+    const next = clamp01(value);
+    if (!section || next === strength) return;
+    rampParam(ctx, section.gain, rhythmLevel(next), next > strength ? 0.64 : 1.5);
+    strength = next;
+  }
+  const result = { ...track, theme, preset, origin, entry: origin, setIntensity };
   try {
+    if (isBattle(theme)) section = track.stem(rhythmLevel(strength));
     if (theme === 'victory' || theme === 'defeat') {
       track.output.gain.value = 1;
-      finale(track.voices, origin, theme === 'victory');
+      const play = () => finale(track.voices, Math.max(origin, ctx.currentTime), theme === 'victory');
+      if (canSchedule(ctx)) play();
+      else track.schedule(play, 0.25);
       return result;
     }
     const scores = {
       combat: battle,
-      'combat-boss': battle,
+      'combat-boss': standard,
       prep: muster,
       'hub-sakura': gate,
       'hub-twilight': moon,
@@ -345,11 +439,12 @@ export function startMusic(
     function queue() {
       // After tab throttling skip missed bars rather than playing a burst of late notes.
       index = Math.max(index, Math.ceil((ctx.currentTime - origin - 0.025) / span));
-      playBar(track.voices, theme, score, index, origin + index * span);
+      playBar(track.voices, theme, score, index, origin + index * span, section?.voices);
       index++;
       track.schedule(queue, Math.max(0.05, origin + index * span - ctx.currentTime - 0.48));
     }
-    queue();
+    if (canSchedule(ctx)) queue();
+    else track.schedule(queue, 0.25);
     return result;
   } catch (error) {
     track.stop(true);

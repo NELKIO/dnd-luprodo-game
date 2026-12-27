@@ -40,6 +40,118 @@ const target: HoverInfoVM = {
   cursor: 'attack',
 };
 
+describe('combat decision overlays', () => {
+  it('renders both fork lines, the dice caveat, and the previous-turn option only when available', () => {
+    const base = createMockSession('combat');
+    const before = {
+      hpLost: 12,
+      partyHp: 86,
+      slotsSpent: [0, 1],
+      concentration: 'lost' as const,
+      heroPath: [],
+      outcome: 'defeat' as const,
+    };
+    const session: GameSession = {
+      ...base,
+      turnFork: {
+        available: false,
+        comparison: { before, after: { ...before, hpLost: 0, partyHp: 98, outcome: 'nextRound' } },
+        branch: vi.fn(),
+        toggleGhost: vi.fn(),
+        dismiss: vi.fn(),
+      },
+    };
+    const html = render(session);
+    expect(html).toContain('Было');
+    expect(html).toContain('Стало');
+    expect(html).toContain('HP отряда: 86 · потеряно 12');
+    expect(html).toContain('Начальные кости те же; другие действия меняют порядок бросков');
+    expect(html).toContain('Продолжить эту линию');
+    expect(html).toContain('Закрыть сравнение');
+    const end = createMockSession('end');
+    const fork = {
+      ...session.turnFork,
+      available: true,
+      comparison: undefined,
+      branch: vi.fn(),
+      toggleGhost: vi.fn(),
+      dismiss: vi.fn(),
+    };
+    const result = renderToString(
+      createElement(GameUI, {
+        session: { ...end, turnFork: fork },
+        layout: 'diablo',
+        hub: { battle: { lobby: vi.fn() }, onTurnFork: vi.fn() },
+      }),
+    );
+    expect(result).toContain('переиграть ход иначе');
+    expect(render(end)).not.toContain('переиграть ход иначе');
+  });
+  it('offers chalk only when the host supplies a co-op channel', () => {
+    const session = createMockSession('combat');
+    expect(render(session)).not.toContain('>Мел<');
+    const html = renderToString(createElement(GameUI, { session, layout: 'diablo', hub: { onChalkMark: vi.fn() } }));
+    expect(html).toContain('>Мел<');
+  });
+  it('shows both three-notch rows and a draw rather than defeat', () => {
+    const bell = { alpha: 2, beta: 2, target: 3, controller: 'contested' as const };
+    const base = createMockSession('combat');
+    const html = render({ ...base, vm: { ...base.vm, initiative: () => ({ ...base.vm.initiative(), bell }) } });
+    expect(html).toContain('Третий звонок');
+    expect(html).toContain('Спор');
+    expect(html.match(/lp-bell__row/g)).toHaveLength(2);
+    const end = createMockSession('end');
+    const result = end.vm.endScreen();
+    expect.assert(result);
+    const draw = render({ ...end, vm: { ...end.vm, endScreen: () => ({ ...result, outcome: 'draw', bell }) } });
+    expect(draw).toContain('Ничья');
+    expect(draw).toContain('Отряд Б');
+  });
+  it('lists every affected target and does not display a single save as a group probability', () => {
+    const base = createMockSession('combat');
+    const info: HoverInfoVM = {
+      ...target,
+      save: { ability: 'dex', dc: 15, failChance: 0.35 },
+      forecast: {
+        kind: 'area',
+        total: 7,
+        rows: [
+          { id: 'one', name: { text: 'Лиса' }, count: 1, chance: 0.35, expected: 0 },
+          { id: 'two', name: { text: 'Рысь' }, count: 1, chance: 0.8, expected: 7 },
+        ],
+      },
+    };
+    const html = render({ ...base, vm: { ...base.vm, hoverInfo: () => info } });
+    for (const text of ['Лиса', 'Рысь', '35', '80', '≈0', '≈7', 'Провал спасброска']) expect(html).toContain(text);
+    expect(html).not.toContain('lp-hover__save');
+  });
+  it('offers acceleration on AI turns, not player turns, and a separate continuation after interruption', () => {
+    const base = createMockSession('combat');
+    const state = structuredClone(base.getState());
+    expect.assert(state.combat);
+    const actor = state.entities[state.combat.turn.actorId];
+    expect.assert(actor);
+    const session = {
+      ...base,
+      getState: () => state,
+      presentation: { ...base.presentation, fastForwardToDecision: vi.fn() },
+    };
+    actor.controller = 'ai';
+    expect(render(session)).toContain('⏭ К моему ходу');
+    actor.controller = 'p1';
+    expect(render(session)).not.toContain('⏭ К моему ходу');
+    expect(
+      render({
+        ...session,
+        input: {
+          ...base.input,
+          snapshot: () => ({ ...base.input.snapshot(), continuation: { action: { text: 'Меч' } } }),
+        },
+      }),
+    ).toContain('Продолжить удар');
+  });
+});
+
 describe('decisive support', () => {
   it('only annotates a supplied success, retaining the original die and threshold', () => {
     const html = renderToString(createElement(RollDetail, { roll, decisiveBonus: summary }));

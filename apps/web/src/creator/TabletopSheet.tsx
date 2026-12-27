@@ -1,20 +1,30 @@
-import type { CharacterDraft } from '@luprodo/game';
+import {
+  ATTUNEMENT_LIMIT,
+  attunementCount,
+  type CharacterDraft,
+  MAGIC_ITEM_OPTIONS,
+  relicActive,
+  selectedRelics,
+  spellLevel,
+} from '@luprodo/game';
 import { Glyph, roman, type Translate } from '@luprodo/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ABILITY_KEYS, appContent, portraitUrl, signed } from '../content';
 import { sendSheetRoll, watchDesks } from '../dm/dmChannel';
 import { CAPTIONS, type Caption, type PublicRoll } from '../dm/dmTypes';
-import { spellName } from './creatorLabels';
+import { creatorLabel as label, relicLabel, spellName } from './creatorLabels';
 import { catalogOf, MAX_LEVEL } from './draftOps';
 import { type SheetAttack, sheetAttacks } from './sheetAttacks';
 import {
   adjustHp,
   CONDITIONS,
+  dailyPreparation,
   damage,
   exhaustionPenalty,
   heal,
   longRest,
   type Pool,
+  prepareAfterRest,
   type RollMode,
   readSession,
   resolveConcentration,
@@ -26,8 +36,10 @@ import {
   type SheetSession,
   sessionFor,
   sheetLimits,
+  sheetTest,
   shortRest,
   spendHitDie,
+  spendRelicCharge,
   toggleCharge,
   writeSession,
 } from './sheetSession';
@@ -40,6 +52,8 @@ interface Props {
   onLevel(): void;
   onExport(): void;
   onImport(): void;
+  share?: ReactNode;
+  onPrepare?(hero: CharacterDraft): boolean;
   children: ReactNode;
 }
 interface Tracker {
@@ -49,7 +63,15 @@ interface Tracker {
   limits: SheetLimits;
 }
 const formulaMod = (mod: number) => (mod === 0 ? '' : ` ${mod < 0 ? '−' : '+'} ${Math.abs(mod)}`);
-function Health({ t, s, set, limits, preview, record }: Tracker & { preview: SheetPreview; record: RecordRoll }) {
+function Health({
+  t,
+  s,
+  set,
+  limits,
+  preview,
+  record,
+  canPrepare,
+}: Tracker & { preview: SheetPreview; record: RecordRoll; canPrepare: boolean }) {
   const [amount, setAmount] = useState('');
   const [armed, setArmed] = useState(false);
   useEffect(() => {
@@ -218,7 +240,7 @@ function Health({ t, s, set, limits, preview, record }: Tracker & { preview: She
           onClick={() => {
             if (armed) {
               setOutcome('');
-              set(longRest(s, limits));
+              set(longRest(s, limits, canPrepare));
             }
             setArmed(!armed);
           }}
@@ -288,8 +310,8 @@ function Resources({ t, s, set, limits, preview }: Tracker & { preview: SheetPre
     );
   };
   const slots = limits.pools.filter((p) => p.circle);
-  const resources = limits.pools.filter((p) => !p.circle);
-  return limits.pools.length ? (
+  const resources = limits.pools.filter((p) => !p.circle && !p.relic);
+  return resources.length || slots.length ? (
     <section className="tt-card" id="tt-ui.sheet.resources">
       {slots.length > 0 && (
         <>
@@ -305,6 +327,116 @@ function Resources({ t, s, set, limits, preview }: Tracker & { preview: SheetPre
       )}
     </section>
   ) : null;
+}
+
+function Relics({ t, s, set, limits, draft }: Tracker & Pick<Props, 'draft'>) {
+  const items = selectedRelics(draft.magicItems);
+  return (
+    <section className="tt-card tt-relics" id="tt-relics">
+      <h3>
+        {label(t, 'attuned')} ({attunementCount(draft.magicItems)}/{ATTUNEMENT_LIMIT})
+      </h3>
+      {!items.length && <small>{label(t, 'empty')}</small>}
+      {items.map((item) => {
+        const { name, effect } = relicLabel(t, item);
+        const pool = limits.pools.find((p) => p.relic?.id === item.id);
+        const used = pool ? (s.spent[pool.id] ?? []) : [];
+        const noSlot =
+          item.id === 'pearlOfPower' && !limits.pools.some((p) => p.circle && p.circle <= 3 && s.spent[p.id]?.length);
+        return (
+          <div key={item.id} className="tt-relic" data-sheet-relic={item.id}>
+            <div className="cc-line">
+              <b>
+                {item.attunement && '◆ '}
+                {name}
+              </b>
+              {pool && (
+                <strong>
+                  {pool.max - used.length}/{pool.max}
+                </strong>
+              )}
+            </div>
+            <small>
+              {label(t, item.rarity)} · {relicActive(item, draft, appContent()) ? effect : label(t, 'dormant')}
+            </small>
+            {pool && (
+              <div className="cc-row">
+                <button
+                  type="button"
+                  className="cc-btn"
+                  disabled={used.length === pool.max || noSlot}
+                  onClick={() => set(spendRelicCharge(s, pool, limits))}
+                >
+                  {label(t, 'use')}
+                </button>
+                <button
+                  type="button"
+                  className="cc-btn"
+                  disabled={!used.length}
+                  aria-label={`${label(t, 'refill')} · ${name}`}
+                  title={label(t, 'refill')}
+                  onClick={() => set(toggleCharge(s, pool, used.at(-1) ?? -1))}
+                >
+                  +1
+                </button>
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function Preparation({
+  t,
+  s,
+  set,
+  draft,
+  prep,
+  onPrepare,
+}: Tracker & Pick<Props, 'draft' | 'onPrepare'> & { prep: NonNullable<ReturnType<typeof dailyPreparation>> }) {
+  const [picked, setPicked] = useState(prep.selected);
+  const finish = (apply: boolean) => {
+    if (apply) {
+      const next = prepareAfterRest(appContent(), draft, s, picked);
+      if (!next || !onPrepare?.(next)) return;
+    }
+    set({ ...s, preparing: false });
+  };
+  return (
+    <section className="tt-card tt-prepare" data-sheet-prepare>
+      <h3>
+        {label(t, 'prepare')} · {picked.length}/{prep.limit}
+      </h3>
+      <small>{label(t, 'swapHint')}</small>
+      <div className="tt-chips">
+        {prep.options.map((id) => {
+          const active = picked.includes(id);
+          return (
+            <button
+              type="button"
+              className="cc-btn"
+              key={id}
+              aria-pressed={active}
+              disabled={!active && picked.length >= prep.limit}
+              onClick={() => setPicked(active ? picked.filter((v) => v !== id) : [...picked, id])}
+            >
+              {roman(spellLevel(appContent(), id) ?? 1)} · {spellName(t, id)}
+            </button>
+          );
+        })}
+      </div>
+      <div className="cc-row">
+        <button type="button" className="cc-btn cc-btn--gold" onClick={() => finish(true)}>
+          {label(t, 'done')}
+        </button>
+        <button type="button" className="cc-btn" onClick={() => finish(false)}>
+          {label(t, 'cancel')}
+        </button>
+      </div>
+    </section>
+  );
 }
 
 function Conditions({ s, t, set }: Tracker) {
@@ -405,8 +537,7 @@ function Dice({
     });
   };
   const roll = (label: string, base: number, id: string, attack?: SheetAttack) => {
-    const mod = base + penalty;
-    const r = rollD20(mod, mode);
+    const r = sheetTest(base, exhaustion, mode);
     const d = attack?.dice && !r.fumble ? rollDamage(attack.dice, attack.mod, r.critical) : null;
     const ability = CAPTIONS.find((key) => id === `abilities-${key}`);
     const caption: Caption =
@@ -421,7 +552,7 @@ function Dice({
       roll: { caption, kept: r.natural, total: r.total },
       label,
       tone: r.critical ? 'crit' : r.fumble ? 'miss' : undefined,
-      formula: `${mode === 'normal' ? 'd20' : mode === 'advantage' ? '2d20↑' : '2d20↓'} [${r.dice.join(', ')}]${formulaMod(mod)} = ${r.total}`,
+      formula: r.formula,
       damage: d
         ? `${t('ui.sheet.damage')} · ${d.formula ? `${d.formula} [${d.dice.join(', ')}]${formulaMod(d.mod)} = ` : ''}${d.total}`
         : undefined,
@@ -539,7 +670,12 @@ function Dice({
         </div>
       ))}
       <h3>{t('ui.sheet.attacks')}</h3>
-      <div className="tt-grid">{attacks.map((a) => button(t(a.name), a.bonus, a.id, a))}</div>
+      <div className="tt-grid">
+        {attacks.map((a) => {
+          const relic = MAGIC_ITEM_OPTIONS.find((item) => item.id === a.relic);
+          return button(relic ? `${t(a.name)} · ${relicLabel(t, relic).name}` : t(a.name), a.bonus, a.id, a);
+        })}
+      </div>
       <h3>{t('ui.creator.skills')}</h3>
       <div className="tt-grid">
         {catalogOf(content).skills.map((id) => button(t(`rules.glossary.skill.${id}.name`), preview.skills[id], id))}
@@ -548,9 +684,21 @@ function Dice({
   );
 }
 
-export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, onImport, children }: Props) {
+export function TabletopSheet({
+  t,
+  draft,
+  preview,
+  onClose,
+  onLevel,
+  onExport,
+  onImport,
+  onPrepare,
+  share,
+  children,
+}: Props) {
   const content = appContent();
   const limits = useMemo(() => sheetLimits(content, draft, preview), [content, draft, preview]);
+  const prep = useMemo(() => dailyPreparation(content, draft), [content, draft]);
   const [raw, setRaw] = useState(() => sessionFor(limits, readSession(draft.id)));
   const [stored, setStored] = useState(true);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
@@ -574,6 +722,7 @@ export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, o
             {t(content.classes[draft.classId]?.name ?? draft.classId)} ·{' '}
             {t('ui.creator.levelShort', { level: draft.level })} · {t('ui.creator.stat.ac')} {preview.ac} ·{' '}
             {t('ui.creator.stat.pb')} {signed(preview.proficiencyBonus)}
+            {preview.spellDc !== undefined && ` · ${t('ui.creator.spellDc')} ${preview.spellDc}`}
           </small>
         </div>
         <a className="cc-btn cc-dm" target="_blank" rel="noopener" href={`?page=dm&lang=${t.lang}`}>
@@ -611,7 +760,17 @@ export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, o
       </nav>
       <div className="tt-layout">
         <div id="tt-ui.creator.stat.hp">
-          <Health {...tracker} record={record} preview={preview} />
+          <Health {...tracker} record={record} preview={preview} canPrepare={!!prep && !!onPrepare} />
+          {s.preparing && prep && onPrepare && (
+            <Preparation
+              key={`${draft.classId}:${draft.level}:${prep.options.join(',')}`}
+              {...tracker}
+              draft={draft}
+              prep={prep}
+              onPrepare={onPrepare}
+            />
+          )}
+          <Relics {...tracker} draft={draft} />
           <Conditions {...tracker} />
           <Resources {...tracker} preview={preview} />
         </div>
@@ -619,17 +778,22 @@ export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, o
         <div>
           <section className="tt-card" id="tt-ui.sheet.notes">
             <h3>{t('ui.sheet.inventory')}</h3>
-            <label className="cc-line">
-              {t('ui.sheet.gold')}
-              <input
-                type="number"
-                inputMode="numeric"
-                min="0"
-                value={s.gold}
-                onFocus={(e) => e.target.select()}
-                onChange={(e) => tracker.set({ ...s, gold: Number(e.target.value) })}
-              />
-            </label>
+            <div className="cc-row tt-coins">
+              {(['gold', 'silver', 'copper'] as const).map((key) => (
+                <label key={key}>
+                  {key === 'gold' ? t('ui.sheet.gold') : label(t, key)}
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    min="0"
+                    max="999999999"
+                    value={s[key] ?? 0}
+                    onFocus={(e) => e.target.select()}
+                    onChange={(e) => tracker.set({ ...s, [key]: Number(e.target.value) })}
+                  />
+                </label>
+              ))}
+            </div>
             <textarea
               aria-label={t('ui.sheet.inventory')}
               rows={4}
@@ -647,12 +811,19 @@ export function TabletopSheet({ t, draft, preview, onClose, onLevel, onExport, o
               />
             </label>
             <div className="tt-print">
-              {t('ui.sheet.gold')}: {s.gold}
+              {t('ui.sheet.gold')}: {s.gold} · {label(t, 'silver')}: {s.silver} · {label(t, 'copper')}: {s.copper}
               <p>{s.inventory}</p>
               <h3>{t('ui.sheet.notes')}</h3>
               <p>{s.notes}</p>
             </div>
+            {draft.notes && (
+              <div className="tt-print tt-build-notes">
+                <h3>{label(t, 'publicNotes')}</h3>
+                <p>{draft.notes}</p>
+              </div>
+            )}
             <small role="status">{t(stored ? 'ui.sheet.autosave' : 'ui.sheet.volatile')}</small>
+            {share}
             <div className="cc-row">
               <button className="cc-btn" type="button" onClick={onExport} data-sheet-export>
                 {t('ui.creator.export')}

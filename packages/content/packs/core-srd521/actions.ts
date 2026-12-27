@@ -781,6 +781,15 @@ export const classActions: ActionDef[] = [
     outcomes: { onSaveFail: [{ e: 'damage', type: 'lightning', amount: { dice: '3d10' } }], onSaveSuccess: 'half' },
   }),
   // ─── Монах ───
+  A.action('magicalCunning', {
+    icon: 'eldritch-blast',
+    tags: [],
+    economy: 'free',
+    targeting: { type: 'self' },
+    resolution: { kind: 'auto' },
+    limits: { per: 'longRest', count: 1 },
+    outcomes: {},
+  }),
   A.action('martialArtsStrike', {
     icon: 'unarmed-strike',
     tags: ['attack', 'harmful'],

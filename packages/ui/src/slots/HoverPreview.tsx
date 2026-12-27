@@ -75,6 +75,30 @@ function weaponGlyph(kind?: 'melee' | 'ranged' | 'spell'): GlyphName {
   return 'sword';
 }
 
+function Forecast({ info }: { info: HoverInfoVM }) {
+  const t = useT();
+  const f = info.forecast;
+  if (!f) return null;
+  return (
+    <div className="lp-forecast lp-num">
+      {f.kind === 'volley' && (
+        <small>
+          {t('ui.hover.assigned', { n: f.rows.reduce((n, r) => n + r.count, 0), max: info.targetCount ?? 1 })}
+        </small>
+      )}
+      <small>{t(info.save ? 'ui.hover.saveFail' : 'ui.hover.hit')}</small>
+      {f.rows.map((row) => (
+        <span key={row.id} className={info.target.entity === row.id ? 'is-focus' : ''}>
+          {t(row.name)}
+          {f.kind === 'volley' ? ` ×${row.count}` : ''} · {t.pct(row.chance)}
+          {row.expected !== undefined && ` · ≈${t.num(row.expected)}`}
+        </span>
+      ))}
+      {f.total !== undefined && <strong>{t('ui.hover.total', { n: f.total })}</strong>}
+    </div>
+  );
+}
+
 export function HoverPreview(props: SlotProps) {
   const { session, worldToScreen, mobile } = useUi();
   const held = useSessionValue((_, s) => !!s.input.snapshot().touchPreview);
@@ -147,6 +171,33 @@ export function HoverPreview(props: SlotProps) {
     );
   }, [atX, atY, scale, props.layout, mode, info, pinnedHover]);
 
+  const strike = useSessionValue((_, s) => (s.presentation.isIdle() ? s.input.snapshot().continuation : undefined));
+  if (strike)
+    return (
+      <div className="lp-targeting lp-frame lp-strike">
+        <span>
+          {t(strike.action)}
+          {strike.target && ` · ${t(strike.target)}`}
+        </span>
+        {strike.reason ? (
+          <span role="status">
+            {t('ui.hover.cancelled')}: {t(`rules.reason.${strike.reason.code}`, strike.reason.params)}
+          </span>
+        ) : (
+          <button type="button" className="lp-btn" onClick={() => session.input.continueStrike?.()}>
+            {t('ui.hover.continueStrike')}
+          </button>
+        )}
+        <button
+          type="button"
+          className="lp-btn"
+          onClick={() => session.input.cancel()}
+          aria-label={t('ui.common.close')}
+        >
+          ×
+        </button>
+      </div>
+    );
   if (held) return <TapPreview info={live} />;
   if (mobile && targeting && !live?.reasons.length) return <TargetingChip info={live ?? undefined} />;
   if (!info) {
@@ -273,7 +324,7 @@ export function HoverPreview(props: SlotProps) {
 
   return (
     <>
-      {targeting ? <TargetingChip info={info} /> : null}
+      {targeting ? <TargetingChip info={info} hideForecast /> : null}
       <aside
         ref={cardRef}
         className={`lp-hover lp-hover--combat is-valid ${anchorCls}`}
@@ -289,13 +340,15 @@ export function HoverPreview(props: SlotProps) {
             {info.title && liveTargetHp ? <span className="lp-hover__hp lp-num">{liveTargetHp}</span> : null}
           </div>
           <div className="lp-hover__metrics">
-            {info.hitChance !== undefined ? <b className="lp-hover__pct lp-num">{t.pct(info.hitChance)}</b> : null}
-            {info.save ? (
+            {!info.forecast && info.hitChance !== undefined ? (
+              <b className="lp-hover__pct lp-num">{t.pct(info.hitChance)}</b>
+            ) : null}
+            {!info.forecast && info.save ? (
               <span className="lp-hover__save lp-num">
                 {t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}
               </span>
             ) : null}
-            {info.expectedDamage ? (
+            {!info.forecast && info.expectedDamage ? (
               <span
                 className="lp-hover__dmg lp-dice"
                 style={{ '--kw-color': `var(--dmg-${info.expectedDamage.type})` } as CSSProperties}
@@ -316,6 +369,7 @@ export function HoverPreview(props: SlotProps) {
           </div>
         </div>
         {info.path && info.path.cost > 0 && <RouteCost info={info} />}
+        <Forecast info={info} />
         {showWeaponLine && weaponLabel ? (
           <div className="lp-hover__weapon">
             <span className="lp-hover__weapon-name">
@@ -426,11 +480,12 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
           <span key={t(p)}>{t(p)}</span>
         ))}
         {info?.path && <RouteCost info={info} />}
-        {info?.hitChance !== undefined && <strong>{t.pct(info.hitChance)}</strong>}
-        {info?.save && (
+        {info && <Forecast info={info} />}
+        {!info?.forecast && info?.hitChance !== undefined && <strong>{t.pct(info.hitChance)}</strong>}
+        {!info?.forecast && info?.save && (
           <strong>{t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}</strong>
         )}
-        {damage && (
+        {!info?.forecast && damage && (
           <span className="lp-dice">
             {damage.dice}
             {defense && ` · ${t(`ui.sheet.defense.${defense}`)} · ≈${t.num(damage.expected)}`}
@@ -504,7 +559,12 @@ function TapPreview({ info }: { info: HoverInfoVM | null }) {
   );
 }
 
-function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string; showAngles?: boolean }) {
+function TargetingChip(props: {
+  info?: HoverInfoVM;
+  invalidReason?: string;
+  showAngles?: boolean;
+  hideForecast?: boolean;
+}) {
   const { session, mobile } = useUi();
   const t = useT();
   const pending = useUiState((s) => s.confirmation);
@@ -584,12 +644,13 @@ function TargetingChip(props: { info?: HoverInfoVM; invalidReason?: string; show
         </div>
       ) : null}
       {info?.selfSummary ? <span className="lp-targeting__summary">{t(info.selfSummary)}</span> : null}
-      {info?.save ? (
+      {info && !props.hideForecast && !props.invalidReason && <Forecast info={info} />}
+      {!info?.forecast && info?.save ? (
         <span className="lp-targeting__metric lp-num">
           {t('ui.hover.saveCompact', { dc: info.save.dc, pct: t.pct(info.save.failChance) })}
         </span>
       ) : null}
-      {info?.expectedDamage ? (
+      {!info?.forecast && info?.expectedDamage ? (
         <span
           className="lp-targeting__metric lp-dice"
           style={{ '--kw-color': `var(--dmg-${info.expectedDamage.type})` } as CSSProperties}

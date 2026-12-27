@@ -73,7 +73,7 @@ export const blastActions: ActionDef[] = [
     ...cast,
     icon: 'chain-lightning',
     tags: ['spell', 'harmful'],
-    targeting: { type: 'creature', range: { ft: 120 }, count: 4, distinct: true, filter: enemy },
+    targeting: { type: 'creature', range: { ft: 150 }, count: 4, distinct: true, filter: enemy },
     resolution: save('dex'),
     outcomes: {
       onSaveFail: [{ e: 'damage', type: 'lightning', amount: { dice: '10d8' } }],

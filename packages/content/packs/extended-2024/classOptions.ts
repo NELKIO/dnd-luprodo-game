@@ -885,7 +885,8 @@ function progression(classId: string, changes: Record<number, Choice>, fifthLeve
     const choice = changes[l.level];
     if (!choice) return l;
     const result = { ...l, choices: [...(l.choices ?? []), choice] };
-    if (classId === 'warlock' && l.level === 2) result.grants = [{ feature: 'eldritchInvocations' }];
+    if (classId === 'warlock' && l.level === 2)
+      result.grants = [{ feature: 'eldritchInvocations' }, { feature: 'magicalCunning' }];
     return result;
   });
 }

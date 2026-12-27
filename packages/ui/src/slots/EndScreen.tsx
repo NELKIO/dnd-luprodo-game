@@ -13,6 +13,8 @@ import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 import { DecisiveBonus } from './DecisiveBonus';
+import { BellScore } from './InitiativeBar';
+import { ForkButton } from './TurnForkPanel';
 
 /** Пауза после завершения подачи, живых движений и аниме-врезки перед показом экрана итогов. */
 export const END_SCREEN_BREATHER_MS = 800;
@@ -131,8 +133,9 @@ export function EndScreen({ resume, rematchLabel, replay, children }: EndScreenP
       <section className="lp-end__sheet lp-frame">
         <header className="lp-end__head">
           <Glyph name="d20" className="lp-end__seal" />
-          <h1 className="lp-title lp-end__title">{t(e.title)}</h1>
+          <h1 className="lp-title lp-end__title">{t(e.outcome === 'draw' ? 'ui.log.combatEnded.draw' : e.title)}</h1>
         </header>
+        {e.bell && <BellScore bell={e.bell} />}
         {!hub.battle && (
           <div className="lp-end__xp">
             <div className="lp-end__xplabel">
@@ -230,6 +233,7 @@ export function EndScreen({ resume, rematchLabel, replay, children }: EndScreenP
         <footer className="lp-end__foot">
           {hub.battle && (
             <>
+              <ForkButton />
               {replay}
               {hub.battle.rematch ? (
                 <Btn variant="primary" onClick={hub.battle.rematch}>
@@ -237,7 +241,7 @@ export function EndScreen({ resume, rematchLabel, replay, children }: EndScreenP
                 </Btn>
               ) : null}
               <Btn {...(!hub.battle.rematch ? { variant: 'primary' as const } : {})} onClick={hub.battle.lobby}>
-                {t('ui.endScreen.lobby')}
+                {t(hub.battle.returnTo ? `ui.endScreen.${hub.battle.returnTo}` : 'ui.endScreen.lobby')}
               </Btn>
             </>
           )}

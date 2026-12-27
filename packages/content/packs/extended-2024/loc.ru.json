@@ -25,7 +25,7 @@
   "content.extended-2024.feature.maneuverTripAttack.name": "Приём: подсечка",
   "content.extended-2024.feature.studentOfWar.desc": "Владение одним видом ремесленных инструментов и ещё одним навыком.",
   "content.extended-2024.feature.studentOfWar.name": "Знаток войны",
-  "content.extended-2024.feature.tavernBrawler.desc": "Вы владеете импровизированным оружием.",
+  "content.extended-2024.feature.tavernBrawler.desc": "Безоружный удар наносит 1к4 + модификатор Силы. Каждую единицу перебросьте один раз. Раз за ход при таком попадании в рамках действия Атака можно оттолкнуть цель на 1,5 м. Вы владеете импровизированным оружием.",
   "content.extended-2024.feature.tavernBrawler.name": "Кабацкий драчун",
   "content.extended-2024.reaction.precisionAttack.desc": "Если ваша атака оружием промахнулась, потратьте [[resource:superiorityDice|кость превосходства]] и прибавьте её к броску атаки — промах может стать попаданием. Реакция не тратится.",
   "content.extended-2024.reaction.precisionAttack.name": "Точный удар",

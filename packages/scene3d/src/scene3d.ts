@@ -6,7 +6,7 @@
  * Рендер не меняет `GameState`: читает `session.getState()`, `session.live` и `session.vm`, а ввод отдаёт хабу через
  * `pick`. Свой RAF-цикл (`createLoop` из render-core) — `session.live.tick()` каждый кадр.
  */
-import type { GameSession, OverlayState, PickResult } from '@luprodo/game';
+import type { GameSession, PickResult } from '@luprodo/game';
 import {
   type AdaptiveResolution,
   type AdaptiveResolutionOptions,
@@ -26,6 +26,7 @@ import {
   OVERLAY_STYLES,
   type OverlayHints,
   type OverlayLayer,
+  type OverlayState,
   type OverlayStyle,
   pickMap,
   type Renderer,
@@ -1272,7 +1273,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     },
 
     setOverlay(o: OverlayState) {
-      // Forward the complete overlay (including optional A/B paths); reach hints belong only to the regular path.
+      // Keep bell, chalk, and the previous timeline independent of movement reach hints.
       overlay?.set(o, hintsFromVm());
     },
 

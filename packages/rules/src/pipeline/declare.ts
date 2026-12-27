@@ -28,7 +28,14 @@ import {
   isBanished,
   isEnclosedSphere,
 } from '../modifiers/collect';
-import { characterLevel, defaultSpellSlotLevel, equippedItem, featuresOf, templateOf } from '../queries/creature';
+import {
+  characterLevel,
+  defaultSpellSlotLevel,
+  equippedItem,
+  featuresOf,
+  pactSlotSpec,
+  templateOf,
+} from '../queries/creature';
 import { halfSpeed, speedOf, speedWithoutGrapple, standUpCost } from '../queries/speed';
 import { parseDice } from '../rng/dice';
 import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
@@ -46,7 +53,7 @@ import {
 } from '../spatial/walls';
 import type { TargetSpec } from '../types/commands';
 import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } from '../types/content';
-import type { ActionId, EntityId, ValueExpr } from '../types/core';
+import type { ActionId, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { CompiledMap } from '../types/map';
 import type { Creature, EquipSlot, GameState } from '../types/state';
 import { capAction, capReasons } from './capstones14';
@@ -551,7 +558,9 @@ export function actionRange(
     content.lists.druidCantrips?.items.includes(def.id);
   const level = characterLevel(c);
   const scale = def.id === 'spareTheDying' ? 2 ** [5, 11, 17].filter((n) => level >= n).length : 1;
-  return (baseMeters * scale + (improved ? toMeters({ ft: 300 }) : 0)) * (distant ? 2 : 1);
+  const sniper =
+    def.spell && def.resolution.kind === 'attack' && baseMeters >= 3 && featuresOf(c, content).includes('spellSniper');
+  return (baseMeters * scale + (improved ? toMeters({ ft: 300 }) : 0)) * (distant ? 2 : 1) + (sniper ? 18 : 0);
 }
 
 // ─── Проверка ───────────────────────────────────────────────────────────────
@@ -579,7 +588,21 @@ export function declaredAction(
       actor,
     );
   }
+  if (
+    base.id === 'trueStrike' &&
+    !opts.variant &&
+    actor.equipment.ranged &&
+    (!actor.equipment.mainHand || actor.equipment.ranged === opts.itemId)
+  )
+    return effectiveAction(base, { ...opts, variant: 'ranged' }, actor);
   const def = effectiveAction(base, opts, actor);
+  if (def.id === 'magicalCunning') {
+    const { level, count } = pactSlotSpec(actor.classes.find((cl) => cl.classId === 'warlock')?.level ?? 0);
+    return {
+      ...def,
+      outcomes: { always: [{ e: 'resource', who: 'self', res: 'spellSlot', level, delta: Math.ceil(count / 2) }] },
+    };
+  }
   if (def.id === 'tollTheDead') {
     const sides = target && target.hp.current < target.hp.max ? 12 : 8;
     const count = 1 + (def.spell?.cantripScaling?.at.filter((n) => characterLevel(actor) >= n).length ?? 0);
@@ -761,6 +784,20 @@ export function validateAction(
   reasons.push(...capReasons(state, c, def, safeTargets, content, opts.variant));
   if (def.id === 'holyBurst' && !holyWeaponBearer(state, c.id)) reasons.push({ code: 'invalidTarget' });
   reasons.push(...cunningStrikePrepareReasons(c, def.id, content));
+  if (def.id === 'magicalCunning') {
+    const level = c.classes.find((cl) => cl.classId === 'warlock')?.level ?? 0;
+    const spec = pactSlotSpec(level);
+    const pool = c.resources.spellSlot;
+    if (
+      state.combat ||
+      level < 2 ||
+      !pool?.byLevel ||
+      (pool.byLevel[spec.level - 1] ?? 0) >= (pool.byLevelMax?.[spec.level - 1] ?? spec.count)
+    )
+      reasons.push({ code: 'actionUnavailable', params: { action: def.id } });
+  }
+  if (def.id === 'chargeStrike' && !charged(state, c, targetId ? state.entities[targetId] : undefined))
+    reasons.push({ code: 'actionUnavailable', params: { action: def.id } });
   if (def.id === 'psychicVeil') reasons.push(...psychicVeilCostReasons(c));
   if (source?.via === 'item') reasons.push(...itemChargeReasons(state, source.itemId, content));
   const arcanumCircle = ([6, 7, 8] as const).find((circle) => c.mysticArcanum?.[circle] === def.id);
@@ -949,6 +986,11 @@ export function validateAction(
     reasons.push({ code: 'inEnemySight' });
   }
   if (safeTargets.point) {
+    if (
+      def.id === 'steelWindStrike' &&
+      !steelLanding(state, c, safeTargets.point, safeTargets.entities ?? [], content, view)
+    )
+      reasons.push({ code: 'invalidPoint' });
     if (def.id === 'shadowStep' && !shadowStepAllowed(state, c, safeTargets.point, content, view, opts.variant))
       reasons.push({ code: 'invalidPoint' });
     if (def.id === 'conjureElemental' && !elementalSpaceFree(state, safeTargets.point))
@@ -962,6 +1004,54 @@ export function validateAction(
   reasons.push(...targetReasons(state, c, def, weapon, safeTargets, content, view));
   const deduped = dedupeReasons(reasons);
   return { ok: deduped.length === 0, reasons: deduped };
+}
+
+export function charged(state: GameState, actor: Creature, target?: Creature): boolean {
+  const turn = state.combat?.turn;
+  const from = turn?.chargeFrom;
+  if (!from || turn?.actorId !== actor.id || flatDistance(from, actor.pos) < 3 - EPS) return false;
+  if (!target) return true;
+  const dx = actor.pos.x - from.x,
+    dz = actor.pos.z - from.z;
+  const tx = target.pos.x - actor.pos.x,
+    tz = target.pos.z - actor.pos.z;
+  return (
+    dx * tx + dz * tz > 0 &&
+    Math.abs(dx * tz - dz * tx) <= flatDistance(from, actor.pos) * footprintRadius(target.size) + EPS
+  );
+}
+
+export function steelLanding(
+  state: GameState,
+  actor: Creature,
+  p: Vec3,
+  ids: readonly EntityId[],
+  content: ContentBundle,
+  map?: CompiledMap,
+): boolean {
+  const radius = footprintRadius(actor.size);
+  if (
+    ![p.x, p.y, p.z].every(Number.isFinite) ||
+    !ids.some((id) => {
+      const t = state.entities[id];
+      return t && distanceToPoint(t, p) <= 1.5 + EPS;
+    })
+  )
+    return false;
+  return (
+    !isTeleportBlocked(state, actor, p, content) &&
+    !solidWallBlocks(state, p, p, radius) &&
+    (!map || canLand(map, p, radius)) &&
+    !Object.values(state.entities).some(
+      (o) =>
+        o.id !== actor.id &&
+        o.life.state !== 'dead' &&
+        !o.fled &&
+        !isBanished(state, o, content) &&
+        Math.abs(o.pos.y - p.y) < 1.5 &&
+        flatDistance(o.pos, p) < radius + footprintRadius(o.size) - EPS,
+    )
+  );
 }
 
 function targetReasons(

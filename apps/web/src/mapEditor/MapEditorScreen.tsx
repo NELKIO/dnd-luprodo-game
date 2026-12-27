@@ -1,0 +1,552 @@
+import type { MapDef } from '@luprodo/rules';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { appContent, appT } from '../content';
+import { type EditorText, editorText, type MapEditorKey } from '../i18n/mapEditorLoc';
+import type { Lang } from '../url';
+import {
+  deleteCustomMap,
+  duplicateCustomMap,
+  exportMapJson,
+  importMapJson,
+  MAX_JSON,
+  readCustomMaps,
+  saveCustomMap,
+} from './customMapsStorage';
+import {
+  type Brush,
+  commit,
+  compileCustomMap,
+  type EditorMap,
+  emptyMap,
+  historyOf,
+  LIMIT,
+  MAX_SIZE,
+  MIN_SIZE,
+  type Mirror,
+  newId,
+  OBJECTS,
+  redo,
+  resizeMap,
+  SIDES,
+  TERRAIN,
+  THEMES,
+  TILE,
+  TIMES,
+  undo,
+  validateCustomMap,
+  validName,
+  validSize,
+} from './editorModel';
+import { BrushIcon, MapCanvas } from './MapCanvas';
+import { copyArena, createTemplate, TEMPLATES } from './templates';
+import './mapEditor.css';
+
+export interface MapEditorScreenProps {
+  lang: Lang;
+  onBack: () => void;
+  suspended?: boolean;
+  onPlaytestMap?: (map: MapDef) => void;
+  initialMap?: EditorMap;
+  onLang?: (lang: Lang) => void;
+}
+function Dimensions({ map, t, apply }: { map: EditorMap; t: EditorText; apply: (map: EditorMap) => void }) {
+  const [width, setWidth] = useState(String(map.width));
+  const [height, setHeight] = useState(String(map.height));
+  const w = Number(width),
+    h = Number(height);
+  return (
+    <form
+      className="me-size"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!validSize(w) || !validSize(h)) return;
+        if ((w < map.width || h < map.height) && !window.confirm(t('crop'))) return;
+        apply(resizeMap(map, w, h));
+      }}
+    >
+      <label>
+        {t('width')}
+        <input
+          type="number"
+          min={MIN_SIZE}
+          max={MAX_SIZE}
+          value={width}
+          required
+          onChange={(e) => setWidth(e.target.value)}
+        />
+      </label>
+      <span>×</span>
+      <label>
+        {t('height')}
+        <input
+          type="number"
+          min={MIN_SIZE}
+          max={MAX_SIZE}
+          value={height}
+          required
+          onChange={(e) => setHeight(e.target.value)}
+        />
+      </label>
+      <button type="submit" disabled={w === map.width && h === map.height}>
+        {t('resize')}
+      </button>
+    </form>
+  );
+}
+function Share({ map, t, load }: { map: EditorMap; t: EditorText; load: (map: EditorMap) => void }) {
+  const [value, setValue] = useState('');
+  const [status, setStatus] = useState<MapEditorKey>();
+  const input = useRef<HTMLTextAreaElement>(null);
+  const json = validName(map.name) ? exportMapJson(map) : '';
+  function download() {
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+    link.download = `${map.id}.json`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  }
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(json);
+      setStatus('copied');
+    } catch {
+      setValue(json);
+      requestAnimationFrame(() => input.current?.select());
+      setStatus('manual');
+    }
+  }
+  function parse(text: string) {
+    try {
+      const imported = importMapJson(text);
+      load({ ...imported, id: newId() });
+    } catch {
+      setStatus('invalidJson');
+    }
+  }
+  return (
+    <div className="me-share">
+      <div className="me-tools">
+        <button type="button" disabled={!json} onClick={download}>
+          {t('download')}
+        </button>
+        <button type="button" disabled={!json} onClick={copy}>
+          {t('copyJson')}
+        </button>
+      </div>
+      {!json && <small>{t('badName')}</small>}
+      <label>
+        {t('paste')}
+        <textarea
+          ref={input}
+          value={value}
+          maxLength={MAX_JSON}
+          onChange={(e) => {
+            setStatus(undefined);
+            setValue(e.target.value);
+          }}
+          spellCheck={false}
+        />
+      </label>
+      <input
+        type="file"
+        accept=".json,application/json"
+        aria-label={t('paste')}
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          try {
+            if (file.size > MAX_JSON) throw new Error();
+            setValue(await file.text());
+            setStatus(undefined);
+          } catch {
+            setValue('');
+            setStatus('invalidJson');
+          }
+        }}
+      />
+      <button type="button" className="me-primary" disabled={!value.trim()} onClick={() => parse(value)}>
+        {t('import')}
+      </button>
+      <span role="status">{status && t(status)}</span>
+    </div>
+  );
+}
+
+export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLang, suspended }: MapEditorScreenProps) {
+  const t = editorText(lang);
+  const content = appContent();
+  const [history, setHistory] = useState(() => historyOf(initialMap ?? createTemplate('duel', t('duel'))));
+  const map = history.present;
+  const [baseline, setBaseline] = useState<EditorMap | undefined>(map);
+  const dirty = map !== baseline;
+  const [message, setMessage] = useState<MapEditorKey>();
+  const [brush, setBrush] = useState<Brush>('pillar');
+  const [mode, setMode] = useState<'pan' | 'sight' | 'paint'>('paint');
+  const [mirror, setMirror] = useState<Mirror>({});
+  const [panel, setPanel] = useState<'library' | 'share'>();
+  const [library, setLibrary] = useState<EditorMap[] | null>([]);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const typing = useRef(false);
+  const analysis = useMemo(() => validateCustomMap(map, content), [map, content]);
+  const number = appT(lang).num;
+  const dimensions = `${number(map.width * TILE)} × ${number(map.height * TILE)} ${t('m')}`;
+  const percent = (n: number) => `${Math.round((n / map.tiles.length) * 100)}%`;
+  function change(next: EditorMap) {
+    setMessage(undefined);
+    setHistory((h) => commit(h, next));
+  }
+  function save() {
+    try {
+      setLibrary(saveCustomMap(map));
+      setBaseline(map);
+      setMessage('saved');
+    } catch {
+      setMessage('storageError');
+    }
+  }
+  function allowDiscard() {
+    return !dirty || window.confirm(t('discard'));
+  }
+  function load(next: EditorMap, saved = false) {
+    if (!allowDiscard()) return;
+    setHistory(historyOf(next));
+    setBaseline(saved ? next : undefined);
+    setMessage(undefined);
+    setMode('paint');
+    setMirror({});
+    dialog.current?.close();
+  }
+  function open(panel: 'library' | 'share') {
+    if (panel === 'library') setLibrary(readCustomMaps());
+    setPanel(panel);
+    dialog.current?.showModal();
+  }
+  function duplicate(item: EditorMap) {
+    try {
+      duplicateCustomMap(item, t('copy'));
+      setLibrary(readCustomMaps());
+    } catch {
+      setLibrary(null);
+    }
+  }
+  function remove(item: EditorMap) {
+    if (!window.confirm(t('remove', { name: item.name }))) return;
+    try {
+      setLibrary(deleteCustomMap(item.id));
+      if (item.id === map.id) setBaseline(undefined);
+    } catch {
+      setLibrary(null);
+    }
+  }
+  useEffect(() => {
+    if (panel || suspended) return;
+    function shortcut(e: KeyboardEvent) {
+      if (
+        !(e.ctrlKey || e.metaKey) ||
+        e.altKey ||
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
+      )
+        return;
+      if (e.code === 'KeyZ' || e.code === 'KeyY') {
+        e.preventDefault();
+        setHistory(e.code === 'KeyY' || e.shiftKey ? redo : undo);
+        setMessage(undefined);
+      }
+    }
+    window.addEventListener('keydown', shortcut);
+    return () => window.removeEventListener('keydown', shortcut);
+  }, [panel, suspended]);
+  useEffect(() => {
+    if (!dirty) return;
+    function leave(e: BeforeUnloadEvent) {
+      e.preventDefault();
+      e.returnValue = true;
+    }
+    window.addEventListener('beforeunload', leave);
+    return () => window.removeEventListener('beforeunload', leave);
+  }, [dirty]);
+  function palette(label: MapEditorKey, tools: readonly Brush[]) {
+    return (
+      <div className="me-palette">
+        <h3>{t(label)}</h3>
+        {tools.map((b) => {
+          const n = b === 'player' ? analysis.playerSpawns.length : b === 'enemy' ? analysis.enemySpawns.length : null;
+          return (
+            <button
+              type="button"
+              key={b}
+              aria-pressed={mode === 'paint' && b === brush}
+              title={b === 'erase' ? t('eraseTip') : t(b)}
+              onClick={() => {
+                setBrush(b);
+                setMode('paint');
+                setMessage(undefined);
+              }}
+            >
+              <BrushIcon brush={b} />
+              <span>
+                {t(b)}
+                {n !== null && (b === 'player' || b === 'enemy') && (
+                  <b>
+                    {' '}
+                    {n}/{LIMIT[b]}
+                  </b>
+                )}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  }
+  return (
+    <main className="me" lang={lang} data-time={map.time}>
+      <header className="me-header">
+        <button
+          type="button"
+          onClick={() => {
+            if (allowDiscard()) onBack();
+          }}
+        >
+          ‹ {t('back')}
+        </button>
+        <h1>{t('title')}</h1>
+        <input
+          className="me-name"
+          aria-label={t('name')}
+          placeholder={t('name')}
+          value={map.name}
+          maxLength={64}
+          onBlur={() => {
+            typing.current = false;
+          }}
+          onChange={(e) => {
+            const name = e.target.value,
+              group = typing.current;
+            typing.current = true;
+            setHistory((h) => {
+              const present = { ...h.present, name };
+              return group ? { ...h, present } : commit(h, present);
+            });
+            setMessage(undefined);
+          }}
+        />
+        <button type="button" onClick={() => open('library')}>
+          {t('library')}
+        </button>
+        <button type="button" onClick={save} disabled={!validName(map.name)}>
+          {dirty ? '● ' : ''}
+          {t('save')}
+        </button>
+        <button type="button" onClick={() => open('share')}>
+          {t('share')}
+        </button>
+        <button
+          type="button"
+          className="me-primary"
+          title={!onPlaytestMap ? t('noPlay') : analysis.ok ? t('play') : t('invalid')}
+          disabled={!analysis.ok || !onPlaytestMap}
+          onClick={() => onPlaytestMap?.(compileCustomMap(map))}
+        >
+          ⚔ {t('play')}
+        </button>
+        {onLang && (
+          <button type="button" onClick={() => onLang(lang === 'ru' ? 'en' : 'ru')}>
+            {lang === 'ru' ? 'EN' : 'RU'}
+          </button>
+        )}
+      </header>
+      <div className="me-workspace">
+        <aside className="me-panel me-paints">
+          {palette('starts', SIDES)}
+          {palette('terrain', [...TERRAIN, 'erase'])}
+          {palette('objects', OBJECTS)}
+        </aside>
+        <div className="me-center">
+          <div className="me-tools">
+            <button
+              type="button"
+              title={`${t('undo')} · Ctrl+Z`}
+              aria-label={t('undo')}
+              disabled={!history.past.length}
+              onClick={() => {
+                setHistory(undo);
+                setMessage(undefined);
+              }}
+            >
+              ↶
+            </button>
+            <button
+              type="button"
+              title={`${t('redo')} · Ctrl+Y`}
+              aria-label={t('redo')}
+              disabled={!history.future.length}
+              onClick={() => {
+                setHistory(redo);
+                setMessage(undefined);
+              }}
+            >
+              ↷
+            </button>
+            <span>{t('mirror')}</span>
+            {(['x', 'y'] as const).map((axis) => (
+              <button
+                type="button"
+                key={axis}
+                aria-label={`${t('mirror')} ${axis.toUpperCase()}`}
+                aria-pressed={!!mirror[axis]}
+                onClick={() => setMirror((m) => ({ ...m, [axis]: !m[axis] }))}
+              >
+                {axis === 'x' ? '↔ X' : '↕ Y'}
+              </button>
+            ))}
+            <span className="me-push" />
+            <strong>{dimensions}</strong>
+          </div>
+          <MapCanvas
+            key={`${map.id}:${map.width}:${map.height}`}
+            t={t}
+            map={map}
+            analysis={analysis}
+            mode={mode}
+            setMode={setMode}
+            brush={brush}
+            mirror={mirror}
+            onChange={change}
+            onReject={() => setMessage('placement')}
+          />
+          <div role="status" className="me-status">
+            {message ? (
+              t(message)
+            ) : mode === 'paint' ? (
+              <>
+                <BrushIcon brush={brush} />
+                {t(brush)} ·{' '}
+                {t(
+                  brush === 'erase'
+                    ? 'eraseTip'
+                    : brush === 'water' || brush === 'pit' || brush === 'bridge' || brush === 'rough'
+                      ? 'waterTip'
+                      : brush === 'rise' || brush === 'peak'
+                        ? 'ladderTip'
+                        : 'shortcuts',
+                )}
+              </>
+            ) : (
+              t('shortcuts')
+            )}
+          </div>
+        </div>
+        <aside className="me-panel me-settings">
+          <h3>{t('world')}</h3>
+          <label>
+            {t('theme')}
+            <select value={map.theme} onChange={(e) => change({ ...map, theme: e.target.value as EditorMap['theme'] })}>
+              {THEMES.map((theme) => (
+                <option key={theme} value={theme}>
+                  {t(theme)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <fieldset className="me-times" aria-label={t('time')}>
+            {TIMES.map((time) => (
+              <button
+                type="button"
+                key={time}
+                aria-pressed={map.time === time}
+                onClick={() => change({ ...map, time })}
+              >
+                {t(time)}
+              </button>
+            ))}
+          </fieldset>
+          <Dimensions key={`${map.id}:${map.width}:${map.height}`} map={map} t={t} apply={change} />
+          <small>
+            {t('scale')} · {MIN_SIZE}–{MAX_SIZE}
+          </small>
+          <h3>{t('analysis')}</h3>
+          <strong className={analysis.ok ? 'me-good' : 'me-error'}>
+            {analysis.ok ? '✓ ' : '! '}
+            {t(analysis.ok ? 'valid' : 'invalid')}
+          </strong>
+          {analysis.ok && <small>{t('connected')}</small>}
+          {analysis.errors.map((key) => (
+            <p className="me-error" key={key}>
+              {t(key)}
+            </p>
+          ))}
+          {analysis.warnings.map((key) => (
+            <p key={key}>{t(key)}</p>
+          ))}
+          {(['passable', 'cover'] as const).map((key) => (
+            <div className="me-stat" key={key}>
+              <span>{t(key)}</span>
+              <b>{percent(analysis[key])}</b>
+              <meter min="0" max={map.tiles.length} value={analysis[key]} aria-label={t(key)} />
+            </div>
+          ))}
+        </aside>
+      </div>
+      <dialog ref={dialog} aria-label={panel && t(panel)} onClose={() => setPanel(undefined)}>
+        <div className="me-tools">
+          <h2>{panel && t(panel)}</h2>
+          <span className="me-push" />
+          <button type="button" aria-label={t('close')} onClick={() => dialog.current?.close()}>
+            ×
+          </button>
+        </div>
+        {panel === 'share' && <Share t={t} map={map} load={load} />}
+        {panel === 'library' && (
+          <>
+            <h3>{t('templates')}</h3>
+            <div className="me-list">
+              <button type="button" onClick={() => load(emptyMap(t('newMap')))}>
+                ＋ {t('newMap')}
+              </button>
+              {TEMPLATES.map((key) => (
+                <button key={key} type="button" onClick={() => load(createTemplate(key, t(key)))}>
+                  {t(key)}
+                </button>
+              ))}
+            </div>
+            <h3>{t('savedMaps')}</h3>
+            {!library ? (
+              <p className="me-error">{t('storageError')}</p>
+            ) : !library.length ? (
+              <small>{t('empty')}</small>
+            ) : (
+              library.map((m) => (
+                <div className="me-row" key={m.id}>
+                  <button type="button" onClick={() => load(m, true)}>
+                    {m.name} · {m.width}×{m.height}
+                  </button>
+                  <button type="button" onClick={() => duplicate(m)}>
+                    {t('duplicate')}
+                  </button>
+                  <button type="button" onClick={() => remove(m)}>
+                    {t('delete')}
+                  </button>
+                </div>
+              ))
+            )}
+            <h3>{t('loadCopy')}</h3>
+            <small>{t('snapping')}</small>
+            <div className="me-list">
+              {Object.values(content.maps).map((m) => {
+                const name = appT(lang)(m.name);
+                return (
+                  <button type="button" key={m.id} onClick={() => load(copyArena(m, `${name} (${t('copy')})`))}>
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+          </>
+        )}
+      </dialog>
+    </main>
+  );
+}

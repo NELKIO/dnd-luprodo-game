@@ -7,19 +7,28 @@
  * - Сопоставление событий со звуками — чистая функция `soundsForEvents` (тестируется без WebAudio).
  * - При `muted` / нулевой громкости эмбиент останавливается, а контекст усыпляется (`suspend`) — нулевая нагрузка.
  */
+import { decisiveBonus } from '@luprodo/game';
 import type { GameEvent, GameState } from '@luprodo/rules';
 import type { UiSettings } from '@luprodo/ui';
 import { type AmbientHandle, acousticSpace, startAmbient } from './ambience';
-import { effectsChannel, type ImpactFlavor, playSynthSfx, type SfxKind } from './effects';
-import { isBattle, type MusicHandle, type MusicTheme, startMusic } from './music';
+import {
+  type AudioVolumes,
+  clamp01,
+  DEFAULT_VOLUMES,
+  getAudioSettings,
+  setAudioSettings,
+  subscribeAudioSettings,
+} from './audioSettings';
+import { effectsChannel, type ImpactFlavor, playSynthSfx, type SfxDetail, type SfxKind } from './effects';
+import { isBattle, type MusicHandle, type MusicMood, type MusicTheme, startMusic, themeForMood } from './music';
 import { createSynthBus, type SynthBus } from './reverb';
 import {
   type Atmosphere,
   type AudioTimers,
   defaultTimers,
-  type Layer,
   type RandomFn,
   rampParam,
+  VoiceBudget,
   Voices,
 } from './synth';
 
@@ -48,6 +57,10 @@ const PER_KIND_CAP: Partial<Record<SfxKind, number>> = {
   step: 1,
   jump: 1,
   spellArcane: 1,
+  status: 1,
+  decisiveBonus: 1,
+  reaction: 1,
+  shield_block: 1,
   chestOpen: 1,
   doorOpen: 1,
   dialogueAdvance: 1,
@@ -78,6 +91,10 @@ const PRIORITY: Partial<Record<SfxKind, number>> = {
   checkSuccess: 7,
   checkFail: 7,
   shield: 6,
+  shield_block: 7,
+  decisiveBonus: 8,
+  status: 4,
+  reaction: 5,
   heal: 6,
   spellFire: 5,
   spellIce: 5,
@@ -93,7 +110,26 @@ const PRIORITY: Partial<Record<SfxKind, number>> = {
 
 // Specific exceptions precede schools (sacredFlame isn't fire, chillTouch isn't frost).
 const ACTIONS: [RegExp, SfxKind][] = [
-  [/^seraphLongbow$/, 'bowShot'],
+  [/^seraphLongbow$|archerBolt/i, 'bowShot'],
+  [/shield_?block|interception|heavyArmorMaster|stonesEndurance/i, 'shield_block'],
+  [/initiateShield|antimagicCone/i, 'spellCounter'],
+  [/^piercing$|abyssalFork|barbedTail/i, 'swordSlash'],
+  [/giantApeFist|zombieSlam|shieldBash/i, 'bluntImpact'],
+  [/infernalFlurry|heatedMetal|heatMetal/i, 'spellFire'],
+  [/stormSphere|witchBolt|shockingGrasp/i, 'spellLightning'],
+  [
+    /deathWard|auraOf|prismaticSpray|shiningSmite|guardianOfFaith|crusadersMantle|starMapBolt|faerieFire/i,
+    'spellRadiant',
+  ],
+  [/blink|feyStep|cloudsJaunt|psychicTeleportation|blackTentacles|shadowDarkness|summonFiend/i, 'spellVoid'],
+  [/synapticStatic|phantasmal|holdMonster|charmMonster|compulsion|eyeRay|beguiling|cuttingWords/i, 'spellMind'],
+  [/polymorph|conjureWoodland|conjureMinor|graspingVine|giantInsect|barkskin|summonPrimal/i, 'spellNature'],
+  [/rayOfSickness/i, 'spellAcid'],
+  [/fleshToStone|crimsonWingAttack/i, 'spellQuake'],
+  [/mordenkainenSword|bladeBarrier/i, 'spiritualWeapon'],
+  [/powerWordFortify|resilientSphere|mageArmor|stoneskin|bastionOfLaw/i, 'shield'],
+  [/^necrotic$|handOfHarm|whispersOfTheGrave/i, 'spellNecrotic'],
+  [/^radiant$|moonlightBlaze|wardingFlare/i, 'spellRadiant'],
   [/opportunityAttack|riposte|retaliation/i, 'swordSlash'],
   [/inspiration|lucky|indomitable|legendaryResistance|tireless/i, 'buff'],
   [/mistyEscape|moonlightStep|arcaneCharge|trickstersTransposition|shadowDash/i, 'spellVoid'],
@@ -218,24 +254,26 @@ export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}):
       if (e.kind === 'jump') return ['jump'];
       return e.path.length > 0 || e.cost > 0 ? ['step'] : [];
     case 'actionDeclared': {
-      const variant = (e as { variant?: string }).variant;
-      if (variant && (e.action === 'chromaticOrb' || e.action === 'divineSpark')) {
+      const variant = e.variant;
+      if (variant && /^(chromaticOrb|divineSpark|breathWeapon|elementalStrike|fireShield)$/.test(e.action)) {
         if (variant === 'heal') return [];
         const element = soundForAction(variant);
         if (element) return [element];
-        if (variant === 'radiant' || variant === 'necrotic')
-          return [variant === 'radiant' ? 'spellRadiant' : 'spellNecrotic'];
+        if (variant === 'chill') return ['spellIce'];
       }
       const s = soundForAction(e.action, e.slotLevel, equipped(opts.state, e.actor, e.action));
       return s ? [s] : [];
     }
     case 'roll': {
       const { kind, outcome } = e.roll;
+      const bonus = opts.state && !opts.state.pendingReaction && decisiveBonus(opts.state, e.roll);
       switch (kind) {
         case 'attack':
+          if (bonus) return ['decisiveBonus'];
           return outcome === 'failure' || outcome === 'critFailure' ? ['miss'] : [];
-        case 'check':
         case 'save':
+          return ['diceRoll', bonus ? 'decisiveBonus' : outcomeSound(outcome)];
+        case 'check':
         case 'deathSave':
           return ['diceRoll', outcomeSound(outcome)];
         case 'initiative':
@@ -247,9 +285,17 @@ export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}):
     }
     case 'statusApplied':
     case 'statusRemoved':
-      return /^(hidden|vanished|invisible|greaterInvisibility|misled|psychicVeil|mistyEscapeVeil)$/.test(e.statusId)
-        ? [e.t === 'statusApplied' ? 'conceal' : 'reveal']
-        : [];
+      if (/^(hidden|vanished|invisible|greaterInvisibility|misled|psychicVeil|mistyEscapeVeil)$/.test(e.statusId))
+        return [e.t === 'statusApplied' ? 'conceal' : 'reveal'];
+      // Do not chime on bookkeeping statuses (momentum, readiness, caster links, etc.).
+      if (
+        e.t === 'statusApplied' &&
+        /^(blinded|charmed|deafened|frightened|grappled|incapacitated|paralyzed|petrified|poisoned|prone|restrained|stunned|unconscious|exhaustion|slowed|chilled|dominated|holdPerson|powerWordStun|confused|banished|hypnotized|sapped|bleeding|burning|staggered|silenced|shocked)$/i.test(
+          e.statusId,
+        )
+      )
+        return ['status'];
+      return [];
     case 'damage':
       if (e.resisted === 'immune') return ['immune'];
       if (e.crit) return ['crit'];
@@ -290,6 +336,8 @@ export function soundsForEvent(e: GameEvent, opts: SoundsForEventsOptions = {}):
       return ['checkSuccess'];
     case 'reactionUsed':
       return [soundForReaction(e.reaction, equipped(opts.state, e.who, e.reaction))];
+    case 'legendaryAction':
+      return ['reaction'];
     case 'combatStarted':
       return ['combatStart'];
     case 'combatEnded':
@@ -316,9 +364,20 @@ function hasFollowingDamage(events: readonly GameEvent[], fromIndex: number): bo
   return false;
 }
 
+const BLINK =
+  /mistyStep|teleport|feyStep|shadowStep|dimensionDoor|moonlightStep|cloudsJaunt|arcaneCharge|trickstersTransposition/i;
+
+function performanceDetail(e: GameEvent): SfxDetail | undefined {
+  if (e.t === 'actionDeclared') return { action: e.action, circle: e.slotLevel, blink: BLINK.test(e.action) };
+  if (e.t === 'moved' && e.kind === 'teleport') return { blink: true };
+  if (e.t === 'reactionUsed') return { action: e.reaction, reaction: true, blink: e.reaction === 'mistyEscape' };
+  return undefined;
+}
+
 interface SoundCue {
   kind: SfxKind;
   damage?: ImpactFlavor;
+  detail?: SfxDetail;
 }
 
 /**
@@ -334,7 +393,11 @@ function cuesForEvents(events: readonly GameEvent[], opts: SoundsForEventsOption
   const out: SoundCue[] = [];
   // Reactions revise an existing roll. Keep the timing of the original, not both outcomes.
   const rolls = new Map<string, GameEvent>();
-  for (const e of events) if (e.t === 'roll' && e.roll.id) rolls.set(e.roll.id, e);
+  const blinks = new Set<string>();
+  for (const e of events) {
+    if (e.t === 'roll' && e.roll.id) rolls.set(e.roll.id, e);
+    if (e.t === 'actionDeclared' && BLINK.test(e.action)) blinks.add(e.actor);
+  }
   for (let i = 0; i < events.length; i++) {
     let e = events[i] as GameEvent;
     if (e.t === 'roll' && e.roll.id) {
@@ -344,6 +407,7 @@ function cuesForEvents(events: readonly GameEvent[], opts: SoundsForEventsOption
       e = latest;
     }
     if (phase !== 'all' && audioPhaseOfEvent(e) !== phase) continue;
+    if (e.t === 'moved' && e.kind === 'teleport' && blinks.has(e.actor)) continue;
     const kinds: readonly SfxKind[] =
       e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess' && !hasFollowingDamage(events, i)
         ? ['crit']
@@ -365,6 +429,7 @@ function cuesForEvents(events: readonly GameEvent[], opts: SoundsForEventsOption
       counts.set(kind, n + 1);
       out.push({
         kind,
+        detail: performanceDetail(e),
         damage: e.t === 'damage' && (kind === 'hit' || kind === 'crit' || kind === 'vulnerable') ? e : undefined,
       });
     }
@@ -385,19 +450,7 @@ export function soundsForEvents(events: readonly GameEvent[], opts: SoundsForEve
 
 // ───────────────────────────── громкости ─────────────────────────────
 
-export interface AudioVolumes {
-  /** 0..1 */
-  master: number;
-  /** 0..1 */
-  sfx: number;
-  /** 0..1 — эмбиент/музыка. */
-  music: number;
-  muted: boolean;
-}
-
-export const DEFAULT_VOLUMES: AudioVolumes = { master: 0.8, sfx: 0.8, music: 0.6, muted: false };
-
-const clamp01 = (v: number): number => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
+export { type AudioVolumes, DEFAULT_VOLUMES } from './audioSettings';
 
 /** Маппинг настроек UI (`UiSettings.volume`) на громкости звука. */
 export function volumesFromSettings(settings: Pick<UiSettings, 'volume'>, muted = false): AudioVolumes {
@@ -425,6 +478,10 @@ export interface GameAudioOptions {
   timers?: AudioTimers;
   random?: RandomFn;
   volumes?: Partial<AudioVolumes>;
+  /** Bind this engine to shared, persisted settings (used by createAppAudio). */
+  followSettings?: boolean;
+  maxSfxVoices?: number;
+  intensity?: number;
   atmosphere?: Atmosphere | null;
   /** Шаг между звуками одного пакета событий, секунды. */
   stagger?: number;
@@ -455,15 +512,20 @@ export class GameAudio {
   private readonly minRepeatGap: number;
   private readonly suspendDelayMs: number;
   private volumes: AudioVolumes;
+  private readonly followSettings: boolean;
+  private unsubscribe?: () => void;
+  private intensity: number;
+  private readonly budget: VoiceBudget;
+  private readonly stopListeners = new Set<() => void>();
   private atmosphere: Atmosphere | null;
   private ctx: AudioContext | null = null;
   private bus: SynthBus | null = null;
   private ambient: AmbientHandle | null = null;
-  private readonly fading = new Set<Layer>();
+  private readonly fading = new Set<MusicHandle | AmbientHandle>();
   private music: MusicHandle | null = null;
   private theme: MusicTheme | null = null;
   private mapId = '';
-  private effects: Record<'ui' | 'sfx' | 'magic', Voices> | null = null;
+  private effects: Record<'ui' | 'sfx' | 'magic' | 'prioritySfx' | 'priorityMagic', Voices> | null = null;
   private unavailable = false;
   private disposed = false;
   private suspendTimer: unknown = null;
@@ -481,9 +543,12 @@ export class GameAudio {
     this.stagger = opts.stagger ?? 0.07;
     this.minRepeatGap = opts.minRepeatGap ?? 0.045;
     this.suspendDelayMs = opts.suspendDelayMs ?? 400;
-    this.volumes = { ...DEFAULT_VOLUMES };
+    this.followSettings = opts.followSettings ?? false;
+    this.volumes = { ...(this.followSettings ? getAudioSettings() : DEFAULT_VOLUMES) };
+    this.intensity = clamp01(opts.intensity ?? 0.35);
+    this.budget = new VoiceBudget(opts.maxSfxVoices);
     this.atmosphere = opts.atmosphere ?? null;
-    if (opts.volumes) this.mergeVolumes(opts.volumes);
+    if (opts.volumes && !this.followSettings) this.mergeVolumes(opts.volumes);
   }
 
   get state(): GameAudioState {
@@ -495,6 +560,7 @@ export class GameAudio {
   }
 
   getVolumes(): AudioVolumes {
+    if (this.followSettings && !this.disposed && !this.unsubscribe) return { ...getAudioSettings() };
     return { ...this.volumes };
   }
 
@@ -514,6 +580,10 @@ export class GameAudio {
   unlock(): Promise<boolean> {
     if (this.disposed || this.unavailable) return Promise.resolve(false);
     if (this.unlocking) return this.unlocking;
+    if (this.followSettings && !this.unsubscribe) {
+      this.volumes = { ...getAudioSettings() };
+      this.unsubscribe = subscribeAudioSettings((settings) => this.updateVolumes(settings));
+    }
     if (this.ctx && this.isSilent()) return Promise.resolve(false);
     if (!this.ctx) {
       let ctx: AudioContext | null = null;
@@ -530,9 +600,11 @@ export class GameAudio {
       try {
         this.bus = createSynthBus(ctx);
         this.effects = {
-          ui: new Voices(ctx, this.bus.ui, this.random),
-          magic: new Voices(ctx, this.bus.magic, this.random),
-          sfx: new Voices(ctx, this.bus.sfx, this.random),
+          ui: new Voices(ctx, this.bus.ui, this.random, this.budget),
+          magic: new Voices(ctx, this.bus.magic, this.random, this.budget),
+          sfx: new Voices(ctx, this.bus.sfx, this.random, this.budget),
+          prioritySfx: new Voices(ctx, this.bus.sfx, this.random, this.budget, true),
+          priorityMagic: new Voices(ctx, this.bus.magic, this.random, this.budget, true),
         };
       } catch {
         this.teardownContext();
@@ -555,8 +627,10 @@ export class GameAudio {
       }
       if (this.disposed) return false;
       const running = ctx.state === 'running';
-      if (running) this.syncAmbient();
-      this.updateSuspension();
+      if (running) {
+        this.syncAmbient();
+        this.updateSuspension();
+      }
       return running;
     };
     this.unlocking = done().finally(() => {
@@ -567,6 +641,15 @@ export class GameAudio {
 
   /** Обновить громкости (частично). Значения обрезаются до 0..1. */
   setVolumes(v: Partial<AudioVolumes>): void {
+    if (this.disposed) return;
+    if (this.followSettings) {
+      setAudioSettings(v);
+      return;
+    }
+    this.updateVolumes(v);
+  }
+
+  private updateVolumes(v: Partial<AudioVolumes>): void {
     if (this.disposed) return;
     this.mergeVolumes(v);
     this.applyVolumes(false);
@@ -579,7 +662,7 @@ export class GameAudio {
   }
 
   /** Применить `UiSettings` целиком (mute не меняется, если не передан). */
-  applySettings(settings: Pick<UiSettings, 'volume'>, muted = this.volumes.muted): void {
+  applySettings(settings: Pick<UiSettings, 'volume'>, muted = this.getVolumes().muted): void {
     this.setVolumes(volumesFromSettings(settings, muted));
   }
 
@@ -596,6 +679,26 @@ export class GameAudio {
   getMusic(): MusicTheme | null {
     return this.theme;
   }
+  get activeSfxVoices(): number {
+    return this.budget.active;
+  }
+  getIntensity(): number {
+    return this.intensity;
+  }
+  setIntensity(value: number): void {
+    if (this.disposed) return;
+    this.intensity = clamp01(value);
+    this.music?.setIntensity(this.intensity);
+  }
+  setMood(mood: MusicMood, intensity = this.intensity): void {
+    const theme = themeForMood(mood, this.atmosphere);
+    this.setIntensity(intensity);
+    this.setScene(
+      theme,
+      theme === 'hub-sakura' ? 'sakura' : theme === 'hub-twilight' ? 'twilight' : this.atmosphere,
+      this.mapId,
+    );
+  }
   setMusic(theme: MusicTheme | null): void {
     this.setScene(theme, this.atmosphere, this.mapId);
   }
@@ -607,7 +710,7 @@ export class GameAudio {
   }
 
   /** Сыграть эффект (через `delay` секунд). `false` — не прозвучал (нет контекста, mute, анти-спам). */
-  playSfx(kind: SfxKind, delay = 0, damage?: ImpactFlavor): boolean {
+  playSfx(kind: SfxKind, delay = 0, damage?: ImpactFlavor, detail?: SfxDetail): boolean {
     const ctx = this.ctx;
     if (!ctx || !this.effects || this.disposed || ctx.state !== 'running') return false;
     if (this.volumes.muted || this.volumes.master <= 0 || this.volumes.sfx <= 0) return false;
@@ -617,7 +720,14 @@ export class GameAudio {
     const gap = kind === 'step' ? 0.41 : kind === 'uiHover' ? 0.1 : kind === 'turnStart' ? 0.48 : this.minRepeatGap;
     if (last !== undefined && Math.abs(at - last) < gap) return false;
     try {
-      playSynthSfx(this.effects[effectsChannel(kind)], kind, at, damage);
+      const channel = effectsChannel(kind);
+      const priority = (PRIORITY[kind] ?? 5) >= 7;
+      const voices = priority
+        ? this.effects[channel === 'magic' ? 'priorityMagic' : 'prioritySfx']
+        : this.effects[channel];
+      const before = this.budget.active;
+      playSynthSfx(voices, kind, at, damage, detail);
+      if (this.budget.active === before) return false;
       if (kind === 'hit' || kind === 'crit' || kind === 'vulnerable' || kind === 'death' || kind === 'barrelExplode') {
         this.bus?.duckMusic(at, kind !== 'hit' || (damage?.amount ?? 0) >= 12);
       }
@@ -641,6 +751,7 @@ export class GameAudio {
       kind === 'barrelExplode' ||
       kind === 'miss' ||
       kind === 'shield' ||
+      kind === 'shield_block' ||
       kind === 'immune' ||
       kind === 'resist' ||
       kind === 'vulnerable' ||
@@ -654,7 +765,7 @@ export class GameAudio {
         if (this.activeMusic === kind) played.push(kind);
       } else {
         const immediate = opts?.phase === 'impact' && contact(cue);
-        if (!this.playSfx(kind, (immediate ? contactSlot : slot) * this.stagger, damage)) continue;
+        if (!this.playSfx(kind, (immediate ? contactSlot : slot) * this.stagger, damage, cue.detail)) continue;
         played.push(kind);
         if (immediate) contactSlot++;
         else slot++;
@@ -663,9 +774,36 @@ export class GameAudio {
     return played;
   }
 
+  /** Session-owned stride / return timers must not outlive the audio transport. */
+  onStop(fn: () => void): () => void {
+    if (!this.disposed) this.stopListeners.add(fn);
+    return () => {
+      this.stopListeners.delete(fn);
+    };
+  }
+
+  /** Cancel scheduled sounds immediately, keeping the unlocked context reusable. */
+  stop(): void {
+    if (this.disposed) return;
+    for (const fn of [...this.stopListeners]) fn();
+    this.theme = null;
+    this.atmosphere = null;
+    this.clearSuspendTimer();
+    this.ambient?.stop(true);
+    this.ambient = null;
+    this.music?.stop(true);
+    this.music = null;
+    this.clearEffects();
+    this.clearFades();
+  }
+
   /** Остановить всё и закрыть контекст. После вызова объект — no-op. */
   dispose(): void {
     if (this.disposed) return;
+    this.stop();
+    this.stopListeners.clear();
+    this.unsubscribe?.();
+    this.unsubscribe = undefined;
     this.disposed = true;
     this.teardownContext();
   }
@@ -748,6 +886,10 @@ export class GameAudio {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus || this.disposed) return;
+    if (ctx.state !== 'running') {
+      this.clearFades();
+      this.clearEffects();
+    }
     const audible = !this.isSilent() && this.volumes.music > 0 && ctx.state === 'running';
     const theme = audible ? this.theme : null;
     const preset = audible ? this.atmosphere : null;
@@ -769,6 +911,7 @@ export class GameAudio {
               if (handle) this.fading.delete(handle);
             },
             epoch,
+            this.intensity,
           );
           this.music = handle;
         } catch {
@@ -776,12 +919,19 @@ export class GameAudio {
         }
       }
       if (prev) {
+        const delay = epoch === undefined ? 0 : (this.music?.entry ?? 0) - ctx.currentTime;
+        // If a phase change is cancelled before the downbeat, retire the old battle now,
+        // and never play the pending phase underneath the fanfare.
+        for (const retiring of this.fading) {
+          if ('theme' in retiring) retiring.stop(prev.entry <= ctx.currentTime);
+        }
         this.fading.add(prev);
-        prev.stop(false, epoch === undefined ? 0 : (this.music?.entry ?? 0) - ctx.currentTime);
+        prev.stop(prev.entry > ctx.currentTime, delay);
       }
     }
     if (this.ambient && this.ambient.atmosphere === preset && this.ambient.space === acousticSpace(this.mapId)) return;
     if (this.ambient) {
+      for (const retiring of this.fading) if ('atmosphere' in retiring) retiring.stop(true);
       this.fading.add(this.ambient);
       this.ambient.stop();
       this.ambient = null;
@@ -815,14 +965,7 @@ export class GameAudio {
     this.fading.clear();
   }
   private teardownContext(): void {
-    this.clearSuspendTimer();
-    this.ambient?.stop(true);
-    this.ambient = null;
-    this.music?.stop(true);
-    this.music = null;
-    this.clearEffects();
     this.effects = null;
-    this.clearFades();
     this.bus?.disconnect();
     this.bus = null;
     const ctx = this.ctx;

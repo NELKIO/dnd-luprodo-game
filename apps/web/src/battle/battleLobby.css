@@ -43,6 +43,7 @@
 .bl-head__controls,
 .bl-top__tools,
 .bl-team__head-actions,
+.bl-difficulty,
 .bl-seed,
 .bl-launch__vs,
 .bl-launch__meta,
@@ -178,6 +179,7 @@
   width: 136px;
   cursor: text;
 }
+.bl-difficulty,
 .bl-seed {
   color: var(--dim);
   gap: 6px;
@@ -222,6 +224,10 @@
 .bl-arena__name {
   font: 700 21px var(--display);
 }
+.bl-arena__name,
+.bl-launch__meta {
+  overflow-wrap: anywhere;
+}
 .bl-arena__meta,
 .bl-badge,
 .bl small,
@@ -238,6 +244,21 @@
 }
 .bl-rule {
   cursor: pointer;
+}
+.bl-bell {
+  margin-top: 12px;
+  padding: 12px 16px;
+  background: var(--panel);
+  border-inline-start: 3px dashed currentColor;
+}
+.bl-bell:has(:checked) {
+  border-color: #e7bc6c;
+}
+.bl-bell small {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.4;
+  opacity: 0.85;
 }
 .bl-teams {
   display: grid;
@@ -1031,6 +1052,8 @@
   .bl-top .bl-top__tools,
   .bl-editor-inline,
   .bl-editor-inline .bl-seg,
+  .bl-difficulty,
+  .bl-difficulty select,
   .bl-seed,
   .bl-seed input,
   .bl [data-house-rules-toggle] {

@@ -212,6 +212,7 @@ export function moveEffect(
     const f = facingBetween(start, end);
     if (f !== undefined) c.facing = f;
   }
+  if (draft.combat?.turn.actorId === who) delete draft.combat.turn.chargeFrom;
   c.pos = end;
   emit(draft, out, {
     t: 'moved',

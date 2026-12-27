@@ -218,6 +218,93 @@ describe('hostless battle room', () => {
     expect(stateHash(state(guest))).toBe(stateHash(state(host)));
   });
 
+  it('delivers chalk through the authenticated co-op channel, never through combat or snapshots', async () => {
+    const { host, guest, start, flush, synced, end } = await pair();
+    const config = assignControllers(applyBattleMode(lobby(host).config, 'coop'), lobby(host).members);
+    await start({ ...config, beta: [makeTemplateSlot(config, 'beta', 'bandit')] });
+    for (let i = 0; i < 40 && host.get().turn === 'ai'; i++) await flush(250);
+    expect(host.get().turn).not.toBe('ai');
+    const snapshot = () => [state(host).seq, stateHash(state(host)), actor(host), host.get().resets];
+    const initial = snapshot();
+    const from = { x: 2, z: 2, y: 120, entityId: 'secret' };
+    const to = { x: 5, z: 6, y: 120 };
+    const events: GameEvent[] = [];
+    session(host).onEvents((batch) => events.push(...batch));
+    const preview = session(host).input.overlay;
+    expect(guest.sendMark({ kind: 'push', from, to })).toBe(true);
+    await flush(100);
+    const first = must(host.get().chalkMarks[0]);
+    expect(first).toMatchObject({ kind: 'push', initial: 'B', from: { x: 2, z: 2 }, to: { x: 5, z: 6 } });
+    expect(first.from).not.toHaveProperty('entityId');
+    expect(first.from?.y).not.toBe(120);
+    expect(guest.get().chalkMarks).toEqual(host.get().chalkMarks);
+    expect(host.sendMark({ kind: 'ack', to })).toBe(true);
+    await flush(100);
+    expect(guest.get().chalkMarks).toEqual([{ ...first, acked: true }]);
+    expect(guest.sendMark({ kind: 'move', to: { x: -1, z: 0 } })).toBe(false);
+    expect(events).toHaveLength(0);
+    expect(session(host).input.overlay).toBe(preview);
+    expect(snapshot()).toEqual(initial);
+    synced();
+    await flush(8000);
+    expect(host.get().chalkMarks).toEqual([]);
+    expect(guest.get().chalkMarks).toEqual([]);
+    expect(snapshot()).toEqual(initial);
+    host.sendMark({ kind: 'go', to });
+    await flush(100);
+    expect(guest.get().chalkMarks).toHaveLength(1);
+    const round = state(host).combat?.round;
+    for (let i = 0; i < 30 && state(host).combat?.round === round; i++) {
+      if (host.get().turn === 'ai') await flush(500);
+      else await end();
+    }
+    expect(state(host).combat?.round).not.toBe(round);
+    expect(guest.get().chalkMarks).toEqual([]);
+    guest.sendMark({ kind: 'danger', to });
+    await flush(100);
+    expect(host.get().chalkMarks).toHaveLength(1);
+    host.rematch();
+    await flush();
+    expect(guest.get().chalkMarks).toEqual([]);
+    expect(host.get().chalkMarks).toEqual([]);
+    host.sendMark({ kind: 'danger', to });
+    await close(host);
+    expect(host.get().chalkMarks).toEqual([]);
+  });
+
+  it('forgets chalk across disconnects without replaying it on a recovered seat', async () => {
+    const { host, guest, guestBrowser, invite, start, flush } = await pair();
+    const config = assignControllers(applyBattleMode(lobby(host).config, 'coop'), lobby(host).members);
+    await start({ ...config, beta: [makeTemplateSlot(config, 'beta', 'bandit')] });
+    const mark = { kind: 'danger' as const, to: { x: 4, z: 4 } };
+    expect(guest.sendMark(mark)).toBe(true);
+    await flush(50);
+    expect(host.get().chalkMarks).toHaveLength(1);
+    await close(guest);
+    await flush();
+    expect(host.get().chalkMarks).toEqual([]);
+    expect(guest.get().chalkMarks).toEqual([]);
+    expect(host.sendMark(mark)).toBe(true);
+    const recovered = guestBrowser();
+    await recovered.connect('Beta', invite);
+    await flush(3000);
+    expect(recovered.get().connection).toBe('online');
+    expect(recovered.get().chalkMarks).toEqual([]);
+    expect(recovered.sendMark(mark)).toBe(true);
+    await flush(50);
+    expect(host.get().chalkMarks.some((m) => m.initial === 'B')).toBe(true);
+    expect(recovered.get().chalkMarks.map((m) => m.initial)).toEqual(['B']);
+  });
+
+  it('does not send chalk in PvP', async () => {
+    const { host, guest, start, flush } = await pair();
+    await start(duel(host, guest));
+    for (const r of [host, guest]) expect(r.sendMark({ kind: 'danger', to: { x: 2, z: 2 } })).toBe(false);
+    await flush();
+    expect(host.get().chalkMarks).toEqual([]);
+    expect(guest.get().chalkMarks).toEqual([]);
+  });
+
   it('runs paced co-op AI on host, mirrors batches without snapshots', async () => {
     const { host, guest, start, flush, end, synced } = await pair();
     const config = assignControllers(applyBattleMode(lobby(host).config, 'coop'), lobby(host).members);

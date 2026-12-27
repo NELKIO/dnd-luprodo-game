@@ -10,6 +10,8 @@ export interface TargetSpec {
   entities?: EntityId[];
   point?: Vec3;
   points?: Vec3[];
+  /** Optional direction/destination for an immediate Cunning Strike withdrawal. */
+  withdrawTo?: Vec3;
   direction?: Vec3;
   props?: PropId[];
 }

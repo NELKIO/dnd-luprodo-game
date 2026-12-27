@@ -2,6 +2,7 @@ import type { EffectHooks } from '../effects/context';
 import { resistanceOf } from '../effects/life';
 import { emit } from '../events/emit';
 import { evaluateValue } from '../math/values';
+import { addUsage, usageOf } from '../pipeline/economy';
 import { ask, cloneState } from '../pipeline/session';
 import { featuresOf } from '../queries/creature';
 import { parseDice } from '../rng/dice';
@@ -202,7 +203,7 @@ export function rollSave(
   hooks?: EffectHooks,
 ): RollBreakdown {
   const { source, who, event } = params;
-  const roll = d20Test(draft, params, content);
+  const roll = d20Test(draft, params, content, hooks?.session, out);
   emit(draft, out, { t: 'roll', roll: cloneState(roll) });
   endStatusesOnEvent(
     draft,
@@ -225,6 +226,39 @@ export function rollSave(
   )
     return roll;
   // Ordinary after-roll reactions get the first chance to rescue a failed save.
+  if (
+    params.kind === 'save' &&
+    params.ability &&
+    ['int', 'wis', 'cha'].includes(params.ability) &&
+    featuresOf(actor, content).includes('mageSlayer') &&
+    !usageOf(actor, 'shortRest', 'mageSlayer')
+  ) {
+    const policy = actor.reactionPolicy.mageSlayer ?? 'ask';
+    if (
+      policy === 'auto' ||
+      (policy === 'ask' &&
+        (actor.controller === 'ai' ||
+          (hooks?.session &&
+            ask(
+              draft,
+              hooks.session,
+              {
+                who,
+                reaction: 'mageSlayer',
+                window: 'afterRoll',
+                trigger: { actor: source, target: who, action: event?.action, roll: cloneState(roll) },
+              },
+              out,
+            ).accept)))
+    ) {
+      addUsage(actor, 'shortRest', 'mageSlayer');
+      roll.auto = 'success';
+      roll.outcome = 'success';
+      emit(draft, out, { t: 'reactionUsed', who, reaction: 'mageSlayer' });
+      emit(draft, out, { t: 'roll', roll: cloneState(roll) });
+      return roll;
+    }
+  }
   for (const res of ['legendaryResistance', 'indomitable', 'disciplinedSurvivor'] as const) {
     const survivor = res === 'disciplinedSurvivor';
     if (survivor ? !featuresOf(actor, content).includes(res) : params.kind === 'deathSave') continue;
@@ -276,6 +310,8 @@ export function rollSave(
             mods: [...(params.mods ?? []), { label: content.features.indomitable?.name ?? res, value: level }],
           },
       content,
+      hooks?.session,
+      out,
     );
     emit(draft, out, { t: 'roll', roll: cloneState(retry) });
     endStatusesOnEvent(

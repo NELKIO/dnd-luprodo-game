@@ -3,10 +3,8 @@ import { type Draft, reject, scenarioOf } from '../context';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
 import { spend } from '../pipeline/economy';
-import { makeSession } from '../pipeline/resolve';
-import { checkRolled } from '../pipeline/saves';
+import { runOp } from '../pipeline/resolve';
 import { lineOfSightFn } from '../pipeline/targets';
-import { d20Test } from '../rolls/d20';
 import type { Command } from '../types/commands';
 import type { DialogueDef, DialogueNode, DialogueOption } from '../types/content';
 import type { GameEventBody, RollBreakdown } from '../types/events';
@@ -51,21 +49,16 @@ function check(
     content,
     roles: { self: who, ...(dialogue.npc ? { target: dialogue.npc } : {}) },
   });
-  const roll = d20Test(
+  runOp(
     s,
-    {
-      kind: 'check',
-      who,
-      ability: node.ability,
-      ...(node.skill ? { skill: node.skill } : {}),
-      target: { kind: 'DC', value: dc },
-    },
+    { t: 'storyCheck', who, ability: node.ability, skill: node.skill, dc, thenDo: { rerolled } },
     content,
+    map,
+    [],
+    out,
+    undefined,
+    d.decideAiReaction,
   );
-  emit(s, out, { t: 'roll', roll });
-  checkRolled(s, makeSession(content, map, []), who, undefined, out);
-  dialogue.lastCheck = { nodeId: dialogue.nodeId, roll, rerolled };
-  event(d, dialogue, 'checkResult', dialogue.lastCheck);
 }
 
 /** Автоматически проходим служебные узлы effect. Цикл без ввода — ошибка данных. */

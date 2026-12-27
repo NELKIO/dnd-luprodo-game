@@ -4,6 +4,7 @@ import { advanceTurn, checkCombatEnd } from '../combat/turns';
 import { type Draft, reject, scenarioOf } from '../context';
 import { applyHealing } from '../effects/life';
 import { emit } from '../events/emit';
+import { preparePortent } from '../pipeline/decisions';
 import { cloneState } from '../pipeline/session';
 import { EQUIP_SLOTS } from '../queries/creature';
 import { applyStatus, removeStatusInstance } from '../statuses/apply';
@@ -76,6 +77,7 @@ export function instantiateCreature(
     ...(t.portrait ? { portrait: t.portrait } : {}),
   });
   s.entities[c.id] = c;
+  preparePortent(s, c, content);
   for (const r of Object.values(c.resources)) if (r.byLevel && !r.byLevelMax) r.byLevelMax = [...r.byLevel];
   for (const slot of EQUIP_SLOTS) {
     const def = t.equipment?.[slot];

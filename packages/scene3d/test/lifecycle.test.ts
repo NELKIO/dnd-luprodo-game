@@ -1,5 +1,5 @@
 import { createMockSession } from '@luprodo/game';
-import { createCameraController, createThreeContext, type ThreeCtx } from '@luprodo/render-core';
+import { createCameraController, createOverlayLayer, createThreeContext, type ThreeCtx } from '@luprodo/render-core';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type AssetLoader, createAssetLoader } from '../src/assets';
@@ -24,7 +24,7 @@ vi.mock('@luprodo/render-core', async (importOriginal) => {
       dispose: vi.fn(),
     })),
     createCameraController: vi.fn(core.createCameraController),
-    createOverlayLayer: () => ({ dispose: vi.fn() }),
+    createOverlayLayer: vi.fn(() => ({ dispose: vi.fn() })),
     pickMap: (_ctx: ThreeCtx, _map: unknown, _x: number, _y: number, colliders: Map<string, THREE.Object3D>) =>
       colliders.has('skeleton1') ? { entity: 'skeleton1' } : {},
   };
@@ -67,6 +67,35 @@ afterEach(() => {
 });
 
 describe('Scene3D без WebGL', () => {
+  it('passes bell, chalk and ghost overlays to the live layer without changing picks', async () => {
+    const { session, scene, loader } = setup();
+    const core = await vi.importActual<typeof import('@luprodo/render-core')>('@luprodo/render-core');
+    vi.mocked(createOverlayLayer).mockImplementationOnce(core.createOverlayLayer);
+    vi.mocked(createAssetLoader).mockResolvedValueOnce(loader);
+    try {
+      await scene.init();
+      const pick = scene.pick(10, 10);
+      const overlay = session.input.snapshot().overlay;
+      const center = { x: 4, y: 0, z: 4 },
+        from = { x: 2, y: 0, z: 4 };
+      scene.setOverlay({
+        ...overlay,
+        bellZone: { center, radius: 3, controller: 'unknown' },
+        chalkMarks: [{ kind: 'go', initial: 'А', from, to: center }],
+        forkGhostPath: [from, center],
+      });
+      const names = ['overlay.bellZone', 'overlay.chalkMarks', 'overlay.forkGhostPath'];
+      const visibility = () => names.map((name) => scene.three.scene.getObjectByName(name)?.visible);
+      expect(visibility()).toEqual([true, true, true]);
+      expect(scene.pick(10, 10)).toEqual(pick);
+      scene.setOverlay(overlay);
+      expect(visibility()).toEqual([false, false, false]);
+    } finally {
+      scene.dispose();
+    }
+    expect(scene.overlay).toBeNull();
+  });
+
   it('mounts all Wave 2D bosses with visible geometry and pickable colliders without cached GLBs', async () => {
     const { session, scene, loader } = setup();
     const state = structuredClone(session.getState());

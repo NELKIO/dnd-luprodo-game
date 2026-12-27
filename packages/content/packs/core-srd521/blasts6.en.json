@@ -1,5 +1,5 @@
 {
-  "content.core-srd521.action.chainLightning.desc": "A lightning bolt strikes a creature within 36 m and arcs to up to 3 other creatures within 9 m of it. Dexterity save: 10d8 lightning damage (half on success). Upcast: +1 secondary target per slot level above 6.",
+  "content.core-srd521.action.chainLightning.desc": "A lightning bolt strikes a creature within 45 m and arcs to up to 3 other creatures within 9 m of it. Dexterity save: 10d8 lightning damage (half on success). Upcast: +1 secondary target per slot level above 6.",
   "content.core-srd521.action.chainLightning.name": "Chain Lightning",
   "content.core-srd521.action.circleOfDeath.desc": "Negative energy ripples in an 18 m radius sphere within 36 m. Constitution save: 8d8 necrotic damage (half on success). Upcast: +2d8 damage per slot level above 6.",
   "content.core-srd521.action.circleOfDeath.name": "Circle of Death",

@@ -2,10 +2,10 @@
  * Контроллер ввода (контракты §5.2): режимы выбор/движение/таргетинг/диалог, оверлей, курсор,
  * горячие клавиши. Скин передаёт сырые события (`pick = renderer.pick(x, y)`), UI — клики по хотбару и портретам.
  */
-import type { Command, CommandResult, Creature, EntityId, GameEvent, GameState, Reason } from '@luprodo/rules';
+import type { Command, CommandResult, Creature, EntityId, GameEvent, GameState, Reason, Vec3 } from '@luprodo/rules';
 import { effectiveAction, sharedTurnGroup, targetCount } from '@luprodo/rules';
 import { controllable } from '../control';
-import type { Adapter, Context } from '../rulesAdapter';
+import { type Adapter, atPosition, type Context, EPS } from '../rulesAdapter';
 import type {
   ActionChoice,
   CursorKind,
@@ -24,7 +24,7 @@ import type {
   ShotAnglesVM,
   UiIntent,
 } from '../types';
-import { defaultVariantFor, isSelfConfirmAction, upcastLevels, variantsForAction } from './common';
+import { actionName, defaultVariantFor, isSelfConfirmAction, nameOf, upcastLevels, variantsForAction } from './common';
 import { compareShots } from './compareShots';
 import { type Analysis, analyze } from './intent';
 
@@ -36,6 +36,7 @@ export interface InputDeps {
   hotbar(actor: EntityId): HotbarVM;
   live?: LivePositions;
   presentation?: PresentationQueue;
+  ghostPath?(): Vec3[] | undefined;
 }
 
 export interface InputImpl extends InputController {
@@ -69,6 +70,8 @@ const INSTANT_SELF_ACTIONS = new Set(['standUp']);
 export function createInputController(deps: InputDeps): InputImpl {
   const S = () => deps.getState();
   let mode: InputMode = SELECT;
+  type Strike = Extract<Command, { t: 'useAction' }>;
+  let interrupted: { cmd: Strike; round: number; reason?: Reason } | undefined;
   let selection: EntityId[] = [];
   let hover: PickResult | undefined;
   let inspected: EntityId | undefined;
@@ -78,6 +81,7 @@ export function createInputController(deps: InputDeps): InputImpl {
   let touch: { pick: PickResult; mode: InputMode; actor?: EntityId; scene: GameState['mode'] } | undefined;
   let showInteractables = false;
   let visionOverlay = false;
+  let chalkMarks: OverlayState['chalkMarks'];
   let analysis: Analysis = { hover: null, cursor: 'default', highlights: [], markers: [], rangeRings: [], click: [] };
   let overlay: OverlayState = { selection: [], rangeRings: [], highlights: [], markers: [] };
   const listeners = new Set<(s: InputSnapshot) => void>();
@@ -137,6 +141,31 @@ export function createInputController(deps: InputDeps): InputImpl {
     return stopped;
   };
 
+  const continuation = (): InputSnapshot['continuation'] => {
+    const s = S();
+    if (!interrupted || s.pendingReaction) return;
+    const { cmd, round } = interrupted;
+    const { actor, action, targets } = cmd;
+    const target = targets.entities?.[0];
+    const c = s.entities[actor];
+    const raw = deps.ctx.content.actions[action];
+    const reason =
+      interrupted.reason ??
+      (c?.life.state !== 'alive' || c.fled
+        ? { code: 'incapacitated' }
+        : s.combat?.round !== round || currentActor() !== actor
+          ? { code: 'notYourTurn' }
+          : !raw
+            ? { code: 'unknownAction' }
+            : (deps.ctx.adapter.actionReasons(s, actor, action, deps.ctx.content, cmd, deps.ctx.map)[0] ??
+              deps.ctx.adapter.planTargets(s, actor, effectiveAction(raw, cmd, c), targets, deps.ctx, cmd).reasons[0]));
+    return {
+      action: actionName(deps.ctx.content, action),
+      ...(target && s.entities[target] ? { target: nameOf(s, target) } : {}),
+      ...(reason ? { reason } : {}),
+    };
+  };
+
   const canConfirmTargeting = (): boolean => {
     if (mode.kind !== 'targeting') return false;
     const s = S();
@@ -152,8 +181,12 @@ export function createInputController(deps: InputDeps): InputImpl {
       return deps.ctx.adapter.planTargets(s, c.id, def, {}, deps.ctx, mode.choice).reasons.length === 0;
     }
     if (def.targeting.type === 'creature' && mode.picked.length >= 1 && mode.picked.length < mode.needed) {
+      if (mode.castFrom) {
+        const path = deps.ctx.adapter.planPath(s, c.id, mode.castFrom, deps.ctx);
+        if (!path || path.cost > (s.combat?.turn.movementLeft ?? Infinity) + EPS) return false;
+      }
       const plan = deps.ctx.adapter.planTargets(
-        s,
+        mode.castFrom ? atPosition(s, c, mode.castFrom) : s,
         c.id,
         def,
         { entities: confirmedPicks(mode) },
@@ -176,7 +209,9 @@ export function createInputController(deps: InputDeps): InputImpl {
         ? variantsForAction(s, c, def, deps.ctx.content, deps.ctx.adapter, mode.choice, deps.ctx.map)
         : undefined;
     const confirmable = canConfirmTargeting();
+    const strike = continuation();
     return {
+      ...(strike ? { continuation: strike } : {}),
       mode,
       ...(upcast && mode.kind === 'targeting' ? { upcast, slotLevel: mode.choice.slotLevel ?? upcast[0] } : {}),
       ...(mode.kind === 'targeting' && mode.choice.variant ? { variant: mode.choice.variant } : {}),
@@ -248,7 +283,24 @@ export function createInputController(deps: InputDeps): InputImpl {
         if (p.interact?.length && !s.props[p.id]?.destroyed && !highlights.some((h) => h.prop === p.id))
           highlights.push({ prop: p.id, kind: 'interactable' });
     }
+    const forkGhostPath = deps.ghostPath?.();
+    const f = s.flags;
+    const center = { x: Number(f['bell.centerX']), y: Number(f['bell.centerY'] ?? 0), z: Number(f['bell.centerZ']) };
+    const radius = Number(f['bell.radius']);
+    const side = f['bell.controller'];
+    const bellZone: OverlayState['bellZone'] =
+      f['bell.active'] && radius > 0 && [center.x, center.y, center.z, radius].every(Number.isFinite)
+        ? {
+            center,
+            radius,
+            controller:
+              side === 'alpha' || side === 'beta' || side === 'empty' || side === 'contested' ? side : 'unknown',
+          }
+        : undefined;
     overlay = {
+      ...(bellZone ? { bellZone } : {}),
+      ...(s.mode === 'combat' && chalkMarks?.length ? { chalkMarks } : {}),
+      ...(forkGhostPath ? { forkGhostPath } : {}),
       selection: [...selection],
       ...(hover && (hover.entity || hover.prop)
         ? {
@@ -288,8 +340,15 @@ export function createInputController(deps: InputDeps): InputImpl {
 
   /** Команды клика по порядку; первая отклонённая останавливает цепочку. */
   const run = (cmds: Command[]): boolean => {
-    for (const cmd of cmds) {
+    if (cmds.length && !S().pendingReaction) interrupted = undefined;
+    for (const [i, cmd] of cmds.entries()) {
+      const round = S().combat?.round;
       const r = deps.send(cmd);
+      const next = cmds[i + 1];
+      if (r.ok && round !== undefined && cmd.t === 'moveTo' && next?.t === 'useAction' && S().pendingReaction) {
+        interrupted = { cmd: structuredClone(next), round };
+        return true;
+      }
       if (!r.ok) {
         reject(cmd.t, r.reasons);
         return false;
@@ -352,6 +411,26 @@ export function createInputController(deps: InputDeps): InputImpl {
     hoverInfo: () => analysis.hover,
     emit,
 
+    setChalkMarks(marks) {
+      chalkMarks = marks;
+      // A room update must not rerun targeting, clear a touch preview or affect navigation.
+      const { chalkMarks: _previous, ...rest } = overlay;
+      overlay = marks.length && S().mode === 'combat' ? { ...rest, chalkMarks: marks } : rest;
+      const snap = snapshot();
+      for (const fn of [...listeners]) fn(snap);
+    },
+    continueStrike() {
+      const strike = continuation();
+      if (!strike || !interrupted || (deps.presentation && !deps.presentation.isIdle())) return;
+      if (strike.reason) {
+        interrupted.reason = strike.reason;
+        return recompute();
+      }
+      const { cmd } = interrupted;
+      interrupted = undefined;
+      run([cmd]);
+      recompute();
+    },
     toggleShotAngles() {
       if (comparison) {
         comparison = undefined;
@@ -456,7 +535,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       if (mode.kind === 'dialogue') return;
       if (button === 'right') {
         if (comparison) return ctl.cancel();
-        if (mode.kind === 'targeting' && mode.picked.length > 0) mode = { ...mode, picked: mode.picked.slice(0, -1) };
+        if (mode.kind === 'targeting' && mode.picked.length > 0) return ctl.removeTarget?.();
         else if (mode.kind !== 'select') mode = SELECT;
         else if (pick.entity && S().entities[pick.entity]) {
           inspected = pick.entity;
@@ -476,8 +555,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       const actor = currentActor();
       if (a.loot && actor) return emit({ t: 'toggleInventory', actor, container: a.loot });
       if (a.addTarget && mode.kind === 'targeting') {
-        if (a.click.length > 0 && !run(a.click)) return;
-        mode = { ...mode, picked: [...mode.picked, a.addTarget] };
+        mode = { ...mode, picked: [...mode.picked, a.addTarget], castFrom: a.castFrom };
         recompute();
         return;
       }
@@ -548,7 +626,7 @@ export function createInputController(deps: InputDeps): InputImpl {
           return;
         }
         case 'Escape':
-          if (comparison) return ctl.cancel();
+          if (comparison || interrupted) return ctl.cancel();
           if (mode.kind === 'targeting' || mode.kind === 'move') return ctl.cancel();
           if (stopExplorationWalk()) return recompute();
           return emit({ t: 'closeTop' });
@@ -621,6 +699,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       if (!actor || !def || mode.kind === 'dialogue' || (s.mode === 'combat' && actor !== currentActor())) return;
       const c = s.entities[actor];
       if (!c) return;
+      interrupted = undefined;
       const choice = withSlot(request, c);
       // Повторный клик по уже активной self-кнопке или многоцелевому заклинанию подтверждает применение.
       if (
@@ -661,6 +740,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         choice,
         targeting: t.type,
         picked,
+        ...(picked.length && mode.kind === 'targeting' && mode.castFrom ? { castFrom: mode.castFrom } : {}),
         needed,
         ...(t.type === 'creature' && t.distinct === false && needed > 1 ? { fillLast: true } : {}),
       };
@@ -679,8 +759,11 @@ export function createInputController(deps: InputDeps): InputImpl {
         : mode.picked.length > 0
           ? { entities: confirmedPicks(mode) }
           : undefined;
-      if (!targets) return false;
-      const ok = run([{ t: 'useAction', actor: mode.actor, ...mode.choice, targets }]);
+      if (!targets || !canConfirmTargeting()) return false;
+      const cmds: Command[] = [];
+      if (mode.castFrom) cmds.push({ t: 'moveTo', actor: mode.actor, dest: mode.castFrom });
+      cmds.push({ t: 'useAction', actor: mode.actor, ...mode.choice, targets });
+      const ok = run(cmds);
       if (ok) mode = SELECT;
       recompute();
       return ok;
@@ -689,19 +772,39 @@ export function createInputController(deps: InputDeps): InputImpl {
     removeTarget(index) {
       if (mode.kind !== 'targeting' || mode.picked.length === 0) return;
       const picked = index === undefined ? mode.picked.slice(0, -1) : mode.picked.filter((_, i) => i !== index);
-      mode = { ...mode, picked };
+      const s = S();
+      const c = s.entities[mode.actor];
+      const raw = deps.ctx.content.actions[mode.choice.action];
+      const noWalk =
+        !picked.length ||
+        (c &&
+          raw &&
+          deps.ctx.adapter.planTargets(
+            s,
+            c.id,
+            effectiveAction(raw, mode.choice, c),
+            { entities: picked },
+            deps.ctx,
+            mode.choice,
+          ).reasons.length === 0);
+      mode = { ...mode, picked, castFrom: noWalk ? undefined : mode.castFrom };
       recompute();
     },
 
     beginMove(actorId) {
       const actor = actorId ?? currentActor();
       if (!actor || mode.kind === 'dialogue' || (S().mode === 'combat' && actor !== currentActor())) return;
+      interrupted = undefined;
       mode = { kind: 'move', actor };
       recompute();
     },
 
     cancel() {
       if (mode.kind === 'dialogue') return;
+      if (interrupted) {
+        interrupted = undefined;
+        return recompute();
+      }
       if (comparison) {
         comparison = undefined;
         return recompute();
@@ -753,6 +856,7 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     sync() {
       const s = S();
+      if (interrupted && !s.pendingReaction) interrupted.reason = continuation()?.reason;
       if (s.mode === 'dialogue') {
         mode = { kind: 'dialogue' };
         hover = undefined;
@@ -771,6 +875,8 @@ export function createInputController(deps: InputDeps): InputImpl {
 
     reset(init) {
       const s = S();
+      interrupted = undefined;
+      chalkMarks = undefined;
       held = [];
       heldGen += 1;
       comparison = undefined;

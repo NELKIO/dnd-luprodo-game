@@ -37,6 +37,7 @@ const SEES_SOURCE: Condition = { p: 'canSee', who: 'self', target: 'source' };
 const when = (m: Modifier, cond: Condition): Modifier => ({ ...m, when: cond });
 
 export const conditions: StatusDef[] = [
+  A.status('addled', { icon: 'dodge', modifiers: [{ m: 'block', what: 'reactions' }] }),
   A.status('blinded', {
     icon: 'blinded',
     groups: COND,

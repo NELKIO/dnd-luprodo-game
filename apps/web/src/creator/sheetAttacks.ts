@@ -1,4 +1,4 @@
-import { buildCreatureTemplate, type CharacterDraft } from '@luprodo/game';
+import { type CharacterDraft, compileDraftToUnit, relicActive, selectedRelics } from '@luprodo/game';
 import {
   averageDice,
   type ContentBundle,
@@ -20,6 +20,7 @@ export interface SheetAttack {
   bonus: number;
   dice: string;
   mod: number;
+  relic?: string;
 }
 
 // A private, isolated rules context for equipped item instances and passive modifiers. Never rolls on the battle state.
@@ -35,8 +36,7 @@ const map = compileMap({
   spawns: [{ id: 'hero', entityTemplate: 'sheet', faction: 'party', pos: { x: 1, y: 0, z: 1 }, facing: 0 }],
 });
 export function sheetAttacks(bundle: ContentBundle, draft: CharacterDraft, preview: SheetPreview): SheetAttack[] {
-  const template = buildCreatureTemplate(draft, bundle);
-  const content = { ...bundle, creatures: { ...bundle.creatures, [template.id]: template } };
+  const { template, content } = compileDraftToUnit(draft, bundle);
   const state = createInitialState({
     seed: 'sheet',
     map,
@@ -53,6 +53,7 @@ export function sheetAttacks(bundle: ContentBundle, draft: CharacterDraft, previ
   const actor = state.entities.hero;
   if (!actor) return [];
   const attacks: SheetAttack[] = [];
+  const relics = selectedRelics(draft.magicItems).filter((item) => relicActive(item, draft, bundle));
   const monk = hasMartialArts(state, actor, content);
   const martialDie = martialArtsDie(actor);
   for (const slot of ['mainHand', 'offHand', 'ranged', 'unarmed'] as const) {
@@ -74,12 +75,16 @@ export function sheetAttacks(bundle: ContentBundle, draft: CharacterDraft, previ
       slot === 'mainHand' && !draft.equipment.offHand && weapon?.versatile ? weapon.versatile : (weapon?.damage ?? '1');
     if (monk && (slot === 'unarmed' || isMonkWeapon(weapon)) && averageDice(martialDie) > averageDice(dice))
       dice = martialDie;
+    const relic = weapon && relics.find((r) => r.strike?.range === (slot === 'ranged' ? 'ranged' : 'melee'));
+    const abilityDamage =
+      slot === 'offHand' && !preview.features.includes('twoWeaponFighting') ? Math.min(mod, 0) : mod;
     attacks.push({
       id: slot,
       name: item?.name ?? content.actions.unarmedStrike?.name ?? 'ui.creator.actions',
-      dice,
+      dice: relic?.strike?.dice ? `${dice}+${relic.strike.dice}` : dice,
       bonus,
-      mod: slot === 'offHand' && !preview.features.includes('twoWeaponFighting') ? Math.min(mod, 0) : mod,
+      mod: abilityDamage + (relic?.strike?.bonus ?? 0),
+      ...(relic ? { relic: relic.id } : {}),
     });
   }
   for (const id of preview.actions) {

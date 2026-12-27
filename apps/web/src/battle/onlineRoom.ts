@@ -25,7 +25,16 @@ import {
 } from 'hostless';
 import { createGameSession, type HubGame } from '../session';
 import type { RoomInvite } from '../url';
-import { activeOwner, type OnlineRoomAction, type OnlineRoomDoc, playerFor, roomEngine } from './hostlessEngine';
+import { ChalkBoard, type ChalkDraft, type ChalkMark } from './chalkMarks';
+import {
+  activeOwner,
+  chalkPlayer,
+  type OnlineRoomAction,
+  type OnlineRoomDoc,
+  playerFor,
+  roomEngine,
+  validateChalk,
+} from './hostlessEngine';
 
 export { assignControllers, canStart } from './hostlessEngine';
 
@@ -46,6 +55,7 @@ interface RoomView {
   offline: string[];
   lobby?: RoomLobbyState;
   match?: OnlineMatch;
+  chalkMarks: readonly ChalkMark[];
   error: string | null;
   turn: 'mine' | 'other' | 'ai' | 'ended';
   resets: number;
@@ -53,7 +63,15 @@ interface RoomView {
   canSkip?: boolean;
 }
 function initialView(): RoomView {
-  return { connection: 'idle', route: 'waitingPeer', offline: [], error: null, turn: 'other', resets: 0 };
+  return {
+    connection: 'idle',
+    route: 'waitingPeer',
+    offline: [],
+    chalkMarks: [],
+    error: null,
+    turn: 'other',
+    resets: 0,
+  };
 }
 function fallback(state: GameState): Command | undefined {
   if (state.pendingReaction) return { t: 'reaction', promptId: state.pendingReaction.id, accept: false };
@@ -75,6 +93,9 @@ function guestTab(code: string, save?: boolean | null) {
 /** Room lifetime is independent of the current GameSession and its renderer. */
 export class OnlineRoom {
   private view = initialView();
+  private readonly chalk = new ChalkBoard();
+  private chalkTimer?: ReturnType<typeof realClock.setTimeout>;
+  private markSeq = 0;
   private listeners = new Set<() => void>();
   private authority?: Authority;
   private epoch = 0;
@@ -112,6 +133,10 @@ export class OnlineRoom {
     };
   };
   private publish(change: Partial<RoomView>) {
+    if (change.connection && change.connection !== 'online') {
+      this.clearChalk();
+      change.chalkMarks = [];
+    }
     this.view = { ...this.view, ...change };
     for (const fn of this.listeners) fn();
   }
@@ -166,6 +191,70 @@ export class OnlineRoom {
     }
   }
 
+  private clearChalk() {
+    if (this.chalkTimer !== undefined) this.clock.clearTimeout(this.chalkTimer);
+    this.chalkTimer = undefined;
+    this.chalk.reset();
+  }
+  private showChalk() {
+    if (this.chalkTimer !== undefined) this.clock.clearTimeout(this.chalkTimer);
+    const next = this.chalk.nextExpiry;
+    this.chalkTimer =
+      next === undefined
+        ? undefined
+        : this.clock.setTimeout(
+            () => {
+              this.chalk.prune(this.clock.now());
+              this.showChalk();
+            },
+            Math.max(0, next - this.clock.now()),
+          );
+    this.publish({ chalkMarks: this.chalk.marks });
+  }
+  /** GameHost calls this from a preview, not from combat input. The host echoes accepted marks. */
+  sendMark(mark: ChalkDraft): boolean {
+    const a = this.authority;
+    const doc = a?.state;
+    const game = this.view.match?.game;
+    if (!a || !doc || !game || !a.host || a.seatNumber === null || this.view.connection !== 'online') return false;
+    const round = game.session.getState().combat?.round;
+    const input = {
+      t: 'chalkMark',
+      matchId: this.view.match?.matchId,
+      round,
+      id: `${a.seatNumber}:${this.clock.now()}:${++this.markSeq}`,
+      kind: mark.kind === 'go' ? 'move' : mark.kind,
+      from: mark.from,
+      to: mark.to,
+      ackOf: mark.ackOf,
+    };
+    const valid = validateChalk(doc, a.seatNumber, input, game.session.map);
+    if (!valid) return false;
+    if (a.isHost) return this.receiveMark(a, a.seatNumber, valid.packet);
+    return a.room.channel('chalkMark').send(a.host, valid.packet, { reliable: false });
+  }
+  private receiveMark(a: Authority, seat: number, raw: unknown): boolean {
+    const doc = a.state;
+    const match = this.view.match;
+    if (a !== this.authority || !doc || !match || match.matchId !== doc.matchId || this.view.connection !== 'online')
+      return false;
+    const map = match.game.session.map;
+    const valid = validateChalk(doc, seat, raw, map);
+    if (!valid || valid.packet.round !== match.game.session.getState().combat?.round) return false;
+    const { player, packet } = valid;
+    const accepted = this.chalk.accept(packet, player.playerId, player.name, map, this.clock.now(), a.isHost);
+    if (!accepted) return false;
+    if (a.isHost) {
+      const channel = a.room.channel('chalkMark');
+      for (const [peer, recipient] of Object.entries(a.seats)) {
+        if (recipient !== 0 && chalkPlayer(doc, recipient))
+          channel.send(peer, { ...accepted, seat }, { reliable: false });
+      }
+    }
+    this.showChalk();
+    return true;
+  }
+
   private listen(a: Authority) {
     const { room } = a;
     const timeout = this.clock.setTimeout(() => {
@@ -175,6 +264,16 @@ export class OnlineRoom {
     this.offs = [
       () => this.clock.clearInterval(timer),
       () => this.clock.clearTimeout(timeout),
+      room.channel('chalkMark').on(({ peer, data }) => {
+        // Only the authenticated host can relay a seat. A request never chooses its author.
+        if (a.isHost) {
+          const seat = a.seats[peer];
+          if (seat !== undefined && seat !== 0) this.receiveMark(a, seat, data);
+        } else if (peer === a.host) {
+          const seat = (data as { seat?: unknown } | null)?.seat;
+          if (typeof seat === 'number' && Number.isSafeInteger(seat)) this.receiveMark(a, seat, data);
+        }
+      }),
       a.on('state', (doc, info) => {
         const batch = ['command', 'aiStep', 'skip'].includes(info.action?.t ?? '');
         const isOwnBatch = info.seat !== null && info.seat === a.seatNumber;
@@ -271,6 +370,9 @@ export class OnlineRoom {
         resets++;
       }
     }
+    if (snapshot || !match || lobby.status !== 'playing') this.clearChalk();
+    if (match && lobby.status === 'playing') this.chalk.reset(doc.matchId, match.state.combat?.round);
+    this.chalk.prune(this.clock.now(), offline);
     const owner = match && activeOwner(match.state);
     if (!owner || !offline.includes(owner)) this.guard = undefined;
     const turn =
@@ -279,6 +381,7 @@ export class OnlineRoom {
       lobby,
       offline,
       match: current,
+      chalkMarks: this.chalk.marks,
       turn,
       resets,
       connection: 'online',
@@ -431,6 +534,7 @@ export class OnlineRoom {
   }
   async leave(forget = false) {
     this.epoch++;
+    this.clearChalk();
     for (const off of this.offs.splice(0)) off();
     const a = this.authority;
     this.authority = undefined;

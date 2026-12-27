@@ -51,6 +51,7 @@ import { parseRichText, refName } from '../richText';
 import { type Adapter, attackOf, usableItems } from '../rulesAdapter';
 import type {
   AiHaltedVM,
+  BellVM,
   CharacterSheetVM,
   ClassLineVM,
   CombatLogKind,
@@ -424,6 +425,17 @@ function polarityOf(
     }
   }
   return score > 0 ? 'buff' : score < 0 ? 'debuff' : 'neutral';
+}
+
+function bellOf({ flags }: GameState): BellVM | undefined {
+  if (!flags['bell.active']) return;
+  const side = flags['bell.controller'];
+  return {
+    alpha: Number(flags['bell.scoreAlpha'] ?? 0),
+    beta: Number(flags['bell.scoreBeta'] ?? 0),
+    target: Number(flags['bell.target'] ?? 3),
+    controller: side === 'alpha' || side === 'beta' || side === 'contested' || side === 'empty' ? side : 'unknown',
+  };
 }
 
 export function createViewModels(deps: VmDeps): ViewModels {
@@ -923,6 +935,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const aiHalted = deps.aiHalted?.();
     return {
       inCombat: s.mode === 'combat',
+      bell: bellOf(s),
       round: cs.round,
       currentIndex: cs.index,
       entries,
@@ -976,7 +989,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
           line(e, 'combat', { key: 'ui.log.combatStarted' });
           break;
         case 'combatEnded':
-          line(e, 'combat', { key: `ui.log.combatEnded.${localOutcome(e.result, !!localBeta(s))}` });
+          line(e, 'combat', {
+            key: `ui.log.combatEnded.${s.flags['scene.outcome'] === 'draw' ? 'draw' : localOutcome(e.result, !!localBeta(s))}`,
+          });
           round = undefined;
           break;
         case 'roundStarted':
@@ -2121,7 +2136,12 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const events = deps.history();
     const ended = [...events].reverse().find((e) => e.t === 'sceneEnded');
     const beta = localBeta(s);
-    const result = ended?.t === 'sceneEnded' ? ended.outcome : String(s.flags['scene.outcome'] ?? 'trialPassed');
+    const result =
+      s.flags['scene.outcome'] === 'draw'
+        ? 'draw'
+        : ended?.t === 'sceneEnded'
+          ? ended.outcome
+          : String(s.flags['scene.outcome'] ?? 'trialPassed');
     const outcome = s.scenarioId?.startsWith('battle-sim:') ? localOutcome(result, !!beta) : result;
     const gained = events.reduce((a, e) => a + (e.t === 'xp' ? e.amount : 0), 0);
     const ids = beta ?? s.party.members;
@@ -2151,6 +2171,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       if (value && content.loc.en[`ui.end.note.${flag}`]) notes.push({ key: `ui.end.note.${flag}` });
     return {
       outcome,
+      bell: bellOf(s),
       ...(partial ? { partialStatsAfterLoad: true } : {}),
       ...(decisiveHighlights.length ? { decisiveHighlights } : {}),
       title: {

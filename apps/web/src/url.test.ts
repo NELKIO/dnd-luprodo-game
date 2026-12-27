@@ -48,6 +48,14 @@ describe('url', () => {
     });
   });
 
+  it.each(['exams', 'tower', 'map-editor', 'dm'])('routes %s in both languages', (page) => {
+    for (const lang of ['ru', 'en']) {
+      const route = parseRoute(`?page=${page}&lang=${lang}`);
+      expect(route).toEqual({ page, lang });
+      expect(parseRoute(routeSearch(route))).toEqual(route);
+    }
+  });
+
   it('defaults to S4 sakura even on retired links or invalid presets', () => {
     expect(DEFAULT_PRESET).toBe('sakura');
     expect(HUB_DEFAULT_PRESET).toBe('twilight');

@@ -408,7 +408,7 @@ const druidLevels: ClassLevel[] = [
 
 const monkLevels: ClassLevel[] = [
   { level: 1, grants: [{ feature: 'martialArts' }, { feature: 'unarmoredDefenseMonk' }] },
-  { level: 2, grants: [{ feature: 'monksFocus' }, { feature: 'unarmoredMovement' }] },
+  { level: 2, grants: [{ feature: 'monksFocus' }, { feature: 'unarmoredMovement' }, { feature: 'uncannyMetabolism' }] },
   { level: 3, grants: [{ feature: 'deflectAttacks' }], choices: [{ c: 'subclass' }] },
   fourth,
   { level: 5, grants: [{ feature: 'extraAttack' }, { feature: 'stunningStrike' }] },
@@ -514,7 +514,12 @@ const warlockLevels: ClassLevel[] = [
   },
   {
     level: 2,
-    grants: [{ feature: 'eldritchInvocations' }, { feature: 'agonizingBlast' }, { feature: 'repellingBlast' }],
+    grants: [
+      { feature: 'eldritchInvocations' },
+      { feature: 'magicalCunning' },
+      { feature: 'agonizingBlast' },
+      { feature: 'repellingBlast' },
+    ],
     choices: [{ c: 'spells', from: 'warlockSpells', count: 1, maxLevel: 1, prepared: true }],
   },
   {

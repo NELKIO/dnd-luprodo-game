@@ -4,7 +4,7 @@
  * — клик по врагу на сцене подсвечивает его портрет в полосе;
  * — клик по любому портрету в полосе (союзник ИЛИ враг) фокусирует камеру и подсвечивает существо на карте.
  */
-import type { InitiativeEntryVM } from '@luprodo/game';
+import type { BellVM, InitiativeEntryVM } from '@luprodo/game';
 import { type CSSProperties, memo, useContext, useEffect, useRef, useState } from 'react';
 import { summonIconFor } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
@@ -41,6 +41,32 @@ type LegendaryPool = {
   current: number;
   max: number;
 };
+
+export function BellScore({ bell }: { bell: BellVM }) {
+  const t = useT();
+  const target = Math.min(9, Math.max(1, bell.target || 3));
+  return (
+    <div className="lp-bell lp-frame" role="status" title={t('ui.bell.when')}>
+      <div>
+        <strong className="lp-title">{t('ui.bell.title')}</strong>
+        <small>{t(`ui.bell.${bell.controller}`)}</small>
+      </div>
+      <div>
+        {(['alpha', 'beta'] as const).map((side) => (
+          <span className="lp-bell__row" key={side}>
+            {t(`ui.bell.team.${side}`)}
+            <b className="lp-num">
+              {bell[side]}/{target}
+            </b>
+            {Array.from({ length: target }, (_, i) => i + 1).map((n) => (
+              <i key={n} aria-hidden="true" className={n <= bell[side] ? 'is-full' : ''} />
+            ))}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function InitiativeBar(_: SlotProps) {
   const t = useT();
@@ -114,26 +140,29 @@ export function InitiativeBar(_: SlotProps) {
   }, [mobile, current]);
   if (!data.init.inCombat) return null;
   return (
-    <div className="lp-initiative">
-      <div className="lp-initiative__round">
-        <span className="lp-initiative__roundlabel">{t('ui.hud.round', { n: data.init.round })}</span>
+    <div className={data.init.bell ? 'lp-bell-stack' : undefined}>
+      {data.init.bell && <BellScore bell={data.init.bell} />}
+      <div className="lp-initiative">
+        <div className="lp-initiative__round">
+          <span className="lp-initiative__roundlabel">{t('ui.hud.round', { n: data.init.round })}</span>
+        </div>
+        <ol ref={list} className="lp-initiative__list">
+          {data.init.entries.map((e, i) => (
+            <InitEntry
+              key={e.entityId}
+              e={e}
+              index={i}
+              inspected={!!e.inspected || data.inspected === e.entityId}
+              targeting={data.targeting}
+              summon={data.summons[e.entityId]}
+              paired={paired.has(e.entityId)}
+              onHover={setHoverId}
+              onFocus={setFocusId}
+              legendary={data.legendary[e.entityId]}
+            />
+          ))}
+        </ol>
       </div>
-      <ol ref={list} className="lp-initiative__list">
-        {data.init.entries.map((e, i) => (
-          <InitEntry
-            key={e.entityId}
-            e={e}
-            index={i}
-            inspected={!!e.inspected || data.inspected === e.entityId}
-            targeting={data.targeting}
-            summon={data.summons[e.entityId]}
-            paired={paired.has(e.entityId)}
-            onHover={setHoverId}
-            onFocus={setFocusId}
-            legendary={data.legendary[e.entityId]}
-          />
-        ))}
-      </ol>
     </div>
   );
 }

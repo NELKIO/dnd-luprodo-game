@@ -85,6 +85,13 @@ export const DEFAULT_SETTINGS: UiSettings = {
 
 /** Действия, которые UI не исполняет сам, а отдаёт хабу (`apps/web`). */
 export interface HubCallbacks {
+  onTurnFork?(): void;
+  onChalkMark?(kind: 'go' | 'push' | 'danger' | 'ack' | null): void;
+  chalkKind?: 'go' | 'push' | 'danger' | 'ack';
+  chalkReady?: boolean;
+  onShowChalk?(): void;
+  chalkHidden?: boolean;
+  onToggleChalk?(): void;
   /** F9 / «Сменить стиль». */
   onNextSkin?(): void;
   /** Текущая атмосфера (пресет) сцены — используется в кнопке нижней панели. */
@@ -98,7 +105,7 @@ export interface HubCallbacks {
   /** «Новая игра» в главном меню (с выбранными домашними правилами). */
   onNewGame?(houseRules: HouseRules): void;
   onMainMenu?(): void;
-  battle?: { rematch?(): void; lobby(): void };
+  battle?: { rematch?(): void; lobby(): void; returnTo?: 'tower' | 'map-editor' | 'dm' };
   onSettingsChange?(s: UiSettings): void;
   /** F5 / «Быстрое сохранение» в меню паузы. */
   onQuickSave?(): void;

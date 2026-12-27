@@ -1,5 +1,14 @@
 export { type AiReactionOptions, chooseAiCommand, chooseAiReaction, evaluateAiReaction } from './ai/brain';
-export { type ActionRole, classifyAction, inferProfile, type TacticalProfile } from './ai/tactics';
+export {
+  type ActionRole,
+  AI_DIFFICULTIES,
+  type AiDifficulty,
+  battleDifficulty,
+  classifyAction,
+  inferProfile,
+  type TacticalProfile,
+} from './ai/tactics';
+export * from './battle/bellObjective';
 export * from './battle/config';
 export * from './battle/scenarioBuilder';
 export { compareShots } from './client/compareShots';
@@ -11,10 +20,13 @@ export {
   PRESENTATION_TIMEOUT_PER_EVENT_MS,
   type PresentationQueueImpl,
 } from './client/presentation';
+export * from './client/turnFork';
 export * from './creator/appearance';
 export * from './creator/builder';
 export * from './creator/evaluateDraftBuild';
 export * from './creator/levelUp';
+export * from './creator/magicItems';
+export * from './creator/shareCode';
 export * from './creator/storage';
 export { createMockContent } from './mock/content';
 export { FIXTURE_FILES, loadFixture } from './mock/fixtures';
@@ -27,6 +39,7 @@ export {
   buildCheckpoint,
 } from './scenario/checkpoints';
 export { type CreateSessionOptions, createSession, type LiveGameSession } from './session';
+export * from './tower';
 export { type BrowserSocket, type WebSocketLike, wrapWebSocket } from './transport/browserSocket';
 export { createLocalTransport, type LocalTransport } from './transport/local';
 export * from './transport/multiplayer';

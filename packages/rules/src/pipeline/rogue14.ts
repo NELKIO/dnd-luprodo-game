@@ -4,6 +4,7 @@ import { emit } from '../events/emit';
 import { toMeters } from '../math/abilities';
 import { isBanished, isEnclosedSphere } from '../modifiers/collect';
 import { featuresOf } from '../queries/creature';
+import { halfSpeed } from '../queries/speed';
 import { rollDie } from '../rng/dice';
 import { creatureDistance } from '../spatial/footprint';
 import { applyStatus, removeStatuses, removeStatusInstance } from '../statuses/apply';
@@ -11,6 +12,7 @@ import type { ActionDef, ContentBundle, Effect, ItemDef, Reason } from '../types
 import type { EntityId } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { Creature, GameState } from '../types/state';
+import { chooseFeature } from './decisions';
 import { spend } from './economy';
 import { runEffects } from './run';
 import type { Session } from './session';
@@ -60,6 +62,7 @@ export interface CunningStrikePacket {
   cost: number;
   remainingDice: number;
   eligibleIds: string[];
+  selected?: string[];
   consumed?: boolean;
 }
 
@@ -86,6 +89,58 @@ export function prepareCunningStrikePacket(
   return { cost, remainingDice: Math.max(0, budget - cost), eligibleIds };
 }
 
+/** Called only after Sneak Attack passes its condition and once-per-turn limit, before rolling its dice. */
+export function chooseCunningStrike(
+  s: GameState,
+  session: Session,
+  attacker: Creature,
+  target: Creature,
+  out: GameEvent[],
+): CunningStrikePacket | undefined {
+  const content = session.content;
+  const feats = featuresOf(attacker, content);
+  if (!feats.includes('cunningStrike')) return;
+  // Explicit preparations are binding, even when the target is too large for Trip.
+  if (attacker.statuses.some((st) => content.statuses[st.statusId]?.groups?.includes('cunningStrike')))
+    return prepareCunningStrikePacket(attacker, target, content);
+  // Min/max damage probes are synchronous and must price the full unmodified Sneak Attack.
+  if (s.rng.bias !== undefined && !attacker.reactionPolicy.cunningStrike) return;
+  const selected: string[] = [];
+  const budget = sneakAttackDiceCount(attacker, content);
+  let remainingDice = budget;
+  const kit = attacker.inventory.some((id) => s.items[id]?.defId === 'poisonersKit');
+  while (selected.length < (feats.includes('improvedCunningStrike') ? 2 : 1)) {
+    const options = Object.entries(CUNNING_STRIKE_COSTS)
+      .filter(
+        ([id, cost]) =>
+          cost <= remainingDice &&
+          !selected.includes(id) &&
+          (cost === 1 || feats.includes('deviousStrikes')) &&
+          (id !== 'cunningStrikePoison' || kit) &&
+          (id !== 'cunningStrikeTrip' || SIZE_ORDER.indexOf(target.size) <= SIZE_ORDER.indexOf('large')) &&
+          (id !== 'cunningStrikeWithdraw' || halfSpeed(s, attacker.id, content) > 0),
+      )
+      .map(([id]) => id);
+    const pick = chooseFeature(
+      s,
+      session,
+      attacker,
+      out,
+      {
+        reaction: 'cunningStrike',
+        window: 'onHit',
+        trigger: { actor: attacker.id, target: target.id, action: 'sneakAttack', remainingDice },
+      },
+      options,
+    );
+    if (!pick) break;
+    remainingDice -= CUNNING_STRIKE_COSTS[pick] ?? 0;
+    selected.push(pick);
+  }
+  if (!selected.length) return;
+  return { cost: budget - remainingDice, remainingDice, eligibleIds: [], selected };
+}
+
 /** Removes consumed Cunning Strike prep statuses after Sneak Attack fires and returns their statusIds. */
 export function consumeCunningStrikePacket(
   draft: GameState,
@@ -96,10 +151,11 @@ export function consumeCunningStrikePacket(
 ): string[] {
   if (!packet?.consumed) return [];
   const ids = new Set(packet.eligibleIds);
-  const removed: string[] = [];
+  const removed: string[] = [...(packet.selected ?? [])];
   for (const s of [...attacker.statuses]) {
     if (!ids.has(s.id)) continue;
-    removed.push(s.statusId);
+    // A legacy preselection has no destination yet; only that protocol needs a follow-up command.
+    removed.push(s.statusId === 'cunningStrikeWithdraw' ? 'preparedWithdraw' : s.statusId);
     removeStatusInstance(draft, attacker.id, s.id, content, out);
   }
   return removed;
@@ -147,8 +203,26 @@ export function applyCunningStrikeEffects(
   const selfTurnEnd = { until: 'endOfTurn', whose: 'self', which: 'current' } as const;
 
   for (const strike of strikes) {
-    if (strike === 'cunningStrikeWithdraw') {
+    if (strike === 'preparedWithdraw' && !ctx.point) {
       runEffects(draft, session, [{ e: 'grantAction', action: 'withdrawStep', uses: 1, until: selfTurnEnd }], ctx, out);
+      continue;
+    }
+    if (strike === 'cunningStrikeWithdraw' || strike === 'preparedWithdraw') {
+      const foe = draft.entities[targetId];
+      const d = halfSpeed(draft, attacker.id, content);
+      if (!foe || d <= 0 || attacker.life.state !== 'alive') continue;
+      const { x, y, z } = attacker.pos;
+      const dx = x - foe.pos.x,
+        dz = z - foe.pos.z;
+      const len = Math.sqrt(dx * dx + dz * dz) || 1;
+      const point = ctx.point ?? { x: x + (dx * d) / len, y, z: z + (dz * d) / len };
+      runEffects(
+        draft,
+        session,
+        [{ e: 'move', who: 'self', kind: 'shift', d: { m: d }, provokes: false }],
+        { ...ctx, point },
+        out,
+      );
       continue;
     }
     const primary = draft.entities[targetId];

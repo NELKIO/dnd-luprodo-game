@@ -1,4 +1,4 @@
-import { type Atmosphere, type AudioTimers, defaultTimers, layer, midi, type RandomFn } from './synth';
+import { type Atmosphere, type AudioTimers, canSchedule, defaultTimers, layer, midi, type RandomFn } from './synth';
 
 export function acousticSpace(mapId: string) {
   if (/astralBridge|tournamentBridge/i.test(mapId)) return 'sky';
@@ -30,7 +30,9 @@ export function startAmbient(
     if (call) nextCall += 2 + Math.floor(random() * 2);
     count++;
     if (space === 'hall') {
-      v.tone(t, 73.42 * v.vary(0.006), 0.016, 5.2, { attack: 1.9, hold: 1.4, pan: side });
+      // A distant answering string instead of a sustained low room tone.
+      const note = day ? [62, 69, 66, 64] : [57, 64, 60, 59];
+      v.pluck(t, note[step % 4] ?? 62, 0.025, false, side);
       if (call) {
         const bellNote = day ? (step % 4 === 1 ? 81 : 74) : step % 4 === 1 ? 69 : 62;
         v.bell(t + 0.35, midi(bellNote), 0.018, 4.4, -side);
@@ -50,9 +52,9 @@ export function startAmbient(
           v.bell(t, midi(single), 0.015, 3.1, side);
         }
       } else {
-        const pitch = 2040 * v.vary(0.18);
+        const pitch = midi(step % 2 ? 86 : 88) * v.vary(0.018);
         for (const [i, offset] of [0, 0.17, 0.28, 0.72].entries()) {
-          v.tone(t + offset, pitch * (i === 1 ? 1.33 : 1), 0.014, 0.15, {
+          v.tone(t + offset, pitch * (i === 1 ? 1.33 : 1), 0.009, 0.15, {
             attack: 0.028,
             to: pitch * (i === 1 ? 0.89 : 1.24),
             wave: 'flute',
@@ -65,19 +67,15 @@ export function startAmbient(
       v.bell(t, midi(chimeNote), 0.016, 3.2, side);
       if (call) {
         const sparkAt = t + 1.15 + v.random() * 1.4;
-        v.tone(sparkAt, 440 * v.vary(0.22), 0.012, 0.085, {
-          attack: 0.008,
-          to: 210,
-          wave: 'triangle',
-          pan: -side,
-        });
+        v.pluck(sparkAt, chimeNote - 12, 0.018, true, -side);
       }
     }
     bed.schedule(pulse, 5.1 + random() * 1.9);
   }
   try {
     bed.output.gain.setTargetAtTime(1, ctx.currentTime, 0.42);
-    pulse();
+    if (canSchedule(ctx)) pulse();
+    else bed.schedule(pulse, 0.25);
   } catch (error) {
     bed.stop(true);
     throw error;

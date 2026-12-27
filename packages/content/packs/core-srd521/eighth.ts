@@ -37,6 +37,7 @@ const zone = (hazard: string, ft: number): ActionDef['outcomes'] => ({
   ],
 });
 const point: Targeting = { type: 'point', range: { ft: 120 } };
+const distantPoint: Targeting = { type: 'point', range: { ft: 150 } };
 const arcanists = ['bard', 'sorcerer', 'warlock', 'wizard'];
 const elements = ['cleric', 'druid', 'sorcerer'];
 const mind = ['bard', 'druid', 'warlock', 'wizard'];
@@ -117,7 +118,7 @@ export const eighthSpells = [
     'sunburst',
     [...elements, 'wizard'],
     'evocation',
-    area(60),
+    { ...area(60), range: { ft: 150 } },
     {
       once: [{ e: 'hazard', op: 'transform', reaction: 'clear', radius: { ft: 60 } }],
       onSaveFail: [damage('radiant', '12d6'), apply('sunburst', minute)],
@@ -141,11 +142,11 @@ export const eighthSpells = [
     { always: [apply('maze')] },
     { concentration: true, duration: { minutes: 10 }, components: ['V', 'S'] },
   ),
-  spell('incendiaryCloud', ['druid', 'sorcerer', 'wizard'], 'conjuration', point, zone('incendiaryCloud', 20), {
+  spell('incendiaryCloud', ['druid', 'sorcerer', 'wizard'], 'conjuration', distantPoint, zone('incendiaryCloud', 20), {
     concentration: true,
     components: ['V', 'S'],
   }),
-  spell('earthquake', elements, 'transmutation', point, zone('earthquake', 40), { concentration: true }),
+  spell('earthquake', elements, 'transmutation', distantPoint, zone('earthquake', 40), { concentration: true }),
   spell('maddeningDarkness', ['warlock', 'wizard'], 'evocation', point, zone('maddeningDarkness', 60), {
     concentration: true,
     duration: { minutes: 10 },

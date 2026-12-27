@@ -28,6 +28,7 @@ import type { DamagePart, GameEvent } from '../types/events';
 import type { GameState } from '../types/state';
 import { searingVengeance } from './capstones14';
 import { addUsage, usageOf } from './economy';
+import { redirectAttack } from './monk';
 import type { Session, WindowContext } from './session';
 import { fireTriggers } from './triggers';
 import { openWindowIn } from './windows';
@@ -202,6 +203,8 @@ export function dealDamage(
     }
   }
   openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
+  if (incoming.deflected && damageTypes[0] && total > 0 && !dealt && allGroups.every((g) => g.amount === 0))
+    redirectAttack(draft, session, t, incoming, damageTypes[0], out);
   const now = draft.entities[d.target];
   if (wasUp && now && now.hp.current <= 0) {
     if (now.life.state === 'dead' && now.templateId === 'abyssalBalorOverlord') deathThroes(draft, session, now, out);

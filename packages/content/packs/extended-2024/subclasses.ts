@@ -1022,7 +1022,6 @@ export const subclassFeatures: FeatureDef[] = [
   feature('portent', {
     grants: {
       resources: [resource('portentDice')],
-      reactions: ['portentBoon', 'portentDoom', 'personalPortent', 'portentResistance'],
     },
   }),
   active('divinationSavant', 'seeInvisibility'),
@@ -2259,29 +2258,6 @@ const reaction = cost('reaction');
 const attackDeclared: Condition = { p: 'action', tag: 'attack' };
 const attackMiss: Condition = { p: 'outcome', is: 'miss' };
 const hit: Condition = { p: 'outcome', is: 'hit' };
-function portent(id: string, boon: boolean, personal: boolean) {
-  const roller = (who: Subject) =>
-    personal ? relation(who, 'self') : boon ? relation(who, 'ally') : relation(who, 'enemy');
-  // A save's roller is the target, not the action's source. Observer windows exclude the source.
-  const condition: Condition =
-    personal && !boon
-      ? { all: [relation('attacker', 'self'), relation('target', 'enemy'), { p: 'outcome', is: 'saveSucceeded' }] }
-      : {
-          any: [
-            { all: [roller('attacker'), boon ? attackMiss : hit] },
-            { all: [roller('target'), { p: 'outcome', is: boon ? 'saveFailed' : 'saveSucceeded' }] },
-          ],
-        };
-  return A.reaction(id, {
-    window: 'afterRoll',
-    scope: personal ? 'self' : observer(60),
-    if: condition,
-    cost: [cost('portentDice')],
-    prompt: 'ask',
-    usefulness: 'changesOutcome',
-    do: [{ e: 'adjustRoll', setD20: boon ? 18 : 3 }],
-  });
-}
 export const subclassActionPatches: Record<string, Partial<ActionDef>> = {
   summonFey: {
     variants: [
@@ -2692,8 +2668,13 @@ export const subclassReactions: ReactionDef[] = [
     prompt: 'ask',
     do: [{ e: 'modifyWindow', op: 'reduceDamage', fromResource: 'arcaneWard' }],
   }),
-  portent('portentBoon', true, false),
-  portent('portentDoom', false, false),
-  portent('personalPortent', true, true),
-  portent('portentResistance', false, true),
+  // Metadata only; beforeRoll selects an actual stored face, even on checks and saves.
+  A.reaction('portent', {
+    window: 'beforeAttack',
+    scope: 'self',
+    if: relation('attacker', 'self'),
+    cost: [cost('portentDice')],
+    prompt: 'ask',
+    do: [{ e: 'adjustRoll' }],
+  }),
 ];

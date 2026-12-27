@@ -5,11 +5,31 @@
  * при взгляде вдоль +Z ось +X идёт **влево** по экрану. `facing` — радианы вокруг Y, 0 = +Z.
  * Экранные координаты (`pick`, `worldToScreen`) — CSS-пиксели относительно левого верхнего угла контейнера рендера.
  */
-import type { GameSession, OverlayState, PickResult, PresentationSink } from '@luprodo/game';
+import type { GameSession, OverlayState as InputOverlay, PickResult, PresentationSink } from '@luprodo/game';
 import type { EntityId, GameState, LocKey, PropId, Vec3 } from '@luprodo/rules';
 import type * as THREE from 'three';
 
 // ─── Контракты §7 ────────────────────────────────────────────────────────────
+
+export interface BellZone {
+  center: Vec3;
+  radius: number;
+  controller: 'alpha' | 'beta' | 'contested' | 'empty' | 'hidden';
+}
+export interface ChalkMark {
+  id: string;
+  kind: 'move' | 'push' | 'danger' | 'ack';
+  from?: Vec3;
+  to: Vec3;
+  authorInitial: string;
+  acked?: boolean;
+}
+/** Also accept GameHost's local previews (no id yet) and its go/unknown UI labels. */
+export interface OverlayState extends Omit<InputOverlay, 'bellZone' | 'chalkMarks'> {
+  bellZone?: BellZone | InputOverlay['bellZone'];
+  chalkMarks?: readonly (ChalkMark | NonNullable<InputOverlay['chalkMarks']>[number])[];
+  forkGhostPath?: Vec3[];
+}
 
 export type SkinId = 's4-pixel-3d';
 

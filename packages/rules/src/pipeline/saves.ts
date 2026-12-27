@@ -36,7 +36,7 @@ import type { Creature, GameState } from '../types/state';
 import { addGroup, type DamageGroup, dealDamage, isTargetDamage, rollGroups } from './damage';
 import { breakPsychicVeilOnForcedSave } from './rogue14';
 import { runEffects } from './run';
-import { cloneState, type Session } from './session';
+import { cloneState, type PipelineOp, type Session } from './session';
 import { revealBySearch } from './stealth';
 import { BASE_REACH, coverAgainst, coverBonus, type ResolvedArea } from './targets';
 import { fireTriggers } from './triggers';
@@ -307,6 +307,8 @@ export function resolveAbilityCheck(
       event,
     },
     content,
+    session,
+    out,
   );
   emit(draft, out, { t: 'roll', roll: cloneState(roll) });
   checkRolled(draft, session, actor.id, event, out);
@@ -344,8 +346,20 @@ export function resolveContest(
     const roles = { ...base.roles, target: id };
     const other = roles[res.vs.who] ?? id;
     const skill = res.vs.skill !== undefined ? { skill: res.vs.skill } : {};
-    const mine = d20Test(draft, { kind: 'check', who: actor.id, ability: res.vs.ability, ...skill, event }, content);
-    const theirs = d20Test(draft, { kind: 'check', who: other, ability: res.vs.ability, ...skill, event }, content);
+    const mine = d20Test(
+      draft,
+      { kind: 'check', who: actor.id, ability: res.vs.ability, ...skill, event },
+      content,
+      session,
+      out,
+    );
+    const theirs = d20Test(
+      draft,
+      { kind: 'check', who: other, ability: res.vs.ability, ...skill, event },
+      content,
+      session,
+      out,
+    );
     // Ties belong to the defender. Give each window the opposing total, including earlier adjustments.
     for (const [roll, opponent, margin] of [
       [mine, theirs, 1],
@@ -359,6 +373,35 @@ export function resolveContest(
     }
     const fx = mine.total > theirs.total ? def.outcomes.onCheckSuccess : def.outcomes.onCheckFail;
     runEffects(draft, session, fx, { ...base, roles }, out);
+  }
+}
+
+/** Start replay at the check itself, after story effects, key checks and any Inspiration payment. */
+export function storyCheck(
+  draft: GameState,
+  session: Session,
+  op: Extract<PipelineOp, { t: 'storyCheck' }>,
+  out: GameEvent[],
+) {
+  const { who, ability, skill, dc, thenDo } = op;
+  const roll = d20Test(
+    draft,
+    { kind: 'check', who, ability, skill, target: { kind: 'DC', value: dc } },
+    session.content,
+    session,
+    out,
+  );
+  emit(draft, out, { t: 'roll', roll });
+  checkRolled(draft, session, who, undefined, out);
+  if ('prop' in thenDo) {
+    const prop = draft.props[thenDo.prop];
+    if (!prop || roll.outcome === 'failure' || roll.outcome === 'critFailure') return;
+    prop.locked = false;
+    emit(draft, out, { t: 'prop', prop: thenDo.prop, change: { locked: false }, fx: 'unlock' });
+  } else if (draft.dialogue) {
+    const { dialogueId, nodeId } = draft.dialogue;
+    draft.dialogue.lastCheck = { nodeId, roll, rerolled: thenDo.rerolled };
+    emit(draft, out, { t: 'dialogue', op: 'checkResult', dialogueId, nodeId, payload: draft.dialogue.lastCheck });
   }
 }
 

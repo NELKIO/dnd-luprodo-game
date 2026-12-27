@@ -3,6 +3,7 @@
  * и компактная карточка осматриваемой цели со статусами (если она вне полосы инициативы).
  */
 import type { PortraitVM } from '@luprodo/game';
+import { useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { HpBar } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
@@ -126,11 +127,90 @@ function AiPaused() {
   );
 }
 
+function BattleTools() {
+  const { hub, session } = useUi();
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const ghost = useSessionValue((_, s) => s.turnFork?.ghostVisible);
+  const combat = useSessionValue((_, s) => s.getState().mode === 'combat');
+  if (!combat || (ghost === undefined && !hub.onChalkMark)) return null;
+  return (
+    <div className="lp-battle-tools">
+      {ghost !== undefined && (
+        <button type="button" className="lp-btn" aria-pressed={ghost} onClick={() => session.turnFork?.toggleGhost()}>
+          {t('ui.fork.ghost')}
+        </button>
+      )}
+      {hub.onChalkMark && (
+        <>
+          <button
+            type="button"
+            className="lp-btn"
+            aria-expanded={open}
+            onClick={() => {
+              setOpen(!open);
+              if (open) hub.onChalkMark?.(null);
+            }}
+          >
+            {t('ui.chalk.title')}
+          </button>
+          {open && (
+            <div className="lp-chalk lp-frame">
+              {(['go', 'push', 'danger', 'ack'] as const).map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className="lp-btn"
+                  aria-pressed={kind === hub.chalkKind}
+                  onClick={() => hub.onChalkMark?.(kind)}
+                >
+                  {t(`ui.chalk.${kind}`)}
+                </button>
+              ))}
+              {hub.chalkKind && (
+                <>
+                  <small>{t('ui.chalk.point')}</small>
+                  <button
+                    type="button"
+                    className="lp-btn"
+                    disabled={!hub.chalkReady}
+                    onClick={() => {
+                      hub.onShowChalk?.();
+                      setOpen(false);
+                    }}
+                  >
+                    {t('ui.chalk.send')}
+                  </button>
+                </>
+              )}
+              <label>
+                <input type="checkbox" checked={!!hub.chalkHidden} onChange={hub.onToggleChalk} />
+                {t('ui.chalk.hide')}
+              </label>
+              <button
+                type="button"
+                className="lp-btn"
+                onClick={() => {
+                  hub.onChalkMark?.(null);
+                  setOpen(false);
+                }}
+              >
+                {t('ui.common.close')}
+              </button>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 export function TopBar(props: SlotProps) {
   const { mobile } = useUi();
   return (
     <>
       {mobile ? <MobileBar {...props} /> : <DesktopBar />}
+      <BattleTools />
       <AiPaused />
     </>
   );

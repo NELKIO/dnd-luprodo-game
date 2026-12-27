@@ -68,6 +68,7 @@ export type UiText = { key: string; params?: Record<string, UiParam>; rich?: boo
 
 /** Приёмник событий для анимации. `Renderer` из render-core расширяет этот интерфейс (решение: без цикла game ↔ render-core). */
 export interface PresentationSink {
+  sync?(state: GameState): void;
   /** Starts individual combat moves via notifyImpact, rather than all at packet start. */
   readonly stagesMovement?: boolean;
   /** Проиграть пакет событий; Promise — «анимация закончена». */
@@ -87,6 +88,8 @@ export interface PresentationProgress {
  * события считаются показанными сразу. Ход ИИ и следующий шаг сценария ждут `idle()`.
  */
 export interface PresentationQueue {
+  readonly fastForwarding?: boolean;
+  fastForwardToDecision?(): void;
   /** Подключить приёмник (рендер скина); `null` — отключить (смена стиля): очередь сбрасывается как показанная. */
   attach(sink: PresentationSink | null): void;
   /** Поставить пакет в очередь (сессия делает это сама после `send` и удалённых событий). */
@@ -125,7 +128,27 @@ export interface AiHaltedVM {
   reason: string;
 }
 
+export interface TurnLineSummary {
+  hpLost: number;
+  partyHp: number;
+  slotsSpent: number[];
+  concentration: 'kept' | 'lost' | 'started' | 'none';
+  position?: Vec3;
+  heroPath: Vec3[];
+  outcome: 'nextRound' | 'victory' | 'defeat' | 'fled' | 'draw';
+}
+
+export interface TurnForkControl {
+  readonly available: boolean;
+  readonly comparison?: { before: TurnLineSummary; after: TurnLineSummary };
+  readonly ghostVisible?: boolean;
+  toggleGhost(): void;
+  branch(): GameSession | undefined;
+  dismiss(): void;
+}
+
 export interface GameSession {
+  readonly turnFork?: TurnForkControl;
   readonly aiHalted?: AiHaltedVM;
   retryAiStep?(): void;
   getState(): Readonly<GameState>;
@@ -228,6 +251,7 @@ export type InputMode =
       choice: ActionChoice;
       targeting: Targeting['type'];
       picked: EntityId[];
+      castFrom?: Vec3;
       needed: number;
       /** Early confirmation directs unused projectiles at the last pick. */
       fillLast?: boolean;
@@ -247,8 +271,20 @@ export type AoeOverlay = {
   affected: EntityId[];
 };
 
+/** Ephemeral geometry only: never a command, entity reference, or part of a save. */
+export interface ChalkOverlayMark {
+  kind: 'go' | 'push' | 'danger' | 'ack';
+  from?: Vec3;
+  to: Vec3;
+  initial?: string;
+  draft?: boolean;
+}
+
 /** Оверлей для рендера (контракты §5.2) — строго по контракту. */
 export interface OverlayState {
+  forkGhostPath?: Vec3[];
+  bellZone?: { center: Vec3; radius: number; controller: BellVM['controller'] };
+  chalkMarks?: readonly ChalkOverlayMark[];
   shotAnglePaths?: { id: 'A' | 'B'; path: Vec3[]; threats: number }[];
   selection: EntityId[];
   hovered?: { entity?: EntityId; prop?: PropId };
@@ -276,6 +312,7 @@ export interface InputSnapshot {
   variants?: HotbarVariantVM[];
   /** Можно ли сейчас подтвердить активное действие (self/эманация или ≥1 выбранной цели). */
   canConfirm?: boolean;
+  continuation?: { action: UiText; target?: UiText; reason?: Reason };
   overlay: OverlayState;
   cursor: CursorKind;
   selection: EntityId[];
@@ -310,6 +347,8 @@ export type UiIntent =
  * `KeyI` — инвентарь, `KeyV` — осмотреть профиль, `KeyG` — сцепка/расцепка, `F9` — смена стиля.
  */
 export interface InputController {
+  setChalkMarks?(marks: readonly ChalkOverlayMark[]): void;
+  continueStrike?(): void;
   toggleShotAngles?(): void;
   selectShotAngle?(id: 'A' | 'B'): void;
   pointerMove(pick: PickResult): void;
@@ -578,7 +617,15 @@ export interface InitiativeEntryVM {
   banished?: boolean;
 }
 
+export interface BellVM {
+  alpha: number;
+  beta: number;
+  target: number;
+  controller: 'alpha' | 'beta' | 'contested' | 'empty' | 'unknown';
+}
+
 export interface InitiativeVM {
+  bell?: BellVM;
   aiHalted?: AiHaltedVM;
   inCombat: boolean;
   round: number;
@@ -721,6 +768,7 @@ export type HoverWarningKind =
   | 'noLineOfSight'
   | 'notEnoughMovement'
   | 'hazard'
+  | 'visionRisk'
   | 'fallDamage'
   | 'breaksConcentration';
 
@@ -763,6 +811,11 @@ export interface ShotAnglesVM {
  * «Пройти 4,5 м → выстрелить → останется 1,5 м».
  */
 export interface HoverInfoVM {
+  forecast?: {
+    kind: 'area' | 'volley';
+    rows: { id: string; name: UiText; count: number; chance: number; expected?: number }[];
+    total?: number;
+  };
   shotAngles?: ShotAnglesVM;
   canCompareShots?: boolean;
   pathLength?: number;
@@ -945,6 +998,7 @@ export interface RollVM {
 }
 
 export interface EndScreenVM {
+  bell?: BellVM;
   partialStatsAfterLoad?: boolean;
   decisiveHighlights?: { rollId: string; actorName: UiText; summary: DecisiveBonusVM }[];
   outcome: string;

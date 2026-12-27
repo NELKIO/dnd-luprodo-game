@@ -266,7 +266,7 @@ export function ReactionPrompt(_: SlotProps) {
         ) : null}
         {vm.options.length > 1 ? (
           <div className="lp-reaction__options">
-            <span className="lp-reaction__optlabel">{t('ui.reaction.slot')}</span>
+            <span className="lp-reaction__optlabel">{vm.reaction === 'portent' ? 'd20' : t('ui.reaction.slot')}</span>
             <div className="lp-seg">
               {vm.options.map((o, idx) => (
                 <button

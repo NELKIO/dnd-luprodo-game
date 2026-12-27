@@ -220,6 +220,57 @@ describe('слой оверлеев на данных MockSession (без WebGL)
 });
 
 describe('set() и подсказки', () => {
+  it('draws the bell, chalk, and translucent fork independently and disposes their resources', () => {
+    const layer = createOverlayLayer(
+      { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },
+      MINI,
+      DEFAULT_OVERLAY_STYLE,
+    );
+    const empty: OverlayState = { selection: [], rangeRings: [], markers: [], highlights: [] };
+    const center = v(4, 0, 4);
+    const mesh = (name: string) =>
+      layer.group.getObjectByName(`overlay.${name}`) as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const bell = mesh('bellZone'),
+      chalk = mesh('chalkMarks'),
+      ghost = mesh('forkGhostPath');
+    expect([bell.visible, chalk.visible, ghost.visible]).toEqual([false, false, false]);
+    const colors = new Map<string, number>();
+    for (const controller of ['alpha', 'beta', 'contested', 'empty', 'hidden'] as const) {
+      layer.set({ ...empty, bellZone: { center, radius: 3, controller } });
+      expect(bell.visible).toBe(true);
+      expect(bell.material.uniforms.zone?.value.toArray()).toEqual([4, 0, 4, 3]);
+      colors.set(controller, bell.material.uniforms.chalk?.value.getHex());
+    }
+    expect(new Set(colors.values()).size).toBe(4);
+    expect(colors.get('empty')).toBe(colors.get('hidden'));
+    const from = v(2, 0, 4);
+    layer.set(
+      {
+        ...empty,
+        chalkMarks: [
+          { id: 'one', kind: 'push', from, to: center, authorInitial: 'Я', acked: true },
+          { id: 'two', kind: 'danger', to: from, authorInitial: 'B' },
+        ],
+        forkGhostPath: [from, center],
+      },
+      { reachLength: 0.1 },
+    );
+    expect([bell.visible, chalk.visible, ghost.visible]).toEqual([false, true, true]);
+    expect(chalk.geometry.index?.count).toBeGreaterThan(ghost.geometry.index?.count ?? 0);
+    expect(ghost.material.uniforms.opacity?.value).toBeLessThan(1);
+    expect(mesh('path').visible).toBe(false);
+    const badges = layer.group.children.filter((x) => x.name === 'overlay.chalk.badge');
+    expect(badges.map((x) => x.userData.text)).toEqual(['Я » ✓', 'B !']);
+    layer.set({ ...empty, chalkMarks: [{ kind: 'go', from, to: center, draft: true }] });
+    expect(badges.every((b) => !b.parent)).toBe(true);
+    expect(ghost.visible).toBe(false);
+    layer.set(empty);
+    expect(chalk.visible).toBe(false);
+    expect(layer.group.getObjectByName('overlay.chalk.badge')).toBeUndefined();
+    layer.dispose();
+    expect([bell.parent, chalk.parent, ghost.parent]).toEqual([null, null, null]);
+  });
+
   it('keeps A/B ribbons and endpoint glyphs independent of normal reach hints and cleans them up', () => {
     const layer = createOverlayLayer(
       { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera() },

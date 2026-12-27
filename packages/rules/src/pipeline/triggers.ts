@@ -19,6 +19,7 @@ import type { GameEvent } from '../types/events';
 import type { Creature, GameState } from '../types/state';
 import { controlledSurge } from './capstones14';
 import { addUsage, canPay, featuresOf, spend, usageOf } from './economy';
+import { chooseCunningStrike } from './rogue14';
 import { runEffects } from './run';
 import type { Session } from './session';
 import { lineOfSightFn } from './targets';
@@ -109,6 +110,10 @@ export function fireTriggers(draft: GameState, session: Session, f: TriggerFire,
       ).ok
     ) {
       continue;
+    }
+    if (key === 'feature:sneakAttack#0' && session.packet?.source === c.id) {
+      const victim = draft.entities[session.packet.target];
+      if (victim) session.packet.cunningStrike = chooseCunningStrike(draft, session, c, victim, out);
     }
     for (const x of t.cost ?? []) spend(draft, f.who, x.res, x.amount, undefined, out);
     if (limit) {

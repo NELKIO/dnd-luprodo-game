@@ -7,6 +7,16 @@ import { attackInfoOf, queries, resolveBeastForm } from '@luprodo/rules';
 import { healEffectOf } from '../client/common';
 import { actionIds, actionRange, attackOf } from '../rulesAdapter';
 
+/** Меняет только оценку легальных решений; не меняет правила, броски или видимость. */
+export const AI_DIFFICULTIES = ['novice', 'tactician', 'master'] as const;
+export type AiDifficulty = (typeof AI_DIFFICULTIES)[number];
+
+// Keep replay, host prediction, automatic reactions and forked turns on the same policy.
+export function battleDifficulty(state: GameState): AiDifficulty {
+  const value = state.flags['battle.aiDifficulty'];
+  return value === 'novice' || value === 'master' ? value : 'tactician';
+}
+
 export type TacticalProfile = 'ranged' | 'caster' | 'melee' | 'support' | 'beast';
 
 export type ActionRole =
@@ -104,6 +114,7 @@ const CONTROL_STATUSES = new Set([
   'violetRay',
   'petrified',
   'deafened',
+  'lichParalysis',
   'eyeRayParalyzed',
   'eyeRayFrightened',
   'eyeRayRestrained',
@@ -273,7 +284,15 @@ export function inferProfile(s: GameState, c: Creature, content: ContentBundle):
   const offensiveSpells = defs.filter((d) => d.spell && isOffensiveRole(classifyAction(s, c, d, content)));
   const ac = queries.ac(s, c.id, content);
 
-  if (hasSpellSlots && offensiveSpells.length >= 2) return 'caster';
+  // Воин с несколькими врождёнными заклинаниями не должен убегать вместо серии ударов.
+  const meleeCombo = defs.some((d) => {
+    if (d.spell || !d.outcomes.always?.some((e) => e.e === 'attack')) return false;
+    const req = attackOf(s, c, d, content);
+    return !!req && req.count > 1 && attackInfoOf(req.kind).range === 'melee';
+  });
+  if (meleeCombo && !hasDedicatedRangedMulti) return 'melee';
+  if (hasSpellSlots && (offensiveSpells.length >= 2 || (hasSpellcasting && offensiveSpells.length && !hasRangedWeapon)))
+    return 'caster';
   if (hasSpellcasting && !hasRangedWeapon && offensiveSpells.length >= 1 && ac <= 14 && c.hp.max <= 24) {
     return 'caster';
   }

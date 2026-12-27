@@ -10,11 +10,11 @@
  * существ читаются каждый кадр (`resolveEntity`, обычно `session.live`); лоскуты пересобираются только при
  * движении, без аллокаций.
  */
-import type { OverlayState } from '@luprodo/game';
+
 import type { CompiledMap, EntityId, PropId } from '@luprodo/rules';
 import { groundHeightAt } from '@luprodo/rules';
 import * as THREE from 'three';
-import type { EntityResolver, OutlineItem, OverlayStyle, RingKind } from '../types';
+import type { EntityResolver, OutlineItem, OverlayState, OverlayStyle, RingKind } from '../types';
 import { applyCommonStyle, FRAG_TAIL, GLSL_COMMON, overlayMaterial, RENDER_ORDER, uniform } from './common';
 import { buildSurfaceArrays, type SurfaceArrays } from './surface';
 

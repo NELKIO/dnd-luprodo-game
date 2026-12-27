@@ -1452,6 +1452,137 @@
 .lp-mobile .lp-ai-paused button {
   min-height: 44px;
 }
+.lp-bell-stack {
+  display: grid;
+  justify-items: center;
+  min-width: 0;
+  gap: 4px;
+}
+.lp-bell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 5px 12px;
+  background: var(--ui-bg);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.lp-bell small,
+.lp-fork small {
+  display: block;
+  color: var(--ui-text-dim);
+}
+.lp-bell__row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.lp-bell__row i {
+  width: 10px;
+  height: 10px;
+  border: 1px solid var(--ui-accent);
+  border-radius: 50% 50% 15% 15%;
+}
+.lp-bell__row i.is-full {
+  background: var(--ui-accent);
+}
+.lp-mobile .lp-bell-stack {
+  display: contents;
+}
+.lp-mobile .lp-bell-stack .lp-bell {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.lp-fork {
+  display: grid;
+  gap: 14px;
+  width: min(94%, 560px);
+  max-height: 92%;
+  overflow: auto;
+  padding: 18px;
+  background: var(--ui-bg);
+  text-align: center;
+}
+.lp-fork h2,
+.lp-fork h3 {
+  margin: 0;
+}
+.lp-fork__lines {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.lp-fork__lines section,
+.lp-forecast {
+  display: grid;
+  gap: 5px;
+  padding: 8px;
+  font-size: 13px;
+  line-height: 1.3;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.lp-fork__lines section {
+  align-content: start;
+  border: 1px solid var(--ui-line);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg-2);
+}
+.lp-fork__lines section:last-child {
+  border-color: var(--ui-accent);
+}
+.lp-forecast {
+  text-align: left;
+  max-height: 25vh;
+  overflow: auto;
+}
+.lp-forecast .is-focus,
+.lp-forecast strong,
+.lp-battle-tools [aria-pressed="true"] {
+  color: var(--ui-accent);
+}
+.lp-layer--hover .lp-strike,
+.lp-battle-tools,
+.lp-fast-ai {
+  pointer-events: auto;
+}
+.lp-battle-tools {
+  position: relative;
+  margin-inline-start: 4px;
+}
+.lp-chalk {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 5px;
+  padding: 8px;
+  background: var(--ui-bg);
+  width: 254px;
+  font-size: 13px;
+}
+.lp-mobile .lp-battle-tools {
+  position: absolute;
+  right: 0;
+  top: 100%;
+}
+.lp-ui .lp-fast-ai {
+  position: absolute;
+  bottom: var(--ui-targeting-bottom, 170px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--ui-bg);
+  color: var(--ui-accent);
+  white-space: nowrap;
+  z-index: 3;
+}
 .lp-initiative {
   display: flex;
   align-items: flex-start;

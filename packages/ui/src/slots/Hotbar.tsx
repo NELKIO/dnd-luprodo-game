@@ -696,6 +696,34 @@ function ActionGrid({
   );
 }
 
+export function FastAiButton() {
+  const { session } = useUi();
+  const t = useT();
+  const visible = useSessionValue((_, s) => {
+    const st = s.getState();
+    const id = st.pendingReaction?.who ?? st.combat?.turn.actorId;
+    return (
+      !!s.presentation.fastForwardToDecision &&
+      st.mode === 'combat' &&
+      !s.aiHalted &&
+      !!id &&
+      st.entities[id]?.controller === 'ai' &&
+      Object.values(st.entities).some((c) => c.controller !== 'ai')
+    );
+  });
+  const active = useSessionValue((_, s) => s.presentation.fastForwarding);
+  return visible ? (
+    <button
+      type="button"
+      className="lp-btn lp-fast-ai"
+      disabled={active}
+      onClick={() => session.presentation.fastForwardToDecision?.()}
+    >
+      {t('ui.hud.fastAi')}
+    </button>
+  ) : null;
+}
+
 export function Hotbar(props: SlotProps) {
   const { mobile } = useUi();
   const actor = useActor();
@@ -713,10 +741,11 @@ export function Hotbar(props: SlotProps) {
       : undefined;
     return barKey(actor, template, battleName);
   });
-  if (!actor || !bar || !identity) return null;
+  if (!actor || !bar || !identity) return <FastAiButton />;
   const cfg = LAYOUTS[props.layout];
   return (
     <div className="lp-hotbar-wrap">
+      <FastAiButton />
       {!mobile && cfg.actorCard ? <ActorCard actor={actor} compact={cfg.tacticalOrb} /> : null}
       <ActionGrid key={identity} identity={identity} actor={actor} bar={bar} columns={cfg.hotbarCells} />
       <div className="lp-dock-right">

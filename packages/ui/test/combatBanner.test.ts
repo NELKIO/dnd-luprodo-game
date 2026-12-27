@@ -623,7 +623,9 @@ describe('CombatBanner & adjusted roll log', () => {
     };
 
     // setD20 (no fake +1d8!)
-    const portent = make('portentBoon');
+    const portent = make('portent', {}, ['18', '3']);
+    expect(portent?.options.map((o) => tRu(o.label))).toEqual(['18', '3']);
+    expect(tRu(portent?.options[1]?.effect?.text ?? '')).toBe('Заменить d20 на 3');
     expect(tRu(portent?.effect?.text ?? '')).toBe('Заменить d20 на 18');
     expect(tEn(portent?.effect?.text ?? '')).toBe('Set d20 to 18');
 

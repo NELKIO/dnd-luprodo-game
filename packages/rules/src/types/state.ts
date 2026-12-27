@@ -132,6 +132,9 @@ export interface Creature {
   /** Временные действия от эффекта `grantAction` (A2): истекают по `duration` в `tickStatuses`. */
   grantedActions?: GrantedAction[];
   reactionPolicy: Record<ReactionId, ReactionPolicy>;
+  /** Remaining foreseen d20 faces, in the order rolled. */
+  portentDice?: number[];
+  masteryPolicy?: 'auto' | 'skip' | Partial<Record<'cleave' | 'push' | 'topple' | 'graze', 'auto' | 'skip'>>;
   /**
    * (A4) Счётчики ограничений `limit`/`limits` (действия, триггеры, реакции, мастерство «раз в ход»):
    * ключ `<per>|<id>` → сколько раз использовано. Сбрасываются по `per` (`resetUsage`). Нет — ничего не потрачено.
@@ -225,6 +228,8 @@ export interface TurnState {
   actorId: EntityId;
   movementLeft: number;
   moved?: boolean;
+  /** Last uninterrupted straight segment of voluntary movement. */
+  chargeFrom?: Vec3;
   /**
    * Сколько действий потрачено. (A4) Ресурс хода `'action'` (Action Surge) вычитает: может стать отрицательным,
    * если лишнее действие получено до основного. Доступно действий: `actionsAllowed` − `actionUsed`.
@@ -281,7 +286,7 @@ export interface ReactionPrompt {
   /** Кто реагирует (решает владелец персонажа). */
   who: EntityId;
   reaction: ReactionId;
-  window: PipelineWindow;
+  window: PipelineWindow | 'beforeRoll' | 'initiative';
   /** Что вызвало окно: для UI («Shield? Атака 17 против КД 14»). */
   trigger: {
     actor?: EntityId;
@@ -289,6 +294,8 @@ export interface ReactionPrompt {
     action?: ActionId;
     slotLevel?: number;
     roll?: RollBreakdown;
+    rollKind?: RollBreakdown['kind'];
+    remainingDice?: number;
     damage?: number;
   };
   /** Варианты (уровни ячеек, приёмы). */

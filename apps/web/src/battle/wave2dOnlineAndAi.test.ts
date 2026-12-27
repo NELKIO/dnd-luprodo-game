@@ -283,7 +283,7 @@ describe('wave 2D OnlineRoom L16 sync and AI vs AI skirmishes', () => {
     expect(st.entities.lich?.resources.legendaryResistance).toEqual({ current: 3, max: 3 });
   });
 
-  it('runs short L16 AI vs AI skirmishes across all 20 presets and apex bosses without hang or rejected commands', () => {
+  describe('L16 AI vs AI: all 20 presets and apex bosses', () => {
     const customSlot = (
       slotId: string,
       team: 'alpha' | 'beta',
@@ -418,18 +418,21 @@ describe('wave 2D OnlineRoom L16 sync and AI vs AI skirmishes', () => {
       return stateHash(st);
     };
 
-    for (const s of skirmishes) {
-      runSkirmish(s.config, s.maxSteps);
-    }
+    it.each(skirmishes)(
+      '$name makes progress without rejected commands',
+      ({ config, maxSteps }) => {
+        runSkirmish(config, maxSteps);
+      },
+      30000,
+    );
 
-    // Determinism check: re-running skirmish 1 produces identical stateHash.
-    const first = skirmishes[0];
-    if (first) {
+    it('replays the same command sequence deterministically', () => {
+      const first = must(skirmishes[0]);
       const h1 = runSkirmish(first.config, 12);
       const h2 = runSkirmish(first.config, 12);
       expect(h2).toBe(h1);
-    }
-  }, 30000);
+    }, 30000);
+  });
 
   it('spawns Wave 2D apex bosses and huge bosses on every arena without noWalkableSpawn', () => {
     const arenas = Object.keys(content.maps);

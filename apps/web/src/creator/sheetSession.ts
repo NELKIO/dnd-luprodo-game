@@ -1,4 +1,14 @@
-import { buildCreatureTemplate, type CharacterDraft, type computeCharacterPreview } from '@luprodo/game';
+import {
+  type CharacterDraft,
+  compileDraftToUnit,
+  type computeCharacterPreview,
+  healingFormula,
+  levelOptions,
+  type MagicItem,
+  relicKey,
+  selectedRelics,
+  validateCharacterDraft,
+} from '@luprodo/game';
 import { type ContentBundle, parseDice } from '@luprodo/rules';
 
 export type SheetPreview = ReturnType<typeof computeCharacterPreview>;
@@ -7,6 +17,7 @@ export interface Pool {
   max: number;
   short: number;
   circle?: number;
+  relic?: MagicItem;
 }
 export interface SheetLimits {
   maxHp: number;
@@ -25,7 +36,10 @@ export function sheetLimits(content: ContentBundle, draft: CharacterDraft, previ
     max > 0 ? [{ id: `slot${i + 1}`, circle: i + 1, max, short: pact ? max : 0 }] : [],
   );
   const has = (id: string) => preview.features.includes(id);
-  const template = buildCreatureTemplate(draft, content);
+  const { template } = compileDraftToUnit(draft, content);
+  for (const relic of selectedRelics(draft.magicItems)) {
+    if (relic.charges) pools.push({ id: relicKey(relic.id), max: relic.charges, short: 0, relic });
+  }
   for (const [id, pool] of Object.entries(template.resources ?? {})) {
     if (id === 'spellSlot' || id === 'heroicInspiration' || !pool?.max) continue;
     const def = content.resources[id];
@@ -80,6 +94,9 @@ export interface SheetSession {
   hitDiceSpent: number;
   restoredSorcery: boolean;
   gold: number;
+  silver?: number;
+  copper?: number;
+  preparing?: boolean;
   notes: string;
   inventory: string;
 }
@@ -118,6 +135,9 @@ export function sessionFor(limits: SheetLimits, raw?: unknown): SheetSession {
     hitDiceSpent: bounded(s.hitDiceSpent, limits.level),
     restoredSorcery: s.restoredSorcery === true,
     gold: bounded(s.gold, 999999999),
+    silver: bounded(s.silver, 999999999),
+    copper: bounded(s.copper, 999999999),
+    ...(s.preparing === true ? { preparing: true } : {}),
     notes: text(s.notes),
     inventory: text(s.inventory),
   };
@@ -162,6 +182,48 @@ export function toggleCharge(s: SheetSession, pool: Pool, index: number): SheetS
     spent: { ...s.spent, [pool.id]: used.includes(index) ? used.filter((i) => i !== index) : [...used, index] },
   };
 }
+export function spendRelicCharge(s: SheetSession, pool: Pool, limits: SheetLimits, roll = die): SheetSession {
+  const item = pool.relic;
+  const index = Array.from({ length: pool.max }, (_, i) => i).find((i) => !s.spent[pool.id]?.includes(i));
+  if (!item || index === undefined) return s;
+  const next = toggleCharge(s, pool, index);
+  if (item.healing) return heal(next, rollDamage(healingFormula(item.healing), 0, false, roll).total);
+  if (item.id === 'pearlOfPower') {
+    const slot = limits.pools.findLast((p) => p.circle && p.circle <= 3 && s.spent[p.id]?.length);
+    return slot ? toggleCharge(next, slot, s.spent[slot.id]?.at(-1) ?? -1) : s;
+  }
+  return next;
+}
+
+/** Wizard books are distinct from daily lists. Always-prepared spells never use a pick. */
+export function dailyPreparation(content: ContentBundle, draft: CharacterDraft) {
+  const cls = content.classes[draft.classId];
+  if (!cls) return;
+  const opts = levelOptions(content, cls, draft.level, draft);
+  if (opts.preparedSpellLimit)
+    return {
+      field: 'preparedSpells' as const,
+      options: opts.preparationOptions,
+      selected: opts.preparedSpells,
+      limit: opts.preparedSpellLimit,
+    };
+  if (!['cleric', 'druid', 'paladin', 'ranger'].includes(cls.id) || !opts.spellLimit) return;
+  const options = opts.spells.filter((id) => !opts.alwaysPreparedSpells.includes(id));
+  return {
+    field: 'spells' as const,
+    options,
+    selected: draft.spells.filter((id) => options.includes(id)),
+    limit: opts.spellLimit,
+  };
+}
+export function prepareAfterRest(content: ContentBundle, draft: CharacterDraft, s: SheetSession, ids: string[]) {
+  if (!s.preparing) return;
+  const prep = dailyPreparation(content, draft);
+  if (!prep || ids.length > prep.limit || ids.some((id) => !prep.options.includes(id))) return;
+  const next = { ...draft, [prep.field]: [...ids] };
+  return validateCharacterDraft(next, content).ok ? next : undefined;
+}
+
 export function shortRest(s: SheetSession, limits: SheetLimits): SheetSession {
   const spent = { ...s.spent };
   let restoredSorcery = s.restoredSorcery;
@@ -173,10 +235,17 @@ export function shortRest(s: SheetSession, limits: SheetLimits): SheetSession {
   }
   return { ...s, spent, restoredSorcery };
 }
-export function longRest(s: SheetSession, limits: SheetLimits): SheetSession {
+export function longRest(s: SheetSession, limits: SheetLimits, prepare = false): SheetSession {
+  const rested = sessionFor(limits);
+  for (const { id, relic } of limits.pools) {
+    if (relic?.consumable || relic?.id === 'ringOfSpellStoring') rested.spent[id] = [...(s.spent[id] ?? [])];
+  }
   return {
-    ...sessionFor(limits),
+    ...rested,
+    ...(prepare ? { preparing: true } : {}),
     gold: s.gold,
+    silver: s.silver ?? 0,
+    copper: s.copper ?? 0,
     notes: s.notes,
     inventory: s.inventory,
     conditions: s.conditions,
@@ -221,6 +290,13 @@ export function rollD20(mod: number, mode: RollMode = 'normal', roll = die) {
   const dice = mode === 'normal' ? [first] : [first, roll(20)];
   const natural = mode === 'advantage' ? Math.max(...dice) : Math.min(...dice);
   return { dice, natural, total: natural + mod, critical: natural === 20, fumble: natural === 1 };
+}
+export function sheetTest(base: number, exhaustion: number, mode: RollMode, roll = die) {
+  const mod = base + exhaustionPenalty(exhaustion);
+  const result = rollD20(mod, mode, roll);
+  const notation = mode === 'normal' ? 'd20' : mode === 'advantage' ? '2d20↑' : '2d20↓';
+  const modifier = mod === 0 ? '' : ` ${mod < 0 ? '−' : '+'} ${Math.abs(mod)}`;
+  return { ...result, formula: `${notation} [${result.dice.join(', ')}]${modifier} = ${result.total}` };
 }
 export function rollDamage(expr: string, mod: number, critical = false, roll = die) {
   const dice: number[] = [];

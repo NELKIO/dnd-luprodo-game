@@ -44,8 +44,9 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { assetUrl } from '../baseUrl';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
 import type { Lang } from '../url';
+import { BuildShare, importError, importedBuild } from './BuildShare';
 import { CharacterPreviewCanvas } from './CharacterPreviewCanvas';
-import { featureName, itemName, spellName } from './creatorLabels';
+import { creatorLabel, featureName, itemName, spellName } from './creatorLabels';
 import {
   abilityScoreExcludingSlot,
   archetypeDraft,
@@ -106,6 +107,7 @@ import {
   toggleSpell,
 } from './draftOps';
 import { type ChoiceStep, LevelUpModal } from './LevelUpModal';
+import { RelicForge } from './RelicForge';
 import { forgetSession, readSession, sessionFor, sheetLimits, writeSession } from './sheetSession';
 import { TabletopSheet } from './TabletopSheet';
 import './creator.css';
@@ -167,13 +169,15 @@ export function tabOfField(field: string): CreatorTab | 'header' {
     ].includes(root)
   )
     return 'skills';
-  if (root === 'equipment' || root === 'consumables') return 'equipment';
+  if (root === 'equipment' || root === 'consumables' || root === 'magicItems') return 'equipment';
   if (root === 'appearance') return 'appearance';
   return 'header';
 }
 
 /** Текст ошибки: «Навыки: выберите ровно 4». */
 export function errorText(t: Translate, e: ValidationError, prefix = 'ui.creator'): string {
+  if (e.field === 'magicItems')
+    return creatorLabel(t, e.code === 'attunementLimit' || e.code === 'conflict' ? e.code : 'invalid');
   const parts = e.field.split('.');
   const isExtraFeat = parts[0] === 'extraFeats';
   const root = isExtraFeat ? (parts[2] ?? 'extraFeats') : (parts[0] ?? e.field);
@@ -490,6 +494,40 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     }
   };
 
+  const notifyShare = useCallback(
+    (text: string, tone?: Toast['tone']) => {
+      if (toolsRef.current) toolsRef.current.open = false;
+      say(text, tone);
+    },
+    [say],
+  );
+  const openBuild = useCallback(
+    (hero: CharacterDraft) => {
+      setGuide([]);
+      setArmDelete(false);
+      setPortraitLocked(true);
+      setDraft(hero);
+      notifyShare(t('ui.creator.toast.imported', { name: hero.name }));
+    },
+    [notifyShare, t],
+  );
+  useEffect(() => {
+    const importFragment = () => {
+      const code = window.location.hash.slice(1);
+      if (!code.startsWith('LUPRODO')) return;
+      window.history.replaceState(window.history.state, '', `${window.location.pathname}${window.location.search}`);
+      try {
+        openBuild(importedBuild(code));
+      } catch (error) {
+        notifyShare(importError(t, error), 'warn');
+      }
+    };
+    importFragment();
+    window.addEventListener('hashchange', importFragment);
+    return () => window.removeEventListener('hashchange', importFragment);
+  }, [notifyShare, openBuild, t]);
+  const share = <BuildShare t={t} draft={checked} invalid={!validation.ok} onBuild={openBuild} notify={notifyShare} />;
+
   const applyArchetype = (id: BattleArchetypeId) => {
     if (presetsRef.current) presetsRef.current.open = false;
     const name = savedCopy ? draft.name : t(`ui.archetype.${id}`);
@@ -747,6 +785,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
                 >
                   {t('ui.creator.import')}
                 </button>
+                {!tabletop && share}
                 {compact && languages}
                 <input
                   ref={fileRef}
@@ -970,6 +1009,12 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               onClose={() => setShowSheet(false)}
               onExport={exportJson}
               onImport={() => fileRef.current?.click()}
+              share={share}
+              onPrepare={(next) => {
+                if (!dirty) return save(next);
+                setDraft(next);
+                return true;
+              }}
             >
               {stats}
             </TabletopSheet>
@@ -2586,6 +2631,21 @@ function EquipmentTab({ t, draft, update }: TabProps) {
             );
           })}
         </div>
+      </Section>
+      <Section title={creatorLabel(t, 'forge')}>
+        <RelicForge t={t} draft={draft} update={update} />
+        <label className="cc-build-notes">
+          {creatorLabel(t, 'publicNotes')}
+          <textarea
+            maxLength={20000}
+            rows={3}
+            value={draft.notes ?? ''}
+            onChange={(e) => {
+              const notes = e.currentTarget.value;
+              update((d) => ({ ...d, notes }));
+            }}
+          />
+        </label>
       </Section>
       <Section title={t('ui.creator.potions')}>
         <div className="cc-level">

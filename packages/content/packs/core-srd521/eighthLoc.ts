@@ -41,8 +41,8 @@ const texts: Record<string, [string, string, string, string]> = {
   sunburst: [
     'Солнечный взрыв',
     'Sunburst',
-    'Сфера 18 м рассеивает тьму. 12d6 урона излучением и ослепление на минуту. Телосложение: половина урона без ослепления, повтор в конце хода.',
-    'Dispel darkness in an 18 m sphere. 12d6 radiant and blindness for 1 minute. CON: half, no blindness. Repeat at turn end.',
+    'Дальность 45 м. Сфера 18 м рассеивает тьму. 12d6 урона излучением и ослепление на минуту. Телосложение: половина урона без ослепления, повтор в конце хода.',
+    'Range 45 m. Dispel darkness in an 18 m sphere. 12d6 radiant and blindness for 1 minute. CON: half, no blindness. Repeat at turn end.',
   ],
   befuddlement: [
     'Помрачение разума',
@@ -59,14 +59,14 @@ const texts: Record<string, [string, string, string, string]> = {
   incendiaryCloud: [
     'Зажигательное облако',
     'Incendiary Cloud',
-    'Непрозрачное облако радиусом 6 м дрейфует на 3 м за ход. При появлении, входе или в конце хода: 10d8 огня, Ловкость — половина.',
-    'Opaque 6 m sphere drifts 3 m per turn. On creation, entry or turn end: 10d8 fire, DEX for half.',
+    'Дальность 45 м. Непрозрачное облако радиусом 6 м дрейфует на 3 м за ход. При появлении, входе или в конце хода: 10d8 огня, Ловкость — половина.',
+    'Range 45 m. Opaque 6 m sphere drifts 3 m per turn. On creation, entry or turn end: 10d8 fire, DEX for half.',
   ],
   earthquake: [
     'Землетрясение',
     'Earthquake',
-    'Труднопроходимая местность в радиусе 12 м. При создании области и в начале каждого хода заклинателя толчки сбивают с ног (спасбросок Ловкости) и могут сорвать концентрацию (спасбросок Телосложения).',
-    'Difficult terrain in a 12 m radius. On creation and at the start of each of the caster’s turns, tremors can knock creatures prone (DEX save) and break concentration (CON save).',
+    'Вариант для арены: дальность 45 м. Труднопроходимая местность в радиусе 12 м. При создании области и в начале каждого хода заклинателя толчки сбивают с ног (спасбросок Ловкости) и могут сорвать концентрацию (спасбросок Телосложения).',
+    'Arena variant: range 45 m. Difficult terrain in a 12 m radius. On creation and at the start of each of the caster’s turns, tremors can knock creatures prone (DEX save) and break concentration (CON save).',
   ],
   maddeningDarkness: [
     'Сводящая с ума тьма',
