@@ -18,6 +18,9 @@ import { absentFromMap, spellCircle, suppressed } from '../combat/antimagic';
 import { auraTurn, markInitialEmanationHits } from '../combat/auras';
 import { firstAid, rollDeathSave } from '../combat/death';
 import { attemptMazeExit } from '../combat/eighth';
+import { encounterHandlers, hasField20 } from '../combat/fieldClock';
+import { useFieldDevice } from '../combat/fieldDevices';
+import { resolveField20 } from '../combat/fieldPatterns';
 import { resolveFeyGuardianStrike } from '../combat/fiends6';
 import { pulseGuardians } from '../combat/guardians';
 import { damageProp, disintegrateWall, expireHazards, hazardTurn, igniteArea, moveMoonbeam } from '../combat/hazards';
@@ -25,12 +28,14 @@ import { initiativeIn } from '../combat/initiative';
 import { disperseCloudkill, holyWeaponBearer, rememberHazardMagic } from '../combat/qa5';
 import { raiseZombie, spendStar, spray } from '../combat/seventh';
 import { summonEffect } from '../combat/summons';
+import { openRound } from '../combat/turns';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
-import { activeStatusIds, relationOf } from '../conditions/predicates';
-import type { AiReactionDecider } from '../context';
+import { activeStatusIds, relationOf, withShadowSight } from '../conditions/predicates';
+import { type AiReactionDecider, reject } from '../context';
 import { type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { emit } from '../events/emit';
+import { validEncounterState } from '../guards';
 import { toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { collectModifiers, hasDirectTag, isBanished, isEnclosedSphere, levelFactor } from '../modifiers/collect';
@@ -38,7 +43,7 @@ import { abilityScore } from '../queries/abilities';
 import { defaultSpellSlotLevel, hasMartialArts, requireCreature } from '../queries/creature';
 import { halfSpeed, speedOf, standUpCost } from '../queries/speed';
 import { rollDie } from '../rng/dice';
-import { creatureDistance, flatDistance, footprintRadius } from '../spatial/footprint';
+import { creatureDistance, distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { groundHeightAt } from '../spatial/height';
 import { hasLineOfSight, TARGET_CENTER_HEIGHT } from '../spatial/los';
 import { mapView } from '../spatial/mapView';
@@ -49,7 +54,7 @@ import { endEmptyConcentration, removeStatuses, removeStatusInstance } from '../
 import { endConcentration, startConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent, tickStatuses } from '../statuses/tick';
 import type { ActionDef, CondResult, ContentBundle, PipelineWindow } from '../types/content';
-import type { Ability, EntityId, ValueExpr, Vec3 } from '../types/core';
+import type { Ability, ActionId, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
@@ -186,7 +191,13 @@ export function makeSession(
         if (extra?.roll) adjustRoll(d, extra.roll, effect, ctx.roles, c, ctx.slotLevel);
       },
     }),
-    burst: (d, actionId, at, sourceId, out) => resolveBurst(d, session, actionId, at, sourceId, out),
+    burst: (d, action, at, sourceId, out) =>
+      resolveAreaEffects(
+        d,
+        session,
+        { action, centers: [{ anchor: '', at }], ...(sourceId !== undefined ? { sourceId } : {}) },
+        out,
+      ),
     fork: () => makeSession(content, map, []),
   };
   return session;
@@ -457,7 +468,7 @@ export function resolveActionIn(
     ['hidden', 'invisible'].some((id) => activeStatusIds(actor, content, draft).has(id));
   const first = cmdTargets.entities?.[0];
 
-  emit(draft, out, {
+  const declared = emit(draft, out, {
     t: 'actionDeclared',
     actor: actor.id,
     action: def.id,
@@ -529,6 +540,9 @@ export function resolveActionIn(
   const wasBonusUsed = draft.combat?.turn.bonusUsed;
   const hadSteadyAim = activeStatusIds(actor, content).has('steadyAim');
   const unpaidMovement = mode.free ? 0 : payAction(draft, actor, def, weapon, cmd, source, content, out);
+  const level = slotLevel ?? def.spell?.level;
+  if (def.spell && level !== undefined && ((level >= 5 && level <= 8) || def.id === 'divineSmite'))
+    emit(draft, out, { t: 'castCommitted', actor: actor.id, action: def.id, declaredSeq: declared.seq, level });
   if (
     def.id === 'steadyAim' &&
     !actor.features.includes('infiltrationExpertise') &&
@@ -647,6 +661,17 @@ export function resolveActionIn(
   };
   const carry = travelParty(draft, session, actor, def.id, cmdTargets, cmd.variant);
   runEffects(draft, session, def.outcomes.once, pointCtx, out);
+  if (def.id === 'shadowDarkness') {
+    // The effect creates ordinary darkness. Mark only instances created by this declaration,
+    // including the independent event snapshot, never older Darkness by the same caster.
+    for (const ev of out.slice(from)) {
+      if (ev.t !== 'hazard' || ev.op !== 'created' || ev.hazard.hazard !== 'darkness' || ev.hazard.ownerId !== actor.id)
+        continue;
+      ev.hazard.ownerShadowSight = true;
+      const h = draft.hazards.find((h) => h.id === ev.hazard.id);
+      if (h) h.ownerShadowSight = true;
+    }
+  }
   carry?.(out);
   if (targets.area && (def.id === 'gustOfWind' || def.id === 'redirectWind'))
     disperseCloudkill(draft, session, targets.area, out);
@@ -966,34 +991,54 @@ export function resolveActionIn(
   );
 }
 
-/** Розыгрыш действия разрушенного объекта (`PropDef.breakable.burst`) в точке `at` без действующего существа. */
-function resolveBurst(
-  draft: GameState,
-  session: Session,
-  actionId: string,
-  at: Vec3,
-  sourceId: EntityId | undefined,
-  out: GameEvent[],
-): void {
+export interface AreaEffects {
+  action: ActionId;
+  centers: readonly { anchor: string; at: Vec3 }[];
+  sourceId?: EntityId;
+  /** Lair owner, not the instigator of an ordinary prop burst. */
+  exclude?: EntityId;
+}
+
+/** One shared save/damage packet. No new operation, turn, actor economy or Counterspell window. */
+export function resolveAreaEffects(draft: GameState, session: Session, spec: AreaEffects, out: GameEvent[]): void {
+  const { action: actionId, sourceId } = spec;
+  const centers = [...spec.centers].sort((a, b) => (a.anchor < b.anchor ? -1 : a.anchor > b.anchor ? 1 : 0));
+  const first = centers[0];
+  if (!first) return;
+  const at = first.at;
   const def = session.content.actions[actionId];
   if (!def) throw new Error(`rules.error.unknownAction: ${actionId}`);
   const t = def.targeting;
   if (t.type !== 'area') throw new Error(`rules.error.burstNeedsArea: ${actionId}`);
-  const area: ResolvedArea = {
-    shape: t.shape,
-    origin: { ...at },
-    size: toMeters(t.size),
-    ...(t.width ? { width: toMeters(t.width) } : {}),
-    fromHeight: TARGET_CENTER_HEIGHT,
-  };
-  const targets: ResolvedTargets = {
-    entities: creaturesInArea(draft, session.map, area, {
+  const areas = centers.map(
+    ({ at }): ResolvedArea => ({
+      shape: t.shape,
+      origin: { ...at },
+      size: toMeters(t.size),
+      ...(t.width ? { width: toMeters(t.width) } : {}),
+      fromHeight: TARGET_CENTER_HEIGHT,
+    }),
+  );
+  const originByTarget = new Map<EntityId, Vec3>();
+  const props = new Set<string>();
+  for (const area of areas) {
+    const ids = creaturesInArea(draft, session.map, area, {
       excludeNeutral: true,
       content: session.content,
       ...(sourceId !== undefined ? { sourceId } : {}),
-    }),
-    props: propsInArea(draft, session, area),
-    area,
+    });
+    for (const id of ids) {
+      const c = draft.entities[id];
+      if (!c || id === spec.exclude) continue;
+      const prev = originByTarget.get(id);
+      if (!prev || distanceToPoint(c, area.origin) < distanceToPoint(c, prev)) originByTarget.set(id, area.origin);
+    }
+    for (const prop of propsInArea(draft, session, area)) props.add(prop);
+  }
+  const targets: ResolvedTargets = {
+    entities: [...originByTarget.keys()],
+    props: [...props],
+    ...(areas[0] ? { area: areas[0] } : {}),
     point: { ...at },
   };
   const roles = sourceId !== undefined ? { source: sourceId } : {};
@@ -1004,14 +1049,14 @@ function resolveBurst(
     resolveSave(
       draft,
       session,
-      { ...(sourceId !== undefined ? { sourceId } : {}), def, targets, base, event, origin: { ...at } },
+      { ...(sourceId !== undefined ? { sourceId } : {}), def, targets, base, event, origin: { ...at }, originByTarget },
       out,
     );
   } else {
     for (const id of targets.entities)
       runEffects(draft, session, def.outcomes.always, { ...base, roles: { ...roles, target: id } }, out);
   }
-  if (dealsFire(def)) igniteArea(draft, session, area, out);
+  if (dealsFire(def)) for (const area of areas) igniteArea(draft, session, area, out);
 }
 
 // ─── Исполнитель операций и пауза ───────────────────────────────────────────
@@ -1020,6 +1065,26 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
   switch (op.t) {
     case 'storyCheck':
       storyCheck(draft, session, op, out);
+      return;
+    case 'field20': {
+      const b = draft.combat;
+      const field = b?.field;
+      if (!b || !field || !hasField20(field) || b.round !== op.round || op.continuation.round !== op.round)
+        reject('invalidTarget');
+      if (field.last20 === op.round) return;
+      field.last20 = op.round;
+      const resolve = encounterHandlers(session.content).resolveField20 ?? resolveField20;
+      resolve(draft, session, out, resolveAreaEffects);
+      return;
+    }
+    case 'device':
+      if (
+        !draft.combat?.field ||
+        draft.combat.turn.actorId !== op.actor ||
+        !session.content.maps[draft.mapId]?.field?.devices.some((d) => d.prop === op.prop)
+      )
+        reject('invalidTarget');
+      (encounterHandlers(session.content).useFieldDevice ?? useFieldDevice)(draft, session, op, out);
       return;
     case 'initiative':
       initiativeIn(draft, session, op, out);
@@ -1101,15 +1166,20 @@ export function runOp(
   }
   const snapshot = resume?.snapshot ?? cloneState(draft);
   const skip = resume?.seq ?? Number.NEGATIVE_INFINITY;
-  const session = makeSession(content, map ? mapView(map, draft) : undefined, decisions, decideAiReaction);
+  const sight =
+    draft.hazards.some((h) => h.ownerShadowSight) || (op.t === 'useAction' && op.cmd.action === 'shadowDarkness');
+  const session = makeSession(
+    sight ? withShadowSight(content) : content,
+    map ? mapView(map, draft) : undefined,
+    decisions,
+    decideAiReaction,
+  );
   const local: GameEvent[] = [];
   const flush = () => {
     for (const ev of local) if (ev.seq > skip) out.push(ev);
   };
   try {
     dispatch(draft, session, op, local);
-    flush();
-    return 'continue';
   } catch (e) {
     if (!(e instanceof PipelinePause)) throw e;
     const rec: ResumeRecord = { op: cloneState(op), snapshot, decisions, seq: draft.seq };
@@ -1117,6 +1187,12 @@ export function runOp(
     flush();
     return 'paused';
   }
+  flush();
+  if (op.t === 'initiative') {
+    openRound({ s: draft, content, out, ...(map ? { map } : {}), ...(decideAiReaction ? { decideAiReaction } : {}) });
+    if (draft.pendingReaction) return 'paused';
+  }
+  return 'continue';
 }
 
 /** Розыгрыш команды `useAction`. МУТИРУЕТ `draft`; при паузе — `draft.pendingReaction` (A5: не делать пост-обработку). */
@@ -1189,6 +1265,7 @@ export function resumeAfterReaction(
 ): 'continue' | 'paused' {
   const v = validateReactionDecision(draft, decision);
   if (!v.ok) throw new Error(`rules.error.badReaction: ${v.reasons.map((r) => r.code).join(',')}`);
+  if (!validEncounterState(draft, content)) reject('invalidTarget');
   const pending = draft.pendingReaction;
   const rec = parseResume(pending?.resume);
   const d: ReactionDecision = {

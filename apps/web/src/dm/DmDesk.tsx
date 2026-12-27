@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { appContent, appT, portraitUrl } from '../content';
 import { CONDITIONS } from '../creator/sheetSession';
 import { type DmKey, dmLoc } from '../i18n/dmLoc';
+import { routeSearch } from '../url';
 import { hostDesk } from './dmChannel';
 import {
   aliasFor,
@@ -406,7 +407,19 @@ export function DmDesk({ lang, onLaunch3D }: { lang: Lang; onLaunch3D?(config: B
     setTab(key);
     root.current?.scrollTo(0, 0);
   }
-  const [desk, setDesk] = useState(() => newDesk(lang));
+  const [initialDesk] = useState(() => newDesk(lang));
+  const [desk, setDesk] = useState(initialDesk);
+  function switchLanguage(next: Lang) {
+    if (lang === next) return;
+    // Use the app's history router without reloading the tab or losing the private desk.
+    window.history.replaceState(window.history.state, '', routeSearch({ page: 'dm', lang: next }));
+    window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }));
+  }
+  useEffect(() => {
+    if (root.current?.closest('[hidden]')) return;
+    document.documentElement.lang = lang;
+    document.title = `${t('ui.dm.title')} · ${t('ui.hub.title')}`;
+  });
   const host = useRef<ReturnType<typeof hostDesk> | null>(null);
   const update = useCallback<Update>((change) => setDesk((d) => ({ ...change(d), revision: d.revision + 1 })), []);
   const show = useCallback(
@@ -415,15 +428,36 @@ export function DmDesk({ lang, onLaunch3D }: { lang: Lang; onLaunch3D?(config: B
     [update],
   );
   useLayoutEffect(() => {
-    host.current = hostDesk(id, newDesk(lang), show);
+    host.current = hostDesk(id, initialDesk, show);
     return () => host.current?.close();
-  }, [id, lang, show]);
+  }, [id, initialDesk, show]);
+  useLayoutEffect(() => {
+    if (desk.lang !== lang) update((d) => ({ ...d, lang }));
+  }, [desk.lang, lang, update]);
   useLayoutEffect(() => host.current?.update(desk), [desk]);
   const active = desk.participants.find((p) => p.publicId === desk.active);
   return (
     <main className="dm-desk" ref={root}>
       <header>
-        <h1>{t('ui.dm.title')}</h1>
+        <div className="dm-row dm-links">
+          <a href={routeSearch({ page: 'hub', lang, credits: false })} title={t('ui.game.toHub')}>
+            ‹ {t('ui.game.toHub')}
+          </a>
+          <h1>{t('ui.dm.title')}</h1>
+          <fieldset className="dm-lang" aria-label={t('ui.hub.lang')}>
+            {(['ru', 'en'] as const).map((code) => (
+              <button
+                type="button"
+                lang={code}
+                key={code}
+                aria-pressed={lang === code}
+                onClick={() => switchLanguage(code)}
+              >
+                {code.toUpperCase()}
+              </button>
+            ))}
+          </fieldset>
+        </div>
         <strong>
           {t('ui.dm.round')} {desk.round} · {active?.name || '—'}
         </strong>
@@ -459,7 +493,14 @@ export function DmDesk({ lang, onLaunch3D }: { lang: Lang; onLaunch3D?(config: B
               {dmLoc(lang, key)}
             </button>
           ))}
-          <button type="button" onClick={() => root.current?.querySelector('aside')?.scrollIntoView()}>
+          <button
+            type="button"
+            onClick={() => {
+              const aside = root.current?.querySelector('aside');
+              aside?.scrollTo(0, 0);
+              aside?.scrollIntoView({ block: 'nearest' });
+            }}
+          >
             {dmLoc(lang, 'console')}
           </button>
           {tab === 'tracker' && active && (

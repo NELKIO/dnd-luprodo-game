@@ -21,9 +21,9 @@ import { collectModifiers, hasDirectTag } from '../modifiers/collect';
 import { equippedItem, equippedItems, featuresOf, templateOf } from '../queries/creature';
 import { creatureDistance } from '../spatial/footprint';
 import { hazardObscures, wallBlocks } from '../spatial/walls';
-import type { ContentBundle, Predicate, Reason, WeaponInfo } from '../types/content';
+import type { ContentBundle, Modifier, Predicate, Reason, WeaponInfo } from '../types/content';
 import type { Distance, EntityId, Size, Subject, Vec3, WeaponFilter } from '../types/core';
-import type { Creature, EquipSlot, GameState } from '../types/state';
+import type { Creature, EquipSlot, GameState, HazardInstance } from '../types/state';
 import type { EvalContext } from './evaluate';
 
 /** Допуск сравнения дистанций (м). */
@@ -117,6 +117,41 @@ function isMagicalDarknessHazard(hazardId: string, content: ContentBundle): bool
   return content.hazards[hazardId]?.magicalDarkness === true || MAGICAL_DARKNESS_HAZARDS.has(hazardId);
 }
 
+/** Shadow Arts is a property of this cast, not a feature that pierces every Darkness. */
+export function seesOwnShadow(c: Creature, h: HazardInstance): boolean {
+  return (
+    h.ownerId === c.id && (h.hazard === 'shadowDarkness' || (h.hazard === 'darkness' && h.ownerShadowSight === true))
+  );
+}
+
+/** Legacy packs apply the same penalty both directly from the volume and via a status.
+ * Give both a sight condition in the runtime view, without changing the catalog or stealth. */
+export function withShadowSight(content: ContentBundle): ContentBundle {
+  const zone = content.hazards.darkness;
+  const status = content.statuses.darknessObscured;
+  if (!zone || !content.actions.shadowDarkness) return content;
+  const adapt = (m: Modifier): Modifier => {
+    if (m.m !== 'rollMode' || m.mode !== 'disadvantage' || m.on.roll !== 'attack' || m.on.side !== 'by') return m;
+    if (m.when && (!('p' in m.when) || m.when.p !== 'inHazard' || m.when.hazard !== 'darkness' || m.when.sightOnly))
+      return m;
+    return { ...m, when: { p: 'inHazard', who: 'self', hazard: 'darkness', sightOnly: true } };
+  };
+  const view = <T extends { modifiers?: Modifier[] }>(def: T): T => {
+    const mods = def.modifiers;
+    if (!mods) return def;
+    const modifiers = mods.map(adapt);
+    return modifiers.some((m, i) => m !== mods[i]) ? { ...def, modifiers } : def;
+  };
+  const darkness = view(zone);
+  const darknessObscured = status && view(status);
+  if (darkness === zone && darknessObscured === status) return content;
+  return {
+    ...content,
+    hazards: { ...content.hazards, darkness },
+    ...(darknessObscured ? { statuses: { ...content.statuses, darknessObscured } } : {}),
+  };
+}
+
 function hasDevilsSight(state: GameState, c: Creature, content: ContentBundle): boolean {
   return (
     featuresOf(c, content).includes('devilsSight') ||
@@ -149,7 +184,7 @@ export function obscured(
   return state.hazards.some((h) => {
     if (!content.hazards[h.hazard]?.blocksSight) return false;
     if (h.id === except) return false;
-    if (h.hazard === 'shadowDarkness' && h.ownerId === c.id) return false;
+    if (seesOwnShadow(c, h)) return false;
     if (isMagicalDarknessHazard(h.hazard, content)) {
       if (truesight > 0 && d <= truesight + EPS) return false;
       if (devils && d <= devilsRange + EPS) return false;
@@ -223,6 +258,8 @@ function within(a: Creature, b: Creature, d: Distance): boolean {
 export function testPredicate(p: Predicate, ctx: EvalContext): PredicateValue {
   const { content } = ctx;
   switch (p.p) {
+    case 'flagEquals':
+      return yes(Object.hasOwn(ctx.state.flags, p.flag) && ctx.state.flags[p.flag] === p.value);
     case 'hasStatus':
     case 'hasCondition':
     case 'hasFeature':
@@ -327,7 +364,7 @@ export function testPredicate(p: Predicate, ctx: EvalContext): PredicateValue {
 
 type CreaturePredicate = Exclude<
   Predicate,
-  { p: 'relation' | 'distance' | 'attack' | 'outcome' | 'rollHad' | 'damageType' | 'action' }
+  { p: 'flagEquals' | 'relation' | 'distance' | 'attack' | 'outcome' | 'rollHad' | 'damageType' | 'action' }
 >;
 
 function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): PredicateValue {
@@ -454,6 +491,8 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
     case 'inHazard':
       return yes(
         state.hazards.some((h) => {
+          // Only the visibility penalty ignores this volume. It is still dark for Shadow Step/stealth.
+          if (p.sightOnly && seesOwnShadow(c, h)) return false;
           const layer = content.hazards[h.hazard]?.layer;
           if (typeof p.hazard === 'string' && h.hazard !== p.hazard) return false;
           if (typeof p.hazard === 'object' && layer !== p.hazard.layer) return false;
@@ -482,6 +521,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
 
 /** Коды причин: [нарушено прямое условие, нарушено отрицание]. */
 const CODES: Record<Exclude<Predicate['p'], 'relation' | 'distance'>, [string, string]> = {
+  flagEquals: ['conditionFailed', 'conditionFailed'],
   hasStatus: ['missingStatus', 'hasStatus'],
   hasCondition: ['missingCondition', 'hasCondition'],
   hasFeature: ['missingFeature', 'hasFeature'],
@@ -531,6 +571,8 @@ function details(p: Predicate): { who?: Subject; params?: Params } {
     return cleaned ? { params: cleaned } : {};
   };
   switch (p.p) {
+    case 'flagEquals':
+      return only({ flag: p.flag });
     case 'hasStatus':
       return withWho(p.who, typeof p.status === 'string' ? { status: p.status } : { group: p.status.group });
     case 'hasCondition':

@@ -159,6 +159,8 @@ export function applyStoryEffects(d: Draft, actor: string, effects: readonly Sto
           {
             participants: [...s.party.members, ...encounter.spawnIds, ...extra],
             surprised: e.ambush ? s.party.members : [],
+            ...(encounter.field ? { field: encounter.field } : {}),
+            ...(encounter.afterVictory || encounter.field ? { encounterId: e.encounter } : {}),
           },
           content,
           out,

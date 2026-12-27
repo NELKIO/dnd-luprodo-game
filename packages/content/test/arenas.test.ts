@@ -20,14 +20,28 @@ import {
   BATTLE_HERO_PRESETS,
   caravanAmbush,
   ENCOUNTER_PRESETS,
+  eclipseForge,
+  floodedArchive,
   loadBundle,
   provincialRoad,
   STAGE0_PACKS,
+  skyOrrery,
   throneHall,
   trialCourtyard,
   validateBundle,
 } from '../src';
 
+const arenas = [
+  trialCourtyard,
+  academyHall,
+  provincialRoad,
+  throneHall,
+  astralBridge,
+  caravanAmbush,
+  floodedArchive,
+  skyOrrery,
+  eclipseForge,
+];
 const bundle = loadBundle(STAGE0_PACKS);
 
 const NEW_ENEMIES = [
@@ -47,8 +61,8 @@ describe('боевые арены и расширенный бестиарий',
     expect(warnings).toEqual([]);
   });
 
-  it('все 6 арен экспортируются, присутствуют в бандле и имеют переводы ru/en', () => {
-    for (const map of [trialCourtyard, academyHall, provincialRoad, throneHall, astralBridge, caravanAmbush]) {
+  it('все 9 арен экспортируются, присутствуют в бандле и имеют переводы ru/en', () => {
+    for (const map of arenas) {
       expect(bundle.maps[map.id], map.id).toBeDefined();
       expect(bundle.loc.ru[map.name]?.trim(), `${map.id}@ru`).toBeTruthy();
       expect(bundle.loc.en[map.name]?.trim(), `${map.id}@en`).toBeTruthy();
@@ -63,6 +77,9 @@ describe('боевые арены и расширенный бестиарий',
     ['provincialRoad', provincialRoad],
     ['throneHall', throneHall],
     ['astralBridge', astralBridge],
+    ['floodedArchive', floodedArchive],
+    ['skyOrrery', skyOrrery],
+    ['eclipseForge', eclipseForge],
   ] as const)(
     'арена %s компилируется и соединяет все спауны Team A с Team B при r = 0.5 через findPath',
     (_name, mapDef) => {
@@ -210,6 +227,9 @@ describe('боевые арены и расширенный бестиарий',
       'astralBridge',
       'caravanAmbush',
       'trialCourtyard',
+      'floodedArchive',
+      'skyOrrery',
+      'eclipseForge',
     ]);
     for (const arena of BATTLE_ARENAS) {
       const map = bundle.maps[arena.id];
@@ -241,8 +261,8 @@ describe('боевые арены и расширенный бестиарий',
     }
   });
 
-  it('потолок укрытия скомпилированных блокеров совпадает с PropDef.cover на всех 6 аренах', () => {
-    for (const mapDef of [trialCourtyard, academyHall, provincialRoad, throneHall, astralBridge, caravanAmbush]) {
+  it('потолок укрытия скомпилированных блокеров совпадает с PropDef.cover на всех 9 аренах', () => {
+    for (const mapDef of arenas) {
       const compiled = compileMap(mapDef);
       const propsById = new Map(mapDef.props.map((p) => [p.id, p]));
       for (const blocker of compiled.blockers) {
@@ -255,8 +275,8 @@ describe('боевые арены и расширенный бестиарий',
     }
   });
 
-  it('все climbLinks на всех 6 картах проходимы при r = 0.5 и все приставные лестницы работают вверх и вниз', () => {
-    for (const mapDef of [trialCourtyard, academyHall, provincialRoad, throneHall, astralBridge, caravanAmbush]) {
+  it('все climbLinks на всех 9 картах проходимы при r = 0.5 и все приставные лестницы работают вверх и вниз', () => {
+    for (const mapDef of arenas) {
       const compiled = compileMap(mapDef);
       for (const link of mapDef.climbLinks ?? []) {
         expect(canLand(compiled, link.from, 0.5), `${mapDef.id} link.from`).toBe(true);

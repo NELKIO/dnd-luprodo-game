@@ -11,6 +11,8 @@
  */
 
 import { suppressed } from '../combat/antimagic';
+import { cancelLostOwner } from '../combat/fieldPatterns';
+import { type FieldCause, fieldCause } from '../combat/fieldQueries';
 import { despawnSummon } from '../combat/summons';
 import type { EvalEvent } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
@@ -97,6 +99,7 @@ function setLife(draft: GameState, c: Creature, state: Creature['life']['state']
   if (c.life.state === state) return;
   c.life.state = state;
   emit(draft, out, { t: 'life', who: c.id, state });
+  if (state === 'dead') cancelLostOwner(draft, out);
 }
 
 /**
@@ -187,7 +190,7 @@ export function resistanceOf(
   content: ContentBundle,
   source?: EntityId,
   event?: EvalEvent,
-): { immune: boolean; resist: boolean; vulnerable: boolean } {
+): { immune: boolean; resist: boolean; vulnerable: boolean; fieldCause?: FieldCause } {
   const mods = collectModifiers(draft, target, content, {
     ...(source !== undefined ? { roles: { attacker: source, source } } : {}),
     event: { ...event, damageTypes: [type] },
@@ -203,6 +206,9 @@ export function resistanceOf(
     else if (mod.level === 'resist') r.resist = true;
     else r.vulnerable = true;
   }
+  const cause = draft.combat?.field && fieldCause(draft, content, requireCreature(draft, target), type);
+  if (cause === 'shadow' || (cause === 'wet' && type === 'fire')) r.resist = true;
+  if (cause === 'light' || (cause === 'wet' && type === 'lightning')) r.vulnerable = true;
   if (r.resist && hasElementalAdept(draft, source, type, content, event?.action)) {
     r.resist = false;
   }
@@ -214,7 +220,17 @@ export function resistanceOf(
   ) {
     r.resist = false;
   }
+  if (cause && !r.immune && (type !== 'fire' || r.resist)) {
+    return { ...r, fieldCause: cause };
+  }
   return r;
+}
+
+/** Old damage events have no snapshot. Never infer one from a later position. */
+export function damageFieldCause(event: Extract<GameEvent, { t: 'damage' }>): FieldCause | undefined {
+  if (!('fieldCause' in event)) return;
+  const cause = event.fieldCause;
+  if (cause === 'wet' || cause === 'light' || cause === 'shadow') return cause;
 }
 
 /**
@@ -244,6 +260,7 @@ export function applyDamageBatch(
   let tempPreview = c.hp.temp;
   let hpPreview = c.hp.current;
   let lastHpLoss: Extract<GameEvent, { t: 'damage' }> | undefined;
+  let firstPenetrating: number | undefined;
   for (const item of batch.items) {
     const r =
       event?.action === 'overchannel' && item.type === 'necrotic'
@@ -276,9 +293,11 @@ export function applyDamageBatch(
       crit: batch.crit,
       parts: item.parts,
       ...(resisted ? { resisted } : {}),
+      ...(r.fieldCause ? { fieldCause: r.fieldCause } : {}),
       hpLost,
     });
     if (damage.t === 'damage' && hpLost > 0) lastHpLoss = damage;
+    if (totalAmount + amount > c.hp.temp) firstPenetrating ??= damage.seq;
     if (amount > 0) {
       totalAmount += amount;
       if (!appliedTypes.includes(item.type)) appliedTypes.push(item.type);
@@ -310,6 +329,7 @@ export function applyDamageBatch(
   }
   const rest = totalAmount - absorbed;
   if (rest > 0) {
+    const beforeZero = out.length;
     if (c.hp.current <= 0) {
       if (event?.action === 'disintegrate') resolveZeroHpDamage(draft, c, rest, content, out, event, hooks);
       else if (!batch.secondary || rest >= c.hp.max) damageAtZero(draft, c, rest, batch.crit, content, out);
@@ -324,6 +344,20 @@ export function applyDamageBatch(
         c.hp.current = Math.max(0, c.hp.current - rest);
         if (c.hp.current === 0 && !resolveZeroHpDamage(draft, c, overflow, content, out, event, hooks))
           dropToZero(draft, c, overflow, content, out);
+      }
+    }
+    // Only the zero-HP transition of this packet (including disintegrate), never a prior death or a despawn.
+    if (c.hp.current <= 0 && c.life.state !== 'alive') {
+      cancelLostOwner(draft, out);
+      const damageSeq = lastHpLoss?.seq ?? firstPenetrating;
+      if (!c.fled && !c.summon && damageSeq !== undefined && batch.source !== undefined) {
+        for (let i = beforeZero; i < out.length; i++) {
+          const ev = out[i];
+          if (ev?.t === 'life' && ev.state === 'dead' && ev.who === target) {
+            ev.finisher = { source: batch.source, damageSeq, owner: draft.combat?.field?.owner === target };
+            break;
+          }
+        }
       }
     }
   }
@@ -403,7 +437,7 @@ export function applyHealing(
   if (healed <= 0) return 0;
   const wasDown = c.hp.current <= 0;
   c.hp.current += healed;
-  emit(draft, out, { t: 'healed', target, amount: healed });
+  emit(draft, out, { t: 'healed', target, amount: healed, ...(source !== undefined ? { source } : {}) });
   if (wasDown) {
     setDeathSaves(draft, target, 0, 0, out);
     setLife(draft, c, 'alive', out);

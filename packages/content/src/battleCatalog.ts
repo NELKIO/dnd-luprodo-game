@@ -30,6 +30,8 @@ export interface EncounterPresetMeta {
   readonly id: string;
   readonly nameKey: LocKey;
   readonly recommendedLevel: number;
+  /** Four heroes unless the encounter explicitly targets a smaller party. */
+  readonly partySize?: number;
   readonly tier: 'starter' | 'standard' | 'hard' | 'elite' | 'epic';
   readonly templateIds: readonly string[];
 }
@@ -96,6 +98,23 @@ export const BATTLE_ARENAS: readonly BattleArenaMeta[] = [
     teamBSpawnIds: ['corvin', 'bandit1', 'bandit2', 'wolf', 'lissa', 'skeleton1', 'skeleton2'],
     defaultAtmosphere: 'sakura',
   },
+  ...(
+    [
+      ['floodedArchive', 36, 28, true],
+      ['skyOrrery', 44, 34, false],
+      ['eclipseForge', 40, 32, true],
+    ] as const
+  ).map(
+    ([id, w, d, indoor]): BattleArenaMeta => ({
+      id,
+      nameKey: `content.campaign-stage0.map.${id}.name`,
+      indoor,
+      size: { w, d },
+      teamASpawnIds: ['teamA_1', 'teamA_2', 'teamA_3', 'teamA_4'],
+      teamBSpawnIds: ['teamB_1', 'teamB_2', 'teamB_3', 'teamB_4', 'teamB_5', 'teamB_6'],
+      defaultAtmosphere: 'twilight',
+    }),
+  ),
 ] as const;
 
 export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
@@ -176,6 +195,7 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
   },
   {
     id: 'arcaneDuel',
+    partySize: 2,
     nameKey: 'ui.lobby.enc.arcaneDuel',
     recommendedLevel: 3,
     tier: 'standard',
@@ -185,35 +205,35 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     id: 'mixedSquad',
     nameKey: 'ui.lobby.enc.mixedSquad',
     recommendedLevel: 3,
-    tier: 'hard',
+    tier: 'standard',
     templateIds: ['banditBruiser', 'skeletonArcher', 'assassin', 'skeleton'],
   },
   {
     id: 'assassinCell',
     nameKey: 'ui.lobby.enc.assassinCell',
     recommendedLevel: 4,
-    tier: 'hard',
+    tier: 'standard',
     templateIds: ['assassin', 'assassin', 'scout', 'goblinArcher'],
   },
   {
     id: 'bossFight',
     nameKey: 'ui.lobby.enc.bossFight',
     recommendedLevel: 4,
-    tier: 'hard',
+    tier: 'standard',
     templateIds: ['banditCaptain', 'banditBruiser', 'battleMage'],
   },
   {
     id: 'eliteVanguard',
     nameKey: 'ui.lobby.enc.eliteVanguard',
     recommendedLevel: 5,
-    tier: 'elite',
+    tier: 'standard',
     templateIds: ['banditCaptain', 'battleMage', 'assassin', 'banditBruiser', 'direWolf'],
   },
   {
     id: 'darkCoven',
     nameKey: 'ui.lobby.enc.darkCoven',
     recommendedLevel: 5,
-    tier: 'elite',
+    tier: 'standard',
     templateIds: ['battleMage', 'battleMage', 'skeletonArcher', 'banditBruiser', 'assassin'],
   },
   {
@@ -227,7 +247,7 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     id: 'eclipseCoven',
     nameKey: 'ui.lobby.enc.eclipseCoven',
     recommendedLevel: 5,
-    tier: 'elite',
+    tier: 'standard',
     templateIds: ['eclipseArchmage', 'royalGuard', 'assassin', 'skeletonArcher', 'skeletonArcher'],
   },
   {
@@ -256,70 +276,70 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     nameKey: 'ui.lobby.enc.abyssalConclave',
     recommendedLevel: 8,
     tier: 'elite',
-    templateIds: ['highInquisitor', 'abyssalArchmage', 'eclipsePaladin', 'shadowBladeMaster'],
+    templateIds: ['highInquisitor', 'abyssalArchmage', 'eclipsePaladin', 'banditBruiser'],
   },
   {
     id: 'obsidianRoost',
     nameKey: 'ui.lobby.enc.obsidianRoost',
     recommendedLevel: 9,
     tier: 'elite',
-    templateIds: ['youngObsidianDragon', 'eclipseGrandWarlock', 'astralDreadKnight'],
+    templateIds: ['youngObsidianDragon', 'royalGuard', 'astralDreadKnight'],
   },
   {
     id: 'frostRaiders',
     nameKey: 'ui.lobby.enc.frostRaiders',
     recommendedLevel: 10,
     tier: 'elite',
-    templateIds: ['frostGiantJarlkyn', 'frostGiantJarlkyn', 'eclipseGrandWarlock', 'astralDreadKnight'],
+    templateIds: ['frostGiantJarlkyn', 'spellbreakerKnight', 'abyssalArchmage', 'astralDreadKnight'],
   },
   {
     id: 'fallenChoir',
     nameKey: 'ui.lobby.enc.fallenChoir',
     recommendedLevel: 11,
     tier: 'elite',
-    templateIds: ['arcaneArchon', 'astralDreadKnight', 'eclipseGrandWarlock', 'highInquisitor'],
+    templateIds: ['arcaneArchon', 'astralDreadKnight', 'eclipsePaladin', 'highInquisitor'],
   },
   {
     id: 'infernalFoundry',
     nameKey: 'ui.lobby.enc.infernalFoundry',
     recommendedLevel: 11,
     tier: 'elite',
-    templateIds: ['titanIronGolem', 'hornedAbyssalFiend', 'abyssalArchmage', 'shadowBladeMaster'],
+    templateIds: ['titanIronGolem', 'eclipsePaladin', 'abyssalArchmage', 'shadowBladeMaster'],
   },
   {
     id: 'eclipseSanctum',
     nameKey: 'ui.lobby.enc.eclipseSanctum',
     recommendedLevel: 12,
     tier: 'elite',
-    templateIds: ['archmageOfEclipse', 'titanIronGolem', 'hornedAbyssalFiend', 'arcaneArchon'],
+    templateIds: ['archmageOfEclipse', 'titanIronGolem', 'eclipseArchmage', 'spellbreakerKnight'],
   },
   {
     id: 'tempestCourt',
     nameKey: 'ui.lobby.enc.tempestCourt',
     recommendedLevel: 13,
     tier: 'elite',
-    templateIds: ['stormTempestGiant', 'vampireDreadLord', 'eclipseGrandWarlock', 'astralDreadKnight'],
+    templateIds: ['stormTempestGiant', 'eclipsePaladin', 'eclipseGrandWarlock', 'astralDreadKnight'],
   },
   {
     id: 'crimsonCataclysm',
     nameKey: 'ui.lobby.enc.crimsonCataclysm',
     recommendedLevel: 14,
     tier: 'elite',
-    templateIds: ['adultCrimsonDragon', 'starspawnBeholder', 'vampireDreadLord'],
+    templateIds: ['adultCrimsonDragon', 'shadowBladeMaster', 'vampireDreadLord'],
   },
   {
     id: 'astralEyeCitadel',
     nameKey: 'ui.lobby.enc.astralEyeCitadel',
     recommendedLevel: 14,
     tier: 'elite',
-    templateIds: ['starspawnBeholder', 'stormTempestGiant', 'archmageOfEclipse', 'arcaneArchon'],
+    templateIds: ['starspawnBeholder', 'eclipsePaladin', 'archmageOfEclipse', 'usurperKing'],
   },
   {
     id: 'lichCitadel',
     nameKey: 'ui.lobby.enc.lichCitadel',
     recommendedLevel: 15,
     tier: 'epic',
-    templateIds: ['dreadLichSovereign', 'solarSeraph', 'astralDreadKnight', 'vampireDreadLord'],
+    templateIds: ['dreadLichSovereign', 'highInquisitor', 'astralDreadKnight', 'vampireDreadLord'],
   },
   {
     id: 'eclipseThrone',

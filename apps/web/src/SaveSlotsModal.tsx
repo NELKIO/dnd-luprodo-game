@@ -3,6 +3,8 @@
  * просмотр метаданных, загрузка, сохранение (в режиме `manage` из меню паузы),
  * двухшаговое удаление без `window.confirm`, экспорт и импорт JSON.
  */
+
+import { isEchoEpisode } from '@luprodo/game';
 import { Glyph, nextTrapIndex, type Translate } from '@luprodo/ui';
 import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { hubT } from './i18n/hubT';
@@ -38,6 +40,7 @@ export type SaveSummary = SaveSlotMeta & { state?: SaveRecord['state'] };
 
 export function saveChapterLabel(save: SaveSummary, t: Translate): string {
   const sid = save.state?.scenarioId ?? save.scenarioId;
+  if (isEchoEpisode(sid)) return t(`ui.hub.chapter.${sid}`);
   if (sid === 'stage0-tournament') return t('ui.hub.chapter.tournament');
   if (sid === 'stage0-caravan') return t('ui.hub.chapter.caravan');
   return t('ui.hub.chapter.trial');

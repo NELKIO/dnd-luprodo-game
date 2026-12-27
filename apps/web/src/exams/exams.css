@@ -147,6 +147,12 @@
   object-fit: cover;
   z-index: -1;
 }
+.ex-card[data-ticket="hold-the-weave"] .ex-art img {
+  object-position: center 13%;
+}
+.ex-card[data-ticket="no-friendly-fire"] .ex-art img {
+  object-position: center 32%;
+}
 .ex-art::after {
   content: "";
   background: linear-gradient(#130f11eb, transparent 58%, #120c0aac);
@@ -425,6 +431,28 @@
   }
   .ex-art {
     height: 150px;
+  }
+}
+@media (max-width: 480px) {
+  .ex-stage .lp-mobile .lp-resources:has(.lp-slots) {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    grid-auto-flow: column;
+    grid-template-rows: 1fr 1fr;
+    gap: 0 8px;
+    height: 54px;
+    padding-right: 4px;
+    mask-image: none;
+  }
+  .ex-stage .lp-mobile .lp-resources:has(.lp-slots) .lp-hand-health {
+    grid-row: 1 / 3;
+  }
+  .ex-stage .lp-mobile .lp-slots {
+    align-items: center;
+    border: 0;
+    padding: 0;
+    gap: 5px;
+    --ui-pip-size: 14px;
   }
 }
 @media (max-width: 670px) {

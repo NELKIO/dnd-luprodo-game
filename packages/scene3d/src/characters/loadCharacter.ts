@@ -38,6 +38,7 @@ import {
   proceduralFiendIdOf,
   proceduralFiendVariantOf,
 } from './highModels';
+import { legendaryAura } from './legendaryAura';
 import { dressPortrait } from './portraitCostume';
 import {
   createProceduralBeastCharacter,
@@ -1567,7 +1568,10 @@ export function createCharacter(
   collider.name = `collider:${c.id}`;
   root.add(collider);
 
-  const animator = new Animator(model, src.animations, clipMapFor(def.rig), { headScale: shape.headScale });
+  const animator = new Animator(model, src.animations, clipMapFor(def.rig), {
+    headScale: shape.headScale,
+    aura: legendaryAura(model, c.templateId, height / model.scale.y),
+  });
   animator.setBase('idle', { instant: true });
   // Небольшой сдвиг фазы, чтобы толпа не дышала в унисон (через аниматор — с масштабом головы с первого кадра).
   let phase = 0;

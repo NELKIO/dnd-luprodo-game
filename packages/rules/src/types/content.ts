@@ -44,6 +44,7 @@ import type {
   WeaponMastery,
   WeaponProperty,
 } from './core';
+import type { EncounterFieldOptions } from './encounterField';
 import type { CoverLevel, MapDef } from './map';
 import type { Creature, EquipSlot } from './state';
 
@@ -53,6 +54,7 @@ export type Condition =
   { all: Condition[] } | { any: Condition[] } | { not: Condition } | { ref: ConditionDefId } | Predicate;
 
 export type Predicate =
+  | { p: 'flagEquals'; flag: FlagId; value: boolean | number | string }
   | { p: 'hasStatus'; who: Subject; status: StatusId | { group: string }; from?: Subject }
   | { p: 'hasCondition'; who: Subject; condition: ConditionName }
   | { p: 'hasFeature'; who: Subject; feature: FeatureId }
@@ -80,7 +82,7 @@ export type Predicate =
   | { p: 'resource'; who: Subject; res: ResourceId; atLeast: number; level?: number }
   | { p: 'canReact' | 'canSee' | 'inCombat' | 'isOwnTurn'; who: Subject; target?: Subject }
   | { p: 'isConcentrating'; who: Subject; schools?: string[]; actions?: ActionId[] }
-  | { p: 'inHazard'; who: Subject; hazard?: HazardId | { layer: 'ground' | 'cloud' } }
+  | { p: 'inHazard'; who: Subject; hazard?: HazardId | { layer: 'ground' | 'cloud' }; sightOnly?: boolean }
   | { p: 'allyAdjacentTo'; who: Subject; within: Distance; excludeIncapacitated: boolean };
 
 /** Причина отказа; `code` → loc-ключ `rules.reason.<code>`. */
@@ -870,7 +872,15 @@ export interface ScenarioDef {
   mapId: string;
   party: { templateId: string; spawnId: string; controller: PlayerId | 'ai' }[];
   npcs: { templateId: string; spawnId: string; faction: 'party' | 'hostile' | 'neutral' }[];
-  encounters: Record<string, { spawnIds: string[]; ambushSpawnIds?: string[] }>;
+  encounters: Record<
+    string,
+    {
+      spawnIds: string[];
+      ambushSpawnIds?: string[];
+      field?: EncounterFieldOptions;
+      afterVictory?: { dialogue: string; camp?: string };
+    }
+  >;
   dialogues: string[];
   startDialogue?: string;
   /** Зоны-триггеры карты (`MapZone kind: 'trigger'`): вход персонажа отряда запускает диалог (один раз при `once`). */

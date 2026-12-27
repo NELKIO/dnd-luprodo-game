@@ -1,0 +1,79 @@
+/* The anonymous wrapper around the list used to impose the full roster's min-content width.
+   BellScore can escape the scrollport; only the portraits scroll, not the action buttons. */
+.lp-mobile .lp-hand-rail,
+.lp-mobile .lp-hand-rail > .lp-initiative-wrap,
+.lp-mobile .lp-hand-rail .lp-initiative,
+.lp-mobile .lp-hand-rail .lp-initiative__list {
+  min-width: 0;
+}
+.lp-mobile .lp-hand-rail > .lp-initiative-wrap,
+.lp-mobile .lp-hand-rail .lp-initiative,
+.lp-mobile .lp-hand-rail .lp-initiative__list {
+  flex: 1 1 0%;
+}
+.lp-mobile .lp-hand-rail .lp-initiative__list {
+  overflow-x: auto;
+}
+.lp-mobile .lp-hand-rail > button {
+  flex-shrink: 0;
+}
+.lp-field20 {
+  flex: none;
+  align-self: center;
+  padding: 0.3em 0.18em;
+  color: var(--ui-accent);
+  font-weight: bold;
+  background: var(--ui-bg);
+  border-block: 2px solid currentColor;
+  user-select: none;
+}
+.lp-ui .lp-field-hud {
+  position: absolute;
+  z-index: 4;
+  pointer-events: auto;
+  top: calc(var(--hud-pad) + 116px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(94%, 35em);
+  max-height: 28vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px 8px;
+  background: var(--ui-bg);
+  color: var(--ui-text);
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.lp-ui.lp-mobile .lp-field-hud {
+  top: calc(var(--overlay-top, 0px) + 70px);
+}
+.lp-ui.lp-mobile:has(.lp-bell-stack) .lp-field-hud {
+  top: calc(var(--overlay-top, 0px) + 122px);
+}
+.lp-ui .lp-field-hud button {
+  width: 100%;
+  min-height: 32px;
+  background: none;
+  color: var(--ui-accent);
+  font: inherit;
+  font-weight: bold;
+  cursor: pointer;
+  border: none;
+}
+.lp-ui .lp-field-hud button:focus-visible {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+.lp-field-hud ul {
+  margin: 0;
+  list-style: none;
+  padding: 0;
+}
+.lp-field-hud li,
+.lp-field-hud > div {
+  border-top: 1px solid var(--ui-line);
+  padding-block: 0.25em;
+}

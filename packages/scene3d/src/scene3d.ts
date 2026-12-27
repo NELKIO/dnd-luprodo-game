@@ -6,7 +6,7 @@
  * Рендер не меняет `GameState`: читает `session.getState()`, `session.live` и `session.vm`, а ввод отдаёт хабу через
  * `pick`. Свой RAF-цикл (`createLoop` из render-core) — `session.live.tick()` каждый кадр.
  */
-import type { GameSession, PickResult } from '@luprodo/game';
+import type { GameSession, PickResult, PresentationProgress } from '@luprodo/game';
 import {
   type AdaptiveResolution,
   type AdaptiveResolutionOptions,
@@ -74,6 +74,8 @@ import {
 } from './characters/loadCharacter';
 import { createCombatCamera } from './combatCamera';
 import { generateDecor } from './decor';
+import { createFieldLayer, type FieldLayer } from './fieldLayer';
+import { createKillBeat } from './killBeat';
 import { mapKit } from './kitMapping';
 import { createLights, gradientSky, type SceneLights, sunDirection } from './lighting';
 import { createLightPool } from './lightPool';
@@ -200,7 +202,25 @@ export interface Scene3DHooks {
   frame(dt: number, scene: Scene3D): void;
 }
 
+/** One presentation subscription for both the scene and its field, including custom layers. */
+export function presentField(layer: FieldLayer, session: GameSession, p: PresentationProgress) {
+  if (p.phase === 'skipped' || p.phase === 'timeout') layer.sync(session.getState());
+  else if (p.phase === 'impact') {
+    // Skipped/expired batches get a final sync above, never replay their transient strikes.
+    if (p.impactOrigin === 'skip' || p.impactOrigin === 'timeout') return;
+    if (p.quick || p.impactOrigin === 'headless') layer.sync(session.getState());
+    else layer.onImpact(p.events);
+  }
+}
+
 export interface Scene3DOptions {
+  attachFieldLayer?(args: {
+    map: CompiledMap;
+    session: GameSession;
+    root: THREE.Group;
+    quality: RendererContext['quality'];
+    reducedMotion: () => boolean;
+  }): FieldLayer;
   appearances?: Record<string, CharacterAppearance3D>;
   materialMode: MaterialMode;
   /**
@@ -427,7 +447,19 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
   let assets: AssetLoader | null = null;
   let presenter: Presenter | null = null;
+  let fieldLayer: FieldLayer | undefined;
+  let killBeat: ReturnType<typeof createKillBeat> | undefined;
+  let contact: ReadonlySet<number> | undefined;
+  let packetGeneration: number | undefined;
+  const stale = () => 'generation' in session.presentation && packetGeneration !== session.presentation.generation;
   let npcSpeed: 1 | 1.5 | 2 = (session.live as { npcSpeed?: 1 | 1.5 | 2 } | undefined)?.npcSpeed ?? 1;
+  const beatBlocked = () =>
+    stale() ||
+    npcSpeed > 1 ||
+    !!session.getState().pendingReaction ||
+    !!session.getState().dialogue ||
+    session.input.mode.kind === 'targeting' ||
+    motionHost?.hasAttribute('data-lp-block-beat');
   let lastOutlineItems: readonly OutlineItem[] = [];
   const characters: CharacterSet = createCharacterSet({
     session,
@@ -763,6 +795,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     renderer.info.reset();
     time += dt;
     session.live.tick();
+    if (killBeat?.active && beatBlocked()) killBeat.cancel();
+    killBeat?.beforeUpdate(dt);
     // A few frames of contact hold. Never suspend the camera, VFX, live movement or input.
     const held = Math.min(hitStop, dt);
     hitStop -= held;
@@ -772,10 +806,12 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     surfaces.update(time, dt);
     auras.update(time);
     atmosphere?.update(time, dt);
+    fieldLayer?.update(dt);
     if (lights) backdrop?.setDaylight?.(lights.sun.color);
     projectiles.update(dt);
     lightPool.update(dt);
     controller?.update(dt);
+    killBeat?.afterCamera();
     if (ctx.camera !== lastCamera) {
       lastCamera = ctx.camera;
       // Орто-камера стоит в 80–120 м от сцены: экспоненциальный туман по глубине съел бы кадр. Плотность 0 вместо
@@ -870,6 +906,10 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
    */
   function teardown() {
     presenter?.cancel();
+    killBeat?.cancel();
+    killBeat = undefined;
+    fieldLayer?.dispose();
+    fieldLayer = undefined;
     unsubPresentation?.();
     unsubPresentation = null;
     unsubState?.();
@@ -1120,6 +1160,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         { lights: true, onMesh },
       );
       root.add(atmosphere.group);
+      const attachFieldLayer = opts.attachFieldLayer ?? (map.def.field ? createFieldLayer : undefined);
+      fieldLayer = attachFieldLayer?.({ map, session, root, quality: rctx.quality, reducedMotion });
+      fieldLayer?.sync(st);
 
       // Существа и опасности.
       characters.syncEntities(st, true);
@@ -1197,11 +1240,17 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           const c = s.entities[id];
           if (c) characters.get(id)?.equipment?.apply(c, s);
         },
+        killBeat(plan) {
+          if (!contact?.has(plan.anchorSeq) || beatBlocked()) return;
+          const stop = killBeat?.start(plan);
+          if (stop) hitStop = shake = 0;
+          return stop;
+        },
         hitStop(seconds) {
-          if (Number.isFinite(seconds)) hitStop = Math.max(hitStop, seconds);
+          if (!killBeat?.active && !reducedMotion() && Number.isFinite(seconds)) hitStop = Math.max(hitStop, seconds);
         },
         shake(k) {
-          if (reducedMotion() || !Number.isFinite(k)) return;
+          if (killBeat?.active || reducedMotion() || !Number.isFinite(k)) return;
           const cam = ctx.camera;
           const extent =
             cam instanceof THREE.OrthographicCamera
@@ -1216,6 +1265,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         },
         wait: (ms) => new Promise((r) => setTimeout(r, ms)),
       };
+      killBeat = createKillBeat(ctx, controller, root, presentApi);
       presenter = createPresenter(
         presentApi,
         {
@@ -1232,6 +1282,12 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       );
       // Пакет, просроченный очередью или пропущенный (`skipAll`), прерывается: подача не трогает сцену после.
       unsubPresentation = session.presentation.subscribe((p) => {
+        if (fieldLayer) presentField(fieldLayer, session, p);
+        if (p.phase === 'start') packetGeneration = p.generation;
+        contact =
+          p.phase === 'impact' && p.impactOrigin === 'contact' && !p.quick && p.generation === packetGeneration
+            ? new Set(p.events.map((e) => e.seq))
+            : undefined;
         if (p.phase === 'timeout' || p.phase === 'skipped') {
           presenter?.cancel();
           hitStop = 0;
@@ -1253,6 +1309,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       clearEndedCache();
       if (shadows) renderer.shadowMap.autoUpdate = true;
       presenter?.cancel();
+      killBeat?.cancel();
+      contact = undefined;
+      fieldLayer?.sync(state);
       controller?.stopFollow();
       hitStop = 0;
       // Snap also restores status auras after a seek or skipped presentation.

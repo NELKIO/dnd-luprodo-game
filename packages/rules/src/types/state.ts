@@ -21,6 +21,7 @@ import type {
   StatusId,
   Vec3,
 } from './core';
+import type { FieldState } from './encounterField';
 import type { RollBreakdown } from './events';
 
 /** Состояние sfc32: сид и четыре u32. RNG-функции мутируют его — вызывать только на черновике состояния. */
@@ -198,6 +199,8 @@ export interface PropState {
 }
 
 export interface HazardInstance {
+  /** Shadow Arts, not ordinary Darkness cast by the same creature. */
+  ownerShadowSight?: boolean;
   spellLevel?: number;
   castFrom?: Vec3;
   slotLevel?: number;
@@ -225,6 +228,7 @@ export interface ItemInstance {
 }
 
 export interface TurnState {
+  deviceUsed?: boolean;
   actorId: EntityId;
   movementLeft: number;
   moved?: boolean;
@@ -259,6 +263,8 @@ export interface TurnState {
 }
 
 export interface CombatState {
+  field?: FieldState;
+  encounterId?: string;
   round: number;
   order: { entityId: EntityId; initiative: number; tiebreak: number }[];
   /** Чей ход. */

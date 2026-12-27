@@ -27,6 +27,7 @@ import {
   canPlayBell,
   configsEqual,
   createInitialBattleConfig,
+  encounterBudget,
   formatCr,
   makeArchetypeSlot,
   makeCustomSlot,
@@ -76,7 +77,7 @@ describe('battle lobby model', () => {
       expect(existsSync(resolve(PORTRAITS_DIR, `${e.portrait}.webp`)), `broken portrait ${e.portrait}.webp`).toBe(true);
     }
   });
-  it('exposes all 6 arenas and 12 bestiary enemies', () => {
+  it('exposes all 9 arenas and every catalogued bestiary enemy', () => {
     const arenas = resolveArenas(content);
     expect(arenas.map((a) => a.id)).toEqual([
       'academyHall',
@@ -85,6 +86,9 @@ describe('battle lobby model', () => {
       'astralBridge',
       'caravanAmbush',
       'trialCourtyard',
+      'floodedArchive',
+      'skyOrrery',
+      'eclipseForge',
     ]);
     for (const a of arenas) {
       expect(a.spawnCapacity.alpha).toBeGreaterThanOrEqual(4);
@@ -439,9 +443,9 @@ describe('battle lobby model', () => {
     expect(summarizeTeam(initLv5.beta, content).totalHp).toBeGreaterThan(summarizeTeam(initLv1.beta, content).totalHp);
   });
 
-  it('generates valid, thematic, strength-scaled squads across all 6 arenas for L1, L3, and L5', () => {
+  it('generates valid, thematic, strength-scaled squads across all 9 arenas for L1, L3, and L5', () => {
     const arenaIds = resolveArenas(content).map((a) => a.id);
-    expect(arenaIds).toHaveLength(6);
+    expect(arenaIds).toHaveLength(9);
 
     const makePartyAtLevel = (ids: readonly (typeof PRESET_ACADEMY_HEROES)[number]['id'][], level: 1 | 3 | 5) => {
       const base = createInitialBattleConfig(content);
@@ -580,13 +584,23 @@ describe('battle lobby model', () => {
     expect(lv8.beta.length).toBeLessThanOrEqual(6);
     expect(bridge8.beta.length).toBeGreaterThanOrEqual(4);
     expect(bridge8.beta.length).toBeLessThanOrEqual(6);
-    expect(summarizeTeam(lv8.beta, content).totalCr).toBeGreaterThanOrEqual(19);
-    expect(summarizeTeam(bridge8.beta, content).totalCr).toBeGreaterThanOrEqual(19);
-
-    for (const level of [9, 10] as const) {
-      const matched = autoMatchBetaTeam(makeParty(level), content, 0);
-      expect(validateBattleConfig(matched, content).errors).toEqual([]);
-      expect(summarizeTeam(matched.beta, content).totalCr).toBeGreaterThanOrEqual(24);
+    // From L8, XP (not additive CR) determines encounter difficulty. A CR 8 leader
+    // alone costs 3900 of 6800 XP, leaving less than 1000 XP per escort.
+    for (const { id: arena } of resolveArenas(content)) {
+      let previousXp = 0;
+      for (const level of [8, 9, 10] as const) {
+        const matched = autoMatchBetaTeam(makeParty(level, arena), content, 0);
+        expect(validateBattleConfig(matched, content).errors).toEqual([]);
+        const { xp, moderate } = encounterBudget(matched, content);
+        expect(moderate).toBe(4 * { 8: 1700, 9: 2000, 10: 2300 }[level]);
+        const leader = matched.beta[0]?.source;
+        expect(leader?.kind === 'template' && content.creatures[leader.templateId]?.cr).toBe(level);
+        expect(matched.beta).toHaveLength(4);
+        expect(xp, `${arena} L${level}`).toBeGreaterThan(previousXp);
+        expect(xp).toBeGreaterThan(4 * { 8: 1000, 9: 1300, 10: 1600 }[level]); // Low
+        expect(xp).toBeLessThanOrEqual(moderate);
+        previousXp = xp;
+      }
     }
 
     // Solo fragile L7 caster must not trigger eliteShowcaseBonus (alpha.totalPower < 8)
@@ -860,12 +874,17 @@ describe('battle lobby model', () => {
     ]);
     const bosses = BATTLE_ENEMIES.filter((e) => e.cr >= 15);
     expect(bosses).toHaveLength(4);
+    expect(presets.map((p) => p.templateIds)).toEqual([
+      ['dreadLichSovereign', 'highInquisitor', 'astralDreadKnight', 'vampireDreadLord'],
+      ['imperialEclipseEmperor', 'abyssalBalorOverlord', 'archmageOfEclipse'],
+    ]);
     for (const preset of presets) {
       const config = applyEncounterPreset(createInitialBattleConfig(content), preset.templateIds);
       expect(validateBattleConfig(config, content).errors).toEqual([]);
     }
+    const available = resolveEnemies(content).map((enemy) => enemy.templateId);
     for (const { templateId, cr } of bosses) {
-      expect(presets.some((p) => p.templateIds.includes(templateId))).toBe(true);
+      expect(available).toContain(templateId);
       const boss = content.creatures[templateId];
       if (!boss) throw Error(templateId);
       expect(boss.cr).toBe(cr);

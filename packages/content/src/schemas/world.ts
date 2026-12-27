@@ -16,6 +16,7 @@ import type {
   ScenarioDef,
   StoryEffect,
 } from '@luprodo/rules';
+import { WEATHER_IDS } from '@luprodo/rules';
 import { z } from 'zod';
 import {
   AbilitySchema,
@@ -342,7 +343,40 @@ const MapPropSchema = z.strictObject({
   lootTable: IdSchema.optional(),
 });
 
+export const WeatherIdSchema = z.enum(WEATHER_IDS);
+export const FieldPatchSchema = z.strictObject({
+  id: IdSchema,
+  kind: z.enum(['water', 'exposed', 'petals', 'light']),
+  x0: z.number(),
+  x1: z.number(),
+  z0: z.number(),
+  z1: z.number(),
+  floorY: z.number(),
+  disabledBy: IdSchema.optional(),
+});
+export const DeviceDefSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('drain'), prop: IdSchema, patch: IdSchema }),
+  z.strictObject({ kind: z.literal('relay'), prop: IdSchema, exit: Vec3Schema }),
+  z.strictObject({ kind: z.literal('quench'), prop: IdSchema, anchor: IdSchema }),
+]);
+export const PatternDefSchema = z.strictObject({
+  id: IdSchema,
+  action: IdSchema,
+  anchors: z.array(IdSchema).min(1).max(4),
+});
+export const FieldDefSchema = z.strictObject({
+  weather: WeatherIdSchema,
+  allowed: z.array(WeatherIdSchema).min(1),
+  patches: z.array(FieldPatchSchema).max(32),
+  anchors: z.array(z.strictObject({ id: IdSchema, at: Vec3Schema })).max(16),
+  devices: z.array(DeviceDefSchema),
+  lair: z.strictObject({ ownerTemplate: IdSchema, patterns: z.array(PatternDefSchema).min(1) }).optional(),
+  stormAction: IdSchema.optional(),
+});
+export type FieldDefSchemaOutput = z.output<typeof FieldDefSchema>;
+
 const mapShape = {
+  field: FieldDefSchema.optional(),
   id: IdSchema,
   name: LocKeySchema,
   size: z.strictObject({ w: z.number().positive(), d: z.number().positive() }),
@@ -407,7 +441,12 @@ const scenarioShape = {
   ),
   encounters: z.record(
     z.string(),
-    z.strictObject({ spawnIds: z.array(IdSchema).min(1), ambushSpawnIds: z.array(IdSchema).optional() }),
+    z.strictObject({
+      spawnIds: z.array(IdSchema).min(1),
+      ambushSpawnIds: z.array(IdSchema).optional(),
+      field: z.strictObject({ weather: WeatherIdSchema.optional(), owner: IdSchema.optional() }).optional(),
+      afterVictory: z.strictObject({ dialogue: IdSchema, camp: IdSchema.optional() }).optional(),
+    }),
   ),
   dialogues: z.array(IdSchema),
   startDialogue: IdSchema.optional(),

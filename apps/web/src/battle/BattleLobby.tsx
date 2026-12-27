@@ -2,7 +2,7 @@
  * Лобби тактического симулятора битв (PvE / PvP Hotseat / Co-op / AI vs AI):
  * выбор арены, атмосферы (`sakura`/`twilight`), режима боя, сложности ИИ, сида и домашних правил;
  * слева — команда Альфа (мои герои, 8 именных героев Академии, 12 классовых архетипов, кнопка редактора);
- * справа — команда Бета (10 пресетов стычек, бестиарий из 12 монстров, в PvP — также герои для P2);
+ * справа — команда Бета (пресеты стычек, бестиарий, в PvP — также герои для P2);
  * внизу — сводка сил, живая валидация `validateBattleConfig` и запуск битвы.
  */
 import {
@@ -28,6 +28,7 @@ import { CUSTOM_MAPS_KEY } from '../mapEditor/customMapsStorage';
 import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite } from '../url';
 import { ArenaArt } from './ArenaArt';
 import { localBattleContent } from './customArenas';
+import { fieldLoc } from './fieldLoc';
 import {
   ARCHETYPE_LEVELS,
   type ArenaInfo,
@@ -43,8 +44,11 @@ import {
   clearTeam,
   configsEqual,
   createInitialBattleConfig,
+  encounterBudget,
+  FIELD_PRESETS,
   formatCr,
   HOUSE_RULE_KEYS,
+  lairOwnerSlot,
   makeArchetypeSlot,
   makeCustomSlot,
   makeTemplateSlot,
@@ -278,6 +282,11 @@ export function BattleLobby(props: BattleLobbyProps) {
 
   const arenaName = (arena: ArenaInfo) => arena.customMap?.name ?? t(arena.nameKey);
   const activeArena = arenas.find((a) => a.id === config.arenaId);
+  const labels = fieldLoc[lang];
+  const field = content.maps[config.arenaId]?.field;
+  const owner = lairOwnerSlot(config, content);
+  const ownerPreset = encounterPresets.find((p) => p.id === FIELD_PRESETS[config.arenaId]);
+  const budget = useMemo(() => encounterBudget(config, content), [config, content]);
   const { alpha: alphaCap, beta: betaCap } = arenaCaps(activeArena);
 
   const validation = useMemo(() => validateBattleConfig(config, content), [config, content]);
@@ -550,6 +559,63 @@ export function BattleLobby(props: BattleLobbyProps) {
                   })}
                 </div>
 
+                {field && (
+                  <div className="bl-field">
+                    <label className="bl-rule">
+                      {labels.weather}
+                      <select
+                        data-field-weather
+                        value={config.field?.weather ?? ''}
+                        onChange={(e) => {
+                          const weather = field.allowed.find((w) => w === e.currentTarget.value);
+                          setConfig((c) => ({ ...c, field: { ...c.field, weather } }));
+                        }}
+                      >
+                        <option value="">
+                          {labels.map} · {labels[field.weather]}
+                        </option>
+                        {field.allowed.map((w) => (
+                          <option key={w} value={w}>
+                            {labels[w]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {field.lair && config.mode !== 'pvp' && (
+                      <>
+                        <label className="bl-rule">
+                          <input
+                            type="checkbox"
+                            data-field-lair
+                            checked={!!config.field?.lair}
+                            onChange={(e) => {
+                              const lair = e.currentTarget.checked;
+                              setConfig((c) => ({ ...c, field: { ...c.field, lair } }));
+                            }}
+                          />
+                          {labels.lair}
+                        </label>
+                        <small>
+                          {owner ? labels.owner : labels.needsOwner}:{' '}
+                          {owner ? slotTitle(owner, t, content) : creatureName(t, field.lair.ownerTemplate)}
+                        </small>
+                        {!guest && !owner && ownerPreset && (
+                          <button
+                            className="bl-btn--sm"
+                            type="button"
+                            onClick={() => {
+                              betaManualRef.current = true;
+                              setConfig((c) => applyEncounterPreset(c, ownerPreset.templateIds, betaCap));
+                            }}
+                          >
+                            {labels.usePreset} · {t('ui.creator.levelShort', { level: ownerPreset.recommendedLevel })} ×{' '}
+                            {ownerPreset.partySize}
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
                 {!online && canPlayBell(config) && (
                   <label className="bl-rule bl-bell">
                     <input
@@ -561,16 +627,8 @@ export function BattleLobby(props: BattleLobbyProps) {
                       }}
                     />
                     <span>
-                      <strong>
-                        {lang === 'ru'
-                          ? 'Третий звонок (захват круга · 3 звонка)'
-                          : 'Third Bell (capture the circle · 3 bells)'}
-                      </strong>
-                      <small>
-                        {lang === 'ru'
-                          ? 'Удержите круг в центре моста одни к концу раунда. При споре очков нет. После 5 раундов побеждает лидер, при равенстве — ещё один раунд.'
-                          : 'Hold the circle alone at round end to score. Contested circles score nothing. Highest score after 5 rounds wins, with one extra round if tied.'}
-                      </small>
+                      <strong>{labels.bell}</strong>
+                      <small>{labels.bellHint}</small>
                     </span>
                   </label>
                 )}
@@ -747,6 +805,11 @@ export function BattleLobby(props: BattleLobbyProps) {
                     </div>
                   </header>
 
+                  {config.mode !== 'pvp' && budget.high > 0 && budget.xp > budget.high && (
+                    <div className="bl-budget" role="status" data-over-budget>
+                      <Glyph name="warning" /> {labels.high}: {budget.xp} / {budget.high} {labels.xp}
+                    </div>
+                  )}
                   {library('beta')}
                   <SlotList
                     team="beta"
@@ -806,16 +869,16 @@ export function BattleLobby(props: BattleLobbyProps) {
                                 }}
                                 data-encounter-preset={ep.id}
                                 data-tier={ep.tier}
-                                title={t.has(`${ep.nameKey}.desc`) ? t(`${ep.nameKey}.desc`) : undefined}
+                                title={ep.templateIds.map((id) => creatureName(t, id)).join(' · ')}
                               >
                                 {t.has(`ui.lobby.enc.${ep.id}`) ? t(`ui.lobby.enc.${ep.id}`) : t(ep.nameKey)}
                                 <span className="bl-badge bl-badge--gold">
-                                  {t('ui.creator.levelShort', { level: ep.recommendedLevel })}
+                                  {t('ui.creator.levelShort', { level: ep.recommendedLevel })} × {ep.partySize}
                                 </span>
                                 <small>
                                   {ep.templateIds.length > betaCap
                                     ? t('ui.lobby.truncated', { n: betaCap, total: ep.templateIds.length })
-                                    : `×${ep.templateIds.length}`}
+                                    : `${labels.foes}: ${ep.templateIds.length}`}
                                 </small>
                               </button>
                             ))}
@@ -949,7 +1012,7 @@ export function BattleLobby(props: BattleLobbyProps) {
                 {overCapacity && <span>{t('ui.lobby.overCapacity', { a: alphaCap, b: betaCap })}</span>}
                 {validation.errors.slice(0, 3).map((e) => (
                   <span key={`${e.field}:${e.code}`}>
-                    <Glyph name="warning" /> {lobbyErrorText(t, e)}
+                    <Glyph name="warning" /> {e.field.split('.')[0] === 'field' ? labels.invalid : lobbyErrorText(t, e)}
                   </span>
                 ))}
               </div>

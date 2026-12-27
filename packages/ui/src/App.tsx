@@ -28,13 +28,16 @@ import type { Command, GameEvent } from './gameTypes';
 import { createT, type Lang, TContext, useT } from './i18n/useT';
 import { handleGameKey, handleGameKeyUp, hasModal, isWorldTarget, setVisionOverlay } from './keyboard';
 import { LAYOUTS, type LayoutConfig, slotVisible } from './layout/layouts';
+import { BanterOverlay } from './slots/BanterOverlay';
+import { CampPanel } from './slots/CampPanel';
 import { CharacterSheet } from './slots/CharacterSheet';
 import { CombatBanner } from './slots/CombatBannerOverlay';
 import { CombatLog } from './slots/CombatLog';
 import { CutInOverlay } from './slots/CutInOverlay';
-import { CutInDirector, type CutInVoiceRegistry } from './slots/cutIn';
+import { CutInDirector, type CutInMode, type CutInVoiceRegistry } from './slots/cutIn';
 import { DialogueView } from './slots/DialogueView';
 import { EndScreen } from './slots/EndScreen';
+import { FieldHud } from './slots/FieldHud';
 import { FloatingText } from './slots/FloatingText';
 import { Hotbar } from './slots/Hotbar';
 import { HoverPreview } from './slots/HoverPreview';
@@ -132,7 +135,11 @@ export interface GameUIProps {
   /** Переключение скорости ходов ИИ (`1 → 1.5 → 2 → 1`). */
   onCycleNpcSpeed?(): void;
   /** Аниме-врезки в бою (крит, заклинание, реакция, добивание — D18). По умолчанию включены. */
-  cutIns?: boolean;
+  cutIns?: boolean | CutInMode;
+  /** Optional replacements. null disables an extension without unmounting the game. */
+  hudSlots?: Partial<
+    Record<'FieldHud' | 'CampPanel' | 'BanterOverlay', ComponentType<{ session: GameSession; blocked: boolean }> | null>
+  >;
   /** Личные реплики героев во врезках (по `templateId` / `modelKey`). */
   cutInVoices?: CutInVoiceRegistry;
   className?: string;
@@ -235,7 +242,19 @@ export function GameUI(props: GameUIProps) {
       scale: mobile ? 1 : fitScale(view, cfg, settings.uiScale),
     });
   });
-  const [cutInDirector] = useState(() => new CutInDirector());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new session must not inherit a shot or its timer.
+  const cutInDirector = useMemo(() => new CutInDirector(), [session]);
+  const [cutInPreference, setCutInPreference] = useState<CutInMode>(() => {
+    try {
+      if (typeof window === 'undefined') return 'full';
+      const saved = window.localStorage.getItem('lp.cutIns');
+      if (saved === 'key' || saved === 'off') return saved;
+    } catch {
+      /* Storage is optional. */
+    }
+    return 'full';
+  });
+  const cutInMode = props.cutIns === false ? 'off' : typeof props.cutIns === 'string' ? props.cutIns : cutInPreference;
   const ticker = useMemo(() => new SessionTicker(session), [session]);
   const tipStore = useMemo(() => new TipStore(), []);
   const dnd = useMemo(() => new DndStore(), []);
@@ -275,6 +294,36 @@ export function GameUI(props: GameUIProps) {
   const mode = useTickerValue(ticker, (_, s) => s.getState().mode);
   const cinematic = useTickerValue(ticker, (vm) => !!vm.dialogue() || !!vm.pendingRoll());
   const targeting = useTickerValue(ticker, (_, s) => s.input.mode.kind === 'targeting');
+  const reaction = useTickerValue(ticker, (_, s) => !!s.getState().pendingReaction);
+  const choosing = useSyncExternalStore(
+    store.subscribe,
+    () => !!store.get().confirmation || !!store.get().focusRoll,
+    () => false,
+  );
+  const decision = modal || cinematic || reaction || choosing || mode === 'dialogue';
+  const accelerated = (props.npcSpeed ?? 1) > 1;
+  const hudBusy = decision || targeting;
+  const blockStroke = useCallback(() => {
+    const ui = store.get();
+    return accelerated || hasModal(ui.windows) || !!ui.confirmation || !!ui.focusRoll || !!session.vm.pendingRoll();
+  }, [store, session, accelerated]);
+  const strokeActive = useSyncExternalStore(cutInDirector.subscribe, cutInDirector.get, cutInDirector.get);
+  const {
+    FieldHud: Field = FieldHud,
+    CampPanel: Camp = CampPanel,
+    BanterOverlay: Banter = BanterOverlay,
+  } = props.hudSlots ?? {};
+  const presenting = useSyncExternalStore(
+    useCallback((fn) => session.presentation.subscribe(fn), [session]),
+    () => !session.presentation.isIdle(),
+    () => false,
+  );
+  useLayoutEffect(() => {
+    const host = rootRef.current?.closest('[data-game]') ?? rootRef.current?.parentElement;
+    host?.toggleAttribute('data-lp-block-beat', hudBusy || accelerated || cutInMode === 'off');
+    if (hudBusy || accelerated) cutInDirector.reset();
+    return () => host?.removeAttribute('data-lp-block-beat');
+  }, [hudBusy, accelerated, cutInMode, cutInDirector]);
   const pinScope = useTickerValue(ticker, (vm, s) => {
     const st = s.getState();
     const init = vm.initiative();
@@ -566,6 +615,38 @@ export function GameUI(props: GameUIProps) {
     };
   }, [capture, session, tipStore, store, closeTop, send]);
 
+  const settingsOpen = useSyncExternalStore(
+    store.subscribe,
+    () => !!store.get().windows.settings,
+    () => false,
+  );
+  // Keep the control inside the stock slot's focus trap. A custom menu need not expose this anchor.
+  const showCutInSetting = props.cutIns !== false && typeof props.cutIns !== 'string';
+  const preference = useRef(cutInPreference);
+  useLayoutEffect(() => {
+    if (!settingsOpen || !showCutInSetting) return;
+    const column = rootRef.current?.querySelector('.lp-settings-window .lp-settings__col');
+    if (!column) return;
+    const row = document.createElement('label');
+    row.className = 'lp-setting lp-stroke-setting';
+    row.textContent = t('ui.cutin.mode');
+    const select = document.createElement('select');
+    for (const mode of ['full', 'key', 'off'] as const) select.add(new Option(t(`ui.cutin.mode.${mode}`), mode));
+    select.value = preference.current;
+    select.onchange = () => {
+      preference.current = select.value as CutInMode;
+      setCutInPreference(preference.current);
+      try {
+        window.localStorage.setItem('lp.cutIns', select.value);
+      } catch {
+        /* Session-only preference. */
+      }
+    };
+    row.append(select);
+    column.append(row);
+    return () => row.remove();
+  }, [settingsOpen, showCutInSetting, t]);
+
   const dialogue = props.dialogueMode === 'illustrated' ? IllustratedDialogueView : DialogueView;
   const slot = (name: SlotName) =>
     slotVisible(layout, name) ? (
@@ -621,14 +702,28 @@ export function GameUI(props: GameUIProps) {
                   </div>
                   <div className="lp-layer lp-layer--world">{slot('FloatingText')}</div>
                   <div className="lp-layer lp-layer--hover">{slot('HoverPreview')}</div>
-                  {!cinematic ? (
+                  {!decision && mode === 'combat' && Field && <Field session={session} blocked={false} />}
+                  {!hudBusy && !strokeActive && !presenting && mode === 'exploration' && Camp && (
+                    <Camp session={session} blocked={false} />
+                  )}
+                  {!hudBusy && !accelerated && !strokeActive && mode === 'combat' && Banter && (
+                    <Banter session={session} blocked={false} />
+                  )}
+                  {!hudBusy ? (
                     <div className="lp-layer lp-layer--banner">
                       <CombatBanner session={session} cutInDirector={cutInDirector} />
                     </div>
                   ) : null}
-                  {props.cutIns !== false ? (
-                    <div className="lp-layer lp-layer--cutin">
-                      <CutInOverlay session={session} voices={props.cutInVoices} director={cutInDirector} />
+                  {cutInMode !== 'off' ? (
+                    <div className="lp-layer lp-layer--cutin" hidden={hudBusy || accelerated}>
+                      <CutInOverlay
+                        blocked={blockStroke}
+                        mode={cutInMode}
+                        worldToScreen={props.worldToScreen}
+                        session={session}
+                        voices={props.cutInVoices}
+                        director={cutInDirector}
+                      />
                     </div>
                   ) : null}
                   <div className="lp-layer lp-layer--scene">

@@ -19,6 +19,7 @@ import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
+import { EPS } from './targets';
 
 /** Дистанция мгновенного обнаружения в конусе обзора (м) — «прямо перед носом». */
 export const INSTANT_REVEAL_DISTANCE = 2.5;
@@ -57,13 +58,13 @@ export function checkStealthPair(
   if (!activeStatusIds(target, content).has('hidden')) return false;
 
   const range = visionRangeOf(observer, content, draft);
-  if (range <= 0) return false;
+  const dist = flatDistance(observer.pos, atPos);
+  if (range <= 0 || dist > range + EPS) return false;
   if (isMagicallyUnseenBy(draft, observer, target, atPos, content)) return false;
   if (!isPointInVisionCone(map, observer, atPos, range, VISION_CONE_HALF_ANGLE, { state: draft, content })) {
     return false;
   }
 
-  const dist = flatDistance(observer.pos, atPos);
   if (dist < INSTANT_REVEAL_DISTANCE) {
     removeStatuses(draft, target.id, 'hidden', content, out);
     return true;
@@ -186,7 +187,7 @@ export function revealBySearch(
 
   for (const t of targets) {
     const dist = flatDistance(searcher.pos, t.pos);
-    if (dist > range + 1e-6) continue;
+    if (dist > range + EPS) continue;
     if (obscured(draft, content, searcher, t.pos, dist)) continue;
     if (isMagicallyUnseenBy(draft, searcher, t, t.pos, content)) continue;
     if (map && !hasLineOfSight(map, searcher.pos, t.pos)) continue;

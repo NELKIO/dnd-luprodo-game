@@ -21,8 +21,8 @@ import type { EntityId } from '../types/core';
 import type { GameEvent, RollMod } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { GameState } from '../types/state';
+import { type InitiativeOptions, matchesFieldOwner } from './fieldClock';
 import { insertSummon } from './summons';
-import { beginTurn } from './turns';
 
 /** One roll shared by the dancers, not a free, independently rolled, permanent aura. */
 function tandemFootwork(s: GameState, ids: EntityId[], content: ContentBundle, out: GameEvent[]) {
@@ -64,7 +64,7 @@ function tandemFootwork(s: GameState, ids: EntityId[], content: ContentBundle, o
 
 export function startCombat(
   s: GameState,
-  opts: { participants: EntityId[]; surprised?: EntityId[] },
+  opts: InitiativeOptions,
   content: ContentBundle,
   out: GameEvent[],
   map?: CompiledMap,
@@ -74,19 +74,30 @@ export function startCombat(
   runOp(s, { t: 'initiative', ...opts }, content, map, [], out, undefined, decideAiReaction);
 }
 
-export function initiativeIn(
-  s: GameState,
-  session: Session,
-  opts: { participants: EntityId[]; surprised?: EntityId[] },
-  out: GameEvent[],
-) {
-  const { content, map, decideAiReaction } = session;
+export function initiativeIn(s: GameState, session: Session, opts: InitiativeOptions, out: GameEvent[]) {
+  const { content } = session;
   const ids = [...new Set(opts.participants)].filter((id) => {
     const c = s.entities[id];
     return c && !c.summon && c.life.state !== 'dead' && !c.fled;
   });
   const surprise = ids.filter((id) => opts.surprised?.includes(id));
   if (!ids.length) reject('noCombatants');
+  const def = content.maps[s.mapId]?.field;
+  const weather = opts.field?.weather ?? def?.weather;
+  const owner = opts.field?.owner;
+  if (opts.field && !def) reject('invalidTarget');
+  if (weather && !def?.allowed.includes(weather)) reject('invalidTarget');
+  if (owner !== undefined) {
+    const c = s.entities[owner];
+    if (
+      !matchesFieldOwner(s, content, owner) ||
+      !ids.includes(owner) ||
+      c?.life.state !== 'alive' ||
+      c.controller !== 'ai' ||
+      c.faction !== 'hostile'
+    )
+      reject('invalidTarget');
+  }
   delete s.dialogue;
   delete s.paths;
   s.mode = 'combat';
@@ -170,6 +181,12 @@ export function initiativeIn(
   for (const c of Object.values(s.entities))
     if (c.summon && c.life.state !== 'dead' && !c.fled) insertSummon(s.combat, c);
   emit(s, out, { t: 'combatStarted', order: [...order], ...(surprise.length ? { surprise } : {}) });
+  if (opts.encounterId !== undefined) s.combat.encounterId = opts.encounterId;
+  if (weather !== undefined) {
+    const initial = { weather, ...(owner !== undefined ? { owner } : {}) };
+    s.combat.field = { ...initial, last20: 0, warnings: [], usedRound: {} };
+    emit(s, out, { t: 'fieldStarted', ...initial });
+  }
   if (content.statuses.notYetActed)
     for (const id of ids)
       applyStatus(
@@ -180,5 +197,5 @@ export function initiativeIn(
         content,
         out,
       );
-  beginTurn(s, content, out, map, true, 0, decideAiReaction);
+  // runOp opens round one after flushing initiative, also on replay.
 }

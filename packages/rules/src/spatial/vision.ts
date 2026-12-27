@@ -7,8 +7,9 @@
  * Ориентация `facing` (радианы вокруг Y): `0 → +Z`, `π/2 → +X`, `π → −Z`, `−π/2 → −X`.
  */
 import { absentFromMap, suppressed } from '../combat/antimagic';
-import { activeStatusIds, obscured, relationOf } from '../conditions/predicates';
-import { abilityMod, toMeters } from '../math/abilities';
+import { fogRange } from '../combat/fieldQueries';
+import { activeStatusIds, obscured, relationOf, senseRange } from '../conditions/predicates';
+import { abilityMod } from '../math/abilities';
 import { collectModifiers } from '../modifiers/collect';
 import { creaturePb, templateOf } from '../queries/creature';
 import type { ContentBundle } from '../types/content';
@@ -106,15 +107,6 @@ export function facingBetween(from: Vec3, to: Vec3): number | undefined {
 
 // ─── Дальность и чувства ──────────────────────────────────────────────────────
 
-function senseRange(state: GameState, c: Creature, content: ContentBundle, sense: 'blindsight' | 'truesight'): number {
-  let best = 0;
-  for (const s of templateOf(c, content)?.senses ?? []) if (s.sense === sense) best = Math.max(best, toMeters(s.range));
-  for (const { mod } of collectModifiers(state, c.id, content, { unconditionalOnly: true })) {
-    if (mod.m === 'sense' && mod.sense === sense) best = Math.max(best, toMeters(mod.range));
-  }
-  return best;
-}
-
 /** Подсвечена ли цель (`faerieFire` или тег `illuminated`). */
 export function isRevealedByLight(state: GameState, target: Creature, content: ContentBundle): boolean {
   if (activeStatusIds(target, content, state).has('faerieFire')) return true;
@@ -134,6 +126,12 @@ export function canSeeThroughHidden(
   target: Creature,
   atPos?: Vec3,
 ): boolean {
+  if (
+    state.combat?.field?.weather === 'fog' &&
+    activeStatusIds(target, content, state).has('hidden') &&
+    flatDistance(observer.pos, atPos ?? target.pos) > fogRange(state, content, observer) + EPS
+  )
+    return false;
   if (isRevealedByLight(state, target, content)) return true;
   const d = atPos ? creatureDistance(observer, { pos: atPos, size: target.size }) : creatureDistance(observer, target);
   const blind = senseRange(state, observer, content, 'blindsight');
@@ -176,7 +174,8 @@ export function visionRangeOf(c: Creature, content: ContentBundle, state?: GameS
   const tpl = templateOf(c, content);
   const percRank = c.proficiencies.skills.perception ?? 0;
   const percBonus = abilityMod(c.abilities.wis) + percRank * creaturePb(c, content);
-  if (percBonus >= 4) return EXTENDED_VISION_RANGE;
+  const cap = state ? fogRange(state, content, c) : Infinity;
+  if (percBonus >= 4) return Math.min(cap, EXTENDED_VISION_RANGE);
 
   if (
     KEEN_EYE_RE.test(c.templateId) ||
@@ -184,10 +183,10 @@ export function visionRangeOf(c: Creature, content: ContentBundle, state?: GameS
     tpl?.actions?.includes('multiattackRanged') ||
     (c.equipment.ranged !== undefined && c.equipment.mainHand === undefined)
   ) {
-    return EXTENDED_VISION_RANGE;
+    return Math.min(cap, EXTENDED_VISION_RANGE);
   }
 
-  return DEFAULT_VISION_RANGE;
+  return Math.min(cap, DEFAULT_VISION_RANGE);
 }
 
 // ─── 2D Raycast и полигон конуса обзора ──────────────────────────────────────

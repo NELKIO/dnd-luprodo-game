@@ -16,6 +16,10 @@ import {
   caravanAmbush,
   caravanOpening,
 } from './caravanChapter';
+import { ECHO_CREATURES, ECHO_DIALOGUES, ECHO_LOC_EN, ECHO_LOC_RU, ECHO_MAPS, ECHO_SCENARIOS } from './echoChapter';
+import fieldEn from './field.en.json';
+import fieldRu from './field.ru.json';
+import { FIELD_ACTIONS, FIELD_PROPS } from './fieldContent';
 import en from './loc.en.json';
 import ru from './loc.ru.json';
 import { academyHall } from './maps/academyHall';
@@ -450,7 +454,7 @@ const dialogues: DialogueDef[] = [
 export const campaignStage0: ContentPack = {
   id: PACK,
   records: {
-    creatures: [...party, ...npcs, ...CARAVAN_CREATURES, ...TOURNAMENT_CREATURES],
+    creatures: [...party, ...npcs, ...CARAVAN_CREATURES, ...TOURNAMENT_CREATURES, ...ECHO_CREATURES],
     items: [
       // «Щит наставника» (необычный): щит +2 и ещё +1 к КД.
       A.item('mentorShield', {
@@ -481,6 +485,7 @@ export const campaignStage0: ContentPack = {
     statuses: [...TOURNAMENT_STATUSES, caravanOpening],
     actions: [
       giveInspiration,
+      ...FIELD_ACTIONS,
       // Взрыв бочки с маслом: шар 3 м в точке бочки, спасбросок Ловкости Сл 13, 3d6 огнём, половина при успехе.
       A.action('oilBarrelBurst', {
         icon: 'explosion',
@@ -492,6 +497,7 @@ export const campaignStage0: ContentPack = {
       }),
     ],
     props: [
+      ...FIELD_PROPS,
       A.prop('gate', { passableWhenOpen: true }),
       A.prop('arch'),
       A.prop('barrel_oil', {
@@ -525,7 +531,7 @@ export const campaignStage0: ContentPack = {
       ]),
       ...CARAVAN_LOOT_TABLES,
     ],
-    dialogues: [...dialogues, ...CARAVAN_DIALOGUES, ...TOURNAMENT_DIALOGUES],
+    dialogues: [...dialogues, ...CARAVAN_DIALOGUES, ...TOURNAMENT_DIALOGUES, ...ECHO_DIALOGUES],
     maps: [
       { ...trialCourtyard, ...ORIGINAL },
       { ...academyHall, ...ORIGINAL },
@@ -533,6 +539,7 @@ export const campaignStage0: ContentPack = {
       { ...throneHall, ...ORIGINAL },
       { ...tournamentBridge, ...ORIGINAL },
       { ...caravanAmbush, ...ORIGINAL },
+      ...ECHO_MAPS,
     ],
     scenarios: [
       ...trialScenarios({
@@ -567,6 +574,7 @@ export const campaignStage0: ContentPack = {
       }),
       { ...CARAVAN_SCENARIO, ...ORIGINAL },
       { ...TOURNAMENT_SCENARIO, ...ORIGINAL },
+      ...ECHO_SCENARIOS,
     ],
   },
   // Безымянные противники среза — «отчисленные» и стражи оссуария: описания кампании вместо общих из SRD.
@@ -578,5 +586,8 @@ export const campaignStage0: ContentPack = {
       skeleton: { description: 'content.campaign-stage0.creature.skeleton.desc' },
     },
   },
-  loc: { ru: { ...ru, ...CARAVAN_LOC_RU }, en: { ...en, ...CARAVAN_LOC_EN } },
+  loc: {
+    ru: { ...ru, ...CARAVAN_LOC_RU, ...fieldRu, ...ECHO_LOC_RU },
+    en: { ...en, ...CARAVAN_LOC_EN, ...fieldEn, ...ECHO_LOC_EN },
+  },
 };

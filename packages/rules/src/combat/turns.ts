@@ -3,16 +3,19 @@ import { type AiReactionDecider, type Draft, reject } from '../context';
 import { emit } from '../events/emit';
 import { isBanished } from '../modifiers/collect';
 import { newTurnState } from '../pipeline/economy';
-import { roundStartRules, turnEndRules, turnStartRules } from '../pipeline/resolve';
+import { roundStartRules, runOp, turnEndRules, turnStartRules } from '../pipeline/resolve';
 import { cloneState } from '../pipeline/session';
 import { removeStatuses } from '../statuses/apply';
 import { endStatusesOnEvent } from '../statuses/tick';
+import { queueAfterVictory } from '../story/echoFlow';
 import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
+import type { Field20Continuation } from '../types/encounterField';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { CombatState, Creature, GameState } from '../types/state';
 import { awardXp } from '../world/progression';
+import { eligible, encounterHandlers, hasField20, planAdvance, type TurnDraft } from './fieldClock';
 import { despawnSummon } from './summons';
 
 const XP_BY_CR: Record<number, number> = {
@@ -41,8 +44,6 @@ const XP_BY_CR: Record<number, number> = {
   19: 22000,
   20: 25000,
 };
-
-type TurnDraft = Omit<Draft, 'map'> & { map?: CompiledMap };
 
 function originalFactionOf(c: Creature): Creature['faction'] {
   const dom = c.statuses.find((s) => typeof s.params?.origFaction === 'string');
@@ -73,6 +74,12 @@ export function checkCombatEnd(d: TurnDraft): boolean {
     endStatusesOnEvent(s, c.id, 'combatEnd', {}, content, out);
     if (c.life.state === 'alive' && !activeStatusIds(c, content).has('unconscious'))
       removeStatuses(s, c.id, 'prone', content, out);
+  }
+  if (battle.field) battle.field.warnings = [];
+  const id = battle.encounterId;
+  const scenario = s.scenarioId ? content.scenarios[s.scenarioId] : undefined;
+  if (result === 'victory' && id && scenario?.mapId === s.mapId && scenario.encounters[id]?.afterVictory) {
+    (encounterHandlers(content).queueAfterVictory ?? queueAfterVictory)(d, id);
   }
   delete s.combat;
   delete s.paths;
@@ -129,10 +136,12 @@ function blockSpan(state: GameState): BlockSpan {
 
   const indices: number[] = [];
   const doneIndices: number[] = [];
+  const divider = hasField20(b.field);
   const scan = (step: -1 | 1) => {
     const minI = step < 0 ? blockFloor : 0;
     for (let i = curIdx + step; i >= minI && i < b.order.length; i += step) {
       const entry = b.order[i];
+      if (divider && entry && curEntry && entry.initiative >= 20 !== curEntry.initiative >= 20) break;
       const e = entry ? state.entities[entry.entityId] : undefined;
       if (!e || e.fled || e.life.state === 'dead') {
         if (entry && doneSet.has(entry.entityId)) doneIndices.push(i);
@@ -209,6 +218,55 @@ function activateGroupActor(
   beginTurn(s, content, out, map, false, hops, decideAiReaction);
 }
 
+function runField20(d: TurnDraft, continuation: Field20Continuation): void {
+  const op = { t: 'field20', round: continuation.round, continuation } as const;
+  if (runOp(d.s, op, d.content, d.map, [], d.out, undefined, d.decideAiReaction) === 'continue')
+    finishField20(d, continuation);
+}
+
+/** Re-read the live order after damage or replay. No turnEnd, legendary attack or round tick here. */
+export function finishField20(d: TurnDraft, continuation: Field20Continuation): void {
+  const b = d.s.combat;
+  if (!b || d.s.pendingReaction || b.round !== continuation.round || b.field?.last20 !== b.round || checkCombatEnd(d))
+    return;
+  const low =
+    continuation.next === 'low' ? b.order.findIndex((e) => e.initiative < 20 && eligible(d.s, e.entityId)) : -1;
+  if (low >= 0) {
+    b.index = low;
+    beginTurn(d.s, d.content, d.out, d.map, false, continuation.hops, d.decideAiReaction);
+    return;
+  }
+  b.round++;
+  b.index = 0;
+  openRound(d, continuation.hops);
+}
+
+/** First activation is outside the initiative replay boundary, including on an initiative resume. */
+export function openRound(d: TurnDraft, hops = 0): void {
+  const { s, content, out, map, decideAiReaction } = d;
+  const b = s.combat;
+  if (!b || s.pendingReaction) return;
+  for (const c of Object.values(s.entities))
+    if (c.summon?.expiresAtRound !== undefined && c.summon.expiresAtRound <= b.round)
+      despawnSummon(s, c.id, content, out);
+  emit(s, out, { t: 'roundStarted', round: b.round });
+  roundStartRules(s, out, content);
+  if (b.field) encounterHandlers(content).onRoundStart?.(d);
+  if (hasField20(b.field)) {
+    b.index = b.order.findIndex((e) => eligible(s, e.entityId));
+    const first = b.order[b.index];
+    if (!first) {
+      if (checkCombatEnd(d)) return;
+      reject('noCombatants');
+    }
+    if (first.initiative < 20 && b.field?.last20 !== b.round) {
+      runField20(d, { round: b.round, phase: 'beforeFirst', next: 'low', hops });
+      return;
+    }
+  }
+  beginTurn(s, content, out, map, false, hops, decideAiReaction);
+}
+
 export function beginTurn(
   s: GameState,
   content: ContentBundle,
@@ -220,17 +278,13 @@ export function beginTurn(
 ): void {
   const b = s.combat;
   if (!b) return;
-  if (newRound)
-    for (const c of Object.values(s.entities))
-      if (c.summon?.expiresAtRound !== undefined && c.summon.expiresAtRound <= b.round)
-        despawnSummon(s, c.id, content, out);
+  if (newRound) {
+    openRound({ s, content, out, ...(map ? { map } : {}), ...(decideAiReaction ? { decideAiReaction } : {}) }, hops);
+    return;
+  }
   const actor = b.order[b.index]?.entityId;
   if (!actor) reject('noCombatants');
   const startedAlive = s.entities[actor]?.life.state === 'alive' && !s.entities[actor]?.fled;
-  if (newRound) {
-    emit(s, out, { t: 'roundStarted', round: b.round });
-    roundStartRules(s, out, content);
-  }
   b.turn = newTurnState(s, actor, content, b.turn);
   emit(s, out, { t: 'turnStarted', actor });
   const startStatus = turnStartRules(s, actor, content, map, out, decideAiReaction);
@@ -302,17 +356,19 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
     delete b.groupDone;
   }
 
-  const previousRound = b.round;
-  for (let i = 0; i < b.order.length; i++) {
-    b.index = (b.index + 1) % b.order.length;
-    if (b.index === 0) b.round++;
-    const entry = b.order[b.index];
-    const c = entry && s.entities[entry.entityId];
-    if (!c || c.fled || c.life.state === 'dead') continue;
-    beginTurn(s, content, out, map, b.round !== previousRound, hops, decideAiReaction);
+  const plan = planAdvance(s);
+  if (!plan) reject('noCombatants');
+  if (plan.field20) {
+    runField20(d, { round: b.round, phase: 'afterHigh', next: plan.field20, hops });
     return;
   }
-  reject('noCombatants');
+  b.index = plan.index;
+  if (plan.wrapped) {
+    b.round++;
+    openRound(d, hops);
+    return;
+  }
+  beginTurn(s, content, out, map, false, hops, decideAiReaction);
 }
 
 export function endTurn(d: Draft, actor: string): void {

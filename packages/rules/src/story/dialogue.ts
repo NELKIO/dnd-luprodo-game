@@ -9,6 +9,7 @@ import type { Command } from '../types/commands';
 import type { DialogueDef, DialogueNode, DialogueOption } from '../types/content';
 import type { GameEventBody, RollBreakdown } from '../types/events';
 import type { DialogueState } from '../types/state';
+import { canSpeak } from './echoFlow';
 import { applyStoryEffects } from './storyEffects';
 
 type DialogueOp = Extract<GameEventBody, { t: 'dialogue' }>['op'];
@@ -18,6 +19,15 @@ function event(d: Draft, dialogue: DialogueState, op: DialogueOp, payload?: unkn
 }
 function visible(d: Draft, dialogue: DialogueState, option: DialogueOption): boolean {
   const { actor, npc } = dialogue;
+  // As in the VM, evaluate the actual speaker, never a cached presence flag.
+  const next = d.content.dialogues[dialogue.dialogueId]?.nodes[option.next];
+  if (
+    d.s.scenarioId?.startsWith('stage0-echo-') &&
+    next?.kind === 'line' &&
+    next.speaker.startsWith('teamA_') &&
+    !canSpeak(d.s, next.speaker)
+  )
+    return false;
   const los = lineOfSightFn(d.s, d.map);
   return (
     !option.if ||
@@ -75,6 +85,14 @@ function enter(d: Draft, dialogue: DialogueState, next: string): void {
     dialogue.nodeId = next;
     switch (node.kind) {
       case 'line':
+        if (
+          s.scenarioId?.startsWith('stage0-echo-') &&
+          node.speaker.startsWith('teamA_') &&
+          !canSpeak(s, node.speaker)
+        ) {
+          next = node.next;
+          break;
+        }
         event(d, dialogue, 'line', { speaker: node.speaker, text: node.text });
         return;
       case 'choice':

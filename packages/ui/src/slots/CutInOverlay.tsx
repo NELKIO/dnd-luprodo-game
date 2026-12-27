@@ -1,33 +1,38 @@
-/**
- * Аниме-врезка (cut-in) поверх 3D-боя (D18): диагональная лента с портретом, названием приёма и боевой фразой.
- * Появляется на старте пакета подачи (`session.presentation`, `phase === 'start'` — синхронно с анимацией, как
- * `FloatingText`), не перехватывает ввод (`pointer-events: none`) и скрыта от вспомогательных технологий
- * (`aria-hidden`: то же сообщает журнал боя). Логика отбора и очереди — `cutIn.ts`.
- */
+/** The queue owns contact time. React only paints, never holds up a turn. */
 import type { GameSession } from '@luprodo/game';
 import { type CSSProperties, memo, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useArt } from '../art';
 import { PortraitImg } from '../components/Art';
 import { useT } from '../i18n/useT';
-import { CutInDirector, type CutInItem, type CutInVoiceRegistry, extractCutIns } from './cutIn';
+import type { WorldToScreen } from '../types';
+import { CutInDirector, type CutInItem, type CutInMode, type CutInVoiceRegistry, extractCutIns } from './cutIn';
+import './cutInWave3.css';
 
 export interface CutInOverlayProps {
   session: GameSession;
-  /** Личные реплики героев (по `templateId` / `modelKey`). */
-  voices?: CutInVoiceRegistry | undefined;
-  /** Внешний режиссёр (тесты, общий для нескольких оверлеев); по умолчанию — свой. */
-  director?: CutInDirector | undefined;
+  voices?: CutInVoiceRegistry;
+  director?: CutInDirector;
+  mode?: CutInMode;
+  worldToScreen?: WorldToScreen;
+  blocked?(): boolean;
 }
 
-/** Разметка одной врезки (без подписок): удобно для галереи и тестов. */
-export function CutInBanner(props: { item: CutInItem }) {
+export function CutInBanner({ item }: { item: CutInItem }) {
   const t = useT();
-  const { item } = props;
   const name = t(item.actorName);
+  const [x, y] = item.eyesUV ?? [0.5, 0.28];
   return (
     <div
-      className={`lp-cutin is-${item.kind} is-${item.accent}`}
+      className={`lp-cutin is-${item.kind} is-${item.accent} lp-stroke`}
       data-cutin={item.kind}
-      style={{ '--cutin-dur': `${item.durationMs}ms` } as CSSProperties}
+      data-profile={item.profile ?? 'minor'}
+      data-signature={item.signature}
+      data-direction={item.direction}
+      data-level={item.level}
+      data-lane={item.lane}
+      data-crit={item.crit}
+      data-smite={item.smite}
+      style={{ '--cutin-dur': `${item.durationMs}ms`, '--eyes': `${100 * x}% ${100 * y}%` } as CSSProperties}
     >
       <div className="lp-cutin__band">
         <span className="lp-cutin__lines" />
@@ -36,6 +41,7 @@ export function CutInBanner(props: { item: CutInItem }) {
         <div className="lp-cutin__portrait">
           <PortraitImg portrait={item.portrait} name={name} className="lp-cutin__img" />
         </div>
+        <span className="lp-stroke__mark" />
         <div className="lp-cutin__text">
           {item.badge ? <span className="lp-cutin__badge">{t(item.badge)}</span> : null}
           <span className="lp-cutin__title">{t(item.title)}</span>
@@ -47,44 +53,102 @@ export function CutInBanner(props: { item: CutInItem }) {
   );
 }
 
-/**
- * Подписка оверлея на подачу событий и смену состояния сессии: сбрасывает устаревшие врезки при откате `seq`
- * (загрузка сохранения, прыжок к контрольной точке) или выходе из боя (кроме врезки самого завершения боя).
- */
+interface Binding {
+  mode?: CutInMode;
+  blocked?(): boolean;
+  prepare?(item: CutInItem): void;
+  project?: WorldToScreen;
+}
+
 export function bindCutInSession(
-  session: Pick<GameSession, 'getState' | 'subscribe' | 'content'> & {
-    presentation: Pick<GameSession['presentation'], 'subscribe'>;
-  },
+  session: Pick<GameSession, 'getState' | 'subscribe' | 'content'> &
+    Partial<Pick<GameSession, 'live' | 'input'>> & {
+      presentation: Pick<GameSession['presentation'], 'subscribe'>;
+    },
   director: CutInDirector,
   getVoices?: () => CutInVoiceRegistry | undefined,
+  options: Binding = {},
 ): () => void {
   let lastSeq = session.getState().seq;
-  const combatEndIds = new Set<string>();
-  const offPres = director.bind(session.presentation, (events) => {
-    const voices = getVoices?.();
-    const items = extractCutIns(events, session.getState(), session.content, voices ? { voices } : {});
-    if (events.some((e) => e.t === 'combatEnded')) {
-      for (const item of items) combatEndIds.add(item.id);
-    }
-    return items;
-  });
-  const offState = session.subscribe((state) => {
-    const seqDropped = state.seq < lastSeq;
-    lastSeq = state.seq;
-    if (seqDropped) {
-      combatEndIds.clear();
-      director.reset();
-      return;
-    }
-    if (state.mode !== 'combat') {
-      const cur = director.get();
-      if (!cur || !combatEndIds.has(cur.id)) {
-        combatEndIds.clear();
-        director.reset();
+  const generation = () => ('generation' in session.presentation ? session.presentation.generation : undefined);
+  let lastGeneration = generation();
+  let finalId: string | undefined;
+  let playedRound: number | undefined;
+  let packetRound = session.getState().combat?.round;
+  let finishRound: number | undefined;
+  const blocked = () => {
+    const state = session.getState();
+    return (
+      options.blocked?.() ||
+      !!state.pendingReaction ||
+      !!state.dialogue ||
+      state.mode === 'dialogue' ||
+      session.input?.mode.kind === 'targeting'
+    );
+  };
+  const reset = () => {
+    finalId = playedRound = finishRound = undefined;
+    packetRound = session.getState().combat?.round;
+    director.reset();
+  };
+  const checkGeneration = () => {
+    if (generation() !== lastGeneration) reset();
+    lastGeneration = generation();
+  };
+  const offPres = director.bind(
+    session.presentation,
+    (events) => {
+      checkGeneration();
+      const state = session.getState();
+      if (events.some((e) => e.t === 'combatStarted')) reset();
+      finalId = undefined;
+      if (blocked()) return [];
+      packetRound = state.combat?.round ?? packetRound;
+      const items = extractCutIns(events, state, session.content, { voices: getVoices?.(), mode: options.mode });
+      const top = items[0];
+      if (
+        !top ||
+        (top.profile &&
+          packetRound !== undefined &&
+          (top.profile === 'bossFinish' ? finishRound : playedRound) === packetRound)
+      )
+        return [];
+      finalId = events.some((e) => e.t === 'combatEnded') ? top.id : undefined;
+      options.prepare?.(top);
+      return items;
+    },
+    (item) => {
+      if (blocked() || generation() !== lastGeneration) return;
+      const project = options.project;
+      if (project) {
+        const point = (id: string) => {
+          const p = session.live?.get(id)?.pos;
+          return p && project({ ...p, y: p.y + 1.9 });
+        };
+        const from = point(item.actorId);
+        const to = item.target ? point(item.target) : undefined;
+        if (!from?.visible || (item.target && !to?.visible)) return;
+        const reverse = to ? to.x < from.x : item.kind === 'reaction';
+        item.direction = reverse ? 'left' : 'right';
+        const h = globalThis.innerHeight || 1;
+        const occupied = (low: number, high: number) =>
+          [from, to].some((p) => p?.visible && p.y / h > low && p.y / h < high);
+        if (occupied(0.13, 0.37)) {
+          if (occupied(0.47, 0.71)) return;
+          item.lane = 'lower';
+        }
       }
-    } else if (combatEndIds.size > 0) {
-      combatEndIds.clear();
-    }
+      if (director.offer(item) && item.profile) {
+        playedRound = packetRound;
+        if (item.profile === 'bossFinish') finishRound = packetRound;
+      }
+    },
+  );
+  const offState = session.subscribe((state) => {
+    checkGeneration();
+    if (state.seq < lastSeq || (state.mode !== 'combat' && !finalId)) reset();
+    else if (blocked()) director.reset();
+    lastSeq = state.seq;
   });
   return () => {
     offPres();
@@ -93,23 +157,32 @@ export function bindCutInSession(
 }
 
 export const CutInOverlay = memo(function CutInOverlay(props: CutInOverlayProps) {
-  const { session } = props;
+  const { session, mode, worldToScreen, blocked } = props;
   const [own] = useState(() => new CutInDirector());
   const director = props.director ?? own;
   const voices = useRef(props.voices);
   voices.current = props.voices;
-
+  const art = useArt();
+  const portraits = useRef(art);
+  portraits.current = art;
   useEffect(() => {
-    const off = bindCutInSession(session, director, () => voices.current);
+    const off = bindCutInSession(session, director, () => voices.current, {
+      mode,
+      project: worldToScreen,
+      blocked,
+      prepare(item) {
+        const url = portraits.current.portrait(item.portrait);
+        if (url && typeof Image !== 'undefined') new Image().src = url;
+      },
+    });
     return () => {
       off();
-      if (director === own) director.dispose();
+      director.reset();
     };
-  }, [session, director, own]);
-
+  }, [session, director, mode, worldToScreen, blocked]);
   const item = useSyncExternalStore(director.subscribe, director.get, director.get);
   return (
-    <div className="lp-cutins" aria-hidden="true">
+    <div className="lp-cutins lp-strokes" aria-hidden="true">
       {item ? <CutInBanner key={item.id} item={item} /> : null}
     </div>
   );

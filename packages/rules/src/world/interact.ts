@@ -43,6 +43,11 @@ export function interact(d: Draft, { actor, verb, target }: Extract<Command, { t
     return;
   }
   const { prop } = target;
+  if (content.maps[s.mapId]?.field?.devices.some((device) => device.prop === prop)) {
+    if (verb !== 'use' || !s.combat?.field) reject('invalidTarget');
+    runOp(s, { t: 'device', actor, prop }, content, map, [], out, undefined, d.decideAiReaction);
+    return;
+  }
   const def = map.def.props.find((p) => p.id === prop);
   const pos = s.pickups?.[prop] ?? def?.pos;
   const st = s.props[prop];

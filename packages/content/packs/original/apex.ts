@@ -59,7 +59,7 @@ export const apexActions = [
     icon: 'seraph-longbow',
     targeting: target(150),
     resolution: { kind: 'attack', attack: 'rangedWeapon' },
-    outcomes: { onHit: [damage('piercing', '2d8+5'), damage('radiant', '6d8')] },
+    outcomes: { onHit: [damage('piercing', '2d8+5'), damage('radiant', '3d8')] },
   }),
   nova('searingBurst', 'dex', damage('fire', '4d6'), damage('radiant', '4d6')),
   A.action('epicTeleport', {

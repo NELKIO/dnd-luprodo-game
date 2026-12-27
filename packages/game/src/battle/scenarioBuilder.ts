@@ -9,6 +9,7 @@ import {
   flatDistance,
   footprintRadius,
   type GameEvent,
+  hasLineOfSight,
   type MapDef,
   type MapSpawn,
   type ScenarioDef,
@@ -49,7 +50,33 @@ function placeTeams(
   const hints = { alpha: spawnHints(map.def, 'alpha'), beta: spawnHints(map.def, 'beta') };
   const index = { alpha: 0, beta: 0 };
   const cell = map.def.cell;
-  function findCell(origin: Vec3, radius: number) {
+  // A wagon can isolate a perfectly legal Large spawn from every melee position.
+  // Check approach cells, not occupied hero centres or the much smaller hero radius.
+  function canEngage(pos: Vec3, radius: number) {
+    for (const hero of taken.slice(0, index.alpha)) {
+      for (const [dx, dz] of [
+        [1, 0],
+        [0, -1],
+        [0, 1],
+        [-1, 0],
+        [1, 1],
+        [1, -1],
+        [-1, 1],
+        [-1, -1],
+      ] as const) {
+        const offset = radius + hero.radius + 0.5;
+        const x = hero.pos.x + dx * offset,
+          z = hero.pos.z + dz * offset;
+        if (x < 0 || z < 0 || x >= map.def.size.w || z >= map.def.size.d) continue;
+        const target = { x, z, y: map.height[Math.floor(z / cell) * map.cols + Math.floor(x / cell)] ?? 0 };
+        if (taken.some((other) => flatDistance(target, other.pos) < radius + other.radius)) continue;
+        if (Math.hypot(flatDistance(target, hero.pos) - radius - hero.radius, target.y - hero.pos.y) > 3) continue;
+        if (hasLineOfSight(map, target, hero.pos) && findPath(map, pos, target, { radius })) return true;
+      }
+    }
+    return false;
+  }
+  function findCell(origin: Vec3, radius: number, checkApproach: boolean) {
     const col = Math.floor(origin.x / cell),
       row = Math.floor(origin.z / cell);
     for (let ring = 0; ring <= Math.max(map.cols, map.rows); ring++) {
@@ -70,6 +97,7 @@ function placeTeams(
           // Require connectivity for the smaller combatant; the candidate's own
           // clearance was already checked above.
           if (anchor && !findPath(map, anchor.pos, pos, { radius: Math.min(radius, anchor.radius) })) continue;
+          if (checkApproach && !canEngage(pos, radius)) continue;
           taken.push({ pos, radius });
           return pos;
         }
@@ -83,18 +111,28 @@ function placeTeams(
     // The regular bridge deliberately starts Beta farther back. Mirror the first four
     // lanes for the tournament; retain the two tower slots for larger PvE encounters.
     const opposite = bell && !alpha ? hints.alpha[index.beta - 1]?.pos : undefined;
-    const origin = opposite
+    let origin = opposite
       ? { ...opposite, x: map.def.size.w - opposite.x, z: map.def.size.d - opposite.z }
       : (hint?.pos ?? { x: map.def.size.w / 2, z: map.def.size.d * (alpha ? 0.15 : 0.85), y: 0 });
     const entityTemplate = templates.get(slotId);
     const template = entityTemplate && content.creatures[entityTemplate];
     if (!template || !entityTemplate) throw new Error('battle.noTemplate');
+    const radius = footprintRadius(template.size);
+    const caravan = !alpha && radius >= 1 && map.def.id === 'caravanAmbush';
+    if (caravan && index.beta === 1) origin = { x: 21.75, y: 0, z: 14.25 };
+    if (!alpha && radius >= 1.5) {
+      if (map.def.id === 'academyHall' && index.beta === 5) origin = { x: 4.25, y: 3, z: 31.75 };
+      // The oil barrels at both tower exits narrow the stairs below Huge clearance.
+      if (map.def.id === 'astralBridge' && index.beta >= 5) {
+        origin = { x: 37.25, y: 0, z: index.beta === 5 ? 25.75 : 8.25 };
+      }
+    }
     return {
       id: slotId,
       entityTemplate,
       faction: alpha ? 'party' : 'hostile',
       facing: hint?.facing ?? (alpha ? 0 : Math.PI),
-      pos: findCell(origin, footprintRadius(template.size)),
+      pos: findCell(origin, radius, caravan),
     };
   });
 }
@@ -165,7 +203,15 @@ export function buildBattleScenario(config: BattleConfig, packs: readonly string
       const id = `battle:${slotId}`;
       const name = display ? `battle.${slotId}.name` : template.name;
       if (display) content.loc.en[name] = content.loc.ru[name] = display;
-      content.creatures[id] = { ...template, id, name, ...(appearance ? { portrait: appearance.portraitId } : {}) };
+      content.creatures[id] = {
+        ...template,
+        id,
+        name,
+        ...(source.kind === 'template'
+          ? { tags: [`sourceTemplate:${source.templateId}`, ...(template.tags ?? [])] }
+          : {}),
+        ...(appearance ? { portrait: appearance.portraitId } : {}),
+      };
       templates.set(slotId, id);
     } else templates.set(slotId, template.id);
   }
@@ -200,7 +246,16 @@ export function buildBattleScenario(config: BattleConfig, packs: readonly string
   const events: GameEvent[] = [];
   if (config.aiDifficulty) state.flags['battle.aiDifficulty'] = config.aiDifficulty;
   if (config.objective) Object.assign(state.flags, bellFlags(config.objective, map));
-  startCombat(state, { participants: slots.map((s) => s.slotId) }, content, events, map);
+  const ownerTemplate = arena.field?.lair?.ownerTemplate;
+  const owner =
+    config.field?.lair && ownerTemplate
+      ? config.beta.find(
+          (slot) =>
+            slot.controller === 'ai' && slot.source.kind === 'template' && slot.source.templateId === ownerTemplate,
+        )?.slotId
+      : undefined;
+  const field = arena.field && { weather: config.field?.weather ?? arena.field.weather, ...(owner ? { owner } : {}) };
+  startCombat(state, { participants: slots.map((s) => s.slotId), ...(field ? { field } : {}) }, content, events, map);
   if (config.objective) state.flags['bell.controller'] = bellController(state, content);
   return { state, content, map, events, appearances };
 }

@@ -296,6 +296,8 @@ export function resolveHeroes(content: ContentBundle): HeroInfo[] {
   const cached = heroCache.get(content);
   if (cached) return cached;
   const result = listAvailableHeroes(content)
+    // Dated expedition copies share names and portraits with the four base heroes.
+    .filter((h) => !/^echo\d+_/.test(h.templateId))
     .map((h) => {
       const meta = HERO_META_MAP.get(h.templateId);
       return {
@@ -491,6 +493,7 @@ export function applyArena(
     beta: config.beta.slice(0, caps.beta),
   };
   if (!canPlayBell(next)) delete next.objective;
+  if (config.arenaId !== arenaId) delete next.field;
   if (opts?.autoMatchBeta && next.alpha.length > 0) {
     return autoMatchBetaTeam(next, content, { variation: 0 });
   }
@@ -512,6 +515,7 @@ export function applyBattleMode(config: BattleConfig, mode: BattleMode): BattleC
     })),
   };
   if (!canPlayBell(next)) delete next.objective;
+  if (mode === 'pvp' && next.field?.lair) next.field = { ...next.field, lair: false };
   return next;
 }
 
@@ -532,6 +536,7 @@ type TacticalBucket = 'frontline' | 'ranged' | 'caster' | 'beast' | 'rival';
 
 interface AutoEnemyCandidate {
   templateId: string;
+  legendary: number;
   cr: number;
   effectiveCr: number;
   hp: number;
@@ -574,8 +579,73 @@ const AUTO_THEMES: readonly AutoTheme[] = [
   AUTO_THEME_MAP.rivals,
 ] as const;
 
-/** Тематические пулы противников для всех 6 арен (все ID соответствуют реальным шаблонам в `content.creatures`, включая боссов CR 8–16). */
+export const FIELD_PRESETS: Readonly<Record<string, string>> = {
+  floodedArchive: 'obsidianRoost',
+  skyOrrery: 'tempestCourt',
+  eclipseForge: 'eclipseThrone',
+};
+
+export function lairOwnerSlot(config: BattleConfig, content: ContentBundle) {
+  const id = content.maps[config.arenaId]?.field?.lair?.ownerTemplate;
+  if (config.mode === 'pvp' || !id) return undefined;
+  return config.beta.find((s) => s.controller === 'ai' && s.source.kind === 'template' && s.source.templateId === id);
+}
+
+/** Тематические пулы противников для девяти арен. */
 export const ARENA_ENEMY_PROFILES: Readonly<Record<string, ArenaEnemyProfile>> = {
+  floodedArchive: {
+    templateIds: [
+      'youngObsidianDragon',
+      'royalGuard',
+      'astralDreadKnight',
+      'eclipseArchmage',
+      'battleMage',
+      'skeletonArcher',
+      'skeleton',
+      'spellbreakerKnight',
+      'abyssalArchmage',
+      'archmageOfEclipse',
+      'dreadLichSovereign',
+      'imperialEclipseEmperor',
+    ],
+    preferredThemes: ['arcane', 'vanguard', 'rivals', 'pack'],
+  },
+  skyOrrery: {
+    templateIds: [
+      'stormTempestGiant',
+      'arcaneArchon',
+      'solarSeraph',
+      'abyssalBalorOverlord',
+      'eclipseGrandWarlock',
+      'eclipsePaladin',
+      'astralDreadKnight',
+      'eclipseArchmage',
+      'spellbreakerKnight',
+      'scout',
+      'goblinArcher',
+      'battleMage',
+      'royalGuard',
+    ],
+    preferredThemes: ['vanguard', 'arcane', 'pack', 'rivals'],
+  },
+  eclipseForge: {
+    templateIds: [
+      'imperialEclipseEmperor',
+      'titanIronGolem',
+      'dreadLichSovereign',
+      'eclipsePaladin',
+      'usurperKing',
+      'royalGuard',
+      'highInquisitor',
+      'astralDreadKnight',
+      'spellbreakerKnight',
+      'battleMage',
+      'banditBruiser',
+      'bandit',
+      'scout',
+    ],
+    preferredThemes: ['vanguard', 'rivals', 'arcane', 'pack'],
+  },
   academyHall: {
     templateIds: [
       'imperialEclipseEmperor',
@@ -839,6 +909,7 @@ function collectAutoEnemyPool(content: ContentBundle): AutoEnemyCandidate[] {
 
     pool.push({
       templateId: e.templateId,
+      legendary: e.template.resources?.legendaryActions?.max ?? 0,
       cr: e.cr,
       effectiveCr,
       hp: e.hp,
@@ -857,6 +928,8 @@ function measureAlphaStrength(slots: readonly CombatantSlot[], content: ContentB
   let totalPower = 0;
   let totalHp = 0;
   let totalLevel = 0;
+  let moderate = 0,
+    high = 0;
   for (const slot of slots) {
     const st = slotStats(slot, content);
     const rawLevel =
@@ -872,10 +945,14 @@ function measureAlphaStrength(slots: readonly CombatantSlot[], content: ContentB
     totalPower += (HERO_LEVEL_POWER[level] ?? 1.5) * (0.82 + 0.18 * hpRatio) * acAdj;
     totalHp += Number.isFinite(st.hp) ? st.hp : 0;
     totalLevel += level;
+    moderate += MODERATE_XP[level] ?? 0;
+    high += HIGH_XP[level] ?? 0;
   }
   const count = slots.length;
   return {
     count,
+    moderate,
+    high,
     totalPower,
     totalHp,
     avgLevel: count > 0 ? totalLevel / count : 1,
@@ -933,37 +1010,63 @@ function arenaAffinityBonus(
 const ENCOUNTER_XP = [
   10, 200, 450, 700, 1100, 1800, 2300, 2900, 3900, 5000, 5900, 7200, 8400, 10000, 11500, 13000, 15000,
 ];
+// SRD 5.2.1: add each hero's own allowance, including in mixed-level parties.
+const MODERATE_XP = [0, 75, 150, 225, 375, 750, 1000, 1300, 1700, 2000, 2300, 2900, 3700, 4200, 4900, 5400, 6100];
+const HIGH_XP = [0, 100, 200, 400, 500, 1100, 1400, 1700, 2100, 2600, 3100, 4100, 4700, 5400, 6200, 7800, 9800];
+
+export function encounterBudget(config: BattleConfig, content: ContentBundle) {
+  const { high, moderate } = measureAlphaStrength(config.alpha, content);
+  let xp = 0;
+  for (const { source } of config.beta) {
+    if (source.kind !== 'template') continue;
+    const t = content.creatures[source.templateId];
+    if (!t) continue;
+    const cr = t.cr || (t.classes?.reduce((sum, c) => sum + c.level, 0) ?? 0) * 0.55;
+    xp += t.xp || ENCOUNTER_XP[Math.ceil(cr)] || 0;
+  }
+  return { high, moderate, xp };
+}
+
 function highLevelEncounter(
   pool: AutoEnemyCandidate[],
-  level: number,
-  count: number,
+  alpha: ReturnType<typeof measureAlphaStrength>,
   cap: number,
   profile: Set<string> | null,
   variation: number,
 ) {
-  // 2024 moderate encounter budgets per hero (14/15/16). No headcount multiplier.
-  let budget = count * (level === 14 ? 4900 : level === 15 ? 5400 : 6100);
+  const level = Math.floor(alpha.avgLevel);
+  let budget = alpha.moderate;
   const xp = (e: AutoEnemyCandidate) => ENCOUNTER_XP[Math.ceil(e.effectiveCr)] ?? Infinity;
   const preferred = (e: AutoEnemyCandidate) => Number(profile?.has(e.templateId) ?? false);
-  const candidates = pool.filter((e) => e.cr > 0 && e.cr <= level && xp(e) <= budget);
-  const leaders = candidates.filter((e) => e.cr >= 10).sort((a, b) => b.cr - a.cr || preferred(b) - preferred(a));
-  const best = leaders[0];
+  const candidates = pool
+    .filter((e) => e.cr >= 1 && e.cr <= level && xp(e) <= budget && e.legendary <= 3)
+    .sort((a, b) => b.cr - a.cr || preferred(b) - preferred(a));
+  const best = candidates[0];
   if (!best) return [];
-  const peers = leaders.filter((e) => e.cr === best.cr && preferred(e) === preferred(best));
+  // Rotate through the upper band before buying escorts. Duos can afford a lower lead.
+  const peers = candidates.filter((e) =>
+    level >= 14
+      ? e.cr === best.cr && preferred(e) === preferred(best)
+      : e.cr >= Math.min(best.cr, Math.max(8, best.cr - 2)),
+  );
   const boss = peers[variation % peers.length] ?? best;
   const chosen = [boss];
   budget -= xp(boss);
-  const size = Math.min(cap, count, 5);
+  let legendary = boss.legendary;
+  const size = Math.min(cap, alpha.count, 5);
   while (chosen.length < size && budget > 0) {
     const target = budget / (size - chosen.length);
     const score = (e: AutoEnemyCandidate) => Math.abs(xp(e) - target) - preferred(e) * target * 0.35;
     const escorts = candidates
-      .filter((e) => e.cr >= 1 && e.cr <= 9 && xp(e) <= budget && !chosen.includes(e))
+      .filter(
+        (e) => e.cr <= Math.min(9, level - 1) && xp(e) <= budget && !chosen.includes(e) && legendary + e.legendary <= 3,
+      )
       .sort((a, b) => score(a) - score(b));
     const next = escorts[variation % Math.min(3, escorts.length)] ?? escorts[0];
     if (!next) break;
     chosen.push(next);
     budget -= xp(next);
+    legendary += next.legendary;
   }
   return chosen;
 }
@@ -999,13 +1102,13 @@ export function autoMatchBetaTeam(
     };
 
   const isSoloHigh = alpha.count === 1 && alpha.avgLevel >= 5;
-  if (alpha.count >= 2 && alpha.avgLevel >= 13.5) {
-    const high = highLevelEncounter(pool, Math.round(alpha.avgLevel), alpha.count, betaCap, profileSet, normVariant);
-    if (high.length) return withAutoEnemies(config, high, normVariant);
+  if (alpha.count >= 2 && alpha.avgLevel >= 8) {
+    const high = highLevelEncounter(pool, alpha, betaCap, profileSet, normVariant);
+    return withAutoEnemies(config, high, normVariant);
   }
-  const targetPower = isSoloHigh ? alpha.totalPower * 0.85 : alpha.totalPower;
+  const targetPower = alpha.totalPower;
 
-  // Потолок одиночного врага: не даём L1–2 погибнуть с одного удара, не перекручиваем соло-дуэль и не выпускаем боссов CR 11–12 против L5–10.
+  // Уровни 1–7 и соло: ограничиваем ПО отдельного врага до сравнения силы.
   const maxSingleCr =
     alpha.avgLevel <= 1.35
       ? 0.5
@@ -1013,39 +1116,28 @@ export function autoMatchBetaTeam(
         ? 1.1
         : isSoloHigh
           ? Math.max(4, Math.floor(alpha.avgLevel * 0.78))
-          : alpha.avgLevel < 8.5
-            ? Math.max(5, Math.floor(alpha.avgLevel))
-            : alpha.avgLevel < 10.5
-              ? 10
-              : alpha.avgLevel < 12.5
-                ? 12
-                : alpha.avgLevel < 14.5
-                  ? 14
-                  : Math.round(alpha.avgLevel);
-  const minPreferredCr = isSoloHigh
-    ? Math.max(0, Math.floor(alpha.avgLevel * 0.45))
-    : alpha.avgLevel >= 14.5
-      ? 11
-      : alpha.avgLevel >= 12.5
-        ? 9
-        : alpha.avgLevel >= 10.5
-          ? 7
-          : alpha.avgLevel >= 8.5
-            ? 5
-            : alpha.avgLevel >= 6.5
-              ? 2
-              : alpha.avgLevel >= 4.2
-                ? 1
-                : alpha.avgLevel >= 3.2
-                  ? 0.5
-                  : 0;
+          : Math.max(5, Math.floor(alpha.avgLevel));
+  const minPreferredCr = alpha.avgLevel >= 6.5 ? 2 : alpha.avgLevel >= 4.2 ? 1 : alpha.avgLevel >= 3.2 ? 0.5 : 0;
 
   let eligible = pool.filter((e) => e.effectiveCr <= maxSingleCr);
   if (isSoloHigh && alpha.totalHp > 0) {
     const hpSafe = eligible.filter((e) => e.hp <= alpha.totalHp * 2.15);
-    if (hpSafe.length >= 2) eligible = hpSafe;
+    if (hpSafe.length) eligible = hpSafe;
   }
   if (eligible.length === 0) eligible = pool;
+  if (isSoloHigh) {
+    const best = eligible.at(-1);
+    if (!best) return config;
+    const peers = eligible
+      .filter((e) => e.power >= best.power * 0.85 && e.legendary <= 3)
+      .sort(
+        (a, b) =>
+          Number(profileSet?.has(b.templateId) ?? false) - Number(profileSet?.has(a.templateId) ?? false) ||
+          b.power - a.power,
+      )
+      .slice(0, 3);
+    return withAutoEnemies(config, [peers[normVariant % peers.length] ?? best], normVariant);
+  }
   let softMinCr = 0;
   if (minPreferredCr > 0) {
     const highTier = eligible.filter((e) => e.effectiveCr >= minPreferredCr);
@@ -1070,9 +1162,7 @@ export function autoMatchBetaTeam(
 
   // Целевой размер отряда врагов с учётом силы партии, уровня, соло-дуэли, элитных боссов арены и лимита спавнов.
   let targetCount: number;
-  if (isSoloHigh) {
-    targetCount = 1;
-  } else if (alpha.totalPower <= 1.35) {
+  if (alpha.totalPower <= 1.35) {
     targetCount = Math.max(1, Math.min(betaCap, Math.max(2, alpha.count)));
   } else if (alpha.avgLevel >= 4.2 && alpha.count >= 3 && hasHighTierArenaBoss) {
     targetCount = Math.min(betaCap, Math.max(4, alpha.count));
@@ -1095,69 +1185,38 @@ export function autoMatchBetaTeam(
 
   // Если реального потолка силы (с учётом copyCap уникальных боссов) не хватает — добираем до betaCap (кроме соло-дуэли).
   const maxUnitPower = Math.max(...eligible.map((e) => e.power));
-  const minUnitPower = Math.min(...eligible.map((e) => e.power));
   const maxCopiesDefault = eligible.length >= 4 ? 2 : betaCap;
-  if (!isSoloHigh) {
-    while (targetCount < betaCap && maxReachablePower(eligible, targetCount, maxCopiesDefault) * 0.9 < targetPower) {
-      targetCount += 1;
-    }
+  while (targetCount < betaCap && maxReachablePower(eligible, targetCount, maxCopiesDefault) * 0.9 < targetPower) {
+    targetCount += 1;
   }
 
   const chosen: AutoEnemyCandidate[] = [];
   const counts = new Map<string, number>();
   let remainingPower = targetPower;
   const highVarietyOffset = (normVariant * 3) % Math.max(1, eligible.length);
-  // Reserve the first slot for one arena-specific epic boss; escorts stay at CR 11–14.
-  const epicCr = !isSoloHigh && alpha.avgLevel >= 14.5 ? Math.round(alpha.avgLevel) : 0;
-  const epicLeaders = epicCr ? eligibleInProfile.filter((e) => e.effectiveCr === epicCr) : [];
-  const escorts = epicLeaders.length ? eligible.filter((e) => e.effectiveCr < 15) : eligible;
-  const showcaseMinCr =
-    epicCr ||
-    (alpha.avgLevel >= 12.5
-      ? 13
-      : alpha.avgLevel >= 11.5
-        ? 11
-        : alpha.avgLevel >= 10.5
-          ? 10
-          : alpha.avgLevel >= 8.5
-            ? alpha.avgLevel - 1
-            : 4);
-  const jitterAmp = alpha.avgLevel >= 8.5 ? 1.45 : 1.15;
+  const jitterAmp = 1.15;
 
   for (let i = 0; i < targetCount; i += 1) {
     const slotsLeft = targetCount - i;
     const desiredPower = Math.max(0.25, remainingPower / slotsLeft);
     const desiredRole = theme.roles[(i + normVariant) % theme.roles.length] ?? 'frontline';
-    const isBossSlot =
-      !isSoloHigh && alpha.count >= 2 && alpha.avgLevel >= 8.5 && chosen.length === 0 && targetCount >= 2;
-    const bossMaxAffordable = Math.max(desiredPower, remainingPower - (slotsLeft - 1) * minUnitPower);
-    const bossTargetPower = isBossSlot
-      ? Math.min(maxUnitPower, bossMaxAffordable, desiredPower * (targetCount >= 5 ? 1.42 : 1.28))
-      : desiredPower;
+    const hasBalancedProfileUnit = eligibleInProfile.some((e) => e.power <= desiredPower * 1.25);
 
     let best: AutoEnemyCandidate | null = null;
     let bestScore = Number.NEGATIVE_INFINITY;
 
-    const candidates = i === 0 && epicLeaders.length ? epicLeaders : escorts;
-    for (let idx = 0; idx < candidates.length; idx += 1) {
-      const cand = candidates[idx];
-      if (!cand) continue;
+    for (const [idx, cand] of eligible.entries()) {
       const used = counts.get(cand.templateId) ?? 0;
-      if (epicCr && cand.uniqueNamed && used) continue;
       const copyCap = cand.uniqueNamed ? 1 : maxCopiesDefault;
       const overCapPenalty = used >= copyCap ? -4.5 - (used - copyCap) * 2 : used === 1 ? -0.52 : 0;
 
-      // Для первого слота высокоуровневого отряда целимся в босса (1.28×–1.42× среднего слота), а не в ровное деление бюджета.
-      const diff = cand.power - bossTargetPower;
+      const diff = cand.power - desiredPower;
       const powerFit =
-        !isSoloHigh && desiredPower >= maxUnitPower * 0.85
-          ? cand.power * 0.9 - Math.abs(cand.power - desiredPower) * 0.5
-          : isBossSlot
-            ? -Math.abs(diff) * 0.9 - (diff > 0.9 ? (diff - 0.9) * 0.55 : 0)
-            : -Math.abs(diff) * 1.15 - (diff > 0.65 ? (diff - 0.65) * 0.7 : 0);
+        desiredPower >= maxUnitPower * 0.85
+          ? cand.power * 0.9 - Math.abs(diff) * 0.5
+          : -Math.abs(diff) * 1.15 - (diff > 0.65 ? (diff - 0.65) * 0.7 : 0);
 
       const isMonoSoFar = chosen.length > 0 && chosen.every((entry) => entry.templateId === cand.templateId);
-      const hasBalancedProfileUnit = eligibleInProfile.some((e) => e.power <= bossTargetPower * 1.25);
       const roleBonus = cand.buckets.has(desiredRole) ? 0.52 : 0;
       const themeBonus = themeAffinityBonus(cand, theme, alpha.avgLevel);
       const arenaBonus = arenaAffinityBonus(
@@ -1170,40 +1229,23 @@ export function autoMatchBetaTeam(
         normVariant,
       );
       const softCrPenalty = cand.effectiveCr < softMinCr ? -0.95 * (softMinCr - cand.effectiveCr) : 0;
-      const soloHpPenalty =
-        isSoloHigh && cand.hp > alpha.totalHp * 1.95
-          ? -((cand.hp - alpha.totalHp * 1.95) / Math.max(1, alpha.totalHp)) * 2.4
-          : 0;
       const eliteShowcaseBonus =
-        !isSoloHigh &&
-        alpha.count >= 2 &&
-        alpha.avgLevel >= 8.5 &&
-        chosen.length === 0 &&
-        cand.effectiveCr >= showcaseMinCr
+        alpha.totalPower >= 8 && alpha.avgLevel >= 6 && chosen.length === 0 && cand.effectiveCr >= 4
           ? profileSet?.has(cand.templateId)
             ? normVariant === 0
-              ? 2.2
-              : 1.15
+              ? 0.9
+              : 0.25
             : normVariant === 0
-              ? 1.0
-              : 0.55
-          : !isSoloHigh && alpha.totalPower >= 8 && alpha.avgLevel >= 6 && chosen.length === 0 && cand.effectiveCr >= 4
-            ? profileSet?.has(cand.templateId)
-              ? normVariant === 0
-                ? 0.9
-                : 0.25
-              : normVariant === 0
-                ? 0.45
-                : 0.1
-            : !isSoloHigh &&
-                alpha.totalPower >= 8 &&
-                alpha.avgLevel >= 4.2 &&
-                chosen.length === 0 &&
-                profileSet?.has(cand.templateId) &&
-                cand.effectiveCr >= 3
-              ? 0.55
-              : 0;
-      // Ротация кандидатов при повторных кликах «Автоподбор», чтобы L8–12 давали разные валидные составы.
+              ? 0.45
+              : 0.1
+          : alpha.totalPower >= 8 &&
+              alpha.avgLevel >= 4.2 &&
+              chosen.length === 0 &&
+              profileSet?.has(cand.templateId) &&
+              cand.effectiveCr >= 3
+            ? 0.55
+            : 0;
+      // Ротация кандидатов при повторных кликах «Автоподбор».
       const jitter =
         normVariant === 0
           ? (((idx + i * 7) % 7) - 3) * 0.035
@@ -1211,15 +1253,7 @@ export function autoMatchBetaTeam(
             jitterAmp;
 
       const score =
-        powerFit +
-        roleBonus +
-        themeBonus +
-        arenaBonus +
-        softCrPenalty +
-        soloHpPenalty +
-        eliteShowcaseBonus +
-        overCapPenalty +
-        jitter;
+        powerFit + roleBonus + themeBonus + arenaBonus + softCrPenalty + eliteShowcaseBonus + overCapPenalty + jitter;
       if (score > bestScore) {
         bestScore = score;
         best = cand;
@@ -1249,10 +1283,9 @@ export function autoMatchBetaTeam(
       const current = weakestIdx >= 0 ? chosen[weakestIdx] : undefined;
       if (!current) break;
       const deficit = targetPower - totalEnemyPower;
-      const upgrade = escorts
+      const upgrade = eligible
         .filter((cand) => {
           if (cand.power <= current.power + 0.15) return false;
-          if (isSoloHigh && (cand.hp > alpha.totalHp * 2.15 || cand.power > alpha.totalPower * 1.05)) return false;
           const used = counts.get(cand.templateId) ?? 0;
           const cap = cand.uniqueNamed ? 1 : maxCopiesDefault;
           return used < cap;
@@ -1272,9 +1305,9 @@ export function autoMatchBetaTeam(
       chosen[weakestIdx] = upgrade;
       totalEnemyPower = chosen.reduce((sum, c) => sum + c.power, 0);
     }
-    while (!isSoloHigh && chosen.length < betaCap && totalEnemyPower < targetPower * 0.9) {
+    while (chosen.length < betaCap && totalEnemyPower < targetPower * 0.9) {
       const deficit = targetPower - totalEnemyPower;
-      const extra = escorts
+      const extra = eligible
         .filter((cand) => (counts.get(cand.templateId) ?? 0) < (cand.uniqueNamed ? 1 : maxCopiesDefault))
         .sort((a, b) => {
           const aScore = Math.abs(a.power - deficit) - (profileSet?.has(a.templateId) ? 0.8 : 0);

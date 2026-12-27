@@ -16,6 +16,7 @@ import type {
   StatusId,
   Vec3,
 } from './core';
+import type { Warning, WeatherId } from './encounterField';
 import type { CombatState, Creature, EquipSlot, HazardInstance, PropState, ReactionPrompt } from './state';
 
 export type RollKind = 'attack' | 'save' | 'check' | 'initiative' | 'deathSave' | 'concentration';
@@ -56,6 +57,11 @@ export interface RollBreakdown {
 export type DamagePart = { dice: string; rolls: number[]; bonus: number; type: DamageType; label?: LocKeyOrText };
 
 export type GameEventBody =
+  | { t: 'fieldStarted'; weather: WeatherId; owner?: EntityId }
+  | { t: 'fieldWarning'; warning: Warning }
+  | { t: 'fieldResolved'; id: string; kind: Warning['kind']; action: ActionId; at: Vec3 }
+  | { t: 'fieldCancelled'; id: string; reason: string }
+  | { t: 'castCommitted'; actor: EntityId; action: ActionId; declaredSeq: number; level: number }
   | { t: 'spawned'; who: EntityId }
   | { t: 'despawned'; who: EntityId }
   | { t: 'rested'; kind: 'short' | 'long' }
@@ -93,7 +99,7 @@ export type GameEventBody =
       /** Actual HP loss after temporary HP absorption. */
       hpLost?: number;
     }
-  | { t: 'healed'; target: EntityId; amount: number }
+  | { t: 'healed'; target: EntityId; amount: number; source?: EntityId }
   | { t: 'tempHp'; target: EntityId; amount: number }
   | { t: 'statusApplied'; target: EntityId; statusId: StatusId; instanceId: string }
   | { t: 'statusRemoved'; target: EntityId; statusId: StatusId; instanceId: string; reason?: string }
@@ -101,7 +107,12 @@ export type GameEventBody =
   | { t: 'resource'; who: EntityId; res: ResourceId; delta: number; level?: number }
   | { t: 'hazard'; op: 'created' | 'changed' | 'removed'; hazard: HazardInstance }
   | { t: 'prop'; prop: PropId; change: Partial<PropState>; fx?: 'explode' | 'open' | 'unlock' | 'break' }
-  | { t: 'life'; who: EntityId; state: Creature['life']['state'] }
+  | {
+      t: 'life';
+      who: EntityId;
+      state: Creature['life']['state'];
+      finisher?: { source: EntityId; damageSeq: number; owner: boolean };
+    }
   /** Счётчики спасбросков от смерти изменились (урон на 0 хитов, бросок, сброс при лечении) — новые значения. */
   | { t: 'deathSaves'; who: EntityId; s: number; f: number }
   /** Эффект `grantAction` выдал действие на время (`Creature.grantedActions`). */

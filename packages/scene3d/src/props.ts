@@ -7,9 +7,11 @@ import type { CompiledMap, MapProp, PropId, PropState } from '@luprodo/rules';
 import * as THREE from 'three';
 import { arenaProp, forgeFire } from './arenaProps';
 import { fitMatrix, type KitContext, kitMaterial, pieceInfo } from './buildMap';
+import { campHearth } from './fieldSetDressing';
 import { hash01, type KitPlacement } from './kitMapping';
 import { PALETTE } from './materials/palette';
 import { atlasCellUv } from './materials/recolor';
+import { Sculpt, TAU } from './sculpt';
 import { cloneRig, disposeSkeletons } from './skinned';
 
 export const PROP_MODELS = [
@@ -406,6 +408,72 @@ export function createProp(kc: KitContext, map: CompiledMap, p: MapProp, state: 
         root.add(top);
       }
       collider = crate;
+      break;
+    }
+    case 'drain':
+    case 'relay':
+    case 'quench': {
+      const iron = '#40394c',
+        brass = '#d18a42',
+        gold = '#ffd276';
+      const s = new Sculpt();
+      s.drum(iron, 0, 0.09, 0, 0.48, 0.41, 0.18);
+      s.drum(brass, 0, 0.22, 0, 0.39, 0.33, 0.09);
+      s.drum(iron, 0, 0.49, 0, 0.23, 0.16, 0.53);
+      if (p.kind === 'drain') {
+        s.rod(brass, [0, 0.64, 0], [0, 0.91, 0.2], 0.109);
+        s.add('#d75037', new THREE.TorusGeometry(0.45, 0.072, 6, 16).rotateX(-0.65), 0, 0.91, 0.2);
+        for (let i = 0; i < 6; i++) {
+          const a = (TAU * i) / 6;
+          s.rod(
+            gold,
+            [0, 0.91, 0.2],
+            [0.45 * Math.cos(a), 0.91 + 0.358 * Math.sin(a), 0.2 - 0.272 * Math.sin(a)],
+            0.034,
+          );
+        }
+      } else if (p.kind === 'relay') {
+        for (const a of [-0.69, 0, 0.69])
+          s.add(a ? brass : gold, new THREE.TorusGeometry(0.56, 0.039, 6, 24).rotateX(a).rotateY(a), 0, 1.21, 0);
+        s.rod(gold, [-0.39, 0.6, 0], [0.39, 1.82, 0], 0.035);
+      } else {
+        s.drum(brass, 0, 0.77, 0, 0.19, 0.41, 0.39);
+        s.drum(iron, 0, 1, 0, 0.47, 0.47, 0.16);
+        for (const k of [-1, 1]) {
+          s.rod(brass, [k * 0.35, 0.27, 0], [k * 0.41, 0.96, 0], 0.067);
+          s.gem(gold, k * 0.36, 1.11, 0, 0.09, 0.19, 0.09);
+        }
+      }
+      const body = s.mesh(kc, 'metal', `carved:${p.kind}`);
+      const light = new Sculpt();
+      const relay = p.kind === 'relay',
+        drain = p.kind === 'drain';
+      const color = relay ? '#8ff5ff' : drain ? '#7fdafe' : '#ffb74c';
+      light.gem(color, 0, 0, 0, drain ? 0.13 : 0.22, relay ? 0.39 : 0.18, drain ? 0.13 : 0.22);
+      const gem = light.mesh(kc, 'vfx', `device:${p.id}`, { emissive: color, emissiveIntensity: 1.3 });
+      gem.position.set(0, drain ? 0.92 : 1.2, drain ? 0.21 : 0);
+      root.add(body, gem);
+      setState = (s) => {
+        if (s.destroyed !== undefined) root.visible = !s.destroyed;
+        if (s.active !== undefined) gem.visible = !s.active;
+      };
+      setState(st);
+      break;
+    }
+    case 'camp': {
+      collider = campHearth().mesh(kc, 'stone', 'camp:hearth');
+      const flame = forgeFire(kc);
+      flame.position.y = 0.23;
+      root.add(collider, flame);
+      setState = (s) => {
+        flame.visible = !s.destroyed && s.active !== false;
+      };
+      setState(st);
+      let t = 0;
+      update = (dt) => {
+        t += dt;
+        flame.scale.y = 1 + 0.09 * Math.sin(t * 7);
+      };
       break;
     }
     case 'banner':

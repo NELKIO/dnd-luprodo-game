@@ -326,16 +326,17 @@ export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onCh
         >
           ◎ {t('sight')}
         </button>
-        <span className="me-push" />
-        <button type="button" aria-label={t('zoomOut')} onClick={() => zoom(0.8)}>
-          −
-        </button>
-        <button type="button" title={t('fit')} onClick={() => setView(initialView)}>
-          {Math.round(view.zoom * 100)}%
-        </button>
-        <button type="button" aria-label={t('zoomIn')} onClick={() => zoom(1.25)}>
-          +
-        </button>
+        <div className="me-zoom">
+          <button type="button" aria-label={t('zoomOut')} onClick={() => zoom(0.8)}>
+            −
+          </button>
+          <button type="button" title={t('fit')} onClick={() => setView(initialView)}>
+            {Math.round(view.zoom * 100)}%
+          </button>
+          <button type="button" aria-label={t('zoomIn')} onClick={() => zoom(1.25)}>
+            +
+          </button>
+        </div>
       </div>
       <div className="me-board" data-mode={mode}>
         <svg
@@ -460,7 +461,7 @@ export function MapCanvas({ map, analysis, brush, mode, setMode, mirror, t, onCh
             </span>
           ))}
       </div>
-      <small>{tip}</small>
+      <small className={mode === 'paint' ? 'me-desktop-hint' : undefined}>{tip}</small>
     </section>
   );
 }

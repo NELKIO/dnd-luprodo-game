@@ -15,7 +15,7 @@
  * Отмена: каждый пакет получает свой жетон. `cancel()` (таймаут очереди, `skipAll`, `dispose` рендера) или новый
  * пакет прерывают прежние — после отмены подача не вызывает ни одного метода `api` (и не трогает аниматоры).
  */
-import type { GameSession } from '@luprodo/game';
+import { type BeatPlan, finalRolls, type GameSession, planBeats, splitActionGroup } from '@luprodo/game';
 import type {
   ActionDef,
   DamageType,
@@ -103,6 +103,7 @@ export interface PresentApi {
   /** Освежить снаряжение по состоянию. */
   refreshEquipment(id: EntityId): void;
   hitStop?(seconds: number): void;
+  killBeat?(plan: BeatPlan): (() => void) | undefined;
   /** Read live: the player can change the setting during a packet. */
   reducedMotion?(): boolean;
   shake(strength: number): void;
@@ -301,25 +302,7 @@ export function projectileFor(dt: DamageType | undefined, actionId?: string): Pr
   }
 }
 
-/** Разбить события после `actionDeclared` на группу действия (до следующего действия/хода/движения). */
-export function splitActionGroup(events: readonly GameEvent[], start: number): number {
-  let j = start + 1;
-  for (; j < events.length; j++) {
-    const e = events[j] as GameEvent;
-    const t = e.t;
-    if (
-      t === 'actionDeclared' ||
-      t === 'turnEnded' ||
-      t === 'turnStarted' ||
-      t === 'roundStarted' ||
-      t === 'combatEnded' ||
-      t === 'legendaryAction' ||
-      (t === 'moved' && e.kind !== 'forced' && e.kind !== 'teleport')
-    )
-      break;
-  }
-  return j;
-}
+export { splitActionGroup };
 
 export interface Presenter {
   /** Подать пакет. Новый пакет прерывает недоигранные прежние. */
@@ -339,6 +322,7 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
   // Player Counterspell prompts split the declaration and its resolution across two packets.
   let pending: { decl: Declared; nextSeq: number } | undefined;
   let pannedTurnKey: string | null = null;
+  let generation: number | undefined;
   const currentTurnKey = (): string | null => {
     const c = api.session?.getState?.()?.combat;
     return c ? `${c.round}:${c.index}:${c.turn.actorId}` : null;
@@ -369,6 +353,10 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
     },
     async present(events) {
       cancelAll();
+      const queue = api.session?.presentation;
+      const gen = queue && 'generation' in queue ? Number(queue.generation) : undefined;
+      if (generation !== gen) pending = undefined;
+      generation = gen;
       if (opts.followTurns) offPan ??= api.onCameraPan?.(yieldCamera);
       // A new local command reclaims the shot, not a continuation after a reaction.
       const local = opts.followTurns ? api.session?.input?.actor : undefined;
@@ -406,7 +394,7 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
       };
       runs.add(run);
       const check = () => {
-        if (run.cancelled) throw new PresentCancelled();
+        if (run.cancelled || (queue && 'generation' in queue && queue.generation !== gen)) throw new PresentCancelled();
       };
       try {
         await createRun(guardPresentApi(api, check), hooks, opts, check, run.camera)(events);
@@ -929,6 +917,7 @@ function createRun(
   const sp = (ms: number, actorId?: EntityId) => ms / npcMult(actorId);
   const delivered = new Set<GameEvent>();
   const lethalHits = new Set<GameEvent>();
+  let plan: BeatPlan | undefined;
   const impact = (events: readonly (GameEvent | undefined)[]) => {
     check();
     if (!opts.onImpact) return;
@@ -937,7 +926,11 @@ function createRun(
       delivered.add(x);
       return true;
     });
-    if (list.length > 0) opts.onImpact(list);
+    if (!list.length) return;
+    opts.onImpact(list);
+    check();
+    if (plan?.profile === 'bossFinish' && npcMult(plan.actor) <= 1 && list.some((e) => e.seq === plan?.anchorSeq))
+      camera?.killBeat(plan);
   };
 
   /**
@@ -1232,6 +1225,17 @@ function createRun(
         await camera.acquire(camera.pair(api.point(who, 'chest'), cause ? api.point(cause, 'chest') : null));
         return;
       }
+      case 'fieldStarted':
+      case 'fieldWarning':
+      case 'fieldResolved':
+      case 'fieldCancelled':
+        // The subscribed field layer owns the effect, not the end-of-packet drain.
+        impact([e]);
+        return;
+      case 'castCommitted':
+        // Loaded continuation with no declaration in this presenter.
+        impact([e]);
+        return;
       case 'reactionUsed': {
         const chest = api.point(e.who, 'chest');
         const feet = api.point(e.who, 'feet');
@@ -1827,17 +1831,23 @@ function createRun(
             z: (hazard.center.z + hazard.end.z) * 0.5,
           }
         : hazard?.center;
-    const interrupted = group.some((event, i) => {
-      if (event.t !== 'reactionUsed' || event.reaction !== 'counterspell') return false;
-      const save = group.slice(i + 1).find((e) => e.t === 'roll' && e.roll.who === actId && e.roll.kind === 'save');
-      return (
-        save?.t === 'roll' &&
-        save.roll.kind === 'save' &&
-        save.roll.who === actId &&
-        save.roll.ability === 'con' &&
-        (save.roll.outcome === 'failure' || save.roll.outcome === 'critFailure')
-      );
-    });
+    const committed = group.find((e) => e.t === 'castCommitted' && e.declaredSeq === decl.seq);
+    // Low-circle legacy spells have no castCommitted. Their small accent still needs a live release.
+    const releaseCue =
+      committed ?? (def?.spell && decl.slotLevel && decl.slotLevel <= 4 && action !== 'divineSmite' ? decl : undefined);
+    const interrupted =
+      !committed &&
+      group.some((event, i) => {
+        if (event.t !== 'reactionUsed' || event.reaction !== 'counterspell') return false;
+        const save = group.slice(i + 1).find((e) => e.t === 'roll' && e.roll.who === actId && e.roll.kind === 'save');
+        return (
+          save?.t === 'roll' &&
+          save.roll.kind === 'save' &&
+          save.roll.who === actId &&
+          save.roll.ability === 'con' &&
+          (save.roll.outcome === 'failure' || save.roll.outcome === 'critFailure')
+        );
+      });
     // Acquire during the turn/wind-up, never after the contact marker. The caster is
     // not an intermediate stop for instant effects or an already framed destination.
     function compose() {
@@ -1986,6 +1996,7 @@ function createRun(
         const continuation = ri > 0 && singleCast;
         const h = continuation ? null : play(actor, anim, variantIdx, actId);
         if (h) await Promise.all([withTimeout(h.impact, sp(1400, actId)), ready]);
+        if (releaseCue && !ri) impact([releaseCue]);
         const hitRoll = r.outcome === 'success' || r.outcome === 'critSuccess';
         const crit = r.outcome === 'critSuccess';
         const dmg = chunk.filter((e): e is Extract<GameEvent, { t: 'damage' }> => e.t === 'damage');
@@ -2278,6 +2289,7 @@ function createRun(
               : 0;
       const h = play(actor, anim, variantIdx, actId);
       await Promise.all([withTimeout(h.impact, sp(1400, actId)), ready]);
+      if (releaseCue) impact([releaseCue]);
       let settle: Promise<void> | undefined;
       const hand = api.point(actId, 'hand');
       const fx = api.particles.combat;
@@ -3504,12 +3516,12 @@ function createRun(
   }
 
   return async (events) => {
-    // afterRoll can rewrite the same roll. Keep its original place, show only the final outcome.
-    const final = new Map<string, GameEvent>();
+    if (camera && api.killBeat)
+      plan = planBeats(events, { content: api.session.content, state: api.session.getState() });
+    events = finalRolls(events);
     const lastDamage = new Map<EntityId, GameEvent>();
     for (const e of events) {
-      if (e.t === 'roll' && e.roll.id) final.set(e.roll.id, e);
-      if (e.t === 'damage' && e.resisted !== 'immune' && e.amount > 0) lastDamage.set(e.target, e);
+      if (e.t === 'damage' && e.resisted !== 'immune' && (e.hpLost ?? e.amount) > 0) lastDamage.set(e.target, e);
       if (e.t === 'healed') lastDamage.delete(e.target);
       if (e.t === 'life') {
         const d = lastDamage.get(e.who);
@@ -3517,12 +3529,6 @@ function createRun(
         lastDamage.delete(e.who);
       }
     }
-    events = events.flatMap((e) => {
-      if (e.t !== 'roll' || !e.roll.id) return [e];
-      const result = final.get(e.roll.id);
-      final.delete(e.roll.id);
-      return result ? [result] : [];
-    });
     let i = 0;
     while (i < events.length) {
       check();

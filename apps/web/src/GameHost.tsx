@@ -8,6 +8,7 @@
  * При смене атмосферы `<GameUI>` не пересоздаётся (окна и настройки остаются); при `jump` — пересоздаётся (см. `jump`).
  */
 import type { BattleConfig, ChalkOverlayMark, CheckpointId, CursorKind, LuprodoDebugGlobal } from '@luprodo/game';
+import { isEchoEpisode, nextEchoEpisode } from '@luprodo/game';
 import type { Renderer, SkinId, UiLayoutId } from '@luprodo/render-core';
 import type { HouseRules, MapDef, Vec3 } from '@luprodo/rules';
 import {
@@ -46,6 +47,7 @@ import {
 } from 'react';
 import { bindSessionAudio, type GameAudio, saveAudioSettings } from './audio';
 import { ASSETS_BASE } from './baseUrl';
+import { CHALK_TTL } from './battle/chalkMarks';
 import { nextBattleSeed } from './battle/lobbyModel';
 import type { OnlineMatch, OnlineRoom } from './battle/onlineRoom';
 import { caravanGoal, receiptOffer, takeReceipt } from './chronicle';
@@ -70,7 +72,7 @@ import {
   type SaveWriteResult,
   saveGame,
 } from './saves';
-import { createGameSession, type HubGame } from './session';
+import { createGameSession, type HubGame, prepareNextEcho } from './session';
 import { SkinHost } from './skinHost';
 import { type AnySkin, type FallbackReason, fallbackSkin, loadSkin, SKINS, skinEntry } from './skins';
 import { type AtmospherePreset, type GameRoute, normalizeSkinId } from './url';
@@ -298,7 +300,7 @@ export function GameHost(props: GameHostProps) {
     (rec: SaveRecord) => {
       if (props.match || props.battleConfig) return;
       const scenarioId = rec.state.scenarioId ?? rec.scenarioId ?? 'stage0-trial';
-      const cp: CheckpointId = rec.mode === 'combat' ? 'combat' : 'start';
+      const cp: CheckpointId = rec.mode === 'combat' && !isEchoEpisode(scenarioId) ? 'combat' : 'start';
       const hub = createGameSession({
         cp,
         scenarioId,
@@ -314,6 +316,18 @@ export function GameHost(props: GameHostProps) {
     },
     [props.match, props.battleConfig, props.onRoute],
   );
+  const advance = useCallback(() => {
+    const session = game.hub.session;
+    if (props.match || props.battleConfig || props.towerGame || !nextEchoEpisode(session.getState())) return false;
+    try {
+      const { hub, route } = prepareNextEcho(session, defaultSaveStorage(), partyNamesFor(session, props.route.lang));
+      setGame({ n: game.n + 1, hub });
+      props.onRoute(route);
+      return true;
+    } catch {
+      return false;
+    }
+  }, [game, props.match, props.battleConfig, props.towerGame, props.route.lang, props.onRoute]);
   const fork = useCallback(() => {
     if (props.match || props.battleConfig?.mode !== 'pve') return;
     const session = game.hub.session.turnFork?.branch();
@@ -327,14 +341,21 @@ export function GameHost(props: GameHostProps) {
       {...props}
       onNewGame={newGame}
       onLoadSave={loadSave}
+      onAdvance={advance}
       onTurnFork={!props.match && !props.towerGame && props.battleConfig?.mode === 'pve' ? fork : undefined}
     />
   );
 }
 
-function useChalk(match: OnlineMatch | undefined, host: SkinHost, world: React.RefObject<HTMLDivElement | null>) {
+function useChalk(
+  session: HubGame['session'],
+  match: OnlineMatch | undefined,
+  host: SkinHost,
+  world: React.RefObject<HTMLDivElement | null>,
+) {
   const channel = match?.config.mode === 'coop' ? match.room : undefined;
-  const enabled = !!channel;
+  const enabled = !match || !!channel;
+  const [marks, setMarks] = useState<{ mark: ChalkOverlayMark; expires: number }[]>([]);
   const [kind, select] = useState<ChalkOverlayMark['kind']>();
   const [draft, preview] = useState<ChalkOverlayMark>();
   const [hidden, hide] = useState(false);
@@ -342,9 +363,37 @@ function useChalk(match: OnlineMatch | undefined, host: SkinHost, world: React.R
     select(undefined);
     preview(undefined);
   }, []);
+  // A local planning layer: no game commands, board packets, save data or AI targets.
+  useEffect(() => {
+    if (match) return;
+    let round = session.getState().combat?.round;
+    let history = session.debug.events();
+    const off = session.subscribe((s) => {
+      if (s.combat?.round === round && history === session.debug.events()) return;
+      history = session.debug.events();
+      round = s.combat?.round;
+      clear();
+      setMarks([]);
+    });
+    return () => {
+      off();
+      session.input.setChalkMarks?.([]);
+    };
+  }, [match, session, clear]);
+  useEffect(() => {
+    if (match) return;
+    const visible = hidden ? [] : marks.map((m) => m.mark);
+    session.input.setChalkMarks?.(draft ? [...visible, draft] : visible);
+    const next = marks[0];
+    if (!next) return;
+    const timer = setTimeout(
+      () => setMarks((current) => current.filter((m) => m.expires > performance.now())),
+      Math.max(1, next.expires - performance.now()),
+    );
+    return () => clearTimeout(timer);
+  }, [match, session, marks, draft, hidden]);
   useEffect(() => {
     if (!match || !enabled || !channel) return;
-    const { session } = match.game;
     let round = session.getState().combat?.round;
     let resets = channel.get().resets;
     const refresh = () => {
@@ -360,7 +409,7 @@ function useChalk(match: OnlineMatch | undefined, host: SkinHost, world: React.R
     };
     refresh();
     return channel.subscribe(refresh);
-  }, [match, enabled, channel, hidden, draft, clear]);
+  }, [session, match, enabled, channel, hidden, draft, clear]);
   useEffect(() => {
     const el = world.current;
     if (!el || !enabled || !kind) return;
@@ -423,13 +472,19 @@ function useChalk(match: OnlineMatch | undefined, host: SkinHost, world: React.R
             chalkKind: kind,
             onToggleChalk: () => hide((h) => !h),
             onShowChalk: () => {
+              if (draft && !match && session.getState().combat) {
+                const mark = { kind: draft.kind, from: draft.from, to: draft.to };
+                const expires = performance.now() + CHALK_TTL;
+                hide(false);
+                setMarks((current) => [...current.slice(-1), { mark, expires }]);
+              }
               if (draft && channel && channel.get().match?.matchId === match?.matchId)
                 channel.sendMark({ kind: draft.kind, from: draft.from, to: draft.to });
               clear();
             },
           }
         : {},
-    [enabled, kind, draft, hidden, clear, channel, match],
+    [enabled, kind, draft, hidden, clear, channel, match, session],
   );
 }
 
@@ -439,6 +494,7 @@ function GameView(
     onNewGame(houseRules: HouseRules, seed?: string): void;
     onTurnFork?(): void;
     onLoadSave(record: SaveRecord): void;
+    onAdvance(): boolean;
   },
 ) {
   const { game, route, match, audio } = props;
@@ -899,7 +955,7 @@ function GameView(
     void uiEpoch;
     return { ...uiSettings.current };
   }, [uiEpoch]);
-  const chalk = useChalk(match, host, worldRef);
+  const chalk = useChalk(session, match, host, worldRef);
   const hub = useMemo<HubCallbacks>(
     () => ({
       ...chalk,
@@ -959,7 +1015,9 @@ function GameView(
   const skinUi = hs.active?.module.ui;
   const overrides = useMemo(
     () =>
-      match ? { ...skinUi, TopBar: OnlineTopBar, PauseMenu: OnlinePause } : { ...skinUi, EndScreen: LocalEndScreen },
+      match
+        ? { ...skinUi, TopBar: OnlineTopBar, PauseMenu: OnlinePause }
+        : { ...skinUi, EndScreen: LocalEndScreen, PauseMenu: LocalPause },
     [match, skinUi],
   );
   const onlineHudValue = useMemo(
@@ -978,28 +1036,30 @@ function GameView(
       )}
       {route.ui ? (
         <OnlineHud.Provider value={onlineHudValue}>
-          <LocalLoad.Provider value={loadFromRecord}>
-            <GameUI
-              key={`ui-${uiEpoch}`}
-              session={session}
-              layout={layout}
-              preset={hs.preset}
-              onTogglePreset={nextSkin}
-              npcSpeed={npcSpeed}
-              onCycleNpcSpeed={cycleNpcSpeed}
-              dialogueMode={hs.active?.module.theme.dialogueMode}
-              {...(hs.active?.module.theme.portraitStyle
-                ? { portraitStyle: hs.active.module.theme.portraitStyle }
-                : {})}
-              {...(overrides ? { overrides } : {})}
-              worldToScreen={worldToScreen}
-              onRenderedFrame={hs.ready ? hs.renderer?.onRenderedFrame : undefined}
-              assetsBase={ASSETS_BASE}
-              settings={settings}
-              captureKeyboard={!(savesOpen && !match && !isBattleSim)}
-              hub={hub}
-            />
-          </LocalLoad.Provider>
+          <NextEntry.Provider value={props.onAdvance}>
+            <LocalLoad.Provider value={loadFromRecord}>
+              <GameUI
+                key={`ui-${uiEpoch}`}
+                session={session}
+                layout={layout}
+                preset={hs.preset}
+                onTogglePreset={nextSkin}
+                npcSpeed={npcSpeed}
+                onCycleNpcSpeed={cycleNpcSpeed}
+                dialogueMode={hs.active?.module.theme.dialogueMode}
+                {...(hs.active?.module.theme.portraitStyle
+                  ? { portraitStyle: hs.active.module.theme.portraitStyle }
+                  : {})}
+                {...(overrides ? { overrides } : {})}
+                worldToScreen={worldToScreen}
+                onRenderedFrame={hs.ready ? hs.renderer?.onRenderedFrame : undefined}
+                assetsBase={ASSETS_BASE}
+                settings={settings}
+                captureKeyboard={!(savesOpen && !match && !isBattleSim)}
+                hub={hub}
+              />
+            </LocalLoad.Provider>
+          </NextEntry.Provider>
         </OnlineHud.Provider>
       ) : null}
       {hs.ready && hs.active?.fallback ? (
@@ -1104,12 +1164,62 @@ function CaravanObjective({ goal, lang }: { goal: NonNullable<ReturnType<typeof 
 }
 
 const LocalLoad = createContext<((record: SaveRecord) => void) | null>(null);
+const NextEntry = createContext<(() => boolean) | null>(null);
+
+/** During an AI turn even a stale movement selection must not eat Escape. */
+function LocalPause(slot: SlotProps) {
+  const { session, hub, setWindows, store } = useUi();
+  const { pause } = useWindows();
+  useEffect(() => {
+    if (!pause) return;
+    session.setAutoAi?.(false);
+    return () => session.setAutoAi?.(true);
+  }, [pause, session]);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (
+        (e.code !== 'Escape' && e.key !== 'Escape') ||
+        e.defaultPrevented ||
+        e.repeat ||
+        isTypingTarget(e.target) ||
+        hub.chalkKind ||
+        document.querySelector('[data-save-slots-modal]')
+      )
+        return;
+      const ui = store.get();
+      const s = session.getState();
+      const actor = s.combat?.turn.actorId;
+      if (
+        !actor ||
+        s.mode !== 'combat' ||
+        s.pendingReaction ||
+        session.turnFork?.comparison ||
+        ui.confirmation ||
+        ui.focusRoll ||
+        ui.pinnedHover ||
+        Object.values(ui.windows).some(Boolean)
+      )
+        return;
+      if (s.entities[actor]?.controller !== 'ai' && session.presentation.isIdle()) return;
+      if (session.input.mode.kind === 'targeting') return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      setWindows((w) => ({ ...w, pause: true }));
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, [session, hub.chalkKind, store, setWindows]);
+  return <PauseMenu {...slot} />;
+}
 
 /** Chapter resume is local to the result sheet. F8 and pause keep Quick Load. */
 function LocalEndScreen(slot: SlotProps) {
   const { session, hub } = useUi();
   const t = useT();
   const load = useContext(LocalLoad);
+  const advance = useContext(NextEntry);
+  const [failed, setFailed] = useState(false);
+  const tr = hubT(t.lang);
   const battle = hub.battle;
   const ended = useSessionValue((_, s) => s.getState().mode === 'ended');
   const [target, setTarget] = useState<SaveRecord | null>(null);
@@ -1148,6 +1258,15 @@ function LocalEndScreen(slot: SlotProps) {
     : wt(t.lang, 'choose');
   return (
     <EndScreen {...slot} resume={{ label, onClick: resume }}>
+      {advance && nextEchoEpisode(session.getState()) && (
+        <div style={{ textAlign: 'center' }}>
+          <p>{tr('ui.hub.echoCarry')}</p>
+          <Btn variant="primary" onClick={() => setFailed(!advance())}>
+            {tr('ui.hub.echoNext')}
+          </Btn>
+          {failed && <p role="alert">{tr('ui.hub.echoRetry')}</p>}
+        </div>
+      )}
       {detail && <ReceiptButton detail={detail} lang={t.lang} />}
     </EndScreen>
   );

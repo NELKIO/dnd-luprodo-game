@@ -555,8 +555,83 @@ function astralAir(
   };
 }
 
+function archive(set: SetPiece) {
+  const { w, d, stone } = set;
+  stone.box('#17364b', w / 2, -3.3, d / 2, 220, 0.5, 220);
+  perimeter(set, (s, l, len) => {
+    const n = Math.ceil(len / 6) + 4;
+    for (let i = 0; i < n; i++) {
+      const x = (i - n / 2 + 0.5) * 6;
+      s.box('#1d2b4a', x, 1, -14, 6, 16, 2);
+      arch(s, x, 2, -10, 3, '#939ab2', true);
+      s.drum('#667e97', x - 3, 0, -10, 0.54, 0.35, 6);
+      s.drum(gold, x - 3, 2, -10, 0.58, 0.56, 0.14);
+      if (i % 2) {
+        for (const k of [-1, 0, 1]) {
+          l.box('#8adeff', x + k * 1.14, 1.1, -12, 1, 6.35 - Math.abs(k) * 1.3, 0.3);
+          l.gem('#bdedff', x + k * 1.14, 4.2 - Math.abs(k) * 0.65, -12, 0.51, 0.73, 0.12);
+        }
+        s.box('#334769', x, 1.85, -11.7, 4, 0.19, 0.3);
+      } else {
+        for (let j = 0; j < 5; j++) {
+          const y = -2.6 + j * 1.15;
+          s.box('#804946', x, y, -11.8, 5.5, 0.18, 2);
+          for (let k = -5; k <= 5; k++) {
+            const spine = ['#774a62', '#387584', '#95653f', '#5b5886'][Math.floor(set.random() * 4)] as string;
+            s.box(j === 0 ? '#36435b' : spine, x + k * 0.45, y + 0.55, -11.3, 0.41, 0.76 + set.random() * 0.25, 0.64);
+          }
+        }
+      }
+      l.box('#65a8cd', x, -3.02, -4 - set.random() * 4, 3 + set.random(), 0.03, 0.12);
+    }
+  });
+}
+
+function starwell({ stone: s, light: l, random, w, d }: SetPiece) {
+  // Stars at multiple depths remain visible through the bridge in both camera modes.
+  s.box('#0e1030', w / 2, -32, d / 2, 320, 1, 320);
+  for (let i = 0; i < 620; i++) {
+    const x = w / 2 + random() * 140 - 70,
+      z = d / 2 + random() * 140 - 70,
+      y = -30 + random() * 21;
+    const r = 0.045 + 0.13 * random();
+    l.gem(i % 4 ? '#a1cfff' : '#ffe6b3', x, y, z, r, r, r);
+    if (i % 13 === 0) l.gem('#9daaff', x, y, z, 4 * r, 0.035, 0.035);
+  }
+  const x = w / 2,
+    z = d + 10;
+  s.drum('#393756', x, -13, z, 3, 0.78, 15);
+  s.drum(gold, x, -6, z, 2.4, 2.4, 0.51);
+  l.gem('#ffedb9', x, -1, z, 1.28, 1.42, 1.28);
+}
+
+function forge(set: SetPiece) {
+  const { w, d, stone: s, light: l } = set;
+  s.box('#220e21', w / 2, -11, d / 2, 280, 1, 280);
+  perimeter(set, (mass, hot, len) => {
+    for (let x = -len / 2 - 9; x < len / 2 + 9; x += 5) {
+      mass.box('#42283a', x, -4, -15, 4.95, 14, 4);
+      mass.box('#2b2132', x, 0, -12, 3.8, 13, 2);
+      for (const k of [-1, 1]) hot.box('#ff6d30', x + k * 1.56, -2, -10.92, 0.17, 8, 0.13);
+      mass.box('#9b5743', x, 2, -12, 4.1, 0.55, 2.4);
+    }
+  });
+  // Incline the disc toward the playfield, so the slit reads even looking down.
+  const x = w / 2,
+    z = d + 8;
+  s.add('#080713', new THREE.CylinderGeometry(5, 5, 0.43, 64).rotateX(-0.82), x, 2, z);
+  l.add('#ffbe51', new THREE.TorusGeometry(5.03, 0.165, 6, 64).rotateX(0.75), x, 2, z);
+  l.box('#fff6c1', x, 2.22, z - 0.24, 0.27, 9.95, 0.11, 0.75);
+}
+
 function themeFor({ id, lighting, brushes }: CompiledMap['def']) {
   switch (id) {
+    case 'floodedArchive':
+      return archive;
+    case 'skyOrrery':
+      return starwell;
+    case 'eclipseForge':
+      return forge;
     case 'trialCourtyard':
       return campus;
     case 'academyHall':

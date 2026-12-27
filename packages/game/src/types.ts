@@ -77,6 +77,9 @@ export interface PresentationSink {
 
 /** Прогресс очереди подачи. `presentedSeq` — последний показанный `seq` (числа урона и полосы HP показываются по нему). */
 export interface PresentationProgress {
+  impactOrigin?: 'contact' | 'drain' | 'skip' | 'timeout' | 'headless';
+  quick?: boolean;
+  generation?: number;
   phase: 'start' | 'impact' | 'done' | 'timeout' | 'skipped';
   events: GameEvent[];
   presentedSeq: number;

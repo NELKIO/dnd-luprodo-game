@@ -429,6 +429,29 @@
   color: #ffb6a2;
   text-align: center;
 }
+@media (min-width: 901px) and (max-height: 880px) {
+  .tw .tw-title:has(+ .tw-run) {
+    margin-block: 14px;
+  }
+  .tw .tw-title:has(+ .tw-run) h1 {
+    font-size: 44px;
+    margin-bottom: 6px;
+  }
+  .tw .tw-spire {
+    padding: 16px;
+  }
+  .tw-spire ol {
+    margin-top: 8px;
+  }
+  .tw-spire li {
+    padding-block: 5px;
+    min-height: 62px;
+    gap: 8px;
+  }
+  .tw-spire small {
+    font-size: 12px;
+  }
+}
 @media (max-width: 900px) {
   .tw-run,
   .tw-setup {

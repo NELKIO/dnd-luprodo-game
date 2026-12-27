@@ -2,7 +2,10 @@ import type { RoomLobbyState } from '@luprodo/game';
 import { Glyph, type Translate } from '@luprodo/ui';
 import { formatCode } from 'hostless';
 import { useEffect, useRef, useState } from 'react';
+import { appContent, creatureName } from '../content';
 import { inviteUrl, type Lang, parseInvite, type RoomInvite } from '../url';
+import { fieldLoc } from './fieldLoc';
+import { lairOwnerSlot } from './lobbyModel';
 import { canStart, type OnlineRoom } from './onlineRoom';
 
 const NAME_KEY = 'luprodo.room.name';
@@ -97,6 +100,10 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
   const manualLink = useRef<HTMLInputElement>(null);
   const { connection, error, route, offline } = room.get();
   const slots = [...lobby.config.alpha, ...lobby.config.beta];
+  const labels = fieldLoc[lang ?? 'ru'];
+  const content = appContent();
+  const weather = lobby.config.field?.weather ?? content.maps[lobby.config.arenaId]?.field?.weather;
+  const owner = lobby.config.field?.lair && lairOwnerSlot(lobby.config, content);
   const me = lobby.members.find((m) => m.playerId === room.playerId);
   const invite = room.invite;
   const url = invite && inviteUrl(invite, window.location, lang);
@@ -157,6 +164,14 @@ export function RoomBanner({ room, t, lobby, lang }: RoomProps & { lobby: RoomLo
           onFocus={(e) => e.target.select()}
           onClick={(e) => e.currentTarget.select()}
         />
+      )}
+      {weather && (
+        <div role="status" data-room-field>
+          {labels.weather}: {labels[weather]}
+          {owner &&
+            owner.source.kind === 'template' &&
+            ` · ${labels.lair}: ${owner.displayName ?? creatureName(t, owner.source.templateId)}`}
+        </div>
       )}
       <div className="bl-members" aria-live="polite">
         {lobby.members.map((m) => (

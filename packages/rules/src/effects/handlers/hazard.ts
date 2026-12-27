@@ -8,6 +8,7 @@
  */
 
 import { inNullField } from '../../combat/antimagic';
+import { fieldAt } from '../../combat/fieldQueries';
 import {
   damageQuakeProps,
   isOncePerTurnHazard,
@@ -47,6 +48,28 @@ function snapshot(h: HazardInstance): HazardInstance {
     ...(h.end ? { end: { ...h.end } } : {}),
     ...(h.castFrom ? { castFrom: { ...h.castFrom } } : {}),
   };
+}
+
+function removeSurface(draft: GameState, h: HazardInstance, out: GameEvent[]) {
+  const index = draft.hazards.indexOf(h);
+  if (index < 0) return;
+  draft.hazards.splice(index, 1);
+  emit(draft, out, { t: 'hazard', op: 'removed', hazard: snapshot(h) });
+}
+
+/** A shower is not a radius transform: even overlapping dry or magical surfaces survive. */
+export function douseRainFires(draft: GameState, content: ContentBundle, out: GameEvent[]) {
+  const weather = draft.combat?.field?.weather;
+  if ((weather !== 'rain' && weather !== 'storm') || content.hazards.fire?.transforms?.douse !== null) return;
+  for (const h of [...draft.hazards]) {
+    if (
+      h.hazard === 'fire' &&
+      !h.concentrationOf &&
+      h.spellLevel === undefined &&
+      fieldAt(draft, content, undefined, h.center).wet
+    )
+      removeSurface(draft, h, out);
+  }
 }
 
 function hazardStillActive(draft: GameState, id: string): boolean {
@@ -544,8 +567,7 @@ export function hazardEffect(
       endConcentration(draft, holder, content, out);
     }
     if (next === null) {
-      draft.hazards.splice(draft.hazards.indexOf(h), 1);
-      emit(draft, out, { t: 'hazard', op: 'removed', hazard: snapshot(h) });
+      removeSurface(draft, h, out);
     } else {
       h.hazard = next;
       emit(draft, out, { t: 'hazard', op: 'changed', hazard: snapshot(h) });

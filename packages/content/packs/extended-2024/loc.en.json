@@ -115,7 +115,7 @@
   "content.extended-2024.action.summonFey.variant.unfocused.name": "Spell Slot (No Concentration, 1 min)",
   "content.extended-2024.feature.bestialFury.desc": "Your Primal Companion can make two attacks when commanded, and once per turn deals an extra 1d6 force damage when it hits a creature marked by your Hunter's Mark.",
   "content.extended-2024.feature.bestialFury.name": "Bestial Fury",
-  "content.extended-2024.feature.feyReinforcements.desc": "Summon Fey is always prepared and can be cast once per long rest without a spell slot. You can also cast it without Concentration for a 1-minute duration.",
+  "content.extended-2024.feature.feyReinforcements.desc": "Summon Fey is always prepared. Once per long rest, you can cast it without a spell slot. With or without a slot, you can summon a spirit for 1 minute without Concentration. In combat, this replaces your previous spirit summoned without Concentration.",
   "content.extended-2024.feature.feyReinforcements.name": "Fey Reinforcements",
   "content.extended-2024.feature.flurryOfHealingAndHarm.desc": "During Flurry of Blows, you can replace any number of unarmed strikes with Hand of Healing at no extra Focus cost, and once per turn use Hand of Harm without spending Focus.",
   "content.extended-2024.feature.flurryOfHealingAndHarm.name": "Flurry of Healing and Harm",

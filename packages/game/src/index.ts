@@ -1,3 +1,15 @@
+export type {
+  DeviceDef,
+  EncounterFieldOptions,
+  Field20Continuation,
+  FieldDef,
+  FieldPatch,
+  FieldState,
+  PatternDef,
+  Warning,
+  WeatherId,
+} from '@luprodo/rules';
+export { hasField20, WEATHER_IDS } from '@luprodo/rules';
 export { type AiReactionOptions, chooseAiCommand, chooseAiReaction, evaluateAiReaction } from './ai/brain';
 export {
   type ActionRole,
@@ -11,8 +23,11 @@ export {
 export * from './battle/bellObjective';
 export * from './battle/config';
 export * from './battle/scenarioBuilder';
+export * from './client/banter';
+export * from './client/combatBeats';
 export { compareShots } from './client/compareShots';
 export { decisiveBonus } from './client/decisiveBonus';
+export * from './client/fieldView';
 export { levelChoices } from './client/levelChoices';
 export { createLivePositions, type LiveDeps, type LiveImpl, WALK_SPEED } from './client/live';
 export {
@@ -38,6 +53,7 @@ export {
   type BuiltCheckpoint,
   buildCheckpoint,
 } from './scenario/checkpoints';
+export * from './scenario/echoTransition';
 export { type CreateSessionOptions, createSession, type LiveGameSession } from './session';
 export * from './tower';
 export { type BrowserSocket, type WebSocketLike, wrapWebSocket } from './transport/browserSocket';

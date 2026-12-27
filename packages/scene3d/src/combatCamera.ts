@@ -6,6 +6,44 @@ import type { PresentApi } from './present';
 const finite = (p: Vec3) => Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z);
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
+/** Render-only lens. Remove before the next rig update, without ever changing the user's zoom goal. */
+export function createImpactLens() {
+  let undo: (() => void) | undefined;
+  const clear = () => {
+    undo?.();
+    undo = undefined;
+  };
+  return {
+    clear,
+    apply(camera: THREE.Camera, target: Vec3, multiplier: number) {
+      clear();
+      if (!(multiplier > 1) || !finite(target)) return;
+      const factor = Math.min(1.16, multiplier);
+      if (camera instanceof THREE.OrthographicCamera) {
+        const initial = camera.zoom;
+        camera.zoom *= factor;
+        camera.updateProjectionMatrix();
+        undo = () => {
+          if (camera.zoom !== initial * factor) return;
+          camera.zoom = initial;
+          camera.updateProjectionMatrix();
+        };
+      } else if (camera instanceof THREE.PerspectiveCamera) {
+        // Move along the optical axis: no pitch or horizon change, even on elevated terrain.
+        const offset = camera
+          .getWorldDirection(new THREE.Vector3())
+          .multiplyScalar(camera.position.distanceTo(target) * (1 - 1 / factor));
+        camera.position.add(offset);
+        camera.updateMatrixWorld();
+        undo = () => {
+          camera.position.sub(offset);
+          camera.updateMatrixWorld();
+        };
+      }
+    },
+  };
+}
+
 /** Scene bindings. Both the projection and the rig follow mode switches and resize. */
 export function createCombatCamera(
   host: ViewHost,
@@ -72,7 +110,10 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
   let enabled = !opts?.initiallySuppressed;
   let release: (() => void) | undefined;
   let gentlyFramed = false;
+  let finish: (() => void) | undefined;
   function dispose() {
+    finish?.();
+    finish = undefined;
     enabled = false;
     release?.();
   }
@@ -178,6 +219,10 @@ export function createDirector(api: PresentApi, opts?: { initiallySuppressed?: b
   }
   return {
     dispose,
+    killBeat(plan: Parameters<NonNullable<PresentApi['killBeat']>>[0]) {
+      if (!enabled || release || finish || api.reducedMotion?.()) return;
+      finish = api.killBeat?.(plan);
+    },
     frame,
     acquire,
     pair,

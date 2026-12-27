@@ -67,6 +67,8 @@ export interface SaveArgs {
   base: EffectContext;
   event: EvalEvent;
   origin: Vec3;
+  /** Nearest unblocked centre for each member of a multi-zone volley. */
+  originByTarget?: ReadonlyMap<EntityId, Vec3>;
 }
 
 /** Спасбросок целей: урон бросается один раз на всех; успех — половина (`half`) или свои эффекты. */
@@ -162,7 +164,9 @@ export function resolveSave(draft: GameState, session: Session, a: SaveArgs, out
     }
     const mods: RollMod[] = [];
     if (ability === 'dex' && a.def.id !== 'sacredFlame') {
-      const cover = coverBonus(coverAgainst(draft, session.map, a.origin, t, a.actor ? [a.actor.id] : []));
+      const cover = coverBonus(
+        coverAgainst(draft, session.map, a.originByTarget?.get(id) ?? a.origin, t, a.actor ? [a.actor.id] : []),
+      );
       if (cover > 0) mods.push({ label: 'rules.roll.cover', value: cover });
     }
     const sculpted = sculptRemaining > 0 && a.actor !== undefined && relationOf(a.actor, t) === 'ally';

@@ -324,7 +324,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
 
   useEffect(() => {
     if (!toast) return;
-    const h = setTimeout(() => setToast(null), 2600);
+    const h = setTimeout(() => setToast(null), toast.tone === 'warn' ? 6000 : 4200);
     return () => clearTimeout(h);
   }, [toast]);
   useEffect(() => {
@@ -507,7 +507,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       setArmDelete(false);
       setPortraitLocked(true);
       setDraft(hero);
-      notifyShare(t('ui.creator.toast.imported', { name: hero.name }));
+      notifyShare(`${creatorLabel(t, 'imported')}: ${hero.name}`);
     },
     [notifyShare, t],
   );
@@ -625,6 +625,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     .filter(Boolean)
     .join(' · ');
 
+  const tabletop = showSheet && validation.ok && preview;
   const levelButton = (short = false) => (
     <button
       type="button"
@@ -661,7 +662,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
           ))}
         </select>
       </label>
-      {levelButton(true)}
+      {!tabletop && tab !== 'class' && levelButton(true)}
     </div>
   );
   const newButton = (
@@ -688,7 +689,6 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     </fieldset>
   ) : null;
 
-  const tabletop = showSheet && validation.ok && preview;
   const dmLink = !tabletop && (
     <a className="cc-btn cc-dm" target="_blank" rel="noopener" href={`?page=dm&lang=${lang}`}>
       {t('ui.dm.title')}
@@ -801,17 +801,14 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             </details>
             {!compact && languages}
           </div>
-          {toast ? (
-            <div
-              key={toast.id}
-              className={`cc-toast cc-toast--${toast.tone}`}
-              role="status"
-              data-creator-toast={toast.tone}
-            >
-              {toast.text}
-            </div>
-          ) : null}
         </header>
+        <div role="status" aria-atomic="true" className="cc-notifications">
+          {toast && (
+            <div key={toast.id} className={`cc-toast cc-toast--${toast.tone}`} data-creator-toast={toast.tone}>
+              <span aria-hidden="true">{toast.tone === 'ok' ? '✓' : '⚠'}</span> {toast.text}
+            </div>
+          )}
+        </div>
 
         <div className="cc-tabs" role="tablist" aria-label={t('ui.creator.editor')}>
           {CREATOR_TABS.map((id, index) => (
@@ -874,7 +871,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
                   draft={draft}
                   update={update}
                   keepPortrait={portraitLocked}
-                  levelButton={levelButton()}
+                  levelButton={!tabletop && levelButton()}
                 />
               ) : null}
               {tab === 'abilities' ? <AbilitiesTab t={t} draft={draft} update={update} preview={preview} /> : null}

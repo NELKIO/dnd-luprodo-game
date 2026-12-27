@@ -7,15 +7,38 @@
  * - `CutInDirector` — анти-спам и короткая очередь: показ, перебивание, кулдаун, автоскрытие по таймеру.
  */
 import type { GameSession, UiText } from '@luprodo/game';
+import { BEAT_TIMING, type BeatPlan, type BeatProfile, beatVisible, planBeats, splitActionGroup } from '@luprodo/game';
 import type { ContentBundle, EntityId, GameEvent, GameState } from '../gameTypes';
+
+export type CutInMode = 'full' | 'key' | 'off';
+export type Signature = 'shield' | 'twin' | 'plate' | 'orbit';
+const signatures: Record<string, Signature> = {
+  kairen: 'shield',
+  'kairen-irsan': 'shield',
+  ilvera: 'twin',
+  'ilvera-tess': 'twin',
+  tamir: 'plate',
+  'tamir-vale': 'plate',
+  pim: 'orbit',
+  'pim-okar': 'orbit',
+};
 
 export type CutInKind = 'crit' | 'spell' | 'reaction' | 'finisher';
 export type CutInAccent = 'crimson' | 'azure' | 'gold' | 'violet';
 type Faction = GameState['entities'][string]['faction'];
 
 export interface CutInItem {
-  /** `<kind>:<seq события>` — уникален в пределах сессии. */
   id: string;
+  anchorSeq: number;
+  profile?: BeatProfile;
+  target?: EntityId;
+  level?: number;
+  signature?: Signature;
+  direction?: 'left' | 'right';
+  lane?: 'upper' | 'lower';
+  crit?: boolean;
+  smite?: boolean;
+  eyesUV?: readonly [number, number];
   kind: CutInKind;
   actorId: EntityId;
   /** Ключ портрета (`Creature.portrait`); нет — монограмма. */
@@ -32,6 +55,8 @@ export interface CutInItem {
 
 /** Переопределение врезки для героя: реплика, заголовок, портрет, акцент. */
 export interface CutInVoice {
+  eyesUV?: readonly [number, number];
+  signature?: Signature;
   shout?: UiText;
   title?: UiText;
   portrait?: string;
@@ -50,6 +75,7 @@ export interface CutInVoiceRegistry {
 }
 
 export interface CutInOptions {
+  mode?: CutInMode;
   voices?: CutInVoiceRegistry;
   /** Чьи моменты достойны врезки (по стороне исполнителя). */
   factions?: Partial<Record<CutInKind, readonly Faction[]>>;
@@ -62,7 +88,7 @@ export const CUTIN_ACCENT: Readonly<Record<CutInKind, CutInAccent>> = {
   reaction: 'gold',
   finisher: 'violet',
 };
-/** Тайминг врезки: въезд, удержание, исчезновение (CSS-анимация растягивается на `durationMs`). */
+/** @deprecated Legacy gallery timing. In combat only BEAT_TIMING applies. */
 export const CUTIN_TIMING = { enterMs: 130, holdMs: 420, exitMs: 150 } as const;
 export const CUTIN_DURATION_MS = CUTIN_TIMING.enterMs + CUTIN_TIMING.holdMs + CUTIN_TIMING.exitMs;
 /** Кулдаун для «низких» врезок (`spell`, `finisher`) с начала предыдущей врезки. */
@@ -125,7 +151,7 @@ const hasLoc = (content: ContentBundle, key: string) => !!(content.loc?.ru?.[key
 
 const actorFor = (kind: CutInKind, actorId: EntityId, state: Readonly<GameState>, opts: CutInOptions) => {
   const actor = state.entities[actorId];
-  if (!actor) return undefined;
+  if (!actor || !beatVisible(state, actorId)) return undefined;
   const allowed = opts.factions?.[kind] ?? DEFAULT_FACTIONS[kind];
   return allowed.includes(actor.faction) ? actor : undefined;
 };
@@ -134,6 +160,9 @@ interface Candidate {
   kind: CutInKind;
   actor: EntityId;
   seq: number;
+  anchorSeq: number;
+  target?: EntityId;
+  plan?: BeatPlan;
   title?: UiText;
   badge?: UiText;
   shoutKey?: string;
@@ -155,61 +184,89 @@ function voiceFor(
   return {};
 }
 
-/** Все кандидаты пакета в порядке событий (без отбора по приоритету). */
 function candidates(
   events: readonly GameEvent[],
   state: Readonly<GameState>,
   content: ContentBundle,
   opts: CutInOptions,
 ): Candidate[] {
-  const out: Candidate[] = [];
+  if (opts.mode === 'off' || state.pendingReaction || events.at(-1)?.t === 'reactionPrompt') return [];
   const inCombat = state.mode === 'combat' || events.some((e) => e.t === 'combatEnded' || e.t === 'combatStarted');
-  const critActors = new Set<EntityId>();
-  for (const e of events) {
-    if (e.t === 'roll' && e.roll.kind === 'attack' && e.roll.outcome === 'critSuccess') {
-      if (actorFor('crit', e.roll.who, state, opts)) {
-        critActors.add(e.roll.who);
-        out.push({ kind: 'crit', actor: e.roll.who, seq: e.seq, badge: { key: 'ui.cutin.badge.crit' } });
-      }
-    } else if (e.t === 'damage' && e.crit && e.source && !critActors.has(e.source)) {
-      out.push({ kind: 'crit', actor: e.source, seq: e.seq, badge: { key: 'ui.cutin.badge.crit' } });
-    } else if (e.t === 'actionDeclared' && (e.slotLevel ?? 0) >= 1 && inCombat) {
-      const def = content.actions[e.action];
-      if (!def?.spell) continue;
-      out.push({
+  const plan = planBeats(events, { state, content });
+  if (plan) {
+    const { actor, anchorSeq, target, level } = plan;
+    const base = { plan, actor, anchorSeq, target, seq: anchorSeq };
+    if (plan.profile === 'crit') return [{ ...base, kind: 'crit', badge: { key: 'ui.cutin.badge.crit' } }];
+    if (plan.profile === 'reaction') {
+      const event = events.find((e) => e.seq === anchorSeq);
+      if (event?.t !== 'reactionUsed') return [];
+      const def = content.reactions[event.reaction];
+      return [
+        {
+          ...base,
+          kind: 'reaction',
+          title: def && { key: 'ui.cutin.reactionTitle', params: { reaction: { key: def.name } } },
+          badge: { key: 'ui.cutin.badge.reaction' },
+          shoutKey: reactionShoutKey(event.reaction),
+        },
+      ];
+    }
+    if (!inCombat) return [];
+    if (plan.profile === 'bossFinish')
+      return [{ ...base, kind: 'finisher', title: { key: 'ui.cutin.breakSeal' }, badge: { key: 'ui.cutin.boss' } }];
+    const def = plan.action && content.actions[plan.action];
+    return [
+      {
+        ...base,
         kind: 'spell',
-        actor: e.actor,
-        seq: e.seq,
-        title: { key: def.name },
-        badge: { key: 'ui.cutin.badge.spell', params: { level: e.slotLevel ?? 1 } },
-        shoutKey: spellShoutKey(e.action, def),
-      });
-    } else if (e.t === 'reactionUsed') {
-      const def = content.reactions[e.reaction];
-      if (!def) continue;
-      out.push({
-        kind: 'reaction',
-        actor: e.who,
-        seq: e.seq,
-        title: { key: 'ui.cutin.reactionTitle', params: { reaction: { key: def.name } } },
-        badge: { key: 'ui.cutin.badge.reaction' },
-        shoutKey: reactionShoutKey(e.reaction),
-      });
-    } else if (e.t === 'life' && (e.state === 'dead' || e.state === 'downed') && inCombat) {
-      const victim = state.entities[e.who];
-      if (victim?.faction !== 'hostile') continue;
-      let blow: Extract<GameEvent, { t: 'damage' }> | undefined;
-      for (const d of events) {
-        if (d.t === 'damage' && d.target === e.who && d.seq <= e.seq && (!blow || d.seq >= blow.seq)) {
-          blow = d;
-        }
+        title: plan.profile === 'smite' ? { key: 'ui.cutin.smite' } : def ? { key: def.name } : undefined,
+        badge: { key: 'ui.cutin.badge.spell', params: { level: level ?? 1 } },
+        shoutKey: def ? spellShoutKey(def.id, def) : DEFAULT_SHOUT.spell,
+      },
+    ];
+  }
+  if (!inCombat || opts.mode === 'key') return [];
+  // Old logs: small accents only. No high-circle/Smite inference from a declaration.
+  const out: Candidate[] = [];
+  for (let start = 0, end: number; start < events.length; start = end) {
+    end = splitActionGroup(events, start);
+    const group = events.slice(start, end);
+    const last = new Map<string, Extract<GameEvent, { t: 'damage' }>>();
+    for (const e of group) {
+      if (e.t === 'actionDeclared' && e.action !== 'divineSmite' && e.slotLevel && e.slotLevel <= 4) {
+        const def = content.actions[e.action];
+        if (def?.spell && !group.some((g) => g.t === 'reactionUsed' && g.reaction === 'counterspell'))
+          out.push({
+            kind: 'spell',
+            actor: e.actor,
+            seq: e.seq,
+            anchorSeq: e.seq,
+            target: e.targets.entities?.[0],
+            title: { key: def.name },
+            badge: { key: 'ui.cutin.badge.spell', params: { level: e.slotLevel } },
+            shoutKey: spellShoutKey(e.action, def),
+          });
       }
-      const killer = blow?.source;
-      if (!killer) continue;
+      if (e.t === 'damage') last.set(e.target, e);
+      if (e.t === 'healed') last.delete(e.target);
+      if (e.t !== 'life') continue;
+      const d = last.get(e.who);
+      last.delete(e.who);
+      const victim = state.entities[e.who];
+      if (
+        e.state !== 'dead' ||
+        e.finisher?.owner ||
+        victim?.faction !== 'hostile' ||
+        !d?.source ||
+        (d.hpLost ?? d.amount) <= 0
+      )
+        continue;
       out.push({
         kind: 'finisher',
-        actor: killer,
+        actor: d.source,
         seq: e.seq,
+        anchorSeq: d.seq,
+        target: e.who,
         badge: { key: 'ui.cutin.badge.finisher', params: { target: text(victim.name) } },
       });
     }
@@ -217,10 +274,7 @@ function candidates(
   return out;
 }
 
-/**
- * Врезки пакета событий: не больше одной — самая приоритетная (`crit > reaction > spell > finisher`); при равном
- * приоритете — более ранняя. Пустой массив — пакет без ярких моментов.
- */
+/** At most one banner per packet. */
 export function extractCutIns(
   events: readonly GameEvent[],
   state: Readonly<GameState>,
@@ -229,14 +283,23 @@ export function extractCutIns(
 ): CutInItem[] {
   let best: CutInItem | undefined;
   for (const c of candidates(events, state, content, opts)) {
-    const priority = CUTIN_PRIORITY[c.kind];
+    const priority = c.plan?.priority ?? CUTIN_PRIORITY[c.kind];
+    if (c.target && !beatVisible(state, c.target)) continue;
     if (best && best.priority >= priority) continue;
     const actor = actorFor(c.kind, c.actor, state, opts);
     if (!actor) continue;
     const voice = voiceFor(c.kind, actor, content, opts.voices);
     const portrait = voice.portrait ?? actor.portrait;
     best = {
-      id: `${c.kind}:${c.seq}`,
+      id: c.plan?.id ?? `${c.kind}:${c.seq}`,
+      anchorSeq: c.anchorSeq,
+      profile: c.plan?.profile,
+      target: c.target,
+      level: c.plan?.level,
+      crit: c.plan?.crit,
+      smite: c.plan?.smite,
+      signature: voice.signature ?? signatures[actor.templateId] ?? signatures[actor.modelKey],
+      eyesUV: voice.eyesUV,
       kind: c.kind,
       actorId: c.actor,
       ...(portrait !== undefined ? { portrait } : {}),
@@ -245,7 +308,7 @@ export function extractCutIns(
       shout: voice.shout ?? { key: c.shoutKey ?? DEFAULT_SHOUT[c.kind], params: { who: text(actor.name) } },
       ...(c.badge ? { badge: c.badge } : {}),
       accent: voice.accent ?? CUTIN_ACCENT[c.kind],
-      durationMs: CUTIN_DURATION_MS,
+      durationMs: BEAT_TIMING.durationMs,
       priority,
     };
   }
@@ -300,12 +363,14 @@ export class CutInDirector {
   offer(item: CutInItem): boolean {
     const cur = this.current;
     if (cur && (cur.id === item.id || this.queue.some((q) => q.id === item.id))) return false;
+    const urgent = !!item.profile || URGENT.has(item.kind);
+    if (item.profile === 'bossFinish') this.queue.length = 0;
     if (!cur) {
-      if (!URGENT.has(item.kind) && this.now() - this.lastStart < this.cooldownMs) return false;
+      if (!urgent && this.now() - this.lastStart < this.cooldownMs) return false;
       this.show(item);
       return true;
     }
-    if (!URGENT.has(item.kind)) return false;
+    if (!urgent || cur.profile === 'bossFinish') return false;
     if (item.priority > cur.priority) {
       this.show(item);
       return true;
@@ -323,54 +388,30 @@ export class CutInDirector {
     return true;
   }
 
-  /**
-   * Подписка на подачу событий сессии: заклинания и реакции показываются на старте пакета, а крит/добивание
-   * в пакетах с `actionDeclared` придерживаются до момента попадания (`phase === 'impact'`, с фолбэком на `done`),
-   * чтобы баннер не спойлерил исход до прилёта снаряда. Возвращает отписку.
-   */
+  /** No prediction, no fallback on drain: a contact must name this exact event. */
   bind(
     presentation: Pick<GameSession['presentation'], 'subscribe'>,
     extract: (events: readonly GameEvent[]) => readonly CutInItem[],
+    contact: (item: CutInItem) => void = (item) => this.offer(item),
   ): () => void {
-    let deferred: { item: CutInItem; seq: number; resetSeq: number } | null = null;
-    const flushDeferred = () => {
-      if (!deferred) return;
-      const cur = deferred;
-      deferred = null;
-      if (cur.resetSeq !== this.resetSeq) return;
-      this.offer(cur.item);
-    };
+    let generation: number | undefined;
+    let deferred: CutInItem | undefined;
+    let resetSeq = 0;
     return presentation.subscribe((p) => {
+      if (p.generation !== generation) {
+        if (generation !== undefined && p.generation !== undefined && p.generation < generation) return;
+        if (generation !== undefined) this.reset();
+        generation = p.generation;
+        deferred = undefined;
+      }
       if (p.phase === 'start') {
-        deferred = null;
-        const [top] = extract(p.events);
-        if (!top) return;
-        const waitImpact =
-          (top.kind === 'crit' || top.kind === 'finisher') && p.events.some((e) => e.t === 'actionDeclared');
-        if (waitImpact) {
-          const seq = Number(top.id.split(':').at(-1));
-          deferred = { item: top, seq: Number.isFinite(seq) ? seq : -1, resetSeq: this.resetSeq };
-        } else {
-          this.offer(top);
-        }
-        return;
-      }
-      if (p.phase === 'impact' && deferred) {
-        if (deferred.resetSeq !== this.resetSeq) {
-          deferred = null;
-          return;
-        }
-        const hitMatch =
-          deferred.item.kind === 'crit'
-            ? p.events.some((e) => e.seq === deferred?.seq || (e.t === 'damage' && e.crit))
-            : p.events.some((e) => e.seq === deferred?.seq || e.t === 'life' || e.t === 'damage');
-        if (hitMatch) flushDeferred();
-        return;
-      }
-      if (p.phase === 'done') {
-        flushDeferred();
-      } else if (p.phase === 'timeout' || p.phase === 'skipped') {
-        deferred = null;
+        deferred = p.quick ? undefined : extract(p.events)[0];
+        resetSeq = this.resetSeq;
+      } else if (p.phase !== 'impact' || resetSeq !== this.resetSeq) deferred = undefined;
+      else if (deferred && p.events.some((e) => e.seq === deferred?.anchorSeq)) {
+        const item = deferred;
+        deferred = undefined;
+        if (p.impactOrigin === 'contact' && !p.quick) contact(item);
       }
     });
   }

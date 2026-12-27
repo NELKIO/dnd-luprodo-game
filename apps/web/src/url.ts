@@ -2,7 +2,7 @@
  * Меню и титры — по умолчанию. skin, cp или preset открывают игру; `page=creator` — редактор персонажей,
  * `page=battle` — лобби симулятора битв. `sim=1` у игры — бой из лобби (конфиг в `battle/lobbyModel`).
  */
-import { CHECKPOINT_IDS, type CheckpointId } from '@luprodo/game';
+import { CHECKPOINT_IDS, type CheckpointId, isEchoEpisode } from '@luprodo/game';
 import type { SkinId } from '@luprodo/render-core';
 
 export type Lang = 'ru' | 'en';
@@ -24,6 +24,7 @@ export function systemHubPreset(): AtmospherePreset {
 
 /** Пресет по умолчанию для конкретного сценария (сумеречные главы открываются в `twilight`). */
 export function defaultPresetForScenario(scenario?: string): AtmospherePreset {
+  if (isEchoEpisode(scenario)) return scenario === 'stage0-echo-forge' ? 'sakura' : 'twilight';
   return scenario === 'stage0-tournament' || scenario === 'stage0-caravan' ? 'twilight' : DEFAULT_PRESET;
 }
 
@@ -123,7 +124,7 @@ export function parseRoute(search: string): Route {
     page: 'game',
     skin: normalizeSkinId(skin) ?? DEFAULT_SKIN,
     preset: preset === 'sakura' || preset === 'twilight' ? preset : defaultPresetForScenario(scenario ?? undefined),
-    cp: isCheckpoint(cp) ? cp : 'start',
+    cp: !isEchoEpisode(scenario ?? undefined) && isCheckpoint(cp) ? cp : 'start',
     ...(scenario ? { scenario } : {}),
     ...(seed ? { seed } : {}),
     lang,

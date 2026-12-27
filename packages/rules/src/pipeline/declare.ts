@@ -749,6 +749,19 @@ function dedupeReasons(reasons: Reason[]): Reason[] {
   return out;
 }
 
+/** Battle slots can override a monster's name and portrait, not its legendary repertoire. */
+export function legendaryTemplateId(c: Creature, content: ContentBundle): string {
+  if (!c.templateId.startsWith('battle:')) return c.templateId;
+  const template = templateOf(c, content);
+  const prefix = 'sourceTemplate:';
+  const source = template?.tags?.find((tag) => tag.startsWith(prefix))?.slice(prefix.length);
+  if (source) return source;
+  // Older slot copies kept the original description key even when both display fields changed.
+  const original = template?.description?.match(/^content\.original\.creature\.([^.]+)\.desc$/)?.[1];
+  if (original && content.creatures[original]?.description === template?.description) return original;
+  return c.templateId;
+}
+
 /**
  * Можно ли выполнить действие (режим explain: все причины). Цели: существа (`entities`), разрушаемые объекты
  * карты (`props`) для вредящих действий против существ, точка (`point`) для действий по точке и области.
@@ -775,7 +788,9 @@ export function validateAction(
     reasons.push({ code: 'unknownVariant', params: { variant: opts.variant } });
   }
   const dragonAction =
-    mode === 'legendary' && c.templateId === 'youngObsidianDragon' && (action === 'wingGust' || action === 'tailPush');
+    mode === 'legendary' &&
+    (action === 'wingGust' || action === 'tailPush') &&
+    legendaryTemplateId(c, content) === 'youngObsidianDragon';
   const source = dragonAction ? undefined : actionSource(state, c, action, content, opts.itemId);
   if (!dragonAction && !source) reasons.push({ code: 'actionUnavailable', params: { action } });
   const safeTargets = targets ?? {};

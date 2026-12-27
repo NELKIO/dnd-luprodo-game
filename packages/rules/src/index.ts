@@ -13,6 +13,16 @@ export {
 } from './combat/auras';
 export { FIRST_AID_DC, firstAid, rollDeathSave, stabilize } from './combat/death';
 export {
+  type AdvancePlan,
+  type EncounterHandlers,
+  hasField20,
+  type InitiativeOptions,
+  planAdvance,
+  registerEncounterHandlers,
+  type TurnDraft,
+} from './combat/fieldClock';
+export * from './combat/fieldQueries';
+export {
   BASIC_POLYMORPH_ACTIONS,
   BEAST_FORMS,
   type BeastFormSpec,
@@ -34,7 +44,15 @@ export {
 } from './combat/hazards';
 export { startCombat } from './combat/initiative';
 export { despawnSummon } from './combat/summons';
-export { beginTurn, checkCombatEnd, endTurn, sharedTurnGroup, switchTurnActor } from './combat/turns';
+export {
+  beginTurn,
+  checkCombatEnd,
+  endTurn,
+  finishField20,
+  openRound,
+  sharedTurnGroup,
+  switchTurnActor,
+} from './combat/turns';
 export { type EvalContext, type EvalEvent, evaluateCondition } from './conditions/evaluate';
 export {
   activeStatusIds,
@@ -42,6 +60,8 @@ export {
   type Relation,
   relationOf,
   SIZE_ORDER,
+  seesOwnShadow,
+  withShadowSight,
 } from './conditions/predicates';
 export { emptyContentBundle } from './contentBundle';
 export type { AiReactionDecider, ApplyOptions, Draft } from './context';
@@ -60,7 +80,7 @@ export {
 } from './effects/life';
 export { applyCommand, createInitialState, type InitialStateParams } from './engine';
 export { emit } from './events/emit';
-export { isGameState } from './guards';
+export { isGameState, validEncounterState } from './guards';
 export { DEFAULT_HOUSE_RULES } from './houseRules';
 export { ABILITIES, abilityMod, proficiencyBonus, SKILL_ABILITY, toMeters } from './math/abilities';
 export { DC_TIERS, type DcContext, evaluateDc } from './math/dc';
@@ -107,11 +127,14 @@ export {
 export { CLEAVE_RADIUS, cleaveTarget, PUSH_DISTANCE } from './pipeline/mastery';
 export { leavingReachProvokes, movementCost, validateMove } from './pipeline/reactions';
 export {
+  type AreaEffects,
   openWindow,
   resolveAction,
+  resolveAreaEffects,
   resolveMove,
   resumeAfterReaction,
   roundStartRules,
+  runOp,
   turnEndRules,
   turnStartRules,
   validateReactionDecision,
@@ -126,7 +149,10 @@ export {
   type MoveSpec,
   type PipelineOp,
   PipelinePause,
+  parseResume,
   type ReactionDecision,
+  type ResumeRecord,
+  type Session,
   type WindowContext,
 } from './pipeline/session';
 export {
@@ -216,6 +242,7 @@ export { applyStoryEffects, spawnEntity } from './story/storyEffects';
 export type * from './types/commands';
 export type * from './types/content';
 export type * from './types/core';
+export * from './types/encounterField';
 export type * from './types/events';
 export type * from './types/map';
 export type * from './types/state';

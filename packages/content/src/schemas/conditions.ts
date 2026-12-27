@@ -18,6 +18,7 @@ import {
 const statusRef = z.union([IdSchema, z.strictObject({ group: IdSchema })]);
 
 const predicateUnion = z.union([
+  z.strictObject({ p: z.literal('flagEquals'), flag: IdSchema, value: z.union([z.boolean(), z.number(), z.string()]) }),
   z.strictObject({ p: z.literal('hasStatus'), who: SubjectSchema, status: statusRef, from: SubjectSchema.optional() }),
   z.strictObject({ p: z.literal('hasCondition'), who: SubjectSchema, condition: ConditionNameSchema }),
   z.strictObject({ p: z.literal('hasFeature'), who: SubjectSchema, feature: IdSchema }),
@@ -98,6 +99,7 @@ const predicateUnion = z.union([
   }),
   z.strictObject({
     p: z.literal('inHazard'),
+    sightOnly: z.boolean().optional(),
     who: SubjectSchema,
     hazard: z.union([IdSchema, z.strictObject({ layer: z.enum(['ground', 'cloud']) })]).optional(),
   }),

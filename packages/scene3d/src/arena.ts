@@ -248,11 +248,49 @@ function astrolabe(root: THREE.Group, kc: KitContext, brushes: MapBrush[]) {
   root.add(dial, runes);
 }
 
+/** Permanent inlays: remain after draining, are not part of any mutable warning. */
+function inlays(map: CompiledMap, kc: KitContext, root: THREE.Group) {
+  const s = new Sculpt();
+  for (const p of map.def.field?.patches ?? []) {
+    if (p.kind === 'water') {
+      for (let x = p.x0 + 1; x < p.x1; x += 2) {
+        const z = (p.z0 + p.z1) / 2;
+        s.box('#527180', x, 0.006, z, 0.08, 0.008, 1.3);
+        for (const k of [-1, 1]) s.box('#527180', x + k * 0.21, 0.006, z + k * 0.29, 0.63, 0.009, 0.08);
+        s.gem(gold, x, 0.009, z, 0.16, 0.006, 0.155);
+      }
+    }
+  }
+  for (const b of map.def.brushes) {
+    const w = b.max.x - b.min.x,
+      d = b.max.z - b.min.z,
+      x = b.min.x + w / 2,
+      z = b.min.z + d / 2;
+    if (b.material === 'astral_marble') {
+      s.box('#313661', x, -0.55, z, w, 0.8, d);
+      s.box('#b78443', x, -0.28, z, w + 0.015, 0.13, d + 0.015);
+      if (b.id === 'dial') s.append(academySeal().scale(1.84, 1, 1.84).translate(x, 0.014, z));
+    }
+    if (b.material === 'forge_crucible') {
+      s.box('#432d43', x, 0.35, z, w, 0.7, d);
+      for (let i = 1; i < w; i += 2) s.box('#d88b47', b.min.x + i, 0.75, z, 1.82, 0.1, d);
+    }
+  }
+  const mesh = s.mesh(kc, 'stone', `inlays:${map.def.id}`);
+  mesh.castShadow = false;
+  root.add(mesh);
+}
+
 export function buildArena(map: CompiledMap, kc: KitContext) {
   const root = new THREE.Group();
   root.name = `arena:${map.def.id}`;
   const brushes = map.def.brushes;
   switch (map.def.id) {
+    case 'skyOrrery':
+    case 'floodedArchive':
+    case 'eclipseForge':
+      inlays(map, kc, root);
+      break;
     case 'astralBridge':
       astrolabe(root, kc, brushes);
       break;

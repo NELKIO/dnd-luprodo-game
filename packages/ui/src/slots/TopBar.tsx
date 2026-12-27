@@ -13,6 +13,8 @@ import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
 import { MobileBar } from './MobileBar';
+// MobileBar owns the rail; keep its scrollport rules loaded even without a field HUD.
+import './fieldHud.css';
 
 function TopBtn(props: { glyph: GlyphName; label: string; hotkey?: string; onClick(): void; active?: boolean }) {
   return (

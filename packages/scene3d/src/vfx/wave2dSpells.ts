@@ -159,12 +159,58 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
         if (!billboard) m.position.y = p.y + 0.08 + t * 0.16;
         m.scale.setScalar(sz * (0.08 + 0.92 * e));
         m.material.color.set(color);
+        if (action === 'sunburst' || action === 'holyAura') m.material.opacity = 0.45 * (1 - t * t);
       },
       billboard,
     );
   };
 
-  // ── 1. Sunburst: blinding white-gold solar supernova, dual shock domes & 16 flaring sun-lances ──
+  // Keep the shaft independent of the AoE. At 60 ft even a half-radius additive cylinder
+  // would fill the camera. Narrow, front-facing gold under two precessing engraved dials.
+  if (action === 'sunburst' || action === 'holyAura') {
+    const burst = action === 'sunburst';
+    const height = burst ? 12 : 8;
+    const shaft = layer(
+      at,
+      new THREE.CylinderGeometry(0.52, 1.08, height, 16, 1, true).translate(0, height / 2, 0),
+      0.94,
+      (m, t, e) => {
+        m.name = `vfx:${action}:shaft`;
+        m.material.color.set('#ffbf3d');
+        m.material.opacity = (burst ? 0.36 : 0.26) * (1 - t * t);
+        const width = 0.16 + 1.04 * Math.sin(Math.PI * t);
+        m.scale.set(width, 0.22 + 0.78 * e, width);
+      },
+    );
+    shaft.side = THREE.FrontSide;
+    shaft.toneMapped = true;
+    for (const sign of [-1, 1]) {
+      const dial = new SpellGeometry();
+      const radius = sign > 0 ? 1.54 : 2.13;
+      dial.piece(new THREE.TorusGeometry(radius, 0.055, 4, 40), '#ffbd35');
+      for (let j = 0; j < 12; j++) {
+        const a = (j * TAU) / 12;
+        dial.piece(
+          new THREE.OctahedronGeometry()
+            .scale(j % 3 ? 0.14 : 0.34, 0.086, 0.052)
+            .translate(radius, 0, 0)
+            .rotateZ(a),
+          j % 3 ? '#ffe89a' : '#fff6d8',
+        );
+        if (j % 3 === 0)
+          dial.piece(new THREE.RingGeometry(radius + 0.22, radius + 0.28, 10, 1, a + 0.22, 1.13), '#ff9324');
+      }
+      layer(at, dial.build(), 1.08, (m, t, e) => {
+        m.name = `vfx:${action}:astrolabe:${sign}`;
+        m.position.y = at.y + 1 + 1.38 * e + (burst ? t * 0.9 : 0);
+        m.rotation.set(Math.PI / 2 + sign * 0.61, sign * 2.35 * t, sign * 3.1 * t, 'YXZ');
+        m.scale.setScalar(0.19 + e * (burst ? 1.16 : 0.88));
+        m.material.opacity = 0.78 * (1 - t * t);
+      }).blending = THREE.NormalBlending;
+    }
+  }
+
+  // ── 1. Sunburst: layered solar shockwaves and 16 flaring sun-lances ──
   if (action === 'sunburst') {
     const sr = THREE.MathUtils.clamp(r, 4, 24);
     // Triple blinding expanding shockwave rings
@@ -172,44 +218,36 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
     pulse(at, '#ffeb70', sr * 1.0, 0.88);
     pulse(at, '#ff9418', sr * 0.84, 1.05);
 
-    // Descending sky-piercing cathedral solar pillar
-    const sky = new SpellGeometry();
-    sky.piece(new THREE.CylinderGeometry(sr * 0.22, sr * 0.34, 18, 16, 1, true).translate(0, 9, 0), '#fffce0');
-    sky.piece(new THREE.CylinderGeometry(sr * 0.44, sr * 0.62, 18, 20, 1, true).translate(0, 9, 0), '#ffd848');
-    layer(at, sky.build(), 0.78, (m, t, e) => {
-      m.position.y = at.y + Math.max(0, (1 - e) * 4.5);
-      m.scale.set(0.3 + 0.82 * e, 1, 0.3 + 0.82 * e);
-      m.material.opacity = 0.72 * (1 - t * t);
-    });
-
-    // Twin expanding incandescent supernova hemisphere domes
+    // Soft amber washes preserve silhouettes behind the narrow lances.
     const innerDome = new THREE.SphereGeometry(sr * 0.58, 28, 14, 0, TAU, 0, Math.PI / 2);
-    layer(at, innerDome, 0.72, (m, t, e) => {
-      m.material.color.set(t < 0.4 ? '#ffffff' : '#fff088');
-      m.material.opacity = 0.84 * (1 - t * t);
+    const wash = layer(at, innerDome, 0.72, (m, t, e) => {
+      m.material.color.set('#ffd566');
+      m.material.opacity = 0.15 * (1 - t * t);
       m.scale.setScalar(0.1 + 1.05 * e);
     });
+    wash.side = THREE.FrontSide;
+    wash.blending = THREE.NormalBlending;
     const outerDome = new THREE.SphereGeometry(sr, 32, 14, 0, TAU, 0, Math.PI / 2);
     layer(at, outerDome, 0.96, (m, t, e) => {
-      m.material.color.set(t < 0.3 ? '#ffe868' : '#ff8c18');
-      m.material.opacity = 0.48 * (1 - t * t);
+      m.material.color.set('#ff981e');
+      m.material.opacity = 0.12 * (1 - t * t);
       m.scale.set(0.12 + 0.95 * e, 0.14 + 0.72 * e, 0.12 + 0.95 * e);
-    });
+    }).side = THREE.FrontSide;
 
     // 16 radiant sunburst lance rays blasting outward + blinding core star
     const flares = new SpellGeometry();
-    addSolarStar(flares, new V(0, 1.8, 0), Math.min(2.6, sr * 0.18), '#ffe668', '#ffffff');
+    addSolarStar(flares, new V(0, 1.8, 0), Math.min(0.94, sr * 0.18), '#ffe668', '#fff4af');
     for (let i = 0; i < 16; i++) {
       const a = (i * TAU) / 16;
       const elev = 0.4 + (i % 4) * 1.15;
       const tip = polar(a, sr * (i % 2 === 0 ? 1.02 : 0.76), elev);
-      flares.stroke(new V(0, 1.5, 0), tip, i % 2 === 0 ? 0.14 : 0.08, i % 2 === 0 ? '#fffbe2' : '#ffaa24');
+      flares.stroke(polar(a, 1.2, 1.5), tip, i % 2 === 0 ? 0.14 : 0.08, i % 2 === 0 ? '#fff1aa' : '#ffaa24');
     }
     layer(at, flares.build(), 0.9, (m, t, e) => {
       m.rotation.y = t * 0.72;
       m.scale.setScalar(0.14 + 0.94 * e);
-      m.material.opacity = 0.92 * (1 - t * t);
-    });
+      m.material.opacity = 0.65 * (1 - t * t);
+    }).side = THREE.FrontSide;
 
     // Rising corona halo ring & sizzling blinding target flashes
     const halo = new THREE.TorusGeometry(sr * 0.65, 0.09, 6, 48).rotateX(Math.PI / 2);
@@ -229,9 +267,10 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
         (m, t, e) => {
           m.rotateZ(t * 3.8);
           m.scale.setScalar((0.35 + 1.0 * e) * (1 - 0.35 * t * t));
+          m.material.opacity = 0.59 * (1 - t * t);
         },
         true,
-      );
+      ).side = THREE.FrontSide;
     }
     return;
   }
@@ -274,8 +313,8 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
       m.rotation.y = t * 1.45;
       m.position.y = at.y + t * 1.3;
       m.scale.setScalar(0.18 + 0.92 * e);
-      m.material.opacity = 0.8 * (1 - t * t);
-    });
+      m.material.opacity = 0.48 * (1 - t * t);
+    }).side = THREE.FrontSide;
 
     // Swirling magma-cinder ribbons & rising ember sparks
     const embers = new SpellGeometry();
@@ -319,7 +358,9 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
     });
     darkMat.blending = THREE.NormalBlending;
 
-    layer(at, glowSeams.build(), 1.04, (m, t, e) => {
+    layer(at, glowSeams.build(), 1.18, (m, t, e) => {
+      m.name = 'vfx:earthquake:seams';
+      m.renderOrder = 1;
       m.position.y = at.y + 0.06;
       m.scale.set(0.18 + 0.86 * e, 1, 0.18 + 0.86 * e);
       m.material.opacity = 0.85 * (1 - t * t);
@@ -348,6 +389,27 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
       m.material.opacity = 0.92 * (1 - t * t);
     });
     slabMat.blending = THREE.NormalBlending;
+
+    // Two radial volleys: stagger take-off and landing independently of the heavy slabs.
+    for (const beat of [0, 1]) {
+      const grit = new SpellGeometry();
+      for (let i = 0; i < 24; i++) {
+        const p = polar(i * 2.4 + beat, er * (0.16 + 0.3 * beat + (0.35 * (i % 7)) / 6), 0.26 * (i % 5));
+        grit.piece(
+          new THREE.TetrahedronGeometry(0.11 + 0.06 * (i % 3)).rotateX(i).translate(p.x, p.y, p.z),
+          i % 4 ? '#654135' : '#ffb545',
+        );
+      }
+      layer(at, grit.build(), 1.12, (m, t) => {
+        const u = THREE.MathUtils.clamp((t - 0.09 - beat * 0.17) * 1.48, 0, 1);
+        m.name = `vfx:earthquake:ejecta:${beat}`;
+        m.visible = u > 0 && u < 1;
+        m.position.y = at.y + 4 * u * (1 - u) * (beat ? 1.3 : 2.1);
+        m.scale.set(0.7 + 0.53 * u, 0.3 + Math.sin(Math.PI * u), 0.7 + 0.53 * u);
+        m.rotation.y = (beat ? -1 : 1) * 0.15 * u;
+        m.material.opacity = 1 - u ** 4;
+      }).blending = THREE.NormalBlending;
+    }
 
     // Rolling ochre dust cloud plume (`NormalBlending`)
     const dust = new SpellGeometry();
@@ -661,7 +723,14 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
 
     // Towering golden spire above caster + 12 sweeping ground cathedral sun-rays
     const halo = new SpellGeometry();
-    halo.piece(new THREE.CylinderGeometry(0.45, 0.95, 9.5, 16, 1, true).translate(0, 4.75, 0), '#fff8cc');
+    for (let i = 0; i < 8; i++)
+      halo.piece(
+        new THREE.OctahedronGeometry()
+          .scale(0.056, 2.7, 0.056)
+          .translate(0.96, 2.78, 0)
+          .rotateY((i * TAU) / 8),
+        '#ffe37a',
+      );
     halo.piece(new THREE.TorusGeometry(hr * 0.96, 0.08, 6, 64).rotateX(Math.PI / 2).translate(0, 0.14, 0), '#ffe26a');
     for (let i = 0; i < 12; i++) {
       const a = (i * TAU) / 12;
@@ -670,8 +739,8 @@ export function paintWave2dSpell(cast: HighCast, paint: Paint): void {
     layer(at, halo.build(), 1.05, (m, t, e) => {
       m.rotation.y = t * 0.48;
       m.scale.set(0.18 + 0.84 * e, 0.4 + 0.65 * e, 0.18 + 0.84 * e);
-      m.material.opacity = 0.78 * (1 - t * t);
-    });
+      m.material.opacity = 0.72 * (1 - t * t);
+    }).side = THREE.FrontSide;
 
     // Overhead radiant angel-crown halo ring
     const crown = new THREE.TorusGeometry(1.15, 0.065, 6, 36).rotateX(Math.PI / 2);

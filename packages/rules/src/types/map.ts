@@ -2,6 +2,7 @@
  * Карта (контракты §6): `MapDef` в данных → `CompiledMap` (A3, `spatial/compileMap`).
  */
 import type { LocKey, PropId, Vec2, Vec3 } from './core';
+import type { FieldDef } from './encounterField';
 import type { Creature, PropState } from './state';
 
 export type InteractKind = 'open' | 'loot' | 'pickLock' | 'climb' | 'use';
@@ -46,6 +47,7 @@ export interface MapZone {
 }
 
 export interface MapDef {
+  field?: FieldDef;
   id: string;
   name: LocKey;
   size: { w: number; d: number };

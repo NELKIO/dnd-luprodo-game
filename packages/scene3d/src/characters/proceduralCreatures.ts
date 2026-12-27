@@ -21,6 +21,7 @@ import {
   type ProceduralOverlaySample,
   sampleProceduralOverlay,
 } from './animator';
+import { legendaryAura } from './legendaryAura';
 import type { CharacterDef, CharacterView } from './loadCharacter';
 
 export type ProceduralBeastForm =
@@ -185,6 +186,8 @@ export interface CreatureRigParts {
   rightWing?: THREE.Object3D;
   tail?: THREE.Object3D;
   halo?: THREE.Object3D;
+  mantle?: THREE.Object3D;
+  aura?: ReturnType<typeof legendaryAura>;
   tentacles?: THREE.Object3D[];
   gears?: THREE.Object3D[];
   hoverAmp?: number;
@@ -328,6 +331,11 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
     const p = this.parts;
     const t = this.clock;
     const hoverAmp = p.hoverAmp ?? 0.04;
+    p.aura?.update(t, this.base !== 'dead' && this.base !== 'downed' && this.oneShot?.state !== 'death');
+    if (p.mantle) {
+      p.mantle.rotation.x = 0.26 + 0.084 * Math.sin(t * 1.84) + this.lean;
+      p.mantle.rotation.z = 0.064 * Math.sin(t * 1.42);
+    }
 
     if (p.halo) {
       p.halo.rotation.y = t * 1.1;
@@ -352,7 +360,12 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
     }
 
     const wingFreq = (p.wingSpeed ?? 4.2) * (this.base === 'run' ? 1.7 : this.base === 'walk' ? 1.3 : 1);
-    const wingBeat = Math.sin(t * wingFreq) * 0.32;
+    const wingBeat = Math.sin(t * wingFreq) * (p.aura ? 0.23 : 0.32);
+    if (p.aura) {
+      const sweep = 0.08 * Math.sin(t * wingFreq - 1.1);
+      if (p.leftWing) p.leftWing.rotation.y = -sweep;
+      if (p.rightWing) p.rightWing.rotation.y = sweep;
+    }
     if (p.leftWing) p.leftWing.rotation.z = 0.22 + wingBeat;
     if (p.rightWing) p.rightWing.rotation.z = -0.22 - wingBeat;
 
@@ -488,7 +501,7 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
     }
 
     // Idle breathing / hovering.
-    const breathe = Math.sin(t * 2.4);
+    const breathe = p.aura ? Math.sin(t * 1.78) * 0.82 + 0.18 * Math.sin(t * 3.56) : Math.sin(t * 2.4);
     p.body.position.set(0, p.baseY + breathe * hoverAmp, 0);
     p.body.rotation.set(this.lean + Math.sin(t * 1.9) * 0.025, 0, Math.sin(t * 1.4) * 0.02);
     p.body.scale.set(1 + breathe * 0.015, 1 + breathe * 0.02, 1 + breathe * 0.015);
@@ -527,6 +540,8 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
 
   dispose(): void {
     this.finishPending();
+    this.parts.aura?.dispose();
+    this.parts.aura = undefined;
   }
 }
 
@@ -636,6 +651,8 @@ export function makeBuilder(
     },
     finalize(id, key, def, height, parts) {
       parts.fadeMats = fadeMats;
+      // Epic rigs are scaled by the model node. Normalize once here so overlays don't scale twice.
+      if (key.startsWith('summon:')) parts.aura = legendaryAura(body, key.slice(7), height / model.scale.y);
       const root = new THREE.Group();
       root.name = `entity:${id}:${key}`;
       root.add(model);
@@ -1112,6 +1129,36 @@ export function createProceduralSummonCharacter(
         ]);
       }
       b.mesh(body, 'tail', new THREE.ConeGeometry(0.4, 2.15, 7).rotateX(-1.85), scales, [0, 0.78, -1.41]);
+      if (!ghost) {
+        const ridge = new SpellGeometry();
+        for (let i = 0; i < 7; i++) {
+          const h = 0.32 + 0.064 * i;
+          ridge.piece(
+            new THREE.OctahedronGeometry()
+              .scale(0.13, h, 0.2)
+              .rotateX(-0.57)
+              .translate(0, 1.07 + i * 0.154, -1.23 + i * 0.32),
+            '#443653',
+          );
+          ridge.piece(
+            new THREE.OctahedronGeometry()
+              .scale(0.065, h * 0.5, 0.084)
+              .rotateX(-0.57)
+              .translate(0, 1.11 + i * 0.154 + h * 0.52, -1.23 + i * 0.32 - h * 0.33),
+            '#ff9545',
+          );
+        }
+        b.mesh(
+          body,
+          'obsidian-ridge',
+          ridge.build(),
+          b.trackMat(new THREE.MeshBasicMaterial({ vertexColors: true })),
+          undefined,
+          undefined,
+          false,
+        );
+        parts.halo = addRuneRing(b, model, 1.1, '#ff5534', '#ab70ff');
+      }
       break;
     }
     case 'arcaneHand': {

@@ -11,6 +11,69 @@ import { PALETTE } from './materials/palette';
 import { type FlameHandle, torchFlame } from './vfx/fire';
 import type { ParticleSystem } from './vfx/particles';
 
+/** Batch local weather into one camera-facing sheet per mote. No emitter handles or
+ * particle-pool pressure; a closed sluice removes the entire column immediately. */
+export function fieldAir(kind: 'rain' | 'petals' | 'fog' | 'light', seeds: number[], clock: THREE.IUniform<number>) {
+  const geo = new THREE.InstancedBufferGeometry();
+  const plane = new THREE.PlaneGeometry();
+  geo.setIndex(plane.index);
+  geo.setAttribute('position', plane.attributes.position as THREE.BufferAttribute);
+  geo.setAttribute('uv', plane.attributes.uv as THREE.BufferAttribute);
+  geo.setAttribute('seed', new THREE.InstancedBufferAttribute(new Float32Array(seeds), 4));
+  geo.instanceCount = seeds.length / 4;
+  plane.dispose();
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { time: clock },
+    defines: { [kind.toUpperCase()]: 1 },
+    vertexShader: `uniform float time; attribute vec4 seed; varying vec2 v;
+      void main(){
+        v = uv*2.-1.;
+        vec3 p=seed.xyz;
+        vec2 span;
+        #ifdef RAIN
+          p.y+=.21+4.5*fract(seed.w-time*1.6); span=vec2(.045,.42);
+        #elif defined(PETALS)
+          p.y+=.1+1.6*fract(seed.w-time*.27); p.x+=.12*sin(time*1.8+seed.w*27.);
+          span=vec2(.13,.065+.05*cos(time*3.+seed.w*17.));
+        #elif defined(FOG)
+          p.y+=.34+.16*sin(seed.w*19.+time*.27); p.x+=1.2*sin(time*.18+seed.w*23.);
+          span=vec2(6.+seed.w*5.,.65+seed.w*.55);
+        #else
+          p.y+=3.; span=vec2(.56+seed.w*1.25,6.);
+        #endif
+        vec4 mv = modelViewMatrix*vec4(p,1.);
+        #ifdef LIGHT
+          mv.xyz+=mat3(modelViewMatrix)*vec3(0.,position.y*span.y,0.);
+          mv.x+=position.x*span.x;
+        #else
+          mv.xy+=position.xy*span;
+        #endif
+        gl_Position=projectionMatrix*mv;
+      }`,
+    fragmentShader: `varying vec2 v;
+      void main(){
+        #ifdef RAIN
+          gl_FragColor=vec4(.57,.84,1.,.5*(1.-abs(v.y)));
+        #elif defined(PETALS)
+          if(dot(v,v)>1.) discard;
+          gl_FragColor=vec4(1.,.52,.71,.96);
+        #elif defined(FOG)
+          gl_FragColor=vec4(.63,.78,.87,.21*max(0.,1.-dot(v,v)));
+        #else
+          gl_FragColor=vec4(1.,.66,.19,.16*(1.-abs(v.x))*(1.-v.y));
+        #endif
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = `field:${kind}`;
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 3;
+  return mesh;
+}
+
 export interface Atmosphere {
   group: THREE.Group;
   flames: FlameHandle[];

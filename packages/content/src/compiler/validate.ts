@@ -7,8 +7,10 @@ import {
   abilityMod,
   averageDice,
   type ClassDef,
+  type CompiledMap,
   type ContentBundle,
   type CreatureTemplate,
+  canLand,
   compileMap,
   DEFAULT_HOUSE_RULES,
   type DialogueDef,
@@ -23,6 +25,8 @@ import {
   type ScenarioDef,
   SKILL_ABILITY,
   type Skill,
+  type ValueExpr,
+  type Vec3,
 } from '@luprodo/rules';
 import { PACK_DEPS } from '../packs';
 import { CONDITION_NAMES, RECORD_SCHEMAS, SECTIONS, type Section, SKILLS } from '../schemas';
@@ -439,12 +443,126 @@ function checkDialogues(ctx: Ctx): void {
   }
 }
 
+/** Environment packets have no caster, equipment, slot or personal resources. */
+function environmentalAmount(v: ValueExpr): boolean {
+  if (typeof v === 'number' || 'dice' in v) return true;
+  if ('mul' in v) return environmentalAmount(v.mul[0]);
+  if ('half' in v) return environmentalAmount(v.half);
+  if ('sum' in v) return v.sum.every(environmentalAmount);
+  if ('max' in v) return v.max.every(environmentalAmount);
+  if ('min' in v) return v.min.every(environmentalAmount);
+  return false;
+}
+
+function fieldAction(a: ActionDef): boolean {
+  const t = a.targeting;
+  const fail = a.outcomes.onSaveFail;
+  return (
+    a.economy === 'free' &&
+    !a.spell &&
+    !a.tags.includes('spell') &&
+    !a.costs?.length &&
+    !a.requires &&
+    !a.variants?.length &&
+    !a.limits &&
+    t.type === 'area' &&
+    t.shape === 'sphere' &&
+    t.origin === 'point' &&
+    !t.filter &&
+    a.resolution.kind === 'save' &&
+    typeof a.resolution.dc === 'number' &&
+    a.resolution.dc > 0 &&
+    Object.entries(a.outcomes).every(
+      ([k, v]) => k === 'onSaveFail' || (k === 'onSaveSuccess' && v === 'half') || !v?.length,
+    ) &&
+    !!fail?.length &&
+    fail.every(
+      (e) =>
+        e.e === 'damage' &&
+        (!e.to || e.to === 'target' || e.to === 'defender') &&
+        e.type !== 'weapon' &&
+        environmentalAmount(e.amount),
+    )
+  );
+}
+
+function checkField(ctx: Ctx, compiled: CompiledMap, rec: Record<string, unknown>): void {
+  const map = compiled.def;
+  const f = map.field;
+  if (!f) return;
+  const error = (key: string, msg: string) =>
+    ctx.d.error('invalidField', contentPath(recPack(rec), 'maps', map.id, `field.${key}`), msg);
+  const unique = (key: string, ids: string[]) => {
+    if (new Set(ids).size !== ids.length) error(key, 'повтор идентификатора');
+  };
+  const point = (key: string, at: Vec3) => {
+    if (!canLand(compiled, at, 0)) error(key, 'точка вне проходимой поверхности');
+  };
+  const action = (key: string, id: string) => {
+    checkRef(ctx, 'maps', map.id, rec, { kind: 'actions', id, field: `field.${key}` });
+    if (!ctx.valid.get('actions')?.has(id) || !fieldAction(ctx.b.actions[id] as ActionDef))
+      error(key, 'нужна свободная сферическая область с фиксированной Сл и уроном без заклинателя');
+  };
+  unique('allowed', f.allowed);
+  if (!f.allowed.includes(f.weather)) error('weather', 'погода не входит в allowed');
+  unique(
+    'patches',
+    f.patches.map((p) => p.id),
+  );
+  unique(
+    'anchors',
+    f.anchors.map((a) => a.id),
+  );
+  unique(
+    'devices',
+    f.devices.map((d) => d.prop),
+  );
+  const anchors = new Set(f.anchors.map((a) => a.id));
+  for (const p of f.patches) {
+    if (
+      !(p.x0 >= 0 && p.x0 < p.x1 && p.x1 <= map.size.w && p.z0 >= 0 && p.z0 < p.z1 && p.z1 <= map.size.d) ||
+      ![p.x0, p.x1, p.z0, p.z1].every((n) => Number.isInteger(n / map.cell))
+    )
+      error(`patches.${p.id}`, 'нужен непустой прямоугольник по сетке внутри карты');
+    if (p.disabledBy && !f.devices.some((d) => d.kind === 'drain' && d.prop === p.disabledBy))
+      error(`patches.${p.id}.disabledBy`, 'нет шлюза');
+  }
+  for (const a of f.anchors) point(`anchors.${a.id}.at`, a.at);
+  for (const d of f.devices) {
+    const path = `devices.${d.prop}`;
+    if (!map.props.some((p) => p.id === d.prop && p.interact?.includes('use'))) error(path, 'нет объекта с use');
+    if (d.kind === 'drain' && !f.patches.some((p) => p.id === d.patch && (!p.disabledBy || p.disabledBy === d.prop)))
+      error(path, 'нет подходящего пятна');
+    if (d.kind === 'relay') point(`${path}.exit`, d.exit);
+    if (d.kind === 'quench' && !anchors.has(d.anchor)) error(path, 'нет узла');
+  }
+  if (f.allowed.includes('storm') && (!f.stormAction || !anchors.size))
+    error('stormAction', 'у грозы должны быть действие и узел');
+  if (f.stormAction) action('stormAction', f.stormAction);
+  if (!f.lair) return;
+  checkRef(ctx, 'maps', map.id, rec, {
+    kind: 'creatures',
+    id: f.lair.ownerTemplate,
+    field: 'field.lair.ownerTemplate',
+  });
+  unique(
+    'lair.patterns',
+    f.lair.patterns.map((p) => p.id),
+  );
+  for (const p of f.lair.patterns) {
+    const path = `lair.patterns.${p.id}`;
+    action(`${path}.action`, p.action);
+    unique(`${path}.anchors`, p.anchors);
+    if (!p.anchors.every((a) => anchors.has(a))) error(`${path}.anchors`, 'нет узла');
+  }
+}
+
 function checkMaps(ctx: Ctx): void {
   for (const [id, rec] of ctx.valid.get('maps') ?? []) {
     const map = rec as unknown as MapDef;
     const path = (f: string) => contentPath(recPack(rec), 'maps', id, f);
     try {
-      compileMap(map);
+      checkField(ctx, compileMap(map), rec);
     } catch (e) {
       ctx.d.error('mapCompile', path(''), `compileMap: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -505,6 +623,30 @@ function checkScenarios(ctx: Ctx): void {
       if (!used.has(s.id)) ctx.d.warn('spawnUncovered', path('npcs'), `спаун карты ${s.id} не размещён сценарием`);
     }
     for (const [eid, enc] of Object.entries(sc.encounters)) {
+      if (
+        enc.afterVictory &&
+        (!sc.dialogues.includes(enc.afterVictory.dialogue) || !Object.hasOwn(b.dialogues, enc.afterVictory.dialogue))
+      )
+        ctx.d.error('unresolvedRef', path(`encounters.${eid}.afterVictory.dialogue`), 'нет разрешённого диалога');
+      if (enc.field && ctx.valid.get('maps')?.has(sc.mapId)) {
+        const { owner, weather } = enc.field;
+        if (!map.field || (weather && !map.field.allowed.includes(weather)))
+          ctx.d.error('invalidField', path(`encounters.${eid}.field`), 'карта не поддерживает поле или погоду');
+        if (owner !== undefined) {
+          const spawn = spawns.get(owner);
+          if (
+            !map.field?.lair ||
+            !enc.spawnIds.includes(owner) ||
+            spawn?.faction !== 'hostile' ||
+            spawn.entityTemplate !== map.field.lair.ownerTemplate
+          )
+            ctx.d.error(
+              'spawnMismatch',
+              path(`encounters.${eid}.field.owner`),
+              'нужен вражеский участник с шаблоном хозяина',
+            );
+        }
+      }
       enc.spawnIds.forEach((s, i) => {
         if (!npcSpawns.has(s))
           ctx.d.error('unresolvedRef', path(`encounters.${eid}.spawnIds.${i}`), `нет NPC на спауне ${s}`);

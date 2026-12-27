@@ -5,7 +5,7 @@
  */
 import { loadBundle, STAGE0_PACKS } from '@luprodo/content';
 import type { Command, CompiledMap, ContentBundle, GameEvent, GameState, HouseRules, MapDef } from '@luprodo/rules';
-import { compileMap, isGameState, mapView } from '@luprodo/rules';
+import { compileMap, isGameState, mapView, validEncounterState, withShadowSight } from '@luprodo/rules';
 import { chooseAiCommand, chooseAiReaction } from './ai/brain';
 import { createInputController } from './client/input';
 import { createLivePositions } from './client/live';
@@ -81,11 +81,12 @@ function stripStateBias(value: unknown, seen = new WeakSet<object>(), depth = 0)
   }
 }
 
-function sanitizeLoadedState(raw: GameState): GameState {
+function sanitizeLoadedState(raw: GameState, content: ContentBundle): GameState {
   if (!raw || typeof raw !== 'object') throw new Error('game.invalidState');
   const next = structuredClone(raw);
   stripStateBias(next);
-  if (!isGameState(next)) throw new Error('game.invalidState');
+  if (!isGameState(next) || !validEncounterState(next, content)) throw new Error('game.invalidState');
+  if (next.mode === 'ended' && next.combat?.field) next.combat.field.warnings = [];
   return next;
 }
 
@@ -100,7 +101,7 @@ function startSession(opts: CreateSessionOptions, original?: ForkLine): LiveGame
   const localPlayerId = opts.localPlayerId ?? opts.transport?.playerId;
   if (opts.transport?.playerId !== undefined && opts.transport.playerId !== localPlayerId)
     throw new Error('game.playerMismatch');
-  const content = withGameClientLoc(opts.content ?? cachedBundle(packs));
+  const content = withShadowSight(withGameClientLoc(opts.content ?? cachedBundle(packs)));
   const scenarioId = opts.scenarioId ?? opts.saveState?.scenarioId ?? 'stage0-trial';
   const scenario = content.scenarios[scenarioId];
   const mapId = opts.saveState?.mapId ?? scenario?.mapId;
@@ -130,7 +131,7 @@ function startSession(opts: CreateSessionOptions, original?: ForkLine): LiveGame
     });
 
   if (opts.saveState) {
-    state = sanitizeLoadedState(opts.saveState);
+    state = sanitizeLoadedState(opts.saveState, content);
     history = structuredClone(opts.initialEvents ?? []);
     checkpoint = undefined;
     currentUi = undefined;
@@ -551,7 +552,7 @@ function startSession(opts: CreateSessionOptions, original?: ForkLine): LiveGame
       },
       load(next) {
         if (disposed) return;
-        const clean = sanitizeLoadedState(next);
+        const clean = sanitizeLoadedState(next, content);
         if (clean.mapId !== baseMap.def.id) throw new Error(`game.unknownMap: ${clean.mapId}`);
         seed = clean.rng.seed;
         applyReset(clean, [], undefined, undefined, undefined);

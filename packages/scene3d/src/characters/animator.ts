@@ -290,6 +290,7 @@ export interface AnimatorOptions {
   headScale?: number;
   /** Имя кости головы (по умолчанию `head`). */
   headBone?: string;
+  aura?: { update(time: number, alive: boolean): void; dispose(): void } | undefined;
 }
 
 export class Animator implements CharacterAnimator {
@@ -342,6 +343,7 @@ export class Animator implements CharacterAnimator {
   /** Видимый масштаб головы на время `withBaseHead` (без аллокаций) и глубина вложенности. */
   private readonly posedHead = new THREE.Vector3();
   private headDepth = 0;
+  private aura: AnimatorOptions['aura'];
 
   constructor(
     root: THREE.Object3D,
@@ -353,6 +355,7 @@ export class Animator implements CharacterAnimator {
     this.mixer = new THREE.AnimationMixer(root);
     for (const c of clips) this.clips.set(c.name, c);
     this.mixer.addEventListener('finished', (e) => this.onFinished(e.action as THREE.AnimationAction));
+    this.aura = opts.aura;
     this.headScale = opts.headScale ?? 1;
     const name = opts.headBone ?? 'head';
     this.headBone = this.headScale !== 1 ? (root.getObjectByName(name) ?? null) : null;
@@ -737,10 +740,13 @@ export class Animator implements CharacterAnimator {
         this.applyProcOverlay(po.state, po.elapsed / po.duration);
       }
     }
+    this.aura?.update(this.mixer.time, this.base !== 'dead' && this.base !== 'downed' && this.current !== 'death');
     if (head) head.scale.multiplyScalar(this.headScale);
   }
 
   dispose(): void {
+    this.aura?.dispose();
+    this.aura = undefined;
     this.finishPending();
     this.clearProcOverlay();
     this.mixer.stopAllAction();

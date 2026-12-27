@@ -50,7 +50,7 @@ export {
 } from './magicItems';
 export { decodeCharacterCode, encodeCharacterCode } from './shareCode';
 
-import { reconcileProgression } from './progression';
+import { bardStarter, reconcileProgression } from './progression';
 
 export {
   CREATOR_LEVELS,
@@ -78,6 +78,8 @@ export interface CharacterDraft extends LevelSelections {
   speciesId: string;
   backgroundId: string;
   classId: string;
+  /** Starter preference only: no subclass grants before level 3. */
+  plannedBardCollege?: 'dance' | 'valor';
   asiBonuses?: Partial<Record<Ability, number>>;
   level: number;
   abilityMethod: AbilityMethod;
@@ -482,7 +484,8 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     ...(eq.mainHand ? ['meleeAttack'] : []),
     ...(ranged ? [ranged.range === 'ranged' ? 'rangedAttack' : 'throw'] : []),
     ...(content.items[eq.offHand ?? '']?.weapon ? ['offhandAttack'] : []),
-    ...opts.grantedActions,
+    // Leave this conditional grant to ownActions: a campaign level-up can replace it mid-save.
+    ...opts.grantedActions.filter((id) => id !== 'summonPrimalBeast'),
     ...commonActions,
   ]).filter((id) => !!content.actions[id]);
   const reactions = unique(['opportunityAttack', ...activeSpells, ...discoverySpells, ...opts.grantedReactions]).filter(
@@ -629,7 +632,6 @@ const starters: Record<string, CharacterDraft['equipment']> = {
   paladin: { body: 'chainMail', mainHand: 'longsword', offHand: 'shield', ranged: 'javelin' },
   ranger: { body: 'studdedLeather', mainHand: 'shortsword', offHand: 'scimitar', ranged: 'longbow' },
   barbarian: { mainHand: 'greataxe', ranged: 'javelin' },
-  bard: { body: 'leatherArmor', mainHand: 'dagger', ranged: 'lightCrossbow' },
   druid: { body: 'leatherArmor', mainHand: 'quarterstaff', offHand: 'shield' },
   monk: { mainHand: 'quarterstaff', ranged: 'dagger' },
   sorcerer: { mainHand: 'quarterstaff' },
@@ -688,9 +690,12 @@ export function createDefaultDraft(
   const { speciesLineageId } = choices;
   const [major, minor] = [...bg.abilities].sort((a, b) => score(a) - score(b));
   const equipment: CharacterDraft['equipment'] = {};
-  const preferred = starters[classId] ?? {
-    mainHand: Object.values(content.items).find((i) => equipmentAllowed('mainHand', i.id, content, choices))?.id,
-  };
+  const preferred =
+    classId === 'bard'
+      ? bardStarter(subclassId)
+      : (starters[classId] ?? {
+          mainHand: Object.values(content.items).find((i) => equipmentAllowed('mainHand', i.id, content, choices))?.id,
+        });
   for (const slot of slotNames) {
     const id = preferred[slot];
     if (id && equipmentAllowed(slot, id, content, choices)) equipment[slot] = id;
@@ -768,6 +773,9 @@ export function createDefaultDraft(
     classId,
     level,
     ...(subclassId ? { subclassId } : {}),
+    ...(classId === 'bard' && level < cls.subclassLevel && (opts.subclassId === 'dance' || opts.subclassId === 'valor')
+      ? { plannedBardCollege: opts.subclassId }
+      : {}),
     ...(defaultDivineOrder ? { divineOrderId: defaultDivineOrder } : {}),
     ...(primalOrderId ? { primalOrderId } : {}),
     ...(choices.blessedStrikesId ? { blessedStrikesId: choices.blessedStrikesId } : {}),

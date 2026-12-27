@@ -268,7 +268,8 @@ function floorTiles(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
   if (b.tags?.includes('ossuary') || b.tags?.includes('carpet') || b.tags?.includes('road')) return;
   const carpets = brushes.filter((o) => o !== b && o.kind === 'floor' && o.tags?.includes('carpet'));
   const roads = brushes.filter((o) => o !== b && o.kind === 'floor' && o.tags?.includes('road'));
-  const isIndoor = b.tags?.includes('indoor') ?? false;
+  const isIndoor =
+    b.tags?.includes('indoor') || map.def.lighting.mood?.includes('indoor') || b.material === 'astral_marble';
   const isMeadow = b.tags?.includes('meadow') ?? false;
   const yard = courtyardRect(brushes, map.def.size.w, map.def.size.d);
   const w = b.max.x - b.min.x;
@@ -544,8 +545,9 @@ function pillarPiece(b: MapBrush, out: KitPlacement[]): void {
 function platformPieces(map: CompiledMap, b: MapBrush, out: KitPlacement[]): void {
   const top = b.max.y;
   const brushes = map.def.brushes;
-  const isRunic = b.tags?.includes('runic') ?? false;
-  const isIndoor = brushes.some((o) => o.kind === 'floor' && o.tags?.includes('indoor'));
+  const isRunic = b.tags?.includes('runic') || b.material === 'astral_tower';
+  const isIndoor =
+    map.def.lighting.mood?.includes('indoor') || brushes.some((o) => o.kind === 'floor' && o.tags?.includes('indoor'));
   const cleanTop = isRunic || isIndoor || (b.tags?.includes('dais') ?? false);
   // Низкий подиум (≤ 1,2 м): каменное основание под плитами верха.
   if (top - b.min.y <= 1.2 && top - b.min.y >= 0.25) {
@@ -748,7 +750,7 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
         break;
     }
   }
-  if (map.def.id === 'astralBridge') {
+  if (map.def.id === 'astralBridge' || map.def.id === 'skyOrrery') {
     for (const p of out) {
       if (p.kind === 'stone') p.tint = '#b7c8ee';
       if (p.kind === 'ground')
@@ -759,6 +761,15 @@ export function mapKit(map: CompiledMap): KitPlacement[] {
     for (const p of out)
       if (p.kind === 'stone')
         p.tint = p.tint === PAL_STONE_DARK ? '#716886' : map.def.id === 'academyHall' ? '#bccbe3' : '#c2afbd';
+  if (map.def.id === 'eclipseForge' || map.def.id === 'floodedArchive') {
+    const forge = map.def.id === 'eclipseForge';
+    const tones = forge ? ['#a78e94', '#998490', '#ae9292'] : ['#a5c7ce', '#bfced4', '#94baca'];
+    for (const p of out) {
+      if (p.kind === 'stone') p.tint = forge ? '#73596a' : '#829eb5';
+      if (p.kind === 'ground')
+        p.tint = tones[Math.floor(hash01(`${p.box.min.x}:${p.box.min.z}`) * tones.length)] as string;
+    }
+  }
   return out;
 }
 

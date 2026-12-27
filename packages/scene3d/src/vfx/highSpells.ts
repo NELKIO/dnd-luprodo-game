@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { divineSmite, type SpellLayer as Paint, raiseStone, steelWind, trueSight } from './signatureSpells';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { paintWave2cSpell, WAVE2C_SPELLS } from './wave2cSpells';
 import { paintWave2dSpell, WAVE2D_SPELLS } from './wave2dSpells';
@@ -63,6 +64,8 @@ export const HIGH_SPELLS = new Set([
   'indomitable',
   'relentlessRage',
   // Wave 2A V-circle spells
+  'steelWindStrike',
+  'trueStrike',
   'telekinesis',
   'telekineticPull',
   'dominatePerson',
@@ -102,14 +105,6 @@ export interface HighCast {
   variant?: string;
   lethal?: boolean;
 }
-
-type Paint = (
-  at: THREE.Vector3,
-  geo: THREE.BufferGeometry,
-  seconds: number,
-  animate: (mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>, t: number, ease: number) => void,
-  billboard?: boolean,
-) => THREE.MeshBasicMaterial;
 
 /** Deterministic local-space jagged lightning bolt with sub-forks so replays match live casts. */
 function arc(delta: THREE.Vector3, seed: number, thickness: number, primary: string, forkColor: string) {
@@ -229,26 +224,87 @@ export function paintHighSpell(cast: HighCast, paint: Paint): void {
     );
   };
 
+  if (action === 'steelWindStrike') {
+    steelWind(from, targets.slice(0, 5), layer);
+    return;
+  }
+  if (action === 'trueStrike') {
+    layer(
+      at,
+      trueSight(),
+      0.46,
+      (m, t, e) => {
+        m.scale.setScalar(1.7 - 0.92 * e);
+        m.rotateZ((1 - e) * 0.82);
+        m.material.opacity = 0.88 * (1 - t * t);
+      },
+      true,
+    );
+    const blade = new SpellGeometry();
+    blade.piece(new THREE.OctahedronGeometry().scale(1.64, 0.09, 0.035).rotateZ(-0.74), '#fff3ae');
+    layer(
+      at,
+      blade.build(),
+      0.55,
+      (m, t) => {
+        m.visible = t > 0.3;
+        m.scale.x = THREE.MathUtils.clamp((t - 0.3) * 6, 0.02, 1);
+        m.material.opacity = 0.93 * (1 - t * t);
+      },
+      true,
+    ).side = THREE.FrontSide;
+    return;
+  }
+  // Keep the dedicated smite() presenter route (feet, flash and shake) outside HIGH_SPELLS.
+  if (action === 'divineSmite') {
+    divineSmite(at, layer);
+    return;
+  }
+
   // ── Chain Lightning: branching arcs (caster -> primary, primary -> secondaries) ──
   if (action === 'chainLightning') {
     const primary = targets[0] ?? at;
-    pulse(primary, '#a6ffff', 1.85, 0.48);
-    for (const [i, p] of targets.entries()) {
+    for (const [i, p] of targets.slice(0, 4).entries()) {
       const base = i === 0 ? from : primary;
       const d = p.clone().sub(base);
-      if (d.lengthSq() < 1e-8 || !valid(d)) continue;
-      for (let j = 0; j < 2; j++) {
-        const boltGeo = arc(d, i * 7 + j * 3, j ? 0.038 : 0.085, i === 0 ? '#72e6ff' : '#8fd0ff', '#4ea8ff');
-        layer(base, boltGeo, 0.62, (m, t) => {
-          m.name = `vfx:chainLightning:${i ? 'fork' : 'trunk'}:${i}:${j}`;
-          const delay = i === 0 ? 0 : Math.min(0.32, 0.14 + (i - 1) * 0.035);
-          const u = t - delay - j * 0.075;
-          m.material.opacity =
-            u < 0 ? 0 : Math.max(0, 1 - u * 1.15) * (j ? 0.68 : 0.98) * (0.78 + 0.22 * Math.cos(u * 49));
-        });
-      }
-      pulse(p, '#71e6ff', 1.35, 0.44);
-      pulse(p, '#ffffff', 0.95, 0.3, true);
+      const delay = i === 0 ? 0 : 0.16 + (i - 1) * 0.066;
+      if (d.lengthSq() > 1e-8 && valid(d))
+        for (let j = 0; j < 2; j++) {
+          const boltGeo = arc(d, i * 7 + j * 3, j ? 0.038 : 0.085, i === 0 ? '#72e6ff' : '#8fd0ff', '#4ea8ff');
+          layer(base, boltGeo, 0.62, (m, t) => {
+            m.name = `vfx:chainLightning:${i ? 'fork' : 'trunk'}:${i}:${j}`;
+            const u = t - delay - j * 0.085;
+            m.visible = u >= 0;
+            const progress = THREE.MathUtils.clamp(u * 8, 0, 1);
+            boltGeo.setDrawRange(0, 24 * Math.ceil(((boltGeo.index?.count ?? 0) / 24) * progress));
+            m.material.opacity = (1 - t * t) * (j ? 0.66 : 0.96) * (0.78 + 0.22 * Math.cos(u * 49));
+          }).side = THREE.FrontSide;
+        }
+      // Do not announce a secondary hit until its fork actually lands.
+      const spark = new SpellGeometry();
+      spark.piece(new THREE.RingGeometry(0.88, 1, 24), '#67caff');
+      for (let j = 0; j < 6; j++)
+        spark.piece(
+          new THREE.OctahedronGeometry()
+            .scale(0.43, 0.075, 0.04)
+            .translate(0.77, 0, 0)
+            .rotateZ((j * TAU) / 6),
+          '#bfffff',
+        );
+      layer(
+        p,
+        spark.build(),
+        0.62,
+        (m, t) => {
+          const u = THREE.MathUtils.clamp((t - delay - 0.12) * 2, 0, 1);
+          m.name = `vfx:chainLightning:contact:${i}`;
+          m.visible = u > 0 && u < 1;
+          m.rotateZ(u * 0.8);
+          m.scale.setScalar(0.19 + Math.sqrt(u) * (i ? 1.06 : 1.55));
+          m.material.opacity = 0.85 * (1 - u);
+        },
+        true,
+      );
     }
     return;
   }
@@ -516,6 +572,24 @@ export function paintHighSpell(cast: HighCast, paint: Paint): void {
       );
       if (!ice) mat.blending = THREE.NormalBlending;
     }
+    if (ice) {
+      const front = new SpellGeometry();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * TAU) / 6;
+        const point = (x: number, y: number) =>
+          new V(x * Math.cos(a) - y * Math.sin(a), 0, x * Math.sin(a) + y * Math.cos(a));
+        front.stroke(new V(), point(r * 0.48, 0), 0.065, '#9deaff');
+        for (const s of [-1, 1]) front.stroke(point(r * 0.31, 0), point(r * 0.39, r * s * 0.09), 0.055, '#edfaff');
+      }
+      layer(from, front.build(), 0.74, (m, t, e) => {
+        m.name = 'vfx:coneOfCold:snowflake';
+        m.quaternion.copy(align);
+        m.rotateY(t * 0.93);
+        m.position.copy(from).addScaledVector(axis, (r * (0.01 + 0.95 * e)) / axis.length());
+        m.scale.setScalar(0.06 + e);
+        m.material.opacity = 0.75 * (1 - t * t);
+      }).side = THREE.FrontSide;
+    }
     return;
   }
 
@@ -572,6 +646,37 @@ export function paintHighSpell(cast: HighCast, paint: Paint): void {
         m.scale.set(0.02 + e, 0.05 + 0.28 * Math.sin(t * Math.PI), 0.02 + e);
       });
       dome.blending = THREE.NormalBlending;
+    }
+    if (action === 'synapticStatic' || action === 'destructiveWave') {
+      const staticField = action === 'synapticStatic';
+      const shock = new SpellGeometry();
+      for (let i = 0; i < 16; i++) {
+        const a = (i * TAU) / 16;
+        if (staticField) {
+          let prev = polar(a, r * 0.13, 0);
+          for (let j = 1; j <= 6; j++) {
+            const p = polar(a + 0.11 * Math.sin(i + j * 4), (r * j) / 6, Math.sin(j * 3.9 + i) * 0.55);
+            shock.stroke(prev, p, 0.043, j % 2 ? '#bd5cff' : '#ffb8ed');
+            prev = p;
+          }
+        } else {
+          shock.piece(
+            new THREE.OctahedronGeometry()
+              .scale(0.18, i % 2 ? 0.86 : 1.45, 0.13)
+              .rotateZ(-0.44)
+              .translate(r * 0.78, 0.6, 0)
+              .rotateY(a),
+            i % 2 ? tint : '#c6ecff',
+          );
+        }
+      }
+      layer(at, shock.build(), 0.76, (m, t, e) => {
+        m.name = `vfx:${action}:${staticField ? 'synapses' : 'lances'}`;
+        const s = staticField ? 1.05 - 0.8 * t * t : 0.06 + e;
+        m.scale.set(s, 0.12 + Math.sin(t * Math.PI), s);
+        m.rotation.y = staticField ? -t * 1.6 : t * 0.35;
+        m.material.opacity = (1 - t * t) * (staticField ? 0.66 + 0.24 * Math.cos(t * 38) : 0.85);
+      }).side = THREE.FrontSide;
     }
     pulse(at, tint, r, 0.85);
     return;
@@ -665,30 +770,22 @@ export function paintHighSpell(cast: HighCast, paint: Paint): void {
     const span = delta.length();
     if (span < 0.1 || !Number.isFinite(span)) delta.set(Math.min(6, r), 0, 0);
     else delta.setLength(Math.min(60, span));
+    if (stone) {
+      raiseStone(at, delta, layer);
+      return;
+    }
     const panels = Math.ceil(delta.length() / 1.5);
     const g = new SpellGeometry();
     for (let i = 0; i < panels; i++) {
       const a = delta.clone().multiplyScalar(i / panels),
         b = delta.clone().multiplyScalar((i + 1) / panels);
-      const top = stone ? 1.9 + (i % 3) * 0.27 : 2.6;
-      g.stroke(a, a.clone().addScaledVector(UP, top), stone ? 0.12 : 0.045, stone ? '#b18d61' : '#9aeaff');
-      if (!stone) g.stroke(a, b.clone().addScaledVector(UP, top), 0.03, '#548cff');
-      for (let j = 1; j <= (stone ? 4 : 1); j++) {
-        const y = (top * j) / (stone ? 4 : 1);
-        g.stroke(
-          a.clone().addScaledVector(UP, y),
-          b.clone().addScaledVector(UP, y),
-          stone ? 0.085 : 0.05,
-          stone ? '#d8b27f' : '#a2ffff',
-        );
-      }
+      const topA = a.clone().addScaledVector(UP, 2.6);
+      const topB = b.clone().addScaledVector(UP, 2.6);
+      g.stroke(a, topA, 0.045, '#9aeaff');
+      g.stroke(a, topB, 0.03, '#548cff');
+      g.stroke(topA, topB, 0.05, '#a2ffff');
     }
-    g.stroke(
-      delta,
-      delta.clone().addScaledVector(UP, stone ? 1.9 + ((panels - 1) % 3) * 0.27 : 2.6),
-      stone ? 0.12 : 0.045,
-      stone ? '#b18d61' : '#9aeaff',
-    );
+    g.stroke(delta, delta.clone().addScaledVector(UP, 2.6), 0.045, '#9aeaff');
     layer(at, g.build(), 0.68, (m, _, e) => {
       m.scale.y = 0.04 + 0.96 * e;
     });

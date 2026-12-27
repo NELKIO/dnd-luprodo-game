@@ -73,6 +73,14 @@ export const bossActions: ActionDef[] = [
     resolution: projectile,
     outcomes: { onHit: [damage('force', '4d10')] },
   }),
+  A.action('titanImpact', {
+    icon: 'titan-slam',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    targeting: { type: 'creature', range: { m: 3 }, filter: enemy },
+    resolution: melee,
+    outcomes: { onHit: [damage('bludgeoning', '3d8+7')] },
+  }),
   A.action('titanSlam', {
     icon: 'titan-slam',
     tags: ['attack', 'harmful'],
@@ -83,7 +91,16 @@ export const bossActions: ActionDef[] = [
       onHit: [damage('bludgeoning', '3d8+7'), { e: 'move', who: 'target', kind: 'push', d: { ft: 10 }, from: 'self' }],
     },
   }),
-  combo('titanBarrage', 'titan-barrage', 'titanSlam', 'titanSlam'),
+  combo('titanBarrage', 'titan-barrage', 'titanImpact', 'titanSlam'),
+  A.action('titanHurl', {
+    icon: 'giant-boulder',
+    tags: ['attack', 'harmful'],
+    economy: 'action',
+    limits: { recharge: [5, 6] },
+    targeting: { type: 'creature', range: { m: 18 }, filter: enemy },
+    resolution: { kind: 'attack', attack: 'rangedWeapon' },
+    outcomes: { onHit: [damage('bludgeoning', '3d8+7')] },
+  }),
   A.action('poisonBreath', {
     icon: 'poison-breath',
     tags: ['harmful'],
@@ -137,6 +154,18 @@ export const bossFeatures = [
   A.feature('archonAegis', {
     origin: 'monster',
     modifiers: [{ m: 'resistance', types: ['radiant', 'bludgeoning', 'piercing', 'slashing'], level: 'resist' }],
+  }),
+  A.feature('titanThrow', {
+    origin: 'monster',
+    modifiers: [
+      {
+        // Ranged weapons default to Dexterity. Substitute Strength for this throw only.
+        m: 'rollBonus',
+        on: { roll: 'attack', side: 'by' },
+        when: { p: 'action', id: 'titanHurl' },
+        value: { sum: [{ abilityMod: 'str' }, { mul: [{ abilityMod: 'dex' }, -1] }] },
+      },
+    ],
   }),
   A.feature('fireAbsorption', {
     origin: 'monster',
@@ -238,9 +267,9 @@ export const bosses: CreatureTemplate[] = [
     proficiencies: saves(),
     immunities: ['fire', 'poison', 'psychic'],
     conditionImmunities: ['charmed', 'frightened', 'paralyzed', 'poisoned'],
-    features: ['magicResistance', 'fireAbsorption'],
+    features: ['magicResistance', 'fireAbsorption', 'titanThrow'],
     resources: legendary(1),
-    actions: ['titanBarrage', 'titanSlam', 'poisonBreath', ...common],
+    actions: ['titanBarrage', 'titanSlam', 'titanHurl', 'poisonBreath', ...common],
     reactions: ['opportunityAttack'],
     modelKey: 'proc:titanIronGolem',
     portrait: 'spellbreaker-knight',

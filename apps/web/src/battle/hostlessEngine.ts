@@ -220,6 +220,8 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
         )
           return null;
         const next = action.t === 'rematch' ? { ...config, seed: action.seed } : config;
+        // Recheck the journalled snapshot, including field overrides, after reconnect/rematch.
+        if (!validateBattleConfig(next, appContent()).ok) return null;
         const { state, events } = scenarioFor(next);
         const initialEvents = structuredClone(events);
         return {
@@ -280,6 +282,7 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
         case 'updateConfig': {
           if (!host) return null;
           const next = action.config;
+          if (!Array.isArray(next?.alpha) || !Array.isArray(next.beta)) return null;
           return configure(
             doc,
             next,

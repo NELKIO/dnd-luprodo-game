@@ -44,7 +44,8 @@ export interface LevelUpChoice {
 
 export type Command =
   | { t: 'setHouseRules'; houseRules: Partial<HouseRules> }
-  | { t: 'rest'; kind: 'short' | 'long' }
+  | { t: 'rest'; kind: 'short' | 'long'; campId?: string }
+  | { t: 'continueEncounter'; actor: EntityId; encounter: string; skipCamp?: boolean }
   | {
       t: 'levelUp';
       actor: EntityId;

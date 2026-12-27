@@ -175,6 +175,11 @@ function Share({ map, t, load }: { map: EditorMap; t: EditorText; load: (map: Ed
 
 export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLang, suspended }: MapEditorScreenProps) {
   const t = editorText(lang);
+  useEffect(() => {
+    if (suspended) return;
+    document.documentElement.lang = lang;
+    document.title = `${editorText(lang)('title')} · ${appT(lang)('ui.hub.title')}`;
+  }, [lang, suspended]);
   const content = appContent();
   const [history, setHistory] = useState(() => historyOf(initialMap ?? createTemplate('duel', t('duel'))));
   const map = history.present;
@@ -267,6 +272,14 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
     window.addEventListener('beforeunload', leave);
     return () => window.removeEventListener('beforeunload', leave);
   }, [dirty]);
+  const brushTip =
+    brush === 'erase'
+      ? 'eraseTip'
+      : brush === 'water' || brush === 'pit' || brush === 'bridge' || brush === 'rough'
+        ? 'waterTip'
+        : brush === 'rise' || brush === 'peak'
+          ? 'ladderTip'
+          : 'shortcuts';
   function palette(label: MapEditorKey, tools: readonly Brush[]) {
     return (
       <div className="me-palette">
@@ -368,7 +381,8 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
           <div className="me-tools">
             <button
               type="button"
-              title={`${t('undo')} · Ctrl+Z`}
+              title={t('undo')}
+              aria-keyshortcuts="Control+Z Meta+Z"
               aria-label={t('undo')}
               disabled={!history.past.length}
               onClick={() => {
@@ -380,7 +394,8 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
             </button>
             <button
               type="button"
-              title={`${t('redo')} · Ctrl+Y`}
+              title={t('redo')}
+              aria-keyshortcuts="Control+Y Meta+Shift+Z"
               aria-label={t('redo')}
               disabled={!history.future.length}
               onClick={() => {
@@ -423,19 +438,11 @@ export function MapEditorScreen({ lang, onBack, onPlaytestMap, initialMap, onLan
             ) : mode === 'paint' ? (
               <>
                 <BrushIcon brush={brush} />
-                {t(brush)} ·{' '}
-                {t(
-                  brush === 'erase'
-                    ? 'eraseTip'
-                    : brush === 'water' || brush === 'pit' || brush === 'bridge' || brush === 'rough'
-                      ? 'waterTip'
-                      : brush === 'rise' || brush === 'peak'
-                        ? 'ladderTip'
-                        : 'shortcuts',
-                )}
+                {t(brush)}
+                <span className={brushTip === 'shortcuts' ? 'me-desktop-hint' : undefined}>· {t(brushTip)}</span>
               </>
             ) : (
-              t('shortcuts')
+              <span className="me-desktop-hint">{t('shortcuts')}</span>
             )}
           </div>
         </div>

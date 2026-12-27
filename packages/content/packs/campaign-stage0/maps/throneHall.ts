@@ -165,8 +165,8 @@ export const throneHall: MapDef = {
   spawns: [
     { id: 'teamA_1', entityTemplate: 'kairen', pos: v(19.25, 0, 5.25), facing: 0, faction: 'party' },
     { id: 'teamA_2', entityTemplate: 'ilvera', pos: v(22.75, 0, 5.25), facing: 0, faction: 'party' },
-    { id: 'teamA_3', entityTemplate: 'tamir', pos: v(20.25, 0, 3.25), facing: 0, faction: 'party' },
-    { id: 'teamA_4', entityTemplate: 'pim', pos: v(21.75, 0, 3.25), facing: 0, faction: 'party' },
+    { id: 'teamA_3', entityTemplate: 'tamir', pos: v(12.75, 0, 4.25), facing: 0, faction: 'party' },
+    { id: 'teamA_4', entityTemplate: 'pim', pos: v(29.25, 0, 4.25), facing: 0, faction: 'party' },
     { id: 'teamB_1', entityTemplate: 'battleMage', pos: v(21.25, upper, 29.25), facing: Math.PI, faction: 'hostile' },
     {
       id: 'teamB_2',

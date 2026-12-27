@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { type HighCast, paintHighSpell } from './highSpells';
+import { crossLight, steelWind, trueSight } from './signatureSpells';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { corona, grasp, radialBurst, shower, trace } from './spellShapes';
 
@@ -78,6 +79,7 @@ interface Layer {
 export class AnimeCombat {
   readonly vfxGroup = new THREE.Group();
   private active = new Set<Layer>();
+  private steelBeat = 0;
   private sharedSphereGeo: THREE.BufferGeometry | null = null;
   private sharedWaveGeo: THREE.BufferGeometry | null = null;
 
@@ -182,6 +184,7 @@ export class AnimeCombat {
   }
 
   dispose() {
+    this.steelBeat = 0;
     for (const layer of this.active) this.remove(layer);
     this.sharedSphereGeo?.dispose();
     this.sharedSphereGeo = null;
@@ -273,21 +276,19 @@ export class AnimeCombat {
   }
 
   crit(at: THREE.Vector3, speed = 1) {
-    const glyph = new Glyph();
-    glyph.strip(8, '#ffffff', '#ffbc30', (u) => [0, Math.round(u * 8) % 2 ? 0.17 : 1.25]);
-    for (let i = 0; i < 12; i++)
-      glyph.strip(2, '#ffb428', '#fff8d8', (u) => [0.52, u === 0.5 ? 1.18 : 0.52], (i * TAU) / 12, 0.1);
     this.add(
       at,
-      glyph.geometry(),
+      crossLight('#ff7c25'),
       0.38 / speed,
       (m, t, e) => {
-        m.rotateZ(0.18 + t * 0.25);
-        m.scale.setScalar((0.55 + 0.8 * e) * (1 - t * t));
+        m.name = 'vfx:crit:doubleCross';
+        m.rotateZ(0.34 - e * 0.49);
+        m.scale.setScalar((0.5 + 0.94 * e) * (1 - t * t));
+        m.material.opacity = 0.93 * (1 - t * t);
       },
       true,
-    );
-    this.wave(at, '#ffe478', 1.55, 0.38 / speed, true);
+    ).side = THREE.FrontSide;
+    this.wave(at, '#ffad38', 1.92, 0.38 / speed, true);
   }
 
   wave(at: THREE.Vector3, color = '#ff6824', radius = 2.6, duration = 0.35, billboard = false) {
@@ -342,7 +343,18 @@ export class AnimeCombat {
   }
 
   cast(feet: THREE.Vector3, element = 'radiant', speed = 1) {
+    this.steelBeat = element === 'force' && Number.isFinite(speed) && speed > 0 ? 0.09 / speed : 0;
     const color = COLORS[element] ?? '#ffe478';
+    // Weapon and radiant True Strike variants arrive as school and damage type respectively.
+    if (element === 'divination' || element === 'radiant') {
+      this.add(feet, trueSight(), 0.42 / speed, (m, t, e) => {
+        m.name = 'vfx:cast:sight';
+        m.position.y = feet.y + 0.12 + e * 1.14;
+        m.rotation.set(-Math.PI * 0.5 * (1 - e), t * 0.5, 0);
+        m.scale.setScalar(1.05 - 0.42 * e);
+        m.material.opacity = 0.74 * (1 - t * t);
+      });
+    }
     const glyph = new Glyph();
     glyph.strip(64, color, '#ffffff', () => [0.96, 1]);
     glyph.strip(48, color, color, () => [0.75, 0.78]);
@@ -462,6 +474,14 @@ export class AnimeCombat {
     this.shards(at, radius, '#98eaff', s);
   }
 
+  /** Called on a dedicated, locally clocked layer, never on the ambient particle pool. */
+  breakSeal(at: THREE.Vector3, crit: boolean, smite: boolean) {
+    const edge = smite ? '#ffe478' : crit ? '#ff5269' : '#f49859';
+    this.wave(at, edge, 1.24, 0.22, true);
+    this.shards(at, 1.35, edge, 1.6);
+    if (crit || smite) this.slash(at, smite ? 'radiant' : 'slashing', 1.2);
+  }
+
   private shards(at: THREE.Vector3, radius: number, color: string, speed = 1) {
     const shards = new SpellGeometry();
     for (let i = 0; i < 16; i++) {
@@ -514,8 +534,12 @@ export class AnimeCombat {
   }
 
   smite(feet: THREE.Vector3, fire: boolean, speed = 1) {
+    if (!fire) {
+      this.highSpell({ action: 'divineSmite', from: feet, at: feet, speed });
+      return;
+    }
     const s = Math.max(0.1, speed);
-    const color = fire ? '#ff4612' : '#ffb617';
+    const color = '#ff4612';
     this.wave(feet, color, 1.8, 0.46 / s);
     this.shards(feet, 1.45, color, s);
     for (const core of [false, true]) {
@@ -859,14 +883,40 @@ export class AnimeCombat {
   }
 
   link(
-    kind: 'thornWhip' | 'eldritchBlast' | 'chromaticOrb',
+    kind: 'thornWhip' | 'eldritchBlast' | 'chromaticOrb' | 'steelWindStrike',
     from: THREE.Vector3,
     to: THREE.Vector3,
     duration: number,
-    phase = 0,
-    element = 'force',
+    ...options: [phase?: number, element?: string]
   ) {
+    const [phase = 0, element = 'force'] = options;
     const delta = to.clone().sub(from);
+    if (!Number.isFinite(delta.lengthSq())) return;
+    // Only the presenter’s force wind-up + five-argument link uses the 90 ms beat at that speed.
+    // Real blasts pass six arguments (even if element is undefined); Forceful Hand passes four.
+    if (
+      kind === 'steelWindStrike' ||
+      (kind === 'eldritchBlast' && options.length === 1 && this.steelBeat > 0 && duration === this.steelBeat)
+    ) {
+      const tempo = THREE.MathUtils.clamp(Number.isFinite(duration) && duration > 0 ? 0.09 / duration : 1, 0.1, 8);
+      steelWind(
+        from,
+        [to],
+        (p, geo, seconds, animate, billboard) =>
+          this.add(
+            p,
+            geo,
+            seconds / tempo,
+            (m, t, e) => {
+              if (!billboard) m.rotation.set(0, 0, 0);
+              animate(m, t, e);
+            },
+            billboard,
+          ),
+        phase,
+      );
+      return;
+    }
     if (delta.lengthSq() < 0.001) return;
     const color = kind === 'eldritchBlast' ? '#51ffff' : (COLORS[element] ?? '#fff4dc');
     const geo = trace(delta, kind, color, phase);

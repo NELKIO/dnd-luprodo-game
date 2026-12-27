@@ -343,7 +343,16 @@ describe('Wave 2C live combat mechanics', () => {
           mode: 'spectate',
           preset: 'sakura',
           seed: `tier14-${id}`,
-          alpha: (['classFighter', 'classWizard', 'classBarbarian', 'classWarlock'] as const).map((slotId) => ({
+          // The giant is now the court's only legendary combatant. Bring a melee challenger
+          // instead of a second Wall of Fire caster who can obscure every target until it dies.
+          alpha: (
+            [
+              'classFighter',
+              'classWizard',
+              'classBarbarian',
+              id === 'tempestCourt' ? 'classPaladin' : 'classWarlock',
+            ] as const
+          ).map((slotId) => ({
             slotId,
             team: 'alpha',
             controller: 'ai',

@@ -2,6 +2,7 @@ import type { CharacterAppearance } from '@luprodo/game';
 import * as THREE from 'three';
 import type { MaterialHook } from '../materials/palette';
 import { type Point, Sculpt, TAU } from '../sculpt';
+import { sanitizeGeometryNormals } from '../vfx/spellGeometry';
 import { cloakFabric, eyes, face, headwear, mantle, marks, replacesEars, skin, whiskers } from './customCostume';
 import { findNode } from './equipmentVisuals';
 
@@ -930,6 +931,8 @@ export function buildHairMesh(style: Style, color = '#57352c', opts: Options = {
     hair.geometry.computeBoundingSphere();
     hair.geometry.computeBoundingBox();
   }
+  // Deformed portrait locks can collapse at the tip. Never send zero normals to the toon pass.
+  sanitizeGeometryNormals(hair.geometry);
   hair.name = `hair:${style}`;
   hair.castShadow = hair.receiveShadow = true;
   if (style === 'twinTails' && !coversCrown(opts.headgear)) {

@@ -86,7 +86,7 @@ for (const side of ['s', 'n'] as const) {
     const edge = south ? 12 : 21.5;
     rail(`rail_${corner}`, west ? 10 : 30, edge, west ? 14 : 34, edge + 0.5);
     const screen = west ? 15 : 28.5;
-    rail(`screen_${corner}`, screen, south ? 14 : 18, screen + 0.5, south ? 16 : 20);
+    rail(`screen_${corner}`, screen, south ? 14 : 19, screen + 0.5, south ? 15 : 20);
     props.push(
       {
         id: `barrel_oil_${corner}`,

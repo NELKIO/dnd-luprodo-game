@@ -5,7 +5,7 @@ import { creatureDistance, flatDistance } from '../spatial/footprint';
 import { groundHeightAt } from '../spatial/height';
 import { wallBlocks } from '../spatial/walls';
 import type { Creature, GameState } from '../types/state';
-import { validateAction } from './declare';
+import { legendaryTemplateId, validateAction } from './declare';
 import type { Session, UseActionCommand } from './session';
 
 // The legendary pool replaces ordinary action and slot costs, never targeting checks.
@@ -54,7 +54,7 @@ export function pickLegendaryAction(state: GameState, session: Session, boss: Cr
       if (dash) return dash;
     }
   };
-  switch (boss.templateId) {
+  switch (legendaryTemplateId(boss, content)) {
     case 'solarSeraph':
       return (
         (grouped() ? legal('searingBurst', {}) : undefined) ?? attack('seraphLongbow') ?? closeGap('epicTeleport', 17.9)

@@ -27,7 +27,7 @@ import {
   towerBoonChoices,
   updateTowerArchive,
 } from '@luprodo/game';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArenaArt } from '../battle/ArenaArt';
 import { appContent, appT, creatureName, portraitUrl } from '../content';
 import { towerLoc } from '../i18n/towerLoc';
@@ -74,6 +74,15 @@ function className(id: string, lang: Lang) {
   const tr = appT(lang);
   const key = `ui.lobby.class.${id}`;
   return tr.has(key) ? tr(key) : tr(appContent().classes[id]?.name ?? id);
+}
+// Old archives contain the translated name used at creation. Never translate a player's chosen name.
+function academyName(name: string, lang: Lang, draftId?: string) {
+  for (const preset of PRESET_ACADEMY_HEROES) {
+    if (draftId !== undefined && draftId !== preset.id.toLowerCase()) continue;
+    const key = `ui.archetype.${preset.id}`;
+    if (name === appT('ru')(key) || name === appT('en')(key)) return appT(lang)(key);
+  }
+  return name;
 }
 function Setup({ lang, begin }: { lang: Lang; begin: (run: TowerRunState) => void }) {
   const { t } = towerLoc(lang);
@@ -324,7 +333,7 @@ function Records({ lang, records }: { lang: Lang; records: TowerRecord[] }) {
             {t('date')} {new Date(r.date).toLocaleDateString(lang)} · {t(r.difficulty)} · {t('turns')} {r.turns} ·{' '}
             {t('seed')} {r.seed}
           </small>
-          <p>{r.party.join(' · ')}</p>
+          <p>{r.party.map((name) => academyName(name, lang)).join(' · ')}</p>
           <BoonList lang={lang} ids={r.boons} />
         </article>
       ))}
@@ -437,7 +446,24 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
   const [saveError, setSaveError] = useState(!!unsaved);
   const [error, setError] = useState(false);
   const [resuming, setResuming] = useState(!!archive.active);
-  const run = archive.active;
+  const run = useMemo(() => {
+    const active = archive.active;
+    if (!active) return;
+    return {
+      ...active,
+      party: active.party.map((h) => ({
+        ...h,
+        draft: { ...h.draft, name: academyName(h.draft.name, lang, h.draft.id) },
+      })),
+    };
+  }, [archive.active, lang]);
+  const root = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // The host keeps this page mounted but hidden for the duration of a battle.
+    if (root.current?.closest('[hidden]')) return;
+    document.documentElement.lang = lang;
+    document.title = `${t('title')} · ${t('academy')}`;
+  });
   function change(next: TowerRunState) {
     const updated = updateTowerArchive(archive, next);
     lastDefeat = next.phase === 'fallen' ? next.runId : undefined;
@@ -473,7 +499,7 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
     }
   }
   return (
-    <main className="tw" lang={lang}>
+    <main className="tw" lang={lang} ref={root}>
       <div className="tw-wrap">
         <header className="tw-row">
           <button type="button" onClick={onBack}>

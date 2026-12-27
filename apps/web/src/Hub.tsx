@@ -1,5 +1,5 @@
 import shots from 'virtual:luprodo-hub-shots';
-import type { CheckpointId } from '@luprodo/game';
+import { type CheckpointId, ECHO_EPISODES } from '@luprodo/game';
 import { Glyph } from '@luprodo/ui';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { getAudioSettings, setAudioSettings, subscribeAudioSettings } from './audio/audioSettings';
@@ -13,7 +13,14 @@ import { hubT } from './i18n/hubT';
 import { wt } from './i18n/waveFeaturesLoc';
 import { formatSaveMeta, SaveSlotsModal, saveChapterLabel } from './SaveSlotsModal';
 import { defaultSaveStorage, getSaveStorageStatus, latestSave, SAVE_INDEX_KEY, type SaveRecord } from './saves';
-import { type AtmospherePreset, DEFAULT_SKIN, type Lang, PRESETS, systemHubPreset } from './url';
+import {
+  type AtmospherePreset,
+  DEFAULT_SKIN,
+  defaultPresetForScenario,
+  type Lang,
+  PRESETS,
+  systemHubPreset,
+} from './url';
 import './hub.css';
 
 export { formatSaveMeta, saveChapterLabel };
@@ -269,8 +276,34 @@ export function Hub({
                     {temporary && ` · ${wt(lang, 'temporary')}`}
                   </label>
                 )}
+                <section style={{ display: 'grid', gap: 6 }} aria-labelledby="hub-echo-label">
+                  <button
+                    type="button"
+                    className="hub-btn hub-btn--chapter"
+                    data-menu-echo
+                    onClick={() => onPlay('twilight', 'start', ECHO_EPISODES[0])}
+                  >
+                    <Glyph name="scroll" />
+                    <span id="hub-echo-label">{t('ui.hub.echo')}</span>
+                  </button>
+                  <small>{t('ui.hub.echoHint')}</small>
+                  <details>
+                    <summary style={{ cursor: 'pointer', color: 'var(--hub-dim)', fontSize: 13 }}>
+                      {t('ui.hub.echoPractice')}
+                    </summary>
+                    {ECHO_EPISODES.slice(1).map((id) => (
+                      <button
+                        key={id}
+                        type="button"
+                        className="hub-btn hub-btn--chapter"
+                        onClick={() => onPlay(defaultPresetForScenario(id), 'start', id)}
+                      >
+                        {t(`ui.hub.chapter.${id}`)}
+                      </button>
+                    ))}
+                  </details>
+                </section>
               </section>
-
               <div className="hub-util-row">
                 {!save && (
                   <button type="button" className="hub-util-btn" data-menu-saves onClick={() => setSavesOpen(true)}>

@@ -11,7 +11,8 @@
 import type { HazardInstance } from '@luprodo/rules';
 import * as THREE from 'three';
 import { type SurfaceSet, safeHazard } from '../surfaces';
-import { HIGH_HAZARDS, highHazard, surfaceShape } from './highHazards';
+import { HIGH_HAZARDS, highHazard, placePanel, surfaceShape } from './highHazards';
+import { stonePanel } from './signatureSpells';
 import { SpellGeometry, TAU } from './spellGeometry';
 
 // Reusable scratch transforms (zero per-frame allocations).
@@ -1132,29 +1133,50 @@ function buildPrivateSanctum(h: HazardInstance): BuiltHazard {
   };
 }
 
-/** Stone Barrier (Stone Shape): jutting dark granite monolith spikes placed at radius without horizontal stretching. */
-function buildSolidWall(h: HazardInstance): BuiltHazard {
+/** The cast fades into one opaque, depth-writing batch. Moving it never rebuilds the buffers. */
+function buildStoneWall(h: HazardInstance): BuiltHazard {
+  const root = new THREE.Group();
+  root.name = 'vfx:wallOfStone';
+  const center = new THREE.Vector3();
+  const move = (next: HazardInstance) => placePanel(root, center, next);
+  move(h);
+  const span = root.scale.x;
+  const count = Math.ceil(span / 1.5);
+  const w = span / count;
+  const panels = new SpellGeometry();
+  for (let i = 0; i < count; i++) stonePanel(panels, w * (i + 0.5) - span / 2, w, i);
+  const wall = new THREE.Mesh(panels.build(), new THREE.MeshBasicMaterial({ vertexColors: true, color: '#ded4d0' }));
+  wall.scale.set(1 / span, 0.995, 1 / 0.34);
+  root.add(wall);
+  return {
+    kind: h.hazard,
+    shape: 'line',
+    mesh: root,
+    center,
+    move,
+    update: () => {},
+    dispose: () => disposeGroupResources(root),
+  };
+}
+
+function buildForceWall(h: HazardInstance): BuiltHazard {
   const center = new THREE.Vector3();
   const root = new THREE.Group();
-  const force = h.hazard === 'wallOfForce';
   const surface = new THREE.MeshStandardMaterial({
-    color: force ? 0x87faff : 0x736e73,
-    emissive: force ? 0x338fc4 : 0x181416,
-    transparent: force,
-    opacity: force ? 0.31 : 1,
-    depthWrite: !force,
+    color: 0x87faff,
+    emissive: 0x338fc4,
+    transparent: true,
+    opacity: 0.31,
+    depthWrite: false,
   });
-  const count = force ? 1 : 2;
-  for (let i = 0; i < count; i++) {
-    const block = new THREE.Mesh(new THREE.BoxGeometry(0.995 / count, 2.6, 1), surface);
-    block.position.set((i + 0.5) / count - 0.5, 1.3, 0);
-    root.add(block);
-    const rim = new THREE.LineSegments(
-      new THREE.EdgesGeometry(block.geometry),
-      new THREE.LineBasicMaterial({ color: force ? 0xb7ffff : 0x363339 }),
-    );
-    block.add(rim);
-  }
+  const block = new THREE.Mesh(new THREE.BoxGeometry(0.995, 2.6, 1), surface);
+  block.position.y = 1.3;
+  root.add(block);
+  const rim = new THREE.LineSegments(
+    new THREE.EdgesGeometry(block.geometry),
+    new THREE.LineBasicMaterial({ color: 0xb7ffff }),
+  );
+  block.add(rim);
   const move = (next: HazardInstance) => {
     const a = next.center;
     const b = next.end ?? a;
@@ -1182,6 +1204,8 @@ function buildSolidWall(h: HazardInstance): BuiltHazard {
     dispose: () => disposeGroupResources(root),
   };
 }
+
+/** Stone Barrier (Stone Shape): jutting dark granite monolith spikes placed at radius without horizontal stretching. */
 function buildStoneBarrier(h: HazardInstance): BuiltHazard {
   const root = new THREE.Group();
   root.name = 'vfx:stoneBarrier';
@@ -2021,8 +2045,9 @@ function buildSpellHazard(h: HazardInstance): BuiltHazard {
   }
   switch (kind) {
     case 'wallOfStone':
+      return buildStoneWall(h);
     case 'wallOfForce':
-      return buildSolidWall(h);
+      return buildForceWall(h);
     case 'cloudkill':
       return buildStinkingCloudHazard(h);
     case 'insectPlague':

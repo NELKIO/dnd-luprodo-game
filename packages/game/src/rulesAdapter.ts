@@ -39,6 +39,7 @@ import {
   type Vec3,
   validateAction,
   weaponFor,
+  weatherAttackPenalty,
 } from '@luprodo/rules';
 import { heldBy } from '@luprodo/rules/src/combat/grapple';
 // A5 doesn't re-export these pure helpers at the package root. Keep the pipeline boundary here:
@@ -168,6 +169,7 @@ export function attackPreview(
       ? Math.sign(dh) * 2
       : 0;
   const ranged = attackInfoOf(kind).range === 'ranged';
+  const fog = weatherAttackPenalty(s, content, c, kind, dist);
   const long = !!(!sharp && ranged && w?.rangeNormal && dist > toMeters(w.rangeNormal) + EPS);
   const pinned =
     ranged &&
@@ -215,7 +217,7 @@ export function attackPreview(
     {
       ac: queries.ac(s, target.id, content, c.id) + coverAc,
       action: event.action,
-      disadvantage: long || pinned || heavy || obscured(s, content, c, target.pos, dist),
+      disadvantage: fog || long || pinned || heavy || obscured(s, content, c, target.pos, dist),
       advantage: precise || obscured(s, content, target, c.pos, dist),
       mods: elevation
         ? [{ label: elevation > 0 ? 'rules.roll.highGround' : 'rules.roll.lowGround', value: elevation }]
@@ -227,6 +229,7 @@ export function attackPreview(
     coverAc,
     elevation,
     long,
+    fog,
     pinned,
     heavy: Boolean(heavy),
     kind,

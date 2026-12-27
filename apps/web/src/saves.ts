@@ -8,6 +8,7 @@
  * Детерминизм: `rng.bias` бывает только в пробных копиях состояния (A4) — при сохранении и загрузке
  * он принудительно удаляется.
  */
+import { isEchoEpisode } from '@luprodo/game';
 import { type GameState, isGameState } from '@luprodo/rules';
 
 export const SAVE_SCHEMA_VERSION = 1;
@@ -485,6 +486,7 @@ export function latestSave(storage: SaveStorage): SaveRecord | null {
 
 /** Варианты вступления делят главу, но не id сценария и не кэш старта. */
 export function chapterId(scenario?: string): string {
+  if (isEchoEpisode(scenario)) return 'stage0-echo';
   if (!scenario || scenario === 'stage0-trial-standard' || scenario === 'stage0-trial-flourRuse') return 'stage0-trial';
   return scenario;
 }

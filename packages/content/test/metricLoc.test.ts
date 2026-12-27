@@ -17,6 +17,18 @@ function json(path: string): unknown {
 }
 
 describe('metric localisation guard', () => {
+  it('ships the same keys in both languages for content, UI and hub', () => {
+    const { loc } = loadBundle(Object.keys(PACKS));
+    expect(Object.keys(loc.en).sort()).toEqual(Object.keys(loc.ru).sort());
+    for (const file of ['../../ui/src/i18n/ui', '../../../apps/web/src/i18n/hub']) {
+      const keys = (locale: string) =>
+        allStrings(json(`${file}.${locale}.json`))
+          .map(({ path }) => path)
+          .sort();
+      expect(keys('en'), file).toEqual(keys('ru'));
+    }
+  });
+
   it('compiled RU and EN content contains no imperial distance units', () => {
     for (const locale of ['ru', 'en'] as const) {
       const bundle = loadBundle(Object.keys(PACKS), { locale });

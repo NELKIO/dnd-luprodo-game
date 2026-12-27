@@ -115,7 +115,7 @@
   "content.extended-2024.action.summonFey.variant.unfocused.name": "За ячейку (без концентрации, 1 мин)",
   "content.extended-2024.feature.bestialFury.desc": "Ваш Первозданный компаньон совершает 2 атаки по команде и раз в ход наносит дополнительно 1d6 урона силовым полем при попадании по цели вашей Метки охотника.",
   "content.extended-2024.feature.bestialFury.name": "Звериная ярость",
-  "content.extended-2024.feature.feyReinforcements.desc": "Призыв феи всегда подготовлен и раз за долгий отдых творится без ячейки. Можно также отказаться от концентрации, ограничив длительность 1 минутой.",
+  "content.extended-2024.feature.feyReinforcements.desc": "«Призыв феи» всегда подготовлен. Раз за долгий отдых вы можете сотворить его без ячейки. С ячейкой или без неё можно призвать духа на 1 минуту без концентрации. В бою такой дух заменяет вашего предыдущего духа без концентрации.",
   "content.extended-2024.feature.feyReinforcements.name": "Подкрепление фей",
   "content.extended-2024.feature.flurryOfHealingAndHarm.desc": "Во время Шквала ударов можно заменить любое число ударов на Руку исцеления без доп. траты сосредоточенности и раз в ход применить Руку вреда бесплатно.",
   "content.extended-2024.feature.flurryOfHealingAndHarm.name": "Шквал исцеления и вреда",

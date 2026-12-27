@@ -104,6 +104,8 @@ export const lessons: LessonV1[] = [
     setupCommands: [
       action('magicMissile', { entities: ['student', 'student', 'student'] }, 'red1'),
       end('red1'),
+      // The arena's wide formation must not put the apprentice beyond touch range in this lesson.
+      move('hero', 16.75, 5.75),
       action('bless', { entities: ['hero', 'student'] }),
       end(),
       end('student'),

@@ -19,7 +19,72 @@ export function ArenaArt({ id }: { id: string }) {
       <rect width="320" height="112" fill={`url(#${sky})`} />
       <circle cx={road || caravan ? 222 : 160} cy="32" r="23" fill="#fff2bd" />
       <path fill="#86432b" opacity=".55" d="M0 29L70 60 126 36 182 59 280 26 320 56V112H0Z" />
-      {bridge ? (
+      {id === 'floodedArchive' ? (
+        <>
+          <path fill="#264053" d="M0 0H320V77H0Z" />
+          {[40, 100, 160, 220, 280].map((x) => (
+            <g key={x} transform={`translate(${x} 60)`}>
+              <path fill="#75b7c8" d="M-23 0V-22Q-23-40 0-51Q23-40 23-22V0Z" />
+              <path stroke="#354455" strokeWidth="3" d="M0-51V0M-23-19H23" />
+            </g>
+          ))}
+          <path fill="#152330" d="M0 48H320V54H0ZM0 56H320V60H0Z" />
+          <path fill="#377992" d="M0 66H320V112H0Z" />
+          <path fill="#1e2b34" d="M143 61H177L222 112H98Z" />
+          {[-1, 1].map((side) => (
+            <g key={side} transform={`translate(160 0) scale(${side} 1)`}>
+              <path fill="#ab8054" d="M58 67V15H102V67ZM115 72V5H159V72Z" />
+              {[20, 34, 48].map((y) => (
+                <path
+                  key={y}
+                  stroke="#261c22"
+                  strokeWidth="10"
+                  strokeDasharray="5 2 3 1 4 2"
+                  d={`M61 ${y}h38m19 0h38`}
+                />
+              ))}
+              <path stroke="#96ddea" strokeWidth="2" d="M26 70h56m-19 6h59m-80 5h33m16 3h47" />
+              <circle cx="43" cy="59" r="8" fill="none" stroke="#ffcf78" strokeWidth="3" />
+              <path stroke="#ffcf78" strokeWidth="2" d="M35 59H51M43 51V68" />
+            </g>
+          ))}
+        </>
+      ) : id === 'skyOrrery' ? (
+        <>
+          <path fill="#242240" d="M0 0H320V112H0Z" />
+          <path fill="#6572b0" d="M0 91L75 43L109 55L158 18L226 66L267 40L320 79V112H0Z" />
+          <path
+            fill="#141b31"
+            stroke="#8ed8eb"
+            d="M0 43H68L80 57H127L139 50H181L193 57H240L252 43H320V77L288 96L254 63H193L160 104L127 63H66L40 98L0 73Z"
+          />
+          <g stroke="#ffd686" strokeWidth="2" fill="none">
+            <circle cx="160" cy="44" r="30" />
+            <ellipse cx="160" cy="44" rx="41" ry="10" transform="rotate(-22 160 44)" />
+            <ellipse cx="160" cy="44" rx="12" ry="32" transform="rotate(32 160 44)" />
+            {[50, 270].map((x) => (
+              <circle key={x} cx={x} cy="34" r="10" />
+            ))}
+          </g>
+          <circle cx="160" cy="44" r="6" fill="#fff7c0" />
+          <path fill="#b4faff" d="M92 12L77 37H89L82 57L105 29H92ZM220 18L209 40H218L216 57L232 34H223Z" />
+        </>
+      ) : id === 'eclipseForge' ? (
+        <>
+          <path fill="#532635" d="M0 0H320V112H0Z" />
+          <path fill="#e86430" d="M0 44L160 67L320 44V112H0Z" />
+          <path fill="#251320" d="M0 0H53V66H87L118 54H202L233 66H267V0H320V112H0Z" />
+          <path fill="#ffe496" opacity=".8" d="M84 0H98L124 87H80ZM222 0H236L240 87H196Z" />
+          <circle cx="160" cy="35" r="23" fill="#160f20" stroke="#ffcf65" strokeWidth="3" />
+          <path fill="#ffc764" d="M125 58H191L178 70H168L176 80H144L151 70H137ZM130 84H190V88H130Z" />
+          {[-1, 1].map((side) => (
+            <g key={side} transform={`translate(160 0) scale(${side} 1)`}>
+              <path fill="#ff9a42" d="M107 67L120 38L124 55L134 41L139 67Z" />
+              <path d="M103 61H143L130 75H116Z" />
+            </g>
+          ))}
+        </>
+      ) : bridge ? (
         <>
           <path fill="#382548" opacity=".8" d="M0 44L48 64V112H0ZM320 44L272 64V112H320Z" />
           <path d="M0 64H320V76H268A32 32 0 0 0 204 76H192A32 32 0 0 0 128 76H116A32 32 0 0 0 52 76H0Z" />

@@ -24,6 +24,7 @@ export function applySessionCommand(
       return matchSide(c).faction === originalFaction && !c.fled && !c.summon && c.life.state === 'alive';
     });
   if (next.combat && !next.pendingReaction && (!hasAlive('hostile') || !hasAlive('party'))) {
+    if (next.combat.field) next.combat.field.warnings = [];
     delete next.combat;
     emit(next, result.events, { t: 'combatEnded', result: hasAlive('party') ? 'victory' : 'defeat' });
   }

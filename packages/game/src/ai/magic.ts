@@ -8,6 +8,7 @@ import {
   type GameState,
   globeBlocksSpell,
   inNullField,
+  queries,
   relationOf,
   resistanceOf,
   spellCircle,
@@ -15,6 +16,7 @@ import {
   touchesHazard,
   type Vec3,
 } from '@luprodo/rules';
+import { isImmune } from '@luprodo/rules/src/statuses/apply';
 import { actionIds } from '../rulesAdapter';
 
 /** A granted repeat (e.g. Sunbeam) has no slot cost or spell declaration of its own. */
@@ -79,6 +81,37 @@ export function damageFactor(
 ): number {
   const r = resistanceOf(s, target.id, type, content, actor.id, { action });
   return r.immune ? 0 : (r.resist ? 0.5 : 1) * (r.vulnerable ? 2 : 1);
+}
+
+/** Paralysis precedes both damage saves. Walk the tiny outcome tree so one LR cannot negate three failures. */
+export function eyeRayVolleyValue(s: GameState, actor: Creature, target: Creature, content: ContentBundle, cover = 0) {
+  const paralysis = content.statuses.eyeRayParalyzed ?? content.statuses.paralyzed;
+  const already = activeStatusIds(target, content, s).has('paralyzed');
+  const immune = paralysis
+    ? isImmune(s, target.id, paralysis, content)
+    : content.creatures[target.templateId]?.conditionImmunities?.includes('paralyzed');
+  const failure = (ability: 'con' | 'dex', action: string) =>
+    queries.saveFailureChance(s, target.id, content, ability, 17, ability === 'dex' ? cover : 0, action, actor.id);
+  const control = already || immune ? 0 : failure('con', 'eyeRayParalyzing');
+  const necrotic = 36 * damageFactor(s, actor, target, 'necrotic', 'eyeRayEnervation', content);
+  const force = 45 * damageFactor(s, actor, target, 'force', 'eyeRayDisintegration', content);
+  const con = failure('con', 'eyeRayEnervation');
+  const dex = failure('dex', 'eyeRayDisintegration');
+  const lr =
+    target.reactionPolicy?.legendaryResistance === 'off' ? 0 : (target.resources.legendaryResistance?.current ?? 0);
+  let damage = 0,
+    bonus = 0;
+  for (const failedControl of [false, true]) {
+    const p = failedControl ? control : 1 - control;
+    const paralyzed = already || (failedControl && !lr);
+    if (failedControl && !lr) bonus += p * 28;
+    const left = Math.max(0, lr - Number(failedControl));
+    const harm = necrotic > 0 ? con : 0;
+    if (!left) damage += p * harm * necrotic;
+    const exposed = left === 0 ? 1 : left === 1 ? harm : 0;
+    damage += p * exposed * (paralyzed ? 1 : dex) * force;
+  }
+  return { damage, control: bonus };
 }
 
 export const PRISMATIC_ELEMENTS: readonly DamageType[] = ['fire', 'acid', 'lightning', 'poison', 'cold'];

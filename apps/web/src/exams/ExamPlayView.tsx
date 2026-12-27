@@ -1,6 +1,6 @@
 import type { Renderer } from '@luprodo/render-core';
 import type { Vec3 } from '@luprodo/rules';
-import { GameUI, Glyph } from '@luprodo/ui';
+import { ArtProvider, GameUI, Glyph, useArt } from '@luprodo/ui';
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { bindSessionAudio, type GameAudio, saveAudioSettings } from '../audio';
 import { ASSETS_BASE } from '../baseUrl';
@@ -76,7 +76,16 @@ function EmptyEndScreen() {
   return null;
 }
 
-export function ExamPlayView({ lesson, prepared, lang, audio, onLang, onBack, onNext }: PlayProps) {
+export function ExamPlayView(props: PlayProps) {
+  // Start loading the shared GameUI art index in parallel with the renderer.
+  return (
+    <ArtProvider base={ASSETS_BASE} style="manhwa" pixelate={false}>
+      <ExamStage {...props} />
+    </ArtProvider>
+  );
+}
+
+function ExamStage({ lesson, prepared, lang, audio, onLang, onBack, onNext }: PlayProps) {
   const t = examsLoc(lang);
   const ticket = t.tickets[lesson.id];
   const world = useRef<HTMLDivElement>(null);
@@ -115,6 +124,37 @@ export function ExamPlayView({ lesson, prepared, lang, audio, onLang, onBack, on
   const renderer = hs.ready ? hs.renderer : undefined;
   const skin = hs.active?.module;
   const theme = skin?.theme;
+  const art = useArt();
+  const [imagesReady, setImagesReady] = useState(false);
+  const [cssReady, setCssReady] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
+  useEffect(() => {
+    const portraits = Object.values(prepared.saveState.entities).map((c) => art.portrait(c.portrait));
+    if (!portraits.some(Boolean)) return; // ArtProvider still has an empty index.
+    const icons = session.vm
+      .hotbar(lesson.startActor)
+      .tabs.flatMap((tab) => tab.slots.map((slot) => art.icon(slot.icon)));
+    let live = true;
+    const urls = new Set([...portraits, ...icons].filter((url) => url !== undefined));
+    const requests = Array.from(urls, (url) => {
+      const image = new Image();
+      image.src = url;
+      return image.decode();
+    });
+    void Promise.allSettled(requests).then(() => {
+      if (live) setImagesReady(true);
+    });
+    return () => {
+      live = false;
+    };
+  }, [art, session, lesson.startActor, prepared]);
+  const ready = hs.ready && (timedOut || (imagesReady && (!theme?.cssUrl || cssReady)));
+  useEffect(() => {
+    if (!hs.ready || ready) return;
+    // Missing art or a stalled stylesheet must not prevent an attempt.
+    const timer = window.setTimeout(() => setTimedOut(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [hs.ready, ready]);
 
   useEffect(() => {
     const el = world.current;
@@ -187,7 +227,9 @@ export function ExamPlayView({ lesson, prepared, lang, audio, onLang, onBack, on
   const locked = result.done || help !== null;
   return (
     <main className="ex-play" data-exam={lesson.id}>
-      {theme?.cssUrl && <link rel="stylesheet" href={theme.cssUrl} />}
+      {theme?.cssUrl && (
+        <link rel="stylesheet" href={theme.cssUrl} onLoad={() => setCssReady(true)} onError={() => setCssReady(true)} />
+      )}
       <header className="ex-top ex-frame">
         <div className="ex-caption">
           <button type="button" onClick={onBack} aria-label={t.board} title={t.board}>
@@ -222,10 +264,10 @@ export function ExamPlayView({ lesson, prepared, lang, audio, onLang, onBack, on
           </button>
         </div>
       </header>
-      <div className="gh ex-stage" inert={locked} data-game data-ready={hs.ready ? '1' : '0'} data-skin={hs.requested}>
+      <div className="gh ex-stage" inert={locked} data-game data-ready={ready ? '1' : '0'} data-skin={hs.requested}>
         <div className="gh-world" ref={world} data-lp-world />
         {renderer && circle && <ExtractionCircle renderer={renderer} {...circle} />}
-        {renderer ? (
+        {renderer && ready ? (
           <GameUI
             key={attempt}
             session={session}

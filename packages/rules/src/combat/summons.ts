@@ -4,7 +4,7 @@ import { abilityMod, toMeters } from '../math/abilities';
 import { evaluateValue } from '../math/values';
 import { isEnclosedSphere } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
-import { creaturePb, spellcastingAbility } from '../queries/creature';
+import { characterLevel, creaturePb, spellcastingAbility } from '../queries/creature';
 import { distanceToPoint, flatDistance, footprintRadius } from '../spatial/footprint';
 import { hasLineOfSight } from '../spatial/los';
 import { canLand } from '../spatial/nav';
@@ -108,6 +108,14 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
       content.actions[sourceAction]?.spell?.level,
     );
     if (!pos) break;
+    // Recheck placement before replacing a reinforcement: the board may have changed since declaration.
+    if (draft.combat && sourceAction === 'summonFey' && !ctx.concentrationOf) {
+      for (const previous of Object.values(draft.entities)) {
+        const summon = previous.summon;
+        if (summon?.ownerId === actor.id && summon.sourceAction === sourceAction && !summon.concentrationOf)
+          despawnSummon(draft, previous.id, content, out, { silent: true });
+      }
+    }
     const id = `summon:${actor.id}:${t.id}:${draft.seq}`;
     const c = instantiateCreature(draft, content, t, {
       id,
@@ -138,6 +146,11 @@ export const summonEffect: PipelineHandler<'summon'> = (draft, e, ctx, content, 
         (actor.classes.find((cl) => cl.classId === 'warlock')?.level ?? 0) +
           abilityMod(abilityScore(draft, actor.id, content, 'cha')),
       );
+    if (sourceAction === 'summonTrainedBeast') {
+      const bonusHp = 4 * Math.max(0, characterLevel(actor) - 7);
+      c.hp.max += bonusHp;
+      c.hp.current += bonusHp;
+    }
     if (ctx.slotLevel !== undefined && t.summonScaling?.hpPerSlotAbove) {
       const extraSlots = Math.max(0, ctx.slotLevel - t.summonScaling.baseSlotLevel);
       const bonusHp = t.summonScaling.hpPerSlotAbove * extraSlots;

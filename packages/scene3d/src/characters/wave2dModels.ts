@@ -1,6 +1,7 @@
 import type { Creature } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { MaterialFactory, MaterialKind } from '../materials/palette';
+import { SpellGeometry, TAU } from '../vfx/spellGeometry';
 import type { CharacterDef, CharacterView } from './loadCharacter';
 import { addRuneRing, type CreatureRigParts, makeBuilder } from './proceduralCreatures';
 
@@ -88,14 +89,43 @@ export function createWave2dBossCharacter(
     b.mesh(sun, 'corona', new THREE.TorusGeometry(0.55, 0.035, 6, 36), seraph ? glow : trim);
     if (!seraph) {
       b.mesh(sun, 'black-sun', new THREE.CylinderGeometry(0.51, 0.51, 0.06, 32).rotateX(Math.PI / 2), dark);
+      const mantle = group(body, 0, 1.66, -0.26);
+      parts.mantle = mantle;
       b.mesh(
-        body,
+        mantle,
         'imperial-mantle',
-        new THREE.CylinderGeometry(0.38, 0.72, 1.52, 8).scale(1, 1, 0.28),
+        new THREE.CylinderGeometry(0.38, 0.82, 1.5, 8).scale(1, 1, 0.24),
         b.mat({ color: '#921641' }),
-        [0, 0.87, -0.33],
-        [0.22, 0, 0],
+        [0, -0.75, 0],
       );
+      // Offset gold edging travels with the shoulder pivot, not the waist.
+      const livery = new SpellGeometry();
+      for (const s of [-1, 1]) {
+        livery.stroke(new THREE.Vector3(s * 0.36, -0.03, 0), new THREE.Vector3(s * 0.824, -1.49, 0), 0.034, '#ffb641');
+        livery.stroke(new THREE.Vector3(0, -0.24, -0.14), new THREE.Vector3(s * 0.34, -0.8, -0.177), 0.037, '#ffb641');
+        livery.stroke(new THREE.Vector3(s * 0.34, -0.8, -0.177), new THREE.Vector3(0, -1.34, -0.223), 0.037, '#ffb641');
+      }
+      const enamel = b.trackMat(new THREE.MeshBasicMaterial({ vertexColors: true }));
+      b.mesh(mantle, 'imperial-embroidery', livery.build(), enamel, undefined, undefined, false);
+      const crown = new SpellGeometry();
+      crown.piece(new THREE.TorusGeometry(0.236, 0.04, 5, 12).rotateX(Math.PI / 2), '#ffb334');
+      for (let j = 0; j < 8; j++) {
+        const h = j % 2 ? 0.12 : 0.21;
+        crown.piece(
+          gem(0.052, h, 0.053)
+            .rotateX(0.35)
+            .translate(0, h * 0.8, 0.26)
+            .rotateY((j * TAU) / 8),
+          '#ffce56',
+        );
+        crown.piece(
+          gem(0.036, 0.067, 0.036)
+            .translate(0, h * 1.25, 0.32)
+            .rotateY((j * TAU) / 8),
+          '#f781ff',
+        );
+      }
+      b.mesh(body, 'imperial-crown', crown.build(), enamel, [0, 2.117, 0], undefined, false);
     }
     for (let i = 0; i < 12; i++) {
       const a = (i * Math.PI) / 6;

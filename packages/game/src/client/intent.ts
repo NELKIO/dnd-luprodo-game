@@ -15,6 +15,7 @@ import {
   distanceToPoint,
   effectiveAction,
   evaluateValue,
+  fieldAt,
   flatDistance,
   footprintRadius,
   type GameState,
@@ -24,6 +25,8 @@ import {
   levelFactor,
   mapView,
   parseDice,
+  previewDevice,
+  previewWarning,
   queries,
   type Reason,
   relationOf,
@@ -70,6 +73,7 @@ import {
   weaponDisplayForAction,
 } from './common';
 import { canCompareShots, knownProvocations } from './compareShots';
+import { warningFormula } from './fieldView';
 
 export interface Analysis {
   hover: HoverInfoVM | null;
@@ -483,6 +487,16 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
     ...(group ? { group: true } : {}),
   });
   const ground = (p: Vec3) => ({ ...p, y: groundHeightAt(map, p.x, p.z) });
+  const showField = (pos: Vec3) => {
+    const field = s.combat?.field;
+    if (!field) return;
+    const at = fieldAt(s, content, actor, pos);
+    if (at.wet) hover.preview.push({ key: 'ui.field.wet' });
+    if (field.weather === 'eclipse') hover.preview.push({ key: at.light ? 'ui.field.light' : 'ui.field.shadow' });
+    for (const w of field.warnings)
+      if (previewWarning(s, content, map, w, { id: actor.id, pos }).targets.includes(actor.id))
+        hover.warnings.push({ kind: 'hazard', text: warningFormula(w, content.actions[w.action]), at: [pos] });
+  };
   const showPath = (plan: PathPlan) => {
     const { length, cost, points } = plan;
     const risk = turn ? knownProvocations(s, actor, points, content, map) : [];
@@ -514,6 +528,8 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
     out.path = { points, reachableUpTo: upTo, total: length, warnOA };
     hover.path = { length, cost, reachable, remaining: turn ? budget - cost : queries.speed(s, actor.id, content) };
     hover.preview.push({ key: 'ui.preview.walk', params: { m: round(length) } });
+    const end = points.at(-1);
+    if (end && reachable) showField(end);
     return reachable ? [] : [{ code: 'notEnoughMovement', params: { need: round(cost), left: round(budget) } }];
   };
   const remaining = () => {
@@ -689,6 +705,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           ref: { kind: 'rule', id: 'highGround' },
           value: elevation,
         });
+      if (attack.fog) hover.modifiers.push({ label: { key: 'ui.mod.fog' }, mode: 'disadvantage' });
       if (long) {
         hover.modifiers.push({ label: { key: 'ui.mod.longRange' }, mode: 'disadvantage' });
         hover.warnings.push({ kind: 'longRange', text: { key: 'ui.warning.longRange' } });
@@ -798,6 +815,10 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
       let expected = 0;
       for (const part of parts) {
         const r = id ? resistanceOf(castState, id, part.type, content, a.id, { action: def.id }) : undefined;
+        if (id === focus && r?.fieldCause) {
+          hover.modifiers.push({ label: { key: `ui.field.${r.fieldCause}` } });
+          if (r.resist && r.vulnerable) hover.modifiers.push({ label: { key: 'ui.field.both' } });
+        }
         const mult = r?.immune ? 0 : (r?.resist ? 0.5 : 1) * (r?.vulnerable ? 2 : 1);
         const diceAvg = parseDice(part.dice).reduce((sum, d) => sum + (d.count * (d.sides + 1)) / 2, 0);
         const critBonus = hit ? hit.crit * hit.count * diceAvg : 0;
@@ -901,6 +922,34 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
     const st = { ...prop.state, ...s.props[prop.id] };
     if (st.destroyed) return done('invalid', [{ code: 'propDestroyed' }]);
     out.highlights.push({ prop: prop.id, kind: 'interactable' });
+    const device = previewDevice(s, content, actor, prop.id, map);
+    if (device) {
+      hover.preview.push({ key: `ui.field.${device.device.kind}` });
+      if (!device.ok && device.reason !== 'outOfRange')
+        return done('invalid', [{ code: device.reason ?? 'invalidTarget' }]);
+      if (device.exit) {
+        out.markers.push({ at: device.exit, kind: 'moveDest' });
+        showField(device.exit);
+      }
+      if (!device.inReach) {
+        const walk = approachPoint(
+          s,
+          actor,
+          prop.pos,
+          BASE_REACH + footprintRadius(actor.size) - 0.05,
+          ctx,
+          (d) => distanceToPoint({ ...actor, pos: d }, prop.pos) <= BASE_REACH + EPS,
+        );
+        if (!walk) return done('invalid', [{ code: 'noPath' }]);
+        const reasons = showPath(walk);
+        if (reasons.length) return done('invalid', reasons);
+        // Stop at the handle. A reaction, forced movement or a newly occupied exit needs fresh confirmation.
+        out.click.push(move(walk.dest));
+        return done('move');
+      }
+      out.click.push({ t: 'interact', actor: actor.id, target: { prop: prop.id }, verb: 'use' });
+      return done('use');
+    }
     if (prop.interact.includes('climb')) {
       const link = map.def.climbLinks
         ?.filter((l) => l.kind === 'ladder')

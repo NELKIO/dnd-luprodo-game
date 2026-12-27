@@ -6,6 +6,7 @@ import {
   type MapDef,
   type PlayerId,
   queries,
+  type WeatherId,
 } from '@luprodo/rules';
 import { AI_DIFFICULTIES, type AiDifficulty, inferProfile } from '../ai/tactics';
 import { type CharacterAppearance, isCharacterAppearance } from '../creator/appearance';
@@ -35,6 +36,7 @@ export interface BattleConfig {
   aiDifficulty?: AiDifficulty;
   seed: string;
   houseRules?: Partial<HouseRules>;
+  field?: { weather?: WeatherId; lair?: boolean };
   objective?: {
     kind: 'bell';
     targetScore?: number;
@@ -123,6 +125,7 @@ export function listEncounterPresets(content: ContentBundle) {
     id: p.id,
     nameKey: p.nameKey,
     recommendedLevel: p.recommendedLevel,
+    partySize: p.partySize ?? 4,
     tier: p.tier,
     templateIds: p.templateIds.filter((i) => available.has(i)),
   })).filter((p) => p.templateIds.length);
@@ -152,6 +155,25 @@ export function validateBattleConfig(config: BattleConfig, content: ContentBundl
       ))
   )
     error('houseRules', 'invalid');
+  const field = config.field;
+  if (field !== undefined) {
+    const def = content.maps[config.arenaId]?.field;
+    if (
+      !field ||
+      typeof field !== 'object' ||
+      Array.isArray(field) ||
+      Object.keys(field).some((k) => k !== 'weather' && k !== 'lair')
+    ) {
+      error('field', 'invalid');
+    } else {
+      if (field.weather !== undefined && !def?.allowed.includes(field.weather)) error('field.weather', 'invalid');
+      if (
+        field.lair !== undefined &&
+        (typeof field.lair !== 'boolean' || (field.lair && (!def?.lair || config.mode === 'pvp')))
+      )
+        error('field.lair', 'invalid');
+    }
+  }
   const objective = config.objective;
   if (objective !== undefined) {
     const size = content.maps[config.arenaId]?.size;

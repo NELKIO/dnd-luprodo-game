@@ -69,11 +69,13 @@ import {
   ring,
   usableItems,
 } from '../rulesAdapter';
+import { fieldPlanner } from './fieldRisk';
 import {
   antimagicConeScore,
   arcanumCost,
   damageFactor,
   divineWordTargetValue,
+  eyeRayVolleyValue,
   inAntimagic,
   isCasterThreat,
   isFlyingOrAirborne,
@@ -1813,7 +1815,18 @@ function evaluateOffenseFrom(
       let extraScore = 0;
       let hitsOnTarget = entities.filter((id) => id === target.id).length;
 
-      if (preview) {
+      if (def.id === 'eyeRayVolley') {
+        const rays = eyeRayVolleyValue(
+          simS,
+          simActor,
+          target,
+          content,
+          coverBonus(coverAgainst(simS, map, pos, target, [actor.id])),
+        );
+        if (!rays.damage && !rays.control) continue;
+        expectedDmg = rays.damage;
+        extraScore += rays.control;
+      } else if (preview) {
         // Extra Attack is a sequence of separate commands, not repeated targets in one command.
         const pactOnly = actor.features.includes('thirstingBlade') && def.id !== 'pactBladeStrike';
         const sequence = isAttackActionPart(def) && !pactOnly ? attacks : 1;
@@ -1875,9 +1888,6 @@ function evaluateOffenseFrom(
         }
       } else if (dmg) {
         expectedDmg = dmg.avg * entities.length;
-      } else if (def.id === 'eyeRayVolley') {
-        expectedDmg = 42 * Math.max(1, count);
-        extraScore += 28;
       } else if (def.id === 'hex' || def.id === 'huntersMark') {
         const moveId = def.id === 'hex' ? 'moveHex' : 'moveHuntersMark';
         if (
@@ -1904,7 +1914,7 @@ function evaluateOffenseFrom(
         extraScore += 26;
       }
 
-      if (dmg) {
+      if (dmg && def.id !== 'eyeRayVolley') {
         expectedDmg *= damageFactor(simS, simActor, target, dmg.type, def.id, content);
         if (def.id === 'disintegrate' || def.id === 'eyeRayDisintegration') {
           if (target.resources.legendaryResistance?.current) expectedDmg *= 0.35;
@@ -2078,6 +2088,8 @@ export function scoreCandidates(
   const otherAllies = allies.filter((c) => c.id !== actor.id && c.life.state === 'alive');
   const profile = inferProfile(state, actor, content);
   const risk = terrainRisk(state, actor, hostiles, ctx);
+  const field = fieldPlanner(state, actor, ctx, risk, difficulty === 'master' ? 32 : 20);
+  let dashDest: Vec3 | undefined;
   const isRangedOrCaster = profile === 'ranged' || profile === 'caster' || profile === 'support';
   const actions = enumerateActions(state, actor, content, view);
   const cages = state.hazards.filter((h) => isCage(h) && insideCage(h, actor.pos));
@@ -2406,6 +2418,7 @@ export function scoreCandidates(
         candidates.push({ cmd: makeActionCmd(actorId, dodge, {}), score: 4, tag: 'dodge' });
       }
     }
+    field.finish(candidates);
     candidates.sort((a, b) => {
       if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
       return cmpStr(JSON.stringify(a.cmd), JSON.stringify(b.cmd));
@@ -3147,7 +3160,7 @@ export function scoreCandidates(
         penalty += 50;
       }
       const adjusted = best - penalty;
-      if (bestStaticOffense > 0 && adjusted <= bestStaticOffense + 5) return;
+      if (bestStaticOffense > 0 && adjusted - field.at(dest) <= bestStaticOffense + 5 - field.here) return;
 
       bestMoveOffense = Math.max(bestMoveOffense, adjusted);
       candidates.push({
@@ -3293,6 +3306,8 @@ export function scoreCandidates(
 
     if (bestPathToEnemy) {
       if (dashAction && speed > 0 && !statuses.has('dashing') && bestPathToEnemy.cost > movementLeft + EPS) {
+        if (state.combat?.field?.warnings.length)
+          dashDest = partialDestination(state, actor, bestPathToEnemy.points, movementLeft + speed, ctx) ?? actor.pos;
         candidates.push({
           cmd: makeActionCmd(actorId, dashAction, {}),
           score: dashAction.def.economy === 'bonus' ? 24 : 20,
@@ -3361,6 +3376,7 @@ export function scoreCandidates(
     }
   }
 
+  field.finish(candidates, dashDest);
   // Детерминированная сортировка: по убыванию оценки, при равенстве — по каноническому JSON команды.
   candidates.sort((a, b) => {
     if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;

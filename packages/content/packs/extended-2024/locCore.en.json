@@ -279,7 +279,7 @@
   "content.extended-2024.action.summonConstruct.name": "Summon Construct",
   "content.extended-2024.action.summonElemental.desc": "Summon an elemental spirit to a point within 27 m for up to an hour. It strikes with fire, cold or lightning and scales with slot level (+1 AC, +10 HP and extra attacks equal to half the spell slot level (rounded down)).",
   "content.extended-2024.action.summonElemental.name": "Summon Elemental",
-  "content.extended-2024.action.summonFey.desc": "Summon a fey spirit to a point within 27 m for up to an hour. It teleports with Fey Step, strikes with a force blade and scales with slot level (+1 AC, +10 HP and extra attacks equal to half the spell slot level (rounded down)).",
+  "content.extended-2024.action.summonFey.desc": "Summon a fey spirit within 27 m for up to 1 hour with Concentration. It gains +1 AC and +10 HP per slot level above 3. Its number of attacks equals half the slot level, rounded down. With Fey Reinforcements, you can summon it for 1 minute without Concentration. In combat, this replaces your previous spirit summoned without Concentration.",
   "content.extended-2024.action.summonFey.name": "Summon Fey",
   "content.extended-2024.action.summonUndead.desc": "Summon an undead spirit to a point within 27 m for up to an hour. Its necrotic touch frightens foes and scales with slot level (+1 AC, +10 HP and extra attacks equal to half the spell slot level (rounded down)).",
   "content.extended-2024.action.summonUndead.name": "Summon Undead",

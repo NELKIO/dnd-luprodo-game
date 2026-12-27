@@ -3,7 +3,7 @@
  * огонь — частицы + источник из пула, остальное — пятно-лужа своего цвета. `changed` меняет радиус и центр, а смена
  * вида (жир загорелся: `grease` → `fire` с тем же id экземпляра) — пересоздаёт визуал.
  */
-import type { HazardInstance } from '@luprodo/rules';
+import type { FieldPatch, HazardInstance } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { LightPool } from './lightPool';
 import type { MaterialFactory, MaterialKind } from './materials/palette';
@@ -81,6 +81,72 @@ export const DEFAULT_HAZARD_VISUAL: HazardVisual = { kind: 'pool', color: '#3a2f
 
 export function hazardVisual(hazard: string, table: Readonly<Record<string, HazardVisual>> = HAZARD_VISUALS) {
   return table[hazard] ?? DEFAULT_HAZARD_VISUAL;
+}
+
+/** Matte, non-reflecting wash at the floor plane. Depth bias, not a raised sheet over feet.
+ * One batch below hazard decals, independent of the lifetime of HazardInstances. */
+export function fieldSurface(
+  patches: readonly FieldPatch[],
+  next: FieldPatch | undefined,
+  clock: THREE.IUniform<number>,
+) {
+  const positions: number[] = [],
+    local: number[] = [],
+    dimensions: number[] = [];
+  for (const p of patches) {
+    const w = p.x1 - p.x0,
+      d = p.z1 - p.z0;
+    const kind = p === next ? 3 : p.kind === 'petals' ? 2 : p.kind === 'light' ? 1 : 0;
+    for (const [x, z] of [
+      [0, 0],
+      [0, d],
+      [w, d],
+      [0, 0],
+      [w, d],
+      [w, 0],
+    ] as const) {
+      positions.push(p.x0 + x, p.floorY, p.z0 + z);
+      local.push(x, z);
+      dimensions.push(w, d, kind);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(local, 2));
+  geo.setAttribute('extent', new THREE.Float32BufferAttribute(dimensions, 3));
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    uniforms: { time: clock },
+    vertexShader: `attribute vec3 extent; varying vec3 size; varying vec2 p;
+      void main(){size=extent; p=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader: `uniform float time; varying vec3 size; varying vec2 p;
+      void main(){
+        vec2 edge = min(p,size.xy-p);
+        float rim = min(edge.x,edge.y);
+        vec3 col = vec3(.035,.34,.53);
+        float alpha = .42;
+        if(size.z<.5){
+          float wave = sin(5.*p.y+time*1.1+sin(2.4*p.x-time)) + sin(3.1*p.x+time*.7);
+          col += .24*smoothstep(1.58,2.,wave);
+          vec2 drop = vec2(abs(p.x-size.x*.5),p.y-size.y*.5);
+          if(length(drop)<.24 || (drop.y>-.51 && drop.y<0. && drop.x<.46*(drop.y+.51))) {col=vec3(.69,.96,1.);alpha=.92;}
+        } else if(size.z<1.5) col=vec3(1.,.61,.12);
+        else {col=vec3(1.,.32,.56); if(size.z>2.5 && (rim>.12 || fract(1.6*(p.x+p.y))>.66)) discard;}
+        if(rim<.1){col=mix(col,vec3(1.),.55);alpha=.95;}
+        gl_FragColor=vec4(col,alpha);
+        #include <colorspace_fragment>
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'field:surface';
+  mesh.userData.patches = patches.map((p) => p.id);
+  mesh.userData.next = next?.id;
+  mesh.renderOrder = 1;
+  return mesh;
 }
 
 interface Live {

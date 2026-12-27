@@ -345,7 +345,15 @@ export async function buildKit(placements: readonly KitPlacement[], kc: KitConte
   for (const [piece, list] of byPiece) {
     counts[piece] = list.length;
     if (piece.startsWith('proc:')) {
-      for (const p of list) group.add(proceduralPiece(kc, p));
+      // Opposed approaches to the orrery share geometry format, tint and shadow policy.
+      if (
+        piece === 'proc:ramp' &&
+        list.length > 1 &&
+        list.every((p) => p.kind === list[0]?.kind && p.tint === list[0]?.tint && p.castShadow === list[0]?.castShadow)
+      ) {
+        const first = list[0] as KitPlacement;
+        group.add(proceduralPiece(kc, first, mergeSimple(list.map((p) => rampGeometry(p.box, p.rotY)))));
+      } else for (const p of list) group.add(proceduralPiece(kc, p));
       continue;
     }
     const info = pieceInfo(kc.assets.get(piece).scene);
@@ -393,7 +401,7 @@ export async function buildKit(placements: readonly KitPlacement[], kc: KitConte
   return { group, counts, meshes };
 }
 
-function proceduralPiece(kc: KitContext, p: KitPlacement): THREE.Object3D {
+function proceduralPiece(kc: KitContext, p: KitPlacement, merged?: THREE.BufferGeometry): THREE.Object3D {
   if (p.piece === 'proc:stairs' || p.piece === 'proc:ramp') {
     // Материал — тот же перекрашенный атлас, что у стен (ячейки кладки).
     const wall = kc.assets.has('kaykit-dungeon/wall') ? pieceInfo(kc.assets.get('kaykit-dungeon/wall').scene) : null;
@@ -401,7 +409,7 @@ function proceduralPiece(kc: KitContext, p: KitPlacement): THREE.Object3D {
     const mat = src
       ? kitMaterial(kc, 'kaykit-dungeon/wall', p.kind, src, p.tint)
       : kc.mats.get({ kind: p.kind, color: p.tint ?? '#d6b07a', detail: kc.detail ?? null });
-    const geo = p.piece === 'proc:ramp' ? rampGeometry(p.box, p.rotY) : stairsGeometry(p.box, p.rotY);
+    const geo = merged ?? (p.piece === 'proc:ramp' ? rampGeometry(p.box, p.rotY) : stairsGeometry(p.box, p.rotY));
     const mesh = new THREE.Mesh(geo, mat);
     mesh.name = `kit:${p.piece}:${p.brush ?? ''}`;
     mesh.castShadow = !!p.castShadow;

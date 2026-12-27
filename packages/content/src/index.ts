@@ -11,7 +11,10 @@
 export { caravanAmbush } from '../packs/campaign-stage0/caravanChapter';
 export { academyHall } from '../packs/campaign-stage0/maps/academyHall';
 export { astralBridge } from '../packs/campaign-stage0/maps/astralBridge';
+export { eclipseForge } from '../packs/campaign-stage0/maps/eclipseForge';
+export { floodedArchive } from '../packs/campaign-stage0/maps/floodedArchive';
 export { provincialRoad } from '../packs/campaign-stage0/maps/provincialRoad';
+export { skyOrrery } from '../packs/campaign-stage0/maps/skyOrrery';
 export { throneHall } from '../packs/campaign-stage0/maps/throneHall';
 export { trialCourtyard } from '../packs/campaign-stage0/maps/trialCourtyard';
 export { FEAT_ABILITY_OPTIONS } from '../packs/extended-2024/feats';

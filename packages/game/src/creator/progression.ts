@@ -97,6 +97,23 @@ function selectInvocations(o: LevelOptions, kept: string[], fill: boolean) {
   return order.filter((id) => result.includes(id));
 }
 
+export function bardStarter(subclassId?: string): CharacterDraft['equipment'] {
+  const weapons = { mainHand: 'dagger', ranged: 'lightCrossbow' };
+  if (subclassId === 'dance') return weapons;
+  if (subclassId === 'valor') return { ...weapons, body: 'chainShirt', mainHand: 'rapier', offHand: 'shield' };
+  return { ...weapons, body: 'leatherArmor' };
+}
+
+// Only the untouched starter changes when the college unlocks. The class preset starts with a shortbow.
+function specializeBardStarter(content: ContentBundle, d: CharacterDraft, o: LevelOptions) {
+  if (d.subclassId !== 'dance' && d.subclassId !== 'valor') return;
+  const starter = bardStarter();
+  if (d.id === 'classbard') starter.ranged = 'shortbow';
+  if (!slotNames.every((slot) => d.equipment[slot] === starter[slot])) return;
+  const next = bardStarter(d.subclassId);
+  if (slotNames.every((slot) => !next[slot] || equipmentAllowed(slot, next[slot], content, o))) d.equipment = next;
+}
+
 function upgradeGear(
   content: ContentBundle,
   d: CharacterDraft,
@@ -119,7 +136,7 @@ function upgradeGear(
   // Prefer stealth-friendly light armor at equal AC for archers. Never downgrade a custom suit.
   const candidates = d.classId === 'ranger' ? [...light, ...medium] : [...heavy, ...medium, ...light];
   let best = armorAc(equipment.body);
-  if (preset || equipment.body) {
+  if (d.subclassId !== 'dance' && (preset || equipment.body)) {
     for (const id of candidates) {
       const armor = content.items[id]?.armor;
       if (!armor || !equipmentAllowed('body', id, content, o) || (armor.strReq ?? 0) > totals.str) continue;
@@ -205,7 +222,12 @@ export function reconcileProgression(
   const options = () => levelOptions(content, cls, d.level, d);
   if (d.level < cls.subclassLevel) delete d.subclassId;
   else if (fill && !d.subclassId) {
-    const preferred = d.id === 'scoutmarksman' && cls.id === 'wizard' ? 'bellWarden' : profile?.subclass;
+    const preferred =
+      cls.id === 'bard' && (d.plannedBardCollege === 'dance' || d.plannedBardCollege === 'valor')
+        ? d.plannedBardCollege
+        : d.id === 'scoutmarksman' && cls.id === 'wizard'
+          ? 'bellWarden'
+          : profile?.subclass;
     d.subclassId = select(
       Object.values(content.subclasses)
         .filter((sub) => sub.classId === cls.id)
@@ -215,6 +237,7 @@ export function reconcileProgression(
       preferred ? [preferred] : [],
     )[0];
   }
+  if (d.subclassId) delete d.plannedBardCollege;
   let o = options();
   if (!o.featLevels.includes(4)) {
     delete d.featId;
@@ -277,6 +300,8 @@ export function reconcileProgression(
     const id = d.equipment[slot];
     if (id && !equipmentAllowed(slot, id, content, o)) delete d.equipment[slot];
   }
+  if (cls.id === 'bard' && fill && fromLevel < cls.subclassLevel && d.level >= cls.subclassLevel)
+    specializeBardStarter(content, d, o);
   if (upgrade) upgradeGear(content, d, o, totals, Boolean(presetWeapon));
   const equipped = Object.values(d.equipment).flatMap((id) => content.items[id]?.weapon?.kind ?? []);
   d.weaponMasteries = select(

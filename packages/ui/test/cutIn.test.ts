@@ -34,7 +34,7 @@ function combatFixture() {
   const actorId = partyIds[0] ?? 'pim';
   const enemyId = hostileIds[0] ?? 'bandit1';
   const spellId = Object.keys(content.actions).find((id) => content.actions[id]?.spell) ?? '';
-  const reactionId = Object.keys(content.reactions)[0] ?? '';
+  const reactionId = 'shield';
   expect(spellId).not.toBe('');
   expect(reactionId).not.toBe('');
   return { session, state, content, actorId, enemyId, spellId, reactionId };
@@ -49,8 +49,16 @@ function fakePresentation() {
         listeners.delete(fn);
       };
     },
-    emit: (phase: PresentationProgress['phase'], events: GameEvent[], presentedSeq = 1) => {
-      for (const fn of [...listeners]) fn({ phase, events, presentedSeq });
+    emit: (phase: PresentationProgress['phase'], events: GameEvent[], meta: Partial<PresentationProgress> = {}) => {
+      for (const fn of [...listeners])
+        fn({
+          phase,
+          events,
+          presentedSeq: 1,
+          generation: 0,
+          impactOrigin: phase === 'impact' ? 'contact' : undefined,
+          ...meta,
+        });
     },
     count: () => listeners.size,
   };
@@ -130,7 +138,8 @@ describe('extractCutIns', () => {
       portrait: actor.portrait,
       accent: 'crimson',
       priority: CUTIN_PRIORITY.crit,
-      durationMs: CUTIN_DURATION_MS,
+      durationMs: 460,
+      anchorSeq: 11,
       title: { key: 'ui.cutin.crit' },
       badge: { key: 'ui.cutin.badge.crit' },
     });
@@ -145,15 +154,19 @@ describe('extractCutIns', () => {
     expect(items[0]?.kind).toBe('crit');
   });
 
-  it('выбирает максимум одну врезку на пакет по приоритету crit > reaction > spell > finisher', () => {
+  it('выбирает одну врезку: ключевая защита выше крита, обычная реакция не заменяет крит', () => {
     const { state, content, actorId, enemyId, spellId, reactionId } = combatFixture();
     const all = [
       ...finisherEvents(1, actorId, enemyId),
       spellEvent(3, actorId, spellId, 2),
       reactionEvent(4, actorId, reactionId),
       critRollEvent(5, actorId, enemyId),
+      critDamageEvent(6, actorId, enemyId),
     ];
-    expect(extractCutIns(all, state, content)[0]?.kind).toBe('crit');
+    expect(extractCutIns(all, state, content)[0]?.kind).toBe('reaction');
+    expect(
+      extractCutIns([reactionEvent(4, actorId, 'opportunityAttack'), ...all.slice(4)], state, content)[0]?.kind,
+    ).toBe('crit');
     expect(extractCutIns(all.slice(0, 4), state, content)[0]?.kind).toBe('reaction');
     expect(extractCutIns(all.slice(0, 3), state, content)[0]?.kind).toBe('spell');
     expect(extractCutIns(all.slice(0, 2), state, content)[0]?.kind).toBe('finisher');
@@ -246,11 +259,7 @@ describe('extractCutIns', () => {
       { seq: 64, t: 'life', who: enemyId, state: 'downed' },
       { seq: 65, t: 'damage', target: enemyId, amount: 3, type: 'fire', crit: false, parts: [] },
     ];
-    expect(extractCutIns(downedKill, state, content)[0]).toMatchObject({
-      id: 'finisher:64',
-      kind: 'finisher',
-      actorId,
-    });
+    expect(extractCutIns(downedKill, state, content)).toEqual([]);
   });
 
   it('hasLoc использует ||, чтобы пустая строка в ru не скрывала запасную локаль en', () => {
@@ -266,14 +275,14 @@ describe('extractCutIns', () => {
         en: { ...content.loc.en, [key]: 'Fallback EN shout!' },
       },
     };
-    expect(extractCutIns([critRollEvent(66, actorId, enemyId)], state, locContent)[0]?.shout).toEqual({ key });
+    expect(extractCutIns([critDamageEvent(66, actorId, enemyId)], state, locContent)[0]?.shout).toEqual({ key });
   });
 
   it('поддерживает приоритет CutInVoiceRegistry: byTemplate > byModelKey > content.loc > default', () => {
     const { state, content, actorId, enemyId } = combatFixture();
     const actor = state.entities[actorId];
     expect.assert(actor);
-    const ev = [critRollEvent(50, actorId, enemyId)];
+    const ev = [critDamageEvent(50, actorId, enemyId)];
 
     const locContent: ContentBundle = {
       ...content,
@@ -321,7 +330,7 @@ describe('CutInDirector: анти-спам, перебивание, очеред
     const { state, content, actorId, enemyId, spellId } = combatFixture();
     const [spell1] = extractCutIns([spellEvent(1, actorId, spellId, 1)], state, content);
     const [spell2] = extractCutIns([spellEvent(2, actorId, spellId, 1)], state, content);
-    const [crit] = extractCutIns([critRollEvent(3, actorId, enemyId)], state, content);
+    const [crit] = extractCutIns([critDamageEvent(3, actorId, enemyId)], state, content);
     expect.assert(spell1 && spell2 && crit);
 
     const dir = new CutInDirector({ now: () => now, cooldownMs: CUTIN_COOLDOWN_MS });
@@ -348,30 +357,30 @@ describe('CutInDirector: анти-спам, перебивание, очеред
     const { state, content, actorId, enemyId, spellId, reactionId } = combatFixture();
     const [spell] = extractCutIns([spellEvent(1, actorId, spellId, 1)], state, content);
     const [reaction] = extractCutIns([reactionEvent(2, actorId, reactionId)], state, content);
-    const [crit1] = extractCutIns([critRollEvent(3, actorId, enemyId)], state, content);
-    const [crit2] = extractCutIns([critRollEvent(4, actorId, enemyId)], state, content);
+    const [crit1] = extractCutIns([critDamageEvent(3, actorId, enemyId)], state, content);
+    const [crit2] = extractCutIns([critDamageEvent(4, actorId, enemyId)], state, content);
     const [reaction2] = extractCutIns([reactionEvent(5, actorId, reactionId)], state, content);
     expect.assert(spell && reaction && crit1 && crit2 && reaction2);
 
     const dir = new CutInDirector({ maxQueue: 2 });
     expect(dir.offer(spell)).toBe(true);
     expect(dir.offer(spell)).toBe(false);
-    expect(dir.offer(reaction)).toBe(true);
-    expect(dir.get()?.id).toBe(reaction.id);
     expect(dir.offer(crit1)).toBe(true);
     expect(dir.get()?.id).toBe(crit1.id);
+    expect(dir.offer(reaction)).toBe(true);
+    expect(dir.get()?.id).toBe(reaction.id);
 
     expect(dir.offer(reaction2)).toBe(true);
     expect(dir.offer(crit2)).toBe(true);
     expect(dir.pending()).toHaveLength(2);
     expect(dir.offer(reaction)).toBe(false);
-    expect(dir.pending().map((x) => x.id)).toEqual([crit2.id, reaction2.id]);
+    expect(dir.pending().map((x) => x.id)).toEqual([reaction2.id, crit2.id]);
 
-    vi.advanceTimersByTime(CUTIN_DURATION_MS);
-    expect(dir.get()?.id).toBe(crit2.id);
-    vi.advanceTimersByTime(CUTIN_DURATION_MS);
+    vi.advanceTimersByTime(reaction.durationMs);
     expect(dir.get()?.id).toBe(reaction2.id);
-    vi.advanceTimersByTime(CUTIN_DURATION_MS);
+    vi.advanceTimersByTime(reaction2.durationMs);
+    expect(dir.get()?.id).toBe(crit2.id);
+    vi.advanceTimersByTime(crit2.durationMs);
     expect(dir.get()).toBeNull();
   });
 
@@ -380,8 +389,8 @@ describe('CutInDirector: анти-спам, перебивание, очеред
     let now = 0;
     const { state, content, actorId, enemyId, spellId } = combatFixture();
     const [spell] = extractCutIns([spellEvent(1, actorId, spellId, 1)], state, content);
-    const [crit1] = extractCutIns([critRollEvent(2, actorId, enemyId)], state, content);
-    const [crit2] = extractCutIns([critRollEvent(3, actorId, enemyId)], state, content);
+    const [crit1] = extractCutIns([critDamageEvent(2, actorId, enemyId)], state, content);
+    const [crit2] = extractCutIns([critDamageEvent(3, actorId, enemyId)], state, content);
     expect.assert(spell && crit1 && crit2);
 
     const dir = new CutInDirector({ now: () => now, cooldownMs: CUTIN_COOLDOWN_MS });
@@ -414,15 +423,15 @@ describe('CutInDirector: анти-спам, перебивание, очеред
     const { state, content, actorId, enemyId, spellId, reactionId } = combatFixture();
     const [spell] = extractCutIns([spellEvent(1, actorId, spellId, 1)], state, content);
     const [reaction] = extractCutIns([reactionEvent(2, actorId, reactionId)], state, content);
-    const [crit1] = extractCutIns([critRollEvent(3, actorId, enemyId)], state, content);
-    const [crit2] = extractCutIns([critRollEvent(4, actorId, enemyId)], state, content);
+    const [crit1] = extractCutIns([critDamageEvent(3, actorId, enemyId)], state, content);
+    const [crit2] = extractCutIns([critDamageEvent(4, actorId, enemyId)], state, content);
     expect.assert(spell && reaction && crit1 && crit2);
 
     const zeroQueue = new CutInDirector({ maxQueue: 0 });
+    expect(zeroQueue.offer(crit1)).toBe(true);
     expect(zeroQueue.offer(reaction)).toBe(true);
     expect(zeroQueue.offer(reaction)).toBe(false);
-    expect(zeroQueue.offer(crit1)).toBe(true);
-    expect(zeroQueue.get()?.id).toBe(crit1.id);
+    expect(zeroQueue.get()?.id).toBe(reaction.id);
     expect(zeroQueue.offer(crit2)).toBe(false);
     expect(zeroQueue.pending()).toHaveLength(0);
     zeroQueue.dispose();
@@ -464,13 +473,15 @@ describe('CutInOverlay и GameUI', () => {
     const dir = new CutInDirector();
     const off = bindCutInSession(fakeSession, dir);
 
-    pres.emit('start', [critRollEvent(10, actorId, enemyId)]);
+    pres.emit('start', [critDamageEvent(10, actorId, enemyId)]);
+    pres.emit('impact', [critDamageEvent(10, actorId, enemyId)]);
     expect(dir.get()?.id).toBe('crit:10');
 
     emitState({ ...curState, mode: 'combat', seq: 5 });
     expect(dir.get()).toBeNull();
 
-    pres.emit('start', [critRollEvent(11, actorId, enemyId)]);
+    pres.emit('start', [critDamageEvent(11, actorId, enemyId)]);
+    pres.emit('impact', [critDamageEvent(11, actorId, enemyId)]);
     expect(dir.get()?.id).toBe('crit:11');
 
     emitState({ ...curState, mode: 'exploration', seq: 6 });
@@ -478,9 +489,9 @@ describe('CutInOverlay и GameUI', () => {
 
     emitState({ ...curState, mode: 'combat', seq: 20 });
     pres.emit('start', [...finisherEvents(20, actorId, enemyId), { seq: 22, t: 'combatEnded', result: 'victory' }]);
-    expect(dir.get()?.id).toBe('finisher:21');
-
+    expect(dir.get()).toBeNull();
     emitState({ ...curState, mode: 'exploration', seq: 22 });
+    pres.emit('impact', finisherEvents(20, actorId, enemyId));
     expect(dir.get()?.id).toBe('finisher:21');
 
     emitState({ ...curState, mode: 'exploration', seq: 15 });
@@ -506,7 +517,7 @@ describe('CutInOverlay и GameUI', () => {
       /\.lp-ui\.is-reduced-motion\s+\.lp-cutin__lines,\s*\.lp-ui\.is-reduced-motion\s+\.lp-cutin__portrait,\s*\.lp-ui\.is-reduced-motion\s+\.lp-cutin__text\s*\{[\s\S]*?animation:\s*none\s+!important;/,
     );
   });
-  it('реагирует на phase=start в presentation, рендерит врезку без сырых ключей и автоскрывается', () => {
+  it('реагирует на контакт в presentation, рендерит врезку без сырых ключей и автоскрывается', () => {
     vi.useFakeTimers();
     const { session, state, content, actorId, enemyId, spellId } = combatFixture();
     const pres = fakePresentation();
@@ -529,12 +540,14 @@ describe('CutInOverlay и GameUI', () => {
     expect(dir.get()).toBeNull();
 
     pres.emit('start', [spellEvent(101, actorId, spellId, 2)]);
+    pres.emit('impact', [spellEvent(101, actorId, spellId, 2)]);
     const spellHtml = renderOverlay('ru');
     expect(spellHtml).toContain('data-cutin="spell"');
     expect(spellHtml).toContain('is-azure');
     expect(spellHtml).not.toMatch(/\bui\.cutin\./);
 
-    pres.emit('start', [critRollEvent(102, actorId, enemyId)]);
+    pres.emit('start', [critDamageEvent(102, actorId, enemyId)]);
+    pres.emit('impact', [critDamageEvent(102, actorId, enemyId)]);
     const critHtml = renderOverlay('en');
     expect(critHtml).toContain('data-cutin="crit"');
     expect(critHtml).toContain('is-crimson');
@@ -580,9 +593,85 @@ describe('CutInOverlay и GameUI', () => {
     dir.dispose();
   });
 
+  it('игнорирует досылку, ускорение и контакт прежнего поколения даже при совпадении seq', () => {
+    vi.useFakeTimers();
+    const { state, content, actorId, enemyId } = combatFixture();
+    const pres = fakePresentation();
+    const dir = new CutInDirector();
+    const off = dir.bind(pres, (events) => extractCutIns(events, state, content));
+    const events = [critDamageEvent(4, actorId, enemyId)];
+    for (const impactOrigin of ['skip', 'drain', 'timeout', 'headless'] as const) {
+      pres.emit('start', events);
+      pres.emit('impact', events, { impactOrigin });
+      pres.emit('done', events);
+      expect(dir.get()).toBeNull();
+    }
+    pres.emit('start', events, { quick: true });
+    pres.emit('impact', events);
+    expect(dir.get()).toBeNull();
+    pres.emit('start', events, { generation: 1 });
+    pres.emit('impact', events, { generation: 0 });
+    expect(dir.get()).toBeNull();
+    pres.emit('impact', events, { generation: 1 });
+    expect(dir.get()?.anchorSeq).toBe(4);
+    vi.advanceTimersByTime(460);
+    expect(dir.get()).toBeNull();
+    off();
+    dir.dispose();
+  });
+
+  it('один полный кадр за раунд, но финал хозяина вытесняет его точно на причинном компоненте', () => {
+    vi.useFakeTimers();
+    const { session, state, content, actorId, enemyId, spellId } = combatFixture();
+    const pres = fakePresentation();
+    const dir = new CutInDirector();
+    let busy = false;
+    const prepare = vi.fn();
+    const off = bindCutInSession({ ...session, presentation: pres }, dir, undefined, { prepare, blocked: () => busy });
+    const play = (events: GameEvent[]) => {
+      pres.emit('start', events);
+      pres.emit('impact', events);
+    };
+    busy = true;
+    play([critDamageEvent(1, actorId, enemyId)]);
+    expect(dir.get()).toBeNull();
+    busy = false;
+    play([critDamageEvent(2, actorId, enemyId)]);
+    play([reactionEvent(3, actorId, 'shield')]);
+    expect(dir.get()?.profile).toBe('crit');
+    const finish: GameEvent[] = [
+      critDamageEvent(4, actorId, enemyId),
+      {
+        seq: 5,
+        t: 'damage',
+        source: actorId,
+        target: enemyId,
+        amount: 6,
+        hpLost: 2,
+        crit: true,
+        parts: [],
+        type: 'fire',
+      },
+      { seq: 6, t: 'life', who: enemyId, state: 'dead', finisher: { source: actorId, damageSeq: 5, owner: true } },
+      { seq: 7, t: 'combatEnded', result: 'victory' },
+    ];
+    pres.emit('start', finish);
+    pres.emit('impact', finish.slice(0, 1));
+    expect(dir.get()?.profile).toBe('crit');
+    pres.emit('impact', finish.slice(1, 2));
+    expect(dir.get()).toMatchObject({ profile: 'bossFinish', anchorSeq: 5, priority: 130, crit: true });
+    expect(dir.pending()).toHaveLength(0);
+    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(extractCutIns(finish, state, content, { mode: 'off' })).toEqual([]);
+    expect(extractCutIns(finish, state, content, { mode: 'key' })[0]?.profile).toBe('bossFinish');
+    expect(extractCutIns([spellEvent(1, actorId, spellId)], state, content, { mode: 'key' })).toEqual([]);
+    off();
+    dir.dispose();
+  });
+
   it('CutInBanner выставляет длительность, акцент и обёртку цитаты', () => {
     const { state, content, actorId, enemyId } = combatFixture();
-    const [item] = extractCutIns([critRollEvent(77, actorId, enemyId)], state, content);
+    const [item] = extractCutIns([critDamageEvent(77, actorId, enemyId)], state, content);
     expect.assert(item);
     const html = renderToString(createElement(CutInBanner, { item }));
     expect(html).toContain(`--cutin-dur:${item.durationMs}ms`);
@@ -619,8 +708,14 @@ describe('локализация ui.cutin.*', () => {
       'ui.cutin.badge.finisher',
       'ui.cutin.badge.reaction',
       'ui.cutin.badge.spell',
+      'ui.cutin.boss',
+      'ui.cutin.breakSeal',
       'ui.cutin.crit',
       'ui.cutin.finisher',
+      'ui.cutin.mode',
+      'ui.cutin.mode.full',
+      'ui.cutin.mode.key',
+      'ui.cutin.mode.off',
       'ui.cutin.quote',
       'ui.cutin.reaction',
       'ui.cutin.reactionTitle',
@@ -637,6 +732,7 @@ describe('локализация ui.cutin.*', () => {
       'ui.cutin.shout.reactionDefense',
       'ui.cutin.shout.reactionMock',
       'ui.cutin.shout.shadow',
+      'ui.cutin.smite',
       'ui.cutin.spell',
     ];
     expect(ruKeys).toEqual(expected);

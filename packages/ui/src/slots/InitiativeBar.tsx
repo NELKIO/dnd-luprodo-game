@@ -4,7 +4,7 @@
  * — клик по врагу на сцене подсвечивает его портрет в полосе;
  * — клик по любому портрету в полосе (союзник ИЛИ враг) фокусирует камеру и подсвечивает существо на карте.
  */
-import type { BellVM, InitiativeEntryVM } from '@luprodo/game';
+import { type BellVM, hasField20, type InitiativeEntryVM } from '@luprodo/game';
 import { type CSSProperties, memo, useContext, useEffect, useRef, useState } from 'react';
 import { summonIconFor } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
@@ -112,6 +112,7 @@ export function InitiativeBar(_: SlotProps) {
     }
     return {
       init,
+      field20: hasField20(st.combat?.field),
       summons,
       legendary,
       inspected: s.input.snapshot().inspected,
@@ -139,28 +140,40 @@ export function InitiativeBar(_: SlotProps) {
     list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
   }, [mobile, current]);
   if (!data.init.inCombat) return null;
+  const portraits = data.init.entries.map((e, i) => (
+    <InitEntry
+      key={`entity:${e.entityId}`}
+      e={e}
+      index={i}
+      inspected={!!e.inspected || data.inspected === e.entityId}
+      targeting={data.targeting}
+      summon={data.summons[e.entityId]}
+      paired={paired.has(e.entityId)}
+      onHover={setHoverId}
+      onFocus={setFocusId}
+      legendary={data.legendary[e.entityId]}
+    />
+  ));
+  if (data.field20) {
+    const low = data.init.entries.findIndex((entry) => entry.initiative < 20);
+    const title = t.lang === 'ru' ? 'Ход поля · 20 после ничьих' : 'Field turn · 20 after ties';
+    portraits.splice(
+      low < 0 ? portraits.length : low,
+      0,
+      <li key="field20" className="lp-field20" aria-label={title} title={title}>
+        20
+      </li>,
+    );
+  }
   return (
-    <div className={data.init.bell ? 'lp-bell-stack' : undefined}>
+    <div className={`lp-initiative-wrap${data.init.bell ? ' lp-bell-stack' : ''}`}>
       {data.init.bell && <BellScore bell={data.init.bell} />}
       <div className="lp-initiative">
         <div className="lp-initiative__round">
           <span className="lp-initiative__roundlabel">{t('ui.hud.round', { n: data.init.round })}</span>
         </div>
         <ol ref={list} className="lp-initiative__list">
-          {data.init.entries.map((e, i) => (
-            <InitEntry
-              key={e.entityId}
-              e={e}
-              index={i}
-              inspected={!!e.inspected || data.inspected === e.entityId}
-              targeting={data.targeting}
-              summon={data.summons[e.entityId]}
-              paired={paired.has(e.entityId)}
-              onHover={setHoverId}
-              onFocus={setFocusId}
-              legendary={data.legendary[e.entityId]}
-            />
-          ))}
+          {portraits}
         </ol>
       </div>
     </div>

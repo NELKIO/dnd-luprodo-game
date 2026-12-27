@@ -14,13 +14,16 @@
  * «кадров продолжения».
  */
 
+import type { InitiativeOptions } from '../combat/fieldClock';
 import type { EvalEvent } from '../conditions/evaluate';
 import { type AiReactionDecider, reject } from '../context';
 import type { EffectHooks } from '../effects/context';
 import { emit } from '../events/emit';
+import { validResumeExtension } from '../guards';
 import type { Command } from '../types/commands';
 import type { ContentBundle, PipelineWindow } from '../types/content';
-import type { Ability, DamageType, EntityId, JsonValue, Vec3 } from '../types/core';
+import type { Ability, DamageType, EntityId, JsonValue, PropId, Vec3 } from '../types/core';
+import type { Field20Continuation } from '../types/encounterField';
 import type { DamagePart, GameEvent, RollBreakdown } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { GameState, ReactionPrompt } from '../types/state';
@@ -67,7 +70,9 @@ export interface WindowContext {
 
 /** Операция, которую можно переиграть с начала. */
 export type PipelineOp =
-  | { t: 'initiative'; participants: EntityId[]; surprised?: EntityId[] }
+  | ({ t: 'initiative' } & InitiativeOptions)
+  | { t: 'field20'; round: number; continuation: Field20Continuation }
+  | { t: 'device'; actor: EntityId; prop: PropId }
   | {
       t: 'storyCheck';
       who: EntityId;
@@ -179,6 +184,7 @@ export function parseResume(value: JsonValue | undefined): ResumeRecord {
   if (!isPlainObject(value)) reject('invalidTarget');
   const { op, snapshot, decisions, seq } = value;
   if (
+    !validResumeExtension(value) ||
     !isPlainObject(op) ||
     typeof op.t !== 'string' ||
     !isPlainObject(snapshot) ||

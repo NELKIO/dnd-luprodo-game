@@ -1,0 +1,263 @@
+/* Portrait and type never flip. Only the mask and speed lines change direction. */
+.lp-ui .lp-strokes {
+  padding: 0;
+  container-type: size;
+}
+.lp-strokes .lp-stroke {
+  --copper: color-mix(in srgb, var(--ui-cutin-gold) 64%, var(--ui-cutin-crimson));
+  --edge: var(--cutin-accent-hi);
+  --sweep: -1;
+  --tilt: -2deg;
+  position: absolute;
+  top: 16%;
+  left: 21%;
+  width: 70%;
+  height: min(17%, 152px);
+  margin: 0;
+  overflow: hidden;
+  animation: lp-stroke-life var(--cutin-dur) linear both;
+}
+.lp-stroke[data-direction="left"] {
+  --sweep: 1;
+  --tilt: 2deg;
+  animation-name: lp-stroke-back;
+}
+.lp-stroke[data-lane="lower"] {
+  top: 49%;
+}
+.lp-stroke[data-signature="shield"],
+.lp-stroke[data-smite="true"] {
+  --edge: var(--ui-cutin-gold-hi);
+}
+.lp-stroke[data-signature="twin"],
+.lp-stroke[data-crit="true"] {
+  --edge: var(--ui-cutin-crimson);
+}
+.lp-stroke[data-signature="plate"] {
+  --edge: var(--ui-text-strong);
+}
+.lp-stroke[data-signature="orbit"] {
+  --edge: var(--ui-cutin-violet-hi);
+}
+.lp-stroke .lp-cutin__band {
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  padding: 0 9%;
+  gap: 3%;
+  background: linear-gradient(
+    101deg,
+    transparent,
+    var(--ui-cutin-bg) 13%,
+    var(--cutin-accent-bg) 48%,
+    var(--ui-cutin-bg) 85%,
+    transparent
+  );
+  clip-path: polygon(0 13%, 100% 0, 94% 85%, 3% 100%);
+}
+.lp-stroke[data-direction="left"] .lp-cutin__band {
+  flex-direction: row-reverse;
+  clip-path: polygon(0 0, 100% 13%, 97% 100%, 6% 85%);
+}
+.lp-stroke .lp-cutin__lines {
+  background: repeating-linear-gradient(
+    var(--tilt),
+    transparent 0 9px,
+    var(--ui-cutin-line) 9px 10px,
+    transparent 10px 24px
+  );
+  animation: lp-stroke-lines var(--cutin-dur) ease-out both;
+}
+.lp-stroke .lp-cutin__edge {
+  clip-path: none;
+  top: 10%;
+  height: 3px;
+  transform: rotate(var(--tilt));
+  background: linear-gradient(90deg, transparent, var(--copper) 20%, var(--edge), var(--copper) 80%, transparent);
+}
+.lp-stroke .lp-cutin__edge--bottom {
+  top: 89%;
+  height: 2px;
+}
+.lp-stroke .lp-cutin__portrait {
+  width: 35%;
+  height: 85%;
+  border-color: var(--edge);
+  animation: lp-stroke-eyes var(--cutin-dur) ease-out both;
+}
+.lp-stroke .lp-cutin__img {
+  object-position: var(--eyes);
+  transform-origin: var(--eyes);
+  transform: scale(1.38);
+}
+.lp-stroke .lp-cutin__text {
+  animation: none;
+  gap: 0;
+  width: 58%;
+  transform: rotate(var(--tilt));
+}
+.lp-stroke .lp-cutin__title {
+  font-size: clamp(14px, min(3cqw, 4.7cqh), 38px);
+}
+.lp-stroke .lp-cutin__badge,
+.lp-stroke .lp-cutin__actor {
+  font-size: clamp(9px, 1.55cqh, 14px);
+  margin: 0;
+  padding-block: 0;
+}
+.lp-stroke .lp-cutin__shout {
+  font-size: clamp(11px, 2.1cqh, 18px);
+  margin: 0;
+}
+.lp-stroke .lp-cutin__text > * {
+  white-space: nowrap;
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+.lp-stroke__mark {
+  position: relative;
+  flex: none;
+  height: 49%;
+  aspect-ratio: 0.6;
+  margin-inline: -5%;
+  background: var(--edge);
+  clip-path: polygon(75% 0, 98% 0, 18% 100%, 0 100%);
+}
+.lp-stroke[data-signature="shield"] .lp-stroke__mark {
+  clip-path: polygon(0 10%, 100% 0, 85% 65%, 50% 100%, 0 61%, 12% 23%, 16% 58%, 50% 78%, 70% 51%, 80% 16%);
+}
+.lp-stroke[data-signature="twin"] .lp-stroke__mark {
+  clip-path: polygon(59% 0, 72% 0, 19% 85%, 95% 17%, 100% 28%, 10% 100%, 0 100%);
+}
+.lp-stroke[data-signature="plate"] .lp-stroke__mark {
+  background: repeating-linear-gradient(165deg, var(--edge) 0 12%, transparent 12% 16%);
+}
+.lp-stroke[data-signature="orbit"] .lp-stroke__mark,
+.lp-stroke[data-profile="greatSpell"] .lp-stroke__mark {
+  clip-path: none;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  border: 2px dashed var(--edge);
+  background: radial-gradient(closest-side, var(--edge), transparent 40%);
+  animation: lp-orbit var(--cutin-dur) ease-out;
+}
+.lp-stroke[data-level="6"] .lp-stroke__mark {
+  outline: 1px solid var(--copper);
+  outline-offset: 3px;
+}
+.lp-stroke[data-level="7"] .lp-stroke__mark {
+  aspect-ratio: 1.65;
+  height: 24%;
+}
+.lp-stroke[data-level="8"] .lp-stroke__mark {
+  box-shadow:
+    inset 0 0 18px var(--edge),
+    0 0 16px var(--copper);
+}
+.lp-stroke[data-profile="smite"] .lp-stroke__mark {
+  clip-path: polygon(50% 0, 65% 70%, 100% 72%, 55% 78%, 50% 100%, 44% 78%, 0 72%, 35% 70%);
+  background: var(--ui-cutin-gold-hi);
+  height: 90%;
+}
+.lp-stroke[data-profile="bossFinish"] .lp-stroke__mark {
+  animation: lp-break-seal var(--cutin-dur) ease-out both;
+}
+.lp-stroke[data-profile="minor"] {
+  width: 46%;
+  left: 27%;
+  height: 10%;
+}
+.lp-stroke[data-profile="minor"] :is(.lp-cutin__actor, .lp-cutin__shout, .lp-cutin__portrait) {
+  display: none;
+}
+.lp-stroke-setting select {
+  color: var(--ui-text);
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-line);
+  padding: 4px;
+}
+@keyframes lp-stroke-life {
+  0% {
+    clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  }
+  17.39%,
+  57.61% {
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  }
+  100% {
+    clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%);
+  }
+}
+@keyframes lp-stroke-back {
+  0% {
+    clip-path: polygon(100% 0, 100% 0, 100% 100%, 100% 100%);
+  }
+  17.39%,
+  57.61% {
+    clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%);
+  }
+  100% {
+    clip-path: polygon(0 0, 0 0, 0 100%, 0 100%);
+  }
+}
+@keyframes lp-stroke-lines {
+  from {
+    transform: translateX(calc(36% * var(--sweep)));
+  }
+  to {
+    transform: translateX(calc(-24% * var(--sweep)));
+  }
+}
+@keyframes lp-stroke-eyes {
+  0%,
+  17.39% {
+    transform: scaleY(0.06);
+  }
+  41.3%,
+  57.61% {
+    transform: scaleY(1);
+  }
+  100% {
+    transform: scaleY(0.3);
+  }
+}
+@keyframes lp-orbit {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@keyframes lp-break-seal {
+  0%,
+  41.3% {
+    transform: scale(0.72);
+  }
+  57.61% {
+    transform: scale(1.25) rotate(12deg);
+  }
+  100% {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+@container (height < 600px) or (width < 700px) {
+  .lp-strokes .lp-stroke {
+    left: 12%;
+    width: 85%;
+  }
+  .lp-stroke .lp-cutin__actor,
+  .lp-stroke .lp-cutin__badge {
+    display: none;
+  }
+}
+.lp-ui.is-reduced-motion .lp-strokes .lp-stroke,
+.lp-ui.is-reduced-motion .lp-stroke * {
+  /* biome-ignore lint/complexity/noImportantStyles: base.css forces an important legacy fade. */
+  animation: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-ui .lp-strokes .lp-stroke,
+  .lp-ui .lp-strokes .lp-stroke * {
+    animation: none;
+  }
+}

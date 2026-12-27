@@ -46,6 +46,8 @@ import {
   targetCount,
   toMeters,
 } from '@luprodo/rules';
+import { damageFieldCause } from '@luprodo/rules/src/effects/life';
+import { canSpeak } from '@luprodo/rules/src/story/echoFlow';
 import { controllable, matchSide } from '../control';
 import { parseRichText, refName } from '../richText';
 import { type Adapter, attackOf, usableItems } from '../rulesAdapter';
@@ -101,6 +103,7 @@ import {
   weaponDisplayForAction,
 } from './common';
 import { decisiveBonus } from './decisiveBonus';
+import { warningFormula } from './fieldView';
 
 /** Round one starts with combatStarted, not necessarily a roundStarted event. */
 function totalRounds(events: readonly GameEvent[], current: number, loadedRound?: number) {
@@ -982,6 +985,21 @@ export function createViewModels(deps: VmDeps): ViewModels {
     for (const e of history) if (e.t === 'item' && e.defId) itemDefs.set(e.itemId, e.defId);
     for (const e of history) {
       switch (e.t) {
+        case 'fieldStarted':
+          line(e, 'combat', { key: `ui.field.weather.${e.weather}` });
+          break;
+        case 'fieldWarning':
+          line(e, 'hazard', warningFormula(e.warning, content.actions[e.warning.action]));
+          break;
+        case 'fieldResolved':
+          line(e, 'hazard', {
+            key: 'ui.field.resolved',
+            params: { id: e.id, action: { key: content.actions[e.action]?.name ?? e.action } },
+          });
+          break;
+        case 'fieldCancelled':
+          line(e, 'hazard', { key: 'ui.field.cancelled', params: { id: e.id } });
+          break;
         case 'combatStarted':
           fight++;
           seenRolls.clear();
@@ -1102,14 +1120,25 @@ export function createViewModels(deps: VmDeps): ViewModels {
           if (latest) finalLines.set(key, latest);
           break;
         }
-        case 'damage':
+        case 'damage': {
+          const cause = damageFieldCause(e);
+          const base = {
+            key: 'ui.log.damage',
+            params: { target: n(e.target), amount: e.amount, type: glossary(`damage.${e.type}`) },
+          };
           line(
             e,
             'damage',
-            {
-              key: 'ui.log.damage',
-              params: { target: n(e.target), amount: e.amount, type: glossary(`damage.${e.type}`) },
-            },
+            cause
+              ? {
+                  key: 'ui.field.damage',
+                  params: {
+                    base,
+                    cause: { key: `ui.field.${cause}` },
+                    both: e.resisted ? '' : { key: 'ui.field.both' },
+                  },
+                }
+              : base,
             {
               ...(e.source ? { actor: e.source } : {}),
               target: e.target,
@@ -1123,12 +1152,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
             },
           );
           break;
+        }
         case 'healed':
           line(
             e,
             'heal',
             { key: 'ui.log.healed', params: { target: n(e.target), amount: e.amount } },
-            { target: e.target },
+            { target: e.target, ...(e.source ? { actor: e.source } : {}) },
           );
           break;
         case 'tempHp':
@@ -2038,6 +2068,15 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const options =
       node.kind === 'choice'
         ? node.options
+            .filter((o) => {
+              const next = def.nodes[o.next];
+              return (
+                !s.scenarioId?.startsWith('stage0-echo-') ||
+                next?.kind !== 'line' ||
+                !next.speaker.startsWith('teamA_') ||
+                canSpeak(s, next.speaker)
+              );
+            })
             .filter(
               (o) =>
                 !o.if ||

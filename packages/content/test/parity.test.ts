@@ -8,16 +8,21 @@
  */
 import type {
   ActionResolution,
+  DeviceDef,
   DialogueNode,
   Effect,
   EventType,
+  FieldDef,
+  FieldPatch,
   Modifier,
+  PatternDef,
   Predicate,
   RollSelector,
   StatusEndsOn,
   StoryEffect,
   Targeting,
   Trigger,
+  WeatherId,
 } from '@luprodo/rules';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import {
@@ -25,14 +30,18 @@ import {
   type DialogueNodeSchemaOutput,
   type EffectSchemaOutput,
   EVENT_TYPES,
+  loadBundle,
   type ModifierSchemaOutput,
   type PredicateSchemaOutput,
   type RollSelectorSchemaOutput,
+  STAGE0_PACKS,
   type StatusEndsOnSchemaOutput,
   type StoryEffectSchemaOutput,
   type TargetingSchemaOutput,
   type TriggerSchemaOutput,
+  validateBundle,
 } from '../src';
+import { ConditionSchema, FieldDefSchema, type FieldDefSchemaOutput } from '../src/schemas';
 
 /** Все ключи всех членов union. */
 type Keys<U> = U extends unknown ? keyof U : never;
@@ -73,6 +82,52 @@ describe('паритет схем и типов @luprodo/rules (проверка
     expectTypeOf<FieldGaps<Trigger, TriggerSchemaOutput>>().toBeNever();
     expectTypeOf<Exclude<EventType, (typeof EVENT_TYPES)[number]>>().toBeNever();
     expect(new Set(EVENT_TYPES).size).toBe(EVENT_TYPES.length);
+  });
+
+  it('field and flag contracts are strict, including nested devices and anchor limits', () => {
+    type Field = FieldDefSchemaOutput;
+    expectTypeOf<FieldGaps<FieldDef, Field>>().toBeNever();
+    expectTypeOf<FieldGaps<FieldPatch, Field['patches'][number]>>().toBeNever();
+    expectTypeOf<Gaps<DeviceDef, Field['devices'][number], 'kind'>>().toBeNever();
+    expectTypeOf<FieldGaps<PatternDef, NonNullable<Field['lair']>['patterns'][number]>>().toBeNever();
+    expectTypeOf<WeatherId>().toEqualTypeOf<Field['weather']>();
+    const field = { weather: 'rain', allowed: ['rain'], patches: [], devices: [], anchors: [] };
+    expect(FieldDefSchema.safeParse(field).success).toBe(true);
+    expect(
+      FieldDefSchema.safeParse({ ...field, devices: [{ kind: 'drain', prop: 'p', patch: 'w', extra: 1 }] }).success,
+    ).toBe(false);
+    expect(
+      FieldDefSchema.safeParse({ ...field, anchors: Array(17).fill({ id: 'a', at: { x: 1, y: 0, z: 1 } }) }).success,
+    ).toBe(false);
+    expect(ConditionSchema.safeParse({ p: 'flagEquals', flag: 'w3.heard.riya', value: false }).success).toBe(true);
+  });
+
+  it('checks field geometry, device references, allowed weather and environmental actions against the catalog', () => {
+    const bundle = loadBundle(STAGE0_PACKS);
+    const scenario = bundle.scenarios['stage0-trial'];
+    const map = scenario && bundle.maps[scenario.mapId];
+    const spawn = map?.spawns.find((s) => s.faction === 'party');
+    if (!map || !spawn) throw Error('missing trial map');
+    map.field = {
+      weather: 'storm',
+      allowed: ['storm'],
+      stormAction: 'oilBarrelBurst',
+      patches: [],
+      devices: [],
+      anchors: [{ id: 'test', at: { ...spawn.pos } }],
+    };
+    expect(validateBundle(bundle).errors).toEqual([]);
+    map.field.weather = 'rain';
+    map.field.stormAction = 'fireball';
+    map.field.devices.push({ kind: 'quench', prop: 'missing', anchor: 'test' });
+    map.field.patches.push({ kind: 'water', id: 'water', x0: 2, x1: 2, z0: 0, z1: 2, floorY: 0 });
+    map.field.anchors.push({ id: 'test', at: { x: -1, y: 0, z: 1 } });
+    const failures = validateBundle(bundle).errors.filter((e) => e.code === 'invalidField');
+    for (const path of ['weather', 'stormAction', 'devices.missing', 'patches.water', 'anchors', 'anchors.test.at'])
+      expect(
+        failures.some((e) => e.path.endsWith(`field.${path}`)),
+        path,
+      ).toBe(true);
   });
 
   it('проверка ловит расхождение (самопроверка помощников)', () => {

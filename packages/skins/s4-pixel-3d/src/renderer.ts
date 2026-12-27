@@ -53,6 +53,7 @@ export interface S4Renderer extends Renderer {
 export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions = {}): S4Renderer {
   const query = new URLSearchParams(globalThis.location?.search).get('preset');
   const mapDef = ctx.session.map.def;
+  const overVoid = mapDef.brushes?.some((brush) => brush.material === 'void');
   const timeOfDay = mapDef.lighting?.timeOfDay;
   const isDarkTime = timeOfDay === 'dusk' || timeOfDay === 'night';
   const sunny =
@@ -91,13 +92,15 @@ export function createS4Renderer(ctx: RendererContext, opts: S4RendererOptions =
     ...(opts.followTurns !== undefined ? { followTurns: opts.followTurns } : {}),
     ...(opts.autoStart !== undefined ? { autoStart: opts.autoStart } : {}),
   });
+  // Ground scatter assumes a continuous courtyard; otherwise tufts hang in the rifts.
+  if (overVoid) options.decorDensity = 0;
   if (opts.appearances) options.appearances = opts.appearances;
   const scene = createScene3D(ctx, options);
 
   function applyAtmosphere() {
     retuneS4Lighting(scene, settings.preset);
     const spring = settings.preset === 'sakura';
-    const outdoor = isOutdoorMap(ctx.session.map.def);
+    const outdoor = isOutdoorMap(mapDef) && !overVoid;
     // The trade road has its own groves. The courtyard layout would put a
     // decorative tree through the western approach and two under the ridges.
     const showSakura =

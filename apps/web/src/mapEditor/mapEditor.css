@@ -150,7 +150,7 @@
 }
 .me-workspace {
   display: grid;
-  grid-template-columns: clamp(218px, 18vw, 290px) minmax(0, 1fr) clamp(220px, 19vw, 300px);
+  grid-template-columns: clamp(278px, 21vw, 300px) minmax(0, 1fr) clamp(220px, 19vw, 300px);
   gap: 12px;
   flex: 1;
   min-height: 520px;
@@ -176,13 +176,14 @@
   margin-block-start: 20px;
 }
 .me-palette button {
-  padding: 6px;
+  padding: 5px 4px;
   font-size: 12px;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   text-align: start;
-  overflow-wrap: anywhere;
+  overflow-wrap: normal;
+  word-break: normal;
 }
 .me-palette svg,
 .me-status svg {
@@ -219,6 +220,12 @@
 .me-center > .me-tools :where(button:nth-child(-n + 2)) {
   font-size: 20px;
   padding: 2px;
+}
+.me-zoom {
+  display: flex;
+  flex: none;
+  gap: 4px;
+  margin-inline-start: auto;
 }
 .me-tools strong {
   font-variant-numeric: tabular-nums;
@@ -383,9 +390,14 @@
   min-height: 140px;
   font-family: monospace;
 }
+@media (pointer: coarse), (max-width: 700px) {
+  .me .me-desktop-hint {
+    display: none;
+  }
+}
 @media (max-width: 1050px) {
   .me-workspace {
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 270px minmax(0, 1fr);
     grid-template-rows: minmax(580px, 1fr) auto;
   }
   .me-settings {
@@ -433,8 +445,15 @@
     flex-basis: 100%;
     max-width: none;
   }
+  .me-stage .me-tools {
+    gap: 4px;
+  }
+  .me-stage .me-tools button {
+    padding-inline: 5px;
+    font-size: 12px;
+  }
   .me-palette {
-    grid-template-columns: repeat(auto-fit, minmax(93px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   }
   .me-palette:first-child {
     grid-template-columns: 1fr 1fr;

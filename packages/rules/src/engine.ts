@@ -1,4 +1,5 @@
-import { advanceTurn, checkCombatEnd, endTurn, switchTurnActor } from './combat/turns';
+import { encounterHandlers } from './combat/fieldClock';
+import { advanceTurn, checkCombatEnd, endTurn, finishField20, switchTurnActor } from './combat/turns';
 import { type ApplyOptions, type Draft, Rejected, reject } from './context';
 import { DEFAULT_HOUSE_RULES } from './houseRules';
 import { validateAction } from './pipeline/declare';
@@ -8,11 +9,13 @@ import { characterLevel } from './queries/creature';
 import { createRng } from './rng/sfc32';
 import { mapView } from './spatial/mapView';
 import { dialogueCommand, startDialogue, triggerZone } from './story/dialogue';
+import { continueEncounter } from './story/echoFlow';
 import { spawnEntity } from './story/storyEffects';
 import type { Command, CommandResult } from './types/commands';
 import type { ContentBundle, HouseRules, ScenarioDef } from './types/content';
 import type { CompiledMap } from './types/map';
 import type { GameState } from './types/state';
+import { campRest } from './world/camp';
 import { moveTo, stop } from './world/exploration';
 import { interact } from './world/interact';
 import { createItem, equip, transferItem } from './world/items';
@@ -75,8 +78,9 @@ function dispatch(d: Draft, cmd: Command) {
     const v = validateReactionDecision(s, cmd);
     if (!v.ok) throw new Rejected(v.reasons);
     const rec = parseResume(s.pendingReaction?.resume);
-    if (resumeAfterReaction(s, cmd, content, map, out, d.decideAiReaction) === 'continue' && rec.op.t === 'turnEnd')
-      advanceTurn(d);
+    if (resumeAfterReaction(s, cmd, content, map, out, d.decideAiReaction) !== 'continue') return;
+    if (rec.op.t === 'turnEnd') advanceTurn(d);
+    if (rec.op.t === 'field20') finishField20(d, rec.op.continuation);
     return;
   }
   if (cmd.t === 'dialogueChoose' || cmd.t === 'dialogueContinue' || cmd.t === 'useInspiration')
@@ -98,7 +102,18 @@ function dispatch(d: Draft, cmd: Command) {
       reject(c.life.state === 'dead' ? 'actorDead' : 'actorDown');
     if (!s.combat && !s.party.members.includes(c.id)) reject('notInParty');
   }
+  const camp = typeof s.flags['w3.campReady'] === 'string';
+  if (
+    !s.combat &&
+    (camp || typeof s.flags['w3.afterVictory'] === 'string') &&
+    cmd.t !== 'continueEncounter' &&
+    !(camp && cmd.t === 'rest')
+  )
+    reject('busy');
   switch (cmd.t) {
+    case 'continueEncounter':
+      if (s.combat) reject('inCombat');
+      return (encounterHandlers(content).continueEncounter ?? continueEncounter)(d, cmd);
     case 'endTurn':
       return endTurn(d, cmd.actor);
     case 'switchTurnActor':
@@ -140,9 +155,10 @@ function dispatch(d: Draft, cmd: Command) {
       return equip(d, cmd);
     case 'transferItem':
       return transferItem(d, cmd);
-    case 'interact':
+    case 'interact': {
       if (s.combat && cmd.verb === 'talk') reject('inCombat');
       return interact(d, cmd);
+    }
     case 'setHouseRules':
       // ownActions/actionSource вычисляют swaps по текущим флагам, не переписывая шаблон и выдачи.
       s.houseRules = { ...s.houseRules, ...cmd.houseRules };
@@ -152,6 +168,10 @@ function dispatch(d: Draft, cmd: Command) {
       return triggerZone(d, cmd.zoneId, cmd.actor);
     case 'rest':
       if (s.combat) reject('inCombat');
+      if (camp || cmd.campId !== undefined) {
+        if (!camp || cmd.kind !== 'short' || cmd.campId !== s.flags['w3.campReady']) reject('invalidTarget');
+        return (encounterHandlers(content).campRest ?? campRest)(d, cmd);
+      }
       delete s.paths;
       return rest(d, cmd.kind);
     case 'levelUp':

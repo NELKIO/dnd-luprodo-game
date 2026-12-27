@@ -18,6 +18,7 @@
  *   `MapProp.hazardOnBreak` радиусом 1,5 м. Объекты не получают урон ядом и психической энергией.
  */
 import { damageEffect } from '../effects/handlers/damage';
+import { douseRainFires } from '../effects/handlers/hazard';
 import { isTeleportBlocked } from '../effects/handlers/move';
 import { isProtectedNeutralNpc } from '../effects/life';
 import { emit } from '../events/emit';
@@ -47,9 +48,12 @@ import { endStatusesOnEvent } from '../statuses/tick';
 import type { ContentBundle } from '../types/content';
 import type { DamageType, EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
+import type { CompiledMap } from '../types/map';
 import type { Creature, GameState, HazardInstance } from '../types/state';
 import { absentFromMap, inNullField, syncControl } from './antimagic';
 import { pulseAuras } from './auras';
+import { cancelLostOwner } from './fieldPatterns';
+import { flying } from './fieldQueries';
 import { releaseGrapples } from './grapple';
 import { pulseGuardians } from './guardians';
 import { cloudkillDestination, qa5VolumeContact, sweptCloudContact, syncElementalRestraint } from './qa5';
@@ -141,13 +145,7 @@ export function touchesHazard(
     return false;
   const layer = content.hazards[h.hazard]?.layer;
   // Flight avoids floor contact, not vertical beams, walls or volumes.
-  if (
-    layer === 'ground' &&
-    FLOOR_HAZARDS.has(h.hazard) &&
-    c.statuses?.some((s) =>
-      content.statuses[s.statusId]?.modifiers?.some((m) => m.m === 'tag' && !m.when && m.tags.includes('flying')),
-    )
-  )
+  if (layer === 'ground' && FLOOR_HAZARDS.has(h.hazard) && c.statuses && flying({ statuses: c.statuses }, content))
     return false;
   const dy = Math.abs(pos.y - h.center.y);
   const r = footprintRadius(c.size);
@@ -300,15 +298,22 @@ export function moveMoonbeam(s: GameState, session: Session, owner: EntityId, po
   moveHazard(s, session, owner, 'moonbeam', point, out, true);
 }
 
-function findGateExitSpot(draft: GameState, session: Session, c: Creature, target: Vec3): Vec3 | undefined {
+export function gateDestination(
+  draft: GameState,
+  content: ContentBundle,
+  map: CompiledMap | undefined,
+  c: Creature,
+  target: Vec3,
+): Vec3 | undefined {
+  if (isTeleportBlocked(draft, c, target, content)) return;
   const r = footprintRadius(c.size);
-  const view = session.map ? mapView(session.map, draft) : undefined;
+  const view = map ? mapView(map, draft) : undefined;
   const others = Object.values(draft.entities).filter(
     (o) => o.id !== c.id && !o.fled && o.life.state !== 'dead' && !absentFromMap(draft, o),
   );
   const isClear = (p: Vec3): boolean => {
     if (view && !canLand(view, p, r)) return false;
-    if (solidWallBlocks(draft, p, p, r)) return false;
+    if (solidWallBlocks(draft, p, p, r) || isTeleportBlocked(draft, c, p, content)) return false;
     return !others.some(
       (o) => Math.abs(o.pos.y - p.y) < 1.5 && flatDistance(p, o.pos) < r + footprintRadius(o.size) - EPS,
     );
@@ -323,32 +328,21 @@ function findGateExitSpot(draft: GameState, session: Session, c: Creature, targe
   return undefined;
 }
 
-function teleportThroughGate(
+export function teleportThroughGate(
   draft: GameState,
   session: Session,
-  portal: HazardInstance,
   victim: Creature,
+  destAnchor: Vec3,
   out: GameEvent[],
+  partner?: HazardInstance,
 ): void {
-  const destAnchor = portal.end;
-  if (!destAnchor) return;
-  const partner = draft.hazards.find(
-    (x) => x.id !== portal.id && x.hazard === 'arcaneGate' && flatDistance(x.center, destAnchor) <= 0.25,
-  );
-  if (!partner) return;
-  if (isTeleportBlocked(draft, victim, destAnchor, session.content)) return;
-  const dest = findGateExitSpot(draft, session, victim, destAnchor);
-  if (
-    !dest ||
-    isTeleportBlocked(draft, victim, dest, session.content) ||
-    !escapeCages(draft, victim, dest, session.content, out, session.hooks())
-  )
-    return;
+  const dest = gateDestination(draft, session.content, session.map, victim, destAnchor);
+  if (!dest || !escapeCages(draft, victim, dest, session.content, out, session.hooks())) return;
   const prev = { ...victim.pos };
   victim.pos = dest;
   emit(draft, out, { t: 'moved', actor: victim.id, path: [prev, { ...dest }], kind: 'teleport', cost: 0 });
   const ev = out[out.length - 1];
-  if (ev) {
+  if (ev && partner) {
     let map = gateArrivalSkip.get(session);
     if (!map) {
       map = new Map<number, string>();
@@ -378,7 +372,11 @@ export function runHazard(
   )
     return;
   if (which === 'onEnter' && h.hazard === 'arcaneGate' && h.end) {
-    teleportThroughGate(draft, session, h, c, out);
+    const end = h.end;
+    const partner = draft.hazards.find(
+      (x) => x.id !== h.id && x.hazard === 'arcaneGate' && flatDistance(x.center, end) <= 0.25,
+    );
+    if (partner) teleportThroughGate(draft, session, c, end, out, partner);
     return;
   }
   const effects = session.content.hazards[h.hazard]?.[which];
@@ -414,6 +412,7 @@ export function hazardEntries(
   content: ContentBundle,
   c: Pick<Creature, 'size'> & Partial<Pick<Creature, 'statuses'>>,
   path: Vec3[],
+  teleport = false,
 ): { s: number; at: Vec3; hazard: string }[] {
   const out: { s: number; at: Vec3; hazard: string }[] = [];
   const first = path[0];
@@ -421,6 +420,11 @@ export function hazardEntries(
   for (const h of state.hazards) {
     if (h.hazard === 'earthquake') continue; // Only on creation and the caster's turn end.
     let inside = touchesHazard(c, first, h, content, state);
+    if (teleport) {
+      const end = path.at(-1);
+      if (!inside && end && touchesHazard(c, end, h, content, state)) out.push({ s: 0, at: end, hazard: h.id });
+      continue;
+    }
     let s = 0;
     let found: { s: number; at: Vec3 } | undefined;
     for (let i = 0; i + 1 < path.length && !found; i++) {
@@ -460,6 +464,10 @@ function syncExpiry(draft: GameState, content: ContentBundle, h: HazardInstance,
 export function expireHazards(draft: GameState, out: GameEvent[], content?: ContentBundle): void {
   const round = draft.combat?.round;
   if (round === undefined) return;
+  if (content && draft.combat?.field) {
+    cancelLostOwner(draft, out);
+    douseRainFires(draft, content, out);
+  }
   for (const h of [...draft.hazards]) {
     if (h.expiresAtRound === undefined || h.expiresAtRound > round) continue;
     // The caster's turn, not the round boundary, completes the ten minutes.
@@ -571,6 +579,7 @@ export function afterEvents(
   opts: { provoking?: boolean } = {},
 ): void {
   const content = session.content;
+  cancelLostOwner(draft, out);
   let grapples = false;
   for (let i = from; i < to; i++) {
     const ev = out[i];
@@ -582,13 +591,15 @@ export function afterEvents(
       const c = draft.entities[ev.actor];
       if (!c || c.life.state === 'dead') continue;
       syncVoidBlindness(draft, c, content, out);
-      checkStealthReveal(draft, ev.actor, content, session.map, out, ev.path);
+      // A provoking leap also emits a teleport event but traverses the full segment.
+      const teleport = ev.kind === 'teleport' && !opts.provoking;
+      checkStealthReveal(draft, ev.actor, content, session.map, out, teleport ? undefined : ev.path);
       checkStealthRevealByObserver(draft, ev.actor, content, session.map, out);
-      pulseGuardians(draft, session, ev.actor, out, ev.path);
-      pulseAuras(draft, session, ev.actor, out, ev.path);
+      pulseGuardians(draft, session, ev.actor, out, teleport ? undefined : ev.path);
+      pulseAuras(draft, session, ev.actor, out, teleport ? ev.path.slice(0, 1) : ev.path);
       if (opts.provoking) provokeAlong(draft, session, ev.actor, ev.path, out);
       const skipPortalId = gateArrivalSkip.get(session)?.get(ev.seq);
-      for (const e of hazardEntries(draft, content, c, ev.path)) {
+      for (const e of hazardEntries(draft, content, c, ev.path, teleport)) {
         if (e.hazard === skipPortalId) continue;
         const h = draft.hazards.find((x) => x.id === e.hazard);
         if (h) runHazard(draft, session, h, ev.actor, 'onEnter', out);

@@ -19,6 +19,7 @@
 import { inNullField, suppressed } from '../combat/antimagic';
 import { breakMentalPrison } from '../combat/curses6';
 import { holyRebuke } from '../combat/eighth';
+import { weatherAttackPenalty } from '../combat/fieldQueries';
 import { isNaturalAttackAction } from '../combat/forms';
 import { damageProp } from '../combat/hazards';
 import { openBanishingSmite } from '../combat/qa5';
@@ -325,6 +326,7 @@ function situationalDisadvantage(
   const info = attackInfoOf(req.kind);
   const w = req.weapon.def?.weapon;
   if (info.range === 'ranged') {
+    if (weatherAttackPenalty(state, content, a, req.kind, targetDist)) return true;
     const los = lineOfSightFn(state, session.map);
     const sees = (x: Creature) =>
       evaluateCondition(

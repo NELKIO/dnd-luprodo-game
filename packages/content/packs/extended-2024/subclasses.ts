@@ -920,7 +920,16 @@ export const subclassFeatures: FeatureDef[] = [
   active('oathOfGlorySpells', 'guidingBolt', 'heroism'),
   active('oathOfAncientsSpells', 'ensnaringStrike'),
   active('oathOfVengeanceSpells', 'bane', 'huntersMark'),
-  feature('primalCompanion', { grants: { actions: ['summonPrimalBeast'], resources: [resource('primalBond')] } }),
+  feature('primalCompanion', {
+    grants: { resources: [resource('primalBond')] },
+    modifiers: [
+      {
+        m: 'grant',
+        actions: ['summonPrimalBeast'],
+        when: { not: { p: 'hasFeature', who: 'self', feature: 'exceptionalTraining' } },
+      },
+    ],
+  }),
   active('exceptionalTraining', 'summonTrainedBeast'),
   feature('dreadfulStrikes', { triggers: [onHit(attack, [damage('psychic', die('1d4'))])] }),
   passive('otherworldlyGlamour', { m: 'rollBonus', on: { roll: 'check', ability: 'cha' }, value: mod('wis') }),

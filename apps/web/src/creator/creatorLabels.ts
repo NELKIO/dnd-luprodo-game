@@ -44,6 +44,7 @@ const labels = {
   link: ['Скопировать ссылку', 'Copy link'],
   copied: ['Скопировано в буфер обмена', 'Copied to clipboard'],
   importCode: ['Импортировать по коду', 'Import by code'],
+  imported: ['Герой импортирован', 'Hero imported'],
   paste: [
     'Вставьте код LUPRODO1: или ссылку. Герой откроется как новая копия.',
     'Paste a LUPRODO1: code or link. The hero opens as a new copy.',
