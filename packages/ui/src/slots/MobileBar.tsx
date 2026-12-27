@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, useSessionValue, useUi } from '../context';
+import { useActor, useHudValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 import { DockTools } from './Hotbar';
@@ -24,7 +24,7 @@ export function MobileBar(props: SlotProps) {
   const { input } = session;
   const actor = useActor();
   const [open, setOpen] = useState(false);
-  const { combat, member, vision, objects, linked, level } = useSessionValue((vm, s) => {
+  const { combat, member, vision, objects, linked, level } = useHudValue((vm, s) => {
     const snap = s.input.snapshot();
     const party = vm.party();
     return {

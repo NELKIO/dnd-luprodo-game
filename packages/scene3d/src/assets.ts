@@ -3,6 +3,7 @@
  * Всё кэшируется по ключу; `dispose()` освобождает загруженное. Пути каталога (`assets/<pack>/…`) отсчитываются
  * от `assetsBase` (по умолчанию `/assets`, как у UI).
  */
+import { disposeObject3D } from '@luprodo/render-core';
 import * as THREE from 'three';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { type GLTF, GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
@@ -53,7 +54,7 @@ export interface AssetLoader {
   pbr(key: string, repeat?: number): Promise<PbrSet>;
   hdri(key: string): Promise<THREE.DataTexture>;
   texture(file: string, srgb?: boolean): Promise<THREE.Texture>;
-  dispose(): void;
+  dispose(seen?: Set<object>): void;
 }
 
 /** `assets/kaykit-dungeon/wall.glb` → `<base>/kaykit-dungeon/wall.glb`. */
@@ -86,18 +87,7 @@ export async function createAssetLoader(assetsBase: string, fetchImpl: typeof fe
     owned.add(t);
     return t;
   };
-  const disposeModel = (m: LoadedModel) => {
-    m.scene.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      mesh.geometry.dispose();
-      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const mat of mats) {
-        for (const v of Object.values(mat)) if (v instanceof THREE.Texture) v.dispose();
-        mat.dispose();
-      }
-    });
-  };
+  const disposeModel = (m: LoadedModel, seen?: Set<object>) => disposeObject3D(m.scene, seen);
 
   const loader: AssetLoader = {
     catalog,
@@ -167,12 +157,15 @@ export async function createAssetLoader(assetsBase: string, fetchImpl: typeof fe
       }
       return p;
     },
-    dispose() {
+    dispose(seen = new Set<object>()) {
       if (disposed) return;
       disposed = true;
-      for (const t of owned) t.dispose();
+      for (const t of owned) {
+        if (!seen.has(t)) t.dispose();
+        seen.add(t);
+      }
       owned.clear();
-      for (const m of ready.values()) disposeModel(m);
+      for (const m of ready.values()) disposeModel(m, seen);
       ready.clear();
       models.clear();
       textures.clear();

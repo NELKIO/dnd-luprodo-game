@@ -49,6 +49,7 @@ import {
   type ProceduralSummonId,
   proceduralSummonIdOf,
 } from './proceduralCreatures';
+import { batchSkin } from './skinBatch';
 import { createWave2cBossCharacter, WAVE2C_BOSS_DEFS, type Wave2cBossId, wave2cBossIdOf } from './wave2cModels';
 
 import { createWave2dBossCharacter, WAVE2D_BOSS_DEFS, type Wave2dBossId, wave2dBossIdOf } from './wave2dModels';
@@ -1578,12 +1579,15 @@ export function createCharacter(
   for (const char of c.id) phase = (phase * 31 + char.charCodeAt(0)) % 2000;
   animator.update(phase / 1000);
 
-  const baseMeshCount = meshes.length;
+  const releaseBatch =
+    def.rig === 'kaykit' || def.rig === 'skeleton' ? batchSkin(model, meshes, src.animations) : undefined;
+  let equipmentCount = 0;
   let equipment: EquipmentRig | null = null;
   const syncEquipmentMeshes = () => {
-    meshes.length = baseMeshCount;
     if (!equipment) return;
+    meshes.length -= equipmentCount;
     for (const m of equipment.meshes) meshes.push(m);
+    equipmentCount = equipment.meshes.length;
   };
   if (def.rig !== 'wolf') {
     equipment = createEquipmentRig(assets, model, {
@@ -1609,6 +1613,7 @@ export function createCharacter(
     dispose() {
       animator.dispose();
       equipment?.dispose();
+      releaseBatch?.();
       disposeSkeletons(model);
       disposeAppearance(model);
       for (const geo of extraGeometries) geo.dispose();

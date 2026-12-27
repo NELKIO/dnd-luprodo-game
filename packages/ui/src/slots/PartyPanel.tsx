@@ -9,7 +9,7 @@ import { PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
 import { StatusRow } from '../components/Status';
-import { useSessionValue, useUi } from '../context';
+import { useHudValue, useUi } from '../context';
 import { type DragItem, useDropTarget } from '../dnd/dnd';
 import { useT } from '../i18n/useT';
 import { deepEqual } from '../store';
@@ -43,7 +43,7 @@ function linkedToPrev(party: PartyVM, i: number): boolean {
 
 export function PartyPanel({ onPick }: SlotProps & { onPick?: () => void }) {
   const t = useT();
-  const data = useSessionValue((vm, s) => ({
+  const data = useHudValue((vm, s) => ({
     party: vm.party(),
     targeting: s.input.mode.kind === 'targeting',
   }));

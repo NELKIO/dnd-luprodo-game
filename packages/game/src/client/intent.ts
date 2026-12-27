@@ -366,6 +366,19 @@ function computeVisionCones(
   return { cones, risk: path && checkPoints[first] };
 }
 
+/** Hover only. Commits and safety checks must analyse the exact point, not a cell centre. */
+export function sameHoverCell(a: PickResult, b: PickResult): boolean {
+  if (a.entity !== b.entity || a.prop !== b.prop) return false;
+  const p = a.point,
+    q = b.point;
+  if (!p || !q) return p === q;
+  return (
+    Math.floor(p.x * 2) === Math.floor(q.x * 2) &&
+    Math.floor(p.z * 2) === Math.floor(q.z * 2) &&
+    Math.floor(p.y * 2) === Math.floor(q.y * 2)
+  );
+}
+
 export function analyze(input: AnalyzeInput): Analysis {
   const out = analyzeCore(input);
   const { s, ctx, mode, actor: id, pick, visionOverlay } = input;

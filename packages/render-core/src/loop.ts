@@ -198,12 +198,13 @@ export function createLoop(handlers: LoopHandlers, opts: LoopOptions = {}): Rend
       sync();
     },
     tick(now) {
+      if (!Number.isFinite(now)) return;
       const raw = last < 0 ? 0 : (now - last) / 1000;
       last = now;
       const dt = Math.min(Math.max(raw, 0), maxDelta);
       if (raw > 0) {
         const ms = raw * 1000;
-        stats.frameMs = stats.frames === 0 ? ms : stats.frameMs + (ms - stats.frameMs) * 0.1;
+        stats.frameMs = stats.frameMs === 0 ? ms : stats.frameMs + (ms - stats.frameMs) * 0.1;
         stats.fps = stats.frameMs > 0 ? 1000 / stats.frameMs : 0;
       }
       stats.frames++;

@@ -19,6 +19,7 @@ import {
   retireTowerRun,
   saveTowerArchive,
   TOWER_BOONS,
+  TOWER_FLOORS,
   type TowerBoonId,
   type TowerRunState,
   towerBattleResult,
@@ -85,9 +86,11 @@ describe('Academy spire', () => {
     expect(party[0]?.level).toBe(3);
   });
   it('observes an actual combatEnded event in a live session and settles it exactly once', () => {
-    const run = start('event', 1);
+    const run = start('spire-e2e', 1);
     const battle = createTowerBattleSession(run, content, { autoAi: false });
     const state = structuredClone(battle.getState());
+    expect(state.mapId).toBe('spire_crucible_spire-e2e_f1');
+    expect(state.rng.seed).toBe('spire-e2e:spire:1');
     if (!state.combat || !state.entities.guard_0) throw new Error('incomplete setup');
     state.combat.index = state.combat.order.findIndex((c) => c.entityId === 'spire_0');
     state.combat.turn.actorId = 'spire_0';
@@ -271,7 +274,9 @@ describe('Academy spire', () => {
       expect(run.floor).toBe(floor);
       expect(run.party[0]?.draft.level).toBe(ASCENT_LEVELS[floor - 1]);
       const config = buildFloorBattleConfig(run, content);
-      const { spireMap } = generateTowerFloor(run, content);
+      const { biome, spireMap } = generateTowerFloor(run, content);
+      expect(TOWER_FLOORS[floor - 1]?.arena).toBe(biome);
+      expect(spireMap.name).toBe(`spire.map.${biome}.name`);
       expect(config.arenaId).toBe(spireMap.id);
       expect(content.maps[config.arenaId]).toBeUndefined();
       expect(validateBattleConfig(config, { ...content, maps: { ...content.maps, [spireMap.id]: spireMap } }).ok).toBe(

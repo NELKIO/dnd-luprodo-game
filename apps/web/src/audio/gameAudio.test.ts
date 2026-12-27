@@ -982,6 +982,50 @@ describe('adaptive score and transport', () => {
 });
 
 describe('finite effect voices', () => {
+  it('coalesces a multi-victim blast and clears delayed effects without closing the shared context', async () => {
+    const { audio, ctx } = makeAudio({ minRepeatGap: 0 });
+    await audio.unlock();
+    try {
+      const burst = Array.from({ length: 24 }, (_, i) => ev({ ...damage(40, false, 'fire'), target: `victim${i}` }));
+      expect(audio.onEvents(burst)).toEqual(['hit']);
+      expect(audio.activeSfxVoices).toBeGreaterThan(0);
+      audio.stopEffects();
+      expect(audio.activeSfxVoices).toBe(0);
+      expect(ctx()?.sources.every((s) => s.disconnected && !s.onended)).toBe(true);
+      expect(audio.playSfx('uiClick')).toBe(true);
+      expect(ctx()?.closeCalls).toBe(0);
+    } finally {
+      audio.dispose();
+    }
+  });
+
+  it('suspends while hidden and removes the visibility listener, timers and voices on disposal', async () => {
+    const doc = Object.assign(new EventTarget(), { hidden: false });
+    vi.stubGlobal('document', doc);
+    const remove = vi.spyOn(doc, 'removeEventListener');
+    const { audio, ctx, t } = makeAudio({ atmosphere: 'sakura' });
+    await audio.unlock();
+    const c = ctx() as FakeAudioContext;
+    const before = audio.getVolumes();
+    audio.playSfx('hit');
+    doc.hidden = true;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    expect(audio.playSfx('crit')).toBe(false);
+    t.flush(400);
+    expect(audio.state).toBe('suspended');
+    expect(audio.activeSfxVoices).toBe(0);
+    expect(audio.getVolumes()).toEqual(before);
+    doc.hidden = false;
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await Promise.resolve();
+    expect(audio.activeAtmosphere).toBe('sakura');
+    expect(c.resumeCalls).toBe(2);
+    audio.dispose();
+    expect(remove).toHaveBeenCalledWith('visibilitychange', expect.any(Function));
+    expect(t.pending.size).toBe(0);
+    expect(c.sources.every((s) => s.disconnected && !s.onended)).toBe(true);
+  });
+
   it('shares a hard source cap across UI, magic, future hits and FM modulators and frees it on ended/stop', async () => {
     const { audio, ctx } = makeAudio({ maxSfxVoices: 40, minRepeatGap: 0 });
     await audio.unlock();

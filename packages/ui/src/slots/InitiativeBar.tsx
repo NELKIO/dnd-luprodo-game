@@ -10,7 +10,7 @@ import { summonIconFor } from '../art';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { TurnBadge } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
-import { useSessionValue, useUi } from '../context';
+import { useHudValue, useUi } from '../context';
 import { useT } from '../i18n/useT';
 import { deepEqual } from '../store';
 import { TipStoreContext, useTip } from '../tooltip/useTip';
@@ -70,7 +70,7 @@ export function BellScore({ bell }: { bell: BellVM }) {
 
 export function InitiativeBar(_: SlotProps) {
   const t = useT();
-  const data = useSessionValue((vm, s) => {
+  const data = useHudValue((vm, s) => {
     const init = vm.initiative();
     const st = s.getState();
     const partyMembers = new Set(st.party.members);
@@ -202,7 +202,7 @@ const InitEntry = memo(
     const turnDone = tg.turnDone === true;
     const isSummon = Boolean(props.summon);
     const tip = useTip(props.targeting ? undefined : { kind: 'entity', id: e.entityId });
-    const marks = useSessionValue((vm) => {
+    const marks = useHudValue((vm) => {
       const portrait = vm.portrait(e.entityId);
       return { concentration: portrait?.concentration?.name, statuses: portrait?.statuses.slice(0, 3) };
     });

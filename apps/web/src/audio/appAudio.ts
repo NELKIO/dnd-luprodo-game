@@ -135,9 +135,19 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
   // arrive as a separate fallback packet when the presentation queue drains.
   const obsoleteRolls = new Set<number>();
   // One pair of boots for the party, even if several paths are being interpolated.
+  const visibility = typeof document === 'undefined' ? undefined : document;
+  function syncStride() {
+    if (visibility?.hidden) {
+      clearTimeout(strideTimer);
+      strideTimer = undefined;
+    } else if (strideTimer === undefined && session.live.isMoving()) {
+      strideTimer = setTimeout(stride, 535);
+    }
+  }
+  visibility?.addEventListener('visibilitychange', syncStride);
   function stride() {
     strideTimer = undefined;
-    if (!session.live.isMoving()) return;
+    if (visibility?.hidden || !session.live.isMoving()) return;
     audio.playSfx('step');
     strideTimer = setTimeout(stride, 535);
   }
@@ -183,6 +193,7 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
       if (state.combat) sync();
       if (
         strideTimer === undefined &&
+        !visibility?.hidden &&
         p.events.some((e) => e.t === 'moved' && (e.kind === 'walk' || e.kind === 'dash'))
       ) {
         strideTimer = setTimeout(stride, 535);
@@ -227,6 +238,7 @@ export function bindSessionAudio(audio: GameAudio, session: GameSession, preset:
     offPresentation();
     offIntent();
     offInput();
+    visibility?.removeEventListener('visibilitychange', syncStride);
     clearTimeout(returnTimer);
     clearTimeout(strideTimer);
   }

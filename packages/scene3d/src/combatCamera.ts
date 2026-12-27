@@ -8,6 +8,7 @@ const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** Render-only lens. Remove before the next rig update, without ever changing the user's zoom goal. */
 export function createImpactLens() {
+  const direction = new THREE.Vector3();
   let undo: (() => void) | undefined;
   const clear = () => {
     undo?.();
@@ -31,7 +32,7 @@ export function createImpactLens() {
       } else if (camera instanceof THREE.PerspectiveCamera) {
         // Move along the optical axis: no pitch or horizon change, even on elevated terrain.
         const offset = camera
-          .getWorldDirection(new THREE.Vector3())
+          .getWorldDirection(direction)
           .multiplyScalar(camera.position.distanceTo(target) * (1 - 1 / factor));
         camera.position.add(offset);
         camera.updateMatrixWorld();

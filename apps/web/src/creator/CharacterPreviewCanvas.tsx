@@ -44,24 +44,34 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
     let disposed = false;
     let ro: ResizeObserver | undefined;
     let boundCanvas: HTMLCanvasElement | null = null;
-    const onContextLost = (e: Event) => {
-      e.preventDefault();
-      if (disposed) return;
+    const release = () => {
       ro?.disconnect();
       ro = undefined;
       boundCanvas?.removeEventListener('webglcontextlost', onContextLost);
-      stageRef.current?.dispose();
+      boundCanvas = null;
+      const stage = stageRef.current;
       stageRef.current = null;
-      setMode('fallback');
+      stage?.dispose();
     };
+    function onContextLost(e: Event) {
+      e.preventDefault();
+      if (disposed) return;
+      release();
+      setMode('fallback');
+    }
     if (!hasWebGL()) {
       setMode('fallback');
       return;
     }
-    void (async () => {
+    // The running stage pauses its own loop. Don't allocate a new WebGL
+    // context at all while the page is hidden (including during import).
+    const start = async () => {
+      if (disposed || document.hidden) return;
+      document.removeEventListener('visibilitychange', start);
       try {
         const { createAtelier } = await import('./atelierStage');
         if (disposed) return;
+        if (document.hidden) return document.addEventListener('visibilitychange', start);
         const { appearance: initial, equipment: eq } = latest.current;
         const stage = createAtelier(host, initial, eq);
         const canvas = host.querySelector('canvas');
@@ -70,23 +80,27 @@ export function CharacterPreviewCanvas({ appearance, equipment, name, subtitle, 
           setMode('fallback');
           return;
         }
+        stageRef.current = stage;
         boundCanvas = canvas;
         canvas.addEventListener('webglcontextlost', onContextLost);
-        stageRef.current = stage;
-        ro = new ResizeObserver(() => stage.resize(host.clientWidth, host.clientHeight));
+        ro = new ResizeObserver(() => {
+          if (stageRef.current === stage) stage.resize(host.clientWidth, host.clientHeight);
+        });
         ro.observe(host);
         setMode('stage');
       } catch (err) {
+        if (disposed) return;
+        release();
         console.warn('[creator] 3D preview unavailable, using portrait fallback', err);
-        if (!disposed) setMode('fallback');
+        setMode('fallback');
       }
-    })();
+    };
+    if (document.hidden) document.addEventListener('visibilitychange', start);
+    else void start();
     return () => {
       disposed = true;
-      boundCanvas?.removeEventListener('webglcontextlost', onContextLost);
-      ro?.disconnect();
-      stageRef.current?.dispose();
-      stageRef.current = null;
+      document.removeEventListener('visibilitychange', start);
+      release();
     };
   }, []);
 

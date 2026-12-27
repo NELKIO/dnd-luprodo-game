@@ -11,7 +11,7 @@ import { allowEndTurn } from '../combatSafety';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { HpBar, TurnBadge } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, useSessionValue, useUi, useUiState } from '../context';
+import { useActor, useHudValue, useUi, useUiState } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { anchorOf, TipStoreContext, useTip } from '../tooltip/useTip';
@@ -270,7 +270,7 @@ const SlotButton = memo(function SlotButton(props: {
 
 function ActorCard(props: { actor: string; compact: boolean }) {
   const t = useT();
-  const data = useSessionValue((vm, s) => {
+  const data = useHudValue((vm, s) => {
     const p = vm.portrait(props.actor);
     const ent = s.getState().entities[props.actor];
     const isSummon = Boolean(
@@ -317,7 +317,7 @@ function EndTurn(props: { endTurn: HotbarVM['endTurn'] }) {
   const { session, store } = useUi();
   const confirming = useUiState((s) => s.confirmation?.kind === 'endTurn');
   const t = useT();
-  const turn = useSessionValue((vm) => {
+  const turn = useHudValue((vm) => {
     const init = vm.initiative();
     return init.inCombat ? { cur: init.entries[init.currentIndex]?.name } : null;
   });
@@ -699,7 +699,7 @@ function ActionGrid({
 export function FastAiButton() {
   const { session } = useUi();
   const t = useT();
-  const visible = useSessionValue((_, s) => {
+  const visible = useHudValue((_, s) => {
     const st = s.getState();
     const id = st.pendingReaction?.who ?? st.combat?.turn.actorId;
     return (
@@ -711,7 +711,7 @@ export function FastAiButton() {
       Object.values(st.entities).some((c) => c.controller !== 'ai')
     );
   });
-  const active = useSessionValue((_, s) => s.presentation.fastForwarding);
+  const active = useHudValue((_, s) => s.presentation.fastForwarding);
   return visible ? (
     <button
       type="button"
@@ -727,8 +727,8 @@ export function FastAiButton() {
 export function Hotbar(props: SlotProps) {
   const { mobile } = useUi();
   const actor = useActor();
-  const bar = useSessionValue((vm) => (actor ? vm.hotbar(actor) : null));
-  const identity = useSessionValue((_, s) => {
+  const bar = useHudValue((vm) => (actor ? vm.hotbar(actor) : null));
+  const identity = useHudValue((_, s) => {
     if (!actor) return null;
     const entity = s.getState().entities[actor];
     const template = entity?.templateId;

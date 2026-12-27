@@ -52,17 +52,38 @@ export function warningFormula(w: Warning, action: ActionDef | undefined): UiTex
   };
 }
 
+type FieldSession = Pick<GameSession, 'getState' | 'map' | 'content'>;
+// One snapshot per session. UiText holds translation keys; language is applied by the HUD.
+const snapshots = new WeakMap<
+  FieldSession,
+  {
+    state: ReturnType<FieldSession['getState']>;
+    seq: number;
+    actor: string;
+    content: FieldSession['content'];
+    value: FieldVM;
+  }
+>();
+
 /** A snapshot, not an event stream: valid immediately after loading or changing presentation speed. */
-export function fieldView(
-  session: Pick<GameSession, 'getState' | 'map' | 'content'>,
-  candidate?: FieldCandidate,
-): FieldVM | undefined {
+export function fieldView(session: FieldSession, candidate?: FieldCandidate): FieldVM | undefined {
   const s = session.getState();
-  const { content, map } = session;
+  const { content } = session;
   const b = s.combat;
   const field = b?.field;
   const def = content.maps[s.mapId]?.field;
   if (s.mode !== 'combat' || !b || !field || !def) return;
+  // Hypothetical positions must neither replace nor read the authoritative forecast.
+  const cached = !candidate && snapshots.get(session);
+  if (
+    cached &&
+    cached.state === s &&
+    cached.seq === s.seq &&
+    cached.actor === b.turn.actorId &&
+    cached.content === content
+  )
+    return cached.value;
+  const map = session.map;
   const actor = s.entities[b.turn.actorId];
   const next20 = b.round + Number(field.last20 === b.round);
   const devices = actor
@@ -72,7 +93,7 @@ export function fieldView(
         return [{ ...preview, prop: d.prop, kind: d.kind, formula: { key: `ui.field.${d.kind}` } }];
       })
     : [];
-  return {
+  const value: FieldVM = {
     weather: field.weather,
     title: { key: `ui.field.weather.${field.weather}` },
     formula: { key: `ui.field.rule.${field.weather}` },
@@ -104,4 +125,6 @@ export function fieldView(
       };
     }),
   };
+  if (!candidate) snapshots.set(session, { state: s, seq: s.seq, actor: b.turn.actorId, content, value });
+  return value;
 }

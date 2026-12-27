@@ -8,7 +8,7 @@ import { PortraitImg } from '../components/Art';
 import { HpBar } from '../components/Bits';
 import { Glyph, type GlyphName } from '../components/Glyph';
 import { StatusRow } from '../components/Status';
-import { useActor, useSessionValue, useUi, useWindows } from '../context';
+import { useActor, useHudValue, useUi, useWindows } from '../context';
 import { useT } from '../i18n/useT';
 import { useTip } from '../tooltip/useTip';
 import type { SlotProps } from '../types';
@@ -108,7 +108,7 @@ function InspectedTargetCard(props: { p: PortraitVM }) {
 function AiPaused() {
   const { session } = useUi();
   const t = useT();
-  const halted = useSessionValue((vm, s) => {
+  const halted = useHudValue((vm, s) => {
     const error = s.aiHalted ?? vm.aiHalted;
     return error ? { ...error, name: vm.portrait(error.actorId)?.name } : null;
   });
@@ -133,8 +133,8 @@ function BattleTools() {
   const { hub, session } = useUi();
   const t = useT();
   const [open, setOpen] = useState(false);
-  const ghost = useSessionValue((_, s) => s.turnFork?.ghostVisible);
-  const combat = useSessionValue((_, s) => s.getState().mode === 'combat');
+  const ghost = useHudValue((_, s) => s.turnFork?.ghostVisible);
+  const combat = useHudValue((_, s) => s.getState().mode === 'combat');
   if (!combat || (ghost === undefined && !hub.onChalkMark)) return null;
   return (
     <div className="lp-battle-tools">
@@ -229,7 +229,7 @@ function DesktopBar() {
   const windows = useWindows();
   const t = useT();
   const actor = useActor();
-  const head = useSessionValue((vm, s) => {
+  const head = useHudValue((vm, s) => {
     const init = vm.initiative();
     const inspectedId = s.input.snapshot().inspected;
     const inInit = init.inCombat && !!inspectedId && init.entries.some((e) => e.entityId === inspectedId);

@@ -62,8 +62,7 @@ export function createLights(map: CompiledMap, opts: { shadows: boolean; shadowS
     fill,
     group,
     dispose() {
-      sun.shadow.map?.dispose();
-      sun.dispose();
+      sun.dispose(); // DirectionalLight owns its shadow render targets.
       hemi.dispose();
       fill.dispose();
     },

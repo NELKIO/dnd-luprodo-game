@@ -9,7 +9,7 @@ import { type CSSProperties, useCallback, useEffect, useRef, useState } from 're
 import { reactionPromptVM } from '../adapters/reaction';
 import { ArtIcon, PortraitImg } from '../components/Art';
 import { Glyph } from '../components/Glyph';
-import { useSessionValue, useUi } from '../context';
+import { useSessionStateValue, useUi } from '../context';
 import type { ReactionPolicy } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import { isTypingTarget } from '../keyboard';
@@ -93,7 +93,7 @@ export function PolicySwitch(props: {
 export function ReactionPrompt(_: SlotProps) {
   const { send, store } = useUi();
   const t = useT();
-  const vm = useSessionValue((vms, s) => {
+  const vm = useSessionStateValue((vms, s) => {
     const prompt = s.getState().pendingReaction;
     // The rules may be several beats ahead of the visible walk/attack.
     if (!prompt || s.presentation.queued().some((e) => e.t === 'reactionPrompt' && e.prompt.id === prompt.id))

@@ -94,7 +94,7 @@ export interface MaterialFactory {
   get(req: MaterialRequest): THREE.Material;
   /** Градиент тонов для `toon`. */
   readonly toonRamp: THREE.DataTexture;
-  dispose(): void;
+  dispose(seen?: Set<object>): void;
 }
 
 /** Градиент для `MeshToonMaterial`: `steps` тонов (тени не чёрные — нижняя ступень 0,35). */
@@ -303,10 +303,10 @@ export function createMaterialFactory(mode: MaterialMode, hook?: () => MaterialH
       }
       return m;
     },
-    dispose() {
-      for (const m of cache.values()) m.dispose();
+    dispose(seen) {
+      for (const m of cache.values()) if (!seen?.has(m)) m.dispose();
       cache.clear();
-      toonRamp.dispose();
+      if (!seen?.has(toonRamp)) toonRamp.dispose();
     },
   };
 }

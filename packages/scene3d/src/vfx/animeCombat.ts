@@ -82,6 +82,7 @@ export class AnimeCombat {
   private steelBeat = 0;
   private sharedSphereGeo: THREE.BufferGeometry | null = null;
   private sharedWaveGeo: THREE.BufferGeometry | null = null;
+  private warmMaterial: THREE.MeshBasicMaterial | null = null;
 
   /** Общая геометрия сферы (`IcosahedronGeometry(1, 1)`) — освобождается только в `dispose()`. */
   private sphereGeometry(): THREE.BufferGeometry {
@@ -100,24 +101,22 @@ export class AnimeCombat {
     const sphere = this.sphereGeometry();
     this.waveGeometry();
     if (!renderer || !camera || typeof renderer.compile !== 'function') return;
+    if (this.warmMaterial) return;
     const tmpScene = new THREE.Scene();
     const mat = new THREE.MeshBasicMaterial({
       transparent: true,
       depthWrite: false,
       blending: THREE.AdditiveBlending,
-      side: THREE.FrontSide,
+      side: THREE.DoubleSide,
       forceSinglePass: true,
       toneMapped: false,
       fog: false,
     });
-    const probe = new THREE.Mesh(sphere, mat);
-    tmpScene.add(probe);
-    try {
-      renderer.compile(tmpScene, camera);
-    } finally {
-      tmpScene.remove(probe);
-      mat.dispose();
-    }
+    // Retain the program until teardown. Disposing immediately evicts it while
+    // ANGLE may still be linking it (GL_INVALID_VALUE on the first frame).
+    this.warmMaterial = mat;
+    tmpScene.add(new THREE.Mesh(sphere, mat));
+    renderer.compile(tmpScene, camera);
   }
 
   private add(
@@ -186,6 +185,8 @@ export class AnimeCombat {
   dispose() {
     this.steelBeat = 0;
     for (const layer of this.active) this.remove(layer);
+    this.warmMaterial?.dispose();
+    this.warmMaterial = null;
     this.sharedSphereGeo?.dispose();
     this.sharedSphereGeo = null;
     this.sharedWaveGeo?.dispose();

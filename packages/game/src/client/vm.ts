@@ -445,6 +445,42 @@ export function createViewModels(deps: VmDeps): ViewModels {
   const { content, adapter } = deps;
   const { actionRange, actionReasons, dcOf } = adapter;
   const S = () => deps.state();
+  // Each selector retains just one state revision. A load/branch can replace
+  // the state at the same seq. UiText is language-neutral until rendered.
+  function memoById<T>(build: (id: EntityId) => T, ...dependencies: (() => unknown)[]) {
+    const values = new Map<EntityId, T>();
+    let state: GameState | undefined;
+    let seq = -1;
+    let turn: EntityId | undefined;
+    const revisions: unknown[] = [];
+    return (id: EntityId) => {
+      const s = S();
+      const actor = s.combat?.turn.actorId;
+      let dirty = state !== s || seq !== s.seq || actor !== turn;
+      for (let i = 0; i < dependencies.length; i++) {
+        const next = dependencies[i]?.();
+        if (revisions[i] !== next) dirty = true;
+        revisions[i] = next;
+      }
+      if (dirty) {
+        state = s;
+        seq = s.seq;
+        turn = actor;
+        values.clear();
+      }
+      if (values.has(id)) return values.get(id) as T;
+      const value = build(id);
+      if (values.size >= 128) values.clear();
+      values.set(id, value);
+      return value;
+    };
+  }
+  function memo<T>(build: () => T, ...dependencies: (() => unknown)[]) {
+    const read = memoById(build, ...dependencies);
+    return () => read('');
+  }
+  const selection = () => deps.input()?.selection;
+  const pending = () => deps.presentation.queued();
   function localBeta(s: GameState) {
     if (!deps.localPlayerId || !s.scenarioId?.startsWith('battle-sim:')) return;
     const team = Object.values(s.entities).filter((c) => matchSide(c).faction === 'hostile');
@@ -507,7 +543,8 @@ export function createViewModels(deps: VmDeps): ViewModels {
   const statusVisible = (statusId: string, where: 'portrait' | 'log' | 'overhead'): boolean =>
     content.statuses[statusId]?.visibility?.[where] !== false;
 
-  const turnGroupMeta = (s: GameState) => {
+  const turnGroupMeta = memo(() => {
+    const s = S();
     const cs = s.combat;
     if (!cs || s.mode !== 'combat') {
       return {
@@ -534,7 +571,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       }
     }
     return { groupSet, doneSet, inMultiGroup, canLocalSwitch, blockMinIndex };
-  };
+  });
 
   const portrait = (id: EntityId): PortraitVM | null => {
     const s = S();
@@ -544,7 +581,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const up = c.faction === 'party' ? levelUpTo(s, c) : undefined;
     const shown = shownHp(c);
     const cr = content.creatures[c.templateId]?.cr;
-    const tg = turnGroupMeta(s);
+    const tg = turnGroupMeta();
     const isTurn =
       s.combat?.turn.actorId === id && (deps.localPlayerId === undefined || controllable(c, deps.localPlayerId, s));
     const inTurnGroup = tg.inMultiGroup && (tg.groupSet.has(id) || tg.doneSet.has(id));
@@ -892,7 +929,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const cs = s.combat;
     if (!cs) return { inCombat: false, round: 0, currentIndex: -1, entries: [] };
     const inp = deps.input();
-    const tg = turnGroupMeta(s);
+    const tg = turnGroupMeta();
     let prevParty = false;
     const entries = cs.order.map((o, i) => {
       const c = s.entities[o.entityId];
@@ -2169,6 +2206,9 @@ export function createViewModels(deps: VmDeps): ViewModels {
     };
   };
 
+  const presentedSeq = () => deps.presentation.presentedSeq;
+  const historyLength = () => deps.history().length;
+  const cachedLog = memo(combatLog, presentedSeq, historyLength);
   const endScreen = (): EndScreenVM | null => {
     const s = S();
     if (s.mode !== 'ended') return null;
@@ -2189,7 +2229,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
     const sum = (pred: (e: GameEvent) => number) => events.reduce((a, e) => a + pred(e), 0);
     const party = new Set(ids);
     const partial = deps.partialStats?.();
-    const decisiveHighlights = combatLog()
+    const decisiveHighlights = cachedLog()
       .flatMap(({ roll, decisiveBonus: summary }) =>
         roll && summary ? [{ rollId: roll.id, actorName: nameOf(s, roll.who), summary }] : [],
       )
@@ -2261,12 +2301,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
     };
   };
 
+  const cachedPortrait = memoById(portrait, selection, pending);
   const party = (): PartyVM => {
     const s = S();
     const active = s.combat?.turn.actorId;
     const beta = localBeta(s);
     return {
-      members: (beta ?? s.party.members).map((id) => portrait(id)).filter((p): p is PortraitVM => !!p),
+      members: (beta ?? s.party.members).map(cachedPortrait).filter((p): p is PortraitVM => !!p),
       leader: beta?.[0] ?? s.party.leader,
       groups: beta ? [beta] : s.party.groups.map((g) => [...g]),
       selection: [...(deps.input()?.selection ?? [])],
@@ -2278,19 +2319,24 @@ export function createViewModels(deps: VmDeps): ViewModels {
     get aiHalted() {
       return deps.aiHalted?.();
     },
-    party,
-    portrait,
-    hotbar,
-    resources,
-    initiative,
-    combatLog,
+    party: memo(party, selection, pending),
+    portrait: cachedPortrait,
+    hotbar: memoById(hotbar, () => deps.input()?.mode),
+    resources: memoById(resources),
+    initiative: memo(
+      initiative,
+      pending,
+      () => deps.input()?.inspected,
+      () => deps.aiHalted?.(),
+    ),
+    combatLog: cachedLog,
     tooltip,
     hoverInfo: () => deps.hover(),
-    characterSheet,
+    characterSheet: memoById(characterSheet),
     inventory,
-    dialogue,
-    pendingRoll,
-    endScreen,
+    dialogue: memo(dialogue, historyLength),
+    pendingRoll: memo(pendingRoll),
+    endScreen: memo(endScreen, historyLength, presentedSeq),
   };
 }
 

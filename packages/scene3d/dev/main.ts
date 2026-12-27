@@ -7,11 +7,18 @@
  * `&clean=1` — без HUD · `&post=0` — без постобработки · `&hl=0` — без контуров подсветки · `&msaa=<n>`
  * `&adaptive=0|<dpr>` — адаптивное разрешение выкл./закрепить DPR · `&ih=<px>` — внутренняя высота (пиксельный стиль)
  * `&rig=iso` — ортографическая изометрия (`createIsoFixedRig`, шаги 90°, снап к пикселям при `ih`).
- * Клавиши: Q/E, WASD, колесо, средняя кнопка — камера; O — тактический вид; N — следующий шаг записи.
+ * `&s4=1&stage=spire:7` or `&stage=floodedArchive` — fixed combat roster. `&splitSkins=1` for the unbatched control.
  */
-import { CHECKPOINT_IDS, type CheckpointId, createMockSession, loadFixture } from '@luprodo/game';
+import {
+  CHECKPOINT_IDS,
+  type CheckpointId,
+  createMockSession,
+  createSession,
+  generateSpireMap,
+  loadFixture,
+} from '@luprodo/game';
 import { createIsoFixedRig, createTacticalRig } from '@luprodo/render-core';
-import { groundHeightAt, type Vec3 } from '@luprodo/rules';
+import { compileMap, groundHeightAt, type Vec3 } from '@luprodo/rules';
 import { atlasAverages, createScene3D, type Scene3DOptions } from '../src/index';
 
 const q = new URLSearchParams(location.search);
@@ -20,7 +27,27 @@ const cp: CheckpointId = (CHECKPOINT_IDS as readonly string[]).includes(cpParam)
 const mode = (['pbr', 'toon', 'flat'].includes(q.get('mode') ?? '') ? q.get('mode') : 'pbr') as 'pbr' | 'toon' | 'flat';
 if (q.get('clean') === '1') document.body.classList.add('clean');
 
+// Benchmark different sets with exactly the same mock combat roster and camera.
 const session = createMockSession(cp);
+const stage = q.get('stage');
+if (stage) {
+  const base = createSession({ checkpoint: 'combat', autoAi: false });
+  const def = stage.startsWith('spire:')
+    ? generateSpireMap('1', Number(stage.slice(6)), base.content)
+    : base.content.maps[stage];
+  base.dispose();
+  if (!def) throw new Error(`Unknown stage: ${stage}`);
+  Object.assign(session, { map: compileMap(def), content: base.content });
+  const state = { ...structuredClone(session.getState()), mapId: def.id };
+  if (state.combat && def.field)
+    state.combat.field = {
+      weather: stage === 'eclipseForge' ? 'eclipse' : stage === 'skyOrrery' ? 'storm' : 'rain',
+      warnings: [],
+      usedRound: {},
+      last20: 0,
+    };
+  session.getState = () => state;
+}
 const map = session.map;
 const container = document.getElementById('view') as HTMLElement;
 const hud = document.getElementById('hud') as HTMLElement;
@@ -48,16 +75,29 @@ if (q.get('rig') === 'iso')
     }),
     tactical: createTacticalRig(ctx, { bounds: env.bounds, heightAt: env.heightAt, terrainAt: env.terrainAt }),
   });
-const scene = createScene3D(
-  { container, session, assetsBase: '/assets', quality: q.get('quality') === 'low' ? 'low' : 'high' },
-  opts,
-);
+const context = {
+  container,
+  session,
+  assetsBase: '/assets',
+  quality: q.get('quality') === 'low' ? ('low' as const) : ('high' as const),
+};
+// Dev-only runtime import: S4 depends on scene3d, never the other way round.
+const skinPath: string = '/s4-dev';
+const skin = q.has('s4') ? (await import(/* @vite-ignore */ skinPath)).createS4Renderer(context) : null;
+const scene: ReturnType<typeof createScene3D> = skin?.scene3d ?? createScene3D(context, opts);
 const pin = Number(q.get('adaptive'));
 if (pin > 0) scene.resolution?.pin(pin);
 const errors: string[] = [];
 window.addEventListener('error', (e) => errors.push(String(e.message)));
 const t0 = performance.now();
-await scene.init();
+await (skin ?? scene).init();
+if (q.has('splitSkins')) {
+  const { setSkinBatch } = await import('../src/characters/skinBatch');
+  for (const id of Object.keys(session.getState().entities)) {
+    const view = scene.entity(id);
+    if (view) setSkinBatch(view.model, false);
+  }
+}
 const initMs = performance.now() - t0;
 session.presentation.attach(scene);
 
@@ -171,6 +211,7 @@ function avgFps(n = 300): number {
 Object.assign(window, {
   __s3d: {
     scene,
+    dispose: () => (skin ?? scene).dispose(),
     session,
     map,
     errors,

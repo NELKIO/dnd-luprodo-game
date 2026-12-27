@@ -5,10 +5,10 @@
  * — Недоступная цель: красная пилюля с иконкой предупреждения и ровно первой краткой причиной.
  */
 import type { GameSession, HoverInfoVM, UiText } from '@luprodo/game';
-import { type CSSProperties, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useLayoutEffect, useState } from 'react';
 import { warningText } from '../combatSafety';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { usePinnedHover, useScale, useSessionValue, useUi, useUiState } from '../context';
+import { useHudValue, usePinnedHover, useScale, useSessionValue, useUi, useUiState } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { isHoverRenderable } from '../keyboard';
 import { LAYOUTS } from '../layout/layouts';
@@ -100,16 +100,14 @@ function Forecast({ info }: { info: HoverInfoVM }) {
 }
 
 export function HoverPreview(props: SlotProps) {
-  const { session, worldToScreen, mobile } = useUi();
-  const held = useSessionValue((_, s) => !!s.input.snapshot().touchPreview);
+  const { session, worldToScreen, onRenderedFrame, mobile } = useUi();
+  const held = useHudValue((_, s) => !!s.input.snapshot().touchPreview);
   const pinnedHover = usePinnedHover();
   const scale = useScale();
   const t = useT();
   const live = useSessionValue((vm) => vm.hoverInfo());
   const hoverSuppressed = useUiState((s) => !!s.hoverSuppressed);
-  const targetingKind = useSessionValue((_vm, s) =>
-    s.input.mode.kind === 'targeting' ? s.input.mode.targeting : null,
-  );
+  const targetingKind = useHudValue((_vm, s) => (s.input.mode.kind === 'targeting' ? s.input.mode.targeting : null));
   const targeting = targetingKind !== null;
   const rawInfo = pinnedHover ?? (hoverSuppressed ? null : live);
   const compare =
@@ -118,12 +116,12 @@ export function HoverPreview(props: SlotProps) {
     !!(live.canCompareShots || live.shotAngles);
   const info = compare ? live : isHoverRenderable(rawInfo) ? rawInfo : null;
   const hoveredEntityId = info?.target.entity;
-  const liveTargetHp = useSessionValue((vm) => {
+  const liveTargetHp = useHudValue((vm) => {
     const hp = hoveredEntityId ? vm.portrait(hoveredEntityId)?.hp : undefined;
     return hp ? `${hp.shown}/${hp.max}` : null;
   });
   const damageType = info?.expectedDamage?.type;
-  const defense = useSessionValue((vm) =>
+  const defense = useHudValue((vm) =>
     hoveredEntityId && damageType
       ? vm.characterSheet(hoveredEntityId)?.defenses.find((d) => d.type === damageType)?.level
       : undefined,
@@ -142,36 +140,88 @@ export function HoverPreview(props: SlotProps) {
           : 'combat';
 
   const at = info ? anchorOf(info, session, worldToScreen, scale) : null;
-  const atX = at?.x ?? null;
-  const atY = at?.y ?? null;
-  const cardRef = useRef<HTMLElement>(null);
-  const [box, setBox] = useState<{ w: number; h: number; vw: number; vh: number; partyRight: number } | null>(null);
+  const [card, cardRef] = useState<HTMLElement | null>(null);
+  const [box, setBox] = useState<{
+    w: number;
+    h: number;
+    vw: number;
+    vh: number;
+    right: number;
+    top: number;
+    bottom: number;
+  } | null>(null);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: пересчёт размера при смене содержимого, якоря или масштаба
+  // Measure on resize, not after every pointer sample. A live camera frame
+  // below needs only cached dimensions and never forces a layout read.
   useLayoutEffect(() => {
-    const el = cardRef.current;
-    const parent = el?.parentElement;
-    if (!el || !parent || atX === null || atY === null) return;
-    const pr = parent.getBoundingClientRect();
-    const s = scale > 0 ? scale : 1;
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const fallback = LAYOUTS[props.layout].canvas;
-    const vw = pr.width > 0 ? pr.width / s : fallback.w;
-    const vh = pr.height > 0 ? pr.height / s : fallback.h;
-    const party = !mobile && el.closest('.lp-ui')?.querySelector('.lp-party')?.getBoundingClientRect();
-    const partyRight =
-      party && atY + h / 2 > (party.top - pr.top) / s && atY - h / 2 < (party.bottom - pr.top) / s
-        ? (party.right - pr.left) / s + HOVER_PAD
-        : 0;
-    setBox((prev) =>
-      prev && prev.w === w && prev.h === h && prev.vw === vw && prev.vh === vh && prev.partyRight === partyRight
-        ? prev
-        : { w, h, vw, vh, partyRight },
-    );
-  }, [atX, atY, scale, props.layout, mode, info, pinnedHover]);
+    const parent = card?.parentElement;
+    if (!card || !parent) return;
+    const party = mobile ? null : card.closest('.lp-ui')?.querySelector('.lp-party');
+    const measure = () => {
+      const pr = parent.getBoundingClientRect();
+      const s = scale > 0 ? scale : 1;
+      const fallback = LAYOUTS[props.layout].canvas;
+      const p = party?.getBoundingClientRect();
+      setBox({
+        w: card.offsetWidth,
+        h: card.offsetHeight,
+        vw: pr.width / s || fallback.w,
+        vh: pr.height / s || fallback.h,
+        right: p ? (p.right - pr.left) / s + HOVER_PAD : 0,
+        top: p ? (p.top - pr.top) / s : 0,
+        bottom: p ? (p.bottom - pr.top) / s : 0,
+      });
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(card);
+    observer.observe(parent);
+    if (party) observer.observe(party);
+    return () => observer.disconnect();
+  }, [card, scale, props.layout, mobile]);
 
-  const strike = useSessionValue((_, s) => (s.presentation.isIdle() ? s.input.snapshot().continuation : undefined));
+  const position = useCallback(
+    (anchor: { x: number; y: number }) => {
+      const view = box ? { w: box.vw, h: box.vh } : LAYOUTS[props.layout].canvas;
+      const size = box ?? FALLBACK_HOVER_SIZE[mode === 'none' ? 'simple' : mode];
+      const placed = placeHover(anchor, size, view);
+      if (
+        box &&
+        anchor.y + size.h / 2 > box.top &&
+        anchor.y - size.h / 2 < box.bottom &&
+        box.right + size.w <= view.w - HOVER_PAD
+      )
+        placed.x = Math.max(placed.x, box.right);
+      return placed;
+    },
+    [box, props.layout, mode],
+  );
+  const placed = at ? position(at) : null;
+  useLayoutEffect(() => {
+    if (!card || !info || !onRenderedFrame || !placed) return;
+    const last = placed;
+    return onRenderedFrame(() => {
+      if (document.hidden) return;
+      const anchor = anchorOf(info, session, worldToScreen, scale);
+      if (!anchor) return;
+      const next = position(anchor);
+      if (Math.abs(next.x - last.x) >= 0.5) {
+        card.style.setProperty('--hover-x', `${next.x}px`);
+        last.x = next.x;
+      }
+      if (Math.abs(next.y - last.y) >= 0.5) {
+        card.style.setProperty('--hover-y', `${next.y}px`);
+        last.y = next.y;
+      }
+      if (next.flipLeft !== last.flipLeft) {
+        card.classList.toggle('is-flipped', next.flipLeft);
+        last.flipLeft = next.flipLeft;
+      }
+    });
+  }, [card, info, onRenderedFrame, placed, position, session, worldToScreen, scale]);
+
+  const strike = useHudValue((_, s) => (s.presentation.isIdle() ? s.input.snapshot().continuation : undefined));
   if (strike)
     return (
       <div className="lp-targeting lp-frame lp-strike">
@@ -204,10 +254,6 @@ export function HoverPreview(props: SlotProps) {
     return targeting ? <TargetingChip info={live ?? undefined} /> : null;
   }
 
-  const view = box ? { w: box.vw, h: box.vh } : LAYOUTS[props.layout].canvas;
-  const size = box ? { w: box.w, h: box.h } : FALLBACK_HOVER_SIZE[mode === 'none' ? 'simple' : mode];
-  const placed = at ? placeHover(at, size, view) : null;
-  if (placed && box && box.partyRight + size.w <= view.w - HOVER_PAD) placed.x = Math.max(placed.x, box.partyRight);
   const style = placed ? ({ '--hover-x': `${placed.x}px`, '--hover-y': `${placed.y}px` } as CSSProperties) : undefined;
   const anchorCls = `${placed ? 'is-anchored' : ''} ${pinnedHover ? 'is-pinned' : ''} ${compare ? 'has-angles' : ''} ${placed?.flipLeft ? 'is-flipped' : ''}`;
   const angles = compare && <ShotAngles info={info} />;
@@ -569,7 +615,7 @@ function TargetingChip(props: {
   const { session, mobile } = useUi();
   const t = useT();
   const pending = useUiState((s) => s.confirmation);
-  const chip = useSessionValue((vm, s) => {
+  const chip = useHudValue((vm, s) => {
     const snap = s.input.snapshot();
     const mode = snap.mode;
     if (mode.kind !== 'targeting') return null;

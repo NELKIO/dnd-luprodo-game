@@ -177,30 +177,14 @@ function partyNamesFor(session: HubGame['session'], lang: Lang): string[] {
 }
 
 const isCss = (f: string) => /\.css([?#]|$)/.test(f);
-function deadlineTimer(ms: number): { promise: Promise<void>; cancel(): void } {
-  let id: ReturnType<typeof setTimeout> | undefined;
-  const promise = new Promise<void>((resolve) => {
-    id = setTimeout(() => {
-      id = undefined;
-      resolve();
-    }, ms);
-  });
-  return {
-    promise,
-    cancel() {
-      if (id !== undefined) {
-        clearTimeout(id);
-        id = undefined;
-      }
-    },
-  };
-}
 
 /**
  * Тема скина: новые `<link>` (`cssUrl`, css-шрифты) грузятся до снятия старых — без кадра без стилей; затем шрифты
  * по именам семейств (`document.fonts.load`). Всё вместе — не дольше `THEME_WAIT_MS`: тема не держит смену стиля.
  */
-async function applyTheme(theme: AnySkin['theme']): Promise<void> {
+async function applyTheme(theme: AnySkin['theme'], signal: AbortSignal): Promise<void> {
+  if (signal.aborted) return;
+  const pending = new AbortController();
   const head = document.head;
   const old = [...head.querySelectorAll<HTMLLinkElement>('link[data-skin-theme]')];
   const keep = new Set<HTMLLinkElement>();
@@ -218,25 +202,32 @@ async function applyTheme(theme: AnySkin['theme']): Promise<void> {
     el.dataset.skinTheme = '1';
     loads.push(
       new Promise<void>((done) => {
-        el.addEventListener('load', () => done(), { once: true });
-        el.addEventListener('error', () => done(), { once: true });
+        const options = { once: true, signal: pending.signal };
+        el.addEventListener('load', () => done(), options);
+        el.addEventListener('error', () => done(), options);
       }),
     );
     el.href = abs;
     head.append(el);
   }
-  const deadline = deadlineTimer(THEME_WAIT_MS);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, THEME_WAIT_MS);
+    signal.addEventListener('abort', () => resolve(), { once: true, signal: pending.signal });
+  });
   try {
-    await Promise.race([Promise.all(loads), deadline.promise]);
+    await Promise.race([Promise.all(loads), deadline]);
+    if (signal.aborted) return;
     for (const el of old) if (!keep.has(el)) el.remove();
     const families = (theme.fonts ?? []).filter((f) => !isCss(f));
     if (families.length > 0 && document.fonts)
       await Promise.race([
         Promise.all(families.map((f) => document.fonts.load(`1em "${f}"`).catch(() => undefined))),
-        deadline.promise,
+        deadline,
       ]);
   } finally {
-    deadline.cancel();
+    clearTimeout(timer);
+    pending.abort();
   }
 }
 
@@ -506,6 +497,7 @@ function GameView(
   const [npcSpeed, setNpcSpeed] = useState<NpcSpeedMultiplier>(() => readSavedNpcSpeed());
   const script = useRef<{ cp: CheckpointId | undefined; i: number }>({ cp: session.debug.checkpoint, i: 0 });
 
+  const [lifetime] = useState(() => new AbortController());
   const [host] = useState(
     () =>
       new SkinHost(
@@ -520,7 +512,7 @@ function GameView(
             return el;
           },
           unmount: (el) => el.remove(),
-          applyTheme,
+          applyTheme: (theme) => applyTheme(theme, lifetime.signal),
           assetsBase: ASSETS_BASE,
           quality: 'high',
         },
@@ -570,13 +562,16 @@ function GameView(
   const [uiEpoch, setUiEpoch] = useState(0);
   const jumps = useRef<{ cp: CheckpointId; done(): void }[]>([]);
   const jumpDone = useRef<Promise<void>>(Promise.resolve());
-  const jump = useCallback((cp: CheckpointId): Promise<void> => {
-    if (latest.current.match) return Promise.resolve();
-    const p = new Promise<void>((done) => jumps.current.push({ cp, done }));
-    jumpDone.current = p;
-    setUiEpoch((e) => e + 1);
-    return p;
-  }, []);
+  const jump = useCallback(
+    (cp: CheckpointId): Promise<void> => {
+      if (latest.current.match || lifetime.signal.aborted) return Promise.resolve();
+      const p = new Promise<void>((done) => jumps.current.push({ cp, done }));
+      jumpDone.current = p;
+      setUiEpoch((e) => e + 1);
+      return p;
+    },
+    [lifetime],
+  );
   useEffect(() => {
     void uiEpoch;
     const queue = jumps.current;
@@ -596,7 +591,7 @@ function GameView(
       if (script.current.cp !== cp) script.current = { cp, i: 0 };
       const steps = game.script(cp) ?? [];
       let played = 0;
-      while (played < n && script.current.i < steps.length) {
+      while (!lifetime.signal.aborted && played < n && script.current.i < steps.length) {
         const step = steps[script.current.i++];
         if (!step) break;
         const r = session.send(step.cmd);
@@ -607,7 +602,7 @@ function GameView(
       }
       return played;
     },
-    [session, game],
+    [session, game, lifetime],
   );
 
   // Рендер: первый стиль, ввод мыши, размер мира.
@@ -622,19 +617,22 @@ function GameView(
     ro.observe(world);
     void host.show(host.get().requested);
     return () => {
+      lifetime.abort();
+      for (const j of jumps.current.splice(0)) j.done();
       offPointer();
       ro.disconnect();
       host.dispose();
       session.dispose?.();
       clearTheme();
     };
-  }, [host, session]);
+  }, [host, session, lifetime]);
 
   // Курсор мира и намерения камеры (после `<GameUI>`: он подписан первым).
   useEffect(() => {
     const world = worldRef.current;
     const offInput = session.input.subscribe((s) => {
-      if (world) world.style.cursor = CURSOR[s.cursor] ?? 'default';
+      const cursor = CURSOR[s.cursor] ?? 'default';
+      if (world && world.style.cursor !== cursor) world.style.cursor = cursor;
     });
     const offIntent = session.input.onIntent((i) => {
       if (i.t !== 'focus') return;
@@ -704,6 +702,7 @@ function GameView(
     const offAudio = bindSessionAudio(audio, session, host.get().preset, localPlayerId);
     return () => {
       offAudio();
+      audio.stopEffects();
       // Online matches are nested in the lobby: leaving doesn't change the route.
       if (match) audio.setScene('prep', null);
     };

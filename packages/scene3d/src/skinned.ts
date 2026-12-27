@@ -4,6 +4,7 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 // Geometry and materials can be shared with the asset cache, but a cloned
 // skeleton allocates its own bone texture on first render.
 const templates = new WeakSet<THREE.Skeleton>();
+export const isRigTemplate = (skeleton: THREE.Skeleton) => templates.has(skeleton);
 const registered = new WeakSet<THREE.Object3D>();
 
 export function cloneRig(source: THREE.Object3D) {

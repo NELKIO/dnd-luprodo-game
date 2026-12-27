@@ -82,13 +82,16 @@ export function useTickerValue<T>(
   ticker: SessionTicker,
   select: (vm: GameSession['vm'], session: GameSession) => T,
   eq: (a: T, b: T) => boolean = deepEqual,
+  scope: 'all' | 'hud' | 'state' = 'all',
 ): T {
   const cache = useRef<SelectCache<T> | null>(null);
   if (!cache.current) cache.current = new SelectCache<T>();
   const c = cache.current;
   const thunk = () => select(ticker.vm, ticker.session);
-  const get = () => c.read(ticker.version, thunk, eq);
-  return useSyncExternalStore(ticker.subscribe, get, get);
+  const get = () =>
+    c.read(scope === 'all' ? ticker.version : scope === 'hud' ? ticker.hudVersion : ticker.stateVersion, thunk, eq);
+  const subscribe = scope === 'all' ? ticker.subscribe : scope === 'hud' ? ticker.subscribeHud : ticker.subscribeState;
+  return useSyncExternalStore(subscribe, get, get);
 }
 
 /**
@@ -111,15 +114,18 @@ export function useSessionStateValue<T>(
   eq: (a: T, b: T) => boolean = deepEqual,
 ): T {
   const { ticker } = useUi();
-  const cache = useRef<SelectCache<T> | null>(null);
-  if (!cache.current) cache.current = new SelectCache<T>();
-  const c = cache.current;
-  const thunk = () => select(ticker.vm, ticker.session);
-  const get = () => c.read(ticker.stateVersion, thunk, eq);
-  return useSyncExternalStore(ticker.subscribeState, get, get);
+  return useTickerValue(ticker, select, eq, 'state');
+}
+
+/** State and controls (selection, inspection, targeting), but not world hover. */
+export function useHudValue<T>(
+  select: (vm: GameSession['vm'], session: GameSession) => T,
+  eq?: (a: T, b: T) => boolean,
+): T {
+  return useTickerValue(useUi().ticker, select, eq, 'hud');
 }
 
 /** Текущий персонаж игрока (в бою — чей ход, если свой; иначе первый выбранный). */
 export function useActor(): string | undefined {
-  return useSessionValue((vm, s) => s.input.actor ?? vm.party().members[0]?.id);
+  return useHudValue((vm, s) => s.input.actor ?? vm.party().members[0]?.id);
 }

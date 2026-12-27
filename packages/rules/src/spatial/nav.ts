@@ -11,7 +11,8 @@
  * - `blockedBy` — точки, занятые другими существами: закрыты клетки, чьи центры ближе `OCCUPANT_RADIUS + radius`;
  *   сглаженные отрезки держатся от этих точек не ближе `OCCUPANT_RADIUS + radius`.
  * - Стартовая клетка не проверяется (существо может выйти из «тесной» точки); целевая обязана быть открытой.
- * - Высота точек пути берётся с карты (y из `from`/`to` игнорируется: карта 2.5D).
+ * - Высота точек пути берётся с карты (y из `from`/`to` игнорируется: карта 2.5D). После сглаживания в XZ
+ *   восстанавливаем изломы профиля на границах клеток, а не в их центрах.
  */
 
 import { absentFromMap } from '../combat/antimagic';
@@ -572,7 +573,7 @@ function samePoint(a: P2, b: P2): boolean {
   return Math.abs(a.x - b.x) < EPS && Math.abs(a.z - b.z) < EPS;
 }
 
-/** Натянутая нить: из якоря тянемся вперёд, пока прямая проходима; на первой непроходимой — новый якорь. */
+/** Натянутая нить в XZ. Прямая в проекции ещё не прямая в 3D: профиль строим в walkSurface. */
 function pull(ctx: Ctx, raw: P2[]): P2[] {
   const pts: P2[] = [];
   for (const p of raw) if (pts.length === 0 || !samePoint(pts[pts.length - 1] as P2, p)) pts.push(p);
@@ -657,7 +658,9 @@ export function findPath(map: CompiledMap, from: Vec3, to: Vec3, opts: FindPathO
       points.push({ x: p.x, y: surfaceY(map, meta, cellAt(map, p.x, p.z), p.x, p.z), z: p.z });
     }
   }
-  return { points, length: pathCost(map, points, {}) };
+  const lifted: Vec3[] = [];
+  const length = measurePath(map, points, {}, lifted);
+  return { points: lifted, length };
 }
 
 function matchLink(meta: MapMeta, a: Vec3, b: Vec3): LinkEdge | undefined {
@@ -667,8 +670,24 @@ function matchLink(meta: MapMeta, a: Vec3, b: Vec3): LinkEdge | undefined {
   return undefined;
 }
 
-/** Стоимость отрезка по поверхности: разбиение по границам клеток, на рампах — точный подъём. */
-function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, mods: PathCostMods): number {
+/** Низкий одиночный block перешагиваем, а не поднимаемся на него, в отличие от площадки. */
+function isStepBlock(map: CompiledMap, i: number): boolean {
+  const x = ((i % map.cols) + 0.5) * map.def.cell;
+  const z = (Math.floor(i / map.cols) + 0.5) * map.def.cell;
+  return map.def.brushes.some(
+    (b) =>
+      b.kind === 'block' &&
+      b.min.x <= x &&
+      x <= b.max.x &&
+      b.min.z <= z &&
+      z <= b.max.z &&
+      Math.abs(b.max.y - (map.height[i] as number)) <= STEP_TOL &&
+      b.max.y - b.min.y <= MAX_STEP_HEIGHT + STEP_TOL,
+  );
+}
+
+/** Один обход для цены и профиля уже выбранного отрезка (включая короткие рёбра, не проверяемые pull). */
+function walkSurface(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, mods: PathCostMods, profile?: Vec3[]): number {
   const cell = meta.cell;
   const dx = b.x - a.x;
   const dz = b.z - a.z;
@@ -687,6 +706,9 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, mods: PathC
   // к длине проекции добавляем только надбавки за уклон и местность.
   let total = planar;
   let t = 0;
+  let previous = -1;
+  let previousT = 0;
+  let previousY = a.y;
   for (;;) {
     const tNext = Math.min(tMaxX, tMaxZ, 1);
     if (tNext > t) {
@@ -697,6 +719,28 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, mods: PathC
       const z1 = a.z + dz * tNext;
       const y0 = surfaceY(map, meta, i, x0, z0);
       const y1 = surfaceY(map, meta, i, x1, z1);
+      // На одной рампе surfaceY линейна, на площадке постоянна. На стыке сохраняем точку
+      // даже при одинаковой высоте концов всего пути (лестница → помост → лестница).
+      if (profile && previous >= 0 && t > EPS && t < 1 - EPS) {
+        const up = y0 > previousY;
+        if (Math.abs(y0 - previousY) > STEP_TOL && !isStepBlock(map, up ? i : previous)) {
+          // Уступ без рампы: верхняя кромка и полшага с низкой стороны. Не растягиваем
+          // подъём/спуск на весь путь до следующей площадки.
+          const low = up ? previous : i;
+          const mid = (t + (up ? previousT : tNext)) / 2;
+          const x = a.x + dx * mid;
+          const z = a.z + dz * mid;
+          const foot = { x, y: surfaceY(map, meta, low, x, z), z };
+          if (up && !samePoint(profile[profile.length - 1] as Vec3, foot)) profile.push(foot);
+          profile.push({ x: x0, y: Math.max(previousY, y0), z: z0 });
+          if (!up) profile.push(foot);
+        } else if (meta.rampOf[previous] !== meta.rampOf[i]) {
+          profile.push({ x: x0, y: y0, z: z0 });
+        }
+      }
+      previous = i;
+      previousT = t;
+      previousY = y1;
       const run = planar * (tNext - t);
       const rise = y1 - y0;
       const ds = Math.sqrt(run * run + rise * rise);
@@ -733,8 +777,13 @@ function walkCost(map: CompiledMap, meta: MapMeta, a: Vec3, b: Vec3, mods: PathC
  * отрезок по `climbLinks` — 3D-длина × множитель лазания (лестница ×2).
  */
 export function pathCost(map: CompiledMap, points: Vec3[], mods: PathCostMods = {}): number {
+  return measurePath(map, points, mods);
+}
+
+function measurePath(map: CompiledMap, points: Vec3[], mods: PathCostMods, profile?: Vec3[]): number {
   if (points.length < 2) return 0;
   const meta = mapMeta(map);
+  profile?.push(points[0] as Vec3);
   let total = 0;
   for (let i = 0; i + 1 < points.length; i++) {
     const a = points[i] as Vec3;
@@ -745,7 +794,8 @@ export function pathCost(map: CompiledMap, points: Vec3[], mods: PathCostMods = 
       const dy = b.y - a.y;
       const dz = b.z - a.z;
       total += link.factor * Math.sqrt(dx * dx + dy * dy + dz * dz);
-    } else total += walkCost(map, meta, a, b, mods);
+    } else total += walkSurface(map, meta, a, b, mods, profile);
+    profile?.push(b);
   }
   return total;
 }

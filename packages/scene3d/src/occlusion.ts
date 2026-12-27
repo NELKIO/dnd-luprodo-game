@@ -233,6 +233,16 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
   const entries: OccluderEntry[] = [];
   const camPos = new THREE.Vector3();
   const back = new THREE.Vector3();
+  // Each camera→target segment is shared by all occluders, even on an orthographic rig.
+  const rays: { a: THREE.Vector3; b: THREE.Vector3; end: number }[] = [];
+  function prepareRay(index: number, x: number, y: number, z: number, target: OcclusionTarget, height: number) {
+    rays[index] ??= { a: new THREE.Vector3(), b: new THREE.Vector3(), end: 0 };
+    const ray = rays[index];
+    ray.a.set(x, y, z);
+    ray.b.set(target.x, height, target.z);
+    const len = ray.a.distanceTo(ray.b);
+    ray.end = len < TARGET_STOP_MARGIN + 0.05 ? 0 : Math.max(0.05, 1 - TARGET_STOP_MARGIN / len);
+  }
   let lastRootChildren = -1;
 
   function buildEntry(obj: THREE.Object3D, prev?: OccluderEntry): OccluderEntry | null {
@@ -313,10 +323,9 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
     bx: number,
     by: number,
     bz: number,
+    tMax: number,
   ): boolean {
-    const len = Math.hypot(bx - ax, by - ay, bz - az);
-    if (len < TARGET_STOP_MARGIN + 0.05) return false;
-    const tMax = Math.max(0.05, 1 - TARGET_STOP_MARGIN / len);
+    if (!tMax) return false;
     if (!segmentIntersectsBox3(ax, ay, az, bx, by, bz, entry.unionBox, 0, tMax)) return false;
     const boxes = entry.boxes;
     for (let b = 0; b < boxes.length; b++) {
@@ -345,22 +354,25 @@ export function createOcclusionCutaway(root: THREE.Object3D, opts: OcclusionOpti
       const d = Math.min(0.1, Math.max(0, dt));
       const k = d > 0 ? 1 - Math.exp(-fadeSpeed * d) : 1;
 
+      let count = 0;
+      for (let j = 0; j < targetCount && j < targets.length; j++) {
+        const t = targets[j] as OcclusionTarget;
+        const scale = t.height && t.height > 0 ? t.height / 1.7 : 1;
+        const torso = t.y + torsoHeight * scale;
+        const head = t.y + headHeight * scale;
+        const depth = ortho ? (camPos.x - t.x) * back.x + (camPos.y - t.y) * back.y + (camPos.z - t.z) * back.z : 0;
+        const x = ortho ? t.x + depth * back.x : camPos.x;
+        const z = ortho ? t.z + depth * back.z : camPos.z;
+        prepareRay(count++, x, ortho ? torso + depth * back.y : camPos.y, z, t, torso);
+        prepareRay(count++, x, ortho ? head + depth * back.y : camPos.y, z, t, head);
+      }
       for (let i = 0; i < entries.length; i++) {
         const entry = entries[i] as OccluderEntry;
         let blocked = false;
-        if (targetCount > 0 && isObjectVisible(entry.object)) {
-          for (let j = 0; j < targetCount && j < targets.length; j++) {
-            const t = targets[j] as OcclusionTarget;
-            const scale = t.height && t.height > 0 ? t.height / 1.7 : 1;
-            const torso = t.y + torsoHeight * scale;
-            const head = t.y + headHeight * scale;
-            const depth = ortho ? (camPos.x - t.x) * back.x + (camPos.y - t.y) * back.y + (camPos.z - t.z) * back.z : 0;
-            const x = ortho ? t.x + depth * back.x : camPos.x;
-            const z = ortho ? t.z + depth * back.z : camPos.z;
-            if (
-              hitsEntry(entry, x, ortho ? torso + depth * back.y : camPos.y, z, t.x, torso, t.z) ||
-              hitsEntry(entry, x, ortho ? head + depth * back.y : camPos.y, z, t.x, head, t.z)
-            ) {
+        if (count > 0 && isObjectVisible(entry.object)) {
+          for (let j = 0; j < count; j++) {
+            const { a, b, end } = rays[j] as (typeof rays)[number];
+            if (hitsEntry(entry, a.x, a.y, a.z, b.x, b.y, b.z, end)) {
               blocked = true;
               break;
             }

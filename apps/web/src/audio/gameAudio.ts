@@ -528,12 +528,25 @@ export class GameAudio {
   private effects: Record<'ui' | 'sfx' | 'magic' | 'prioritySfx' | 'priorityMagic', Voices> | null = null;
   private unavailable = false;
   private disposed = false;
+  private visibility?: Document;
+  private hidden = false;
+  private readonly onVisibility = () => {
+    const hidden = !!this.visibility?.hidden;
+    if (this.disposed || hidden === this.hidden) return;
+    this.hidden = hidden;
+    // Use the mute envelope and delayed suspension without persisting a mute.
+    this.applyVolumes(false);
+    this.syncAmbient();
+    this.updateSuspension();
+  };
   private suspendTimer: unknown = null;
   private unlocking: Promise<boolean> | null = null;
   private readonly lastPlayed = new Map<SfxKind, number>();
   private readonly onStateChange = (): void => {
     if (this.disposed) return;
     this.syncAmbient();
+    // A pending resume may complete after a visibility change.
+    if (this.isSilent()) this.updateSuspension();
   };
 
   constructor(opts: GameAudioOptions = {}) {
@@ -610,6 +623,11 @@ export class GameAudio {
         this.teardownContext();
         this.unavailable = true;
         return Promise.resolve(false);
+      }
+      if (typeof document !== 'undefined') {
+        this.visibility = document;
+        this.hidden = document.hidden;
+        document.addEventListener('visibilitychange', this.onVisibility);
       }
       this.applyVolumes(true);
       ctx.onstatechange = this.onStateChange;
@@ -713,7 +731,7 @@ export class GameAudio {
   playSfx(kind: SfxKind, delay = 0, damage?: ImpactFlavor, detail?: SfxDetail): boolean {
     const ctx = this.ctx;
     if (!ctx || !this.effects || this.disposed || ctx.state !== 'running') return false;
-    if (this.volumes.muted || this.volumes.master <= 0 || this.volumes.sfx <= 0) return false;
+    if (this.hidden || this.volumes.muted || this.volumes.master <= 0 || this.volumes.sfx <= 0) return false;
     const safeDelay = Number.isFinite(delay) ? Math.max(0, delay) : 0;
     const at = ctx.currentTime + safeDelay;
     const last = this.lastPlayed.get(kind);
@@ -742,7 +760,21 @@ export class GameAudio {
   onEvents(events: readonly GameEvent[], opts?: SoundsForEventsOptions): SfxKind[] {
     if (this.disposed || events.length === 0) return [];
     const played: SfxKind[] = [];
-    const cues = cuesForEvents(events, opts);
+    // A large blast needs one body per impact kind, not a burst of voices
+    // per victim. Keep distinct crit/kill cues and explicit caller overrides.
+    let batch = opts;
+    if (opts?.maxPerKind === undefined && events.length >= 6 && opts?.phase !== 'start') {
+      const victims = new Set<string>();
+      for (const e of events) {
+        if (e.t !== 'damage') continue;
+        victims.add(e.target);
+        if (victims.size >= 6) {
+          batch = { ...opts, maxPerKind: 1 };
+          break;
+        }
+      }
+    }
+    const cues = cuesForEvents(events, batch);
     // Saves often precede damage in a spell packet. Reserve the downbeat for contact
     // without changing event order or delaying the detonation behind dice and chimes.
     const contact = ({ kind }: SoundCue) =>
@@ -780,6 +812,11 @@ export class GameAudio {
     return () => {
       this.stopListeners.delete(fn);
     };
+  }
+
+  /** Leave a game without carrying delayed hits into the next screen or cutting its music. */
+  stopEffects(): void {
+    if (!this.disposed) this.clearEffects();
   }
 
   /** Cancel scheduled sounds immediately, keeping the unlocked context reusable. */
@@ -822,7 +859,7 @@ export class GameAudio {
 
   private isSilent(): boolean {
     const v = this.volumes;
-    return v.muted || v.master <= 0 || (v.sfx <= 0 && v.music <= 0);
+    return this.hidden || v.muted || v.master <= 0 || (v.sfx <= 0 && v.music <= 0);
   }
 
   private applyVolumes(immediate: boolean): void {
@@ -830,7 +867,7 @@ export class GameAudio {
     const bus = this.bus;
     if (!ctx || !bus) return;
     const v = this.volumes;
-    const master = v.muted ? 0 : perceptualGain(v.master);
+    const master = this.hidden || v.muted ? 0 : perceptualGain(v.master);
     const sfx = perceptualGain(v.sfx);
     const music = perceptualGain(v.music);
     function level(node: GainNode, value: number, duration: number) {
@@ -871,7 +908,7 @@ export class GameAudio {
       ctx
         .resume()
         .then(() => {
-          if (!this.disposed && this.ctx === ctx && ctx.state === 'running') this.syncAmbient();
+          if (!this.disposed && this.ctx === ctx && ctx.state === 'running') this.onStateChange();
         })
         .catch(() => {});
     }
@@ -965,6 +1002,8 @@ export class GameAudio {
     this.fading.clear();
   }
   private teardownContext(): void {
+    this.visibility?.removeEventListener('visibilitychange', this.onVisibility);
+    this.visibility = undefined;
     this.effects = null;
     this.bus?.disconnect();
     this.bus = null;

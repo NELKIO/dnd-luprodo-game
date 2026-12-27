@@ -50,6 +50,7 @@ export interface S4MaterialPatcher {
 
 export function createS4MaterialHook(toonSteps = 4, preset: S4PresetId = 'twilight'): S4MaterialPatcher {
   const toonRamp = createPixelToonRamp(toonSteps);
+  toonRamp.userData.shared = true; // Owned by this hook, not the scene's individual materials.
   const hsl = { h: 0, s: 0, l: 0 };
   const tintColor = new THREE.Color();
   // Фабрика сцены кэширует материалы. Всегда начинаем с авторского цвета, не с прошлого грейда.

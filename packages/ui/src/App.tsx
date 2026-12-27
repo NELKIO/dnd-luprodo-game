@@ -150,6 +150,8 @@ export interface GameUIProps {
   onSlotRender?: (slot: SlotName, phase: SlotRenderPhase) => void;
 }
 
+const DefaultField = memo(FieldHud);
+const DefaultBanter = memo(BanterOverlay);
 const EMPTY_HUB: HubCallbacks = {};
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const fitScale = (view: { w: number; h: number }, cfg: LayoutConfig, uiScale: number) =>
@@ -291,10 +293,23 @@ export function GameUI(props: GameUIProps) {
     () => hasModal(store.get().windows),
     () => hasModal(store.get().windows),
   );
-  const mode = useTickerValue(ticker, (_, s) => s.getState().mode);
-  const cinematic = useTickerValue(ticker, (vm) => !!vm.dialogue() || !!vm.pendingRoll());
-  const targeting = useTickerValue(ticker, (_, s) => s.input.mode.kind === 'targeting');
-  const reaction = useTickerValue(ticker, (_, s) => !!s.getState().pendingReaction);
+  const { mode, cinematic, targeting, reaction, pinScope } = useTickerValue(
+    ticker,
+    (vm, s) => {
+      const st = s.getState();
+      const reaction = !!st.pendingReaction;
+      const actor = s.input.actor ?? '';
+      return {
+        mode: st.mode,
+        cinematic: !!vm.dialogue() || !!vm.pendingRoll(),
+        targeting: s.input.mode.kind === 'targeting',
+        reaction,
+        pinScope: `${st.mode}|${s.input.mode.kind}|${actor}|${st.combat?.round ?? 0}|${st.combat?.turn.actorId ?? ''}|${st.seq}|${reaction}`,
+      };
+    },
+    undefined,
+    'hud',
+  );
   const choosing = useSyncExternalStore(
     store.subscribe,
     () => !!store.get().confirmation || !!store.get().focusRoll,
@@ -309,9 +324,9 @@ export function GameUI(props: GameUIProps) {
   }, [store, session, accelerated]);
   const strokeActive = useSyncExternalStore(cutInDirector.subscribe, cutInDirector.get, cutInDirector.get);
   const {
-    FieldHud: Field = FieldHud,
+    FieldHud: Field = DefaultField,
     CampPanel: Camp = CampPanel,
-    BanterOverlay: Banter = BanterOverlay,
+    BanterOverlay: Banter = DefaultBanter,
   } = props.hudSlots ?? {};
   const presenting = useSyncExternalStore(
     useCallback((fn) => session.presentation.subscribe(fn), [session]),
@@ -324,14 +339,6 @@ export function GameUI(props: GameUIProps) {
     if (hudBusy || accelerated) cutInDirector.reset();
     return () => host?.removeAttribute('data-lp-block-beat');
   }, [hudBusy, accelerated, cutInMode, cutInDirector]);
-  const pinScope = useTickerValue(ticker, (vm, s) => {
-    const st = s.getState();
-    const init = vm.initiative();
-    const turnEntity = init.inCombat ? (init.entries[init.currentIndex]?.entityId ?? '') : '';
-    const round = init.inCombat ? init.round : 0;
-    const actor = s.input.actor ?? '';
-    return `${st.mode}|${s.input.mode.kind}|${actor}|${round}|${turnEntity}|${st.seq}|${!!st.pendingReaction}`;
-  });
 
   const pinKey = `${pinScope}|${modal ? 1 : 0}`;
   const prevPinKey = useRef(pinKey);

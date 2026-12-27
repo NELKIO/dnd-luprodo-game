@@ -3591,10 +3591,10 @@
   z-index: 6;
 }
 .lp-hover.is-anchored {
-  left: var(--hover-x);
-  top: var(--hover-y);
+  left: 0;
+  top: 0;
   bottom: auto;
-  transform: none;
+  transform: translate3d(var(--hover-x), var(--hover-y), 0);
 }
 .lp-hover.is-pinned {
   pointer-events: auto;

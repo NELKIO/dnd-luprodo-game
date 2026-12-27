@@ -3,7 +3,7 @@
  * сессии. Слоты подписываются на них точечно (`useUiState`, `useSessionValue`) — изменение одной VM
  * перерисовывает только те слоты, чья выборка изменилась, а не весь HUD.
  */
-import type { CostVM, GameSession, HotbarSlotVM, HoverInfoVM, UiText } from '@luprodo/game';
+import type { CostVM, GameSession, HotbarSlotVM, HoverInfoVM, InputSnapshot, UiText } from '@luprodo/game';
 import type { Confirmation } from './combatSafety';
 import type { UiSettings, UiWindows } from './types';
 
@@ -102,16 +102,53 @@ export const animationFrames: FrameScheduler = {
 type VM = GameSession['vm'];
 
 /** View-модели, зависящие только от состояния, истории и подачи (не от `input`/`hover`). */
-const STATE_ONLY_VMS = new Set(['combatLog']);
+const STATE_ONLY_VMS = new Set([
+  'combatLog',
+  'resources',
+  'characterSheet',
+  'inventory',
+  'dialogue',
+  'pendingRoll',
+  'endScreen',
+  'tooltip',
+]);
+
+// A world pick changes the cursor, path and hover, not the HUD controls. Treat
+// unknown input sources conservatively (e.g. third-party session adapters).
+function sameControls(a?: InputSnapshot, b?: InputSnapshot) {
+  return (
+    !!a &&
+    !!b &&
+    a.mode === b.mode &&
+    a.actor === b.actor &&
+    a.inspected === b.inspected &&
+    a.showInteractables === b.showInteractables &&
+    a.visionOverlay === b.visionOverlay &&
+    a.touchPreview === b.touchPreview &&
+    a.canConfirm === b.canConfirm &&
+    a.slotLevel === b.slotLevel &&
+    a.variant === b.variant &&
+    a.overlay?.forkGhostPath === b.overlay?.forkGhostPath &&
+    deepEqual(a.upcast, b.upcast) &&
+    deepEqual(a.variants, b.variants) &&
+    deepEqual(a.selection, b.selection) &&
+    deepEqual(a.continuation, b.continuation)
+  );
+}
 
 /**
  * Версия сессии: растёт при изменении состояния, событиях и шагах подачи — сразу (`stateVersion` + `version`);
- * при изменении ввода (наведение, режим) — не чаще раза в кадр (только `version`). На сессию подписывается, пока
+ * при изменении ввода — не чаще раза в кадр (`hudVersion` для управления, `version` также для наведения).
+ * На сессию подписывается, пока
  * есть хотя бы один подписчик. `vm` — те же view-модели, но каждая вычисляется один раз на версию.
  */
 export class SessionTicker {
   version = 0;
   stateVersion = 0;
+  hudVersion = 0;
+  private controls?: InputSnapshot;
+  private hudDirty = false;
+  private readonly hudListeners = new Set<Listener>();
   private readonly listeners = new Set<Listener>();
   private readonly stateListeners = new Set<Listener>();
   private offs: (() => void)[] = [];
@@ -127,13 +164,25 @@ export class SessionTicker {
     private readonly frames: FrameScheduler = animationFrames,
   ) {
     const source = session.vm as unknown as Record<string, unknown>;
+    const methods = new Map<string, unknown>();
     this.vm = new Proxy({} as VM, {
       get: (_, name) => {
+        if (typeof name === 'string' && methods.has(name)) return methods.get(name);
         const fn = source[name as string];
         if (typeof fn !== 'function' || typeof name !== 'string') return fn;
         const stateOnly = STATE_ONLY_VMS.has(name);
-        return (...args: unknown[]) => {
-          const key = args.length === 0 ? name : `${name}${JSON.stringify(args)}`;
+        if (name === 'hoverInfo') {
+          const read = fn.bind(source);
+          methods.set(name, read);
+          return read;
+        }
+        const read = (...args: unknown[]) => {
+          const key =
+            args.length === 0
+              ? name
+              : args.length === 1 && typeof args[0] === 'string'
+                ? `${name}:${args[0]}`
+                : `${name}${JSON.stringify(args)}`;
           if (stateOnly) {
             if (this.stateCacheVersion !== this.stateVersion) {
               this.stateCache.clear();
@@ -144,21 +193,23 @@ export class SessionTicker {
             this.stateCache.set(key, v);
             return v;
           }
-          if (this.cacheVersion !== this.version) {
+          if (this.cacheVersion !== this.hudVersion) {
             this.cache.clear();
-            this.cacheVersion = this.version;
+            this.cacheVersion = this.hudVersion;
           }
           if (this.cache.has(key)) return this.cache.get(key);
           const v = (fn as (...a: unknown[]) => unknown).apply(source, args);
           this.cache.set(key, v);
           return v;
         };
+        methods.set(name, read);
+        return read;
       },
     });
   }
 
   private hasListeners() {
-    return this.listeners.size > 0 || this.stateListeners.size > 0;
+    return this.listeners.size > 0 || this.stateListeners.size > 0 || this.hudListeners.size > 0;
   }
 
   subscribe = (fn: Listener): (() => void) => {
@@ -180,22 +231,39 @@ export class SessionTicker {
     };
   };
 
+  subscribeHud = (fn: Listener): (() => void) => {
+    if (!this.hasListeners()) this.attach();
+    this.hudListeners.add(fn);
+    return () => {
+      if (!this.hudListeners.delete(fn)) return;
+      if (!this.hasListeners()) this.detach();
+    };
+  };
+
   getVersion = (): number => this.version;
   getStateVersion = (): number => this.stateVersion;
 
   private attach() {
     const now = () => this.flush();
-    const later = () => this.request();
     const s = this.session;
+    this.controls = s.input.snapshot?.();
+    const later = (snap: InputSnapshot) => {
+      this.hudDirty ||= !sameControls(this.controls, snap);
+      this.controls = snap;
+      if (this.hudDirty || this.listeners.size) this.request();
+    };
     this.offs = [s.subscribe(now), s.onEvents(now), s.presentation.subscribe(now), s.input.subscribe(later)];
     // Пока подписки не было, изменения не считались: новая версия сбрасывает кэш VM первого рендера.
     this.stateVersion += 1;
+    this.hudVersion += 1;
     this.version += 1;
   }
 
   private detach() {
     for (const off of this.offs) off();
     this.offs = [];
+    this.controls = undefined;
+    this.hudDirty = false;
     if (this.frame !== null) this.frames.cancel(this.frame);
     this.frame = null;
   }
@@ -214,14 +282,18 @@ export class SessionTicker {
       this.frame = null;
     }
     this.stateVersion += 1;
-    this.version += 1;
-    for (const l of [...this.listeners]) l();
+    this.hudDirty = true;
+    this.bump();
     for (const l of [...this.stateListeners]) l();
   }
 
   private bump() {
+    const hud = this.hudDirty;
+    this.hudDirty = false;
+    if (hud) this.hudVersion += 1;
     this.version += 1;
     for (const l of [...this.listeners]) l();
+    if (hud) for (const l of [...this.hudListeners]) l();
   }
 }
 

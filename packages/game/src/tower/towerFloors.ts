@@ -1,24 +1,24 @@
 import { BATTLE_ENEMIES, type BattleArenaMeta, type BattleEnemyMeta } from '@luprodo/content';
 import { type ContentBundle, createRng, type Modifier, nextU32 } from '@luprodo/rules';
-import { spireBiome, spireTheme } from './spireBiomes';
+import { type SpireBiome, spireBiome, spireTheme } from './spireBiomes';
 import { generateSpireMap } from './spireGenerator';
 import { ASCENT_LEVELS, type TowerRunState } from './towerRun';
 
 type Role = BattleEnemyMeta['role'];
 interface Trial {
-  arena: string;
+  arena: SpireBiome;
   lead: Role[];
   escort: Role[];
   pressure: number;
 }
 export const TOWER_FLOORS: readonly Trial[] = [
-  { arena: 'spireVault', lead: ['beast', 'melee'], escort: ['ranged', 'beast'], pressure: 0.34 },
-  { arena: 'spireCatwalks', lead: ['caster', 'beast'], escort: ['melee', 'caster'], pressure: 0.46 },
-  { arena: 'spireCrucible', lead: ['skirmisher', 'boss'], escort: ['tank', 'skirmisher'], pressure: 0.76 },
-  { arena: 'spirePrism', lead: ['tank', 'melee'], escort: ['ranged', 'melee', 'tank'], pressure: 0.68 },
-  { arena: 'spirePrism', lead: ['caster'], escort: ['caster', 'skirmisher'], pressure: 0.83 },
-  { arena: 'spireVault', lead: ['tank', 'skirmisher', 'boss'], escort: ['tank', 'caster'], pressure: 0.94 },
-  { arena: 'spirePinnacle', lead: ['boss'], escort: ['caster', 'melee'], pressure: 1.12 },
+  { arena: spireBiome(1), lead: ['beast', 'melee'], escort: ['ranged', 'beast'], pressure: 0.34 },
+  { arena: spireBiome(2), lead: ['caster', 'beast'], escort: ['melee', 'caster'], pressure: 0.46 },
+  { arena: spireBiome(3), lead: ['skirmisher', 'boss'], escort: ['tank', 'skirmisher'], pressure: 0.76 },
+  { arena: spireBiome(4), lead: ['tank', 'melee'], escort: ['ranged', 'melee', 'tank'], pressure: 0.68 },
+  { arena: spireBiome(5), lead: ['caster'], escort: ['caster', 'skirmisher'], pressure: 0.83 },
+  { arena: spireBiome(6), lead: ['tank', 'skirmisher', 'boss'], escort: ['tank', 'caster'], pressure: 0.94 },
+  { arena: spireBiome(7), lead: ['boss'], escort: ['caster', 'melee'], pressure: 1.12 },
 ];
 
 export const TOWER_LAWS = {
@@ -94,7 +94,7 @@ export function towerFloorPlan(run: TowerRunState, content: ContentBundle, floor
     seed,
     theme,
     law,
-    biome: spireBiome(floor),
+    biome: trial.arena,
     foes,
     boss,
     healthFactor,

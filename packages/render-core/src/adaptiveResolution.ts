@@ -101,8 +101,13 @@ export function createAdaptiveResolution(host: PixelRatioHost, opts: AdaptiveRes
       return pinned;
     },
     update(frameMs) {
-      if (disposed || pinned !== null || !(frameMs > 0)) return;
+      if (disposed || pinned !== null || !(frameMs > 0) || !Number.isFinite(frameMs)) return;
       const t = now();
+      // Do not mix samples from before and after a suspended rendering loop.
+      if (windowStart >= 0 && t - windowStart > windowMs * 2) {
+        windowStart = -1;
+        n = sum = 0;
+      }
       if (t - changedAt < settleMs) return;
       if (windowStart < 0) windowStart = t;
       sum += frameMs;

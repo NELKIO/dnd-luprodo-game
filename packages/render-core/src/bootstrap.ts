@@ -13,34 +13,45 @@ export interface ThreeCtxOptions {
   maxPixelRatio?: number;
   /** Прозрачный фон холста (скин рисует фон CSS). */
   alpha?: boolean;
+  /** Release stale renderer caches on loss and rebuild on the same canvas. Consumers must rebind postprocessing. */
+  rebuildOnRestore?: boolean;
   powerPreference?: WebGLPowerPreference;
 }
 
 /** Освободить геометрии, материалы и текстуры поддерева (общие ресурсы освобождаются один раз). */
-export function disposeObject3D(root: THREE.Object3D): void {
-  const seen = new Set<object>();
+export function disposeObject3D(
+  root: THREE.Object3D,
+  seen = new Set<object>(),
+  skipSkeleton?: (s: THREE.Skeleton) => boolean,
+): void {
+  const texture = (value: unknown) => {
+    if (!(value instanceof THREE.Texture) || seen.has(value) || value.userData.shared || value.isRenderTargetTexture)
+      return;
+    seen.add(value);
+    value.dispose();
+  };
   const disposeMaterial = (m: THREE.Material) => {
     if (seen.has(m)) return;
     seen.add(m);
-    for (const v of Object.values(m)) {
-      if (v instanceof THREE.Texture && !seen.has(v)) {
-        seen.add(v);
-        v.dispose();
-      }
-    }
+    for (const v of Object.values(m)) texture(v);
     const uniforms = (m as THREE.ShaderMaterial).uniforms;
-    if (uniforms) {
+    if (uniforms)
       for (const u of Object.values(uniforms)) {
-        if (u.value instanceof THREE.Texture && !seen.has(u.value)) {
-          seen.add(u.value);
-          u.value.dispose();
-        }
+        if (Array.isArray(u.value)) for (const value of u.value) texture(value);
+        else texture(u.value);
       }
-    }
     m.dispose();
   };
   root.traverse((o) => {
     const mesh = o as THREE.Mesh;
+    if (o instanceof THREE.InstancedMesh && !seen.has(o)) {
+      seen.add(o);
+      o.dispose(); // instanceMatrix, instanceColor and morphTexture are not geometry attributes.
+    }
+    if (o instanceof THREE.SkinnedMesh && o.skeleton && !seen.has(o.skeleton) && !skipSkeleton?.(o.skeleton)) {
+      seen.add(o.skeleton);
+      o.skeleton.dispose();
+    }
     if (mesh.geometry && !seen.has(mesh.geometry)) {
       seen.add(mesh.geometry);
       mesh.geometry.dispose();
@@ -55,11 +66,12 @@ export function disposeObject3D(root: THREE.Object3D): void {
 export type ThreeContext = ThreeCtx & Required<Pick<ThreeCtx, 'setPixelRatio'>>;
 
 export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions): ThreeContext {
-  const renderer = new THREE.WebGLRenderer({
+  const parameters = {
     antialias: opts.antialias,
     alpha: opts.alpha ?? false,
     powerPreference: opts.powerPreference ?? 'default',
-  });
+  };
+  let renderer = new THREE.WebGLRenderer(parameters);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const canvas = renderer.domElement;
   canvas.style.display = 'block';
@@ -70,7 +82,8 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
 
   const scene = new THREE.Scene();
   const fallbackCamera = new THREE.PerspectiveCamera(40, 1, 0.1, 600);
-  const size: ViewSize = { width: 1, height: 1, pixelRatio: 1 };
+  const size: ViewSize = { width: 1, height: 1, pixelRatio: -1 };
+  const dimension = (n: number) => (Number.isFinite(n) ? Math.max(1, Math.floor(n)) : 1);
   const listeners = new Set<(s: ViewSize) => void>();
   let disposed = false;
 
@@ -82,9 +95,40 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
     return opts.pixelRatio ?? Math.min(dpr, opts.maxPixelRatio ?? 2);
   };
 
+  // Three recreates its caches on restore but leaves old geometry/texture
+  // dispose listeners referring to invalid GL handles. Drain them while lost.
+  let lost = false;
+  const onLost = (event: Event) => {
+    event.preventDefault();
+    if (disposed || lost) return;
+    lost = true;
+    scene.traverse((o) => {
+      if (o instanceof THREE.InstancedMesh) o.dispatchEvent({ type: 'dispose' });
+    });
+    renderer.dispose();
+  };
+  const onRestored = () => {
+    if (disposed || !lost) return;
+    const old = renderer;
+    renderer = new THREE.WebGLRenderer({ ...parameters, canvas });
+    renderer.outputColorSpace = old.outputColorSpace;
+    renderer.toneMapping = old.toneMapping;
+    renderer.toneMappingExposure = old.toneMappingExposure;
+    renderer.shadowMap.enabled = old.shadowMap.enabled;
+    renderer.shadowMap.type = old.shadowMap.type;
+    renderer.info.autoReset = old.info.autoReset;
+    renderer.setDrawingBufferSize(size.width, size.height, size.pixelRatio);
+    lost = false;
+  };
+  if (opts.rebuildOnRestore) {
+    canvas.addEventListener('webglcontextlost', onLost);
+    canvas.addEventListener('webglcontextrestored', onRestored);
+  }
   const ctx: ThreeContext = {
     camera: fallbackCamera,
-    renderer,
+    get renderer() {
+      return renderer;
+    },
     scene,
     canvas,
     container,
@@ -98,16 +142,16 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
     },
     resize(w, h) {
       if (disposed) return;
-      const width = Math.max(1, Math.floor(w ?? container.clientWidth));
-      const height = Math.max(1, Math.floor(h ?? container.clientHeight));
+      const width = dimension(w ?? container.clientWidth);
+      const height = dimension(h ?? container.clientHeight);
       const r = pickRatio(width, height);
-      const ratio = Number.isFinite(r) && r > 0 ? r : 1;
+      const ratio = Number.isFinite(r) && r > 0 ? Math.max(r, 1 / Math.min(width, height)) : 1;
       if (width === size.width && height === size.height && ratio === size.pixelRatio) return;
       size.width = width;
       size.height = height;
       size.pixelRatio = ratio;
-      renderer.setPixelRatio(ratio);
-      renderer.setSize(width, height, false);
+      // setPixelRatio also resizes the old buffer. Commit CSS size and DPR together.
+      if (!lost) renderer.setDrawingBufferSize(width, height, ratio);
       const cam = ctx.camera;
       if ((cam as THREE.PerspectiveCamera).isPerspectiveCamera) {
         (cam as THREE.PerspectiveCamera).aspect = width / height;
@@ -116,7 +160,7 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
       for (const fn of listeners) fn(size);
     },
     render() {
-      if (!disposed) renderer.render(scene, ctx.camera);
+      if (!disposed && !lost) renderer.render(scene, ctx.camera);
     },
     setPixelRatio(ratio) {
       override = ratio;
@@ -132,8 +176,12 @@ export function createThreeContext(container: HTMLElement, opts: ThreeCtxOptions
       listeners.clear();
       disposeObject3D(scene);
       scene.clear();
-      renderer.dispose();
-      renderer.forceContextLoss();
+      canvas.removeEventListener('webglcontextlost', onLost);
+      canvas.removeEventListener('webglcontextrestored', onRestored);
+      if (!lost) {
+        renderer.dispose();
+        renderer.forceContextLoss();
+      }
       canvas.remove();
     },
   };

@@ -9,7 +9,7 @@ import type { CSSProperties } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { damageRollInBatch } from '../adapters/rolls';
 import { ArtIcon } from '../components/Art';
-import { useScale, useSessionValue, useUi } from '../context';
+import { useHudValue, useScale, useSessionValue, useUi } from '../context';
 import type { ContentBundle, EntityId, GameEvent, Vec3 } from '../gameTypes';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
@@ -47,7 +47,7 @@ interface WorldBarVM {
   concentrating: boolean;
   statuses: StatusChipVM[];
   inspected: boolean;
-  hovered: boolean;
+  hoverOnly: boolean;
   height: number;
 }
 
@@ -176,6 +176,7 @@ interface AnchorNode {
   entity: EntityId;
   yOff: number;
   clampTop?: number;
+  translate3d?: boolean;
   lastX?: number;
   lastY?: number;
   lastVis?: 'visible' | 'hidden';
@@ -200,7 +201,7 @@ export function syncAnchorNode(
   const vis: 'visible' | 'hidden' = screen.visible ? 'visible' : 'hidden';
   let changed = false;
   if (entry.lastX !== x || entry.lastY !== y) {
-    entry.el.style.transform = `translate(${x}px, ${y}px)`;
+    entry.el.style.transform = entry.translate3d ? `translate3d(${x}px, ${y}px, 0)` : `translate(${x}px, ${y}px)`;
     entry.lastX = x;
     entry.lastY = y;
     changed = true;
@@ -226,12 +227,12 @@ export function FloatingText(_: SlotProps) {
   const pulseSeq = useRef(0);
 
   // Живой список полос HP (все враги + союзники в бою или при ранении/осмотре).
-  const worldState = useSessionValue((vm, s) => {
+  const hovered = useSessionValue((_, s) => s.input.hover?.entity);
+  const worldState = useHudValue((vm, s) => {
     const st = s.getState();
     const inCombat = st.mode === 'combat';
     const snap = s.input.snapshot();
     const inspected = snap.inspected;
-    const hovered = snap.hover?.entity;
     const bars: WorldBarVM[] = [];
     for (const c of Object.values(st.entities)) {
       const p = vm.portrait(c.id);
@@ -244,9 +245,8 @@ export function FloatingText(_: SlotProps) {
         continue;
       const isEnemy = p.faction !== 'party';
       const isInspected = inspected === c.id;
-      const isHovered = hovered === c.id;
       const injured = p.hp.shown < p.hp.max || p.hp.temp > 0 || p.life === 'downed';
-      if (!isEnemy && !inCombat && !injured && !isInspected && !isHovered) continue;
+      const hoverOnly = !isEnemy && !inCombat && !injured && !isInspected;
       bars.push({
         id: c.id,
         faction: p.faction,
@@ -258,7 +258,7 @@ export function FloatingText(_: SlotProps) {
         concentrating: Boolean(p.concentration),
         statuses: p.statuses.filter((st) => st.polarity === 'debuff').slice(0, 3),
         inspected: isInspected,
-        hovered: isHovered,
+        hoverOnly,
         height: entityBarHeight(c as { size?: string }),
       });
     }
@@ -281,7 +281,13 @@ export function FloatingText(_: SlotProps) {
       if (!fresh.length && !revised.size) return;
       setItems((cur) => {
         const next = cur.filter((f) => !f.rollId || !revised.has(f.rollId) || f.kind === 'damage');
-        for (const f of fresh) next.push({ ...f, stack: next.filter((x) => x.entity === f.entity).length });
+        const counts = new Map<EntityId, number>();
+        for (const f of next) counts.set(f.entity, (counts.get(f.entity) ?? 0) + 1);
+        for (const f of fresh) {
+          const stack = counts.get(f.entity) ?? 0;
+          next.push({ ...f, stack });
+          counts.set(f.entity, stack + 1);
+        }
         return next;
       });
       const byDur = new Map<number, Set<number>>();
@@ -334,13 +340,16 @@ export function FloatingText(_: SlotProps) {
     let raf = 0;
     let active = true;
     const pos = (id: EntityId): Vec3 | undefined => session.live.get(id)?.pos ?? session.getState().entities[id]?.pos;
+    const poses = new Map<EntityId, Vec3 | undefined>();
     const frame = () => {
       raf = 0;
       if (!active) return;
       if (typeof document !== 'undefined' && document.hidden) return;
       if (nodes.current.size > 0) {
+        poses.clear();
         for (const entry of nodes.current.values()) {
-          const p = pos(entry.entity);
+          if (!poses.has(entry.entity)) poses.set(entry.entity, pos(entry.entity));
+          const p = poses.get(entry.entity);
           if (!p) {
             syncAnchorNode(entry, null, scale);
             continue;
@@ -354,7 +363,11 @@ export function FloatingText(_: SlotProps) {
     // Совмещаем проекцию с уже отрисованной камерой. Отдельный rAF — только для запасных рендереров.
     if (onRenderedFrame) {
       frame();
-      return onRenderedFrame(frame);
+      const off = onRenderedFrame(frame);
+      return () => {
+        active = false;
+        off();
+      };
     }
     const startLoop = () => {
       if (!active || raf !== 0) return;
@@ -389,13 +402,14 @@ export function FloatingText(_: SlotProps) {
     const rawY = roundHalf(s.y / scale);
     const y = clampTop !== undefined ? Math.max(clampTop, rawY) : rawY;
     return {
-      transform: `translate(${roundHalf(s.x / scale)}px, ${y}px)`,
+      transform: `translate3d(${roundHalf(s.x / scale)}px, ${y}px, 0)`,
       visibility: s.visible ? 'visible' : 'hidden',
     };
   };
 
   const bind = (key: string, entity: EntityId, yOff: number, clampTop?: number) => (el: HTMLElement | null) => {
-    if (el) nodes.current.set(key, { el, entity, yOff, ...(clampTop !== undefined ? { clampTop } : {}) });
+    if (el)
+      nodes.current.set(key, { el, entity, yOff, translate3d: true, ...(clampTop !== undefined ? { clampTop } : {}) });
     else nodes.current.delete(key);
   };
 
@@ -420,17 +434,19 @@ export function FloatingText(_: SlotProps) {
       ) : null}
 
       {worldState.bars.map((b) => {
+        const isHovered = b.id === hovered;
+        if (b.hoverOnly && !isHovered) return null;
         const pct = b.max > 0 ? Math.max(0, Math.min(100, (b.shown / b.max) * 100)) : 0;
         const tempPct = b.max > 0 && b.temp > 0 ? Math.max(0, Math.min(100, (b.temp / b.max) * 100)) : 0;
         const isFocused = pulseFocus?.entity === b.id;
-        const showNums = b.inspected || b.hovered || isFocused || b.shown < b.max;
+        const showNums = b.inspected || isHovered || isFocused || b.shown < b.max;
         const cls = [
           'lp-worldbar',
           `is-${b.faction}`,
           b.bloodied ? 'is-bloodied' : '',
           b.downed ? 'is-downed' : '',
           b.inspected ? 'is-inspected' : '',
-          b.hovered ? 'is-hovered' : '',
+          isHovered ? 'is-hovered' : '',
           isFocused ? 'is-focused' : '',
         ]
           .filter(Boolean)

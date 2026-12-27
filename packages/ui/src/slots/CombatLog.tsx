@@ -224,7 +224,20 @@ export function CombatLog(_: SlotProps) {
   focusRollRef.current = focusRoll;
   const expanded = useUiState((s) => !!s.windows.logExpanded);
   const t = useT();
-  const lines = useSessionStateValue((vm) => vm.combatLog().filter((l) => l.presented));
+  // Repeated start/impact notifications often carry the same log. Filter
+  // once per source revision, then compare only rows the player can see.
+  const presented = useMemo(() => {
+    let source: CombatLogLineVM[] | undefined;
+    let visible: CombatLogLineVM[] = [];
+    return (history: CombatLogLineVM[]) => {
+      if (history !== source) {
+        source = history;
+        visible = history.filter((line) => line.presented);
+      }
+      return visible;
+    };
+  }, []);
+  const lines = useSessionStateValue((vm) => presented(vm.combatLog()));
   const links = useMemo(() => damageRollLinks(lines), [lines]);
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const listRef = useRef<HTMLOListElement>(null);

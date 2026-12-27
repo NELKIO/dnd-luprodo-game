@@ -24,6 +24,9 @@ export function createPresentationQueue(
   let presentedSeq = initialSeq;
   let queue: GameEvent[][] = [];
   let current: GameEvent[] | null = null;
+  // The pending list also serves as a presentation revision for HP selectors.
+  // Moving the first batch from queue to current doesn't change its contents.
+  let pending: readonly GameEvent[] | undefined;
   let impactedSeqs = new Set<number>();
   /** Поколение: `flush`/`reset` делают устаревшими пакеты, которые ещё проигрываются. */
   let generation = 0;
@@ -125,6 +128,7 @@ export function createPresentationQueue(
       }
       if (gen !== generation) return;
       current = null;
+      pending = undefined;
       impactedSeqs = new Set<number>();
       presentedSeq = lastSeq(batch);
       notify(phase, batch);
@@ -143,6 +147,7 @@ export function createPresentationQueue(
     current = null;
     impactedSeqs = new Set<number>();
     queue = [];
+    pending = undefined;
     if (skipped.length > 0) {
       const toImpact = [...curRemaining, ...queuedAll];
       if (toImpact.length > 0) notify('impact', toImpact, 'skip');
@@ -197,6 +202,7 @@ export function createPresentationQueue(
         notify('done', events);
         return;
       }
+      pending = undefined;
       queue.push(events);
       pump();
     },
@@ -207,7 +213,7 @@ export function createPresentationQueue(
           'contact',
         );
     },
-    queued: () => [...(current ?? []), ...queue.flat()],
+    queued: () => (pending ??= [...(current ?? []), ...queue.flat()]),
     isIdle: () => !current && queue.length === 0,
     idle: () => (!current && queue.length === 0 ? Promise.resolve() : new Promise<void>((r) => waiters.push(r))),
     flush: skipAll,
@@ -224,6 +230,7 @@ export function createPresentationQueue(
       current = null;
       impactedSeqs = new Set<number>();
       queue = [];
+      pending = undefined;
       presentedSeq = seq;
       settle();
     },

@@ -30,6 +30,7 @@ import {
   wave2cBossIdOf,
   wave2dBossIdOf,
 } from './characters/loadCharacter';
+import { setSkinBatch } from './characters/skinBatch';
 import { isStealthStatus, safeNpcSpeed, spawnChangeOf } from './present';
 import type { AuraSet } from './vfx/buff';
 import { dustRing, impactBurst } from './vfx/impact';
@@ -180,7 +181,7 @@ export interface CharacterSet {
   /** Прервать активный прыжок (или все прыжки) с восстановлением масштаба и наклона модели. */
   cancelJump(id?: EntityId): void;
   /** Коллайдеры видимых существ (пикинг). */
-  colliders(): Map<EntityId, THREE.Object3D>;
+  colliders(): ReadonlyMap<EntityId, THREE.Object3D>;
   /** Кадр: живые позы, повороты, локомоция, аниматоры, восстановление скрытых. */
   update(dt: number, state: GameState): void;
   /** Мгновенно поставить по состоянию (`Renderer.sync`). */
@@ -380,6 +381,7 @@ function clearStealthVisual(entry: Entry, restorePose = true) {
 function applyStealthVisual(entry: Entry, mode: StealthVisual, jumping: boolean, clock = 0) {
   if (mode !== entry.stealth) {
     clearStealthVisual(entry, !jumping);
+    setSkinBatch(entry.view.model, mode === 'none' || mode === 'shadowOfMoil' || mode === 'turnedToStone');
     if (mode !== 'none') {
       const saved = new Map<THREE.Mesh, SavedMeshMat>();
       for (const mesh of entry.view.meshes) {
@@ -428,8 +430,16 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
   const byId = new Map<EntityId, Entry>();
   /** Плоский список для кадра (без итераторов Map). */
   const list: Entry[] = [];
+  const pickRoots = new Map<EntityId, THREE.Object3D>();
+  let picksDirty = false;
   const faceOverride = new Map<EntityId, number>();
   const grantedFeatures = new WeakMap<Creature['classes'], string[]>();
+  function syncStealth(entry: Entry, c: Creature, state: GameState) {
+    const previous = entry.stealth;
+    applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
+    // Transparent stealth swaps the batch for individual parts. Refresh active outline layers too.
+    if (previous !== entry.stealth) deps.onViewChanged?.(entry.id);
+  }
   function syncFeatureAuras(c: Creature, view: CharacterView, activeSet: Set<string>) {
     const alive =
       c.life.state === 'alive' &&
@@ -503,6 +513,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     state: GameState,
   ) {
     clearStealthVisual(entry, false);
+    setSkinBatch(entry.view.model, true);
     const root = entry.view.root;
     if (!entry.originalView) {
       entry.originalView = {
@@ -714,12 +725,13 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     }
     const p = entry.banishProgress;
     if (p >= 0.98) {
+      if (!banishedHidden.has(entry.id)) picksDirty = true;
       banishedHidden.add(entry.id);
       entry.view.root.visible = false;
       if (entry.view.model) entry.view.model.scale.setScalar(0.001);
       return;
     }
-    banishedHidden.delete(entry.id);
+    if (banishedHidden.delete(entry.id)) picksDirty = true;
     if (!hiddenIds.has(entry.id)) entry.view.root.visible = true;
     if (p > 1e-4 && entry.view.model) {
       const s = Math.max(0.001, 1 - p * p);
@@ -781,6 +793,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
     };
     byId.set(c.id, entry);
     list.push(entry);
+    picksDirty = true;
     syncWildShape(entry, c, state);
     applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
     if (banished) applyBanishVisual(entry, true, 0, true);
@@ -841,6 +854,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       entry.view.dispose();
     }
     byId.delete(id);
+    pickRoots.delete(id);
     const i = list.indexOf(entry);
     if (i >= 0) list.splice(i, 1);
     deps.onViewChanged?.(id);
@@ -901,6 +915,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       syncEntities(state, initial);
     },
     setVisible(id, visible) {
+      picksDirty = true;
       const e = byId.get(id);
       spawnHidden.delete(id);
       if (visible) hiddenIds.delete(id);
@@ -979,9 +994,12 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
       for (const k of [...activeJumps.keys()]) finishJump(k);
     },
     colliders() {
-      const out = new Map<EntityId, THREE.Object3D>();
-      for (const e of list) if (!hiddenIds.has(e.id) && !banishedHidden.has(e.id)) out.set(e.id, e.view.root);
-      return out;
+      if (picksDirty) {
+        pickRoots.clear();
+        for (const e of list) if (!hiddenIds.has(e.id) && !banishedHidden.has(e.id)) pickRoots.set(e.id, e.view.root);
+        picksDirty = false;
+      }
+      return pickRoots;
     },
     update(dt, state) {
       if (!Number.isFinite(dt) || dt < 0) return;
@@ -1058,7 +1076,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         // Поза восстанавливается и без live-записи (например, после пропуска подачи).
         if (c) {
           syncFeatureAuras(c, v, entry.activeFeatureAuras);
-          applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
+          syncStealth(entry, c, state);
           applyBanishVisual(entry, isBanishedCreature(state, c), dt, false, aiMult);
           const base = restingPose(c);
           // Wolves have no fallen loop. Keep the breathing idle low to the ground instead of playing death.
@@ -1096,7 +1114,7 @@ export function createCharacterSet(deps: CharacterSetDeps): CharacterSet {
         v.root.position.set(c.pos.x, c.pos.y, c.pos.z);
         v.animator.setBase(restingPose(c), { instant: true, prone: c.life.state === 'alive' });
         restoreAuras(c, v, entry.activeFeatureAuras);
-        applyStealthVisual(entry, stealthVisualOf(c, session.content, state), false, visualClock);
+        syncStealth(entry, c, state);
         applyBanishVisual(entry, isBanishedCreature(state, c), 0, true);
       }
     },

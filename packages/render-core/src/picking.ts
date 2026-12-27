@@ -309,6 +309,8 @@ export function rayAabb(o: Vec3, d: Vec3, min: Vec3, max: Vec3): number | null {
 // ─── Пикинг ──────────────────────────────────────────────────────────────────
 
 export interface PickOptions {
+  /** Optional cheap hit volume. Keep the root as the anchor for the returned ground point. */
+  entityProxy?: (id: EntityId) => THREE.Object3D | undefined;
   /** Коллайдеры пропов скина; без них — боксы из данных карты (`propPickBoxes`). */
   propColliders?: Map<PropId, THREE.Object3D>;
   /** Существо считается под курсором, если луч задел его не дальше этого за точкой на земле (ноги в полу), м. */
@@ -354,7 +356,7 @@ export function pickRay(
   raycaster.ray.direction.copy(rayD);
   raycaster.near = 0;
   for (const [id, obj] of entityColliders) {
-    const t = nearestHit(obj, bestT);
+    const t = nearestHit(opts.entityProxy?.(id) ?? obj, bestT);
     if (t < bestT) {
       bestT = t;
       entity = id;

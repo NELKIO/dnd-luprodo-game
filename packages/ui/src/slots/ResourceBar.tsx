@@ -8,7 +8,7 @@ import type { CostVM, ResourcePoolVM, ResourcesVM } from '@luprodo/game';
 import type { CSSProperties } from 'react';
 import { ArtIcon } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, usePreview, useSessionValue, useUi, useUiState } from '../context';
+import { useActor, useHudValue, usePreview, useSessionValue, useUi, useUiState } from '../context';
 import { roman, useT } from '../i18n/useT';
 import { LAYOUTS } from '../layout/layouts';
 import { useTip } from '../tooltip/useTip';
@@ -17,7 +17,7 @@ import type { SlotProps } from '../types';
 /** Траты, подсвеченные сейчас: кнопка под курсором или действие в режиме таргетинга. */
 export function usePlannedCosts(actor: string | undefined): CostVM[] {
   const preview = usePreview();
-  const targeting = useSessionValue((vm, s) => {
+  const targeting = useHudValue((vm, s) => {
     if (s.input.mode.kind !== 'targeting' || !actor) return NO_COSTS;
     const slot = vm
       .hotbar(actor)
@@ -142,7 +142,7 @@ export function computeOrbRing(left: number, max: number, pathCost: number) {
 export function TacticalOrb(props: { actor: string; r: ResourcesVM; costs: CostVM[] }) {
   const t = useT();
   const { actor, r, costs } = props;
-  const p = useSessionValue((vm) => vm.portrait(actor));
+  const p = useHudValue((vm) => vm.portrait(actor));
   const hoverSuppressed = useUiState((s) => !!s.hoverSuppressed);
   const rawPathCost = useSessionValue((vm) => vm.hoverInfo()?.path?.cost ?? 0);
   const inCombat = r.inCombat;
@@ -350,7 +350,7 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
 function MobileHealth({ actor }: { actor: string }) {
   const { session } = useUi();
   const t = useT();
-  const p = useSessionValue((vm) => vm.portrait(actor));
+  const p = useHudValue((vm) => vm.portrait(actor));
   if (!p) return null;
   return (
     <button
@@ -370,7 +370,7 @@ export function ResourceBar(props: SlotProps) {
   const { mobile } = useUi();
   const actor = useActor();
   const costs = usePlannedCosts(actor);
-  const r = useSessionValue((vm) => (actor ? vm.resources(actor) : null));
+  const r = useHudValue((vm) => (actor ? vm.resources(actor) : null));
   if (!actor || !r) return null;
   const cfg = LAYOUTS[props.layout];
   const hasStrip = r.spellSlots.some((s) => s.max > 0) || r.pools.length > 0;

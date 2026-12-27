@@ -26,7 +26,7 @@ import type {
 } from '../types';
 import { actionName, defaultVariantFor, isSelfConfirmAction, nameOf, upcastLevels, variantsForAction } from './common';
 import { compareShots } from './compareShots';
-import { type Analysis, analyze } from './intent';
+import { type Analysis, analyze, sameHoverCell } from './intent';
 
 export interface InputDeps {
   localPlayerId?: string;
@@ -40,6 +40,8 @@ export interface InputDeps {
 }
 
 export interface InputImpl extends InputController {
+  /** Exact preview for pre-commit safety checks at the edge of an AoE. */
+  previewExact(pick: PickResult): void;
   /** Пересчитать после изменения состояния (сессия вызывает после каждого пакета событий). */
   sync(events?: readonly GameEvent[]): void;
   /** Начальное состояние ввода (контрольная точка). */
@@ -77,6 +79,20 @@ export function createInputController(deps: InputDeps): InputImpl {
   let inspected: EntityId | undefined;
   let comparison:
     | { seq: number; mode: InputMode; actor: EntityId; choice: ActionChoice; angles: ShotAnglesVM }
+    | undefined;
+  let lastAngles:
+    | { state: GameState; seq: number; actor: EntityId; choice: ActionChoice; angles: ShotAnglesVM }
+    | undefined;
+  // Small moving window for a pointer oscillating across cell/target edges.
+  // Cached analyses are for previews only; commits bypass the window.
+  let moves:
+    | {
+        state: GameState;
+        seq: number;
+        actor?: EntityId;
+        pending?: readonly GameEvent[];
+        cells: { pick: PickResult; analysis: Analysis }[];
+      }
     | undefined;
   let touch: { pick: PickResult; mode: InputMode; actor?: EntityId; scene: GameState['mode'] } | undefined;
   let showInteractables = false;
@@ -198,9 +214,9 @@ export function createInputController(deps: InputDeps): InputImpl {
     return false;
   };
 
-  const snapshot = (): InputSnapshot => {
-    const actor = currentActor();
-    const s = S();
+  // These checks can themselves run planPath/planTargets. Neither moving the
+  // pointer nor reading the snapshot from each HUD slot changes the choice.
+  const targetingOptions = (s: GameState) => {
     const c = mode.kind === 'targeting' ? s.entities[mode.actor] : undefined;
     const def = mode.kind === 'targeting' ? deps.ctx.content.actions[mode.choice.action] : undefined;
     const upcast = c && def ? upcastLevels(c, def) : undefined;
@@ -209,17 +225,31 @@ export function createInputController(deps: InputDeps): InputImpl {
         ? variantsForAction(s, c, def, deps.ctx.content, deps.ctx.adapter, mode.choice, deps.ctx.map)
         : undefined;
     const confirmable = canConfirmTargeting();
-    const strike = continuation();
     return {
-      ...(strike ? { continuation: strike } : {}),
-      mode,
       ...(upcast && mode.kind === 'targeting' ? { upcast, slotLevel: mode.choice.slotLevel ?? upcast[0] } : {}),
       ...(mode.kind === 'targeting' && mode.choice.variant ? { variant: mode.choice.variant } : {}),
       ...(variants?.length ? { variants } : {}),
       ...(confirmable ? { canConfirm: true } : {}),
+    };
+  };
+  let options:
+    | { state: GameState; seq: number; mode: InputMode; value: ReturnType<typeof targetingOptions> }
+    | undefined;
+  let snap: InputSnapshot | undefined;
+  const snapshot = (): InputSnapshot => {
+    if (snap) return snap;
+    const s = S();
+    const actor = currentActor();
+    if (!options || options.mode !== mode || options.state !== s || options.seq !== s.seq)
+      options = { state: s, seq: s.seq, mode, value: targetingOptions(s) };
+    const strike = continuation();
+    snap = {
+      ...(strike ? { continuation: strike } : {}),
+      mode,
+      ...options.value,
       overlay,
       cursor: analysis.cursor,
-      selection: [...selection],
+      selection: overlay.selection,
       ...(actor ? { actor } : {}),
       ...(hover ? { hover: { ...hover } } : {}),
       ...(inspected ? { inspected } : {}),
@@ -227,10 +257,26 @@ export function createInputController(deps: InputDeps): InputImpl {
       ...(visionOverlay ? { visionOverlay } : {}),
       ...(touch ? { touchPreview: true } : {}),
     };
+    return snap;
+  };
+  const publish = () => {
+    snap = undefined;
+    if (!listeners.size) return;
+    const value = snapshot();
+    for (const fn of [...listeners]) fn(value);
   };
 
-  const recompute = () => {
+  const recompute = (pointer = false) => {
     const s = S();
+    const actor = currentActor();
+    // Changing action, variant, selection, overlays, touch or shot comparison
+    // invalidates the entire window. Clicks always take the exact path below.
+    if (!pointer || touch || (comparison && comparison.angles.targetId !== hover?.entity)) moves = undefined;
+    else {
+      const pending = deps.presentation?.queued();
+      if (!moves || moves.state !== s || moves.seq !== s.seq || moves.actor !== actor || moves.pending !== pending)
+        moves = { state: s, seq: s.seq, actor, pending, cells: [] };
+    }
     // A held tap belongs to one choice and one actor, never the next spell or turn.
     if (
       touch &&
@@ -244,20 +290,32 @@ export function createInputController(deps: InputDeps): InputImpl {
       touch = undefined;
     }
     if (inspected && !s.entities[inspected]) inspected = undefined;
-    analysis = analyze({
-      s,
-      ctx: deps.ctx,
-      mode,
-      comparingShots:
-        !!comparison &&
-        comparison.seq === s.seq &&
-        comparison.mode === mode &&
-        comparison.angles.targetId === hover?.entity,
-      ...(currentActor() ? { actor: currentActor() as EntityId } : {}),
-      ...(hover ? { pick: hover } : {}),
-      shownHp,
-      visionOverlay,
-    });
+    const pick = hover;
+    const cached = pick && moves?.cells.find((cell) => sameHoverCell(cell.pick, pick));
+    if (cached) {
+      // Report the sampled point that actually produced the displayed path / AoE.
+      hover = cached.pick;
+      analysis = cached.analysis;
+    } else {
+      analysis = analyze({
+        s,
+        ctx: deps.ctx,
+        mode,
+        comparingShots:
+          !!comparison &&
+          comparison.seq === s.seq &&
+          comparison.mode === mode &&
+          comparison.angles.targetId === hover?.entity,
+        ...(actor ? { actor } : {}),
+        ...(hover ? { pick: hover } : {}),
+        shownHp,
+        visionOverlay,
+      });
+      if (moves && pick) {
+        if (moves.cells.length >= 16) moves.cells.shift();
+        moves.cells.push({ pick, analysis });
+      }
+    }
     if (comparison) {
       if (
         comparison.seq !== s.seq ||
@@ -268,7 +326,8 @@ export function createInputController(deps: InputDeps): InputImpl {
         !analysis.hover?.canCompareShots
       ) {
         comparison = undefined;
-      } else analysis.hover.shotAngles = comparison.angles;
+        moves = undefined;
+      } else if (analysis.hover.shotAngles !== comparison.angles) analysis.hover.shotAngles = comparison.angles;
     }
     const highlights = [...analysis.highlights];
     if (inspected) {
@@ -301,7 +360,8 @@ export function createInputController(deps: InputDeps): InputImpl {
       ...(bellZone ? { bellZone } : {}),
       ...(s.mode === 'combat' && chalkMarks?.length ? { chalkMarks } : {}),
       ...(forkGhostPath ? { forkGhostPath } : {}),
-      selection: [...selection],
+      // Selection is replaced, never edited in place. Preserve its identity on hover.
+      selection,
       ...(hover && (hover.entity || hover.prop)
         ? {
             hovered: { ...(hover.entity ? { entity: hover.entity } : {}), ...(hover.prop ? { prop: hover.prop } : {}) },
@@ -324,8 +384,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       highlights,
       markers: analysis.markers,
     };
-    const snap = snapshot();
-    for (const fn of [...listeners]) fn(snap);
+    publish();
   };
 
   const emit = (i: UiIntent, opts?: { held?: boolean }) => {
@@ -416,8 +475,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       // A room update must not rerun targeting, clear a touch preview or affect navigation.
       const { chalkMarks: _previous, ...rest } = overlay;
       overlay = marks.length && S().mode === 'combat' ? { ...rest, chalkMarks: marks } : rest;
-      const snap = snapshot();
-      for (const fn of [...listeners]) fn(snap);
+      publish();
     },
     continueStrike() {
       const strike = continuation();
@@ -442,7 +500,20 @@ export function createInputController(deps: InputDeps): InputImpl {
       const choice = info?.action?.choice;
       const target = hover?.entity;
       if (!actor || !choice || !target || !info?.canCompareShots || s.pendingReaction) return;
-      const angles = compareShots(s, actor, choice, target, deps.ctx.content, deps.ctx.map);
+      const cached = lastAngles;
+      const angles =
+        cached &&
+        cached.state === s &&
+        cached.seq === s.seq &&
+        cached.actor === actor &&
+        cached.angles.targetId === target &&
+        cached.choice.action === choice.action &&
+        cached.choice.itemId === choice.itemId &&
+        cached.choice.variant === choice.variant &&
+        cached.choice.slotLevel === choice.slotLevel
+          ? cached.angles
+          : compareShots(s, actor, choice, target, deps.ctx.content, deps.ctx.map);
+      lastAngles = { state: s, seq: s.seq, actor, choice, angles };
       comparison = { seq: s.seq, mode, actor, choice, angles };
       recompute();
     },
@@ -517,9 +588,23 @@ export function createInputController(deps: InputDeps): InputImpl {
       ctl.clearHover?.();
     },
     pointerMove(pick) {
-      const next = pick.entity || pick.prop || pick.point ? { ...pick } : undefined;
-      if (!next && !hover) return;
-      hover = next;
+      if (!pick.entity && !pick.prop && !pick.point) return ctl.clearHover?.();
+      const s = S();
+      if (
+        hover &&
+        moves &&
+        moves.state === s &&
+        moves.seq === s.seq &&
+        moves.actor === currentActor() &&
+        moves.pending === deps.presentation?.queued() &&
+        sameHoverCell(hover, pick)
+      )
+        return;
+      hover = pick.point ? { ...pick, point: { ...pick.point } } : { ...pick };
+      recompute(true);
+    },
+    previewExact(pick) {
+      hover = { ...pick };
       recompute();
     },
 
@@ -877,6 +962,8 @@ export function createInputController(deps: InputDeps): InputImpl {
       const s = S();
       interrupted = undefined;
       chalkMarks = undefined;
+      lastAngles = undefined;
+      options = undefined;
       held = [];
       heldGen += 1;
       comparison = undefined;

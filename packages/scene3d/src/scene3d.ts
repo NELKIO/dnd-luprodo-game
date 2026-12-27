@@ -21,6 +21,7 @@ import {
   createOverlayLayer,
   createTacticalRig,
   createThreeContext,
+  disposeObject3D as disposeTree,
   mapHeightSamplers,
   type OutlineItem,
   OVERLAY_STYLES,
@@ -92,7 +93,7 @@ import { createOcclusionCutaway, type OcclusionCutaway } from './occlusion';
 import { createPresenter, isStealthStatus, type PresentApi, type Presenter, type PresentOverride } from './present';
 import { createProp, PROP_MODELS, type PropView } from './props';
 import { retainSharedCaches } from './sharedCaches';
-import { disposeSkeletons } from './skinned';
+import { isRigTemplate } from './skinned';
 import { createSurfaces, type SurfaceSet } from './surfaces';
 import { type AuraSet, createAuras } from './vfx/buff';
 import { type FlameHandle, torchFlame } from './vfx/fire';
@@ -333,35 +334,8 @@ export function resolveShadowSize(opts: { high: boolean; internalHeight: number;
  * Текстуры общих модульных кэшей (`userData.shared === true`) пропускаются — их удаляет `retainSharedCaches()`,
  * когда закрыта последняя живая сцена.
  */
-export function disposeObject3D(root: THREE.Object3D): void {
-  disposeSkeletons(root);
-  const seen = new Set<object>();
-  const disposeTexture = (v: unknown) => {
-    if (!(v instanceof THREE.Texture) || seen.has(v)) return;
-    seen.add(v);
-    if (v.userData?.shared) return;
-    v.dispose();
-  };
-  const disposeMaterial = (m: THREE.Material) => {
-    if (seen.has(m)) return;
-    seen.add(m);
-    for (const v of Object.values(m)) disposeTexture(v);
-    const uniforms = (m as THREE.ShaderMaterial).uniforms;
-    if (uniforms) {
-      for (const u of Object.values(uniforms)) disposeTexture(u.value);
-    }
-    m.dispose();
-  };
-  root.traverse((o) => {
-    const mesh = o as THREE.Mesh;
-    if (mesh.geometry && !seen.has(mesh.geometry)) {
-      seen.add(mesh.geometry);
-      mesh.geometry.dispose();
-    }
-    const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
-    if (Array.isArray(mat)) for (const m of mat) disposeMaterial(m);
-    else if (mat) disposeMaterial(mat);
-  });
+export function disposeObject3D(root: THREE.Object3D, seen?: Set<object>): void {
+  disposeTree(root, seen, isRigTemplate);
 }
 
 export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scene3D {
@@ -378,6 +352,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   try {
     ctx = createThreeContext(rctx.container, {
       antialias: !usePost && !pixelated,
+      rebuildOnRestore: true,
       ...(opts.pixelRatio !== undefined && !internalHeight ? { pixelRatio: opts.pixelRatio } : {}),
       maxPixelRatio: opts.maxPixelRatio ?? maxDpr,
       powerPreference: 'default',
@@ -405,7 +380,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
           ...(opts.adaptiveResolution || {}),
         })
       : null;
-  const renderer = ctx.renderer;
+  let renderer = ctx.renderer;
   const shadows = opts.shadows ?? true;
   renderer.shadowMap.enabled = shadows;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -516,6 +491,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   const props = new Map<PropId, PropView>();
   const propList: PropView[] = [];
   const propColliders = new Map<PropId, THREE.Object3D>();
+  const pickOptions = { propColliders, entityProxy: (id: EntityId) => characters.get(id)?.collider };
   const torchFlames: FlameHandle[] = [];
   const stats: Scene3DStats = { fps: 0, frameMs: 0, calls: 0, triangles: 0, particles: 0 };
 
@@ -544,6 +520,15 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let presentApi: PresentApi | null = null;
   let pmrem: THREE.PMREMGenerator | null = null;
   let envRt: THREE.WebGLRenderTarget | null = null;
+  let environmentSource: THREE.DataTexture | null = null;
+  function updateEnvironment() {
+    if (!environmentSource || contextLost) return;
+    pmrem ??= new THREE.PMREMGenerator(renderer);
+    envRt?.dispose();
+    envRt = pmrem.fromEquirectangular(environmentSource);
+    scene.environment = envRt.texture;
+    scene.environmentIntensity = 0.32;
+  }
   let detachInput: (() => void) | null = null;
   let unsubState: (() => void) | null = null;
   let unsubPresentation: (() => void) | null = null;
@@ -558,6 +543,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   let initStarted = false;
   let disposed = false;
   let contextLost = false;
+  let restartLoop = false;
+  let restorePause = false;
   let contextLostBanner: HTMLDivElement | null = null;
   const shakeOffset = new THREE.Vector3();
 
@@ -597,26 +584,36 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
   };
   const onContextLost = (e: Event) => {
     e.preventDefault();
-    if (disposed) return;
+    if (disposed || contextLost) return;
     contextLost = true;
+    restartLoop = loop?.running ?? opts.autoStart ?? true;
+    restorePause = loop?.paused ?? false;
     loop?.stop();
+    pmrem?.dispose();
+    pmrem = null;
     if (opts.onContextLost) opts.onContextLost();
     else showContextLostBanner();
   };
   const onContextRestored = () => {
     if (disposed || !contextLost) return;
     contextLost = false;
+    renderer = ctx.renderer;
     hideContextLostBanner();
     clearEndedCache();
     endedPrimed = false;
     endedSettle = 0;
     endedAcc = 0;
-    if (shadows) renderer.shadowMap.needsUpdate = true;
-    composer?.setSize(ctx.size.width, ctx.size.height, false);
+    if (shadows) {
+      renderer.shadowMap.autoUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
+    }
+    updateEnvironment();
+    composer?.setRenderer(renderer);
     opts.onContextRestored?.();
     if (loop) {
-      if (opts.autoStart ?? true) loop.start();
-      frame(0);
+      if (restartLoop) loop.start();
+      if (restorePause) loop.pause();
+      if (!loop.hidden && !loop.paused) frame(0);
     }
   };
   const contextCanvas = renderer.domElement ?? ctx.canvas;
@@ -665,7 +662,9 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       get camera() {
         return ctx.camera;
       },
-      renderer,
+      get renderer() {
+        return renderer;
+      },
       renderPass,
       get effectPass() {
         return effectPass;
@@ -853,7 +852,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     }
     occlusion.update(dt, ctx.camera, occTargets, occCount);
     ps.update(dt, ctx.camera, ctx.size.height * ctx.size.pixelRatio);
-    if (resolution && loop) resolution.update(loop.stats.frameMs);
+    if (resolution && dt > 0) resolution.update(dt * 1000);
     overlay?.update(dt);
     hooks.frame?.(dt, self);
     const readyToPrimeEnded =
@@ -904,7 +903,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
    * Освободить всё, что создано к этому моменту (повторный вызов освобождает то, что успело появиться после
    * прошлого: `init`, прерванный `dispose`, зовёт его после каждого `await`). Контекст WebGL — отдельно.
    */
-  function teardown() {
+  function teardown(seen = new Set<object>()) {
     presenter?.cancel();
     killBeat?.cancel();
     killBeat = undefined;
@@ -934,14 +933,15 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     props.clear();
     propList.length = 0;
     propColliders.clear();
+    atmosphere?.group.removeFromParent();
     atmosphere?.dispose();
     atmosphere = null;
+    backdrop?.group.removeFromParent();
     backdrop?.dispose();
     backdrop = null;
     lights?.dispose();
     lights = null;
     clearEndedCache();
-    blitPass?.fullscreenMaterial?.dispose();
     blitPass?.dispose();
     blitPass = null;
     composer?.dispose();
@@ -951,15 +951,15 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     if (envRt && scene.environment === envRt.texture) scene.environment = null;
     envRt?.dispose();
     envRt = null;
+    environmentSource = null;
     pmrem?.dispose();
     pmrem = null;
     for (const k of kits) {
       // Собранный, но не добавленный в сцену (`dispose` посреди `init`) — освободить здесь.
-      if (!k.group.parent) disposeObject3D(k.group);
-      for (const m of k.meshes) m.dispose();
+      if (!k.group.parent) disposeObject3D(k.group, seen);
     }
     kits = [];
-    assets?.dispose();
+    assets?.dispose(seen);
     assets = null;
   }
 
@@ -1071,10 +1071,8 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
         try {
           const hdr = await loader.hdri('qwantani_dusk_2_puresky_2k');
           if (!disposed) {
-            pmrem = new THREE.PMREMGenerator(renderer);
-            envRt = pmrem.fromEquirectangular(hdr);
-            scene.environment = envRt.texture;
-            scene.environmentIntensity = 0.32;
+            environmentSource = hdr;
+            updateEnvironment();
           }
         } catch (err) {
           if (!disposed) console.warn('scene3d.hdri', err);
@@ -1211,10 +1209,11 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
       // Постобработка.
       if (usePost) buildComposer();
-      ps.combat?.warmup(renderer, ctx.camera);
+      if (!contextLost) ps.combat?.warmup(renderer, ctx.camera);
       unsubResize = ctx.onResize((s) => {
         endedPrimed = false;
         endedSettle = 0;
+        if (shadows) renderer.shadowMap.autoUpdate = true;
         clearEndedCache();
         composer?.setSize(s.width, s.height, false);
       });
@@ -1337,7 +1336,7 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
     },
 
     pick(x: number, y: number): PickResult {
-      return pickMap(ctx, map, x, y, characters.colliders(), { propColliders });
+      return pickMap(ctx, map, x, y, characters.colliders(), pickOptions);
     },
 
     onRenderedFrame(listener) {
@@ -1370,15 +1369,19 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
       contextCanvas?.removeEventListener?.('webglcontextlost', onContextLost);
       contextCanvas?.removeEventListener?.('webglcontextrestored', onContextRestored);
       hideContextLostBanner();
-      teardown();
+      const seen = new Set<object>();
+      teardown(seen);
+      ps.group.removeFromParent();
+      projectiles.group.removeFromParent();
       ps.dispose();
       projectiles.dispose();
-      mats.dispose();
-      // Освобождаем поддерево здесь и очищаем сцену до `ctx.dispose()`, чтобы `render-core` не трогал общие текстуры.
-      disposeObject3D(scene);
+      // Kit meshes may alias the loader's geometry and the material factory's textures.
+      disposeObject3D(scene, seen);
+      mats.dispose(seen);
       scene.clear();
       releaseCaches();
       ctx.dispose();
+      resolution?.dispose();
     },
   };
   return self;

@@ -99,7 +99,11 @@ export function installCombatSafety(session: GameSession, ui: UiStore) {
       ui.get().settings.confirmRisk !== false &&
       !(mode.targeting === 'creature' && mode.picked.length + 1 < mode.needed)
     ) {
-      input.pointerMove(pick);
+      // Newer controllers coalesce mouse moves within a half-metre cell, but
+      // even a centimetre can change who's inside a blast at commit time.
+      const exact = (input as typeof input & { previewExact?(pick: PickResult): void }).previewExact;
+      if (exact) exact.call(input, pick);
+      else input.pointerMove(pick);
       if (!allow(mode, pick)) return;
     } else clearConfirmation(ui);
     pointerDown.call(input, pick, button, mods);

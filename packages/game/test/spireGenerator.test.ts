@@ -94,13 +94,18 @@ describe('Spire plans', () => {
         const kinds = def.props.map((p) => p.kind);
         expect(kinds).toEqual(expect.arrayContaining(['spireChest', 'spireShrine', 'spireBrazier']));
         for (const p of def.props) if (p.interact) approach(def, p);
-        if ([2, 4, 5, 8].includes(floor)) expect(kinds.filter((k) => k === 'relay')).toHaveLength(2);
-        if (floor === 3) expect(kinds).toEqual(expect.arrayContaining(['drain', 'spireVat']));
+        const biome = spireBiome(floor);
+        if (biome === 'spireCatwalks' || biome === 'spirePrism')
+          expect(kinds.filter((k) => k === 'relay')).toHaveLength(2);
+        if (biome === 'spireCrucible') {
+          expect(kinds).toEqual(expect.arrayContaining(['drain', 'spireVat']));
+          expect(['rain', 'fog']).toContain(def.field?.weather);
+        }
         if (floor === 7) {
           expect(kinds.filter((k) => k === 'spireObelisk')).toHaveLength(4);
           expect(state.entities.guard_0?.pos.y).toBe(1.5);
         }
-        if ([2, 7, 8].includes(floor))
+        if (biome === 'spireCatwalks' || biome === 'spirePinnacle')
           expect(def.brushes.some((b) => b.kind === 'wall' && b.material === 'void' && b.max.y === 0.01)).toBe(true);
         const shapes = geometries.get(floor) ?? new Set<string>();
         shapes.add(JSON.stringify([def.brushes, def.props.map((p) => p.pos)]));
@@ -108,22 +113,23 @@ describe('Spire plans', () => {
       }
     for (const [floor, shapes] of geometries) expect(shapes.size, `floor ${floor}`).toBeGreaterThan(47);
   }, 90000);
-  it('replays geometry, varies the plan on adjacent prism floors and reserves the summit for every seventh trial', () => {
+  it('replays geometry, varies repeated biomes and reserves the summit for every seventh trial', () => {
     const plan = (floor: number) => generateTowerFloor(run, content, floor);
     expect(plan(1)).toEqual(plan(1));
-    expect(plan(4).spireMap.brushes).not.toEqual(plan(5).spireMap.brushes);
+    expect(plan(1).spireMap.brushes).not.toEqual(plan(5).spireMap.brushes);
+    expect(plan(3).spireMap.brushes).not.toEqual(plan(6).spireMap.brushes);
     expect([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 14, 70].map(spireBiome)).toEqual([
-      'spireVault',
+      'spireCrucible',
       'spireCatwalks',
+      'spirePrism',
+      'spireVault',
       'spireCrucible',
       'spirePrism',
-      'spirePrism',
-      'spireVault',
       'spirePinnacle',
       'spireCatwalks',
+      'spirePrism',
+      'spireVault',
       'spireCrucible',
-      'spirePrism',
-      'spirePrism',
       'spirePinnacle',
       'spirePinnacle',
     ]);
@@ -191,9 +197,11 @@ describe('Tower transport', () => {
     },
   );
   it.each([
+    [1, 'drain'],
     [2, 'relay'],
-    [3, 'drain'],
-    [4, 'relay'],
+    [3, 'relay'],
+    [5, 'drain'],
+    [6, 'relay'],
     [7, 'quench'],
   ] as const)('uses the %i field device %s', (floor, kind) => {
     const b = session(floor);
@@ -219,7 +227,7 @@ describe('Tower transport', () => {
     }
   });
   it('caps obelisk cover at three quarters in the live map', () => {
-    const b = session(1);
+    const b = session(4);
     try {
       const p = b.map.def.props.find((q) => q.kind === 'spireObelisk');
       expect.assert(p);
@@ -230,7 +238,7 @@ describe('Tower transport', () => {
     }
   });
   it('detonates a vat with a fire attack and leaves a burning surface', () => {
-    const b = session(3);
+    const b = session(1);
     try {
       const wizard = 'spire_3',
         vat = beside(b, 'spireVat', wizard);
@@ -250,7 +258,7 @@ describe('Tower transport', () => {
     }
   });
   it('the crystal teeth cut sight and can be destroyed', () => {
-    const b = session(4);
+    const b = session(3);
     const p = b.map.def.props.find((x) => x.kind === 'spireCrystal');
     expect.assert(p);
     expect(hasLineOfSight(b.map, { ...p.pos, x: p.pos.x - 2 }, { ...p.pos, x: p.pos.x + 2 })).toBe(false);

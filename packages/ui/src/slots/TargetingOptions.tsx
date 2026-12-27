@@ -1,5 +1,5 @@
 import type { GameSession, InputSnapshot, UiText } from '@luprodo/game';
-import { useSessionValue, useUi } from '../context';
+import { useHudValue, useUi } from '../context';
 import { roman, useT } from '../i18n/useT';
 
 type Selection = { level: number } | { variant: string };
@@ -39,7 +39,15 @@ export function TargetingOptions({
 }) {
   const { session } = useUi();
   const t = useT();
-  const snap = useSessionValue((_, s) => s.input.snapshot());
+  const snap = useHudValue(
+    (_, s) => s.input.snapshot(),
+    (a, b) =>
+      a.mode === b.mode &&
+      a.upcast === b.upcast &&
+      a.variants === b.variants &&
+      a.variant === b.variant &&
+      a.slotLevel === b.slotLevel,
+  );
   if (snap.mode.kind !== 'targeting') return null;
   const select = (selection: Selection) => changeTargetingOption(session.input, snap, selection);
   return (

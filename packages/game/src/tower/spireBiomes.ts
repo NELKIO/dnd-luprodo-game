@@ -12,15 +12,17 @@ export function spireTheme(floor: number) {
   if (!Number.isSafeInteger(floor) || floor < 1) throw new Error('tower.invalidFloor');
   return floor <= 7 ? floor - 1 : floor % 7 === 0 ? 6 : (floor % 7) % 6;
 }
+
+const cycle = [
+  'spireCrucible',
+  'spireCatwalks',
+  'spirePrism',
+  'spireVault',
+  'spireCrucible',
+  'spirePrism',
+  'spirePinnacle',
+] as const;
+
 export function spireBiome(floor: number): SpireBiome {
-  const cycle = [
-    'spireVault',
-    'spireCatwalks',
-    'spireCrucible',
-    'spirePrism',
-    'spirePrism',
-    'spireVault',
-    'spirePinnacle',
-  ] as const;
-  return cycle[spireTheme(floor)] ?? 'spireVault';
+  return cycle[spireTheme(floor)] ?? cycle[0];
 }

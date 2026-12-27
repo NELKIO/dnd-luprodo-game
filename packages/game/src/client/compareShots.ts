@@ -24,7 +24,7 @@ import {
   validateMove,
 } from '@luprodo/rules';
 import { heldBy } from '@luprodo/rules/src/combat/grapple';
-import { actionRange, atPosition, attackPreview, EPS, planPath, ring } from '../rulesAdapter';
+import { actionRange, attackPreview, EPS, planPath, ring } from '../rulesAdapter';
 import type { ActionChoice, ShotAngleOptionVM, ShotAnglesVM } from '../types';
 
 // Perception and the current firing ray are separate: a known target behind a
@@ -114,6 +114,7 @@ function crossesHazard(s: GameState, actor: Creature, path: Vec3[], content: Con
   });
 }
 
+const MAX_PATH_PROBES = 6;
 const byPosition = (a: Vec3, b: Vec3) => a.x - b.x || a.z - b.z || a.y - b.y;
 type Option = Omit<ShotAngleOptionVM, 'id'>;
 function dominates(a: Option, b: Option) {
@@ -141,12 +142,13 @@ export function compareShots(
   if (!actor || !target || !raw || !combat || !canCompareShots(state, actor, choice, target, content)) return result;
   // Project once, before pathfinding, cover, adjacent enemies and OA. Merely
   // suppressing names would still reveal a hidden blocker by the detour.
-  const entities = Object.fromEntries(
-    Object.entries(state.entities).filter(
-      ([, c]) => relationOf(actor, c) !== 'enemy' || perceived(state, actor, c, content),
-    ),
-  );
-  const s = { ...state, entities };
+  let entities = state.entities;
+  for (const c of Object.values(state.entities)) {
+    if (relationOf(actor, c) !== 'enemy' || perceived(state, actor, c, content)) continue;
+    if (entities === state.entities) entities = { ...state.entities };
+    delete entities[c.id];
+  }
+  const s = entities === state.entities ? state : { ...state, entities };
   const map = mapView(baseMap, s);
   const ctx = { map, content };
   const def = effectiveAction(raw, choice, actor);
@@ -156,8 +158,9 @@ export function compareShots(
     validateAction(pose, actorId, def.id, { entities: [targetId] }, choice, content, map).ok;
   if (legal(s)) result.currentChance = attackPreview(s, actor, target, def, ctx, choice.itemId)?.chance ?? 0;
   const currentChance = result.currentChance;
-  const moved = (pos: Vec3, cost: number) => ({
-    ...atPosition(s, actor, pos),
+  const moved = (shooter: Creature, cost: number) => ({
+    ...s,
+    entities: { ...entities, [actorId]: shooter },
     combat: { ...combat, turn: { ...combat.turn, moved: true, movementLeft: Math.max(0, budget - cost) } },
   });
   const probes: { point: Vec3; chance: number; radius: number; direction: number }[] = [];
@@ -170,7 +173,7 @@ export function compareShots(
       point.y = groundHeightAt(map, point.x, point.z);
       const shooter = { ...actor, pos: point };
       if (creatureDistance(shooter, target) > range + EPS || !hasLineOfSight(map, point, target.pos)) continue;
-      const preview = attackPreview(moved(point, radius), shooter, target, def, ctx, choice.itemId);
+      const preview = attackPreview(moved(shooter, radius), shooter, target, def, ctx, choice.itemId);
       if (preview && preview.cover !== 'full' && preview.chance > currentChance + EPS)
         probes.push({ point, chance: preview.chance, radius, direction });
     }
@@ -178,13 +181,20 @@ export function compareShots(
   probes.sort((a, b) => b.chance - a.chance || a.radius - b.radius || byPosition(a.point, b.point));
   // One representative per direction first; use remaining slots for deeper rings.
   const seen = new Set<number>();
-  const distinct = probes.filter(({ direction }) => {
-    if (seen.has(direction)) return false;
+  const candidates: Vec3[] = [];
+  const extra: Vec3[] = [];
+  for (const { point, direction } of probes) {
+    if (seen.has(direction)) {
+      if (extra.length < MAX_PATH_PROBES) extra.push(point);
+      continue;
+    }
     seen.add(direction);
-    return true;
-  });
+    candidates.push(point);
+    if (candidates.length === MAX_PATH_PROBES) break;
+  }
+  candidates.push(...extra.slice(0, MAX_PATH_PROBES - candidates.length));
   const options: Option[] = [];
-  for (const { point } of [...distinct, ...probes.filter((p) => !distinct.includes(p))].slice(0, 6)) {
+  for (const point of candidates) {
     const plan = planPath(s, actorId, point, ctx);
     const end = plan?.points.at(-1);
     if (
@@ -197,9 +207,10 @@ export function compareShots(
       crossesHazard(s, actor, plan.points, content)
     )
       continue;
-    const pose = moved(end, plan.cost);
+    const shooter = { ...actor, pos: end };
+    const pose = moved(shooter, plan.cost);
     if (!legal(pose) || !perceived(pose, actor, target, content)) continue;
-    const preview = attackPreview(pose, { ...actor, pos: end }, target, def, ctx, choice.itemId);
+    const preview = attackPreview(pose, shooter, target, def, ctx, choice.itemId);
     if (!preview || preview.cover === 'full' || preview.chance <= currentChance + EPS) continue;
     options.push({
       end,
