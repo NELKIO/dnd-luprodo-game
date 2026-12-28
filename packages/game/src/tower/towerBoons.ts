@@ -4,12 +4,13 @@ import {
   compileMap,
   createInitialState,
   createRng,
+  MAX_CHARACTER_LEVEL,
   type Modifier,
   nextU32,
   rest,
 } from '@luprodo/rules';
 import { buildCreatureTemplate } from '../creator/builder';
-import { ASCENT_LEVELS, advanceTowerHero, POTION, type TowerHero, type TowerRunState, towerContent } from './towerRun';
+import { advanceTowerHero, ascentLevel, POTION, type TowerHero, type TowerRunState, towerContent } from './towerRun';
 
 export const TOWER_BOONS = {
   heart: 'common',
@@ -80,9 +81,8 @@ export function towerBoonChoices(run: TowerRunState): TowerBoonId[] {
     if (id === 'phoenix') return run.party.some((h) => h.hp < h.maxHp || h.hitDiceSpent > 0);
     if (run.boons.includes(id)) return false;
     if (id === 'wisdom' || id === 'crown') {
-      const scheduled =
-        run.startLevel === 'ascending' ? (ASCENT_LEVELS[run.floor] ?? 16) - (ASCENT_LEVELS[run.floor - 1] ?? 16) : 0;
-      return run.party.some((h) => h.draft.level + scheduled < 16);
+      const scheduled = run.startLevel === 'ascending' ? ascentLevel(run.floor + 1) - ascentLevel(run.floor) : 0;
+      return run.party.some((h) => h.draft.level + scheduled < MAX_CHARACTER_LEVEL);
     }
     if (id === 'recovery') return run.party.some(missingSlots);
     if (id === 'focus' || id === 'stars' || id === 'spring') return casters;
@@ -202,7 +202,7 @@ export function chooseTowerShrine(run: TowerRunState, choice: ShrineChoice, cont
     if (choice === 'brew') brew(hero, 2);
     if (choice === 'ritual') restoreSlots(hero.resources, 2);
     if (next.startLevel === 'ascending') {
-      const levels = (ASCENT_LEVELS[next.floor] ?? 16) - (ASCENT_LEVELS[next.floor - 1] ?? 16);
+      const levels = ascentLevel(next.floor + 1) - ascentLevel(next.floor);
       advanceTowerHero(hero, levels, content);
     }
   }

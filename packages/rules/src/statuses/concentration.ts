@@ -108,6 +108,11 @@ export function endConcentration(
   const removeTracked = (owner: (typeof entities)[number], id: string) => {
     const inst = owner.statuses.find((s) => s.id === id);
     const permBanish = opts?.expiredNaturally === true && inst ? isPermanentBanish(inst, owner, content) : false;
+    if (opts?.expiredNaturally && conc.actionId === 'truePolymorph' && inst?.statusId === 'polymorph') {
+      delete inst.concentrationOf;
+      inst.duration = 'permanent';
+      return;
+    }
     const stone = opts?.expiredNaturally === true && inst?.statusId === 'turnedToStone';
     if (permBanish) owner.fled = true;
     removeStatusInstance(

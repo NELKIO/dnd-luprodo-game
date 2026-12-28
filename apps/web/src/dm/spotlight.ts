@@ -1,5 +1,6 @@
 import { assetUrl } from '../baseUrl';
-import { appContent, portraitUrl } from '../content';
+import { portraitUrl } from '../battle/battlePortrait';
+import { appContent } from '../content';
 
 export const panels = ['01', '02', '03', '04', '05', '06'];
 export type Handout = { title: string; panel?: string; portrait?: string };

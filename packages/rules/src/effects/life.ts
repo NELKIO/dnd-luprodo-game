@@ -14,6 +14,7 @@ import { suppressed } from '../combat/antimagic';
 import { cancelLostOwner } from '../combat/fieldPatterns';
 import { type FieldCause, fieldCause } from '../combat/fieldQueries';
 import { despawnSummon } from '../combat/summons';
+import { interruptTimeStop } from '../combat/timeStop';
 import type { EvalEvent } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import { emit } from '../events/emit';
@@ -52,6 +53,22 @@ export interface DamageBatch {
   secondary?: boolean;
   source?: EntityId;
 }
+
+/** Superior Defense: use as the types of a normal resistance modifier. */
+export const ALL_EXCEPT_FORCE: DamageType[] = [
+  'acid',
+  'bludgeoning',
+  'cold',
+  'fire',
+  'lightning',
+  'necrotic',
+  'piercing',
+  'poison',
+  'psychic',
+  'radiant',
+  'slashing',
+  'thunder',
+];
 
 const ELEMENTAL_ADEPT_TYPES = new Set<DamageType>(['acid', 'cold', 'fire', 'lightning', 'thunder']);
 
@@ -137,16 +154,28 @@ function die(draft: GameState, c: Creature, content: ContentBundle, out: GameEve
 }
 
 /** (A4) Смерть без урона (эффект `kill`: Exhaustion 6). Мёртвого не трогает. */
-export function killCreature(draft: GameState, who: EntityId, content: ContentBundle, out: GameEvent[]): void {
+export function killCreature(
+  draft: GameState,
+  who: EntityId,
+  content: ContentBundle,
+  out: GameEvent[],
+  cause?: 'powerWordKill',
+): void {
   const c = requireCreature(draft, who);
   if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return;
   if (triggerDeathWard(draft, c, content, out)) {
-    if (c.hp.current <= 0) {
+    if (cause === 'powerWordKill' && c.hp.current <= 0) {
+      setDeathSaves(draft, who, 0, 0, out);
+      for (const s of [...c.statuses])
+        if (s.statusId === 'unconscious' && s.params?.zeroHp) removeStatusInstance(draft, who, s.id, content, out);
+    }
+    if (c.hp.current <= 0 || cause === 'powerWordKill') {
       c.hp.current = 1;
       setLife(draft, c, 'alive', out);
     }
     return;
   }
+  if (cause === 'powerWordKill') c.hp.current = 0;
   die(draft, c, content, out);
 }
 
@@ -304,6 +333,7 @@ export function applyDamageBatch(
     }
   }
   if (totalAmount <= 0) return 0;
+  interruptTimeStop(draft, batch.source, target);
   // Use post-resistance types, including radiant riders and damage from hazards outside the action pipeline.
   if (appliedTypes.includes('radiant') && c.features.includes('vampireRegeneration')) {
     applyStatus(
@@ -435,6 +465,7 @@ export function applyHealing(
   }
   const healed = Math.min(c.hp.max - c.hp.current, Math.max(0, amount));
   if (healed <= 0) return 0;
+  interruptTimeStop(draft, source, target);
   const wasDown = c.hp.current <= 0;
   c.hp.current += healed;
   emit(draft, out, { t: 'healed', target, amount: healed, ...(source !== undefined ? { source } : {}) });

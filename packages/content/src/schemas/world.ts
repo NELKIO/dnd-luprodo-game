@@ -154,7 +154,10 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
   resilientAbility: AbilitySchema.optional(),
   telekineticAbility: AbilitySchema.optional(),
   spellbook: z.array(IdSchema).optional(),
-  mysticArcanum: z.strictObject({ 6: IdSchema.optional(), 7: IdSchema.optional(), 8: IdSchema.optional() }).optional(),
+  mysticArcanum: z
+    .strictObject({ 6: IdSchema.optional(), 7: IdSchema.optional(), 8: IdSchema.optional(), 9: IdSchema.optional() })
+    .optional(),
+  spellMastery: z.strictObject({ 1: IdSchema, 2: IdSchema }).optional(),
   preparedSpells: z.array(IdSchema).optional(),
   cr: z.number().min(0).optional(),
   xp: z.number().int().min(0).optional(),
@@ -175,8 +178,8 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
       z.strictObject({
         current: z.number().int().min(0),
         max: z.number().int().min(0),
-        byLevel: z.array(z.number().int().min(0)).optional(),
-        byLevelMax: z.array(z.number().int().min(0)).optional(),
+        byLevel: z.array(z.number().int().min(0)).max(9).optional(),
+        byLevelMax: z.array(z.number().int().min(0)).max(9).optional(),
       }),
     )
     .optional(),
@@ -214,6 +217,7 @@ export const HazardDefSchema: z.ZodType<HazardDef> = z.strictObject({
   onEnter: z.array(EffectSchema).optional(),
   onTurnStart: z.array(EffectSchema).optional(),
   onTurnEnd: z.array(EffectSchema).optional(),
+  ownerTurnStages: z.array(z.array(EffectSchema)).min(1).optional(),
   modifiers: z.array(ModifierSchema).optional(),
   transforms: z.partialRecord(z.enum(HAZARD_REACTIONS), z.union([IdSchema, z.null()])).optional(),
   duration: DurationSpecSchema.optional(),

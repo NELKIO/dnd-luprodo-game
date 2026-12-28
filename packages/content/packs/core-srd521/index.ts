@@ -15,14 +15,14 @@ import { capActions, capFeatures, capHazards, capReactions, capResources, capSta
 import capEn from './capstones14.en.json';
 import capRu from './capstones14.ru.json';
 import { choiceLoc } from './choiceLoc';
-import { backgrounds, classes, lists, species, subclasses } from './classes';
+import { backgrounds, lists, species, standaloneClasses, subclasses } from './classes';
 import { creatures, hazards } from './creatures';
 import { curseActions, curseFeatures, curseHazards, curseResources, curseStatuses } from './curses6';
 import cursesEn from './curses6.en.json';
 import cursesRu from './curses6.ru.json';
 import { eighthHazards, eighthSpells, eighthStatuses } from './eighth';
 import { eighthLoc } from './eighthLoc';
-import { conditionDefs, features, reactions, resources, scaleTables } from './features';
+import { conditionDefs, features, reactions, resources } from './features';
 import { fiendActions, fiendCreatures, fiendFeatures, fiendHazards, fiendStatuses } from './fiends6';
 import fiendsEn from './fiends6.en.json';
 import fiendsRu from './fiends6.ru.json';
@@ -31,6 +31,8 @@ import en from './loc.en.json';
 import ru from './loc.ru.json';
 import masteryEn from './mastery14.en.json';
 import masteryRu from './mastery14.ru.json';
+import { ninthActions, ninthCreatures, ninthHazards, ninthReactions, ninthSpells, ninthStatuses } from './ninth';
+import { ninthLoc } from './ninthLoc';
 import { pathActions, pathFeatures, pathResources, pathStatuses } from './paths11';
 import pathsEn from './paths11.en.json';
 import pathsRu from './paths11.ru.json';
@@ -53,6 +55,17 @@ import { spells } from './spells';
 import { statuses } from './statuses';
 import { highActions, highFeatures, highReactions, highResources, highStatuses } from './tier16';
 import { highEn, highRu } from './tier16Loc';
+import {
+  addBrutalPairs,
+  addSupremeHealing,
+  level18Actions,
+  level18Features,
+  level18Reactions,
+  level18Resources,
+  level18Statuses,
+  level18Tables,
+} from './tier18';
+import { tier18Loc } from './tier18Loc';
 import { spirits, tierActions, tierCreatures, tierFeatures, tierHazards, tierResources, tierStatuses } from './tierTwo';
 
 export function interventionVariants(ids: readonly string[], additional: ActionDef[] = []) {
@@ -76,8 +89,8 @@ export const coreSrd521: ContentPack = {
   records: {
     actions: [
       ...baseActions,
-      ...classActions,
-      ...spells,
+      ...classActions.map(addBrutalPairs).map(addSupremeHealing),
+      ...spells.map(addSupremeHealing),
       ...monsterActions,
       ...tierActions.map((action) =>
         action.id === 'moonlightStep'
@@ -99,8 +112,11 @@ export const coreSrd521: ContentPack = {
       ...curseActions,
       ...barrierActions,
       ...fiendActions,
-      ...seventhRecords.action,
+      ...seventhRecords.action.map(addSupremeHealing),
       ...eighthSpells,
+      ...ninthSpells,
+      ...ninthActions,
+      ...level18Actions,
       ...rogueActions,
       A.action('divineIntervention', {
         tags: [],
@@ -127,6 +143,8 @@ export const coreSrd521: ContentPack = {
       ...fiendStatuses,
       ...seventhStatuses,
       ...eighthStatuses,
+      ...ninthStatuses,
+      ...level18Statuses,
       ...rogueStatuses,
     ],
     features: [
@@ -136,6 +154,7 @@ export const coreSrd521: ContentPack = {
       ...blastFeatures,
       ...capFeatures,
       ...highFeatures,
+      ...level18Features,
       ...curseFeatures,
       ...fiendFeatures,
       ...rogueFeatures,
@@ -145,6 +164,8 @@ export const coreSrd521: ContentPack = {
       ...blastReactions,
       ...capReactions,
       ...highReactions,
+      ...ninthReactions,
+      ...level18Reactions,
       A.reaction('retaliation', {
         icon: 'retaliation',
         prompt: 'ask',
@@ -167,16 +188,17 @@ export const coreSrd521: ContentPack = {
       ...blastResources,
       ...capResources,
       ...highResources,
+      ...level18Resources,
       ...curseResources,
       ...rogueResources,
     ],
-    classes,
+    classes: standaloneClasses,
     subclasses,
     species,
     backgrounds,
     props: [...barrierProps, A.prop('stonePanel', { breakable: { ac: 15, hp: 180 } })],
     items,
-    creatures: [...creatures, ...tierCreatures, ...spirits, ...fiendCreatures, ...seventhCreatures],
+    creatures: [...creatures, ...tierCreatures, ...spirits, ...fiendCreatures, ...seventhCreatures, ...ninthCreatures],
     hazards: [
       ...hazards,
       ...tierHazards,
@@ -186,9 +208,10 @@ export const coreSrd521: ContentPack = {
       ...fiendHazards,
       ...seventhHazards,
       ...eighthHazards,
+      ...ninthHazards,
     ],
     scaleTables: [
-      ...scaleTables,
+      ...level18Tables,
       ...barrierTables,
       ...seventhTables,
       ...(
@@ -204,10 +227,6 @@ export const coreSrd521: ContentPack = {
           Array.from({ length: 5 }, (_, i) => ({ at: 5 + i, value: `${count + i}d${sides}` })),
         ),
       ),
-      A.table('indomitableUses', [
-        { at: 1, value: 1 },
-        { at: 13, value: 2 },
-      ]),
     ],
     lists,
     conditionDefs,
@@ -218,6 +237,8 @@ export const coreSrd521: ContentPack = {
       ...seventhLoc('ru', seventhRecords),
       ...choiceLoc('ru'),
       ...eighthLoc('ru'),
+      ...ninthLoc('ru'),
+      ...tier18Loc('ru'),
       ...fifthRu,
       ...pathsRu,
       ...blastsRu,
@@ -234,6 +255,8 @@ export const coreSrd521: ContentPack = {
       ...seventhLoc('en', seventhRecords),
       ...choiceLoc('en'),
       ...eighthLoc('en'),
+      ...ninthLoc('en'),
+      ...tier18Loc('en'),
       ...fifthEn,
       ...pathsEn,
       ...blastsEn,

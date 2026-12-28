@@ -190,6 +190,7 @@ export interface CreatureRigParts {
   aura?: ReturnType<typeof legendaryAura>;
   tentacles?: THREE.Object3D[];
   gears?: THREE.Object3D[];
+  gearSpeed?: number;
   hoverAmp?: number;
   wingSpeed?: number;
   spectral?: boolean;
@@ -345,7 +346,7 @@ export class ProceduralCreatureAnimator implements CharacterAnimator {
     }
     if (p.gears) {
       for (let i = 0; i < p.gears.length; i++) {
-        (p.gears[i] as THREE.Object3D).rotation.z = t * (i % 2 === 0 ? 1.8 : -1.8);
+        (p.gears[i] as THREE.Object3D).rotation.z = t * (p.gearSpeed ?? 1.8) * (i % 2 === 0 ? 1 : -1);
       }
     }
     if (p.tentacles) {
@@ -653,6 +654,10 @@ export function makeBuilder(
       parts.fadeMats = fadeMats;
       // Epic rigs are scaled by the model node. Normalize once here so overlays don't scale twice.
       if (key.startsWith('summon:')) parts.aura = legendaryAura(body, key.slice(7), height / model.scale.y);
+      if (key.startsWith('beast:')) {
+        const template = `poly${key.charAt(6).toUpperCase()}${key.slice(7)}`;
+        parts.aura = legendaryAura(body, template, height / model.scale.y);
+      }
       const root = new THREE.Group();
       root.name = `entity:${id}:${key}`;
       root.add(model);

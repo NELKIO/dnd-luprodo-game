@@ -48,6 +48,8 @@ export interface ResolvedTargets {
   props: string[];
   point?: Vec3;
   area?: ResolvedArea;
+  areas?: ResolvedArea[];
+  originByTarget?: ReadonlyMap<EntityId, Vec3>;
 }
 
 function hasTag(state: GameState, who: EntityId, content: ContentBundle, tag: string): boolean {

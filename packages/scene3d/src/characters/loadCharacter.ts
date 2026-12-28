@@ -29,12 +29,12 @@ import { createEquipmentRig, type EquipmentRig, findNode } from './equipmentVisu
 import {
   createProceduralBossCharacter,
   createProceduralFiendCharacter,
+  proceduralBossIdOf as legacyBossIdOf,
   PROCEDURAL_BOSS_DEFS,
   PROCEDURAL_FIEND_DEFS,
   type ProceduralBossId,
   type ProceduralFiendId,
   type ProceduralFiendVariant,
-  proceduralBossIdOf,
   proceduralFiendIdOf,
   proceduralFiendVariantOf,
 } from './highModels';
@@ -43,16 +43,28 @@ import { dressPortrait } from './portraitCostume';
 import {
   createProceduralBeastCharacter,
   createProceduralSummonCharacter,
+  proceduralSummonIdOf as legacySummonIdOf,
   PROCEDURAL_BEAST_DEFS,
   PROCEDURAL_SUMMON_DEFS,
   type ProceduralBeastForm,
   type ProceduralSummonId,
-  proceduralSummonIdOf,
 } from './proceduralCreatures';
 import { batchSkin } from './skinBatch';
 import { createWave2cBossCharacter, WAVE2C_BOSS_DEFS, type Wave2cBossId, wave2cBossIdOf } from './wave2cModels';
-
 import { createWave2dBossCharacter, WAVE2D_BOSS_DEFS, type Wave2dBossId, wave2dBossIdOf } from './wave2dModels';
+import { createWave4aCharacter, WAVE4A_MODELS, wave4aModelIdOf } from './wave4aModels';
+
+// The scene uses these same predicates before asset loading. Keep the older, catalog-specific
+// definition tables intact: their entries enumerate the templates for their respective waves.
+type ModelRef = Pick<Creature, 'modelKey'> & { templateId?: string };
+export function proceduralBossIdOf(c: ModelRef) {
+  const id = wave4aModelIdOf(c);
+  return id && id !== 'bladeOfDisasterToken' ? id : legacyBossIdOf(c);
+}
+export function proceduralSummonIdOf(c: ModelRef) {
+  const id = wave4aModelIdOf(c);
+  return id === 'bladeOfDisasterToken' ? id : legacySummonIdOf(c);
+}
 
 export type {
   ProceduralBeastForm,
@@ -68,19 +80,26 @@ export {
   PROCEDURAL_BOSS_DEFS,
   PROCEDURAL_FIEND_DEFS,
   PROCEDURAL_SUMMON_DEFS,
-  proceduralBossIdOf,
   proceduralFiendIdOf,
   proceduralFiendVariantOf,
-  proceduralSummonIdOf,
   WAVE2C_BOSS_DEFS,
   WAVE2D_BOSS_DEFS,
+  WAVE4A_MODELS,
   wave2cBossIdOf,
   wave2dBossIdOf,
+  wave4aModelIdOf,
 };
 
 export type RigKind = 'kaykit' | 'skeleton' | 'wolf' | 'procedural';
 
-export type WildShapeForm = 'wolf' | 'direWolf' | ProceduralBeastForm;
+const TRUE_POLYMORPH_DEFS = {
+  adultRedDragon: WAVE2C_BOSS_DEFS.adultCrimsonDragon,
+  adultGoldDragon: WAVE2C_BOSS_DEFS.adultCrimsonDragon,
+  fireGiant: WAVE2C_BOSS_DEFS.stormTempestGiant,
+  stormGiant: WAVE2C_BOSS_DEFS.stormTempestGiant,
+  ironGolem: PROCEDURAL_BOSS_DEFS.titanIronGolem,
+};
+export type WildShapeForm = 'wolf' | 'direWolf' | ProceduralBeastForm | keyof typeof TRUE_POLYMORPH_DEFS;
 
 export interface CharacterDef {
   base: string;
@@ -174,6 +193,9 @@ export const CHARACTER_DEFS: Record<string, CharacterDef> = {
   'proc:adultCrimsonDragon': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
   'proc:dragonCrimson': WAVE2C_BOSS_DEFS.adultCrimsonDragon,
   ...Object.fromEntries(Object.values(WAVE2D_BOSS_DEFS).map((def) => [def.base, def])),
+  ...WAVE4A_MODELS,
+  ...Object.fromEntries(Object.values(WAVE4A_MODELS).map((def) => [def.base, def])),
+  'proc:summon:bladeOfDisasterToken': WAVE4A_MODELS.bladeOfDisasterToken,
   'kairen-irsan': cadet('Knight', 0.8, 0.38, {
     bodyType: 'athletic',
     hairStyle: 'short',
@@ -589,6 +611,7 @@ export const WILD_SHAPE_DEFS: Record<WildShapeForm, CharacterDef> = {
     tint: [2.35, 2.55, 3.15],
   },
   ...PROCEDURAL_BEAST_DEFS,
+  ...TRUE_POLYMORPH_DEFS,
 };
 
 /** Запасной вид для неизвестного `modelKey`. */
@@ -1349,10 +1372,13 @@ export function createWildShapeCharacter(
   form: WildShapeForm,
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
 ): CharacterView {
+  if (form === 'ironGolem') return createProceduralBossCharacter(mats, c, 'titanIronGolem', onMesh, form);
+  if (form === 'adultRedDragon' || form === 'adultGoldDragon')
+    return createWave2cBossCharacter(mats, c, 'adultCrimsonDragon', onMesh, form);
+  if (form === 'fireGiant' || form === 'stormGiant')
+    return createWave2cBossCharacter(mats, c, 'stormTempestGiant', onMesh, form);
+  if (form !== 'wolf' && form !== 'direWolf') return createProceduralBeastCharacter(mats, c, form, onMesh);
   const def = WILD_SHAPE_DEFS[form];
-  if (def.rig === 'procedural' || def.base.startsWith('proc:')) {
-    return createProceduralBeastCharacter(mats, c, form as ProceduralBeastForm, onMesh);
-  }
   if (!assets) throw new Error(`scene3d.assetsUnavailable: ${def.base}`);
   const key = form === 'direWolf' ? 'wildShape:direWolf' : 'wildShape:wolf';
   const shape = modelScaleFor(def);
@@ -1451,13 +1477,24 @@ export function createCharacter(
   if (c.modelKey === 'spiritual-weapon') {
     return createSpiritualWeaponCharacter(mats, c, onMesh);
   }
+  // Preview templates share boss model keys; keep their palettes and regalia identical to live transformations.
+  switch (c.templateId) {
+    case 'polyIronGolem':
+      return createWildShapeCharacter(assets, mats, c, 'ironGolem', onMesh);
+    case 'polyStormGiant':
+      return createWildShapeCharacter(assets, mats, c, 'stormGiant', onMesh);
+    case 'polyAdultGoldDragon':
+      return createWildShapeCharacter(assets, mats, c, 'adultGoldDragon', onMesh);
+  }
+  const mythic = wave4aModelIdOf(c);
+  if (mythic) return createWave4aCharacter(mats, c, mythic, onMesh);
   const epicId = wave2dBossIdOf(c);
   if (epicId) return createWave2dBossCharacter(mats, c, epicId, onMesh);
   const w2cBossId = wave2cBossIdOf(c);
   if (w2cBossId) {
     return createWave2cBossCharacter(mats, c, w2cBossId, onMesh);
   }
-  const bossId = proceduralBossIdOf(c);
+  const bossId = legacyBossIdOf(c);
   if (bossId) {
     return createProceduralBossCharacter(mats, c, bossId, onMesh);
   }
@@ -1465,7 +1502,7 @@ export function createCharacter(
   if (fiendId) {
     return createProceduralFiendCharacter(mats, c, fiendId, onMesh);
   }
-  const summonId = proceduralSummonIdOf(c);
+  const summonId = legacySummonIdOf(c);
   if (summonId) {
     return createProceduralSummonCharacter(mats, c, summonId, onMesh);
   }

@@ -69,6 +69,7 @@ export type { EffectContext, EffectHooks, PipelineHandler } from './effects/cont
 export { executeEffect, executeEffects } from './effects/execute';
 export { rollDamage } from './effects/handlers/damage';
 export {
+  ALL_EXCEPT_FORCE,
   applyDamage,
   applyHealing,
   type DamageInstance,
@@ -100,6 +101,7 @@ export { type RollInfo, selectorMatches } from './modifiers/select';
 export { type AttackRequest, type AttackResult, withoutPositiveMod } from './pipeline/attack';
 export {
   actionRange,
+  areaPoints,
   effectiveAction,
   isAttackActionPart,
   isCantripAttackAction,
@@ -109,6 +111,7 @@ export {
   validateAction,
   type WeaponUse,
   weaponFor,
+  wishDuplicateVariant,
 } from './pipeline/declare';
 export {
   type ActionSource,
@@ -255,6 +258,7 @@ export {
   INVOCATION_PREREQUISITE,
   mysticArcanumOptions,
   savantOptions,
+  spellMasteryOptions,
   WIZARD_PREPARED,
 } from './world/choices';
 export { moveTo, stop } from './world/exploration';

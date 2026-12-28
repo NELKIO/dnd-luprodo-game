@@ -54,7 +54,7 @@ describe('DM encounter battle', () => {
     for (const players of [0, 1.5, 5, 8, Number.NaN]) {
       expect(buildEncounterBattleConfig({ ...encounter, players }, content, t)).toBeNull();
     }
-    for (const level of [0, 2.5, 17, Number.NaN]) {
+    for (const level of [0, 2.5, 19, Number.NaN]) {
       expect(buildEncounterBattleConfig({ ...encounter, level }, content, t)).toBeNull();
     }
     for (const templateIds of [

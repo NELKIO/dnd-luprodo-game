@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const ROSTER_KEY = 'luprodo.roster.v1';
-const LEVEL_CAP = 16;
+const LEVEL_CAP = 18;
 const B16_BOSS_IDS = ['solarSeraph', 'dreadLichSovereign', 'abyssalBalorOverlord', 'imperialEclipseEmperor'] as const;
 const PREFERRED_BOSS_ID = 'abyssalBalorOverlord';
 const L16_ENCOUNTER_PRESETS = ['lichCitadel', 'eclipseThrone'] as const;
@@ -634,13 +634,15 @@ async function runCreatorL16Flow(page: Page, mobile: boolean): Promise<void> {
   await expect(page).toHaveURL(/page=creator/);
   await expect(page.locator('[data-creator]')).toBeVisible();
 
-  // Verify level 16 cap and PB +5 on Warlock.
+  // Verify the cap, then ensure Warlock L16 still has PB +5 and can advance.
   await tapOrClick(page.locator('[data-creator-tab="class"]'), mobile);
   await tapOrClick(page.locator('[data-creator-class="warlock"]'), mobile);
   await expect(page.locator('[data-creator-level-pick]')).toHaveCount(LEVEL_CAP);
+  await tapOrClick(page.locator(`[data-creator-level-pick="${LEVEL_CAP}"]`), mobile);
+  await expect(page.locator('[data-creator-level-up]')).toBeDisabled();
   await tapOrClick(page.locator('[data-creator-level-pick="16"]'), mobile);
   await expect(page.locator('[data-creator-level]')).toContainText('16');
-  await expect(page.locator('[data-creator-level-up]')).toBeDisabled();
+  await expect(page.locator('[data-creator-level-up]')).toBeEnabled();
   await expect(page.locator('[data-creator-stat="pb"] b')).toHaveText('+5');
 
   const warlockName = `Veyr ${suffix}`;

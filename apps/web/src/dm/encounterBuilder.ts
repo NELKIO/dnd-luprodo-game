@@ -3,7 +3,7 @@ import { listAvailableEnemies } from '@luprodo/game';
 import type { ContentBundle } from '@luprodo/rules';
 import { MAX_PARTICIPANTS, participant } from './dmTypes';
 
-// SRD 5.2.1, Combat Encounter Difficulty: XP Budget per Character, levels 1–16.
+// SRD 5.2.1, Combat Encounter Difficulty: XP Budget per Character, levels 1–18.
 const perCharacter = [
   [50, 75, 100],
   [100, 150, 200],
@@ -21,6 +21,8 @@ const perCharacter = [
   [2900, 4900, 6200],
   [3300, 5400, 7800],
   [3800, 6100, 9800],
+  [4500, 7200, 11700],
+  [5000, 8700, 14200],
 ] as const;
 
 export const tiers = ['low', 'moderate', 'high'] as const;
@@ -41,7 +43,7 @@ export function encounterCatalog(content: ContentBundle) {
   const roles = new Map(BATTLE_ENEMIES.map((e) => [e.templateId, e.role]));
   return listAvailableEnemies(content)
     .flatMap(({ template, role, cr, hp, ac, portrait }) => {
-      if (!template.xp || cr <= 0 || cr > 16) return [];
+      if (!template.xp || cr <= 0 || cr > 20) return [];
       return [
         {
           id: template.id,

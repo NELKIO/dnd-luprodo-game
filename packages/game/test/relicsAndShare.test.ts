@@ -123,7 +123,7 @@ describe('Academy forge', () => {
 });
 
 describe('LUPRODO1', () => {
-  it.each([1, 5, 16])('round trips complete Unicode builds and fragment URLs at level %i', (level) => {
+  it.each([1, 5, 16, 17, 18])('round trips complete Unicode builds and fragment URLs at level %i', (level) => {
     const draft = {
       ...createArchetypeDraft('classWizard', bundle, { level }),
       name: 'Селена 🌙',
@@ -145,7 +145,7 @@ describe('LUPRODO1', () => {
       `${code}1`,
       code.replace('LUPRODO1:', 'LUPRODO1:A'),
       `LUPRODO1:${'a'.repeat(200000)}`,
-      encodeCharacterCode({ ...base, level: 17 }),
+      encodeCharacterCode({ ...base, level: 19 }),
       encodeCharacterCode({ ...base, magicItems: ['oops'] }),
     ])
       expect(() => decodeCharacterCode(bad, bundle)).toThrow('creator.invalidCode');

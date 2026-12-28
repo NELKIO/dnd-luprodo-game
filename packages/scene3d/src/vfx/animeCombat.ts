@@ -3,6 +3,7 @@ import { type HighCast, paintHighSpell } from './highSpells';
 import { crossLight, steelWind, trueSight } from './signatureSpells';
 import { SpellGeometry, TAU } from './spellGeometry';
 import { corona, grasp, radialBurst, shower, trace } from './spellShapes';
+import type { Wave4aPool } from './wave4aSpells';
 
 const COLORS: Record<string, string> = {
   abjuration: '#7bacff',
@@ -83,6 +84,10 @@ export class AnimeCombat {
   private sharedSphereGeo: THREE.BufferGeometry | null = null;
   private sharedWaveGeo: THREE.BufferGeometry | null = null;
   private warmMaterial: THREE.MeshBasicMaterial | null = null;
+  private readonly ninth: Wave4aPool = {
+    wave: () => this.waveGeometry(),
+    sphere: () => this.sphereGeometry(),
+  };
 
   /** Общая геометрия сферы (`IcosahedronGeometry(1, 1)`) — освобождается только в `dispose()`. */
   private sphereGeometry(): THREE.BufferGeometry {
@@ -125,7 +130,7 @@ export class AnimeCombat {
     duration: number,
     animate: Animate,
     billboard = false,
-    sharedGeometry = false,
+    sharedGeometry = geometry === this.sharedWaveGeo || geometry === this.sharedSphereGeo,
   ) {
     const material = new THREE.MeshBasicMaterial({
       vertexColors: geometry.hasAttribute('color'),
@@ -153,7 +158,7 @@ export class AnimeCombat {
   }
 
   highSpell(cast: HighCast) {
-    paintHighSpell(cast, this.add.bind(this));
+    paintHighSpell(cast, this.add.bind(this), this.ninth);
   }
 
   tick(dt: number, camera?: THREE.Camera) {

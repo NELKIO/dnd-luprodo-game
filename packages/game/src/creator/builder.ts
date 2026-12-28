@@ -32,6 +32,7 @@ import {
   skills,
   slotNames,
   unique,
+  wizardMastery,
 } from './catalog';
 import { applyRelics, magicItemError } from './magicItems';
 import { chooseSpells, profiles } from './presetProfiles';
@@ -353,6 +354,20 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   check('weaponMasteries', opts.masteries, opts.masteryLimit);
   check('cantrips', opts.cantrips, opts.cantripLimit);
   check('spells', opts.spells, opts.spellLimit);
+  const mastery = d.spellMastery;
+  if (opts.masteryOptions || mastery !== undefined) {
+    if (
+      !opts.masteryOptions ||
+      !plainObject(mastery) ||
+      Reflect.ownKeys(mastery).length !== 2 ||
+      !([1, 2] as const).every(
+        (circle) =>
+          Object.prototype.propertyIsEnumerable.call(mastery, circle) &&
+          opts.masteryOptions?.[circle].includes(mastery[circle]),
+      )
+    )
+      error('spellMastery', 'invalidSelection', { limit: 2 });
+  }
   const arcana = d.mysticArcanum;
   if (opts.arcanumChoices.length || arcana !== undefined) {
     if (
@@ -480,6 +495,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     ...d.cantrips,
     ...activeSpells,
     ...Object.values(opts.mysticArcanum),
+    ...Object.values(opts.spellMastery ?? {}),
     ...discoverySpells,
     ...(eq.mainHand ? ['meleeAttack'] : []),
     ...(ranged ? [ranged.range === 'ranged' ? 'rangedAttack' : 'throw'] : []),
@@ -531,6 +547,7 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     ...(resilientAbility ? { resilientAbility } : {}),
     ...(telekineticAbility ? { telekineticAbility } : {}),
     ...(opts.arcanumChoices.length ? { mysticArcanum: opts.mysticArcanum } : {}),
+    ...(opts.spellMastery ? { spellMastery: opts.spellMastery } : {}),
     ...(opts.preparedSpellLimit
       ? { spellbook: [...d.spells, ...opts.savantSpells], preparedSpells: [...activeSpells] }
       : {}),
@@ -597,11 +614,17 @@ export function computeCharacterPreview(draft: CharacterDraft, bundle: ContentBu
       skills.map((s) => [s, queries.checkBonus(state, id, content, SKILL_ABILITY[s], s)]),
     ) as Record<Skill, number>,
     spellSlots: t.resources?.spellSlot?.byLevel ?? [],
+    resourceMax: Object.fromEntries(
+      Object.entries(t.resources ?? {})
+        .filter(([id]) => id !== 'spellSlot')
+        .map(([id, pool]) => [id, pool.max]),
+    ),
     spellDc,
     spellcastingAbility: t.spellcasting?.ability,
     spellAttack: spellDc === undefined ? undefined : queries.attackBonus(state, id, content, { kind: 'rangedSpell' }),
     actions: ownActions(state, actor, content),
     mysticArcanum: t.mysticArcanum,
+    spellMastery: t.spellMastery,
     reactions: reactionsOf(state, actor, content),
     features: t.features?.filter((feature) => !feature.startsWith('relic:')) ?? [],
   };
@@ -756,6 +779,9 @@ export function createDefaultDraft(
           choices.alwaysPreparedSpells,
         )
       : elective(electivePool, choices.spellLimit);
+  const spellMastery = choices.masteryOptions
+    ? wizardMastery(content, [...defaultSpells, ...choices.savantSpells]).selected
+    : undefined;
   const discoveryPool = choices.magicalDiscoveriesOptions.filter(
     (id) => !choices.alwaysPreparedSpells.includes(id) && !defaultSpells.includes(id),
   );
@@ -797,7 +823,10 @@ export function createDefaultDraft(
     ...(choices.arcanumChoices.length ? { mysticArcanum: choices.mysticArcanum } : {}),
     ...(choices.preparedSpellLimit
       ? {
-          preparedSpells: defaultSpells.slice(0, choices.preparedSpellLimit),
+          ...(spellMastery ? { spellMastery } : {}),
+          preparedSpells: defaultSpells
+            .filter((id) => !Object.values(spellMastery ?? {}).includes(id))
+            .slice(0, choices.preparedSpellLimit),
         }
       : {}),
     ...(defaultDiscoveries ? { magicalDiscoveriesSpells: defaultDiscoveries } : {}),

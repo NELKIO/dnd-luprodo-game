@@ -26,7 +26,7 @@ import type {
   RollBreakdown,
   Vec3,
 } from '@luprodo/rules';
-import { toMeters } from '@luprodo/rules';
+import { areaPoints, toMeters } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { AnimState } from './characters/animator';
 import type { CharacterView } from './characters/loadCharacter';
@@ -1734,10 +1734,12 @@ function createRun(
         ?.root.getWorldPosition(new THREE.Vector3())
         .add(new THREE.Vector3(0, 0.6, 0)),
     );
+    const centers = areaPoints(decl.targets);
+    const firstCenter = centers[0];
     const targetPoint: THREE.Vector3 | null = firstTarget
       ? api.point(firstTarget, 'chest')
-      : decl.targets.point
-        ? new THREE.Vector3(decl.targets.point.x, decl.targets.point.y, decl.targets.point.z)
+      : firstCenter
+        ? new THREE.Vector3().copy(firstCenter)
         : (propPoints[0] ?? null);
     const origin = api.point(actId, 'chest');
     const direction = decl.targets.direction;
@@ -1862,9 +1864,7 @@ function createRun(
       if (beamDir && origin) return camera.acquire(camera.beam(origin, beamDir, area, group));
       if (style === 'melee' && targetPoint) return camera.acquire(camera.pair(origin, targetPoint));
       const at =
-        hazardAnchor ??
-        decl.targets.point ??
-        (directional || style === 'self' ? origin : camera.targets(targetIds, group));
+        hazardAnchor ?? firstCenter ?? (directional || style === 'self' ? origin : camera.targets(targetIds, group));
       return camera.acquire(at ?? aim ?? origin);
     }
     const ready = compose();
@@ -2735,6 +2735,7 @@ function createRun(
             from: castFrom,
             at: atPt,
             targets: pts.length ? pts : [atPt],
+            ...(action === 'meteorSwarm' ? { centers: centers.map((p) => new THREE.Vector3().copy(p)) } : {}),
             radius: rad,
             speed: aiK,
             ...(variant ? { variant } : {}),

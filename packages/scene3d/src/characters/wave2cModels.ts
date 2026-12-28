@@ -102,9 +102,10 @@ export function createWave2cBossCharacter(
   c: Pick<Creature, 'id'>,
   bossId: Wave2cBossId,
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
+  form?: 'adultRedDragon' | 'adultGoldDragon' | 'fireGiant' | 'stormGiant',
 ): CharacterView {
   const def = WAVE2C_BOSS_DEFS[bossId];
-  const key = `summon:${bossId}`;
+  const key = form ? `beast:${form}` : `summon:${bossId}`;
   const { model, body, b } = makeBuilder(mats, key, onMesh);
   const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [] };
 
@@ -112,8 +113,14 @@ export function createWave2cBossCharacter(
     case 'stormTempestGiant': {
       // Huge tempest giant clad in slate-cobalt armor, cloud pauldrons, spinning brass astrolabe & lightning greatsword.
       parts.hoverAmp = 0.025;
-      const skin = b.mat({ color: '#4c668a', emissive: '#142648', emissiveIntensity: 0.32, roughness: 0.56 });
-      const armor = b.mat({ color: '#24304c', roughness: 0.38, metalness: 0.72 });
+      const fire = form === 'fireGiant';
+      const skin = b.mat({
+        color: fire ? '#67322c' : '#4c668a',
+        emissive: fire ? '#ab280d' : '#142648',
+        emissiveIntensity: 0.32,
+        roughness: 0.56,
+      });
+      const armor = b.mat({ color: fire ? '#30212a' : '#24304c', roughness: 0.38, metalness: 0.72 });
       const brass = b.mat({
         color: '#d8ae48',
         emissive: '#78500e',
@@ -121,8 +128,9 @@ export function createWave2cBossCharacter(
         roughness: 0.28,
         metalness: 0.84,
       });
-      const cloud = b.mat({ color: '#dce8f6', roughness: 0.92 });
-      const bolt = b.mat({ color: '#e6ffff', emissive: '#38dcff', emissiveIntensity: 2.15 });
+      const cloud = b.mat({ color: fire ? '#db461a' : '#dce8f6', roughness: 0.92 });
+      const glow = fire ? '#ff4a0d' : '#38dcff';
+      const bolt = b.mat({ color: fire ? '#ffd65d' : '#e6ffff', emissive: glow, emissiveIntensity: 2.15 });
 
       b.mesh(body, 'torso', new THREE.BoxGeometry(1.38, 1.44, 0.96), skin, [0, 2.02, 0]);
       b.mesh(body, 'cuirass', new THREE.BoxGeometry(1.44, 0.92, 1.02), armor, [0, 2.12, 0.02]);
@@ -200,7 +208,7 @@ export function createWave2cBossCharacter(
           [0, 0, s * -0.25],
         );
       }
-      parts.halo = addRuneRing(b, model, 1.24, '#38dcff', '#ffe066');
+      parts.halo = addRuneRing(b, model, 1.24, glow, '#ffe066');
       break;
     }
 
@@ -358,27 +366,28 @@ export function createWave2cBossCharacter(
       // Colossal Adult Crimson Dragon: massive swept wings, gilded belly armor, roaring horned skull & spiked tail mace.
       parts.hoverAmp = 0.055;
       parts.wingSpeed = 1.45;
-      const crimson = b.mat({
-        color: '#8f1618',
-        emissive: '#3e0608',
+      const gold = form === 'adultGoldDragon';
+      const scales = b.mat({
+        color: gold ? '#dfa12b' : '#8f1618',
+        emissive: gold ? '#8f5010' : '#3e0608',
         emissiveIntensity: 0.36,
         roughness: 0.42,
         metalness: 0.36,
       });
-      const darkScale = b.mat({ color: '#4c0c14', roughness: 0.5, metalness: 0.38 });
-      const belly = b.mat({ color: '#d49238', roughness: 0.38, metalness: 0.56 });
-      const horn = b.mat({ color: '#1b141a', roughness: 0.32, metalness: 0.55 });
+      const darkScale = b.mat({ color: gold ? '#94521a' : '#4c0c14', roughness: 0.5, metalness: 0.38 });
+      const belly = b.mat({ color: gold ? '#ffec9c' : '#d49238', roughness: 0.38, metalness: 0.56 });
+      const horn = b.mat({ color: gold ? '#ffdd7d' : '#1b141a', roughness: 0.32, metalness: 0.55 });
       const magma = b.mat({ color: '#fff0a4', emissive: '#ff4e10', emissiveIntensity: 2.1 });
       const wingMat = b.mat({
-        color: '#be2218',
-        emissive: '#ff4810',
+        color: gold ? '#ffcf53' : '#be2218',
+        emissive: gold ? '#b76219' : '#ff4810',
         emissiveIntensity: 0.85,
         side: THREE.DoubleSide,
       });
 
       // Massive barrel dragon torso & golden underbelly plates
-      b.mesh(body, 'torso', new THREE.BoxGeometry(1.42, 1.16, 2.38), crimson, [0, 1.48, 0]);
-      b.mesh(body, 'chest', new THREE.DodecahedronGeometry(0.84, 0).scale(1.06, 0.92, 1.12), crimson, [0, 1.62, 0.92]);
+      b.mesh(body, 'torso', new THREE.BoxGeometry(1.42, 1.16, 2.38), scales, [0, 1.48, 0]);
+      b.mesh(body, 'chest', new THREE.DodecahedronGeometry(0.84, 0).scale(1.06, 0.92, 1.12), scales, [0, 1.62, 0.92]);
       b.mesh(body, 'belly', new THREE.BoxGeometry(1.18, 0.36, 2.18), belly, [0, 0.92, 0.04]);
       b.mesh(body, 'throat-glow', new THREE.OctahedronGeometry(0.28, 0).scale(1.1, 0.9, 1.1), magma, [0, 1.66, 1.56]);
 
@@ -401,7 +410,7 @@ export function createWave2cBossCharacter(
         [-0.78, -0.82],
         [0.78, -0.82],
       ] as const) {
-        b.mesh(body, `thigh-${lx}-${lz}`, new THREE.BoxGeometry(0.42, 0.82, 0.5), crimson, [lx, 0.82, lz]);
+        b.mesh(body, `thigh-${lx}-${lz}`, new THREE.BoxGeometry(0.42, 0.82, 0.5), scales, [lx, 0.82, lz]);
         b.mesh(body, `shin-${lx}-${lz}`, new THREE.BoxGeometry(0.32, 0.62, 0.34), darkScale, [lx, 0.34, lz + 0.04]);
         b.mesh(body, `talon-${lx}-${lz}`, new THREE.BoxGeometry(0.42, 0.14, 0.56), horn, [lx, 0.07, lz + 0.16]);
       }
@@ -434,8 +443,8 @@ export function createWave2cBossCharacter(
       head.position.set(0, 2.28, 1.36);
       body.add(head);
       parts.head = head;
-      b.mesh(head, 'neck', new THREE.BoxGeometry(0.62, 0.78, 0.78), crimson, [0, -0.22, -0.18], [0.46, 0, 0]);
-      b.mesh(head, 'skull', new THREE.BoxGeometry(0.72, 0.52, 0.98), crimson, [0, 0.42, 0.34]);
+      b.mesh(head, 'neck', new THREE.BoxGeometry(0.62, 0.78, 0.78), scales, [0, -0.22, -0.18], [0.46, 0, 0]);
+      b.mesh(head, 'skull', new THREE.BoxGeometry(0.72, 0.52, 0.98), scales, [0, 0.42, 0.34]);
       b.mesh(head, 'snout', new THREE.BoxGeometry(0.48, 0.32, 0.74), darkScale, [0, 0.32, 0.96]);
       b.mesh(head, 'jaw', new THREE.BoxGeometry(0.46, 0.2, 0.86), belly, [0, 0.04, 0.72], [0.28, 0, 0]);
       b.mesh(head, 'maw-glow', new THREE.BoxGeometry(0.32, 0.14, 0.48), magma, [0, 0.16, 0.78]);
@@ -469,11 +478,11 @@ export function createWave2cBossCharacter(
       tail.position.set(0, 1.32, -1.16);
       body.add(tail);
       parts.tail = tail;
-      b.mesh(tail, 'tail-base', new THREE.BoxGeometry(0.76, 0.62, 1.18), crimson, [0, -0.08, -0.56]);
+      b.mesh(tail, 'tail-base', new THREE.BoxGeometry(0.76, 0.62, 1.18), scales, [0, -0.08, -0.56]);
       b.mesh(tail, 'tail-mid', new THREE.BoxGeometry(0.5, 0.42, 1.12), darkScale, [0, -0.18, -1.58]);
       b.mesh(tail, 'tail-tip', new THREE.ConeGeometry(0.24, 1.24, 5).rotateX(-Math.PI / 2), horn, [0, -0.2, -2.56]);
       b.mesh(tail, 'tail-mace', new THREE.OctahedronGeometry(0.28, 0).scale(1.1, 0.55, 1.6), magma, [0, -0.2, -3.14]);
-      parts.halo = addRuneRing(b, model, 1.48, '#ff3412', '#ffd44c');
+      parts.halo = addRuneRing(b, model, 1.48, gold ? '#fff1aa' : '#ff3412', '#ffd44c');
       break;
     }
   }

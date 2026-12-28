@@ -23,11 +23,12 @@ import { type ContentBundle, DEFAULT_HOUSE_RULES, type HouseRules, type MapDef }
 import { Glyph, type Translate } from '@luprodo/ui';
 import { type ReactNode, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { assetUrl } from '../baseUrl';
-import { appContent, appT, creatureName, portraitUrl } from '../content';
+import { appContent, appT, creatureName } from '../content';
 import { wt } from '../i18n/waveFeaturesLoc';
 import { CUSTOM_MAPS_KEY } from '../mapEditor/customMapsStorage';
 import { type AtmospherePreset, type Lang, PRESETS, type RoomInvite } from '../url';
 import { ArenaArt } from './ArenaArt';
+import { portraitUrl } from './battlePortrait';
 import { localBattleContent } from './customArenas';
 import { fieldLoc } from './fieldLoc';
 import {

@@ -33,6 +33,7 @@ import {
   defaultSpellSlotLevel,
   equippedItem,
   featuresOf,
+  hasBeastSpells,
   pactSlotSpec,
   templateOf,
 } from '../queries/creature';
@@ -153,6 +154,40 @@ function scaleOutcomes(def: ActionDef, dice: string): ActionDef {
   };
 }
 
+/** Build a curated Wish variant from a catalog spell. Payment and declaration remain a single IX-circle cast. */
+export function wishDuplicateVariant(
+  spell: ActionDef,
+  level = spell.spell?.level,
+): NonNullable<ActionDef['variants']>[number] {
+  if (
+    !spell.spell ||
+    spell.economy === 'reaction' ||
+    level === undefined ||
+    !Number.isInteger(level) ||
+    level < spell.spell.level ||
+    level > 8
+  )
+    throw new RangeError(`Invalid Wish duplicate: ${spell.id}`);
+  const { targeting, resolution, outcomes, tags } = scaleSpell(spell, level);
+  return {
+    id: spell.id,
+    name: spell.name,
+    patch: {
+      targeting,
+      resolution,
+      outcomes,
+      tags: tags.filter((tag) => tag !== 'cantrip'),
+      spell: {
+        school: 'conjuration',
+        components: ['V'],
+        level: 9,
+        duration: spell.spell.duration,
+        concentration: spell.spell.concentration,
+      },
+    },
+  };
+}
+
 /** Уровень, на котором сотворено заклинание или потрачена ячейка (включая Eldritch Smite). */
 export function castLevel(def: ActionDef, slotLevel: number | undefined): number | undefined {
   if (def.spell) return slotLevel ?? def.spell.level;
@@ -175,7 +210,16 @@ export function effectiveAction(
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
   const spellCircle = def.spell?.level;
-  if ((spellCircle === 6 || spellCircle === 7 || spellCircle === 8) && actor.mysticArcanum?.[spellCircle] === def.id)
+  if (
+    (spellCircle === 1 || spellCircle === 2) &&
+    actor.spellMastery?.[spellCircle] === def.id &&
+    (opts.slotLevel ?? spellCircle) === spellCircle
+  )
+    def = { ...def, costs: (def.costs ?? []).filter((cost) => cost.res !== 'spellSlot') };
+  if (
+    (spellCircle === 6 || spellCircle === 7 || spellCircle === 8 || spellCircle === 9) &&
+    actor.mysticArcanum?.[spellCircle] === def.id
+  )
     def = { ...def, costs: [{ res: `mysticArcanum${spellCircle}`, amount: 1 }] };
   if (def.id === 'arcaneEye' && actor.features.includes('visionsOfDistantRealms')) def = { ...def, costs: [] };
   if (def.id === 'wildResurgence' && (!opts.variant || opts.variant === 'lowest')) {
@@ -243,24 +287,7 @@ export function effectiveAction(
     def.id === 'huntersMark' ? 'huntersMarkFree' : def.id === 'divineSmite' ? 'paladinsSmiteFree' : undefined;
   if (free && (actor.resources[free]?.current ?? 0) > 0 && (opts.slotLevel ?? 1) === 1)
     def = { ...def, costs: [{ res: free, amount: 1 }] };
-  if (spell && spell.level > 0 && opts.slotLevel !== undefined && opts.slotLevel > spell.level) {
-    const extra = opts.slotLevel - spell.level;
-    const per = spell.upcast?.perSlotAbove;
-    if (typeof per?.damageDice === 'string') def = scaleOutcomes(def, scaleDice(per.damageDice, extra));
-    if (per?.targets !== undefined && def.targeting.type === 'creature') {
-      const add = Number(per.targets) * extra;
-      def = { ...def, targeting: { ...def.targeting, count: { sum: [def.targeting.count ?? 1, add] } } };
-    }
-    const radiusPerSlot = per?.radius ?? (def.id === 'confusion' ? 5 : undefined);
-    if (radiusPerSlot !== undefined && def.targeting.type === 'area') {
-      const addFt =
-        typeof radiusPerSlot === 'number' ? radiusPerSlot * extra : Number.parseFloat(String(radiusPerSlot)) * extra;
-      if (Number.isFinite(addFt) && addFt > 0) {
-        const nextM = toMeters(def.targeting.size) + toMeters({ ft: addFt });
-        def = { ...def, targeting: { ...def.targeting, size: { m: nextM } } };
-      }
-    }
-  }
+  if (opts.slotLevel !== undefined) def = scaleSpell(def, opts.slotLevel);
   if (spell && spell.level === 0 && spell.cantripScaling) {
     const lvl = characterLevel(actor);
     const tiers = spell.cantripScaling.at.filter((at) => lvl >= at).length;
@@ -282,6 +309,29 @@ export function effectiveAction(
     actor,
     opts.slotLevel,
   );
+}
+
+function scaleSpell(def: ActionDef, level: number): ActionDef {
+  const spell = def.spell;
+  if (spell && spell.level > 0 && level > spell.level) {
+    const extra = level - spell.level;
+    const per = spell.upcast?.perSlotAbove;
+    if (typeof per?.damageDice === 'string') def = scaleOutcomes(def, scaleDice(per.damageDice, extra));
+    if (per?.targets !== undefined && def.targeting.type === 'creature') {
+      const add = Number(per.targets) * extra;
+      def = { ...def, targeting: { ...def.targeting, count: { sum: [def.targeting.count ?? 1, add] } } };
+    }
+    const radiusPerSlot = per?.radius ?? (def.id === 'confusion' ? 5 : undefined);
+    if (radiusPerSlot !== undefined && def.targeting.type === 'area') {
+      const addFt =
+        typeof radiusPerSlot === 'number' ? radiusPerSlot * extra : Number.parseFloat(String(radiusPerSlot)) * extra;
+      if (Number.isFinite(addFt) && addFt > 0) {
+        const nextM = toMeters(def.targeting.size) + toMeters({ ft: addFt });
+        def = { ...def, targeting: { ...def.targeting, size: { m: nextM } } };
+      }
+    }
+  }
+  return def;
 }
 
 // Extra action is restricted, never a second spell or a full Extra Attack sequence.
@@ -796,6 +846,23 @@ export function validateAction(
   const safeTargets = targets ?? {};
   const targetId = safeTargets.entities?.[0];
   const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
+  const split = safeTargets.healing;
+  if (split !== undefined) {
+    const mass = def.outcomes.always?.find((e) => e.e === 'massHeal');
+    const ids = safeTargets.entities ?? [];
+    if (
+      !mass ||
+      def.targeting.type !== 'creature' ||
+      !split ||
+      typeof split !== 'object' ||
+      Array.isArray(split) ||
+      new Set(ids).size !== ids.length ||
+      !Object.keys(split).length ||
+      Object.entries(split).some(([id, hp]) => !ids.includes(id) || !Number.isSafeInteger(hp) || hp <= 0) ||
+      Object.values(split).reduce((sum, hp) => sum + hp, 0) > (mass.pool ?? 700)
+    )
+      reasons.push({ code: 'invalidTarget' });
+  }
   reasons.push(...capReasons(state, c, def, safeTargets, content, opts.variant));
   if (def.id === 'holyBurst' && !holyWeaponBearer(state, c.id)) reasons.push({ code: 'invalidTarget' });
   reasons.push(...cunningStrikePrepareReasons(c, def.id, content));
@@ -815,7 +882,9 @@ export function validateAction(
     reasons.push({ code: 'actionUnavailable', params: { action: def.id } });
   if (def.id === 'psychicVeil') reasons.push(...psychicVeilCostReasons(c));
   if (source?.via === 'item') reasons.push(...itemChargeReasons(state, source.itemId, content));
-  const arcanumCircle = ([6, 7, 8] as const).find((circle) => c.mysticArcanum?.[circle] === def.id);
+  if (opts.slotLevel !== undefined && (!Number.isInteger(opts.slotLevel) || opts.slotLevel < 1 || opts.slotLevel > 9))
+    reasons.push({ code: 'actionUnavailable', params: { action } });
+  const arcanumCircle = ([6, 7, 8, 9] as const).find((circle) => c.mysticArcanum?.[circle] === def.id);
   if (
     opts.slotLevel !== undefined &&
     (def.id === 'divineIntervention' || (arcanumCircle !== undefined && opts.slotLevel !== arcanumCircle))
@@ -879,9 +948,11 @@ export function validateAction(
     c.concentration &&
     content.actions[c.concentration.actionId]?.spell;
   if (magicalAction(def) || repeatsSpell) {
-    const moon =
-      featuresOf(c, content).includes('circleForms') &&
-      ['cureWounds', 'moonbeam', 'starryWisp', 'conjureAnimals', 'fountOfMoonlight'].includes(def.id);
+    const features = featuresOf(c, content);
+    const beastCasting =
+      hasBeastSpells(c, content) ||
+      (features.includes('circleForms') &&
+        ['cureWounds', 'moonbeam', 'starryWisp', 'conjureAnimals', 'fountOfMoonlight'].includes(def.id));
     if (inNullField(state, c.pos, c.size)) reasons.push({ code: 'spellBlockedAntimagic' });
     else if (statuses.has('befuddlement')) reasons.push({ code: 'spellBlockedBefuddled' });
     else if (statuses.has('rage') && def.spell) reasons.push({ code: 'spellBlockedRage' });
@@ -890,7 +961,7 @@ export function validateAction(
         ({ mod, source }) =>
           mod.m === 'block' &&
           mod.what === 'spellcasting' &&
-          !(moon && source.kind === 'status' && source.id === 'wildShape'),
+          !(beastCasting && source.kind === 'status' && source.id === 'wildShape'),
       )
     )
       reasons.push({ code: 'spellcastingBlocked' });
@@ -1016,9 +1087,27 @@ export function validateAction(
     )
       reasons.push({ code: 'invalidPoint' });
   }
-  reasons.push(...targetReasons(state, c, def, weapon, safeTargets, content, view));
+  const area = def.targeting;
+  if (area.type === 'area' && area.maxPoints && area.origin === 'point') {
+    const points = areaPoints(safeTargets);
+    if (!points.length || points.length > area.maxPoints) reasons.push({ code: 'invalidPoint' });
+    else
+      for (const point of points) {
+        if (!point || ![point.x, point.y, point.z].every(Number.isFinite)) reasons.push({ code: 'invalidPoint' });
+        else reasons.push(...targetReasons(state, c, def, weapon, { point }, content, view));
+      }
+  } else reasons.push(...targetReasons(state, c, def, weapon, safeTargets, content, view));
   const deduped = dedupeReasons(reasons);
   return { ok: deduped.length === 0, reasons: deduped };
+}
+
+/** Accept points alone or a primary point followed by additional centers. */
+export function areaPoints(targets: TargetSpec): Vec3[] {
+  const points = targets.points ?? [];
+  const p = targets.point;
+  if (!Array.isArray(points)) return [];
+  if (!p || (points[0]?.x === p.x && points[0]?.y === p.y && points[0]?.z === p.z)) return points;
+  return [p, ...points];
 }
 
 export function charged(state: GameState, actor: Creature, target?: Creature): boolean {
@@ -1118,7 +1207,7 @@ function targetReasons(
       if (def.spell?.school === 'divination' && activeStatusIds(tc, content, state).has('mindBlank'))
         out.push({ code: 'mindBlankImmune', params: { target: id } });
       if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
-      if (def.id === 'polymorph') {
+      if (def.id === 'polymorph' || def.id === 'truePolymorph') {
         if (tc.hp.current <= 0) out.push({ code: 'invalidTarget', params: { target: id } });
         const polyFx = [...(def.outcomes.always ?? []), ...(def.outcomes.onSaveFail ?? [])].find(
           (e): e is Extract<Effect, { e: 'applyStatus' }> => e.e === 'applyStatus' && e.status === 'polymorph',

@@ -48,6 +48,7 @@ const targetingUnion = z.union([
     size: DistanceSchema,
     width: DistanceSchema.optional(),
     origin: z.enum(['self', 'point']),
+    maxPoints: z.number().int().min(1).max(4).optional(),
     range: DistanceSchema.optional(),
     filter: ConditionSchema.optional(),
   }),
@@ -58,7 +59,12 @@ export const TargetingSchema: z.ZodType<Targeting> = targetingUnion;
 export type TargetingSchemaOutput = z.output<typeof targetingUnion>;
 
 const actionResolutionUnion = z.union([
-  z.strictObject({ kind: z.literal('attack'), attack: z.enum(ATTACK_KINDS) }),
+  z.strictObject({
+    kind: z.literal('attack'),
+    attack: z.enum(ATTACK_KINDS),
+    critMin: z.number().int().min(2).max(20).optional(),
+    critDiceMultiplier: z.number().int().min(2).max(3).optional(),
+  }),
   z.strictObject({
     kind: z.literal('save'),
     ability: AbilitySchema,

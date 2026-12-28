@@ -21,11 +21,14 @@ const WEAPON_DAMAGE: Effect = {
 import { apexActions, apexCreatures, apexFeatures, apexStatuses } from './apex';
 import { bossActions, bosses, bossFeatures, bossStatuses } from './bosses';
 import { eliteActions, elites } from './elites';
+import { mythicActions, mythicCreatures, mythicFeatures } from './mythic18';
+import { mythicLoc } from './mythic18Loc';
 
 const actions: ActionDef[] = [
   ...eliteActions,
   ...bossActions,
   ...apexActions,
+  ...mythicActions,
   A.action('poisonStrike', {
     icon: 'melee-attack',
     tags: ['attack', 'weapon', 'harmful'],
@@ -92,6 +95,7 @@ const creatures: CreatureTemplate[] = [
   ...elites,
   ...bosses,
   ...apexCreatures,
+  ...mythicCreatures,
   // Гоблин-лучник (ПО 1/4): КД 14 (кожаный доспех + Лов +3), 10 хитов (3d6), проворный отход.
   A.creature('goblinArcher', {
     kind: 'monster',
@@ -476,6 +480,7 @@ export const original: ContentPack = {
     features: [
       ...bossFeatures,
       ...apexFeatures,
+      ...mythicFeatures,
       A.feature('echoingSanctuary', {
         origin: 'subclass',
         aura: {
@@ -567,5 +572,5 @@ export const original: ContentPack = {
     ],
     creatures,
   },
-  loc: { ru: { ...ru, ...apexRu }, en: { ...en, ...apexEn } },
+  loc: { ru: { ...ru, ...apexRu, ...mythicLoc.ru }, en: { ...en, ...apexEn, ...mythicLoc.en } },
 };

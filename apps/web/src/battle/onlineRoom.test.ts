@@ -365,7 +365,7 @@ describe('hostless battle room', () => {
     await flush();
     const lockDraft = createDefaultDraft('warlock', appContent(), { level: 16 });
     const wizDraft = createDefaultDraft('wizard', appContent(), { level: 16 });
-    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...wizDraft, level: 17 }));
+    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...wizDraft, level: 19 }));
     await flush();
     expect(lobby(host).config).toEqual(config);
     const lockSlot = makeCustomSlot(config, 'alpha', lockDraft);

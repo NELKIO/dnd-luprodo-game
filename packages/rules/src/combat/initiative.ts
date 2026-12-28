@@ -4,6 +4,7 @@ import { applyHealing } from '../effects/life';
 import { emit } from '../events/emit';
 import { abilityMod } from '../math/abilities';
 import { resourceDieEntry } from '../math/values';
+import { hasDirectTag } from '../modifiers/collect';
 import { chooseFeature } from '../pipeline/decisions';
 import { addUsage, canPay, featuresOf, newTurnState, resetUsage, spend, usageOf } from '../pipeline/economy';
 import { runOp } from '../pipeline/resolve';
@@ -80,7 +81,15 @@ export function initiativeIn(s: GameState, session: Session, opts: InitiativeOpt
     const c = s.entities[id];
     return c && !c.summon && c.life.state !== 'dead' && !c.fled;
   });
-  const surprise = ids.filter((id) => opts.surprised?.includes(id));
+  const surprise = ids.filter((id) => {
+    const c = s.entities[id];
+    return (
+      opts.surprised?.includes(id) &&
+      c &&
+      !activeStatusIds(c, content, s).has('foresight') &&
+      !hasDirectTag(s, c, content, 'surpriseImmunity')
+    );
+  });
   if (!ids.length) reject('noCombatants');
   const def = content.maps[s.mapId]?.field;
   const weather = opts.field?.weather ?? def?.weather;

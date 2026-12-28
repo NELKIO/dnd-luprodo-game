@@ -2,6 +2,9 @@
   "name": "@luprodo/rules",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "vitest run --root ../.. packages/rules/test"
+  },
   "main": "src/index.ts",
   "types": "src/index.ts"
 }

@@ -20,6 +20,7 @@ import { breakMentalPrison } from '../combat/curses6';
 import { dragFactor, dragPath, heldBy, releaseGrapples } from '../combat/grapple';
 import { pulseGuardians } from '../combat/guardians';
 import { hazardEntries, runHazard, syncVoidBlindness, touchesHazard } from '../combat/hazards';
+import { checkTimeStopMove, interruptTimeStop } from '../combat/timeStop';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
@@ -401,6 +402,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       }
     }
     c.pos = { ...end };
+    checkTimeStopMove(draft, c.id, seg);
     syncVoidBlindness(draft, c, content, out);
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });
     breakMentalPrison(draft, c.id, content, out, session.hooks());
@@ -415,6 +417,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
         dest = forced.at(-1);
       if (!dest) continue;
       target.pos = { ...dest };
+      interruptTimeStop(draft, c.id, id);
       syncVoidBlindness(draft, target, content, out);
       emit(draft, out, { t: 'moved', actor: id, path: forced, kind: 'forced', cost: 0 });
       breakMentalPrison(draft, id, content, out, session.hooks());

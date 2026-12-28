@@ -19,6 +19,58 @@ import {
 import { isImmune } from '@luprodo/rules/src/statuses/apply';
 import { actionIds } from '../rulesAdapter';
 
+/** A target caught in multiple impacts is still damaged only once. Stable insertion order breaks ties. */
+export function meteorPlan(impacts: { point: Vec3; values: Map<string, number> }[], limit: number) {
+  const points: Vec3[] = [];
+  const hit = new Set<string>();
+  let score = 0;
+  while (points.length < limit) {
+    let best: (typeof impacts)[number] | undefined;
+    let gain = 0;
+    for (const impact of impacts) {
+      let value = 0;
+      for (const [id, weight] of impact.values) if (!hit.has(id)) value += weight;
+      if (value > gain) {
+        gain = value;
+        best = impact;
+      }
+    }
+    if (!best) break;
+    points.push(best.point);
+    for (const id of best.values.keys()) hit.add(id);
+    score += gain;
+  }
+  return { points, score, count: hit.size };
+}
+
+/** Reserve a point for every casualty before distributing the rest by urgency. */
+export function ninthHealingPlan(state: GameState, content: ContentBundle, allies: Creature[], massPool?: number) {
+  const patients = allies
+    .map((c) => {
+      const missing = c.hp.max - c.hp.current;
+      const disabled =
+        !massPool &&
+        ['stunned', 'paralyzed', 'charmed', 'frightened', 'poisoned'].some((id) =>
+          activeStatusIds(c, content, state).has(id),
+        );
+      const urgency = (c.hp.current === 0 ? 160 : missing >= c.hp.max * 0.65 ? 60 : 0) + (disabled ? 85 : 0);
+      return { c, missing, urgency };
+    })
+    .filter((p) => p.missing > 0 || p.urgency > 0)
+    .sort((a, b) => b.urgency - a.urgency || b.missing - a.missing);
+  const picked = patients.slice(0, massPool ?? 1);
+  let remaining = massPool ?? Infinity;
+  const healing: Record<string, number> = {};
+  let score = 0;
+  for (const [i, p] of picked.entries()) {
+    const amount = Math.min(remaining - (picked.length - 1 - i), p.missing);
+    remaining -= amount;
+    healing[p.c.id] = amount;
+    score += amount * 1.4 + p.urgency;
+  }
+  return { targets: { entities: picked.map((p) => p.c.id), ...(massPool ? { healing } : {}) }, score };
+}
+
 /** A granted repeat (e.g. Sunbeam) has no slot cost or spell declaration of its own. */
 export function spellLevelOf(actor: Creature, def: ActionDef, content: ContentBundle): number | undefined {
   const level = spellCircle(def);
@@ -32,7 +84,7 @@ export function spellLevelOf(actor: Creature, def: ActionDef, content: ContentBu
 
 export function arcanumCost(actor: Creature, def: ActionDef): string | undefined {
   const circle = def.spell?.level;
-  if ((circle === 6 || circle === 7 || circle === 8) && actor.mysticArcanum?.[circle] === def.id) {
+  if ((circle === 6 || circle === 7 || circle === 8 || circle === 9) && actor.mysticArcanum?.[circle] === def.id) {
     return `mysticArcanum${circle}`;
   }
   return undefined;
@@ -197,6 +249,7 @@ export function isCasterThreat(
     const spellLevel = def.spell?.level;
     if (spellLevel === undefined) return false;
     if (filter && !filter(def, spellLevel)) return false;
+    if (c.spellMastery && Object.values(c.spellMastery).includes(id)) return true;
     const pool = arcanumCost(c, def);
     if (pool) return (c.resources[pool]?.current ?? 0) > 0;
     return (

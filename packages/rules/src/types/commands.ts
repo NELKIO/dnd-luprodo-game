@@ -8,6 +8,8 @@ import type { EquipSlot, GameState } from './state';
 
 export interface TargetSpec {
   entities?: EntityId[];
+  /** Optional Mass Heal split. Omitted recipients get zero; omit the map for selection-order healing. */
+  healing?: Record<EntityId, number>;
   point?: Vec3;
   points?: Vec3[];
   /** Optional direction/destination for an immediate Cunning Strike withdrawal. */
@@ -33,7 +35,8 @@ export interface LevelUpChoice {
   elementalFuryId?: string;
   elementalAffinityId?: string;
   invocationIds?: string[];
-  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
+  mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
+  spellMastery?: Record<1 | 2, ActionId>;
   maneuverIds?: string[];
   metamagicIds?: string[];
   cantrips?: string[];

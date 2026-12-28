@@ -1,6 +1,5 @@
 import {
   type CharacterDraft,
-  compileDraftToUnit,
   type computeCharacterPreview,
   healingFormula,
   levelOptions,
@@ -25,6 +24,7 @@ export interface SheetLimits {
   hitDie: number;
   con: number;
   pools: Pool[];
+  spellMastery?: CharacterDraft['spellMastery'];
   sorcerousRestoration: boolean;
   resourceful: boolean;
   pact: boolean;
@@ -36,18 +36,17 @@ export function sheetLimits(content: ContentBundle, draft: CharacterDraft, previ
     max > 0 ? [{ id: `slot${i + 1}`, circle: i + 1, max, short: pact ? max : 0 }] : [],
   );
   const has = (id: string) => preview.features.includes(id);
-  const { template } = compileDraftToUnit(draft, content);
   for (const relic of selectedRelics(draft.magicItems)) {
     if (relic.charges) pools.push({ id: relicKey(relic.id), max: relic.charges, short: 0, relic });
   }
-  for (const [id, pool] of Object.entries(template.resources ?? {})) {
-    if (id === 'spellSlot' || id === 'heroicInspiration' || !pool?.max) continue;
+  for (const [id, max] of Object.entries(preview.resourceMax)) {
+    if (id === 'heroicInspiration' || !max) continue;
     const def = content.resources[id];
     const full =
       def?.recharge === 'shortRest' ||
       (id === 'bardicInspiration' && has('fontOfInspiration')) ||
       (id === 'wardingFlare' && has('improvedWardingFlare'));
-    pools.push({ id, max: pool.max, short: full ? pool.max : (def?.shortRestRestore ?? 0) });
+    pools.push({ id, max, short: full ? max : (def?.shortRestRestore ?? 0) });
   }
   return {
     maxHp: preview.maxHp,
@@ -55,8 +54,9 @@ export function sheetLimits(content: ContentBundle, draft: CharacterDraft, previ
     hitDie: cls?.hitDie ?? 8,
     con: preview.mods.con,
     pools,
+    spellMastery: preview.spellMastery,
     sorcerousRestoration: has('sorcerousRestoration'),
-    resourceful: Boolean(template.resources?.heroicInspiration?.max),
+    resourceful: Boolean(preview.resourceMax.heroicInspiration),
     pact,
   };
 }

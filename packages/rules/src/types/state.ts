@@ -79,7 +79,8 @@ export interface Creature {
   resilientAbility?: Ability;
   telekineticAbility?: Ability;
   spellbook?: (ActionId | ReactionId)[];
-  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
+  mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
+  spellMastery?: Record<1 | 2, ActionId>;
   preparedSpells?: (ActionId | ReactionId)[];
   fled?: boolean;
   name: LocKeyOrText;
@@ -199,6 +200,8 @@ export interface PropState {
 }
 
 export interface HazardInstance {
+  /** Next ownerTurnStages index. */
+  stage?: number;
   /** Shadow Arts, not ordinary Darkness cast by the same creature. */
   ownerShadowSight?: boolean;
   spellLevel?: number;
@@ -263,6 +266,8 @@ export interface TurnState {
 }
 
 export interface CombatState {
+  /** Time Stop: remaining starts, excluding the current turn. Zero means the last extra turn is active. */
+  extraTurns?: { actorId: EntityId; remaining: number; origin?: Vec3 };
   field?: FieldState;
   encounterId?: string;
   round: number;

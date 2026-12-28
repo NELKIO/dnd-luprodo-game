@@ -32,6 +32,7 @@ import {
   footprintRadius,
   groundHeightAt,
   HIGH_GROUND_MIN_DELTA,
+  hasDirectTag,
   heightDelta,
   isAttackActionPart,
   isBanished,
@@ -52,7 +53,7 @@ import { insideCage, isCage } from '@luprodo/rules/src/combat/seventh';
 import { coverBonus } from '@luprodo/rules/src/pipeline/targets';
 import { canDisintegrateWall } from '@luprodo/rules/src/spatial/walls';
 import { isImmune } from '@luprodo/rules/src/statuses/apply';
-import { damageOf, healOf, saveFailChance } from '../client/common';
+import { damageComponentsOf, damageOf, healOf, saveFailChance } from '../client/common';
 import {
   actionIds,
   actionRange,
@@ -79,6 +80,8 @@ import {
   inAntimagic,
   isCasterThreat,
   isFlyingOrAirborne,
+  meteorPlan,
+  ninthHealingPlan,
   PRISMATIC_ELEMENTS,
   powerWordFortifyPlan,
   prismaticSprayExpectedValue,
@@ -101,6 +104,7 @@ import {
 } from './tactics';
 
 const VALUABLE_CONCENTRATION = new Set([
+  'bladeOfDisaster',
   'telekinesis',
   'mislead',
   'sunbeam',
@@ -344,7 +348,10 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle,
     let slotLevel: number | undefined;
     if (arcanum) {
       if (!actor.resources[arcanum]?.current) return;
-    } else if (def.costs?.some((c) => c.res === 'spellSlot')) {
+    } else if (
+      !Object.values(actor.spellMastery ?? {}).includes(def.id) &&
+      def.costs?.some((c) => c.res === 'spellSlot')
+    ) {
       const fixed = def.costs.find((c) => c.res === 'spellSlot')?.level;
       slotLevel = typeof fixed === 'number' ? fixed : lowestSlotLevel(actor, def.spell?.level ?? 1);
       if (slotLevel === undefined) return;
@@ -355,7 +362,12 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle,
       ...(slotLevel !== undefined ? { slotLevel } : {}),
       ...(itemId !== undefined ? { itemId } : {}),
     };
-    if (actionReasons(s, actor.id, def.id, content, opts, map).length > 0) return;
+    // A multi-impact spell has no primary point until the area planner picks one.
+    const requiresPoints = def.targeting.type === 'area' && def.targeting.maxPoints;
+    if (
+      actionReasons(s, actor.id, def.id, content, opts, map).some((r) => !(requiresPoints && r.code === 'invalidPoint'))
+    )
+      return;
     const role = classifyAction(s, actor, def, content, itemId);
     out.push({
       def,
@@ -372,6 +384,13 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle,
     if (!raw || raw.tags.includes('item')) continue;
 
     if (raw.variants && raw.variants.length > 0) {
+      // Avoid exploring every duplicated spell at every movement sample.
+      if (raw.id === 'wish') {
+        for (const id of ['restore', 'sunburst', 'disintegrate']) {
+          if (raw.variants.some((v) => v.id === id)) tryPush(raw, id);
+        }
+        continue;
+      }
       // Каждый режим снимает свой статус, меняет тип урона, форму зоны или цель контроля.
       if (
         raw.id === 'greaterRestoration' ||
@@ -578,7 +597,7 @@ function isSingleTargetControl(def: ActionDef, variant?: string): boolean {
     ].includes(def.id) ||
     def.id === 'banishment' ||
     ['powerWordStun', 'dominateMonster', 'maze'].includes(def.id) ||
-    (def.id === 'polymorph' && variant === 'sheep') ||
+    (['polymorph', 'truePolymorph'].includes(def.id) && variant === 'sheep') ||
     (def.id === 'resilientSphere' && variant === 'trap') ||
     def.id === 'dominateBeast' ||
     def.id === 'charmMonster'
@@ -841,6 +860,8 @@ function evaluateOffenseFrom(
           : simActor;
       if (!center) continue;
       let bestAoe: ScoredCandidate | null = null;
+      const meteors: Parameters<typeof meteorPlan>[0] = [];
+      const parts = damageComponentsOf(simS, content, actor.id, def, undefined, u.slotLevel);
       const seenAreas = new Set<string>();
       const hasControl = hasControlEffect(def);
       const dmg = damageOf(simS, content, actor.id, def, undefined, u.slotLevel);
@@ -865,7 +886,7 @@ function evaluateOffenseFrom(
           continue;
         }
         const hTargets: Creature[] = [];
-        let protectedLeft = protectedCount;
+        let protectedLeft = def.id === 'meteorSwarm' ? 0 : protectedCount;
         let alliesHit = 0;
         let forbiddenHit = false;
         for (const tid of area.targets) {
@@ -923,6 +944,7 @@ function evaluateOffenseFrom(
         let score = 0;
         let affected = 0;
 
+        const impact = new Map<string, number>();
         for (const target of freshTargets) {
           if (def.id === 'divineWord' && def.resolution.kind === 'save') {
             const hasLr = (target.resources.legendaryResistance?.current ?? 0) > 0;
@@ -963,7 +985,15 @@ function evaluateOffenseFrom(
             score += clampedDmg * 2.2 + ps.controlScore + focus(target, clampedDmg) * 0.65;
             continue;
           }
-          const factor = dmg ? damageFactor(simS, simActor, target, dmg.type, def.id, content) : 1;
+          const factor =
+            dmg && parts && parts.length > 1 && dmg.avg > 0
+              ? parts.reduce(
+                  (sum, p) => sum + p.avg * damageFactor(simS, simActor, target, p.type, def.id, content),
+                  0,
+                ) / dmg.avg
+              : dmg
+                ? damageFactor(simS, simActor, target, dmg.type, def.id, content)
+                : 1;
           if (!factor && !hasControl) continue;
           if (dmg && sleeping(target)) score -= 65;
           affected++;
@@ -998,12 +1028,16 @@ function evaluateOffenseFrom(
           }
           expected *= factor;
           if ((level ?? 0) >= 6) expected = Math.min(expected, target.hp.current);
-          score += expected * 2.2 + zoneControlBonus + focus(target, expected) * 0.65;
+          const value = expected * 2.2 + zoneControlBonus + focus(target, expected) * 0.65;
+          score += value;
+          if (def.id === 'meteorSwarm') impact.set(target.id, value - (sleeping(target) ? 65 : 0));
         }
         if (!affected) continue;
         if (def.id === 'sunbeam') score += 20;
         if (def.id === 'spiritGuardians' && affected >= 2) score += 18;
         if (def.id === 'thunderwave' && isPinnedInMelee(simActor, hostiles)) score += 22;
+        if (['cataclysmBreath', 'constellationNova', 'abyssalFirestorm'].includes(def.id))
+          score += affected >= 2 ? 35 : 5;
         if (def.id === 'crimsonFireBreath') score += affected >= 2 ? 24 : 14;
         if (def.id === 'lightningStrike') score += 12;
         if (
@@ -1039,12 +1073,27 @@ function evaluateOffenseFrom(
           if (!hitsAlly) hasSafeBurst = true;
         }
         if (forbiddenBurst || burstAllies.size) continue;
+        if (def.id === 'meteorSwarm' && spec.point) {
+          meteors.push({ point: spec.point, values: impact });
+          continue;
+        }
         if (hasSafeBurst) score += 12;
         score += bonusBonus - slotPenalty;
         if (difficulty === 'novice') score *= 0.65;
 
         if (!bestAoe || score > bestAoe.score) {
           bestAoe = { cmd: makeActionCmd(actor.id, u, spec), score, tag: `aoe:${def.id}` };
+        }
+      }
+      if (meteors.length) {
+        const plan = meteorPlan(meteors, t.maxPoints ?? 1);
+        const targets = { points: plan.points };
+        if (plan.count && validateAction(simS, actor.id, def.id, targets, u.opts, content, map).ok) {
+          bestAoe = {
+            cmd: makeActionCmd(actor.id, u, targets),
+            score: plan.score + (plan.count - 1) * 20 - slotPenalty,
+            tag: `aoe:${def.id}`,
+          };
         }
       }
       if (bestAoe && bestAoe.score > 0) out.push(bestAoe);
@@ -1753,6 +1802,34 @@ function evaluateOffenseFrom(
         return false;
       return true;
     });
+    if (def.id === 'psychicScream' && def.resolution.kind === 'save') {
+      const dc = dcOf(simS, actor.id, def.resolution.dc, content);
+      const entities: EntityId[] = [];
+      let score = -slotPenalty;
+      for (const c of eligible) {
+        if (entities.length >= count) break;
+        const fail = queries.saveFailureChance(simS, c.id, content, 'int', dc, 0, def.id, actor.id);
+        const damage = Math.min(
+          c.hp.current,
+          (dmgBase?.avg ?? 49) * (0.5 + 0.5 * fail) * damageFactor(simS, simActor, c, 'psychic', def.id, content),
+        );
+        const stun = content.statuses.stunned;
+        const control =
+          statusOf(c).has('stunned') || (stun && isImmune(simS, c.id, stun, content))
+            ? 0
+            : fail * (c.resources.legendaryResistance?.current ? 10 : 52);
+        if (
+          !(damage || control) ||
+          !validateAction(simS, actor.id, def.id, { entities: [...entities, c.id] }, u.opts, content, map).ok
+        )
+          continue;
+        entities.push(c.id);
+        score += damage * 2.2 + control + focus(c, damage) * 0.5;
+      }
+      if (entities.length && score > 0)
+        out.push({ cmd: makeActionCmd(actor.id, u, { entities }), score, tag: `aoe:${def.id}` });
+      continue;
+    }
     const jumpValue = (c: Creature) => {
       if (def.resolution.kind !== 'save') return 0;
       const fail = saveFailChance(
@@ -1866,7 +1943,7 @@ function evaluateOffenseFrom(
         else if (def.id === 'eyeRayFear') extraScore += fail * (hasLr ? 18 : 36);
         else if (def.id === 'banishment') {
           extraScore += fail * (36 + Math.min(20, target.hp.max * 0.25) + (disruption(target, difficulty) ? 14 : 0));
-        } else if (def.id === 'polymorph' && u.variant === 'sheep') {
+        } else if (['polymorph', 'truePolymorph'].includes(def.id) && u.variant === 'sheep') {
           extraScore += fail * (40 + Math.min(24, target.hp.max * 0.3));
         } else if (def.id === 'resilientSphere' && u.variant === 'trap') {
           extraScore += fail * (32 + Math.min(18, target.hp.max * 0.2));
@@ -1927,6 +2004,25 @@ function evaluateOffenseFrom(
         // Avoid burning the sole VI/VII slot on overkill when a cheaper attack would finish the job.
         if ((level ?? 0) >= 6) expectedDmg = Math.min(expectedDmg, target.hp.current);
       }
+      if (def.id === 'powerWordKill') {
+        if (target.hp.current <= 100) {
+          if (
+            hasDirectTag(simS, target, content, 'deathImmunity') ||
+            hasDirectTag(simS, target, content, 'powerWordKillImmunity')
+          )
+            continue;
+          expectedDmg = target.hp.current;
+          extraScore += 225;
+        } else {
+          expectedDmg = Math.min(
+            target.hp.current,
+            78 * damageFactor(simS, simActor, target, 'psychic', def.id, content),
+          );
+          if (!expectedDmg) continue;
+        }
+      }
+      if (def.id === 'phylacteryDrain')
+        extraScore += Math.min(simActor.hp.max - simActor.hp.current, expectedDmg) * 1.5;
       if (def.id === 'powerWordStun') extraScore += 95;
       if (def.id === 'maze') extraScore += Math.max(30, 105 - 3 * target.abilities.int);
       if (def.id === 'mordenkainenSword') extraScore += 22;
@@ -2170,9 +2266,30 @@ export function scoreCandidates(
   const healActions = actions.filter((u) => u.role === 'heal' || u.def.id === 'helpRevive' || u.def.id === 'help');
   for (const u of healActions) {
     const def = u.def;
+    const slotPenalty = (u.slotLevel ?? 0) * 3;
+    if (def.id === 'wish' && u.variant === 'restore') {
+      const patients = healable.filter(
+        (c) => creatureDistance(actor, c) <= 18 && !spellBlocked(state, actor.pos, c, 9, content),
+      );
+      const { score } = ninthHealingPlan(state, content, patients, Infinity);
+      if (score > 120 && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok)
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: score - slotPenalty, tag: 'heal:wish' });
+      continue;
+    }
+    if (def.id === 'massHeal' || def.id === 'powerWordHeal') {
+      const patients = healable.filter(
+        (c) =>
+          !spellBlocked(state, actor.pos, c, 9, content) &&
+          validateAction(state, actorId, def.id, { entities: [c.id] }, u.opts, content, view).ok,
+      );
+      const mass = def.outcomes.always?.find((e) => e.e === 'massHeal');
+      const { targets, score } = ninthHealingPlan(state, content, patients, mass ? (mass.pool ?? 700) : undefined);
+      if (score >= 80 && validateAction(state, actorId, def.id, targets, u.opts, content, view).ok)
+        candidates.push({ cmd: makeActionCmd(actorId, u, targets), score: score - slotPenalty, tag: `heal:${def.id}` });
+      continue;
+    }
     const isReviveOnly = def.id === 'helpRevive' || def.id === 'help';
     const isBonus = def.economy === 'bonus';
-    const slotPenalty = (u.slotLevel ?? 0) * 3;
 
     if (def.targeting.type === 'self') {
       const hpRatio = actor.hp.current / Math.max(1, actor.hp.max);
@@ -2495,6 +2612,25 @@ export function scoreCandidates(
       }
       continue;
     }
+    if (def.id === 'foresight') {
+      for (const ally of allies) {
+        const targets = { entities: [ally.id] };
+        if (
+          ally.life.state !== 'alive' ||
+          activeStatusIds(ally, content, state).has('foresight') ||
+          spellBlocked(state, actor.pos, ally, 9, content) ||
+          !validateAction(state, actorId, def.id, targets, u.opts, content, view).ok
+        )
+          continue;
+        const score =
+          55 +
+          attacksPerAction(state, ally.id, content) * 16 +
+          (ally.concentration ? 10 : 0) -
+          (turn.actionUsed ? 8 : 0);
+        candidates.push({ cmd: makeActionCmd(actorId, u, targets), score, tag: `buff:${def.id}:${ally.id}` });
+      }
+      continue;
+    }
     if (
       def.id === 'mindBlank' &&
       hostiles.some((c) =>
@@ -2581,7 +2717,12 @@ export function scoreCandidates(
     }
 
     // Дружелюбный Полиморф (гигантская обезьяна / медведь): спасаем раненого союзника (HP <= 55%).
-    if (def.id === 'polymorph' && u.variant && u.variant !== 'sheep' && def.targeting.type === 'creature') {
+    if (
+      ['polymorph', 'truePolymorph'].includes(def.id) &&
+      u.variant &&
+      u.variant !== 'sheep' &&
+      def.targeting.type === 'creature'
+    ) {
       if (hasActiveConcentrationValue(state, actor) !== 'none') continue;
       const wounded = allies
         .filter(
@@ -2597,8 +2738,15 @@ export function scoreCandidates(
       if (targetAlly) {
         candidates.push({
           cmd: makeActionCmd(actorId, u, { entities: [targetAlly.id] }),
-          score: 74,
-          tag: `buff:polymorph:${u.variant}:${targetAlly.id}`,
+          score:
+            def.id === 'truePolymorph'
+              ? u.variant === 'adultRedDragon'
+                ? 155
+                : u.variant === 'stormGiant'
+                  ? 130
+                  : 110
+              : 74,
+          tag: `buff:${def.id}:${u.variant}:${targetAlly.id}`,
         });
       }
       continue;
@@ -2882,7 +3030,18 @@ export function scoreCandidates(
         }
         if (bestSummonPoint) {
           const slotLvl = u.slotLevel ?? def.spell?.level ?? 2;
-          const summonBase = slotLvl >= 6 ? 82 : slotLvl >= 5 ? 74 : slotLvl >= 4 ? 66 : slotLvl >= 3 ? 60 : 56;
+          const summonBase =
+            def.id === 'bladeOfDisaster'
+              ? 140
+              : slotLvl >= 6
+                ? 82
+                : slotLvl >= 5
+                  ? 74
+                  : slotLvl >= 4
+                    ? 66
+                    : slotLvl >= 3
+                      ? 60
+                      : 56;
           candidates.push({
             cmd: makeActionCmd(actorId, u, { point: bestSummonPoint }),
             score: summonBase - slotLvl * 2.5,
@@ -2896,7 +3055,14 @@ export function scoreCandidates(
     if (def.targeting.type === 'self' && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
       const applies = (st: string) => outcomes.some((e) => e.e === 'applyStatus' && e.status === st);
       if (def.spell?.concentration && hasActiveConcentrationValue(state, actor) !== 'none') continue;
-      if (def.id === 'antimagicField') {
+      if (def.id === 'timeStop') {
+        if (!state.combat?.extraTurns && hostiles.length)
+          candidates.push({
+            cmd: makeActionCmd(actorId, u, {}),
+            score: pinned || actor.hp.current < actor.hp.max * 0.45 ? 150 : 78,
+            tag: `buff:${def.id}`,
+          });
+      } else if (def.id === 'antimagicField') {
         const nearby = [...hostiles, ...otherAllies].filter((t) => creatureDistance(actor, t) <= 3 + EPS);
         const score =
           antimagicConeScore(state, actor, nearby, content) * 2 -

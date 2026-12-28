@@ -219,6 +219,8 @@ function checkActions(ctx: Ctx): void {
     if (r.kind === 'abilityCheck' && r.skill !== undefined && SKILL_ABILITY[r.skill as Skill] !== r.ability) {
       ctx.d.error('skillAbility', path('resolution.skill'), `навык ${r.skill} не от характеристики ${r.ability}`);
     }
+    if (a.targeting.type === 'area' && a.targeting.maxPoints && a.targeting.origin !== 'point')
+      ctx.d.error('areaPoints', path('targeting.maxPoints'), 'несколько центров требуют origin: point');
     if (a.spell) {
       if (!a.tags.includes('spell')) ctx.d.warn('spellTags', path('tags'), 'заклинание без тега spell');
       if ((a.spell.level === 0) !== a.tags.includes('cantrip')) {
@@ -297,7 +299,8 @@ function checkListUsage(ctx: Ctx): void {
       for (const lv of levels) {
         for (const c of lv.choices ?? []) {
           if (c.c === 'feature') use(c.from, 'features', where);
-          else if (c.c === 'spells') use(c.from, 'spell', where);
+          else if (c.c === 'spells' || c.c === 'mysticArcanum' || c.c === 'spellMastery')
+            use(c.from ?? 'wizardSpells', 'spell', where);
           else if (c.c === 'skills' || c.c === 'expertise') use(c.from, 'skill', where);
         }
       }
@@ -350,6 +353,16 @@ function checkCreatures(ctx: Ctx): void {
       const sub = k.subclassId ? b.subclasses[k.subclassId] : undefined;
       if (sub && sub.classId !== k.classId) {
         ctx.d.error('subclassClass', path(`classes.${i}.subclassId`), `подкласс ${k.subclassId} — не для ${k.classId}`);
+      }
+    }
+    for (const field of ['mysticArcanum', 'spellMastery'] as const) {
+      for (const [circle, id] of Object.entries(c[field] ?? {})) {
+        const action = b.actions[id];
+        if (
+          action &&
+          (action.spell?.level !== Number(circle) || (field === 'spellMastery' && action.economy !== 'action'))
+        )
+          ctx.d.error('spellChoice', path(`${field}.${circle}`), `недопустимое заклинание ${id} для круга ${circle}`);
       }
     }
     // КД стат-блока совпадает с доспехом, Ловкостью и щитом.

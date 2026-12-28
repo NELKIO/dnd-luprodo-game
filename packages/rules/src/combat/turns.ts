@@ -182,6 +182,7 @@ function blockSpan(state: GameState): BlockSpan {
 export function sharedTurnGroup(state: GameState): EntityId[] {
   const b = state.combat;
   if (!b) return [];
+  if (b.extraTurns) return [b.extraTurns.actorId];
   const cur = state.entities[b.turn.actorId];
   if (!cur || cur.controller === 'ai' || cur.life.state !== 'alive' || cur.fled) return [];
   return blockSpan(state).ids;
@@ -330,6 +331,22 @@ export function advanceTurn(d: TurnDraft, hops = 0, skipGroup = false): void {
   emit(s, out, { t: 'turnEnded', actor });
   if (checkCombatEnd(d)) return;
 
+  const extra = b.extraTurns;
+  if (extra) {
+    const caster = s.entities[actor];
+    if (
+      extra.actorId === actor &&
+      extra.remaining > 0 &&
+      caster?.life.state === 'alive' &&
+      !caster.fled &&
+      !isBanished(s, caster, content)
+    ) {
+      extra.remaining--;
+      beginTurn(s, content, out, map, false, hops, decideAiReaction);
+      return;
+    }
+    delete b.extraTurns;
+  }
   if (!skipGroup) {
     const done = new Set(b.groupDone ?? []);
     if (s.entities[actor]) done.add(actor);

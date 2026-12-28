@@ -1,3 +1,4 @@
+import { interruptTimeStop } from '../combat/timeStop';
 import type { EffectHooks } from '../effects/context';
 import { resistanceOf } from '../effects/life';
 import { emit } from '../events/emit';
@@ -203,6 +204,7 @@ export function rollSave(
   hooks?: EffectHooks,
 ): RollBreakdown {
   const { source, who, event } = params;
+  interruptTimeStop(draft, source, who);
   const roll = d20Test(draft, params, content, hooks?.session, out);
   emit(draft, out, { t: 'roll', roll: cloneState(roll) });
   endStatusesOnEvent(

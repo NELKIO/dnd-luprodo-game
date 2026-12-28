@@ -9,7 +9,10 @@
  */
 import { authoring, type ContentPack, XPHB } from '../../src/pack';
 import { interventionVariants } from '../core-srd521';
+import { subclasses as coreSubclasses } from '../core-srd521/classes';
 import { backgroundLists, backgrounds } from './backgrounds';
+import { bladeSneakAttack, capActions, capFeatures, capReactions, capResources, capStatuses } from './capstones18';
+import { capLoc } from './capstones18Loc';
 import {
   classOptionActions,
   classOptionCreatures,
@@ -36,6 +39,7 @@ import locClassesEn from './locClasses.en.json';
 import locClassesRu from './locClasses.ru.json';
 import locCoreEn from './locCore.en.json';
 import locCoreRu from './locCore.ru.json';
+import { polyActions, polyCreatures, polyVariants } from './polymorph18';
 import {
   species,
   speciesActions,
@@ -69,6 +73,8 @@ const SUPERIORITY_DIE = { resourceDie: 'superiorityDice' } as const;
 const { battleMasterManeuvers: maneuversPatch, ...externalClassListPatches } = classOptionPatches.lists;
 const spellListPatches = Object.fromEntries(Object.entries(spellListsPatch).map(([id, items]) => [id, { items }]));
 
+// Array patches replace levels wholesale, including any newly authored SRD tiers.
+const seniorLevels = (id: string) => coreSubclasses.find((s) => s.id === id)?.levels.filter((l) => l.level >= 17) ?? [];
 export const extended2024: ContentPack = {
   id: 'extended-2024',
   records: {
@@ -98,6 +104,7 @@ export const extended2024: ContentPack = {
             grants: [{ feature: 'relentless' }],
             choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 2, id: 'maneuvers', replaceOn: 'levelUp' }],
           },
+          { level: 18, grants: [{ feature: 'improvedCombatSuperiority' }] },
         ],
       }),
       A.subclass('assassin', {
@@ -106,6 +113,7 @@ export const extended2024: ContentPack = {
           { level: 3, grants: [{ feature: 'assassinate' }, { feature: 'assassinsTools' }] },
           { level: 9, grants: [{ feature: 'infiltrationExpertise' }] },
           { level: 13, grants: [{ feature: 'envenomWeapons' }] },
+          { level: 17, grants: [{ feature: 'deathStrike' }] },
         ],
       }),
       ...subclasses,
@@ -164,6 +172,7 @@ export const extended2024: ContentPack = {
       ...featFeatures,
       ...classOptionFeatures,
       ...subclassFeatures,
+      ...capFeatures,
     ],
     actions: [
       // Приём «Подсечка»: атака оружием + кость превосходства к урону; спасбросок Силы или Опрокинутый.
@@ -237,6 +246,8 @@ export const extended2024: ContentPack = {
       ...speciesActions,
       ...featActions,
       ...classOptionActions,
+      ...capActions,
+      ...polyActions,
       ...subclassActions.map((action) => ({ ...action, ...subclassActionPatches[action.id] })),
     ],
     reactions: [
@@ -281,6 +292,7 @@ export const extended2024: ContentPack = {
       ...featReactions,
       ...classOptionReactions,
       ...subclassReactions,
+      ...capReactions,
     ],
     statuses: [
       A.status('enemyAnalyzed', {
@@ -300,9 +312,10 @@ export const extended2024: ContentPack = {
       ...statuses,
       ...classOptionStatuses,
       ...subclassStatuses,
+      ...capStatuses,
     ],
     hazards: [...hazards],
-    creatures: [...spellCreatures, ...classOptionCreatures, ...subclassCreatures],
+    creatures: [...spellCreatures, ...classOptionCreatures, ...subclassCreatures, ...polyCreatures],
     resources: [
       A.resource('superiorityDice', {
         max: { table: 'superiorityDiceCount', by: { classLevel: 'fighter' } },
@@ -315,6 +328,7 @@ export const extended2024: ContentPack = {
       ...featResources,
       ...classOptionResources,
       ...subclassResources,
+      ...capResources,
     ],
     scaleTables: [
       A.table('superiorityDie', [
@@ -365,11 +379,12 @@ export const extended2024: ContentPack = {
     actions: {
       ...spellActionPatches,
       ...classOptionPatches.actions,
+      truePolymorph: { variants: polyVariants },
       divineIntervention: { variants: interventionVariants(spellListsPatch.clericSpells ?? [], spells) },
     },
     reactions: { ...classOptionPatches.reactions },
     statuses: { bardicInspiration: { stacking: { policy: 'replace' } } },
-    features: { ...featPatches.features, ...classOptionPatches.features },
+    features: { ...featPatches.features, ...classOptionPatches.features, sneakAttack: bladeSneakAttack },
     classes: { ...classOptionPatches.classes },
     subclasses: {
       lifeDomain: {
@@ -388,6 +403,7 @@ export const extended2024: ContentPack = {
           { level: 6, grants: [{ feature: 'blessedHealer' }] },
           { level: 7, grants: [{ action: 'deathWard' }, { action: 'guardianOfFaith' }] },
           { level: 9, grants: [{ action: 'massCureWounds' }, { action: 'greaterRestoration' }] },
+          ...seniorLevels('lifeDomain'),
         ],
       },
       fiend: {
@@ -439,6 +455,7 @@ export const extended2024: ContentPack = {
           { level: 9, grants: [{ action: 'beaconOfHope' }, { action: 'dispelMagic' }] },
           { level: 13, grants: [{ action: 'freedomOfMovement' }, { action: 'guardianOfFaith' }] },
           { level: 15, grants: [{ feature: 'smiteOfProtection' }] },
+          ...seniorLevels('oathOfDevotion'),
         ],
       },
       draconic: {
@@ -460,6 +477,7 @@ export const extended2024: ContentPack = {
           { level: 7, grants: [{ action: 'arcaneEye' }, { action: 'charmMonster' }] },
           { level: 9, grants: [{ action: 'summonDragon' }] },
           { level: 14, grants: [{ feature: 'dragonWings' }] },
+          ...seniorLevels('draconic'),
         ],
       },
     },
@@ -554,7 +572,7 @@ export const extended2024: ContentPack = {
     },
   },
   loc: {
-    ru: { ...ru, ...locCoreRu, ...locClassesRu },
-    en: { ...en, ...locCoreEn, ...locClassesEn },
+    ru: { ...ru, ...locCoreRu, ...locClassesRu, ...capLoc('ru') },
+    en: { ...en, ...locCoreEn, ...locClassesEn, ...capLoc('en') },
   },
 };

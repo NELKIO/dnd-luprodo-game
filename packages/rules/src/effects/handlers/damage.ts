@@ -18,6 +18,7 @@ import { applyDamage, hasElementalAdept } from '../life';
 interface Rolled {
   dice: { dice: string; rolls: number[]; total: number }[];
   bonus: number;
+  critDiceMultiplier?: number;
   savage?: boolean;
   rerollOnes?: boolean;
 }
@@ -30,7 +31,7 @@ function rollDiceExpr(expr: string, rng: RngState, crit: boolean, acc: Rolled, m
   for (const t of parseDice(expr)) {
     acc.bonus += t.bonus;
     if (t.count === 0) continue;
-    const count = Math.abs(t.count) * (crit ? 2 : 1);
+    const count = Math.abs(t.count) * (crit ? (acc.critDiceMultiplier ?? 2) : 1);
     const sign = t.count < 0 ? -1 : 1;
     shown.push(`${sign < 0 ? '-' : shown.length > 0 ? '+' : ''}${count}d${t.sides}`);
     const floor = t.sides >= minDie ? minDie : 1;
@@ -61,8 +62,8 @@ function collect(expr: ValueExpr, vctx: ValueContext, rng: RngState, crit: boole
     if (d === undefined) throw new Error(`rules.value.noWeapon: ${expr.weaponDamage}`);
     if (acc.savage) {
       acc.savage = false;
-      const first: Rolled = { dice: [], bonus: 0 },
-        second: Rolled = { dice: [], bonus: 0 };
+      const first: Rolled = { dice: [], bonus: 0, critDiceMultiplier: acc.critDiceMultiplier },
+        second: Rolled = { dice: [], bonus: 0, critDiceMultiplier: acc.critDiceMultiplier };
       rollDiceExpr(d, rng, crit, first, minDie);
       rollDiceExpr(d, rng, crit, second, minDie);
       const best = (second.dice[0]?.total ?? 0) > (first.dice[0]?.total ?? 0) ? second : first;
@@ -83,7 +84,7 @@ export function rollDamage(
   crit: boolean,
   type: DamageType,
   actionId?: string,
-  weaponRules?: Pick<Rolled, 'savage' | 'rerollOnes'>,
+  weaponRules?: Pick<Rolled, 'savage' | 'rerollOnes' | 'critDiceMultiplier'>,
 ): { total: number; parts: DamagePart[] } {
   // Save-for-half effects keep the actual dice for the combat log, like halve() in the save pipeline.
   if (typeof expr === 'object' && 'half' in expr) {

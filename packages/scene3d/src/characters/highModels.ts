@@ -367,9 +367,10 @@ export function createProceduralBossCharacter(
   c: Pick<Creature, 'id'>,
   bossId: ProceduralBossId,
   onMesh?: (kind: MaterialKind, mesh: THREE.Mesh) => void,
+  form?: 'ironGolem',
 ): CharacterView {
   const def = PROCEDURAL_BOSS_DEFS[bossId];
-  const key = `summon:${bossId}`;
+  const key = form ? `beast:${form}` : `summon:${bossId}`;
   const { model, body, b } = makeBuilder(mats, key, onMesh);
   const parts: CreatureRigParts = { body, baseY: 0, fadeMats: [] };
 

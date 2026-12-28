@@ -23,7 +23,7 @@ const bundle = loadBundle(STAGE0_PACKS);
 const publicBundle = loadBundle(PUBLIC_PACKS);
 
 describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
-  it('exposes levels 1–16 in catalog and builds valid characters for all 12 classes × all subclasses at levels 6–10', () => {
+  it('exposes levels 1–18 in catalog and builds valid characters for all 12 classes × all subclasses at levels 6–10', () => {
     const catalog = getCreatorCatalog(bundle);
     expect(catalog.classes).toHaveLength(12);
     expect(catalog.blessedStrikesOptions.map((f) => f.id)).toEqual(['divineStrike', 'potentSpellcastingCleric']);
@@ -32,7 +32,7 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
 
     for (const cls of catalog.classes) {
       expect(Object.keys(catalog.levelsByClass[cls.id] ?? {}).map(Number)).toEqual(
-        Array.from({ length: 16 }, (_, i) => i + 1),
+        Array.from({ length: 18 }, (_, i) => i + 1),
       );
       const subs = catalog.subclassesByClass[cls.id] ?? [];
       expect(subs.length).toBeGreaterThan(0);
@@ -305,8 +305,21 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
     if (!pubCls) throw new Error('missing public warlock');
     const pubOpts = levelOptions(publicBundle, pubCls, 7, pubLock7);
     expect(pubOpts.spellSlots).toEqual([0, 0, 0, 2]);
-    expect(pubOpts.invocationLimit).toBe(1);
-    expect(pubOpts.invocations).toEqual(['beguilingInfluence', 'eldritchSight']);
+    // The public SRD grants two invocations directly at L2, plus four picks by L7.
+    expect(pubOpts.invocationLimit).toBe(4);
+    expect(pubOpts.invocations).toEqual([
+      'corePactOfTheTome',
+      'coreEldritchMind',
+      'coreArmorOfShadows',
+      'beguilingInfluence',
+      'eldritchSight',
+      'coreFiendishVigor',
+      'coreDevilsSight',
+    ]);
+    expect(pubOpts.invocationIds).toHaveLength(4);
+    expect(buildCreatureTemplate(pubLock7, publicBundle).features).toEqual(
+      expect.arrayContaining(['agonizingBlast', 'repellingBlast', ...pubOpts.invocationIds]),
+    );
     expect(validateCharacterDraft(pubLock7, publicBundle).errors).toEqual([]);
 
     // Eldritch Knight L7 & Arcane Trickster L7 get L2 slots (4/2) and L2 spells

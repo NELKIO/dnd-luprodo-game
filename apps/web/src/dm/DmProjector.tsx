@@ -1,6 +1,7 @@
 import { Glyph, type Lang, type Translate } from '@luprodo/ui';
 import { useEffect, useState } from 'react';
-import { appContent, appT, portraitUrl } from '../content';
+import { portraitUrl } from '../battle/battlePortrait';
+import { appContent, appT } from '../content';
 import { dmLoc } from '../i18n/dmLoc';
 import { watchProjector } from './dmChannel';
 import type { CaptionedDice, PublicFrame, PublicRoll } from './dmTypes';

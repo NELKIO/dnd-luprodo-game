@@ -202,7 +202,12 @@ const statusEndsOnUnion = z.union([
     as: z.enum(['actor', 'target']).optional(),
     if: ConditionSchema.optional(),
   }),
-  z.strictObject({ saveAt: z.enum(['endOfTurn', 'startOfTurn']), ability: AbilitySchema, dc: DcExprSchema }),
+  z.strictObject({
+    saveAt: z.enum(['endOfTurn', 'startOfTurn']),
+    ability: AbilitySchema,
+    dc: DcExprSchema,
+    onFail: z.array(EffectSchema).optional(),
+  }),
 ]);
 /** Окончание статуса; `as` (A4) — роль носителя в событии: `actor` — действует сам, `target` — действуют на него. */
 export const StatusEndsOnSchema: z.ZodType<StatusEndsOn> = statusEndsOnUnion;

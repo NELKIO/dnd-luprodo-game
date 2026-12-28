@@ -53,10 +53,10 @@ describe('runtime level choices', () => {
       }
     }
   });
-  it('applies earned levels at campaign results without reopening the game or advancing past shipped content', () => {
+  it('applies earned levels at campaign results without reopening the game or advancing below the next XP threshold', () => {
     const { s, up } = setup('fighter', 15);
     s.mode = 'ended';
-    s.xp = 225000;
+    s.xp = 224999;
     const { state, hero } = up({ asiBonuses: { dex: 2 } });
     expect(state.mode).toBe('ended');
     expect(hero.classes[0]?.level).toBe(16);

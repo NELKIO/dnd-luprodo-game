@@ -74,6 +74,7 @@ export function instantiateCreature(
     ...(t.telekineticAbility ? { telekineticAbility: t.telekineticAbility } : {}),
     ...(t.spellbook ? { spellbook: t.spellbook, preparedSpells: t.preparedSpells ?? [] } : {}),
     ...(t.mysticArcanum ? { mysticArcanum: { ...t.mysticArcanum } } : {}),
+    ...(t.spellMastery ? { spellMastery: { ...t.spellMastery } } : {}),
     ...(t.portrait ? { portrait: t.portrait } : {}),
   });
   s.entities[c.id] = c;

@@ -27,6 +27,7 @@ export {
   type BattleHeroPresetMeta,
   ENCOUNTER_PRESETS,
   type EncounterPresetMeta,
+  MYTHIC_BOSSES,
 } from './battleCatalog';
 export type { BundleMeta, ContentError, Locale } from './compiler/diagnostics';
 export { bundleMeta, contentPath, sectionOf } from './compiler/diagnostics';

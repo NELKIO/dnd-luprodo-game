@@ -162,6 +162,7 @@ class Collector implements Collected {
       case 'damage':
       case 'heal':
       case 'tempHp':
+      case 'extraTurns':
         this.value(e.amount, `${f}.amount`);
         break;
       case 'applyStatus':
@@ -326,7 +327,7 @@ class Collector implements Collected {
           c.kinds.kinds?.forEach((k, n) => {
             this.ref('weaponKind', k, `${q}.kinds.kinds.${n}`);
           });
-        } else if ('from' in c) this.ref('lists', c.from, `${q}.from`);
+        } else if ('from' in c && c.from !== undefined) this.ref('lists', c.from, `${q}.from`);
       });
     });
   }
@@ -353,6 +354,7 @@ export function collect(section: Section, rec: unknown): Collected {
       c.triggers(s.triggers, 'triggers');
       s.endsOn?.forEach((e, i) => {
         if ('event' in e) c.cond(e.if, `endsOn.${i}.if`);
+        else c.effects(e.onFail, `endsOn.${i}.onFail`);
       });
       c.effects(s.levels?.onMax, 'levels.onMax');
       s.auras?.forEach((a, i) => {
@@ -486,6 +488,9 @@ export function collect(section: Section, rec: unknown): Collected {
       x.features?.forEach((v, i) => {
         c.ref('features', v, `features.${i}`);
       });
+      for (const field of ['mysticArcanum', 'spellMastery'] as const) {
+        for (const [level, action] of Object.entries(x[field] ?? {})) c.ref('actions', action, `${field}.${level}`);
+      }
       x.actions?.forEach((v, i) => {
         c.ref('actions', v, `actions.${i}`);
       });
@@ -506,6 +511,9 @@ export function collect(section: Section, rec: unknown): Collected {
       c.effects(x.onEnter, 'onEnter');
       c.effects(x.onTurnStart, 'onTurnStart');
       c.effects(x.onTurnEnd, 'onTurnEnd');
+      x.ownerTurnStages?.forEach((effects, i) => {
+        c.effects(effects, `ownerTurnStages.${i}`);
+      });
       c.modifiers(x.modifiers, 'modifiers');
       for (const [k, v] of Object.entries(x.transforms ?? {}))
         if (typeof v === 'string') c.ref('hazards', v, `transforms.${k}`);

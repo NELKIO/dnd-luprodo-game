@@ -2,7 +2,7 @@ import type { CharacterDraft } from '@luprodo/game';
 import { Glyph, roman, type Translate } from '@luprodo/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { appContent, portraitUrl, signed } from '../content';
-import { featureName, itemName, spellName } from './creatorLabels';
+import { creatorLabel, featureName, itemName, spellName } from './creatorLabels';
 import { levelOptions, MAX_LEVEL } from './draftOps';
 import { autoLevelUpDraft, type LevelResult, type LevelUpSummary, trainingFields } from './levelUpClient';
 
@@ -56,9 +56,17 @@ function choiceStep(t: Translate, draft: CharacterDraft, choice: Choice): Choice
   const parts: string[] = [];
   if (level) parts.push(`${t('ui.creator.levelShort', { level })}:`);
   if (count > 1) parts.push(`+${count}`);
-  parts.push(field === 'featId' ? t('ui.level.feat') : t.has(key) ? t(key) : t('ui.creator.training'));
+  parts.push(
+    field === 'spellMastery'
+      ? creatorLabel(t, 'spellMastery')
+      : field === 'featId'
+        ? t('ui.level.feat')
+        : t.has(key)
+          ? t(key)
+          : t('ui.creator.training'),
+  );
   if (arc) {
-    const circle = Number(kind.match(/[678]/)?.[0]) || (level && level > 8 ? (level + 1) / 2 : level);
+    const circle = Number(kind.match(/[6789]/)?.[0]) || (level && level > 8 ? (level + 1) / 2 : level);
     if (circle) {
       parts.push(roman(circle));
       anchor = `arcanum${circle}`;
@@ -98,6 +106,7 @@ function Picks({ t, before, result }: { t: Translate; before: CharacterDraft; re
     ['cantrips', spells(s.addedCantrips)],
     ['spells', spells(s.addedSpells)],
     ['preparedSpells', spells(s.addedPreparedSpells)],
+    ['spellMastery', spells(s.addedSpellMastery)],
     ['mysticArcanum', s.addedArcanum.map((a) => `${roman(a.circle)} · ${spellName(t, a.spellId)}`)],
     ['invocationIds', s.addedInvocations.map((id) => featureName(t, id))],
     ['metamagicIds', s.addedMetamagic.map((id) => featureName(t, id))],
@@ -113,7 +122,7 @@ function Picks({ t, before, result }: { t: Translate; before: CharacterDraft; re
         .filter(([, values]) => values.length)
         .map(([key, values]) => (
           <p key={key}>
-            <b>{t(`ui.creator.field.${key}`)}: </b>
+            <b>{key === 'spellMastery' ? creatorLabel(t, 'spellMastery') : t(`ui.creator.field.${key}`)}: </b>
             {values.join(' · ')}
           </p>
         ))}
@@ -229,6 +238,19 @@ export function LevelUpModal({ t, draft, saved, onClose, onApply }: Props) {
                   .map((e) => `${e.prev ? `${itemName(t, e.prev)} → ` : '+ '}${itemName(t, e.next)}`)
                   .join(' · ')}
               </p>
+            )}
+            {s.resourceChanges.length > 0 && (
+              <>
+                <h3>{t('ui.sheet.resources')}</h3>
+                <div className="cc-up__rail">
+                  {s.resourceChanges.map(({ id, prev, next }) => (
+                    <span className="cc-tag" key={id} data-level-resource={id}>
+                      <b>{t(appContent().resources[id]?.name ?? appContent().features[id]?.name ?? id)}</b> {prev} →{' '}
+                      {next}
+                    </span>
+                  ))}
+                </div>
+              </>
             )}
             {s.newSpellSlots.length > 0 && (
               <>

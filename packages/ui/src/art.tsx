@@ -43,6 +43,7 @@ const ICON_ALIASES: Record<string, string> = {
 };
 
 export const SUMMON_ICON_BY_TEMPLATE: Record<string, string> = {
+  bladeOfDisasterToken: 'blade-of-disaster',
   guardianOfFaith: 'guardian-of-faith',
   animatedObjectSwarm: 'animate-objects',
   arcaneHand: 'arcane-hand',
@@ -68,6 +69,29 @@ export function summonIconFor(templateId: string | undefined, fallback?: string)
 }
 
 const toKebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+
+/** Standalone sheets live alongside art/, and are available before the index loads. */
+const mythicPortraits = new Set(['ancientMagmaWyrm', 'eclipseArchlich', 'pitFiendSovereign', 'astralStarTitan']);
+const tierNineIcons = new Map(
+  [
+    'meteorSwarm',
+    'powerWordKill',
+    'powerWordHeal',
+    'timeStop',
+    'wish',
+    'foresight',
+    'psychicScream',
+    'massHeal',
+    'truePolymorph',
+    'weird',
+    'bladeOfDisaster',
+    'stormOfVengeance',
+    'spellMastery',
+    'superiorDefense',
+    'elusive',
+    'feralSenses',
+  ].map((id) => [toKebab(id), id]),
+);
 
 export interface Art {
   portrait(key: string | undefined): string | undefined;
@@ -122,13 +146,17 @@ export function createArt(index: ArtIndex, base: string, style: PortraitStyle, p
     pixelate,
     portrait: (key) =>
       withArtVersion(
-        get(style === 'manhwa' ? 'portraits/manhwa' : 'portraits/painted', key) ?? get('portraits/painted', key),
+        key && mythicPortraits.has(key)
+          ? `${base}/portraits/${key}.webp`
+          : (get(style === 'manhwa' ? 'portraits/manhwa' : 'portraits/painted', key) ?? get('portraits/painted', key)),
       ),
     standee: (key) => get('standees', key),
     icon: (key) => {
       if (!key) return undefined;
       const alias = ICON_ALIASES[key];
       const kebab = toKebab(key);
+      const standalone = tierNineIcons.get(kebab);
+      if (standalone) return `${base}/icons/${standalone}.webp`;
       const kebabAlias = ICON_ALIASES[kebab];
       return (
         (alias ? get('icons', alias) : undefined) ??

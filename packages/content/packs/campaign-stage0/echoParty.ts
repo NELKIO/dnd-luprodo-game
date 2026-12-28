@@ -202,6 +202,7 @@ export const ECHO_CREATURES: CreatureTemplate[] = [
     },
     features: [
       'channelDivinity',
+      'searUndead',
       'blessedStrikes',
       'discipleOfLife',
       'lifeDomainSpells',
@@ -619,6 +620,7 @@ export const ECHO_CREATURES: CreatureTemplate[] = [
     },
     features: [
       'channelDivinity',
+      'searUndead',
       'blessedStrikes',
       'divineIntervention',
       'discipleOfLife',
@@ -1073,6 +1075,7 @@ export const ECHO_CREATURES: CreatureTemplate[] = [
     },
     features: [
       'channelDivinity',
+      'searUndead',
       'blessedStrikes',
       'divineIntervention',
       'improvedBlessedStrikes',

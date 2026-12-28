@@ -20,6 +20,7 @@ import {
   skills,
   slotNames,
   unique,
+  wizardMastery,
 } from './catalog';
 import {
   arcanum,
@@ -186,11 +187,18 @@ function fillSpells(content: ContentBundle, d: CharacterDraft, o: LevelOptions, 
   if (o.magicalDiscoveriesLimit) d.magicalDiscoveriesSpells = extra;
   else delete d.magicalDiscoveriesSpells;
   d.spells = chooseSpells(content, d, o.spells, o.spellLimit, [...pinned, ...savant, ...extra], book, fill);
+  const fullBook = [...d.spells, ...savant];
+  const mastery =
+    o.masteryOptions && (fill || d.spellMastery)
+      ? wizardMastery(content, fullBook, d.spellMastery).selected
+      : undefined;
+  if (mastery) d.spellMastery = mastery;
+  else delete d.spellMastery;
   if (o.preparedSpellLimit) {
     d.preparedSpells = chooseSpells(
       content,
       d,
-      [...d.spells, ...savant],
+      fullBook.filter((id) => id !== mastery?.[1] && id !== mastery?.[2]),
       o.preparedSpellLimit,
       pinned,
       d.preparedSpells,

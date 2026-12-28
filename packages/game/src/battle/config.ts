@@ -20,6 +20,61 @@ import {
 import { inspectTemplate, unique } from '../creator/catalog';
 
 export type BattleMode = 'pve' | 'pvp' | 'coop' | 'spectate';
+
+// Deliberately more conservative than the DM's standard 8700 Moderate at L18.
+export const BATTLE_MODERATE_XP = [
+  0, 75, 150, 225, 375, 750, 1000, 1300, 1700, 2000, 2300, 2900, 3700, 4200, 4900, 5400, 6100, 7200, 8200,
+];
+
+/** Rotate affordable leaders, then spend only the remainder on distinct escorts. */
+export function matchHighLevelEnemies<T extends { templateId: string; cr: number; xp: number; legendary: number }>(
+  pool: readonly T[],
+  alpha: { count: number; avgLevel: number; moderate: number },
+  cap: number,
+  profile: ReadonlySet<string> | null,
+  variation: number,
+): T[] {
+  const level = Math.floor(alpha.avgLevel);
+  let budget = alpha.moderate;
+  const maxCr = level >= 17 ? 20 : level;
+  const preferred = (e: T) => Number(profile?.has(e.templateId) ?? false);
+  const candidates = pool
+    .filter((e) => e.cr >= 1 && e.cr <= maxCr && e.xp > 0 && e.xp <= budget && (e.legendary <= 3 || e.cr >= 17))
+    .sort((a, b) => b.cr - a.cr || preferred(b) - preferred(a));
+  const best = candidates[0];
+  if (!best || !cap) return [];
+  const peers = candidates.filter((e) =>
+    best.cr >= 17
+      ? e.cr >= 17
+      : level >= 14
+        ? e.cr === best.cr && preferred(e) === preferred(best)
+        : e.cr >= Math.min(best.cr, Math.max(8, best.cr - 2)),
+  );
+  const boss = peers[variation % peers.length] ?? best;
+  const chosen = [boss];
+  budget -= boss.xp;
+  let legendary = boss.legendary;
+  const size = Math.min(cap, alpha.count, 5);
+  while (chosen.length < size && budget > 0) {
+    const target = budget / (size - chosen.length);
+    const score = (e: T) => Math.abs(e.xp - target) - preferred(e) * target * 0.35;
+    const escorts = candidates
+      .filter(
+        (e) =>
+          e.cr <= Math.min(9, level - 1) &&
+          e.xp <= budget &&
+          !chosen.includes(e) &&
+          (!e.legendary || legendary + e.legendary <= 3),
+      )
+      .sort((a, b) => score(a) - score(b));
+    const next = escorts[variation % Math.min(3, escorts.length)] ?? escorts[0];
+    if (!next) break;
+    chosen.push(next);
+    budget -= next.xp;
+    legendary += next.legendary;
+  }
+  return chosen;
+}
 export type TeamSide = 'alpha' | 'beta';
 export interface CombatantSlot {
   slotId: string;

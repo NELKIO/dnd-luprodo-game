@@ -46,6 +46,8 @@ describe('SRD 5.2.1 encounter budgets', () => {
     [14, 2900, 4900, 6200],
     [15, 3300, 5400, 7800],
     [16, 3800, 6100, 9800],
+    [17, 4500, 7200, 11700],
+    [18, 5000, 8700, 14200],
   ])('level %i scales each budget linearly for 1–8 characters', (level, low, moderate, high) => {
     for (let n = 1; n <= 8; n++)
       expect(xpBudget(n, level)).toEqual({ low: low * n, moderate: moderate * n, high: high * n });
@@ -62,7 +64,7 @@ describe('SRD 5.2.1 encounter budgets', () => {
       'deadly',
     ]);
     for (const n of [0, -1, 1.5, 9]) expect(() => xpBudget(n, 1)).toThrow(RangeError);
-    for (const n of [0, 1.5, 17]) expect(() => xpBudget(1, n)).toThrow(RangeError);
+    for (const n of [0, 1.5, 19]) expect(() => xpBudget(1, n)).toThrow(RangeError);
   });
   it('covers the live battle registry, including boss roles, ability modifiers and unadjusted XP', () => {
     for (const { templateId, cr, role } of BATTLE_ENEMIES) {
@@ -93,7 +95,7 @@ describe('SRD 5.2.1 encounter budgets', () => {
     });
   });
   it('balances all three targets without using too many seats or repeating a boss', () => {
-    for (const level of [1, 3, 7, 10, 13, 16]) {
+    for (const level of [1, 3, 7, 10, 13, 16, 17, 18]) {
       for (const target of tiers) {
         const wave = autoWave(catalog, 4, level, target);
         const xp = waveXp(wave);
@@ -280,6 +282,7 @@ describe('secret dice and public projection', () => {
     for (const id of CONDITIONS) expect(reference).toContain(t(appContent().statuses[id]?.name ?? id));
     expect(reference).toContain('20d6');
     expect(builder).toContain('CR 16');
+    expect(builder).toContain('CR 20');
     expect(builder).toContain('CR 1/4');
     expect(reference).toContain(lang === 'ru' ? '3 м' : '3 m');
     expect(reference + builder).not.toMatch(/\[\[|ui\.lobby\.|content\.core-/i);

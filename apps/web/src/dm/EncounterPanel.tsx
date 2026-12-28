@@ -2,7 +2,8 @@ import type { BattleConfig } from '@luprodo/game';
 import { Glyph, type Translate } from '@luprodo/ui';
 import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { appContent, portraitUrl, signed } from '../content';
+import { portraitUrl } from '../battle/battlePortrait';
+import { appContent, signed } from '../content';
 import { type DmKey, dmLoc, typeName } from '../i18n/dmLoc';
 import { MAX_PARTICIPANTS, type Participant, participant } from './dmTypes';
 import { buildEncounterBattleConfig, exceedsBattleLimits } from './encounterBattle';
@@ -45,7 +46,7 @@ function Options({
     </label>
   );
 }
-const levels = Array.from({ length: 16 }, (_, i) => String(i + 1));
+const levels = Array.from({ length: 18 }, (_, i) => String(i + 1));
 
 export function EncounterPanel({
   t,

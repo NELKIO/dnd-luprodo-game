@@ -53,6 +53,8 @@ export interface EffectHooks {
 }
 
 export interface EffectContext {
+  /** Per-cast budget shared by all Mass Heal recipients, never stored on a content definition. */
+  healingPool?: { remaining: number; allocation?: Record<EntityId, number> };
   /**
    * Роли: `self` — владелец эффекта (заклинатель, атакующий, носитель статуса в его триггере), `target` — цель,
    * `source` — источник урона/статуса (если отличается от `self`, например наложивший горящий статус).

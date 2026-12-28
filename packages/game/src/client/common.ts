@@ -189,7 +189,8 @@ export function variantsForAction(
       };
       const reasons = adapter.actionReasons(s, c.id, def.id, content, choice, map);
       return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
-    });
+    })
+    .filter((v) => v.id !== 'supremeHealing' || !v.reasons.some((r) => r.code === 'missingFeature'));
 }
 
 function splitDice(

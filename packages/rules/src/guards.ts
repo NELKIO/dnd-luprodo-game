@@ -75,7 +75,13 @@ function isCreature(x: unknown, key: string): boolean {
     (x.spellbook === undefined || isStrArr(x.spellbook)) &&
     (x.mysticArcanum === undefined ||
       (isObj(x.mysticArcanum) &&
-        Object.entries(x.mysticArcanum).every(([circle, id]) => oneOf(circle, ['6', '7', '8']) && isStr(id)))) &&
+        Object.entries(x.mysticArcanum).every(([circle, id]) => oneOf(circle, ['6', '7', '8', '9']) && isStr(id)))) &&
+    (x.spellMastery === undefined ||
+      (isObj(x.spellMastery) &&
+        Object.keys(x.spellMastery).length === 2 &&
+        id(x.spellMastery[1]) &&
+        id(x.spellMastery[2]) &&
+        x.spellMastery[1] !== x.spellMastery[2])) &&
     (x.preparedSpells === undefined || isStrArr(x.preparedSpells)) &&
     isObj(prof) &&
     isArr(prof.saves) &&
@@ -353,6 +359,12 @@ function isCombatState(x: unknown): boolean {
     isNum(x.index) &&
     (x.field === undefined || (natural(x.index) && x.index < order.length)) &&
     isTurnState(turn) &&
+    (x.extraTurns === undefined ||
+      (isObj(x.extraTurns) &&
+        isObj(turn) &&
+        x.extraTurns.actorId === turn.actorId &&
+        (x.extraTurns.origin === undefined || isVec3(x.extraTurns.origin)) &&
+        natural(x.extraTurns.remaining))) &&
     (x.groupTurns === undefined || (isObj(x.groupTurns) && Object.values(x.groupTurns).every(isTurnState))) &&
     (x.groupDone === undefined || isStrArr(x.groupDone))
   );
@@ -392,7 +404,12 @@ export function isGameState(x: unknown): x is GameState {
     isObj(x.props) &&
     Object.values(x.props).every(isObj) &&
     isArr(x.hazards) &&
-    x.hazards.every((h) => isObj(h) && (h.ownerShadowSight === undefined || typeof h.ownerShadowSight === 'boolean')) &&
+    x.hazards.every(
+      (h) =>
+        isObj(h) &&
+        (h.stage === undefined || natural(h.stage)) &&
+        (h.ownerShadowSight === undefined || typeof h.ownerShadowSight === 'boolean'),
+    ) &&
     isObj(entities) &&
     Object.entries(entities).every(([key, c]) => isCreature(c, key)) &&
     isObj(party) &&

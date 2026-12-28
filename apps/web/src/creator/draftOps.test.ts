@@ -974,7 +974,7 @@ describe('character creator draftOps', () => {
   });
 
   it('opens L11–12 with valid presets, spell slots, Wizard spellbook cap and smart VI picks', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(16);
+    expect(MAX_PLAYABLE_LEVEL).toBe(18);
     const lock16 = setLevel(content, newDraft(content, 'Nyx', 'warlock'), 16);
     expect(lock16.mysticArcanum?.[8]).toBe('powerWordStun');
     expect(lock16.invocationIds).toHaveLength(9);
@@ -986,8 +986,8 @@ describe('character creator draftOps', () => {
     const fighter16 = setLevel(content, newDraft(content, 'Blade', 'fighter'), 16);
     expect(fighter16.weaponMasteries).toHaveLength(6);
     expect(fighter16.extraFeats?.[16]?.featId).toBe('asi');
-    expect(MAX_CHARACTER_LEVEL).toBe(16);
-    expect(CREATOR_LEVELS).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+    expect(MAX_CHARACTER_LEVEL).toBe(18);
+    expect(CREATOR_LEVELS).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
 
     const fullCasters = new Set(['wizard', 'cleric', 'druid', 'bard', 'sorcerer']);
     const halfCasters = new Set(['paladin', 'ranger']);

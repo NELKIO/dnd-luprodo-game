@@ -25,17 +25,18 @@ import {
   INVOCATION_PREREQUISITE,
   mysticArcanumOptions,
   savantOptions,
+  spellMasteryOptions,
   WIZARD_PREPARED,
 } from './choices';
 
-// The rules engine is prepared for the complete 1–16 progression. UI surfaces may
+// The rules engine is prepared for the complete 1–18 progression. UI surfaces may
 // intentionally expose a smaller, verified tier while higher-level content lands.
-export const MAX_CHARACTER_LEVEL = 16;
+export const MAX_CHARACTER_LEVEL = 18;
 
 // Индекс — уровень персонажа. Опыт общий, при повышении не списывается.
 export const XP_FOR_LEVEL: readonly number[] = [
-  0, 0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225000,
-  265000, 305000, 355000,
+  0, 0, 300, 900, 2700, 6500, 14000, 23000, 34000, 48000, 64000, 85000, 100000, 120000, 140000, 165000, 195000, 225_000,
+  265_000, 305000, 355000,
 ];
 export function awardXp({ s, out }: Pick<Draft, 's' | 'out'>, amount: number): void {
   const before = s.xp;
@@ -225,7 +226,9 @@ function learnSpells(content: ContentBundle, c: Creature, choices: Choice[], pic
     for (const spell of [...(grants?.actions ?? []), ...(grants?.reactions ?? [])]) known.add(spell);
   }
   const pools = choices.filter((ch) => ch.c === 'spells');
-  const wizard = pools.some((ch) => ch.from === 'wizardSpells') && c.classes.find((cl) => cl.classId === 'wizard');
+  const mastery = choices.some((ch) => ch.c === 'spellMastery');
+  const wizard =
+    (mastery || pools.some((ch) => ch.from === 'wizardSpells')) && c.classes.find((cl) => cl.classId === 'wizard');
   if (wizard && (!c.spellbook || !c.preparedSpells)) {
     // Legacy saves stored elective spells directly among actions and reactions. Don't
     // count cantrips, unrelated powers or always-prepared feature grants against the cap.
@@ -299,6 +302,34 @@ function learnSpells(content: ContentBundle, c: Creature, choices: Choice[], pic
       if (content.reactions[id]) c.reactions.push(id);
     }
   }
+  const chosen = pick.spellMastery;
+  if (!mastery) {
+    if (chosen !== undefined) reject('notKnown');
+    return;
+  }
+  if (
+    !wizard ||
+    wizard.level < 18 ||
+    c.spellMastery ||
+    (chosen !== undefined &&
+      (!chosen ||
+        typeof chosen !== 'object' ||
+        Array.isArray(chosen) ||
+        Reflect.ownKeys(chosen).length !== 2 ||
+        !Object.hasOwn(chosen, 1) ||
+        !Object.hasOwn(chosen, 2)))
+  )
+    reject('notKnown');
+  const book = [...(c.preparedSpells ?? []), ...(c.spellbook ?? [])];
+  const choose = (circle: 1 | 2) => {
+    const options = spellMasteryOptions(content, book, circle);
+    const id = chosen === undefined ? options[0] : chosen[circle];
+    if (!id || !options.includes(id)) reject('notKnown');
+    // Always prepared, independent of the daily preparation budget.
+    if (!c.actions.includes(id)) c.actions.push(id);
+    return id;
+  };
+  c.spellMastery = { 1: choose(1), 2: choose(2) };
 }
 
 function slotMaxima({ s, content }: Draft, c: Creature): number[] {
@@ -370,6 +401,8 @@ export function levelUp(d: Draft, cmd: LevelCommand): void {
   if (!cl) reject('notKnown');
   const def = content.classes[cl.classId];
   if (!def) reject('notKnown');
+  // Older packs stop at L16. Never create an empty tier beyond a class's published progression.
+  if (cl.level >= 16 && !def.levels.some((row) => row.level >= cl.level + 1)) reject('notEnoughXp');
   const hpBonus = () =>
     collectModifiers(s, c.id, content, { skipAuras: true }).reduce(
       (sum, { mod }) =>

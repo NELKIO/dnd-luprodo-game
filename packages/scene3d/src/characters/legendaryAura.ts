@@ -20,6 +20,16 @@ const signatures = {
   dreadLichSovereign: ['souls', '#5bffdc', '#bc79ff'],
   abyssalBalorOverlord: ['hellfire', '#ff4a1f', '#ffd13b'],
   imperialEclipseEmperor: ['eclipse', '#ffce50', '#ff73d5'],
+  ancientMagmaWyrm: ['embers', '#ff4212', '#ffcc43'],
+  eclipseArchlich: ['souls', '#78ffdc', '#a573ff'],
+  pitFiendSovereign: ['hellfire', '#ff310d', '#ff981b'],
+  astralStarTitan: ['stars', '#a3f6ff', '#fff1aa'],
+  bladeOfDisasterToken: ['stars', '#ffbe50', '#d999ff'],
+  polyIronGolem: ['furnace', '#ff8b24', '#ffe583'],
+  polyStormGiant: ['storm', '#9cfcff', '#549aff'],
+  polyFireGiant: ['embers', '#ff5718', '#ffd34e'],
+  polyAdultGoldDragon: ['embers', '#ffbe30', '#fff4bd'],
+  polyAdultRedDragon: ['embers', '#ff3b0f', '#ffdd65'],
 } as const;
 
 const V = THREE.Vector3;
@@ -36,7 +46,17 @@ export function legendaryAura(parent: THREE.Object3D, id: string, height: number
   const vertical = kind === 'blood' || kind === 'sun' || kind === 'eclipse';
   let y = 0.56;
   let spin = 0.46;
-  if (floating) {
+  if (kind === 'stars') {
+    const blade = id === 'bladeOfDisasterToken';
+    spin = blade ? -0.83 : 0.27;
+    y = blade ? 0.4 : 0.53;
+    for (let i = 0; i < 18; i++) {
+      const p = polar(i * 2.4, (blade ? 0.15 : 0.34) + 0.024 * (i % 5), ((i % 7) - 3) * 0.115);
+      const size = i % 3 ? 0.017 : 0.034;
+      g.piece(new THREE.OctahedronGeometry().scale(0.009, size, 0.009).translate(p.x, p.y, p.z), i % 2 ? trim : light);
+      if (i % 3 === 0) g.piece(new THREE.OctahedronGeometry().scale(size, 0.008, size).translate(p.x, p.y, p.z), light);
+    }
+  } else if (floating) {
     const furnace = kind === 'furnace';
     spin = furnace ? 0 : 0.36;
     y = furnace ? 1.04 : 0.2;

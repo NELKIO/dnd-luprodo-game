@@ -48,12 +48,10 @@ export function removeStatusEffect(
       );
     });
     for (const s of hits.slice(0, effect.count ?? hits.length)) {
-      const targetLevel =
-        typeof s.params?.spellLevel === 'number'
-          ? s.params.spellLevel
-          : typeof s.params?.slotLevel === 'number'
-            ? s.params.slotLevel
-            : 0;
+      const targetLevel = Math.max(
+        typeof s.params?.spellLevel === 'number' ? s.params.spellLevel : 0,
+        typeof s.params?.slotLevel === 'number' ? s.params.slotLevel : 0,
+      );
       if (targetLevel <= dispelLevel || !caster) {
         removeStatusInstance(draft, owner, s.id, content, out, ctx.hooks?.session, 'dispelled');
       } else {

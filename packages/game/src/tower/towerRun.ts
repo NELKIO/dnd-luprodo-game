@@ -5,7 +5,8 @@ import type { TowerBoonId } from './towerBoons';
 
 export const TOWER_DIFFICULTIES = ['normal', 'trial', 'iron'] as const;
 export type TowerDifficulty = (typeof TOWER_DIFFICULTIES)[number];
-export const ASCENT_LEVELS = [3, 5, 7, 9, 11, 13, 16] as const;
+export const ASCENT_LEVELS = [3, 5, 7, 9, 11, 13, 16, 17, MAX_CHARACTER_LEVEL] as const;
+export const ascentLevel = (floor: number) => ASCENT_LEVELS[floor - 1] ?? MAX_CHARACTER_LEVEL;
 export const POTION = 'potionOfHealing';
 export interface TowerHero {
   slotId: string;
@@ -61,7 +62,7 @@ export function createTowerRun(options: TowerOptions, content: ContentBundle): T
     !TOWER_DIFFICULTIES.includes(difficulty) ||
     !Number.isInteger(level) ||
     level < 3 ||
-    level > 12
+    level > MAX_CHARACTER_LEVEL
   )
     throw new Error('tower.invalidSetup');
   return {

@@ -249,7 +249,7 @@ export function LevelUpPreview(_: SlotProps) {
                 variant="primary"
                 disabled={!options?.canConfirm || (!!chooseAsi && left !== 0)}
                 onClick={() => {
-                  const mysticArcanumChoice: Partial<Record<6 | 7 | 8, string>> | undefined =
+                  const mysticArcanumChoice =
                     arcanum && selectedArcanum ? { [arcanum.circle]: selectedArcanum.id } : undefined;
                   const choice = {
                     ...(chooseAsi

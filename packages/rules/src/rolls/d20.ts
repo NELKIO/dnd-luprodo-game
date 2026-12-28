@@ -5,7 +5,9 @@
  * слагаемые (характеристика, БМ, `rollBonus`, ситуативные) → сравнение с КД/Сл → криты (только атака;
  * спасбросок от смерти: 20/1; проверки — по `houseRules.nat20AutoSuccessChecks`). `autoResult` побеждает итог.
  */
+
 import type { EvalEvent } from '../conditions/evaluate';
+import { activeStatusIds } from '../conditions/predicates';
 import { abilityMod, SKILL_ABILITY } from '../math/abilities';
 import { evaluateValue, hasDice, resourceDieEntry } from '../math/values';
 import { type ActiveModifier, collectModifiers, levelFactor } from '../modifiers/collect';
@@ -37,6 +39,7 @@ import type { Creature, GameState } from '../types/state';
  */
 export interface AttackSpec {
   kind: AttackKind;
+  critMin?: number;
   /** Natural attacks do not inherit equipment or its proficiency requirements. */
   natural?: boolean;
   /** Экземпляр оружия (`GameState.items`). */
@@ -257,7 +260,11 @@ export function prepareD20(
   let disadvantage = p.disadvantage === true;
   let auto: 'fail' | 'success' | undefined = p.auto;
   let minRoll: number | undefined;
-  let critMin = 20;
+  const resolution = event.action ? content.actions[event.action]?.resolution : undefined;
+  let critMin =
+    p.kind === 'attack'
+      ? (p.attack?.critMin ?? (resolution?.kind === 'attack' ? resolution.critMin : undefined) ?? 20)
+      : 20;
   const bonuses: Bonus[] = [];
   const apply = (a: ActiveModifier, side: 'by' | 'against') => {
     const sel = selectorOf(a);
@@ -299,6 +306,16 @@ export function prepareD20(
   for (const a of own) apply(a, 'by');
   for (const a of theirs) apply(a, 'against');
   if (theirs.some((a) => a.source.kind === 'status' && a.source.id === 'tranceOfOrder')) advantage = false;
+
+  const defender = p.kind === 'attack' && p.against ? state.entities[p.against] : undefined;
+  if (
+    advantage &&
+    defender?.life.state === 'alive' &&
+    (defender.classes.some((cl) => cl.classId === 'rogue' && cl.level >= 18) ||
+      featuresOf(defender, content).includes('elusive')) &&
+    !activeStatusIds(defender, content, state).has('incapacitated')
+  )
+    advantage = false;
 
   // Reliable Talent (Rogue L7): proficient ability checks treat any d20 roll below 10 as 10.
   if (

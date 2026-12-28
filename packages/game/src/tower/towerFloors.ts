@@ -2,7 +2,7 @@ import { BATTLE_ENEMIES, type BattleArenaMeta, type BattleEnemyMeta } from '@lup
 import { type ContentBundle, createRng, type Modifier, nextU32 } from '@luprodo/rules';
 import { type SpireBiome, spireBiome, spireTheme } from './spireBiomes';
 import { generateSpireMap } from './spireGenerator';
-import { ASCENT_LEVELS, type TowerRunState } from './towerRun';
+import { ascentLevel, type TowerRunState } from './towerRun';
 
 type Role = BattleEnemyMeta['role'];
 interface Trial {
@@ -52,7 +52,7 @@ export function towerFloorPlan(run: TowerRunState, content: ContentBundle, floor
   ];
   const law = laws[theme];
   if (!law || !trial) throw new Error('tower.noArena');
-  const level = run.startLevel === 'ascending' ? (ASCENT_LEVELS[floor - 1] ?? 16) : run.startLevel;
+  const level = run.startLevel === 'ascending' ? ascentLevel(floor) : run.startLevel;
   const size = run.party.length;
   const boss = theme === 6;
   const duel = theme === 2;

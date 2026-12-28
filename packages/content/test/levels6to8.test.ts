@@ -4,7 +4,7 @@ import { loadBundle, PUBLIC_PACKS, STAGE0_PACKS, validateBundle } from '../src/i
 const bundle = loadBundle(STAGE0_PACKS);
 
 describe('Levels 6–8 D&D 2024 completeness', () => {
-  it('all 12 base classes define levels 1 through 16 with L6–8 progression', () => {
+  it('all 12 base classes define levels 1 through 18 with L6–8 progression', () => {
     const expectedClasses = [
       'barbarian',
       'bard',
@@ -25,7 +25,7 @@ describe('Levels 6–8 D&D 2024 completeness', () => {
       expect(
         cls?.levels.map((l) => l.level),
         id,
-      ).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+      ).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
       // Every class gets ASI/Feat at L8
       const l8 = cls?.levels.find((l) => l.level === 8);
       expect(

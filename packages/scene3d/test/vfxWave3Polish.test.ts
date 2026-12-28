@@ -59,11 +59,11 @@ function finite(root: THREE.Object3D) {
 }
 
 describe('Wave 3 combat signatures', () => {
-  it('covers the actual V–VIII spell catalog', () => {
+  it('covers the actual V–IX spell catalog', () => {
     const session = createSession({ autoAi: false });
     try {
       const spells = Object.values(session.content.actions).filter(
-        (a) => a.spell && a.spell.level >= 5 && a.spell.level <= 8,
+        (a) => a.spell && a.spell.level >= 5 && a.spell.level <= 9,
       );
       expect(spells.length).toBeGreaterThan(50);
       expect(spells.filter((a) => !HIGH_SPELLS.has(a.id)).map((a) => a.id)).toEqual([]);

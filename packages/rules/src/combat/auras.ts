@@ -42,6 +42,7 @@ export function collectActiveAuras(state: GameState, src: Creature, content: Con
 
   const isPolymorphed = src.statuses.some((s) => s.statusId === 'polymorph');
   if (!isPolymorphed && !inNullField(state, src.pos, src.size)) {
+    const extended = src.classes.some((cl) => cl.classId === 'paladin' && cl.level >= 18);
     for (const fid of featuresOf(src, content)) {
       const def = content.features[fid];
       if (!def?.aura && !def?.auras?.length) continue;
@@ -49,7 +50,10 @@ export function collectActiveAuras(state: GameState, src: Creature, content: Con
       for (const aura of list) {
         out.push({
           key: aura.id ?? fid,
-          aura,
+          aura:
+            extended && (def.origin === 'class' || def.origin === 'subclass') && toMeters(aura.radius) === 3
+              ? { ...aura, radius: { ft: 30 } }
+              : aura,
           sourceKind: 'feature',
           sourceId: fid,
           label: def.name,

@@ -37,7 +37,7 @@ import {
   validateCharacterDraft,
 } from '@luprodo/game';
 import { type Ability, INVOCATION_PREREQUISITE, type Skill } from '@luprodo/rules';
-import { ArtIcon, ArtProvider, Glyph, type GlyphName, roman, type Translate } from '@luprodo/ui';
+import { ArtIcon, ArtProvider, Glyph, type GlyphName, roman, type Translate, useArt } from '@luprodo/ui';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { assetUrl } from '../baseUrl';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
@@ -91,6 +91,7 @@ import {
   setSecondFightingStyle,
   setSpecies,
   setSpeciesLineage,
+  setSpellMastery,
   setSubclass,
   skillSlots,
   skillsRemaining,
@@ -166,6 +167,7 @@ export function tabOfField(field: string): CreatorTab | 'header' {
       'savantSpells',
       'magicalDiscoveriesSpells',
       'mysticArcanum',
+      'spellMastery',
     ].includes(root)
   )
     return 'skills';
@@ -195,7 +197,7 @@ export function errorText(t: Translate, e: ValidationError, prefix = 'ui.creator
   if (['maneuverIds', 'invocationIds', 'metamagicIds', 'expertiseSkills'].includes(root) && code === 'invalidSelection')
     code = 'exact';
   const codeKey = `${prefix}.err.${code}`;
-  const baseField = t.has(fieldKey) ? t(fieldKey) : e.field;
+  const baseField = root === 'spellMastery' ? creatorLabel(t, 'spellMastery') : t.has(fieldKey) ? t(fieldKey) : e.field;
   const field =
     isExtraFeat && parts[1] ? `${baseField} (${t('ui.creator.levelShort', { level: parts[1] })})` : baseField;
   const msg = t.has(codeKey) ? t(codeKey, e.params ?? {}) : e.code;
@@ -1185,7 +1187,11 @@ function SectionLinks({ t, links }: { t: Translate; links: (string | false)[] })
                 section?.focus({ preventScroll: true });
               }}
             >
-              {key === 'forge' ? creatorLabel(t, 'forge') : t(`ui.creator.${key}`)}
+              {key === 'field.spellMastery'
+                ? creatorLabel(t, 'spellMastery')
+                : key === 'forge'
+                  ? creatorLabel(t, 'forge')
+                  : t(`ui.creator.${key}`)}
             </button>
           ),
       )}
@@ -2415,6 +2421,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
           opts.preparedSpellLimit > 0 && 'field.preparedSpells',
           spellCap > 0 && 'field.spells',
           opts.arcanumChoices.length > 0 && 'field.mysticArcanum',
+          !!opts.masteryOptions && 'field.spellMastery',
           discoveryCap > 0 && 'field.magicalDiscoveriesSpells',
           'field.featId',
           'skills',
@@ -2513,6 +2520,27 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
           </div>
         </Section>
       )}
+      {opts.masteryOptions && (
+        <Section anchor="field.spellMastery" title={creatorLabel(t, 'spellMastery')}>
+          <p className="cc-note">{creatorLabel(t, 'masteryHint')}</p>
+          {([1, 2] as const).map((circle) => (
+            <div key={circle} className="cc-circle" data-creator-spell-mastery-circle={circle}>
+              <h3 className="cc-divider">{t('ui.creator.circle', { n: roman(circle) })}</h3>
+              <div className="cc-grid cc-grid--2 cc-spell-grid">
+                {opts.masteryOptions?.[circle].map((id) => (
+                  <Card
+                    key={id}
+                    title={spellName(t, id)}
+                    selected={draft.spellMastery?.[circle] === id}
+                    onClick={() => update((d) => setSpellMastery(content, d, circle, id))}
+                    data={{ 'data-creator-spell-mastery': id, title: spellDescription(id) }}
+                  />
+                ))}
+              </div>
+            </div>
+          ))}
+        </Section>
+      )}
       {opts.preparedSpellLimit > 0 && (
         <Section
           anchor="field.preparedSpells"
@@ -2579,7 +2607,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
                     name: spellName(t, id),
                   })}
                   title={spellDescription(id)}
-                  onClick={() => update((d) => toggleSpell(d, id, opts))}
+                  onClick={() => update((d) => reconcileTraining(content, toggleSpell(d, id, opts)))}
                 >
                   {spellName(t, id)} ×
                 </button>
@@ -3144,7 +3172,11 @@ function BuildAdvice({
           <div key={group} data-group={group}>
             <strong>{t(`ui.build.${group}`)}</strong>
             {hints.map(({ code }) => (
-              <p key={code}>{t(`ui.build.${code}`, params)}</p>
+              <p key={code}>
+                {code === 'spellMastery' || code === 'missingNinth'
+                  ? creatorLabel(t, code === 'spellMastery' ? 'masteryHint' : code)
+                  : t(`ui.build.${code}`, params)}
+              </p>
             ))}
           </div>
         );
@@ -3155,6 +3187,7 @@ function BuildAdvice({
 
 function StatSheet({ t, draft, preview }: { t: Translate; draft: CharacterDraft; preview: Preview }) {
   const content = appContent();
+  const art = useArt();
   const cls = content.classes[draft.classId];
   const sub = content.subclasses[draft.subclassId ?? ''];
   const species = content.species[draft.speciesId];
@@ -3232,6 +3265,16 @@ function StatSheet({ t, draft, preview }: { t: Translate; draft: CharacterDraft;
                     </span>
                   ))}
               </div>
+              {preview.spellMastery && (
+                <div className="cc-magic" data-creator-sheet-mastery>
+                  <span>{creatorLabel(t, 'spellMastery')}</span>
+                  <small>
+                    {Object.values(preview.spellMastery)
+                      .map((id) => spellName(t, id))
+                      .join(' · ')}
+                  </small>
+                </div>
+              )}
               {preview.mysticArcanum
                 ? Object.entries(preview.mysticArcanum)
                     .filter((entry): entry is [string, string] => Boolean(entry[1]))
@@ -3276,8 +3319,10 @@ function StatSheet({ t, draft, preview }: { t: Translate; draft: CharacterDraft;
               )
               .map((id) => {
                 const featAb = featAbilityById.get(id);
+                const icon = art.icon(id);
                 return (
                   <span className="cc-tag cc-tag--gold" key={id} title={featureDescription(t, id)}>
+                    {icon && <img src={icon} width={16} height={16} alt="" />}
                     {featureName(t, id)}
                     {featAb && ` · +1 ${abbr(t, featAb)}`}
                   </span>

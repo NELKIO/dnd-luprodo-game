@@ -114,7 +114,7 @@ function seedFor(n: number) {
 
 describe('Wave 2D progression', () => {
   it('builds every preset with all feat slots and appropriate spell tiers', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(16);
+    expect(MAX_PLAYABLE_LEVEL).toBe(18);
     for (const level of [15, 16])
       for (const p of ALL_BATTLE_PRESETS) {
         const d = createArchetypeDraft(p.id, content, { level });
@@ -152,11 +152,11 @@ describe('Wave 2D progression', () => {
         expect(buildCreatureTemplate(d, content).proficiencies?.saves).toEqual(expect.arrayContaining(['wis', 'cha']));
     }
   });
-  it('advances every subclass from 14 through 16 using campaign defaults', () => {
+  it('advances every subclass from 14 through 18 using campaign defaults', () => {
     for (const sub of Object.values(content.subclasses)) {
       const ctx = setup(sub.classId, sub.id, 14);
       let state = ctx.state;
-      for (const level of [15, 16]) {
+      for (const level of [15, 16, 17, 18]) {
         state.xp = XP_FOR_LEVEL[level] ?? 0;
         const result = applyCommand(state, { t: 'levelUp', actor: 'hero' }, ctx.bundle, map);
         expect(result.ok, `${sub.id} at ${level}`).toBe(true);
@@ -164,9 +164,9 @@ describe('Wave 2D progression', () => {
         state = result.state;
         const hero = state.entities.hero;
         expect(hero?.classes[0]?.level).toBe(level);
-        if (sub.classId === 'fighter') expect(hero?.weaponMasteries).toHaveLength(level === 16 ? 6 : 5);
+        if (sub.classId === 'fighter') expect(hero?.weaponMasteries).toHaveLength(level >= 16 ? 6 : 5);
         if (sub.classId === 'rogue') expect(hero?.proficiencies.saves).toEqual(expect.arrayContaining(['wis', 'cha']));
-        if (sub.classId === 'ranger') expect(hero?.features).toContain('preciseHunter');
+        if (sub.classId === 'ranger') expect(hero?.features.includes('preciseHunter')).toBe(level >= 17);
       }
     }
   });
@@ -333,12 +333,14 @@ describe('Wave 2D class features in combat', () => {
     expect(out).toContainEqual(expect.objectContaining({ t: 'reactionUsed', who: 'hero', reaction }));
     expect(out.some((e) => e.t === 'roll' && e.roll.who === 'hero' && e.roll.kind === 'attack')).toBe(true);
   });
-  it('grants Precise Hunter advantage against the ranger’s own mark', () => {
-    const { turn, act, state, bundle, out } = setup('ranger', 'hunter');
+  it.each([16, 17])('checks Precise Hunter against the ranger’s own mark at level %i', (level) => {
+    const { turn, act, state, bundle, out } = setup('ranger', 'hunter', level);
     turn();
     applyStatus(state, 'foe', 'huntersMark', { sourceId: 'hero' }, bundle, out);
     act('meleeAttack', ['foe']);
-    expect(out.find((e) => e.t === 'roll' && e.roll.kind === 'attack')).toMatchObject({ roll: { mode: 'advantage' } });
+    expect(out.find((e) => e.t === 'roll' && e.roll.kind === 'attack')).toMatchObject({
+      roll: { mode: level === 17 ? 'advantage' : 'normal' },
+    });
   });
   it('applies disadvantage before the roll', () => {
     const { hero, turn, act, out } = setup('ranger', 'gloomStalker');

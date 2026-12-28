@@ -39,6 +39,7 @@ import { toMeters } from '../math/abilities';
 import { evaluateValue, resourceDieEntry } from '../math/values';
 import { collectModifiers } from '../modifiers/collect';
 import { acOf } from '../queries/ac';
+import { hasBeastSpells } from '../queries/creature';
 import { rollDie } from '../rng/dice';
 import { recomputeOutcome } from '../rolls/d20';
 import { creatureDistance } from '../spatial/footprint';
@@ -170,6 +171,7 @@ function eligible(
   ctx: WindowContext,
 ): boolean {
   const content = session.content;
+  if (state.combat?.extraTurns && state.combat.extraTurns.actorId !== c.id) return false;
   const inspiration = def.id === 'bardicInspiration';
   if (c.life.state !== 'alive' && !(inspiration && c.life.state === 'downed' && ctx.roll?.kind === 'deathSave'))
     return false;
@@ -217,8 +219,13 @@ function eligible(
     return false;
   if (
     spellReaction &&
-    (c.statuses.some((s) => s.statusId === 'wildShape') ||
-      collectModifiers(state, c.id, content).some((a) => a.mod.m === 'block' && a.mod.what === 'spellcasting'))
+    ((c.statuses.some((s) => s.statusId === 'wildShape') && !hasBeastSpells(c, content)) ||
+      collectModifiers(state, c.id, content).some(
+        (a) =>
+          a.mod.m === 'block' &&
+          a.mod.what === 'spellcasting' &&
+          !(a.source.kind === 'status' && a.source.id === 'wildShape' && hasBeastSpells(c, content)),
+      ))
   )
     return false;
   const usesReaction = def.cost.some((x) => x.res === ECONOMY.reaction);
@@ -320,14 +327,16 @@ function payAndRun(
       roles: { self: c.id, source: inspiration.sourceId },
     });
   const effects =
-    typeof die === 'string'
-      ? def.do.map((fx): Effect => {
-          if (fx.e === 'adjustRoll')
-            return { ...fx, add: def.id === 'valorDefense' ? { mul: [{ dice: die }, -1] } : { dice: die } };
-          if (fx.e === 'damage') return { ...fx, amount: { dice: die } };
-          return fx;
-        })
-      : def.do;
+    def.id === 'counterspell' && ctx.slotLevel === 9
+      ? def.do.map((fx): Effect => (fx.e === 'save' ? { ...fx, dc: 19 } : fx))
+      : typeof die === 'string'
+        ? def.do.map((fx): Effect => {
+            if (fx.e === 'adjustRoll')
+              return { ...fx, add: def.id === 'valorDefense' ? { mul: [{ dice: die }, -1] } : { dice: die } };
+            if (fx.e === 'damage') return { ...fx, amount: { dice: die } };
+            return fx;
+          })
+        : def.do;
   runEffects(
     draft,
     session,

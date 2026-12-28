@@ -187,7 +187,11 @@ export function classifyAction(
     ].includes(def.id)
   )
     return 'buff';
-  if (healEffectOf(def) || always.some((e) => e.e === 'heal')) return 'heal';
+  if (def.id === 'phylacteryDrain') return 'singleHarmful';
+  if (def.id === 'timeStop' || def.id === 'bladeOfDisaster') return 'buff';
+  if (always.some((e) => e.e === 'partyRestoration')) return 'heal';
+  if (healEffectOf(def) || always.some((e) => e.e === 'heal' || e.e === 'massHeal' || e.e === 'powerWordHeal'))
+    return 'heal';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'dashing')) return 'dash';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'disengaged')) return 'disengage';
   if (always.some((e) => e.e === 'applyStatus' && e.status === 'dodging')) return 'dodge';

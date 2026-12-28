@@ -185,7 +185,7 @@ export function planBeats(packet: readonly GameEvent[], context: BeatContext = {
     }
     if (!cast || cast.action === 'divineSmite') continue;
     const level = decl?.slotLevel ?? (decl && content?.actions[cast.action]?.spell?.level) ?? cast.level;
-    if (!(level >= 5 && level <= 8)) continue;
+    if (!(level >= 5 && level <= 9)) continue;
     const hit = [...blows.values()].find((b) => b.damage.seq > cast.seq && b.damage.source === cast.actor)?.damage;
     offer('greatSpell', cast.actor, hit?.seq ?? cast.seq, hit?.target ?? decl?.targets.entities?.[0], {
       action: cast.action,

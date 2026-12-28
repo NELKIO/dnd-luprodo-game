@@ -10,6 +10,11 @@ const packsPath = new URL('../../content/src/index.ts', import.meta.url).href;
 const { loadBundle, STAGE0_PACKS } = await import(packsPath);
 const base: ContentBundle = loadBundle(STAGE0_PACKS);
 const bosses = Object.values(base.creatures).filter((c) => c.resources?.legendaryActions);
+const twoPointOpeners = [
+  ['astralStarTitan', 'blindingFlash', 'starThrust'],
+  ['eclipseArchlich', 'paralyzingTouch', 'eclipseCantrip'],
+  ['ancientMagmaWyrm', 'wingTempest', 'tailSweep'],
+] as const;
 
 function duel(id: string, override?: 'name' | 'portrait' | 'legacy', distance = 2.5) {
   const original = base.creatures[id];
@@ -36,20 +41,44 @@ function duel(id: string, override?: 'name' | 'portrait' | 'legacy', distance = 
   return { state, content, hero, boss };
 }
 
-function legendary({ state, content, hero, boss }: ReturnType<typeof duel>) {
+function legendary({ state, content, hero, boss }: ReturnType<typeof duel>, expectedCost = 1) {
   const events: GameEvent[] = [];
   const before = boss.resources.legendaryActions?.current ?? 0;
   turnEndRules(state, hero.id, content, undefined, events);
   const actions = eventsOf(events, 'legendaryAction');
   expect(actions).toHaveLength(1);
-  expect(boss.resources.legendaryActions?.current).toBe(before - 1);
+  expect(actions[0]).toMatchObject({ who: boss.id, cost: expectedCost });
+  expect(boss.resources.legendaryActions?.current).toBe(before - expectedCost);
+  expect(eventsOf(events, 'resource').filter((e) => e.res === 'legendaryActions')).toMatchObject([
+    { who: boss.id, delta: -expectedCost },
+  ]);
   return actions[0]?.actionId;
 }
 
 describe('legendary actions of battle slot copies', () => {
   it.each(bosses)('$id retains its legendary choice after a name or portrait change', ({ id }) => {
-    const expected = legendary(duel(id));
-    for (const change of ['name', 'portrait', 'legacy'] as const) expect(legendary(duel(id, change))).toBe(expected);
+    const cost = twoPointOpeners.some(([bossId]) => bossId === id) ? 2 : 1;
+    const expected = legendary(duel(id), cost);
+    for (const change of ['name', 'portrait', 'legacy'] as const)
+      expect(legendary(duel(id, change), cost)).toBe(expected);
+  });
+  it.each(twoPointOpeners)('%s spends two points up close, then uses its last point', (id, opener, fallback) => {
+    const fight = duel(id, 'name');
+    fight.hero.hp = { current: 200, max: 200, temp: 0 };
+    expect(legendary(fight, 2)).toBe(opener);
+    expect(legendary(fight)).toBe(fallback);
+  });
+  it('does not debit a renamed boss for an unavailable legendary action', () => {
+    const { state, content, boss, hero } = duel('ancientMagmaWyrm', 'name');
+    const copy = content.creatures[boss.templateId];
+    expect.assert(copy);
+    boss.actions = boss.actions.filter((action) => action !== 'wingTempest');
+    content.creatures[boss.templateId] = { ...copy, actions: boss.actions };
+    const events: GameEvent[] = [];
+    turnEndRules(state, hero.id, content, undefined, events);
+    expect(eventsOf(events, 'legendaryAction')).toEqual([]);
+    expect(eventsOf(events, 'actionDeclared')).toEqual([]);
+    expect(boss.resources.legendaryActions?.current).toBe(3);
   });
   it('allows the renamed young dragon to use both special legendary actions', () => {
     expect(legendary(duel('youngObsidianDragon', 'name'))).toBe('tailPush');

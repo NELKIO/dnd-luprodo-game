@@ -678,7 +678,7 @@
 }
 .bl-levelbar__pills {
   display: grid;
-  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-columns: repeat(9, minmax(0, 1fr));
   gap: 4px;
   margin: 5px 0 10px;
 }

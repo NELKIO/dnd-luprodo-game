@@ -46,6 +46,21 @@ function fixture(classId: string, level = 5, sub?: string) {
   return { draft, preview, limits, s: sessionFor(limits) };
 }
 describe('tabletop session', () => {
+  it('keeps mastery outside daily preparation and tracks IX separately from pact magic', () => {
+    const wizard = fixture('wizard', 18);
+    expect(wizard.limits.pools).toContainEqual({ id: 'slot9', circle: 9, max: 1, short: 0 });
+    const prep = dailyPreparation(content, wizard.draft);
+    expect(Object.keys(wizard.limits.spellMastery ?? {})).toEqual(['1', '2']);
+    for (const id of Object.values(wizard.limits.spellMastery ?? {})) {
+      expect(wizard.preview.actions).toContain(id);
+      expect(prep?.options).not.toContain(id);
+    }
+    const { limits } = fixture('warlock', 17);
+    expect(limits.pools).toContainEqual({ id: 'mysticArcanum9', max: 1, short: 0 });
+    const spent = sessionFor(limits, { spent: { slot5: [0, 1, 2, 3], mysticArcanum9: [0] } });
+    expect(shortRest(spent, limits).spent).toMatchObject({ slot5: [], mysticArcanum9: [0] });
+    expect(longRest(spent, limits).spent.mysticArcanum9 ?? []).toEqual([]);
+  });
   it.each([
     [7, 10],
     [25, 12],

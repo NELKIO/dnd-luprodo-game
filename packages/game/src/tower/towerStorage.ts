@@ -1,4 +1,4 @@
-import type { ContentBundle } from '@luprodo/rules';
+import { type ContentBundle, MAX_CHARACTER_LEVEL } from '@luprodo/rules';
 import { validateCharacterDraft } from '../creator/builder';
 import type { StorageLike } from '../creator/storage';
 import { TOWER_BOONS, type TowerBoonId } from './towerBoons';
@@ -32,7 +32,7 @@ function validHero(h: TowerHero, index: number, content: ContentBundle) {
     h.hp <= h.maxHp &&
     validateCharacterDraft(h.draft, content).ok &&
     h.draft.level >= 3 &&
-    h.draft.level <= 16 &&
+    h.draft.level <= MAX_CHARACTER_LEVEL &&
     natural(h.hitDiceSpent) &&
     h.hitDiceSpent <= h.draft.level &&
     Object.values(h.usage).every(natural) &&
@@ -79,7 +79,7 @@ function validActive(run: TowerRunState, content: ContentBundle) {
   const level = run.startLevel;
   return (
     validSummary(run) &&
-    (level === 'ascending' || (natural(level) && level >= 3 && level <= 12)) &&
+    (level === 'ascending' || (natural(level) && level >= 3 && level <= MAX_CHARACTER_LEVEL)) &&
     ['ready', 'boon', 'shrine', 'summit'].includes(run.phase) &&
     (run.phase !== 'summit' || run.floor === 7) &&
     run.party.every((hero, i) => validHero(hero, i, content))

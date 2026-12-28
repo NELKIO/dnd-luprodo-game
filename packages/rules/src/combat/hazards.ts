@@ -358,7 +358,7 @@ export function runHazard(
   session: Session,
   h: HazardInstance,
   victim: EntityId,
-  which: 'onEnter' | 'onTurnStart' | 'onTurnEnd',
+  which: 'onEnter' | 'onTurnStart' | 'onTurnEnd' | number,
   out: GameEvent[],
 ): void {
   const c = draft.entities[victim];
@@ -379,7 +379,8 @@ export function runHazard(
     if (partner) teleportThroughGate(draft, session, c, end, out, partner);
     return;
   }
-  const effects = session.content.hazards[h.hazard]?.[which];
+  const def = session.content.hazards[h.hazard];
+  const effects = typeof which === 'number' ? def?.ownerTurnStages?.[which] : def?.[which];
   if (!effects || effects.length === 0) return;
   const owner = h.ownerId !== undefined && draft.entities[h.ownerId] ? h.ownerId : victim;
   if (isOncePerTurnHazard(h.hazard, session.content)) {
@@ -520,6 +521,14 @@ export function hazardTurn(
   const c = draft.entities[who];
   if (!c) return;
   for (const h of [...draft.hazards]) {
+    const stages = session.content.hazards[h.hazard]?.ownerTurnStages;
+    if (phase === 'turnStart' && h.ownerId === who && stages && (h.stage ?? 0) < stages.length) {
+      const stage = h.stage ?? 0;
+      h.stage = stage + 1;
+      for (const victim of Object.values(draft.entities))
+        if (!victim.fled && touchesHazard(victim, victim.pos, h, session.content, draft))
+          runHazard(draft, session, h, victim.id, stage, out);
+    }
     if (phase === 'turnEnd' && h.hazard === 'earthquake' && h.ownerId === who) {
       damageQuakeProps(draft, session, h, out);
       for (const victim of Object.values(draft.entities))

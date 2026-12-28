@@ -19,6 +19,7 @@ import { hazardEffect } from './handlers/hazard';
 import { healEffect } from './handlers/heal';
 import { ifEffect } from './handlers/if';
 import { moveEffect } from './handlers/move';
+import { ninthEffect } from './handlers/ninth';
 import { removeStatusEffect } from './handlers/removeStatus';
 import { resourceEffect } from './handlers/resource';
 import { saveEffect } from './handlers/save';
@@ -74,6 +75,13 @@ export function executeEffect(
       return;
     case 'endConcentration':
       endConcentrationEffect(draft, effect, ctx, content, out);
+      return;
+    case 'extraTurns':
+    case 'powerWordKill':
+    case 'powerWordHeal':
+    case 'massHeal':
+    case 'partyRestoration':
+      ninthEffect(draft, effect, ctx, content, out);
       return;
     case 'kill':
       killCreature(draft, subjectOf(ctx, effect.who, 'target'), content, out);

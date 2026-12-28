@@ -115,7 +115,7 @@ async function pair() {
 describe('wave 2D OnlineRoom L16 sync and AI vs AI skirmishes', () => {
   const content = appContent();
 
-  it('checks all 20 L16 preset custom slots fit within OnlineRoom submitSlot size limit', () => {
+  it('checks all 20 L18 preset custom slots fit within OnlineRoom submitSlot size limit', () => {
     const cfg: BattleConfig = {
       arenaId: 'trialCourtyard',
       mode: 'pvp',
@@ -126,12 +126,12 @@ describe('wave 2D OnlineRoom L16 sync and AI vs AI skirmishes', () => {
     };
     const oversized: string[] = [];
     for (const preset of ALL_BATTLE_PRESETS) {
-      const draft = setLevel(content, createArchetypeDraft(preset.id, content), 16);
+      const draft = setLevel(content, createArchetypeDraft(preset.id, content), 18);
       const slot = makeCustomSlot(cfg, 'beta', draft);
       const bytes = JSON.stringify(slot).length;
       if (bytes > 12000) oversized.push(`${preset.id}: ${bytes} bytes (> 12000)`);
     }
-    expect(oversized, `Oversized L16 submitSlot payloads:\n${oversized.join('\n')}`).toEqual([]);
+    expect(oversized, `Oversized L18 submitSlot payloads:\n${oversized.join('\n')}`).toEqual([]);
   });
 
   it('syncs L16 Warlock with Mystic Arcanum VI/VII/VIII cast and reload plus L16 Wizard circle 8', async () => {
@@ -150,8 +150,8 @@ describe('wave 2D OnlineRoom L16 sync and AI vs AI skirmishes', () => {
 
     const wizDraft = setLevel(content, createArchetypeDraft('classWizard', content), 16);
 
-    // Reject forged L17 or invalid arcanum8 from guest.
-    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...wizDraft, level: 17 }));
+    // Reject forged L19 or invalid arcanum8 from guest.
+    guest.submitSlot('beta', makeCustomSlot(config, 'beta', { ...wizDraft, level: 19 }));
     guest.submitSlot(
       'beta',
       makeCustomSlot(config, 'beta', {

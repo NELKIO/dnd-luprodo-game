@@ -158,6 +158,16 @@ export const subclassTables = [
     { at: 1, value: 2 },
     { at: 14, value: 3 },
   ]),
+  A.table('landsAidDice', [
+    { at: 1, value: '2d6' },
+    { at: 10, value: '3d6' },
+    { at: 14, value: '4d6' },
+  ]),
+  A.table('treeVitalityDice', [
+    { at: 1, value: '2d6' },
+    { at: 9, value: '3d6' },
+    { at: 16, value: '4d6' },
+  ]),
   A.table('starDice', [
     { at: 1, value: '1d8' },
     { at: 10, value: '2d8' },
@@ -332,13 +342,15 @@ function thirdCaster(id: string, key: keyof typeof thirdCasters): SubclassDef {
           { c: 'spells', from: `${key}Spells`, count: 1, maxLevel: 2 },
         ],
       },
-      ...(key === 'ek' ? [lvlFeatures(15, 'arcaneCharge')] : []),
       ...[11, 13, 14, 16].map((level) => ({
         level,
         ...(level === 13 && key === 'at' ? { grants: [{ feature: 'versatileTrickster' }] } : {}),
         choices: [{ c: 'spells' as const, from: `${key}Spells`, count: 1, maxLevel: level < 13 ? 2 : 3 }],
       })),
-    ],
+      ...(key === 'ek'
+        ? [lvlFeatures(15, 'arcaneCharge'), lvlFeatures(18, 'improvedWarMagic')]
+        : [lvlFeatures(17, 'spellThief')]),
+    ].sort((a, b) => a.level - b.level) as ClassLevel[],
   });
 }
 function path(
@@ -425,6 +437,27 @@ function path(
     gloomStalker: 'shadowyDodge',
   };
   if (fifteenth[id]) levels.push(lvlFeatures(15, fifteenth[id]));
+  const capstones: Record<string, ClassLevel> = {
+    lightDomain: lvlFeatures(17, 'coronaOfLight'),
+    trickeryDomain: lvlFeatures(17, 'improvedDuplicity'),
+    warDomain: lvlFeatures(17, 'avatarOfBattle'),
+    champion: lvlFeatures(18, 'survivor'),
+    psiWarrior: lvlFeatures(18, 'telekineticMaster'),
+    mercy: lvlFeatures(17, 'handOfUltimateMercy'),
+    shadow: lvlFeatures(17, 'cloakOfShadows'),
+    elements: lvlFeatures(17, 'elementalEpitome'),
+    oathOfGlory: lvlSpells(17, 'flameStrike'),
+    oathOfTheAncients: lvlSpells(17, 'insectPlague'),
+    oathOfVengeance: lvlSpells(17, 'holdMonster'),
+    feyWanderer: lvlSpells(17, 'mislead'),
+    gloomStalker: lvlSpells(17, 'seeming'),
+    soulknife: lvlFeatures(17, 'rendMind'),
+    thief: lvlFeatures(17, 'thiefsReflexes'),
+    aberrant: lvlFeatures(18, 'warpingImplosion'),
+    clockwork: lvlFeatures(18, 'clockworkCavalcade'),
+    wildMagic: lvlFeatures(18, 'tamedSurge'),
+  };
+  if (capstones[id]) levels.push(capstones[id]);
   return A.subclass(id, { classId, levels: levels.sort((a, b) => a.level - b.level) });
 }
 const lvlFeatures = (lvl: number, ...features: string[]): ClassLevel => ({
@@ -1211,7 +1244,25 @@ export const subclassStatuses: StatusDef[] = [
     modifiers: [{ m: 'grant', reactions: ['bardicInspiration', 'valorDefense', 'valorDamage'] }],
   }),
   A.status('tricksterBlessing', { modifiers: [advantage(check('stealth'))] }),
-  A.status('duplicity', { modifiers: [advantage(by)] }),
+  A.status('duplicity', {
+    modifiers: [advantage(by)],
+    auras: [
+      {
+        radius: { m: 1.5 },
+        affects: 'allies',
+        includeSelf: false,
+        when: { p: 'hasFeature', who: 'source', feature: 'improvedDuplicity' },
+        modifiers: [advantage(by)],
+      },
+    ],
+    triggers: [
+      {
+        on: 'statusRemoved',
+        if: { p: 'hasFeature', who: 'self', feature: 'improvedDuplicity' },
+        do: [grant('duplicityHealing', { rounds: 1 })],
+      },
+    ],
+  }),
   A.status('seaAura', {
     auras: [
       {
@@ -1526,7 +1577,13 @@ export const subclassActions: ActionDef[] = [
   bonus('eagleFlight', self, [apply('dashing', turn), apply('disengaged', turn)], undefined, {
     all: [rage, stat('wildEagle')],
   }),
-  bonus('branchesOfTheTree', creature(10, ally), [temp(die('2d6'), 'target')], undefined, rage),
+  bonus(
+    'branchesOfTheTree',
+    creature(10, ally),
+    [temp({ table: 'treeVitalityDice', by: { classLevel: 'barbarian' } }, 'target')],
+    undefined,
+    rage,
+  ),
   bonus('zealotHeal', self, [heal({ resourceDie: 'zealotDice' }, 'self')], 'zealotDice'),
   A.action('agileStrikes', {
     tags: ['attack', 'harmful'],
@@ -1639,14 +1696,18 @@ export const subclassActions: ActionDef[] = [
     costs: [cost('wildShape')],
     targeting: { type: 'area', shape: 'sphere', origin: 'point', range: { ft: 60 }, size: { ft: 10 }, filter: enemy },
     resolution: save('con'),
-    outcomes: { once: [grant('landsHealing')], onSaveFail: [damage('necrotic', die('2d6'))], onSaveSuccess: 'half' },
+    outcomes: {
+      once: [grant('landsHealing')],
+      onSaveFail: [damage('necrotic', { table: 'landsAidDice', by: { classLevel: 'druid' } })],
+      onSaveSuccess: 'half',
+    },
   }),
   A.action('landsHealing', {
     tags: [],
     economy: 'free',
     targeting: creature(60, friendly),
     resolution: auto,
-    outcomes: { always: [heal(die('2d6'))] },
+    outcomes: { always: [heal({ table: 'landsAidDice', by: { classLevel: 'druid' } })] },
   }),
   A.action('beguilingMagic', {
     costs: [cost('beguilingMagic')],

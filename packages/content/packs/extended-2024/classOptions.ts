@@ -884,7 +884,11 @@ function progression(classId: string, changes: Record<number, Choice>, fifthLeve
       return { ...l, grants: [...(l.grants ?? []), { feature: fifthLevelFeature }] };
     const choice = changes[l.level];
     if (!choice) return l;
-    const result = { ...l, choices: [...(l.choices ?? []), choice] };
+    // Replace the SRD fallback pool, not the spell/feat choices sharing this level.
+    const retained = (l.choices ?? []).filter(
+      (c) => c.c !== 'feature' || !['coreWarlockInvocations', 'coreMetamagic'].includes(c.from),
+    );
+    const result = { ...l, choices: [...retained, choice] };
     if (classId === 'warlock' && l.level === 2)
       result.grants = [{ feature: 'eldritchInvocations' }, { feature: 'magicalCunning' }];
     return result;
@@ -964,12 +968,14 @@ export const classOptionPatches = {
         9: invocation(1),
         12: invocation(1),
         15: invocation(1),
+        18: invocation(1),
       }),
     },
     sorcerer: {
       levels: progression('sorcerer', {
         2: choose('metamagicOptions', 'metamagic', 2),
         10: choose('metamagicOptions', 'metamagic', 2),
+        17: choose('metamagicOptions', 'metamagic', 2),
       }),
     },
   },

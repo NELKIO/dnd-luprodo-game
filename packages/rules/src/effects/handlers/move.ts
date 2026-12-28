@@ -13,6 +13,7 @@ import { absentFromMap, inNullField } from '../../combat/antimagic';
 import { breakMentalPrison, scatterDestination } from '../../combat/curses6';
 import { touchesHazard } from '../../combat/hazards';
 import { escapeCages } from '../../combat/seventh';
+import { checkTimeStopMove, interruptTimeStop } from '../../combat/timeStop';
 import { relationOf } from '../../conditions/predicates';
 import { emit } from '../../events/emit';
 import { toMeters } from '../../math/abilities';
@@ -214,6 +215,8 @@ export function moveEffect(
   }
   if (draft.combat?.turn.actorId === who) delete draft.combat.turn.chargeFrom;
   c.pos = end;
+  checkTimeStopMove(draft, c.id, [end]);
+  interruptTimeStop(draft, ctx.roles.self, c.id);
   emit(draft, out, {
     t: 'moved',
     actor: who,

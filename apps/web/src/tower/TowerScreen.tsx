@@ -1,5 +1,6 @@
 import {
   ALL_BATTLE_PRESETS,
+  ASCENT_LEVELS,
   applyTowerPostBattle,
   type BattleConfig,
   type BattleSession,
@@ -12,6 +13,7 @@ import {
   generateTowerFloor,
   listCustomCharacters,
   loadTowerArchive,
+  MAX_PLAYABLE_LEVEL,
   POTION,
   PRESET_ACADEMY_HEROES,
   PRESET_CLASS_ARCHETYPES,
@@ -34,12 +36,31 @@ import {
 import { Glyph } from '@luprodo/ui';
 import { type ReactNode, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { assetUrl } from '../baseUrl';
-import { appContent, appT, creatureName, portraitUrl } from '../content';
-import { towerLoc } from '../i18n/towerLoc';
+import { portraitUrl } from '../battle/battlePortrait';
+import { appContent, appT, creatureName } from '../content';
+import { towerLoc as baseTowerLoc } from '../i18n/towerLoc';
 import type { HubGame } from '../session';
 import type { Lang } from '../url';
 import { SpireMinimap } from './SpireMinimap';
 import './tower.css';
+
+function towerLoc(lang: Lang) {
+  const loc = baseTowerLoc(lang);
+  return {
+    ...loc,
+    t: (key: Parameters<typeof loc.t>[0]) => {
+      if (key === 'ascending')
+        return `${lang === 'ru' ? 'Авто · ур.' : 'Auto · Lv.'} ${ASCENT_LEVELS[0]} → ${MAX_PLAYABLE_LEVEL}`;
+      if (key === 'levels')
+        return `${lang === 'ru' ? 'Уровни по этажам' : 'Levels by floor'}: ${ASCENT_LEVELS.join(' · ')}. ${lang === 'ru' ? 'Дары могут ускорить рост.' : 'Boons can speed up your progress.'}`;
+      return loc.t(key);
+    },
+    boon: (id: TowerBoonId) => {
+      const [name, hint] = loc.boon(id);
+      return [name, hint.replace(/\b16\b/, String(MAX_PLAYABLE_LEVEL))] as const;
+    },
+  };
+}
 
 /** Mount this exact session in the host, enable AI when presentation is ready and dispose on exit.
  * The session listener settles combatEnded even when TowerScreen is no longer mounted. */
@@ -292,7 +313,7 @@ function Setup({
               onChange={(e) => setLevel(e.target.value === 'ascending' ? 'ascending' : Number(e.target.value))}
             >
               <option value="ascending">{t('ascending')}</option>
-              {Array.from({ length: 10 }, (_, i) => i + 3).map((value) => (
+              {Array.from({ length: MAX_PLAYABLE_LEVEL - 2 }, (_, i) => i + 3).map((value) => (
                 <option key={value} value={value}>
                   {t('level')} {value} · {t('fixed')}
                 </option>

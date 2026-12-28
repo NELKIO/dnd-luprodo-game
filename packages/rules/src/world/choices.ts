@@ -14,7 +14,15 @@ export function savantOptions(content: ContentBundle): string[] {
 }
 
 // Shared by the creator and runtime progression; learning two spells does not mean preparing two more.
-export const WIZARD_PREPARED = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21] as const;
+export const WIZARD_PREPARED = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23] as const;
+
+/** 2024 Spell Mastery requires a casting time of one action. */
+export function spellMasteryOptions(content: ContentBundle, book: readonly string[], circle: 1 | 2): string[] {
+  return [...new Set(book)].filter((id) => {
+    const action = content.actions[id];
+    return action?.spell?.level === circle && action.economy === 'action';
+  });
+}
 export const INVOCATION_MIN_LEVEL: Readonly<Record<string, number>> = {
   agonizingBlast: 2,
   repellingBlast: 2,
@@ -41,14 +49,15 @@ export const INVOCATION_PREREQUISITE: Readonly<Record<string, string>> = {
   devouringBlade: 'thirstingBlade',
 };
 
-const PREFERRED_ARCANUM: Partial<Record<6 | 7 | 8, string>> = {
+const PREFERRED_ARCANUM: Partial<Record<6 | 7 | 8 | 9, string>> = {
   6: 'circleOfDeath',
   7: 'fingerOfDeath',
   8: 'powerWordStun',
+  9: 'powerWordKill',
 };
 
 /** A separate, slotless action, never a Pact Magic preparation or a reaction. */
-export function mysticArcanumOptions(content: ContentBundle, circle: 6 | 7 | 8): string[] {
+export function mysticArcanumOptions(content: ContentBundle, circle: 6 | 7 | 8 | 9): string[] {
   const spells = (content.lists.warlockSpells?.items ?? []).filter(
     (id) => content.actions[id]?.spell?.level === circle,
   );

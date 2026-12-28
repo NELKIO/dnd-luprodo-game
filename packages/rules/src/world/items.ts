@@ -108,6 +108,7 @@ export function transferItem(d: Draft, { from, to, itemId }: Extract<Command, { 
     const idx = owner.inventory.indexOf(itemId);
     if (idx < 0) reject('noItem');
     owner.inventory.splice(idx, 1);
+    if (s.combat?.extraTurns && from !== to) delete s.combat.extraTurns;
   } else {
     const { prop } = from;
     const st = s.props[prop];

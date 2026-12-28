@@ -38,6 +38,7 @@ const arcane = [
   ['chainLightning', 'disintegrate', 'globeOfInvulnerability', 'sunbeam', 'massSuggestion'],
   ['forcecage', 'fingerOfDeath', 'delayedBlastFireball', 'reverseGravity', 'prismaticSpray'],
   ['powerWordStun', 'maze', 'sunburst', 'mindBlank', 'dominateMonster'],
+  ['meteorSwarm', 'timeStop', 'bladeOfDisaster', 'powerWordKill'],
 ];
 const wards = [
   ['shield', 'mageArmor', 'magicMissile', 'grease', 'protectionFromEvilAndGood', 'sleep'],
@@ -48,6 +49,7 @@ const wards = [
   ['globeOfInvulnerability', 'massSuggestion', 'disintegrate', 'scatter'],
   ['forcecage', 'reverseGravity', 'whirlwind', 'fingerOfDeath'],
   ['mindBlank', 'maze', 'powerWordStun', 'antimagicField'],
+  ['foresight', 'timeStop', 'psychicScream'],
 ];
 
 export const profiles: Record<string, Profile> = {
@@ -161,6 +163,7 @@ export const profiles: Record<string, Profile> = {
       ['heal', 'harm', 'bladeBarrier'],
       ['conjureCelestial', 'fireStorm', 'divineWord'],
       ['holyAura', 'sunburst'],
+      ['massHeal', 'powerWordHeal'],
     ],
   },
   druid: {
@@ -182,6 +185,7 @@ export const profiles: Record<string, Profile> = {
       ['heal', 'conjureFey', 'sunbeam'],
       ['fireStorm', 'reverseGravity', 'whirlwind'],
       ['sunburst', 'befuddlement'],
+      ['foresight', 'stormOfVengeance', 'shapechange'],
     ],
   },
   bard: {
@@ -204,6 +208,7 @@ export const profiles: Record<string, Profile> = {
       ['massSuggestion', 'ottoIrresistibleDance', 'heal'],
       ['forcecage', 'powerWordFortify', 'prismaticSpray'],
       ['powerWordStun', 'dominateMonster'],
+      ['powerWordHeal', 'psychicScream', 'foresight'],
     ],
   },
   sorcerer: {
@@ -233,6 +238,7 @@ export const profiles: Record<string, Profile> = {
       ['chainLightning', 'disintegrate', 'globeOfInvulnerability'],
       ['delayedBlastFireball', 'fireStorm', 'fingerOfDeath'],
       ['sunburst', 'powerWordStun', 'incendiaryCloud'],
+      ['psychicScream', 'meteorSwarm', 'powerWordKill'],
     ],
   },
   warlock: {
@@ -278,7 +284,7 @@ export const invocations = [
   'witchSight',
 ];
 export const metamagic = ['metamagicQuickened', 'metamagicEmpowered', 'metamagicHeightened', 'metamagicCareful'];
-export const arcanum = { 6: 'circleOfDeath', 7: 'fingerOfDeath', 8: 'powerWordStun' } as const;
+export const arcanum = { 6: 'circleOfDeath', 7: 'fingerOfDeath', 8: 'powerWordStun', 9: 'powerWordKill' } as const;
 export const discoveries = ['counterspell', 'fireball', 'spiritGuardians', 'wallOfForce', 'shield'];
 
 /** Retain legal player picks first, even if a later level also grants one for free. */

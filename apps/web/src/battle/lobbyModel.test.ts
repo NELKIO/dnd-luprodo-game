@@ -14,6 +14,7 @@ import { executeEffect, type GameEvent, turnEndRules, turnStartRules } from '@lu
 import { describe, expect, it } from 'vitest';
 import { appContent, appT } from '../content';
 import { createGameSession } from '../session';
+import { portraitUrl } from './battlePortrait';
 import {
   ARCHETYPE_LEVELS,
   ARENA_ENEMY_PROFILES,
@@ -74,7 +75,12 @@ describe('battle lobby model', () => {
     }
     for (const e of resolveEnemies(content)) {
       expect(e.portrait, `missing portrait for enemy ${e.templateId}`).toBeTruthy();
-      expect(existsSync(resolve(PORTRAITS_DIR, `${e.portrait}.webp`)), `broken portrait ${e.portrait}.webp`).toBe(true);
+      const path = portraitUrl(e.portrait)?.split('?')[0]?.split('/assets/').at(-1);
+      expect(path).toBeTruthy();
+      expect(
+        existsSync(resolve(import.meta.dirname, '../../public/assets', path ?? '')),
+        `broken portrait ${e.portrait}.webp`,
+      ).toBe(true);
     }
   });
   it('exposes all 9 arenas and every catalogued bestiary enemy', () => {
@@ -651,10 +657,31 @@ describe('battle lobby model', () => {
     expect(seen.size).toBe(4);
   });
 
-  it('resolves class archetypes and Academy heroes at any level 1–16 and creates valid scaled slots', () => {
-    expect(ARCHETYPE_LEVELS).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
-    for (const level of [...ARCHETYPE_LEVELS, 17]) {
-      const expected = Math.min(level, 16);
+  it.each([
+    [17, 7200],
+    [18, 8200],
+  ])('rotates affordable mythic leaders for four L%i heroes', (level, allowance) => {
+    const cfg = { ...createInitialBattleConfig(content), alpha: [] as CombatantSlot[] };
+    for (const id of ['classWizard', 'classFighter', 'classWarlock', 'classCleric'] as const)
+      cfg.alpha.push(makeArchetypeSlot(cfg, 'alpha', id, content, undefined, level));
+    const leaders = new Set<string>();
+    for (let variation = 0; variation < 4; variation++) {
+      const match = autoMatchBetaTeam(cfg, content, variation);
+      expect(match).toEqual(autoMatchBetaTeam(cfg, content, variation));
+      expect(validateBattleConfig(match, content).errors).toEqual([]);
+      const { xp, moderate } = encounterBudget(match, content);
+      expect(moderate).toBe(4 * allowance);
+      expect(xp).toBeLessThanOrEqual(moderate);
+      const leader = match.beta[0]?.source;
+      if (leader?.kind === 'template') leaders.add(leader.templateId);
+    }
+    expect(leaders).toEqual(new Set(['astralStarTitan', 'pitFiendSovereign', 'eclipseArchlich', 'ancientMagmaWyrm']));
+  });
+
+  it('resolves class archetypes and Academy heroes at any level 1–18 and creates valid scaled slots', () => {
+    expect(ARCHETYPE_LEVELS).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
+    for (const level of [...ARCHETYPE_LEVELS, 19]) {
+      const expected = Math.min(level, 18);
       expect(resolveClassArchetypes(content, level).map((a) => a.level)).toEqual(Array(12).fill(expected));
       expect(resolveAcademyHeroes(content, level).map((a) => a.level)).toEqual(Array(8).fill(expected));
     }
@@ -867,12 +894,12 @@ describe('battle lobby model', () => {
   );
 
   it('resolves both epic presets, legendary pools, bilingual actions and eighth-circle spells', () => {
-    const presets = listEncounterPresets(content).filter((p) => p.tier === 'epic');
+    const presets = listEncounterPresets(content).filter((p) => p.tier === 'epic' && p.recommendedLevel <= 16);
     expect(presets.map((p) => [p.id, p.recommendedLevel])).toEqual([
       ['lichCitadel', 15],
       ['eclipseThrone', 16],
     ]);
-    const bosses = BATTLE_ENEMIES.filter((e) => e.cr >= 15);
+    const bosses = BATTLE_ENEMIES.filter((e) => e.cr >= 15 && e.cr <= 16);
     expect(bosses).toHaveLength(4);
     expect(presets.map((p) => p.templateIds)).toEqual([
       ['dreadLichSovereign', 'highInquisitor', 'astralDreadKnight', 'vampireDreadLord'],

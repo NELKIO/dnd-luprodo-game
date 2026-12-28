@@ -28,6 +28,7 @@ import {
   INVOCATION_PREREQUISITE,
   type ItemDef,
   type Skill,
+  spellMasteryOptions,
 } from '@luprodo/rules';
 import { ABILITY_KEYS, appContent } from '../content';
 
@@ -750,6 +751,7 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
       opts.magicalDiscoveriesLimit,
     ).filter((id) => !next.spells.includes(id));
   } else delete next.magicalDiscoveriesSpells;
+  reconcileMastery(content, next);
   if (opts.arcanumChoices.length > 0) next.mysticArcanum = { ...opts.mysticArcanum };
   else delete next.mysticArcanum;
   const equipment = { ...next.equipment };
@@ -902,6 +904,13 @@ export function setClass(
 }
 
 const SIGNATURE_SPELL_ORDER: readonly string[] = [
+  'meteorSwarm',
+  'massHeal',
+  'psychicScream',
+  'powerWordHeal',
+  'foresight',
+  'powerWordKill',
+  'timeStop',
   'forcecage',
   'fingerOfDeath',
   'fireStorm',
@@ -1056,13 +1065,29 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
       }
       const addSpells = Math.max(0, opts.spellLimit - (prevOpts?.spellLimit ?? 0));
       if (addSpells > 0 && next.spells.length < opts.spellLimit) {
+        const excluded = [...opts.alwaysPreparedSpells, ...opts.savantSpells, ...(next.magicalDiscoveriesSpells ?? [])];
+        // A direct jump can otherwise fill the entire book with high circles before learning any II.
+        const book = [...next.spells];
+        if (opts.masteryOptions) {
+          for (const circle of [1, 2] as const) {
+            // Savant spells disappear when switching to another school.
+            if (
+              spellMasteryOptions(content, book, circle).length ||
+              book.length >= Math.min(opts.spellLimit, next.spells.length + addSpells)
+            )
+              continue;
+            const candidates = spellMasteryOptions(content, opts.spells, circle);
+            const pick = fillNewlyUnlockedSpells(content, [], candidates, excluded, 1, 1)[0];
+            if (pick) book.push(pick);
+          }
+        }
         next.spells = fillNewlyUnlockedSpells(
           content,
-          next.spells,
+          book,
           opts.spells,
-          [...opts.alwaysPreparedSpells, ...opts.savantSpells, ...(next.magicalDiscoveriesSpells ?? [])],
+          excluded,
           opts.spellLimit,
-          addSpells,
+          addSpells - (book.length - next.spells.length),
         );
       }
       if (opts.preparedSpellLimit) {
@@ -1091,6 +1116,37 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
       }
     }
   }
+  reconcileMastery(content, next);
+  return next;
+}
+
+// Resolve after changing the book (including Savant picks), not just after changing level.
+function reconcileMastery(content: ContentBundle, next: CharacterDraft) {
+  if (next.classId !== 'wizard' || next.level < 18) {
+    delete next.spellMastery;
+    return;
+  }
+  const opts = levelOptions(content, next);
+  if (!opts?.spellMastery) {
+    delete next.spellMastery;
+    return;
+  }
+  next.spellMastery = opts.spellMastery;
+  next.preparedSpells = fillNewlyUnlockedSpells(
+    content,
+    opts.preparedSpells,
+    opts.preparationOptions,
+    [],
+    opts.preparedSpellLimit,
+    (next.preparedSpells?.length ?? 0) - opts.preparedSpells.length,
+  );
+}
+
+export function setSpellMastery(content: ContentBundle, d: CharacterDraft, circle: 1 | 2, id: string): CharacterDraft {
+  const opts = levelOptions(content, d);
+  if (!opts?.spellMastery || !opts.masteryOptions?.[circle].includes(id)) return d;
+  const next = { ...d, spellMastery: { ...opts.spellMastery, [circle]: id } };
+  reconcileMastery(content, next);
   return next;
 }
 
@@ -1190,7 +1246,7 @@ export function toggleManeuver(content: ContentBundle, d: CharacterDraft, id: st
 export function setMysticArcanum(
   content: ContentBundle,
   d: CharacterDraft,
-  circle: 6 | 7 | 8,
+  circle: 6 | 7 | 8 | 9,
   id: string,
 ): CharacterDraft {
   const o = levelOptions(content, d);

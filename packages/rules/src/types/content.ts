@@ -161,9 +161,17 @@ export type Effect =
       /** Добавка к урону этой атаки при попадании (Riposte: + кость превосходства). */
       extraDamage?: ValueExpr;
     }
-  | { e: 'useAction'; action: ActionId; free: boolean; target?: Subject }
+  /** `legendaryCost` replaces ordinary costs with a single legendary pool debit. */
+  | { e: 'useAction'; action: ActionId; free: boolean; target?: Subject; legendaryCost?: number }
   /** (A4) Смерть цели без урона и спасбросков (Exhaustion 6: `levels.onMax`). */
   | { e: 'kill'; who?: Subject }
+  /** Time Stop: consecutive turns for the active caster, default 1d4 + 1. */
+  | { e: 'extraTurns'; amount?: ValueExpr }
+  | { e: 'powerWordKill' }
+  | { e: 'powerWordHeal' }
+  /** Shared once per cast across recipients in targeting order. */
+  | { e: 'massHeal'; pool?: number }
+  | { e: 'partyRestoration' }
   /**
    * Встроенные ресурсы хода (без `ResourceDef`, по `CombatState.turn`): `'reaction'` и `'action'`.
    * A6: `{ res: 'action', delta: 1 }` — ещё одно действие в этом ходу (Action Surge); `'reaction'`: −1 тратит реакцию
@@ -209,7 +217,7 @@ export type ActionTag = 'attack' | 'weapon' | 'spell' | 'cantrip' | 'item' | 'mo
 export type AttackKind = 'meleeWeapon' | 'rangedWeapon' | 'meleeSpell' | 'rangedSpell' | 'unarmed';
 
 export type ActionResolution =
-  | { kind: 'attack'; attack: AttackKind }
+  | { kind: 'attack'; attack: AttackKind; critMin?: number; critDiceMultiplier?: number }
   /** `orAbility` — цель может спасаться и этой характеристикой (берётся лучшая): Grapple/Shove 2024 — Сил или Лов. */
   | { kind: 'save'; ability: Ability; dc: DcExpr; orAbility?: Ability }
   | { kind: 'check'; vs: { who: Subject; ability: Ability; skill?: string } }
@@ -288,6 +296,8 @@ export type Targeting =
       size: Distance;
       width?: Distance;
       origin: 'self' | 'point';
+      /** One union of up to this many point-centered areas, not separate casts. */
+      maxPoints?: number;
       range?: Distance;
       filter?: Condition;
     };
@@ -311,7 +321,7 @@ export type DurationSpec =
  */
 export type StatusEndsOn =
   | { event: EventType; as?: 'actor' | 'target'; if?: Condition }
-  | { saveAt: 'endOfTurn' | 'startOfTurn'; ability: Ability; dc: DcExpr };
+  | { saveAt: 'endOfTurn' | 'startOfTurn'; ability: Ability; dc: DcExpr; onFail?: Effect[] };
 
 /** First-class Aura / Emanation definition shared by `FeatureDef` and `StatusDef`. */
 export interface AuraDef {
@@ -536,7 +546,8 @@ export type Grant =
   { feature: FeatureId } | { resource: ResourceId; max: ValueExpr } | { action: ActionId } | { modifier: Modifier };
 
 export type Choice =
-  | { c: 'mysticArcanum'; circle: 6 | 7 | 8; from: 'warlockSpells' }
+  | { c: 'mysticArcanum'; circle: 6 | 7 | 8 | 9; from: 'warlockSpells' }
+  | { c: 'spellMastery'; from?: 'wizardSpells' }
   | { c: 'feature'; from: ListId; count: number; id: string; replaceOn?: 'levelUp' | 'longRest' }
   | { c: 'spells'; from: ListId; count: number; maxLevel?: number; prepared?: boolean }
   | { c: 'skills' | 'expertise'; from: ListId; count: number }
@@ -716,7 +727,8 @@ export interface CreatureTemplate extends Provenance {
   resilientAbility?: Ability;
   telekineticAbility?: Ability;
   spellbook?: (ActionId | ReactionId)[];
-  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
+  mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
+  spellMastery?: Record<1 | 2, ActionId>;
   preparedSpells?: (ActionId | ReactionId)[];
   features?: FeatureId[];
   actions?: ActionId[];
@@ -759,6 +771,8 @@ export interface HazardDef extends Provenance {
   onEnter?: Effect[];
   onTurnStart?: Effect[];
   onTurnEnd?: Effect[];
+  /** Storm of Vengeance: one stage per subsequent caster turn, applied to all creatures still inside. */
+  ownerTurnStages?: Effect[][];
   /** Действуют на существ внутри. */
   modifiers?: Modifier[];
   /** Во что превращается при реакции (`null` — исчезает). */

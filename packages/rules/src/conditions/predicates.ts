@@ -436,6 +436,7 @@ function testCreature(p: CreaturePredicate, c: Creature, ctx: EvalContext): Pred
       return yes(have >= p.atLeast);
     }
     case 'canReact': {
+      if (state.combat?.extraTurns && state.combat.extraTurns.actorId !== c.id) return yes(false);
       if (c.life.state !== 'alive') return yes(false);
       if (activeStatusIds(c, content, state).has('incapacitated')) return yes(false);
       if (activeStatusIds(c, content, state).has('confused')) return yes(false);

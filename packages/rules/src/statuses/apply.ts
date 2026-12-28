@@ -28,6 +28,7 @@ import {
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { releaseGrapples } from '../combat/grapple';
 import { lift, release } from '../combat/seventh';
+import { interruptTimeStop } from '../combat/timeStop';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import type { EffectHooks } from '../effects/context';
@@ -213,6 +214,7 @@ export function applyStatus(
     return undefined;
   if (opts.concentrationOf !== undefined && !draft.entities[opts.concentrationOf]?.concentration) return undefined;
 
+  interruptTimeStop(draft, sourceId, target);
   const roles = { self: sourceId, source: sourceId, target, ...opts.roles };
   const spec = opts.duration ?? (opts.concentrationOf !== undefined ? 'concentration' : 'permanent');
   const duration = resolveDuration(spec, roles, draft);

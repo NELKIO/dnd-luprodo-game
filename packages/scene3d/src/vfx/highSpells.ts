@@ -3,6 +3,7 @@ import { divineSmite, type SpellLayer as Paint, raiseStone, steelWind, trueSight
 import { SpellGeometry, TAU } from './spellGeometry';
 import { paintWave2cSpell, WAVE2C_SPELLS } from './wave2cSpells';
 import { paintWave2dSpell, WAVE2D_SPELLS } from './wave2dSpells';
+import { paintWave4aSpell, WAVE4A_SPELLS, type Wave4aPool } from './wave4aSpells';
 
 const V = THREE.Vector3;
 const UP = new V(0, 1, 0);
@@ -12,6 +13,7 @@ const valid = (p: THREE.Vector3 | undefined): p is THREE.Vector3 =>
   !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) && Number.isFinite(p.lengthSq());
 
 export const HIGH_SPELLS = new Set([
+  ...WAVE4A_SPELLS,
   ...WAVE2D_SPELLS,
   ...WAVE2C_SPELLS,
   // Wave 2B VI-circle spells & repeats
@@ -100,6 +102,7 @@ export interface HighCast {
   from: THREE.Vector3;
   at: THREE.Vector3;
   targets?: THREE.Vector3[];
+  centers?: THREE.Vector3[];
   radius?: number;
   speed?: number;
   variant?: string;
@@ -174,9 +177,13 @@ const ZONE_PALETTES: Readonly<Record<string, [string, string]>> = {
  * Paint unique multi-layered 3D one-shot VFX for Wave 2A/2B spells and CR11–12 boss actions.
  * Strictly NaN-safe and respects `cast.speed` (`1 | 1.5 | 2`, clamped `[0.1, 8]`).
  */
-export function paintHighSpell(cast: HighCast, paint: Paint): void {
+export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool): void {
   const { action, from, at, variant } = cast;
   if (!valid(from) || !valid(at)) return;
+  if (WAVE4A_SPELLS.has(action)) {
+    paintWave4aSpell(cast, paint, pool);
+    return;
+  }
   if (WAVE2D_SPELLS.has(action)) {
     paintWave2dSpell(cast, paint);
     return;

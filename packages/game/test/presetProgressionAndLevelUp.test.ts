@@ -19,7 +19,7 @@ describe('preset progression and instant level-up', () => {
   it('builds every preset at every playable level with legal choices', () => {
     expect(ALL_BATTLE_PRESETS).toHaveLength(20);
     for (const preset of presets) {
-      for (let level = 1; level <= 16; level++) {
+      for (let level = 1; level <= 18; level++) {
         const draft = createArchetypeDraft(preset.id, content, { level });
         expect(validateCharacterDraft(draft, content), `${preset.id}@${level}`).toEqual({ ok: true, errors: [] });
         const cls = content.classes[draft.classId];
@@ -38,6 +38,22 @@ describe('preset progression and instant level-up', () => {
           `${preset.id}@${level} legal cantrips`,
         ).toBe(true);
         const preview = computeCharacterPreview(draft, content);
+        if (level >= 17) {
+          expect(preview.proficiencyBonus).toBe(6);
+          if (cls.spellcasting?.progression === 'full' || cls.id === 'warlock') {
+            expect(
+              preview.actions.some((id) => content.actions[id]?.spell?.level === 9),
+              `${preset.id}@${level} circle IX`,
+            ).toBe(true);
+          }
+          if (cls.id === 'wizard' && level === 18) {
+            expect(Object.keys(draft.spellMastery ?? {})).toEqual(['1', '2']);
+            for (const id of Object.values(draft.spellMastery ?? {})) {
+              expect(preview.actions).toContain(id);
+              expect(draft.preparedSpells).not.toContain(id);
+            }
+          }
+        }
         const main = cls.primary[0] ?? 'str';
         expect(preview.abilities[main], `${preset.id}@${level} primary`).toBeGreaterThanOrEqual(
           level >= 8 ? 20 : level >= 4 ? 18 : 16,
@@ -48,6 +64,25 @@ describe('preset progression and instant level-up', () => {
             content.items[draft.equipment.body]?.armor?.base,
             `${preset.id}@${level} armor`,
           ).toBeGreaterThanOrEqual(12);
+      }
+    }
+  });
+
+  it('round-trips every preset L1→18→16→1 without stale choices', () => {
+    for (const preset of presets) {
+      let d = createArchetypeDraft(preset.id, content, { level: 1 });
+      for (const level of [18, 16, 1]) {
+        const result = autoLevelUpDraft(content, d, level);
+        d = result.draft;
+        expect(d.level).toBe(level);
+        expect(validateCharacterDraft(d, content).errors, `${preset.id}@${level}`).toEqual([]);
+        if (level === 18 && preset.classId === 'wizard') expect(result.summary.addedSpellMastery).toHaveLength(2);
+        if (level === 18 && preset.classId === 'warlock')
+          expect(result.summary.addedArcanum.map((a) => a.circle)).toEqual([6, 7, 8, 9]);
+        if (level < 18) {
+          expect(d.spellMastery).toBeUndefined();
+          expect(d.mysticArcanum?.[9]).toBeUndefined();
+        }
       }
     }
   });

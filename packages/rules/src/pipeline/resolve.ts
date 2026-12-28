@@ -28,6 +28,7 @@ import { initiativeIn } from '../combat/initiative';
 import { disperseCloudkill, holyWeaponBearer, rememberHazardMagic } from '../combat/qa5';
 import { raiseZombie, spendStar, spray } from '../combat/seventh';
 import { summonEffect } from '../combat/summons';
+import { interruptTimeStop } from '../combat/timeStop';
 import { openRound } from '../combat/turns';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf, withShadowSight } from '../conditions/predicates';
@@ -63,6 +64,7 @@ import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, perform
 import { finishCapCast, searingVengeance, startChannel, travelParty } from './capstones14';
 import { addGroup, type DamageGroup, damageHook, dealDamage, isTargetDamage, rollGroups } from './damage';
 import {
+  areaPoints,
   canUseHaste,
   canUseSurge,
   castLevel,
@@ -87,6 +89,7 @@ import {
   actionsAllowed,
   addUsage,
   attacksPerAction,
+  canPay,
   featuresOf,
   resetUsage,
   spend,
@@ -174,18 +177,16 @@ export function makeSession(
         const self = ctx.roles.self;
         if (self === undefined) return;
         const target = effect.target !== undefined ? ctx.roles[effect.target] : undefined;
-        resolveActionIn(
-          d,
-          session,
-          {
-            t: 'useAction',
-            actor: self,
-            action: effect.action,
-            targets: target !== undefined ? { entities: [target] } : {},
-          },
-          out,
-          { free: effect.free },
-        );
+        const cmd: UseActionCommand = {
+          t: 'useAction',
+          actor: self,
+          action: effect.action,
+          targets: target !== undefined ? { entities: [target] } : {},
+        };
+        if (effect.legendaryCost !== undefined) {
+          if (!validateAction(d, self, cmd.action, cmd.targets, {}, content, session.map, 'legendary').ok) return;
+          resolveLegendaryAction(d, session, cmd, effect.legendaryCost, out);
+        } else resolveActionIn(d, session, cmd, out, { free: effect.free });
       },
       adjustRoll: (d, effect, ctx, c) => {
         if (extra?.roll) adjustRoll(d, extra.roll, effect, ctx.roles, c, ctx.slotLevel);
@@ -222,6 +223,29 @@ function propsInArea(state: GameState, session: Session, area: ResolvedArea): st
     )
     .map((p) => p.id)
     .sort();
+}
+
+function unionAreas(
+  draft: GameState,
+  session: Session,
+  areas: ResolvedArea[],
+  excludeNeutral: boolean,
+  sourceId?: EntityId,
+  exclude?: EntityId,
+) {
+  const originByTarget = new Map<EntityId, Vec3>();
+  const props = new Set<string>();
+  for (const area of areas) {
+    const ids = creaturesInArea(draft, session.map, area, { excludeNeutral, content: session.content, sourceId });
+    for (const id of ids) {
+      const c = draft.entities[id];
+      if (!c || id === exclude) continue;
+      const prev = originByTarget.get(id);
+      if (!prev || distanceToPoint(c, area.origin) < distanceToPoint(c, prev)) originByTarget.set(id, area.origin);
+    }
+    for (const prop of propsInArea(draft, session, area)) props.add(prop);
+  }
+  return { originByTarget, props };
 }
 
 function resolveTargets(
@@ -262,18 +286,19 @@ function resolveTargets(
   if (t.type === 'point') return { entities: [], props: [], ...(spec.point ? { point: { ...spec.point } } : {}) };
   const center = def.id === 'holyBurst' ? holyWeaponBearer(draft, actor.id) : actor;
   if (!center) return { entities: [], props: [] };
-  const area = resolveArea(center, t, spec.point, spec.direction);
+  const points = t.maxPoints && t.origin === 'point' ? areaPoints(spec) : undefined;
+  const area = resolveArea(center, t, points?.[0] ?? spec.point, spec.direction);
   if (!area) return { entities: [], props: [] };
   const excludeNeutral =
     def.tags.includes('harmful') ||
     def.resolution.kind === 'attack' ||
     def.resolution.kind === 'save' ||
     def.resolution.kind === 'check';
-  let entities = creaturesInArea(draft, session.map, area, {
-    excludeNeutral,
-    content: session.content,
-    sourceId: actor.id,
-  });
+  const areas = points?.map((origin) => ({ ...area, origin })) ?? [area];
+  const { originByTarget, props } = unionAreas(draft, session, areas, excludeNeutral, actor.id);
+  let entities = [...originByTarget.keys()];
+  if (t.origin === 'self' && def.outcomes.always?.some((e) => e.e === 'massHeal' || e.e === 'partyRestoration'))
+    entities.unshift(actor.id);
   if (t.filter) {
     const filter = t.filter;
     entities = entities.filter(
@@ -287,9 +312,9 @@ function resolveTargets(
   }
   return {
     entities,
-    props: def.id === 'holyBurst' ? [] : propsInArea(draft, session, area),
+    props: def.id === 'holyBurst' ? [] : [...props],
     area,
-    ...(spec.point ? { point: { ...spec.point } } : {}),
+    ...(points ? { areas, originByTarget, point: area.origin } : spec.point ? { point: { ...spec.point } } : {}),
   };
 }
 
@@ -457,11 +482,11 @@ export function resolveActionIn(
     ...opts,
     ...(resolvedSlot !== undefined ? { slotLevel: resolvedSlot } : {}),
   };
-  const def = declaredAction(base, resolvedOpts, actor, target);
+  let def = declaredAction(base, resolvedOpts, actor, target);
   const weapon = weaponFor(draft, actor, def, content, cmd.itemId);
   const slotLevel = castLevel(def, resolvedSlot) ?? actor.summon?.slotLevel;
   const source = mode.free ? undefined : actionSource(draft, actor, cmd.action, content, cmd.itemId);
-  const event: EvalEvent = { action: def.id, ...(slotLevel !== undefined ? { slotLevel } : {}) };
+  let event: EvalEvent = { action: def.id, ...(slotLevel !== undefined ? { slotLevel } : {}) };
   const ambush =
     !!def.spell &&
     actor.features.includes('magicalAmbush') &&
@@ -541,7 +566,7 @@ export function resolveActionIn(
   const hadSteadyAim = activeStatusIds(actor, content).has('steadyAim');
   const unpaidMovement = mode.free ? 0 : payAction(draft, actor, def, weapon, cmd, source, content, out);
   const level = slotLevel ?? def.spell?.level;
-  if (def.spell && level !== undefined && ((level >= 5 && level <= 8) || def.id === 'divineSmite'))
+  if (def.spell && level !== undefined && ((level >= 5 && level <= 9) || def.id === 'divineSmite'))
     emit(draft, out, { t: 'castCommitted', actor: actor.id, action: def.id, declaredSeq: declared.seq, level });
   if (
     def.id === 'steadyAim' &&
@@ -552,13 +577,19 @@ export function resolveActionIn(
     draft.combat.turn.movementLeft = 0;
   }
   if (!mode.free && def.spell && def.costs?.some((cost) => cost.res === 'spellSlot')) event.spentSlot = true;
+  // Wish has one declaration, Counterspell window and payment. Resolve the duplicate under
+  // its own identity so status duration, concentration, Shield and spell-specific effects work.
+  if (def.id === 'wish' && cmd.variant && content.actions[cmd.variant]?.spell) {
+    def = { ...def, id: cmd.variant };
+    event = { ...event, action: def.id };
+  }
   const channel = startChannel(actor, def, slotLevel);
   const concentration = def.spell?.concentration === true;
   if (concentration) {
     startConcentration(
       draft,
       actor.id,
-      def.id === 'divineIntervention' && cmd.variant ? cmd.variant : def.id,
+      def.id === 'divineIntervention' && cmd.variant && content.actions[cmd.variant]?.spell ? cmd.variant : def.id,
       content,
       out,
       session,
@@ -588,6 +619,12 @@ export function resolveActionIn(
   const targets = resolveTargets(draft, session, actor, def, { ...cmd, targets: cmdTargets });
   const printedLevel = spellCircle(def);
   if (printedLevel !== undefined) filterGlobeTargets(draft, actor.pos, printedLevel, targets, session.map);
+  if (def.id === 'psychicScream')
+    targets.entities = targets.entities.filter((id) => abilityScore(draft, id, content, 'int') > 2);
+  if (draft.combat?.extraTurns) {
+    const other = targets.entities.find((id) => id !== actor.id);
+    if (other) interruptTimeStop(draft, actor.id, other);
+  }
   if (def.id === 'disintegrate')
     targets.entities = targets.entities.filter((id) => {
       const victim = draft.entities[id];
@@ -624,9 +661,11 @@ export function resolveActionIn(
     abilityScore(draft, actor.id, content, 'dex') > abilityScore(draft, actor.id, content, 'str')
       ? 'dex'
       : 'str';
+  const massHeal = def.outcomes.always?.find((e) => e.e === 'massHeal');
   const baseCtx: EffectContext = {
     roles,
     event,
+    ...(massHeal ? { healingPool: { remaining: massHeal.pool ?? 700, allocation: cmdTargets.healing } } : {}),
     ...(SMITE_ACTION_IDS.has(def.id)
       ? {
           crit:
@@ -818,6 +857,7 @@ export function resolveActionIn(
         targets,
         base: baseCtx,
         event,
+        originByTarget: targets.originByTarget,
         origin:
           targets.area?.origin &&
           (def.id === 'hailOfThorns' ||
@@ -915,7 +955,8 @@ export function resolveActionIn(
         if (damageProp(draft, session, pid, g.amount, g.type, actor.id, out)) break;
     }
   }
-  if (targets.area && dealsFire(def)) igniteArea(draft, session, targets.area, out);
+  if (targets.area && dealsFire(def))
+    for (const area of targets.areas ?? [targets.area]) igniteArea(draft, session, area, out);
 
   // Триггеры лечения — только от эффектов самого действия (не от эффектов триггеров).
   shareSpell(draft, session, actor, def, slotLevel, out, targets.entities);
@@ -1019,22 +1060,7 @@ export function resolveAreaEffects(draft: GameState, session: Session, spec: Are
       fromHeight: TARGET_CENTER_HEIGHT,
     }),
   );
-  const originByTarget = new Map<EntityId, Vec3>();
-  const props = new Set<string>();
-  for (const area of areas) {
-    const ids = creaturesInArea(draft, session.map, area, {
-      excludeNeutral: true,
-      content: session.content,
-      ...(sourceId !== undefined ? { sourceId } : {}),
-    });
-    for (const id of ids) {
-      const c = draft.entities[id];
-      if (!c || id === spec.exclude) continue;
-      const prev = originByTarget.get(id);
-      if (!prev || distanceToPoint(c, area.origin) < distanceToPoint(c, prev)) originByTarget.set(id, area.origin);
-    }
-    for (const prop of propsInArea(draft, session, area)) props.add(prop);
-  }
+  const { originByTarget, props } = unionAreas(draft, session, areas, true, sourceId, spec.exclude);
   const targets: ResolvedTargets = {
     entities: [...originByTarget.keys()],
     props: [...props],
@@ -1057,6 +1083,21 @@ export function resolveAreaEffects(draft: GameState, session: Session, spec: Are
       runEffects(draft, session, def.outcomes.always, { ...base, roles: { ...roles, target: id } }, out);
   }
   if (dealsFire(def)) for (const area of areas) igniteArea(draft, session, area, out);
+}
+
+// Both AI choices and turn-end auras pay before opening reaction windows, inside the replayable operation.
+function resolveLegendaryAction(
+  draft: GameState,
+  session: Session,
+  cmd: UseActionCommand,
+  cost: number,
+  out: GameEvent[],
+): void {
+  const boss = requireCreature(draft, cmd.actor);
+  if (!canPay(draft, boss, 'legendaryActions', cost)) return;
+  spend(draft, boss.id, 'legendaryActions', cost, undefined, out);
+  emit(draft, out, { t: 'legendaryAction', who: boss.id, actionId: cmd.action, cost });
+  resolveActionIn(draft, session, cmd, out, { free: true });
 }
 
 // ─── Исполнитель операций и пауза ───────────────────────────────────────────
@@ -1115,7 +1156,8 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
       tickStatuses(draft, { phase: 'turnEnd', actor: op.who }, session.content, out, session.hooks());
       fireTriggers(draft, session, { on: 'turnEnd', who: op.who, as: 'actor', roles: { target: op.who } }, out);
       // Inside the replay boundary: a reaction to a legendary attack must not double-spend.
-      if (!activeTurn) return;
+      if (draft.combat?.extraTurns?.remaining === 0) delete draft.combat.extraTurns;
+      if (!activeTurn || draft.combat?.extraTurns) return;
       for (const boss of Object.values(draft.entities)) {
         const pool = boss.resources.legendaryActions;
         if (
@@ -1131,11 +1173,7 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
         )
           continue;
         const choice = pickLegendaryAction(draft, session, boss);
-        if (!choice) continue;
-        pool.current--;
-        emit(draft, out, { t: 'resource', who: boss.id, res: 'legendaryActions', delta: -1 });
-        emit(draft, out, { t: 'legendaryAction', who: boss.id, actionId: choice.action, cost: 1 });
-        resolveActionIn(draft, session, choice, out, { free: true });
+        if (choice) resolveLegendaryAction(draft, session, choice, 1, out);
       }
       return;
     }

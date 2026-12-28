@@ -36,6 +36,8 @@ const FULL_SLOTS: readonly (readonly number[])[] = [
   [4, 3, 3, 3, 2, 1, 1],
   [4, 3, 3, 3, 2, 1, 1, 1],
   [4, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 2, 1, 1, 1, 1],
+  [4, 3, 3, 3, 3, 1, 1, 1, 1],
 ];
 
 const HALF_SLOTS: readonly (readonly number[])[] = [
@@ -56,6 +58,8 @@ const HALF_SLOTS: readonly (readonly number[])[] = [
   [4, 3, 3, 1],
   [4, 3, 3, 2],
   [4, 3, 3, 2],
+  [4, 3, 3, 3, 1],
+  [4, 3, 3, 3, 1],
 ];
 
 const PACT_SLOTS: readonly (readonly number[])[] = [
@@ -76,6 +80,8 @@ const PACT_SLOTS: readonly (readonly number[])[] = [
   [0, 0, 0, 0, 3],
   [0, 0, 0, 0, 3],
   [0, 0, 0, 0, 3],
+  [0, 0, 0, 0, 4],
+  [0, 0, 0, 0, 4],
 ];
 
 const THIRD_SLOTS: readonly (readonly number[])[] = [
@@ -96,6 +102,8 @@ const THIRD_SLOTS: readonly (readonly number[])[] = [
   [4, 3, 2],
   [4, 3, 2],
   [4, 3, 3],
+  [4, 3, 3],
+  [4, 3, 3],
 ];
 
 function expectedSlots(classId: string, subclassId: string | undefined, level: number): readonly number[] {
@@ -106,12 +114,13 @@ function expectedSlots(classId: string, subclassId: string | undefined, level: n
   return [];
 }
 
-function expectedArcanumCircles(classId: string, level: number): (6 | 7 | 8)[] {
+function expectedArcanumCircles(classId: string, level: number): (6 | 7 | 8 | 9)[] {
   if (classId !== 'warlock') return [];
-  const circles: (6 | 7 | 8)[] = [];
+  const circles: (6 | 7 | 8 | 9)[] = [];
   if (level >= 11) circles.push(6);
   if (level >= 13) circles.push(7);
   if (level >= 15) circles.push(8);
+  if (level >= 17) circles.push(9);
   return circles;
 }
 
@@ -234,6 +243,11 @@ describe('wave 2D creator matrix', () => {
       failures.push(`${label}: stale L4 featId=${d.featId} at L${d.level}`);
     }
 
+    if (
+      Boolean(d.spellMastery) !== (d.classId === 'wizard' && d.level === 18) ||
+      JSON.stringify(tpl.spellMastery) !== JSON.stringify(d.spellMastery)
+    )
+      failures.push(`${label}: invalid Spell Mastery`);
     const wantArcana = expectedArcanumCircles(d.classId, d.level);
     if (wantArcana.length === 0) {
       if (d.mysticArcanum !== undefined) {
@@ -275,9 +289,9 @@ describe('wave 2D creator matrix', () => {
     }
   }
 
-  it('builds all 49 subclasses across L1..16, round-trips L16 JSON, and rolls back L16→12→8→1 cleanly', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(16);
-    expect(MAX_CHARACTER_LEVEL).toBe(16);
+  it('builds all 49 subclasses across L1..18, round-trips L18 JSON, and rolls back L18→16→12→8→1 cleanly', () => {
+    expect(MAX_PLAYABLE_LEVEL).toBe(18);
+    expect(MAX_CHARACTER_LEVEL).toBe(18);
 
     const subclasses = Object.values(content.subclasses).sort((a, b) =>
       a.classId === b.classId ? a.id.localeCompare(b.id) : a.classId.localeCompare(b.classId),
@@ -293,11 +307,11 @@ describe('wave 2D creator matrix', () => {
         continue;
       }
 
-      // Incremental progression L1 -> L16
+      // Incremental progression L1 -> L18
       let d = setLevel(content, newDraft(content, `M_${sub.id}`, sub.classId), 1);
       checkDraft(d, `${sub.classId}/${sub.id}@1`, sub.id, failures);
 
-      for (let lv = 2; lv <= 16; lv++) {
+      for (let lv = 2; lv <= 18; lv++) {
         d = setLevel(content, d, lv);
         if (lv === cls.subclassLevel) {
           d = setSubclass(content, d, sub.id);
@@ -305,26 +319,26 @@ describe('wave 2D creator matrix', () => {
         checkDraft(d, `${sub.classId}/${sub.id}@${lv}`, sub.id, failures);
       }
 
-      // L16 JSON export/import round-trip
+      // L18 JSON export/import round-trip
       try {
         const imported = importCharacterJson(exportCharacterJson(d), content);
-        if (imported.level !== 16 || imported.classId !== sub.classId || imported.subclassId !== sub.id) {
-          failures.push(`${sub.classId}/${sub.id}@16 json: mismatch class/sub/level`);
+        if (imported.level !== 18 || imported.classId !== sub.classId || imported.subclassId !== sub.id) {
+          failures.push(`${sub.classId}/${sub.id}@18 json: mismatch class/sub/level`);
         }
         if (JSON.stringify(imported.mysticArcanum) !== JSON.stringify(d.mysticArcanum)) {
-          failures.push(`${sub.classId}/${sub.id}@16 json: mysticArcanum mismatch`);
+          failures.push(`${sub.classId}/${sub.id}@18 json: mysticArcanum mismatch`);
         }
         if (JSON.stringify(imported.extraFeats) !== JSON.stringify(d.extraFeats)) {
-          failures.push(`${sub.classId}/${sub.id}@16 json: extraFeats mismatch`);
+          failures.push(`${sub.classId}/${sub.id}@18 json: extraFeats mismatch`);
         }
-        checkDraft(imported, `${sub.classId}/${sub.id}@16:json`, sub.id, failures);
+        checkDraft(imported, `${sub.classId}/${sub.id}@18:json`, sub.id, failures);
       } catch (err) {
-        failures.push(`${sub.classId}/${sub.id}@16 json: threw ${err instanceof Error ? err.message : String(err)}`);
+        failures.push(`${sub.classId}/${sub.id}@18 json: threw ${err instanceof Error ? err.message : String(err)}`);
       }
 
-      // Rollback L16 -> 12 -> 8 -> 1
+      // Rollback through the previous cap.
       let rb = d;
-      for (const targetLv of [12, 8, 1] as const) {
+      for (const targetLv of [16, 12, 8, 1] as const) {
         rb = setLevel(content, rb, targetLv);
         checkDraft(rb, `${sub.classId}/${sub.id}:rb@${targetLv}`, sub.id, failures);
       }
@@ -340,19 +354,19 @@ describe('wave 2D creator matrix', () => {
     }
 
     expect(failures, failures.join('\n')).toEqual([]);
-  });
+  }, 20000);
 
-  it('handles direct L1→16→12→8→1 jumps for all 49 subclasses without stale fields', () => {
+  it('handles direct L1→18→16→12→8→1 jumps for all 49 subclasses without stale fields', () => {
     const subclasses = Object.values(content.subclasses).sort((a, b) => a.id.localeCompare(b.id));
     expect(subclasses).toHaveLength(49);
     const failures: string[] = [];
 
     for (const sub of subclasses) {
       let d = setLevel(content, newDraft(content, `J_${sub.id}`, sub.classId), 1);
-      d = setLevel(content, d, 16);
+      d = setLevel(content, d, 18);
       d = setSubclass(content, d, sub.id);
-      checkDraft(d, `jump:${sub.classId}/${sub.id}@16`, sub.id, failures);
-      for (const targetLv of [12, 8, 1] as const) {
+      checkDraft(d, `jump:${sub.classId}/${sub.id}@18`, sub.id, failures);
+      for (const targetLv of [16, 12, 8, 1] as const) {
         d = setLevel(content, d, targetLv);
         checkDraft(d, `jump:${sub.classId}/${sub.id}->${targetLv}`, sub.id, failures);
       }
@@ -361,29 +375,44 @@ describe('wave 2D creator matrix', () => {
     expect(failures, failures.join('\n')).toEqual([]);
   });
 
-  it('builds all 20 battle presets at every level 1..16 and round-trips L16 JSON', () => {
+  it('builds all 20 battle presets at every level 1..18 and round-trips L18 JSON', () => {
     expect(ALL_BATTLE_PRESETS).toHaveLength(20);
     const failures: string[] = [];
 
     for (const preset of ALL_BATTLE_PRESETS) {
-      for (let lv = 1; lv <= 16; lv++) {
+      for (let lv = 1; lv <= 18; lv++) {
         const d = archetypeDraft(preset.id, content, undefined, lv);
         const cls = content.classes[preset.classId];
         const expectedSub = cls && lv >= cls.subclassLevel ? d.subclassId : undefined;
         checkDraft(d, `preset:${preset.id}@${lv}`, expectedSub, failures);
 
-        if (lv === 16) {
+        if (lv === 18) {
           try {
             const imported = importCharacterJson(exportCharacterJson(d), content);
-            checkDraft(imported, `preset:${preset.id}@16:json`, expectedSub, failures);
+            checkDraft(imported, `preset:${preset.id}@18:json`, expectedSub, failures);
           } catch (err) {
-            failures.push(`preset:${preset.id}@16:json threw ${err instanceof Error ? err.message : String(err)}`);
+            failures.push(`preset:${preset.id}@18:json threw ${err instanceof Error ? err.message : String(err)}`);
           }
         }
       }
     }
 
     expect(failures, failures.join('\n')).toEqual([]);
+  });
+
+  it('switches Arcanum IX without changing the pact pool or lower circles', () => {
+    const lock = setLevel(content, newDraft(content, 'Veyr', 'warlock'), 17);
+    expect(lock.mysticArcanum?.[9]).toBe('powerWordKill');
+    const next = setMysticArcanum(content, lock, 9, 'psychicScream');
+    expect(validateCharacterDraft(next, content).errors).toEqual([]);
+    const template = buildCreatureTemplate(next, content);
+    expect(template.mysticArcanum?.[9]).toBe('psychicScream');
+    expect(template.actions).toContain('psychicScream');
+    expect(template.resources?.spellSlot?.byLevelMax).toEqual([0, 0, 0, 0, 4]);
+    const back = setLevel(content, next, 16);
+    expect(back.mysticArcanum?.[9]).toBeUndefined();
+    expect(validateCharacterDraft({ ...back, mysticArcanum: next.mysticArcanum }, content).ok).toBe(false);
+    expect(validateCharacterDraft({ ...next, mysticArcanum: back.mysticArcanum }, content).ok).toBe(false);
   });
 
   it('validates Warlock Mystic Arcanum VIII lifecycle, switching, rejection and downgrade', () => {

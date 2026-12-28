@@ -20,6 +20,7 @@ import {
   SKILL_ABILITY,
   type Skill,
   savantOptions,
+  spellMasteryOptions,
   type WeaponFilter,
   WIZARD_PREPARED,
 } from '@luprodo/rules';
@@ -132,7 +133,8 @@ export interface LevelSelections {
   skills?: Skill[];
   expertiseSkills?: Skill[];
   spells?: ActionId[];
-  mysticArcanum?: Partial<Record<6 | 7 | 8, ActionId>>;
+  mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
+  spellMastery?: Record<1 | 2, ActionId>;
   /** Wizard only. Omitted on legacy drafts; an explicit empty list prepares nothing. */
   preparedSpells?: ActionId[];
   savantSpells?: ActionId[];
@@ -161,6 +163,20 @@ function pick(options: string[], id?: string, fallback = options[0]) {
 function pickMany<T extends string>(options: T[], ids: T[] | undefined, limit: number) {
   if (ids === undefined) return options.slice(0, limit);
   return Array.isArray(ids) ? ids.filter((id) => options.includes(id)).slice(0, limit) : [];
+}
+
+/** Mastered spells stay in the book but do not consume daily preparation picks. */
+export function wizardMastery(content: ContentBundle, book: string[], selected?: LevelSelections['spellMastery']) {
+  const options = { 1: spellMasteryOptions(content, book, 1), 2: spellMasteryOptions(content, book, 2) };
+  const choose = (circle: 1 | 2, preferred: string[]) =>
+    pick(
+      options[circle],
+      selected?.[circle],
+      preferred.find((id) => options[circle].includes(id)),
+    );
+  const first = choose(1, ['magicMissile', 'chromaticOrb', 'mageArmor']);
+  const second = choose(2, ['scorchingRay', 'web', 'shatter']);
+  return { options, selected: first && second ? { 1: first, 2: second } : undefined };
 }
 
 function resolveFeatures(
@@ -492,8 +508,13 @@ export function levelOptions(
     ? savantOptions(content).filter((id) => !alwaysPreparedSpells.includes(id) && !book.includes(id))
     : [];
   const savantSpells = pickMany(savantPool, d.savantSpells, 2);
+  const fullBook = [...book, ...savantSpells];
+  const masteryChoice = choices.some((ch) => ch.c === 'spellMastery')
+    ? wizardMastery(content, fullBook, d.spellMastery)
+    : undefined;
+  const mastered = Object.values(masteryChoice?.selected ?? {});
   const preparationOptions = preparedSpellLimit
-    ? [...book, ...savantSpells].filter((id) => !alwaysPreparedSpells.includes(id))
+    ? fullBook.filter((id) => !alwaysPreparedSpells.includes(id) && !mastered.includes(id))
     : [];
   // Old drafts have only a book. Keep its order and skip free grants when filling the active subset.
   const preparedSpells = pickMany(preparationOptions, d.preparedSpells, preparedSpellLimit);
@@ -528,6 +549,8 @@ export function levelOptions(
     ...resolved,
     arcanumChoices,
     mysticArcanum,
+    masteryOptions: masteryChoice?.options,
+    spellMastery: masteryChoice?.selected,
     fixedSkills,
     studentOptions,
     studentSkill,

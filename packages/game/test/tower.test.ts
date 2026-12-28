@@ -155,7 +155,8 @@ describe('Academy spire', () => {
   it('validates setup, transitions and one-shot results', () => {
     expect(() => start('', 1)).toThrow();
     expect(() => start('x', 0)).toThrow();
-    expect(() => start('x', 1, 13)).toThrow();
+    expect(start('x', 1, 18).party[0]?.draft.level).toBe(18);
+    expect(() => start('x', 1, 19)).toThrow();
     expect(() => start('x', 1, 2)).toThrow();
     expect(() => createTowerRun({ party: [...party, ...party], seed: '5' }, content)).toThrow();
     const run = start();

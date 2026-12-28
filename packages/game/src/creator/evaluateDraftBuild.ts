@@ -71,6 +71,16 @@ export function evaluateDraftBuild(content: ContentBundle, draft: CharacterDraft
       code: 'armorStrength',
       message: `Для этого доспеха нужна Сила ${armor.strReq}. Более лёгкая броня вернёт скорость.`,
     });
+  if (p.spellSlots[8] && !p.actions.some((id) => content.actions[id]?.spell?.level === 9))
+    warnings.push({
+      code: 'missingNinth',
+      message: 'Есть ячейка IX круга, но нет подготовленного заклинания этого круга.',
+    });
+  if (draft.spellMastery)
+    synergies.push({
+      code: 'spellMastery',
+      message: 'Заклинания мастерства всегда подготовлены и на базовом круге не требуют ячейки.',
+    });
   if (p.actions.some((id) => content.actions[id]?.spell?.concentration)) {
     const advantage = has('warCaster') || has('eldritchMind');
     const fail = Math.max(0, Math.min(20, 9 - p.saves.con)) / 20;

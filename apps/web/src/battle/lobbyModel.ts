@@ -5,6 +5,7 @@
 import { BATTLE_ARENAS, BATTLE_ENEMIES, BATTLE_HERO_PRESETS, type BattleArenaMeta } from '@luprodo/content';
 import {
   type AcademyHeroId,
+  BATTLE_MODERATE_XP,
   type BattleArchetypeId,
   type BattleConfig,
   type BattleMode,
@@ -19,6 +20,7 @@ import {
   listAvailableHeroes,
   listEncounterPresets,
   MAX_PLAYABLE_LEVEL,
+  matchHighLevelEnemies,
   PRESET_ACADEMY_HEROES,
   PRESET_CLASS_ARCHETYPES,
   sanitizeCharacterName,
@@ -31,7 +33,7 @@ export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
 export type SlotController = (typeof CONTROLLERS)[number];
 export const MAX_ALPHA_SLOTS = 4;
 export const MAX_BETA_SLOTS = 6;
-export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16] as const;
+export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as const;
 
 export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
   'highGroundAdvantage',
@@ -267,11 +269,17 @@ export function resolveArenas(content: ContentBundle): ArenaInfo[] {
   return result;
 }
 
+// Keep transformation previews in the live creature registry but out of recruiting and matchmaking.
+const lobbyEnemies = (content: ContentBundle) =>
+  listAvailableEnemies(content).filter(
+    (e) => !['polyStormGiant', 'polyIronGolem', 'polyAdultGoldDragon'].includes(e.id),
+  );
+
 /** Все монстры бестиария в порядке возрастания опасности (`BATTLE_ENEMIES`) с живыми HP/AC/CR. */
 export function resolveEnemies(content: ContentBundle): EnemyInfo[] {
   const cached = enemyCache.get(content);
   if (cached) return cached;
-  const result = listAvailableEnemies(content)
+  const result = lobbyEnemies(content)
     .map((e) => ({
       id: e.id,
       templateId: e.templateId,
@@ -459,7 +467,7 @@ export function createInitialBattleConfig(
       base.beta.push(makeTemplateSlot(base, 'beta', templateId));
     }
   } else {
-    const firstEnemy = listAvailableEnemies(content)[0];
+    const firstEnemy = lobbyEnemies(content)[0];
     if (firstEnemy && caps.beta > 0) base.beta.push(makeTemplateSlot(base, 'beta', firstEnemy.templateId));
   }
 
@@ -535,6 +543,7 @@ export function applyEncounterPreset(
 type TacticalBucket = 'frontline' | 'ranged' | 'caster' | 'beast' | 'rival';
 
 interface AutoEnemyCandidate {
+  xp: number;
   templateId: string;
   legendary: number;
   cr: number;
@@ -809,6 +818,8 @@ const HERO_LEVEL_POWER: Record<number, number> = {
   14: 14.8,
   15: 16.8,
   16: 18.6,
+  17: 21.9,
+  18: 25,
 };
 
 const HERO_EXPECTED_HP: Record<number, number> = {
@@ -828,6 +839,8 @@ const HERO_EXPECTED_HP: Record<number, number> = {
   14: 114,
   15: 122,
   16: 130,
+  17: 138,
+  18: 146,
 };
 
 const UNIQUE_NAMED_ENEMIES = new Set([
@@ -885,7 +898,7 @@ function maxReachablePower(eligible: readonly AutoEnemyCandidate[], count: numbe
 
 function collectAutoEnemyPool(content: ContentBundle): AutoEnemyCandidate[] {
   const pool: AutoEnemyCandidate[] = [];
-  for (const e of listAvailableEnemies(content)) {
+  for (const e of lobbyEnemies(content)) {
     if (e.templateId === 'spiritualWeaponToken') continue;
     const actions = e.template.actions;
     if (!actions || actions.length === 0) continue;
@@ -910,6 +923,7 @@ function collectAutoEnemyPool(content: ContentBundle): AutoEnemyCandidate[] {
     pool.push({
       templateId: e.templateId,
       legendary: e.template.resources?.legendaryActions?.max ?? 0,
+      xp: e.template.xp || ENCOUNTER_XP[Math.ceil(effectiveCr)] || Infinity,
       cr: e.cr,
       effectiveCr,
       hp: e.hp,
@@ -945,7 +959,7 @@ function measureAlphaStrength(slots: readonly CombatantSlot[], content: ContentB
     totalPower += (HERO_LEVEL_POWER[level] ?? 1.5) * (0.82 + 0.18 * hpRatio) * acAdj;
     totalHp += Number.isFinite(st.hp) ? st.hp : 0;
     totalLevel += level;
-    moderate += MODERATE_XP[level] ?? 0;
+    moderate += BATTLE_MODERATE_XP[level] ?? 0;
     high += HIGH_XP[level] ?? 0;
   }
   const count = slots.length;
@@ -1008,11 +1022,12 @@ function arenaAffinityBonus(
 
 // SRD XP for integral CR. Round class-based rivals up, never down, when budgeting.
 const ENCOUNTER_XP = [
-  10, 200, 450, 700, 1100, 1800, 2300, 2900, 3900, 5000, 5900, 7200, 8400, 10000, 11500, 13000, 15000,
+  10, 200, 450, 700, 1100, 1800, 2300, 2900, 3900, 5000, 5900, 7200, 8400, 10000, 11500, 13000, 15000, 18000, 20000,
+  22000, 25000,
 ];
-// SRD 5.2.1: add each hero's own allowance, including in mixed-level parties.
-const MODERATE_XP = [0, 75, 150, 225, 375, 750, 1000, 1300, 1700, 2000, 2300, 2900, 3700, 4200, 4900, 5400, 6100];
-const HIGH_XP = [0, 100, 200, 400, 500, 1100, 1400, 1700, 2100, 2600, 3100, 4100, 4700, 5400, 6200, 7800, 9800];
+const HIGH_XP = [
+  0, 100, 200, 400, 500, 1100, 1400, 1700, 2100, 2600, 3100, 4100, 4700, 5400, 6200, 7800, 9800, 11700, 14200,
+];
 
 export function encounterBudget(config: BattleConfig, content: ContentBundle) {
   const { high, moderate } = measureAlphaStrength(config.alpha, content);
@@ -1025,50 +1040,6 @@ export function encounterBudget(config: BattleConfig, content: ContentBundle) {
     xp += t.xp || ENCOUNTER_XP[Math.ceil(cr)] || 0;
   }
   return { high, moderate, xp };
-}
-
-function highLevelEncounter(
-  pool: AutoEnemyCandidate[],
-  alpha: ReturnType<typeof measureAlphaStrength>,
-  cap: number,
-  profile: Set<string> | null,
-  variation: number,
-) {
-  const level = Math.floor(alpha.avgLevel);
-  let budget = alpha.moderate;
-  const xp = (e: AutoEnemyCandidate) => ENCOUNTER_XP[Math.ceil(e.effectiveCr)] ?? Infinity;
-  const preferred = (e: AutoEnemyCandidate) => Number(profile?.has(e.templateId) ?? false);
-  const candidates = pool
-    .filter((e) => e.cr >= 1 && e.cr <= level && xp(e) <= budget && e.legendary <= 3)
-    .sort((a, b) => b.cr - a.cr || preferred(b) - preferred(a));
-  const best = candidates[0];
-  if (!best) return [];
-  // Rotate through the upper band before buying escorts. Duos can afford a lower lead.
-  const peers = candidates.filter((e) =>
-    level >= 14
-      ? e.cr === best.cr && preferred(e) === preferred(best)
-      : e.cr >= Math.min(best.cr, Math.max(8, best.cr - 2)),
-  );
-  const boss = peers[variation % peers.length] ?? best;
-  const chosen = [boss];
-  budget -= xp(boss);
-  let legendary = boss.legendary;
-  const size = Math.min(cap, alpha.count, 5);
-  while (chosen.length < size && budget > 0) {
-    const target = budget / (size - chosen.length);
-    const score = (e: AutoEnemyCandidate) => Math.abs(xp(e) - target) - preferred(e) * target * 0.35;
-    const escorts = candidates
-      .filter(
-        (e) => e.cr <= Math.min(9, level - 1) && xp(e) <= budget && !chosen.includes(e) && legendary + e.legendary <= 3,
-      )
-      .sort((a, b) => score(a) - score(b));
-    const next = escorts[variation % Math.min(3, escorts.length)] ?? escorts[0];
-    if (!next) break;
-    chosen.push(next);
-    budget -= xp(next);
-    legendary += next.legendary;
-  }
-  return chosen;
 }
 
 /**
@@ -1102,8 +1073,8 @@ export function autoMatchBetaTeam(
     };
 
   const isSoloHigh = alpha.count === 1 && alpha.avgLevel >= 5;
-  if (alpha.count >= 2 && alpha.avgLevel >= 8) {
-    const high = highLevelEncounter(pool, alpha, betaCap, profileSet, normVariant);
+  if ((alpha.count >= 2 && alpha.avgLevel >= 8) || alpha.avgLevel >= 17) {
+    const high = matchHighLevelEnemies(pool, alpha, betaCap, profileSet, normVariant);
     return withAutoEnemies(config, high, normVariant);
   }
   const targetPower = alpha.totalPower;

@@ -41,7 +41,16 @@ import {
   type TriggerSchemaOutput,
   validateBundle,
 } from '../src';
-import { ConditionSchema, FieldDefSchema, type FieldDefSchemaOutput } from '../src/schemas';
+import {
+  ActionResolutionSchema,
+  ClassLevelSchema,
+  ConditionSchema,
+  EffectSchema,
+  FieldDefSchema,
+  type FieldDefSchemaOutput,
+  SpellInfoSchema,
+  TargetingSchema,
+} from '../src/schemas';
 
 /** Все ключи всех членов union. */
 type Keys<U> = U extends unknown ? keyof U : never;
@@ -75,6 +84,26 @@ describe('паритет схем и типов @luprodo/rules (проверка
     expectTypeOf<Gaps<Targeting, TargetingSchemaOutput, 'type'>>().toBeNever();
     expectTypeOf<Gaps<DialogueNode, DialogueNodeSchemaOutput, 'kind'>>().toBeNever();
     expectTypeOf<Gaps<StoryEffect, StoryEffectSchemaOutput, 'e'>>().toBeNever();
+  });
+
+  it('accepts circle IX contracts but rejects invalid tiers and excessive area counts', () => {
+    const spell = { level: 9, school: 'evocation', components: ['V'], duration: 'instant' };
+    expect(SpellInfoSchema.safeParse(spell).success).toBe(true);
+    expect(SpellInfoSchema.safeParse({ ...spell, level: 10 }).success).toBe(false);
+    expect(
+      ClassLevelSchema.safeParse({ level: 17, choices: [{ c: 'mysticArcanum', from: 'warlockSpells', circle: 9 }] })
+        .success,
+    ).toBe(true);
+    expect(ClassLevelSchema.safeParse({ level: 18, choices: [{ c: 'spellMastery' }] }).success).toBe(true);
+    const area = { type: 'area', shape: 'sphere', origin: 'point', size: { ft: 40 }, maxPoints: 4 };
+    expect(TargetingSchema.safeParse(area).success).toBe(true);
+    expect(TargetingSchema.safeParse({ ...area, maxPoints: 5 }).success).toBe(false);
+    expect(
+      ActionResolutionSchema.safeParse({ kind: 'attack', attack: 'meleeSpell', critMin: 18, critDiceMultiplier: 3 })
+        .success,
+    ).toBe(true);
+    for (const e of ['extraTurns', 'powerWordKill', 'powerWordHeal', 'massHeal', 'partyRestoration'])
+      expect(EffectSchema.safeParse({ e }).success).toBe(true);
   });
 
   it('окончание статуса, триггер и события: поля и значения совпадают', () => {

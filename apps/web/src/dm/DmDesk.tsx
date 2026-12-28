@@ -2,7 +2,8 @@ import { type BattleConfig, computeCharacterPreview, computeTemplateStats, listC
 import { Glyph, type Lang, type Translate } from '@luprodo/ui';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { assetUrl } from '../baseUrl';
-import { appContent, appT, portraitUrl } from '../content';
+import { portraitUrl } from '../battle/battlePortrait';
+import { appContent, appT } from '../content';
 import { CONDITIONS } from '../creator/sheetSession';
 import { type DmKey, dmLoc } from '../i18n/dmLoc';
 import { routeSearch } from '../url';

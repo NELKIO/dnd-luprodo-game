@@ -257,7 +257,7 @@ function Resources({ t, s, set, limits, preview }: Tracker & { preview: SheetPre
   const renderPool = (pool: Pool) => {
     const { id, max, circle } = pool;
     const used = s.spent[id] ?? [];
-    const arc = ([6, 7, 8] as const).find((c) => id === `mysticArcanum${c}`);
+    const arc = ([6, 7, 8, 9] as const).find((c) => id === `mysticArcanum${c}`);
     const spell = arc && preview.mysticArcanum?.[arc];
     const label = circle
       ? t('ui.creator.circle', { n: roman(circle) })
@@ -318,6 +318,16 @@ function Resources({ t, s, set, limits, preview }: Tracker & { preview: SheetPre
           <h3>{t('ui.sheet.slots')}</h3>
           {slots.map(renderPool)}
         </>
+      )}
+      {limits.spellMastery && (
+        <div data-sheet-spell-mastery>
+          <h3>{label(t, 'spellMastery')}</h3>
+          {Object.entries(limits.spellMastery).map(([circle, id]) => (
+            <div className="cc-line" key={circle}>
+              {roman(Number(circle))} · {spellName(t, id)} · ∞
+            </div>
+          ))}
+        </div>
       )}
       {resources.length > 0 && (
         <>

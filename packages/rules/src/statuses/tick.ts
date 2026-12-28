@@ -14,6 +14,7 @@ import { checkEyebitePanickedEnd, resolveFleshToStoneSave } from '../combat/curs
 import { finishRay } from '../combat/seventh';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import type { EffectHooks } from '../effects/context';
+import { executeEffects } from '../effects/execute';
 import { emit } from '../events/emit';
 import { evaluateDc } from '../math/dc';
 import { templateOf } from '../queries/creature';
@@ -135,6 +136,23 @@ function ownTurnBoundary(
         out,
         hooks,
       );
+      if (end.onFail && (roll.outcome === 'failure' || roll.outcome === 'critFailure')) {
+        executeEffects(
+          draft,
+          end.onFail,
+          {
+            roles: { ...roles, caster: inst.sourceId },
+            dealer: inst.sourceId,
+            event: { action, slotLevel, outcome: 'saveFailed' },
+            slotLevel,
+            hooks,
+            concentrationOf: inst.concentrationOf,
+          },
+          content,
+          out,
+        );
+        if (dead() || !owner.statuses.includes(inst)) break;
+      }
       if (inst.statusId === 'indigoRay' || inst.statusId === 'violetRay') {
         finishRay(draft, owner, inst, roll.outcome === 'success' || roll.outcome === 'critSuccess', content, out);
         break;

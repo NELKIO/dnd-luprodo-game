@@ -107,7 +107,8 @@ describe('one causal beat', () => {
     expect(planBeats([commit(9, 'burningHands', 6)], { content })).toMatchObject({ declaredSeq: 8, level: 6 });
     expect(planBeats([declare(1, 'burningHands', 8)], { content })).toBeUndefined();
     expect(planBeats([declare(1, 'burningHands', 8), commit(3, 'burningHands', 8)], { content })).toBeUndefined();
-    for (const level of [4, 9]) expect(planBeats([commit(2, 'spell', level)])).toBeUndefined();
+    expect(planBeats([commit(2, 'meteorSwarm', 9)])).toMatchObject({ profile: 'greatSpell', level: 9 });
+    for (const level of [4, 10]) expect(planBeats([commit(2, 'spell', level)])).toBeUndefined();
   });
   it('key reaction beats a cast but an unanswered prompt never wins', () => {
     expect(planBeats([declare(1), commit(2), damage(3), defense])).toMatchObject({

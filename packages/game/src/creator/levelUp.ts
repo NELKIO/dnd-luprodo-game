@@ -21,13 +21,15 @@ export interface LevelUpSummary {
   prevPb: number;
   nextPb: number;
   newFeatures: string[];
+  resourceChanges: { id: string; prev: number; next: number }[];
   newSpellSlots: { circle: number; prev: number; next: number }[];
   addedFeats: { level: number; featId: string; featAbility?: Ability; asiBonuses?: Partial<Record<Ability, number>> }[];
   addedSubclassId?: string;
   addedCantrips: ActionId[];
   addedSpells: ActionId[];
   addedPreparedSpells: ActionId[];
-  addedArcanum: { circle: 6 | 7 | 8; spellId: ActionId }[];
+  addedArcanum: { circle: 6 | 7 | 8 | 9; spellId: ActionId }[];
+  addedSpellMastery: ActionId[];
   addedInvocations: string[];
   addedMetamagic: string[];
   addedManeuvers: string[];
@@ -60,6 +62,7 @@ function pending(content: ContentBundle, cls: ClassDef, before: Choices, from: n
     ] as const)
       add(kind, next[field] - prev[field]);
     add('arcanum', next.arcanumChoices.length - prev.arcanumChoices.length);
+    if (next.masteryOptions && !prev.masteryOptions) add('spellMastery', 2);
     for (const kind of [
       'fightingStyle',
       'secondFightingStyle',
@@ -153,6 +156,9 @@ export function autoLevelUpDraft(
     prevPb: prev.proficiencyBonus,
     nextPb: next.proficiencyBonus,
     newFeatures: added(next.features, prev.features),
+    resourceChanges: Object.keys({ ...prev.resourceMax, ...next.resourceMax })
+      .map((id) => ({ id, prev: prev.resourceMax[id] ?? 0, next: next.resourceMax[id] ?? 0 }))
+      .filter((pool) => pool.prev !== pool.next),
     newSpellSlots: Array.from({ length: Math.max(prev.spellSlots.length, next.spellSlots.length) }, (_, i) => ({
       circle: i + 1,
       prev: prev.spellSlots[i] ?? 0,
@@ -163,7 +169,8 @@ export function autoLevelUpDraft(
     addedCantrips: added(d.cantrips, draft.cantrips),
     addedSpells: added(d.spells, draft.spells),
     addedPreparedSpells: added(d.preparedSpells, draft.preparedSpells ?? before.preparedSpells),
-    addedArcanum: ([6, 7, 8] as const).flatMap((circle) => {
+    addedSpellMastery: added(Object.values(d.spellMastery ?? {}), Object.values(draft.spellMastery ?? {})),
+    addedArcanum: ([6, 7, 8, 9] as const).flatMap((circle) => {
       const spellId = d.mysticArcanum?.[circle];
       return spellId && draft.mysticArcanum?.[circle] !== spellId ? [{ circle, spellId }] : [];
     }),

@@ -90,6 +90,8 @@ export interface AttackRequest {
   parentAction?: string;
   withdrawTo?: Vec3;
   kind: AttackKind;
+  critMin?: number;
+  critDiceMultiplier?: number;
   weapon: WeaponUse;
   relentless?: boolean;
   onHit: readonly Effect[];
@@ -220,6 +222,7 @@ export function rollPacket(
       rollDamage(amount, vctx, draft.rng, ctx.crit === true && e.crit !== 'none', type, req.action, {
         savage,
         rerollOnes,
+        critDiceMultiplier: req.critDiceMultiplier,
       }),
     );
   }
@@ -455,6 +458,7 @@ function attackOnce(
       ...(t ? { against: t.id } : {}),
       attack: {
         kind: req.kind,
+        critMin: req.critMin,
         ...(reqActionDef && isNaturalAttackAction(reqActionDef, a, content) ? { natural: true } : {}),
         ...(req.weapon.itemId !== undefined ? { itemId: req.weapon.itemId } : {}),
         ...(req.ability ? { ability: req.ability } : req.action === 'giantBoulder' ? { ability: 'str' as const } : {}),
@@ -921,6 +925,8 @@ export function fromAction(
     ...(def.id === 'trueStrike' ? { ability: spellcastingAbility(c, content) } : {}),
     ...(c.summon?.slotLevel !== undefined ? { slotLevel: c.summon.slotLevel } : {}),
     kind: def.resolution.attack,
+    critMin: def.resolution.critMin,
+    critDiceMultiplier: def.resolution.critDiceMultiplier,
     weapon,
     relentless: def.relentless === 'hit',
     onHit,

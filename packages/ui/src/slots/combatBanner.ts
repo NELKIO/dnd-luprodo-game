@@ -795,7 +795,8 @@ export function extractCombatBanners(
     if (def.spell && def.spell.level >= 1) {
       const slotLv = e.slotLevel ?? def.spell.level;
       const arcanum =
-        (slotLv === 6 || slotLv === 7 || slotLv === 8) && state.entities[e.actor]?.mysticArcanum?.[slotLv] === e.action
+        (slotLv === 6 || slotLv === 7 || slotLv === 8 || slotLv === 9) &&
+        state.entities[e.actor]?.mysticArcanum?.[slotLv] === e.action
           ? content.resources[`mysticArcanum${slotLv}`]
           : undefined;
       out.push({

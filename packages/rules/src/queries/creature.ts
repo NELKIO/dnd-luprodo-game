@@ -105,6 +105,12 @@ export function featuresOf(c: Creature, content: ContentBundle): FeatureId[] {
   return [...out];
 }
 
+export function hasBeastSpells(c: Creature, content: ContentBundle): boolean {
+  return (
+    c.classes.some((cl) => cl.classId === 'druid' && cl.level >= 18) || featuresOf(c, content).includes('beastSpells')
+  );
+}
+
 /** Действуют ли Боевые искусства монаха (есть фича `martialArts`, нет доспехов и щита). */
 export function hasMartialArts(state: GameState, c: Creature, content: ContentBundle): boolean {
   if (!featuresOf(c, content).includes('martialArts')) return false;
@@ -174,7 +180,8 @@ export function defaultSpellSlotLevel(c: Creature, def: ActionDef, content: Cont
     (def.id === 'mistyStep' && c.resources.mistyWanderer?.current) ||
     (def.id === 'huntersMark' && c.resources.huntersMarkFree?.current) ||
     (def.id === 'summonFey' && c.resources.feyReinforcements?.current) ||
-    ((def.spell?.level === 6 || def.spell?.level === 7 || def.spell?.level === 8) &&
+    ((base === 1 || base === 2) && c.spellMastery?.[base] === def.id) ||
+    ((def.spell?.level === 6 || def.spell?.level === 7 || def.spell?.level === 8 || def.spell?.level === 9) &&
       c.mysticArcanum?.[def.spell.level] === def.id) ||
     (def.id === 'divineSmite' && c.resources.paladinsSmiteFree?.current)
   )

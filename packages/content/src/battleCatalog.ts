@@ -117,6 +117,13 @@ export const BATTLE_ARENAS: readonly BattleArenaMeta[] = [
   ),
 ] as const;
 
+export const MYTHIC_BOSSES = [
+  { templateId: 'astralStarTitan', cr: 17, role: 'boss' },
+  { templateId: 'pitFiendSovereign', cr: 18, role: 'boss' },
+  { templateId: 'eclipseArchlich', cr: 19, role: 'boss' },
+  { templateId: 'ancientMagmaWyrm', cr: 20, role: 'boss' },
+] as const satisfies readonly BattleEnemyMeta[];
+
 export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'bandit', cr: 0.125, role: 'melee' },
   { templateId: 'goblin', cr: 0.25, role: 'ranged' },
@@ -155,6 +162,7 @@ export const BATTLE_ENEMIES: readonly BattleEnemyMeta[] = [
   { templateId: 'dreadLichSovereign', cr: 15, role: 'boss' },
   { templateId: 'abyssalBalorOverlord', cr: 16, role: 'boss' },
   { templateId: 'imperialEclipseEmperor', cr: 16, role: 'boss' },
+  ...MYTHIC_BOSSES,
 ] as const;
 
 export const BATTLE_HERO_PRESETS: readonly BattleHeroPresetMeta[] = [
@@ -347,5 +355,38 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     recommendedLevel: 16,
     tier: 'epic',
     templateIds: ['imperialEclipseEmperor', 'abyssalBalorOverlord', 'archmageOfEclipse'],
+  },
+  // One legendary pool per battle. Four-hero Moderate budgets: 28,800 / 34,800 XP.
+  {
+    id: 'astralTitanSanctum',
+    nameKey: 'ui.lobby.enc.astralTitanSanctum',
+    recommendedLevel: 17,
+    partySize: 4,
+    tier: 'epic',
+    templateIds: ['astralStarTitan', 'astralDreadKnight', 'eclipseGrandWarlock'],
+  },
+  {
+    id: 'infernalSovereignCourt',
+    nameKey: 'ui.lobby.enc.infernalSovereignCourt',
+    recommendedLevel: 17,
+    partySize: 4,
+    tier: 'epic',
+    templateIds: ['pitFiendSovereign', 'abyssalArchmage', 'shadowBladeMaster', 'eclipsePaladin'],
+  },
+  {
+    id: 'archlichEclipseSpire',
+    nameKey: 'ui.lobby.enc.archlichEclipseSpire',
+    recommendedLevel: 18,
+    partySize: 4,
+    tier: 'epic',
+    templateIds: ['eclipseArchlich', 'astralDreadKnight', 'eclipseGrandWarlock', 'shadowBladeMaster'],
+  },
+  {
+    id: 'ancientWyrmCataclysm',
+    nameKey: 'ui.lobby.enc.ancientWyrmCataclysm',
+    recommendedLevel: 18,
+    partySize: 4,
+    tier: 'epic',
+    templateIds: ['ancientMagmaWyrm'],
   },
 ] as const;

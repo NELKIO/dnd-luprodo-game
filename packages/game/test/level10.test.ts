@@ -63,8 +63,12 @@ function encounter() {
 }
 
 describe('Level 10 combat', () => {
-  it('has 24 fifth-circle spells and 49 subclass paths', () => {
-    expect(Object.values(content.actions).filter((a) => a.spell?.level === 5)).toHaveLength(24);
+  it('has 29 fifth-circle spells and 49 subclass paths', () => {
+    const fifth = Object.values(content.actions).filter((a) => a.spell?.level === 5);
+    expect(fifth).toHaveLength(29);
+    expect(fifth.map((a) => a.id)).toEqual(
+      expect.arrayContaining(['dragonCompanion', 'conjureVolley', 'swiftQuiver', 'telekineticMaster', 'seeming']),
+    );
     expect(Object.keys(content.subclasses)).toHaveLength(49);
   });
   it.each(['wallOfStone', 'wallOfForce'])(
