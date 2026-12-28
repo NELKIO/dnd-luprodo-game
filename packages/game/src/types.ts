@@ -238,6 +238,14 @@ export interface ActionChoice {
   itemId?: string;
 }
 
+export interface HealingPlanVM {
+  pool: number;
+  remaining: number;
+  allocation: Record<EntityId, number>;
+  automatic: boolean;
+  targets: { id: EntityId; missing: number }[];
+}
+
 export type InputModeKind = 'select' | 'move' | 'targeting' | 'dialogue';
 
 export type InputMode =
@@ -254,6 +262,9 @@ export type InputMode =
       choice: ActionChoice;
       targeting: Targeting['type'];
       picked: EntityId[];
+      /** Multi-center spells wait for confirmation even at the last point. */
+      points?: Vec3[];
+      healing?: Record<EntityId, number>;
       castFrom?: Vec3;
       needed: number;
       /** Early confirmation directs unused projectiles at the last pick. */
@@ -265,6 +276,7 @@ export type CursorKind =
   'default' | 'move' | 'attack' | 'cast' | 'talk' | 'open' | 'loot' | 'pickLock' | 'climb' | 'use' | 'invalid' | 'busy';
 
 export type AoeOverlay = {
+  points?: Vec3[];
   shape: AoeShape;
   origin: Vec3;
   dir?: Vec3;
@@ -294,6 +306,8 @@ export interface OverlayState {
   /** `reachableUpTo` — индекс точки, до которой хватает движения; `total` — длина пути, м; `warnOA` — где спровоцирует атаку. */
   path?: { points: Vec3[]; reachableUpTo: number; total: number; warnOA: Vec3[] };
   aoe?: AoeOverlay;
+  /** All impact previews including the tentative cursor position. */
+  aoes?: AoeOverlay[];
   rangeRings: { center: Vec3; radius: number; kind: 'move' | 'action' }[];
   highlights: {
     entity?: EntityId;
@@ -307,6 +321,8 @@ export interface OverlayState {
 
 export interface InputSnapshot {
   mode: InputMode;
+  healing?: HealingPlanVM;
+  slotOptions?: { level: number; cost: number }[];
   /** Активная ячейка и все доступные круги во время прицеливания заклинанием. */
   slotLevel?: number;
   upcast?: number[];
@@ -373,6 +389,8 @@ export interface InputController {
   beginAction(choice: ActionChoice, actor?: EntityId): void;
   /** Подтвердить активное действие (self/эманация или частично набранные цели). */
   confirmTargeting?(): boolean;
+  /** Replace the split for the current selection; omit to restore automatic allocation. */
+  setHealingAllocation?(allocation?: Record<EntityId, number>): boolean;
   /** Убрать выбранную цель (по индексу или последнюю) во время многоцелевого таргетинга. */
   removeTarget?(index?: number): void;
   beginMove(actor?: EntityId): void;
@@ -497,6 +515,10 @@ export interface HotbarVariantVM {
 }
 
 export interface HotbarSlotVM {
+  core?: boolean;
+  maxPoints?: number;
+  healingPool?: number;
+  slotOptions?: { level: number; cost: number }[];
   tier?: 'urgent' | 'primary' | 'utility';
   /** Подсветка срочного/открывшегося действия (встать, вырваться, сработавший Smite). */
   urgentGlow?: boolean;
@@ -814,6 +836,7 @@ export interface ShotAnglesVM {
  * «Пройти 4,5 м → выстрелить → останется 1,5 м».
  */
 export interface HoverInfoVM {
+  healing?: HealingPlanVM;
   forecast?: {
     kind: 'area' | 'volley';
     rows: { id: string; name: UiText; count: number; chance: number; expected?: number }[];

@@ -3,6 +3,7 @@
  * - Dynamic modifier projection is handled inside `modifiers/collect.ts` using `collectActiveAuras` & `auraMatchesRecipient`.
  * - Turn-start (`onTurnStart`), turn-end (`onTurnEnd`), and movement-entry (`onEnter`) aura pulses run here.
  */
+
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { toMeters } from '../math/abilities';
@@ -21,6 +22,7 @@ import type { GameEvent } from '../types/events';
 import type { Creature, GameState, StatusInstance } from '../types/state';
 import { inNullField, suppressed } from './antimagic';
 import { despawnSummon } from './summons';
+import { isTimeStoppedForOther } from './timeStop';
 
 export interface ActiveAuraEntry {
   /** Deduplication key (defaults to parent feature/status id). */
@@ -35,7 +37,7 @@ export interface ActiveAuraEntry {
 
 /** Collects all active `AuraDef` entries projected by `src` (features + statuses). */
 export function collectActiveAuras(state: GameState, src: Creature, content: ContentBundle): ActiveAuraEntry[] {
-  if (src.fled || src.life.state === 'dead') return [];
+  if (src.fled || src.life.state === 'dead' || isTimeStoppedForOther(state, src.id)) return [];
   // Most creatures project nothing. Avoid collecting every modifier for banishment
   // and consciousness on every query until we actually find a source.
   const out: ActiveAuraEntry[] = [];
@@ -151,7 +153,7 @@ function runAuraEffects(
   out: GameEvent[],
 ): void {
   const effects = entry.aura[which];
-  if (!effects?.length) return;
+  if (!effects?.length || isTimeStoppedForOther(draft, entry.src.id)) return;
   const target = draft.entities[victim];
   if (!target || target.life.state === 'dead') return;
   if (entry.aura.oncePerTurn || which === 'onEnter') {

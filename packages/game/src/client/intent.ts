@@ -55,6 +55,7 @@ import type {
   AoeOverlay,
   ContainerRef,
   CursorKind,
+  HealingPlanVM,
   HoverInfoVM,
   InputMode,
   OverlayState,
@@ -80,6 +81,8 @@ export interface Analysis {
   cursor: CursorKind;
   path?: OverlayState['path'];
   aoe?: AoeOverlay;
+  aoes?: AoeOverlay[];
+  addPoint?: Vec3;
   highlights: OverlayState['highlights'];
   markers: OverlayState['markers'];
   rangeRings: OverlayState['rangeRings'];
@@ -91,6 +94,40 @@ export interface Analysis {
   inspect?: string;
   loot?: ContainerRef;
 }
+export function healingPlan(
+  s: GameState,
+  def: ActionDef,
+  ids: string[],
+  manual?: Record<string, number>,
+): HealingPlanVM | undefined {
+  const effect = def.outcomes.always?.find((e) => e.e === 'massHeal');
+  if (!effect || def.targeting.type !== 'creature') return;
+  const pool = effect.pool ?? 700;
+  const targets = ids.map((id) => {
+    const hp = s.entities[id]?.hp;
+    return { id, missing: hp ? hp.max - hp.current : 0 };
+  });
+  let remaining = pool;
+  const allocation: Record<string, number> = Object.create(null);
+  if (manual) {
+    for (const [id, amount] of Object.entries(manual)) {
+      if (!ids.includes(id) || !Number.isSafeInteger(amount) || amount < 0 || amount > remaining) return;
+      if (amount) allocation[id] = amount;
+      remaining -= amount;
+    }
+    if (remaining === pool) return;
+  } else {
+    // Equal shares, redistributing surplus from small wounds. Keep one point for cleansing a full-health ally.
+    const byNeed = [...targets].sort((a, b) => a.missing - b.missing);
+    for (const [i, target] of byNeed.entries()) {
+      const amount = Math.min(Math.max(1, target.missing), Math.floor(remaining / (byNeed.length - i)));
+      if (amount) allocation[target.id] = amount;
+      remaining -= amount;
+    }
+  }
+  return { pool, remaining, allocation, automatic: !manual, targets };
+}
+
 interface AnalyzeInput {
   s: GameState;
   ctx: Context & { adapter: Adapter };
@@ -438,7 +475,7 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           reachableUpTo: plannedWalk.points.length - 1,
           warnOA: knownProvocations(s, actor, plannedWalk.points, content, map).map((r) => r.at),
         };
-      if (!armedSelf) return out;
+      if (!armedSelf && !mode.points?.length) return out;
     } else {
       return out;
     }
@@ -596,13 +633,23 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
     }
     let spec: TargetSpec = {};
     const point = activePick.point ?? entity?.pos ?? prop?.pos;
-    if (selfConfirm) {
+    const centers = mode.kind === 'targeting' ? mode.points : undefined;
+    if (centers) {
+      const candidate = point && ground(point);
+      const points = candidate && centers.length < needed ? [...centers, candidate] : centers;
+      spec = { points };
+      if (points.length > centers.length) out.addPoint = candidate;
+    } else if (selfConfirm) {
       spec = {};
     } else if (t.type === 'creature') {
       if (entity) spec = { entities: [...picked, entity.id] };
       else if (prop) spec = { props: [prop.id], ...(picked.length ? { entities: picked } : {}) };
       else return done('invalid', [{ code: 'noTarget' }]);
     } else if (point) spec = { point: ground(point) };
+    if (spec.entities) {
+      hover.healing = healingPlan(s, def, spec.entities);
+      if (hover.healing) spec.healing = hover.healing.allocation;
+    }
     let from = castFrom ?? a.pos;
     let castState = castFrom ? atPosition(s, a, castFrom) : s;
     let plan = adapter.planTargets(castState, a.id, def, spec, ctx, choice);
@@ -863,6 +910,16 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
         valid: !reasons.length,
         affected: plan.targets,
       };
+      if (plan.areas) {
+        out.aoe.points = plan.areas.map((area) => area.origin);
+        const overlay = out.aoe;
+        out.aoes = plan.areas.map(({ origin, targets }, i) => ({
+          ...overlay,
+          origin,
+          affected: targets,
+          valid: i < (centers?.length ?? 0) || overlay.valid,
+        }));
+      }
       for (const eid of plan.targets) out.highlights.push({ entity: eid, kind: 'target' });
       const allies = alliesInArea.slice(protectedCount);
       if (allies.length && def.tags.includes('harmful'))
@@ -879,7 +936,9 @@ function analyzeCore({ s, ctx, mode, actor: id, pick, shownHp, comparingShots }:
           : 'use';
     hover.preview.push({ key: `ui.preview.${verb}`, params: { action: actionName(content, def.id) } });
     remaining();
-    if (!reasons.length && target && needed > picked.length + 1) {
+    if (centers) {
+      if (reasons.length) delete out.addPoint;
+    } else if (!reasons.length && target && (needed > picked.length + 1 || hover.healing)) {
       out.addTarget = target.id;
       if (from !== a.pos) out.castFrom = from;
       out.click = [];

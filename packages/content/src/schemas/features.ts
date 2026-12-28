@@ -52,6 +52,9 @@ export const FeatureDefSchema: z.ZodType<FeatureDef> = z.strictObject({
   name: LocKeySchema,
   description: LocKeySchema,
   origin: z.enum(FEATURE_ORIGINS),
+  category: z.enum(['origin', 'general', 'fightingStyle', 'epicBoon']).optional(),
+  minLevel: z.number().int().min(1).max(20).optional(),
+  abilityOptions: z.array(AbilitySchema).min(1).optional(),
   modifiers: z.array(ModifierSchema).optional(),
   triggers: z.array(TriggerSchema).optional(),
   aura: AuraDefSchema.optional(),
@@ -128,7 +131,7 @@ const GrantSchema = z.union([
 
 const ChoiceSchema = z.union([
   z.strictObject({ c: z.literal('mysticArcanum'), circle: z.literal([6, 7, 8, 9]), from: z.literal('warlockSpells') }),
-  z.strictObject({ c: z.literal('spellMastery'), from: z.literal('wizardSpells').optional() }),
+  z.strictObject({ c: z.enum(['spellMastery', 'signatureSpells']), from: z.literal('wizardSpells').optional() }),
   z.strictObject({
     c: z.literal('feature'),
     from: IdSchema,

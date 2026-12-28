@@ -42,6 +42,7 @@ export interface RollBreakdown {
   d20: number[];
   /** Выбранный d20. */
   kept: number;
+  minimumTotal?: number;
   mods: RollMod[];
   total: number;
   target?: { kind: 'AC' | 'DC'; value: number };
@@ -121,7 +122,7 @@ export type GameEventBody =
   | { t: 'actionRevoked'; who: EntityId; action: ActionId; grantId: string }
   | { t: 'concentration'; who: EntityId; op: 'start' | 'end'; actionId: ActionId }
   | { t: 'reactionPrompt'; prompt: ReactionPrompt }
-  | { t: 'reactionUsed'; who: EntityId; reaction: ReactionId }
+  | { t: 'reactionUsed'; who: EntityId; reaction: ReactionId; target?: EntityId }
   | {
       t: 'dialogue';
       op: 'start' | 'line' | 'choices' | 'checkResult' | 'end';

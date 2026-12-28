@@ -46,6 +46,39 @@ function fixture(classId: string, level = 5, sub?: string) {
   return { draft, preview, limits, s: sessionFor(limits) };
 }
 describe('tabletop session', () => {
+  it('keeps two free signature casts independent of daily preparation and ordinary slots', () => {
+    const { draft, s, limits } = fixture('wizard', 20);
+    const prep = dailyPreparation(content, draft);
+    const pools = limits.pools.filter((p) => p.id.startsWith('signature:'));
+    expect(pools).toHaveLength(2);
+    expect(prep).toBeDefined();
+    for (const id of draft.signatureSpells ?? []) {
+      expect(prep?.options).not.toContain(id);
+      expect(pools).toContainEqual({ id: `signature:${id}`, max: 1, short: 1 });
+    }
+    const [first, second] = pools;
+    const slot = limits.pools.find((p) => p.circle === 3);
+    if (!first || !second || !slot) throw Error('missing wizard pools');
+    const spent = toggleCharge(toggleCharge(s, slot, 0), first, 0);
+    expect(spent.spent[first.id]).toEqual([0]);
+    expect(spent.spent[second.id] ?? []).toEqual([]);
+    const both = toggleCharge(spent, second, 0);
+    expect(shortRest(both, limits).spent).toMatchObject({ [first.id]: [], [second.id]: [], slot3: [0] });
+    expect(longRest(both, limits).spent).toEqual(s.spent);
+  });
+  it.each(['incapacitated', 'paralyzed', 'stunned', 'petrified', 'unconscious'])(
+    'drops concentration and pending saves when %s',
+    (condition) => {
+      const { s, limits } = fixture('wizard');
+      const focused = { ...s, concentrating: true, concentration: 'Web', concentrationChecks: [10] };
+      expect(sessionFor(limits, { ...focused, conditions: [condition] })).toMatchObject({
+        concentrating: false,
+        concentration: '',
+        concentrationChecks: [],
+      });
+      expect(sessionFor(limits, { ...focused, conditions: ['poisoned'] }).concentrating).toBe(true);
+    },
+  );
   it('keeps mastery outside daily preparation and tracks IX separately from pact magic', () => {
     const wizard = fixture('wizard', 18);
     expect(wizard.limits.pools).toContainEqual({ id: 'slot9', circle: 9, max: 1, short: 0 });

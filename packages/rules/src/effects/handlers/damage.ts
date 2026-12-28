@@ -126,18 +126,21 @@ export function damageEffect(
   } else type = effect.type;
   const crit = ctx.crit === true && effect.crit !== 'none';
   const source = ctx.dealer ?? ctx.roles.source ?? ctx.roles.self;
-  const cs = ctx.hooks?.session?.packet?.cunningStrike;
+  const packet = ctx.hooks?.session?.packet;
+  const cs = packet?.cunningStrike;
   const isSneak =
-    cs !== undefined &&
+    packet &&
+    packet.target === target &&
     typeof effect.amount === 'object' &&
     'table' in effect.amount &&
     effect.amount.table === 'sneakAttackDice' &&
     source === ctx.hooks?.session?.packet?.source;
-  if (isSneak) {
+  if (isSneak && cs) {
     cs.consumed = true;
     if (cs.remainingDice <= 0) return;
   }
-  const amount = isSneak ? { dice: `${cs.remainingDice}d6` } : effect.amount;
+  if (isSneak) packet.sneakAttack = true;
+  const amount = isSneak && cs ? { dice: `${cs.remainingDice}d6` } : effect.amount;
   const rolled = rollDamage(amount, valueContext(draft, content, ctx), draft.rng, crit, type, ctx.event?.action);
   const hook = ctx.hooks?.damage;
   if (hook) {

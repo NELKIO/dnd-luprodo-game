@@ -21,6 +21,7 @@ import {
   actionsAllowed,
   activeStatusIds,
   attacksPerAction,
+  availableSpellLevels,
   canLand,
   canSeeThroughHidden,
   collectModifiers,
@@ -42,6 +43,7 @@ import {
   queries,
   relationOf,
   resolveBeastForm,
+  spellSlotCost,
   targetCount,
   toMeters,
   touchesHazard,
@@ -348,12 +350,14 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle,
     let slotLevel: number | undefined;
     if (arcanum) {
       if (!actor.resources[arcanum]?.current) return;
-    } else if (
-      !Object.values(actor.spellMastery ?? {}).includes(def.id) &&
-      def.costs?.some((c) => c.res === 'spellSlot')
-    ) {
+    } else if (def.costs?.some((c) => c.res === 'spellSlot')) {
       const fixed = def.costs.find((c) => c.res === 'spellSlot')?.level;
-      slotLevel = typeof fixed === 'number' ? fixed : lowestSlotLevel(actor, def.spell?.level ?? 1);
+      slotLevel =
+        typeof fixed === 'number'
+          ? fixed
+          : def.spell?.level
+            ? availableSpellLevels(actor, def)[0]
+            : lowestSlotLevel(actor, 1);
       if (slotLevel === undefined) return;
       def = effectiveAction(raw, { variant, slotLevel }, actor);
     }
@@ -362,12 +366,7 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle,
       ...(slotLevel !== undefined ? { slotLevel } : {}),
       ...(itemId !== undefined ? { itemId } : {}),
     };
-    // A multi-impact spell has no primary point until the area planner picks one.
-    const requiresPoints = def.targeting.type === 'area' && def.targeting.maxPoints;
-    if (
-      actionReasons(s, actor.id, def.id, content, opts, map).some((r) => !(requiresPoints && r.code === 'invalidPoint'))
-    )
-      return;
+    if (actionReasons(s, actor.id, def.id, content, opts, map).length) return;
     const role = classifyAction(s, actor, def, content, itemId);
     out.push({
       def,
@@ -385,7 +384,17 @@ function enumerateActions(s: GameState, actor: Creature, content: ContentBundle,
 
     if (raw.variants && raw.variants.length > 0) {
       // Avoid exploring every duplicated spell at every movement sample.
-      if (raw.id === 'wish') {
+      if (raw.apex === 'recovery') {
+        const remaining = 10 - usageOf(actor, 'longRest', 'recoverVitality');
+        const dice = Math.min(remaining, Math.ceil((actor.hp.max - actor.hp.current) / 5.5));
+        if (dice > 0) tryPush(raw, String(dice));
+        continue;
+      }
+      if (raw.id === 'clockworkCavalcade') {
+        tryPush(raw, actor.resources.clockworkCavalcade?.current ? 'daily' : 'repeat');
+        continue;
+      }
+      if (raw.id === 'wish' || raw.apex === 'greaterDivineIntervention') {
         for (const id of ['restore', 'sunburst', 'disintegrate']) {
           if (raw.variants.some((v) => v.id === id)) tryPush(raw, id);
         }
@@ -787,7 +796,10 @@ function evaluateOffenseFrom(
     if (def.id === 'conjureWoodlandBeings' && simActorStatuses.has('conjureWoodlandBeings')) continue;
     const controlStatuses = nonDamageControlStatuses(def);
     const t = def.targeting;
-    const slotPenalty = (u.slotLevel ?? (arcanumCost(actor, def) ? (def.spell?.level ?? 0) : 0)) * 3.5;
+    const slotPenalty =
+      actor.signatureSpells?.includes(def.id) && !spellSlotCost(actor, def, u.slotLevel)
+        ? -3
+        : (u.slotLevel ?? (arcanumCost(actor, def) ? (def.spell?.level ?? 0) : 0)) * 3.5;
     const bonusBonus = def.economy === 'bonus' ? 6 : 0;
     const createsHazard = allOutcomes(def).some((e) => e.e === 'hazard' && e.op === 'create');
     const protectedCount =
@@ -1802,6 +1814,31 @@ function evaluateOffenseFrom(
         return false;
       return true;
     });
+    if (def.id === 'powerWordKill' && count === 2) {
+      const words = eligible
+        .map((c) => {
+          const execution = c.hp.current <= 100;
+          const immune =
+            execution &&
+            (hasDirectTag(simS, c, content, 'deathImmunity') ||
+              hasDirectTag(simS, c, content, 'powerWordKillImmunity'));
+          const damage = execution
+            ? c.hp.current
+            : Math.min(c.hp.current, 78 * damageFactor(simS, simActor, c, 'psychic', def.id, content));
+          return { id: c.id, value: immune || !damage ? 0 : damage * 2.2 + focus(c, damage) + (execution ? 225 : 0) };
+        })
+        .filter((w) => w.value > 0);
+      for (const [i, first] of words.entries())
+        for (const second of words.slice(i + 1)) {
+          const targets = { entities: [first.id, second.id] };
+          if (validateAction(simS, actor.id, def.id, targets, u.opts, content, map).ok)
+            out.push({
+              cmd: makeActionCmd(actor.id, u, targets),
+              score: first.value + second.value - slotPenalty,
+              tag: `off:${def.id}:${first.id}:${second.id}`,
+            });
+        }
+    }
     if (def.id === 'psychicScream' && def.resolution.kind === 'save') {
       const dc = dcOf(simS, actor.id, def.resolution.dc, content);
       const entities: EntityId[] = [];
@@ -1857,7 +1894,7 @@ function evaluateOffenseFrom(
       if (singleControl && (target.hp.current <= 8 || target.hp.current / Math.max(1, target.hp.max) < 0.25)) continue;
       if (controlStatuses.length > 0 && controlStatuses.every((st) => targetStatuses.has(st))) continue;
       let entities: EntityId[];
-      if (count <= 1) {
+      if (count <= 1 || def.id === 'powerWordKill') {
         entities = [target.id];
       } else if (t.distinct !== false) {
         entities = [target.id];
@@ -1910,6 +1947,14 @@ function evaluateOffenseFrom(
         const hits = count > 1 ? entities.length : preview.count * sequence;
         if (count <= 1) hitsOnTarget = hits;
         expectedDmg = (dmg?.avg ?? 4) * preview.chance * hits;
+        // Only one miss can be converted, even in a four-attack sequence.
+        const prowess =
+          actor.features.includes('boonOfCombatProwess') && !usageOf(actor, 'combat', 'boonOfCombatProwess');
+        const lucky =
+          actor.classes.some((cl) => cl.classId === 'rogue' && cl.level === 20) &&
+          !usageOf(actor, 'shortRest', 'strokeOfLuck');
+        if (prowess || lucky)
+          expectedDmg += (dmg?.avg ?? 4) * (1 - preview.chance ** hits) * (lucky && !prowess ? 1.5 : 1);
         if (preview.elevation > 0) extraScore += 10;
         if (preview.pinned && ranged) extraScore -= 4;
       } else if (def.resolution.kind === 'save') {
@@ -2267,7 +2312,7 @@ export function scoreCandidates(
   for (const u of healActions) {
     const def = u.def;
     const slotPenalty = (u.slotLevel ?? 0) * 3;
-    if (def.id === 'wish' && u.variant === 'restore') {
+    if ((def.id === 'wish' || def.apex === 'greaterDivineIntervention') && u.variant === 'restore') {
       const patients = healable.filter(
         (c) => creatureDistance(actor, c) <= 18 && !spellBlocked(state, actor.pos, c, 9, content),
       );
@@ -2276,14 +2321,22 @@ export function scoreCandidates(
         candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: score - slotPenalty, tag: 'heal:wish' });
       continue;
     }
-    if (def.id === 'massHeal' || def.id === 'powerWordHeal') {
+    if (def.id === 'massHeal' || def.id === 'clockworkCavalcade' || def.id === 'powerWordHeal') {
       const patients = healable.filter(
         (c) =>
-          !spellBlocked(state, actor.pos, c, 9, content) &&
+          (!def.spell || !spellBlocked(state, actor.pos, c, 9, content)) &&
           validateAction(state, actorId, def.id, { entities: [c.id] }, u.opts, content, view).ok,
       );
       const mass = def.outcomes.always?.find((e) => e.e === 'massHeal');
-      const { targets, score } = ninthHealingPlan(state, content, patients, mass ? (mass.pool ?? 700) : undefined);
+      let { targets, score } = ninthHealingPlan(state, content, patients, mass ? (mass.pool ?? 700) : undefined);
+      if (!mass && targetCount(state, def, actorId, content) === 2) {
+        for (const [i, a] of patients.entries())
+          for (const b of patients.slice(i + 1)) {
+            const pair = ninthHealingPlan(state, content, [a, b], undefined, 2);
+            if (pair.score > score && validateAction(state, actorId, def.id, pair.targets, u.opts, content, view).ok)
+              ({ targets, score } = pair);
+          }
+      }
       if (score >= 80 && validateAction(state, actorId, def.id, targets, u.opts, content, view).ok)
         candidates.push({ cmd: makeActionCmd(actorId, u, targets), score: score - slotPenalty, tag: `heal:${def.id}` });
       continue;
@@ -2585,8 +2638,26 @@ export function scoreCandidates(
 
   // 3. Баффы и экономия (Action Surge, Bless, Steady Aim, L4 баффы/ауры/призывы/телепорты и L6–8 умения).
   for (const u of isHarmlessForm ? [] : actions) {
-    if (u.role !== 'buff') continue;
     const def = u.def;
+    if (def.apex === 'nightSpirit' || def.apex === 'paladinAvatar') {
+      const active =
+        def.apex === 'nightSpirit'
+          ? statuses.has('invisible')
+          : def.outcomes.always?.some((e) => e.e === 'applyStatus' && statuses.has(e.status));
+      if (!active && hostiles.length && validateAction(state, actorId, def.id, {}, u.opts, content, view).ok) {
+        const score =
+          def.apex === 'nightSpirit'
+            ? bestStaticOffense
+              ? 10
+              : 55
+            : u.slotLevel
+              ? 65
+              : Math.max(85, bestStaticOffense + 6);
+        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score, tag: `buff:${def.id}` });
+      }
+      continue;
+    }
+    if (u.role !== 'buff') continue;
     const always = def.outcomes.always ?? [];
     const outcomes = allOutcomes(def);
     if (AI_SKIP_SELF_BUFFS.has(def.id)) continue;
@@ -2956,6 +3027,7 @@ export function scoreCandidates(
             if (risk.at(pt) || cages.some((h) => insideCage(h, pt)) || (!cages.length && minEnemy < 4)) continue;
             const sc =
               (cages.length ? 95 : isBonus ? 56 : 48) +
+              (def.apex === 'dimensionalTravel' ? 15 : 0) +
               (isShadowDash && radiantBurn ? 18 : 0) +
               Math.min(minEnemy, 12) +
               shelter(state, actor, pt, hostiles, ctx) * (difficulty === 'master' ? 3 : 1) +
@@ -3129,7 +3201,12 @@ export function scoreCandidates(
           tag: `buff:${def.id}`,
         });
       } else if (applies('innateSorcery') && !statuses.has('innateSorcery')) {
-        candidates.push({ cmd: makeActionCmd(actorId, u, {}), score: 56, tag: `buff:${def.id}` });
+        const apotheosis = actor.classes.some((cl) => cl.classId === 'sorcerer' && cl.level === 20);
+        candidates.push({
+          cmd: makeActionCmd(actorId, u, {}),
+          score: apotheosis && bestStaticOffense ? bestStaticOffense + 8 : 56,
+          tag: `buff:${def.id}`,
+        });
       } else if (applies('armorOfAgathys') && actor.hp.temp === 0 && !statuses.has('armorOfAgathys')) {
         candidates.push({
           cmd: makeActionCmd(actorId, u, {}),
@@ -3208,7 +3285,7 @@ export function scoreCandidates(
           const aDef = content.actions[id];
           if (!aDef || (!aDef.spell && !aDef.tags.includes('spell')) || !pred(aDef)) return false;
           const minLvl = aDef.spell?.level ?? 0;
-          const slotLevel = minLvl > 0 ? lowestSlotLevel(actor, minLvl) : undefined;
+          const slotLevel = minLvl > 0 ? availableSpellLevels(actor, aDef)[0] : undefined;
           if (minLvl > 0 && slotLevel === undefined) return false;
           return actionReasons(state, actorId, id, content, slotLevel !== undefined ? { slotLevel } : {}, view).some(
             (r) => r.code === 'spellcastingBlocked',
@@ -3247,6 +3324,7 @@ export function scoreCandidates(
         });
       } else {
         const disengageAct =
+          actions.find((u) => u.def.apex === 'speedDisengage') ??
           actions.find((u) => u.role === 'disengage' && u.def.economy === 'bonus') ??
           actions.find((u) => u.role === 'disengage');
         if (disengageAct) {

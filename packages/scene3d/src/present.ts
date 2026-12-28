@@ -26,7 +26,7 @@ import type {
   RollBreakdown,
   Vec3,
 } from '@luprodo/rules';
-import { areaPoints, toMeters } from '@luprodo/rules';
+import { areaPoints, creatureDistance, distanceToPoint, featuresOf, toMeters } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { AnimState } from './characters/animator';
 import type { CharacterView } from './characters/loadCharacter';
@@ -45,6 +45,8 @@ import {
   type ProjectileKind,
   type ProjectileSystem,
 } from './vfx/projectile';
+import { meteorImpact } from './vfx/wave4aSpells';
+import { WAVE4B_CAPSTONES } from './vfx/wave4bCapstones';
 
 // ─── Появление и уход существ (одно место для будущих событий A5) ───────────
 
@@ -350,6 +352,7 @@ export function createPresenter(api: PresentApi, hooks: Hooks, opts: PresenterOp
       pending = undefined;
       pannedTurnKey = null;
       cancelAll();
+      api.particles?.combat?.cancel?.();
     },
     async present(events) {
       cancelAll();
@@ -1040,6 +1043,54 @@ function createRun(
     api.particles.combat?.wave(landPt, '#e8d8bc', 1.15, 0.28 / aiK);
   }
 
+  function epic(
+    action: string,
+    who: EntityId,
+    at?: THREE.Vector3 | null,
+    targets?: THREE.Vector3[],
+    departure?: Vec3,
+    targetGap?: number,
+  ) {
+    const ground = api.point(who, 'feet') ?? undefined;
+    const travel = action === 'boonOfDimensionalTravel' || action === 'boonDimensionalStep';
+    const from = travel ? (departure ? new THREE.Vector3().copy(departure) : ground) : api.point(who, 'chest');
+    if (from)
+      api.particles.combat?.highSpell({
+        action,
+        from,
+        ground,
+        at: at ?? from,
+        targets,
+        targetGap,
+        speed: npcMult(who),
+      });
+  }
+
+  function hasEpic(who: EntityId, feature: string, classId?: string) {
+    const c = api.session.getState?.()?.entities?.[who];
+    return (
+      c?.features?.includes(feature) ||
+      c?.epicBoonIds?.includes(feature) ||
+      (classId && c?.classes?.some((cl) => cl.classId === classId && cl.level === 20))
+    );
+  }
+
+  function epicCrit(roll: RollBreakdown, target?: EntityId) {
+    if (
+      roll.kind !== 'attack' ||
+      roll.kept !== 20 ||
+      !roll.d20.includes(20) ||
+      roll.outcome !== 'critSuccess' ||
+      !target
+    )
+      return;
+    if (hasEpic(roll.who, 'boonOfIrresistibleOffense'))
+      epic('boonOfIrresistibleOffense', roll.who, api.point(target, 'chest'));
+  }
+
+  // Reactions carry the reactor, not the victim of the attack or the owner of the modified roll.
+  const reactionTargets = new WeakMap<GameEvent, EntityId>();
+
   function celestialSlash(at: THREE.Vector3, speed: number) {
     const fx = api.particles.combat;
     if (speed === 1) fx?.slash(at, 'radiant');
@@ -1246,7 +1297,10 @@ function createRun(
         const aiK = npcMult(contextActor ?? e.who);
         const h = c?.height ?? 1.7;
         const r = e.reaction;
-        if (r === 'counterspell') {
+        if (WAVE4B_CAPSTONES.has(r)) {
+          const target = e.target ?? reactionTargets.get(e) ?? contextActor;
+          epic(r, e.who, target ? api.point(target, 'chest') : chest);
+        } else if (r === 'counterspell') {
           api.particles.combat?.counterspell(chest, aiK);
           api.flash(chest, '#7f4bff', 10, 0.35 / aiK);
           api.shake(0.13);
@@ -1598,6 +1652,7 @@ function createRun(
       }
       case 'roll': {
         impact([e]);
+        epicCrit(e.roll, e.roll.against);
         const { kind, who, outcome } = e.roll;
         if (kind === 'save' || kind === 'concentration') {
           const ok = outcome === 'success' || outcome === 'critSuccess';
@@ -1702,6 +1757,18 @@ function createRun(
       }
       case 'item': {
         if (e.op === 'equipped' || e.op === 'unequipped') api.refreshEquipment(e.who);
+        return;
+      }
+      case 'levelUp': {
+        if (e.level === 19 || e.level === 20) {
+          const c = api.session.getState().entities[e.who];
+          const feature =
+            c &&
+            featuresOf(c, api.session.content).find(
+              (id) => WAVE4B_CAPSTONES.has(id) && id.startsWith('boonOf') === (e.level === 19),
+            );
+          if (feature) epic(feature, e.who);
+        }
         return;
       }
       case 'turnStarted': {
@@ -1893,6 +1960,34 @@ function createRun(
       return;
     }
 
+    // Some features augment a different action; do not require a fictitious second declaration.
+    function epicRelease() {
+      if (WAVE4B_CAPSTONES.has(action)) return;
+      const caster = api.session.getState?.()?.entities?.[actId];
+      if (!caster) return;
+      const spent = (res: string) =>
+        group.some((e) => e.t === 'resource' && e.who === actId && e.res === res && e.delta < 0);
+      if (action === 'magicalCunning' && hasEpic(actId, 'eldritchMaster', 'warlock')) epic('eldritchMaster', actId);
+      if (action === 'rage' && hasEpic(actId, 'primalChampion', 'barbarian')) epic('primalChampion', actId);
+      if (action === 'flurryOfBlows' && hasEpic(actId, 'bodyAndMind', 'monk')) epic('bodyAndMind', actId);
+      if (action === 'wildShape' && hasEpic(actId, 'archdruid', 'druid')) epic('archdruid', actId);
+      if (action === 'divineIntervention' && variant === 'wish') epic('greaterDivineIntervention', actId);
+      if (
+        def?.costs?.some((cost) => cost.res === 'sorceryPoints') &&
+        !spent('sorceryPoints') &&
+        hasEpic(actId, 'arcaneApotheosis', 'sorcerer') &&
+        caster.statuses.some((s) => s.statusId === 'innateSorcery')
+      )
+        epic('arcaneApotheosis', actId);
+      const level = decl.slotLevel ?? def?.spell?.level;
+      if (!level || level > 4 || !def?.spell || spent('spellSlot')) return;
+      if ((level === 1 || level === 2) && caster.spellMastery?.[level] === action) return;
+      if (level === 3 && def.spell.level === 3 && caster.signatureSpells?.includes(action))
+        epic('signatureSpells', actId);
+      else if (def.costs?.some((cost) => cost.res === 'spellSlot') && hasEpic(actId, 'boonOfSpellRecall'))
+        epic('boonOfSpellRecall', actId);
+    }
+
     // One camera track per flight or group of closely spaced darts.
     async function fire(
       kind: ProjectileKind,
@@ -1996,6 +2091,7 @@ function createRun(
         const continuation = ri > 0 && singleCast;
         const h = continuation ? null : play(actor, anim, variantIdx, actId);
         if (h) await Promise.all([withTimeout(h.impact, sp(1400, actId)), ready]);
+        if (!ri) epicRelease();
         if (releaseCue && !ri) impact([releaseCue]);
         const hitRoll = r.outcome === 'success' || r.outcome === 'critSuccess';
         const crit = r.outcome === 'critSuccess';
@@ -2140,6 +2236,7 @@ function createRun(
             (e) => e.t === 'statusApplied' || e.t === 'statusRemoved' || (e.t === 'roll' && e.roll.kind === 'save'),
           ),
         ]);
+        epicCrit(r, target);
         // Урон куска — всем, кого он задел: цели броска (с критом броска), себе, шипам, брызгам.
         const struck = new Set<EntityId>();
         if (target && !hitRoll && !dmg.some((d) => d.target === target)) {
@@ -2294,6 +2391,23 @@ function createRun(
       const hand = api.point(actId, 'hand');
       const fx = api.particles.combat;
       const ground = api.point(actId, 'feet');
+      const meteors = action === 'meteorSwarm' ? centers.slice(0, 4).map((p) => new THREE.Vector3().copy(p)) : [];
+      epicRelease();
+      if (
+        (action === 'powerWordKill' || action === 'powerWordHeal') &&
+        targetIds.length > 1 &&
+        hasEpic(actId, 'wordsOfCreation', 'bard')
+      ) {
+        const second = targetIds[1];
+        const other = second && api.point(second, 'chest');
+        if (targetPoint && other && firstTarget && second !== firstTarget) {
+          const entities = api.session.getState().entities;
+          const a = entities[firstTarget],
+            b = entities[second];
+          const gap = a && b ? creatureDistance(a, b) : targetPoint.distanceTo(other);
+          if (gap <= 3 + 1e-6) epic('wordsOfCreation', actId, targetPoint, [other], undefined, gap);
+        }
+      }
       if (action === 'divineSpark' && style === 'heal' && ground) fx?.dawn(ground, 1.7, aiK);
       if ((action === 'forcefulHand' || action === 'graspingHand' || action === 'interposingHand') && aim) {
         if (action === 'interposingHand')
@@ -2336,6 +2450,20 @@ function createRun(
           0.42 / aiK,
         );
         api.shake(0.19);
+      } else if (WAVE4B_CAPSTONES.has(action)) {
+        const pts = targetIds.map((id) => api.point(id, 'chest')).filter((p): p is THREE.Vector3 => !!p);
+        epic(action, actId, aim, pts, blinkFrom);
+        await api.wait(sp(220, actId));
+      } else if (meteors.length) {
+        const at = meteors[0] as THREE.Vector3;
+        fx?.highSpell({
+          action,
+          from: hand ?? origin ?? at,
+          at,
+          centers: meteors,
+          radius: def ? area : 12,
+          speed: aiK,
+        });
       } else if (HIGH_SPELLS.has(action)) {
         const castFrom = hand ?? origin ?? ground ?? aim ?? new THREE.Vector3();
         const extraPoints = (decl.targets as { points?: Vec3[] }).points ?? [];
@@ -2735,7 +2863,6 @@ function createRun(
             from: castFrom,
             at: atPt,
             targets: pts.length ? pts : [atPt],
-            ...(action === 'meteorSwarm' ? { centers: centers.map((p) => new THREE.Vector3().copy(p)) } : {}),
             radius: rad,
             speed: aiK,
             ...(variant ? { variant } : {}),
@@ -3450,64 +3577,92 @@ function createRun(
           if (feet) healBurst(api.particles, feet, c?.height ?? 1.7, false, aiK);
         }
       }
-      // Точный момент контакта AoE / targeted-заклинания (после полёта снаряда и взрыва).
-      impact(
-        group.filter(
-          (e) =>
-            e.t === 'roll' ||
-            (e.t === 'damage' && !handled.has(e)) ||
-            e.t === 'statusApplied' ||
-            e.t === 'statusRemoved' ||
-            e.t === 'concentration' ||
-            (style === 'heal' && (e.t === 'healed' || e.t === 'tempHp')),
-        ),
-      );
-      // Успешный спасбросок на 0 урона: короткое уклонение + вспышка отражения на цели.
-      const deflected = new Set<EntityId>();
-      for (const e of group) {
-        if (
-          e.t === 'roll' &&
-          e.roll.kind === 'save' &&
-          (e.roll.outcome === 'success' || e.roll.outcome === 'critSuccess') &&
-          !deflected.has(e.roll.who) &&
-          !group.some((d) => d.t === 'damage' && d.target === e.roll.who && (d.amount > 0 || d.resisted === 'immune'))
-        ) {
-          deflected.add(e.roll.who);
-          deflect(e.roll.who, actId);
-        }
-      }
-      // Урон по всем целям области почти одновременно; для AoE направление искр — из центра взрыва `aim`.
-      const hitFrom = style === 'area' && aim ? aim : hand;
-      const areaStruck = new Set<EntityId>();
-      const areaLethal = new Set<EntityId>();
-      for (const d of group) if (d.t === 'damage' && lethalHits.has(d)) areaLethal.add(d.target);
-      for (const e of group) {
-        if (e.t === 'damage' && !handled.has(e)) {
-          handled.add(e);
-          if (e.amount === 0 && deflected.has(e.target)) continue;
-          if (style === 'area' && e.resisted !== 'immune') {
-            if (areaStruck.has(e.target)) {
-              secondaryHit(e, hitFrom, aiK);
-              continue;
-            }
-            areaStruck.add(e.target);
+      // Resolve an area contact once per victim, even where multiple meteor zones overlap.
+      const contact = (events: GameEvent[], hitFrom: THREE.Vector3 | null) => {
+        impact(
+          events.filter(
+            (e) =>
+              e.t === 'roll' ||
+              (e.t === 'damage' && !handled.has(e)) ||
+              e.t === 'statusApplied' ||
+              e.t === 'statusRemoved' ||
+              e.t === 'concentration' ||
+              (style === 'heal' && (e.t === 'healed' || e.t === 'tempHp')),
+          ),
+        );
+        // Успешный спасбросок на 0 урона: короткое уклонение + вспышка отражения на цели.
+        const deflected = new Set<EntityId>();
+        for (const e of events) {
+          if (
+            e.t === 'roll' &&
+            e.roll.kind === 'save' &&
+            (e.roll.outcome === 'success' || e.roll.outcome === 'critSuccess') &&
+            !deflected.has(e.roll.who) &&
+            !group.some((d) => d.t === 'damage' && d.target === e.roll.who && (d.amount > 0 || d.resisted === 'immune'))
+          ) {
+            deflected.add(e.roll.who);
+            deflect(e.roll.who, actId);
           }
-          const lethal = style === 'area' ? areaLethal.has(e.target) : lethalHits.has(e);
-          const spectral = isSpiritualStrike && e.target === firstTarget;
-          hit(
-            e.target,
-            e.type,
-            hitFrom,
-            e.crit,
-            lethal,
-            style === 'melee' && !spectral && !isBeastBite,
-            actId,
-            spectral,
-            e.resisted,
-            e.amount >= 12 || /smite/i.test(action),
-          ).catch(swallow);
         }
-      }
+        const areaStruck = new Set<EntityId>();
+        const areaLethal = new Set<EntityId>();
+        for (const d of events) if (d.t === 'damage' && lethalHits.has(d)) areaLethal.add(d.target);
+        for (const e of events) {
+          if (e.t === 'damage' && !handled.has(e)) {
+            handled.add(e);
+            if (e.amount === 0 && deflected.has(e.target)) continue;
+            if (style === 'area' && e.resisted !== 'immune') {
+              if (areaStruck.has(e.target)) {
+                secondaryHit(e, hitFrom, aiK);
+                continue;
+              }
+              areaStruck.add(e.target);
+            }
+            const lethal = style === 'area' ? areaLethal.has(e.target) : lethalHits.has(e);
+            const spectral = isSpiritualStrike && e.target === firstTarget;
+            hit(
+              e.target,
+              e.type,
+              hitFrom,
+              e.crit,
+              lethal,
+              style === 'melee' && !spectral && !isBeastBite,
+              actId,
+              spectral,
+              e.resisted,
+              e.amount >= 12 || /smite/i.test(action),
+            ).catch(swallow);
+          }
+        }
+      };
+      if (meteors.length) {
+        const batches = meteors.map((): GameEvent[] => []);
+        const entities = api.session.getState?.()?.entities;
+        for (const event of group) {
+          const id = event.t === 'roll' ? event.roll.who : 'target' in event ? event.target : undefined;
+          const body = id && entities?.[id];
+          const p = id && !body && api.point(id, 'feet');
+          let nearest = 0,
+            best = Infinity;
+          for (const [i, center] of meteors.entries()) {
+            const gap = body ? distanceToPoint(body, center) : p ? p.distanceTo(center) : Infinity;
+            if (gap < best) {
+              nearest = i;
+              best = gap;
+            }
+          }
+          batches[nearest]?.push(event);
+        }
+        let elapsed = 0;
+        for (const [i, center] of meteors.entries()) {
+          const landing = meteorImpact(i);
+          await api.wait((1000 * (landing - elapsed)) / aiK);
+          elapsed = landing;
+          api.flash(center.clone().add(UP_VEC), '#ff8129', 15, 0.4 / aiK);
+          api.shake(i ? 0.19 : 0.34);
+          contact(batches[i] ?? [], center);
+        }
+      } else contact(group, style === 'area' && aim ? aim : hand);
       await (settle ?? api.wait(sp(180, actId)));
       for (const e of group) if (!handled.has(e)) await presentEvent(e, false, actId);
       await withTimeout(h.done, sp(400, actId));
@@ -3519,6 +3674,14 @@ function createRun(
   return async (events) => {
     if (camera && api.killBeat)
       plan = planBeats(events, { content: api.session.content, state: api.session.getState() });
+    let roll: RollBreakdown | undefined;
+    for (const e of events) {
+      if (e.t === 'actionDeclared') roll = undefined;
+      if (e.t === 'roll') roll = e.roll;
+      if (e.t !== 'reactionUsed' || e.target || !roll || !WAVE4B_CAPSTONES.has(e.reaction)) continue;
+      const target = e.reaction === 'boonOfCombatProwess' || e.reaction === 'unerringStrike' ? roll.against : roll.who;
+      if (target) reactionTargets.set(e, target);
+    }
     events = finalRolls(events);
     const lastDamage = new Map<EntityId, GameEvent>();
     for (const e of events) {

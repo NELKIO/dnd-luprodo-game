@@ -3,7 +3,7 @@
  * золотыми рёбрами, броском с отскоком и плавным затуханием точно на грань `roll.kept`.
  * Поддерживает две кости при преимуществе/помехе. Без спойлеров во время полёта и без отладочных ID.
  */
-import { type CSSProperties, useCallback, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Btn } from '../components/Bits';
 import { Glyph } from '../components/Glyph';
@@ -443,17 +443,17 @@ export function D20(props: {
 
 /** Таймер завершения 3D-броска без спойлеров во время вращения; позволяет досрочно пропустить анимацию. */
 function useRollSettled(key: string, instant: boolean): [boolean, () => void] {
-  const [done, setDone] = useState(instant);
+  const [settledKey, setSettledKey] = useState('');
   const timerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     if (instant || !key) {
-      setDone(true);
+      setSettledKey(key);
       return;
     }
-    setDone(false);
+    setSettledKey('');
     const timer = setTimeout(() => {
       timerRef.current = undefined;
-      setDone(true);
+      setSettledKey(key);
     }, ROLL_ANIM_MS);
     timerRef.current = timer;
     return () => {
@@ -466,13 +466,13 @@ function useRollSettled(key: string, instant: boolean): [boolean, () => void] {
       clearTimeout(timerRef.current);
       timerRef.current = undefined;
     }
-    setDone(true);
-  }, []);
-  return [done, skip];
+    setSettledKey(key);
+  }, [key]);
+  return [instant || settledKey === key, skip];
 }
 
 export function RollView(_: SlotProps) {
-  const { send, mobile } = useUi();
+  const { send, mobile, store } = useUi();
   const reducedMotion = useUiState((s) => s.settings.reducedMotion);
   const t = useT();
   const r = useSessionValue((vm) => vm.pendingRoll());
@@ -480,6 +480,20 @@ export function RollView(_: SlotProps) {
   const inspTip = useTip({ kind: 'rule', id: 'heroicInspiration' });
   const instant = reducedMotion || prefersReducedMotion() || !r;
   const [done, skip] = useRollSettled(r?.id ?? '', instant);
+  const advance = useCallback(
+    (id: string) => {
+      if (!r || r.id !== id) return;
+      if (!done) skip();
+      else if (r.canContinue) send({ t: 'dialogueContinue' });
+    },
+    [r, done, skip, send],
+  );
+  useLayoutEffect(() => {
+    store.advanceRoll = advance;
+    return () => {
+      delete store.advanceRoll;
+    };
+  }, [store, advance]);
   if (!r) return null;
   const roll = r.roll;
   const bonus = roll.total - roll.kept;
@@ -611,10 +625,7 @@ export function RollView(_: SlotProps) {
             variant="primary"
             className={`lp-rollview__primary ${done ? 'is-continue' : 'is-skipping'}`}
             disabled={done && !r.canContinue}
-            onClick={() => {
-              if (!done) skip();
-              else send({ t: 'dialogueContinue' });
-            }}
+            onClick={() => advance(r.id)}
             hotkey={done ? 'Space' : undefined}
           >
             {done ? t('ui.roll.continue') : t('ui.roll.skip')}

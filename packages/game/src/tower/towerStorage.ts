@@ -1,5 +1,6 @@
 import { type ContentBundle, MAX_CHARACTER_LEVEL } from '@luprodo/rules';
 import { validateCharacterDraft } from '../creator/builder';
+import { levelOptions } from '../creator/catalog';
 import type { StorageLike } from '../creator/storage';
 import { TOWER_BOONS, type TowerBoonId } from './towerBoons';
 import { TOWER_DIFFICULTIES, type TowerDifficulty, type TowerHero, type TowerRunState } from './towerRun';
@@ -22,7 +23,51 @@ export interface TowerArchive {
   records: TowerRecord[];
 }
 const natural = (n: number) => Number.isSafeInteger(n) && n >= 0;
-const values = (a: number[] | undefined) => a === undefined || (Array.isArray(a) && a.every(natural));
+/** Repair current values only on the private JSON copy. Never trust a save to raise slot capacity. */
+function restoreResources(h: TowerHero, content: ContentBundle) {
+  for (const [id, pool] of Object.entries(h.resources)) {
+    if (!natural(pool.current) || !natural(pool.max)) return false;
+    if (id !== 'spellSlot') {
+      if (pool.byLevel !== undefined || pool.byLevelMax !== undefined || pool.createdSlots !== undefined) return false;
+      pool.current = Math.min(pool.current, pool.max);
+      continue;
+    }
+    const cls = content.classes[h.draft.classId];
+    if (!cls) return false;
+    const caps = levelOptions(content, cls, h.draft.level, h.draft).spellSlots;
+    const { max, byLevel, byLevelMax, createdSlots } = pool;
+    if (
+      !Array.isArray(byLevel) ||
+      !Array.isArray(byLevelMax) ||
+      !byLevel.length ||
+      byLevel.length !== caps.length ||
+      byLevel.length !== byLevelMax.length
+    )
+      return false;
+    if (
+      createdSlots !== undefined &&
+      (!Array.isArray(createdSlots) || createdSlots.length !== byLevel.length || !createdSlots.every(natural))
+    )
+      return false;
+    if (byLevelMax.reduce((sum, n) => sum + n, 0) !== max) return false;
+    for (const [i, base] of caps.entries()) {
+      const created = createdSlots?.[i] ?? 0;
+      const n = byLevel[i] ?? -1;
+      if (!natural(n) || created > n || byLevelMax[i] !== base + created) return false;
+      if (
+        created &&
+        !(
+          (cls.id === 'sorcerer' && i < 5) ||
+          (cls.id === 'druid' && h.draft.level === 20 && i % 2 === 1 && created === 1)
+        )
+      )
+        return false;
+      byLevel[i] = Math.min(n, base + created);
+    }
+    pool.current = byLevel.reduce((sum, n) => sum + n, 0);
+  }
+  return true;
+}
 function validHero(h: TowerHero, index: number, content: ContentBundle) {
   return (
     h?.slotId === `spire_${index}` &&
@@ -37,14 +82,10 @@ function validHero(h: TowerHero, index: number, content: ContentBundle) {
     h.hitDiceSpent <= h.draft.level &&
     Object.values(h.usage).every(natural) &&
     Object.values(h.charges).every(natural) &&
-    Object.values(h.resources).every(
-      (pool) =>
-        natural(pool.current) &&
-        natural(pool.max) &&
-        values(pool.byLevel) &&
-        values(pool.byLevelMax) &&
-        values(pool.createdSlots),
-    )
+    !!h.resources &&
+    typeof h.resources === 'object' &&
+    !Array.isArray(h.resources) &&
+    restoreResources(h, content)
   );
 }
 function validSummary(run: TowerRunState | TowerRecord) {

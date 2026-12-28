@@ -53,7 +53,12 @@ export function resourceEffect(
     if (r.byLevelMax && i >= r.byLevelMax.length) return;
     const slots = r.byLevel ?? [];
     while (slots.length <= i) slots.push(0);
-    if (ctx.event?.action === 'createSlot' && effect.res === 'spellSlot' && r.byLevelMax && want === 1) {
+    if (
+      (ctx.event?.action === 'createSlot' || ctx.event?.createsSlot) &&
+      effect.res === 'spellSlot' &&
+      r.byLevelMax &&
+      want === 1
+    ) {
       r.createdSlots ??= r.byLevelMax.map(() => 0);
       const created = r.createdSlots;
       created[i] = (created[i] ?? 0) + 1;

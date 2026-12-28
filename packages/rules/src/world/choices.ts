@@ -1,20 +1,45 @@
 import type { ContentBundle } from '../types/content';
-import type { Ability } from '../types/core';
+import type { Ability, DamageType } from '../types/core';
 
 /** The two level-three selections must be first- or second-circle Wizard evocations. */
-export function savantOptions(content: ContentBundle): string[] {
+export function savantOptions(content: ContentBundle, maxLevel = 2, school = 'evocation'): string[] {
   const defaults = ['burningHands', 'scorchingRay'];
   const pool = content.lists.wizardSpells?.items ?? [];
   return [...defaults.filter((id) => pool.includes(id)), ...pool.filter((id) => !defaults.includes(id))].filter(
     (id) => {
       const spell = content.actions[id]?.spell;
-      return spell?.school === 'evocation' && spell.level > 0 && spell.level <= 2;
+      return spell?.school === school && spell.level > 0 && spell.level <= maxLevel;
     },
   );
 }
 
 // Shared by the creator and runtime progression; learning two spells does not mean preparing two more.
-export const WIZARD_PREPARED = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23] as const;
+export const WIZARD_PREPARED = [4, 5, 6, 7, 9, 10, 11, 12, 14, 15, 16, 16, 17, 18, 19, 21, 22, 23, 24, 25] as const;
+
+export const BOON_ENERGIES: DamageType[] = [
+  'acid',
+  'cold',
+  'fire',
+  'lightning',
+  'necrotic',
+  'poison',
+  'psychic',
+  'radiant',
+  'thunder',
+];
+export function spellLevel(content: ContentBundle, id: string) {
+  const reaction = content.reactions[id];
+  const cost = reaction?.cost.find((r) => r.res === 'spellSlot');
+  return (
+    content.actions[id]?.spell?.level ??
+    reaction?.minSlotLevel ??
+    (cost ? (typeof cost.level === 'number' ? cost.level : 1) : undefined)
+  );
+}
+
+export function signatureSpellOptions(content: ContentBundle, book: readonly string[]): string[] {
+  return [...new Set(book)].filter((id) => spellLevel(content, id) === 3);
+}
 
 /** 2024 Spell Mastery requires a casting time of one action. */
 export function spellMasteryOptions(content: ContentBundle, book: readonly string[], circle: 1 | 2): string[] {
@@ -73,6 +98,11 @@ export interface FeatPrerequisite {
 }
 const mental: Ability[] = ['int', 'wis', 'cha'];
 const martial: Ability[] = ['str', 'dex'];
+// The extended pack enumerates FEAT_ABILITY_OPTIONS to construct its *general* feat list.
+export const BOON_ABILITY_OPTIONS: Record<string, Ability[]> = {
+  boonOfIrresistibleOffense: martial,
+  boonOfSpellRecall: mental,
+};
 export const FEAT_ABILITY_OPTIONS: Record<string, Ability[]> = {
   greatWeaponMaster: ['str'],
   sharpshooter: ['dex'],
@@ -99,6 +129,7 @@ export const FEAT_ABILITY_OPTIONS: Record<string, Ability[]> = {
 };
 const min13 = (...abilities: Ability[]): FeatPrerequisite => ({ abilityMin: { abilities, min: 13 } });
 export const FEAT_PREREQUISITES: Readonly<Record<string, FeatPrerequisite>> = {
+  boonOfSpellRecall: { spellcasting: true },
   warCaster: { spellcasting: true },
   spellSniper: { spellcasting: true },
   elementalAdept: { spellcasting: true },

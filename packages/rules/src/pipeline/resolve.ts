@@ -28,7 +28,7 @@ import { initiativeIn } from '../combat/initiative';
 import { disperseCloudkill, holyWeaponBearer, rememberHazardMagic } from '../combat/qa5';
 import { raiseZombie, spendStar, spray } from '../combat/seventh';
 import { summonEffect } from '../combat/summons';
-import { interruptTimeStop } from '../combat/timeStop';
+import { interruptTimeStop, isTimeStoppedForOther } from '../combat/timeStop';
 import { openRound } from '../combat/turns';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf, withShadowSight } from '../conditions/predicates';
@@ -60,6 +60,7 @@ import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
 import { dropThrown } from '../world/items';
+import { commitApex, divineWish, endNightSpirit, finishWish, recallSlot, updateBlinkSteps, wishBacklash } from './apex';
 import { type AttackRequest, attackRequestFor, chooseWithin, fromAction, performAttack } from './attack';
 import { finishCapCast, searingVengeance, startChannel, travelParty } from './capstones14';
 import { addGroup, type DamageGroup, damageHook, dealDamage, isTargetDamage, rollGroups } from './damage';
@@ -458,6 +459,7 @@ export function resolveActionIn(
   mode: { free?: boolean } = {},
 ): void {
   const content = session.content;
+  if (isTimeStoppedForOther(draft, cmd.actor)) return;
   const map = session.map;
   const opts = {
     ...(cmd.slotLevel !== undefined ? { slotLevel: cmd.slotLevel } : {}),
@@ -482,11 +484,13 @@ export function resolveActionIn(
     ...opts,
     ...(resolvedSlot !== undefined ? { slotLevel: resolvedSlot } : {}),
   };
-  let def = declaredAction(base, resolvedOpts, actor, target);
+  let def = divineWish(declaredAction(base, resolvedOpts, actor, target), content, cmd.variant);
   const weapon = weaponFor(draft, actor, def, content, cmd.itemId);
   const slotLevel = castLevel(def, resolvedSlot) ?? actor.summon?.slotLevel;
   const source = mode.free ? undefined : actionSource(draft, actor, cmd.action, content, cmd.itemId);
   let event: EvalEvent = { action: def.id, ...(slotLevel !== undefined ? { slotLevel } : {}) };
+  if (def.apex === 'natureMagician') event.createsSlot = true;
+  if (def.apex === 'greaterDivineIntervention') event.action = 'wish';
   const ambush =
     !!def.spell &&
     actor.features.includes('magicalAmbush') &&
@@ -564,8 +568,14 @@ export function resolveActionIn(
   const alreadyDashing = activeStatusIds(actor, content).has('dashing');
   const wasBonusUsed = draft.combat?.turn.bonusUsed;
   const hadSteadyAim = activeStatusIds(actor, content).has('steadyAim');
-  const unpaidMovement = mode.free ? 0 : payAction(draft, actor, def, weapon, cmd, source, content, out);
   const level = slotLevel ?? def.spell?.level;
+  if (!mode.free && source?.via !== 'item') {
+    commitApex(actor, def, level, cmd.variant);
+    if (def.spell && level && def.costs?.some((cost) => cost.res === 'spellSlot') && recallSlot(actor, draft, level))
+      def = { ...def, costs: def.costs.filter((cost) => cost.res !== 'spellSlot') };
+  }
+  const unpaidMovement = mode.free ? 0 : payAction(draft, actor, def, weapon, cmd, source, content, out);
+  if (def.spell && level) wishBacklash(draft, session, actor, level, out);
   if (def.spell && level !== undefined && ((level >= 5 && level <= 9) || def.id === 'divineSmite'))
     emit(draft, out, { t: 'castCommitted', actor: actor.id, action: def.id, declaredSeq: declared.seq, level });
   if (
@@ -579,7 +589,8 @@ export function resolveActionIn(
   if (!mode.free && def.spell && def.costs?.some((cost) => cost.res === 'spellSlot')) event.spentSlot = true;
   // Wish has one declaration, Counterspell window and payment. Resolve the duplicate under
   // its own identity so status duration, concentration, Shield and spell-specific effects work.
-  if (def.id === 'wish' && cmd.variant && content.actions[cmd.variant]?.spell) {
+  if (def.apex === 'greaterDivineIntervention') def = { ...def, id: 'wish' };
+  if (def.id === 'wish' && cmd.variant && cmd.variant !== 'wish' && content.actions[cmd.variant]?.spell) {
     def = { ...def, id: cmd.variant };
     event = { ...event, action: def.id };
   }
@@ -901,7 +912,8 @@ export function resolveActionIn(
       firstAid(draft, actor.id, id, content, out, session);
       continue;
     }
-    if (!t || t.life.state === 'dead') continue;
+    if (!t || (t.life.state === 'dead' && !(def.targeting.type === 'creature' && def.targeting.targetLife === 'dead')))
+      continue;
     const targetCtx = { ...baseCtx, roles: { ...roles, target: id } };
     if (pool) {
       const before = t.hp.current;
@@ -960,6 +972,12 @@ export function resolveActionIn(
 
   // Триггеры лечения — только от эффектов самого действия (не от эффектов триггеров).
   shareSpell(draft, session, actor, def, slotLevel, out, targets.entities);
+  finishWish(draft, actor, def);
+  if (!mode.free) {
+    updateBlinkSteps(actor, isAttackActionPart(def) || (def.economy === 'action' && !!def.spell));
+    if (def.apex !== 'nightSpirit' && (def.economy === 'action' || def.economy === 'bonus'))
+      endNightSpirit(draft, actor, content, out);
+  }
   finishHighAction(draft, session, actor, def, out);
   finishCapCast(draft, session, actor, def, slotLevel, channel, out);
   const to = out.length;
@@ -1094,7 +1112,7 @@ function resolveLegendaryAction(
   out: GameEvent[],
 ): void {
   const boss = requireCreature(draft, cmd.actor);
-  if (!canPay(draft, boss, 'legendaryActions', cost)) return;
+  if (isTimeStoppedForOther(draft, boss.id) || !canPay(draft, boss, 'legendaryActions', cost)) return;
   spend(draft, boss.id, 'legendaryActions', cost, undefined, out);
   emit(draft, out, { t: 'legendaryAction', who: boss.id, actionId: cmd.action, cost });
   resolveActionIn(draft, session, cmd, out, { free: true });
@@ -1156,7 +1174,7 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
       tickStatuses(draft, { phase: 'turnEnd', actor: op.who }, session.content, out, session.hooks());
       fireTriggers(draft, session, { on: 'turnEnd', who: op.who, as: 'actor', roles: { target: op.who } }, out);
       // Inside the replay boundary: a reaction to a legendary attack must not double-spend.
-      if (draft.combat?.extraTurns?.remaining === 0) delete draft.combat.extraTurns;
+      // Zero means no future starts. The current turn stays frozen until advanceTurn clears it.
       if (!activeTurn || draft.combat?.extraTurns) return;
       for (const boss of Object.values(draft.entities)) {
         const pool = boss.resources.legendaryActions;
@@ -1164,6 +1182,7 @@ function dispatch(draft: GameState, session: Session, op: PipelineOp, out: GameE
           !pool ||
           pool.current < 1 ||
           boss.id === op.who ||
+          isTimeStoppedForOther(draft, boss.id) ||
           boss.fled ||
           isBanished(draft, boss, session.content) ||
           isEnclosedSphere(draft, boss, session.content) ||
@@ -1403,6 +1422,7 @@ function turnStartIn(draft: GameState, session: Session, who: EntityId, out: Gam
   }
   const c = draft.entities[who];
   if (!c) return;
+  if (c.usage) delete c.usage['combat|boonOfCombatProwess'];
   if (c.concentration?.expiresAtRound !== undefined && (draft.combat?.round ?? 0) >= c.concentration.expiresAtRound)
     endConcentration(draft, who, session.content, out, { expiredNaturally: true, session });
   attemptMazeExit(draft, session, c, out);

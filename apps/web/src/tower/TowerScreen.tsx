@@ -12,13 +12,11 @@ import {
   createTowerRun,
   generateTowerFloor,
   listCustomCharacters,
-  loadTowerArchive,
   MAX_PLAYABLE_LEVEL,
   POTION,
   PRESET_ACADEMY_HEROES,
   PRESET_CLASS_ARCHETYPES,
   retireTowerRun,
-  saveTowerArchive,
   shrineAvailable,
   spireBiome,
   TOWER_BOONS,
@@ -41,6 +39,7 @@ import { appContent, appT, creatureName } from '../content';
 import { towerLoc as baseTowerLoc } from '../i18n/towerLoc';
 import type { HubGame } from '../session';
 import type { Lang } from '../url';
+import { persistTowerSlot, readTowerSlot } from './archiveGuard';
 import { SpireMinimap } from './SpireMinimap';
 import './tower.css';
 
@@ -50,14 +49,10 @@ function towerLoc(lang: Lang) {
     ...loc,
     t: (key: Parameters<typeof loc.t>[0]) => {
       if (key === 'ascending')
-        return `${lang === 'ru' ? 'Авто · ур.' : 'Auto · Lv.'} ${ASCENT_LEVELS[0]} → ${MAX_PLAYABLE_LEVEL}`;
+        return `${lang === 'ru' ? 'Авто · ур.' : 'Auto · Lv.'} ${ASCENT_LEVELS[0]} → ${ASCENT_LEVELS[6]} · ${lang === 'ru' ? 'Выше вершины' : 'Endless'} → ${MAX_PLAYABLE_LEVEL}`;
       if (key === 'levels')
         return `${lang === 'ru' ? 'Уровни по этажам' : 'Levels by floor'}: ${ASCENT_LEVELS.join(' · ')}. ${lang === 'ru' ? 'Дары могут ускорить рост.' : 'Boons can speed up your progress.'}`;
       return loc.t(key);
-    },
-    boon: (id: TowerBoonId) => {
-      const [name, hint] = loc.boon(id);
-      return [name, hint.replace(/\b16\b/, String(MAX_PLAYABLE_LEVEL))] as const;
     },
   };
 }
@@ -577,6 +572,16 @@ function Rewards({ lang, run, change }: PanelProps & { change: Change }) {
                   <small>{t(rarity)}</small>
                   <strong>{title}</strong>
                   <span>{hint}</span>
+                  {(id === 'wisdom' || id === 'crown') && (
+                    <small>
+                      {run.party
+                        .map(
+                          ({ draft }) =>
+                            `${draft.name}: ${draft.level} → ${Math.min(MAX_PLAYABLE_LEVEL, draft.level + (id === 'wisdom' ? 1 : 2))}`,
+                        )
+                        .join(' · ')}
+                    </small>
+                  )}
                 </button>
               );
             })
@@ -685,7 +690,8 @@ let unsaved: TowerArchive | undefined;
 export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: TowerScreenProps) {
   const content = appContent();
   const { t } = towerLoc(lang);
-  const [archive, setArchive] = useState<TowerArchive>(() => unsaved ?? loadTowerArchive(content));
+  const [slot] = useState(() => readTowerSlot(content));
+  const [archive, setArchive] = useState<TowerArchive>(() => unsaved ?? slot.archive);
   const [finished, setFinished] = useState<TowerRunState>();
   const [overlay, setOverlay] = useState<'hall' | 'guide' | 'retire'>();
   const [seed, setSeed] = useState(newSeed);
@@ -717,7 +723,7 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
   });
   function change(next: TowerRunState) {
     const updated = updateTowerArchive(archive, next);
-    unsaved = saveTowerArchive(updated) ? undefined : updated;
+    unsaved = persistTowerSlot(updated, content) ? undefined : updated;
     setSaveError(!!unsaved);
     setArchive(updated);
     setFinished(updated.active ? undefined : next);
@@ -787,6 +793,13 @@ export function TowerScreen({ lang = 'ru', onBack, onLang, onLaunchFloor }: Towe
           </button>
         )}
       </header>
+      {slot.damaged && !stage && (
+        <div role="alert">
+          {lang === 'ru'
+            ? 'Архив повреждён. Перед новой записью сохраним копию для восстановления.'
+            : 'Damaged archive. A recovery copy will be kept before saving a new run.'}
+        </div>
+      )}
       {(saveError || error) && (
         <div role="alert">
           {saveError && t('saveError')} {error && t('error')}

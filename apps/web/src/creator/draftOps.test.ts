@@ -116,6 +116,40 @@ describe('character creator draftOps', () => {
     return d;
   }
 
+  it('gates all twelve Epic Boons at 19 and clears their dependent choices on replacement or rollback', () => {
+    const base = valid(setLevel(content, newDraft(content, 'Nyx', 'wizard'), 19));
+    const opts = levelOptions(content, base);
+    if (!opts) throw Error('missing wizard choices');
+    expect(opts.epicBoons).toHaveLength(12);
+    for (const id of opts.epicBoons) {
+      expect(setFeatAt(content, base, 16, id)).toBe(base);
+      const chosen = valid(setFeatAt(content, base, 19, id));
+      expect(computeCharacterPreview(chosen, content).epicBoonIds).toEqual([id]);
+    }
+    const energy = valid({
+      ...setFeatAt(content, base, 19, 'boonOfEnergyResistance'),
+      energyResistances: opts.energyOptions.slice(-2),
+    });
+    const skill = valid(setFeatAt(content, energy, 19, 'boonOfSkill'));
+    expect(skill.energyResistances).toBeUndefined();
+    const expertise = levelOptions(content, skill)?.boonExpertiseOptions.at(-1);
+    expect(expertise).toBeDefined();
+    const down = valid(setLevel(content, valid({ ...skill, boonExpertise: expertise }), 18));
+    expect(down.boonExpertise).toBeUndefined();
+    expect(down.extraFeats?.[19]).toBeUndefined();
+  });
+
+  it('offers the level 19 feat and level 20 signatures in the manual wizard upgrade', () => {
+    const start = valid(setLevel(content, newDraft(content, 'Nyx', 'wizard'), 18));
+    const { summary } = autoLevelUpDraft(content, start, 20, { autoFillChoices: false });
+    expect(summary.pendingChoices).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'feat', level: 19 }),
+        expect.objectContaining({ kind: 'signatureSpells', level: 20, count: 2 }),
+      ]),
+    );
+  });
+
   describe('instant leveling · game engine', () => {
     const levelUp = autoLevelUpDraft;
     it('advances 1 → 5 with an accurate preview, preserving player choices and equipment', () => {
@@ -974,7 +1008,7 @@ describe('character creator draftOps', () => {
   });
 
   it('opens L11–12 with valid presets, spell slots, Wizard spellbook cap and smart VI picks', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(18);
+    expect(MAX_PLAYABLE_LEVEL).toBe(20);
     const lock16 = setLevel(content, newDraft(content, 'Nyx', 'warlock'), 16);
     expect(lock16.mysticArcanum?.[8]).toBe('powerWordStun');
     expect(lock16.invocationIds).toHaveLength(9);
@@ -986,8 +1020,8 @@ describe('character creator draftOps', () => {
     const fighter16 = setLevel(content, newDraft(content, 'Blade', 'fighter'), 16);
     expect(fighter16.weaponMasteries).toHaveLength(6);
     expect(fighter16.extraFeats?.[16]?.featId).toBe('asi');
-    expect(MAX_CHARACTER_LEVEL).toBe(18);
-    expect(CREATOR_LEVELS).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
+    expect(MAX_CHARACTER_LEVEL).toBe(20);
+    expect(CREATOR_LEVELS).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
 
     const fullCasters = new Set(['wizard', 'cleric', 'druid', 'bard', 'sorcerer']);
     const halfCasters = new Set(['paladin', 'ranger']);

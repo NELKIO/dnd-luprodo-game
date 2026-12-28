@@ -42,10 +42,13 @@ import {
   validateBundle,
 } from '../src';
 import {
+  ActionDefSchema,
   ActionResolutionSchema,
   ClassLevelSchema,
   ConditionSchema,
+  CreatureTemplateSchema,
   EffectSchema,
+  FeatureDefSchema,
   FieldDefSchema,
   type FieldDefSchemaOutput,
   SpellInfoSchema,
@@ -95,6 +98,10 @@ describe('паритет схем и типов @luprodo/rules (проверка
         .success,
     ).toBe(true);
     expect(ClassLevelSchema.safeParse({ level: 18, choices: [{ c: 'spellMastery' }] }).success).toBe(true);
+    expect(ClassLevelSchema.safeParse({ level: 20, choices: [{ c: 'signatureSpells' }] }).success).toBe(true);
+    expect(ClassLevelSchema.safeParse({ level: 21 }).success).toBe(false);
+    expect(TargetingSchema.safeParse({ type: 'creature', targetLife: 'dead', range: 'touch' }).success).toBe(true);
+    expect(EffectSchema.safeParse({ e: 'revive', amount: { dice: '4d10' } }).success).toBe(true);
     const area = { type: 'area', shape: 'sphere', origin: 'point', size: { ft: 40 }, maxPoints: 4 };
     expect(TargetingSchema.safeParse(area).success).toBe(true);
     expect(TargetingSchema.safeParse({ ...area, maxPoints: 5 }).success).toBe(false);
@@ -104,6 +111,39 @@ describe('паритет схем и типов @luprodo/rules (проверка
     ).toBe(true);
     for (const e of ['extraTurns', 'powerWordKill', 'powerWordHeal', 'massHeal', 'partyRestoration'])
       expect(EffectSchema.safeParse({ e }).success).toBe(true);
+  });
+
+  it('validates Epic Boons, apex variants, material restrictions and reaction-only Signature Spells', () => {
+    const bundle = loadBundle(STAGE0_PACKS);
+    const wizard = Object.values(bundle.creatures).find((c) => c.classes?.some((cl) => cl.classId === 'wizard'));
+    const dash = bundle.actions.dash;
+    const asi = bundle.features.asi;
+    if (!wizard || !dash || !asi) throw Error('missing character or action fixture');
+    const boon = { ...asi, category: 'epicBoon', minLevel: 19, abilityOptions: ['str', 'dex'] };
+    expect(FeatureDefSchema.safeParse(boon).success).toBe(true);
+    expect(FeatureDefSchema.safeParse({ ...boon, abilityOptions: ['luck'] }).success).toBe(false);
+    const variant = { id: 'convert', name: dash.name, patch: { apex: 'natureMagician' } };
+    expect(ActionDefSchema.safeParse({ ...dash, apex: 'recovery', variants: [variant] }).success).toBe(true);
+    expect(ActionDefSchema.safeParse({ ...dash, variants: [{ ...variant, patch: { apex: 'unknown' } }] }).success).toBe(
+      false,
+    );
+    const material = { ...bundle.actions.fireball?.spell, materialCostGp: 100, materialConsumed: true };
+    expect(SpellInfoSchema.safeParse(material).success).toBe(true);
+    expect(SpellInfoSchema.safeParse({ ...material, materialCostGp: -1 }).success).toBe(false);
+    const book = ['fireball', 'counterspell'];
+    const template = { ...wizard, classes: [{ classId: 'wizard', level: 20 }], spellbook: book, signatureSpells: book };
+    expect(CreatureTemplateSchema.safeParse({ ...template, energyResistances: ['cold', 'fire'] }).success).toBe(true);
+    for (const pair of [['cold', 'cold'], ['fire', 'force'], ['cold'], ['acid', 'piercing']])
+      expect(CreatureTemplateSchema.safeParse({ ...template, energyResistances: pair }).success).toBe(false);
+    expect(CreatureTemplateSchema.safeParse({ ...template, signatureSpells: ['fireball', 'fireball'] }).success).toBe(
+      false,
+    );
+    bundle.creatures[wizard.id] = template;
+    expect(validateBundle(bundle).errors).toEqual([]);
+    template.spellbook = ['fireball'];
+    expect(validateBundle(bundle).errors).toContainEqual(
+      expect.objectContaining({ code: 'spellChoice', path: expect.stringMatching(/signatureSpells\.1$/) }),
+    );
   });
 
   it('окончание статуса, триггер и события: поля и значения совпадают', () => {

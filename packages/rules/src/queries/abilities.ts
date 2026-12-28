@@ -25,6 +25,7 @@ export function effectiveScore(c: Creature, mods: readonly ActiveModifier[], abi
     }
     if (mod.setMin !== undefined) floor = Math.max(floor, mod.setMin);
   }
+  if (ability === 'str' && c.wishStress?.strengthDays) return Math.min(3, Math.max(score, floor));
   return Math.max(score, floor);
 }
 

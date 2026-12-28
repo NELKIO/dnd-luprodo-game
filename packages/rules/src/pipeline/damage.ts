@@ -15,23 +15,99 @@
 
 import { deathThroes } from '../combat/eighth';
 import { afterEvents } from '../combat/hazards';
-import type { EvalEvent } from '../conditions/evaluate';
+import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { type DamageHook, type EffectContext, valueContext } from '../effects/context';
 import { rollDamage } from '../effects/handlers/damage';
 import { applyDamage, applyDamageBatch, applyHealing } from '../effects/life';
-import { abilityMod } from '../math/abilities';
+import { emit } from '../events/emit';
+import { abilityMod, proficiencyBonus } from '../math/abilities';
 import { hasDirectTag } from '../modifiers/collect';
 import { abilityScore } from '../queries/abilities';
+import { characterLevel, creaturePb, featuresOf, hasFeature } from '../queries/creature';
+import { rollSave } from '../rolls/save';
+import { creatureDistance } from '../spatial/footprint';
 import type { ContentBundle, Effect } from '../types/content';
 import type { DamageType, EntityId } from '../types/core';
 import type { DamagePart, GameEvent } from '../types/events';
-import type { GameState } from '../types/state';
+import type { Creature, GameState } from '../types/state';
+import { endNightSpirit } from './apex';
 import { searingVengeance } from './capstones14';
-import { addUsage, usageOf } from './economy';
+import { chooseFeature, sees } from './decisions';
+import { addUsage, spend, usageOf } from './economy';
 import { redirectAttack } from './monk';
 import type { Session, WindowContext } from './session';
 import { fireTriggers } from './triggers';
 import { openWindowIn } from './windows';
+
+// Choose the damage type and recipient together, preserving a single replay decision.
+function redirectEnergy(
+  s: GameState,
+  session: Session,
+  c: Creature,
+  types: Set<DamageType>,
+  source: EntityId | undefined,
+  out: GameEvent[],
+) {
+  const { content } = session;
+  if (
+    !s.combat ||
+    !evaluateCondition({ p: 'canReact', who: 'self' }, { state: s, content, roles: { self: c.id } }, 'fast').ok
+  )
+    return;
+  const options = new Map<string, { type: DamageType; target: Creature }>();
+  for (const target of Object.values(s.entities)) {
+    if (
+      c === target ||
+      target.life.state === 'dead' ||
+      target.fled ||
+      creatureDistance(c, target) > 18 ||
+      !sees(s, session, c, target)
+    )
+      continue;
+    for (const type of types) options.set(`${type}:${target.id}`, { type, target });
+  }
+  const reaction = 'energyRedirection';
+  const auto = [...options].find(([, x]) => x.target.faction !== c.faction && x.target.faction !== 'neutral')?.[0];
+  if (!auto && (c.controller === 'ai' || c.reactionPolicy[reaction] === 'auto')) return;
+  const choice = chooseFeature(
+    s,
+    session,
+    c,
+    out,
+    { window: 'afterDamage', reaction, trigger: { actor: source, target: c.id } },
+    [...options.keys()],
+    auto,
+  );
+  const picked = choice && options.get(choice);
+  if (!picked) return;
+  const { type, target } = picked;
+  spend(s, c.id, 'reaction', 1, undefined, out);
+  emit(s, out, { t: 'reactionUsed', who: c.id, reaction, target: target.id });
+  const con = abilityMod(abilityScore(s, c.id, content, 'con'));
+  const event = { action: reaction };
+  const save = rollSave(
+    s,
+    {
+      kind: 'save',
+      who: target.id,
+      source: c.id,
+      ability: 'dex',
+      target: { kind: 'DC', value: 8 + creaturePb(c, content) + con },
+      event,
+    },
+    content,
+    out,
+    session.hooks(),
+  );
+  if (save.outcome === 'failure' || save.outcome === 'critFailure') {
+    const groups = rollGroups(s, content, [{ e: 'damage', type, amount: { sum: [{ dice: '2d12' }, con] } }], {
+      roles: { self: c.id, target: target.id },
+      event,
+    });
+    dealDamage(s, session, { source: c.id, target: target.id, groups, crit: false, event }, out);
+  }
+  endNightSpirit(s, c, content, out);
+}
 
 export interface DamageGroup {
   type: DamageType;
@@ -151,6 +227,7 @@ export function dealDamage(
       return { ...g, amount: g.amount - sub };
     });
   }
+  let multiplier = 1;
   const buffered: DamageGroup[] = [];
   if (between && draft.entities[d.target]) {
     const prev = session.packet;
@@ -164,6 +241,31 @@ export function dealDamage(
     };
     try {
       between();
+      const assassin = d.source && draft.entities[d.source];
+      if (
+        session.packet.sneakAttack &&
+        draft.combat?.round === 1 &&
+        assassin &&
+        featuresOf(assassin, content).includes('deathStrike')
+      ) {
+        const dc =
+          8 + proficiencyBonus(characterLevel(assassin)) + abilityMod(abilityScore(draft, assassin.id, content, 'dex'));
+        const save = rollSave(
+          draft,
+          {
+            kind: 'save',
+            who: d.target,
+            against: assassin.id,
+            ability: 'con',
+            target: { kind: 'DC', value: dc },
+            event: { action: 'deathStrike' },
+          },
+          content,
+          out,
+          session.hooks(),
+        );
+        if (save.outcome === 'failure' || save.outcome === 'critFailure') multiplier = 2;
+      }
     } finally {
       session.packet = prev;
     }
@@ -176,7 +278,7 @@ export function dealDamage(
       draft,
       d.target,
       {
-        items: allGroups,
+        items: multiplier === 1 ? allGroups : allGroups.map((g) => ({ ...g, amount: g.amount * multiplier })),
         crit: d.crit,
         ...(d.source !== undefined ? { source: d.source } : {}),
       },
@@ -203,6 +305,13 @@ export function dealDamage(
     }
   }
   openWindowIn(draft, session, 'afterDamage', { ...base, damage: dealt }, out);
+  if (dealt && t.energyResistances && hasFeature(t, 'boonOfEnergyResistance')) {
+    const types = new Set<DamageType>();
+    for (const ev of out.slice(from, mid))
+      if (ev.t === 'damage' && ev.target === t.id && ev.amount > 0 && t.energyResistances.includes(ev.type))
+        types.add(ev.type);
+    if (types.size) redirectEnergy(draft, session, t, types, d.source, out);
+  }
   if (incoming.deflected && damageTypes[0] && total > 0 && !dealt && allGroups.every((g) => g.amount === 0))
     redirectAttack(draft, session, t, incoming, damageTypes[0], out);
   const now = draft.entities[d.target];

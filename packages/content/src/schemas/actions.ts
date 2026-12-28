@@ -36,6 +36,7 @@ const targetingUnion = z.union([
   z.strictObject({ type: z.literal('self') }),
   z.strictObject({
     type: z.literal('creature'),
+    targetLife: z.enum(['dead', 'alive']).optional(),
     range: z.union([DistanceSchema, z.literal('touch'), z.literal('reach')]),
     count: ValueExprSchema.optional(),
     filter: ConditionSchema.optional(),
@@ -107,6 +108,8 @@ export const SpellInfoSchema: z.ZodType<SpellInfo> = z.strictObject({
   level: z.number().int().min(0).max(9),
   school: z.enum(SPELL_SCHOOLS),
   components: z.array(z.enum(['V', 'S', 'M'])).min(1),
+  materialCostGp: z.number().nonnegative().optional(),
+  materialConsumed: z.boolean().optional(),
   ritual: z.boolean().optional(),
   concentration: z.boolean().optional(),
   duration: DurationSpecSchema,
@@ -158,6 +161,18 @@ const actionCore = {
   extends: IdSchema.optional(),
   tags: z.array(z.enum(ACTION_TAGS)),
   economy: EconomySchema,
+  apex: z
+    .enum([
+      'dimensionalTravel',
+      'speedDisengage',
+      'nightSpirit',
+      'recovery',
+      'natureMagician',
+      'paladinAvatar',
+      'greaterDivineIntervention',
+      'metamagic',
+    ])
+    .optional(),
   costs: z.array(ActionCostSchema).optional(),
   requires: ConditionSchema.optional(),
   targeting: TargetingSchema,

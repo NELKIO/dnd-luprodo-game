@@ -78,30 +78,10 @@ function fracture(g: SpellGeometry, a: THREE.Vector3, b: THREE.Vector3, seed: nu
   }
 }
 
-/** All choreography uses the particle clock, including delayed layers. No timers or per-frame geometry. */
-export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4aPool) {
-  const { action, from, at, speed: rate = 1, radius: size = 5 } = cast;
-  if (!valid(from) || !valid(at) || !WAVE4A_SPELLS.has(action)) return;
+/** Shared by the ninth-circle spells and capstones. Delays live on the particle clock, not timers. */
+export function timedLayers(action: string, paint: SpellLayer, rate = 1) {
   const speed = Number.isFinite(rate) ? clamp(rate, 0.1, 8) : 1;
-  const radius = Number.isFinite(size) ? clamp(size, 2.5, 14) : 5;
-  const points = cast.targets?.slice(0, action === 'seeming' ? 30 : 10).filter(valid) ?? [];
-  if (!points.length) points.push(at);
-  // The generic high-spell presenter passes either a ground position or a chest anchor.
-  const feet = (p: THREE.Vector3) =>
-    new V(p.x, p.y > 0.5 && Math.abs(from.y - p.y) < 0.75 ? Math.max(0, p.y - 1.05) : p.y, p.z);
-  // Preserve the actual height of point-targeted zones on balconies and raised terrain.
-  const groundCast =
-    action === 'meteorSwarm' ||
-    action === 'stormOfVengeance' ||
-    action === 'weird' ||
-    action === 'bladeOfDisaster' ||
-    action === 'dragonCompanion' ||
-    action === 'conjureVolley';
-  const floor = groundCast ? at.clone() : feet(at);
-  const center = at.clone();
-  if (groundCast || at.y === 0) center.y += 1.05;
-  const sphere = () => pool?.sphere() ?? new THREE.IcosahedronGeometry(1, 1);
-  function layer(
+  return function layer(
     name: string,
     origin: THREE.Vector3,
     shape: THREE.BufferGeometry,
@@ -131,7 +111,34 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
     mat.side = THREE.FrontSide;
     mat.blending = glow ? THREE.AdditiveBlending : THREE.NormalBlending;
     return mat;
-  }
+  };
+}
+
+/** Seconds after release, also used to schedule presenter contact and lighting. */
+export const meteorImpact = (index: number) => 0.39 + 0.06 * index;
+
+export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4aPool) {
+  const { action, from, at, speed: rate = 1, radius: size = 5 } = cast;
+  if (!valid(from) || !valid(at) || !WAVE4A_SPELLS.has(action)) return;
+  const layer = timedLayers(action, paint, rate);
+  const radius = Number.isFinite(size) ? clamp(size, 2.5, 14) : 5;
+  const points = cast.targets?.slice(0, action === 'seeming' ? 30 : 10).filter(valid) ?? [];
+  if (!points.length) points.push(at);
+  // The generic high-spell presenter passes either a ground position or a chest anchor.
+  const feet = (p: THREE.Vector3) =>
+    new V(p.x, p.y > 0.5 && Math.abs(from.y - p.y) < 0.75 ? Math.max(0, p.y - 1.05) : p.y, p.z);
+  // Preserve the actual height of point-targeted zones on balconies and raised terrain.
+  const groundCast =
+    action === 'meteorSwarm' ||
+    action === 'stormOfVengeance' ||
+    action === 'weird' ||
+    action === 'bladeOfDisaster' ||
+    action === 'dragonCompanion' ||
+    action === 'conjureVolley';
+  const floor = groundCast ? at.clone() : feet(at);
+  const center = at.clone();
+  if (groundCast || at.y === 0) center.y += 1.05;
+  const sphere = () => pool?.sphere() ?? new THREE.IcosahedronGeometry(1, 1);
   function ring(name: string, p: THREE.Vector3, r: number, ink: string, start: number, end: number) {
     const band = pool?.wave() ?? new THREE.RingGeometry(0.91, 1, 36);
     const color = new THREE.Color(ink);
@@ -303,13 +310,28 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
   if (action === 'meteorSwarm') {
     const spread = Math.max(3, radius);
     const centers = cast.centers?.slice(0, 4).filter(valid) ?? [];
+    // A single draw marks every chosen zone on the ground during the descent.
+    if (centers.length) {
+      const preview = new SpellGeometry();
+      for (const p of centers) {
+        const q = p.clone().sub(floor);
+        preview.piece(
+          new THREE.RingGeometry(spread - 0.13, spread, 72).rotateX(-Math.PI / 2).translate(q.x, q.y + 0.07, q.z),
+          '#ff9531',
+        );
+      }
+      layer('preview', floor, preview.build(), 0, meteorImpact(centers.length - 1), (m, t) => {
+        m.material.opacity = 0.63 + 0.21 * Math.sin(14 * t);
+      });
+    }
     const coals = new SpellGeometry();
-    const impact = 0.47;
-    for (let i = 0; i < 4; i++) {
-      const a = 0.48 + (i * TAU) / 4;
-      // Hit each declared center exactly; scatter any remaining meteors within the selected zones.
-      const base = centers.length ? centers[i % centers.length] : floor;
-      const p = centers[i] ?? (base ?? floor).clone().add(polar(a, spread * (i % 2 ? 0.57 : 0.4)));
+    // A legacy cast without a point list retains its simultaneous four-rock cluster.
+    const count = centers.length || 4;
+    const lastImpact = centers.length ? meteorImpact(count - 1) : 0.47;
+    for (let i = 0; i < count; i++) {
+      const impact = centers.length ? meteorImpact(i) : lastImpact;
+      const a = 0.48 + (i * TAU) / count;
+      const p = centers[i] ?? floor.clone().add(polar(a, spread * (i % 2 ? 0.57 : 0.4)));
       const fall = new V(-5 + 1.8 * Math.cos(a), 10 + i, -3 + 2.8 * Math.sin(a));
       const meteor = new SpellGeometry();
       meteor.piece(new THREE.DodecahedronGeometry(0.61).rotateX(a), '#68122a');
@@ -349,19 +371,19 @@ export function paintWave4aSpell(cast: HighCast, paint: SpellLayer, pool?: Wave4
           .sub(floor);
         coals.piece(jewel(0.16, 0.054, 0.09).rotateY(angle).translate(q.x, q.y, q.z), j % 3 ? '#ff5813' : '#ffcb44');
       }
-      layer(`eruption:${i}`, p, blast.build(), impact, 1.03, (m, t, e) => {
+      layer(`eruption:${i}`, p, blast.build(), impact, impact + 0.56, (m, t, e) => {
         m.rotation.y = a + t * 0.6;
         m.scale.set(0.2 + e, 0.16 + 1.08 * Math.sin(Math.PI * e), 0.2 + e);
         m.material.opacity = 1 - t * t;
       });
-      ring(`shock:${i}`, p, spread * 0.57, '#ff7827', impact, 1.09);
+      ring(`shock:${i}`, p, centers.length ? spread : spread * 0.57, '#ff7827', impact, impact + 0.62);
     }
-    ring('aftershock', floor, spread * 1.1, '#ff3145', 0.54, 1.28);
+    if (!centers.length) ring('aftershock', floor, spread * 1.1, '#ff3145', 0.54, 1.28);
     layer(
       'cinders',
       floor,
       coals.build(),
-      impact,
+      lastImpact,
       1.44,
       (m, t) => {
         m.position.y = floor.y + 0.86 * Math.sin(Math.PI * unit(t * 2.3));

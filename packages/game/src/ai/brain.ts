@@ -55,8 +55,21 @@ export function chooseAiCommand(
   difficulty: AiDifficulty = battleDifficulty(state),
 ): Command {
   const fallback: Command = { t: 'endTurn', actor: actorId };
-  if (state.mode !== 'combat' || !state.combat || state.combat.turn.actorId !== actorId) return fallback;
   const actor = state.entities[actorId];
+  // Eldritch Master is a one-minute rite, never a combat action. Save it for real Pact debt.
+  const pact = actor?.resources.spellSlot;
+  if (
+    state.mode === 'exploration' &&
+    !state.combat &&
+    actor?.life.state === 'alive' &&
+    actor.classes.some((cl) => cl.classId === 'warlock' && cl.level === 20) &&
+    pact &&
+    pact.current * 2 <= pact.max
+  ) {
+    const rite: Command = { t: 'useAction', actor: actorId, action: 'magicalCunning', targets: {} };
+    if (applyWithAiReactions(state, rite, content, map, difficulty).ok) return rite;
+  }
+  if (state.mode !== 'combat' || !state.combat || state.combat.turn.actorId !== actorId) return fallback;
   if (actor?.life.state !== 'alive') return fallback;
 
   const ranked = scoreCandidates(state, actorId, content, map, difficulty);
@@ -132,8 +145,6 @@ export function evaluateAiReaction(
   if (!reactor) return { accept: false };
 
   const def = content.reactions[prompt.reaction];
-  if (!def) return { accept: false };
-
   const option = prompt.options?.[0];
   const acceptResult = (): { accept: boolean; option?: string } => ({
     accept: true,
@@ -141,10 +152,36 @@ export function evaluateAiReaction(
   });
   const declineResult = (): { accept: boolean; option?: string } => ({ accept: false });
 
+  // Apex roll decisions are features, not reaction definitions.
+  const roll = prompt.trigger.roll;
+  if (prompt.reaction === 'boonOfRecovery') return acceptResult();
+  if (roll && !roll.auto && roll.target) {
+    const success = roll.outcome === 'success' || roll.outcome === 'critSuccess';
+    if (prompt.reaction === 'boonOfFate') {
+      const who = state.entities[roll.who];
+      if (!who) return declineResult();
+      const enemy = relationOf(reactor, who) === 'enemy';
+      const swing = enemy ? roll.total - roll.target.value + 1 : roll.target.value - roll.total;
+      if (
+        success !== enemy ||
+        swing < 1 ||
+        swing > 8 ||
+        (roll.kind === 'attack' && (roll.kept === 1 || roll.kept === 20))
+      )
+        return declineResult();
+      return { accept: true, option: enemy ? 'subtract' : 'add' };
+    }
+    if (
+      roll.who === reactor.id &&
+      !success &&
+      (prompt.reaction === 'strokeOfLuck' || (prompt.reaction === 'boonOfCombatProwess' && roll.kind === 'attack'))
+    )
+      return acceptResult();
+  }
+  if (!def) return declineResult();
   if ((def.minSlotLevel || def.cost.some((c) => c.res === 'spellSlot')) && inAntimagic(state, reactor, content))
     return declineResult();
   const acBonus = reactionAcBonus(prompt.reaction, content);
-  const roll = prompt.trigger.roll;
   const hpRatio = reactor.hp.current / Math.max(1, reactor.hp.max);
 
   if (prompt.reaction === 'counterspell') {

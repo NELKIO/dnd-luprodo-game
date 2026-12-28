@@ -25,6 +25,7 @@ import {
   type ScenarioDef,
   SKILL_ABILITY,
   type Skill,
+  signatureSpellOptions,
   type ValueExpr,
   type Vec3,
 } from '@luprodo/rules';
@@ -299,7 +300,7 @@ function checkListUsage(ctx: Ctx): void {
       for (const lv of levels) {
         for (const c of lv.choices ?? []) {
           if (c.c === 'feature') use(c.from, 'features', where);
-          else if (c.c === 'spells' || c.c === 'mysticArcanum' || c.c === 'spellMastery')
+          else if (c.c === 'spells' || c.c === 'mysticArcanum' || c.c === 'spellMastery' || c.c === 'signatureSpells')
             use(c.from ?? 'wizardSpells', 'spell', where);
           else if (c.c === 'skills' || c.c === 'expertise') use(c.from, 'skill', where);
         }
@@ -355,6 +356,15 @@ function checkCreatures(ctx: Ctx): void {
         ctx.d.error('subclassClass', path(`classes.${i}.subclassId`), `подкласс ${k.subclassId} — не для ${k.classId}`);
       }
     }
+    const eligible = c.signatureSpells && signatureSpellOptions(b, c.spellbook ?? []);
+    c.signatureSpells?.forEach((id, i) => {
+      if (!eligible?.includes(id) || !c.classes?.some((cl) => cl.classId === 'wizard' && cl.level === 20))
+        ctx.d.error('spellChoice', path(`signatureSpells.${i}`), `Not a third-level spell in the spellbook: ${id}`);
+    });
+    c.epicBoonIds?.forEach((id, i) => {
+      if (b.features[id]?.category !== 'epicBoon' || (c.classes ?? []).reduce((n, k) => n + k.level, 0) < 19)
+        ctx.d.error('featChoice', path(`epicBoonIds.${i}`), `Invalid Epic Boon: ${id}`);
+    });
     for (const field of ['mysticArcanum', 'spellMastery'] as const) {
       for (const [circle, id] of Object.entries(c[field] ?? {})) {
         const action = b.actions[id];

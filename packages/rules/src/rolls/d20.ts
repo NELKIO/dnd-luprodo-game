@@ -14,7 +14,7 @@ import { type ActiveModifier, collectModifiers, levelFactor } from '../modifiers
 import { type RollInfo, selectorMatches } from '../modifiers/select';
 import { beforeRoll } from '../pipeline/decisions';
 import type { Session } from '../pipeline/session';
-import { effectiveScore } from '../queries/abilities';
+import { abilityScore, effectiveScore } from '../queries/abilities';
 import { acOf } from '../queries/ac';
 import {
   creaturePb,
@@ -265,6 +265,7 @@ export function prepareD20(
     p.kind === 'attack'
       ? (p.attack?.critMin ?? (resolution?.kind === 'attack' ? resolution.critMin : undefined) ?? 20)
       : 20;
+  if (p.kind === 'deathSave' && featuresOf(c, content).includes('survivor')) critMin = 18;
   const bonuses: Bonus[] = [];
   const apply = (a: ActiveModifier, side: 'by' | 'against') => {
     const sel = selectorOf(a);
@@ -382,7 +383,7 @@ function outcomeOf(state: GameState, p: OutcomeInput, kept: number, total: numbe
     if (kept >= p.critMin) return 'critSuccess';
   }
   if (kind === 'deathSave' || (kind === 'check' && state.houseRules.nat20AutoSuccessChecks)) {
-    if (kept === 20) return 'critSuccess';
+    if (kept >= (kind === 'deathSave' ? p.critMin : 20)) return 'critSuccess';
     if (kept === 1) return 'critFailure';
   }
   if (!p.target) return 'success';
@@ -395,7 +396,7 @@ function outcomeOf(state: GameState, p: OutcomeInput, kept: number, total: numbe
  * Shield меняет `roll.target.value`, Bardic Inspiration — добавляет слагаемое, перебросы — `d20`/`kept`.
  */
 export function recomputeOutcome(state: GameState, roll: RollBreakdown): RollBreakdown {
-  roll.total = roll.kept + roll.mods.reduce((s, m) => s + m.value, 0);
+  roll.total = Math.max(roll.minimumTotal ?? -Infinity, roll.kept + roll.mods.reduce((s, m) => s + m.value, 0));
   roll.outcome = outcomeOf(
     state,
     {
@@ -454,7 +455,13 @@ export function d20Test(
     mods.push({ label: b.label, value, ...(dice !== undefined ? { dice } : {}) });
   }
   mods.push(...(p.mods ?? []));
-  const total = kept + mods.reduce((s, m) => s + m.value, 0);
+  const minimumTotal =
+    prep.info.ability === 'str' &&
+    (p.kind === 'check' || p.kind === 'save') &&
+    featuresOf(requireCreature(draft, p.who), content).includes('indomitableMight')
+      ? abilityScore(draft, p.who, content, 'str')
+      : undefined;
+  const total = Math.max(minimumTotal ?? -Infinity, kept + mods.reduce((s, m) => s + m.value, 0));
 
   return {
     id,
@@ -480,7 +487,8 @@ export function d20Test(
       kept,
       total,
     ),
-    ...(p.kind === 'attack' && prep.critMin < 20 ? { critMin: prep.critMin } : {}),
+    ...(minimumTotal !== undefined ? { minimumTotal } : {}),
+    ...(prep.critMin < 20 ? { critMin: prep.critMin } : {}),
     ...(prep.auto ? { auto: prep.auto } : {}),
   };
 }

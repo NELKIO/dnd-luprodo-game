@@ -110,6 +110,7 @@ const effectUnion = () =>
       legendaryCost: z.number().int().positive().optional(),
     }),
     z.strictObject({ e: z.literal('kill'), who: SubjectSchema.optional() }),
+    z.strictObject({ e: z.literal('revive'), amount: ValueExprSchema, to: SubjectSchema.optional() }),
     z.strictObject({ e: z.literal('extraTurns'), amount: ValueExprSchema.optional() }),
     z.strictObject({ e: z.literal('powerWordKill') }),
     z.strictObject({ e: z.literal('powerWordHeal') }),

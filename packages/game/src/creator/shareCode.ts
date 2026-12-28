@@ -74,6 +74,9 @@ const keys = [
   'wis',
   'cha',
   'spellMastery',
+  'signatureSpells',
+  'energyResistances',
+  'boonExpertise',
 ];
 const MAX_BYTES = 131072;
 const tokens = new Map(keys.map((key, i) => [key, `~${i.toString(36)}`]));

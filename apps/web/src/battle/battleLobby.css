@@ -521,6 +521,21 @@
 .bl-slots {
   flex: 1;
 }
+@supports (animation-timeline: scroll(self)) {
+  .bl-slots {
+    animation: bl-more linear both;
+    animation-timeline: scroll(self);
+  }
+  @keyframes bl-more {
+    0%,
+    96% {
+      mask-image: linear-gradient(var(--gold) calc(100% - 24px), transparent);
+    }
+    100% {
+      mask-image: none;
+    }
+  }
+}
 .bl-slots--empty,
 .bl-empty-roster {
   padding: 16px;

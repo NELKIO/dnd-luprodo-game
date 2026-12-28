@@ -187,9 +187,14 @@ export class AnimeCombat {
     layer.mesh.material.dispose();
   }
 
-  dispose() {
+  /** Seek/skip cancels even delayed layers, retaining the warmed scene-owned primitives. */
+  cancel() {
     this.steelBeat = 0;
     for (const layer of this.active) this.remove(layer);
+  }
+
+  dispose() {
+    this.cancel();
     this.warmMaterial?.dispose();
     this.warmMaterial = null;
     this.sharedSphereGeo?.dispose();

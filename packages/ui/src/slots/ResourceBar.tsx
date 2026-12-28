@@ -324,18 +324,32 @@ function Pool(props: { p: ResourcePoolVM; costs: CostVM[] }) {
   const p = props.p;
   const tip = useTip(p.tooltip);
   const plan = planned(props.costs, 'resource', (c) => c.resource === p.id);
+  const arcanum = p.id.startsWith('mysticArcanum');
+  const signature = p.id.startsWith('signature:');
+  const label =
+    arcanum || signature
+      ? t(signature ? 'ui.hud.signatureUses' : 'ui.hud.arcanumUses', { name: p.name, current: p.current, max: p.max })
+      : `${t(p.name)} · ${p.current}/${p.max}`;
   return (
     <span
       className="lp-pool"
-      title={
-        p.id.startsWith('mysticArcanum')
-          ? t('ui.hud.arcanumUses', { name: p.name, current: p.current, max: p.max })
-          : t(p.name)
-      }
+      role="img"
+      data-resource={p.id}
+      data-empty={p.current === 0 || undefined}
+      aria-label={label}
+      title={label}
       {...tip}
     >
       <ArtIcon icon={p.icon ?? p.id} kind={p.id} label={t(p.name)} />
       {p.die ? <span className="lp-pool__die">{p.die}</span> : null}
+      {arcanum ? (
+        <b>{roman(Number(p.id.match(/\d+$/)?.[0] ?? 0))}</b>
+      ) : (
+        <span className="lp-pool__label">
+          {signature && '✦ '}
+          {t(p.name)}
+        </span>
+      )}
       {p.max <= 6 ? (
         <span className="lp-pool__pips">
           <Pips total={p.max} left={p.current} plan={plan} glyph="action" cls="lp-pip--pool" />
@@ -370,7 +384,33 @@ export function ResourceBar(props: SlotProps) {
   const { mobile } = useUi();
   const actor = useActor();
   const costs = usePlannedCosts(actor);
-  const r = useHudValue((vm) => (actor ? vm.resources(actor) : null));
+  const r = useHudValue((vm, s) => {
+    if (!actor) return null;
+    const resources = vm.resources(actor);
+    const hero = s.getState().entities[actor];
+    if (!hero?.signatureSpells?.length) return resources;
+    // Signature casts use per-spell short-rest usage, not the shared circle III pool.
+    const signatures = hero.signatureSpells.flatMap((id): ResourcePoolVM[] => {
+      const action = s.content.actions[id];
+      const reaction = s.content.reactions[id];
+      const spell = action ?? reaction;
+      const tooltip = action
+        ? ({ kind: 'action', id: action.id, actor } as const)
+        : reaction && ({ kind: 'reaction', id: reaction.id, actor } as const);
+      if (!spell || !tooltip || resources.pools.some((p) => p.id === `signature:${id}`)) return [];
+      return [
+        {
+          id: `signature:${id}`,
+          name: { key: spell.name },
+          icon: spell.icon ?? id,
+          max: 1,
+          current: hero.usage?.[`shortRest|signature:${id}`] ? 0 : 1,
+          tooltip,
+        },
+      ];
+    });
+    return { ...resources, pools: [...resources.pools, ...signatures] };
+  });
   if (!actor || !r) return null;
   const cfg = LAYOUTS[props.layout];
   const hasStrip = r.spellSlots.some((s) => s.max > 0) || r.pools.length > 0;

@@ -83,12 +83,7 @@ export function initiativeIn(s: GameState, session: Session, opts: InitiativeOpt
   });
   const surprise = ids.filter((id) => {
     const c = s.entities[id];
-    return (
-      opts.surprised?.includes(id) &&
-      c &&
-      !activeStatusIds(c, content, s).has('foresight') &&
-      !hasDirectTag(s, c, content, 'surpriseImmunity')
-    );
+    return opts.surprised?.includes(id) && c && !hasDirectTag(s, c, content, 'surpriseImmunity');
   });
   if (!ids.length) reject('noCombatants');
   const def = content.maps[s.mapId]?.field;
@@ -115,6 +110,19 @@ export function initiativeIn(s: GameState, session: Session, opts: InitiativeOpt
     const c = s.entities[who];
     if (!c) continue;
     const features = featuresOf(c, content);
+    for (const [feature, res, floor] of [
+      ['superiorInspiration', 'bardicInspiration', 2],
+      ['archdruid', 'wildShape', 1],
+    ] as const) {
+      const pool = c.resources[res];
+      if (!pool || !features.includes(feature)) continue;
+      const delta = Math.min(floor, pool.max) - pool.current;
+      if (delta > 0) {
+        pool.current += delta;
+        emit(s, out, { t: 'resource', who, res, delta });
+      }
+    }
+    if (c.usage) delete c.usage['shortRest|boonOfFate'];
     const rage = c.resources.rage;
     if (
       rage &&
@@ -179,11 +187,23 @@ export function initiativeIn(s: GameState, session: Session, opts: InitiativeOpt
     checkRolled(s, session, who, undefined, out);
     return { entityId: who, initiative: roll.total, dex, tiebreak: 0 };
   });
+  const reflexes = scores.flatMap((score) => {
+    const c = s.entities[score.entityId];
+    return c && featuresOf(c, content).includes('thiefsReflexes')
+      ? [{ ...score, initiative: score.initiative - 10 }]
+      : [];
+  });
+  scores.push(...reflexes);
   // Ничьи разыгрываем после всех бросков, а не внутри компаратора сортировки.
   for (const a of scores)
     if (scores.some((b) => a !== b && a.initiative === b.initiative && a.dex === b.dex)) a.tiebreak = nextU32(s.rng);
   scores.sort((a, b) => b.initiative - a.initiative || b.dex - a.dex || b.tiebreak - a.tiebreak);
-  const order = scores.map(({ entityId, initiative, tiebreak }) => ({ entityId, initiative, tiebreak }));
+  const order = scores.map((score) => ({
+    entityId: score.entityId,
+    initiative: score.initiative,
+    tiebreak: score.tiebreak,
+    ...(reflexes.includes(score) ? { thiefReflexesSlot: true } : {}),
+  }));
   const first = order[0];
   if (!first) reject('noCombatants');
   s.combat = { round: 1, index: 0, order, turn: newTurnState(s, first.entityId, content) };

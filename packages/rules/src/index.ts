@@ -44,6 +44,7 @@ export {
 } from './combat/hazards';
 export { startCombat } from './combat/initiative';
 export { despawnSummon } from './combat/summons';
+export { isTimeStoppedForOther } from './combat/timeStop';
 export {
   beginTurn,
   checkCombatEnd,
@@ -170,6 +171,8 @@ export {
 export { BASE_REACH, coverAgainst, creatureCover, creaturesInArea, reachOf, resolveArea } from './pipeline/targets';
 export { type HitChanceOptions, queries } from './queries';
 export {
+  abilityIncreaseCap,
+  availableSpellLevels,
   defaultSpellSlotLevel,
   hasMartialArts,
   hasShillelaghWeapon,
@@ -179,6 +182,7 @@ export {
   pactSlotSpec,
   shillelaghDie,
   spellcastingAbility,
+  spellSlotCost,
 } from './queries/creature';
 export { standUpCost } from './queries/speed';
 export { averageDice, type DiceTerm, diceDistribution, parseDice, rollDice, rollDie } from './rng/dice';
@@ -250,6 +254,8 @@ export type * from './types/events';
 export type * from './types/map';
 export type * from './types/state';
 export {
+  BOON_ABILITY_OPTIONS,
+  BOON_ENERGIES,
   checkFeatPrerequisite,
   FEAT_ABILITY_OPTIONS,
   FEAT_PREREQUISITES,
@@ -258,6 +264,7 @@ export {
   INVOCATION_PREREQUISITE,
   mysticArcanumOptions,
   savantOptions,
+  signatureSpellOptions,
   spellMasteryOptions,
   WIZARD_PREPARED,
 } from './world/choices';

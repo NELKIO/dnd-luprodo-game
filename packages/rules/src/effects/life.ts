@@ -19,8 +19,9 @@ import type { EvalEvent } from '../conditions/evaluate';
 import { activeStatusIds } from '../conditions/predicates';
 import { emit } from '../events/emit';
 import { collectModifiers, isBanished, isEnclosedSphere } from '../modifiers/collect';
+import { pointInShadow } from '../pipeline/paths11';
 import { ignoresPoisonResistance } from '../pipeline/rogue14';
-import { requireCreature, templateOf } from '../queries/creature';
+import { hasFeature, requireCreature, templateOf } from '../queries/creature';
 import { applyStatus, removeStatuses, removeStatusInstance } from '../statuses/apply';
 import { concentrationCheck, endConcentration } from '../statuses/concentration';
 import { endStatusesOnEvent } from '../statuses/tick';
@@ -115,6 +116,8 @@ export function isProtectedNeutralNpc(c: Creature, content: ContentBundle): bool
 function setLife(draft: GameState, c: Creature, state: Creature['life']['state'], out: GameEvent[]): void {
   if (c.life.state === state) return;
   c.life.state = state;
+  if (state === 'dead') c.life.deadRounds = 0;
+  else delete c.life.deadRounds;
   emit(draft, out, { t: 'life', who: c.id, state });
   if (state === 'dead') cancelLostOwner(draft, out);
 }
@@ -164,12 +167,8 @@ export function killCreature(
   const c = requireCreature(draft, who);
   if (c.life.state === 'dead' || isProtectedNeutralNpc(c, content)) return;
   if (triggerDeathWard(draft, c, content, out)) {
-    if (cause === 'powerWordKill' && c.hp.current <= 0) {
-      setDeathSaves(draft, who, 0, 0, out);
-      for (const s of [...c.statuses])
-        if (s.statusId === 'unconscious' && s.params?.zeroHp) removeStatusInstance(draft, who, s.id, content, out);
-    }
-    if (c.hp.current <= 0 || cause === 'powerWordKill') {
+    if (cause === 'powerWordKill') return;
+    if (c.hp.current <= 0) {
       c.hp.current = 1;
       setLife(draft, c, 'alive', out);
     }
@@ -237,6 +236,14 @@ export function resistanceOf(
   }
   const cause = draft.combat?.field && fieldCause(draft, content, requireCreature(draft, target), type);
   if (cause === 'shadow' || (cause === 'wet' && type === 'fire')) r.resist = true;
+  const bearer = requireCreature(draft, target);
+  if (
+    type !== 'psychic' &&
+    type !== 'radiant' &&
+    hasFeature(bearer, 'boonOfTheNightSpirit') &&
+    pointInShadow(draft, bearer, bearer.pos, content)
+  )
+    r.resist = true;
   if (cause === 'light' || (cause === 'wet' && type === 'lightning')) r.vulnerable = true;
   if (r.resist && hasElementalAdept(draft, source, type, content, event?.action)) {
     r.resist = false;
@@ -249,6 +256,13 @@ export function resistanceOf(
   ) {
     r.resist = false;
   }
+  const attacker = source && draft.entities[source];
+  if (
+    attacker &&
+    hasFeature(attacker, 'boonOfIrresistibleOffense') &&
+    ['bludgeoning', 'piercing', 'slashing'].includes(type)
+  )
+    r.resist = false;
   if (cause && !r.immune && (type !== 'fire' || r.resist)) {
     return { ...r, fieldCause: cause };
   }
@@ -292,7 +306,7 @@ export function applyDamageBatch(
   let firstPenetrating: number | undefined;
   for (const item of batch.items) {
     const r =
-      event?.action === 'overchannel' && item.type === 'necrotic'
+      (event?.action === 'overchannel' || event?.action === 'wishBacklash') && item.type === 'necrotic'
         ? { immune: false, resist: false, vulnerable: false }
         : resistanceOf(draft, target, item.type, content, batch.source, event);
     let amount = Math.max(0, item.amount);
@@ -353,9 +367,13 @@ export function applyDamageBatch(
     if (c.statuses.some((s) => s.statusId === 'armorOfAgathys')) {
       removeStatuses(draft, target, 'armorOfAgathys', content, out);
     }
-    if (c.statuses.some((s) => s.statusId === 'polymorph')) {
-      removeStatuses(draft, target, 'polymorph', content, out);
-    }
+    for (const inst of [...c.statuses])
+      if (
+        inst.statusId === 'polymorph' &&
+        !inst.params?.truePolymorph &&
+        draft.entities[inst.sourceId]?.concentration?.actionId !== 'truePolymorph'
+      )
+        removeStatusInstance(draft, target, inst.id, content, out);
   }
   const rest = totalAmount - absorbed;
   if (rest > 0) {

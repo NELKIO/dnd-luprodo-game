@@ -1485,11 +1485,12 @@
     grid-column: 3 / -1;
   }
   .dm-bar .dm-projector-controls .dm-sync {
-    font-size: 0;
-    padding: 0;
-    width: 26px;
-    gap: 0;
-    flex: none;
+    font-size: 11px;
+    padding-inline: 2px;
+    line-height: 1.15;
+    gap: 4px;
+    white-space: normal;
+    flex: 0 1 80px;
   }
   .dm-projector-controls > :where(button) + button {
     flex: 1;

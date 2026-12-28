@@ -51,7 +51,8 @@ function choiceStep(t: Translate, draft: CharacterDraft, choice: Choice): Choice
     maneuverIds: 'training',
     metamagicIds: 'training',
   };
-  let anchor = anchors[field] ?? `field.${field}`;
+  const boon = field === 'featId' && level === 19;
+  let anchor = boon ? 'boon' : (anchors[field] ?? `field.${field}`);
   const key = `ui.creator.field.${field}`;
   const parts: string[] = [];
   if (level) parts.push(`${t('ui.creator.levelShort', { level })}:`);
@@ -60,7 +61,11 @@ function choiceStep(t: Translate, draft: CharacterDraft, choice: Choice): Choice
     field === 'spellMastery'
       ? creatorLabel(t, 'spellMastery')
       : field === 'featId'
-        ? t('ui.level.feat')
+        ? boon
+          ? t.lang === 'ru'
+            ? 'Эпический дар'
+            : 'Epic Boon'
+          : t('ui.level.feat')
         : t.has(key)
           ? t(key)
           : t('ui.creator.training'),
@@ -107,6 +112,7 @@ function Picks({ t, before, result }: { t: Translate; before: CharacterDraft; re
     ['spells', spells(s.addedSpells)],
     ['preparedSpells', spells(s.addedPreparedSpells)],
     ['spellMastery', spells(s.addedSpellMastery)],
+    ['signatureSpells', spells(s.addedSignatureSpells)],
     ['mysticArcanum', s.addedArcanum.map((a) => `${roman(a.circle)} · ${spellName(t, a.spellId)}`)],
     ['invocationIds', s.addedInvocations.map((id) => featureName(t, id))],
     ['metamagicIds', s.addedMetamagic.map((id) => featureName(t, id))],

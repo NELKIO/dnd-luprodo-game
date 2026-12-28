@@ -13,12 +13,14 @@ import type { GameState } from '../types/state';
 import { closestPointOnSegment } from './auras';
 
 // A moving emanation: entering (either participant moves, including drive-by) or ending a turn inside.
+import { isTimeStoppedForOther } from './timeStop';
 // Reuse the spell's actual save packet, never recast or spend another slot.
 export function pulseGuardians(draft: GameState, session: Session, who: string, out: GameEvent[], path?: Vec3[]) {
   const spell = session.content.actions.spiritGuardians;
   if (spell?.targeting.type !== 'area') return;
   const content = session.content;
   for (const actor of Object.values(draft.entities).sort((a, b) => (a.id < b.id ? -1 : 1))) {
+    if (isTimeStoppedForOther(draft, actor.id)) continue;
     const conc = actor.concentration;
     if (conc?.actionId !== spell.id || inNullField(draft, actor.pos, actor.size)) continue;
     if (

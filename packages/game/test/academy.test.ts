@@ -231,28 +231,33 @@ it('multi-target confirm works for Bless with < 3 targets, variants & Bracket up
   expect(input.snapshot().slotLevel).toBe(1);
 });
 
-it('unlocks Supreme Healing for Divine Spark in the hotbar, targeting and commands at Life Domain level 17', () => {
+it('applies Supreme Healing automatically to the standard Divine Spark heal at Life Domain level 17', () => {
   const { session, state, slots } = setup('start');
   const tamir = must(state.entities.tamir);
   const cleric = must(tamir.classes[0]);
-  const choice = { action: 'divineSpark', variant: 'supremeHealing' };
+  const choice = { action: 'divineSpark', variant: 'heal' };
   const cast = () => session.send({ t: 'useAction', actor: tamir.id, ...choice, targets: { entities: [tamir.id] } });
   const variants = () => must(slots(tamir.id).find((s) => s.id === choice.action)).variants;
   const base = ['heal', 'radiant', 'necrotic'];
   tamir.hp = { current: 1, max: 100, temp: 0 };
   cleric.level = 16;
   session.debug.load(state);
-  expect(cast()).toMatchObject({
-    ok: false,
-    reasons: [{ code: 'missingFeature', params: { feature: choice.variant } }],
-  });
+  expect(
+    session.send({
+      t: 'useAction',
+      actor: tamir.id,
+      action: choice.action,
+      variant: 'supremeHealing',
+      targets: { entities: [tamir.id] },
+    }),
+  ).toMatchObject({ ok: false, reasons: [{ code: 'unknownVariant' }] });
   expect(variants()?.map((v) => v.id)).toEqual(base);
   session.input.beginAction({ action: choice.action }, tamir.id);
   expect(session.input.snapshot().variants?.map((v) => v.id)).toEqual(base);
 
   cleric.level = 17;
   session.debug.load(state);
-  expect(variants()?.map((v) => v.id)).toEqual([...base, choice.variant]);
+  expect(variants()?.map((v) => v.id)).toEqual(base);
   session.input.beginAction(choice, tamir.id);
   expect(session.input.snapshot().variant).toBe(choice.variant);
   expect(session.input.snapshot().variants?.find((v) => v.id === choice.variant)?.enabled).toBe(true);

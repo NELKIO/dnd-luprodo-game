@@ -47,6 +47,7 @@ import { heldBy } from '@luprodo/rules/src/combat/grapple';
 import { holyWeaponBearer } from '@luprodo/rules/src/combat/qa5';
 import { obscured } from '@luprodo/rules/src/conditions/predicates';
 import { attackRequestFor, fromAction } from '@luprodo/rules/src/pipeline/attack';
+import { areaPoints } from '@luprodo/rules/src/pipeline/declare';
 import {
   coverBonus,
   creaturesInArea,
@@ -66,6 +67,7 @@ export interface PathPlan {
   cost: number;
 }
 export interface TargetPlan {
+  areas?: { origin: Vec3; targets: string[] }[];
   origin: Vec3;
   dir?: Vec3;
   size?: number;
@@ -292,11 +294,21 @@ function planTargets(
   const actor = s.entities[id];
   if (!actor) throw Error('game.noActor');
   const center = def.id === 'holyBurst' ? holyWeaponBearer(s, id) : actor;
-  const area =
-    center &&
-    def.targeting.type === 'area' &&
-    areaTargets(s, center, def.targeting, spec, ctx, false, spellCircle(def));
   const reasons = validateAction(s, id, def.id, spec, opts, ctx.content, ctx.map).reasons;
+  const t = def.targeting;
+  if (center && t.type === 'area' && t.maxPoints) {
+    const areas = areaPoints(spec).flatMap((point) => {
+      const area = areaTargets(s, center, t, { point }, ctx, false, spellCircle(def));
+      return area ? [{ origin: area.origin, targets: area.targets }] : [];
+    });
+    return {
+      areas,
+      origin: areas.at(-1)?.origin ?? center.pos,
+      targets: [...new Set(areas.flatMap((a) => a.targets))],
+      reasons,
+    };
+  }
+  const area = center && t.type === 'area' && areaTargets(s, center, t, spec, ctx, false, spellCircle(def));
   return area ? { ...area, reasons } : { origin: spec.point ?? actor.pos, targets: spec.entities ?? [], reasons };
 }
 

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { PortraitImg } from '../components/Art';
 import { Glyph, type GlyphName } from '../components/Glyph';
-import { useActor, useHudValue, useUi } from '../context';
+import { useActor, useHudValue, useUi, useUiState } from '../context';
 import { useT } from '../i18n/useT';
 import type { SlotProps } from '../types';
 import { DockTools } from './Hotbar';
@@ -18,12 +18,14 @@ function Tool({ icon, label, active, onClick }: { icon: GlyphName; label: string
 }
 
 /** A single rail for both exploration and combat. Only the roster sheet expands over the map. */
-export function MobileBar(props: SlotProps) {
+export function MobileBar({ tools, ...props }: SlotProps & { tools?: ReactNode }) {
   const t = useT();
   const { session, setWindows } = useUi();
   const { input } = session;
   const actor = useActor();
-  const [open, setOpen] = useState(false);
+  const open = !!useUiState((s) => s.windows.mobileParty);
+  const setOpen = (mobileParty: boolean) => setWindows((w) => ({ ...w, mobileParty }));
+  useEffect(() => () => setWindows((w) => (w.mobileParty ? { ...w, mobileParty: false } : w)), [setWindows]);
   const { combat, member, vision, objects, linked, level } = useHudValue((vm, s) => {
     const snap = s.input.snapshot();
     const party = vm.party();
@@ -65,6 +67,7 @@ export function MobileBar(props: SlotProps) {
             {lights}
           </div>
         )}
+        {combat && tools}
         {combat && (
           <button
             type="button"

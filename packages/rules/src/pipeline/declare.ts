@@ -15,6 +15,7 @@ import {
 import { freeGrappleHand, grappleHands } from '../combat/grapple';
 import { elementalSpaceFree, holyWeaponBearer } from '../combat/qa5';
 import { summonLanding } from '../combat/summons';
+import { isTimeStoppedForOther } from '../combat/timeStop';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, charmedBy, obscured, relationOf } from '../conditions/predicates';
 import { isTeleportBlocked } from '../effects/handlers/move';
@@ -35,6 +36,7 @@ import {
   featuresOf,
   hasBeastSpells,
   pactSlotSpec,
+  spellSlotCost,
   templateOf,
 } from '../queries/creature';
 import { halfSpeed, speedOf, speedWithoutGrapple, standUpCost } from '../queries/speed';
@@ -57,6 +59,7 @@ import type { ActionDef, CondResult, ContentBundle, Effect, ItemDef, Reason } fr
 import type { ActionId, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { CompiledMap } from '../types/map';
 import type { Creature, EquipSlot, GameState } from '../types/state';
+import { apexAction, apexReasons, divineWish } from './apex';
 import { capAction, capReasons } from './capstones14';
 import { actionSource, actionsAllowed, attacksPerAction, ECONOMY, usageOf } from './economy';
 import { pathAction, shadowStepAllowed } from './paths11';
@@ -210,11 +213,7 @@ export function effectiveAction(
     if (v) def = { ...base, ...v.patch, id: base.id };
   }
   const spellCircle = def.spell?.level;
-  if (
-    (spellCircle === 1 || spellCircle === 2) &&
-    actor.spellMastery?.[spellCircle] === def.id &&
-    (opts.slotLevel ?? spellCircle) === spellCircle
-  )
+  if (spellCircle && spellCircle <= 3 && !spellSlotCost(actor, def) && (opts.slotLevel ?? spellCircle) === spellCircle)
     def = { ...def, costs: (def.costs ?? []).filter((cost) => cost.res !== 'spellSlot') };
   if (
     (spellCircle === 6 || spellCircle === 7 || spellCircle === 8 || spellCircle === 9) &&
@@ -227,7 +226,11 @@ export function effectiveAction(
     const level = opts.slotLevel ?? Math.max(1, first + 1);
     def = { ...def, costs: [{ res: 'spellSlot', amount: 1, level }] };
   }
-  if (def.id === 'turnUndead' && actor.classes.some((cl) => cl.classId === 'cleric' && cl.level >= 5)) {
+  if (
+    def.id === 'turnUndead' &&
+    (actor.features.includes('searUndead') || actor.classes.some((cl) => cl.classId === 'cleric' && cl.level >= 5)) &&
+    !def.outcomes.onSaveFail?.some((e) => e.e === 'damage' && e.type === 'radiant')
+  ) {
     // resolveSave rolls the shared damage before applying the turned condition.
     def = {
       ...def,
@@ -304,10 +307,15 @@ export function effectiveAction(
     if (targets && def.targeting.type === 'creature')
       def = { ...def, targeting: { ...def.targeting, count: 1 + tiers * targets, distinct: false } };
   }
-  return highAction(
-    capAction(pathAction(def, actor, opts.slotLevel), actor, opts.variant, opts.slotLevel),
+  return apexAction(
+    highAction(
+      capAction(pathAction(def, actor, opts.slotLevel), actor, opts.variant, opts.slotLevel),
+      actor,
+      opts.slotLevel,
+    ),
     actor,
     opts.slotLevel,
+    opts.variant,
   );
 }
 
@@ -650,7 +658,21 @@ export function declaredAction(
     const { level, count } = pactSlotSpec(actor.classes.find((cl) => cl.classId === 'warlock')?.level ?? 0);
     return {
       ...def,
-      outcomes: { always: [{ e: 'resource', who: 'self', res: 'spellSlot', level, delta: Math.ceil(count / 2) }] },
+      outcomes: {
+        always: [
+          {
+            e: 'resource',
+            who: 'self',
+            res: 'spellSlot',
+            level,
+            delta:
+              actor.features.includes('eldritchMaster') ||
+              actor.classes.some((cl) => cl.classId === 'warlock' && cl.level === 20)
+                ? count
+                : Math.ceil(count / 2),
+          },
+        ],
+      },
     };
   }
   if (def.id === 'tollTheDead') {
@@ -824,9 +846,10 @@ export function validateAction(
   opts: ValidateOptions,
   content: ContentBundle,
   map?: CompiledMap,
-  mode: 'normal' | 'legendary' = 'normal',
+  mode: 'normal' | 'legendary' | 'submit' = 'normal',
 ): CondResult {
   const reasons: Reason[] = [];
+  if (isTimeStoppedForOther(state, actor)) reasons.push({ code: 'notYourTurn' });
   if (state.pendingReaction) reasons.push({ code: 'reactionPending' });
   const c = state.entities[actor];
   if (!c) return { ok: false, reasons: dedupeReasons([...reasons, { code: 'noActor' }]) };
@@ -834,7 +857,10 @@ export function validateAction(
   else if (c.life.state !== 'alive') reasons.push({ code: 'actorDown' });
   const base = content.actions[action];
   if (!base) return { ok: false, reasons: dedupeReasons([...reasons, { code: 'unknownAction', params: { action } }]) };
-  if (opts.variant !== undefined && !base.variants?.some((v) => v.id === opts.variant)) {
+  const wishVariant =
+    (action === 'divineIntervention' && opts.variant === 'wish') ||
+    (base.apex === 'greaterDivineIntervention' && content.actions.wish?.variants?.some((v) => v.id === opts.variant));
+  if (opts.variant !== undefined && !wishVariant && !base.variants?.some((v) => v.id === opts.variant)) {
     reasons.push({ code: 'unknownVariant', params: { variant: opts.variant } });
   }
   const dragonAction =
@@ -845,7 +871,12 @@ export function validateAction(
   if (!dragonAction && !source) reasons.push({ code: 'actionUnavailable', params: { action } });
   const safeTargets = targets ?? {};
   const targetId = safeTargets.entities?.[0];
-  const def = declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined);
+  const def = divineWish(
+    declaredAction(base, opts, c, targetId !== undefined ? state.entities[targetId] : undefined),
+    content,
+    opts.variant,
+  );
+  reasons.push(...apexReasons(state, c, def, safeTargets, content, opts.variant, opts.slotLevel));
   const split = safeTargets.healing;
   if (split !== undefined) {
     const mass = def.outcomes.always?.find((e) => e.e === 'massHeal');
@@ -950,7 +981,7 @@ export function validateAction(
   if (magicalAction(def) || repeatsSpell) {
     const features = featuresOf(c, content);
     const beastCasting =
-      hasBeastSpells(c, content) ||
+      hasBeastSpells(c, content, def.spell) ||
       (features.includes('circleForms') &&
         ['cureWounds', 'moonbeam', 'starryWisp', 'conjureAnimals', 'fountOfMoonlight'].includes(def.id));
     if (inNullField(state, c.pos, c.size)) reasons.push({ code: 'spellBlockedAntimagic' });
@@ -1035,7 +1066,7 @@ export function validateAction(
     !weapon.def
   )
     reasons.push({ code: 'notWielding' });
-  if (mode === 'normal') {
+  if (mode !== 'legendary') {
     const itemDef = source?.via === 'item' ? content.items[state.items[source.itemId]?.defId ?? ''] : undefined;
     const freeSpellSlot = source?.via === 'item' && isMagicItemChargeOrScroll(itemDef, def);
     reasons.push(...economyReasons(state, c, def, weapon, content));
@@ -1090,7 +1121,13 @@ export function validateAction(
   const area = def.targeting;
   if (area.type === 'area' && area.maxPoints && area.origin === 'point') {
     const points = areaPoints(safeTargets);
-    if (!points.length || points.length > area.maxPoints) reasons.push({ code: 'invalidPoint' });
+    const keys = new Set(points.map((p) => `${p?.x}:${p?.y}:${p?.z}`));
+    if (
+      (!points.length && (mode !== 'normal' || safeTargets.points !== undefined)) ||
+      points.length > area.maxPoints ||
+      keys.size !== points.length
+    )
+      reasons.push({ code: 'invalidPoint' });
     else
       for (const point of points) {
         if (!point || ![point.x, point.y, point.z].every(Number.isFinite)) reasons.push({ code: 'invalidPoint' });
@@ -1206,7 +1243,12 @@ function targetReasons(
         out.push({ code: 'blockedByGlobe', params: { target: id } });
       if (def.spell?.school === 'divination' && activeStatusIds(tc, content, state).has('mindBlank'))
         out.push({ code: 'mindBlankImmune', params: { target: id } });
-      if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
+      if (t.targetLife === 'dead') {
+        if (tc.life.state !== 'dead' || (def.id === 'handOfUltimateMercy' && (tc.life.deadRounds ?? 0) > 14400))
+          out.push({ code: 'invalidTarget', params: { target: id } });
+      } else if (tc.life.state === 'dead') out.push({ code: 'targetDead', params: { target: id } });
+      else if (t.targetLife === 'alive' && tc.life.state !== 'alive')
+        out.push({ code: 'invalidTarget', params: { target: id } });
       if (def.id === 'polymorph' || def.id === 'truePolymorph') {
         if (tc.hp.current <= 0) out.push({ code: 'invalidTarget', params: { target: id } });
         const polyFx = [...(def.outcomes.always ?? []), ...(def.outcomes.onSaveFail ?? [])].find(
@@ -1411,7 +1453,10 @@ function targetReasons(
       const ignoresSight = def.id === 'dimensionDoor';
       if (
         !ignoresSight &&
-        (((def.id === 'mistyStep' || def.id === 'arcaneCharge') &&
+        (((def.id === 'mistyStep' ||
+          def.id === 'arcaneCharge' ||
+          (t.type === 'area' && t.maxPoints) ||
+          def.apex === 'dimensionalTravel') &&
           (activeStatusIds(c, content, state).has('blinded') ||
             obscured(state, content, c, p, distanceToPoint(c, p)))) ||
           (map && !hasLineOfSight(map, c.pos, p, { toHeight: 0.9 })))

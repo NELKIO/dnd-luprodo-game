@@ -45,6 +45,20 @@ describe('GameUI: окна и сцены', () => {
       expect(html).not.toMatch(/\bui\.[a-zA-Z]+\.[a-zA-Z.]+/);
     });
 
+  it('shows independent free-cast counters for action and reaction signatures', () => {
+    const session = createMockSession('combat');
+    const actor = session.input.actor ?? session.vm.party().members[0]?.id;
+    const hero = actor && session.getState().entities[actor];
+    const action = session.content.actions.fireBolt;
+    const reaction = session.content.reactions.shield;
+    if (!hero || !action || !reaction) throw Error('Missing mock spellcaster');
+    hero.signatureSpells = [action.id, reaction.id];
+    hero.usage = { 'shortRest|signature:shield': 1 };
+    const html = render({ session, layout: 'bg3', settings: { lang: 'en' } });
+    expect(html).toMatch(/data-resource="signature:fireBolt"[^>]*1\/1 · Recharges on a Short Rest/);
+    expect(html).toMatch(/data-resource="signature:shield" data-empty="true"[^>]*0\/1 · Recharges on a Short Rest/);
+  });
+
   it('окно реакции с объяснением (UX-5)', () => {
     const base = createMockSession('combat');
     const prompt = {
@@ -406,7 +420,8 @@ describe('GameUI: окна и сцены', () => {
       hub: { onNextSkin: () => {} },
     });
     expect(html).toContain('lp-hotbar__primary');
-    expect(html).toContain('lp-hotbar__utility');
+    expect(html).toContain('data-hud-tab="core" aria-selected="true"');
+    expect(html).toContain('data-hud-tab="all"');
     expect(html).toContain('lp-topbar__row');
     const topbarHtml =
       /<div class="lp-topbar">[\s\S]*?<\/div><\/div><div class="lp-area lp-area--party">/.exec(html)?.[0] ?? '';

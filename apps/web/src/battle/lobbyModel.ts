@@ -5,6 +5,8 @@
 import { BATTLE_ARENAS, BATTLE_ENEMIES, BATTLE_HERO_PRESETS, type BattleArenaMeta } from '@luprodo/content';
 import {
   type AcademyHeroId,
+  autoLevelUpDraft,
+  BATTLE_HIGH_XP,
   BATTLE_MODERATE_XP,
   type BattleArchetypeId,
   type BattleConfig,
@@ -12,6 +14,8 @@ import {
   type CharacterDraft,
   type ClassArchetypeId,
   type CombatantSlot,
+  CREATOR_LEVELS,
+  capEncounterXp,
   computeCharacterPreview,
   computeTemplateStats,
   createArchetypeDraft,
@@ -33,7 +37,7 @@ export const CONTROLLERS = ['p1', 'p2', 'ai'] as const;
 export type SlotController = (typeof CONTROLLERS)[number];
 export const MAX_ALPHA_SLOTS = 4;
 export const MAX_BETA_SLOTS = 6;
-export const ARCHETYPE_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18] as const;
+export const ARCHETYPE_LEVELS = CREATOR_LEVELS;
 
 export const HOUSE_RULE_KEYS: readonly (keyof HouseRules)[] = [
   'highGroundAdvantage',
@@ -457,6 +461,9 @@ export function createInitialBattleConfig(
     }
   }
 
+  if (!initialCustom.length && base.arenaId === 'academyHall' && content.creatures.scout) {
+    return applyEncounterPreset({ ...base, seed: 'academy-intro' }, ['scout', 'scout'], caps.beta);
+  }
   // Команда Бета: тематический и сбалансированный автоподбор под арену и реальную силу Отряда А.
   if (base.alpha.length > 0) {
     return autoMatchBetaTeam(base, content, { variation: 0 });
@@ -820,6 +827,8 @@ const HERO_LEVEL_POWER: Record<number, number> = {
   16: 18.6,
   17: 21.9,
   18: 25,
+  19: 28,
+  20: 32,
 };
 
 const HERO_EXPECTED_HP: Record<number, number> = {
@@ -841,6 +850,8 @@ const HERO_EXPECTED_HP: Record<number, number> = {
   16: 130,
   17: 138,
   18: 146,
+  19: 154,
+  20: 162,
 };
 
 const UNIQUE_NAMED_ENEMIES = new Set([
@@ -960,7 +971,7 @@ function measureAlphaStrength(slots: readonly CombatantSlot[], content: ContentB
     totalHp += Number.isFinite(st.hp) ? st.hp : 0;
     totalLevel += level;
     moderate += BATTLE_MODERATE_XP[level] ?? 0;
-    high += HIGH_XP[level] ?? 0;
+    high += BATTLE_HIGH_XP[level] ?? 0;
   }
   const count = slots.length;
   return {
@@ -1025,9 +1036,36 @@ const ENCOUNTER_XP = [
   10, 200, 450, 700, 1100, 1800, 2300, 2900, 3900, 5000, 5900, 7200, 8400, 10000, 11500, 13000, 15000, 18000, 20000,
   22000, 25000,
 ];
-const HIGH_XP = [
-  0, 100, 200, 400, 500, 1100, 1400, 1700, 2100, 2600, 3100, 4100, 4700, 5400, 6200, 7800, 9800, 11700, 14200,
-];
+export function includeSavedHero(config: BattleConfig, hero: CharacterDraft, content: ContentBundle, manual: boolean) {
+  const index = config.alpha.findIndex((s) => s.source.kind === 'custom' && s.source.draft.id === hero.id);
+  const cap = arenaCaps(resolveArenas(content).find((a) => a.id === config.arenaId)).alpha;
+  if (index < 0 && config.alpha.length >= cap) return config;
+  const alpha = [...config.alpha];
+  const fresh = makeCustomSlot(config, 'alpha', hero);
+  const old = alpha[index];
+  if (old) alpha[index] = { ...fresh, slotId: old.slotId, controller: old.controller };
+  else alpha.push(fresh);
+  const next = { ...config, alpha };
+  return manual || config.mode === 'pvp' ? next : autoMatchBetaTeam(next, content);
+}
+
+export function matchPartyLevel(config: BattleConfig, content: ContentBundle, level: number) {
+  const alpha = config.alpha.map((slot) => {
+    const source = slot.source;
+    if ((slotStats(slot, content).level ?? 0) >= level) return slot;
+    const cls = source.kind === 'template' ? content.creatures[source.templateId]?.classes?.[0]?.classId : undefined;
+    const preset =
+      PRESET_ACADEMY_HEROES.find((p) => p.classId === cls) ?? PRESET_CLASS_ARCHETYPES.find((p) => p.classId === cls);
+    const draft =
+      source.kind === 'custom'
+        ? autoLevelUpDraft(content, source.draft, level).draft
+        : preset
+          ? createArchetypeDraft(preset.id, content, { level })
+          : undefined;
+    return draft ? { ...slot, source: { kind: 'custom' as const, draft }, appearance: draft.appearance } : slot;
+  });
+  return { ...config, alpha };
+}
 
 export function encounterBudget(config: BattleConfig, content: ContentBundle) {
   const { high, moderate } = measureAlphaStrength(config.alpha, content);
@@ -1072,10 +1110,22 @@ export function autoMatchBetaTeam(
       roles: ['frontline', 'ranged', 'caster', 'frontline', 'ranged', 'caster'],
     };
 
+  const finish = (choices: AutoEnemyCandidate[]) => {
+    const themed = pool.filter((e) => profileSet?.has(e.templateId) && e.xp <= alpha.high).sort((a, b) => b.xp - a.xp);
+    let safe = capEncounterXp(choices, alpha.high);
+    const leader = themed[0];
+    if (leader && alpha.avgLevel < 5 && !safe.some((e) => profileSet?.has(e.templateId)))
+      safe = capEncounterXp([leader, ...choices], alpha.high).slice(0, betaCap);
+    if (!safe.length) {
+      const fallback = pool.filter((e) => e.xp <= alpha.high).sort((a, b) => b.xp - a.xp)[0];
+      if (fallback) safe.push(fallback);
+    }
+    return withAutoEnemies(config, safe, normVariant);
+  };
   const isSoloHigh = alpha.count === 1 && alpha.avgLevel >= 5;
   if ((alpha.count >= 2 && alpha.avgLevel >= 8) || alpha.avgLevel >= 17) {
     const high = matchHighLevelEnemies(pool, alpha, betaCap, profileSet, normVariant);
-    return withAutoEnemies(config, high, normVariant);
+    return finish(high);
   }
   const targetPower = alpha.totalPower;
 
@@ -1107,7 +1157,7 @@ export function autoMatchBetaTeam(
           b.power - a.power,
       )
       .slice(0, 3);
-    return withAutoEnemies(config, [peers[normVariant % peers.length] ?? best], normVariant);
+    return finish([peers[normVariant % peers.length] ?? best]);
   }
   let softMinCr = 0;
   if (minPreferredCr > 0) {
@@ -1308,7 +1358,7 @@ export function autoMatchBetaTeam(
     totalEnemyPower -= removed.power;
   }
 
-  return withAutoEnemies(config, chosen, normVariant);
+  return finish(chosen);
 }
 
 function withAutoEnemies(config: BattleConfig, chosen: AutoEnemyCandidate[], normVariant: number): BattleConfig {

@@ -413,7 +413,7 @@ export const CARAVAN_LOC_EN: Record<string, string> = {
     'In twenty years on the road, Vane has lost an ear, two companies and not a single parcel. He parries once and strikes twice.',
   'content.campaign-stage0.creature.caravanMage.name': 'Escort Mage',
   'content.campaign-stage0.creature.caravanMage.desc':
-    'Greasing the axles is in his contract. Greasing the road under your feet is a personal touch. Watch out for fire.',
+    'Greasing the axles is in his contract. Greasing the road under your boots is a personal touch. Watch out for fire.',
   'content.campaign-stage0.creature.caravanGuard.name': 'Caravan Guard',
   'content.campaign-stage0.creature.caravanGuard.desc':
     'One silver a day to hold the line by the wheels. Another to keep his nose out of the cargo.',
@@ -432,7 +432,7 @@ export const CARAVAN_LOC_EN: Record<string, string> = {
   'story.caravan_ambush_intro.dusk':
     'Smugglers on the Provincial Road are making off with the stolen clapper of the Academy’s antique bell. To get it back, your squad has blocked the road and surrounded both wagons on all four sides.',
   'story.caravan_ambush_intro.cargo':
-    'So much for a supply run! Airen, there’s two feet of bronze sticking out from under those flour sacks.',
+    'So much for a supply run! Airen, there’s half a metre of bronze sticking out from under those flour sacks.',
   'story.caravan_ambush_intro.oil':
     'Three oil barrels next to the guards, with Vane and his mage right by the middle one. One fire spell and they’ll regret parking there!',
   'story.caravan_ambush_intro.order':

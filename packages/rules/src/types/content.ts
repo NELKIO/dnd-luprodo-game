@@ -125,6 +125,7 @@ export type Effect =
        */
       upToPercentOfMax?: number;
     }
+  | { e: 'revive'; amount: ValueExpr; to?: Subject }
   | { e: 'tempHp'; to?: Subject; amount: ValueExpr }
   | {
       e: 'applyStatus';
@@ -249,6 +250,8 @@ export interface SpellInfo {
   level: number;
   school: string;
   components: ('V' | 'S' | 'M')[];
+  materialCostGp?: number;
+  materialConsumed?: boolean;
   ritual?: boolean;
   concentration?: boolean;
   duration: DurationSpec;
@@ -263,6 +266,16 @@ export type ActionLimit =
 export interface ActionDef extends Provenance {
   /** Runtime maneuver payment, determined when declaring the action. */
   relentless?: 'hit' | 'use';
+  /** Optional Stage 2 activation; ordinary costs, limits, statuses and auras remain declarative. */
+  apex?:
+    | 'dimensionalTravel'
+    | 'speedDisengage'
+    | 'nightSpirit'
+    | 'recovery'
+    | 'natureMagician'
+    | 'paladinAvatar'
+    | 'greaterDivineIntervention'
+    | 'metamagic';
   id: ActionId;
   name: LocKey;
   description: LocKey;
@@ -288,7 +301,14 @@ export type AoeShape = 'sphere' | 'cube' | 'cone' | 'line' | 'cylinder' | 'emana
 
 export type Targeting =
   | { type: 'self' }
-  | { type: 'creature'; range: Distance | 'touch' | 'reach'; count?: ValueExpr; filter?: Condition; distinct?: boolean }
+  | {
+      type: 'creature';
+      targetLife?: 'dead' | 'alive';
+      range: Distance | 'touch' | 'reach';
+      count?: ValueExpr;
+      filter?: Condition;
+      distinct?: boolean;
+    }
   | { type: 'point'; range: Distance }
   | {
       type: 'area';
@@ -476,6 +496,9 @@ export interface FeatureDef extends Provenance {
   description: LocKey;
   /** В документе 11 — `source`; переименовано, т.к. `source` занят происхождением записи (контракты §9.1). */
   origin: FeatureOrigin;
+  category?: 'origin' | 'general' | 'fightingStyle' | 'epicBoon';
+  minLevel?: number;
+  abilityOptions?: Ability[];
   modifiers?: Modifier[];
   triggers?: Trigger[];
   /** First-class dynamic aura projected by this feature (e.g. Paladin Aura of Protection). */
@@ -547,7 +570,7 @@ export type Grant =
 
 export type Choice =
   | { c: 'mysticArcanum'; circle: 6 | 7 | 8 | 9; from: 'warlockSpells' }
-  | { c: 'spellMastery'; from?: 'wizardSpells' }
+  | { c: 'spellMastery' | 'signatureSpells'; from?: 'wizardSpells' }
   | { c: 'feature'; from: ListId; count: number; id: string; replaceOn?: 'levelUp' | 'longRest' }
   | { c: 'spells'; from: ListId; count: number; maxLevel?: number; prepared?: boolean }
   | { c: 'skills' | 'expertise'; from: ListId; count: number }
@@ -729,6 +752,10 @@ export interface CreatureTemplate extends Provenance {
   spellbook?: (ActionId | ReactionId)[];
   mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
   spellMastery?: Record<1 | 2, ActionId>;
+  signatureSpells?: (ActionId | ReactionId)[];
+  epicBoonIds?: FeatureId[];
+  energyResistances?: DamageType[];
+  irresistibleAbility?: 'str' | 'dex';
   preparedSpells?: (ActionId | ReactionId)[];
   features?: FeatureId[];
   actions?: ActionId[];

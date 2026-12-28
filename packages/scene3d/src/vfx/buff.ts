@@ -7,6 +7,7 @@ import { toMeters } from '@luprodo/rules';
 import * as THREE from 'three';
 import type { EmitterSpec, ParticleSystem } from './particles';
 import { SpellGeometry, TAU } from './spellGeometry';
+import { OATH_AVATARS, oathAura } from './wave4bCapstones';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const DOWN = new THREE.Vector3(0, -1, 0);
@@ -1732,6 +1733,10 @@ export function createAuras(ps: ParticleSystem): AuraSet {
     },
     add(key, statusId, follow, height) {
       if (active.has(key) || NO_AURA.has(statusId)) return;
+      if (OATH_AVATARS.has(statusId)) {
+        active.set(key, oathAura(statusId, follow, height));
+        return;
+      }
       if (ORBITS.has(statusId)) {
         active.set(key, orbit(statusId, follow, height));
         return;

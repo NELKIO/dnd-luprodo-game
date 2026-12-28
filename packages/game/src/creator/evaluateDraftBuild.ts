@@ -76,6 +76,14 @@ export function evaluateDraftBuild(content: ContentBundle, draft: CharacterDraft
       code: 'missingNinth',
       message: 'Есть ячейка IX круга, но нет подготовленного заклинания этого круга.',
     });
+  if (!draft.subclassId && draft.level >= (content.classes[draft.classId]?.subclassLevel ?? 3))
+    warnings.push({ code: 'missingSubclass', message: 'Выбери подкласс: без него недоступны его особенности.' });
+  if (p.signatureSpells?.length === 2)
+    synergies.push({
+      code: 'signatureSpells',
+      message:
+        'Каждое фирменное заклинание можно сотворить на III круге без ячейки один раз до короткого или долгого отдыха.',
+    });
   if (draft.spellMastery)
     synergies.push({
       code: 'spellMastery',

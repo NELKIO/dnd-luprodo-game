@@ -50,10 +50,12 @@ import {
   FIELD_PRESETS,
   formatCr,
   HOUSE_RULE_KEYS,
+  includeSavedHero,
   lairOwnerSlot,
   makeArchetypeSlot,
   makeCustomSlot,
   makeTemplateSlot,
+  matchPartyLevel,
   randomSeed,
   removeSlot,
   resolveAcademyHeroes,
@@ -75,9 +77,10 @@ import './battleLobby.css';
 export interface BattleLobbyProps {
   lang: Lang;
   initialConfig?: BattleConfig;
-  preserveBetaAuto?: boolean;
+  betaManual?: boolean;
+  returnHero?: CharacterDraft;
   onBack(): void;
-  onOpenCreator(currentConfig: BattleConfig): void;
+  onOpenCreator(currentConfig: BattleConfig, betaManual: boolean): void;
   onStart(config: BattleConfig, arena?: MapDef): void;
   invite?: RoomInvite;
   onInvite(invite?: RoomInvite): void;
@@ -157,7 +160,7 @@ function lobbyErrorText(t: Translate, e: ValidationError): string {
 }
 
 export function BattleLobby(props: BattleLobbyProps) {
-  const { lang, initialConfig, preserveBetaAuto, onBack, onOpenCreator, onStart, onLang, onInvite } = props;
+  const { lang, initialConfig, betaManual, returnHero, onBack, onOpenCreator, onStart, onLang, onInvite } = props;
   const t = appT(lang);
   // Keep the room mounted across creator, lobby, match and rematch. F5 always enters via this same route.
   const [initial] = useState(() => ({ invite: props.invite, name: playerName(t) }));
@@ -172,9 +175,12 @@ export function BattleLobby(props: BattleLobbyProps) {
   const enemies = useMemo(() => resolveEnemies(content), [content]);
   const encounterPresets = useMemo(() => listEncounterPresets(content), [content]);
   const [roster, setRoster] = useState<CharacterDraft[]>(() => listCustomCharacters(undefined, content));
-  const [localConfig, setLocalConfig] = useState<BattleConfig>(
-    () => initialConfig ?? createInitialBattleConfig(content, roster),
-  );
+  const [localConfig, setLocalConfig] = useState<BattleConfig>(() => {
+    if (!returnHero) return initialConfig ?? createInitialBattleConfig(content, roster);
+    if (!initialConfig)
+      return createInitialBattleConfig(content, [returnHero, ...roster.filter((d) => d.id !== returnHero.id)]);
+    return includeSavedHero(initialConfig, returnHero, content, betaManual ?? true);
+  });
   useEffect(() => {
     if (initial.invite) void room.connect(initial.name, initial.invite);
     return () => {
@@ -251,7 +257,11 @@ export function BattleLobby(props: BattleLobbyProps) {
   const [betaHeroLevel, setBetaHeroLevel] = useState<number>();
   const [heroLevel, setHeroLevel] = useState<number | undefined>(undefined);
   // The centre is a non-modal workspace: recruiting must not block either squad or the launch bar.
-  const [drawer, setDrawer] = useState<TeamSide | 'rules' | 'library-alpha' | 'library-beta' | null>(null);
+  const [drawer, setDrawer] = useState<TeamSide | 'rules' | 'library-alpha' | 'library-beta' | null>(() =>
+    returnHero && !localConfig.alpha.some((s) => s.source.kind === 'custom' && s.source.draft.id === returnHero.id)
+      ? 'alpha'
+      : null,
+  );
   const [enemyQuery, setEnemyQuery] = useState('');
   const panelRef = useRef<HTMLElement>(null);
   const opener = useRef<HTMLElement | null>(null);
@@ -277,7 +287,7 @@ export function BattleLobby(props: BattleLobbyProps) {
     if (guest && (drawer === 'alpha' || drawer === 'beta') && drawer !== myTeam) setDrawer(null);
   }, [guest, drawer, myTeam]);
   const autoMatchCycle = useRef(initialConfig ? 0 : 1);
-  const betaManualRef = useRef(Boolean(initialConfig) && !preserveBetaAuto);
+  const betaManualRef = useRef(Boolean(initialConfig) && (betaManual ?? true));
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -311,6 +321,12 @@ export function BattleLobby(props: BattleLobbyProps) {
   const owner = lairOwnerSlot(config, content);
   const ownerPreset = encounterPresets.find((p) => p.id === FIELD_PRESETS[config.arenaId]);
   const budget = useMemo(() => encounterBudget(config, content), [config, content]);
+  const selectedEncounter = encounterPresets.find(
+    (p) =>
+      p.templateIds.length === config.beta.length &&
+      config.beta.every(({ source }, i) => source.kind === 'template' && source.templateId === p.templateIds[i]),
+  );
+  const partyTarget = selectedEncounter?.recommendedLevel;
   const { alpha: alphaCap, beta: betaCap } = arenaCaps(activeArena);
 
   const validation = useMemo(() => validateBattleConfig(config, content), [config, content]);
@@ -352,7 +368,7 @@ export function BattleLobby(props: BattleLobbyProps) {
   const addCustomDraft = (team: TeamSide, d: CharacterDraft) => recruit(team, makeCustomSlot(config, team, d));
   const addArchetype = (team: TeamSide, id: BattleArchetypeId, level?: number, displayName?: string) =>
     recruit(team, makeArchetypeSlot(config, team, id, content, displayName ?? t(`ui.archetype.${id}`), level));
-  const openCreator = () => (lobby ? setCreating(true) : onOpenCreator(config));
+  const openCreator = () => (lobby ? setCreating(true) : onOpenCreator(config, betaManualRef.current));
   useEffect(() => {
     if (match || !lobby) setCreating(false);
   }, [match, lobby]);
@@ -1028,6 +1044,16 @@ export function BattleLobby(props: BattleLobbyProps) {
               <div className="bl-budget" role="status" data-over-budget>
                 <Glyph name="warning" /> {labels.high}: {budget.xp} / {budget.high} {labels.xp}
               </div>
+            )}
+            {config.mode !== 'pvp' && !lobby && partyTarget && levels.some((level) => level < partyTarget) && (
+              <button
+                className="bl-btn bl-btn--ghost"
+                type="button"
+                data-match-party-level={partyTarget}
+                onClick={() => setConfig((c) => matchPartyLevel(c, content, partyTarget))}
+              >
+                {lang === 'ru' ? 'Поднять уровень отряда' : 'Match party level'} · {partyTarget}
+              </button>
             )}
             {!canLaunch ? (
               <div className="bl-launch__errors" role="alert" data-lobby-errors>

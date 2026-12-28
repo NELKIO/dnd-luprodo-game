@@ -10,7 +10,9 @@
  * - Повторный вход того же триггера того же владельца во время его исполнения не срабатывает (собственное лечение
  *   Disciple of Life не запускает её снова).
  */
+
 import { suppressed } from '../combat/antimagic';
+import { isTimeStoppedForOther } from '../combat/timeStop';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import type { EffectContext } from '../effects/context';
 import type { ContentBundle, EventType, Trigger } from '../types/content';
@@ -49,6 +51,8 @@ interface OwnedTrigger {
 function triggersOf(state: GameState, c: Creature, content: ContentBundle): OwnedTrigger[] {
   const out: OwnedTrigger[] = [];
   for (const id of featuresOf(c, content)) {
+    // Replaced by initiative scheduling / damage packet resolution, not turn-boundary statuses.
+    if (['superiorInspiration', 'thiefsReflexes', 'deathStrike'].includes(id)) continue;
     (content.features[id]?.triggers ?? []).forEach((trigger, i) => {
       out.push({ key: `feature:${id}#${i}`, trigger });
     });
@@ -77,7 +81,7 @@ function attackKey(attackId: string, owner: EntityId, key: string): string {
 export function fireTriggers(draft: GameState, session: Session, f: TriggerFire, out: GameEvent[]): number {
   const content = session.content;
   const c = draft.entities[f.who];
-  if (!c || c.life.state === 'dead') return 0;
+  if (!c || c.life.state === 'dead' || isTimeStoppedForOther(draft, f.who)) return 0;
   const los = lineOfSightFn(draft, session.map);
   let fired = 0;
   for (const { key, trigger: t, source, saveAction, slotLevel } of triggersOf(draft, c, content)) {

@@ -579,8 +579,8 @@
   top: calc(var(--overlay-top) + 128px);
 }
 @media (max-width: 640px) {
-  /* Leave a separate row for Chalk and the optional previous path below the initiative rail. */
-  .lp-mobile:has(.lp-battle-tools) .lp-notices {
+  /* Only the expanded chalk palette needs extra space below the rail. */
+  .lp-mobile:has(.lp-chalk) .lp-notices {
     top: calc(var(--overlay-top) + 128px);
   }
 }

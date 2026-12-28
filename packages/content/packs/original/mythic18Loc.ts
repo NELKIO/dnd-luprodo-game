@@ -296,3 +296,19 @@ text(
   'Один дракон против четверых. Зайдите с разных сторон и сближайтесь сразу после огненного выдоха.',
   'One dragon against four heroes. Approach from different sides and close in just as the flames die down.',
 );
+text(
+  'enc',
+  'eclipsePantheonApex',
+  'Пантеон затмения',
+  'Pantheon of the Eclipse',
+  'Два рыцаря держат проход к архиличу. Разведите колдунов по разным флангам, чтобы они не могли прикрывать друг друга контрзаклинаниями.',
+  'Two knights guard the way to the archlich. Draw the warlocks to opposite flanks so they cannot cover each other with Counterspell.',
+);
+text(
+  'enc',
+  'wyrmSovereignCataclysm',
+  'Последний суд Багрового Владыки',
+  'Judgment of the Wyrm Sovereign',
+  'Ледяные великаны сбивают героев с ног, пока три колдуна готовят ловушку. Выманите великанов под огненный выдох дракона.',
+  'Frost giants knock heroes down while three warlocks set their trap. Lure the giants into the wyrm’s fiery breath.',
+);

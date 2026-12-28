@@ -157,6 +157,21 @@ export const CreatureTemplateSchema: z.ZodType<CreatureTemplate> = z.strictObjec
   mysticArcanum: z
     .strictObject({ 6: IdSchema.optional(), 7: IdSchema.optional(), 8: IdSchema.optional(), 9: IdSchema.optional() })
     .optional(),
+  signatureSpells: z
+    .array(IdSchema)
+    .length(2)
+    .refine((xs) => xs[0] !== xs[1])
+    .optional(),
+  epicBoonIds: z
+    .array(IdSchema)
+    .refine((xs) => new Set(xs).size === xs.length)
+    .optional(),
+  irresistibleAbility: z.enum(['str', 'dex']).optional(),
+  energyResistances: z
+    .array(DamageTypeSchema)
+    .length(2)
+    .refine((xs) => xs[0] !== xs[1] && xs.every((t) => !['bludgeoning', 'piercing', 'slashing', 'force'].includes(t)))
+    .optional(),
   spellMastery: z.strictObject({ 1: IdSchema, 2: IdSchema }).optional(),
   preparedSpells: z.array(IdSchema).optional(),
   cr: z.number().min(0).optional(),

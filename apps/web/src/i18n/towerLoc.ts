@@ -1,4 +1,5 @@
 import { SPIRE_BIOMES, type SpireBiome, type TowerBoonId, type TowerLaw } from '@luprodo/game';
+import { MAX_CHARACTER_LEVEL } from '@luprodo/rules';
 import type { Lang } from '../url';
 
 const labels = {
@@ -258,12 +259,12 @@ const boons = {
     ['Phoenix plume', 'Restore all HP and Hit Dice now.'],
   ],
   wisdom: [
-    ['Книга наставника', 'Сразу повысить уровень на 1, до 16.'],
-    ['Mentor’s tome', 'Gain 1 level now, up to level 16.'],
+    ['Книга наставника', `Сразу повысить уровень на 1, до ${MAX_CHARACTER_LEVEL}.`],
+    ['Mentor’s tome', `Gain 1 level now, up to level ${MAX_CHARACTER_LEVEL}.`],
   ],
   crown: [
-    ['Венец ректора', 'Сразу повысить уровень на 2, до 16.'],
-    ['Rector’s crown', 'Gain 2 levels now, up to level 16.'],
+    ['Венец ректора', `Сразу повысить уровень на 2, до ${MAX_CHARACTER_LEVEL}.`],
+    ['Rector’s crown', `Gain 2 levels now, up to level ${MAX_CHARACTER_LEVEL}.`],
   ],
   blessing: [
     ['Благословение шпиля', '+1к4 к атакам и спасброскам на первые 3 раунда боя.'],

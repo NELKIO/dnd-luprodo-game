@@ -12,7 +12,7 @@ import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { ABILITY_KEYS, appContent, portraitUrl, signed } from '../content';
 import { sendSheetRoll, watchDesks } from '../dm/dmChannel';
 import { CAPTIONS, type Caption, type PublicRoll } from '../dm/dmTypes';
-import { creatorLabel as label, relicLabel, spellName } from './creatorLabels';
+import { featureName, creatorLabel as label, relicLabel, spellName } from './creatorLabels';
 import { catalogOf, MAX_LEVEL } from './draftOps';
 import { type SheetAttack, sheetAttacks } from './sheetAttacks';
 import {
@@ -48,6 +48,8 @@ interface Props {
   t: Translate;
   draft: CharacterDraft;
   preview: SheetPreview;
+  previewSheet?: SheetSession | null;
+  onPreview?(sheet: SheetSession): void;
   onClose(): void;
   onLevel(): void;
   onExport(): void;
@@ -259,9 +261,11 @@ function Resources({ t, s, set, limits, preview }: Tracker & { preview: SheetPre
     const used = s.spent[id] ?? [];
     const arc = ([6, 7, 8, 9] as const).find((c) => id === `mysticArcanum${c}`);
     const spell = arc && preview.mysticArcanum?.[arc];
-    const label = circle
-      ? t('ui.creator.circle', { n: roman(circle) })
-      : t(content.resources[id]?.name ?? content.features[id]?.name ?? id);
+    const label = id.startsWith('signature:')
+      ? `${spellName(t, id.slice(10))} · III · ${t.lang === 'ru' ? '1/КО' : '1/SR'}`
+      : circle
+        ? t('ui.creator.circle', { n: roman(circle) })
+        : t(content.resources[id]?.name ?? content.features[id]?.name ?? id);
     const toggle = (index: number) => set(toggleCharge(s, pool, index));
     return (
       <div key={id} className="cc-line tt-pool" data-sheet-pool={id}>
@@ -329,10 +333,16 @@ function Resources({ t, s, set, limits, preview }: Tracker & { preview: SheetPre
           ))}
         </div>
       )}
+      {!!preview.signatureSpells?.length && (
+        <div data-sheet-signatures>
+          <h3>{t('ui.creator.field.signatureSpells')}</h3>
+          {resources.filter((p) => p.id.startsWith('signature:')).map(renderPool)}
+        </div>
+      )}
       {resources.length > 0 && (
         <>
           <h3>{t('ui.sheet.resources')}</h3>
-          {resources.map(renderPool)}
+          {resources.filter((p) => !p.id.startsWith('signature:')).map(renderPool)}
         </>
       )}
     </section>
@@ -703,6 +713,8 @@ export function TabletopSheet({
   t,
   draft,
   preview,
+  previewSheet,
+  onPreview,
   onClose,
   onLevel,
   onExport,
@@ -714,7 +726,7 @@ export function TabletopSheet({
   const content = appContent();
   const limits = useMemo(() => sheetLimits(content, draft, preview), [content, draft, preview]);
   const prep = useMemo(() => dailyPreparation(content, draft), [content, draft]);
-  const [raw, setRaw] = useState(() => sessionFor(limits, readSession(draft.id)));
+  const [raw, setRaw] = useState(() => sessionFor(limits, previewSheet ?? readSession(draft.id)));
   const [stored, setStored] = useState(true);
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const seq = useRef(0);
@@ -724,15 +736,29 @@ export function TabletopSheet({
   };
   const s = useMemo(() => sessionFor(limits, raw), [limits, raw]);
   useEffect(() => {
-    setStored(writeSession(draft.id, s));
-  }, [draft.id, s]);
-  const tracker = { s, limits, t, set: (v: SheetSession) => setRaw(sessionFor(limits, v)) };
+    if (!previewSheet) setStored(writeSession(draft.id, s));
+  }, [draft.id, s, previewSheet]);
+  const tracker = {
+    s,
+    limits,
+    t,
+    set: (v: SheetSession) => {
+      const next = sessionFor(limits, v);
+      setRaw(next);
+      if (previewSheet) onPreview?.(next);
+    },
+  };
   return (
     <article className="tt" aria-label={t('ui.creator.sheet')} data-tabletop>
       <header className="cc-line tt-head">
         <img src={portraitUrl(draft.appearance.portraitId)} alt="" />
         <div>
           <h2>{draft.name}</h2>
+          {preview.epicBoonIds?.map((id) => (
+            <span className="cc-tag cc-tag--gold" key={id} data-sheet-boon={id}>
+              ✦ {featureName(t, id)}
+            </span>
+          ))}
           <small>
             {t(content.classes[draft.classId]?.name ?? draft.classId)} ·{' '}
             {t('ui.creator.levelShort', { level: draft.level })} · {t('ui.creator.stat.ac')} {preview.ac} ·{' '}
@@ -847,7 +873,9 @@ export function TabletopSheet({
                 <p>{draft.notes}</p>
               </div>
             )}
-            <small role="status">{t(stored ? 'ui.sheet.autosave' : 'ui.sheet.volatile')}</small>
+            <small role="status">
+              {t(previewSheet ? 'ui.sheet.preview' : stored ? 'ui.sheet.autosave' : 'ui.sheet.volatile')}
+            </small>
             {share}
             <div className="cc-row">
               <button className="cc-btn" type="button" onClick={onExport} data-sheet-export>

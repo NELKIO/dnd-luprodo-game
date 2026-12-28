@@ -3,8 +3,9 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { loadBundle, PACKS } from '../src';
 
-// Numeric distances, including compound adjectives. Narrative “under your feet” is not a unit.
-const imperialDistance = /(?:\d|\})[\s‑-]*(?:ft|feet|foot|фт|фут(?:ов|а|ах|ами|ы)?)(?!\p{L})/iu;
+// Check translated values, not keys (e.g. the equipment slot `feet`). This also catches
+// spelled-out distances like “two feet” and compounds like “five-foot”.
+const imperialDistance = /(?<!\p{L})(?:ft|feet|foot|фт|фут(?:ов|а|ах|ами|ы)?)(?!\p{L})/iu;
 
 function allStrings(value: unknown, path = '$'): { path: string; value: string }[] {
   if (typeof value === 'string') return [{ path, value }];
@@ -17,6 +18,11 @@ function json(path: string): unknown {
 }
 
 describe('metric localisation guard', () => {
+  it('catches compact, hyphenated, interpolated and spelled-out distances', () => {
+    for (const text of ['5ft', 'five-foot', 'two feet', '{n} фт', 'один фут', 'два фута', '10 футов'])
+      expect(text).toMatch(imperialDistance);
+    for (const text of ['Footwear', 'swift', 'полметра']) expect(text).not.toMatch(imperialDistance);
+  });
   it('ships the same keys in both languages for content, UI and hub', () => {
     const { loc } = loadBundle(Object.keys(PACKS));
     expect(Object.keys(loc.en).sort()).toEqual(Object.keys(loc.ru).sort());

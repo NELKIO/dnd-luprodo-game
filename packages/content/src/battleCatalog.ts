@@ -389,4 +389,34 @@ export const ENCOUNTER_PRESETS: readonly EncounterPresetMeta[] = [
     tier: 'epic',
     templateIds: ['ancientMagmaWyrm'],
   },
+  // Four heroes, one legendary pool: 39,800 / 42,800 and 47,800 / 52,800 XP (Moderate).
+  {
+    id: 'eclipsePantheonApex',
+    nameKey: 'ui.lobby.enc.eclipsePantheonApex',
+    recommendedLevel: 19,
+    partySize: 4,
+    tier: 'epic',
+    templateIds: [
+      'eclipseArchlich',
+      'astralDreadKnight',
+      'astralDreadKnight',
+      'eclipseGrandWarlock',
+      'eclipseGrandWarlock',
+    ],
+  },
+  {
+    id: 'wyrmSovereignCataclysm',
+    nameKey: 'ui.lobby.enc.wyrmSovereignCataclysm',
+    recommendedLevel: 20,
+    partySize: 4,
+    tier: 'epic',
+    templateIds: [
+      'ancientMagmaWyrm',
+      'frostGiantJarlkyn',
+      'frostGiantJarlkyn',
+      'eclipseGrandWarlock',
+      'eclipseGrandWarlock',
+      'eclipseGrandWarlock',
+    ],
+  },
 ] as const;

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 // A tiny pixel alphabet keeps the sign sharp at 450p, without DOM, fonts or a shared texture.
 const glyphs: Record<string, number[]> = {
   Р: [14, 9, 9, 14, 8, 8, 8],
+  R: [14, 9, 9, 14, 12, 10, 9],
   '·': [0, 0, 0, 6, 6, 0, 0],
   0: [6, 9, 9, 9, 9, 9, 6],
   1: [2, 6, 2, 2, 2, 2, 7],
@@ -100,6 +101,9 @@ export function fieldTelegraphs(root: THREE.Group, session: GameSession) {
   ring.visible = label.visible = false;
   root.add(ring, label);
   let atlas: THREE.DataTexture | undefined;
+  const roundGlyph = () =>
+    typeof document !== 'undefined' && /^en(?:-|$)/i.test(document.documentElement?.lang ?? '') ? 'R' : 'Р';
+  let prefix = roundGlyph();
   // Reuse buffers across seeks and impacts; grow only for unusually large custom patterns.
   let buffer: THREE.InstancedBufferAttribute;
   let kinds: THREE.InstancedBufferAttribute;
@@ -133,7 +137,8 @@ export function fieldTelegraphs(root: THREE.Group, session: GameSession) {
     atlas = undefined;
     ring.visible = label.visible = zones.size > 0;
     const list = [...zones.values()];
-    const names = list.map(({ warning: w }) => `Р${w.dueRound} · 20`);
+    prefix = roundGlyph();
+    const names = list.map(({ warning: w }) => `${prefix}${w.dueRound} · 20`);
     label.userData.names = names;
     ring.userData.ids = [...zones.keys()];
     labelMat.uniforms.atlas = { value: null };
@@ -194,7 +199,7 @@ export function fieldTelegraphs(root: THREE.Group, session: GameSession) {
           changed = true;
         }
       }
-      if (changed) rebuild();
+      if (changed || (atlas && prefix !== roundGlyph())) rebuild();
       else if (animate) place();
     },
     dispose() {

@@ -2,13 +2,14 @@ import {
   type Ability,
   type ContentBundle,
   checkFeatPrerequisite,
-  FEAT_ABILITY_OPTIONS,
   featuresOf,
   type GameState,
   INVOCATION_MIN_LEVEL,
   INVOCATION_PREREQUISITE,
   mysticArcanumOptions,
+  signatureSpellOptions,
 } from '@luprodo/rules';
+import { featAbilitiesFor } from '../creator/catalog';
 import { levelUpTo } from './common';
 
 /** A level can grant automatic features without offering another ASI. */
@@ -21,9 +22,13 @@ export function levelChoices(s: GameState, content: ContentBundle, id: string) {
   const levels = [...def.levels, ...(sub?.levels ?? [])].filter((l) => l.level === cl.level + 1);
   const choices = levels.flatMap((l) => l.choices ?? []);
   const existing = new Set(featuresOf(c, content));
-  const slot = choices.find((ch) => ch.c === 'feature' && ch.id === 'feat');
-  const pool = slot?.c === 'feature' ? (content.lists[slot.from]?.items ?? []) : [];
-  const feats = pool.flatMap((featId) => {
+  const slot = choices.find((ch) => ch.c === 'feature' && (ch.id === 'feat' || ch.id === 'epicBoon'));
+  const pool = new Set(slot?.c === 'feature' ? (content.lists[slot.from]?.items ?? []) : []);
+  if (cl.level === 18) {
+    for (const id of content.lists.levelFourFeats?.items ?? []) pool.add(id);
+    for (const feat of Object.values(content.features)) if (feat.category === 'epicBoon') pool.add(feat.id);
+  }
+  const feats = [...pool].flatMap((featId) => {
     const feat = content.features[featId];
     if (
       !feat ||
@@ -40,11 +45,20 @@ export function levelChoices(s: GameState, content: ContentBundle, id: string) {
       })
     )
       return [];
-    const abilities: Ability[] = (FEAT_ABILITY_OPTIONS[featId] ?? []).filter(
+    const abilities: Ability[] = featAbilitiesFor(content, featId).filter(
       (a) => featId !== 'resilient' || !c.proficiencies.saves.includes(a),
     );
     if (featId === 'resilient' && !abilities.length) return [];
-    return [{ id: featId, name: feat.name, description: feat.description, abilities }];
+    return [
+      {
+        id: featId,
+        name: feat.name,
+        description: feat.description,
+        abilities,
+        category: feat.category,
+        abilityCap: feat.category === 'epicBoon' ? 30 : 20,
+      },
+    ];
   });
   const arcanum = choices.find((ch) => ch.c === 'mysticArcanum');
   const mysticArcanum = arcanum && {
@@ -96,7 +110,9 @@ export function levelChoices(s: GameState, content: ContentBundle, id: string) {
     invocations,
     grants,
     feats,
-    asi: pool.includes('asi') || choices.some((ch) => ch.c === 'abilityScoreImprovement'),
+    signatureOptions:
+      cl.classId === 'wizard' && cl.level === 19 ? signatureSpellOptions(content, c.spellbook ?? []) : undefined,
+    asi: pool.has('asi') || choices.some((ch) => ch.c === 'abilityScoreImprovement'),
     auto: choices.some(
       (ch) =>
         ch !== slot &&

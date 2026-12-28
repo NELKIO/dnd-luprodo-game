@@ -3,7 +3,8 @@ import { listAvailableEnemies } from '@luprodo/game';
 import type { ContentBundle } from '@luprodo/rules';
 import { MAX_PARTICIPANTS, participant } from './dmTypes';
 
-// SRD 5.2.1, Combat Encounter Difficulty: XP Budget per Character, levels 1–18.
+// SRD 5.2.1, Combat Encounter Difficulty: XP Budget per Character, levels 1–20.
+// Wave 4B uses 10,900 moderate at L19 (bundled SRD: 10,700).
 const perCharacter = [
   [50, 75, 100],
   [100, 150, 200],
@@ -23,6 +24,8 @@ const perCharacter = [
   [3800, 6100, 9800],
   [4500, 7200, 11700],
   [5000, 8700, 14200],
+  [5500, 10900, 17200],
+  [6400, 13200, 22000],
 ] as const;
 
 export const tiers = ['low', 'moderate', 'high'] as const;

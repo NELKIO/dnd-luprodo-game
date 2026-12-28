@@ -30,6 +30,7 @@
  */
 
 import { inNullField } from '../combat/antimagic';
+import { isTimeStoppedForOther } from '../combat/timeStop';
 import type { EvalEvent } from '../conditions/evaluate';
 import { evaluateCondition } from '../conditions/evaluate';
 import { relationOf } from '../conditions/predicates';
@@ -48,6 +49,7 @@ import type { ContentBundle, Effect, PipelineWindow, ReactionDef } from '../type
 import type { EntityId, ReactionId, Subject } from '../types/core';
 import type { GameEvent, RollBreakdown } from '../types/events';
 import type { Creature, GameState, ReactionPrompt } from '../types/state';
+import { apexRoll, endNightSpirit, freeMetamagic, recallSlot, wishBacklash } from './apex';
 import { capReaction } from './capstones14';
 import { addUsage, canPay, ECONOMY, reactionsOf, spend, usageOf } from './economy';
 import { isFlurryHarmFree } from './paths11';
@@ -143,16 +145,25 @@ function inScope(state: GameState, session: Session, def: ReactionDef, c: Creatu
 }
 
 /** Варианты ячеек для цены `chosenSlot` (круги по возрастанию) или `undefined`, если выбора нет. */
-function slotOptions(def: ReactionDef, c: Creature, content: ContentBundle): string[] | undefined {
+function freeSignature(def: ReactionDef, c: Creature, content: ContentBundle) {
+  return (
+    c.signatureSpells?.includes(String(def.id)) &&
+    minSlotLevel(def, content) === 3 &&
+    !usageOf(c, 'shortRest', `signature:${def.id}`)
+  );
+}
+function slotOptions(def: ReactionDef, c: Creature, content: ContentBundle, spent = false): string[] | undefined {
   const cost = def.cost.find((x) => x.level === 'chosenSlot');
   const hellishSlotFallback = !cost && def.id === 'hellishRebuke' && (c.resources.hellishRebuke?.current ?? 0) < 1;
   if (!cost && !hellishSlotFallback) return undefined;
   const r = c.resources[cost?.res ?? 'spellSlot'];
   const min = minSlotLevel(def, content);
   const amount = cost?.amount ?? 1;
-  const out: string[] = [];
+  const free = freeSignature(def, c, content);
+  const out: string[] = free ? ['3'] : [];
+  if (free && spent) return out;
   (r?.byLevel ?? []).forEach((n, i) => {
-    if (i + 1 >= min && n >= amount) out.push(String(i + 1));
+    if (i + 1 >= min && (!free || i + 1 !== 3) && n >= amount) out.push(String(i + 1));
   });
   return out;
 }
@@ -171,7 +182,7 @@ function eligible(
   ctx: WindowContext,
 ): boolean {
   const content = session.content;
-  if (state.combat?.extraTurns && state.combat.extraTurns.actorId !== c.id) return false;
+  if (isTimeStoppedForOther(state, c.id)) return false;
   const inspiration = def.id === 'bardicInspiration';
   if (c.life.state !== 'alive' && !(inspiration && c.life.state === 'downed' && ctx.roll?.kind === 'deathSave'))
     return false;
@@ -217,14 +228,15 @@ function eligible(
           globeBlocksSpell(state, c.pos, recipient.pos, minSlotLevel(def, content)))))
   )
     return false;
+  const beastCasting = spellReaction && hasBeastSpells(c, content, content.actions[def.id]?.spell);
   if (
     spellReaction &&
-    ((c.statuses.some((s) => s.statusId === 'wildShape') && !hasBeastSpells(c, content)) ||
+    ((c.statuses.some((s) => s.statusId === 'wildShape') && !beastCasting) ||
       collectModifiers(state, c.id, content).some(
         (a) =>
           a.mod.m === 'block' &&
           a.mod.what === 'spellcasting' &&
-          !(a.source.kind === 'status' && a.source.id === 'wildShape' && hasBeastSpells(c, content)),
+          !(a.source.kind === 'status' && a.source.id === 'wildShape' && beastCasting),
       ))
   )
     return false;
@@ -245,6 +257,8 @@ function eligible(
     !canPay(state, c, 'hellishRebuke', 1) &&
     !(turn?.actorId === c.id && turn.spellSlotSpentThisTurn);
   for (const cost of def.cost) {
+    if (cost.res === 'sorceryPoints' && turn?.actorId === c.id && freeMetamagic(c, def)) continue;
+    if (cost.res === 'spellSlot' && freeSignature(def, c, content)) continue;
     if (hellishUseSlot && cost.res === 'hellishRebuke') continue;
     if (cost.res === 'focus' && isFlurryHarmFree(state, c, def, ctx)) continue;
     if (
@@ -285,13 +299,28 @@ function payAndRun(
   option: string | undefined,
   out: GameEvent[],
 ): void {
-  const level = option !== undefined && Number.isFinite(Number(option)) ? Number(option) : undefined;
+  const level =
+    option !== undefined && Number.isFinite(Number(option))
+      ? Number(option)
+      : c.signatureSpells?.includes(String(def.id))
+        ? 3
+        : undefined;
   const turn = draft.combat?.turn;
   const hellishUseSlot = def.id === 'hellishRebuke' && !canPay(draft, c, 'hellishRebuke', 1);
   const payOnSuccess = def.id === 'psiBolsteredKnack' || def.id === 'tacticalMind' || def.id === 'peerlessSkill';
   const spellBreaker = def.id === 'counterspell' && c.features.includes('spellBreaker');
+  const signature = level === 3 && freeSignature(def, c, session.content);
+  if (signature) addUsage(c, 'shortRest', `signature:${def.id}`);
+  const recalled =
+    signature ||
+    (def.cost.some((cost) => cost.res === 'spellSlot') &&
+      def.id !== 'hurlThroughHell' &&
+      recallSlot(c, draft, level ?? minSlotLevel(def, session.content)));
+  const freeMeta = turn?.actorId === c.id && def.cost.some((x) => x.res === 'sorceryPoints') && freeMetamagic(c, def);
+  if (freeMeta) addUsage(c, 'turn', 'arcaneApotheosis');
   for (const cost of def.cost) {
-    if (payOnSuccess || (spellBreaker && cost.res === 'spellSlot')) continue;
+    if (freeMeta && cost.res === 'sorceryPoints') continue;
+    if (payOnSuccess || ((spellBreaker || recalled) && cost.res === 'spellSlot')) continue;
     if (cost.res === 'focus' && isFlurryHarmFree(draft, c, def, ctx)) continue;
     if (hellishUseSlot && cost.res === 'hellishRebuke') {
       spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
@@ -327,16 +356,14 @@ function payAndRun(
       roles: { self: c.id, source: inspiration.sourceId },
     });
   const effects =
-    def.id === 'counterspell' && ctx.slotLevel === 9
-      ? def.do.map((fx): Effect => (fx.e === 'save' ? { ...fx, dc: 19 } : fx))
-      : typeof die === 'string'
-        ? def.do.map((fx): Effect => {
-            if (fx.e === 'adjustRoll')
-              return { ...fx, add: def.id === 'valorDefense' ? { mul: [{ dice: die }, -1] } : { dice: die } };
-            if (fx.e === 'damage') return { ...fx, amount: { dice: die } };
-            return fx;
-          })
-        : def.do;
+    typeof die === 'string'
+      ? def.do.map((fx): Effect => {
+          if (fx.e === 'adjustRoll')
+            return { ...fx, add: def.id === 'valorDefense' ? { mul: [{ dice: die }, -1] } : { dice: die } };
+          if (fx.e === 'damage') return { ...fx, amount: { dice: die } };
+          return fx;
+        })
+      : def.do;
   runEffects(
     draft,
     session,
@@ -355,8 +382,9 @@ function payAndRun(
     out,
     ctx.roll ? { roll: ctx.roll } : undefined,
   );
+  if (def.cost.some((x) => x.res === ECONOMY.reaction)) endNightSpirit(draft, c, session.content, out);
   if (def.id === 'deflectAttacks') ctx.deflected = true;
-  if (spellBreaker && ctx.interrupted) {
+  if (spellBreaker && !recalled && ctx.interrupted) {
     spend(draft, c.id, 'spellSlot', 1, level ?? minSlotLevel(def, session.content), out);
     if (turn?.actorId === c.id) turn.spellSlotSpentThisTurn = true;
   }
@@ -385,6 +413,7 @@ function payAndRun(
     def.id === 'hellishRebuke';
   if (isSpellReaction) {
     const usedSlot = level ?? (def.id === 'hellishRebuke' ? 2 : (actionDef?.spell?.level ?? def.minSlotLevel ?? 1));
+    wishBacklash(draft, session, c, usedSlot, out);
     fireTriggers(
       draft,
       session,
@@ -400,7 +429,7 @@ function payAndRun(
         event: {
           action: actionDef?.id ?? String(def.id),
           slotLevel: usedSlot,
-          spentSlot: hellishUseSlot || def.cost.some((cost) => cost.res === 'spellSlot'),
+          spentSlot: hellishUseSlot || (!recalled && def.cost.some((cost) => cost.res === 'spellSlot')),
         },
         ctx: { slotLevel: usedSlot },
       },
@@ -505,7 +534,8 @@ function windowPass(
       if (policy === 'off') continue;
       const roles = rolesFor(c.id, ctx);
       if (!eligible(draft, session, def, c, roles, ctx)) continue;
-      const options = slotOptions(def, c, content);
+      const turn = draft.combat?.turn;
+      const options = slotOptions(def, c, content, turn?.actorId === id && turn.spellSlotSpentThisTurn);
       if (options && options.length === 0) continue;
       let option = options?.[0];
       if (!missile && def.usefulness === 'changesOutcome' && !useful(draft, session, def, c, roles, ctx, option))
@@ -595,5 +625,6 @@ export function adjustRoll(
 export function afterRollWindow(draft: GameState, session: Session, ctx: WindowContext, out: GameEvent[]): void {
   const before = JSON.stringify(ctx.roll);
   openWindowIn(draft, session, 'afterRoll', ctx, out);
+  if (ctx.roll) apexRoll(draft, session, ctx.roll, out);
   if (ctx.roll && JSON.stringify(ctx.roll) !== before) emit(draft, out, { t: 'roll', roll: cloneState(ctx.roll) });
 }

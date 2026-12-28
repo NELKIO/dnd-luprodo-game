@@ -1,4 +1,5 @@
 import type { BattleConfig } from '@luprodo/game';
+import { MAX_CHARACTER_LEVEL } from '@luprodo/rules';
 import { Glyph, type Translate } from '@luprodo/ui';
 import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -46,7 +47,7 @@ function Options({
     </label>
   );
 }
-const levels = Array.from({ length: 18 }, (_, i) => String(i + 1));
+const levels = Array.from({ length: MAX_CHARACTER_LEVEL }, (_, i) => String(i + 1));
 
 export function EncounterPanel({
   t,

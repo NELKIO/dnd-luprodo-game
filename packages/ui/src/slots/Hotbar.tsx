@@ -5,7 +5,17 @@
  * «Конец хода», слева (bg3) — компактный портрет активного персонажа.
  */
 import type { GameSession, HotbarSlotVM, HotbarTabId, HotbarVM } from '@luprodo/game';
-import { type CSSProperties, memo, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  memo,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { summonIconFor } from '../art';
 import { allowEndTurn } from '../combatSafety';
 import { ArtIcon, PortraitImg } from '../components/Art';
@@ -37,7 +47,7 @@ const ECONOMY_GLYPH: Partial<Record<HotbarSlotVM['economy'], GlyphName>> = {
   reaction: 'reaction',
 };
 
-type TabSel = HotbarTabId | 'all';
+type TabSel = HotbarTabId | 'all' | 'core';
 
 type UsesWithLeft = { current?: number; max?: number; left?: number };
 
@@ -110,6 +120,17 @@ export function stackHotbarSlots(slots: readonly HotbarSlotVM[]): HotbarSlotVM[]
   });
 }
 
+/** Clamp the open picker in viewport pixels, then convert the correction back to HUD coordinates. */
+function fitDrawer(slot: HTMLElement) {
+  const drawer = slot.querySelector<HTMLElement>('.lp-slot__drawer');
+  if (!drawer) return;
+  drawer.style.removeProperty('--drawer-shift');
+  const box = drawer.getBoundingClientRect();
+  if (!box.width || !drawer.offsetWidth) return;
+  const shift = Math.max(8 - box.left, Math.min(0, document.documentElement.clientWidth - 8 - box.right));
+  if (shift) drawer.style.setProperty('--drawer-shift', `${(shift * drawer.offsetWidth) / box.width}px`);
+}
+
 const SlotButton = memo(function SlotButton(props: {
   s: HotbarSlotVM;
   actor: string;
@@ -159,6 +180,7 @@ const SlotButton = memo(function SlotButton(props: {
       data-slot-row={props.row}
       onPointerEnter={(event) => {
         if (event.pointerType === 'touch') return;
+        if (hasDrawer && !mobile) fitDrawer(event.currentTarget);
         hoverRef.current = true;
         setPreview(s.costs);
       }}
@@ -170,6 +192,7 @@ const SlotButton = memo(function SlotButton(props: {
       <button
         type="button"
         className={cls}
+        data-action={s.choice.action}
         aria-label={usesLabel ? `${label} · ${usesLabel}` : label}
         title={usesLabel}
         aria-disabled={!s.enabled}
@@ -191,6 +214,10 @@ const SlotButton = memo(function SlotButton(props: {
           session.input.beginAction(s.choice, props.actor);
         }}
         {...tip}
+        onFocus={(event) => {
+          if (hasDrawer && !mobile && event.currentTarget.parentElement) fitDrawer(event.currentTarget.parentElement);
+          tip.onFocus?.(event);
+        }}
       >
         <ArtIcon icon={s.icon} kind={s.choice.action} label={name} />
         {props.hotkey && <kbd className="lp-slot__key">{props.hotkey}</kbd>}
@@ -450,11 +477,20 @@ function ActionGrid({
   bar: HotbarVM;
   columns: number;
 }) {
-  const { store, mobile } = useUi();
+  const { store, mobile, pushToast } = useUi();
+  const storageWarning = useRef(false);
+  const persist = useCallback(
+    (next: ReturnType<typeof loadBar>) => {
+      const saved = saveBar(identity, next);
+      if (!saved && !storageWarning.current) pushToast({ tone: 'warn', text: { key: 'ui.hud.layoutTemporary' } });
+      storageWarning.current = !saved;
+    },
+    [identity, pushToast],
+  );
   const [expanded, expand] = useState(false);
   const t = useT();
   const [layout, setLayout] = useState(() => loadBar(identity));
-  const [tab, setTab] = useState<TabSel>('all');
+  const [tab, setTab] = useState<TabSel>(() => (layout.order ? 'all' : 'core'));
   const [requested, setPage] = useState(0);
   const editing = !layout.locked && (!mobile || expanded);
   const tabs = useMemo(
@@ -471,26 +507,37 @@ function ActionGrid({
       }),
     [bar],
   );
-  const current = tabs.find((x) => x.id === tab);
+  const hasCore = tabs.some((group) => group.slots.some((slot) => slot.core));
+  const categories: TabSel[] = [...(hasCore ? ['core' as const] : []), 'all', ...tabs.map((x) => x.id)];
+  const selected = !editing && categories.includes(tab) ? tab : 'all';
+  const labelFor = (id: TabSel) =>
+    id === 'core' ? t('ui.hud.tab.core') : id === 'all' ? t('ui.hud.tab.all') : t(tabs.find((x) => x.id === id)?.label);
+  const current = tabs.find((x) => x.id === selected);
   const { page, pages, main, utility, order, displayRows } = useMemo(() => {
     const all = tabs.flatMap((x) => x.slots);
     const order = arrangeBar(
       [...all.filter((x) => x.tier === 'urgent'), ...all.filter((x) => x.tier !== 'urgent')],
       layout.order,
     );
-    const visible = current ? { main: current.slots.map((s) => s.id), utility: [] } : order;
+    const coreIds = new Set(all.filter((s) => s.core || s.tier === 'urgent').map((s) => s.id));
+    const visible =
+      selected === 'core'
+        ? { main: [...order.main, ...order.utility].filter((id): id is string => !!id && coreIds.has(id)), utility: [] }
+        : current
+          ? { main: current.slots.map((s) => s.id), utility: [] }
+          : order;
     const displayRows = resolveBarRows(layout, all, visible, columns);
     const size = mobile ? Math.max(visible.main.length, 1) : columns * displayRows;
     return { ...barPage(all, visible, size, requested), order, displayRows };
-  }, [columns, current, layout, requested, tabs, mobile]);
+  }, [columns, current, layout, requested, tabs, mobile, selected]);
 
   // Remember new actions once slotted, without writing on hover, charge or targeting updates.
   useEffect(() => {
     if (!layout.order || layout.order === order) return;
     const next = { ...layout, order };
     setLayout(next);
-    saveBar(identity, next);
-  }, [identity, layout, order]);
+    persist(next);
+  }, [persist, layout, order]);
 
   useLayoutEffect(() => {
     store.hotbar = { actor, cells: main };
@@ -503,9 +550,9 @@ function ActionGrid({
     const next = editBar(layout, change);
     if (next === layout) return;
     setLayout(next);
-    saveBar(identity, next);
+    persist(next);
     if (change.type === 'reset' || tab !== 'all') {
-      setTab('all');
+      setTab(change.type === 'reset' ? 'core' : 'all');
       setPage(0);
     } else if (change.type === 'rows' && next.rows !== null) {
       setPage(Math.floor((page * displayRows) / next.rows));
@@ -514,7 +561,6 @@ function ActionGrid({
   if (mobile) {
     const close = () => {
       expand(false);
-      setTab('all');
     };
     return (
       <div className={`lp-hand-actions ${expanded ? 'is-open' : ''}`}>
@@ -534,16 +580,17 @@ function ActionGrid({
               </>
             ) : (
               <div className="lp-hotbar__tabs" role="tablist">
-                {(['all', ...tabs.map((x) => x.id)] as TabSel[]).map((id) => (
+                {categories.map((id) => (
                   <button
                     key={id}
                     type="button"
                     role="tab"
-                    className={`lp-tab ${tab === id ? 'is-active' : ''}`}
-                    aria-selected={tab === id}
+                    className={`lp-tab ${selected === id ? 'is-active' : ''}`}
+                    data-hud-tab={id}
+                    aria-selected={selected === id}
                     onClick={() => setTab(id)}
                   >
-                    {id === 'all' ? t('ui.hud.tab.all') : t(tabs.find((x) => x.id === id)?.label)}
+                    {labelFor(id)}
                   </button>
                 ))}
               </div>
@@ -633,13 +680,14 @@ function ActionGrid({
           </div>
         ) : (
           <div className="lp-hotbar__tabs" role="tablist">
-            {(['all', ...tabs.map((x) => x.id)] as TabSel[]).map((id) => {
-              const active = (current?.id ?? 'all') === id;
+            {categories.map((id) => {
+              const active = selected === id;
               return (
                 <button
                   key={id}
                   type="button"
                   role="tab"
+                  data-hud-tab={id}
                   aria-selected={active}
                   className={`lp-tab ${active ? 'is-active' : ''}`}
                   onClick={() => {
@@ -647,7 +695,7 @@ function ActionGrid({
                     setPage(0);
                   }}
                 >
-                  {id === 'all' ? t('ui.hud.tab.all') : t(tabs.find((x) => x.id === id)?.label)}
+                  {labelFor(id)}
                 </button>
               );
             })}

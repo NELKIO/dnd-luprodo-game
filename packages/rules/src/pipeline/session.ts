@@ -117,6 +117,7 @@ export interface Session {
     halveDamage?: boolean;
     reduceDamage?: number;
     buffer?: { type: DamageType; amount: number; parts: DamagePart[] }[];
+    sneakAttack?: boolean;
     cunningStrike?: import('./rogue14').CunningStrikePacket;
   };
   /** `seq` событий, уже разобранных `afterEvents` (вложенные `runEffects` не разбирают их повторно). */

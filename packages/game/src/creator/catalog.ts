@@ -2,6 +2,8 @@ import {
   ABILITIES,
   type Ability,
   type ActionId,
+  BOON_ABILITY_OPTIONS,
+  BOON_ENERGIES,
   type Choice,
   type ClassDef,
   type ContentBundle,
@@ -9,6 +11,7 @@ import {
   collectModifiers,
   compileMap,
   createInitialState,
+  type DamageType,
   evaluateValue,
   FEAT_ABILITY_OPTIONS,
   FEAT_PREREQUISITES,
@@ -20,6 +23,7 @@ import {
   SKILL_ABILITY,
   type Skill,
   savantOptions,
+  signatureSpellOptions,
   spellMasteryOptions,
   type WeaponFilter,
   WIZARD_PREPARED,
@@ -104,6 +108,8 @@ export interface FeatSlotSelection {
 
 export interface ResolvedFeatSlot {
   level: number;
+  options: string[];
+  abilityCap: number;
   featId?: string;
   featAbility?: Ability;
   featAbilities: Ability[];
@@ -135,6 +141,9 @@ export interface LevelSelections {
   spells?: ActionId[];
   mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
   spellMastery?: Record<1 | 2, ActionId>;
+  signatureSpells?: ActionId[];
+  energyResistances?: DamageType[];
+  boonExpertise?: Skill;
   /** Wizard only. Omitted on legacy drafts; an explicit empty list prepares nothing. */
   preparedSpells?: ActionId[];
   savantSpells?: ActionId[];
@@ -179,6 +188,23 @@ export function wizardMastery(content: ContentBundle, book: string[], selected?:
   return { options, selected: first && second ? { 1: first, 2: second } : undefined };
 }
 
+export function featAbilitiesFor(content: ContentBundle, id: string): Ability[] {
+  const feat = content.features[id];
+  return [
+    ...(feat?.abilityOptions ??
+      BOON_ABILITY_OPTIONS[id] ??
+      FEAT_ABILITY_OPTIONS[id] ??
+      (feat?.category === 'epicBoon' ? ABILITIES : [])),
+  ];
+}
+
+export function wizardSignatures(content: ContentBundle, book: string[], selected?: string[]) {
+  const options = signatureSpellOptions(content, book);
+  return unique([...(selected ?? []), 'fireball', 'counterspell', ...options])
+    .filter((id) => options.includes(id))
+    .slice(0, 2);
+}
+
 function resolveFeatures(
   content: ContentBundle,
   level: number,
@@ -198,10 +224,19 @@ function resolveFeatures(
     };
   };
   const grantedFeatureIds = new Set(grants.flatMap((g) => ('feature' in g ? [g.feature] : [])));
-  const feats = pool('feat').options;
-  const featLevels = unique(
-    levels.filter((l) => l.choices?.some((c) => c.c === 'feature' && c.id === 'feat')).map((l) => l.level),
-  ).sort((a, b) => a - b);
+  const epicBoons =
+    level >= 19
+      ? Object.values(content.features)
+          .filter((f) => f.category === 'epicBoon')
+          .map((f) => f.id)
+      : [];
+  const feats = unique([...pool('feat').options, ...pool('epicBoon').options, ...epicBoons]);
+  const featLevels = unique([
+    ...levels
+      .filter((l) => l.choices?.some((c) => c.c === 'feature' && (c.id === 'feat' || c.id === 'epicBoon')))
+      .map((l) => l.level),
+    ...(level >= 19 ? [19] : []),
+  ]).sort((a, b) => a - b);
   const { options: fightingStyles, limit: fightingStyleLimit } = pool('fightingStyle');
   const divineOrders = pool('divineOrder').options;
   const primalOrders = pool('primalOrder').options;
@@ -225,11 +260,12 @@ function resolveFeatures(
       slotLevel === 4
         ? { featId: d.featId, featAbility: d.featAbility, asiBonuses: d.asiBonuses }
         : d.extraFeats?.[slotLevel];
-    const slotFeatId = raw?.featId && feats.includes(raw.featId) ? raw.featId : undefined;
+    const options = feats.filter(
+      (id) => slotLevel >= (content.features[id]?.minLevel ?? 1) && (slotLevel >= 19 || !epicBoons.includes(id)),
+    );
+    const slotFeatId = raw?.featId && options.includes(raw.featId) ? raw.featId : undefined;
     const slotFeatAbilities = slotFeatId
-      ? [...(FEAT_ABILITY_OPTIONS[slotFeatId] ?? [])].filter(
-          (ab) => slotFeatId !== 'resilient' || !classSaves.includes(ab),
-        )
+      ? featAbilitiesFor(content, slotFeatId).filter((ab) => slotFeatId !== 'resilient' || !classSaves.includes(ab))
       : [];
     const slotFeatAbility =
       raw?.featAbility && slotFeatAbilities.includes(raw.featAbility)
@@ -243,6 +279,8 @@ function resolveFeatures(
           : slotFeatAbilities[0];
     return {
       level: slotLevel,
+      options,
+      abilityCap: slotFeatId && epicBoons.includes(slotFeatId) ? 30 : 20,
       ...(slotFeatId ? { featId: slotFeatId } : {}),
       ...(slotFeatAbility ? { featAbility: slotFeatAbility } : {}),
       featAbilities: slotFeatAbilities,
@@ -306,6 +344,8 @@ function resolveFeatures(
   return {
     features,
     feats,
+    epicBoons,
+    energyOptions: BOON_ENERGIES,
     featLevels,
     featSlots,
     fightingStyles,
@@ -512,7 +552,9 @@ export function levelOptions(
   const masteryChoice = choices.some((ch) => ch.c === 'spellMastery')
     ? wizardMastery(content, fullBook, d.spellMastery)
     : undefined;
-  const mastered = Object.values(masteryChoice?.selected ?? {});
+  const signatureOptions = cls.id === 'wizard' && level >= 20 ? signatureSpellOptions(content, fullBook) : undefined;
+  const signatureSpells = signatureOptions ? pickMany(signatureOptions, d.signatureSpells ?? [], 2) : undefined;
+  const mastered = [...Object.values(masteryChoice?.selected ?? {}), ...(signatureSpells ?? [])];
   const preparationOptions = preparedSpellLimit
     ? fullBook.filter((id) => !alwaysPreparedSpells.includes(id) && !mastered.includes(id))
     : [];
@@ -549,6 +591,9 @@ export function levelOptions(
     ...resolved,
     arcanumChoices,
     mysticArcanum,
+    signatureOptions,
+    signatureSpells,
+    boonExpertiseOptions: skills.filter((s) => !expertiseSkills.includes(s)),
     masteryOptions: masteryChoice?.options,
     spellMastery: masteryChoice?.selected,
     fixedSkills,
@@ -602,6 +647,8 @@ export function getCreatorCatalog(content: ContentBundle) {
       .filter(([id]) => content.features[id])
       .map(([id, options]) => [id, [...options]]),
   );
+  const epicBoons = Object.values(content.features).filter((f) => f.category === 'epicBoon');
+  for (const boon of epicBoons) featAbilityOptions[boon.id] = featAbilitiesFor(content, boon.id);
   const byClass = <T>(fn: (cls: ClassDef) => T): Record<string, T> =>
     Object.fromEntries(classes.map((c) => [c.id, fn(c)]));
   const levelsByClass = byClass((c) =>
@@ -619,6 +666,8 @@ export function getCreatorCatalog(content: ContentBundle) {
   return {
     classes,
     feats: featureList('levelFourFeats'),
+    epicBoons,
+    energyOptions: BOON_ENERGIES,
     featAbilityOptions,
     featPrerequisites: FEAT_PREREQUISITES,
     originFeats: featureList('originFeats'),

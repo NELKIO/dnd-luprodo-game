@@ -149,6 +149,7 @@ export function HoverPreview(props: SlotProps) {
     right: number;
     top: number;
     bottom: number;
+    initiativeBottom: number;
   } | null>(null);
 
   // Measure on resize, not after every pointer sample. A live camera frame
@@ -156,7 +157,9 @@ export function HoverPreview(props: SlotProps) {
   useLayoutEffect(() => {
     const parent = card?.parentElement;
     if (!card || !parent) return;
-    const party = mobile ? null : card.closest('.lp-ui')?.querySelector('.lp-party');
+    const hud = card.closest('.lp-ui');
+    const party = mobile ? null : hud?.querySelector('.lp-party');
+    const initiative = hud?.querySelector('.lp-initiative-wrap');
     const measure = () => {
       const pr = parent.getBoundingClientRect();
       const s = scale > 0 ? scale : 1;
@@ -170,6 +173,7 @@ export function HoverPreview(props: SlotProps) {
         right: p ? (p.right - pr.left) / s + HOVER_PAD : 0,
         top: p ? (p.top - pr.top) / s : 0,
         bottom: p ? (p.bottom - pr.top) / s : 0,
+        initiativeBottom: initiative ? (initiative.getBoundingClientRect().bottom - pr.top) / s + HOVER_PAD : 0,
       });
     };
     measure();
@@ -178,6 +182,7 @@ export function HoverPreview(props: SlotProps) {
     observer.observe(card);
     observer.observe(parent);
     if (party) observer.observe(party);
+    if (initiative) observer.observe(initiative);
     return () => observer.disconnect();
   }, [card, scale, props.layout, mobile]);
 
@@ -186,6 +191,7 @@ export function HoverPreview(props: SlotProps) {
       const view = box ? { w: box.vw, h: box.vh } : LAYOUTS[props.layout].canvas;
       const size = box ?? FALLBACK_HOVER_SIZE[mode === 'none' ? 'simple' : mode];
       const placed = placeHover(anchor, size, view);
+      if (box) placed.y = Math.max(placed.y, box.initiativeBottom);
       if (
         box &&
         anchor.y + size.h / 2 > box.top &&
@@ -644,7 +650,9 @@ function TargetingChip(props: {
     return {
       actor,
       name: slot?.name ?? { key: s.content.actions[mode.choice.action]?.name ?? mode.choice.action },
-      picked: mode.picked.length,
+      picked: mode.points?.length ?? mode.picked.length,
+      points: mode.points,
+      healing: snap.healing,
       needed: mode.needed,
       fillLast: mode.fillLast,
       grouped,
@@ -665,9 +673,54 @@ function TargetingChip(props: {
       )}
       <TargetingOptions hints={chip.upcastHints} />
       {props.showAngles && info && <ShotAngles info={info} />}
-      {chip.needed > 1 ? (
+      {chip.points ? (
+        <div className="lp-targeting__picks" data-impact-count={chip.picked}>
+          <span aria-live="polite">{t('ui.hud.points', { needed: chip.needed, picked: chip.picked })}</span>
+          {chip.points.map((point, i) => (
+            <button
+              type="button"
+              className="lp-targeting__pick"
+              // biome-ignore lint/suspicious/noArrayIndexKey: impacts can coincide and are removed by their ordinal.
+              key={`${point.x}:${point.z}:${i}`}
+              aria-label={t('ui.hud.removePoint', { n: i + 1 })}
+              onClick={() => session.input.removeTarget?.(i)}
+            >
+              {i + 1} ×
+            </button>
+          ))}
+        </div>
+      ) : chip.needed > 1 ? (
         <span className="lp-targeting__count">{t('ui.hud.targets', { picked: chip.picked, needed: chip.needed })}</span>
       ) : null}
+      {chip.healing && chip.picked > 0 && (
+        <div className="lp-heal-plan">
+          <strong>{t('ui.hud.healingLeft', { remaining: chip.healing.remaining, pool: chip.healing.pool })}</strong>
+          <button type="button" className="lp-btn" onClick={() => session.input.setHealingAllocation?.()}>
+            {t('ui.hud.autoHeal')}
+          </button>
+          {chip.healing.targets.map(({ id, missing }) => {
+            const plan = chip.healing;
+            if (!plan) return null;
+            const n = plan.allocation[id] ?? 0;
+            return (
+              <label key={id}>
+                {t(chip.grouped.find((g) => g.id === id)?.name)} (−{missing})
+                <input
+                  type="number"
+                  min={0}
+                  max={n + plan.remaining}
+                  value={n}
+                  onFocus={(e) => e.target.select()}
+                  onChange={(e) => {
+                    const amount = Math.max(0, Math.min(n + plan.remaining, Math.trunc(e.target.valueAsNumber || 0)));
+                    session.input.setHealingAllocation?.({ ...plan.allocation, [id]: amount });
+                  }}
+                />
+              </label>
+            );
+          })}
+        </div>
+      )}
       {chip.grouped.length > 0 ? (
         <div className="lp-targeting__picks">
           {chip.grouped.map((g) => (
@@ -702,7 +755,7 @@ function TargetingChip(props: {
           className="lp-targeting__metric lp-dice"
           style={{ '--kw-color': `var(--dmg-${info.expectedDamage.type})` } as CSSProperties}
         >
-          {chip.needed > 1 ? `${chip.needed}× ` : ''}
+          {chip.needed > 1 && !chip.points ? `${chip.needed}× ` : ''}
           {info.expectedDamage.dice}
         </span>
       ) : null}
@@ -730,7 +783,7 @@ function TargetingChip(props: {
           {props.invalidReason}
         </span>
       ) : null}
-      {chip.canConfirm && !props.invalidReason ? (
+      {chip.canConfirm && (!props.invalidReason || chip.points) ? (
         <button
           type="button"
           className="lp-btn lp-btn--primary lp-targeting__confirm"
@@ -739,11 +792,13 @@ function TargetingChip(props: {
             session.input.confirmTargeting?.();
           }}
         >
-          {chip.fillLast
-            ? t('ui.hud.confirmVolley', { total: chip.needed, extra: chip.needed - chip.picked })
-            : chip.needed > 1
-              ? t('ui.hud.confirmCount', { picked: chip.picked, needed: chip.needed })
-              : t('ui.hud.confirm')}
+          {chip.points
+            ? t('ui.hud.confirm')
+            : chip.fillLast
+              ? t('ui.hud.confirmVolley', { total: chip.needed, extra: chip.needed - chip.picked })
+              : chip.needed > 1
+                ? t('ui.hud.confirmCount', { picked: chip.picked, needed: chip.needed })
+                : t('ui.hud.confirm')}
         </button>
       ) : null}
       <button

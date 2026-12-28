@@ -150,7 +150,8 @@ describe('hotbar editor', () => {
     const unavailable = { getItem: denied, setItem: denied };
     expect(loadBar(key)).toBe(DEFAULT_BAR);
     expect(loadBar(key, unavailable)).toBe(DEFAULT_BAR);
-    expect(() => saveBar(key, unlocked, unavailable)).not.toThrow();
+    expect(saveBar(key, unlocked, unavailable)).toBe(false);
+    expect(saveBar(key, unlocked, storage)).toBe(true);
     for (const raw of [
       '{',
       'null',
@@ -213,8 +214,12 @@ describe('hotbar editor', () => {
     press('Digit1', { repeat: true });
     press('Digit1', { ctrlKey: true });
     press('Digit1', { target: { tagName: 'INPUT' } });
-    ui.update((s) => ({ ...s, windows: { pause: true } }));
-    press('Digit1');
+    for (const windows of [{ pause: true }, { logExpanded: true }, { mobileParty: true }]) {
+      ui.update((s) => ({ ...s, windows }));
+      press('Digit1');
+      press('Space');
+      press('Enter');
+    }
     expect(begin).toHaveBeenCalledTimes(3);
     expect(fallback).not.toHaveBeenCalled();
     tips.dispose();

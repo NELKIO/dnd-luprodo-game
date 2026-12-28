@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
 
 const ROSTER_KEY = 'luprodo.roster.v1';
-const LEVEL_CAP = 18;
+const LEVEL_CAP = 20;
 const B16_BOSS_IDS = ['solarSeraph', 'dreadLichSovereign', 'abyssalBalorOverlord', 'imperialEclipseEmperor'] as const;
 const PREFERRED_BOSS_ID = 'abyssalBalorOverlord';
 const L16_ENCOUNTER_PRESETS = ['lichCitadel', 'eclipseThrone'] as const;

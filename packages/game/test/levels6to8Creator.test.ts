@@ -23,7 +23,7 @@ const bundle = loadBundle(STAGE0_PACKS);
 const publicBundle = loadBundle(PUBLIC_PACKS);
 
 describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
-  it('exposes levels 1–18 in catalog and builds valid characters for all 12 classes × all subclasses at levels 6–10', () => {
+  it('exposes levels 1–20 in catalog and builds valid characters for all 12 classes × all subclasses at levels 6–10', () => {
     const catalog = getCreatorCatalog(bundle);
     expect(catalog.classes).toHaveLength(12);
     expect(catalog.blessedStrikesOptions.map((f) => f.id)).toEqual(['divineStrike', 'potentSpellcastingCleric']);
@@ -32,7 +32,7 @@ describe('Levels 6–8 Creator, Multi-ASI/Feat & Class Progression', () => {
 
     for (const cls of catalog.classes) {
       expect(Object.keys(catalog.levelsByClass[cls.id] ?? {}).map(Number)).toEqual(
-        Array.from({ length: 18 }, (_, i) => i + 1),
+        Array.from({ length: 20 }, (_, i) => i + 1),
       );
       const subs = catalog.subclassesByClass[cls.id] ?? [];
       expect(subs.length).toBeGreaterThan(0);

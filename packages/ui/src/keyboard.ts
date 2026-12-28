@@ -77,7 +77,7 @@ export function isWorldTarget(target: unknown): boolean {
 
 /** Открыто модальное окно — оно держит фокус, Tab/Space внутри него не игровые. */
 export const hasModal = (w: UiWindows): boolean =>
-  !!(w.sheet || w.inventory || w.levelUp || w.pause || w.settings || w.mainMenu);
+  !!(w.sheet || w.inventory || w.levelUp || w.pause || w.settings || w.mainMenu || w.logExpanded || w.mobileParty);
 
 /** Есть ли у `HoverInfoVM` видимое содержимое для `HoverPreview` (исключает «пустое» закрепление по T). */
 export function isHoverRenderable(info: HoverInfoVM | null | undefined): info is HoverInfoVM {
@@ -112,7 +112,7 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   const set = (patch: Partial<typeof st>) => ui.update((s) => ({ ...s, ...patch }));
 
   if (isShiftKey(e)) {
-    if (!e.repeat && !st.windows.pause && !st.windows.mainMenu) setVisionOverlay(session, true);
+    if (!e.repeat && !hasModal(st.windows)) setVisionOverlay(session, true);
     return;
   }
   if (code === 'KeyT') {
@@ -157,6 +157,14 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   if (st.windows.pause || st.windows.mainMenu || st.windows.settings) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   // Space/Tab/Enter на кнопке, вкладке, ссылке, ключевом слове или в окне — обычное поведение браузера.
+  if (
+    e.repeat &&
+    (code === 'Enter' || code === 'NumpadEnter' || code === 'Space') &&
+    (session.vm.pendingRoll() || session.vm.dialogue())
+  ) {
+    e.preventDefault();
+    return;
+  }
   const gameFocus = isWorldTarget(e.target) && !hasModal(st.windows);
   if (FOCUS_KEYS.has(code) && !gameFocus) return;
 
@@ -164,7 +172,7 @@ export function handleGameKey(e: KeyLike, d: KeyDeps): void {
   if (roll) {
     if ((code === 'Space' || code === 'Enter' || code === 'NumpadEnter') && roll.canContinue) {
       e.preventDefault();
-      d.send({ t: 'dialogueContinue' });
+      ui.advanceRoll?.(roll.id);
     }
     return;
   }

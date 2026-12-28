@@ -29,6 +29,7 @@ import {
   activeStatusIds,
   attacksPerAction,
   collectModifiers,
+  creatureDistance,
   effectiveAction,
   evaluateCondition,
   featuresOf,
@@ -38,13 +39,16 @@ import {
   isNaturalAttackAction,
   queries,
   reactionsOf,
+  relationOf,
   resolveBeastForm,
   resourceDieEntry,
   SKILL_ABILITY,
   sharedTurnGroup,
+  spellSlotCost,
   standUpCost,
   targetCount,
   toMeters,
+  usageOf,
 } from '@luprodo/rules';
 import { damageFieldCause } from '@luprodo/rules/src/effects/life';
 import { canSpeak } from '@luprodo/rules/src/story/echoFlow';
@@ -95,6 +99,7 @@ import {
   nextLevelAt,
   propName as propNameOf,
   rollModeFor,
+  slotOptions,
   successChance,
   toUi,
   upcastDeltaText,
@@ -259,6 +264,56 @@ function hotbarTier(def: ActionDef, smiteReady = false): NonNullable<HotbarSlotV
   if (smiteReady && SMITE_ACTIONS.has(def.id)) return 'urgent';
   return UTILITY.has(def.id) && !def.spell ? 'utility' : 'primary';
 }
+const STAPLES = new Set([
+  'meleeAttack',
+  'rangedAttack',
+  'eldritchBlast',
+  'fireBolt',
+  'sacredFlame',
+  'flurryOfBlows',
+  'actionSurge',
+  'secondWind',
+  'rage',
+  'huntersMark',
+  'healingWord',
+  'divineSmite',
+  'bardicInspiration',
+  'innateSorcery',
+  'wildShape',
+  'mistyStep',
+  'spiritGuardians',
+]);
+
+/** Keep hotkeys and the All view stable; only annotate the most relevant slots. */
+function markCore(s: GameState, c: Creature, slots: HotbarSlotVM[], content: ContentBundle) {
+  const nearby = Object.values(s.entities).filter((x) => x.id !== c.id && !x.fled && x.life.state !== 'dead');
+  const rescue = nearby.some((x) => relationOf(c, x) === 'ally' && !x.hp.current);
+  const threatened = nearby.some(
+    (x) => relationOf(c, x) === 'enemy' && x.life.state === 'alive' && creatureDistance(c, x) <= 1.5,
+  );
+  const priority = (slot: HotbarSlotVM) => {
+    const id = slot.choice.action;
+    const def = content.actions[id];
+    if (slot.active || slot.tier === 'urgent') return 100;
+    if (rescue && ['help', 'helpRevive', 'healingWord', 'massHeal', 'powerWordHeal'].includes(id)) return 99;
+    if (threatened && (['disengage', 'cunningDisengage'].includes(id) || def?.apex === 'speedDisengage')) return 98;
+    const bonus = slot.enabled ? 20 : 0;
+    if (
+      def?.apex ||
+      slot.spellLevel === 9 ||
+      c.signatureSpells?.includes(id) ||
+      Object.values(c.spellMastery ?? {}).includes(id)
+    )
+      return 60 + bonus;
+    if (STAPLES.has(id) || (id === 'unarmedStrike' && !c.equipment.mainHand)) return 55 + bonus;
+    return bonus + (slot.tier === 'utility' ? 0 : 20 + (slot.spellLevel ?? 0));
+  };
+  const ranked = slots.map((slot) => ({ slot, rank: priority(slot) })).sort((a, b) => b.rank - a.rank);
+  ranked.forEach(({ slot, rank }, i) => {
+    slot.core = i < 12 || rank >= 98;
+  });
+}
+
 const HOTKEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '0'];
 
 const glossary = (id: RuleKeyword): UiText => ({ key: `rules.glossary.${id}.name` });
@@ -660,15 +715,33 @@ export function createViewModels(deps: VmDeps): ViewModels {
         available: (def.id !== 'standUp' || m > 0) && (!mine || (turn?.movementLeft ?? 0) >= m),
       });
     }
+    // effectiveAction removes free slot costs. Keep a zero-cost row for the picker and tooltips.
+    const level = slotLevel ?? def.spell?.level;
+    if (
+      level &&
+      level <= 3 &&
+      def.spell &&
+      !spellSlotCost(c, def, level) &&
+      !def.costs?.some((cost) => cost.res === 'spellSlot')
+    ) {
+      out.push({
+        kind: 'spellSlot',
+        amount: 0,
+        level,
+        label: { key: 'ui.cost.spellSlot', params: { level } },
+        available: true,
+      });
+    }
     for (const cost of def.costs ?? []) {
       if (cost.res === 'spellSlot') {
         const level = typeof cost.level === 'number' ? cost.level : (slotLevel ?? def.spell?.level ?? 1);
+        const amount = def.spell && !spellSlotCost(c, def, level) ? 0 : cost.amount;
         out.push({
           kind: 'spellSlot',
-          amount: cost.amount,
+          amount,
           level,
           label: { key: 'ui.cost.spellSlot', params: { level } },
-          available: (spellSlotsOf(c)[level - 1] ?? 0) >= cost.amount,
+          available: (spellSlotsOf(c)[level - 1] ?? 0) >= amount,
         });
       } else {
         const r = c.resources[cost.res];
@@ -729,12 +802,13 @@ export function createViewModels(deps: VmDeps): ViewModels {
       reasons.push({ code: 'notYourTurn' });
     const enabled = reasons.length === 0;
     const tier = hotbarTier(def, smiteReady);
-    const t = def.targeting;
     const priced = effectiveAction(def, choice, c);
+    const t = priced.targeting;
+    const mass = priced.outcomes.always?.find((e) => e.e === 'massHeal');
     const resUses = (priced.costs ?? []).find((x) => x.res !== 'spellSlot');
     const pool = resUses ? c.resources[resUses.res] : undefined;
     const itemDef = itemId ? content.items[s.items[itemId]?.defId ?? ''] : undefined;
-    const range = rangeOf(s, c, def);
+    const range = rangeOf(s, c, priced);
     let upcastHints: Record<number, UiText> | undefined;
     if (upcast && upcast.length > 1) {
       const hints: Record<number, UiText> = {};
@@ -762,12 +836,14 @@ export function createViewModels(deps: VmDeps): ViewModels {
       name: itemDef && itemDef.use?.action === def.id ? { key: itemDef.name } : { key: def.name },
       ...(weapon ? { weaponName: weapon.name } : {}),
       ...((itemDef?.icon ?? def.icon) ? { icon: itemDef?.icon ?? def.icon } : {}),
-      economy: economyOf(def),
+      economy: economyOf(priced),
       costs: costsOf(s, c, priced, slotLevel, itemId),
       enabled,
       reasons,
       ...(def.spell ? { spellLevel: def.spell.level } : {}),
-      ...(upcast ? { upcast } : {}),
+      ...(upcast ? { upcast, slotOptions: slotOptions(c, def, upcast) } : {}),
+      ...(t.type === 'area' && t.maxPoints ? { maxPoints: t.maxPoints } : {}),
+      ...(mass && t.type === 'creature' ? { healingPool: mass.pool ?? 700 } : {}),
       ...(upcastHints ? { upcastHints } : {}),
       ...(variants?.length ? { variants } : {}),
       concentration: def.spell?.concentration === true,
@@ -834,6 +910,7 @@ export function createViewModels(deps: VmDeps): ViewModels {
       .map((id) => ({ id, label: { key: `ui.hotbar.tab.${id}` }, slots: tabs[id] }));
     // Сохраняем порядок вкладок внутри ряда. Тактические действия не занимают цифровые клавиши.
     const slots = visibleTabs.flatMap((t) => t.slots);
+    markCore(s, c, slots, content);
     const quick = [...slots.filter((x) => x.tier === 'urgent'), ...slots.filter((x) => x.tier === 'primary')]
       .slice(0, HOTKEYS.length)
       .map((slot, i) => {
@@ -1729,12 +1806,16 @@ export function createViewModels(deps: VmDeps): ViewModels {
                           ? x.level
                           : (def.minSlotLevel ?? content.actions[def.id]?.spell?.level ?? 1);
                       const slots = c?.resources.spellSlot?.byLevel ?? [];
+                      const free =
+                        level === 3 &&
+                        c?.signatureSpells?.includes(def.id) &&
+                        !usageOf(c, 'shortRest', `signature:${def.id}`);
                       return {
                         kind: 'spellSlot' as const,
-                        amount: x.amount,
+                        amount: free ? 0 : x.amount,
                         level,
                         label: { key: 'ui.cost.spellSlot', params: { level } },
-                        available: slots.some((n, i) => i + 1 >= level && n >= x.amount),
+                        available: free || slots.some((n, i) => i + 1 >= level && n >= x.amount),
                       };
                     })()
                   : {

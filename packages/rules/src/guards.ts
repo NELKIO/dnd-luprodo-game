@@ -8,6 +8,7 @@ import type { ResumeRecord } from './pipeline/session';
 import type { ContentBundle } from './types/content';
 import { type FieldState, WEATHER_IDS } from './types/encounterField';
 import type { GameState } from './types/state';
+import { BOON_ENERGIES } from './world/choices';
 
 type Obj = Record<string, unknown>;
 
@@ -35,7 +36,7 @@ const isVec3 = (x: unknown): boolean => isObj(x) && isNum(x.x) && isNum(x.y) && 
 
 function isCreature(x: unknown, key: string): boolean {
   if (!isObj(x) || x.id !== key) return false;
-  const { abilities, hp, proficiencies: prof, life, summon } = x;
+  const { abilities, hp, proficiencies: prof, life, summon, spellbook } = x;
   if (
     summon !== undefined &&
     (!isObj(summon) ||
@@ -59,7 +60,9 @@ function isCreature(x: unknown, key: string): boolean {
     isObj(abilities) &&
     ABILITIES.every((a) => isNum(abilities[a])) &&
     isArr(x.classes) &&
-    x.classes.every((cl) => isObj(cl) && isStr(cl.classId) && isNum(cl.level)) &&
+    x.classes.every((cl) => isObj(cl) && id(cl.classId) && natural(cl.level) && cl.level >= 1 && cl.level <= 20) &&
+    x.classes.reduce((total, cl) => total + cl.level, 0) <= 20 &&
+    (x.usage === undefined || (isObj(x.usage) && Object.values(x.usage).every(natural))) &&
     isObj(hp) &&
     isNum(hp.current) &&
     isNum(hp.max) &&
@@ -72,10 +75,35 @@ function isCreature(x: unknown, key: string): boolean {
     isStrArr(x.reactions) &&
     (x.resilientAbility === undefined || oneOf(x.resilientAbility, ABILITIES)) &&
     (x.telekineticAbility === undefined || oneOf(x.telekineticAbility, ['int', 'wis', 'cha'])) &&
-    (x.spellbook === undefined || isStrArr(x.spellbook)) &&
+    (spellbook === undefined || (isArr(spellbook) && spellbook.every(id))) &&
     (x.mysticArcanum === undefined ||
       (isObj(x.mysticArcanum) &&
-        Object.entries(x.mysticArcanum).every(([circle, id]) => oneOf(circle, ['6', '7', '8', '9']) && isStr(id)))) &&
+        Object.entries(x.mysticArcanum).every(([circle, spell]) => oneOf(circle, ['6', '7', '8', '9']) && id(spell)) &&
+        new Set(Object.values(x.mysticArcanum)).size === Object.keys(x.mysticArcanum).length)) &&
+    (x.epicBoonIds === undefined ||
+      (isArr(x.epicBoonIds) && x.epicBoonIds.every(id) && new Set(x.epicBoonIds).size === x.epicBoonIds.length)) &&
+    (x.irresistibleAbility === undefined || oneOf(x.irresistibleAbility, ['str', 'dex'])) &&
+    (x.energyResistances === undefined ||
+      (isArr(x.energyResistances) &&
+        x.energyResistances.length === 2 &&
+        new Set(x.energyResistances).size === 2 &&
+        x.energyResistances.every((t) => oneOf(t, BOON_ENERGIES)))) &&
+    (x.signatureSpells === undefined ||
+      (isArr(x.signatureSpells) &&
+        x.signatureSpells.length === 2 &&
+        x.signatureSpells.every(id) &&
+        x.classes.some((cl) => cl.classId === 'wizard' && cl.level === 20) &&
+        isArr(spellbook) &&
+        x.signatureSpells.every((spell) => spellbook.includes(spell)) &&
+        new Set(x.signatureSpells).size === 2)) &&
+    (x.wishLost === undefined || typeof x.wishLost === 'boolean') &&
+    (x.wishStress === undefined ||
+      (isObj(x.wishStress) &&
+        typeof x.wishStress.backlash === 'boolean' &&
+        natural(x.wishStress.strengthDays) &&
+        x.wishStress.strengthDays <= 8)) &&
+    (x.divineInterventionCooldown === undefined ||
+      (natural(x.divineInterventionCooldown) && x.divineInterventionCooldown <= 8)) &&
     (x.spellMastery === undefined ||
       (isObj(x.spellMastery) &&
         Object.keys(x.spellMastery).length === 2 &&
@@ -92,6 +120,7 @@ function isCreature(x: unknown, key: string): boolean {
     isStrArr(x.inventory) &&
     isObj(life) &&
     oneOf(life.state, LIFE) &&
+    (life.deadRounds === undefined || natural(life.deadRounds)) &&
     isObj(life.deathSaves) &&
     isNum(life.deathSaves.s) &&
     isNum(life.deathSaves.f) &&
@@ -350,12 +379,35 @@ function isTurnState(turn: unknown): boolean {
 function isCombatState(x: unknown): boolean {
   if (!isObj(x)) return false;
   const { order, turn } = x;
+  const extraSlots = new Set<string>();
+  const validExtraSlot = (entityId: string) => {
+    if (extraSlots.has(entityId)) return false;
+    extraSlots.add(entityId);
+    return true;
+  };
   return (
-    isNum(x.round) &&
+    natural(x.round) &&
     (x.encounterId === undefined || id(x.encounterId)) &&
     (x.field === undefined || fieldState(x.field, x.round)) &&
     isArr(order) &&
-    order.every((e) => isObj(e) && isStr(e.entityId) && isNum(e.initiative) && isNum(e.tiebreak)) &&
+    order.every(
+      (e) =>
+        isObj(e) &&
+        isStr(e.entityId) &&
+        isNum(e.initiative) &&
+        isNum(e.tiebreak) &&
+        (e.thiefReflexesSlot === undefined ||
+          (e.thiefReflexesSlot === true &&
+            x.round === 1 &&
+            validExtraSlot(e.entityId) &&
+            order.some(
+              (base) =>
+                isObj(base) &&
+                !base.thiefReflexesSlot &&
+                base.entityId === e.entityId &&
+                base.initiative === Number(e.initiative) + 10,
+            ))),
+    ) &&
     isNum(x.index) &&
     (x.field === undefined || (natural(x.index) && x.index < order.length)) &&
     isTurnState(turn) &&

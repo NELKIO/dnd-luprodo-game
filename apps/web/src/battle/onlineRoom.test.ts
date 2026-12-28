@@ -623,6 +623,11 @@ describe('hostless battle room', () => {
     } finally {
       internal.authority.act = origAct;
     }
+    expect(host.get().retryReaction).toBe(true);
+    const prompt = state(host).pendingReaction?.id;
+    host.retryReaction();
+    expect(state(host).pendingReaction?.id).not.toBe(prompt);
+    expect(host.get().retryReaction).toBe(false);
   });
 
   it('propagates non-default lang in inviteUrl without breaking default ru links', () => {

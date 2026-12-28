@@ -352,6 +352,21 @@
   overflow-y: auto;
   min-height: 0;
 }
+@supports (animation-timeline: scroll(self)) {
+  .tw-picks {
+    animation: tw-more linear both;
+    animation-timeline: scroll(self);
+  }
+  @keyframes tw-more {
+    0%,
+    96% {
+      mask-image: linear-gradient(var(--gold) calc(100% - 24px), transparent);
+    }
+    100% {
+      mask-image: none;
+    }
+  }
+}
 .tw-picks {
   flex: 1;
   display: flex;
@@ -1240,7 +1255,22 @@
     padding-block: 20px;
   }
   .tw-roster {
-    height: clamp(360px, 52dvh, 510px);
+    height: clamp(330px, 46dvh, 460px);
+  }
+  .tw-setup {
+    padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+  .tw-setup .tw-preview {
+    backdrop-filter: none;
+  }
+  .tw-setup .tw-primary {
+    position: fixed;
+    z-index: 4;
+    inset-inline: 0;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    width: min(94%, 610px);
+    margin-inline: auto;
+    box-shadow: 0 0 0 5px var(--stone);
   }
   .tw-tabs button {
     padding-inline: 4px;
@@ -1360,10 +1390,14 @@
     --pad: 13px;
   }
   .tw-party {
-    height: clamp(340px, 96vw, 440px);
+    height: clamp(232px, 64vw, 288px);
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: repeat(2, minmax(0, 1fr));
     gap: 10px;
+  }
+  .tw-slot strong {
+    -webkit-line-clamp: 1;
+    max-width: 100%;
   }
   .tw-bar {
     padding: 12px 10px 10px;

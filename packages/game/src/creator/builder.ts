@@ -33,9 +33,10 @@ import {
   slotNames,
   unique,
   wizardMastery,
+  wizardSignatures,
 } from './catalog';
 import { applyRelics, magicItemError } from './magicItems';
-import { chooseSpells, profiles } from './presetProfiles';
+import { chooseSpells, iconicBoons, profiles } from './presetProfiles';
 
 export {
   ATTUNEMENT_LIMIT,
@@ -134,6 +135,7 @@ export interface ValidationError {
 export interface ValidationResult {
   ok: boolean;
   errors: ValidationError[];
+  warnings?: ValidationError[];
 }
 const record = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
 const known = (o: object, id: unknown) => typeof id === 'string' && Object.hasOwn(o, id);
@@ -224,7 +226,7 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
     error('subclassId', 'unavailable');
   const opts = levelOptions(content, cls, d.level, d);
   for (const [field, allowed] of [
-    ['featId', opts.feats],
+    ['featId', opts.featSlots.find((s) => s.level === 4)?.options ?? []],
     ['featAbility', opts.featAbilities],
     ['fightingStyleId', opts.fightingStyles],
     ['secondFightingStyleId', opts.secondFightingStyles],
@@ -258,10 +260,10 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
           continue;
         }
         const slot = rawSlot as FeatSlotSelection;
-        if (slot.featId !== undefined && !opts.feats.includes(slot.featId)) {
+        const resolvedSlot = opts.featSlots.find((s) => s.level === lvl);
+        if (slot.featId !== undefined && !resolvedSlot?.options.includes(slot.featId)) {
           error(`extraFeats.${lvl}.featId`, 'unavailable');
         }
-        const resolvedSlot = opts.featSlots.find((s) => s.level === lvl);
         if (slot.featAbility !== undefined && !resolvedSlot?.featAbilities.includes(slot.featAbility)) {
           error(`extraFeats.${lvl}.featAbility`, 'unavailable');
         }
@@ -322,7 +324,7 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
       }
       if (overflow) error(slot.level === 4 ? 'asiBonuses' : `extraFeats.${slot.level}.asiBonuses`, 'outOfRange');
     } else if (slot.featId && slot.featAbility) {
-      totals[slot.featAbility] = Math.min(20, totals[slot.featAbility] + 1);
+      totals[slot.featAbility] = Math.min(slot.abilityCap, totals[slot.featAbility] + 1);
     }
   }
   const check = (field: keyof CharacterDraft, choices: string[], limit: number, exact = false) => {
@@ -354,6 +356,19 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
   check('weaponMasteries', opts.masteries, opts.masteryLimit);
   check('cantrips', opts.cantrips, opts.cantripLimit);
   check('spells', opts.spells, opts.spellLimit);
+  if (opts.signatureOptions || d.signatureSpells !== undefined) {
+    if (!opts.signatureOptions || !Array.isArray(d.signatureSpells)) error('signatureSpells', 'required', { count: 2 });
+    else check('signatureSpells', opts.signatureOptions, 2, true);
+  }
+  if (d.energyResistances !== undefined) {
+    if (!opts.features.includes('boonOfEnergyResistance')) error('energyResistances', 'unavailable');
+    else check('energyResistances', opts.energyOptions, 2, true);
+  }
+  if (
+    d.boonExpertise !== undefined &&
+    (!opts.features.includes('boonOfSkill') || !opts.boonExpertiseOptions.includes(d.boonExpertise))
+  )
+    error('boonExpertise', 'unavailable');
   const mastery = d.spellMastery;
   if (opts.masteryOptions || mastery !== undefined) {
     if (
@@ -426,7 +441,13 @@ export function validateCharacterDraft(d: CharacterDraft, content: ContentBundle
     d.consumables.some((id) => !known(content.items, id) || content.items[id]?.kind !== 'consumable')
   )
     error('consumables', 'invalid');
-  return { ok: !errors.length, errors };
+  // Keep old subclass-less imports playable, but surface the missing mandatory pick to editors.
+  const missingSubclass = d.level >= cls.subclassLevel && d.subclassId === undefined;
+  return {
+    ok: !errors.length,
+    errors,
+    ...(missingSubclass ? { warnings: [{ field: 'subclassId', code: 'required' }] } : {}),
+  };
 }
 
 const commonActions = [
@@ -472,11 +493,13 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
       const featureMod = content.features[slot.featId]?.modifiers?.some(
         (m) => m.m === 'ability' && m.ability === slot.featAbility && m.add === 1,
       );
-      if (!featureMod) abilities[slot.featAbility] = Math.min(20, abilities[slot.featAbility] + 1);
-      tracked[slot.featAbility] = Math.min(20, tracked[slot.featAbility] + 1);
+      if (!featureMod) abilities[slot.featAbility] = Math.min(slot.abilityCap, abilities[slot.featAbility] + 1);
+      tracked[slot.featAbility] = Math.min(slot.abilityCap, tracked[slot.featAbility] + 1);
     }
   }
   const { features } = opts;
+  const epicBoonIds = features.filter((id) => opts.epicBoons.includes(id));
+  const irresistibleAbility = opts.featSlots.find((s) => s.featId === 'boonOfIrresistibleOffense')?.featAbility;
   const resilientAbility = opts.featSlots.find((s) => s.featId === 'resilient')?.featAbility;
   const telekineticAbility = opts.featSlots.find((s) => s.featId === 'telekinetic')?.featAbility;
   // Equipment never qualifies a character for feats. Apply floors after advancement but before HP and grants.
@@ -487,15 +510,22 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     opts.proficientSkills.map((s) => [s, 1 as const]),
   );
   for (const s of opts.expertiseSkills) ranks[s] = 2;
+  if (features.includes('boonOfSkill')) {
+    for (const s of skills) ranks[s] ||= 1;
+    const expertise = d.boonExpertise ?? opts.boonExpertiseOptions[0];
+    if (expertise) ranks[expertise] = 2;
+  }
   const eq = d.equipment;
   const ranged = content.items[eq.ranged ?? '']?.weapon;
   const discoverySpells = d.magicalDiscoveriesSpells ?? opts.magicalDiscoveriesSpells;
   const activeSpells = opts.preparedSpellLimit ? opts.preparedSpells : d.spells;
+  const signatures = opts.signatureSpells ?? [];
   const actions = unique([
     ...d.cantrips,
     ...activeSpells,
     ...Object.values(opts.mysticArcanum),
     ...Object.values(opts.spellMastery ?? {}),
+    ...signatures,
     ...discoverySpells,
     ...(eq.mainHand ? ['meleeAttack'] : []),
     ...(ranged ? [ranged.range === 'ranged' ? 'rangedAttack' : 'throw'] : []),
@@ -504,9 +534,13 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     ...opts.grantedActions.filter((id) => id !== 'summonPrimalBeast'),
     ...commonActions,
   ]).filter((id) => !!content.actions[id]);
-  const reactions = unique(['opportunityAttack', ...activeSpells, ...discoverySpells, ...opts.grantedReactions]).filter(
-    (id) => !!content.reactions[id],
-  );
+  const reactions = unique([
+    'opportunityAttack',
+    ...signatures,
+    ...activeSpells,
+    ...discoverySpells,
+    ...opts.grantedReactions,
+  ]).filter((id) => !!content.reactions[id]);
   const resources: Creature['resources'] = {};
   const template: CreatureTemplate = {
     id: d.id,
@@ -544,6 +578,12 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     inventory: [...d.consumables, ...(cls.id === 'rogue' && content.items.poisonersKit ? ['poisonersKit'] : [])],
     // Reuse a registered rig, never the source character's stats, equipment or identity.
     modelKey: classArt(content, cls.id)?.modelKey ?? `custom-${cls.id}`,
+    ...(epicBoonIds.length ? { epicBoonIds } : {}),
+    ...(irresistibleAbility === 'str' || irresistibleAbility === 'dex' ? { irresistibleAbility } : {}),
+    ...(features.includes('boonOfEnergyResistance')
+      ? { energyResistances: d.energyResistances ?? opts.energyOptions.slice(0, 2) }
+      : {}),
+    ...(signatures.length === 2 ? { signatureSpells: signatures } : {}),
     ...(resilientAbility ? { resilientAbility } : {}),
     ...(telekineticAbility ? { telekineticAbility } : {}),
     ...(opts.arcanumChoices.length ? { mysticArcanum: opts.mysticArcanum } : {}),
@@ -555,6 +595,11 @@ function assemble(d: CharacterDraft, content: ContentBundle): CreatureTemplate {
     portrait: d.appearance.portraitId,
   };
   const ctx = inspectTemplate(template, content);
+  // Primal Champion is a rules modifier, not a second permanent increase to the raw scores.
+  if (cls.id === 'barbarian' && d.level === 20) {
+    const effectiveCon = queries.abilityScore(ctx.state, ctx.roles.self, ctx.content, 'con');
+    template.hp.max += d.level * (abilityMod(effectiveCon) - con);
+  }
   for (const { mod } of collectModifiers(ctx.state, ctx.roles.self, ctx.content)) {
     if (mod.m === 'hpMax') template.hp.max += evaluateValue(mod.add, ctx);
   }
@@ -625,6 +670,8 @@ export function computeCharacterPreview(draft: CharacterDraft, bundle: ContentBu
     actions: ownActions(state, actor, content),
     mysticArcanum: t.mysticArcanum,
     spellMastery: t.spellMastery,
+    signatureSpells: t.signatureSpells,
+    epicBoonIds: t.epicBoonIds,
     reactions: reactionsOf(state, actor, content),
     features: t.features?.filter((feature) => !feature.startsWith('relic:')) ?? [],
   };
@@ -748,6 +795,11 @@ export function createDefaultDraft(
   const extraFeats: Record<number, FeatSlotSelection> = {};
   for (const featLevel of choices.featLevels) {
     if (featLevel === 4) continue;
+    const boon = iconicBoons[classId];
+    if (featLevel === 19 && boon && choices.epicBoons.includes(boon[0])) {
+      extraFeats[featLevel] = { featId: boon[0], featAbility: boon[1] };
+      continue;
+    }
     if (choices.feats.includes('asi')) {
       const slotAsi = featLevel === 16 ? finalAsi(totals, cls.primary) : defaultAsiFor(totals, order);
       const sum = Object.values(slotAsi).reduce((acc, n) => acc + (n ?? 0), 0);
@@ -781,6 +833,9 @@ export function createDefaultDraft(
       : elective(electivePool, choices.spellLimit);
   const spellMastery = choices.masteryOptions
     ? wizardMastery(content, [...defaultSpells, ...choices.savantSpells]).selected
+    : undefined;
+  const signatureSpells = choices.signatureOptions
+    ? wizardSignatures(content, [...defaultSpells, ...choices.savantSpells])
     : undefined;
   const discoveryPool = choices.magicalDiscoveriesOptions.filter(
     (id) => !choices.alwaysPreparedSpells.includes(id) && !defaultSpells.includes(id),
@@ -824,8 +879,9 @@ export function createDefaultDraft(
     ...(choices.preparedSpellLimit
       ? {
           ...(spellMastery ? { spellMastery } : {}),
+          ...(signatureSpells ? { signatureSpells } : {}),
           preparedSpells: defaultSpells
-            .filter((id) => !Object.values(spellMastery ?? {}).includes(id))
+            .filter((id) => !Object.values(spellMastery ?? {}).includes(id) && !signatureSpells?.includes(id))
             .slice(0, choices.preparedSpellLimit),
         }
       : {}),

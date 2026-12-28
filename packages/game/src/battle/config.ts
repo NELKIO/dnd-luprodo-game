@@ -23,26 +23,45 @@ export type BattleMode = 'pve' | 'pvp' | 'coop' | 'spectate';
 
 // Deliberately more conservative than the DM's standard 8700 Moderate at L18.
 export const BATTLE_MODERATE_XP = [
-  0, 75, 150, 225, 375, 750, 1000, 1300, 1700, 2000, 2300, 2900, 3700, 4200, 4900, 5400, 6100, 7200, 8200,
+  0, 75, 150, 225, 375, 750, 1000, 1300, 1700, 2000, 2300, 2900, 3700, 4200, 4900, 5400, 6100, 7200, 8200, 10900, 13200,
 ];
+export const BATTLE_HIGH_XP = [
+  0, 100, 200, 400, 500, 1100, 1400, 1700, 2100, 2600, 3100, 4100, 4700, 5400, 6200, 7800, 9800, 11700, 14200, 15800,
+  22000,
+];
+
+/** Final guard for power-based compositions as well as curated groups. Never round up to an unaffordable enemy. */
+export function capEncounterXp<T extends { xp: number }>(chosen: readonly T[], high: number): T[] {
+  let left = high;
+  return chosen.filter((enemy) => {
+    if (!Number.isFinite(left) || !Number.isSafeInteger(enemy.xp) || enemy.xp <= 0 || enemy.xp > left) return false;
+    left -= enemy.xp;
+    return true;
+  });
+}
 
 /** Rotate affordable leaders, then spend only the remainder on distinct escorts. */
 export function matchHighLevelEnemies<T extends { templateId: string; cr: number; xp: number; legendary: number }>(
   pool: readonly T[],
-  alpha: { count: number; avgLevel: number; moderate: number },
+  alpha: { count: number; avgLevel: number; moderate: number; high?: number },
   cap: number,
   profile: ReadonlySet<string> | null,
   variation: number,
 ): T[] {
   const level = Math.floor(alpha.avgLevel);
-  let budget = alpha.moderate;
+  const ceiling = (BATTLE_HIGH_XP[level] ?? 0) * alpha.count;
+  const high = Math.min(alpha.high ?? ceiling, ceiling);
+  let budget = Math.min(high, alpha.moderate);
   const maxCr = level >= 17 ? 20 : level;
   const preferred = (e: T) => Number(profile?.has(e.templateId) ?? false);
   const candidates = pool
-    .filter((e) => e.cr >= 1 && e.cr <= maxCr && e.xp > 0 && e.xp <= budget && (e.legendary <= 3 || e.cr >= 17))
+    .filter(
+      (e) =>
+        e.cr >= (level < 3 ? 0 : 1) && e.cr <= maxCr && e.xp > 0 && e.xp <= budget && (e.legendary <= 3 || e.cr >= 17),
+    )
     .sort((a, b) => b.cr - a.cr || preferred(b) - preferred(a));
   const best = candidates[0];
-  if (!best || !cap) return [];
+  if (!best || cap < 1 || alpha.count < 1) return [];
   const peers = candidates.filter((e) =>
     best.cr >= 17
       ? e.cr >= 17
@@ -73,7 +92,7 @@ export function matchHighLevelEnemies<T extends { templateId: string; cr: number
     budget -= next.xp;
     legendary += next.legendary;
   }
-  return chosen;
+  return capEncounterXp(chosen, high);
 }
 export type TeamSide = 'alpha' | 'beta';
 export interface CombatantSlot {

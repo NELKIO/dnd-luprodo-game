@@ -30,6 +30,7 @@ export interface LevelUpSummary {
   addedPreparedSpells: ActionId[];
   addedArcanum: { circle: 6 | 7 | 8 | 9; spellId: ActionId }[];
   addedSpellMastery: ActionId[];
+  addedSignatureSpells: ActionId[];
   addedInvocations: string[];
   addedMetamagic: string[];
   addedManeuvers: string[];
@@ -62,6 +63,7 @@ function pending(content: ContentBundle, cls: ClassDef, before: Choices, from: n
     ] as const)
       add(kind, next[field] - prev[field]);
     add('arcanum', next.arcanumChoices.length - prev.arcanumChoices.length);
+    if (next.signatureOptions && !prev.signatureOptions) add('signatureSpells', 2);
     if (next.masteryOptions && !prev.masteryOptions) add('spellMastery', 2);
     for (const kind of [
       'fightingStyle',
@@ -169,6 +171,7 @@ export function autoLevelUpDraft(
     addedCantrips: added(d.cantrips, draft.cantrips),
     addedSpells: added(d.spells, draft.spells),
     addedPreparedSpells: added(d.preparedSpells, draft.preparedSpells ?? before.preparedSpells),
+    addedSignatureSpells: added(d.signatureSpells, draft.signatureSpells),
     addedSpellMastery: added(Object.values(d.spellMastery ?? {}), Object.values(draft.spellMastery ?? {})),
     addedArcanum: ([6, 7, 8, 9] as const).flatMap((circle) => {
       const spellId = d.mysticArcanum?.[circle];

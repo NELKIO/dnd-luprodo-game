@@ -5,6 +5,7 @@
 import { despawnSummon } from '../combat/summons';
 import type { EvalEvent } from '../conditions/evaluate';
 import { emit } from '../events/emit';
+import { chooseFeature } from '../pipeline/decisions';
 import { addUsage, spend, usageOf } from '../pipeline/economy';
 import { featuresOf } from '../queries/creature';
 import { rollSave } from '../rolls/save';
@@ -76,6 +77,27 @@ export function resolveZeroHpDamage(
   hooks?: EffectHooks,
 ): boolean {
   if (c.life.state === 'dead') return true;
+  if (
+    c.life.state === 'alive' &&
+    overflow < c.hp.max &&
+    featuresOf(c, content).includes('boonOfRecovery') &&
+    !usageOf(c, 'longRest', 'boonOfRecovery') &&
+    (hooks?.session
+      ? chooseFeature(
+          draft,
+          hooks.session,
+          c,
+          out,
+          { window: 'reducedToZero', reaction: 'boonOfRecovery', trigger: { target: c.id } },
+          ['lastStand'],
+        )
+      : c.reactionPolicy.boonOfRecovery !== 'off')
+  ) {
+    addUsage(c, 'longRest', 'boonOfRecovery');
+    c.hp.current = Math.min(c.hp.max, 1 + Math.floor(c.hp.max / 2));
+    emit(draft, out, { t: 'healed', target: c.id, amount: c.hp.current - 1 });
+    return true;
+  }
   if (
     c.life.state === 'alive' &&
     overflow < c.hp.max &&

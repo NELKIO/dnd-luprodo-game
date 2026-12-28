@@ -11,10 +11,12 @@
  * Роли `when`: `self` — владелец, плюс `opts.roles`; у модификаторов статуса роль `source` — тот, кто наложил
  * экземпляр (A4: Vex и Help «только для наложившего», Frightened «видит источник»), она перекрывает `opts.roles.source`.
  */
+
 import { absentFromMap, suppressed } from '../combat/antimagic';
 import { auraMatchesRecipient, collectActiveAuras } from '../combat/auras';
 import { beastFormActions, resolveBeastForm } from '../combat/forms';
 import { touchesHazard } from '../combat/hazards';
+import { isTimeStoppedForOther } from '../combat/timeStop';
 import { type EvalEvent, evaluateCondition } from '../conditions/evaluate';
 import { ABILITIES, abilityMod, toMeters } from '../math/abilities';
 import { evaluateValue, hasDice } from '../math/values';
@@ -210,10 +212,31 @@ function fromStatuses(state: GameState, c: Creature, content: ContentBundle, out
 }
 
 function fromFeatures(c: Creature, content: ContentBundle, out: ActiveModifier[]): void {
-  for (const featureId of featuresOf(c, content)) {
+  const features = new Set(featuresOf(c, content));
+  for (const cl of c.classes)
+    if (cl.level === 20) {
+      if (cl.classId === 'barbarian') features.add('primalChampion');
+      if (cl.classId === 'monk') features.add('bodyAndMind');
+    }
+  for (const featureId of features) {
     const def = content.features[featureId];
-    if (!def) continue;
-    for (const mod of def.modifiers ?? []) {
+    const mods = (def?.modifiers ?? []).filter((m) => featureId !== 'indomitableMight' || m.m !== 'minRoll');
+    // These are permanent bonuses; templates keep base scores. Never stack with authored equivalents.
+    const attributes =
+      featureId === 'primalChampion'
+        ? (['str', 'con'] as const)
+        : featureId === 'bodyAndMind'
+          ? (['dex', 'wis'] as const)
+          : [];
+    for (const ability of attributes)
+      if (!mods.some((m) => m.m === 'ability' && m.ability === ability))
+        mods.push({ m: 'ability', ability, add: 4, max: 25 });
+    if (featureId === 'boonOfFortitude' && !mods.some((m) => m.m === 'hpMax')) mods.push({ m: 'hpMax', add: 40 });
+    if (featureId === 'boonOfSpeed' && !mods.some((m) => m.m === 'speed')) mods.push({ m: 'speed', add: { m: 9 } });
+    if (featureId === 'boonOfTruesight') mods.push({ m: 'sense', sense: 'truesight', range: { m: 18 } });
+    if (featureId === 'boonOfEnergyResistance' && c.energyResistances)
+      mods.push({ m: 'resistance', level: 'resist', types: c.energyResistances });
+    for (const mod of mods) {
       // A chosen Resilient save replaces the pack's default, not a second proficiency.
       if (
         featureId === 'resilient' &&
@@ -221,7 +244,7 @@ function fromFeatures(c: Creature, content: ContentBundle, out: ActiveModifier[]
         (c.resilientAbility ?? templateOf(c, content)?.resilientAbility)
       )
         continue;
-      out.push({ mod, owner: c.id, source: { kind: 'feature', id: featureId }, label: def.name });
+      out.push({ mod, owner: c.id, source: { kind: 'feature', id: featureId }, label: def?.name ?? String(featureId) });
     }
   }
 }
@@ -330,6 +353,7 @@ function fromAuras(
     >();
     const sources = Object.values(state.entities).sort((a, b) => (a.id < b.id ? -1 : 1));
     for (const src of sources) {
+      if (isTimeStoppedForOther(state, src.id)) continue;
       for (const entry of collectActiveAuras(state, src, content)) {
         const mods = entry.aura.modifiers;
         if (!mods?.length) continue;

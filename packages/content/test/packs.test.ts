@@ -215,7 +215,7 @@ describe('core-srd521', () => {
     expect(action('tollTheDead').pack).toBe('extended-2024');
   });
 
-  it('классы до 18-го уровня и подклассы', () => {
+  it('классы до 20-го уровня и подклассы', () => {
     for (const [cls, sub] of [
       ['fighter', 'battleMaster'],
       ['rogue', 'assassin'],
@@ -223,7 +223,7 @@ describe('core-srd521', () => {
       ['wizard', 'evoker'],
     ] as const) {
       expect(bundle.classes[cls]?.levels.map((l) => l.level)).toEqual([
-        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20,
       ]);
       expect(bundle.subclasses[sub]?.classId).toBe(cls);
     }

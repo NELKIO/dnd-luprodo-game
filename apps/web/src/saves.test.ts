@@ -202,6 +202,11 @@ describe('saves', () => {
     expect(imported).toEqual(loadGame(storage, QUICKSAVE_SLOT));
     expect(imported).not.toHaveProperty('storage');
 
+    const bad = JSON.parse(json);
+    bad.state.mapId = 'no-such-map';
+    expect(importSaveJson(JSON.stringify(bad))).toBeNull();
+    bad.state.mapId = 'academyHall';
+    expect(importSaveJson(JSON.stringify(bad))).toBeNull();
     expect(importSaveJson('')).toBeNull();
     expect(importSaveJson('{"schemaVersion":1}')).toBeNull();
     expect(importSaveJson('[1,2,3]')).toBeNull();

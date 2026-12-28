@@ -2,7 +2,7 @@
  * Команды и результат их применения (контракты §4). Ядро чистое: возвращает новое состояние.
  */
 import type { HouseRules, ReactionPolicy, Reason } from './content';
-import type { Ability, ActionId, EntityId, PropId, ReactionId, Vec3 } from './core';
+import type { Ability, ActionId, DamageType, EntityId, PropId, ReactionId, Vec3 } from './core';
 import type { GameEvent } from './events';
 import type { EquipSlot, GameState } from './state';
 
@@ -37,6 +37,10 @@ export interface LevelUpChoice {
   invocationIds?: string[];
   mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
   spellMastery?: Record<1 | 2, ActionId>;
+  replaceMysticArcanum?: { circle: 6 | 7 | 8 | 9; spell: ActionId };
+  signatureSpells?: (ActionId | ReactionId)[];
+  energyResistances?: DamageType[];
+  boonExpertise?: string;
   maneuverIds?: string[];
   metamagicIds?: string[];
   cantrips?: string[];
@@ -47,7 +51,13 @@ export interface LevelUpChoice {
 
 export type Command =
   | { t: 'setHouseRules'; houseRules: Partial<HouseRules> }
-  | { t: 'rest'; kind: 'short' | 'long'; campId?: string }
+  | {
+      t: 'rest';
+      kind: 'short' | 'long';
+      campId?: string;
+      replaceEnergyResistances?: { actor: EntityId; types: DamageType[] };
+      replaceSpellMastery?: { actor: EntityId; circle: 1 | 2; spell: ActionId };
+    }
   | { t: 'continueEncounter'; actor: EntityId; encounter: string; skipCamp?: boolean }
   | {
       t: 'levelUp';

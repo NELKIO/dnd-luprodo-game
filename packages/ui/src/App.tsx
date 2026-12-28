@@ -205,7 +205,15 @@ function reasonToast(reasons: { code: string; params?: Record<string, string | n
     : { key: 'ui.toast.rejected' };
 }
 
-const CLOSE_ORDER: (keyof UiWindows)[] = ['settings', 'pause', 'levelUp', 'inventory', 'sheet', 'logExpanded'];
+const CLOSE_ORDER: (keyof UiWindows)[] = [
+  'settings',
+  'pause',
+  'levelUp',
+  'inventory',
+  'sheet',
+  'logExpanded',
+  'mobileParty',
+];
 
 export function GameUI(props: GameUIProps) {
   const { session, layout } = props;
@@ -600,6 +608,29 @@ export function GameUI(props: GameUIProps) {
 
   // Клавиатура.
   const capture = props.captureKeyboard !== false;
+  // The renderer listens on window in the bubble phase. Release held keys on
+  // entry, but leave keys inside the dialog (including arrow navigation) intact.
+  useLayoutEffect(() => {
+    if (!capture || !modal) return;
+    const cameraKeys = new Set([
+      'KeyW',
+      'KeyA',
+      'KeyS',
+      'KeyD',
+      'KeyQ',
+      'KeyE',
+      'ArrowUp',
+      'ArrowDown',
+      'ArrowLeft',
+      'ArrowRight',
+    ]);
+    for (const code of cameraKeys) window.dispatchEvent(new KeyboardEvent('keyup', { code }));
+    const blockCamera = (e: KeyboardEvent) => {
+      if (cameraKeys.has(e.code)) e.stopImmediatePropagation();
+    };
+    document.addEventListener('keydown', blockCamera);
+    return () => document.removeEventListener('keydown', blockCamera);
+  }, [capture, modal]);
   useEffect(() => {
     if (!capture) return;
     const onKey = (e: KeyboardEvent) => {

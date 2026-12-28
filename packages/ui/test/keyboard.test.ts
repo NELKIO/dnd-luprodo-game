@@ -58,7 +58,7 @@ function setup(
   opts: {
     dialogue?: Partial<DialogueVM>;
     hover?: Partial<HoverInfoVM> | null;
-    roll?: boolean;
+    roll?: boolean | 'ready';
     reaction?: boolean;
     windows?: UiWindows;
   } = {},
@@ -70,7 +70,7 @@ function setup(
     getState: () => (opts.reaction ? { pendingReaction: { id: 'rx-1' } } : {}),
     vm: {
       hoverInfo: () => (opts.hover ?? null) as HoverInfoVM | null,
-      pendingRoll: () => (opts.roll ? { canContinue: false } : null),
+      pendingRoll: () => (opts.roll ? { id: 'check', canContinue: opts.roll === 'ready' } : null),
       dialogue: () => (opts.dialogue ? ({ options: [], canContinue: false, ...opts.dialogue } as DialogueVM) : null),
     },
     input: {
@@ -108,6 +108,25 @@ function setup(
   };
   return { session, keys, visionCalls, sent, tips, ui, closeTop, press, release };
 }
+
+describe('roll reveal and continue', () => {
+  it.each(['Space', 'Enter', 'NumpadEnter'])(
+    'delegates %s to the mounted roll once per fresh press, never straight to dialogue',
+    (code) => {
+      const k = setup({ roll: 'ready', dialogue: { canContinue: true } });
+      const advance = vi.fn();
+      k.ui.advanceRoll = advance;
+      k.press(key(code));
+      k.press(key(code, BODY, { repeat: true }));
+      expect(advance).toHaveBeenCalledExactlyOnceWith('check');
+      k.press(key(code));
+      expect(advance).toHaveBeenCalledTimes(2);
+      expect(k.sent).toEqual([]);
+      expect(k.keys).toEqual([]);
+      k.tips.dispose();
+    },
+  );
+});
 
 describe('клавиатура: T и Esc', () => {
   it('T закрепляет цепочку тултипов; Esc сначала закрывает тултипы, потом окно, потом уходит в контроллер', () => {

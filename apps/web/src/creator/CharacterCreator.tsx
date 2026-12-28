@@ -14,6 +14,7 @@ import {
   exportCharacterJson,
   FACE_MARKS,
   FACIAL_HAIR_STYLES,
+  getRosterStatus,
   HAIR_COLORS,
   HAIR_STYLES,
   HEADGEAR_STYLES,
@@ -42,6 +43,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 import { assetUrl } from '../baseUrl';
 import { ABILITY_KEYS, appContent, appT, portraitUrl, signed } from '../content';
 import type { Lang } from '../url';
+import { ApexChoices } from './ApexChoices';
 import { BuildShare, importError, importedBuild } from './BuildShare';
 import { CharacterPreviewCanvas } from './CharacterPreviewCanvas';
 import { creatorLabel, featureName, itemName, spellName } from './creatorLabels';
@@ -66,6 +68,7 @@ import {
   MAX_LEVEL,
   MAX_POTIONS,
   newDraft,
+  newDraftId,
   potionCount,
   previewAppearance,
   reconcileTraining,
@@ -108,7 +111,7 @@ import {
 } from './draftOps';
 import { type ChoiceStep, LevelUpModal } from './LevelUpModal';
 import { RelicForge } from './RelicForge';
-import { forgetSession, readSession, sessionFor, sheetLimits, writeSession } from './sheetSession';
+import { forgetSession, readSession, type SheetSession, sessionFor, sheetLimits, writeSession } from './sheetSession';
 import { TabletopSheet } from './TabletopSheet';
 import './creator.css';
 
@@ -168,6 +171,9 @@ export function tabOfField(field: string): CreatorTab | 'header' {
       'magicalDiscoveriesSpells',
       'mysticArcanum',
       'spellMastery',
+      'signatureSpells',
+      'boonExpertise',
+      'energyResistances',
     ].includes(root)
   )
     return 'skills';
@@ -217,7 +223,7 @@ const plainRich = (t: Translate, raw: string | undefined): string => {
 export interface CharacterCreatorProps {
   lang: Lang;
   onBack(): void;
-  onBattle(): void;
+  onBattle(hero: CharacterDraft): void;
   onLang?(lang: Lang): void;
 }
 
@@ -282,7 +288,29 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     if (guidedHero !== guideKey) setGuide([]);
   }, [guidedHero, guideKey]);
   const [toast, setToast] = useState<Toast | null>(null);
-  const [armDelete, setArmDelete] = useState(false);
+  const [armedDeleteId, setArmedDeleteId] = useState<string | null>(null);
+  const [copyBox, setCopyBox] = useState('');
+  const [baseline, setBaseline] = useState(draft);
+  const [presetKey, setPresetKey] = useState<string | null>(roster[0] ? null : 'ui.creator.defaultName');
+  const [previewSheet, setPreviewSheet] = useState<SheetSession | null>(null);
+  const replaceDraft = useCallback(
+    (hero: CharacterDraft, key: string | null = null, sheet: SheetSession | null = null) => {
+      setArmedDeleteId(null);
+      setCopyBox('');
+      setGuide([]);
+      setPresetKey(key);
+      setBaseline(hero);
+      setPreviewSheet(sheet);
+      setDraft(hero);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!presetKey) return;
+    const name = t(presetKey);
+    setDraft((d) => ({ ...d, name }));
+    setBaseline((d) => ({ ...d, name }));
+  }, [presetKey, t]);
   const fileRef = useRef<HTMLInputElement>(null);
   const toolsRef = useRef<HTMLDetailsElement>(null);
   const presetsRef = useRef<HTMLDetailsElement>(null);
@@ -334,10 +362,10 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     return () => clearTimeout(h);
   }, [toast]);
   useEffect(() => {
-    if (!armDelete) return;
-    const h = setTimeout(() => setArmDelete(false), 3000);
+    if (!armedDeleteId) return;
+    const h = setTimeout(() => setArmedDeleteId(null), 3000);
     return () => clearTimeout(h);
-  }, [armDelete]);
+  }, [armedDeleteId]);
 
   const say = useCallback((text: string, tone: Toast['tone'] = 'ok') => {
     toastId.current += 1;
@@ -354,7 +382,28 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     }
   }, [checked, content]);
   const savedCopy = roster.find((d) => d.id === draft.id);
-  const dirty = !savedCopy || JSON.stringify(savedCopy) !== JSON.stringify(checked);
+  const armDelete = savedCopy && armedDeleteId === savedCopy.id;
+  const edited =
+    !!previewSheet ||
+    !!presetKey?.startsWith('ui.archetype.') ||
+    JSON.stringify(baseline) !== JSON.stringify(draft) ||
+    (!!savedCopy && JSON.stringify(openDraft(savedCopy)) !== JSON.stringify(baseline));
+  const dirty = !savedCopy || edited;
+  const confirmDiscardIfDirty = useCallback(
+    () =>
+      !edited ||
+      window.confirm(lang === 'ru' ? 'Отменить несохранённые изменения героя?' : 'Discard unsaved character changes?'),
+    [edited, lang],
+  );
+  useEffect(() => {
+    if (!edited) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [edited]);
   const errorTabs = useMemo(() => new Set(validation.errors.map((e) => tabOfField(e.field))), [validation]);
 
   const update = useCallback((fn: (d: CharacterDraft) => CharacterDraft) => setDraft((d) => fn(d)), []);
@@ -389,14 +438,28 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       return false;
     }
     try {
-      saveCustomCharacter(hero, store, content);
+      const result = saveCustomCharacter(hero, store, content);
       const list = refreshRoster(store);
       if (!list.some((d) => d.id === hero.id)) {
         say(t('ui.creator.toast.rosterCorrupt'), 'warn');
         return false;
       }
-      setDraft(hero);
-      setGuide([]);
+      const stored =
+        !previewSheet ||
+        writeSession(
+          hero.id,
+          sessionFor(sheetLimits(content, hero, computeCharacterPreview(hero, content)), previewSheet),
+        );
+      if (!stored || !result.persisted || getRosterStatus(store).volatile) {
+        say(
+          lang === 'ru'
+            ? 'Сохранено только до перезагрузки — экспортируйте JSON'
+            : 'Saved only until reload — export JSON now',
+          'warn',
+        );
+        return false;
+      }
+      replaceDraft(hero);
       say(t('ui.creator.toast.saved', { name: hero.name }));
       return true;
     } catch (err) {
@@ -414,7 +477,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     if (!choice) return;
     setGuideIndex(index);
     setShowSheet(false);
-    const target = tabOfField(choice.field);
+    const target = choice.anchor === 'boon' || choice.field === 'signatureSpells' ? 'skills' : tabOfField(choice.field);
     setTab(target === 'header' ? 'class' : target);
     requestAnimationFrame(() => {
       if (choice.field === 'featId' && choice.level)
@@ -439,10 +502,10 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const remove = () => {
     if (!savedCopy) return;
     if (!armDelete) {
-      setArmDelete(true);
+      setArmedDeleteId(savedCopy.id);
       return;
     }
-    setArmDelete(false);
+    setArmedDeleteId(null);
     if (toolsRef.current) toolsRef.current.open = false;
     const store = browserRosterStorage();
     let deleted = false;
@@ -458,12 +521,16 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
     forgetSession(draft.id);
     const list = refreshRoster(store);
     setPortraitLocked(Boolean(list[0]));
-    setDraft(list[0] ? openDraft(list[0]) : newDraft(content, t('ui.creator.defaultName')));
+    replaceDraft(
+      list[0] ? openDraft(list[0]) : newDraft(content, t('ui.creator.defaultName')),
+      list[0] ? null : 'ui.creator.defaultName',
+    );
     say(t('ui.creator.toast.deleted', { name: savedCopy.name }));
   };
 
-  const exportJson = () => {
-    const session = readSession(checked.id);
+  const exportJson = async () => {
+    let downloaded = false;
+    const session = previewSheet ?? readSession(checked.id);
     const json = JSON.stringify({ ...JSON.parse(exportCharacterJson(checked)), ...(session ? { session } : {}) });
     try {
       const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
@@ -471,30 +538,50 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       a.href = url;
       a.download = `${checked.id}.json`;
       a.click();
+      downloaded = true;
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch {
       // Без Blob/URL (старые окружения) — только буфер обмена.
     }
-    void navigator.clipboard?.writeText(json).catch(() => undefined);
-    if (toolsRef.current) toolsRef.current.open = false;
-    say(t('ui.creator.toast.exported'));
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(json);
+      copied = true;
+    } catch {
+      /* manual copy below */
+    }
+    setCopyBox(copied ? '' : json);
+    if (toolsRef.current) toolsRef.current.open = !copied;
+    const download =
+      lang === 'ru'
+        ? downloaded
+          ? 'Загрузка запущена'
+          : 'Загрузка не началась'
+        : downloaded
+          ? 'Download started'
+          : 'Download failed';
+    const clipboard =
+      lang === 'ru'
+        ? copied
+          ? 'JSON скопирован'
+          : 'Скопируйте JSON вручную'
+        : copied
+          ? 'JSON copied'
+          : 'Copy JSON manually';
+    say(`${download} · ${clipboard}`, downloaded && copied ? 'ok' : 'warn');
   };
 
   const importFile = async (file: File | undefined) => {
     if (!file) return;
     try {
       const json = await file.text();
-      const d = openDraft(importCharacterJson(json, content));
-      const { session } = JSON.parse(json);
-      if (session && typeof session === 'object') {
-        const limits = sheetLimits(content, d, computeCharacterPreview(d, content));
-        writeSession(d.id, sessionFor(limits, session));
-      }
+      const d = { ...openDraft(importCharacterJson(json, content)), id: newDraftId() };
+      const sheet = sessionFor(sheetLimits(content, d, computeCharacterPreview(d, content)), JSON.parse(json).session);
+      if (!confirmDiscardIfDirty()) return;
       setImportId((n) => n + 1);
-      setGuide([]);
       setPortraitLocked(true);
-      setDraft(d);
-      say(t('ui.creator.toast.imported', { name: d.name }));
+      replaceDraft(d, null, sheet);
+      say(`${lang === 'ru' ? 'Предпросмотр копии' : 'Copy preview'} · ${d.name}`);
     } catch {
       say(t('ui.creator.toast.importFailed'), 'warn');
     }
@@ -509,13 +596,12 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   );
   const openBuild = useCallback(
     (hero: CharacterDraft) => {
-      setGuide([]);
-      setArmDelete(false);
+      if (!confirmDiscardIfDirty()) return;
       setPortraitLocked(true);
-      setDraft(hero);
+      replaceDraft(hero, null, sessionFor(sheetLimits(content, hero, computeCharacterPreview(hero, content))));
       notifyShare(`${creatorLabel(t, 'imported')}: ${hero.name}`);
     },
-    [notifyShare, t],
+    [notifyShare, t, confirmDiscardIfDirty, replaceDraft, content],
   );
   useEffect(() => {
     const importFragment = () => {
@@ -535,16 +621,17 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
   const share = <BuildShare t={t} draft={checked} invalid={!validation.ok} onBuild={openBuild} notify={notifyShare} />;
 
   const applyArchetype = (id: BattleArchetypeId) => {
+    if (!confirmDiscardIfDirty()) return;
     if (presetsRef.current) presetsRef.current.open = false;
     const name = savedCopy ? draft.name : t(`ui.archetype.${id}`);
     const d = archetypeDraft(id, content, name);
     setPortraitLocked(false);
-    setDraft({ ...d, id: draft.id });
+    replaceDraft({ ...d, id: draft.id }, savedCopy ? null : `ui.archetype.${id}`);
   };
 
   const toBattle = () => {
     if (dirty && !save()) return;
-    onBattle();
+    onBattle(checked);
   };
 
   const cls = content.classes[draft.classId];
@@ -662,10 +749,10 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
           value={savedCopy ? draft.id : ''}
           onChange={(e) => {
             const d = roster.find((r) => r.id === e.target.value);
-            if (d) {
+            if (d && confirmDiscardIfDirty()) {
               if (presetsRef.current) presetsRef.current.open = false;
               setPortraitLocked(true);
-              setDraft(openDraft(d));
+              replaceDraft(openDraft(d));
             }
           }}
           data-creator-roster
@@ -687,8 +774,9 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       className="cc-btn"
       onClick={() => {
         if (presetsRef.current) presetsRef.current.open = false;
+        if (!confirmDiscardIfDirty()) return;
         setPortraitLocked(false);
-        setDraft(newDraft(content, t('ui.creator.defaultName'), draft.classId));
+        replaceDraft(newDraft(content, t('ui.creator.defaultName'), draft.classId), 'ui.creator.defaultName');
       }}
       data-creator-new
     >
@@ -752,6 +840,7 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
       <div
         className="cc"
         data-creator
+        data-magic={(tab === 'skills' && !tabletop) || undefined}
         data-sheet-open={showSheet || undefined}
         data-playing={tabletop ? 'true' : undefined}
       >
@@ -782,14 +871,23 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             <button
               type="button"
               className="cc-btn cc-btn--ghost"
-              onClick={onBack}
+              onClick={() => {
+                if (confirmDiscardIfDirty()) onBack();
+              }}
               aria-label={t('ui.creator.toMenu')}
               data-creator-back
             >
               <span aria-hidden>←</span> <span>{creatorLabel(t, 'menu')}</span>
             </button>
           </div>
-          <details className="cc-presets" ref={presetsRef} name="cc-menu">
+          <details
+            className="cc-presets"
+            ref={presetsRef}
+            name="cc-menu"
+            onToggle={(e) => {
+              if (e.currentTarget.open) setArmedDeleteId(null);
+            }}
+          >
             <summary aria-label={`${t('ui.creator.roster')} · ${t('ui.creator.archetypes')}`}>
               <img src={portraitUrl(portraitId)} alt="" />
               <span>{creatorLabel(t, 'heroes')}</span>
@@ -807,7 +905,11 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               value={draft.name}
               maxLength={40}
               placeholder={t('ui.creator.namePlaceholder')}
-              onChange={(e) => update((d) => ({ ...d, name: e.target.value }))}
+              onChange={(e) => {
+                const name = e.target.value;
+                setPresetKey(null);
+                update((d) => ({ ...d, name }));
+              }}
               onBlur={() => update((d) => ({ ...d, name: sanitizeCharacterName(d.name) }))}
               aria-invalid={validation.errors.some((e) => e.field === 'name')}
               data-creator-name
@@ -860,7 +962,14 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
             >
               {t('ui.creator.save')}
             </button>
-            <details className="cc-tools" ref={toolsRef} name="cc-menu">
+            <details
+              className="cc-tools"
+              ref={toolsRef}
+              name="cc-menu"
+              onToggle={(e) => {
+                if (!e.currentTarget.open) setArmedDeleteId(null);
+              }}
+            >
               <summary aria-label={t('ui.creator.moreActions')} title={t('ui.creator.moreActions')}>
                 <Glyph name="menu" />
                 <span>{creatorLabel(t, 'tools')}</span>
@@ -876,11 +985,14 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
                   onClick={remove}
                   data-creator-delete
                 >
-                  {armDelete ? t('ui.creator.deleteConfirm') : t('ui.creator.delete')}
+                  {armDelete ? `${t('ui.creator.deleteConfirm')} · ${savedCopy.name}` : t('ui.creator.delete')}
                 </button>
                 <button type="button" className="cc-btn" onClick={exportJson} data-creator-export>
                   {t('ui.creator.export')}
                 </button>
+                {copyBox && (
+                  <textarea aria-label="JSON" readOnly value={copyBox} onFocus={(e) => e.currentTarget.select()} />
+                )}
                 <button
                   type="button"
                   className="cc-btn"
@@ -922,6 +1034,8 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
               t={t}
               draft={checked}
               preview={tabletop}
+              previewSheet={previewSheet}
+              onPreview={setPreviewSheet}
               onLevel={openLevel}
               onClose={() => setShowSheet(false)}
               onExport={exportJson}
@@ -1075,7 +1189,9 @@ export function CharacterCreator({ lang, onBack, onBattle, onLang }: CharacterCr
                       <SkillChoices t={t} draft={draft} update={update} preview={preview} />
                     </>
                   )}
-                  {tab === 'skills' && <SkillsTab t={t} draft={draft} update={update} preview={preview} />}
+                  {tab === 'skills' && (
+                    <SkillsTab key={guideKey} t={t} draft={draft} update={update} preview={preview} />
+                  )}
                   {tab === 'equipment' ? <EquipmentTab t={t} draft={draft} update={update} /> : null}
                   {tab === 'appearance' ? (
                     <AppearanceTab t={t} a={draft.appearance} set={setAppearance} onRandomize={randomizeLook} />
@@ -1889,7 +2005,13 @@ function MultiTraining({
   );
 }
 
-function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions }) {
+function FeatChoices({
+  t,
+  draft,
+  update,
+  opts,
+  matches = () => true,
+}: TabProps & { opts: LevelOptions; matches?(id: string): boolean }) {
   const [filter, setFilter] = useState<'all' | 'general' | 'origin'>('all');
   const [pickedLevel, setPickedLevel] = useState<number>(4);
   const content = appContent();
@@ -1899,7 +2021,11 @@ function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions
   const resolvedSlot = opts.featSlots.find((s) => s.level === slotLevel);
   const granted = content.backgrounds[draft.backgroundId]?.originFeat;
   const options = opts.feats.filter(
-    (id) => id !== 'asi' && (filter === 'all' || (filter === 'general') === !!cat.featAbilityOptions[id]),
+    (id) =>
+      id !== 'asi' &&
+      !opts.epicBoons.includes(id) &&
+      matches(id) &&
+      (filter === 'all' || (filter === 'general') === !!cat.featAbilityOptions[id]),
   );
   const choose = (id: string) => update((d) => setFeatAt(content, d, slotLevel, id));
   const abilities = resolvedSlot?.featAbilities ?? [];
@@ -1936,7 +2062,7 @@ function FeatChoices({ t, draft, update, opts }: TabProps & { opts: LevelOptions
           })}
         </fieldset>
       )}
-      {opts.feats.includes('asi') && (
+      {opts.feats.includes('asi') && matches('asi') && (
         <FeatureGrid
           t={t}
           kind="feat"
@@ -2392,12 +2518,30 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
   const content = appContent();
   const [circleFilter, setCircleFilter] = useState(0);
   const [discoveryCircleFilter, setDiscoveryCircleFilter] = useState(0);
+  const [search, setSearch] = useState('');
+  const [focus, setFocus] = useState(false);
+  const [school, setSchool] = useState('');
+  const query = search.trim().toLowerCase();
+  const filtered = !!query || focus || !!school || circleFilter !== 0;
+  const textMatches = (text: (tr: Translate) => string) =>
+    !query || (['ru', 'en'] as const).some((lang) => text(appT(lang)).toLowerCase().includes(query));
+  const matchesFeat = (id: string) => textMatches((tr) => `${featureName(tr, id)} ${featureDescription(tr, id)}`);
+  const matches = (id: string) => {
+    const def = content.actions[id];
+    if (school && def?.spell?.school !== school) return false;
+    if (focus && !def?.spell?.concentration) return false;
+    if (circleFilter && spellCircle(id) !== Math.max(0, circleFilter)) return false;
+    return textMatches(
+      (tr) => `${spellName(tr, id)} ${plainRich(tr, def?.description ?? content.reactions[id]?.description)}`,
+    );
+  };
   const opts = levelOptions(content, draft);
   if (!opts) return null;
   const cantrips = opts.cantrips.filter((id) => !opts.alwaysPreparedSpells.includes(id));
   const spells = opts.spells.filter((id) => !opts.alwaysPreparedSpells.includes(id) && !opts.savantSpells.includes(id));
   const circles = [...new Set(spells.map(spellCircle))].sort((a, b) => a - b);
-  const activeCircle = circles.includes(circleFilter) ? circleFilter : 0;
+  const visibleSpells = spells.filter(matches);
+  const visibleCantrips = cantrips.filter(matches);
   const discoveries = opts.magicalDiscoveriesOptions.filter(
     (id) => !opts.alwaysPreparedSpells.includes(id) && !draft.spells.includes(id),
   );
@@ -2411,23 +2555,138 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
   const prepared = opts.preparedSpells;
   const spellDescription = (id: string) =>
     plainRich(t, content.actions[id]?.description ?? content.reactions[id]?.description);
+  const schools = [
+    ...new Set(
+      [
+        ...cantrips,
+        ...spells,
+        ...opts.arcanumChoices.flatMap((c) => c.options),
+        ...discoveries,
+        ...opts.preparationOptions,
+      ]
+        .map((id) => content.actions[id]?.spell?.school)
+        .filter((id): id is string => !!id && t.has(`rules.school.${id}`)),
+    ),
+  ].sort((a, b) => t(`rules.school.${a}`).localeCompare(t(`rules.school.${b}`), t.lang));
+  const matchingFeats = !focus && !circleFilter && !school && opts.feats.some(matchesFeat);
+  const noMatches =
+    filtered &&
+    !matchingFeats &&
+    !visibleSpells.length &&
+    !visibleCantrips.length &&
+    !opts.arcanumChoices.some((c) => c.options.some(matches)) &&
+    !discoveries.some(matches) &&
+    !opts.preparationOptions.some(matches) &&
+    !Object.values(opts.masteryOptions ?? {})
+      .flat()
+      .some(matches);
   return (
     <>
-      <SectionLinks
-        t={t}
-        links={[
-          !!opts.spellcastingAbility && 'magic',
-          cantripCap > 0 && 'cantrips',
-          opts.preparedSpellLimit > 0 && 'field.preparedSpells',
-          spellCap > 0 && 'field.spells',
-          opts.arcanumChoices.length > 0 && 'field.mysticArcanum',
-          !!opts.masteryOptions && 'field.spellMastery',
-          discoveryCap > 0 && 'field.magicalDiscoveriesSpells',
-          'field.featId',
-          'skills',
-        ]}
-      />
-      {opts.spellcastingAbility && (
+      <div className="cc-magic-tools">
+        <div className="cc-line">
+          <input
+            type="search"
+            value={search}
+            data-creator-search
+            aria-label={t.lang === 'ru' ? 'Поиск заклинаний и черт' : 'Search spells and feats'}
+            placeholder={t.lang === 'ru' ? 'Заклинания и черты…' : 'Spells and feats…'}
+            onChange={(e) => setSearch(e.currentTarget.value)}
+          />
+          {opts.spellcastingAbility && (
+            <button
+              className="cc-chip"
+              type="button"
+              data-creator-concentration
+              aria-pressed={focus}
+              onClick={() => setFocus(!focus)}
+            >
+              {t('ui.roll.title.concentration')}
+            </button>
+          )}
+          {filtered && (
+            <button
+              className="cc-chip"
+              type="button"
+              aria-label={t('ui.creator.all')}
+              onClick={() => {
+                setSearch('');
+                setSchool('');
+                setFocus(false);
+                setCircleFilter(0);
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
+        {opts.spellcastingAbility && (
+          <fieldset className="cc-seg" aria-label={spellTitle}>
+            {!!schools.length && (
+              <select
+                data-creator-school
+                aria-label={t('ui.creator.school')}
+                value={school}
+                onChange={(e) => setSchool(e.currentTarget.value)}
+              >
+                <option value="">{t('ui.creator.school')}</option>
+                {schools.map((id) => (
+                  <option key={id} value={id}>
+                    {t(`rules.school.${id}`)}
+                  </option>
+                ))}
+              </select>
+            )}
+            {[
+              0,
+              ...(cantripCap ? [-1] : []),
+              ...new Set([...circles, ...opts.arcanumChoices.map((c) => c.circle), ...discoveryCircles]),
+            ].map((n) => (
+              <button
+                type="button"
+                key={n}
+                data-creator-circle-filter={n}
+                aria-pressed={circleFilter === n}
+                onClick={() => setCircleFilter(n)}
+              >
+                {n === 0 ? t('ui.creator.all') : n === -1 ? t('ui.creator.cantrips') : roman(n)}
+              </button>
+            ))}
+          </fieldset>
+        )}
+      </div>
+      {noMatches && (
+        <p className="cc-note" role="status">
+          {t('ui.creator.noMatches')}
+        </p>
+      )}
+      {(!filtered || matchingFeats) && (
+        <ApexChoices
+          t={t}
+          draft={draft}
+          update={update}
+          opts={opts}
+          matches={matchesFeat}
+          showCapstone={!filtered}
+          description={(id) => featureDescription(t, id)}
+        />
+      )}
+      {!filtered && (
+        <SectionLinks
+          t={t}
+          links={[
+            !!opts.spellcastingAbility && 'magic',
+            cantripCap > 0 && 'cantrips',
+            opts.preparedSpellLimit > 0 && 'field.preparedSpells',
+            spellCap > 0 && 'field.spells',
+            opts.arcanumChoices.length > 0 && 'field.mysticArcanum',
+            !!opts.masteryOptions && 'field.spellMastery',
+            discoveryCap > 0 && 'field.magicalDiscoveriesSpells',
+            'field.featId',
+            'skills',
+          ]}
+        />
+      )}
+      {!filtered && opts.spellcastingAbility && (
         <Section
           anchor="magic"
           title={t('ui.creator.magic')}
@@ -2457,14 +2716,14 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
           )}
         </Section>
       )}
-      {cantripCap > 0 ? (
+      {cantripCap > 0 && visibleCantrips.length > 0 ? (
         <Section
           anchor="cantrips"
           title={t('ui.creator.cantrips')}
           aside={<Counter left={cantripCap - draft.cantrips.length} total={cantripCap} label={t('ui.creator.left')} />}
         >
           <div className="cc-grid cc-grid--2 cc-spell-grid">
-            {cantrips.map((id) => {
+            {visibleCantrips.map((id) => {
               const on = draft.cantrips.includes(id);
               return (
                 <Card
@@ -2486,7 +2745,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
           </div>
         </Section>
       ) : null}
-      {opts.savantSpells.length > 0 && (
+      {!filtered && opts.savantSpells.length > 0 && (
         <Section anchor="field.savantSpells" title={t('content.core-srd521.feature.evocationSavant.name')}>
           <p className="cc-note">{t('content.core-srd521.feature.evocationSavant.desc')}</p>
           <div className="cc-pills">
@@ -2520,28 +2779,30 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
           </div>
         </Section>
       )}
-      {opts.masteryOptions && (
+      {opts.masteryOptions && (!filtered || Object.values(opts.masteryOptions).flat().some(matches)) && (
         <Section anchor="field.spellMastery" title={creatorLabel(t, 'spellMastery')}>
           <p className="cc-note">{creatorLabel(t, 'masteryHint')}</p>
-          {([1, 2] as const).map((circle) => (
-            <div key={circle} className="cc-circle" data-creator-spell-mastery-circle={circle}>
-              <h3 className="cc-divider">{t('ui.creator.circle', { n: roman(circle) })}</h3>
-              <div className="cc-grid cc-grid--2 cc-spell-grid">
-                {opts.masteryOptions?.[circle].map((id) => (
-                  <Card
-                    key={id}
-                    title={spellName(t, id)}
-                    selected={draft.spellMastery?.[circle] === id}
-                    onClick={() => update((d) => setSpellMastery(content, d, circle, id))}
-                    data={{ 'data-creator-spell-mastery': id, title: spellDescription(id) }}
-                  />
-                ))}
+          {([1, 2] as const)
+            .filter((n) => opts.masteryOptions?.[n].some(matches))
+            .map((circle) => (
+              <div key={circle} className="cc-circle" data-creator-spell-mastery-circle={circle}>
+                <h3 className="cc-divider">{t('ui.creator.circle', { n: roman(circle) })}</h3>
+                <div className="cc-grid cc-grid--2 cc-spell-grid">
+                  {opts.masteryOptions?.[circle].filter(matches).map((id) => (
+                    <Card
+                      key={id}
+                      title={spellName(t, id)}
+                      selected={draft.spellMastery?.[circle] === id}
+                      onClick={() => update((d) => setSpellMastery(content, d, circle, id))}
+                      data={{ 'data-creator-spell-mastery': id, title: spellDescription(id) }}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
-          ))}
+            ))}
         </Section>
       )}
-      {opts.preparedSpellLimit > 0 && (
+      {opts.preparedSpellLimit > 0 && opts.preparationOptions.some(matches) && (
         <Section
           anchor="field.preparedSpells"
           title={t('ui.creator.field.preparedSpells')}
@@ -2554,14 +2815,25 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
           }
         >
           <p className="cc-note">{t('ui.creator.preparationHint')}</p>
-          {[...new Set(opts.preparationOptions.map(spellCircle))]
+          {[...new Set(opts.preparationOptions.filter(matches).map(spellCircle))]
             .sort((a, b) => b - a)
             .map((circle) => (
-              <div className="cc-circle" key={circle} data-preparation-circle={circle}>
-                <h3 className="cc-divider">{t('ui.creator.circle', { n: roman(circle) })}</h3>
+              <details
+                className="cc-circle"
+                key={`${circle}:${filtered}`}
+                open={filtered || circle === circles.at(-1) || draft.level < 10}
+                data-preparation-circle={circle}
+              >
+                <summary>
+                  {t('ui.creator.circle', { n: roman(circle) })}{' '}
+                  <b>
+                    {prepared.filter((id) => spellCircle(id) === circle).length}/
+                    {opts.preparationOptions.filter((id) => spellCircle(id) === circle).length}
+                  </b>
+                </summary>
                 <div className="cc-pills">
                   {opts.preparationOptions
-                    .filter((id) => spellCircle(id) === circle)
+                    .filter((id) => spellCircle(id) === circle && matches(id))
                     .sort((a, b) => spellName(t, a).localeCompare(spellName(t, b), t.lang))
                     .map((id) => {
                       const on = prepared.includes(id);
@@ -2586,17 +2858,17 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
                       );
                     })}
                 </div>
-              </div>
+              </details>
             ))}
         </Section>
       )}
-      {spellCap > 0 ? (
+      {spellCap > 0 && visibleSpells.length > 0 ? (
         <Section
           anchor="field.spells"
           title={spellTitle}
           aside={<Counter left={spellCap - draft.spells.length} total={spellCap} label={t('ui.creator.left')} />}
         >
-          {draft.spells.length > 0 && (
+          {!filtered && draft.spells.length > 0 && (
             <div className="cc-pills cc-learned">
               {draft.spells.map((id) => (
                 <button
@@ -2614,28 +2886,24 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
               ))}
             </div>
           )}
-          {circles.length > 1 && (
-            <fieldset className="cc-seg cc-filter" aria-label={spellTitle}>
-              {[0, ...circles].map((n) => (
-                <button
-                  key={n}
-                  type="button"
-                  data-creator-circle-filter={n}
-                  aria-pressed={activeCircle === n}
-                  onClick={() => setCircleFilter(n)}
-                >
-                  {n === 0 ? t('ui.creator.all') : t('ui.creator.circle', { n })}
-                </button>
-              ))}
-            </fieldset>
-          )}
           {circles
-            .filter((n) => !activeCircle || n === activeCircle)
+            .filter((n) => visibleSpells.some((id) => spellCircle(id) === n))
             .map((circle) => (
-              <div key={circle} className="cc-circle" data-creator-circle={circle}>
-                <h3 className="cc-divider">{t('ui.creator.circle', { n: circle })}</h3>
+              <details
+                key={`${circle}:${filtered}`}
+                className="cc-circle"
+                data-creator-circle={circle}
+                open={filtered || circle === circles.at(-1) || draft.level < 10}
+              >
+                <summary>
+                  {t('ui.creator.circle', { n: roman(circle) })}{' '}
+                  <b>
+                    {draft.spells.filter((id) => spellCircle(id) === circle).length}/
+                    {spells.filter((id) => spellCircle(id) === circle).length}
+                  </b>
+                </summary>
                 <div className="cc-grid cc-grid--2 cc-spell-grid">
-                  {spells
+                  {visibleSpells
                     .filter((id) => spellCircle(id) === circle)
                     .map((id) => {
                       const on = draft.spells.includes(id);
@@ -2644,7 +2912,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
                           key={id}
                           selected={on}
                           disabled={!on && draft.spells.length >= opts.spellLimit}
-                          onClick={() => update((d) => toggleSpell(d, id, opts))}
+                          onClick={() => update((d) => reconcileTraining(content, toggleSpell(d, id, opts)))}
                           title={spellName(t, id)}
                           meta={
                             <>
@@ -2653,6 +2921,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
                                 kind={id}
                                 label={spellName(t, id)}
                               />
+                              <small>{arcanumSummary(t, id)}</small>
                               {content.reactions[id] ? (
                                 <span className="cc-tag">{t('ui.creator.reaction')}</span>
                               ) : null}
@@ -2663,48 +2932,50 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
                       );
                     })}
                 </div>
+              </details>
+            ))}
+        </Section>
+      ) : null}
+      {opts.arcanumChoices.some((c) => c.options.some(matches)) ? (
+        <Section anchor="field.mysticArcanum" title={t('ui.creator.field.mysticArcanum')}>
+          <p className="cc-note">{t('ui.creator.mysticArcanumHint')}</p>
+          {opts.arcanumChoices
+            .filter((c) => c.options.some(matches))
+            .map(({ circle, options }) => (
+              <div
+                key={circle}
+                id={`cc-sec-arcanum${circle}`}
+                tabIndex={-1}
+                className="cc-circle"
+                data-creator-arcanum-circle={circle}
+              >
+                <h3 className="cc-divider">{t('ui.creator.mysticArcanumCircle', { n: roman(circle) })}</h3>
+                <div className="cc-grid cc-grid--2 cc-spell-grid">
+                  {options.filter(matches).map((id) => (
+                    <Card
+                      key={id}
+                      selected={opts.mysticArcanum[circle] === id}
+                      onClick={() => update((d) => setMysticArcanum(content, d, circle, id))}
+                      title={spellName(t, id)}
+                      meta={
+                        <>
+                          <ArtIcon
+                            icon={content.actions[id]?.icon ?? content.reactions[id]?.icon}
+                            kind={id}
+                            label={spellName(t, id)}
+                          />
+                          <small>{arcanumSummary(t, id)}</small>
+                        </>
+                      }
+                      data={{ 'data-creator-arcanum': id, title: spellDescription(id) }}
+                    />
+                  ))}
+                </div>
               </div>
             ))}
         </Section>
       ) : null}
-      {opts.arcanumChoices.length > 0 ? (
-        <Section anchor="field.mysticArcanum" title={t('ui.creator.field.mysticArcanum')}>
-          <p className="cc-note">{t('ui.creator.mysticArcanumHint')}</p>
-          {opts.arcanumChoices.map(({ circle, options }) => (
-            <div
-              key={circle}
-              id={`cc-sec-arcanum${circle}`}
-              tabIndex={-1}
-              className="cc-circle"
-              data-creator-arcanum-circle={circle}
-            >
-              <h3 className="cc-divider">{t('ui.creator.mysticArcanumCircle', { n: roman(circle) })}</h3>
-              <div className="cc-grid cc-grid--2 cc-spell-grid">
-                {options.map((id) => (
-                  <Card
-                    key={id}
-                    selected={opts.mysticArcanum[circle] === id}
-                    onClick={() => update((d) => setMysticArcanum(content, d, circle, id))}
-                    title={spellName(t, id)}
-                    meta={
-                      <>
-                        <ArtIcon
-                          icon={content.actions[id]?.icon ?? content.reactions[id]?.icon}
-                          kind={id}
-                          label={spellName(t, id)}
-                        />
-                        <small>{arcanumSummary(t, id)}</small>
-                      </>
-                    }
-                    data={{ 'data-creator-arcanum': id, title: spellDescription(id) }}
-                  />
-                ))}
-              </div>
-            </div>
-          ))}
-        </Section>
-      ) : null}
-      {discoveryCap > 0 ? (
+      {discoveryCap > 0 && discoveries.some(matches) ? (
         <Section
           anchor="field.magicalDiscoveriesSpells"
           title={t('ui.creator.field.magicalDiscoveriesSpells')}
@@ -2712,7 +2983,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
             <Counter left={discoveryCap - discoveryPicked.length} total={discoveryCap} label={t('ui.creator.left')} />
           }
         >
-          {discoveryPicked.length > 0 && (
+          {!filtered && discoveryPicked.length > 0 && (
             <div className="cc-pills cc-learned">
               {discoveryPicked.map((id) => (
                 <button
@@ -2728,7 +2999,7 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
               ))}
             </div>
           )}
-          {discoveryCircles.length > 1 && (
+          {!filtered && discoveryCircles.length > 1 && (
             <fieldset className="cc-seg cc-filter" aria-label={t('ui.creator.field.magicalDiscoveriesSpells')}>
               {[0, ...discoveryCircles].map((n) => (
                 <button
@@ -2738,19 +3009,23 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
                   aria-pressed={activeDiscoveryCircle === n}
                   onClick={() => setDiscoveryCircleFilter(n)}
                 >
-                  {n === 0 ? t('ui.creator.all') : t('ui.creator.circle', { n })}
+                  {n === 0 ? t('ui.creator.all') : t('ui.creator.circle', { n: roman(n) })}
                 </button>
               ))}
             </fieldset>
           )}
           {discoveryCircles
-            .filter((n) => !activeDiscoveryCircle || n === activeDiscoveryCircle)
+            .filter(
+              (n) =>
+                (filtered || !activeDiscoveryCircle || n === activeDiscoveryCircle) &&
+                discoveries.some((id) => spellCircle(id) === n && matches(id)),
+            )
             .map((circle) => (
               <div key={circle} className="cc-circle" data-creator-discovery-circle={circle}>
-                <h3 className="cc-divider">{t('ui.creator.circle', { n: circle })}</h3>
+                <h3 className="cc-divider">{t('ui.creator.circle', { n: roman(circle) })}</h3>
                 <div className="cc-grid cc-grid--2 cc-spell-grid">
                   {discoveries
-                    .filter((id) => spellCircle(id) === circle)
+                    .filter((id) => spellCircle(id) === circle && matches(id))
                     .map((id) => {
                       const on = discoveryPicked.includes(id);
                       return (
@@ -2782,17 +3057,18 @@ function SkillsTab({ t, draft, preview, update }: TabProps & { preview: Preview 
         </Section>
       ) : null}
       {!opts.spellcastingAbility ? <p className="cc-note">{t('ui.creator.noMagic')}</p> : null}
-      {opts.featLevels.length && opts.feats.length ? (
-        <FeatChoices t={t} draft={draft} update={update} opts={opts} />
-      ) : (
-        <Section anchor="field.featId" title={t('ui.creator.field.extraFeats')}>
-          <p className="cc-note">
-            <Glyph name="lock" />
-            {creatorLabel(t, 'lockedFeats')}
-          </p>
-        </Section>
-      )}
-      <SkillChoices t={t} draft={draft} preview={preview} update={update} />
+      {(!filtered || (matchingFeats && opts.feats.some((id) => !opts.epicBoons.includes(id) && matchesFeat(id)))) &&
+        (opts.featLevels.length && opts.feats.length ? (
+          <FeatChoices t={t} draft={draft} update={update} opts={opts} matches={matchesFeat} />
+        ) : (
+          <Section anchor="field.featId" title={t('ui.creator.field.extraFeats')}>
+            <p className="cc-note">
+              <Glyph name="lock" />
+              {creatorLabel(t, 'lockedFeats')}
+            </p>
+          </Section>
+        ))}
+      {!filtered && <SkillChoices t={t} draft={draft} preview={preview} update={update} />}
     </>
   );
 }
@@ -3165,8 +3441,14 @@ function BuildAdvice({
   return (
     <section className="cc-advice">
       <h3 className="cc-sheet__sub">✦ {t('ui.build.title')}</h3>
+      {draft.classId === 'wizard' && draft.level >= 18 && (!draft.spellMastery?.[1] || !draft.spellMastery?.[2]) && (
+        <div data-group="tasks">
+          <strong>{t.lang === 'ru' ? 'Задачи' : 'Tasks'}</strong>
+          <p>{creatorLabel(t, 'masteryHint')}</p>
+        </div>
+      )}
       {(['strengths', 'synergies', 'warnings'] as const).map((group) => {
-        const hints = analysis[group];
+        const hints = analysis[group].filter((h) => h.code !== 'spellMastery');
         if (!hints.length) return null;
         return (
           <div key={group} data-group={group}>
@@ -3256,7 +3538,7 @@ function StatSheet({ t, draft, preview }: { t: Translate; draft: CharacterDraft;
                   .filter(({ count }) => count > 0)
                   .map(({ circle, count }) => (
                     <span className="cc-slot" key={`slot-${circle}`}>
-                      <small>{t('ui.creator.circle', { n: circle })}</small>
+                      <small>{t('ui.creator.circle', { n: roman(circle) })}</small>
                       <span className="cc-slot__pips">
                         {PIP_IDS.slice(0, count).map((pip) => (
                           <i key={pip} />
@@ -3265,6 +3547,14 @@ function StatSheet({ t, draft, preview }: { t: Translate; draft: CharacterDraft;
                     </span>
                   ))}
               </div>
+              {!!preview.signatureSpells?.length && (
+                <div className="cc-magic" data-creator-sheet-signatures>
+                  <span>
+                    {t('ui.creator.field.signatureSpells')} · III · {t.lang === 'ru' ? '1/КО' : '1/SR'}
+                  </span>
+                  <small>{preview.signatureSpells.map((id) => spellName(t, id)).join(' · ')}</small>
+                </div>
+              )}
               {preview.spellMastery && (
                 <div className="cc-magic" data-creator-sheet-mastery>
                   <span>{creatorLabel(t, 'spellMastery')}</span>
@@ -3291,14 +3581,23 @@ function StatSheet({ t, draft, preview }: { t: Translate; draft: CharacterDraft;
                 : null}
             </>
           ) : null}
-          <h3 className="cc-sheet__sub">{t('ui.creator.actions')}</h3>
-          <div className="cc-tags">
-            {preview.actions.map((id) => (
-              <span className="cc-tag" key={id}>
-                {nameOf(id, 'actions')}
-              </span>
-            ))}
-          </div>
+          {preview.epicBoonIds?.map((id) => (
+            <span key={id} className="cc-tag cc-tag--gold" title={featureDescription(t, id)}>
+              ✦ {featureName(t, id)}
+            </span>
+          ))}
+          <details className="cc-circle" open={preview.actions.length <= 12}>
+            <summary>
+              {t('ui.creator.actions')} · {preview.actions.length}
+            </summary>
+            <div className="cc-tags">
+              {preview.actions.map((id) => (
+                <span className="cc-tag" key={id}>
+                  {nameOf(id, 'actions')}
+                </span>
+              ))}
+            </div>
+          </details>
           <h3 className="cc-sheet__sub">{t('ui.creator.reactions')}</h3>
           <div className="cc-tags">
             {preview.reactions.map((id) => (

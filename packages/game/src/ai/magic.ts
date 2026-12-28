@@ -1,6 +1,7 @@
 import {
   type ActionDef,
   activeStatusIds,
+  availableSpellLevels,
   type ContentBundle,
   type Creature,
   collectModifiers,
@@ -44,7 +45,13 @@ export function meteorPlan(impacts: { point: Vec3; values: Map<string, number> }
 }
 
 /** Reserve a point for every casualty before distributing the rest by urgency. */
-export function ninthHealingPlan(state: GameState, content: ContentBundle, allies: Creature[], massPool?: number) {
+export function ninthHealingPlan(
+  state: GameState,
+  content: ContentBundle,
+  allies: Creature[],
+  massPool?: number,
+  maxWords = 1,
+) {
   const patients = allies
     .map((c) => {
       const missing = c.hp.max - c.hp.current;
@@ -58,7 +65,7 @@ export function ninthHealingPlan(state: GameState, content: ContentBundle, allie
     })
     .filter((p) => p.missing > 0 || p.urgency > 0)
     .sort((a, b) => b.urgency - a.urgency || b.missing - a.missing);
-  const picked = patients.slice(0, massPool ?? 1);
+  const picked = patients.slice(0, massPool ?? maxWords);
   let remaining = massPool ?? Infinity;
   const healing: Record<string, number> = {};
   let score = 0;
@@ -249,13 +256,7 @@ export function isCasterThreat(
     const spellLevel = def.spell?.level;
     if (spellLevel === undefined) return false;
     if (filter && !filter(def, spellLevel)) return false;
-    if (c.spellMastery && Object.values(c.spellMastery).includes(id)) return true;
-    const pool = arcanumCost(c, def);
-    if (pool) return (c.resources[pool]?.current ?? 0) > 0;
-    return (
-      !def.costs?.some((cost) => cost.res === 'spellSlot') ||
-      c.resources.spellSlot?.byLevel?.some((n, i) => n > 0 && i + 1 >= spellLevel) === true
-    );
+    return !def.costs?.some((cost) => cost.res === 'spellSlot') || availableSpellLevels(c, def).length > 0;
   });
 }
 

@@ -1,11 +1,12 @@
 /**
- * Классы 1–18 уровней, виды и предыстории SRD 5.2.1.
+ * Классы 1–20 уровней, виды и предыстории SRD 5.2.1.
  */
 import type { BackgroundDef, ClassDef, ClassLevel, Grant, ListDef, SpeciesDef, SubclassDef } from '@luprodo/rules';
 import type { WithProvenance } from '../../src/pack';
 import { eighthList } from './eighth';
 import { ninthList } from './ninth';
 import { A, ROGUE_MARTIAL_WEAPONS } from './shared';
+import { epicBoons, withFinalLevels } from './tier20';
 
 /** Ячейки полного заклинателя: максимум каждого круга по таблице `fullCasterSlotsN` и уровню класса. */
 const fullCasterSlots = (classId: string): Grant[] =>
@@ -440,24 +441,7 @@ const monkLevels: ClassLevel[] = [
   { level: 3, grants: [{ feature: 'deflectAttacks' }], choices: [{ c: 'subclass' }] },
   fourth,
   { level: 5, grants: [{ feature: 'extraAttack' }, { feature: 'stunningStrike' }] },
-  {
-    level: 6,
-    grants: [
-      { feature: 'empoweredStrikes' },
-      {
-        modifier: {
-          m: 'speed',
-          add: { ft: 5 },
-          when: {
-            all: [
-              { p: 'armor', who: 'self', is: 'none' },
-              { p: 'wielding', who: 'self', shield: false },
-            ],
-          },
-        },
-      },
-    ],
-  },
+  { level: 6, grants: [{ feature: 'empoweredStrikes' }] },
   { level: 7, grants: [{ feature: 'evasion' }] },
   eighth,
   { level: 9, grants: [{ feature: 'acrobaticMovement' }] },
@@ -824,7 +808,7 @@ export const classes: ClassDef[] = [
     subclassLevel: 3,
     levels: warlockLevels,
   }),
-];
+].map(withFinalLevels);
 
 // Extended replaces the common fallback choice in `classes` with its own pool.
 // Standalone SRD has no external prerequisite registry for its local invocations.
@@ -866,7 +850,8 @@ export const subclasses: SubclassDef[] = [
       { level: 7, grants: [{ feature: 'auraOfDevotion' }] },
       { level: 13, grants: [{ action: 'freedomOfMovement' }, { action: 'guardianOfFaith' }] },
       { level: 15, grants: [{ feature: 'smiteOfProtection' }] },
-      { level: 17, grants: [{ action: 'flameStrike' }] },
+      { level: 17, grants: [{ action: 'commune' }, { action: 'flameStrike' }] },
+      { level: 20, grants: [{ feature: 'holyNimbus' }] },
     ],
   }),
   A.subclass('hunter', {
@@ -1048,6 +1033,10 @@ export const lists: WithProvenance<ListDef>[] = [
   A.list('scholarSkills', ['arcana', 'history', 'investigation', 'medicine', 'nature', 'religion']),
   A.list('fightingStyles', ['defense', 'archery', 'twoWeaponFighting']),
   A.list('rangerStyles', ['archery', 'twoWeaponFighting', 'defense']),
+  A.list(
+    'epicBoons',
+    epicBoons.map(({ id }) => id),
+  ),
   A.list('levelFourFeats', ['asi', 'tough', 'alert']),
   A.list('paladinSkills', ['athletics', 'insight', 'intimidation', 'medicine', 'persuasion', 'religion']),
   A.list('rangerSkills', [
@@ -1111,6 +1100,7 @@ export const lists: WithProvenance<ListDef>[] = [
   A.list('clericCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),
   A.list('clericCoreCantrips', ['sacredFlame', 'wordOfRadiance', 'guidance', 'resistance', 'bladeWard']),
   A.list('clericSpells', [
+    'commune',
     ...ninthList('cleric'),
     ...eighthList('cleric'),
     'fireStorm',

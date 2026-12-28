@@ -44,7 +44,10 @@ const active = (id: string) => A.feature(id, { origin: 'subclass', grants: { act
 const ability = (id: string, body: Omit<Parameters<typeof A.feature>[1], 'origin'>) =>
   A.feature(id, { origin: 'subclass', ...body });
 const limited = ['telekineticMaster', 'rendMind', 'warpingImplosion', 'clockworkCavalcade'];
-export const capResources = limited.map((id) => A.resource(id, { max: 1, recharge: 'longRest', ui: { panel: true } }));
+const coronaUses = { max: [1, { abilityMod: 'wis' as const }] };
+export const capResources = [...limited, 'coronaOfLight'].map((id) =>
+  A.resource(id, { max: id === 'coronaOfLight' ? coronaUses : 1, recharge: 'longRest', ui: { panel: true } }),
+);
 const dailyPower = (id: string) => ability(id, { grants: { actions: [id], resources: [{ res: id, max: 1 }] } });
 const refill = (id: string, res: string, amount: number) => [
   A.variant(id, 'daily', {}),
@@ -97,19 +100,7 @@ const rend: Effect = {
 };
 const attack: Effect = { e: 'attack', with: 'main', target: 'target' };
 const elementalDamage = (type: DamageType): Effect => ({ e: 'damage', type, amount: { dice: '1d12' } });
-// No explicit choice yet means fire, the same default as the resistance.
-const epitomeDamage = elements
-  .filter((type) => type !== 'fire')
-  .reduce<Effect>(
-    (otherwise, type) => ({
-      e: 'if',
-      cond: status(`epitome_${type}`),
-      // biome-ignore lint/suspicious/noThenProperty: Effect branch
-      then: [elementalDamage(type)],
-      else: [otherwise],
-    }),
-    elementalDamage('fire'),
-  );
+const unarmedHit: Condition = { all: [stance, { p: 'isOwnTurn', who: 'self' }, { p: 'attack', via: 'unarmed' }] };
 const spellActions = [...(coreSrd521.records.actions ?? []), ...spells].filter((a) => a.spell);
 // Save events carry the action id even when the damage packet has not been rolled yet.
 const luminous = spellActions
@@ -118,13 +109,50 @@ const luminous = spellActions
 const stealable = spellActions.filter(
   (a) =>
     a.spell &&
-    a.spell.level <= 3 &&
+    a.spell.level >= 1 &&
+    a.spell.level <= 4 &&
     a.economy !== 'reaction' &&
-    (a.spell.level === 0 || a.costs?.some((c) => c.res === 'spellSlot')),
+    a.costs?.some((c) => c.res === 'spellSlot'),
 );
-const warSpells = spellActions
-  .filter((a) => a.spell && a.spell.level >= 1 && a.spell.level <= 2 && a.economy === 'action')
-  .map((a) => action(a.id));
+// Give the defender the modifier: the attacker may be arbitrarily far from the illusion.
+export const capHazards = [
+  A.hazard('duplicate', {
+    layer: 'cloud',
+    modifiers: [
+      {
+        m: 'rollMode',
+        on: { roll: 'attack', side: 'against' },
+        mode: 'advantage',
+        when: {
+          all: [
+            status('duplicity', 'source'),
+            {
+              any: [
+                {
+                  all: [
+                    { p: 'relation', a: 'attacker', b: 'source', is: 'self' },
+                    { p: 'distance', a: 'source', b: 'self', cmp: '<=', d: { m: 1.5 } },
+                  ],
+                },
+                {
+                  all: [
+                    { p: 'hasFeature', who: 'source', feature: 'improvedDuplicity' },
+                    {
+                      any: [
+                        { p: 'relation', a: 'attacker', b: 'source', is: 'ally' },
+                        { p: 'relation', a: 'attacker', b: 'source', is: 'self' },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      },
+    ],
+  }),
+];
 const powerStrike = (id: string, economy: 'free' | 'bonus', requires?: Condition) =>
   A.action(id, {
     icon: 'attack-sword',
@@ -145,12 +173,15 @@ const surgeChoices = {
 };
 
 export const capFeatures: FeatureDef[] = [
-  active('coronaOfLight'),
+  ability('coronaOfLight', {
+    grants: { actions: ['coronaOfLight', 'dismissCorona'], resources: [{ res: 'coronaOfLight', max: coronaUses }] },
+  }),
   ability('improvedDuplicity', { grants: { actions: ['dismissDuplicity'] } }),
   ability('avatarOfBattle', {
     modifiers: [{ m: 'resistance', level: 'resist', types: ['bludgeoning', 'piercing', 'slashing'] }],
   }),
   // The actual die is looked up from superiorityDie on every maneuver and reaction.
+  ability('improvedCombatSuperiority10', {}),
   ability('improvedCombatSuperiority', { grants: { resources: [{ res: 'superiorityDice', max: 6 }] } }),
   ability('survivor', {
     modifiers: [{ m: 'rollMode', on: { roll: 'deathSave' }, mode: 'advantage' }],
@@ -168,31 +199,22 @@ export const capFeatures: FeatureDef[] = [
       },
     ],
   }),
-  // Casting the known spell pays its native costs; the third attack remains available once.
-  ability('improvedWarMagic', {
-    triggers: [
-      {
-        on: 'actionResolved',
-        as: 'actor',
-        if: {
-          all: [
-            { any: warSpells },
-            { p: 'action', spentSlot: true },
-            { not: { p: 'action', spellLevelMin: 3 } },
-            { p: 'isOwnTurn', who: 'self' },
-          ],
-        },
-        limit: once,
-        do: [grant('warMagicStrike')],
-      },
-    ],
-  }),
+  // Only the Attack action's own counter can pay for substitution. Never grant a free strike after casting.
+  ability('improvedWarMagic', {}),
   dailyPower('telekineticMaster'),
   active('handOfUltimateMercy'),
   active('cloakOfShadows'),
   ability('elementalEpitome', {
     grants: { actions: ['elementalEpitome'] },
     modifiers: [
+      { m: 'speed', add: { m: 6 }, when: status('strideOfTheElements') },
+      // Omitting type inherits the hit's resolved type, including elemental variants and empowered strikes.
+      {
+        m: 'damageBonus',
+        on: {},
+        value: { dice: '1d12' },
+        when: { all: [unarmedHit, { not: status('epitomeSpent') }] },
+      },
       {
         m: 'resistance',
         level: 'resist',
@@ -205,8 +227,8 @@ export const capFeatures: FeatureDef[] = [
         on: 'attackHit',
         as: 'actor',
         limit: once,
-        if: { all: [stance, { any: [{ p: 'attack', via: 'unarmed' }, action('elementalStrike')] }] },
-        do: [epitomeDamage],
+        if: unarmedHit,
+        do: [apply('epitomeSpent', turn)],
       },
       {
         on: 'actionResolved',
@@ -216,42 +238,14 @@ export const capFeatures: FeatureDef[] = [
       },
     ],
   }),
+  ability('atFourthCircle', { hidden: true }),
   ability('spellThief', { grants: { reactions: ['spellThief'] } }),
-  // attackHit runs before the batch (including Sneak Attack) is applied. Vulnerability
-  // doubles the actual rolled packet, not an independent reroll of its damage dice.
-  ability('deathStrike', {
-    triggers: [
-      {
-        on: 'attackHit',
-        as: 'actor',
-        if: { all: [sneak, status('notYetActed', 'target')] },
-        limit: once,
-        do: [
-          {
-            e: 'save',
-            who: 'target',
-            ability: 'con',
-            dc: { formula: 'dexterity' },
-            onFail: [apply('deathStrike', turn, 'target')],
-          },
-        ],
-      },
-    ],
-  }),
+  // The damage packet owns the multiplier; the initiative scheduler owns the second slot.
+  ability('deathStrike', {}),
   ability('rendMind', {
     grants: { resources: [{ res: 'rendMind', max: 1 }], reactions: ['rendMind'] },
   }),
-  ability('thiefsReflexes', {
-    triggers: [
-      {
-        on: 'turnEnd',
-        as: 'actor',
-        limit: { per: 'combat', count: 1 },
-        if: { p: 'hp', who: 'self', cmp: '>', value: 0 },
-        do: [{ e: 'extraTurns', amount: 1 }],
-      },
-    ],
-  }),
+  ability('thiefsReflexes', {}),
   dailyPower('warpingImplosion'),
   dailyPower('clockworkCavalcade'),
   ability('tamedSurge', {
@@ -276,6 +270,19 @@ export const capStatuses = [
     icon: 'sunburst',
     auras: [
       {
+        id: 'coronaBright',
+        radius: { m: 18 },
+        affects: 'all',
+        modifiers: [{ m: 'tag', tags: ['brightLight', 'illuminated'] }],
+      },
+      {
+        id: 'coronaDim',
+        radius: { m: 27 },
+        affects: 'all',
+        when: { p: 'distance', a: 'source', b: 'target', cmp: '>', d: { m: 18 } },
+        modifiers: [{ m: 'tag', tags: ['dimLight'] }],
+      },
+      {
         radius: { m: 18 },
         affects: 'enemies',
         modifiers: [
@@ -287,8 +294,12 @@ export const capStatuses = [
               any: [
                 ...luminous,
                 action('radianceOfTheDawn'),
-                action('turnUndead'),
-                { p: 'damageType', in: ['fire', 'radiant'] },
+                {
+                  all: [
+                    { p: 'action', isSpell: true },
+                    { p: 'damageType', in: ['fire', 'radiant'] },
+                  ],
+                },
               ],
             },
           },
@@ -307,12 +318,23 @@ export const capStatuses = [
       modifiers: [{ m: 'resistance', types: [type], level: 'resist', when: stance }],
     }),
   ),
+  ...elements.map((type) =>
+    A.status(`stride_${type}`, {
+      icon: 'improved-elemental-fury',
+      auras: [
+        {
+          id: 'elementalStride',
+          radius: { m: 1.5 },
+          affects: 'enemies',
+          oncePerTurn: true,
+          when: { all: [status('elementalStance', 'source'), { p: 'isOwnTurn', who: 'source' }] },
+          onEnter: [elementalDamage(type)],
+        },
+      ],
+    }),
+  ),
   A.status('spellThief', { icon: 'use-magic-device', visibility: { portrait: false, log: false } }),
-  A.status('deathStrike', {
-    icon: 'sneak-attack',
-    modifiers: [{ m: 'resistance', level: 'vulnerable', types: 'all' }],
-    endsOn: [{ event: 'damageTaken' }],
-  }),
+  A.status('epitomeSpent', { icon: 'stride-of-the-elements', visibility: { portrait: false, log: false } }),
   A.status('rendMind', {
     icon: 'psychic-lance',
     implies: ['stunned'],
@@ -344,7 +366,27 @@ export const capActions: ActionDef[] = [
     economy: 'action',
     targeting: self,
     resolution: auto,
+    costs: [cost('coronaOfLight')],
+    requires: { not: status('coronaOfLight') },
     outcomes: { once: [apply('coronaOfLight')] },
+  }),
+  A.action('dismissCorona', {
+    icon: 'sunburst',
+    tags: [],
+    economy: 'free',
+    targeting: self,
+    resolution: auto,
+    requires: status('coronaOfLight'),
+    outcomes: { once: [{ e: 'removeStatus', from: 'self', status: 'coronaOfLight' }] },
+  }),
+  A.action('moveDuplicate', {
+    icon: 'illusory-self',
+    tags: [],
+    economy: 'bonus',
+    targeting: { type: 'point', range: { m: 36 } },
+    requires: status('duplicity'),
+    resolution: auto,
+    outcomes: { once: [{ e: 'hazard', op: 'move', hazard: 'duplicate', maxDistance: { m: 9 } }] },
   }),
   A.action('dismissDuplicity', {
     icon: 'illusory-self',
@@ -359,11 +401,10 @@ export const capActions: ActionDef[] = [
     icon: 'healing-word',
     tags: [],
     economy: 'free',
-    targeting: target(1.5, friendly),
+    targeting: target(1000, { all: [friendly, { p: 'inHazard', who: 'target', hazard: 'duplicate' }] }),
     resolution: auto,
     outcomes: { always: [{ e: 'heal', amount: { level: { class: 'cleric' } } }] },
   }),
-  powerStrike('warMagicStrike', 'free'),
   A.action('telekineticMaster', {
     icon: 'telekinesis',
     tags: ['spell', 'harmful'],
@@ -410,12 +451,13 @@ export const capActions: ActionDef[] = [
     targeting: {
       type: 'creature',
       range: 'touch',
-      filter: { all: [ally, { p: 'hp', who: 'target', cmp: '<=', value: 0 }] },
+      targetLife: 'dead',
+      filter: ally,
     },
     resolution: auto,
     outcomes: {
       always: [
-        { e: 'heal', amount: { sum: [{ dice: '4d12' }, { abilityMod: 'wis' }] } },
+        { e: 'revive', amount: { sum: [{ dice: '4d10' }, { abilityMod: 'wis' }] } },
         ...['blinded', 'deafened', 'paralyzed', 'poisoned', 'stunned'].map(remove),
       ],
     },
@@ -454,10 +496,13 @@ export const capActions: ActionDef[] = [
     icon: 'improved-elemental-fury',
     tags: ['harmful'],
     economy: 'free',
-    targeting: target(1.5),
+    targeting: self,
     resolution: auto,
     requires: stance,
-    outcomes: { always: [epitomeDamage] },
+    outcomes: { once: [apply('stride_fire', turn)] },
+    variants: elements.map((type) =>
+      A.variant('elementalStride', type, { outcomes: { once: [apply(`stride_${type}`, turn)] } }),
+    ),
   }),
   A.action('seeming', {
     icon: 'mislead',
@@ -476,24 +521,30 @@ export const capActions: ActionDef[] = [
     requires: inCombat,
     costs: [cost('warpingImplosion')],
     variants: refill('warpingImplosion', 'sorceryPoints', 5),
-    targeting: { type: 'area', shape: 'emanation', size: { m: 9 }, origin: 'self', filter: enemy },
+    targeting: { type: 'point', range: { m: 36 } },
+    resolution: auto,
+    // Validate the landing before spending either resource. Pull currently requires a live
+    // entity as its origin, so the kernel must resolve the burst before moving that anchor.
+    outcomes: {
+      once: [
+        { e: 'useAction', action: 'implosionBurst', free: true },
+        { e: 'move', who: 'self', kind: 'teleport', d: { m: 36 } },
+      ],
+    },
+  }),
+  A.action('implosionBurst', {
+    icon: 'reverse-gravity',
+    tags: ['harmful'],
+    economy: 'free',
+    targeting: { type: 'area', shape: 'emanation', size: { m: 9 }, origin: 'self' },
     resolution: { kind: 'save', ability: 'str', dc: { spellSave: 'self' } },
     outcomes: {
-      once: [grant('implosionTeleport')],
       onSaveFail: [
         { e: 'damage', type: 'force', amount: { dice: '3d10' } },
         { e: 'move', who: 'target', kind: 'pull', from: 'self', d: { m: 9 } },
       ],
       onSaveSuccess: 'half',
     },
-  }),
-  A.action('implosionTeleport', {
-    icon: 'psychic-teleportation',
-    tags: ['movement'],
-    economy: 'free',
-    targeting: { type: 'point', range: { m: 36 } },
-    resolution: auto,
-    outcomes: { once: [{ e: 'move', who: 'self', kind: 'teleport', d: { m: 36 } }] },
   }),
   A.action('clockworkCavalcade', {
     icon: 'trance-of-order',
@@ -568,9 +619,12 @@ export const capReactions = [
         // biome-ignore lint/suspicious/noThenProperty: Effect branch
         then: [
           ...stealable.map(
-            ({ id }): Effect => ({
+            ({ id, spell }): Effect => ({
               e: 'if',
-              cond: action(id),
+              cond:
+                spell?.level === 4
+                  ? { all: [action(id), { p: 'hasFeature', who: 'self', feature: 'atFourthCircle' }] }
+                  : action(id),
               // biome-ignore lint/suspicious/noThenProperty: Effect branch
               then: [{ e: 'grantAction', to: 'self', action: id, until: { hours: 8 } }],
             }),

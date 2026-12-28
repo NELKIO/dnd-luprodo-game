@@ -24,9 +24,17 @@ import type {
   ShotAnglesVM,
   UiIntent,
 } from '../types';
-import { actionName, defaultVariantFor, isSelfConfirmAction, nameOf, upcastLevels, variantsForAction } from './common';
+import {
+  actionName,
+  defaultVariantFor,
+  isSelfConfirmAction,
+  nameOf,
+  slotOptions,
+  upcastLevels,
+  variantsForAction,
+} from './common';
 import { compareShots } from './compareShots';
-import { type Analysis, analyze, sameHoverCell } from './intent';
+import { type Analysis, analyze, healingPlan, sameHoverCell } from './intent';
 
 export interface InputDeps {
   localPlayerId?: string;
@@ -182,6 +190,17 @@ export function createInputController(deps: InputDeps): InputImpl {
     };
   };
 
+  const splitFor = (m: Extract<InputMode, { kind: 'targeting' }>) => {
+    const s = S();
+    const c = s.entities[m.actor];
+    const raw = deps.ctx.content.actions[m.choice.action];
+    if (c && raw) return healingPlan(s, effectiveAction(raw, m.choice, c), m.picked, m.healing);
+  };
+  const selectedTargets = (m: Extract<InputMode, { kind: 'targeting' }>) => {
+    if (m.points) return { points: m.points };
+    const split = splitFor(m);
+    return { entities: confirmedPicks(m), ...(split ? { healing: split.allocation } : {}) };
+  };
   const canConfirmTargeting = (): boolean => {
     if (mode.kind !== 'targeting') return false;
     const s = S();
@@ -196,7 +215,16 @@ export function createInputController(deps: InputDeps): InputImpl {
     if (isSelfConfirmAction(def)) {
       return deps.ctx.adapter.planTargets(s, c.id, def, {}, deps.ctx, mode.choice).reasons.length === 0;
     }
-    if (def.targeting.type === 'creature' && mode.picked.length >= 1 && mode.picked.length < mode.needed) {
+    if (mode.points)
+      return (
+        mode.points.length > 0 &&
+        !deps.ctx.adapter.planTargets(s, c.id, def, selectedTargets(mode), deps.ctx, mode.choice).reasons.length
+      );
+    if (
+      def.targeting.type === 'creature' &&
+      mode.picked.length >= 1 &&
+      (mode.picked.length < mode.needed || splitFor(mode))
+    ) {
       if (mode.castFrom) {
         const path = deps.ctx.adapter.planPath(s, c.id, mode.castFrom, deps.ctx);
         if (!path || path.cost > (s.combat?.turn.movementLeft ?? Infinity) + EPS) return false;
@@ -205,7 +233,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         mode.castFrom ? atPosition(s, c, mode.castFrom) : s,
         c.id,
         def,
-        { entities: confirmedPicks(mode) },
+        selectedTargets(mode),
         deps.ctx,
         mode.choice,
       );
@@ -226,7 +254,10 @@ export function createInputController(deps: InputDeps): InputImpl {
         : undefined;
     const confirmable = canConfirmTargeting();
     return {
-      ...(upcast && mode.kind === 'targeting' ? { upcast, slotLevel: mode.choice.slotLevel ?? upcast[0] } : {}),
+      ...(mode.kind === 'targeting' ? { healing: splitFor(mode) } : {}),
+      ...(upcast && mode.kind === 'targeting' && c && def
+        ? { upcast, slotOptions: slotOptions(c, def, upcast), slotLevel: mode.choice.slotLevel ?? upcast[0] }
+        : {}),
       ...(mode.kind === 'targeting' && mode.choice.variant ? { variant: mode.choice.variant } : {}),
       ...(variants?.length ? { variants } : {}),
       ...(confirmable ? { canConfirm: true } : {}),
@@ -378,6 +409,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         : analysis.path
           ? { path: analysis.path }
           : {}),
+      ...(analysis.aoes ? { aoes: analysis.aoes } : {}),
       ...(analysis.aoe ? { aoe: analysis.aoe } : {}),
       ...(analysis.visionCones ? { visionCones: analysis.visionCones } : {}),
       rangeRings: analysis.rangeRings,
@@ -620,7 +652,7 @@ export function createInputController(deps: InputDeps): InputImpl {
       if (mode.kind === 'dialogue') return;
       if (button === 'right') {
         if (comparison) return ctl.cancel();
-        if (mode.kind === 'targeting' && mode.picked.length > 0) return ctl.removeTarget?.();
+        if (mode.kind === 'targeting' && (mode.picked.length || mode.points?.length)) return ctl.removeTarget?.();
         else if (mode.kind !== 'select') mode = SELECT;
         else if (pick.entity && S().entities[pick.entity]) {
           inspected = pick.entity;
@@ -639,8 +671,16 @@ export function createInputController(deps: InputDeps): InputImpl {
       if (a.inspect) return ctl.inspect?.(a.inspect);
       const actor = currentActor();
       if (a.loot && actor) return emit({ t: 'toggleInventory', actor, container: a.loot });
+      if (a.addPoint && mode.kind === 'targeting' && mode.points) {
+        mode = { ...mode, points: [...mode.points, a.addPoint] };
+        hover = undefined;
+        recompute();
+        return;
+      }
       if (a.addTarget && mode.kind === 'targeting') {
-        mode = { ...mode, picked: [...mode.picked, a.addTarget], castFrom: a.castFrom };
+        mode = { ...mode, healing: undefined, picked: [...mode.picked, a.addTarget], castFrom: a.castFrom };
+        // A locked recipient must not become a duplicate tentative target and hide the confirm button.
+        if (a.hover?.healing) hover = undefined;
         recompute();
         return;
       }
@@ -710,6 +750,9 @@ export function createInputController(deps: InputDeps): InputImpl {
           }
           return;
         }
+        case 'Backspace':
+          if (mode.kind === 'targeting') ctl.removeTarget?.();
+          return;
         case 'Escape':
           if (comparison || interrupted) return ctl.cancel();
           if (mode.kind === 'targeting' || mode.kind === 'move') return ctl.cancel();
@@ -808,7 +851,8 @@ export function createInputController(deps: InputDeps): InputImpl {
         mode = SELECT;
         return recompute();
       }
-      const needed = targetCount(s, effective, actor, deps.ctx.content);
+      const maxPoints = t.type === 'area' ? t.maxPoints : undefined;
+      const needed = maxPoints ?? targetCount(s, effective, actor, deps.ctx.content);
       // При смене круга не теряем выбранные цели; последний клик всегда подтверждает заклинание.
       const picked =
         mode.kind === 'targeting' &&
@@ -824,6 +868,7 @@ export function createInputController(deps: InputDeps): InputImpl {
         actor,
         choice,
         targeting: t.type,
+        ...(maxPoints ? { points: [] } : {}),
         picked,
         ...(picked.length && mode.kind === 'targeting' && mode.castFrom ? { castFrom: mode.castFrom } : {}),
         needed,
@@ -841,8 +886,8 @@ export function createInputController(deps: InputDeps): InputImpl {
       const def = effectiveAction(raw, mode.choice, c);
       const targets = isSelfConfirmAction(def)
         ? {}
-        : mode.picked.length > 0
-          ? { entities: confirmedPicks(mode) }
+        : mode.picked.length > 0 || mode.points?.length
+          ? selectedTargets(mode)
           : undefined;
       if (!targets || !canConfirmTargeting()) return false;
       const cmds: Command[] = [];
@@ -854,7 +899,22 @@ export function createInputController(deps: InputDeps): InputImpl {
       return ok;
     },
 
+    setHealingAllocation(allocation) {
+      if (mode.kind !== 'targeting' || !mode.picked.length || !splitFor({ ...mode, healing: allocation })) return false;
+      mode = { ...mode, healing: allocation && { ...allocation } };
+      recompute();
+      return true;
+    },
     removeTarget(index) {
+      if (mode.kind === 'targeting' && mode.points) {
+        mode = {
+          ...mode,
+          points: index === undefined ? mode.points.slice(0, -1) : mode.points.filter((_, i) => i !== index),
+        };
+        hover = undefined;
+        recompute();
+        return;
+      }
       if (mode.kind !== 'targeting' || mode.picked.length === 0) return;
       const picked = index === undefined ? mode.picked.slice(0, -1) : mode.picked.filter((_, i) => i !== index);
       const s = S();
@@ -872,7 +932,7 @@ export function createInputController(deps: InputDeps): InputImpl {
             deps.ctx,
             mode.choice,
           ).reasons.length === 0);
-      mode = { ...mode, picked, castFrom: noWalk ? undefined : mode.castFrom };
+      mode = { ...mode, picked, healing: undefined, castFrom: noWalk ? undefined : mode.castFrom };
       recompute();
     },
 

@@ -29,7 +29,7 @@ for (const mobile of [false, true]) {
       await pick('[data-menu-creator]');
       await pick('[data-creator-tab="class"]');
       await pick('[data-creator-class="warlock"]');
-      await expect(page.locator('[data-creator-level-pick]')).toHaveCount(18);
+      await expect(page.locator('[data-creator-level-pick]')).toHaveCount(20);
       await pick('[data-creator-level-pick="17"]');
       await expect(page.locator('[data-creator-stat="pb"] b')).toHaveText('+6');
       await pick('[data-creator-tab="skills"]');
@@ -45,7 +45,7 @@ for (const mobile of [false, true]) {
       await pick('[data-creator-upgrade]');
       await expect(page.locator('[data-level-target="18"]')).toHaveAttribute('aria-pressed', 'true');
       await pick('[data-level-apply]');
-      await expect(page.locator('[data-creator-upgrade]')).toBeDisabled();
+      await expect(page.locator('[data-creator-upgrade]')).toBeEnabled();
       await pick('[data-creator-tab="skills"]');
       for (const circle of [1, 2]) {
         const group = page.locator(`[data-creator-spell-mastery-circle="${circle}"]`);
@@ -86,7 +86,7 @@ for (const mobile of [false, true]) {
       await clear('alpha');
       await pick('[data-team="alpha"] .bl-recruit');
       await pick('[data-alpha-tab="archetypes"]');
-      await expect(page.locator('[data-archetype-level]')).toHaveCount(18);
+      await expect(page.locator('[data-archetype-level]')).toHaveCount(20);
       await pick('[data-archetype-level="18"]');
       for (const id of ['classWizard', 'classWarlock', 'classFighter']) await pick(`[data-pick-archetype="${id}"]`);
       await checkViewport(page, mobile);

@@ -38,6 +38,8 @@ const FULL_SLOTS: readonly (readonly number[])[] = [
   [4, 3, 3, 3, 2, 1, 1, 1],
   [4, 3, 3, 3, 2, 1, 1, 1, 1],
   [4, 3, 3, 3, 3, 1, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 1, 1, 1],
+  [4, 3, 3, 3, 3, 2, 2, 1, 1],
 ];
 
 const HALF_SLOTS: readonly (readonly number[])[] = [
@@ -60,6 +62,8 @@ const HALF_SLOTS: readonly (readonly number[])[] = [
   [4, 3, 3, 2],
   [4, 3, 3, 3, 1],
   [4, 3, 3, 3, 1],
+  [4, 3, 3, 3, 2],
+  [4, 3, 3, 3, 2],
 ];
 
 const PACT_SLOTS: readonly (readonly number[])[] = [
@@ -82,8 +86,11 @@ const PACT_SLOTS: readonly (readonly number[])[] = [
   [0, 0, 0, 0, 3],
   [0, 0, 0, 0, 4],
   [0, 0, 0, 0, 4],
+  [0, 0, 0, 0, 4],
+  [0, 0, 0, 0, 4],
 ];
 
+const ROLLBACK_LEVELS = [19, 18, 16, 12, 8, 1] as const;
 const THIRD_SLOTS: readonly (readonly number[])[] = [
   [],
   [],
@@ -104,6 +111,8 @@ const THIRD_SLOTS: readonly (readonly number[])[] = [
   [4, 3, 3],
   [4, 3, 3],
   [4, 3, 3],
+  [4, 3, 3, 1],
+  [4, 3, 3, 1],
 ];
 
 function expectedSlots(classId: string, subclassId: string | undefined, level: number): readonly number[] {
@@ -244,10 +253,16 @@ describe('wave 2D creator matrix', () => {
     }
 
     if (
-      Boolean(d.spellMastery) !== (d.classId === 'wizard' && d.level === 18) ||
+      Boolean(d.spellMastery) !== (d.classId === 'wizard' && d.level >= 18) ||
       JSON.stringify(tpl.spellMastery) !== JSON.stringify(d.spellMastery)
     )
       failures.push(`${label}: invalid Spell Mastery`);
+    if (
+      Boolean(d.signatureSpells) !== (d.level === 20 && d.classId === 'wizard') ||
+      JSON.stringify(tpl.signatureSpells) !== JSON.stringify(d.signatureSpells)
+    )
+      failures.push(`${label}: invalid signatures`);
+    if (d.level >= 19 && !d.extraFeats?.[19]) failures.push(`${label}: missing L19 choice`);
     const wantArcana = expectedArcanumCircles(d.classId, d.level);
     if (wantArcana.length === 0) {
       if (d.mysticArcanum !== undefined) {
@@ -289,9 +304,9 @@ describe('wave 2D creator matrix', () => {
     }
   }
 
-  it('builds all 49 subclasses across L1..18, round-trips L18 JSON, and rolls back L18→16→12→8→1 cleanly', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(18);
-    expect(MAX_CHARACTER_LEVEL).toBe(18);
+  it('builds all 49 subclasses across L1..20, round-trips L20 JSON, and rolls back L20→19→18→16→12→8→1 cleanly', () => {
+    expect(MAX_PLAYABLE_LEVEL).toBe(20);
+    expect(MAX_CHARACTER_LEVEL).toBe(20);
 
     const subclasses = Object.values(content.subclasses).sort((a, b) =>
       a.classId === b.classId ? a.id.localeCompare(b.id) : a.classId.localeCompare(b.classId),
@@ -307,11 +322,11 @@ describe('wave 2D creator matrix', () => {
         continue;
       }
 
-      // Incremental progression L1 -> L18
+      // Incremental progression L1 -> L20
       let d = setLevel(content, newDraft(content, `M_${sub.id}`, sub.classId), 1);
       checkDraft(d, `${sub.classId}/${sub.id}@1`, sub.id, failures);
 
-      for (let lv = 2; lv <= 18; lv++) {
+      for (let lv = 2; lv <= 20; lv++) {
         d = setLevel(content, d, lv);
         if (lv === cls.subclassLevel) {
           d = setSubclass(content, d, sub.id);
@@ -319,26 +334,26 @@ describe('wave 2D creator matrix', () => {
         checkDraft(d, `${sub.classId}/${sub.id}@${lv}`, sub.id, failures);
       }
 
-      // L18 JSON export/import round-trip
+      // L20 JSON export/import round-trip
       try {
         const imported = importCharacterJson(exportCharacterJson(d), content);
-        if (imported.level !== 18 || imported.classId !== sub.classId || imported.subclassId !== sub.id) {
-          failures.push(`${sub.classId}/${sub.id}@18 json: mismatch class/sub/level`);
+        if (imported.level !== 20 || imported.classId !== sub.classId || imported.subclassId !== sub.id) {
+          failures.push(`${sub.classId}/${sub.id}@20 json: mismatch class/sub/level`);
         }
         if (JSON.stringify(imported.mysticArcanum) !== JSON.stringify(d.mysticArcanum)) {
-          failures.push(`${sub.classId}/${sub.id}@18 json: mysticArcanum mismatch`);
+          failures.push(`${sub.classId}/${sub.id}@20 json: mysticArcanum mismatch`);
         }
         if (JSON.stringify(imported.extraFeats) !== JSON.stringify(d.extraFeats)) {
-          failures.push(`${sub.classId}/${sub.id}@18 json: extraFeats mismatch`);
+          failures.push(`${sub.classId}/${sub.id}@20 json: extraFeats mismatch`);
         }
-        checkDraft(imported, `${sub.classId}/${sub.id}@18:json`, sub.id, failures);
+        checkDraft(imported, `${sub.classId}/${sub.id}@20:json`, sub.id, failures);
       } catch (err) {
-        failures.push(`${sub.classId}/${sub.id}@18 json: threw ${err instanceof Error ? err.message : String(err)}`);
+        failures.push(`${sub.classId}/${sub.id}@20 json: threw ${err instanceof Error ? err.message : String(err)}`);
       }
 
       // Rollback through the previous cap.
       let rb = d;
-      for (const targetLv of [16, 12, 8, 1] as const) {
+      for (const targetLv of ROLLBACK_LEVELS) {
         rb = setLevel(content, rb, targetLv);
         checkDraft(rb, `${sub.classId}/${sub.id}:rb@${targetLv}`, sub.id, failures);
       }
@@ -356,17 +371,17 @@ describe('wave 2D creator matrix', () => {
     expect(failures, failures.join('\n')).toEqual([]);
   }, 20000);
 
-  it('handles direct L1→18→16→12→8→1 jumps for all 49 subclasses without stale fields', () => {
+  it('handles direct L1→20→19→18→16→12→8→1 jumps for all 49 subclasses without stale fields', () => {
     const subclasses = Object.values(content.subclasses).sort((a, b) => a.id.localeCompare(b.id));
     expect(subclasses).toHaveLength(49);
     const failures: string[] = [];
 
     for (const sub of subclasses) {
       let d = setLevel(content, newDraft(content, `J_${sub.id}`, sub.classId), 1);
-      d = setLevel(content, d, 18);
+      d = setLevel(content, d, 20);
       d = setSubclass(content, d, sub.id);
-      checkDraft(d, `jump:${sub.classId}/${sub.id}@18`, sub.id, failures);
-      for (const targetLv of [16, 12, 8, 1] as const) {
+      checkDraft(d, `jump:${sub.classId}/${sub.id}@20`, sub.id, failures);
+      for (const targetLv of ROLLBACK_LEVELS) {
         d = setLevel(content, d, targetLv);
         checkDraft(d, `jump:${sub.classId}/${sub.id}->${targetLv}`, sub.id, failures);
       }
@@ -375,23 +390,23 @@ describe('wave 2D creator matrix', () => {
     expect(failures, failures.join('\n')).toEqual([]);
   });
 
-  it('builds all 20 battle presets at every level 1..18 and round-trips L18 JSON', () => {
+  it('builds all 20 battle presets at every level 1..20 and round-trips L20 JSON', () => {
     expect(ALL_BATTLE_PRESETS).toHaveLength(20);
     const failures: string[] = [];
 
     for (const preset of ALL_BATTLE_PRESETS) {
-      for (let lv = 1; lv <= 18; lv++) {
+      for (let lv = 1; lv <= 20; lv++) {
         const d = archetypeDraft(preset.id, content, undefined, lv);
         const cls = content.classes[preset.classId];
         const expectedSub = cls && lv >= cls.subclassLevel ? d.subclassId : undefined;
         checkDraft(d, `preset:${preset.id}@${lv}`, expectedSub, failures);
 
-        if (lv === 18) {
+        if (lv === 20) {
           try {
             const imported = importCharacterJson(exportCharacterJson(d), content);
-            checkDraft(imported, `preset:${preset.id}@18:json`, expectedSub, failures);
+            checkDraft(imported, `preset:${preset.id}@20:json`, expectedSub, failures);
           } catch (err) {
-            failures.push(`preset:${preset.id}@18:json threw ${err instanceof Error ? err.message : String(err)}`);
+            failures.push(`preset:${preset.id}@20:json threw ${err instanceof Error ? err.message : String(err)}`);
           }
         }
       }

@@ -62,6 +62,7 @@ export interface UiWindows {
   /** Экран итогов закрыт игроком (иначе показывается, пока `vm.endScreen()` не `null`). */
   endScreenDismissed?: boolean;
   logExpanded?: boolean;
+  mobileParty?: boolean;
 }
 
 export interface UiSettings {

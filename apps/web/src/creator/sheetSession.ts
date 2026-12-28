@@ -8,7 +8,7 @@ import {
   selectedRelics,
   validateCharacterDraft,
 } from '@luprodo/game';
-import { type ContentBundle, parseDice } from '@luprodo/rules';
+import { type ContentBundle, concentrationDc, parseDice } from '@luprodo/rules';
 
 export type SheetPreview = ReturnType<typeof computeCharacterPreview>;
 export interface Pool {
@@ -35,6 +35,7 @@ export function sheetLimits(content: ContentBundle, draft: CharacterDraft, previ
   const pools: Pool[] = preview.spellSlots.flatMap((max, i) =>
     max > 0 ? [{ id: `slot${i + 1}`, circle: i + 1, max, short: pact ? max : 0 }] : [],
   );
+  for (const id of draft.signatureSpells ?? []) pools.push({ id: `signature:${id}`, max: 1, short: 1 });
   const has = (id: string) => preview.features.includes(id);
   for (const relic of selectedRelics(draft.magicItems)) {
     if (relic.charges) pools.push({ id: relicKey(relic.id), max: relic.charges, short: 0, relic });
@@ -107,7 +108,11 @@ export function sessionFor(limits: SheetLimits, raw?: unknown): SheetSession {
   const s = (raw && typeof raw === 'object' ? raw : {}) as Partial<SheetSession>;
   const oldMax = bounded(s.maxHp, 99999, limits.maxHp);
   const hp = bounded(s.currentHp, oldMax, oldMax);
-  const concentrating = hp > 0 && s.concentrating === true;
+  const conditions = CONDITIONS.filter((id) => Array.isArray(s.conditions) && s.conditions.includes(id));
+  const concentrating =
+    hp > 0 &&
+    s.concentrating === true &&
+    !conditions.some((id) => ['incapacitated', 'stunned', 'unconscious', 'petrified', 'paralyzed'].includes(id));
   // Preserve spent charges on level-up, even when the Warlock's entire pool changes circle.
   const spent: SheetSession['spent'] = {};
   for (const { id, max, circle } of limits.pools) {
@@ -117,7 +122,7 @@ export function sessionFor(limits: SheetLimits, raw?: unknown): SheetSession {
     spent[id] = Array.isArray(used) ? [...new Set(used.filter((i) => Number.isInteger(i) && i >= 0 && i < max))] : [];
   }
   return {
-    conditions: CONDITIONS.filter((id) => Array.isArray(s.conditions) && s.conditions.includes(id)),
+    conditions,
     inspiration: typeof s.inspiration === 'boolean' ? s.inspiration : limits.resourceful,
     exhaustion: bounded(s.exhaustion, 6),
     maxHp: limits.maxHp,
@@ -164,9 +169,7 @@ export function damage(s: SheetSession, n: number): SheetSession {
     currentHp,
     // A hit absorbed by temporary HP still counts. Never combine separate sources of damage.
     concentrationChecks:
-      s.concentrating && loss > 0
-        ? [...s.concentrationChecks, Math.min(30, Math.max(10, Math.floor(loss / 2)))]
-        : s.concentrationChecks,
+      s.concentrating && loss > 0 ? [...s.concentrationChecks, concentrationDc(loss)] : s.concentrationChecks,
     ...(currentHp === 0 ? lostFocus : {}),
   };
 }

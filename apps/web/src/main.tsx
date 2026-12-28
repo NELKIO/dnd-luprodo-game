@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 /** Между страницами — pushState, настройки меню и игры — replaceState. */
-import type { BattleConfig } from '@luprodo/game';
+import type { BattleConfig, CharacterDraft } from '@luprodo/game';
 import type { MapDef } from '@luprodo/rules';
 import { ArtProvider } from '@luprodo/ui';
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
@@ -240,7 +240,8 @@ function App() {
   }, [route.page, hubPreset, audio]);
   const [initialSave, setInitialSave] = useState<SaveRecord | undefined>(undefined);
   const [lastBattleConfig, setLastBattleConfig] = useState<BattleConfig | undefined>(undefined);
-  const [returnFromCreator, setReturnFromCreator] = useState(false);
+  const [betaManual, setBetaManual] = useState(true);
+  const [returnHero, setReturnHero] = useState<CharacterDraft>();
   const [navigation, setNavigation] = useState(0);
   const current = useRef(route);
   current.current = route;
@@ -296,9 +297,9 @@ function App() {
   }, [go]);
 
   const toCreatorFromBattle = useCallback(
-    (cfg: BattleConfig) => {
+    (cfg: BattleConfig, manual: boolean) => {
       setLastBattleConfig(cfg);
-      setReturnFromCreator(true);
+      setBetaManual(manual);
       toCreator();
     },
     [toCreator],
@@ -337,7 +338,8 @@ function App() {
       const lang = r.lang;
       setInitialSave(undefined);
       setLastBattleConfig(cfg);
-      setReturnFromCreator(false);
+      setBetaManual(true);
+      setReturnHero(undefined);
       writeStoredSimBattle(cfg);
       go(
         {
@@ -382,7 +384,10 @@ function App() {
           <CharacterCreator
             lang={route.lang}
             onBack={toHub}
-            onBattle={toBattle}
+            onBattle={(hero) => {
+              setReturnHero(hero);
+              toBattle();
+            }}
             onLang={(lang) => go({ ...route, lang }, true)}
           />
         </ArtProvider>
@@ -419,7 +424,8 @@ function App() {
             </ArtProvider>
           )}
           {...(lastBattleConfig ? { initialConfig: lastBattleConfig } : {})}
-          {...(returnFromCreator ? { preserveBetaAuto: true } : {})}
+          betaManual={betaManual}
+          {...(returnHero ? { returnHero } : {})}
           onBack={toHub}
           onOpenCreator={toCreatorFromBattle}
           onStart={onStartBattle}
@@ -455,7 +461,10 @@ function App() {
           });
         }}
         onContinue={onContinue}
-        onSimulator={toBattle}
+        onSimulator={() => {
+          setReturnHero(undefined);
+          toBattle();
+        }}
         onTower={() => go({ page: 'tower', lang: route.lang })}
         onMapEditor={() => go({ page: 'map-editor', lang: route.lang })}
         onExams={() => go({ page: 'exams', lang: route.lang })}

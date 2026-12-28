@@ -92,7 +92,7 @@ export function spellcastingAbility(c: Creature, content: ContentBundle, classId
 
 /** Фичи существа: собственные + выданные уровнями классов/подклассов. */
 export function featuresOf(c: Creature, content: ContentBundle): FeatureId[] {
-  const out = new Set<FeatureId>(c.features);
+  const out = new Set<FeatureId>([...c.features, ...(c.epicBoonIds ?? [])]);
   for (const cl of c.classes) {
     const lists = [content.classes[cl.classId]?.levels, cl.subclassId ? content.subclasses[cl.subclassId]?.levels : []];
     for (const levels of lists) {
@@ -105,7 +105,44 @@ export function featuresOf(c: Creature, content: ContentBundle): FeatureId[] {
   return [...out];
 }
 
-export function hasBeastSpells(c: Creature, content: ContentBundle): boolean {
+export function hasFeature(c: Creature, id: FeatureId): boolean {
+  return c.features.includes(id) || c.epicBoonIds?.includes(id) === true;
+}
+
+/** A cap belongs to the source of the increase, not to the character globally. */
+export function abilityIncreaseCap(
+  source: 'epicBoon' | 'primalChampion' | 'bodyAndMind' | 'ordinary',
+  ability: Ability,
+): number {
+  if (source === 'epicBoon') return 30;
+  if (source === 'primalChampion' && (ability === 'str' || ability === 'con')) return 25;
+  if (source === 'bodyAndMind' && (ability === 'dex' || ability === 'wis')) return 25;
+  return 20;
+}
+
+/** Free preparations only replace a slot at their printed level. */
+export function spellSlotCost(c: Creature, def: ActionDef, level = def.spell?.level): 0 | 1 {
+  if (!level) return 0;
+  if (level !== def.spell?.level) return 1;
+  if ((level === 1 || level === 2) && c.spellMastery?.[level] === def.id) return 0;
+  if (level === 3 && c.signatureSpells?.includes(def.id) && !c.usage?.[`shortRest|signature:${def.id}`]) return 0;
+  if (Object.values(c.mysticArcanum ?? {}).includes(def.id)) return 0;
+  return 1;
+}
+
+export function availableSpellLevels(c: Creature, def: ActionDef): number[] {
+  const base = def.spell?.level;
+  if (!base) return [];
+  if (Object.values(c.mysticArcanum ?? {}).includes(def.id))
+    return c.resources[`mysticArcanum${base}`]?.current ? [base] : [];
+  const levels: number[] = [];
+  for (let i = base; i <= 9; i++)
+    if (!spellSlotCost(c, def, i) || (c.resources.spellSlot?.byLevel?.[i - 1] ?? 0) > 0) levels.push(i);
+  return levels;
+}
+
+export function hasBeastSpells(c: Creature, content: ContentBundle, spell?: ActionDef['spell']): boolean {
+  if (spell?.materialConsumed || spell?.materialCostGp) return false;
   return (
     c.classes.some((cl) => cl.classId === 'druid' && cl.level >= 18) || featuresOf(c, content).includes('beastSpells')
   );
@@ -180,7 +217,7 @@ export function defaultSpellSlotLevel(c: Creature, def: ActionDef, content: Cont
     (def.id === 'mistyStep' && c.resources.mistyWanderer?.current) ||
     (def.id === 'huntersMark' && c.resources.huntersMarkFree?.current) ||
     (def.id === 'summonFey' && c.resources.feyReinforcements?.current) ||
-    ((base === 1 || base === 2) && c.spellMastery?.[base] === def.id) ||
+    !spellSlotCost(c, def, base) ||
     ((def.spell?.level === 6 || def.spell?.level === 7 || def.spell?.level === 8 || def.spell?.level === 9) &&
       c.mysticArcanum?.[def.spell.level] === def.id) ||
     (def.id === 'divineSmite' && c.resources.paladinsSmiteFree?.current)

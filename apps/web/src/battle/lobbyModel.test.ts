@@ -230,6 +230,7 @@ describe('battle lobby model', () => {
         makeArchetypeSlot(cfg, 'alpha', 'sunCleric', customContent),
       ],
     };
+    cfg.beta.push(makeTemplateSlot(cfg, 'beta', 'bandit'));
     expect(cfg.alpha.length).toBe(4);
     expect(cfg.beta.length).toBe(3);
 
@@ -678,10 +679,10 @@ describe('battle lobby model', () => {
     expect(leaders).toEqual(new Set(['astralStarTitan', 'pitFiendSovereign', 'eclipseArchlich', 'ancientMagmaWyrm']));
   });
 
-  it('resolves class archetypes and Academy heroes at any level 1–18 and creates valid scaled slots', () => {
-    expect(ARCHETYPE_LEVELS).toEqual(Array.from({ length: 18 }, (_, i) => i + 1));
-    for (const level of [...ARCHETYPE_LEVELS, 19]) {
-      const expected = Math.min(level, 18);
+  it('resolves class archetypes and Academy heroes at any level 1–20 and creates valid scaled slots', () => {
+    expect(ARCHETYPE_LEVELS).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+    for (const level of [...ARCHETYPE_LEVELS, 21]) {
+      const expected = Math.min(level, 20);
       expect(resolveClassArchetypes(content, level).map((a) => a.level)).toEqual(Array(12).fill(expected));
       expect(resolveAcademyHeroes(content, level).map((a) => a.level)).toEqual(Array(8).fill(expected));
     }

@@ -108,7 +108,11 @@ function write(roster: CharacterDraft[], store?: StorageLike) {
     throw err;
   }
 }
+export function isMemoryFallback(store: StorageLike = storage()): boolean {
+  return store === fallback;
+}
 export function getRosterStatus(store: StorageLike = storage()): RosterStatus {
+  const volatile = isMemoryFallback(store);
   const res = read(store);
   if (!res.ok) return { ok: false, code: 'creator.rosterCorrupt', volatile };
   return { ok: true, count: res.roster.length, volatile };
@@ -125,7 +129,7 @@ export function saveCustomCharacter(
   draft: CharacterDraft,
   store?: StorageLike,
   content: ContentBundle = defaults(),
-): void {
+): { saved: true; persisted: boolean } {
   check(draft, content);
   const target = store ?? storage();
   const res = read(target);
@@ -133,6 +137,7 @@ export function saveCustomCharacter(
   const others = res.roster.filter((d) => d.id !== draft.id);
   if (others.length >= MAX_ROSTER) throw new RosterStorageError('creator.rosterFull');
   write([...others, draft], target);
+  return { saved: true, persisted: !isMemoryFallback(target) };
 }
 export function deleteCustomCharacter(id: string, store?: StorageLike): boolean {
   const target = store ?? storage();

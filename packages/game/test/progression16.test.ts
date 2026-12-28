@@ -114,7 +114,7 @@ function seedFor(n: number) {
 
 describe('Wave 2D progression', () => {
   it('builds every preset with all feat slots and appropriate spell tiers', () => {
-    expect(MAX_PLAYABLE_LEVEL).toBe(18);
+    expect(MAX_PLAYABLE_LEVEL).toBe(20);
     for (const level of [15, 16])
       for (const p of ALL_BATTLE_PRESETS) {
         const d = createArchetypeDraft(p.id, content, { level });

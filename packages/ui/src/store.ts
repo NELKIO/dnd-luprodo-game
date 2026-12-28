@@ -37,6 +37,7 @@ export interface UiLocal {
 type Listener = () => void;
 
 export class UiStore {
+  advanceRoll?: (id: string) => void;
   /** Mounted hotbar owns the digit bindings, without invalidating any HUD subscribers. */
   hotbar?: { actor: string; cells: readonly { slot?: HotbarSlotVM }[] };
   private state: UiLocal;

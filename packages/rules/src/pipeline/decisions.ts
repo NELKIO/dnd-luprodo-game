@@ -1,3 +1,5 @@
+/** A choice uses the replay cursor, not the character's Reaction. */
+import { isTimeStoppedForOther } from '../combat/timeStop';
 import { evaluateCondition } from '../conditions/evaluate';
 import { activeStatusIds, relationOf } from '../conditions/predicates';
 import { emit } from '../events/emit';
@@ -9,8 +11,6 @@ import type { Creature, GameState, ReactionPrompt } from '../types/state';
 import { addUsage, spend, usageOf } from './economy';
 import { ask, type Session } from './session';
 import { lineOfSightFn } from './targets';
-
-/** A choice uses the replay cursor, not the character's Reaction. */
 export function chooseFeature(
   draft: GameState,
   session: Session,
@@ -20,6 +20,7 @@ export function chooseFeature(
   options: string[],
   auto = options[0],
 ): string | undefined {
+  if (isTimeStoppedForOther(draft, c.id)) return;
   const policy = c.reactionPolicy[prompt.reaction] ?? 'ask';
   if (!options.length || policy === 'off') return;
   if (policy === 'auto' || c.controller === 'ai') return auto;

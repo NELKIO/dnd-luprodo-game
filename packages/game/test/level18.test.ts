@@ -196,7 +196,7 @@ describe('tier 18', () => {
     let run = createTowerRun({ party, seed: 'spire' }, bundle);
     for (let floor = 2; floor <= 10; floor++) {
       run = chooseTowerShrine({ ...run, phase: 'shrine' }, 'brew', bundle);
-      if (floor >= 7) expect(run.party[0]?.draft.level).toBe(Math.min(18, 9 + floor));
+      if (floor >= 7) expect(run.party[0]?.draft.level).toBe(9 + floor);
     }
     for (const active of [fixed, run]) {
       let json = '';

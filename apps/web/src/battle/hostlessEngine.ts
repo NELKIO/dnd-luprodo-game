@@ -154,7 +154,7 @@ export function roomEngine(roomId: string): AuthorityEngine<OnlineRoomDoc, Onlin
   }
   return {
     init() {
-      const config = applyBattleMode(createInitialBattleConfig(appContent()), 'pvp');
+      const config = applyBattleMode({ ...createInitialBattleConfig(appContent()), seed: 'academy-1024' }, 'pvp');
       // A playable hero duel out of the box, rather than a guest piloting one low-level bandit.
       config.beta = config.alpha.map((s, i) => ({ ...s, slotId: `beta_${i + 1}`, team: 'beta', controller: 'ai' }));
       return { lobby: { roomId, hostId: playerFor(0), members: [], status: 'lobby', config }, offline: [], matchId: 0 };

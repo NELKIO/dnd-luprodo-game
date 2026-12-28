@@ -5,6 +5,10 @@ import type { ActionDef, DurationSpec, Effect } from '@luprodo/rules';
 import { authoring, SRD } from '../../src/pack';
 
 export const A = authoring('core-srd521', SRD);
+// Source identifies the rules reference; the pack license covers our own data and wording.
+export const PHB2024 = authoring('core-srd521', { ...SRD, source: 'PHB2024' });
+export const XGE = authoring('core-srd521', { ...SRD, source: 'XGE' });
+export const TCE = authoring('core-srd521', { ...SRD, source: 'TCE' });
 
 /** Урон оружием в основной руке: кость оружия + модификатор характеристики атаки. */
 export const WEAPON_DAMAGE: Effect = {

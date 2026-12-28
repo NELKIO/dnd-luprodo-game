@@ -1,10 +1,11 @@
+import { concentrationDc } from '@luprodo/rules';
 import type { Badge, Participant } from './dmTypes';
 
 export function rollMonsterInitiative(rows: readonly Participant[], d20 = () => Math.floor(Math.random() * 20) + 1) {
   return rows.map((p) => (p.monster ? { ...p, initiative: d20() + (p.dexMod ?? 0) } : p));
 }
 
-export const concentrationDC = (damage: number) => Math.max(10, Math.floor(damage / 2));
+export const concentrationDC = concentrationDc;
 export const canConcentrate = (p: Participant) =>
   p.hp > 0 &&
   !p.visibleBadges.some((id) => ['incapacitated', 'stunned', 'unconscious', 'petrified', 'paralyzed'].includes(id));

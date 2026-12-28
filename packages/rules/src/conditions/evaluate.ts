@@ -23,6 +23,7 @@ export interface EvalEvent {
   /** Уровень ячейки (апкаст) — для `action.spellLevelMin`; нет — уровень заклинания. */
   slotLevel?: number;
   spentSlot?: boolean;
+  createsSlot?: boolean;
 }
 
 export interface EvalContext {

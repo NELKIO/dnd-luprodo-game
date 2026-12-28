@@ -39,6 +39,8 @@ const ICON_ALIASES: Record<string, string> = {
   'revert-wild-shape': 'wild-shape',
   'move-moonbeam': 'moonbeam',
   'move-hex': 'hex',
+  'tree-stride': 'travel-along-the-tree',
+  'royal-command': 'crown-of-stars',
   'move-hunters-mark': 'hunters-mark',
 };
 
@@ -72,7 +74,7 @@ const toKebab = (s: string) => s.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)
 
 /** Standalone sheets live alongside art/, and are available before the index loads. */
 const mythicPortraits = new Set(['ancientMagmaWyrm', 'eclipseArchlich', 'pitFiendSovereign', 'astralStarTitan']);
-const tierNineIcons = new Map(
+const standaloneIcons = new Map(
   [
     'meteorSwarm',
     'powerWordKill',
@@ -90,8 +92,46 @@ const tierNineIcons = new Map(
     'superiorDefense',
     'elusive',
     'feralSenses',
+    'boonOfCombatProwess',
+    'boonOfDimensionalTravel',
+    'boonOfEnergyResistance',
+    'boonOfFate',
+    'boonOfFortitude',
+    'boonOfIrresistibleOffense',
+    'boonOfRecovery',
+    'boonOfSkill',
+    'boonOfSpeed',
+    'boonOfSpellRecall',
+    'boonOfTheNightSpirit',
+    'boonOfTruesight',
+    'wordsOfCreation',
+    'archdruid',
+    'arcaneApotheosis',
+    'eldritchMaster',
   ].map((id) => [toKebab(id), id]),
 );
+for (const [id, file] of Object.entries({
+  primalChampion: 'boonOfFortitude',
+  bodyAndMind: 'superiorDefense',
+  threeExtraAttacks: 'boonOfCombatProwess',
+  foeSlayer: 'feralSenses',
+  strokeOfLuck: 'boonOfFate',
+  signatureSpells: 'spellMastery',
+  greaterDivineIntervention: 'wish',
+  holyNimbus: 'massHeal',
+  livingLegend: 'boonOfCombatProwess',
+  elderChampion: 'archdruid',
+  avengingAngel: 'arcaneApotheosis',
+  boonDimensionalStep: 'boonOfDimensionalTravel',
+  boonRecoverVitality: 'boonOfRecovery',
+  boonEscapeArtist: 'boonOfSpeed',
+  boonNightSpiritVeil: 'boonOfTheNightSpirit',
+  boonEnergyRedirect: 'boonOfEnergyResistance',
+  energyRedirection: 'boonOfEnergyResistance',
+  boonFateTwist: 'boonOfFate',
+})) {
+  standaloneIcons.set(toKebab(id), file);
+}
 
 export interface Art {
   portrait(key: string | undefined): string | undefined;
@@ -155,7 +195,7 @@ export function createArt(index: ArtIndex, base: string, style: PortraitStyle, p
       if (!key) return undefined;
       const alias = ICON_ALIASES[key];
       const kebab = toKebab(key);
-      const standalone = tierNineIcons.get(kebab);
+      const standalone = standaloneIcons.get(kebab);
       if (standalone) return `${base}/icons/${standalone}.webp`;
       const kebabAlias = ICON_ALIASES[kebab];
       return (

@@ -5,7 +5,6 @@ import {
   type ClassDef,
   type ContentBundle,
   checkFeatPrerequisite,
-  FEAT_ABILITY_OPTIONS,
   INVOCATION_PREREQUISITE,
   type Skill,
 } from '@luprodo/rules';
@@ -15,17 +14,20 @@ import {
   defaultAsiFor,
   equipmentAllowed,
   type FeatSlotSelection,
+  featAbilitiesFor,
   type LevelOptions,
   levelOptions,
   skills,
   slotNames,
   unique,
   wizardMastery,
+  wizardSignatures,
 } from './catalog';
 import {
   arcanum,
   chooseSpells,
   discoveries,
+  iconicBoons,
   invocations,
   maneuvers,
   metamagic,
@@ -43,21 +45,21 @@ function advanceFeats(content: ContentBundle, cls: ClassDef, d: CharacterDraft, 
     const { level } = slot;
     let chosen: FeatSlotSelection = slot;
     if (!slot.featId && level > fromLevel) {
-      const [featId, ability] = profile?.feats[level] ?? [];
+      const [featId, ability] = (level === 19 ? iconicBoons[cls.id] : profile?.feats[level]) ?? [];
       const available =
         featId &&
-        o.feats.includes(featId) &&
+        slot.options.includes(featId) &&
         !used.has(featId) &&
         (!ability ||
-          (FEAT_ABILITY_OPTIONS[featId]?.includes(ability) &&
-            totals[ability] < 20 &&
+          (featAbilitiesFor(content, featId).includes(ability) &&
+            totals[ability] < (level === 19 ? 30 : 20) &&
             (featId !== 'resilient' || !cls.saves.includes(ability)))) &&
         checkFeatPrerequisite(featId, {
           spellcasting: Boolean(cls.spellcasting || content.subclasses[d.subclassId ?? '']?.spellcasting),
           armor: o.armor,
           abilities: totals,
         });
-      if (available && (totals[primary] === 20 || (ability === primary && totals[primary] === 17))) {
+      if (available && (level === 19 || totals[primary] === 20 || (ability === primary && totals[primary] === 17))) {
         chosen = { featId, ...(ability ? { featAbility: ability } : {}) };
         used.add(featId);
       } else {
@@ -75,7 +77,10 @@ function advanceFeats(content: ContentBundle, cls: ClassDef, d: CharacterDraft, 
       const bonus = chosen.asiBonuses ?? (level === 4 ? { [primary]: 2 } : defaultAsiFor(totals, cls.primary));
       for (const a of ABILITIES) totals[a] += bonus[a] ?? 0;
     } else if (chosen.featAbility) {
-      totals[chosen.featAbility] = Math.min(20, totals[chosen.featAbility] + 1);
+      totals[chosen.featAbility] = Math.min(
+        chosen.featId && o.epicBoons.includes(chosen.featId) ? 30 : 20,
+        totals[chosen.featAbility] + 1,
+      );
     }
   }
   return totals;
@@ -194,11 +199,14 @@ function fillSpells(content: ContentBundle, d: CharacterDraft, o: LevelOptions, 
       : undefined;
   if (mastery) d.spellMastery = mastery;
   else delete d.spellMastery;
+  if (o.signatureOptions && (fill || d.signatureSpells))
+    d.signatureSpells = wizardSignatures(content, fullBook, d.signatureSpells);
+  else delete d.signatureSpells;
   if (o.preparedSpellLimit) {
     d.preparedSpells = chooseSpells(
       content,
       d,
-      fullBook.filter((id) => id !== mastery?.[1] && id !== mastery?.[2]),
+      fullBook.filter((id) => id !== mastery?.[1] && id !== mastery?.[2] && !d.signatureSpells?.includes(id)),
       o.preparedSpellLimit,
       pinned,
       d.preparedSpells,
@@ -256,6 +264,8 @@ export function reconcileProgression(
     for (const l of Object.keys(d.extraFeats)) if (!o.featLevels.includes(Number(l))) delete d.extraFeats[Number(l)];
     if (!Object.keys(d.extraFeats).length) delete d.extraFeats;
   }
+  if (d.extraFeats?.[19]?.featId !== 'boonOfEnergyResistance') delete d.energyResistances;
+  if (d.extraFeats?.[19]?.featId !== 'boonOfSkill') delete d.boonExpertise;
   const style =
     cls.id === 'paladin' && d.id === 'dawnknight'
       ? 'greatWeaponFighting'

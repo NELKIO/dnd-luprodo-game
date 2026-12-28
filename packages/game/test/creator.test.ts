@@ -77,7 +77,7 @@ describe('Character creator', () => {
       { equipment: { offHand: 'shield' } },
       { consumables: ['longbow'] },
       { level: 0 },
-      { level: 19 },
+      { level: 21 },
     ])
       expect(validateCharacterDraft({ ...wizard, ...change }, bundle).ok).toBe(false);
     expect(validateCharacterDraft({ ...draft, subclassId: 'evoker' }, bundle).ok).toBe(false);
@@ -695,6 +695,7 @@ describe('PHB 2024 creator', () => {
     const ftrBase = { ...createDefaultDraft('fighter', bundle, { level: 4 }), featId: undefined };
     const rogBase = { ...createDefaultDraft('rogue', bundle, { level: 4 }), featId: undefined };
     for (const [featId, abilities] of Object.entries(catalog.featAbilityOptions)) {
+      if (bundle.features[featId]?.category === 'epicBoon') continue; // L19 has its own cap and tests.
       const base =
         featId === 'inspiringLeader'
           ? clrBase

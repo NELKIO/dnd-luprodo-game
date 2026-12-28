@@ -5,10 +5,9 @@ import {
   type Effect,
   type FeatureDef,
   type Modifier,
-  type ValueExpr,
 } from '@luprodo/rules';
 import { features, scaleTables } from './features';
-import { A, END_OF_MY_TURN, SLOT, START_OF_MY_NEXT_TURN } from './shared';
+import { A, END_OF_MY_TURN, PHB2024, SLOT, START_OF_MY_NEXT_TURN } from './shared';
 
 // Keep the lower tiers intact: the higher maxima replace, rather than add to, their last steps.
 export const level18Tables = [
@@ -19,12 +18,7 @@ export const level18Tables = [
   A.table('halfCasterSlots5', [
     { at: 1, value: 0 },
     { at: 17, value: 1 },
-  ]),
-  A.table('supremeSpark', [
-    { at: 1, value: 8 },
-    { at: 7, value: 16 },
-    { at: 13, value: 24 },
-    { at: 18, value: 32 },
+    { at: 19, value: 2 },
   ]),
   A.table('indomitableUses', [
     { at: 1, value: 1 },
@@ -40,38 +34,14 @@ const self = { type: 'self' } as const;
 const minute = { minutes: 1 };
 const hour = { hours: 1 };
 const unlocked = (feature: string): Condition => ({ p: 'hasFeature', who: 'self', feature });
-// Keep the normal spell (including its AI-visible heal and upcasting) intact. The
-// gated variant uses the chosen slot directly instead of rolling extra upcast dice.
-const maximumHeal: Record<string, ValueExpr> = {
-  cureWounds: { sum: [{ mul: [{ slotLevel: true }, 16] }, { abilityMod: 'spellcasting' }] },
-  healingWord: { sum: [{ mul: [{ slotLevel: true }, 8] }, { abilityMod: 'spellcasting' }] },
-  massCureWounds: { sum: [{ mul: [{ slotLevel: true }, 8] }, { abilityMod: 'spellcasting' }] },
-  regenerate: 47,
-  divineSpark: { sum: [{ table: 'supremeSpark', by: { classLevel: 'cleric' } }, { abilityMod: 'wis' }] },
+const bow: Condition = {
+  p: 'wielding',
+  who: 'self',
+  weapon: { range: 'ranged', kinds: ['shortbow', 'longbow', 'lightCrossbow', 'heavyCrossbow', 'handCrossbow'] },
 };
-export function addSupremeHealing(def: ActionDef): ActionDef {
-  const amount = maximumHeal[def.id];
-  if (!amount) return def;
-  const normal = def.variants ?? [{ id: 'normal', name: def.name, patch: {} }];
-  return {
-    ...def,
-    variants: [
-      ...normal,
-      {
-        id: 'supremeHealing',
-        name: A.key('feature', 'supremeHealing', 'name'),
-        patch: {
-          requires: unlocked('supremeHealing'),
-          ...(def.spell ? { spell: { ...def.spell, upcast: undefined } } : {}),
-          outcomes: {
-            ...def.outcomes,
-            always: def.outcomes.always?.map((e) => (e.e === 'heal' ? { ...e, amount } : e)),
-          },
-        },
-      },
-    ],
-  };
-}
+const shots = { type: 'creature', range: { m: 45 }, count: 2, distinct: false, filter: enemy } as const;
+const shot: Effect = { e: 'attack', with: 'rangedAttack', target: 'target' };
+const drawQuiver: Effect = { e: 'applyStatus', to: 'self', status: 'swiftQuiver', duration: 'concentration' };
 const ready = (status: string): Condition => ({ p: 'hasStatus', who: 'self', status });
 const activate = (status: string): Effect => ({ e: 'applyStatus', to: 'self', status, duration: END_OF_MY_TURN });
 const mark: Condition = { p: 'hasStatus', who: 'target', status: 'quiveringPalm', from: 'self' };
@@ -118,7 +88,6 @@ const extraEffects = Object.entries(extraRiders).map(
     then: effects,
   }),
 );
-const inspiration: ValueExpr = { max: [0, { sum: [2, { mul: [{ resource: 'bardicInspiration' }, -1] }] }] };
 const passive = (id: string, ...modifiers: Modifier[]) => A.feature(id, { origin: 'class', modifiers });
 const active = (id: string, ...actions: string[]) => A.feature(id, { origin: 'class', grants: { actions } });
 export const level18Features: FeatureDef[] = [
@@ -131,23 +100,9 @@ export const level18Features: FeatureDef[] = [
       { ...brutal, do: [{ e: 'damage', type: 'weapon', to: 'target', amount: { dice: '1d10' } }, ...extraEffects] },
     ],
   }),
-  // minRoll applies to the die, not the total. These floors assume STR 20 and a proficient save (+6).
-  passive(
-    'indomitableMight',
-    { m: 'minRoll', on: { roll: 'check', ability: 'str' }, min: 15 },
-    { m: 'minRoll', on: { roll: 'save', ability: 'str' }, min: 9 },
-  ),
-  A.feature('superiorInspiration', {
-    origin: 'class',
-    triggers: [
-      {
-        on: 'turnStart',
-        as: 'actor',
-        limit: { per: 'combat', count: 1 },
-        do: [{ e: 'resource', who: 'self', res: 'bardicInspiration', delta: inspiration }],
-      },
-    ],
-  }),
+  // The rules kernel floors the final STR total and restores Inspiration at initiative.
+  A.feature('indomitableMight', { origin: 'class' }),
+  A.feature('superiorInspiration', { origin: 'class' }),
   passive('feralSenses', { m: 'sense', sense: 'blindsight', range: { m: 9 } }),
   A.feature('superiorDefense', { origin: 'class', grants: { reactions: ['superiorDefense'] } }),
   A.feature('mysticArcanum9', { origin: 'class', grants: { resources: [{ res: 'mysticArcanum9', max: 1 }] } }),
@@ -232,7 +187,7 @@ export const level18Statuses = [
     ],
   }),
   A.status('quiveringPalmLink', { icon: 'unarmed-strike' }),
-  A.status('swiftQuiver', {
+  PHB2024.status('swiftQuiver', {
     icon: 'shortbow',
     groups: ['magical'],
     modifiers: [{ m: 'grant', actions: ['swiftQuiverShots'] }],
@@ -306,22 +261,31 @@ export const level18Actions = [
       A.variant('dragonCompanion', 'slot', dragon(false, false)),
     ],
   }),
-  A.action('conjureVolley', {
+  PHB2024.action('conjureVolley', {
     icon: 'hail-of-thorns',
     tags: ['spell', 'harmful'],
     economy: 'action',
     costs: SLOT,
-    targeting: { type: 'area', origin: 'point', shape: 'cylinder', size: { m: 12 }, range: { m: 45 }, filter: enemy },
+    targeting: {
+      type: 'area',
+      origin: 'point',
+      shape: 'cylinder',
+      size: { m: 12 },
+      width: { m: 6 },
+      range: { m: 45 },
+      filter: { all: [enemy, { p: 'canSee', who: 'self', target: 'target' }] },
+    },
     resolution: { kind: 'save', ability: 'dex', dc: { spellSave: 'self' } },
     outcomes: { onSaveFail: [{ e: 'damage', type: 'force', amount: { dice: '8d8' } }], onSaveSuccess: 'half' },
     spell: { level: 5, lists: ['ranger'], school: 'conjuration', components: ['V', 'S', 'M'], duration: 'instant' },
   }),
-  A.action('swiftQuiver', {
+  PHB2024.action('swiftQuiver', {
     icon: 'shortbow',
     tags: ['spell'],
     economy: 'bonus',
     costs: SLOT,
-    targeting: self,
+    targeting: shots,
+    requires: bow,
     resolution: auto,
     spell: {
       level: 5,
@@ -331,21 +295,20 @@ export const level18Actions = [
       duration: minute,
       concentration: true,
     },
-    outcomes: { always: [{ e: 'applyStatus', status: 'swiftQuiver', duration: 'concentration' }] },
+    outcomes: { once: [drawQuiver], always: [shot] },
+    variants: [
+      A.variant('swiftQuiver', 'shoot', {}),
+      A.variant('swiftQuiver', 'hold', { targeting: self, outcomes: { once: [drawQuiver] } }),
+    ],
   }),
-  A.action('swiftQuiverShots', {
+  PHB2024.action('swiftQuiverShots', {
     icon: 'ranged-attack',
     tags: ['harmful'],
     economy: 'bonus',
-    requires: { p: 'wielding', who: 'self', weapon: { range: 'ranged' } },
-    targeting: { type: 'creature', range: { m: 45 }, filter: enemy },
+    requires: bow,
+    targeting: shots,
     resolution: auto,
-    outcomes: {
-      always: [
-        { e: 'attack', with: 'rangedAttack', target: 'target' },
-        { e: 'attack', with: 'rangedAttack', target: 'target' },
-      ],
-    },
+    outcomes: { always: [shot] },
   }),
   A.action('coreFiendishVigor', {
     icon: 'relentless-rage',
@@ -367,6 +330,7 @@ export const level18Actions = [
     const careful = id === 'coreCarefulSpell';
     return A.action(id, {
       icon: careful ? 'projected-ward' : 'empowered-spell',
+      apex: 'metamagic',
       tags: [],
       economy: 'free',
       costs: [{ res: 'sorceryPoints', amount: careful ? 1 : 2 }],

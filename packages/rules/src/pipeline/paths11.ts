@@ -133,7 +133,7 @@ export function pathAction(def: ActionDef, actor: Creature, _slotLevel?: number)
   return def;
 }
 
-function pointInShadow(state: GameState, c: Creature, pt: Vec3, content: ContentBundle): boolean {
+export function pointInShadow(state: GameState, c: Creature, pt: Vec3, content: ContentBundle): boolean {
   if (hasDirectTag(state, c, content, 'dimLight') || hasDirectTag(state, c, content, 'darkness')) return true;
   return state.hazards.some(
     (h) =>

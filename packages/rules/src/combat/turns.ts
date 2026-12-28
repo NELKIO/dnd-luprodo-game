@@ -54,7 +54,9 @@ export function checkCombatEnd(d: TurnDraft): boolean {
   const { s, content, out } = d;
   const battle = s.combat;
   if (!battle || s.pendingReaction) return false;
-  const combatants = battle.order.flatMap(({ entityId }) => s.entities[entityId] ?? []);
+  const combatants = battle.order
+    .filter((e) => !e.thiefReflexesSlot)
+    .flatMap(({ entityId }) => s.entities[entityId] ?? []);
   const enemies = combatants.filter((c) => !c.summon && originalFactionOf(c) === 'hostile');
   const allies = combatants.filter((c) => !c.summon && originalFactionOf(c) === 'party');
   const active = (c: Creature) => c.life.state === 'alive' && !c.fled;
@@ -118,6 +120,7 @@ function blockSpan(state: GameState): BlockSpan {
   const curEntry = b.order[curIdx];
   const cur = curEntry ? state.entities[curEntry.entityId] : undefined;
   if (!cur || cur.controller === 'ai') return { indices: [], ids: [], doneIndices: [] };
+  if (curEntry?.thiefReflexesSlot) return { indices: [curIdx], ids: [cur.id], doneIndices: [] };
   const ctrl = cur.controller;
   const doneSet = new Set(b.groupDone ?? []);
   // Нижняя граница блока: при входе в блок без истории переключений (`groupTurns`/`groupDone`)
@@ -141,6 +144,7 @@ function blockSpan(state: GameState): BlockSpan {
     const minI = step < 0 ? blockFloor : 0;
     for (let i = curIdx + step; i >= minI && i < b.order.length; i += step) {
       const entry = b.order[i];
+      if (entry?.thiefReflexesSlot) break;
       if (divider && entry && curEntry && entry.initiative >= 20 !== curEntry.initiative >= 20) break;
       const e = entry ? state.entities[entry.entityId] : undefined;
       if (!e || e.fled || e.life.state === 'dead') {
@@ -247,6 +251,10 @@ export function openRound(d: TurnDraft, hops = 0): void {
   const { s, content, out, map, decideAiReaction } = d;
   const b = s.combat;
   if (!b || s.pendingReaction) return;
+  if (b.round === 2) b.order = b.order.filter((e) => !e.thiefReflexesSlot);
+  if (b.round > 1)
+    for (const c of Object.values(s.entities))
+      if (c.life.state === 'dead') c.life.deadRounds = (c.life.deadRounds ?? 0) + 1;
   for (const c of Object.values(s.entities))
     if (c.summon?.expiresAtRound !== undefined && c.summon.expiresAtRound <= b.round)
       despawnSummon(s, c.id, content, out);
@@ -313,6 +321,7 @@ export function switchTurnActor(d: Draft, actor: EntityId): void {
   if (!b) reject('notInCombat');
   if (s.pendingReaction) reject('reactionPending');
   const curId = b.turn.actorId;
+  if (b.extraTurns) reject('notYourTurn');
   if (actor === curId) reject('invalidTarget');
   const group = sharedTurnGroup(s);
   if (!group.includes(actor)) reject('notYourTurn');

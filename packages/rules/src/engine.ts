@@ -123,14 +123,21 @@ function dispatch(d: Draft, cmd: Command) {
     case 'stop':
       return stop(d, cmd.actor, cmd.at);
     case 'useAction': {
-      const v = validateAction(s, cmd.actor, cmd.action, cmd.targets, cmd, content, map);
+      const v = validateAction(s, cmd.actor, cmd.action, cmd.targets ?? {}, cmd, content, map, 'submit');
       if (!v.ok) throw new Rejected(v.reasons);
       delete s.paths;
       return resolveAction(s, cmd, content, map, out, d.decideAiReaction);
     }
     case 'setReactionPolicy': {
       const c = s.entities[cmd.actor];
-      if (!c || !content.reactions[cmd.reaction]) reject('notKnown');
+      if (
+        !c ||
+        (!content.reactions[cmd.reaction] &&
+          !['boonOfCombatProwess', 'boonOfFate', 'strokeOfLuck', 'energyRedirection', 'boonOfRecovery'].includes(
+            cmd.reaction,
+          ))
+      )
+        reject('notKnown');
       c.reactionPolicy[cmd.reaction] = cmd.policy;
       return;
     }
@@ -173,7 +180,7 @@ function dispatch(d: Draft, cmd: Command) {
         return (encounterHandlers(content).campRest ?? campRest)(d, cmd);
       }
       delete s.paths;
-      return rest(d, cmd.kind);
+      return rest(d, cmd.kind, cmd.replaceSpellMastery, cmd.replaceEnergyResistances);
     case 'levelUp':
       if (s.combat) reject('inCombat');
       return levelUp(d, cmd);

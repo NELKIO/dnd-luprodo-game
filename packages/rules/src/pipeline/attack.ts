@@ -54,6 +54,7 @@ import type { ActionDef, AttackKind, ContentBundle, Effect, ItemDef } from '../t
 import type { Ability, DamageType, EntityId, ValueExpr, Vec3 } from '../types/core';
 import type { GameEvent, RollBreakdown, RollMod } from '../types/events';
 import type { Creature, GameState } from '../types/state';
+import { apexClass, irresistibleBonus } from './apex';
 import { finishPassage, majestyStops, thrallNearby } from './capstones14';
 import { addGroup, type DamageGroup, dealDamage, halve, isTargetDamage, rollGroups } from './damage';
 import { chooseFeature } from './decisions';
@@ -274,7 +275,12 @@ export function rollPacket(
       req.castBonuses.add(key);
     }
     const f = levelFactor(a);
-    const value: ValueExpr = f === 1 ? a.mod.value : { mul: [a.mod.value, f] };
+    const value: ValueExpr =
+      attacker && a.source.id === 'huntersMarkCaster' && apexClass(attacker, 'ranger', 'foeSlayer')
+        ? { dice: '1d10' }
+        : f === 1
+          ? a.mod.value
+          : { mul: [a.mod.value, f] };
     // For status-sourced damageBonus (e.g. Conjure Minor Elementals), use the status's own slotLevel.
     let bonusSlotLevel = vctx.slotLevel;
     if (a.source.kind === 'status' && a.source.instanceId) {
@@ -615,6 +621,11 @@ function attackOnce(
       ? 5 * Math.max(1, Number(agathysInst.params?.slotLevel ?? agathysInst.level ?? 1))
       : 0;
     const groups = rollPacket(draft, content, req, damageFx, ctx, t.id);
+    const bonus = irresistibleBonus(draft, a, roll, content);
+    if (groups[0] && bonus) {
+      groups[0].amount += bonus;
+      groups[0].parts.push({ dice: '', rolls: [], bonus, type: groups[0].type, label: 'boonOfIrresistibleOffense' });
+    }
     // Preserve reaction-before-weapon event order within the shared damage packet.
     groups.unshift(...riders);
     if (req.action === 'chromaticOrb') {

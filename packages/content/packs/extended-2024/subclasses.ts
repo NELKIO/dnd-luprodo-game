@@ -19,6 +19,7 @@ import type {
   ValueExpr,
 } from '@luprodo/rules';
 import { abilities, authoring, XPHB } from '../../src/pack';
+import { oathAvatars } from './capstones20';
 
 const A = authoring('extended-2024', XPHB);
 const once = { per: 'turn', count: 1 } as const;
@@ -194,6 +195,12 @@ export const subclassTables = [
       { at: 16, value: 3 },
     ]),
   ),
+  ...['ekSlots4', 'atSlots4'].map((id) =>
+    A.table(id, [
+      { at: 1, value: 0 },
+      { at: 19, value: 1 },
+    ]),
+  ),
   A.table('psionicDie', [
     { at: 1, value: '1d6' },
     { at: 5, value: '1d8' },
@@ -221,6 +228,8 @@ export const subclassTables = [
     { at: 6, value: 5 },
     { at: 12, value: 6 },
     { at: 17, value: 7 },
+    { at: 19, value: 8 },
+    { at: 20, value: 9 },
   ]),
 ];
 export const subclassResources = [
@@ -256,6 +265,24 @@ export const subclassResources = [
   pool('phantasmalFeyFree', 1),
 ];
 const thirdCasterSpells = [
+  'banishment',
+  'dimensionDoor',
+  'greaterInvisibility',
+  'iceStorm',
+  'polymorph',
+  'stoneskin',
+  'wallOfFire',
+  'charmMonster',
+  'privateSanctum',
+  'psychicLance',
+  'sickeningRadiance',
+  'stoneShape',
+  'stormSphere',
+  'summonAberration',
+  'summonConstruct',
+  'summonElemental',
+  'vitriolicSphere',
+  'waterySphere',
   'fireball',
   'lightningBolt',
   'haste',
@@ -342,10 +369,13 @@ function thirdCaster(id: string, key: keyof typeof thirdCasters): SubclassDef {
           { c: 'spells', from: `${key}Spells`, count: 1, maxLevel: 2 },
         ],
       },
-      ...[11, 13, 14, 16].map((level) => ({
+      ...[11, 13, 14, 16, 19, 20].map((level) => ({
         level,
         ...(level === 13 && key === 'at' ? { grants: [{ feature: 'versatileTrickster' }] } : {}),
-        choices: [{ c: 'spells' as const, from: `${key}Spells`, count: 1, maxLevel: level < 13 ? 2 : 3 }],
+        ...(level === 19 && key === 'at' ? { grants: [{ feature: 'atFourthCircle' }] } : {}),
+        choices: [
+          { c: 'spells' as const, from: `${key}Spells`, count: 1, maxLevel: level < 13 ? 2 : level < 19 ? 3 : 4 },
+        ],
       })),
       ...(key === 'ek'
         ? [lvlFeatures(15, 'arcaneCharge'), lvlFeatures(18, 'improvedWarMagic')]
@@ -446,9 +476,9 @@ function path(
     mercy: lvlFeatures(17, 'handOfUltimateMercy'),
     shadow: lvlFeatures(17, 'cloakOfShadows'),
     elements: lvlFeatures(17, 'elementalEpitome'),
-    oathOfGlory: lvlSpells(17, 'flameStrike'),
-    oathOfTheAncients: lvlSpells(17, 'insectPlague'),
-    oathOfVengeance: lvlSpells(17, 'holdMonster'),
+    oathOfGlory: lvlSpells(17, 'legendLore', 'yolandesRegalPresence'),
+    oathOfTheAncients: lvlSpells(17, 'communeWithNature', 'treeStride'),
+    oathOfVengeance: lvlSpells(17, 'holdMonster', 'scrying'),
     feyWanderer: lvlSpells(17, 'mislead'),
     gloomStalker: lvlSpells(17, 'seeming'),
     soulknife: lvlFeatures(17, 'rendMind'),
@@ -458,6 +488,8 @@ function path(
     wildMagic: lvlFeatures(18, 'tamedSurge'),
   };
   if (capstones[id]) levels.push(capstones[id]);
+  const avatar = oathAvatars[id];
+  if (avatar) levels.push(lvlFeatures(20, avatar));
   return A.subclass(id, { classId, levels: levels.sort((a, b) => a.level - b.level) });
 }
 const lvlFeatures = (lvl: number, ...features: string[]): ClassLevel => ({
@@ -881,6 +913,7 @@ export const subclassFeatures: FeatureDef[] = [
         add: { table: `${key}Slots2`, by: { classLevel } },
       },
       { m: 'resourceMax', res: 'spellSlot', level: 3, add: { table: `${key}Slots3`, by: { classLevel } } },
+      { m: 'resourceMax', res: 'spellSlot', level: 4, add: { table: `${key}Slots4`, by: { classLevel } } },
     ),
   ),
   passive(
@@ -1087,50 +1120,81 @@ export const subclassFeatures: FeatureDef[] = [
   }),
 ];
 
+const landBeast = A.creature('primalBeastLand', {
+  kind: 'monster',
+  creatureType: 'beast',
+  size: 'medium',
+  tags: ['summon'],
+  speed: { ft: 40 },
+  abilities: abilities(14, 14, 15, 8, 14, 11),
+  ac: { value: 13 },
+  features: ['primalArmor'],
+  cr: 0,
+  hp: { max: 20 },
+  proficiencies: { saves: [], skills: { perception: 1, athletics: 1, stealth: 1 }, weapons: [], armor: [] },
+  senses: [{ sense: 'darkvision', range: { ft: 60 } }],
+  actions: ['beastMaul', 'beastCharge', 'dash', 'disengage', 'help', 'escapeGrapple'],
+  modelKey: 'wolf',
+  portrait: 'wolf',
+});
+const trainedBeast = A.creature('primalBeastLandTrained', {
+  kind: 'monster',
+  creatureType: 'beast',
+  size: 'medium',
+  tags: ['summon'],
+  speed: { ft: 40 },
+  abilities: abilities(14, 14, 15, 8, 14, 11),
+  ac: { value: 13 },
+  features: ['primalArmor'],
+  cr: 0,
+  hp: { max: 40 },
+  proficiencies: { saves: [], skills: { perception: 1, athletics: 1, stealth: 1 }, weapons: [], armor: [] },
+  senses: [{ sense: 'darkvision', range: { ft: 60 } }],
+  actions: [
+    'beastMaulForce',
+    'beastCharge',
+    'beastBonusDash',
+    'beastBonusDisengage',
+    'beastBonusDodge',
+    'beastBonusHelp',
+    'dash',
+    'disengage',
+    'help',
+    'escapeGrapple',
+  ],
+  modelKey: 'wolf',
+  portrait: 'wolf',
+});
+
+// Summons accept a numeric template maximum, but their count can read the ranger's level.
+// Keep the original action, localization and model keys; exactly one profile has count 1.
+function companionProfiles(base: typeof landBeast, first: number, last: number) {
+  const creatures = Array.from({ length: last - first + 1 }, (_, i) => {
+    const rangerLevel = first + i;
+    // The trained summon handler already adds four HP per level beyond seven.
+    const kernelBonus = 4 * Math.max(0, rangerLevel - 7);
+    return {
+      ...base,
+      id: i === 0 ? base.id : `${base.id}L${rangerLevel}`,
+      modelKey: `proc:summon:${base.id}`,
+      hp: { max: 5 + 5 * rangerLevel - kernelBonus },
+    };
+  });
+  const once = creatures.map(({ id }, i): Effect => {
+    const n = first + i;
+    // max(0, 1 - abs(level - n)) for integer class levels.
+    const count: ValueExpr = {
+      max: [0, { min: [sum(1 - n, level('ranger')), sum(1 + n, { mul: [level('ranger'), -1] })] }],
+    };
+    return { e: 'summon', controlledBy: 'self', creature: id, count, duration: { hours: 8 } };
+  });
+  return { creatures, once };
+}
+const primal = companionProfiles(landBeast, 3, 6);
+const trained = companionProfiles(trainedBeast, 7, 20);
 export const subclassCreatures = [
-  A.creature('primalBeastLand', {
-    kind: 'monster',
-    creatureType: 'beast',
-    size: 'medium',
-    tags: ['summon'],
-    speed: { ft: 40 },
-    abilities: abilities(14, 14, 15, 8, 14, 11),
-    ac: { value: 15 },
-    cr: 0,
-    hp: { max: 20 },
-    proficiencies: { saves: [], skills: { perception: 1, athletics: 1, stealth: 1 }, weapons: [], armor: [] },
-    senses: [{ sense: 'darkvision', range: { ft: 60 } }],
-    actions: ['beastMaul', 'beastCharge', 'dash', 'disengage', 'help', 'escapeGrapple'],
-    modelKey: 'wolf',
-    portrait: 'wolf',
-  }),
-  A.creature('primalBeastLandTrained', {
-    kind: 'monster',
-    creatureType: 'beast',
-    size: 'medium',
-    tags: ['summon'],
-    speed: { ft: 40 },
-    abilities: abilities(14, 14, 15, 8, 14, 11),
-    ac: { value: 16 },
-    cr: 0,
-    hp: { max: 40 },
-    proficiencies: { saves: [], skills: { perception: 1, athletics: 1, stealth: 1 }, weapons: [], armor: [] },
-    senses: [{ sense: 'darkvision', range: { ft: 60 } }],
-    actions: [
-      'beastMaulForce',
-      'beastCharge',
-      'beastBonusDash',
-      'beastBonusDisengage',
-      'beastBonusDodge',
-      'beastBonusHelp',
-      'dash',
-      'disengage',
-      'help',
-      'escapeGrapple',
-    ],
-    modelKey: 'wolf',
-    portrait: 'wolf',
-  }),
+  ...primal.creatures,
+  ...trained.creatures,
   A.creature('phantasmalBeast', {
     kind: 'monster',
     creatureType: 'beast',
@@ -1245,21 +1309,13 @@ export const subclassStatuses: StatusDef[] = [
   }),
   A.status('tricksterBlessing', { modifiers: [advantage(check('stealth'))] }),
   A.status('duplicity', {
-    modifiers: [advantage(by)],
-    auras: [
-      {
-        radius: { m: 1.5 },
-        affects: 'allies',
-        includeSelf: false,
-        when: { p: 'hasFeature', who: 'source', feature: 'improvedDuplicity' },
-        modifiers: [advantage(by)],
-      },
-    ],
+    modifiers: [{ m: 'grant', actions: ['moveDuplicate'] }],
     triggers: [
       {
         on: 'statusRemoved',
         if: { p: 'hasFeature', who: 'self', feature: 'improvedDuplicity' },
-        do: [grant('duplicityHealing', { rounds: 1 })],
+        // A one-round grant would tick immediately when the illusion expires at turn start.
+        do: [grant('duplicityHealing', turn)],
       },
     ],
   }),
@@ -1671,7 +1727,20 @@ export const subclassActions: ActionDef[] = [
     resolution: auto,
     outcomes: { always: [apply('tricksterBlessing', { hours: 1 }, 'target')] },
   }),
-  bonus('invokeDuplicity', self, [apply('duplicity', minute)], 'channelDivinity'),
+  A.action('invokeDuplicity', {
+    tags: [],
+    economy: 'bonus',
+    targeting: point(30),
+    resolution: auto,
+    costs: [cost('channelDivinity')],
+    requires: { not: stat('duplicity') },
+    outcomes: {
+      once: [
+        apply('duplicity', minute),
+        { e: 'hazard', op: 'create', hazard: 'duplicate', at: 'point', radius: { m: 1.5 }, duration: { rounds: 11 } },
+      ],
+    },
+  }),
   A.action('trickstersTransposition', {
     tags: ['movement'],
     economy: 'bonus',
@@ -1913,7 +1982,7 @@ export const subclassActions: ActionDef[] = [
     costs: [cost('primalBond')],
     targeting: point(10),
     resolution: auto,
-    outcomes: { once: [{ e: 'summon', controlledBy: 'self', creature: 'primalBeastLand', duration: { hours: 8 } }] },
+    outcomes: { once: primal.once },
   }),
   A.action('summonTrainedBeast', {
     tags: [],
@@ -1921,9 +1990,7 @@ export const subclassActions: ActionDef[] = [
     costs: [cost('primalBond')],
     targeting: point(10),
     resolution: auto,
-    outcomes: {
-      once: [{ e: 'summon', controlledBy: 'self', creature: 'primalBeastLandTrained', duration: { hours: 8 } }],
-    },
+    outcomes: { once: trained.once },
   }),
   bonus('beastCharge', self, [apply('beastMomentum', turn)]),
   A.action('beastMaul', {

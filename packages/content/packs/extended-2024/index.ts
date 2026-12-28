@@ -11,8 +11,18 @@ import { authoring, type ContentPack, XPHB } from '../../src/pack';
 import { interventionVariants } from '../core-srd521';
 import { subclasses as coreSubclasses } from '../core-srd521/classes';
 import { backgroundLists, backgrounds } from './backgrounds';
-import { bladeSneakAttack, capActions, capFeatures, capReactions, capResources, capStatuses } from './capstones18';
+import {
+  bladeSneakAttack,
+  capActions,
+  capFeatures,
+  capHazards,
+  capReactions,
+  capResources,
+  capStatuses,
+} from './capstones18';
 import { capLoc } from './capstones18Loc';
+import { apexActions, apexFeatures, apexReactions, apexStatuses } from './capstones20';
+import { apexLoc } from './capstones20Loc';
 import {
   classOptionActions,
   classOptionCreatures,
@@ -97,6 +107,7 @@ export const extended2024: ContentPack = {
           },
           {
             level: 10,
+            grants: [{ feature: 'improvedCombatSuperiority10' }],
             choices: [{ c: 'feature', from: 'battleMasterManeuvers', count: 2, id: 'maneuvers', replaceOn: 'levelUp' }],
           },
           {
@@ -173,6 +184,7 @@ export const extended2024: ContentPack = {
       ...classOptionFeatures,
       ...subclassFeatures,
       ...capFeatures,
+      ...apexFeatures,
     ],
     actions: [
       // Приём «Подсечка»: атака оружием + кость превосходства к урону; спасбросок Силы или Опрокинутый.
@@ -247,6 +259,7 @@ export const extended2024: ContentPack = {
       ...featActions,
       ...classOptionActions,
       ...capActions,
+      ...apexActions,
       ...polyActions,
       ...subclassActions.map((action) => ({ ...action, ...subclassActionPatches[action.id] })),
     ],
@@ -293,6 +306,7 @@ export const extended2024: ContentPack = {
       ...classOptionReactions,
       ...subclassReactions,
       ...capReactions,
+      ...apexReactions,
     ],
     statuses: [
       A.status('enemyAnalyzed', {
@@ -313,8 +327,9 @@ export const extended2024: ContentPack = {
       ...classOptionStatuses,
       ...subclassStatuses,
       ...capStatuses,
+      ...apexStatuses,
     ],
-    hazards: [...hazards],
+    hazards: [...hazards, ...capHazards],
     creatures: [...spellCreatures, ...classOptionCreatures, ...subclassCreatures, ...polyCreatures],
     resources: [
       A.resource('superiorityDice', {
@@ -572,7 +587,7 @@ export const extended2024: ContentPack = {
     },
   },
   loc: {
-    ru: { ...ru, ...locCoreRu, ...locClassesRu, ...capLoc('ru') },
-    en: { ...en, ...locCoreEn, ...locClassesEn, ...capLoc('en') },
+    ru: { ...ru, ...locCoreRu, ...locClassesRu, ...capLoc('ru'), ...apexLoc('ru') },
+    en: { ...en, ...locCoreEn, ...locClassesEn, ...capLoc('en'), ...apexLoc('en') },
   },
 };

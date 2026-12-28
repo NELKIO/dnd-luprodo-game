@@ -46,8 +46,10 @@ export function loadBar(key: string, storage?: StorageLike): BarLayout {
 export function saveBar(key: string, layout: BarLayout, storage?: StorageLike) {
   try {
     (storage ?? window.localStorage).setItem(key, JSON.stringify(layout));
+    return true;
   } catch {
     // The mounted editor still works when storage is denied or full.
+    return false;
   }
 }
 

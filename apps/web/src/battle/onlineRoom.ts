@@ -61,6 +61,7 @@ interface RoomView {
   resets: number;
   countdown?: number;
   canSkip?: boolean;
+  retryReaction?: boolean;
 }
 function initialView(): RoomView {
   return {
@@ -386,7 +387,9 @@ export class OnlineRoom {
       resets,
       connection: 'online',
       error: null,
-      ...(batch || !match || !offline.includes(owner ?? '') ? { countdown: undefined, canSkip: false } : {}),
+      ...(batch || !match || !offline.includes(owner ?? '')
+        ? { countdown: undefined, canSkip: false, retryReaction: false }
+        : {}),
     });
     if (snapshot || (this.view.route === 'absent' && !offline.length)) this.presence();
   }
@@ -426,7 +429,7 @@ export class OnlineRoom {
     if (!pass || !actor) return;
     const group = state.pendingReaction ? undefined : sharedTurnGroup(state);
     const guardKey = state.pendingReaction
-      ? key
+      ? `${key}:${step}`
       : `${doc.matchId}:${state.combat?.round}:${owner}:${group?.join(',') || actor}`;
     if (owner && doc.offline.includes(owner)) {
       if (this.guard?.key !== guardKey) this.guard = { key: guardKey, since: now, retries: 0 };
@@ -441,7 +444,7 @@ export class OnlineRoom {
                 guard.retries = (guard.retries ?? 0) + 1;
                 if (guard.retries >= 3) {
                   guard.gaveUp = true;
-                  if (this.view.countdown !== undefined) this.publish({ countdown: undefined });
+                  this.publish({ countdown: undefined, retryReaction: true });
                 }
               }
             } else if (this.guard === guard) {
@@ -466,6 +469,28 @@ export class OnlineRoom {
     }
     const act = (cmd: Command) => a.act({ t: 'aiStep', cmd, step, matchId: doc.matchId });
     if (!cmd || act(cmd) === null) act(pass);
+  }
+
+  retryReaction() {
+    // Host authority is the source of truth; never reuse an old decline command.
+    const a = this.authority;
+    const doc = a?.state;
+    if (!a?.isHost || !doc?.match || !this.guard?.gaveUp || doc.lobby.status !== 'playing') return;
+    const { state, step } = doc.match;
+    const prompt = state.pendingReaction;
+    const owner = activeOwner(state);
+    if (
+      !prompt ||
+      !owner ||
+      !doc.offline.includes(owner) ||
+      this.guard.key !==
+        `${doc.matchId}:${state.combat?.round}:${state.combat?.index}:${prompt.who}:${prompt.id}:${step}`
+    )
+      return;
+    this.guard.gaveUp = false;
+    this.guard.retries = 0;
+    this.publish({ retryReaction: false });
+    this.tick();
   }
 
   skipTurn() {

@@ -14,7 +14,7 @@ import { abilities } from '../../src/pack';
 import { blastActions } from './blasts6';
 import { eighthSpells } from './eighth';
 import { seventhSpells } from './seventh';
-import { A, SLOT } from './shared';
+import { A, END_OF_MY_TURN, SLOT, TCE, XGE } from './shared';
 import { spells } from './spells';
 
 const minute = { minutes: 1 };
@@ -65,7 +65,8 @@ function spell(
     duration?: DurationSpec;
   } = {},
 ): ActionDef {
-  return A.action(id, {
+  const author = id === 'psychicScream' ? XGE : id === 'bladeOfDisaster' ? TCE : A;
+  return author.action(id, {
     icon: icon(id),
     tags: options.beneficial ? ['spell'] : ['spell', 'harmful'],
     economy: options.bonus ? 'bonus' : 'action',
@@ -182,6 +183,51 @@ const transformations = [
     }),
   ),
 ];
+// The blade is a concentration-owned position, not a creature in initiative.
+// A command can resolve a pair immediately, or let the caster aim each strike separately.
+// Command movement is checked from the hazard, not the caster. The generous
+// caster-relative ceiling is only for the point/creature targeting schema.
+const bladeTargetRange = 1600;
+const bladeStrike: Effect = { e: 'attack', with: 'bladeOfDisasterStrike', target: 'target' };
+const bladeArea = (range: number): Targeting => ({ ...sphere(1.5, range), filter: enemy });
+function bladeCommand(move: boolean): Pick<ActionDef, 'targeting' | 'outcomes' | 'variants'> {
+  const id = move ? 'commandBladeOfDisaster' : 'bladeOfDisaster';
+  const range = move ? 9 : 18;
+  const once: Effect[] = move
+    ? [{ e: 'hazard', op: 'move', hazard: 'bladeOfDisaster', maxDistance: { m: 9 } }]
+    : [
+        { e: 'hazard', op: 'create', hazard: 'bladeOfDisaster', at: 'point', radius: { m: 1.5 } },
+        { e: 'grantAction', action: 'commandBladeOfDisaster', until: 'concentration' },
+      ];
+  return {
+    targeting: bladeArea(range),
+    outcomes: {
+      once,
+      always: [
+        {
+          e: 'if',
+          cond: { not: { p: 'hasStatus', who: 'self', status: 'bladePairSpent' } },
+          // biome-ignore lint/suspicious/noThenProperty: effect branch
+          then: [
+            { e: 'applyStatus', to: 'self', status: 'bladePairSpent', duration: END_OF_MY_TURN },
+            bladeStrike,
+            bladeStrike,
+          ],
+        },
+      ],
+    },
+    variants: [
+      A.variant(id, 'pair', {}),
+      A.variant(id, 'aim', {
+        targeting: { type: 'point', range: { m: move ? bladeTargetRange : range } },
+        outcomes: {
+          once: [...once, { e: 'grantAction', action: 'bladeOfDisasterStrike', uses: 2, until: END_OF_MY_TURN }],
+        },
+      }),
+    ],
+  };
+}
+const bladeCast = bladeCommand(false);
 export const ninthSpells = [
   spell(
     'meteorSwarm',
@@ -239,7 +285,10 @@ export const ninthSpells = [
     'divination',
     ['V', 'S', 'M'],
     { type: 'creature', range: 'touch', filter: friendly },
-    { always: [apply('foresight', { hours: 8 })] },
+    {
+      once: [{ e: 'removeStatus', from: 'self', status: 'foresightLink' }],
+      always: [apply('foresight', { hours: 8 })],
+    },
     { beneficial: true, duration: { hours: 8 } },
   ),
   spell(
@@ -292,19 +341,28 @@ export const ninthSpells = [
     ['sorcerer', 'warlock', 'wizard'],
     'conjuration',
     ['V', 'S'],
-    { type: 'point', range: { m: 18 } },
-    { once: [{ e: 'summon', creature: 'bladeOfDisasterToken', controlledBy: 'self', duration: minute }] },
-    { bonus: true, concentration: true },
+    bladeCast.targeting,
+    bladeCast.outcomes,
+    { bonus: true, concentration: true, variants: bladeCast.variants },
   ),
 ];
 export const ninthList = (classId: string) =>
   ninthSpells.filter((s) => s.spell?.lists?.includes(classId)).map((s) => s.id);
 export const ninthActions = [
-  A.action('bladeOfDisasterStrike', {
+  TCE.action('commandBladeOfDisaster', {
+    icon: 'blade-of-disaster',
+    tags: ['harmful'],
+    economy: 'bonus',
+    resolution: { kind: 'auto' },
+    requires: { p: 'isConcentrating', who: 'self', actions: ['bladeOfDisaster'] },
+    ...bladeCommand(true),
+  }),
+  TCE.action('bladeOfDisasterStrike', {
     icon: 'blade-of-disaster',
     tags: ['attack', 'harmful'],
-    economy: 'action',
-    targeting: target(1.5, enemy),
+    economy: 'free',
+    requires: { p: 'isConcentrating', who: 'self', actions: ['bladeOfDisaster'] },
+    targeting: target(bladeTargetRange, { all: [enemy, { p: 'inHazard', who: 'target', hazard: 'bladeOfDisaster' }] }),
     resolution: { kind: 'attack', attack: 'meleeSpell', critMin: 18, critDiceMultiplier: 3 },
     outcomes: { onHit: [damage('force', '4d12')] },
   }),
@@ -325,7 +383,8 @@ export const ninthActions = [
   ),
 ];
 export const ninthCreatures = [
-  A.creature('bladeOfDisasterToken', {
+  // Preserve the template ID for saved games; new casts don't spawn a combatant.
+  TCE.creature('bladeOfDisasterToken', {
     kind: 'monster',
     creatureType: 'construct',
     size: 'small',
@@ -362,12 +421,30 @@ export const ninthStatuses = [
   A.status('foresight', {
     icon: 'foresight',
     groups: ['magical'],
+    triggers: [
+      {
+        on: 'statusApplied',
+        do: [{ e: 'applyStatus', to: 'source', status: 'foresightLink', duration: { hours: 8 } }],
+      },
+    ],
     modifiers: [
       { m: 'rollMode', on: { roll: 'd20Test' }, mode: 'advantage' },
       { m: 'rollMode', on: { roll: 'attack', side: 'against' }, mode: 'disadvantage' },
     ],
   }),
-  A.status('psychicScream', {
+  // On the caster, source is the previous recipient. Only remove this caster's spell.
+  A.status('foresightLink', {
+    icon: 'foresight',
+    visibility: { portrait: false, log: false, overhead: false },
+    triggers: [
+      { on: 'statusRemoved', do: [{ e: 'removeStatus', from: 'source', source: 'self', status: 'foresight' }] },
+    ],
+  }),
+  TCE.status('bladePairSpent', {
+    icon: 'blade-of-disaster',
+    visibility: { portrait: false, log: false, overhead: false },
+  }),
+  XGE.status('psychicScream', {
     icon: 'psychic-scream',
     groups: ['magical'],
     implies: ['stunned'],
@@ -389,6 +466,7 @@ export const ninthStatuses = [
   ),
 ];
 export const ninthHazards = [
+  TCE.hazard('bladeOfDisaster', { layer: 'cloud', duration: minute }),
   A.hazard('stormOfVengeance', {
     layer: 'cloud',
     duration: minute,

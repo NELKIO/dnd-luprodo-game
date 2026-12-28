@@ -18,6 +18,7 @@ import type {
 import {
   abilityMod,
   attackInfoOf,
+  availableSpellLevels,
   averageDice,
   collectModifiers,
   type EvalEvent,
@@ -35,6 +36,7 @@ import {
   resourceDieEntry,
   shillelaghDie,
   spellcastingAbility,
+  spellSlotCost,
   tableEntry,
   usageOf,
   weaponFor,
@@ -48,9 +50,20 @@ import type { ActionChoice, HotbarVariantVM, UiText } from '../types';
 export function upcastLevels(c: Creature, def: ActionDef): number[] | undefined {
   if (def.id === 'arcaneEye' && c.features.includes('visionsOfDistantRealms')) return;
   if (c.mysticArcanum && Object.values(c.mysticArcanum).includes(def.id)) return;
+  if (def.apex === 'natureMagician')
+    return [2, 4, 6, 8].filter(
+      (level) => (c.resources.wildShape?.current ?? 0) >= level / 2 && c.resources.spellSlot?.byLevelMax?.[level - 1],
+    );
   const min = def.spell?.level;
   if (!min || !def.costs?.some((cost) => cost.res === 'spellSlot')) return;
-  return (c.resources.spellSlot?.byLevel ?? []).flatMap((count, i) => (count > 0 && i + 1 >= min ? [i + 1] : []));
+  return availableSpellLevels(c, def);
+}
+
+export function slotOptions(c: Creature, def: ActionDef, levels: number[]) {
+  return levels.map((level) => ({
+    level,
+    cost: def.apex === 'natureMagician' ? level / 2 : spellSlotCost(c, def, level),
+  }));
 }
 
 function scaleDiceStr(expr: string, mult: number): string {
@@ -189,8 +202,7 @@ export function variantsForAction(
       };
       const reasons = adapter.actionReasons(s, c.id, def.id, content, choice, map);
       return { id: v.id, name: { key: v.name }, choice, enabled: reasons.length === 0, reasons };
-    })
-    .filter((v) => v.id !== 'supremeHealing' || !v.reasons.some((r) => r.code === 'missingFeature'));
+    });
 }
 
 function splitDice(

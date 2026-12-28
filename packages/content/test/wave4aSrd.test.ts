@@ -1,6 +1,7 @@
 import {
   ALL_EXCEPT_FORCE,
   applyCommand,
+  applyDamage,
   applyStatus,
   compileMap,
   createInitialState,
@@ -98,7 +99,7 @@ describe('SRD 5.2.1: levels 17–18', () => {
     expect(validateBundle(content)).toEqual({ errors: [], warnings: [] });
     expect(Object.keys(content.classes).sort()).toEqual(classes);
     for (const id of classes) {
-      const levels = required(content.classes[id]).levels;
+      const levels = required(content.classes[id]).levels.filter((row) => row.level <= 18);
       expect(
         levels.map((l) => l.level),
         id,
@@ -167,7 +168,7 @@ describe('SRD 5.2.1: levels 17–18', () => {
     hero.hp = { current: 1, max: 200, temp: 0 };
     hero.resources.spellSlot = { max: 1, current: 1, byLevel: [0, 0, 1], byLevelMax: [0, 0, 1] };
     const targets = { entities: [hero.id] };
-    const opts = { slotLevel: 3, variant: 'supremeHealing' };
+    const opts = { slotLevel: 3 };
     expect(validateAction(state, hero.id, 'cureWounds', targets, opts, content).reasons).toEqual([]);
     resolveAction(
       state,
@@ -309,13 +310,14 @@ describe('SRD 5.2.1: levels 17–18', () => {
     hero.resources.spellSlot = { current: 1, max: 1, byLevel: slots, byLevelMax: [...slots] };
     resolveAction(
       state,
-      { t: 'useAction', actor: hero.id, action: 'swiftQuiver', targets: {}, slotLevel: 5 },
+      { t: 'useAction', actor: hero.id, action: 'swiftQuiver', targets: { entities: [foe.id, foe.id] }, slotLevel: 5 },
       content,
       undefined,
       events,
     );
+    expect(events.filter((e) => e.t === 'roll')).toHaveLength(2);
     expect(ownActions(state, hero, content)).toContain('swiftQuiverShots');
-    const targets = { entities: [foe.id] };
+    const targets = { entities: [foe.id, foe.id] };
     expect(validateAction(state, hero.id, 'swiftQuiverShots', targets, {}, content).reasons).toEqual([]);
     resolveAction(
       state,
@@ -324,7 +326,7 @@ describe('SRD 5.2.1: levels 17–18', () => {
       undefined,
       events,
     );
-    expect(events.filter((e) => e.t === 'roll')).toHaveLength(2);
+    expect(events.filter((e) => e.t === 'roll')).toHaveLength(4);
   });
   it('uses the core resistances and the six distinct two-rider combinations', () => {
     expect(content.statuses.superiorDefense?.modifiers).toContainEqual({
@@ -444,6 +446,25 @@ describe('SRD 5.2.1: circle IX', () => {
     cast('powerWordKill', { entities: [foe.id] });
     expect(foe.life.state).toBe('dead');
   });
+  it('consumes Death Ward without changing HP when Power Word Kill would kill outright', () => {
+    const { state, foe, cast } = fixture();
+    foe.hp.max = foe.hp.current = 83;
+    foe.actions.push('deathWard');
+    foe.resources.spellSlot = { max: 1, current: 1, byLevel: [0, 0, 0, 1], byLevelMax: [0, 0, 0, 1] };
+    const targets = { entities: [foe.id] };
+    resolveAction(
+      state,
+      { t: 'useAction', actor: foe.id, action: 'deathWard', targets, slotLevel: 4 },
+      content,
+      undefined,
+      [],
+    );
+    expect(foe.statuses.map((s) => s.statusId)).toContain('deathWard');
+    cast('powerWordKill', targets);
+    expect(foe.life.state).toBe('alive');
+    expect(foe.hp.current).toBe(83);
+    expect(foe.statuses.map((s) => s.statusId)).not.toContain('deathWard');
+  });
   it('duplicates Haste without a second slot and preserves concentration', () => {
     const { hero, cast } = fixture();
     cast('wish', { entities: [hero.id] }, 'haste');
@@ -468,12 +489,22 @@ describe('SRD 5.2.1: circle IX', () => {
     expect(ownActions(state, hero, content)).toContain('dragonRend');
     expect(hero.hp.temp).toBe(256);
   });
-  it('creates a controlled blade with its own attack and critical damage settings', () => {
+  it('keeps the dragon form after depleting temporary HP while its caster maintains concentration', () => {
+    const { state, hero, foe, cast, events } = fixture();
+    foe.faction = hero.faction;
+    foe.classes = [{ classId: 'fighter', level: 18 }];
+    cast('truePolymorph', { entities: [foe.id] }, 'adultRedDragon');
+    expect(foe.hp.temp).toBe(256);
+    applyDamage(state, foe.id, { amount: 256, type: 'force', parts: [], crit: false }, content, events);
+    expect(foe.hp.temp).toBe(0);
+    expect(hero.concentration?.actionId).toBe('truePolymorph');
+    expect(ownActions(state, foe, content)).toContain('dragonRend');
+  });
+  it('creates a positional blade commanded by the caster, not another combatant', () => {
     const { state, hero, cast } = fixture();
     cast('bladeOfDisaster', { point: { x: 8, y: 0, z: 12 } });
-    const blade = required(Object.values(state.entities).find((c) => c.summon?.sourceAction === 'bladeOfDisaster'));
-    expect(blade.summon?.ownerId).toBe(hero.id);
-    expect(ownActions(state, blade, content)).toContain('bladeOfDisasterStrike');
+    expect(state.hazards.find((h) => h.hazard === 'bladeOfDisaster')?.concentrationOf).toBe(hero.id);
+    expect(hero.grantedActions?.map((g) => g.action)).toContain('commandBladeOfDisaster');
     expect(content.actions.bladeOfDisasterStrike?.resolution).toMatchObject({ critMin: 18, critDiceMultiplier: 3 });
   });
 });

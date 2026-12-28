@@ -28,6 +28,7 @@ import {
   INVOCATION_PREREQUISITE,
   type ItemDef,
   type Skill,
+  signatureSpellOptions,
   spellMasteryOptions,
 } from '@luprodo/rules';
 import { ABILITY_KEYS, appContent } from '../content';
@@ -478,7 +479,9 @@ export function canBoostAt(
   a: Ability,
   amount: 1 | 2,
 ): boolean {
-  return abilityScoreExcludingSlot(content, d, a, slotLevel) + amount <= 20;
+  const feat = getFeatSlot(d, slotLevel).featId;
+  const cap = feat && content.features[feat]?.category === 'epicBoon' ? 30 : 20;
+  return abilityScoreExcludingSlot(content, d, a, slotLevel) + amount <= cap;
 }
 
 export function canBoost(d: CharacterDraft, a: Ability, amount: 1 | 2) {
@@ -555,6 +558,8 @@ export function featAllowed(
 ) {
   const cls = content.classes[d.classId];
   const sub = d.subclassId ? content.subclasses[d.subclassId] : undefined;
+  const feature = content.features[id];
+  if (level < (feature?.minLevel ?? 1) || (level < 19 && feature?.category === 'epicBoon')) return false;
   const abilities =
     scores ??
     Object.fromEntries(
@@ -609,7 +614,8 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
   let level4Result: FeatSlotSelection | undefined;
   for (const slotLevel of initial.featLevels) {
     const raw = getFeatSlot(d, slotLevel);
-    let chosenId = raw.featId;
+    let chosenId =
+      raw.featId ?? (slotLevel === 19 ? initial.epicBoons.find((id) => id === 'boonOfFortitude') : undefined);
     if (
       !chosenId ||
       !initial.feats.includes(chosenId) ||
@@ -645,9 +651,10 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
           ...(chosenId === 'resilient' && abilities.includes('wis') ? ['wis' as const] : []),
           ...abilities,
         ]);
-        const target = preferred.find((a) => totals[a] + 1 <= 20) ?? preferred[0];
+        const cap = initial.epicBoons.includes(chosenId) ? 30 : 20;
+        const target = preferred.find((a) => totals[a] + 1 <= cap) ?? preferred[0];
         if (target) {
-          totals[target] = Math.min(20, totals[target] + 1);
+          totals[target] = Math.min(cap, totals[target] + 1);
           usedFeats.add(featKey(chosenId) ?? chosenId);
           slotResult = { featId: chosenId, featAbility: target };
         }
@@ -672,6 +679,13 @@ export function reconcileTraining(content: ContentBundle, d: CharacterDraft): Ch
   else delete next.extraFeats;
 
   const choices = levelOptions(content, next) ?? initial;
+  if (!choices.features.includes('boonOfEnergyResistance')) delete next.energyResistances;
+  if (
+    !choices.features.includes('boonOfSkill') ||
+    !next.boonExpertise ||
+    !choices.boonExpertiseOptions.includes(next.boonExpertise)
+  )
+    delete next.boonExpertise;
   for (const field of [
     'fightingStyleId',
     'secondFightingStyleId',
@@ -1081,6 +1095,16 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
             if (pick) book.push(pick);
           }
         }
+        if (opts.signatureOptions) {
+          const candidates = signatureSpellOptions(content, opts.spells);
+          const needed = 2 - signatureSpellOptions(content, book).length;
+          if (needed > 0)
+            book.push(
+              ...candidates
+                .filter((id) => !book.includes(id) && !excluded.includes(id))
+                .slice(0, Math.min(needed, opts.spellLimit - book.length)),
+            );
+        }
         next.spells = fillNewlyUnlockedSpells(
           content,
           book,
@@ -1122,11 +1146,16 @@ export function setLevel(content: ContentBundle, d: CharacterDraft, level: numbe
 
 // Resolve after changing the book (including Savant picks), not just after changing level.
 function reconcileMastery(content: ContentBundle, next: CharacterDraft) {
+  if (next.classId !== 'wizard' || next.level < 20) delete next.signatureSpells;
   if (next.classId !== 'wizard' || next.level < 18) {
     delete next.spellMastery;
     return;
   }
-  const opts = levelOptions(content, next);
+  let opts = levelOptions(content, next);
+  if (opts?.signatureOptions) {
+    next.signatureSpells = complete(opts.signatureSpells ?? [], opts.signatureOptions, 2);
+    opts = levelOptions(content, next);
+  }
   if (!opts?.spellMastery) {
     delete next.spellMastery;
     return;

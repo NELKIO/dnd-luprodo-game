@@ -172,7 +172,7 @@ export function InitiativeBar(_: SlotProps) {
         <div className="lp-initiative__round">
           <span className="lp-initiative__roundlabel">{t('ui.hud.round', { n: data.init.round })}</span>
         </div>
-        <ol ref={list} className="lp-initiative__list">
+        <ol ref={list} className="lp-initiative__list" data-count={data.init.entries.length}>
           {portraits}
         </ol>
       </div>
@@ -379,7 +379,7 @@ const InitEntry = memo(
             })}
           </span>
         )}
-        <span className="lp-init__name" title={props.targeting ? undefined : name}>
+        <span className="lp-init__name" title={name}>
           {name}
         </span>
       </li>

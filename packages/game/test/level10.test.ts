@@ -63,12 +63,45 @@ function encounter() {
 }
 
 describe('Level 10 combat', () => {
-  it('has 29 fifth-circle spells and 49 subclass paths', () => {
+  it('has the full 35-action fifth-circle catalog and 49 subclass paths', () => {
     const fifth = Object.values(content.actions).filter((a) => a.spell?.level === 5);
-    expect(fifth).toHaveLength(29);
-    expect(fifth.map((a) => a.id)).toEqual(
-      expect.arrayContaining(['dragonCompanion', 'conjureVolley', 'swiftQuiver', 'telekineticMaster', 'seeming']),
-    );
+    expect(fifth.map((a) => a.id).sort()).toEqual([
+      'animateObjects',
+      'banishingSmite',
+      'bigbysHand',
+      'circleOfPower',
+      'cloudkill',
+      'commune',
+      'communeWithNature',
+      'coneOfCold',
+      'conjureElemental',
+      'conjureVolley',
+      'dawn',
+      'destructiveWave',
+      'dominatePerson',
+      'dragonCompanion',
+      'flameStrike',
+      'greaterRestoration',
+      'holdMonster',
+      'holyWeapon',
+      'insectPlague',
+      'legendLore',
+      'massCureWounds',
+      'mislead',
+      'scrying',
+      'seeming',
+      'steelWindStrike',
+      'summonCelestial',
+      'summonDragon',
+      'swiftQuiver',
+      'synapticStatic',
+      'telekinesis',
+      'telekineticMaster',
+      'treeStride',
+      'wallOfForce',
+      'wallOfStone',
+      'yolandesRegalPresence',
+    ]);
     expect(Object.keys(content.subclasses)).toHaveLength(49);
   });
   it.each(['wallOfStone', 'wallOfForce'])(

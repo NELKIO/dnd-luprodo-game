@@ -12,13 +12,14 @@ import {
   levelUp,
   newTurnState,
   ownActions,
+  queries,
   resistanceOf,
   resolveAction,
   resourceDieEntry,
   rollDie,
+  startCombat,
   type TargetSpec,
   tableEntry,
-  turnEndRules,
   turnStartRules,
   type ValidateOptions,
   validateAction,
@@ -206,9 +207,12 @@ describe('Wave 4A: all 49 subclasses through actual level-up commands', () => {
 describe('Senior powers in combat', () => {
   it.each([
     ['oathOfDevotion', 'flameStrike'],
-    ['oathOfGlory', 'flameStrike'],
-    ['oathOfTheAncients', 'insectPlague'],
+    ['oathOfGlory', 'legendLore'],
+    ['oathOfGlory', 'yolandesRegalPresence'],
+    ['oathOfTheAncients', 'communeWithNature'],
+    ['oathOfTheAncients', 'treeStride'],
     ['oathOfVengeance', 'holdMonster'],
+    ['oathOfVengeance', 'scrying'],
     ['feyWanderer', 'mislead'],
     ['gloomStalker', 'seeming'],
   ])('%s receives %s at level 17', (id, spell) => {
@@ -245,8 +249,11 @@ describe('Senior powers in combat', () => {
         level === 18,
       );
       const r = arena('beastMaster', level);
+      r.a.abilities.wis = level === 17 ? 16 : 20;
       r.act('summonTrainedBeast', { point: pos(-1.5) });
-      expect(Object.values(r.s.entities).find((x) => x.summon)?.hp.max).toBe(level === 18 ? 84 : 80);
+      const beast = need(Object.values(r.s.entities).find((x) => x.summon));
+      expect(beast.hp.max).toBe(level === 18 ? 95 : 90);
+      expect(queries.ac(r.s, beast.id, content)).toBe(level === 18 ? 18 : 16);
     }
   });
   it('projects Corona only onto matching saves; Avatar resists physical but not force damage', () => {
@@ -274,9 +281,10 @@ describe('Senior powers in combat', () => {
     const { a, b, act, enemy, s } = arena('trickeryDomain', 17);
     b.faction = a.faction;
     b.hp.current = 1;
-    act('invokeDuplicity');
+    b.pos = pos(9);
+    act('invokeDuplicity', { point: pos(8) });
     expect(
-      collectModifiers(s, b.id, content).some(
+      collectModifiers(s, b.id, content, { roles: { attacker: a.id } }).some(
         (m) => m.mod.m === 'rollMode' && m.mod.mode === 'advantage' && m.mod.on.roll === 'attack',
       ),
     ).toBe(true);
@@ -291,19 +299,21 @@ describe('Senior powers in combat', () => {
     turnStartRules(c.s, c.a.id, content, undefined, c.out);
     expect(c.a.hp.current).toBe(18);
     const r = arena('thief');
-    turnEndRules(r.s, r.a.id, content, undefined, r.out);
-    expect(r.s.combat?.extraTurns?.remaining).toBe(1);
-    delete need(r.s.combat).extraTurns;
-    turnEndRules(r.s, r.a.id, content, undefined, r.out);
-    expect(r.s.combat?.extraTurns).toBeUndefined();
+    const fresh = { ...r.s, mode: 'exploration' as const };
+    delete fresh.combat;
+    startCombat(fresh, { participants: [r.a.id, r.b.id] }, content, r.out);
+    const combat = need(fresh.combat as typeof r.s.combat);
+    const slots = combat.order.filter((row) => row.entityId === r.a.id);
+    expect(slots).toHaveLength(2);
+    expect(slots[1]).toMatchObject({ thiefReflexesSlot: true, initiative: need(slots[0]).initiative - 10 });
+    expect(combat.extraTurns).toBeUndefined();
   });
-  it('war magic grants one strike after a known low-circle spell; telekinesis restrains using INT', () => {
+  it('casting normally does not grant a free War Magic strike; telekinesis restrains using INT', () => {
     const r = arena('eldritchKnight');
     r.a.actions.push('magicMissile');
     r.act('magicMissile', r.enemy, { slotLevel: 1 });
-    r.arm();
-    expect(r.act('warMagicStrike', r.enemy).some((e) => e.t === 'roll' && e.roll.kind === 'attack')).toBe(true);
-    expect(r.a.grantedActions?.some((g) => g.action === 'warMagicStrike')).toBe(false);
+    expect(r.s.combat?.turn.actionUsed).toBe(1);
+    expect(r.a.grantedActions ?? []).not.toContainEqual(expect.objectContaining({ action: 'warMagicStrike' }));
     const p = arena('psiWarrior');
     p.b.pos = pos(7);
     p.act('telekineticMaster', p.enemy);
@@ -316,17 +326,25 @@ describe('Senior powers in combat', () => {
     p.act('telekineticMaster', p.enemy, { variant: 'repeat' });
     expect(p.a.resources.psionicDice?.current).toBe(11);
   });
-  it('restores a downed ally and spends 5 Focus', () => {
+  it('revives a dead, not merely downed, ally within 24 hours for 5 Focus', () => {
     const { a, b, act, enemy, s } = arena('mercy');
     b.faction = a.faction;
     b.hp.current = 0;
+    const eligible = () => validateAction(s, a.id, 'handOfUltimateMercy', enemy, {}, content).ok;
     b.life.state = 'downed';
-    applyStatus(s, b.id, 'poisoned', { sourceId: a.id, duration: 'permanent' }, content, []);
+    expect(eligible()).toBe(false);
+    b.life.state = 'dead';
+    b.life.deadRounds = 14401;
+    expect(eligible()).toBe(false);
+    b.life.deadRounds = 14400;
+    const conditions = ['blinded', 'deafened', 'paralyzed', 'poisoned', 'stunned'];
+    for (const id of conditions) applyStatus(s, b.id, id, { sourceId: a.id, duration: 'permanent' }, content, []);
+    s.rng.bias = 'max';
     const before = need(a.resources.focus).current;
     act('handOfUltimateMercy', enemy);
-    expect(b.hp.current).toBeGreaterThanOrEqual(9);
+    expect(b.hp.current).toBe(45);
     expect(b.life.state).toBe('alive');
-    expect(activeStatusIds(b, content)).not.toContain('poisoned');
+    for (const id of conditions) expect(activeStatusIds(b, content)).not.toContain(id);
     expect(a.resources.focus?.current).toBe(before - 5);
   });
   it('allows only one elemental resistance at a time; the cloak grants three free blows', () => {
@@ -336,8 +354,9 @@ describe('Senior powers in combat', () => {
     expect(resistanceOf(e.s, e.a.id, 'cold', content).resist).toBe(true);
     expect(resistanceOf(e.s, e.a.id, 'fire', content).resist).toBe(false);
     e.s.rng = createRng('hit');
-    const damage = e.act('unarmedStrike', e.enemy).find((x) => x.t === 'damage' && x.type === 'cold');
-    expect(damage).toMatchObject({ type: 'cold', parts: [{ dice: '1d12' }] });
+    const damage = e.act('unarmedStrike', e.enemy).filter((x) => x.t === 'damage');
+    expect(damage.flatMap((d) => d.parts.map((p) => p.dice))).toEqual(['1d12', '1d12']);
+    expect(damage.every((d) => d.type === damage[0]?.type && d.type !== 'cold')).toBe(true);
     const r = arena('shadow');
     r.s.hazards.push({ id: 'dark', hazard: 'darkness', center: r.a.pos, radius: 3 });
     r.act('cloakOfShadows');
@@ -367,11 +386,16 @@ describe('Senior powers in combat', () => {
   it('doubles the opening Sneak Attack packet only and can stun with Psychic Blades', () => {
     const r = arena('assassin');
     r.arm();
-    applyStatus(r.s, r.b.id, 'notYetActed', { sourceId: r.b.id, duration: 'permanent' }, content, []);
+    // The victim has already acted. Invisibility independently enables Sneak Attack.
+    applyStatus(r.s, r.a.id, 'invisible', { sourceId: r.a.id, duration: 'permanent' }, content, []);
     r.s.rng = createRng('hit');
-    const hits = r.act('meleeAttack', r.enemy).filter((e) => e.t === 'damage');
-    expect(hits.length).toBeGreaterThan(0);
-    expect(hits.every((h) => h.resisted === 'vulnerable')).toBe(true);
+    const events = r.act('meleeAttack', r.enemy);
+    expect(events.some((e) => e.t === 'roll' && e.roll.kind === 'save')).toBe(true);
+    const hits = events.filter((e) => e.t === 'damage');
+    expect(hits.flatMap((h) => h.parts.map((p) => p.dice))).toContain('9d6');
+    expect(hits.every((h) => h.resisted !== 'vulnerable')).toBe(true);
+    for (const h of hits)
+      expect(h.amount).toBe(2 * h.parts.reduce((n, p) => n + p.bonus + p.rolls.reduce((x, y) => x + y, 0), 0));
     expect(activeStatusIds(r.b, content)).not.toContain('deathStrike');
     const k = arena('soulknife');
     k.b.pos = pos(4);
@@ -383,16 +407,20 @@ describe('Senior powers in combat', () => {
     expect(activeStatusIds(k.b, content)).toContain('stunned');
     expect(k.a.resources.rendMind?.current).toBe(0);
   });
-  it('pulls before teleporting, splits 100 HP, and chooses a surge after casting', () => {
+  it('resolves an implosion at the departure point, splits 100 HP, and chooses a surge after casting', () => {
     const r = arena('aberrant');
     r.b.pos = pos(6);
-    r.act('warpingImplosion');
+    r.b.faction = r.a.faction;
+    for (const point of [r.b.pos, pos(40)])
+      expect(validateAction(r.s, r.a.id, 'warpingImplosion', { point }, {}, content).ok).toBe(false);
+    r.act('warpingImplosion', { point: pos(-12) });
     expect(r.b.pos.x).toBeLessThan(6);
     expect(r.b.hp.current).toBeLessThan(500);
-    r.act('implosionTeleport', { point: pos(-12) });
     expect(r.a.pos.x).toBe(-12);
+    const hp = r.b.hp.current;
     r.give();
-    r.act('warpingImplosion', {}, { variant: 'repeat' });
+    r.act('warpingImplosion', { point: pos(5) }, { variant: 'repeat' });
+    expect(r.b.hp.current).toBe(hp);
     expect(r.a.resources.sorceryPoints?.current).toBe(13);
     const c = arena('clockwork');
     c.b.faction = c.a.faction;
@@ -425,16 +453,17 @@ it.each(['adultGoldDragon', 'ironGolem', 'stormGiant'])(
     expect(act(attack, enemy).some((e) => e.t === 'damage' && e.amount > 0)).toBe(true);
   },
 );
-it.each([17, 18, 19, 20])('summons the SRD blade and rolls the force packet on a natural %i', (natural) => {
-  const { s, a, act, give, b } = arena('evoker');
+it.each([17, 18, 19, 20])('aims the blade and rolls the force packet on a natural %i', (natural) => {
+  const { s, a, act, b } = arena('evoker');
   a.actions.push('bladeOfDisaster');
   b.pos = pos(4.5);
-  act('bladeOfDisaster', { point: pos(3) }, { slotLevel: 9 });
-  const blade = need(Object.values(s.entities).find((x) => x.templateId === 'bladeOfDisasterToken'));
-  give(blade.id);
-  expect(s.combat?.turn.movementLeft).toBe(9);
+  act('bladeOfDisaster', { point: pos(3) }, { slotLevel: 9, variant: 'aim' });
+  expect(s.hazards.find((h) => h.hazard === 'bladeOfDisaster')).toMatchObject({
+    center: pos(3),
+    concentrationOf: a.id,
+  });
   s.rng = naturalRoll(natural);
-  const damage = act('bladeOfDisasterStrike', { entities: [b.id] }, {}, blade.id).find((e) => e.t === 'damage');
+  const damage = act('bladeOfDisasterStrike', { entities: [b.id] }).find((e) => e.t === 'damage');
   expect(damage?.type).toBe('force');
   expect(damage?.crit).toBe(natural >= 18);
   expect(damage?.parts[0]?.rolls).toHaveLength(natural >= 18 ? 12 : 4);

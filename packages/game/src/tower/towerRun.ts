@@ -5,7 +5,7 @@ import type { TowerBoonId } from './towerBoons';
 
 export const TOWER_DIFFICULTIES = ['normal', 'trial', 'iron'] as const;
 export type TowerDifficulty = (typeof TOWER_DIFFICULTIES)[number];
-export const ASCENT_LEVELS = [3, 5, 7, 9, 11, 13, 16, 17, MAX_CHARACTER_LEVEL] as const;
+export const ASCENT_LEVELS = [3, 5, 7, 9, 11, 13, 16, 17, 18, 19, MAX_CHARACTER_LEVEL] as const;
 export const ascentLevel = (floor: number) => ASCENT_LEVELS[floor - 1] ?? MAX_CHARACTER_LEVEL;
 export const POTION = 'potionOfHealing';
 export interface TowerHero {
@@ -106,7 +106,7 @@ export function advanceTowerHero(hero: TowerHero, levels: number, content: Conte
       const pact = content.classes[draft.classId]?.spellcasting?.progression === 'pact';
       const caps = [...pool.byLevelMax];
       if (old.createdSlots) {
-        pool.createdSlots = [...old.createdSlots];
+        pool.createdSlots = caps.map((_, i) => old.createdSlots?.[i] ?? 0);
         old.createdSlots.forEach((amount, i) => {
           caps[i] = (caps[i] ?? 0) + amount;
         });

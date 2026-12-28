@@ -52,6 +52,21 @@ const wards = [
   ['foresight', 'timeStop', 'psychicScream'],
 ];
 
+export const iconicBoons: Record<string, [string, Ability]> = {
+  fighter: ['boonOfCombatProwess', 'str'],
+  barbarian: ['boonOfIrresistibleOffense', 'str'],
+  paladin: ['boonOfFortitude', 'cha'],
+  ranger: ['boonOfTruesight', 'dex'],
+  rogue: ['boonOfTheNightSpirit', 'dex'],
+  monk: ['boonOfSpeed', 'dex'],
+  wizard: ['boonOfSpellRecall', 'int'],
+  cleric: ['boonOfRecovery', 'wis'],
+  druid: ['boonOfFortitude', 'wis'],
+  bard: ['boonOfFate', 'cha'],
+  sorcerer: ['boonOfDimensionalTravel', 'cha'],
+  warlock: ['boonOfTheNightSpirit', 'cha'],
+};
+
 export const profiles: Record<string, Profile> = {
   fighter: {
     subclass: 'battleMaster',
@@ -185,7 +200,7 @@ export const profiles: Record<string, Profile> = {
       ['heal', 'conjureFey', 'sunbeam'],
       ['fireStorm', 'reverseGravity', 'whirlwind'],
       ['sunburst', 'befuddlement'],
-      ['foresight', 'stormOfVengeance', 'shapechange'],
+      ['foresight', 'stormOfVengeance'],
     ],
   },
   bard: {

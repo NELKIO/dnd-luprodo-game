@@ -203,6 +203,19 @@ export interface Scene3DHooks {
   frame(dt: number, scene: Scene3D): void;
 }
 
+/** The shared overlay fills the hovered sphere. Reuse its terrain-conforming ring batch for prior picks. */
+export function meteorPreview(o: OverlayState, points?: readonly Vec3[]): OverlayState {
+  const area = o.aoe;
+  if (!area || !points?.length) return o;
+  const rings: OverlayState['rangeRings'] = [];
+  for (const center of points.slice(0, 4)) {
+    if (!Number.isFinite(center.x + center.y + center.z)) continue;
+    if (center.x === area.origin.x && center.y === area.origin.y && center.z === area.origin.z) continue;
+    rings.push({ center, radius: area.size, kind: 'action' });
+  }
+  return rings.length ? { ...o, rangeRings: [...rings, ...o.rangeRings].slice(0, 4) } : o;
+}
+
 /** One presentation subscription for both the scene and its field, including custom layers. */
 export function presentField(layer: FieldLayer, session: GameSession, p: PresentationProgress) {
   if (p.phase === 'skipped' || p.phase === 'timeout') layer.sync(session.getState());
@@ -1332,6 +1345,12 @@ export function createScene3D(rctx: RendererContext, opts: Scene3DOptions): Scen
 
     setOverlay(o: OverlayState) {
       // Keep bell, chalk, and the previous timeline independent of movement reach hints.
+      const mode = session.input.mode;
+      if (mode.kind === 'targeting' && mode.choice.action === 'meteorSwarm' && o.aoe) {
+        // Single-origin clients omit points; their ordinary hover remains unchanged.
+        const area: typeof o.aoe & { points?: readonly Vec3[] } = o.aoe;
+        o = meteorPreview(o, area.points);
+      }
       overlay?.set(o, hintsFromVm());
     },
 

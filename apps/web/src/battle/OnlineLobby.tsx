@@ -19,7 +19,8 @@ export function playerName(t: Translate) {
 
 type RoomProps = { room: OnlineRoom; t: Translate };
 export function RoomBrowser({ room, t }: RoomProps) {
-  const [name, setName] = useState(() => playerName(t));
+  const [enteredName, setName] = useState<string>();
+  const name = enteredName ?? playerName(t);
   const [code, setCode] = useState('');
   const invite = parseInvite(code);
   const { connection, error } = room.get();
@@ -27,7 +28,8 @@ export function RoomBrowser({ room, t }: RoomProps) {
   function enter(target?: RoomInvite) {
     const nickname = name.trim() || t('ui.online.player');
     try {
-      localStorage.setItem(NAME_KEY, nickname);
+      if (nickname !== t('ui.online.player')) localStorage.setItem(NAME_KEY, nickname);
+      else localStorage.removeItem(NAME_KEY);
     } catch {
       /* Storage is optional. */
     }

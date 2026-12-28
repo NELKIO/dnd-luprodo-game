@@ -14,12 +14,13 @@ import type { ContentBundle } from '../types/content';
 import type { EntityId } from '../types/core';
 import type { GameState } from '../types/state';
 import { effectiveScore } from './abilities';
-import { equippedItem, requireCreature, templateOf } from './creature';
+import { equippedItem, hasMartialArts, requireCreature, templateOf } from './creature';
 
 const HEAVY_ARMOR_PENALTY_M = 3;
 const HARD_IMMOBILIZE_STATUSES = new Set(['unconscious', 'petrified', 'grappled', 'steadyAim', 'lethargic']);
 const NON_MAGICAL_SLOW_STATUSES = new Set([...HARD_IMMOBILIZE_STATUSES, 'exhaustion']);
 
+import { isTimeStoppedForOther } from '../combat/timeStop';
 export function speedOf(state: GameState, who: EntityId, content: ContentBundle): number {
   return walkingSpeed(state, who, content, true, false);
 }
@@ -83,7 +84,12 @@ function walkingSpeed(
     !enclosed &&
     aura?.type === 'area' &&
     Object.values(state.entities).some((owner) => {
-      if (owner.concentration?.actionId !== 'spiritGuardians' || relationOf(owner, c) !== 'enemy') return false;
+      if (
+        isTimeStoppedForOther(state, owner.id) ||
+        owner.concentration?.actionId !== 'spiritGuardians' ||
+        relationOf(owner, c) !== 'enemy'
+      )
+        return false;
       if (
         absentFromMap(state, owner) ||
         inNullField(state, owner.pos, owner.size) ||
@@ -95,6 +101,12 @@ function walkingSpeed(
       const area = resolveArea(owner, aura, undefined, undefined);
       return !!area && creatureInArea(c, area);
     });
+  // Older packs split the one class bonus across four grants. Use the table once, before Dash.
+  const monk = c.classes.find((cl) => cl.classId === 'monk')?.level ?? 0;
+  if (!polyInst && monk >= 2 && hasMartialArts(state, c, content)) {
+    const feet = content.scaleTables.unarmoredMovement?.points.findLast((p) => p.at <= monk)?.value;
+    speed += toMeters({ ft: typeof feet === 'number' ? feet : 10 + 5 * Math.floor((monk - 2) / 4) });
+  }
   let factor = slowed ? 0.5 : 1;
   let sphereHalved = false;
   for (const a of mods) {
@@ -109,7 +121,15 @@ function walkingSpeed(
       if (freeMove && isStatusSlow && v < baseSpeed) continue;
       set = set === undefined ? v : Math.min(set, v);
     }
-    if (m.add) {
+    if (
+      m.add &&
+      !(
+        monk >= 2 &&
+        ((a.source.kind === 'class' && a.source.id === 'monk') ||
+          (a.source.kind === 'feature' &&
+            ['unarmoredMovement', 'heightenedFocus', 'disciplinedSurvivor'].includes(a.source.id)))
+      )
+    ) {
       const delta = toMeters(m.add) * levelFactor(a);
       if (freeMove && isStatusSlow && delta < 0) continue;
       speed += delta;

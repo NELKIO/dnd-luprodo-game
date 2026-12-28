@@ -161,6 +161,7 @@ class Collector implements Collected {
     switch (e.e) {
       case 'damage':
       case 'heal':
+      case 'revive':
       case 'tempHp':
       case 'extraTurns':
         this.value(e.amount, `${f}.amount`);
@@ -485,6 +486,12 @@ export function collect(section: Section, rec: unknown): Collected {
       });
       if (x.hp.dice) c.dice.push({ expr: x.hp.dice, field: 'hp.dice' });
       for (const s of Object.keys(x.proficiencies.skills)) c.ref('skill', s, `proficiencies.skills.${s}`);
+      x.epicBoonIds?.forEach((id, i) => {
+        c.ref('features', id, `epicBoonIds.${i}`);
+      });
+      x.signatureSpells?.forEach((id, i) => {
+        c.ref('spell', id, `signatureSpells.${i}`);
+      });
       x.features?.forEach((v, i) => {
         c.ref('features', v, `features.${i}`);
       });

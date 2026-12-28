@@ -8,7 +8,7 @@
  * Детерминизм: `rng.bias` бывает только в пробных копиях состояния (A4) — при сохранении и загрузке
  * он принудительно удаляется.
  */
-import { isEchoEpisode } from '@luprodo/game';
+import { createSession, isEchoEpisode } from '@luprodo/game';
 import { type GameState, isGameState } from '@luprodo/rules';
 
 export const SAVE_SCHEMA_VERSION = 1;
@@ -433,7 +433,7 @@ export function loadGame(storage: SaveStorage, slot: SaveSlotId): SaveRecord | n
   if (!isSaveSlotId(slot)) return null;
   const raw = safeGet(storage, saveKey(slot));
   if (raw === null) return null;
-  const record = importSaveJson(raw);
+  const record = parseSaveJson(raw);
   return record ? { ...record, slot } : null;
 }
 
@@ -532,6 +532,25 @@ export function exportSaveJson(record: SaveRecord): string {
 
 /** Разобрать экспортированный JSON; `null` — битый JSON или невалидная запись. Ничего не пишет. */
 export function importSaveJson(raw: string): SaveRecord | null {
+  const record = parseSaveJson(raw);
+  if (!record) return null;
+  try {
+    const scenarioId = record.scenarioId ?? 'stage0-trial';
+    const session = createSession({ scenarioId, saveState: structuredClone(record.state), autoAi: false });
+    try {
+      const mapId = record.state.mapId;
+      return session.content.scenarios[scenarioId]?.mapId === mapId || scenarioId === `battle-sim:${mapId}`
+        ? record
+        : null;
+    } finally {
+      session.dispose?.();
+    }
+  } catch {
+    return null;
+  }
+}
+
+function parseSaveJson(raw: string): SaveRecord | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);

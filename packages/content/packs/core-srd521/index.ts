@@ -57,7 +57,6 @@ import { highActions, highFeatures, highReactions, highResources, highStatuses }
 import { highEn, highRu } from './tier16Loc';
 import {
   addBrutalPairs,
-  addSupremeHealing,
   level18Actions,
   level18Features,
   level18Reactions,
@@ -66,10 +65,12 @@ import {
   level18Tables,
 } from './tier18';
 import { tier18Loc } from './tier18Loc';
+import { level20Actions, level20Features, level20Reactions, level20Statuses } from './tier20';
+import { tier20Loc } from './tier20Loc';
 import { spirits, tierActions, tierCreatures, tierFeatures, tierHazards, tierResources, tierStatuses } from './tierTwo';
 
 export function interventionVariants(ids: readonly string[], additional: ActionDef[] = []) {
-  return [...spells, ...tierActions, ...additional]
+  return [...spells, ...tierActions, ...level20Actions, ...additional]
     .filter((a) => ids.includes(a.id) && a.economy !== 'reaction' && a.spell && a.spell.level <= 5)
     .map(({ id, name, targeting, resolution, outcomes, icon, tags, spell, requires }) => ({
       id,
@@ -89,8 +90,8 @@ export const coreSrd521: ContentPack = {
   records: {
     actions: [
       ...baseActions,
-      ...classActions.map(addBrutalPairs).map(addSupremeHealing),
-      ...spells.map(addSupremeHealing),
+      ...classActions.map(addBrutalPairs),
+      ...spells,
       ...monsterActions,
       ...tierActions.map((action) =>
         action.id === 'moonlightStep'
@@ -112,11 +113,12 @@ export const coreSrd521: ContentPack = {
       ...curseActions,
       ...barrierActions,
       ...fiendActions,
-      ...seventhRecords.action.map(addSupremeHealing),
+      ...seventhRecords.action,
       ...eighthSpells,
       ...ninthSpells,
       ...ninthActions,
       ...level18Actions,
+      ...level20Actions,
       ...rogueActions,
       A.action('divineIntervention', {
         tags: [],
@@ -145,6 +147,7 @@ export const coreSrd521: ContentPack = {
       ...eighthStatuses,
       ...ninthStatuses,
       ...level18Statuses,
+      ...level20Statuses,
       ...rogueStatuses,
     ],
     features: [
@@ -155,6 +158,7 @@ export const coreSrd521: ContentPack = {
       ...capFeatures,
       ...highFeatures,
       ...level18Features,
+      ...level20Features,
       ...curseFeatures,
       ...fiendFeatures,
       ...rogueFeatures,
@@ -166,6 +170,7 @@ export const coreSrd521: ContentPack = {
       ...highReactions,
       ...ninthReactions,
       ...level18Reactions,
+      ...level20Reactions,
       A.reaction('retaliation', {
         icon: 'retaliation',
         prompt: 'ask',
@@ -239,6 +244,7 @@ export const coreSrd521: ContentPack = {
       ...eighthLoc('ru'),
       ...ninthLoc('ru'),
       ...tier18Loc('ru'),
+      ...tier20Loc('ru'),
       ...fifthRu,
       ...pathsRu,
       ...blastsRu,
@@ -257,6 +263,7 @@ export const coreSrd521: ContentPack = {
       ...eighthLoc('en'),
       ...ninthLoc('en'),
       ...tier18Loc('en'),
+      ...tier20Loc('en'),
       ...fifthEn,
       ...pathsEn,
       ...blastsEn,

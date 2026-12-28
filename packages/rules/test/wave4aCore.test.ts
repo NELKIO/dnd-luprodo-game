@@ -92,7 +92,7 @@ function setup() {
 describe('Wave 4A • class progression', () => {
   it('levels a wizard through 17 and 18, validates the book and keeps spent slots', () => {
     const { state, content, mage } = setup();
-    expect(MAX_CHARACTER_LEVEL).toBe(18);
+    expect(MAX_CHARACTER_LEVEL).toBe(20);
     expect(XP_FOR_LEVEL.slice(17, 19)).toEqual([225000, 265000]);
     expect([17, 18].map(proficiencyBonus)).toEqual([6, 6]);
     const wizard = required(content.classes.wizard);
@@ -130,7 +130,7 @@ describe('Wave 4A • class progression', () => {
     expect(result.state.entities.hero?.resources.spellSlot?.byLevel?.[8]).toBe(0);
     expect(isGameState(result.state)).toBe(true);
     result.state.xp = 355000;
-    expect(applyCommand(result.state, cmd, content, map).ok).toBe(false);
+    expect(applyCommand(result.state, cmd, content, map).ok).toBe(true);
   });
   it('uses four cantrip dice from 17 and pays only for upcasting mastered spells', () => {
     const { content, mage, state, cast } = setup();
@@ -274,7 +274,7 @@ describe('Wave 4A • ninth circle', () => {
     spell('powerWordKill', [{ e: 'powerWordKill' }]);
     cast('powerWordKill');
     expect(foe.life.state).toBe('alive');
-    expect(foe.hp.current).toBe(1);
+    expect(foe.hp.current).toBe(100);
     expect(foe.statuses).toHaveLength(0);
   });
   it('Power Word Heal restores all HP and clears debilitating conditions', () => {
@@ -375,16 +375,17 @@ describe('Wave 4A • ninth circle', () => {
       ['foe', 'bludgeoning', 20],
     ]);
   });
-  it('Counterspell uses DC 19, and Globe cannot block IX whereas Antimagic can', () => {
+  it('Counterspell uses the reacting wizard’s DC, and Globe cannot block IX whereas Antimagic can', () => {
     const { spell, cast, foe, state, mage, status } = setup();
     spell('powerWordKill', [{ e: 'powerWordKill' }]);
     foe.reactions = ['counterspell'];
     foe.reactionPolicy.counterspell = 'auto';
     foe.classes = [{ classId: 'wizard', level: 5 }];
+    foe.abilities.int = 16;
     slots(foe, [0, 0, 1]);
     reseed(state, roll(2));
     const ev = cast('powerWordKill');
-    expect(eventsOf(ev, 'roll')[0]?.roll.target?.value).toBe(19);
+    expect(eventsOf(ev, 'roll')[0]?.roll.target?.value).toBe(14);
     expect(mage.resources.spellSlot?.byLevel?.[8]).toBe(1);
     state.hazards.push({ id: 'g', hazard: 'globeOfInvulnerability', center: foe.pos, radius: 3, spellLevel: 8 });
     expect(globeBlocksSpell(state, mage.pos, foe.pos, 9)).toBe(false);
@@ -517,7 +518,7 @@ describe('Wave 4A • ninth circle', () => {
     expect(tick(20)).toHaveLength(0);
     expect(foe.statuses).toHaveLength(0);
   });
-  it('Foresight supplies advantage and prevents surprise', () => {
+  it('Foresight supplies advantage without immunity to surprise', () => {
     const { state, content, status } = setup();
     content.statuses.foresight = {
       ...required(content.statuses.bless),
@@ -532,7 +533,7 @@ describe('Wave 4A • ninth circle', () => {
     state.mode = 'exploration';
     const out: GameEvent[] = [];
     startCombat(state, { participants: [hero, 'foe'], surprised: [hero, 'foe'] }, content, out);
-    expect(eventsOf(out, 'combatStarted')[0]?.surprise).toEqual(['foe']);
+    expect(eventsOf(out, 'combatStarted')[0]?.surprise).toEqual([hero, 'foe']);
     expect(prepareD20(state, { who: hero, kind: 'save', ability: 'wis' }, content).advantage).toBe(true);
     expect(
       prepareD20(state, { who: 'foe', against: hero, kind: 'attack', attack: { kind: 'meleeWeapon' } }, content)

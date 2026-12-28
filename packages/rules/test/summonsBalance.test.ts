@@ -31,11 +31,12 @@ function spawned(state: GameState, events: GameEvent[]) {
 
 describe('Beast Master', () => {
   it.each([
-    [6, 20, 1],
+    [6, 35, 1],
     [7, 40, 1],
-    [8, 44, 1],
-    [11, 56, 2],
-    [16, 76, 2],
+    [8, 45, 1],
+    [11, 60, 2],
+    [16, 85, 2],
+    [20, 105, 2],
   ])('level %i grants %i HP and %i attacks without a spell slot', (level, hp, attacks) => {
     const hero = ranger('hero', level, 'beastMaster');
     const foe = fighter('foe', 'duel.brute', v(3, 0, 0));

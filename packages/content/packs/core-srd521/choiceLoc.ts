@@ -45,8 +45,8 @@ const choices = [
     'feature.magicalCunning action.magicalCunning',
     'Магическая хитрость',
     'Magical Cunning',
-    'Раз за долгий отдых проведите минутный ритуал вне боя и восстановите до половины ячеек Магии договора с округлением вверх.',
-    'Once per long rest, perform a one-minute rite outside combat to regain up to half your Pact Magic slots, rounded up.',
+    'Раз за долгий отдых проведите минутный ритуал вне боя и восстановите до половины ячеек Магии договора с округлением вверх (на уровне 20 — все).',
+    'Once per long rest, perform a one-minute rite outside combat to regain up to half your Pact Magic slots, rounded up (all at level 20).',
   ],
 ] as const;
 

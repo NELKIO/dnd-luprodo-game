@@ -81,6 +81,13 @@ export interface Creature {
   spellbook?: (ActionId | ReactionId)[];
   mysticArcanum?: Partial<Record<6 | 7 | 8 | 9, ActionId>>;
   spellMastery?: Record<1 | 2, ActionId>;
+  signatureSpells?: (ActionId | ReactionId)[];
+  epicBoonIds?: FeatureId[];
+  energyResistances?: DamageType[];
+  irresistibleAbility?: 'str' | 'dex';
+  wishStress?: { backlash: boolean; strengthDays: number };
+  wishLost?: boolean;
+  divineInterventionCooldown?: number;
   preparedSpells?: (ActionId | ReactionId)[];
   fled?: boolean;
   name: LocKeyOrText;
@@ -107,7 +114,7 @@ export interface Creature {
   /** Слот → id экземпляра предмета (`GameState.items`). */
   equipment: Partial<Record<EquipSlot, string>>;
   inventory: string[];
-  life: { state: LifeState; deathSaves: { s: number; f: number } };
+  life: { state: LifeState; deadRounds?: number; deathSaves: { s: number; f: number } };
   summon?: {
     ownerId: EntityId;
     sourceAction: ActionId;
@@ -271,7 +278,7 @@ export interface CombatState {
   field?: FieldState;
   encounterId?: string;
   round: number;
-  order: { entityId: EntityId; initiative: number; tiebreak: number }[];
+  order: { entityId: EntityId; initiative: number; tiebreak: number; thiefReflexesSlot?: boolean }[];
   /** Чей ход. */
   index: number;
   turn: TurnState;

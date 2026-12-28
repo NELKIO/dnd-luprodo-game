@@ -42,6 +42,7 @@ export function executeEffect(
     case 'damage':
       damageEffect(draft, effect, ctx, content, out);
       return;
+    case 'revive':
     case 'heal':
       healEffect(draft, effect, ctx, content, out);
       return;

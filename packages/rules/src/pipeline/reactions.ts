@@ -44,6 +44,7 @@ import type { EntityId, Vec3 } from '../types/core';
 import type { GameEvent } from '../types/events';
 import type { CompiledMap } from '../types/map';
 import type { Creature, GameState } from '../types/state';
+import { updateBlinkSteps } from './apex';
 import { reactionsOf } from './economy';
 import type { MoveSpec, Session } from './session';
 import { checkStealthReveal, checkStealthRevealByObserver } from './stealth';
@@ -402,6 +403,7 @@ export function resolveMoveIn(draft: GameState, session: Session, move: MoveSpec
       }
     }
     c.pos = { ...end };
+    updateBlinkSteps(c, false);
     checkTimeStopMove(draft, c.id, seg);
     syncVoidBlindness(draft, c, content, out);
     emit(draft, out, { t: 'moved', actor: c.id, path: seg.map((p) => ({ ...p })), kind: move.kind, cost });

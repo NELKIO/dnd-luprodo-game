@@ -4,6 +4,7 @@ import { SpellGeometry, TAU } from './spellGeometry';
 import { paintWave2cSpell, WAVE2C_SPELLS } from './wave2cSpells';
 import { paintWave2dSpell, WAVE2D_SPELLS } from './wave2dSpells';
 import { paintWave4aSpell, WAVE4A_SPELLS, type Wave4aPool } from './wave4aSpells';
+import { paintWave4bCapstone, WAVE4B_CAPSTONES } from './wave4bCapstones';
 
 const V = THREE.Vector3;
 const UP = new V(0, 1, 0);
@@ -13,6 +14,7 @@ const valid = (p: THREE.Vector3 | undefined): p is THREE.Vector3 =>
   !!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Number.isFinite(p.z) && Number.isFinite(p.lengthSq());
 
 export const HIGH_SPELLS = new Set([
+  ...WAVE4B_CAPSTONES,
   ...WAVE4A_SPELLS,
   ...WAVE2D_SPELLS,
   ...WAVE2C_SPELLS,
@@ -101,7 +103,11 @@ export interface HighCast {
   action: string;
   from: THREE.Vector3;
   at: THREE.Vector3;
+  /** Caster's feet, independent of body height and terrain elevation. */
+  ground?: THREE.Vector3;
   targets?: THREE.Vector3[];
+  /** Words of Creation measures the gap between footprints, not between chest anchors. */
+  targetGap?: number;
   centers?: THREE.Vector3[];
   radius?: number;
   speed?: number;
@@ -180,6 +186,10 @@ const ZONE_PALETTES: Readonly<Record<string, [string, string]>> = {
 export function paintHighSpell(cast: HighCast, paint: Paint, pool?: Wave4aPool): void {
   const { action, from, at, variant } = cast;
   if (!valid(from) || !valid(at)) return;
+  if (WAVE4B_CAPSTONES.has(action)) {
+    paintWave4bCapstone(cast, paint, pool);
+    return;
+  }
   if (WAVE4A_SPELLS.has(action)) {
     paintWave4aSpell(cast, paint, pool);
     return;

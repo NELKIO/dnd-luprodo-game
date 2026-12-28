@@ -48,6 +48,8 @@ describe('SRD 5.2.1 encounter budgets', () => {
     [16, 3800, 6100, 9800],
     [17, 4500, 7200, 11700],
     [18, 5000, 8700, 14200],
+    [19, 5500, 10900, 17200],
+    [20, 6400, 13200, 22000],
   ])('level %i scales each budget linearly for 1–8 characters', (level, low, moderate, high) => {
     for (let n = 1; n <= 8; n++)
       expect(xpBudget(n, level)).toEqual({ low: low * n, moderate: moderate * n, high: high * n });
@@ -64,7 +66,7 @@ describe('SRD 5.2.1 encounter budgets', () => {
       'deadly',
     ]);
     for (const n of [0, -1, 1.5, 9]) expect(() => xpBudget(n, 1)).toThrow(RangeError);
-    for (const n of [0, 1.5, 19]) expect(() => xpBudget(1, n)).toThrow(RangeError);
+    for (const n of [0, 1.5, 21]) expect(() => xpBudget(1, n)).toThrow(RangeError);
   });
   it('covers the live battle registry, including boss roles, ability modifiers and unadjusted XP', () => {
     for (const { templateId, cr, role } of BATTLE_ENEMIES) {
@@ -161,7 +163,9 @@ describe('tabletop combat', () => {
     expect(changeHp(again, 90).hp).toBe(60);
     expect(changeHp(again, -500)).toMatchObject({ hp: 0, concentrating: false, saves: [] });
     expect(changeHp(caster, Number.NaN)).toBe(caster);
-    expect([1, 20, 21, 22, 45, 80].map(concentrationDC)).toEqual([10, 10, 10, 11, 22, 40]);
+    expect([1, 19, 20, 21, 22, 45, 59, 60, 61, 80].map(concentrationDC)).toEqual([
+      10, 10, 10, 10, 11, 22, 29, 30, 30, 30,
+    ]);
   });
   it('breaks concentration on incapacitation and never restores it just by removing the condition', () => {
     const p = toggleCondition({ ...participant('Bard'), concentrating: true }, 'stunned', 0);

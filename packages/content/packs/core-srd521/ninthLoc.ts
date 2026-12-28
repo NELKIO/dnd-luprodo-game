@@ -6,8 +6,8 @@ const texts: Record<string, Text> = {
   meteorSwarm: [
     'Метеоритный дождь',
     'Meteor Swarm',
-    'Выберите до четырёх точек. В каждой сфере радиусом 12 м — 20d6 урона огнём и 20d6 дробящего урона. Ловкость: половина. В пересечении сфер цель получает урон только один раз.',
-    'Choose up to four points. Each 12 m radius sphere deals 20d6 fire and 20d6 bludgeoning damage. DEX for half. Overlapping spheres hit a creature only once.',
+    'В этом режиме выберите от одной до четырёх разных видимых точек в пределах 1600 м. В каждой сфере радиусом 12 м — 20d6 урона огнём и 20d6 дробящего урона. Ловкость: половина. В пересечении сфер цель получает урон только один раз.',
+    'In this mode choose one to four distinct visible points within 1600 m. Each 12 m radius sphere deals 20d6 fire and 20d6 bludgeoning damage. DEX for half. Overlapping spheres hit a creature only once.',
   ],
   powerWordKill: [
     'Слово силы: смерть',
@@ -42,14 +42,20 @@ const texts: Record<string, Text> = {
   wish: [
     'Исполнение желания',
     'Wish',
-    'Выберите заклинание до VIII круга из списка для копирования без второй ячейки. Вместо этого можно полностью исцелить отряд и снять состояния или дать сопротивление выбранной стихии до конца боя. Радиус помощи отряду — 18 м.',
-    'Duplicate a listed spell of level 8 or lower without spending another slot. Alternatively, fully heal the party and clear conditions, or grant elemental resistance until combat ends. Party effects reach 18 m.',
+    'Выберите заклинание до VIII круга из списка для копирования без второй ячейки. Вместо этого можно полностью исцелить отряд и снять состояния или дать сопротивление выбранной стихии до конца боя. Радиус помощи отряду — 18 м. Без копирования вы рискуете навсегда утратить заклинание (33%): Сила падает до 3 на 2d4 дня, а до долгого отдыха каждое заклинание I круга и выше наносит вам 1d10 некротического урона за круг.',
+    'Duplicate a listed spell of level 8 or lower without spending another slot. Alternatively, fully heal the party and clear conditions, or grant elemental resistance until combat ends. Party effects reach 18 m. Without duplication, risk losing Wish forever (33%), drop to Strength 3 for 2d4 days and take 1d10 necrotic damage per spell level when casting until a Long Rest.',
   ],
   foresight: [
     'Предвидение',
     'Foresight',
-    'Касание. На 8 часов без концентрации цель получает преимущество на атаки, проверки и спасброски. Её нельзя застать врасплох, а атаки по ней идут с помехой.',
-    'Touch. For 8 hours without concentration, the target has advantage on attacks, checks and saves. It cannot be surprised, and attacks against it have disadvantage.',
+    'Касание. На 8 часов без концентрации цель получает преимущество на атаки, проверки (в том числе инициативу) и спасброски. Внезапность даёт обычную помеху на инициативу. Атаки по цели идут с помехой. Повторное сотворение прекращает ваше прежнее Предвидение.',
+    'Touch. For 8 hours without concentration, gain advantage on attacks, checks (including Initiative) and saves. Surprise still imposes disadvantage on Initiative. Attacks against the target have disadvantage. Casting again ends your previous Foresight.',
+  ],
+  foresightLink: [
+    'Связь предвидения',
+    'Foresight Link',
+    'Повторное сотворение снимает ваше Предвидение с прежней цели.',
+    'Casting again removes your Foresight from its previous target.',
   ],
   psychicScream: [
     'Психический крик',
@@ -96,8 +102,20 @@ const texts: Record<string, Text> = {
   bladeOfDisaster: [
     'Клинок катастрофы',
     'Blade of Disaster',
-    'Бонусным действием призовите управляемый клинок в пределах 18 м. Концентрация до минуты. За ход клинок перемещается на 9 м и дважды атакует на 4d12 силового урона. Критическое попадание на 18–20 наносит 12d12.',
-    'As a bonus action, summon a controlled blade within 18 m. Concentrate for up to 1 minute. Each turn it can move 9 m and strike twice for 4d12 force damage. Critical hits on 18–20 deal 12d12.',
+    'Бонусным действием создайте клинок в пределах 18 м и сразу совершите до двух рукопашных атак заклинанием по целям в 1,5 м от клинка. Попадание: 4d12 силового урона, крит на 18–20: 12d12. Концентрация до минуты. На следующих ходах бонусным действием сдвиньте клинок на расстояние до 9 м и повторите атаки.',
+    'As a Bonus Action, create a blade within 18 m and immediately make up to two melee spell attacks against targets within 1.5 m of it. Hits deal 4d12 force, or 12d12 on a critical hit (18–20). Concentrate for up to 1 minute. On later turns, use a Bonus Action to move it up to 9 m and repeat the attacks.',
+  ],
+  commandBladeOfDisaster: [
+    'Направить клинок',
+    'Command Blade of Disaster',
+    'Бонусным действием сдвиньте клинок на расстояние до 9 м и совершите до двух атак по целям в 1,5 м от него.',
+    'As a Bonus Action, move the blade up to 9 m and make up to two attacks within 1.5 m of it.',
+  ],
+  bladePairSpent: [
+    'Удары нанесены',
+    'Blade Strikes Used',
+    'Оба удара клинка уже нанесены в этом ходу.',
+    'Both blade strikes have been made this turn.',
   ],
   bladeOfDisasterStrike: [
     'Удар клинка катастрофы',
@@ -108,11 +126,13 @@ const texts: Record<string, Text> = {
   bladeOfDisasterToken: [
     'Клинок катастрофы',
     'Blade of Disaster',
-    'Управляемый магический клинок. Совершает две атаки за действие.',
-    'A controlled magical blade. Makes two attacks per action.',
+    'Метка положения магического клинка.',
+    'A marker for the magical blade’s position.',
   ],
 };
 const variants: Record<string, [string, string]> = {
+  pair: ['Дважды по первому врагу', 'Strike the first enemy twice'],
+  aim: ['Выбрать цели отдельно', 'Aim strikes individually'],
   restore: ['Полное восстановление отряда', 'Restore the party'],
   sheep: ['Враг: овца', 'Enemy: Sheep'],
   fireGiant: ['Союзник: огненный великан (ПО 9)', 'Ally: Fire Giant (CR 9)'],
@@ -151,7 +171,7 @@ export function ninthLoc(lang: 'ru' | 'en') {
       result[A.key(kind, id, 'desc')] = lang === 'ru' ? text[2] : text[3];
     }
   }
-  for (const spell of ninthSpells)
+  for (const spell of [...ninthSpells, ...ninthActions])
     for (const { id, name } of spell.variants ?? []) {
       const labels = variants[id];
       if (labels) result[name] = labels[i]; // Duplicates reuse the original spell's name key.

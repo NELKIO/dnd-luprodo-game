@@ -55,6 +55,7 @@ export function attacksPerAction(state: GameState, who: EntityId, content: Conte
   let count = 1 + economyBonus(state, who, content, ECONOMY.attack);
   const c = state.entities[who];
   if (c && action && action !== 'pactBladeStrike' && c.features.includes('thirstingBlade')) count = 1;
+  if (c?.classes.some((cl) => cl.classId === 'fighter' && cl.level >= 20)) count = Math.max(4, count);
   if (c && bestialFuryOwner(state, c, content)) count = Math.max(count, 2);
   if (c?.summon?.slotLevel !== undefined && templateOf(c, content)?.summonScaling?.multiattackHalfSlotLevel) {
     count = Math.max(count, Math.floor(c.summon.slotLevel / 2));
@@ -150,6 +151,9 @@ function swaps(state: GameState, content: ContentBundle): Map<string, string> {
 /** Постоянные действия существа (без выданных на время): свои, фич, уровней классов/подклассов, модификаторов `grant`. */
 export function ownActions(state: GameState, c: Creature, content: ContentBundle): ActionId[] {
   const out = new Set<ActionId>(c.actions);
+  if (c.classes.some((cl) => cl.classId === 'bard' && cl.level === 20) || c.features.includes('wordsOfCreation'))
+    for (const id of ['powerWordKill', 'powerWordHeal']) if (content.actions[id]) out.add(id);
+  for (const id of c.signatureSpells ?? []) if (content.actions[id]) out.add(String(id));
   for (const id of Object.values(c.spellMastery ?? {})) out.add(id);
   for (const id of Object.values(c.mysticArcanum ?? {})) out.add(id);
   if (
@@ -161,6 +165,11 @@ export function ownActions(state: GameState, c: Creature, content: ContentBundle
   )
     out.add('shakeAwake');
   for (const id of templateOf(c, content)?.actions ?? []) {
+    if (
+      Object.values(templateOf(c, content)?.mysticArcanum ?? {}).includes(id) &&
+      !Object.values(c.mysticArcanum ?? {}).includes(id)
+    )
+      continue;
     if (!c.spellbook?.includes(id) || c.preparedSpells?.includes(id)) out.add(id);
   }
   for (const f of featureDefs(c, content)) for (const a of f.grants?.actions ?? []) out.add(a);
@@ -198,6 +207,7 @@ export function ownActions(state: GameState, c: Creature, content: ContentBundle
       if (bonus) out.add(bonus);
     }
   }
+  if (c.wishLost) out.delete('wish');
   const swap = swaps(state, content);
   return [...out].map((id) => swap.get(id) ?? id);
 }
@@ -205,6 +215,7 @@ export function ownActions(state: GameState, c: Creature, content: ContentBundle
 /** Реакции существа: свои, фич, модификаторов `grant`. */
 export function reactionsOf(state: GameState, c: Creature, content: ContentBundle): ReactionId[] {
   const out = new Set<ReactionId>(c.reactions);
+  for (const id of c.signatureSpells ?? []) if (content.reactions[id]) out.add(String(id));
   for (const id of templateOf(c, content)?.reactions ?? []) {
     if (!c.spellbook?.includes(id) || c.preparedSpells?.includes(id)) out.add(id);
   }

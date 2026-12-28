@@ -211,14 +211,7 @@ export function TopBar(props: SlotProps) {
   const { mobile } = useUi();
   return (
     <>
-      {mobile ? (
-        <>
-          <MobileBar {...props} />
-          <BattleTools />
-        </>
-      ) : (
-        <DesktopBar />
-      )}
+      {mobile ? <MobileBar {...props} tools={<BattleTools />} /> : <DesktopBar />}
       <AiPaused />
     </>
   );

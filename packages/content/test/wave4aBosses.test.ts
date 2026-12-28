@@ -115,6 +115,30 @@ describe('wave 4A mythic encounters', () => {
     }
   });
 
+  it.each([
+    ['eclipsePantheonApex', 'eclipseArchlich', 19, 5500, 10700],
+    ['wyrmSovereignCataclysm', 'ancientMagmaWyrm', 20, 6400, 13200],
+  ] as const)('budgets %s between Low and Moderate for four heroes', (id, boss, level, low, moderate) => {
+    const matches = ENCOUNTER_PRESETS.filter((p) => p.id === id);
+    expect(matches).toHaveLength(1);
+    const preset = matches[0];
+    expect.assert(preset);
+    expect(preset).toMatchObject({ recommendedLevel: level, partySize: 4, tier: 'epic' });
+    expect(preset.templateIds[0]).toBe(boss);
+    expect(preset.templateIds.length).toBeGreaterThan(1);
+    for (const content of [publicBundle, bundle]) {
+      const roster = preset.templateIds.map((key) => content.creatures[key]);
+      expect(roster.filter((c) => c?.resources?.legendaryActions).map((c) => c?.id)).toEqual([boss]);
+      const xp = roster.reduce((n, c) => n + (c?.xp ?? Infinity), 0);
+      expect(xp).toBeGreaterThanOrEqual(4 * low);
+      expect(xp).toBeLessThanOrEqual(4 * moderate);
+      for (const loc of [content.loc.ru, content.loc.en]) {
+        expect(loc[preset.nameKey]).toBeTruthy();
+        expect(loc[`${preset.nameKey}.desc`]).toBeTruthy();
+      }
+    }
+  });
+
   it('ships matching metric names and descriptions for every record in both locales', () => {
     expect(Object.keys(mythicLoc.en).sort()).toEqual(Object.keys(mythicLoc.ru).sort());
     const imperial = /(?:^|[^\p{L}])(?:ft|feet|foot|фт|фут\p{L}*)(?!\p{L})/iu;

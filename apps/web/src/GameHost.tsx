@@ -1332,7 +1332,7 @@ function OnlineTopBar(slot: SlotProps) {
 }
 
 function OnlineBadge({ room, t, onExit }: BadgeProps) {
-  const { connection, turn, lobby, offline, route, countdown, canSkip } = useSyncExternalStore(
+  const { connection, turn, lobby, offline, route, countdown, canSkip, retryReaction } = useSyncExternalStore(
     room.subscribe,
     room.get,
   );
@@ -1348,6 +1348,11 @@ function OnlineBadge({ room, t, onExit }: BadgeProps) {
         {connection === 'online' && <b>{t(`ui.online.${turn}`)}</b>}
         {countdown !== undefined && <b>{t('ui.online.decline', { n: countdown })}</b>}
       </span>
+      {retryReaction && (
+        <button type="button" onClick={() => room.retryReaction()}>
+          {t.lang === 'ru' ? 'Не удалось отклонить реакцию · Повторить' : 'Could not decline reaction · Retry'}
+        </button>
+      )}
       {canSkip && (
         <div className="gh-online-confirm">
           <button type="button" onClick={() => room.skipTurn()}>

@@ -44,6 +44,7 @@ export function applyStatusEffect(
     actDef?.spell?.duration === 'instant' || effect.status === 'prone' || effect.status === 'pillarPinned';
   const mergedParams = {
     ...(instantaneous ? { instantaneous: true } : {}),
+    ...(effect.status === 'polymorph' && ctx.event?.action === 'truePolymorph' ? { truePolymorph: true } : {}),
     ...(effect.params ? { ...effect.params } : {}),
     ...(effect.status === 'superiorHuntersDefense' && ctx.event?.damageTypes?.[0]
       ? { type: ctx.event.damageTypes[0] }

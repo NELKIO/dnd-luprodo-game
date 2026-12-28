@@ -184,37 +184,11 @@ export const features: FeatureDef[] = [
       },
     ],
   }),
-  A.feature('heightenedFocus', {
-    origin: 'class',
-    modifiers: [
-      {
-        m: 'speed',
-        add: { ft: 5 },
-        when: {
-          all: [
-            { p: 'armor', who: 'self', is: 'none' },
-            { p: 'wielding', who: 'self', shield: false },
-          ],
-        },
-      },
-    ],
-  }),
+  A.feature('heightenedFocus', { origin: 'class' }),
   A.feature('deflectEnergy', { origin: 'class', modifiers: [{ m: 'tag', tags: ['deflectEnergy'] }] }),
   A.feature('disciplinedSurvivor', {
     origin: 'class',
-    modifiers: [
-      { m: 'proficiency', in: ['save:str', 'save:dex', 'save:con', 'save:int', 'save:wis', 'save:cha'] },
-      {
-        m: 'speed',
-        add: { ft: 5 },
-        when: {
-          all: [
-            { p: 'armor', who: 'self', is: 'none' },
-            { p: 'wielding', who: 'self', shield: false },
-          ],
-        },
-      },
-    ],
+    modifiers: [{ m: 'proficiency', in: ['save:str', 'save:dex', 'save:con', 'save:int', 'save:wis', 'save:cha'] }],
   }),
   A.feature('perfectFocus', { origin: 'class', modifiers: [{ m: 'tag', tags: ['perfectFocus'] }] }),
   A.feature('magicalSecrets', { origin: 'class', modifiers: [{ m: 'tag', tags: ['magicalSecrets'] }] }),
@@ -551,21 +525,8 @@ export const features: FeatureDef[] = [
       },
     ],
   }),
-  A.feature('unarmoredMovement', {
-    origin: 'class',
-    modifiers: [
-      {
-        m: 'speed',
-        add: { ft: 10 },
-        when: {
-          all: [
-            { p: 'armor', who: 'self', is: 'none' },
-            { p: 'wielding', who: 'self', shield: false },
-          ],
-        },
-      },
-    ],
-  }),
+  // speedOf applies the unarmoredMovement table once, before Dash.
+  A.feature('unarmoredMovement', { origin: 'class' }),
   A.feature('monksFocus', {
     origin: 'class',
     grants: {

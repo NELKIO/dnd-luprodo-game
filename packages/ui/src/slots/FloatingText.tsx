@@ -282,7 +282,7 @@ export function FloatingText(_: SlotProps) {
       setItems((cur) => {
         const next = cur.filter((f) => !f.rollId || !revised.has(f.rollId) || f.kind === 'damage');
         const counts = new Map<EntityId, number>();
-        for (const f of next) counts.set(f.entity, (counts.get(f.entity) ?? 0) + 1);
+        for (const f of next) counts.set(f.entity, Math.max(counts.get(f.entity) ?? 0, f.stack + 1));
         for (const f of fresh) {
           const stack = counts.get(f.entity) ?? 0;
           next.push({ ...f, stack });
